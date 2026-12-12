@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="PoE2 Lab">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#221A26"/>
+      <stop offset="55%" stop-color="#130F17"/>
+      <stop offset="100%" stop-color="#0B090E"/>
+    </linearGradient>
+    <linearGradient id="bronze" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6D896"/>
+      <stop offset="48%" stop-color="#D4A04E"/>
+      <stop offset="100%" stop-color="#8B5E22"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FCE7B4"/>
+      <stop offset="55%" stop-color="#DCA856"/>
+      <stop offset="100%" stop-color="#A6742D"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="url(#bg)" stroke="url(#bronze)" stroke-width="2.4"/>
+  <rect x="6.5" y="6.5" width="51" height="51" rx="9" fill="none" stroke="#D8A85A" stroke-opacity="0.28" stroke-width="1"/>
+  <polygon points="32,7 57,32 32,57 7,32" fill="none" stroke="url(#bronze)" stroke-opacity="0.32" stroke-width="1.1"/>
+  <polygon points="32,4 35,8 32,11 29,8" fill="url(#bronze)"/>
+  <polygon points="32,60 35,56 32,53 29,56" fill="url(#bronze)"/>
+  <text x="32" y="39" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="800" font-size="21" letter-spacing="0.5" fill="url(#core)">P2L</text>
+</svg>

@@ -1,0 +1,116 @@
+"""PoE2 Foundry 公网多人版 FastAPI 主应用入口。"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+from agent_demo import ROOT
+from server.atlas import get_atlas_db
+from server.bootstrap import init_db_and_seed
+from server.config import settings
+from server.routers import admin_routes, atlas_routes, auth_routes, chat_routes, craft_sim_routes, pob2_routes, rag_routes, tools_share_routes, user_routes
+
+WEB_DIR = ROOT / "web"
+STATIC_DIR = WEB_DIR / "static"
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+INDEX_HTML = WEB_DIR / "index.html"
+ADMIN_HTML = WEB_DIR / "admin.html"
+SHARE_HTML = WEB_DIR / "share.html"
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db_and_seed()
+    get_atlas_db()
+    try:
+        from server.rag_engine import get_rag_stats, get_rag_vector_space
+        get_rag_stats()
+        get_rag_vector_space()
+    except Exception:
+        pass
+    yield
+
+
+app = FastAPI(
+    title="流放实验室",
+    version="5.4.0",
+    docs_url=None,
+    redoc_url=None,
+    lifespan=lifespan,
+)
+
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+app.include_router(auth_routes.router)
+app.include_router(atlas_routes.router)
+app.include_router(user_routes.router)
+app.include_router(chat_routes.router)
+app.include_router(craft_sim_routes.router)
+app.include_router(pob2_routes.router)
+app.include_router(tools_share_routes.router)
+app.include_router(rag_routes.router)
+app.include_router(admin_routes.router)
+
+
+@app.get("/api/health")
+def health():
+    atlas = get_atlas_db()
+    rag_chunks = 0
+    try:
+        from server.rag_engine import get_rag_stats
+        rag_chunks = int(get_rag_stats().get("total_chunks") or 0)
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "site_name": settings.site_name,
+        "mods": len(atlas.mods),
+        "uniques": len(atlas.uniques),
+        "skills": len(atlas.skills),
+        "rag_chunks": rag_chunks,
+    }
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/index.html", response_class=HTMLResponse)
+def serve_index():
+    if not INDEX_HTML.exists():
+        raise HTTPException(status_code=404, detail="前端页面 web/index.html 尚未生成")
+    return HTMLResponse(INDEX_HTML.read_text(encoding="utf-8"))
+
+
+@app.get("/admin", response_class=HTMLResponse)
+def serve_admin():
+    if not ADMIN_HTML.exists():
+        raise HTTPException(status_code=404, detail="管理后台页面 web/admin.html 尚未生成")
+    return HTMLResponse(ADMIN_HTML.read_text(encoding="utf-8"))
+
+
+@app.get("/s/{share_id}", response_class=HTMLResponse)
+def serve_share_page(share_id: str):
+    if not SHARE_HTML.exists():
+        raise HTTPException(status_code=404, detail="分享页面 web/share.html 尚未生成")
+    return HTMLResponse(SHARE_HTML.read_text(encoding="utf-8"))
+
+
+def run_server():
+    import uvicorn
+
+    uvicorn.run(
+        "server.main:app",
+        host=settings.host,
+        port=settings.port,
+        reload=False,
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )
+
+
+if __name__ == "__main__":
+    run_server()

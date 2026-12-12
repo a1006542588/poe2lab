@@ -1,0 +1,251 @@
+"""微元精确计费、并发防刷锁、账本原子扣减与卡密/邀请码核销。"""
+from __future__ import annotations
+
+import math
+import secrets
+import string
+import threading
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_CEILING
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from server.config import settings
+from server.model_display import mask_public_model_label
+from server.models import LLMModel, RedeemClaim, RedeemCode, UsageLog, User, WalletLedger
+
+MICRO_PER_CNY = 1_000_000
+
+
+def cny_to_micro(cny: float | Decimal) -> int:
+    d = Decimal(str(cny))
+    return int((d * Decimal(MICRO_PER_CNY)).to_integral_value(rounding=ROUND_CEILING))
+
+
+def micro_to_cny(micro: int) -> float:
+    return round(micro / MICRO_PER_CNY, 6)
+
+
+def format_cny(micro: int, decimals: int = 4) -> str:
+    val = micro / MICRO_PER_CNY
+    return f"{val:.{decimals}f}"
+
+
+def calculate_cost_micro_cny(
+    prompt_tokens: int,
+    cached_tokens: int,
+    completion_tokens: int,
+    *,
+    input_price_cny_per_1m: float,
+    cached_input_price_cny_per_1m: float,
+    output_price_cny_per_1m: float,
+) -> int:
+    """精确计算消耗微元：1 元 = 1,000,000 微元，所以 1 token 的微元价 = 每百万 token 元价。"""
+    p = max(0, int(prompt_tokens))
+    c = max(0, min(p, int(cached_tokens)))
+    uncached = p - c
+    o = max(0, int(completion_tokens))
+    if p == 0 and o == 0:
+        return 0
+    total = (
+        Decimal(uncached) * Decimal(str(max(0.0, input_price_cny_per_1m)))
+        + Decimal(c) * Decimal(str(max(0.0, cached_input_price_cny_per_1m)))
+        + Decimal(o) * Decimal(str(max(0.0, output_price_cny_per_1m)))
+    )
+    # 向上取整到 1 微元，避免极小请求免费白嫖
+    return int(total.to_integral_value(rounding=ROUND_CEILING))
+
+
+class UserConcurrencyGuard:
+    """限制同一用户同时进行的 AI 对话数，防止并发多开绕过 5 元限额。"""
+
+    def __init__(self, max_per_user: int = 1):
+        self._lock = threading.Lock()
+        self._active: dict[int, int] = {}
+        self.max_per_user = max(1, max_per_user)
+
+    def acquire(self, user_id: int) -> bool:
+        with self._lock:
+            cur = self._active.get(user_id, 0)
+            if cur >= self.max_per_user:
+                return False
+            self._active[user_id] = cur + 1
+            return True
+
+    def release(self, user_id: int) -> None:
+        with self._lock:
+            cur = self._active.get(user_id, 0)
+            if cur <= 1:
+                self._active.pop(user_id, None)
+            else:
+                self._active[user_id] = cur - 1
+
+
+concurrency_guard = UserConcurrencyGuard(settings.max_concurrent_chats_per_user)
+
+
+def precheck_user_balance(db: Session, user_id: int) -> tuple[bool, int]:
+    """检查用户是否满足发起对话的最低余额要求。"""
+    user = db.get(User, user_id)
+    if not user or not user.is_active:
+        return False, 0
+    min_micro = cny_to_micro(settings.min_balance_to_chat_cny)
+    return user.balance_micro_cny >= min_micro, user.balance_micro_cny
+
+
+def settle_chat_usage(
+    db: Session,
+    *,
+    user_id: int,
+    conversation_id: str,
+    model_cfg: LLMModel,
+    mode: str,
+    usage_summary: dict,
+    status: str = "ok",
+    error_msg: str = "",
+) -> tuple[int, int]:
+    """
+    事务内原子扣费并写账单与用量日志。
+    返回 (实际扣减 cost_micro_cny, 扣费后剩余 balance_micro_cny)。
+    """
+    p_tok = int(usage_summary.get("prompt_tokens") or 0)
+    c_tok = int(usage_summary.get("cached_tokens") or 0)
+    o_tok = int(usage_summary.get("completion_tokens") or 0)
+    calls = int(usage_summary.get("calls_count") or 0)
+
+    cost = calculate_cost_micro_cny(
+        p_tok,
+        c_tok,
+        o_tok,
+        input_price_cny_per_1m=model_cfg.input_price_cny_per_1m,
+        cached_input_price_cny_per_1m=model_cfg.cached_input_price_cny_per_1m,
+        output_price_cny_per_1m=model_cfg.output_price_cny_per_1m,
+    )
+
+    user = db.get(User, user_id)
+    if not user:
+        return cost, 0
+
+    # 记录完整用量日志
+    usage_log = UsageLog(
+        user_id=user_id,
+        conversation_id=conversation_id,
+        model_slug=model_cfg.slug,
+        mode=mode,
+        calls_count=calls,
+        prompt_tokens=p_tok,
+        cached_tokens=c_tok,
+        completion_tokens=o_tok,
+        cost_micro_cny=cost,
+        status=status,
+        error_msg=(error_msg or "")[:500],
+    )
+    db.add(usage_log)
+
+    if cost > 0:
+        # 余额最低扣到 0，同时统计真实消费额
+        new_balance = max(0, user.balance_micro_cny - cost)
+        actual_deducted = user.balance_micro_cny - new_balance
+        user.balance_micro_cny = new_balance
+        user.total_spent_micro_cny += cost
+        user.total_requests += 1
+        db.flush()
+        db.add(
+            WalletLedger(
+                user_id=user_id,
+                delta_micro_cny=-actual_deducted,
+                balance_after_micro_cny=new_balance,
+                entry_type="chat_cost",
+                ref_id=str(usage_log.id),
+                note=f"{mask_public_model_label(model_cfg.display_name)} ({mode}) · {p_tok}+{o_tok} 令牌",
+            )
+        )
+    else:
+        user.total_requests += 1
+        new_balance = user.balance_micro_cny
+
+    db.commit()
+    return cost, new_balance
+
+
+def admin_adjust_balance(
+    db: Session,
+    *,
+    user: User,
+    delta_cny: float,
+    note: str = "管理员调额",
+    operator_id: int | None = None,
+) -> int:
+    delta_micro = int(round(Decimal(str(delta_cny)) * Decimal(MICRO_PER_CNY)))
+    new_balance = max(0, user.balance_micro_cny + delta_micro)
+    actual_delta = new_balance - user.balance_micro_cny
+    user.balance_micro_cny = new_balance
+    db.add(
+        WalletLedger(
+            user_id=user.id,
+            delta_micro_cny=actual_delta,
+            balance_after_micro_cny=new_balance,
+            entry_type="admin_adjust",
+            ref_id=str(operator_id or ""),
+            note=(note or "管理员调额")[:256],
+        )
+    )
+    db.commit()
+    return new_balance
+
+
+def generate_code_string(prefix: str = "P2L") -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    parts = ["".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3)]
+    clean_prefix = "".join(ch for ch in (prefix or "P2L").upper() if ch in string.ascii_uppercase + string.digits)[:6]
+    return f"{clean_prefix or 'P2L'}-" + "-".join(parts)
+
+
+def redeem_code_for_user(db: Session, user: User, raw_code: str) -> tuple[int, int]:
+    """核销充值卡密，返回 (增加微元, 核销后余额微元)。"""
+    code_str = (raw_code or "").strip().upper()
+    if not code_str:
+        raise ValueError("请输入兑换码")
+    rc = db.execute(select(RedeemCode).where(RedeemCode.code == code_str)).scalar_one_or_none()
+    if not rc or not rc.is_active:
+        raise ValueError("兑换码无效或已停用")
+    if rc.code_type not in ("credit", "both"):
+        raise ValueError("该码为注册邀请码，不可用于额度充值")
+    if rc.expires_at:
+        exp = rc.expires_at if rc.expires_at.tzinfo else rc.expires_at.replace(tzinfo=timezone.utc)
+        if exp <= datetime.now(timezone.utc):
+            raise ValueError("该兑换码已过期")
+    if rc.used_count >= rc.max_uses:
+        raise ValueError("该兑换码已被领完")
+    exists = db.execute(
+        select(RedeemClaim).where(RedeemClaim.code_id == rc.id, RedeemClaim.user_id == user.id)
+    ).scalar_one_or_none()
+    if exists:
+        raise ValueError("你已经使用过该兑换码")
+
+    # 原子条件更新防并发超领
+    res = db.execute(
+        update(RedeemCode)
+        .where(RedeemCode.id == rc.id, RedeemCode.used_count < RedeemCode.max_uses, RedeemCode.is_active.is_(True))
+        .values(used_count=RedeemCode.used_count + 1)
+    )
+    if res.rowcount != 1:
+        db.rollback()
+        raise ValueError("兑换码已被抢光，请重试")
+
+    amount = max(0, rc.amount_micro_cny)
+    user.balance_micro_cny += amount
+    db.add(RedeemClaim(code_id=rc.id, user_id=user.id, amount_micro_cny=amount))
+    db.add(
+        WalletLedger(
+            user_id=user.id,
+            delta_micro_cny=amount,
+            balance_after_micro_cny=user.balance_micro_cny,
+            entry_type="redeem_code",
+            ref_id=rc.code,
+            note=f"兑换卡密 {rc.code}" + (f" ({rc.note})" if rc.note else ""),
+        )
+    )
+    db.commit()
+    return amount, user.balance_micro_cny

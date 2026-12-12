@@ -1,0 +1,501 @@
+"""站长管理后台 API：全站概览、用户与调额、模型池定价管理、批量卡密/邀请码、消费流水与图鉴重载。"""
+from __future__ import annotations
+
+import json
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, func, select
+from sqlalchemy.orm import Session
+
+from server.atlas import reload_atlas_db
+from server.auth import require_admin
+from server.billing import admin_adjust_balance, cny_to_micro, generate_code_string, micro_to_cny
+from server.database import get_db
+from server.mailer import get_email_config, save_email_config, send_verification_code_email
+from server.models import EmailVerificationCode, LLMModel, RedeemCode, UsageLog, User
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+def _mask_key(key: str) -> str:
+    k = (key or "").strip()
+    if not k:
+        return ""
+    if len(k) <= 8:
+        return "*" * len(k)
+    return k[:4] + "****" + k[-4:]
+
+
+@router.get("/overview")
+def admin_overview(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    total_users = db.execute(select(func.count(User.id))).scalar_one()
+    active_users = db.execute(select(func.count(User.id)).where(User.is_active.is_(True))).scalar_one()
+    total_balance_micro = db.execute(select(func.coalesce(func.sum(User.balance_micro_cny), 0))).scalar_one()
+    total_spent_micro = db.execute(select(func.coalesce(func.sum(UsageLog.cost_micro_cny), 0))).scalar_one()
+    total_requests = db.execute(select(func.count(UsageLog.id))).scalar_one()
+    today_since = datetime.now(timezone.utc) - timedelta(days=1)
+    today_spent_micro = db.execute(
+        select(func.coalesce(func.sum(UsageLog.cost_micro_cny), 0)).where(UsageLog.created_at >= today_since)
+    ).scalar_one()
+    today_requests = db.execute(
+        select(func.count(UsageLog.id)).where(UsageLog.created_at >= today_since)
+    ).scalar_one()
+    return {
+        "total_users": total_users,
+        "active_users": active_users,
+        "total_balance_cny": micro_to_cny(int(total_balance_micro)),
+        "total_spent_cny": micro_to_cny(int(total_spent_micro)),
+        "total_requests": total_requests,
+        "today_spent_cny": micro_to_cny(int(today_spent_micro)),
+        "today_requests": today_requests,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 用户管理与调额
+# ---------------------------------------------------------------------------
+class AdjustBalanceReq(BaseModel):
+    delta_cny: float
+    note: str = Field(default="管理员手动调额", max_length=256)
+
+
+class UpdateUserReq(BaseModel):
+    is_active: bool | None = None
+    role: str | None = None
+
+
+@router.get("/users")
+def admin_list_users(q: str = "", _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    stmt = select(User).order_by(desc(User.id)).limit(200)
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = select(User).where((User.username.ilike(like)) | (User.email.ilike(like))).order_by(desc(User.id)).limit(200)
+    users = db.execute(stmt).scalars().all()
+    return {
+        "users": [
+            {
+                "id": u.id,
+                "username": u.username,
+                "email": u.email or "",
+                "role": u.role,
+                "is_active": u.is_active,
+                "balance_cny": micro_to_cny(u.balance_micro_cny),
+                "total_spent_cny": micro_to_cny(u.total_spent_micro_cny),
+                "total_requests": u.total_requests,
+                "register_ip": u.register_ip,
+                "created_at": u.created_at.isoformat() if u.created_at else "",
+                "last_login_at": u.last_login_at.isoformat() if u.last_login_at else "",
+            }
+            for u in users
+        ]
+    }
+
+
+@router.post("/users/{user_id}/adjust_balance")
+def admin_user_adjust_balance(
+    user_id: int,
+    req: AdjustBalanceReq,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    new_bal = admin_adjust_balance(db, user=target, delta_cny=req.delta_cny, note=req.note, operator_id=admin.id)
+    return {"ok": True, "balance_cny": micro_to_cny(new_bal)}
+
+
+@router.patch("/users/{user_id}")
+def admin_update_user(
+    user_id: int,
+    req: UpdateUserReq,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if target.id == admin.id and req.is_active is False:
+        raise HTTPException(status_code=400, detail="不能停用当前管理员账号")
+    if req.is_active is not None:
+        target.is_active = req.is_active
+    if req.role in ("user", "admin"):
+        if target.id == admin.id and req.role != "admin":
+            raise HTTPException(status_code=400, detail="不能降级当前管理员自身权限")
+        target.role = req.role
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# 模型池与定价管理
+# ---------------------------------------------------------------------------
+class ModelPayload(BaseModel):
+    slug: str = Field(..., min_length=2, max_length=64)
+    display_name: str = Field(..., min_length=1, max_length=120)
+    provider: str = Field(default="openai-compatible", max_length=64)
+    base_url: str = Field(..., min_length=8, max_length=256)
+    api_key: str = Field(default="", max_length=256)
+    model_name: str = Field(..., min_length=1, max_length=128)
+    fast_model_name: str = Field(default="", max_length=128)
+    input_price_cny_per_1m: float = Field(default=2.0, ge=0)
+    cached_input_price_cny_per_1m: float = Field(default=0.5, ge=0)
+    output_price_cny_per_1m: float = Field(default=8.0, ge=0)
+    enabled: bool = True
+    is_default: bool = False
+    sort_order: int = 100
+    description: str = Field(default="", max_length=256)
+
+
+def _serialize_admin_model(m: LLMModel) -> dict:
+    return {
+        "id": m.id,
+        "slug": m.slug,
+        "display_name": m.display_name,
+        "provider": m.provider,
+        "base_url": m.base_url,
+        "api_key_masked": _mask_key(m.api_key),
+        "has_api_key": bool((m.api_key or "").strip()),
+        "model_name": m.model_name,
+        "fast_model_name": m.fast_model_name,
+        "input_price_cny_per_1m": m.input_price_cny_per_1m,
+        "cached_input_price_cny_per_1m": m.cached_input_price_cny_per_1m,
+        "output_price_cny_per_1m": m.output_price_cny_per_1m,
+        "enabled": m.enabled,
+        "is_default": m.is_default,
+        "sort_order": m.sort_order,
+        "description": m.description,
+    }
+
+
+@router.get("/models")
+def admin_list_models(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.execute(select(LLMModel).order_by(LLMModel.sort_order, LLMModel.id)).scalars().all()
+    return {"models": [_serialize_admin_model(m) for m in rows]}
+
+
+@router.post("/models")
+def admin_create_model(req: ModelPayload, _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    slug = req.slug.strip().lower()
+    if db.execute(select(LLMModel.id).where(LLMModel.slug == slug)).first():
+        raise HTTPException(status_code=409, detail="该模型 slug 已存在")
+    if req.is_default:
+        for old in db.execute(select(LLMModel).where(LLMModel.is_default.is_(True))).scalars():
+            old.is_default = False
+    m = LLMModel(
+        slug=slug,
+        display_name=req.display_name.strip(),
+        provider=req.provider.strip(),
+        base_url=req.base_url.strip(),
+        api_key=req.api_key.strip(),
+        model_name=req.model_name.strip(),
+        fast_model_name=req.fast_model_name.strip(),
+        input_price_cny_per_1m=req.input_price_cny_per_1m,
+        cached_input_price_cny_per_1m=req.cached_input_price_cny_per_1m,
+        output_price_cny_per_1m=req.output_price_cny_per_1m,
+        enabled=req.enabled,
+        is_default=req.is_default,
+        sort_order=req.sort_order,
+        description=req.description.strip(),
+    )
+    db.add(m)
+    db.commit()
+    db.refresh(m)
+    return {"ok": True, "model": _serialize_admin_model(m)}
+
+
+@router.put("/models/{model_id}")
+def admin_update_model(
+    model_id: int,
+    req: ModelPayload,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    m = db.get(LLMModel, model_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="模型不存在")
+    if req.is_default:
+        for old in db.execute(select(LLMModel).where(LLMModel.is_default.is_(True), LLMModel.id != model_id)).scalars():
+            old.is_default = False
+    m.slug = req.slug.strip().lower()
+    m.display_name = req.display_name.strip()
+    m.provider = req.provider.strip()
+    m.base_url = req.base_url.strip()
+    # api_key 留空表示保留原密钥，避免编辑价格时误清
+    if req.api_key.strip():
+        m.api_key = req.api_key.strip()
+    m.model_name = req.model_name.strip()
+    m.fast_model_name = req.fast_model_name.strip()
+    m.input_price_cny_per_1m = req.input_price_cny_per_1m
+    m.cached_input_price_cny_per_1m = req.cached_input_price_cny_per_1m
+    m.output_price_cny_per_1m = req.output_price_cny_per_1m
+    m.enabled = req.enabled
+    m.is_default = req.is_default
+    m.sort_order = req.sort_order
+    m.description = req.description.strip()
+    db.commit()
+    db.refresh(m)
+    return {"ok": True, "model": _serialize_admin_model(m)}
+
+
+@router.delete("/models/{model_id}")
+def admin_delete_model(model_id: int, _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    m = db.get(LLMModel, model_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="模型不存在")
+    db.delete(m)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/models/{model_id}/test")
+def admin_test_model(model_id: int, _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    m = db.get(LLMModel, model_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="模型不存在")
+    if not (m.api_key or "").strip():
+        raise HTTPException(status_code=400, detail="请先保存接口密钥再测试连接")
+    try:
+        req = urllib.request.Request(
+            m.base_url.rstrip("/") + "/models",
+            headers={"Authorization": f"Bearer {m.api_key}", "Accept": "application/json", "User-Agent": "PoE2Lab/5.4"},
+            method="GET",
+        )
+        from agent_demo import _open_with_tls_retry
+        with _open_with_tls_retry(req, timeout=15, retries=2) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+        ids = sorted({x["id"] for x in (raw.get("data") or []) if isinstance(x, dict) and x.get("id")})
+        return {"ok": True, "models_count": len(ids), "sample": ids[:20]}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"上游连接失败: {e}")
+
+
+# ---------------------------------------------------------------------------
+# 批量生成与管理卡密 / 邀请码
+# ---------------------------------------------------------------------------
+class BatchCodeReq(BaseModel):
+    count: int = Field(default=5, ge=1, le=100)
+    code_type: str = Field(default="credit")  # credit | invite | both
+    amount_cny: float = Field(default=10.0, ge=0, le=10000)
+    max_uses: int = Field(default=1, ge=1, le=10000)
+    valid_days: int = Field(default=90, ge=0, le=3650)
+    prefix: str = Field(default="P2L", max_length=6)
+    note: str = Field(default="", max_length=256)
+
+
+class UpdateCodeReq(BaseModel):
+    is_active: bool
+
+
+@router.get("/codes")
+def admin_list_codes(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.execute(select(RedeemCode).order_by(desc(RedeemCode.id)).limit(200)).scalars().all()
+    return {
+        "codes": [
+            {
+                "id": c.id,
+                "code": c.code,
+                "code_type": c.code_type,
+                "amount_cny": micro_to_cny(c.amount_micro_cny),
+                "max_uses": c.max_uses,
+                "used_count": c.used_count,
+                "is_active": c.is_active,
+                "note": c.note,
+                "expires_at": c.expires_at.isoformat() if c.expires_at else "",
+                "created_at": c.created_at.isoformat() if c.created_at else "",
+            }
+            for c in rows
+        ]
+    }
+
+
+@router.post("/codes/batch")
+def admin_batch_codes(
+    req: BatchCodeReq,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if req.code_type not in ("credit", "invite", "both"):
+        raise HTTPException(status_code=400, detail="code_type 必须是 credit / invite / both")
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(days=req.valid_days)
+        if req.valid_days > 0
+        else None
+    )
+    amount_micro = cny_to_micro(req.amount_cny) if req.code_type in ("credit", "both") else 0
+    created: list[str] = []
+    for _ in range(req.count):
+        code_str = generate_code_string(req.prefix)
+        while db.execute(select(RedeemCode.id).where(RedeemCode.code == code_str)).first():
+            code_str = generate_code_string(req.prefix)
+        db.add(
+            RedeemCode(
+                code=code_str,
+                code_type=req.code_type,
+                amount_micro_cny=amount_micro,
+                max_uses=req.max_uses,
+                expires_at=expires_at,
+                is_active=True,
+                note=req.note.strip(),
+                created_by=admin.id,
+            )
+        )
+        created.append(code_str)
+    db.commit()
+    return {"ok": True, "codes": created}
+
+
+@router.patch("/codes/{code_id}")
+def admin_update_code(
+    code_id: int,
+    req: UpdateCodeReq,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rc = db.get(RedeemCode, code_id)
+    if not rc:
+        raise HTTPException(status_code=404, detail="兑换码不存在")
+    rc.is_active = req.is_active
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# 全站调用流水 & 热重载离线知识库
+# ---------------------------------------------------------------------------
+@router.get("/usage_logs")
+def admin_usage_logs(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(UsageLog, User.username)
+        .join(User, User.id == UsageLog.user_id)
+        .order_by(desc(UsageLog.id))
+        .limit(200)
+    ).all()
+    return {
+        "logs": [
+            {
+                "id": u.id,
+                "user_id": u.user_id,
+                "username": uname,
+                "model_slug": u.model_slug,
+                "mode": u.mode,
+                "calls_count": u.calls_count,
+                "prompt_tokens": u.prompt_tokens,
+                "cached_tokens": u.cached_tokens,
+                "completion_tokens": u.completion_tokens,
+                "cost_cny": micro_to_cny(u.cost_micro_cny),
+                "status": u.status,
+                "error_msg": u.error_msg,
+                "created_at": u.created_at.isoformat() if u.created_at else "",
+            }
+            for u, uname in rows
+        ]
+    }
+
+
+@router.post("/reload_atlas")
+def admin_reload_atlas(_admin: User = Depends(require_admin)):
+    atlas = reload_atlas_db()
+    return {
+        "ok": True,
+        "mods": len(atlas.mods),
+        "uniques": len(atlas.uniques),
+        "skills": len(atlas.skills),
+        "passives": len(atlas.passive_valid_list),
+    }
+
+
+# ---------------------------------------------------------------------------
+# SMTP 邮件发信与注册邮箱验证管理
+# ---------------------------------------------------------------------------
+class EmailSettingsReq(BaseModel):
+    require_email_verification: bool = False
+    smtp_host: str = Field(default="smtpout.secureserver.net", min_length=2, max_length=160)
+    smtp_port: int = Field(default=465, ge=1, le=65535)
+    smtp_use_ssl: bool = True
+    smtp_user: str = Field(default="", max_length=160)
+    smtp_password: str = Field(default="", max_length=256)
+    smtp_from_email: str = Field(default="", max_length=160)
+    smtp_from_name: str = Field(default="PoE2 Lab", max_length=80)
+
+
+class TestEmailReq(BaseModel):
+    to_email: str = Field(..., min_length=5, max_length=160)
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+    smtp_use_ssl: bool | None = None
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str | None = None
+    smtp_from_name: str | None = None
+
+
+def _serialize_email_cfg(cfg: dict, sent_24h: int = 0) -> dict:
+    return {
+        "require_email_verification": bool(cfg["require_email_verification"]),
+        "smtp_host": cfg["smtp_host"],
+        "smtp_port": cfg["smtp_port"],
+        "smtp_use_ssl": bool(cfg["smtp_use_ssl"]),
+        "smtp_user": cfg["smtp_user"],
+        "smtp_password_configured": bool((cfg.get("smtp_password") or "").strip()),
+        "smtp_from_email": cfg["smtp_from_email"],
+        "smtp_from_name": cfg["smtp_from_name"],
+        "sent_24h": sent_24h,
+    }
+
+
+@router.get("/email-settings")
+def admin_get_email_settings(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    cfg = get_email_config(db)
+    since_24h = datetime.now(timezone.utc) - timedelta(days=1)
+    sent_24h = db.execute(
+        select(func.count(EmailVerificationCode.id)).where(EmailVerificationCode.created_at >= since_24h)
+    ).scalar_one()
+    return _serialize_email_cfg(cfg, int(sent_24h or 0))
+
+
+@router.put("/email-settings")
+def admin_update_email_settings(
+    req: EmailSettingsReq,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    cur = get_email_config(db)
+    eff_pwd = req.smtp_password if req.smtp_password else (cur.get("smtp_password") or "")
+    eff_user = req.smtp_user.strip()
+    if req.require_email_verification and (not req.smtp_host.strip() or not eff_user or not eff_pwd):
+        raise HTTPException(
+            status_code=400,
+            detail="开启「注册强制邮箱验证」前，请先填好企业邮箱发信服务器、发件邮箱与邮箱密码",
+        )
+    saved = save_email_config(db, req.model_dump())
+    return {"ok": True, "settings": _serialize_email_cfg(saved)}
+
+
+@router.post("/email-settings/test")
+def admin_test_email_settings(
+    req: TestEmailReq,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    cfg = dict(get_email_config(db))
+    for k in ("smtp_host", "smtp_port", "smtp_use_ssl", "smtp_user", "smtp_from_email", "smtp_from_name"):
+        v = getattr(req, k, None)
+        if v is not None and (not isinstance(v, str) or v.strip() != ""):
+            cfg[k] = v.strip() if isinstance(v, str) else v
+    if req.smtp_password:
+        cfg["smtp_password"] = req.smtp_password
+    if not (cfg.get("smtp_from_email") or "").strip():
+        cfg["smtp_from_email"] = cfg.get("smtp_user", "")
+
+    to_addr = req.to_email.strip()
+    if "@" not in to_addr or "." not in to_addr.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="测试收件邮箱格式不正确")
+    try:
+        send_verification_code_email(cfg, to_addr, code="886420", is_test=True)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True, "message": f"测试邮件已成功发送至 {to_addr}（验证码样例 886420），请检查收件箱或垃圾箱"}

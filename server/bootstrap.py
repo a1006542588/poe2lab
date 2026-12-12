@@ -1,0 +1,129 @@
+"""数据库表初始化、默认管理员与默认上游模型导入。"""
+from __future__ import annotations
+
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from server.auth import hash_password
+from server.billing import cny_to_micro
+from server.config import settings
+from server.database import Base, SessionLocal, engine
+from server.models import LLMModel, SharedBuild, User, UserPreference, WalletLedger
+
+
+def _migrate_schema(eng) -> None:
+    """幂等增量列迁移，确保老 SQLite/PostgreSQL 库平滑升级零丢数据。"""
+    try:
+        with eng.begin() as conn:
+            cols = {row[1] for row in conn.execute(text("PRAGMA table_info(shared_builds)")).fetchall()}
+            if cols and "guide_json" not in cols:
+                conn.execute(text("ALTER TABLE shared_builds ADD COLUMN guide_json TEXT NOT NULL DEFAULT ''"))
+    except Exception:
+        pass
+
+
+def init_db_and_seed(target_engine=None, session_factory=None) -> None:
+    eng = target_engine or engine
+    sf = session_factory or SessionLocal
+    Base.metadata.create_all(bind=eng)
+    _migrate_schema(eng)
+
+    with sf() as db:
+        _ensure_admin(db)
+        _ensure_default_models(db)
+        _ensure_seed_plaza_guides(db)
+
+
+def _ensure_seed_plaza_guides(db: Session) -> None:
+    from server.plaza_seed_guides import OFFICIAL_DEADEYE_SHARE_ID, ensure_official_plaza_guides
+    exists = db.execute(select(SharedBuild.id).where(SharedBuild.share_id == OFFICIAL_DEADEYE_SHARE_ID)).first()
+    if exists:
+        return
+    try:
+        ensure_official_plaza_guides(db)
+    except Exception:
+        pass
+
+
+def _ensure_admin(db: Session) -> None:
+    existing = db.execute(select(User).where(User.role == "admin")).scalar_one_or_none()
+    if existing:
+        return
+    uname = (settings.admin_username or "admin").strip()
+    by_name = db.execute(select(User).where(User.username == uname)).scalar_one_or_none()
+    if by_name:
+        by_name.role = "admin"
+        db.commit()
+        return
+
+    initial_micro = cny_to_micro(999.0)
+    admin = User(
+        username=uname,
+        email=(settings.admin_email or "").strip() or None,
+        password_hash=hash_password(settings.admin_password or "admin123456"),
+        role="admin",
+        is_active=True,
+        balance_micro_cny=initial_micro,
+        register_ip="127.0.0.1",
+    )
+    db.add(admin)
+    db.flush()
+    db.add(UserPreference(user_id=admin.id))
+    db.add(
+        WalletLedger(
+            user_id=admin.id,
+            delta_micro_cny=initial_micro,
+            balance_after_micro_cny=initial_micro,
+            entry_type="admin_adjust",
+            ref_id="bootstrap",
+            note="初始管理员测试额度",
+        )
+    )
+    db.commit()
+
+
+def _ensure_default_models(db: Session) -> None:
+    count = db.execute(select(LLMModel.id)).first()
+    if count is not None:
+        return
+    # 默认预置 DeepSeek 常用模型模板，站长可在 .env 或 /admin 后台随时修改 API Key 与单价
+    default_slug = "midcode"
+    models = [
+        LLMModel(
+            slug=default_slug,
+            display_name="MidCode",
+            provider="openai-compatible",
+            base_url=settings.default_base_url,
+            api_key=settings.default_api_key,
+            model_name=settings.default_model,
+            fast_model_name=settings.default_fast_model,
+            input_price_cny_per_1m=settings.default_input_price_cny_per_1m,
+            cached_input_price_cny_per_1m=settings.default_cached_input_price_cny_per_1m,
+            output_price_cny_per_1m=settings.default_output_price_cny_per_1m,
+            enabled=True,
+            is_default=True,
+            sort_order=10,
+            description="MidCode 专属流放之路 2 推理引擎",
+        ),
+    ]
+    if False:
+        models.append(
+            LLMModel(
+                slug="midcode-pro",
+                display_name="MidCode 深度推理",
+                provider="openai-compatible",
+                base_url=settings.default_base_url,
+                api_key=settings.default_api_key,
+                model_name="deepseek-reasoner",
+                fast_model_name=settings.default_model,
+                input_price_cny_per_1m=4.0,
+                cached_input_price_cny_per_1m=1.0,
+                output_price_cny_per_1m=16.0,
+                enabled=False,
+                is_default=False,
+                sort_order=20,
+                description="MidCode 深度推理模式",
+            )
+        )
+    db.add_all(models)
+    db.commit()

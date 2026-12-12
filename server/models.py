@@ -1,0 +1,237 @@
+"""ORM 数据模型：用户、个人偏好、云端会话、模型定价池、微元账本与卡密系统。"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from server.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_uuid() -> str:
+    return uuid.uuid4().hex
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(48), unique=True, index=True, nullable=False)
+    email: Mapped[str | None] = mapped_column(String(120), unique=True, index=True, nullable=True)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), default="user", nullable=False)  # user | admin
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    # 金额统一采用“微元”(1 元 = 1,000,000 微元) 整数存储，杜绝浮点误差
+    balance_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    total_spent_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    total_requests: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    register_ip: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    preference: Mapped["UserPreference | None"] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class UserPreference(Base):
+    __tablename__ = "user_preferences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    runtime_settings_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    custom_logic: Mapped[str | None] = mapped_column(Text, nullable=True)
+    unique_tags_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    user: Mapped["User"] = relationship(back_populates="preference")
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(160), default="新对话", nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), default="single", nullable=False)
+    model_slug: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    messages: Mapped[list["Message"]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan", order_by="Message.id"
+    )
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)  # user | assistant
+    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tool_trace_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    tool_skills_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    passive_path_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    route_info_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expert_trace_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+
+    model_slug: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cost_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    elapsed_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    conversation: Mapped["Conversation"] = relationship(back_populates="messages")
+
+
+class LLMModel(Base):
+    __tablename__ = "llm_models"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    provider: Mapped[str] = mapped_column(String(64), default="openai-compatible", nullable=False)
+    base_url: Mapped[str] = mapped_column(String(256), nullable=False)
+    api_key: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    model_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    fast_model_name: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+
+    # 定价：人民币元 / 每 1,000,000 tokens
+    input_price_cny_per_1m: Mapped[float] = mapped_column(Float, default=2.0, nullable=False)
+    cached_input_price_cny_per_1m: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    output_price_cny_per_1m: Mapped[float] = mapped_column(Float, default=8.0, nullable=False)
+
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    description: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class WalletLedger(Base):
+    __tablename__ = "wallet_ledger"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    delta_micro_cny: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    balance_after_micro_cny: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    entry_type: Mapped[str] = mapped_column(
+        String(32), nullable=False
+    )  # register_bonus | chat_cost | redeem_code | admin_adjust
+    ref_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    note: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class UsageLog(Base):
+    __tablename__ = "usage_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    conversation_id: Mapped[str] = mapped_column(String(36), default="", nullable=False)
+    model_slug: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), default="single", nullable=False)
+    calls_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cost_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="ok", nullable=False)  # ok | cancelled | error
+    error_msg: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RedeemCode(Base):
+    __tablename__ = "redeem_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    # credit: 余额充值卡密；invite: 仅作注册邀请码；both: 注册邀请+赠送面额
+    code_type: Mapped[str] = mapped_column(String(16), default="credit", nullable=False)
+    amount_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    max_uses: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    used_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    note: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RedeemClaim(Base):
+    __tablename__ = "redeem_claims"
+    __table_args__ = (UniqueConstraint("code_id", "user_id", name="uq_redeem_code_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code_id: Mapped[int] = mapped_column(ForeignKey("redeem_codes.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    amount_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class SharedBuild(Base):
+    """玩家公开分享的构筑对话与天赋方案（支持短链 /s/{share_id} 与社区 BD 广场）。"""
+    __tablename__ = "shared_builds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    share_id: Mapped[str] = mapped_column(String(16), unique=True, index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    author_name: Mapped[str] = mapped_column(String(48), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    question: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    answer_md: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    class_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    ascendancy_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    build_hash: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tags_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    guide_json: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    views: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class SiteSetting(Base):
+    """站点动态运行时配置（键值持久化，覆盖 .env 默认值，支持管理后台免重启修改）。"""
+    __tablename__ = "site_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class EmailVerificationCode(Base):
+    """注册 / 安全操作的邮箱 6 位验证码记录（加盐哈希存储 + 防爆破计数 + 频控）。"""
+    __tablename__ = "email_verification_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    purpose: Mapped[str] = mapped_column(String(24), default="register", nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_ip: Mapped[str] = mapped_column(String(64), index=True, default="", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

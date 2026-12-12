@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>流放实验室 · 构筑分享</title>
+<link rel="icon" type="image/svg+xml" href="/static/p2l-logo.svg" />
+<style>
+  :root {
+    --bg: #111214; --panel: #16181C; --surface: #1D2026;
+    --border: #272B33; --border-subtle: rgba(255,255,255,0.06);
+    --text: #ECEEF2; --muted: #8B92A0; --gold: #C29B61; --gold-strong: #D4B07A;
+    --gold-tint: rgba(194,155,97,0.12); --gem: #5AB3AC; --radius: 10px;
+    --font-sans: "IBM Plex Sans", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font-sans); line-height: 1.65; min-height: 100dvh; }
+  header {
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 12px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    position: sticky; top: 0; z-index: 10;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text); text-decoration: none; }
+  .brand img { width: 24px; height: 24px; border-radius: 5px; border: 1px solid var(--border); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px;
+    border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); font-size: 12.5px; font-weight: 500; cursor: pointer; text-decoration: none;
+  }
+  .btn:hover { border-color: var(--gold); }
+  .btn-primary { background: var(--gold); color: #111214; border-color: var(--gold); font-weight: 600; }
+  main { max-width: 880px; margin: 26px auto 64px; padding: 0 18px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px 24px; margin-bottom: 16px; }
+  .meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; font-family: var(--font-mono); }
+  .pill { padding: 2px 8px; border-radius: 999px; background: var(--gold-tint); color: var(--gold-strong); border: 1px solid rgba(194,155,97,0.3); font-size: 11.5px; }
+  .q-box { background: var(--bg); border-left: 3px solid var(--gold); padding: 12px 14px; border-radius: 6px; margin: 16px 0; font-size: 14px; }
+  .md h1,.md h2,.md h3,.md h4 { color: var(--gold-strong); margin: 16px 0 8px; letter-spacing: -0.01em; }
+  .md p { margin: 8px 0; max-width: 72ch; }
+  .md ul,.md ol { padding-left: 20px; margin: 8px 0; }
+  .md li { margin: 4px 0; }
+  .md code { background: var(--surface); padding: 1px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: 12.5px; color: var(--gem); }
+  .md table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+  .md th,.md td { border-bottom: 1px solid var(--border-subtle); padding: 7px 8px; text-align: left; }
+  .md th { background: var(--surface); color: var(--muted); }
+  .cta {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    background: linear-gradient(135deg, rgba(194,155,97,0.14), rgba(22,24,28,0.95));
+    border: 1px solid rgba(194,155,97,0.35); border-radius: var(--radius); padding: 18px 22px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">
+    <img src="/static/p2l-logo.svg" alt="PoE2 Lab" />
+    <span>流放实验室 · 流放之路2</span>
+  </a>
+  <div style="display:flex;gap:8px">
+    <button class="btn" onclick="copyLink()">复制分享链接</button>
+    <a class="btn btn-primary" href="/">进入完整工作台（送 ¥5 额度）</a>
+  </div>
+</header>
+<main id="content">
+  <div class="card" style="color:var(--muted)">正在加载构筑方案…</div>
+</main>
+<script>
+function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function fmtInline(s){
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>")
+    .replace(/`([^`]+)`/g,"<code>$1</code>");
+}
+function renderMd(md){
+  const lines = String(md||"").split(/\r?\n/);
+  let html="", inUl=false;
+  for(const raw of lines){
+    const line=raw.trim();
+    if(!line){ if(inUl){html+="</ul>";inUl=false;} continue; }
+    const hm = line.match(/^(#{1,4})\s+(.+)/);
+    if(hm){ if(inUl){html+="</ul>";inUl=false;} html+=`<h${hm[1].length}>${fmtInline(hm[2])}</h${hm[1].length}>`; continue; }
+    if(/^[-*•]\s+/.test(line)){ if(!inUl){html+="<ul>";inUl=true;} html+=`<li>${fmtInline(line.replace(/^[-*•]\s+/,""))}</li>`; continue; }
+    if(inUl){html+="</ul>";inUl=false;}
+    html+=`<p>${fmtInline(line)}</p>`;
+  }
+  if(inUl) html+="</ul>";
+  return html;
+}
+function copyLink(){
+  navigator.clipboard?.writeText(location.href).then(()=>alert("分享链接已复制！"));
+}
+async function load(){
+  const sid = location.pathname.split("/").filter(Boolean).pop();
+  const root = document.getElementById("content");
+  try{
+    const resp = await fetch("/api/shares/" + encodeURIComponent(sid));
+    const data = await resp.json();
+    if(!resp.ok) throw new Error(data.detail || "分享不存在");
+    const s = data.share;
+    document.title = s.title + " · PoE2 Lab 流放实验室";
+    const stagedBtn = s.has_staged_guide
+      ? `<a class="btn btn-primary" href="/?plaza=${encodeURIComponent(s.share_id)}">在构筑广场打开完整交互详卡（装备悬停 / 一键做装 / 地图跑法）</a>`
+      : "";
+    const treeBtn = s.build_hash
+      ? `<a class="btn" href="/#${encodeURIComponent(s.build_hash.replace(/^#/,''))}" style="border-color:var(--gold);color:var(--gold-strong)">在交互式天赋树中打开此盘面</a>`
+      : "";
+    const remixUrl = "/?remix=" + encodeURIComponent(s.share_id);
+    root.innerHTML = `
+      <div class="card">
+        <h1 style="font-size:21px;letter-spacing:-0.02em">${esc(s.title)}</h1>
+        <div class="meta">
+          <span>作者：${esc(s.author_name)}</span>
+          ${s.class_name ? `<span class="pill">${esc(s.class_name)}${s.ascendancy_name ? " · "+esc(s.ascendancy_name) : ""}</span>` : ""}
+          <span>浏览 ${s.views}</span>
+          <span>${esc((s.created_at||"").slice(0,16).replace("T"," "))}</span>
+        </div>
+        ${(stagedBtn || treeBtn) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${stagedBtn}${treeBtn}</div>` : ""}
+        ${s.question ? `<div class="q-box"><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">原提问</div>${esc(s.question)}</div>` : ""}
+        <div class="md">${renderMd(s.answer_md)}</div>
+      </div>
+      <div class="cta">
+        <div>
+          <div style="font-weight:600;font-size:15px">想针对自己的预算或装备魔改这套 BD？</div>
+          <div style="font-size:12.5px;color:var(--muted)">进入流放实验室工作台，免费查全量离线图鉴，注册即领 ¥5.00 智能构筑体验额度。</div>
+        </div>
+        <a class="btn btn-primary" href="${remixUrl}">基于此 BD 继续追问 AI</a>
+      </div>`;
+  }catch(e){
+    root.innerHTML = `<div class="card" style="color:#C95D63">${esc(e.message)}</div>`;
+  }
+}
+load();
+</script>
+</body>
+</html>
