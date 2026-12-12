@@ -364,6 +364,7 @@ async function sendChat() {
     openAuthModal("login");
     return;
   }
+  if (!profileReady || !getActiveConv()) return;
   setBusyUI(true);
   elInput.value = "";
 
@@ -436,8 +437,8 @@ async function sendChat() {
       headers: { "Content-Type": "application/json" },
       signal: currentAbortController.signal,
       body: JSON.stringify({
-        conversation_id: conv && !conv.local ? conv.id : null,
-        messages: chatHistory,
+        preferences: privatePrefs,
+        messages: chatHistory.slice(-40),
         model_slug: ACTIVE_MODEL_SLUG,
         concise: CONCISE_MODE,
         request_id: currentRequestId,
@@ -455,7 +456,7 @@ async function sendChat() {
       clearInterval(timerHandle);
       loadingEl.remove();
       appendMessage("error", "请求失败：" + errMsg, null, null, null, null, null, false);
-      chatHistory.pop();
+      if (getActiveConv() === conv) chatHistory.pop();
       if (conv && conv.messages) conv.messages.pop();
       if (resp.status === 401) openAuthModal("login");
       if (resp.status === 402) openWalletModal(true);
@@ -481,10 +482,7 @@ async function sendChat() {
       if (!dataLines.length) return;
       let payload = null;
       try { payload = JSON.parse(dataLines.join("\n")); } catch (_) { return; }
-      if (evName === "meta" && payload.conversation_id && conv) {
-        conv.id = payload.conversation_id;
-        activeConvId = payload.conversation_id;
-      } else if (evName === "progress") {
+      if (evName === "progress") {
         pushStepUI(payload.text);
       } else if (evName === "delta" && payload.text) {
         streamedText += payload.text;
@@ -520,11 +518,11 @@ async function sendChat() {
 
     if (streamError) {
       appendMessage("error", "请求失败：" + streamError, null, null, null, null, null, false);
-      chatHistory.pop();
+      if (getActiveConv() === conv) chatHistory.pop();
       if (conv && conv.messages) conv.messages.pop();
     } else if (!finalData || finalData.cancelled) {
       appendMessage("error", "已手动停止本次回答。", null, null, null, null, null, false);
-      chatHistory.pop();
+      if (getActiveConv() === conv) chatHistory.pop();
       if (conv && conv.messages) conv.messages.pop();
       if (finalData && finalData.billing && CURRENT_USER) {
         CURRENT_USER.balance_cny = finalData.billing.balance_cny;
@@ -537,7 +535,7 @@ async function sendChat() {
         CURRENT_USER.balance_cny = billing.balance_cny;
         renderAuthUI();
       }
-      chatHistory.push({ role: "assistant", content: finalData.reply });
+      if (getActiveConv() === conv) chatHistory.push({ role: "assistant", content: finalData.reply });
       if (conv) {
         conv.messages.push({
           role: "assistant",
@@ -551,7 +549,7 @@ async function sendChat() {
           billing,
         });
       }
-      appendMessage("assistant", finalData.reply, finalData.tool_trace, finalData.tool_skills, finalData.route_info, finalData.expert_trace, finalData.passive_path, true, elapsedSec, billing);
+      if (getActiveConv() === conv) appendMessage("assistant", finalData.reply, finalData.tool_trace, finalData.tool_skills, finalData.route_info, finalData.expert_trace, finalData.passive_path, true, elapsedSec, billing);
     }
   } catch (err) {
     clearInterval(timerHandle);
@@ -561,12 +559,13 @@ async function sendChat() {
     } else {
       appendMessage("error", "网络错误：" + err.message, null, null, null, null, null, false);
     }
-    chatHistory.pop();
+    if (getActiveConv() === conv) chatHistory.pop();
     if (conv && conv.messages) conv.messages.pop();
   } finally {
     clearInterval(timerHandle);
     currentAbortController = null;
     currentRequestId = "";
+    await writeConversation(conv);
     setBusyUI(false);
     elInput.focus();
   }

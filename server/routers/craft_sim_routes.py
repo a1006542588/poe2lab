@@ -26,7 +26,7 @@ from server.billing import (
     precheck_user_balance,
     settle_chat_usage,
 )
-from server.chat_service import execute_agent_chat, load_user_preferences_payload, mark_request_cancelled
+from server.chat_service import execute_agent_chat, LocalPreferences, mark_request_cancelled
 from server.crafting_sim import (
     CRAFT_BLUEPRINT_SYSTEM_PROMPT,
     CRAFT_CURRENCIES,
@@ -43,7 +43,7 @@ from server.crafting_sim import (
 from server import database as database_mod
 from server.database import get_db
 from server.model_display import mask_public_model_label, mask_public_model_slug
-from server.models import LLMModel, User, UserPreference
+from server.models import LLMModel, User
 from server.pob_i18n import get_pob_i18n, translate_mod_en_to_cn
 from server.scope_guard import POE2_SCOPE_SYSTEM_GUARD, check_poe2_scope
 
@@ -689,6 +689,7 @@ def craft_ai_prompt(req: CraftAiPromptReq):
 
 
 class CraftBlueprintReq(BaseModel):
+    preferences: LocalPreferences = Field(default_factory=LocalPreferences)
     mode: str = Field("continue_base", description="reverse_finished | continue_base | from_scratch")
     item: dict | None = None
     raw_item_text: str = Field("", max_length=12000)
@@ -783,8 +784,7 @@ def craft_ai_blueprint(
         )
 
     model_cfg = _resolve_active_model(db, req.model_slug)
-    pref = db.execute(select(UserPreference).where(UserPreference.user_id == user.id)).scalar_one_or_none()
-    rs, custom_logic, unique_tags = load_user_preferences_payload(pref)
+    rs, custom_logic, unique_tags = req.preferences.unpack()
 
     parsed_item = None
     if req.raw_item_text.strip():
@@ -909,8 +909,7 @@ async def craft_ai_blueprint_stream(
         )
 
     model_cfg = _resolve_active_model(db, req.model_slug)
-    pref = db.execute(select(UserPreference).where(UserPreference.user_id == user.id)).scalar_one_or_none()
-    rs, custom_logic, unique_tags = load_user_preferences_payload(pref)
+    rs, custom_logic, unique_tags = req.preferences.unpack()
     rs = dict(rs)
     rs["require_tool_first"] = False
     rs["single_max_steps"] = 2

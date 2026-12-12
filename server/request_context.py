@@ -17,6 +17,8 @@ class UsageRecord:
     completion_tokens: int
     estimated: bool = False
     stage: str = ""
+    write_30m: int = 0
+    write_12h: int = 0
 
 
 class UsageCollector:
@@ -34,6 +36,8 @@ class UsageCollector:
         cached_tokens: int = 0,
         estimated: bool = False,
         stage: str = "",
+        write_30m: int = 0,
+        write_12h: int = 0,
     ) -> None:
         with self._lock:
             p = max(0, int(prompt_tokens))
@@ -47,6 +51,7 @@ class UsageCollector:
                     completion_tokens=o,
                     estimated=estimated,
                     stage=stage,
+                    write_30m=write_30m, write_12h=write_12h,
                 )
             )
 
@@ -113,8 +118,8 @@ def extract_usage_from_response(resp_data: dict) -> tuple[int, int, int] | None:
     usage = resp_data.get("usage")
     if not isinstance(usage, dict):
         return None
-    prompt_tokens = usage.get("prompt_tokens")
-    completion_tokens = usage.get("completion_tokens")
+    prompt_tokens = usage.get("prompt_tokens", usage.get("input_tokens"))
+    completion_tokens = usage.get("completion_tokens", usage.get("output_tokens"))
     if prompt_tokens is None and completion_tokens is None:
         return None
     p = int(prompt_tokens or 0)
@@ -122,9 +127,22 @@ def extract_usage_from_response(resp_data: dict) -> tuple[int, int, int] | None:
     cached = 0
     if usage.get("prompt_cache_hit_tokens") is not None:
         cached = int(usage.get("prompt_cache_hit_tokens") or 0)
-    elif isinstance(usage.get("prompt_tokens_details"), dict):
-        cached = int(usage["prompt_tokens_details"].get("cached_tokens") or 0)
+    else:
+        details = usage.get('prompt_tokens_details') or usage.get('input_tokens_details') or {}
+        if isinstance(details, dict):
+            cached = int(details.get('cached_tokens') or 0)
     return p, max(0, min(p, cached)), o
+
+
+def cache_writes(usage):
+    details = usage.get('prompt_tokens_details') or usage.get('input_tokens_details') or {}
+    if not isinstance(details, dict):
+        return {}
+    ttl = details.get('cache_write_tokens_details') or {}
+    long = max(0, int(ttl.get('ttl_12h_tokens') or 0))
+    short = max(0, int(ttl.get('ttl_30m_tokens') or 0))
+    total = max(0, int(details.get('cache_write_tokens', short + long) or 0))
+    return dict(write_30m=max(0, total - long), write_12h=min(total, long))
 
 
 @contextlib.contextmanager

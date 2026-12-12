@@ -24,7 +24,7 @@ from multi_agent import run_multi_agent
 from server.tool_summaries import _summarize_single_tool
 from server.atlas import get_atlas_db
 from server.config import settings
-from server.models import UserPreference
+from pydantic import BaseModel, Field
 from server.request_context import ToolResultCache, UsageCollector, scoped_request_context
 from server.scope_guard import check_poe2_scope
 
@@ -63,25 +63,15 @@ def get_user_clamp_ranges() -> dict:
     return ranges
 
 
-def load_user_preferences_payload(pref: UserPreference | None) -> tuple[dict, str | None, dict[str, list[str]]]:
-    rs = dict(DEFAULT_RUNTIME_SETTINGS)
-    custom_logic: str | None = None
-    unique_tags: dict[str, list[str]] = {}
-    if pref:
-        try:
-            saved_rs = json.loads(pref.runtime_settings_json or "{}")
-            if isinstance(saved_rs, dict):
-                rs = sanitize_runtime_settings(saved_rs, base=DEFAULT_RUNTIME_SETTINGS, clamp_ranges=get_user_clamp_ranges())
-        except Exception:
-            pass
-        custom_logic = pref.custom_logic  # None 表示使用默认；"" 表示用户显式清空
-        try:
-            saved_tags = json.loads(pref.unique_tags_json or "{}")
-            if isinstance(saved_tags, dict):
-                unique_tags = {str(k): list(v) for k, v in saved_tags.items() if isinstance(v, list)}
-        except Exception:
-            pass
-    return rs, custom_logic, unique_tags
+class LocalPreferences(BaseModel):
+    settings: dict = Field(default_factory=dict)
+    custom_logic: str | None = Field(default=None, max_length=20000)
+    unique_tags: dict[str, list[str]] = Field(default_factory=dict, max_length=1000)
+
+    def unpack(self):
+        rs = sanitize_runtime_settings(self.settings, base=DEFAULT_RUNTIME_SETTINGS, clamp_ranges=get_user_clamp_ranges())
+        tags = {slug[:160]: [t[:32] for t in values[:20]] for slug, values in self.unique_tags.items()}
+        return rs, self.custom_logic, tags
 
 
 def _run_single_agent(

@@ -92,7 +92,8 @@ class CreateShareReq(BaseModel):
     build_hash: str = Field(default="", max_length=12000)
     tags: list[str] = Field(default_factory=list)
     guide: dict | None = None
-    is_public: bool = True
+    is_public: bool = False
+    confirmed: bool = False
 
 
 def _gen_share_id() -> str:
@@ -155,6 +156,8 @@ def create_share(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if not req.is_public or not req.confirmed:
+        raise HTTPException(400, '请明确确认公开发布')
     sid = _gen_share_id()
     while db.execute(select(SharedBuild.id).where(SharedBuild.share_id == sid)).first():
         sid = _gen_share_id()

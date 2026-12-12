@@ -1212,6 +1212,7 @@
           item: (mode === "reverse_finished" && rawText) ? null : STATE.item,
           raw_item_text: rawText,
           goal_text: goalText,
+          preferences: privatePrefs,
           budget_text: budgetText,
           model_slug: typeof ACTIVE_MODEL_SLUG !== "undefined" ? ACTIVE_MODEL_SLUG : "",
         }),
@@ -1380,6 +1381,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          preferences: privatePrefs,
           messages: [{ role: "user", content: prompt }],
           model_slug: typeof ACTIVE_MODEL_SLUG !== "undefined" ? ACTIVE_MODEL_SLUG : "",
           mode: "single",

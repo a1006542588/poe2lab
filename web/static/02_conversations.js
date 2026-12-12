@@ -1,147 +1,69 @@
-/* ==================== 多对话管理（登录态云端同步） ==================== */
-function saveConversations() {
-  // 云端模式由服务端随消息与 CRUD 接口持久化
-}
-
+/* 本地会话，按站点账号隔离 */
 function getActiveConv() {
   return conversations.find(c => c.id === activeConvId);
 }
 
 async function loadConversations() {
-  if (!CURRENT_USER) {
-    conversations = [{ id: "guest_local", title: "新对话", messages: [], local: true }];
-    activeConvId = "guest_local";
-    renderConvBar();
-    renderActiveConvMessages();
-    return;
+  profileReady = false;
+  conversations = [];
+  if (CURRENT_USER) {
+    try { conversations = await openLocalProfile(); }
+    catch (_) { localWarning(); }
+    refreshCustomTagOptions(localTagNames());
+  } else {
+    conversations = [{id: 'guest_local', title: '新对话', messages: [], local: true}];
   }
-  try {
-    const res = await fetch("/api/conversations").then(r => r.json());
-    const list = (res.conversations || []).map(c => ({
-      id: c.id,
-      title: c.title,
-      mode: c.mode,
-      model_slug: c.model_slug,
-      messages: null,
-    }));
-    if (list.length) {
-      conversations = list;
-      activeConvId = list[0].id;
-      renderConvBar();
-      await fetchAndRenderConversation(activeConvId);
-      return;
-    }
-  } catch (_) {}
-  await createNewConversation();
-}
-
-async function fetchAndRenderConversation(convId) {
-  const conv = conversations.find(c => c.id === convId);
-  if (!conv) return;
-  if (conv.local) {
-    renderActiveConvMessages();
-    return;
-  }
-  try {
-    const data = await fetch("/api/conversations/" + encodeURIComponent(convId)).then(r => r.json());
-    conv.messages = (data.messages || []).map(m => ({
-      role: m.role,
-      content: m.content,
-      toolTrace: m.tool_trace || [],
-      toolSkills: m.tool_skills || [],
-      routeInfo: m.route_info || null,
-      expertTrace: m.expert_trace || [],
-      passivePath: m.passive_path || null,
-      elapsedSec: m.elapsed_sec || null,
-      billing: m.role === "assistant" ? {
-        cost_cny: m.cost_cny,
-        prompt_tokens: m.prompt_tokens,
-        cached_tokens: m.cached_tokens,
-        completion_tokens: m.completion_tokens,
-        model_slug: m.model_slug,
-      } : null,
-    }));
-  } catch (_) {
-    conv.messages = conv.messages || [];
-  }
+  profileReady = true;
+  if (!conversations.length) return createNewConversation();
+  activeConvId = conversations[0].id;
+  renderConvBar();
   renderActiveConvMessages();
 }
 
 async function createNewConversation() {
+  if (!CURRENT_USER) { openAuthModal('login'); return; }
+  if (!profileReady) return;
   if (isBusy) stopChat();
-  if (!CURRENT_USER) {
-    openAuthModal("login");
-    return;
-  }
-  try {
-    const resp = await fetch("/api/conversations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: "新对话",
-        mode: document.getElementById("agent-mode").value,
-        model_slug: ACTIVE_MODEL_SLUG,
-      }),
-    });
-    const created = await resp.json();
-    if (!resp.ok) return;
-    conversations.unshift({ id: created.id, title: created.title, messages: [] });
-    activeConvId = created.id;
-    renderConvBar();
-    renderActiveConvMessages();
-    elInput.focus();
-  } catch (_) {}
+  const conv = {id: crypto.randomUUID(), title: '新对话', messages: []};
+  conversations.unshift(conv);
+  activeConvId = conv.id;
+  renderConvBar();
+  renderActiveConvMessages();
+  elInput.focus();
+  await writeConversation(conv);
 }
 
-async function switchConversation(id) {
+function switchConversation(id) {
   if (id === activeConvId) return;
   if (isBusy) stopChat();
   activeConvId = id;
   renderConvBar();
-  await fetchAndRenderConversation(id);
+  renderActiveConvMessages();
 }
 
 async function deleteConversation(id, evt) {
   if (evt) evt.stopPropagation();
+  if (!CURRENT_USER) return;
   if (isBusy && id === activeConvId) stopChat();
-  const target = conversations.find(c => c.id === id);
-  if (CURRENT_USER && target && !target.local) {
-    await fetch("/api/conversations/" + encodeURIComponent(id), { method: "DELETE" }).catch(() => {});
-  }
+  try { await localTransaction(privateDB, 'readwrite', store => store.delete('chat:' + id)); }
+  catch (_) { localWarning(); return; }
   conversations = conversations.filter(c => c.id !== id);
-  if (!conversations.length) {
-    await createNewConversation();
-    return;
-  }
-  if (activeConvId === id) {
-    activeConvId = conversations[0].id;
-    await fetchAndRenderConversation(activeConvId);
-  }
-  renderConvBar();
+  if (!conversations.length) return createNewConversation();
+  if (activeConvId === id) switchConversation(conversations[0].id);
+  else renderConvBar();
 }
 
-async function clearCurrentChat() {
-  if (isBusy) stopChat();
-  await createNewConversation();
-}
+async function clearCurrentChat() { await createNewConversation(); }
 
 async function renameConversation(id, evt) {
   if (evt) evt.stopPropagation();
   const conv = conversations.find(c => c.id === id);
   if (!conv || conv.local) return;
-  const next = window.prompt("给这个对话起个名字：", conv.title || "新对话");
-  if (next === null) return;
-  const trimmed = next.trim();
-  if (!trimmed) return;
-  conv.title = trimmed;
+  const title = window.prompt('给这个对话起个名字：', conv.title)?.trim();
+  if (!title) return;
+  conv.title = title.slice(0, 160);
   renderConvBar();
-  if (CURRENT_USER) {
-    await fetch("/api/conversations/" + encodeURIComponent(id), {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: trimmed }),
-    }).catch(() => {});
-  }
+  await writeConversation(conv);
 }
 
 function renderConvBar() {
@@ -263,6 +185,7 @@ async function openUniqueDetail(slug) {
   switchLeftTab("uniques");
   switchMobilePane("left");
   const u = await fetch("/api/unique/" + encodeURIComponent(slug)).then(r => r.json());
+  u.custom_tags = localTags()[slug] || [];
   if (u.error) return;
   CURRENT_DETAIL_ITEM = u;
   document.getElementById("uniques-list-mode").style.display = "none";
@@ -311,13 +234,11 @@ function renderDetailTagRow(slug, tags) {
 
 async function saveDetailTags(slug, newTags) {
   if (!CURRENT_USER) { openAuthModal("login"); return; }
-  const resp = await fetch("/api/unique_tags", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ slug, tags: newTags }),
-  });
-  const res = await resp.json();
-  if (!resp.ok || res.error) return;
+  const tags = [...new Set(newTags.map(t => t.trim().slice(0,32)).filter(Boolean))].slice(0,20);
+  const map = {...localTags(), [slug]: tags};
+  if (!tags.length) delete map[slug];
+  if (!await savePrefs({unique_tags: map})) return;
+  const res = {tags, all_tags: localTagNames()};
   if (CURRENT_DETAIL_ITEM && CURRENT_DETAIL_ITEM.slug === slug) {
     CURRENT_DETAIL_ITEM.custom_tags = res.tags;
   }
@@ -345,6 +266,7 @@ async function runUniqueSearch() {
     keywords: document.getElementById("u-kw").value,
     tab: document.getElementById("u-tab").value,
     item_class: document.getElementById("u-cls").value,
+    unique_tags: localTags(),
     custom_tag: document.getElementById("u-tag").value,
     only_cultivated: document.getElementById("u-cult").checked,
   };

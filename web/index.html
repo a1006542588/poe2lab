@@ -2133,6 +2133,7 @@
         <svg class="ic" viewBox="0 0 24 24"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
       </button>
     </div>
+    <div id="storage-warning" role="alert" hidden style="padding:8px;color:var(--danger);font-size:12px"></div>
     <div class="conv-list" id="conv-list"></div>
     <div class="conv-footer" style="padding:10px 10px 9px;border-top:1px solid var(--border)">
       <div class="poe-orbs-dock">
@@ -3422,7 +3423,11 @@
           </table>
         </div>
 
-        <div class="set-group-title">个人上下文与输出预算（仅对当前账号生效，不影响他人）</div>
+        <p style="color:var(--muted);font-size:12px;line-height:1.7">按标准 API 美元标价 1:1 收取人民币。缓存写入按报告用量计费（30 分钟 ¥2.50、12 小时 ¥5 / 百万）。单次上游输入超过 272,000 时，输入与缓存费 ×2，输出费 ×1.5。缺少用量时按估算结算。</p>
+        <div class="set-group-title">本机数据</div>
+        <p style="color:var(--muted);font-size:13px;line-height:1.7">私人对话、个人设置及构筑仅保存在当前浏览器，不跨设备同步。清除网站数据会丢失记录。AI 处理时会发送本次所需内容，主动公开发布的作品会保存在服务器。</p>
+        <button class="btn" onclick="exportPrivateData()">导出本机数据</button>
+        <div class="set-group-title">个人上下文与输出预算</div>
         <div class="set-grid">
           <div>
             <label>上下文窗口（令牌数）</label>
@@ -3445,7 +3450,7 @@
 
       <!-- Pane 2: 检索与返回上限 / 智能体控制 -->
       <div class="settings-pane" id="spane-limits">
-        <div class="set-group-title">个人智能体运行参数（云端按账号隔离保存）</div>
+        <div class="set-group-title">个人智能体运行参数（保存在当前浏览器）</div>
         <div class="set-grid">
           <div>
             <label>采样温度（0 最稳定）</label>
@@ -3536,7 +3541,7 @@
         <button class="btn btn-primary" style="width:100%" id="login-submit-btn" onclick="submitLogin()">立即登录</button>
       </div>
       <div id="auth-register-form" style="display:none">
-        <div id="reg-bonus-tip" style="font-size:12px;color:var(--gold-strong);margin-bottom:10px">新用户注册即赠 ¥5.00 体验额度，云端保存对话与个人构筑逻辑。</div>
+        <div id="reg-bonus-tip" style="font-size:12px;color:var(--gold-strong);margin-bottom:10px">新用户注册即赠 ¥5.00 体验额度，私人对话和设置保存在当前浏览器。</div>
         <label>用户名（3–24 位中英文/数字/下划线）</label>
         <input id="reg-username" type="text" autocomplete="username" placeholder="例如 流放者01" style="margin-bottom:8px" />
         <label id="reg-email-label">邮箱（选填）</label>
@@ -3727,6 +3732,7 @@
 <datalist id="custom-tag-list"></datalist>
 <div id="hover-tooltip"></div>
 
+<script src="/static/local_profile.js"></script>
 <script src="/static/01_core.js"></script>
 <script src="/static/02_conversations.js"></script>
 <script src="/static/03_market.js"></script>

@@ -107,6 +107,7 @@ def run_server():
         host=settings.host,
         port=settings.port,
         reload=False,
+        access_log=False,
         proxy_headers=True,
         forwarded_allow_ips="127.0.0.1,::1",
     )

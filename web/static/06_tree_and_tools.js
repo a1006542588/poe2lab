@@ -1230,7 +1230,7 @@ function treeBuildData() {
 }
 
 function saveTreeBuild() {
-  try { localStorage.setItem(TREE.buildKey, JSON.stringify(treeBuildData())); } catch (e) { /* 忽略隐私模式写入失败 */ }
+  try { localStorage.setItem(deviceKey(TREE.buildKey), JSON.stringify(treeBuildData())); } catch (e) { /* 忽略隐私模式写入失败 */ }
 }
 
 function applyTreeBuild(data) {
@@ -1284,7 +1284,7 @@ function restoreTreeBuild() {
     try { if (applyTreeBuild(JSON.parse(treeB64Decode(hash.slice(7))))) return true; } catch (e) { /* 坏链接就当没有 */ }
   }
   try {
-    const raw = localStorage.getItem(TREE.buildKey);
+    const raw = localStorage.getItem(deviceKey(TREE.buildKey));
     if (raw && applyTreeBuild(JSON.parse(raw))) return true;
   } catch (e) { /* 忽略损坏缓存 */ }
   return false;
@@ -1413,9 +1413,9 @@ function applyTreeAiPath() {
 window.POB2_PROFILE = null;
 let POB2_ACTIVE_TAB = "equip";
 
-(function restoreSavedPob2Profile() {
+function restoreSavedPob2Profile() {
   try {
-    const raw = localStorage.getItem("p2f_pob2_profile");
+    const raw = localStorage.getItem(deviceKey("p2f_pob2_profile"));
     if (raw) {
       window.POB2_PROFILE = JSON.parse(raw);
       setTimeout(() => {
@@ -1424,11 +1424,11 @@ let POB2_ACTIVE_TAB = "equip";
       }, 0);
     }
   } catch (_) {}
-})();
+}
 
 function savePob2Profile(data) {
   window.POB2_PROFILE = data;
-  try { localStorage.setItem("p2f_pob2_profile", JSON.stringify(data)); } catch (_) {}
+  try { localStorage.setItem(deviceKey("p2f_pob2_profile"), JSON.stringify(data)); } catch (_) {}
   updatePob2ToolbarBadge();
   renderPobWorkbench();
 }
@@ -1436,7 +1436,7 @@ function savePob2Profile(data) {
 function clearPob2Profile() {
   window.POB2_PROFILE = null;
   POB_SELECTED_GEAR = null;
-  try { localStorage.removeItem("p2f_pob2_profile"); } catch (_) {}
+  try { localStorage.removeItem(deviceKey("p2f_pob2_profile")); } catch (_) {}
   updatePob2ToolbarBadge();
   renderPobWorkbench();
   treeToast("已清空导入的角色档案");

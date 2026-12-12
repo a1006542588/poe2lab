@@ -5,10 +5,10 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from server.auth import hash_password
-from server.billing import cny_to_micro
+from server.billing import apply_catalog, cny_to_micro
 from server.config import settings
 from server.database import Base, SessionLocal, engine
-from server.models import LLMModel, SharedBuild, User, UserPreference, WalletLedger
+from server.models import LLMModel, SharedBuild, User, WalletLedger
 
 
 def _migrate_schema(eng) -> None:
@@ -30,6 +30,9 @@ def init_db_and_seed(target_engine=None, session_factory=None) -> None:
     with sf() as db:
         _ensure_admin(db)
         _ensure_default_models(db)
+        for model in db.scalars(select(LLMModel)):
+            apply_catalog(model)
+        db.commit()
         _ensure_seed_plaza_guides(db)
 
 
@@ -68,7 +71,6 @@ def _ensure_admin(db: Session) -> None:
     )
     db.add(admin)
     db.flush()
-    db.add(UserPreference(user_id=admin.id))
     db.add(
         WalletLedger(
             user_id=admin.id,

@@ -28,25 +28,13 @@ from server.model_display import (
     mask_public_model_label,
     mask_public_model_slug,
 )
-from server.models import LLMModel, User, UserPreference
+from server.models import LLMModel, User
+from server.chat_service import LocalPreferences
 from server.request_context import scoped_request_context
 from sqlalchemy import select
 from updater import get_local_version
 
 router = APIRouter(tags=["atlas"])
-
-
-def _user_unique_tags(db_sess: Session, user: User | None) -> dict[str, list[str]]:
-    if not user:
-        return {}
-    pref = db_sess.execute(select(UserPreference).where(UserPreference.user_id == user.id)).scalar_one_or_none()
-    if not pref:
-        return {}
-    try:
-        raw = json.loads(pref.unique_tags_json or "{}")
-        return {str(k): list(v) for k, v in raw.items() if isinstance(v, list)}
-    except Exception:
-        return {}
 
 
 @router.get("/api/config")
@@ -55,7 +43,7 @@ def api_config(
     db_sess: Session = Depends(get_db),
 ):
     atlas = get_atlas_db()
-    u_tags = _user_unique_tags(db_sess, user)
+    u_tags = {}
 
     models = db_sess.execute(
         select(LLMModel).where(LLMModel.enabled.is_(True)).order_by(LLMModel.sort_order, LLMModel.id)
@@ -209,7 +197,7 @@ def api_unique_detail(
     db_sess: Session = Depends(get_db),
 ):
     atlas = get_atlas_db()
-    u_tags = _user_unique_tags(db_sess, user)
+    u_tags = {}
     with scoped_request_context(unique_tags=u_tags):
         item = atlas.get_unique_by_slug(slug.strip())
     if not item:
@@ -253,7 +241,12 @@ def api_search_uniques(
     db_sess: Session = Depends(get_db),
 ):
     atlas = get_atlas_db()
-    u_tags = _user_unique_tags(db_sess, user)
+    u_tags = {}
+    if user:
+        try:
+            u_tags = LocalPreferences(unique_tags=body.get('unique_tags', {})).unpack()[2]
+        except ValueError:
+            raise HTTPException(422, '标签格式错误') from None
     kw_str = (body.get("keywords") or "").strip()
     keywords = [k for k in kw_str.split() if k] if kw_str else None
     with scoped_request_context(unique_tags=u_tags):

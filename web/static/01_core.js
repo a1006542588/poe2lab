@@ -856,6 +856,7 @@ async function shareAssistantReply(btn, questionText, answerMd) {
       ascName = TREE.ascKey || "";
     } catch (_) {}
   }
+  if (!confirm('确认将用户名、标题、提问、AI 回答及所附天赋树保存到服务器并公开展示？任何人都可以查看。')) return;
   btn.disabled = true;
   btn.textContent = "生成中…";
   try {
@@ -869,7 +870,7 @@ async function shareAssistantReply(btn, questionText, answerMd) {
         class_name: clsName,
         ascendancy_name: ascName,
         build_hash: buildHash,
-        is_public: true,
+        is_public: true, confirmed: true,
       }),
     });
     const data = await resp.json();
@@ -995,7 +996,7 @@ function switchAuthMode(mode) {
   document.getElementById("auth-error").textContent = "";
   if (isReg) {
     const tip = document.getElementById("reg-bonus-tip");
-    if (tip) tip.textContent = `新用户注册即赠 ¥${Number(SITE_INFO.new_user_quota_cny || 5).toFixed(2)} 体验额度，云端保存对话与个人构筑逻辑。`;
+    if (tip) tip.textContent = `新用户注册即赠 ¥${Number(SITE_INFO.new_user_quota_cny || 5).toFixed(2)} 体验额度，私人对话和设置保存在当前浏览器。`;
     const invLbl = document.getElementById("reg-invite-label");
     if (invLbl) invLbl.textContent = SITE_INFO.require_invite_code ? "邀请码（必填）" : "邀请码（选填）";
     const needEmail = !!SITE_INFO.require_email_verification;
@@ -1107,11 +1108,7 @@ async function submitLogin() {
     });
     const data = await resp.json();
     if (!resp.ok) { errEl.textContent = data.detail || "登录失败"; return; }
-    CURRENT_USER = data.user;
-    closeAuthModal();
-    renderAuthUI();
-    await loadConversations();
-    await refreshConfigForUser();
+    location.reload();
   } catch (e) {
     errEl.textContent = "网络错误：" + e.message;
   } finally {
@@ -1155,11 +1152,7 @@ async function submitRegister() {
       if (!SITE_INFO.require_email_verification && SITE_INFO.enable_captcha) refreshCaptcha();
       return;
     }
-    CURRENT_USER = data.user;
-    closeAuthModal();
-    renderAuthUI();
-    await loadConversations();
-    await refreshConfigForUser();
+    location.reload();
   } catch (e) {
     errEl.textContent = "网络错误：" + e.message;
   } finally {
@@ -1168,22 +1161,9 @@ async function submitRegister() {
 }
 
 async function doLogout() {
-  await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-  CURRENT_USER = null;
-  renderAuthUI();
-  conversations = [{ id: "guest_local", title: "新对话", messages: [], local: true }];
-  activeConvId = "guest_local";
-  renderConvBar();
-  renderActiveConvMessages();
-}
-
-async function refreshConfigForUser() {
-  try {
-    const cfg = await fetch("/api/config").then(r => r.json());
-    CLOUD_MODELS = cfg.models || [];
-    renderCloudModelsUI();
-    refreshCustomTagOptions((cfg.stats && cfg.stats.unique_custom_tags) || []);
-  } catch (_) {}
+  if (isBusy) stopChat();
+  const response = await fetch('/api/auth/logout', {method:'POST'});
+  if (response.ok) location.reload();
 }
 
 async function openWalletModal(open) {
@@ -1675,7 +1655,7 @@ function switchSettingsPane(pane) {
 async function loadRuntimeSettingsUI() {
   try {
     const res = await fetch("/api/settings").then(r => r.json());
-    const s = res.settings || {};
+    const s = {...res.settings, ...privatePrefs.settings};
     RS_KEYS.forEach(k => {
       const el = document.getElementById("rs-" + k);
       if (!el) return;
@@ -1700,14 +1680,15 @@ async function saveRuntimeSettingsUI() {
   const st = document.getElementById("rs-status");
   st.textContent = "保存中…";
   try {
-    const resp = await fetch("/api/settings", {
+    const resp = await fetch("/api/settings/validate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ settings: payload }),
     });
     const res = await resp.json();
     if (resp.ok && res.ok) {
-      st.innerHTML = '<span class="badge-ok">✓ 已保存到当前账号</span>';
+      if (!await savePrefs({settings: res.settings})) { st.textContent = "本地保存失败"; return; }
+      st.innerHTML = '<span class="badge-ok">✓ 已保存到本机</span>';
       setTimeout(() => openSettings(false), 350);
     } else {
       st.innerHTML = `<span style="color:var(--danger)">${escHtml(res.detail || res.error || "保存失败")}</span>`;
@@ -1719,13 +1700,7 @@ async function saveRuntimeSettingsUI() {
 
 async function resetRuntimeSettings() {
   if (!CURRENT_USER) { openSettings(false); openAuthModal("login"); return; }
-  const resp = await fetch("/api/settings", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ reset: true }),
-  });
-  const res = await resp.json();
-  if (resp.ok && res.ok) {
+  if (await savePrefs({settings: {}})) {
     await loadRuntimeSettingsUI();
     document.getElementById("rs-status").innerHTML = '<span class="badge-ok">✓ 已恢复默认参数</span>';
   }
@@ -1873,6 +1848,8 @@ async function init() {
   ]);
 
   CURRENT_USER = authData.authenticated ? authData.user : null;
+  adoptOldBuilds();
+  restoreSavedPob2Profile();
   if (authData.site) SITE_INFO = authData.site;
   renderAuthUI();
 
@@ -1931,8 +1908,8 @@ async function init() {
   fillSel("u-cls", st.unique_classes);
   refreshCustomTagOptions(st.unique_custom_tags || []);
 
-  runUniqueSearch();
   await loadConversations();
+  runUniqueSearch();
   const qs = new URLSearchParams(location.search);
   const remixId = qs.get("remix");
   const plazaGuideId = qs.get("plaza");

@@ -16,6 +16,42 @@ from server.models import BudgetHold, LLMModel, RedeemClaim, RedeemCode, UsageLo
 
 MICRO_PER_CNY = 1_000_000
 
+# https://developers.openai.com/api/docs/models/gpt-6.2-sol · Standard, USD 数字 1:1 作为元。
+SOL_MODEL = 'gpt-6.2-sol'
+
+
+def apply_catalog(model):
+    if model.model_name == SOL_MODEL:
+        model.input_price_cny_per_1m = 2.0
+        model.cached_input_price_cny_per_1m = 0.1
+        model.output_price_cny_per_1m = 10.0
+
+
+def sol_micro(prompt, cached, output, write_30m=0, write_12h=0):
+    # 分别计算每一次上游调用，不能把多轮对话相加后套长上下文倍率。
+    prompt = max(0, prompt)
+    hit = min(prompt, max(0, cached))
+    long = min(prompt - hit, max(0, write_12h))
+    short = min(prompt - hit - long, max(0, write_30m))
+    ordinary = prompt - hit - short - long
+    tenths = ordinary * 20 + hit + short * 25 + long * 50
+    if prompt > 272_000:
+        tenths = tenths * 2 + max(0, output) * 150
+    else:
+        tenths += max(0, output) * 100
+    return (tenths + 9) // 10
+
+
+def usage_cost(summary, model_name, price):
+    if model_name == SOL_MODEL:
+        if summary.get('records'):
+            return sum(sol_micro(r.prompt_tokens, r.cached_tokens, r.completion_tokens, r.write_30m, r.write_12h)
+                       for r in summary['records'])
+        return sol_micro(int(summary.get('prompt_tokens') or 0), int(summary.get('cached_tokens') or 0),
+                         int(summary.get('completion_tokens') or 0))
+    return calculate_cost_micro_cny(summary.get('prompt_tokens') or 0, summary.get('cached_tokens') or 0,
+                                    summary.get('completion_tokens') or 0, **price)
+
 
 def cny_to_micro(cny: float | Decimal) -> int:
     d = Decimal(str(cny))
@@ -144,7 +180,7 @@ def settle_chat_usage(
         cached_input_price_cny_per_1m=model_cfg.cached_input_price_cny_per_1m,
         output_price_cny_per_1m=model_cfg.output_price_cny_per_1m,
     )
-    cost = calculate_cost_micro_cny(p_tok, c_tok, o_tok, **price)
+    cost = usage_cost(usage_summary, model_cfg.model_name, price)
 
     user = _lock_wallet(db, user_id)
     charge = min(cost, user.balance_micro_cny)
@@ -159,7 +195,7 @@ def settle_chat_usage(
     # 记录完整用量日志
     usage_log = UsageLog(
         user_id=user_id,
-        conversation_id=conversation_id,
+        conversation_id='',
         model_slug=model_cfg.slug,
         mode=mode,
         calls_count=calls,
@@ -168,7 +204,7 @@ def settle_chat_usage(
         completion_tokens=o_tok,
         cost_micro_cny=cost,
         status=status,
-        error_msg=(error_msg or "")[:500],
+        error_msg='',  # 异常文本可能含请求内容；只留结算状态。
     )
     db.add(usage_log)
 

@@ -11,6 +11,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from server.ai_budget import overview
+from server.billing import apply_catalog
 from server.atlas import reload_atlas_db
 from server.auth import require_admin
 from server.billing import admin_adjust_balance, cny_to_micro, generate_code_string, micro_to_cny
@@ -206,6 +207,7 @@ def admin_create_model(req: ModelPayload, _admin: User = Depends(require_admin),
         sort_order=req.sort_order,
         description=req.description.strip(),
     )
+    apply_catalog(m)
     db.add(m)
     db.commit()
     db.refresh(m)
@@ -241,6 +243,7 @@ def admin_update_model(
     m.is_default = req.is_default
     m.sort_order = req.sort_order
     m.description = req.description.strip()
+    apply_catalog(m)
     db.commit()
     db.refresh(m)
     return {"ok": True, "model": _serialize_admin_model(m)}

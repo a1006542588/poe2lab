@@ -3458,7 +3458,9 @@ def _record_usage_to_context(model: str, messages: list, tools: list | None, res
     extracted = extract_usage_from_response(resp_data) if extract_usage_from_response else None
     if extracted is not None:
         p_tok, c_tok, o_tok = extracted
-        collector.add(model=model, prompt_tokens=p_tok, cached_tokens=c_tok, completion_tokens=o_tok, estimated=False, stage=stage)
+        from server.request_context import cache_writes
+        collector.add(model=model, prompt_tokens=p_tok, cached_tokens=c_tok, completion_tokens=o_tok,
+                      estimated=False, stage=stage, **cache_writes(resp_data['usage']))
     else:
         msg_out = ((resp_data.get("choices") or [{}])[0].get("message") or {})
         out_text = (msg_out.get("content") or "") + (msg_out.get("reasoning_content") or "")

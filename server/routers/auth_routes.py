@@ -34,7 +34,6 @@ from server.models import (
     RedeemClaim,
     RedeemCode,
     User,
-    UserPreference,
     WalletLedger,
     utcnow,
 )
@@ -328,7 +327,6 @@ def register(req: RegisterReq, request: Request, response: Response, db: Session
     )
     db.add(user)
     db.flush()
-    db.add(UserPreference(user_id=user.id))
 
     if bonus_micro > 0:
         db.add(

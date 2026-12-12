@@ -17,7 +17,7 @@ from server import bootstrap as bootstrap_mod
 from server import database as db_mod
 from server import main as main_mod
 from server.config import settings
-from server.models import LLMModel, RedeemCode, UsageLog, User, WalletLedger
+from server.models import Conversation, LLMModel, Message, RedeemCode, UsageLog, User, UserPreference, WalletLedger
 from server.routers import chat_routes
 from server import ai_budget
 
@@ -47,6 +47,7 @@ def app_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "new_user_quota_cny", 5.0)
     monkeypatch.setattr(settings, "ip_register_limit_per_day", 50)
     monkeypatch.setattr(settings, "default_api_key", "sk-test-server-managed-key")
+    monkeypatch.setattr(settings, "default_model", "mock-custom-model")
     monkeypatch.setattr(settings, "default_input_price_cny_per_1m", 2.0)
     monkeypatch.setattr(settings, "default_cached_input_price_cny_per_1m", 0.5)
     monkeypatch.setattr(settings, "default_output_price_cny_per_1m", 8.0)
@@ -210,26 +211,26 @@ def test_auth_captcha_5_yuan_bonus_and_isolation(app_client):
     hdr_a = {"Authorization": f"Bearer {tok_a}"}
     hdr_b = {"Authorization": f"Bearer {tok_b}"}
 
-    # 个人设置、个人逻辑、个人暗金标签严格隔离（且不改服务器磁盘）
-    assert client.post("/api/settings", headers=hdr_a, json={"settings": {"single_max_steps": 5, "temperature": 0.7}}).status_code == 200
-    assert client.post("/api/custom_logic", headers=hdr_a, json={"content": "ALICE_ONLY_LOGIC"}).status_code == 200
-    assert client.post("/api/unique_tags", headers=hdr_a, json={"slug": "test-unique", "tags": ["AliceTag"]}).status_code == 200
-
-    # 校验 A 看到自己的，B 看不到 A 的
-    set_a = client.get("/api/settings", headers=hdr_a).json()["settings"]
-    set_b = client.get("/api/settings", headers=hdr_b).json()["settings"]
-    assert set_a["single_max_steps"] == 5
-    assert set_b["single_max_steps"] != 5
-
-    logic_a = client.get("/api/custom_logic", headers=hdr_a).json()
-    logic_b = client.get("/api/custom_logic", headers=hdr_b).json()
-    assert logic_a["content"] == "ALICE_ONLY_LOGIC"
-    assert logic_b["content"] != "ALICE_ONLY_LOGIC"
-
-    cfg_a = client.get("/api/config", headers=hdr_a).json()
-    cfg_b = client.get("/api/config", headers=hdr_b).json()
-    assert "AliceTag" in cfg_a["stats"]["unique_custom_tags"]
-    assert "AliceTag" not in cfg_b["stats"]["unique_custom_tags"]
+    for path in ('conversations', 'custom_logic', 'settings', 'unique_tags'):
+        assert client.post('/api/' + path, headers=hdr_a, json={}).status_code in (404, 405)
+    with db_mod.SessionLocal() as db:
+        assert db.query(UserPreference).count() == 0
+        uid = reg_a['user']['id']
+        c = Conversation(user_id=uid, title='legacy')
+        c.messages.append(Message(role='user', content='original text'))
+        db.add_all([c, UserPreference(user_id=uid, custom_logic='personal rule')])
+        db.commit()
+    url = '/api/user/legacy'
+    data = client.get(url, headers=hdr_a).json()
+    assert data['conversations'][0]['messages'][0]['content'] == 'original text'
+    assert data['preferences']['custom_logic'] == 'personal rule'
+    assert not client.get(url, headers=hdr_b).json()['conversations']
+    assert client.post(url+'/ack', headers=hdr_a, json={'digest': '0'*64}).status_code == 409
+    assert client.get(url, headers=hdr_a).json() == data
+    assert client.post(url+'/ack', headers=hdr_a, json={'digest': data['digest']}).status_code == 200
+    assert not client.get(url, headers=hdr_a).json()['digest']
+    with db_mod.SessionLocal() as db:
+        assert db.query(Message).count() == 0 and db.query(UserPreference).count() == 0
 
 
 def test_exact_micro_cny_billing_single_and_sse_and_low_balance(app_client, monkeypatch):
@@ -270,14 +271,12 @@ def test_exact_micro_cny_billing_single_and_sse_and_low_balance(app_client, monk
             ])
 
     with mock.patch("urllib.request.urlopen", return_value=_FakeResp()):
-        # 关闭首步强制查库方便直接出回复
-        client.post("/api/settings", headers=hdr, json={"settings": {"require_tool_first": False}})
 
         # 1) 测试同步 /api/chat 精确扣费
         r = client.post(
             "/api/chat",
             headers=hdr,
-            json={"messages": [{"role": "user", "content": "电球和大法师怎么联动"}], "mode": "single"},
+            json={"preferences": {"settings": {"require_tool_first": False}}, "messages": [{"role": "user", "content": "电球和大法师怎么联动"}], "mode": "single"},
         )
         assert r.status_code == 200, r.text
         data = r.json()
@@ -286,17 +285,17 @@ def test_exact_micro_cny_billing_single_and_sse_and_low_balance(app_client, monk
         assert data["billing"]["balance_cny"] == 4.35
         conv_id = data["conversation_id"]
 
-        # 校验云端会话已保存消息与费用
-        conv = client.get(f"/api/conversations/{conv_id}", headers=hdr).json()
-        assert len(conv["messages"]) == 2
-        assert conv["messages"][1]["cost_micro_cny"] == 650_000
+        assert client.get(f'/api/conversations/{conv_id}', headers=hdr).status_code == 404
+        with SessionCls() as db:
+            assert db.query(Conversation).count() == db.query(Message).count() == 0
+            assert not db.query(UsageLog).one().conversation_id
 
         # 2) 测试 SSE 流式 /api/chat/stream 精确扣费与事件格式
         with client.stream(
             "POST",
             "/api/chat/stream",
             headers=hdr,
-            json={"conversation_id": conv_id, "messages": [{"role": "user", "content": "那法杖词缀怎么选"}], "mode": "single"},
+            json={"preferences": {"settings": {"require_tool_first": False}}, "conversation_id": conv_id, "messages": [{"role": "user", "content": "那法杖词缀怎么选"}], "mode": "single"},
         ) as stream_resp:
             assert stream_resp.status_code == 200
             raw_sse = "".join(stream_resp.iter_text())
@@ -381,23 +380,29 @@ def test_wallet_preserves_interleaved_updates_and_ledger(app_client):
         assert running == db.get(User, uid).balance_micro_cny == 10_900_000
 
 
-def test_failed_reply_save_rolls_back_charge(app_client):
-    from sqlalchemy.exc import IntegrityError
-
-    client, SessionCls = app_client
-    uid = _register_user(client, "reply_atomic")["user"]["id"]
-    with SessionCls() as db:
-        model_id = db.query(LLMModel).first().id
-    # 会话在上游调用期间被删除，回复的外键校验应失败，不能留下已结算的账单。
-    with pytest.raises(IntegrityError):
-        chat_routes._persist_assistant_and_settle(
-            user_id=uid, conv_id="deleted", model_id=model_id, mode="single",
-            res={"reply": "reply"}, usage_summary={"prompt_tokens": 50_000}, elapsed=1.0,
-        )
-    with SessionCls() as db:
-        assert db.get(User, uid).balance_micro_cny == 5_000_000
-        assert db.query(UsageLog).filter_by(user_id=uid).count() == 0
-        assert db.query(WalletLedger).filter_by(user_id=uid, entry_type="chat_cost").count() == 0
+def test_official_sol_per_call_rates(app_client):
+    from server.request_context import UsageCollector, scoped_request_context
+    from agent_demo import _record_usage_to_context
+    client, sessions = app_client
+    uid = _register_user(client, 'sol_billing')['user']['id']
+    with sessions() as db:
+        model = db.query(LLMModel).first()
+        model.model_name = 'gpt-6.2-sol'
+        billing_mod.apply_catalog(model)
+        budget = ai_budget.reserve(db, uid, model)
+        db.commit()
+        with scoped_request_context(usage_collector=budget):
+            for _ in range(2):
+                _record_usage_to_context(model.model_name, [], [], {'usage': {
+                    'input_tokens': 200000, 'output_tokens': 1000,
+                    'input_tokens_details': {'cached_tokens': 50000, 'cache_write_tokens': 30000,
+                        'cache_write_tokens_details': {'ttl_30m_tokens': 20000, 'ttl_12h_tokens': 10000}}}})
+        actual, balance = billing_mod.settle_chat_usage(db, user_id=uid, model_cfg=model, conversation_id='x',
+            budget=budget, mode='multi', usage_summary=budget.summary())
+        assert actual == 710000 and balance == 4290000
+    assert billing_mod.sol_micro(272000, 0, 1) == 544010
+    assert billing_mod.sol_micro(272001, 0, 1) == 1088019
+    assert billing_mod.sol_micro(10000, 10000, 0) == 1000
 
 
 def test_admin_restart_and_bootstrap_guards(app_client, monkeypatch):
@@ -539,7 +544,6 @@ def test_streaming_delta_sse_and_tool_cache(app_client):
     client, _ = app_client
     reg = _register_user(client, "stream_tester")
     hdr = {"Authorization": f"Bearer {reg['token']}"}
-    client.post("/api/settings", headers=hdr, json={"settings": {"require_tool_first": False}})
 
     sse_chunks = [
         b'data: {"choices":[{"delta":{"content":"\xe6\xb5\x8b\xe8\xaf\x95"}}]}\n',
@@ -564,6 +568,7 @@ def test_streaming_delta_sse_and_tool_cache(app_client):
             "/api/chat/stream",
             headers=hdr,
             json={
+                "preferences": {"settings": {"require_tool_first": False}},
                 "messages": [{"role": "user", "content": "测试流式"}],
                 "mode": "single",
                 "tree_context": {"class_name": "女巫", "allocated_ids": [], "keystones": ["异能魔力"]},
@@ -586,6 +591,7 @@ def test_public_share_and_bd_plaza_flow(app_client):
     hdr_a = {"Authorization": f"Bearer {reg_a['token']}"}
     hdr_b = {"Authorization": f"Bearer {reg_b['token']}"}
 
+    assert client.post("/api/shares", headers=hdr_a, json={"title":"demo", "answer_md":"private", "is_public":True}).status_code == 400
     created = client.post(
         "/api/shares",
         headers=hdr_a,
@@ -596,7 +602,7 @@ def test_public_share_and_bd_plaza_flow(app_client):
             "class_name": "魔巫",
             "ascendancy_name": "风暴编织者",
             "build_hash": "#build=eyJ0ZXN0IjoxfQ",
-            "is_public": True,
+            "is_public": True, "confirmed": True,
         },
     )
     assert created.status_code == 200

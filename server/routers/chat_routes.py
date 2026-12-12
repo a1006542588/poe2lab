@@ -1,4 +1,4 @@
-"""AI 对话接口（SSE 流式进度 + 同步回退 + 取消 + 并发锁 + 精准微元扣费与云端落库）。"""
+"""AI 对话接口（SSE 流式进度 + 同步回退 + 取消 + 并发锁 + 精准微元扣费，正文仅在请求内处理）。"""
 from __future__ import annotations
 
 import asyncio
@@ -22,17 +22,18 @@ from server.billing import (
 )
 from server.chat_service import (
     execute_agent_chat,
-    load_user_preferences_payload,
+    LocalPreferences,
     mark_request_cancelled,
 )
 from server.database import SessionLocal, get_db
 from server.model_display import mask_public_model_label, mask_public_model_slug
-from server.models import Conversation, LLMModel, Message, User, UserPreference, utcnow
+from server.models import LLMModel, User
 
 router = APIRouter(tags=["chat"])
 
 
 class ChatRequest(BaseModel):
+    preferences: LocalPreferences = Field(default_factory=LocalPreferences)
     conversation_id: str | None = None
     messages: list[dict] = Field(default_factory=list)
     model_slug: str = ""
@@ -97,46 +98,14 @@ def _prepare_chat_context(db: Session, user: User, req: ChatRequest):
         )
 
     model_cfg = _resolve_model(db, req.model_slug)
-    pref = db.execute(select(UserPreference).where(UserPreference.user_id == user.id)).scalar_one_or_none()
-    rs, custom_logic, unique_tags = load_user_preferences_payload(pref)
+    rs, custom_logic, unique_tags = req.preferences.unpack()
 
-    # 获取或自动创建云端会话
-    conv: Conversation | None = None
-    if req.conversation_id:
-        conv = db.execute(
-            select(Conversation).where(Conversation.id == req.conversation_id, Conversation.user_id == user.id)
-        ).scalar_one_or_none()
-    if not conv:
-        title = clean_msgs[-1]["content"].strip().splitlines()[0][:28] or "新对话"
-        conv = Conversation(
-            user_id=user.id,
-            title=title,
-            mode=req.mode if req.mode in ("single", "multi", "auto") else "single",
-            model_slug=model_cfg.slug,
-        )
-        db.add(conv)
-        db.flush()
-    else:
-        if conv.title in ("新对话", ""):
-            conv.title = clean_msgs[-1]["content"].strip().splitlines()[0][:28] or "新对话"
-        conv.mode = req.mode if req.mode in ("single", "multi", "auto") else conv.mode
-        conv.model_slug = model_cfg.slug
-        conv.updated_at = utcnow()
-
-    # 先落库用户提问
-    user_msg = Message(
-        conversation_id=conv.id,
-        role="user",
-        content=clean_msgs[-1]["content"],
-        model_slug=model_cfg.slug,
-    )
     budget = reserve(db, user.id, model_cfg)
-    db.add(user_msg)
     db.commit()
-    return clean_msgs, model_cfg, conv.id, rs, custom_logic, unique_tags, budget
+    return clean_msgs, model_cfg, uuid.uuid4().hex, rs, custom_logic, unique_tags, budget
 
 
-def _persist_assistant_and_settle(
+def _settle_chat(
     *,
     user_id: int,
     conv_id: str,
@@ -149,7 +118,7 @@ def _persist_assistant_and_settle(
     budget=None,
 ) -> dict:
     with SessionLocal() as sdb:
-        model_cfg = sdb.get(LLMModel, model_id)
+        model_cfg = budget.model if budget else sdb.get(LLMModel, model_id)
         status_str = "error" if error_msg else ("cancelled" if res.get("cancelled") else "ok")
         cost_micro, new_bal = settle_chat_usage(
             sdb,
@@ -162,27 +131,6 @@ def _persist_assistant_and_settle(
             error_msg=error_msg,
             commit=False, budget=budget,
         )
-        if not error_msg and not res.get("cancelled"):
-            msg = Message(
-                conversation_id=conv_id,
-                role="assistant",
-                content=res.get("reply") or "",
-                tool_trace_json=json.dumps(res.get("tool_trace") or [], ensure_ascii=False),
-                tool_skills_json=json.dumps(res.get("tool_skills") or [], ensure_ascii=False),
-                passive_path_json=json.dumps(res["passive_path"], ensure_ascii=False) if res.get("passive_path") else None,
-                route_info_json=json.dumps(res["route_info"], ensure_ascii=False) if res.get("route_info") else None,
-                expert_trace_json=json.dumps(res.get("expert_trace") or [], ensure_ascii=False),
-                model_slug=model_cfg.slug,
-                prompt_tokens=int(usage_summary.get("prompt_tokens") or 0),
-                cached_tokens=int(usage_summary.get("cached_tokens") or 0),
-                completion_tokens=int(usage_summary.get("completion_tokens") or 0),
-                cost_micro_cny=cost_micro,
-                elapsed_sec=elapsed,
-            )
-            sdb.add(msg)
-            conv = sdb.get(Conversation, conv_id)
-            if conv:
-                conv.updated_at = utcnow()
         sdb.commit()
 
         return {
@@ -266,7 +214,7 @@ async def chat_stream(
                 on_progress=lambda text: _push("progress", {"text": text}),
                 on_delta=lambda text: _push("delta", {"text": text}),
             )
-            billing_info = _persist_assistant_and_settle(
+            billing_info = _settle_chat(
                 user_id=user_id,
                 conv_id=conv_id,
                 model_id=model_id,
@@ -339,7 +287,7 @@ def chat_sync(
             unique_tags=unique_tags,
             tree_context=req.tree_context if isinstance(req.tree_context, dict) else None,
         )
-        billing_info = _persist_assistant_and_settle(
+        billing_info = _settle_chat(
             user_id=user.id,
             conv_id=conv_id,
             model_id=model_cfg.id,

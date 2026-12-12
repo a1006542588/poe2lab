@@ -1099,7 +1099,7 @@ document.getElementById("sk-kw").addEventListener("input", () => {
 async function loadCustomLogic() {
   const res = await fetch("/api/custom_logic").then(r => r.json());
   const ed = document.getElementById("logic-editor");
-  ed.value = res.content || "";
+  ed.value = privatePrefs.custom_logic ?? res.content ?? "";
   document.getElementById("logic-status").textContent = `已加载（${ed.value.length} 字）`;
 }
 async function saveCustomLogic() {
@@ -1107,15 +1107,8 @@ async function saveCustomLogic() {
   const ed = document.getElementById("logic-editor");
   const st = document.getElementById("logic-status");
   st.textContent = "保存中…";
-  const resp = await fetch("/api/custom_logic", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content: ed.value }),
-  });
-  const res = await resp.json();
-  st.innerHTML = (resp.ok && res.ok)
-    ? `<span class="badge-ok">✓ 已保存到个人空间（${res.length} 字）</span>`
-    : `<span style="color:var(--danger)">${escHtml(res.detail || "保存失败")}</span>`;
+  if (ed.value.length > 20000) { st.textContent = '请缩短至 20,000 字以内'; return; }
+  st.textContent = await savePrefs({custom_logic: ed.value}) ? `已保存到本机（${ed.value.length} 字）` : '保存失败';
 }
 document.getElementById("logic-editor").addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveCustomLogic(); }

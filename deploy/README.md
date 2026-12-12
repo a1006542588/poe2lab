@@ -10,7 +10,15 @@
 4. Nginx 终止 TLS 并代理至本机 8765，所有代理位置均设置 `proxy_set_header X-Forwarded-For $remote_addr;`。SSE 关闭缓冲，单独设置长超时。执行 `nginx -t` 再 reload。若前面还有 CDN，应先限定可信来源并恢复访客地址。验证码和会话并发锁在进程内，常态保持单 worker。
 5. 上线前用 SQLite 的 `Connection.backup()` 获取一致快照，检查 `PRAGMA quick_check`，保存旧代码、单元和站点配置。备份含私人数据，不可公开。测试在隔离目录中执行 `python -m pytest -q tests`，使用独立 `data/`，不要复制真实 `.env`。冷启动会加载星图和向量索引，等 `/api/health` 的 `ok` 为真再切换流量。
 
+## 本机存储和迁移
+
+公网版登录后，私人会话、个人参数、构筑逻辑与标签按账号保存在当前浏览器的 IndexedDB，天赋和 PoB 档案保存在分账号的 localStorage。换设备或清理站点数据前，在设置中导出本机 JSON（含私人内容）。AI 会在请求期间使用必要的历史与偏好；本服务不再写入新的会话、消息或偏好行。账号、验证与支付相关数据继续保存在服务器。公开广场只接受主动确认的公开分享。
+
+旧用户在常用浏览器确认迁移后，前端写入、读回校验，再提交该用户旧记录的摘要。服务器校验通过才删除相应旧会话、消息和偏好。旧备份不会随线上迁移更新。迁移过程中请勿在不同设备同时操作。常规 Uvicorn 访问日志已关闭。线上 Nginx 站点配置在两个 server 块使用 `access_log off;`，HTTPS 代理使用 `proxy_request_buffering off;`、`proxy_http_version 1.1;` 与 `proxy_max_temp_file_size 0;`，减少访问记录和临时文件。
+
 ## AI 成本控制
+
+`gpt-6.2-sol` 采用 [OpenAI 标准价格](https://developers.openai.com/api/docs/models/gpt-6.2-sol)，按美元标价数字 1:1 作为人民币（2026-12-12 核对）。每百万 Token 输入 2 元、缓存命中 0.10 元、输出 10 元，已报告的 30 分钟与 12 小时缓存写入分别为 2.50 和 5 元，不重复计普通输入。每次上游调用的输入超过 272,000 时，该调用输入和缓存费用翻倍，输出单价乘 1.5。规则在 `server/billing.py` 维护，应用启动及后台保存模型时同步基础价格，不自动跟踪官方后续调价。历史账单不重算。
 
 `AI_REQUEST_CNY=2`、`AI_USER_DAILY_CNY=10`、`AI_SITE_DAILY_CNY=100` 为默认值。修改 `.env` 后重启服务生效。当天从北京时间 00:00 开始，按结算时间归属；跨天仍在执行的任务继续占用额度。后台「今日 AI 预算」显示按模型配置价格计算的成本，已用加预占达到 80% 时标红。旁边的「近 24 小时消耗」是滚动统计。
 

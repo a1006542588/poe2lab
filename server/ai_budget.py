@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, select
 
 from server import database
-from server.billing import calculate_cost_micro_cny, cny_to_micro, lock_budget, micro_to_cny, settle_chat_usage
+from server.billing import SOL_MODEL, calculate_cost_micro_cny, cny_to_micro, lock_budget, micro_to_cny, settle_chat_usage, sol_micro, usage_cost
 from server.config import settings
 from server.models import BudgetHold, UsageLog, User, utcnow
 from server.request_context import UsageCollector
@@ -68,7 +68,7 @@ class RequestBudget(UsageCollector):
         self.amount = hold.amount
         self.hold_id = hold.id
         self.user_id = hold.user_id
-        self.model = SimpleNamespace(slug=model.slug, display_name=model.display_name)
+        self.model = SimpleNamespace(slug=model.slug, display_name=model.display_name, model_name=model.model_name)
         self.expires = hold.expires_at
         self.pending = {}
         self._lock = threading.RLock()
@@ -82,17 +82,20 @@ class RequestBudget(UsageCollector):
         with self._lock:
             self.pending.pop(tid, None)
             usage = self.summary()
-            spent = calculate_cost_micro_cny(usage['prompt_tokens'], usage['cached_tokens'],
-                                             usage['completion_tokens'], **self.price)
+            spent = usage_cost(usage, self.model.model_name, self.price)
             available = self.amount - spent - sum(self.pending.values())
             input_cost = calculate_cost_micro_cny(prompt, 0, 0, **self.price)
             output_price = Decimal(str(self.price['output_price_cny_per_1m']))
+            if self.model.model_name == SOL_MODEL:
+                # 请求使用默认 30m 策略，预留可能的写入费，结算仅认实际报告的写入量。
+                input_cost = sol_micro(prompt, 0, 0, write_30m=prompt)
+                output_price = Decimal(15 if prompt > 272_000 else 10)
             cap = min(requested or 16384, 16384)
             if output_price > 0:
                 cap = min(cap, int(Decimal(available - input_cost) / output_price))
             if available < input_cost or cap < 1 or utcnow() >= self.expires:
                 raise HTTPException(429, '本次 AI 预算不足，请缩短上下文或改用单专家模式')
-            self.pending[tid] = calculate_cost_micro_cny(prompt, 0, cap, **self.price)
+            self.pending[tid] = input_cost + int((cap * output_price).__ceil__())
             return cap
 
     def add(self, **record):
