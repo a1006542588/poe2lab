@@ -33,7 +33,7 @@ class ContextWindowSettingsTests(unittest.TestCase):
         cfg = agent_demo.load_runtime_settings()
         self.assertEqual(cfg["context_window"], 64000)
         self.assertEqual(cfg["max_output_tokens"], 0)
-        self.assertEqual(cfg["request_timeout_sec"], 120)
+        self.assertEqual(cfg["request_timeout_sec"], 240)
 
     def test_context_window_is_clamped_to_its_own_range(self):
         saved = agent_demo.save_runtime_settings({"context_window": 10})

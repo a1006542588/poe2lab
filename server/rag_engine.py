@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import json
 import os
 import re
@@ -1462,6 +1463,8 @@ def _ensure_3d_projection(st: dict[str, Any]) -> dict[str, Any]:
             },
         }
 
+        # 与本代投影共用生命周期，热重建时随 _STATE 一同失效。
+        encoded = json.dumps(payload_cached, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         proj3d = {
             "bal_mean": bal_mean,
             "bal_W": W4,
@@ -1471,6 +1474,8 @@ def _ensure_3d_projection(st: dict[str, Any]) -> dict[str, Any]:
             "coords_semantic": coords_semantic,
             "coords_sphere": coords_sphere,
             "payload": payload_cached,
+            "json_bytes": encoded,
+            "etag": f'W/"{hashlib.sha256(encoded).hexdigest()}"',
         }
         st["proj3d"] = proj3d
         return proj3d
@@ -1481,6 +1486,11 @@ def get_rag_vector_space() -> dict[str, Any]:
     st = _ensure_loaded()
     p3 = _ensure_3d_projection(st)
     return p3["payload"]
+
+
+def get_rag_vector_response() -> tuple[bytes, str]:
+    projection = _ensure_3d_projection(_ensure_loaded())
+    return projection["json_bytes"], projection["etag"]
 
 
 def get_rag_chunk_detail(chunk_id: int, *, neighbors: int = 8) -> dict[str, Any] | None:

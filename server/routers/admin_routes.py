@@ -120,12 +120,15 @@ def admin_update_user(
         raise HTTPException(status_code=404, detail="用户不存在")
     if target.id == admin.id and req.is_active is False:
         raise HTTPException(status_code=400, detail="不能停用当前管理员账号")
+    previous = (target.is_active, target.role)
     if req.is_active is not None:
         target.is_active = req.is_active
     if req.role in ("user", "admin"):
         if target.id == admin.id and req.role != "admin":
             raise HTTPException(status_code=400, detail="不能降级当前管理员自身权限")
         target.role = req.role
+    if previous != (target.is_active, target.role):
+        target.auth_version = User.auth_version + 1
     db.commit()
     return {"ok": True}
 

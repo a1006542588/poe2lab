@@ -46,11 +46,12 @@ def verify_password(password: str, stored_hash: str) -> bool:
 # ---------------------------------------------------------------------------
 # JWT 签发与校验
 # ---------------------------------------------------------------------------
-def create_access_token(user_id: int, role: str) -> str:
+def create_access_token(user_id: int, role: str, auth_version: int) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "role": role,
+        "ver": auth_version,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=settings.jwt_expire_hours)).timestamp()),
     }
@@ -88,7 +89,8 @@ def get_optional_user(request: Request, db: Session = Depends(get_db)) -> User |
     except (TypeError, ValueError):
         return None
     user = db.get(User, user_id)
-    if not user or not user.is_active:
+    # 升级前签发的令牌视为版本 0，首次改密或权限变动后一起失效。
+    if not user or not user.is_active or payload.get("ver", 0) != user.auth_version:
         return None
     return user
 
@@ -165,7 +167,7 @@ class CaptchaStore:
     def verify(self, captcha_id: str, answer: str) -> bool:
         cid = (captcha_id or "").strip()
         ans = (answer or "").strip()
-        if not cid or not ans:
+        if not cid or not ans or not ans.isascii():
             return False
         now = time.time()
         with self._lock:
@@ -180,10 +182,5 @@ captcha_store = CaptchaStore()
 
 
 def get_client_ip(request: Request) -> str:
-    xff = request.headers.get("X-Forwarded-For")
-    if xff:
-        return xff.split(",")[0].strip()[:64]
-    xri = request.headers.get("X-Real-IP")
-    if xri:
-        return xri.strip()[:64]
+    # 由 Uvicorn 在可信代理边界解析一次，不再从原始请求头重取地址。
     return (request.client.host if request.client else "unknown")[:64]

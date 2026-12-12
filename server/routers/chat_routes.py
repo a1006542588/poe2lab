@@ -85,6 +85,8 @@ def _prepare_chat_context(db: Session, user: User, req: ChatRequest):
             clean_msgs.append({"role": role, "content": content[:20000]})
     if not clean_msgs or clean_msgs[-1]["role"] != "user":
         raise HTTPException(status_code=400, detail="最后一条消息必须是用户输入")
+    if not clean_msgs[-1]["content"].strip():
+        raise HTTPException(status_code=400, detail="消息内容不能为空")
 
     ok_bal, bal_micro = precheck_user_balance(db, user.id)
     if not ok_bal:
@@ -155,6 +157,7 @@ def _persist_assistant_and_settle(
             usage_summary=usage_summary,
             status=status_str,
             error_msg=error_msg,
+            commit=False,
         )
         if not error_msg and not res.get("cancelled"):
             msg = Message(
@@ -177,7 +180,7 @@ def _persist_assistant_and_settle(
             conv = sdb.get(Conversation, conv_id)
             if conv:
                 conv.updated_at = utcnow()
-            sdb.commit()
+        sdb.commit()
 
         return {
             "conversation_id": conv_id,

@@ -130,6 +130,8 @@ flowchart LR
 
 ## 快速启动
 
+公网多人版使用 `python -m server.main`，首次创建管理员前必须设置 `ADMIN_PASSWORD`。部署和回滚步骤见 [公网版运维说明](deploy/README.md)。下面的 `web_ui.py` 为桌面单机版，不应转发到公网。
+
 > 📖 第一次使用？先看 **[图文教程 TUTORIAL.md](TUTORIAL.md)**（也可直接打开自包含网页版 `TUTORIAL.html`）：安装、接入模型、九大图鉴、天赋算点全流程，均配界面截图。
 
 ### 1. 环境要求

@@ -1,0 +1,17 @@
+.git
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.env
+.env.*
+*.env
+data
+cache
+dist
+**/*.log
+**/*.db
+**/*.db-*
+**/*.pem
+**/*.key

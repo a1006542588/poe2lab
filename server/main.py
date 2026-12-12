@@ -1,8 +1,8 @@
 """PoE2 Foundry 公网多人版 FastAPI 主应用入口。"""
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
@@ -32,19 +32,19 @@ async def lifespan(_app: FastAPI):
         get_rag_stats()
         get_rag_vector_space()
     except Exception:
-        pass
+        logging.getLogger(__name__).exception("RAG 预热失败，服务以降级模式启动")
     yield
 
 
 app = FastAPI(
     title="流放实验室",
-    version="5.4.0",
+    version="6.2.0",
     docs_url=None,
     redoc_url=None,
     lifespan=lifespan,
 )
 
-app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 app.include_router(auth_routes.router)
@@ -68,7 +68,7 @@ def health():
     except Exception:
         pass
     return {
-        "ok": True,
+        "ok": bool(atlas.mods and atlas.skills and atlas.uniques and rag_chunks),
         "site_name": settings.site_name,
         "mods": len(atlas.mods),
         "uniques": len(atlas.uniques),
@@ -108,7 +108,7 @@ def run_server():
         port=settings.port,
         reload=False,
         proxy_headers=True,
-        forwarded_allow_ips="*",
+        forwarded_allow_ips="127.0.0.1,::1",
     )
 
 

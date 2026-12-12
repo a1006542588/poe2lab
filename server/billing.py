@@ -1,7 +1,6 @@
 """微元精确计费、并发防刷锁、账本原子扣减与卡密/邀请码核销。"""
 from __future__ import annotations
 
-import math
 import secrets
 import string
 import threading
@@ -85,6 +84,20 @@ class UserConcurrencyGuard:
 concurrency_guard = UserConcurrencyGuard(settings.max_concurrent_chats_per_user)
 
 
+def _lock_wallet(db: Session, user_id: int) -> User:
+    """先取得写锁，再刷新可能在鉴权或上游调用前就已加载的余额。锁随账本事务释放。"""
+    if db.get_bind().dialect.name == "sqlite":
+        # SQLite 忽略 FOR UPDATE；空更新在当前事务中取得写锁，不另开事务。
+        db.execute(
+            update(User).where(User.id == user_id)
+            .values(balance_micro_cny=User.balance_micro_cny)
+            .execution_options(synchronize_session=False)
+        )
+    return db.execute(
+        select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
+    ).scalar_one()
+
+
 def precheck_user_balance(db: Session, user_id: int) -> tuple[bool, int]:
     """检查用户是否满足发起对话的最低余额要求。"""
     user = db.get(User, user_id)
@@ -104,10 +117,12 @@ def settle_chat_usage(
     usage_summary: dict,
     status: str = "ok",
     error_msg: str = "",
+    commit: bool = True,
 ) -> tuple[int, int]:
     """
     事务内原子扣费并写账单与用量日志。
-    返回 (实际扣减 cost_micro_cny, 扣费后剩余 balance_micro_cny)。
+    返回 (用量成本 cost_micro_cny, 扣费后剩余 balance_micro_cny)。
+    commit=False 时由调用方将账本与回复一并提交。
     """
     p_tok = int(usage_summary.get("prompt_tokens") or 0)
     c_tok = int(usage_summary.get("cached_tokens") or 0)
@@ -123,9 +138,7 @@ def settle_chat_usage(
         output_price_cny_per_1m=model_cfg.output_price_cny_per_1m,
     )
 
-    user = db.get(User, user_id)
-    if not user:
-        return cost, 0
+    user = _lock_wallet(db, user_id)
 
     # 记录完整用量日志
     usage_log = UsageLog(
@@ -165,7 +178,8 @@ def settle_chat_usage(
         user.total_requests += 1
         new_balance = user.balance_micro_cny
 
-    db.commit()
+    if commit:
+        db.commit()
     return cost, new_balance
 
 
@@ -178,6 +192,7 @@ def admin_adjust_balance(
     operator_id: int | None = None,
 ) -> int:
     delta_micro = int(round(Decimal(str(delta_cny)) * Decimal(MICRO_PER_CNY)))
+    user = _lock_wallet(db, user.id)
     new_balance = max(0, user.balance_micro_cny + delta_micro)
     actual_delta = new_balance - user.balance_micro_cny
     user.balance_micro_cny = new_balance
@@ -218,10 +233,12 @@ def redeem_code_for_user(db: Session, user: User, raw_code: str) -> tuple[int, i
             raise ValueError("该兑换码已过期")
     if rc.used_count >= rc.max_uses:
         raise ValueError("该兑换码已被领完")
+    user = _lock_wallet(db, user.id)
     exists = db.execute(
         select(RedeemClaim).where(RedeemClaim.code_id == rc.id, RedeemClaim.user_id == user.id)
     ).scalar_one_or_none()
     if exists:
+        db.rollback()
         raise ValueError("你已经使用过该兑换码")
 
     # 原子条件更新防并发超领

@@ -17,7 +17,7 @@ from server import bootstrap as bootstrap_mod
 from server import database as db_mod
 from server import main as main_mod
 from server.config import settings
-from server.models import LLMModel, User
+from server.models import LLMModel, RedeemCode, UsageLog, User, WalletLedger
 from server.routers import chat_routes
 
 
@@ -41,6 +41,7 @@ def app_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(bootstrap_mod, "SessionLocal", TestSession)
     monkeypatch.setattr(chat_routes, "SessionLocal", TestSession)
     monkeypatch.setattr(settings, "enable_captcha", True)
+    monkeypatch.setattr(settings, "admin_password", "test-only-admin-password")
     monkeypatch.setattr(settings, "require_invite_code", False)
     monkeypatch.setattr(settings, "new_user_quota_cny", 5.0)
     monkeypatch.setattr(settings, "ip_register_limit_per_day", 50)
@@ -256,6 +257,83 @@ def test_concurrency_guard_blocks_parallel_requests(app_client):
         assert r.status_code == 429
     finally:
         billing_mod.concurrency_guard.release(user_id)
+
+
+def test_password_change_and_role_change_revoke_old_sessions(app_client):
+    client, _ = app_client
+    registration = _register_user(client, "session_user")
+    old = {"Authorization": f"Bearer {registration['token']}"}
+    resp = client.post("/api/auth/password", json={"old_password": "pass123456", "new_password": "stronger-new-password"})
+    assert resp.status_code == 200
+    assert not client.get("/api/auth/me", headers=old).json()["authenticated"]
+    assert client.get("/api/auth/me").json()["authenticated"]
+    current = {"Authorization": f"Bearer {resp.json()['token']}"}
+    assert client.get("/api/auth/me", headers=current).json()["authenticated"]
+    client.post("/api/auth/login", json={"username": settings.admin_username, "password": settings.admin_password})
+    assert client.patch(f"/api/admin/users/{registration['user']['id']}", json={"role": "admin"}).status_code == 200
+    assert not client.get("/api/auth/me", headers=current).json()["authenticated"]
+
+
+def test_wallet_preserves_interleaved_updates_and_ledger(app_client):
+    client, SessionCls = app_client
+    uid = _register_user(client, "wallet_interleave")["user"]["id"]
+    with SessionCls() as a, SessionCls() as b, SessionCls() as c:
+        first, second, stale = a.get(User, uid), b.get(User, uid), c.get(User, uid)
+        a.add(RedeemCode(code="CREDIT", amount_micro_cny=1_000_000))
+        a.commit()
+        assert billing_mod.admin_adjust_balance(a, user=first, delta_cny=2) == 7_000_000
+        assert billing_mod.admin_adjust_balance(b, user=second, delta_cny=3) == 10_000_000
+        assert billing_mod.redeem_code_for_user(a, first, "CREDIT") == (1_000_000, 11_000_000)
+        assert stale.balance_micro_cny == 5_000_000
+        cost, balance = billing_mod.settle_chat_usage(
+            c, user_id=uid, conversation_id="interleave", model_cfg=c.query(LLMModel).first(),
+            mode="single", usage_summary={"prompt_tokens": 50_000},
+        )
+        assert (cost, balance) == (100_000, 10_900_000)
+    with SessionCls() as db:
+        running = 0
+        for entry in db.query(WalletLedger).filter_by(user_id=uid).order_by(WalletLedger.id):
+            running += entry.delta_micro_cny
+            assert running == entry.balance_after_micro_cny
+        assert running == db.get(User, uid).balance_micro_cny == 10_900_000
+
+
+def test_failed_reply_save_rolls_back_charge(app_client):
+    from sqlalchemy.exc import IntegrityError
+
+    client, SessionCls = app_client
+    uid = _register_user(client, "reply_atomic")["user"]["id"]
+    with SessionCls() as db:
+        model_id = db.query(LLMModel).first().id
+    # 会话在上游调用期间被删除，回复的外键校验应失败，不能留下已结算的账单。
+    with pytest.raises(IntegrityError):
+        chat_routes._persist_assistant_and_settle(
+            user_id=uid, conv_id="deleted", model_id=model_id, mode="single",
+            res={"reply": "reply"}, usage_summary={"prompt_tokens": 50_000}, elapsed=1.0,
+        )
+    with SessionCls() as db:
+        assert db.get(User, uid).balance_micro_cny == 5_000_000
+        assert db.query(UsageLog).filter_by(user_id=uid).count() == 0
+        assert db.query(WalletLedger).filter_by(user_id=uid, entry_type="chat_cost").count() == 0
+
+
+def test_admin_restart_and_bootstrap_guards(app_client, monkeypatch):
+    client, SessionCls = app_client
+    uid = _register_user(client, "second_admin")["user"]["id"]
+    with SessionCls() as db:
+        db.get(User, uid).role = "admin"
+        db.commit()
+        bootstrap_mod._ensure_admin(db)
+        assert db.query(User).filter_by(role="admin").count() == 2
+        db.query(User).update({User.role: "user"})
+        db.commit()
+        with pytest.raises(RuntimeError, match="ADMIN_USERNAME"):
+            bootstrap_mod._ensure_admin(db)
+        assert db.query(User).filter_by(role="admin").count() == 0
+        monkeypatch.setattr(settings, "admin_username", "new_admin")
+        monkeypatch.setattr(settings, "admin_password", "")
+        with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"):
+            bootstrap_mod._ensure_admin(db)
 
 
 def test_admin_codes_redeem_and_invite_mode(app_client, monkeypatch):
@@ -1407,7 +1485,11 @@ def test_v50_hybrid_rag_engine_apis_and_agent_tool(app_client):
     assert "Hybrid RAG" in auto_ctx and "闪电法术技能等级" in auto_ctx
 
     # 5b) 3D 向量空间投影、带 3D 坐标的实时检索、以及单节点 256 维语义近邻接口
-    vs = client.get("/api/rag/vector_space").json()
+    first = client.get("/api/rag/vector_space")
+    vs = first.json()
+    unchanged = client.get("/api/rag/vector_space", headers={"If-None-Match": first.headers["etag"]})
+    assert unchanged.status_code == 304 and not unchanged.content
+    assert client.get("/api/rag/vector_space", headers={"If-None-Match": '"older"'}).status_code == 200
     assert vs["total"] >= 15000
     assert len(vs["types"]) == 14
     assert len(vs["type_idx"]) == vs["total"]

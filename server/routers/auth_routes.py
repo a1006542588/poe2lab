@@ -359,7 +359,7 @@ def register(req: RegisterReq, request: Request, response: Response, db: Session
     db.commit()
     db.refresh(user)
 
-    token = create_access_token(user.id, user.role)
+    token = create_access_token(user.id, user.role, user.auth_version)
     _set_auth_cookie(response, token)
     return {"ok": True, "token": token, "user": serialize_user(user)}
 
@@ -378,7 +378,7 @@ def login(req: LoginReq, response: Response, db: Session = Depends(get_db)):
     user.last_login_at = utcnow()
     db.commit()
 
-    token = create_access_token(user.id, user.role)
+    token = create_access_token(user.id, user.role, user.auth_version)
     _set_auth_cookie(response, token)
     return {"ok": True, "token": token, "user": serialize_user(user)}
 
@@ -411,11 +411,22 @@ def me(user: User | None = Depends(get_optional_user), db: Session = Depends(get
 @router.post("/password")
 def change_password(
     req: ChangePasswordReq,
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     if not verify_password(req.old_password, user.password_hash):
         raise HTTPException(status_code=400, detail="原密码错误")
-    user.password_hash = hash_password(req.new_password)
+    version = user.auth_version + 1
+    updated = db.execute(
+        update(User)
+        .where(User.id == user.id, User.auth_version == user.auth_version)
+        .values(password_hash=hash_password(req.new_password), auth_version=version)
+    )
+    if updated.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="账号信息已更新，请重新登录")
     db.commit()
-    return {"ok": True}
+    token = create_access_token(user.id, user.role, version)
+    _set_auth_cookie(response, token)
+    return {"ok": True, "token": token}

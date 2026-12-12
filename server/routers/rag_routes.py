@@ -1,7 +1,7 @@
 """Hybrid RAG v5.0 REST API：全库统计、三路混合检索、自定义文档录入与索引热重建。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from server.auth import require_admin
@@ -12,7 +12,7 @@ from server.rag_engine import (
     build_rag_index,
     get_rag_chunk_detail,
     get_rag_stats,
-    get_rag_vector_space,
+    get_rag_vector_response,
     hybrid_rag_search,
     ingest_custom_rag_doc,
 )
@@ -54,9 +54,14 @@ def api_rag_search(
 
 
 @router.get("/vector_space")
-def api_rag_vector_space():
-    """公开接口：返回全量 15,782 节点的三视图（Galaxy / Semantic / Sphere）3D 语义向量星图数据。"""
-    return get_rag_vector_space()
+def api_rag_vector_space(request: Request):
+    """公开星图；仅缓存与用户无关的投影，每次访问校验索引版本。"""
+    body, etag = get_rag_vector_response()
+    headers = {"ETag": etag, "Cache-Control": "public, no-cache", "Vary": "Accept-Encoding"}
+    validators = {tag.strip() for tag in request.headers.get("if-none-match", "").split(",")}
+    if validators.intersection({"*", etag, etag[2:]}):
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
 
 
 @router.get("/chunk/{chunk_id}")

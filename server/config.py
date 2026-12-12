@@ -98,7 +98,7 @@ class Settings:
 
     # 初始管理员（首次启动自动创建）
     admin_username: str = os.environ.get("ADMIN_USERNAME", "admin")
-    admin_password: str = os.environ.get("ADMIN_PASSWORD", "admin123456")
+    admin_password: str = os.environ.get("ADMIN_PASSWORD", "")
     admin_email: str = os.environ.get("ADMIN_EMAIL", "admin@local.dev")
 
     # 首次启动自动导入的默认上游模型配置
