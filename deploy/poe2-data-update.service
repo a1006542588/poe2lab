@@ -1,14 +1,25 @@
 [Unit]
-Description=PoE2 Lab official data update
+Description=PoE2 Lab version check and staged atlas refresh
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=root
-Group=root
+User=poe2lab
+Group=poe2lab
+StateDirectory=poe2-refresh
+StateDirectoryMode=0700
 WorkingDirectory=/opt/poe2-foundry
-ExecStart=/opt/poe2-foundry/.venv/bin/python update_data.py
+ExecStart=/opt/poe2-foundry/.venv/bin/python -B update_data.py
+ExecStartPost=+/usr/bin/python3 -I -B /opt/poe2-foundry/deploy/publish_data.py
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+UMask=0077
+Nice=15
+CPUQuota=100%
+MemoryMax=4G
+TimeoutStartSec=3h
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/opt/poe2-foundry/data /opt/poe2-foundry/output /opt/poe2-foundry/cache
+InaccessiblePaths=/opt/poe2-foundry/.env /opt/poe2-foundry/data

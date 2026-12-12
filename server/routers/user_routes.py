@@ -309,6 +309,13 @@ def get_wallet(user: User = Depends(get_current_user), db: Session = Depends(get
         .order_by(desc(UsageLog.id))
         .limit(50)
     ).scalars().all()
+    # 失败、限额截断时，上游成本和用户实付并不相等。独立查询以免被最近 50 条其他流水挤掉。
+    charges = dict(db.execute(
+        select(WalletLedger.ref_id, -WalletLedger.delta_micro_cny).where(
+            WalletLedger.user_id == user.id, WalletLedger.entry_type == "chat_cost",
+            WalletLedger.ref_id.in_([str(u.id) for u in usages]),
+        )
+    ).all())
     return {
         "balance_micro_cny": user.balance_micro_cny,
         "balance_cny": micro_to_cny(user.balance_micro_cny),
@@ -337,7 +344,7 @@ def get_wallet(user: User = Depends(get_current_user), db: Session = Depends(get
                 "prompt_tokens": u.prompt_tokens,
                 "cached_tokens": u.cached_tokens,
                 "completion_tokens": u.completion_tokens,
-                "cost_cny": micro_to_cny(u.cost_micro_cny),
+                "cost_cny": micro_to_cny(charges.get(str(u.id), 0)),
                 "status": u.status,
                 "created_at": u.created_at.isoformat() if u.created_at else "",
             }

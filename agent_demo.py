@@ -3317,10 +3317,7 @@ def _is_retryable_upstream_error(msg: str, status_code: int | None = None) -> bo
     ))
 
 
-def _budgeted_output(messages, tools, requested):
-    collector = CTX_USAGE_COLLECTOR.get() if CTX_USAGE_COLLECTOR else None
-    if not hasattr(collector, "limit_output"):
-        return requested
+def _estimate_api_prompt(messages, tools):
     # 图片以视觉输入预留，避免把 base64 当成数百万文本 token。
     prompt = 0
     for message in messages:
@@ -3329,7 +3326,14 @@ def _budgeted_output(messages, tools, requested):
             prompt += sum(8192 if part.get("type") == "image_url" else estimate_tokens(str(part)) for part in content)
         else:
             prompt += estimate_tokens(json.dumps(message, ensure_ascii=False))
-    prompt += estimate_tokens(json.dumps(tools or [], ensure_ascii=False))
+    return prompt + (estimate_tokens(json.dumps(tools, ensure_ascii=False)) if tools else 0)
+
+
+def _budgeted_output(messages, tools, requested):
+    collector = CTX_USAGE_COLLECTOR.get() if CTX_USAGE_COLLECTOR else None
+    if not hasattr(collector, "limit_output"):
+        return requested
+    prompt = _estimate_api_prompt(messages, tools)
     return collector.limit_output(prompt * 5 // 4 + 64, requested)
 
 
@@ -3460,9 +3464,7 @@ def _record_usage_to_context(model: str, messages: list, tools: list | None, res
         out_text = (msg_out.get("content") or "") + (msg_out.get("reasoning_content") or "")
         if msg_out.get("tool_calls"):
             out_text += json.dumps(msg_out["tool_calls"], ensure_ascii=False)
-        p_est = estimate_messages_tokens(messages)
-        if tools:
-            p_est += estimate_tokens(json.dumps(tools, ensure_ascii=False))
+        p_est = _estimate_api_prompt(messages, tools)
         o_est = max(1, estimate_tokens(out_text))
         collector.add(model=model, prompt_tokens=p_est, cached_tokens=0, completion_tokens=o_est, estimated=True, stage=stage)
 

@@ -19,6 +19,7 @@ from server import main as main_mod
 from server.config import settings
 from server.models import LLMModel, RedeemCode, UsageLog, User, WalletLedger
 from server.routers import chat_routes
+from server import ai_budget
 
 
 @pytest.fixture()
@@ -83,6 +84,88 @@ def _register_user(client: TestClient, username: str, password: str = "pass12345
     )
     assert resp.status_code == 200, resp.text
     return resp.json()
+
+
+def test_ai_day_boundary():
+    from datetime import datetime, timezone
+    utc = timezone.utc
+    assert ai_budget.day_start(datetime(2026, 12, 12, 15, 59, 59, tzinfo=utc)) == datetime(2026, 12, 11, 16, tzinfo=utc)
+    assert ai_budget.day_start(datetime(2026, 12, 12, 16, tzinfo=utc)) == datetime(2026, 12, 12, 16, tzinfo=utc)
+
+
+@pytest.mark.parametrize('limit', ['ai_site_daily_cny', 'ai_user_daily_cny'])
+def test_ai_racing_requests_share_remaining_budget(app_client, monkeypatch, limit):
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi import HTTPException
+    client, sessions = app_client
+    first = _register_user(client, 'budget_first')['user']['id']
+    second = _register_user(client, 'budget_second')['user']['id'] if limit == 'ai_site_daily_cny' else first
+    monkeypatch.setattr(settings, limit, 1.0)
+    barrier = threading.Barrier(2)
+
+    def attempt(uid):
+        with sessions() as db:
+            model = db.query(LLMModel).first()
+            barrier.wait(timeout=10)
+            try:
+                b = ai_budget.reserve(db, uid, model)
+                db.commit()
+                return b.amount
+            except HTTPException as exc:
+                assert exc.status_code == 429
+                return 0
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(attempt, [first, second])) == [0, 1_000_000]
+    with sessions() as db:
+        report = ai_budget.overview(db)
+        assert report['held'] == 1 and report['spent'] == 0
+        if limit == 'ai_site_daily_cny':
+            assert report['warning']
+
+
+def test_ai_budget_caps_wallet_and_uses_reserved_price(app_client, monkeypatch):
+    client, sessions = app_client
+    reg = _register_user(client, 'budget_wallet')
+    monkeypatch.setattr(settings, 'ai_request_cny', 2)
+    with sessions() as db:
+        model = db.query(LLMModel).first()
+        uid = reg['user']['id']
+        budget = ai_budget.reserve(db, uid, model)
+        db.commit()
+        assert budget.limit_output(999_960, 300) == 10
+        model.output_price_cny_per_1m = 16
+        db.commit()
+        budget.add(model='fake', prompt_tokens=0, completion_tokens=300_000)
+        billing_mod.settle_chat_usage(db, user_id=uid, conversation_id='test', model_cfg=model,
+                                      mode='single', usage_summary=budget.summary(), budget=budget)
+        report = ai_budget.overview(db)
+        assert report['spent'] == 2.4 and report['held'] == 0
+    wallet = client.get('/api/user/wallet', headers={'Authorization': 'Bearer ' + reg['token']}).json()
+    assert wallet['balance_cny'] == 3 and wallet['usage_logs'][0]['cost_cny'] == 2
+
+
+def test_unreadable_ocr_releases_hold_without_charging(app_client, monkeypatch):
+    import agent_demo
+    from server.request_context import CTX_USAGE_COLLECTOR
+    client, sessions = app_client
+    reg = _register_user(client, 'budget_ocr')
+    headers = {'Authorization': 'Bearer ' + reg['token']}
+
+    def unreadable(*args, **kwargs):
+        CTX_USAGE_COLLECTOR.get().add(model='fake', prompt_tokens=1000, completion_tokens=100)
+        return {'choices': [{'message': {'content': 'not an item'}}]}
+
+    monkeypatch.setattr(agent_demo, 'call_chat_api', unreadable)
+    res = client.post('/api/craft/import_image', headers=headers,
+                      json={'image_data_url': 'data:image/png;base64,' + 'a' * 100})
+    assert res.status_code == 422, res.text
+    with sessions() as db:
+        report = ai_budget.overview(db)
+        assert report['held'] == 0 and report['spent'] == 0.0028
+    wallet = client.get('/api/user/wallet', headers=headers).json()
+    assert wallet['balance_cny'] == 5 and wallet['usage_logs'][0]['cost_cny'] == 0
+    assert wallet['usage_logs'][0]['status'] == 'error'
 
 
 def test_public_atlas_and_removed_dangerous_endpoints(app_client):

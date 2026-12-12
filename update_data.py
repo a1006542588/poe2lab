@@ -1,44 +1,112 @@
-"""官方数据更新编排器：先备份，临时目录抓取，健康检查通过才原子替换。"""
+"""在隔离目录生成新版图鉴及索引。线上发布由独立的受限步骤执行。"""
 from __future__ import annotations
-import argparse, json, os, shutil, subprocess, sys, tempfile, time
-from pathlib import Path
-ROOT=Path(__file__).resolve().parent
-LOG=ROOT/'data'/'update.log'
-SCRAPERS=[
- ('scrape_poe2db_mods.py','fetch'),('scrape_poe2db_mods.py','build'),
- ('scrape_poe2db_uniques.py','fetch'),('scrape_poe2db_uniques.py','build'),
- ('scrape_poe2db_gems.py','fetch'),('scrape_poe2db_gems.py','build'),
- ('scrape_poe2db_gem_details.py','fetch'),('scrape_poe2db_gem_details.py','build'),
- ('scrape_poe2db_details.py',None),
- ('scrape_poe2db_bases.py',None),('scrape_poe2db_crafting.py',None),
- ('scrape_poe2db_ascendancies.py',None),('scrape_poe2db_vaal_enchants.py',None),
- ('scrape_poe2db_emotions.py',None),('scrape_poe2db_keywords.py',None),
- ('scrape_poe2db_tree.py',None),
-]
-def run(cmd,cwd=ROOT):
- if cmd and cmd[0]=='-c':
-  cmd=[*cmd]
 
- p=subprocess.run([sys.executable,*cmd],cwd=cwd,text=True,capture_output=True,timeout=1800)
- if p.stdout: print(p.stdout[-2000:])
- if p.returncode: raise RuntimeError(f'{cmd}: {p.stderr[-1000:]}')
-def update(dry=False):
- ts=time.strftime('%Y%m%d-%H%M%S'); backup=ROOT/'data'/f'update-backup-{ts}'; backup.mkdir(parents=True,exist_ok=False)
- outputs=['output','data/poe2_rag.db','data/poe2_rag_vectors.joblib']
- if not dry:
-  for item in outputs:
-   src=ROOT/item
-   if src.exists(): shutil.move(src,backup/src.name)
- try:
-  if dry: return {'ok':True,'dry_run':True,'steps':len(SCRAPERS)}
-  for script,arg in SCRAPERS: run([script]+([arg] if arg else []))
-  run(['data_health.py'])
-  run(['-c','from server.rag_engine import build_rag_index; print(build_rag_index())'])
-  marker=ROOT/'data'/'last_update.json'; marker.write_text(json.dumps({'at':time.time(),'backup':str(backup.name)},ensure_ascii=False),encoding='utf8')
-  return {'ok':True,'backup':backup.name}
- except Exception:
-  if (ROOT/'output').exists(): shutil.rmtree(ROOT/'output')
-  for src in backup.iterdir(): shutil.move(src,ROOT/src.name)
-  raise
-if __name__=='__main__':
- ap=argparse.ArgumentParser();ap.add_argument('--dry-run',action='store_true');print(json.dumps(update(ap.parse_args().dry_run),ensure_ascii=False))
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+ROOT = Path(__file__).resolve().parent
+STATE = Path('/var/lib/poe2-refresh')
+META = Path('passive_tree/raw_tree_cn.meta.json')
+STEPS = ('mods fetch', 'mods build', 'uniques fetch', 'uniques build', 'details',
+         'gems fetch', 'gems build', 'gem_details fetch', 'gem_details build',
+         'bases', 'crafting', 'ascendancies', 'vaal_enchants', 'emotions', 'keywords')
+
+
+def version(value):
+    if not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,3}', value):
+        raise ValueError('版本号无效')
+    return tuple(map(int, value.split('.')))
+
+
+def local_version(output):
+    return json.loads((output / META).read_text(encoding='utf-8'))['version']
+
+
+def upstream_version():
+    from scrape_poe2db_tree import PAGE_URL, fetch_text, parse_version_from_js
+    page = fetch_text(PAGE_URL)
+    match = re.search(r'src="([^"]*passive-skill-tree-canvas[^"]*?\.js)"', page)
+    if not match:
+        raise RuntimeError('找不到版本信息，保留现有数据')
+    url = urljoin(PAGE_URL, match.group(1))
+    if urlparse(url).netloc != 'poe2db.tw' or urlparse(url).scheme != 'https':
+        raise ValueError('未知版本来源')
+    return parse_version_from_js(fetch_text(url))
+
+
+def validate(old, new, target):
+    if local_version(new) != target:
+        raise ValueError('下载的天赋树与目标版本不一致')
+    files = [old / 'poe2_mods.jsonl', *old.glob('*/poe2_*.jsonl')]
+    if not files:
+        raise ValueError('旧数据基线不存在')
+    for path in files:
+        candidate = new / path.relative_to(old)
+        with path.open(encoding='utf-8') as stream:
+            baseline = sum(1 for line in stream if line.strip())
+        with candidate.open(encoding='utf-8') as stream:
+            count = sum(1 for line in stream if line.strip() and isinstance(json.loads(line), dict))
+        if not count or count < baseline * 0.9:
+            raise ValueError(f'{path.name} 数据量异常：{baseline} -> {count}')
+
+
+def build(work, target):
+    out = work / 'output'
+    # 保留人工攻略、标签和图片；不复用旧版抓取缓存和结构化图鉴。
+    shutil.copytree(ROOT / 'output', out, symlinks=True,
+                    ignore=shutil.ignore_patterns('poe2_*.jsonl', 'raw_tree_cn*', 'poe2_passive_*.json'))
+    for folder in [out, *out.rglob('*')]:
+        if folder.is_symlink():
+            raise ValueError('数据目录不支持符号链接')
+        if folder.is_dir():
+            folder.chmod(0o700)
+    for source in ROOT.glob('*.py'):
+        shutil.copyfile(source, work / source.name)
+    shutil.copytree(ROOT / 'server', work / 'server', ignore=shutil.ignore_patterns('__pycache__'))
+    (work / 'data').mkdir()
+
+    def run(*args):
+        subprocess.run([sys.executable, '-B', *args], cwd=work, check=True, timeout=2700)
+
+    run('scrape_poe2db_tree.py', '--version', target, '--force')
+    for step in STEPS:
+        name, *args = step.split()
+        run(f'scrape_poe2db_{name}.py', *args)
+    validate(ROOT / 'output', out, target)
+    run('data_health.py')
+    run('-c', 'from server.rag_engine import build_rag_index; '
+               'stats = build_rag_index(); assert stats["total_chunks"] >= 15000')
+
+
+def update(*, dry=False, force=False):
+    candidate = STATE / 'candidate'
+    if not dry and candidate.exists():
+        print('重试上次延后的发布')
+        return
+    current, target = local_version(ROOT / 'output'), upstream_version()
+    print(f'本站 {current} / PoE2DB {target}', flush=True)
+    newer = version(target) > version(current)
+    if dry or not (newer or (force and version(target) == version(current))):
+        return
+    if os.geteuid() == 0:
+        raise RuntimeError('请使用普通服务账号执行抓取')
+    with tempfile.TemporaryDirectory(dir=STATE, prefix='work-') as tmp:
+        work = Path(tmp)
+        build(work, target)
+        work.rename(candidate)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--dry-run', action='store_true', help='只检查版本')
+    parser.add_argument('--force', action='store_true', help='同版本也重新抓取')
+    args = parser.parse_args()
+    update(dry=args.dry_run, force=args.force)

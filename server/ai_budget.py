@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import logging
 import threading
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select
 
 from server import database
-from server.billing import calculate_cost_micro_cny, cny_to_micro, micro_to_cny, settle_chat_usage
+from server.billing import calculate_cost_micro_cny, cny_to_micro, lock_budget, micro_to_cny, settle_chat_usage
 from server.config import settings
 from server.models import BudgetHold, UsageLog, User, utcnow
 from server.request_context import UsageCollector
@@ -44,9 +45,8 @@ def overview(db):
 
 def reserve(db, user_id, model):
     # 仅在短事务内串行入场，绝不持有写锁等待 AI。调用方和提问一起提交。
+    lock_budget(db)
     now = utcnow()
-    if db.get_bind().dialect.name == 'postgresql':
-        db.execute(text('SELECT pg_advisory_xact_lock(802524)'))
     db.execute(delete(BudgetHold).where(BudgetHold.expires_at <= now).execution_options(synchronize_session=False))
     spent, held = totals(db, now)
     own, pending = totals(db, now, user_id)
@@ -68,7 +68,7 @@ class RequestBudget(UsageCollector):
         self.amount = hold.amount
         self.hold_id = hold.id
         self.user_id = hold.user_id
-        self.model = model
+        self.model = SimpleNamespace(slug=model.slug, display_name=model.display_name)
         self.expires = hold.expires_at
         self.pending = {}
         self._lock = threading.RLock()

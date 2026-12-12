@@ -560,6 +560,8 @@ def craft_import_image(
             )
 
         content = (raw_json.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        sim_item = _parse_ocr_item(content, atlas)
+        pool = compute_next_step_odds(atlas, sim_item)
         usage_summary = budget.summary()
         cost_micro, rem_micro = settle_chat_usage(
             db,
@@ -579,6 +581,21 @@ def craft_import_image(
     finally:
         concurrency_guard.release(user.id)
 
+    return {
+        "ok": True,
+        "item": sim_item,
+        "pool": pool,
+        "billing": {
+            "model_name": mask_public_model_label(model_cfg.display_name),
+            "cost_cny": round(micro_to_cny(cost_micro), 6),
+            "balance_cny": round(micro_to_cny(rem_micro), 4),
+            "prompt_tokens": usage_summary["prompt_tokens"],
+            "completion_tokens": usage_summary["completion_tokens"],
+        },
+    }
+
+
+def _parse_ocr_item(content, atlas):
     parsed_obj = None
     m = _JSON_FENCE_OCR_RE.search(content)
     if m:
@@ -658,18 +675,7 @@ def craft_import_image(
         "runes": runes,
         "spent": {},
     }
-    return {
-        "ok": True,
-        "item": sim_item,
-        "pool": compute_next_step_odds(atlas, sim_item),
-        "billing": {
-            "model_name": mask_public_model_label(model_cfg.display_name),
-            "cost_cny": round(micro_to_cny(cost_micro), 6),
-            "balance_cny": round(micro_to_cny(rem_micro), 4),
-            "prompt_tokens": usage_summary["prompt_tokens"],
-            "completion_tokens": usage_summary["completion_tokens"],
-        },
-    }
+    return sim_item
 
 
 class CraftAiPromptReq(BaseModel):

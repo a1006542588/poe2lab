@@ -7,7 +7,7 @@ import threading
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_CEILING
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from server.config import settings
@@ -107,6 +107,12 @@ def precheck_user_balance(db: Session, user_id: int) -> tuple[bool, int]:
     return user.balance_micro_cny >= min_micro, user.balance_micro_cny
 
 
+def lock_budget(db: Session):
+    # SQLite 通过预占清理和钱包更新取得写锁。Postgres 还要防止预占/账单跨查询切换。
+    if db.get_bind().dialect.name == 'postgresql':
+        db.execute(text('SELECT pg_advisory_xact_lock(802524)'))
+
+
 def settle_chat_usage(
     db: Session,
     *,
@@ -122,7 +128,7 @@ def settle_chat_usage(
 ) -> tuple[int, int]:
     """
     事务内原子扣费并写账单与用量日志。
-    返回 (用量成本 cost_micro_cny, 扣费后剩余 balance_micro_cny)。
+    返回 (实扣微元, 扣费后剩余 balance_micro_cny)。
     commit=False 时由调用方将账本与回复一并提交。
     """
     p_tok = int(usage_summary.get("prompt_tokens") or 0)
@@ -130,17 +136,18 @@ def settle_chat_usage(
     o_tok = int(usage_summary.get("completion_tokens") or 0)
     calls = int(usage_summary.get("calls_count") or 0)
 
-    cost = calculate_cost_micro_cny(
-        p_tok,
-        c_tok,
-        o_tok,
+    if budget is not None:
+        lock_budget(db)
+        model_cfg = budget.model
+    price = budget.price if budget is not None else dict(
         input_price_cny_per_1m=model_cfg.input_price_cny_per_1m,
         cached_input_price_cny_per_1m=model_cfg.cached_input_price_cny_per_1m,
         output_price_cny_per_1m=model_cfg.output_price_cny_per_1m,
     )
+    cost = calculate_cost_micro_cny(p_tok, c_tok, o_tok, **price)
 
     user = _lock_wallet(db, user_id)
-    charge = cost
+    charge = min(cost, user.balance_micro_cny)
     if budget is not None:
         hold = db.get(BudgetHold, budget.hold_id, with_for_update=True)
         if not hold or hold.user_id != user_id:
