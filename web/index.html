@@ -1428,6 +1428,36 @@
     border: 1px solid var(--border); margin-bottom: 10px; transition: border-color 140ms ease, transform 140ms ease;
   }
   .plaza-card:hover { border-color: rgba(194, 155, 97, 0.52); }
+  .pg-card-stats { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .pg-card-actions { display:flex; flex-wrap:wrap; gap:8px; margin-left:auto; }
+  .pg-card-actions .btn { text-decoration:none; padding:6px 11px; font-size:12px; }
+  .pg-card-actions .btn-primary { padding:6px 14px; font-size:12.5px; }
+  .pg-card-stats .pg-stat-1 { color:var(--gold-strong); border-color:var(--gold-border); }
+  .pg-card-stats .pg-stat-2 { color:#FDBA74; }
+  .pg-route { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(450px,100%),1fr)); }
+  .pg-route h3, #pg-body .bv-overview h3 { color:var(--gold-strong); font-size:14px; margin:0; }
+  .pg-route p, #pg-body .bv-overview p { font-size:13px; line-height:1.7; white-space:pre-line; margin:0; }
+  .pg-spirit { font-size:13px; margin-bottom:12px; border-color:rgba(52,211,153,.4); line-height:1.6; }
+  .pg-spirit strong, #pg-body a { color:#6EE7B7; }
+  #pg-body .bv-node { font-size:12px; line-height:1.6; }
+  #plaza-guide-view .pg-kpi:nth-child(1) .v { color:#7DD3FC; }
+  #plaza-guide-view .pg-kpi:nth-child(2) .v { color:var(--gold-strong); }
+  #plaza-guide-view .pg-kpi:nth-child(5) .v { color:#FDBA74; }
+  #plaza-guide-view .pg-kpi:is(:nth-child(4),:nth-child(7),:nth-child(8)) .v { color:#6EE7B7; }
+  #ws-plaza :is(.pg-item-card,.pg-stage-btn,.pg-skill-card,.plaza-card) { min-width:0; overflow-wrap:anywhere; }
+  #ws-plaza .pg-stage-btn > div { max-width:100%; }
+  @media (max-width: 640px) {
+    #ws-plaza .plaza-page-inner { padding:14px 10px 36px; }
+    #ws-plaza .pg-hdr { padding:12px; }
+    #ws-plaza .pg-stage-btn { padding:7px; }
+    #ws-plaza .pg-card-stats { gap:4px; }
+    #ws-plaza .pg-card-actions { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    #ws-plaza .pg-card-actions .btn-primary { grid-column:1 / -1; }
+    #ws-plaza .pg-card-actions .btn { justify-content:center; text-align:center; }
+    #ws-plaza .pg-metrics-bar { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    #ws-plaza .btn { white-space:normal; }
+    #plaza-q { max-width:100%; }
+  }
   .plaza-card.featured {
     grid-column: 1 / -1;
     background: linear-gradient(135deg, rgba(212, 165, 92, 0.10), rgba(18, 21, 28, 0.96) 55%);
@@ -3748,10 +3778,10 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/01_core.js?v=11"></script>
+<script src="/static/01_core.js?v=12"></script>
 <script src="/static/02_conversations.js"></script>
 <script src="/static/03_market.js"></script>
-<script src="/static/bd_viewer.js?v=2"></script>
+<script src="/static/bd_viewer.js?v=3"></script>
 <script src="/static/04_builds.js?v=10"></script>
 <script src="/static/05_chat.js"></script>
 <script src="/static/06_tree_and_tools.js"></script>

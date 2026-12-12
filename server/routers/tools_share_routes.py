@@ -101,6 +101,25 @@ def _gen_share_id() -> str:
     return "".join(secrets.choice(alphabet) for _ in range(8))
 
 
+def _plan_summary(stage: dict) -> dict:
+    """只返回阶段末规划的数据，避免列表逐条拉取详卡并增加浏览次数。"""
+    tree = stage.get("tree") or {}
+    items = stage.get("items") or []
+    steps = stage.get("steps") or []
+    active = stage.get("step", 0)
+    step = steps[active] if isinstance(active, int) and 0 <= active < len(steps) else {}
+    return {
+        "level": stage.get("level"),
+        "item_count": len(items),
+        "group_count": len(step.get("groups") or []),
+        "weapon": next((it.get("base") for it in items if it.get("slot") == "主手"), ""),
+        "passives": len(tree.get("passives") or []),
+        "ascendancy": len(tree.get("ascendancy_passives") or []),
+        "spirit": stage.get("spirit"),
+        "attributes": stage.get("attributesLabel") or "",
+    }
+
+
 def _serialize_share(s: SharedBuild, include_body: bool = False) -> dict:
     try:
         tags = json.loads(s.tags_json or "[]")
@@ -139,7 +158,10 @@ def _serialize_share(s: SharedBuild, include_body: bool = False) -> dict:
         out["verified_badge"] = guide_obj.get("verified_badge") or ""
         out["guide_summary"] = guide_obj.get("summary") or ""
         out["final_metrics"] = last_s.get("calc") or {}
-        out["budget_range"] = f"{stages[0].get('budget', '0D').split('（')[0]} → {last_s.get('budget', '').split('（')[0]}" if stages else ""
+        budgets = [(st.get("budget") or "").split("（")[0].strip() for st in (stages[0], last_s)]
+        out["budget_range"] = " → ".join(budgets) if all(budgets) else ""
+        if guide_obj.get("format") == "poe2lab-guide-1":
+            out["plan_summary"] = _plan_summary(last_s)
     if include_body:
         out["answer_md"] = s.answer_md
         out["build_hash"] = s.build_hash

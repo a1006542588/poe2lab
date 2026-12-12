@@ -68,9 +68,30 @@ const BdViewer = (() => {
     return start(async()=>({ ...await read(`/static/bd/${id}.json?v=1`), title:b.title, ref:b,
       label:`Maxroll · ${b.guide_source.author} · ${b.guide_source.date} · 作者规划` }));
   }
-  function openShare(share) {
-    return start(() => ({title:share.title,stages:share.guide.stages,summary:share.guide.summary,
-      label:`${share.author_name} · ${share.verified_badge || '规划版 · 待游戏实测'}`}));
+  // Published plans use the plaza's full-page renderer. Keep the original item for the forge.
+  function prepareShare(share) {
+    validate({title:share.title,stages:share.guide.stages});
+    for (const [idx,s] of share.guide.stages.entries()) {
+      s.stage=idx+1;
+      s.passive_count=s.tree.passives.length;
+      s.items=s.items.map(it=>{
+        const mods=it.explicits||[];
+        const pre=mods.filter(m=>m.affix_type==='前缀'),suf=mods.filter(m=>m.affix_type==='后缀');
+        const priority=it.priority || (['主手','胸甲','鞋子'].includes(it.slot)?'high':
+          ['头盔','手套','腰带','副手'].includes(it.slot)?'medium':'low');
+        return {...it,planItem:it,priority,priority_label:'目标装备',
+          priority_reason:it.priority_reason||it.requirements||'按当前抗性与属性缺口选配',
+          prefixes_parsed:pre,suffixes_parsed:suf,prefixes:pre.map(text),suffixes:suf.map(text),
+          explicits:mods.map(text),craft_tip:advice(it),
+          obtain:it.obtain||`按「${it.base}」查找掉落或交易，核对需求和物等。${it.requirements||''}`};
+      });
+      s.skill_groups=s.steps[s.step??0].groups.filter(g=>g.length).map((g,i)=>({
+        label:gemName(g[0]),priority:i===0?'high':'medium',priority_label:i?'配合技能':'主力技能',gems:g,
+      }));
+    }
+  }
+  async function loadGraph() {
+    graph ||= await read('/api/passive_graph');
   }
   function local() {
     const input=document.createElement('input');input.type='file';input.accept='.json';
@@ -127,10 +148,12 @@ const BdViewer = (() => {
       ${s.unmatched?`<div class="bd-note">原始配置有 ${Number(s.unmatched)} 个节点未匹配。</div>`:''}
       <div id="bv-content">${tab==='gear'?gear(s):tab==='skills'?skills(s,groups):tab==='tree'?treeView(s,ids):tab==='route'?route(s,b):overview(s,groups,b)}</div></div>`);
   }
-  function overview(s,groups,b) {
+  function overview(s,groups,b,plaza=false) {
     const filtered=s.items.filter(isGear);
-    return `<div class="bv-overview"><section class="pg-skill-card"><h3>全身装备</h3><div class="bv-slots">${filtered.map(it=>btn(`focusItem(${s.items.indexOf(it)})`,`<span class="pg-item-ico">${icon(it.image_web_path)}</span><span><small>${e(it.slot)}</small><br>${e(it.rarity==='unique'?it.name:it.base)}</span>`,'bv-slot')).join('')||'这个方案没有提供装备'}</div></section>
-      <section class="pg-skill-card"><h3>核心循环</h3><p>${e(s.summary||book.summary||b?.why_it_works?.[0]||'导入角色的技能与装备如下。')}</p><p>${e(s.boss||b?.why_it_works?.[1]||'')}</p><h3>主动技能</h3><div class="bd-tools">${groups.map(g=>g[0] && btn("select('skills')",e(gemName(g[0])),'pg-subtab')).join('')}</div><h3>升华节点</h3><p>${s.tree.ascendancy_passives.map(k=>e(graph.nodes[k]?.n)).join(' · ')||'未选择升华'}</p>${btn("select('tree')",'查看完整路线','btn btn-gold-outline')}</section></div>`;
+    const button=plaza ? (action,label,cls)=>`<button type="button" class="${cls}" onclick="${action}">${label}</button>` : btn;
+    const go=plaza?'selectPlazaGuideTab':'select';
+    return `<div class="bv-overview"><section class="pg-skill-card"><h3>全身装备</h3><div class="bv-slots">${filtered.map(it=>button(`${plaza?'focusPlazaItem':'focusItem'}(${s.items.indexOf(it)})`,`<span class="pg-item-ico">${icon(it.image_web_path)}</span><span><small>${e(it.slot)}</small><br>${e(it.rarity==='unique'?it.name:it.base)}</span>`,'bv-slot')).join('')||'这个方案没有提供装备'}</div></section>
+      <section class="pg-skill-card"><h3>核心循环</h3><p>${e(s.summary||(!plaza&&book?.summary)||b?.why_it_works?.[0]||'导入角色的技能与装备如下。')}</p><p>${e(s.boss||b?.why_it_works?.[1]||'')}</p><h3>主动技能</h3><div class="bd-tools">${groups.map(g=>g[0] && button(`${go}('skills')`,e(gemName(g[0])),'pg-subtab')).join('')}</div><h3>升华节点</h3><p>${s.tree.ascendancy_passives.map(k=>e(graph.nodes[k]?.n)).join(' · ')||'未选择升华'}</p>${button(`${go}('tree')`,'查看完整路线','btn btn-gold-outline')}</section></div>`;
   }
   function route(s,b) {
     const changes=[];
@@ -189,7 +212,9 @@ const BdViewer = (() => {
         affix_type:['前缀','后缀'].includes(m.affix_type)?m.affix_type:'',fractured:!!m.fractured,desecrated:!!m.desecrated}))};
   }
   async function forge(i){
-    const it=current().items[i]; const title=book.title;
+    return sendToForge(current().items[i],book.title);
+  }
+  async function sendToForge(it,title){
     const goal=`${title} · ${it.slot} · ${it.base}：${it.explicits.map(m=>[m.source,m.text].filter(Boolean).join(' · ')).concat(it.special||[]).join('；')}。未标级数值可能超出普通词缀池，勿按近似匹配推算。按 1.0 词缀池校验，分开说明常规词缀和特殊来源，给出做法与止损点。`;
     try {
       const item=forgePayload(it);
@@ -222,7 +247,9 @@ const BdViewer = (() => {
     const highlights=ids.filter(k=>node(k)?.nb||node(k)?.kb||node(k)?.jb);
     return `<p class="bd-note">仅预览当前配置，白色为起点，青色为武器组专属节点。${ids.length>graph.points.total?'此规划超出本站默认点数，请核对额外天赋点。':''}</p><div class="bv-overview"><section class="pg-skill-card"><h3>主树 · ${ids.length} 点</h3>${draw(ids,t.class_start)}${lines(highlights)}<details><summary>查看全部节点</summary>${lines(ids)}</details></section><section class="pg-skill-card"><h3>${e(t.ascendancy||'未升华')}</h3>${t.ascendancy_passives.length?draw(t.ascendancy_passives,t.ascendancy_start||graph.ascendancy_starts[t.ascendancy])+lines(t.ascendancy_passives):''}</section></div>`;
   }
-  return {open,openShare,strip,close,select,local,importCode,parse,stage,focusItem,forge,
+  return {open,strip,close,select,local,importCode,parse,stage,focusItem,forge,
+    prepareShare,loadGraph,sendToForge,treeView,route,dbLink,
+    plazaOverview:s=>overview(s,s.skill_groups.map(g=>g.gems),null,true),
     reopen(){if(draft)start(()=>draft);},forget(){pinDraft(null);},
     phase(i){step=i;render();},weapons(i){weapon=i;render();},
     toggle(i){const node=box.querySelector(`#bv-tip-${i}`);node.hidden=!node.hidden;}

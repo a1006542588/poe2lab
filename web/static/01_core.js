@@ -324,12 +324,34 @@ function sendTreeToAIChat() {
 let PLAZA_ACTIVE_SHARE = null;
 let PLAZA_STAGE_IDX = 0;
 let PLAZA_GUIDE_TAB = "gear";
+let plazaRequest = 0;
+
+function plazaBadges(s) {
+  const p = s.plan_summary;
+  const status = s.verified_badge ? `✓ ${escHtml(s.verified_badge)}` : '规划版 · 待游戏实测';
+  const figure = s.budget_range?.split('→').every(v=>v.trim()) ? `造价 ${s.budget_range}`
+    : p ? `${p.item_count} 件目标装备 · ${p.group_count} 组技能` : '';
+  return `<span class="tag-pill" style="color:#6EE7B7">${status}</span>
+    ${figure ? `<span class="tag-pill mono-num" style="border-color:var(--gold);color:var(--gold-strong)">${escHtml(figure)}</span>` : ''}
+    <span class="tag-pill">${escHtml(s.stage_count)} 阶段路线</span>`;
+}
+
+function plazaPlanStats(p) {
+  const rows = [
+    `终局 ${p.weapon || 'Lv.' + p.level}`,
+    `主树 ${p.passives} 点 · 升华 ${p.ascendancy} 点`,
+    p.spirit != null && `精魂预留 ${p.spirit}`,
+    p.attributes && `力 / 敏 / 智 ${p.attributes}`,
+  ];
+  return rows.map((label,i) => label ? `<span class="tag-pill mono-num pg-stat-${i}">${escHtml(label)}</span>` : '').join('');
+}
 
 async function openPlazaModal(open) {
   if (open) switchWorkspace("plaza");
 }
 
 function closePlazaGuide() {
+  plazaRequest++;
   hidePlazaItemTooltip();
   const lv = document.getElementById("plaza-list-view");
   const gv = document.getElementById("plaza-guide-view");
@@ -360,27 +382,28 @@ async function loadPlaza() {
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
               <div style="display:flex;flex-direction:column;gap:5px">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  ${s.verified_badge ? `<span class="tag-pill" style="color:#6EE7B7">✓ ${escHtml(s.verified_badge)}</span>` : '<span class="tag-pill" style="color:var(--gold-strong)">规划版 · 待游戏实测</span>'}
-                  ${s.budget_range?.split('→').every(v=>v.trim()) ? `<span class="tag-pill mono-num" style="border-color:var(--gold);color:var(--gold-strong)">造价 ${escHtml(s.budget_range)}</span>` : ""}
-                  <span class="tag-pill">${escHtml(s.stage_count)} 阶段路线</span>
+                  ${plazaBadges(s)}
                 </div>
                 <strong style="color:var(--gold-strong);font-size:16.5px;letter-spacing:-0.01em">${escHtml(s.title)}</strong>
               </div>
               <span class="mono-num" style="font-size:11.5px;color:var(--muted)">作者 ${escHtml(s.author_name)} · 浏览 ${s.views}</span>
             </div>
             <div style="font-size:12.5px;color:var(--text);opacity:0.86;margin:8px 0 10px;line-height:1.6">${escHtml(s.guide_summary || s.excerpt || "")}</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <div class="pg-card-stats">
+              ${s.plan_summary && !Object.keys(fm).length ? plazaPlanStats(s.plan_summary) : ''}
               ${fm.single_dps ? `<span class="tag-pill mono-num">终局单箭 ${Math.round(fm.single_dps).toLocaleString()} DPS</span>` : ""}
-              ${fm.boss_burst_dps ? `<span class="tag-pill mono-num" style="color:var(--gold-strong);border-color:var(--gold-border)">Boss 爆发 ~${Math.round(fm.boss_burst_dps).toLocaleString()} DPS</span>` : ""}
-              ${fm.deflection_chance_pct ? `<span class="tag-pill mono-num" style="color:#FDBA74">1.0 偏转 ${fm.deflection_chance_pct}% (-40%伤)</span>` : ""}
+              ${fm.boss_burst_dps ? `<span class="tag-pill mono-num pg-stat-1">Boss 爆发 ~${Math.round(fm.boss_burst_dps).toLocaleString()} DPS</span>` : ""}
+              ${fm.deflection_chance_pct ? `<span class="tag-pill mono-num pg-stat-2">1.0 偏转 ${fm.deflection_chance_pct}% (-40%伤)</span>` : ""}
               ${fm.life ? `<span class="tag-pill mono-num">血/盾 ${fm.life}/${fm.es || 0} · 四抗 ${fm.fire_res}/${fm.cold_res}/${fm.light_res}/${fm.chaos_res}%</span>` : ""}
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               ${s.class_name ? `<span class="tag-pill">${escHtml(s.class_name)}${s.ascendancy_name ? " · " + escHtml(s.ascendancy_name) : ""}</span>` : ""}
               ${(s.tags || []).slice(0, 5).map(t => `<span class="tag-pill" style="opacity:0.82">${escHtml(t)}</span>`).join("")}
-              <button class="btn btn-primary" style="margin-left:auto;padding:6px 14px;font-size:12.5px" onclick="openPlazaGuide('${escAttr(s.share_id)}')">打开分阶段详卡（装备 / 做装 / 天赋）</button>
-              <a class="btn" href="${escAttr(s.url)}" target="_blank" style="text-decoration:none;padding:6px 11px;font-size:12px">独立分享页</a>
-              <button class="btn btn-gold-outline" style="padding:6px 11px;font-size:12px" onclick="remixSharedBuild('${escAttr(s.share_id)}')">基于此流派追问</button>
+              <div class="pg-card-actions">
+                <button class="btn btn-primary" onclick="openPlazaGuide('${escAttr(s.share_id)}')">打开分阶段详卡（装备 / 做装 / 天赋）</button>
+                <a class="btn" href="${escAttr(s.url)}" target="_blank" rel="noopener">独立分享页</a>
+                <button class="btn btn-gold-outline" onclick="remixSharedBuild('${escAttr(s.share_id)}')">基于此流派追问</button>
+              </div>
             </div>
           </div>`;
       }
@@ -405,24 +428,27 @@ async function loadPlaza() {
 }
 
 async function openPlazaGuide(shareId) {
+  const ticket = ++plazaRequest;
   const lv = document.getElementById("plaza-list-view");
   const gv = document.getElementById("plaza-guide-view");
   if (!gv) return;
   if (lv) lv.style.display = "none";
   gv.style.display = "block";
+  document.getElementById('ws-plaza').scrollTop = 0;
   gv.innerHTML = '<div style="padding:36px;text-align:center;color:var(--muted)">正在加载分阶段详卡…</div>';
   try {
     const res = await fetch("/api/shares/" + encodeURIComponent(shareId)).then(r => r.json());
+    if (ticket !== plazaRequest) return;
     if (!res.share || !res.share.guide) throw new Error("该构筑暂未包含分阶段交互详卡");
     if (res.share.guide.format === 'poe2lab-guide-1') {
-      closePlazaGuide();
-      return BdViewer.openShare(res.share);
+      BdViewer.prepareShare(res.share);
     }
     PLAZA_ACTIVE_SHARE = res.share;
     PLAZA_STAGE_IDX = 0;
     PLAZA_GUIDE_TAB = "gear";
     renderPlazaGuideView();
   } catch (e) {
+    if (ticket !== plazaRequest) return;
     gv.innerHTML = `<div class="plaza-card" style="color:var(--danger)">加载失败：${escHtml(e.message)} <button class="btn" style="margin-left:12px" onclick="closePlazaGuide()">返回广场</button></div>`;
   }
 }
@@ -430,13 +456,36 @@ async function openPlazaGuide(shareId) {
 function selectPlazaStage(idx) {
   hidePlazaItemTooltip();
   PLAZA_STAGE_IDX = idx;
+  return selectPlazaGuideTab(PLAZA_GUIDE_TAB);
+}
+
+async function selectPlazaGuideTab(tab) {
+  hidePlazaItemTooltip();
+  PLAZA_GUIDE_TAB = tab;
+  if (PLAZA_ACTIVE_SHARE?.guide?.format === 'poe2lab-guide-1' && ['overview','tree'].includes(tab)) {
+    const ticket=plazaRequest;
+    const body=document.getElementById('pg-body');
+    body.textContent='正在加载天赋…';
+    try { await BdViewer.loadGraph(); }
+    catch (err) { body.textContent='天赋加载失败，请重新点击页签。'; return; }
+    if (ticket!==plazaRequest || PLAZA_GUIDE_TAB!==tab) return;
+  }
   renderPlazaGuideView();
 }
 
-function selectPlazaGuideTab(tab) {
-  hidePlazaItemTooltip();
-  PLAZA_GUIDE_TAB = tab;
-  renderPlazaGuideView();
+function focusPlazaItem(i) {
+  selectPlazaGuideTab('gear');
+  togglePlazaAcquire(i);
+  document.getElementById('pg-acq-'+i)?.closest('.pg-item-card')?.scrollIntoView({block:'center'});
+}
+
+function plazaPlanKpis(st) {
+  const rows = [['阶段末等级',`Lv.${st.level}`],['主手目标',st.items.find(it=>it.slot==='主手')?.base],
+    ['目标装备',`${st.items.length} 件`],['技能搭配',`${st.skill_groups.length} 组`],
+    ['主树点数',st.passive_count],['升华点数',st.tree.ascendancy_passives.length],
+    ['力 / 敏 / 智',st.attributesLabel],['精魂预留（减免前）',st.spirit]];
+  return rows.filter(([,value])=>value!=null).map(([key,value])=>
+    `<div class="pg-kpi"><span class="k">${key}</span><span class="v">${escHtml(value)}</span></div>`).join('');
 }
 
 function renderPlazaGuideView() {
@@ -444,6 +493,7 @@ function renderPlazaGuideView() {
   const s = PLAZA_ACTIVE_SHARE;
   if (!gv || !s || !s.guide) return;
   const g = s.guide;
+  const plan = g.format === 'poe2lab-guide-1';
   const stages = g.stages || [];
   const st = stages[PLAZA_STAGE_IDX] || stages[0];
   if (!st) return;
@@ -453,23 +503,35 @@ function renderPlazaGuideView() {
   const stageBtnsHtml = stages.map((x, idx) => `
     <button type="button" class="pg-stage-btn ${idx === PLAZA_STAGE_IDX ? "active" : ""}" onclick="selectPlazaStage(${idx})">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-        <span style="font-size:12.5px;font-weight:700;color:${idx === PLAZA_STAGE_IDX ? "var(--gold-strong)" : "var(--text)"}">阶段 ${x.stage} · Lv.${x.level}</span>
+        <span style="font-size:12.5px;font-weight:700;color:${idx === PLAZA_STAGE_IDX ? "var(--gold-strong)" : "var(--text)"}">阶段 ${escHtml(x.stage)} · Lv.${escHtml(x.level)}</span>
         <span class="mono-num" style="font-size:11px;color:#6EE7B7">${escHtml((x.budget || "").split("（")[0])}</span>
       </div>
       <div style="font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(x.title.replace(/^阶段\s*\d+\s*·\s*/, ""))}</div>
-      <div class="mono-num" style="font-size:10.5px;color:var(--dim)">${x.passive_count}/${x.max_legal_pts} 点 · 精魂 ${x.verification?.spirit_used}/${x.verification?.spirit_cap} · 偏转 ${x.calc?.deflection_chance_pct || 0}%</div>
+      <div class="mono-num" style="font-size:10.5px;color:var(--dim)">${plan
+        ? `主树 ${x.passive_count} · 升华 ${x.tree.ascendancy_passives.length} · 精魂 ${escHtml(x.spirit ?? '—')}`
+        : `${x.passive_count}/${x.max_legal_pts} 点 · 精魂 ${x.verification?.spirit_used}/${x.verification?.spirit_cap} · 偏转 ${x.calc?.deflection_chance_pct || 0}%`}</div>
     </button>`).join("");
 
   let bodyHtml = "";
-  if (PLAZA_GUIDE_TAB === "gear") {
-    const groups = [
+  if (plan && PLAZA_GUIDE_TAB === 'overview') {
+    bodyHtml = BdViewer.plazaOverview(st);
+  } else if (plan && PLAZA_GUIDE_TAB === 'tree') {
+    bodyHtml = BdViewer.treeView(st,st.tree.passives);
+  } else if (plan && PLAZA_GUIDE_TAB === 'route') {
+    bodyHtml = `<div class="pg-route">${BdViewer.route(st)}</div>`;
+  } else if (PLAZA_GUIDE_TAB === "gear") {
+    const groups = plan ? [
+      {key:'high',title:'高优先级 · 主手伤害、胸甲生命与鞋子移速',cls:'prio-high'},
+      {key:'medium',title:'中优先级 · 补命中、攻速和抗性',cls:'prio-medium'},
+      {key:'low',title:'按需替换 · 首饰补属性与抗性缺口',cls:'prio-low'},
+    ] : [
       { key: "high", title: "高优先级 · 核心质变必换（每笔预算最先砸这里！）", cls: "prio-high" },
       { key: "medium", title: "中优先级 · 防御底盘、精魂与元素/混沌抗性补齐", cls: "prio-medium" },
       { key: "low", title: "低优先级 · 锦上添花 / 后期换代位", cls: "prio-low" },
     ];
     bodyHtml = `
       <div style="font-size:12px;color:var(--gold-strong);margin-bottom:10px;padding:7px 11px;border-radius:8px;background:rgba(212,165,92,0.08);border:1px solid rgba(212,165,92,0.28)">
-        💡 交互提示：<strong>把鼠标移到任意一件装备卡片上</strong>即可实时查看 PoE2 游戏原生属性卡（含精确前缀/后缀、需求与做装速览）；点击 <strong>「⚒️ 一键分析怎么做」</strong> 将直接带此件装备跳入「仿真做装台」拆解做装步骤与成本！
+        悬停查看装备需求与前后缀，点击「获取方式」查看做装建议。${plan?'以下是阶段末配装目标，送到做装台后可按需生成蓝图。':'点击「一键分析怎么做」进入仿真做装台。'}
       </div>` + groups.map(grp => {
         const list = (st.items || []).map((it, origIdx) => ({ it, origIdx })).filter(x => x.it.priority === grp.key);
         if (!list.length) return "";
@@ -494,10 +556,10 @@ function renderPlazaGuideView() {
                       <div class="pg-item-ico">${icoHtml}</div>
                       <div style="min-width:0;flex:1">
                         <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
-                          <span style="font-size:11px;color:var(--dim)">${escHtml(it.slot)} · 物等 ${it.item_level}</span>
+                          <span style="font-size:11px;color:var(--dim)">${escHtml(it.slot)} · 物等 ${escHtml(it.item_level)}</span>
                           <span class="mono-num" style="font-size:11px;color:#6EE7B7;font-weight:600">${escHtml(it.budget)}</span>
                         </div>
-                        <div style="font-size:13.5px;font-weight:700;color:${titleCol};margin-top:2px">${escHtml(it.name)} <span style="font-size:11.5px;font-weight:400;color:var(--muted)">(${escHtml(it.base)})</span></div>
+                        <div style="font-size:13.5px;font-weight:700;color:${titleCol};margin-top:2px">${escHtml(it.name)} ${it.name!==it.base?`<span style="font-size:11.5px;font-weight:400;color:var(--muted)">(${escHtml(it.base)})</span>`:''}</div>
                         <div style="font-size:11.5px;color:var(--text);opacity:0.88;margin-top:3px;line-height:1.45">${escHtml(it.priority_reason)}</div>
                       </div>
                     </div>
@@ -512,7 +574,7 @@ function renderPlazaGuideView() {
                       <button type="button" class="btn btn-gold-outline" style="padding:4px 9px;font-size:11.5px;margin-left:auto" onclick="event.stopPropagation();askAiAboutPlazaItem(${origIdx})">问 AI 买/做</button>
                     </div>
                     <div class="pg-acquire-drawer" id="pg-acq-${origIdx}">
-                      <div><strong style="color:#6EE7B7">📦 怎么获取：</strong>${escHtml(it.obtain)}</div>
+                      <div><strong style="color:#6EE7B7">📦 怎么获取：</strong>${escHtml(it.obtain)} ${plan ? BdViewer.dbLink(it.url) : ''}</div>
                       <div style="margin-top:4px"><strong style="color:var(--gold-strong)">⚒️ 做装 / 止损建议：</strong>${escHtml(it.craft_tip)}</div>
                     </div>
                   </div>`;
@@ -524,12 +586,17 @@ function renderPlazaGuideView() {
     const usedSp = v.spirit_used || 0;
     const capSp = v.spirit_cap || 100;
     const pctSp = Math.min(100, Math.round((usedSp / Math.max(1, capSp)) * 100));
-    const skGroups = [
+    const skGroups = plan ? [
+      {key:'high',title:'主力技能 · 先按顺序连接辅助',cls:'prio-high'},
+      {key:'medium',title:'配合技能 · 按当前等级与精魂搭配',cls:'prio-medium'},
+    ] : [
       { key: "high", title: "高优先级 · 核心必带主力技能与常驻精魂", cls: "prio-high" },
       { key: "medium", title: "中优先级 · 关键 Boss 爆发与辅助光环", cls: "prio-medium" },
       { key: "low", title: "低优先级 · 手感增幅与后期备选", cls: "prio-low" },
     ];
-    bodyHtml = `
+    const spiritSummary = plan ? `<div class="pg-skill-card pg-spirit">
+      <strong>本阶段精魂预留：${escHtml(st.spirit ?? '—')}（减免前）</strong>
+      <span>${escHtml(st.summary)}</span></div>` : `
       <div class="pg-skill-card" style="margin-bottom:12px;border-color:rgba(52,211,153,0.4)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
           <strong style="color:#6EE7B7;font-size:13.5px">⚡ 本阶段精魂预算实测：${usedSp} / ${capSp} 精魂（0 超载、不静默熄火！）</strong>
@@ -539,13 +606,14 @@ function renderPlazaGuideView() {
           <div style="height:100%;width:${pctSp}%;background:linear-gradient(90deg,#34D399,#38BDF8)"></div>
         </div>
         <div style="font-size:12px;color:var(--text);opacity:0.88;line-height:1.55">${escHtml(st.spirit_limit_note || "")}</div>
-      </div>` + skGroups.map(grp => {
+      </div>`;
+    bodyHtml = spiritSummary + skGroups.map(grp => {
         const list = (st.skill_groups || []).filter(sg => sg.priority === grp.key);
         if (!list.length) return "";
         return `
           <div class="pg-prio-sec">
             <div class="pg-prio-hdr ${grp.cls}"><span>${escHtml(grp.title)}</span></div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr));gap:10px">
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(460px,100%),1fr));gap:10px">
               ${list.map(sg => `
                 <div class="pg-skill-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -566,10 +634,10 @@ function renderPlazaGuideView() {
                           <div style="min-width:0;flex:1">
                             <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap">
                               <span style="font-size:13px;font-weight:${gm.is_support ? 600 : 700};color:${gm.is_support ? "#7DD3FC" : "#F7D894"}">${gm.is_support ? "↳ 辅助 · " : "● 主动 · "}${escHtml(gm.name)}</span>
-                              <span class="mono-num" style="font-size:11px;color:var(--dim)">Lv.${gm.level} · 解锁≥Lv.${gm.unlock_lv}${gm.spirit > 0 ? ` · 精魂 ${gm.spirit}` : ""}</span>
+                              <span class="mono-num" style="font-size:11px;color:var(--dim)">Lv.${escHtml(gm.level)}${gm.unlock_lv ? ` · 解锁≥Lv.${escHtml(gm.unlock_lv)}`:''}${gm.spirit > 0 ? ` · 精魂 ${gm.spirit}` : ""}</span>
                             </div>
                             ${gm.effect ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px">${escHtml(gm.effect)}</div>` : ""}
-                            <div style="font-size:11.5px;color:#6EE7B7;margin-top:3px">📍 获取：${escHtml(gm.obtain)}</div>
+                            <div style="font-size:11.5px;color:#6EE7B7;margin-top:3px">${plan ? `${escHtml(gm.name_en)} · ${escHtml(gm.requirements)} ${BdViewer.dbLink(gm.url)}` : `📍 获取：${escHtml(gm.obtain)}`}</div>
                           </div>
                         </div>`;
                     }).join("")}
@@ -580,7 +648,7 @@ function renderPlazaGuideView() {
       }).join("");
   } else if (PLAZA_GUIDE_TAB === "tree") {
     bodyHtml = `
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:12px">
         <div class="pg-skill-card">
           <strong style="color:var(--gold-strong);font-size:14px">📋 本阶段要干什么（按顺序执行，绝不卡关）</strong>
           <ol style="padding-left:18px;font-size:12.5px;line-height:1.75;color:var(--text);display:flex;flex-direction:column;gap:5px">
@@ -659,16 +727,18 @@ function renderPlazaGuideView() {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <button type="button" class="btn" onclick="closePlazaGuide()">← 返回构筑广场</button>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-primary" onclick="loadPlazaStageIntoPobWorkbench(${PLAZA_STAGE_IDX})">⚡ 一键载入「阶段 ${st.stage}」完整 PoB2 到天赋构筑台</button>
-            <button type="button" class="btn btn-gold-outline" onclick="copyPlazaStagePobCode(${PLAZA_STAGE_IDX})">📋 复制本阶段 PoB2 码</button>
+            ${plan ? `<button type="button" class="btn btn-primary" onclick="selectPlazaGuideTab('overview')">查看「阶段 ${st.stage}」全局概览</button>
+              <a class="btn btn-gold-outline" target="_blank" rel="noopener" href="${escAttr(s.url)}">独立分享页</a>` : `
+              <button type="button" class="btn btn-primary" onclick="loadPlazaStageIntoPobWorkbench(${PLAZA_STAGE_IDX})">⚡ 一键载入「阶段 ${st.stage}」完整 PoB2 到天赋构筑台</button>
+              <button type="button" class="btn btn-gold-outline" onclick="copyPlazaStagePobCode(${PLAZA_STAGE_IDX})">📋 复制本阶段 PoB2 码</button>`}
             <button type="button" class="btn" onclick="remixSharedBuild('${escAttr(s.share_id)}')">基于此 BD 追问 AI</button>
           </div>
         </div>
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px">
-            <span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(52,211,153,0.16);color:#6EE7B7;border:1px solid rgba(52,211,153,0.4)">✓ ${escHtml(g.verified_badge || "PoB2 全阶段实测通过")}</span>
+            <span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(52,211,153,0.16);color:#6EE7B7;border:1px solid rgba(52,211,153,0.4)">${g.verified_badge ? '✓ '+escHtml(g.verified_badge) : '规划版 · 待游戏实测'}</span>
             <span class="tag-pill">${escHtml(s.class_name)} · ${escHtml(s.ascendancy_name)}</span>
-            <span class="tag-pill mono-num">同步 ${escHtml(g.pob2_sync || "v0.25.0+")}</span>
+            <span class="tag-pill mono-num">${plan ? `${st.items.length} 件目标装备` : `同步 ${escHtml(g.pob2_sync || "v0.25.0+")}`}</span>
           </div>
           <h2 style="font-size:19px;font-weight:700;color:var(--gold-strong);margin:0 0 4px">${escHtml(s.title)}</h2>
           <div style="font-size:12.5px;color:var(--muted);line-height:1.55">${escHtml(g.summary || "")}</div>
@@ -677,6 +747,7 @@ function renderPlazaGuideView() {
       </div>
 
       <div class="pg-metrics-bar">
+        ${plan ? plazaPlanKpis(st) : `
         <div class="pg-kpi"><span class="k">闪电箭单箭清图 DPS</span><span class="v" style="color:#7DD3FC">${Math.round(c.single_dps || 0).toLocaleString()}</span></div>
         <div class="pg-kpi"><span class="k">弹幕+引雷针 Boss 爆发</span><span class="v" style="color:var(--gold-strong)">~${Math.round(c.boss_burst_dps || 0).toLocaleString()}</span></div>
         <div class="pg-kpi"><span class="k">暴击率 / 暴伤</span><span class="v">${Number(c.crit_chance_pct || 0).toFixed(1)}% / ${Math.round(c.crit_mult_pct || 200)}%</span></div>
@@ -684,17 +755,19 @@ function renderPlazaGuideView() {
         <div class="pg-kpi"><span class="k">闪避 / 1.0 偏转</span><span class="v" style="color:#FDBA74">${(c.evasion || 0).toLocaleString()} / ${c.deflection_chance_pct || 0}%</span></div>
         <div class="pg-kpi"><span class="k">火 / 冰 / 电 / 混抗</span><span class="v">${c.fire_res}/${c.cold_res}/${c.light_res}/${c.chaos_res}%</span></div>
         <div class="pg-kpi"><span class="k">力 / 敏 / 智 实测达标</span><span class="v" style="color:#6EE7B7">${v.str}/${v.dex}/${v.int} ✓</span></div>
-        <div class="pg-kpi"><span class="k">精魂实测（不熄火）</span><span class="v" style="color:#6EE7B7">${v.spirit_used}/${v.spirit_cap} ✓</span></div>
+        <div class="pg-kpi"><span class="k">精魂实测（不熄火）</span><span class="v" style="color:#6EE7B7">${v.spirit_used}/${v.spirit_cap} ✓</span></div>`}
       </div>
 
       <div class="pg-subtabs">
         <button type="button" class="pg-subtab ${PLAZA_GUIDE_TAB === "gear" ? "active" : ""}" onclick="selectPlazaGuideTab('gear')">🛡️ 装备优先级 & 悬停详卡 (${(st.items || []).length}件)</button>
-        <button type="button" class="pg-subtab ${PLAZA_GUIDE_TAB === "skills" ? "active" : ""}" onclick="selectPlazaGuideTab('skills')">💎 技能连法优先级 & 获取 (${(st.skill_groups || []).length}组)</button>
+        <button type="button" class="pg-subtab ${PLAZA_GUIDE_TAB === "skills" ? "active" : ""}" onclick="selectPlazaGuideTab('skills')">💎 技能连法优先级 & ${plan?'需求':'获取'} (${(st.skill_groups || []).length}组)</button>
         <button type="button" class="pg-subtab ${PLAZA_GUIDE_TAB === "tree" ? "active" : ""}" onclick="selectPlazaGuideTab('tree')">🌳 阶段任务 · 天赋 & 升华 (${st.passive_count}点)</button>
-        <button type="button" class="pg-subtab ${PLAZA_GUIDE_TAB === "maps" ? "active" : ""}" onclick="selectPlazaGuideTab('maps')">🗺️ 全 6 章地图跑法 & 必做/跳过</button>
+        ${plan ? `<button type="button" class="pg-subtab ${PLAZA_GUIDE_TAB==='route'?'active':''}" onclick="selectPlazaGuideTab('route')">🗺️ 分阶段养成 & 打法</button>
+          <button type="button" class="pg-subtab ${PLAZA_GUIDE_TAB==='overview'?'active':''}" onclick="selectPlazaGuideTab('overview')">全局概览</button>` : `
+          <button type="button" class="pg-subtab ${PLAZA_GUIDE_TAB === "maps" ? "active" : ""}" onclick="selectPlazaGuideTab('maps')">🗺️ 全 6 章地图跑法 & 必做/跳过</button>`}
       </div>
 
-      <div>${bodyHtml}</div>
+      <div id="pg-body">${bodyHtml}</div>
     </div>`;
 }
 
@@ -778,6 +851,7 @@ async function craftPlazaItem(itemIdx) {
   hidePlazaItemTooltip();
   const it = _getPlazaStageItem(itemIdx);
   if (!it) return;
+  if (it.planItem) return BdViewer.sendToForge(it.planItem, PLAZA_ACTIVE_SHARE.title);
   switchWorkspace("forge");
   if (window.ForgeSim) {
     await window.ForgeSim.ensureInit();
@@ -794,7 +868,7 @@ function askAiAboutPlazaItem(itemIdx) {
   const st = PLAZA_ACTIVE_SHARE?.guide?.stages?.[PLAZA_STAGE_IDX];
   if (!it) return;
   switchWorkspace("chat");
-  elInput.value = `我正在跑 ${PLAZA_ACTIVE_SHARE?.title || "广场构筑"}【${st?.title || ""}】，想入手这件装备：${it.name}（底材：${it.base}，物等 ${it.item_level}，核心词缀：${(it.explicits || []).join("；")}，参考预算 ${it.budget}）。请按 1.0 做装铁律帮我分析：当前是直接市集买划算，还是自己买底材做划算？如果自做，最优分步做装蓝图与止损线是什么？`;
+  elInput.value = `我正在跑 ${PLAZA_ACTIVE_SHARE?.title || "广场构筑"}【${st?.title || ""}】，想入手这件装备：${it.name}（底材：${it.base}，物等 ${it.item_level}，核心词缀：${(it.explicits || []).join("；")}${it.budget ? `，参考预算 ${it.budget}` : ''}）。请按 1.0 做装铁律帮我分析：当前是直接市集买划算，还是自己买底材做划算？如果自做，最优分步做装蓝图与止损线是什么？`;
   elInput.focus();
 }
 
