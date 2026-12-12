@@ -37,7 +37,8 @@ def upstream_version():
     if not match:
         raise RuntimeError('找不到版本信息，保留现有数据')
     url = urljoin(PAGE_URL, match.group(1))
-    if urlparse(url).netloc != 'poe2db.tw' or urlparse(url).scheme != 'https':
+    parsed = urlparse(url)
+    if parsed.netloc not in ('poe2db.tw', 'cdn.poe2db.tw') or parsed.scheme != 'https':
         raise ValueError('未知版本来源')
     return parse_version_from_js(fetch_text(url))
 
@@ -46,7 +47,7 @@ def validate(old, new, target):
     if local_version(new) != target:
         raise ValueError('下载的天赋树与目标版本不一致')
     files = [old / 'poe2_mods.jsonl', *old.glob('*/poe2_*.jsonl')]
-    if not files:
+    if not files[0].is_file():
         raise ValueError('旧数据基线不存在')
     for path in files:
         candidate = new / path.relative_to(old)
