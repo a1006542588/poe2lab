@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
+from server.ai_budget import overview
 from server.atlas import reload_atlas_db
 from server.auth import require_admin
 from server.billing import admin_adjust_balance, cny_to_micro, generate_code_string, micro_to_cny
@@ -44,6 +45,7 @@ def admin_overview(_admin: User = Depends(require_admin), db: Session = Depends(
         select(func.count(UsageLog.id)).where(UsageLog.created_at >= today_since)
     ).scalar_one()
     return {
+        "ai_budget": overview(db),
         "total_users": total_users,
         "active_users": active_users,
         "total_balance_cny": micro_to_cny(int(total_balance_micro)),

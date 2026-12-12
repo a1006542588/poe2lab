@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from server.atlas import BASE_IMG_DIR, UNIQUE_IMG_DIR, get_atlas_db
 from server.mod_intel import get_mod_intel, resolve_base_and_category
+from server.ai_budget import reserve
+from server.request_context import scoped_request_context
 from server.auth import get_current_user
 from server.billing import (
     concurrency_guard,
@@ -521,6 +523,12 @@ def craft_import_image(
     if not concurrency_guard.acquire(user.id):
         raise HTTPException(status_code=429, detail="您当前有一条 AI 请求正在执行中，请稍候完成后再试")
 
+    try:
+        budget = reserve(db, user.id, model_cfg)
+        db.commit()
+    except Exception:
+        concurrency_guard.release(user.id)
+        raise
     request_id = uuid.uuid4().hex
     try:
         payload = {
@@ -538,36 +546,35 @@ def craft_import_image(
             ],
         }
         from agent_demo import call_chat_api
-        raw_json = call_chat_api(
-            model_cfg.base_url,
-            model_cfg.api_key,
-            model_cfg.model_name,
-            payload["messages"],
-            tools=None,
-            max_tokens=1200,
-            temperature=0.1,
-            timeout=45,
-            stage="craft_ocr",
-        )
+        with scoped_request_context(usage_collector=budget):
+            raw_json = call_chat_api(
+                model_cfg.base_url,
+                model_cfg.api_key,
+                model_cfg.model_name,
+                payload["messages"],
+                tools=None,
+                max_tokens=1200,
+                temperature=0.1,
+                timeout=45,
+                stage="craft_ocr",
+            )
 
         content = (raw_json.get("choices") or [{}])[0].get("message", {}).get("content") or ""
-        usage = raw_json.get("usage") or {}
-        usage_summary = {
-            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-            "cached_tokens": int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0),
-            "completion_tokens": int(usage.get("completion_tokens") or 0),
-            "calls_count": 1,
-        }
+        usage_summary = budget.summary()
         cost_micro, rem_micro = settle_chat_usage(
             db,
             user_id=user.id,
             conversation_id=f"ocr-{request_id[:12]}",
             model_cfg=model_cfg,
             mode="craft_ocr",
-            usage_summary=usage_summary,
+            usage_summary=usage_summary, budget=budget,
             status="ok",
         )
     except Exception as exc:
+        db.rollback()
+        budget.abort("craft_ocr", request_id)
+        if isinstance(exc, HTTPException):
+            raise
         raise HTTPException(status_code=500, detail=f"截图识别失败：{exc}") from exc
     finally:
         concurrency_guard.release(user.id)
@@ -799,6 +806,12 @@ def craft_ai_blueprint(
     if not concurrency_guard.acquire(user.id):
         raise HTTPException(status_code=429, detail="您当前有一条 AI 请求正在执行中，请稍候完成后再试")
 
+    try:
+        budget = reserve(db, user.id, model_cfg)
+        db.commit()
+    except Exception:
+        concurrency_guard.release(user.id)
+        raise
     request_id = uuid.uuid4().hex
     try:
         res, usage_summary, elapsed = execute_agent_chat(
@@ -811,30 +824,37 @@ def craft_ai_blueprint(
             fast_model_name=model_cfg.fast_model_name or "",
             mode="single",
             concise=False,
-            runtime_settings=rs,
+            runtime_settings=rs, collector=budget,
             custom_logic=custom_logic,
             unique_tags=unique_tags,
             allowed_tools=_BLUEPRINT_TOOLS,
             custom_system_prompt=CRAFT_BLUEPRINT_SYSTEM_PROMPT + POE2_SCOPE_SYSTEM_GUARD,
         )
         raw_reply = sanitize_poe2_terms(res.get("reply") or "")
-        blueprint = _repair_blueprint_if_needed(
-            raw_reply,
-            item_cat,
-            base_url=model_cfg.base_url,
-            api_key=model_cfg.api_key,
-            model_name=model_cfg.model_name,
-        )
+        with scoped_request_context(usage_collector=budget):
+            blueprint = _repair_blueprint_if_needed(
+                raw_reply,
+                item_cat,
+                base_url=model_cfg.base_url,
+                api_key=model_cfg.api_key,
+                model_name=model_cfg.model_name,
+            )
+        if budget.summary()["calls_count"]:
+            usage_summary = budget.summary()
         cost_micro, rem_micro = settle_chat_usage(
             db,
             user_id=user.id,
             conversation_id=f"blueprint-{request_id[:12]}",
             model_cfg=model_cfg,
             mode="craft_blueprint",
-            usage_summary=usage_summary,
+            usage_summary=usage_summary, budget=budget,
             status="ok",
         )
     except Exception as exc:
+        db.rollback()
+        budget.abort("craft_blueprint", request_id)
+        if isinstance(exc, HTTPException):
+            raise
         raise HTTPException(status_code=500, detail=f"生成做装蓝图失败：{exc}") from exc
     finally:
         concurrency_guard.release(user.id)
@@ -912,6 +932,12 @@ async def craft_ai_blueprint_stream(
     if not concurrency_guard.acquire(user.id):
         raise HTTPException(status_code=429, detail="您当前有一条 AI 请求正在执行中，请稍候完成后再试")
 
+    try:
+        budget = reserve(db, user.id, model_cfg)
+        db.commit()
+    except Exception:
+        concurrency_guard.release(user.id)
+        raise
     request_id = uuid.uuid4().hex
     model_id = model_cfg.id
     model_display = mask_public_model_label(model_cfg.display_name)
@@ -942,7 +968,7 @@ async def craft_ai_blueprint_stream(
                 fast_model_name=fast_model_name,
                 mode="single",
                 concise=False,
-                runtime_settings=rs,
+                runtime_settings=rs, collector=budget,
                 custom_logic=custom_logic,
                 unique_tags=unique_tags,
                 on_progress=lambda txt: _emit("progress", {"text": txt}),
@@ -959,21 +985,24 @@ async def craft_ai_blueprint_stream(
                         conversation_id=f"blueprint-{request_id[:12]}",
                         model_cfg=m_obj,
                         mode="craft_blueprint",
-                        usage_summary=usage_summary,
+                        usage_summary=usage_summary, budget=budget,
                         status="cancelled",
                     )
                 _emit("error", {"error": "已中止生成做装蓝图"})
                 return
 
             raw_reply = sanitize_poe2_terms(res.get("reply") or "")
-            blueprint = _repair_blueprint_if_needed(
-                raw_reply,
-                item_cat,
-                base_url=base_url,
-                api_key=api_key,
-                model_name=model_name,
-                on_progress=lambda txt: _emit("progress", {"text": txt}),
-            )
+            with scoped_request_context(usage_collector=budget):
+                blueprint = _repair_blueprint_if_needed(
+                    raw_reply,
+                    item_cat,
+                    base_url=base_url,
+                    api_key=api_key,
+                    model_name=model_name,
+                    on_progress=lambda txt: _emit("progress", {"text": txt}),
+                )
+            if budget.summary()["calls_count"]:
+                usage_summary = budget.summary()
             with database_mod.SessionLocal() as sdb:
                 m_obj = sdb.get(LLMModel, model_id)
                 cost_micro, rem_micro = settle_chat_usage(
@@ -982,7 +1011,7 @@ async def craft_ai_blueprint_stream(
                     conversation_id=f"blueprint-{request_id[:12]}",
                     model_cfg=m_obj,
                     mode="craft_blueprint",
-                    usage_summary=usage_summary,
+                    usage_summary=usage_summary, budget=budget,
                     status="ok",
                 )
             _emit("done", {
@@ -1002,6 +1031,7 @@ async def craft_ai_blueprint_stream(
                 },
             })
         except Exception as exc:
+            budget.abort("craft_blueprint", request_id)
             _emit("error", {"error": f"生成做装蓝图失败：{exc}"})
         finally:
             concurrency_guard.release(user_id)

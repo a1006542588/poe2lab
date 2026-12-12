@@ -95,6 +95,9 @@ class Settings:
     new_user_quota_cny: float = _env_float("NEW_USER_QUOTA_CNY", 5.0)
     min_balance_to_chat_cny: float = _env_float("MIN_BALANCE_TO_CHAT_CNY", 0.01)
     max_concurrent_chats_per_user: int = _env_int("MAX_CONCURRENT_CHATS_PER_USER", 1)
+    ai_request_cny: float = _env_float("AI_REQUEST_CNY", 2.0)
+    ai_user_daily_cny: float = _env_float("AI_USER_DAILY_CNY", 10.0)
+    ai_site_daily_cny: float = _env_float("AI_SITE_DAILY_CNY", 100.0)
 
     # 初始管理员（首次启动自动创建）
     admin_username: str = os.environ.get("ADMIN_USERNAME", "admin")

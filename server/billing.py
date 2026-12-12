@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from server.config import settings
 from server.model_display import mask_public_model_label
-from server.models import LLMModel, RedeemClaim, RedeemCode, UsageLog, User, WalletLedger
+from server.models import BudgetHold, LLMModel, RedeemClaim, RedeemCode, UsageLog, User, WalletLedger
 
 MICRO_PER_CNY = 1_000_000
 
@@ -118,6 +118,7 @@ def settle_chat_usage(
     status: str = "ok",
     error_msg: str = "",
     commit: bool = True,
+    budget=None,
 ) -> tuple[int, int]:
     """
     事务内原子扣费并写账单与用量日志。
@@ -139,6 +140,14 @@ def settle_chat_usage(
     )
 
     user = _lock_wallet(db, user_id)
+    charge = cost
+    if budget is not None:
+        hold = db.get(BudgetHold, budget.hold_id, with_for_update=True)
+        if not hold or hold.user_id != user_id:
+            raise RuntimeError("请求预算已失效，请重试")
+        # 失败请求的已知上游费用计入风控统计，但不从玩家钱包扣款。
+        charge = 0 if status == "error" else min(cost, hold.amount, user.balance_micro_cny)
+        db.delete(hold)
 
     # 记录完整用量日志
     usage_log = UsageLog(
@@ -156,12 +165,12 @@ def settle_chat_usage(
     )
     db.add(usage_log)
 
-    if cost > 0:
+    if charge > 0:
         # 余额最低扣到 0，同时统计真实消费额
-        new_balance = max(0, user.balance_micro_cny - cost)
+        new_balance = max(0, user.balance_micro_cny - charge)
         actual_deducted = user.balance_micro_cny - new_balance
         user.balance_micro_cny = new_balance
-        user.total_spent_micro_cny += cost
+        user.total_spent_micro_cny += actual_deducted
         user.total_requests += 1
         db.flush()
         db.add(
@@ -180,7 +189,7 @@ def settle_chat_usage(
 
     if commit:
         db.commit()
-    return cost, new_balance
+    return charge, new_balance
 
 
 def admin_adjust_balance(

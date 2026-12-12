@@ -3317,6 +3317,22 @@ def _is_retryable_upstream_error(msg: str, status_code: int | None = None) -> bo
     ))
 
 
+def _budgeted_output(messages, tools, requested):
+    collector = CTX_USAGE_COLLECTOR.get() if CTX_USAGE_COLLECTOR else None
+    if not hasattr(collector, "limit_output"):
+        return requested
+    # 图片以视觉输入预留，避免把 base64 当成数百万文本 token。
+    prompt = 0
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, list):
+            prompt += sum(8192 if part.get("type") == "image_url" else estimate_tokens(str(part)) for part in content)
+        else:
+            prompt += estimate_tokens(json.dumps(message, ensure_ascii=False))
+    prompt += estimate_tokens(json.dumps(tools or [], ensure_ascii=False))
+    return collector.limit_output(prompt * 5 // 4 + 64, requested)
+
+
 def call_chat_api(
     base_url: str,
     api_key: str,
@@ -3334,6 +3350,7 @@ def call_chat_api(
     temp = rs["temperature"] if temperature is None else temperature
     if max_tokens is None:
         max_tokens = rs["max_output_tokens"] or None
+    max_tokens = _budgeted_output(messages, tools, max_tokens)
     if timeout is None:
         timeout = rs["request_timeout_sec"]
     payload = {
@@ -3424,24 +3441,7 @@ def call_chat_api(
     if resp_data is None:
         raise last_err or RuntimeError("上游模型未返回有效响应")
 
-    # 若在多租户计费上下文中，自动采集本次调用的真实 Token 用量（缺失时回退估算）
-    if CTX_USAGE_COLLECTOR is not None:
-        collector = CTX_USAGE_COLLECTOR.get()
-        if collector is not None:
-            extracted = extract_usage_from_response(resp_data) if extract_usage_from_response else None
-            if extracted is not None:
-                p_tok, c_tok, o_tok = extracted
-                collector.add(model=model, prompt_tokens=p_tok, cached_tokens=c_tok, completion_tokens=o_tok, estimated=False, stage=stage)
-            else:
-                msg_out = ((resp_data.get("choices") or [{}])[0].get("message") or {})
-                out_text = (msg_out.get("content") or "") + (msg_out.get("reasoning_content") or "")
-                if msg_out.get("tool_calls"):
-                    out_text += json.dumps(msg_out["tool_calls"], ensure_ascii=False)
-                p_est = estimate_messages_tokens(messages)
-                if tools:
-                    p_est += estimate_tokens(json.dumps(tools, ensure_ascii=False))
-                o_est = max(1, estimate_tokens(out_text))
-                collector.add(model=model, prompt_tokens=p_est, cached_tokens=0, completion_tokens=o_est, estimated=True, stage=stage)
+    _record_usage_to_context(model, messages, tools, resp_data, stage=stage)
     return resp_data
 
 
@@ -3488,6 +3488,7 @@ def call_chat_api_stream(
     temp = rs["temperature"] if temperature is None else temperature
     if max_tokens is None:
         max_tokens = rs["max_output_tokens"] or None
+    max_tokens = _budgeted_output(messages, tools, max_tokens)
     if timeout is None:
         timeout = rs["request_timeout_sec"]
 

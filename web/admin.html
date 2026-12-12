@@ -352,6 +352,12 @@
 
     <!-- Tab 0: 总览与遥测可视化 -->
     <section class="tab-pane active" id="tab-overview">
+      <div class="card" aria-live="polite">
+        <div class="card-hdr"><h2>今日 AI 预算</h2><span id="ai-budget-used" class="mono"></span></div>
+        <progress id="ai-budget-meter" style="width:100%;accent-color:var(--gold)" max="100" value="0"></progress>
+        <p id="ai-budget-detail" style="font-size:13px;line-height:1.8;color:var(--muted)"></p>
+        <div id="ai-budget-modes" class="mono" style="font-size:12px"></div>
+      </div>
       <div class="split-grid">
         <div class="card">
           <div class="card-hdr">
@@ -715,6 +721,16 @@ async function loadOverview() {
     api("/api/admin/overview"),
     api("/api/rag/stats").catch(() => null),
   ]);
+  const budget = d.ai_budget;
+  if (budget) {
+    const used = document.getElementById("ai-budget-used");
+    used.style.color = budget.warning ? "#eb917a" : "var(--gold)";
+    used.textContent = `${budget.warning ? "预算预警 · " : ""}已用 ¥${budget.spent.toFixed(4)} / ¥${budget.site}`;
+    document.getElementById("ai-budget-meter").value = budget.site > 0 ? (budget.spent + budget.held) / budget.site * 100 : 100;
+    document.getElementById("ai-budget-detail").textContent = `进行中预占 ¥${budget.held.toFixed(2)} · 单次 ¥${budget.request} · 每人每天 ¥${budget.daily} · 北京时间 00:00 重置 · 含预占达 80% 预警`;
+    const labels = {single:"单专家",multi:"多专家",auto:"自动",craft_ocr:"截图识别",craft_blueprint:"做装蓝图"};
+    document.getElementById("ai-budget-modes").textContent = Object.entries(budget.by_mode).map(([m,c]) => `${labels[m] || m} ¥${c.toFixed(4)}`).join(" · ") || "今日暂无调用";
+  }
   document.getElementById("k-users").textContent = `${d.total_users} / ${d.active_users}`;
   document.getElementById("k-req-sub").textContent = `全站累计请求 ${d.total_requests} 次`;
   document.getElementById("k-today-sub").textContent = `近 24 小时请求 ${d.today_requests} 次`;

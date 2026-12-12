@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from server.ai_budget import reserve
 from server.auth import get_current_user
 from server.billing import (
     concurrency_guard,
@@ -129,9 +130,10 @@ def _prepare_chat_context(db: Session, user: User, req: ChatRequest):
         content=clean_msgs[-1]["content"],
         model_slug=model_cfg.slug,
     )
+    budget = reserve(db, user.id, model_cfg)
     db.add(user_msg)
     db.commit()
-    return clean_msgs, model_cfg, conv.id, rs, custom_logic, unique_tags
+    return clean_msgs, model_cfg, conv.id, rs, custom_logic, unique_tags, budget
 
 
 def _persist_assistant_and_settle(
@@ -144,6 +146,7 @@ def _persist_assistant_and_settle(
     usage_summary: dict,
     elapsed: float,
     error_msg: str = "",
+    budget=None,
 ) -> dict:
     with SessionLocal() as sdb:
         model_cfg = sdb.get(LLMModel, model_id)
@@ -157,7 +160,7 @@ def _persist_assistant_and_settle(
             usage_summary=usage_summary,
             status=status_str,
             error_msg=error_msg,
-            commit=False,
+            commit=False, budget=budget,
         )
         if not error_msg and not res.get("cancelled"):
             msg = Message(
@@ -210,8 +213,9 @@ async def chat_stream(
     if not concurrency_guard.acquire(user.id):
         raise HTTPException(status_code=429, detail="你已有一条进行中的 AI 对话，请等待完成或先点击停止")
 
+    budget = None
     try:
-        clean_msgs, model_cfg, conv_id, rs, custom_logic, unique_tags = _prepare_chat_context(db, user, req)
+        clean_msgs, model_cfg, conv_id, rs, custom_logic, unique_tags, budget = _prepare_chat_context(db, user, req)
     except Exception:
         concurrency_guard.release(user.id)
         raise
@@ -248,7 +252,7 @@ async def chat_stream(
             res, usage_summary, elapsed = execute_agent_chat(
                 user_id=user_id,
                 request_id=req_id,
-                user_messages=clean_msgs,
+                user_messages=clean_msgs, collector=budget,
                 base_url=base_url,
                 api_key=api_key,
                 model_name=model_name,
@@ -269,26 +273,13 @@ async def chat_stream(
                 mode=mode,
                 res=res,
                 usage_summary=usage_summary,
-                elapsed=elapsed,
+                elapsed=elapsed, budget=budget,
             )
             res["billing"] = billing_info
             res["conversation_id"] = conv_id
             _push("done", res)
         except Exception as e:
-            # 异常发生前可能已产生了部分工具步数的 Token 消耗，仍记录状态
-            try:
-                _persist_assistant_and_settle(
-                    user_id=user_id,
-                    conv_id=conv_id,
-                    model_id=model_id,
-                    mode=mode,
-                    res={},
-                    usage_summary={"calls_count": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0},
-                    elapsed=0.0,
-                    error_msg=str(e),
-                )
-            except Exception:
-                pass
+            budget.abort(mode, conv_id)
             _push("error", {"error": str(e), "conversation_id": conv_id})
         finally:
             concurrency_guard.release(user_id)
@@ -328,14 +319,15 @@ def chat_sync(
     """非流式同步对话接口（便于自动化测试与简单客户端调用）。"""
     if not concurrency_guard.acquire(user.id):
         raise HTTPException(status_code=429, detail="你已有一条进行中的 AI 对话，请等待完成或先点击停止")
+    budget = None
     try:
-        clean_msgs, model_cfg, conv_id, rs, custom_logic, unique_tags = _prepare_chat_context(db, user, req)
+        clean_msgs, model_cfg, conv_id, rs, custom_logic, unique_tags, budget = _prepare_chat_context(db, user, req)
         req_id = (req.request_id or "").strip() or uuid.uuid4().hex
         mode = req.mode if req.mode in ("single", "multi", "auto") else "single"
         res, usage_summary, elapsed = execute_agent_chat(
             user_id=user.id,
             request_id=req_id,
-            user_messages=clean_msgs,
+            user_messages=clean_msgs, collector=budget,
             base_url=model_cfg.base_url,
             api_key=model_cfg.api_key,
             model_name=model_cfg.model_name,
@@ -354,15 +346,17 @@ def chat_sync(
             mode=mode,
             res=res,
             usage_summary=usage_summary,
-            elapsed=elapsed,
+            elapsed=elapsed, budget=budget,
         )
         res["billing"] = billing_info
         res["conversation_id"] = conv_id
         return res
-    except HTTPException:
-        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        if budget is not None:
+            budget.abort(mode, conv_id)
+        if isinstance(e, HTTPException):
+            raise
+        raise HTTPException(status_code=500, detail="AI 请求失败，请稍后重试") from e
     finally:
         concurrency_guard.release(user.id)
 

@@ -147,6 +147,16 @@ class WalletLedger(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class BudgetHold(Base):
+    """AI 请求进行中的预算占用，非实际扣款。"""
+    __tablename__ = "ai_budget_holds"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class UsageLog(Base):
     __tablename__ = "usage_logs"
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=PoE2 Lab official data update (weekly)
+
+[Timer]
+OnCalendar=Sun *-*-* 04:30:00 Asia/Shanghai
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target

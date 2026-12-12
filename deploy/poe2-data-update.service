@@ -1,0 +1,14 @@
+[Unit]
+Description=PoE2 Lab official data update
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/poe2-foundry
+ExecStart=/opt/poe2-foundry/.venv/bin/python update_data.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/poe2-foundry/data /opt/poe2-foundry/output /opt/poe2-foundry/cache
