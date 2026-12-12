@@ -2057,6 +2057,7 @@
     .bd-pob-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>
+<link rel="stylesheet" href="/static/bd_viewer.css?v=1">
 </head>
 <body data-ws="chat">
 
@@ -3220,7 +3221,8 @@
           <h2 style="font-size:20px;font-weight:600;letter-spacing:-0.02em;margin-bottom:4px">社区构筑分享广场</h2>
           <div style="font-size:13px;color:var(--muted)">浏览全站实测跑通的分阶段开荒至攻坚 BD 与玩家公开方案；支持鼠标悬停装备查看原生属性、一键跳转做装台分析怎么做、技能获取与全章地图跑法指引。</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-gold-outline" onclick="BdViewer.local()">打开本地指南</button>
           <input id="plaza-q" placeholder="搜索流派、技能、升华或关键词…" style="width:260px" onkeydown="if(event.key==='Enter')loadPlaza()" />
           <select id="plaza-sort" style="width:120px" onchange="loadPlaza()">
             <option value="latest">最新发布</option>
@@ -3229,6 +3231,7 @@
           <button class="btn btn-primary" onclick="loadPlaza()">搜索</button>
         </div>
       </div>
+      <div id="plaza-local" class="plaza-grid"></div>
       <div id="plaza-list" class="plaza-grid" style="color:var(--muted);font-size:13px">加载中…</div>
     </div>
 
@@ -3745,14 +3748,15 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/01_core.js"></script>
+<script src="/static/01_core.js?v=10"></script>
 <script src="/static/02_conversations.js"></script>
 <script src="/static/03_market.js"></script>
-<script src="/static/04_builds.js"></script>
+<script src="/static/bd_viewer.js?v=1"></script>
+<script src="/static/04_builds.js?v=10"></script>
 <script src="/static/05_chat.js"></script>
 <script src="/static/06_tree_and_tools.js"></script>
 <script src="/static/poe2_fx.js"></script>
 <script src="/static/rag3d.js"></script>
-<script src="/static/forge.js"></script>
+<script src="/static/forge.js?v=10"></script>
 </body>
 </html>

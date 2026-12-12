@@ -1,0 +1,2272 @@
+{
+ "planner": "5b9x6007",
+ "stages": [
+  {
+   "title": "Leveling",
+   "level": 100,
+   "class_name": "暗影",
+   "ascendancy_name": "暗影大师",
+   "items": [
+    {
+     "slot": "头盔",
+     "slot_raw": "Helm",
+     "base": "覆颜面具",
+     "base_en": "Face Mask",
+     "name": "覆颜面具",
+     "image_web_path": "/base-images/Armours_Helmets_Basetypes_HelmetDexInt02.webp",
+     "requirements": "需求： 等级 10, 10 敏捷, 10 智慧",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "生命上限 +29",
+       "affix_type": "前缀",
+       "tier": 9,
+       "minLevel": 6,
+       "source": "基础"
+      },
+      {
+       "text": "暴击率提高 14%",
+       "affix_type": "后缀",
+       "tier": 5,
+       "minLevel": 5,
+       "source": "基础"
+      },
+      {
+       "text": "火焰抗性 +15%",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 12,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +10%",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 1,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "火焰抗性 +10%"
+     ],
+     "special": [],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Face_Mask"
+    },
+    {
+     "slot": "胸甲",
+     "slot_raw": "BodyArmour",
+     "base": "防水外衣",
+     "base_en": "Waxed Jacket",
+     "name": "防水外衣",
+     "image_web_path": "/base-images/Armours_BodyArmours_Basetypes_BodyDexInt02.webp",
+     "requirements": "需求： 等级 11, 13 敏捷, 13 智慧",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "生命上限 +29",
+       "affix_type": "前缀",
+       "tier": 12,
+       "minLevel": 6,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +10%",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +10%",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "火焰抗性 +15%",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 12,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "生命上限 +60"
+     ],
+     "special": [],
+     "sockets": 2,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Waxed_Jacket"
+    },
+    {
+     "slot": "项链",
+     "slot_raw": "Amulet",
+     "base": "赤红项链",
+     "base_en": "Crimson Amulet",
+     "name": "赤红项链",
+     "image_web_path": "/base-images/Amulets_Basetypes_CrimsonAmulet.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "每秒回复 4 生命"
+     ],
+     "explicits": [
+      {
+       "text": "生命上限 +29",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 6,
+       "source": "基础"
+      },
+      {
+       "text": "暴击率提高 14%",
+       "affix_type": "后缀",
+       "tier": 6,
+       "minLevel": 5,
+       "source": "基础"
+      },
+      {
+       "text": "所有元素抗性 +5%",
+       "affix_type": "后缀",
+       "tier": 6,
+       "minLevel": 12,
+       "source": "基础"
+      },
+      {
+       "text": "所有属性 +7",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 11,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Crimson_Amulet"
+    },
+    {
+     "slot": "主手",
+     "slot_raw": "Weapon",
+     "base": "朴实匕首",
+     "base_en": "Simple Dagger",
+     "name": "朴实匕首",
+     "image_web_path": "/base-images/Weapons_OneHandWeapons_Daggers_Basetypes_Dagger03.webp",
+     "requirements": "需求： 等级 10, 15 敏捷, 11 智慧",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "物理伤害提高 64%",
+       "affix_type": "前缀",
+       "tier": 7,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "附加 6 至 11 物理伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "攻击速度提高 10%",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 11,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "物理伤害提高 16%"
+     ],
+     "special": [],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Simple_Dagger"
+    },
+    {
+     "slot": "主手 II",
+     "slot_raw": "Weapon2",
+     "base": "破片陷阱",
+     "base_en": "Clamping Trap",
+     "name": "破片陷阱",
+     "image_web_path": "/base-images/Weapons_TwoHandWeapons_Traps_Trap03.webp",
+     "requirements": "需求： 等级 11, 14 敏捷, 14 智慧",
+     "rarity": "rare",
+     "item_level": 19,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "物理伤害提高 52%",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "附加 11 至 19 物理伤害",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "所有陷阱技能等级 +2",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 18,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Clamping_Trap"
+    },
+    {
+     "slot": "副手",
+     "slot_raw": "Offhand",
+     "base": "朴实匕首",
+     "base_en": "Simple Dagger",
+     "name": "朴实匕首",
+     "image_web_path": "/base-images/Weapons_OneHandWeapons_Daggers_Basetypes_Dagger03.webp",
+     "requirements": "需求： 等级 10, 15 敏捷, 11 智慧",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "物理伤害提高 64%",
+       "affix_type": "前缀",
+       "tier": 7,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "附加 6 至 11 物理伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "攻击速度提高 10%",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 11,
+       "source": "基础"
+      },
+      {
+       "text": "击败敌人时回复 5 魔力",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [
+      "物理伤害提高 16%"
+     ],
+     "special": [],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Simple_Dagger"
+    },
+    {
+     "slot": "鞋子",
+     "slot_raw": "Boots",
+     "base": "磨损便鞋",
+     "base_en": "Frayed Shoes",
+     "name": "磨损便鞋",
+     "image_web_path": "/base-images/Armours_Boots_Basetypes_BootsDexInt01.webp",
+     "requirements": "需求： 等级 5, 7 敏捷, 7 智慧",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "移动速度提高 10%",
+       "affix_type": "前缀",
+       "tier": 6,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +29",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 6,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +10%",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +10%",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "火焰抗性 +15%",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 12,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Frayed_Shoes"
+    },
+    {
+     "slot": "手套",
+     "slot_raw": "Gloves",
+     "base": "薄纱裹手",
+     "base_en": "Gauze Wraps",
+     "name": "薄纱裹手",
+     "image_web_path": "/base-images/Armours_Gloves_Basetypes_GlovesDexInt01.webp",
+     "requirements": "需求： 等级 4, 6 敏捷, 6 智慧",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "攻击附加 3 至 6 物理伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 1 至 15 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +29",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 6,
+       "source": "基础"
+      },
+      {
+       "text": "所有近战技能等级 +1",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 5,
+       "source": "基础"
+      },
+      {
+       "text": "攻击速度提高 7%",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "每击中一个目标回复 2 生命",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Gauze_Wraps"
+    },
+    {
+     "slot": "戒指 I",
+     "slot_raw": "Ring",
+     "base": "锻铁戒指",
+     "base_en": "Iron Ring",
+     "name": "锻铁戒指",
+     "image_web_path": "/base-images/Rings_Basetypes_IronRing.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "攻击附加 1 至 4 物理伤害"
+     ],
+     "explicits": [
+      {
+       "text": "攻击附加 3 至 6 物理伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 1 至 15 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "所有元素抗性 +5%",
+       "affix_type": "后缀",
+       "tier": 5,
+       "minLevel": 12,
+       "source": "基础"
+      },
+      {
+       "text": "所有属性 +7",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 11,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Iron_Ring"
+    },
+    {
+     "slot": "戒指 II",
+     "slot_raw": "Ring2",
+     "base": "锻铁戒指",
+     "base_en": "Iron Ring",
+     "name": "锻铁戒指",
+     "image_web_path": "/base-images/Rings_Basetypes_IronRing.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "攻击附加 1 至 4 物理伤害"
+     ],
+     "explicits": [
+      {
+       "text": "攻击附加 3 至 6 物理伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 1 至 15 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      },
+      {
+       "text": "所有元素抗性 +5%",
+       "affix_type": "后缀",
+       "tier": 5,
+       "minLevel": 12,
+       "source": "基础"
+      },
+      {
+       "text": "所有属性 +7",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 11,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Iron_Ring"
+    },
+    {
+     "slot": "腰带",
+     "slot_raw": "Belt",
+     "base": "亚麻腰带",
+     "base_en": "Linen Belt",
+     "name": "亚麻腰带",
+     "image_web_path": "/base-images/Belts_Basetypes_Belt02.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 12,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "护符槽位 3",
+      "药剂魔力回复量提高 30%"
+     ],
+     "explicits": [
+      {
+       "text": "生命上限 +29",
+       "affix_type": "前缀",
+       "tier": 9,
+       "minLevel": 6,
+       "source": "基础"
+      },
+      {
+       "text": "火焰抗性 +15%",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 12,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +10%",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +10%",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "+20 最大能量护盾",
+       "affix_type": "前缀",
+       "tier": 9,
+       "minLevel": 11,
+       "source": "起源之树 施法"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Linen_Belt"
+    },
+    {
+     "slot": "药剂 I",
+     "slot_raw": "Flask1",
+     "base": "良质生命药剂",
+     "base_en": "Greater Life Flask",
+     "name": "良质生命药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskLife03.webp",
+     "requirements": "需求： 等级 10",
+     "rarity": "magic",
+     "item_level": 12,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "回复量提高 50%",
+       "affix_type": ""
+      },
+      {
+       "text": "每分钟获得 9 充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Greater_Life_Flask"
+    },
+    {
+     "slot": "药剂 II",
+     "slot_raw": "Flask2",
+     "base": "良质魔力药剂",
+     "base_en": "Greater Mana Flask",
+     "name": "良质魔力药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskMana03.webp",
+     "requirements": "需求： 等级 10",
+     "rarity": "magic",
+     "item_level": 12,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "回复量提高 50%",
+       "affix_type": ""
+      },
+      {
+       "text": "击杀时有 25% 几率获得充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Greater_Mana_Flask"
+    },
+    {
+     "slot": "护符 I",
+     "slot_raw": "Charm1",
+     "base": "磐石咒符",
+     "base_en": "Stone Charm",
+     "name": "磐石咒符",
+     "image_web_path": "/base-images/Charms_Basetypes_StoneCharm.webp",
+     "requirements": "需求： 等级 8",
+     "rarity": "magic",
+     "item_level": 12,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "被晕眩时使用"
+     ],
+     "explicits": [
+      {
+       "text": "护符生效时获得 66 防卫",
+       "affix_type": ""
+      },
+      {
+       "text": "每分钟获得 9 充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Stone_Charm"
+    }
+   ],
+   "steps": [
+    {
+     "name": "ACT 1",
+     "groups": [
+      [
+       {
+        "name": "毒蛇打击",
+        "name_en": "Viper Strike",
+        "url": "https://poe2db.tw/cn/Viper_Strike",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "+0.3 米近战打击范围；击中造成中毒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Viper_Strike.webp",
+        "is_support": false
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围集中",
+        "name_en": "Concentrated Area",
+        "url": "https://poe2db.tw/cn/Concentrated_Area",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能造成的范围伤害总增 30%；被辅助技能的效果范围总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Concentrated_Area.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "幽影",
+        "name_en": "Shroud",
+        "url": "https://poe2db.tw/cn/Shroud",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "无法被闪避；晕眩积蓄总增 300%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shroud.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "隐藏",
+        "name_en": "Conceal",
+        "url": "https://poe2db.tw/cn/Conceal",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能进入潜行时获得 10 点黑暗",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Conceal.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "虚空匕首",
+        "name_en": "Ethereal Knives",
+        "url": "https://poe2db.tw/cn/Ethereal_Knives",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "发射 (10—12) 个投射物；双持时发射35%更多投射物，在你的两把武器之间平均分配",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ethereal_Knives.webp",
+        "is_support": false
+       },
+       {
+        "name": "野性残暴 I",
+        "name_en": "Brutality I",
+        "url": "https://poe2db.tw/cn/Brutality_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能获得等同于25%伤害的额外物理伤害；被辅助技能造成的元素伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Brutality_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "破片陷阱",
+        "name_en": "Shrapnel Trap",
+        "url": "https://poe2db.tw/cn/Shrapnel_Trap",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "击中时穿刺 (3—5) 次；穿刺强度总增 150%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shrapnel_Trap.webp",
+        "is_support": false
+       },
+       {
+        "name": "野性残暴 I",
+        "name_en": "Brutality I",
+        "url": "https://poe2db.tw/cn/Brutality_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能获得等同于25%伤害的额外物理伤害；被辅助技能造成的元素伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Brutality_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "急冻陷阱",
+        "name_en": "Freezing Trap",
+        "url": "https://poe2db.tw/cn/Freezing_Trap",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "将物理伤害的 100% 转化为冰霜伤害；冻结积蓄总增 300%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Freezing_Trap.webp",
+        "is_support": false
+       },
+       {
+        "name": "霜咬 I",
+        "name_en": "Ice Bite I",
+        "url": "https://poe2db.tw/cn/Ice_Bite_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能冻结目标时提供霜咬增益 / 霜咬使你获得等同于伤害 25% 的额外冰霜伤害；冻结传奇目标时，霜咬持续时间总增 50%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ice_Bite_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "夜刃",
+        "name_en": "Blade of Night",
+        "url": "https://poe2db.tw/cn/Blade_of_Night",
+        "requirements": "需求： 等级 (6—90), (9—86) 敏捷, (9—86) 智慧",
+        "effect": "+0.5 米近战打击范围；双持时使用两把武器击中 / 攻击速度总增 30%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blade_of_Night.webp",
+        "is_support": false
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       },
+       {
+        "name": "快速攻击 I",
+        "name_en": "Rapid Attacks I",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 15%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "诅亡低语",
+        "name_en": "Whispers of the Damned",
+        "url": "https://poe2db.tw/cn/Whispers_of_the_Damned",
+        "requirements": "需求： 等级 (14—90), (17—86) 敏捷, (17—86) 智慧",
+        "effect": "战吼范围为 6 米；使敌人的命运相连，持续 (6.5—8) 秒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Whispers_of_the_Damned.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "裂碎刺刃",
+        "name_en": "Jagged Edge",
+        "url": "https://poe2db.tw/cn/Jagged_Edge",
+        "requirements": "需求： 等级 (10—90), (13—86) 敏捷, (13—86) 智慧",
+        "effect": "每有一个碎片，近战攻击附加 (1—3) - (2—4) 点物理伤害；碎片持续时间为 8 秒",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Jagged_Edge.webp",
+        "is_support": false
+       }
+      ]
+     ]
+    },
+    {
+     "name": "ACT 2",
+     "groups": [
+      [
+       {
+        "name": "潜影撤离",
+        "name_en": "Shadow Extraction",
+        "url": "https://poe2db.tw/cn/Shadow_Extraction",
+        "requirements": "需求： 等级 (22—90), (24—86) 敏捷, (24—86) 智慧",
+        "effect": "双持时主手额外击中一次；[shade|幽影]生命上限为 (214—1533)",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shadow_Extraction.webp",
+        "is_support": false
+       },
+       {
+        "name": "快速攻击 I",
+        "name_en": "Rapid Attacks I",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 15%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "闪电协调",
+        "name_en": "Lightning Attunement",
+        "url": "https://poe2db.tw/cn/Lightning_Attunement",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能获得等同于25%伤害的额外闪电伤害；被辅助技能造成的冰霜和火焰伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Lightning_Attunement.webp",
+        "is_support": true
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "毒蛇打击",
+        "name_en": "Viper Strike",
+        "url": "https://poe2db.tw/cn/Viper_Strike",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "+0.3 米近战打击范围；击中造成中毒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Viper_Strike.webp",
+        "is_support": false
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围集中",
+        "name_en": "Concentrated Area",
+        "url": "https://poe2db.tw/cn/Concentrated_Area",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能造成的范围伤害总增 30%；被辅助技能的效果范围总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Concentrated_Area.webp",
+        "is_support": true
+       },
+       {
+        "name": "穿刺利刃 I",
+        "name_en": "Impaling Blade I",
+        "url": "https://poe2db.tw/cn/Impaling_Blade_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "剑刃长度为 4 米",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Impaling_Blade_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "幽影",
+        "name_en": "Shroud",
+        "url": "https://poe2db.tw/cn/Shroud",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "无法被闪避；晕眩积蓄总增 300%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shroud.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "隐藏",
+        "name_en": "Conceal",
+        "url": "https://poe2db.tw/cn/Conceal",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能进入潜行时获得 10 点黑暗",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Conceal.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "虚空匕首",
+        "name_en": "Ethereal Knives",
+        "url": "https://poe2db.tw/cn/Ethereal_Knives",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "发射 (10—12) 个投射物；双持时发射35%更多投射物，在你的两把武器之间平均分配",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ethereal_Knives.webp",
+        "is_support": false
+       },
+       {
+        "name": "野性残暴 II",
+        "name_en": "Brutality II",
+        "url": "https://poe2db.tw/cn/Brutality_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能获得等同于30%伤害的额外物理伤害；被辅助技能造成的元素伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Brutality_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "远射 I",
+        "name_en": "Longshot I",
+        "url": "https://poe2db.tw/cn/Longshot_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能对 7 米外的敌人 / 造成的攻击伤害总增 25%，并逐渐降低 / 3.5 米及以内不提供加成",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Longshot_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "破片陷阱",
+        "name_en": "Shrapnel Trap",
+        "url": "https://poe2db.tw/cn/Shrapnel_Trap",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "击中时穿刺 (3—5) 次；穿刺强度总增 150%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shrapnel_Trap.webp",
+        "is_support": false
+       },
+       {
+        "name": "野性残暴 II",
+        "name_en": "Brutality II",
+        "url": "https://poe2db.tw/cn/Brutality_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能获得等同于30%伤害的额外物理伤害；被辅助技能造成的元素伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Brutality_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "重新武装 I",
+        "name_en": "Rearm I",
+        "url": "https://poe2db.tw/cn/Rearm_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能生成的危害有 25% 的溢出几率重新武装",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rearm_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "夜刃",
+        "name_en": "Blade of Night",
+        "url": "https://poe2db.tw/cn/Blade_of_Night",
+        "requirements": "需求： 等级 (6—90), (9—86) 敏捷, (9—86) 智慧",
+        "effect": "+0.5 米近战打击范围；双持时使用两把武器击中 / 攻击速度总增 30%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blade_of_Night.webp",
+        "is_support": false
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       },
+       {
+        "name": "快速攻击 I",
+        "name_en": "Rapid Attacks I",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 15%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "动量",
+        "name_en": "Momentum",
+        "url": "https://poe2db.tw/cn/Momentum",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "单次使用被辅助技能移动至少 2 米后，本次使用后续造成的伤害总增 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Momentum.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "诅亡低语",
+        "name_en": "Whispers of the Damned",
+        "url": "https://poe2db.tw/cn/Whispers_of_the_Damned",
+        "requirements": "需求： 等级 (14—90), (17—86) 敏捷, (17—86) 智慧",
+        "effect": "战吼范围为 6 米；使敌人的命运相连，持续 (6.5—8) 秒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Whispers_of_the_Damned.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "裂碎刺刃",
+        "name_en": "Jagged Edge",
+        "url": "https://poe2db.tw/cn/Jagged_Edge",
+        "requirements": "需求： 等级 (10—90), (13—86) 敏捷, (13—86) 智慧",
+        "effect": "每有一个碎片，近战攻击附加 (1—3) - (2—4) 点物理伤害；碎片持续时间为 8 秒",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Jagged_Edge.webp",
+        "is_support": false
+       }
+      ],
+      [
+       {
+        "name": "急冻陷阱",
+        "name_en": "Freezing Trap",
+        "url": "https://poe2db.tw/cn/Freezing_Trap",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "将物理伤害的 100% 转化为冰霜伤害；冻结积蓄总增 300%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Freezing_Trap.webp",
+        "is_support": false
+       },
+       {
+        "name": "霜咬 I",
+        "name_en": "Ice Bite I",
+        "url": "https://poe2db.tw/cn/Ice_Bite_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能冻结目标时提供霜咬增益 / 霜咬使你获得等同于伤害 25% 的额外冰霜伤害；冻结传奇目标时，霜咬持续时间总增 50%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ice_Bite_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "元素军械 II",
+        "name_en": "Elemental Armament II",
+        "url": "https://poe2db.tw/cn/Elemental_Armament_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的元素攻击伤害总增 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Elemental_Armament_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "步入阴影",
+        "name_en": "Into The Shadows",
+        "url": "https://poe2db.tw/cn/Into_The_Shadows",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "进入潜行后 2 秒内无法被侦测；[shade|幽影]生命上限为 (25—1747)",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Into_The_Shadows.webp",
+        "is_support": false
+       },
+       {
+        "name": "隐藏",
+        "name_en": "Conceal",
+        "url": "https://poe2db.tw/cn/Conceal",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能进入潜行时获得 10 点黑暗",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Conceal.webp",
+        "is_support": true
+       }
+      ]
+     ]
+    },
+    {
+     "name": "ACT 3",
+     "groups": [
+      [
+       {
+        "name": "潜影撤离",
+        "name_en": "Shadow Extraction",
+        "url": "https://poe2db.tw/cn/Shadow_Extraction",
+        "requirements": "需求： 等级 (22—90), (24—86) 敏捷, (24—86) 智慧",
+        "effect": "双持时主手额外击中一次；[shade|幽影]生命上限为 (214—1533)",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shadow_Extraction.webp",
+        "is_support": false
+       },
+       {
+        "name": "快速攻击 I",
+        "name_en": "Rapid Attacks I",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 15%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       },
+       {
+        "name": "近战 I",
+        "name_en": "Close Combat I",
+        "url": "https://poe2db.tw/cn/Close_Combat_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能对 1 米内的敌人 / 造成的攻击伤害总增 20%，并逐渐降低 / 3.5米及以外不提供加成",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Close_Combat_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "毒蛇打击",
+        "name_en": "Viper Strike",
+        "url": "https://poe2db.tw/cn/Viper_Strike",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "+0.3 米近战打击范围；击中造成中毒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Viper_Strike.webp",
+        "is_support": false
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围集中",
+        "name_en": "Concentrated Area",
+        "url": "https://poe2db.tw/cn/Concentrated_Area",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能造成的范围伤害总增 30%；被辅助技能的效果范围总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Concentrated_Area.webp",
+        "is_support": true
+       },
+       {
+        "name": "腐蚀",
+        "name_en": "Corrosion",
+        "url": "https://poe2db.tw/cn/Corrosion",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能施加的中毒还会粉碎 / 相当于造成中毒伤害 30% 的粉碎护甲",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Corrosion.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "幽影",
+        "name_en": "Shroud",
+        "url": "https://poe2db.tw/cn/Shroud",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "无法被闪避；晕眩积蓄总增 300%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shroud.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "隐藏",
+        "name_en": "Conceal",
+        "url": "https://poe2db.tw/cn/Conceal",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能进入潜行时获得 10 点黑暗",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Conceal.webp",
+        "is_support": true
+       },
+       {
+        "name": "迷惑幽影",
+        "name_en": "Beguiling Shades",
+        "url": "https://poe2db.tw/cn/Beguiling_Shades",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "献祭一个[shade|幽影]可使你在 1 秒内避免被发现",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Beguiling_Shades.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "虚空匕首",
+        "name_en": "Ethereal Knives",
+        "url": "https://poe2db.tw/cn/Ethereal_Knives",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "发射 (10—12) 个投射物；双持时发射35%更多投射物，在你的两把武器之间平均分配",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ethereal_Knives.webp",
+        "is_support": false
+       },
+       {
+        "name": "野性残暴 II",
+        "name_en": "Brutality II",
+        "url": "https://poe2db.tw/cn/Brutality_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能获得等同于30%伤害的额外物理伤害；被辅助技能造成的元素伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Brutality_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "远射 I",
+        "name_en": "Longshot I",
+        "url": "https://poe2db.tw/cn/Longshot_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能对 7 米外的敌人 / 造成的攻击伤害总增 25%，并逐渐降低 / 3.5 米及以内不提供加成",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Longshot_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "撤退 II",
+        "name_en": "Retreat II",
+        "url": "https://poe2db.tw/cn/Retreat_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能不造成近战伤害；若你在过去 8 秒内使用过近战击中敌人一次并造成伤害，被辅助技能造成的投射物伤害总增 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Retreat_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "破片陷阱",
+        "name_en": "Shrapnel Trap",
+        "url": "https://poe2db.tw/cn/Shrapnel_Trap",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "击中时穿刺 (3—5) 次；穿刺强度总增 150%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shrapnel_Trap.webp",
+        "is_support": false
+       },
+       {
+        "name": "野性残暴 II",
+        "name_en": "Brutality II",
+        "url": "https://poe2db.tw/cn/Brutality_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能获得等同于30%伤害的额外物理伤害；被辅助技能造成的元素伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Brutality_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "重新武装 I",
+        "name_en": "Rearm I",
+        "url": "https://poe2db.tw/cn/Rearm_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能生成的危害有 25% 的溢出几率重新武装",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rearm_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "夜刃",
+        "name_en": "Blade of Night",
+        "url": "https://poe2db.tw/cn/Blade_of_Night",
+        "requirements": "需求： 等级 (6—90), (9—86) 敏捷, (9—86) 智慧",
+        "effect": "+0.5 米近战打击范围；双持时使用两把武器击中 / 攻击速度总增 30%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blade_of_Night.webp",
+        "is_support": false
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       },
+       {
+        "name": "快速攻击 I",
+        "name_en": "Rapid Attacks I",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 15%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "动量",
+        "name_en": "Momentum",
+        "url": "https://poe2db.tw/cn/Momentum",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "单次使用被辅助技能移动至少 2 米后，本次使用后续造成的伤害总增 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Momentum.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "诅亡低语",
+        "name_en": "Whispers of the Damned",
+        "url": "https://poe2db.tw/cn/Whispers_of_the_Damned",
+        "requirements": "需求： 等级 (14—90), (17—86) 敏捷, (17—86) 智慧",
+        "effect": "战吼范围为 6 米；使敌人的命运相连，持续 (6.5—8) 秒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Whispers_of_the_Damned.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "裂碎刺刃",
+        "name_en": "Jagged Edge",
+        "url": "https://poe2db.tw/cn/Jagged_Edge",
+        "requirements": "需求： 等级 (10—90), (13—86) 敏捷, (13—86) 智慧",
+        "effect": "每有一个碎片，近战攻击附加 (1—3) - (2—4) 点物理伤害；碎片持续时间为 8 秒",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Jagged_Edge.webp",
+        "is_support": false
+       }
+      ],
+      [
+       {
+        "name": "步入阴影",
+        "name_en": "Into The Shadows",
+        "url": "https://poe2db.tw/cn/Into_The_Shadows",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "进入潜行后 2 秒内无法被侦测；[shade|幽影]生命上限为 (25—1747)",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Into_The_Shadows.webp",
+        "is_support": false
+       },
+       {
+        "name": "隐藏",
+        "name_en": "Conceal",
+        "url": "https://poe2db.tw/cn/Conceal",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能进入潜行时获得 10 点黑暗",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Conceal.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "触电陷阱",
+        "name_en": "Electrocution Trap",
+        "url": "https://poe2db.tw/cn/Electrocution_Trap",
+        "requirements": "需求： 等级 (31—90), (32—86) 敏捷, (32—86) 智慧",
+        "effect": "将物理伤害的 100% 转化为闪电伤害；该技能的闪电伤害 / 作用于触电积蓄",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Electrocution_Trap.webp",
+        "is_support": false
+       },
+       {
+        "name": "元素军械 II",
+        "name_en": "Elemental Armament II",
+        "url": "https://poe2db.tw/cn/Elemental_Armament_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的元素攻击伤害总增 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Elemental_Armament_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "闪电支配",
+        "name_en": "Innervate",
+        "url": "https://poe2db.tw/cn/Innervate",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能对目标造成感电或触电时，获得等同于 25% 伤害的闪电伤害，持续 5 秒；被辅助技能的感电几率总降 50%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Innervate.webp",
+        "is_support": true
+       }
+      ]
+     ]
+    },
+    {
+     "name": "ACT 4",
+     "groups": [
+      [
+       {
+        "name": "潜影撤离",
+        "name_en": "Shadow Extraction",
+        "url": "https://poe2db.tw/cn/Shadow_Extraction",
+        "requirements": "需求： 等级 (22—90), (24—86) 敏捷, (24—86) 智慧",
+        "effect": "双持时主手额外击中一次；[shade|幽影]生命上限为 (214—1533)",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shadow_Extraction.webp",
+        "is_support": false
+       },
+       {
+        "name": "近战 I",
+        "name_en": "Close Combat I",
+        "url": "https://poe2db.tw/cn/Close_Combat_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能对 1 米内的敌人 / 造成的攻击伤害总增 20%，并逐渐降低 / 3.5米及以外不提供加成",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Close_Combat_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "先祖召唤 I",
+        "name_en": "Ancestral Call I",
+        "url": "https://poe2db.tw/cn/Ancestral_Call_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助的技能获得先祖加持 / 每 5 秒只能触发一次",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ancestral_Call_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "快速攻击 II",
+        "name_en": "Rapid Attacks II",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 20%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "毒蛇打击",
+        "name_en": "Viper Strike",
+        "url": "https://poe2db.tw/cn/Viper_Strike",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "+0.3 米近战打击范围；击中造成中毒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Viper_Strike.webp",
+        "is_support": false
+       },
+       {
+        "name": "吸血主义",
+        "name_en": "Vampirism",
+        "url": "https://poe2db.tw/cn/Vampirism",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能每 6 秒获得 / 一次吸血加持",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vampirism.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围集中",
+        "name_en": "Concentrated Area",
+        "url": "https://poe2db.tw/cn/Concentrated_Area",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能造成的范围伤害总增 30%；被辅助技能的效果范围总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Concentrated_Area.webp",
+        "is_support": true
+       },
+       {
+        "name": "腐蚀",
+        "name_en": "Corrosion",
+        "url": "https://poe2db.tw/cn/Corrosion",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能施加的中毒还会粉碎 / 相当于造成中毒伤害 30% 的粉碎护甲",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Corrosion.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "幽影",
+        "name_en": "Shroud",
+        "url": "https://poe2db.tw/cn/Shroud",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "无法被闪避；晕眩积蓄总增 300%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shroud.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "隐藏",
+        "name_en": "Conceal",
+        "url": "https://poe2db.tw/cn/Conceal",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能进入潜行时获得 10 点黑暗",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Conceal.webp",
+        "is_support": true
+       },
+       {
+        "name": "迷惑幽影",
+        "name_en": "Beguiling Shades",
+        "url": "https://poe2db.tw/cn/Beguiling_Shades",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "献祭一个[shade|幽影]可使你在 1 秒内避免被发现",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Beguiling_Shades.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "虚空匕首",
+        "name_en": "Ethereal Knives",
+        "url": "https://poe2db.tw/cn/Ethereal_Knives",
+        "requirements": "需求： 等级 (1—90), (4—86) 敏捷, (4—86) 智慧",
+        "effect": "发射 (10—12) 个投射物；双持时发射35%更多投射物，在你的两把武器之间平均分配",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ethereal_Knives.webp",
+        "is_support": false
+       },
+       {
+        "name": "野性残暴 II",
+        "name_en": "Brutality II",
+        "url": "https://poe2db.tw/cn/Brutality_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能获得等同于30%伤害的额外物理伤害；被辅助技能造成的元素伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Brutality_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "远射 I",
+        "name_en": "Longshot I",
+        "url": "https://poe2db.tw/cn/Longshot_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能对 7 米外的敌人 / 造成的攻击伤害总增 25%，并逐渐降低 / 3.5 米及以内不提供加成",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Longshot_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "撤退 II",
+        "name_en": "Retreat II",
+        "url": "https://poe2db.tw/cn/Retreat_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能不造成近战伤害；若你在过去 8 秒内使用过近战击中敌人一次并造成伤害，被辅助技能造成的投射物伤害总增 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Retreat_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "破片陷阱",
+        "name_en": "Shrapnel Trap",
+        "url": "https://poe2db.tw/cn/Shrapnel_Trap",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "击中时穿刺 (3—5) 次；穿刺强度总增 150%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shrapnel_Trap.webp",
+        "is_support": false
+       },
+       {
+        "name": "野性残暴 II",
+        "name_en": "Brutality II",
+        "url": "https://poe2db.tw/cn/Brutality_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能获得等同于30%伤害的额外物理伤害；被辅助技能造成的元素伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Brutality_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "重新武装 I",
+        "name_en": "Rearm I",
+        "url": "https://poe2db.tw/cn/Rearm_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能生成的危害有 25% 的溢出几率重新武装",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rearm_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "夜刃",
+        "name_en": "Blade of Night",
+        "url": "https://poe2db.tw/cn/Blade_of_Night",
+        "requirements": "需求： 等级 (6—90), (9—86) 敏捷, (9—86) 智慧",
+        "effect": "+0.5 米近战打击范围；双持时使用两把武器击中 / 攻击速度总增 30%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blade_of_Night.webp",
+        "is_support": false
+       },
+       {
+        "name": "动量",
+        "name_en": "Momentum",
+        "url": "https://poe2db.tw/cn/Momentum",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "单次使用被辅助技能移动至少 2 米后，本次使用后续造成的伤害总增 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Momentum.webp",
+        "is_support": true
+       },
+       {
+        "name": "先祖召唤 I",
+        "name_en": "Ancestral Call I",
+        "url": "https://poe2db.tw/cn/Ancestral_Call_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助的技能获得先祖加持 / 每 5 秒只能触发一次",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ancestral_Call_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "快速攻击 II",
+        "name_en": "Rapid Attacks II",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 20%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "诅亡低语",
+        "name_en": "Whispers of the Damned",
+        "url": "https://poe2db.tw/cn/Whispers_of_the_Damned",
+        "requirements": "需求： 等级 (14—90), (17—86) 敏捷, (17—86) 智慧",
+        "effect": "战吼范围为 6 米；使敌人的命运相连，持续 (6.5—8) 秒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Whispers_of_the_Damned.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "裂碎刺刃",
+        "name_en": "Jagged Edge",
+        "url": "https://poe2db.tw/cn/Jagged_Edge",
+        "requirements": "需求： 等级 (10—90), (13—86) 敏捷, (13—86) 智慧",
+        "effect": "每有一个碎片，近战攻击附加 (1—3) - (2—4) 点物理伤害；碎片持续时间为 8 秒",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Jagged_Edge.webp",
+        "is_support": false
+       },
+       {
+        "name": "持续时间延长 II",
+        "name_en": "Prolonged Duration II",
+        "url": "https://poe2db.tw/cn/Prolonged_Duration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的技能效果持续时间总增 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Prolonged_Duration_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "吞灵 I",
+        "name_en": "Cannibalism I",
+        "url": "https://poe2db.tw/cn/Cannibalism_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能激活时，击败敌人回复 2% 的生命",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Cannibalism_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "清晰 I",
+        "name_en": "Clarity I",
+        "url": "https://poe2db.tw/cn/Clarity_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能激活时，魔力再生速度提高 30%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Clarity_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "步入阴影",
+        "name_en": "Into The Shadows",
+        "url": "https://poe2db.tw/cn/Into_The_Shadows",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "进入潜行后 2 秒内无法被侦测；[shade|幽影]生命上限为 (25—1747)",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Into_The_Shadows.webp",
+        "is_support": false
+       },
+       {
+        "name": "隐藏",
+        "name_en": "Conceal",
+        "url": "https://poe2db.tw/cn/Conceal",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能进入潜行时获得 10 点黑暗",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Conceal.webp",
+        "is_support": true
+       },
+       {
+        "name": "冷却回复 II",
+        "name_en": "Cooldown Recovery II",
+        "url": "https://poe2db.tw/cn/Cooldown_Recovery_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的冷却回复速度提高 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Cooldown_Recovery_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "触电陷阱",
+        "name_en": "Electrocution Trap",
+        "url": "https://poe2db.tw/cn/Electrocution_Trap",
+        "requirements": "需求： 等级 (31—90), (32—86) 敏捷, (32—86) 智慧",
+        "effect": "将物理伤害的 100% 转化为闪电伤害；该技能的闪电伤害 / 作用于触电积蓄",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Electrocution_Trap.webp",
+        "is_support": false
+       },
+       {
+        "name": "元素军械 II",
+        "name_en": "Elemental Armament II",
+        "url": "https://poe2db.tw/cn/Elemental_Armament_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的元素攻击伤害总增 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Elemental_Armament_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "闪电支配",
+        "name_en": "Innervate",
+        "url": "https://poe2db.tw/cn/Innervate",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "使用被辅助技能对目标造成感电或触电时，获得等同于 25% 伤害的闪电伤害，持续 5 秒；被辅助技能的感电几率总降 50%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Innervate.webp",
+        "is_support": true
+       },
+       {
+        "name": "闪电协调",
+        "name_en": "Lightning Attunement",
+        "url": "https://poe2db.tw/cn/Lightning_Attunement",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能获得等同于25%伤害的额外闪电伤害；被辅助技能造成的冰霜和火焰伤害总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Lightning_Attunement.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "潜影突袭",
+        "name_en": "Shadow Assault",
+        "url": "https://poe2db.tw/cn/Shadow_Assault",
+        "requirements": "需求： 等级 (14—90), (17—86) 敏捷, (17—86) 智慧",
+        "effect": "[shade|幽影]生命上限为 (126—1533)；[shade|幽影]生命上限为 (126—1533)",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Shadow_Assault.webp",
+        "is_support": false
+       },
+       {
+        "name": "渐入佳境 II",
+        "name_en": "Crescendo II",
+        "url": "https://poe2db.tw/cn/Crescendo_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的绝杀打击 / 可以连续施展两次；被辅助技能的非绝杀打击攻击的攻击速度提高 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Crescendo_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "近战 I",
+        "name_en": "Close Combat I",
+        "url": "https://poe2db.tw/cn/Close_Combat_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能对 1 米内的敌人 / 造成的攻击伤害总增 20%，并逐渐降低 / 3.5米及以外不提供加成",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Close_Combat_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "快速攻击 II",
+        "name_en": "Rapid Attacks II",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 20%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_II.webp",
+        "is_support": true
+       }
+      ]
+     ]
+    }
+   ],
+   "step": 3,
+   "tree": {
+    "class_start": "44683",
+    "ascendancy": "暗影大师",
+    "ascendancy_start": "5162",
+    "passives": [
+     "10364",
+     "42857",
+     "7576",
+     "33866",
+     "49220",
+     "36778",
+     "36479",
+     "12925",
+     "61196",
+     "56045",
+     "24647",
+     "30634",
+     "63064",
+     "53149",
+     "32683",
+     "58182",
+     "7344",
+     "43691",
+     "46146",
+     "15829",
+     "38676",
+     "27910",
+     "53938",
+     "36931",
+     "27955",
+     "51477",
+     "44914",
+     "32545",
+     "34233",
+     "11604",
+     "17088",
+     "7054",
+     "47009",
+     "37250",
+     "1420",
+     "42750",
+     "37691",
+     "56453",
+     "50635",
+     "25971",
+     "16387",
+     "51741",
+     "57821",
+     "60184",
+     "50587",
+     "162",
+     "47569",
+     "31765",
+     "31840",
+     "34814",
+     "63084",
+     "5207",
+     "24958",
+     "41877",
+     "33463",
+     "46442",
+     "53065",
+     "7207",
+     "19206",
+     "52765",
+     "45481",
+     "34300",
+     "32671",
+     "59538",
+     "47976",
+     "32443",
+     "16109",
+     "17246",
+     "58389",
+     "36352",
+     "18357",
+     "50359",
+     "18286",
+     "31755",
+     "34912",
+     "4664",
+     "43938",
+     "37688",
+     "34449",
+     "27834",
+     "63659",
+     "62496",
+     "8644",
+     "27417",
+     "49652",
+     "20380",
+     "30643",
+     "53287",
+     "35304",
+     "29726",
+     "29474",
+     "55114",
+     "49996",
+     "32183",
+     "12253",
+     "41017",
+     "1801",
+     "60",
+     "58426",
+     "13864",
+     "18255",
+     "44322",
+     "28371",
+     "60560",
+     "29527",
+     "16401",
+     "44490",
+     "43090",
+     "45012",
+     "64462",
+     "53150",
+     "8246",
+     "37742",
+     "722",
+     "3419",
+     "20429",
+     "28797",
+     "632",
+     "56366",
+     "16705",
+     "34621",
+     "535",
+     "20677",
+     "25226",
+     "12080",
+     "10451",
+     "35965",
+     "20445",
+     "49819",
+     "31288",
+     "13890",
+     "63365",
+     "12398",
+     "21142",
+     "55829"
+    ],
+    "ascendancy_passives": [
+     "25344",
+     "11312",
+     "49159",
+     "12799",
+     "40007",
+     "63282",
+     "43404",
+     "1053"
+    ],
+    "class": "暗影"
+   },
+   "sets": {
+    "34912": 2,
+    "4664": 2,
+    "43938": 2,
+    "37688": 2,
+    "34449": 2,
+    "27834": 2,
+    "63659": 2,
+    "62496": 2,
+    "8644": 2,
+    "27417": 2,
+    "49652": 2,
+    "20380": 2,
+    "30643": 2,
+    "53287": 2,
+    "35304": 2,
+    "29726": 2,
+    "29474": 2,
+    "55114": 2,
+    "28371": 1,
+    "60560": 1,
+    "29527": 1,
+    "16401": 2,
+    "44490": 2,
+    "43090": 2,
+    "45012": 1,
+    "64462": 1,
+    "53150": 1,
+    "8246": 1,
+    "37742": 1,
+    "722": 1,
+    "3419": 1,
+    "20429": 1,
+    "28797": 1,
+    "632": 1,
+    "56366": 1,
+    "16705": 1,
+    "34621": 1,
+    "535": 1,
+    "20677": 1,
+    "25226": 1,
+    "12080": 1,
+    "10451": 1,
+    "35965": 1,
+    "20445": 1,
+    "49819": 1,
+    "12398": 2,
+    "21142": 2,
+    "55829": 2
+   },
+   "attributes": {
+    "9050": 0,
+    "11312": 0,
+    "24647": 0,
+    "24958": 0,
+    "25344": 0,
+    "56045": 0,
+    "61196": 0
+   },
+   "missing": []
+  }
+ ]
+}

@@ -158,7 +158,7 @@ function renderBdRanking() {
   return `<section class="bd-ranks">
     <div><strong>1.0 职业占比前十</strong> · ${escHtml(r.date)} · ${Number(r.total_characters).toLocaleString()} 个角色 · <a href="https://poe.ninja/poe2/builds/conquerorsofwraeclast" target="_blank" rel="noopener noreferrer">poe.ninja ↗</a></div>
     <div class="bd-rank-grid">${r.top_classes.map((v, i) => `<button type="button" title="${escAttr(v.class)}" onclick="filterBdRank(${i+1})"><span>${i+1}　${escHtml(v.name)}</span><b>${Number(v.pct).toFixed(2)}%</b></button>`).join("")}</div>
-    含未升华角色，点击职业查看相关路线。主技能前十与角色配装待核验；下列 1.0 参考依据公开攻略和技能库撰写，未作实测。
+    含未升华角色，点击职业查看相关路线。作者规划取自 Maxroll，职业占比不能代表技能或角色排名。<div class="bd-tools"><button class="btn" onclick="BdViewer.importCode()">预览角色 PoB 码</button><button class="btn" onclick="BdViewer.local()">打开本地指南</button></div>
   </section>`;
 }
 
@@ -169,26 +169,8 @@ function filterBdRank(rank) {
   setBdSeason("1.0");
 }
 
-function renderBdReference(b) {
-  const guide = b.guide_source || {};
-  const source = /^https:\/\/maxroll\.gg\/poe2\/build-guides\/[a-z0-9-]+$/.test(guide.url) ?
-    `<a href="${escAttr(guide.url)}" target="_blank" rel="noopener noreferrer">Maxroll · ${escHtml(guide.author)} · ${escHtml(guide.date)} ↗</a>` : "依据 1.0 技能与天赋数据";
-  const links = b.core_skills.map((name, i) => {
-    const slug = b.skill_slugs[i];
-    return `<a href="https://poe2db.tw/cn/${encodeURIComponent(slug)}" title="${escAttr(slug.replaceAll('_',' '))}" target="_blank" rel="noopener noreferrer">${escHtml(name)}${name === '震爆弹药' ? ' · '+escHtml(slug.replaceAll('_',' ')) : ''}</a>`;
-  });
-  return `<article class="bd-card bd-ref">
-    <div class="bd-ref-label">1.0　${escHtml(b.ascendancy || b.class_name)}　·　${escHtml(b.reference_type)}</div>
-    <strong>${escHtml(b.title)}</strong><div>${links.join('　')}</div>
-    <div><b>清图</b>${escHtml(b.why_it_works[0])}</div>
-    <div><b>攻坚</b>${escHtml(b.why_it_works[1])}</div>
-    <div><b>配装</b>${escHtml(b.craft_vs_buy_tips)}</div>
-    <div><b>易错点</b>${escHtml(b.common_ai_pitfalls[0])}</div>
-    <footer>${source}</footer></article>`;
-}
-
 function _renderSingleBdCard(b) {
-  if (b.reference_type) return renderBdReference(b);
+  const preview = BD_PREVIEWS[b.id];
   const sel = SELECTED_BD_IDS.includes(b.id);
   const sInfo = BD_SEASON_INFO[b.season] || { name: b.season_name || b.season || "", cls: "bd-s-05" };
   const r1Label = b.bd_code ? String(b.bd_code).replace(/^BD-/i, "精编 ") : "";
@@ -291,26 +273,28 @@ function _renderSingleBdCard(b) {
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:4px">
             <span class="bd-s-pill ${sInfo.cls}">${escHtml(sInfo.name)}</span>
             ${r1Badge}
-            <span style="font-size:11.5px;font-weight:700;color:var(--gold)">${escHtml(b.ascendancy || "")}</span>
-            <span style="font-size:11px;color:var(--muted)">${escHtml(tierDisp)} · ${escHtml(budText)}</span>
+            <span style="font-size:11.5px;font-weight:700;color:var(--gold)">${escHtml(b.ascendancy || b.class_name || "")}</span>
+            <span style="font-size:11px;color:var(--muted)">${b.reference_type ? escHtml(b.reference_type) : escHtml(tierDisp+" · "+budText)}</span>
           </div>
           <div style="font-size:13.5px;font-weight:700;color:var(--text);line-height:1.35">${escHtml(b.title || "")}</div>
         </div>
         <button class="btn ${sel ? "btn-primary" : "btn-gold-outline"}" style="padding:3px 8px;font-size:11.5px;flex-shrink:0" onclick="toggleSelectBd('${escAttr(b.id)}')">${sel ? "✓ 已选" : "+ 对比"}</button>
       </div>
-      ${pobStripHtml}
+      ${preview ? BdViewer.strip(preview) : pobStripHtml}
       <div style="display:flex;gap:4px;flex-wrap:wrap">${defPill}${tags}</div>
       <div style="display:flex;gap:4px;flex-wrap:wrap">${skills}${uniques}</div>
       <details style="font-size:12px;color:var(--text);line-height:1.58">
-        <summary style="cursor:pointer;color:var(--gold-strong);font-weight:600;user-select:none">展开深度搭配解析（为什么这样搭）/ 引擎实算 / 配装蓝图</summary>
+        <summary style="cursor:pointer;color:var(--gold-strong);font-weight:600;user-select:none">${b.reference_type ? "展开清图、攻坚与配装解析" : "展开深度搭配解析（为什么这样搭）/ 引擎实算 / 配装蓝图"}</summary>
         ${calcDetailHtml}
         ${deepSynHtml}
         <ul style="margin:6px 0 0 16px;padding:0;color:var(--muted)">${whyHtml}</ul>
         ${linksHtml}
         ${gearHtml}
+        ${b.reference_type ? `<div>${escHtml(b.craft_vs_buy_tips)}</div>` : ""}
         ${roadHtml}
         ${pitHtml}
       </details>
+      ${preview ? `<button type="button" class="btn btn-primary bd-open" onclick="BdViewer.open('${escAttr(b.id)}')">查看分阶段详卡 · 装备 / 做装 / 天赋</button>` : b.reference_type ? '<span class="bd-note">机制推演 · 暂无作者配装</span>' : ''}
       <div style="display:flex;gap:6px;margin-top:auto;padding-top:6px;border-top:1px solid var(--border);flex-wrap:wrap">
         <button class="btn btn-gold-outline" style="padding:4px 9px;font-size:11.5px;flex:1" onclick="askAiDeepDiveBd('${escAttr(b.id)}')">智能深度拆解</button>
         <button class="btn btn-gold-outline" style="padding:4px 9px;font-size:11.5px;flex:1" onclick="askAiComparePobWithBd('${escAttr(b.id)}')">对比我的角色</button>
@@ -433,7 +417,7 @@ function renderBdCompareBar() {
   tags.innerHTML = `<span style="color:var(--gold-strong);font-weight:600">已选对比 (${SELECTED_BD_IDS.length}/3)：</span>`
     + SELECTED_BD_IDS.map(id => {
       const b = META_BUILDS_MAP[id];
-      const lbl = b ? `${b.bd_code ? b.bd_code + " " : ""}${b.ascendancy}·${(b.title || "").split("·").pop().trim().slice(0, 14)}` : id;
+      const lbl = b ? `${b.bd_code ? b.bd_code + " " : ""}${b.ascendancy || b.class_name}·${(b.title || "").split("·").pop().trim().slice(0, 14)}` : id;
       return `<span style="padding:2px 8px;border-radius:999px;background:rgba(217,164,91,.16);color:var(--text)">${escHtml(lbl)}</span>`;
     }).join("");
 }
@@ -444,7 +428,7 @@ function askAiCompareSelectedBds() {
     const b = META_BUILDS_MAP[id];
     return b ? `${b.bd_code || b.id}（${b.title}）` : id;
   });
-  const prompt = `请使用 \`compare_meta_builds\` 深度横向对比以下 ${labels.length} 套真实成型 PoE2 BD：\n`
+  const prompt = `请使用 \`compare_meta_builds\` 深度横向对比以下 ${labels.length} 套 PoE2 参考 BD（无实测数据时请明确注明）：\n`
     + labels.map((x, i) => `${i + 1}. ${x}`).join("\n")
     + `\n\n请从「核心机制联动、开荒→成型→终局造价曲线、清图 vs 巅峰首领手感、防御层硬度、以及最容易踩的避坑红线」五个维度做结构化对比，并告诉我什么类型的玩家最适合选哪一套。`;
   switchWorkspace("chat");

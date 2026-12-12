@@ -790,7 +790,7 @@ function askAiAboutPlazaItem(itemIdx) {
   const st = PLAZA_ACTIVE_SHARE?.guide?.stages?.[PLAZA_STAGE_IDX];
   if (!it) return;
   switchWorkspace("chat");
-  elInput.value = `我正在跑 1.0 锐眼闪电箭矢【${st?.title || ""}】，想入手这件装备：${it.name}（底材：${it.base}，物等 ${it.item_level}，核心词缀：${(it.explicits || []).join("；")}，参考预算 ${it.budget}）。请按 1.0 做装铁律帮我分析：当前是直接市集买划算，还是自己买底材做划算？如果自做，最优分步做装蓝图与止损线是什么？`;
+  elInput.value = `我正在跑 ${PLAZA_ACTIVE_SHARE?.title || "广场构筑"}【${st?.title || ""}】，想入手这件装备：${it.name}（底材：${it.base}，物等 ${it.item_level}，核心词缀：${(it.explicits || []).join("；")}，参考预算 ${it.budget}）。请按 1.0 做装铁律帮我分析：当前是直接市集买划算，还是自己买底材做划算？如果自做，最优分步做装蓝图与止损线是什么？`;
   elInput.focus();
 }
 
@@ -812,7 +812,7 @@ async function loadPlazaStageIntoPobWorkbench(stageIdx) {
     const lvInp = document.getElementById("pob-calc-level");
     if (lvInp) lvInp.value = String(st.level || 90);
     const skInp = document.getElementById("pob-calc-skill-inp");
-    if (skInp) skInp.value = "闪电箭矢";
+    if (skInp) skInp.value = st.skill_groups?.[0]?.gems?.[0]?.name || data.skills?.[0]?.gems?.[0]?.name || "";
     const applyOnceReady = () => {
       if (typeof TREE !== "undefined" && TREE.loaded) {
         if (typeof applyLoadedPob2ToTree === "function") applyLoadedPob2ToTree();

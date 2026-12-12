@@ -1921,7 +1921,7 @@
         body: JSON.stringify({ pob_item: pobItem }),
       });
       const data = await resp.json();
-      if (!resp.ok) { addLog(data.detail || "装载 PoB2 装备失败", true); return; }
+      if (!resp.ok) { addLog(data.detail || "装载 PoB2 装备失败", true); return false; }
       await _applyImportedItem(
         data.item,
         data.pool,
@@ -1933,8 +1933,10 @@
         if (rawInp) rawInp.value = "";
         generateBlueprint();
       }
+      return true;
     } catch (e) {
       addLog("装载 PoB2 装备失败：" + e.message, true);
+      return false;
     }
   }
 

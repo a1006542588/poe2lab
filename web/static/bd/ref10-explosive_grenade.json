@@ -1,0 +1,1147 @@
+{
+ "planner": "m9y6e0gt",
+ "stages": [
+  {
+   "title": "Tactician",
+   "level": 100,
+   "class_name": "佣兵",
+   "ascendancy_name": "战术家",
+   "items": [
+    {
+     "slot": "头盔",
+     "slot_raw": "Helm",
+     "base": "坚固之面",
+     "base_en": "Solid Mask",
+     "name": "三龙战纪",
+     "image_web_path": "/unique-images/The_Three_Dragons.webp",
+     "requirements": "需求： 等级 45, 36 敏捷, 36 智慧",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "闪避值和能量护盾提高 60%",
+       "affix_type": ""
+      },
+      {
+       "text": "所有元素抗性 +20%",
+       "affix_type": ""
+      },
+      {
+       "text": "火焰伤害可感电",
+       "affix_type": ""
+      },
+      {
+       "text": "冰霜伤害可点燃",
+       "affix_type": ""
+      },
+      {
+       "text": "闪电伤害可冻结",
+       "affix_type": ""
+      }
+     ],
+     "runes": [
+      "效果区域提高 10%"
+     ],
+     "special": [],
+     "sockets": 1,
+     "unique_mods": [
+      "闪避与能量护盾提高 (40—60)%",
+      "所有元素抗性 +(10—20)%",
+      "击中造成的火焰伤害作用于感电几率，而非易燃和点燃强度",
+      "击中造成的冰霜伤害作用于易燃和点燃强度，而非冰缓强度或冻结积蓄",
+      "击中造成的闪电伤害作用于冻结积蓄，而非感电几率"
+     ],
+     "url": "https://poe2db.tw/cn/The_Three_Dragons"
+    },
+    {
+     "slot": "胸甲",
+     "slot_raw": "BodyArmour",
+     "base": "重型战铠",
+     "base_en": "Heavy Plate",
+     "name": "重型战铠",
+     "image_web_path": "/base-images/Armours_BodyArmours_Basetypes_BodyStr07.webp",
+     "requirements": "需求： 等级 59, 94 力量",
+     "rarity": "rare",
+     "item_level": 60,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "生命上限 +149",
+       "affix_type": "前缀",
+       "tier": 5,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "37% 护甲适用于火焰、冰霜和闪电伤害",
+       "affix_type": "后缀"
+      },
+      {
+       "text": "冰霜抗性 +35%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "护甲提高 91%",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Heavy_Plate"
+    },
+    {
+     "slot": "项链",
+     "slot_raw": "Amulet",
+     "base": "血岩项链",
+     "base_en": "Bloodstone Amulet",
+     "name": "血岩项链",
+     "image_web_path": "/base-images/Amulets_Basetypes_BloodstoneAmulet.webp",
+     "requirements": "需求： 等级 18",
+     "rarity": "rare",
+     "item_level": 60,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "生命上限 +40"
+     ],
+     "explicits": [
+      {
+       "text": "生命上限 +100",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 46,
+       "source": "基础"
+      },
+      {
+       "text": "所有投射物技能等级 +1",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 5,
+       "source": "基础"
+      },
+      {
+       "text": "所有属性 +18",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 55,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +35%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Bloodstone_Amulet"
+    },
+    {
+     "slot": "主手",
+     "slot_raw": "Weapon",
+     "base": "轰鸣战弩",
+     "base_en": "Cannonade Crossbow",
+     "name": "轰鸣战弩",
+     "image_web_path": "/base-images/Weapons_TwoHandWeapons_Crossbows_2HCrossbow07.webp",
+     "requirements": "需求： 等级 59, 58 力量, 58 敏捷",
+     "rarity": "rare",
+     "item_level": 60,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "手雷技能额外发射 1 枚投射物"
+     ],
+     "explicits": [
+      {
+       "text": "附加 44 至 59 火焰伤害",
+       "affix_type": "前缀",
+       "tier": 5,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "所有投射物技能等级 +3",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 36,
+       "source": "基础"
+      },
+      {
+       "text": "物理伤害提高 154%",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "附加 35 至 59 物理伤害",
+       "affix_type": "前缀"
+      }
+     ],
+     "runes": [
+      "附加 1 至 20 闪电伤害",
+      "附加 7 至 11 火焰伤害"
+     ],
+     "special": [],
+     "sockets": 2,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Cannonade_Crossbow"
+    },
+    {
+     "slot": "鞋子",
+     "slot_raw": "Boots",
+     "base": "雅致胫甲",
+     "base_en": "Elegant Greaves",
+     "name": "雅致胫甲",
+     "image_web_path": "/base-images/Armours_Boots_Basetypes_BootsStr04.webp",
+     "requirements": "需求： 等级 54, 72 力量",
+     "rarity": "rare",
+     "item_level": 60,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "移动速度提高 25%",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 46,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +99",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 38,
+       "source": "基础"
+      },
+      {
+       "text": "火焰抗性 +35%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "闪电抗性 +14%"
+     ],
+     "special": [],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Elegant_Greaves"
+    },
+    {
+     "slot": "手套",
+     "slot_raw": "Gloves",
+     "base": "羽饰护手",
+     "base_en": "Feathered Mitts",
+     "name": "羽饰护手",
+     "image_web_path": "/base-images/Armours_Gloves_Basetypes_GlovesStr05.webp",
+     "requirements": "需求： 等级 59, 73 力量",
+     "rarity": "rare",
+     "item_level": 60,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "攻击附加 15 至 21 火焰伤害",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 1 至 40 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "火焰抗性 +35%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +35%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "冰霜抗性 +14%"
+     ],
+     "special": [],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Feathered_Mitts"
+    },
+    {
+     "slot": "戒指 I",
+     "slot_raw": "Ring",
+     "base": "紫晶戒指",
+     "base_en": "Amethyst Ring",
+     "name": "紫晶戒指",
+     "image_web_path": "/base-images/Rings_Basetypes_AmethystRing.webp",
+     "requirements": "需求： 等级 20",
+     "rarity": "rare",
+     "item_level": 60,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "混沌抗性 +13%"
+     ],
+     "explicits": [
+      {
+       "text": "攻击附加 2 至 47 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +119",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 46,
+       "source": "基础"
+      },
+      {
+       "text": "所有属性 +13",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 33,
+       "source": "基础"
+      },
+      {
+       "text": "击败敌人时回复 53 生命",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Amethyst_Ring"
+    },
+    {
+     "slot": "戒指 II",
+     "slot_raw": "Ring2",
+     "base": "黄玉戒指",
+     "base_en": "Topaz Ring",
+     "name": "黄玉戒指",
+     "image_web_path": "/base-images/Rings_Basetypes_TopazRing.webp",
+     "requirements": "需求： 等级 16",
+     "rarity": "rare",
+     "item_level": 60,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "闪电抗性 +30%"
+     ],
+     "explicits": [
+      {
+       "text": "攻击附加 29 至 45 火焰伤害",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "所有元素抗性 +14%",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "击败敌人时回复 27 魔力",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Topaz_Ring"
+    },
+    {
+     "slot": "腰带",
+     "slot_raw": "Belt",
+     "base": "万用腰带",
+     "base_en": "Utility Belt",
+     "name": "万用腰带",
+     "image_web_path": "/base-images/Belts_Basetypes_Belt10.webp",
+     "requirements": "需求： 等级 54",
+     "rarity": "rare",
+     "item_level": 60,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "护符槽位 3",
+      "药剂回复量的 20% 立即回复"
+     ],
+     "explicits": [
+      {
+       "text": "生命上限 +122",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "+168 护甲",
+       "affix_type": "前缀",
+       "tier": 5,
+       "minLevel": 46,
+       "source": "基础"
+      },
+      {
+       "text": "药剂生命回复速度提高 34%",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "+27 力量",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 55,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +35%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Utility_Belt"
+    },
+    {
+     "slot": "药剂 I",
+     "slot_raw": "Flask1",
+     "base": "终极生命药剂",
+     "base_en": "Ultimate Life Flask",
+     "name": "终极生命药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskLife09.webp",
+     "requirements": "需求： 等级 60",
+     "rarity": "magic",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "回复量提高 80%",
+       "affix_type": ""
+      },
+      {
+       "text": "每分钟获得 15 充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ultimate_Life_Flask"
+    },
+    {
+     "slot": "药剂 II",
+     "slot_raw": "Flask2",
+     "base": "终极魔力药剂",
+     "base_en": "Ultimate Mana Flask",
+     "name": "终极魔力药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskMana09.webp",
+     "requirements": "需求： 等级 60",
+     "rarity": "magic",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "回复量提高 80%",
+       "affix_type": ""
+      },
+      {
+       "text": "每分钟获得 15 充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ultimate_Mana_Flask"
+    },
+    {
+     "slot": "护符 I",
+     "slot_raw": "Charm1",
+     "base": "融冰咒符",
+     "base_en": "Thawing Charm",
+     "name": "融冰咒符",
+     "image_web_path": "/base-images/Charms_Basetypes_ThawingCharm.webp",
+     "requirements": "需求： 等级 12",
+     "rarity": "magic",
+     "item_level": 60,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "受到冻结影响时使用"
+     ],
+     "explicits": [
+      {
+       "text": "护符生效时获得 350 防卫",
+       "affix_type": ""
+      },
+      {
+       "text": "每分钟获得 15 充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Thawing_Charm"
+    },
+    {
+     "slot": "护符 II",
+     "slot_raw": "Charm2",
+     "base": "真银咒符",
+     "base_en": "Silver Charm",
+     "name": "真银咒符",
+     "image_web_path": "/base-images/Charms_Basetypes_SilverCharm.webp",
+     "requirements": "需求： 等级 10",
+     "rarity": "magic",
+     "item_level": 60,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "受到减速影响时使用"
+     ],
+     "explicits": [
+      {
+       "text": "护符生效时获得 350 防卫",
+       "affix_type": ""
+      },
+      {
+       "text": "每分钟获得 15 充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Silver_Charm"
+    },
+    {
+     "slot": "护符 III",
+     "slot_raw": "Charm3",
+     "base": "磐石咒符",
+     "base_en": "Stone Charm",
+     "name": "磐石咒符",
+     "image_web_path": "/base-images/Charms_Basetypes_StoneCharm.webp",
+     "requirements": "需求： 等级 8",
+     "rarity": "magic",
+     "item_level": 60,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "被晕眩时使用"
+     ],
+     "explicits": [
+      {
+       "text": "护符生效时获得 350 防卫",
+       "affix_type": ""
+      },
+      {
+       "text": "每分钟获得 15 充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Stone_Charm"
+    }
+   ],
+   "steps": [
+    {
+     "name": "General Mapping",
+     "groups": [
+      [
+       {
+        "name": "高爆榴弹",
+        "name_en": "Explosive Grenade",
+        "url": "https://poe2db.tw/cn/Explosive_Grenade",
+        "requirements": "需求： 等级 (1—90), (4—86) 力量, (4—86) 敏捷",
+        "effect": "引爆时间为 3 秒；将物理伤害的 80% 转化为火焰伤害",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Explosive_Grenade.webp",
+        "is_support": false
+       },
+       {
+        "name": "多重射击 II",
+        "name_en": "Multishot II",
+        "url": "https://poe2db.tw/cn/Multishot_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的伤害总降 -25%；被辅助技能可以发射 2 个额外投射物",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Multishot_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "元素军械 II",
+        "name_en": "Elemental Armament II",
+        "url": "https://poe2db.tw/cn/Elemental_Armament_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的元素攻击伤害总增 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Elemental_Armament_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "短暂引信 I",
+        "name_en": "Short Fuse I",
+        "url": "https://poe2db.tw/cn/Short_Fuse_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的引爆时间总降 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Short_Fuse_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "火焰穿透 II",
+        "name_en": "Fire Penetration II",
+        "url": "https://poe2db.tw/cn/Fire_Penetration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的击中无视敌人的火焰抗性",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Fire_Penetration_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "集束榴弹",
+        "name_en": "Cluster Grenade",
+        "url": "https://poe2db.tw/cn/Cluster_Grenade",
+        "requirements": "需求： 等级 (52—90), (51—86) 力量, (51—86) 敏捷",
+        "effect": "引爆时间为 2 秒；将物理伤害的 20% 转化为火焰伤害",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Cluster_Grenade.webp",
+        "is_support": false
+       },
+       {
+        "name": "子母弹",
+        "name_en": "Payload",
+        "url": "https://poe2db.tw/cn/Payload",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的冷却回复速度降低 70%；被辅助技能发射的榴弹有 50% 的几率再次激活",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Payload.webp",
+        "is_support": true
+       },
+       {
+        "name": "元素军械 II",
+        "name_en": "Elemental Armament II",
+        "url": "https://poe2db.tw/cn/Elemental_Armament_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的元素攻击伤害总增 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Elemental_Armament_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "助力之风 III",
+        "name_en": "Second Wind III",
+        "url": "https://poe2db.tw/cn/Second_Wind_III",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的冷却回复速度总降 40%；使用被辅助技能时，每有一秒冷却时间就回复 1% 生命上限",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Second_Wind_III.webp",
+        "is_support": true
+       },
+       {
+        "name": "远射 II",
+        "name_en": "Longshot II",
+        "url": "https://poe2db.tw/cn/Longshot_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能对 7 米外的敌人 / 造成的攻击伤害总增 35%，并逐渐降低 / 3.5 米及以内不提供加成",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Longshot_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "火焰穿透 II",
+        "name_en": "Fire Penetration II",
+        "url": "https://poe2db.tw/cn/Fire_Penetration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的击中无视敌人的火焰抗性",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Fire_Penetration_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "闪光榴弹",
+        "name_en": "Flash Grenade",
+        "url": "https://poe2db.tw/cn/Flash_Grenade",
+        "requirements": "需求： 等级 (6—90), (9—86) 力量, (9—86) 敏捷",
+        "effect": "引爆时间为 0.85 秒；击中时致盲目标",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Flash_Grenade.webp",
+        "is_support": false
+       },
+       {
+        "name": "势大力沉",
+        "name_en": "Heft",
+        "url": "https://poe2db.tw/cn/Heft",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的物理击中伤害上限总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Heft.webp",
+        "is_support": true
+       },
+       {
+        "name": "子母弹",
+        "name_en": "Payload",
+        "url": "https://poe2db.tw/cn/Payload",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的冷却回复速度降低 70%；被辅助技能发射的榴弹有 50% 的几率再次激活",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Payload.webp",
+        "is_support": true
+       },
+       {
+        "name": "生命偷取 III",
+        "name_en": "Life Leech III",
+        "url": "https://poe2db.tw/cn/Life_Leech_III",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的物理攻击伤害的 16% 转化为生命偷取；被辅助技能的生命偷取在满血时不会被移除",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Life_Leech_III.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "迫击大炮",
+        "name_en": "Mortar Cannon",
+        "url": "https://poe2db.tw/cn/Mortar_Cannon",
+        "requirements": "需求： 等级 (41—90), (41—86) 力量, (41—86) 敏捷",
+        "effect": "图腾持续时间为 12 秒；图腾上限 1 个",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Mortar_Cannon.webp",
+        "is_support": false
+       },
+       {
+        "name": "瓦斯榴弹",
+        "name_en": "Gas Grenade",
+        "url": "https://poe2db.tw/cn/Gas_Grenade",
+        "requirements": "需求： 等级 (14—90), (17—86) 力量, (17—86) 敏捷",
+        "effect": "引爆时间为 2 秒；每发射一个投射物，消耗一次冷却时间次数",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Gas_Grenade.webp",
+        "is_support": false
+       },
+       {
+        "name": "元素军械 II",
+        "name_en": "Elemental Armament II",
+        "url": "https://poe2db.tw/cn/Elemental_Armament_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的元素攻击伤害总增 25%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Elemental_Armament_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "火焰穿透 II",
+        "name_en": "Fire Penetration II",
+        "url": "https://poe2db.tw/cn/Fire_Penetration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的击中无视敌人的火焰抗性",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Fire_Penetration_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "精准暴击",
+        "name_en": "Pinpoint Critical",
+        "url": "https://poe2db.tw/cn/Pinpoint_Critical",
+        "requirements": "需求： 等级 15",
+        "effect": "被辅助技能的暴击率总增 60%；被辅助技能的暴击伤害加成总降 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Pinpoint_Critical.webp",
+        "is_support": true
+       },
+       {
+        "name": "快速攻击 II",
+        "name_en": "Rapid Attacks II",
+        "url": "https://poe2db.tw/cn/Rapid_Attacks_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的攻击速度提高 20%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rapid_Attacks_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "灰烬之捷",
+        "name_en": "Herald of Ash",
+        "url": "https://poe2db.tw/cn/Herald_of_Ash",
+        "requirements": "需求： 等级 (10—90), (21—157) 力量",
+        "effect": "如果溢出伤害至少为敌人生命上限的 20%，将周围的敌人点燃；始终造成点燃",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Herald_of_Ash.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "清晰 II",
+        "name_en": "Clarity II",
+        "url": "https://poe2db.tw/cn/Clarity_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能激活时，魔力再生速度提高 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Clarity_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "爆炸射击",
+        "name_en": "Explosive Shot",
+        "url": "https://poe2db.tw/cn/Explosive_Shot",
+        "requirements": "需求： 等级 (22—90), (24—86) 力量, (24—86) 敏捷",
+        "effect": "装填速度总降 30%；每个箭匣装载 +1 发弩箭",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Explosive_Shot.webp",
+        "is_support": false
+       },
+       {
+        "name": "Frantic Rapid Attacks",
+        "name_en": "Frantic Rapid Attacks",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       },
+       {
+        "name": "敏捷装填",
+        "name_en": "Nimble Reload",
+        "url": "https://poe2db.tw/cn/Nimble_Reload",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的战弩装填速度提高 60%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Nimble_Reload.webp",
+        "is_support": true
+       },
+       {
+        "name": "赤炼",
+        "name_en": "Lifetap",
+        "url": "https://poe2db.tw/cn/Lifetap",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的魔力消耗转化为生命消耗",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Lifetap.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "巨狼猛扑",
+        "name_en": "Pounce",
+        "url": "https://poe2db.tw/cn/Pounce",
+        "requirements": "需求： 等级 (6—90), (9—86) 力量, (9—86) 智慧",
+        "effect": "使用时间下限为 0.5 秒；冲击范围为 2 米",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Pounce.webp",
+        "is_support": false
+       },
+       {
+        "name": "虹吸印记II",
+        "name_en": "Mark of Siphoning II",
+        "url": "https://poe2db.tw/cn/Mark_of_Siphoning_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "击中被辅助技能标记的敌人时，你会偷取魔力，偷取的魔力等同于敌人受到的物理攻击击中伤害的 8%；击中被辅助技能标记的敌人时，你会偷取生命，偷取的生命等同于敌人受到的物理攻击击中伤害的 8%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Mark_of_Siphoning_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "冷却回复 II",
+        "name_en": "Cooldown Recovery II",
+        "url": "https://poe2db.tw/cn/Cooldown_Recovery_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的冷却回复速度提高 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Cooldown_Recovery_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "Frantic Rapid Attacks",
+        "name_en": "Frantic Rapid Attacks",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       }
+      ]
+     ]
+    }
+   ],
+   "step": 0,
+   "tree": {
+    "class_start": "50986",
+    "ascendancy": "战术家",
+    "ascendancy_start": "36252",
+    "passives": [
+     "59915",
+     "2455",
+     "48588",
+     "13081",
+     "44605",
+     "57039",
+     "11037",
+     "14572",
+     "49657",
+     "63526",
+     "28370",
+     "14997",
+     "47856",
+     "32561",
+     "51825",
+     "47363",
+     "9164",
+     "25513",
+     "48635",
+     "21755",
+     "52274",
+     "21077",
+     "354",
+     "48429",
+     "58714",
+     "3109",
+     "36169",
+     "62051",
+     "17340",
+     "7628",
+     "41646",
+     "14091",
+     "9825",
+     "934",
+     "23993",
+     "42981",
+     "52684",
+     "38779",
+     "44836",
+     "47150",
+     "56910",
+     "11916",
+     "50609",
+     "56978",
+     "21274",
+     "18115",
+     "48856",
+     "17882",
+     "56608",
+     "54282",
+     "52125",
+     "2847",
+     "55802",
+     "3717",
+     "35653",
+     "65468",
+     "54099",
+     "28492",
+     "39298",
+     "38814",
+     "19288",
+     "17118",
+     "18923",
+     "16484",
+     "42250",
+     "27853",
+     "3365",
+     "59289",
+     "22532",
+     "24922",
+     "12451",
+     "33751",
+     "8810",
+     "45272",
+     "42280",
+     "21205",
+     "44176",
+     "57047",
+     "45278",
+     "63132",
+     "36522",
+     "3999",
+     "37665",
+     "35739",
+     "4577",
+     "20397",
+     "8493",
+     "23373",
+     "23428",
+     "47623",
+     "38570",
+     "53895",
+     "17026",
+     "65176",
+     "14045",
+     "36070",
+     "31991",
+     "9472",
+     "36170",
+     "53853",
+     "62510",
+     "56818",
+     "51336",
+     "64140",
+     "3985",
+     "58814",
+     "244",
+     "63731",
+     "37767",
+     "9020",
+     "11753"
+    ],
+    "ascendancy_passives": [
+     "46522",
+     "44746",
+     "4245",
+     "54838",
+     "54892",
+     "44371",
+     "30151",
+     "32637"
+    ],
+    "class": "佣兵"
+   },
+   "sets": {},
+   "attributes": {
+    "16484": 0,
+    "17118": 0,
+    "18923": 0,
+    "42250": 0,
+    "56608": 0,
+    "56978": 0
+   },
+   "missing": []
+  }
+ ]
+}

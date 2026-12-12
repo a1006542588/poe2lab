@@ -1,0 +1,4602 @@
+{
+ "planner": "w675g80h",
+ "stages": [
+  {
+   "title": "Campaign",
+   "level": 67,
+   "class_name": "行者",
+   "ascendancy_name": "夏乌拉追随者",
+   "items": [
+    {
+     "slot": "头盔",
+     "slot_raw": "Helm",
+     "base": "皮缚兜帽",
+     "base_en": "Leatherbound Hood",
+     "name": "Morbid Salvation",
+     "image_web_path": "/base-images/Armours_Helmets_Basetypes_HelmetDex08.webp",
+     "requirements": "需求： 等级 50, 71 敏捷",
+     "rarity": "rare",
+     "item_level": 62,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "闪电抗性 +27%",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 49,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +49",
+       "affix_type": "前缀",
+       "tier": 7,
+       "minLevel": 24,
+       "source": "基础"
+      },
+      {
+       "text": "+70 闪避值",
+       "affix_type": "前缀",
+       "tier": 5,
+       "minLevel": 25,
+       "source": "基础"
+      },
+      {
+       "text": "闪避值提高 23% / 生命上限 +22",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 33,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "冰霜抗性 +18%"
+     ],
+     "special": [],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Leatherbound_Hood"
+    },
+    {
+     "slot": "胸甲",
+     "slot_raw": "BodyArmour",
+     "base": "苦修束衣",
+     "base_en": "Ascetic Garb",
+     "name": "Sorrow Curtain",
+     "image_web_path": "/base-images/Armours_BodyArmours_Basetypes_BodyDexInt08.webp",
+     "requirements": "需求： 等级 51, 45 敏捷, 45 智慧",
+     "rarity": "rare",
+     "item_level": 54,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "火焰抗性 +19%",
+       "affix_type": "后缀",
+       "tier": 6,
+       "minLevel": 24,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +24%",
+       "affix_type": "后缀",
+       "tier": 5,
+       "minLevel": 37,
+       "source": "基础"
+      },
+      {
+       "text": "+63 闪避值 / +19 能量护盾",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "闪避值和能量护盾提高 21% / 生命上限 +20",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "+47 精魂",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 54,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "护甲、闪避值与能量护盾提高 34%"
+     ],
+     "special": [],
+     "sockets": 2,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ascetic_Garb"
+    },
+    {
+     "slot": "项链",
+     "slot_raw": "Amulet",
+     "base": "翠玉项链",
+     "base_en": "Jade Amulet",
+     "name": "翠玉项链",
+     "image_web_path": "/base-images/Amulets_Basetypes_JadeAmulet.webp",
+     "requirements": "需求： 等级 8",
+     "rarity": "rare",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "+15 敏捷"
+     ],
+     "explicits": [
+      {
+       "text": "+40 精魂",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 33,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +80",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 38,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Jade_Amulet"
+    },
+    {
+     "slot": "主手",
+     "slot_raw": "Weapon",
+     "base": "反曲弓",
+     "base_en": "Recurve Bow",
+     "name": "裂心之弦",
+     "image_web_path": "/unique-images/Splinterheart.webp",
+     "requirements": "需求： 等级 16, 31 敏捷",
+     "rarity": "unique",
+     "item_level": 56,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "物理伤害提高 157%",
+       "affix_type": ""
+      },
+      {
+       "text": "+63 命中值",
+       "affix_type": ""
+      },
+      {
+       "text": "投射物速度提高 23%",
+       "affix_type": ""
+      },
+      {
+       "text": "投射物分裂数量 2",
+       "affix_type": ""
+      }
+     ],
+     "runes": [
+      "物理伤害提高 36%"
+     ],
+     "special": [],
+     "sockets": 2,
+     "unique_mods": [
+      "物理伤害提高 (120—160)%",
+      "+(50—70) 命中值",
+      "投射物速度提高 (20—30)%",
+      "投射物的分裂目标 +2"
+     ],
+     "url": "https://poe2db.tw/cn/Splinterheart"
+    },
+    {
+     "slot": "主手 II",
+     "slot_raw": "Weapon2",
+     "base": "易形魔符",
+     "base_en": "Changeling Talisman",
+     "name": "爱神曼陀罗",
+     "image_web_path": "/unique-images/Amor_Mandragora.webp",
+     "requirements": "需求： 等级 1",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "附加 20 至 27 物理伤害",
+       "affix_type": ""
+      },
+      {
+       "text": "+15 智慧",
+       "affix_type": ""
+      },
+      {
+       "text": "技能效果持续时间提高 15%",
+       "affix_type": ""
+      },
+      {
+       "text": "在场的敌人受到缓速",
+       "affix_type": ""
+      },
+      {
+       "text": "gain_druidic_prowess_per_X_rage_spent：20",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "附加 (16—20) - (23—27) 物理伤害",
+      "+(8—15) 智慧",
+      "技能效果持续时间延长 (10—15)%",
+      "当你在场时，敌人受到阻滞效果",
+      "每消耗总计 20 点怒火，获得 1 点德鲁伊之力"
+     ],
+     "url": "https://poe2db.tw/cn/Amor_Mandragora"
+    },
+    {
+     "slot": "副手",
+     "slot_raw": "Offhand",
+     "base": "淬毒箭袋",
+     "base_en": "Toxic Quiver",
+     "name": "Loath Barb",
+     "image_web_path": "/base-images/Quivers_Basetypes_QuiverToxic.webp",
+     "requirements": "需求： 等级 39",
+     "rarity": "rare",
+     "item_level": 54,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "攻击击中时有 21% 几率造成中毒"
+     ],
+     "explicits": [
+      {
+       "text": "攻击附加 13 至 20 火焰伤害",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 46,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 11 至 21 冰冷伤害",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "攻击附加 1 至 38 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "击败敌人时回复 16 魔力",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Toxic_Quiver"
+    },
+    {
+     "slot": "鞋子",
+     "slot_raw": "Boots",
+     "base": "符文羽饰鞋履",
+     "base_en": "Runeforged Feathered Sandals",
+     "name": "Dread Sole",
+     "image_web_path": "/base-images/Armours_Boots_Basetypes_BootsInt05.webp",
+     "requirements": "需求： 等级 33, 45 智慧",
+     "rarity": "rare",
+     "item_level": 34,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "闪电抗性 +16%",
+       "affix_type": "后缀",
+       "tier": 6,
+       "minLevel": 25,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +20",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 6,
+       "source": "基础"
+      },
+      {
+       "text": "+27 能量护盾",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "移动速度提高 20%",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 33,
+       "source": "基础"
+      },
+      {
+       "text": "物品稀有度提高 9%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 3,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "冰霜抗性 +18%"
+     ],
+     "special": [],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Runeforged_Feathered_Sandals"
+    },
+    {
+     "slot": "手套",
+     "slot_raw": "Gloves",
+     "base": "扣带裹手",
+     "base_en": "Buckled Wraps",
+     "name": "Carrion Hold",
+     "image_web_path": "/base-images/Armours_Gloves_Basetypes_GlovesDexInt04.webp",
+     "requirements": "需求： 等级 45, 32 敏捷, 32 智慧",
+     "rarity": "rare",
+     "item_level": 49,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "+21 敏捷",
+       "affix_type": "后缀",
+       "tier": 5,
+       "minLevel": 44,
+       "source": "基础"
+      },
+      {
+       "text": "闪避值和能量护盾提高 54%",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "攻击附加 4 至 6 物理伤害",
+       "affix_type": "前缀",
+       "tier": 7,
+       "minLevel": 16,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 1 至 30 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 5,
+       "minLevel": 46,
+       "source": "基础"
+      },
+      {
+       "text": "击败敌人时回复 16 魔力",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [
+      "火焰抗性 +10%"
+     ],
+     "special": [
+      "工艺 · 冰霜抗性 +13%"
+     ],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Buckled_Wraps"
+    },
+    {
+     "slot": "戒指 I",
+     "slot_raw": "Ring",
+     "base": "蓝玉戒指",
+     "base_en": "Sapphire Ring",
+     "name": "Foe Nail",
+     "image_web_path": "/base-images/Rings_Basetypes_SapphireRing.webp",
+     "requirements": "需求： 等级 12",
+     "rarity": "rare",
+     "item_level": 23,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "冰霜抗性 +27%"
+     ],
+     "explicits": [
+      {
+       "text": "+16 敏捷",
+       "affix_type": "后缀",
+       "tier": 6,
+       "minLevel": 22,
+       "source": "基础"
+      },
+      {
+       "text": "+10 智慧",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 11,
+       "source": "基础"
+      },
+      {
+       "text": "+32 闪避值",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 11,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 4 至 5 物理伤害",
+       "affix_type": "前缀",
+       "tier": 7,
+       "minLevel": 16,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 1 至 11 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 8,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [
+      "工艺 · 火焰抗性 +13%"
+     ],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Sapphire_Ring"
+    },
+    {
+     "slot": "戒指 II",
+     "slot_raw": "Ring2",
+     "base": "锻铁戒指",
+     "base_en": "Iron Ring",
+     "name": "幽暗之语",
+     "image_web_path": "/unique-images/Blackheart.webp",
+     "requirements": "需求： 等级 1",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "攻击附加 1 至 4 物理伤害"
+     ],
+     "explicits": [
+      {
+       "text": "每秒回复 6 生命",
+       "affix_type": ""
+      },
+      {
+       "text": "攻击附加 6 至 10 混沌伤害",
+       "affix_type": ""
+      },
+      {
+       "text": "击中时有 25% 几率威吓",
+       "affix_type": ""
+      },
+      {
+       "text": "20% 护甲适用于混沌伤害",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "生命每秒再生 (3—6)",
+      "攻击附加 (4—6) - (8—10) 基础混沌伤害",
+      "+(10—20)% 的护甲同样作用于混沌伤害",
+      "击中有 25% 的几率威吓敌人 4 秒"
+     ],
+     "url": "https://poe2db.tw/cn/Blackheart"
+    },
+    {
+     "slot": "腰带",
+     "slot_raw": "Belt",
+     "base": "宽大腰带",
+     "base_en": "Wide Belt",
+     "name": "Carrion Cord",
+     "image_web_path": "/base-images/Belts_Basetypes_Belt03.webp",
+     "requirements": "需求： 等级 14",
+     "rarity": "rare",
+     "item_level": 16,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "药剂充能获取提高 23%",
+      "护符槽位 1"
+     ],
+     "explicits": [
+      {
+       "text": "+6 力量",
+       "affix_type": "后缀",
+       "tier": 9,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +7%",
+       "affix_type": "后缀",
+       "tier": 8,
+       "minLevel": 1,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +12%",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 13,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +32",
+       "affix_type": "前缀",
+       "tier": 8,
+       "minLevel": 16,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Wide_Belt"
+    },
+    {
+     "slot": "药剂 I",
+     "slot_raw": "Flask1",
+     "base": "非凡生命药剂",
+     "base_en": "Transcendent Life Flask",
+     "name": "非凡生命药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskLife08.webp",
+     "requirements": "需求： 等级 50",
+     "rarity": "magic",
+     "item_level": 59,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "充能消耗变化 -24%",
+       "affix_type": ""
+      },
+      {
+       "text": "药剂立即回复 / 回复量提高 -50%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Transcendent_Life_Flask"
+    },
+    {
+     "slot": "药剂 II",
+     "slot_raw": "Flask2",
+     "base": "非凡魔力药剂",
+     "base_en": "Transcendent Mana Flask",
+     "name": "非凡魔力药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskMana08.webp",
+     "requirements": "需求： 等级 50",
+     "rarity": "magic",
+     "item_level": 47,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "每分钟获得 15 充能",
+       "affix_type": ""
+      },
+      {
+       "text": "低魔力时药剂回复量提高 52%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Transcendent_Mana_Flask"
+    },
+    {
+     "slot": "护符 I",
+     "slot_raw": "Charm1",
+     "base": "融冰咒符",
+     "base_en": "Thawing Charm",
+     "name": "融冰咒符",
+     "image_web_path": "/base-images/Charms_Basetypes_ThawingCharm.webp",
+     "requirements": "需求： 等级 12",
+     "rarity": "magic",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "受到冻结影响时使用"
+     ],
+     "explicits": [],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Thawing_Charm"
+    },
+    {
+     "slot": "护符 II",
+     "slot_raw": "Charm2",
+     "base": "真银咒符",
+     "base_en": "Silver Charm",
+     "name": "真银咒符",
+     "image_web_path": "/base-images/Charms_Basetypes_SilverCharm.webp",
+     "requirements": "需求： 等级 10",
+     "rarity": "normal",
+     "item_level": 22,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "受到减速影响时使用"
+     ],
+     "explicits": [],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Silver_Charm"
+    },
+    {
+     "slot": "珠宝 32763",
+     "slot_raw": "珠宝 32763",
+     "base": "翡翠",
+     "base_en": "Emerald",
+     "name": "Dusk Splinter",
+     "image_web_path": "/base-images/Jewels_EmeraldJewel.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 34,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "+20% 攻击暴击伤害加成",
+       "affix_type": ""
+      },
+      {
+       "text": "护符生效时伤害提高 18%",
+       "affix_type": ""
+      },
+      {
+       "text": "闪电伤害提高 10%",
+       "affix_type": ""
+      },
+      {
+       "text": "中毒持续时间提高 6%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Emerald"
+    },
+    {
+     "slot": "珠宝 60735",
+     "slot_raw": "珠宝 60735",
+     "base": "翡翠",
+     "base_en": "Emerald",
+     "name": "翡翠",
+     "image_web_path": "/base-images/Jewels_EmeraldJewel.webp",
+     "requirements": "",
+     "rarity": "magic",
+     "item_level": 40,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "+11% 攻击暴击伤害加成",
+       "affix_type": ""
+      },
+      {
+       "text": "闪避值提高 19%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Emerald"
+    },
+    {
+     "slot": "珠宝 61834",
+     "slot_raw": "珠宝 61834",
+     "base": "翡翠",
+     "base_en": "Emerald",
+     "name": "Damnation Splinter",
+     "image_web_path": "/base-images/Jewels_EmeraldJewel.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 24,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "异常状态门槛提高 20%",
+       "affix_type": ""
+      },
+      {
+       "text": "对稀有和传奇敌人的伤害提高 17%",
+       "affix_type": ""
+      },
+      {
+       "text": "有 15% 几率分叉出额外投射物",
+       "affix_type": ""
+      },
+      {
+       "text": "hazard_damage_+%：16",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Emerald"
+    }
+   ],
+   "steps": [
+    {
+     "name": "Campaign",
+     "groups": [
+      [
+       {
+        "name": "投身裂隙",
+        "name_en": "Into the Breach",
+        "url": "https://poe2db.tw/cn/Into_the_Breach",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "你 8.5 米范围内每 (1.21—1.4) 秒显现 / 一个夏乌拉之焰；未被拾取的夏乌拉之焰会在 25 秒后消散",
+        "level": 16,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Into_the_Breach.webp",
+        "is_support": false
+       },
+       {
+        "name": "和谐残迹 II",
+        "name_en": "Harmonic Remnants II",
+        "url": "https://poe2db.tw/cn/Harmonic_Remnants_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能产生的残片收集距离延长 60%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Harmonic_Remnants_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "残片效能 III",
+        "name_en": "Remnant Potency III",
+        "url": "https://poe2db.tw/cn/Remnant_Potency_III",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的残片的 / 效果提高 40%；被辅助技能产生的残片的效果在收集的 3 秒后生效",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Remnant_Potency_III.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "剧毒增生",
+        "name_en": "Toxic Growth",
+        "url": "https://poe2db.tw/cn/Toxic_Growth",
+        "requirements": "需求： 等级 (14—90), (28—157) 敏捷",
+        "effect": "引爆时间为 15 秒；发射 4 个芽孢",
+        "level": 15,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Toxic_Growth.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围集中",
+        "name_en": "Concentrated Area",
+        "url": "https://poe2db.tw/cn/Concentrated_Area",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能造成的范围伤害总增 30%；被辅助技能的效果范围总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Concentrated_Area.webp",
+        "is_support": true
+       },
+       {
+        "name": "毒性加剧",
+        "name_en": "Escalating Poison",
+        "url": "https://poe2db.tw/cn/Escalating_Poison",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "目标可以同时被辅助技能造成的 +1 个中毒效果影响；被辅助技能的中毒持续时间总降 20%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Escalating_Poison.webp",
+        "is_support": true
+       },
+       {
+        "name": "致命毒素 II",
+        "name_en": "Deadly Poison II",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 30%；被辅助技能造成的中毒强度总增 100%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "加长引线 I",
+        "name_en": "Long Fuse I",
+        "url": "https://poe2db.tw/cn/Long_Fuse_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的引爆时间提高 50%；被辅助技能的爆炸伤害总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Long_Fuse_I.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "巨狼猛扑",
+        "name_en": "Pounce",
+        "url": "https://poe2db.tw/cn/Pounce",
+        "requirements": "需求： 等级 (6—90), (9—86) 力量, (9—86) 智慧",
+        "effect": "使用时间下限为 0.5 秒；冲击范围为 2 米",
+        "level": 3,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Pounce.webp",
+        "is_support": false
+       }
+      ],
+      [
+       {
+        "name": "藤缠箭",
+        "name_en": "Vine Arrow",
+        "url": "https://poe2db.tw/cn/Vine_Arrow",
+        "requirements": "需求： 等级 (6—90), (14—157) 敏捷",
+        "effect": "植物上限 (1—3) 个；冲击范围为 0.8 米",
+        "level": 13,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vine_Arrow.webp",
+        "is_support": false
+       },
+       {
+        "name": "持续时间延长 I",
+        "name_en": "Prolonged Duration I",
+        "url": "https://poe2db.tw/cn/Prolonged_Duration_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的技能效果持续时间总增 30%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Prolonged_Duration_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "极速腐化 I",
+        "name_en": "Swift Affliction I",
+        "url": "https://poe2db.tw/cn/Swift_Affliction_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的非异常状态的持续伤害总增 30%；被辅助技能造成的伤害性异常状态强度总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Swift_Affliction_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "从容不迫",
+        "name_en": "Deliberation",
+        "url": "https://poe2db.tw/cn/Deliberation",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的伤害总增 20%；使用被辅助技能时 / 移动速度惩罚总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deliberation.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "毒爆箭",
+        "name_en": "Poisonburst Arrow",
+        "url": "https://poe2db.tw/cn/Poisonburst_Arrow",
+        "requirements": "需求： 等级 (1—90), (4—157) 敏捷",
+        "effect": "该技能造成的中毒受到技能效果持续时间词缀影响；无法击中，但使目标中毒时视为击中目标",
+        "level": 14,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Poisonburst_Arrow.webp",
+        "is_support": false
+       },
+       {
+        "name": "迸发之疫",
+        "name_en": "Bursting Plague",
+        "url": "https://poe2db.tw/cn/Bursting_Plague",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的中毒还会每秒对敌人附加相当于伤害的 100% 的瘟疫值，最多为敌人生命上限的 20%；暴击几率 +5%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Bursting_Plague.webp",
+        "is_support": true
+       },
+       {
+        "name": "毒性加剧",
+        "name_en": "Escalating Poison",
+        "url": "https://poe2db.tw/cn/Escalating_Poison",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "目标可以同时被辅助技能造成的 +1 个中毒效果影响；被辅助技能的中毒持续时间总降 20%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Escalating_Poison.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "风舞者",
+        "name_en": "Wind Dancer",
+        "url": "https://poe2db.tw/cn/Wind_Dancer",
+        "requirements": "需求： 等级 (10—90), (21—157) 敏捷",
+        "effect": "上限为 3 层；每 (1.12—1.44) 秒获得一层",
+        "level": 7,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Wind_Dancer.webp",
+        "is_support": false
+       }
+      ],
+      [
+       {
+        "name": "瘟疫使者",
+        "name_en": "Plague Bearer",
+        "url": "https://poe2db.tw/cn/Plague_Bearer",
+        "requirements": "需求： 等级 (10—90), (21—157) 敏捷",
+        "effect": "存储中毒每秒伤害的 6%，上限为 (296—22886) / 造成等同于已存储中毒的不可增幅物理伤害；击中时有 100% 的几率使目标中毒",
+        "level": 14,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Plague_Bearer.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围扩大 I",
+        "name_en": "Magnified Area I",
+        "url": "https://poe2db.tw/cn/Magnified_Area_I",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "混沌专精",
+        "name_en": "Chaos Mastery",
+        "url": "https://poe2db.tw/cn/Chaos_Mastery",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助的混沌技能等级 +1",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Chaos_Mastery.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "荒芜之捷",
+        "name_en": "Herald of Plague",
+        "url": "https://poe2db.tw/cn/Herald_of_Plague",
+        "requirements": "需求： 等级 (26—90), (48—157) 敏捷",
+        "effect": "你击败的敌人身上的每层中毒，都会扩散至 (1.6—1.8) 米范围内的一个敌人；扩散中毒时有 (17—29)% 的几率使敌人缓速",
+        "level": 11,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Herald_of_Plague.webp",
+        "is_support": false
+       }
+      ],
+      [
+       {
+        "name": "诅咒光环",
+        "name_en": "Blasphemy",
+        "url": "https://poe2db.tw/cn/Blasphemy",
+        "requirements": "需求： 等级 (26—90), (48—157) 智慧",
+        "effect": "镶嵌的每个诅咒保留 60 点精魂；镶嵌的诅咒技能以光环形式生效",
+        "level": 10,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blasphemy.webp",
+        "is_support": false
+       },
+       {
+        "name": "绝望",
+        "name_en": "Despair",
+        "url": "https://poe2db.tw/cn/Despair",
+        "requirements": "需求： 等级 (31—90), (57—157) 智慧",
+        "effect": "诅咒在 1.5 秒延迟后生效；诅咒无法对等级高于 (0—47) 的敌人施加",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Despair.webp",
+        "is_support": false
+       }
+      ],
+      [
+       {
+        "name": "瓦斯之箭",
+        "name_en": "Gas Arrow",
+        "url": "https://poe2db.tw/cn/Gas_Arrow",
+        "requirements": "需求： 等级 (22—90), (41—157) 敏捷",
+        "effect": "冲击范围为 1.8 米；对云雾内的目标施加腐化中毒时视作击中了目标",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Gas_Arrow.webp",
+        "is_support": false
+       },
+       {
+        "name": "致命毒素 I",
+        "name_en": "Deadly Poison I",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_I",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 25%；被辅助技能造成的中毒强度总增 75%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "持久地面 I",
+        "name_en": "Persistent Ground I",
+        "url": "https://poe2db.tw/cn/Persistent_Ground_I",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的地面效果持续时间延长 50%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Persistent_Ground_I.webp",
+        "is_support": true
+       },
+       {
+        "name": "侵蚀地面",
+        "name_en": "Encroaching Ground",
+        "url": "https://poe2db.tw/cn/Encroaching_Ground",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能生成的地面效果每秒范围总增 10%，上限为 50%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Encroaching_Ground.webp",
+        "is_support": true
+       }
+      ]
+     ]
+    }
+   ],
+   "step": 0,
+   "tree": {
+    "class_start": "44683",
+    "ascendancy": "夏乌拉追随者",
+    "ascendancy_start": "74",
+    "passives": [
+     "10364",
+     "42857",
+     "7576",
+     "33866",
+     "49220",
+     "14725",
+     "34233",
+     "32545",
+     "61196",
+     "56045",
+     "24647",
+     "43691",
+     "21746",
+     "46782",
+     "53698",
+     "20916",
+     "32701",
+     "29517",
+     "65009",
+     "60505",
+     "28050",
+     "63888",
+     "35901",
+     "6951",
+     "23608",
+     "61741",
+     "24401",
+     "63759",
+     "61356",
+     "12498",
+     "30341",
+     "11604",
+     "17088",
+     "42750",
+     "37691",
+     "56453",
+     "50635",
+     "25971",
+     "38676",
+     "27910",
+     "53938",
+     "36931",
+     "58329",
+     "31950",
+     "8569",
+     "47177",
+     "11672",
+     "40783",
+     "63009",
+     "37593",
+     "57710",
+     "8616",
+     "46819",
+     "13909",
+     "31037",
+     "34866",
+     "40985",
+     "46034",
+     "41029",
+     "25557",
+     "4059",
+     "18744",
+     "60324",
+     "1506",
+     "60974",
+     "42339",
+     "9050",
+     "24958",
+     "41877",
+     "33463",
+     "58593",
+     "26556",
+     "59657",
+     "18314",
+     "60239",
+     "49356",
+     "42078",
+     "15343",
+     "15775",
+     "30808",
+     "14267",
+     "28976",
+     "29458",
+     "53595",
+     "1723",
+     "2134",
+     "38628",
+     "9703",
+     "6030",
+     "15986",
+     "45304",
+     "64325",
+     "61119",
+     "63431",
+     "12078",
+     "53771",
+     "52361",
+     "26107",
+     "15438",
+     "35644",
+     "45193",
+     "4083",
+     "43677"
+    ],
+    "ascendancy_passives": [
+     "1347",
+     "50098",
+     "11771",
+     "52395"
+    ],
+    "class": "行者"
+   },
+   "sets": {
+    "46782": 1,
+    "53698": 1,
+    "20916": 1,
+    "6951": 1,
+    "23608": 1,
+    "61741": 1,
+    "24401": 1,
+    "63759": 1,
+    "61356": 1,
+    "12498": 1,
+    "30341": 1,
+    "37691": 1,
+    "56453": 1,
+    "38676": 1,
+    "27910": 1,
+    "53938": 1,
+    "36931": 1,
+    "58329": 2,
+    "31950": 2,
+    "8569": 2,
+    "47177": 2,
+    "11672": 2,
+    "40783": 2,
+    "63009": 2,
+    "37593": 2,
+    "57710": 2,
+    "8616": 2,
+    "46819": 2,
+    "13909": 2,
+    "31037": 2,
+    "34866": 2,
+    "40985": 2,
+    "46034": 2,
+    "41029": 2,
+    "25557": 2,
+    "4059": 2,
+    "18744": 2,
+    "60324": 2,
+    "1506": 2,
+    "60974": 2,
+    "42339": 2,
+    "9703": 1,
+    "6030": 1,
+    "15986": 1,
+    "35644": 1,
+    "45193": 1,
+    "4083": 1,
+    "43677": 1
+   },
+   "attributes": {
+    "2408": 1,
+    "4059": 0,
+    "8569": 0,
+    "8616": 0,
+    "11604": 1,
+    "11672": 0,
+    "12890": 1,
+    "14267": 0,
+    "15775": 1,
+    "17088": 2,
+    "21746": 2,
+    "24647": 0,
+    "24958": 2,
+    "25557": 0,
+    "28050": 0,
+    "29517": 0,
+    "30808": 1,
+    "31950": 0,
+    "32701": 2,
+    "33463": 0,
+    "35901": 1,
+    "40783": 0,
+    "41029": 0,
+    "41877": 2,
+    "42118": 1,
+    "43691": 2,
+    "46034": 0,
+    "46819": 1,
+    "47177": 0,
+    "56045": 1,
+    "57710": 1,
+    "58329": 0,
+    "60505": 1,
+    "61196": 1,
+    "63888": 0,
+    "65009": 1
+   },
+   "missing": []
+  },
+  {
+   "title": "Mapping",
+   "level": 79,
+   "class_name": "行者",
+   "ascendancy_name": "夏乌拉追随者",
+   "items": [
+    {
+     "slot": "头盔",
+     "slot_raw": "Helm",
+     "base": "法术冠冕",
+     "base_en": "Sorcerous Tiara",
+     "name": "Armageddon Horn",
+     "image_web_path": "/base-images/Armours_Helmets_Basetypes_HelmetInt04.webp",
+     "requirements": "需求： 等级 70, 99 智慧",
+     "rarity": "rare",
+     "item_level": 81,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "火焰抗性 +23%",
+       "affix_type": "后缀",
+       "tier": 5,
+       "minLevel": 36,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +32%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +165",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 65,
+       "source": "基础"
+      },
+      {
+       "text": "+31 能量护盾",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "能量护盾提高 96%",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 65,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "残片效果提高 15%"
+     ],
+     "special": [
+      "工艺 · 执政官持续时间提高 37%"
+     ],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Sorcerous_Tiara"
+    },
+    {
+     "slot": "胸甲",
+     "slot_raw": "BodyArmour",
+     "base": "海盗外套",
+     "base_en": "Corsair Coat",
+     "name": "Beast Veil",
+     "image_web_path": "/base-images/Armours_BodyArmours_Basetypes_BodyDex10.webp",
+     "requirements": "需求： 等级 80, 121 敏捷",
+     "rarity": "rare",
+     "item_level": 80,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "移动速度提高 5%"
+     ],
+     "explicits": [
+      {
+       "text": "+11 敏捷",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 11,
+       "source": "基础"
+      },
+      {
+       "text": "火焰抗性 +12%",
+       "affix_type": "后缀",
+       "tier": 7,
+       "minLevel": 12,
+       "source": "基础"
+      },
+      {
+       "text": "+189 闪避值",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "闪避值提高 72%",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "+39 精魂",
+       "affix_type": "前缀",
+       "tier": 6,
+       "minLevel": 33,
+       "source": "基础"
+      },
+      {
+       "text": "获得闪避值 13% 的偏斜值",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [
+      "火焰抗性 +18%",
+      "自身受到的诅咒效果变化 -50%"
+     ],
+     "special": [],
+     "sockets": 2,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Corsair_Coat"
+    },
+    {
+     "slot": "项链",
+     "slot_raw": "Amulet",
+     "base": "血岩项链",
+     "base_en": "Bloodstone Amulet",
+     "name": "Blight Braid",
+     "image_web_path": "/base-images/Amulets_Basetypes_BloodstoneAmulet.webp",
+     "requirements": "需求： 等级 18",
+     "rarity": "rare",
+     "item_level": 65,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "生命上限 +40"
+     ],
+     "explicits": [
+      {
+       "text": "+22 力量",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 44,
+       "source": "基础"
+      },
+      {
+       "text": "所有属性 +18",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 55,
+       "source": "基础"
+      },
+      {
+       "text": "闪避值提高 28%",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 46,
+       "source": "基础"
+      },
+      {
+       "text": "+42 精魂",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 33,
+       "source": "基础"
+      },
+      {
+       "text": "残片效果提高 11%",
+       "affix_type": "前缀",
+       "source": "深渊"
+      }
+     ],
+     "runes": [],
+     "special": [
+      "工艺 · 物品稀有度提高 17%",
+      "附魔 · 分配天赋：灌注之刃"
+     ],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Bloodstone_Amulet"
+    },
+    {
+     "slot": "主手",
+     "slot_raw": "Weapon",
+     "base": "毁灭者之弓",
+     "base_en": "Obliterator Bow",
+     "name": "Sorrow Rain",
+     "image_web_path": "/base-images/Weapons_TwoHandWeapons_Bows_Basetypes_Bow09.webp",
+     "requirements": "需求： 等级 78, 163 敏捷",
+     "rarity": "rare",
+     "item_level": 79,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "投射物攻击范围变化 -50%"
+     ],
+     "explicits": [
+      {
+       "text": "物理伤害提高 140%",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "附加 25 至 36 物理伤害",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 65,
+       "source": "基础"
+      },
+      {
+       "text": "弓攻击有 100% 几率额外发射 1 枚投射物",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [
+      "额外发射 1 支箭矢",
+      "额外中毒层数 +1",
+      "中毒伤害加速 -10%"
+     ],
+     "special": [
+      "工艺 · 击杀时有 25% 几率获得猛攻"
+     ],
+     "sockets": 2,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Obliterator_Bow"
+    },
+    {
+     "slot": "主手 II",
+     "slot_raw": "Weapon2",
+     "base": "血亲魔符",
+     "base_en": "Familial Talisman",
+     "name": "西赛格之爪",
+     "image_web_path": "/unique-images/Hyssegs_Claw.webp",
+     "requirements": "需求： 等级 16, 21 力量, 16 智慧",
+     "rarity": "unique",
+     "item_level": 75,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "召唤生物伤害提高 42%"
+     ],
+     "explicits": [
+      {
+       "text": "物理伤害提高 91%",
+       "affix_type": ""
+      },
+      {
+       "text": "移动速度提高 5%",
+       "affix_type": ""
+      },
+      {
+       "text": "+14 力量",
+       "affix_type": ""
+      },
+      {
+       "text": "+13 智慧",
+       "affix_type": ""
+      },
+      {
+       "text": "每个活跃召唤生物使伤害提高 6%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "物理伤害提高 (70—100)%",
+      "移动速度提高 5%",
+      "+(8—15) 力量",
+      "+(8—15) 智慧",
+      "每个召唤生物使伤害提高 (5—8)%"
+     ],
+     "url": "https://poe2db.tw/cn/Hyssegs_Claw"
+    },
+    {
+     "slot": "副手",
+     "slot_raw": "Offhand",
+     "base": "精工箭袋",
+     "base_en": "Primed Quiver",
+     "name": "Spirit Bolt",
+     "image_web_path": "/base-images/Quivers_Basetypes_QuiverPrimed.webp",
+     "requirements": "需求： 等级 51",
+     "rarity": "rare",
+     "item_level": 75,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "攻击速度提高 10%"
+     ],
+     "explicits": [
+      {
+       "text": "+30 敏捷",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 66,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 8 至 17 物理伤害",
+       "affix_type": "前缀",
+       "tier": 4,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 23 至 34 冰冷伤害",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "攻击附加 1 至 44 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "击败敌人时回复 50 生命",
+       "affix_type": "后缀"
+      },
+      {
+       "text": "移动时投射物攻击有 8% 几率额外发射 2 枚投射物",
+       "affix_type": "后缀",
+       "source": "深渊"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Primed_Quiver"
+    },
+    {
+     "slot": "鞋子",
+     "slot_raw": "Boots",
+     "base": "魅力便鞋",
+     "base_en": "Charmed Shoes",
+     "name": "Doom Track",
+     "image_web_path": "/base-images/Armours_Boots_Basetypes_BootsDexInt02.webp",
+     "requirements": "需求： 等级 70, 51 敏捷, 51 智慧",
+     "rarity": "rare",
+     "item_level": 80,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "+69 闪避值 / +25 能量护盾",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "闪避值和能量护盾提高 98%",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "移动速度提高 30%",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 65,
+       "source": "基础"
+      },
+      {
+       "text": "物品稀有度提高 18%",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 40,
+       "source": "基础"
+      },
+      {
+       "text": "获得闪避值 18% 的偏斜值",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [
+      "移动速度提高 5%"
+     ],
+     "special": [
+      "工艺 · +15 精魂"
+     ],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Charmed_Shoes"
+    },
+    {
+     "slot": "手套",
+     "slot_raw": "Gloves",
+     "base": "薄纱裹手",
+     "base_en": "Gauze Wraps",
+     "name": "毒疫之指",
+     "image_web_path": "/unique-images/Plaguefinger.webp",
+     "requirements": "需求： 等级 4, 6 敏捷, 6 智慧",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "闪避值和能量护盾提高 50%",
+       "affix_type": ""
+      },
+      {
+       "text": "攻击速度提高 6%",
+       "affix_type": ""
+      },
+      {
+       "text": "所有伤害均可造成中毒",
+       "affix_type": ""
+      },
+      {
+       "text": "击中时有 30% 几率中毒",
+       "affix_type": ""
+      },
+      {
+       "text": "不能造成元素异常",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "闪避与能量护盾提高 (30—50)%",
+      "攻击速度提高 (4—6)%",
+      "无法施加元素异常状态",
+      "击中造成的所有伤害作用于中毒强度",
+      "击中时有 (20—30)% 的几率使目标中毒"
+     ],
+     "url": "https://poe2db.tw/cn/Plaguefinger"
+    },
+    {
+     "slot": "戒指 I",
+     "slot_raw": "Ring",
+     "base": "红玉戒指",
+     "base_en": "Ruby Ring",
+     "name": "Soul Grip",
+     "image_web_path": "/base-images/Rings_Basetypes_RubyRing.webp",
+     "requirements": "需求： 等级 8",
+     "rarity": "rare",
+     "item_level": 80,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "火焰抗性 +23%"
+     ],
+     "explicits": [
+      {
+       "text": "火焰抗性 +36%",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 71,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +26%",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 50,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 11 至 21 物理伤害",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 65,
+       "source": "基础"
+      },
+      {
+       "text": "残片效果提高 10%",
+       "affix_type": "前缀",
+       "source": "深渊"
+      },
+      {
+       "text": "攻击附加 4 至 71 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 75,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ruby_Ring"
+    },
+    {
+     "slot": "戒指 II",
+     "slot_raw": "Ring2",
+     "base": "蓝玉戒指",
+     "base_en": "Sapphire Ring",
+     "name": "Viper Turn",
+     "image_web_path": "/base-images/Rings_Basetypes_SapphireRing.webp",
+     "requirements": "需求： 等级 12",
+     "rarity": "rare",
+     "item_level": 81,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "冰霜抗性 +30%"
+     ],
+     "explicits": [
+      {
+       "text": "+31 智慧",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 74,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +38%",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 71,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +86",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 38,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 16 至 29 物理伤害",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 75,
+       "source": "基础"
+      },
+      {
+       "text": "残片效果提高 15%",
+       "affix_type": "前缀",
+       "source": "深渊"
+      }
+     ],
+     "runes": [],
+     "special": [
+      "工艺 · 攻击速度提高 9%"
+     ],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Sapphire_Ring"
+    },
+    {
+     "slot": "腰带",
+     "slot_raw": "Belt",
+     "base": "加长腰带",
+     "base_en": "Long Belt",
+     "name": "Plague Strap",
+     "image_web_path": "/base-images/Belts_Basetypes_Belt04.webp",
+     "requirements": "需求： 等级 20",
+     "rarity": "rare",
+     "item_level": 80,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "护符持续时间提高 18%",
+      "护符槽位 2"
+     ],
+     "explicits": [
+      {
+       "text": "冰霜抗性 +33%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +39%",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 71,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +147",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 60,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Long_Belt"
+    },
+    {
+     "slot": "药剂 I",
+     "slot_raw": "Flask1",
+     "base": "非凡生命药剂",
+     "base_en": "Transcendent Life Flask",
+     "name": "非凡生命药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskLife08.webp",
+     "requirements": "需求： 等级 50",
+     "rarity": "magic",
+     "item_level": 59,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "充能消耗变化 -24%",
+       "affix_type": ""
+      },
+      {
+       "text": "药剂立即回复 / 回复量提高 -50%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Transcendent_Life_Flask"
+    },
+    {
+     "slot": "药剂 II",
+     "slot_raw": "Flask2",
+     "base": "终极魔力药剂",
+     "base_en": "Ultimate Mana Flask",
+     "name": "终极魔力药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskMana09.webp",
+     "requirements": "需求： 等级 60",
+     "rarity": "magic",
+     "item_level": 69,
+     "quality": 5,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "充能消耗变化 -26%",
+       "affix_type": ""
+      },
+      {
+       "text": "低魔力时药剂回复量提高 64%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ultimate_Mana_Flask"
+    },
+    {
+     "slot": "护符 I",
+     "slot_raw": "Charm1",
+     "base": "融冰咒符",
+     "base_en": "Thawing Charm",
+     "name": "新生希望",
+     "image_web_path": "/unique-images/Nascent_Hope.webp",
+     "requirements": "需求： 等级 12",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "受到冻结影响时使用"
+     ],
+     "explicits": [
+      {
+       "text": "使用时开始充能能量护盾",
+       "affix_type": ""
+      },
+      {
+       "text": "击杀时有 25% 几率获得充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "击败敌人时有 (20—25)% 的几率获得一个能量球",
+      "使用时开始能量护盾充能"
+     ],
+     "url": "https://poe2db.tw/cn/Nascent_Hope"
+    },
+    {
+     "slot": "护符 II",
+     "slot_raw": "Charm2",
+     "base": "红玉咒符",
+     "base_en": "Ruby Charm",
+     "name": "努葛玛呼的亲选",
+     "image_web_path": "/unique-images/Ngamahus_Chosen.webp",
+     "requirements": "需求： 等级 5",
+     "rarity": "unique",
+     "item_level": 78,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "受到火焰伤害时使用"
+     ],
+     "explicits": [
+      {
+       "text": "使用时获得怒火直至上限",
+       "affix_type": ""
+      },
+      {
+       "text": "充能上限提高 35%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "能量球上限提高 (30—40)%",
+      "使用时获得达到上限的怒火"
+     ],
+     "url": "https://poe2db.tw/cn/Ngamahus_Chosen"
+    },
+    {
+     "slot": "护符 III",
+     "slot_raw": "Charm3",
+     "base": "黄金咒符",
+     "base_en": "Golden Charm",
+     "name": "黄金咒符",
+     "image_web_path": "/base-images/Charms_Basetypes_GoldenCharm.webp",
+     "requirements": "需求： 等级 50",
+     "rarity": "magic",
+     "item_level": 70,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "击杀稀有或传奇敌人时使用"
+     ],
+     "explicits": [
+      {
+       "text": "击杀时有 29% 几率获得充能",
+       "affix_type": ""
+      },
+      {
+       "text": "使用护符时回复 11 生命",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Golden_Charm"
+    },
+    {
+     "slot": "珠宝 32763",
+     "slot_raw": "珠宝 32763",
+     "base": "翡翠",
+     "base_en": "Emerald",
+     "name": "Dusk Splinter",
+     "image_web_path": "/base-images/Jewels_EmeraldJewel.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 34,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "+20% 攻击暴击伤害加成",
+       "affix_type": ""
+      },
+      {
+       "text": "护符生效时伤害提高 18%",
+       "affix_type": ""
+      },
+      {
+       "text": "闪电伤害提高 10%",
+       "affix_type": ""
+      },
+      {
+       "text": "中毒持续时间提高 6%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Emerald"
+    },
+    {
+     "slot": "珠宝 60735",
+     "slot_raw": "珠宝 60735",
+     "base": "翡翠",
+     "base_en": "Emerald",
+     "name": "翡翠",
+     "image_web_path": "/base-images/Jewels_EmeraldJewel.webp",
+     "requirements": "",
+     "rarity": "magic",
+     "item_level": 40,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "+11% 攻击暴击伤害加成",
+       "affix_type": ""
+      },
+      {
+       "text": "闪避值提高 19%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Emerald"
+    },
+    {
+     "slot": "珠宝 61834",
+     "slot_raw": "珠宝 61834",
+     "base": "翡翠",
+     "base_en": "Emerald",
+     "name": "Damnation Splinter",
+     "image_web_path": "/base-images/Jewels_EmeraldJewel.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 24,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "异常状态门槛提高 20%",
+       "affix_type": ""
+      },
+      {
+       "text": "对稀有和传奇敌人的伤害提高 17%",
+       "affix_type": ""
+      },
+      {
+       "text": "有 15% 几率分叉出额外投射物",
+       "affix_type": ""
+      },
+      {
+       "text": "hazard_damage_+%：16",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Emerald"
+    }
+   ],
+   "steps": [
+    {
+     "name": "Mapping",
+     "groups": [
+      [
+       {
+        "name": "夏乌拉执政官",
+        "name_en": "Archon of Chayula",
+        "url": "https://poe2db.tw/cn/Archon_of_Chayula",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "需要 100 点荣耀才能使用；造成混沌击中或施加混沌持续伤害减益时，该技能产生等同于怪物威力值 100% 的荣耀",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Archon_of_Chayula.webp",
+        "is_support": false
+       },
+       {
+        "name": "持续时间延长 II",
+        "name_en": "Prolonged Duration II",
+        "url": "https://poe2db.tw/cn/Prolonged_Duration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的技能效果持续时间总增 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Prolonged_Duration_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "凋零之触",
+        "name_en": "Withering Touch",
+        "url": "https://poe2db.tw/cn/Withering_Touch",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "死亡凋零持续 4 秒；被辅助技能击中时， / 每对敌人造成 0.57142857142857% 异常状态阈值的 / 混沌伤害有 1% 几率施加死亡凋零",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Withering_Touch.webp",
+        "is_support": true
+       },
+       {
+        "name": "腐蚀",
+        "name_en": "Corrosion",
+        "url": "https://poe2db.tw/cn/Corrosion",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能施加的中毒还会粉碎 / 相当于造成中毒伤害 30% 的粉碎护甲",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Corrosion.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "投身裂隙",
+        "name_en": "Into the Breach",
+        "url": "https://poe2db.tw/cn/Into_the_Breach",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "你 8.5 米范围内每 (1.21—1.4) 秒显现 / 一个夏乌拉之焰；未被拾取的夏乌拉之焰会在 25 秒后消散",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Into_the_Breach.webp",
+        "is_support": false
+       },
+       {
+        "name": "和谐残迹 II",
+        "name_en": "Harmonic Remnants II",
+        "url": "https://poe2db.tw/cn/Harmonic_Remnants_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能产生的残片收集距离延长 60%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Harmonic_Remnants_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "残片效能 III",
+        "name_en": "Remnant Potency III",
+        "url": "https://poe2db.tw/cn/Remnant_Potency_III",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的残片的 / 效果提高 40%；被辅助技能产生的残片的效果在收集的 3 秒后生效",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Remnant_Potency_III.webp",
+        "is_support": true
+       },
+       {
+        "name": "卡哈塔的复苏",
+        "name_en": "Khatal's Rejuvenation",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "毒爆箭",
+        "name_en": "Poisonburst Arrow",
+        "url": "https://poe2db.tw/cn/Poisonburst_Arrow",
+        "requirements": "需求： 等级 (1—90), (4—157) 敏捷",
+        "effect": "该技能造成的中毒受到技能效果持续时间词缀影响；无法击中，但使目标中毒时视为击中目标",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Poisonburst_Arrow.webp",
+        "is_support": false
+       },
+       {
+        "name": "迸发之疫",
+        "name_en": "Bursting Plague",
+        "url": "https://poe2db.tw/cn/Bursting_Plague",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的中毒还会每秒对敌人附加相当于伤害的 100% 的瘟疫值，最多为敌人生命上限的 20%；暴击几率 +5%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Bursting_Plague.webp",
+        "is_support": true
+       },
+       {
+        "name": "毒性加剧",
+        "name_en": "Escalating Poison",
+        "url": "https://poe2db.tw/cn/Escalating_Poison",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "目标可以同时被辅助技能造成的 +1 个中毒效果影响；被辅助技能的中毒持续时间总降 20%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Escalating_Poison.webp",
+        "is_support": true
+       },
+       {
+        "name": "致命毒素 II",
+        "name_en": "Deadly Poison II",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 30%；被辅助技能造成的中毒强度总增 100%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "分叉",
+        "name_en": "Fork",
+        "url": "https://poe2db.tw/cn/Fork",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的投射物会在击中后分叉；被辅助技能具有分叉的投射物 / 造成伤害总降 30%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Fork.webp",
+        "is_support": true
+       },
+       {
+        "name": "极速腐化 II",
+        "name_en": "Swift Affliction II",
+        "url": "https://poe2db.tw/cn/Swift_Affliction_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的非异常状态的持续伤害总增 30%；被辅助技能造成的伤害性异常状态强度总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Swift_Affliction_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "风舞者",
+        "name_en": "Wind Dancer",
+        "url": "https://poe2db.tw/cn/Wind_Dancer",
+        "requirements": "需求： 等级 (10—90), (21—157) 敏捷",
+        "effect": "上限为 3 层；每 (1.12—1.44) 秒获得一层",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Wind_Dancer.webp",
+        "is_support": false
+       },
+       {
+        "name": "狂怒 II",
+        "name_en": "Rage II",
+        "url": "https://poe2db.tw/cn/Rage_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能近战击中时产生 5 怒火",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rage_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "瘫痪",
+        "name_en": "Maim",
+        "url": "https://poe2db.tw/cn/Maim",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助的攻击击中造成瘫痪",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Maim.webp",
+        "is_support": true
+       },
+       {
+        "name": "致盲 II",
+        "name_en": "Blinding Potency",
+        "url": "https://poe2db.tw/cn/Blinding_Potency",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能施加的致盲效果提高 40%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blinding_Potency.webp",
+        "is_support": true
+       },
+       {
+        "name": "生命偷取 III",
+        "name_en": "Life Leech III",
+        "url": "https://poe2db.tw/cn/Life_Leech_III",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的物理攻击伤害的 16% 转化为生命偷取；被辅助技能的生命偷取在满血时不会被移除",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Life_Leech_III.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "荒芜之捷",
+        "name_en": "Herald of Plague",
+        "url": "https://poe2db.tw/cn/Herald_of_Plague",
+        "requirements": "需求： 等级 (26—90), (48—157) 敏捷",
+        "effect": "你击败的敌人身上的每层中毒，都会扩散至 (1.6—1.8) 米范围内的一个敌人；扩散中毒时有 (17—29)% 的几率使敌人缓速",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Herald_of_Plague.webp",
+        "is_support": false
+       },
+       {
+        "name": "混沌专精",
+        "name_en": "Chaos Mastery",
+        "url": "https://poe2db.tw/cn/Chaos_Mastery",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助的混沌技能等级 +1",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Chaos_Mastery.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "瘟疫使者",
+        "name_en": "Plague Bearer",
+        "url": "https://poe2db.tw/cn/Plague_Bearer",
+        "requirements": "需求： 等级 (10—90), (21—157) 敏捷",
+        "effect": "存储中毒每秒伤害的 6%，上限为 (296—22886) / 造成等同于已存储中毒的不可增幅物理伤害；击中时有 100% 的几率使目标中毒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Plague_Bearer.webp",
+        "is_support": false
+       },
+       {
+        "name": "混沌专精",
+        "name_en": "Chaos Mastery",
+        "url": "https://poe2db.tw/cn/Chaos_Mastery",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助的混沌技能等级 +1",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Chaos_Mastery.webp",
+        "is_support": true
+       },
+       {
+        "name": "星界投射",
+        "name_en": "Astral Projection",
+        "url": "https://poe2db.tw/cn/Astral_Projection",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能不在周身施放，改为在目标位置施放",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Astral_Projection.webp",
+        "is_support": true
+       },
+       {
+        "name": "致命毒素 II",
+        "name_en": "Deadly Poison II",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 30%；被辅助技能造成的中毒强度总增 100%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "开发要害",
+        "name_en": "Exploit Weakness",
+        "url": "https://poe2db.tw/cn/Exploit_Weakness",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能无法粉碎护甲；被辅助技能消耗敌人护甲完全破损时，造成的伤害总增 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Exploit_Weakness.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "诅咒光环",
+        "name_en": "Blasphemy",
+        "url": "https://poe2db.tw/cn/Blasphemy",
+        "requirements": "需求： 等级 (26—90), (48—157) 智慧",
+        "effect": "镶嵌的每个诅咒保留 60 点精魂；镶嵌的诅咒技能以光环形式生效",
+        "level": 10,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blasphemy.webp",
+        "is_support": false
+       },
+       {
+        "name": "绝望",
+        "name_en": "Despair",
+        "url": "https://poe2db.tw/cn/Despair",
+        "requirements": "需求： 等级 (31—90), (57—157) 智慧",
+        "effect": "诅咒在 1.5 秒延迟后生效；诅咒无法对等级高于 (0—47) 的敌人施加",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Despair.webp",
+        "is_support": false
+       }
+      ],
+      [
+       {
+        "name": "幽灵舞步",
+        "name_en": "Ghost Dance",
+        "url": "https://poe2db.tw/cn/Ghost_Dance",
+        "requirements": "需求： 等级 (10—90), (13—86) 敏捷, (13—86) 智慧",
+        "effect": "每 (10.1—11.7) 秒获得一个幽魂缠身；修正冷却回复速度的词缀也作用于 / 获得幽魂缠身的频率",
+        "level": 18,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ghost_Dance.webp",
+        "is_support": false
+       },
+       {
+        "name": "冷却回复 II",
+        "name_en": "Cooldown Recovery II",
+        "url": "https://poe2db.tw/cn/Cooldown_Recovery_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的冷却回复速度提高 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Cooldown_Recovery_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "剧毒增生",
+        "name_en": "Toxic Growth",
+        "url": "https://poe2db.tw/cn/Toxic_Growth",
+        "requirements": "需求： 等级 (14—90), (28—157) 敏捷",
+        "effect": "引爆时间为 15 秒；发射 4 个芽孢",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Toxic_Growth.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围集中",
+        "name_en": "Concentrated Area",
+        "url": "https://poe2db.tw/cn/Concentrated_Area",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能造成的范围伤害总增 30%；被辅助技能的效果范围总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Concentrated_Area.webp",
+        "is_support": true
+       },
+       {
+        "name": "毒性加剧",
+        "name_en": "Escalating Poison",
+        "url": "https://poe2db.tw/cn/Escalating_Poison",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "目标可以同时被辅助技能造成的 +1 个中毒效果影响；被辅助技能的中毒持续时间总降 20%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Escalating_Poison.webp",
+        "is_support": true
+       },
+       {
+        "name": "致命毒素 II",
+        "name_en": "Deadly Poison II",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 30%；被辅助技能造成的中毒强度总增 100%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "加长引线 II",
+        "name_en": "Long Fuse II",
+        "url": "https://poe2db.tw/cn/Long_Fuse_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的引爆时间提高 70%；被辅助技能的爆炸伤害总增 35%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Long_Fuse_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "阿拉卡力的欲望",
+        "name_en": "Arakaali's Lust",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "藤缠箭",
+        "name_en": "Vine Arrow",
+        "url": "https://poe2db.tw/cn/Vine_Arrow",
+        "requirements": "需求： 等级 (6—90), (14—157) 敏捷",
+        "effect": "植物上限 (1—3) 个；冲击范围为 0.8 米",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vine_Arrow.webp",
+        "is_support": false
+       },
+       {
+        "name": "持续时间延长 II",
+        "name_en": "Prolonged Duration II",
+        "url": "https://poe2db.tw/cn/Prolonged_Duration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的技能效果持续时间总增 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Prolonged_Duration_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "从容不迫",
+        "name_en": "Deliberation",
+        "url": "https://poe2db.tw/cn/Deliberation",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的伤害总增 20%；使用被辅助技能时 / 移动速度惩罚总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deliberation.webp",
+        "is_support": true
+       },
+       {
+        "name": "极速腐化 II",
+        "name_en": "Swift Affliction II",
+        "url": "https://poe2db.tw/cn/Swift_Affliction_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的非异常状态的持续伤害总增 30%；被辅助技能造成的伤害性异常状态强度总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Swift_Affliction_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "坚忍 II",
+        "name_en": "Stoicism II",
+        "url": "https://poe2db.tw/cn/Stoicism_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的伤害每秒总增 5% ， / 最高 20% / 若你闪避翻滚或使用旅行技能， / 重置此伤害加成",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Stoicism_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "瓦斯之箭",
+        "name_en": "Gas Arrow",
+        "url": "https://poe2db.tw/cn/Gas_Arrow",
+        "requirements": "需求： 等级 (22—90), (41—157) 敏捷",
+        "effect": "冲击范围为 1.8 米；对云雾内的目标施加腐化中毒时视作击中了目标",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Gas_Arrow.webp",
+        "is_support": false
+       },
+       {
+        "name": "致命毒素 II",
+        "name_en": "Deadly Poison II",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 30%；被辅助技能造成的中毒强度总增 100%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "侵蚀地面",
+        "name_en": "Encroaching Ground",
+        "url": "https://poe2db.tw/cn/Encroaching_Ground",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能生成的地面效果每秒范围总增 10%，上限为 50%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Encroaching_Ground.webp",
+        "is_support": true
+       },
+       {
+        "name": "持久地面 II",
+        "name_en": "Persistent Ground II",
+        "url": "https://poe2db.tw/cn/Persistent_Ground_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能造成的地面效果持续时间延长 50%；被辅助技能产生的地面效果无法被摧毁，只能自然消失",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Persistent_Ground_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "持续时间延长 II",
+        "name_en": "Prolonged Duration II",
+        "url": "https://poe2db.tw/cn/Prolonged_Duration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的技能效果持续时间总增 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Prolonged_Duration_II.webp",
+        "is_support": true
+       }
+      ]
+     ]
+    }
+   ],
+   "step": 0,
+   "tree": {
+    "class_start": "44683",
+    "ascendancy": "夏乌拉追随者",
+    "ascendancy_start": "74",
+    "passives": [
+     "10364",
+     "42857",
+     "7576",
+     "33866",
+     "49220",
+     "21336",
+     "62984",
+     "15975",
+     "48198",
+     "14725",
+     "34233",
+     "32545",
+     "61196",
+     "56045",
+     "24647",
+     "43691",
+     "21746",
+     "46782",
+     "53698",
+     "20916",
+     "32701",
+     "26598",
+     "33366",
+     "10944",
+     "55193",
+     "29517",
+     "65009",
+     "60505",
+     "28050",
+     "63888",
+     "35901",
+     "62464",
+     "17854",
+     "61356",
+     "12498",
+     "30341",
+     "11604",
+     "17088",
+     "42750",
+     "37691",
+     "56453",
+     "50635",
+     "25971",
+     "38676",
+     "27910",
+     "53938",
+     "36931",
+     "62841",
+     "53941",
+     "8569",
+     "47177",
+     "11672",
+     "40783",
+     "63009",
+     "57710",
+     "8616",
+     "46819",
+     "13909",
+     "31037",
+     "34866",
+     "40985",
+     "46034",
+     "41029",
+     "25557",
+     "4059",
+     "18744",
+     "60324",
+     "1506",
+     "60974",
+     "42339",
+     "9050",
+     "24958",
+     "41877",
+     "12078",
+     "53771",
+     "52361",
+     "26107",
+     "15438",
+     "33463",
+     "58593",
+     "26556",
+     "59657",
+     "18314",
+     "60239",
+     "49356",
+     "42078",
+     "15343",
+     "15775",
+     "30808",
+     "14267",
+     "28976",
+     "29458",
+     "53595",
+     "1723",
+     "2134",
+     "9703",
+     "6030",
+     "15986",
+     "38628",
+     "35644",
+     "45193",
+     "4083",
+     "43677",
+     "57821",
+     "26034",
+     "42805",
+     "56838",
+     "34324",
+     "6951",
+     "23608",
+     "24401",
+     "63759",
+     "33989",
+     "61741",
+     "16387",
+     "16705",
+     "42379",
+     "3463",
+     "4328",
+     "39105",
+     "32984",
+     "33387",
+     "33755",
+     "24165",
+     "37593",
+     "62679",
+     "51741",
+     "44628",
+     "20820",
+     "40166",
+     "32399",
+     "22613"
+    ],
+    "ascendancy_passives": [
+     "24475",
+     "59759",
+     "1347",
+     "50098",
+     "11771",
+     "52395"
+    ],
+    "class": "行者"
+   },
+   "sets": {
+    "46782": 1,
+    "53698": 1,
+    "20916": 1,
+    "61356": 1,
+    "12498": 1,
+    "30341": 1,
+    "37691": 1,
+    "56453": 1,
+    "38676": 1,
+    "27910": 1,
+    "53938": 1,
+    "36931": 1,
+    "8569": 2,
+    "47177": 2,
+    "11672": 2,
+    "40783": 2,
+    "63009": 2,
+    "57710": 2,
+    "8616": 2,
+    "46819": 2,
+    "13909": 2,
+    "31037": 2,
+    "34866": 2,
+    "40985": 2,
+    "46034": 2,
+    "41029": 2,
+    "25557": 2,
+    "4059": 2,
+    "18744": 2,
+    "60324": 2,
+    "1506": 2,
+    "60974": 2,
+    "42339": 2,
+    "9703": 1,
+    "6030": 1,
+    "15986": 1,
+    "35644": 1,
+    "45193": 1,
+    "4083": 1,
+    "43677": 1,
+    "61741": 1,
+    "39105": 1,
+    "32984": 1,
+    "33387": 1,
+    "33755": 1,
+    "24165": 2,
+    "37593": 2,
+    "62679": 2
+   },
+   "attributes": {
+    "2408": 1,
+    "4059": 0,
+    "8569": 0,
+    "8616": 0,
+    "11604": 1,
+    "11672": 0,
+    "12890": 1,
+    "14267": 2,
+    "15775": 1,
+    "17088": 2,
+    "21746": 2,
+    "24165": 0,
+    "24647": 0,
+    "24958": 2,
+    "25557": 0,
+    "26598": 1,
+    "28050": 0,
+    "29517": 0,
+    "30808": 1,
+    "31950": 0,
+    "32701": 2,
+    "33463": 2,
+    "35696": 1,
+    "35901": 1,
+    "40783": 0,
+    "41029": 0,
+    "41877": 1,
+    "42118": 1,
+    "43691": 2,
+    "46034": 0,
+    "46819": 1,
+    "47177": 0,
+    "51741": 0,
+    "52395": 0,
+    "56045": 1,
+    "57710": 1,
+    "58329": 0,
+    "60505": 2,
+    "61196": 1,
+    "63888": 0,
+    "65009": 2
+   },
+   "missing": []
+  },
+  {
+   "title": "Min Max",
+   "level": 92,
+   "class_name": "行者",
+   "ascendancy_name": "夏乌拉追随者",
+   "items": [
+    {
+     "slot": "头盔",
+     "slot_raw": "Helm",
+     "base": "先祖冠冕",
+     "base_en": "Ancestral Tiara",
+     "name": "Armageddon Horn",
+     "image_web_path": "/base-images/Armours_Helmets_Basetypes_HelmetInt08.webp",
+     "requirements": "需求： 等级 80, 115 智慧",
+     "rarity": "rare",
+     "item_level": 81,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "闪电抗性 +32%",
+       "affix_type": "后缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "能量护盾提高 96%",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 65,
+       "source": "基础"
+      },
+      {
+       "text": "+73 能量护盾",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "能量护盾提高 42% / 生命上限 +49",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 78,
+       "source": "基础"
+      },
+      {
+       "text": "暴击率提高 34%",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 58,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "残片效果提高 15%",
+      "此物品可灌注"
+     ],
+     "special": [
+      "工艺 · 执政官持续时间提高 37%",
+      "附魔 · 分配天赋：泽洛克之赠"
+     ],
+     "sockets": 2,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ancestral_Tiara"
+    },
+    {
+     "slot": "胸甲",
+     "slot_raw": "BodyArmour",
+     "base": "海盗外套",
+     "base_en": "Corsair Coat",
+     "name": "Beast Veil",
+     "image_web_path": "/base-images/Armours_BodyArmours_Basetypes_BodyDex10.webp",
+     "requirements": "需求： 等级 80, 121 敏捷",
+     "rarity": "rare",
+     "item_level": 80,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "移动速度提高 5%"
+     ],
+     "explicits": [
+      {
+       "text": "+61 精魂",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 78,
+       "source": "基础"
+      },
+      {
+       "text": "+300 闪避值",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 79,
+       "source": "基础"
+      },
+      {
+       "text": "闪避值提高 110%",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 75,
+       "source": "基础"
+      },
+      {
+       "text": "混沌抗性 +23%",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 68,
+       "source": "基础"
+      },
+      {
+       "text": "获得闪避值 23% 的偏斜值",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [
+      "火焰抗性 +18%",
+      "闪电抗性 +18%",
+      "自身受到的诅咒效果变化 -50%"
+     ],
+     "special": [],
+     "sockets": 3,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Corsair_Coat"
+    },
+    {
+     "slot": "项链",
+     "slot_raw": "Amulet",
+     "base": "失神项链",
+     "base_en": "Absent Amulet",
+     "name": "失神项链",
+     "image_web_path": "/base-images/Amulets_Basetypes_AbsentAmulet.webp",
+     "requirements": "需求： 等级 50",
+     "rarity": "rare",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "可用前缀数量 -1",
+      "可用后缀数量 -1"
+     ],
+     "explicits": [
+      {
+       "text": "+50 精魂",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 54,
+       "source": "基础"
+      },
+      {
+       "text": "所有投射物技能等级 +3",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 75,
+       "source": "基础"
+      },
+      {
+       "text": "残片效果提高 15%",
+       "affix_type": "前缀",
+       "source": "深渊"
+      },
+      {
+       "text": "暴击率提高 38%",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 72,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [
+      "附魔 · 分配天赋：统御"
+     ],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Absent_Amulet"
+    },
+    {
+     "slot": "主手",
+     "slot_raw": "Weapon",
+     "base": "毁灭者之弓",
+     "base_en": "Obliterator Bow",
+     "name": "毁灭者之弓",
+     "image_web_path": "/base-images/Weapons_TwoHandWeapons_Bows_Basetypes_Bow09.webp",
+     "requirements": "需求： 等级 78, 163 敏捷",
+     "rarity": "rare",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "投射物攻击范围变化 -50%"
+     ],
+     "explicits": [
+      {
+       "text": "附加 39 至 66 物理伤害",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 75,
+       "source": "基础"
+      },
+      {
+       "text": "物理伤害提高 150%",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "物理伤害提高 55% / +149 命中值",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 65,
+       "source": "基础"
+      },
+      {
+       "text": "+5.0% 暴击率",
+       "affix_type": "后缀"
+      },
+      {
+       "text": "+25% 暴击伤害加成",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 73,
+       "source": "基础"
+      }
+     ],
+     "runes": [
+      "额外中毒层数 +1",
+      "中毒伤害加速 -10%",
+      "额外发射 1 支箭矢"
+     ],
+     "special": [
+      "工艺 · 击杀时有 25% 几率获得猛攻"
+     ],
+     "sockets": 2,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Obliterator_Bow"
+    },
+    {
+     "slot": "主手 II",
+     "slot_raw": "Weapon2",
+     "base": "血亲魔符",
+     "base_en": "Familial Talisman",
+     "name": "西赛格之爪",
+     "image_web_path": "/unique-images/Hyssegs_Claw.webp",
+     "requirements": "需求： 等级 16, 21 力量, 16 智慧",
+     "rarity": "unique",
+     "item_level": 75,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "召唤生物伤害提高 42%"
+     ],
+     "explicits": [
+      {
+       "text": "物理伤害提高 91%",
+       "affix_type": ""
+      },
+      {
+       "text": "移动速度提高 5%",
+       "affix_type": ""
+      },
+      {
+       "text": "+14 力量",
+       "affix_type": ""
+      },
+      {
+       "text": "+13 智慧",
+       "affix_type": ""
+      },
+      {
+       "text": "每个活跃召唤生物使伤害提高 6%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "物理伤害提高 (70—100)%",
+      "移动速度提高 5%",
+      "+(8—15) 力量",
+      "+(8—15) 智慧",
+      "每个召唤生物使伤害提高 (5—8)%"
+     ],
+     "url": "https://poe2db.tw/cn/Hyssegs_Claw"
+    },
+    {
+     "slot": "副手",
+     "slot_raw": "Offhand",
+     "base": "精工箭袋",
+     "base_en": "Primed Quiver",
+     "name": "精工箭袋",
+     "image_web_path": "/base-images/Quivers_Basetypes_QuiverPrimed.webp",
+     "requirements": "需求： 等级 51",
+     "rarity": "rare",
+     "item_level": 100,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "攻击速度提高 10%"
+     ],
+     "explicits": [
+      {
+       "text": "攻击附加 19 至 32 物理伤害",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 75,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 4 至 71 闪电伤害",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "弓技能伤害提高 59%",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "攻击速度提高 16%",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 60,
+       "source": "基础"
+      },
+      {
+       "text": "攻击暴击率提高 38%",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 72,
+       "source": "基础"
+      },
+      {
+       "text": "+39% 攻击暴击伤害加成",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Primed_Quiver"
+    },
+    {
+     "slot": "鞋子",
+     "slot_raw": "Boots",
+     "base": "魅力便鞋",
+     "base_en": "Charmed Shoes",
+     "name": "Doom Track",
+     "image_web_path": "/base-images/Armours_Boots_Basetypes_BootsDexInt02.webp",
+     "requirements": "需求： 等级 70, 51 敏捷, 51 智慧",
+     "rarity": "rare",
+     "item_level": 80,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "+69 闪避值 / +25 能量护盾",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "闪避值和能量护盾提高 98%",
+       "affix_type": "前缀"
+      },
+      {
+       "text": "移动速度提高 30%",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 65,
+       "source": "基础"
+      },
+      {
+       "text": "物品稀有度提高 18%",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 40,
+       "source": "基础"
+      },
+      {
+       "text": "获得闪避值 18% 的偏斜值",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [
+      "移动速度提高 5%"
+     ],
+     "special": [
+      "工艺 · +15 精魂"
+     ],
+     "sockets": 1,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Charmed_Shoes"
+    },
+    {
+     "slot": "手套",
+     "slot_raw": "Gloves",
+     "base": "薄纱裹手",
+     "base_en": "Gauze Wraps",
+     "name": "毒疫之指",
+     "image_web_path": "/unique-images/Plaguefinger.webp",
+     "requirements": "需求： 等级 4, 6 敏捷, 6 智慧",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "闪避值和能量护盾提高 50%",
+       "affix_type": ""
+      },
+      {
+       "text": "攻击速度提高 6%",
+       "affix_type": ""
+      },
+      {
+       "text": "所有伤害均可造成中毒",
+       "affix_type": ""
+      },
+      {
+       "text": "击中时有 30% 几率中毒",
+       "affix_type": ""
+      },
+      {
+       "text": "不能造成元素异常",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "闪避与能量护盾提高 (30—50)%",
+      "攻击速度提高 (4—6)%",
+      "无法施加元素异常状态",
+      "击中造成的所有伤害作用于中毒强度",
+      "击中时有 (20—30)% 的几率使目标中毒"
+     ],
+     "url": "https://poe2db.tw/cn/Plaguefinger"
+    },
+    {
+     "slot": "戒指 I",
+     "slot_raw": "Ring",
+     "base": "红玉戒指",
+     "base_en": "Ruby Ring",
+     "name": "Soul Grip",
+     "image_web_path": "/base-images/Rings_Basetypes_RubyRing.webp",
+     "requirements": "需求： 等级 8",
+     "rarity": "rare",
+     "item_level": 80,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "火焰抗性 +23%"
+     ],
+     "explicits": [
+      {
+       "text": "火焰抗性 +36%",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 71,
+       "source": "基础"
+      },
+      {
+       "text": "冰霜抗性 +26%",
+       "affix_type": "后缀",
+       "tier": 4,
+       "minLevel": 50,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 11 至 21 物理伤害",
+       "affix_type": "前缀",
+       "tier": 2,
+       "minLevel": 65,
+       "source": "基础"
+      },
+      {
+       "text": "残片效果提高 10%",
+       "affix_type": "前缀",
+       "source": "深渊"
+      },
+      {
+       "text": "混沌抗性 +23%",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 68,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 4 至 71 闪电伤害",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 75,
+       "source": "基础"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ruby_Ring"
+    },
+    {
+     "slot": "戒指 II",
+     "slot_raw": "Ring2",
+     "base": "蓝玉戒指",
+     "base_en": "Sapphire Ring",
+     "name": "Viper Turn",
+     "image_web_path": "/base-images/Rings_Basetypes_SapphireRing.webp",
+     "requirements": "需求： 等级 12",
+     "rarity": "rare",
+     "item_level": 81,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "冰霜抗性 +30%"
+     ],
+     "explicits": [
+      {
+       "text": "+31 智慧",
+       "affix_type": "后缀",
+       "tier": 1,
+       "minLevel": 74,
+       "source": "基础"
+      },
+      {
+       "text": "闪电抗性 +38%",
+       "affix_type": "后缀",
+       "tier": 2,
+       "minLevel": 71,
+       "source": "基础"
+      },
+      {
+       "text": "生命上限 +86",
+       "affix_type": "前缀",
+       "tier": 3,
+       "minLevel": 38,
+       "source": "基础"
+      },
+      {
+       "text": "攻击附加 16 至 29 物理伤害",
+       "affix_type": "前缀",
+       "tier": 1,
+       "minLevel": 75,
+       "source": "基础"
+      },
+      {
+       "text": "残片效果提高 15%",
+       "affix_type": "前缀",
+       "source": "深渊"
+      },
+      {
+       "text": "物理攻击伤害魔力偷取（万分比）690",
+       "affix_type": "后缀"
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Sapphire_Ring"
+    },
+    {
+     "slot": "腰带",
+     "slot_raw": "Belt",
+     "base": "万用腰带",
+     "base_en": "Utility Belt",
+     "name": "法师之血",
+     "image_web_path": "/unique-images/Mageblood.webp",
+     "requirements": "需求： 等级 55",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "护符槽位 3",
+      "药剂回复量的 20% 立即回复"
+     ],
+     "explicits": [
+      {
+       "text": "法师遗产 1 · 效果编号 8",
+       "affix_type": ""
+      },
+      {
+       "text": "法师遗产 2 · 效果编号 8",
+       "affix_type": ""
+      },
+      {
+       "text": "法师遗产 3 · 效果编号 7",
+       "affix_type": ""
+      },
+      {
+       "text": "法师遗产 4 · 效果编号 11",
+       "affix_type": ""
+      },
+      {
+       "text": "每个重复的法师遗产使遗产效果提高 50%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "Mage's Legacy 继承",
+      "Mage's Legacy 继承",
+      "Mage's Legacy 继承",
+      "Mage's Legacy 继承",
+      "你每拥有一个重复的法师遗产，所有法师遗产效果提高 (25—50)%"
+     ],
+     "url": "https://poe2db.tw/cn/Mageblood"
+    },
+    {
+     "slot": "药剂 I",
+     "slot_raw": "Flask1",
+     "base": "终极生命药剂",
+     "base_en": "Ultimate Life Flask",
+     "name": "终极生命药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskLife09.webp",
+     "requirements": "需求： 等级 60",
+     "rarity": "magic",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "药剂立即回复 / 回复量提高 -50%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ultimate_Life_Flask"
+    },
+    {
+     "slot": "药剂 II",
+     "slot_raw": "Flask2",
+     "base": "终极魔力药剂",
+     "base_en": "Ultimate Mana Flask",
+     "name": "终极魔力药剂",
+     "image_web_path": "/base-images/Flasks_Basetypes_FlaskMana09.webp",
+     "requirements": "需求： 等级 60",
+     "rarity": "magic",
+     "item_level": 69,
+     "quality": 5,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "充能消耗变化 -26%",
+       "affix_type": ""
+      },
+      {
+       "text": "低魔力时药剂回复量提高 64%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Ultimate_Mana_Flask"
+    },
+    {
+     "slot": "护符 I",
+     "slot_raw": "Charm1",
+     "base": "融冰咒符",
+     "base_en": "Thawing Charm",
+     "name": "新生希望",
+     "image_web_path": "/unique-images/Nascent_Hope.webp",
+     "requirements": "需求： 等级 12",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "受到冻结影响时使用"
+     ],
+     "explicits": [
+      {
+       "text": "使用时开始充能能量护盾",
+       "affix_type": ""
+      },
+      {
+       "text": "击杀时有 25% 几率获得充能",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "击败敌人时有 (20—25)% 的几率获得一个能量球",
+      "使用时开始能量护盾充能"
+     ],
+     "url": "https://poe2db.tw/cn/Nascent_Hope"
+    },
+    {
+     "slot": "护符 II",
+     "slot_raw": "Charm2",
+     "base": "真银咒符",
+     "base_en": "Silver Charm",
+     "name": "落刃时刻",
+     "image_web_path": "/unique-images/The_Fall_of_the_Axe.webp",
+     "requirements": "需求： 等级 10",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "受到减速影响时使用"
+     ],
+     "explicits": [
+      {
+       "text": "生效期间获得猛攻",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "效果期间获得猛攻"
+     ],
+     "url": "https://poe2db.tw/cn/The_Fall_of_the_Axe"
+    },
+    {
+     "slot": "护符 III",
+     "slot_raw": "Charm3",
+     "base": "黄金咒符",
+     "base_en": "Golden Charm",
+     "name": "仪式通道",
+     "image_web_path": "/unique-images/Rite_of_Passage.webp",
+     "requirements": "需求： 等级 50",
+     "rarity": "unique",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [
+      "击杀稀有或传奇敌人时使用"
+     ],
+     "explicits": [
+      {
+       "text": "使用时获得猫灵附身 20 秒",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [
+      "使用时获得随机阿兹莫里之灵附身，持续 (10—20) 秒"
+     ],
+     "url": "https://poe2db.tw/cn/Rite_of_Passage"
+    },
+    {
+     "slot": "珠宝 32763",
+     "slot_raw": "珠宝 32763",
+     "base": "失落的翡翠",
+     "base_en": "Time-Lost Emerald",
+     "name": "Carrion Creed",
+     "image_web_path": "/base-images/Jewels_SpecialEmeraldJewel.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 80,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [
+      "珠宝效果半径参数 1000"
+     ],
+     "explicits": [
+      {
+       "text": "珠宝范围档位 2",
+       "affix_type": ""
+      },
+      {
+       "text": "+10% 攻击暴击伤害加成",
+       "affix_type": ""
+      },
+      {
+       "text": "暴击造成的伤害型异常效果提高 10%",
+       "affix_type": ""
+      },
+      {
+       "text": "攻击暴击率提高 7%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Time-Lost_Emerald"
+    },
+    {
+     "slot": "珠宝 60735",
+     "slot_raw": "珠宝 60735",
+     "base": "翡翠",
+     "base_en": "Emerald",
+     "name": "翡翠",
+     "image_web_path": "/base-images/Jewels_EmeraldJewel.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 100,
+     "quality": 20,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "+20% 攻击暴击伤害加成",
+       "affix_type": ""
+      },
+      {
+       "text": "暴击造成的伤害型异常效果提高 20%",
+       "affix_type": ""
+      },
+      {
+       "text": "攻击暴击率提高 16%",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [
+      "工艺 · 非暗金物品后缀效果提高 60%"
+     ],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Emerald"
+    },
+    {
+     "slot": "珠宝 61834",
+     "slot_raw": "珠宝 61834",
+     "base": "蓝玉",
+     "base_en": "Sapphire",
+     "name": "Honour Joy",
+     "image_web_path": "/base-images/Jewels_SapphireJewel.webp",
+     "requirements": "",
+     "rarity": "rare",
+     "item_level": 79,
+     "quality": 0,
+     "corrupted": false,
+     "implicits": [],
+     "explicits": [
+      {
+       "text": "异常效果提高 12%",
+       "affix_type": ""
+      },
+      {
+       "text": "+20% 暴击伤害加成",
+       "affix_type": ""
+      },
+      {
+       "text": "击杀时获得 2% 最大魔力",
+       "affix_type": ""
+      }
+     ],
+     "runes": [],
+     "special": [
+      "工艺 · 最大能量护盾提高 15%"
+     ],
+     "sockets": 0,
+     "unique_mods": [],
+     "url": "https://poe2db.tw/cn/Sapphire"
+    }
+   ],
+   "steps": [
+    {
+     "name": "Min Max",
+     "groups": [
+      [
+       {
+        "name": "夏乌拉执政官",
+        "name_en": "Archon of Chayula",
+        "url": "https://poe2db.tw/cn/Archon_of_Chayula",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "需要 100 点荣耀才能使用；造成混沌击中或施加混沌持续伤害减益时，该技能产生等同于怪物威力值 100% 的荣耀",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Archon_of_Chayula.webp",
+        "is_support": false
+       },
+       {
+        "name": "持续时间延长 II",
+        "name_en": "Prolonged Duration II",
+        "url": "https://poe2db.tw/cn/Prolonged_Duration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的技能效果持续时间总增 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Prolonged_Duration_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "凋零之触",
+        "name_en": "Withering Touch",
+        "url": "https://poe2db.tw/cn/Withering_Touch",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "死亡凋零持续 4 秒；被辅助技能击中时， / 每对敌人造成 0.57142857142857% 异常状态阈值的 / 混沌伤害有 1% 几率施加死亡凋零",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Withering_Touch.webp",
+        "is_support": true
+       },
+       {
+        "name": "乌尔尼多的拥抱",
+        "name_en": "Uul-Netol's Embrace",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "投身裂隙",
+        "name_en": "Into the Breach",
+        "url": "https://poe2db.tw/cn/Into_the_Breach",
+        "requirements": "需求： 等级 (1—90)",
+        "effect": "你 8.5 米范围内每 (1.21—1.4) 秒显现 / 一个夏乌拉之焰；未被拾取的夏乌拉之焰会在 25 秒后消散",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Into_the_Breach.webp",
+        "is_support": false
+       },
+       {
+        "name": "和谐残迹 II",
+        "name_en": "Harmonic Remnants II",
+        "url": "https://poe2db.tw/cn/Harmonic_Remnants_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能产生的残片收集距离延长 60%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Harmonic_Remnants_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "残片效能 III",
+        "name_en": "Remnant Potency III",
+        "url": "https://poe2db.tw/cn/Remnant_Potency_III",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的残片的 / 效果提高 40%；被辅助技能产生的残片的效果在收集的 3 秒后生效",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Remnant_Potency_III.webp",
+        "is_support": true
+       },
+       {
+        "name": "卡哈塔的复苏",
+        "name_en": "Khatal's Rejuvenation",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "毒爆箭",
+        "name_en": "Poisonburst Arrow",
+        "url": "https://poe2db.tw/cn/Poisonburst_Arrow",
+        "requirements": "需求： 等级 (1—90), (4—157) 敏捷",
+        "effect": "该技能造成的中毒受到技能效果持续时间词缀影响；无法击中，但使目标中毒时视为击中目标",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Poisonburst_Arrow.webp",
+        "is_support": false
+       },
+       {
+        "name": "迸发之疫",
+        "name_en": "Bursting Plague",
+        "url": "https://poe2db.tw/cn/Bursting_Plague",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的中毒还会每秒对敌人附加相当于伤害的 100% 的瘟疫值，最多为敌人生命上限的 20%；暴击几率 +5%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Bursting_Plague.webp",
+        "is_support": true
+       },
+       {
+        "name": "毒性加剧",
+        "name_en": "Escalating Poison",
+        "url": "https://poe2db.tw/cn/Escalating_Poison",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "目标可以同时被辅助技能造成的 +1 个中毒效果影响；被辅助技能的中毒持续时间总降 20%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Escalating_Poison.webp",
+        "is_support": true
+       },
+       {
+        "name": "致命毒素 II",
+        "name_en": "Deadly Poison II",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 30%；被辅助技能造成的中毒强度总增 100%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "分叉",
+        "name_en": "Fork",
+        "url": "https://poe2db.tw/cn/Fork",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的投射物会在击中后分叉；被辅助技能具有分叉的投射物 / 造成伤害总降 30%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Fork.webp",
+        "is_support": true
+       },
+       {
+        "name": "极速腐化 II",
+        "name_en": "Swift Affliction II",
+        "url": "https://poe2db.tw/cn/Swift_Affliction_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的非异常状态的持续伤害总增 30%；被辅助技能造成的伤害性异常状态强度总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Swift_Affliction_II.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "风舞者",
+        "name_en": "Wind Dancer",
+        "url": "https://poe2db.tw/cn/Wind_Dancer",
+        "requirements": "需求： 等级 (10—90), (21—157) 敏捷",
+        "effect": "上限为 3 层；每 (1.12—1.44) 秒获得一层",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Wind_Dancer.webp",
+        "is_support": false
+       },
+       {
+        "name": "狂怒 II",
+        "name_en": "Rage II",
+        "url": "https://poe2db.tw/cn/Rage_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能近战击中时产生 5 怒火",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Rage_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "瘫痪",
+        "name_en": "Maim",
+        "url": "https://poe2db.tw/cn/Maim",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助的攻击击中造成瘫痪",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Maim.webp",
+        "is_support": true
+       },
+       {
+        "name": "致盲 II",
+        "name_en": "Blinding Potency",
+        "url": "https://poe2db.tw/cn/Blinding_Potency",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能施加的致盲效果提高 40%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blinding_Potency.webp",
+        "is_support": true
+       },
+       {
+        "name": "生命偷取 III",
+        "name_en": "Life Leech III",
+        "url": "https://poe2db.tw/cn/Life_Leech_III",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的物理攻击伤害的 16% 转化为生命偷取；被辅助技能的生命偷取在满血时不会被移除",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Life_Leech_III.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "荒芜之捷",
+        "name_en": "Herald of Plague",
+        "url": "https://poe2db.tw/cn/Herald_of_Plague",
+        "requirements": "需求： 等级 (26—90), (48—157) 敏捷",
+        "effect": "你击败的敌人身上的每层中毒，都会扩散至 (1.6—1.8) 米范围内的一个敌人；扩散中毒时有 (17—29)% 的几率使敌人缓速",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Herald_of_Plague.webp",
+        "is_support": false
+       },
+       {
+        "name": "混沌专精",
+        "name_en": "Chaos Mastery",
+        "url": "https://poe2db.tw/cn/Chaos_Mastery",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助的混沌技能等级 +1",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Chaos_Mastery.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "瘟疫使者",
+        "name_en": "Plague Bearer",
+        "url": "https://poe2db.tw/cn/Plague_Bearer",
+        "requirements": "需求： 等级 (10—90), (21—157) 敏捷",
+        "effect": "存储中毒每秒伤害的 6%，上限为 (296—22886) / 造成等同于已存储中毒的不可增幅物理伤害；击中时有 100% 的几率使目标中毒",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Plague_Bearer.webp",
+        "is_support": false
+       },
+       {
+        "name": "星界投射",
+        "name_en": "Astral Projection",
+        "url": "https://poe2db.tw/cn/Astral_Projection",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能不在周身施放，改为在目标位置施放",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Astral_Projection.webp",
+        "is_support": true
+       },
+       {
+        "name": "塔卡提之怒",
+        "name_en": "Tacati's Ire",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       },
+       {
+        "name": "沃拉娜的围城",
+        "name_en": "Vorana's Siege",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       },
+       {
+        "name": "致命毒素 II",
+        "name_en": "Deadly Poison II",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 30%；被辅助技能造成的中毒强度总增 100%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "开发要害",
+        "name_en": "Exploit Weakness",
+        "url": "https://poe2db.tw/cn/Exploit_Weakness",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能无法粉碎护甲；被辅助技能消耗敌人护甲完全破损时，造成的伤害总增 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Exploit_Weakness.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "诅咒光环",
+        "name_en": "Blasphemy",
+        "url": "https://poe2db.tw/cn/Blasphemy",
+        "requirements": "需求： 等级 (26—90), (48—157) 智慧",
+        "effect": "镶嵌的每个诅咒保留 60 点精魂；镶嵌的诅咒技能以光环形式生效",
+        "level": 10,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Blasphemy.webp",
+        "is_support": false
+       },
+       {
+        "name": "绝望",
+        "name_en": "Despair",
+        "url": "https://poe2db.tw/cn/Despair",
+        "requirements": "需求： 等级 (31—90), (57—157) 智慧",
+        "effect": "诅咒在 1.5 秒延迟后生效；诅咒无法对等级高于 (0—47) 的敌人施加",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Despair.webp",
+        "is_support": false
+       }
+      ],
+      [
+       {
+        "name": "幽灵舞步",
+        "name_en": "Ghost Dance",
+        "url": "https://poe2db.tw/cn/Ghost_Dance",
+        "requirements": "需求： 等级 (10—90), (13—86) 敏捷, (13—86) 智慧",
+        "effect": "每 (10.1—11.7) 秒获得一个幽魂缠身；修正冷却回复速度的词缀也作用于 / 获得幽魂缠身的频率",
+        "level": 18,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Ghost_Dance.webp",
+        "is_support": false
+       },
+       {
+        "name": "冷却回复 II",
+        "name_en": "Cooldown Recovery II",
+        "url": "https://poe2db.tw/cn/Cooldown_Recovery_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能的冷却回复速度提高 40%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Cooldown_Recovery_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "她的宣言",
+        "name_en": "Her Declaration",
+        "url": "https://poe2db.tw/cn/Her_Declaration",
+        "requirements": "需求： 等级 65",
+        "effect": "被辅助技能激活时，敌人进入你的在场范围时被威吓 4 秒",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Her_Declaration.webp",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "剧毒增生",
+        "name_en": "Toxic Growth",
+        "url": "https://poe2db.tw/cn/Toxic_Growth",
+        "requirements": "需求： 等级 (14—90), (28—157) 敏捷",
+        "effect": "引爆时间为 15 秒；发射 4 个芽孢",
+        "level": 19,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Toxic_Growth.webp",
+        "is_support": false
+       },
+       {
+        "name": "范围集中",
+        "name_en": "Concentrated Area",
+        "url": "https://poe2db.tw/cn/Concentrated_Area",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能造成的范围伤害总增 30%；被辅助技能的效果范围总降 50%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Concentrated_Area.webp",
+        "is_support": true
+       },
+       {
+        "name": "致命毒素 II",
+        "name_en": "Deadly Poison II",
+        "url": "https://poe2db.tw/cn/Deadly_Poison_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的击中伤害总降 30%；被辅助技能造成的中毒强度总增 100%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deadly_Poison_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "加长引线 II",
+        "name_en": "Long Fuse II",
+        "url": "https://poe2db.tw/cn/Long_Fuse_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的引爆时间提高 70%；被辅助技能的爆炸伤害总增 35%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Long_Fuse_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "阿拉卡力的欲望",
+        "name_en": "Arakaali's Lust",
+        "url": "",
+        "requirements": "",
+        "effect": "",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "",
+        "is_support": true
+       }
+      ],
+      [
+       {
+        "name": "藤缠箭",
+        "name_en": "Vine Arrow",
+        "url": "https://poe2db.tw/cn/Vine_Arrow",
+        "requirements": "需求： 等级 (6—90), (14—157) 敏捷",
+        "effect": "植物上限 (1—3) 个；冲击范围为 0.8 米",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Vine_Arrow.webp",
+        "is_support": false
+       },
+       {
+        "name": "持续时间延长 II",
+        "name_en": "Prolonged Duration II",
+        "url": "https://poe2db.tw/cn/Prolonged_Duration_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的技能效果持续时间总增 35%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Prolonged_Duration_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "从容不迫",
+        "name_en": "Deliberation",
+        "url": "https://poe2db.tw/cn/Deliberation",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的伤害总增 20%；使用被辅助技能时 / 移动速度惩罚总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Deliberation.webp",
+        "is_support": true
+       },
+       {
+        "name": "极速腐化 II",
+        "name_en": "Swift Affliction II",
+        "url": "https://poe2db.tw/cn/Swift_Affliction_II",
+        "requirements": "辅助宝石需求： +5 敏捷",
+        "effect": "被辅助技能造成的非异常状态的持续伤害总增 30%；被辅助技能造成的伤害性异常状态强度总增 30%",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Swift_Affliction_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "范围扩大 II",
+        "name_en": "Magnified Area II",
+        "url": "https://poe2db.tw/cn/Magnified_Area_II",
+        "requirements": "辅助宝石需求： +5 智慧",
+        "effect": "被辅助技能的效果范围提高 45%",
+        "level": 20,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Magnified_Area_II.webp",
+        "is_support": true
+       },
+       {
+        "name": "坚忍 II",
+        "name_en": "Stoicism II",
+        "url": "https://poe2db.tw/cn/Stoicism_II",
+        "requirements": "辅助宝石需求： +5 力量",
+        "effect": "被辅助技能的伤害每秒总增 5% ， / 最高 20% / 若你闪避翻滚或使用旅行技能， / 重置此伤害加成",
+        "level": 1,
+        "quality": 0,
+        "icon_web_path": "/skill-icons/Stoicism_II.webp",
+        "is_support": true
+       }
+      ]
+     ]
+    }
+   ],
+   "step": 0,
+   "tree": {
+    "class_start": "44683",
+    "ascendancy": "夏乌拉追随者",
+    "ascendancy_start": "74",
+    "passives": [
+     "10364",
+     "42857",
+     "7576",
+     "33866",
+     "49220",
+     "21336",
+     "62984",
+     "15975",
+     "48198",
+     "14725",
+     "34233",
+     "32545",
+     "61196",
+     "56045",
+     "24647",
+     "43691",
+     "21746",
+     "46782",
+     "53698",
+     "20916",
+     "32701",
+     "26598",
+     "33366",
+     "10944",
+     "55193",
+     "29517",
+     "65009",
+     "60505",
+     "28050",
+     "63888",
+     "35901",
+     "62464",
+     "17854",
+     "61356",
+     "12498",
+     "30341",
+     "21280",
+     "56325",
+     "48585",
+     "20831",
+     "29843",
+     "35987",
+     "11604",
+     "17088",
+     "62841",
+     "53941",
+     "58329",
+     "31950",
+     "8569",
+     "47177",
+     "11672",
+     "40783",
+     "63009",
+     "37593",
+     "57710",
+     "8616",
+     "46819",
+     "13909",
+     "31037",
+     "34866",
+     "40985",
+     "46034",
+     "41029",
+     "25557",
+     "4059",
+     "18744",
+     "60324",
+     "1506",
+     "60974",
+     "42339",
+     "16387",
+     "24958",
+     "41877",
+     "12078",
+     "53771",
+     "52361",
+     "26107",
+     "15438",
+     "33463",
+     "58593",
+     "26556",
+     "59657",
+     "18314",
+     "60239",
+     "49356",
+     "42078",
+     "51741",
+     "57821",
+     "26034",
+     "42805",
+     "56838",
+     "34324",
+     "15343",
+     "15775",
+     "30808",
+     "14267",
+     "28976",
+     "29458",
+     "53595",
+     "38628",
+     "1723",
+     "2134",
+     "9703",
+     "6030",
+     "15986",
+     "15671",
+     "48773",
+     "44776",
+     "14539",
+     "38728",
+     "51707",
+     "65091",
+     "3209",
+     "59720",
+     "52800",
+     "57615",
+     "32319",
+     "33542",
+     "6951",
+     "23608",
+     "24401",
+     "63759",
+     "33989",
+     "61741",
+     "35644",
+     "45193",
+     "4083",
+     "43677",
+     "45304",
+     "64325",
+     "61119",
+     "63431",
+     "42750",
+     "37691",
+     "56453",
+     "9050",
+     "39569",
+     "3458",
+     "45609",
+     "56776",
+     "722",
+     "29959",
+     "6891",
+     "56265",
+     "16705",
+     "34621",
+     "38541",
+     "61601"
+    ],
+    "ascendancy_passives": [
+     "24475",
+     "59759",
+     "60251",
+     "34567",
+     "1347",
+     "50098",
+     "11771",
+     "52395"
+    ],
+    "class": "行者"
+   },
+   "sets": {
+    "46782": 1,
+    "53698": 1,
+    "20916": 1,
+    "61356": 1,
+    "12498": 1,
+    "30341": 1,
+    "58329": 2,
+    "31950": 2,
+    "8569": 2,
+    "47177": 2,
+    "11672": 2,
+    "40783": 2,
+    "63009": 2,
+    "37593": 2,
+    "57710": 2,
+    "8616": 2,
+    "46819": 2,
+    "13909": 2,
+    "31037": 2,
+    "34866": 2,
+    "40985": 2,
+    "46034": 2,
+    "41029": 2,
+    "25557": 2,
+    "4059": 2,
+    "18744": 2,
+    "60324": 2,
+    "1506": 2,
+    "60974": 2,
+    "42339": 2,
+    "1723": 1,
+    "2134": 1,
+    "9703": 1,
+    "6030": 1,
+    "15986": 1,
+    "61741": 1,
+    "35644": 1,
+    "45193": 1,
+    "4083": 1,
+    "43677": 1,
+    "45304": 1,
+    "64325": 1,
+    "61119": 1,
+    "63431": 1,
+    "42750": 1,
+    "37691": 1,
+    "56453": 1,
+    "9050": 1
+   },
+   "attributes": {
+    "2582": 1,
+    "4059": 0,
+    "8569": 0,
+    "8616": 0,
+    "11604": 1,
+    "11672": 0,
+    "14267": 2,
+    "15775": 1,
+    "17088": 2,
+    "21280": 1,
+    "21746": 2,
+    "24647": 2,
+    "24958": 2,
+    "25557": 0,
+    "26598": 1,
+    "27705": 1,
+    "28050": 0,
+    "29517": 2,
+    "30808": 1,
+    "31950": 0,
+    "32701": 2,
+    "33463": 2,
+    "35901": 1,
+    "40783": 0,
+    "41029": 0,
+    "41877": 1,
+    "43691": 2,
+    "46034": 0,
+    "46819": 1,
+    "47177": 0,
+    "48773": 1,
+    "51741": 1,
+    "52395": 0,
+    "56045": 1,
+    "57710": 1,
+    "57821": 1,
+    "58329": 0,
+    "60505": 2,
+    "61196": 1,
+    "63888": 0,
+    "65009": 2
+   },
+   "missing": []
+  }
+ ]
+}
