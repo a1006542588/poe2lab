@@ -1,0 +1,257 @@
+/* ==================== 独立实时市价（国际服 poe.ninja + 腾讯国服参考与集市直达） ==================== */
+let MARKET_LOADED = false;
+let MARKET_REALM = localStorage.getItem("poe2_market_realm") || "intl"; // intl | cn
+let MARKET_LAST_RES = null;
+
+function initMarketRealmUI() {
+  const isCn = MARKET_REALM === "cn";
+  document.getElementById("mkt-realm-intl")?.classList.toggle("active", !isCn);
+  document.getElementById("mkt-realm-cn")?.classList.toggle("active", isCn);
+  const badge = document.getElementById("mkt-realm-badge");
+  if (badge) {
+    badge.className = "mkt-server-badge " + (isCn ? "cn" : "intl");
+    badge.textContent = isCn
+      ? "当前区服：腾讯国服（流放之路：降临 · 折算参考）"
+      : "当前区服：国际服（实时行情同步）";
+  }
+  const calib = document.getElementById("mkt-cn-calib");
+  if (calib) calib.classList.toggle("show", isCn);
+  const portal = document.getElementById("mkt-trade-portal");
+  if (portal) {
+    portal.href = isCn
+      ? "https://poe.game.qq.com/trade2/search/poe2/"
+      : "https://www.pathofexile.com/trade2/search/poe2/";
+    portal.textContent = isCn ? "腾讯国服官方集市 ↗" : "国际服官方集市 ↗";
+  }
+  const savedDe = localStorage.getItem("poe2_cn_de_rate");
+  const savedMult = localStorage.getItem("poe2_cn_mult");
+  const deInp = document.getElementById("mkt-cn-de");
+  const multInp = document.getElementById("mkt-cn-mult");
+  if (deInp && savedDe) deInp.value = savedDe;
+  if (multInp && savedMult) multInp.value = savedMult;
+}
+
+function setMarketRealm(realm) {
+  MARKET_REALM = realm === "cn" ? "cn" : "intl";
+  localStorage.setItem("poe2_market_realm", MARKET_REALM);
+  initMarketRealmUI();
+  if (MARKET_LAST_RES) renderMarketTable(MARKET_LAST_RES);
+  else runMarketSearch();
+}
+
+function onCnCalibChange() {
+  const deVal = Number(document.getElementById("mkt-cn-de")?.value || 180);
+  const multVal = Number(document.getElementById("mkt-cn-mult")?.value || 1.0);
+  localStorage.setItem("poe2_cn_de_rate", String(deVal));
+  localStorage.setItem("poe2_cn_mult", String(multVal));
+  if (MARKET_LAST_RES) renderMarketTable(MARKET_LAST_RES);
+}
+
+function openTradeSearch(nameCn, nameEn) {
+  const isCn = MARKET_REALM === "cn";
+  const copyTxt = isCn ? (nameCn || nameEn) : (nameEn || nameCn);
+  if (copyTxt && navigator.clipboard) {
+    navigator.clipboard.writeText(copyTxt).catch(() => {});
+  }
+  const url = isCn
+    ? "https://poe.game.qq.com/trade2/search/poe2/"
+    : "https://www.pathofexile.com/trade2/search/poe2/";
+  window.open(url, "_blank", "noopener");
+}
+
+async function ensureMarketLoaded() {
+  initMarketRealmUI();
+  if (MARKET_LOADED) return;
+  MARKET_LOADED = true;
+  await runMarketSearch();
+}
+
+function renderMarketTable(res) {
+  const tbody = document.getElementById("mkt-tbody");
+  const isCn = MARKET_REALM === "cn";
+  const rt = res.rates || {};
+  const intlDE = Number(rt.divine_to_exalted || 150);
+  const intlDC = Number(rt.divine_to_chaos || 60);
+  const cnDE = Math.max(1, Number(document.getElementById("mkt-cn-de")?.value || intlDE));
+  const cnMult = Math.max(0.1, Number(document.getElementById("mkt-cn-mult")?.value || 1.0));
+
+  const rateEl = document.getElementById("mkt-rate-badge");
+  if (rateEl) {
+    if (isCn) {
+      rateEl.textContent = `国服校准：1神圣 ≈ ${cnDE}崇高（倍率 ${cnMult.toFixed(2)}×）`;
+    } else {
+      rateEl.textContent = rt.divine_to_exalted
+        ? `国际服实时：1神圣 ≈ ${rt.divine_to_exalted}崇高 ≈ ${rt.divine_to_chaos}混沌`
+        : "国际服汇率待同步";
+    }
+  }
+  const metaEl = document.getElementById("mkt-meta");
+  const leagueDisp = res.league_cn || res.league || "标准永恒";
+  if (metaEl) {
+    metaEl.textContent = isCn
+      ? `区服：腾讯国服（降临 · 参考换算）｜ 基准赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条`
+      : `区服：国际服（实时行情）｜ 赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条 ｜ 同步：${res.updated_at || "—"}`;
+  }
+  const thD = document.getElementById("mkt-th-d");
+  const thE = document.getElementById("mkt-th-e");
+  if (thD) thD.textContent = isCn ? "参考神圣" : "神圣价";
+  if (thE) thE.textContent = isCn ? "参考崇高" : "崇高价";
+
+  if (!tbody) return;
+  const items = res.items || [];
+  if (!items.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--dim);padding:20px">未检索到匹配的交易品</td></tr>';
+    return;
+  }
+  tbody.innerHTML = items.map(it => {
+    const ch = Number(it.change_7d_pct || 0);
+    const chCls = ch > 0 ? "trend-up" : (ch < 0 ? "trend-down" : "");
+    const chTxt = ch > 0 ? `+${ch.toFixed(1)}%` : `${ch.toFixed(1)}%`;
+    const rawD = Number(it.divine || 0);
+    const dispD = isCn ? rawD * cnMult : rawD;
+    const dispE = isCn ? dispD * cnDE : Number(it.exalted || 0);
+    const dispC = isCn ? dispD * intlDC : Number(it.chaos || 0);
+    const realmTag = isCn
+      ? '<span class="tag-pill" style="border-color:rgba(214,69,80,.42);color:#FFB4BA;white-space:nowrap">腾讯国服·估</span>'
+      : '<span class="tag-pill" style="border-color:rgba(92,199,191,.36);color:var(--gem-teal);white-space:nowrap">国际服·实时</span>';
+    const tradeBtnTxt = isCn ? "复制+国服集市 ↗" : "复制+国际集市 ↗";
+    return `
+      <tr>
+        <td>
+          <div style="font-weight:600;color:var(--text)">${escHtml(it.name_cn || it.name_en)}</div>
+        </td>
+        <td style="white-space:nowrap">${realmTag}</td>
+        <td style="white-space:nowrap"><span class="tag-pill" style="white-space:nowrap">${escHtml(it.category || "")}</span></td>
+        <td class="mono-num" style="color:var(--gold-strong);font-weight:600;white-space:nowrap">${dispD.toFixed(dispD >= 1 ? 2 : 3)} 神圣</td>
+        <td class="mono-num" style="white-space:nowrap">${dispC.toFixed(1)} 混沌</td>
+        <td class="mono-num" style="white-space:nowrap">${dispE.toFixed(1)} 崇高</td>
+        <td class="${chCls}" style="white-space:nowrap">${chTxt}</td>
+        <td style="white-space:nowrap"><button class="btn" style="padding:3px 8px;font-size:11.5px;white-space:nowrap" onclick="openTradeSearch('${escAttr(it.name_cn || "")}','${escAttr(it.name_en || "")}')">${tradeBtnTxt}</button></td>
+      </tr>`;
+  }).join("");
+}
+
+async function runMarketSearch() {
+  initMarketRealmUI();
+  const q = (document.getElementById("mkt-kw")?.value || "").trim();
+  const cat = (document.getElementById("mkt-cat")?.value || "").trim();
+  const tbody = document.getElementById("mkt-tbody");
+  try {
+    const res = await fetch(`/api/market/prices?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&limit=120`).then(r => r.json());
+    MARKET_LAST_RES = res;
+    const catSel = document.getElementById("mkt-cat");
+    if (catSel && catSel.options.length <= 1 && (res.categories || []).length) {
+      res.categories.forEach(c => {
+        const opt = document.createElement("option");
+        opt.value = c; opt.textContent = c;
+        catSel.appendChild(opt);
+      });
+    }
+    const lgSel = document.getElementById("mkt-league-sel");
+    if (lgSel && (res.available_leagues || []).length && lgSel.options.length === 0) {
+      const lgCnMap = res.available_leagues_cn || {};
+      (res.available_leagues || []).forEach(lg => {
+        const opt = document.createElement("option");
+        opt.value = lg; opt.textContent = `国际服：${lgCnMap[lg] || lg}`;
+        if (lg === res.league) opt.selected = true;
+        lgSel.appendChild(opt);
+      });
+    }
+    renderMarketTable(res);
+  } catch (e) {
+    if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="color:var(--danger)">加载市价失败：${escHtml(e.message)}</td></tr>`;
+  }
+}
+
+async function refreshMarketPrices(targetLeague = "") {
+  const btn = document.getElementById("mkt-refresh-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "同步中…"; }
+  try {
+    const resp = await fetch("/api/market/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(targetLeague ? { league: targetLeague } : {}),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "同步失败");
+    await runMarketSearch();
+  } catch (e) {
+    const metaEl = document.getElementById("mkt-meta");
+    if (metaEl) metaEl.textContent = "同步失败：" + e.message;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "同步国际服最新市价"; }
+  }
+}
+
+let WIKI_PAGES = null;
+let WIKI_ACTIVE_SLUG = "";
+async function ensureWikiLoaded() {
+  if (WIKI_PAGES !== null) return;
+  const nav = document.getElementById("wiki-nav-list");
+  try {
+    const res = await fetch("/api/wiki/pages").then(r => r.json());
+    WIKI_PAGES = res.pages || [];
+    renderWikiNav();
+    if (WIKI_PAGES.length) openWikiPage(WIKI_PAGES[0].slug);
+  } catch (e) {
+    if (nav) nav.innerHTML = `<div style="color:var(--danger);font-size:12px">百科加载失败：${escHtml(e.message)}</div>`;
+  }
+}
+
+function renderWikiNav() {
+  const nav = document.getElementById("wiki-nav-list");
+  if (!nav || !WIKI_PAGES) return;
+  nav.innerHTML = WIKI_PAGES.map(p => `
+    <button class="wiki-nav-item ${p.slug === WIKI_ACTIVE_SLUG ? "active" : ""}" onclick="openWikiPage('${escAttr(p.slug)}')">
+      <div style="font-size:13px;font-weight:600;color:var(--text)">${escHtml(p.title || p.slug)}</div>
+      <div style="font-size:11.5px;color:var(--muted);line-height:1.4">${escHtml((p.summary || "").slice(0, 56))}</div>
+    </button>`).join("");
+}
+
+async function openWikiPage(slug) {
+  WIKI_ACTIVE_SLUG = slug;
+  renderWikiNav();
+  const box = document.getElementById("wiki-article-box");
+  if (box) box.innerHTML = '<div style="color:var(--muted);font-size:13px">正在加载章节内容…</div>';
+  try {
+    const res = await fetch(`/api/wiki/page/${encodeURIComponent(slug)}`).then(r => r.json());
+    if (!box) return;
+    const md = res.content || "";
+    box.innerHTML = typeof renderMarkdown === "function" ? renderMarkdown(md) : `<pre style="white-space:pre-wrap">${escHtml(md)}</pre>`;
+    box.scrollTop = 0;
+  } catch (e) {
+    if (box) box.innerHTML = `<div style="color:var(--danger)">加载失败：${escHtml(e.message)}</div>`;
+  }
+}
+
+async function searchWikiPages() {
+  const q = (document.getElementById("wiki-search-inp")?.value || "").trim();
+  if (!q) {
+    if (WIKI_ACTIVE_SLUG) openWikiPage(WIKI_ACTIVE_SLUG);
+    return;
+  }
+  const box = document.getElementById("wiki-article-box");
+  if (box) box.innerHTML = '<div style="color:var(--muted);font-size:13px">正在检索知识库…</div>';
+  try {
+    const res = await fetch(`/api/wiki/search?q=${encodeURIComponent(q)}&top_k=8`).then(r => r.json());
+    const hits = res.results || [];
+    if (!box) return;
+    if (!hits.length) {
+      box.innerHTML = `<div style="color:var(--dim);padding:20px;text-align:center">未在权威百科知识库中找到与「${escHtml(q)}」相关的段落。</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">检索「${escHtml(q)}」命中 ${hits.length} 条权威段落（点击章节标题阅读全文）：</div>
+      ${hits.map(h => `
+        <div style="padding:12px;margin-bottom:10px;border-radius:var(--radius);background:var(--panel);border:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <button class="btn btn-gold-outline" style="padding:2px 8px;font-size:12px" onclick="openWikiPage('${escAttr(h.slug)}')">${escHtml(h.title || h.slug)}</button>
+            <span style="font-size:12px;color:var(--gold-strong);font-weight:600">${escHtml(h.heading || "")}</span>
+          </div>
+          <div style="font-size:12.5px;line-height:1.65">${typeof renderMarkdown === "function" ? renderMarkdown(h.snippet || "") : escHtml(h.snippet || "")}</div>
+        </div>`).join("")}`;
+  } catch (e) {
+    if (box) box.innerHTML = `<div style="color:var(--danger)">搜索失败：${escHtml(e.message)}</div>`;
+  }
+}
+
