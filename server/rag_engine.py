@@ -427,6 +427,13 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
             f"伤害类型：{b.get('damage_type', '')} ｜ 来源：{'、'.join(b.get('creators') or [])}",
             f"防御层：{'；'.join(b.get('defense_layers') or [])}",
         ]
+        if b.get("reference_type"):
+            overview_lines = [
+                f"【{b['season']} {b['reference_type']} · {title}】{b.get('title_en', '')}",
+                "非实测角色；职业热度不代表技能或构筑排名。",
+                f"资料：{(b.get('guide_source') or {}).get('url') or '本地技能与升华数据库'}",
+                f"装备取舍：{b.get('craft_vs_buy_tips', '')}",
+            ]
         if b.get("calc_analysis"):
             overview_lines.append(b["calc_analysis"])
         overview_lines.extend([
@@ -874,7 +881,7 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
         league = snap.get("league") or "Current"
         updated = snap.get("updated_at_iso") or ""
         for it in (snap.get("items") or []):
-            nm = it.get("name") or it.get("name_en") or ""
+            nm = it.get("name_cn") or it.get("name") or it.get("name_en") or ""
             en = it.get("name_en") or ""
             cat = it.get("category") or ""
             chunks.append({
@@ -885,9 +892,9 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
                 "source_ref": f"market/{en or nm}",
                 "tags": f"{nm} {en} {cat} 市价 价格 poe.ninja",
                 "content": (
-                    f"【poe.ninja 实时市价 · {league} ({updated})】{nm} ({en})｜分类：{cat}\n"
-                    f"报价：{it.get('divine_value', 0)} 神圣石(D) ｜ {it.get('exalted_value', 0)} 崇高石(E) ｜ "
-                    f"{it.get('chaos_value', 0)} 混沌石(C) ｜ 7日涨跌：{it.get('change_pct', 0)}%"
+                    f"【poe.ninja 市价快照 · {league} ({updated})】{nm} ({en})｜分类：{cat}\n"
+                    f"报价：{it.get('divine', '暂无')} 神圣石(D) ｜ {it.get('exalted', '暂无')} 崇高石(E) ｜ "
+                    f"{it.get('chaos', '暂无')} 混沌石(C) ｜ 7日涨跌：{it.get('change_7d_pct', '暂无')}%"
                 ),
             })
     except Exception:

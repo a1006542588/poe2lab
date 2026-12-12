@@ -120,7 +120,13 @@ def main():
 
     # 3. 结合天赋树图结构提取每个升华的内部树（起点、大小点、BFS 深度、前置依赖链、边）
     graph = json.loads(GRAPH_JSON.read_text(encoding="utf-8"))
+    records = build_records(graph, asc_entries)
+    write_records(records)
+
+
+def build_records(graph, asc_entries):
     all_nodes = graph.get("nodes", {})
+    variants = {a['name']: a for g in graph['class_groups'] for a in g['ascendancies'] if a.get('overrides')}
 
     # 按升华中文名归组节点
     by_asc: dict[str, list[dict]] = {}
@@ -135,6 +141,11 @@ def main():
     for entry in asc_entries:
         aname = entry["name"]
         anodes = by_asc.get(aname, [])
+        if aname in variants:
+            variant = variants[aname]
+            parent = all_nodes[variant['start']]['ascendancy']
+            anodes = [{**n, **variant['overrides'].get(n['id'], {})} for n in by_asc[parent]]
+        names = {n['id']: n['name'] for n in anodes}
         node_ids = {n["id"] for n in anodes}
         start_node = next((n for n in anodes if n.get("node_type") == "升华起点"), None)
         start_id = start_node["id"] if start_node else ""
@@ -176,7 +187,7 @@ def main():
             prereqs = []
             cur = parent_map.get(nid)
             while cur and cur != start_id:
-                prereqs.append(all_nodes[cur].get("name") or cur)
+                prereqs.append(names.get(cur) or cur)
                 cur = parent_map.get(cur)
             prereqs.reverse()
 
@@ -212,6 +223,10 @@ def main():
             edges=edges,
         )
         records.append(rec)
+    return records
+
+
+def write_records(records):
 
     with open(OUT_JSONL, "w", encoding="utf-8") as f:
         for r in records:

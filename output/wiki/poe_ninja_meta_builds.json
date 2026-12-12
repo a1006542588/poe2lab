@@ -1,18 +1,18 @@
 {
-  "version": "2026-12-12-v5.9",
-  "patch_scope": "0.2–0.5.5 全 5 个已开服赛季共 60 套实测天梯蓝图（1.0《瓦尔克拉斯征服者》定于北京时间 2026-12-12 12:00 开服，暂无 1.0 天梯实测 BD）",
-  "source": "国际服 poe.ninja 真实历史赛季天梯数据（0.2 狩猎黎明 → 0.5.5 禁忌仪式，共 60 套）+ 本地 PoB2 引擎实算校验",
-  "total_builds": 60,
-  "covered_ascendancies": 23,
+  "version": "2026-12-12-v6",
+  "patch_scope": "1.0 职业分布快照与参考分析（非角色实测）；0.2–0.5.5 历史蓝图含引擎估算",
+  "source": "poe.ninja 职业分布、Maxroll 署名攻略、本地 1.0 数据库及历史蓝图",
+  "total_builds": 72,
+  "covered_ascendancies": 25,
   "seasons": [
     {
       "code": "1.0",
       "name": "1.0 瓦尔克拉斯征服者",
       "en": "Conquerors of Wraeclast",
       "date": "2026-12-12 12:00",
-      "status": "upcoming",
-      "count": 0,
-      "desc_cn": "北京时间 2026-12-12 12:00 正式开服（尚未开服，poe.ninja 天梯 0 角色，开服后再收录实测 BD）"
+      "status": "active",
+      "count": 12,
+      "desc_cn": "开服日职业占比含未升华，技能与角色榜待核验。"
     },
     {
       "code": "0.5.5",
@@ -9211,7 +9211,556 @@
         ]
       },
       "season_desc": "女猎手、巫妖、匠师与战术家常青经典"
+    },
+    {
+      "id": "ref10-engage",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 1,
+      "class_name": "决斗者",
+      "ascendancy": "",
+      "ascendancy_en": "",
+      "title": "剑盾反击 · 招架后突刺",
+      "title_en": "Duelist · Engage / Parry / Perforate",
+      "reference_type": "数据库推演",
+      "guide_source": {},
+      "playstyle_tags": [
+        "开荒低造价",
+        "攻坚首领"
+      ],
+      "skill_slugs": [
+        "Engage",
+        "Parry",
+        "Perforate"
+      ],
+      "core_skills": [
+        "无畏突刺",
+        "招架",
+        "裂地刺穿"
+      ],
+      "ascendancy_nodes": [],
+      "why_it_works": [
+        "装备可用招架的轻盾，接下可招架的击中，再以无畏突刺消耗减益，换取范围爆炸和狂怒球。",
+        "14 级起，敌人长时间停在原地时打完裂地刺穿三段；第三段钻刺才施加流血。遇到需要走位的招式就用突刺中断。"
+      ],
+      "craft_vs_buy_tips": "优先更新单手剑物理伤害和命中。轻盾承担启动条件，换双持前先规划另一种起手。",
+      "common_ai_pitfalls": [
+        "招架也会累积自身重度晕眩。没有成功招架的目标，不计突刺的爆炸收益。"
+      ]
+    },
+    {
+      "id": "ref10-poison_trap",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 2,
+      "class_name": "暗影",
+      "ascendancy": "潜伏者",
+      "ascendancy_en": "Infiltrator",
+      "title": "潜行布陷 · 毒雾接火焰",
+      "title_en": "Infiltrator · Poison Trap / Fire Trap / Detonate / Shroud",
+      "reference_type": "数据库推演",
+      "guide_source": {},
+      "playstyle_tags": [
+        "攻坚首领",
+        "持续异常"
+      ],
+      "skill_slugs": [
+        "Poison_Trap",
+        "Fire_Trap",
+        "Detonate",
+        "Shroud"
+      ],
+      "core_skills": [
+        "剧毒陷阱",
+        "火焰陷阱",
+        "引爆",
+        "幽影"
+      ],
+      "ascendancy_nodes": [
+        "不留痕迹",
+        "专业规划"
+      ],
+      "why_it_works": [
+        "先放剧毒陷阱，再放火焰陷阱。前者生成毒雾，后者的范围火焰击中在「不留痕迹」生效时可作为引爆器。",
+        "31 级起可用引爆按放置顺序触发。利用首领转阶段的空档布置，避开提前踩响的位置；在潜行下启动可获得伏击收益。"
+      ],
+      "craft_vs_buy_tips": "优先检查冷却次数、范围与命中位置。火焰陷阱基础冷却 6 秒、储存 2 次，适合预留一次应付位移。",
+      "common_ai_pitfalls": [
+        "直接触发陷阱和引爆毒雾是两件事。没有相应的引爆器击中，不能把毒雾火爆计入伤害。"
+      ]
+    },
+    {
+      "id": "ref10-cyclone",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 3,
+      "class_name": "决斗者",
+      "ascendancy": "万兵之主",
+      "ascendancy_en": "Master at Arms",
+      "title": "双武器组 · 旋风清路与刺穿收尾",
+      "title_en": "Master at Arms · Cyclone / Perforate",
+      "reference_type": "数据库推演",
+      "guide_source": {},
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领"
+      ],
+      "skill_slugs": [
+        "Cyclone",
+        "Perforate"
+      ],
+      "core_skills": [
+        "旋风斩",
+        "裂地刺穿"
+      ],
+      "ascendancy_nodes": [
+        "多重大师"
+      ],
+      "why_it_works": [
+        "22 级开始用旋风斩穿过散怪；万兵之主的「多重大师」让武器组分别选择武器精通，可以为移动清场和近身连击分别配装。",
+        "精英停下来时切高物理剑，用裂地刺穿打完最后一击。首领即将移动就取消站桩，避免让最后一段落空。"
+      ],
+      "craft_vs_buy_tips": "先做出一把能同时使用两种技能的剑，再为清图组补续航、攻坚组补单击物理伤害。",
+      "common_ai_pitfalls": [
+        "旋风斩的攻速也提高消耗，它无法由多重打击或无情辅助。武器组的专属精通不能叠算。"
+      ]
+    },
+    {
+      "id": "ref10-blade_of_night",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 4,
+      "class_name": "暗影",
+      "ascendancy": "",
+      "ascendancy_en": "",
+      "title": "匕首伏击 · 夜刃进场",
+      "title_en": "Shadow · Blade of Night / Shroud / Viper Strike",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/the-dagger-shadow-leveling-guide",
+        "date": "2026-12-12",
+        "author": "ZiggyD"
+      },
+      "playstyle_tags": [
+        "开荒低造价",
+        "清图速刷"
+      ],
+      "skill_slugs": [
+        "Blade_of_Night",
+        "Shroud",
+        "Viper_Strike"
+      ],
+      "core_skills": [
+        "夜刃",
+        "幽影",
+        "毒蛇打击"
+      ],
+      "ascendancy_nodes": [],
+      "why_it_works": [
+        "用幽影的脱战间隔进入潜行，6 级后利用伏击状态下夜刃的冲刺与大范围击中切入，再用毒蛇打击处理残怪。",
+        "首领连续攻击时先靠毒蛇打击维持中毒，借转场重新获得潜行。需要躲避时别为了下一次伏击贴身等。"
+      ],
+      "craft_vs_buy_tips": "匕首先看物理伤害，再补敏捷、智慧和生存；双持时两把武器都参与毒蛇打击。",
+      "common_ai_pitfalls": [
+        "连续用技能或挨打会影响潜行。暗影是基础职业，来源走暗影大师路线，不能据此推断潜伏者的技能使用率。"
+      ]
+    },
+    {
+      "id": "ref10-lightning_arrow",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 5,
+      "class_name": "游侠",
+      "ascendancy": "锐眼",
+      "ascendancy_en": "Deadeye",
+      "title": "电弓 · 连锁触发引雷针",
+      "title_en": "Deadeye · Lightning Arrow / Lightning Rod / Voltaic Mark",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/lightning-arrow-deadeye",
+        "date": "2026-12-11",
+        "author": "Crouching_Tuna"
+      },
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领",
+        "开荒低造价"
+      ],
+      "skill_slugs": [
+        "Lightning_Arrow",
+        "Lightning_Rod",
+        "Voltaic_Mark"
+      ],
+      "core_skills": [
+        "闪电箭矢",
+        "引雷针",
+        "流电印记"
+      ],
+      "ascendancy_nodes": [
+        "集风"
+      ],
+      "why_it_works": [
+        "闪电箭矢命中敌人或墙后放出连锁光束。怪群密集时直接射击，借「集风」的技能使用收益边走边打。",
+        "孤立目标先在脚下落引雷针，再让光束连到针上。针蓄力后再次爆发，闪电箭矢能缩短延迟；移动首领需要重新铺针。"
+      ],
+      "craft_vs_buy_tips": "优先弓的本地物理伤害、攻速与命中，鞋补移动速度；在稳定触电后再用流电印记换增益。",
+      "common_ai_pitfalls": [
+        "触电与感电不能互换。印记被消耗后，增益期间转标另一只怪会移除原增益。"
+      ]
+    },
+    {
+      "id": "ref10-poisonburst_arrow",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 6,
+      "class_name": "行者",
+      "ascendancy": "夏乌拉追随者",
+      "ascendancy_en": "Acolyte of Chayula",
+      "title": "毒弓 · 扩散清群与芽孢爆发",
+      "title_en": "Acolyte of Chayula · Poisonburst Arrow / Toxic Growth / Herald of Plague",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/poisonburst-arrow-acolyte-of-chayula-build-guide",
+        "date": "2026-12-11",
+        "author": "Goratha"
+      },
+      "playstyle_tags": [
+        "清图速刷",
+        "持续异常"
+      ],
+      "skill_slugs": [
+        "Poisonburst_Arrow",
+        "Toxic_Growth",
+        "Herald_of_Plague"
+      ],
+      "core_skills": [
+        "毒爆箭",
+        "剧毒增生",
+        "荒芜之捷"
+      ],
+      "ascendancy_nodes": [
+        "夏乌拉之礼"
+      ],
+      "why_it_works": [
+        "毒爆箭让成片目标中毒。26 级后启用荒芜之捷，优先击杀一只低血量中毒怪，把毒扩散给邻近目标。",
+        "单体没有击杀链，14 级后先在落点布剧毒增生，再用毒爆箭命中芽孢，加快并强化爆炸。"
+      ],
+      "craft_vs_buy_tips": "弓优先物理基底，防具混合闪避与护盾。「夏乌拉之礼」将部分物理承伤转为混沌，要看转化后的实有混沌抗性。",
+      "common_ai_pitfalls": [
+        "不要用清小怪的扩散次数估算孤立首领输出；目标离开芽孢范围时重新定位。"
+      ]
+    },
+    {
+      "id": "ref10-bind_spectre",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 6,
+      "class_name": "行者",
+      "ascendancy": "夏乌拉追随者",
+      "ascendancy_en": "Acolyte of Chayula",
+      "title": "闪电灵体 · 从榴弹转召唤",
+      "title_en": "Acolyte of Chayula · Bind Spectre / Explosive Grenade / Raging Spirits / Selfless Remnants",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/lightning-minion-acolyte-of-chayula-build-guide",
+        "date": "2026-12-12",
+        "author": "Helm Breaker"
+      },
+      "playstyle_tags": [
+        "召唤伙伴",
+        "清图速刷"
+      ],
+      "skill_slugs": [
+        "Bind_Spectre",
+        "Explosive_Grenade",
+        "Raging_Spirits",
+        "Selfless_Remnants"
+      ],
+      "core_skills": [
+        "束缚灵体",
+        "高爆榴弹",
+        "愤怒狂灵",
+        "无我残片"
+      ],
+      "ascendancy_nodes": [],
+      "why_it_works": [
+        "前期用战弩榴弹。来源建议到第五章取得可切无我残片的辅助后转型，先用瓦尔守卫，再捕捉会施放电球的灵体。",
+        "首领战先确认灵体已复活，再让友军吃到残片效果。灵体不在场时，继续走位比反复拾取残片更重要。"
+      ],
+      "craft_vs_buy_tips": "提前准备智慧、精魂和召唤等级装备。束缚灵体最低 22 级、41 智慧，实际精魂占用还取决于捕捉对象。",
+      "common_ai_pitfalls": [
+        "无我残片只辅助产生残片的技能，收益给在场友军，不返还给本人，也不是直接连给灵体的伤害辅助。"
+      ]
+    },
+    {
+      "id": "ref10-skeletal_arsonist",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 7,
+      "class_name": "女巫",
+      "ascendancy": "驱炎使",
+      "ascendancy_en": "Infernalist",
+      "title": "火山召灵 · 焚焰使与狂灵",
+      "title_en": "Infernalist · Skeletal Arsonist / Volcano / Raging Spirits / Pain Offering",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/minion-army-infernalist-build-guide",
+        "date": "2026-12-12",
+        "author": "Helm Breaker"
+      },
+      "playstyle_tags": [
+        "召唤伙伴",
+        "开荒低造价"
+      ],
+      "skill_slugs": [
+        "Skeletal_Arsonist",
+        "Volcano",
+        "Raging_Spirits",
+        "Pain_Offering"
+      ],
+      "core_skills": [
+        "魔侍焚焰使",
+        "火山",
+        "愤怒狂灵",
+        "苦痛奉献"
+      ],
+      "ascendancy_nodes": [
+        "贝达特之志"
+      ],
+      "why_it_works": [
+        "6 级可用魔侍焚焰使投弹；10 级并有可用精魂后开愤怒狂灵，通过火山这样的火焰法术不断补充短命打手。",
+        "14 级后把苦痛奉献放在召唤物能覆盖首领的位置。骨刺存活且友军在范围内才有加速增伤，转阶段后重新布置。"
+      ],
+      "craft_vs_buy_tips": "先保证常驻魔侍和狂灵的精魂，再补召唤等级、复苏和自身抗性。「贝达特之志」按最大生命换精魂，同时保留 33% 生命。",
+      "common_ai_pitfalls": [
+        "不能把狂灵当阻挡敌人的前排，也别把仅增加本人法术伤害的词缀当作魔侍增伤。"
+      ]
+    },
+    {
+      "id": "ref10-galvanic_rounds",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 8,
+      "class_name": "佣兵",
+      "ascendancy": "战术家",
+      "ascendancy_en": "Tactician",
+      "title": "战弩 · 连锁扫图与轰雷埋箭",
+      "title_en": "Tactician · Galvanic Rounds / Stormblast Bolts / Mirage Archer / Explosive Grenade",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/stormblast-bolts-tactician",
+        "date": "2026-12-12",
+        "author": "Cptn Garbage"
+      },
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领"
+      ],
+      "skill_slugs": [
+        "Galvanic_Rounds",
+        "Stormblast_Bolts",
+        "Mirage_Archer",
+        "Explosive_Grenade"
+      ],
+      "core_skills": [
+        "震爆弹药",
+        "轰雷弩箭",
+        "幻影射手",
+        "高爆榴弹"
+      ],
+      "ascendancy_nodes": [
+        "位置正好"
+      ],
+      "why_it_works": [
+        "14 级的 Galvanic Rounds 用命中后释放的光束连锁清群。投射物本体不能连锁；「位置正好」让投射物伤害累积钉身。",
+        "41 级后用轰雷弩箭预埋，翻滚唤出装有高爆榴弹的幻影射手引爆。弩箭持续 10 秒、上限 30 枚，目标要留在爆区。"
+      ],
+      "craft_vs_buy_tips": "优先战弩物伤、装填速度、命中。幻影射手基础保留 60 精魂，先验证射手落弹和引爆时机，再投资范围。",
+      "common_ai_pitfalls": [
+        "同名的 Shockburst Rounds 需要目标有闪电异常才释放脉冲。满地埋箭数也不等于同一目标的命中数。"
+      ]
+    },
+    {
+      "id": "ref10-explosive_grenade",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 8,
+      "class_name": "佣兵",
+      "ascendancy": "战术家",
+      "ascendancy_en": "Tactician",
+      "title": "榴弹开荒 · 手动引爆",
+      "title_en": "Tactician · Explosive Grenade / Explosive Shot / Oil Grenade",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/grenade-mercenary-leveling-guide",
+        "date": "2026-12-11",
+        "author": "ZiggyD"
+      },
+      "playstyle_tags": [
+        "开荒低造价",
+        "攻坚首领"
+      ],
+      "skill_slugs": [
+        "Explosive_Grenade",
+        "Explosive_Shot",
+        "Oil_Grenade"
+      ],
+      "core_skills": [
+        "高爆榴弹",
+        "爆炸射击",
+        "黏油榴弹"
+      ],
+      "ascendancy_nodes": [
+        "为齿轮抛光"
+      ],
+      "why_it_works": [
+        "1 级可用高爆榴弹，按怪物前进方向预抛。22 级开始用爆炸射击提前引爆范围内的榴弹，减少等引线的时间。",
+        "31 级后在首领脚下铺黏油，再集中投弹、引爆。移动频繁时保留一轮冷却，等它完成位移才集火。"
+      ],
+      "craft_vs_buy_tips": "战弩优先物理伤害，手感看装填速度和榴弹冷却；护甲配「为齿轮抛光」可额外获得偏斜。",
+      "common_ai_pitfalls": [
+        "爆炸射击本身无法点燃。高爆榴弹每发射一枚投射物消耗一次冷却，不能将额外投射物当成免费的额外轮次。"
+      ]
+    },
+    {
+      "id": "ref10-tempest_flurry",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 9,
+      "class_name": "行者",
+      "ascendancy": "",
+      "ascendancy_en": "",
+      "title": "长杖连段 · 风雷钟震波",
+      "title_en": "Monk · Tempest Flurry / Tempest Bell",
+      "reference_type": "数据库推演",
+      "guide_source": {},
+      "playstyle_tags": [
+        "攻坚首领",
+        "开荒低造价"
+      ],
+      "skill_slugs": [
+        "Tempest_Flurry",
+        "Tempest_Bell"
+      ],
+      "core_skills": [
+        "风暴乱舞",
+        "风雷钟"
+      ],
+      "ascendancy_nodes": [],
+      "why_it_works": [
+        "6 级可用风雷钟，先用其他打击技能积累连击。14 级后用风暴乱舞接连段，第三次发动包含三次打击，第四次发动终结技。",
+        "等首领停手后，放钟在角色与首领都能触及的位置，让接下来的攻击同时覆盖目标和钟。后者被击中才会额外产生震波。"
+      ],
+      "craft_vs_buy_tips": "长杖优先命中、物理伤害和攻速，兼顾敏捷与智慧。贴身站不住时先补闪避、护盾与抗性。",
+      "common_ai_pitfalls": [
+        "未打中钟或敌人离开震波范围时不能计算双重覆盖，首领转场不要空放。"
+      ]
+    },
+    {
+      "id": "ref10-contagion",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 10,
+      "class_name": "女巫",
+      "ascendancy": "",
+      "ascendancy_en": "",
+      "title": "混沌持续伤 · 瘟疫传染",
+      "title_en": "Witch · Contagion / Essence Drain",
+      "reference_type": "数据库推演",
+      "guide_source": {},
+      "playstyle_tags": [
+        "持续异常",
+        "开荒低造价"
+      ],
+      "skill_slugs": [
+        "Contagion",
+        "Essence_Drain"
+      ],
+      "core_skills": [
+        "瘟疫",
+        "精华吸取"
+      ],
+      "ascendancy_nodes": [],
+      "why_it_works": [
+        "先给易击杀的小怪施加瘟疫，6 级后再用精华吸取命中同一目标。目标在减益期间死亡，周围怪会继承持续混沌减益并刷新时间。",
+        "没有小怪可供扩散时，分别维持两种减益，投射物落空要补发；趁持续伤害生效时移动躲招。"
+      ],
+      "craft_vs_buy_tips": "武器优先相关法术等级和混沌持续伤害，生存优先抗性和护盾。先让首个目标能迅速死亡，再投入扩散范围。",
+      "common_ai_pitfalls": [
+        "瘟疫需要死亡触发传播，孤立首领不享受清群连锁；投射物击中面板不能代表持续部分。"
+      ]
     }
   ],
-  "has_deep_synergy_all": true
+  "has_deep_synergy_all": false,
+  "ranking": {
+    "league": "Conquerors of Wraeclast",
+    "source_url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast",
+    "date": "2026-12-12",
+    "total_characters": 74915,
+    "top_classes": [
+      {
+        "class": "Duelist",
+        "name": "决斗者",
+        "pct": 9.2572
+      },
+      {
+        "class": "Infiltrator",
+        "name": "潜伏者",
+        "pct": 8.699
+      },
+      {
+        "class": "Master at Arms",
+        "name": "万兵之主",
+        "pct": 7.7686
+      },
+      {
+        "class": "Shadow",
+        "name": "暗影",
+        "pct": 6.5592
+      },
+      {
+        "class": "Deadeye",
+        "name": "锐眼",
+        "pct": 5.7218
+      },
+      {
+        "class": "Acolyte of Chayula",
+        "name": "夏乌拉追随者",
+        "pct": 5.6443
+      },
+      {
+        "class": "Infernalist",
+        "name": "驱炎使",
+        "pct": 5.3652
+      },
+      {
+        "class": "Tactician",
+        "name": "战术家",
+        "pct": 4.993
+      },
+      {
+        "class": "Monk",
+        "name": "行者",
+        "pct": 4.7294
+      },
+      {
+        "class": "Witch",
+        "name": "女巫",
+        "pct": 4.2177
+      }
+    ],
+    "top_skills": null
+  }
 }

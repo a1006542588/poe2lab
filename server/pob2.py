@@ -41,7 +41,7 @@ _POB_CLASS_MAP: dict[str, str] = {
     "warrior": "战士",
     "marauder": "野蛮人",
     "mercenary": "佣兵",
-    "monk": "武僧",
+    "monk": "行者",
     "huntress": "女猎手",
     "druid": "德鲁伊",
     "templar": "圣堂武僧",
@@ -741,7 +741,15 @@ def parse_pob2_build(db: ModDatabase, raw_input: str) -> dict[str, Any]:
         if db.passive_nodes[nid].get("is_notable") and db.passive_nodes[nid].get("name")
     ]
 
-    asc_zh = detected_asc_name or _POB_ASC_MAP.get(asc_raw.strip().lower(), asc_raw)
+    # 共用起点不可仅凭第一个相邻节点猜职业，优先使用导出的明确职业和升华。
+    declared = _POB_CLASS_MAP.get(class_raw.lower(), class_raw)
+    requested_asc = _POB_ASC_MAP.get(asc_raw.strip().lower(), asc_raw)
+    asc_zh = requested_asc if requested_asc in db.passive_ascendancy_starts else detected_asc_name
+    parent = next((g['names'][0] for g in db.passive_class_groups
+                   if any(a['name'] == asc_zh for a in g['ascendancies'])), None)
+    if parent or declared in db.passive_class_starts:
+        class_name_zh = parent or declared
+        start_id = db.passive_class_starts[class_name_zh]
 
     # 生成全角色 AI 体检提示词（覆盖天赋 + 装备 + 珠宝 + 技能 + 面板）
     prompt_lines = [

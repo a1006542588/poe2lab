@@ -394,7 +394,7 @@ def calculate_pob2_build(
 ) -> dict[str, Any]:
     """实时计算 PoE2 1.0.0 构筑的完整伤害、防御、有效生命 EHP、抗性与属性面板（同步 PoB2 v0.25.0+）。"""
     atlas = get_atlas_db()
-    nodes_by_id = atlas.passive_nodes or {}
+    nodes_by_id = atlas.passive_view(class_name.strip(), ascendancy_name.strip())
     cfg = dict(combat_config or {})
 
     lv = max(1, min(100, int(level or 90)))

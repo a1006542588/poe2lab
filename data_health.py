@@ -223,6 +223,11 @@ def check_passive_tree(db) -> list[Issue]:
     starts: dict = getattr(db, "passive_class_starts", {}) or {}
     valid = getattr(db, "passive_valid_list", []) or []
 
+    coords = [(n.get('x'), n.get('y')) for n in nodes.values()
+              if not n.get('is_dnt') and n.get('node_type') != '专精']
+    if len(coords) >= 100 and len(set(coords)) < len(coords) * 0.95:
+        issues.append(_error('passive.overlap', f'{len(coords)} 个天赋只有 {len(set(coords))} 个坐标，请检查版本的坐标格式'))
+
     dangling = []
     for node_id, node in nodes.items():
         for neighbor in node.get("neighbors") or []:
@@ -275,6 +280,7 @@ def _unreachable_nodes(nodes: dict, starts: dict) -> list[str]:
         for node_id, node in nodes.items()
         if node_id not in seen
         and node.get("node_type") not in OFF_TREE_TYPES
+        and not (node.get('is_blighted') and not node.get('neighbors'))
         and not node.get("is_dnt")
         and (node.get("name") or node.get("stats"))
     ]

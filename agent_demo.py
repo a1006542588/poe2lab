@@ -988,7 +988,20 @@ class ModDatabase:
             "items": [x[1] for x in hits[:limit]],
         }
 
-    def _resolve_passive_node(self, ref: str) -> str | None:
+    def passive_view(self, base: str, asc: str = '') -> dict:
+        """每次只替换职业差异点；不修改全站共享的基础节点。"""
+        for group in self.passive_class_groups:
+            variant = next((a for a in group['ascendancies'] if a['name'] == (asc or base)), None)
+            if not variant and base not in group['names']:
+                continue
+            changes = {**group.get('overrides', {}), **(variant or {}).get('overrides', {})}
+            changes[group['start']] = {'name': group['names'][0]}
+            if variant:
+                changes[variant['start']] = {'name': variant['name']}
+            return {**self.passive_nodes, **{k: {**self.passive_nodes[k], **v} for k, v in changes.items()}}
+        return self.passive_nodes
+
+    def _resolve_passive_node(self, ref: str, nodes=None) -> str | None:
         ref = (ref or "").strip()
         if not ref:
             return None
@@ -999,12 +1012,13 @@ class ModDatabase:
         # 精确中文名匹配（优先主树节点：576 个天赋名重名，其中 64 个名字同时出现在
         # 升华与主树。若优先升华节点，算点会因升华孤岛无法连通而直接报错）
         priority = {"基石天赋": 5, "核心天赋": 4, "职业起点": 3, "珠宝插槽": 2, "小天赋": 2, "专精": 1, "升华天赋": 0, "升华起点": 0}
-        exact = [n for n in self.passive_valid_list if n.get("name") == ref]
+        valid = self.passive_valid_list if nodes is None else [nodes[n['id']] for n in self.passive_valid_list]
+        exact = [n for n in valid if n.get("name") == ref]
         if exact:
             exact.sort(key=lambda n: -priority.get(n.get("node_type", ""), 0))
             return exact[0]["id"]
         # 模糊包含匹配
-        fuzzy = [n for n in self.passive_valid_list if ref in (n.get("name") or "")]
+        fuzzy = [n for n in valid if ref in (n.get("name") or "")]
         if fuzzy:
             fuzzy.sort(key=lambda n: (-priority.get(n.get("node_type", ""), 0), len(n.get("name", ""))))
             return fuzzy[0]["id"]
@@ -1018,6 +1032,7 @@ class ModDatabase:
         if not self.passive_nodes:
             return {"error": "未加载天赋树图结构数据"}
 
+        nodes = self.passive_view(start)
         start_id = self._resolve_passive_node(start)
         if not start_id:
             return {
@@ -1028,7 +1043,7 @@ class ModDatabase:
         target_ids = []
         unresolved = []
         for t in (targets or []):
-            tid = self._resolve_passive_node(t)
+            tid = self._resolve_passive_node(t, nodes)
             if tid:
                 if tid not in target_ids:
                     target_ids.append(tid)
@@ -1052,13 +1067,13 @@ class ModDatabase:
                         node = parent[node]
                     path.reverse()
                     return path
-                cur_node = self.passive_nodes.get(cur)
+                cur_node = nodes.get(cur)
                 if not cur_node:
                     continue
                 for nb in cur_node.get("neighbors") or []:
                     if nb in parent:
                         continue
-                    nb_node = self.passive_nodes.get(nb)
+                    nb_node = nodes.get(nb)
                     if not nb_node:
                         continue
                     # 寻路不穿行升华孤岛、专精节点以及其他职业的出生点
@@ -1077,41 +1092,41 @@ class ModDatabase:
             path = bfs_from_set(allocated, remaining)
             if not path:
                 return {
-                    "error": f"无法在主天赋树上连通以下目标：{[self.passive_nodes[x]['name'] for x in remaining]}（可能是升华专属节点或未连通节点）"
+                    "error": f"无法在主天赋树上连通以下目标：{[nodes[x]['name'] for x in remaining]}（可能是升华专属节点或未连通节点）"
                 }
             reached = path[-1]
             remaining.remove(reached)
             new_nodes = [nid for nid in path if nid not in allocated]
             allocated.update(new_nodes)
             legs.append({
-                "from": self.passive_nodes[path[0]]["name"] or path[0],
-                "to": self.passive_nodes[reached]["name"] or reached,
+                "from": nodes[path[0]]["name"] or path[0],
+                "to": nodes[reached]["name"] or reached,
                 "to_id": reached,
                 "added_points": len(new_nodes),
                 "path": [
                     {
                         "id": nid,
-                        "name": self.passive_nodes[nid].get("name", ""),
-                        "node_type": self.passive_nodes[nid].get("node_type", ""),
-                        "stats": self.passive_nodes[nid].get("stats") or [],
+                        "name": nodes[nid].get("name", ""),
+                        "node_type": nodes[nid].get("node_type", ""),
+                        "stats": nodes[nid].get("stats") or [],
                     }
                     for nid in path
                 ],
             })
 
-        start_is_class = self.passive_nodes[start_id].get("node_type") == "职业起点"
+        start_is_class = nodes[start_id].get("node_type") == "职业起点"
         total_points = len(allocated) - (1 if start_is_class else 0)
         notables_on_path = [
-            {"id": nid, "name": self.passive_nodes[nid]["name"], "node_type": self.passive_nodes[nid]["node_type"]}
+            {"id": nid, "name": nodes[nid]["name"], "node_type": nodes[nid]["node_type"]}
             for nid in allocated
-            if self.passive_nodes[nid].get("node_type") in ("基石天赋", "核心天赋", "珠宝插槽")
+            if nodes[nid].get("node_type") in ("基石天赋", "核心天赋", "珠宝插槽")
         ]
 
         return {
             "start": start,
             "start_node_id": start_id,
-            "start_node_name": self.passive_nodes[start_id].get("name", ""),
-            "targets": [self.passive_nodes[tid]["name"] for tid in target_ids],
+            "start_node_name": nodes[start_id].get("name", ""),
+            "targets": [nodes[tid]["name"] for tid in target_ids],
             "total_points_required": total_points,
             "allocated_node_count": len(allocated),
             "notables_and_keystones_passed": notables_on_path,
@@ -1135,7 +1150,8 @@ class ModDatabase:
             if not start_class:
                 start_class = tc.get("class_name") or ""
 
-        base_allocated: set[str] = {str(nid) for nid in raw_alloc if str(nid) in self.passive_nodes}
+        nodes = self.passive_view(start_class)
+        base_allocated: set[str] = {str(nid) for nid in raw_alloc if str(nid) in nodes}
         if not base_allocated and start_class:
             sid = self._resolve_passive_node(start_class)
             if sid:
@@ -1146,7 +1162,7 @@ class ModDatabase:
         target_ids = []
         unresolved = []
         for t in (targets or []):
-            tid = self._resolve_passive_node(t)
+            tid = self._resolve_passive_node(t, nodes)
             if tid:
                 if tid not in target_ids:
                     target_ids.append(tid)
@@ -1170,13 +1186,13 @@ class ModDatabase:
                         node = parent[node]
                     path.reverse()
                     return path
-                cur_node = self.passive_nodes.get(cur)
+                cur_node = nodes.get(cur)
                 if not cur_node:
                     continue
                 for nb in cur_node.get("neighbors") or []:
                     if nb in parent:
                         continue
-                    nb_node = self.passive_nodes.get(nb)
+                    nb_node = nodes.get(nb)
                     if not nb_node:
                         continue
                     nt = nb_node.get("node_type", "")
@@ -1186,7 +1202,7 @@ class ModDatabase:
                     q.append(nb)
             return None
 
-        already_have = [self.passive_nodes[tid]["name"] for tid in target_ids if tid in base_allocated]
+        already_have = [nodes[tid]["name"] for tid in target_ids if tid in base_allocated]
         allocated = set(base_allocated)
         remaining = set(target_ids) - allocated
         legs = []
@@ -1195,23 +1211,23 @@ class ModDatabase:
         while remaining:
             path = bfs_from_set(allocated, remaining)
             if not path:
-                return {"error": f"无法从当前盘面连通：{[self.passive_nodes[x]['name'] for x in remaining]}"}
+                return {"error": f"无法从当前盘面连通：{[nodes[x]['name'] for x in remaining]}"}
             reached = path[-1]
             remaining.remove(reached)
             new_nodes = [nid for nid in path if nid not in allocated]
             allocated.update(new_nodes)
             total_added += len(new_nodes)
             legs.append({
-                "from": self.passive_nodes[path[0]].get("name") or path[0],
-                "to": self.passive_nodes[reached].get("name") or reached,
+                "from": nodes[path[0]].get("name") or path[0],
+                "to": nodes[reached].get("name") or reached,
                 "to_id": reached,
                 "added_points": len(new_nodes),
                 "path": [
                     {
                         "id": nid,
-                        "name": self.passive_nodes[nid].get("name", ""),
-                        "node_type": self.passive_nodes[nid].get("node_type", ""),
-                        "stats": self.passive_nodes[nid].get("stats") or [],
+                        "name": nodes[nid].get("name", ""),
+                        "node_type": nodes[nid].get("node_type", ""),
+                        "stats": nodes[nid].get("stats") or [],
                     }
                     for nid in path
                 ],
@@ -1221,7 +1237,7 @@ class ModDatabase:
             "mode": "incremental_from_allocated",
             "existing_allocated_count": len(base_allocated),
             "already_allocated_targets": already_have,
-            "targets": [self.passive_nodes[tid]["name"] for tid in target_ids],
+            "targets": [nodes[tid]["name"] for tid in target_ids],
             "additional_points_required": total_added,
             "total_points_required": total_added,
             "legs": legs,
@@ -3054,12 +3070,12 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_meta_builds",
-            "description": "检索 poe.ninja 天梯与全 5 个已开服历史赛季（0.2 狩猎黎明 → 0.5.5 禁忌仪式）共 60 套（全 23 成熟升华）真实成型 BD 数据库（注：1.0 瓦尔克拉斯征服者定于北京时间 2026-12-12 12:00 开服，暂无 1.0 实测天梯 BD），全部附带 PoB2 实算引擎计算出的真实 DPS / 暴击 / 有效生命 EHP / 物理最高承伤；支持按赛季、升华、防御体系、造价档位、玩法、技能、暗金检索与按 DPS/EHP/造价排序。",
+            "description": "按赛季、技能、职业、装备检索多流派参考。1.0 中 reference_type 区分公开攻略与数据库推演；class_rank 仅为职业占比名次，不能据此宣称角色实测、技能排名或造价。历史蓝图的引擎数值只作估算。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "自由关键词（中文/英文/BD编号如 BD-01），如 '躲闪时施放 嵌宝美玉'、'开荒 坦克'、'天界合金 电弧'"},
-                    "season": {"type": "string", "description": "可选赛季筛选：'0.5.5'（禁忌仪式）、'0.5'（奥杜尔秘符）、'0.4'（瓦尔命途）、'0.3'（深渊崛起）、'0.2'（狩猎黎明）；注：1.0 瓦尔克拉斯征服者定于北京时间 2026-12-12 12:00 开服，暂无 1.0 天梯实测 BD"},
+                    "season": {"type": "string", "description": "筛选赛季：1.0 瓦尔克拉斯征服者，或 0.5.5、0.5、0.4、0.3、0.2"},
                     "defense": {"type": "string", "description": "可选防御体系筛选：'纯护盾/CI'、'闪避/偏转'、'护甲/格挡'、'魔力 MoM'、'高血/符文结界'"},
                     "ascendancy": {"type": "string", "description": "可选升华筛选，如 '古灵使徒斗士'、'萨满'、'武圣'、'命源法师'、'锐眼'、'追猎者'、'灵魂行者'、'战术家'、'巫妖'、'奇塔弗匠师'"},
                     "budget": {"type": "string", "description": "可选造价档位：'开荒'、'中造价'、'终局'、'镜子'"},

@@ -157,6 +157,10 @@ ORBIT_ANGLES_40 = [
 
 
 def calc_node_xy(node: dict, groups: dict, orbit_radii: list, skills_per_orbit: list) -> tuple[float, float]:
+    # 1.0 直接给出节点坐标，已不提供旧版轨道常量。回退到组中心会使同组节点重叠。
+    x, y = node.get('x'), node.get('y')
+    if x is not None and y is not None:
+        return float(x), float(y)
     gid = str(node.get("group", ""))
     g = groups.get(gid)
     if not g:
@@ -314,7 +318,7 @@ def build_atlas(raw: dict, version: str = DEFAULT_VERSION) -> dict:
     }
 
 
-def build_class_groups(raw: dict) -> list[dict]:
+def build_class_groups(raw: dict, icon_index: dict | None = None) -> list[dict]:
     """基础职业 → 起点节点 / 升华列表（含升华起点节点 id），供前端选择器与升华树使用。"""
     nodes = raw.get("nodes") or {}
     start_by_idx: dict[int, str] = {}
@@ -328,13 +332,29 @@ def build_class_groups(raw: dict) -> list[dict]:
         if n.get("isAscendancyStart") and n.get("ascendancyName"):
             asc_start_by_name[n["ascendancyName"]] = str(nid)
 
-    groups: "OrderedDict[str, dict]" = OrderedDict()
+    def overrides(owner):
+        result = {}
+        for key, ref in (owner.get('overridePairs') or {}).items():
+            if key not in nodes:  # 1.0 的德鲁伊保留了两个已删除节点的替换记录
+                continue
+            src = raw['skillOverrides'][str(ref)]
+            art = icon_art_path(src.get('icon') or '')
+            result[key] = {
+                'name': clean_stat(_tw_to_cn(src['name'])),
+                'stats': [clean_stat(_tw_to_cn(st)) for st in src.get('stats') or []],
+                'icon_index': (icon_index or {}).get(art, -1),
+            }
+        return result
+
+    groups = []
     for idx, c in enumerate(raw.get("classes") or []):
         start = start_by_idx.get(idx, "")
-        g = groups.setdefault(start, {"start": start, "names": [], "ascendancies": []})
         name = c.get("name") or ""
-        if name and name not in g["names"]:
-            g["names"].append(name)
+        if not name or not start:
+            continue
+        # 同一起点的两个职业在 1.0 可有不同的词条、图标与升华；保留原始节点 ID。
+        g = {"start": start, "names": [name], "ascendancies": [], "overrides": overrides(c)}
+        groups.append(g)
         seen = {a["name"] for a in g["ascendancies"]}
         for a in c.get("ascendancies") or []:
             aname = (a.get("name") or "").strip()
@@ -342,6 +362,11 @@ def build_class_groups(raw: dict) -> list[dict]:
                 continue
             aid = a.get("id") or ""
             astart = asc_start_by_name.get(aid, "")
+            # Witch3b 借用 Witch3 的拓扑，替换其中的 13 个节点。
+            if not astart and a.get('overridePairs'):
+                parents = {nodes[k].get('ascendancyName') for k in a['overridePairs']}
+                if len(parents) == 1:
+                    astart = asc_start_by_name.get(parents.pop(), '')
             if not astart:
                 continue
             seen.add(aname)
@@ -349,8 +374,9 @@ def build_class_groups(raw: dict) -> list[dict]:
                 "id": aid,
                 "name": aname,
                 "start": astart,
+                "overrides": overrides(a),
             })
-    return [g for g in groups.values() if g["start"]]
+    return groups
 
 
 def load_raw(version: str, force: bool) -> dict:
@@ -538,7 +564,7 @@ def main(argv: list[str] | None = None):
             counts_by_type[ntype] = counts_by_type.get(ntype, 0) + 1
 
     points = raw.get("points") or {}
-    class_groups = build_class_groups(raw)
+    class_groups = build_class_groups(raw, icon_index)
     ascendancy_starts = {
         a["name"]: a["start"]
         for g in class_groups for a in g["ascendancies"] if a.get("start")
@@ -547,7 +573,7 @@ def main(argv: list[str] | None = None):
     # 写标准图结构 JSON
     graph_payload = {
         "meta": {
-            "source": tree_data_url(version),
+            "source": json.loads(RAW_META.read_text(encoding='utf-8'))['url'].split(' ')[0] if RAW_META.exists() else tree_data_url(version),
             "data_version": version,
             "generated_at": time.strftime("%Y-%m-%d %H:%M"),
             "node_count": len(graph_nodes),

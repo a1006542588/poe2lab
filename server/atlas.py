@@ -75,6 +75,8 @@ def get_passive_payload() -> dict:
         for nid, n in db.passive_nodes.items():
             if n.get("is_dnt") or n.get("node_type") in PASSIVE_SKIP_TYPES:
                 continue
+            if n.get('ascendancy') and n['ascendancy'] not in db.passive_ascendancy_starts:
+                continue  # 没有名称或可选入口的占位升华
             if n.get("x") == 0.0 and n.get("y") == 0.0 and not n.get("neighbors"):
                 continue
             item = {

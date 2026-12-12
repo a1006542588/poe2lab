@@ -2,7 +2,6 @@
 
 直接对接 poe.ninja PoE2 公开 JSON 接口：
 - /poe2/api/data/index-state
-- /poe2/api/data/build-index-state
 - /poe2/api/economy/exchange/current/overview?league=<League>&type=<Type>
   覆盖全部 11 类核心交易品：Currency（通货）、Ritual（27+ 预兆）、Essences（普通/强效/完美精华）、
   Abyss（10+ 亵渎骨头）、SoulCores（灵魂核心）、Runes（符文）、Delirium（液化情感）、
@@ -474,6 +473,18 @@ def _pick_default_league(idx_state: dict[str, Any]) -> tuple[str, list[str]]:
     return preferred, candidates
 
 
+def _quote_units(data: dict) -> dict[str, float]:
+    """上游在开服初期以崇高为基准，后续可能改用神圣。返回每单位基准可换的货币量。"""
+    core = data.get('core') or {}
+    units = {k: float(v) for k, v in (core.get('rates') or {}).items() if v}
+    units[core.get('primary') or 'divine'] = 1.0
+    for item in data.get('lines') or []:
+        value = float(item.get('primaryValue') or 0)
+        if item.get('id') in ('divine', 'exalted', 'chaos') and value > 0:
+            units[item['id']] = 1 / value
+    return units
+
+
 def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> dict[str, Any]:
     """从 poe.ninja 拉取最新 PoE2 经济与天梯职业分布，并持久化到 output/wiki/poe_ninja_economy.json。"""
     global _MEM_CACHE
@@ -496,20 +507,18 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
         except Exception:
             continue
         core = data.get("core") or {}
-        c_rates = core.get("rates") or {}
-        if c_rates.get("exalted") and not rates["exalted"]:
-            rates["exalted"] = float(c_rates["exalted"])
-        if c_rates.get("chaos") and not rates["chaos"]:
-            rates["chaos"] = float(c_rates["chaos"])
+        units = _quote_units(data)
+        if units.get('divine', 0) <= 0:
+            continue
+        for key in ('exalted', 'chaos'):
+            if not rates[key] and units.get(key):
+                rates[key] = units[key] / units['divine']
 
         item_meta = {str(it.get("id") or ""): it for it in (data.get("items") or [])}
         for core_it in (core.get("items") or []):
             cid = str(core_it.get("id") or "")
             if cid and cid not in item_meta:
                 item_meta[cid] = core_it
-
-        ex_rate = float(c_rates.get("exalted") or rates["exalted"] or 1.0)
-        ch_rate = float(c_rates.get("chaos") or rates["chaos"] or 1.0)
 
         for ln in (data.get("lines") or []):
             iid = str(ln.get("id") or "")
@@ -522,11 +531,11 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
                 continue
             seen_ids.add(key)
 
-            div_val = float(ln.get("primaryValue") or 0.0)
-            ex_val = round(div_val * ex_rate, 2) if ex_rate > 0 else 0.0
-            ch_val = round(div_val * ch_rate, 2) if ch_rate > 0 else 0.0
+            div_val = float(ln.get("primaryValue") or 0.0) * units['divine']
+            ex_val = round(div_val * rates['exalted'], 2)
+            ch_val = round(div_val * rates['chaos'], 2)
             change_7d = float((ln.get("sparkline") or {}).get("totalChange") or 0.0)
-            vol_div = float(ln.get("volumePrimaryValue") or 0.0)
+            vol_div = float(ln.get("volumePrimaryValue") or 0.0) * units['divine']
             name_cn = translate_market_item_cn(name_en, en_to_cn)
 
             all_items.append({
@@ -554,25 +563,13 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
             "chaos": round(rates["chaos"], 2),
             "exalted": round(rates["exalted"], 1),
             "change_7d_pct": 0.0,
-            "volume_div": 9999.0,
+            "volume_div": 0.0,
         })
 
-    # 同步拉取天梯职业/升华分布
-    meta_builds_summary: list[dict[str, Any]] = []
-    try:
-        bidx = _http_get_json("https://poe.ninja/poe2/api/data/build-index-state", timeout=15.0)
-        for lb in (bidx.get("leagueBuilds") or [])[:8]:
-            stats = lb.get("statistics") or []
-            meta_builds_summary.append({
-                "league": lb.get("leagueName") or "",
-                "total_characters": int(lb.get("total") or 0),
-                "top_classes": [
-                    {"class": s.get("class"), "pct": round(float(s.get("percentage") or 0), 2), "trend": s.get("trend", 0)}
-                    for s in stats[:10]
-                ],
-            })
-    except Exception:
-        pass
+    # 行情自动同步只使用经济数据。职业占比沿用注明日期的快照。
+    from server.meta_builds import load_meta_builds
+    ranking = load_meta_builds().get("ranking")
+    meta_builds_summary = [ranking] if ranking else []
 
     snapshot = {
         "source": "poe.ninja/poe2",
@@ -616,6 +613,15 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
 
 def _localize_cached_items(snap: dict[str, Any], db: ModDatabase | None = None) -> dict[str, Any]:
     """用最新全量中英文词典即时补齐缓存条目的中文名（涵盖 415 条通货/预兆/精华/骨头/灵魂核心/符文/催化剂/未雕刻宝石/血脉辅助）。"""
+    # 旧缓存把崇高基准写入 divine 列；只在两条基准行同时证实时修复一次。
+    by_id = {v['id']: v for v in snap.get('items', []) if v.get('id') in ('divine', 'exalted')}
+    divine = by_id.get('divine', {})
+    factor = divine.get('divine') or 0
+    if factor > 1 and by_id.get('exalted', {}).get('divine') == 1 and not (snap.get('rates') or {}).get('divine_to_exalted'):
+        snap['rates'] = {'divine_to_exalted': factor, 'divine_to_chaos': divine.get('chaos') or 0}
+        for item in snap['items']:
+            item['divine'] = round(item['divine'] / factor, 4)
+            item['volume_div'] = round((item.get('volume_div') or 0) / factor, 1)
     en_to_cn = _build_en_to_cn_map(db)
     for it in (snap.get("items") or []):
         en = str(it.get("name_en") or "").strip()

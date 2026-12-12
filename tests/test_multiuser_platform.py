@@ -1224,6 +1224,22 @@ Allocates Wild Storm
     assert gems[1]["icon_web_path"] == "/skill-icons/Spell_Echo.webp"
 
 
+def test_market_exalted_primary_and_divine_primary_agree(tmp_path, monkeypatch):
+    from server import poe_ninja as market
+    monkeypatch.setattr(market, 'CACHE_PATH', tmp_path / 'prices.json')
+    monkeypatch.setattr(market, '_MEM_CACHE', None)
+    monkeypatch.setattr(market, 'EXCHANGE_TYPES', [('Currency', '通货')])
+    for primary, rates, price in [('exalted', {'divine': .025, 'chaos': .5}, 10),
+                                  ('divine', {'exalted': 40, 'chaos': 20}, .25)]:
+        payload = {'core': {'primary': primary, 'rates': rates},
+                   'lines': [{'id': 'sample', 'primaryValue': price, 'volumePrimaryValue': price * 4}]}
+        monkeypatch.setattr(market, '_http_get_json', lambda *args, **kwargs: payload)
+        snap = market.refresh_poe_ninja_cache(league='Sample')
+        item = next(row for row in snap['items'] if row['id'] == 'sample')
+        assert (item['divine'], item['exalted'], item['chaos'], item['volume_div']) == (.25, 10, 5, 1)
+        assert snap['rates']['divine_to_exalted'] == 40
+
+
 def test_v4_llm_wiki_poe_ninja_market_and_agent_tools(app_client):
     """验证 PoE2 LLM-Wiki API、poe.ninja 实时市价 API、词缀 T 级 API 与 Agent 工具分发。"""
     import json as _json
@@ -1250,10 +1266,10 @@ def test_v4_llm_wiki_poe_ninja_market_and_agent_tools(app_client):
     assert w_search["ok"] is True and len(w_search["results"]) >= 1
 
     # 2) poe.ninja 市价 API + 全量做装简报（确保点金石/蜕变/精华全覆盖）
-    mkt = client.get("/api/market/prices", params={"q": "Whittling"}).json()
+    mkt = client.get("/api/market/prices", params={"q": "Divine Orb"}).json()
     assert mkt["ok"] is True
     assert mkt["rates"].get("divine_to_exalted", 0) > 0
-    assert any("Whittling" in (it.get("name_en") or "") for it in mkt["items"])
+    assert any(it.get('name_en') == 'Divine Orb' and it['divine'] == 1 for it in mkt['items'])
 
     from server.crafting_sim import sanitize_poe2_terms
     from server.poe_ninja import format_market_brief_for_crafting
@@ -1492,7 +1508,7 @@ def test_v44_round1_10bd_kb_wiki_and_compare_tool(app_client):
 
     all_mb = client.get("/api/market/meta_builds", params={"limit": 50}).json()
     assert all_mb["total_catalog"] >= 40
-    assert len(all_mb["facets"]["ascendancies"]) == 23
+    assert len(all_mb["facets"]["ascendancies"]) >= 23
 
     # 2) 预算与玩法筛选
     starters = client.get("/api/market/meta_builds", params={"budget": "开荒"}).json()
@@ -1552,7 +1568,7 @@ def test_v50_hybrid_rag_engine_apis_and_agent_tool(app_client):
         ("低造价硬核站撸白甲开荒", lambda rs: any("奇塔弗匠师" in r["title"] or "BD-10" in r["title"] for r in rs[:2])),
         ("打完剧情进异界差多少元素抗性", lambda rs: any("-60%" in r["content"] for r in rs[:2])),
         ("涂油 沙漠之蔑 液化情感配方", lambda rs: any(r["doc_type"] == "anoint" and "沙漠之蔑" in r["title"] and "液化轻蔑" in r["content"] for r in rs[:3])),
-        ("消减预兆 poe.ninja 市价", lambda rs: any(r["doc_type"] == "market" and "Whittling" in r["title"] for r in rs[:4])),
+        ("点金石 poe.ninja 市价", lambda rs: any(r["doc_type"] == "market" and "Orb of Alchemy" in r["title"] for r in rs[:4])),
     ]
     for q, pred in cases:
         res = client.get("/api/rag/search", params={"q": q, "top_k": 5}).json()
@@ -1561,7 +1577,7 @@ def test_v50_hybrid_rag_engine_apis_and_agent_tool(app_client):
         assert pred(res["results"]), f"RAG precision failed for: {q} -> {[r['title'] for r in res['results'][:3]]}"
 
     # 4) doc_types 单源过滤精确生效
-    mkt_only = client.get("/api/rag/search", params={"q": "Omen of Whittling", "doc_types": "market", "top_k": 5}).json()
+    mkt_only = client.get("/api/rag/search", params={"q": "Orb of Alchemy", "doc_types": "market", "top_k": 5}).json()
     assert mkt_only["matched_count"] >= 1
     assert all(r["doc_type"] == "market" for r in mkt_only["results"])
 
@@ -1866,11 +1882,10 @@ def test_v57_forge_attribute_base_filter_and_60_seasonal_pob_builds(app_client):
     all_res = client.get("/api/market/meta_builds", params={"limit": 100}).json()
     assert all_res["ok"] is True
     assert all_res["total_catalog"] >= 50
-    builds = all_res["builds"]
-    assert len(builds) >= 50
+    builds = [b for b in all_res["builds"] if b["season"] != "1.0"]
+    assert len(builds) >= 60
     seasons_found = {b.get("season") for b in builds}
     assert seasons_found == {"0.5.5", "0.5", "0.4", "0.3", "0.2"}
-    assert "1.0" not in seasons_found  # 1.0 瓦尔克拉斯征服者开服前不虚构 1.0 天梯 BD
     season_names = {b.get("season_name") for b in builds}
     assert {"0.5.5 禁忌仪式", "0.5 奥杜尔秘符", "0.4 瓦尔命途", "0.3 深渊崛起", "0.2 狩猎黎明"} == season_names
     for b in builds:
@@ -1887,8 +1902,19 @@ def test_v57_forge_attribute_base_filter_and_60_seasonal_pob_builds(app_client):
     dps_vals = [b["pob_calc"]["total_dps"] for b in s055["builds"]]
     assert dps_vals == sorted(dps_vals, reverse=True)
 
-    s10_empty = client.get("/api/market/meta_builds", params={"season": "1.0", "limit": 50}).json()
-    assert len(s10_empty["builds"]) == 0
+    s10 = client.get("/api/market/meta_builds", params={"season": "1.0", "limit": 50}).json()
+    ranking = s10['facets']['ranking']
+    assert len(ranking['top_classes']) == 10 and ranking['total_characters'] > 0
+    assert {r['class_rank'] for r in s10['builds']} == set(range(1, 11))
+    from server.atlas import get_atlas_db
+    skill_names = {v['slug']: v['name'] for v in get_atlas_db().skills}
+    for r in s10['builds']:
+        assert (r['ascendancy'] or r['class_name']) == ranking['top_classes'][r['class_rank']-1]['name']
+        assert [skill_names[k] for k in r['skill_slugs']] == r['core_skills']
+        assert r['why_it_works'] and r['common_ai_pitfalls'] and not r.get('pob_calc')
+        if r['reference_type'] == '公开攻略解读':
+            assert r['guide_source']['url'].startswith('https://maxroll.gg/poe2/build-guides/')
+            assert r['guide_source']['date'] and r['guide_source']['author']
 
     ci_ehp = client.get("/api/market/meta_builds", params={"defense": "纯护盾/CI", "sort_by": "ehp", "limit": 50}).json()
     assert len(ci_ehp["builds"]) >= 10
@@ -2026,7 +2052,9 @@ def test_v59_midcode_masking_poe2_scope_guard_and_v1_0_database(app_client, monk
     pg = client.get("/api/passive_graph").json()
     assert str((pg.get("meta") or {}).get("data_version")) == "1.0"
     assert (pg.get("meta") or {}).get("node_count", 0) >= 5500
-    assert len(pg.get("nodes") or {}) >= 5100
+    # 不含 9 个空白占位升华（每个 17 点），每个升华都必须有可选入口。
+    assert len(pg['nodes']) == 5004
+    assert all(not n.get('asc') or n['asc'] in pg['ascendancy_starts'] for n in pg['nodes'].values())
     assert "决斗者" in (pg.get("class_starts") or {})
     assert "暗影" in (pg.get("class_starts") or {})
 

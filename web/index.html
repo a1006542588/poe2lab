@@ -2014,6 +2014,18 @@
     padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
     transition: border-color .15s ease;
   }
+  .bd-ranks, .bd-ref { font-size:13px; line-height:1.65; color:var(--text-soft); }
+  .bd-ranks { margin:0 0 15px; color:var(--muted); font-size:12px; }
+  .bd-ranks strong, .bd-ref strong { font-size:15px; color:var(--gold-strong); }
+  .bd-rank-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(171px,100%),1fr));gap:5px;margin:8px 0; }
+  .bd-rank-grid button { display:flex;justify-content:space-between;align-items:center;padding:5px 8px;background:var(--panel);color:var(--text-soft);border:1px solid var(--border);border-radius:6px;font-size:12px;cursor:pointer; }
+  .bd-rank-grid button:hover { border-color:var(--gold); }
+  .bd-ranks b, .bd-ref b { color:var(--gold);font-weight:600; }
+  .bd-ref b { margin-right:8px; }
+  .bd-ref-label, .bd-ref footer { font-size:12px;color:var(--muted); }
+  .bd-ref footer { margin-top:auto;padding-top:6px;border-top:1px solid var(--border); }
+  .bd-ref a, .bd-ranks a { color:var(--gem-teal);text-decoration:none; }
+  .bd-ref a:hover, .bd-ranks a:hover { text-decoration:underline; }
   .bd-card:hover { border-color: rgba(217,164,91,.46); }
   .bd-card.selected { border-color: var(--gold); background: rgba(217,164,91,.045); }
   .bd-s-pill {
@@ -2844,24 +2856,24 @@
       </div>
     </div>
 
-    <!-- 10. 多 BD 实战参考库（0.2–0.5.5 已开服全 5 赛季 60 套 · 全 23 升华 · PoB2 引擎实算） -->
+    <!-- 10. 多流派参考 -->
     <div class="left-view" id="view-builds">
       <div class="search-wrap" style="gap:8px">
         <!-- 分赛季一键切换标签栏 -->
         <div class="bd-season-tabs" id="bd-season-tabs" role="tablist" aria-label="按 PoE2 赛季筛选 BD">
-          <button class="bd-season-tab active" data-season="" onclick="setBdSeason('')">全部已开服赛季 <span class="bd-cnt" id="bd-cnt-all">60</span></button>
-          <button class="bd-season-tab" data-season="0.5.5" onclick="setBdSeason('0.5.5')"><span class="bd-live-dot"></span>0.5.5 禁忌仪式 <span class="bd-cnt" id="bd-cnt-055">13</span></button>
+          <button class="bd-season-tab active" data-season="" onclick="setBdSeason('')">全部已开服赛季 <span class="bd-cnt" id="bd-cnt-all">…</span></button>
+          <button class="bd-season-tab" data-season="1.0" onclick="setBdSeason('1.0')"><span class="bd-live-dot"></span>1.0 瓦尔克拉斯征服者 <span class="bd-cnt" id="bd-cnt-10">…</span></button>
+          <button class="bd-season-tab" data-season="0.5.5" onclick="setBdSeason('0.5.5')">0.5.5 禁忌仪式 <span class="bd-cnt" id="bd-cnt-055">13</span></button>
           <button class="bd-season-tab" data-season="0.5" onclick="setBdSeason('0.5')">0.5 奥杜尔秘符 <span class="bd-cnt" id="bd-cnt-05">15</span></button>
           <button class="bd-season-tab" data-season="0.4" onclick="setBdSeason('0.4')">0.4 瓦尔命途 <span class="bd-cnt" id="bd-cnt-04">11</span></button>
           <button class="bd-season-tab" data-season="0.3" onclick="setBdSeason('0.3')">0.3 深渊崛起 <span class="bd-cnt" id="bd-cnt-03">11</span></button>
           <button class="bd-season-tab" data-season="0.2" onclick="setBdSeason('0.2')">0.2 狩猎黎明 <span class="bd-cnt" id="bd-cnt-02">10</span></button>
-          <button class="bd-season-tab" data-season="1.0" onclick="setBdSeason('1.0')" title="北京时间 2026-12-12 12:00 正式开服，开服后收录天梯实测 BD">1.0 瓦尔克拉斯征服者 <span class="bd-cnt" id="bd-cnt-10">未开服</span></button>
         </div>
 
         <!-- 极速检索与排序工具条（输入即筛，零延迟） -->
         <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;flex-shrink:0">
           <input id="bd-q-inp" placeholder="输入即搜：升华 / 技能 / 暗金 / 机制（如：血法、电弧、盾墙、天界合金、75%格挡、毒弓）…" oninput="applyMetaBuildFilters()" style="flex:1;min-width:210px" />
-          <select id="bd-asc-sel" onchange="applyMetaBuildFilters()" style="width:142px"><option value="">全部 23 升华</option></select>
+          <select id="bd-asc-sel" onchange="applyMetaBuildFilters()" style="width:142px"><option value="">全部升华</option></select>
           <select id="bd-sty-sel" onchange="applyMetaBuildFilters()" style="width:118px">
             <option value="">全部玩法</option>
             <option value="清图速刷">清图速刷</option>

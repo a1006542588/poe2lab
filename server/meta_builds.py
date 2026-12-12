@@ -1,9 +1,4 @@
-"""PoE2 真实高阶天梯构筑（全 5 个已开服赛季 0.2–0.5.5 共 60 套蓝图 · 全 23 成熟升华 · PoB2 引擎实算 DPS/EHP）检索与对比引擎。
-
-注：1.0《瓦尔克拉斯征服者》定于北京时间 2026-12-12 12:00 正式开服，开服前暂不虚构 1.0 天梯 BD。
-让 AI Agent 与前端「多 BD 实战参考」面板能按赛季、升华、防御体系、预算档位、玩法标签、技能、暗金或机制关键词，
-秒级查到真实成型 BD 的完整配装/技能连法蓝图、PoB2 实算数值分析与横向多 BD 对比。
-"""
+"""分赛季检索公开攻略、数据库推演与历史构筑。职业分布不代表技能或 BD 使用率。"""
 from __future__ import annotations
 
 import json
@@ -156,6 +151,7 @@ def search_meta_builds(
     data = load_meta_builds()
     all_builds = data.get("builds") or []
     facets = get_meta_build_facets(all_builds)
+    facets["ranking"] = data.get("ranking")
     limit = max(1, min(int(limit or 5), 100))
 
     asc_l = (ascendancy or "").strip().lower()
@@ -339,7 +335,9 @@ def compare_meta_builds(targets: list[str]) -> dict[str, Any]:
             "ascendancy": f"{b['ascendancy']} ({b.get('ascendancy_en','')})",
             "tier": b.get("tier", ""),
             "budget_tier": b.get("budget_tier", ""),
-            "budget_min_d": b.get("budget_min_d", 0),
+            "budget_min_d": b.get("budget_min_d"),
+            "reference_type": b.get("reference_type"),
+            "guide_source": b.get("guide_source"),
             "defense_archetype": b.get("defense_archetype", ""),
             "pob_calc": b.get("pob_calc") or {},
             "calc_analysis": b.get("calc_analysis") or "",

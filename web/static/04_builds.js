@@ -1,4 +1,4 @@
-/* ==================== 多 BD 实战参考库（0.2–0.5.5 已开服全 5 赛季 60 套 · 零延迟快筛 · PoB2 实算） ==================== */
+/* 分赛季流派参考 */
 let META_BUILDS_LOADED = false;
 let META_BUILDS_CATALOG = [];
 let META_BUILDS_FACETS = null;
@@ -11,7 +11,7 @@ const BD_FILTER_STATE = {
   onlyRound1: false,
 };
 const BD_SEASON_INFO = {
-  "1.0": { name: "1.0 瓦尔克拉斯征服者", en: "Conquerors of Wraeclast · 北京时间 2026-12-12 12:00 开服（暂无天梯 BD）", cls: "bd-s-10", order: 0 },
+  "1.0": { name: "1.0 瓦尔克拉斯征服者", en: "Conquerors of Wraeclast", cls: "bd-s-10", order: 0 },
   "0.5.5": { name: "0.5.5 禁忌仪式", en: "Forbidden Rites · 1.0 前最新已实测天梯赛季（12.4 万角色）", cls: "bd-s-10", order: 1 },
   "0.5": { name: "0.5 奥杜尔秘符", en: "Runes of Aldur · 绑定符文 · 符文结界 · 十三合金", cls: "bd-s-05", order: 2 },
   "0.4": { name: "0.4 瓦尔命途", en: "Fate of the Vaal · 最后的德鲁伊 · 阿兹里瓦尔神庙", cls: "bd-s-04", order: 3 },
@@ -46,7 +46,7 @@ async function ensureMetaBuildsLoaded() {
 async function loadMetaBuildsView() {
   const root = document.getElementById("bd-cards-root");
   if (!META_BUILDS_CATALOG.length) {
-    if (root) root.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:16px">正在加载全 5 赛季 60 套引擎实算流派库…</div>`;
+    if (root) root.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:16px">正在加载各赛季流派参考…</div>`;
     try {
       const data = await fetch("/api/market/meta_builds?limit=100").then(r => r.json());
       META_BUILDS_CATALOG = data.builds || [];
@@ -55,7 +55,7 @@ async function loadMetaBuildsView() {
       META_BUILDS_CATALOG.forEach(b => {
         META_BUILDS_MAP[b.id] = b;
         b._searchBlob = [
-          b.bd_code, b.season, b.season_name, b.season_en, b.title, b.title_en,
+          b.reference_type, b.guide_source?.author, b.bd_code, b.season, b.season_name, b.season_en, b.title, b.title_en,
           b.class_name, b.ascendancy, b.ascendancy_en, b.tier, b.budget_tier,
           b.defense_archetype, b.damage_type, b.archetype_tag, b.calc_analysis,
           b.deep_synergy?.core_loop, b.deep_synergy?.offense_math_why,
@@ -102,7 +102,7 @@ function _syncSeasonTabCounts() {
   setCnt("bd-cnt-04", byS["0.4"] || 0);
   setCnt("bd-cnt-03", byS["0.3"] || 0);
   setCnt("bd-cnt-02", byS["0.2"] || 0);
-  setCnt("bd-cnt-10", (byS["1.0"] || 0) > 0 ? byS["1.0"] : "未开服");
+  setCnt("bd-cnt-10", byS["1.0"] || 0);
 }
 
 function setBdSeason(code) {
@@ -152,7 +152,43 @@ function resetBdFilters() {
   applyMetaBuildFilters();
 }
 
+function renderBdRanking() {
+  const r = META_BUILDS_FACETS?.ranking;
+  if (!r?.top_classes?.length) return "";
+  return `<section class="bd-ranks">
+    <div><strong>1.0 职业占比前十</strong> · ${escHtml(r.date)} · ${Number(r.total_characters).toLocaleString()} 个角色 · <a href="https://poe.ninja/poe2/builds/conquerorsofwraeclast" target="_blank" rel="noopener noreferrer">poe.ninja ↗</a></div>
+    <div class="bd-rank-grid">${r.top_classes.map((v, i) => `<button type="button" title="${escAttr(v.class)}" onclick="filterBdRank(${i+1})"><span>${i+1}　${escHtml(v.name)}</span><b>${Number(v.pct).toFixed(2)}%</b></button>`).join("")}</div>
+    含未升华角色，点击职业查看相关路线。主技能前十与角色配装待核验；下列 1.0 参考依据公开攻略和技能库撰写，未作实测。
+  </section>`;
+}
+
+function filterBdRank(rank) {
+  resetBdFilters();
+  const choice = META_BUILDS_FACETS.ranking.top_classes[rank-1];
+  document.getElementById("bd-q-inp").value = choice.name;
+  setBdSeason("1.0");
+}
+
+function renderBdReference(b) {
+  const guide = b.guide_source || {};
+  const source = /^https:\/\/maxroll\.gg\/poe2\/build-guides\/[a-z0-9-]+$/.test(guide.url) ?
+    `<a href="${escAttr(guide.url)}" target="_blank" rel="noopener noreferrer">Maxroll · ${escHtml(guide.author)} · ${escHtml(guide.date)} ↗</a>` : "依据 1.0 技能与天赋数据";
+  const links = b.core_skills.map((name, i) => {
+    const slug = b.skill_slugs[i];
+    return `<a href="https://poe2db.tw/cn/${encodeURIComponent(slug)}" title="${escAttr(slug.replaceAll('_',' '))}" target="_blank" rel="noopener noreferrer">${escHtml(name)}${name === '震爆弹药' ? ' · '+escHtml(slug.replaceAll('_',' ')) : ''}</a>`;
+  });
+  return `<article class="bd-card bd-ref">
+    <div class="bd-ref-label">1.0　${escHtml(b.ascendancy || b.class_name)}　·　${escHtml(b.reference_type)}</div>
+    <strong>${escHtml(b.title)}</strong><div>${links.join('　')}</div>
+    <div><b>清图</b>${escHtml(b.why_it_works[0])}</div>
+    <div><b>攻坚</b>${escHtml(b.why_it_works[1])}</div>
+    <div><b>配装</b>${escHtml(b.craft_vs_buy_tips)}</div>
+    <div><b>易错点</b>${escHtml(b.common_ai_pitfalls[0])}</div>
+    <footer>${source}</footer></article>`;
+}
+
 function _renderSingleBdCard(b) {
+  if (b.reference_type) return renderBdReference(b);
   const sel = SELECTED_BD_IDS.includes(b.id);
   const sInfo = BD_SEASON_INFO[b.season] || { name: b.season_name || b.season || "", cls: "bd-s-05" };
   const r1Label = b.bd_code ? String(b.bd_code).replace(/^BD-/i, "精编 ") : "";
@@ -329,36 +365,19 @@ function applyMetaBuildFilters() {
   if (resetBtn) resetBtn.className = hasFilter ? "btn btn-gold-outline" : "btn";
 
   if (metaBar) {
-    const sLabel = season ? ` · 所选赛季：${BD_SEASON_INFO[season]?.name || season}` : " · 已开服全 5 赛季（0.2–0.5.5）分组视图";
-    const avgDps = sorted.length ? _fmtBdNum(sorted.reduce((acc, x) => acc + (x.pob_calc?.total_dps || 0), 0) / sorted.length) : "0";
-    metaBar.innerHTML = `共收录 <strong style="color:var(--gold-strong)">${META_BUILDS_CATALOG.length}</strong> 套已开服历史赛季实战流派（0.2–0.5.5 · 覆盖 23 升华 · 100% 经算法引擎实算）${escHtml(sLabel)} ｜ 命中 <strong style="color:var(--gold-strong)">${sorted.length}</strong> 套${sorted.length ? `（均实算秒伤 ${escHtml(avgDps)}）` : ""}`;
+    metaBar.textContent = `收录 ${META_BUILDS_CATALOG.length} 套 · 当前 ${sorted.length} 套 · 数值排序仅供有估算的历史蓝图参考`;
   }
 
+  const ranking = !season || season === "1.0" ? renderBdRanking() : "";
   if (!sorted.length) {
-    if (season === "1.0") {
-      root.innerHTML = `
-        <div style="background:rgba(217,164,91,.07);border:1px solid rgba(217,164,91,.35);border-radius:12px;padding:22px 24px;margin:8px 0;line-height:1.8">
-          <div style="font-size:15px;font-weight:700;color:var(--gold-strong);margin-bottom:8px">1.0《瓦尔克拉斯征服者》赛季尚未开服，暂无 1.0 实测天梯 BD</div>
-          <div style="font-size:13px;color:var(--text-soft)">
-            • 官方开服时间为 <strong>北京时间 2026-12-12 12:00（UTC 04:00）</strong>，当前国际服 poe.ninja 天梯角色数为 <code>0</code>；为保证严谨性，本站不将旧赛季流派冒充 1.0 实测 BD。<br>
-            • 本地离线数据库已提前同步 <strong>PoE2 1.0.0 正式版解包数据</strong>（19,940 条词缀、1,829 件底材、1,182 个技能宝石、27 个升华含决斗者与暗影、1.0 天赋星图），可直接用于 1.0 构筑推演与仿真做装。<br>
-            • 开服产生真实高阶天梯数据后，将第一时间实算并收录 1.0 成型构筑；开荒前可先参考最新已实测赛季 <strong>0.5.5《禁忌仪式》</strong> 与 <strong>0.5《奥杜尔秘符》</strong> 的成熟体系（注意对照 1.0 法杖前缀 +4 与破裂改版）。
-          </div>
-          <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
-            <button class="btn btn-primary" onclick="setBdSeason('0.5.5')">查看 0.5.5 禁忌仪式（13 套最新实测）</button>
-            <button class="btn" onclick="setBdSeason('')">查看全部已开服赛季（60 套）</button>
-          </div>
-        </div>`;
-    } else {
-      root.innerHTML = `<div style="color:var(--dim);padding:28px;text-align:center">未匹配到符合条件的流派，可点击「重置」或切换其他赛季查看全部 ${META_BUILDS_CATALOG.length} 套构筑。</div>`;
-    }
+    root.innerHTML = ranking + `<div style="padding:24px;text-align:center">没有匹配的流派。请调整筛选条件或重置。</div>`;
     renderBdCompareBar();
     return;
   }
 
   // Group by season when viewing "全部赛季" in default season mode
   if (!season && sortBy === "season") {
-    const seasonOrder = ["0.5.5", "0.5", "0.4", "0.3", "0.2"];
+    const seasonOrder = ["1.0", "0.5.5", "0.5", "0.4", "0.3", "0.2"];
     const sections = [];
     for (const sc of seasonOrder) {
       const group = sorted.filter(b => b.season === sc);
@@ -379,9 +398,9 @@ function applyMetaBuildFilters() {
           <div class="bd-cards-grid">${group.map(_renderSingleBdCard).join("")}</div>
         </section>`);
     }
-    root.innerHTML = sections.join("");
+    root.innerHTML = ranking + sections.join("");
   } else {
-    root.innerHTML = `<div class="bd-cards-grid">${sorted.map(_renderSingleBdCard).join("")}</div>`;
+    root.innerHTML = ranking + `<div class="bd-cards-grid">${sorted.map(_renderSingleBdCard).join("")}</div>`;
   }
   renderBdCompareBar();
 }

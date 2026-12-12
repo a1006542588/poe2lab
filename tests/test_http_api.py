@@ -199,10 +199,34 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         nodes = payload["nodes"]
         self.assertGreater(len(nodes), 4000)
-        for a, b in payload["edges"][:2000]:
+        for a, b in payload["edges"]:
             self.assertIn(a, nodes)
             self.assertIn(b, nodes)
         self.assertTrue(payload["class_starts"])
+
+    def test_tree_coordinates_and_shared_start(self):
+        from server.atlas import get_atlas_db, get_passive_payload
+        from scrape_poe2db_tree import RAW_JSON, calc_node_xy
+        import json
+        raw = json.loads(RAW_JSON.read_bytes())
+        graph = get_passive_payload()
+        nodes = graph['nodes']
+        self.assertEqual(len({(v['x'], v['y']) for v in nodes.values()}), len(nodes))
+        for k, v in nodes.items():
+            n = raw['nodes'][k]
+            self.assertEqual((v['x'], v['y']), (n['x'], n['y']))
+            self.assertEqual(calc_node_xy(n, raw['groups'], [], []), (v['x'], v['y']))
+        db = get_atlas_db()
+        for name, expected in [('决斗者', '攻击伤害'), ('佣兵', '投射物伤害'), ('决斗者', '攻击伤害')]:
+            route = db.shortest_passive_path(name, ['59915'])
+            self.assertEqual(route['total_points_required'], 1)
+            self.assertEqual(route['targets'], [expected])
+        for g in graph['class_groups']:
+            self.assertTrue(set(g['overrides']).issubset(nodes))
+            for a in g['ascendancies']:
+                self.assertIn(a['start'], nodes)
+        self.assertNotEqual(db.passive_view('女巫', '深渊巫妖')['23352']['name'],
+                            db.passive_view('女巫', '巫妖')['23352']['name'])
 
     def test_passive_graph_planner_metadata(self):
         """规划器依赖的元数据：点数、职业组、圆心、图集索引，少一样前端就瘫一半。"""

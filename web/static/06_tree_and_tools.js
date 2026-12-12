@@ -68,6 +68,7 @@ async function ensureTreeLoaded() {
       fetch("/api/passive_atlas").then(r => r.json()).catch(() => null),
     ]);
     TREE.nodes = graph.nodes || {};
+    TREE.baseNodes = TREE.nodes;
     TREE.list = Object.values(TREE.nodes);
     TREE.edges = graph.edges || [];
     TREE.classStarts = graph.class_starts || {};
@@ -94,7 +95,7 @@ async function ensureTreeLoaded() {
     resizeTreeCanvas();
     if (!restoreTreeBuild()) {
       const preferred = TREE.classGroups.find(g => g.names.includes("魔巫")) || TREE.classGroups[0];
-      if (preferred) setTreeClass(preferred.start, false);
+      if (preferred) setTreeClass(preferred.start, false, preferred.names[0]);
     }
     resetTreeView();
     renderTreeHud();
@@ -129,14 +130,38 @@ function buildTreeClassSelect() {
   if (!sel) return;
   sel.innerHTML = TREE.classGroups.map(g => {
     const label = g.names.filter(Boolean).join(" / ") || ("起点 " + g.start);
-    return `<option value="${escAttr(g.start)}">${escHtml(label)}</option>`;
+    return `<option value="${escAttr(g.names[0])}">${escHtml(label)}</option>`;
   }).join("");
+}
+
+function treeGroup(startId, name, asc) {
+  const candidates = TREE.classGroups.filter(g => !startId || g.start === String(startId));
+  // 旧存档只记录共同起点和组合名称；优先用升华还原职业。
+  return candidates.find(g => asc && g.ascendancies.some(a => a.name === asc)) ||
+    candidates.find(g => g.names.includes(name)) || (startId && candidates[0]);
+}
+
+function treeApplyOverrides(group, asc) {
+  const nodes = {...TREE.baseNodes};
+  const parent = asc && nodes[asc.start]?.asc;
+  if (parent && parent !== asc.name) {
+    for (const n of Object.values(nodes)) {
+      if (n.asc === parent) nodes[n.id] = {...n, asc: asc.name};
+    }
+  }
+  for (const [id, variant] of Object.entries({...group.overrides, ...asc?.overrides})) {
+    if (nodes[id]) nodes[id] = {...nodes[id], n: variant.name, s: variant.stats, i: variant.icon_index};
+  }
+  nodes[group.start] = {...nodes[group.start], n: group.names[0]};
+  if (asc) nodes[asc.start] = {...nodes[asc.start], n: asc.name};
+  TREE.nodes = nodes;
+  TREE.list = Object.values(nodes);
 }
 
 function buildTreeAscSelect() {
   const sel = treeEl("tree-asc-sel");
   if (!sel) return;
-  const group = TREE.classGroups.find(g => g.start === TREE.startId);
+  const group = treeGroup(TREE.startId, TREE.classKey);
   const asc = (group && group.ascendancies) || [];
   sel.innerHTML = `<option value="">未选择升华</option>` + asc
     .filter(a => a.start && TREE.nodes[a.start])
@@ -145,9 +170,11 @@ function buildTreeAscSelect() {
   sel.value = TREE.ascKey || "";
 }
 
-function setTreeClass(startId, notify) {
-  const group = TREE.classGroups.find(g => g.start === startId);
+function setTreeClass(startId, notify, name, asc) {
+  const group = treeGroup(startId, name, asc);
   if (!group) return;
+  startId = group.start;
+  treeApplyOverrides(group);
   const hadPoints = treeSpent("main") > 0 || treeSpent("asc") > 0;
   TREE.startId = startId;
   TREE.classKey = group.names[0] || "";
@@ -166,7 +193,7 @@ function setTreeClass(startId, notify) {
   if (input) input.value = "";
   buildTreeAscSelect();
   const sel = treeEl("tree-class-sel");
-  if (sel) sel.value = startId;
+  if (sel) sel.value = TREE.classKey;
   if (notify && hadPoints) treeToast("已切换职业，加点已重置");
   treeOnBuildChanged();
 }
@@ -174,14 +201,15 @@ function setTreeClass(startId, notify) {
 function onTreeClassChange() {
   const sel = treeEl("tree-class-sel");
   if (!sel) return;
-  setTreeClass(sel.value, true);
+  setTreeClass(TREE.classStarts[sel.value], true, sel.value);
   focusTreeClass();
 }
 
 function setTreeAsc(name, silent) {
-  const group = TREE.classGroups.find(g => g.start === TREE.startId);
+  const group = treeGroup(TREE.startId, TREE.classKey);
   const list = (group && group.ascendancies) || [];
   const item = list.find(a => a.name === name && a.start && TREE.nodes[a.start]);
+  if (group) treeApplyOverrides(group, item);
   TREE.ascKey = item ? item.name : "";
   TREE.ascStartId = item ? item.start : "";
   TREE.ascAlloc = new Set();
@@ -1214,12 +1242,11 @@ function renderTreeSide() {
 
 /* ---------- 构筑导入导出 ---------- */
 function treeBuildData() {
-  const group = TREE.classGroups.find(g => g.start === TREE.startId);
   return {
     app: "poe2-lab",
     kind: "passive-build",
     version: 1,
-    class: group ? group.names.join(" / ") : "",
+    class: TREE.classKey,
     class_start: TREE.startId,
     ascendancy: TREE.ascKey,
     ascendancy_start: TREE.ascStartId,
@@ -1241,8 +1268,10 @@ function applyTreeBuild(data) {
     startId = byName ? byName.start : "";
   }
   if (!startId || !TREE.nodes[startId]) return false;
-  const group = TREE.classGroups.find(g => g.start === startId);
+  const group = treeGroup(startId, data.class, data.ascendancy);
   if (!group) return false;
+  startId = group.start;
+  treeApplyOverrides(group, group.ascendancies.find(a => a.name === data.ascendancy));
   TREE.startId = startId;
   TREE.classKey = group.names[0] || "";
   TREE.alloc = new Set([startId]);
@@ -1269,7 +1298,7 @@ function applyTreeBuild(data) {
     }
   }
   const classSel = treeEl("tree-class-sel");
-  if (classSel) classSel.value = startId;
+  if (classSel) classSel.value = TREE.classKey;
   const ascSel = treeEl("tree-asc-sel");
   if (ascSel) ascSel.value = TREE.ascKey;
   treePruneOrphans("main");
@@ -1382,7 +1411,7 @@ async function showPassivePathOnTree(res) {
   const startName = TREE.aiStart;
   const group = TREE.classGroups.find(g =>
     (g.names || []).includes(startName) || (g.ascendancies || []).some(a => a.name === startName));
-  if (group && group.start !== TREE.startId) setTreeClass(group.start, false);
+  if (group && group.names[0] !== TREE.classKey) setTreeClass(group.start, false, group.names[0]);
   if (TREE.aiNodes.size) treeFocusNodes([...TREE.aiNodes]);
   updateTreeStatusBar();
   requestTreeRender();
@@ -2185,10 +2214,10 @@ function applyLoadedPob2ToTree() {
   if (!data || !TREE.loaded) return;
   const targetStart = data.class_start_id && TREE.nodes[data.class_start_id] ? data.class_start_id : "";
   if (targetStart) {
-    setTreeClass(targetStart, false);
+    setTreeClass(targetStart, false, data.class_name, data.ascendancy_name);
   } else if (data.class_name) {
     const g = TREE.classGroups.find(x => (x.names || []).some(nm => nm.includes(data.class_name) || data.class_name.includes(nm)));
-    if (g) setTreeClass(g.start, false);
+    if (g) setTreeClass(g.start, false, g.names[0]);
   }
   if (data.ascendancy_name) setTreeAsc(data.ascendancy_name, true);
   (data.main_node_ids || []).forEach(id => { if (TREE.nodes[id]) TREE.alloc.add(id); });
