@@ -99,7 +99,7 @@ async function load(){
     const s = data.share;
     document.title = s.title + " · PoE2 Lab 流放实验室";
     const stagedBtn = s.has_staged_guide
-      ? `<a class="btn btn-primary" href="/?plaza=${encodeURIComponent(s.share_id)}">在构筑广场打开完整交互详卡（装备悬停 / 一键做装 / 地图跑法）</a>`
+      ? `<a class="btn btn-primary" href="/?plaza=${encodeURIComponent(s.share_id)}">打开分阶段详卡（装备 / 做装 / 天赋）</a>`
       : "";
     const treeBtn = s.build_hash
       ? `<a class="btn" href="/#${encodeURIComponent(s.build_hash.replace(/^#/,''))}" style="border-color:var(--gold);color:var(--gold-strong)">在交互式天赋树中打开此盘面</a>`
@@ -110,6 +110,7 @@ async function load(){
         <h1 style="font-size:21px;letter-spacing:-0.02em">${esc(s.title)}</h1>
         <div class="meta">
           <span>作者：${esc(s.author_name)}</span>
+          ${s.has_staged_guide ? `<span class="pill">${esc(s.verified_badge || '规划版 · 待游戏实测')}</span>` : ''}
           ${s.class_name ? `<span class="pill">${esc(s.class_name)}${s.ascendancy_name ? " · "+esc(s.ascendancy_name) : ""}</span>` : ""}
           <span>浏览 ${s.views}</span>
           <span>${esc((s.created_at||"").slice(0,16).replace("T"," "))}</span>

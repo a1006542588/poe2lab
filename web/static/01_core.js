@@ -350,7 +350,7 @@ async function loadPlaza() {
       box.innerHTML = '<div style="padding:24px;text-align:center;color:var(--muted)">广场暂时还没有公开分享，快去把你的精彩构筑点击「分享此方案」发布到广场吧！</div>';
       return;
     }
-    // 将含分阶段实测详卡的官方/精选 BD 置顶展示
+    // 分阶段指南优先；规划版不使用实测标记或推算预算。
     items.sort((a, b) => (b.has_staged_guide ? 1 : 0) - (a.has_staged_guide ? 1 : 0));
     box.innerHTML = items.map(s => {
       if (s.has_staged_guide) {
@@ -360,9 +360,9 @@ async function loadPlaza() {
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
               <div style="display:flex;flex-direction:column;gap:5px">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  <span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(52,211,153,0.16);color:#6EE7B7;border:1px solid rgba(52,211,153,0.4)">✓ ${escHtml(s.verified_badge || "PoB2 全阶段实测通过")}</span>
-                  ${s.budget_range ? `<span class="tag-pill mono-num" style="border-color:var(--gold);color:var(--gold-strong)">造价 ${escHtml(s.budget_range)}</span>` : ""}
-                  <span class="tag-pill">${escHtml(s.stage_count || 4)} 阶段完整路线</span>
+                  ${s.verified_badge ? `<span class="tag-pill" style="color:#6EE7B7">✓ ${escHtml(s.verified_badge)}</span>` : '<span class="tag-pill" style="color:var(--gold-strong)">规划版 · 待游戏实测</span>'}
+                  ${s.budget_range?.split('→').every(v=>v.trim()) ? `<span class="tag-pill mono-num" style="border-color:var(--gold);color:var(--gold-strong)">造价 ${escHtml(s.budget_range)}</span>` : ""}
+                  <span class="tag-pill">${escHtml(s.stage_count)} 阶段路线</span>
                 </div>
                 <strong style="color:var(--gold-strong);font-size:16.5px;letter-spacing:-0.01em">${escHtml(s.title)}</strong>
               </div>
@@ -378,7 +378,7 @@ async function loadPlaza() {
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               ${s.class_name ? `<span class="tag-pill">${escHtml(s.class_name)}${s.ascendancy_name ? " · " + escHtml(s.ascendancy_name) : ""}</span>` : ""}
               ${(s.tags || []).slice(0, 5).map(t => `<span class="tag-pill" style="opacity:0.82">${escHtml(t)}</span>`).join("")}
-              <button class="btn btn-primary" style="margin-left:auto;padding:6px 14px;font-size:12.5px" onclick="openPlazaGuide('${escAttr(s.share_id)}')">打开分阶段实战详卡（装备悬停 / 一键做装 / 跑图）</button>
+              <button class="btn btn-primary" style="margin-left:auto;padding:6px 14px;font-size:12.5px" onclick="openPlazaGuide('${escAttr(s.share_id)}')">打开分阶段详卡（装备 / 做装 / 天赋）</button>
               <a class="btn" href="${escAttr(s.url)}" target="_blank" style="text-decoration:none;padding:6px 11px;font-size:12px">独立分享页</a>
               <button class="btn btn-gold-outline" style="padding:6px 11px;font-size:12px" onclick="remixSharedBuild('${escAttr(s.share_id)}')">基于此流派追问</button>
             </div>
@@ -410,10 +410,14 @@ async function openPlazaGuide(shareId) {
   if (!gv) return;
   if (lv) lv.style.display = "none";
   gv.style.display = "block";
-  gv.innerHTML = '<div style="padding:36px;text-align:center;color:var(--muted)">正在加载分阶段 PoB2 实测详卡…</div>';
+  gv.innerHTML = '<div style="padding:36px;text-align:center;color:var(--muted)">正在加载分阶段详卡…</div>';
   try {
     const res = await fetch("/api/shares/" + encodeURIComponent(shareId)).then(r => r.json());
     if (!res.share || !res.share.guide) throw new Error("该构筑暂未包含分阶段交互详卡");
+    if (res.share.guide.format === 'poe2lab-guide-1') {
+      closePlazaGuide();
+      return BdViewer.openShare(res.share);
+    }
     PLAZA_ACTIVE_SHARE = res.share;
     PLAZA_STAGE_IDX = 0;
     PLAZA_GUIDE_TAB = "gear";

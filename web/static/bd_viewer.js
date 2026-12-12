@@ -68,6 +68,10 @@ const BdViewer = (() => {
     return start(async()=>({ ...await read(`/static/bd/${id}.json?v=1`), title:b.title, ref:b,
       label:`Maxroll · ${b.guide_source.author} · ${b.guide_source.date} · 作者规划` }));
   }
+  function openShare(share) {
+    return start(() => ({title:share.title,stages:share.guide.stages,summary:share.guide.summary,
+      label:`${share.author_name} · ${share.verified_badge || '规划版 · 待游戏实测'}`}));
+  }
   function local() {
     const input=document.createElement('input');input.type='file';input.accept='.json';
     input.onchange=()=>start(async()=>{
@@ -218,7 +222,7 @@ const BdViewer = (() => {
     const highlights=ids.filter(k=>node(k)?.nb||node(k)?.kb||node(k)?.jb);
     return `<p class="bd-note">仅预览当前配置，白色为起点，青色为武器组专属节点。${ids.length>graph.points.total?'此规划超出本站默认点数，请核对额外天赋点。':''}</p><div class="bv-overview"><section class="pg-skill-card"><h3>主树 · ${ids.length} 点</h3>${draw(ids,t.class_start)}${lines(highlights)}<details><summary>查看全部节点</summary>${lines(ids)}</details></section><section class="pg-skill-card"><h3>${e(t.ascendancy||'未升华')}</h3>${t.ascendancy_passives.length?draw(t.ascendancy_passives,t.ascendancy_start||graph.ascendancy_starts[t.ascendancy])+lines(t.ascendancy_passives):''}</section></div>`;
   }
-  return {open,strip,close,select,local,importCode,parse,stage,focusItem,forge,
+  return {open,openShare,strip,close,select,local,importCode,parse,stage,focusItem,forge,
     reopen(){if(draft)start(()=>draft);},forget(){pinDraft(null);},
     phase(i){step=i;render();},weapons(i){weapon=i;render();},
     toggle(i){const node=box.querySelector(`#bv-tip-${i}`);node.hidden=!node.hidden;}
