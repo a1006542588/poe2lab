@@ -117,6 +117,30 @@ def test_auto_local_skill_answers_stream_without_charging_or_saving_chat(app_cli
         assert db.query(BudgetHold).count() == db.query(Message).count() == db.query(Conversation).count() == 0
 
 
+def test_local_planner_stream_and_link_repair(app_client, monkeypatch):
+    from server import chat_service
+    from server.models import BudgetHold
+    client, session = app_client
+    token = _register_user(client, "planner_test")["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    def unexpected(*args, **kwargs):
+        pytest.fail("explicit local requests must not call a model")
+    monkeypatch.setattr(chat_service, "run_multi_agent", unexpected)
+    monkeypatch.setattr(chat_service, "_run_single_agent", unexpected)
+    stream = client.post("/api/chat/stream", headers=headers, json={"mode": "multi", "messages": [
+        {"role": "user", "content": "本地推演：90 级暗影 BD，两种升华各一套，比较连线和打法"},
+    ]})
+    events = {block.splitlines()[0]: json.loads(block.splitlines()[1][6:]) for block in stream.text.strip().split("\n\n")}
+    final = events["event: done"]
+    assert final["reply"] == events["event: delta"]["text"]
+    assert all(name in final["reply"] for name in ("暗影大师", "潜伏者", "夜刃", "剧毒陷阱"))
+    assert final["billing"]["cost_micro_cny"] == final["billing"]["calls_count"] == 0
+    with session() as db:
+        assert db.query(BudgetHold).count() == db.query(Message).count() == db.query(Conversation).count() == 0
+    repair = client.post("/api/tools/validate_links", json={"main_skill": "夜刃", "support_gems": ["火焰陷阱", "致盲 I"]}).json()
+    assert repair["invalid_count"] == 1 and "致盲 I" in repair["repair"]["replacement"]
+
+
 def test_ai_day_boundary():
     from datetime import datetime, timezone
     utc = timezone.utc

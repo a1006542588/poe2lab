@@ -236,7 +236,8 @@ function askAiFromProbCalc() {
 
 async function runFreeLinkCheck() {
   const main_skill = (document.getElementById("tb-link-main").value || "").trim();
-  const support_gems = (document.getElementById("tb-link-sups").value || "").trim().split(/[\s,，、]+/).filter(Boolean);
+  const support_gems = (document.getElementById("tb-link-sups").value || "").trim()
+    .split(/[,，、+＋]+|\s+(?![IV]+(?:[\s,，、+＋]|$))/i).map(s => s.trim()).filter(Boolean);
   const box = document.getElementById("tb-link-result");
   if (!main_skill) { box.innerHTML = '<span style="color:var(--danger)">请输入主技能名称</span>'; return; }
   box.textContent = "核验中…";
@@ -249,7 +250,8 @@ async function runFreeLinkCheck() {
   box.innerHTML = `
     <div style="margin-bottom:8px">主技能：<strong style="color:var(--gold-strong)">${escHtml(res.main_skill)}</strong>（全库合法可连辅助共 ${res.total_supported_by_pool} 颗${res.base_spirit_reservation ? ` · 基础精魂保留 ${res.base_spirit_reservation}` : ""}）</div>
     ${(res.checks || []).map(c => `<div style="padding:4px 0;color:${c.valid ? "var(--ok)" : "var(--danger)"}">${c.valid ? "✓" : "✕"} ${escHtml(c.input)} — ${escHtml(c.reason)}${c.matched_name && c.matched_name !== c.input ? ` (${escHtml(c.matched_name)})` : ""}</div>`).join("")}
-    ${(res.recommended_supports || []).length ? `<div style="margin-top:8px;font-size:12px;color:var(--muted)">数据库热门推荐辅助：${res.recommended_supports.map(x => `<span class="tag-pill" style="margin:2px">${escHtml(x)}</span>`).join(" ")}</div>` : ""}`;
+    ${res.repair ? `<div style="margin-top:10px;color:var(--gold-strong)">建议调整：${escHtml([res.main_skill, ...res.repair.replacement].join(" + "))}</div><div>${escHtml(res.repair.action)}</div>` : ""}
+    ${(res.recommended_supports || []).length ? `<div style="margin-top:8px;font-size:12px;color:var(--muted)">图鉴推荐辅助：${res.recommended_supports.map(x => `<span class="tag-pill" style="margin:2px">${escHtml(x)}</span>`).join(" ")}</div>` : ""}`;
 }
 
 let LAST_INTEL_TAB = "rag";

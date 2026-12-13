@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from engine.build_planner import checked_links
 from server.atlas import get_atlas_db
 from server.auth import get_current_user
 from server.database import get_db
@@ -67,7 +68,7 @@ def api_calc_prob(req: CalcProbReq):
 @router.post("/api/tools/validate_links")
 def api_validate_links(req: ValidateLinksReq):
     atlas = get_atlas_db()
-    return atlas.validate_skill_links(req.main_skill, req.support_gems)
+    return checked_links(atlas, req.main_skill, req.support_gems)
 
 
 @router.post("/api/tools/incremental_path")

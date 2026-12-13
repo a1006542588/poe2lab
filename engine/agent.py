@@ -313,7 +313,7 @@ def format_tree_context_prompt_block() -> str:
             at = calc.get("attributes") or {}
             sk = calc.get("active_skill") or {}
             lines.append(
-                f"- 当前盘面 PoB2 实时基准（{sk.get('name','')} Lv.{sk.get('effective_level',20)}）："
+                f"- 仅天赋与基准装备试算，未计实际装备和连线，非角色实测（{sk.get('name','')} Lv.{sk.get('effective_level',20)}）："
                 f"DPS {off.get('total_dps',0):.0f}（均伤 {off.get('avg_hit',0):.0f} × {off.get('rate',0):.2f}/s，"
                 f"增伤 +{off.get('total_inc_pct',0)}%，暴击 {off.get('crit_chance_pct',0)}% / {off.get('crit_mult_pct',200)}%）；"
                 f"生命 {df.get('life',0)} / 护盾 {df.get('energy_shield',0)} / 魔力 {df.get('mana',0)} / 精魂 {df.get('spirit',100)}；"
@@ -1781,7 +1781,8 @@ class ModDatabase:
         else:
             res_note = "无持续精魂保留（若为装备授予技能通常无基础保留）"
 
-        rec_list = [x.get("name") for x in (det.get("recommended_supports") or []) if isinstance(x, dict) and x.get("name")][:12]
+        rec_list = [g["name"] for tier in det.get("recommended_supports") or [] for g in tier.get("gems", [])
+                    if g.get("name") and g.get("slug") in det.get("supported_by", [])][:12]
         return {
             "main_skill": det.get("name"),
             "slug": det.get("slug"),
@@ -3071,6 +3072,25 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "plan_builds",
+            "description": "推演 1.0 构筑，优先用于新建或比较 BD。按角色等级、精魂和辅助槽筛选，检查连线、升华路径与主树下一点。未提供角色装备时只能比较基准变化。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "class_name": {"type": "string", "description": "基础职业，如暗影"},
+                    "ascendancy": {"type": "string", "description": "升华，如潜伏者"},
+                    "main_skill": {"type": "string", "description": "仅限明确指定的主技能，中文名或 slug"},
+                    "goal": {"type": "string", "enum": ["攻坚", "速刷", "开荒"]},
+                    "level": {"type": "integer", "description": "角色等级，默认按 90 级推演"},
+                    "slots": {"type": "integer", "description": "可用辅助槽数 0–5，默认 2"},
+                    "spirit": {"type": "integer", "description": "可分配精魂上限，未提供则省略"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "shortest_passive_path_from_allocated",
             "description": "多源 BFS 增量算点：当用户已携带右侧天赋树已点盘面（或给出已点节点 ID）时，计算从当前已点盘面连向目标大点/基石还需额外补最少多少点。",
             "parameters": {
@@ -3847,6 +3867,7 @@ def build_system_prompt(concise: bool = True) -> str:
         f"{poe2_iron_laws}"
         f"{market_rate_line}"
         "回答原则：\n"
+        "构筑推演或选择流派时先参考 plan_builds；对照连线、升华前置、精魂和等级。repair 是已另行复核的替换建议，原组合仍不合法。区分基准试算与角色实测，缺装备不能承诺 DPS 或造价。\n"
         "1. **严格紧扣用户提问范围**：用户只问「技能」时，只查只答技能/精神增益/辅助宝石（调用 `search_mechanism` 时传 `scope='skills'`）；推荐多连辅助时可调用 `validate_skill_links` 校验每颗辅助是否合法可连。\n"
         "2. 当用户粘贴游戏内 Ctrl+C 装备文本求诊断/做装路线时，必须先调用 `parse_pasted_item` 解析底材、物等、精确前后缀与 T 级，再按需查 `calc_mod_probability` / `search_crafting` / `get_market_prices` 给精确概率、实价成本与止损线。\n"
         "3. 遇到跨领域/语义模糊/复合机制或需要全库兜底查证时，**优先调用全量混合 RAG 工具 `rag_search`**（覆盖全库 14 类 15,800+ 语义块，三路融合秒出跨源依据）；机制/版本/流派/PoB2 算法问题结合 `search_wiki` / `read_wiki_page`（其中 `read_wiki_page('pob2_calc')` 收录全套 PoB2 伤害防御算法）；**凡涉及构筑推荐、换装对比、天赋加点收益或防御体检，必须主动调用 `calculate_build_stats` 进行 PoB2 实算对比（输出 DPS / EHP / 物理承伤 / 抗性缺口）**；问属性缩放查 `search_mechanism`；查词缀用 `search_mods`（含精确 T 级），算概率用 `calc_mod_probability`，查市价用 `get_market_prices`，查天赋算点用 `shortest_passive_path` / `shortest_passive_path_from_allocated`。\n"
@@ -4012,8 +4033,13 @@ def dispatch_tool(db: ModDatabase, name: str, args: dict) -> str:
         res = db.shortest_passive_path_from_allocated(**args)
     elif name == "parse_pasted_item":
         res = db.parse_pasted_item(**args)
+    elif name == "plan_builds":
+        from engine.build_planner import plan_builds
+        tree = CTX_TREE_CONTEXT.get() if CTX_TREE_CONTEXT is not None else None
+        res = plan_builds(db, tree=tree, **args)
     elif name == "validate_skill_links":
-        res = db.validate_skill_links(**args)
+        from engine.build_planner import checked_links
+        res = checked_links(db, **args)
     elif name == "validate_skill_groups":
         res = db.validate_skill_groups(**args)
     elif name == "get_ascendancy":

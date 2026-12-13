@@ -20,6 +20,7 @@ from engine.agent import (
     sanitize_runtime_settings,
     shrink_messages_to_budget,
 )
+from engine.build_planner import chat_plan, format_plans
 from engine.chat_intent import understand_chat
 from engine.multi_agent import run_multi_agent
 from engine.tool_calls import FINAL_INSTRUCTION, ToolCalls
@@ -271,11 +272,24 @@ def execute_agent_chat(
 
     # 零轮次 Auto-RAG 预检索：自动从全量 14 源 Hybrid RAG 召回最相关 PoE2 事实依据（<150ms，不污染专用做装蓝图 Prompt）
     rag_context = ""
+    plan_context = ""
     intent = None
     if custom_system_prompt is None and user_messages:
         intent = understand_chat(user_messages, db, tree_context)
-        if mode == "auto" and allowed_tools is None and not _cancelled():
-            direct = intent.exact_answer(db)
+        if allowed_tools is None and not _cancelled():
+            direct = intent.exact_answer(db) if mode == "auto" else None
+            plan = chat_plan(db, intent, tree_context) if not direct else None
+            if plan:
+                if on_progress:
+                    on_progress(f"已核对 1.0 构筑候选：{len(plan.get('plans', []))} 套。")
+                if intent.question.startswith("本地推演"):
+                    refs = {s["slug"]: {"slug": s["slug"], "name": s["name"]} for p in plan.get("plans", [])
+                            for s in p["ready"] + p["supports"]}
+                    direct = {"reply": format_plans(plan), "tool_skills": list(refs.values()),
+                              "tool_trace": [{"name": "plan_builds", "args": {}, "summary": {"matched_count": len(plan.get('plans', []))}}],
+                              "route_info": {"mode": "local", "experts": [], "reason": "本地推演"}}
+                else:
+                    plan_context = "\n\n【1.0 候选，仅供比选。遵守用户限制，保留未满足的条件。】\n" + format_plans(plan)[:2200]
             if direct:
                 try:
                     if on_delta:
@@ -284,8 +298,8 @@ def execute_agent_chat(
                     return direct, collector.summary(), direct["elapsed_sec"]
                 finally:
                     clear_request_cancelled(user_id, request_id)
-        rag_context = intent.skill_evidence()
-        if intent.query:
+        rag_context = plan_context + intent.skill_evidence()
+        if intent.query and len(rag_context) < 2200:
             try:
                 from server.rag_engine import build_auto_rag_context
                 rag_context += build_auto_rag_context(intent.query, top_k=5, max_chars=2600 - len(rag_context))
@@ -313,6 +327,7 @@ def execute_agent_chat(
                     mode=mode,
                     fast_model=fast_model_name,
                     intent=intent,
+                    plan_context=plan_context,
                     concise=concise,
                     is_cancelled=_cancelled,
                     on_progress=on_progress,

@@ -43,7 +43,7 @@ TOOLS_BY_NAME = {t["function"]["name"]: t for t in TOOLS}
 EXPERT_META = {
     "mechanism": {
         "label": "机制 & PoB2 算分专家",
-        "tools": ["rag_search", "calculate_build_stats", "search_wiki", "read_wiki_page", "search_meta_builds", "compare_meta_builds", "search_keywords", "search_mechanism", "get_market_prices"],
+        "tools": ["rag_search", "calculate_build_stats", "plan_builds", "search_wiki", "read_wiki_page", "search_meta_builds", "compare_meta_builds", "search_keywords", "search_mechanism", "get_market_prices"],
     },
     "gear": {
         "label": "装备 & 做装 & 经济专家",
@@ -76,6 +76,7 @@ EXPERT_META = {
             "rank_skills_by_level",
             "validate_skill_links",
             "validate_skill_groups",
+            "plan_builds",
             "search_meta_builds",
             "search_mechanism",
             "search_wiki",
@@ -127,6 +128,7 @@ def build_expert_prompt(expert_key: str, concise: bool = True, for_multi: bool =
         pass
     common_rules = (
         f"{scope_guard}"
+        "新建 BD 优先参考已给出的 1.0 候选；如需调整条件且获授权可用 plan_builds。连线失败时保留原错误并给出 repair 复核方案，注意区分模拟面板和实测。\n"
         "【核心铁律】只能基于本地 PoE2 数据库工具、本地权威 PoE2 LLM-Wiki（`search_wiki`/`read_wiki_page`）与 poe.ninja 实时市价（`get_market_prices`）的真实查询结果作答，严禁凭记忆编造数值、公式、装备名或技能名。\n"
         "【PoE2 1.0.0 & PoB2 v0.25.0+ 防错红线】① 术语：`Orb of Alchemy`=点金石（❌非炼金石）、左旋=前缀/右旋=后缀；② **1.0 法杖(+3/+4)/长杖(+4/+5)/法器(+1) `+技能等级` 已改前缀且法伤前缀改为总增 MORE**，项链/武器等仍以本地 1.0 词缀库实查为准；③ 精华 0.3+ 仅蓝→黄、0.5+ 精华与 13 合金共享 1 条工艺词缀上限、重组器禁用、同质化预兆移除、1.0 破裂需≥4条非渎灵词缀、裂隙精华加破裂 +20% 品质上限；④ 护甲 `AR/(AR+10*DMG)` 且元素护甲抗性前结算、杂技已移除、偏转减伤40%上限95%、格挡上限50%、混沌击中2×伤ES(仅毒/血绕过ES)、1.0 护符槽上限6个且有3套武器组；⑤ **1.0 底层大改**：死亡凋零改+5%/层 DoT易伤（凋零衰解转混沌击中禁DoT）、暴击弱点改最终暴率+1%/层(上限10层8s)、必爆重掷-50%暴伤、完全破甲+25%物理易伤(15s)、曝露-30%、流血30%/s(8s)、中毒4s、点燃5s、附加攻击时间取代总攻击时间、起手打击取代满血、穿透止步0%；⑥ 幽冥盛宴重做为召唤物复活、Ange管交易所、石碑直插地图仪、绑定符文与奥杜尔遗产符文禁插腐化/圣化装。\n"
         "**严禁混淆照搬《流放之路 1》（PoE1）的旧机制或词缀前后缀**；未查到就直接说明未收录。\n"
@@ -264,12 +266,15 @@ def _summarize_tool(fn_name: str, result_obj: dict) -> dict:
             "base": result_obj.get("base_name"),
             "ilvl": result_obj.get("item_level"),
         }
+    if fn_name == "plan_builds":
+        return {"titles": [p["title"] for p in result_obj.get("plans", [])]}
     if fn_name == "validate_skill_links":
         return {
             "main_skill": result_obj.get("main_skill"),
             "valid": result_obj.get("valid_count"),
             "invalid": result_obj.get("invalid_count"),
             "rejected": [c.get("input") for c in result_obj.get("checks", []) if not c.get("valid")][:5],
+            "repair": result_obj.get("repair"),
         }
     if fn_name == "validate_skill_groups":
         return {
@@ -578,6 +583,7 @@ def synthesize_reports(
     concise: bool = True,
     on_delta: Callable[[str], None] | None = None,
     is_cancelled: Callable[[], bool] | None = None,
+    plan_context: str = "",
 ) -> str:
     """主控汇总器：把多位专家的查库报告整合成一份清晰、无冲突、可落地的最终方案（支持真流式吐字）。"""
     logic = _read_custom_logic()
@@ -607,6 +613,7 @@ def synthesize_reports(
         f"{brevity_rule}"
         + (f"\n参考用户底层逻辑：\n{logic}\n" if logic else "")
         + tree_block
+        + plan_context
     )
     rs = load_runtime_settings()
     window, reserve = rs["context_window"], rs["max_output_tokens"]
@@ -649,6 +656,7 @@ def run_multi_agent(
     on_delta: Callable[[str], None] | None = None,
     rag_context: str = "",
     intent: ChatIntent | None = None,
+    plan_context: str = "",
 ) -> dict:
     """
     入口：
@@ -772,6 +780,7 @@ def run_multi_agent(
         concise=concise,
         on_delta=on_delta,
         is_cancelled=is_cancelled,
+        plan_context=plan_context,
     )
     return {
         "reply": final_reply,
