@@ -3,9 +3,9 @@
 
 把「数据结构不变量」集中到一处，供两边复用：
 
-  1. **抓取收尾**：`python3 data_health.py` —— 重跑 `tools/scrapers/` 之后跑一遍，
+  1. **抓取收尾**：`python3 -m tools.data_health` —— 重跑 `tools/scrapers/` 之后跑一遍，
      有 error 就退出码 1，避免把半截数据带进仓库。
-  2. **测试**：`tests/test_knowledge_base.py` 直接断言零 error。
+  2. **测试**：`tests/tools/test_knowledge_base.py` 直接断言零 error。
 
 只校验**结构与引用完整性**（字段是否齐全、图引用可解析、索引是否自洽、资源是否落地），
 不校验会随赛季变动的具体数值——所以刷新数据不会误报，真坏了才会响。
@@ -398,7 +398,7 @@ def format_report(db, issues: list[Issue]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="data_health.py",
+        prog="python -m tools.data_health",
         description="校验 P2F 离线知识库的结构与引用完整性（重跑爬虫后使用）",
     )
     parser.add_argument("--json", action="store_true", help="输出机器可读的 JSON")

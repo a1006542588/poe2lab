@@ -1,6 +1,6 @@
 #!/bin/bash
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 echo "=========================================="
 echo "  P2F · PoE2 Foundry 启动中..."
@@ -12,4 +12,4 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
-python3 -u web_ui.py
+exec python3 -u -m desktop "$@"

@@ -4,17 +4,14 @@ from __future__ import annotations
 import os
 import plistlib
 import struct
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+from desktop import shortcut
 
-from desktop import shortcut  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class ShortcutTests(unittest.TestCase):

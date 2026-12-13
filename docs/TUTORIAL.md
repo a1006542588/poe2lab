@@ -4,7 +4,7 @@
 
 # P2F 图文教程：从安装到实战
 
-> **适用版本**：v0.1.1（2026-12-08）　**平台**：macOS / Windows / Linux　**依赖**：Python 3.9+，零第三方库
+> **适用范围**：桌面单机版　**平台**：macOS / Windows / Linux　**依赖**：Python 3.9+，零第三方库
 >
 > P2F（PoE2 Foundry）是一套 **本地优先**的《流放之路 2》构筑工作台：左栏管理对话，中栏问 AI，右栏查全量离线图鉴。本教程覆盖安装、模型配置、两种 AI 模式、九大图鉴、天赋算点、设置与更新，并给出可直接套用的提问模板。**第一次使用建议先看第 0 节：检查并更新到最新版。**
 
@@ -106,19 +106,19 @@ git clone https://github.com/a1006542588/poe2lab.git
 cd poe2lab
 
 # 2) 启动
-python3 web_ui.py
+python3 -m desktop
 ```
 
 也可以直接双击启动脚本，效果相同：
 
-- **macOS**：双击 `start.command`
-- **Windows**：双击 `start.bat`
+- **macOS**：双击 `desktop/start.command`
+- **Windows**：双击 `desktop/start.bat`
 
 启动成功后终端会打印：
 
 ```text
 P2F · PoE2 Foundry 已启动：http://127.0.0.1:8765
-已加载 18137 条词缀、447 件暗金、958 颗技能宝石。按 Ctrl+C 退出。
+已加载 19940 条词缀、456 件暗金、1182 颗技能宝石。按 Ctrl+C 退出。
 ```
 
 浏览器会自动打开 `http://127.0.0.1:8765`。**关闭服务**：回到终端按 `Ctrl+C`，或直接关掉终端窗口。
@@ -126,9 +126,9 @@ P2F · PoE2 Foundry 已启动：http://127.0.0.1:8765
 ### 2.3 常用启动参数
 
 ```bash
-python3 web_ui.py --no-browser      # 不自动打开浏览器
-PORT=8766 python3 web_ui.py         # 换端口（Windows PowerShell：$env:PORT="8766"; python web_ui.py）
-NO_BROWSER=1 python3 web_ui.py      # 等价于 --no-browser
+python3 -m desktop --no-browser      # 不自动打开浏览器
+PORT=8766 python3 -m desktop         # 换端口（Windows PowerShell：$env:PORT="8766"; python -m desktop）
+NO_BROWSER=1 python3 -m desktop      # 等价于 --no-browser
 ```
 
 > 首次启动会有 1–3 秒的加载时间，因为要在内存里解析上万条词缀和五千多个天赋节点，属正常现象。
@@ -168,7 +168,7 @@ AI 功能需要一个 **OpenAI 兼容**的模型接口。不配置也能用全�
 
 ### 3.2 用 `.env` 固定配置（可选）
 
-如果不想每次换浏览器都重填，可以复制 `.env.example` 为 `.env`：
+如果不想每次换浏览器都重填，可以复制 `desktop/.env.example` 为项目根目录的 `.env`：
 
 ```ini
 BASE_URL=https://api.deepseek.com/v1
@@ -464,7 +464,7 @@ BFS 最短共需 26 点　起点：女巫 → [心灵升华 ×] [异能魔力 ×
 
 - **版本对比**：读取本地 `VERSION`，与 GitHub 最新 Release 的 tag 按数字逐段比较（如 `0.1.1 < 0.2.0`），不是简单字符串比较。
 - **下载兜底**：优先直连 GitHub，失败自动切换国内加速镜像。
-- **安全校验**：压缩包里必须能找到 `web_ui.py`，否则立即中止，不覆盖任何文件。
+- **安全校验**：压缩包里必须包含 `VERSION`、`desktop/__main__.py`、桌面页面与共用引擎等核心文件，否则立即中止，不覆盖任何文件。
 - **原地覆盖 + 热重启**：逐文件覆盖后，用相同端口自动重启服务，页面会自动刷新；不会另开浏览器标签。
 - **保护名单**（本地已存在则绝不覆盖）：`.env`、`.env.local`、`output/runtime_settings.json`、`output/uniques/unique_tags.json`、`output/custom_logic.md`。
 - **自定义逻辑对照**：新版 `custom_logic.md` 会另存为 `output/custom_logic.latest.md`，方便你对比合并。
@@ -658,7 +658,7 @@ poe2lab/
 
 ### 15.4 版权与致谢
 
-- 代码部分采用 [MIT License](LICENSE)。
+- 代码部分采用 [MIT License](../LICENSE)。
 - 所有《流放之路 2》游戏文本、数值与美术资源版权归 **Grinding Gear Games** 所有；离线中文数据整理自 [poe2db.tw](https://poe2db.tw/cn/)。
 - 本项目仅供个人学习与构筑研究，请勿用于商业用途，与 GGG 无关联。
 

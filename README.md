@@ -1,285 +1,93 @@
-<p align="center">
-  <img src="assets/poe2-foundry-readme-banner.jpg" alt="PoE2 Foundry (P2F) Banner" width="100%" />
-</p>
+# PoE2 Lab · 流放实验室
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Python-3.9%2B-C29B61?style=flat-square&logo=python&logoColor=ECEEF2&labelColor=16181C" alt="Python 3.9+" height="22" />&nbsp;
-  <img src="https://img.shields.io/badge/Dependencies-Zero%20Third--Party-5AB3AC?style=flat-square&labelColor=16181C" alt="Zero Dependencies" height="22" />&nbsp;
-  <img src="https://img.shields.io/badge/Architecture-Domain%20Agent%20Harness-C29B61?style=flat-square&labelColor=16181C" alt="Domain Agent Harness" height="22" />&nbsp;
-  <img src="https://img.shields.io/badge/Data-poe2db.tw%20CN-8B92A0?style=flat-square&labelColor=16181C" alt="poe2db.tw CN" height="22" />&nbsp;
-  <img src="https://img.shields.io/badge/License-MIT-78B886?style=flat-square&labelColor=16181C" alt="MIT License" height="22" />
-</p>
+《流放之路 2》的中文构筑工作台。查技能和词缀、规划天赋、预览 PoB2 角色，或从一件目标装备开始研究做装路线。
 
-<p align="center">
-  <strong>P2F（PoE2 Foundry）</strong> 是一个面向《流放之路 2》的 <strong>本地优先（Local-First）领域 Agent Harness 与全量离线图鉴工作台</strong>。<br/>
-  零第三方依赖，纯 Python 标准库驱动；将全量装备词缀、暗金、技能等级表、天赋树图算法与多专家 AI 协作融为一体。
-</p>
+**[打开在线工作台](https://poe2lab.cc/)** · [单机版图文教程](docs/TUTORIAL.md) · [部署与回滚](deploy/README.md) · [图鉴维护](tools/README.md) · [更新记录](docs/CHANGELOG.md)
 
----
+| 你想做什么 | 从这里开始 |
+| --- | --- |
+| 找一套 BD，从开荒看到后期 | 在线版 → **构筑广场** → 打开分阶段详卡，切换等级查看装备、技能、天赋和打法 |
+| 研究一件装备怎么做 | 打开构筑的装备页，悬停看词缀，点 **一键分析怎么做** 送到做装台 |
+| 导入自己的构筑 | 在天赋构筑台导入 PoB2 码；已有本站指南 JSON，可在构筑广场选 **打开本地指南** |
+| 在自己电脑查图鉴、规划天赋 | 按下方步骤启动单机版。查本地图鉴不需要 API Key |
 
-## 开发入口
+## 本地启动
 
-| 任务 | 在项目根目录执行 | 修改位置 |
-| --- | --- | --- |
-| 公网站点 | `python -m pip install -r requirements.txt`，设置 `ADMIN_PASSWORD` 后 `python -m server.main` | [服务端](server/) · [前端](web/) · [部署](deploy/README.md) |
-| 桌面单机 | `python web_ui.py`，或 `start.bat` / `start.command` | [桌面端](desktop/) · [教程](docs/TUTORIAL.md) |
-| 共用工具 | `python agent_demo.py --test-tools` | [引擎](engine/) |
-| 离线图鉴 | `python data_health.py --quiet` | [校验与更新](tools/) |
-| 回归测试 | `python -m pytest tests -q` | [测试](tests/) |
+建议用 Python 3.12。下载 [源码 ZIP](https://github.com/a1006542588/poe2lab/archive/refs/heads/main.zip) 并解压，或运行：
 
-公网入口使用独立依赖和配置；下文的零依赖说明适用于单机版。前端使用原生脚本，由 `web/index.html` 确定加载顺序，改动无需打包。构筑广场在 `web/static/app/plaza.js`，构筑预览在 `web/static/bd_viewer.js`，做装台在 `web/static/forge.js`。
-
-## 界面预览
-
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/demo-multi-expert-unique.jpg" alt="多专家深度构筑与技能暗金联动" width="100%" /><br/>
-      <sub><b>多专家并发构筑 + 图鉴实时联动</b>：4 位领域专家并发查库汇总，回复自动提取暗金/技能标签并锚定右侧详情卡</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/demo-passive-planner.jpg" alt="交互式天赋规划器" width="100%" /><br/>
-      <sub><b>交互式天赋规划器</b>：4,600+ 节点点击加点/退点，123 天赋点 + 8 升华点，右侧实时汇总已激活的属性与词条，支持涂油标记</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/demo-skill-detail.png" alt="技能 1-40 级数值与推荐辅助" width="100%" /><br/>
-      <sub><b>全量技能库 & 1–40 级数值表</b>：覆盖 958 颗技能/辅助宝石，内置推荐辅助（T1–T5）与 Supported By 反向关联</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/demo-settings-center.png" alt="Harness 参数设置中心" width="100%" /><br/>
-      <sub><b>Harness 参数设置中心</b>：18 项返回上限、最大步数、上下文窗口、温度与首步强制查库均可在 UI 内实时热调</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/settings-custom-provider.jpg" alt="自定义服务商与任意模型配置" width="100%" /><br/>
-      <sub><b>自定义服务商 & 任意模型</b>：一键接入第三方中转站 / Ollama / Kimi 等 OpenAI 兼容接口，支持测试连接自动拉取模型列表，API Key 按服务商独立隔离</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="assets/screenshots/settings-update-shortcut.png" alt="在线自动更新与桌面快捷启动" width="100%" /><br/>
-      <sub><b>在线热更新 & 桌面快捷方式</b>：自动检测新版并保留个人配置；一键在 macOS / Windows / Linux 桌面生成带 P2F 图标的启动快捷方式</sub>
-    </td>
-  </tr>
-</table>
-
----
-
-## 核心特性
-
-- **为什么不做普通 RAG，而是做 Agent Harness？**
-  - PoE2 构筑涉及严格的**全库召回**（不能漏掉《献祭之心》《盾墙》等关键机制件）、**精确数值排序**（40 级技能倍率排行）、**图论最短路**（BFS 天赋算点）与**权重概率计算**。
-  - P2F 将全量结构化 JSONL 驻留内存，把模型不擅长的检索、排序、算点与概率全部接管为**确定性 Python 工具**，并通过 `require_tool_first`（首步强制查库）从根源压制幻觉。
-- **双模式 AI 协作引擎（模型无关）**
-  - **经典单 Agent**：单轮快速精确查库、机制答疑、算点与词缀权重计算。
-  - **多专家深度构筑**：4 位专家（`机制专家` / `技能与连线专家` / `装备与做装专家` / `天赋树专家`）并发查库，最后由主控汇总为完整 BD 方案；支持配置任意 OpenAI 兼容接口（DeepSeek / 通义千问 / 硅基流动 / OpenAI / 中转站 / 本地 Ollama 等），支持「＋ 自定义服务商」与**手动输入任意模型名**，也可选填独立 Fast Model 加速子专家查库。
-- **内置自动检测更新 & 弹窗通告 & 一键原地热更新（无需 Git，下载压缩包也能持续升级）**
-  - 每次打开网页后台自动对比 GitHub 最新 Release；发现新版时**自动弹出更新通告窗**展示版本对比与完整更新日志，提供 **「立即更新」** 与 **「稍后更新」**（左下角同步保留 `发现新版 vX.Y.Z · 一键更新` 入口）。
-  - 点击 **「立即更新」** 或 **「一键更新并重启」** 后，纯 Python 自动下载最新整合包（直连失败自动切换国内加速镜像兜底），安全覆盖代码与最新赛季离线图鉴后自动热重启并刷新网页。
-  - **严格保护个人数据**：对话历史与 API Key 保存在浏览器本地，同时默认绝不覆盖用户的 `.env`、`output/runtime_settings.json`、`output/uniques/unique_tags.json` 与 `output/custom_logic.md`（官方新版逻辑另存为 `custom_logic.latest.md` 供对照）。
-- **一键生成桌面快捷启动图标（无需每次找脚本或敲命令）**
-  - 在 **设置中心 → 数据与在线更新** 点击 **「在桌面创建启动图标」**（或运行 `python3 shortcut.py`），自动识别 macOS / Windows / Linux 在桌面生成带 P2F 图标的快捷启动入口；之后直接双击桌面图标即可启动并打开工作台（若服务已在运行则直接拉起浏览器）。
-- **三栏联动工作台（Obsidian Foundry 暗黑铸铁视觉）**
-  - **左栏**：多会话持久化管理（支持自定义重命名、切换与删除）+ Harness 三标签页设置中心（含 18 项返回上限/步数/上下文窗口热调与在线更新面板）。
-  - **中栏**：AI 对话、实时耗时计时器、可折叠工具调用轨迹、一键中断请求、简洁/详细模式切换。
-  - **右栏**：9 大图鉴模块采用 **4 格可滑动精简导航槽**（暗金 / 词缀 / 底材 / 工艺 / 技能 / 天赋树 / 升华 / 涂油 / 逻辑）；AI 回复中提及的**暗金、技能、底材与天赋路线**自动高亮为可点击超链接并一键联动跳转。
-  - **技能页全量铺开 + 关键词标签筛选（参考 poe2db 技能页）**：958 颗技能/宝石一次全量渲染（按帧分批追加，不再截前 80 个）；顶部提供标签云，标签取自宝石自身词条（`效果区域 / 持续时间 / 火焰 / 投射物 / 召唤生物 …`，并清洗掉 `类别:` 前缀与 `等级:` 噪声），多选为 **AND** 语义（同时命中才算数），标签旁显示全库出现次数，常按次数降序先露 40 个、其余可展开；与关键词、宝石大类、颜色属性三组筛选叠加生效，支持一键「重置筛选」，切标签/输关键词即时出结果。
-  - **天赋规划器（参考 poe2db 的 passive-skill-tree）**：点击节点自动 BFS 补路径加点、再点退点并连带移除后续节点；天赋点 123 / 升华点 8 分开计数；节点用 poe2db 图集（本地 `skills.webp` + `frame.webp`）按 Art 路径裁切绘制，连线按轨道画弧；右侧常驻「已激活加成」面板，把已加点（含涂油）的属性与词条按同类合并实时汇总；支持职业与升华切换、搜索过滤、悬浮词条、构筑 JSON 导入导出与 `#build=` 分享链接、涂油专属节点标记；AI 算出的路线可「一键加点」。
-- **可热更新的领域逻辑与参数**
-  - 在「逻辑」标签页直接编辑 `output/custom_logic.md`（机制优先级、避坑规则），保存后下一轮对话立即注入 System Prompt。
-  - 在「设置中心」直接调节 18 项运行时参数（持久化至 `output/runtime_settings.json`），无需重启服务。其中「模型与 API」页新增 **上下文窗口（context_window）/ 单次最大输出（max_output_tokens）/ 请求超时（request_timeout_sec）**（截图：`assets/screenshots/settings-model-context.png`）：窗口决定每轮带多少历史与工具结果，超了就从最早的对话开始裁（并在 System Prompt 里注明已省略），而不是把超长请求硬塞给服务商换一个 400。
-
----
-
-## 系统架构
-
-```mermaid
-flowchart LR
-    U[三栏工作台 Web UI] --> M{协作模式}
-    M -->|经典单 Agent| S[单 Agent 工具循环]
-    M -->|多专家深度构筑| E[4 专家并发查库]
-    E --> SYN[主控汇总器]
-
-    S --> T[确定性 Python 工具层]
-    E --> T
-
-    subgraph T[确定性工具与护栏]
-      direction TB
-      T1[search_mechanism 全库机制联查]
-      T2[search_uniques / mods / bases / vaal / crafting]
-      T3[rank_skills_by_level 1-40级排行]
-      T4[shortest_passive_path BFS 最短路]
-      T5[calc_mod_probability 权重概率]
-    end
-
-    T --> DB[(本地全量离线库 JSONL/JSON)]
-    S --> LINK[自动提取暗金/技能/底材/天赋锚点]
-    SYN --> LINK
-    LINK --> U
-```
-
----
-
-## 内置离线知识库总览
-
-所有数据均抓取自 `poe2db.tw/cn/` 并结构化存储于 `output/` 目录：
-
-| 数据模块 | 记录规模 | 核心内容 |
-| :--- | :--- | :--- |
-| **装备词缀库** | `18,137` 条（46 个装备分类） | 前缀/后缀/腐化/渎灵/增幅器、物等、权重、标签、可出部位 |
-| **全量装备底材库** | `1,764` 件（33 部位 / `584` 图标） | 基础物理 DPS、护甲/闪避/护盾/符文结界/精魂/暴击/攻速/格挡排序与固有词缀 |
-| **瓦尔宝珠腐化附魔** | `337` 条（31 个装备与珠宝部位） | 同部位普通/魔法/稀有/暗金通用瓦尔腐化池，底材页一键折叠速查 |
-| **常规工艺物品库** | `55` 件（含 `55` 枚本地图标） | 提升稀有度通货、强化/移除词缀通货、亵渎骨头与 `27` 种核心做装预兆 |
-| **暗金装备库** | `447` 件（含 `447` 张高清图） | 游戏内完整悬浮卡、Cultivated 变异词缀池、自定义标签系统 |
-| **技能与辅助库** | `958` 颗（含 `958` 枚图标） | 主动/辅助/精魂/装备自带技能、`1–40` 级数值表、推荐辅助、Supported By |
-| **天赋星图** | `4,634` 可见节点 / `6,069` 条边 | 真实 `(x, y)` 坐标与分组轨道、6 职业组 / 36 个升华起点、22 个涂油专属节点、本地图标与边框图集、加点规划器与 BFS 算点 |
-| **升华职业库** | `23` 个升华 / `409` 个节点 | 升华立绘、按起点 BFS 深度排列的完整前置依赖链 |
-| **液化情感与涂油** | `27` 种情感 / `874` 条配方 | 完整 3 瓶组合配方，标注 `17` 个涂油专属核心天赋 |
-| **官方机制词典** | `760` 条机制词条 | 装备/技能卡片内悬停即查官方机制定义 |
-
----
-
-## 快速启动
-
-公网多人版使用 `python -m server.main`，首次创建管理员前必须设置 `ADMIN_PASSWORD`。部署和回滚步骤见 [公网版运维说明](deploy/README.md)。下面的 `web_ui.py` 为桌面单机版，不应转发到公网。
-
-> 📖 第一次使用？先看 **[图文教程 TUTORIAL.md](docs/TUTORIAL.md)**：安装、接入模型、九大图鉴、天赋算点全流程，均配界面截图。
-
-### 1. 环境要求
-- **Python 3.9+**（零第三方依赖，不需要 `pip install` 任何包）
-
-### 2. 克隆并一键启动
 ```bash
 git clone https://github.com/a1006542588/poe2lab.git
 cd poe2lab
-
-# 方式 A（推荐）：直接双击启动脚本，自动弹出浏览器访问 http://127.0.0.1:8765
-#   - macOS：双击 start.command
-#   - Windows：双击 start.bat
-
-# 方式 B：命令行启动（加 --no-browser 可禁止自动弹窗）
-python3 web_ui.py
-
-# 方式 C：在桌面生成 P2F 启动图标（也可在网页「设置中心 → 数据与在线更新」一键生成）
-python3 shortcut.py
 ```
 
-> 默认端口 `8765`；若被别的程序占用，会自动顺延到下一个空闲端口（最多尝试 20 个），并在终端打印实际访问地址。也可显式指定：`PORT=9000 python3 web_ui.py`。
+以下命令都在**仓库根目录**执行。Windows 通常使用 `python`，macOS 和 Linux 可改为 `python3`。
 
-> 可选：复制 `.env.example` 为 `.env` 填入 API Key；也可以启动后直接在页面左下角 **设置中心** 配置 `Base URL`、`Model` 与 `API Key`（仅保存于本地浏览器）。
->
-> **自定义模型 & 多服务商隔离**：主模型和 Fast Model 均支持**直接手动输入任意模型名**（或点击「拉取接口可用模型」自动获取）。DeepSeek / 通义千问 / 硅基流动 / OpenAI 各自独立保存自己的 Key，切换服务商会自动切换对应的 Key；如需接入第三方中转站、Kimi、Ollama 等其他服务，点 **＋ 自定义服务商** 填写名称、Base URL、默认模型与 Key 并测试连接即可。
+### 单机版 · 自己使用
 
-> **提示**：如果你使用带深度思考的推理模型（如 `deepseek-v4-pro` / `deepseek-reasoner`），P2F 已默认解除小 `max_tokens` 截断限制，并通过提示词控制简洁/详细输出，避免推理链占满额度导致空回复。
-
----
-
-## 运行测试
-
-在仓库根目录使用独立的虚拟环境运行全套测试（含公网服务）：
+Windows 双击 [desktop/start.bat](desktop/start.bat)，macOS 双击 [desktop/start.command](desktop/start.command)。也可以直接执行：
 
 ```bash
-python3 -m pip install -r requirements.txt
-python3 -m pytest tests -q
+python -m desktop
 ```
 
-测试锁定的是**数据结构不变量**（键是否齐全、天赋图引用是否可解析、主树是否连通、图标是否落地）与**确定性工具的行为**（检索、排序、BFS 算点、权重概率），不锁死会随赛季变动的具体数值——因此重新抓取数据后不会误报，而真正坏掉的数据会立刻报出来。
+浏览器会自动打开 [本地工作台](http://127.0.0.1:8765/)。端口被占用时以终端打印的地址为准。按 `Ctrl+C` 停止。要用 AI，可在设置里填写模型信息，或参考 [单机配置示例](desktop/.env.example) 在根目录创建 `.env`。
 
----
+<details>
+<summary>查看单机版界面：天赋规划与多专家分析</summary>
 
-## 贡献指南
+| 天赋路线与加成 | 多专家分析与图鉴联动 |
+| --- | --- |
+| ![天赋规划器](assets/screenshots/demo-passive-planner.jpg) | ![多专家构筑分析](assets/screenshots/demo-multi-expert-unique.jpg) |
 
-欢迎通过 Fork + Pull Request 参与共建：
+</details>
 
-- **按功能切分分支**：开发新功能或修复建议单独开分支，保持 `main` 随时可运行。
-- **提交前跑通测试**：安装 `requirements.txt` 后，在仓库根目录执行 `python -m pytest tests -q`。
-- **离线数据校验**：若通过 `tools/scrapers/` 刷新了 `output/` 数据，请运行 `python3 data_health.py` 完成结构自检。
+### 多人版 · 本地开发或自建站点
 
----
+需要账户、钱包、构筑广场和管理后台时，启动多人版。两种模式默认都用 `8765` 端口，切换前先关闭正在运行的服务。
 
-## 数据抓取与版本更新
+1. 按 [服务端配置示例](server/.env.example) 在根目录创建 `.env`。首次建库需设置至少 12 位的独立强密码 `ADMIN_PASSWORD`。已有 `.env` 时只补齐需要的配置。
+2. 按系统创建虚拟环境、安装依赖并启动：
 
-当《流放之路 2》发布新赛季或数值补丁时，可按需重新运行对应的零依赖爬虫脚本刷新本地离线库：
+**Windows · PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r server/requirements.txt
+.\.venv\Scripts\python.exe -m server.main
+```
+
+**macOS / Linux**
 
 ```bash
-python3 -m tools.scrapers.mods fetch
-python3 -m tools.scrapers.mods build          # 刷新 46 类装备词缀（18,137+）
-python3 -m tools.scrapers.bases         # 刷新 33 类装备底材（1,764+）
-python3 -m tools.scrapers.vaal_enchants # 刷新 31 部位瓦尔宝珠腐化附魔（337）
-python3 -m tools.scrapers.crafting      # 刷新 55 件常规工艺与做装预兆
-python3 -m tools.scrapers.uniques fetch
-python3 -m tools.scrapers.uniques build       # 刷新暗金列表与图片
-python3 -m tools.scrapers.details       # 刷新暗金游戏内完整详情卡
-python3 -m tools.scrapers.gems fetch
-python3 -m tools.scrapers.gems build          # 刷新全量技能/辅助宝石与图标
-python3 -m tools.scrapers.gem_details fetch
-python3 -m tools.scrapers.gem_details build   # 刷新 1-40 级数值表与推荐辅助
-python3 -m tools.scrapers.keywords      # 刷新官方机制词典
-python3 -m tools.scrapers.tree          # 刷新天赋树节点、坐标、边图、分组轨道与图标图集
-python3 -m tools.scrapers.ascendancies  # 刷新 23 个升华职业与节点依赖
-python3 -m tools.scrapers.emotions      # 刷新液化情感与涂油配方
+python3 -m venv .venv
+.venv/bin/python -m pip install -r server/requirements.txt
+.venv/bin/python -m server.main
 ```
 
-### 天赋树（新赛季 / 1.0 上线）
+打开 [工作台](http://127.0.0.1:8765/) 或 [管理后台](http://127.0.0.1:8765/admin)。Windows 下次可直接双击 [server/start.bat](server/start.bat)。公网部署请参考 [Nginx、systemd 与 Docker 配置](deploy/README.md)。
 
-天赋树数据版本**不写死**：脚本会先打开 poe2db 的天赋树页面，从它的画布脚本里读出当前 `poe2version`，再按这个版本抓数据与图集。所以 1.0 上线后通常只要重跑：
+## 数据保存在哪里
+
+在线版的私人对话、偏好和构筑档案按账号保存在当前浏览器。**换设备或清理浏览器数据前，请先在设置中导出备份。** 服务端保存账户、验证和消费记录，以及用户主动确认发布的内容。使用 AI 时，模型会收到本次请求所需的上下文。
+
+本地运行时，`.env` 存放配置，`data/` 存放数据库与索引，`drafts/` 用于私人构筑草稿。这三项都不进入 Git。
+
+## 开发与维护
+
+| 任务 | 代码位置 |
+| --- | --- |
+| 修改在线页面、构筑广场和做装台 | [web/](web/) · [广场](web/static/app/plaza.js) · [构筑预览](web/static/bd_viewer.js) · [做装台](web/static/forge.js) |
+| 修改 API、账户和计费 | [server/routers/](server/routers/) · [计费](server/billing.py) · [AI 预算](server/ai_budget.py) |
+| 修改共用图鉴查询或多专家分析 | [engine/](engine/) |
+| 修改桌面启动、快捷方式和版本更新 | [desktop/](desktop/) |
+| 维护采集脚本和离线数据 | [tools/](tools/) · [output/](output/) |
+| 运行回归测试或部署 | [测试说明](tests/README.md) · [运维说明](deploy/README.md) |
 
 ```bash
-python3 -m tools.scrapers.tree            # 自动探测版本 → 重抓 data_cn.json + 图标/边框图集 → 重建图与索引
-python3 -m tools.scrapers.tree --force    # 本地有旧缓存但想强制重下（比如官方热修）
-python3 -m tools.scrapers.tree --version 1.0 --force   # 探测失败/想指定版本时
+python -m tools.data_health --quiet  # 校验本地图鉴和图片引用
+python -m tools.refresh --dry-run    # 联网比较天赋树版本，不写入数据
 ```
 
-重跑后会自动刷新 `poe2_passive_graph.json`、`poe2_passives.jsonl`、`poe2_passive_atlas.json` 与 `assets/`；重启 `web_ui.py` 即可生效（图只构建一次并缓存在内存里）。
+从旧版本升级？[查看启动命令与文件位置变更](docs/UPGRADE.md)。
 
-**哪些是数据驱动、哪些可能要动一行代码**：
-
-- 点数（123/8）、职业与升华列表、升华起点、节点坐标/轨道/图标、涂油配方——全部来自数据，不用改代码。
-- 节点样式按「节点类型 + isNotable/isKeystone/isJewelSocket/isBlighted」映射，在 `desktop/index.html` 的 `treeKind()` 里；如果 1.0 新增了全新节点类型（比如新的特殊机制节点），它会先按小天赋样式显示，补一行映射即可。
-- 图集文件名（`skills.webp` / `frame.webp`）如果官方改名，改脚本顶部的 `ASSETS` 常量。
-
-### 抓完自检
-
-刷新数据后跑一遍结构自检，避免把半截数据带进仓库：
-
-```bash
-python3 data_health.py            # 人类可读报告；有 error 时退出码 1
-python3 data_health.py --quiet    # 只输出结论（适合塞进脚本/CI）
-python3 data_health.py --json     # 机器可读
-python3 data_health.py --no-assets  # 跳过图片落地检查（只想查 JSON 时更快）
-```
-
-它校验的是**结构与引用完整性**：词缀字段是否齐全、天赋图邻居是否可解析、主树是否连通、机制别名索引是否自洽、涂油是否标准 3 瓶、引用的图标是否真的落在磁盘上。规模异常、少量孤点这类「数据源本身就不完美」的情况只报 warn，不会把自检判死。
-
-退出码：`0` 无 error ｜ `1` 有 error ｜ `2` 数据文件读不出来。
-
----
-
-## 目录结构
-
-```text
-poe2lab/
-├── server/                    # 公网 FastAPI 服务，HTTP 接口在 routers/
-├── web/                       # 公网工作台、站长页和分享页
-│   └── static/                # app/ 按功能拆分脚本，styles/ 工作台样式，bd/ 参考构筑
-├── engine/                    # 公网与单机共用的图鉴、工具、对话与版本读取
-├── desktop/                   # 单机 HTTP 服务、独立页面、快捷方式与版本更新
-├── tools/                     # refresh.py 隔离构建、data_health.py 校验
-│   └── scrapers/              # 按图鉴类型组织的 12 个采集模块
-├── deploy/                    # systemd 单元、数据发布与回滚说明
-├── tests/                     # 单机、公网和数据更新回归测试
-├── docs/                      # 使用教程、设计与历史交接说明
-├── assets/                    # 品牌图、图标与教程截图
-├── output/                    # 随项目提供的离线图鉴、词典和攻略
-├── data/                      # 运行时数据库及索引（不提交）
-└── drafts/                    # 本地构筑草稿与预览（不提交）
-```
-
----
-
-## 更新日志与开源协议
-
-- 完整版本变更记录请参阅 [CHANGELOG.md](CHANGELOG.md)。
-- 代码部分采用 [MIT License](LICENSE) 开源。
-- **数据声明**：所有《流放之路 2》游戏文本、数值与美术资源版权归 **Grinding Gear Games** 所有，离线中文数据整理自 **[poe2db.tw](https://poe2db.tw/cn/)**，本项目仅用于个人学习与构筑研究，请勿用于商业用途。
+代码采用 [MIT 许可](LICENSE)。游戏文本、数值与美术资源归 Grinding Gear Games 所有。离线图鉴整理自 [PoE2DB 中文站](https://poe2db.tw/cn/)，仅供学习与构筑研究。

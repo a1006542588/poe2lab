@@ -7,16 +7,10 @@ from __future__ import annotations
 
 import gzip
 import json
-import sys
 import threading
 import unittest
 import urllib.error
 import urllib.request
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 
 class HttpServerTestCase(unittest.TestCase):

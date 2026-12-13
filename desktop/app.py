@@ -3,7 +3,7 @@
 流放之路2（PoE2）装备词缀 Agent Web UI
 
 零第三方依赖，直接复用 engine.agent 的数据库和工具：
-  python3 web_ui.py
+  python3 -m desktop
   默认访问：http://127.0.0.1:8765
 """
 from __future__ import annotations
@@ -66,12 +66,13 @@ def _schedule_self_restart(delay: float = 1.2):
     """更新完成后延迟热重启服务，保持当前端口不变且不重复弹新浏览器标签。"""
     def _do_restart():
         time.sleep(delay)
-        args = [sys.executable, "-u", str(ROOT / "web_ui.py"), "--no-browser"]
+        args = [sys.executable, "-u", "-m", "desktop", "--no-browser"]
         if os.name == "nt":
             import subprocess
             subprocess.Popen(args, cwd=str(ROOT))
             os._exit(0)
         else:
+            os.chdir(ROOT)
             os.execv(sys.executable, args)
     threading.Thread(target=_do_restart, daemon=True).start()
 
@@ -969,7 +970,7 @@ def main() -> int:
         server, port = create_http_server(preferred_port)
     except RuntimeError as e:
         print(f"[错误] {e}")
-        print("提示：可换一个端口启动，例如 PORT=9000 python web_ui.py")
+        print("提示：可换一个端口启动，例如 PORT=9000 python -m desktop")
         return 1
 
     url = f"http://127.0.0.1:{port}"

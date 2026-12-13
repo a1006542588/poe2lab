@@ -9,9 +9,9 @@
   通过 Function Calling 做精确查询与权重概率计算（不需要向量 RAG）。
 
 使用方式：
-  1. 复制 config.example.env 为 .env 并填入你的 API_KEY / BASE_URL / MODEL
-  2. 运行交互对话：python3 agent_demo.py
-  3. 无 API Key 本地测试工具：python3 agent_demo.py --test-tools
+  1. 复制 desktop/.env.example 为项目根目录的 .env 并填入你的 API_KEY / BASE_URL / MODEL
+  2. 运行交互对话：python3 -m engine.agent
+  3. 无 API Key 本地测试工具：python3 -m engine.agent --test-tools
 """
 from __future__ import annotations
 import json
@@ -4162,11 +4162,11 @@ def main():
     model = os.environ.get("MODEL", "gpt-4o-mini")
 
     if not api_key:
-        print("\n未检测到 API_KEY！请先复制 config.example.env 为 .env 并填写你的 API 信息，或设置环境变量：")
+        print("\n未检测到 API_KEY！请先复制 desktop/.env.example 为项目根目录的 .env 并填写你的 API 信息，或设置环境变量：")
         print("  export API_KEY='sk-xxx'")
         print("  export BASE_URL='https://api.deepseek.com/v1'")
         print("  export MODEL='deepseek-chat'")
-        print("\n想先无 Key 测试本地查询工具，请运行：python3 agent_demo.py --test-tools")
+        print("\n想先无 Key 测试本地查询工具，请运行：python3 -m engine.agent --test-tools")
         sys.exit(1)
 
     print(f"当前模型：{model} ({base_url})")

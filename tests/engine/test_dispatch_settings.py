@@ -6,18 +6,13 @@ JSON 序列化出错，模型拿到的就是错数据或超长噪音。
 from __future__ import annotations
 
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from engine import agent as agent_demo  # noqa: E402
-from tests import fixtures  # noqa: E402
+from engine import agent as agent_demo
+from tests import fixtures
 
 
 class RuntimeSettingsTests(unittest.TestCase):

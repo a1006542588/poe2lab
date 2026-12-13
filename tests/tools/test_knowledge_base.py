@@ -5,16 +5,13 @@
 """
 from __future__ import annotations
 
-import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+from tools import data_health
+from tests import fixtures
 
-from tools import data_health  # noqa: E402
-from tests import fixtures  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class KnowledgeBaseTests(unittest.TestCase):

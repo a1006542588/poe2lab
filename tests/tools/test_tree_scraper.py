@@ -1,15 +1,10 @@
 """天赋树抓取脚本的纯逻辑测试：版本探测与 URL 拼装（不联网、不写文件）。"""
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
-from tools.scrapers import tree as scraper  # noqa: E402
+from tools.scrapers import tree as scraper
 
 
 class TreeScraperTests(unittest.TestCase):

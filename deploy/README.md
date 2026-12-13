@@ -1,14 +1,25 @@
 # PoE2 Lab 公网多人版：部署与回滚
 
-公网入口为 `python -m server.main`，使用 `web/` 前端。`web_ui.py` 启动 `desktop/` 中的桌面单机版。本说明对应单机 Nginx + systemd + SQLite WAL，仓库根目录的 `nginx.conf` 则是 Docker 模板，不要直接覆盖已有 TLS 站点。
+公网入口为 `python -m server.main`，使用 `web/` 前端。`python -m desktop` 启动 `desktop/` 中的桌面单机版。本说明对应单机 Nginx + systemd + SQLite WAL，`docker/nginx.conf` 则是 Docker 模板，不要直接覆盖已有 TLS 站点。
 
 ## 代码发布目录
 
-公网运行需要 `server/`、`engine/`、`web/`、`VERSION`、`requirements.txt`、`output/` 和 `assets/`。启用自动更新时同时部署 `tools/`、`update_data.py`、`deploy/publish_data.py`。根目录命令保留为兼容入口。仅发布代码时，保留服务器 `.env`、`.venv/`、`data/` 和 `output/`，不要把 `drafts/` 打包。先让新静态资源就位，再切换 `web/index.html`，并同步更新服务端的 Python 包。检查 `/api/health`、构筑广场与定时器状态。
+公网运行需要 `server/`、`engine/`、`web/`、`VERSION`、`server/requirements.txt`、`output/` 和 `assets/`。启用自动更新时同时部署 `tools/` 和 `deploy/publish_data.py`。从旧版升级需要同步替换 `poe2-data-update.service` 并执行 `systemctl daemon-reload`，避免定时器调用已移除的旧脚本。仅发布代码时，保留服务器 `.env`、`.venv/`、`data/` 和 `output/`，不要把 `drafts/` 打包。先让新静态资源就位，再切换 `web/index.html`，并同步更新服务端的 Python 包。检查 `/api/health`、构筑广场与定时器状态。
+
+## Docker Compose
+
+在仓库根目录按照 [server/.env.example](../server/.env.example) 准备 `.env`，设置 `ADMIN_PASSWORD`，容器端口使用 `8765`。首次启动前确认 `output/` 和 `assets/` 已就位。
+
+```bash
+docker compose -f deploy/docker/compose.yaml config --quiet
+docker compose -f deploy/docker/compose.yaml up -d --build
+```
+
+该模板由 Nginx 对外提供 HTTP 80 端口。`data/` 持久化，`output/` 只读。对外提供 HTTPS、自动刷新图鉴或使用可写知识库时，请按下方 systemd 部署方案配置。
 
 ## 部署约定
 
-1. 在 `/opt/poe2-foundry` 创建虚拟环境，安装 `requirements.txt`。新环境从 `.env.example` 创建 `.env`，设置 `HOST=127.0.0.1`、`PORT=8765`、`COOKIE_SECURE=true` 和独立随机 `JWT_SECRET`。第一次建库必须填写至少 12 位的独立强密码 `ADMIN_PASSWORD`。已有管理员时，不会通过修改 `.env` 重置其密码。
+1. 在 `/opt/poe2-foundry` 创建虚拟环境，安装 `server/requirements.txt`。新环境从 `server/.env.example` 创建 `.env`，设置 `HOST=127.0.0.1`、`PORT=8765`、`COOKIE_SECURE=true` 和独立随机 `JWT_SECRET`。第一次建库必须填写至少 12 位的独立强密码 `ADMIN_PASSWORD`。已有管理员时，不会通过修改 `.env` 重置其密码。
 2. 创建独立的系统用户和组 `poe2lab`，禁止交互登录。应用代码、静态文件和 `.venv` 由 root 管理，不允许组和其他用户写入。`.env` 应为 `root:poe2lab`、权限 `0640`。`data/` 及其内容由 `poe2lab` 管理，目录 `0700`，文件 `0600`。部署时保留现有数据、知识库文档和缓存，不要用仓库样例覆盖。
 3. 预先创建 `output/rag_docs/` 和 `output/wiki/poe_ninja_economy.json`，确保应用账号能写入文档目录及缓存文件。将 [hardening.conf](poe2-foundry.service.d/hardening.conf) 安装至 `/etc/systemd/system/poe2-foundry.service.d/`。主单元应设置工作目录为项目根目录，使用虚拟环境的 Python 执行 `-m server.main`。执行 `systemctl daemon-reload` 后在低流量时切换。
 4. Nginx 终止 TLS 并代理至本机 8765，所有代理位置均设置 `proxy_set_header X-Forwarded-For $remote_addr;`。SSE 关闭缓冲，单独设置长超时。执行 `nginx -t` 再 reload。若前面还有 CDN，应先限定可信来源并恢复访客地址。验证码和会话并发锁在进程内，常态保持单 worker。
@@ -30,7 +41,7 @@
 
 ## 图鉴自动更新
 
-将项目的 `update_data.py`、`tools/`、`engine/`、`server/` 及 `deploy/publish_data.py` 作为 root 管理的只读源码部署，两个 `poe2-data-update.*` 单元安装到 `/etc/systemd/system/`。依赖上文指定的站点目录、本机 SQLite 及 8765 健康检查；`/opt`、暂存目录和备份目录须在同一文件系统。启动过新版站点并确认预算表已创建后执行：
+将项目的 `tools/`、`engine/`、`server/` 及 `deploy/publish_data.py` 作为 root 管理的只读源码部署，两个 `poe2-data-update.*` 单元安装到 `/etc/systemd/system/`。依赖上文指定的站点目录、本机 SQLite 及 8765 健康检查；`/opt`、暂存目录和备份目录须在同一文件系统。启动过新版站点并确认预算表已创建后执行：
 
 ```sh
 systemctl daemon-reload
@@ -40,7 +51,7 @@ systemctl list-timers poe2-data-update.timer
 journalctl -u poe2-data-update.service -n 50
 ```
 
-每周日北京时间 04:30–05:00 检查 PoE2DB 天赋树版本。手动只查版本：在项目根目录运行 `runuser -u poe2lab -- .venv/bin/python -B update_data.py --dry-run`。同版本热修复不会自动触发；必要时在定时服务空闲时以相同命令改用 `--force` 生成候选，再启动 `poe2-data-update.service` 发布。
+每周日北京时间 04:30–05:00 检查 PoE2DB 天赋树版本。手动只查版本：在项目根目录运行 `runuser -u poe2lab -- .venv/bin/python -B -m tools.refresh --dry-run`。同版本热修复不会自动触发；必要时在定时服务空闲时以相同命令改用 `--force` 生成候选，再启动 `poe2-data-update.service` 发布。
 
 抓取进程使用 `poe2lab`，在 `/var/lib/poe2-refresh` 构建，校验版本、各类记录数（减少超过 10% 时拒绝）、离线库健康和索引规模。独立发布步骤仅切换图鉴数据、图片及 RAG 索引，保留账号库、密钥及自定义文档。有未完成的 AI 任务时延后到下次检查。实际发布会短暂重启，健康检查失败会尝试恢复原文件，原数据保存在 `/var/backups/poe2lab-atlas/release-*/previous/`。定期检查日志和备份磁盘空间，暂停后续任务可执行 `systemctl disable --now poe2-data-update.timer`。
 

@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-cd /d "%~dp0"
+cd /d "%~dp0.." || exit /b 1
 
 echo ==========================================
 echo   P2F - PoE2 Foundry Starting...
@@ -13,5 +13,5 @@ if %errorlevel% neq 0 (
   exit /b 1
 )
 
-python -u web_ui.py
+python -u -m desktop %*
 pause

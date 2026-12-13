@@ -6,10 +6,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt ./
+COPY server/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY VERSION ./
+COPY engine/ ./engine/
+COPY server/ ./server/
+COPY web/ ./web/
+COPY assets/ ./assets/
 
 RUN mkdir -p /app/data
 

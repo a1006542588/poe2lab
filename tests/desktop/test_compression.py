@@ -7,15 +7,9 @@ from __future__ import annotations
 
 import gzip
 import json
-import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from tests.server_harness import HttpServerTestCase  # noqa: E402
+from tests.desktop.server_harness import HttpServerTestCase
 
 
 class AcceptEncodingParsingTests(unittest.TestCase):

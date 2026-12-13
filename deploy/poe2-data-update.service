@@ -10,7 +10,7 @@ Group=poe2lab
 StateDirectory=poe2-refresh
 StateDirectoryMode=0700
 WorkingDirectory=/opt/poe2-foundry
-ExecStart=/opt/poe2-foundry/.venv/bin/python -B update_data.py
+ExecStart=/opt/poe2-foundry/.venv/bin/python -B -m tools.refresh
 ExecStartPost=+/usr/bin/python3 -I -B /opt/poe2-foundry/deploy/publish_data.py
 Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 UMask=0077

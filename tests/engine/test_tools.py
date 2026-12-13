@@ -6,17 +6,11 @@ AI 的价值上限取决于这些工具的正确性：模型只负责挑工具�
 """
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+from tests import fixtures
 
-from tests import fixtures  # noqa: E402
-
-from engine import agent as agent_demo  # noqa: E402
+from engine import agent as agent_demo
 
 
 class ToolTests(unittest.TestCase):

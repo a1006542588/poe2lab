@@ -163,16 +163,17 @@ def apply_update(
             on_status("正在校验压缩包完整性…")
         extract_dir = tmp_dir / "extracted"
         with zipfile.ZipFile(zip_path, "r") as zf:
-            names = [n for n in zf.namelist() if n and not n.startswith("__MACOSX/")]
-            if not any(n.endswith("web_ui.py") for n in names):
-                raise RuntimeError("更新包校验失败：缺少核心文件 web_ui.py，已取消覆盖。")
             zf.extractall(extract_dir)
 
         # 剥离顶层单一文件夹（如 PoE2-Foundry-v0.2.0/）
         top_entries = [p for p in extract_dir.iterdir() if p.name != "__MACOSX"]
         src_root = top_entries[0] if (len(top_entries) == 1 and top_entries[0].is_dir()) else extract_dir
-        if not (src_root / "web_ui.py").exists():
-            raise RuntimeError("解压目录结构异常，未找到 web_ui.py，已取消更新。")
+        required = ("VERSION", "desktop/__main__.py", "desktop/app.py", "desktop/index.html",
+                    "desktop/shortcut.py", "desktop/updater.py", "engine/agent.py",
+                    "engine/multi_agent.py", "engine/version.py")
+        missing = [name for name in required if not (src_root / name).is_file()]
+        if missing:
+            raise RuntimeError(f"更新包缺少 {', '.join(missing)}，已取消覆盖。")
 
         if on_status:
             on_status("正在安全写入新版本文件（保护你的本地配置）…")
@@ -202,7 +203,7 @@ def apply_update(
             updated_count += 1
 
         # 恢复 macOS 启动脚本可执行权限
-        start_cmd = ROOT / "start.command"
+        start_cmd = ROOT / "desktop" / "start.command"
         if start_cmd.exists() and os.name != "nt":
             try:
                 start_cmd.chmod(start_cmd.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)

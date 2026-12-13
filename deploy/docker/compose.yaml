@@ -1,13 +1,17 @@
 services:
   app:
-    build: .
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
     container_name: poe2-foundry-app
     restart: unless-stopped
     env_file:
-      - .env
+      - ../../.env
+    environment:
+      HOST: 0.0.0.0
     volumes:
-      - ./data:/app/data
-      - ./output:/app/output:ro
+      - ../../data:/app/data
+      - ../../output:/app/output:ro
     expose:
       - "8765"
 
@@ -21,5 +25,5 @@ services:
       - "80:80"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./output:/srv/output:ro
-      - ./assets:/srv/assets:ro
+      - ../../output:/srv/output:ro
+      - ../../assets:/srv/assets:ro

@@ -2,7 +2,7 @@
 """
 P2F (PoE2 Foundry) 桌面启动图标生成器 & 智能启动器（零第三方依赖，Python 3.9+ 标准库）
 - 自动识别 macOS / Windows / Linux 并在桌面创建带 P2F 图标的启动快捷方式
-- 双击图标时若服务已在运行则直接打开浏览器，否则启动 web_ui.py
+- 双击图标时若服务已在运行则直接打开浏览器，否则启动桌面版
 """
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ICON_PNG = ROOT / "assets" / "p2f-icon.png"
 ICON_ICO = ROOT / "assets" / "p2f-icon.ico"
-WEB_UI = ROOT / "web_ui.py"
 APP_NAME = "PoE2 Foundry"
 
 
@@ -216,7 +215,7 @@ def create_desktop_shortcut(
 
 
 def launch_app(port: int = 8765) -> int:
-    """智能启动：若本地服务已在运行则直接打开浏览器，否则启动 web_ui.py。"""
+    """智能启动：若本地服务已在运行则直接打开浏览器，否则启动桌面版。"""
     url = f"http://127.0.0.1:{port}"
     try:
         with urllib.request.urlopen(f"{url}/api/config", timeout=1.5) as resp:
@@ -226,7 +225,8 @@ def launch_app(port: int = 8765) -> int:
                 return 0
     except Exception:
         pass
-    os.execv(sys.executable, [sys.executable, "-u", str(WEB_UI)])
+    os.chdir(ROOT)
+    os.execv(sys.executable, [sys.executable, "-u", "-m", "desktop"])
     return 0
 
 

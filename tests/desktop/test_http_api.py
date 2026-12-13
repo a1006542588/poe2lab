@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import json
-import sys
 import threading
 import unittest
 import urllib.error
@@ -15,11 +14,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from tests import fixtures  # noqa: E402
+from tests import fixtures
 
 
 class HttpApiTests(unittest.TestCase):
@@ -398,10 +393,10 @@ class HttpApiTests(unittest.TestCase):
 
     def test_static_routes_reject_path_traversal(self):
         attacks = [
-            "/unique-images/..%2f..%2fagent_demo.py",
-            "/skill-icons/..%2f..%2fweb_ui.py",
-            "/assets/..%2f..%2fagent_demo.py",
-            "/ascendancy-images/../../agent_demo.py",
+            "/unique-images/..%2f..%2fengine/agent.py",
+            "/skill-icons/..%2f..%2fdesktop/app.py",
+            "/assets/..%2f..%2fengine/agent.py",
+            "/ascendancy-images/../../engine/agent.py",
             "/emotion-images/../../README.md",
         ]
         for path in attacks:
