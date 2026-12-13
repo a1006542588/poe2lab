@@ -87,6 +87,36 @@ def _register_user(client: TestClient, username: str, password: str = "pass12345
     return resp.json()
 
 
+def test_auto_local_skill_answers_stream_without_charging_or_saving_chat(app_client, monkeypatch):
+    from server import chat_service
+    from server.models import BudgetHold
+
+    client, session = app_client
+    token = _register_user(client, "auto_local_skills")["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    balance = client.get("/api/user/wallet", headers=headers).json()["balance_micro_cny"]
+    monkeypatch.setattr(chat_service, "run_multi_agent", lambda *a, **kw: pytest.fail("unexpected upstream request"))
+    resp = client.post("/api/chat", headers=headers, json={"mode": "auto", "messages": [
+        {"role": "user", "content": "引爆能不能接冷却回复 I？"},
+    ]})
+    assert resp.status_code == 200
+    assert "没有插槽" in resp.json()["reply"]
+    assert resp.json()["billing"]["cost_micro_cny"] == 0
+    stream = client.post("/api/chat/stream", headers=headers, json={"mode": "auto", "messages": [
+        {"role": "user", "content": "潜伏者剧毒陷阱和火焰陷阱怎么引爆？"},
+        {"role": "assistant", "content": "旧答案中可能误写了 90 秒。"},
+        {"role": "user", "content": "那冷却呢？"},
+    ]})
+    events = {block.splitlines()[0]: json.loads(block.splitlines()[1][6:]) for block in stream.text.strip().split("\n\n")}
+    final = events["event: done"]
+    assert events["event: delta"]["text"] == final["reply"]
+    assert "剧毒陷阱**：3.00 秒" in final["reply"] and "火焰陷阱**：6.00 秒" in final["reply"]
+    assert final["billing"]["calls_count"] == final["billing"]["cost_micro_cny"] == 0
+    assert final["billing"]["balance_micro_cny"] == balance
+    with session() as db:
+        assert db.query(BudgetHold).count() == db.query(Message).count() == db.query(Conversation).count() == 0
+
+
 def test_ai_day_boundary():
     from datetime import datetime, timezone
     utc = timezone.utc

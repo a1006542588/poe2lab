@@ -20,7 +20,9 @@ from engine.agent import (
     sanitize_runtime_settings,
     shrink_messages_to_budget,
 )
+from engine.chat_intent import understand_chat
 from engine.multi_agent import run_multi_agent
+from engine.tool_calls import FINAL_INSTRUCTION, ToolCalls
 from server.tool_summaries import _summarize_single_tool
 from server.atlas import get_atlas_db
 from server.config import settings
@@ -107,7 +109,8 @@ def _run_single_agent(
     tool_trace = []
     tool_skills = {}
     last_passive_path = None
-    seen_calls: set[str] = set()
+    calls = ToolCalls(active_tools)
+    stalled = 0
     turn_budget = context_budget(context_window, rs["max_output_tokens"])
 
     for step in range(max_steps):
@@ -150,23 +153,14 @@ def _run_single_agent(
                 "tool_skills": list(tool_skills.values()),
                 "passive_path": last_passive_path,
             }
+        before = len(calls.seen)
         for tc in tool_calls:
             if is_cancelled():
                 return {"reply": "", "tool_trace": tool_trace, "tool_skills": list(tool_skills.values()), "cancelled": True}
-            fn_name = tc["function"]["name"]
-            try:
-                fn_args = json.loads(tc["function"].get("arguments") or "{}")
-            except Exception:
-                fn_args = {}
-            call_sig = f"{fn_name}:{json.dumps(fn_args, sort_keys=True, ensure_ascii=False)}"
-            if call_sig in seen_calls:
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc["id"],
-                    "content": json.dumps({"note": "该完全相同的工具查询已执行过，请勿重复调用，直接综合已有数据给出最终回答。"}, ensure_ascii=False),
-                })
+            accepted = calls.accept(tc, messages)
+            if not accepted:
                 continue
-            seen_calls.add(call_sig)
+            fn_name, fn_args = accepted
             if on_progress:
                 on_progress(f"[Agent] 调用 {fn_name}…")
             result_str = dispatch_tool(db, fn_name, fn_args)
@@ -180,6 +174,9 @@ def _run_single_agent(
                 "tool_call_id": tc["id"],
                 "content": clip_tool_result(result_str, context_window, f"工具 {fn_name} 的结果"),
             })
+        stalled = stalled + 1 if len(calls.seen) == before else 0
+        if stalled >= 2:
+            break
 
     # 强制最终收口轮（tools=None）：绝不把前面查到的精确数据扔掉而返回“已达最大轮次”！
     if is_cancelled():
@@ -188,7 +185,7 @@ def _run_single_agent(
         on_progress(f"[Agent] 查库完成（{len(tool_trace)} 次），正在综合生成最终完整答案…")
     messages.append({
         "role": "user",
-        "content": "你已完成全部本地数据库检索，现在禁止继续调用工具。请立刻综合上方全部精确数据，直接给出完整、准确的最终结论（如有 JSON 蓝图等格式要求请严格按要求完整输出）。",
+        "content": FINAL_INSTRUCTION,
     })
     messages = shrink_messages_to_budget(messages, turn_budget)
     if on_delta:
@@ -274,26 +271,28 @@ def execute_agent_chat(
 
     # 零轮次 Auto-RAG 预检索：自动从全量 14 源 Hybrid RAG 召回最相关 PoE2 事实依据（<150ms，不污染专用做装蓝图 Prompt）
     rag_context = ""
+    intent = None
     if custom_system_prompt is None and user_messages:
-        latest_text = ""
-        for m in reversed(user_messages):
-            if m.get("role") == "user":
-                c = m.get("content")
-                if isinstance(c, str):
-                    latest_text = c
-                elif isinstance(c, list):
-                    latest_text = " ".join(str(p.get("text") or "") for p in c if isinstance(p, dict) and p.get("type") == "text")
-                break
-        if latest_text:
+        intent = understand_chat(user_messages, db, tree_context)
+        if mode == "auto" and allowed_tools is None and not _cancelled():
+            direct = intent.exact_answer(db)
+            if direct:
+                try:
+                    if on_delta:
+                        on_delta(direct["reply"])
+                    direct["elapsed_sec"] = round(time.time() - t0, 1)
+                    return direct, collector.summary(), direct["elapsed_sec"]
+                finally:
+                    clear_request_cancelled(user_id, request_id)
+        rag_context = intent.skill_evidence()
+        if intent.query:
             try:
                 from server.rag_engine import build_auto_rag_context
-                # 若含超长 PoB2 上下文，仅取用户主问题前 400 字做语义检索以防稀释关键词
-                q_rag = latest_text.split("【当前已导入 PoB2")[0].strip()[:400] or latest_text[:400]
-                rag_context = build_auto_rag_context(q_rag, top_k=5, max_chars=2600)
-                if rag_context and on_progress:
-                    on_progress("[Hybrid RAG] 已从全库 14 源预召回跨源事实依据…")
+                rag_context += build_auto_rag_context(intent.query, top_k=5, max_chars=2600 - len(rag_context))
             except Exception:
-                rag_context = ""
+                pass  # 模糊检索不可用时仍保留本地宝石证据
+        if rag_context and on_progress:
+            on_progress("已查到相关本地资料，正在核对…")
 
     with scoped_request_context(
         runtime_settings=runtime_settings,
@@ -304,7 +303,7 @@ def execute_agent_chat(
         tree_context=tree_context,
     ):
         try:
-            if mode in ("auto", "multi"):
+            if mode in ("auto", "multi") and custom_system_prompt is None and allowed_tools is None:
                 res = run_multi_agent(
                     db,
                     user_messages,
@@ -313,6 +312,7 @@ def execute_agent_chat(
                     model_name,
                     mode=mode,
                     fast_model=fast_model_name,
+                    intent=intent,
                     concise=concise,
                     is_cancelled=_cancelled,
                     on_progress=on_progress,

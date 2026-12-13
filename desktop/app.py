@@ -39,6 +39,8 @@ from engine.agent import (
     shrink_messages_to_budget,
 )
 from engine.multi_agent import run_multi_agent
+from engine.chat_intent import understand_chat
+from engine.tool_calls import ToolCalls
 from .shortcut import create_desktop_shortcut
 from .updater import apply_update, check_for_update, get_local_version
 
@@ -208,7 +210,7 @@ def run_chat(
         max_steps = rs["single_max_steps"]
     context_window = rs["context_window"]
     messages, _dropped = prepare_messages(
-        build_system_prompt(concise=concise),
+        build_system_prompt(concise=concise) + understand_chat(user_messages, DB).skill_evidence(),
         user_messages,
         context_window=context_window,
         reserve_tokens=rs["max_output_tokens"],
@@ -217,6 +219,7 @@ def run_chat(
     tool_skills = {}
     last_passive_path = None
     turn_budget = context_budget(context_window, rs["max_output_tokens"])
+    calls = ToolCalls(TOOLS)
     for step in range(max_steps):
         if request_id and request_id in CANCELLED_REQUESTS:
             CANCELLED_REQUESTS.discard(request_id)
@@ -242,8 +245,11 @@ def run_chat(
             if request_id and request_id in CANCELLED_REQUESTS:
                 CANCELLED_REQUESTS.discard(request_id)
                 return {"reply": "", "tool_trace": tool_trace, "cancelled": True}
-            fn_name = tc["function"]["name"]
-            fn_args = json.loads(tc["function"].get("arguments") or "{}")
+            accepted = calls.accept(tc, messages)
+            if not accepted:
+                tool_trace.append({"name": tc["function"]["name"], "args": {}, "summary": json.loads(messages[-1]["content"])})
+                continue
+            fn_name, fn_args = accepted
             push_progress(request_id, f"[单 Agent] 调用 {fn_name}…")
             result_str = dispatch_tool(DB, fn_name, fn_args)
             result_obj = json.loads(result_str)

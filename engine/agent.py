@@ -569,6 +569,11 @@ class ModDatabase:
 
         self.skills = self._load_jsonl(SKILLS_PATH)
         self.skills_by_slug = {s["slug"]: s for s in self.skills if s.get("slug")}
+        # 以宝石正文的插槽限制为准；抓取的 Supported By 可能仍列出通用辅助。
+        for skill in self.skills:
+            if "没有插槽" in (skill.get("explicit_mods") or []):
+                skill["supported_by"] = []
+                skill["recommended_supports"] = []
         # 标签条词表与每颗宝石的标签集合：启动时算一次，之后每次筛选都只是集合比对
         self.skill_tag_sets, self.skill_facets = self._build_skill_tag_index()
         self.keywords = self._load_jsonl(KEYWORDS_PATH)
@@ -1514,10 +1519,17 @@ class ModDatabase:
         target = self._find_skill_by_name(q)
         if not target:
             return {"error": f"本地技能库未找到主技能 '{main_skill}'"}
+        if target.get("category") == "辅助宝石":
+            return {"error": f"「{target['name']}」是辅助宝石，不能作为主技能", "all_valid": False}
+        if not isinstance(support_gems, list) or any(not isinstance(g, str) for g in support_gems):
+            return {"error": "辅助宝石请传入名称列表", "all_valid": False}
 
         det = self.get_skill_detail(target["slug"]) or target
         main_at = det.get("active_types") or ""
-        is_meta = ("Meta" in main_at) or (det.get("name") in ("诅咒光环", "躲闪时施放"))
+        # 1.0 部分宝石缺少 active_types，需从「镶嵌的法术/诅咒」等文本识别承载技能。
+        gem_text = (det.get("description") or "") + " ".join(det.get("explicit_mods") or [])
+        is_meta = "Meta" in main_at or "镶嵌" in gem_text or det.get("name") in ("诅咒光环", "躲闪时施放")
+        no_sockets = "没有插槽" in (det.get("explicit_mods") or [])
         can_multi_inst = (
             ("CanHaveMultipleOngoingSkillInstances" in main_at)
             or (det.get("name") in ("躲闪时施放", "暴击时施放", "元素异常状态时施放", "冰冻时施放", "点燃时施放", "感电时施放", "格挡时施放", "诅咒光环"))
@@ -1526,12 +1538,24 @@ class ModDatabase:
         # 拆解传入列表：区分「嵌入 Meta 组的主动/诅咒子技能」与「辅助宝石」
         socketed_subs: list[dict] = []
         raw_support_entries: list[str] = []
+        rejected = []
         for raw_item in (support_gems or []):
             s_name = (raw_item or "").strip()
             if not s_name:
                 continue
             obj = self._find_skill_by_name(s_name)
-            if obj and obj.get("category") != "辅助宝石" and obj.get("slug") != det.get("slug"):
+            if no_sockets:
+                rejected.append({"input": s_name, "valid": False, "reason": f"「{det['name']}」没有插槽，不能连接宝石"})
+            elif obj and obj.get("category") != "辅助宝石":
+                if not is_meta or obj.get("slug") == det.get("slug"):
+                    rejected.append({"input": s_name, "valid": False, "reason": f"「{obj['name']}」不是辅助，不能嵌入「{det['name']}」"})
+                    continue
+                if det.get("slug") == "Blasphemy" and "诅咒" not in (obj.get("tags") or ""):
+                    rejected.append({"input": s_name, "valid": False, "reason": "诅咒光环只能承载诅咒技能"})
+                    continue
+                if "镶嵌的法术" in gem_text and obj.get("type_line") == "攻击":
+                    rejected.append({"input": s_name, "valid": False, "reason": f"「{det['name']}」要求法术，不能触发攻击技能"})
+                    continue
                 sub_det = self.get_skill_detail(obj["slug"]) or obj
                 socketed_subs.append(sub_det)
             else:
@@ -1564,10 +1588,10 @@ class ModDatabase:
         # 统计非乌崔德的其他辅助数（用于校验乌崔德的出走 0 / 预兆 1 / 占卜 2）
         uhtred_reqs = {"乌崔德的出走": (0, "+3 等级"), "乌崔德的预兆": (1, "+2 等级"), "乌崔德的占卜": (2, "+2 等级")}
 
-        results = []
+        results = list(rejected)
         seen: set[str] = set()
         valid_count = 0
-        invalid_count = 0
+        invalid_count = len(rejected)
 
         for sub in socketed_subs:
             results.append({
@@ -1579,10 +1603,10 @@ class ModDatabase:
             })
 
         for sup in raw_support_entries:
-            dup = sup in seen
-            seen.add(sup)
             sup_obj = self._find_skill_by_name(sup)
             sup_nm = sup_obj.get("name") if sup_obj else sup
+            dup = sup_nm in seen
+            seen.add(sup_nm)
             sup_is_lineage = bool(sup_obj and "血统" in (sup_obj.get("tags") or ""))
 
             # 记录颜色与精魂修正
@@ -1846,7 +1870,9 @@ class ModDatabase:
         }
         return {
             "total_groups": len(group_results),
-            "all_groups_valid": all(r.get("all_valid", False) or (len(r.get("checks") or []) == 0) for r in group_results if not r.get("error")),
+            "all_groups_valid": bool(group_results) and len(group_results) == len(groups) and not lineage_conflicts and all(
+                not r.get("error") and (r.get("all_valid") or not r.get("checks")) for r in group_results
+            ),
             "total_estimated_spirit_if_all_active": total_est_spirit,
             "life_reservation_groups": life_res_groups,
             "lineage_unique_conflicts": lineage_conflicts,
