@@ -22,7 +22,7 @@ from pathlib import Path
 
 BASE = "https://poe2db.tw"
 PAGE_URL = BASE + "/cn/Ascendancy_class"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 CACHE_PAGE = ROOT / "cache" / "Ascendancy_class.html"
 GRAPH_JSON = ROOT / "output" / "passive_tree" / "poe2_passive_graph.json"
 OUT_DIR = ROOT / "output" / "ascendancies"

@@ -22,7 +22,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from agent_demo import ROOT, ModDatabase
+from engine.agent import ROOT, ModDatabase
 
 CACHE_PATH = ROOT / "output" / "wiki" / "poe_ninja_economy.json"
 CACHE_TTL_SEC = 4 * 3600

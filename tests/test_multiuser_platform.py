@@ -147,7 +147,7 @@ def test_ai_budget_caps_wallet_and_uses_reserved_price(app_client, monkeypatch):
 
 
 def test_unreadable_ocr_releases_hold_without_charging(app_client, monkeypatch):
-    import agent_demo
+    from engine import agent as agent_demo
     from server.request_context import CTX_USAGE_COLLECTOR
     client, sessions = app_client
     reg = _register_user(client, 'budget_ocr')
@@ -382,7 +382,7 @@ def test_wallet_preserves_interleaved_updates_and_ledger(app_client):
 
 def test_official_sol_per_call_rates(app_client):
     from server.request_context import UsageCollector, scoped_request_context
-    from agent_demo import _record_usage_to_context
+    from engine.agent import _record_usage_to_context
     client, sessions = app_client
     uid = _register_user(client, 'sol_billing')['user']['id']
     with sessions() as db:
@@ -1243,7 +1243,7 @@ def test_market_exalted_primary_and_divine_primary_agree(tmp_path, monkeypatch):
 def test_v4_llm_wiki_poe_ninja_market_and_agent_tools(app_client):
     """验证 PoE2 LLM-Wiki API、poe.ninja 实时市价 API、词缀 T 级 API 与 Agent 工具分发。"""
     import json as _json
-    from agent_demo import dispatch_tool
+    from engine.agent import dispatch_tool
     from server.atlas import get_atlas_db
 
     client, _ = app_client
@@ -1402,7 +1402,7 @@ def test_v42_real_poe2_crafting_rules(app_client):
 def test_v43_real_pob2_gemling_validation_and_meta_builds(app_client):
     """验证 v4.3 真实高阶成型 BD 校验：Meta 子技能、群星召唤星陨、达拉通用等级、乌崔德 0/1/2 计数、古灵 12/12/12 三色平票、PoB2 空壳去重与 search_meta_builds。"""
     import json as _json
-    from agent_demo import dispatch_tool
+    from engine.agent import dispatch_tool
     from server.atlas import get_atlas_db
 
     client, _ = app_client
@@ -1486,7 +1486,7 @@ def test_v43_real_pob2_gemling_validation_and_meta_builds(app_client):
 def test_v44_round1_10bd_kb_wiki_and_compare_tool(app_client):
     """验证第一轮 10 套高异构深编 BD 知识库 + 43 套全 23 升华 BD 库 + 两篇 LLM-Wiki 百科 + compare_meta_builds 工具。"""
     import json as _json
-    from agent_demo import dispatch_tool
+    from engine.agent import dispatch_tool
     from server.atlas import get_atlas_db
 
     client, _ = app_client
@@ -1533,7 +1533,7 @@ def test_v44_round1_10bd_kb_wiki_and_compare_tool(app_client):
 def test_v50_hybrid_rag_engine_apis_and_agent_tool(app_client):
     """验证 v5.0 全量 14 源三路混合 RAG 引擎：统计 API、精度检索、数据源筛选、Agent 工具、Auto-RAG 与管理员权限。"""
     import json as _json
-    from agent_demo import dispatch_tool
+    from engine.agent import dispatch_tool
     from server.atlas import get_atlas_db
     from server.rag_engine import build_auto_rag_context
 
@@ -1772,7 +1772,7 @@ def test_v54_email_verification_and_admin_smtp_settings(app_client, monkeypatch)
 def test_v55_pob2_calc_engine_and_craft_base_metrics(app_client):
     """验证 PoB2 实时数值计算引擎（API + Agent 工具 + 基石/抗性/护甲/DPS 增量）及做装底材完整属性。"""
     import json as _json
-    from agent_demo import dispatch_tool
+    from engine.agent import dispatch_tool
     from server.atlas import get_atlas_db, get_passive_atlas
 
     client, _ = app_client
@@ -1828,7 +1828,7 @@ def test_v55_pob2_calc_engine_and_craft_base_metrics(app_client):
     assert r_ci["defense"]["chaos_res"] == 100
 
     # 4) Agent dispatch_tool('calculate_build_stats') 与多专家工具/默认思考逻辑同步校验
-    from multi_agent import EXPERT_META
+    from engine.multi_agent import EXPERT_META
     for ek in ("mechanism", "gear", "skill", "passive"):
         assert "calculate_build_stats" in EXPERT_META[ek]["tools"]
     assert r_buff["defense"]["block_cap_pct"] == 50.0
@@ -1842,7 +1842,7 @@ def test_v55_pob2_calc_engine_and_craft_base_metrics(app_client):
     assert t_out["ok"] is True and t_out["offense"]["total_dps"] > 0 and t_out["defense"]["life"] > 1000
 
     # 5) 确认 PoB2 算法已收录进默认思考逻辑与 RAG 检索
-    from agent_demo import CUSTOM_LOGIC_PATH
+    from engine.agent import CUSTOM_LOGIC_PATH
     logic_txt = CUSTOM_LOGIC_PATH.read_text(encoding="utf-8")
     assert "calculate_build_stats" in logic_txt and "200%" in logic_txt and "50%" in logic_txt
     rag_calc = client.get("/api/rag/search", params={"q": "PoB2 品质 独立总增 武器 DPS 算法", "top_k": 5}).json()
@@ -2230,7 +2230,7 @@ def test_v60_pob2_v025_and_poe2_1_0_calc_engine(app_client, monkeypatch):
     assert captured_urls == ["https://api.pob.codes/abc123/raw", "https://maxroll.gg/poe2/api/pob/xyz789"]
 
     # 8) Hybrid RAG 检索命中 1.0 新公式与默认思考逻辑升级至 v6.0
-    from agent_demo import CUSTOM_LOGIC_PATH
+    from engine.agent import CUSTOM_LOGIC_PATH
     logic_txt = CUSTOM_LOGIC_PATH.read_text(encoding="utf-8")
     assert "v6.0" in logic_txt and "凋零衰解" in logic_txt and "暴击弱点" in logic_txt
     rag_w = client.get("/api/rag/search", params={"q": "死亡凋零 持续伤害 凋零衰解 暴击弱点 最终暴击率", "top_k": 5}).json()
@@ -2291,7 +2291,7 @@ def test_v61_verified_plaza_staged_guide_and_zero_blockers(app_client):
 def test_v62_upstream_llm_errno104_and_overloaded_resilience(monkeypatch):
     """验证上游 pool.midcode.cc 遇到 Errno 104 连接重置与 SSE overloaded 时自动重试并稳定恢复。"""
     import urllib.request as _ureq
-    import agent_demo
+    from engine import agent as agent_demo
 
     monkeypatch.setattr(agent_demo.time, "sleep", lambda _s: None)
 

@@ -3,8 +3,8 @@
 抓取 poe2db.tw/cn/Unique_item 的全部传奇装备数据与图片。
 
 用法:
-  python3 scrape_poe2db_uniques.py fetch   # 下载页面与全部装备图片（需要联网）
-  python3 scrape_poe2db_uniques.py build   # 解析缓存，生成 JSONL 和 Markdown
+  python3 -m tools.scrapers.uniques fetch   # 下载页面与全部装备图片（需要联网）
+  python3 -m tools.scrapers.uniques build   # 解析缓存，生成 JSONL 和 Markdown
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from pathlib import Path
 
 BASE = "https://poe2db.tw"
 PAGE_URL = BASE + "/cn/Unique_item"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 CACHE_FILE = ROOT / "cache" / "Unique_item.html"
 OUT_DIR = ROOT / "output" / "uniques"
 IMG_DIR = OUT_DIR / "images"

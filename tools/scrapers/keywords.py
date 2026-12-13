@@ -15,7 +15,7 @@ from pathlib import Path
 
 BASE = "https://poe2db.tw"
 PAGE_URL = BASE + "/cn/Keywords"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 CACHE_PAGE = ROOT / "cache" / "Keywords.html"
 OUT_DIR = ROOT / "output" / "keywords"
 OUT_JSONL = OUT_DIR / "poe2_keywords.jsonl"

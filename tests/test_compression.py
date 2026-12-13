@@ -23,7 +23,7 @@ class AcceptEncodingParsingTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        import web_ui
+        from desktop import app as web_ui
 
         cls.accepts = staticmethod(web_ui._accepts_gzip)
 

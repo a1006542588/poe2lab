@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import update_data
+from tools import refresh as update_data
 from deploy import publish_data
 
 

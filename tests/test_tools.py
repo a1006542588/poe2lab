@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 from tests import fixtures  # noqa: E402
 
-import agent_demo  # noqa: E402
+from engine import agent as agent_demo  # noqa: E402
 
 
 class ToolTests(unittest.TestCase):

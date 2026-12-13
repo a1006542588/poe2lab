@@ -131,7 +131,7 @@ def _normalize_raw_tree_to_cn(raw: dict) -> dict:
         if n.get("flavourText"):
             n["flavourText"] = [_tw_to_cn(fl) for fl in n["flavourText"]]
     return raw
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "output" / "passive_tree"
 RAW_JSON = OUT_DIR / "raw_tree_cn.json"
 RAW_META = OUT_DIR / "raw_tree_cn.meta.json"

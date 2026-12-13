@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from agent_demo import ModDatabase, ROOT
+from engine.agent import ModDatabase, ROOT
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _RANGE_RE = re.compile(r"\((\d+(?:\.\d+)?)\s*[—–\-]\s*(\d+(?:\.\d+)?)\)")

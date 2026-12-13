@@ -10,7 +10,7 @@ echo ============================================================
 echo   PoE2 Foundry 公网多人版 - 本地测试启动
 echo   工作台地址:   http://127.0.0.1:8765/
 echo   站长后台地址: http://127.0.0.1:8765/admin
-echo   默认管理员:   admin / admin123456 (可在 .env 修改)
+echo   首次启动请在 .env 设置 ADMIN_PASSWORD
 echo ============================================================
 ".venv\Scripts\python.exe" -m server.main
 pause

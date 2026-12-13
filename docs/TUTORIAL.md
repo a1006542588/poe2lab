@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/poe2-foundry-readme-banner.jpg" alt="P2F · PoE2 Foundry" width="100%" />
+  <img src="../assets/poe2-foundry-readme-banner.jpg" alt="P2F · PoE2 Foundry" width="100%" />
 </p>
 
 # P2F 图文教程：从安装到实战
@@ -42,7 +42,7 @@ P2F 的数据与功能会随赛季更新，**第一次打开建议先确认版�
 
 > 如果已经是最新版，左下角不会出现新版徽标，这是正常的——不代表功能坏了。
 
-![设置中心 · 数据与在线更新](assets/screenshots/tutorial/00-update-panel.jpg)
+![设置中心 · 数据与在线更新](../assets/screenshots/tutorial/00-update-panel.jpg)
 
 ### 操作步骤
 
@@ -55,7 +55,7 @@ P2F 的数据与功能会随赛季更新，**第一次打开建议先确认版�
 
 不会。更新默认保护 `.env`、`output/runtime_settings.json`、`output/uniques/unique_tags.json` 和 `output/custom_logic.md`；官方新版逻辑另存为 `custom_logic.latest.md` 供对照。详细机制见[第 11 节](#11-更新机制与个人数据保护)。
 
-> 检查更新需要联网。若提示 **GitHub API 403**，是匿名请求被限流，稍后再试或去 [Releases](https://github.com/11wonder/poe2-foundry/releases) 手动下载，不影响本地使用。面板显示「尚未检查」通常就是这次请求没成功（断网或限流），点一次「检查更新」重试即可。
+> 检查更新需要联网。若提示 **GitHub API 403**，是匿名请求被限流，稍后再试或去 [Releases](https://github.com/a1006542588/poe2lab/releases) 手动下载，不影响本地使用。面板显示「尚未检查」通常就是这次请求没成功（断网或限流），点一次「检查更新」重试即可。
 
 ---
 
@@ -102,8 +102,8 @@ flowchart LR
 
 ```bash
 # 1) 获取代码（已经下载压缩包的可跳过）
-git clone https://github.com/11wonder/poe2-foundry.git
-cd poe2-foundry
+git clone https://github.com/a1006542588/poe2lab.git
+cd poe2lab
 
 # 2) 启动
 python3 web_ui.py
@@ -150,7 +150,7 @@ AI 功能需要一个 **OpenAI 兼容**的模型接口。不配置也能用全�
 
 打开左下角 **设置中心 → 模型与 API**：
 
-![设置中心 · 模型与 API](assets/screenshots/tutorial/02-settings-model.jpg)
+![设置中心 · 模型与 API](../assets/screenshots/tutorial/02-settings-model.jpg)
 
 ### 3.1 三个关键字段
 
@@ -197,7 +197,7 @@ API_KEY=sk-你的密钥
 
 ## 4. 界面速览
 
-![P2F 三栏工作台](assets/screenshots/tutorial/01-workbench.jpg)
+![P2F 三栏工作台](../assets/screenshots/tutorial/01-workbench.jpg)
 
 界面分三栏，从左到右依次是：
 
@@ -260,7 +260,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 | 装备与做装专家 | 18,137 条词缀、447 件暗金、底材、瓦尔腐化、工艺、概率 |
 | 天赋树专家 | 5,040 节点检索、BFS 最短路、升华、涂油 |
 
-![多专家协作与图鉴联动](assets/screenshots/tutorial/15-chat-demo.jpg)
+![多专家协作与图鉴联动](../assets/screenshots/tutorial/15-chat-demo.jpg)
 
 从截图中可以看到多专家模式的几个特征：
 
@@ -288,7 +288,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.1 暗金（447 件）
 
-![暗金详情卡](assets/screenshots/tutorial/05-unique.jpg)
+![暗金详情卡](../assets/screenshots/tutorial/05-unique.jpg)
 
 - **搜索**：关键词可匹配装备名、底子名或词缀文本，例如 `献祭之心`、`每 生命上限`。
 - **筛选**：大类 / 子分类 / 自定义标签，勾选 **仅 Cultivated** 只看带变异词缀池的暗金。
@@ -298,7 +298,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.2 词缀（18,137 条 / 46 类）
 
-![词缀检索](assets/screenshots/tutorial/06-mods.jpg)
+![词缀检索](../assets/screenshots/tutorial/06-mods.jpg)
 
 - **关键词空格分隔**即"与"关系，例如 `暴击率 提高`。
 - **筛选维度**：部位、来源、前后缀（前缀 / 后缀 / 被腐化 / 增幅器 / 绑定词缀）、数值下限。
@@ -307,7 +307,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.3 底材（1,764 件）+ 瓦尔腐化附魔（337 条）
 
-![底材检索与瓦尔腐化池](assets/screenshots/tutorial/07-bases.jpg)
+![底材检索与瓦尔腐化池](../assets/screenshots/tutorial/07-bases.jpg)
 
 - **排序维度**：需求等级、基础物理 DPS、护甲、闪避、能量护盾、**符文结界**、暴击率、攻速、格挡、**精魂**。
 - 勾选 **仅看带固有词缀 / 自带技能**，快速找"自带特殊基底"的底材。
@@ -317,7 +317,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.4 工艺（55 件 / 27 种预兆）
 
-![常规工艺物品](assets/screenshots/tutorial/08-crafting.jpg)
+![常规工艺物品](../assets/screenshots/tutorial/08-crafting.jpg)
 
 - 覆盖提升稀有度通货、强化/移除词缀通货、亵渎骨头，以及 27 种做装预兆（左旋/右旋/同质化/消减/强效剥离等）。
 - 按分类筛选，或直接搜 `崇高`、`预兆`、`剥离`、`亵渎`。
@@ -325,7 +325,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.5 技能（958 颗）
 
-![技能详情与 1–40 级数值表](assets/screenshots/tutorial/09-skill.jpg)
+![技能详情与 1–40 级数值表](../assets/screenshots/tutorial/09-skill.jpg)
 
 - 按 **技能宝石 / 辅助宝石 / 精神·增益宝石** 和颜色属性（力/敏/智）筛选。
 - 详情页包含：标签、Active Type、等级与消耗、需求、完整词条，以及——
@@ -336,7 +336,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.6 天赋树（5,040 节点 / 6,069 条边）
 
-![交互式天赋星图](assets/screenshots/tutorial/10-tree.jpg)
+![交互式天赋星图](../assets/screenshots/tutorial/10-tree.jpg)
 
 - **滚轮缩放、拖拽平移**；右上角可"重置视角"。
 - 搜索框输入天赋名或效果，回车聚焦命中节点。
@@ -346,7 +346,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.7 升华（23 个 / 409 节点）
 
-![升华职业详情](assets/screenshots/tutorial/12-ascendancy.jpg)
+![升华职业详情](../assets/screenshots/tutorial/12-ascendancy.jpg)
 
 - 23 个升华职业按起点 BFS 深度排列，节点显示**深度与前置依赖链**，方便规划 8 点升华顺序。
 - 顶部可搜索升华名、基础职业或词条效果（如"暴击""精魂"）。
@@ -354,7 +354,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.8 涂油（27 情感 / 874 配方）
 
-![液化情感与涂油配方](assets/screenshots/tutorial/13-anoint.jpg)
+![液化情感与涂油配方](../assets/screenshots/tutorial/13-anoint.jpg)
 
 - 输入核心天赋名或效果（如"移动速度""暴击伤害"）查需要哪 3 瓶液化情感。
 - 可按材料反查：输入 `愤怒 内疚`，筛出同时用到这两瓶的配方。
@@ -363,7 +363,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 ### 7.9 逻辑（可热更新的 System Prompt）
 
-![底层知识逻辑编辑器](assets/screenshots/tutorial/14-logic.jpg)
+![底层知识逻辑编辑器](../assets/screenshots/tutorial/14-logic.jpg)
 
 - 这里编辑的是 `output/custom_logic.md`，内容会**自动注入 AI 的 System Prompt，每次对话实时生效**。
 - 适合写：你的流派偏好、避坑规则、检索策略、术语约定、做装预算习惯等。
@@ -389,7 +389,7 @@ P2F 默认开启 **首步强制查库（防幻觉）**：模型的第一步必�
 
 需求：**从女巫起点同时点出「心灵升华」和「异能魔力」，最少要多少点？**
 
-![BFS 多目标最短路径](assets/screenshots/tutorial/11-tree-bfs.jpg)
+![BFS 多目标最短路径](../assets/screenshots/tutorial/11-tree-bfs.jpg)
 
 ### 操作步骤
 
@@ -420,7 +420,7 @@ BFS 最短共需 26 点　起点：女巫 → [心灵升华 ×] [异能魔力 ×
 
 ### 10.1 检索与返回上限
 
-![检索与返回上限](assets/screenshots/tutorial/03-settings-limits.jpg)
+![检索与返回上限](../assets/screenshots/tutorial/03-settings-limits.jpg)
 
 这里的参数会持久化到 `output/runtime_settings.json`，保存后**立即生效**，无需重启：
 
@@ -450,7 +450,7 @@ BFS 最短共需 26 点　起点：女巫 → [心灵升华 ×] [异能魔力 ×
 
 ### 10.3 数据与在线更新
 
-![数据概览与在线更新](assets/screenshots/tutorial/04-settings-data.jpg)
+![数据概览与在线更新](../assets/screenshots/tutorial/04-settings-data.jpg)
 
 - 显示当前版本、已加载的本地数据规模（词缀 / 底材 / 瓦尔 / 工艺 / 暗金 / 技能 / 机制 / 天赋节点）。
 - **检查更新**：手动查询 GitHub 最新 Release。
@@ -468,7 +468,7 @@ BFS 最短共需 26 点　起点：女巫 → [心灵升华 ×] [异能魔力 ×
 - **原地覆盖 + 热重启**：逐文件覆盖后，用相同端口自动重启服务，页面会自动刷新；不会另开浏览器标签。
 - **保护名单**（本地已存在则绝不覆盖）：`.env`、`.env.local`、`output/runtime_settings.json`、`output/uniques/unique_tags.json`、`output/custom_logic.md`。
 - **自定义逻辑对照**：新版 `custom_logic.md` 会另存为 `output/custom_logic.latest.md`，方便你对比合并。
-- **403 限流**：检查更新提示 `GitHub API HTTP 403` 时，稍后重试或去 [Releases](https://github.com/11wonder/poe2-foundry/releases) 手动下载整合包覆盖；不影响本地图鉴与 AI 对话。
+- **403 限流**：检查更新提示 `GitHub API HTTP 403` 时，稍后重试或去 [Releases](https://github.com/a1006542588/poe2lab/releases) 手动下载整合包覆盖；不影响本地图鉴与 AI 对话。
 
 ---
 
@@ -478,23 +478,24 @@ BFS 最短共需 26 点　起点：女巫 → [心灵升华 ×] [异能魔力 ×
 
 | 脚本 | 刷新内容 |
 | :--- | :--- |
-| `scrape_poe2db_mods.py` | 46 类装备词缀（18,137+） |
-| `scrape_poe2db_bases.py` | 33 类装备底材（1,764+） |
-| `scrape_poe2db_vaal_enchants.py` | 31 部位瓦尔腐化附魔（337） |
-| `scrape_poe2db_crafting.py` | 55 件常规工艺与做装预兆 |
-| `scrape_poe2db_uniques.py` | 暗金列表与图片（447） |
-| `scrape_poe2db_details.py` | 暗金游戏内完整详情卡 |
-| `scrape_poe2db_gems.py` | 全量技能/辅助宝石与图标（958） |
-| `scrape_poe2db_gem_details.py` | 1–40 级数值表与推荐辅助 |
-| `scrape_poe2db_keywords.py` | 官方机制词典（760） |
-| `scrape_poe2db_tree.py` | 天赋树节点、坐标与边图 |
-| `scrape_poe2db_ascendancies.py` | 23 个升华职业与节点依赖 |
-| `scrape_poe2db_emotions.py` | 液化情感与 874 条涂油配方 |
+| `tools/scrapers/mods.py` | 46 类装备词缀（18,137+） |
+| `tools/scrapers/bases.py` | 33 类装备底材（1,764+） |
+| `tools/scrapers/vaal_enchants.py` | 31 部位瓦尔腐化附魔（337） |
+| `tools/scrapers/crafting.py` | 55 件常规工艺与做装预兆 |
+| `tools/scrapers/uniques.py` | 暗金列表与图片（447） |
+| `tools/scrapers/details.py` | 暗金游戏内完整详情卡 |
+| `tools/scrapers/gems.py` | 全量技能/辅助宝石与图标（958） |
+| `tools/scrapers/gem_details.py` | 1–40 级数值表与推荐辅助 |
+| `tools/scrapers/keywords.py` | 官方机制词典（760） |
+| `tools/scrapers/tree.py` | 天赋树节点、坐标与边图 |
+| `tools/scrapers/ascendancies.py` | 23 个升华职业与节点依赖 |
+| `tools/scrapers/emotions.py` | 液化情感与 874 条涂油配方 |
 
 用法：
 
 ```bash
-python3 scrape_poe2db_mods.py
+python3 -m tools.scrapers.mods fetch
+python3 -m tools.scrapers.mods build
 ```
 
 爬虫**跑完需要重启 P2F 服务**才会重新加载（数据在启动时读入内存）。如果只是想升级到官方最新版，用[「一键更新」](#0-先看自动更新在哪怎么用)更省事，还能保留你的个人配置。
@@ -609,17 +610,21 @@ P2F 的答案质量很大程度取决于问题是否具体。下面这些模板�
 ### 15.2 目录结构
 
 ```text
-poe2-foundry/
-├── web_ui.py                 # 本地 HTTP 服务、静态资源与 API 路由
-├── web_ui.html               # 三栏工作台前端
-├── agent_demo.py             # 知识库加载、确定性工具集、单 Agent 循环
-├── multi_agent.py            # 4 专家并发协作与主控汇总
-├── updater.py                # GitHub Releases 检测与一键热更新
-├── VERSION                   # 当前版本号
-├── start.command / start.bat # macOS / Windows 启动脚本
-├── scrape_poe2db_*.py        # 离线数据抓取脚本
-├── assets/                   # 品牌资产与截图
-└── output/                   # 结构化离线库、自定义逻辑、运行时参数
+poe2lab/
+├── server/                    # 公网 FastAPI 服务，HTTP 接口在 routers/
+├── web/                       # 公网工作台、站长页和分享页
+│   └── static/                # app/ 按功能拆分脚本，styles/ 工作台样式，bd/ 参考构筑
+├── engine/                    # 公网与单机共用的图鉴、工具、对话与版本读取
+├── desktop/                   # 单机 HTTP 服务、独立页面、快捷方式与版本更新
+├── tools/                     # refresh.py 隔离构建、data_health.py 校验
+│   └── scrapers/              # 按图鉴类型组织的 12 个采集模块
+├── deploy/                    # systemd 单元、数据发布与回滚说明
+├── tests/                     # 单机、公网和数据更新回归测试
+├── docs/                      # 使用教程、设计与历史交接说明
+├── assets/                    # 品牌图、图标与教程截图
+├── output/                    # 随项目提供的离线图鉴、词典和攻略
+├── data/                      # 运行时数据库及索引（不提交）
+└── drafts/                    # 本地构筑草稿与预览（不提交）
 ```
 
 关键的个人文件：

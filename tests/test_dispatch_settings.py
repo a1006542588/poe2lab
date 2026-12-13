@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import agent_demo  # noqa: E402
+from engine import agent as agent_demo  # noqa: E402
 from tests import fixtures  # noqa: E402
 
 

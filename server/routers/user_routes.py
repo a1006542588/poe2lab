@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from agent_demo import CUSTOM_LOGIC_PATH, DEFAULT_RUNTIME_SETTINGS, sanitize_runtime_settings
+from engine.agent import CUSTOM_LOGIC_PATH, DEFAULT_RUNTIME_SETTINGS, sanitize_runtime_settings
 from server.auth import get_current_user
 from server.billing import micro_to_cny, redeem_code_for_user
 from server.chat_service import get_user_clamp_ranges

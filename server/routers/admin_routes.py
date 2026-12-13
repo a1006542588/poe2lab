@@ -272,7 +272,7 @@ def admin_test_model(model_id: int, _admin: User = Depends(require_admin), db: S
             headers={"Authorization": f"Bearer {m.api_key}", "Accept": "application/json", "User-Agent": "PoE2Lab/5.4"},
             method="GET",
         )
-        from agent_demo import _open_with_tls_retry
+        from engine.agent import _open_with_tls_retry
         with _open_with_tls_retry(req, timeout=15, retries=2) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
         ids = sorted({x["id"] for x in (raw.get("data") or []) if isinstance(x, dict) and x.get("id")})

@@ -1,6 +1,10 @@
 # PoE2 Lab 公网多人版：部署与回滚
 
-公网入口为 `python -m server.main`，使用 `web/` 前端。根目录的 `web_ui.py` 与 `web_ui.html` 是桌面单机版。本说明对应单机 Nginx + systemd + SQLite WAL，仓库根目录的 `nginx.conf` 则是 Docker 模板，不要直接覆盖已有 TLS 站点。
+公网入口为 `python -m server.main`，使用 `web/` 前端。`web_ui.py` 启动 `desktop/` 中的桌面单机版。本说明对应单机 Nginx + systemd + SQLite WAL，仓库根目录的 `nginx.conf` 则是 Docker 模板，不要直接覆盖已有 TLS 站点。
+
+## 代码发布目录
+
+公网运行需要 `server/`、`engine/`、`web/`、`VERSION`、`requirements.txt`、`output/` 和 `assets/`。启用自动更新时同时部署 `tools/`、`update_data.py`、`deploy/publish_data.py`。根目录命令保留为兼容入口。仅发布代码时，保留服务器 `.env`、`.venv/`、`data/` 和 `output/`，不要把 `drafts/` 打包。先让新静态资源就位，再切换 `web/index.html`，并同步更新服务端的 Python 包。检查 `/api/health`、构筑广场与定时器状态。
 
 ## 部署约定
 
@@ -26,7 +30,7 @@
 
 ## 图鉴自动更新
 
-将项目的 `update_data.py`、`deploy/publish_data.py` 作为 root 管理的只读源码部署，两个 `poe2-data-update.*` 单元安装到 `/etc/systemd/system/`。依赖上文指定的站点目录、本机 SQLite 及 8765 健康检查；`/opt`、暂存目录和备份目录须在同一文件系统。启动过新版站点并确认预算表已创建后执行：
+将项目的 `update_data.py`、`tools/`、`engine/`、`server/` 及 `deploy/publish_data.py` 作为 root 管理的只读源码部署，两个 `poe2-data-update.*` 单元安装到 `/etc/systemd/system/`。依赖上文指定的站点目录、本机 SQLite 及 8765 健康检查；`/opt`、暂存目录和备份目录须在同一文件系统。启动过新版站点并确认预算表已创建后执行：
 
 ```sh
 systemctl daemon-reload

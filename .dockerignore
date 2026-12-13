@@ -15,3 +15,6 @@ dist
 **/*.db-*
 **/*.pem
 **/*.key
+
+# Local build guides and previews
+drafts/

@@ -17,6 +17,18 @@
 
 ---
 
+## 开发入口
+
+| 任务 | 在项目根目录执行 | 修改位置 |
+| --- | --- | --- |
+| 公网站点 | `python -m pip install -r requirements.txt`，设置 `ADMIN_PASSWORD` 后 `python -m server.main` | [服务端](server/) · [前端](web/) · [部署](deploy/README.md) |
+| 桌面单机 | `python web_ui.py`，或 `start.bat` / `start.command` | [桌面端](desktop/) · [教程](docs/TUTORIAL.md) |
+| 共用工具 | `python agent_demo.py --test-tools` | [引擎](engine/) |
+| 离线图鉴 | `python data_health.py --quiet` | [校验与更新](tools/) |
+| 回归测试 | `python -m pytest tests -q` | [测试](tests/) |
+
+公网入口使用独立依赖和配置；下文的零依赖说明适用于单机版。前端使用原生脚本，由 `web/index.html` 确定加载顺序，改动无需打包。构筑广场在 `web/static/app/plaza.js`，构筑预览在 `web/static/bd_viewer.js`，做装台在 `web/static/forge.js`。
+
 ## 界面预览
 
 <table>
@@ -132,15 +144,15 @@ flowchart LR
 
 公网多人版使用 `python -m server.main`，首次创建管理员前必须设置 `ADMIN_PASSWORD`。部署和回滚步骤见 [公网版运维说明](deploy/README.md)。下面的 `web_ui.py` 为桌面单机版，不应转发到公网。
 
-> 📖 第一次使用？先看 **[图文教程 TUTORIAL.md](TUTORIAL.md)**（也可直接打开自包含网页版 `TUTORIAL.html`）：安装、接入模型、九大图鉴、天赋算点全流程，均配界面截图。
+> 📖 第一次使用？先看 **[图文教程 TUTORIAL.md](docs/TUTORIAL.md)**：安装、接入模型、九大图鉴、天赋算点全流程，均配界面截图。
 
 ### 1. 环境要求
 - **Python 3.9+**（零第三方依赖，不需要 `pip install` 任何包）
 
 ### 2. 克隆并一键启动
 ```bash
-git clone https://github.com/11wonder/poe2-foundry.git
-cd poe2-foundry
+git clone https://github.com/a1006542588/poe2lab.git
+cd poe2lab
 
 # 方式 A（推荐）：直接双击启动脚本，自动弹出浏览器访问 http://127.0.0.1:8765
 #   - macOS：双击 start.command
@@ -165,13 +177,10 @@ python3 shortcut.py
 
 ## 运行测试
 
-测试同样零第三方依赖（只用标准库 `unittest`；装了 pytest 也能直接跑）：
+在仓库根目录使用独立的虚拟环境运行全套测试（含公网服务）：
 
 ```bash
-# 标准库（任意 Python 3.9+ 可用）
-python3 -m unittest discover -s tests -t .
-
-# 或使用 pytest
+python3 -m pip install -r requirements.txt
 python3 -m pytest tests -q
 ```
 
@@ -184,8 +193,8 @@ python3 -m pytest tests -q
 欢迎通过 Fork + Pull Request 参与共建：
 
 - **按功能切分分支**：开发新功能或修复建议单独开分支，保持 `main` 随时可运行。
-- **提交前跑通测试**：`python3 -m unittest discover -s tests -t .`（零第三方依赖）。
-- **离线数据校验**：若通过 `scrape_poe2db_*.py` 刷新了 `output/` 数据，请运行 `python3 data_health.py` 完成结构自检。
+- **提交前跑通测试**：安装 `requirements.txt` 后，在仓库根目录执行 `python -m pytest tests -q`。
+- **离线数据校验**：若通过 `tools/scrapers/` 刷新了 `output/` 数据，请运行 `python3 data_health.py` 完成结构自检。
 
 ---
 
@@ -194,18 +203,22 @@ python3 -m pytest tests -q
 当《流放之路 2》发布新赛季或数值补丁时，可按需重新运行对应的零依赖爬虫脚本刷新本地离线库：
 
 ```bash
-python3 scrape_poe2db_mods.py          # 刷新 46 类装备词缀（18,137+）
-python3 scrape_poe2db_bases.py         # 刷新 33 类装备底材（1,764+）
-python3 scrape_poe2db_vaal_enchants.py # 刷新 31 部位瓦尔宝珠腐化附魔（337）
-python3 scrape_poe2db_crafting.py      # 刷新 55 件常规工艺与做装预兆
-python3 scrape_poe2db_uniques.py       # 刷新暗金列表与图片
-python3 scrape_poe2db_details.py       # 刷新暗金游戏内完整详情卡
-python3 scrape_poe2db_gems.py          # 刷新全量技能/辅助宝石与图标
-python3 scrape_poe2db_gem_details.py   # 刷新 1-40 级数值表与推荐辅助
-python3 scrape_poe2db_keywords.py      # 刷新官方机制词典
-python3 scrape_poe2db_tree.py          # 刷新天赋树节点、坐标、边图、分组轨道与图标图集
-python3 scrape_poe2db_ascendancies.py  # 刷新 23 个升华职业与节点依赖
-python3 scrape_poe2db_emotions.py      # 刷新液化情感与涂油配方
+python3 -m tools.scrapers.mods fetch
+python3 -m tools.scrapers.mods build          # 刷新 46 类装备词缀（18,137+）
+python3 -m tools.scrapers.bases         # 刷新 33 类装备底材（1,764+）
+python3 -m tools.scrapers.vaal_enchants # 刷新 31 部位瓦尔宝珠腐化附魔（337）
+python3 -m tools.scrapers.crafting      # 刷新 55 件常规工艺与做装预兆
+python3 -m tools.scrapers.uniques fetch
+python3 -m tools.scrapers.uniques build       # 刷新暗金列表与图片
+python3 -m tools.scrapers.details       # 刷新暗金游戏内完整详情卡
+python3 -m tools.scrapers.gems fetch
+python3 -m tools.scrapers.gems build          # 刷新全量技能/辅助宝石与图标
+python3 -m tools.scrapers.gem_details fetch
+python3 -m tools.scrapers.gem_details build   # 刷新 1-40 级数值表与推荐辅助
+python3 -m tools.scrapers.keywords      # 刷新官方机制词典
+python3 -m tools.scrapers.tree          # 刷新天赋树节点、坐标、边图、分组轨道与图标图集
+python3 -m tools.scrapers.ascendancies  # 刷新 23 个升华职业与节点依赖
+python3 -m tools.scrapers.emotions      # 刷新液化情感与涂油配方
 ```
 
 ### 天赋树（新赛季 / 1.0 上线）
@@ -213,9 +226,9 @@ python3 scrape_poe2db_emotions.py      # 刷新液化情感与涂油配方
 天赋树数据版本**不写死**：脚本会先打开 poe2db 的天赋树页面，从它的画布脚本里读出当前 `poe2version`，再按这个版本抓数据与图集。所以 1.0 上线后通常只要重跑：
 
 ```bash
-python3 scrape_poe2db_tree.py            # 自动探测版本 → 重抓 data_cn.json + 图标/边框图集 → 重建图与索引
-python3 scrape_poe2db_tree.py --force    # 本地有旧缓存但想强制重下（比如官方热修）
-python3 scrape_poe2db_tree.py --version 1.0 --force   # 探测失败/想指定版本时
+python3 -m tools.scrapers.tree            # 自动探测版本 → 重抓 data_cn.json + 图标/边框图集 → 重建图与索引
+python3 -m tools.scrapers.tree --force    # 本地有旧缓存但想强制重下（比如官方热修）
+python3 -m tools.scrapers.tree --version 1.0 --force   # 探测失败/想指定版本时
 ```
 
 重跑后会自动刷新 `poe2_passive_graph.json`、`poe2_passives.jsonl`、`poe2_passive_atlas.json` 与 `assets/`；重启 `web_ui.py` 即可生效（图只构建一次并缓存在内存里）。
@@ -223,7 +236,7 @@ python3 scrape_poe2db_tree.py --version 1.0 --force   # 探测失败/想指定�
 **哪些是数据驱动、哪些可能要动一行代码**：
 
 - 点数（123/8）、职业与升华列表、升华起点、节点坐标/轨道/图标、涂油配方——全部来自数据，不用改代码。
-- 节点样式按「节点类型 + isNotable/isKeystone/isJewelSocket/isBlighted」映射，在 `web_ui.html` 的 `treeKind()` 里；如果 1.0 新增了全新节点类型（比如新的特殊机制节点），它会先按小天赋样式显示，补一行映射即可。
+- 节点样式按「节点类型 + isNotable/isKeystone/isJewelSocket/isBlighted」映射，在 `desktop/index.html` 的 `treeKind()` 里；如果 1.0 新增了全新节点类型（比如新的特殊机制节点），它会先按小天赋样式显示，补一行映射即可。
 - 图集文件名（`skills.webp` / `frame.webp`）如果官方改名，改脚本顶部的 `ASSETS` 常量。
 
 ### 抓完自检
@@ -246,20 +259,21 @@ python3 data_health.py --no-assets  # 跳过图片落地检查（只想查 JSON 
 ## 目录结构
 
 ```text
-poe2-foundry/
-├── web_ui.py                 # 本地 HTTP 服务、静态资源与 API 路由
-├── web_ui.html               # 三栏工作台前端（Obsidian Foundry 视觉体系）
-├── agent_demo.py             # 本地知识库加载、确定性工具集与单 Agent 循环
-├── multi_agent.py            # 4 专家并发协作引擎与主控汇总器
-├── data_health.py            # 离线库结构自检（抓完数据跑一遍）
-├── updater.py                # 零依赖 GitHub Releases 自动检测与一键热更新模块
-├── VERSION                   # 本地当前版本号标识（供自动检测更新对比）
-├── DESIGN.md                 # Obsidian Foundry 前端设计系统规范
-├── CHANGELOG.md              # 版本更新日志
-├── scrape_poe2db_*.py        # 面向 poe2db.tw/cn 的离线数据抓取脚本集
-├── tests/                    # 回归测试（零依赖 unittest，pytest 兼容）
-├── assets/                   # 品牌横幅、P2F 浮雕图标与界面截图
-└── output/                   # 结构化本地离线数据库、自定义逻辑与运行时参数
+poe2lab/
+├── server/                    # 公网 FastAPI 服务，HTTP 接口在 routers/
+├── web/                       # 公网工作台、站长页和分享页
+│   └── static/                # app/ 按功能拆分脚本，styles/ 工作台样式，bd/ 参考构筑
+├── engine/                    # 公网与单机共用的图鉴、工具、对话与版本读取
+├── desktop/                   # 单机 HTTP 服务、独立页面、快捷方式与版本更新
+├── tools/                     # refresh.py 隔离构建、data_health.py 校验
+│   └── scrapers/              # 按图鉴类型组织的 12 个采集模块
+├── deploy/                    # systemd 单元、数据发布与回滚说明
+├── tests/                     # 单机、公网和数据更新回归测试
+├── docs/                      # 使用教程、设计与历史交接说明
+├── assets/                    # 品牌图、图标与教程截图
+├── output/                    # 随项目提供的离线图鉴、词典和攻略
+├── data/                      # 运行时数据库及索引（不提交）
+└── drafts/                    # 本地构筑草稿与预览（不提交）
 ```
 
 ---

@@ -5,7 +5,7 @@ import json
 import threading
 from pathlib import Path
 
-from agent_demo import DATA_PATH, ROOT, UNIQUES_PATH, ModDatabase
+from engine.agent import DATA_PATH, ROOT, UNIQUES_PATH, ModDatabase
 
 UNIQUE_IMG_DIR = ROOT / "output" / "uniques" / "images"
 SKILL_ICON_DIR = ROOT / "output" / "skills" / "icons"

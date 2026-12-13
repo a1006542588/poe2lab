@@ -22,7 +22,7 @@ from pathlib import Path
 
 BASE = "https://poe2db.tw"
 PAGE_URL = BASE + "/cn/Liquid_Emotions"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 CACHE_PAGE = ROOT / "cache" / "Liquid_Emotions.html"
 OUT_DIR = ROOT / "output" / "liquid_emotions"
 IMG_DIR = OUT_DIR / "images"

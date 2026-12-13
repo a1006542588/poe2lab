@@ -32,7 +32,7 @@ from server.models import LLMModel, User
 from server.chat_service import LocalPreferences
 from server.request_context import scoped_request_context
 from sqlalchemy import select
-from updater import get_local_version
+from engine.version import get_local_version
 
 router = APIRouter(tags=["atlas"])
 

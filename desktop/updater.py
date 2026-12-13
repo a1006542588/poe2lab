@@ -19,9 +19,10 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
-ROOT = Path(__file__).resolve().parent
-VERSION_FILE = ROOT / "VERSION"
-GITHUB_REPO = "11wonder/poe2-foundry"
+from engine.version import VERSION_FILE, get_local_version
+
+ROOT = VERSION_FILE.parent
+GITHUB_REPO = "a1006542588/poe2lab"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
 # 原地更新时默认保护的用户个人文件（若本地已存在则绝不覆盖）
@@ -34,20 +35,12 @@ USER_PRESERVE_FILES = {
 }
 
 # 绝不触碰的目录前缀
-SKIP_PREFIXES = (".git/", "cache/", "__pycache__/", ".venv/", "venv/")
+SKIP_PREFIXES = (".git/", "cache/", "__pycache__/", ".venv/", "venv/", "drafts/", "data/")
 
 HEADERS = {
     "User-Agent": "PoE2-Foundry-Updater/1.0",
     "Accept": "application/vnd.github+json",
 }
-
-
-def get_local_version() -> str:
-    if VERSION_FILE.exists():
-        v = VERSION_FILE.read_text(encoding="utf-8").strip()
-        if v:
-            return v.lstrip("vV")
-    return "0.1.0"
 
 
 def parse_version(v: str) -> tuple[int, ...]:

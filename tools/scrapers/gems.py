@@ -4,8 +4,8 @@
 合并写入独立技能库 output/skills/poe2_skills.jsonl（并生成 Markdown 索引）。
 
 用法:
-  python3 scrape_poe2db_gems.py fetch   # 下载页面、全部宝石悬浮详情与图标
-  python3 scrape_poe2db_gems.py build   # 解析缓存，写入 output/skills/
+  python3 -m tools.scrapers.gems fetch   # 下载页面、全部宝石悬浮详情与图标
+  python3 -m tools.scrapers.gems build   # 解析缓存，写入 output/skills/
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from pathlib import Path
 
 BASE = "https://poe2db.tw"
 PAGE_URL = BASE + "/cn/Gem"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 CACHE_PAGE = ROOT / "cache" / "Gem.html"
 HOVER_CACHE = ROOT / "cache" / "hover"
 

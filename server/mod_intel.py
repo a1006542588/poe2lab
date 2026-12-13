@@ -15,7 +15,7 @@ import collections
 import re
 from typing import Any
 
-from agent_demo import ModDatabase
+from engine.agent import ModDatabase
 
 _RANGE_RE = re.compile(r"\((\d+(?:\.\d+)?)\s*[—–\-]\s*(\d+(?:\.\d+)?)\)")
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?")

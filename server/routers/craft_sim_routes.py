@@ -545,7 +545,7 @@ def craft_import_image(
                 }
             ],
         }
-        from agent_demo import call_chat_api
+        from engine.agent import call_chat_api
         with scoped_request_context(usage_collector=budget):
             raw_json = call_chat_api(
                 model_cfg.base_url,
@@ -719,7 +719,7 @@ def _repair_blueprint_if_needed(
     if on_progress:
         on_progress("[自愈] 正在将分析结论封装为可执行分步蓝图卡片…")
     try:
-        from agent_demo import call_chat_api
+        from engine.agent import call_chat_api
 
         valid_actions = ", ".join([c["id"] for c in CRAFT_CURRENCIES] + ["essence", "rune"])
         valid_omens = ", ".join(o["id"] for o in CRAFT_OMENS)

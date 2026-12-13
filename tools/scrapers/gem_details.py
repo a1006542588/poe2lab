@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 
 BASE = "https://poe2db.tw"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 SKILLS_JSONL = ROOT / "output" / "skills" / "poe2_skills.jsonl"
 DETAIL_CACHE = ROOT / "cache" / "gem_pages"
 
@@ -195,4 +195,4 @@ if __name__ == "__main__":
     elif cmd == "build":
         cmd_build()
     else:
-        print("Usage: python3 scrape_poe2db_gem_details.py fetch | build")
+        print("Usage: python3 -m tools.scrapers.gem_details fetch | build")

@@ -25,7 +25,7 @@ from tests import fixtures  # noqa: E402
 class HttpApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import web_ui
+        from desktop import app as web_ui
 
         cls.web_ui = web_ui
         cls._orig_log_message = web_ui.Handler.log_message
@@ -166,7 +166,7 @@ class HttpApiTests(unittest.TestCase):
         """设置中心「模型与 API」新增的上下文窗口三项：能存能读，越界被钳制。"""
         import tempfile
 
-        import agent_demo
+        from engine import agent as agent_demo
 
         with tempfile.TemporaryDirectory() as tmp:
             settings_path = Path(tmp) / "runtime_settings.json"
@@ -206,7 +206,7 @@ class HttpApiTests(unittest.TestCase):
 
     def test_tree_coordinates_and_shared_start(self):
         from server.atlas import get_atlas_db, get_passive_payload
-        from scrape_poe2db_tree import RAW_JSON, calc_node_xy
+        from tools.scrapers.tree import RAW_JSON, calc_node_xy
         import json
         raw = json.loads(RAW_JSON.read_bytes())
         graph = get_passive_payload()
@@ -418,7 +418,7 @@ class PortFallbackTests(unittest.TestCase):
     """端口回退逻辑：用假 server 保证确定性，不依赖系统端口占用情况。"""
 
     def test_falls_back_until_a_free_port(self):
-        import web_ui
+        from desktop import app as web_ui
 
         attempted = []
 
@@ -440,7 +440,7 @@ class PortFallbackTests(unittest.TestCase):
         self.assertEqual(port, 8801)
 
     def test_raises_after_all_attempts_exhausted(self):
-        import web_ui
+        from desktop import app as web_ui
 
         class AlwaysFail:
             def __init__(self, address, handler):
@@ -459,7 +459,7 @@ class PortFallbackTests(unittest.TestCase):
         """真有人占着端口时必须顺延，不能靠 SO_REUSEADDR 静默抢占（Windows 上会抢成功）。"""
         import socket
 
-        import web_ui
+        from desktop import app as web_ui
 
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupant:
             occupant.bind(("127.0.0.1", 0))
@@ -476,7 +476,7 @@ class PortFallbackTests(unittest.TestCase):
     def test_is_port_in_use_detects_free_port(self):
         import socket
 
-        import web_ui
+        from desktop import app as web_ui
 
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             probe.bind(("127.0.0.1", 0))
@@ -485,7 +485,7 @@ class PortFallbackTests(unittest.TestCase):
 
     def test_reports_actual_bound_port(self):
         """端口传 0 时返回值必须是系统真实分配的端口，否则打开浏览器会打错地址。"""
-        import web_ui
+        from desktop import app as web_ui
 
         server, port = web_ui.create_http_server(0)
         try:

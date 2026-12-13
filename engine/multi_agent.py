@@ -15,7 +15,7 @@ import contextvars
 import json
 from typing import Callable
 
-from agent_demo import (
+from engine.agent import (
     CUSTOM_LOGIC_PATH,
     DOC_PATH,
     TOOLS,

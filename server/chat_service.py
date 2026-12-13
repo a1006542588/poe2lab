@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Callable
 
-from agent_demo import (
+from engine.agent import (
     DEFAULT_RUNTIME_SETTINGS,
     SETTING_RANGES,
     TOOLS,
@@ -20,7 +20,7 @@ from agent_demo import (
     sanitize_runtime_settings,
     shrink_messages_to_budget,
 )
-from multi_agent import run_multi_agent
+from engine.multi_agent import run_multi_agent
 from server.tool_summaries import _summarize_single_tool
 from server.atlas import get_atlas_db
 from server.config import settings

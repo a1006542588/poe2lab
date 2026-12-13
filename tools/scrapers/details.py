@@ -24,7 +24,7 @@ from pathlib import Path
 
 BASE = "https://poe2db.tw"
 PAGE_URL = BASE + "/cn/Unique_item"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 CACHE_PAGE = ROOT / "cache" / "Unique_item.html"
 HOVER_CACHE = ROOT / "cache" / "hover"
 
@@ -257,7 +257,7 @@ def parse_keyword_hover(hover_url: str, aliases: list[str], raw: str) -> dict | 
 
 def main():
     if not CACHE_PAGE.exists() or not UNIQUES_JSONL.exists():
-        print("请先运行 scrape_poe2db_uniques.py fetch && build")
+        print("请依次运行 python -m tools.scrapers.uniques fetch 和 python -m tools.scrapers.uniques build")
         sys.exit(1)
 
     page_html = CACHE_PAGE.read_text(encoding="utf-8")

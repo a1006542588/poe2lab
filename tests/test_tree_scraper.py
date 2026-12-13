@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import scrape_poe2db_tree as scraper  # noqa: E402
+from tools.scrapers import tree as scraper  # noqa: E402
 
 
 class TreeScraperTests(unittest.TestCase):

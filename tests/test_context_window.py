@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import agent_demo  # noqa: E402
+from engine import agent as agent_demo  # noqa: E402
 
 
 class ContextWindowSettingsTests(unittest.TestCase):
@@ -189,7 +189,7 @@ class RunChatLimitTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(self._tmp.cleanup)
-        import web_ui
+        from desktop import app as web_ui
 
         self.web_ui = web_ui
         self.captured = []

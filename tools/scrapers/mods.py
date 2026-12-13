@@ -3,8 +3,8 @@
 抓取 poe2db.tw/cn 的装备词缀，输出 Markdown（按装备分类拆分）和 JSONL。
 
 用法:
-  python3 scrape_poe2db_mods.py fetch   # 下载页面到 cache/（需要联网）
-  python3 scrape_poe2db_mods.py build   # 解析 cache/ 生成 output/
+  python3 -m tools.scrapers.mods fetch   # 下载页面到 cache/（需要联网）
+  python3 -m tools.scrapers.mods build   # 解析 cache/ 生成 output/
 """
 import html
 import json
@@ -17,7 +17,7 @@ from pathlib import Path
 
 BASE = "https://poe2db.tw"
 INDEX_URL = BASE + "/cn/Modifiers"
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "cache"
 OUT = ROOT / "output"
 MD_DIR = OUT / "md"

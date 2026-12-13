@@ -9,7 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from agent_demo import ROOT
+from engine.agent import ROOT
 from server.atlas import get_atlas_db
 from server.bootstrap import init_db_and_seed
 from server.config import settings

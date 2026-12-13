@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 class HttpServerTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import web_ui
+        from desktop import app as web_ui
 
         cls.web_ui = web_ui
         cls._orig_log_message = web_ui.Handler.log_message

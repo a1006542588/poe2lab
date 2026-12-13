@@ -17,9 +17,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from scrape_poe2db_bases import BASE_CATEGORIES, CACHE_DIR, HEADERS, BASE_URL, extract_tab_pane, fetch_page
+from .bases import BASE_CATEGORIES, CACHE_DIR, HEADERS, BASE_URL, extract_tab_pane, fetch_page
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 MODS_JSONL = ROOT / "output" / "poe2_mods.jsonl"
 OUT_DIR = ROOT / "output" / "bases"
 OUT_JSONL = OUT_DIR / "poe2_vaal_enchants.jsonl"

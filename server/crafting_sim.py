@@ -18,7 +18,7 @@ import random
 import re
 from typing import Any
 
-from agent_demo import ModDatabase
+from engine.agent import ModDatabase
 
 _RANGE_RE = re.compile(r"\((\d+(?:\.\d+)?)\s*[—–\-]\s*(\d+(?:\.\d+)?)\)")
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", re.IGNORECASE)

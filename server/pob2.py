@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 import zlib
 from typing import Any
 
-from agent_demo import ModDatabase
+from engine.agent import ModDatabase
 from server.mod_intel import get_mod_intel, resolve_base_and_category
 from server.pob_i18n import (
     PobI18nIndex,
