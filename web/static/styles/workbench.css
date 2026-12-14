@@ -93,8 +93,9 @@
     background: rgba(12, 10, 14, 0.86); border: 1px solid var(--border);
     padding: 3px; border-radius: 9px;
     box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.55);
-    min-width: 0;
+    min-width: 0; flex-shrink: 1; overflow-x: auto; scrollbar-width: none;
   }
+  .ws-nav::-webkit-scrollbar { display: none; }
   .nav-glide-pill {
     position: absolute; top: 0; left: 0; z-index: 0; border-radius: 6px; pointer-events: none;
     background: linear-gradient(180deg, rgba(216, 168, 90, 0.25) 0%, rgba(216, 168, 90, 0.10) 100%);
@@ -110,12 +111,17 @@
     cursor: pointer; white-space: nowrap;
     transition: color 0.18s var(--ease-spring), background-color 0.18s var(--ease-spring);
   }
-  @media (max-width: 1400px) and (min-width: 761px) {
-    .ws-tab { padding: 5px 8px; font-size: 12px; gap: 0; }
+  @media (max-width: 1620px) and (min-width: 761px) {
+    .ws-tab { padding: 5px 8px; font-size: 12.5px; gap: 0; }
     .ws-tab .ic, .fx-mini-btn .ic { display: none; }
-    .fx-mini-btn { padding: 4px 6px; font-size: 12px; }
+    .fx-mini-btn { padding: 4px 7px; font-size: 12px; }
     .topbar-user-pill { padding: 4px 8px; gap: 6px; font-size: 12px; }
     .topbar-right { gap: 5px; }
+  }
+  @media (max-width: 1320px) and (min-width: 761px) {
+    .ws-tab { padding: 4px 6px; font-size: 12px; }
+    .guest-quota-pill { padding: 3px 7px; font-size: 11.5px; }
+    .topbar-fx-grp { display: none; }
   }
   .ws-tab:hover { color: var(--text); background: rgba(216, 168, 90, 0.05); }
   .ws-tab.active { color: var(--gold-strong); font-weight: 600; }

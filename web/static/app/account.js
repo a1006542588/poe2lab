@@ -55,7 +55,10 @@ function renderAuthUI() {
           guestPill.style.display = "none";
         }
       }
-      if (regBtn) regBtn.textContent = `免费注册（${memberLim}次/天）`;
+      if (regBtn) {
+        regBtn.textContent = `免费注册 · ${memberLim}次/天`;
+        regBtn.title = `1.0 公测免费注册即享每日 ${memberLim} 次 AI 额度`;
+      }
       if (lifeBtn) lifeBtn.title = `公测免登录试问：今日剩余 ${q.remaining_today}/${q.daily_limit} 次（点击免费注册解锁每日 ${memberLim} 次）`;
       if (window.PoE2FX) window.PoE2FX.updateOrbs({ freeBetaMode: true, dailyRemaining: q.remaining_today, dailyLimit: Math.max(1, q.daily_limit) });
     } else {

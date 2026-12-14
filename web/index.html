@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/static/styles/workbench.css?v=3">
+<link rel="stylesheet" href="/static/styles/workbench.css?v=4">
 <link rel="stylesheet" href="/static/styles/workshop.css?v=3">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 </head>
@@ -78,7 +78,7 @@
     <div id="acct-guest" style="display:flex;align-items:center;gap:6px">
       <span class="guest-quota-pill" id="guest-quota-pill" onclick="openAuthModal('register')" title="1.0 公测免登录试问次数，点击免费注册享每日 20 次">公测试问 3/3</span>
       <button class="btn" onclick="openAuthModal('login')">登录</button>
-      <button class="btn btn-primary" id="guest-reg-btn" onclick="openAuthModal('register')">免费注册（20次/天）</button>
+      <button class="btn btn-primary" id="guest-reg-btn" onclick="openAuthModal('register')" title="免费注册即享每日 20 次公测 AI 额度">免费注册 · 20次/天</button>
     </div>
     <div id="acct-logged" style="display:none;align-items:center;gap:6px">
       <div class="topbar-user-pill">
@@ -1727,7 +1727,7 @@
 <script src="/static/local_profile.js"></script>
 <script src="/static/app/core.js?v=3"></script>
 <script src="/static/app/plaza.js"></script>
-<script src="/static/app/account.js?v=2"></script>
+<script src="/static/app/account.js?v=3"></script>
 <script src="/static/app/settings.js"></script>
 <script src="/static/app/workspace.js"></script>
 <script src="/static/app/crafting.js"></script>
