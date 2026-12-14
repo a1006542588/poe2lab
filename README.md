@@ -3,8 +3,9 @@
 </p>
 
 <p align="center">
+  <img src="assets/logo/poe2lab-emblem-transparent.png" width="54" alt="PoE2 Lab 炼金徽章"><br>
   <strong>《流放之路 2》中文构筑工作台</strong><br>
-  查词缀、配技能、规划天赋路线。
+  查词缀、配技能、看 1.0 天梯实装（26 套 poe.ninja 头部 BD 一键载入天赋盘）、规划做装路线。
 </p>
 
 <p align="center">
@@ -120,6 +121,7 @@ python3 -m venv .venv
 | [共用引擎](engine/) | [图鉴与工具](engine/agent.py) · [多专家分析](engine/multi_agent.py) |
 | [桌面应用](desktop/) | [启动入口](desktop/__main__.py) · [快捷方式](desktop/shortcut.py) · [版本更新](desktop/updater.py) |
 | [离线图鉴](output/) | [采集脚本](tools/scrapers/) · [数据校验与刷新](tools/README.md) |
+| [品牌视觉](assets/logo/) | [炼金徽章](assets/logo/poe2lab-emblem-transparent.png) · [星盘主视觉](assets/logo/poe2lab-crest.png) · [极简矢量标](assets/logo/poe2lab-minimal.svg) |
 | [项目文档](docs/) | [回归测试](tests/README.md) · [部署与回滚](deploy/README.md) · [旧版迁移](docs/UPGRADE.md) |
 
 ```bash

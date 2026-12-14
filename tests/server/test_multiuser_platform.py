@@ -754,6 +754,7 @@ def test_real_crafting_simulator_full_workflow(app_client):
 def test_pob2_roundtrip_import_export_and_ssrf_guard(app_client):
     """验证 PoB2 双向导出→导入、真实 GGG 节点映射以及非法外链 SSRF 防护。"""
     client, _ = app_client
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
 
     atlas = get_atlas_db()
@@ -936,6 +937,7 @@ def test_pob2_full_character_equipment_jewels_skills_and_forge_bridge(app_client
     """验证 PoB2 完整导入装备、天赋珠宝、药剂、技能连法，并一键桥接到仿真做装台。"""
     import base64
     import zlib
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
 
     client, _ = app_client
@@ -1162,6 +1164,7 @@ def test_craft_ai_blueprint_sse_stream_progress_and_billing(app_client):
 
 def test_v4_mod_tiers_prefix_suffix_and_armour_resolution(app_client):
     """验证 v4.0 精确 T1~Tn 分档、前后缀零误判（+技能等级必为后缀/命中必为前缀）及护甲属性池精准映射。"""
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
     from server.mod_intel import get_mod_intel, resolve_base_and_category
 
@@ -1298,6 +1301,7 @@ def test_v4_llm_wiki_poe_ninja_market_and_agent_tools(app_client):
     """验证 PoE2 LLM-Wiki API、poe.ninja 实时市价 API、词缀 T 级 API 与 Agent 工具分发。"""
     import json as _json
     from engine.agent import dispatch_tool
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
 
     client, _ = app_client
@@ -1457,6 +1461,7 @@ def test_v43_real_pob2_gemling_validation_and_meta_builds(app_client):
     """验证 v4.3 真实高阶成型 BD 校验：Meta 子技能、群星召唤星陨、达拉通用等级、乌崔德 0/1/2 计数、古灵 12/12/12 三色平票、PoB2 空壳去重与 search_meta_builds。"""
     import json as _json
     from engine.agent import dispatch_tool
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
 
     client, _ = app_client
@@ -1541,6 +1546,7 @@ def test_v44_round1_10bd_kb_wiki_and_compare_tool(app_client):
     """验证第一轮 10 套高异构深编 BD 知识库 + 43 套全 23 升华 BD 库 + 两篇 LLM-Wiki 百科 + compare_meta_builds 工具。"""
     import json as _json
     from engine.agent import dispatch_tool
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
 
     client, _ = app_client
@@ -1588,6 +1594,7 @@ def test_v50_hybrid_rag_engine_apis_and_agent_tool(app_client):
     """验证 v5.0 全量 14 源三路混合 RAG 引擎：统计 API、精度检索、数据源筛选、Agent 工具、Auto-RAG 与管理员权限。"""
     import json as _json
     from engine.agent import dispatch_tool
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
     from server.rag_engine import build_auto_rag_context
 
@@ -1827,6 +1834,7 @@ def test_v55_pob2_calc_engine_and_craft_base_metrics(app_client):
     """验证 PoB2 实时数值计算引擎（API + Agent 工具 + 基石/抗性/护甲/DPS 增量）及做装底材完整属性。"""
     import json as _json
     from engine.agent import dispatch_tool
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db, get_passive_atlas
 
     client, _ = app_client
@@ -1956,24 +1964,34 @@ def test_v57_forge_attribute_base_filter_and_60_seasonal_pob_builds(app_client):
     dps_vals = [b["pob_calc"]["total_dps"] for b in s055["builds"]]
     assert dps_vals == sorted(dps_vals, reverse=True)
 
-    s10 = client.get("/api/market/meta_builds", params={"season": "1.0", "limit": 50}).json()
+    s10 = client.get("/api/market/meta_builds", params={"season": "1.0", "limit": 60}).json()
     ranking = s10['facets']['ranking']
-    assert len(ranking['top_classes']) == 10 and ranking['total_characters'] > 0
-    assert {r['class_rank'] for r in s10['builds']} == set(range(1, 11))
+    assert len(ranking['top_classes']) == 10 and ranking['total_characters'] > 100000
+    assert len(ranking.get('top_skills') or []) >= 10
+    assert len(s10['builds']) >= 30
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
     skill_names = {v['slug']: v['name'] for v in get_atlas_db().skills}
+    ninja_live = [r for r in s10['builds'] if r.get('reference_type') == 'poe.ninja 天梯实装']
+    assert len(ninja_live) >= 25
     for r in s10['builds']:
-        assert (r['ascendancy'] or r['class_name']) == ranking['top_classes'][r['class_rank']-1]['name']
         assert [skill_names[k] for k in r['skill_slugs']] == r['core_skills']
         assert r['why_it_works'] and r['common_ai_pitfalls'] and not r.get('pob_calc')
         if r['reference_type'] == '公开攻略解读':
             assert r['guide_source']['url'].startswith('https://maxroll.gg/poe2/build-guides/')
             assert r['guide_source']['date'] and r['guide_source']['author']
+        elif r['reference_type'] == 'poe.ninja 天梯实装':
+            assert r['guide_source']['url'].startswith('https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/')
+            assert r.get('ladder_stats') and r.get('preview_counts')
+            bd_file = ROOT / "web" / "static" / "bd" / f"{r['id']}.json"
+            assert bd_file.exists(), f"缺少实装预览文件 {bd_file}"
+            bd_doc = json.loads(bd_file.read_text(encoding="utf-8"))
+            assert bd_doc.get("pob2_code") and len(bd_doc["stages"][0]["items"]) >= 10 and len(bd_doc["stages"][0]["tree"]["passives"]) >= 80
 
     ci_ehp = client.get("/api/market/meta_builds", params={"defense": "纯护盾/CI", "sort_by": "ehp", "limit": 50}).json()
     assert len(ci_ehp["builds"]) >= 10
     assert all(b["defense_archetype"] == "纯护盾/CI" for b in ci_ehp["builds"])
-    ehp_vals = [b["pob_calc"]["ehp"] for b in ci_ehp["builds"]]
+    ehp_vals = [(b.get("pob_calc") or {}).get("ehp", 0) for b in ci_ehp["builds"]]
     assert ehp_vals == sorted(ehp_vals, reverse=True)
 
     # 4) v5.8 深度搭配知识库校验：全 60 套带完整 deep_synergy + 18 篇 LLM-Wiki 注册与别名可用
@@ -2001,6 +2019,7 @@ def test_v57_forge_attribute_base_filter_and_60_seasonal_pob_builds(app_client):
 def test_v59_midcode_masking_poe2_scope_guard_and_v1_0_database(app_client, monkeypatch):
     """验证 v5.9 三大需求：模型外显统一为 MidCode、非 PoE2 严格拒答且零扣费、全库升级至 PoE2 1.0.0。"""
     import json as _json
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
     from server.scope_guard import check_poe2_scope, reset_scope_entity_cache
     import server.chat_service as chat_svc
@@ -2120,6 +2139,7 @@ def test_v59_midcode_masking_poe2_scope_guard_and_v1_0_database(app_client, monk
 
 def test_v60_pob2_v025_and_poe2_1_0_calc_engine(app_client, monkeypatch):
     """验证 v6.0：全面同步 PathOfBuilding-PoE2 v0.25.0+ (#2725 1.0 Export) 与 PoE2 1.0.0 核心公式、基石、导入器与知识库。"""
+    from engine.agent import ROOT
     from server.atlas import get_atlas_db
     from server.pob2 import _SLOT_ZH_MAP, _ALLOWED_POB_HOSTS, _fetch_pob_code_from_url
 

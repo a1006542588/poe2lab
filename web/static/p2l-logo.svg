@@ -1,25 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="PoE2 Lab">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="PoE2 Lab · 流放实验室">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#221A26"/>
-      <stop offset="55%" stop-color="#130F17"/>
-      <stop offset="100%" stop-color="#0B090E"/>
+    <radialGradient id="bg" cx="50%" cy="38%" r="70%">
+      <stop offset="0%" stop-color="#1E1824"/>
+      <stop offset="65%" stop-color="#100D14"/>
+      <stop offset="100%" stop-color="#09080B"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="15%" y1="5%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#FAE2A6"/>
+      <stop offset="45%" stop-color="#D8A85A"/>
+      <stop offset="100%" stop-color="#9B6B28"/>
     </linearGradient>
-    <linearGradient id="bronze" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#F6D896"/>
-      <stop offset="48%" stop-color="#D4A04E"/>
-      <stop offset="100%" stop-color="#8B5E22"/>
+    <radialGradient id="nodeGold" cx="35%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#FFF0C4"/>
+      <stop offset="55%" stop-color="#E2B262"/>
+      <stop offset="100%" stop-color="#9A6924"/>
+    </radialGradient>
+    <linearGradient id="cyanCore" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#9CF5EC"/>
+      <stop offset="50%" stop-color="#5CC7BF"/>
+      <stop offset="100%" stop-color="#2B7F82"/>
     </linearGradient>
-    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#FCE7B4"/>
-      <stop offset="55%" stop-color="#DCA856"/>
-      <stop offset="100%" stop-color="#A6742D"/>
-    </linearGradient>
+    <radialGradient id="cyanGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5CC7BF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#5CC7BF" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="13" fill="url(#bg)" stroke="url(#bronze)" stroke-width="2.4"/>
-  <rect x="6.5" y="6.5" width="51" height="51" rx="9" fill="none" stroke="#D8A85A" stroke-opacity="0.28" stroke-width="1"/>
-  <polygon points="32,7 57,32 32,57 7,32" fill="none" stroke="url(#bronze)" stroke-opacity="0.32" stroke-width="1.1"/>
-  <polygon points="32,4 35,8 32,11 29,8" fill="url(#bronze)"/>
-  <polygon points="32,60 35,56 32,53 29,56" fill="url(#bronze)"/>
-  <text x="32" y="39" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="800" font-size="21" letter-spacing="0.5" fill="url(#core)">P2L</text>
+
+  <!-- Obsidian rounded icon base -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="url(#gold)" stroke-width="1.6" stroke-opacity="0.72"/>
+
+  <!-- Outer gothic hexagonal/octagonal crest -->
+  <polygon points="32,6.5 52,18 52,46 32,57.5 12,46 12,18" fill="none" stroke="url(#gold)" stroke-width="2.1" stroke-linejoin="miter"/>
+  <polygon points="32,10.5 48.5,20 48.5,44 32,53.5 15.5,44 15.5,20" fill="none" stroke="url(#gold)" stroke-width="0.9" stroke-opacity="0.42"/>
+
+  <!-- Angular alchemical flask silhouette -->
+  <path d="M26.5,16.5 H37.5 L36,19.5 V26 L44.5,38.2 V43.2 L39,47.5 H25 L19.5,43.2 V38.2 L28,26 V19.5 Z"
+        fill="#0B090F" fill-opacity="0.75" stroke="url(#gold)" stroke-width="2.0" stroke-linejoin="miter"/>
+
+  <!-- Soft arcane cyan core glow -->
+  <circle cx="32" cy="39.2" r="9.5" fill="url(#cyanGlow)"/>
+
+  <!-- 3-node passive skill constellation triad -->
+  <polygon points="32,29.5 40.2,42.5 23.8,42.5" fill="none" stroke="url(#gold)" stroke-width="1.35" stroke-opacity="0.9"/>
+  <circle cx="32" cy="29.5" r="2.7" fill="url(#nodeGold)"/>
+  <circle cx="23.8" cy="42.5" r="2.7" fill="url(#nodeGold)"/>
+  <circle cx="40.2" cy="42.5" r="2.7" fill="url(#nodeGold)"/>
+
+  <!-- Central faceted arcane cyan gem -->
+  <polygon points="32,33.8 36.2,38.8 32,44.4 27.8,38.8" fill="url(#cyanCore)" stroke="#B7FAF3" stroke-width="0.6"/>
+  <polyline points="27.8,38.8 32,37.8 36.2,38.8" fill="none" stroke="#E5FFFC" stroke-width="0.65" stroke-opacity="0.75"/>
+  <line x1="32" y1="33.8" x2="32" y2="44.4" stroke="#E5FFFC" stroke-width="0.55" stroke-opacity="0.55"/>
 </svg>

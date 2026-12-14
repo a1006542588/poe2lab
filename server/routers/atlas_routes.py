@@ -429,7 +429,7 @@ def api_market_meta_builds(
     defense: str = Query(default=""),
     sort_by: str = Query(default=""),
     only_round1: bool = Query(default=False),
-    limit: int = Query(default=80, ge=1, le=100),
+    limit: int = Query(default=120, ge=1, le=200),
 ):
     from server.meta_builds import search_meta_builds
     res = search_meta_builds(

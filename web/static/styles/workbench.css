@@ -799,9 +799,14 @@
   }
   .brand-mini { display: flex; align-items: center; gap: 9px; font-family: var(--font-display); font-weight: 700; letter-spacing: 0.03em; color: var(--gold-strong); white-space: nowrap; font-size: 15px; }
   .brand-badge {
-    width: 28px; height: 28px; border-radius: 7px;
-    border: 1px solid var(--gold-border);
-    object-fit: cover; display: block; flex-shrink: 0;
+    width: 32px; height: 32px;
+    object-fit: contain; display: block; flex-shrink: 0;
+    filter: drop-shadow(0 0 8px rgba(216, 168, 90, 0.34));
+    transition: transform 0.24s var(--ease-spring), filter 0.24s ease;
+  }
+  .brand-mini:hover .brand-badge {
+    transform: scale(1.07);
+    filter: drop-shadow(0 0 12px rgba(242, 206, 132, 0.52));
   }
   .conv-new-wrap { padding: 12px 12px 8px; flex-shrink: 0; }
   .conv-list { flex: 1; overflow-y: auto; padding: 4px 10px 12px; display: flex; flex-direction: column; gap: 3px; }

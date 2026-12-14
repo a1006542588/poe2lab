@@ -200,8 +200,19 @@ def plan_builds(db, *, class_name="", ascendancy="", main_skill="", goal="", lev
             return {"error": "主技能存在同名记录，请用英文名或技能编号区分。"}
         match = any(_GOALS[goal][0] in t for t in ref["playstyle_tags"]) if goal else True
         refs.append((match, ref, route, skills))
+    ordered = sorted(refs, key=lambda r: not r[0])
+    if class_name and not ascendancy:
+        seen_asc, primary, secondary = set(), [], []
+        for item in ordered:
+            asc_name = item[2][0]
+            if asc_name not in seen_asc:
+                seen_asc.add(asc_name)
+                primary.append(item)
+            else:
+                secondary.append(item)
+        ordered = primary + secondary
     plans = []
-    for match, ref, (asc, paths), skills in sorted(refs, key=lambda r: not r[0]):
+    for match, ref, (asc, paths), skills in ordered:
         if len(plans) >= max(1, min(limit, 3)):
             break
         main = skills[0]

@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from engine.agent import ROOT
@@ -75,6 +75,14 @@ def health():
         "skills": len(atlas.skills),
         "rag_chunks": rag_chunks,
     }
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon():
+    ico = STATIC_DIR / "favicon.ico"
+    if not ico.exists():
+        raise HTTPException(status_code=404, detail="favicon not found")
+    return FileResponse(str(ico), media_type="image/x-icon")
 
 
 @app.get("/", response_class=HTMLResponse)

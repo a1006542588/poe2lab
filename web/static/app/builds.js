@@ -26,7 +26,9 @@ const BD_QUERY_ALIASES = {
   "血法": "命源法师", "血法师": "命源法师", "时空": "塑时术师", "时空调度师": "塑时术师",
   "铁匠": "奇塔弗匠师", "白甲": "奇塔弗匠师", "古灵": "古灵使徒斗士", "cod": "躲闪时施放",
   "ci": "异灵之体", "mom": "心灵升华", "自爆": "幻梦者之掌", "毒弓": "追猎者", "电弓": "锐眼",
-  "召唤": "魔侍", "图腾": "图腾", "战弩": "战弩", "冰法": "冰霜",
+  "召唤": "魔侍", "图腾": "图腾", "战弩": "战弩", "冰法": "冰霜", "万兵": "万兵之主",
+  "骑士": "断罪骁骑", "潜伏": "潜伏者", "刺客": "暗影大师", "先知": "神谕者", "狼人": "狼爪撕裂",
+  "巨熊": "熔岩冲击", "陷阱": "破片陷阱", "冰弓": "冰霜射击", "武僧": "武圣",
 };
 
 function _fmtBdNum(n) {
@@ -48,7 +50,7 @@ async function loadMetaBuildsView() {
   if (!META_BUILDS_CATALOG.length) {
     if (root) root.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:16px">正在加载各赛季流派参考…</div>`;
     try {
-      const data = await fetch("/api/market/meta_builds?limit=100").then(r => r.json());
+      const data = await fetch("/api/market/meta_builds?limit=200").then(r => r.json());
       META_BUILDS_CATALOG = data.builds || [];
       META_BUILDS_FACETS = data.facets || {};
       META_BUILDS_MAP = {};
@@ -155,11 +157,23 @@ function resetBdFilters() {
 function renderBdRanking() {
   const r = META_BUILDS_FACETS?.ranking;
   if (!r?.top_classes?.length) return "";
+  const skillBar = (r.top_skills || []).length
+    ? `<div style="margin-top:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="font-size:11.5px;color:var(--muted);font-weight:600">1.0 热门主技能：</span>${r.top_skills.map(sk => `<button type="button" class="btn" style="padding:2px 8px;font-size:11.5px" onclick="filterBdSkill('${escAttr(sk.name)}')">${escHtml(sk.name)} <b style="color:var(--gold-strong)">${Number(sk.pct).toFixed(0)}%</b></button>`).join("")}</div>`
+    : "";
   return `<section class="bd-ranks">
-    <div><strong>1.0 职业占比前十</strong> · ${escHtml(r.date)} · ${Number(r.total_characters).toLocaleString()} 个角色 · <a href="https://poe.ninja/poe2/builds/conquerorsofwraeclast" target="_blank" rel="noopener noreferrer">poe.ninja ↗</a></div>
-    <div class="bd-rank-grid">${r.top_classes.map((v, i) => `<button type="button" title="${escAttr(v.class)}" onclick="filterBdRank(${i+1})"><span>${i+1}　${escHtml(v.name)}</span><b>${Number(v.pct).toFixed(2)}%</b></button>`).join("")}</div>
-    含未升华角色，点击职业查看相关路线。作者规划取自 Maxroll，职业占比不能代表技能或角色排名。<div class="bd-tools"><button class="btn" onclick="BdViewer.importCode()">预览角色 PoB 码</button><button class="btn" onclick="BdViewer.local()">打开本地指南</button></div>
+    <div><strong>1.0 升华占比前十</strong> · ${escHtml(r.date)} · ${Number(r.total_characters).toLocaleString()} 个角色 · <a href="https://poe.ninja/poe2/builds/conquerorsofwraeclast" target="_blank" rel="noopener noreferrer">poe.ninja ↗</a></div>
+    <div class="bd-rank-grid">${r.top_classes.map((v, i) => `<button type="button" title="${escAttr(v.class)}" onclick="filterBdRank(${i+1})"><span>${i+1}　${escHtml(v.name)}</span><b>${Number(v.pct).toFixed(1)}%</b></button>`).join("")}</div>
+    ${skillBar}
+    <div style="margin-top:6px;font-size:11.5px;color:var(--muted)">收录 poe.ninja 1.0 天梯 Lv.92–98 实装角色（完整装备 / 技能 / 天赋，支持一键载入天赋构筑台与做装台）与 Maxroll 分阶段开荒规划。</div>
+    <div class="bd-tools"><button class="btn" onclick="BdViewer.importCode()">预览角色 PoB 码</button><button class="btn" onclick="BdViewer.local()">打开本地指南</button></div>
   </section>`;
+}
+
+function filterBdSkill(skillName) {
+  resetBdFilters();
+  const inp = document.getElementById("bd-q-inp");
+  if (inp) inp.value = skillName || "";
+  setBdSeason("1.0");
 }
 
 function filterBdRank(rank) {
@@ -170,7 +184,8 @@ function filterBdRank(rank) {
 }
 
 function _renderSingleBdCard(b) {
-  const preview = BD_PREVIEWS[b.id];
+  const preview = b.preview_counts || BD_PREVIEWS[b.id];
+  const isNinjaLive = b.reference_type === "poe.ninja 天梯实装";
   const sel = SELECTED_BD_IDS.includes(b.id);
   const sInfo = BD_SEASON_INFO[b.season] || { name: b.season_name || b.season || "", cls: "bd-s-05" };
   const r1Label = b.bd_code ? String(b.bd_code).replace(/^BD-/i, "精编 ") : "";
@@ -280,7 +295,8 @@ function _renderSingleBdCard(b) {
         </div>
         <button class="btn ${sel ? "btn-primary" : "btn-gold-outline"}" style="padding:3px 8px;font-size:11.5px;flex-shrink:0" onclick="toggleSelectBd('${escAttr(b.id)}')">${sel ? "✓ 已选" : "+ 对比"}</button>
       </div>
-      ${preview ? BdViewer.strip(preview) : pobStripHtml}
+      ${b.ladder_stats ? `<div style="font-size:11.5px;color:#e8c783;background:rgba(217,164,91,.09);border:1px solid rgba(217,164,91,.24);border-radius:6px;padding:4px 8px;font-family:var(--font-mono)">${escHtml(b.ladder_stats)}</div>` : ""}
+      ${preview ? BdViewer.strip(preview, isNinjaLive) : pobStripHtml}
       <div style="display:flex;gap:4px;flex-wrap:wrap">${defPill}${tags}</div>
       <div style="display:flex;gap:4px;flex-wrap:wrap">${skills}${uniques}</div>
       <details style="font-size:12px;color:var(--text);line-height:1.58">
@@ -294,7 +310,7 @@ function _renderSingleBdCard(b) {
         ${roadHtml}
         ${pitHtml}
       </details>
-      ${preview ? `<button type="button" class="btn btn-primary bd-open" onclick="BdViewer.open('${escAttr(b.id)}')">查看分阶段详卡 · 装备 / 做装 / 天赋</button>` : b.reference_type ? '<span class="bd-note">机制推演 · 暂无作者配装</span>' : ''}
+      ${preview ? `<button type="button" class="btn btn-primary bd-open" onclick="BdViewer.open('${escAttr(b.id)}')">${isNinjaLive ? "查看天梯实装 · 装备 / 技能 / 天赋" : "查看分阶段详卡 · 装备 / 做装 / 天赋"}</button>` : b.reference_type ? '<span class="bd-note">机制推演 · 暂无作者配装</span>' : ''}
       <div style="display:flex;gap:6px;margin-top:auto;padding-top:6px;border-top:1px solid var(--border);flex-wrap:wrap">
         <button class="btn btn-gold-outline" style="padding:4px 9px;font-size:11.5px;flex:1" onclick="askAiDeepDiveBd('${escAttr(b.id)}')">智能深度拆解</button>
         <button class="btn btn-gold-outline" style="padding:4px 9px;font-size:11.5px;flex:1" onclick="askAiComparePobWithBd('${escAttr(b.id)}')">对比我的角色</button>

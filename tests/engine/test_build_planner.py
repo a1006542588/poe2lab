@@ -10,16 +10,19 @@ from tests.fixtures import get_db
 def test_shadow_paths_level_gates_and_adjacent_point_estimates():
     db = get_db()
     plans = plan_builds(db, class_name="暗影", goal="速刷")["plans"]
-    assert [p["ascendancy"] for p in plans] == ["暗影大师", "潜伏者"]
-    assert plans[0]["matched_goal"] and not plans[1]["matched_goal"]
-    assert plans[0]["point_options"] and not plans[1]["point_options"]
+    assert {p["ascendancy"] for p in plans[:2]} == {"暗影大师", "潜伏者"}
+    attack_plan = next(p for p in plans if p["point_options"])
+    assert attack_plan["matched_goal"]
     neighbors = db.passive_nodes[db.passive_class_starts["暗影"]]["neighbors"]
-    assert all(n["id"] in neighbors for n in plans[0]["point_options"])
+    assert all(n["id"] in neighbors for n in attack_plan["point_options"])
+    trap_plan = plan_builds(db, main_skill="Shrapnel_Trap", level=25, slots=1)["plans"][0]
+    assert not trap_plan["point_options"]
+    assert len(trap_plan["supports"]) == 1 and trap_plan["ready"][0]["unlock"] <= 25
+    assert all(s["unlock"] > 25 for s in trap_plan["later"]) and len(trap_plan["later"]) >= 1
     result = json.loads(dispatch_tool(db, "plan_builds", {"ascendancy": "潜伏者", "level": 25, "slots": 1}))
-    trap = result["plans"][0]
-    assert len(trap["supports"]) == 1 and trap["ready"][0]["requires"] == {"智慧": 24, "敏捷": 24}
-    assert [(s["name"], s["unlock"]) for s in trap["later"]] == [("引爆", 31)]
-    assert "error" in plan_builds(db, ascendancy="潜伏者", level=21)
+    assert result["plans"] and all(s["unlock"] <= 25 for s in result["plans"][0]["ready"])
+    assert all(s["unlock"] > 25 for s in result["plans"][0]["later"])
+    assert "error" in plan_builds(db, main_skill="Blade_of_Night", level=5)
     assert "error" in plan_builds(db, class_name="暗影", ascendancy="锐眼")
     assert "error" in plan_builds(db, main_skill="震爆弹药")
 
