@@ -8,8 +8,10 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -92,6 +94,55 @@ class OverlayBridgeAPI:
     def price_check_sample(self, key: str) -> dict[str, Any]:
         raw = SAMPLE_ITEMS.get(key) or SAMPLE_ITEMS["en_bow"]
         return self._app.trade.price_check_item(raw, fetch_live_trade=False)
+
+    def price_check_filtered_mods(self, parsed: dict[str, Any], selected_filters: list[dict[str, Any]]) -> dict[str, Any]:
+        return self._app.trade.price_check_filtered_mods(parsed, selected_filters)
+
+    def send_trade_action(self, action: str, sender: str, realm: str = "global") -> dict[str, Any]:
+        """交易密语单动作合规快捷条：仅发送单条官方斜杠命令或单条感谢密语。"""
+        who = re.sub(r"[\r\n\t]+", "", str(sender or "")).strip()[:48]
+        if not who:
+            return {"ok": False, "message": "未识别到买家角色名"}
+        act = str(action or "").strip().lower()
+        if act == "invite":
+            cmd = f"/invite {who}"
+        elif act == "trade":
+            cmd = f"/tradewith {who}"
+        elif act == "kick":
+            cmd = f"/kick {who}"
+        elif act == "thanks":
+            msg = "谢谢老板，祝出魔镜！" if realm == "cn" else "ty, gl!"
+            cmd = f"@{who} {msg}"
+        elif act == "wait":
+            msg = "稍等一会，打完这张图马上回藏身处~" if realm == "cn" else "1 min, in map"
+            cmd = f"@{who} {msg}"
+        else:
+            return {"ok": False, "message": f"未知交易快捷动作：{act}"}
+        ok, res_msg = send_single_chat_command(cmd, target_hwnd=self._app.last_game_hwnd)
+        if not ok:
+            # 若游戏未在前台，兜底复制到剪贴板让玩家切回游戏直接 Ctrl+V
+            set_clipboard_text(cmd)
+            return {"ok": False, "copied": True, "message": f"游戏未在前台，已将「{cmd}」复制到剪贴板，切回游戏回车粘贴即可"}
+        return {"ok": True, "message": res_msg}
+
+    def save_poster_png(self, data_url: str, filename_hint: str = "item") -> dict[str, Any]:
+        """保存桌面端 Canvas 生成的高清鉴宝海报 PNG 到用户桌面 PoE2Lab_Posters 目录。"""
+        raw = str(data_url or "")
+        if "," not in raw:
+            return {"ok": False, "error": "无效的海报图片数据"}
+        try:
+            b64 = raw.split(",", 1)[1]
+            png_bytes = base64.b64decode(b64)
+            desk = Path.home() / "Desktop"
+            out_dir = (desk if desk.exists() else Path.home()) / "PoE2Lab_Posters"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            safe = re.sub(r"[^\w\u4e00-\u9fa5-]+", "_", str(filename_hint or "item"))[:28] or "item"
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            out_file = out_dir / f"poe2lab_{safe}_{ts}.png"
+            out_file.write_bytes(png_bytes)
+            return {"ok": True, "path": str(out_file), "dir": str(out_dir)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:140]}
 
     def get_map_snapshot(self) -> dict[str, Any]:
         return self._app.watcher.get_snapshot()
@@ -176,7 +227,7 @@ class PoE2LabOverlayApp:
     def __init__(self):
         self.cfg = ConfigStore()
         self.trade = TradeClient(self.cfg)
-        self.watcher = ClientLogWatcher()
+        self.watcher = ClientLogWatcher(on_trade_whisper=self._on_new_trade_whisper)
         self.hotkeys: HotkeyManager | None = None
         self.window = None
         self.tray = None
@@ -184,6 +235,10 @@ class PoE2LabOverlayApp:
         self.last_game_hwnd = 0
         self._stop_evt = threading.Event()
         self._ui_ready = threading.Event()
+
+    def _on_new_trade_whisper(self, whisper: dict[str, Any]) -> None:
+        """当 Client.txt 收到新交易密语时，实时推送给桌面端顶部交易快捷条。"""
+        self._push_js("onTradeWhisper", whisper)
 
     def _push_js(self, fn_name: str, payload: Any) -> None:
         if not self.window or not self._ui_ready.is_set():
@@ -376,9 +431,9 @@ class PoE2LabOverlayApp:
 
 
 def run_self_test() -> int:
-    """编译后无头自检：验证配置、EN/CN 剪贴板解析、poe2lab.cc 行情拉取、Client.txt 解析与 UI 资源。"""
+    """编译后无头自检：验证配置、EN/CN 剪贴板解析、词缀映射官盘 Stat ID、poe2lab.cc 行情拉取与 Client.txt 解析。"""
     print(f"[SELF-TEST] PoE2 Lab Overlay v{APP_VERSION}")
-    ui_files = ["ui/index.html", "ui/app.css", "ui/app.js", "assets/logo.png"]
+    ui_files = ["ui/index.html", "ui/app.css", "ui/app.js", "assets/logo.png", "assets/trade2_stats_map.json"]
     for rf in ui_files:
         p = resource_path(rf)
         assert p.exists(), f"Missing resource: {p}"
@@ -389,7 +444,7 @@ def run_self_test() -> int:
     mkt = tc.sync_market(force=True)
     print(f"[PASS] Market sync ok={mkt.get('ok')} items={mkt.get('item_count')} league={mkt.get('league')}")
 
-    # Test EN omen + CN divine + EN rare bow
+    # Test EN omen + CN divine + EN rare bow + CN rare amulet stat matching
     r1 = tc.price_check_item(SAMPLE_ITEMS["en_omen"], fetch_live_trade=False)
     assert r1["ok"] and r1["parsed"]["stack_size"] == 3 and r1["market_quote"] is not None
     print(f"[PASS] EN Omen price check: {r1['market_quote']['name_cn']} x3 = {r1['market_quote']['total_divine']}D")
@@ -400,7 +455,14 @@ def run_self_test() -> int:
 
     r3 = tc.price_check_item(SAMPLE_ITEMS["en_bow"], fetch_live_trade=False)
     assert r3["ok"] and len(r3["parsed"]["explicits"]) >= 5
-    print(f"[PASS] EN Rare Bow parsed {len(r3['parsed']['explicits'])} mods + compare_ok={bool(r3.get('compare', {}).get('ok'))}")
+    matched_en = sum(1 for m in r3["parsed"]["explicits"] if m.get("stat_id"))
+    assert matched_en >= 4, f"Expected >=4 EN mods matched to Trade2 stat IDs, got {matched_en}"
+    print(f"[PASS] EN Rare Bow parsed {len(r3['parsed']['explicits'])} mods ({matched_en} mapped to Trade2 Stat IDs)")
+
+    r4 = tc.price_check_item(SAMPLE_ITEMS["cn_amulet"], fetch_live_trade=False)
+    matched_cn = sum(1 for m in r4["parsed"]["explicits"] if m.get("stat_id"))
+    assert matched_cn >= 4, f"Expected >=4 CN mods matched to Trade2 stat IDs, got {matched_cn}"
+    print(f"[PASS] CN Rare Amulet parsed {len(r4['parsed']['explicits'])} mods ({matched_cn} mapped to Trade2 Stat IDs)")
 
     cw = ClientLogWatcher()
     demo = cw.load_demo()

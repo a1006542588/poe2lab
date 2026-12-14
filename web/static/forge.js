@@ -963,8 +963,8 @@
     addLog("已恢复到之前保存的快照");
   }
 
-  function copyItemText() {
-    if (!STATE.item) return;
+  function buildItemRawText() {
+    if (!STATE.item) return "";
     const it = STATE.item;
     const lines = [
       `物品类别: ${it.category}`,
@@ -983,7 +983,21 @@
       ...(it.suffixes || []).map(m => (m.fractured ? "[破裂] " : "") + m.rolled_text),
     ];
     if (it.corrupted) lines.push("--------", "已腐化");
-    navigator.clipboard?.writeText(lines.join("\n")).then(() => addLog("已复制装备纯文本到剪贴板"));
+    return lines.join("\n");
+  }
+
+  function copyItemText() {
+    const raw = buildItemRawText();
+    if (!raw) return;
+    navigator.clipboard?.writeText(raw).then(() => addLog("已复制装备纯文本到剪贴板"));
+  }
+
+  function exportPoster() {
+    const raw = buildItemRawText();
+    if (!raw) return;
+    if (window.PoE2PlayerHub) {
+      window.PoE2PlayerHub.exportRawTextPoster(raw);
+    }
   }
 
   async function importRawText(rawText) {
@@ -2106,6 +2120,7 @@
     saveSnapshot,
     restoreSnapshot,
     copyItemText,
+    exportPoster,
     openImportModal,
     importRawText,
     openOcrModal,

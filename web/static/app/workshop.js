@@ -318,7 +318,13 @@
         <div class="wk-topbar-inner">
           <div class="wk-subtabs" role="tablist" aria-label="实用工坊功能切换">
             <button class="wk-subtab" id="wktab-desktop" role="tab" aria-selected="false" aria-controls="wkpane-desktop" onclick="PoE2Workshop.switchTab('desktop')">
-              桌面悬浮助手 <span class="wk-tag wk-tag-safe">国服 + 国际服</span>
+              桌面悬浮助手 <span class="wk-tag wk-tag-safe">国服+国际服</span>
+            </button>
+            <button class="wk-subtab" id="wktab-appraise" role="tab" aria-selected="false" aria-controls="wkpane-appraise" onclick="PoE2Workshop.switchTab('appraise')">
+              鉴宝与搜漏 <span class="wk-tag wk-tag-warn">批量+加权</span>
+            </button>
+            <button class="wk-subtab" id="wktab-roi" role="tab" aria-selected="false" aria-controls="wkpane-roi" onclick="PoE2Workshop.switchTab('roi')">
+              涂油与打金 <span class="wk-tag wk-tag-safe">957反查·ROI</span>
             </button>
             <button class="wk-subtab" id="wktab-filter" role="tab" aria-selected="false" aria-controls="wkpane-filter" onclick="PoE2Workshop.switchTab('filter')">
               掉落过滤工坊 <span class="wk-tag wk-tag-safe">官方合规</span>
@@ -348,6 +354,8 @@
 
       <div class="wk-body">
         <section class="wk-pane" id="wkpane-desktop" role="tabpanel" aria-labelledby="wktab-desktop"></section>
+        <section class="wk-pane" id="wkpane-appraise" role="tabpanel" aria-labelledby="wktab-appraise"></section>
+        <section class="wk-pane" id="wkpane-roi" role="tabpanel" aria-labelledby="wktab-roi"></section>
         <section class="wk-pane" id="wkpane-filter" role="tabpanel" aria-labelledby="wktab-filter"></section>
         <section class="wk-pane" id="wkpane-i18n" role="tabpanel" aria-labelledby="wktab-i18n"></section>
         <section class="wk-pane" id="wkpane-patch" role="tabpanel" aria-labelledby="wktab-patch"></section>
@@ -357,6 +365,10 @@
       </div>
     `;
     renderDesktopStudio();
+    if (window.PoE2PlayerHub) {
+      window.PoE2PlayerHub.renderAppraiseStudio(document.getElementById("wkpane-appraise"));
+      window.PoE2PlayerHub.renderRoiStudio(document.getElementById("wkpane-roi"));
+    }
     renderFilterStudio();
     renderI18nStudio();
     renderPatchStudio();
@@ -367,7 +379,7 @@
   }
 
   function switchTab(tab, persist = true) {
-    const valid = ["desktop", "filter", "i18n", "patch", "diagnose", "maps", "campaign"];
+    const valid = ["desktop", "appraise", "roi", "filter", "i18n", "patch", "diagnose", "maps", "campaign"];
     const t = valid.includes(tab) ? tab : "desktop";
     STATE.tab = t;
     if (persist) saveState();
@@ -2379,7 +2391,7 @@
               <span class="wk-tag wk-tag-cyan">国服 / 国际服</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              自动识别英文与简体中文装备剪贴板。通货/预兆/精华/符文毫秒命中 30 分钟自动同步的实时市价；稀有与暗金装备自动解析全部前后缀 T 级，并一键直达或直连国际服 / 腾讯国服官方 Trade2 实时在售挂单。
+              自动识别英文与简体中文装备剪贴板。通货/预兆毫秒命中实时市价；<strong>v1.1.0 新增稀有装备勾选词缀 + 85% 数值下限直查同款均价</strong>（内置 7,184 条 GGG/腾讯真实 Stat ID），并支持一键保存高清 PNG 鉴宝海报发群！
             </p>
           </div>
 
@@ -2405,11 +2417,11 @@
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">4. 单动作安全快捷指令 & 正则库</strong>
+              <strong style="font-size:14px;color:var(--gold-strong)">4. 交易密语快捷条 &amp; 单动作安全指令</strong>
               <span class="wk-tag wk-tag-safe">符合 GGG 条款</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              内置严格单按键单动作指令：<kbd>F5</kbd> 一键回藏身处 (<code>/hideout</code>)、<kbd>F6</kbd> 重载掉落过滤 (<code>/reloaditemfilter</code>)、<kbd>F7</kbd> 速查在线状态/清屏；同时内置国际服英文 & 国服简体双语异界避坑正则，点一下直接写入剪贴板。
+              <strong>v1.1.0 新增交易密语悬浮条</strong>：收到买货密语瞬间弹出 100% 合规单动作「组队 / 交易 / 稍等 / 感谢 / 退队」按钮；另内置 <kbd>F5</kbd> 回藏身处、<kbd>F6</kbd> 重载过滤与双语异界避坑正则。
             </p>
           </div>
 
@@ -2594,5 +2606,6 @@
     addCampChar,
     resetCampChar,
     copyRaw,
+    toast,
   };
 })();

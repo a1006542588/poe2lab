@@ -32,6 +32,8 @@ body[data-ws="workshop"] #ws-workshop {
 .wk-subtabs {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 4px;
   padding: 3px;
   border-radius: 9px;
@@ -41,15 +43,16 @@ body[data-ws="workshop"] #ws-workshop {
 .wk-subtab {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 14px;
+  gap: 6px;
+  padding: 6px 11px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
   transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
 .wk-subtab:hover { color: var(--text); background: rgba(216, 168, 90, 0.06); }
@@ -617,9 +620,8 @@ body[data-ws="workshop"] #ws-workshop {
   gap: 12px;
 }
 .wk-subtabs {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  flex-wrap: wrap;
+  overflow-x: visible;
 }
 .wk-subtab,
 .wk-tag {

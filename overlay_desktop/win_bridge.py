@@ -246,10 +246,11 @@ def looks_like_poe2_item(text: str) -> bool:
 
 
 def send_single_chat_command(command: str, target_hwnd: int = 0) -> tuple[bool, str]:
-    """向 PoE2 聊天框发送严格单键单动作官方指令（如 /hideout、/reloaditemfilter）。"""
-    cmd = (command or "").strip()
-    if not cmd.startswith("/"):
-        return False, "仅允许发送以 / 开头的官方安全指令"
+    """向 PoE2 聊天框发送严格单键单动作官方指令（如 /hideout、/reloaditemfilter、/invite、/tradewith、/kick、单条感谢密语）。"""
+    cmd = (command or "").replace("\r", " ").replace("\n", " ").strip()
+    if not cmd or len(cmd) > 140:
+        return False, "指令为空或长度超限"
+
     allowed_prefixes = (
         "/hideout",
         "/reloaditemfilter",
@@ -260,9 +261,15 @@ def send_single_chat_command(command: str, target_hwnd: int = 0) -> tuple[bool, 
         "/oos",
         "/exit",
         "/clear",
+        "/invite ",
+        "/tradewith ",
+        "/kick ",
     )
-    if not any(cmd.lower().startswith(p) for p in allowed_prefixes):
-        return False, f"指令 {cmd} 不在安全白名单内"
+    is_safe_slash = cmd.startswith("/") and any(cmd.lower().startswith(p) for p in allowed_prefixes)
+    # 合规单条交易礼貌密语（@买家 短回复）
+    is_safe_whisper = cmd.startswith("@") and " " in cmd and len(cmd.split(" ", 1)[0]) >= 2
+    if not (is_safe_slash or is_safe_whisper):
+        return False, f"指令 {cmd[:32]} 不在官方安全白名单内"
 
     if target_hwnd and not is_poe2_foreground():
         focus_window(target_hwnd)

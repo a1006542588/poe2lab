@@ -15,8 +15,11 @@ def _migrate_schema(eng) -> None:
     """幂等增量列迁移，确保老 SQLite/PostgreSQL 库平滑升级零丢数据。"""
     with eng.begin() as conn:
         schema = inspect(conn)
-        if "guide_json" not in {col["name"] for col in schema.get_columns("shared_builds")}:
+        sb_cols = {col["name"] for col in schema.get_columns("shared_builds")}
+        if "guide_json" not in sb_cols:
             conn.execute(text("ALTER TABLE shared_builds ADD COLUMN guide_json TEXT NOT NULL DEFAULT ''"))
+        if "likes" not in sb_cols:
+            conn.execute(text("ALTER TABLE shared_builds ADD COLUMN likes INTEGER NOT NULL DEFAULT 0"))
         if "auth_version" not in {col["name"] for col in schema.get_columns("users")}:
             conn.execute(text("ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0"))
 

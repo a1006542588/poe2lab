@@ -220,6 +220,7 @@ class SharedBuild(Base):
     tags_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     guide_json: Mapped[str] = mapped_column(Text, default="", nullable=False)
     views: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    likes: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

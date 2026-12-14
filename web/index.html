@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/static/styles/workbench.css?v=4">
-<link rel="stylesheet" href="/static/styles/workshop.css?v=5">
+<link rel="stylesheet" href="/static/styles/workshop.css?v=7">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 </head>
 <body data-ws="chat">
@@ -607,7 +607,8 @@
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-              <button class="btn" style="padding:5px 10px;font-size:12px;border-color:rgba(92,199,191,.42);color:#8CECE2" onclick="openItemPasteModal(true)" title="游戏内对装备按 Ctrl+C 后粘贴，秒算换装 DPS/EHP 变化并一键搜集市">⚔️ 换装对比</button>
+              <button class="btn" style="padding:5px 10px;font-size:12px;border-color:rgba(214,69,80,.48);color:#F5A3AA" onclick="PoE2PlayerHub.openDeathCheckupModal()" title="0-Token 扫描当前角色抗性/护盾/护甲/偏转/精魂短板，输出 3 步改车单与市集搜漏链接">暴毙体检</button>
+              <button class="btn" style="padding:5px 10px;font-size:12px;border-color:rgba(92,199,191,.42);color:#8CECE2" onclick="openItemPasteModal(true)" title="游戏内对装备按 Ctrl+C 后粘贴，秒算换装 DPS/EHP 变化并一键搜集市">换装对比</button>
               <button class="btn btn-gold-outline" id="tree-pob-btn" style="padding:5px 10px;font-size:12px" onclick="openPob2Modal(true)">导入构筑码</button>
               <button class="btn btn-primary" style="padding:5px 10px;font-size:12px" onclick="sendTreeToAIChat()">带此盘面提问</button>
             </div>
@@ -1115,6 +1116,7 @@
         <button class="btn" id="fg-restore-btn" onclick="ForgeSim.restoreSnapshot()" disabled>恢复快照</button>
         <button class="btn" onclick="ForgeSim.openManualModal()">编辑词缀</button>
         <button class="btn" onclick="ForgeSim.copyItemText()">复制装备文本</button>
+        <button class="btn btn-gold-outline" onclick="ForgeSim.exportPoster()" title="一键生成高清暗金鉴宝评分海报 PNG 发群晒装">鉴宝海报</button>
       </div>
       <button class="btn btn-danger" onclick="ForgeSim.applyAction('reset')">重置白装</button>
     </div>
@@ -1271,15 +1273,19 @@
           <div style="font-size:13px;color:var(--muted)">浏览开荒到攻坚的分阶段指南与玩家公开方案。打开详卡查看装备、技能和天赋，或将装备送到做装台分析。</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-primary" onclick="PoE2PlayerHub.openPublishBuildModal()">+ 投稿我的构筑</button>
           <button class="btn btn-gold-outline" onclick="BdViewer.local()">打开本地指南</button>
-          <input id="plaza-q" placeholder="搜索流派、技能、升华或关键词…" style="width:260px" onkeydown="if(event.key==='Enter')loadPlaza()" />
+          <input id="plaza-q" placeholder="搜索流派、技能、升华或关键词…" style="width:240px" onkeydown="if(event.key==='Enter')loadPlaza()" />
           <select id="plaza-sort" style="width:120px" onchange="loadPlaza()">
             <option value="latest">最新发布</option>
+            <option value="likes">最多点赞</option>
             <option value="views">最多浏览</option>
+            <option value="favs">我的收藏</option>
           </select>
-          <button class="btn btn-primary" onclick="loadPlaza()">搜索</button>
+          <button class="btn" onclick="loadPlaza()">搜索</button>
         </div>
       </div>
+      <div id="plaza-wizard-host"></div>
       <div id="plaza-local" class="plaza-grid"></div>
       <div id="plaza-list" class="plaza-grid" style="color:var(--muted);font-size:13px">加载中…</div>
     </div>
@@ -1726,6 +1732,7 @@
         <button class="btn btn-primary" onclick="comparePastedItemWithBuild()">⚔️ 对比当前角色算提升（免费）</button>
         <button class="btn" onclick="previewParsedItem()">离线拆词缀</button>
         <button class="btn btn-gold-outline" onclick="sendPastedItemToForge()">送去仿真做装台</button>
+        <button class="btn" onclick="PoE2PlayerHub.exportRawTextPoster(document.getElementById('paste-item-text').value)">生成鉴宝海报</button>
         <button class="btn" onclick="sendParsedItemToAI()">问 AI 做装路线</button>
       </div>
       <div id="paste-item-preview" style="display:none;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);font-size:12.5px;line-height:1.7"></div>
@@ -1820,7 +1827,7 @@
 
 <script src="/static/local_profile.js"></script>
 <script src="/static/app/core.js?v=4"></script>
-<script src="/static/app/plaza.js"></script>
+<script src="/static/app/plaza.js?v=2"></script>
 <script src="/static/app/account.js?v=3"></script>
 <script src="/static/app/settings.js"></script>
 <script src="/static/app/workspace.js"></script>
@@ -1836,7 +1843,8 @@
 <script src="/static/app/tree_and_tools.js"></script>
 <script src="/static/poe2_fx.js?v=2"></script>
 <script src="/static/rag3d.js"></script>
-<script src="/static/forge.js?v=12"></script>
-<script src="/static/app/workshop.js?v=9"></script>
+<script src="/static/forge.js?v=13"></script>
+<script src="/static/app/player_hub.js?v=1"></script>
+<script src="/static/app/workshop.js?v=10"></script>
 </body>
 </html>

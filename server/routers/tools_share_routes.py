@@ -149,6 +149,7 @@ def _serialize_share(s: SharedBuild, include_body: bool = False) -> dict:
         "has_staged_guide": bool(guide_obj),
         "tags": tags,
         "views": s.views,
+        "likes": int(getattr(s, "likes", 0) or 0),
         "is_public": s.is_public,
         "created_at": s.created_at.isoformat() if s.created_at else "",
     }
@@ -219,6 +220,8 @@ def list_public_shares(q: str = "", sort: str = "latest", db: Session = Depends(
         )
     if sort == "views":
         stmt = stmt.order_by(desc(SharedBuild.views), desc(SharedBuild.id))
+    elif sort == "likes":
+        stmt = stmt.order_by(desc(SharedBuild.likes), desc(SharedBuild.views), desc(SharedBuild.id))
     else:
         stmt = stmt.order_by(desc(SharedBuild.id))
     rows = db.execute(stmt.limit(60)).scalars().all()
@@ -249,3 +252,136 @@ def delete_share(
     db.delete(item)
     db.commit()
     return {"ok": True}
+
+
+class LikeShareReq(BaseModel):
+    delta: int = Field(default=1, ge=-1, le=1)
+
+
+@router.post("/api/shares/{share_id}/like")
+def like_share(
+    share_id: str,
+    req: LikeShareReq | None = None,
+    db: Session = Depends(get_db),
+):
+    """社区构筑广场一键点赞/取消点赞（0-Token 轻互动）。"""
+    item = db.execute(select(SharedBuild).where(SharedBuild.share_id == share_id.strip())).scalar_one_or_none()
+    if not item or not item.is_public:
+        raise HTTPException(status_code=404, detail="该构筑分享不存在")
+    delta = 1 if req is None else (1 if req.delta >= 0 else -1)
+    cur = int(getattr(item, "likes", 0) or 0)
+    item.likes = max(0, cur + delta)
+    db.commit()
+    return {"ok": True, "share_id": item.share_id, "likes": item.likes}
+
+
+class PublishBuildReq(BaseModel):
+    title: str = Field(..., min_length=2, max_length=160)
+    class_name: str = Field(default="", max_length=64)
+    ascendancy_name: str = Field(default="", max_length=64)
+    main_skill: str = Field(default="", max_length=80)
+    budget_tier: str = Field(default="平价成型 (5–20D)", max_length=64)
+    pob_code: str = Field(default="", max_length=200000)
+    summary: str = Field(default="", max_length=600)
+    notes_md: str = Field(..., min_length=10, max_length=40000)
+    tags: list[str] = Field(default_factory=list)
+
+
+@router.post("/api/shares/publish_build")
+def publish_community_build(
+    req: PublishBuildReq,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """玩家直接投稿自己的 PoE2 1.0 构筑到社区构筑广场（支持自动解析 PoB2 码并附带实测面板）。"""
+    from server.pob2 import parse_pob2_build
+    from server.pob2_calc import calculate_pob2_build
+
+    class_name = req.class_name.strip()[:64]
+    asc_name = req.ascendancy_name.strip()[:64]
+    main_skill = req.main_skill.strip()[:80]
+    pob_code = req.pob_code.strip()
+    build_hash = ""
+    pob_summary_md = ""
+
+    if pob_code:
+        atlas = get_atlas_db()
+        try:
+            parsed = parse_pob2_build(atlas, pob_code)
+            if not class_name and parsed.get("class_name"):
+                class_name = str(parsed.get("class_name"))[:64]
+            if not asc_name and parsed.get("ascendancy_name"):
+                asc_name = str(parsed.get("ascendancy_name"))[:64]
+            node_ids = parsed.get("passives") or []
+            if node_ids:
+                build_hash = ",".join(str(x) for x in node_ids[:400])
+            calc = calculate_pob2_build(
+                class_name=class_name or str(parsed.get("class_name") or ""),
+                ascendancy_name=asc_name or str(parsed.get("ascendancy_name") or ""),
+                level=int(parsed.get("level") or 90),
+                main_node_ids=node_ids,
+                asc_node_ids=parsed.get("asc_passives") or [],
+                equipment=parsed.get("equipment") or [],
+                jewels=parsed.get("jewels") or [],
+                skills=parsed.get("skills") or [],
+            )
+            off = calc.get("offense") or {}
+            df = calc.get("defense") or {}
+            pob_summary_md = (
+                f"\n> **PoB2 实测导入摘要**：Lv.{parsed.get('level') or 90} {asc_name or class_name}"
+                f" · 天赋 {len(node_ids)} 点 · 生命 {int(df.get('life') or 0)} / 护盾 {int(df.get('energy_shield') or 0)}"
+                f" · 抗性 {int(df.get('fire_res') or 0)}/{int(df.get('cold_res') or 0)}/{int(df.get('light_res') or 0)}/{int(df.get('chaos_res') or 0)}%"
+                f" · 估算主技能 DPS {int(off.get('total_dps') or 0):,}\n\n"
+            )
+        except Exception:
+            # PoB2 解析失败不阻塞投稿，保留原文说明
+            pob_summary_md = "\n> 已附带构筑分享码（可在构筑沙盘手动导入）。\n\n"
+
+    clean_tags = [str(t).strip()[:24] for t in (req.tags or [])[:6] if str(t).strip()]
+    if "1.0 玩家投稿" not in clean_tags:
+        clean_tags.insert(0, "1.0 玩家投稿")
+    if main_skill and main_skill not in clean_tags and len(clean_tags) < 8:
+        clean_tags.append(main_skill[:24])
+    if req.budget_tier.strip() and len(clean_tags) < 8:
+        clean_tags.append(req.budget_tier.strip()[:24])
+
+    header_lines = []
+    if req.summary.strip():
+        header_lines.append(f"**构筑亮点**：{req.summary.strip()}")
+    meta_parts = []
+    if asc_name or class_name:
+        meta_parts.append(f"职业/升华：{asc_name or class_name}")
+    if main_skill:
+        meta_parts.append(f"核心技能：{main_skill}")
+    if req.budget_tier.strip():
+        meta_parts.append(f"参考造价：{req.budget_tier.strip()}")
+    if meta_parts:
+        header_lines.append(" · ".join(meta_parts))
+
+    full_md = ("\n\n".join(header_lines) + "\n" if header_lines else "") + pob_summary_md + req.notes_md.strip()
+    if pob_code and len(pob_code) <= 12000:
+        full_md += f"\n\n### PoB2 构筑分享码\n```text\n{pob_code}\n```\n"
+
+    sid = _gen_share_id()
+    while db.execute(select(SharedBuild.id).where(SharedBuild.share_id == sid)).first():
+        sid = _gen_share_id()
+
+    item = SharedBuild(
+        share_id=sid,
+        user_id=user.id,
+        author_name=user.username,
+        title=req.title.strip()[:160],
+        question=req.summary.strip()[:500] or f"玩家投稿 · {asc_name or class_name} · {main_skill}",
+        answer_md=full_md[:40000],
+        class_name=class_name,
+        ascendancy_name=asc_name,
+        build_hash=build_hash,
+        tags_json=json.dumps(clean_tags[:8], ensure_ascii=False),
+        guide_json="",
+        is_public=True,
+        likes=1,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return {"ok": True, "share": _serialize_share(item, include_body=True)}

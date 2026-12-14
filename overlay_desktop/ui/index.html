@@ -18,7 +18,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室<span class="brand-sub"> · 悬浮助手</span></span>
-        <span class="brand-ver mono" id="app-ver">v1.0.0</span>
+        <span class="brand-ver mono" id="app-ver">v1.1.0</span>
       </div>
 
       <div class="realm-switch" role="group" aria-label="游戏区服切换">
@@ -54,6 +54,23 @@
       <div class="telemetry-right">
         <span class="mono" id="tel-sync-time">同步中…</span>
         <button type="button" class="btn btn-ghost btn-sm" id="btn-sync-now" onclick="PoE2OverlayUI.syncMarketNow()">刷新行情</button>
+      </div>
+    </div>
+
+    <!-- Trade Whisper Helper Bar (100% ToS-safe single-action commands) -->
+    <div class="trade-helper-bar" id="trade-helper-bar" hidden>
+      <div class="trade-helper-info">
+        <span class="pill pill-gold" style="flex-shrink:0">交易密语</span>
+        <strong class="trade-helper-sender" id="th-sender">@Buyer</strong>
+        <span class="trade-helper-msg muted" id="th-msg">Hi, I would like to buy...</span>
+      </div>
+      <div class="trade-helper-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.doTradeAction('invite')" title="发送 /invite 买家">组队</button>
+        <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.doTradeAction('trade')" title="发送 /tradewith 买家">交易</button>
+        <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.doTradeAction('wait')" title="回复稍等打完这张图">稍等</button>
+        <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.doTradeAction('thanks')" title="发送礼貌感谢密语">感谢</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.doTradeAction('kick')" title="发送 /kick 买家">退队</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.dismissTradeBar()" aria-label="关闭交易快捷条">✕</button>
       </div>
     </div>
 
@@ -410,8 +427,8 @@
               <p class="muted" style="margin:4px 0 0">国际服默认每 30 分钟自动同步最新通货/预兆/精华/符文实价，无需任何配置开箱即用；腾讯国服除汇率参考与一键跳集市外，在「双服与热键设置」填入本机 <code>POESESSID</code> 后即可直接拉取国服官方精确在售挂单。</p>
             </div>
             <div>
-              <strong style="color:var(--gold-bright)">第三步：游戏内悬停查价与无感切回游戏</strong>
-              <p class="muted" style="margin:4px 0 0">鼠标移到背包/仓库/地上的任意物品上按 <kbd>Ctrl+D</kbd>，悬浮窗自动弹出显示实时单价、整组总价、词缀中文翻译与 T 级评估；看完按 <kbd>Esc</kbd> 或右上角「—」即可瞬间隐藏并把输入焦点还给游戏，丝毫不耽误走位。</p>
+              <strong style="color:var(--gold-bright)">第三步：稀有装备勾选词缀精准查价 &amp; 交易密语快捷条 (v1.1.0)</strong>
+              <p class="muted" style="margin:4px 0 0">鼠标悬停装备按 <kbd>Ctrl+D</kbd> 弹出浮窗后，可勾选想要匹配的稀有词缀并微调最低数值（默认按当前值 85% 下浮），点击「按勾选词缀精准查同款」直接拉取国际服/国服官方 Trade2 真实同款挂单，或点击「保存鉴宝海报」一键出图发群。当 <code>Client.txt</code> 收到交易密语时，顶部自动弹出合规单动作「组队 / 交易 / 稍等 / 感谢 / 退队」快捷条，看完按 <kbd>Esc</kbd> 秒回游戏。</p>
             </div>
             <div>
               <strong style="color:var(--gold-bright)">第四步：遇到热键不响应怎么办？</strong>

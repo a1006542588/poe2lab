@@ -2,6 +2,48 @@ let PLAZA_ACTIVE_SHARE = null;
 let PLAZA_STAGE_IDX = 0;
 let PLAZA_GUIDE_TAB = "gear";
 let plazaRequest = 0;
+let _PLAZA_WIZARD_INIT = false;
+
+function _plazaGetSet(key) {
+  try { return new Set(JSON.parse(localStorage.getItem(key) || "[]")); } catch { return new Set(); }
+}
+function _plazaSaveSet(key, set) {
+  try { localStorage.setItem(key, JSON.stringify([...set])); } catch {}
+}
+
+async function togglePlazaLike(shareId, btn) {
+  const liked = _plazaGetSet("poe2lab_plaza_liked_v1");
+  const already = liked.has(shareId);
+  const delta = already ? -1 : 1;
+  try {
+    const resp = await fetch(`/api/shares/${encodeURIComponent(shareId)}/like`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ delta }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) return;
+    if (already) liked.delete(shareId);
+    else liked.add(shareId);
+    _plazaSaveSet("poe2lab_plaza_liked_v1", liked);
+    if (btn) {
+      btn.classList.toggle("btn-gold-outline", !already);
+      btn.innerHTML = `${!already ? "♥" : "♡"} <span class="mono-num">${data.likes}</span>`;
+    }
+  } catch {}
+}
+
+function togglePlazaFav(shareId, btn) {
+  const favs = _plazaGetSet("poe2lab_plaza_favs_v1");
+  const already = favs.has(shareId);
+  if (already) favs.delete(shareId);
+  else favs.add(shareId);
+  _plazaSaveSet("poe2lab_plaza_favs_v1", favs);
+  if (btn) {
+    btn.classList.toggle("btn-gold-outline", !already);
+    btn.textContent = !already ? "★ 已收藏" : "☆ 收藏";
+  }
+}
 
 function plazaBadges(s) {
   const p = s.plan_summary;
@@ -38,20 +80,42 @@ function closePlazaGuide() {
 
 async function loadPlaza() {
   closePlazaGuide();
+  if (!_PLAZA_WIZARD_INIT && window.PoE2PlayerHub) {
+    const wh = document.getElementById("plaza-wizard-host");
+    if (wh) {
+      window.PoE2PlayerHub.renderPlazaWizard(wh);
+      _PLAZA_WIZARD_INIT = true;
+    }
+  }
   const q = (document.getElementById("plaza-q").value || "").trim();
   const sort = document.getElementById("plaza-sort").value || "latest";
+  const apiSort = sort === "favs" ? "likes" : sort;
   const box = document.getElementById("plaza-list");
   box.textContent = "加载中…";
   try {
-    const res = await fetch(`/api/shares?q=${encodeURIComponent(q)}&sort=${encodeURIComponent(sort)}`).then(r => r.json());
-    const items = res.items || [];
+    const res = await fetch(`/api/shares?q=${encodeURIComponent(q)}&sort=${encodeURIComponent(apiSort)}`).then(r => r.json());
+    let items = res.items || [];
+    const likedSet = _plazaGetSet("poe2lab_plaza_liked_v1");
+    const favSet = _plazaGetSet("poe2lab_plaza_favs_v1");
+    if (sort === "favs") {
+      items = items.filter(s => favSet.has(s.share_id));
+    }
     if (!items.length) {
-      box.innerHTML = '<div style="padding:24px;text-align:center;color:var(--muted)">广场暂时还没有公开分享，快去把你的精彩构筑点击「分享此方案」发布到广场吧！</div>';
+      box.innerHTML = sort === "favs"
+        ? '<div style="padding:24px;text-align:center;color:var(--muted)">你还没有收藏任何构筑，点击任意构筑卡片上的「☆ 收藏」即可加入我的收藏夹。</div>'
+        : '<div style="padding:24px;text-align:center;color:var(--muted)">广场暂时还没有公开分享，快去点击右上角「+ 投稿我的构筑」发布你的实战方案吧！</div>';
       return;
     }
-    // 分阶段指南优先；规划版不使用实测标记或推算预算。
-    items.sort((a, b) => (b.has_staged_guide ? 1 : 0) - (a.has_staged_guide ? 1 : 0));
+    // 分阶段指南在非「最多点赞」排序下优先展示
+    if (sort !== "likes") {
+      items.sort((a, b) => (b.has_staged_guide ? 1 : 0) - (a.has_staged_guide ? 1 : 0));
+    }
     box.innerHTML = items.map(s => {
+      const isLiked = likedSet.has(s.share_id);
+      const isFav = favSet.has(s.share_id);
+      const socialBtns = `
+        <button type="button" class="btn ${isLiked ? "btn-gold-outline" : ""}" style="padding:4px 9px;font-size:12px" onclick="togglePlazaLike('${escAttr(s.share_id)}', this)" title="为这份构筑点赞">${isLiked ? "♥" : "♡"} <span class="mono-num">${s.likes || 0}</span></button>
+        <button type="button" class="btn ${isFav ? "btn-gold-outline" : ""}" style="padding:4px 9px;font-size:12px" onclick="togglePlazaFav('${escAttr(s.share_id)}', this)" title="收藏到本地收藏夹">${isFav ? "★ 已收藏" : "☆ 收藏"}</button>`;
       if (s.has_staged_guide) {
         const fm = s.final_metrics || {};
         return `
@@ -63,7 +127,7 @@ async function loadPlaza() {
                 </div>
                 <strong style="color:var(--gold-strong);font-size:16.5px;letter-spacing:-0.01em">${escHtml(s.title)}</strong>
               </div>
-              <span class="mono-num" style="font-size:11.5px;color:var(--muted)">作者 ${escHtml(s.author_name)} · 浏览 ${s.views}</span>
+              <span class="mono-num" style="font-size:11.5px;color:var(--muted)">作者 ${escHtml(s.author_name)} · 浏览 ${s.views} · 赞 ${s.likes || 0}</span>
             </div>
             <div style="font-size:12.5px;color:var(--text);opacity:0.86;margin:8px 0 10px;line-height:1.6">${escHtml(s.guide_summary || s.excerpt || "")}</div>
             <div class="pg-card-stats">
@@ -77,6 +141,7 @@ async function loadPlaza() {
               ${s.class_name ? `<span class="tag-pill">${escHtml(s.class_name)}${s.ascendancy_name ? " · " + escHtml(s.ascendancy_name) : ""}</span>` : ""}
               ${(s.tags || []).slice(0, 5).map(t => `<span class="tag-pill" style="opacity:0.82">${escHtml(t)}</span>`).join("")}
               <div class="pg-card-actions">
+                ${socialBtns}
                 <button class="btn btn-primary" onclick="openPlazaGuide('${escAttr(s.share_id)}')">打开分阶段详卡（装备 / 做装 / 天赋）</button>
                 <a class="btn" href="${escAttr(s.url)}" target="_blank" rel="noopener">独立分享页</a>
                 <button class="btn btn-gold-outline" onclick="remixSharedBuild('${escAttr(s.share_id)}')">基于此流派追问</button>
@@ -88,14 +153,18 @@ async function loadPlaza() {
         <div class="plaza-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
             <strong style="color:var(--gold-strong);font-size:14px">${escHtml(s.title)}</strong>
-            <span class="mono-num" style="font-size:11px;color:var(--muted)">作者 ${escHtml(s.author_name)} · 浏览 ${s.views}</span>
+            <span class="mono-num" style="font-size:11px;color:var(--muted)">作者 ${escHtml(s.author_name)} · 浏览 ${s.views} · 赞 ${s.likes || 0}</span>
           </div>
           <div style="font-size:12px;color:var(--muted);margin:6px 0 8px">${escHtml(s.excerpt || s.question)}…</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             ${s.class_name ? `<span class="tag-pill">${escHtml(s.class_name)}${s.ascendancy_name ? " · " + escHtml(s.ascendancy_name) : ""}</span>` : ""}
+            ${(s.tags || []).slice(0, 4).map(t => `<span class="tag-pill" style="opacity:0.82">${escHtml(t)}</span>`).join("")}
             ${s.has_build_tree ? '<span class="tag-pill">含交互天赋盘面</span>' : ""}
-            <a class="btn" href="${escAttr(s.url)}" target="_blank" style="margin-left:auto;text-decoration:none;padding:4px 10px;font-size:12px">查看完整方案</a>
-            <button class="btn btn-gold-outline" style="padding:4px 10px;font-size:12px" onclick="remixSharedBuild('${escAttr(s.share_id)}')">基于此流派追问</button>
+            <div style="display:flex;gap:6px;align-items:center;margin-left:auto;flex-wrap:wrap">
+              ${socialBtns}
+              <a class="btn" href="${escAttr(s.url)}" target="_blank" style="text-decoration:none;padding:4px 10px;font-size:12px">查看完整方案</a>
+              <button class="btn btn-gold-outline" style="padding:4px 10px;font-size:12px" onclick="remixSharedBuild('${escAttr(s.share_id)}')">基于此流派追问</button>
+            </div>
           </div>
         </div>`;
     }).join("");

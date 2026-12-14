@@ -294,13 +294,20 @@ DEMO_CLIENT_LOG = """2026/12/14 19:10:02 120001 8a1 [INFO Client 1001] : You hav
 class ClientLogWatcher:
     """后台非阻塞增量监听本地 Client.txt。"""
 
-    def __init__(self, on_update: Callable[[dict[str, Any]], None] | None = None):
+    def __init__(
+        self,
+        on_update: Callable[[dict[str, Any]], None] | None = None,
+        on_trade_whisper: Callable[[dict[str, Any]], None] | None = None,
+    ):
         self.path: str = ""
         self.on_update = on_update
+        self.on_trade_whisper = on_trade_whisper
         self._stop_evt = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_size = -1
         self._last_mtime = 0.0
+        self._initialized_whispers = False
+        self._seen_whisper_keys: set[str] = set()
         self.snapshot: dict[str, Any] = {
             "watching": False,
             "path": "",
@@ -313,6 +320,8 @@ class ClientLogWatcher:
         self.path = p
         self._last_size = -1
         self._last_mtime = 0.0
+        self._initialized_whispers = False
+        self._seen_whisper_keys.clear()
         self._read_now()
         return self.get_snapshot()
 
@@ -380,6 +389,22 @@ class ClientLogWatcher:
                 "detected_paths": self.snapshot.get("detected_paths") or detect_client_txt_paths(),
                 **parsed,
             }
+            # 检测新到达的交易密语（首次启动仅登记历史不弹窗，后续新增实时推送交易快捷条）
+            whispers = parsed.get("recent_whispers") or []
+            if not self._initialized_whispers:
+                for w in whispers:
+                    self._seen_whisper_keys.add(f"{w.get('ts')}|{w.get('sender')}|{w.get('message')}")
+                self._initialized_whispers = True
+            else:
+                for w in reversed(whispers):
+                    key = f"{w.get('ts')}|{w.get('sender')}|{w.get('message')}"
+                    if key not in self._seen_whisper_keys:
+                        self._seen_whisper_keys.add(key)
+                        if w.get("is_trade") and self.on_trade_whisper:
+                            try:
+                                self.on_trade_whisper(w)
+                            except Exception:
+                                pass
             if self.on_update:
                 self.on_update(self.get_snapshot())
         except Exception:

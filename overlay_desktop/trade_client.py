@@ -9,18 +9,122 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import ssl
 import statistics
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 from config_store import ConfigStore, MARKET_CACHE_PATH
 
-USER_AGENT = "PoE2LabOverlay/1.0.0 (Windows NT 10.0; Win64; x64)"
+USER_AGENT = "PoE2LabOverlay/1.1.0 (Windows NT 10.0; Win64; x64)"
+
+# 官盘 Trade2 Stat 索引缓存（7,184 条中英文真实 Stat ID，支持稀有装备勾选词缀精准查价）
+_STAT_INDEX_LOADED = False
+_STAT_INDEX: dict[tuple[str, str], dict[str, Any]] = {}
+_STAT_ANY_INDEX: dict[str, dict[str, Any]] = {}
+_NUM_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
+_MOD_TAG_RE = re.compile(r"\s*[\(（](?:implicit|fractured|desecrated|enchant|crafted|基底|破裂|亵渎|附魔|工艺)[\)）]\s*", re.I)
+
+_HIGH_PRIORITY_MOD_HINTS = (
+    "skill", "技能等级", "spirit", "精魂", "movement speed", "移动速度",
+    "maximum life", "最大生命", "生命上限", "energy shield", "能量护盾",
+    "resistance", "抗性", "attack speed", "攻击速度", "cast speed", "施法速度",
+    "critical", "暴击", "physical damage", "物理伤害", "spell damage", "法术伤害",
+    "additional arrow", "额外发射", "rarity", "稀有度",
+)
+
+
+def _norm_stat_skeleton(text: str) -> str:
+    s = _MOD_TAG_RE.sub("", text or "").strip()
+    s = _NUM_RE.sub("#", s)
+    s = s.lower()
+    # 统一中文与英文常见同义写法（如 最大生命 <-> 生命上限）
+    s = s.replace("最大生命", "生命上限").replace("最大魔力", "魔力上限").replace("最大能量护盾", "能量护盾上限")
+    s = re.sub(r"[\+\-%\s,:：·，。\(\)（）\[\]【】]+", "", s)
+    return s
+
+
+def _ensure_stat_index() -> None:
+    global _STAT_INDEX_LOADED
+    if _STAT_INDEX_LOADED:
+        return
+    _STAT_INDEX_LOADED = True
+    base_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    p = base_dir / "assets" / "trade2_stats_map.json"
+    if not p.exists():
+        return
+    try:
+        rows = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if not isinstance(rows, list):
+        return
+    # 优先级：explicit > implicit > fractured > desecrated > pseudo
+    priority = {"explicit": 5, "implicit": 4, "fractured": 3, "desecrated": 2, "pseudo": 1}
+    for row in rows:
+        sid = str(row.get("id") or "").strip()
+        stype = str(row.get("t") or "explicit").strip()
+        if not sid:
+            continue
+        for raw_txt in (row.get("en") or "", row.get("cn") or ""):
+            sk = _norm_stat_skeleton(raw_txt)
+            if not sk:
+                continue
+            key = (stype, sk)
+            if key not in _STAT_INDEX:
+                _STAT_INDEX[key] = row
+            prev = _STAT_ANY_INDEX.get(sk)
+            if (prev is None) or (priority.get(stype, 0) > priority.get(str(prev.get("t") or ""), 0)):
+                _STAT_ANY_INDEX[sk] = row
+
+
+def match_mod_to_trade2_stat(raw_line: str, zh_line: str = "", kind: str = "explicit") -> dict[str, Any]:
+    """将游戏内粘贴的单条英文/中文词缀精准映射到官方 GGG/腾讯 Trade2 Stat ID 与默认 85% 下限。"""
+    _ensure_stat_index()
+    clean_raw = _MOD_TAG_RE.sub("", raw_line or "").strip()
+    nums = [abs(float(x)) for x in _NUM_RE.findall(clean_raw)]
+    roll_val: float | None = None
+    if len(nums) >= 2 and (" to " in clean_raw.lower() or "至" in clean_raw or "-" in clean_raw):
+        roll_val = round((nums[0] + nums[1]) / 2.0, 2)
+    elif nums:
+        roll_val = nums[0]
+
+    min_val: float | None = None
+    if roll_val is not None:
+        if roll_val <= 6 and float(roll_val).is_integer():
+            min_val = int(roll_val)
+        elif roll_val < 5:
+            min_val = round(roll_val * 0.85, 2)
+        else:
+            min_val = int(math.floor(roll_val * 0.85))
+
+    hit = None
+    for cand in (raw_line, zh_line):
+        if not cand:
+            continue
+        sk = _norm_stat_skeleton(cand)
+        if not sk:
+            continue
+        hit = _STAT_INDEX.get((kind, sk)) or _STAT_INDEX.get(("explicit", sk)) or _STAT_ANY_INDEX.get(sk)
+        if hit:
+            break
+
+    blob = f"{raw_line} {zh_line}".lower()
+    is_hi = any(h in blob for h in _HIGH_PRIORITY_MOD_HINTS)
+    return {
+        "stat_id": str(hit.get("id") or "") if hit else "",
+        "stat_cn": str(hit.get("cn") or "") if hit else "",
+        "roll_val": roll_val,
+        "min_val": min_val,
+        "default_checked": bool(hit and is_hi),
+    }
 
 RARITY_MAP = {
     "normal": "普通",
@@ -282,10 +386,16 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 tag = "desecrated"
             elif "(enchant)" in ln.lower() or "(附魔)" in ln or "（附魔）" in ln:
                 tag = "enchant"
+            zh_line = translate_mod_quick(ln)
+            st_match = match_mod_to_trade2_stat(ln, zh_line, kind=tag)
             entry = {
                 "raw": ln,
-                "zh": translate_mod_quick(ln),
+                "zh": st_match["stat_cn"].replace("#", str(st_match["roll_val"])) if (not is_cn and st_match["stat_cn"] and st_match["roll_val"] is not None and "#" in st_match["stat_cn"] and st_match["stat_cn"].count("#") == 1) else zh_line,
                 "kind": tag,
+                "stat_id": st_match["stat_id"],
+                "roll_val": st_match["roll_val"],
+                "min_val": st_match["min_val"],
+                "default_checked": st_match["default_checked"],
             }
             if tag == "implicit":
                 implicits.append(entry)
@@ -427,8 +537,9 @@ class TradeClient:
         self,
         parsed: dict[str, Any],
         realm: str,
+        custom_filters: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com）。"""
+        """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com），支持稀有装备词缀精准筛选。"""
         is_cn = realm == "cn"
         host = "https://poe.game.qq.com" if is_cn else "https://www.pathofexile.com"
         league = (
@@ -437,17 +548,6 @@ class TradeClient:
             else (self.cfg.get("global_league") or self.market_snap.get("league") or "Standard")
         )
         cookie_val = (self.cfg.get("cn_poesessid") if is_cn else self.cfg.get("global_poesessid") or "").strip()
-        portal_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}"
-
-        if is_cn and not cookie_val:
-            return {
-                "queried": False,
-                "needs_cookie": True,
-                "portal_url": portal_url,
-                "league": league,
-                "message": "腾讯国服官方集市需要本机 POESESSID 才能直拉精确挂单（仅存本机，在「设置」页 30 秒填入后即可实时直连）。下方已提供一键打开国服集市与市价参考。",
-                "listings": [],
-            }
 
         # 构造精准 Trade2 查询条件
         rarity = parsed.get("rarity") or ""
@@ -455,9 +555,22 @@ class TradeClient:
         base_type = (parsed.get("base_type") or "").strip()
         ilvl = int(parsed.get("ilvl") or 0)
 
+        stat_filters: list[dict[str, Any]] = []
+        for f in (custom_filters or []):
+            sid = str(f.get("stat_id") or "").strip()
+            if not sid:
+                continue
+            val_obj: dict[str, Any] = {}
+            if f.get("min") not in (None, ""):
+                try:
+                    val_obj["min"] = float(f["min"])
+                except Exception:
+                    pass
+            stat_filters.append({"id": sid, "value": val_obj} if val_obj else {"id": sid})
+
         query_obj: dict[str, Any] = {
             "status": {"option": "available"},
-            "stats": [{"type": "and", "filters": []}],
+            "stats": [{"type": "and", "filters": stat_filters}],
         }
         if rarity == "传奇" and name and base_type and name != base_type:
             query_obj["name"] = name
@@ -465,14 +578,31 @@ class TradeClient:
         elif rarity in ("通货", "宝石", "传奇"):
             query_obj["type"] = base_type or name
         else:
-            if base_type:
+            # 稀有装备：勾选了精确词缀时不锁死底材名，以免漏掉同部位高价同款；未勾选词缀时按底材+物等查
+            if base_type and not stat_filters:
                 query_obj["type"] = base_type
-            if ilvl >= 70:
+            elif base_type and len(stat_filters) <= 2:
+                query_obj["type"] = base_type
+            if ilvl >= 70 and not stat_filters:
                 query_obj["filters"] = {
                     "misc_filters": {
                         "filters": {"ilvl": {"min": max(1, ilvl - 2)}}
                     }
                 }
+
+        q_encoded = urllib.parse.quote(json.dumps({"query": query_obj, "sort": {"price": "asc"}}, ensure_ascii=False, separators=(",", ":")))
+        portal_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}?q={q_encoded}"
+
+        if is_cn and not cookie_val:
+            return {
+                "queried": False,
+                "needs_cookie": True,
+                "portal_url": portal_url,
+                "league": league,
+                "applied_mods_count": len(stat_filters),
+                "message": "腾讯国服官方集市需要本机 POESESSID 才能直拉精确挂单（仅存本机，在「设置」页 30 秒填入即可）。点下方「在官方集市查看」已自动带入你勾选的词缀条件！",
+                "listings": [],
+            }
 
         search_url = f"{host}/api/trade2/search/poe2/{urllib.parse.quote(league)}"
         hdrs: dict[str, str] = {"Origin": host, "Referer": portal_url}
@@ -544,6 +674,7 @@ class TradeClient:
                 "total": total,
                 "league": league,
                 "portal_url": result_url,
+                "applied_mods_count": len(stat_filters),
                 "summary": summary,
                 "listings": listings[:8],
             }
@@ -682,6 +813,17 @@ class TradeClient:
             "parsed": parsed,
             "market_quote": market_quote,
             "compare": compare_res,
+            "trade": trade_res,
+            "checked_at": time.strftime("%H:%M:%S"),
+        }
+
+    def price_check_filtered_mods(self, parsed: dict[str, Any], selected_filters: list[dict[str, Any]]) -> dict[str, Any]:
+        """按用户在 Ctrl+D 面板中勾选的词缀与自定义下限值，直查国际服/国服官方 Trade2 同款实盘挂单。"""
+        realm = self.cfg.get("realm") or "global"
+        trade_res = self.query_official_trade2(parsed or {}, realm, custom_filters=selected_filters or [])
+        return {
+            "ok": True,
+            "realm": realm,
             "trade": trade_res,
             "checked_at": time.strftime("%H:%M:%S"),
         }

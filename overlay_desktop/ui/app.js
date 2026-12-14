@@ -81,6 +81,7 @@
     },
     maps: null,
     lastPriceRes: null,
+    activeWhisper: null,
     regexLang: "cn",
     regexSelected: new Set(["no_regen", "minus_max"]),
     campFilter: "all",
@@ -407,17 +408,34 @@
         </div>`;
     }
 
-    const impHtml = (p.implicits || []).map((m) => `
-      <div class="mod-row implicit">
-        <div class="mod-zh">${esc(m.zh)}</div>
-        ${m.zh !== m.raw ? `<div class="mod-en-sub mono">${esc(m.raw)}</div>` : ""}
-      </div>`).join("");
+    const allMods = [
+      ...(p.implicits || []).map((m, i) => ({ ...m, _idx: i, _sec: "implicit" })),
+      ...(p.explicits || []).map((m, i) => ({ ...m, _idx: i, _sec: "explicit" })),
+    ];
+    const hasFilterable = allMods.some((m) => Boolean(m.stat_id));
 
-    const expHtml = (p.explicits || []).map((m) => `
-      <div class="mod-row ${m.kind === "fractured" ? "fractured" : ""}">
-        <div class="mod-zh">${esc(m.zh)}</div>
-        ${m.zh !== m.raw ? `<div class="mod-en-sub mono">${esc(m.raw)}</div>` : ""}
-      </div>`).join("");
+    const renderModRow = (m, globalIdx) => {
+      const canFilter = Boolean(m.stat_id);
+      const isImp = m._sec === "implicit";
+      const cls = isImp ? "implicit" : (m.kind === "fractured" ? "fractured" : "");
+      return `
+        <div class="mod-row ${cls}">
+          <div class="mod-filter-row">
+            ${canFilter
+              ? `<input type="checkbox" class="mod-filter-check" data-mod-idx="${globalIdx}" data-stat-id="${esc(m.stat_id)}" ${m.default_checked ? "checked" : ""} aria-label="勾选此词缀查同款" />`
+              : `<span style="width:15px;flex-shrink:0"></span>`}
+            <div style="flex:1;min-width:0">
+              <div class="mod-zh">${esc(m.zh)}</div>
+              ${m.zh !== m.raw ? `<div class="mod-en-sub mono">${esc(m.raw)}</div>` : ""}
+            </div>
+            ${canFilter && m.min_val !== null && m.min_val !== undefined
+              ? `<input type="number" step="any" class="mod-filter-min mono" id="mod-min-${globalIdx}" value="${esc(m.min_val)}" title="查询最低下限值（默认当前值 85%）" />`
+              : ""}
+          </div>
+        </div>`;
+    };
+
+    const modsHtml = allMods.map((m, idx) => renderModRow(m, idx)).join("");
 
     const portalUrl = tr.portal_url || (STATE.config.realm === "cn"
       ? "https://poe.game.qq.com/trade2/search/poe2/"
@@ -437,50 +455,200 @@
         </div>
         ${priceBlock}
         ${cmpBlock}
-        ${(impHtml || expHtml) ? `<div class="mod-list">${impHtml}${expHtml}</div>` : ""}
+        ${modsHtml ? `<div class="mod-list">${modsHtml}</div>` : ""}
+        ${hasFilterable ? `
+          <div class="mod-filter-bar">
+            <span class="muted" style="font-size:11.5px">勾选词缀与下限（默认 85% 数值），直查官方 Trade2 精确同款</span>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-filtered-trade" onclick="PoE2OverlayUI.querySelectedMods()">按勾选词缀精准查同款</button>
+          </div>` : ""}
         <div style="padding:9px 12px;border-top:1px solid var(--border-subtle);display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center">
           <div class="row" style="gap:6px">
             <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.openUrl('${esc(portalUrl)}')">在官方集市查看 ↗</button>
-            <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.sendCurrentToWebAI()">发往流放实验室 AI 问做装 ↗</button>
+            <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.exportDesktopPoster()">保存鉴宝海报 (PNG)</button>
+            <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.sendCurrentToWebAI()">发往 AI 问做装 ↗</button>
           </div>
           <span class="dim mono" style="font-size:11px">查价时间 ${esc(res.checked_at || "")}</span>
         </div>
       </div>`;
 
     // Render right-hand Trade2 live listings card
-    if (trRoot) {
-      const list = tr.listings || [];
-      if (list.length) {
-        trRoot.innerHTML = `
-          <div class="card card-cyan">
-            <div class="card-title">
-              <span>官方集市实时在售前 ${list.length} 条 (${esc(tr.league || "")})</span>
-              <span class="pill pill-emerald mono">共 ${tr.total || list.length} 件</span>
-            </div>
-            <table class="data-table">
-              <thead><tr><th>标价</th><th>折合崇高</th><th>卖家</th><th>上架时间</th></tr></thead>
-              <tbody>
-                ${list.map((l) => `
-                  <tr>
-                    <td class="mono" style="color:var(--gold-bright);font-weight:700">${l.amount} ${esc(l.currency)}</td>
-                    <td class="mono">${l.exalted_eq} E</td>
-                    <td class="muted">${esc(l.account || "—")}</td>
-                    <td class="dim mono">${esc(l.indexed || "")}</td>
-                  </tr>`).join("")}
-              </tbody>
-            </table>
-          </div>`;
-      } else {
-        trRoot.innerHTML = `
-          <div class="card">
-            <div class="card-title">
-              <span>官方集市直连状态</span>
-              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openUrl('${esc(portalUrl)}')">打开网页集市 ↗</button>
-            </div>
-            <div class="muted" style="font-size:12px;line-height:1.65">${esc(tr.error || tr.message || "点击右上角按钮可在浏览器打开官方集市细筛词缀。")}</div>
-            ${tr.needs_cookie ? `<div style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.switchTab('settings')">去设置填入本机国服 POESESSID →</button></div>` : ""}
-          </div>`;
+    renderTradeListingsPanel(tr, portalUrl);
+  }
+
+  function renderTradeListingsPanel(tr, portalUrl) {
+    const trRoot = document.getElementById("trade-listings-root");
+    if (!trRoot) return;
+    const list = (tr && tr.listings) || [];
+    const applied = tr && tr.applied_mods_count ? ` · 已筛 ${tr.applied_mods_count} 词缀` : "";
+    if (list.length) {
+      trRoot.innerHTML = `
+        <div class="card card-cyan">
+          <div class="card-title">
+            <span>官方集市在售前 ${list.length} 条 (${esc(tr.league || "")}${applied})</span>
+            <span class="pill pill-emerald mono">共 ${tr.total || list.length} 件</span>
+          </div>
+          ${tr.summary && tr.summary.median_ex ? `
+            <div class="row-between" style="padding:6px 8px;margin-bottom:8px;border-radius:6px;background:var(--bg-obsidian);font-size:12px">
+              <span>最低 <strong class="mono" style="color:var(--gold-bright)">${tr.summary.min_div} D (${tr.summary.min_ex}E)</strong></span>
+              <span>中位均价 <strong class="mono" style="color:var(--cyan-bright)">${tr.summary.median_div} D (${tr.summary.median_ex}E)</strong></span>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openUrl('${esc(tr.portal_url || portalUrl)}')">浏览器打开 ↗</button>
+            </div>` : ""}
+          <table class="data-table">
+            <thead><tr><th>标价</th><th>折合崇高</th><th>卖家</th><th>上架时间</th></tr></thead>
+            <tbody>
+              ${list.map((l) => `
+                <tr>
+                  <td class="mono" style="color:var(--gold-bright);font-weight:700">${l.amount} ${esc(l.currency)}</td>
+                  <td class="mono">${l.exalted_eq} E</td>
+                  <td class="muted">${esc(l.account || "—")}</td>
+                  <td class="dim mono">${esc(l.indexed || "")}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+    } else {
+      trRoot.innerHTML = `
+        <div class="card">
+          <div class="card-title">
+            <span>官方集市直连状态${applied}</span>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openUrl('${esc((tr && tr.portal_url) || portalUrl)}')">打开网页集市 ↗</button>
+          </div>
+          <div class="muted" style="font-size:12px;line-height:1.65">${esc((tr && (tr.error || tr.message)) || "勾选左侧词缀并点击「按勾选词缀精准查同款」，即可直拉实时挂单均价。")}</div>
+          ${tr && tr.needs_cookie ? `<div style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.switchTab('settings')">去设置填入本机国服 POESESSID →</button></div>` : ""}
+        </div>`;
+    }
+  }
+
+  async function querySelectedMods() {
+    const res = STATE.lastPriceRes;
+    if (!res || !res.parsed) return;
+    const checks = Array.from(document.querySelectorAll(".mod-filter-check:checked"));
+    if (!checks.length) {
+      toast("请至少勾选 1 条词缀再执行精准查同款");
+      return;
+    }
+    const filters = checks.map((chk) => {
+      const idx = chk.dataset.modIdx;
+      const minInp = document.getElementById("mod-min-" + idx);
+      const item = { stat_id: chk.dataset.statId };
+      if (minInp && minInp.value !== "") item.min = Number(minInp.value);
+      return item;
+    });
+    const btn = document.getElementById("btn-filtered-trade");
+    if (btn) { btn.disabled = true; btn.textContent = "精准查价中…"; }
+    try {
+      const resp = await apiCall("price_check_filtered_mods", res.parsed, filters);
+      if (resp && resp.trade) {
+        STATE.lastPriceRes.trade = resp.trade;
+        renderTradeListingsPanel(resp.trade, resp.trade.portal_url || "");
+        toast(resp.trade.listings && resp.trade.listings.length
+          ? `已查到 ${resp.trade.total} 件同款！中位价 ${resp.trade.summary?.median_div ?? "—"} D`
+          : (resp.trade.message || resp.trade.error || "查询完成"));
       }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "按勾选词缀精准查同款"; }
+    }
+  }
+
+  async function exportDesktopPoster() {
+    const res = STATE.lastPriceRes;
+    if (!res || !res.parsed) { toast("请先查价一件装备再生成海报"); return; }
+    const p = res.parsed;
+    const mq = res.market_quote;
+    const tr = res.trade || {};
+    const mods = [...(p.implicits || []), ...(p.explicits || [])];
+    const W = 840;
+    const H = Math.max(480, 320 + mods.length * 36);
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#0D0B12");
+    bg.addColorStop(1, "#171320");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = "rgba(216,168,90,0.45)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, W - 36, H - 36);
+
+    ctx.fillStyle = "#D8A85A";
+    ctx.font = '600 13px "Microsoft YaHei", sans-serif';
+    ctx.fillText("流放实验室桌面助手 v1.1 · POE2 1.0 装备鉴宝卡", 40, 52);
+
+    ctx.fillStyle = p.rarity === "传奇" ? "#F59E0B" : "#F3D18E";
+    ctx.font = '700 28px "Microsoft YaHei", sans-serif';
+    ctx.fillText(String(p.name || p.base_type || "装备"), 40, 96);
+
+    ctx.fillStyle = "#D0C8BA";
+    ctx.font = '500 15px "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${p.base_type || ""}  ·  ${p.rarity || "稀有"}${p.ilvl ? `  ·  物等 ${p.ilvl}` : ""}`, 40, 126);
+
+    // Price summary strip
+    let priceLine = "官方集市实时参考 · poe2lab.cc";
+    if (mq) priceLine = `实时市价：${Number(mq.unit_divine).toFixed(2)} D / ${Number(mq.unit_exalted).toFixed(1)} E (${mq.source_tag})`;
+    else if (tr.summary && tr.summary.median_ex) priceLine = `官方集市在售：最低 ${tr.summary.min_div} D · 中位均价 ${tr.summary.median_div} D（共 ${tr.total || 0} 件）`;
+    ctx.fillStyle = "rgba(216,168,90,0.12)";
+    ctx.fillRect(40, 144, W - 80, 40);
+    ctx.fillStyle = "#7EE6DD";
+    ctx.font = '600 14px "Microsoft YaHei", sans-serif';
+    ctx.fillText(priceLine, 54, 169);
+
+    let y = 212;
+    mods.forEach((m) => {
+      ctx.fillStyle = m.kind === "implicit" ? "#7EE6DD" : (m.kind === "fractured" ? "#F5A3AA" : "#EFEAE0");
+      ctx.font = '600 14px "Microsoft YaHei", sans-serif';
+      const txt = String(m.zh || m.raw || "");
+      ctx.fillText(`•  ${txt.length > 56 ? txt.slice(0, 55) + "…" : txt}`, 44, y);
+      y += 34;
+    });
+
+    ctx.fillStyle = "#8D859B";
+    ctx.font = '500 12px "Microsoft YaHei", sans-serif';
+    ctx.fillText("由「流放实验室 · https://poe2lab.cc」桌面悬浮助手一键生成", 40, H - 34);
+
+    const dataUrl = canvas.toDataURL("image/png");
+    const saved = await apiCall("save_poster_png", dataUrl, p.name || p.base_type || "item");
+    if (saved && saved.ok) {
+      toast(`高清鉴宝海报已保存至桌面：PoE2Lab_Posters`);
+    } else {
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `poe2lab_${Date.now()}.png`;
+      a.click();
+      toast("已导出高清鉴宝海报 PNG");
+    }
+  }
+
+  /* ==================== Trade Whisper Helper Bar (v1.1.0) ==================== */
+  function showTradeWhisperBar(w) {
+    if (!w || !w.sender) return;
+    STATE.activeWhisper = w;
+    const bar = document.getElementById("trade-helper-bar");
+    const sEl = document.getElementById("th-sender");
+    const mEl = document.getElementById("th-msg");
+    if (sEl) sEl.textContent = `@${w.sender}`;
+    if (mEl) mEl.textContent = w.message || "";
+    if (bar) bar.hidden = false;
+  }
+
+  function dismissTradeBar() {
+    const bar = document.getElementById("trade-helper-bar");
+    if (bar) bar.hidden = true;
+    STATE.activeWhisper = null;
+  }
+
+  async function doTradeAction(action, explicitSender) {
+    const sender = explicitSender || STATE.activeWhisper?.sender || "";
+    if (!sender) { toast("暂无待处理的交易密语买家"); return; }
+    const realm = STATE.config.realm || "global";
+    const res = await apiCall("send_trade_action", action, sender, realm);
+    if (res && res.message) {
+      toast(res.message);
+    } else {
+      toast(`预览模式：已准备 ${action} -> @${sender}`);
     }
   }
 
@@ -650,9 +818,14 @@
             <div style="padding:8px 10px;border-radius:8px;background:var(--bg-obsidian);border:1px solid ${w.is_trade ? "var(--border-gold)" : "var(--border-subtle)"}">
               <div class="row-between" style="margin-bottom:3px">
                 <strong style="color:${w.is_trade ? "var(--gold-bright)" : "var(--text-main)"};font-size:12px">@${esc(w.sender)}</strong>
-                <div class="row" style="gap:6px">
+                <div class="row" style="gap:4px">
                   <span class="dim mono" style="font-size:11px">${esc(w.time)}</span>
-                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.copyRaw('@${esc(w.sender)} ')">复制回复</button>
+                  ${w.is_trade ? `
+                    <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.doTradeAction('invite','${esc(w.sender)}')">组队</button>
+                    <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.doTradeAction('trade','${esc(w.sender)}')">交易</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.doTradeAction('thanks','${esc(w.sender)}')">感谢</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.doTradeAction('kick','${esc(w.sender)}')">退队</button>` : ""}
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.copyRaw('@${esc(w.sender)} ')">复制</button>
                 </div>
               </div>
               <div class="muted selectable" style="font-size:12px;line-height:1.45">${esc(w.message)}</div>
@@ -686,7 +859,13 @@
 
   async function loadDemoLog() {
     const snap = await apiCall("load_demo_map_log");
-    if (snap) { renderMaps(snap); toast("已载入演示刷图日志"); return; }
+    if (snap) {
+      renderMaps(snap);
+      const firstTrade = (snap.recent_whispers || []).find((x) => x.is_trade);
+      if (firstTrade) showTradeWhisperBar(firstTrade);
+      toast("已载入演示刷图日志与交易密语快捷条");
+      return;
+    }
     renderMaps({
       watching: false, demo: true, path: "演示日志 (1.0 国际服 + 国服混合样本)",
       current_zone: "Limestone Hideout", run_count: 4, avg_sec: 186, maps_per_hour: 16.4,
@@ -1005,6 +1184,11 @@
     runSample,
     renderTopMarket,
     sendCurrentToWebAI,
+    querySelectedMods,
+    exportDesktopPoster,
+    showTradeWhisperBar,
+    dismissTradeBar,
+    doTradeAction,
     refreshMaps,
     autoDetectLog,
     browseLog,
@@ -1034,6 +1218,10 @@
       }
     },
     onMapSnapshot: (snap) => renderMaps(snap),
+    onTradeWhisper: (w) => {
+      showTradeWhisperBar(w);
+      toast(`收到交易密语 @${w.sender}`);
+    },
   };
 
   if (window.pywebview) {
