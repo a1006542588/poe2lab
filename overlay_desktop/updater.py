@@ -64,6 +64,12 @@ def _spawn_silent_vbs_updater(
         "On Error Resume Next\r\n"
         'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
         'Set sh = CreateObject("WScript.Shell")\r\n'
+        'Set procEnv = sh.Environment("PROCESS")\r\n'
+        'procEnv.Remove "_PYI_APPLICATION_HOME_DIR"\r\n'
+        'procEnv.Remove "_PYI_ARCHIVE_FILE"\r\n'
+        'procEnv.Remove "_PYI_PARENT_PROCESS_LEVEL"\r\n'
+        'procEnv.Remove "_PYI_PARENT_PID"\r\n'
+        'procEnv.Remove "_PYI_SPLASH_IPC"\r\n'
         'Set wmi = GetObject("winmgmts://./root/cimv2")\r\n'
         f"targetPid = {int(pid)}\r\n"
         "For i = 1 To 30\r\n"
@@ -78,8 +84,14 @@ def _spawn_silent_vbs_updater(
     )
     # UTF-16 LE with BOM: Windows Script Host 原生支持完整 Unicode/中文路径，彻底避免 GBK 乱码
     vbs_path.write_bytes(b"\xff\xfe" + vbs_script.encode("utf-16-le"))
+    # 关键修复：彻底剔除 PyInstaller 6.x 注入的 _PYI_* 环境变量，否则重启后的 onefile EXE 会误判父进程 PID 不存在报错！
+    clean_env = {
+        k: v for k, v in os.environ.items()
+        if not k.upper().startswith("_PYI_") and k.upper() not in ("TCL_LIBRARY", "TK_LIBRARY")
+    }
     subprocess.Popen(
         ["wscript.exe", "//B", "//Nologo", str(vbs_path)],
+        env=clean_env,
         close_fds=True,
     )
 

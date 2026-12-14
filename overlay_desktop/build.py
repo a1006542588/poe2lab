@@ -46,9 +46,9 @@ HOTFIX_UI_FILES = [
 ]
 
 RELEASE_CHANGELOG = [
-    "精简查价装备属性列表：自动折叠 PoE2 高级说明头与武器基础属性，紧凑单行展示「T阶徽章 + 精简属性 + 查同款勾选框」",
-    "修复高级说明区间数值 (15-19) 导致无法匹配官方 Trade2 词缀 ID 的问题，国服/国际服查同款精准度大幅提升",
-    "纯 GUI wscript.exe 静默热更新（~91KB，零黑框秒生效）与 Win64 全局快捷键引擎",
+    "修复 PyInstaller 6.x 热更新自动重启时触发「invalid originating onefile parent process」弹窗报错（彻底清理 _PYI_* 继承环境变量）",
+    "精简查价装备属性列表：紧凑单行展示「T阶徽章 + 精简属性 + 查同款勾选框」并支持国服高级词缀精准查同款",
+    "纯 GUI wscript.exe 静默热更新（~93KB，零黑框秒生效）与 Win64 全局快捷键引擎",
 ]
 
 
