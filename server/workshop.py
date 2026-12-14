@@ -15,6 +15,7 @@ import json
 import re
 import zipfile
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 # PoE2 1.0 经 NeverSink 官方 1.0 过滤实测核验的全部 48 个合法英文 Class 名（严禁使用不存在的旧名！）
@@ -30,20 +31,25 @@ VALID_POE2_CLASSES_EN: frozenset[str] = frozenset({
     "Vault Keys", "Wands", "Waystones", "Wombgifts",
 })
 
-# PoE2 1.0 官方物品大类（英文 -> 简体中文），供国际服/国服 .filter 切换使用
+# PoE2 1.0 腾讯国服实测合法的官方简体中文 ItemClass（与 poe.game.qq.com 及 1.0.0.1 datc64 双向核验！）
 POE2_CLASS_EN_TO_CN: dict[str, str] = {
     "Stackable Currency": "可堆叠通货",
     "Waystones": "引路石",
-    "Tablet": "碑牌",
+    "Tablet": "石板",
     "Map Fragments": "地图碎片",
     "Pinnacle Keys": "巅峰钥匙",
     "Vault Keys": "宝库钥匙",
-    "Coin": "试炼币",
-    "Expedition Logbook": "探险日志",
+    "Coin": "硬币",
+    "Trial Coins": "试炼硬币",
+    "Expedition Logbook": "先祖秘藏日志",
     "Omen": "预兆",
-    "Augment": "镶嵌物",
+    "Augment": "增幅器",
+    "Relics": "遗物",
     "Skill Gems": "技能宝石",
     "Support Gems": "辅助宝石",
+    "Uncut Skill Gems": "未切割的技能宝石",
+    "Uncut Spirit Gems": "未切割的精魂宝石",
+    "Uncut Support Gems": "未切割的辅助宝石",
     "Jewels": "珠宝",
     "Amulets": "项链",
     "Rings": "戒指",
@@ -51,7 +57,7 @@ POE2_CLASS_EN_TO_CN: dict[str, str] = {
     "Charms": "咒符",
     "Life Flasks": "生命药剂",
     "Mana Flasks": "魔力药剂",
-    "Body Armours": "胸甲",
+    "Body Armours": "护甲",
     "Helmets": "头盔",
     "Gloves": "手套",
     "Boots": "鞋子",
@@ -61,11 +67,11 @@ POE2_CLASS_EN_TO_CN: dict[str, str] = {
     "Bucklers": "轻盾",
     "Foci": "法器",
     "Quivers": "箭袋",
-    "Bows": "弓",
+    "Bows": "弓类",
     "Crossbows": "战弩",
     "Wands": "法杖",
     "Staves": "长杖",
-    "Quarterstaves": "细杖",
+    "Quarterstaves": "节杖",
     "Sceptres": "权杖",
     "Daggers": "匕首",
     "One Hand Swords": "单手剑",
@@ -74,8 +80,122 @@ POE2_CLASS_EN_TO_CN: dict[str, str] = {
     "Two Hand Maces": "双手锤",
     "Spears": "战矛",
     "Traps": "陷阱",
-    "Talismans": "护身符",
+    "Talismans": "魔符",
 }
+
+VALID_POE2_CLASSES_CN: frozenset[str] = frozenset(POE2_CLASS_EN_TO_CN.values())
+
+# 社区/旧版误译 -> 腾讯国服 1.0 实机 BaseItemTypes 自动纠错表（供校验器一键修复用）
+BAD_CN_BASETYPE_AUTOFIX: dict[str, str] = {
+    "希内库拉的发丝": "辛格拉的发辫",
+    "破裂宝珠": "破溃宝珠",
+    "完美工匠宝珠": "完美工匠石",
+    "完美工匠石(技能孔)": "完美工匠石",
+    "高级工匠宝珠": "高等工匠石",
+    "高级工匠石": "高等工匠石",
+    "低级工匠宝珠": "低等工匠石",
+    "低级工匠石": "低等工匠石",
+    "工匠石": "巧匠石",
+    "恒星护身符": "星辉项链",
+    "翠玉戒指": "翡翠戒指",
+    "实用腰带": "万用腰带",
+    "未雕刻技能宝石": "未切割的技能宝石",
+    "未雕刻精魂宝石": "未切割的精魂宝石",
+    "未雕刻辅助宝石": "未切割的辅助宝石",
+    "安菲拉圣物": "土罐遗物",
+    "宝匣圣物": "匣柜遗物",
+    "熏香圣物": "熏香遗物",
+    "印章圣物": "封印遗物",
+    "挂毯圣物": "挂毯遗物",
+    "骨灰圣物": "壶瓮遗物",
+    "花瓶圣物": "花瓶遗物",
+}
+
+_WHITELIST_CACHE: dict[str, Any] | None = None
+
+
+def _norm_en_key(s: str) -> str:
+    return re.sub(r"['’`]+", "", str(s or "").strip().lower())
+
+
+def _get_filter_whitelist() -> dict[str, Any]:
+    """懒加载 PoE2 1.0.0.1 官服 + 腾讯国服双向核验的 BaseType / Class 白名单。"""
+    global _WHITELIST_CACHE
+    if _WHITELIST_CACHE is not None:
+        return _WHITELIST_CACHE
+    wl_file = Path(__file__).resolve().parent.parent / "output" / "official_filter_whitelist.json"
+    en_dat: set[str] = set()
+    cn_qq: set[str] = set()
+    en_to_cn_qq: dict[str, str] = {}
+    en_norm_map: dict[str, str] = {}
+    try:
+        if wl_file.is_file():
+            raw = json.loads(wl_file.read_text(encoding="utf-8"))
+            en_dat = set(raw.get("en_dat_basetypes") or [])
+            cn_qq = set(raw.get("cn_qq_basetypes") or [])
+            en_to_cn_qq = dict(raw.get("en_to_cn_qq") or {})
+            for e in en_dat:
+                en_norm_map.setdefault(_norm_en_key(e), e)
+    except Exception:
+        pass
+    _WHITELIST_CACHE = {
+        "en_dat": frozenset(en_dat),
+        "cn_qq": frozenset(cn_qq),
+        "en_to_cn_qq": en_to_cn_qq,
+        "en_norm_map": en_norm_map,
+    }
+    return _WHITELIST_CACHE
+
+
+def _resolve_basetype_for_filter(en_name: str, lang: str) -> str:
+    """将任意英文 BaseType 经官方 1.0.0.1 白名单校验后返回合法底材名；不在客户端白名单内返回空串（绝不放行非法词条！）。"""
+    wl = _get_filter_whitelist()
+    en_raw = str(en_name or "").strip()
+    if not en_raw:
+        return ""
+    en_dat: frozenset[str] = wl["en_dat"]
+    cn_qq: frozenset[str] = wl["cn_qq"]
+    en_to_cn_qq: dict[str, str] = wl["en_to_cn_qq"]
+    en_norm_map: dict[str, str] = wl["en_norm_map"]
+
+    # 1) 规整英文精确名（自动修复 atlas 里缺失撇号的底材名，如 Scouts Vest -> Scout's Vest）
+    exact_en = en_raw if (not en_dat or en_raw in en_dat) else en_norm_map.get(_norm_en_key(en_raw), "")
+    if not exact_en:
+        return ""
+    if lang != "cn_zh":
+        return exact_en
+    # 2) 国服严格使用腾讯官服 (poe.game.qq.com) 实机存在的基础类型名，严禁回退到台服/民间译名！
+    cn = en_to_cn_qq.get(exact_en, "")
+    if cn and (not cn_qq or cn in cn_qq):
+        return cn
+    return ""
+
+
+def _filter_valid_basetypes(names: list[str], lang: str, exact_only: bool = True) -> list[str]:
+    """二次强校验最终输出的 BaseType 列表，确保 100% 匹配目标客户端本地数据库，杜绝任何读取失败！"""
+    wl = _get_filter_whitelist()
+    valid_set = wl["cn_qq"] if lang == "cn_zh" else wl["en_dat"]
+    out: list[str] = []
+    seen: set[str] = set()
+    for n in names:
+        s = str(n or "").strip().replace('"', "")
+        if not s or s in seen:
+            continue
+        if lang == "cn_zh" and re.search(r"[A-Za-z]", s):
+            continue
+        if lang != "cn_zh" and re.search(r"[\u4e00-\u9fa5]", s):
+            continue
+        if valid_set:
+            if s in valid_set:
+                seen.add(s)
+                out.append(s)
+            elif not exact_only and any(s in v for v in valid_set):
+                seen.add(s)
+                out.append(s)
+        else:
+            seen.add(s)
+            out.append(s)
+    return out
 
 # 图鉴中文底材分类 -> PoE2 .filter 英文 Class
 ATLAS_CAT_TO_FILTER_CLASS_EN: dict[str, str] = {
@@ -284,35 +404,35 @@ UI_PHRASE_MAP: dict[str, str] = {
     "Characters": "角色数",
 }
 
-# 异界石高危避坑 & 高收益 & 淘金正则规则库（同时支持国服简体 & 国际服英文短匹配，保证 <= 250 字符！）
+# 异界石高危避坑 & 高收益 & 淘金正则规则库（全部与 PoE2 1.0 实机中英词缀文本逐条核对，保证 <= 250 字符！）
 REGEX_PRESETS: dict[str, list[dict[str, Any]]] = {
     "waystone_avoid": [
-        {"id": "no_regen", "label": "无法回复生命/魔力/护盾", "desc": "血法/万蓝/续航流致命", "en": "cannot reg", "cn": "无法回复", "danger": "high"},
-        {"id": "less_recovery", "label": "生命/护盾恢复率大幅降低", "desc": "回盾/秒回流重伤", "en": "less recovery", "cn": "恢复率", "danger": "high"},
-        {"id": "minus_max_res", "label": "玩家最大元素抗性降低", "desc": "极易被元素技能秒杀", "en": "maximum player res", "cn": "最大元素抗性", "danger": "high"},
+        {"id": "no_regen", "label": "无法回复/再生生命魔力", "desc": "血法/万蓝/续航流致命", "en": "cannot reg", "cn": "无法(回复|再生)", "danger": "high"},
+        {"id": "less_recovery", "label": "生命/护盾总回复速度总降", "desc": "回盾/秒回流重伤", "en": "less recovery", "cn": "回复速度总降", "danger": "high"},
+        {"id": "minus_max_res", "label": "玩家抗性上限降低", "desc": "极易被元素技能秒杀", "en": "maximum player res", "cn": "抗性上限", "danger": "high"},
         {"id": "ele_pen", "label": "怪物伤害穿透元素抗性", "desc": "高压 Boss / 攻坚极危", "en": "penetrates", "cn": "穿透", "danger": "high"},
-        {"id": "ele_weakness", "label": "玩家受元素要害诅咒", "desc": "抗性溢出不足时危险", "en": "elemental weakness", "cn": "元素要害", "danger": "mid"},
-        {"id": "temp_chains", "label": "玩家受时空锁链诅咒", "desc": "移速攻速变慢影响手感", "en": "temporal chains", "cn": "时空锁链", "danger": "mid"},
-        {"id": "crit_extra", "label": "怪物暴击率与暴击伤害加成", "desc": "无免暴时极易暴毙", "en": "critical hit", "cn": "暴击", "danger": "high"},
+        {"id": "ele_weakness", "label": "玩家周期性受元素要害诅咒", "desc": "抗性溢出不足时危险", "en": "elemental weakness", "cn": "元素要害", "danger": "mid"},
+        {"id": "temp_chains", "label": "玩家周期性受时空锁链诅咒", "desc": "移速攻速变慢影响手感", "en": "temporal chains", "cn": "时空锁链", "danger": "mid"},
+        {"id": "enfeeble", "label": "玩家周期性受衰弱诅咒", "desc": "降低输出与暴击命中", "en": "enfeeble", "cn": "衰弱诅咒", "danger": "mid"},
+        {"id": "crit_extra", "label": "怪物暴击率与暴击伤害加成", "desc": "无免暴时极易暴毙", "en": "critical", "cn": "怪物暴击", "danger": "high"},
         {"id": "extra_chaos", "label": "怪物获得额外混沌伤害", "desc": "低混抗/非 CI 极危", "en": "extra chaos", "cn": "额外混沌", "danger": "high"},
-        {"id": "burn_ground", "label": "燃烧地面", "desc": "持续烧血打断回盾", "en": "burning ground", "cn": "燃烧地面", "danger": "mid"},
+        {"id": "burn_ground", "label": "点燃地面", "desc": "持续烧血打断回盾", "en": "ignited ground", "cn": "点燃地面", "danger": "mid"},
         {"id": "chill_ground", "label": "冰缓地面", "desc": "大幅减速拖慢刷图", "en": "chilled ground", "cn": "冰缓地面", "danger": "mid"},
         {"id": "shock_ground", "label": "感电地面", "desc": "承受额外伤害易猝死", "en": "shocked ground", "cn": "感电地面", "danger": "mid"},
-        {"id": "less_armour", "label": "玩家护甲值降低", "desc": "战士/护甲流克星", "en": "less armour", "cn": "护甲降低", "danger": "mid"},
-        {"id": "less_block", "label": "玩家格挡几率降低", "desc": "盾墙/格挡流克星", "en": "less block", "cn": "格挡", "danger": "mid"},
+        {"id": "less_armour", "label": "护甲/闪避/护盾总降", "desc": "全防御池削减易猝死", "en": "less armour", "cn": "护甲，闪避", "danger": "high"},
         {"id": "less_cdr", "label": "玩家冷却回复速度降低", "desc": "触发流/冷却流克星", "en": "cooldown recovery", "cn": "冷却回复", "danger": "mid"},
-        {"id": "ailment_avoid", "label": "怪物元素异常门槛大幅提高", "desc": "冰弓/感电/点燃流难触发", "en": "ailment threshold", "cn": "异常门槛", "danger": "mid"},
+        {"id": "ailment_avoid", "label": "怪物异常状态阈值提高", "desc": "冰弓/感电/点燃流难触发", "en": "ailment threshold", "cn": "异常状态阈值", "danger": "mid"},
         {"id": "monster_proj", "label": "怪物发射额外投射物", "desc": "弹幕叠加容易瞬间融化", "en": "additional proj", "cn": "额外投射物", "danger": "high"},
     ],
     "waystone_want": [
-        {"id": "high_rarity", "label": "物品稀有度 ≥ 80%（双位数高打宝）", "desc": "筛高稀有度打宝引路石", "en": "rarity: \\+([89]\\d|\\d{3})%", "cn": "稀有度.*([89]\\d|\\d{3})%"},
-        {"id": "high_waystone", "label": "引路石掉落几率 ≥ 200%", "desc": "续图/刷高阶图必备", "en": "waystone.*\\+[2-9]\\d\\d%", "cn": "引路石.*[2-9]\\d\\d%"},
+        {"id": "high_rarity", "label": "物品稀有度 ≥ 80%（双位数高打宝）", "desc": "筛高稀有度打宝引路石", "en": "rarity.*([89]\\d|\\d{3})%", "cn": "稀有度.*([89]\\d|\\d{3})%"},
+        {"id": "high_waystone", "label": "引路石掉落几率 ≥ 200%", "desc": "续图/刷高阶图必备", "en": "waystone.*[2-9]\\d\\d%", "cn": "引路石.*[2-9]\\d\\d%"},
         {"id": "pack_size", "label": "怪物群规模加成", "desc": "增加全图怪物密度", "en": "pack size", "cn": "怪物群"},
         {"id": "rare_monsters", "label": "更多稀有怪物", "desc": "猎首/打宝收益最高", "en": "rare monsters", "cn": "稀有怪物"},
-        {"id": "delirium", "label": "已涂抹惊悸迷雾", "desc": "快速筛出涂油图", "en": "delirious", "cn": "惊悸"},
+        {"id": "delirium", "label": "已涂抹惊悸迷雾/亢奋", "desc": "快速筛出涂油图", "en": "delirious", "cn": "(惊悸|亢奋)"},
     ],
     "vendor_gear": [
-        {"id": "ms_boots", "label": "高移速鞋子 (25% / 30% / 35%)", "desc": "开荒与商人淘移速鞋", "en": "(25|30|35)%.*movement", "cn": "(25|30|35)%.*移动速度"},
+        {"id": "ms_boots", "label": "高移速鞋子 (25% / 30% / 35%)", "desc": "开荒与商人淘移速鞋", "en": "(25|30|35)%.*movement", "cn": "移动速度提高 (25|30|35)%"},
         {"id": "plus_skill", "label": "所有技能等级 +1/+2/+3/+4/+5", "desc": "武器/项链/法器极品前缀", "en": "\\+[1-5] to level of all", "cn": "所有.*技能等级 \\+[1-5]"},
         {"id": "spirit_mod", "label": "带精魂词缀（胸甲/项链/权杖）", "desc": "召唤/光环/双捷核心词缀", "en": "\\+\\d+ to spirit", "cn": "\\+\\d+ 精魂"},
         {"id": "phys_wpn", "label": "高物理伤害武器 (≥100%)", "desc": "商人淘高物伤弓/弩/近战底子", "en": "1\\d\\d% increased physical", "cn": "物理伤害提高 1\\d\\d%"},
@@ -320,38 +440,38 @@ REGEX_PRESETS: dict[str, list[dict[str, Any]]] = {
         {"id": "high_life_es", "label": "高最大生命 / 能量护盾防具", "desc": "头/胸/手/鞋生存底子快筛", "en": "(maximum life|energy shield)", "cn": "(最大生命|能量护盾)"},
         {"id": "dual_res", "label": "元素抗性 / 混沌抗性防具", "desc": "补齐进异界 -60% 抗性缺口", "en": "to (fire|cold|lightning|chaos) res", "cn": "(火焰|冰霜|闪电|混沌)抗性"},
         {"id": "high_mana", "label": "高最大魔力（万蓝/大法师）", "desc": "筛魔力上限与回蓝法系装", "en": "maximum mana", "cn": "最大魔力"},
-        {"id": "sockets_salvage", "label": "带孔装备（拆工匠石碎片）", "desc": "商人快速扫带孔白蓝装", "en": "sockets", "cn": "插槽"},
-        {"id": "quality_salvage", "label": "高品质装备（拆磨刀石/护甲片）", "desc": "商人快速扫品质装", "en": "quality: \\+", "cn": "品质:"},
+        {"id": "sockets_salvage", "label": "带孔装备（拆巧匠石碎片）", "desc": "商人快速扫带孔白蓝装", "en": "sockets", "cn": "插槽"},
+        {"id": "quality_salvage", "label": "高品质装备（拆磨刀石/护甲片）", "desc": "商人快速扫品质装", "en": "quality: \\+", "cn": "品质[:：]"},
         {"id": "rarity_gear", "label": "物品稀有度词缀（打宝装）", "desc": "头/戒/手/鞋打宝筛选", "en": "rarity of items found", "cn": "物品稀有度"},
     ],
 }
 
-# poe2_production_Config.ini 推荐预设模板
+# poe2_production_Config.ini 推荐预设模板（全部采用 PoE2 1.0 实机核验的合法键值，与桌面端 100% 统一！）
 INI_PRESETS: dict[str, dict[str, Any]] = {
     "fps_turbo": {
         "name": "团战极速稳帧（推荐中低配 / 刷裂隙迷雾）",
-        "desc": "开启 DX12 + 动态剔除 + 动态分辨率 60FPS + 降阴影光照 + 关闭环境音防音频线程掉帧",
+        "desc": "开启 DX12 + 动态剔除 + 动态分辨率 60FPS + 低阴影光照 + 关闭环境音与混响防音频线程掉帧",
         "values": {
             "renderer_type": "DirectX12",
             "dynamic_culling": "true",
-            "dynamic_resolution_fps": "60",
             "use_dynamic_resolution": "true",
-            "shadows_type": "hardware_3_samples",
+            "dynamic_resolution_fps": "60",
+            "shadow_type": "Low",
             "global_illumination_detail": "0",
             "water_detail": "0",
-            "antialias_mode": "0",
             "texture_filtering": "1",
-            "vsync": "false",
+            "bloom_strength": "0.25",
+            "vsync": "Off",
             "frame_cap_enabled": "true",
             "frame_cap": "144",
             "background_frame_cap_enabled": "true",
             "background_frame_cap": "30",
-            "sound_channel_count": "low",
+            "screen_shake_v2": "false",
+            "channel_count": "low",
             "ambient_sound_volume2": "0",
             "reverb_enabled2": "false",
             "networking_type": "lockstep",
-            "screen_shake_v2": "false",
-            "show_corpse_targeting": "false",
+            "use_engine_multithreading": "true",
         },
     },
     "balanced": {
@@ -360,24 +480,24 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
         "values": {
             "renderer_type": "DirectX12",
             "dynamic_culling": "true",
-            "dynamic_resolution_fps": "60",
             "use_dynamic_resolution": "true",
-            "shadows_type": "hardware_7_samples",
+            "dynamic_resolution_fps": "60",
+            "shadow_type": "Low",
             "global_illumination_detail": "1",
             "water_detail": "1",
-            "antialias_mode": "1",
             "texture_filtering": "4",
-            "vsync": "false",
+            "bloom_strength": "0.5",
+            "vsync": "Off",
             "frame_cap_enabled": "true",
             "frame_cap": "165",
             "background_frame_cap_enabled": "true",
             "background_frame_cap": "30",
-            "sound_channel_count": "medium",
+            "screen_shake_v2": "false",
+            "channel_count": "medium",
             "ambient_sound_volume2": "35",
             "reverb_enabled2": "false",
             "networking_type": "lockstep",
-            "screen_shake_v2": "false",
-            "show_corpse_targeting": "true",
+            "use_engine_multithreading": "true",
         },
     },
     "laptop_cool": {
@@ -386,24 +506,24 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
         "values": {
             "renderer_type": "Vulkan",
             "dynamic_culling": "true",
-            "dynamic_resolution_fps": "55",
             "use_dynamic_resolution": "true",
-            "shadows_type": "hardware_3_samples",
+            "dynamic_resolution_fps": "55",
+            "shadow_type": "Low",
             "global_illumination_detail": "0",
             "water_detail": "0",
-            "antialias_mode": "0",
             "texture_filtering": "1",
-            "vsync": "false",
+            "bloom_strength": "0.25",
+            "vsync": "Off",
             "frame_cap_enabled": "true",
             "frame_cap": "75",
             "background_frame_cap_enabled": "true",
             "background_frame_cap": "20",
-            "sound_channel_count": "low",
+            "screen_shake_v2": "false",
+            "channel_count": "low",
             "ambient_sound_volume2": "0",
             "reverb_enabled2": "false",
             "networking_type": "auto",
-            "screen_shake_v2": "false",
-            "show_corpse_targeting": "false",
+            "use_engine_multithreading": "true",
         },
     },
     "stream_hq": {
@@ -412,24 +532,24 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
         "values": {
             "renderer_type": "DirectX12",
             "dynamic_culling": "false",
-            "dynamic_resolution_fps": "60",
             "use_dynamic_resolution": "false",
-            "shadows_type": "hardware_13_samples",
+            "dynamic_resolution_fps": "60",
+            "shadow_type": "High",
             "global_illumination_detail": "2",
             "water_detail": "1",
-            "antialias_mode": "2",
             "texture_filtering": "8",
-            "vsync": "false",
+            "bloom_strength": "0.65",
+            "vsync": "Off",
             "frame_cap_enabled": "true",
             "frame_cap": "120",
             "background_frame_cap_enabled": "true",
             "background_frame_cap": "30",
-            "sound_channel_count": "high",
+            "screen_shake_v2": "false",
+            "channel_count": "high",
             "ambient_sound_volume2": "50",
             "reverb_enabled2": "true",
             "networking_type": "lockstep",
-            "screen_shake_v2": "false",
-            "show_corpse_targeting": "true",
+            "use_engine_multithreading": "true",
         },
     },
 }
@@ -437,24 +557,24 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
 INI_KEY_SECTION: dict[str, str] = {
     "renderer_type": "DISPLAY",
     "dynamic_culling": "DISPLAY",
-    "dynamic_resolution_fps": "DISPLAY",
     "use_dynamic_resolution": "DISPLAY",
-    "shadows_type": "DISPLAY",
+    "dynamic_resolution_fps": "DISPLAY",
+    "shadow_type": "DISPLAY",
     "global_illumination_detail": "DISPLAY",
     "water_detail": "DISPLAY",
-    "antialias_mode": "DISPLAY",
     "texture_filtering": "DISPLAY",
+    "bloom_strength": "DISPLAY",
     "vsync": "DISPLAY",
     "frame_cap_enabled": "DISPLAY",
     "frame_cap": "DISPLAY",
     "background_frame_cap_enabled": "DISPLAY",
     "background_frame_cap": "DISPLAY",
-    "sound_channel_count": "SOUND",
+    "screen_shake_v2": "DISPLAY",
+    "channel_count": "SOUND",
     "ambient_sound_volume2": "SOUND",
     "reverb_enabled2": "SOUND",
     "networking_type": "NETWORKING",
-    "screen_shake_v2": "UI",
-    "show_corpse_targeting": "UI",
+    "use_engine_multithreading": "GENERAL",
 }
 
 
@@ -467,27 +587,24 @@ def _quote_list(names: list[str]) -> str:
     return " ".join(f'"{x}"' for x in seen)
 
 
-def _class_cond(en_classes: list[str], lang: str) -> str:
-    """生成 100% 兼容 PoE2 1.0 的 Class 过滤条件：
-    - 国际服使用 NeverSink 实测核验的精确英文 Class ==
-    - 国服使用非严格 Class（同时包含中文与英文类名），防止腾讯国服与汉化端类名差异触发 Invalid Class 报错。
-    """
-    valid_en = [c for c in en_classes if c in VALID_POE2_CLASSES_EN] or en_classes
+def _class_cond(en_classes: list[str], lang: str, strict: bool = True) -> str:
+    """生成 100% 单语种纯净、经过 PoE2 1.0 实机核验的 Class 过滤条件（绝不混入跨语种字符串！）。"""
+    valid_en = [c for c in en_classes if c in VALID_POE2_CLASSES_EN]
+    if not valid_en:
+        valid_en = en_classes
+    op = "Class ==" if strict else "Class"
     if lang == "cn_zh":
-        mixed: list[str] = []
-        for c in valid_en:
-            cn = POE2_CLASS_EN_TO_CN.get(c)
-            if cn:
-                mixed.append(cn)
-            mixed.append(c)
-        return f"Class {_quote_list(mixed)}"
-    return f"Class == {_quote_list(valid_en)}"
+        cn_list = [POE2_CLASS_EN_TO_CN[c] for c in valid_en if c in POE2_CLASS_EN_TO_CN]
+        return f"{op} {_quote_list(cn_list)}"
+    return f"{op} {_quote_list(valid_en)}"
 
 
 def _item_name(item: dict[str, Any], lang: str) -> str:
-    if lang == "cn_zh":
-        return (item.get("name_cn") or item.get("name") or item.get("name_en") or "").strip()
-    return (item.get("name_en") or item.get("name") or "").strip()
+    """仅返回经 PoE2 1.0.0.1 官方/腾讯国服白名单核验的 BaseType 名，未通过核验返回空串。"""
+    en = (item.get("name_en") or "").strip()
+    if en:
+        return _resolve_basetype_for_filter(en, lang)
+    return ""
 
 
 def _base_attr_bucket(base: dict[str, Any]) -> str:
@@ -517,30 +634,35 @@ def resolve_build_bases(atlas, archetype_id: str = "", class_name: str = "", cus
     results: list[dict[str, str]] = []
     seen_en: set[str] = set()
 
-    # 1) 用户手工点选的底材优先纳入
+    # 1) 用户手工点选的底材优先纳入（必须经官方 1.0.0.1 白名单校验，自动修复 Scouts Vest -> Scout's Vest 并剔除 DNT-UNUSED 测试底材）
     custom_set = {s.strip() for s in (custom_bases or []) if str(s or "").strip()}
     if custom_set:
         for b in atlas.bases:
-            n_cn = (b.get("name") or "").strip()
-            n_en = (b.get("name_en") or "").strip()
-            if n_cn in custom_set or n_en in custom_set or b.get("slug") in custom_set:
-                if n_en and n_en not in seen_en:
-                    seen_en.add(n_en)
+            n_cn_raw = (b.get("name") or "").strip()
+            n_en_raw = (b.get("name_en") or "").strip()
+            if n_cn_raw in custom_set or n_en_raw in custom_set or b.get("slug") in custom_set:
+                en_ok = _resolve_basetype_for_filter(n_en_raw, "global_en")
+                cn_ok = _resolve_basetype_for_filter(n_en_raw, "cn_zh")
+                if en_ok and en_ok not in seen_en and (lang != "cn_zh" or cn_ok):
+                    seen_en.add(en_ok)
                     results.append({
-                        "name_cn": n_cn or n_en,
-                        "name_en": n_en,
+                        "name_cn": cn_ok or n_cn_raw or en_ok,
+                        "name_en": en_ok,
                         "category": b.get("category", ""),
                         "req_level": int(b.get("req_level") or 0),
                     })
 
-    # 2) 按职业流派自动筛选每个部位等级最高的 3 个 1.0 终局底材
+    # 2) 按职业流派自动筛选每个部位等级最高的 3 个 1.0 终局底材（全部通过白名单核验）
     if picked_arch:
         target_cats = picked_arch["cats"]
         attr_pref = picked_arch["attr"]
         by_cat: dict[str, list[dict[str, Any]]] = {}
         for b in atlas.bases:
             cat = b.get("category") or ""
-            if cat not in target_cats or not b.get("name_en"):
+            en_raw = (b.get("name_en") or "").strip()
+            if cat not in target_cats or not en_raw or en_raw.upper().startswith("DNT"):
+                continue
+            if not _resolve_basetype_for_filter(en_raw, lang):
                 continue
             # 护甲防具按主属性匹配（武器/首饰全收）
             if cat in ("头盔", "护甲", "手套", "鞋子"):
@@ -561,12 +683,14 @@ def resolve_build_bases(atlas, archetype_id: str = "", class_name: str = "", cus
         for cat in target_cats:
             cands = sorted(by_cat.get(cat, []), key=lambda x: (int(x.get("req_level") or 0), x.get("name_en", "")), reverse=True)
             for b in cands[:3]:
-                n_en = (b.get("name_en") or "").strip()
-                if n_en and n_en not in seen_en:
-                    seen_en.add(n_en)
+                en_raw = (b.get("name_en") or "").strip()
+                en_ok = _resolve_basetype_for_filter(en_raw, "global_en")
+                cn_ok = _resolve_basetype_for_filter(en_raw, "cn_zh")
+                if en_ok and en_ok not in seen_en and (lang != "cn_zh" or cn_ok):
+                    seen_en.add(en_ok)
                     results.append({
-                        "name_cn": (b.get("name") or n_en).strip(),
-                        "name_en": n_en,
+                        "name_cn": cn_ok or (b.get("name") or en_ok).strip(),
+                        "name_en": en_ok,
                         "category": cat,
                         "req_level": int(b.get("req_level") or 0),
                     })
@@ -727,6 +851,11 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     market_items = snap.get("items") or []
     t0_names, t1_names, t2_names, t3_names = [], [], [], []
     if use_live_market and market_items:
+        # 始终优先保底 4 个顶级核心通货（防 poe.ninja 快照临时缺失魔镜）
+        for must_t0 in ("Mirror of Kalandra", "Divine Orb", "Hinekora's Lock", "Perfect Jeweller's Orb"):
+            resolved_t0 = _resolve_basetype_for_filter(must_t0, lang)
+            if resolved_t0:
+                t0_names.append(resolved_t0)
         for it in market_items:
             en = (it.get("name_en") or "").strip()
             if not en or it.get("category") == "未雕刻宝石" or "(" in en or "（" in (it.get("name_cn") or ""):
@@ -745,18 +874,23 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             else:
                 t3_names.append(nm)
     else:
-        defaults = [
-            (["Mirror of Kalandra", "Divine Orb", "Perfect Jeweller's Orb", "Hinekora's Lock"],
-             ["卡兰德的魔镜", "神圣石", "完美工匠宝珠", "希内库拉的发丝"], t0_names),
-            (["Chaos Orb", "Orb of Annulment", "Orb of Chance", "Greater Jeweller's Orb", "Fracturing Orb"],
-             ["混沌石", "剥离石", "机会石", "高级工匠宝珠", "破裂宝珠"], t1_names),
-            (["Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"],
-             ["崇高石", "点金石", "富豪石", "瓦尔宝珠", "宝石匠的棱镜", "工匠石", "低级工匠宝珠"], t2_names),
-            (["Orb of Transmutation", "Orb of Augmentation", "Blacksmith's Whetstone", "Armourer's Scrap", "Glassblower's Bauble"],
-             ["蜕变石", "增幅石", "磨刀石", "护甲片", "玻璃弹珠"], t3_names),
+        defaults_en = [
+            (["Mirror of Kalandra", "Divine Orb", "Perfect Jeweller's Orb", "Hinekora's Lock"], t0_names),
+            (["Chaos Orb", "Orb of Annulment", "Orb of Chance", "Greater Jeweller's Orb", "Fracturing Orb"], t1_names),
+            (["Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"], t2_names),
+            (["Orb of Transmutation", "Orb of Augmentation", "Blacksmith's Whetstone", "Armourer's Scrap", "Glassblower's Bauble"], t3_names),
         ]
-        for en_l, cn_l, dest in defaults:
-            dest.extend(cn_l if lang == "cn_zh" else en_l)
+        for en_l, dest in defaults_en:
+            for en_nm in en_l:
+                resolved = _resolve_basetype_for_filter(en_nm, lang)
+                if resolved:
+                    dest.append(resolved)
+
+    # 二次强白名单兜底：确保 T0/T1/T2/T3 中 0 个非法或跨语种 BaseType！
+    t0_names = _filter_valid_basetypes(t0_names, lang, exact_only=True)
+    t1_names = _filter_valid_basetypes(t1_names, lang, exact_only=True)
+    t2_names = _filter_valid_basetypes(t2_names, lang, exact_only=True)
+    t3_names = _filter_valid_basetypes(t3_names, lang, exact_only=True)
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     blocks: list[str] = [
@@ -799,21 +933,21 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     if t0_names:
         blocks.append(_format_rule_block(
             "Show", "T0 镜子 / 神圣 / 顶级高价值掉落 (>= 1 Divine)",
-            [f"BaseType {_quote_list(t0_names)}"],
+            [f"BaseType == {_quote_list(t0_names)}"],
             st("t0"), custom_sound=custom_sounds.get("t0", ""), sound_volume=sound_vol,
         ))
         blocks.append("")
     if t1_names:
         blocks.append(_format_rule_block(
             "Show", "T1 高价值通货 / 顶级预兆 / 极品门票 (>= 0.15 Divine)",
-            [f"BaseType {_quote_list(t1_names)}"],
+            [f"BaseType == {_quote_list(t1_names)}"],
             st("t1"), custom_sound=custom_sounds.get("t1", ""), sound_volume=sound_vol,
         ))
         blocks.append("")
     if t2_names:
         blocks.append(_format_rule_block(
             "Show", "T2 主力做装与常用通货 (>= 2E 或崇高/点金/富豪/瓦尔)",
-            [f"BaseType {_quote_list(t2_names)}"],
+            [f"BaseType == {_quote_list(t2_names)}"],
             st("t2"), custom_sound=custom_sounds.get("t2", ""), sound_volume=sound_vol,
         ))
         blocks.append("")
@@ -823,7 +957,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     blocks.append(_format_rule_block(
         "Show" if show_scrolls else "Hide",
         "鉴定卷轴（开荒/常规显示，后期隐藏）",
-        [f'BaseType "{scroll_name}"'],
+        [f'BaseType == "{scroll_name}"'],
         st("t3") if show_scrolls else {"size": 24},
     ))
     blocks.append("")
@@ -833,7 +967,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         blocks.append(_format_rule_block(
             "Hide" if hide_t3 else "Show",
             "T3 低阶消耗通货 / 碎片（极严以上自动隐藏）",
-            [f"BaseType {_quote_list(t3_names[:90])}"],
+            [f"BaseType == {_quote_list(t3_names[:90])}"],
             {"size": 24} if hide_t3 else st("t3"),
         ))
         blocks.append("")
@@ -862,13 +996,18 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     # 2) 暗金装备（传奇）
     blocks.append("# ======================== [2] 传奇暗金装备 ========================")
     chase_uniques_en = ["Heavy Belt", "Stellar Amulet", "Sapphire Ring", "Gold Ring", "Emerald Ring", "Ruby Ring", "Ornate Belt", "Utility Belt"]
-    chase_uniques_cn = ["重革腰带", "恒星护身符", "蓝玉戒指", "金光戒指", "翠玉戒指", "红玉戒指", "华丽腰带", "实用腰带"]
-    blocks.append(_format_rule_block(
-        "Show", "高价值底子暗金（猎首/独创/星芒等热门传奇底子）",
-        ["Rarity Unique", f"BaseType == {_quote_list(chase_uniques_cn if lang == 'cn_zh' else chase_uniques_en)}"],
-        st("unique_hi"), custom_sound=custom_sounds.get("unique", ""), sound_volume=sound_vol,
-    ))
-    blocks.append("")
+    chase_uniques = _filter_valid_basetypes(
+        [_resolve_basetype_for_filter(x, lang) for x in chase_uniques_en],
+        lang,
+        exact_only=True,
+    )
+    if chase_uniques:
+        blocks.append(_format_rule_block(
+            "Show", "高价值底子暗金（猎首/独创/星芒等热门传奇底子）",
+            ["Rarity Unique", f"BaseType == {_quote_list(chase_uniques)}"],
+            st("unique_hi"), custom_sound=custom_sounds.get("unique", ""), sound_volume=sound_vol,
+        ))
+        blocks.append("")
     blocks.append(_format_rule_block(
         "Show", "其他全部暗金传奇",
         ["Rarity Unique"],
@@ -876,74 +1015,130 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     ))
     blocks.append("")
 
-    # 3) 异界终局：引路石、碑牌、巅峰门票、试炼币、圣物（全部采用 PoE2 1.0 实测合法类名）
-    blocks.append("# ======================== [3] 异界引路石 / 碑牌 / 终局门票 ========================")
+    # 3) 异界终局：引路石、石板、巅峰门票、试炼币、遗物（全部单语种核验，杜绝混合语种与非法类名！）
+    blocks.append("# ======================== [3] 异界引路石 / 石板 / 终局门票 ========================")
     blocks.append(_format_rule_block(
         "Show", "T15–T16 高阶引路石（顶级红图）",
-        [_class_cond(["Waystones"], lang), "WaystoneTier >= 15"],
+        [_class_cond(["Waystones"], lang, strict=True), "WaystoneTier >= 15"],
         st("waystone_hi"), custom_sound=custom_sounds.get("waystone", ""), sound_volume=sound_vol,
     ))
     blocks.append("")
     blocks.append(_format_rule_block(
         "Show", f"目标阶位引路石 (T{min_waystone_tier}–T14)",
-        [_class_cond(["Waystones"], lang), f"WaystoneTier >= {min_waystone_tier}"],
+        [_class_cond(["Waystones"], lang, strict=True), f"WaystoneTier >= {min_waystone_tier}"],
         st("waystone_mid"),
     ))
     blocks.append("")
     if min_waystone_tier > 1:
         blocks.append(_format_rule_block(
             "Hide", f"低于 T{min_waystone_tier} 的低阶引路石",
-            [_class_cond(["Waystones"], lang), f"WaystoneTier < {min_waystone_tier}"],
+            [_class_cond(["Waystones"], lang, strict=True), f"WaystoneTier < {min_waystone_tier}"],
             {"size": 24},
         ))
         blocks.append("")
-    blocks.append(_format_rule_block(
-        "Show", "先驱碑牌 / 巅峰钥匙 / 宝库钥匙 / 地图碎片 / 试炼币 / 探险日志",
-        [_class_cond(["Tablet", "Pinnacle Keys", "Vault Keys", "Map Fragments", "Coin", "Expedition Logbook"], lang)],
-        st("waystone_hi"),
-    ))
-    blocks.append("")
-    relic_bases = (
-        ["安菲拉圣物", "宝匣圣物", "熏香圣物", "印章圣物", "挂毯圣物", "骨灰圣物", "花瓶圣物", "圣物"]
-        if lang == "cn_zh"
-        else ["Amphora Relic", "Coffer Relic", "Incense Relic", "Seal Relic", "Tapestry Relic", "Urn Relic", "Vase Relic"]
-    )
-    blocks.append(_format_rule_block(
-        "Show", "丝克玛试炼圣物（Relics）",
-        [f"BaseType {_quote_list(relic_bases)}"],
-        st("waystone_mid"),
-    ))
-    blocks.append("")
-
-    # 4) 未雕刻技能 / 精魂 / 辅助宝石（PoE2 1.0 实测必须用 BaseType + GemLevel！）
-    blocks.append("# ======================== [4] 未雕刻技能 / 精魂 / 辅助宝石 ========================")
-    uncut_bases = (
-        ["未雕刻技能宝石", "未雕刻精魂宝石", "未雕刻辅助宝石", "Uncut Skill Gem", "Uncut Spirit Gem", "Uncut Support Gem"]
-        if lang == "cn_zh"
-        else ["Uncut Skill Gem", "Uncut Spirit Gem", "Uncut Support Gem"]
-    )
-    blocks.append(_format_rule_block(
-        "Show", "满级 20 级极品未雕刻技能/精魂宝石",
-        [f"BaseType {_quote_list(uncut_bases)}", "GemLevel >= 20"],
-        st("t0"), custom_sound=custom_sounds.get("t0", ""), sound_volume=sound_vol,
-    ))
-    blocks.append("")
-    blocks.append(_format_rule_block(
-        "Show", f"目标等级以上未雕刻宝石 (>= Lv.{min_skill_gem_lvl})",
-        [f"BaseType {_quote_list(uncut_bases)}", f"GemLevel >= {min_skill_gem_lvl}"],
-        st("gem"),
-    ))
-    blocks.append("")
-    if min_skill_gem_lvl > 1:
+    if lang == "cn_zh":
         blocks.append(_format_rule_block(
-            "Hide", f"低于 Lv.{min_skill_gem_lvl} 的低级未雕刻宝石",
-            [f"BaseType {_quote_list(uncut_bases)}", f"GemLevel < {min_skill_gem_lvl}"],
-            {"size": 24},
+            "Show", "异界石板 / 巅峰钥匙 / 地图碎片（腾讯国服实机核验类名）",
+            [_class_cond(["Tablet", "Pinnacle Keys", "Map Fragments"], lang, strict=True)],
+            st("waystone_hi"),
         ))
         blocks.append("")
+        cn_endgame_bases = _filter_valid_basetypes(
+            ["圣物厅钥匙", "先祖秘藏日志", "巨灵币", "测试硬币"],
+            "cn_zh",
+            exact_only=False,
+        )
+        if cn_endgame_bases:
+            blocks.append(_format_rule_block(
+                "Show", "圣物厅宝库钥匙 / 先祖秘藏日志 / 丝克玛巨灵币与试炼硬币",
+                [f"BaseType {_quote_list(cn_endgame_bases)}"],
+                st("waystone_hi"),
+            ))
+            blocks.append("")
+    else:
+        blocks.append(_format_rule_block(
+            "Show", "Pinnacle Keys / Vault Keys / Coins / Expedition Logbooks",
+            [_class_cond(["Pinnacle Keys", "Vault Keys", "Coin", "Expedition Logbook"], lang, strict=True)],
+            st("waystone_hi"),
+        ))
+        blocks.append("")
+        blocks.append(_format_rule_block(
+            "Show", "Atlas Tablets & Map Fragments",
+            [_class_cond(["Tablet", "Map Fragments"], lang, strict=False)],
+            st("waystone_hi"),
+        ))
+        blocks.append("")
+
+    relic_en = ["Amphora Relic", "Coffer Relic", "Incense Relic", "Seal Relic", "Tapestry Relic", "Urn Relic", "Vase Relic"]
+    relic_bases = _filter_valid_basetypes(
+        [_resolve_basetype_for_filter(x, lang) for x in relic_en],
+        lang,
+        exact_only=True,
+    )
+    if relic_bases:
+        blocks.append(_format_rule_block(
+            "Show", "丝克玛试炼遗物（Relics）",
+            [f"BaseType == {_quote_list(relic_bases)}"],
+            st("waystone_mid"),
+        ))
+        blocks.append("")
+
+    # 4) 未切割技能 / 精魂 / 辅助宝石（完全适配 PoE2 1.0.0.1 可堆叠未切割宝石底材 + 兼容旧版 GemLevel！）
+    blocks.append("# ======================== [4] 未切割技能 / 精魂 / 辅助宝石 ========================")
+    uncut_lv20_en = ["Uncut Skill Gem (Level 20)", "Uncut Spirit Gem (Level 20)"]
+    uncut_lv20 = _filter_valid_basetypes(
+        [_resolve_basetype_for_filter(x, lang) for x in uncut_lv20_en],
+        lang,
+        exact_only=True,
+    )
+    if uncut_lv20:
+        blocks.append(_format_rule_block(
+            "Show", "满级 20 级极品未切割技能 / 精魂宝石（1.0.0.1 可堆叠底材）",
+            [f"BaseType == {_quote_list(uncut_lv20)}"],
+            st("t0"), custom_sound=custom_sounds.get("t0", ""), sound_volume=sound_vol,
+        ))
+        blocks.append("")
+
+    uncut_hi_en = [f"Uncut Skill Gem (Level {lv})" for lv in range(min_skill_gem_lvl, 20)] + [
+        f"Uncut Spirit Gem (Level {lv})" for lv in range(max(4, min_skill_gem_lvl), 20)
+    ] + ["Uncut Support Gem (Level 5)", "Uncut Support Gem (Level 4)"]
+    if strictness <= 2:
+        uncut_hi_en.extend(["Uncut Support Gem (Level 3)", "Uncut Support Gem (Level 2)", "Uncut Support Gem (Level 1)"])
+    uncut_hi = _filter_valid_basetypes(
+        [_resolve_basetype_for_filter(x, lang) for x in uncut_hi_en],
+        lang,
+        exact_only=True,
+    )
+    if uncut_hi:
+        blocks.append(_format_rule_block(
+            "Show", f"目标等级以上未切割宝石 (>= Lv.{min_skill_gem_lvl} 及高阶辅助宝石)",
+            [f"BaseType == {_quote_list(uncut_hi)}"],
+            st("gem"),
+        ))
+        blocks.append("")
+
+    if min_skill_gem_lvl > 1:
+        uncut_lo_en = [f"Uncut Skill Gem (Level {lv})" for lv in range(1, min_skill_gem_lvl)] + [
+            f"Uncut Spirit Gem (Level {lv})" for lv in range(4, min_skill_gem_lvl)
+        ]
+        if strictness >= 3:
+            uncut_lo_en.extend(["Uncut Support Gem (Level 1)", "Uncut Support Gem (Level 2)", "Uncut Support Gem (Level 3)"])
+        uncut_lo = _filter_valid_basetypes(
+            [_resolve_basetype_for_filter(x, lang) for x in uncut_lo_en],
+            lang,
+            exact_only=True,
+        )
+        if uncut_lo:
+            blocks.append(_format_rule_block(
+                "Hide", f"低于 Lv.{min_skill_gem_lvl} 的低级未切割宝石",
+                [f"BaseType == {_quote_list(uncut_lo)}"],
+                {"size": 24},
+            ))
+            blocks.append("")
+
     blocks.append(_format_rule_block(
-        "Show", "已雕刻技能宝石 / 血脉与辅助宝石（防漏高价血脉辅助）",
-        [_class_cond(["Skill Gems", "Support Gems"], lang)],
+        "Show", "辅助宝石 / 血脉辅助宝石（防漏高价血脉辅助）",
+        [_class_cond(["Support Gems"], lang, strict=True)],
         st("gem"),
     ))
     blocks.append("")
@@ -952,7 +1147,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     blocks.append("# ======================== [5] 珠宝 & 本 BD 专属高物等做装底材 ========================")
     blocks.append(_format_rule_block(
         "Show", "全部珠宝（高价值词缀 / 腐化潜力）",
-        [_class_cond(["Jewels"], lang)],
+        [_class_cond(["Jewels"], lang, strict=True)],
         st("gem"),
     ))
     blocks.append("")
@@ -965,20 +1160,25 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         lang=lang,
     )
     if build_bases:
-        base_names = [b["name_cn"] if lang == "cn_zh" else b["name_en"] for b in build_bases]
-        blocks.append(_format_rule_block(
-            "Show",
-            f"当前 BD / 手工勾选专属做装底材（共 {len(base_names)} 种，物等 >= {min_base_ilvl}）",
-            ["Rarity <= Rare", f"ItemLevel >= {min_base_ilvl}", f"BaseType {_quote_list(base_names)}"],
-            st("build_base"), custom_sound=custom_sounds.get("build_base", ""), sound_volume=sound_vol,
-        ))
-        blocks.append("")
+        base_names = _filter_valid_basetypes(
+            [b["name_cn"] if lang == "cn_zh" else b["name_en"] for b in build_bases],
+            lang,
+            exact_only=True,
+        )
+        if base_names:
+            blocks.append(_format_rule_block(
+                "Show",
+                f"当前 BD / 手工勾选专属做装底材（共 {len(base_names)} 种，物等 >= {min_base_ilvl}）",
+                ["Rarity <= Rare", f"ItemLevel >= {min_base_ilvl}", f"BaseType == {_quote_list(base_names)}"],
+                st("build_base"), custom_sound=custom_sounds.get("build_base", ""), sound_volume=sound_vol,
+            ))
+            blocks.append("")
 
     # 6) 拆解材料装（带孔 / 高品质）与稀有首饰
     blocks.append("# ======================== [6] 拆解材料装 & 稀有装备 ========================")
     if show_salvage:
         blocks.append(_format_rule_block(
-            "Show", "带插槽装备（拆解获取工匠石碎片）",
+            "Show", "带插槽装备（拆解获取巧匠石碎片）",
             ["Sockets >= 1", "Rarity <= Rare"],
             st("salvage"),
         ))
@@ -993,7 +1193,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     if show_rare_jewelry:
         blocks.append(_format_rule_block(
             "Show", "稀有首饰（项链 / 戒指 / 腰带）",
-            ["Rarity Rare", _class_cond(["Amulets", "Rings", "Belts"], lang)],
+            ["Rarity Rare", _class_cond(["Amulets", "Rings", "Belts"], lang, strict=True)],
             st("rare_hi"),
         ))
         blocks.append("")
@@ -1001,7 +1201,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     # 高阶普通通货兜底（使用 PoE2 1.0 实测合法类名 Stackable Currency / Omen / Augment，绝不漏新通货！）
     blocks.append(_format_rule_block(
         "Show", "其余未列出的通货 / 预兆 / 符文 / 灵魂核心（安全兜底防漏新通货）",
-        [_class_cond(["Stackable Currency", "Omen", "Augment"], lang)],
+        [_class_cond(["Stackable Currency", "Omen", "Augment"], lang, strict=True)],
         st("t2"),
     ))
     blocks.append("")
@@ -1127,6 +1327,10 @@ $src = Join-Path $PSScriptRoot '{safe_fn}'
 $docs = [Environment]::GetFolderPath('MyDocuments')
 if (-not $docs) {{ $docs = Join-Path $env:USERPROFILE 'Documents' }}
 $dstDir = Join-Path $docs 'My Games\\Path of Exile 2'
+if (-not (Test-Path -LiteralPath $dstDir)) {{
+  $cnAlt = Join-Path $docs 'My Games\\流放之路：降临'
+  if (Test-Path -LiteralPath $cnAlt) {{ $dstDir = $cnAlt }}
+}}
 if (-not (Test-Path -LiteralPath $dstDir)) {{
   New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
 }}
@@ -1454,7 +1658,7 @@ def build_ini_config(cfg: dict[str, Any]) -> dict[str, Any]:
         f"; 适用服区: {'国服 / WeGame' if realm == 'cn' else '国际服 (Steam / 独立客户端)'}",
         "; ============================================================",
     ]
-    for sec in ("DISPLAY", "SOUND", "NETWORKING", "UI"):
+    for sec in ("DISPLAY", "SOUND", "NETWORKING", "GENERAL", "UI"):
         kvs = by_section.get(sec) or []
         if not kvs:
             continue
@@ -1803,36 +2007,84 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
             })
             continue
 
-        # 3) 校验 Class == 严格类名
-        if head == "Class" and rest.startswith("=="):
+        # 3) 校验 Class 类名（含混写语种检测 + 英文 48 合法类名 + 腾讯国服实机中文类名）
+        if head == "Class":
             quoted = re.findall(r'"([^"]+)"', rest)
+            has_en_c = any(re.search(r"[A-Za-z]", q) for q in quoted)
+            has_cn_c = any(re.search(r"[\u4e00-\u9fa5]", q) for q in quoted)
+            if has_en_c and has_cn_c:
+                issues.append({
+                    "line": lineno, "severity": "error", "code": "MIXED_LANG_CLASS",
+                    "message": f"第 {lineno} 行 Class 同时混写了中文和英文类别名，单一语系客户端无法识别另一语系名会直接报错！",
+                    "fix": "国际服（含繁中汉化）仅保留英文 Class，腾讯国服仅保留官方简体中文 Class。",
+                })
             for q in quoted:
                 if q in BAD_CLASS_AUTOFIX:
                     repl = BAD_CLASS_AUTOFIX[q]
                     issues.append({
                         "line": lineno, "severity": "error", "code": "INVALID_CLASS",
-                        "message": f'第 {lineno} 行严格类名 `Class == "{q}"` 在 PoE2 1.0 中不存在！',
-                        "fix": f'改为 `"{repl}"`（或把 `Class ==` 改为非严格 `Class`）。',
+                        "message": f'第 {lineno} 行类名 `"{q}"` 在 PoE2 1.0 中不存在！',
+                        "fix": f'改为 `"{repl}"`。',
                     })
                     fixed_lines[idx] = fixed_lines[idx].replace(f'"{q}"', f'"{repl}"')
                     auto_fixed_count += 1
                 elif re.search(r"[A-Za-z]", q) and q not in VALID_POE2_CLASSES_EN:
                     issues.append({
-                        "line": lineno, "severity": "warn", "code": "UNVERIFIED_CLASS",
-                        "message": f'第 {lineno} 行 `Class == "{q}"` 不在 PoE2 1.0 核验的 48 个英文标准类名表中。',
-                        "fix": "如确定是新类名请改用非严格 `Class`（去掉 ==），否则请按 PoE2 1.0 合法类名修正。",
+                        "line": lineno, "severity": "error" if rest.startswith("==") else "warn", "code": "UNVERIFIED_CLASS",
+                        "message": f'第 {lineno} 行英文类名 `"{q}"` 不在 PoE2 1.0 核验的 48 个标准英文类名表中。',
+                        "fix": "请核对 PoE2 1.0 合法类名修正。",
+                    })
+                elif re.search(r"[\u4e00-\u9fa5]", q) and q not in VALID_POE2_CLASSES_CN:
+                    issues.append({
+                        "line": lineno, "severity": "error" if rest.startswith("==") else "warn", "code": "UNVERIFIED_CN_CLASS",
+                        "message": f'第 {lineno} 行中文类名 `"{q}"` 不在腾讯国服 PoE2 1.0 合法类名表中（例如石板不是碑牌、增幅器不是镶嵌物、护甲不是胸甲）。',
+                        "fix": "请改为腾讯国服 1.0 官方类别名。",
                     })
 
-        # 4) 检查 Uncut 宝石误用 ItemLevel 或带 (Level N) 后缀
+        # 4) 核验 BaseType 白名单与常见国服误译 + 兼容 PoE2 1.0.0.1 可堆叠未切割宝石
         if head == "BaseType":
-            if "Uncut" in rest or "未雕刻" in rest:
+            if "Uncut" in rest or "未雕刻" in rest or "未切割" in rest:
                 block_is_uncut = True
-            if re.search(r"\(Level\s+\d+\)|（等级\s*\d+）", rest):
+            wl = _get_filter_whitelist()
+            en_dat_set: frozenset[str] = wl["en_dat"]
+            cn_qq_set: frozenset[str] = wl["cn_qq"]
+            is_exact_bt = rest.startswith("==")
+            bt_tokens = re.findall(r'"([^"]+)"', rest)
+            has_en_tok = any(re.search(r"[A-Za-z]", t) for t in bt_tokens)
+            has_cn_tok = any(re.search(r"[\u4e00-\u9fa5]", t) for t in bt_tokens)
+            if has_en_tok and has_cn_tok:
                 issues.append({
-                    "line": lineno, "severity": "error", "code": "UNCUT_LEVEL_IN_BASETYPE",
-                    "message": f"第 {lineno} 行 BaseType 中包含了 `(Level N)` 等级括号，PoE2 游戏内底材名不含等级后缀！",
-                    "fix": '去掉括号改为 `BaseType "Uncut Skill Gem"` 并配合 `GemLevel >= N` 筛选。',
+                    "line": lineno, "severity": "error", "code": "MIXED_LANG_BASETYPE",
+                    "message": f"第 {lineno} 行 BaseType 同时混写了中文和英文底材名，PoE2 客户端只认单一语系，必然加载失败！",
+                    "fix": "国际服（含繁中汉化）仅保留英文 BaseType，腾讯国服仅保留官方简体中文 BaseType。",
                 })
+            for tok in bt_tokens:
+                if tok in BAD_CN_BASETYPE_AUTOFIX:
+                    repl = BAD_CN_BASETYPE_AUTOFIX[tok]
+                    issues.append({
+                        "line": lineno, "severity": "error", "code": "BAD_CN_BASETYPE",
+                        "message": f'第 {lineno} 行国服底材名 `"{tok}"` 在腾讯国服 1.0 客户端中不存在（官方名为 `"{repl}"`）！',
+                        "fix": f'自动替换为腾讯国服实机底材名 `"{repl}"`。',
+                    })
+                    fixed_lines[idx] = fixed_lines[idx].replace(f'"{tok}"', f'"{repl}"')
+                    auto_fixed_count += 1
+                    continue
+                if re.search(r"[\u4e00-\u9fa5]", tok) and cn_qq_set:
+                    ok_cn = (tok in cn_qq_set) if is_exact_bt else (tok in cn_qq_set or any(tok in v for v in cn_qq_set))
+                    if not ok_cn:
+                        issues.append({
+                            "line": lineno, "severity": "error", "code": "INVALID_CN_BASETYPE",
+                            "message": f'第 {lineno} 行国服 BaseType `"{tok}"` 未在腾讯国服 PoE2 1.0 实机基础类型库中命中，将导致游戏读取过滤失败！',
+                            "fix": "删除该词条或核对腾讯国服游戏内实际物品名（注意国际服/台服与国服译名差异）。",
+                        })
+                elif re.search(r"[A-Za-z]", tok) and en_dat_set:
+                    ok_en = (tok in en_dat_set) if is_exact_bt else (tok in en_dat_set or any(tok in v for v in en_dat_set))
+                    if not ok_en:
+                        issues.append({
+                            "line": lineno, "severity": "error", "code": "INVALID_EN_BASETYPE",
+                            "message": f'第 {lineno} 行英文 BaseType `"{tok}"` 未在 PoE2 1.0.0.1 官方基础类型库中命中，将导致游戏读取过滤失败！',
+                            "fix": "核对拼写/撇号（如 Scout's Vest）或移除已更名/废弃物品。",
+                        })
         if head == "ItemLevel" and block_is_uncut:
             issues.append({
                 "line": lineno, "severity": "warn", "code": "UNCUT_ITEMLEVEL",

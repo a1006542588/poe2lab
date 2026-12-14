@@ -6,17 +6,18 @@
   const TABS = ["price", "patches", "maps", "macros", "campaign", "settings", "manual"];
 
   const REGEX_PRESETS = [
-    { id: "no_regen", kind: "avoid", label: "无法回复生命/魔力", cn: "无法回复", en: "cannot reg" },
-    { id: "minus_max", kind: "avoid", label: "降低玩家最大抗性", cn: "最大抗性", en: "maximum player res" },
+    { id: "no_regen", kind: "avoid", label: "无法回复/再生生命魔力", cn: "无法(回复|再生)", en: "cannot reg" },
+    { id: "minus_max", kind: "avoid", label: "玩家抗性上限降低", cn: "抗性上限", en: "maximum player res" },
     { id: "elem_pen", kind: "avoid", label: "怪物元素抗性穿透", cn: "穿透", en: "penetrates" },
-    { id: "less_rec", kind: "avoid", label: "降低生命/护盾恢复", cn: "恢复速度", en: "less recovery" },
-    { id: "extra_crit", kind: "avoid", label: "怪物暴击与爆伤加成", cn: "暴击", en: "critical" },
+    { id: "less_rec", kind: "avoid", label: "生命/护盾总回复速度总降", cn: "回复速度总降", en: "less recovery" },
+    { id: "extra_crit", kind: "avoid", label: "怪物暴击与爆伤加成", cn: "怪物暴击", en: "critical" },
+    { id: "less_def", kind: "avoid", label: "护甲/闪避/护盾总降", cn: "护甲，闪避", en: "less armour" },
     { id: "temporal", kind: "avoid", label: "时空锁链诅咒", cn: "时空锁链", en: "temporal chains" },
     { id: "ele_weak", kind: "avoid", label: "元素要害诅咒", cn: "元素要害", en: "elemental weakness" },
-    { id: "burning_g", kind: "avoid", label: "燃烧/冰缓地面", cn: "地面", en: "patches of" },
+    { id: "burning_g", kind: "avoid", label: "点燃/冰缓/感电地面", cn: "地面", en: "patches of" },
     { id: "want_quant", kind: "want", label: "高物品数量 / 稀有度", cn: "稀有度|数量", en: "rarity|quantity" },
     { id: "want_pack", kind: "want", label: "高怪物群规模 / 稀有怪", cn: "怪物群|稀有怪物", en: "pack size|rare monsters" },
-    { id: "want_breach", kind: "want", label: "含裂隙 / 仪式 / 迷雾", cn: "裂隙|仪式|迷雾", en: "breach|ritual|delirium" },
+    { id: "want_breach", kind: "want", label: "含裂隙 / 仪式 / 惊悸", cn: "裂隙|仪式|惊悸|亢奋", en: "breach|ritual|delirious" },
     { id: "want_waystone", kind: "want", label: "高引路石掉落几率", cn: "引路石", en: "waystone" },
   ];
 
@@ -81,6 +82,8 @@
     },
     maps: null,
     patches: null,
+    account: { authenticated: false, user: null, quota: null },
+    update: { status: "unknown", update_available: false, current_core: "1.3.0", current_hotfix: "1.3.0.0", latest_core: "1.3.0", latest_hotfix: "1.3.0.0", changelog: [] },
     lastPriceRes: null,
     activeWhisper: null,
     regexLang: "cn",
@@ -147,9 +150,15 @@
       });
     });
 
-    // Esc hides overlay cleanly back to PoE2 unless typing inside an input
+    // Esc closes open modal first, otherwise hides overlay cleanly back to PoE2
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        const mAcc = document.getElementById("modal-account");
+        const mUpd = document.getElementById("modal-update");
+        if ((mAcc && !mAcc.hidden) || (mUpd && !mUpd.hidden)) {
+          closeModals();
+          return;
+        }
         const tag = (document.activeElement?.tagName || "").toLowerCase();
         if (tag === "input" || tag === "textarea" || tag === "select") {
           document.activeElement.blur();
@@ -1360,6 +1369,251 @@
     openUrl(STATE.config.server_url || "https://poe2lab.cc");
   }
 
+  /* ==================== Account Login & Quota Sync (v1.3.0) ==================== */
+  function renderAccountUI() {
+    const acc = STATE.account || {};
+    const authed = Boolean(acc.authenticated && acc.user);
+    const pill = document.getElementById("btn-account-pill");
+    const txt = document.getElementById("acc-pill-text");
+    const quota = acc.quota || {};
+    const rem = typeof quota.remaining_today === "number"
+      ? quota.remaining_today
+      : (typeof quota.remaining === "number" ? quota.remaining : null);
+    const lim = typeof quota.daily_limit === "number" ? quota.daily_limit : null;
+
+    if (pill) pill.classList.toggle("logged-in", authed);
+    if (txt) {
+      if (authed) {
+        const qPart = (rem !== null && lim !== null) ? ` · AI ${rem}/${lim}` : "";
+        txt.textContent = `${acc.user.username || "已登录"}${qPart}`;
+      } else {
+        const savedName = (STATE.config.auth_username || "").trim();
+        txt.textContent = savedName ? `重新登录 (${savedName})` : "登录账号";
+      }
+    }
+
+    const loginView = document.getElementById("acc-login-view");
+    const profView = document.getElementById("acc-profile-view");
+    if (loginView) loginView.hidden = authed;
+    if (profView) profView.hidden = !authed;
+    if (authed) {
+      const u = acc.user;
+      const elN = document.getElementById("acc-prof-name");
+      const elR = document.getElementById("acc-prof-role");
+      const elE = document.getElementById("acc-prof-email");
+      const elQ = document.getElementById("acc-quota-text");
+      const elB = document.getElementById("acc-quota-bar");
+      if (elN) elN.textContent = u.username || "—";
+      if (elR) elR.textContent = u.role === "admin" ? "管理员" : "流放者";
+      if (elE) elE.textContent = u.email || "流放实验室网页账号 (poe2lab.cc)";
+      if (elQ) {
+        if (rem !== null && lim !== null) {
+          elQ.textContent = `剩余 ${rem} / ${lim} 次`;
+        } else {
+          elQ.textContent = "已同步网页账号";
+        }
+      }
+      if (elB && rem !== null && lim > 0) {
+        elB.style.width = `${Math.max(4, Math.min(100, Math.round((rem / lim) * 100)))}%`;
+      }
+    }
+  }
+
+  function closeModals() {
+    const mAcc = document.getElementById("modal-account");
+    const mUpd = document.getElementById("modal-update");
+    if (mAcc) mAcc.hidden = true;
+    if (mUpd) mUpd.hidden = true;
+  }
+
+  function openAccountModal() {
+    closeModals();
+    renderAccountUI();
+    const err = document.getElementById("acc-login-err");
+    if (err) { err.hidden = true; err.textContent = ""; }
+    const m = document.getElementById("modal-account");
+    if (m) m.hidden = false;
+    if (!STATE.account?.authenticated) {
+      const inp = document.getElementById("acc-input-user");
+      if (inp) {
+        if (!inp.value && STATE.config.auth_username) inp.value = STATE.config.auth_username;
+        setTimeout(() => inp.focus(), 40);
+      }
+    }
+  }
+
+  async function submitAccountLogin() {
+    const userInp = document.getElementById("acc-input-user");
+    const passInp = document.getElementById("acc-input-pass");
+    const errEl = document.getElementById("acc-login-err");
+    const btn = document.getElementById("btn-acc-submit");
+    const username = (userInp?.value || "").trim();
+    const password = passInp?.value || "";
+    if (!username || !password) {
+      if (errEl) { errEl.textContent = "请输入用户名（或邮箱）与密码"; errEl.hidden = false; }
+      return;
+    }
+    if (errEl) errEl.hidden = true;
+    if (btn) { btn.disabled = true; btn.textContent = "登录中…"; }
+    try {
+      const res = await apiCall("account_login", username, password);
+      if (res && res.ok) {
+        STATE.account = res.account || { authenticated: true, user: { username } };
+        if (passInp) passInp.value = "";
+        renderAccountUI();
+        toast(res.message || "账号登录成功！");
+      } else {
+        if (errEl) {
+          errEl.textContent = res?.error || "登录失败，请确认用户名和密码正确";
+          errEl.hidden = false;
+        }
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "立即登录"; }
+    }
+  }
+
+  async function refreshAccountNow() {
+    const btn = document.getElementById("btn-acc-refresh");
+    if (btn) { btn.disabled = true; btn.textContent = "同步中…"; }
+    try {
+      const res = await apiCall("account_refresh");
+      if (res && res.ok) {
+        STATE.account = res;
+        renderAccountUI();
+        toast("已刷新账号与今日 AI 额度");
+      } else {
+        toast(res?.error || "暂无法刷新账号信息");
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "刷新额度"; }
+    }
+  }
+
+  async function logoutAccountNow() {
+    const res = await apiCall("account_logout");
+    STATE.account = res?.account || { authenticated: false, user: null, quota: null };
+    STATE.config.auth_username = "";
+    renderAccountUI();
+    toast("已退出登录");
+  }
+
+  /* ==================== In-App Low-Bandwidth Auto-Updater (v1.3.0) ==================== */
+  function renderUpdateUI() {
+    const u = STATE.update || {};
+    const hasUpd = Boolean(u.update_available);
+    const pill = document.getElementById("btn-update-pill");
+    const pillTxt = document.getElementById("upd-pill-text");
+    if (pill) pill.classList.toggle("has-update", hasUpd);
+    if (pillTxt) {
+      if (hasUpd) {
+        const nextV = u.update_kind === "hotfix" ? u.latest_hotfix : u.latest_core;
+        pillTxt.textContent = `更新 v${nextV || ""}`;
+      } else {
+        pillTxt.textContent = "检查更新";
+      }
+    }
+
+    const curEl = document.getElementById("upd-cur-ver");
+    const latEl = document.getElementById("upd-latest-ver");
+    const badgeEl = document.getElementById("upd-kind-badge");
+    const logEl = document.getElementById("upd-changelog");
+    const applyBtn = document.getElementById("btn-upd-apply");
+
+    if (curEl) {
+      const hfPart = u.current_hotfix && u.current_hotfix !== `${u.current_core}.0` ? ` (热更 ${u.current_hotfix})` : "";
+      curEl.textContent = `v${u.current_core || "1.3.0"}${hfPart}`;
+    }
+    if (latEl) {
+      if (u.status === "unknown") latEl.textContent = "点击下方检查";
+      else if (u.update_kind === "hotfix") latEl.textContent = `v${u.latest_hotfix}`;
+      else latEl.textContent = `v${u.latest_core || "1.3.0"}`;
+    }
+    if (badgeEl) {
+      badgeEl.textContent = u.size_label || (hasUpd ? "可立即增量更新" : "已是最新版本");
+      badgeEl.className = "pill " + (hasUpd ? "pill-gold" : "pill-emerald");
+    }
+    if (logEl) {
+      const items = Array.isArray(u.changelog) && u.changelog.length
+        ? u.changelog
+        : ["当前版本已包含最新 1.0 官方白名单过滤、稳帧配置与双区服查价引擎。"];
+      logEl.innerHTML = items.map((ln) => `<li>${esc(ln)}</li>`).join("");
+    }
+    if (applyBtn) {
+      applyBtn.hidden = !hasUpd;
+      applyBtn.textContent = u.update_kind === "hotfix"
+        ? "一键热更新并重启 (~60KB)"
+        : "一键下载新版底座并重启";
+    }
+  }
+
+  function openUpdateModal() {
+    closeModals();
+    const err = document.getElementById("upd-err");
+    if (err) { err.hidden = true; err.textContent = ""; }
+    const pw = document.getElementById("upd-progress-wrap");
+    if (pw) pw.hidden = true;
+    renderUpdateUI();
+    const m = document.getElementById("modal-update");
+    if (m) m.hidden = false;
+    if (!STATE.update || STATE.update.status === "unknown") {
+      checkUpdateNow();
+    }
+  }
+
+  async function checkUpdateNow() {
+    const btn = document.getElementById("btn-upd-check");
+    const err = document.getElementById("upd-err");
+    if (err) err.hidden = true;
+    if (btn) { btn.disabled = true; btn.textContent = "检查中…"; }
+    try {
+      const res = await apiCall("check_update", true);
+      if (res && res.ok) {
+        STATE.update = res;
+        renderUpdateUI();
+        toast(res.update_available ? `发现新版本：${res.size_label}` : "当前已是最新版本！");
+      } else {
+        if (err) { err.textContent = res?.error || "检查更新失败"; err.hidden = false; }
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "重新检查更新"; }
+    }
+  }
+
+  function onUpdateProgress(info) {
+    const pw = document.getElementById("upd-progress-wrap");
+    const fill = document.getElementById("upd-progress-fill");
+    const txt = document.getElementById("upd-progress-text");
+    const pctEl = document.getElementById("upd-progress-pct");
+    if (pw) pw.hidden = false;
+    const pct = Math.max(0, Math.min(100, Number(info?.pct || 0)));
+    if (fill) fill.style.width = `${pct}%`;
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (txt && info?.text) txt.textContent = info.text;
+  }
+
+  async function applyUpdateNow() {
+    const btn = document.getElementById("btn-upd-apply");
+    const chkBtn = document.getElementById("btn-upd-check");
+    const err = document.getElementById("upd-err");
+    if (err) err.hidden = true;
+    if (btn) { btn.disabled = true; btn.textContent = "更新中…"; }
+    if (chkBtn) chkBtn.disabled = true;
+    onUpdateProgress({ pct: 6, text: "正在连接更新节点…" });
+    try {
+      const res = await apiCall("apply_update");
+      if (res && res.ok) {
+        onUpdateProgress({ pct: 100, text: res.message || "更新完成，正在重启…" });
+        toast(res.message || "更新成功！");
+      } else {
+        if (err) { err.textContent = res?.error || "应用更新失败"; err.hidden = false; }
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+      if (chkBtn) chkBtn.disabled = false;
+    }
+  }
+
   /* ==================== Boot Sequence ==================== */
   async function boot() {
     initTabs();
@@ -1367,15 +1621,20 @@
     if (state) {
       if (state.version) {
         const verEl = document.getElementById("app-ver");
-        if (verEl) verEl.textContent = "v" + state.version;
+        const hfTag = state.hotfix_active && state.hotfix_version ? ` · HF` : "";
+        if (verEl) verEl.textContent = "v" + state.version + hfTag;
       }
       if (state.config) STATE.config = Object.assign(STATE.config, state.config);
       if (state.market && state.market.item_count) STATE.market = state.market;
       if (state.maps) STATE.maps = state.maps;
       if (state.patches) STATE.patches = state.patches;
+      if (state.account) STATE.account = state.account;
+      if (state.update) STATE.update = state.update;
       STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
     }
     renderRealmAndTelemetry();
+    renderAccountUI();
+    renderUpdateUI();
     hydrateSettingsForm();
     renderRegexBuilder();
     renderCampaign();
@@ -1440,6 +1699,30 @@
     copyRaw,
     openUrl,
     openWebPortal,
+    closeModals,
+    openAccountModal,
+    submitAccountLogin,
+    refreshAccountNow,
+    logoutAccountNow,
+    openUpdateModal,
+    checkUpdateNow,
+    applyUpdateNow,
+    onUpdateProgress,
+    onAccountUpdated: (acc) => {
+      if (acc) {
+        STATE.account = acc;
+        renderAccountUI();
+      }
+    },
+    onUpdateStatus: (upd) => {
+      if (upd) {
+        STATE.update = upd;
+        renderUpdateUI();
+        if (upd.update_available) {
+          toast(`发现桌面端新版本：${upd.size_label}`);
+        }
+      }
+    },
     onPriceLoading,
     onPriceResult,
     onMarketUpdated: (mkt) => {

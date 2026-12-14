@@ -63,6 +63,81 @@ def api_workshop_catalog():
     return get_workshop_catalog(atlas, snap)
 
 
+_DESKTOP_MANIFEST_CACHE: dict[str, Any] = {"mtime": -1.0, "data": None, "etag": ""}
+
+
+def _load_desktop_manifest() -> tuple[dict[str, Any], str]:
+    """读取 downloads/desktop_manifest.json（按 mtime 内存缓存，零磁盘/CPU 抖动），供桌面端低流量增量更新。"""
+    import hashlib
+    import json as _json
+    import os as _os
+    import time as _time
+    from engine.agent import ROOT
+
+    dl_dir = ROOT / "downloads"
+    manifest_path = dl_dir / "desktop_manifest.json"
+    zip_path = dl_dir / "PoE2Lab_Overlay_Win64.zip"
+    mirror_base = (_os.environ.get("DESKTOP_MIRROR_BASE_URL") or "").strip().rstrip("/")
+
+    if manifest_path.is_file():
+        mt = manifest_path.stat().st_mtime
+        if _DESKTOP_MANIFEST_CACHE["data"] is not None and _DESKTOP_MANIFEST_CACHE["mtime"] == mt:
+            data = dict(_DESKTOP_MANIFEST_CACHE["data"])
+            if mirror_base:
+                data["mirror_base_url"] = mirror_base
+            return data, str(_DESKTOP_MANIFEST_CACHE["etag"])
+        try:
+            raw_bytes = manifest_path.read_bytes()
+            data = _json.loads(raw_bytes.decode("utf-8"))
+            if isinstance(data, dict):
+                if mirror_base:
+                    data["mirror_base_url"] = mirror_base
+                etag = '"' + hashlib.sha256(raw_bytes).hexdigest()[:16] + '"'
+                _DESKTOP_MANIFEST_CACHE.update({"mtime": mt, "data": data, "etag": etag})
+                return dict(data), etag
+        except Exception:
+            pass
+
+    # Fallback: synthesize minimal manifest from PoE2Lab_Overlay_Win64.zip if manifest JSON absent
+    fallback = {
+        "core_version": "1.3.0",
+        "hotfix_version": "1.3.0.0",
+        "min_core_for_hotfix": "1.3.0",
+        "hotfix_url": "",
+        "hotfix_size_bytes": 0,
+        "hotfix_size_kb": 0.0,
+        "hotfix_sha256": "",
+        "core_exe_url": "/downloads/PoE2LabOverlay.exe" if (dl_dir / "PoE2LabOverlay.exe").is_file() else "",
+        "core_exe_size_bytes": (dl_dir / "PoE2LabOverlay.exe").stat().st_size if (dl_dir / "PoE2LabOverlay.exe").is_file() else 0,
+        "core_exe_size_mb": f"{(dl_dir / 'PoE2LabOverlay.exe').stat().st_size / (1024 * 1024):.1f} MB" if (dl_dir / "PoE2LabOverlay.exe").is_file() else "0.0 MB",
+        "core_exe_sha256": "",
+        "core_zip_url": "/downloads/PoE2Lab_Overlay_Win64.zip" if zip_path.is_file() else "",
+        "core_zip_size_bytes": zip_path.stat().st_size if zip_path.is_file() else 0,
+        "core_zip_size_mb": f"{zip_path.stat().st_size / (1024 * 1024):.1f} MB" if zip_path.is_file() else "0.0 MB",
+        "core_zip_sha256": "",
+        "mirror_base_url": mirror_base,
+        "changelog": [],
+        "updated_at": _time.strftime("%Y-%m-%d %H:%M", _time.localtime(zip_path.stat().st_mtime)) if zip_path.is_file() else "",
+    }
+    return fallback, '"fallback-130"'
+
+
+@router.get("/desktop_manifest")
+def api_workshop_desktop_manifest(request: Request):
+    """桌面端应用内自动检查更新接口（<1KB，支持 ETag 304 零流量校验 + 区分 ~60KB 热更新与底座升级）。"""
+    import json as _json
+
+    data, etag = _load_desktop_manifest()
+    if (request.headers.get("if-none-match") or "").strip() == etag:
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "public, max-age=180"})
+    body = _json.dumps(data, ensure_ascii=False).encode("utf-8")
+    return Response(
+        content=body,
+        media_type="application/json; charset=utf-8",
+        headers={"ETag": etag, "Cache-Control": "public, max-age=180"},
+    )
+
+
 @router.get("/desktop_info")
 def api_workshop_desktop_info():
     """返回本站直链托管的「流放实验室桌面悬浮版」安装包元信息（免 GitHub 直下）。"""
@@ -70,11 +145,14 @@ def api_workshop_desktop_info():
     import time as _time
     from engine.agent import ROOT
 
+    manifest, _ = _load_desktop_manifest()
+    ver = str(manifest.get("core_version") or "1.3.0")
     zip_path = ROOT / "downloads" / "PoE2Lab_Overlay_Win64.zip"
     if not zip_path.exists():
         return {
             "available": False,
-            "version": "1.2.0",
+            "version": ver,
+            "hotfix_version": str(manifest.get("hotfix_version") or ver),
             "filename": "PoE2Lab_Overlay_Win64.zip",
             "download_url": "/downloads/PoE2Lab_Overlay_Win64.zip",
             "size_bytes": 0,
@@ -83,19 +161,24 @@ def api_workshop_desktop_info():
             "sha256_short": "",
         }
     st = zip_path.stat()
-    h = hashlib.sha256()
-    with zip_path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
+    sha_full = str(manifest.get("core_zip_sha256") or "")
+    if not sha_full:
+        h = hashlib.sha256()
+        with zip_path.open("rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        sha_full = h.hexdigest()
     return {
         "available": True,
-        "version": "1.2.0",
+        "version": ver,
+        "hotfix_version": str(manifest.get("hotfix_version") or ver),
+        "hotfix_size_kb": manifest.get("hotfix_size_kb", 0),
         "filename": zip_path.name,
         "download_url": f"/downloads/{zip_path.name}",
         "size_bytes": st.st_size,
         "size_mb": f"{st.st_size / (1024 * 1024):.1f} MB",
         "updated_at": _time.strftime("%Y-%m-%d %H:%M", _time.localtime(st.st_mtime)),
-        "sha256_short": h.hexdigest()[:16].upper(),
+        "sha256_short": sha_full[:16].upper(),
     }
 
 

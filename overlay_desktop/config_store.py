@@ -10,7 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
+HOTFIX_VERSION = "1.3.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -44,6 +45,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "pob_skill": "闪电箭",
     "pob_level": 90,
     "cn_sync_token": "",
+    "auth_token": "",
+    "auth_username": "",
+    "auto_check_update": True,
     "campaign_active_char": "1.0 主号",
     "campaign_chars": {"1.0 主号": {}},
 }

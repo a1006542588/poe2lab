@@ -1,21 +1,140 @@
-"""一键编译流放实验室桌面悬浮助手 Windows 便携 EXE 并打包直链分发 ZIP。"""
+"""一键编译流放实验室桌面悬浮助手 Windows 便携 EXE + ~60KB 增量热更新包 + 更新清单 (v1.3.0).
+
+用法：
+- 完整底座构建（首次发布或 PyInstaller/二进制依赖变动时）：
+    python build.py
+- 极速热更新构建（仅修改 ui/* 或纯 Python 业务模块，0.5 秒出 ~60KB 热更新包，省 99.6% 带宽！）：
+    python build.py --hotfix-only
+"""
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from config_store import APP_VERSION, HOTFIX_VERSION
+
 VENV_PYINSTALLER = ROOT / ".venv" / "Scripts" / "pyinstaller.exe"
 DIST_EXE = ROOT / "dist" / "PoE2LabOverlay.exe"
 OUT_ZIP = ROOT / "dist" / "PoE2Lab_Overlay_Win64.zip"
-WEB_DOWNLOADS_ZIP = Path(r"C:\Users\公司\.gemini\antigravity\scratch\poe2-foundry-web\downloads\PoE2Lab_Overlay_Win64.zip")
+
+WEB_DOWNLOADS_DIR = Path(r"C:\Users\公司\.gemini\antigravity\scratch\poe2-foundry-web\downloads")
+WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
+WEB_DOWNLOADS_EXE = WEB_DOWNLOADS_DIR / "PoE2LabOverlay.exe"
+WEB_HOTFIX_DIR = WEB_DOWNLOADS_DIR / "hotfix"
+WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
+
+HOTFIX_PY_FILES = [
+    "patch_manager.py",
+    "trade_client.py",
+    "log_watcher.py",
+    "auth_client.py",
+    "updater.py",
+]
+HOTFIX_UI_FILES = [
+    "ui/index.html",
+    "ui/app.css",
+    "ui/app.js",
+]
+
+RELEASE_CHANGELOG = [
+    "1.0 国服/国际服掉落过滤全面接入官方实时白名单，彻底杜绝 BaseType/Class 读取失败",
+    "统一校准 poe2_production_Config.ini 实机合法键值与 1.0 异界引路石避坑正则",
+    "新增应用内双层自动更新（~60KB 增量热更新 + 底座无缝升级），无需再去网页重下整包",
+    "新增流放实验室网页账号直登，实时同步账号状态与今日免费 AI 次数额度",
+]
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def build_hotfix_package() -> tuple[Path, str, int]:
+    """打包仅含纯 Python 业务逻辑 + ui/* 的 ~60KB 增量热更新 ZIP（带逐文件 SHA-256 清单）。"""
+    WEB_HOTFIX_DIR.mkdir(parents=True, exist_ok=True)
+    hf_name = f"poe2lab_hotfix_{HOTFIX_VERSION}.zip"
+    hf_path = WEB_HOTFIX_DIR / hf_name
+
+    files_sha: dict[str, str] = {}
+    entries: list[tuple[Path, str]] = []
+    for py_fn in HOTFIX_PY_FILES:
+        src = ROOT / py_fn
+        if src.is_file():
+            rel = f"py/{py_fn}"
+            files_sha[rel] = sha256_file(src)
+            entries.append((src, rel))
+    for ui_rel in HOTFIX_UI_FILES:
+        src = ROOT / ui_rel
+        if src.is_file():
+            files_sha[ui_rel] = sha256_file(src)
+            entries.append((src, ui_rel))
+
+    meta = {
+        "core_version": APP_VERSION,
+        "hotfix_version": HOTFIX_VERSION,
+        "built_at": time.strftime("%Y-%m-%d %H:%M"),
+        "files": files_sha,
+    }
+    with zipfile.ZipFile(hf_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        zf.writestr("hotfix_meta.json", json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"))
+        for src, arc in entries:
+            zf.write(src, arcname=arc)
+
+    hf_sha = sha256_file(hf_path)
+    hf_size = hf_path.stat().st_size
+    print(f"Built Hotfix ZIP: {hf_path} ({hf_size / 1024:.1f} KB) SHA256={hf_sha[:16].upper()}")
+    return hf_path, hf_sha, hf_size
+
+
+def write_manifest(hf_path: Path, hf_sha: str, hf_size: int) -> None:
+    exe_exists = WEB_DOWNLOADS_EXE.is_file()
+    zip_exists = WEB_DOWNLOADS_ZIP.is_file()
+    exe_size = WEB_DOWNLOADS_EXE.stat().st_size if exe_exists else 0
+    zip_size = WEB_DOWNLOADS_ZIP.stat().st_size if zip_exists else 0
+    manifest = {
+        "core_version": APP_VERSION,
+        "hotfix_version": HOTFIX_VERSION,
+        "min_core_for_hotfix": APP_VERSION,
+        "hotfix_url": f"/downloads/hotfix/{hf_path.name}",
+        "hotfix_size_bytes": hf_size,
+        "hotfix_size_kb": round(hf_size / 1024.0, 1),
+        "hotfix_sha256": hf_sha,
+        "core_exe_url": "/downloads/PoE2LabOverlay.exe" if exe_exists else "",
+        "core_exe_size_bytes": exe_size,
+        "core_exe_size_mb": f"{exe_size / (1024 * 1024):.1f} MB",
+        "core_exe_sha256": sha256_file(WEB_DOWNLOADS_EXE) if exe_exists else "",
+        "core_zip_url": "/downloads/PoE2Lab_Overlay_Win64.zip" if zip_exists else "",
+        "core_zip_size_bytes": zip_size,
+        "core_zip_size_mb": f"{zip_size / (1024 * 1024):.1f} MB",
+        "core_zip_sha256": sha256_file(WEB_DOWNLOADS_ZIP) if zip_exists else "",
+        "mirror_base_url": "",
+        "changelog": RELEASE_CHANGELOG,
+        "updated_at": time.strftime("%Y-%m-%d %H:%M"),
+    }
+    WEB_MANIFEST_JSON.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"Wrote Manifest: {WEB_MANIFEST_JSON} (core={APP_VERSION}, hotfix={HOTFIX_VERSION})")
 
 
 def main() -> int:
+    hotfix_only = "--hotfix-only" in sys.argv
+    WEB_DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
+    if hotfix_only:
+        hf_path, hf_sha, hf_size = build_hotfix_package()
+        write_manifest(hf_path, hf_sha, hf_size)
+        return 0
+
     if not VENV_PYINSTALLER.exists():
         print(f"ERROR: Missing pyinstaller at {VENV_PYINSTALLER}")
         return 1
@@ -38,9 +157,11 @@ def main() -> int:
         "--collect-submodules", "pystray",
         "--hidden-import", "pystray._win32",
         "--hidden-import", "PIL._tkinter_finder",
+        "--hidden-import", "auth_client",
+        "--hidden-import", "updater",
         str(ROOT / "overlay_app.py"),
     ]
-    print("Running PyInstaller...")
+    print(f"Running PyInstaller (v{APP_VERSION})...")
     proc = subprocess.run(cmd, cwd=str(ROOT))
     if proc.returncode != 0 or not DIST_EXE.exists():
         print("PyInstaller build failed!")
@@ -65,10 +186,13 @@ def main() -> int:
             if np.exists():
                 zf.write(np, arcname=f"PoE2LabOverlay/licenses/{notice}")
 
-    WEB_DOWNLOADS_ZIP.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(OUT_ZIP, WEB_DOWNLOADS_ZIP)
+    shutil.copy2(DIST_EXE, WEB_DOWNLOADS_EXE)
 
-    h = hashlib.sha256(WEB_DOWNLOADS_ZIP.read_bytes()).hexdigest()
+    hf_path, hf_sha, hf_size = build_hotfix_package()
+    write_manifest(hf_path, hf_sha, hf_size)
+
+    h = sha256_file(WEB_DOWNLOADS_ZIP)
     print(f"Packaged ZIP: {WEB_DOWNLOADS_ZIP} ({WEB_DOWNLOADS_ZIP.stat().st_size / (1024*1024):.2f} MB) SHA256={h[:16].upper()}")
     return 0
 

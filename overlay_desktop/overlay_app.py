@@ -20,7 +20,13 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from config_store import APP_VERSION, ConfigStore, get_data_dir
+from config_store import APP_VERSION, HOTFIX_VERSION, ConfigStore, get_data_dir
+from updater import DesktopUpdater, bootstrap_hotfix
+
+# 在导入可热更新的业务模块前优先挂载已校验的 ~60KB 增量热更新层
+HOTFIX_INFO = bootstrap_hotfix()
+
+from auth_client import AuthClient
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from patch_manager import PatchManager, _merge_ini_text
 from trade_client import SAMPLE_ITEMS, TradeClient
@@ -44,6 +50,13 @@ from win_bridge import (
 
 
 def resource_path(rel: str) -> Path:
+    # 若已挂载经 SHA-256 校验的 ui/ 热更新层，优先从热更新目录提供前端页面与脚本
+    ui_override = HOTFIX_INFO.get("ui_dir")
+    norm = rel.replace("\\", "/")
+    if ui_override and norm.startswith("ui/"):
+        cand = Path(ui_override) / norm[3:]
+        if cand.is_file():
+            return cand
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     return base / rel
 
@@ -60,13 +73,44 @@ class OverlayBridgeAPI:
     def get_boot_state(self) -> dict[str, Any]:
         return {
             "version": APP_VERSION,
+            "hotfix_version": str(HOTFIX_INFO.get("hotfix_version") or HOTFIX_VERSION),
+            "hotfix_active": bool(HOTFIX_INFO.get("active")),
             "config": self._app.cfg.get_all(),
             "market": self._app.trade.get_market_summary(),
             "maps": self._app.watcher.get_snapshot(),
             "patches": self._app.patches.get_overview(),
+            "account": self._app.auth.get_cached_state(),
+            "update": self._app.updater.get_status(),
             "hotkeys_registered": self._app.hotkeys.registered if self._app.hotkeys else {},
             "samples": list(SAMPLE_ITEMS.keys()),
         }
+
+    # ---------- v1.3.0 流放实验室网页账号登录 & 低流量双层自动更新 ----------
+    def get_account_state(self) -> dict[str, Any]:
+        return self._app.auth.get_cached_state()
+
+    def account_login(self, username: str, password: str) -> dict[str, Any]:
+        return self._app.auth.login(username, password)
+
+    def account_logout(self) -> dict[str, Any]:
+        return self._app.auth.logout()
+
+    def account_refresh(self) -> dict[str, Any]:
+        return self._app.auth.refresh_me()
+
+    def check_update(self, force: bool = True) -> dict[str, Any]:
+        res = self._app.updater.check_update(force=bool(force))
+        self._app._push_js("onUpdateStatus", res)
+        return res
+
+    def apply_update(self) -> dict[str, Any]:
+        def _progress(pct: int, msg: str) -> None:
+            self._app._push_js("onUpdateProgress", {"pct": pct, "text": msg})
+
+        return self._app.updater.apply_update(
+            on_progress=_progress,
+            on_schedule_quit=self._app.shutdown,
+        )
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
         updated = self._app.cfg.update(patch or {})
@@ -272,6 +316,11 @@ class PoE2LabOverlayApp:
         self.cfg = ConfigStore()
         self.trade = TradeClient(self.cfg)
         self.patches = PatchManager(self.cfg)
+        self.auth = AuthClient(self.cfg)
+        self.updater = DesktopUpdater(
+            self.cfg,
+            active_hotfix_version=str(HOTFIX_INFO.get("hotfix_version") or HOTFIX_VERSION),
+        )
         self.watcher = ClientLogWatcher(on_trade_whisper=self._on_new_trade_whisper)
         self.hotkeys: HotkeyManager | None = None
         self.window = None
@@ -423,6 +472,16 @@ class PoE2LabOverlayApp:
     def _on_ui_loaded(self) -> None:
         self._ui_ready.set()
 
+    def _background_boot_sync(self) -> None:
+        # 1) 静默校验已登录的网页账号与今日 AI 剩余次数
+        if str(self.cfg.get("auth_token") or "").strip():
+            acc = self.auth.refresh_me()
+            self._push_js("onAccountUpdated", acc)
+        # 2) 零流量 ETag 静默检查是否有新热更新或新底座（仅 ~600 字节）
+        if bool(self.cfg.get("auto_check_update", True)):
+            upd = self.updater.check_update(force=False)
+            self._push_js("onUpdateStatus", upd)
+
     def _on_webview_started(self) -> None:
         """在 WebView2 与 WinForms 主循环完全初始化之后再拉起后台服务，彻底杜绝启动线程竞争。"""
         saved_log = str(self.cfg.get("client_txt_path") or "").strip()
@@ -438,9 +497,10 @@ class PoE2LabOverlayApp:
         self.hotkeys.set_enabled(bool(self.cfg.get("hotkeys_enabled", True)))
         self.hotkeys.start()
         self._start_tray()
-        # 等待前端 DOM 就绪后再触发首次行情同步推送
+        # 等待前端 DOM 就绪后再触发首次行情同步、账号校验与低流量更新检查
         self._ui_ready.wait(timeout=8.0)
         threading.Thread(target=self._background_market_loop, daemon=True).start()
+        threading.Thread(target=self._background_boot_sync, daemon=True).start()
 
     def run(self) -> None:
         import webview
@@ -528,6 +588,13 @@ def run_self_test() -> int:
     demo = cw.load_demo()
     assert demo["run_count"] == 4 and demo["trade_whisper_count"] == 2
     print(f"[PASS] Client.txt parser: runs={demo['run_count']} whispers={demo['trade_whisper_count']} avg={demo['avg_sec']}s")
+
+    # Verify AuthClient & DesktopUpdater initialization cleanly
+    ac = AuthClient(cfg)
+    assert isinstance(ac.get_cached_state(), dict)
+    upd = DesktopUpdater(cfg)
+    assert upd.current_core == APP_VERSION
+    print(f"[PASS] AuthClient & DesktopUpdater initialized (core={upd.current_core}, hotfix={upd.current_hotfix})")
     print("[SELF-TEST OK]")
     return 0
 

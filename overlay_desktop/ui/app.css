@@ -962,6 +962,129 @@ table.data-table td.mono {
   transform: translateY(0);
 }
 
+/* Account & Auto-Update Ribbon Pills (v1.3.0) */
+.account-pill,
+.update-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border-bronze);
+  background: rgba(24, 19, 30, 0.92);
+  color: var(--text-main);
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.account-pill:hover,
+.update-pill:hover {
+  border-color: var(--border-gold);
+  background: rgba(216, 168, 90, 0.12);
+  color: var(--gold-bright);
+}
+
+.account-pill.logged-in {
+  border-color: rgba(101, 202, 138, 0.45);
+  background: rgba(101, 202, 138, 0.10);
+  color: #C9F5D8;
+}
+
+.acc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.account-pill.logged-in .acc-dot {
+  background: var(--emerald);
+  box-shadow: 0 0 6px rgba(101, 202, 138, 0.7);
+}
+
+.update-pill.has-update {
+  border-color: rgba(242, 206, 132, 0.75);
+  background: linear-gradient(135deg, rgba(216, 168, 90, 0.24), rgba(175, 96, 37, 0.22));
+  color: var(--gold-bright);
+  box-shadow: 0 0 10px rgba(216, 168, 90, 0.22);
+}
+
+/* Native-Styled Overlay Modals (Account & Updater) */
+.ov-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 4, 8, 0.74);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 950;
+}
+
+.ov-modal-backdrop[hidden] {
+  display: none;
+}
+
+.ov-modal {
+  width: 100%;
+  max-width: 440px;
+  background: #14101A;
+  border: 1px solid var(--border-gold);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+}
+
+.ov-modal-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(216, 168, 90, 0.12), rgba(20, 16, 26, 0.95));
+  border-bottom: 1px solid var(--border-bronze);
+  color: var(--gold-bright);
+  font-size: 13.5px;
+}
+
+.ov-modal-body {
+  padding: 14px;
+}
+
+.ov-err-box {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(214, 69, 80, 0.55);
+  background: rgba(214, 69, 80, 0.12);
+  color: #FFA0A8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ov-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.ov-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #D8A85A, #F3D18E);
+  transition: width 0.2s ease;
+}
+
+.ov-progress-fill.cyan {
+  background: linear-gradient(90deg, #3FA7A0, #7EE6DD);
+}
+
 /* Responsive Compact HUD Mode (470px width) */
 @media (max-width: 720px) {
   .grid-2,

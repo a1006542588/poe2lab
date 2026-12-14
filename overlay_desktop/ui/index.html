@@ -18,7 +18,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室<span class="brand-sub"> · 悬浮助手</span></span>
-        <span class="brand-ver mono" id="app-ver">v1.2.0</span>
+        <span class="brand-ver mono" id="app-ver">v1.3.0</span>
       </div>
 
       <div class="realm-switch" role="group" aria-label="游戏区服切换">
@@ -52,6 +52,13 @@
         <span class="rate-chip mono" id="tel-rate">1D ≈ --E ≈ --C</span>
       </div>
       <div class="telemetry-right">
+        <button type="button" class="account-pill" id="btn-account-pill" onclick="PoE2OverlayUI.openAccountModal()" title="登录流放实验室网页账号，同步今日免费 AI 额度">
+          <span class="acc-dot" id="acc-dot"></span>
+          <span id="acc-pill-text">登录账号</span>
+        </button>
+        <button type="button" class="update-pill" id="btn-update-pill" onclick="PoE2OverlayUI.openUpdateModal()" title="检查并应用增量热更新（~60KB，无需重下整包）">
+          <span id="upd-pill-text">检查更新</span>
+        </button>
         <span class="mono" id="tel-sync-time">同步中…</span>
         <button type="button" class="btn btn-ghost btn-sm" id="btn-sync-now" onclick="PoE2OverlayUI.syncMarketNow()">刷新行情</button>
       </div>
@@ -264,21 +271,23 @@
                   <div>
                     <label class="field-label" for="pf-theme">光柱与配色主题</label>
                     <select id="pf-theme">
-                      <option value="sanctum_gold">暗金圣殿（经典高对比）</option>
-                      <option value="jade_lotus">翡翠青莲（清透护眼）</option>
-                      <option value="crimson_abyss">猩红深渊（强警示）</option>
-                      <option value="clean_contrast">极简清爽（无噪点）</option>
+                      <option value="sanctum_gold">圣殿暗金（经典高对比）</option>
+                      <option value="neversink_classic">经典 NeverSink（红白高亮）</option>
+                      <option value="cyber_teal">秘法星图（青紫霓虹）</option>
+                      <option value="minimal_clean">极简护眼（低饱和清透）</option>
                     </select>
                   </div>
                   <div>
                     <label class="field-label" for="pf-arch">职业高亮做装底材</label>
                     <select id="pf-arch">
-                      <option value="ranger_bow">游侠 · 双弦弓/箭袋/闪避装</option>
-                      <option value="sorc_wand">法师/女巫 · 法杖/法器/ES装</option>
-                      <option value="merc_crossbow">佣兵 · 战弩/力敏装</option>
-                      <option value="monk_staff">武僧 · 节杖/闪避护盾装</option>
-                      <option value="warrior_mace">战士 · 锤盾/高护甲装</option>
-                      <option value="minion_sceptre">召唤 · 权杖/精魂底材</option>
+                      <option value="ranger_bow">游侠 / 锐眼 / 亚马逊 · 弓与箭袋/闪避装</option>
+                      <option value="witch_caster">女巫 / 巫妖 / 法师 · 法杖法器/纯护盾装</option>
+                      <option value="merc_xbow">佣兵 / 战术家 · 战弩/护甲闪避装</option>
+                      <option value="monk_qstaff">武僧 / 武圣 · 节杖/闪避护盾装</option>
+                      <option value="warrior_slam">战士 / 泰坦 · 重锤盾牌/护甲装</option>
+                      <option value="duelist_sword">决斗者 / 剑盾 · 双手剑单手剑/盾甲</option>
+                      <option value="shadow_trap">暗影 / 陷阱 · 匕首陷阱/闪避护盾</option>
+                      <option value="druid_shape">德鲁伊 / 召唤 · 长杖权杖/甲盾装</option>
                     </select>
                   </div>
                 </div>
@@ -656,6 +665,118 @@
       </div>
       <span class="mono" id="footer-status">就绪 · poe2lab.cc</span>
     </footer>
+  </div>
+
+  <!-- Account Login / Profile Modal (Web Account on poe2lab.cc) -->
+  <div class="ov-modal-backdrop" id="modal-account" hidden onclick="if(event.target===this)PoE2OverlayUI.closeModals()">
+    <div class="ov-modal" role="dialog" aria-modal="true" aria-labelledby="acc-modal-title">
+      <div class="ov-modal-hdr">
+        <strong id="acc-modal-title">流放实验室账号 · 网页版通用登录</strong>
+        <button type="button" class="win-btn" onclick="PoE2OverlayUI.closeModals()" aria-label="关闭">✕</button>
+      </div>
+      <div class="ov-modal-body">
+        <!-- Guest Login Form -->
+        <div id="acc-login-view" class="stack">
+          <p class="muted" style="margin:0;font-size:12px;line-height:1.65">
+            直接使用 <code>poe2lab.cc</code> 网页端已注册的用户名（或邮箱）与密码登录。本机仅加密保存短期登录令牌，<strong>绝不保存明文密码</strong>。
+          </p>
+          <div>
+            <label class="field-label" for="acc-input-user">用户名或注册邮箱</label>
+            <input type="text" id="acc-input-user" placeholder="输入网页版用户名或邮箱" autocomplete="username" onkeydown="if(event.key==='Enter')PoE2OverlayUI.submitAccountLogin()" />
+          </div>
+          <div>
+            <label class="field-label" for="acc-input-pass">登录密码</label>
+            <input type="password" id="acc-input-pass" placeholder="输入密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')PoE2OverlayUI.submitAccountLogin()" />
+          </div>
+          <div id="acc-login-err" class="ov-err-box" hidden></div>
+          <div class="row-between" style="padding-top:4px">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openWebPortal()">还没有账号？去网页免费注册 ↗</button>
+            <button type="button" class="btn btn-primary" id="btn-acc-submit" onclick="PoE2OverlayUI.submitAccountLogin()">立即登录</button>
+          </div>
+        </div>
+
+        <!-- Logged-In Profile Card -->
+        <div id="acc-profile-view" class="stack" hidden>
+          <div class="card card-gold" style="padding:11px 13px">
+            <div class="row-between" style="margin-bottom:6px">
+              <div class="row" style="gap:7px">
+                <span class="status-dot"></span>
+                <strong id="acc-prof-name" style="font-size:14.5px;color:var(--gold-bright)">—</strong>
+                <span class="pill pill-gold" id="acc-prof-role">流放者</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-acc-refresh" onclick="PoE2OverlayUI.refreshAccountNow()">刷新额度</button>
+            </div>
+            <div class="dim mono" id="acc-prof-email" style="font-size:11.5px;margin-bottom:8px">poe2lab.cc</div>
+            <div class="row-between" style="font-size:12px;margin-bottom:4px">
+              <span class="muted">今日免费 AI 额度</span>
+              <strong class="mono" id="acc-quota-text" style="color:var(--cyan-bright)">—</strong>
+            </div>
+            <div class="ov-progress-track">
+              <div class="ov-progress-fill cyan" id="acc-quota-bar" style="width:100%"></div>
+            </div>
+          </div>
+          <div class="row-between">
+            <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.openWebPortal()">打开流放实验室网页版 ↗</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.logoutAccountNow()">退出当前账号</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Low-Bandwidth Auto-Update Modal -->
+  <div class="ov-modal-backdrop" id="modal-update" hidden onclick="if(event.target===this)PoE2OverlayUI.closeModals()">
+    <div class="ov-modal" role="dialog" aria-modal="true" aria-labelledby="upd-modal-title">
+      <div class="ov-modal-hdr">
+        <strong id="upd-modal-title">应用内增量更新 · 低流量自动升级</strong>
+        <button type="button" class="win-btn" onclick="PoE2OverlayUI.closeModals()" aria-label="关闭">✕</button>
+      </div>
+      <div class="ov-modal-body stack">
+        <div class="card card-cyan" style="padding:11px 13px">
+          <div class="row-between" style="margin-bottom:6px">
+            <span class="muted" style="font-size:12px">当前版本</span>
+            <span class="mono" id="upd-cur-ver" style="color:var(--text-main);font-weight:700">v1.3.0</span>
+          </div>
+          <div class="row-between" style="margin-bottom:6px">
+            <span class="muted" style="font-size:12px">云端最新版本</span>
+            <span class="mono" id="upd-latest-ver" style="color:var(--gold-bright);font-weight:700">检测中…</span>
+          </div>
+          <div class="row-between">
+            <span class="muted" style="font-size:12px">更新方式与流量</span>
+            <span class="pill pill-emerald" id="upd-kind-badge">ETag 零流量校验</span>
+          </div>
+        </div>
+
+        <div id="upd-changelog-wrap">
+          <div class="field-label">本次更新内容</div>
+          <ul id="upd-changelog" class="muted" style="margin:4px 0 0;padding-left:18px;font-size:12px;line-height:1.7"></ul>
+        </div>
+
+        <div id="upd-progress-wrap" hidden>
+          <div class="row-between" style="font-size:11.5px;margin-bottom:4px">
+            <span id="upd-progress-text" class="muted">准备下载…</span>
+            <span id="upd-progress-pct" class="mono" style="color:var(--gold-bright)">0%</span>
+          </div>
+          <div class="ov-progress-track">
+            <div class="ov-progress-fill" id="upd-progress-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div id="upd-err" class="ov-err-box" hidden></div>
+
+        <div class="dim" style="font-size:11.5px;line-height:1.55">
+          说明：日常功能与过滤规则更新仅拉取 <strong>~60 KB</strong> 增量热更新包（省 99.6% 流量，SHA-256 逐文件校验）；仅底层引擎大版本变动时才拉取新版 EXE 并无缝替换重启。
+        </div>
+
+        <div class="row-between" style="padding-top:2px">
+          <button type="button" class="btn btn-sm" id="btn-upd-check" onclick="PoE2OverlayUI.checkUpdateNow()">重新检查更新</button>
+          <div class="row" style="gap:6px">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-upd-apply" onclick="PoE2OverlayUI.applyUpdateNow()" hidden>一键下载并重启更新</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.closeModals()">关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

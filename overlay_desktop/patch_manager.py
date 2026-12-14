@@ -32,23 +32,32 @@ CSIDL_PERSONAL = 5  # My Documents (handles OneDrive redirection accurately)
 INI_PRESETS: dict[str, dict[str, Any]] = {
     "fps_turbo": {
         "label": "团战极致稳帧（中低配 / 裂隙迷雾满油推荐）",
-        "desc": "开启 DirectX12 + 动态分辨率 + 动态剔除 + 关闭高耗能音频混响与软阴影，大幅缓解裂隙/深渊卡顿掉帧。",
+        "desc": "开启 DirectX12 + 动态分辨率(60FPS) + 动态剔除 + 低阴影 + 关闭音频混响，大幅缓解裂隙/深渊掉帧。",
         "sections": {
             "DISPLAY": {
                 "renderer_type": "DirectX12",
-                "dynamic_resolution_mode": "enabled",
-                "target_framerate": "60",
+                "use_dynamic_resolution": "true",
+                "dynamic_resolution_fps": "60",
                 "dynamic_culling": "true",
-                "shadow_type": "hardware_3_samples",
+                "shadow_type": "Low",
                 "global_illumination_detail": "0",
                 "water_detail": "0",
                 "texture_filtering": "1",
                 "bloom_strength": "0.25",
-                "vsync": "off",
+                "vsync": "Off",
+                "frame_cap_enabled": "true",
+                "frame_cap": "144",
+                "background_frame_cap_enabled": "true",
+                "background_frame_cap": "30",
+                "screen_shake_v2": "false",
             },
             "SOUND": {
                 "reverb_enabled2": "false",
                 "channel_count": "low",
+                "ambient_sound_volume2": "0",
+            },
+            "NETWORKING": {
+                "networking_type": "lockstep",
             },
             "GENERAL": {
                 "use_engine_multithreading": "true",
@@ -61,17 +70,28 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
         "sections": {
             "DISPLAY": {
                 "renderer_type": "DirectX12",
-                "dynamic_resolution_mode": "enabled",
-                "target_framerate": "90",
+                "use_dynamic_resolution": "true",
+                "dynamic_resolution_fps": "60",
                 "dynamic_culling": "true",
-                "shadow_type": "hardware_7_samples",
+                "shadow_type": "Low",
                 "global_illumination_detail": "1",
+                "water_detail": "1",
+                "texture_filtering": "4",
                 "bloom_strength": "0.5",
-                "vsync": "off",
+                "vsync": "Off",
+                "frame_cap_enabled": "true",
+                "frame_cap": "165",
+                "background_frame_cap_enabled": "true",
+                "background_frame_cap": "30",
+                "screen_shake_v2": "false",
             },
             "SOUND": {
                 "reverb_enabled2": "false",
                 "channel_count": "medium",
+                "ambient_sound_volume2": "35",
+            },
+            "NETWORKING": {
+                "networking_type": "lockstep",
             },
             "GENERAL": {
                 "use_engine_multithreading": "true",
@@ -80,21 +100,32 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
     },
     "high_refresh": {
         "label": "高刷高清流畅（高端显卡 144Hz+ 推荐）",
-        "desc": "关闭动态降分辨率保持原生锐利画质，开启 DX12 多核线程与适度动态剔除保障高刷稳定输出。",
+        "desc": "关闭动态降分辨率保持原生锐利画质，开启 DX12 多核线程与高阴影，保障高刷稳定输出。",
         "sections": {
             "DISPLAY": {
                 "renderer_type": "DirectX12",
-                "dynamic_resolution_mode": "disabled",
-                "target_framerate": "144",
+                "use_dynamic_resolution": "false",
+                "dynamic_resolution_fps": "60",
                 "dynamic_culling": "true",
-                "shadow_type": "hardware_7_samples",
-                "global_illumination_detail": "1",
+                "shadow_type": "High",
+                "global_illumination_detail": "2",
+                "water_detail": "1",
+                "texture_filtering": "8",
                 "bloom_strength": "0.65",
-                "vsync": "off",
+                "vsync": "Off",
+                "frame_cap_enabled": "true",
+                "frame_cap": "144",
+                "background_frame_cap_enabled": "true",
+                "background_frame_cap": "30",
+                "screen_shake_v2": "false",
             },
             "SOUND": {
                 "reverb_enabled2": "true",
                 "channel_count": "high",
+                "ambient_sound_volume2": "50",
+            },
+            "NETWORKING": {
+                "networking_type": "lockstep",
             },
             "GENERAL": {
                 "use_engine_multithreading": "true",
@@ -103,13 +134,13 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
-FALLBACK_FILTER_TEMPLATE = """# ==============================================================================
-# 流放实验室 PoE2 Lab · 离线保底 1.0 掉落过滤器 (严格度 {strictness})
+FALLBACK_FILTER_TEMPLATE_EN = """# ==============================================================================
+# PoE2 Lab · Offline Fallback 1.0 Loot Filter (Global EN | {strictness})
 # ==============================================================================
 
 Show
-    Class == "Currency"
-    BaseType == "Mirror of Kalandra" "Divine Orb" "Perfect Jeweller's Orb" "Fracturing Orb" "Greater Jeweller's Orb" "神圣石" "卡兰德的魔镜" "破裂宝珠" "完美工匠石"
+    Class == "Stackable Currency"
+    BaseType == "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock" "Perfect Jeweller's Orb" "Fracturing Orb" "Greater Jeweller's Orb"
     SetFontSize 45
     SetTextColor 255 0 0 255
     SetBorderColor 255 0 0 255
@@ -119,15 +150,14 @@ Show
     MinimapIcon 0 Red Star
 
 Show
-    Class == "Currency" "Omen" "通货" "预兆"
-    BaseType "Omen of" "预兆" "Exalted" "Chaos" "Annulment" "崇高石" "混沌石" "剥离石" "远古" "液化"
-    SetFontSize 40
+    Class == "Stackable Currency" "Omen" "Augment"
+    SetFontSize 38
     SetTextColor 255 215 110 255
     SetBorderColor 255 215 110 255
     SetBackgroundColor 30 22 14 245
-    PlayAlertSound 1 260
-    PlayEffect Yellow
-    MinimapIcon 0 Yellow Diamond
+    PlayAlertSound 1 240
+    PlayEffect Yellow Temp
+    MinimapIcon 1 Yellow Diamond
 
 Show
     Rarity == Unique
@@ -140,7 +170,7 @@ Show
     MinimapIcon 1 Brown Star
 
 Show
-    Class == "Waystones" "Pinnacle Keys" "引路石"
+    Class == "Waystones"
     WaystoneTier >= {min_tier}
     SetFontSize 36
     SetTextColor 126 230 221 255
@@ -151,7 +181,84 @@ Show
     MinimapIcon 1 Cyan Triangle
 
 Show
-    BaseType == "Gold" "金币"
+    Class == "Pinnacle Keys" "Vault Keys" "Coin" "Expedition Logbook" "Jewels" "Support Gems"
+    SetFontSize 40
+    SetTextColor 255 230 150 255
+    SetBorderColor 242 206 132 255
+    SetBackgroundColor 38 22 52 240
+    PlayAlertSound 4 240
+    PlayEffect Purple
+
+Show
+    BaseType == "Gold"
+    StackSize >= {min_gold}
+    SetFontSize 30
+    SetTextColor 235 205 130 255
+    SetBackgroundColor 18 15 12 190
+
+Show
+    Rarity >= Rare
+    SetFontSize 32
+    SetBorderColor 216 168 90 190
+"""
+
+FALLBACK_FILTER_TEMPLATE_CN = """# ==============================================================================
+# 流放实验室 PoE2 Lab · 腾讯国服 1.0 离线保底掉落过滤器 ({strictness})
+# ==============================================================================
+
+Show
+    Class == "可堆叠通货"
+    BaseType == "卡兰德的魔镜" "神圣石" "辛格拉的发辫" "完美工匠石" "破溃宝珠" "高等工匠石"
+    SetFontSize 45
+    SetTextColor 255 0 0 255
+    SetBorderColor 255 0 0 255
+    SetBackgroundColor 255 255 255 255
+    PlayAlertSound 6 300
+    PlayEffect Red
+    MinimapIcon 0 Red Star
+
+Show
+    Class == "可堆叠通货" "预兆" "增幅器"
+    SetFontSize 38
+    SetTextColor 255 215 110 255
+    SetBorderColor 255 215 110 255
+    SetBackgroundColor 30 22 14 245
+    PlayAlertSound 1 240
+    PlayEffect Yellow Temp
+    MinimapIcon 1 Yellow Diamond
+
+Show
+    Rarity == Unique
+    SetFontSize 38
+    SetTextColor 255 140 40 255
+    SetBorderColor 255 140 40 255
+    SetBackgroundColor 42 18 8 240
+    PlayAlertSound 3 260
+    PlayEffect Orange
+    MinimapIcon 1 Brown Star
+
+Show
+    Class == "引路石"
+    WaystoneTier >= {min_tier}
+    SetFontSize 36
+    SetTextColor 126 230 221 255
+    SetBorderColor 126 230 221 255
+    SetBackgroundColor 14 28 32 235
+    PlayAlertSound 2 220
+    PlayEffect Cyan
+    MinimapIcon 1 Cyan Triangle
+
+Show
+    Class == "石板" "巅峰钥匙" "地图碎片" "珠宝" "辅助宝石"
+    SetFontSize 40
+    SetTextColor 255 230 150 255
+    SetBorderColor 242 206 132 255
+    SetBackgroundColor 38 22 52 240
+    PlayAlertSound 4 240
+    PlayEffect Purple
+
+Show
+    BaseType == "金币"
     StackSize >= {min_gold}
     SetFontSize 30
     SetTextColor 235 205 130 255
@@ -556,7 +663,8 @@ class PatchManager:
             with urllib.request.urlopen(req, timeout=16.0, context=ctx) as resp:
                 filter_text = resp.read().decode("utf-8")
         except Exception:
-            filter_text = FALLBACK_FILTER_TEMPLATE.format(
+            tpl = FALLBACK_FILTER_TEMPLATE_CN if server_lang == "cn_zh" else FALLBACK_FILTER_TEMPLATE_EN
+            filter_text = tpl.format(
                 strictness=strict_names[strictness],
                 min_tier=min_tier,
                 min_gold=min_gold,
@@ -566,8 +674,8 @@ class PatchManager:
         docs = get_poe2_documents_dir()
         docs.mkdir(parents=True, exist_ok=True)
         out_path = docs / base_fname
-        # UTF-8 with BOM ensures PoE2 Chinese & English clients both parse cleanly
-        out_path.write_bytes(b"\xef\xbb\xbf" + filter_text.encode("utf-8"))
+        # PoE2 1.0 官方规范要求无 BOM 的纯净 UTF-8 编码（写入 BOM 可能导致第 1 行解析失败！）
+        out_path.write_bytes(filter_text.lstrip("\ufeff").encode("utf-8"))
         lines_cnt = len(filter_text.splitlines())
 
         return {

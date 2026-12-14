@@ -1256,10 +1256,10 @@
               </div>
               <div class="wk-field">
                 <label><span>音频通道（低通道可显著减团战卡顿）</span></label>
-                <select class="wk-select" onchange="PoE2Workshop.setIniVal('sound_channel_count',this.value)">
-                  <option value="low" ${curIniVals.sound_channel_count === "low" ? "selected" : ""}>低 (Low · 最稳帧)</option>
-                  <option value="medium" ${curIniVals.sound_channel_count === "medium" ? "selected" : ""}>中 (Medium)</option>
-                  <option value="high" ${curIniVals.sound_channel_count === "high" ? "selected" : ""}>高 (High)</option>
+                <select class="wk-select" onchange="PoE2Workshop.setIniVal('channel_count',this.value)">
+                  <option value="low" ${curIniVals.channel_count === "low" ? "selected" : ""}>低 (Low · 最稳帧)</option>
+                  <option value="medium" ${curIniVals.channel_count === "medium" ? "selected" : ""}>中 (Medium)</option>
+                  <option value="high" ${curIniVals.channel_count === "high" ? "selected" : ""}>高 (High)</option>
                 </select>
               </div>
               <div class="wk-field">
@@ -1278,7 +1278,7 @@
             <div class="wk-toggle-row">
               <label class="wk-check"><input type="checkbox" ${curIniVals.dynamic_culling === "true" ? "checked" : ""} onchange="PoE2Workshop.setIniVal('dynamic_culling',this.checked?'true':'false')"><span>开启动态粒子剔除（裂隙/迷雾大招防掉帧）</span></label>
               <label class="wk-check"><input type="checkbox" ${curIniVals.screen_shake_v2 === "false" ? "checked" : ""} onchange="PoE2Workshop.setIniVal('screen_shake_v2',this.checked?'false':'true')"><span>关闭暴击屏震</span></label>
-              <label class="wk-check"><input type="checkbox" ${curIniVals.vsync === "false" ? "checked" : ""} onchange="PoE2Workshop.setIniVal('vsync',this.checked?'false':'true')"><span>关闭垂直同步 (减输入延迟)</span></label>
+              <label class="wk-check"><input type="checkbox" ${String(curIniVals.vsync || "").toLowerCase() === "off" || curIniVals.vsync === "false" ? "checked" : ""} onchange="PoE2Workshop.setIniVal('vsync',this.checked?'Off':'Adaptive')"><span>关闭垂直同步 (减输入延迟)</span></label>
             </div>
             <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
               <button class="btn btn-primary" onclick="PoE2Workshop.exportIni('zip')">📦 导出安全合并 ZIP（含自动备份与一键还原 .bat）</button>
@@ -2372,7 +2372,7 @@
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                专为《流放之路 2》1.0 打造的一站式全能桌面端（<strong>v1.2.0 全面集成「汉化·过滤·补丁」中心</strong>）：内置 Steam/Epic 国际服客户端一键中文与过场字幕（自动备份/还原）、掉落过滤一键直装游戏目录、团战稳帧 INI 无损合并、网页市集油猴脚本导出；同时保留 <kbd>Ctrl+D</kbd> 勾选词缀精准查价、高清鉴宝海报、交易密语快捷条与 <code>Client.txt</code> 刷图 HUD！
+                专为《流放之路 2》1.0 打造的一站式全能桌面端（<strong>v1.3.0 支持应用内 ~60KB 增量热更新 &amp; 网页账号直登</strong>）：内置 Steam/Epic 国际服客户端一键中文与过场字幕（自动备份/还原）、1.0 双区服白名单核验掉落过滤一键直装、团战稳帧 INI 无损合并、网页市集油猴脚本导出；同时支持 <kbd>Ctrl+D</kbd> 勾选词缀精准查价、高清鉴宝海报、交易密语快捷条与 <code>Client.txt</code> 刷图 HUD！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
