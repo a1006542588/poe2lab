@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -403,9 +404,15 @@ def api_wiki_search(q: str = Query(default=""), top_k: int = Query(default=6, ge
 def api_market_prices(
     q: str = Query(default=""),
     category: str = Query(default=""),
-    limit: int = Query(default=80, ge=1, le=200),
+    limit: int = Query(default=80, ge=1, le=500),
 ):
-    from server.poe_ninja import EXCHANGE_TYPES, load_poe_ninja_cache, query_market_prices, translate_league_cn
+    from server.poe_ninja import (
+        EXCHANGE_TYPES,
+        load_cn_market_cache,
+        load_poe_ninja_cache,
+        query_market_prices,
+        translate_league_cn,
+    )
     atlas = get_atlas_db()
     snap = load_poe_ninja_cache(atlas, auto_refresh=False)
     res = query_market_prices(query=q, category=category, limit=limit, db=atlas)
@@ -414,7 +421,61 @@ def api_market_prices(
     res["available_leagues"] = avail
     res["available_leagues_cn"] = {lg: translate_league_cn(lg) for lg in avail}
     res["meta_builds"] = snap.get("meta_builds") or []
+    try:
+        from server.main import MARKET_AUTO_STATE
+        auto_state = dict(MARKET_AUTO_STATE)
+    except Exception:
+        auto_state = {"interval_sec": 1800, "last_auto_ok_ts": 0.0, "next_refresh_ts": 0.0, "last_error": ""}
+    res["auto_refresh"] = {
+        "enabled": True,
+        "interval_min": max(1, int(round(float(auto_state.get("interval_sec") or 1800) / 60))),
+        "last_auto_ok_ts": float(auto_state.get("last_auto_ok_ts") or snap.get("updated_at") or 0),
+        "next_refresh_ts": float(auto_state.get("next_refresh_ts") or 0),
+        "last_error": str(auto_state.get("last_error") or ""),
+    }
+    cn_snap = load_cn_market_cache()
+    cn_by_name: dict[str, dict] = {}
+    for ci in (cn_snap.get("items") or []):
+        if ci.get("name_cn"):
+            cn_by_name[str(ci["name_cn"]).strip()] = ci
+        if ci.get("name_en"):
+            cn_by_name[str(ci["name_en"]).strip().lower()] = ci
+    res["cn_live"] = {
+        "available": bool(cn_snap.get("available")),
+        "source": cn_snap.get("source") or "poe.game.qq.com",
+        "league": cn_snap.get("league") or "",
+        "updated_at": cn_snap.get("updated_at_iso") or "",
+        "rates": cn_snap.get("rates") or {},
+        "item_count": int(cn_snap.get("item_count") or 0),
+        "prices_map": cn_by_name,
+    }
     return {"ok": True, **res}
+
+
+@router.get("/api/market/cn_prices")
+def api_market_cn_prices():
+    from server.poe_ninja import load_cn_market_cache
+    return {"ok": True, **load_cn_market_cache()}
+
+
+@router.post("/api/market/cn_push")
+def api_market_cn_push(
+    body: dict,
+    user: User | None = Depends(get_optional_user),
+    x_cn_sync_token: str | None = Header(default=None),
+):
+    """接收管理员或授权国服采集器推送的腾讯国服实盘通货/预兆报价。"""
+    from server.poe_ninja import save_cn_market_cache
+    env_tok = (os.environ.get("CN_MARKET_SYNC_TOKEN") or "").strip()
+    is_admin = bool(user and getattr(user, "is_admin", False))
+    token_ok = bool(env_tok and x_cn_sync_token and x_cn_sync_token.strip() == env_tok)
+    if not (is_admin or token_ok):
+        raise HTTPException(status_code=403, detail="需要管理员登录或有效的 X-CN-Sync-Token 才能推送国服实盘报价")
+    try:
+        saved = save_cn_market_cache(body if isinstance(body, dict) else {})
+        return {"ok": True, "item_count": saved.get("item_count", 0), "updated_at": saved.get("updated_at_iso", ""), "rates": saved.get("rates") or {}}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
 
 
 @router.get("/api/market/meta_builds")

@@ -63,6 +63,42 @@ def api_workshop_catalog():
     return get_workshop_catalog(atlas, snap)
 
 
+@router.get("/desktop_info")
+def api_workshop_desktop_info():
+    """返回本站直链托管的「流放实验室桌面悬浮版」安装包元信息（免 GitHub 直下）。"""
+    import hashlib
+    import time as _time
+    from engine.agent import ROOT
+
+    zip_path = ROOT / "downloads" / "PoE2Lab_Overlay_Win64.zip"
+    if not zip_path.exists():
+        return {
+            "available": False,
+            "version": "1.0.0",
+            "filename": "PoE2Lab_Overlay_Win64.zip",
+            "download_url": "/downloads/PoE2Lab_Overlay_Win64.zip",
+            "size_bytes": 0,
+            "size_mb": "0.0 MB",
+            "updated_at": "",
+            "sha256_short": "",
+        }
+    st = zip_path.stat()
+    h = hashlib.sha256()
+    with zip_path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return {
+        "available": True,
+        "version": "1.0.0",
+        "filename": zip_path.name,
+        "download_url": f"/downloads/{zip_path.name}",
+        "size_bytes": st.st_size,
+        "size_mb": f"{st.st_size / (1024 * 1024):.1f} MB",
+        "updated_at": _time.strftime("%Y-%m-%d %H:%M", _time.localtime(st.st_mtime)),
+        "sha256_short": h.hexdigest()[:16].upper(),
+    }
+
+
 class FilterConfigReq(BaseModel):
     filter_name: str = ""
     strictness: int = Field(default=2, ge=0, le=5)

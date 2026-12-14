@@ -1,7 +1,10 @@
 """PoE2 Foundry 公网多人版 FastAPI 主应用入口。"""
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -18,9 +21,50 @@ from server.routers import admin_routes, atlas_routes, auth_routes, chat_routes,
 WEB_DIR = ROOT / "web"
 STATIC_DIR = WEB_DIR / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
+DOWNLOADS_DIR = ROOT / "downloads"
+DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
 INDEX_HTML = WEB_DIR / "index.html"
 ADMIN_HTML = WEB_DIR / "admin.html"
 SHARE_HTML = WEB_DIR / "share.html"
+
+MARKET_REFRESH_INTERVAL_SEC = max(300, int(os.environ.get("MARKET_REFRESH_INTERVAL_SEC", "1800")))
+MARKET_AUTO_STATE: dict[str, float | str] = {
+    "interval_sec": MARKET_REFRESH_INTERVAL_SEC,
+    "last_auto_ok_ts": 0.0,
+    "next_refresh_ts": 0.0,
+    "last_error": "",
+}
+
+
+async def _market_auto_refresh_loop():
+    """后台定时自动同步国际服 poe.ninja 实时市价（默认每 30 分钟，不阻塞请求）。"""
+    from server.poe_ninja import load_poe_ninja_cache, refresh_poe_ninja_cache
+
+    log = logging.getLogger(__name__)
+    # 启动后稍候 8 秒，若缓存超过 30 分钟则立即静默补刷一次
+    await asyncio.sleep(8)
+    while True:
+        try:
+            atlas = get_atlas_db()
+            snap = load_poe_ninja_cache(atlas, auto_refresh=False)
+            age = time.time() - float(snap.get("updated_at") or 0)
+            if age >= MARKET_REFRESH_INTERVAL_SEC - 30 or not snap.get("items"):
+                refreshed = await asyncio.to_thread(refresh_poe_ninja_cache, atlas)
+                MARKET_AUTO_STATE["last_auto_ok_ts"] = float(refreshed.get("updated_at") or time.time())
+                MARKET_AUTO_STATE["last_error"] = ""
+                log.info("国际服实时市价自动同步完成：%s（%d 项）", refreshed.get("league"), refreshed.get("item_count", 0))
+            else:
+                MARKET_AUTO_STATE["last_auto_ok_ts"] = float(snap.get("updated_at") or time.time())
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            MARKET_AUTO_STATE["last_error"] = str(exc)[:200]
+            log.warning("国际服实时市价后台自动刷新失败（已保留旧缓存）：%s", exc)
+        MARKET_AUTO_STATE["next_refresh_ts"] = time.time() + MARKET_REFRESH_INTERVAL_SEC
+        try:
+            await asyncio.sleep(MARKET_REFRESH_INTERVAL_SEC)
+        except asyncio.CancelledError:
+            break
 
 
 @asynccontextmanager
@@ -33,7 +77,15 @@ async def lifespan(_app: FastAPI):
         get_rag_vector_space()
     except Exception:
         logging.getLogger(__name__).exception("RAG 预热失败，服务以降级模式启动")
-    yield
+    market_task = asyncio.create_task(_market_auto_refresh_loop())
+    try:
+        yield
+    finally:
+        market_task.cancel()
+        try:
+            await market_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -46,6 +98,7 @@ app = FastAPI(
 
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.mount("/downloads", StaticFiles(directory=str(DOWNLOADS_DIR)), name="downloads")
 
 app.include_router(auth_routes.router)
 app.include_router(atlas_routes.router)

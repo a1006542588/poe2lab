@@ -657,20 +657,7 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
         "regex_presets": REGEX_PRESETS,
         "ini_presets": INI_PRESETS,
         "guides": get_workshop_guides(),
-        "open_source_refs": [
-            {"name": "NeverSink-Filter-for-PoE2", "url": "https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2", "role": "PoE2 官方语法标准掉落过滤参考"},
-            {"name": "PathOfBuilding-PoE2", "url": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2", "role": "PoE2 1.0 开源构筑与伤害防御公式参考"},
-            {"name": "ExileLens", "url": "https://github.com/arewoz/ExileLens", "role": "PoB2 装备换装提升对比思路参考"},
-            {"name": "exilecrafter", "url": "https://github.com/buzzkillb/exilecrafter", "role": "蒙特卡洛做装期望成本模拟思路参考"},
-            {"name": "PoE2MT", "url": "https://github.com/runexes/PoE2MT", "role": "Client.txt 本地刷图效率复盘思路参考"},
-            {"name": "veiset/poe.re", "url": "https://github.com/veiset/poe.re", "role": "PoE2 异界与商人正则生成标杆参考"},
-            {"name": "PoE-Helper-Pro", "url": "https://github.com/Lucifer631217/PoE-Helper-Pro", "role": "中文开源 1.0 开荒剧情永久奖励核对参考"},
-            {"name": "aianlinb/LibGGPK3", "url": "https://github.com/aianlinb/LibGGPK3", "role": "开源 Content.ggpk 与 Bundles2 汉化工具"},
-            {"name": "Exiled-Exchange-2", "url": "https://github.com/Kvan7/Exiled-Exchange-2", "role": "开源国际服 Ctrl+D 游戏内查价悬浮窗"},
-            {"name": "Sidekick", "url": "https://github.com/Sidekick-Poe/Sidekick", "role": "开源 PoE1/PoE2 桌面查价助手"},
-            {"name": "PoE2PriceTracker", "url": "https://github.com/bigdogaaa/PoE2PriceTracker", "role": "中文社区开源国服/国际服通货查价器"},
-            {"name": "poe2-currency-overlay", "url": "https://github.com/POE2-VibeTools/poe2-currency-overlay", "role": "通货换算与预兆做装 EV 思路参考"},
-        ],
+        "open_source_refs": [],
     }
 
 
@@ -1363,11 +1350,10 @@ def package_localization_client_zip(pack: dict[str, Any]) -> bytes:
         "entry_count": pack["entry_count"],
         "custom_override_count": pack["custom_count"],
         "recommended_font": pack["font_name"],
-        "upstream_open_source_tool": "https://github.com/aianlinb/LibGGPK3/releases",
         "disclaimer": "修改客户端资源文件在理论层面可能涉及 GGG 服务条款 (ToS) 灰区；每次游戏版本更新后可能需重新应用。请务必先备份原文件。",
     }
     tsv_lines = ["# English\tCustom_Chinese"] + [f"{k}\t{v}" for k, v in pack["glossary"].items()]
-    readme = f"""流放实验室 · 国际服自定义汉化补丁资源包（配合开源 LibGGPK3 / PoeChinese3）
+    readme = f"""流放实验室 · 国际服自定义汉化补丁资源包
 ================================================================================
 生成时间: {pack['generated_at']}
 词库条数: {pack['entry_count']} 条（含你的自定义覆盖 {pack['custom_count']} 条）
@@ -1378,19 +1364,18 @@ def package_localization_client_zip(pack: dict[str, Any]) -> bytes:
 直接安装本包里的 `poe2lab_trade_i18n.user.js` 到 Chrome/Edge 油猴插件（Tampermonkey）即可，
 完全不修改任何游戏客户端文件，100% 零封号风险，且支持按 Alt+T 随时切换中英对照！
 
-【游戏客户端本体汉化步骤（配合开源 LibGGPK3 / PoeChinese3）】
-1. 前往官方开源仓库下载最新版 PoeChinese3 / VPatchGGPK3（注意核对版本号）：
-   https://github.com/aianlinb/LibGGPK3/releases
+【游戏客户端本体汉化步骤】
+1. 准备支持 PoE2 1.0 的 GGPK/Bundles2 文本补丁工具（如 PoeChinese3 / VPatchGGPK3）；
 2. 完全关闭游戏与杀毒误报拦截，建议先备份 Steam/独立客户端索引文件；
 3. 客户端区分：
-   - 独立版 (Standalone): 将游戏目录下的 `Content.ggpk` 拖入 `PoeChinese3_win-x64.exe`
-   - Steam / Epic 版: 将游戏目录 `Bundles2\\_.index.bin` 拖入 `PoeChinese3_win-x64.exe`
+   - 独立版 (Standalone): 将游戏目录下的 `Content.ggpk` 拖入补丁工具
+   - Steam / Epic 版: 将游戏目录 `Bundles2\\_.index.bin` 拖入补丁工具
 4. 启动游戏，在登录界面右上角选择映射语言国旗即可显示中文；
 5. 本包附带的 `custom_glossary.json` 与 `custom_glossary.tsv` 保留了你在网页中定制的双语/简称词库，
-   可供 VPatchGGPK3 或个人社区文本覆写脚本直接读取合并，也可直接导入查价插件 / PoB2 对照。
+   可供客户端文本覆写工具直接读取合并，也可直接导入「流放实验室桌面悬浮版」与 PoB2 对照。
 
 【合规与安全提示】
-- 本站仅提供公开中英词库与标准配置文件，不打包闭源二进制可执行文件，严格遵守开源协议。
+- 本站仅提供公开中英词库与标准配置文件，不打包修改游戏客户端的第三方补丁程序。
 - 修改本地客户端 Bundles2/GGPK 在 GGG ToS 上属于社区灰区，请自行评估并做好备份；大版本更新后需重打。
 """
     buf = io.BytesIO()
@@ -1672,8 +1657,8 @@ def package_utility_patch_zip(bundle: dict[str, Any], ini_res: dict[str, Any] | 
 
 【使用与安全合规说明】
 - 本包中的 INI 帧率优化与搜索框正则均为 100% 游戏官方原生功能，绝对零封号风险。
-- 文本高亮/市价标注/字体替换数据需配合开源工具（如 https://github.com/aianlinb/LibGGPK3 的 VPatchGGPK3）
-  写入客户端文本资源；修改客户端文件存在 GGG/腾讯服务条款灰区，且每次版本大更后会被覆盖，请务必先备份。
+- 文本高亮/市价标注/字体替换数据需配合本地客户端资源打包工具写入文本资源；
+  修改客户端文件存在 GGG/腾讯服务条款灰区，且每次版本大更后会被覆盖，请务必先备份。
 - 本站严守合规底线，绝不提供内存修改、开图去雾、视距拉远或自动脚本等任何违规功能。
 """
     buf = io.BytesIO()
@@ -2221,17 +2206,17 @@ def get_workshop_guides() -> dict[str, Any]:
         },
         "i18n": {
             "title": "国际服汉化定制工坊 · 双轨安装指引",
-            "badge": "零风险油猴脚本 + 开源客户端补丁包",
+            "badge": "零风险油猴脚本 + 词库定制包",
             "paths": [
                 {"label": "Chrome 扩展管理（必开开发者模式）", "path": "chrome://extensions/"},
                 {"label": "Steam / Epic 客户端索引目标", "path": r"<PoE2安装目录>\Bundles2\_.index.bin"},
                 {"label": "独立客户端目标文件", "path": r"<PoE2安装目录>\Content.ggpk"},
             ],
             "steps": [
-                {"title": "路线 A（推荐 · 100% 零风险）：安装网页市集 & poe.ninja 油猴汉化", "detail": "1) 在 Chrome / Edge 扩展商店安装「Tampermonkey（篡改猴）」或「Violentmonkey」；2) 打开 `chrome://extensions/` 开启右上角「开发者模式」，并在 Tampermonkey 详情中勾选「允许用户脚本」后重启浏览器；3) 在本站选好「中英双语 / 简体+简称」并添加你的自定义黑话 → 点「⬇ 导出自定义油猴脚本 (.user.js)」；4) 把下载的 `.user.js` 拖进浏览器或新建脚本粘贴保存。"},
-                {"title": "快捷键对照技巧（Alt+T）", "detail": "安装后打开国际服官方交易站 (`pathofexile.com/trade2`) 或 `poe.ninja/poe2` 会自动翻译词条；随时按 `Alt + T` 可在「你的自定义中文」和「英文原版」之间一键切换，抄作业和密语买装两不误！"},
-                {"title": "路线 B（客户端本体汉化 · 配合开源 LibGGPK3）", "detail": "1) 前往官方开源项目 `https://github.com/aianlinb/LibGGPK3/releases` 下载最新版 `PoeChinese3_win-x64.exe`；2) 先彻底关闭 PoE2 游戏进程；3) 若运行提示缺 `oo2core_9_win64.dll`，从 PoE2 游戏根目录复制该 DLL 到 `PoeChinese3` 同目录；4) Steam/Epic 版将 `Bundles2\\_.index.bin` 拖到 `PoeChinese3` 图标上（独立版拖 `Content.ggpk`）；5) 启动游戏在登录界面右上角切映射国旗即可。"},
-                {"title": "自定义词库包用途", "detail": "本站导出的 `custom_glossary.json` / `.tsv` 完整保留你在网页定制的双语简称与个人覆盖词条，可直接配合 `VPatchGGPK3` 覆写文本、或导入 PoB2 / 查价插件对照。"},
+                {"title": "路线 A（推荐 · 100% 零风险）：安装网页市集 & 国际服行情油猴汉化", "detail": "1) 在 Chrome / Edge 扩展商店安装「Tampermonkey（篡改猴）」或「Violentmonkey」；2) 打开 `chrome://extensions/` 开启右上角「开发者模式」，并在 Tampermonkey 详情中勾选「允许用户脚本」后重启浏览器；3) 在本站选好「中英双语 / 简体+简称」并添加你的自定义黑话 → 点「导出自定义油猴脚本 (.user.js)」；4) 把下载的 `.user.js` 拖进浏览器或新建脚本粘贴保存。"},
+                {"title": "快捷键对照技巧（Alt+T）", "detail": "安装后打开国际服官方交易站 (`pathofexile.com/trade2`) 会自动翻译词条；随时按 `Alt + T` 可在「你的自定义中文」和「英文原版」之间一键切换，抄作业和密语买装两不误！"},
+                {"title": "路线 B（客户端本体汉化词库包）", "detail": "1) 导出本页的自定义词库包（含 `custom_glossary.json` / `.tsv`）；2) 若使用本地 GGPK / Bundles2 补丁工具，先彻底关闭 PoE2 游戏进程并备份原文件；3) 若补丁工具提示缺 `oo2core_9_win64.dll`，从 PoE2 游戏根目录复制该 DLL 到补丁工具同目录；4) Steam/Epic 版选择 `Bundles2\\_.index.bin`（独立版选择 `Content.ggpk`）写入后，进游戏登录界面右上角切映射语言即可。"},
+                {"title": "游戏内免补丁实时中英对照（推荐）", "detail": "不想改客户端文件？直接在本站「桌面悬浮助手」下载流放实验室 Windows 桌面版，游戏内对英文装备按 `Ctrl+D` 即可直接浮窗查看中文词缀、T 级评定与实时市价，零风险且大版本永不失效。"},
             ],
             "faq": [
                 {"q": "油猴脚本会不会封号？客户端汉化补丁呢？", "a": "油猴脚本只翻译你浏览器里的交易网页与 poe.ninja，**完全不接触游戏本体，100% 零风险**；客户端本体汉化工具修改本地 Bundles2/GGPK 在 GGG 条款上属于社区灰区，且每次版本大更后需重新打一遍，请务必备份。"},
@@ -2240,15 +2225,15 @@ def get_workshop_guides() -> dict[str, Any]:
         },
         "patch": {
             "title": "国服 & 国际服功能补丁工坊 · 完整使用指引",
-            "badge": "正则 & INI 100% 零风险 · 文本包配开源工具",
+            "badge": "正则 & INI 100% 零风险 · 文本定制包",
             "paths": [
                 {"label": "PoE2 配置文件默认路径", "path": r"%USERPROFILE%\Documents\My Games\Path of Exile 2\poe2_production_Config.ini"},
                 {"label": "自动备份文件位置（可一键还原）", "path": r"%USERPROFILE%\Documents\My Games\Path of Exile 2\poe2_production_Config.ini.poe2lab.bak"},
             ],
             "steps": [
-                {"title": "功能 1：异界石避坑 & 仓库淘金正则（零风险，即贴即用）", "detail": "切好「国服简体 / 国际服英文」→ 勾选你 BD 打不了的致命词缀（如无法回复、减最大抗）和想要的高收益词缀 → 确认底部进度条 **≤ 250 字符** → 点「📋 一键复制」→ 直接在游戏仓库页或背包搜索框 `Ctrl+V` 粘贴！高亮发亮的引路石就是「安全且高收益」的好图，暗掉的直接洗掉或卖掉。"},
-                {"title": "功能 2：poe2_production_Config.ini 稳帧优化（零风险，自动备份）", "detail": "1) **务必先完全关闭游戏**；2) 选择适合你电脑的预设（裂隙迷雾卡顿推荐「团战极速稳帧」，低音频通道 + 动态粒子剔除效果最明显）；3) 点「📦 导出安全合并 ZIP」→ 完整解压 → 双击 `安全合并写入配置.bat`；4) 脚本会先自动备份原配置为 `.poe2lab.bak`，再只更新画质/音频/网络参数，**绝不破坏你的快捷键与界面布局**；5) 如果不适应或切换 DX12/Vulkan 后黑屏，直接双击 `一键还原原配置.bat` 秒还原！"},
-                {"title": "功能 3：致命词缀染红 & 实时市价标注补丁包（配开源 VPatchGGPK3）", "detail": "勾选要染红的致命词缀、设置前缀（如 `【致命】`）与实时市价阈值（自动同步本站 `poe.ninja` 最新物价）→ 点「📦 一键打包导出全套功能补丁 ZIP」。包内自带 `danger_mod_highlights.json`、`live_price_annotations.json` 与合规使用说明，可配合开源 `aianlinb/LibGGPK3 (VPatchGGPK3)` 写入文本资源。"},
+                {"title": "功能 1：异界石避坑 & 仓库淘金正则（零风险，即贴即用）", "detail": "切好「国服简体 / 国际服英文」→ 勾选你 BD 打不了的致命词缀（如无法回复、减最大抗）和想要的高收益词缀 → 确认底部进度条 **≤ 250 字符** → 点「一键复制」→ 直接在游戏仓库页或背包搜索框 `Ctrl+V` 粘贴！高亮发亮的引路石就是「安全且高收益」的好图，暗掉的直接洗掉或卖掉。"},
+                {"title": "功能 2：poe2_production_Config.ini 稳帧优化（零风险，自动备份）", "detail": "1) **务必先完全关闭游戏**；2) 选择适合你电脑的预设（裂隙迷雾卡顿推荐「团战极速稳帧」，低音频通道 + 动态粒子剔除效果最明显）；3) 点「导出安全合并 ZIP」→ 完整解压 → 双击 `安全合并写入配置.bat`；4) 脚本会先自动备份原配置为 `.poe2lab.bak`，再只更新画质/音频/网络参数，**绝不破坏你的快捷键与界面布局**；5) 如果不适应或切换 DX12/Vulkan 后黑屏，直接双击 `一键还原原配置.bat` 秒还原！"},
+                {"title": "功能 3：致命词缀染红 & 实时市价标注数据导出", "detail": "勾选要染红的致命词缀、设置前缀（如 `【致命】`）与实时市价阈值（自动同步本站最新物价）→ 点「一键打包导出全套功能补丁 ZIP」。包内自带 `danger_mod_highlights.json`、`live_price_annotations.json` 与合规使用说明，可导入你的本地文本配置或搭配「流放实验室桌面悬浮版」直接在游戏内浮窗警示。"},
             ],
             "faq": [
                 {"q": "为什么改完 poe2_production_Config.ini 进游戏又变回去了？", "a": "因为修改时游戏客户端还开着！游戏退出时会把内存里的旧配置写回覆盖硬盘文件。请务必先退出游戏，再运行 `安全合并写入配置.bat`。"},

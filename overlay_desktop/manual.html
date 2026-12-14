@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>流放实验室桌面悬浮助手 · 详细使用说明书</title>
+  <style>
+    :root {
+      --bg: #09080B; --panel: #141117; --obs: #0C0A10; --border: #332A23;
+      --gold: #D8A85A; --gold-b: #F3D18E; --cyan: #8EEAE3; --green: #7CE3A1; --red: #FF9EA6;
+      --text: #EFE8DC; --muted: #B4A899;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      font-size: 14px; line-height: 1.7; padding: 28px 18px 48px;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .hero {
+      padding: 24px 26px; border-radius: 14px; border: 1px solid rgba(216,168,90,.48);
+      background: linear-gradient(135deg, rgba(216,168,90,.12), rgba(20,17,23,.98) 55%, rgba(92,199,191,.09));
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; color: var(--gold-b); }
+    h2 { margin: 0 0 10px; font-size: 16.5px; color: var(--gold-b); }
+    .card { padding: 20px 22px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); }
+    .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-right: 6px; border: 1px solid rgba(216,168,90,.45); color: var(--gold-b); }
+    .tag-g { border-color: rgba(101,202,138,.45); color: var(--green); }
+    .tag-c { border-color: rgba(92,199,191,.45); color: var(--cyan); }
+    kbd { padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(216,168,90,.48); background: var(--obs); color: var(--gold-b); font-family: Consolas, monospace; font-size: 12px; font-weight: 700; }
+    code { padding: 1px 6px; border-radius: 4px; background: var(--obs); color: var(--cyan); font-family: Consolas, monospace; font-size: 12.5px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; }
+    th { color: var(--gold-b); background: var(--obs); }
+    .step { display: flex; gap: 12px; margin-bottom: 14px; }
+    .num { width: 26px; height: 26px; border-radius: 50%; background: rgba(216,168,90,.18); border: 1px solid var(--gold); color: var(--gold-b); font-weight: 800; display: grid; place-items: center; flex-shrink: 0; margin-top: 2px; }
+    .warn-box { padding: 12px 14px; border-radius: 8px; background: rgba(214,69,80,.1); border: 1px solid rgba(214,69,80,.42); color: #FFD3D7; font-size: 13px; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div style="margin-bottom:8px">
+        <span class="tag tag-g">100% 合规 · 零内存读取</span>
+        <span class="tag tag-c">国际服 Global + 腾讯国服 CN 二合一</span>
+        <span class="tag">官网直链 poe2lab.cc</span>
+      </div>
+      <h1>流放实验室桌面悬浮助手 · 详细使用说明书</h1>
+      <p class="muted" style="margin:0">集「双区服一键悬浮查价 + 国际服词缀免补丁中文对照 + 1.0 换装算伤对比 + Client.txt 实时刷图计时 + 合规快捷指令/正则 + 1.0 开荒永久奖励清单」于一体的绿色便携桌面伴侣。</p>
+    </header>
+
+    <section class="card">
+      <h2>一、3 分钟快速上手（按顺序完成以下 4 步）</h2>
+      <div class="step">
+        <div class="num">1</div>
+        <div>
+          <strong>完整解压到常规路径</strong><br/>
+          请先将整个压缩包完整解压到固定文件夹（如 <code>D:\PoE2LabOverlay\</code>），切勿在压缩软件预览窗口内直接双击。然后双击运行 <code>PoE2LabOverlay.exe</code>。
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">2</div>
+        <div>
+          <strong>【关键必做】将游戏设为「无边框窗口化」</strong><br/>
+          打开《流放之路 2》→ 选项（Options）→ 图像（Graphics）→ 显示模式改为 <strong>无边框窗口化（Windowed Fullscreen）</strong>。若为「独占全屏」，Windows 会禁止悬浮窗盖在游戏画面上。
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">3</div>
+        <div>
+          <strong>在顶部一键切换「国际服 Global / 腾讯国服 CN」</strong><br/>
+          <ul>
+            <li><strong>国际服玩家</strong>：默认即开箱可用，通货/预兆/精华/符文每 30 分钟自动同步最新实价；悬停英文装备按 <kbd>Ctrl+D</kbd> 自动附带中文词缀对照，不改客户端文件零风险。</li>
+            <li><strong>腾讯国服玩家</strong>：点击顶部「腾讯国服 CN」切换。如需在浮窗内直接拉取腾讯国服官方集市精确挂单价，请按下方第三节 30 秒填入本机 <code>POESESSID</code>（仅存本机硬盘，绝不上传服务器）。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">4</div>
+        <div>
+          <strong>游戏内按热键触发，按 Esc 瞬间回游戏</strong><br/>
+          把鼠标悬停在任意通货、装备或宝石上按 <kbd>Ctrl+D</kbd> 弹出估价卡；看完按 <kbd>Esc</kbd> 或右上角最小化按钮即可秒隐藏并将焦点还给游戏。可点击右上角分栏按钮在「470px 紧凑查价条」和「940px 双栏控制台」之间自由切换。
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>二、全局快捷键速查表</h2>
+      <table>
+        <thead><tr><th style="width:120px">快捷键</th><th>功能</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>Ctrl + D</kbd></td><td>悬停装备一键查价</td><td>自动复制悬停物品，显示双区服市价、整组总价、中文词缀对照与官方 Trade2 在售挂单</td></tr>
+          <tr><td><kbd>Alt + E</kbd></td><td>换装 DPS / EHP 对比</td><td>对比悬停装备对当前构筑的伤害/生存变化（可在设置页绑定 PoB2 构筑码）</td></tr>
+          <tr><td><kbd>Alt + M</kbd></td><td>实时刷图节奏 HUD</td><td>自动监听本机 <code>logs\Client.txt</code>，显示当前图秒表、张/小时效率与交易密语提醒</td></tr>
+          <tr><td><kbd>Alt + C</kbd></td><td>1.0 开荒永久奖励清单</td><td>第一章至第四章 + 间章全部 24 项永久天赋点、100 精魂与永久抗性随身勾打</td></tr>
+          <tr><td><kbd>F5</kbd></td><td>安全单动作指令</td><td>游戏处于前台时自动发送 <code>/hideout</code> 一键回藏身处</td></tr>
+          <tr><td><kbd>F6</kbd></td><td>安全单动作指令</td><td>游戏处于前台时自动发送 <code>/reloaditemfilter</code> 热重载掉落过滤</td></tr>
+          <tr><td><kbd>F9</kbd></td><td>显示 / 隐藏主悬浮窗</td><td>随时呼出或隐藏到右下角系统托盘</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>隐藏并返回游戏</td><td>悬浮窗聚焦时按 Esc 立即隐藏并把鼠标键盘焦点交还给 PoE2</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>三、腾讯国服（流放之路：降临）30 秒配置本机 POESESSID 教程</h2>
+      <p class="muted" style="margin-top:0">因为腾讯国服官方集市（<code>poe.game.qq.com</code>）必须携带登录态 Cookie 才能查询在售挂单，未公开免登录公共行情接口。按以下 5 步即可解锁国服悬浮直连查价：</p>
+      <ol>
+        <li>使用 Chrome / Edge 浏览器打开 <code>https://poe.game.qq.com/trade2</code> 并登录你的 QQ 或微信账号。</li>
+        <li>按键盘 <kbd>F12</kbd> 打开开发者工具，在顶部栏点击 <strong>Application（应用）</strong>（若被折叠可点右上角 <code>&gt;&gt;</code>）。</li>
+        <li>在左侧边栏展开 <strong>Cookies</strong>，点击 <code>https://poe.game.qq.com</code>。</li>
+        <li>找到名称为 <code>POESESSID</code> 的那一行，双击其 <strong>Value（值）</strong> 单元格并按 <kbd>Ctrl+C</kbd> 复制整串 32 位字符。</li>
+        <li>打开桌面悬浮助手 → 切到「双服与热键设置」页 → 粘贴到「腾讯国服 POESESSID」输入框 → 点击「保存全部设置」。</li>
+      </ol>
+      <div class="warn-box">
+        <strong>隐私承诺：</strong>你的 <code>POESESSID</code> 只保存在你本机的 <code>%APPDATA%\PoE2LabOverlay\config.json</code> 文件中，查询国服集市时由你本机直接请求腾讯官方域名 <code>poe.game.qq.com</code>，绝不会上传给流放实验室或任何第三方！
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>四、常见问题与排障（FAQ）</h2>
+      <p><strong>Q1：首次运行弹出 Windows SmartScreen 蓝色拦截框或杀软误报？</strong><br/>
+      <span class="muted">A：本程序为独立编译的绿色单文件 EXE，尚未购买高额商业代码签名证书。点击蓝框中的「更多信息」→「仍要运行」即可；如火绒/360/Defender 拦截，请将解压目录添加至信任区。程序绝不修改客户端或读取游戏内存。</span></p>
+      <p><strong>Q2：按 Ctrl+D 没有弹窗或提示「未捕获到装备文本」？</strong><br/>
+      <span class="muted">A：请核查三点：① 游戏是否已改为「无边框窗口化」；② 鼠标是否正停在装备/通货上；③ 若游戏是通过管理员权限启动（国服 WeGame/部分加速器常会提权），请右键 <code>PoE2LabOverlay.exe</code> → 选择「以管理员身份运行」即可立即恢复热键响应！</span></p>
+      <p><strong>Q3：游戏内刷图计时如何绑定 Client.txt？</strong><br/>
+      <span class="muted">A：切到「实时刷图」页点击「自动识别游戏 Client.txt」，会自动扫描 Steam、国际服独立端与 WeGame 国服目录；若装在自定义路径，点「手动选择 Client.txt」指向游戏目录下的 <code>logs\Client.txt</code> 即可。</span></p>
+      <p><strong>Q4：需要更多 AI 构筑、做装模拟、掉落过滤自定义？</strong><br/>
+      <span class="muted">A：欢迎随时访问官网 <strong>https://poe2lab.cc</strong>，桌面版与网页版数据实时互通！</span></p>
+    </section>
+  </div>
+</body>
+</html>

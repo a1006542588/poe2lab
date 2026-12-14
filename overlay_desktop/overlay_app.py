@@ -1,0 +1,388 @@
+"""流放实验室桌面悬浮助手 · PoE2 Lab Overlay 主入口（国际服 + 腾讯国服二合一）。
+
+架构：
+- PyWebView (原生 Edge WebView2) 无边框置顶高质感暗黑圣殿 HUD
+- 纯 Win32 ctypes 全局热键与原生剪贴板捕获（零内存读取，100% 合规）
+- 后台自动每 30 分钟同步国际服市价 + 本地 Client.txt 实时刷图监听
+- pystray 系统托盘常驻（按 Esc 隐藏并将焦点交还给 PoE2）
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+import urllib.parse
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+from config_store import APP_VERSION, ConfigStore
+from log_watcher import ClientLogWatcher, detect_client_txt_paths
+from trade_client import SAMPLE_ITEMS, TradeClient
+from win_bridge import (
+    HK_CAMPAIGN,
+    HK_COMPARE_GEAR,
+    HK_HIDEOUT,
+    HK_MAP_HUD,
+    HK_PRICE_CHECK,
+    HK_RELOAD_FILTER,
+    HK_TOGGLE_SHOW,
+    HotkeyManager,
+    capture_hovered_item_text,
+    focus_window,
+    get_clipboard_text,
+    is_poe2_foreground,
+    looks_like_poe2_item,
+    send_single_chat_command,
+    set_clipboard_text,
+)
+
+
+def resource_path(rel: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / rel
+
+
+class OverlayBridgeAPI:
+    """暴露给 WebView2 前端 JS (`window.pywebview.api.*`) 的桥接对象。"""
+
+    def __init__(self, app: "PoE2LabOverlayApp"):
+        self.app = app
+
+    def get_boot_state(self) -> dict[str, Any]:
+        return {
+            "version": APP_VERSION,
+            "config": self.app.cfg.get_all(),
+            "market": self.app.trade.get_market_summary(),
+            "maps": self.app.watcher.get_snapshot(),
+            "hotkeys_registered": self.app.hotkeys.registered if self.app.hotkeys else {},
+            "samples": list(SAMPLE_ITEMS.keys()),
+        }
+
+    def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
+        updated = self.app.cfg.update(patch or {})
+        if "hotkeys_enabled" in (patch or {}) and self.app.hotkeys:
+            self.app.hotkeys.set_enabled(bool(updated.get("hotkeys_enabled", True)))
+        if "always_on_top" in (patch or {}) and self.app.window:
+            try:
+                self.app.window.on_top = bool(updated.get("always_on_top", True))
+            except Exception:
+                pass
+        if "client_txt_path" in (patch or {}):
+            self.app.watcher.set_path(str(updated.get("client_txt_path") or ""))
+        return {"ok": True, "config": updated}
+
+    def sync_market(self, force: bool = True) -> dict[str, Any]:
+        return self.app.trade.sync_market(force=bool(force))
+
+    def price_check_text(self, raw_text: str, fetch_live: bool = True) -> dict[str, Any]:
+        return self.app.trade.price_check_item(raw_text, fetch_live_trade=bool(fetch_live))
+
+    def price_check_clipboard(self) -> dict[str, Any]:
+        txt = get_clipboard_text()
+        if not txt.strip():
+            return {"ok": False, "error": "剪贴板当前为空，请先在游戏内对装备按 Ctrl+C，或直接点下方演示样本。"}
+        return self.app.trade.price_check_item(txt, fetch_live_trade=True)
+
+    def price_check_sample(self, key: str) -> dict[str, Any]:
+        raw = SAMPLE_ITEMS.get(key) or SAMPLE_ITEMS["en_bow"]
+        return self.app.trade.price_check_item(raw, fetch_live_trade=False)
+
+    def get_map_snapshot(self) -> dict[str, Any]:
+        return self.app.watcher.get_snapshot()
+
+    def load_demo_map_log(self) -> dict[str, Any]:
+        return self.app.watcher.load_demo()
+
+    def auto_detect_client_txt(self) -> dict[str, Any]:
+        found = detect_client_txt_paths()
+        if found:
+            self.app.cfg.update({"client_txt_path": found[0]})
+            snap = self.app.watcher.set_path(found[0])
+            return {"ok": True, "found": found, "snapshot": snap}
+        return {"ok": False, "found": [], "error": "未在常见盘符自动检测到 PoE2 logs\\Client.txt，请点击「手动选择文件」指定。"}
+
+    def browse_client_txt(self) -> dict[str, Any]:
+        if not self.app.window:
+            return {"ok": False, "error": "窗口未就绪"}
+        try:
+            import webview
+            res = self.app.window.create_file_dialog(
+                webview.OPEN_DIALOG,
+                allow_multiple=False,
+                file_types=("PoE2 Client Log (Client.txt)", "All files (*.*)"),
+            )
+            if res and len(res) > 0:
+                picked = str(res[0])
+                self.app.cfg.update({"client_txt_path": picked})
+                snap = self.app.watcher.set_path(picked)
+                return {"ok": True, "path": picked, "snapshot": snap}
+            return {"ok": False, "cancelled": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def copy_text(self, text: str) -> dict[str, Any]:
+        ok = set_clipboard_text(text or "")
+        return {"ok": ok}
+
+    def send_chat_command(self, cmd: str) -> dict[str, Any]:
+        ok, msg = send_single_chat_command(cmd, target_hwnd=self.app.last_game_hwnd)
+        return {"ok": ok, "message": msg}
+
+    def open_url(self, url: str) -> dict[str, Any]:
+        u = (url or "").strip()
+        if u.startswith(("http://", "https://")):
+            webbrowser.open(u)
+            return {"ok": True}
+        return {"ok": False, "error": "无效链接"}
+
+    def open_in_poe2lab_ai(self, item_text: str) -> dict[str, Any]:
+        set_clipboard_text(item_text or "")
+        base = (self.app.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
+        webbrowser.open(f"{base}/")
+        return {"ok": True, "message": "装备文本已复制到剪贴板，已为你打开流放实验室网页版！"}
+
+    def sync_cn_prices_to_server(self) -> dict[str, Any]:
+        return self.app.trade.sync_cn_prices_to_server()
+
+    def set_window_mode(self, compact: bool) -> dict[str, Any]:
+        self.app.set_compact_mode(bool(compact))
+        return {"ok": True, "compact": bool(compact)}
+
+    def hide_overlay(self) -> dict[str, Any]:
+        self.app.hide_to_game()
+        return {"ok": True}
+
+    def minimize_overlay(self) -> dict[str, Any]:
+        if self.app.window:
+            try:
+                self.app.window.minimize()
+            except Exception:
+                pass
+        return {"ok": True}
+
+    def quit_app(self) -> dict[str, Any]:
+        threading.Thread(target=self.app.shutdown, daemon=True).start()
+        return {"ok": True}
+
+
+class PoE2LabOverlayApp:
+    def __init__(self):
+        self.cfg = ConfigStore()
+        self.trade = TradeClient(self.cfg)
+        self.watcher = ClientLogWatcher()
+        self.hotkeys: HotkeyManager | None = None
+        self.window = None
+        self.tray = None
+        self.is_visible = True
+        self.last_game_hwnd = 0
+        self._stop_evt = threading.Event()
+
+    def _push_js(self, fn_name: str, payload: Any) -> None:
+        if not self.window:
+            return
+        try:
+            data = json.dumps(payload, ensure_ascii=False)
+            self.window.evaluate_js(f"window.PoE2OverlayUI && window.PoE2OverlayUI.{fn_name}({data});")
+        except Exception:
+            pass
+
+    def show_window(self, tab: str = "") -> None:
+        if not self.window:
+            return
+        try:
+            self.window.show()
+            self.window.restore()
+            self.is_visible = True
+            if tab:
+                self._push_js("switchTab", tab)
+        except Exception:
+            pass
+
+    def hide_to_game(self) -> None:
+        if self.window:
+            try:
+                self.window.hide()
+                self.is_visible = False
+            except Exception:
+                pass
+        if self.last_game_hwnd:
+            time.sleep(0.04)
+            focus_window(self.last_game_hwnd)
+
+    def set_compact_mode(self, compact: bool) -> None:
+        self.cfg.update({"compact_mode": compact})
+        if self.window:
+            try:
+                if compact:
+                    self.window.resize(470, 680)
+                else:
+                    self.window.resize(940, 690)
+            except Exception:
+                pass
+
+    def _on_hotkey(self, hk_id: int, fg_hwnd: int) -> None:
+        if is_poe2_foreground() and fg_hwnd:
+            self.last_game_hwnd = fg_hwnd
+
+        if hk_id == HK_TOGGLE_SHOW:
+            if self.is_visible:
+                self.hide_to_game()
+            else:
+                self.show_window()
+            return
+
+        if hk_id == HK_HIDEOUT:
+            send_single_chat_command("/hideout", target_hwnd=self.last_game_hwnd)
+            return
+
+        if hk_id == HK_RELOAD_FILTER:
+            send_single_chat_command("/reloaditemfilter", target_hwnd=self.last_game_hwnd)
+            return
+
+        if hk_id == HK_MAP_HUD:
+            self.show_window("maps")
+            self._push_js("onMapSnapshot", self.watcher.get_snapshot())
+            return
+
+        if hk_id == HK_CAMPAIGN:
+            self.show_window("campaign")
+            return
+
+        if hk_id in (HK_PRICE_CHECK, HK_COMPARE_GEAR):
+            captured = capture_hovered_item_text()
+            self.show_window("price")
+            if not captured or not looks_like_poe2_item(captured):
+                self._push_js(
+                    "onPriceResult",
+                    {
+                        "ok": False,
+                        "error": "未捕获到 PoE2 装备文本。请确认：① 鼠标正悬停在游戏装备上；② 游戏为「无边框窗口化」；③ 若游戏以管理员运行，请右键本助手同样以管理员身份启动。",
+                    },
+                )
+                return
+            self._push_js("onPriceLoading", {"mode": "compare" if hk_id == HK_COMPARE_GEAR else "price"})
+            res = self.trade.price_check_item(captured, fetch_live_trade=True)
+            res["trigger_mode"] = "compare" if hk_id == HK_COMPARE_GEAR else "price"
+            self._push_js("onPriceResult", res)
+
+    def _background_market_loop(self) -> None:
+        # 启动后立即异步同步国际服最新行情，随后每 30 分钟自动刷新
+        while not self._stop_evt.is_set():
+            summary = self.trade.sync_market(force=True)
+            self._push_js("onMarketUpdated", summary)
+            self._stop_evt.wait(30 * 60)
+
+    def _start_tray(self) -> None:
+        try:
+            import pystray
+            from PIL import Image
+
+            logo_p = resource_path("assets/logo.png")
+            if logo_p.exists():
+                img = Image.open(logo_p).convert("RGBA").resize((64, 64))
+            else:
+                img = Image.new("RGBA", (64, 64), (216, 168, 90, 255))
+
+            menu = pystray.Menu(
+                pystray.MenuItem("显示 / 隐藏悬浮窗 (F9)", lambda _i, _m: self.show_window() if not self.is_visible else self.hide_to_game(), default=True),
+                pystray.MenuItem("紧凑查价模式 (470px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(True))),
+                pystray.MenuItem("完整双栏模式 (940px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(False))),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("打开流放实验室网页版", lambda _i, _m: webbrowser.open(self.cfg.get("server_url") or "https://poe2lab.cc")),
+                pystray.MenuItem("退出流放实验室桌面助手", lambda _i, _m: self.shutdown()),
+            )
+            self.tray = pystray.Icon("PoE2LabOverlay", img, "流放实验室 · 桌面悬浮助手 (F9)", menu)
+            threading.Thread(target=self.tray.run, name="PoE2LabTray", daemon=True).start()
+        except Exception:
+            pass
+
+    def shutdown(self) -> None:
+        self._stop_evt.set()
+        if self.hotkeys:
+            self.hotkeys.stop()
+        self.watcher.stop()
+        if self.tray:
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
+        if self.window:
+            try:
+                self.window.destroy()
+            except Exception:
+                pass
+
+    def run(self) -> None:
+        import webview
+
+        # 启动本地日志监听与全局快捷键
+        self.watcher.start(self.cfg.get("client_txt_path") or "")
+        self.hotkeys = HotkeyManager(self._on_hotkey)
+        self.hotkeys.set_enabled(bool(self.cfg.get("hotkeys_enabled", True)))
+        self.hotkeys.start()
+        threading.Thread(target=self._background_market_loop, daemon=True).start()
+        self._start_tray()
+
+        compact = bool(self.cfg.get("compact_mode", False))
+        ui_index = resource_path("ui/index.html")
+        api = OverlayBridgeAPI(self)
+
+        self.window = webview.create_window(
+            title="流放实验室 · 桌面悬浮助手",
+            url=ui_index.as_uri(),
+            js_api=api,
+            width=470 if compact else 940,
+            height=685,
+            min_size=(430, 560),
+            frameless=True,
+            easy_drag=False,
+            on_top=bool(self.cfg.get("always_on_top", True)),
+            background_color="#09080B",
+        )
+
+        webview.start(debug=False)
+        self.shutdown()
+
+
+def run_self_test() -> int:
+    """编译后无头自检：验证配置、EN/CN 剪贴板解析、poe2lab.cc 行情拉取、Client.txt 解析与 UI 资源。"""
+    print(f"[SELF-TEST] PoE2 Lab Overlay v{APP_VERSION}")
+    ui_files = ["ui/index.html", "ui/app.css", "ui/app.js", "assets/logo.png"]
+    for rf in ui_files:
+        p = resource_path(rf)
+        assert p.exists(), f"Missing resource: {p}"
+    print(f"[PASS] All {len(ui_files)} bundled UI/asset resources present")
+
+    cfg = ConfigStore()
+    tc = TradeClient(cfg)
+    mkt = tc.sync_market(force=True)
+    print(f"[PASS] Market sync ok={mkt.get('ok')} items={mkt.get('item_count')} league={mkt.get('league')}")
+
+    # Test EN omen + CN divine + EN rare bow
+    r1 = tc.price_check_item(SAMPLE_ITEMS["en_omen"], fetch_live_trade=False)
+    assert r1["ok"] and r1["parsed"]["stack_size"] == 3 and r1["market_quote"] is not None
+    print(f"[PASS] EN Omen price check: {r1['market_quote']['name_cn']} x3 = {r1['market_quote']['total_divine']}D")
+
+    r2 = tc.price_check_item(SAMPLE_ITEMS["cn_divine"], fetch_live_trade=False)
+    assert r2["ok"] and r2["parsed"]["stack_size"] == 5 and r2["market_quote"] is not None
+    print(f"[PASS] CN Divine price check: {r2['market_quote']['name_cn']} x5 = {r2['market_quote']['total_divine']}D")
+
+    r3 = tc.price_check_item(SAMPLE_ITEMS["en_bow"], fetch_live_trade=False)
+    assert r3["ok"] and len(r3["parsed"]["explicits"]) >= 5
+    print(f"[PASS] EN Rare Bow parsed {len(r3['parsed']['explicits'])} mods + compare_ok={bool(r3.get('compare', {}).get('ok'))}")
+
+    cw = ClientLogWatcher()
+    demo = cw.load_demo()
+    assert demo["run_count"] == 4 and demo["trade_whisper_count"] == 2
+    print(f"[PASS] Client.txt parser: runs={demo['run_count']} whispers={demo['trade_whisper_count']} avg={demo['avg_sec']}s")
+    print("[SELF-TEST OK]")
+    return 0
+
+
+if __name__ == "__main__":
+    if "--self-test" in sys.argv:
+        sys.exit(run_self_test())
+    PoE2LabOverlayApp().run()

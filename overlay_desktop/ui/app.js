@@ -1,0 +1,1045 @@
+/* ==========================================================================
+   流放实验室桌面悬浮助手 · 前端交互控制器 (window.PoE2OverlayUI)
+   ========================================================================== */
+
+(function () {
+  const TABS = ["price", "maps", "macros", "campaign", "settings", "manual"];
+
+  const REGEX_PRESETS = [
+    { id: "no_regen", kind: "avoid", label: "无法回复生命/魔力", cn: "无法回复", en: "cannot reg" },
+    { id: "minus_max", kind: "avoid", label: "降低玩家最大抗性", cn: "最大抗性", en: "maximum player res" },
+    { id: "elem_pen", kind: "avoid", label: "怪物元素抗性穿透", cn: "穿透", en: "penetrates" },
+    { id: "less_rec", kind: "avoid", label: "降低生命/护盾恢复", cn: "恢复速度", en: "less recovery" },
+    { id: "extra_crit", kind: "avoid", label: "怪物暴击与爆伤加成", cn: "暴击", en: "critical" },
+    { id: "temporal", kind: "avoid", label: "时空锁链诅咒", cn: "时空锁链", en: "temporal chains" },
+    { id: "ele_weak", kind: "avoid", label: "元素要害诅咒", cn: "元素要害", en: "elemental weakness" },
+    { id: "burning_g", kind: "avoid", label: "燃烧/冰缓地面", cn: "地面", en: "patches of" },
+    { id: "want_quant", kind: "want", label: "高物品数量 / 稀有度", cn: "稀有度|数量", en: "rarity|quantity" },
+    { id: "want_pack", kind: "want", label: "高怪物群规模 / 稀有怪", cn: "怪物群|稀有怪物", en: "pack size|rare monsters" },
+    { id: "want_breach", kind: "want", label: "含裂隙 / 仪式 / 迷雾", cn: "裂隙|仪式|迷雾", en: "breach|ritual|delirium" },
+    { id: "want_waystone", kind: "want", label: "高引路石掉落几率", cn: "引路石", en: "waystone" },
+  ];
+
+  const CAMPAIGN_10 = [
+    { id: "a1_beira", act: "第一章", zone: "清风原野", boss: "腐烂群落的贝拉", reward: "永久 +10% 冰霜抗性", pts: 0, spirit: 0 },
+    { id: "a1_crowbell", act: "第一章", zone: "猎场", boss: "鸦铃", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "a1_mistking", act: "第一章", zone: "弗雷索恩", boss: "迷雾之王", reward: "永久 +30 精魂", pts: 0, spirit: 30 },
+    { id: "a1_candlemass", act: "第一章", zone: "奥格姆庄园", boss: "活体仪祭烛台", reward: "永久 +20 最大生命", pts: 0, spirit: 0 },
+    { id: "a1_una", act: "第一章", zone: "奥格姆农田", boss: "尤娜的鲁特琴", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "a2_kabala", act: "第二章", zone: "凯斯", boss: "纠缠之蛇卡巴拉", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "a2_relic", act: "第二章", zone: "泰坦石谷", boss: "双圣物祭坛", reward: "永久护符充能 / 魔力药剂二选一", pts: 0, spirit: 0 },
+    { id: "a2_sisters", act: "第二章", zone: "戴斯哈尖塔", boss: "加鲁坎姐妹神殿", reward: "永久 +10% 闪电抗性", pts: 0, spirit: 0 },
+    { id: "a2_letter", act: "第二章", zone: "戴斯哈", boss: "终末之书 (遗落的信)", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "a2_trial", act: "第二章", zone: "丝克玛试炼 1 层", boss: "巴尔巴拉试炼币", reward: "第 1 次升华 (+2 升华点)", pts: 0, spirit: 0 },
+    { id: "a3_mighty", act: "第三章", zone: "丛林遗迹", boss: "巨拳银背猩猩", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "a3_ignagduk", act: "第三章", zone: "阿扎克泥沼", boss: "泥沼女巫伊格纳杜克", reward: "永久 +30 精魂", pts: 0, spirit: 30 },
+    { id: "a3_venom", act: "第三章", zone: "毒液地穴", boss: "塞尔维的毒液药剂", reward: "永久三选一 (晕眩/异常/回魔)", pts: 0, spirit: 0 },
+    { id: "a3_blackjaw", act: "第三章", zone: "吉卡尼机械所", boss: "残存者黑颚", reward: "永久 +10% 火焰抗性", pts: 0, spirit: 0 },
+    { id: "a3_chaos", act: "第三章", zone: "混沌试炼 4 轮", boss: "奇美拉最后通牒", reward: "第 2 次升华 (+2 升华点)", pts: 0, spirit: 0 },
+    { id: "a3_heart", act: "第三章", zone: "阿戈拉特", boss: "献祭之心祭坛", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "a4_isle1", act: "第四章", zone: "卡鲁群岛 · 鲸骨岛", boss: "群岛支线首领", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "a4_isle2", act: "第四章", zone: "卡鲁群岛 · 元素祭坛", boss: "群岛抗性纹身试炼", reward: "永久元素/混沌抗性纹身", pts: 0, spirit: 0 },
+    { id: "a4_main", act: "第四章", zone: "卡鲁群岛 · 终章前要塞", boss: "主线高阶守卫", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "int_spirit40", act: "间章 / 终局前", zone: "间章三部曲", boss: "间章隐藏灵体首领", reward: "永久 +40 精魂 (满 100 基础)", pts: 0, spirit: 40 },
+    { id: "int_sk1", act: "间章 / 终局前", zone: "间章一 · 支线首领", boss: "间章技能书 1", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "int_sk2", act: "间章 / 终局前", zone: "间章二 · 支线首领", boss: "间章技能书 2", reward: "永久 +2 天赋技能点", pts: 2, spirit: 0 },
+    { id: "int_sk3", act: "间章 / 终局前", zone: "间章三 · 支线首领", boss: "间章技能书 3 & 4", reward: "永久 +4 天赋技能点", pts: 4, spirit: 0 },
+    { id: "end_asc", act: "终局准备", zone: "丝克玛 3–4 层 / 混沌 10 轮", boss: "巅峰试炼首领", reward: "第 3 & 第 4 次升华 (满 8 点)", pts: 0, spirit: 0 },
+  ];
+
+  const STATE = {
+    activeTab: "price",
+    config: {
+      realm: "global",
+      global_league: "Standard",
+      cn_league: "瓦尔克拉斯征服者",
+      cn_de_rate: 180,
+      cn_mult: 1.0,
+      hotkeys_enabled: true,
+      always_on_top: true,
+      compact_mode: false,
+      campaign_active_char: "1.0 主号",
+      campaign_chars: { "1.0 主号": {} },
+    },
+    market: {
+      league: "Standard",
+      league_cn: "标准永恒",
+      updated_at: "演示预览",
+      rates: { divine_to_exalted: 158, divine_to_chaos: 62 },
+      item_count: 415,
+      auto_refresh: { interval_min: 30 },
+      cn_live: { available: false, item_count: 0 },
+      top_items: [
+        { name_cn: "神圣石", name_en: "Divine Orb", category: "通货", divine: 1.0, chaos: 62.0, exalted: 158.0, change_7d_pct: 2.1 },
+        { name_cn: "消减预兆", name_en: "Omen of Whittling", category: "预兆/仪式", divine: 3.45, chaos: 213.9, exalted: 545.1, change_7d_pct: 8.6 },
+        { name_cn: "左旋消抹预兆", name_en: "Omen of Sinistral Erasure", category: "预兆/仪式", divine: 2.15, chaos: 133.3, exalted: 339.7, change_7d_pct: -3.2 },
+        { name_cn: "完美工匠石(技能孔)", name_en: "Perfect Jeweller's Orb", category: "通货", divine: 1.85, chaos: 114.7, exalted: 292.3, change_7d_pct: 5.4 },
+        { name_cn: "破裂宝珠", name_en: "Fracturing Orb", category: "通货", divine: 0.92, chaos: 57.0, exalted: 145.4, change_7d_pct: 1.8 },
+        { name_cn: "光明预兆", name_en: "Omen of Light", category: "预兆/仪式", divine: 1.48, chaos: 91.8, exalted: 233.8, change_7d_pct: 4.5 },
+        { name_cn: "远古颚骨", name_en: "Ancient Jawbone", category: "亵渎骨头", divine: 0.42, chaos: 26.0, exalted: 66.4, change_7d_pct: -1.4 },
+      ],
+    },
+    maps: null,
+    lastPriceRes: null,
+    regexLang: "cn",
+    regexSelected: new Set(["no_regen", "minus_max"]),
+    campFilter: "all",
+  };
+
+  function hasBridge() {
+    return Boolean(window.pywebview && window.pywebview.api);
+  }
+
+  async function apiCall(method, ...args) {
+    if (hasBridge() && typeof window.pywebview.api[method] === "function") {
+      return await window.pywebview.api[method](...args);
+    }
+    return null;
+  }
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtDur(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  /* ==================== Accessible Tabs (Modern Web Guidance) ==================== */
+  function initTabs() {
+    const tablist = document.getElementById("main-tablist");
+    if (!tablist) return;
+    const buttons = Array.from(tablist.querySelectorAll('[role="tab"]'));
+    buttons.forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+      btn.addEventListener("keydown", (e) => {
+        const idx = buttons.indexOf(btn);
+        let next = -1;
+        if (e.key === "ArrowRight") next = (idx + 1) % buttons.length;
+        else if (e.key === "ArrowLeft") next = (idx - 1 + buttons.length) % buttons.length;
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = buttons.length - 1;
+        if (next >= 0) {
+          e.preventDefault();
+          buttons[next].focus();
+          switchTab(buttons[next].dataset.tab);
+        }
+      });
+    });
+
+    // Esc hides overlay cleanly back to PoE2 unless typing inside an input
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const tag = (document.activeElement?.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") {
+          document.activeElement.blur();
+          return;
+        }
+        hideToGame();
+      }
+    });
+  }
+
+  function switchTab(tab) {
+    const t = TABS.includes(tab) ? tab : "price";
+    STATE.activeTab = t;
+    TABS.forEach((k) => {
+      const btn = document.getElementById("tab-" + k);
+      const panel = document.getElementById("panel-" + k);
+      const isCur = k === t;
+      if (btn) {
+        btn.setAttribute("aria-selected", isCur ? "true" : "false");
+        btn.setAttribute("tabindex", isCur ? "0" : "-1");
+      }
+      if (panel) panel.classList.toggle("active", isCur);
+    });
+    if (t === "maps") refreshMaps();
+  }
+
+  /* ==================== Realm & Telemetry ==================== */
+  function renderRealmAndTelemetry() {
+    const isCn = STATE.config.realm === "cn";
+    const btnG = document.getElementById("btn-realm-global");
+    const btnC = document.getElementById("btn-realm-cn");
+    if (btnG) btnG.className = "realm-btn" + (!isCn ? " active-global" : "");
+    if (btnC) btnC.className = "realm-btn" + (isCn ? " active-cn" : "");
+
+    const btnPin = document.getElementById("btn-pin");
+    if (btnPin) btnPin.classList.toggle("active", Boolean(STATE.config.always_on_top));
+    const btnCmp = document.getElementById("btn-compact");
+    if (btnCmp) btnCmp.classList.toggle("active", Boolean(STATE.config.compact_mode));
+
+    const m = STATE.market || {};
+    const rt = m.rates || {};
+    const d2e = isCn ? Number(STATE.config.cn_de_rate || rt.divine_to_exalted || 180) : Number(rt.divine_to_exalted || 150);
+    const d2c = Number(rt.divine_to_chaos || 60);
+
+    const telRealm = document.getElementById("tel-realm-text");
+    const telRate = document.getElementById("tel-rate");
+    const telTime = document.getElementById("tel-sync-time");
+    const telDot = document.getElementById("tel-dot");
+    if (telRealm) {
+      if (isCn) {
+        const hasCookie = Boolean((STATE.config.cn_poesessid || "").trim());
+        telRealm.textContent = hasCookie
+          ? `腾讯国服 · POESESSID 本机直连已就绪 (${STATE.config.cn_league || "国服"})`
+          : `腾讯国服 · 折算模式（设置填 POESESSID 可直连实盘）`;
+        if (telDot) telDot.className = "status-dot" + (hasCookie ? "" : " warn");
+      } else {
+        const mins = Number((m.auto_refresh || {}).interval_min || 30);
+        telRealm.textContent = `国际服 (${m.league_cn || m.league || "Standard"}) · 每 ${mins} 分钟自动同步`;
+        if (telDot) telDot.className = "status-dot";
+      }
+    }
+    if (telRate) telRate.textContent = `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C`;
+    if (telTime) telTime.textContent = `同步：${m.updated_at || "—"}`;
+
+    const convTag = document.getElementById("conv-realm-tag");
+    if (convTag) convTag.textContent = isCn ? `国服校准 1D=${d2e}E` : `国际服实时 1D=${d2e.toFixed(0)}E`;
+    renderTopMarket();
+    updateConverter();
+  }
+
+  async function setRealm(realm) {
+    STATE.config.realm = realm === "cn" ? "cn" : "global";
+    STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
+    await apiCall("update_config", { realm: STATE.config.realm });
+    renderRealmAndTelemetry();
+    renderRegexBuilder();
+    toast(STATE.config.realm === "cn" ? "已切换至：腾讯国服 CN" : "已切换至：国际服 Global");
+  }
+
+  async function toggleCompact() {
+    const next = !STATE.config.compact_mode;
+    STATE.config.compact_mode = next;
+    await apiCall("set_window_mode", next);
+    renderRealmAndTelemetry();
+    toast(next ? "已切换：紧凑悬浮查价模式 (470px)" : "已切换：完整双栏控制台模式 (940px)");
+  }
+
+  async function togglePin() {
+    const next = !STATE.config.always_on_top;
+    STATE.config.always_on_top = next;
+    await apiCall("update_config", { always_on_top: next });
+    renderRealmAndTelemetry();
+    toast(next ? "窗口置顶已开启（覆盖在无边框游戏上方）" : "窗口置顶已关闭");
+  }
+
+  async function hideToGame() {
+    await apiCall("hide_overlay");
+  }
+
+  async function quitApp() {
+    await apiCall("quit_app");
+  }
+
+  async function syncMarketNow() {
+    const btn = document.getElementById("btn-sync-now");
+    if (btn) { btn.disabled = true; btn.textContent = "同步中…"; }
+    try {
+      const res = await apiCall("sync_market", true);
+      if (res && res.item_count) {
+        STATE.market = res;
+        renderRealmAndTelemetry();
+        toast(`行情已更新：${res.item_count} 项 (${res.league_cn || res.league})`);
+      } else {
+        toast("预览模式：已显示最新缓存行情");
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "刷新行情"; }
+    }
+  }
+
+  /* ==================== Price Check & Compare ==================== */
+  function renderPriceEmpty() {
+    const root = document.getElementById("price-result-root");
+    const trRoot = document.getElementById("trade-listings-root");
+    if (root) {
+      root.innerHTML = `
+        <div class="card" style="padding:20px;text-align:center">
+          <div style="font-size:14.5px;font-weight:700;color:var(--gold-bright);margin-bottom:6px">准备就绪 · 等待游戏内 Ctrl+D 捕获</div>
+          <p class="muted" style="margin:0 0 12px;font-size:12.5px;line-height:1.7">
+            切回《流放之路 2》（无边框窗口化），把鼠标移到任意通货、预兆、暗金或稀有装备上按下 <kbd>Ctrl+D</kbd>，这里将瞬间呈现实时市价、词缀中文翻译与换装评估。<br/>
+            现在也可以直接点击上方「快速体验样本」立即预览效果。
+          </p>
+        </div>`;
+    }
+    if (trRoot) {
+      trRoot.innerHTML = `
+        <div class="card">
+          <div class="card-title"><span>官方 Trade2 在售挂单</span><span class="pill">等待查价</span></div>
+          <div class="muted" style="font-size:12px">触发查价后，将自动展示国际服 / 腾讯国服官方集市最低价、中位价与实时在线挂单，并支持一键跳转浏览器细筛。</div>
+        </div>`;
+    }
+  }
+
+  function onPriceLoading(info) {
+    const root = document.getElementById("price-result-root");
+    if (root) {
+      root.innerHTML = `
+        <div class="card card-gold" style="padding:20px;text-align:center">
+          <div style="font-weight:700;color:var(--gold-bright)">正在解析装备并拉取实时行情与 1.0 算伤评估…</div>
+          <div class="dim" style="font-size:12px;margin-top:4px">${info?.mode === "compare" ? "Alt+E 换装对比模式" : "Ctrl+D 极速估价模式"}</div>
+        </div>`;
+    }
+  }
+
+  function rarityClass(r) {
+    if (r === "传奇") return "rarity-unique";
+    if (r === "通货") return "rarity-currency";
+    if (r === "魔法") return "rarity-magic";
+    if (r === "宝石") return "rarity-gem";
+    return "rarity-rare";
+  }
+
+  function onPriceResult(res) {
+    STATE.lastPriceRes = res;
+    const root = document.getElementById("price-result-root");
+    const trRoot = document.getElementById("trade-listings-root");
+    if (!root) return;
+
+    if (!res || !res.ok) {
+      root.innerHTML = `
+        <div class="card" style="border-color:rgba(214,69,80,.55)">
+          <div style="font-weight:700;color:var(--crimson-bright);margin-bottom:4px">未完成查价</div>
+          <div class="muted" style="font-size:12.5px;line-height:1.65">${esc(res?.error || "未知错误")}</div>
+        </div>`;
+      return;
+    }
+
+    const p = res.parsed || {};
+    const mq = res.market_quote;
+    const cmp = res.compare || {};
+    const tr = res.trade || {};
+    const rCls = rarityClass(p.rarity);
+
+    let priceBlock = "";
+    if (mq) {
+      const ch = Number(mq.change_7d_pct || 0);
+      const chColor = ch >= 0 ? "var(--emerald)" : "var(--crimson-bright)";
+      priceBlock = `
+        <div class="price-hero-grid">
+          <div class="price-cell">
+            <div class="price-cell-label">单价（神圣石）</div>
+            <div class="price-cell-val mono">${Number(mq.unit_divine).toFixed(mq.unit_divine >= 1 ? 2 : 3)} D</div>
+          </div>
+          <div class="price-cell">
+            <div class="price-cell-label">单价（崇高 / 混沌）</div>
+            <div class="price-cell-val mono" style="font-size:15px;color:var(--cyan-bright)">${Number(mq.unit_exalted).toFixed(1)} E <span class="dim" style="font-size:11.5px">/ ${Number(mq.unit_chaos).toFixed(1)} C</span></div>
+          </div>
+          <div class="price-cell">
+            <div class="price-cell-label">${mq.stack_size > 1 ? `整组 ×${mq.stack_size} 总价` : "7 日涨跌趋势"}</div>
+            <div class="price-cell-val mono" style="font-size:15px;color:${mq.stack_size > 1 ? "var(--gold-bright)" : chColor}">
+              ${mq.stack_size > 1 ? `${Number(mq.total_divine).toFixed(2)} D (${Number(mq.total_exalted).toFixed(0)}E)` : `${ch >= 0 ? "+" : ""}${ch.toFixed(1)}%`}
+            </div>
+          </div>
+        </div>
+        <div style="padding:7px 12px;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px">
+          <span class="pill pill-gold">${esc(mq.source_tag)}</span>
+          <span class="muted">${esc(mq.name_cn)} (${esc(mq.name_en)})</span>
+        </div>`;
+    } else if (tr.summary && tr.summary.median_ex) {
+      priceBlock = `
+        <div class="price-hero-grid">
+          <div class="price-cell">
+            <div class="price-cell-label">官方集市最低挂单</div>
+            <div class="price-cell-val mono">${tr.summary.min_div} D <span class="dim" style="font-size:12px">(${tr.summary.min_ex}E)</span></div>
+          </div>
+          <div class="price-cell">
+            <div class="price-cell-label">前 10 在售中位价</div>
+            <div class="price-cell-val mono" style="color:var(--cyan-bright)">${tr.summary.median_div} D <span class="dim" style="font-size:12px">(${tr.summary.median_ex}E)</span></div>
+          </div>
+          <div class="price-cell">
+            <div class="price-cell-label">当前在线挂单数</div>
+            <div class="price-cell-val mono" style="font-size:16px">${tr.total || 0} 件</div>
+          </div>
+        </div>`;
+    }
+
+    // PoB2 换装对比结果块
+    let cmpBlock = "";
+    if (cmp && cmp.ok) {
+      const d = cmp.delta || {};
+      const dpsPct = Number(cmp.dps_delta_pct ?? d.dps_pct ?? 0);
+      const ehpPct = Number(cmp.ehp_delta_pct ?? d.ehp_pct ?? 0);
+      const lifeDiff = Number(d.life_diff ?? 0);
+      const esDiff = Number(d.es_diff ?? 0);
+      const resSum = Number(d.fire_res_diff ?? 0) + Number(d.cold_res_diff ?? 0) + Number(d.lightning_res_diff ?? 0);
+      const score = cmp.verdict || cmp.summary || cmp.tier_summary || "";
+      const slotLbl = cmp.slot || cmp.item?.slot || "";
+      cmpBlock = `
+        <div style="padding:9px 12px;border-bottom:1px solid var(--border-subtle);background:rgba(92,199,191,.06)">
+          <div class="row-between" style="margin-bottom:5px">
+            <strong style="font-size:12px;color:var(--cyan-bright)">1.0 换装提升评估${slotLbl ? ` · ${esc(slotLbl)}` : ""}</strong>
+            <span class="mono" style="font-size:12px">
+              DPS <strong style="color:${dpsPct >= 0 ? "var(--emerald)" : "var(--crimson-bright)"}">${dpsPct >= 0 ? "+" : ""}${dpsPct.toFixed(1)}%</strong>
+              &nbsp;·&nbsp;
+              EHP <strong style="color:${ehpPct >= 0 ? "var(--emerald)" : "var(--crimson-bright)"}">${ehpPct >= 0 ? "+" : ""}${ehpPct.toFixed(1)}%</strong>
+              ${lifeDiff ? ` · 生命 ${lifeDiff > 0 ? "+" : ""}${Math.round(lifeDiff)}` : ""}
+              ${esDiff ? ` · 护盾 ${esDiff > 0 ? "+" : ""}${Math.round(esDiff)}` : ""}
+              ${resSum ? ` · 元素抗 ${resSum > 0 ? "+" : ""}${Math.round(resSum)}%` : ""}
+            </span>
+          </div>
+          ${score ? `<div class="muted" style="font-size:12px">${esc(score)}</div>` : ""}
+        </div>`;
+    }
+
+    const impHtml = (p.implicits || []).map((m) => `
+      <div class="mod-row implicit">
+        <div class="mod-zh">${esc(m.zh)}</div>
+        ${m.zh !== m.raw ? `<div class="mod-en-sub mono">${esc(m.raw)}</div>` : ""}
+      </div>`).join("");
+
+    const expHtml = (p.explicits || []).map((m) => `
+      <div class="mod-row ${m.kind === "fractured" ? "fractured" : ""}">
+        <div class="mod-zh">${esc(m.zh)}</div>
+        ${m.zh !== m.raw ? `<div class="mod-en-sub mono">${esc(m.raw)}</div>` : ""}
+      </div>`).join("");
+
+    const portalUrl = tr.portal_url || (STATE.config.realm === "cn"
+      ? "https://poe.game.qq.com/trade2/search/poe2/"
+      : "https://www.pathofexile.com/trade2/search/poe2/");
+
+    root.innerHTML = `
+      <div class="item-plate ${rCls}">
+        <div class="item-plate-head">
+          <div class="item-name">${esc(p.name || p.base_type || "未知物品")}</div>
+          ${p.base_type && p.base_type !== p.name ? `<div class="item-base">${esc(p.base_type)}</div>` : ""}
+          <div class="row" style="justify-content:center;gap:6px;margin-top:6px">
+            <span class="pill">${esc(p.rarity || "稀有")}</span>
+            ${p.ilvl ? `<span class="pill pill-gold mono">物等 iLvl ${p.ilvl}</span>` : ""}
+            ${p.stack_size > 1 ? `<span class="pill pill-cyan mono">堆叠 ×${p.stack_size}</span>` : ""}
+            ${p.corrupted ? `<span class="pill pill-crimson">已腐化</span>` : ""}
+          </div>
+        </div>
+        ${priceBlock}
+        ${cmpBlock}
+        ${(impHtml || expHtml) ? `<div class="mod-list">${impHtml}${expHtml}</div>` : ""}
+        <div style="padding:9px 12px;border-top:1px solid var(--border-subtle);display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center">
+          <div class="row" style="gap:6px">
+            <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.openUrl('${esc(portalUrl)}')">在官方集市查看 ↗</button>
+            <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.sendCurrentToWebAI()">发往流放实验室 AI 问做装 ↗</button>
+          </div>
+          <span class="dim mono" style="font-size:11px">查价时间 ${esc(res.checked_at || "")}</span>
+        </div>
+      </div>`;
+
+    // Render right-hand Trade2 live listings card
+    if (trRoot) {
+      const list = tr.listings || [];
+      if (list.length) {
+        trRoot.innerHTML = `
+          <div class="card card-cyan">
+            <div class="card-title">
+              <span>官方集市实时在售前 ${list.length} 条 (${esc(tr.league || "")})</span>
+              <span class="pill pill-emerald mono">共 ${tr.total || list.length} 件</span>
+            </div>
+            <table class="data-table">
+              <thead><tr><th>标价</th><th>折合崇高</th><th>卖家</th><th>上架时间</th></tr></thead>
+              <tbody>
+                ${list.map((l) => `
+                  <tr>
+                    <td class="mono" style="color:var(--gold-bright);font-weight:700">${l.amount} ${esc(l.currency)}</td>
+                    <td class="mono">${l.exalted_eq} E</td>
+                    <td class="muted">${esc(l.account || "—")}</td>
+                    <td class="dim mono">${esc(l.indexed || "")}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>`;
+      } else {
+        trRoot.innerHTML = `
+          <div class="card">
+            <div class="card-title">
+              <span>官方集市直连状态</span>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openUrl('${esc(portalUrl)}')">打开网页集市 ↗</button>
+            </div>
+            <div class="muted" style="font-size:12px;line-height:1.65">${esc(tr.error || tr.message || "点击右上角按钮可在浏览器打开官方集市细筛词缀。")}</div>
+            ${tr.needs_cookie ? `<div style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.switchTab('settings')">去设置填入本机国服 POESESSID →</button></div>` : ""}
+          </div>`;
+      }
+    }
+  }
+
+  async function checkClipboard() {
+    onPriceLoading({ mode: "price" });
+    const res = await apiCall("price_check_clipboard");
+    if (res) { onPriceResult(res); return; }
+    runSample("en_bow");
+  }
+
+  async function checkManualText() {
+    const raw = (document.getElementById("manual-item-input")?.value || "").trim();
+    if (!raw) { toast("请先粘贴装备文本"); return; }
+    onPriceLoading({ mode: "price" });
+    const res = await apiCall("price_check_text", raw, true);
+    if (res) { onPriceResult(res); return; }
+    toast("预览模式：请直接点击快速样本体验");
+  }
+
+  async function runSample(key) {
+    onPriceLoading({ mode: "price" });
+    const res = await apiCall("price_check_sample", key);
+    if (res) { onPriceResult(res); return; }
+    // Standalone Playwright/browser preview mock
+    const mockMap = {
+      en_omen: {
+        ok: true, checked_at: "19:42:10",
+        parsed: { name: "Omen of Whittling", base_type: "Omen of Whittling", rarity: "通货", stack_size: 3, implicits: [], explicits: [] },
+        market_quote: { name_cn: "消减预兆", name_en: "Omen of Whittling", source_tag: "国际服 · 30分钟实时同步", unit_divine: 3.45, unit_chaos: 213.9, unit_exalted: 545.1, stack_size: 3, total_divine: 10.35, total_exalted: 1635.3, change_7d_pct: 8.6 },
+        trade: { queried: false, league: "Standard", portal_url: "https://www.pathofexile.com/trade2/search/poe2/Standard", message: "已直接命中每 30 分钟自动同步的国际服实时批量行情。", listings: [] },
+      },
+      en_bow: {
+        ok: true, checked_at: "19:42:18",
+        parsed: {
+          name: "Storm Bite", base_type: "Dualstring Bow", rarity: "稀有", ilvl: 82, stack_size: 1,
+          implicits: [{ raw: "Bow Attacks fire an additional Arrow (implicit)", zh: "弓类攻击额外发射箭矢（基底）", kind: "implicit" }],
+          explicits: [
+            { raw: "142% increased Physical Damage", zh: "142% 提高物理伤害", kind: "explicit" },
+            { raw: "Adds 24 to 48 Physical Damage", zh: "附加 24 to 48 物理伤害", kind: "explicit" },
+            { raw: "Adds 12 to 186 Lightning Damage", zh: "附加 12 to 186 闪电伤害", kind: "explicit" },
+            { raw: "+4 to Level of all Projectile Skills", zh: "+4 所有投射物技能等级", kind: "explicit" },
+            { raw: "+1.45% to Critical Hit Chance", zh: "+1.45% 基础暴击率", kind: "explicit" },
+            { raw: "22% increased Attack Speed", zh: "22% 提高攻击速度", kind: "explicit" },
+          ],
+        },
+        compare: { ok: true, dps_delta_pct: 18.4, ehp_delta_pct: 0.0, verdict: "高阶 T1/T2 物理+闪电双弦底材，+4 投射物与高暴击率词缀齐备，适合终局攻坚。" },
+        trade: {
+          queried: true, total: 42, league: "Standard", portal_url: "https://www.pathofexile.com/trade2/search/poe2/Standard",
+          summary: { min_div: 12.0, min_ex: 1896, median_div: 16.5, median_ex: 2607 },
+          listings: [
+            { amount: 12, currency: "divine", exalted_eq: 1896, account: "WraeclastForge", indexed: "2026-12-14 19:15" },
+            { amount: 15, currency: "divine", exalted_eq: 2370, account: "BowMaster_TW", indexed: "2026-12-14 18:40" },
+            { amount: 18, currency: "divine", exalted_eq: 2844, account: "ExileCraft88", indexed: "2026-12-14 17:55" },
+          ],
+        },
+      },
+    };
+    onPriceResult(mockMap[key] || mockMap.en_bow);
+  }
+
+  function renderTopMarket() {
+    const box = document.getElementById("quick-mkt-list");
+    if (!box) return;
+    const q = (document.getElementById("quick-mkt-q")?.value || "").trim().toLowerCase();
+    const isCn = STATE.config.realm === "cn";
+    const cnDe = Number(STATE.config.cn_de_rate || 180);
+    const cnMult = Number(STATE.config.cn_mult || 1.0);
+    const items = (STATE.market?.top_items || []).filter((it) => {
+      if (!q) return true;
+      return `${it.name_cn || ""} ${it.name_en || ""} ${it.category || ""}`.toLowerCase().includes(q);
+    }).slice(0, 20);
+
+    if (!items.length) {
+      box.innerHTML = `<div class="dim" style="padding:10px;text-align:center">暂无匹配通货</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>名称</th><th>神圣价</th><th>崇高价</th><th>7日</th></tr></thead>
+        <tbody>
+          ${items.map((it) => {
+            const d = Number(it.divine || 0) * (isCn ? cnMult : 1.0);
+            const e = isCn ? d * cnDe : Number(it.exalted || 0);
+            const ch = Number(it.change_7d_pct || 0);
+            return `
+              <tr>
+                <td><strong>${esc(it.name_cn || it.name_en)}</strong></td>
+                <td class="mono" style="color:var(--gold-bright)">${d.toFixed(d >= 1 ? 2 : 3)} D</td>
+                <td class="mono">${e.toFixed(1)} E</td>
+                <td class="mono" style="color:${ch >= 0 ? "var(--emerald)" : "var(--crimson-bright)"}">${ch >= 0 ? "+" : ""}${ch.toFixed(0)}%</td>
+              </tr>`;
+          }).join("")}
+        </tbody>
+      </table>`;
+  }
+
+  async function sendCurrentToWebAI() {
+    const raw = STATE.lastPriceRes?.parsed?.raw_text || "";
+    const res = await apiCall("open_in_poe2lab_ai", raw);
+    toast(res?.message || "已复制装备并打开流放实验室网页版");
+  }
+
+  /* ==================== Live Client.txt Map HUD ==================== */
+  function renderMaps(snap) {
+    if (!snap) return;
+    STATE.maps = snap;
+    const pill = document.getElementById("map-watch-pill");
+    const zoneEl = document.getElementById("map-zone-name");
+    const pathEl = document.getElementById("map-path-disp");
+    const swEl = document.getElementById("map-stopwatch");
+
+    if (pill) {
+      pill.textContent = snap.watching ? "实时监听中" : (snap.demo ? "演示模式" : "等待配置日志");
+      pill.className = "pill " + (snap.watching ? "pill-emerald" : "pill-cyan");
+    }
+    if (zoneEl) zoneEl.textContent = snap.active_run ? `正在刷图：${snap.active_run.zone}` : (snap.current_zone || "等待进入区域");
+    if (pathEl) pathEl.textContent = `日志路径：${snap.path || "未定位（点击自动识别或手动选择 Client.txt）"}`;
+    if (swEl) swEl.textContent = snap.active_run ? fmtDur(snap.active_run.elapsed_sec) : "00:00";
+
+    const elRuns = document.getElementById("kpi-runs");
+    const elAvg = document.getElementById("kpi-avg");
+    const elMph = document.getElementById("kpi-mph");
+    const elHide = document.getElementById("kpi-hide");
+    if (elRuns) elRuns.textContent = String(snap.run_count || 0);
+    if (elAvg) elAvg.textContent = fmtDur(snap.avg_sec || 0);
+    if (elMph) elMph.textContent = `${Number(snap.maps_per_hour || 0).toFixed(1)} 张/时`;
+    if (elHide) elHide.textContent = `${snap.hideout_pct || 0}% / ${snap.total_deaths || 0}死`;
+
+    const runs = snap.recent_runs || [];
+    const barsEl = document.getElementById("map-pace-bars");
+    if (barsEl) {
+      if (!runs.length) {
+        barsEl.innerHTML = `<div class="dim" style="font-size:12px">尚无完整异界刷图记录，点击上方「载入演示日志预览」可先体验。</div>`;
+      } else {
+        const subset = runs.slice(0, 20).reverse();
+        const maxSec = Math.max(60, ...subset.map((r) => r.duration_sec || 60));
+        const avg = snap.avg_sec || 180;
+        barsEl.innerHTML = subset.map((r) => {
+          const h = Math.max(12, Math.round(((r.duration_sec || 30) / maxSec) * 64));
+          const cls = r.deaths > 0 ? "death" : (r.duration_sec > avg ? "slow" : "");
+          return `<div class="pace-bar ${cls}" style="height:${h}px" title="${esc(r.zone)} · ${fmtDur(r.duration_sec)}"></div>`;
+        }).join("");
+      }
+    }
+
+    const tbody = document.getElementById("map-runs-tbody");
+    if (tbody) {
+      tbody.innerHTML = runs.length
+        ? runs.map((r) => `
+            <tr>
+              <td class="mono dim">${esc(r.start_time)}</td>
+              <td><strong>${esc(r.zone)}</strong></td>
+              <td class="mono" style="color:var(--cyan-bright)">${fmtDur(r.duration_sec)}</td>
+              <td class="mono">${r.portals}</td>
+              <td class="mono" style="color:${r.deaths > 0 ? "var(--crimson-bright)" : "var(--emerald)"}">${r.deaths > 0 ? `${r.deaths} 死` : "无伤"}</td>
+            </tr>`).join("")
+        : `<tr><td colspan="5" class="dim" style="text-align:center;padding:12px">等待刷图流水…</td></tr>`;
+    }
+
+    const wCnt = document.getElementById("map-whisper-cnt");
+    const wList = document.getElementById("map-whispers-list");
+    const whispers = snap.recent_whispers || [];
+    if (wCnt) wCnt.textContent = `${snap.trade_whisper_count || 0} 笔交易`;
+    if (wList) {
+      wList.innerHTML = whispers.length
+        ? whispers.map((w) => `
+            <div style="padding:8px 10px;border-radius:8px;background:var(--bg-obsidian);border:1px solid ${w.is_trade ? "var(--border-gold)" : "var(--border-subtle)"}">
+              <div class="row-between" style="margin-bottom:3px">
+                <strong style="color:${w.is_trade ? "var(--gold-bright)" : "var(--text-main)"};font-size:12px">@${esc(w.sender)}</strong>
+                <div class="row" style="gap:6px">
+                  <span class="dim mono" style="font-size:11px">${esc(w.time)}</span>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.copyRaw('@${esc(w.sender)} ')">复制回复</button>
+                </div>
+              </div>
+              <div class="muted selectable" style="font-size:12px;line-height:1.45">${esc(w.message)}</div>
+            </div>`).join("")
+        : `<div class="dim" style="font-size:12px;padding:10px;text-align:center">暂无交易密语记录</div>`;
+    }
+  }
+
+  async function refreshMaps() {
+    const snap = await apiCall("get_map_snapshot");
+    if (snap) renderMaps(snap);
+  }
+
+  async function autoDetectLog() {
+    const res = await apiCall("auto_detect_client_txt");
+    if (res?.ok) {
+      renderMaps(res.snapshot);
+      toast(`已定位日志：${res.found[0]}`);
+    } else {
+      toast(res?.error || "未自动检测到游戏日志，请手动选择 Client.txt");
+    }
+  }
+
+  async function browseLog() {
+    const res = await apiCall("browse_client_txt");
+    if (res?.ok) {
+      renderMaps(res.snapshot);
+      toast("已绑定 Client.txt 并启动实时监听");
+    }
+  }
+
+  async function loadDemoLog() {
+    const snap = await apiCall("load_demo_map_log");
+    if (snap) { renderMaps(snap); toast("已载入演示刷图日志"); return; }
+    renderMaps({
+      watching: false, demo: true, path: "演示日志 (1.0 国际服 + 国服混合样本)",
+      current_zone: "Limestone Hideout", run_count: 4, avg_sec: 186, maps_per_hour: 16.4,
+      hideout_pct: 14, total_deaths: 0, trade_whisper_count: 2,
+      recent_runs: [
+        { start_time: "19:22:02", zone: "Mire", duration_sec: 196, portals: 1, deaths: 0 },
+        { start_time: "19:18:10", zone: "绝望荒原", duration_sec: 175, portals: 1, deaths: 0 },
+        { start_time: "19:14:55", zone: "Savannah", duration_sec: 169, portals: 1, deaths: 0 },
+        { start_time: "19:10:42", zone: "Blooming Field", duration_sec: 193, portals: 1, deaths: 0 },
+      ],
+      recent_whispers: [
+        { time: "19:21:05", sender: "瓦尔商贩", message: "你好，我想购买你在瓦尔克拉斯征服者中标价 1 神圣石的 远古颚骨", is_trade: true },
+        { time: "19:14:20", sender: "ExileTrader99", message: "Hi, I would like to buy your Omen of Whittling listed for 4 divine", is_trade: true },
+      ],
+    });
+  }
+
+  /* ==================== Safe Macros, Converter & Regex ==================== */
+  async function runChatCmd(cmd) {
+    const res = await apiCall("send_chat_command", cmd);
+    toast(res?.message || `已准备官方安全指令：${cmd}`);
+  }
+
+  function updateConverter() {
+    const out = document.getElementById("conv-result");
+    if (!out) return;
+    const amt = Math.max(0, Number(document.getElementById("conv-amt")?.value || 0));
+    const unit = document.getElementById("conv-unit")?.value || "divine";
+    const rt = STATE.market?.rates || {};
+    const isCn = STATE.config.realm === "cn";
+    const d2e = Math.max(1, isCn ? Number(STATE.config.cn_de_rate || 180) : Number(rt.divine_to_exalted || 150));
+    const d2c = Math.max(1, Number(rt.divine_to_chaos || 60));
+
+    let div = amt;
+    if (unit === "chaos") div = amt / d2c;
+    else if (unit === "exalted") div = amt / d2e;
+
+    out.innerHTML =
+      `<strong style="color:var(--gold-bright)">${div.toFixed(div >= 1 ? 2 : 3)} 神圣(D)</strong>` +
+      ` &nbsp;≈&nbsp; <strong style="color:var(--cyan-bright)">${(div * d2c).toFixed(1)} 混沌(C)</strong>` +
+      ` &nbsp;≈&nbsp; <strong>${(div * d2e).toFixed(1)} 崇高(E)</strong>`;
+  }
+
+  function setRegexLang(lang) {
+    STATE.regexLang = lang === "en" ? "en" : "cn";
+    renderRegexBuilder();
+  }
+
+  function toggleRegexOpt(id) {
+    if (STATE.regexSelected.has(id)) STATE.regexSelected.delete(id);
+    else STATE.regexSelected.add(id);
+    renderRegexBuilder();
+  }
+
+  function clearRegex() {
+    STATE.regexSelected.clear();
+    renderRegexBuilder();
+  }
+
+  function renderRegexBuilder() {
+    const grid = document.getElementById("regex-options-grid");
+    const out = document.getElementById("regex-output");
+    const lenLbl = document.getElementById("regex-len-lbl");
+    const bCn = document.getElementById("rx-lang-cn");
+    const bEn = document.getElementById("rx-lang-en");
+    if (bCn) bCn.className = "btn btn-sm " + (STATE.regexLang === "cn" ? "btn-primary" : "btn-ghost");
+    if (bEn) bEn.className = "btn btn-sm " + (STATE.regexLang === "en" ? "btn-primary" : "btn-ghost");
+
+    if (grid) {
+      grid.innerHTML = REGEX_PRESETS.map((p) => {
+        const on = STATE.regexSelected.has(p.id);
+        const cls = on ? (p.kind === "avoid" ? "avoid-on" : "want-on") : "";
+        return `
+          <label class="regex-chip ${cls}">
+            <input type="checkbox" ${on ? "checked" : ""} onchange="PoE2OverlayUI.toggleRegexOpt('${p.id}')" />
+            <span>${esc(p.label)}</span>
+          </label>`;
+      }).join("");
+    }
+
+    const avoids = [];
+    const wants = [];
+    REGEX_PRESETS.forEach((p) => {
+      if (!STATE.regexSelected.has(p.id)) return;
+      const tok = STATE.regexLang === "en" ? p.en : p.cn;
+      if (p.kind === "avoid") avoids.push(tok);
+      else wants.push(tok);
+    });
+    const parts = [];
+    if (avoids.length) parts.push(`"!${avoids.join("|")}"`);
+    if (wants.length) parts.push(`"${wants.join("|")}"`);
+    const regexStr = parts.join(" ");
+    if (out) out.value = regexStr;
+    if (lenLbl) {
+      lenLbl.textContent = `${regexStr.length} / 250 字符`;
+      lenLbl.style.color = regexStr.length > 250 ? "var(--crimson-bright)" : "var(--emerald)";
+    }
+  }
+
+  async function copyRegex() {
+    const val = document.getElementById("regex-output")?.value || "";
+    if (!val) { toast("请先勾选至少一个词缀条件"); return; }
+    await copyRaw(val, "异界正则");
+  }
+
+  /* ==================== 1.0 Campaign Permanent Bonus Checklist ==================== */
+  function renderCampaign() {
+    const chars = STATE.config.campaign_chars || { "1.0 主号": {} };
+    const active = chars[STATE.config.campaign_active_char] ? STATE.config.campaign_active_char : Object.keys(chars)[0];
+    STATE.config.campaign_active_char = active;
+    const checkedMap = chars[active] || {};
+
+    const sel = document.getElementById("camp-char-sel");
+    if (sel) {
+      sel.innerHTML = Object.keys(chars).map((nm) => `<option value="${esc(nm)}" ${nm === active ? "selected" : ""}>${esc(nm)}</option>`).join("");
+    }
+    const bAll = document.getElementById("cf-all");
+    const bTodo = document.getElementById("cf-todo");
+    if (bAll) bAll.className = "btn btn-sm " + (STATE.campFilter === "all" ? "btn-primary" : "btn-ghost");
+    if (bTodo) bTodo.className = "btn btn-sm " + (STATE.campFilter === "todo" ? "btn-primary" : "btn-ghost");
+
+    let gotPts = 0, gotSpirit = 0, gotCount = 0;
+    CAMPAIGN_10.forEach((it) => {
+      if (checkedMap[it.id]) {
+        gotPts += it.pts;
+        gotSpirit += it.spirit;
+        gotCount += 1;
+      }
+    });
+    const elPts = document.getElementById("camp-pts");
+    const elSp = document.getElementById("camp-spirit");
+    const elTot = document.getElementById("camp-total");
+    if (elPts) elPts.textContent = `${gotPts} / 24`;
+    if (elSp) elSp.textContent = `${gotSpirit} / 100`;
+    if (elTot) elTot.textContent = `${gotCount} / ${CAMPAIGN_10.length}`;
+
+    const root = document.getElementById("camp-list-root");
+    if (!root) return;
+    const filtered = CAMPAIGN_10.filter((it) => STATE.campFilter === "all" || !checkedMap[it.id]);
+    const acts = [...new Set(filtered.map((x) => x.act))];
+    root.innerHTML = acts.map((act) => {
+      const list = filtered.filter((x) => x.act === act);
+      return `
+        <div class="card">
+          <div class="card-title"><span>${esc(act)}</span><span class="pill mono">${list.filter((x) => checkedMap[x.id]).length} / ${list.length}</span></div>
+          <div class="grid-equal" style="gap:7px">
+            ${list.map((it) => {
+              const done = Boolean(checkedMap[it.id]);
+              return `
+                <label class="camp-item ${done ? "done" : ""}">
+                  <input type="checkbox" ${done ? "checked" : ""} onchange="PoE2OverlayUI.toggleCamp('${it.id}', this.checked)" />
+                  <div style="min-width:0">
+                    <div style="font-weight:700;font-size:12.5px;color:${done ? "var(--text-muted)" : "var(--text-main)"}">${esc(it.reward)}</div>
+                    <div class="dim" style="font-size:11.5px">${esc(it.zone)} · ${esc(it.boss)}</div>
+                  </div>
+                </label>`;
+            }).join("")}
+          </div>
+        </div>`;
+    }).join("") || `<div class="card" style="text-align:center;color:var(--emerald)">本角色 1.0 全部永久剧情奖励已全部拿满！</div>`;
+  }
+
+  async function toggleCamp(id, done) {
+    const active = STATE.config.campaign_active_char || "1.0 主号";
+    if (!STATE.config.campaign_chars[active]) STATE.config.campaign_chars[active] = {};
+    STATE.config.campaign_chars[active][id] = Boolean(done);
+    await apiCall("update_config", { campaign_chars: STATE.config.campaign_chars });
+    renderCampaign();
+  }
+
+  async function switchCampChar(name) {
+    STATE.config.campaign_active_char = name;
+    await apiCall("update_config", { campaign_active_char: name });
+    renderCampaign();
+  }
+
+  async function addCampChar() {
+    const n = Object.keys(STATE.config.campaign_chars || {}).length + 1;
+    const nm = `1.0 角色 #${n}`;
+    STATE.config.campaign_chars[nm] = {};
+    STATE.config.campaign_active_char = nm;
+    await apiCall("update_config", {
+      campaign_active_char: nm,
+      campaign_chars: STATE.config.campaign_chars,
+    });
+    renderCampaign();
+    toast(`已新建开荒进度档案：${nm}`);
+  }
+
+  function setCampFilter(f) {
+    STATE.campFilter = f;
+    renderCampaign();
+  }
+
+  /* ==================== Settings & Admin CN Sync ==================== */
+  function hydrateSettingsForm() {
+    const c = STATE.config;
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ""; };
+    setVal("set-global-league", c.global_league || "Standard");
+    setVal("set-cn-league", c.cn_league || "瓦尔克拉斯征服者");
+    setVal("set-cn-cookie", c.cn_poesessid || "");
+    setVal("set-global-cookie", c.global_poesessid || "");
+    setVal("set-cn-de", c.cn_de_rate || 180);
+    setVal("set-cn-mult", c.cn_mult || 1.0);
+    setVal("set-pob-class", c.pob_class || "锐眼");
+    setVal("set-pob-skill", c.pob_skill || "闪电箭");
+    setVal("set-pob-code", c.pob_code || "");
+    setVal("set-cn-sync-token", c.cn_sync_token || "");
+    const hk = document.getElementById("set-hk-enabled");
+    if (hk) hk.checked = Boolean(c.hotkeys_enabled !== false);
+  }
+
+  async function saveSettings() {
+    const getVal = (id) => (document.getElementById(id)?.value || "").trim();
+    const patch = {
+      global_league: getVal("set-global-league") || "Standard",
+      cn_league: getVal("set-cn-league") || "瓦尔克拉斯征服者",
+      cn_poesessid: getVal("set-cn-cookie"),
+      global_poesessid: getVal("set-global-cookie"),
+      cn_de_rate: Math.max(1, Number(getVal("set-cn-de") || 180)),
+      cn_mult: Math.max(0.2, Number(getVal("set-cn-mult") || 1.0)),
+      pob_class: getVal("set-pob-class") || "锐眼",
+      pob_skill: getVal("set-pob-skill") || "闪电箭",
+      pob_code: getVal("set-pob-code"),
+      cn_sync_token: getVal("set-cn-sync-token"),
+      hotkeys_enabled: Boolean(document.getElementById("set-hk-enabled")?.checked),
+    };
+    Object.assign(STATE.config, patch);
+    await apiCall("update_config", patch);
+    renderRealmAndTelemetry();
+    toast("全部配置已安全保存至本机");
+  }
+
+  function toggleSecret(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.type = el.type === "password" ? "text" : "password";
+  }
+
+  async function pushCnMarketToServer() {
+    await saveSettings();
+    const btn = document.getElementById("btn-cn-push");
+    const st = document.getElementById("cn-push-status");
+    if (btn) { btn.disabled = true; btn.textContent = "礼貌采集中(约30秒)…"; }
+    if (st) st.textContent = "正在通过本机 POESESSID 逐项查询腾讯国服核心通货/预兆均价…";
+    try {
+      const res = await apiCall("sync_cn_prices_to_server");
+      if (res?.ok) {
+        if (st) st.textContent = `同步成功！已推送 ${res.pushed} 项国服实盘报价（当前 1D ≈ ${res.d2e}E）至 poe2lab.cc`;
+        toast("国服实盘行情已推送至网站！");
+      } else {
+        if (st) st.textContent = res?.error || "同步失败";
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "一键采集并同步国服实盘"; }
+    }
+  }
+
+  async function copyRaw(text, label = "内容") {
+    const res = await apiCall("copy_text", text);
+    if (!res && navigator.clipboard) {
+      try { await navigator.clipboard.writeText(text); } catch {}
+    }
+    toast(`已复制${label}`);
+  }
+
+  async function openUrl(url) {
+    const res = await apiCall("open_url", url);
+    if (!res) window.open(url, "_blank", "noopener");
+  }
+
+  function openWebPortal() {
+    openUrl(STATE.config.server_url || "https://poe2lab.cc");
+  }
+
+  /* ==================== Boot Sequence ==================== */
+  async function boot() {
+    initTabs();
+    const state = await apiCall("get_boot_state");
+    if (state) {
+      if (state.version) {
+        const verEl = document.getElementById("app-ver");
+        if (verEl) verEl.textContent = "v" + state.version;
+      }
+      if (state.config) STATE.config = Object.assign(STATE.config, state.config);
+      if (state.market && state.market.item_count) STATE.market = state.market;
+      if (state.maps) STATE.maps = state.maps;
+      STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
+    }
+    renderRealmAndTelemetry();
+    hydrateSettingsForm();
+    renderRegexBuilder();
+    renderCampaign();
+    renderPriceEmpty();
+    if (STATE.maps) renderMaps(STATE.maps);
+
+    // 1 秒本地读秒器：在刷图面板激活时实时跳动当前地图计时
+    setInterval(() => {
+      if (STATE.maps && STATE.maps.active_run && STATE.maps.active_run.start_ts) {
+        const el = document.getElementById("map-stopwatch");
+        if (el) el.textContent = fmtDur(Math.floor(Date.now() / 1000 - STATE.maps.active_run.start_ts));
+      }
+    }, 1000);
+  }
+
+  window.PoE2OverlayUI = {
+    switchTab,
+    setRealm,
+    toggleCompact,
+    togglePin,
+    hideToGame,
+    quitApp,
+    syncMarketNow,
+    checkClipboard,
+    checkManualText,
+    runSample,
+    renderTopMarket,
+    sendCurrentToWebAI,
+    refreshMaps,
+    autoDetectLog,
+    browseLog,
+    loadDemoLog,
+    runChatCmd,
+    updateConverter,
+    setRegexLang,
+    toggleRegexOpt,
+    clearRegex,
+    copyRegex,
+    toggleCamp,
+    switchCampChar,
+    addCampChar,
+    setCampFilter,
+    saveSettings,
+    toggleSecret,
+    pushCnMarketToServer,
+    copyRaw,
+    openUrl,
+    openWebPortal,
+    onPriceLoading,
+    onPriceResult,
+    onMarketUpdated: (mkt) => {
+      if (mkt && mkt.item_count) {
+        STATE.market = mkt;
+        renderRealmAndTelemetry();
+      }
+    },
+    onMapSnapshot: (snap) => renderMaps(snap),
+  };
+
+  if (window.pywebview) {
+    boot();
+  } else {
+    window.addEventListener("pywebviewready", boot, { once: true });
+    document.addEventListener("DOMContentLoaded", () => {
+      // Standalone browser preview fallback
+      setTimeout(() => {
+        if (!hasBridge()) boot();
+      }, 80);
+    });
+  }
+})();

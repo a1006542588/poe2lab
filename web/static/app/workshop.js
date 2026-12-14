@@ -312,30 +312,30 @@
 
   function renderShell(root) {
     const stats = CATALOG.atlas_stats || {};
-    const osLinks = (CATALOG.open_source_refs || [])
-      .map(r => `<a href="${esc(r.url)}" target="_blank" rel="noopener" title="${esc(r.role)}">${esc(r.name)} ↗</a>`)
-      .join("");
 
     root.innerHTML = `
       <div class="wk-topbar">
-        <div class="wk-subtabs" role="tablist">
-          <button class="wk-subtab" id="wktab-filter" onclick="PoE2Workshop.switchTab('filter')">
+        <div class="wk-subtabs" role="tablist" aria-label="实用工坊功能切换">
+          <button class="wk-subtab" id="wktab-desktop" role="tab" aria-selected="false" aria-controls="wkpane-desktop" onclick="PoE2Workshop.switchTab('desktop')">
+            桌面悬浮助手 <span class="wk-tag wk-tag-safe">国服 + 国际服</span>
+          </button>
+          <button class="wk-subtab" id="wktab-filter" role="tab" aria-selected="false" aria-controls="wkpane-filter" onclick="PoE2Workshop.switchTab('filter')">
             掉落过滤工坊 <span class="wk-tag wk-tag-safe">官方合规</span>
           </button>
-          <button class="wk-subtab" id="wktab-i18n" onclick="PoE2Workshop.switchTab('i18n')">
-            国际服汉化定制 <span class="wk-tag wk-tag-cyan">油猴 + 开源包</span>
+          <button class="wk-subtab" id="wktab-i18n" role="tab" aria-selected="false" aria-controls="wkpane-i18n" onclick="PoE2Workshop.switchTab('i18n')">
+            国际服汉化定制 <span class="wk-tag wk-tag-cyan">油猴 + 词库包</span>
           </button>
-          <button class="wk-subtab" id="wktab-patch" onclick="PoE2Workshop.switchTab('patch')">
+          <button class="wk-subtab" id="wktab-patch" role="tab" aria-selected="false" aria-controls="wkpane-patch" onclick="PoE2Workshop.switchTab('patch')">
             国服/国际服功能补丁 <span class="wk-tag wk-tag-warn">正则 · INI · 高亮</span>
           </button>
-          <button class="wk-subtab" id="wktab-diagnose" onclick="PoE2Workshop.switchTab('diagnose')">
+          <button class="wk-subtab" id="wktab-diagnose" role="tab" aria-selected="false" aria-controls="wkpane-diagnose" onclick="PoE2Workshop.switchTab('diagnose')">
             报错 AI 诊断 <span class="wk-tag wk-tag-danger">秒诊 + AI 排障</span>
           </button>
-          <button class="wk-subtab" id="wktab-maps" onclick="PoE2Workshop.switchTab('maps')">
-            📊 刷图复盘 <span class="wk-tag wk-tag-cyan">Client.txt</span>
+          <button class="wk-subtab" id="wktab-maps" role="tab" aria-selected="false" aria-controls="wkpane-maps" onclick="PoE2Workshop.switchTab('maps')">
+            刷图复盘 <span class="wk-tag wk-tag-cyan">Client.txt</span>
           </button>
-          <button class="wk-subtab" id="wktab-campaign" onclick="PoE2Workshop.switchTab('campaign')">
-            🗺️ 1.0 开荒奖励 <span class="wk-tag wk-tag-safe">永久天赋/精魂</span>
+          <button class="wk-subtab" id="wktab-campaign" role="tab" aria-selected="false" aria-controls="wkpane-campaign" onclick="PoE2Workshop.switchTab('campaign')">
+            1.0 开荒奖励 <span class="wk-tag wk-tag-safe">永久天赋/精魂</span>
           </button>
         </div>
         <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">
@@ -345,34 +345,37 @@
       </div>
 
       <div class="wk-body">
-        <section class="wk-pane" id="wkpane-filter"></section>
-        <section class="wk-pane" id="wkpane-i18n"></section>
-        <section class="wk-pane" id="wkpane-patch"></section>
-        <section class="wk-pane" id="wkpane-diagnose"></section>
-        <section class="wk-pane" id="wkpane-maps"></section>
-        <section class="wk-pane" id="wkpane-campaign"></section>
-        <div class="wk-os-strip" style="max-width:1460px;margin:18px auto 0">
-          <span>开源生态参考与致谢：</span>${osLinks}
-        </div>
+        <section class="wk-pane" id="wkpane-desktop" role="tabpanel" aria-labelledby="wktab-desktop"></section>
+        <section class="wk-pane" id="wkpane-filter" role="tabpanel" aria-labelledby="wktab-filter"></section>
+        <section class="wk-pane" id="wkpane-i18n" role="tabpanel" aria-labelledby="wktab-i18n"></section>
+        <section class="wk-pane" id="wkpane-patch" role="tabpanel" aria-labelledby="wktab-patch"></section>
+        <section class="wk-pane" id="wkpane-diagnose" role="tabpanel" aria-labelledby="wktab-diagnose"></section>
+        <section class="wk-pane" id="wkpane-maps" role="tabpanel" aria-labelledby="wktab-maps"></section>
+        <section class="wk-pane" id="wkpane-campaign" role="tabpanel" aria-labelledby="wktab-campaign"></section>
       </div>
     `;
+    renderDesktopStudio();
     renderFilterStudio();
     renderI18nStudio();
     renderPatchStudio();
     renderDiagnoseStudio();
     renderMapsStudio();
     renderCampaignStudio();
+    loadDesktopPkgInfo();
   }
 
   function switchTab(tab, persist = true) {
-    const valid = ["filter", "i18n", "patch", "diagnose", "maps", "campaign"];
-    const t = valid.includes(tab) ? tab : "filter";
+    const valid = ["desktop", "filter", "i18n", "patch", "diagnose", "maps", "campaign"];
+    const t = valid.includes(tab) ? tab : "desktop";
     STATE.tab = t;
     if (persist) saveState();
     valid.forEach(k => {
       const btn = document.getElementById("wktab-" + k);
       const pane = document.getElementById("wkpane-" + k);
-      if (btn) btn.classList.toggle("active", k === t);
+      if (btn) {
+        btn.classList.toggle("active", k === t);
+        btn.setAttribute("aria-selected", k === t ? "true" : "false");
+      }
       if (pane) pane.classList.toggle("active", k === t);
     });
   }
@@ -1014,15 +1017,15 @@
 
             <div class="wk-export-card">
               <div style="display:flex;justify-content:space-between;align-items:center">
-                <strong>客户端汉化定制补丁包 (.zip · 配开源 LibGGPK3)</strong>
+                <strong>客户端汉化自定义词库包 (.zip)</strong>
                 <span class="wk-tag wk-tag-warn">客户端补丁 · 附风险说明</span>
               </div>
-              <div style="font-size:12px;color:var(--muted)">导出你的自定义词典 (JSON/TSV) + 字体清单 + Steam(<code>Bundles2\\_.index.bin</code>) / 独立端(<code>Content.ggpk</code>) 配合开源 <code>PoeChinese3</code> 打补丁说明。</div>
-              <button class="btn" onclick="PoE2Workshop.exportI18n('client_patch_zip')">📦 导出客户端汉化定制包 (.zip)</button>
+              <div style="font-size:12px;color:var(--muted)">导出你的自定义词典 (JSON/TSV) + 字体清单 + Steam(<code>Bundles2\\_.index.bin</code>) / 独立端(<code>Content.ggpk</code>) 本地补丁配套说明。</div>
+              <button class="btn" onclick="PoE2Workshop.exportI18n('client_patch_zip')">导出客户端汉化定制包 (.zip)</button>
             </div>
 
             <div class="wk-notice" style="margin-top:10px">
-              <strong>安全提示：</strong>油猴脚本与 JSON 字典完全不修改游戏客户端，绝对零风险；客户端本体汉化工具需配合开源 <a href="https://github.com/aianlinb/LibGGPK3/releases" target="_blank" style="color:var(--gold-strong)">aianlinb/LibGGPK3</a>，理论上属于 GGG ToS 灰区且每次版本更新后需重打，请务必先备份。
+              <strong>安全提示：</strong>油猴脚本与 JSON 字典完全不修改游戏客户端，绝对零风险；如不想改动客户端文件又想在游戏内看懂英文装备词缀与实时市价，建议直接使用本站「<a href="javascript:void(0)" onclick="PoE2Workshop.switchTab('desktop')" style="color:var(--gold-strong);text-decoration:underline">桌面悬浮助手</a>」游戏内按 Ctrl+D 浮窗汉化查价。
             </div>
           </div>
         </div>
@@ -2116,15 +2119,15 @@
           </div>
         ` : ""}
 
-        <div class="wk-card" style="border-color:rgba(92,199,191,.35)">
-          <h4 style="margin:0 0 6px">🧩 桌面悬浮查价开源生态搭配推荐（与本站无缝互补）</h4>
-          <div style="font-size:12.5px;color:var(--muted);line-height:1.7">
-            网页端无法接管游戏内快捷键热键；如需游戏内按 <kbd>Ctrl+D</kbd> 一秒弹窗查市集价格，推荐搭配以下零改客户端的开源工具，并可将本站「国际服汉化定制」导出的 <code>.json</code> 词库配合使用：
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-              <a class="btn btn-gold-outline" style="padding:4px 10px;font-size:12px;text-decoration:none" href="https://github.com/Kvan7/Exiled-Exchange-2" target="_blank" rel="noopener">Exiled-Exchange-2（国际服主力查价）↗</a>
-              <a class="btn" style="padding:4px 10px;font-size:12px;text-decoration:none" href="https://github.com/Sidekick-Poe/Sidekick" target="_blank" rel="noopener">Sidekick（开源全能查价）↗</a>
-              <a class="btn" style="padding:4px 10px;font-size:12px;text-decoration:none" href="https://github.com/bigdogaaa/PoE2PriceTracker" target="_blank" rel="noopener">PoE2PriceTracker（中文 OCR 查价）↗</a>
+        <div class="wk-card" style="border-color:rgba(216,168,90,.42)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+            <div>
+              <h4 style="margin:0 0 5px">想要游戏内自动实时计时，不用每次手动拖入 Client.txt？</h4>
+              <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
+                本站官方推出的「<strong>流放实验室桌面悬浮版（国际服 + 腾讯国服二合一）</strong>」支持自动后台监听 <code>Client.txt</code>、<code>Ctrl+D</code> 一秒悬浮查价与词缀 T 级评估、<code>Alt+E</code> 换装涨伤对比及 <code>F5</code> 一键回藏身处，无需翻墙直接从本站高速下载。
+              </div>
             </div>
+            <button class="btn btn-primary" style="padding:8px 16px;font-size:13px;white-space:nowrap" onclick="PoE2Workshop.switchTab('desktop')">前往下载桌面悬浮版 →</button>
           </div>
         </div>
       </div>
@@ -2314,6 +2317,219 @@
           </div>
         </div>
         ${groupsHtml}
+      </div>
+    `;
+  }
+
+  /* ========================================================================
+     TAB 0: 流放实验室桌面悬浮版（国际服 + 腾讯国服二合一 · 免 GitHub 本站直链下载）
+     ======================================================================== */
+  let DESKTOP_PKG_INFO = null;
+
+  async function loadDesktopPkgInfo() {
+    try {
+      DESKTOP_PKG_INFO = await fetch("/api/workshop/desktop_info").then(r => r.json());
+      renderDesktopStudio();
+    } catch {}
+  }
+
+  function renderDesktopStudio() {
+    const pane = document.getElementById("wkpane-desktop");
+    if (!pane) return;
+    const pkg = DESKTOP_PKG_INFO || {};
+    const ready = Boolean(pkg.available);
+    const metaLine = ready
+      ? `版本 v${esc(pkg.version || "1.0.0")} · Windows 10/11 64位便携免安装 · 体积 ${esc(pkg.size_mb || "")} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 ${esc(pkg.sha256_short || "")}`
+      : `Windows 10/11 64位便携免安装版 · 国际服 + 腾讯国服双区服合一 · 无需安装 Python/Node`;
+
+    pane.innerHTML = `
+      <div style="max-width:1360px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
+        <!-- Hero Banner -->
+        <div class="wk-card" style="padding:22px 24px;border-color:rgba(216,168,90,.46);background:linear-gradient(135deg,rgba(216,168,90,.09) 0%,rgba(20,17,23,.96) 45%,rgba(92,199,191,.07) 100%)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap">
+            <div style="max-width:740px;display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="wk-tag wk-tag-safe">100% 官方合规 · 零内存读取</span>
+                <span class="wk-tag wk-tag-cyan">国际服 Global + 腾讯国服 CN 二合一</span>
+                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">本站直链高速下载 · 无需访问 GitHub</span>
+              </div>
+              <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 · PoE2 Lab Overlay</h2>
+              <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
+                专为《流放之路 2》1.0 打造的轻量游戏内悬浮伴侣。游戏内悬停任意装备或通货按 <kbd>Ctrl+D</kbd>，毫秒级弹出<strong>实时查价 + 词缀 T 级评定 + 换装 DPS/EHP 对比</strong>；后台自动监听 <code>Client.txt</code> 实时记录刷图节奏与交易密语，并集成 <code>F5</code> 回藏身处、一键重载过滤、异界避坑正则与 1.0 开荒永久奖励清单。
+              </p>
+              <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;min-width:240px">
+              <a class="btn btn-primary" href="${esc(pkg.download_url || "/downloads/PoE2Lab_Overlay_Win64.zip")}" download="PoE2Lab_Overlay_Win64.zip" style="padding:12px 20px;font-size:14.5px;font-weight:700;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                立即下载桌面悬浮版 (.zip)
+              </a>
+              <div style="font-size:11.5px;color:var(--muted);text-align:center">解压双击即用 · 内含完整离线中文图文说明书</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6 Core Capabilities Grid -->
+        <div class="wk-desktop-cards-grid">
+          <div class="wk-card" style="padding:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <strong style="font-size:14px;color:var(--gold-strong)">1. 双区服一键悬浮查价 (Ctrl+D)</strong>
+              <span class="wk-tag wk-tag-cyan">国服 / 国际服</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
+              自动识别英文与简体中文装备剪贴板。通货/预兆/精华/符文毫秒命中 30 分钟自动同步的实时市价；稀有与暗金装备自动解析全部前后缀 T 级，并一键直达或直连国际服 / 腾讯国服官方 Trade2 实时在售挂单。
+            </p>
+          </div>
+
+          <div class="wk-card" style="padding:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <strong style="font-size:14px;color:var(--gold-strong)">2. 换装 DPS / EHP 提升对比 (Alt+E)</strong>
+              <span class="wk-tag wk-tag-safe">1.0 算伤引擎</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
+              悬停地上刚捡的黄装或市集装备按 <kbd>Alt+E</kbd>，直接对接流放实验室 1.0 算伤公式引擎，立即展示物理/元素 DPS、暴击期望、护甲/闪避/能量护盾与抗性差值，并支持一键拉起官方集市查同档位均价。
+            </p>
+          </div>
+
+          <div class="wk-card" style="padding:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <strong style="font-size:14px;color:var(--gold-strong)">3. 实时 Client.txt 刷图节奏 HUD (Alt+M)</strong>
+              <span class="wk-tag wk-tag-cyan">自动后台监听</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
+              自动探测 Steam / 国际独立端 / 腾讯 WeGame 国服日志目录，无感增量监听 <code>logs\\Client.txt</code>。无需切屏即可在迷你悬浮条查看当前图耗时、今日刷图数、张/小时效率、藏身处发呆占比及新交易密语提醒。
+            </p>
+          </div>
+
+          <div class="wk-card" style="padding:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <strong style="font-size:14px;color:var(--gold-strong)">4. 单动作安全快捷指令 & 正则库</strong>
+              <span class="wk-tag wk-tag-safe">符合 GGG 条款</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
+              内置严格单按键单动作指令：<kbd>F5</kbd> 一键回藏身处 (<code>/hideout</code>)、<kbd>F6</kbd> 重载掉落过滤 (<code>/reloaditemfilter</code>)、<kbd>F7</kbd> 速查在线状态/清屏；同时内置国际服英文 & 国服简体双语异界避坑正则，点一下直接写入剪贴板。
+            </p>
+          </div>
+
+          <div class="wk-card" style="padding:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <strong style="font-size:14px;color:var(--gold-strong)">5. 1.0 开荒永久奖励随身浮窗 (Alt+C)</strong>
+              <span class="wk-tag wk-tag-safe">多角色进度</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
+              内置 PoE2 1.0 第一章至第四章 + 间章全部 24 项永久天赋点、100 基础精魂与永久元素/混沌抗性清单，游戏内随时按 <kbd>Alt+C</kbd> 呼出勾选，再也不用切浏览器怕漏掉任何一本技能书或 +30 精魂 Boss。
+            </p>
+          </div>
+
+          <div class="wk-card" style="padding:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <strong style="font-size:14px;color:var(--gold-strong)">6. 国际服查价汉化 + 国服实盘直连</strong>
+              <span class="wk-tag" style="border-color:rgba(216,168,90,.42);color:var(--gold-strong)">隐私仅存本机</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
+              玩国际服看不懂英文词缀？<kbd>Ctrl+D</kbd> 自动附带中文词缀对照翻译，完全不改客户端文件。玩腾讯国服只需在本机填入一次 <code>POESESSID</code>（严禁上传服务器），即可直连 <code>poe.game.qq.com</code> 拉取国服真实在售挂单均价。
+            </p>
+          </div>
+        </div>
+
+        <!-- Detailed Step-by-Step Guide & Hotkey Reference -->
+        <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:14px;align-items:start" class="wk-desktop-guide-grid">
+          <div class="wk-card" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <h3 style="margin:0;font-size:15.5px;color:var(--text)">保姆级详细安装与上手指南（3 分钟完成配置）</h3>
+              <span class="wk-tag wk-tag-safe">新手零门槛</span>
+            </div>
+
+            <div class="wk-step-item">
+              <span class="wk-step-num">1</span>
+              <div>
+                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">下载并完整解压到英文/常规路径（不要直接在压缩包内双击）</div>
+                <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
+                  点击上方金色按钮下载 <code>PoE2Lab_Overlay_Win64.zip</code>，右键解压到固定目录（例如 <code>D:\\PoE2LabOverlay\\</code>）。双击运行 <code>PoE2LabOverlay.exe</code> 后，右下角系统托盘会出现流放实验室金色图标。
+                </div>
+              </div>
+            </div>
+
+            <div class="wk-step-item">
+              <span class="wk-step-num">2</span>
+              <div>
+                <div style="font-size:13px;font-weight:700;color:var(--gold-strong);margin-bottom:3px">【必做】将游戏显示模式设为「无边框窗口化」</div>
+                <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
+                  进入《流放之路 2》→ 选项（Options）→ 图像（Graphics）→ 显示模式改为 <strong>无边框窗口化（Windowed Fullscreen）</strong>。若使用「独占全屏」，Windows 系统会阻止任何悬浮窗盖在游戏画面之上。
+                </div>
+              </div>
+            </div>
+
+            <div class="wk-step-item">
+              <span class="wk-step-num">3</span>
+              <div>
+                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">顶部一键切换「国际服 / 腾讯国服」与可选 POESESSID 配置</div>
+                <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
+                  <strong>国际服玩家：</strong>切到「国际服」即可开箱即用，通货/预兆/精华自动走本站 30 分钟实时行情，稀有装备自动一键跳转官方 Trade2。<br/>
+                  <strong>腾讯国服玩家：</strong>切到「腾讯国服」，若想在浮窗内直接显示国服官方市集精确挂单价，可在浏览器登录 <code>poe.game.qq.com/trade2</code> → 按 <kbd>F12</kbd> → Application（应用）→ Cookies → 复制 <code>POESESSID</code> 值粘贴到桌面版「设置」页。该值<strong>仅保存在你本机</strong> <code>%APPDATA%\\PoE2LabOverlay\\config.json</code>，绝不上传任何第三方服务器。
+                </div>
+              </div>
+            </div>
+
+            <div class="wk-step-item">
+              <span class="wk-step-num">4</span>
+              <div>
+                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">游戏内实操查价与热键触发姿势</div>
+                <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
+                  在游戏中把鼠标悬停在任意通货、装备、技能宝石或引路石上，直接按 <kbd>Ctrl+D</kbd>：程序会自动发送原生复制并瞬间在屏幕一侧弹出悬浮估价卡（按 <kbd>Esc</kbd> 或点击空白处快速隐藏回游戏，不打断走位）。如游戏是以管理员权限启动，请右键桌面助手同样勾选「以管理员身份运行」，否则 Windows UAC 会拦截热键。
+                </div>
+              </div>
+            </div>
+
+            <div style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px">
+              <strong style="font-size:13px;color:var(--gold-strong)">常见问题排障（FAQ）</strong>
+              <div class="wk-faq-item">
+                <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q1：Windows SmartScreen 蓝框提示「Windows 已保护你的电脑」或杀软误报？</div>
+                <div style="color:var(--muted)">A：因独立打包的便携 EXE 未购买昂贵商业代码签名证书，新发布版本首次运行会触发 SmartScreen 提醒。点击「更多信息」→「仍要运行」即可；如使用火绒/360/Defender 拦截，将解压目录加入信任白名单。工具不读游戏内存、不改客户端文件，100% 安全合规。</div>
+              </div>
+              <div class="wk-faq-item">
+                <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q2：按 Ctrl+D 没有弹窗或提示「未检测到装备文本」？</div>
+                <div style="color:var(--muted)">A：请依次检查三项：① 鼠标是否正悬停在装备上且游戏窗口处于激活状态；② 游戏是否设为「无边框窗口化」；③ 若游戏本身用管理员运行（部分国服 WeGame/加速器会提权），请右键 <code>PoE2LabOverlay.exe</code> 选择「以管理员身份运行」。</div>
+              </div>
+              <div class="wk-faq-item">
+                <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q3：为什么国服查价需要我自己在本地填 POESESSID，而国际服不用？</div>
+                <div style="color:var(--muted)">A：国际服有公开的 <code>poe.ninja</code> 经济汇总接口，本站后端已自动每 30 分钟免费全量同步；而腾讯国服（<code>poe.game.qq.com</code>）没有公开匿名汇总接口，所有查价请求都必须携带登录后的 QQ/微信 <code>POESESSID</code> 会话凭证并受严格频控，所以由玩家在自己电脑本地直连最稳妥、最不限速、也最准确。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Hotkey Cheat Sheet + Safety Promise -->
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div class="wk-card" style="padding:16px 18px">
+              <h4 style="margin:0 0 10px;color:var(--gold-strong)">全局快捷键速查表（支持在设置内开关）</h4>
+              <table class="wallet-table" style="font-size:12.5px">
+                <thead>
+                  <tr><th style="width:94px">快捷键</th><th>功能说明</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><kbd>Ctrl + D</kbd></td><td><strong>悬停装备一键查价</strong>（双区服市价 + 词缀 T 级 + 市集直达）</td></tr>
+                  <tr><td><kbd>Alt + E</kbd></td><td><strong>悬停装备换装对比</strong>（实时算伤 DPS / 防御 / 抗性差值）</td></tr>
+                  <tr><td><kbd>Alt + M</kbd></td><td><strong>呼出/折叠刷图节奏 HUD</strong>（Client.txt 实时计时与效率）</td></tr>
+                  <tr><td><kbd>Alt + C</kbd></td><td><strong>呼出 1.0 开荒永久奖励清单</strong>（天赋点/精魂/抗性勾打）</td></tr>
+                  <tr><td><kbd>F5</kbd></td><td>单动作安全指令：发送 <code>/hideout</code> 一键回藏身处</td></tr>
+                  <tr><td><kbd>F6</kbd></td><td>单动作安全指令：发送 <code>/reloaditemfilter</code> 热重载过滤</td></tr>
+                  <tr><td><kbd>F9</kbd></td><td>随时显示 / 隐藏桌面助手主悬浮窗</td></tr>
+                  <tr><td><kbd>Esc</kbd></td><td>悬浮窗处于焦点时，一键最小化并把操作焦点还给游戏</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="wk-card" style="padding:16px 18px;border-color:rgba(92,199,191,.38)">
+              <h4 style="margin:0 0 8px;color:#8CECE2">合规与隐私承诺</h4>
+              <ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--muted);line-height:1.75">
+                <li><strong>绝不读取/注入游戏进程内存</strong>：仅通过系统剪贴板与只读日志 <code>Client.txt</code> 工作。</li>
+                <li><strong>严格遵守单键单动作</strong>：不提供一键喝多瓶药、自动刷图或自动交易等任何违规宏。</li>
+                <li><strong>凭证零上传</strong>：你在设置中填写的 <code>POESESSID</code> 仅保存在本机配置文件，直接发往官方集市域名，绝不经过本站或任何第三方。</li>
+                <li><strong>免费内置详细说明</strong>：压缩包内随附独立 <code>使用说明.html</code>，断网也能随时查阅排障。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
       </div>
     `;
   }

@@ -19,6 +19,7 @@ Thumbs.db
 data/
 cache/
 dist/
+downloads/
 *.log
 
 # Local IDE / Editor

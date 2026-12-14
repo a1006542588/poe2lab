@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/static/styles/workbench.css?v=4">
-<link rel="stylesheet" href="/static/styles/workshop.css?v=3">
+<link rel="stylesheet" href="/static/styles/workshop.css?v=4">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 </head>
 <body data-ws="chat">
@@ -747,19 +747,20 @@
               <button class="mkt-realm-btn active" id="mkt-realm-intl" onclick="setMarketRealm('intl')">国际服（实时行情）</button>
               <button class="mkt-realm-btn cn" id="mkt-realm-cn" onclick="setMarketRealm('cn')">腾讯国服（降临参考）</button>
             </div>
-            <span class="mkt-server-badge intl" id="mkt-realm-badge">当前区服：国际服 · 实时行情</span>
+            <span class="mkt-server-badge intl" id="mkt-realm-badge">当前区服：国际服 · 自动刷新</span>
+            <span class="tag-pill mono-num" id="mkt-auto-pill" style="border-color:rgba(101,202,138,.42);color:#7CE3A1;font-size:11.5px">每 30 分钟自动同步国际服</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <select id="mkt-league-sel" style="width:auto;min-width:140px;height:31px;font-size:12px" onchange="refreshMarketPrices(this.value)" title="切换国际服赛季"></select>
-            <button class="btn btn-gold-outline" id="mkt-refresh-btn" style="padding:5px 12px;font-size:12px" onclick="refreshMarketPrices()">同步国际服最新市价</button>
+            <button class="btn btn-gold-outline" id="mkt-refresh-btn" style="padding:5px 12px;font-size:12px" onclick="refreshMarketPrices()">立即手动刷新</button>
             <a class="btn" id="mkt-trade-portal" href="https://www.pathofexile.com/trade2/search/poe2/" target="_blank" rel="noopener" style="padding:5px 11px;font-size:12px">官方集市 ↗</a>
           </div>
         </div>
 
         <div class="mkt-cn-calib" id="mkt-cn-calib">
-          <div style="line-height:1.5">
-            <strong style="color:#FFB4BA">腾讯国服（流放之路：降临）说明：</strong>
-            国服官方集市需客户端登录鉴权、暂未开放免登录公共行情接口；下表以国际服实时比例为基准，结合你输入的国服当日汇率做折算参考，点击右侧按钮可直接复制中文名跳转腾讯官方集市查精确挂单。
+          <div style="line-height:1.55" id="mkt-cn-desc">
+            <strong style="color:#FFB4BA">腾讯国服（流放之路：降临）行情说明：</strong>
+            国服官方集市需客户端登录态鉴权（<code style="font-size:11.5px">POESESSID</code>）、无免登录公共汇总接口。未同步实盘项默认按国际服比例结合你输入的汇率折算；如需<strong>游戏内实时查国服精确挂单</strong>，推荐使用本站「<a href="javascript:void(0)" onclick="switchWorkspace('workshop');setTimeout(()=>{if(window.PoE2Workshop)PoE2Workshop.switchTab('desktop');},160)" style="color:var(--gold-strong);text-decoration:underline">流放实验室桌面悬浮版</a>」直连国服市集（Cookie 仅存本机）。
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0">
             <label style="margin:0;color:var(--muted);font-size:12px">国服 1 神圣 ≈</label>
@@ -1828,7 +1829,7 @@
 <script src="/static/app/updates.js"></script>
 <script src="/static/app/bases.js"></script>
 <script src="/static/app/conversations.js?v=2"></script>
-<script src="/static/app/market.js?v=2"></script>
+<script src="/static/app/market.js?v=3"></script>
 <script src="/static/bd_viewer.js?v=4"></script>
 <script src="/static/app/builds.js?v=11"></script>
 <script src="/static/app/chat.js?v=2"></script>
@@ -1836,6 +1837,6 @@
 <script src="/static/poe2_fx.js?v=2"></script>
 <script src="/static/rag3d.js"></script>
 <script src="/static/forge.js?v=12"></script>
-<script src="/static/app/workshop.js?v=6"></script>
+<script src="/static/app/workshop.js?v=8"></script>
 </body>
 </html>

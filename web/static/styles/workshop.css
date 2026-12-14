@@ -593,3 +593,46 @@ body[data-ws="workshop"] #ws-workshop {
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
+#wkpane-desktop kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(216, 168, 90, 0.42);
+  background: rgba(20, 17, 23, 0.95);
+  color: var(--gold-strong);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+}
+.wk-desktop-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.wk-subtabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.wk-subtab,
+.wk-tag {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 1080px) {
+  .wk-desktop-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 960px) {
+  .wk-desktop-guide-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+@media (max-width: 640px) {
+  .wk-desktop-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}

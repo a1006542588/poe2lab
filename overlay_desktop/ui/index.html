@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>流放实验室 · 桌面悬浮助手</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Custom Frameless Titlebar -->
+    <header class="titlebar pywebview-drag-region">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F3D18E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 20 7 20 17 12 22 4 17 4 7 12 2"></polygon>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </div>
+        <span class="brand-title">流放实验室<span class="brand-sub"> · 悬浮助手</span></span>
+        <span class="brand-ver mono" id="app-ver">v1.0.0</span>
+      </div>
+
+      <div class="realm-switch" role="group" aria-label="游戏区服切换">
+        <button type="button" class="realm-btn active-global" id="btn-realm-global" onclick="PoE2OverlayUI.setRealm('global')">国际服<span class="realm-en"> Global</span></button>
+        <button type="button" class="realm-btn" id="btn-realm-cn" onclick="PoE2OverlayUI.setRealm('cn')">腾讯国服<span class="realm-en"> CN</span></button>
+      </div>
+
+      <div class="win-actions">
+        <button type="button" class="win-btn" id="btn-compact" title="切换紧凑查价模式 / 双栏完整模式" onclick="PoE2OverlayUI.toggleCompact()" aria-label="切换窗口紧凑模式">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+        </button>
+        <button type="button" class="win-btn active" id="btn-pin" title="窗口置顶（覆盖在无边框游戏画面上方）" onclick="PoE2OverlayUI.togglePin()" aria-label="切换置顶">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+        </button>
+        <button type="button" class="win-btn" title="隐藏回游戏 (Esc / F9)" onclick="PoE2OverlayUI.hideToGame()" aria-label="隐藏回到游戏">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button type="button" class="win-btn danger" title="退出程序" onclick="PoE2OverlayUI.quitApp()" aria-label="退出程序">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Live Market & Hotkey Telemetry Ribbon -->
+    <div class="telemetry-bar">
+      <div class="telemetry-left">
+        <span class="row" style="gap:6px">
+          <span class="status-dot" id="tel-dot"></span>
+          <span id="tel-realm-text">国际服 · 30分钟自动同步</span>
+        </span>
+        <span class="rate-chip mono" id="tel-rate">1D ≈ --E ≈ --C</span>
+      </div>
+      <div class="telemetry-right">
+        <span class="mono" id="tel-sync-time">同步中…</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-sync-now" onclick="PoE2OverlayUI.syncMarketNow()">刷新行情</button>
+      </div>
+    </div>
+
+    <!-- Accessible Navigation Tablist -->
+    <nav class="nav-tabs" role="tablist" aria-label="桌面悬浮助手功能模块" id="main-tablist">
+      <button type="button" class="nav-tab" id="tab-price" role="tab" aria-selected="true" aria-controls="panel-price" tabindex="0" data-tab="price">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        查价与换装
+      </button>
+      <button type="button" class="nav-tab" id="tab-maps" role="tab" aria-selected="false" aria-controls="panel-maps" tabindex="-1" data-tab="maps">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+        实时刷图
+      </button>
+      <button type="button" class="nav-tab" id="tab-macros" role="tab" aria-selected="false" aria-controls="panel-macros" tabindex="-1" data-tab="macros">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        快捷指令与正则
+      </button>
+      <button type="button" class="nav-tab" id="tab-campaign" role="tab" aria-selected="false" aria-controls="panel-campaign" tabindex="-1" data-tab="campaign">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        1.0开荒清单
+      </button>
+      <button type="button" class="nav-tab" id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings" tabindex="-1" data-tab="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        双服与热键设置
+      </button>
+      <button type="button" class="nav-tab" id="tab-manual" role="tab" aria-selected="false" aria-controls="panel-manual" tabindex="-1" data-tab="manual">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        详细使用说明
+      </button>
+    </nav>
+
+    <!-- Main Panels -->
+    <main class="main-body">
+      <!-- PANEL 1: Price Check & Gear Compare -->
+      <section class="tab-panel active" id="panel-price" role="tabpanel" aria-labelledby="tab-price">
+        <div class="grid-2">
+          <!-- Left: Appraisal Result -->
+          <div class="stack">
+            <div class="card card-gold">
+              <div class="row-between" style="margin-bottom:8px">
+                <span style="font-size:13px;font-weight:700;color:var(--gold-bright)">游戏内悬停装备按 <kbd>Ctrl+D</kbd> 一秒估价 · <kbd>Alt+E</kbd> 换装对比</span>
+                <div class="row" style="gap:6px">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.checkClipboard()">读取剪贴板查价</button>
+                </div>
+              </div>
+              <div class="row" style="gap:6px">
+                <span class="dim" style="font-size:12px">快速体验样本：</span>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.runSample('en_omen')">国际服·消减预兆×3</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.runSample('en_bow')">国际服·物理暴击双弦弓</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.runSample('cn_amulet')">国服·+2投射物精魂项链</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.runSample('cn_divine')">国服·神圣石×5</button>
+              </div>
+            </div>
+
+            <div id="price-result-root"></div>
+          </div>
+
+          <!-- Right: Live Listings + Manual Paste + Quick Currency Rates -->
+          <div class="stack">
+            <div id="trade-listings-root"></div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>手动粘贴装备文本</span>
+                <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.checkManualText()">开始解析查价</button>
+              </div>
+              <textarea id="manual-item-input" rows="5" class="selectable mono" placeholder="可将游戏内 Ctrl+C 的英文或国服简体装备文本直接粘贴到这里分析…"></textarea>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>热门通货与预兆速查</span>
+                <input type="text" id="quick-mkt-q" placeholder="搜索通货/预兆…" style="width:140px;padding:3px 7px;font-size:12px" oninput="PoE2OverlayUI.renderTopMarket()" />
+              </div>
+              <div style="max-height:215px;overflow-y:auto" id="quick-mkt-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 2: Real-Time Client.txt Map HUD -->
+      <section class="tab-panel" id="panel-maps" role="tabpanel" aria-labelledby="tab-maps">
+        <div class="stack">
+          <div class="stopwatch-card">
+            <div>
+              <div class="row" style="gap:8px;margin-bottom:3px">
+                <span class="pill pill-cyan" id="map-watch-pill">等待日志</span>
+                <span class="mono muted" id="map-zone-name" style="font-size:13.5px;font-weight:700;color:var(--text-main)">尚未检测到运行中的地图</span>
+              </div>
+              <div class="dim mono" id="map-path-disp" style="font-size:12px">日志路径：未配置</div>
+            </div>
+            <div style="text-align:right">
+              <div class="dim" style="font-size:12px">当前地图耗时</div>
+              <div class="stopwatch-time mono" id="map-stopwatch">00:00</div>
+            </div>
+          </div>
+
+          <div class="row-between">
+            <div class="row">
+              <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.autoDetectLog()">自动识别游戏 Client.txt</button>
+              <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.browseLog()">手动选择 Client.txt</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.loadDemoLog()">载入演示日志预览</button>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.refreshMaps()">立即刷新</button>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">近期刷图数</div><div class="kpi-val mono" id="kpi-runs" style="color:var(--gold-bright)">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">平均单图耗时</div><div class="kpi-val mono" id="kpi-avg" style="color:var(--cyan-bright)">0:00</div></div>
+            <div class="kpi-card"><div class="kpi-label">刷图节奏</div><div class="kpi-val mono" id="kpi-mph">0.0 张/时</div></div>
+            <div class="kpi-card"><div class="kpi-label">藏身处发呆 / 阵亡</div><div class="kpi-val mono" id="kpi-hide">0% / 0死</div></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-title">
+                <span>刷图节奏柱状图（青=快于均值 · 金=慢于均值 · 红=有阵亡）</span>
+              </div>
+              <div class="pace-bars" id="map-pace-bars"></div>
+              <div style="margin-top:10px;max-height:220px;overflow-y:auto">
+                <table class="data-table">
+                  <thead><tr><th>时间</th><th>区域</th><th>耗时</th><th>进出</th><th>阵亡</th></tr></thead>
+                  <tbody id="map-runs-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>实时交易密语捕获</span>
+                <span class="pill pill-gold mono" id="map-whisper-cnt">0 条</span>
+              </div>
+              <div id="map-whispers-list" class="stack" style="max-height:300px;overflow-y:auto"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 3: Safe Single-Action Macros & Bilingual Regex -->
+      <section class="tab-panel" id="panel-macros" role="tabpanel" aria-labelledby="tab-macros">
+        <div class="grid-2">
+          <div class="stack">
+            <div class="card card-gold">
+              <div class="card-title">
+                <span>合规单动作游戏快捷指令</span>
+                <span class="pill pill-emerald">100% 符合单键单动作</span>
+              </div>
+              <p class="muted" style="margin:0 0 10px;font-size:12px">所有指令严格遵守 GGG 与腾讯安全红线，仅在《流放之路 2》处于前台窗口时发送原生官方斜杠指令。</p>
+              <div class="grid-equal" style="gap:8px">
+                <button type="button" class="btn" onclick="PoE2OverlayUI.runChatCmd('/hideout')">回藏身处 <code>/hideout</code> <kbd>F5</kbd></button>
+                <button type="button" class="btn" onclick="PoE2OverlayUI.runChatCmd('/reloaditemfilter')">重载过滤 <code>/reloaditemfilter</code> <kbd>F6</kbd></button>
+                <button type="button" class="btn" onclick="PoE2OverlayUI.runChatCmd('/remaining')">查剩余怪物 <code>/remaining</code></button>
+                <button type="button" class="btn" onclick="PoE2OverlayUI.runChatCmd('/deaths')">查总阵亡数 <code>/deaths</code></button>
+                <button type="button" class="btn" onclick="PoE2OverlayUI.runChatCmd('/passives')">查剧情技能点 <code>/passives</code></button>
+                <button type="button" class="btn" onclick="PoE2OverlayUI.runChatCmd('/played')">查角色时长 <code>/played</code></button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>实时通货换汇速算器</span>
+                <span class="pill pill-cyan" id="conv-realm-tag">国际服实时汇率</span>
+              </div>
+              <div class="row" style="margin-bottom:8px">
+                <input type="number" id="conv-amt" value="1" min="0" step="0.5" class="mono" style="width:90px" oninput="PoE2OverlayUI.updateConverter()" />
+                <select id="conv-unit" style="flex:1" onchange="PoE2OverlayUI.updateConverter()">
+                  <option value="divine">神圣石 (Divine Orb)</option>
+                  <option value="chaos">混沌石 (Chaos Orb)</option>
+                  <option value="exalted">崇高石 (Exalted Orb)</option>
+                </select>
+              </div>
+              <div id="conv-result" class="mono selectable" style="padding:9px 11px;border-radius:8px;background:var(--bg-obsidian);border:1px solid var(--border-subtle);font-size:13px"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>异界引路石避坑 & 高收益正则（仓库搜索框即贴即用）</span>
+              <div class="row" style="gap:4px">
+                <button type="button" class="btn btn-sm" id="rx-lang-cn" onclick="PoE2OverlayUI.setRegexLang('cn')">国服简体</button>
+                <button type="button" class="btn btn-sm" id="rx-lang-en" onclick="PoE2OverlayUI.setRegexLang('en')">国际服英文</button>
+              </div>
+            </div>
+            <div class="muted" style="font-size:12px;margin-bottom:8px">红框为排除致命词缀，绿框为高收益必留词缀；长度严格控制在游戏上限 250 字符以内：</div>
+            <div id="regex-options-grid" class="grid-equal" style="gap:6px;margin-bottom:10px"></div>
+            <div class="row-between" style="margin-bottom:5px">
+              <span class="mono" id="regex-len-lbl" style="font-size:12px">0 / 250 字符</span>
+              <div class="row" style="gap:6px">
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.clearRegex()">清空勾选</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.copyRegex()">一键复制正则</button>
+              </div>
+            </div>
+            <input type="text" id="regex-output" class="mono selectable" readonly placeholder="勾选上方词缀自动生成游戏搜索框正则…" />
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 4: 1.0 Campaign Permanent Bonus Tracker -->
+      <section class="tab-panel" id="panel-campaign" role="tabpanel" aria-labelledby="tab-campaign">
+        <div class="stack">
+          <div class="card card-gold">
+            <div class="row-between" style="margin-bottom:8px">
+              <div>
+                <div style="font-size:14px;font-weight:700;color:var(--gold-bright)">PoE2 1.0 主线与间章永久奖励核对清单</div>
+                <div class="muted" style="font-size:12px">游戏内按 <kbd>Alt+C</kbd> 随时呼出勾选，再也不用切网页担心漏掉技能书或 +30 精魂 Boss</div>
+              </div>
+              <div class="row">
+                <select id="camp-char-sel" style="width:130px;padding:4px 8px;font-size:12px" onchange="PoE2OverlayUI.switchCampChar(this.value)"></select>
+                <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.addCampChar()">新建角色</button>
+              </div>
+            </div>
+            <div class="kpi-grid" style="margin-bottom:8px">
+              <div class="kpi-card"><div class="kpi-label">已拿永久天赋点</div><div class="kpi-val mono" id="camp-pts" style="color:var(--gold-bright)">0 / 24</div></div>
+              <div class="kpi-card"><div class="kpi-label">已拿基础精魂</div><div class="kpi-val mono" id="camp-spirit" style="color:var(--cyan-bright)">0 / 100</div></div>
+              <div class="kpi-card"><div class="kpi-label">完成总进度</div><div class="kpi-val mono" id="camp-total">0 / 24</div></div>
+              <div class="kpi-card"><div class="kpi-label">当前筛选</div>
+                <div class="row" style="gap:4px;margin-top:4px">
+                  <button type="button" class="btn btn-sm" id="cf-all" onclick="PoE2OverlayUI.setCampFilter('all')">全部</button>
+                  <button type="button" class="btn btn-sm" id="cf-todo" onclick="PoE2OverlayUI.setCampFilter('todo')">未拿</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="camp-list-root" class="stack"></div>
+        </div>
+      </section>
+
+      <!-- PANEL 5: Dual-Realm & Hotkey Settings -->
+      <section class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings">
+        <div class="grid-2">
+          <div class="stack">
+            <div class="card card-gold">
+              <div class="card-title">
+                <span>国际服 & 腾讯国服双区服设置</span>
+                <span class="pill pill-emerald">Cookie 仅存本机</span>
+              </div>
+              <div class="stack">
+                <div class="grid-equal">
+                  <div>
+                    <label class="field-label" for="set-global-league">国际服赛区（Global League）</label>
+                    <input type="text" id="set-global-league" placeholder="如：Standard 或当前赛季名" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="set-cn-league">腾讯国服赛区名</label>
+                    <input type="text" id="set-cn-league" placeholder="如：瓦尔克拉斯征服者 或 标准模式" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="field-label" for="set-cn-cookie">腾讯国服 POESESSID（可选 · 填写后国服 Ctrl+D 可直拉实时挂单价）</label>
+                  <div class="row" style="gap:6px">
+                    <input type="password" id="set-cn-cookie" style="flex:1" placeholder="留空也能跳转国服集市；填入本机登录 Cookie 可在浮窗直接显示挂单均价" />
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.toggleSecret('set-cn-cookie')">显隐</button>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="field-label" for="set-global-cookie">国际服 POESESSID（可选 · 仅在你频繁搜索官方 Trade2 时防限流）</label>
+                  <div class="row" style="gap:6px">
+                    <input type="password" id="set-global-cookie" style="flex:1" placeholder="国际服通常留空即可使用" />
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.toggleSecret('set-global-cookie')">显隐</button>
+                  </div>
+                </div>
+
+                <div class="grid-equal">
+                  <div>
+                    <label class="field-label" for="set-cn-de">国服兜底汇率：1 神圣石 ≈ ? 崇高石</label>
+                    <input type="number" id="set-cn-de" min="1" step="5" class="mono" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="set-cn-mult">国服物价参考倍率</label>
+                    <input type="number" id="set-cn-mult" min="0.2" max="5" step="0.05" class="mono" />
+                  </div>
+                </div>
+
+                <div class="row-between" style="padding-top:4px">
+                  <label class="row" style="gap:6px;cursor:pointer;font-size:12.5px">
+                    <input type="checkbox" id="set-hk-enabled" />
+                    启用全局游戏热键（Ctrl+D / Alt+E / F5 / F6 / F9）
+                  </label>
+                  <button type="button" class="btn btn-primary" onclick="PoE2OverlayUI.saveSettings()">保存全部设置</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>站长/管理员专用：国服实盘行情同步至网页端</span>
+                <span class="pill pill-gold">可选进阶</span>
+              </div>
+              <p class="muted" style="margin:0 0 8px;font-size:12px">
+                若你是流放实验室管理员，可在上方填入本机国服 <code>POESESSID</code> 与服务器 <code>CN_MARKET_SYNC_TOKEN</code>，点击下方按钮礼貌采集国服 20 项核心通货/预兆均价并推送至 <code>poe2lab.cc</code>，让网页端所有国服玩家共享实盘报价。
+              </p>
+              <div class="row" style="gap:6px;margin-bottom:8px">
+                <input type="password" id="set-cn-sync-token" style="flex:1" placeholder="管理员推送密钥 X-CN-Sync-Token（普通玩家留空）" />
+                <button type="button" class="btn btn-cyan btn-sm" id="btn-cn-push" onclick="PoE2OverlayUI.pushCnMarketToServer()">一键采集并同步国服实盘</button>
+              </div>
+              <div id="cn-push-status" class="mono muted" style="font-size:12px"></div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="card card-cyan">
+              <div class="card-title">
+                <span>Alt+E 换装算伤 · 绑定当前角色构筑</span>
+              </div>
+              <div class="stack">
+                <div class="grid-equal">
+                  <div>
+                    <label class="field-label" for="set-pob-class">当前职业/升华</label>
+                    <input type="text" id="set-pob-class" placeholder="如：锐眼 / 暴风编织者 / 泰坦" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="set-pob-skill">主攻技能</label>
+                    <input type="text" id="set-pob-skill" placeholder="如：闪电箭 / 电球 / 裂地重击" />
+                  </div>
+                </div>
+                <div>
+                  <label class="field-label" for="set-pob-code">PoB2 构筑分享码（选填，不填也可基于职业与主技能估算换装提升）</label>
+                  <textarea id="set-pob-code" rows="3" class="mono selectable" placeholder="粘贴你的 PoB2 构筑导出码…"></textarea>
+                </div>
+                <div class="row-between">
+                  <span class="dim" style="font-size:12px">修改后点左侧「保存全部设置」生效</span>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openWebPortal()">打开流放实验室网页版 ↗</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>30 秒获取本机 POESESSID 教程（仅国服直连查挂单需要）</span></div>
+              <ol class="muted" style="margin:0;padding-left:18px;font-size:12px;line-height:1.75">
+                <li>用 Chrome / Edge 浏览器打开腾讯国服官方集市 <code>poe.game.qq.com/trade2</code> 并登录你的 QQ/微信账号。</li>
+                <li>按键盘 <kbd>F12</kbd> 打开开发者工具，点击顶部「Application（应用）」（若看不到点右上角 <code>&gt;&gt;</code>）。</li>
+                <li>左侧展开 <strong>Cookies</strong> → 选中 <code>https://poe.game.qq.com</code>。</li>
+                <li>在列表中找到名称为 <code>POESESSID</code> 的一行，双击其 <strong>Value（值）</strong> 列复制整串字符。</li>
+                <li>粘贴到左侧「腾讯国服 POESESSID」输入框并点击保存即可。该值仅保存在你自己的电脑上。</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 6: Comprehensive Built-in Chinese Manual -->
+      <section class="tab-panel" id="panel-manual" role="tabpanel" aria-labelledby="tab-manual">
+        <div class="grid-2">
+          <div class="card stack">
+            <div class="card-title"><span>详细使用说明与上手步骤</span><span class="pill pill-emerald">零风险合规</span></div>
+            <div>
+              <strong style="color:var(--gold-bright)">第一步：务必将游戏设为「无边框窗口化」</strong>
+              <p class="muted" style="margin:4px 0 0">进入游戏 → 选项（Options）→ 图像（Graphics）→ 显示模式改为 <strong>无边框窗口化（Windowed Fullscreen）</strong>。独占全屏会阻止一切桌面悬浮窗置顶显示。</p>
+            </div>
+            <div>
+              <strong style="color:var(--gold-bright)">第二步：在顶部一键切换「国际服 / 腾讯国服」</strong>
+              <p class="muted" style="margin:4px 0 0">国际服默认每 30 分钟自动同步最新通货/预兆/精华/符文实价，无需任何配置开箱即用；腾讯国服除汇率参考与一键跳集市外，在「双服与热键设置」填入本机 <code>POESESSID</code> 后即可直接拉取国服官方精确在售挂单。</p>
+            </div>
+            <div>
+              <strong style="color:var(--gold-bright)">第三步：游戏内悬停查价与无感切回游戏</strong>
+              <p class="muted" style="margin:4px 0 0">鼠标移到背包/仓库/地上的任意物品上按 <kbd>Ctrl+D</kbd>，悬浮窗自动弹出显示实时单价、整组总价、词缀中文翻译与 T 级评估；看完按 <kbd>Esc</kbd> 或右上角「—」即可瞬间隐藏并把输入焦点还给游戏，丝毫不耽误走位。</p>
+            </div>
+            <div>
+              <strong style="color:var(--gold-bright)">第四步：遇到热键不响应怎么办？</strong>
+              <p class="muted" style="margin:4px 0 0">① 确认游戏不是「独占全屏」；② 若你的 PoE2（尤其是国服 WeGame 或部分加速器启动时）是以管理员权限运行的，Windows 会拦截普通权限软件的热键，此时右键 <code>PoE2LabOverlay.exe</code> 选择「以管理员身份运行」即可立即解决；③ 确认未与其他查价软件同时抢占 <kbd>Ctrl+D</kbd>。</p>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="card">
+              <div class="card-title"><span>全部快捷键一览</span></div>
+              <table class="data-table">
+                <thead><tr><th style="width:92px">快捷键</th><th>触发效果</th></tr></thead>
+                <tbody>
+                  <tr><td><kbd>Ctrl + D</kbd></td><td>悬停装备一键查价 + 词缀中英解析</td></tr>
+                  <tr><td><kbd>Alt + E</kbd></td><td>悬停装备换装 DPS/EHP 提升对比</td></tr>
+                  <tr><td><kbd>Alt + M</kbd></td><td>呼出实时刷图节奏与交易密语 HUD</td></tr>
+                  <tr><td><kbd>Alt + C</kbd></td><td>呼出 1.0 开荒永久奖励清单</td></tr>
+                  <tr><td><kbd>F5</kbd></td><td>发送 <code>/hideout</code> 一键回藏身处</td></tr>
+                  <tr><td><kbd>F6</kbd></td><td>发送 <code>/reloaditemfilter</code> 热重载过滤</td></tr>
+                  <tr><td><kbd>F9</kbd></td><td>随时显示 / 隐藏桌面悬浮窗</td></tr>
+                  <tr><td><kbd>Esc</kbd></td><td>隐藏浮窗并将操作焦点归还游戏</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card card-cyan">
+              <div class="card-title"><span>隐私与账号安全承诺</span></div>
+              <ul class="muted" style="margin:0;padding-left:17px;font-size:12px;line-height:1.75">
+                <li><strong>零内存读取 / 零注入</strong>：不触碰游戏进程与客户端任何文件。</li>
+                <li><strong>严格单键单动作</strong>：只执行官方允许的剪贴板复制与单条聊天指令。</li>
+                <li><strong>Cookie 绝不离机</strong>：配置文件保存在 <code>%APPDATA%\PoE2LabOverlay\config.json</code>。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Status Footer -->
+    <footer class="footer-bar">
+      <div class="row" style="gap:8px">
+        <span><kbd>Ctrl+D</kbd> 查价</span>
+        <span><kbd>Alt+E</kbd> 换装</span>
+        <span class="footer-hotkeys-extra"><kbd>Alt+M</kbd> 刷图</span>
+        <span class="footer-hotkeys-extra"><kbd>F5</kbd> 回藏身处</span>
+        <span><kbd>Esc</kbd> 回游戏</span>
+      </div>
+      <span class="mono" id="footer-status">就绪 · poe2lab.cc</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

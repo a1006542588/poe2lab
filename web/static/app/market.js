@@ -3,6 +3,7 @@ let MARKET_LOADED = false;
 let MARKET_REALM = localStorage.getItem("poe2_market_realm") || "intl"; // intl | cn
 let MARKET_LAST_RES = null;
 let MARKET_ALL_ITEMS = [];
+let MARKET_AUTO_TIMER = null;
 
 function initMarketRealmUI() {
   const isCn = MARKET_REALM === "cn";
@@ -62,6 +63,15 @@ function openTradeSearch(nameCn, nameEn) {
 
 async function ensureMarketLoaded() {
   initMarketRealmUI();
+  if (!MARKET_AUTO_TIMER) {
+    // 每 5 分钟静默拉取一次最新缓存（后端每 30 分钟全自动同步 poe.ninja 国际服行情）
+    MARKET_AUTO_TIMER = setInterval(() => {
+      const mktView = document.getElementById("view-market");
+      if (mktView && mktView.classList.contains("active")) {
+        runMarketSearch();
+      }
+    }, 5 * 60 * 1000);
+  }
   if (MARKET_LOADED) return;
   MARKET_LOADED = true;
   await runMarketSearch();
@@ -71,15 +81,36 @@ function renderMarketTable(res) {
   const tbody = document.getElementById("mkt-tbody");
   const isCn = MARKET_REALM === "cn";
   const rt = res.rates || {};
+  const autoInfo = res.auto_refresh || {};
+  const cnLive = res.cn_live || {};
+  const cnMap = cnLive.prices_map || {};
+  const hasCnLive = Boolean(cnLive.available && cnLive.item_count > 0);
   const intlDE = Number(rt.divine_to_exalted || 150);
   const intlDC = Number(rt.divine_to_chaos || 60);
-  const cnDE = Math.max(1, Number(document.getElementById("mkt-cn-de")?.value || intlDE));
+  const cnLiveDE = Number((cnLive.rates || {}).divine_to_exalted || 0);
+  const cnDE = Math.max(1, Number(document.getElementById("mkt-cn-de")?.value || (cnLiveDE > 0 ? cnLiveDE : intlDE)));
   const cnMult = Math.max(0.1, Number(document.getElementById("mkt-cn-mult")?.value || 1.0));
+
+  const autoPill = document.getElementById("mkt-auto-pill");
+  if (autoPill) {
+    const mins = Number(autoInfo.interval_min || 30);
+    if (isCn && hasCnLive) {
+      autoPill.textContent = `国服实盘已接入 ${cnLive.item_count} 项 · ${cnLive.updated_at || "刚同步"}`;
+      autoPill.style.borderColor = "rgba(216,168,90,.48)";
+      autoPill.style.color = "var(--gold-strong)";
+    } else {
+      autoPill.textContent = `国际服后台每 ${mins} 分钟自动同步 · 页面免刷自动更新`;
+      autoPill.style.borderColor = "rgba(101,202,138,.42)";
+      autoPill.style.color = "#7CE3A1";
+    }
+  }
 
   const rateEl = document.getElementById("mkt-rate-badge");
   if (rateEl) {
     if (isCn) {
-      rateEl.textContent = `国服校准：1神圣 ≈ ${cnDE}崇高（倍率 ${cnMult.toFixed(2)}×）`;
+      rateEl.textContent = hasCnLive && cnLiveDE > 0
+        ? `国服实盘汇率：1神圣 ≈ ${cnLiveDE}崇高（已覆盖 ${cnLive.item_count} 项）`
+        : `国服校准：1神圣 ≈ ${cnDE}崇高（倍率 ${cnMult.toFixed(2)}×）`;
     } else {
       rateEl.textContent = rt.divine_to_exalted
         ? `国际服实时：1神圣 ≈ ${rt.divine_to_exalted}崇高 ≈ ${rt.divine_to_chaos}混沌`
@@ -90,13 +121,15 @@ function renderMarketTable(res) {
   const leagueDisp = res.league_cn || res.league || "标准永恒";
   if (metaEl) {
     metaEl.textContent = isCn
-      ? `区服：腾讯国服（降临 · 参考换算）｜ 基准赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条`
-      : `区服：国际服（实时行情）｜ 赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条 ｜ 同步：${res.updated_at || "—"}`;
+      ? (hasCnLive
+        ? `区服：腾讯国服（实盘 ${cnLive.item_count} 项 + 折算补充）｜ 同步：${cnLive.updated_at || "—"} ｜ 共 ${res.total_matched || 0} 条`
+        : `区服：腾讯国服（降临 · 参考换算）｜ 基准赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条`)
+      : `区服：国际服（30分钟自动同步）｜ 赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条 ｜ 最近同步：${res.updated_at || "—"}`;
   }
   const thD = document.getElementById("mkt-th-d");
   const thE = document.getElementById("mkt-th-e");
-  if (thD) thD.textContent = isCn ? "参考神圣" : "神圣价";
-  if (thE) thE.textContent = isCn ? "参考崇高" : "崇高价";
+  if (thD) thD.textContent = isCn ? (hasCnLive ? "国服神圣" : "参考神圣") : "神圣价";
+  if (thE) thE.textContent = isCn ? (hasCnLive ? "国服崇高" : "参考崇高") : "崇高价";
 
   if (!tbody) return;
   const items = res.items || [];
@@ -110,12 +143,15 @@ function renderMarketTable(res) {
     const ch = Number(it.change_7d_pct || 0);
     const chCls = ch > 0 ? "trend-up" : (ch < 0 ? "trend-down" : "");
     const chTxt = ch > 0 ? `+${ch.toFixed(1)}%` : `${ch.toFixed(1)}%`;
+    const cnHit = isCn ? (cnMap[it.name_cn || ""] || cnMap[(it.name_en || "").toLowerCase()] || null) : null;
     const rawD = Number(it.divine || 0);
-    const dispD = isCn ? rawD * cnMult : rawD;
-    const dispE = isCn ? dispD * cnDE : Number(it.exalted || 0);
-    const dispC = isCn ? dispD * intlDC : Number(it.chaos || 0);
+    const dispD = cnHit ? Number(cnHit.divine || 0) : (isCn ? rawD * cnMult : rawD);
+    const dispE = cnHit ? Number(cnHit.exalted || 0) : (isCn ? dispD * cnDE : Number(it.exalted || 0));
+    const dispC = cnHit ? Number(cnHit.chaos || 0) : (isCn ? dispD * intlDC : Number(it.chaos || 0));
     const realmTag = isCn
-      ? '<span class="tag-pill" style="border-color:rgba(214,69,80,.42);color:#FFB4BA;white-space:nowrap">腾讯国服·估</span>'
+      ? (cnHit
+        ? '<span class="tag-pill" style="border-color:rgba(216,168,90,.5);color:var(--gold-strong);white-space:nowrap">腾讯国服·实盘</span>'
+        : '<span class="tag-pill" style="border-color:rgba(214,69,80,.42);color:#FFB4BA;white-space:nowrap">腾讯国服·估</span>')
       : '<span class="tag-pill" style="border-color:rgba(92,199,191,.36);color:var(--gem-teal);white-space:nowrap">国际服·实时</span>';
     const tradeBtnTxt = isCn ? "复制+国服集市 ↗" : "复制+国际集市 ↗";
     return `
@@ -186,7 +222,7 @@ async function refreshMarketPrices(targetLeague = "") {
     const metaEl = document.getElementById("mkt-meta");
     if (metaEl) metaEl.textContent = "同步失败：" + e.message;
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "同步国际服最新市价"; }
+    if (btn) { btn.disabled = false; btn.textContent = "立即手动刷新"; }
   }
 }
 

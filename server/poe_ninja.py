@@ -25,7 +25,8 @@ from typing import Any
 from engine.agent import ROOT, ModDatabase
 
 CACHE_PATH = ROOT / "output" / "wiki" / "poe_ninja_economy.json"
-CACHE_TTL_SEC = 4 * 3600
+CN_CACHE_PATH = ROOT / "output" / "wiki" / "cn_market_economy.json"
+CACHE_TTL_SEC = 30 * 60  # 国际服每 30 分钟自动刷新一次
 
 LEAGUE_EN_TO_CN: dict[str, str] = {
     "conquerors of wraeclast": "瓦尔克拉斯征服者",
@@ -404,6 +405,83 @@ def translate_market_item_cn(name_en: str, en_to_cn: dict[str, str]) -> str:
     return raw
 
 _MEM_CACHE: dict[str, Any] | None = None
+_CN_MEM_CACHE: dict[str, Any] | None = None
+
+
+def load_cn_market_cache() -> dict[str, Any]:
+    """读取腾讯国服（流放之路：降临）实盘行情缓存（由桌面助手或国服采集器推送）。"""
+    global _CN_MEM_CACHE
+    if _CN_MEM_CACHE is None and CN_CACHE_PATH.exists():
+        try:
+            _CN_MEM_CACHE = json.loads(CN_CACHE_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            _CN_MEM_CACHE = None
+    if not isinstance(_CN_MEM_CACHE, dict) or not _CN_MEM_CACHE.get("items"):
+        return {
+            "available": False,
+            "source": "poe.game.qq.com",
+            "league": "",
+            "updated_at": 0,
+            "updated_at_iso": "",
+            "rates": {},
+            "item_count": 0,
+            "items": [],
+        }
+    return {"available": True, **_CN_MEM_CACHE}
+
+
+def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
+    """写入并持久化腾讯国服实盘行情快照。"""
+    global _CN_MEM_CACHE
+    raw_items = payload.get("items") or []
+    if not isinstance(raw_items, list) or not raw_items:
+        raise ValueError("items 不能为空")
+    rates_in = payload.get("rates") or {}
+    d2e = float(rates_in.get("divine_to_exalted") or 0)
+    d2c = float(rates_in.get("divine_to_chaos") or 0)
+
+    cleaned: list[dict[str, Any]] = []
+    for it in raw_items[:500]:
+        if not isinstance(it, dict):
+            continue
+        name_cn = str(it.get("name_cn") or "").strip()
+        name_en = str(it.get("name_en") or "").strip()
+        if not (name_cn or name_en):
+            continue
+        div_val = float(it.get("divine") or 0.0)
+        ex_val = float(it.get("exalted") or (div_val * d2e if d2e > 0 else 0.0))
+        ch_val = float(it.get("chaos") or (div_val * d2c if d2c > 0 else 0.0))
+        if div_val <= 0 and ex_val > 0 and d2e > 0:
+            div_val = ex_val / d2e
+        cleaned.append({
+            "name_cn": name_cn or name_en,
+            "name_en": name_en,
+            "category": str(it.get("category") or "通货").strip(),
+            "divine": round(div_val, 4),
+            "chaos": round(ch_val, 2),
+            "exalted": round(ex_val, 2),
+            "listings": int(it.get("listings") or 0),
+        })
+    if not cleaned:
+        raise ValueError("没有有效的国服价格条目")
+
+    now = int(time.time())
+    snap = {
+        "source": str(payload.get("source") or "poe.game.qq.com (国服实盘同步)").strip(),
+        "league": str(payload.get("league") or "瓦尔克拉斯征服者").strip(),
+        "updated_at": now,
+        "updated_at_iso": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
+        "rates": {
+            "divine_to_exalted": round(d2e, 2),
+            "divine_to_chaos": round(d2c, 2),
+        },
+        "item_count": len(cleaned),
+        "items": cleaned,
+    }
+    CN_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CN_CACHE_PATH.write_text(json.dumps(snap, ensure_ascii=False, indent=2), encoding="utf-8")
+    _CN_MEM_CACHE = snap
+    return {"available": True, **snap}
 
 
 def _http_get_json(url: str, timeout: float = 18.0) -> dict[str, Any]:
@@ -691,7 +769,7 @@ def query_market_prices(
         "updated_at": snap.get("updated_at_iso", ""),
         "rates": snap.get("rates") or {},
         "total_matched": len(matched),
-        "items": matched[: max(1, min(limit, 80))],
+        "items": matched[: max(1, min(limit, 500))],
     }
 
 
