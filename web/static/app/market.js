@@ -4,6 +4,7 @@ let MARKET_REALM = localStorage.getItem("poe2_market_realm") || "intl"; // intl 
 let MARKET_LAST_RES = null;
 let MARKET_ALL_ITEMS = [];
 let MARKET_AUTO_TIMER = null;
+let MARKET_CN_USER_EDITED = false;
 
 function initMarketRealmUI() {
   const isCn = MARKET_REALM === "cn";
@@ -42,6 +43,7 @@ function setMarketRealm(realm) {
 }
 
 function onCnCalibChange() {
+  MARKET_CN_USER_EDITED = true;
   const deVal = Number(document.getElementById("mkt-cn-de")?.value || 180);
   const multVal = Number(document.getElementById("mkt-cn-mult")?.value || 1.0);
   localStorage.setItem("poe2_cn_de_rate", String(deVal));
@@ -88,14 +90,31 @@ function renderMarketTable(res) {
   const intlDE = Number(rt.divine_to_exalted || 150);
   const intlDC = Number(rt.divine_to_chaos || 60);
   const cnLiveDE = Number((cnLive.rates || {}).divine_to_exalted || 0);
-  const cnDE = Math.max(1, Number(document.getElementById("mkt-cn-de")?.value || (cnLiveDE > 0 ? cnLiveDE : intlDE)));
+  const cnLiveDC = Number((cnLive.rates || {}).divine_to_chaos || 0);
+  const deInp = document.getElementById("mkt-cn-de");
+  if (hasCnLive && cnLiveDE > 0 && deInp && !MARKET_CN_USER_EDITED) {
+    deInp.value = String(Math.round(cnLiveDE));
+  }
+  const cnDE = Math.max(1, Number(deInp?.value || (cnLiveDE > 0 ? cnLiveDE : intlDE)));
+  const cnDC = hasCnLive && cnLiveDC > 0 ? cnLiveDC : intlDC;
   const cnMult = Math.max(0.1, Number(document.getElementById("mkt-cn-mult")?.value || 1.0));
+
+  const badge = document.getElementById("mkt-realm-badge");
+  if (badge && isCn && hasCnLive) {
+    badge.className = "mkt-server-badge cn";
+    badge.textContent = `当前区服：腾讯国服（${cnLive.league || "瓦尔克拉斯征服者"} · 官盘实时同步）`;
+  }
+  const cnDesc = document.getElementById("mkt-cn-desc");
+  if (cnDesc && isCn && hasCnLive) {
+    cnDesc.innerHTML = `<strong style="color:var(--gold-strong)">腾讯国服（${escHtml(cnLive.league || "瓦尔克拉斯征服者")} · 官盘已接入）：</strong>已从腾讯官方集市自动测得实时官盘汇率（<strong>1 神圣 = ${cnLiveDE.toFixed(0)} 崇高 ≈ ${cnLiveDC.toFixed(1)} 混沌</strong>）及 ${cnLive.item_count} 项核心硬通货/终局物品实盘价（每 60 分钟自动刷新）；其余通货交易所物品按该官盘实时汇率精准换算。如需游戏内按 <code>Ctrl+D</code> 悬浮直查单件装备挂单，可下载「<a href="javascript:void(0)" onclick="switchWorkspace('workshop');setTimeout(()=>{if(window.PoE2Workshop)PoE2Workshop.switchTab('desktop');},160)" style="color:var(--gold-strong);text-decoration:underline">流放实验室桌面悬浮版</a>」。`;
+  }
 
   const autoPill = document.getElementById("mkt-auto-pill");
   if (autoPill) {
     const mins = Number(autoInfo.interval_min || 30);
+    const cnMins = Number((cnLive.auto_refresh || {}).interval_min || 60);
     if (isCn && hasCnLive) {
-      autoPill.textContent = `国服实盘已接入 ${cnLive.item_count} 项 · ${cnLive.updated_at || "刚同步"}`;
+      autoPill.textContent = `腾讯国服官盘每 ${cnMins} 分钟自动同步 · ${cnLive.updated_at || "刚同步"}`;
       autoPill.style.borderColor = "rgba(216,168,90,.48)";
       autoPill.style.color = "var(--gold-strong)";
     } else {
@@ -109,7 +128,7 @@ function renderMarketTable(res) {
   if (rateEl) {
     if (isCn) {
       rateEl.textContent = hasCnLive && cnLiveDE > 0
-        ? `国服实盘汇率：1神圣 ≈ ${cnLiveDE}崇高（已覆盖 ${cnLive.item_count} 项）`
+        ? `腾讯国服官盘：1神圣 ≈ ${cnLiveDE.toFixed(0)}崇高 ≈ ${cnLiveDC.toFixed(1)}混沌`
         : `国服校准：1神圣 ≈ ${cnDE}崇高（倍率 ${cnMult.toFixed(2)}×）`;
     } else {
       rateEl.textContent = rt.divine_to_exalted
@@ -122,7 +141,7 @@ function renderMarketTable(res) {
   if (metaEl) {
     metaEl.textContent = isCn
       ? (hasCnLive
-        ? `区服：腾讯国服（实盘 ${cnLive.item_count} 项 + 折算补充）｜ 同步：${cnLive.updated_at || "—"} ｜ 共 ${res.total_matched || 0} 条`
+        ? `区服：腾讯国服（${cnLive.league || leagueDisp} · 官盘 ${cnLive.item_count} 项 + 官盘汇率折算）｜ 最近同步：${cnLive.updated_at || "—"} ｜ 共 ${res.total_matched || 0} 条`
         : `区服：腾讯国服（降临 · 参考换算）｜ 基准赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条`)
       : `区服：国际服（30分钟自动同步）｜ 赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条 ｜ 最近同步：${res.updated_at || "—"}`;
   }
@@ -147,11 +166,13 @@ function renderMarketTable(res) {
     const rawD = Number(it.divine || 0);
     const dispD = cnHit ? Number(cnHit.divine || 0) : (isCn ? rawD * cnMult : rawD);
     const dispE = cnHit ? Number(cnHit.exalted || 0) : (isCn ? dispD * cnDE : Number(it.exalted || 0));
-    const dispC = cnHit ? Number(cnHit.chaos || 0) : (isCn ? dispD * intlDC : Number(it.chaos || 0));
+    const dispC = cnHit ? Number(cnHit.chaos || 0) : (isCn ? dispD * cnDC : Number(it.chaos || 0));
     const realmTag = isCn
       ? (cnHit
-        ? '<span class="tag-pill" style="border-color:rgba(216,168,90,.5);color:var(--gold-strong);white-space:nowrap">腾讯国服·实盘</span>'
-        : '<span class="tag-pill" style="border-color:rgba(214,69,80,.42);color:#FFB4BA;white-space:nowrap">腾讯国服·估</span>')
+        ? '<span class="tag-pill" style="border-color:rgba(216,168,90,.55);color:var(--gold-strong);white-space:nowrap">腾讯国服·官盘</span>'
+        : (hasCnLive
+          ? '<span class="tag-pill" style="border-color:rgba(214,69,80,.42);color:#FFB4BA;white-space:nowrap">国服·官盘汇率</span>'
+          : '<span class="tag-pill" style="border-color:rgba(214,69,80,.42);color:#FFB4BA;white-space:nowrap">腾讯国服·估</span>'))
       : '<span class="tag-pill" style="border-color:rgba(92,199,191,.36);color:var(--gem-teal);white-space:nowrap">国际服·实时</span>';
     const tradeBtnTxt = isCn ? "复制+国服集市 ↗" : "复制+国际集市 ↗";
     return `
@@ -250,18 +271,21 @@ function updateMarketConverter() {
   const sel = document.getElementById("mkt-conv-item");
   if (!out || !MARKET_LAST_RES) return;
   const rt = MARKET_LAST_RES.rates || {};
+  const cnLive = MARKET_LAST_RES.cn_live || {};
   const isCn = MARKET_REALM === "cn";
   const intlDE = Math.max(1, Number(rt.divine_to_exalted || 120));
   const intlDC = Math.max(1, Number(rt.divine_to_chaos || 60));
+  const cnLiveDC = Number((cnLive.rates || {}).divine_to_chaos || 0);
   const cnDE = Math.max(1, Number(document.getElementById("mkt-cn-de")?.value || intlDE));
   const cnMult = Math.max(0.1, Number(document.getElementById("mkt-cn-mult")?.value || 1.0));
   const effDE = isCn ? cnDE : intlDE;
+  const effDC = isCn && cnLive.available && cnLiveDC > 0 ? cnLiveDC : intlDC;
   const amt = Math.max(0, Number(amtInp?.value || 0));
   const key = sel?.value || "__divine__";
 
   let unitDiv = 1.0;
   if (key === "__divine__") unitDiv = 1.0;
-  else if (key === "__chaos__") unitDiv = 1.0 / intlDC;
+  else if (key === "__chaos__") unitDiv = 1.0 / effDC;
   else if (key === "__exalted__") unitDiv = 1.0 / effDE;
   else {
     const pool = MARKET_ALL_ITEMS.length ? MARKET_ALL_ITEMS : (MARKET_LAST_RES.items || []);
@@ -269,7 +293,7 @@ function updateMarketConverter() {
     if (found) unitDiv = Number(found.divine || 0) * (isCn ? cnMult : 1.0);
   }
   const totalD = amt * unitDiv;
-  const totalC = totalD * intlDC;
+  const totalC = totalD * effDC;
   const totalE = totalD * effDE;
   out.innerHTML =
     `<strong style="color:var(--gold-strong)">${totalD.toFixed(totalD >= 1 ? 2 : 3)} 神圣(D)</strong>` +

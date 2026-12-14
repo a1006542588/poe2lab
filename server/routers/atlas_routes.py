@@ -422,10 +422,12 @@ def api_market_prices(
     res["available_leagues_cn"] = {lg: translate_league_cn(lg) for lg in avail}
     res["meta_builds"] = snap.get("meta_builds") or []
     try:
-        from server.main import MARKET_AUTO_STATE
+        from server.main import CN_MARKET_AUTO_STATE, MARKET_AUTO_STATE
         auto_state = dict(MARKET_AUTO_STATE)
+        cn_auto_state = dict(CN_MARKET_AUTO_STATE)
     except Exception:
         auto_state = {"interval_sec": 1800, "last_auto_ok_ts": 0.0, "next_refresh_ts": 0.0, "last_error": ""}
+        cn_auto_state = {"enabled": False, "interval_sec": 3600, "cookie_expired": False, "last_error": ""}
     res["auto_refresh"] = {
         "enabled": True,
         "interval_min": max(1, int(round(float(auto_state.get("interval_sec") or 1800) / 60))),
@@ -448,6 +450,13 @@ def api_market_prices(
         "rates": cn_snap.get("rates") or {},
         "item_count": int(cn_snap.get("item_count") or 0),
         "prices_map": cn_by_name,
+        "items": cn_snap.get("items") or [],
+        "auto_refresh": {
+            "enabled": bool(cn_auto_state.get("enabled")),
+            "interval_min": max(1, int(round(float(cn_auto_state.get("interval_sec") or 3600) / 60))),
+            "cookie_expired": bool(cn_auto_state.get("cookie_expired")),
+            "last_error": str(cn_auto_state.get("last_error") or ""),
+        },
     }
     return {"ok": True, **res}
 

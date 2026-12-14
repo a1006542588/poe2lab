@@ -456,7 +456,7 @@ class TradeClient:
         ilvl = int(parsed.get("ilvl") or 0)
 
         query_obj: dict[str, Any] = {
-            "status": {"option": "online"},
+            "status": {"option": "available"},
             "stats": [{"type": "and", "filters": []}],
         }
         if rarity == "传奇" and name and base_type and name != base_type:
