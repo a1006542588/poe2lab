@@ -60,7 +60,7 @@ DOC_TYPE_LABELS: dict[str, str] = {
     "base_item": "装备基底图鉴",
     "anoint": "液化情感涂油",
     "vaal_enchant": "瓦尔腐化附魔",
-    "market": "国际服实时市价",
+    "market": "双服实时市价",
 }
 
 DOC_TYPE_COLORS: dict[str, str] = {
@@ -138,6 +138,14 @@ _QUERY_EXPANSIONS: tuple[tuple[str, ...], ...] = (
     ("红衣", "满溢之甲", "loreweave"),
     ("自爆", "幻梦者之掌", "palm of the dreamer", "25%"),
     ("失神", "失神项链", "absent amulet", "0 精魂"),
+    ("过滤器", "掉落过滤", "loot filter", ".filter", "WaystoneTier", "Invalid BaseType", "reloaditemfilter"),
+    ("正则", "regex", "引路石避坑", "250字符", "250 字符", "商人淘金"),
+    ("稳帧", "掉帧", "卡顿", "poe2_production_Config.ini", "channel_count", "DirectX12", "Vulkan"),
+    ("腾讯国服", "国服", "流放之路：降临", "降临", "poe.game.qq.com", "POESESSID", "官盘汇率"),
+    ("桌面悬浮助手", "悬浮查价", "PoE2LabOverlay", "无边框窗口化", "Windowed Fullscreen", "Client.txt", "流放之路(511)"),
+    ("蒙特卡洛", "期望成本", "P50", "P90", "非酋保底", "止损线", "换装对比"),
+    ("国际服汉化", "油猴", "Tampermonkey", "oo2core_9_win64.dll", "Bundles2", "Content.ggpk"),
+    ("瓦尔克拉斯征服者", "Conquerors of Wraeclast", "卡鲁群岛", "间章", "100 精魂", "24 点天赋"),
 )
 
 _EXP_MAP: dict[str, set[str]] = {}
@@ -509,6 +517,56 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
                 "content": "\n".join(g_lines),
             })
 
+    # 3b. 社区构筑分享广场公开实测攻略（SharedBuild，含 1.0 锐眼全阶段实测等精品长文）
+    try:
+        from sqlalchemy import select
+        from server.database import SessionLocal
+        from server.models import SharedBuild
+
+        with SessionLocal() as sess:
+            pub_builds = sess.execute(
+                select(SharedBuild).where(SharedBuild.is_public.is_(True)).limit(60)
+            ).scalars().all()
+            for sb in pub_builds:
+                sb_title = (sb.title or "").strip()
+                if not sb_title:
+                    continue
+                payload = {}
+                try:
+                    payload = json.loads(sb.payload_json or "{}") if isinstance(sb.payload_json, str) else {}
+                except Exception:
+                    payload = {}
+                guide = payload.get("guide") if isinstance(payload, dict) else None
+                sb_tags = f"{sb_title} {sb.class_name or ''} {sb.ascendancy_name or ''} {sb.main_skill or ''} 构筑广场 实测攻略"
+                parts = [
+                    f"【构筑广场实测 BD · {sb_title}】",
+                    f"职业/升华：{sb.class_name or ''} / {sb.ascendancy_name or ''} ｜ 主技能：{sb.main_skill or ''} ｜ 预算：{sb.budget_tier or ''}",
+                ]
+                if sb.summary:
+                    parts.append(f"简介：{sb.summary}")
+                if isinstance(guide, dict):
+                    for st in (guide.get("stages") or [])[:6]:
+                        st_title = st.get("title") or st.get("name") or ""
+                        st_goal = st.get("summary") or st.get("goal") or ""
+                        gears = [g.get("name") or g.get("slot") or "" for g in (st.get("gear") or [])[:6] if isinstance(g, dict)]
+                        skills = [sk.get("name") or sk.get("main") or "" for sk in (st.get("skills") or [])[:5] if isinstance(sk, dict)]
+                        parts.append(
+                            f"- {st_title}：{st_goal}"
+                            + (f" ｜ 关键装备：{'、'.join(x for x in gears if x)}" if gears else "")
+                            + (f" ｜ 技能连法：{'、'.join(x for x in skills if x)}" if skills else "")
+                        )
+                chunks.append({
+                    "doc_type": "meta_build",
+                    "title": sb_title,
+                    "title_en": "",
+                    "section": "构筑广场实测全阶段蓝图",
+                    "source_ref": f"plaza/{sb.share_id}",
+                    "tags": sb_tags,
+                    "content": "\n".join(parts)[:3200],
+                })
+    except Exception:
+        pass
+
     # 4. 全量 958 技能/精神/辅助宝石
     for s in db.skills:
         nm = s.get("name") or ""
@@ -874,27 +932,88 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
                 "content": "\n".join(vlines),
             })
 
-    # 14. 全量 415 poe.ninja 实时市价
+    # 14. 全量国际服 poe.ninja + 腾讯国服官盘双区服实时市价
     try:
-        from server.poe_ninja import load_poe_ninja_cache
+        from server.poe_ninja import load_cn_market_cache, load_poe_ninja_cache, translate_league_cn
         snap = load_poe_ninja_cache(db, auto_refresh=False)
+        cn_snap = load_cn_market_cache()
         league = snap.get("league") or "Current"
+        league_cn = translate_league_cn(league)
         updated = snap.get("updated_at_iso") or ""
+        intl_rates = snap.get("rates") or {}
+        cn_rates = cn_snap.get("rates") or {}
+        has_cn = bool(cn_snap.get("available") and cn_rates.get("divine_to_exalted"))
+
+        # 14a. 双服实时官盘汇率对照总览块（高优先级锚定国服 vs 国际服汇差）
+        summary_lines = [
+            f"【双区服实时汇率总览 · 1.0 {league_cn} ({league})】",
+            f"- 国际服 (poe.ninja · {updated})：1 神圣石(D) ≈ {intl_rates.get('divine_to_exalted', '—')} 崇高石(E) ≈ {intl_rates.get('divine_to_chaos', '—')} 混沌石(C)",
+        ]
+        if has_cn:
+            summary_lines.append(
+                f"- 腾讯国服官盘 (poe.game.qq.com · {cn_snap.get('league') or league_cn} · {cn_snap.get('updated_at_iso') or ''})："
+                f"1 神圣石(D) = {cn_rates.get('divine_to_exalted', '—')} 崇高石(E) ≈ {cn_rates.get('divine_to_chaos', '—')} 混沌石(C)"
+            )
+            summary_lines.append(
+                "注：腾讯国服与国际服存在显著混沌石汇差，做装与市集估价时务必按玩家所在区服分别套用对应实时汇率。"
+            )
+        chunks.append({
+            "doc_type": "market",
+            "title": f"双服实时汇率总览（国际服 vs 腾讯国服 · {league_cn}）",
+            "title_en": f"Global vs CN Live Exchange Rates ({league})",
+            "section": "国际服 & 腾讯国服实时汇率总览",
+            "source_ref": "market/dual_realm_rates",
+            "tags": f"实时汇率 国际服 腾讯国服 降临 官盘 神圣石 崇高石 混沌石 {league} {league_cn}",
+            "content": "\n".join(summary_lines),
+        })
+
+        # 14b. 腾讯国服官盘实测单品块
+        if has_cn:
+            cn_lg = cn_snap.get("league") or league_cn
+            cn_upd = cn_snap.get("updated_at_iso") or ""
+            for ci in (cn_snap.get("items") or []):
+                cn_nm = ci.get("name_cn") or ci.get("name_en") or ""
+                cn_en = ci.get("name_en") or ""
+                cn_cat = ci.get("category") or "通货"
+                if not cn_nm:
+                    continue
+                chunks.append({
+                    "doc_type": "market",
+                    "title": f"腾讯国服官盘：{cn_nm}" + (f" ({cn_en})" if cn_en and cn_en != cn_nm else ""),
+                    "title_en": cn_en,
+                    "section": f"腾讯国服官盘 {cn_lg} · {cn_cat}",
+                    "source_ref": f"market/cn/{cn_en or cn_nm}",
+                    "tags": f"腾讯国服 国服 官盘 降临 {cn_nm} {cn_en} {cn_cat} 市价 价格 poe.game.qq.com",
+                    "content": (
+                        f"【腾讯国服官盘实价 · {cn_lg} ({cn_upd})】{cn_nm} ({cn_en})｜分类：{cn_cat}\n"
+                        f"国服官盘报价：{ci.get('divine', '暂无')} 神圣石(D) ｜ {ci.get('exalted', '暂无')} 崇高石(E) ｜ "
+                        f"{ci.get('chaos', '暂无')} 混沌石(C) ｜ 参考在售：{ci.get('listings', 0)}"
+                    ),
+                })
+
+        # 14c. 全量国际服 poe.ninja 市价块（附国服官盘汇率折算参考）
+        cn_d2e = float(cn_rates.get("divine_to_exalted") or 0)
+        cn_d2c = float(cn_rates.get("divine_to_chaos") or 0)
         for it in (snap.get("items") or []):
             nm = it.get("name_cn") or it.get("name") or it.get("name_en") or ""
             en = it.get("name_en") or ""
             cat = it.get("category") or ""
+            div_v = float(it.get("divine") or 0)
+            cn_line = ""
+            if has_cn and div_v > 0 and cn_d2e > 0:
+                cn_line = f"\n腾讯国服按官盘汇率折算参考：≈ {div_v * cn_d2e:.1f} 崇高石(E) ｜ ≈ {div_v * cn_d2c:.1f} 混沌石(C)"
             chunks.append({
                 "doc_type": "market",
                 "title": f"{nm} ({en})" if (en and en != nm) else nm,
                 "title_en": en,
-                "section": f"poe.ninja {league} · {cat}",
+                "section": f"国际服 {league_cn} · {cat}",
                 "source_ref": f"market/{en or nm}",
-                "tags": f"{nm} {en} {cat} 市价 价格 poe.ninja",
+                "tags": f"{nm} {en} {cat} 市价 价格 国际服 国服 {league_cn} poe.ninja",
                 "content": (
-                    f"【poe.ninja 市价快照 · {league} ({updated})】{nm} ({en})｜分类：{cat}\n"
-                    f"报价：{it.get('divine', '暂无')} 神圣石(D) ｜ {it.get('exalted', '暂无')} 崇高石(E) ｜ "
+                    f"【国际服实时市价 · {league_cn} ({updated})】{nm} ({en})｜分类：{cat}\n"
+                    f"国际服报价：{it.get('divine', '暂无')} 神圣石(D) ｜ {it.get('exalted', '暂无')} 崇高石(E) ｜ "
                     f"{it.get('chaos', '暂无')} 混沌石(C) ｜ 7日涨跌：{it.get('change_7d_pct', '暂无')}%"
+                    + cn_line
                 ),
             })
     except Exception:
