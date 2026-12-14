@@ -31,6 +31,7 @@ from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe
 from patch_manager import PatchManager, _merge_ini_text
 from trade_client import SAMPLE_ITEMS, TradeClient
 from win_bridge import (
+    DEFAULT_HOTKEY_MAP,
     HK_CAMPAIGN,
     HK_COMPARE_GEAR,
     HK_HIDEOUT,
@@ -40,13 +41,22 @@ from win_bridge import (
     HK_TOGGLE_SHOW,
     HotkeyManager,
     capture_hovered_item_text,
+    check_uipi_status,
+    find_poe2_window,
     focus_window,
+    force_bring_overlay_front,
     get_clipboard_text,
+    get_foreground_window_info,
     is_poe2_foreground,
+    is_poe2_window,
     looks_like_poe2_item,
+    relaunch_as_admin,
     send_single_chat_command,
     set_clipboard_text,
+    user32,
 )
+
+OVERLAY_WINDOW_TITLE = "流放实验室 · 桌面悬浮助手"
 
 
 def resource_path(rel: str) -> Path:
@@ -81,9 +91,32 @@ class OverlayBridgeAPI:
             "patches": self._app.patches.get_overview(),
             "account": self._app.auth.get_cached_state(),
             "update": self._app.updater.get_status(),
-            "hotkeys_registered": self._app.hotkeys.registered if self._app.hotkeys else {},
+            "hotkeys": self._app.get_hotkey_diagnostics(),
             "samples": list(SAMPLE_ITEMS.keys()),
         }
+
+    def get_hotkey_diagnostics(self) -> dict[str, Any]:
+        return self._app.get_hotkey_diagnostics()
+
+    def update_hotkeys(self, hotkey_map: dict[str, str]) -> dict[str, Any]:
+        merged = dict(DEFAULT_HOTKEY_MAP)
+        if isinstance(hotkey_map, dict):
+            for k, v in hotkey_map.items():
+                if k in DEFAULT_HOTKEY_MAP:
+                    merged[k] = str(v or "").strip()
+        self._app.cfg.update({"hotkeys": merged})
+        if self._app.hotkeys:
+            self._app.hotkeys.rebind(merged)
+        return {"ok": True, "hotkeys": self._app.get_hotkey_diagnostics()}
+
+    def reset_hotkeys(self) -> dict[str, Any]:
+        return self.update_hotkeys(dict(DEFAULT_HOTKEY_MAP))
+
+    def relaunch_as_admin(self) -> dict[str, Any]:
+        ok, msg = relaunch_as_admin()
+        if ok:
+            threading.Timer(0.5, self._app.shutdown).start()
+        return {"ok": ok, "message": msg}
 
     # ---------- v1.3.0 流放实验室网页账号登录 & 低流量双层自动更新 ----------
     def get_account_state(self) -> dict[str, Any]:
@@ -327,8 +360,22 @@ class PoE2LabOverlayApp:
         self.tray = None
         self.is_visible = True
         self.last_game_hwnd = 0
+        self._overlay_hwnd = 0
         self._stop_evt = threading.Event()
         self._ui_ready = threading.Event()
+
+    def _get_overlay_hwnd(self) -> int:
+        if self._overlay_hwnd and user32.IsWindow(self._overlay_hwnd):
+            return self._overlay_hwnd
+        hwnd = int(user32.FindWindowW(None, OVERLAY_WINDOW_TITLE) or 0)
+        if hwnd:
+            self._overlay_hwnd = hwnd
+        return hwnd
+
+    def get_hotkey_diagnostics(self) -> dict[str, Any]:
+        hk = self.hotkeys.get_status() if self.hotkeys else {"enabled": bool(self.cfg.get("hotkeys_enabled", True)), "ok_count": 0, "fail_count": 0, "items": [], "last_event": {}}
+        hk["uipi"] = check_uipi_status()
+        return hk
 
     def _on_new_trade_whisper(self, whisper: dict[str, Any]) -> None:
         """当 Client.txt 收到新交易密语时，实时推送给桌面端顶部交易快捷条。"""
@@ -350,6 +397,9 @@ class PoE2LabOverlayApp:
             self.window.show()
             self.window.restore()
             self.is_visible = True
+            ov_hwnd = self._get_overlay_hwnd()
+            if ov_hwnd:
+                force_bring_overlay_front(ov_hwnd, always_on_top=bool(self.cfg.get("always_on_top", True)))
             if tab:
                 self._push_js("switchTab", tab)
         except Exception:
@@ -362,9 +412,11 @@ class PoE2LabOverlayApp:
                 self.is_visible = False
             except Exception:
                 pass
-        if self.last_game_hwnd:
+        target = self.last_game_hwnd if (self.last_game_hwnd and is_poe2_window(self.last_game_hwnd)) else find_poe2_window()
+        if target:
+            self.last_game_hwnd = target
             time.sleep(0.04)
-            focus_window(self.last_game_hwnd)
+            focus_window(target)
 
     def set_compact_mode(self, compact: bool) -> None:
         self.cfg.update({"compact_mode": compact})
@@ -377,23 +429,30 @@ class PoE2LabOverlayApp:
             except Exception:
                 pass
 
-    def _on_hotkey(self, hk_id: int, fg_hwnd: int) -> None:
-        if is_poe2_foreground() and fg_hwnd:
+    def _on_hotkey(self, hk_id: int, fg_hwnd: int, trigger_vk: int = 0) -> None:
+        if is_poe2_window(fg_hwnd) and fg_hwnd:
             self.last_game_hwnd = fg_hwnd
 
         if hk_id == HK_TOGGLE_SHOW:
-            if self.is_visible:
+            ov_hwnd = self._get_overlay_hwnd()
+            ov_visible = bool(ov_hwnd and user32.IsWindowVisible(ov_hwnd)) if ov_hwnd else self.is_visible
+            # 只有当前悬浮窗确实显示在最前台时才隐藏；若隐藏了或被游戏窗口挡住，一键直接拉到最前！
+            if ov_visible and ov_hwnd and fg_hwnd == ov_hwnd:
                 self.hide_to_game()
             else:
                 self.show_window()
             return
 
         if hk_id == HK_HIDEOUT:
-            send_single_chat_command("/hideout", target_hwnd=self.last_game_hwnd)
+            ok, msg = send_single_chat_command("/hideout", target_hwnd=self.last_game_hwnd)
+            if not ok:
+                self._push_js("onHotkeyNotice", {"ok": False, "message": msg})
             return
 
         if hk_id == HK_RELOAD_FILTER:
-            send_single_chat_command("/reloaditemfilter", target_hwnd=self.last_game_hwnd)
+            ok, msg = send_single_chat_command("/reloaditemfilter", target_hwnd=self.last_game_hwnd)
+            if not ok:
+                self._push_js("onHotkeyNotice", {"ok": False, "message": msg})
             return
 
         if hk_id == HK_MAP_HUD:
@@ -406,16 +465,14 @@ class PoE2LabOverlayApp:
             return
 
         if hk_id in (HK_PRICE_CHECK, HK_COMPARE_GEAR):
-            captured = capture_hovered_item_text()
+            captured, diag = capture_hovered_item_text(trigger_vk=trigger_vk)
             self.show_window("price")
             if not captured or not looks_like_poe2_item(captured):
-                self._push_js(
-                    "onPriceResult",
-                    {
-                        "ok": False,
-                        "error": "未捕获到 PoE2 装备文本。请确认：① 鼠标正悬停在游戏装备上；② 游戏为「无边框窗口化」；③ 若游戏以管理员运行，请右键本助手同样以管理员身份启动。",
-                    },
-                )
+                if diag.get("uipi_blocked"):
+                    err_msg = "检测到《流放之路 2》以管理员权限运行，Windows 拦截了普通权限的快捷键复制！请点击右上角「一键管理员重启」立即修复。"
+                else:
+                    err_msg = "未捕获到 PoE2 装备文本。请确认：① 鼠标正悬停在装备上；② 游戏为「无边框窗口化」；③ 若游戏以管理员运行，请点顶部「管理员重启」按钮；也可先在游戏按 Ctrl+C 再点「读取剪贴板查价」。"
+                self._push_js("onPriceResult", {"ok": False, "error": err_msg, "uipi_blocked": bool(diag.get("uipi_blocked"))})
                 return
             self._push_js("onPriceLoading", {"mode": "compare" if hk_id == HK_COMPARE_GEAR else "price"})
             res = self.trade.price_check_item(captured, fetch_live_trade=True)
@@ -493,12 +550,18 @@ class PoE2LabOverlayApp:
                 saved_log = found[0]
             self.cfg.update({"client_txt_path": saved_log})
         self.watcher.start(saved_log)
-        self.hotkeys = HotkeyManager(self._on_hotkey)
+        self._get_overlay_hwnd()
+        saved_hk = self.cfg.get("hotkeys")
+        self.hotkeys = HotkeyManager(
+            self._on_hotkey,
+            hotkey_map=saved_hk if isinstance(saved_hk, dict) else DEFAULT_HOTKEY_MAP,
+        )
         self.hotkeys.set_enabled(bool(self.cfg.get("hotkeys_enabled", True)))
         self.hotkeys.start()
         self._start_tray()
-        # 等待前端 DOM 就绪后再触发首次行情同步、账号校验与低流量更新检查
+        # 等待前端 DOM 就绪后再推送实时热键注册状态、UIPI 权限状态、行情同步、账号与更新检查
         self._ui_ready.wait(timeout=8.0)
+        self._push_js("onHotkeyDiagnostics", self.get_hotkey_diagnostics())
         threading.Thread(target=self._background_market_loop, daemon=True).start()
         threading.Thread(target=self._background_boot_sync, daemon=True).start()
 
@@ -510,7 +573,7 @@ class PoE2LabOverlayApp:
         api = OverlayBridgeAPI(self)
 
         self.window = webview.create_window(
-            title="流放实验室 · 桌面悬浮助手",
+            title=OVERLAY_WINDOW_TITLE,
             url=str(ui_index),
             js_api=api,
             width=470 if compact else 940,

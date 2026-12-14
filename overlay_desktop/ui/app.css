@@ -1085,6 +1085,40 @@ table.data-table td.mono {
   background: linear-gradient(90deg, #3FA7A0, #7EE6DD);
 }
 
+/* UIPI Admin Elevation & Hotkey Diagnostics (v1.3.1) */
+.uipi-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: linear-gradient(90deg, rgba(214, 69, 80, 0.20), rgba(140, 38, 48, 0.16));
+  border-bottom: 1px solid rgba(214, 69, 80, 0.55);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.uipi-banner[hidden] {
+  display: none;
+}
+
+.hk-row {
+  display: grid;
+  grid-template-columns: 1fr 122px 110px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.hk-row.hk-err {
+  border-color: rgba(214, 69, 80, 0.55);
+  background: rgba(214, 69, 80, 0.08);
+}
+
 /* Responsive Compact HUD Mode (470px width) */
 @media (max-width: 720px) {
   .grid-2,

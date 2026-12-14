@@ -83,7 +83,8 @@
     maps: null,
     patches: null,
     account: { authenticated: false, user: null, quota: null },
-    update: { status: "unknown", update_available: false, current_core: "1.3.0", current_hotfix: "1.3.0.0", latest_core: "1.3.0", latest_hotfix: "1.3.0.0", changelog: [] },
+    update: { status: "unknown", update_available: false, current_core: "1.3.1", current_hotfix: "1.3.1.0", latest_core: "1.3.1", latest_hotfix: "1.3.1.0", changelog: [] },
+    hotkeys: null,
     lastPriceRes: null,
     activeWhisper: null,
     regexLang: "cn",
@@ -184,6 +185,7 @@
     });
     if (t === "maps") refreshMaps();
     if (t === "patches") refreshPatches();
+    if (t === "settings") refreshHotkeys();
   }
 
   /* ==================== Realm & Telemetry ==================== */
@@ -1369,6 +1371,132 @@
     openUrl(STATE.config.server_url || "https://poe2lab.cc");
   }
 
+  /* ==================== Hotkey Diagnostics, Custom Rebind & UIPI Guard (v1.3.1) ==================== */
+  const HOTKEY_CHOICES = {
+    price_check: ["Ctrl+D", "Alt+D", "Ctrl+Alt+D", "Ctrl+Shift+D", "F2", "F3", "Alt+Q", "禁用"],
+    compare_gear: ["Alt+E", "Ctrl+E", "Ctrl+Shift+E", "F3", "F4", "Alt+W", "禁用"],
+    map_hud: ["Alt+M", "Ctrl+Shift+M", "F7", "Alt+1", "禁用"],
+    campaign: ["Alt+C", "Ctrl+Shift+C", "F8", "Alt+2", "禁用"],
+    hideout: ["F5", "Alt+H", "Ctrl+H", "F4", "F7", "禁用"],
+    reload_filter: ["F6", "Alt+R", "Ctrl+Shift+R", "F8", "禁用"],
+    toggle_show: ["F9", "F10", "Alt+`", "Ctrl+`", "Ctrl+Shift+P", "禁用"],
+  };
+
+  function renderHotkeyDiagnostics() {
+    const hk = STATE.hotkeys;
+    if (!hk) return;
+    const uipi = hk.uipi || {};
+    const items = Array.isArray(hk.items) ? hk.items : [];
+    const failCount = Number(hk.fail_count || 0);
+    const okCount = Number(hk.ok_count || 0);
+
+    // 顶部 UIPI / 冲突警示条
+    const banner = document.getElementById("uipi-banner");
+    const bannerTxt = document.getElementById("uipi-banner-text");
+    if (banner) {
+      if (uipi.uipi_blocked) {
+        banner.hidden = false;
+        if (bannerTxt) bannerTxt.textContent = "检测到《流放之路 2》正以管理员权限运行，Windows 已拦截普通权限快捷键！点右侧「一键以管理员重启」即可立即生效。";
+      } else if (failCount > 0) {
+        banner.hidden = false;
+        const badNames = items.filter((x) => !x.disabled && !x.ok).map((x) => `${x.label}(${x.combo})`).join("、");
+        if (bannerTxt) bannerTxt.textContent = `有 ${failCount} 项快捷键被其他软件占用：${badNames}。点右侧「去改键/诊断」可一键更换按键！`;
+      } else {
+        banner.hidden = true;
+      }
+    }
+
+    // 设置页权限与状态栏
+    const adminPill = document.getElementById("hk-admin-pill");
+    const adminBtn = document.getElementById("btn-hk-admin");
+    const sumTxt = document.getElementById("hk-summary-text");
+    if (adminPill) {
+      if (uipi.is_admin) {
+        adminPill.textContent = "管理员权限 · 畅通";
+        adminPill.className = "pill pill-emerald";
+      } else if (uipi.uipi_blocked) {
+        adminPill.textContent = "权限不足 · 被游戏拦截";
+        adminPill.className = "pill pill-crimson";
+      } else {
+        adminPill.textContent = "标准权限";
+        adminPill.className = "pill pill-cyan";
+      }
+    }
+    if (adminBtn) adminBtn.hidden = Boolean(uipi.is_admin);
+    if (sumTxt) {
+      const last = hk.last_event && hk.last_event.at ? ` · 最近触发：${hk.last_event.key} (${hk.last_event.at})` : "";
+      sumTxt.textContent = `已成功注册 ${okCount} 项，冲突 ${failCount} 项${uipi.poe2_found ? " · 已检测到运行中的 PoE2" : ""}${last}`;
+    }
+
+    // 逐行渲染 7 个热键 + 即时改键下拉框
+    const root = document.getElementById("hk-table-root");
+    if (!root) return;
+    root.innerHTML = items.map((it) => {
+      const choices = HOTKEY_CHOICES[it.key] || [it.combo || "禁用", "禁用"];
+      const curVal = it.disabled ? "禁用" : (it.combo || "");
+      const opts = choices.includes(curVal) ? choices : [curVal, ...choices];
+      const badge = it.disabled
+        ? `<span class="pill">已禁用</span>`
+        : (it.ok
+          ? `<span class="pill pill-emerald">✓ 已生效</span>`
+          : `<span class="pill pill-crimson" title="${esc(it.error || "")}">✗ 被占用</span>`);
+      return `
+        <div class="hk-row ${!it.disabled && !it.ok ? "hk-err" : ""}">
+          <div>
+            <div style="font-weight:700;color:var(--text-main)">${esc(it.label)}</div>
+            ${!it.disabled && !it.ok && it.error ? `<div style="font-size:11px;color:#FFA0A8">${esc(it.error)}</div>` : ""}
+          </div>
+          <select onchange="PoE2OverlayUI.rebindSingleHotkey('${esc(it.key)}', this.value)" style="padding:4px 7px;font-size:12px" class="mono">
+            ${opts.map((v) => `<option value="${esc(v)}" ${v === curVal ? "selected" : ""}>${esc(v)}</option>`).join("")}
+          </select>
+          <div style="text-align:right">${badge}</div>
+        </div>`;
+    }).join("");
+  }
+
+  async function refreshHotkeys() {
+    const res = await apiCall("get_hotkey_diagnostics");
+    if (res) {
+      STATE.hotkeys = res;
+      renderHotkeyDiagnostics();
+    }
+  }
+
+  async function rebindSingleHotkey(key, combo) {
+    const curMap = Object.assign({}, STATE.config.hotkeys || {});
+    curMap[key] = combo === "禁用" ? "none" : combo;
+    STATE.config.hotkeys = curMap;
+    const res = await apiCall("update_hotkeys", curMap);
+    if (res && res.hotkeys) {
+      STATE.hotkeys = res.hotkeys;
+      renderHotkeyDiagnostics();
+      const hit = (res.hotkeys.items || []).find((x) => x.key === key);
+      if (hit && !hit.disabled && !hit.ok) {
+        toast(`${hit.label} (${hit.combo}) 仍被其他软件占用，请换另一个按键！`);
+      } else {
+        toast(`快捷键已立即生效：${hit ? hit.label + " → " + hit.combo : combo}`);
+      }
+    }
+  }
+
+  async function resetHotkeysNow() {
+    const res = await apiCall("reset_hotkeys");
+    if (res && res.hotkeys) {
+      STATE.hotkeys = res.hotkeys;
+      renderHotkeyDiagnostics();
+      toast("已恢复全部默认快捷键");
+    }
+  }
+
+  async function relaunchAsAdminNow() {
+    const res = await apiCall("relaunch_as_admin");
+    if (res && res.ok) {
+      toast(res.message || "正在以管理员身份重启…");
+    } else {
+      toast(res?.message || "未获管理员权限，请右键桌面助手 EXE 选择「以管理员身份运行」");
+    }
+  }
+
   /* ==================== Account Login & Quota Sync (v1.3.0) ==================== */
   function renderAccountUI() {
     const acc = STATE.account || {};
@@ -1630,11 +1758,13 @@
       if (state.patches) STATE.patches = state.patches;
       if (state.account) STATE.account = state.account;
       if (state.update) STATE.update = state.update;
+      if (state.hotkeys) STATE.hotkeys = state.hotkeys;
       STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
     }
     renderRealmAndTelemetry();
     renderAccountUI();
     renderUpdateUI();
+    renderHotkeyDiagnostics();
     hydrateSettingsForm();
     renderRegexBuilder();
     renderCampaign();
@@ -1699,6 +1829,19 @@
     copyRaw,
     openUrl,
     openWebPortal,
+    refreshHotkeys,
+    rebindSingleHotkey,
+    resetHotkeysNow,
+    relaunchAsAdminNow,
+    onHotkeyDiagnostics: (hk) => {
+      if (hk) {
+        STATE.hotkeys = hk;
+        renderHotkeyDiagnostics();
+      }
+    },
+    onHotkeyNotice: (n) => {
+      if (n && n.message) toast(n.message);
+    },
     closeModals,
     openAccountModal,
     submitAccountLogin,

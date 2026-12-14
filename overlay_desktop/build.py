@@ -37,6 +37,7 @@ HOTFIX_PY_FILES = [
     "log_watcher.py",
     "auth_client.py",
     "updater.py",
+    "win_bridge.py",
 ]
 HOTFIX_UI_FILES = [
     "ui/index.html",
@@ -45,10 +46,10 @@ HOTFIX_UI_FILES = [
 ]
 
 RELEASE_CHANGELOG = [
+    "彻底重构 Win64 全局快捷键与硬件扫描码按键引擎，修复 Ctrl+D / Alt+E / F5 / F6 / F9 在游戏内不生效或被遮挡的问题",
+    "新增快捷键实时诊断与自定义改键（自动检测 1409 冲突占用与 WeGame/游戏管理员权限隔离，支持一键管理员重启）",
     "1.0 国服/国际服掉落过滤全面接入官方实时白名单，彻底杜绝 BaseType/Class 读取失败",
-    "统一校准 poe2_production_Config.ini 实机合法键值与 1.0 异界引路石避坑正则",
-    "新增应用内双层自动更新（~60KB 增量热更新 + 底座无缝升级），无需再去网页重下整包",
-    "新增流放实验室网页账号直登，实时同步账号状态与今日免费 AI 次数额度",
+    "支持应用内 ~80KB 增量热更新与流放实验室网页账号登录",
 ]
 
 

@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "1.3.0"
-HOTFIX_VERSION = "1.3.0.0"
+APP_VERSION = "1.3.1"
+HOTFIX_VERSION = "1.3.1.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -37,6 +37,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "client_txt_path": "",
     "poe2_game_dir": "",
     "hotkeys_enabled": True,
+    "hotkeys": {
+        "price_check": "Ctrl+D",
+        "compare_gear": "Alt+E",
+        "map_hud": "Alt+M",
+        "campaign": "Alt+C",
+        "hideout": "F5",
+        "reload_filter": "F6",
+        "toggle_show": "F9",
+    },
     "always_on_top": True,
     "opacity": 0.96,
     "compact_mode": False,
