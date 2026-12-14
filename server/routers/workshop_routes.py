@@ -3,25 +3,38 @@ from __future__ import annotations
 
 from typing import Any
 from urllib.parse import quote
+import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
+from server.ai_budget import reserve
 from server.atlas import get_atlas_db
+from server.auth import get_optional_user
+from server.billing import concurrency_guard, micro_to_cny, precheck_user_balance, settle_chat_usage
+from server.chat_service import execute_agent_chat
+from server.database import get_db
+from server.model_display import mask_public_model_label
+from server.models import LLMModel, User
 from server.poe_ninja import load_poe_ninja_cache
+from server.scope_guard import POE2_SCOPE_SYSTEM_GUARD, check_poe2_scope
 from server.workshop import (
     build_ini_config,
     build_localization_pack,
     build_loot_filter,
     build_regex_string,
     build_utility_patch_bundle,
+    diagnose_workshop_issue,
     get_workshop_catalog,
     package_filter_zip,
     package_ini_zip,
     package_localization_client_zip,
     package_utility_patch_zip,
     parse_loot_filter,
+    validate_loot_filter_text,
 )
 
 router = APIRouter(prefix="/api/workshop", tags=["workshop"])
@@ -233,3 +246,153 @@ def api_patch_bundle_export(req: PatchBundleReq):
         media_type="application/zip",
         headers=_attachment_headers(f"PoE2Lab_{realm_tag}功能补丁定制包.zip"),
     )
+
+
+class FilterValidateReq(BaseModel):
+    raw_text: str = Field(default="", max_length=2_000_000)
+
+
+@router.post("/filter/validate")
+def api_filter_validate(req: FilterValidateReq):
+    return validate_loot_filter_text(req.raw_text)
+
+
+class WorkshopDiagnoseReq(BaseModel):
+    category: str = "auto"  # auto | filter | i18n | patch
+    error_text: str = Field(default="", max_length=12_000)
+    filter_text: str = Field(default="", max_length=500_000)
+    use_ai: bool = True
+    model_slug: str = ""
+
+
+def _resolve_diag_model(db: Session, slug: str) -> LLMModel | None:
+    if slug:
+        m = db.scalar(select(LLMModel).where(LLMModel.slug == slug, LLMModel.is_enabled == True))  # noqa: E712
+        if m:
+            return m
+    m = db.scalar(select(LLMModel).where(LLMModel.is_enabled == True, LLMModel.is_default == True))  # noqa: E712
+    if m:
+        return m
+    return db.scalar(select(LLMModel).where(LLMModel.is_enabled == True).order_by(LLMModel.id.asc()))  # noqa: E712
+
+
+@router.post("/diagnose")
+def api_workshop_diagnose(
+    req: WorkshopDiagnoseReq,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """工坊安装/使用报错智能诊断：秒级本地规则 + .filter 逐行校验（免费），并支持登录用户调用 AI 深度解读。"""
+    if not (req.error_text.strip() or req.filter_text.strip()):
+        return {"ok": False, "error": "请粘贴报错信息、症状描述或 .filter 规则代码后再诊断。"}
+
+    local = diagnose_workshop_issue(
+        category=req.category,
+        error_text=req.error_text,
+        filter_text=req.filter_text,
+    )
+    out: dict[str, Any] = {
+        "ok": True,
+        "local": {
+            "category": local["category"],
+            "matched_count": local["matched_count"],
+            "matched_rules": local["matched_rules"],
+            "filter_audit": local["filter_audit"],
+            "line_snippet": local["line_snippet"],
+        },
+        "ai_status": "skipped",
+        "ai_reply": "",
+        "ai_note": "",
+        "billing": None,
+        "chat_handoff_prompt": local["ai_prompt"],
+    }
+
+    if not req.use_ai:
+        return out
+
+    if user is None:
+        out["ai_status"] = "login_required"
+        out["ai_note"] = "已完成免费本地秒诊。登录后即可调用 AI 进行针对性报错解读与修复指导。"
+        return out
+
+    if req.error_text.strip():
+        ok_scope, refusal = check_poe2_scope(
+            [{"role": "user", "content": f"PoE2 实用工坊报错排查：{req.error_text.strip()}"}],
+            has_tree_context=True,
+        )
+        if not ok_scope:
+            out["ai_status"] = "out_of_scope"
+            out["ai_note"] = refusal
+            return out
+
+    ok_bal, bal_micro = precheck_user_balance(db, user.id)
+    if not ok_bal:
+        out["ai_status"] = "insufficient_balance"
+        out["ai_note"] = f"可用额度不足（当前 ¥{micro_to_cny(bal_micro):.4f}），已为你保留上方完整本地诊断结果。"
+        return out
+
+    model_cfg = _resolve_diag_model(db, req.model_slug)
+    if not model_cfg:
+        out["ai_status"] = "no_model"
+        out["ai_note"] = "当前未启用云端 AI 模型，已返回本地规则精准诊断。"
+        return out
+
+    if not concurrency_guard.acquire(user.id):
+        out["ai_status"] = "busy"
+        out["ai_note"] = "您当前有另一条 AI 请求正在执行，请稍候重试，上方本地诊断可先参考。"
+        return out
+
+    request_id = uuid.uuid4().hex
+    budget = None
+    try:
+        budget = reserve(db, user.id, model_cfg)
+        db.commit()
+        sys_prompt = (
+            "你是《流放之路2》(PoE2 1.0) 客户端、掉落过滤器(.filter)、国际服汉化(油猴/LibGGPK3/PoeChinese3)与性能补丁排障专家。"
+            "始终用中文给出准确、可执行、分步骤的修复方案，明确标注路径、编码或语法修改前后对比。"
+            + POE2_SCOPE_SYSTEM_GUARD
+        )
+        res, usage_summary, elapsed = execute_agent_chat(
+            user_id=user.id,
+            request_id=request_id,
+            user_messages=[{"role": "user", "content": local["ai_prompt"]}],
+            base_url=model_cfg.base_url,
+            api_key=model_cfg.api_key,
+            model_name=model_cfg.model_name,
+            fast_model_name=model_cfg.fast_model_name or "",
+            mode="single",
+            concise=False,
+            runtime_settings={"require_tool_first": False, "single_max_steps": 1, "request_timeout_sec": 120},
+            collector=budget,
+            allowed_tools=set(),
+            custom_system_prompt=sys_prompt,
+        )
+        if budget.summary()["calls_count"]:
+            usage_summary = budget.summary()
+        cost_micro, rem_micro = settle_chat_usage(
+            db,
+            user_id=user.id,
+            conversation_id=f"wkdiag-{request_id[:12]}",
+            model_cfg=model_cfg,
+            mode="workshop_diagnose",
+            usage_summary=usage_summary,
+            budget=budget,
+            status="ok",
+        )
+        out["ai_status"] = "ok"
+        out["ai_reply"] = (res.get("reply") or "").strip()
+        out["elapsed_sec"] = elapsed
+        out["billing"] = {
+            "model_name": mask_public_model_label(model_cfg.display_name),
+            "cost_cny": round(micro_to_cny(cost_micro), 6),
+            "balance_cny": round(micro_to_cny(rem_micro), 4),
+        }
+    except Exception as exc:
+        if budget is not None:
+            budget.abort("workshop_diagnose", request_id)
+        out["ai_status"] = "error"
+        out["ai_note"] = f"云端 AI 暂时连接失败（{exc}），已为你保留上方完整本地规则诊断。"
+    finally:
+        concurrency_guard.release(user.id)
+
+    return out

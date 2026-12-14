@@ -17,25 +17,33 @@ import zipfile
 from datetime import datetime, timezone
 from typing import Any
 
+# PoE2 1.0 经 NeverSink 官方 1.0 过滤实测核验的全部 48 个合法英文 Class 名（严禁使用不存在的旧名！）
+VALID_POE2_CLASSES_EN: frozenset[str] = frozenset({
+    "Amulets", "Augment", "Belts", "Body Armours", "Boots", "Bows", "Bucklers",
+    "Charms", "Coin", "Crest Shields", "Crossbows", "Daggers", "Expedition Logbook",
+    "Fishing Rods", "Foci", "Gloves", "Helmets", "Incubators", "Instance Local Items",
+    "Jewels", "Life Flasks", "Mana Flasks", "Map Fragments", "Omen",
+    "One Hand Maces", "One Hand Swords", "Pinnacle Keys", "Quarterstaves",
+    "Quest Items", "Quivers", "Rings", "Sceptres", "Skill Gems", "Spears",
+    "Stackable Currency", "Staves", "Support Gems", "Tablet", "Talismans",
+    "Targes", "Tower Shields", "Traps", "Two Hand Maces", "Two Hand Swords",
+    "Vault Keys", "Wands", "Waystones", "Wombgifts",
+})
+
 # PoE2 1.0 官方物品大类（英文 -> 简体中文），供国际服/国服 .filter 切换使用
 POE2_CLASS_EN_TO_CN: dict[str, str] = {
     "Stackable Currency": "可堆叠通货",
-    "Currency": "通货",
     "Waystones": "引路石",
-    "Tablets": "碑牌",
+    "Tablet": "碑牌",
     "Map Fragments": "地图碎片",
     "Pinnacle Keys": "巅峰钥匙",
-    "Trial Coins": "试炼币",
-    "Expedition Logbooks": "探险日志",
-    "Relics": "圣物",
+    "Vault Keys": "宝库钥匙",
+    "Coin": "试炼币",
+    "Expedition Logbook": "探险日志",
     "Omen": "预兆",
-    "Socketable": "可镶嵌物",
+    "Augment": "镶嵌物",
     "Skill Gems": "技能宝石",
     "Support Gems": "辅助宝石",
-    "Spirit Gems": "精魂宝石",
-    "Uncut Skill Gems": "未雕刻技能宝石",
-    "Uncut Support Gems": "未雕刻辅助宝石",
-    "Uncut Spirit Gems": "未雕刻精魂宝石",
     "Jewels": "珠宝",
     "Amulets": "项链",
     "Rings": "戒指",
@@ -47,7 +55,9 @@ POE2_CLASS_EN_TO_CN: dict[str, str] = {
     "Helmets": "头盔",
     "Gloves": "手套",
     "Boots": "鞋子",
-    "Shields": "盾牌",
+    "Tower Shields": "塔盾",
+    "Crest Shields": "纹章盾",
+    "Targes": "圆盾",
     "Bucklers": "轻盾",
     "Foci": "法器",
     "Quivers": "箭袋",
@@ -57,17 +67,14 @@ POE2_CLASS_EN_TO_CN: dict[str, str] = {
     "Staves": "长杖",
     "Quarterstaves": "细杖",
     "Sceptres": "权杖",
-    "Claws": "爪",
     "Daggers": "匕首",
     "One Hand Swords": "单手剑",
     "Two Hand Swords": "双手剑",
-    "One Hand Axes": "单手斧",
-    "Two Hand Axes": "双手斧",
     "One Hand Maces": "单手锤",
     "Two Hand Maces": "双手锤",
     "Spears": "战矛",
-    "Flails": "连枷",
     "Traps": "陷阱",
+    "Talismans": "护身符",
 }
 
 # 图鉴中文底材分类 -> PoE2 .filter 英文 Class
@@ -455,10 +462,21 @@ def _quote_list(names: list[str]) -> str:
     return " ".join(f'"{x}"' for x in seen)
 
 
-def _cls_name(en_name: str, lang: str) -> str:
+def _class_cond(en_classes: list[str], lang: str) -> str:
+    """生成 100% 兼容 PoE2 1.0 的 Class 过滤条件：
+    - 国际服使用 NeverSink 实测核验的精确英文 Class ==
+    - 国服使用非严格 Class（同时包含中文与英文类名），防止腾讯国服与汉化端类名差异触发 Invalid Class 报错。
+    """
+    valid_en = [c for c in en_classes if c in VALID_POE2_CLASSES_EN] or en_classes
     if lang == "cn_zh":
-        return POE2_CLASS_EN_TO_CN.get(en_name, en_name)
-    return en_name
+        mixed: list[str] = []
+        for c in valid_en:
+            cn = POE2_CLASS_EN_TO_CN.get(c)
+            if cn:
+                mixed.append(cn)
+            mixed.append(c)
+        return f"Class {_quote_list(mixed)}"
+    return f"Class == {_quote_list(valid_en)}"
 
 
 def _item_name(item: dict[str, Any], lang: str) -> str:
@@ -633,6 +651,7 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
         "glossary_sample": glossary_sample,
         "regex_presets": REGEX_PRESETS,
         "ini_presets": INI_PRESETS,
+        "guides": get_workshop_guides(),
         "open_source_refs": [
             {"name": "NeverSink-Filter-for-PoE2", "url": "https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2", "role": "PoE2 官方语法标准掉落过滤参考"},
             {"name": "aianlinb/LibGGPK3 (PoeChinese3 / VPatchGGPK3)", "url": "https://github.com/aianlinb/LibGGPK3", "role": "开源 Content.ggpk 与 Steam/Epic Bundles2 汉化/资源打包工具"},
@@ -858,63 +877,83 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     ))
     blocks.append("")
 
-    # 3) 异界终局：引路石、碑牌、巅峰门票、试炼币
+    # 3) 异界终局：引路石、碑牌、巅峰门票、试炼币、圣物（全部采用 PoE2 1.0 实测合法类名）
     blocks.append("# ======================== [3] 异界引路石 / 碑牌 / 终局门票 ========================")
     blocks.append(_format_rule_block(
         "Show", "T15–T16 高阶引路石（顶级红图）",
-        [f'Class == "{_cls_name("Waystones", lang)}"', "WaystoneTier >= 15"],
+        [_class_cond(["Waystones"], lang), "WaystoneTier >= 15"],
         st("waystone_hi"), custom_sound=custom_sounds.get("waystone", ""), sound_volume=sound_vol,
     ))
     blocks.append("")
     blocks.append(_format_rule_block(
         "Show", f"目标阶位引路石 (T{min_waystone_tier}–T14)",
-        [f'Class == "{_cls_name("Waystones", lang)}"', f"WaystoneTier >= {min_waystone_tier}"],
+        [_class_cond(["Waystones"], lang), f"WaystoneTier >= {min_waystone_tier}"],
         st("waystone_mid"),
     ))
     blocks.append("")
     if min_waystone_tier > 1:
         blocks.append(_format_rule_block(
             "Hide", f"低于 T{min_waystone_tier} 的低阶引路石",
-            [f'Class == "{_cls_name("Waystones", lang)}"', f"WaystoneTier < {min_waystone_tier}"],
+            [_class_cond(["Waystones"], lang), f"WaystoneTier < {min_waystone_tier}"],
             {"size": 24},
         ))
         blocks.append("")
-    endgame_classes = [_cls_name(c, lang) for c in ("Tablets", "Pinnacle Keys", "Map Fragments", "Trial Coins", "Expedition Logbooks", "Relics")]
     blocks.append(_format_rule_block(
-        "Show", "先驱碑牌 / 巅峰钥匙 / 试炼币 / 探险日志 / 圣物",
-        [f"Class == {_quote_list(endgame_classes)}"],
+        "Show", "先驱碑牌 / 巅峰钥匙 / 宝库钥匙 / 地图碎片 / 试炼币 / 探险日志",
+        [_class_cond(["Tablet", "Pinnacle Keys", "Vault Keys", "Map Fragments", "Coin", "Expedition Logbook"], lang)],
         st("waystone_hi"),
     ))
     blocks.append("")
-
-    # 4) 技能宝石与精魂宝石
-    blocks.append("# ======================== [4] 未雕刻技能 / 精魂 / 辅助宝石 ========================")
-    gem_classes = [_cls_name(c, lang) for c in ("Skill Gems", "Support Gems", "Spirit Gems", "Uncut Skill Gems", "Uncut Support Gems", "Uncut Spirit Gems")]
+    relic_bases = (
+        ["安菲拉圣物", "宝匣圣物", "熏香圣物", "印章圣物", "挂毯圣物", "骨灰圣物", "花瓶圣物", "圣物"]
+        if lang == "cn_zh"
+        else ["Amphora Relic", "Coffer Relic", "Incense Relic", "Seal Relic", "Tapestry Relic", "Urn Relic", "Vase Relic"]
+    )
     blocks.append(_format_rule_block(
-        "Show", "满级 20 级极品技能/精魂宝石",
-        [f"Class == {_quote_list(gem_classes)}", "ItemLevel >= 20"],
+        "Show", "丝克玛试炼圣物（Relics）",
+        [f"BaseType {_quote_list(relic_bases)}"],
+        st("waystone_mid"),
+    ))
+    blocks.append("")
+
+    # 4) 未雕刻技能 / 精魂 / 辅助宝石（PoE2 1.0 实测必须用 BaseType + GemLevel！）
+    blocks.append("# ======================== [4] 未雕刻技能 / 精魂 / 辅助宝石 ========================")
+    uncut_bases = (
+        ["未雕刻技能宝石", "未雕刻精魂宝石", "未雕刻辅助宝石", "Uncut Skill Gem", "Uncut Spirit Gem", "Uncut Support Gem"]
+        if lang == "cn_zh"
+        else ["Uncut Skill Gem", "Uncut Spirit Gem", "Uncut Support Gem"]
+    )
+    blocks.append(_format_rule_block(
+        "Show", "满级 20 级极品未雕刻技能/精魂宝石",
+        [f"BaseType {_quote_list(uncut_bases)}", "GemLevel >= 20"],
         st("t0"), custom_sound=custom_sounds.get("t0", ""), sound_volume=sound_vol,
     ))
     blocks.append("")
     blocks.append(_format_rule_block(
-        "Show", f"目标等级以上宝石 (>= Lv.{min_skill_gem_lvl})",
-        [f"Class == {_quote_list(gem_classes)}", f"ItemLevel >= {min_skill_gem_lvl}"],
+        "Show", f"目标等级以上未雕刻宝石 (>= Lv.{min_skill_gem_lvl})",
+        [f"BaseType {_quote_list(uncut_bases)}", f"GemLevel >= {min_skill_gem_lvl}"],
         st("gem"),
     ))
     blocks.append("")
     if min_skill_gem_lvl > 1:
         blocks.append(_format_rule_block(
-            "Hide", f"低于 Lv.{min_skill_gem_lvl} 的低级宝石",
-            [f"Class == {_quote_list(gem_classes)}", f"ItemLevel < {min_skill_gem_lvl}"],
+            "Hide", f"低于 Lv.{min_skill_gem_lvl} 的低级未雕刻宝石",
+            [f"BaseType {_quote_list(uncut_bases)}", f"GemLevel < {min_skill_gem_lvl}"],
             {"size": 24},
         ))
         blocks.append("")
+    blocks.append(_format_rule_block(
+        "Show", "已雕刻技能宝石 / 血脉与辅助宝石（防漏高价血脉辅助）",
+        [_class_cond(["Skill Gems", "Support Gems"], lang)],
+        st("gem"),
+    ))
+    blocks.append("")
 
     # 5) 珠宝与专属 BD 做装底材高亮
     blocks.append("# ======================== [5] 珠宝 & 本 BD 专属高物等做装底材 ========================")
     blocks.append(_format_rule_block(
         "Show", "全部珠宝（高价值词缀 / 腐化潜力）",
-        [f'Class == "{_cls_name("Jewels", lang)}"'],
+        [_class_cond(["Jewels"], lang)],
         st("gem"),
     ))
     blocks.append("")
@@ -953,19 +992,17 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         blocks.append("")
 
     if show_rare_jewelry:
-        jew_classes = [_cls_name(c, lang) for c in ("Amulets", "Rings", "Belts")]
         blocks.append(_format_rule_block(
             "Show", "稀有首饰（项链 / 戒指 / 腰带）",
-            ["Rarity Rare", f"Class == {_quote_list(jew_classes)}"],
+            ["Rarity Rare", _class_cond(["Amulets", "Rings", "Belts"], lang)],
             st("rare_hi"),
         ))
         blocks.append("")
 
-    # 高阶普通通货兜底（确保新赛季新增通货/预兆/符文绝不被误隐藏！）
-    fallback_curr_classes = [_cls_name(c, lang) for c in ("Stackable Currency", "Currency", "Omen", "Socketable")]
+    # 高阶普通通货兜底（使用 PoE2 1.0 实测合法类名 Stackable Currency / Omen / Augment，绝不漏新通货！）
     blocks.append(_format_rule_block(
         "Show", "其余未列出的通货 / 预兆 / 符文 / 灵魂核心（安全兜底防漏新通货）",
-        [f"Class == {_quote_list(fallback_curr_classes)}"],
+        [_class_cond(["Stackable Currency", "Omen", "Augment"], lang)],
         st("t2"),
     ))
     blocks.append("")
@@ -1084,50 +1121,56 @@ def parse_loot_filter(raw_text: str) -> dict[str, Any]:
 
 
 def package_filter_zip(filename: str, filter_text: str, lang: str = "global_en") -> bytes:
-    """打包 `.filter` + Windows 一键安装 `.bat` + 图文说明。"""
+    """打包 `.filter` + 纯 ASCII 启动脚本 `.bat` + UTF-8-BOM `install_filter.ps1` + 图文说明（100% 兼容中文 Windows 路径）。"""
     safe_fn = filename if filename.endswith(".filter") else f"{filename}.filter"
-    bat = f"""@echo off
-chcp 65001 >nul
-echo ============================================================
-echo   PoE2 Lab · 流放实验室 1.0 掉落过滤器一键安装脚本
-echo   目标文件: {safe_fn}
-echo ============================================================
-set "DST=%USERPROFILE%\\Documents\\My Games\\Path of Exile 2"
-if not exist "%DST%" mkdir "%DST%"
-copy /Y "%~dp0{safe_fn}" "%DST%\\{safe_fn}" >nul
-if %ERRORLEVEL%==0 (
-  echo [成功] 已复制到: %DST%\\{safe_fn}
-  echo.
-  echo 下一步: 打开游戏 -> ESC -> 选项 -> 游戏 -> 物品过滤器 -> 选择 {safe_fn} 并点刷新！
-) else (
-  echo [失败] 请手动将 {safe_fn} 复制到 %DST%
-)
-echo.
-pause
+    install_ps1 = f"""$ErrorActionPreference = 'Stop'
+$src = Join-Path $PSScriptRoot '{safe_fn}'
+$docs = [Environment]::GetFolderPath('MyDocuments')
+if (-not $docs) {{ $docs = Join-Path $env:USERPROFILE 'Documents' }}
+$dstDir = Join-Path $docs 'My Games\\Path of Exile 2'
+if (-not (Test-Path -LiteralPath $dstDir)) {{
+  New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
+}}
+$dst = Join-Path $dstDir '{safe_fn}'
+Copy-Item -LiteralPath $src -Destination $dst -Force
+Write-Host '============================================================' -ForegroundColor DarkYellow
+Write-Host '  PoE2 Lab · 流放实验室 1.0 掉落过滤器安装成功！' -ForegroundColor Green
+Write-Host "  已写入: $dst" -ForegroundColor Cyan
+Write-Host '============================================================' -ForegroundColor DarkYellow
+Write-Host ''
+Write-Host '下一步：进入游戏 -> 按 ESC -> 选项 -> 游戏 -> 物品过滤器 -> 选择本文件并点击刷新！'
 """
+    bat = (
+        "@echo off\r\n"
+        'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_filter.ps1"\r\n'
+        "echo.\r\n"
+        "pause\r\n"
+    )
     readme = f"""流放实验室 · PoE2 1.0 掉落过滤器安装说明
 ============================================
 文件名: {safe_fn}
 适用服区: {'国服简体中文' if lang == 'cn_zh' else '国际服英文'}
 
-【方式一：一键安装（推荐）】
-1. 解压本压缩包到任意文件夹；
+【方式一：一键安装（推荐，自动适配 OneDrive 文档目录与中文用户名）】
+1. 解压本压缩包到任意文件夹（注意：不要在压缩包预览窗里直接双击）；
 2. 双击运行「一键安装过滤器.bat」即可自动复制到 PoE2 过滤器目录；
 3. 进入游戏按 ESC -> 选项 -> 游戏 -> 物品过滤器下拉框选中本文件 -> 点击刷新即可生效。
 
 【方式二：手动安装】
-将 {safe_fn} 复制到:
+将 {safe_fn} 复制到你的「文档」目录（如果开启了 OneDrive 同步，请以「文档」文件夹实际路径为准）：
 C:\\Users\\<你的Windows用户名>\\Documents\\My Games\\Path of Exile 2\\
 
-【常见问题】
-- 国际服请使用英文版导出；国服简体客户端请使用国服中文版导出，避免 BaseType 语言不匹配。
-- 在线修改与同步最新 1.0 实时市价分档：https://poe2lab.cc/
+【常见报错排查】
+- 看不到过滤器：检查文件名是否被记事本改成了 `.filter.txt`，或系统开启了 OneDrive 文档重定向；
+- 提示 CustomAlertSound 找不到：请把自定义 .wav 音频文件放到和 .filter 同一个目录里；
+- 遇到任何加载报错：打开 https://poe2lab.cc/ -> 实用工坊 -> 「报错 AI 诊断」粘贴报错即可自动定位修复！
 """
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(safe_fn, filter_text.encode("utf-8"))
-        zf.writestr("一键安装过滤器.bat", bat.encode("utf-8"))
-        zf.writestr("安装说明.txt", readme.encode("utf-8"))
+        zf.writestr("install_filter.ps1", install_ps1.encode("utf-8-sig"))
+        zf.writestr("一键安装过滤器.bat", bat.encode("ascii"))
+        zf.writestr("安装说明.txt", readme.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
     return buf.getvalue()
 
 
@@ -1215,6 +1258,12 @@ def build_localization_pack(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[
     if (!trimmed || trimmed.length > 160) return text;
     const exact = LOWER_MAP[trimmed.toLowerCase()];
     if (exact) return text.replace(trimmed, exact);
+    // 兼容带数量/等级前后缀的短标签（如 "20x Divine Orb" / "Lv.20 Ice Shot"）
+    const m = /^(\\d+x\\s+|Lv\\.?\\s*\\d+\\s+|Tier\\s*\\d+\\s+)(.+)$/i.exec(trimmed);
+    if (m) {{
+      const sub = LOWER_MAP[m[2].trim().toLowerCase()];
+      if (sub) return text.replace(trimmed, m[1] + sub);
+    }}
     return text;
   }}
 
@@ -1418,55 +1467,105 @@ def build_ini_config(cfg: dict[str, Any]) -> dict[str, Any]:
         lines.append("")
     ini_text = "\n".join(lines)
 
-    # PowerShell 安全合并脚本（先备份 .bak，再按节精准替换/写入，不破坏玩家原有键位与账号配置！）
-    ps_pairs = "; ".join(f"@('{INI_KEY_SECTION[k]}','{k}','{v}')" for k, v in values.items())
-    apply_bat = f"""@echo off
-chcp 65001 >nul
-echo ============================================================
-echo   PoE2 Lab · poe2_production_Config.ini 安全优化脚本
-echo   （自动备份原配置为 .bak，绝不覆盖按键绑定与画质外的私人项）
-echo ============================================================
-set "CFG=%USERPROFILE%\\Documents\\My Games\\Path of Exile 2\\poe2_production_Config.ini"
-if not exist "%CFG%" (
-  echo [提示] 未在默认目录找到 poe2_production_Config.ini：
-  echo        %CFG%
-  echo 请先运行一次游戏生成配置文件，或手动对照同目录下的 poe2_config_patch.ini 修改。
-  pause
-  exit /b 1
+    # 独立 PowerShell 合并脚本（使用 Hashtable 数组避免 PS 嵌套数组扁平化，自动适配 OneDrive 文档目录与中文路径！）
+    ps_rows = "\r\n".join(
+        f"  @{{ Sec = '{INI_KEY_SECTION[k]}'; Key = '{k}'; Val = '{v}' }}"
+        for k, v in values.items()
+    )
+    merge_ps1 = f"""$ErrorActionPreference = 'Stop'
+$docs = [Environment]::GetFolderPath('MyDocuments')
+if (-not $docs) {{ $docs = Join-Path $env:USERPROFILE 'Documents' }}
+$cfg = Join-Path $docs 'My Games\\Path of Exile 2\\poe2_production_Config.ini'
+if (-not (Test-Path -LiteralPath $cfg)) {{
+  $alt = Join-Path $env:USERPROFILE 'Documents\\My Games\\Path of Exile 2\\poe2_production_Config.ini'
+  if (Test-Path -LiteralPath $alt) {{ $cfg = $alt }}
+}}
+if (-not (Test-Path -LiteralPath $cfg)) {{
+  Write-Host '[提示] 未在默认文档目录找到 poe2_production_Config.ini:' -ForegroundColor Yellow
+  Write-Host "       $cfg"
+  Write-Host '请先启动并进入游戏一次以自动生成配置文件，或手动对照同目录下的 poe2_config_patch.ini 修改。'
+  exit 1
+}}
+$bak = "$cfg.poe2lab.bak"
+Copy-Item -LiteralPath $cfg -Destination $bak -Force
+Write-Host "[1/2] 已自动备份原配置至: $bak" -ForegroundColor Green
+
+$lines = [System.Collections.Generic.List[string]]::new()
+foreach ($ln in (Get-Content -LiteralPath $cfg -Encoding UTF8)) {{ [void]$lines.Add($ln) }}
+
+$updates = @(
+{ps_rows}
 )
-copy /Y "%CFG%" "%CFG%.poe2lab.bak" >nul
-echo [1/2] 已自动备份原配置至: %CFG%.poe2lab.bak
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$p = $env:CFG; $lines = [System.Collections.Generic.List[string]](Get-Content -LiteralPath $p -Encoding UTF8); " ^
-  "$updates = @({ps_pairs}); " ^
-  "foreach ($u in $updates) {{ " ^
-  "  $sec='['+$u[0]+']'; $k=$u[1]; $v=$u[2]; $inSec=$false; $done=$false; $secIdx=-1; " ^
-  "  for ($i=0; $i -lt $lines.Count; $i++) {{ " ^
-  "    $t = $lines[$i].Trim(); " ^
-  "    if ($t -match '^\\[.+\\]$') {{ $inSec = ($t -eq $sec); if ($inSec) {{ $secIdx = $i }} ; continue }} " ^
-  "    if ($inSec -and $t -match ('^' + [regex]::Escape($k) + '\\s*=')) {{ $lines[$i] = $k + '=' + $v; $done=$true; break }} " ^
-  "  }} " ^
-  "  if (-not $done) {{ if ($secIdx -ge 0) {{ $lines.Insert($secIdx + 1, $k + '=' + $v) }} else {{ $lines.Add($sec); $lines.Add($k + '=' + $v) }} }} " ^
-  "}} " ^
-  "Set-Content -LiteralPath $p -Value $lines -Encoding UTF8"
-echo [2/2] 已完成配置合并！如需还原请双击「一键还原原配置.bat」。
-pause
+
+foreach ($u in $updates) {{
+  $sec = '[' + $u.Sec + ']'
+  $k = $u.Key
+  $v = $u.Val
+  $inSec = $false
+  $done = $false
+  $secIdx = -1
+  for ($i = 0; $i -lt $lines.Count; $i++) {{
+    $t = $lines[$i].Trim()
+    if ($t -match '^\\[.+\\]$') {{
+      $inSec = ($t -eq $sec)
+      if ($inSec) {{ $secIdx = $i }}
+      continue
+    }}
+    if ($inSec -and $t -match ('^' + [regex]::Escape($k) + '\\s*=')) {{
+      $lines[$i] = "$k=$v"
+      $done = $true
+      break
+    }}
+  }}
+  if (-not $done) {{
+    if ($secIdx -ge 0) {{
+      $lines.Insert($secIdx + 1, "$k=$v")
+    }} else {{
+      [void]$lines.Add('')
+      [void]$lines.Add($sec)
+      [void]$lines.Add("$k=$v")
+    }}
+  }}
+}}
+
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllLines($cfg, $lines, $utf8NoBom)
+Write-Host "[2/2] 已安全合并 $($updates.Count) 项性能优化参数！如需还原请双击「一键还原原配置.bat」。" -ForegroundColor Green
 """
-    restore_bat = """@echo off
-chcp 65001 >nul
-set "CFG=%USERPROFILE%\\Documents\\My Games\\Path of Exile 2\\poe2_production_Config.ini"
-if exist "%CFG%.poe2lab.bak" (
-  copy /Y "%CFG%.poe2lab.bak" "%CFG%" >nul
-  echo [成功] 已恢复备份配置！
-) else (
-  echo [提示] 未找到备份文件 %CFG%.poe2lab.bak
-)
-pause
+    restore_ps1 = """$ErrorActionPreference = 'Stop'
+$docs = [Environment]::GetFolderPath('MyDocuments')
+if (-not $docs) { $docs = Join-Path $env:USERPROFILE 'Documents' }
+$cfg = Join-Path $docs 'My Games\\Path of Exile 2\\poe2_production_Config.ini'
+if (-not (Test-Path -LiteralPath "$cfg.poe2lab.bak")) {
+  $alt = Join-Path $env:USERPROFILE 'Documents\\My Games\\Path of Exile 2\\poe2_production_Config.ini'
+  if (Test-Path -LiteralPath "$alt.poe2lab.bak") { $cfg = $alt }
+}
+if (Test-Path -LiteralPath "$cfg.poe2lab.bak") {
+  Copy-Item -LiteralPath "$cfg.poe2lab.bak" -Destination $cfg -Force
+  Write-Host "[成功] 已完整恢复原配置: $cfg" -ForegroundColor Green
+} else {
+  Write-Host "[提示] 未找到备份文件: $cfg.poe2lab.bak" -ForegroundColor Yellow
+  exit 1
+}
 """
+    apply_bat = (
+        "@echo off\r\n"
+        'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0merge_ini.ps1"\r\n'
+        "echo.\r\n"
+        "pause\r\n"
+    )
+    restore_bat = (
+        "@echo off\r\n"
+        'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0restore_ini.ps1"\r\n'
+        "echo.\r\n"
+        "pause\r\n"
+    )
     return {
         "ok": True,
         "preset": preset_id,
         "ini_text": ini_text,
+        "merge_ps1": merge_ps1,
+        "restore_ps1": restore_ps1,
         "apply_bat": apply_bat,
         "restore_bat": restore_bat,
         "values": values,
@@ -1476,9 +1575,12 @@ pause
 def package_ini_zip(ini_res: dict[str, Any]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("poe2_config_patch.ini", ini_res["ini_text"].encode("utf-8"))
-        zf.writestr("安全合并写入配置.bat", ini_res["apply_bat"].encode("utf-8"))
-        zf.writestr("一键还原原配置.bat", ini_res["restore_bat"].encode("utf-8"))
+        zf.writestr("poe2_config_patch.ini", ini_res["ini_text"].replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+        # PowerShell 5.1 读取含中文的 .ps1 必须使用 UTF-8 BOM；.bat 保持纯 ASCII 100% 免疫中文系统代码页问题
+        zf.writestr("merge_ini.ps1", ini_res["merge_ps1"].encode("utf-8-sig"))
+        zf.writestr("restore_ini.ps1", ini_res["restore_ps1"].encode("utf-8-sig"))
+        zf.writestr("安全合并写入配置.bat", ini_res["apply_bat"].encode("ascii"))
+        zf.writestr("一键还原原配置.bat", ini_res["restore_bat"].encode("ascii"))
     return buf.getvalue()
 
 
@@ -1573,10 +1675,572 @@ def package_utility_patch_zip(bundle: dict[str, Any], ini_res: dict[str, Any] | 
             "price_color": bundle["price_color"],
         }, ensure_ascii=False, indent=2).encode("utf-8"))
         if ini_res:
-            zf.writestr("poe2_config_patch.ini", ini_res["ini_text"].encode("utf-8"))
-            zf.writestr("安全合并写入配置.bat", ini_res["apply_bat"].encode("utf-8"))
-            zf.writestr("一键还原原配置.bat", ini_res["restore_bat"].encode("utf-8"))
+            zf.writestr("poe2_config_patch.ini", ini_res["ini_text"].replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+            if ini_res.get("merge_ps1"):
+                zf.writestr("merge_ini.ps1", ini_res["merge_ps1"].encode("utf-8-sig"))
+            if ini_res.get("restore_ps1"):
+                zf.writestr("restore_ini.ps1", ini_res["restore_ps1"].encode("utf-8-sig"))
+            zf.writestr("安全合并写入配置.bat", ini_res["apply_bat"].encode("ascii"))
+            zf.writestr("一键还原原配置.bat", ini_res["restore_bat"].encode("ascii"))
         if regex_res and regex_res.get("regex"):
             zf.writestr("waystone_regex.txt", f"# 复制下方整行粘贴到 PoE2 游戏内搜索框 ({regex_res['length']}/250 字符)\n{regex_res['regex']}\n".encode("utf-8"))
         zf.writestr("README_使用与合规说明.txt", readme.encode("utf-8"))
     return buf.getvalue()
+
+
+# ==============================================================================
+# 4. PoE2 1.0 过滤器语法深度校验器 + 自动修复 + 使用/安装报错智能诊断引擎
+# ==============================================================================
+
+VALID_POE2_FILTER_KEYWORDS: frozenset[str] = frozenset({
+    "Show", "Hide", "Minimal", "Continue", "AlwaysShow",
+    "AnyEnchantment", "AreaLevel", "BaseArmour", "BaseEnergyShield", "BaseEvasion",
+    "BaseType", "Class", "Corrupted", "CustomAlertSound", "CustomAlertSoundOptional",
+    "DisableDropSound", "DisableDropSoundIfAlertSound", "EnableDropSound",
+    "EnableDropSoundIfAlertSound", "GemLevel", "HasExplicitMod", "HasImplicitMod",
+    "HasVaalUniqueMod", "Height", "Identified", "IsVaalUnique", "ItemLevel",
+    "MinimapIcon", "Mirrored", "PlayAlertSound", "PlayAlertSoundPositional",
+    "PlayEffect", "Quality", "Rarity", "SetBackgroundColor", "SetBorderColor",
+    "SetFontSize", "SetTextColor", "Sockets", "StackSize", "TwiceCorrupted",
+    "UnidentifiedItemTier", "WaystoneTier", "Width", "HasInfluence", "BaseDefencePercentile",
+})
+
+POE1_ONLY_KEYWORDS: dict[str, str] = {
+    "LinkedSockets": "PoE2 已取消装备插槽连线机制，请删除该行或改为 Sockets >= N（符文孔）",
+    "SocketGroup": "PoE2 无红绿蓝孔色连线机制，请删除该行",
+    "MapTier": "PoE2 中地图已改为引路石，请把 MapTier 替换为 WaystoneTier",
+    "ShaperItem": "PoE2 暂无塑界者势力底材，请删除该行",
+    "ElderItem": "PoE2 暂无裂界者势力底材，请删除该行",
+    "SynthesisedItem": "PoE2 暂无忆境合成词缀条件，请删除该行",
+    "ShapedMap": "PoE2 无塑界地图，请删除该行",
+    "BlightedMap": "PoE2 无菌潮地图，请删除该行",
+    "UberBlightedMap": "PoE2 无终极菌潮地图，请删除该行",
+    "GemQualityType": "PoE2 无异常/分歧品质宝石，请删除该行",
+    "AlternateQuality": "PoE2 无异常品质宝石，请删除该行",
+}
+
+BAD_CLASS_AUTOFIX: dict[str, str] = {
+    "Tablets": "Tablet",
+    "Expedition Logbooks": "Expedition Logbook",
+    "Trial Coins": "Coin",
+    "Currency": "Stackable Currency",
+    "Socketable": "Augment",
+    "Socketables": "Augment",
+    "Shields": 'Tower Shields" "Crest Shields" "Targes" "Bucklers',
+    "Maps": "Waystones",
+}
+
+VALID_BEAM_COLORS = {"Red", "Green", "Blue", "Brown", "White", "Yellow", "Cyan", "Grey", "Orange", "Pink", "Purple"}
+VALID_ICON_SHAPES = {"Circle", "Diamond", "Hexagon", "Square", "Star", "Triangle", "Cross", "Moon", "Raindrop", "Kite", "Pentagon", "UpsideDownHouse"}
+
+
+def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
+    """逐行校验 PoE2 1.0 `.filter` 语法并生成自动修复后的版本。"""
+    issues: list[dict[str, Any]] = []
+    has_bom = raw_text.startswith("\ufeff")
+    clean = raw_text.lstrip("\ufeff").replace("\r\n", "\n")
+    if has_bom:
+        issues.append({
+            "line": 1, "severity": "error", "code": "UTF8_BOM",
+            "message": "文件开头包含 UTF-8 BOM 隐藏字符 (\\ufeff)，PoE2 读取时可能在第 1 行直接报错！",
+            "fix": "请以「无 BOM 的 UTF-8」重新保存，或点击下方一键自动修复。",
+        })
+
+    lines = clean.split("\n")
+    fixed_lines = list(lines)
+    in_block = False
+    block_is_uncut = False
+    auto_fixed_count = 1 if has_bom else 0
+
+    for idx, raw in enumerate(lines):
+        lineno = idx + 1
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        code = s.split("#", 1)[0].strip()
+        if not code:
+            continue
+
+        # 1) 检查未闭合双引号
+        if code.count('"') % 2 != 0:
+            issues.append({
+                "line": lineno, "severity": "error", "code": "UNBALANCED_QUOTE",
+                "message": f"第 {lineno} 行双引号数量不匹配：{code[:90]}",
+                "fix": "补全缺失的英文双引号 \"，注意不要误用中文引号 “”。",
+            })
+
+        head = code.split()[0]
+        rest = code[len(head):].strip()
+
+        if head in ("Show", "Hide", "Minimal"):
+            in_block = True
+            block_is_uncut = False
+            continue
+        if not in_block:
+            issues.append({
+                "line": lineno, "severity": "error", "code": "OUTSIDE_BLOCK",
+                "message": f"第 {lineno} 行条件 `{head}` 不在任何 Show/Hide 规则块内。",
+                "fix": "在此行上方补充 Show 或 Hide 开头行。",
+            })
+
+        # 2) 检查 PoE1 遗留失效关键词
+        if head in POE1_ONLY_KEYWORDS:
+            issues.append({
+                "line": lineno, "severity": "error", "code": "POE1_KEYWORD",
+                "message": f"第 {lineno} 行使用了 PoE1 专属条件 `{head}`（PoE2 中已废弃，会导致加载失败）。",
+                "fix": POE1_ONLY_KEYWORDS[head],
+            })
+            if head == "MapTier":
+                fixed_lines[idx] = raw.replace("MapTier", "WaystoneTier", 1)
+                auto_fixed_count += 1
+            else:
+                fixed_lines[idx] = "# [PoE2Lab 自动注释 PoE1 失效行] " + raw
+                auto_fixed_count += 1
+            continue
+
+        if head not in VALID_POE2_FILTER_KEYWORDS:
+            issues.append({
+                "line": lineno, "severity": "error", "code": "UNKNOWN_KEYWORD",
+                "message": f"第 {lineno} 行存在无法识别的语法关键字 `{head}`。",
+                "fix": "核对拼写与大小写（PoE2 过滤器关键字区分大小写，如 BaseType、SetFontSize、WaystoneTier）。",
+            })
+            continue
+
+        # 3) 校验 Class == 严格类名
+        if head == "Class" and rest.startswith("=="):
+            quoted = re.findall(r'"([^"]+)"', rest)
+            for q in quoted:
+                if q in BAD_CLASS_AUTOFIX:
+                    repl = BAD_CLASS_AUTOFIX[q]
+                    issues.append({
+                        "line": lineno, "severity": "error", "code": "INVALID_CLASS",
+                        "message": f'第 {lineno} 行严格类名 `Class == "{q}"` 在 PoE2 1.0 中不存在！',
+                        "fix": f'改为 `"{repl}"`（或把 `Class ==` 改为非严格 `Class`）。',
+                    })
+                    fixed_lines[idx] = fixed_lines[idx].replace(f'"{q}"', f'"{repl}"')
+                    auto_fixed_count += 1
+                elif re.search(r"[A-Za-z]", q) and q not in VALID_POE2_CLASSES_EN:
+                    issues.append({
+                        "line": lineno, "severity": "warn", "code": "UNVERIFIED_CLASS",
+                        "message": f'第 {lineno} 行 `Class == "{q}"` 不在 PoE2 1.0 核验的 48 个英文标准类名表中。',
+                        "fix": "如确定是新类名请改用非严格 `Class`（去掉 ==），否则请按 PoE2 1.0 合法类名修正。",
+                    })
+
+        # 4) 检查 Uncut 宝石误用 ItemLevel 或带 (Level N) 后缀
+        if head == "BaseType":
+            if "Uncut" in rest or "未雕刻" in rest:
+                block_is_uncut = True
+            if re.search(r"\(Level\s+\d+\)|（等级\s*\d+）", rest):
+                issues.append({
+                    "line": lineno, "severity": "error", "code": "UNCUT_LEVEL_IN_BASETYPE",
+                    "message": f"第 {lineno} 行 BaseType 中包含了 `(Level N)` 等级括号，PoE2 游戏内底材名不含等级后缀！",
+                    "fix": '去掉括号改为 `BaseType "Uncut Skill Gem"` 并配合 `GemLevel >= N` 筛选。',
+                })
+        if head == "ItemLevel" and block_is_uncut:
+            issues.append({
+                "line": lineno, "severity": "warn", "code": "UNCUT_ITEMLEVEL",
+                "message": f"第 {lineno} 行对未雕刻宝石使用了 `ItemLevel`，PoE2 1.0 推荐使用 `GemLevel` 筛选宝石等级。",
+                "fix": "将此行 `ItemLevel` 替换为 `GemLevel`。",
+            })
+            fixed_lines[idx] = raw.replace("ItemLevel", "GemLevel", 1)
+            auto_fixed_count += 1
+
+        # 5) 校验字号 / 颜色 RGBA / 音效 / 光柱 / 图标范围
+        if head == "SetFontSize":
+            try:
+                sz = int(rest.split()[0])
+                if not 18 <= sz <= 45:
+                    issues.append({
+                        "line": lineno, "severity": "error", "code": "FONT_SIZE_RANGE",
+                        "message": f"第 {lineno} 行字号 `SetFontSize {sz}` 超出 PoE2 合法范围 (18–45)。",
+                        "fix": f"将字号调整到 18–45 之间（自动钳制为 {max(18, min(45, sz))}）。",
+                    })
+                    fixed_lines[idx] = f"    SetFontSize {max(18, min(45, sz))}"
+                    auto_fixed_count += 1
+            except Exception:
+                issues.append({"line": lineno, "severity": "error", "code": "FONT_SIZE_PARSE", "message": f"第 {lineno} 行 SetFontSize 参数格式错误。", "fix": "示例：SetFontSize 40"})
+
+        if head in ("SetTextColor", "SetBackgroundColor", "SetBorderColor"):
+            nums = rest.split()
+            try:
+                vals = [int(x) for x in nums]
+                if not (3 <= len(vals) <= 4) or any(not (0 <= v <= 255) for v in vals):
+                    raise ValueError("range")
+            except Exception:
+                issues.append({
+                    "line": lineno, "severity": "error", "code": "COLOR_RANGE",
+                    "message": f"第 {lineno} 行 `{head} {rest}` 颜色数值不合法（需 3 或 4 个 0–255 整数）。",
+                    "fix": "格式：SetTextColor R G B [Alpha]，例如 SetTextColor 255 215 110 255。",
+                })
+
+        if head == "PlayEffect":
+            toks = rest.split()
+            if not toks or toks[0] not in VALID_BEAM_COLORS:
+                issues.append({
+                    "line": lineno, "severity": "error", "code": "INVALID_BEAM",
+                    "message": f"第 {lineno} 行光柱颜色 `{rest}` 无效。",
+                    "fix": f"可用光柱色：{', '.join(sorted(VALID_BEAM_COLORS))}（可加 Temp 表示短暂光柱）。",
+                })
+
+        if head == "MinimapIcon":
+            toks = rest.split()
+            if len(toks) < 3 or toks[0] not in ("0", "1", "2", "-1") or (toks[0] != "-1" and (toks[1] not in VALID_BEAM_COLORS or toks[2] not in VALID_ICON_SHAPES)):
+                issues.append({
+                    "line": lineno, "severity": "error", "code": "INVALID_ICON",
+                    "message": f"第 {lineno} 行小地图图标 `{rest}` 参数无效。",
+                    "fix": "格式：MinimapIcon <大小0/1/2> <颜色> <形状>，如 MinimapIcon 0 Red Star。",
+                })
+
+        if head in ("PlayAlertSound", "PlayAlertSoundPositional"):
+            toks = rest.split()
+            try:
+                vol = int(toks[1]) if len(toks) >= 2 else 300
+                if not (0 <= vol <= 300):
+                    issues.append({
+                        "line": lineno, "severity": "error", "code": "SOUND_VOL",
+                        "message": f"第 {lineno} 行提示音量 `{vol}` 超出 0–300 上限。",
+                        "fix": "将音量调整到 0–300 之间。",
+                    })
+            except Exception:
+                pass
+
+    err_cnt = sum(1 for i in issues if i["severity"] == "error")
+    warn_cnt = sum(1 for i in issues if i["severity"] == "warn")
+    fixed_text = "\n".join(fixed_lines)
+    return {
+        "ok": True,
+        "valid": err_cnt == 0,
+        "error_count": err_cnt,
+        "warning_count": warn_cnt,
+        "line_count": len(lines),
+        "issues": issues[:50],
+        "auto_fixed_count": auto_fixed_count,
+        "fixed_text": fixed_text if auto_fixed_count > 0 else "",
+    }
+
+
+ERROR_KNOWLEDGE_RULES: list[dict[str, Any]] = [
+    {
+        "id": "filter_invalid_class",
+        "category": "filter",
+        "patterns": [r"invalid\s+class", r"unknown\s+class", r"无效.*类别", r"line\s+\d+.*class"],
+        "title": "过滤器报错：无效的 Class 物品类别名（常见 PoE1/旧版类名不兼容）",
+        "root_cause": "PoE2 1.0 对严格写法 `Class ==` 会逐项核验类名表；诸如旧版 `Tablets`（应为 `Tablet`）、`Currency`（应为 `Stackable Currency`）、`Socketable`（应为 `Augment`）、`Spirit Gems` 或 PoE1 的 `Maps`/`LinkedSockets` 都会直接导致加载失败。",
+        "steps": [
+            "记下游戏红色报错提示中的具体行号（如 Line 48）；",
+            "把该 `.filter` 内容粘贴到下方「过滤器代码校验框」，点击「诊断」即可自动定位并一键修复所有 PoE2 1.0 不合法类名；",
+            "如果是国服客户端加载英文过滤报错，请回「掉落过滤工坊」切到「国服简体 (CN)」重新导出（已自动改用容错非严格 `Class` 写法）。",
+        ],
+        "verify_tip": "替换文件后在游戏内按 ESC -> 选项 -> 游戏 -> 物品过滤器，点右侧「刷新」图标，左下角出现绿色「物品过滤器加载成功」即已修复。",
+    },
+    {
+        "id": "filter_invalid_basetype",
+        "category": "filter",
+        "patterns": [r"invalid\s+basetype", r"unknown\s+base\s*type", r"base\s*type.*not\s+found", r"line\s+\d+.*basetype"],
+        "title": "过滤器报错：BaseType 底材名不存在或中英文语言不匹配",
+        "root_cause": "使用 `BaseType ==` 严格匹配时，只要名单里有一个物品名在当前客户端语系或当前补丁里不存在（例如国服用英文名、国际服用中文名，或包含 `(Level 14)` 括号后缀），整个过滤器都会被拒载。",
+        "steps": [
+            "将报错行的 `BaseType ==` 改为非严格 `BaseType`（去掉 `==`），或在「掉落过滤工坊」确认左上角「国际服英文 / 国服简体」选对了你的客户端语系；",
+            "检查是否把未雕刻宝石写成了 `Uncut Skill Gem (Level 20)`，正确写法是 `BaseType \"Uncut Skill Gem\"` 配合下一行 `GemLevel >= 20`；",
+            "重新保存为「无 BOM 的 UTF-8」编码并进游戏刷新。",
+        ],
+        "verify_tip": "使用本站工坊导出的 1.0 过滤已全部采用安全 `BaseType` 与 `GemLevel`，可直接导出覆盖测试。",
+    },
+    {
+        "id": "filter_not_showing_or_txt_ext",
+        "category": "filter",
+        "patterns": [r"\.filter\.txt", r"看不到过滤", r"找不到过滤", r"列表里没有", r"下拉.*没有", r"onedrive"],
+        "title": "游戏过滤器下拉框里找不到刚放进去的 .filter 文件",
+        "root_cause": "90% 是两个 Windows 隐藏坑：① 系统隐藏了文件扩展名，导致文件实际叫 `xxx.filter.txt`；② 系统开启了 OneDrive「文档」同步，游戏实际读取的是 `OneDrive\\Documents\\My Games\\Path of Exile 2\\` 而不是普通 `C:\\Users\\xxx\\Documents`！",
+        "steps": [
+            "强烈推荐在本站过滤工坊点「下载一键安装 ZIP」，解压后双击 `一键安装过滤器.bat` —— 新版脚本会自动读取 Windows 注册表真实「文档」目录（自动兼容 OneDrive 和中文用户名）！",
+            "如手动复制：在游戏「选项 -> 游戏 -> 物品过滤器」右侧直接点「打开文件夹」图标，把 `.filter` 直接拖进弹出的那个窗口（最准确，绝不会放错 OneDrive 目录）；",
+            "在文件夹顶部「查看 -> 显示 -> 勾选文件扩展名」，确认后缀是 `.filter` 而非 `.filter.txt`。",
+        ],
+        "verify_tip": "直接点游戏设置里的「打开文件夹」确认文件在里面，再点旁边的刷新按钮即可立刻出现在下拉列表中。",
+    },
+    {
+        "id": "filter_custom_sound_missing",
+        "category": "filter",
+        "patterns": [r"customalertsound", r"sound.*not\s+found", r"找不到.*wav", r"音频.*加载失败", r"failed\s+to\s+load\s+sound"],
+        "title": "过滤器报错：找不到 CustomAlertSound 自定义语音文件",
+        "root_cause": "规则里写了 `CustomAlertSound \"divine.wav\"`，但游戏过滤器目录下没有同名 `.wav` 或 `.mp3` 文件，导致 PoE2 校验失败并拒绝加载整份过滤。",
+        "steps": [
+            "将对应的 `.wav` / `.mp3` 音频文件放到与 `.filter` 文件**完全相同的文件夹**里（不能放子文件夹，除非规则里写了相对路径）；",
+            "或者直接回到「掉落过滤工坊」，清空「自定义语音文件」列，改用 PoE2 内置的 `PlayAlertSound 1–16` 警报音重新导出；",
+            "进阶技巧：把 `CustomAlertSound` 改为 `CustomAlertSoundOptional`，这样即使缺音频也不会阻止整份过滤器加载！",
+        ],
+        "verify_tip": "删除或补全 `.wav` 文件后在游戏里点刷新按钮确认绿色加载成功。",
+    },
+    {
+        "id": "filter_utf8_bom_or_encoding",
+        "category": "filter",
+        "patterns": [r"line\s+1\b", r"utf-?8", r"bom", r"乱码", r"failed\s+to\s+parse", r"未能加载过滤器"],
+        "title": "过滤器第 1 行报错或中文注释乱码导致加载失败",
+        "root_cause": "Windows 记事本或旧编辑器保存文件时写入了 ANSI/GBK 编码，或 UTF-8 BOM 隐藏字节头，PoE2 解析器读第 1 行时会报非法字符。",
+        "steps": [
+            "不要用旧记事本直接另存为 ANSI；改用 VS Code / Notepad++ 打开，右下角选择「UTF-8（无 BOM）」重新保存；",
+            "或者把原文件内容直接贴到下方校验框，点「一键自动修复并下载无 BOM 洁净版」。",
+        ],
+        "verify_tip": "确认文件开头第 1 字符直接是 `#` 或 `Show`（无隐藏不可见字符）。",
+    },
+    {
+        "id": "i18n_userscript_not_working",
+        "category": "i18n",
+        "patterns": [r"油猴", r"tampermonkey", r"user\.js", r"脚本.*不生效", r"没汉化", r"没翻译", r"开发者模式", r"trade2.*英文"],
+        "title": "油猴汉化脚本 (.user.js) 已安装但打开国际服市集 / poe.ninja 没反应",
+        "root_cause": "Chrome / Edge 升级 Manifest V3 后，Tampermonkey 默认被浏览器拦截执行脚本，**必须手动在浏览器扩展管理页开启「开发者模式」或「允许用户脚本」**；其次要确认网址匹配的是 `pathofexile.com/trade2` 或 `poe.ninja/poe2`。",
+        "steps": [
+            "打开 Chrome 地址栏输入 `chrome://extensions/`（Edge 输入 `edge://extensions/`）；",
+            "打开页面右上角「开发者模式」开关；点进 Tampermonkey 的「详情」，勾选「允许用户脚本（Allow User Scripts）」，然后完全重启浏览器；",
+            "打开 `https://www.pathofexile.com/trade2` 或 `https://poe.ninja/poe2`，点右上角油猴图标确认「PoE2 Lab 自定义国际服网页汉化」右侧开关为绿色；",
+            "如果之前误按了 `Alt+T` 临时切回英文，再按一次 `Alt+T` 即可恢复中文显示。",
+        ],
+        "verify_tip": "按 `Alt+T` 时页面右下角会弹出暗金提示条「PoE2 Lab 汉化：已开启」，看到该提示条即说明脚本已正常运行。",
+    },
+    {
+        "id": "i18n_steam_no_ggpk",
+        "category": "i18n",
+        "patterns": [r"content\.ggpk", r"bundles2", r"index\.bin", r"steam.*找不到", r"poechinese"],
+        "title": "Steam / Epic 版国际服找不到 Content.ggpk 或拖入 PoeChinese3 没反应",
+        "root_cause": "独立客户端（官网下载）用的是单个 `Content.ggpk`，但 **Steam 与 Epic 版 PoE2 采用的是分散 `Bundles2` 结构，根本没有 `Content.ggpk`**，必须拖入 `Bundles2\\_.index.bin`！",
+        "steps": [
+            "先彻底关闭 PoE2 游戏进程（任务管理器确认无 `PathOfExileSteam.exe` 残留）；",
+            "Steam 右键《Path of Exile 2》-> 管理 -> 浏览本地文件，进入 `Bundles2` 文件夹；",
+            "找到 `_.index.bin`，把它直接拖拽到开源最新版 `PoeChinese3_win-x64.exe` 上运行；",
+            "若提示缺少 .NET 运行时，请安装微软 `.NET 8 Desktop Runtime (x64)`；若被 Defender 误拦截，请从官方 GitHub (`aianlinb/LibGGPK3/releases`) 重新下载并放行。",
+        ],
+        "verify_tip": "补丁完成后启动游戏，在登录界面右上角切到指定映射语言国旗即可看到中文界面。",
+    },
+    {
+        "id": "i18n_oo2core_missing",
+        "category": "i18n",
+        "patterns": [r"oo2core", r"\boodle\b", r"\b[\w-]+\.dll\b", r"找不到.*dll", r"无法加载.*dll"],
+        "title": "LibGGPK3 / PoeChinese3 / VPatchGGPK3 报错缺少 oo2core_9_win64.dll",
+        "root_cause": "PoE2 资源包采用 Oodle 压缩算法，开源工具因版权不能自带 `oo2core_9_win64.dll`，需要从你本地 PoE2 游戏根目录复制该 DLL 到补丁工具同目录。",
+        "steps": [
+            "打开你的 PoE2 游戏安装根目录，搜索并复制 `oo2core_9_win64.dll`（或 `oo2core_*_win64.dll`）；",
+            "把它粘贴到 `PoeChinese3_win-x64.exe` / `VPatchGGPK3.exe` 所在的同一个文件夹中；",
+            "重新以管理员身份运行补丁工具即可正常解压和写入。",
+        ],
+        "verify_tip": "确认 `.exe` 与 `oo2core_*.dll` 在同一层文件夹内即可消除该 DLL 报错。",
+    },
+    {
+        "id": "i18n_patch_reverted",
+        "category": "i18n",
+        "patterns": [r"更新后.*变回英文", r"更新.*失效", r"小更新.*汉化没了", r"steam.*验证完整性"],
+        "title": "游戏小更新或验证完整性后，客户端汉化/文本补丁失效变回英文",
+        "root_cause": "这是正常机制：GGG 或腾讯每次发补丁都会校验并覆盖 `Bundles2` / `Content.ggpk` 中的改动文件。",
+        "steps": [
+            "等待开源 `aianlinb/LibGGPK3`（若涉及数据结构大改）同步兼容新版本后，重新拖入 `_.index.bin` / `Content.ggpk` 覆盖一次即可；",
+            "你的网页油猴脚本与 `.filter` 过滤器不受客户端更新影响，仍可继续正常使用。",
+        ],
+        "verify_tip": "建议每次大更前先用游戏内/Steam 验证完文件，再重新应用补丁，避免旧补丁冲突崩溃。",
+    },
+    {
+        "id": "patch_ini_not_found",
+        "category": "patch",
+        "patterns": [r"poe2_production_config\.ini", r"找不到.*config\.ini", r"未在默认.*找到", r"ini.*没生效"],
+        "title": "找不到 poe2_production_Config.ini 或合并脚本提示文件不存在",
+        "root_cause": "① 新装游戏还没进过设置界面生成 `.ini`；② Windows 开启了 OneDrive 文档同步导致路径偏移；③ 修改 `.ini` 时游戏还开着，退出游戏时游戏又把内存里的旧配置覆盖回去了！",
+        "steps": [
+            "先正常启动游戏进一次登录界面再**彻底关闭游戏**（千万不要开着游戏改 `.ini`！）；",
+            "重新下载本工坊最新版「安全合并 ZIP」，新版 `merge_ini.ps1` 已自动探测 Windows 真实 `MyDocuments`（兼容 OneDrive）与 `%USERPROFILE%\\Documents` 双路径；",
+            "必须先完整**解压 ZIP** 到普通文件夹，再双击 `安全合并写入配置.bat`（不要在压缩软件预览窗口直接点！）。",
+        ],
+        "verify_tip": "脚本执行后会打印绿色的 `[1/2] 已自动备份` 与 `[2/2] 已安全合并`，且同目录会多出 `poe2_production_Config.ini.poe2lab.bak`。",
+    },
+    {
+        "id": "patch_bat_blocked_or_flash",
+        "category": "patch",
+        "patterns": [r"smartscreen", r"defender", r"已保护你的电脑", r"闪退", r"一闪而过", r"executionpolicy", r"无法加载文件.*ps1"],
+        "title": "双击 .bat 一闪而过 / Windows SmartScreen 拦截 / PowerShell 策略拦截",
+        "root_cause": "从浏览器下载的 `.zip` 带有 Windows `Mark-of-the-Web` 网络标记，直接不解压运行或在受限策略下运行可能触发 SmartScreen 蓝屏提示或窗口闪退。",
+        "steps": [
+            "右键下载的 `.zip` 压缩包 -> 属性 -> 勾选底部「解除锁定 (Unblock)」-> 确定，然后再完整解压到文件夹；",
+            "如果弹出 Windows 已保护你的电脑，点「更多信息」->「仍要运行」（所有 `.bat` 和 `.ps1` 都是纯明文脚本，可用记事本右键审查全部源码，绝无混淆二进制）；",
+            "也可直接手动复制同目录的 `.filter` 或对照 `poe2_config_patch.ini` 手动改对应参数，效果 100% 一样。",
+        ],
+        "verify_tip": "右键用记事本打开 `merge_ini.ps1` 或 `install_filter.ps1` 可看到每一行明文操作，完全透明安全。",
+    },
+    {
+        "id": "patch_dx12_vulkan_crash",
+        "category": "patch",
+        "patterns": [r"dx12", r"directx", r"vulkan", r"黑屏", r"闪退", r"显存", r"device\s+removed", r"shader", r"卡顿"],
+        "title": "改完渲染模式 (DX12 / Vulkan) 后游戏启动黑屏、闪退或进图剧烈掉帧",
+        "root_cause": "不同显卡驱动对 DX12 与 Vulkan 兼容性不同；切换渲染器后前几张图会重新编译着色器（Shader Cache），表现为短暂卡顿；若直接崩溃多半是显存驱动与当前渲染后端冲突。",
+        "steps": [
+            "立刻双击本工坊 ZIP 里的 `一键还原原配置.bat`，瞬间恢复修改前的 `.bak` 原配置；",
+            "或者记事本打开 `poe2_production_Config.ini`，把 `[DISPLAY]` 下的 `renderer_type=DirectX12` 改成 `renderer_type=Vulkan`（或 `DirectX11`）保存后重启游戏；",
+            "显卡驱动建议更新到最新 WHQL 版本，同时在 NVIDIA 控制面板把「着色器缓存大小」设为 10GB 或无限制以大幅减少进图卡顿。",
+        ],
+        "verify_tip": "还原 `.bak` 后游戏即可恢复正常启动，再逐项微调动态剔除和低音频通道（`sound_channel_count=low`）稳帧。",
+    },
+    {
+        "id": "patch_regex_not_matching",
+        "category": "patch",
+        "patterns": [r"正则", r"regex", r"250", r"搜索框.*没反应", r"搜不出", r"没高亮", r"引路石.*不亮"],
+        "title": "异界石 / 仓库正则粘贴到游戏搜索框后没高亮或被截断",
+        "root_cause": "常见三个原因：① PoE2 游戏内搜索框严格限制 **最多 250 字符**，超出会被截断导致双引号不闭合整个正则失效；② 国服客户端用了英文正则（或国际服用了中文正则）；③ 粘贴时前后多带了换行或中文引号。",
+        "steps": [
+            "回到「国服/国际服功能补丁」确认顶部的「国服简体正则 / 国际服英文正则」和你的游戏客户端显示语言一致；",
+            "观察进度条确保字符数 **≤ 250**（不要一次勾选超过 10 条长词缀）；",
+            '点击「一键复制」后，直接到游戏仓库/背包底部的搜索框 `Ctrl+V` 粘贴即可；注意 `"!..."` 组表示「不包含这些词缀的引路石才会亮起」。',
+        ],
+        "verify_tip": "先只勾 1 条（如「无法回复」）复制测试，确认不含该词缀的引路石边框变亮即说明正则生效。",
+    },
+    {
+        "id": "patch_file_in_use",
+        "category": "patch",
+        "patterns": [r"being\s+used\s+by\s+another\s+process", r"被另一进程占用", r"access\s+denied", r"拒绝访问", r"权限不足"],
+        "title": "写入配置或补丁时报错：文件被占用 (used by another process) 或拒绝访问",
+        "root_cause": "PoE2 客户端或 Steam/WeGame 更新服务正在后台读写文件，或目标文件被勾选了「只读」属性。",
+        "steps": [
+            "完全退出游戏并在任务管理器结束 `PathOfExile` 相关进程；",
+            "右键目标文件（如 `poe2_production_Config.ini`）-> 属性 -> 取消勾选「只读」；",
+            "右键脚本选择「以管理员身份运行」。",
+        ],
+        "verify_tip": "取消只读并关闭游戏进程后重新运行脚本即可写入成功。",
+    },
+]
+
+
+def diagnose_workshop_issue(category: str = "auto", error_text: str = "", filter_text: str = "") -> dict[str, Any]:
+    """本地确定性报错快速诊断引擎（0 延迟、0 额度消耗），自动结合 .filter 逐行校验与 14 类高频 PoE2 故障知识库。"""
+    err = (error_text or "").strip()
+    flt = (filter_text or "").strip()
+
+    # 如果用户直接把 .filter 规则代码粘到了 error_text 里，也自动跑一遍过滤器校验器
+    filter_audit = None
+    if flt:
+        filter_audit = validate_loot_filter_text(flt)
+    elif err and re.search(r"(?m)^\s*(Show|Hide|Minimal)\b", err) and re.search(r"(Class|BaseType|SetTextColor|WaystoneTier|PlayEffect)", err):
+        filter_audit = validate_loot_filter_text(err)
+
+    haystack = err.lower()
+    matched: list[dict[str, Any]] = []
+    for rule in ERROR_KNOWLEDGE_RULES:
+        if category and category != "auto" and rule["category"] != category:
+            # 仍允许跨类强命中（比如用户在过滤页粘贴了油猴报错）
+            strong = any(re.search(pat, haystack, re.I) for pat in rule["patterns"][:2])
+            if not strong:
+                continue
+        if any(re.search(pat, haystack, re.I) for pat in rule["patterns"]):
+            matched.append({
+                "id": rule["id"],
+                "category": rule["category"],
+                "title": rule["title"],
+                "root_cause": rule["root_cause"],
+                "steps": rule["steps"],
+                "verify_tip": rule["verify_tip"],
+            })
+
+    # 如果粘贴了报错行号（如 Line 48）且也提供了过滤器文本，把该行上下文抽出来给玩家与 AI 看
+    line_snippet = ""
+    m_line = re.search(r"(?:line|第)\s*(\d+)\s*(?:行|:|\b)", err, re.I)
+    if m_line and flt:
+        target_ln = int(m_line.group(1))
+        flines = flt.replace("\r\n", "\n").split("\n")
+        if 1 <= target_ln <= len(flines):
+            lo = max(1, target_ln - 3)
+            hi = min(len(flines), target_ln + 3)
+            line_snippet = "\n".join(
+                f"{'>> ' if ln == target_ln else '   '}{ln:4d} | {flines[ln - 1]}"
+                for ln in range(lo, hi + 1)
+            )
+
+    # 构造发给深度 AI 的结构化诊断上下文提示词
+    ai_context_parts = [
+        "你是《流放之路2》(PoE2 1.0 瓦尔克拉斯征服者) 客户端配置、物品过滤器(.filter)、国际服汉化(油猴脚本 / LibGGPK3 / PoeChinese3)与性能优化专家。",
+        "请针对下面这位玩家在使用/安装工坊工具时遇到的报错或问题，给出**直接能落地的中文排障指南**。",
+        "严格按以下 4 个小节输出，简洁清晰、不要废话，绝不编造不存在的菜单或文件名：",
+        "1. **一句话根因**：精准指出为什么报这个错；",
+        "2. **分步解决操作**：编号列出玩家现在立刻要做的 2–4 步（带准确路径或修改前/后代码对比）；",
+        "3. **如何验证已修复**：告诉玩家怎样确认成功；",
+        "4. **避坑提醒**：如何避免下次更新或操作再踩坑（若涉及修改客户端 Bundles2/GGPK，必须提醒备份与 ToS 风险）。",
+        f"\n【用户选择的工具模块】{category}",
+        f"【用户描述/报错原文】\n{err[:3000] if err else '(仅提供了过滤器代码)'}",
+    ]
+    if line_snippet:
+        ai_context_parts.append(f"【报错行附近过滤器源码】\n{line_snippet}")
+    if filter_audit:
+        ai_context_parts.append(
+            f"【本站 1.0 过滤器校验器自动检测结果】errors={filter_audit['error_count']}, warnings={filter_audit['warning_count']}:\n"
+            + json.dumps(filter_audit["issues"][:12], ensure_ascii=False, indent=2)
+        )
+    if matched:
+        ai_context_parts.append(
+            "【本站规则库已初步命中的已知问题（请结合用户具体上下文深化解读，不要照抄模板）】\n"
+            + "\n".join(f"- {m['title']}：{m['root_cause']}" for m in matched[:3])
+        )
+
+    return {
+        "ok": True,
+        "category": category,
+        "matched_count": len(matched),
+        "matched_rules": matched[:4],
+        "filter_audit": filter_audit,
+        "line_snippet": line_snippet,
+        "ai_prompt": "\n\n".join(ai_context_parts),
+    }
+
+
+def get_workshop_guides() -> dict[str, Any]:
+    """返回三大工坊工具的详细手把手中文使用与安装指引（前端渲染用）。"""
+    return {
+        "filter": {
+            "title": "掉落过滤工坊 · 完整安装与使用指引",
+            "badge": "100% 官方原生支持 · 零封号风险",
+            "paths": [
+                {"label": "国际服 / 国服通用过滤器目录", "path": r"%USERPROFILE%\Documents\My Games\Path of Exile 2"},
+                {"label": "快速定位绝不放错的方法", "path": "游戏内 ESC -> 选项 -> 游戏 -> 物品过滤器 -> 点右侧「打开文件夹」图标"},
+            ],
+            "steps": [
+                {"title": "第 1 步：选对服区语系与严格度", "detail": "国际服选「国际服英文 (Global)」，腾讯国服选「国服简体 (CN)」。剧情 1–6 章选「0 开荒全显」，刚进异界选「1 常规」，T6–T12 推荐「2 进阶刷图」，满配速刷选「3 严格 / 4 极严」。"},
+                {"title": "第 2 步：联动市价与你的 BD 专属底材", "detail": "保持「联动 poe.ninja 实时物价」开启（自动把 ≥1D 掉落升为红星大光柱）；点击「⚡ 读取天赋构筑台当前职业」或从下方 1,829 底材库点选你想自己做装的底子，进图后会自动用翡翠绿光柱单独高亮。"},
+                {"title": "第 3 步：导出并一键安装", "detail": "推荐点「📦 下载一键安装 ZIP（含 .bat）」→ 务必先完整解压到普通文件夹 → 双击 `一键安装过滤器.bat`（自动兼容 OneDrive 文档目录与中文用户名）。如只想手动安装，点「仅下载 .filter」并放进游戏弹出的过滤器目录。"},
+                {"title": "第 4 步：游戏内加载与热刷新", "detail": "进游戏按 `ESC` → `选项` → `游戏` → 滚到最底部「物品过滤器」下拉选择刚导出的文件 → 点右侧「刷新」图标，左下角提示绿色「加载成功」即可生效！刷图过程中随时可以修改文件并重新点刷新热更新。"},
+                {"title": "进阶：自定义语音与导入老过滤", "detail": "想用自定义提示音（如派蒙/梗语音），在表格「自定义语音文件」填文件名（如 `divine.wav`），并把同名 `.wav` 文件放到和 `.filter` 同一目录；也可以点「📂 导入本地 .filter」上传你现有的 NeverSink / 一乐过滤，在网页里直接增删改规则再导出。"},
+            ],
+            "faq": [
+                {"q": "为什么游戏列表里看不到刚放进去的过滤器？", "a": "最常见是 Windows 开启了 OneDrive 文档同步（真实路径在 OneDrive\\Documents 下）或文件名被改成了 `.filter.txt`。用游戏设置里的「打开文件夹」按钮打开目录，或直接用本站 ZIP 里的 `一键安装过滤器.bat` 即可彻底避免。"},
+                {"q": "加载时左下角报红字 Line XX 错误怎么办？", "a": "直接切到顶部「🩺 报错 AI 诊断」，粘贴报错内容（或上传该 `.filter`），工坊会秒级定位到精确行号并一键自动修复！"},
+            ],
+        },
+        "i18n": {
+            "title": "国际服汉化定制工坊 · 双轨安装指引",
+            "badge": "零风险油猴脚本 + 开源客户端补丁包",
+            "paths": [
+                {"label": "Chrome 扩展管理（必开开发者模式）", "path": "chrome://extensions/"},
+                {"label": "Steam / Epic 客户端索引目标", "path": r"<PoE2安装目录>\Bundles2\_.index.bin"},
+                {"label": "独立客户端目标文件", "path": r"<PoE2安装目录>\Content.ggpk"},
+            ],
+            "steps": [
+                {"title": "路线 A（推荐 · 100% 零风险）：安装网页市集 & poe.ninja 油猴汉化", "detail": "1) 在 Chrome / Edge 扩展商店安装「Tampermonkey（篡改猴）」或「Violentmonkey」；2) 打开 `chrome://extensions/` 开启右上角「开发者模式」，并在 Tampermonkey 详情中勾选「允许用户脚本」后重启浏览器；3) 在本站选好「中英双语 / 简体+简称」并添加你的自定义黑话 → 点「⬇ 导出自定义油猴脚本 (.user.js)」；4) 把下载的 `.user.js` 拖进浏览器或新建脚本粘贴保存。"},
+                {"title": "快捷键对照技巧（Alt+T）", "detail": "安装后打开国际服官方交易站 (`pathofexile.com/trade2`) 或 `poe.ninja/poe2` 会自动翻译词条；随时按 `Alt + T` 可在「你的自定义中文」和「英文原版」之间一键切换，抄作业和密语买装两不误！"},
+                {"title": "路线 B（客户端本体汉化 · 配合开源 LibGGPK3）", "detail": "1) 前往官方开源项目 `https://github.com/aianlinb/LibGGPK3/releases` 下载最新版 `PoeChinese3_win-x64.exe`；2) 先彻底关闭 PoE2 游戏进程；3) 若运行提示缺 `oo2core_9_win64.dll`，从 PoE2 游戏根目录复制该 DLL 到 `PoeChinese3` 同目录；4) Steam/Epic 版将 `Bundles2\\_.index.bin` 拖到 `PoeChinese3` 图标上（独立版拖 `Content.ggpk`）；5) 启动游戏在登录界面右上角切映射国旗即可。"},
+                {"title": "自定义词库包用途", "detail": "本站导出的 `custom_glossary.json` / `.tsv` 完整保留你在网页定制的双语简称与个人覆盖词条，可直接配合 `VPatchGGPK3` 覆写文本、或导入 PoB2 / 查价插件对照。"},
+            ],
+            "faq": [
+                {"q": "油猴脚本会不会封号？客户端汉化补丁呢？", "a": "油猴脚本只翻译你浏览器里的交易网页与 poe.ninja，**完全不接触游戏本体，100% 零风险**；客户端本体汉化工具修改本地 Bundles2/GGPK 在 GGG 条款上属于社区灰区，且每次版本大更后需重新打一遍，请务必备份。"},
+                {"q": "Steam 版目录下根本找不到 Content.ggpk？", "a": "Steam 与 Epic 版 PoE2 没有 `Content.ggpk`，请进入游戏目录下的 `Bundles2` 文件夹，把 `_.index.bin` 拖进 `PoeChinese3`。"},
+            ],
+        },
+        "patch": {
+            "title": "国服 & 国际服功能补丁工坊 · 完整使用指引",
+            "badge": "正则 & INI 100% 零风险 · 文本包配开源工具",
+            "paths": [
+                {"label": "PoE2 配置文件默认路径", "path": r"%USERPROFILE%\Documents\My Games\Path of Exile 2\poe2_production_Config.ini"},
+                {"label": "自动备份文件位置（可一键还原）", "path": r"%USERPROFILE%\Documents\My Games\Path of Exile 2\poe2_production_Config.ini.poe2lab.bak"},
+            ],
+            "steps": [
+                {"title": "功能 1：异界石避坑 & 仓库淘金正则（零风险，即贴即用）", "detail": "切好「国服简体 / 国际服英文」→ 勾选你 BD 打不了的致命词缀（如无法回复、减最大抗）和想要的高收益词缀 → 确认底部进度条 **≤ 250 字符** → 点「📋 一键复制」→ 直接在游戏仓库页或背包搜索框 `Ctrl+V` 粘贴！高亮发亮的引路石就是「安全且高收益」的好图，暗掉的直接洗掉或卖掉。"},
+                {"title": "功能 2：poe2_production_Config.ini 稳帧优化（零风险，自动备份）", "detail": "1) **务必先完全关闭游戏**；2) 选择适合你电脑的预设（裂隙迷雾卡顿推荐「团战极速稳帧」，低音频通道 + 动态粒子剔除效果最明显）；3) 点「📦 导出安全合并 ZIP」→ 完整解压 → 双击 `安全合并写入配置.bat`；4) 脚本会先自动备份原配置为 `.poe2lab.bak`，再只更新画质/音频/网络参数，**绝不破坏你的快捷键与界面布局**；5) 如果不适应或切换 DX12/Vulkan 后黑屏，直接双击 `一键还原原配置.bat` 秒还原！"},
+                {"title": "功能 3：致命词缀染红 & 实时市价标注补丁包（配开源 VPatchGGPK3）", "detail": "勾选要染红的致命词缀、设置前缀（如 `【致命】`）与实时市价阈值（自动同步本站 `poe.ninja` 最新物价）→ 点「📦 一键打包导出全套功能补丁 ZIP」。包内自带 `danger_mod_highlights.json`、`live_price_annotations.json` 与合规使用说明，可配合开源 `aianlinb/LibGGPK3 (VPatchGGPK3)` 写入文本资源。"},
+            ],
+            "faq": [
+                {"q": "为什么改完 poe2_production_Config.ini 进游戏又变回去了？", "a": "因为修改时游戏客户端还开着！游戏退出时会把内存里的旧配置写回覆盖硬盘文件。请务必先退出游戏，再运行 `安全合并写入配置.bat`。"},
+                {"q": "双击 .bat 弹出 Windows 蓝框拦截或闪退？", "a": "右键下载的 `.zip` -> 属性 -> 勾选「解除锁定」后再解压运行；若 SmartScreen 提示点「更多信息 -> 仍要运行」。所有 `.bat` 和 `.ps1` 都是纯明文脚本，可用记事本检查全部内容。"},
+            ],
+        },
+    }

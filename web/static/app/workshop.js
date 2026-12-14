@@ -118,7 +118,23 @@
   let LAST_REGEX_RES = null;
   let LAST_INI_RES = null;
   let LAST_BUNDLE_RES = null;
+  let LAST_DIAG_RES = null;
+  let DIAG_BUSY = false;
+  let DIAG_STATE = {
+    category: "auto",
+    error_text: "",
+    filter_text: "",
+  };
   let INIT_DONE = false;
+
+  const DIAG_SAMPLES = [
+    { label: "过滤器报 Invalid Class / 行号错", cat: "filter", err: 'Line 2: Invalid Class name "Tablets" — 未能加载过滤器', flt: 'Show\n    Class == "Tablets" "Currency"\n    MapTier >= 12\n    SetFontSize 99\n' },
+    { label: "游戏下拉里找不到刚放的 .filter", cat: "filter", err: "我把过滤器放进 Documents\\My Games\\Path of Exile 2 了，但在游戏里下拉列表完全看不到，也没有报错", flt: "" },
+    { label: "油猴脚本装完市集还是英文", cat: "i18n", err: "Chrome 安装了 Tampermonkey 并导入了 poe2lab_trade_i18n.user.js，但打开 pathofexile.com/trade2 没有任何汉化效果", flt: "" },
+    { label: "PoeChinese3 报错缺 oo2core.dll", cat: "i18n", err: "Steam 版找不到 Content.ggpk，拖入 Bundles2\\_.index.bin 到 PoeChinese3 时报错缺少 oo2core_9_win64.dll", flt: "" },
+    { label: "改完 INI 闪退 / 找不到配置文件", cat: "patch", err: "双击 安全合并写入配置.bat 提示找不到 poe2_production_Config.ini，或者改成 DX12 后进游戏黑屏闪退怎么办", flt: "" },
+    { label: "正则复制进搜索框没有高亮", cat: "patch", err: "复制生成的异界石避坑正则粘进游戏仓库搜索框里，所有引路石都没有高亮反应", flt: "" },
+  ];
   let AUDIO_CTX = null;
   let FILTER_TIMER = null;
   let BASE_SEARCH_Q = "";
@@ -312,6 +328,9 @@
           <button class="wk-subtab" id="wktab-patch" onclick="PoE2Workshop.switchTab('patch')">
             国服/国际服功能补丁 <span class="wk-tag wk-tag-warn">正则 · INI · 高亮</span>
           </button>
+          <button class="wk-subtab" id="wktab-diagnose" onclick="PoE2Workshop.switchTab('diagnose')">
+            报错 AI 诊断 <span class="wk-tag wk-tag-danger">秒诊 + AI 排障</span>
+          </button>
         </div>
         <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">
           <span>1.0 数据库已接入：<strong style="color:var(--gold-strong)">${stats.bases || 0}</strong> 底材 · <strong style="color:var(--gold-strong)">${stats.market_items || 0}</strong> 实时物价 · <strong style="color:var(--gold-strong)">${stats.skills || 0}</strong> 技能</span>
@@ -323,6 +342,7 @@
         <section class="wk-pane" id="wkpane-filter"></section>
         <section class="wk-pane" id="wkpane-i18n"></section>
         <section class="wk-pane" id="wkpane-patch"></section>
+        <section class="wk-pane" id="wkpane-diagnose"></section>
         <div class="wk-os-strip" style="max-width:1460px;margin:18px auto 0">
           <span>开源生态参考与致谢：</span>${osLinks}
         </div>
@@ -331,10 +351,11 @@
     renderFilterStudio();
     renderI18nStudio();
     renderPatchStudio();
+    renderDiagnoseStudio();
   }
 
   function switchTab(tab, persist = true) {
-    const valid = ["filter", "i18n", "patch"];
+    const valid = ["filter", "i18n", "patch", "diagnose"];
     const t = valid.includes(tab) ? tab : "filter";
     STATE.tab = t;
     if (persist) saveState();
@@ -344,6 +365,57 @@
       if (btn) btn.classList.toggle("active", k === t);
       if (pane) pane.classList.toggle("active", k === t);
     });
+  }
+
+  function escCode(s) {
+    return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+  }
+
+  function renderGuideCard(tabKey) {
+    const g = CATALOG?.guides?.[tabKey];
+    if (!g) return "";
+    const pathsHtml = (g.paths || []).map(p => `
+      <div class="wk-path-row">
+        <div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:2px">${esc(p.label)}</div>
+          <div class="wk-path-code">${esc(p.path)}</div>
+        </div>
+        <button class="btn" style="padding:3px 9px;font-size:11.5px" data-copy="${esc(p.path)}" onclick="PoE2Workshop.copyRaw(this.dataset.copy,'路径')">复制路径</button>
+      </div>
+    `).join("");
+    const stepsHtml = (g.steps || []).map((st, idx) => `
+      <div class="wk-step-item">
+        <span class="wk-step-num">${idx + 1}</span>
+        <div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--text);margin-bottom:2px">${esc(st.title)}</div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.58">${escCode(st.detail)}</div>
+        </div>
+      </div>
+    `).join("");
+    const faqHtml = (g.faq || []).map(f => `
+      <div class="wk-faq-item">
+        <div style="font-weight:700;color:var(--gold-strong);margin-bottom:2px">Q：${esc(f.q)}</div>
+        <div style="color:var(--text)">A：${escCode(f.a)}</div>
+      </div>
+    `).join("");
+    return `
+      <div class="wk-card wk-guide-card">
+        <details open>
+          <summary class="wk-guide-summary">
+            <span style="display:inline-flex;align-items:center;gap:8px">
+              📖 ${esc(g.title)} <span class="wk-tag wk-tag-safe">${esc(g.badge || "")}</span>
+            </span>
+            <span style="display:inline-flex;align-items:center;gap:8px">
+              <button class="btn btn-gold-outline" style="padding:3px 10px;font-size:11.5px" onclick="event.preventDefault();event.stopPropagation();PoE2Workshop.openDiagnoseFor('${esc(tabKey)}')">遇到报错？点此 AI 诊断 →</button>
+              <span style="font-size:11.5px;color:var(--muted);font-weight:500">点击折叠/展开</span>
+            </span>
+          </summary>
+          ${pathsHtml ? `<div class="wk-path-list">${pathsHtml}</div>` : ""}
+          <div class="wk-step-list">${stepsHtml}</div>
+          ${faqHtml ? `<div style="margin-top:10px">${faqHtml}</div>` : ""}
+        </details>
+      </div>
+    `;
   }
 
   function resetCurrentTab() {
@@ -525,6 +597,8 @@
             <div class="wk-subdesc">支持上传你的 NeverSink / 一乐过滤或自定义 <code>.filter</code> 文件，解析后直接开关显示/隐藏、改备注与条件并合并导出。</div>
             <div id="wk-custom-rules-list"></div>
           </div>
+
+          ${renderGuideCard("filter")}
         </div>
 
         <!-- Right Sticky Column: Ground Drop Simulator + Export + Code Preview -->
@@ -899,6 +973,8 @@
             </div>
             <div id="wk-i18n-sample-list" class="wk-chip-list"></div>
           </div>
+
+          ${renderGuideCard("i18n")}
         </div>
 
         <div class="wk-sticky-col">
@@ -1212,6 +1288,8 @@
               </div>
             </div>
           </div>
+
+          ${renderGuideCard("patch")}
         </div>
 
         <!-- Right Sticky Preview & Combined Export -->
@@ -1412,6 +1490,292 @@
     }, "PoE2Lab_功能补丁定制包.zip");
   }
 
+  /* ========================== 4. 使用/安装报错 AI 诊断 ========================== */
+  function openDiagnoseFor(cat) {
+    DIAG_STATE.category = cat || "auto";
+    switchTab("diagnose");
+    renderDiagnoseStudio();
+  }
+
+  function renderDiagnoseStudio() {
+    const host = document.getElementById("wkpane-diagnose");
+    if (!host) return;
+    const samplesHtml = DIAG_SAMPLES.map((s, idx) =>
+      `<button class="wk-chip" onclick="PoE2Workshop.loadDiagSample(${idx})">${esc(s.label)}</button>`
+    ).join("");
+
+    host.innerHTML = `
+      <div class="wk-split">
+        <div>
+          <div class="wk-card">
+            <div class="wk-card-hdr">
+              <div class="wk-card-title">🩺 使用 / 安装报错智能诊断与 AI 深度解读</div>
+              <span class="wk-tag wk-tag-safe">本地语法校验 & 14 类报错速诊完全免费</span>
+            </div>
+            <div class="wk-subdesc">遇到过滤器加载红字报错、油猴脚本没汉化、PoeChinese3 缺 DLL、双击 .bat 闪退、DX12 黑屏或正则搜不出？把报错信息或现象贴在下方，立刻给你定位根因、自动修复并支持调用 AI 手把手解答。</div>
+
+            <div class="wk-form-row">
+              <div class="wk-field">
+                <label><span>故障所属模块</span></label>
+                <div class="wk-seg">
+                  ${[["auto", "自动识别"], ["filter", "掉落过滤"], ["i18n", "国际服汉化"], ["patch", "补丁 / INI / 正则"]].map(([k, lb]) =>
+                    `<button class="${DIAG_STATE.category === k ? "active" : ""}" onclick="PoE2Workshop.setDiagField('category','${k}',true)">${lb}</button>`
+                  ).join("")}
+                </div>
+              </div>
+            </div>
+
+            <div style="font-size:11.5px;color:var(--muted);margin:6px 0 4px">高频报错快捷示例（点一下立刻体验诊断）：</div>
+            <div class="wk-chip-list" style="margin-bottom:12px">${samplesHtml}</div>
+
+            <div class="wk-field" style="margin-bottom:10px">
+              <label><span>报错原文或你遇到的问题描述（支持粘贴游戏红字 / 弹窗提示 / 白话描述）</span></label>
+              <textarea id="wk-diag-err" class="wk-textarea" rows="5" placeholder="例如：Line 48: Invalid Class name &quot;Tablets&quot;，或：安装了油猴脚本但打开 trade2 还是全英文…" oninput="PoE2Workshop.setDiagField('error_text',this.value,false)">${esc(DIAG_STATE.error_text)}</textarea>
+            </div>
+
+            <div class="wk-field" style="margin-bottom:12px">
+              <label>
+                <span>可选：粘贴或上传报错的 .filter 源码（自动逐行体检 + 一键修复 PoE2 1.0 类名/BOM/字号错误）</span>
+                <span style="display:inline-flex;gap:6px">
+                  <label class="btn" style="padding:2px 8px;font-size:11px;cursor:pointer">
+                    📂 上传 .filter
+                    <input type="file" accept=".filter,.txt" style="display:none" onchange="PoE2Workshop.loadDiagFilterFile(this)">
+                  </label>
+                  <button class="btn" style="padding:2px 8px;font-size:11px" onclick="PoE2Workshop.loadCurrentWorkshopFilterToDiag()">⚡ 体检当前工坊过滤</button>
+                </span>
+              </label>
+              <textarea id="wk-diag-flt" class="wk-textarea" rows="5" style="font-family:var(--font-mono);font-size:11.5px" placeholder="（可选）贴入出问题的 .filter 片段或整份文件…" oninput="PoE2Workshop.setDiagField('filter_text',this.value,false)">${esc(DIAG_STATE.filter_text)}</textarea>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-primary" style="flex:1;padding:10px 14px" ${DIAG_BUSY ? "disabled" : ""} onclick="PoE2Workshop.runDiagnose(true)">
+                ${DIAG_BUSY ? "⏳ 正在分析报错并连线 AI 解读…" : "🩺 本地秒诊 + AI 深度解读修复"}
+              </button>
+              <button class="btn btn-gold-outline" style="padding:10px 14px" ${DIAG_BUSY ? "disabled" : ""} onclick="PoE2Workshop.runDiagnose(false)">
+                ⚡ 仅免费本地秒诊（不耗额度）
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="wk-sticky-col">
+          <div class="wk-card">
+            <div class="wk-card-hdr">
+              <div class="wk-card-title">诊断结果与修复方案</div>
+              <button class="btn" style="padding:3px 9px;font-size:11.5px" onclick="PoE2Workshop.sendDiagToChat()">💬 发送到智能构筑师追问</button>
+            </div>
+            <div id="wk-diag-result">
+              <div style="color:var(--muted);font-size:12.5px;line-height:1.65;padding:10px 2px">
+                在左侧粘贴报错文本（或点击上方任意一个高频报错示例），然后点「本地秒诊 + AI 深度解读修复」即可：<br/>
+                • <strong>秒级本地排查</strong>：0 延迟匹配 14 类高频 PoE2 故障，并逐行校验 <code>.filter</code> 1.0 合法类名/编码/关键字；<br/>
+                • <strong>一键自动修复</strong>：检测到 BOM、旧版类名（如 <code>Tablets</code>/<code>Currency</code>/<code>MapTier</code>）时直接生成洁净修复版下载；<br/>
+                • <strong>AI 深度解读</strong>：登录后自动调用本站 AI 结合你的具体上下文给出分步解决指南。
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    if (LAST_DIAG_RES) paintDiagnoseResult(LAST_DIAG_RES);
+  }
+
+  function setDiagField(k, v, rerender = false) {
+    DIAG_STATE[k] = v;
+    if (rerender) renderDiagnoseStudio();
+  }
+
+  function loadDiagSample(idx) {
+    const s = DIAG_SAMPLES[idx];
+    if (!s) return;
+    DIAG_STATE = { category: s.cat, error_text: s.err, filter_text: s.flt };
+    renderDiagnoseStudio();
+    runDiagnose(false);
+  }
+
+  async function loadDiagFilterFile(input) {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    DIAG_STATE.filter_text = await f.text();
+    input.value = "";
+    renderDiagnoseStudio();
+    toast(`已载入 ${f.name}，点击诊断开始逐行校验`);
+  }
+
+  function loadCurrentWorkshopFilterToDiag() {
+    if (!LAST_FILTER_RES?.filter_text) {
+      toast("请先切回「掉落过滤工坊」生成预览后再一键体检");
+      return;
+    }
+    DIAG_STATE.category = "filter";
+    DIAG_STATE.filter_text = LAST_FILTER_RES.filter_text;
+    DIAG_STATE.error_text = "请帮我校验当前工坊生成的 PoE2 1.0 过滤器语法是否 100% 合法";
+    renderDiagnoseStudio();
+    runDiagnose(false);
+  }
+
+  async function runDiagnose(useAi) {
+    const err = (document.getElementById("wk-diag-err")?.value ?? DIAG_STATE.error_text ?? "").trim();
+    const flt = (document.getElementById("wk-diag-flt")?.value ?? DIAG_STATE.filter_text ?? "").trim();
+    DIAG_STATE.error_text = err;
+    DIAG_STATE.filter_text = flt;
+    if (!err && !flt) { toast("请先粘贴报错原文或 .filter 代码"); return; }
+
+    DIAG_BUSY = true;
+    renderDiagnoseStudio();
+    const resBox = document.getElementById("wk-diag-result");
+    if (resBox) resBox.innerHTML = `<div style="padding:18px;text-align:center;color:var(--gold-strong)">${useAi ? "正在运行本地规则体检并调用 AI 深度解读…" : "正在运行本地规则与 1.0 过滤器逐行校验…"}</div>`;
+
+    try {
+      const res = await fetch("/api/workshop/diagnose", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: DIAG_STATE.category,
+          error_text: err,
+          filter_text: flt,
+          use_ai: !!useAi,
+        }),
+      }).then(r => r.json());
+      LAST_DIAG_RES = res;
+      if (res.billing && typeof refreshAccountStatus === "function") {
+        try { refreshAccountStatus(); } catch {}
+      }
+    } catch (e) {
+      LAST_DIAG_RES = { ok: false, error: "诊断请求失败：" + (e.message || e) };
+    } finally {
+      DIAG_BUSY = false;
+      renderDiagnoseStudio();
+    }
+  }
+
+  function renderSimpleMd(md) {
+    if (typeof renderMarkdown === "function") {
+      try { return renderMarkdown(md); } catch {}
+    }
+    return esc(md)
+      .replace(/```([\s\S]*?)```/g, "<pre><code>$1</code></pre>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/^###\s+(.+)$/gm, "<h4>$1</h4>")
+      .replace(/^##\s+(.+)$/gm, "<h3>$1</h3>")
+      .replace(/\n/g, "<br/>");
+  }
+
+  function paintDiagnoseResult(res) {
+    const box = document.getElementById("wk-diag-result");
+    if (!box) return;
+    if (!res.ok) {
+      box.innerHTML = `<div style="color:var(--danger);padding:10px">${esc(res.error || "诊断失败")}</div>`;
+      return;
+    }
+    const loc = res.local || {};
+    const parts = [];
+
+    // 1) Filter syntax audit
+    if (loc.filter_audit) {
+      const fa = loc.filter_audit;
+      if (fa.valid && fa.warning_count === 0) {
+        parts.push(`<div class="wk-notice wk-notice-safe" style="margin-bottom:10px"><strong>✅ 过滤器 1.0 语法逐行校验通过！</strong> 共扫描 ${fa.line_count} 行，0 个错误、0 个警告，全部 Class 与关键字均符合 PoE2 1.0 官方标准。</div>`);
+      } else {
+        const issueList = (fa.issues || []).map(it => `
+          <div class="wk-issue-row ${it.severity === "warn" ? "warn" : ""}">
+            <div><strong>[第 ${it.line} 行 · ${it.severity === "error" ? "错误" : "警告"}]</strong> ${escCode(it.message)}</div>
+            <div style="color:var(--gold-strong);margin-top:2px">修复建议：${escCode(it.fix)}</div>
+          </div>
+        `).join("");
+        const fixBtns = fa.fixed_text
+          ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+               <button class="btn btn-primary" style="padding:6px 12px;font-size:12px" onclick="PoE2Workshop.downloadFixedFilter()">🔧 一键下载自动修复版 .filter（已修 ${fa.auto_fixed_count} 处）</button>
+               <button class="btn" style="padding:6px 10px;font-size:12px" onclick="PoE2Workshop.copyFixedFilter()">📋 复制修复版代码</button>
+             </div>`
+          : "";
+        parts.push(`
+          <div class="wk-diag-rule">
+            <h4>🔍 过滤器逐行语法体检（错误 ${fa.error_count} · 警告 ${fa.warning_count}）</h4>
+            ${issueList}
+            ${fixBtns}
+          </div>
+        `);
+      }
+    }
+
+    if (loc.line_snippet) {
+      parts.push(`<div class="wk-diag-rule"><h4>📍 报错行附近源码定位</h4><pre class="wk-code">${esc(loc.line_snippet)}</pre></div>`);
+    }
+
+    // 2) Matched deterministic rules
+    if ((loc.matched_rules || []).length) {
+      loc.matched_rules.forEach(r => {
+        parts.push(`
+          <div class="wk-diag-rule">
+            <h4>⚡ 秒诊命中：${esc(r.title)}</h4>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px"><strong style="color:var(--text)">根因：</strong>${escCode(r.root_cause)}</div>
+            <ol>${(r.steps || []).map(s => `<li>${escCode(s)}</li>`).join("")}</ol>
+            <div style="font-size:12px;color:#65CA8A;margin-top:6px">✅ 验证方法：${escCode(r.verify_tip)}</div>
+          </div>
+        `);
+      });
+    } else if (!loc.filter_audit && res.ai_status !== "ok") {
+      parts.push(`<div class="wk-notice" style="margin-bottom:10px">本地高频故障库未直接命中该冷门报错，建议点击「本地秒诊 + AI 深度解读修复」或发送到「智能构筑师」由 AI 深入分析。</div>`);
+    }
+
+    // 3) AI Deep Interpretation
+    if (res.ai_status === "ok" && res.ai_reply) {
+      const bill = res.billing ? `<span class="wk-tag wk-tag-cyan">${esc(res.billing.model_name)} · ¥${res.billing.cost_cny}</span>` : "";
+      parts.push(`
+        <div class="wk-diag-rule" style="border-color:var(--gold)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
+            <h4 style="margin:0">🤖 AI 深度报错解读与排障方案</h4>
+            ${bill}
+          </div>
+          <div class="wk-ai-md">${renderSimpleMd(res.ai_reply)}</div>
+        </div>
+      `);
+    } else if (res.ai_status === "login_required") {
+      parts.push(`
+        <div class="wk-notice" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <span>${esc(res.ai_note)}</span>
+          <button class="btn btn-primary" style="padding:5px 12px;font-size:12px" onclick="if(typeof openAuthModal==='function')openAuthModal('login')">登录开启 AI 解读</button>
+        </div>
+      `);
+    } else if (res.ai_note) {
+      parts.push(`<div class="wk-notice">${esc(res.ai_note)}</div>`);
+    }
+
+    box.innerHTML = parts.join("");
+  }
+
+  function downloadFixedFilter() {
+    const txt = LAST_DIAG_RES?.local?.filter_audit?.fixed_text;
+    if (!txt) { toast("当前没有可下载的自动修复版"); return; }
+    const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "PoE2Lab_AutoFixed.filter";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    toast("已下载无 BOM 自动修复版：PoE2Lab_AutoFixed.filter");
+  }
+
+  function copyFixedFilter() {
+    copyText(LAST_DIAG_RES?.local?.filter_audit?.fixed_text || "", "修复版过滤代码");
+  }
+
+  function sendDiagToChat() {
+    const prompt = LAST_DIAG_RES?.chat_handoff_prompt ||
+      `我在使用 PoE2 Lab 实用工坊时遇到报错，请帮我排查解决：\n${DIAG_STATE.error_text || "(请补充你的报错信息)"}`;
+    if (typeof switchWorkspace === "function") switchWorkspace("chat");
+    const inp = document.getElementById("chat-input");
+    if (inp) {
+      inp.value = prompt.slice(0, 2800);
+      inp.focus();
+      toast("已带入报错上下文到「智能构筑师」，按回车即可发送追问");
+    }
+  }
+
+  function copyRaw(text, label) { copyText(text, label); }
+
   window.PoE2Workshop = {
     ensureInit,
     switchTab,
@@ -1448,5 +1812,15 @@
     copyIniText,
     exportIni,
     exportPatchBundle,
+    openDiagnoseFor,
+    setDiagField,
+    loadDiagSample,
+    loadDiagFilterFile,
+    loadCurrentWorkshopFilterToDiag,
+    runDiagnose,
+    downloadFixedFilter,
+    copyFixedFilter,
+    sendDiagToChat,
+    copyRaw,
   };
 })();
