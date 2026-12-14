@@ -246,3 +246,41 @@ class EmailVerificationCode(Base):
     used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class GuestUsageLog(Base):
+    """公测免登录游客每日 AI 试问用量日志（按客户端 IP + 北京时间日切统计，仅成功计次）。"""
+    __tablename__ = "guest_usage_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guest_key: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    model_slug: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    mode: Mapped[str] = mapped_column(String(24), default="single", nullable=False)
+    calls_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cost_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="ok", nullable=False)  # ok | cancelled | error
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+
+
+class AiFeedback(Base):
+    """AI 回复点赞/纠错错题本（含完整提问、回复与工具轨迹，供后台复盘迭代知识库）。"""
+    __tablename__ = "ai_feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    username: Mapped[str] = mapped_column(String(48), default="游客", nullable=False)
+    client_ip: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    scene: Mapped[str] = mapped_column(String(24), default="chat", nullable=False)  # chat | craft | diagnose
+    rating: Mapped[str] = mapped_column(String(8), index=True, nullable=False)  # up | down
+    category: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    comment: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    question: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    answer: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tool_trace_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    model_slug: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), index=True, default="open", nullable=False)  # open | resolved | ignored
+    admin_note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)

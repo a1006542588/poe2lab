@@ -1,4 +1,4 @@
-"""AI 对话接口（SSE 流式进度 + 同步回退 + 取消 + 并发锁 + 精准微元扣费，正文仅在请求内处理）。"""
+"""AI 对话接口（SSE 流式进度 + 同步回退 + 取消 + 并发锁 + 公测免费每日次数与游客试问）。"""
 from __future__ import annotations
 
 import asyncio
@@ -6,23 +6,29 @@ import json
 import threading
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from server.ai_budget import reserve
-from server.auth import get_current_user
+from server.ai_budget import (
+    get_user_daily_quota,
+    guest_cancel_uid,
+    reserve,
+    reserve_guest,
+)
+from server.auth import get_client_ip, get_optional_user
 from server.billing import (
     concurrency_guard,
+    guest_concurrency_guard,
     micro_to_cny,
     precheck_user_balance,
     settle_chat_usage,
 )
 from server.chat_service import (
-    execute_agent_chat,
     LocalPreferences,
+    execute_agent_chat,
     mark_request_cancelled,
 )
 from server.database import SessionLocal, get_db
@@ -75,12 +81,11 @@ def _resolve_model(db: Session, slug: str) -> LLMModel:
     return model
 
 
-def _prepare_chat_context(db: Session, user: User, req: ChatRequest):
-    if not req.messages:
+def _clean_messages(messages: list[dict]) -> list[dict]:
+    if not messages:
         raise HTTPException(status_code=400, detail="消息列表不能为空")
-    # 清洗消息格式，只允许 user/assistant 纯文本
     clean_msgs: list[dict] = []
-    for m in req.messages[-40:]:
+    for m in messages[-40:]:
         role = m.get("role")
         content = m.get("content")
         if role in ("user", "assistant") and isinstance(content, str):
@@ -89,25 +94,35 @@ def _prepare_chat_context(db: Session, user: User, req: ChatRequest):
         raise HTTPException(status_code=400, detail="最后一条消息必须是用户输入")
     if not clean_msgs[-1]["content"].strip():
         raise HTTPException(status_code=400, detail="消息内容不能为空")
+    return clean_msgs
 
-    ok_bal, bal_micro = precheck_user_balance(db, user.id)
-    if not ok_bal:
-        raise HTTPException(
-            status_code=402,
-            detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
-        )
 
+def _prepare_chat_context(db: Session, user: User | None, guest_ip: str, req: ChatRequest):
+    clean_msgs = _clean_messages(req.messages)
     model_cfg = _resolve_model(db, req.model_slug)
     rs, custom_logic, unique_tags = req.preferences.unpack()
 
-    budget = reserve(db, user.id, model_cfg)
-    db.commit()
+    if user is not None:
+        ok_bal, bal_micro = precheck_user_balance(db, user.id)
+        if not ok_bal:
+            raise HTTPException(
+                status_code=402,
+                detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
+            )
+        budget = reserve(db, user.id, model_cfg)
+        db.commit()
+    else:
+        # 公测游客免登体验：最多携带最近 8 条上下文，单智能体快速响应
+        clean_msgs = clean_msgs[-8:]
+        rs = dict(rs)
+        rs["single_max_steps"] = min(int(rs.get("single_max_steps") or 6), 6)
+        budget = reserve_guest(db, guest_ip, model_cfg)
     return clean_msgs, model_cfg, uuid.uuid4().hex, rs, custom_logic, unique_tags, budget
 
 
 def _settle_chat(
     *,
-    user_id: int,
+    user_id: int | None,
     conv_id: str,
     model_id: int,
     mode: str,
@@ -120,6 +135,21 @@ def _settle_chat(
     with SessionLocal() as sdb:
         model_cfg = budget.model if budget else sdb.get(LLMModel, model_id)
         status_str = "error" if error_msg else ("cancelled" if res.get("cancelled") else "ok")
+        if user_id is None:
+            cost_micro, quota_info = budget.settle(sdb, mode=mode, usage_summary=usage_summary, status=status_str)
+            return {
+                "conversation_id": conv_id,
+                "model_slug": mask_public_model_slug(model_cfg.slug),
+                "model_display_name": mask_public_model_label(model_cfg.display_name),
+                "prompt_tokens": int(usage_summary.get("prompt_tokens") or 0),
+                "cached_tokens": int(usage_summary.get("cached_tokens") or 0),
+                "completion_tokens": int(usage_summary.get("completion_tokens") or 0),
+                "calls_count": int(usage_summary.get("calls_count") or 0),
+                "cost_micro_cny": cost_micro,
+                "cost_cny": micro_to_cny(cost_micro),
+                "quota": quota_info,
+            }
+
         cost_micro, new_bal = settle_chat_usage(
             sdb,
             user_id=user_id,
@@ -129,9 +159,11 @@ def _settle_chat(
             usage_summary=usage_summary,
             status=status_str,
             error_msg=error_msg,
-            commit=False, budget=budget,
+            commit=False,
+            budget=budget,
         )
         sdb.commit()
+        quota_info = get_user_daily_quota(sdb, user_id)
 
         return {
             "conversation_id": conv_id,
@@ -145,6 +177,7 @@ def _settle_chat(
             "cost_cny": micro_to_cny(cost_micro),
             "balance_micro_cny": new_bal,
             "balance_cny": micro_to_cny(new_bal),
+            "quota": quota_info,
         }
 
 
@@ -155,27 +188,35 @@ def _sse_pack(event: str, data: dict) -> str:
 @router.post("/api/chat/stream")
 async def chat_stream(
     req: ChatRequest,
-    user: User = Depends(get_current_user),
+    request: Request,
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    if not concurrency_guard.acquire(user.id):
+    guest_ip = get_client_ip(request)
+    guard = concurrency_guard if user is not None else guest_concurrency_guard
+    guard_key = user.id if user is not None else f"guest:{guest_ip}"
+    if not guard.acquire(guard_key):
         raise HTTPException(status_code=429, detail="你已有一条进行中的 AI 对话，请等待完成或先点击停止")
 
     budget = None
     try:
-        clean_msgs, model_cfg, conv_id, rs, custom_logic, unique_tags, budget = _prepare_chat_context(db, user, req)
+        clean_msgs, model_cfg, conv_id, rs, custom_logic, unique_tags, budget = _prepare_chat_context(
+            db, user, guest_ip, req
+        )
     except Exception:
-        concurrency_guard.release(user.id)
+        guard.release(guard_key)
         raise
 
     req_id = (req.request_id or "").strip() or uuid.uuid4().hex
-    mode = req.mode if req.mode in ("single", "multi", "auto") else "single"
+    # 游客体验固定使用轻量单智能体，响应更快且成本可控
+    mode = (req.mode if req.mode in ("single", "multi", "auto") else "single") if user is not None else "single"
     model_id = model_cfg.id
     base_url = model_cfg.base_url
     api_key = model_cfg.api_key
     model_name = model_cfg.model_name
     fast_model_name = model_cfg.fast_model_name
-    user_id = user.id
+    user_id = user.id if user is not None else None
+    exec_uid = user.id if user is not None else guest_cancel_uid(guest_ip)
 
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, dict] | None] = asyncio.Queue()
@@ -196,11 +237,12 @@ async def chat_stream(
                     "model_display_name": mask_public_model_label(model_cfg.display_name),
                 },
             )
-            _push("progress", {"text": "已连接服务端，开始调用 PoE2 离线知识库…"})
+            _push("progress", {"text": "已连接服务端，开始检索流放之路 2（1.0）全量词缀与机制库…"})
             res, usage_summary, elapsed = execute_agent_chat(
-                user_id=user_id,
+                user_id=exec_uid,
                 request_id=req_id,
-                user_messages=clean_msgs, collector=budget,
+                user_messages=clean_msgs,
+                collector=budget,
                 base_url=base_url,
                 api_key=api_key,
                 model_name=model_name,
@@ -221,7 +263,8 @@ async def chat_stream(
                 mode=mode,
                 res=res,
                 usage_summary=usage_summary,
-                elapsed=elapsed, budget=budget,
+                elapsed=elapsed,
+                budget=budget,
             )
             res["billing"] = billing_info
             res["conversation_id"] = conv_id
@@ -230,7 +273,7 @@ async def chat_stream(
             budget.abort(mode, conv_id)
             _push("error", {"error": str(e), "conversation_id": conv_id})
         finally:
-            concurrency_guard.release(user_id)
+            guard.release(guard_key)
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
     threading.Thread(target=_worker, daemon=True).start()
@@ -261,21 +304,31 @@ async def chat_stream(
 @router.post("/api/chat")
 def chat_sync(
     req: ChatRequest,
-    user: User = Depends(get_current_user),
+    request: Request,
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     """非流式同步对话接口（便于自动化测试与简单客户端调用）。"""
-    if not concurrency_guard.acquire(user.id):
+    guest_ip = get_client_ip(request)
+    guard = concurrency_guard if user is not None else guest_concurrency_guard
+    guard_key = user.id if user is not None else f"guest:{guest_ip}"
+    if not guard.acquire(guard_key):
         raise HTTPException(status_code=429, detail="你已有一条进行中的 AI 对话，请等待完成或先点击停止")
     budget = None
+    conv_id = ""
+    mode = "single"
     try:
-        clean_msgs, model_cfg, conv_id, rs, custom_logic, unique_tags, budget = _prepare_chat_context(db, user, req)
+        clean_msgs, model_cfg, conv_id, rs, custom_logic, unique_tags, budget = _prepare_chat_context(
+            db, user, guest_ip, req
+        )
         req_id = (req.request_id or "").strip() or uuid.uuid4().hex
-        mode = req.mode if req.mode in ("single", "multi", "auto") else "single"
+        mode = (req.mode if req.mode in ("single", "multi", "auto") else "single") if user is not None else "single"
+        exec_uid = user.id if user is not None else guest_cancel_uid(guest_ip)
         res, usage_summary, elapsed = execute_agent_chat(
-            user_id=user.id,
+            user_id=exec_uid,
             request_id=req_id,
-            user_messages=clean_msgs, collector=budget,
+            user_messages=clean_msgs,
+            collector=budget,
             base_url=model_cfg.base_url,
             api_key=model_cfg.api_key,
             model_name=model_cfg.model_name,
@@ -288,13 +341,14 @@ def chat_sync(
             tree_context=req.tree_context if isinstance(req.tree_context, dict) else None,
         )
         billing_info = _settle_chat(
-            user_id=user.id,
+            user_id=user.id if user is not None else None,
             conv_id=conv_id,
             model_id=model_cfg.id,
             mode=mode,
             res=res,
             usage_summary=usage_summary,
-            elapsed=elapsed, budget=budget,
+            elapsed=elapsed,
+            budget=budget,
         )
         res["billing"] = billing_info
         res["conversation_id"] = conv_id
@@ -306,10 +360,15 @@ def chat_sync(
             raise
         raise HTTPException(status_code=500, detail="AI 请求失败，请稍后重试") from e
     finally:
-        concurrency_guard.release(user.id)
+        guard.release(guard_key)
 
 
 @router.post("/api/chat_cancel")
-def chat_cancel(req: CancelRequest, user: User = Depends(get_current_user)):
-    mark_request_cancelled(user.id, (req.request_id or "").strip())
+def chat_cancel(
+    req: CancelRequest,
+    request: Request,
+    user: User | None = Depends(get_optional_user),
+):
+    uid = user.id if user is not None else guest_cancel_uid(get_client_ip(request))
+    mark_request_cancelled(uid, (req.request_id or "").strip())
     return {"ok": True}

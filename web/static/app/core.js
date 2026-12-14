@@ -76,7 +76,16 @@ const elScroll = document.getElementById("chat-scroll");
 const elTooltip = document.getElementById("hover-tooltip");
 
 let CURRENT_USER = null;
-let SITE_INFO = { new_user_quota_cny: 5.0, enable_captcha: true, require_invite_code: false, allow_registration: true };
+let CURRENT_QUOTA = null;
+let SITE_INFO = {
+  free_beta_mode: true,
+  daily_free_ai_calls: 20,
+  guest_daily_free_ai_calls: 3,
+  new_user_quota_cny: 5.0,
+  enable_captcha: true,
+  require_invite_code: false,
+  allow_registration: true,
+};
 let CLOUD_MODELS = [];
 let ACTIVE_MODEL_SLUG = localStorage.getItem("poe2_cloud_model_slug") || "";
 let CURRENT_CAPTCHA_ID = "";

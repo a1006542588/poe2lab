@@ -3,29 +3,95 @@ function formatCny(val, digits = 4) {
   return "¥" + (Number.isFinite(n) ? n.toFixed(digits) : "0.0000");
 }
 
+function isFreeBetaMode() {
+  if (CURRENT_QUOTA && typeof CURRENT_QUOTA.free_beta_mode === "boolean") return CURRENT_QUOTA.free_beta_mode;
+  return SITE_INFO.free_beta_mode !== false;
+}
+
+function getEffectiveQuota() {
+  if (CURRENT_QUOTA) return CURRENT_QUOTA;
+  const lim = CURRENT_USER ? Number(SITE_INFO.daily_free_ai_calls || 20) : Number(SITE_INFO.guest_daily_free_ai_calls ?? 3);
+  return {
+    mode: isFreeBetaMode() ? "free_beta" : "balance",
+    free_beta_mode: isFreeBetaMode(),
+    is_guest: !CURRENT_USER,
+    daily_limit: lim,
+    used_today: 0,
+    remaining_today: lim,
+  };
+}
+
+function applyQuotaUpdate(quota) {
+  if (!quota || typeof quota !== "object") return;
+  CURRENT_QUOTA = { ...(CURRENT_QUOTA || {}), ...quota };
+  renderAuthUI();
+}
+
 function renderAuthUI() {
   const guest = document.getElementById("acct-guest");
   const logged = document.getElementById("acct-logged");
   if (!guest || !logged) return;
+  const freeBeta = isFreeBetaMode();
+  const q = getEffectiveQuota();
+  const memberLim = Number(SITE_INFO.daily_free_ai_calls || 20);
+  const lifeBtn = document.getElementById("poe-life-btn");
+
   if (!CURRENT_USER) {
     guest.style.display = "flex";
     logged.style.display = "none";
     const ragAdm = document.getElementById("rag-admin-panel");
     if (ragAdm) ragAdm.style.display = "none";
+
+    const guestPill = document.getElementById("guest-quota-pill");
+    const regBtn = document.getElementById("guest-reg-btn");
+    if (freeBeta) {
+      if (guestPill) {
+        if (q.daily_limit > 0) {
+          guestPill.style.display = "inline-flex";
+          guestPill.textContent = `公测试问 ${q.remaining_today}/${q.daily_limit}`;
+          guestPill.classList.toggle("low", q.remaining_today <= 0);
+          guestPill.title = `1.0 公测免登录体验：今日剩余 ${q.remaining_today}/${q.daily_limit} 次（免费注册即享每日 ${memberLim} 次）`;
+        } else {
+          guestPill.style.display = "none";
+        }
+      }
+      if (regBtn) regBtn.textContent = `免费注册（${memberLim}次/天）`;
+      if (lifeBtn) lifeBtn.title = `公测免登录试问：今日剩余 ${q.remaining_today}/${q.daily_limit} 次（点击免费注册解锁每日 ${memberLim} 次）`;
+      if (window.PoE2FX) window.PoE2FX.updateOrbs({ freeBetaMode: true, dailyRemaining: q.remaining_today, dailyLimit: Math.max(1, q.daily_limit) });
+    } else {
+      if (guestPill) guestPill.style.display = "none";
+      if (regBtn) regBtn.textContent = `注册领 ¥${Number(SITE_INFO.new_user_quota_cny || 5).toFixed(0)}`;
+      if (window.PoE2FX) window.PoE2FX.updateOrbs({ balanceCny: SITE_INFO.new_user_quota_cny || 5 });
+    }
     return;
   }
   guest.style.display = "none";
   logged.style.display = "flex";
   document.getElementById("acct-username").textContent = CURRENT_USER.username + (CURRENT_USER.role === "admin" ? " [管理员]" : "");
   const balEl = document.getElementById("acct-balance");
-  balEl.textContent = formatCny(CURRENT_USER.balance_cny, 2);
-  balEl.title = `精确余额：${formatCny(CURRENT_USER.balance_cny, 4)}（点击打开钱包与账单）`;
-  balEl.classList.toggle("low", Number(CURRENT_USER.balance_cny || 0) < 0.2);
+  if (freeBeta) {
+    balEl.textContent = `今日 ${q.remaining_today}/${q.daily_limit} 次`;
+    balEl.title = `1.0 公测免费中 · 今日剩余 ${q.remaining_today}/${q.daily_limit} 次（明日 00:00 自动刷新，点击查看记录）`;
+    balEl.classList.toggle("low", Number(q.remaining_today || 0) <= 3);
+    if (lifeBtn) lifeBtn.title = `公测免费 AI 次数：今日剩余 ${q.remaining_today}/${q.daily_limit} 次（北京时间明日 00:00 自动刷新）`;
+    if (window.PoE2FX) window.PoE2FX.updateOrbs({ freeBetaMode: true, dailyRemaining: q.remaining_today, dailyLimit: q.daily_limit });
+  } else {
+    balEl.textContent = formatCny(CURRENT_USER.balance_cny, 2);
+    balEl.title = `精确余额：${formatCny(CURRENT_USER.balance_cny, 4)}（点击打开钱包与账单）`;
+    balEl.classList.toggle("low", Number(CURRENT_USER.balance_cny || 0) < 0.2);
+    if (window.PoE2FX) window.PoE2FX.updateOrbs({ balanceCny: CURRENT_USER.balance_cny });
+  }
   const adm = document.getElementById("acct-admin-link");
   if (adm) adm.style.display = CURRENT_USER.role === "admin" ? "inline-flex" : "none";
   const ragAdm = document.getElementById("rag-admin-panel");
   if (ragAdm) ragAdm.style.display = CURRENT_USER.role === "admin" ? "block" : "none";
-  if (window.PoE2FX) window.PoE2FX.updateOrbs({ balanceCny: CURRENT_USER.balance_cny });
+}
+
+async function refreshAccountStatus() {
+  try {
+    const authData = await fetch("/api/auth/me").then(r => r.json());
+    if (authData && authData.quota) applyQuotaUpdate(authData.quota);
+  } catch (_) {}
 }
 
 function renderCloudModelsUI() {
@@ -47,9 +113,12 @@ function renderCloudModelsUI() {
   }
   const activeObj = CLOUD_MODELS.find(m => m.slug === ACTIVE_MODEL_SLUG);
   const badge = document.getElementById("model-badge");
+  const freeBeta = isFreeBetaMode();
   if (badge) {
     badge.textContent = activeObj
-      ? `${activeObj.display_name} · ¥${activeObj.input_price_cny_per_1m}/¥${activeObj.output_price_cny_per_1m}`
+      ? (freeBeta
+          ? `${activeObj.display_name} · 1.0 公测免费驱动`
+          : `${activeObj.display_name} · ¥${activeObj.input_price_cny_per_1m}/¥${activeObj.output_price_cny_per_1m}`)
       : "";
   }
   if (tbody) {
@@ -59,9 +128,9 @@ function renderCloudModelsUI() {
       tbody.innerHTML = CLOUD_MODELS.map(m => `
         <tr>
           <td><strong>${escHtml(m.display_name || "MidCode")}</strong><div style="font-size:11px;color:var(--dim)">${escHtml(m.description || "MidCode 专属流放之路 2 推理引擎")}</div></td>
-          <td class="mono-num">¥${Number(m.input_price_cny_per_1m).toFixed(2)}</td>
-          <td class="mono-num">¥${Number(m.cached_input_price_cny_per_1m).toFixed(2)}</td>
-          <td class="mono-num">¥${Number(m.output_price_cny_per_1m).toFixed(2)}</td>
+          <td class="mono-num">${freeBeta ? "公测免费" : "¥" + Number(m.input_price_cny_per_1m).toFixed(2)}</td>
+          <td class="mono-num">${freeBeta ? "公测免费" : "¥" + Number(m.cached_input_price_cny_per_1m).toFixed(2)}</td>
+          <td class="mono-num">${freeBeta ? "公测免费" : "¥" + Number(m.output_price_cny_per_1m).toFixed(2)}</td>
           <td>${m.configured ? '<span class="badge-ok">可用</span>' : '<span style="color:var(--danger)">待配密钥</span>'}</td>
         </tr>
       `).join("");
@@ -96,7 +165,15 @@ function switchAuthMode(mode) {
   document.getElementById("auth-error").textContent = "";
   if (isReg) {
     const tip = document.getElementById("reg-bonus-tip");
-    if (tip) tip.textContent = `新用户注册即赠 ¥${Number(SITE_INFO.new_user_quota_cny || 5).toFixed(2)} 体验额度，私人对话和设置保存在当前浏览器。`;
+    const regSubmit = document.getElementById("reg-submit-btn");
+    const memberLim = Number(SITE_INFO.daily_free_ai_calls || 20);
+    if (isFreeBetaMode()) {
+      if (tip) tip.textContent = `1.0 公测免费开放中！免费注册即享每日 ${memberLim} 次 AI 构筑/做装/排障额度（明日 00:00 自动刷新），个人对话保存在当前浏览器。`;
+      if (regSubmit) regSubmit.textContent = `免费注册（享每日 ${memberLim} 次）`;
+    } else {
+      if (tip) tip.textContent = `新用户注册即赠 ¥${Number(SITE_INFO.new_user_quota_cny || 5).toFixed(2)} 体验额度，私人对话和设置保存在当前浏览器。`;
+      if (regSubmit) regSubmit.textContent = "注册并领取体验额度";
+    }
     const invLbl = document.getElementById("reg-invite-label");
     if (invLbl) invLbl.textContent = SITE_INFO.require_invite_code ? "邀请码（必填）" : "邀请码（选填）";
     const needEmail = !!SITE_INFO.require_email_verification;
@@ -270,7 +347,7 @@ async function openWalletModal(open) {
   const modal = document.getElementById("wallet-modal");
   modal.classList.toggle("open", open);
   if (!open) return;
-  if (!CURRENT_USER) { openAuthModal("login"); return; }
+  if (!CURRENT_USER) { openAuthModal(isFreeBetaMode() ? "register" : "login"); return; }
   document.getElementById("redeem-msg").textContent = "";
   document.getElementById("pw-msg").textContent = "";
   await loadWalletData();
@@ -281,8 +358,35 @@ async function loadWalletData() {
     const resp = await fetch("/api/user/wallet");
     if (!resp.ok) return;
     const data = await resp.json();
-    document.getElementById("w-balance").textContent = formatCny(data.balance_cny, 4);
-    document.getElementById("w-spent").textContent = formatCny(data.total_spent_cny, 4);
+    if (data.quota) applyQuotaUpdate(data.quota);
+    const freeBeta = isFreeBetaMode();
+    const q = data.quota || getEffectiveQuota();
+
+    const titleEl = document.getElementById("wallet-modal-title");
+    const lbl1 = document.getElementById("w-kpi-lbl-1");
+    const lbl2 = document.getElementById("w-kpi-lbl-2");
+    const val1 = document.getElementById("w-balance");
+    const val2 = document.getElementById("w-spent");
+    const billingLegacy = document.getElementById("w-billing-legacy-wrap");
+    const betaTip = document.getElementById("w-beta-tip");
+
+    if (freeBeta) {
+      if (titleEl) titleEl.textContent = "我的账户与今日公测次数";
+      if (lbl1) lbl1.textContent = "今日剩余免费 AI 次数";
+      if (lbl2) lbl2.textContent = "今日已使用";
+      if (val1) val1.textContent = `${q.remaining_today} / ${q.daily_limit}`;
+      if (val2) val2.textContent = `${q.used_today} 次`;
+      if (betaTip) betaTip.style.display = "block";
+      if (billingLegacy) billingLegacy.style.display = "none";
+    } else {
+      if (titleEl) titleEl.textContent = "我的账户与额度账单";
+      if (lbl1) lbl1.textContent = "当前可用余额";
+      if (lbl2) lbl2.textContent = "累计消耗金额";
+      if (val1) val1.textContent = formatCny(data.balance_cny, 4);
+      if (val2) val2.textContent = formatCny(data.total_spent_cny, 4);
+      if (betaTip) betaTip.style.display = "none";
+      if (billingLegacy) billingLegacy.style.display = "block";
+    }
     document.getElementById("w-reqs").textContent = String(data.total_requests || 0);
     if (CURRENT_USER) {
       CURRENT_USER.balance_cny = data.balance_cny;
@@ -290,18 +394,20 @@ async function loadWalletData() {
     }
     const typeMap = { register_bonus: "注册赠额", chat_cost: "智能对话消费", redeem_code: "卡密充值", admin_adjust: "管理员调额" };
     const lBody = document.getElementById("w-ledger-body");
-    lBody.innerHTML = (data.ledger || []).length
-      ? data.ledger.map(x => `
-          <tr>
-            <td class="mono-num" style="white-space:nowrap">${escHtml((x.created_at || "").slice(0, 19).replace("T", " "))}</td>
-            <td>${escHtml(typeMap[x.entry_type] || x.entry_type)}</td>
-            <td class="mono-num" style="color:${x.delta_cny >= 0 ? "var(--ok)" : "var(--danger)"}">${x.delta_cny >= 0 ? "+" : ""}${formatCny(x.delta_cny, 4)}</td>
-            <td class="mono-num">${formatCny(x.balance_after_cny, 4)}</td>
-            <td style="color:var(--muted)">${escHtml(x.note || "")}</td>
-          </tr>`).join("")
-      : '<tr><td colspan="5" style="color:var(--muted)">暂无余额变动记录</td></tr>';
-    const modeMap = { single: "单智能体", auto: "智能路由", multi: "四专家", craft_blueprint: "做装蓝图", craft_advisor: "做装军师", craft_ocr: "截图识别" };
-    const stMap = { ok: "成功", cancelled: "已中止", error: "失败" };
+    if (lBody) {
+      lBody.innerHTML = (data.ledger || []).length
+        ? data.ledger.map(x => `
+            <tr>
+              <td class="mono-num" style="white-space:nowrap">${escHtml((x.created_at || "").slice(0, 19).replace("T", " "))}</td>
+              <td>${escHtml(typeMap[x.entry_type] || x.entry_type)}</td>
+              <td class="mono-num" style="color:${x.delta_cny >= 0 ? "var(--ok)" : "var(--danger)"}">${x.delta_cny >= 0 ? "+" : ""}${formatCny(x.delta_cny, 4)}</td>
+              <td class="mono-num">${formatCny(x.balance_after_cny, 4)}</td>
+              <td style="color:var(--muted)">${escHtml(x.note || "")}</td>
+            </tr>`).join("")
+        : '<tr><td colspan="5" style="color:var(--muted)">暂无余额变动记录</td></tr>';
+    }
+    const modeMap = { single: "单智能体", auto: "智能路由", multi: "四专家", craft_blueprint: "做装蓝图", craft_advisor: "做装军师", craft_ocr: "截图识别", workshop_diagnose: "报错 AI 诊断" };
+    const stMap = { ok: "成功（计1次）", cancelled: "已中止（不扣次）", error: "失败（不扣次）" };
     const uBody = document.getElementById("w-usage-body");
     uBody.innerHTML = (data.usage_logs || []).length
       ? data.usage_logs.map(u => `
@@ -309,10 +415,10 @@ async function loadWalletData() {
             <td class="mono-num" style="white-space:nowrap">${escHtml((u.created_at || "").slice(0, 19).replace("T", " "))}</td>
             <td>${escHtml(u.model_display_name || "MidCode")} / ${escHtml(modeMap[u.mode] || u.mode)}</td>
             <td class="mono-num">${u.prompt_tokens} / ${u.cached_tokens} / ${u.completion_tokens}</td>
-            <td class="mono-num" style="color:var(--gold-strong)">${formatCny(u.cost_cny, 4)}</td>
+            <td class="mono-num" style="color:var(--gold-strong)">${freeBeta ? "公测免费" : formatCny(u.cost_cny, 4)}</td>
             <td>${escHtml(stMap[u.status] || u.status)}</td>
           </tr>`).join("")
-      : '<tr><td colspan="5" style="color:var(--muted)">暂无智能对话消耗记录</td></tr>';
+      : '<tr><td colspan="5" style="color:var(--muted)">暂无 AI 使用记录</td></tr>';
   } catch (_) {}
 }
 

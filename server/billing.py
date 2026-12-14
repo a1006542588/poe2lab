@@ -12,7 +12,64 @@ from sqlalchemy.orm import Session
 
 from server.config import settings
 from server.model_display import mask_public_model_label
-from server.models import BudgetHold, LLMModel, RedeemClaim, RedeemCode, UsageLog, User, WalletLedger
+from server.models import BudgetHold, LLMModel, RedeemClaim, RedeemCode, SiteSetting, UsageLog, User, WalletLedger
+
+_QUOTA_KEY_FREE_BETA = "free_beta_mode"
+_QUOTA_KEY_USER_DAILY = "daily_free_ai_calls"
+_QUOTA_KEY_GUEST_DAILY = "guest_daily_free_ai_calls"
+
+
+def get_quota_policy(db: Session | None) -> dict:
+    """读取当前站点公测免费按次策略（数据库 SiteSetting 优先，兜底 config/.env）。"""
+    rows: dict[str, str] = {}
+    if db is not None:
+        try:
+            found = db.execute(
+                select(SiteSetting).where(
+                    SiteSetting.key.in_([_QUOTA_KEY_FREE_BETA, _QUOTA_KEY_USER_DAILY, _QUOTA_KEY_GUEST_DAILY])
+                )
+            ).scalars().all()
+            rows = {r.key: (r.value or "").strip() for r in found}
+        except Exception:
+            rows = {}
+
+    def _b(key: str, default: bool) -> bool:
+        raw = rows.get(key)
+        if not raw:
+            return default
+        return raw.lower() in ("1", "true", "yes", "on")
+
+    def _i(key: str, default: int, lo: int, hi: int) -> int:
+        raw = rows.get(key)
+        if not raw:
+            return max(lo, min(hi, int(default)))
+        try:
+            return max(lo, min(hi, int(raw)))
+        except ValueError:
+            return max(lo, min(hi, int(default)))
+
+    return {
+        "free_beta_mode": _b(_QUOTA_KEY_FREE_BETA, settings.free_beta_mode),
+        "daily_free_ai_calls": _i(_QUOTA_KEY_USER_DAILY, settings.daily_free_ai_calls, 1, 500),
+        "guest_daily_free_ai_calls": _i(_QUOTA_KEY_GUEST_DAILY, settings.guest_daily_free_ai_calls, 0, 50),
+    }
+
+
+def save_quota_policy(db: Session, *, free_beta_mode: bool, daily_free_ai_calls: int, guest_daily_free_ai_calls: int) -> dict:
+    """管理员在线更新公测免费次数策略（立即生效，无需重启）。"""
+    pairs = {
+        _QUOTA_KEY_FREE_BETA: "true" if free_beta_mode else "false",
+        _QUOTA_KEY_USER_DAILY: str(max(1, min(500, int(daily_free_ai_calls)))),
+        _QUOTA_KEY_GUEST_DAILY: str(max(0, min(50, int(guest_daily_free_ai_calls)))),
+    }
+    for k, v in pairs.items():
+        obj = db.get(SiteSetting, k)
+        if obj is None:
+            db.add(SiteSetting(key=k, value=v))
+        else:
+            obj.value = v
+    db.commit()
+    return get_quota_policy(db)
 
 MICRO_PER_CNY = 1_000_000
 
@@ -93,14 +150,14 @@ def calculate_cost_micro_cny(
 
 
 class UserConcurrencyGuard:
-    """限制同一用户同时进行的 AI 对话数，防止并发多开绕过 5 元限额。"""
+    """限制同一用户/游客同时进行的 AI 对话数，防止并发多开绕过限额。"""
 
     def __init__(self, max_per_user: int = 1):
         self._lock = threading.Lock()
-        self._active: dict[int, int] = {}
+        self._active: dict[int | str, int] = {}
         self.max_per_user = max(1, max_per_user)
 
-    def acquire(self, user_id: int) -> bool:
+    def acquire(self, user_id: int | str) -> bool:
         with self._lock:
             cur = self._active.get(user_id, 0)
             if cur >= self.max_per_user:
@@ -108,7 +165,7 @@ class UserConcurrencyGuard:
             self._active[user_id] = cur + 1
             return True
 
-    def release(self, user_id: int) -> None:
+    def release(self, user_id: int | str) -> None:
         with self._lock:
             cur = self._active.get(user_id, 0)
             if cur <= 1:
@@ -118,6 +175,7 @@ class UserConcurrencyGuard:
 
 
 concurrency_guard = UserConcurrencyGuard(settings.max_concurrent_chats_per_user)
+guest_concurrency_guard = UserConcurrencyGuard(1)
 
 
 def _lock_wallet(db: Session, user_id: int) -> User:
@@ -135,10 +193,12 @@ def _lock_wallet(db: Session, user_id: int) -> User:
 
 
 def precheck_user_balance(db: Session, user_id: int) -> tuple[bool, int]:
-    """检查用户是否满足发起对话的最低余额要求。"""
+    """检查用户是否满足发起对话资格（公测免费按次模式下不拦截余额，由每日次数门禁把关）。"""
     user = db.get(User, user_id)
     if not user or not user.is_active:
         return False, 0
+    if get_quota_policy(db)["free_beta_mode"]:
+        return True, user.balance_micro_cny
     min_micro = cny_to_micro(settings.min_balance_to_chat_cny)
     return user.balance_micro_cny >= min_micro, user.balance_micro_cny
 
@@ -183,13 +243,14 @@ def settle_chat_usage(
     cost = usage_cost(usage_summary, model_cfg.model_name, price)
 
     user = _lock_wallet(db, user_id)
-    charge = min(cost, user.balance_micro_cny)
+    free_beta = get_quota_policy(db)["free_beta_mode"]
+    charge = 0 if free_beta else min(cost, user.balance_micro_cny)
     if budget is not None:
         hold = db.get(BudgetHold, budget.hold_id, with_for_update=True)
         if not hold or hold.user_id != user_id:
             raise RuntimeError("请求预算已失效，请重试")
-        # 失败请求的已知上游费用计入风控统计，但不从玩家钱包扣款。
-        charge = 0 if status == "error" else min(cost, hold.amount, user.balance_micro_cny)
+        # 公测免费模式或失败请求均不从玩家钱包扣款，仅记录上游成本用于站长风控统计。
+        charge = 0 if (free_beta or status == "error") else min(cost, hold.amount, user.balance_micro_cny)
         db.delete(hold)
 
     # 记录完整用量日志
@@ -227,7 +288,8 @@ def settle_chat_usage(
             )
         )
     else:
-        user.total_requests += 1
+        if status == "ok":
+            user.total_requests += 1
         new_balance = user.balance_micro_cny
 
     if commit:

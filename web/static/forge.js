@@ -1135,7 +1135,8 @@
 
   async function generateBlueprint(overrideMode = null) {
     if (STATE.bpBusy) return;
-    if (typeof CURRENT_USER !== "undefined" && !CURRENT_USER) {
+    const freeBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
+    if (typeof CURRENT_USER !== "undefined" && !CURRENT_USER && !freeBeta) {
       if (typeof openAuthModal === "function") openAuthModal("login");
       return;
     }
@@ -1222,6 +1223,7 @@
         if (box) box.innerHTML = `<div style="color:var(--danger);font-size:13px">${esc(j.detail || "生成蓝图失败")}</div>`;
         if (resp.status === 401 && typeof openAuthModal === "function") openAuthModal("login");
         if (resp.status === 402 && typeof openWalletModal === "function") openWalletModal(true);
+        if (resp.status === 429 && typeof CURRENT_USER !== "undefined" && !CURRENT_USER && typeof openAuthModal === "function") openAuthModal("register");
         return;
       }
 
@@ -1279,12 +1281,31 @@
         renderBlueprint();
 
         const b = doneData.billing || {};
+        if (b.quota && typeof applyQuotaUpdate === "function") applyQuotaUpdate(b.quota);
         if (b.balance_cny != null && typeof CURRENT_USER !== "undefined" && CURRENT_USER) {
           CURRENT_USER.balance_cny = b.balance_cny;
           if (typeof renderAuthUI === "function") renderAuthUI();
         }
-        if (metaEl && b.cost_cny != null) {
-          metaEl.textContent = `耗时 ${doneData.elapsed_sec || 0}秒 · 令牌 ${b.prompt_tokens || 0}+${b.completion_tokens || 0} · 本次消费 ¥${Number(b.cost_cny).toFixed(4)}`;
+        if (metaEl) {
+          const isBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
+          const q = b.quota;
+          metaEl.textContent = isBeta
+            ? `耗时 ${doneData.elapsed_sec || 0}秒 · 公测免费` + (q ? `（今日剩 ${q.remaining_today}/${q.daily_limit} 次）` : "")
+            : (b.cost_cny != null ? `耗时 ${doneData.elapsed_sec || 0}秒 · 令牌 ${b.prompt_tokens || 0}+${b.completion_tokens || 0} · 本次消费 ¥${Number(b.cost_cny).toFixed(4)}` : "");
+        }
+        if (box && typeof window.buildAiFeedbackWidget === "function") {
+          const fb = window.buildAiFeedbackWidget({
+            scene: "craft",
+            question: goalText || rawText || (STATE.item ? STATE.item.base_name : ""),
+            answer: STATE.blueprintRaw || JSON.stringify(STATE.blueprint || {}),
+            toolTrace: doneData.tool_trace || [],
+            modelSlug: typeof ACTIVE_MODEL_SLUG !== "undefined" ? ACTIVE_MODEL_SLUG : "",
+          });
+          const fbWrap = document.createElement("div");
+          fbWrap.style.marginTop = "10px";
+          fbWrap.appendChild(fb.bar);
+          fbWrap.appendChild(fb.drawer);
+          box.appendChild(fbWrap);
         }
         addLog(`智能蓝图已生成（${doneData.elapsed_sec || 0}秒，共 ${(doneData.blueprint?.steps || []).length} 步），可点击每步「按此步试砸」`);
       }
@@ -1362,7 +1383,8 @@
 
   async function askAdvisor(kind) {
     if (!STATE.item || STATE.aiBusy) return;
-    if (typeof CURRENT_USER !== "undefined" && !CURRENT_USER) {
+    const freeBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
+    if (typeof CURRENT_USER !== "undefined" && !CURRENT_USER && !freeBeta) {
       if (typeof openAuthModal === "function") openAuthModal("login");
       return;
     }
@@ -1447,12 +1469,17 @@
         const mdText = doneData.reply || streamed || "（空回复）";
         out.innerHTML = typeof renderMarkdown === "function" ? renderMarkdown(mdText) : esc(mdText).replace(/\n/g, "<br/>");
         const b = doneData.billing || {};
+        if (b.quota && typeof applyQuotaUpdate === "function") applyQuotaUpdate(b.quota);
         if (b.balance_cny != null && typeof CURRENT_USER !== "undefined" && CURRENT_USER) {
           CURRENT_USER.balance_cny = b.balance_cny;
           if (typeof renderAuthUI === "function") renderAuthUI();
         }
-        if (meta && b.cost_cny != null) {
-          meta.textContent = `耗时 ${doneData.elapsed_sec || 0}秒 · 令牌 ${b.prompt_tokens || 0}+${b.completion_tokens || 0} · 本次消费 ¥${Number(b.cost_cny).toFixed(4)}`;
+        if (meta) {
+          const isBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
+          const q = b.quota;
+          meta.textContent = isBeta
+            ? `耗时 ${doneData.elapsed_sec || 0}秒 · 公测免费` + (q ? `（今日剩 ${q.remaining_today}/${q.daily_limit} 次）` : "")
+            : (b.cost_cny != null ? `耗时 ${doneData.elapsed_sec || 0}秒 · 令牌 ${b.prompt_tokens || 0}+${b.completion_tokens || 0} · 本次消费 ¥${Number(b.cost_cny).toFixed(4)}` : "");
         }
       }
     } catch (e) {
@@ -1588,7 +1615,8 @@
 
   async function submitOcrImage(autoBlueprint) {
     if (!OCR_DATA_URL || OCR_BUSY) return;
-    if (typeof CURRENT_USER !== "undefined" && !CURRENT_USER) {
+    const freeBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
+    if (typeof CURRENT_USER !== "undefined" && !CURRENT_USER && !freeBeta) {
       closeOcrModal();
       if (typeof openAuthModal === "function") openAuthModal("login");
       return;
@@ -1618,14 +1646,18 @@
         return;
       }
       const b = data.billing || {};
+      if (b.quota && typeof applyQuotaUpdate === "function") applyQuotaUpdate(b.quota);
       if (b.balance_cny != null && typeof CURRENT_USER !== "undefined" && CURRENT_USER) {
         CURRENT_USER.balance_cny = b.balance_cny;
         if (typeof renderAuthUI === "function") renderAuthUI();
       }
+      const isBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
       await _applyImportedItem(
         data.item,
         data.pool,
-        `已通过截图识别装载装备「${data.item.item_name || data.item.base_name}」（消费 ¥${Number(b.cost_cny || 0).toFixed(4)}）`
+        isBeta
+          ? `已通过截图识别装载装备「${data.item.item_name || data.item.base_name}」（公测免费）`
+          : `已通过截图识别装载装备「${data.item.item_name || data.item.base_name}」（消费 ¥${Number(b.cost_cny || 0).toFixed(4)}）`
       );
       closeOcrModal();
       if (autoBlueprint) {

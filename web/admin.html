@@ -304,6 +304,7 @@
       <button class="adm-nav-btn" id="nav-users" onclick="switchTab('users')">用户与调额</button>
       <button class="adm-nav-btn" id="nav-codes" onclick="switchTab('codes')">卡密与邀请码</button>
       <button class="adm-nav-btn" id="nav-rag" onclick="switchTab('rag')">语义与知识库</button>
+      <button class="adm-nav-btn" id="nav-feedback" onclick="switchTab('feedback')">AI 错题本 <span id="nav-fb-badge" style="display:none;margin-left:4px;padding:1px 6px;border-radius:99px;background:var(--danger);color:#fff;font-size:11px">0</span></button>
       <button class="adm-nav-btn" id="nav-logs" onclick="switchTab('logs')">全站流水</button>
     </nav>
     <div class="top-actions">
@@ -467,6 +468,33 @@
           <span id="e-meta-hint" style="font-size:12px;color:var(--muted)"></span>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-hdr">
+          <h2>公测免费按次配额控制（实时生效）</h2>
+          <span class="pill ok" id="q-mode-pill">公测按次免费</span>
+        </div>
+        <p style="font-size:12.5px;color:var(--muted);margin-top:0;margin-bottom:12px">
+          公测推广期开启后，前台自动隐藏人民币金额与余额扣费，改按「每日免费次数」管理（北京时间 00:00 自动刷新）；后台仍保留全站每日成本天花板兜底防刷。
+        </p>
+        <div class="form-grid" style="margin-bottom:10px">
+          <div>
+            <label>注册用户每日免费 AI 次数（1–500）</label>
+            <input id="q-user-daily" type="number" min="1" max="500" value="20" class="mono" />
+          </div>
+          <div>
+            <label>免登录游客每日试问次数（0 表示关闭游客试问）</label>
+            <input id="q-guest-daily" type="number" min="0" max="50" value="3" class="mono" />
+          </div>
+        </div>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:6px;margin:0;color:var(--text)">
+            <input id="q-free-beta" type="checkbox" checked style="width:auto" /> 开启公测免费按次模式（前台去金额化）
+          </label>
+          <button class="btn btn-primary" onclick="saveQuotaSettings()">保存公测配额设置</button>
+          <span id="q-save-hint" style="font-size:12px;color:var(--muted)"></span>
+        </div>
+      </div>
     </section>
 
     <!-- Tab 2: 用户管理 -->
@@ -573,7 +601,33 @@
       </div>
     </section>
 
-    <!-- Tab 5: 消费流水 -->
+    <!-- Tab 5: AI 错题本与公测用户反馈 -->
+    <section class="tab-pane" id="tab-feedback">
+      <div class="card">
+        <div class="card-hdr">
+          <h2>AI 错题本与公测用户反馈（持续迭代 1.0 知识库）</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span class="pill ok" id="fb-up-cnt">👍 0</span>
+            <span class="pill bad" id="fb-open-cnt">待处理 👎 0</span>
+            <select id="fb-filter-rating" style="width:auto" onchange="loadFeedbackList()">
+              <option value="down">仅看报错 👎</option>
+              <option value="all">全部反馈</option>
+              <option value="up">仅看好评 👍</option>
+            </select>
+            <select id="fb-filter-status" style="width:auto" onchange="loadFeedbackList()">
+              <option value="open">待处理</option>
+              <option value="all">全部状态</option>
+              <option value="resolved">已修复</option>
+              <option value="ignored">已忽略</option>
+            </select>
+            <button class="btn btn-gold-outline" onclick="loadFeedbackList()">刷新</button>
+          </div>
+        </div>
+        <div id="fb-list" style="display:flex;flex-direction:column;gap:12px"></div>
+      </div>
+    </section>
+
+    <!-- Tab 6: 消费流水 -->
     <section class="tab-pane" id="tab-logs">
       <div class="card">
         <div class="card-hdr">
@@ -661,7 +715,7 @@ async function api(path, opts = {}) {
 }
 
 function switchTab(name) {
-  ["overview", "models", "users", "codes", "rag", "logs"].forEach(t => {
+  ["overview", "models", "users", "codes", "rag", "feedback", "logs"].forEach(t => {
     document.getElementById("nav-" + t)?.classList.toggle("active", t === name);
     document.getElementById("tab-" + t)?.classList.toggle("active", t === name);
   });
@@ -670,10 +724,11 @@ function switchTab(name) {
     requestAnimationFrame(() => window.PoE2FX.syncAllNavGlides());
   }
   if (name === "overview") loadOverviewCharts();
-  if (name === "models") { loadModels(); loadEmailSettings(); }
+  if (name === "models") { loadModels(); loadEmailSettings(); loadQuotaSettings(); }
   if (name === "users") loadUsers();
   if (name === "codes") loadCodes();
   if (name === "rag") loadRagAdminPanel();
+  if (name === "feedback") loadFeedbackList();
   if (name === "logs") loadLogs();
 }
 
@@ -688,7 +743,7 @@ async function boot() {
     document.getElementById("gate-view").style.display = "none";
     document.getElementById("app-view").style.display = "block";
     if (window.PoE2FX) requestAnimationFrame(() => window.PoE2FX.syncAllNavGlides());
-    await Promise.all([loadOverview(), loadOverviewCharts(), loadModels(), loadEmailSettings()]);
+    await Promise.all([loadOverview(), loadOverviewCharts(), loadModels(), loadEmailSettings(), loadQuotaSettings()]);
   } catch (_) {
     document.getElementById("gate-view").style.display = "block";
   }
@@ -1242,6 +1297,113 @@ async function loadLogs() {
       <td><span class="pill ${l.status === "ok" ? "ok" : "bad"}">${esc(l.status)}</span></td>
     </tr>
   `).join("");
+}
+
+async function loadQuotaSettings() {
+  try {
+    const q = await api("/api/admin/quota-settings");
+    document.getElementById("q-free-beta").checked = !!q.free_beta_mode;
+    document.getElementById("q-user-daily").value = q.daily_free_ai_calls ?? 20;
+    document.getElementById("q-guest-daily").value = q.guest_daily_free_ai_calls ?? 3;
+    const pill = document.getElementById("q-mode-pill");
+    if (pill) {
+      pill.textContent = q.free_beta_mode ? `公测免费 · ${q.daily_free_ai_calls}次/天（游客 ${q.guest_daily_free_ai_calls}次）` : "余额计费模式";
+      pill.className = "pill " + (q.free_beta_mode ? "ok" : "bad");
+    }
+    const ov = await api("/api/admin/overview").catch(() => null);
+    if (ov && typeof ov.open_feedback_count === "number") {
+      const b = document.getElementById("nav-fb-badge");
+      if (b) {
+        b.textContent = String(ov.open_feedback_count);
+        b.style.display = ov.open_feedback_count > 0 ? "inline-block" : "none";
+      }
+    }
+  } catch (_) {}
+}
+
+async function saveQuotaSettings() {
+  try {
+    const res = await api("/api/admin/quota-settings", {
+      method: "PUT",
+      body: JSON.stringify({
+        free_beta_mode: document.getElementById("q-free-beta").checked,
+        daily_free_ai_calls: Number(document.getElementById("q-user-daily").value || 20),
+        guest_daily_free_ai_calls: Number(document.getElementById("q-guest-daily").value || 0),
+      }),
+    });
+    const s = res.settings || {};
+    document.getElementById("q-save-hint").textContent = `✓ 已实时生效（注册 ${s.daily_free_ai_calls} 次/天，游客 ${s.guest_daily_free_ai_calls} 次/天）`;
+    showToast("公测免费配额设置已保存并立即生效");
+    loadQuotaSettings();
+  } catch (e) { showToast(e.message); }
+}
+
+const FB_CAT_MAP = {
+  mod_tier: "词缀 / T级错了",
+  outdated_10: "1.0 机制过时",
+  craft_logic: "做装 / 配装不合理",
+  price_or_slow: "物价不准 / 偏慢",
+  other: "其他建议",
+};
+const FB_SCENE_MAP = { chat: "智能构筑师", craft: "仿真做装蓝图", diagnose: "报错 AI 诊断" };
+
+async function loadFeedbackList() {
+  const rating = document.getElementById("fb-filter-rating")?.value || "down";
+  const st = document.getElementById("fb-filter-status")?.value || "open";
+  const box = document.getElementById("fb-list");
+  if (!box) return;
+  box.innerHTML = '<div style="color:var(--muted);padding:16px">加载反馈记录中…</div>';
+  try {
+    const d = await api(`/api/admin/feedback?rating=${encodeURIComponent(rating)}&status_filter=${encodeURIComponent(st)}`);
+    const s = d.summary || {};
+    document.getElementById("fb-up-cnt").textContent = `👍 ${s.up_count || 0}`;
+    document.getElementById("fb-open-cnt").textContent = `待处理 👎 ${s.open_down_count || 0}`;
+    const b = document.getElementById("nav-fb-badge");
+    if (b) {
+      b.textContent = String(s.open_down_count || 0);
+      b.style.display = (s.open_down_count || 0) > 0 ? "inline-block" : "none";
+    }
+    const items = d.items || [];
+    if (!items.length) {
+      box.innerHTML = '<div style="color:var(--muted);padding:20px;text-align:center">当前筛选下暂无反馈记录 🎉</div>';
+      return;
+    }
+    box.innerHTML = items.map(it => `
+      <div style="border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--bg)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span class="pill ${it.rating === "up" ? "ok" : "bad"}">${it.rating === "up" ? "👍 准确" : "👎 报错"}</span>
+            <span class="pill" style="background:rgba(216,168,90,0.12);color:var(--gold-strong)">${esc(FB_SCENE_MAP[it.scene] || it.scene)}</span>
+            ${it.category ? `<span class="pill" style="background:rgba(248,113,113,0.14);color:#fca5a5">${esc(FB_CAT_MAP[it.category] || it.category)}</span>` : ""}
+            <strong>${esc(it.username)}</strong>
+            <span class="mono" style="font-size:11.5px;color:var(--muted)">${esc((it.created_at || "").slice(0, 19).replace("T", " "))}</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <span class="pill ${it.status === "resolved" ? "ok" : (it.status === "open" ? "bad" : "")}">${it.status === "resolved" ? "已修复" : (it.status === "open" ? "待处理" : "已忽略")}</span>
+            ${it.status !== "resolved" ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="markFeedback(${it.id}, 'resolved')">标为已修</button>` : ""}
+            ${it.status === "open" ? `<button class="btn" style="padding:3px 10px;font-size:12px" onclick="markFeedback(${it.id}, 'ignored')">忽略</button>` : ""}
+          </div>
+        </div>
+        ${it.comment ? `<div style="margin-bottom:8px;padding:8px 10px;border-left:3px solid var(--gold);background:rgba(216,168,90,0.06);font-size:13px"><strong>玩家吐槽：</strong>${esc(it.comment)}</div>` : ""}
+        <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px"><strong style="color:var(--text)">提问：</strong>${esc((it.question || "").slice(0, 400))}</div>
+        <details style="font-size:12px;color:var(--muted)">
+          <summary style="cursor:pointer;color:var(--gold)">展开完整 AI 回复与工具调用轨迹</summary>
+          <pre style="white-space:pre-wrap;margin:8px 0;padding:8px;background:rgba(0,0,0,0.3);border-radius:6px;max-height:260px;overflow:auto">${esc(it.answer || "")}</pre>
+          ${it.tool_trace && it.tool_trace !== "[]" ? `<pre style="white-space:pre-wrap;margin:4px 0;padding:8px;background:rgba(0,0,0,0.22);border-radius:6px;max-height:140px;overflow:auto">${esc(it.tool_trace)}</pre>` : ""}
+        </details>
+      </div>
+    `).join("");
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--danger);padding:16px">${esc(e.message)}</div>`;
+  }
+}
+
+async function markFeedback(id, status) {
+  try {
+    await api(`/api/admin/feedback/${id}`, { method: "PATCH", body: JSON.stringify({ status, admin_note: "" }) });
+    showToast(status === "resolved" ? "已标记为已修复" : "已忽略该条反馈");
+    loadFeedbackList();
+  } catch (e) { showToast(e.message); }
 }
 
 boot();

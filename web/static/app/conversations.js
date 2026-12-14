@@ -21,7 +21,20 @@ async function loadConversations() {
 }
 
 async function createNewConversation() {
-  if (!CURRENT_USER) { openAuthModal('login'); return; }
+  if (!CURRENT_USER) {
+    if (typeof isFreeBetaMode === "function" && isFreeBetaMode()) {
+      if (isBusy) stopChat();
+      const conv = { id: "guest_" + Date.now().toString(36), title: "游客试问", messages: [], local: true };
+      conversations = [conv];
+      activeConvId = conv.id;
+      renderConvBar();
+      renderActiveConvMessages();
+      elInput.focus();
+      return;
+    }
+    openAuthModal('login');
+    return;
+  }
   if (!profileReady) return;
   if (isBusy) stopChat();
   const conv = {id: crypto.randomUUID(), title: '新对话', messages: []};

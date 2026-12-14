@@ -1637,7 +1637,9 @@
         }),
       }).then(r => r.json());
       LAST_DIAG_RES = res;
-      if (res.billing && typeof refreshAccountStatus === "function") {
+      if (res.billing && res.billing.quota && typeof applyQuotaUpdate === "function") {
+        applyQuotaUpdate(res.billing.quota);
+      } else if (res.billing && typeof refreshAccountStatus === "function") {
         try { refreshAccountStatus(); } catch {}
       }
     } catch (e) {
@@ -1721,21 +1723,27 @@
 
     // 3) AI Deep Interpretation
     if (res.ai_status === "ok" && res.ai_reply) {
-      const bill = res.billing ? `<span class="wk-tag wk-tag-cyan">${esc(res.billing.model_name)} · ¥${res.billing.cost_cny}</span>` : "";
+      const isBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
+      const q = res.billing?.quota;
+      const billText = isBeta
+        ? `${res.billing?.model_name || "MidCode"} · 公测免费` + (q ? `（今日剩 ${q.remaining_today}/${q.daily_limit} 次）` : "")
+        : `${res.billing?.model_name || "MidCode"} · ¥${res.billing?.cost_cny ?? 0}`;
+      const bill = res.billing ? `<span class="wk-tag wk-tag-cyan">${esc(billText)}</span>` : "";
       parts.push(`
-        <div class="wk-diag-rule" style="border-color:var(--gold)">
+        <div class="wk-diag-rule" id="wk-diag-ai-card" style="border-color:var(--gold)">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
             <h4 style="margin:0">🤖 AI 深度报错解读与排障方案</h4>
             ${bill}
           </div>
           <div class="wk-ai-md">${renderSimpleMd(res.ai_reply)}</div>
+          <div id="wk-diag-fb-mount" style="margin-top:10px"></div>
         </div>
       `);
-    } else if (res.ai_status === "login_required") {
+    } else if (res.ai_status === "login_required" || (res.ai_status === "quota_exceeded" && typeof CURRENT_USER !== "undefined" && !CURRENT_USER)) {
       parts.push(`
         <div class="wk-notice" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <span>${esc(res.ai_note)}</span>
-          <button class="btn btn-primary" style="padding:5px 12px;font-size:12px" onclick="if(typeof openAuthModal==='function')openAuthModal('login')">登录开启 AI 解读</button>
+          <button class="btn btn-primary" style="padding:5px 12px;font-size:12px" onclick="if(typeof openAuthModal==='function')openAuthModal('register')">免费注册（每日 20 次）</button>
         </div>
       `);
     } else if (res.ai_note) {
@@ -1743,6 +1751,18 @@
     }
 
     box.innerHTML = parts.join("");
+    const fbMountEl = document.getElementById("wk-diag-fb-mount");
+    if (fbMountEl && res.ai_status === "ok" && res.ai_reply && typeof window.buildAiFeedbackWidget === "function") {
+      const fb = window.buildAiFeedbackWidget({
+        scene: "diagnose",
+        question: DIAG_STATE.error_text || DIAG_STATE.filter_text.slice(0, 600),
+        answer: res.ai_reply,
+        toolTrace: [],
+        modelSlug: typeof ACTIVE_MODEL_SLUG !== "undefined" ? ACTIVE_MODEL_SLUG : "",
+      });
+      fbMountEl.appendChild(fb.bar);
+      fbMountEl.appendChild(fb.drawer);
+    }
   }
 
   function downloadFixedFilter() {

@@ -11,13 +11,20 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from server.ai_budget import overview
-from server.billing import apply_catalog
+from server.billing import (
+    admin_adjust_balance,
+    apply_catalog,
+    cny_to_micro,
+    generate_code_string,
+    get_quota_policy,
+    micro_to_cny,
+    save_quota_policy,
+)
 from server.atlas import reload_atlas_db
 from server.auth import require_admin
-from server.billing import admin_adjust_balance, cny_to_micro, generate_code_string, micro_to_cny
 from server.database import get_db
 from server.mailer import get_email_config, save_email_config, send_verification_code_email
-from server.models import EmailVerificationCode, LLMModel, RedeemCode, UsageLog, User
+from server.models import AiFeedback, EmailVerificationCode, LLMModel, RedeemCode, UsageLog, User
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -45,8 +52,16 @@ def admin_overview(_admin: User = Depends(require_admin), db: Session = Depends(
     today_requests = db.execute(
         select(func.count(UsageLog.id)).where(UsageLog.created_at >= today_since)
     ).scalar_one()
+    open_feedback_count = int(
+        db.execute(
+            select(func.count(AiFeedback.id)).where(AiFeedback.rating == "down", AiFeedback.status == "open")
+        ).scalar_one()
+        or 0
+    )
     return {
         "ai_budget": overview(db),
+        "quota_policy": get_quota_policy(db),
+        "open_feedback_count": open_feedback_count,
         "total_users": total_users,
         "active_users": active_users,
         "total_balance_cny": micro_to_cny(int(total_balance_micro)),
@@ -507,3 +522,111 @@ def admin_test_email_settings(
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
     return {"ok": True, "message": f"测试邮件已成功发送至 {to_addr}（验证码样例 886420），请检查收件箱或垃圾箱"}
+
+
+# ---------------------------------------------------------------------------
+# 公测免费按次配额配置（实时生效）
+# ---------------------------------------------------------------------------
+class QuotaSettingsReq(BaseModel):
+    free_beta_mode: bool = True
+    daily_free_ai_calls: int = Field(default=20, ge=1, le=500)
+    guest_daily_free_ai_calls: int = Field(default=3, ge=0, le=50)
+
+
+@router.get("/quota-settings")
+def admin_get_quota_settings(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return get_quota_policy(db)
+
+
+@router.put("/quota-settings")
+def admin_update_quota_settings(
+    req: QuotaSettingsReq,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    saved = save_quota_policy(
+        db,
+        free_beta_mode=req.free_beta_mode,
+        daily_free_ai_calls=req.daily_free_ai_calls,
+        guest_daily_free_ai_calls=req.guest_daily_free_ai_calls,
+    )
+    return {"ok": True, "settings": saved}
+
+
+# ---------------------------------------------------------------------------
+# AI 错题本与公测用户反馈
+# ---------------------------------------------------------------------------
+class UpdateFeedbackReq(BaseModel):
+    status: str = Field(..., max_length=16)  # open | resolved | ignored
+    admin_note: str = Field(default="", max_length=500)
+
+
+@router.get("/feedback")
+def admin_list_feedback(
+    rating: str = "all",
+    status_filter: str = "all",
+    limit: int = 100,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    stmt = select(AiFeedback).order_by(desc(AiFeedback.id)).limit(max(1, min(300, limit)))
+    if rating in ("up", "down"):
+        stmt = stmt.where(AiFeedback.rating == rating)
+    if status_filter in ("open", "resolved", "ignored"):
+        stmt = stmt.where(AiFeedback.status == status_filter)
+    rows = db.execute(stmt).scalars().all()
+    up_cnt = int(db.execute(select(func.count(AiFeedback.id)).where(AiFeedback.rating == "up")).scalar_one() or 0)
+    down_cnt = int(db.execute(select(func.count(AiFeedback.id)).where(AiFeedback.rating == "down")).scalar_one() or 0)
+    open_down_cnt = int(
+        db.execute(
+            select(func.count(AiFeedback.id)).where(AiFeedback.rating == "down", AiFeedback.status == "open")
+        ).scalar_one()
+        or 0
+    )
+    return {
+        "summary": {
+            "total": up_cnt + down_cnt,
+            "up_count": up_cnt,
+            "down_count": down_cnt,
+            "open_down_count": open_down_cnt,
+        },
+        "items": [
+            {
+                "id": r.id,
+                "user_id": r.user_id,
+                "username": r.username,
+                "client_ip": r.client_ip,
+                "scene": r.scene,
+                "rating": r.rating,
+                "category": r.category,
+                "comment": r.comment,
+                "question": r.question,
+                "answer": r.answer,
+                "tool_trace": r.tool_trace_json,
+                "model_slug": r.model_slug,
+                "status": r.status,
+                "admin_note": r.admin_note,
+                "created_at": r.created_at.isoformat() if r.created_at else "",
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.patch("/feedback/{feedback_id}")
+def admin_update_feedback(
+    feedback_id: int,
+    req: UpdateFeedbackReq,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(AiFeedback, feedback_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="反馈记录不存在")
+    st = (req.status or "").strip().lower()
+    if st not in ("open", "resolved", "ignored"):
+        raise HTTPException(status_code=400, detail="状态必须是 open / resolved / ignored")
+    row.status = st
+    row.admin_note = (req.admin_note or "").strip()[:500]
+    db.commit()
+    return {"ok": True, "id": row.id, "status": row.status, "admin_note": row.admin_note}

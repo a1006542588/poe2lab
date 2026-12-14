@@ -788,18 +788,27 @@
   // =========================================================================
   // 8. PoE2 Iconic Life & Mana Dual-Orb HUD Controller
   // =========================================================================
-  function updateOrbs({ balanceCny, maxCny = 5.0, ragChunks, thinking } = {}) {
+  function updateOrbs({ balanceCny, maxCny = 5.0, dailyRemaining, dailyLimit, freeBetaMode, ragChunks, thinking } = {}) {
     const lifeOrb = document.getElementById("poe-life-orb");
     const lifeVal = document.getElementById("poe-life-val");
+    const lifeLbl = document.getElementById("poe-life-lbl");
     const manaOrb = document.getElementById("poe-mana-orb");
     const manaVal = document.getElementById("poe-mana-val");
 
-    if (balanceCny != null && lifeOrb) {
+    if (freeBetaMode && dailyLimit != null && lifeOrb) {
+      const lim = Math.max(1, Number(dailyLimit) || 20);
+      const rem = Math.max(0, Math.min(lim, Number(dailyRemaining ?? lim)));
+      const pct = rem === 0 ? 4 : Math.max(12, Math.min(100, Math.round((rem / lim) * 100)));
+      lifeOrb.style.setProperty("--orb-fill", `${pct}%`);
+      if (lifeVal) lifeVal.textContent = `${rem}/${lim}`;
+      if (lifeLbl) lifeLbl.textContent = "今日次数";
+    } else if (balanceCny != null && lifeOrb) {
       const b = Math.max(0, Number(balanceCny) || 0);
       const cap = Math.max(maxCny, b, 5.0);
       const pct = Math.max(8, Math.min(100, Math.round((b / cap) * 100)));
       lifeOrb.style.setProperty("--orb-fill", `${pct}%`);
       if (lifeVal) lifeVal.textContent = `¥${b.toFixed(2)}`;
+      if (lifeLbl) lifeLbl.textContent = "额度生命";
     }
     if (ragChunks != null && manaOrb) {
       const k = ragChunks >= 10000 ? `${(ragChunks / 10000).toFixed(1)}万` : String(ragChunks);

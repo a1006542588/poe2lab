@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from server.ai_budget import get_guest_daily_quota, get_user_daily_quota
 from server.auth import (
     COOKIE_NAME,
     captcha_store,
@@ -19,7 +20,7 @@ from server.auth import (
     hash_password,
     verify_password,
 )
-from server.billing import cny_to_micro, micro_to_cny
+from server.billing import cny_to_micro, get_quota_policy, micro_to_cny
 from server.config import settings
 from server.database import get_db
 from server.mailer import (
@@ -388,13 +389,19 @@ def logout(response: Response):
 
 
 @router.get("/me")
-def me(user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
+def me(request: Request, user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     email_cfg = get_email_config(db)
+    policy = get_quota_policy(db)
+    quota = get_user_daily_quota(db, user.id) if user else get_guest_daily_quota(db, get_client_ip(request))
     return {
         "authenticated": user is not None,
         "user": serialize_user(user) if user else None,
+        "quota": quota,
         "site": {
             "name": settings.site_name,
+            "free_beta_mode": bool(policy["free_beta_mode"]),
+            "daily_free_ai_calls": int(policy["daily_free_ai_calls"]),
+            "guest_daily_free_ai_calls": int(policy["guest_daily_free_ai_calls"]),
             "new_user_quota_cny": settings.new_user_quota_cny,
             "min_balance_to_chat_cny": settings.min_balance_to_chat_cny,
             "allow_registration": settings.allow_registration,

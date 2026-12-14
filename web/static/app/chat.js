@@ -273,6 +273,18 @@ function appendMessage(role, content, toolTrace, toolSkills, routeInfo, expertTr
 
   const bubble = document.createElement("div");
   bubble.className = "bubble" + (role === "assistant" ? " md" : "");
+
+  // 硬核数据依据标签（让玩家一眼看出调用了哪些真实 1.0 游戏数据库，而非套壳泛答）
+  if (role === "assistant" && content) {
+    const badges = _inferVerificationBadges(toolTrace, expertTrace, routeInfo);
+    if (badges.length) {
+      const vb = document.createElement("div");
+      vb.className = "verify-badges";
+      vb.innerHTML = badges.map(b => `<span class="verify-badge ${b.gold ? "gold" : ""}">${escHtml(b.label)}</span>`).join("");
+      wrap.appendChild(vb);
+    }
+  }
+
   bubble.innerHTML = role === "assistant" ? renderMarkdown(content, mentioned, mentionedSkills, mentionedBases) : escHtml(content).replace(/\n/g, "<br/>");
   wrap.appendChild(bubble);
 
@@ -282,24 +294,51 @@ function appendMessage(role, content, toolTrace, toolSkills, routeInfo, expertTr
     const parts = [];
     if (billing && (billing.model_display_name || billing.model_slug)) parts.push(`模型 ${billing.model_display_name || "MidCode"}`);
     if (elapsedSec != null) parts.push(`${elapsedSec} 秒`);
-    if (billing && (billing.prompt_tokens || billing.completion_tokens)) {
-      parts.push(`令牌 ${billing.prompt_tokens || 0}+${billing.completion_tokens || 0}`);
-    }
-    if (billing && billing.cost_cny != null) {
-      parts.push(`本次消费 ${formatCny(billing.cost_cny, 4)}`);
+    const freeBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
+    if (freeBeta) {
+      const q = (billing && billing.quota) || null;
+      if (q && q.daily_limit != null) {
+        parts.push(q.is_guest ? `游客试问 · 今日剩 ${q.remaining_today}/${q.daily_limit} 次` : `公测免费 · 今日剩 ${q.remaining_today}/${q.daily_limit} 次`);
+      } else {
+        parts.push("1.0 公测免费");
+      }
+    } else {
+      if (billing && (billing.prompt_tokens || billing.completion_tokens)) {
+        parts.push(`令牌 ${billing.prompt_tokens || 0}+${billing.completion_tokens || 0}`);
+      }
+      if (billing && billing.cost_cny != null) {
+        parts.push(`本次消费 ${formatCny(billing.cost_cny, 4)}`);
+      }
     }
     const textSpan = document.createElement("span");
     textSpan.textContent = parts.join(" · ");
     metaBar.appendChild(textSpan);
-    if (content && content.length >= 20) {
-      const lastUserMsg = [...chatHistory].reverse().find(x => x.role === "user");
+
+    const lastUserMsg = [...chatHistory].reverse().find(x => x.role === "user");
+    const qText = lastUserMsg ? lastUserMsg.content : "";
+
+    if (content && content.length >= 12) {
+      const fbMount = buildAiFeedbackWidget({
+        scene: "chat",
+        question: qText,
+        answer: content,
+        toolTrace: toolTrace || [],
+        modelSlug: (billing && billing.model_slug) || ACTIVE_MODEL_SLUG || "",
+      });
+      metaBar.appendChild(fbMount.bar);
+      wrap.appendChild(metaBar);
+      wrap.appendChild(fbMount.drawer);
+    } else {
+      wrap.appendChild(metaBar);
+    }
+
+    if (content && content.length >= 20 && CURRENT_USER) {
       const shareBtn = document.createElement("button");
       shareBtn.className = "share-mini-btn";
       shareBtn.textContent = "生成分享短链";
-      shareBtn.onclick = () => shareAssistantReply(shareBtn, lastUserMsg ? lastUserMsg.content : "", content);
+      shareBtn.onclick = () => shareAssistantReply(shareBtn, qText, content);
       metaBar.appendChild(shareBtn);
     }
-    wrap.appendChild(metaBar);
   }
 
   elScroll.appendChild(wrap);
@@ -332,6 +371,140 @@ function selectLinkedChip(btn, type, slug, extra) {
   else openUniqueDetail(slug);
 }
 
+function _inferVerificationBadges(toolTrace, expertTrace, routeInfo) {
+  const names = new Set();
+  (toolTrace || []).forEach(t => { if (t && t.name) names.add(String(t.name)); });
+  (expertTrace || []).forEach(ex => (ex.tools || []).forEach(t => { if (t && t.name) names.add(String(t.name)); }));
+  const badges = [];
+  const has = (re) => [...names].some(n => re.test(n));
+  if (has(/mod|base|craft|prob|anoint|vaal/i)) badges.push({ label: "✓ 已核对 1.0 词缀与做装库", gold: true });
+  if (has(/market|price|ninja|economy/i)) badges.push({ label: "✓ 已拉取 poe.ninja 实时物价", gold: true });
+  if (has(/skill|unique|passive|tree|asc|pob|plan|build/i)) badges.push({ label: "✓ 已校验 1.0 技能/暗金/天赋库", gold: false });
+  if (has(/wiki|rag|keyword|mech/i)) badges.push({ label: "✓ 已检索 1.0 权威机制百科", gold: false });
+  if (!badges.length && names.size > 0) badges.push({ label: `✓ 已查本地数据库 ${names.size} 次`, gold: false });
+  if (!badges.length && routeInfo && routeInfo.mode) badges.push({ label: "✓ 1.0 知识库约束作答", gold: false });
+  return badges.slice(0, 4);
+}
+
+function buildAiFeedbackWidget({ scene = "chat", question = "", answer = "", toolTrace = [], modelSlug = "" }) {
+  const bar = document.createElement("span");
+  bar.className = "fb-bar";
+
+  const upBtn = document.createElement("button");
+  upBtn.type = "button";
+  upBtn.className = "fb-btn";
+  upBtn.textContent = "👍 很准";
+  upBtn.title = "这条回答很准，点个赞支持";
+
+  const downBtn = document.createElement("button");
+  downBtn.type = "button";
+  downBtn.className = "fb-btn";
+  downBtn.textContent = "👎 答错了";
+  downBtn.title = "发现词缀、机制或建议有错？一键上报到错题本";
+
+  const drawer = document.createElement("div");
+  drawer.className = "fb-drawer";
+  drawer.style.display = "none";
+
+  let selectedCat = "mod_tier";
+  const cats = [
+    { id: "mod_tier", label: "词缀 / T级错了" },
+    { id: "outdated_10", label: "1.0 机制过时" },
+    { id: "craft_logic", label: "做装 / 配装不合理" },
+    { id: "price_or_slow", label: "物价不准 / 偏慢" },
+    { id: "other", label: "其他建议" },
+  ];
+  drawer.innerHTML = `
+    <div style="font-size:12px;color:#FCA5A5;font-weight:600">帮流放实验室变强（直接记入 1.0 错题本，作者当天核对修复）：</div>
+    <div class="fb-cat-row">
+      ${cats.map((c, idx) => `<button type="button" class="fb-cat-chip ${idx === 0 ? "selected" : ""}" data-cat="${c.id}">${c.label}</button>`).join("")}
+    </div>
+    <div class="fb-note-row">
+      <input type="text" placeholder="选填：简短说明哪里错啦，或你的建议…" maxlength="300" />
+      <button type="button" class="btn btn-primary" style="padding:5px 12px;font-size:12px;white-space:nowrap">提交纠错</button>
+      <button type="button" class="btn" style="padding:5px 9px;font-size:12px">取消</button>
+    </div>
+  `;
+
+  drawer.querySelectorAll(".fb-cat-chip").forEach(chip => {
+    chip.onclick = () => {
+      drawer.querySelectorAll(".fb-cat-chip").forEach(x => x.classList.remove("selected"));
+      chip.classList.add("selected");
+      selectedCat = chip.dataset.cat || "other";
+    };
+  });
+
+  const noteInp = drawer.querySelector("input");
+  const submitBtn = drawer.querySelectorAll(".fb-note-row button")[0];
+  const cancelBtn = drawer.querySelectorAll(".fb-note-row button")[1];
+
+  const sendFb = async (rating, category, comment) => {
+    try {
+      const r = await fetch("/api/ai/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scene,
+          rating,
+          category: category || "",
+          comment: comment || "",
+          question: String(question || "").slice(0, 4000),
+          answer: String(answer || "").slice(0, 8000),
+          tool_trace: Array.isArray(toolTrace) ? toolTrace.slice(0, 20) : [],
+          model_slug: modelSlug || "",
+        }),
+      });
+      return r.ok;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  upBtn.onclick = async () => {
+    upBtn.disabled = true;
+    const ok = await sendFb("up", "", "");
+    upBtn.classList.add("active-up");
+    upBtn.textContent = ok ? "👍 已赞" : "👍 感谢";
+    downBtn.style.display = "none";
+    drawer.style.display = "none";
+  };
+
+  downBtn.onclick = () => {
+    drawer.style.display = drawer.style.display === "none" ? "flex" : "none";
+    if (drawer.style.display === "flex" && noteInp) noteInp.focus();
+  };
+
+  cancelBtn.onclick = () => { drawer.style.display = "none"; };
+
+  submitBtn.onclick = async () => {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "提交中…";
+    const ok = await sendFb("down", selectedCat, (noteInp?.value || "").trim());
+    downBtn.classList.add("active-down");
+    downBtn.textContent = ok ? "👎 已记入错题本" : "👎 提交失败";
+    downBtn.disabled = ok;
+    upBtn.style.display = "none";
+    drawer.innerHTML = ok
+      ? '<div style="font-size:12px;color:#86EFAC">✓ 非常感谢！已记入 1.0 公测错题本，作者会尽快核对修正。</div>'
+      : '<div style="font-size:12px;color:var(--danger)">网络异常，提交未成功，请稍后再试。</div>';
+  };
+
+  bar.appendChild(upBtn);
+  bar.appendChild(downBtn);
+  return { bar, drawer };
+}
+window.buildAiFeedbackWidget = buildAiFeedbackWidget;
+
+function openScenarioBuildCheck() {
+  if (window.POB2_PROFILE && typeof sendPob2ToAiReview === "function") {
+    sendPob2ToAiReview();
+    return;
+  }
+  if (typeof switchWorkspace === "function") switchWorkspace("intel");
+  if (typeof switchLeftTab === "function") switchLeftTab("builds");
+}
+window.openScenarioBuildCheck = openScenarioBuildCheck;
+
 function askExample(text) { elInput.value = text; sendChat(); }
 
 function setBusyUI(busy) {
@@ -360,9 +533,23 @@ function stopChat() {
 async function sendChat() {
   const text = elInput.value.trim();
   if (!text || isBusy) return;
+  const freeBeta = typeof isFreeBetaMode === "function" ? isFreeBetaMode() : true;
   if (!CURRENT_USER) {
-    openAuthModal("login");
-    return;
+    const gq = typeof getEffectiveQuota === "function" ? getEffectiveQuota() : { remaining_today: 0, daily_limit: 0 };
+    if (!freeBeta || gq.daily_limit <= 0) {
+      openAuthModal("login");
+      return;
+    }
+    if (gq.remaining_today <= 0) {
+      const mLim = Number(SITE_INFO.daily_free_ai_calls || 20);
+      const card = document.createElement("div");
+      card.className = "guest-upgrade-card";
+      card.innerHTML = `<span>🎉 今日 <strong>${gq.daily_limit}</strong> 次免登录试问已用完！免费注册即可解锁每日 <strong>${mLim}</strong> 次公测 AI 额度 + 本地保存对话记录。</span><button class="btn btn-primary" onclick="openAuthModal('register')">免费注册（享 ${mLim} 次/天）</button>`;
+      elScroll.appendChild(card);
+      elScroll.scrollTop = elScroll.scrollHeight;
+      openAuthModal("register");
+      return;
+    }
   }
   if (!profileReady || !getActiveConv()) return;
   setBusyUI(true);
@@ -372,11 +559,11 @@ async function sendChat() {
   currentRequestId = "req_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
 
   let conv = getActiveConv();
-  if (!conv || conv.local) {
+  if (CURRENT_USER && (!conv || conv.local)) {
     await createNewConversation();
     conv = getActiveConv();
   }
-  if (conv && (!conv.messages || !conv.messages.length) && conv.title === "新对话") {
+  if (conv && (!conv.messages || !conv.messages.length) && (conv.title === "新对话" || conv.title === "游客试问")) {
     conv.title = text.slice(0, 14) + (text.length > 14 ? "…" : "");
     renderConvBar();
   }
@@ -455,11 +642,15 @@ async function sendChat() {
       } catch (_) {}
       clearInterval(timerHandle);
       loadingEl.remove();
-      appendMessage("error", "请求失败：" + errMsg, null, null, null, null, null, false);
+      appendMessage("error", "提示：" + errMsg, null, null, null, null, null, false);
       if (getActiveConv() === conv) chatHistory.pop();
       if (conv && conv.messages) conv.messages.pop();
       if (resp.status === 401) openAuthModal("login");
       if (resp.status === 402) openWalletModal(true);
+      if (resp.status === 429 && !CURRENT_USER) {
+        if (typeof refreshAccountStatus === "function") refreshAccountStatus();
+        openAuthModal("register");
+      }
       return;
     }
 
@@ -521,19 +712,25 @@ async function sendChat() {
       if (getActiveConv() === conv) chatHistory.pop();
       if (conv && conv.messages) conv.messages.pop();
     } else if (!finalData || finalData.cancelled) {
-      appendMessage("error", "已手动停止本次回答。", null, null, null, null, null, false);
+      appendMessage("error", "已手动停止本次回答（未扣减公测次数）。", null, null, null, null, null, false);
       if (getActiveConv() === conv) chatHistory.pop();
       if (conv && conv.messages) conv.messages.pop();
-      if (finalData && finalData.billing && CURRENT_USER) {
-        CURRENT_USER.balance_cny = finalData.billing.balance_cny;
-        renderAuthUI();
+      if (finalData && finalData.billing) {
+        if (finalData.billing.quota && typeof applyQuotaUpdate === "function") applyQuotaUpdate(finalData.billing.quota);
+        if (CURRENT_USER && finalData.billing.balance_cny != null) {
+          CURRENT_USER.balance_cny = finalData.billing.balance_cny;
+          renderAuthUI();
+        }
       }
     } else {
       const elapsedSec = finalData.elapsed_sec ?? Number(((Date.now() - startMs) / 1000).toFixed(1));
       const billing = finalData.billing || null;
-      if (billing && CURRENT_USER && billing.balance_cny != null) {
-        CURRENT_USER.balance_cny = billing.balance_cny;
-        renderAuthUI();
+      if (billing) {
+        if (billing.quota && typeof applyQuotaUpdate === "function") applyQuotaUpdate(billing.quota);
+        if (CURRENT_USER && billing.balance_cny != null) {
+          CURRENT_USER.balance_cny = billing.balance_cny;
+          renderAuthUI();
+        }
       }
       if (getActiveConv() === conv) chatHistory.push({ role: "assistant", content: finalData.reply });
       if (conv) {

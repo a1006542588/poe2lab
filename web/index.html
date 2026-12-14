@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/static/styles/workbench.css?v=2">
+<link rel="stylesheet" href="/static/styles/workbench.css?v=3">
 <link rel="stylesheet" href="/static/styles/workshop.css?v=3">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 </head>
@@ -76,13 +76,14 @@
       </button>
     </div>
     <div id="acct-guest" style="display:flex;align-items:center;gap:6px">
+      <span class="guest-quota-pill" id="guest-quota-pill" onclick="openAuthModal('register')" title="1.0 公测免登录试问次数，点击免费注册享每日 20 次">公测试问 3/3</span>
       <button class="btn" onclick="openAuthModal('login')">登录</button>
-      <button class="btn btn-primary" onclick="openAuthModal('register')">注册领 ¥5</button>
+      <button class="btn btn-primary" id="guest-reg-btn" onclick="openAuthModal('register')">免费注册（20次/天）</button>
     </div>
     <div id="acct-logged" style="display:none;align-items:center;gap:6px">
       <div class="topbar-user-pill">
         <span class="acct-name" id="acct-username" style="max-width:110px">—</span>
-        <span class="acct-bal" id="acct-balance" title="点击打开钱包、账单与卡密充值" style="cursor:pointer" onclick="openWalletModal(true)">¥0.00</span>
+        <span class="acct-bal" id="acct-balance" title="点击查看今日公测免费次数与调用记录" style="cursor:pointer" onclick="openWalletModal(true)">今日 20/20 次</span>
       </div>
       <a class="btn" id="acct-admin-link" href="/admin" target="_blank" style="display:none;text-decoration:none">后台</a>
       <button class="btn" onclick="doLogout()" title="退出登录">退出</button>
@@ -109,12 +110,12 @@
     <div class="conv-list" id="conv-list"></div>
     <div class="conv-footer" style="padding:10px 10px 9px;border-top:1px solid var(--border)">
       <div class="poe-orbs-dock">
-        <button class="poe-orb-wrap" onclick="openWalletModal(true)" title="剩余额度血球（点击打开钱包、账单与卡密充值）">
+        <button class="poe-orb-wrap" id="poe-life-btn" onclick="openWalletModal(true)" title="公测每日免费 AI 次数球（点击查看今日剩余次数）">
           <div style="position:relative">
             <div class="poe-orb poe-orb-life" id="poe-life-orb" style="--orb-fill:100%">
               <div class="poe-orb-liquid"><div class="poe-orb-wave"></div><div class="poe-orb-wave-2"></div></div>
               <div class="poe-orb-bubbles"></div>
-              <span class="poe-orb-num" id="poe-life-val">¥5.00</span>
+              <span class="poe-orb-num" id="poe-life-val">20/20</span>
             </div>
             <svg class="poe-orb-bezel" viewBox="0 0 68 68" fill="none" aria-hidden="true">
               <path d="M9 22 C4 29, 4 39, 9 46 M59 22 C64 29, 64 39, 59 46" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -122,7 +123,7 @@
               <polygon points="34,67 37,63 34,60 31,63" fill="currentColor"/>
             </svg>
           </div>
-          <span class="poe-orb-lbl">额度生命</span>
+          <span class="poe-orb-lbl" id="poe-life-lbl">今日次数</span>
         </button>
         <button class="poe-orb-wrap" onclick="switchWorkspace('intel');switchLeftTab('rag')" title="本地 14 源混合语义知识库魔力球（点击直达智库星图 · 三维语义星图）">
           <div style="position:relative">
@@ -156,7 +157,7 @@
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
         <select id="cloud-model-sel" class="mode-sel" title="切换云端可用模型" onchange="onCloudModelChange()" style="max-width:215px;height:30px;white-space:nowrap"></select>
         <select id="agent-mode" class="mode-sel" title="切换协作模式" onchange="localStorage.setItem('poe2_agent_mode', this.value)">
-          <option value="single">经典单智能体（省额）</option>
+          <option value="single">经典单智能体（极速）</option>
           <option value="auto">智能按需路由（推荐）</option>
           <option value="multi">4 专家深度构筑</option>
         </select>
@@ -168,16 +169,38 @@
 
     <div class="chat-scroll" id="chat-scroll">
       <div class="welcome" id="welcome">
-        <div class="welcome-crest" style="width:84px;height:84px;margin:0 auto 14px" aria-hidden="true">
-          <img src="/static/p2l-logo.png?v=2" alt="流放实验室" style="width:84px;height:84px;object-fit:contain;filter:drop-shadow(0 0 18px rgba(216,168,90,0.42))" />
+        <div class="welcome-crest" style="width:74px;height:74px;margin:0 auto 10px" aria-hidden="true">
+          <img src="/static/p2l-logo.png?v=2" alt="流放实验室" style="width:74px;height:74px;object-fit:contain;filter:drop-shadow(0 0 18px rgba(216,168,90,0.42))" />
         </div>
-        <h2>流放实验室 · 流放之路 2</h2>
-        <p>由全量 14 源 1.8 万余条混合语义知识库、0.1–1.0 权威百科、国际服实时市价与 5,422 节点 1.0 天赋星图驱动。点击回答中的暗金、技能或底材自动滑出游戏级详情卡，亦可在顶部直达仿真做装台与三维语义星图。</p>
+        <h2>流放实验室 · 流放之路 2 (1.0)</h2>
+        <div class="beta-banner">
+          <span class="beta-dot"></span>
+          <span><strong>1.0 公测免费开放中</strong> · 游客免登录每日可试 <strong>3</strong> 次，免费注册享 <strong>20</strong> 次/天（失败不扣次）· 答错请点回复下方 <strong>👎 一键上报</strong>，当天修！</span>
+        </div>
+        <div class="scenario-grid">
+          <button class="scenario-card" onclick="openItemPasteModal(true)">
+            <div class="sc-title">📋 粘贴游戏装备 (Ctrl+C) · 秒解 T 级与做装</div>
+            <div class="sc-desc">先免费离线标出前后缀与 T 级，再一键让 AI 给预兆/精华做装蓝图与止损线</div>
+          </button>
+          <button class="scenario-card" onclick="openScenarioBuildCheck()">
+            <div class="sc-title">🏹 1.0 天梯实装 & PoB2 角色体检</div>
+            <div class="sc-desc">载入 26 套 1.0 实时天梯角色或粘贴 PoB2，精准找出下一件最高性价比提升</div>
+          </button>
+          <button class="scenario-card" onclick="switchWorkspace('workshop');setTimeout(()=>{if(window.PoE2Workshop)PoE2Workshop.setTab('diagnose');},80)">
+            <div class="sc-title">🩺 过滤 / 汉化 / 补丁报错 AI 秒诊</div>
+            <div class="sc-desc">贴入游戏红字或 .filter 代码，1 秒定位 PoE2 1.0 语法/编码错并一键自动修复</div>
+          </button>
+          <button class="scenario-card" onclick="switchWorkspace('craft')">
+            <div class="sc-title">⚒️ 仿真做装台 · 通货/预兆概率推演</div>
+            <div class="sc-desc">先免费看每步真实词缀权重与命中率，需要策略时再一键调用 AI 分步规划</div>
+          </button>
+        </div>
+        <div class="examples-label">高命中 1.0 实测示例（点一下直接体验）</div>
         <div class="examples">
           <div class="example-card" onclick="askExample(this.innerText)">1.0 版本法杖 +4 闪电法术技能等级是前缀还是后缀、最低几级物等？怎么配合献祭宝珠进一步拔高？</div>
-          <div class="example-card" onclick="askExample(this.innerText)">本地推演：90 级暗影 BD，两种升华各一套，比较连线和打法</div>
-          <div class="example-card" onclick="askExample(this.innerText)">横向对比古灵双躲闪自爆车、萨满万蓝大法师和血法师献祭之心的造价与手感</div>
           <div class="example-card" onclick="askExample(this.innerText)">打完剧情进异界扣多少元素抗性？已瓦尔腐化的胸甲还能不能插卡古兰绑定符文？</div>
+          <div class="example-card" onclick="askExample(this.innerText)">横向对比古灵双躲闪自爆车、萨满万蓝大法师和血法师献祭之心的造价与手感</div>
+          <div class="example-card" onclick="askExample(this.innerText)">1.0 锐眼冰霜射击 / 闪电箭矢进异界 T1–T15，弓和箭袋最优先锁哪条词缀、怎么用低成本做？</div>
         </div>
       </div>
     </div>
@@ -1407,8 +1430,7 @@
           </div>
         </div>
         <div class="set-note">
-          本平台由服务端统一提供大模型接口，你无需自备接口密钥。每次提问后会精确按实际输入/输出令牌扣除个人账户额度；
-          调小上下文窗口与单次工具返回条数可以显著节省额度。
+          本平台在 1.0 公测期间免费由服务端统一提供大模型接口，无需自备密钥：游客免登录每日可试 3 次，免费注册账号即享每人每天 20 次免费 AI 提问（北京时间 00:00 自动刷新，报错或手动中止均不扣次数）。
         </div>
       </div>
 
@@ -1462,11 +1484,11 @@
       <div class="settings-pane" id="spane-stats">
         <div class="set-group-title">已加载离线流放之路 2 数据库（全站只读共享，免费查询）</div>
         <div id="stat-card" style="padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;font-size:13px;color:var(--muted);line-height:1.9"></div>
-        <div class="set-group-title">额度与计费说明</div>
+        <div class="set-group-title">1.0 公测免费规则说明</div>
         <div style="padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;font-size:12.5px;color:var(--muted);line-height:1.8">
-          1. 右侧 9 大图鉴（暗金、词缀、底材、工艺、技能、天赋规划器、升华、涂油）完全免费开放。<br/>
-          2. 新注册用户默认赠送体验额度，智能对话按实际模型令牌用量以“微元”精度实时扣减。<br/>
-          3. 如需增加额度，可在左下角「钱包 / 充值」中输入兑换卡密实时到账。
+          1. 全站离线数据库（9 大图鉴、26 套 1.0 天梯实装 BD、PoB2 算分、掉落过滤、国际服汉化、避坑正则、INI 稳帧、报错本地秒诊）均<strong>永久免费、无限次使用</strong>。<br/>
+          2. AI 智能构筑、AI 做装蓝图、截图识别与报错 AI 深度解读在 1.0 公测期<strong>完全免费</strong>：游客免登录每日 3 次体验，免费注册享 <strong>每人每天 20 次</strong>（明日 00:00 自动刷新）。<br/>
+          3. 如遇到 AI 回答词缀/机制偏差，欢迎直接点回复下方 👎 一键上报错题本或进开源 QQ 讨论群提建议！
         </div>
       </div>
     </div>
@@ -1505,7 +1527,7 @@
         <button class="btn btn-primary" style="width:100%" id="login-submit-btn" onclick="submitLogin()">立即登录</button>
       </div>
       <div id="auth-register-form" style="display:none">
-        <div id="reg-bonus-tip" style="font-size:12px;color:var(--gold-strong);margin-bottom:10px">新用户注册即赠 ¥5.00 体验额度，私人对话和设置保存在当前浏览器。</div>
+        <div id="reg-bonus-tip" style="font-size:12px;color:var(--gold-strong);margin-bottom:10px">1.0 公测免费开放中！免费注册即享每日 20 次 AI 构筑/做装/排障额度（明日 00:00 自动刷新）。</div>
         <label>用户名（3–24 位中英文/数字/下划线）</label>
         <input id="reg-username" type="text" autocomplete="username" placeholder="例如 流放者01" style="margin-bottom:8px" />
         <label id="reg-email-label">邮箱（选填）</label>
@@ -1531,48 +1553,54 @@
           </div>
           <div id="reg-email-code-tip" style="font-size:11.5px;color:var(--ok);margin-top:5px;min-height:16px"></div>
         </div>
-        <button class="btn btn-primary" style="width:100%" id="reg-submit-btn" onclick="submitRegister()">注册并领取体验额度</button>
+        <button class="btn btn-primary" style="width:100%" id="reg-submit-btn" onclick="submitRegister()">免费注册（享每日 20 次）</button>
       </div>
       <div id="auth-error" style="margin-top:10px;font-size:12px;color:var(--danger);min-height:18px"></div>
     </div>
   </div>
 </div>
 
-<!-- 钱包 / 账单 / 卡密充值弹窗 -->
+<!-- 账户与公测次数弹窗 -->
 <div class="modal-bg" id="wallet-modal" onclick="if(event.target===this) openWalletModal(false)">
   <div class="modal" style="max-width:660px">
     <div class="modal-hdr">
-      <strong style="font-size:15px">我的账户与额度账单</strong>
+      <strong style="font-size:15px" id="wallet-modal-title">我的账户与今日公测次数</strong>
       <button class="btn btn-icon" onclick="openWalletModal(false)" title="关闭">
         <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
     <div style="padding:16px 18px;max-height:76vh;overflow-y:auto">
       <div class="wallet-kpi">
-        <div class="kpi-box"><div class="kpi-label">当前可用余额</div><div class="kpi-val" id="w-balance">¥0.0000</div></div>
-        <div class="kpi-box"><div class="kpi-label">累计消耗金额</div><div class="kpi-val" id="w-spent" style="color:var(--text)">¥0.0000</div></div>
-        <div class="kpi-box"><div class="kpi-label">累计智能对话次数</div><div class="kpi-val" id="w-reqs" style="color:var(--text)">0</div></div>
+        <div class="kpi-box"><div class="kpi-label" id="w-kpi-lbl-1">今日剩余免费 AI 次数</div><div class="kpi-val" id="w-balance">20 / 20</div></div>
+        <div class="kpi-box"><div class="kpi-label" id="w-kpi-lbl-2">今日已使用</div><div class="kpi-val" id="w-spent" style="color:var(--text)">0 次</div></div>
+        <div class="kpi-box"><div class="kpi-label">累计 AI 对话次数</div><div class="kpi-val" id="w-reqs" style="color:var(--text)">0</div></div>
       </div>
 
-      <div class="set-group-title" style="margin-top:4px">卡密 / 兑换码充值</div>
-      <div style="display:flex;gap:8px;margin-bottom:6px">
-        <input id="redeem-code-input" type="text" placeholder="输入卡密兑换码" style="flex:1;font-family:var(--font-mono)" onkeydown="if(event.key==='Enter')submitRedeemCode()" />
-        <button class="btn btn-primary" id="redeem-btn" onclick="submitRedeemCode()">立即兑换</button>
+      <div id="w-beta-tip" style="padding:10px 12px;border-radius:var(--radius);border:1px solid rgba(92,199,191,0.34);background:rgba(92,199,191,0.08);font-size:12.5px;color:var(--text);line-height:1.65;margin-bottom:12px">
+        🧪 <strong>1.0 公测免费开放中</strong>：每人每天享 <strong>20 次</strong>免费 AI 构筑 / 做装蓝图 / 报错解读（北京时间每日 00:00 自动重置，报错或中止均不扣次数）。本地词缀库、PoB2 算分、掉落过滤、汉化与补丁工具永久不限次！
       </div>
-      <div id="redeem-msg" style="font-size:12px;min-height:18px;margin-bottom:10px"></div>
 
-      <div class="set-group-title">近期余额变动流水</div>
-      <div style="max-height:170px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px">
+      <div id="w-billing-legacy-wrap" style="display:none">
+        <div class="set-group-title" style="margin-top:4px">卡密 / 兑换码充值</div>
+        <div style="display:flex;gap:8px;margin-bottom:6px">
+          <input id="redeem-code-input" type="text" placeholder="输入卡密兑换码" style="flex:1;font-family:var(--font-mono)" onkeydown="if(event.key==='Enter')submitRedeemCode()" />
+          <button class="btn btn-primary" id="redeem-btn" onclick="submitRedeemCode()">立即兑换</button>
+        </div>
+        <div id="redeem-msg" style="font-size:12px;min-height:18px;margin-bottom:10px"></div>
+
+        <div class="set-group-title">近期余额变动流水</div>
+        <div style="max-height:170px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px">
+          <table class="wallet-table">
+            <thead><tr><th>时间</th><th>类型</th><th>变动</th><th>结余</th><th>备注</th></tr></thead>
+            <tbody id="w-ledger-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="set-group-title">近期 AI 调用记录</div>
+      <div style="max-height:180px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:14px">
         <table class="wallet-table">
-          <thead><tr><th>时间</th><th>类型</th><th>变动</th><th>结余</th><th>备注</th></tr></thead>
-          <tbody id="w-ledger-body"></tbody>
-        </table>
-      </div>
-
-      <div class="set-group-title">近期智能对话令牌消耗明细</div>
-      <div style="max-height:170px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:14px">
-        <table class="wallet-table">
-          <thead><tr><th>时间</th><th>模型 / 模式</th><th>输入 / 缓存 / 输出</th><th>费用</th><th>状态</th></tr></thead>
+          <thead><tr><th>时间</th><th>模型 / 模式</th><th>输入 / 缓存 / 输出</th><th>计费</th><th>状态</th></tr></thead>
           <tbody id="w-usage-body"></tbody>
         </table>
       </div>
@@ -1697,24 +1725,24 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/app/core.js?v=2"></script>
+<script src="/static/app/core.js?v=3"></script>
 <script src="/static/app/plaza.js"></script>
-<script src="/static/app/account.js"></script>
+<script src="/static/app/account.js?v=2"></script>
 <script src="/static/app/settings.js"></script>
 <script src="/static/app/workspace.js"></script>
 <script src="/static/app/crafting.js"></script>
-<script src="/static/app/bootstrap.js"></script>
+<script src="/static/app/bootstrap.js?v=2"></script>
 <script src="/static/app/updates.js"></script>
 <script src="/static/app/bases.js"></script>
-<script src="/static/app/conversations.js"></script>
+<script src="/static/app/conversations.js?v=2"></script>
 <script src="/static/app/market.js"></script>
 <script src="/static/bd_viewer.js?v=4"></script>
 <script src="/static/app/builds.js?v=11"></script>
-<script src="/static/app/chat.js"></script>
+<script src="/static/app/chat.js?v=2"></script>
 <script src="/static/app/tree_and_tools.js"></script>
-<script src="/static/poe2_fx.js"></script>
+<script src="/static/poe2_fx.js?v=2"></script>
 <script src="/static/rag3d.js"></script>
-<script src="/static/forge.js?v=10"></script>
-<script src="/static/app/workshop.js?v=4"></script>
+<script src="/static/forge.js?v=11"></script>
+<script src="/static/app/workshop.js?v=5"></script>
 </body>
 </html>

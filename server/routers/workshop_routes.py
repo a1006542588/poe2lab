@@ -5,16 +5,16 @@ from typing import Any
 from urllib.parse import quote
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from server.ai_budget import reserve
+from server.ai_budget import get_user_daily_quota, guest_cancel_uid, reserve, reserve_guest
 from server.atlas import get_atlas_db
-from server.auth import get_optional_user
-from server.billing import concurrency_guard, micro_to_cny, precheck_user_balance, settle_chat_usage
+from server.auth import get_client_ip, get_optional_user
+from server.billing import concurrency_guard, guest_concurrency_guard, micro_to_cny, precheck_user_balance, settle_chat_usage
 from server.chat_service import execute_agent_chat
 from server.database import get_db
 from server.model_display import mask_public_model_label
@@ -267,22 +267,23 @@ class WorkshopDiagnoseReq(BaseModel):
 
 def _resolve_diag_model(db: Session, slug: str) -> LLMModel | None:
     if slug:
-        m = db.scalar(select(LLMModel).where(LLMModel.slug == slug, LLMModel.is_enabled == True))  # noqa: E712
+        m = db.scalar(select(LLMModel).where(LLMModel.slug == slug, LLMModel.enabled.is_(True)))
         if m:
             return m
-    m = db.scalar(select(LLMModel).where(LLMModel.is_enabled == True, LLMModel.is_default == True))  # noqa: E712
+    m = db.scalar(select(LLMModel).where(LLMModel.enabled.is_(True), LLMModel.is_default.is_(True)))
     if m:
         return m
-    return db.scalar(select(LLMModel).where(LLMModel.is_enabled == True).order_by(LLMModel.id.asc()))  # noqa: E712
+    return db.scalar(select(LLMModel).where(LLMModel.enabled.is_(True)).order_by(LLMModel.sort_order.asc(), LLMModel.id.asc()))
 
 
 @router.post("/diagnose")
 def api_workshop_diagnose(
     req: WorkshopDiagnoseReq,
+    request: Request,
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """工坊安装/使用报错智能诊断：秒级本地规则 + .filter 逐行校验（免费），并支持登录用户调用 AI 深度解读。"""
+    """工坊安装/使用报错智能诊断：秒级本地规则 + .filter 逐行校验（免费），支持公测登录 20 次/天与游客 3 次/天 AI 解读。"""
     if not (req.error_text.strip() or req.filter_text.strip()):
         return {"ok": False, "error": "请粘贴报错信息、症状描述或 .filter 规则代码后再诊断。"}
 
@@ -310,11 +311,6 @@ def api_workshop_diagnose(
     if not req.use_ai:
         return out
 
-    if user is None:
-        out["ai_status"] = "login_required"
-        out["ai_note"] = "已完成免费本地秒诊。登录后即可调用 AI 进行针对性报错解读与修复指导。"
-        return out
-
     if req.error_text.strip():
         ok_scope, refusal = check_poe2_scope(
             [{"role": "user", "content": f"PoE2 实用工坊报错排查：{req.error_text.strip()}"}],
@@ -325,19 +321,24 @@ def api_workshop_diagnose(
             out["ai_note"] = refusal
             return out
 
-    ok_bal, bal_micro = precheck_user_balance(db, user.id)
-    if not ok_bal:
-        out["ai_status"] = "insufficient_balance"
-        out["ai_note"] = f"可用额度不足（当前 ¥{micro_to_cny(bal_micro):.4f}），已为你保留上方完整本地诊断结果。"
-        return out
-
     model_cfg = _resolve_diag_model(db, req.model_slug)
-    if not model_cfg:
+    if not model_cfg or not (model_cfg.api_key or "").strip():
         out["ai_status"] = "no_model"
         out["ai_note"] = "当前未启用云端 AI 模型，已返回本地规则精准诊断。"
         return out
 
-    if not concurrency_guard.acquire(user.id):
+    guest_ip = get_client_ip(request)
+    guard = concurrency_guard if user is not None else guest_concurrency_guard
+    guard_key = user.id if user is not None else f"guest:{guest_ip}"
+
+    if user is not None:
+        ok_bal, bal_micro = precheck_user_balance(db, user.id)
+        if not ok_bal:
+            out["ai_status"] = "insufficient_balance"
+            out["ai_note"] = f"可用额度不足（当前 ¥{micro_to_cny(bal_micro):.4f}），已为你保留上方完整本地诊断结果。"
+            return out
+
+    if not guard.acquire(guard_key):
         out["ai_status"] = "busy"
         out["ai_note"] = "您当前有另一条 AI 请求正在执行，请稍候重试，上方本地诊断可先参考。"
         return out
@@ -345,15 +346,19 @@ def api_workshop_diagnose(
     request_id = uuid.uuid4().hex
     budget = None
     try:
-        budget = reserve(db, user.id, model_cfg)
-        db.commit()
+        if user is not None:
+            budget = reserve(db, user.id, model_cfg)
+            db.commit()
+        else:
+            budget = reserve_guest(db, guest_ip, model_cfg)
         sys_prompt = (
             "你是《流放之路2》(PoE2 1.0) 客户端、掉落过滤器(.filter)、国际服汉化(油猴/LibGGPK3/PoeChinese3)与性能补丁排障专家。"
             "始终用中文给出准确、可执行、分步骤的修复方案，明确标注路径、编码或语法修改前后对比。"
             + POE2_SCOPE_SYSTEM_GUARD
         )
+        exec_uid = user.id if user is not None else guest_cancel_uid(guest_ip)
         res, usage_summary, elapsed = execute_agent_chat(
-            user_id=user.id,
+            user_id=exec_uid,
             request_id=request_id,
             user_messages=[{"role": "user", "content": local["ai_prompt"]}],
             base_url=model_cfg.base_url,
@@ -369,30 +374,47 @@ def api_workshop_diagnose(
         )
         if budget.summary()["calls_count"]:
             usage_summary = budget.summary()
-        cost_micro, rem_micro = settle_chat_usage(
-            db,
-            user_id=user.id,
-            conversation_id=f"wkdiag-{request_id[:12]}",
-            model_cfg=model_cfg,
-            mode="workshop_diagnose",
-            usage_summary=usage_summary,
-            budget=budget,
-            status="ok",
-        )
+        if user is not None:
+            cost_micro, rem_micro = settle_chat_usage(
+                db,
+                user_id=user.id,
+                conversation_id=f"wkdiag-{request_id[:12]}",
+                model_cfg=model_cfg,
+                mode="workshop_diagnose",
+                usage_summary=usage_summary,
+                budget=budget,
+                status="ok",
+            )
+            quota_info = get_user_daily_quota(db, user.id)
+            out["billing"] = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "balance_cny": round(micro_to_cny(rem_micro), 4),
+                "quota": quota_info,
+            }
+        else:
+            cost_micro, quota_info = budget.settle(
+                db, mode="workshop_diagnose", usage_summary=usage_summary, status="ok"
+            )
+            out["billing"] = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "quota": quota_info,
+            }
         out["ai_status"] = "ok"
         out["ai_reply"] = (res.get("reply") or "").strip()
         out["elapsed_sec"] = elapsed
-        out["billing"] = {
-            "model_name": mask_public_model_label(model_cfg.display_name),
-            "cost_cny": round(micro_to_cny(cost_micro), 6),
-            "balance_cny": round(micro_to_cny(rem_micro), 4),
-        }
+    except HTTPException as exc:
+        if budget is not None:
+            budget.abort("workshop_diagnose", request_id)
+        out["ai_status"] = "login_required" if exc.status_code == 401 else "quota_exceeded"
+        out["ai_note"] = str(exc.detail)
     except Exception as exc:
         if budget is not None:
             budget.abort("workshop_diagnose", request_id)
         out["ai_status"] = "error"
-        out["ai_note"] = f"云端 AI 暂时连接失败（{exc}），已为你保留上方完整本地规则诊断。"
+        out["ai_note"] = f"云端 AI 暂时连接失败（{exc}），已为你保留上方完整本地规则诊断（本次未扣减公测次数）。"
     finally:
-        concurrency_guard.release(user.id)
+        guard.release(guard_key)
 
     return out

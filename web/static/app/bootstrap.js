@@ -6,9 +6,10 @@ async function init() {
   ]);
 
   CURRENT_USER = authData.authenticated ? authData.user : null;
+  CURRENT_QUOTA = authData.quota || null;
   adoptOldBuilds();
   restoreSavedPob2Profile();
-  if (authData.site) SITE_INFO = authData.site;
+  if (authData.site) SITE_INFO = { ...SITE_INFO, ...authData.site };
   renderAuthUI();
 
   HOVER_KEYWORDS = hoverData.keywords || {};

@@ -9,7 +9,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -17,11 +17,12 @@ from sqlalchemy.orm import Session
 
 from server.atlas import BASE_IMG_DIR, UNIQUE_IMG_DIR, get_atlas_db
 from server.mod_intel import get_mod_intel, resolve_base_and_category
-from server.ai_budget import reserve
+from server.ai_budget import get_user_daily_quota, guest_cancel_uid, reserve, reserve_guest
 from server.request_context import scoped_request_context
-from server.auth import get_current_user
+from server.auth import get_client_ip, get_optional_user
 from server.billing import (
     concurrency_guard,
+    guest_concurrency_guard,
     micro_to_cny,
     precheck_user_balance,
     settle_chat_usage,
@@ -479,20 +480,26 @@ _JSON_FENCE_OCR_RE = re.compile(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", re.IGNOR
 @router.post("/import_image")
 def craft_import_image(
     req: CraftImportImageReq,
-    user: User = Depends(get_current_user),
+    request: Request,
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """通过主模型视觉能力（gpt-6.2-sol）识别 PoE2 装备截图，直接还原为可做装的仿真台装备（精准微元计费）。"""
+    """通过视觉模型识别 PoE2 装备截图，直接还原为可做装的仿真台装备（支持公测登录 20 次/天与游客 3 次/天）。"""
     img_url = (req.image_data_url or "").strip()
     if not _IMAGE_DATA_URL_RE.match(img_url):
         raise HTTPException(status_code=400, detail="请上传 PNG / JPG / WEBP 格式的装备截图")
 
-    ok_bal, bal_micro = precheck_user_balance(db, user.id)
-    if not ok_bal:
-        raise HTTPException(
-            status_code=402,
-            detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
-        )
+    guest_ip = get_client_ip(request)
+    guard = concurrency_guard if user is not None else guest_concurrency_guard
+    guard_key = user.id if user is not None else f"guest:{guest_ip}"
+
+    if user is not None:
+        ok_bal, bal_micro = precheck_user_balance(db, user.id)
+        if not ok_bal:
+            raise HTTPException(
+                status_code=402,
+                detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
+            )
 
     model_cfg = _resolve_active_model(db, req.model_slug)
     atlas = get_atlas_db()
@@ -520,14 +527,17 @@ def craft_import_image(
         "注意：金黄色锁定词缀标记 fractured=true；深渊绿字渎灵词缀标记 desecrated=true；如果图中无法区分前后缀，请严格按 PoE2 规则（伤害/生命/法伤/护盾/护甲/闪避/移速/精魂/命中多为前缀；所有单条+技能等级、抗性、攻速、施法、暴击、属性、再生、偷取多为后缀）归类。"
     )
 
-    if not concurrency_guard.acquire(user.id):
+    if not guard.acquire(guard_key):
         raise HTTPException(status_code=429, detail="您当前有一条 AI 请求正在执行中，请稍候完成后再试")
 
     try:
-        budget = reserve(db, user.id, model_cfg)
-        db.commit()
+        if user is not None:
+            budget = reserve(db, user.id, model_cfg)
+            db.commit()
+        else:
+            budget = reserve_guest(db, guest_ip, model_cfg)
     except Exception:
-        concurrency_guard.release(user.id)
+        guard.release(guard_key)
         raise
     request_id = uuid.uuid4().hex
     try:
@@ -563,15 +573,35 @@ def craft_import_image(
         sim_item = _parse_ocr_item(content, atlas)
         pool = compute_next_step_odds(atlas, sim_item)
         usage_summary = budget.summary()
-        cost_micro, rem_micro = settle_chat_usage(
-            db,
-            user_id=user.id,
-            conversation_id=f"ocr-{request_id[:12]}",
-            model_cfg=model_cfg,
-            mode="craft_ocr",
-            usage_summary=usage_summary, budget=budget,
-            status="ok",
-        )
+        if user is not None:
+            cost_micro, rem_micro = settle_chat_usage(
+                db,
+                user_id=user.id,
+                conversation_id=f"ocr-{request_id[:12]}",
+                model_cfg=model_cfg,
+                mode="craft_ocr",
+                usage_summary=usage_summary,
+                budget=budget,
+                status="ok",
+            )
+            quota_info = get_user_daily_quota(db, user.id)
+            billing_out = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "balance_cny": round(micro_to_cny(rem_micro), 4),
+                "prompt_tokens": usage_summary["prompt_tokens"],
+                "completion_tokens": usage_summary["completion_tokens"],
+                "quota": quota_info,
+            }
+        else:
+            cost_micro, quota_info = budget.settle(db, mode="craft_ocr", usage_summary=usage_summary, status="ok")
+            billing_out = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "prompt_tokens": usage_summary["prompt_tokens"],
+                "completion_tokens": usage_summary["completion_tokens"],
+                "quota": quota_info,
+            }
     except Exception as exc:
         db.rollback()
         budget.abort("craft_ocr", request_id)
@@ -579,19 +609,13 @@ def craft_import_image(
             raise
         raise HTTPException(status_code=500, detail=f"截图识别失败：{exc}") from exc
     finally:
-        concurrency_guard.release(user.id)
+        guard.release(guard_key)
 
     return {
         "ok": True,
         "item": sim_item,
         "pool": pool,
-        "billing": {
-            "model_name": mask_public_model_label(model_cfg.display_name),
-            "cost_cny": round(micro_to_cny(cost_micro), 6),
-            "balance_cny": round(micro_to_cny(rem_micro), 4),
-            "prompt_tokens": usage_summary["prompt_tokens"],
-            "completion_tokens": usage_summary["completion_tokens"],
-        },
+        "billing": billing_out,
     }
 
 
@@ -761,10 +785,11 @@ def _repair_blueprint_if_needed(
 @router.post("/ai_blueprint")
 def craft_ai_blueprint(
     req: CraftBlueprintReq,
-    user: User = Depends(get_current_user),
+    request: Request,
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """AI 引导式分步做装蓝图：成品反推 / 半成品续做 / 白底规划（精准微元计费，全程使用主模型）。"""
+    """AI 引导式分步做装蓝图：成品反推 / 半成品续做 / 白底规划（公测免费按次 + 游客试问）。"""
     mode = req.mode if req.mode in ("reverse_finished", "continue_base", "from_scratch") else "continue_base"
     if not req.item and not req.raw_item_text.strip() and not req.goal_text.strip():
         raise HTTPException(status_code=400, detail="请至少提供当前胚子、粘贴装备文本或做装目标描述")
@@ -776,12 +801,17 @@ def craft_ai_blueprint(
         if not ok_scope:
             raise HTTPException(status_code=400, detail=refusal)
 
-    ok_bal, bal_micro = precheck_user_balance(db, user.id)
-    if not ok_bal:
-        raise HTTPException(
-            status_code=402,
-            detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
-        )
+    guest_ip = get_client_ip(request)
+    guard = concurrency_guard if user is not None else guest_concurrency_guard
+    guard_key = user.id if user is not None else f"guest:{guest_ip}"
+
+    if user is not None:
+        ok_bal, bal_micro = precheck_user_balance(db, user.id)
+        if not ok_bal:
+            raise HTTPException(
+                status_code=402,
+                detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
+            )
 
     model_cfg = _resolve_active_model(db, req.model_slug)
     rs, custom_logic, unique_tags = req.preferences.unpack()
@@ -809,19 +839,23 @@ def craft_ai_blueprint(
     rs["single_max_steps"] = 2
     rs["request_timeout_sec"] = max(int(rs.get("request_timeout_sec") or 240), 240)
 
-    if not concurrency_guard.acquire(user.id):
+    if not guard.acquire(guard_key):
         raise HTTPException(status_code=429, detail="您当前有一条 AI 请求正在执行中，请稍候完成后再试")
 
     try:
-        budget = reserve(db, user.id, model_cfg)
-        db.commit()
+        if user is not None:
+            budget = reserve(db, user.id, model_cfg)
+            db.commit()
+        else:
+            budget = reserve_guest(db, guest_ip, model_cfg)
     except Exception:
-        concurrency_guard.release(user.id)
+        guard.release(guard_key)
         raise
     request_id = uuid.uuid4().hex
+    exec_uid = user.id if user is not None else guest_cancel_uid(guest_ip)
     try:
         res, usage_summary, elapsed = execute_agent_chat(
-            user_id=user.id,
+            user_id=exec_uid,
             request_id=request_id,
             user_messages=[{"role": "user", "content": prompt_text}],
             base_url=model_cfg.base_url,
@@ -830,7 +864,8 @@ def craft_ai_blueprint(
             fast_model_name=model_cfg.fast_model_name or "",
             mode="single",
             concise=False,
-            runtime_settings=rs, collector=budget,
+            runtime_settings=rs,
+            collector=budget,
             custom_logic=custom_logic,
             unique_tags=unique_tags,
             allowed_tools=_BLUEPRINT_TOOLS,
@@ -847,15 +882,35 @@ def craft_ai_blueprint(
             )
         if budget.summary()["calls_count"]:
             usage_summary = budget.summary()
-        cost_micro, rem_micro = settle_chat_usage(
-            db,
-            user_id=user.id,
-            conversation_id=f"blueprint-{request_id[:12]}",
-            model_cfg=model_cfg,
-            mode="craft_blueprint",
-            usage_summary=usage_summary, budget=budget,
-            status="ok",
-        )
+        if user is not None:
+            cost_micro, rem_micro = settle_chat_usage(
+                db,
+                user_id=user.id,
+                conversation_id=f"blueprint-{request_id[:12]}",
+                model_cfg=model_cfg,
+                mode="craft_blueprint",
+                usage_summary=usage_summary,
+                budget=budget,
+                status="ok",
+            )
+            quota_info = get_user_daily_quota(db, user.id)
+            billing_out = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "balance_cny": round(micro_to_cny(rem_micro), 4),
+                "prompt_tokens": int(usage_summary.get("prompt_tokens") or 0),
+                "completion_tokens": int(usage_summary.get("completion_tokens") or 0),
+                "quota": quota_info,
+            }
+        else:
+            cost_micro, quota_info = budget.settle(db, mode="craft_blueprint", usage_summary=usage_summary, status="ok")
+            billing_out = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "prompt_tokens": int(usage_summary.get("prompt_tokens") or 0),
+                "completion_tokens": int(usage_summary.get("completion_tokens") or 0),
+                "quota": quota_info,
+            }
     except Exception as exc:
         db.rollback()
         budget.abort("craft_blueprint", request_id)
@@ -863,7 +918,7 @@ def craft_ai_blueprint(
             raise
         raise HTTPException(status_code=500, detail=f"生成做装蓝图失败：{exc}") from exc
     finally:
-        concurrency_guard.release(user.id)
+        guard.release(guard_key)
 
     return {
         "ok": True,
@@ -873,20 +928,15 @@ def craft_ai_blueprint(
         "parsed_item": parsed_item,
         "tool_trace": res.get("tool_trace") or [],
         "elapsed_sec": elapsed,
-        "billing": {
-            "model_name": mask_public_model_label(model_cfg.display_name),
-            "cost_cny": round(micro_to_cny(cost_micro), 6),
-            "balance_cny": round(micro_to_cny(rem_micro), 4),
-            "prompt_tokens": int(usage_summary.get("prompt_tokens") or 0),
-            "completion_tokens": int(usage_summary.get("completion_tokens") or 0),
-        },
+        "billing": billing_out,
     }
 
 
 @router.post("/ai_blueprint/stream")
 async def craft_ai_blueprint_stream(
     req: CraftBlueprintReq,
-    user: User = Depends(get_current_user),
+    request: Request,
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     """SSE 流式 AI 分步做装蓝图：实时推送本地权重快照、工具进度、正文流与最终可执行步骤卡片。"""
@@ -901,12 +951,17 @@ async def craft_ai_blueprint_stream(
         if not ok_scope:
             raise HTTPException(status_code=400, detail=refusal)
 
-    ok_bal, bal_micro = precheck_user_balance(db, user.id)
-    if not ok_bal:
-        raise HTTPException(
-            status_code=402,
-            detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
-        )
+    guest_ip = get_client_ip(request)
+    guard = concurrency_guard if user is not None else guest_concurrency_guard
+    guard_key = user.id if user is not None else f"guest:{guest_ip}"
+
+    if user is not None:
+        ok_bal, bal_micro = precheck_user_balance(db, user.id)
+        if not ok_bal:
+            raise HTTPException(
+                status_code=402,
+                detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
+            )
 
     model_cfg = _resolve_active_model(db, req.model_slug)
     rs, custom_logic, unique_tags = req.preferences.unpack()
@@ -934,14 +989,17 @@ async def craft_ai_blueprint_stream(
         db=atlas,
     )
 
-    if not concurrency_guard.acquire(user.id):
+    if not guard.acquire(guard_key):
         raise HTTPException(status_code=429, detail="您当前有一条 AI 请求正在执行中，请稍候完成后再试")
 
     try:
-        budget = reserve(db, user.id, model_cfg)
-        db.commit()
+        if user is not None:
+            budget = reserve(db, user.id, model_cfg)
+            db.commit()
+        else:
+            budget = reserve_guest(db, guest_ip, model_cfg)
     except Exception:
-        concurrency_guard.release(user.id)
+        guard.release(guard_key)
         raise
     request_id = uuid.uuid4().hex
     model_id = model_cfg.id
@@ -950,7 +1008,8 @@ async def craft_ai_blueprint_stream(
     api_key = model_cfg.api_key
     model_name = model_cfg.model_name
     fast_model_name = model_cfg.fast_model_name or ""
-    user_id = user.id
+    user_id = user.id if user is not None else None
+    exec_uid = user.id if user is not None else guest_cancel_uid(guest_ip)
     cat_label = item_cat or "目标装备"
 
     loop = asyncio.get_running_loop()
@@ -964,7 +1023,7 @@ async def craft_ai_blueprint_stream(
             _emit("progress", {"text": f"[01] 已预计算「{cat_label}」本地前/后缀权重池、精华与亵渎骨头快照"})
             _emit("progress", {"text": f"[02] 正在连接 {model_display} 推演分步做装蓝图…"})
             res, usage_summary, elapsed = execute_agent_chat(
-                user_id=user_id,
+                user_id=exec_uid,
                 request_id=request_id,
                 user_messages=[{"role": "user", "content": prompt_text}],
                 base_url=base_url,
@@ -973,7 +1032,8 @@ async def craft_ai_blueprint_stream(
                 fast_model_name=fast_model_name,
                 mode="single",
                 concise=False,
-                runtime_settings=rs, collector=budget,
+                runtime_settings=rs,
+                collector=budget,
                 custom_logic=custom_logic,
                 unique_tags=unique_tags,
                 on_progress=lambda txt: _emit("progress", {"text": txt}),
@@ -983,16 +1043,20 @@ async def craft_ai_blueprint_stream(
             )
             if res.get("cancelled"):
                 with database_mod.SessionLocal() as sdb:
-                    m_obj = sdb.get(LLMModel, model_id)
-                    settle_chat_usage(
-                        sdb,
-                        user_id=user_id,
-                        conversation_id=f"blueprint-{request_id[:12]}",
-                        model_cfg=m_obj,
-                        mode="craft_blueprint",
-                        usage_summary=usage_summary, budget=budget,
-                        status="cancelled",
-                    )
+                    if user_id is not None:
+                        m_obj = sdb.get(LLMModel, model_id)
+                        settle_chat_usage(
+                            sdb,
+                            user_id=user_id,
+                            conversation_id=f"blueprint-{request_id[:12]}",
+                            model_cfg=m_obj,
+                            mode="craft_blueprint",
+                            usage_summary=usage_summary,
+                            budget=budget,
+                            status="cancelled",
+                        )
+                    else:
+                        budget.settle(sdb, mode="craft_blueprint", usage_summary=usage_summary, status="cancelled")
                 _emit("error", {"error": "已中止生成做装蓝图"})
                 return
 
@@ -1009,16 +1073,38 @@ async def craft_ai_blueprint_stream(
             if budget.summary()["calls_count"]:
                 usage_summary = budget.summary()
             with database_mod.SessionLocal() as sdb:
-                m_obj = sdb.get(LLMModel, model_id)
-                cost_micro, rem_micro = settle_chat_usage(
-                    sdb,
-                    user_id=user_id,
-                    conversation_id=f"blueprint-{request_id[:12]}",
-                    model_cfg=m_obj,
-                    mode="craft_blueprint",
-                    usage_summary=usage_summary, budget=budget,
-                    status="ok",
-                )
+                if user_id is not None:
+                    m_obj = sdb.get(LLMModel, model_id)
+                    cost_micro, rem_micro = settle_chat_usage(
+                        sdb,
+                        user_id=user_id,
+                        conversation_id=f"blueprint-{request_id[:12]}",
+                        model_cfg=m_obj,
+                        mode="craft_blueprint",
+                        usage_summary=usage_summary,
+                        budget=budget,
+                        status="ok",
+                    )
+                    quota_info = get_user_daily_quota(sdb, user_id)
+                    billing_out = {
+                        "model_name": model_display,
+                        "cost_cny": round(micro_to_cny(cost_micro), 6),
+                        "balance_cny": round(micro_to_cny(rem_micro), 4),
+                        "prompt_tokens": int(usage_summary.get("prompt_tokens") or 0),
+                        "completion_tokens": int(usage_summary.get("completion_tokens") or 0),
+                        "quota": quota_info,
+                    }
+                else:
+                    cost_micro, quota_info = budget.settle(
+                        sdb, mode="craft_blueprint", usage_summary=usage_summary, status="ok"
+                    )
+                    billing_out = {
+                        "model_name": model_display,
+                        "cost_cny": round(micro_to_cny(cost_micro), 6),
+                        "prompt_tokens": int(usage_summary.get("prompt_tokens") or 0),
+                        "completion_tokens": int(usage_summary.get("completion_tokens") or 0),
+                        "quota": quota_info,
+                    }
             _emit("done", {
                 "ok": True,
                 "mode": mode,
@@ -1027,19 +1113,13 @@ async def craft_ai_blueprint_stream(
                 "parsed_item": parsed_item,
                 "tool_trace": res.get("tool_trace") or [],
                 "elapsed_sec": elapsed,
-                "billing": {
-                    "model_name": model_display,
-                    "cost_cny": round(micro_to_cny(cost_micro), 6),
-                    "balance_cny": round(micro_to_cny(rem_micro), 4),
-                    "prompt_tokens": int(usage_summary.get("prompt_tokens") or 0),
-                    "completion_tokens": int(usage_summary.get("completion_tokens") or 0),
-                },
+                "billing": billing_out,
             })
         except Exception as exc:
             budget.abort("craft_blueprint", request_id)
             _emit("error", {"error": f"生成做装蓝图失败：{exc}"})
         finally:
-            concurrency_guard.release(user_id)
+            guard.release(guard_key)
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
     threading.Thread(target=_worker, daemon=True).start()
@@ -1058,7 +1138,7 @@ async def craft_ai_blueprint_stream(
                 ev_name, payload = item_ev
                 yield f"event: {ev_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
         except asyncio.CancelledError:
-            mark_request_cancelled(user_id, request_id)
+            mark_request_cancelled(exec_uid, request_id)
             raise
 
     return StreamingResponse(

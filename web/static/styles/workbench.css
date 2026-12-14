@@ -2081,3 +2081,104 @@
     .bd-cards-grid { grid-template-columns: 1fr; }
     .bd-pob-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
+
+  /* ==================== 1.0 公测免费体验：次数标签 / 场景卡 / 数据依据 / 👍👎纠错 ==================== */
+  .guest-quota-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 99px; cursor: pointer;
+    font-size: 12px; font-weight: 600; font-family: var(--font-mono);
+    background: rgba(92, 199, 191, 0.14); color: #8CECE2;
+    border: 1px solid rgba(92, 199, 191, 0.38);
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+    white-space: nowrap;
+  }
+  .guest-quota-pill:hover { border-color: var(--gold-border); background: rgba(216, 168, 90, 0.16); color: var(--gold-strong); }
+  .guest-quota-pill.low { background: rgba(214, 69, 80, 0.14); color: #FFA8B0; border-color: rgba(214, 69, 80, 0.45); }
+
+  .beta-banner {
+    display: inline-flex; align-items: center; gap: 8px;
+    margin: 6px auto 16px; padding: 7px 14px; border-radius: 99px;
+    background: linear-gradient(90deg, rgba(92, 199, 191, 0.11), rgba(216, 168, 90, 0.11));
+    border: 1px solid rgba(216, 168, 90, 0.34);
+    font-size: 12px; color: var(--text-soft); line-height: 1.5; max-width: 740px;
+  }
+  .beta-banner strong { color: var(--gold-strong); }
+  .beta-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+    background: #5EEAD4; box-shadow: 0 0 8px rgba(94, 234, 212, 0.8);
+  }
+
+  .scenario-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+    max-width: 760px; margin: 0 auto 14px; text-align: left;
+  }
+  .scenario-card {
+    display: flex; flex-direction: column; gap: 4px;
+    padding: 12px 14px; border-radius: 10px; cursor: pointer;
+    background: linear-gradient(180deg, rgba(28, 24, 34, 0.92), rgba(18, 15, 22, 0.96));
+    border: 1px solid rgba(216, 168, 90, 0.28); color: var(--text); text-align: left;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .scenario-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--gold);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42), 0 0 18px rgba(216, 168, 90, 0.12);
+  }
+  .sc-title { font-size: 13.5px; font-weight: 700; color: var(--gold-strong); }
+  .sc-desc { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .examples-label {
+    font-size: 11.5px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.04em;
+    margin: 4px auto 8px; max-width: 760px; text-align: left;
+  }
+
+  .verify-badges {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;
+  }
+  .verify-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
+    background: rgba(92, 199, 191, 0.11); color: #8CECE2;
+    border: 1px solid rgba(92, 199, 191, 0.30);
+  }
+  .verify-badge.gold {
+    background: rgba(216, 168, 90, 0.12); color: var(--gold-strong);
+    border-color: rgba(216, 168, 90, 0.34);
+  }
+
+  .fb-bar {
+    display: inline-flex; align-items: center; gap: 6px; margin-left: 8px;
+  }
+  .fb-btn {
+    padding: 2px 9px; border-radius: 99px; font-size: 11.5px; cursor: pointer;
+    background: rgba(255, 255, 255, 0.04); color: var(--muted);
+    border: 1px solid var(--border); transition: all 0.15s ease;
+  }
+  .fb-btn:hover { color: var(--text); border-color: var(--gold-border); }
+  .fb-btn.active-up { background: rgba(74, 222, 128, 0.16); color: #86EFAC; border-color: rgba(74, 222, 128, 0.48); }
+  .fb-btn.active-down { background: rgba(248, 113, 113, 0.16); color: #FCA5A5; border-color: rgba(248, 113, 113, 0.48); }
+
+  .fb-drawer {
+    margin-top: 8px; padding: 10px 12px; border-radius: 8px;
+    background: rgba(16, 14, 20, 0.94); border: 1px solid rgba(248, 113, 113, 0.36);
+    display: flex; flex-direction: column; gap: 8px; max-width: 620px;
+  }
+  .fb-cat-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fb-cat-chip {
+    padding: 3px 10px; border-radius: 99px; font-size: 11.5px; cursor: pointer;
+    background: rgba(255, 255, 255, 0.04); color: var(--muted); border: 1px solid var(--border);
+  }
+  .fb-cat-chip.selected {
+    background: rgba(248, 113, 113, 0.18); color: #FECACA; border-color: rgba(248, 113, 113, 0.55);
+  }
+  .fb-note-row { display: flex; gap: 8px; align-items: center; }
+  .fb-note-row input { flex: 1; font-size: 12px; padding: 6px 10px; }
+  .guest-upgrade-card {
+    margin-top: 8px; padding: 12px 14px; border-radius: 10px;
+    background: linear-gradient(90deg, rgba(216, 168, 90, 0.12), rgba(92, 199, 191, 0.08));
+    border: 1px solid rgba(216, 168, 90, 0.44);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    font-size: 13px; color: var(--text);
+  }
+  @media (max-width: 760px) {
+    .scenario-grid { grid-template-columns: 1fr; }
+  }

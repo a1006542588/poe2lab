@@ -91,13 +91,16 @@ class Settings:
     email_code_ip_daily_limit: int = _env_int("EMAIL_CODE_IP_DAILY_LIMIT", 20)
     email_code_addr_daily_limit: int = _env_int("EMAIL_CODE_ADDR_DAILY_LIMIT", 8)
 
-    # 额度与风控（人民币元）
+    # 额度与风控（公测免费按次模式 + 人民币后台安全天花板）
+    free_beta_mode: bool = _env_bool("FREE_BETA_MODE", True)
+    daily_free_ai_calls: int = _env_int("DAILY_FREE_AI_CALLS", 20)
+    guest_daily_free_ai_calls: int = _env_int("GUEST_DAILY_FREE_AI_CALLS", 3)
     new_user_quota_cny: float = _env_float("NEW_USER_QUOTA_CNY", 5.0)
     min_balance_to_chat_cny: float = _env_float("MIN_BALANCE_TO_CHAT_CNY", 0.01)
     max_concurrent_chats_per_user: int = _env_int("MAX_CONCURRENT_CHATS_PER_USER", 1)
     ai_request_cny: float = _env_float("AI_REQUEST_CNY", 2.0)
-    ai_user_daily_cny: float = _env_float("AI_USER_DAILY_CNY", 10.0)
-    ai_site_daily_cny: float = _env_float("AI_SITE_DAILY_CNY", 100.0)
+    ai_user_daily_cny: float = _env_float("AI_USER_DAILY_CNY", 15.0)
+    ai_site_daily_cny: float = _env_float("AI_SITE_DAILY_CNY", 150.0)
 
     # 初始管理员（首次启动自动创建）
     admin_username: str = os.environ.get("ADMIN_USERNAME", "admin")

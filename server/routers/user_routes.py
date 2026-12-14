@@ -3,13 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from engine.agent import CUSTOM_LOGIC_PATH, DEFAULT_RUNTIME_SETTINGS, sanitize_runtime_settings
-from server.auth import get_current_user
+from server.ai_budget import get_user_daily_quota
+from server.auth import get_client_ip, get_current_user, get_optional_user
 from server.billing import micro_to_cny, redeem_code_for_user
 from server.chat_service import get_user_clamp_ranges
 from server.database import get_db
@@ -18,7 +19,7 @@ from server.model_display import (
     mask_public_model_note,
     mask_public_model_slug,
 )
-from server.models import Conversation, Message, UsageLog, User, UserPreference, WalletLedger
+from server.models import AiFeedback, Conversation, Message, UsageLog, User, UserPreference, WalletLedger
 
 router = APIRouter(tags=["user"])
 
@@ -135,6 +136,7 @@ def get_wallet(user: User = Depends(get_current_user), db: Session = Depends(get
         )
     ).all())
     return {
+        "quota": get_user_daily_quota(db, user.id),
         "balance_micro_cny": user.balance_micro_cny,
         "balance_cny": micro_to_cny(user.balance_micro_cny),
         "total_spent_micro_cny": user.total_spent_micro_cny,
@@ -186,4 +188,56 @@ def redeem_credit_code(
         "added_cny": micro_to_cny(added_micro),
         "balance_cny": micro_to_cny(balance_micro),
         "balance_micro_cny": balance_micro,
+    }
+
+
+class AiFeedbackReq(BaseModel):
+    scene: str = Field(default="chat", max_length=24)  # chat | craft | diagnose
+    rating: str = Field(..., max_length=8)  # up | down
+    category: str = Field(default="", max_length=32)
+    comment: str = Field(default="", max_length=500)
+    question: str = Field(default="", max_length=4000)
+    answer: str = Field(default="", max_length=8000)
+    tool_trace: list[dict] = Field(default_factory=list)
+    model_slug: str = Field(default="", max_length=64)
+
+
+@router.post("/api/ai/feedback")
+def submit_ai_feedback(
+    req: AiFeedbackReq,
+    request: Request,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """提交 AI 回复点赞 / 纠错反馈，写入站长错题本持续优化 1.0 知识库。"""
+    rating = (req.rating or "").strip().lower()
+    if rating not in ("up", "down"):
+        raise HTTPException(status_code=400, detail="评分参数必须是 up 或 down")
+    scene = req.scene if req.scene in ("chat", "craft", "diagnose") else "chat"
+    trace_str = "[]"
+    try:
+        trace_str = json.dumps(req.tool_trace[:20], ensure_ascii=False)[:8000]
+    except Exception:
+        trace_str = "[]"
+    row = AiFeedback(
+        user_id=user.id if user else None,
+        username=user.username if user else "游客",
+        client_ip=get_client_ip(request),
+        scene=scene,
+        rating=rating,
+        category=(req.category or "").strip()[:32],
+        comment=(req.comment or "").strip()[:500],
+        question=(req.question or "").strip()[:4000],
+        answer=(req.answer or "").strip()[:8000],
+        tool_trace_json=trace_str,
+        model_slug=(req.model_slug or "").strip()[:64],
+        status="resolved" if rating == "up" else "open",
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {
+        "ok": True,
+        "id": row.id,
+        "message": "感谢反馈！已记入 1.0 公测错题本，作者会尽快核对修正。" if rating == "down" else "感谢点赞支持！",
     }
