@@ -106,10 +106,19 @@
       if (shell) shell.className = "hud-shell";
       if (foot) foot.hidden = true;
       body.innerHTML = `
-        <div class="trade-msg warn" style="margin-top:8px">
-          <div style="font-weight:700;margin-bottom:4px">未完成查价</div>
-          <div>${esc(res?.error || "未捕获到 PoE2 装备，请将鼠标悬停在游戏装备上按 Ctrl+D")}</div>
-          ${res?.uipi_blocked ? `<div style="margin-top:8px"><button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.relaunchAdmin()">一键以管理员重启</button></div>` : ""}
+        <div class="trade-msg warn" style="margin-top:6px">
+          <div style="font-weight:700;margin-bottom:5px;font-size:13px">未能自动复制装备文本</div>
+          <div style="margin-bottom:8px;color:var(--text)">
+            <strong style="color:var(--gold-bright)">⚡ 腾讯国服（ACE 反作弊）免拦截必成法：</strong><br/>
+            无需改设置，直接在游戏里把鼠标悬停装备按原生 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+C</strong>（或 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+Alt+C</strong> 带完整 T 阶），本透明查价窗会自动在鼠标旁秒弹！
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
+            原因：国服 WeGame 客户端自带 ACE 反作弊驱动，即便以管理员运行，系统仍可能拦截 Ctrl+D 模拟按键；原生 Ctrl+C 为真实物理按键，100% 畅通且零封号风险。
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.checkClipboardNow()">读取剪贴板立即查价</button>
+            ${res?.uipi_blocked ? `<button type="button" class="hud-btn" onclick="PoE2PopupHUD.relaunchAdmin()">以管理员重启</button>` : ""}
+          </div>
         </div>`;
       return;
     }
@@ -384,6 +393,12 @@
     if (STATE.portalUrl) apiCall("open_url", STATE.portalUrl);
   }
 
+  async function checkClipboardNow() {
+    onPopupLoading({ mode: "price", auto_hide: STATE.autoHide });
+    const res = await apiCall("price_check_clipboard");
+    if (res) onPopupResult(res);
+  }
+
   function relaunchAdmin() {
     apiCall("relaunch_as_admin");
   }
@@ -421,6 +436,7 @@
     expandToMain,
     openSettings,
     openPortal,
+    checkClipboardNow,
     relaunchAdmin,
   };
 

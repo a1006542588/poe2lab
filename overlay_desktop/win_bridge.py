@@ -279,6 +279,16 @@ user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, 
 user32.SetLayeredWindowAttributes.restype = wintypes.BOOL
 user32.GetSystemMetrics.argtypes = [ctypes.c_int]
 user32.GetSystemMetrics.restype = ctypes.c_int
+user32.GetClipboardSequenceNumber.argtypes = []
+user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
+user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t]
+user32.keybd_event.restype = None
+
+# 内部剪贴板写入抑制与原生 Ctrl+C 极速通道状态（避免腾讯 ACE/TP 拦截模拟按键！）
+_CLIP_LOCK = threading.Lock()
+_SUPPRESS_CLIP_UNTIL: float = 0.0
+_LAST_INTERNAL_CLIP: str = ""
+_PRECAPTURED_ITEM_TEXT: str = ""
 
 
 def parse_hotkey_combo(combo: str) -> tuple[int, int, str] | None:
@@ -431,10 +441,8 @@ def is_poe2_window(hwnd: int) -> bool:
             if "(511)" in proc_path or "\\流放之路\\" in proc_path:
                 return False
             return True
-        # 已成功读取到进程名但不是 PoE2 可执行文件（例如浏览器/编辑器/聊天软件），绝不误判！
-        return False
 
-    # 仅当目标进程因管理员权限隔离无法读取进程名时，回退使用精确标题特征判断
+    # 兼容腾讯 WeGame 等非标准可执行文件名（如 client_x64.exe）但标题明确为《流放之路：降临》的窗口
     return any(h in low for h in POE2_WINDOW_HINTS)
 
 
@@ -668,8 +676,24 @@ def get_clipboard_text() -> str:
     return ""
 
 
+def _is_own_overlay_title(title: str) -> bool:
+    low = (title or "").lower()
+    return "流放实验室" in low or "poe2 lab" in low
+
+
+def suppress_clipboard_watcher(seconds: float = 1.2) -> None:
+    global _SUPPRESS_CLIP_UNTIL
+    with _CLIP_LOCK:
+        _SUPPRESS_CLIP_UNTIL = max(_SUPPRESS_CLIP_UNTIL, time.monotonic() + max(0.2, seconds))
+
+
 def set_clipboard_text(text: str) -> bool:
-    data = (text or "").encode("utf-16-le") + b"\x00\x00"
+    global _LAST_INTERNAL_CLIP
+    val = text or ""
+    with _CLIP_LOCK:
+        _LAST_INTERNAL_CLIP = val
+    suppress_clipboard_watcher(1.1)
+    data = val.encode("utf-16-le") + b"\x00\x00"
     for _ in range(6):
         if user32.OpenClipboard(0):
             try:
@@ -742,34 +766,120 @@ def _tap_key(vk: int) -> None:
     _send_single_key(vk, True)
 
 
+def _send_chord_keybd_event(mod_vk: int, key_vk: int) -> None:
+    """Win32 传统 keybd_event 兜底通道（部分客户端钩子与 SendInput 行为不同）。"""
+    mod_scan = user32.MapVirtualKeyW(mod_vk, MAPVK_VK_TO_VSC) & 0xFF
+    key_scan = user32.MapVirtualKeyW(key_vk, MAPVK_VK_TO_VSC) & 0xFF
+    user32.keybd_event(mod_vk, mod_scan, 0, 0)
+    time.sleep(0.03)
+    user32.keybd_event(key_vk, key_scan, 0, 0)
+    time.sleep(0.038)
+    user32.keybd_event(key_vk, key_scan, KEYEVENTF_KEYUP, 0)
+    time.sleep(0.025)
+    user32.keybd_event(mod_vk, mod_scan, KEYEVENTF_KEYUP, 0)
+
+
+def _send_triple_chord(mod1_vk: int, mod2_vk: int, key_vk: int) -> None:
+    """发送三键组合（例如 PoE2 原生高级复制 Ctrl+Alt+C，一次连同 T 阶一起捕获）。"""
+    _send_single_key(mod1_vk, False)
+    time.sleep(0.025)
+    _send_single_key(mod2_vk, False)
+    time.sleep(0.025)
+    _send_single_key(key_vk, False)
+    time.sleep(0.038)
+    _send_single_key(key_vk, True)
+    time.sleep(0.022)
+    _send_single_key(mod2_vk, True)
+    time.sleep(0.022)
+    _send_single_key(mod1_vk, True)
+
+
+def _poll_clipboard_change(marker: str, tries: int = 8, interval: float = 0.035) -> str:
+    for _ in range(tries):
+        time.sleep(interval)
+        cur = get_clipboard_text()
+        if cur and cur != marker:
+            return cur
+    return ""
+
+
 def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]:
-    """触发带硬件扫描码与帧级时序的原生 Ctrl+C 捕获鼠标悬停的 PoE2 装备文本（零内存读取）。"""
+    """捕获鼠标悬停的 PoE2 装备文本（零内存读取）。
+
+    - trigger_vk == -1：来自原生 Ctrl+C / Ctrl+Alt+C 剪贴板极速监听（0 模拟按键，100% 免疫腾讯 ACE 反作弊拦截！）
+    - trigger_vk >= 0：来自 Ctrl+D / Alt+E 热键，依次尝试：
+        1) 保留物理 Ctrl 按住状态直接轻点 C（不破坏玩家手按的 Ctrl 状态）
+        2) 发送完整硬件扫描码 Ctrl+Alt+C（连带 PoE2 T 阶）
+        3) 传统 keybd_event(Ctrl+C) 兜底
+    """
+    global _PRECAPTURED_ITEM_TEXT
     diag: dict[str, Any] = {"uipi_blocked": False, "source": ""}
+
+    # 极速通道：玩家在游戏内直接按原生 Ctrl+C / Ctrl+Alt+C 触发，不碰剪贴板、不发模拟按键！
+    if trigger_vk == -1:
+        with _CLIP_LOCK:
+            txt = _PRECAPTURED_ITEM_TEXT
+            _PRECAPTURED_ITEM_TEXT = ""
+        if not txt:
+            txt = get_clipboard_text()
+        if txt and looks_like_poe2_item(txt):
+            diag["source"] = "native_ctrl_c"
+            return txt, diag
+        return "", diag
+
+    # 若当前焦点落在我们自己的悬浮窗/主窗口上，先切回 PoE2 游戏窗口再复制，防止把 Ctrl+C 发给自己！
+    fg_hwnd, fg_title = get_foreground_window_info()
+    if _is_own_overlay_title(fg_title):
+        poe_hwnd = find_poe2_window()
+        if poe_hwnd:
+            focus_window(poe_hwnd)
+            time.sleep(0.08)
+
+    suppress_clipboard_watcher(2.0)
     marker = "__POE2LAB_CAPTURE_SENTINEL__"
     prev_clip = get_clipboard_text()
     set_clipboard_text(marker)
+    suppress_clipboard_watcher(2.0)
 
-    # 等待玩家松开触发键（如 D / E）与 Alt，避免合成 Ctrl+C 时叠加 Alt 或 D 失效
+    # 等待触发字母键（如 D/E）与 Alt 松开
     wait_list = [VK_LMENU, VK_RMENU, VK_MENU]
     if trigger_vk:
         wait_list.append(trigger_vk)
-    _wait_trigger_keys_released(wait_list, max_wait=0.22)
-    _release_modifiers()
+    _wait_trigger_keys_released(wait_list, max_wait=0.20)
+
+    # 仅释放 Alt/Shift，如果玩家手指仍按着 Ctrl（Ctrl+D 场景），顺势直接发 C，避免发假 Ctrl UP 搞乱输入态！
+    for vk in (VK_LMENU, VK_RMENU, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_SHIFT):
+        if _is_vk_down(vk):
+            _send_single_key(vk, True)
+    time.sleep(0.025)
 
     captured = ""
-    # 最多尝试 2 轮（第 1 轮失败时间隔 60ms 补发一次，对抗高负载掉帧）
-    for attempt in range(2):
+    # 第 1 轮：若物理 Ctrl 已按下则直接点 C（否则发完整 Ctrl+C）
+    if _is_vk_down(VK_LCONTROL) or _is_vk_down(VK_RCONTROL) or _is_vk_down(VK_CONTROL):
+        _tap_key(VK_C)
+    else:
         _send_chord(VK_LCONTROL, VK_C)
-        for _ in range(10):
-            time.sleep(0.035)
-            cur = get_clipboard_text()
-            if cur and cur != marker:
-                captured = cur
-                diag["source"] = f"captured_attempt_{attempt + 1}"
-                break
+    captured = _poll_clipboard_change(marker, tries=8, interval=0.035)
+    if captured:
+        diag["source"] = "captured_stage1_ctrl_c"
+
+    # 第 2 轮：彻底释放所有修饰键，发 PoE2 原生高级复制 Ctrl+Alt+C
+    if not captured:
+        _release_modifiers()
+        time.sleep(0.035)
+        _send_triple_chord(VK_LCONTROL, VK_LMENU, VK_C)
+        captured = _poll_clipboard_change(marker, tries=8, interval=0.035)
         if captured:
-            break
-        time.sleep(0.05)
+            diag["source"] = "captured_stage2_ctrl_alt_c"
+
+    # 第 3 轮：Win32 keybd_event 兜底通道
+    if not captured:
+        _release_modifiers()
+        time.sleep(0.035)
+        _send_chord_keybd_event(VK_CONTROL, VK_C)
+        captured = _poll_clipboard_change(marker, tries=7, interval=0.035)
+        if captured:
+            diag["source"] = "captured_stage3_keybd_event"
 
     if not captured:
         uipi = check_uipi_status()
@@ -868,6 +978,7 @@ class HotkeyManager:
         if isinstance(hotkey_map, dict):
             self._hotkey_map.update(hotkey_map)
         self._thread: threading.Thread | None = None
+        self._clip_thread: threading.Thread | None = None
         self._thread_id: int = 0
         self._running = False
         self._enabled = True
@@ -883,8 +994,61 @@ class HotkeyManager:
         self._ready_evt.clear()
         self._thread = threading.Thread(target=self._loop, name="PoE2LabHotkeys", daemon=True)
         self._thread.start()
+        self._clip_thread = threading.Thread(target=self._clip_watch_loop, name="PoE2LabClipWatch", daemon=True)
+        self._clip_thread.start()
         # 等待 Win32 线程完成首次 RegisterHotKey，确保前端首屏拿到的注册状态 100% 准确
         self._ready_evt.wait(timeout=2.5)
+
+    def _clip_watch_loop(self) -> None:
+        """零锁轻量化原生 Ctrl+C / Ctrl+Alt+C 剪贴板监听（100% 绕过腾讯 ACE/TP 反作弊对模拟按键的拦截）。"""
+        global _PRECAPTURED_ITEM_TEXT
+        last_seq = int(user32.GetClipboardSequenceNumber() or 0)
+        last_trig_txt = ""
+        last_trig_ts = 0.0
+        while self._running:
+            time.sleep(0.07)
+            try:
+                seq = int(user32.GetClipboardSequenceNumber() or 0)
+                if seq == last_seq:
+                    continue
+                last_seq = seq
+                if not self._enabled:
+                    continue
+                with _CLIP_LOCK:
+                    if time.monotonic() < _SUPPRESS_CLIP_UNTIL:
+                        continue
+                    internal_clip = _LAST_INTERNAL_CLIP
+                fg_hwnd, fg_title = get_foreground_window_info()
+                if _is_own_overlay_title(fg_title):
+                    continue
+                # 给游戏 35ms 完成 Unicode 剪贴板写入
+                time.sleep(0.035)
+                txt = get_clipboard_text()
+                if not txt or txt == "__POE2LAB_CAPTURE_SENTINEL__" or txt == internal_clip:
+                    continue
+                if not looks_like_poe2_item(txt):
+                    continue
+                now = time.monotonic()
+                if txt == last_trig_txt and (now - last_trig_ts) < 1.1:
+                    continue
+                last_trig_txt = txt
+                last_trig_ts = now
+                with _CLIP_LOCK:
+                    _PRECAPTURED_ITEM_TEXT = txt
+                self.last_event = {
+                    "hk_id": HK_PRICE_CHECK,
+                    "key": "native_ctrl_c",
+                    "fg_title": fg_title[:60],
+                    "is_poe2_fg": is_poe2_window(fg_hwnd),
+                    "at": time.strftime("%H:%M:%S"),
+                }
+                threading.Thread(
+                    target=self._dispatch_safe,
+                    args=(HK_PRICE_CHECK, fg_hwnd, -1),
+                    daemon=True,
+                ).start()
+            except Exception:
+                pass
 
     def set_enabled(self, enabled: bool) -> None:
         self._enabled = bool(enabled)
