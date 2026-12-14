@@ -1446,3 +1446,379 @@ def extract_blueprint_json(raw_reply: str, category: str = "") -> dict[str, Any]
         "steps": clean_steps,
         "parsed_ok": bool(clean_steps),
     }
+
+
+# ---------------------------------------------------------------------------
+# Module 2: 蒙特卡洛做装期望成本计算器 (exilecrafter / POE2_HTC / Omen EV 思路)
+# ---------------------------------------------------------------------------
+MC_STRATEGIES: dict[str, dict[str, Any]] = {
+    "alt_aug_regal": {
+        "name": "强效蜕变 + 增幅蓝底找核心词",
+        "desc": "白底上强效蜕变（物等下限 ≥55）+ 强效增幅，未中则换新白底重来（最稳开荒/锁词起手）",
+        "min_lvl": 55,
+        "sources": {"基础"},
+    },
+    "exalt_slam": {
+        "name": "强效崇高石直拍当前胚子",
+        "desc": "在仿真台当前已占词缀基础上直接用强效崇高石（物等 ≥35）拍出目标词缀",
+        "min_lvl": 35,
+        "sources": {"基础"},
+    },
+    "chaos_whittling": {
+        "name": "混沌石 + 消减预兆定向循环",
+        "desc": "1.0 毕业装主力洗法：每轮消耗 1 消减预兆 + 1 混沌石移除最低物等废词并重抽直到命中",
+        "min_lvl": 0,
+        "sources": {"基础"},
+    },
+    "fracture_1in4": {
+        "name": "4 词缀胚子砸破裂宝珠锁目标词 (1/4)",
+        "desc": "严格按 PoE2 1.0 规则（至少 4 条非渎灵词缀，1/4 概率锁定目标词），结合胚子成本算欧/中/非造价",
+        "min_lvl": 0,
+        "sources": {"基础"},
+    },
+    "abyss_desecrate_light": {
+        "name": "远古颚骨 + 光明预兆循环洗渎灵 (3选1)",
+        "desc": "使用深渊远古骨头（3 选 1 渎灵池，物等 ≥40），未中则用光明预兆 + 剥离石无损洗掉渎灵词缀重抽",
+        "min_lvl": 40,
+        "sources": {"亵渎"},
+    },
+    "essence_plus_slam": {
+        "name": "强效精华定 1 词 + 崇高拍第 2 词",
+        "desc": "先用强效精华保底锁定主词缀，再在剩余池用强效崇高石拍目标副词缀",
+        "min_lvl": 35,
+        "sources": {"基础"},
+    },
+}
+
+
+def _lookup_live_craft_prices(db: ModDatabase) -> tuple[float, dict[str, float]]:
+    """读取 poe.ninja 1.0 实时通货/预兆/骨头/精华单价（统一折算为崇高石 E）。"""
+    div_to_ex = 120.0
+    prices: dict[str, float] = {
+        "exalted": 1.0,
+        "greater_exalted": 3.5,
+        "chaos": 2.0,
+        "transmute_greater": 0.6,
+        "augment_greater": 0.6,
+        "regal": 1.0,
+        "annul": 12.0,
+        "fracturing": 240.0,
+        "omen_whittling": 180.0,
+        "omen_light": 45.0,
+        "ancient_bone": 25.0,
+        "greater_essence": 18.0,
+    }
+    try:
+        from server.poe_ninja import load_poe_ninja_cache
+        snap = load_poe_ninja_cache(db, auto_refresh=False) or {}
+        rt = snap.get("rates") or {}
+        if rt.get("divine_to_exalted"):
+            div_to_ex = max(10.0, float(rt["divine_to_exalted"]))
+        if rt.get("divine_to_chaos") and float(rt["divine_to_chaos"]) > 0:
+            prices["chaos"] = round(div_to_ex / float(rt["divine_to_chaos"]), 2)
+        items = snap.get("items") or []
+        matchers = {
+            "greater_exalted": ("greater exalted", "强效崇高"),
+            "transmute_greater": ("greater orb of transmutation", "强效蜕变"),
+            "augment_greater": ("greater orb of augmentation", "强效增幅"),
+            "regal": ("regal orb", "富豪石"),
+            "annul": ("orb of annulment", "剥离石"),
+            "fracturing": ("fracturing orb", "破裂宝珠"),
+            "omen_whittling": ("omen of whittling", "消减预兆"),
+            "omen_light": ("omen of light", "光明预兆"),
+            "ancient_bone": ("ancient jawbone", "远古颚骨"),
+            "greater_essence": ("greater essence", "强效精华"),
+        }
+        for key, kws in matchers.items():
+            for it in items:
+                hay = f"{it.get('name_en', '')} {it.get('name_cn', '')}".lower()
+                if any(k in hay for k in kws):
+                    ex_v = float(it.get("exalted") or 0)
+                    if ex_v > 0:
+                        prices[key] = round(ex_v, 2)
+                        break
+    except Exception:
+        pass
+    return div_to_ex, prices
+
+
+def _tier_rank_in_family(pool: list[dict]) -> dict[int, tuple[int, int]]:
+    """按 (前后缀 + 词缀数值骨架) 计算池内每条词缀的真实 T 级（1 阶最高），避免火/冰/电共用 mod_family 时误排 T 级。"""
+    by_skel: dict[str, list[dict]] = {}
+    for m in pool:
+        txt = str(m.get("text") or m.get("name") or "")
+        skel = re.sub(r"\(\s*\d+(?:\.\d+)?\s*[—\-–~]\s*\d+(?:\.\d+)?\s*\)|\d+(?:\.\d+)?", "#", txt)
+        skel = re.sub(r"\s+", " ", skel).strip()
+        key = f"{m.get('affix_type')}:{skel}"
+        by_skel.setdefault(key, []).append(m)
+    out: dict[int, tuple[int, int]] = {}
+    for group in by_skel.values():
+        ordered = sorted(group, key=lambda x: (-int(x.get("level") or 0), -float(x.get("weight") or 0)))
+        tot = len(ordered)
+        for idx, m in enumerate(ordered, start=1):
+            out[id(m)] = (idx, tot)
+    return out
+
+
+def run_monte_carlo_craft(
+    db: ModDatabase,
+    *,
+    category: str,
+    item_level: int = 82,
+    current_item: dict | None = None,
+    target_keywords: list[str] | None = None,
+    affix_filter: str = "",
+    max_tier: int = 2,
+    strategy: str = "chaos_whittling",
+    base_cost_ex: float = 5.0,
+    trials: int = 2000,
+) -> dict[str, Any]:
+    """基于 PoE2 1.0 真实词缀权重池与实时物价，运行 N 次蒙特卡洛模拟，返回 P10/P50/P90 造价与通货消耗清单。"""
+    import math
+
+    strat_key = strategy if strategy in MC_STRATEGIES else "chaos_whittling"
+    strat = MC_STRATEGIES[strat_key]
+    trials_n = max(200, min(5000, int(trials or 2000)))
+    ilvl = max(1, min(100, int(item_level or 82)))
+    base_ex = max(0.0, float(base_cost_ex or 0.0))
+    max_t = max(0, min(10, int(max_tier or 0)))  # 0 表示任意 T 级
+
+    div_to_ex, prices = _lookup_live_craft_prices(db)
+
+    # 构造模拟底材快照（alt_aug_regal 从白底开始，其余沿用当前胚子已占家族）
+    if strat_key == "alt_aug_regal" or not isinstance(current_item, dict):
+        sim_base = {
+            "category": category,
+            "item_level": ilvl,
+            "rarity": "rare",
+            "prefixes": [],
+            "suffixes": [],
+        }
+    else:
+        sim_base = {
+            "category": current_item.get("category") or category,
+            "item_level": int(current_item.get("item_level") or ilvl),
+            "rarity": "rare",
+            "prefixes": list(current_item.get("prefixes") or [])[:2],
+            "suffixes": list(current_item.get("suffixes") or [])[:2],
+        }
+
+    # 如果当前某侧满 3 词，为混沌/消减或直拍留出 1 个评估槽位
+    if len(sim_base["prefixes"]) >= 3:
+        sim_base["prefixes"] = sim_base["prefixes"][:2]
+    if len(sim_base["suffixes"]) >= 3:
+        sim_base["suffixes"] = sim_base["suffixes"][:2]
+
+    af = affix_filter if affix_filter in ("前缀", "后缀") else None
+    pool = query_available_pool(
+        db,
+        sim_base,
+        affix_filter=af,
+        sources=strat["sources"],
+        min_mod_lvl=strat["min_lvl"],
+    )
+    if not pool:
+        return {"ok": False, "error": f"当前部位「{category}」(物等 {ilvl}) 在策略「{strat['name']}」下没有可选词缀池，请调高物等或更换部位。"}
+
+    tier_map = _tier_rank_in_family(pool)
+    kws = [k.strip() for k in (target_keywords or []) if k and k.strip()]
+    if not kws and strat_key != "fracture_1in4":
+        return {"ok": False, "error": "请至少输入或选择 1 个目标词缀关键词（如：+4、闪电法术、移动速度、最大生命）。"}
+
+    # 1) 计算每条目标关键词在合法池内的精准权重与单次命中率
+    def _w(m: dict) -> float:
+        w = m.get("weight")
+        return float(w) if isinstance(w, (int, float)) and w > 0 else 100.0
+
+    total_weight = sum(_w(m) for m in pool)
+    target_details: list[dict[str, Any]] = []
+    matched_ids: set[int] = set()
+
+    if strat_key == "fracture_1in4":
+        p_hit = 0.25
+        target_details.append({
+            "keyword": kws[0] if kws else "指定目标词缀",
+            "matched_count": 1,
+            "best_tier": 1,
+            "hit_weight": 250,
+            "total_weight": 1000,
+            "single_roll_pct": 25.0,
+            "sample_text": "1.0 破裂宝珠规则：4 词缀胚子 1/4 等概率锁定目标词缀",
+        })
+    else:
+        for kw in kws[:3]:
+            tokens = [t.lower().replace("的", "") for t in re.split(r"[\s,，+]+", kw) if t]
+            hits = []
+            for m in pool:
+                hay = f"{m.get('text', '')} {m.get('name', '')}".lower().replace("的", "")
+                if all(t in hay for t in tokens):
+                    t_rank, t_tot = tier_map.get(id(m), (1, 1))
+                    if max_t == 0 or t_rank <= max_t:
+                        hits.append((m, t_rank, t_tot))
+            hit_w = sum(_w(x[0]) for x in hits)
+            for x in hits:
+                matched_ids.add(id(x[0]))
+            best_m = hits[0][0] if hits else None
+            target_details.append({
+                "keyword": kw,
+                "matched_count": len(hits),
+                "best_tier": min((x[1] for x in hits), default=0),
+                "hit_weight": round(hit_w, 1),
+                "total_weight": round(total_weight, 1),
+                "single_roll_pct": round((hit_w / total_weight) * 100.0, 3) if total_weight > 0 else 0.0,
+                "sample_text": best_m.get("text", "") if best_m else "当前物等/T级下未命中，请放宽 T 级或检查词缀名",
+            })
+
+        if any(td["matched_count"] == 0 for td in target_details):
+            missing = "、".join(td["keyword"] for td in target_details if td["matched_count"] == 0)
+            return {
+                "ok": False,
+                "error": f"关键词「{missing}」在 {category}（物等 {ilvl}，最高 T{max_t or '任意'}）池中未匹配到合法词缀，请放宽 T 级限制或换用常见词条名。",
+                "target_details": target_details,
+            }
+
+        # 精确单次尝试命中概率计算
+        if strat_key == "abyss_desecrate_light":
+            # 深渊骨头为 3 选 1 无放回抽样：1 - (1-p)^3 近似
+            p1 = sum(_w(m) for m in pool if id(m) in matched_ids) / total_weight
+            p_hit = min(0.999, 1.0 - (1.0 - p1) ** 3)
+        elif strat_key == "alt_aug_regal" and len(target_details) >= 2:
+            # 双目标同时命中：第 1 条在全池，第 2 条在剩余池
+            p_a = target_details[0]["hit_weight"] / total_weight
+            p_b = target_details[1]["hit_weight"] / max(1.0, total_weight - target_details[0]["hit_weight"])
+            p_hit = min(0.999, p_a * p_b * 2.0)  # 蜕变+增幅可任意顺序命中
+        elif strat_key == "alt_aug_regal":
+            # 单目标在蜕变 + 增幅 2 抽中任意 1 抽命中
+            p1 = target_details[0]["hit_weight"] / total_weight
+            p_hit = min(0.999, 1.0 - (1.0 - p1) ** 2)
+        else:
+            # 单步抽样（直拍 / 消减循环 / 精华后直拍）：取全部目标合集或独立乘积
+            if len(target_details) == 1:
+                p_hit = min(0.999, target_details[0]["hit_weight"] / total_weight)
+            else:
+                # 多目标同池联合概率
+                p_prod = 1.0
+                for td in target_details:
+                    p_prod *= max(1e-6, td["hit_weight"] / total_weight)
+                p_hit = min(0.999, p_prod)
+
+    p_hit = max(1e-5, min(0.999, p_hit))
+
+    # 2) 每轮通货消耗成本表（联动实时物价）
+    if strat_key == "alt_aug_regal":
+        step_items = [
+            ("底材/白底损耗", 1.0, base_ex),
+            ("强效蜕变石", 1.0, prices["transmute_greater"]),
+            ("强效增幅石", 1.0, prices["augment_greater"]),
+        ]
+    elif strat_key == "exalt_slam":
+        step_items = [
+            ("强效崇高石", 1.0, prices["greater_exalted"]),
+            ("底材/前置损耗", 1.0, base_ex),
+        ]
+    elif strat_key == "chaos_whittling":
+        step_items = [
+            ("消减预兆", 1.0, prices["omen_whittling"]),
+            ("混沌石", 1.0, prices["chaos"]),
+        ]
+    elif strat_key == "fracture_1in4":
+        step_items = [
+            ("破裂宝珠", 1.0, prices["fracturing"]),
+            ("4 词缀半成品底材", 1.0, max(base_ex, 5.0)),
+        ]
+    elif strat_key == "abyss_desecrate_light":
+        step_items = [
+            ("远古亵渎骨头", 1.0, prices["ancient_bone"]),
+            ("光明预兆（未中重置）", 0.9, prices["omen_light"]),
+            ("剥离石（配合光明预兆）", 0.9, prices["annul"]),
+        ]
+    else:  # essence_plus_slam
+        step_items = [
+            ("强效精华", 1.0, prices["greater_essence"]),
+            ("强效崇高石", 1.0, prices["greater_exalted"]),
+            ("底材损耗", 1.0, base_ex),
+        ]
+
+    cost_per_try_ex = sum(qty * unit_p for _, qty, unit_p in step_items)
+    # 一次性初始底材费（消减预兆/光明预兆循环不炸底材，仅计一次）
+    one_time_base_ex = base_ex if strat_key in ("chaos_whittling", "abyss_desecrate_light") else 0.0
+
+    # 3) 运行 N 次蒙特卡洛模拟（逆变换几何分布抽样，毫秒级跑完 2,000~5,000 轮）
+    rng = random.Random(int(ilvl * 131 + len(category) * 17 + round(p_hit * 1e6)))
+    log1mp = math.log(max(1e-12, 1.0 - p_hit))
+    sim_tries: list[int] = []
+    for _ in range(trials_n):
+        u = max(1e-12, 1.0 - rng.random())
+        k = int(math.floor(math.log(u) / log1mp)) + 1
+        sim_tries.append(min(k, 50000))
+    sim_tries.sort()
+
+    def _pct_idx(arr: list[int], q: float) -> int:
+        idx = min(len(arr) - 1, max(0, int(len(arr) * q)))
+        return arr[idx]
+
+    p10_t = _pct_idx(sim_tries, 0.10)
+    p50_t = _pct_idx(sim_tries, 0.50)
+    p90_t = _pct_idx(sim_tries, 0.90)
+    avg_t = round(sum(sim_tries) / len(sim_tries), 1)
+
+    def _cost_ex(tries_cnt: float) -> float:
+        return round(one_time_base_ex + tries_cnt * cost_per_try_ex, 1)
+
+    c_p10, c_p50, c_p90, c_avg = _cost_ex(p10_t), _cost_ex(p50_t), _cost_ex(p90_t), _cost_ex(avg_t)
+
+    # 构造 8 档分布直方图（截断到 P95 避免长尾压扁柱图）
+    cap_hi = max(1, _pct_idx(sim_tries, 0.95))
+    buckets = 8
+    step_sz = max(1.0, cap_hi / buckets)
+    hist = []
+    for bi in range(buckets):
+        lo = int(bi * step_sz) + 1
+        hi = int((bi + 1) * step_sz) if bi < buckets - 1 else sim_tries[-1]
+        cnt = sum(1 for x in sim_tries if (x >= lo and (bi == buckets - 1 or x <= hi)))
+        hist.append({
+            "label": f"{lo}–{hi}次" if bi < buckets - 1 else f"{lo}+次",
+            "count": cnt,
+            "pct": round(cnt / trials_n * 100.0, 1),
+            "cost_mid_ex": _cost_ex((lo + min(hi, cap_hi)) / 2.0),
+        })
+
+    breakdown = [
+        {
+            "name": name,
+            "unit_ex": round(unit_p, 2),
+            "qty_p50": round(qty * p50_t, 1),
+            "cost_p50_ex": round(qty * unit_p * p50_t, 1),
+        }
+        for name, qty, unit_p in step_items
+        if unit_p > 0
+    ]
+    if one_time_base_ex > 0:
+        breakdown.insert(0, {"name": "初始半成品底材（仅一次）", "unit_ex": round(one_time_base_ex, 1), "qty_p50": 1, "cost_p50_ex": round(one_time_base_ex, 1)})
+
+    return {
+        "ok": True,
+        "strategy": strat_key,
+        "strategy_name": strat["name"],
+        "strategy_desc": strat["desc"],
+        "category": category,
+        "item_level": ilvl,
+        "trials": trials_n,
+        "divine_to_exalted": round(div_to_ex, 1),
+        "hit_prob_per_try_pct": round(p_hit * 100.0, 3),
+        "tries": {"p10": p10_t, "p50": p50_t, "p90": p90_t, "avg": avg_t},
+        "cost_ex": {"p10": c_p10, "p50": c_p50, "p90": c_p90, "avg": c_avg, "per_try": round(cost_per_try_ex, 2)},
+        "cost_div": {
+            "p10": round(c_p10 / div_to_ex, 2),
+            "p50": round(c_p50 / div_to_ex, 2),
+            "p90": round(c_p90 / div_to_ex, 2),
+            "avg": round(c_avg / div_to_ex, 2),
+        },
+        "target_details": target_details,
+        "currency_breakdown": breakdown,
+        "histogram": hist,
+        "stop_loss_advice": (
+            f"中位造价约 {c_p50} E（≈ {round(c_p50 / div_to_ex, 2)} D），非酋 90% 止损线为 {c_p90} E（≈ {round(c_p90 / div_to_ex, 2)} D）。"
+            f"若市集同类成品低于 {round(c_p50 * 0.85, 1)} E，建议直接购买成品更划算！"
+        ),
+    }

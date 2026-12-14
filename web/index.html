@@ -607,6 +607,7 @@
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+              <button class="btn" style="padding:5px 10px;font-size:12px;border-color:rgba(92,199,191,.42);color:#8CECE2" onclick="openItemPasteModal(true)" title="游戏内对装备按 Ctrl+C 后粘贴，秒算换装 DPS/EHP 变化并一键搜集市">⚔️ 换装对比</button>
               <button class="btn btn-gold-outline" id="tree-pob-btn" style="padding:5px 10px;font-size:12px" onclick="openPob2Modal(true)">导入构筑码</button>
               <button class="btn btn-primary" style="padding:5px 10px;font-size:12px" onclick="sendTreeToAIChat()">带此盘面提问</button>
             </div>
@@ -776,6 +777,36 @@
             <span style="font-size:12px;color:var(--muted)" id="mkt-meta">数据源：国际服实时行情</span>
           </div>
           <span style="font-size:12px;color:var(--dim)" id="mkt-source-note">计价单位：神圣石 ｜ 崇高石 ｜ 混沌石</span>
+        </div>
+
+        <!-- Module 5: 实时通货换算器 + 7日涨跌异动雷达 (poe2-currency-overlay / poe2scout 思路) -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px">
+          <div style="padding:10px 12px;border-radius:var(--radius-lg);background:var(--panel);border:1px solid var(--border);display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <strong style="font-size:12.5px;color:var(--gold-strong)">💱 实时通货 / 预兆速算换汇</strong>
+              <span style="font-size:11px;color:var(--dim)">随国际服/国服校准联动</span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <input id="mkt-conv-amt" type="number" min="0" step="1" value="1" class="mono-num" style="width:82px;height:31px;padding:2px 8px" oninput="updateMarketConverter()" />
+              <select id="mkt-conv-item" style="flex:1;min-width:150px;height:31px;font-size:12px" onchange="updateMarketConverter()">
+                <option value="__divine__">神圣石 (Divine Orb)</option>
+                <option value="__chaos__">混沌石 (Chaos Orb)</option>
+                <option value="__exalted__">崇高石 (Exalted Orb)</option>
+              </select>
+            </div>
+            <div id="mkt-conv-out" class="mono-num" style="font-size:12.5px;color:var(--text);padding:6px 9px;border-radius:6px;background:var(--bg);border:1px solid var(--border)">
+              等待行情载入…
+            </div>
+          </div>
+
+          <div style="padding:10px 12px;border-radius:var(--radius-lg);background:var(--panel);border:1px solid var(--border);display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong style="font-size:12.5px;color:#8CECE2">📡 7 日行情异动雷达（点击快筛）</strong>
+              <span style="font-size:11px;color:var(--dim)">自动捕获涨跌 Top 项</span>
+            </div>
+            <div id="mkt-radar-up" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:11.5px"></div>
+            <div id="mkt-radar-down" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:11.5px"></div>
+          </div>
         </div>
 
         <div class="filters" style="grid-template-columns: 1.8fr 1fr auto">
@@ -1110,6 +1141,7 @@
   <div class="forge-col forge-col-right">
     <div class="forge-right-tabs">
       <button class="forge-rtab active" id="fgr-tab-bp" onclick="ForgeSim.switchRightTab('bp')">智能做装蓝图</button>
+      <button class="forge-rtab" id="fgr-tab-mc" onclick="ForgeSim.switchRightTab('mc')">🎲 期望成本</button>
       <button class="forge-rtab" id="fgr-tab-ai" onclick="ForgeSim.switchRightTab('ai')">智能自由追问</button>
       <button class="forge-rtab" id="fgr-tab-pool" onclick="ForgeSim.switchRightTab('pool')">剩余权重池</button>
     </div>
@@ -1177,6 +1209,50 @@
       </div>
       <div id="fg-pool-summary" class="mono-num" style="font-size:12px;color:var(--muted)"></div>
       <div id="fg-pool-list" style="display:flex;flex-direction:column;gap:6px"></div>
+    </div>
+
+    <!-- Tab 4: 蒙特卡洛做装期望成本计算器 (零 AI 消耗 · 实时物价联动) -->
+    <div class="forge-rpane" id="fgr-pane-mc">
+      <div style="font-size:12px;color:var(--muted);line-height:1.5">
+        复用 1.0 真实权重池 + <strong>poe.ninja 实时通货/预兆价</strong>，跑 2,000 次蒙特卡洛模拟，秒出欧皇(P10) / 中位(P50) / 非洲止损线(P90) 造价（免费零消耗）。
+      </div>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        <select id="fg-mc-strategy" style="font-size:12.5px">
+          <option value="chaos_whittling">混沌石 + 消减预兆定向循环（毕业主力）</option>
+          <option value="alt_aug_regal">强效蜕变 + 增幅蓝底找核心词</option>
+          <option value="exalt_slam">强效崇高石直拍当前胚子</option>
+          <option value="fracture_1in4">4 词缀胚子砸破裂宝珠锁词 (1/4)</option>
+          <option value="abyss_desecrate_light">远古颚骨 + 光明预兆洗渎灵 (3选1)</option>
+          <option value="essence_plus_slam">强效精华定 1 词 + 崇高拍第 2 词</option>
+        </select>
+        <input id="fg-mc-targets" placeholder="目标词缀关键词（多个用逗号隔开），如：闪电法术技能等级 或 移动速度" value="移动速度" />
+        <div style="display:flex;gap:4px;flex-wrap:wrap" id="fg-mc-chips">
+          <button type="button" class="btn" style="padding:2px 7px;font-size:11px" onclick="ForgeSim.setMcTarget('法术技能等级')">+法术等级</button>
+          <button type="button" class="btn" style="padding:2px 7px;font-size:11px" onclick="ForgeSim.setMcTarget('投射物技能等级')">+投射物等级</button>
+          <button type="button" class="btn" style="padding:2px 7px;font-size:11px" onclick="ForgeSim.setMcTarget('物理伤害')">物理伤害</button>
+          <button type="button" class="btn" style="padding:2px 7px;font-size:11px" onclick="ForgeSim.setMcTarget('移动速度')">移动速度</button>
+          <button type="button" class="btn" style="padding:2px 7px;font-size:11px" onclick="ForgeSim.setMcTarget('最大生命')">最大生命</button>
+          <button type="button" class="btn" style="padding:2px 7px;font-size:11px" onclick="ForgeSim.setMcTarget('精魂')">精魂</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
+          <select id="fg-mc-tier" style="font-size:12px" title="最低要求 T 级">
+            <option value="1">仅限 T1</option>
+            <option value="2" selected>T1 – T2</option>
+            <option value="3">T1 – T3</option>
+            <option value="0">任意 T 级</option>
+          </select>
+          <select id="fg-mc-affix" style="font-size:12px" title="限定前后缀">
+            <option value="">不限前后缀</option>
+            <option value="前缀">仅前缀</option>
+            <option value="后缀">仅后缀</option>
+          </select>
+          <input id="fg-mc-basecost" type="number" min="0" step="1" value="5" placeholder="底材成本(E)" title="单件底材/半成品成本（崇高石 E）" class="mono-num" style="font-size:12px" />
+        </div>
+        <button class="btn btn-primary" id="fg-mc-run-btn" onclick="ForgeSim.runMonteCarlo()">🎲 运行 2,000 次蒙特卡洛模拟</button>
+      </div>
+      <div id="fg-mc-result" style="display:flex;flex-direction:column;gap:8px;flex:1;overflow-y:auto">
+        <div class="forge-bp-empty">选择中间底材、目标词缀与工艺路线，一键算出精准期望造价与止损红线。</div>
+      </div>
     </div>
   </div>
 </section>
@@ -1618,21 +1694,38 @@
   </div>
 </div>
 
-<!-- 粘贴游戏内装备 (Ctrl+C) 诊断弹窗 -->
+<!-- 粘贴游戏内装备 (Ctrl+C) 换装对比 + 做装诊断弹窗 -->
 <div class="modal-bg" id="item-paste-modal" onclick="if(event.target===this) openItemPasteModal(false)">
-  <div class="modal" style="max-width:620px">
+  <div class="modal" style="max-width:740px">
     <div class="modal-hdr">
-      <strong style="font-size:15px">粘贴游戏内装备 · 做装诊断</strong>
+      <strong style="font-size:15px">⚔️ 粘贴游戏装备 (Ctrl+C) · 换装 DPS/EHP 对比 &amp; 做装诊断</strong>
       <button class="btn btn-icon" onclick="openItemPasteModal(false)" title="关闭">
         <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div style="padding:16px 18px;display:flex;flex-direction:column;gap:10px;max-height:78vh;overflow-y:auto">
-      <div style="font-size:12px;color:var(--muted)">在《流放之路 2》中将鼠标悬停在装备上复制装备信息，再粘贴到下方；先免费离线解析底材/物等/前后缀空位，再一键交由智能构筑师计算概率与做装步骤。</div>
-      <textarea id="paste-item-text" rows="7" placeholder="物品类别: 法杖&#10;稀 有 度: 稀有&#10;风暴之触&#10;协调法杖&#10;--------&#10;物品等级: 82&#10;--------&#10;+4 所有闪电法术技能等级&#10;法术伤害提高 85%" style="font-family:var(--font-mono);font-size:12px"></textarea>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" onclick="previewParsedItem()">免费离线解析</button>
-        <button class="btn btn-primary" onclick="sendParsedItemToAI()">发给构筑师诊断做装路线</button>
+    <div style="padding:16px 18px;display:flex;flex-direction:column;gap:10px;max-height:82vh;overflow-y:auto">
+      <div style="font-size:12px;color:var(--muted);line-height:1.55">
+        在《流放之路 2》（国服/国际服均支持）将鼠标悬停装备按 <kbd>Ctrl+C</kbd> 复制后粘贴到下方：支持<strong>免费秒算换装对当前角色 DPS / EHP / 抗性的精确提升</strong>、T 级词缀鉴定、官方 Trade2 一键搜同款，或交由 AI 出分步做装蓝图。
+      </div>
+      <textarea id="paste-item-text" rows="6" placeholder="物品类别: 法杖&#10;稀 有 度: 稀有&#10;风暴之触&#10;协调法杖&#10;--------&#10;物品等级: 82&#10;--------&#10;+4 所有闪电法术技能等级&#10;法术伤害提高 85%&#10;施法速度提高 22%" style="font-family:var(--font-mono);font-size:12px"></textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="paste-item-slot" style="width:136px;height:32px;font-size:12px" title="替换目标槽位（默认自动识别）">
+          <option value="">槽位：自动识别</option>
+          <option value="weapon1">主手武器</option>
+          <option value="weapon2">副手/盾/箭袋</option>
+          <option value="helmet">头盔</option>
+          <option value="body">胸甲</option>
+          <option value="gloves">手套</option>
+          <option value="boots">鞋子</option>
+          <option value="amulet">项链</option>
+          <option value="ring1">戒指 1</option>
+          <option value="ring2">戒指 2</option>
+          <option value="belt">腰带</option>
+        </select>
+        <button class="btn btn-primary" onclick="comparePastedItemWithBuild()">⚔️ 对比当前角色算提升（免费）</button>
+        <button class="btn" onclick="previewParsedItem()">离线拆词缀</button>
+        <button class="btn btn-gold-outline" onclick="sendPastedItemToForge()">送去仿真做装台</button>
+        <button class="btn" onclick="sendParsedItemToAI()">问 AI 做装路线</button>
       </div>
       <div id="paste-item-preview" style="display:none;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);font-size:12.5px;line-height:1.7"></div>
     </div>
@@ -1725,7 +1818,7 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/app/core.js?v=3"></script>
+<script src="/static/app/core.js?v=4"></script>
 <script src="/static/app/plaza.js"></script>
 <script src="/static/app/account.js?v=3"></script>
 <script src="/static/app/settings.js"></script>
@@ -1735,14 +1828,14 @@
 <script src="/static/app/updates.js"></script>
 <script src="/static/app/bases.js"></script>
 <script src="/static/app/conversations.js?v=2"></script>
-<script src="/static/app/market.js"></script>
+<script src="/static/app/market.js?v=2"></script>
 <script src="/static/bd_viewer.js?v=4"></script>
 <script src="/static/app/builds.js?v=11"></script>
 <script src="/static/app/chat.js?v=2"></script>
 <script src="/static/app/tree_and_tools.js"></script>
 <script src="/static/poe2_fx.js?v=2"></script>
 <script src="/static/rag3d.js"></script>
-<script src="/static/forge.js?v=11"></script>
-<script src="/static/app/workshop.js?v=5"></script>
+<script src="/static/forge.js?v=12"></script>
+<script src="/static/app/workshop.js?v=6"></script>
 </body>
 </html>

@@ -331,6 +331,12 @@
           <button class="wk-subtab" id="wktab-diagnose" onclick="PoE2Workshop.switchTab('diagnose')">
             报错 AI 诊断 <span class="wk-tag wk-tag-danger">秒诊 + AI 排障</span>
           </button>
+          <button class="wk-subtab" id="wktab-maps" onclick="PoE2Workshop.switchTab('maps')">
+            📊 刷图复盘 <span class="wk-tag wk-tag-cyan">Client.txt</span>
+          </button>
+          <button class="wk-subtab" id="wktab-campaign" onclick="PoE2Workshop.switchTab('campaign')">
+            🗺️ 1.0 开荒奖励 <span class="wk-tag wk-tag-safe">永久天赋/精魂</span>
+          </button>
         </div>
         <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">
           <span>1.0 数据库已接入：<strong style="color:var(--gold-strong)">${stats.bases || 0}</strong> 底材 · <strong style="color:var(--gold-strong)">${stats.market_items || 0}</strong> 实时物价 · <strong style="color:var(--gold-strong)">${stats.skills || 0}</strong> 技能</span>
@@ -343,6 +349,8 @@
         <section class="wk-pane" id="wkpane-i18n"></section>
         <section class="wk-pane" id="wkpane-patch"></section>
         <section class="wk-pane" id="wkpane-diagnose"></section>
+        <section class="wk-pane" id="wkpane-maps"></section>
+        <section class="wk-pane" id="wkpane-campaign"></section>
         <div class="wk-os-strip" style="max-width:1460px;margin:18px auto 0">
           <span>开源生态参考与致谢：</span>${osLinks}
         </div>
@@ -352,10 +360,12 @@
     renderI18nStudio();
     renderPatchStudio();
     renderDiagnoseStudio();
+    renderMapsStudio();
+    renderCampaignStudio();
   }
 
   function switchTab(tab, persist = true) {
-    const valid = ["filter", "i18n", "patch", "diagnose"];
+    const valid = ["filter", "i18n", "patch", "diagnose", "maps", "campaign"];
     const t = valid.includes(tab) ? tab : "filter";
     STATE.tab = t;
     if (persist) saveState();
@@ -1794,11 +1804,526 @@
     }
   }
 
+  /* ========================================================================
+     TAB 5: Client.txt 异界刷图复盘仪（100% 浏览器纯本地解析，零上传 · PoE2MT 思路）
+     ======================================================================== */
+  let MAP_LOG_STATE = {
+    fileName: "",
+    windowDays: 1, // 1=今天, 3=近3天, 7=近7天, 0=全部
+    events: [],
+    runs: [],
+    hideoutSec: 0,
+    totalDeaths: 0,
+    levelUps: [],
+    tradeWhispers: 0,
+  };
+
+  const TOWN_HIDE_RE = /(hideout|refuge|encampment|caravan|kingsmarch|ziggurat refuge|clearfell encampment|ardura caravan|藏身处|避难所|营地|商队|主城|港湾|狮眼|高塔避难所|清风营地|阿杜拉商队|金司马区)/i;
+  const LOG_LINE_RE = /^(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2})\s+\d+\s+[0-9a-f]+\s+\[INFO Client \d+\]\s*:\s*(.+)$/;
+  const ENTER_RE = /^(?:You have entered |你已进入|你已進入)(.+?)[.。]?\s*$/;
+  const DEATH_RE = /(?:\bhas been slain\.|被击杀了|被殺死了)/i;
+  const LEVEL_RE = /(?:is now level|已升至|已達到)\s*(\d+)/i;
+
+  function parseClientLogText(text, fileName) {
+    const lines = String(text || "").split(/\r?\n/);
+    const events = [];
+    for (const ln of lines) {
+      const m = LOG_LINE_RE.exec(ln);
+      if (!m) continue;
+      const ts = new Date(m[1].replace(/\//g, "-")).getTime();
+      if (!Number.isFinite(ts)) continue;
+      const msg = m[2].trim();
+      const em = ENTER_RE.exec(msg);
+      if (em) {
+        const zone = em[1].trim();
+        events.push({ ts, type: "enter", zone, isTown: TOWN_HIDE_RE.test(zone) });
+      } else if (DEATH_RE.test(msg)) {
+        events.push({ ts, type: "death", msg });
+      } else if (LEVEL_RE.test(msg)) {
+        const lm = LEVEL_RE.exec(msg);
+        events.push({ ts, type: "level", level: Number(lm[1] || 0), msg });
+      } else if (msg.startsWith("@From ") || msg.startsWith("@来自 ")) {
+        events.push({ ts, type: "whisper", msg });
+      }
+    }
+    MAP_LOG_STATE.fileName = fileName || "Client.txt";
+    MAP_LOG_STATE.events = events;
+    recomputeMapRuns();
+    renderMapsStudio();
+  }
+
+  function recomputeMapRuns() {
+    const evs = MAP_LOG_STATE.events || [];
+    if (!evs.length) {
+      MAP_LOG_STATE.runs = [];
+      MAP_LOG_STATE.hideoutSec = 0;
+      MAP_LOG_STATE.totalDeaths = 0;
+      MAP_LOG_STATE.levelUps = [];
+      MAP_LOG_STATE.tradeWhispers = 0;
+      return;
+    }
+    const maxTs = evs[evs.length - 1].ts;
+    const days = Number(MAP_LOG_STATE.windowDays || 0);
+    const cutoff = days > 0 ? (maxTs - days * 86400 * 1000) : 0;
+    const filtered = cutoff ? evs.filter(e => e.ts >= cutoff) : evs;
+
+    const runs = [];
+    let curRun = null;
+    let lastZoneTs = null;
+    let lastIsTown = false;
+    let hideoutSec = 0;
+    let totalDeaths = 0;
+    let whispers = 0;
+    const levelUps = [];
+
+    for (const e of filtered) {
+      if (e.type === "enter") {
+        if (lastZoneTs != null) {
+          const dt = Math.max(0, Math.round((e.ts - lastZoneTs) / 1000));
+          // 超过 35 分钟无切图视为 AFK/下线，不计入单图耗时
+          if (dt <= 2100) {
+            if (lastIsTown) hideoutSec += dt;
+            else if (curRun) {
+              curRun.durationSec += dt;
+              curRun.endTs = e.ts;
+            }
+          }
+        }
+        if (!e.isTown) {
+          // 若重新进同一张图且距离上次离开藏身处 <= 90 秒（回城卖垃圾/阵亡回图），合并为同一次刷图！
+          const prev = runs[runs.length - 1];
+          if (prev && prev.zone === e.zone && (e.ts - prev.endTs) <= 95 * 1000) {
+            curRun = prev;
+            curRun.portals += 1;
+          } else {
+            curRun = {
+              zone: e.zone,
+              startTs: e.ts,
+              endTs: e.ts,
+              durationSec: 0,
+              deaths: 0,
+              portals: 1,
+              whispers: 0,
+            };
+            runs.push(curRun);
+          }
+        } else {
+          curRun = null;
+        }
+        lastZoneTs = e.ts;
+        lastIsTown = e.isTown;
+      } else if (e.type === "death") {
+        totalDeaths += 1;
+        if (curRun) curRun.deaths += 1;
+      } else if (e.type === "level") {
+        levelUps.push({ ts: e.ts, level: e.level });
+      } else if (e.type === "whisper") {
+        whispers += 1;
+        if (curRun) curRun.whispers += 1;
+      }
+    }
+
+    MAP_LOG_STATE.runs = runs.filter(r => r.durationSec >= 10 || runs.length <= 8);
+    MAP_LOG_STATE.hideoutSec = hideoutSec;
+    MAP_LOG_STATE.totalDeaths = totalDeaths;
+    MAP_LOG_STATE.levelUps = levelUps;
+    MAP_LOG_STATE.tradeWhispers = whispers;
+  }
+
+  function parseClientLogFile(inputEl) {
+    const file = inputEl?.files?.[0];
+    if (!file) return;
+    // 大文件自动只读尾部 8MB（覆盖最近几周完整刷图记录），零卡顿、不上传服务器
+    const MAX_BYTES = 8 * 1024 * 1024;
+    const blob = file.size > MAX_BYTES ? file.slice(file.size - MAX_BYTES) : file;
+    const reader = new FileReader();
+    reader.onload = () => {
+      parseClientLogText(String(reader.result || ""), file.name + (file.size > MAX_BYTES ? "（已读取最新 8MB）" : ""));
+      toast(`已在本地完成 ${file.name} 解析（文件未上传服务器）`);
+    };
+    reader.readAsText(blob, "utf-8");
+  }
+
+  function loadDemoClientLog() {
+    const now = Date.now();
+    const fmt = (ms) => {
+      const d = new Date(ms);
+      const p = n => String(n).padStart(2, "0");
+      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    };
+    const zones = [
+      ["沉没之城 · T15 裂隙", 142, 0],
+      ["沙丘荒漠 · T15 祭坛", 118, 0],
+      ["腐化峡谷 · T15 迷雾", 186, 1],
+      ["古树林地 · T15 先行者", 129, 0],
+      ["猩红神殿 · T15 裂隙", 154, 0],
+      ["霜冻矿洞 · T15 惊悸", 111, 0],
+      ["灰烬要塞 · T16 腐化首领", 205, 0],
+      ["沙丘荒漠 · T15 裂隙", 124, 0],
+    ];
+    let t = now - 42 * 60 * 1000;
+    const lines = [];
+    zones.forEach(([z, dur, dead], i) => {
+      lines.push(`${fmt(t)} 100001 abcd [INFO Client 1001] : 你已进入高塔避难所。`);
+      t += (28 + (i % 3) * 14) * 1000;
+      lines.push(`${fmt(t)} 100002 abcd [INFO Client 1001] : 你已进入${z}。`);
+      if (dead) {
+        t += Math.round(dur * 0.55) * 1000;
+        lines.push(`${fmt(t)} 100003 abcd [INFO Client 1001] : 流放者已被击杀了。`);
+        t += Math.round(dur * 0.45) * 1000;
+      } else {
+        if (i === 2 || i === 5) lines.push(`${fmt(t + 40000)} 100004 abcd [INFO Client 1001] : @来自 交易玩家: Hi, I would like to buy your Divine item`);
+        t += dur * 1000;
+      }
+      if (i === 6) lines.push(`${fmt(t - 5000)} 100005 abcd [INFO Client 1001] : 流放者 已升至 95 级`);
+    });
+    lines.push(`${fmt(t)} 100009 abcd [INFO Client 1001] : 你已进入高塔避难所。`);
+    MAP_LOG_STATE.windowDays = 1;
+    parseClientLogText(lines.join("\n"), "1.0_模拟刷图演示_Client.txt");
+    toast("已载入 1.0 异界 T15–T16 模拟刷图日志");
+  }
+
+  function setMapWindow(days) {
+    MAP_LOG_STATE.windowDays = Number(days || 0);
+    recomputeMapRuns();
+    renderMapsStudio();
+  }
+
+  function exportMapsCsv() {
+    const runs = MAP_LOG_STATE.runs || [];
+    if (!runs.length) { toast("暂无可导出的刷图记录"); return; }
+    const header = "序号,进入时间,地图名称,耗时(秒),回城次数,死亡次数,交易密语\n";
+    const rows = runs.map((r, i) => {
+      const dt = new Date(r.startTs).toLocaleString("zh-CN", { hour12: false });
+      return `${i + 1},"${dt}","${r.zone.replace(/"/g, '""')}",${r.durationSec},${r.portals},${r.deaths},${r.whispers}`;
+    }).join("\n");
+    const blob = new Blob(["\uFEFF" + header + rows], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "PoE2Lab_刷图复盘记录.csv";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    toast("已导出 CSV 刷图复盘表");
+  }
+
+  function fmtDurSec(s) {
+    const n = Math.max(0, Math.round(Number(s || 0)));
+    const m = Math.floor(n / 60);
+    const r = n % 60;
+    return m > 0 ? `${m}分${String(r).padStart(2, "0")}秒` : `${r}秒`;
+  }
+
+  function renderMapsStudio() {
+    const pane = document.getElementById("wkpane-maps");
+    if (!pane) return;
+    const runs = MAP_LOG_STATE.runs || [];
+    const totalMapSec = runs.reduce((s, r) => s + r.durationSec, 0);
+    const totalActiveSec = totalMapSec + (MAP_LOG_STATE.hideoutSec || 0);
+    const avgSec = runs.length ? Math.round(totalMapSec / runs.length) : 0;
+    const fastSec = runs.length ? Math.min(...runs.map(r => r.durationSec)) : 0;
+    const mapsPerHour = totalActiveSec > 60 ? ((runs.length / totalActiveSec) * 3600).toFixed(1) : (runs.length ? "—" : "0");
+    const hidePct = totalActiveSec > 0 ? Math.round((MAP_LOG_STATE.hideoutSec / totalActiveSec) * 100) : 0;
+
+    const maxDur = Math.max(60, ...runs.map(r => r.durationSec));
+    const barsHtml = runs.slice(-24).map((r, idx) => {
+      const h = Math.max(10, Math.round((r.durationSec / maxDur) * 90));
+      const bg = r.deaths > 0
+        ? "linear-gradient(180deg,#F87171,#991B1B)"
+        : (r.durationSec <= avgSec ? "linear-gradient(180deg,#5EEAD4,#0F766E)" : "linear-gradient(180deg,#F5C469,#A16207)");
+      return `
+        <div style="flex:1;min-width:16px;display:flex;flex-direction:column;align-items:center;gap:3px" title="#${idx + 1} ${esc(r.zone)} · ${fmtDurSec(r.durationSec)}${r.deaths ? ` · 死亡 ${r.deaths}次` : ""}">
+          <div class="mono-num" style="font-size:10px;color:var(--muted)">${Math.round(r.durationSec / 60 * 10) / 10}m</div>
+          <div style="width:100%;height:96px;display:flex;align-items:flex-end">
+            <div style="width:100%;height:${h}px;border-radius:4px 4px 0 0;background:${bg}"></div>
+          </div>
+          <div style="font-size:10px;color:var(--dim)">#${idx + 1}</div>
+        </div>
+      `;
+    }).join("");
+
+    const rowsHtml = [...runs].reverse().slice(0, 80).map((r, i) => `
+      <tr>
+        <td class="mono-num">#${runs.length - i}</td>
+        <td class="mono-num" style="font-size:12px;color:var(--muted)">${new Date(r.startTs).toLocaleTimeString("zh-CN", { hour12: false })}</td>
+        <td><strong>${esc(r.zone)}</strong></td>
+        <td class="mono-num" style="color:var(--gold-strong)">${fmtDurSec(r.durationSec)}</td>
+        <td class="mono-num">${r.portals}</td>
+        <td>${r.deaths > 0 ? `<span class="wk-tag wk-tag-danger">阵亡 ×${r.deaths}</span>` : '<span class="wk-tag wk-tag-safe">无伤</span>'}</td>
+        <td class="mono-num" style="color:var(--muted)">${r.whispers || 0}</td>
+      </tr>
+    `).join("");
+
+    pane.innerHTML = `
+      <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
+        <div class="wk-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <h3 style="margin:0 0 4px">📊 Client.txt 异界刷图效率复盘仪（100% 本地解析 · 零上传零封号风险）</h3>
+              <div style="font-size:12px;color:var(--muted)">借鉴开源项目 <strong>PoE2MT</strong>：浏览器直接读取你电脑里的游戏日志（支持国际服英文 &amp; 国服中文客户端），文件绝不离开本机。</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <label class="btn btn-primary" style="cursor:pointer;margin:0">
+                📂 选择本地 Client.txt
+                <input type="file" accept=".txt,.log" style="display:none" onchange="PoE2Workshop.parseClientLogFile(this)" />
+              </label>
+              <button class="btn btn-gold-outline" onclick="PoE2Workshop.loadDemoClientLog()">✨ 载入 1.0 模拟日志体验</button>
+              ${runs.length ? `<button class="btn" onclick="PoE2Workshop.exportMapsCsv()">导出 CSV</button>` : ""}
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-bottom:10px">
+            <div class="wk-path-row">
+              <div><div style="font-size:11px;color:var(--muted)">Steam 国际服默认日志路径</div><div class="wk-path-code">Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt</div></div>
+              <button class="btn" style="padding:3px 8px;font-size:11px" onclick="PoE2Workshop.copyRaw('logs\\\\Client.txt','日志路径')">复制</button>
+            </div>
+            <div class="wk-path-row">
+              <div><div style="font-size:11px;color:var(--muted)">国服 / 独立客户端日志路径</div><div class="wk-path-code">&lt;PoE2安装目录&gt;\\logs\\Client.txt</div></div>
+              <button class="btn" style="padding:3px 8px;font-size:11px" onclick="PoE2Workshop.copyRaw('logs\\\\Client.txt','日志路径')">复制</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${[[1, "最近 24 小时"], [3, "近 3 天"], [7, "近 7 天"], [0, "全部已读"]].map(([d, lbl]) =>
+                `<button class="btn ${MAP_LOG_STATE.windowDays === d ? "btn-gold-outline" : ""}" style="padding:4px 10px;font-size:12px" onclick="PoE2Workshop.setMapWindow(${d})">${lbl}</button>`
+              ).join("")}
+            </div>
+            <span style="font-size:12px;color:var(--muted)">${MAP_LOG_STATE.fileName ? `当前文件：${esc(MAP_LOG_STATE.fileName)}` : "尚未载入日志，可点右上角「载入 1.0 模拟日志体验」先预览效果"}</span>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
+          <div class="wk-card" style="padding:12px"><div style="font-size:11.5px;color:var(--muted)">统计区间刷图数</div><div class="mono-num" style="font-size:24px;font-weight:800;color:var(--gold-strong)">${runs.length} <span style="font-size:12px;font-weight:500">张</span></div></div>
+          <div class="wk-card" style="padding:12px"><div style="font-size:11.5px;color:var(--muted)">平均单图耗时</div><div class="mono-num" style="font-size:22px;font-weight:800;color:#8CECE2">${fmtDurSec(avgSec)}</div></div>
+          <div class="wk-card" style="padding:12px"><div style="font-size:11.5px;color:var(--muted)">最速单图</div><div class="mono-num" style="font-size:22px;font-weight:800;color:#65CA8A">${fmtDurSec(fastSec)}</div></div>
+          <div class="wk-card" style="padding:12px"><div style="font-size:11.5px;color:var(--muted)">综合刷图效率</div><div class="mono-num" style="font-size:22px;font-weight:800;color:var(--text)">${mapsPerHour} <span style="font-size:12px;font-weight:500">张/时</span></div></div>
+          <div class="wk-card" style="padding:12px"><div style="font-size:11.5px;color:var(--muted)">藏身处整理/发呆占比</div><div class="mono-num" style="font-size:22px;font-weight:800;color:${hidePct > 35 ? "#FBBF24" : "var(--text)"}">${hidePct}%</div><div style="font-size:11px;color:var(--dim)">累计 ${fmtDurSec(MAP_LOG_STATE.hideoutSec)}</div></div>
+          <div class="wk-card" style="padding:12px"><div style="font-size:11.5px;color:var(--muted)">死亡 / 交易密语</div><div class="mono-num" style="font-size:22px;font-weight:800;color:${MAP_LOG_STATE.totalDeaths > 0 ? "#FCA5A5" : "#65CA8A"}">${MAP_LOG_STATE.totalDeaths} <span style="font-size:12px;color:var(--muted)">死 / ${MAP_LOG_STATE.tradeWhispers} 密</span></div></div>
+        </div>
+
+        ${runs.length ? `
+          <div class="wk-card">
+            <h4 style="margin:0 0 10px">📈 最近 ${Math.min(24, runs.length)} 张异界图耗时节奏（青=快于均值 · 金=慢于均值 · 红=有阵亡）</h4>
+            <div style="display:flex;gap:5px;align-items:flex-end;overflow-x:auto;padding-bottom:4px">${barsHtml}</div>
+          </div>
+          <div class="wk-card">
+            <h4 style="margin:0 0 10px">🗺️ 详细刷图流水（最新在前）</h4>
+            <div style="max-height:360px;overflow:auto;border:1px solid var(--border);border-radius:8px">
+              <table class="wallet-table">
+                <thead><tr><th>场次</th><th>时间</th><th>区域 / 地图</th><th>耗时</th><th>进出次数</th><th>生存</th><th>密语</th></tr></thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
+
+        <div class="wk-card" style="border-color:rgba(92,199,191,.35)">
+          <h4 style="margin:0 0 6px">🧩 桌面悬浮查价开源生态搭配推荐（与本站无缝互补）</h4>
+          <div style="font-size:12.5px;color:var(--muted);line-height:1.7">
+            网页端无法接管游戏内快捷键热键；如需游戏内按 <kbd>Ctrl+D</kbd> 一秒弹窗查市集价格，推荐搭配以下零改客户端的开源工具，并可将本站「国际服汉化定制」导出的 <code>.json</code> 词库配合使用：
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+              <a class="btn btn-gold-outline" style="padding:4px 10px;font-size:12px;text-decoration:none" href="https://github.com/Kvan7/Exiled-Exchange-2" target="_blank" rel="noopener">Exiled-Exchange-2（国际服主力查价）↗</a>
+              <a class="btn" style="padding:4px 10px;font-size:12px;text-decoration:none" href="https://github.com/Sidekick-Poe/Sidekick" target="_blank" rel="noopener">Sidekick（开源全能查价）↗</a>
+              <a class="btn" style="padding:4px 10px;font-size:12px;text-decoration:none" href="https://github.com/bigdogaaa/PoE2PriceTracker" target="_blank" rel="noopener">PoE2PriceTracker（中文 OCR 查价）↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ========================================================================
+     TAB 6: 1.0 开荒剧情永久奖励核对清单（PoE-Helper-Pro / Poe2Storyguide 思路）
+     ======================================================================== */
+  const CAMP_LS_KEY = "poe2lab_campaign_v10_chars";
+  const CAMPAIGN_REWARDS_10 = [
+    // Act 1
+    { id: "a1_devourer", act: "第一章", zone: "泥泞巢穴 (Mud Burrow)", boss: "吞噬者", kind: "other", reward: "任务装备与前期辅助宝石", skillPts: 0, spirit: 0, tip: "清风营地接取，开荒初期补技能槽" },
+    { id: "a1_beira", act: "第一章", zone: "清风原野 (Clearfell)", boss: "腐烂群落的贝拉", kind: "res", reward: "永久 +10% 冰霜抗性", skillPts: 0, spirit: 0, tip: "地图边缘营火旁必杀！开荒必拿永久抗性" },
+    { id: "a1_crowbell", act: "第一章", zone: "猎场 (Hunting Grounds)", boss: "鸦铃 (The Crowbell)", kind: "skill", reward: "永久 +2 天赋技能点", skillPts: 2, spirit: 0, tip: "打完后回城找芬恩领取技能书" },
+    { id: "a1_mistking", act: "第一章", zone: "弗雷索恩 (Freythorn)", boss: "迷雾之王 (King in the Mists)", kind: "spirit", reward: "永久 +30 精魂 (Spirit)", skillPts: 0, spirit: 30, tip: "完成全部仪式祭坛击败 Boss，必拿 +30 精魂！" },
+    { id: "a1_candlemass", act: "第一章", zone: "奥格姆庄园 (Ogham Manor)", boss: "活体仪祭烛台 (Candlemass)", kind: "res", reward: "永久 +20 最大生命", skillPts: 0, spirit: 0, tip: "庄园第一层支线祭坛房间，必拿 +20 血" },
+    { id: "a1_una", act: "第一章", zone: "奥格姆农田 (Ogham Farmlands)", boss: "尤娜的鲁特琴", kind: "skill", reward: "永久 +2 天赋技能点", skillPts: 2, spirit: 0, tip: "捡取尤娜的鲁特琴交回营地" },
+    // Act 2
+    { id: "a2_kabala", act: "第二章", zone: "凯斯 (Keth)", boss: "纠缠之蛇卡巴拉", kind: "skill", reward: "永久 +2 天赋技能点", skillPts: 2, spirit: 0, tip: "毒蛇神殿坑内 Boss，必杀拿 +2 天赋点" },
+    { id: "a2_relic", act: "第二章", zone: "凯斯 / 骨坑", boss: "双圣物祭坛 (泰坦石谷)", kind: "other", reward: "永久 Buff 二选一（+30% 护符充能 或 +15% 魔力药剂回复）", skillPts: 0, spirit: 0, tip: "放入太阳/凯巴拉圣物后可随时回祭坛免费切换" },
+    { id: "a2_sisters", act: "第二章", zone: "戴斯哈尖塔 (Deshar)", boss: "加鲁坎姐妹神殿", kind: "res", reward: "永久 +10% 闪电抗性", skillPts: 0, spirit: 0, tip: "戴斯哈塔楼内互动神殿直接领取" },
+    { id: "a2_letter", act: "第二章", zone: "戴斯哈 (Deshar)", boss: "终末之书 (遗落的信)", kind: "skill", reward: "永久 +2 天赋技能点", skillPts: 2, spirit: 0, tip: "拾取地上尸体信件交回阿杜拉商队萨满" },
+    { id: "a2_trial", act: "第二章", zone: "叛徒之路 → 丝克玛试炼", boss: "巴尔巴拉（试炼硬币）", kind: "asc", reward: "解锁第 1 次升华（+2 升华点）", skillPts: 0, spirit: 0, tip: "击败巴尔巴拉拿硬币，进丝克玛试炼通关第 1 层" },
+    // Act 3
+    { id: "a3_mighty", act: "第三章", zone: "丛林遗迹 (Jungle Ruins)", boss: "巨拳银背猩猩", kind: "skill", reward: "永久 +2 天赋技能点", skillPts: 2, spirit: 0, tip: "注意躲避重砸高伤，必拿 +2 点" },
+    { id: "a3_ignagduk", act: "第三章", zone: "阿扎克泥沼 (Azak Bog)", boss: "泥沼女巫伊格纳杜克", kind: "spirit", reward: "永久 +30 精魂 (Spirit)", skillPts: 0, spirit: 30, tip: "点燃营火击败女巫，直接掉落 +30 精魂宝石！" },
+    { id: "a3_venom", act: "第三章", zone: "毒液地穴 (Venom Crypts)", boss: "塞尔维的毒液药剂", kind: "res", reward: "永久三选一（+25% 晕眩门槛 / +30% 异常门槛 / +25% 魔力回复）", skillPts: 0, spirit: 0, tip: "拿尸体药瓶交回塞尔维，三选一永久生效（慎选！）" },
+    { id: "a3_blackjaw", act: "第三章", zone: "吉卡尼机械所 (Jiquani's Machinarium)", boss: "残存者黑颚", kind: "res", reward: "永久 +10% 火焰抗性", skillPts: 0, spirit: 0, tip: "机械所内小灵魂核心开门，必拿 +10% 火抗" },
+    { id: "a3_chaos_trial", act: "第三章", zone: "奇美拉湿地 → 混沌试炼", boss: "奇美拉（雕刻最后通牒）", kind: "asc", reward: "解锁第 2 次升华（+2 升华点）", skillPts: 0, spirit: 0, tip: "通关 4 轮混沌试炼拿第 3–4 升华点" },
+    { id: "a3_heart", act: "第三章", zone: "阿戈拉特 (Aggorat)", boss: "献祭之心祭坛", kind: "skill", reward: "永久 +2 天赋技能点", skillPts: 2, spirit: 0, tip: "刷出献祭之心后在阿戈拉特祭坛用匕首刺穿直接得 +2 点" },
+    // Act 4 & 间章 (PoE2 1.0 全新主线 + 间章整合，彻底取代旧残酷难度！)
+    { id: "a4_isle1", act: "第四章", zone: "卡鲁群岛 · 鲸骨岛 / 沉船湾", boss: "群岛首领支线", kind: "skill", reward: "永久 +2 天赋技能点", skillPts: 2, spirit: 0, tip: "第四章群岛自由航行探索支线，进终局前务必补齐" },
+    { id: "a4_isle2", act: "第四章", zone: "卡鲁群岛 · 诅咒神庙 / 火山岛", boss: "元素祭坛与纹身试炼", kind: "res", reward: "永久元素/混沌抗性与属性纹身加成", skillPts: 0, spirit: 0, tip: "卡鲁群岛特有永久属性/抗性抉择，补齐进异界抗性" },
+    { id: "a4_skill2", act: "第四章", zone: "卡鲁群岛 · 终章前要塞", boss: "主线高阶守卫", kind: "skill", reward: "永久 +2 天赋技能点", skillPts: 2, spirit: 0, tip: "第四章主线推进奖励技能书" },
+    { id: "int_spirit40", act: "间章 / 终局前", zone: "间章三部曲 · 终极灵体首领", boss: "间章隐藏首领", kind: "spirit", reward: "永久 +40 精魂 (合计满 100 基础精魂)", skillPts: 0, spirit: 40, tip: "1.0 取消残酷难度后，剩余 +40 精魂移至第四章/间章首领掉落！" },
+    { id: "int_skill8", act: "间章 / 终局前", zone: "间章三部曲（三大支线首领）", boss: "间章全部技能书首领", kind: "skill", reward: "永久 +8 天赋技能点（共 4 本 ×2 点）", skillPts: 8, spirit: 0, tip: "地图面板上带「骷髅头+十字」且未变灰的图标即代表还有未拿的永久奖励！" },
+    { id: "int_res_chaos", act: "间章 / 终局前", zone: "间章 · 腐化遗迹祭坛", boss: "间章抗性首领", kind: "res", reward: "永久 +10% 混沌抗性 / 全抗补偿", skillPts: 0, spirit: 0, tip: "进异界总计 -60% 全元素抗性惩罚，务必拿满剧情永久抗性" },
+    { id: "end_asc34", act: "终局准备", zone: "丝克玛 3–4 层 / 混沌 7–10 轮", boss: "巅峰试炼首领", kind: "asc", reward: "第 3 次 & 第 4 次升华（满 8 升华点）", skillPts: 0, spirit: 0, tip: "异界 T5+ 掉落 3 层试炼币，T13+ 掉落 4 层试炼币/完整命运门票" },
+  ];
+
+  let CAMP_FILTER = "all";
+  let CAMP_DATA = loadCampData();
+
+  function loadCampData() {
+    try {
+      const raw = localStorage.getItem(CAMP_LS_KEY);
+      if (raw) {
+        const obj = JSON.parse(raw);
+        if (obj && obj.chars && obj.active) return obj;
+      }
+    } catch {}
+    return { active: "主号 (1.0)", chars: { "主号 (1.0)": {} } };
+  }
+
+  function saveCampData() {
+    try { localStorage.setItem(CAMP_LS_KEY, JSON.stringify(CAMP_DATA)); } catch {}
+  }
+
+  function toggleCampItem(id) {
+    const cur = CAMP_DATA.chars[CAMP_DATA.active] || {};
+    cur[id] = !cur[id];
+    CAMP_DATA.chars[CAMP_DATA.active] = cur;
+    saveCampData();
+    renderCampaignStudio();
+  }
+
+  function setCampFilter(f) {
+    CAMP_FILTER = f || "all";
+    renderCampaignStudio();
+  }
+
+  function switchCampChar(name) {
+    if (name && CAMP_DATA.chars[name]) {
+      CAMP_DATA.active = name;
+      saveCampData();
+      renderCampaignStudio();
+    }
+  }
+
+  function addCampChar() {
+    const name = window.prompt("输入新角色名称（如：锐眼小号 / 巫妖）：", `小号 ${Object.keys(CAMP_DATA.chars).length + 1}`)?.trim();
+    if (!name) return;
+    if (!CAMP_DATA.chars[name]) CAMP_DATA.chars[name] = {};
+    CAMP_DATA.active = name;
+    saveCampData();
+    renderCampaignStudio();
+  }
+
+  function resetCampChar() {
+    CAMP_DATA.chars[CAMP_DATA.active] = {};
+    saveCampData();
+    renderCampaignStudio();
+    toast(`已清空「${CAMP_DATA.active}」的勾选进度`);
+  }
+
+  function renderCampaignStudio() {
+    const pane = document.getElementById("wkpane-campaign");
+    if (!pane) return;
+    const checked = CAMP_DATA.chars[CAMP_DATA.active] || {};
+    const totalPts = CAMPAIGN_REWARDS_10.reduce((s, x) => s + x.skillPts, 0);
+    const gotPts = CAMPAIGN_REWARDS_10.reduce((s, x) => s + (checked[x.id] ? x.skillPts : 0), 0);
+    const totalSpirit = CAMPAIGN_REWARDS_10.reduce((s, x) => s + x.spirit, 0);
+    const gotSpirit = CAMPAIGN_REWARDS_10.reduce((s, x) => s + (checked[x.id] ? x.spirit : 0), 0);
+    const doneCnt = CAMPAIGN_REWARDS_10.filter(x => checked[x.id]).length;
+    const pct = Math.round((doneCnt / CAMPAIGN_REWARDS_10.length) * 100);
+
+    const visible = CAMPAIGN_REWARDS_10.filter(x => {
+      if (CAMP_FILTER === "todo") return !checked[x.id];
+      if (CAMP_FILTER === "skill") return x.skillPts > 0;
+      if (CAMP_FILTER === "spirit_res") return x.spirit > 0 || x.kind === "res";
+      return true;
+    });
+
+    const acts = [...new Set(visible.map(x => x.act))];
+    const kindBadge = {
+      skill: '<span class="wk-tag wk-tag-warn">天赋书</span>',
+      spirit: '<span class="wk-tag wk-tag-cyan">永久精魂</span>',
+      res: '<span class="wk-tag wk-tag-safe">永久抗性/血</span>',
+      asc: '<span class="wk-tag wk-tag-danger">试炼升华</span>',
+      other: '<span class="wk-tag">增益抉择</span>',
+    };
+
+    const groupsHtml = acts.length ? acts.map(act => {
+      const items = visible.filter(x => x.act === act);
+      return `
+        <div class="wk-card">
+          <h4 style="margin:0 0 10px;color:var(--gold-strong)">${esc(act)}</h4>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            ${items.map(it => {
+              const isDone = !!checked[it.id];
+              return `
+                <label style="display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border-radius:8px;cursor:pointer;border:1px solid ${isDone ? "rgba(101,202,138,.4)" : "var(--border)"};background:${isDone ? "rgba(101,202,138,.07)" : "rgba(255,255,255,.02)"};opacity:${isDone ? "0.78" : "1"}">
+                  <input type="checkbox" ${isDone ? "checked" : ""} onchange="PoE2Workshop.toggleCampItem('${esc(it.id)}')" style="width:16px;height:16px;margin-top:2px;flex-shrink:0" />
+                  <div style="flex:1;min-width:0">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      ${kindBadge[it.kind] || ""}
+                      <strong style="color:${isDone ? "#86EFAC" : "var(--text)"};text-decoration:${isDone ? "line-through" : "none"}">${esc(it.reward)}</strong>
+                      <span style="font-size:12px;color:var(--gold)">${esc(it.zone)} · ${esc(it.boss)}</span>
+                    </div>
+                    <div style="font-size:12px;color:var(--muted);margin-top:3px">${esc(it.tip)}</div>
+                  </div>
+                </label>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }).join("") : '<div class="wk-card" style="text-align:center;color:#86EFAC;padding:28px">🎉 当前筛选下的 1.0 永久奖励已全部拿齐！可以安心进异界刷图了！</div>';
+
+    pane.innerHTML = `
+      <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
+        <div class="wk-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <h3 style="margin:0 0 4px">🗺️ PoE2 1.0 开荒剧情永久奖励核对清单（自动保存在本机）</h3>
+              <div style="font-size:12px;color:var(--muted)">借鉴 <strong>PoE-Helper-Pro / Poe2Storyguide</strong>：汇总 1–4 章与间章全部永久天赋点、+100 精魂、永久抗性与升华试炼，再也不会漏拿任务书！</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <select style="width:auto;min-width:130px" onchange="PoE2Workshop.switchCampChar(this.value)">
+                ${Object.keys(CAMP_DATA.chars).map(c => `<option value="${esc(c)}" ${c === CAMP_DATA.active ? "selected" : ""}>角色：${esc(c)}</option>`).join("")}
+              </select>
+              <button class="btn btn-gold-outline" style="padding:5px 10px;font-size:12px" onclick="PoE2Workshop.addCampChar()">+ 新建小号</button>
+              <button class="btn" style="padding:5px 10px;font-size:12px" onclick="PoE2Workshop.resetCampChar()">重置本角色</button>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:10px">
+            <div style="padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)">
+              <div style="font-size:11.5px;color:var(--muted)">已拿永久天赋技能点</div>
+              <div class="mono-num" style="font-size:21px;font-weight:800;color:var(--gold-strong)">${gotPts} / ${totalPts} 点</div>
+            </div>
+            <div style="padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)">
+              <div style="font-size:11.5px;color:var(--muted)">已拿永久精魂 (Spirit)</div>
+              <div class="mono-num" style="font-size:21px;font-weight:800;color:#8CECE2">${gotSpirit} / ${totalSpirit}</div>
+            </div>
+            <div style="padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)">
+              <div style="font-size:11.5px;color:var(--muted)">剧情永久奖励完成度</div>
+              <div class="mono-num" style="font-size:21px;font-weight:800;color:#65CA8A">${doneCnt} / ${CAMPAIGN_REWARDS_10.length} (${pct}%)</div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${[["all", "全部奖励"], ["todo", "仅看未拿"], ["skill", "仅看天赋技能点"], ["spirit_res", "仅看精魂 & 抗性"]].map(([k, lbl]) =>
+              `<button class="btn ${CAMP_FILTER === k ? "btn-primary" : ""}" style="padding:4px 11px;font-size:12px" onclick="PoE2Workshop.setCampFilter('${k}')">${lbl}</button>`
+            ).join("")}
+          </div>
+        </div>
+        ${groupsHtml}
+      </div>
+    `;
+  }
+
   function copyRaw(text, label) { copyText(text, label); }
 
   window.PoE2Workshop = {
     ensureInit,
     switchTab,
+    setTab: switchTab,
     resetCurrentTab,
     setStrictness,
     setFilterField,
@@ -1841,6 +2366,15 @@
     downloadFixedFilter,
     copyFixedFilter,
     sendDiagToChat,
+    parseClientLogFile,
+    loadDemoClientLog,
+    setMapWindow,
+    exportMapsCsv,
+    toggleCampItem,
+    setCampFilter,
+    switchCampChar,
+    addCampChar,
+    resetCampChar,
     copyRaw,
   };
 })();

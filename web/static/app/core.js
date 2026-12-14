@@ -182,6 +182,131 @@ function sendParsedItemToAI() {
   sendChat();
 }
 
+function sendPastedItemToForge() {
+  const raw = (document.getElementById("paste-item-text").value || "").trim();
+  if (!raw) return;
+  openItemPasteModal(false);
+  if (typeof switchWorkspace === "function") switchWorkspace("craft");
+  setTimeout(() => {
+    const rawInp = document.getElementById("fg-bp-raw");
+    if (rawInp) rawInp.value = raw;
+    if (window.ForgeSim && typeof window.ForgeSim.importRawText === "function") {
+      window.ForgeSim.importRawText(raw);
+    }
+  }, 120);
+}
+
+async function comparePastedItemWithBuild() {
+  const raw = (document.getElementById("paste-item-text")?.value || "").trim();
+  const box = document.getElementById("paste-item-preview");
+  if (!box) return;
+  if (!raw) {
+    box.style.display = "block";
+    box.innerHTML = '<span style="color:var(--danger)">请先在游戏内对装备按 Ctrl+C 复制后粘贴到上方文本框</span>';
+    return;
+  }
+  box.style.display = "block";
+  box.innerHTML = '<div style="color:var(--gold-strong)">正在调用 PoE2 1.0 计算引擎对比换装前后 DPS / EHP / 抗性…</div>';
+
+  const d = window.POB2_PROFILE || null;
+  const lvInp = document.getElementById("pob-calc-level");
+  const skInp = document.getElementById("pob-calc-skill-inp");
+  const slotSel = document.getElementById("paste-item-slot");
+  const className = (typeof TREE !== "undefined" && TREE.loaded && TREE.classKey) ? TREE.classKey : (d?.class_name || "游侠");
+  const ascName = (typeof TREE !== "undefined" && TREE.loaded && TREE.ascKey) ? TREE.ascKey : (d?.ascendancy_name || "");
+  const mainIds = (typeof TREE !== "undefined" && TREE.loaded) ? [...TREE.alloc].filter(id => id !== TREE.startId) : (d?.passives || []);
+  const ascIds = (typeof TREE !== "undefined" && TREE.loaded) ? [...TREE.ascAlloc].filter(id => id !== TREE.ascStartId) : (d?.asc_passives || []);
+  const anointId = (typeof TREE !== "undefined" && TREE.loaded) ? (TREE.anointId || "") : "";
+  const level = Math.max(1, Math.min(100, Number(lvInp?.value || d?.level || 90)));
+  const selectedSkill = (skInp?.value || "").trim();
+  const combatCfg = typeof _buildPobCombatPayload === "function" ? _buildPobCombatPayload() : {};
+
+  try {
+    const resp = await fetch("/api/pob/compare_item", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        raw_item_text: raw,
+        slot_override: slotSel?.value || "",
+        class_name: className,
+        ascendancy_name: ascName,
+        level,
+        main_node_ids: mainIds,
+        asc_node_ids: ascIds,
+        anoint_node_id: anointId,
+        equipment: d?.equipment || [],
+        jewels: d?.jewels || [],
+        skills: d?.skills || [],
+        selected_skill: selectedSkill,
+        combat_config: combatCfg,
+        realm: typeof MARKET_REALM !== "undefined" ? MARKET_REALM : "intl",
+      }),
+    });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) {
+      box.innerHTML = `<span style="color:var(--danger)">${escHtml(res.error || res.detail || "对比失败")}</span>`;
+      return;
+    }
+    const dl = res.deltas || {};
+    const it = res.parsed_item || {};
+    const tr = res.trade_search || {};
+    const fmtDelta = (v, unit = "", pct = null) => {
+      const n = Number(v || 0);
+      const cls = n > 0 ? "color:#65CA8A" : (n < 0 ? "color:#F87171" : "color:var(--muted)");
+      const sign = n > 0 ? "+" : "";
+      const pTxt = pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : "";
+      return `<span class="mono-num" style="font-weight:700;${cls}">${sign}${Math.abs(n) >= 1000 ? n.toLocaleString() : n}${unit}${pTxt}</span>`;
+    };
+    const vColor = res.verdict_level === "upgrade" ? "#65CA8A" : (res.verdict_level === "downgrade" ? "#F87171" : "#FBD076");
+    const replacedHtml = res.replaced_item
+      ? `<span style="color:var(--muted)">替换原「${escHtml(res.replaced_item.slot)}」：<strong>${escHtml(res.replaced_item.name)}</strong></span>`
+      : `<span style="color:var(--muted)">当前角色未导入「${escHtml(res.slot_label)}」，按空槽直接穿上计算（可先在「多流派参考」或「天赋构筑台」载入你的 PoB2 角色）</span>`;
+
+    const modsHtml = (it.classified_mods || []).map(m => {
+      const af = m.affix_type ? `<span class="affix-chip ${m.affix_type === "前缀" ? "pre" : "suf"}">${escHtml(m.affix_type)}</span>` : "";
+      const tb = m.tier ? `<span class="tier-badge ${m.tier === 1 ? "tier-t1" : (m.tier === 2 ? "tier-t2" : "tier-low")}">T${m.tier}${m.tier_total ? "/" + m.tier_total : ""}</span>` : "";
+      return `<div style="display:flex;align-items:center;gap:6px;margin:2px 0">${af}${tb}<span style="color:var(--mod-blue)">${escHtml(m.text)}</span></div>`;
+    }).join("");
+
+    const warnHtml = (res.warnings || []).length
+      ? `<div style="margin-top:8px;padding:7px 10px;border-radius:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.35);color:#FCA5A5;font-size:12px">${res.warnings.map(w => `<div>⚠ ${escHtml(w)}</div>`).join("")}</div>`
+      : "";
+
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+        <div>
+          <strong style="font-size:14px;color:var(--gold-strong)">${escHtml(it.name || it.base_name)}</strong>
+          ${it.base_name && it.base_name !== it.name ? ` <span style="color:var(--muted)">(${escHtml(it.base_name)})</span>` : ""}
+          <span class="tag-pill" style="margin-left:6px">${escHtml(res.slot_label)}</span>
+          <span class="tag-pill mono-num">物等 ${it.item_level || 82}</span>
+          ${it.t1_count ? `<span class="tag-pill" style="color:#FBD076;border-color:rgba(251,208,118,.45)">${it.t1_count} 条 T1</span>` : ""}
+        </div>
+        <span style="font-size:12px;color:var(--muted)">对比技能：<strong>${escHtml(res.active_skill || "")}</strong></span>
+      </div>
+      <div style="font-size:12px;margin-bottom:8px">${replacedHtml}</div>
+      <div style="padding:8px 11px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid ${vColor};color:${vColor};font-weight:700;font-size:13px;margin-bottom:10px">
+        ${escHtml(res.verdict)}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px;margin-bottom:10px">
+        <div class="kpi-box" style="padding:8px 10px"><div class="kpi-label">总 DPS 变化</div><div>${fmtDelta(dl.dps, "", dl.dps_pct)}</div><div class="mono-num" style="font-size:11px;color:var(--dim)">${Math.round(res.before.offense.total_dps).toLocaleString()} → ${Math.round(res.after.offense.total_dps).toLocaleString()}</div></div>
+        <div class="kpi-box" style="padding:8px 10px"><div class="kpi-label">有效生命 EHP</div><div>${fmtDelta(dl.ehp, "", dl.ehp_pct)}</div><div class="mono-num" style="font-size:11px;color:var(--dim)">${Math.round(res.before.defense.ehp).toLocaleString()} → ${Math.round(res.after.defense.ehp).toLocaleString()}</div></div>
+        <div class="kpi-box" style="padding:8px 10px"><div class="kpi-label">生命 / 护盾 / 精魂</div><div style="font-size:12px">血 ${fmtDelta(dl.life)} · 盾 ${fmtDelta(dl.energy_shield)} · 精 ${fmtDelta(dl.spirit)}</div></div>
+        <div class="kpi-box" style="padding:8px 10px"><div class="kpi-label">抗性变动</div><div style="font-size:12px">火 ${fmtDelta(dl.fire_res, "%")} 冰 ${fmtDelta(dl.cold_res, "%")} 电 ${fmtDelta(dl.light_res, "%")} 混 ${fmtDelta(dl.chaos_res, "%")}</div></div>
+        <div class="kpi-box" style="padding:8px 10px"><div class="kpi-label">护甲 / 闪避 / 移速</div><div style="font-size:12px">甲 ${fmtDelta(dl.armour)} · 闪 ${fmtDelta(dl.evasion)} · 速 ${fmtDelta(dl.move_speed_pct, "%")}</div></div>
+        <div class="kpi-box" style="padding:8px 10px"><div class="kpi-label">三维属性</div><div style="font-size:12px">力 ${fmtDelta(dl.str)} · 敏 ${fmtDelta(dl.dex)} · 智 ${fmtDelta(dl.int)}</div></div>
+      </div>
+      ${warnHtml}
+      ${modsHtml ? `<div style="margin-top:8px"><div style="font-size:11.5px;color:var(--dim);margin-bottom:4px">1.0 词缀前后缀与 T 级鉴定：</div>${modsHtml}</div>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">
+        <a class="btn btn-gold-outline" style="padding:4px 10px;font-size:12px;text-decoration:none" href="${escAttr(tr.intl_url || "https://www.pathofexile.com/trade2/search/poe2/")}" target="_blank" rel="noopener">🌐 国际服 Trade2 搜同底材 ↗</a>
+        <button class="btn" style="padding:4px 10px;font-size:12px" onclick="navigator.clipboard?.writeText(${escAttr(JSON.stringify(tr.copy_name_cn || ""))}).catch(()=>{});window.open('https://poe.game.qq.com/trade2/search/poe2/','_blank','noopener')">🇨🇳 复制中文名去国服集市 ↗</button>
+      </div>
+    `;
+  } catch (e) {
+    box.innerHTML = `<span style="color:var(--danger)">对比计算失败：${escHtml(e.message)}</span>`;
+  }
+}
+
 function openToolboxModal(open) {
   const m = document.getElementById("toolbox-modal");
   if (!m) return;

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from server.atlas import get_atlas_db
 from server.pob2 import export_pob2_code, parse_pob2_build
-from server.pob2_calc import calculate_pob2_build
+from server.pob2_calc import calculate_pob2_build, compare_pob2_item
 
 router = APIRouter(prefix="/api/pob", tags=["pob2"])
 
@@ -105,3 +105,41 @@ def api_pob_export(req: PobExportReq):
         level=req.level,
     )
     return {"ok": True, "code": code, "node_count": len(main_nodes) + len(asc_nodes)}
+
+
+class PobCompareItemReq(BaseModel):
+    raw_item_text: str = Field(..., min_length=4, max_length=20000)
+    slot_override: str = ""
+    class_name: str = ""
+    ascendancy_name: str = ""
+    level: int = Field(default=90, ge=1, le=100)
+    main_node_ids: list[str] = Field(default_factory=list)
+    asc_node_ids: list[str] = Field(default_factory=list)
+    anoint_node_id: str = ""
+    equipment: list[dict] = Field(default_factory=list)
+    jewels: list[dict] = Field(default_factory=list)
+    skills: list[dict] = Field(default_factory=list)
+    selected_skill: str = ""
+    combat_config: dict = Field(default_factory=dict)
+    realm: str = "intl"
+
+
+@router.post("/compare_item")
+def api_pob_compare_item(req: PobCompareItemReq):
+    """Ctrl+C 游戏内装备一键对比当前 PoB2/天梯角色：秒算 DPS / EHP / 抗性 / 属性变化与官方 Trade2 搜同款链接。"""
+    return compare_pob2_item(
+        raw_item_text=req.raw_item_text,
+        slot_override=req.slot_override,
+        class_name=req.class_name,
+        ascendancy_name=req.ascendancy_name,
+        level=req.level,
+        main_node_ids=req.main_node_ids,
+        asc_node_ids=req.asc_node_ids,
+        anoint_node_id=req.anoint_node_id,
+        equipment=req.equipment,
+        jewels=req.jewels,
+        skills=req.skills,
+        selected_skill=req.selected_skill,
+        combat_config=req.combat_config,
+        realm=req.realm,
+    )

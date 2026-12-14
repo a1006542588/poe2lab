@@ -39,6 +39,7 @@ from server.crafting_sim import (
     format_sim_item_for_ai,
     get_essences_for_category,
     get_runes_for_category,
+    run_monte_carlo_craft,
     sanitize_poe2_terms,
 )
 from server import database as database_mod
@@ -232,6 +233,36 @@ def craft_pool(req: CraftPoolReq):
         target_keywords=req.target_keywords,
         min_mod_lvl=req.min_mod_lvl,
         active_omens=req.active_omens,
+    )
+
+
+class CraftMonteCarloReq(BaseModel):
+    category: str = Field(..., min_length=1, max_length=80)
+    item_level: int = Field(default=82, ge=1, le=100)
+    current_item: dict | None = None
+    target_keywords: list[str] = Field(default_factory=list)
+    affix_filter: str = ""
+    max_tier: int = Field(default=2, ge=0, le=10)
+    strategy: str = "chaos_whittling"
+    base_cost_ex: float = Field(default=5.0, ge=0, le=50000)
+    trials: int = Field(default=2000, ge=200, le=5000)
+
+
+@router.post("/monte_carlo")
+def craft_monte_carlo(req: CraftMonteCarloReq):
+    """蒙特卡洛做装期望成本计算器（零 AI 消耗，直连 1.0 权重池与 poe.ninja 实时物价）。"""
+    atlas = get_atlas_db()
+    return run_monte_carlo_craft(
+        atlas,
+        category=req.category,
+        item_level=req.item_level,
+        current_item=req.current_item,
+        target_keywords=req.target_keywords,
+        affix_filter=req.affix_filter,
+        max_tier=req.max_tier,
+        strategy=req.strategy,
+        base_cost_ex=req.base_cost_ex,
+        trials=req.trials,
     )
 
 

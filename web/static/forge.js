@@ -1026,11 +1026,130 @@
   }
 
   function switchRightTab(tab) {
-    ["bp", "ai", "pool"].forEach(t => {
+    ["bp", "mc", "ai", "pool"].forEach(t => {
       document.getElementById("fgr-tab-" + t)?.classList.toggle("active", t === tab);
       document.getElementById("fgr-pane-" + t)?.classList.toggle("active", t === tab);
     });
     if (tab === "pool") refreshPool();
+  }
+
+  function setMcTarget(kw) {
+    const inp = document.getElementById("fg-mc-targets");
+    if (inp) inp.value = kw || "";
+    runMonteCarlo();
+  }
+
+  async function runMonteCarlo() {
+    const box = document.getElementById("fg-mc-result");
+    const btn = document.getElementById("fg-mc-run-btn");
+    if (!box) return;
+    const cat = STATE.item?.category || document.getElementById("fg-cat")?.value || "法杖";
+    const ilvl = Number(STATE.item?.item_level || document.getElementById("fg-ilvl")?.value || 82);
+    const strat = document.getElementById("fg-mc-strategy")?.value || "chaos_whittling";
+    const rawTargets = (document.getElementById("fg-mc-targets")?.value || "").trim();
+    const targets = rawTargets ? rawTargets.split(/[,，、;；]+/).map(s => s.trim()).filter(Boolean) : [];
+    const maxTier = Number(document.getElementById("fg-mc-tier")?.value ?? 2);
+    const affix = document.getElementById("fg-mc-affix")?.value || "";
+    const baseCost = Number(document.getElementById("fg-mc-basecost")?.value || 0);
+
+    if (btn) btn.disabled = true;
+    box.innerHTML = '<div style="color:var(--gold-strong);padding:12px">正在跑 2,000 次蒙特卡洛概率模拟并联动实时物价…</div>';
+    try {
+      const resp = await fetch("/api/craft/monte_carlo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: cat,
+          item_level: ilvl,
+          current_item: STATE.item || null,
+          target_keywords: targets,
+          affix_filter: affix,
+          max_tier: maxTier,
+          strategy: strat,
+          base_cost_ex: baseCost,
+          trials: 2000,
+        }),
+      });
+      const res = await resp.json();
+      if (!resp.ok || !res.ok) {
+        box.innerHTML = `<div style="color:var(--danger);padding:10px;font-size:12.5px">${esc(res.error || res.detail || "模拟失败")}</div>`;
+        return;
+      }
+      const maxPct = Math.max(1, ...(res.histogram || []).map(h => Number(h.pct || 0)));
+      const barsHtml = (res.histogram || []).map(h => `
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0" title="${esc(h.label)}：占比 ${h.pct}%（约 ${h.cost_mid_ex} E）">
+          <div style="font-size:10px;color:var(--muted)" class="mono-num">${h.pct}%</div>
+          <div style="width:100%;height:56px;display:flex;align-items:flex-end">
+            <div style="width:100%;height:${Math.max(4, Math.round((h.pct / maxPct) * 52))}px;border-radius:3px 3px 0 0;background:linear-gradient(180deg,#F5C469,#B37A2A)"></div>
+          </div>
+          <div style="font-size:9.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${esc(h.label)}</div>
+        </div>
+      `).join("");
+
+      const tdHtml = (res.target_details || []).map(td => `
+        <div style="font-size:11.5px;padding:6px 8px;border-radius:6px;background:rgba(255,255,255,.03);border:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;gap:6px">
+            <strong style="color:var(--gold-strong)">${esc(td.keyword)}</strong>
+            <span class="mono-num" style="color:#8CECE2">单抽 ${td.single_roll_pct}%（权重 ${td.hit_weight}/${td.total_weight}）</span>
+          </div>
+          <div style="color:var(--muted);margin-top:2px">${esc(td.sample_text)}</div>
+        </div>
+      `).join("");
+
+      const brHtml = (res.currency_breakdown || []).map(b => `
+        <tr>
+          <td>${esc(b.name)}</td>
+          <td class="mono-num">${b.unit_ex} E</td>
+          <td class="mono-num">×${b.qty_p50}</td>
+          <td class="mono-num" style="color:var(--gold-strong)">${b.cost_p50_ex} E</td>
+        </tr>
+      `).join("");
+
+      const fmtCostMain = (ex, dv) => Number(dv) >= 1 ? `${Number(dv).toLocaleString()} D` : `${Number(ex).toLocaleString()} E`;
+      const fmtCostSub = (ex, dv, tr) => Number(dv) >= 1 ? `≈ ${Math.round(Number(ex)).toLocaleString()} E · ${tr}次` : `≈ ${dv} D · ${tr}次`;
+      const lowOddsWarn = Number(res.hit_prob_per_try_pct || 0) < 0.05
+        ? `<div style="padding:7px 9px;border-radius:6px;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.4);color:#FCA5A5;font-size:11.5px">⚠ 该词缀在当前工艺池中单抽权重极低（${res.hit_prob_per_try_pct}%），纯硬洗期望成本极高，强烈建议直接在市集购买已带此词缀的底材或成品！</div>`
+        : "";
+
+      box.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+          <div class="kpi-box" style="padding:7px 8px;border-color:rgba(101,202,138,.4)">
+            <div class="kpi-label">欧皇价 (P10)</div>
+            <div class="mono-num" style="font-size:14px;font-weight:700;color:#65CA8A">${fmtCostMain(res.cost_ex.p10, res.cost_div.p10)}</div>
+            <div class="mono-num" style="font-size:10.5px;color:var(--muted)">${fmtCostSub(res.cost_ex.p10, res.cost_div.p10, res.tries.p10)}</div>
+          </div>
+          <div class="kpi-box" style="padding:7px 8px;border-color:var(--gold)">
+            <div class="kpi-label">中位造价 (P50)</div>
+            <div class="mono-num" style="font-size:14px;font-weight:700;color:var(--gold-strong)">${fmtCostMain(res.cost_ex.p50, res.cost_div.p50)}</div>
+            <div class="mono-num" style="font-size:10.5px;color:var(--muted)">${fmtCostSub(res.cost_ex.p50, res.cost_div.p50, res.tries.p50)}</div>
+          </div>
+          <div class="kpi-box" style="padding:7px 8px;border-color:rgba(248,113,113,.45)">
+            <div class="kpi-label">非洲止损 (P90)</div>
+            <div class="mono-num" style="font-size:14px;font-weight:700;color:#FCA5A5">${fmtCostMain(res.cost_ex.p90, res.cost_div.p90)}</div>
+            <div class="mono-num" style="font-size:10.5px;color:var(--muted)">${fmtCostSub(res.cost_ex.p90, res.cost_div.p90, res.tries.p90)}</div>
+          </div>
+        </div>
+        ${lowOddsWarn}
+        <div style="padding:8px 10px;border-radius:7px;background:rgba(216,168,90,.09);border:1px solid rgba(216,168,90,.35);font-size:12px;line-height:1.55;color:var(--text)">
+          <strong>单次命中率 ${res.hit_prob_per_try_pct}%</strong>（均值 ${res.tries.avg} 次 · 汇率 1D≈${res.divine_to_exalted}E）<br/>${esc(res.stop_loss_advice)}
+        </div>
+        <div style="padding:8px 10px;border-radius:7px;background:var(--bg);border:1px solid var(--border)">
+          <div style="font-size:11px;color:var(--dim);margin-bottom:6px">2,000 次模拟尝试次数分布</div>
+          <div style="display:flex;gap:4px;align-items:flex-end">${barsHtml}</div>
+        </div>
+        ${tdHtml}
+        <div style="border:1px solid var(--border);border-radius:7px;overflow:hidden">
+          <table class="wallet-table" style="font-size:11.5px">
+            <thead><tr><th>通货/成本项</th><th>实时单价</th><th>P50用量</th><th>P50小计</th></tr></thead>
+            <tbody>${brHtml}</tbody>
+          </table>
+        </div>
+      `;
+    } catch (e) {
+      box.innerHTML = `<div style="color:var(--danger);padding:10px">模拟请求失败：${esc(e.message)}</div>`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   /* ==================== AI 引导式分步做装蓝图 ==================== */
@@ -2007,6 +2126,8 @@
     pickPobItemByFlatIdx,
     loadPobItem,
     switchRightTab,
+    setMcTarget,
+    runMonteCarlo,
     setBlueprintMode,
     generateBlueprint,
     stopBlueprint,

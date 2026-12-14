@@ -2,6 +2,7 @@
 let MARKET_LOADED = false;
 let MARKET_REALM = localStorage.getItem("poe2_market_realm") || "intl"; // intl | cn
 let MARKET_LAST_RES = null;
+let MARKET_ALL_ITEMS = [];
 
 function initMarketRealmUI() {
   const isCn = MARKET_REALM === "cn";
@@ -99,6 +100,8 @@ function renderMarketTable(res) {
 
   if (!tbody) return;
   const items = res.items || [];
+  updateMarketConverter();
+  renderMarketRadar(MARKET_ALL_ITEMS.length ? MARKET_ALL_ITEMS : items);
   if (!items.length) {
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--dim);padding:20px">未检索到匹配的交易品</td></tr>';
     return;
@@ -139,6 +142,10 @@ async function runMarketSearch() {
   try {
     const res = await fetch(`/api/market/prices?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&limit=120`).then(r => r.json());
     MARKET_LAST_RES = res;
+    if (!q && !cat && (res.items || []).length) {
+      MARKET_ALL_ITEMS = res.items;
+      populateMarketConverterOptions(res.items);
+    }
     const catSel = document.getElementById("mkt-cat");
     if (catSel && catSel.options.length <= 1 && (res.categories || []).length) {
       res.categories.forEach(c => {
@@ -181,6 +188,79 @@ async function refreshMarketPrices(targetLeague = "") {
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "同步国际服最新市价"; }
   }
+}
+
+function populateMarketConverterOptions(items) {
+  const sel = document.getElementById("mkt-conv-item");
+  if (!sel) return;
+  const cur = sel.value || "__divine__";
+  const baseOpts = [
+    '<option value="__divine__">神圣石 (Divine Orb)</option>',
+    '<option value="__chaos__">混沌石 (Chaos Orb)</option>',
+    '<option value="__exalted__">崇高石 (Exalted Orb)</option>',
+  ];
+  const topItems = (items || [])
+    .filter(x => Number(x.divine || 0) > 0 && !/^(Divine Orb|Chaos Orb|Exalted Orb)$/i.test(x.name_en || ""))
+    .slice(0, 36);
+  sel.innerHTML = baseOpts.join("") + topItems.map(x =>
+    `<option value="${escAttr(x.name_en || x.name_cn)}">${escHtml(x.name_cn || x.name_en)} (${Number(x.divine).toFixed(2)}D)</option>`
+  ).join("");
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+}
+
+function updateMarketConverter() {
+  const out = document.getElementById("mkt-conv-out");
+  const amtInp = document.getElementById("mkt-conv-amt");
+  const sel = document.getElementById("mkt-conv-item");
+  if (!out || !MARKET_LAST_RES) return;
+  const rt = MARKET_LAST_RES.rates || {};
+  const isCn = MARKET_REALM === "cn";
+  const intlDE = Math.max(1, Number(rt.divine_to_exalted || 120));
+  const intlDC = Math.max(1, Number(rt.divine_to_chaos || 60));
+  const cnDE = Math.max(1, Number(document.getElementById("mkt-cn-de")?.value || intlDE));
+  const cnMult = Math.max(0.1, Number(document.getElementById("mkt-cn-mult")?.value || 1.0));
+  const effDE = isCn ? cnDE : intlDE;
+  const amt = Math.max(0, Number(amtInp?.value || 0));
+  const key = sel?.value || "__divine__";
+
+  let unitDiv = 1.0;
+  if (key === "__divine__") unitDiv = 1.0;
+  else if (key === "__chaos__") unitDiv = 1.0 / intlDC;
+  else if (key === "__exalted__") unitDiv = 1.0 / effDE;
+  else {
+    const pool = MARKET_ALL_ITEMS.length ? MARKET_ALL_ITEMS : (MARKET_LAST_RES.items || []);
+    const found = pool.find(x => (x.name_en || x.name_cn) === key);
+    if (found) unitDiv = Number(found.divine || 0) * (isCn ? cnMult : 1.0);
+  }
+  const totalD = amt * unitDiv;
+  const totalC = totalD * intlDC;
+  const totalE = totalD * effDE;
+  out.innerHTML =
+    `<strong style="color:var(--gold-strong)">${totalD.toFixed(totalD >= 1 ? 2 : 3)} 神圣(D)</strong>` +
+    ` &nbsp;≈&nbsp; <strong style="color:#8CECE2">${totalC.toFixed(1)} 混沌(C)</strong>` +
+    ` &nbsp;≈&nbsp; <strong>${totalE.toFixed(1)} 崇高(E)</strong>`;
+}
+
+function quickFilterMarket(kw) {
+  const inp = document.getElementById("mkt-kw");
+  if (inp) inp.value = kw || "";
+  runMarketSearch();
+}
+
+function renderMarketRadar(items) {
+  const upEl = document.getElementById("mkt-radar-up");
+  const dnEl = document.getElementById("mkt-radar-down");
+  if (!upEl || !dnEl) return;
+  const valid = (items || []).filter(x => Number(x.exalted || 0) >= 3 && Number.isFinite(Number(x.change_7d_pct)));
+  const gainers = [...valid].filter(x => Number(x.change_7d_pct) > 0).sort((a, b) => Number(b.change_7d_pct) - Number(a.change_7d_pct)).slice(0, 4);
+  const losers = [...valid].filter(x => Number(x.change_7d_pct) < 0).sort((a, b) => Number(a.change_7d_pct) - Number(b.change_7d_pct)).slice(0, 4);
+
+  upEl.innerHTML = `<span style="color:#65CA8A;font-weight:700">📈 领涨：</span>` + (gainers.length
+    ? gainers.map(x => `<button type="button" class="btn" style="padding:2px 8px;font-size:11px;border-color:rgba(101,202,138,.4)" onclick="quickFilterMarket('${escAttr(x.name_cn || x.name_en)}')">${escHtml(x.name_cn || x.name_en)} <span style="color:#65CA8A">+${Number(x.change_7d_pct).toFixed(0)}%</span></button>`).join("")
+    : '<span style="color:var(--dim)">行情平稳</span>');
+  dnEl.innerHTML = `<span style="color:#FCA5A5;font-weight:700">📉 回调：</span>` + (losers.length
+    ? losers.map(x => `<button type="button" class="btn" style="padding:2px 8px;font-size:11px;border-color:rgba(248,113,113,.38)" onclick="quickFilterMarket('${escAttr(x.name_cn || x.name_en)}')">${escHtml(x.name_cn || x.name_en)} <span style="color:#FCA5A5">${Number(x.change_7d_pct).toFixed(0)}%</span></button>`).join("")
+    : '<span style="color:var(--dim)">暂无明显回调</span>');
 }
 
 let WIKI_PAGES = null;
