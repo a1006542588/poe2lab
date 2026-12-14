@@ -11,6 +11,7 @@
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/static/styles/workbench.css?v=2">
+<link rel="stylesheet" href="/static/styles/workshop.css?v=2">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 </head>
 <body data-ws="chat">
@@ -52,6 +53,10 @@
     <button class="ws-tab" id="wstab-plaza" onclick="switchWorkspace('plaza')">
       <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
       构筑广场
+    </button>
+    <button class="ws-tab" id="wstab-workshop" onclick="switchWorkspace('workshop')">
+      <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+      实用工坊
     </button>
   </nav>
 
@@ -1153,6 +1158,9 @@
   </div>
 </section>
 
+<!-- ================= WORKSPACE 6: 实用工坊（掉落过滤 / 国际服汉化 / 国服国际服功能补丁） ================= -->
+<section class="ws-page" id="ws-workshop"></section>
+
 <!-- ================= WORKSPACE 5: 独立全宽 BD 分享广场 ================= -->
 <section class="ws-page" id="ws-plaza">
   <div class="plaza-page-inner" style="max-width:1280px">
@@ -1689,7 +1697,7 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/app/core.js"></script>
+<script src="/static/app/core.js?v=2"></script>
 <script src="/static/app/plaza.js"></script>
 <script src="/static/app/account.js"></script>
 <script src="/static/app/settings.js"></script>
@@ -1707,5 +1715,6 @@
 <script src="/static/poe2_fx.js"></script>
 <script src="/static/rag3d.js"></script>
 <script src="/static/forge.js?v=10"></script>
+<script src="/static/app/workshop.js?v=2"></script>
 </body>
 </html>

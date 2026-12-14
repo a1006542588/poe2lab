@@ -116,7 +116,7 @@ python3 -m venv .venv
 
 | 模块 | 常用入口 |
 | :--- | :--- |
-| [在线工作台](web/) | [构筑广场](web/static/app/plaza.js) · [构筑预览](web/static/bd_viewer.js) · [做装台](web/static/forge.js) |
+| [在线工作台](web/) | [构筑广场](web/static/app/plaza.js) · [构筑预览](web/static/bd_viewer.js) · [做装台](web/static/forge.js) · [实用工坊](web/static/app/workshop.js) |
 | [服务端](server/) | [API 路由](server/routers/) · [计费](server/billing.py) · [AI 预算](server/ai_budget.py) |
 | [共用引擎](engine/) | [图鉴与工具](engine/agent.py) · [多专家分析](engine/multi_agent.py) |
 | [桌面应用](desktop/) | [启动入口](desktop/__main__.py) · [快捷方式](desktop/shortcut.py) · [版本更新](desktop/updater.py) |

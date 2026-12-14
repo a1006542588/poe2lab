@@ -260,7 +260,7 @@ const INTEL_TABS = ["rag", "wiki", "builds", "logic"];
 const ATLAS_DB_TABS = ["uniques", "mods", "bases", "craft", "skills", "asc", "anoint"];
 
 function switchWorkspace(ws) {
-  const valid = ["chat", "intel", "forge", "market", "atlas", "tree", "plaza"];
+  const valid = ["chat", "intel", "forge", "market", "atlas", "tree", "plaza", "workshop"];
   const target = valid.includes(ws) ? ws : "chat";
   const apply = () => {
     document.body.setAttribute("data-ws", target);
@@ -299,6 +299,8 @@ function switchWorkspace(ws) {
     }, 60);
   } else if (target === "plaza") {
     loadPlaza();
+  } else if (target === "workshop" && window.PoE2Workshop) {
+    PoE2Workshop.ensureInit();
   }
 }
 
