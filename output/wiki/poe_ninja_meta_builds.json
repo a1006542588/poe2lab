@@ -1,18 +1,18 @@
 {
-  "version": "2026-12-12-v6",
-  "patch_scope": "1.0 职业分布快照与参考分析（非角色实测）；0.2–0.5.5 历史蓝图含引擎估算",
-  "source": "poe.ninja 职业分布、Maxroll 署名攻略、本地 1.0 数据库及历史蓝图",
-  "total_builds": 72,
-  "covered_ascendancies": 25,
+  "version": "2026-12-14-v7",
+  "patch_scope": "1.0 瓦尔克拉斯征服者实时天梯 26 套头部实装 + 7 套 Maxroll 分阶段开荒规划；0.2–0.5.5 历史蓝图 60 套",
+  "source": "poe.ninja 1.0 实时天梯角色实装（114,381 角色）、Maxroll 分阶段攻略、本地 1.0 全量数据库",
+  "total_builds": 93,
+  "covered_ascendancies": 27,
   "seasons": [
     {
       "code": "1.0",
       "name": "1.0 瓦尔克拉斯征服者",
       "en": "Conquerors of Wraeclast",
-      "date": "2026-12-12 12:00",
+      "date": "2026-12-14",
       "status": "active",
-      "count": 12,
-      "desc_cn": "开服日职业占比含未升华，技能与角色榜待核验。"
+      "count": 33,
+      "desc_cn": "1.0 实时天梯 11.4 万角色实录：26 套 Lv.92–98 头部实装 + 7 套分阶段开荒规划，全含装备/技能/天赋盘"
     },
     {
       "code": "0.5.5",
@@ -9213,255 +9213,1033 @@
       "season_desc": "女猎手、巫妖、匠师与战术家常青经典"
     },
     {
-      "id": "ref10-engage",
+      "id": "ninja10-master_cyclone",
       "season": "1.0",
       "season_name": "1.0 瓦尔克拉斯征服者",
       "season_en": "Conquerors of Wraeclast",
-      "class_rank": 1,
-      "class_name": "决斗者",
-      "ascendancy": "",
-      "ascendancy_en": "",
-      "title": "剑盾反击 · 招架后突刺",
-      "title_en": "Duelist · Engage / Parry / Perforate",
-      "reference_type": "数据库推演",
-      "guide_source": {},
-      "playstyle_tags": [
-        "开荒低造价",
-        "攻坚首领"
-      ],
-      "skill_slugs": [
-        "Engage",
-        "Parry",
-        "Perforate"
-      ],
-      "core_skills": [
-        "无畏突刺",
-        "招架",
-        "裂地刺穿"
-      ],
-      "ascendancy_nodes": [],
-      "why_it_works": [
-        "装备可用招架的轻盾，接下可招架的击中，再以无畏突刺消耗减益，换取范围爆炸和狂怒球。",
-        "14 级起，敌人长时间停在原地时打完裂地刺穿三段；第三段钻刺才施加流血。遇到需要走位的招式就用突刺中断。"
-      ],
-      "craft_vs_buy_tips": "优先更新单手剑物理伤害和命中。轻盾承担启动条件，换双持前先规划另一种起手。",
-      "common_ai_pitfalls": [
-        "招架也会累积自身重度晕眩。没有成功招架的目标，不计突刺的爆炸收益。"
-      ]
-    },
-    {
-      "id": "ref10-poison_trap",
-      "season": "1.0",
-      "season_name": "1.0 瓦尔克拉斯征服者",
-      "season_en": "Conquerors of Wraeclast",
-      "class_rank": 2,
-      "class_name": "暗影",
-      "ascendancy": "潜伏者",
-      "ascendancy_en": "Infiltrator",
-      "title": "潜行布陷 · 毒雾接火焰",
-      "title_en": "Infiltrator · Poison Trap / Fire Trap / Detonate / Shroud",
-      "reference_type": "数据库推演",
-      "guide_source": {},
-      "playstyle_tags": [
-        "攻坚首领",
-        "持续异常"
-      ],
-      "skill_slugs": [
-        "Poison_Trap",
-        "Fire_Trap",
-        "Detonate",
-        "Shroud"
-      ],
-      "core_skills": [
-        "剧毒陷阱",
-        "火焰陷阱",
-        "引爆",
-        "幽影"
-      ],
-      "ascendancy_nodes": [
-        "不留痕迹",
-        "专业规划"
-      ],
-      "why_it_works": [
-        "先放剧毒陷阱，再放火焰陷阱。前者生成毒雾，后者的范围火焰击中在「不留痕迹」生效时可作为引爆器。",
-        "31 级起可用引爆按放置顺序触发。利用首领转阶段的空档布置，避开提前踩响的位置；在潜行下启动可获得伏击收益。"
-      ],
-      "craft_vs_buy_tips": "优先检查冷却次数、范围与命中位置。火焰陷阱基础冷却 6 秒、储存 2 次，适合预留一次应付位移。",
-      "common_ai_pitfalls": [
-        "直接触发陷阱和引爆毒雾是两件事。没有相应的引爆器击中，不能把毒雾火爆计入伤害。"
-      ]
-    },
-    {
-      "id": "ref10-cyclone",
-      "season": "1.0",
-      "season_name": "1.0 瓦尔克拉斯征服者",
-      "season_en": "Conquerors of Wraeclast",
-      "class_rank": 3,
       "class_name": "决斗者",
       "ascendancy": "万兵之主",
-      "ascendancy_en": "Master at Arms",
-      "title": "双武器组 · 旋风清路与刺穿收尾",
-      "title_en": "Master at Arms · Cyclone / Perforate",
-      "reference_type": "数据库推演",
-      "guide_source": {},
+      "ascendancy_en": "",
+      "title": "旋风斩 · 巨人之血双双手剑移动清图",
+      "title_en": "Master at Arms · Cyclone / Eviscerate",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/itsmitchyo-1500/Mitch_help",
+        "date": "2026-12-14",
+        "author": "Mitch_help (Lv.92)",
+        "account": "itsmitchyo#1500"
+      },
+      "ladder_stats": "Lv.92 · 血 1,220 / 盾 3,915 · 6 连旋风斩 · 巨人之血双剑",
+      "preview_counts": [
+        1,
+        16,
+        6,
+        147,
+        13
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "纯护盾/CI",
+      "damage_type": "物理 / 混合",
       "playstyle_tags": [
         "清图速刷",
-        "攻坚首领"
+        "移动施法",
+        "天梯实装"
       ],
       "skill_slugs": [
         "Cyclone",
-        "Perforate"
+        "Eviscerate",
+        "Engage",
+        "Tornado",
+        "Berserk"
       ],
       "core_skills": [
         "旋风斩",
-        "裂地刺穿"
+        "剔骨",
+        "无畏突刺",
+        "龙卷旋风",
+        "盛怒"
       ],
-      "ascendancy_nodes": [
-        "多重大师"
+      "key_supports": [
+        "迅猛增幅 II",
+        "先祖召唤 II",
+        "动量",
+        "Atalui's Bloodletting",
+        "Vorana's Siege",
+        "近战 II",
+        "势大力沉",
+        "野性残暴 II",
+        "持续时间延长 II",
+        "元素催化"
       ],
+      "key_uniques": [
+        "收缩指令",
+        "薛朗的背包",
+        "英雄的悲歌"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主力连法",
+          "main_skill": "旋风斩",
+          "support_gems": [
+            "迅猛增幅 II",
+            "先祖召唤 II",
+            "动量",
+            "Atalui's Bloodletting",
+            "Vorana's Siege"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "剔骨",
+          "support_gems": [
+            "近战 II",
+            "势大力沉",
+            "野性残暴 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "无畏突刺",
+          "support_gems": [],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "龙卷旋风",
+          "support_gems": [
+            "持续时间延长 II",
+            "元素催化",
+            "快速施法 II",
+            "扩展"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "盛怒",
+          "support_gems": [
+            "活力 II"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "能量球调节",
+          "support_gems": [],
+          "role": "Lv.19"
+        }
+      ],
+      "gear_blueprint": {
+        "头盔": "暗金「收缩指令」（毒蝰帽）",
+        "胸甲": "邪恶束衣（物等 80）：能量护盾提高 75% / 冰霜抗性 +38% / 闪电抗性 +7%",
+        "手套": "瓦尔手套（物等 81）：能量护盾提高 11% / +8 生命上限 / 所有近战技能等级 +2",
+        "鞋子": "缚革鞋履（物等 80）：+33 智慧 / 闪电抗性 +9% / +12 力量与敏捷",
+        "项链": "琥珀项链（物等 81）：+82 能量护盾上限 / +121 魔力上限 / 27% 提高 Global 护甲, Evasion and 能量护盾",
+        "左戒": "蓝玉戒指（物等 80）：攻击附加 19 - 29 物理伤害 / 闪电伤害提高 25% / 火焰伤害提高 19%",
+        "右戒": "黄玉戒指（物等 77）：攻击附加 12 - 18 火焰伤害 / 攻击附加 11 - 17 物理伤害 / 攻击附加 2 - 61 闪电伤害",
+        "腰带": "暗金「薛朗的背包」（精致腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "红玉（物等 22）：攻击伤害提高 8% / 近战伤害提高 12% / Gain 1 Rage on Melee Hit",
+        "生命药剂": "终极生命药剂（物等 67）：回复量降低 50% / 立即回复 / 每次使用消耗的充能次数降低 16%",
+        "魔力药剂": "终极魔力药剂（物等 61）：回复量提高 65% / 获得的充能提高 34%"
+      },
       "why_it_works": [
-        "22 级开始用旋风斩穿过散怪；万兵之主的「多重大师」让武器组分别选择武器精通，可以为移动清场和近身连击分别配装。",
-        "精英停下来时切高物理剑，用裂地刺穿打完最后一击。首领即将移动就取消站桩，避免让最后一段落空。"
+        "1.0 热门技能旋风斩（9% 占比）实战范本：6 连旋风斩挂蓬勃 II + 先祖召唤 II + 动量 + 阿图鲁伊放血 + 沃拉娜围攻，全程丝滑移动清图，精英怪补剔骨收割。",
+        "黑镰训练 + 巨人之血双持双手剑 + 高 ES 护盾装备，配合英雄悲剧永恒珠宝大幅拔高混盾防御与攻速上限。"
       ],
-      "craft_vs_buy_tips": "先做出一把能同时使用两种技能的剑，再为清图组补续航、攻坚组补单击物理伤害。",
+      "craft_vs_buy_tips": "先凑够双持高物理 DPS 双手剑与力量门槛，再逐步用高 ES 胸甲/鞋/手套和永恒珠宝拉高 3,900+ 护盾池。",
       "common_ai_pitfalls": [
-        "旋风斩的攻速也提高消耗，它无法由多重打击或无情辅助。武器组的专属精通不能叠算。"
-      ]
+        "阿图鲁伊的放血术会消耗生命来增伤，护盾混血配置务必保证生命回复/偷取跟得上旋风斩高频消耗。"
+      ],
+      "class_rank": 1
     },
     {
-      "id": "ref10-blade_of_night",
+      "id": "ninja10-master_eviscerate_2h",
       "season": "1.0",
       "season_name": "1.0 瓦尔克拉斯征服者",
       "season_en": "Conquerors of Wraeclast",
-      "class_rank": 4,
-      "class_name": "暗影",
-      "ascendancy": "",
+      "class_name": "决斗者",
+      "ascendancy": "万兵之主",
       "ascendancy_en": "",
-      "title": "匕首伏击 · 夜刃进场",
-      "title_en": "Shadow · Blade of Night / Shroud / Viper Strike",
-      "reference_type": "公开攻略解读",
+      "title": "双双手剑剔骨 · 剑挥砍与战吼爆发",
+      "title_en": "Master at Arms · Dual 2H Sword Eviscerate / Sword Slash",
+      "reference_type": "poe.ninja 天梯实装",
       "guide_source": {
-        "url": "https://maxroll.gg/poe2/build-guides/the-dagger-shadow-leveling-guide",
-        "date": "2026-12-12",
-        "author": "ZiggyD"
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/1ott3ry-2965/erdo",
+        "date": "2026-12-14",
+        "author": "erdo (Lv.96)",
+        "account": "1ott3ry#2965"
       },
+      "ladder_stats": "Lv.96 · 血 2,628 · 护甲 1.68万 · EHP 1.7万 · 巨人之血双双手剑",
+      "preview_counts": [
+        1,
+        14,
+        11,
+        153,
+        13
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "护甲/格挡",
+      "damage_type": "物理 / 火焰",
       "playstyle_tags": [
-        "开荒低造价",
-        "清图速刷"
+        "攻坚首领",
+        "清图速刷",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Eviscerate",
+        "Slicing_Winds",
+        "Engage",
+        "Rending_Dash",
+        "Infernal_Cry"
+      ],
+      "core_skills": [
+        "剔骨",
+        "风切居合",
+        "无畏突刺",
+        "风切突刺",
+        "炽焰战吼"
+      ],
+      "key_supports": [
+        "强化能量球",
+        "Atalui's Bloodletting",
+        "吸血主义",
+        "近战 II",
+        "动量",
+        "快速攻击 II",
+        "狂怒 II",
+        "燃怒战吼 II",
+        "虹吸印记II",
+        "死亡印记 II"
+      ],
+      "key_uniques": [
+        "爱神曼陀罗"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主力连法",
+          "main_skill": "剔骨",
+          "support_gems": [
+            "强化能量球",
+            "Atalui's Bloodletting",
+            "吸血主义",
+            "近战 II",
+            "动量"
+          ],
+          "role": "Lv.21/20%"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "风切居合",
+          "support_gems": [
+            "快速攻击 II",
+            "近战 II",
+            "动量"
+          ],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "无畏突刺",
+          "support_gems": [],
+          "role": "Lv.15"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "风切突刺",
+          "support_gems": [
+            "快速攻击 II",
+            "狂怒 II"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "炽焰战吼",
+          "support_gems": [
+            "燃怒战吼 II"
+          ],
+          "role": "Lv.16/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "巨狼猛扑",
+          "support_gems": [
+            "虹吸印记II",
+            "死亡印记 II",
+            "快速攻击 II",
+            "冷却回复 II"
+          ],
+          "role": "Lv.6"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "灰烬之捷",
+          "support_gems": [
+            "火焰协调",
+            "范围扩大 II",
+            "她的宣言"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "战旗",
+          "support_gems": [
+            "德瑞索的热情",
+            "范围扩大 II",
+            "持续时间延长 II"
+          ],
+          "role": "Lv.18/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "武器组 III 主手": "暗金「爱神曼陀罗」（易形魔符）",
+        "头盔": "蒙面巨盔（物等 76）：+154 生命上限 / +29 力量 / +37% 的护甲同样作用于元素伤害",
+        "胸甲": "荣耀战铠（物等 80）：冰霜抗性 +32% / +33% 的护甲同样作用于元素伤害 / 闪电抗性 +37%",
+        "手套": "骑士护手（物等 69）：护甲提高 62% / 攻击附加 11 - 19 冰霜伤害 / +102 生命上限",
+        "鞋子": "华丽胫甲（物等 78）：+152 护甲 / 移动速度提高 30% / 闪电抗性 +40%",
+        "项链": "帝金项链（物等 76）：护甲提高 46% / +62 能量护盾上限 / +89 生命上限",
+        "左戒": "三相戒指（物等 70）：攻击附加 6 - 12 物理伤害 / 攻击附加 1 - 29 闪电伤害 / +93 魔力上限",
+        "右戒": "金光戒指（物等 75）：攻击附加 7 - 14 物理伤害 / +98 生命上限 / 物品稀有度提高 19%",
+        "腰带": "嵌板腰带（物等 82）：护符 Slots: 2 / Unique ID: 0528fbc19d373fbe177fd36d412c0f6b65a0fec8b09c6e6c1503a2fa6d11983b / Item Level: 76",
+        "生命药剂": "终极生命药剂（物等 82）：29% 的回复量立即生效 / 63% 提高 maximum Charges",
+        "魔力药剂": "终极魔力药剂（物等 81）：回复量提高 66% / 每次使用消耗的充能次数降低 21%"
+      },
+      "why_it_works": [
+        "Lv.96 巨人之血双持双手剑万兵之主：以突进/撕裂冲锋/劈风斩衔接进场，剔骨连阿图鲁伊的放血术+吸血鬼之噬+近战猛攻打出巨额近战处决爆发。",
+        "16,845 护甲搭配万兵之主竞技场之血、招架与战争旗帜，近身对拼兼具坦度与高爆发。"
+      ],
+      "craft_vs_buy_tips": "巨人之血使武器属性需求翻三倍，双双手剑务必先核算力量上限（项链/戒指/手套补高力量），再追高物理 DPS 双手剑。",
+      "common_ai_pitfalls": [
+        "点巨人之血前务必先在天赋构筑台核对力量是否达标，避免装备直接红字失效。"
+      ],
+      "class_rank": 1
+    },
+    {
+      "id": "ninja10-master_shield_wall",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "决斗者",
+      "ascendancy": "万兵之主",
+      "ascendancy_en": "",
+      "title": "盾墙 · 震波图腾战吼满格挡",
+      "title_en": "Master at Arms · Shield Wall / Shockwave Totem",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/cclemon-4830/wednesdany",
+        "date": "2026-12-14",
+        "author": "wednesdany (Lv.95)",
+        "account": "cclemon#4830"
+      },
+      "ladder_stats": "Lv.95 · 血 2,823 · 护甲 9,130 · 满格挡 50% · EHP 2.2万 · 盾墙 5.8万 DPS",
+      "preview_counts": [
+        1,
+        20,
+        10,
+        171,
+        13
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "护甲/格挡",
+      "damage_type": "物理 / 火焰战吼",
+      "playstyle_tags": [
+        "硬核坦克",
+        "攻坚首领",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Shield_Wall",
+        "Shockwave_Totem",
+        "Fortifying_Cry",
+        "Infernal_Cry",
+        "Magma_Barrier"
+      ],
+      "core_skills": [
+        "盾墙",
+        "震波图腾",
+        "坚韧战吼",
+        "炽焰战吼",
+        "岩浆屏障"
+      ],
+      "key_supports": [
+        "范围扩大 II",
+        "特化暴击",
+        "势大力沉",
+        "汉恩的城塞",
+        "快速攻击 II",
+        "紧急图腾 II",
+        "坚韧图腾 II",
+        "冷却回复 II",
+        "愤怒战吼",
+        "冷酷"
+      ],
+      "key_uniques": [
+        "红刃旗帜",
+        "艾丁的獠牙",
+        "信念的棱镜",
+        "落刃时刻"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "盾墙",
+          "support_gems": [
+            "范围扩大 II",
+            "特化暴击",
+            "势大力沉",
+            "汉恩的城塞"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "震波图腾",
+          "support_gems": [
+            "快速攻击 II",
+            "紧急图腾 II",
+            "坚韧图腾 II",
+            "范围扩大 II"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "坚韧战吼",
+          "support_gems": [
+            "冷却回复 II",
+            "愤怒战吼",
+            "冷酷",
+            "范围扩大 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "炽焰战吼",
+          "support_gems": [
+            "冷酷",
+            "愤怒战吼",
+            "冷却回复 II",
+            "范围扩大 II"
+          ],
+          "role": "Lv.17/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "岩浆屏障",
+          "support_gems": [
+            "她的宣言"
+          ],
+          "role": "Lv.12/20%"
+        },
+        {
+          "slot": "武器组 III 主手",
+          "main_skill": "火焰净化",
+          "support_gems": [
+            "活力 II",
+            "药草学 II",
+            "清晰 II"
+          ],
+          "role": "Lv.10"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "巨狼猛扑",
+          "support_gems": [
+            "冷却回复 II",
+            "快速攻击 II",
+            "赫尔布林的隐瞒"
+          ],
+          "role": "Lv.3"
+        },
+        {
+          "slot": "副手武器/盾",
+          "main_skill": "架盾",
+          "support_gems": [
+            "范围集中",
+            "怒火锤炼 II",
+            "沉重挥舞"
+          ],
+          "role": "Lv.1"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "五指剑（物等 64）：获得相当于伤害 16% 的额外物理伤害 / 属性需求降低 20% / 所有近战技能等级 +3",
+        "武器组 II 主手": "易形魔符（物等 5）：附加 3 - 6 物理伤害 / 附加 2 - 4 冰霜伤害 / +8 力量",
+        "武器组 III 主手": "圣地权杖（物等 82）：Base Type Id: Metadata/Items/Weapons/OneHandWeapons/Sceptres/FourSceptre6a / 精魂: 100 / Unique ID: 636219387188cb492558268c5c4bae8712884133d1df31bc599f1ddcaed4353e",
+        "副手武器/盾": "塔赫亚塔盾（物等 82）：护甲提高 38% / 护甲提高 68% / 混沌抗性 +27%",
+        "武器组 III 副手": "暗金「红刃旗帜」（徽纹塔盾）",
+        "头盔": "典范巨盔（物等 82）：55% 提高 total Power counted by Warcries / Warcry Skills have 39% 提高 效果区域 / +131 生命上限",
+        "胸甲": "暗金「艾丁的獠牙」（铁锻胸甲）",
+        "手套": "瓦尔护手（物等 79）：攻击附加 11 - 24 火焰伤害 / +107 生命上限 / 攻击速度提高 16%",
+        "鞋子": "瓦尔胫甲（物等 82）：闪电抗性 +42% / +117 晕眩阈值 / 冰霜抗性 +37%",
+        "项链": "日曜项链（物等 81）：+20% to Maximum Quality / +135 生命上限 / 闪避值提高 46%",
+        "左戒": "珠玉戒指（物等 74）：冰霜伤害提高 9% / +110 生命上限 / +109 魔力上限",
+        "右戒": "黄玉戒指（物等 66）：火焰伤害提高 33% / +150 命中值 / +118 生命上限",
+        "腰带": "华丽腰带（物等 82）：护符 Slots: 2 / Unique ID: 020eb64a8b8db18933731d80c720fa71aeed72fa618b69ed9d7edd4617905ee0 / Item Level: 77",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「信念的棱镜」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 81）：93% 提高 生命 Recovered / Removes 15% of 生命 Recovered from 魔力 when used / 每次使用消耗的充能次数降低 24%",
+        "魔力药剂": "终极魔力药剂（物等 78）：回复量提高 44% / 获得的充能提高 48%"
+      },
+      "why_it_works": [
+        "1.0 第一热门升华万兵之主（18% 占比）代表构筑：祭血术彻底免除蓝耗，31 级盾墙吃高护甲塔盾基底直伤，搭配巩固战吼/炼狱战吼与震波图腾高频引爆。",
+        "吃满 1.0 50% 格挡上限 + 稳如泰山防晕 + 熔岩屏障反伤，万兵之主多武器专精与卡鲁文物大幅拔高盾牌与战吼收益。"
+      ],
+      "craft_vs_buy_tips": "盾墙伤害强绑定塔盾总护甲值！优先做高物等最高护甲% + 固定护甲塔盾，其次补项链/武器 +物理/近战技能等级。",
+      "common_ai_pitfalls": [
+        "1.0 格挡硬上限为 50%，超出部分不再提高格挡率，多余点数转投护甲作用于元素伤害与生命。",
+        "祭血术后所有保留技能改为生命保留，切勿盲目多开光环压低有效血量。"
+      ],
+      "class_rank": 1
+    },
+    {
+      "id": "ninja10-infiltrator_blade_of_night",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "暗影",
+      "ascendancy": "潜伏者",
+      "ascendancy_en": "",
+      "title": "夜刃 · 暗影突袭幽影匕首",
+      "title_en": "Infiltrator · Blade of Night / Shadow Assault / Shroud",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/dota2enjoyer-1809/KingPinUwU_Youtube",
+        "date": "2026-12-14",
+        "author": "KingPinUwU_Youtube (Lv.97)",
+        "account": "dota2enjoyer#1809"
+      },
+      "ladder_stats": "Lv.97 · 血 2,061 / 盾 392 · 闪避 7,330 · 猎首 + 苦难羁绊 + 三大谱系",
+      "preview_counts": [
+        1,
+        19,
+        9,
+        121,
+        9
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "混沌 / 元素混合",
+      "playstyle_tags": [
+        "清图速刷",
+        "高速刺客",
+        "天梯实装"
       ],
       "skill_slugs": [
         "Blade_of_Night",
+        "Shadow_Assault",
         "Shroud",
-        "Viper_Strike"
+        "Herald_of_Ice",
+        "Eclipse"
       ],
       "core_skills": [
         "夜刃",
+        "潜影突袭",
         "幽影",
-        "毒蛇打击"
+        "寒冰之捷",
+        "日蚀"
       ],
+      "key_supports": [
+        "近战 II",
+        "范围扩大 II",
+        "混沌协调",
+        "火焰穿透 I",
+        "伏击",
+        "渐入佳境 II",
+        "范围集中",
+        "持续时间延长 II",
+        "冷却回复 II",
+        "元素军械 II"
+      ],
+      "key_uniques": [
+        "Winter's Bite",
+        "禁语",
+        "冈姆的稳重之靴",
+        "苦难羁绊",
+        "猎首",
+        "聚光之石"
+      ],
+      "keystones": [],
       "ascendancy_nodes": [],
-      "why_it_works": [
-        "用幽影的脱战间隔进入潜行，6 级后利用伏击状态下夜刃的冲刺与大范围击中切入，再用毒蛇打击处理残怪。",
-        "首领连续攻击时先靠毒蛇打击维持中毒，借转场重新获得潜行。需要躲避时别为了下一次伏击贴身等。"
+      "skill_links_blueprint": [
+        {
+          "slot": "主力连法",
+          "main_skill": "夜刃",
+          "support_gems": [
+            "近战 II",
+            "范围扩大 II",
+            "混沌协调",
+            "火焰穿透 I",
+            "伏击"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "潜影突袭",
+          "support_gems": [
+            "渐入佳境 II",
+            "近战 II",
+            "范围集中",
+            "混沌协调",
+            "火焰穿透 I"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "幽影",
+          "support_gems": [
+            "持续时间延长 II",
+            "冷却回复 II"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "寒冰之捷",
+          "support_gems": [
+            "元素军械 II",
+            "范围扩大 II",
+            "元素集中",
+            "混沌协调"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "日蚀",
+          "support_gems": [],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "卡古兰残片",
+          "support_gems": [
+            "和谐残迹 II",
+            "卡哈塔的复苏"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "风舞者",
+          "support_gems": [
+            "穿刺",
+            "瘫痪"
+          ],
+          "role": "Lv.14"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "魔力残片",
+          "support_gems": [
+            "和谐残迹 II"
+          ],
+          "role": "Lv.18"
+        }
       ],
-      "craft_vs_buy_tips": "匕首先看物理伤害，再补敏捷、智慧和生存；双持时两把武器都参与毒蛇打击。",
+      "gear_blueprint": {
+        "主手武器": "暗金「Winter's Bite」（玻璃利片）",
+        "头盔": "暗金「禁语」（翠玉冠冕）",
+        "胸甲": "滑击背心（物等 80）：冰霜抗性 +40% / 火焰与混沌抗性 +15% / 闪电抗性 +33%",
+        "手套": "华饰手套（物等 76）：+104 命中值 / 暴击率提高 32% / 火焰抗性 +40%",
+        "鞋子": "暗金「冈姆的稳重之靴」（典范胫甲）",
+        "项链": "暗金「苦难羁绊」（血岩项链）",
+        "左戒": "黄玉戒指（物等 79）：攻击附加 4 - 63 闪电伤害 / +100 命中值 / +139 生命上限",
+        "右戒": "潜能之戒（物等 81）：攻击附加 27 - 38 火焰伤害 / +115 生命上限 / +84 魔力上限",
+        "腰带": "暗金「猎首」（重革腰带）",
+        "Leg 1": "Evasive Leg（物等 99）",
+        "天赋珠宝槽 (珠宝插槽)": "蓝玉（物等 81）：Recover 2% of 生命上限 击败时 / Recover 2% of 魔力上限 击败时 / 召唤生物造成的伤害提高 8%",
+        "生命药剂": "终极生命药剂（物等 69）：回复量降低 50% / 立即回复 / 每秒获得 0.20 次充能",
+        "魔力药剂": "终极魔力药剂（物等 70）：回复量降低 50% / 立即回复 / 58% 提高 maximum Charges"
+      },
+      "why_it_works": [
+        "1.0 第二大升华潜伏者（13% 占比）Lv.97 头部构筑：夜刃 + 暗影突袭双核心配幽影与寒冰之捷高速切入，连混沌协调、元素穿透与寻找弱点暴力清图。",
+        "猎首 + 苦难羁绊 + 冈姆根须 + 三颗蓝玉大谱系珠宝，潜伏者「完美犯罪 / 窃取视野 / 卡迪根熔炉目标」拉满爆发与机动性。"
+      ],
+      "craft_vs_buy_tips": "前期可用高点伤+暴击匕首搭配过渡腰带/项链开荒，后期再逐步补齐苦难羁绊、猎首与大谱系珠宝。",
       "common_ai_pitfalls": [
-        "连续用技能或挨打会影响潜行。暗影是基础职业，来源走暗影大师路线，不能据此推断潜伏者的技能使用率。"
-      ]
+        "斯考德的缰绳会带来高额自伤，未配齐高回复与物理减伤前切勿硬套高阶配置。"
+      ],
+      "class_rank": 2
     },
     {
-      "id": "ref10-lightning_arrow",
+      "id": "ninja10-infiltrator_shrapnel_trap",
       "season": "1.0",
       "season_name": "1.0 瓦尔克拉斯征服者",
       "season_en": "Conquerors of Wraeclast",
-      "class_rank": 5,
-      "class_name": "游侠",
-      "ascendancy": "锐眼",
-      "ascendancy_en": "Deadeye",
-      "title": "电弓 · 连锁触发引雷针",
-      "title_en": "Deadeye · Lightning Arrow / Lightning Rod / Voltaic Mark",
-      "reference_type": "公开攻略解读",
+      "class_name": "暗影",
+      "ascendancy": "潜伏者",
+      "ascendancy_en": "",
+      "title": "破片陷阱 · 飞镖与散射陷阱（95% 满偏转）",
+      "title_en": "Infiltrator · Shrapnel Trap / Dart Traps / Cluster Trap",
+      "reference_type": "poe.ninja 天梯实装",
       "guide_source": {
-        "url": "https://maxroll.gg/poe2/build-guides/lightning-arrow-deadeye",
-        "date": "2026-12-11",
-        "author": "Crouching_Tuna"
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/ccjzzang-7575/%EC%B2%9C%EC%A3%BC%EC%9C%A0%ED%8A%9C%EB%B8%8C",
+        "date": "2026-12-14",
+        "author": "천주유튜브 (Lv.95)",
+        "account": "ccjzzang#7575"
       },
+      "ladder_stats": "Lv.95 · 血 1,591 / 盾 2,941 · 闪避 2.54万 (95% 满偏转!) · EHP 2.9万",
+      "preview_counts": [
+        1,
+        16,
+        12,
+        143,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "物理 / 混沌多陷阱",
       "playstyle_tags": [
         "清图速刷",
         "攻坚首领",
-        "开荒低造价"
+        "天梯实装"
       ],
       "skill_slugs": [
-        "Lightning_Arrow",
-        "Lightning_Rod",
-        "Voltaic_Mark"
+        "Shrapnel_Trap",
+        "Dart_Traps",
+        "Cluster_Trap",
+        "Poison_Trap",
+        "Blasphemy"
       ],
       "core_skills": [
-        "闪电箭矢",
-        "引雷针",
-        "流电印记"
+        "破片陷阱",
+        "飞镖陷阱",
+        "集束陷阱",
+        "剧毒陷阱",
+        "诅咒光环"
       ],
-      "ascendancy_nodes": [
-        "集风"
+      "key_supports": [
+        "野性残暴 II",
+        "势大力沉",
+        "重新武装 II",
+        "处决 III",
+        "范围扩大 II",
+        "弹射 II",
+        "活体闪电 II",
+        "分叉",
+        "连锁 III",
+        "割除"
       ],
+      "key_uniques": [
+        "阿兹里的金履",
+        "懦夫之遗",
+        "泉井之心"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主力连法",
+          "main_skill": "破片陷阱",
+          "support_gems": [
+            "野性残暴 II",
+            "势大力沉",
+            "重新武装 II",
+            "处决 III",
+            "范围扩大 II"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "飞镖陷阱",
+          "support_gems": [
+            "弹射 II",
+            "活体闪电 II",
+            "分叉",
+            "连锁 III",
+            "割除"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "集束陷阱",
+          "support_gems": [
+            "势大力沉",
+            "野性残暴 II",
+            "处决 III"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "剧毒陷阱",
+          "support_gems": [
+            "致命毒素 II",
+            "极速腐化 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "Weaver's Trap",
+          "support_gems": [
+            "范围扩大 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "诅咒光环",
+          "support_gems": [
+            "范围扩大 II",
+            "仪祭诅咒",
+            "混沌专精"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "卡古兰残片",
+          "support_gems": [
+            "蛮勇打击 II",
+            "精准 II",
+            "清晰 II"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "巨狼猛扑",
+          "support_gems": [
+            "快速攻击 II",
+            "虹吸印记II",
+            "充能印记"
+          ],
+          "role": "Lv.8"
+        }
+      ],
+      "gear_blueprint": {
+        "武器组 II 主手": "蹒跚魔符（物等 53）",
+        "头盔": "翱翔面具（物等 76）：+26 生命上限 / Gain Deflection Rating equal to 23% of 闪避值 / 火焰抗性 +38%",
+        "胸甲": "滑布外衣（物等 81）：Gain Deflection Rating equal to 14% of 闪避值 / +28 敏捷 / 冰霜抗性 +16%",
+        "手套": "符文丰裕手套（物等 82）：Runic Ward: 69 / Unique ID: d681c9daaddca64a51bbc58700cf43d2f6886b612d6e7969b5aa897d0270714f / Item Level: 79",
+        "鞋子": "暗金「阿兹里的金履」（束带长靴）",
+        "项链": "海玉项链（物等 81）：+144 命中值 / 护甲提高 39% / +45 精魂",
+        "左戒": "三相戒指（物等 79）：+173 魔力上限 / +88 生命上限 / Remnants you create have 14% 提高 effect",
+        "右戒": "黄玉戒指（物等 81）：+196 闪避值 / +80 生命上限 / 火焰抗性 +27%",
+        "腰带": "暗金「懦夫之遗」（环锁腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「泉井之心」（宝钻）",
+        "生命药剂": "非凡生命药剂（物等 57）：回复量降低 50% / 立即回复 / 击败敌人时有 32% 的几率获得 1 次充能",
+        "魔力药剂": "终极魔力药剂（物等 79）：30% 的回复量立即生效 / 击败敌人时有 25% 的几率获得 1 次充能"
+      },
       "why_it_works": [
-        "闪电箭矢命中敌人或墙后放出连锁光束。怪群密集时直接射击，借「集风」的技能使用收益边走边打。",
-        "孤立目标先在脚下落引雷针，再让光束连到针上。针蓄力后再次爆发，闪电箭矢能缩短延迟；移动首领需要重新铺针。"
+        "集齐 1.0 最火陷阱全家桶（飞镖陷阱 9% / 破片陷阱 8% / 散射陷阱 6%）：飞镖连弹跳+分裂+连锁清屏，破片连残暴+沉重+重新武装+低血处决 III 轰杀首领。",
+        "25,434 闪避直接拉满 1.0 95% 偏转上限，配阿兹里的脚步、懦夫的遗产（永驻低血吃处决 III）与幽灵舞步，防御极其扎实。"
       ],
-      "craft_vs_buy_tips": "优先弓的本地物理伤害、攻速与命中，鞋补移动速度；在稳定触电后再用流电印记换增益。",
+      "craft_vs_buy_tips": "高物等陷阱主手武器最优先找 +陷阱/投射物技能等级与高暴击率；懦夫的遗产配低血处决 III 性价比极高。",
       "common_ai_pitfalls": [
-        "触电与感电不能互换。印记被消耗后，增益期间转标另一只怪会移除原增益。"
-      ]
+        "戴懦夫的遗产会承受脆弱诅咒，必须靠抗性/诅咒效果减免或阿兹里鞋高闪避偏转对冲承伤。"
+      ],
+      "class_rank": 2
     },
     {
-      "id": "ref10-poisonburst_arrow",
+      "id": "ninja10-chayula_ice_shot",
       "season": "1.0",
       "season_name": "1.0 瓦尔克拉斯征服者",
       "season_en": "Conquerors of Wraeclast",
-      "class_rank": 6,
       "class_name": "行者",
       "ascendancy": "夏乌拉追随者",
-      "ascendancy_en": "Acolyte of Chayula",
-      "title": "毒弓 · 扩散清群与芽孢爆发",
-      "title_en": "Acolyte of Chayula · Poisonburst Arrow / Toxic Growth / Herald of Plague",
-      "reference_type": "公开攻略解读",
+      "ascendancy_en": "",
+      "title": "冰霜射击 · 狙击龙卷弓（88% 偏转）",
+      "title_en": "Acolyte of Chayula · Ice Shot / Snipe / Tornado Shot",
+      "reference_type": "poe.ninja 天梯实装",
       "guide_source": {
-        "url": "https://maxroll.gg/poe2/build-guides/poisonburst-arrow-acolyte-of-chayula-build-guide",
-        "date": "2026-12-11",
-        "author": "Goratha"
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/heygyus-0416/ResurrectEndlessFlame",
+        "date": "2026-12-14",
+        "author": "ResurrectEndlessFlame (Lv.98)",
+        "account": "heygyus#0416"
       },
+      "ladder_stats": "Lv.98 · 血 1,551 / 盾 1,780 · 闪避 3.05万 (88% 偏转) · EHP 5.6万 · 冰射 17.3万 DPS",
+      "preview_counts": [
+        1,
+        19,
+        10,
+        142,
+        9
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "冰霜 / 混沌混合",
       "playstyle_tags": [
         "清图速刷",
-        "持续异常"
+        "攻坚首领",
+        "天梯实装"
       ],
       "skill_slugs": [
-        "Poisonburst_Arrow",
-        "Toxic_Growth",
-        "Herald_of_Plague"
+        "Ice_Shot",
+        "Snipe",
+        "Tornado_Shot",
+        "Herald_of_Ice",
+        "Freezing_Mark"
       ],
       "core_skills": [
-        "毒爆箭",
-        "剧毒增生",
-        "荒芜之捷"
+        "冰霜射击",
+        "狙击",
+        "龙卷射击",
+        "寒冰之捷",
+        "冰冻印记"
       ],
-      "ascendancy_nodes": [
-        "夏乌拉之礼"
+      "key_supports": [
+        "快速攻击 II",
+        "元素军械 II",
+        "苦寒之意",
+        "分叉",
+        "霜咬 II",
+        "范围集中",
+        "大好时机 II",
+        "元素集中",
+        "近战 II",
+        "冗余 II"
       ],
+      "key_uniques": [
+        "卡迪罗的赌局",
+        "苦难羁绊",
+        "卡兰德之触",
+        "猎首",
+        "泉井之心",
+        "仪式通道"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "冰霜射击",
+          "support_gems": [
+            "快速攻击 II",
+            "元素军械 II",
+            "苦寒之意",
+            "分叉",
+            "霜咬 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "狙击",
+          "support_gems": [
+            "元素军械 II",
+            "范围集中",
+            "大好时机 II",
+            "元素集中",
+            "近战 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "龙卷射击",
+          "support_gems": [
+            "冗余 II",
+            "苦寒之意"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "寒冰之捷",
+          "support_gems": [
+            "元素军械 II",
+            "范围扩大 II",
+            "远射 II",
+            "苦寒之意",
+            "元素集中"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "冰冻印记",
+          "support_gems": [
+            "充能印记",
+            "永恒印记",
+            "持续时间延长 II",
+            "虹吸印记II"
+          ],
+          "role": "Lv.13/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "风舞者",
+          "support_gems": [
+            "瘫痪",
+            "击退",
+            "范围扩大 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "弹幕",
+          "support_gems": [
+            "快速施法 II",
+            "永续充能",
+            "冷却回复 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "投身裂隙",
+          "support_gems": [
+            "和谐残迹 II",
+            "清晰 I"
+          ],
+          "role": "Lv.20"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "毁灭者之弓（物等 81）：+165 命中值 / Bow 攻击 have +142% Surpassing chance to fire an additional 投射物 / 附加 58 - 89 冰霜伤害",
+        "副手武器/盾": "暗金「卡迪罗的赌局」（精工箭袋）",
+        "头盔": "先祖冠冕（物等 80）：+66 能量护盾上限 / 火焰抗性 +39%",
+        "胸甲": "滑击背心（物等 82）：Gain Deflection Rating equal to 25% of 闪避值 / 闪避值提高 106%",
+        "手套": "潜行护腕（物等 79）：投射物速度提高 39% / 所有投射物技能等级 +2 / 物品稀有度提高 18%",
+        "鞋子": "游荡者便鞋（物等 82）：+158 生命上限 / 火焰抗性 +45% / +107 晕眩阈值",
+        "项链": "暗金「苦难羁绊」（血岩项链）",
+        "左戒": "金光戒指（物等 79）：物品稀有度提高 19% / 攻击附加 25 - 43 冰霜伤害 / 攻击附加 4 - 85 闪电伤害",
+        "右戒": "暗金「卡兰德之触」（戒指）",
+        "腰带": "暗金「猎首」（重革腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「泉井之心」（宝钻）",
+        "生命药剂": "非凡生命药剂（物等 57）：回复量降低 50% / 立即回复 / 获得的充能提高 42%",
+        "魔力药剂": "终极魔力药剂（物等 81）：回复速度提高 61% / 每次使用消耗的充能次数降低 25%"
+      },
       "why_it_works": [
-        "毒爆箭让成片目标中毒。26 级后启用荒芜之捷，优先击杀一只低血量中毒怪，把毒扩散给邻近目标。",
-        "单体没有击杀链，14 级后先在落点布剧毒增生，再用毒爆箭命中芽孢，加快并强化爆炸。"
+        "Lv.98 天梯榜首级夏乌拉冰弓：用冰霜射击配分裂+冰咬清图，单体切龙卷射击+狙击触发冰冻印记与高额额外混沌/冰伤爆发。",
+        "30,555 闪避堆出 74% 闪避与 88% 1.0 偏转（-40% 全伤），配合幽灵舞步、风舞者与夏乌拉裂隙火焰回复，兼顾 5.6 万高有效生命与 17.3 万清图秒伤。"
       ],
-      "craft_vs_buy_tips": "弓优先物理基底，防具混合闪避与护盾。「夏乌拉之礼」将部分物理承伤转为混沌，要看转化后的实有混沌抗性。",
+      "craft_vs_buy_tips": "核心暗金为苦难羁绊（全异常增伤）与高点伤长弓；优先做高物等高点伤+暴击+攻速弓，防具拉满高闪避+偏转转化率。",
       "common_ai_pitfalls": [
-        "不要用清小怪的扩散次数估算孤立首领输出；目标离开芽孢范围时重新定位。"
-      ]
+        "1.0 偏转依赖高基础闪避与闪避转偏转词缀，切勿盲目换纯护盾底材导致偏转率骤降。",
+        "狙击需配合冰冻印记与精准节奏释放，别无脑按住导致走位吃重击。"
+      ],
+      "class_rank": 3
     },
     {
       "id": "ref10-bind_spectre",
       "season": "1.0",
       "season_name": "1.0 瓦尔克拉斯征服者",
       "season_en": "Conquerors of Wraeclast",
-      "class_rank": 6,
+      "class_rank": 3,
       "class_name": "行者",
       "ascendancy": "夏乌拉追随者",
       "ascendancy_en": "Acolyte of Chayula",
@@ -9500,11 +10278,223 @@
       ]
     },
     {
+      "id": "ref10-poisonburst_arrow",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 3,
+      "class_name": "行者",
+      "ascendancy": "夏乌拉追随者",
+      "ascendancy_en": "Acolyte of Chayula",
+      "title": "毒弓 · 扩散清群与芽孢爆发",
+      "title_en": "Acolyte of Chayula · Poisonburst Arrow / Toxic Growth / Herald of Plague",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/poisonburst-arrow-acolyte-of-chayula-build-guide",
+        "date": "2026-12-11",
+        "author": "Goratha"
+      },
+      "playstyle_tags": [
+        "清图速刷",
+        "持续异常"
+      ],
+      "skill_slugs": [
+        "Poisonburst_Arrow",
+        "Toxic_Growth",
+        "Herald_of_Plague"
+      ],
+      "core_skills": [
+        "毒爆箭",
+        "剧毒增生",
+        "荒芜之捷"
+      ],
+      "ascendancy_nodes": [
+        "夏乌拉之礼"
+      ],
+      "why_it_works": [
+        "毒爆箭让成片目标中毒。26 级后启用荒芜之捷，优先击杀一只低血量中毒怪，把毒扩散给邻近目标。",
+        "单体没有击杀链，14 级后先在落点布剧毒增生，再用毒爆箭命中芽孢，加快并强化爆炸。"
+      ],
+      "craft_vs_buy_tips": "弓优先物理基底，防具混合闪避与护盾。「夏乌拉之礼」将部分物理承伤转为混沌，要看转化后的实有混沌抗性。",
+      "common_ai_pitfalls": [
+        "不要用清小怪的扩散次数估算孤立首领输出；目标离开芽孢范围时重新定位。"
+      ]
+    },
+    {
+      "id": "ninja10-infernalist_demon_entangle",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "女巫",
+      "ascendancy": "驱炎使",
+      "ascendancy_en": "",
+      "title": "修罗入魔 · 缠绕与骨刺风暴",
+      "title_en": "Infernalist · Demon Form Entangle / Bonestorm",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Vordread-5190/Vordi_Arcmage",
+        "date": "2026-12-14",
+        "author": "Vordi_Arcmage (Lv.95)",
+        "account": "Vordread#5190"
+      },
+      "ladder_stats": "Lv.95 · 血 2,051 · 缠绕 6.5万 / 骨刺风暴 4.1万 DPS · 恶魔形态",
+      "preview_counts": [
+        1,
+        15,
+        8,
+        119,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "高血/符文结界",
+      "damage_type": "物理法术",
+      "playstyle_tags": [
+        "攻坚首领",
+        "法术爆发",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Entangle",
+        "Bonestorm",
+        "Demon_Form",
+        "Thunderstorm",
+        "Ravenous_Swarm"
+      ],
+      "core_skills": [
+        "纠缠",
+        "尖刺风暴",
+        "走火入魔",
+        "雷霆风暴",
+        "饕餮虫群"
+      ],
+      "key_supports": [
+        "飞速生长",
+        "审慎施法",
+        "势大力沉",
+        "物理专精",
+        "快速施法 II",
+        "迅猛增幅 II",
+        "天顶 II",
+        "冷却回复 II",
+        "持续时间延长 I",
+        "范围扩大 I"
+      ],
+      "key_uniques": [
+        "幻梦曲",
+        "卡兰德之触",
+        "猎首",
+        "信念的棱镜",
+        "拉维安加之灵"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "纠缠",
+          "support_gems": [
+            "飞速生长",
+            "审慎施法",
+            "势大力沉",
+            "物理专精",
+            "快速施法 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "尖刺风暴",
+          "support_gems": [
+            "审慎施法",
+            "势大力沉",
+            "迅猛增幅 II",
+            "天顶 II",
+            "快速施法 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "走火入魔",
+          "support_gems": [
+            "冷却回复 II"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "雷霆风暴",
+          "support_gems": [
+            "持续时间延长 I",
+            "范围扩大 I",
+            "闪电支配"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "饕餮虫群",
+          "support_gems": [
+            "快速攻击 I",
+            "护甲破坏者 I",
+            "药草学 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "诅咒光环",
+          "support_gems": [
+            "范围扩大 II",
+            "仪祭诅咒",
+            "药草学 I"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "主手武器",
+          "main_skill": "赤炼收割",
+          "support_gems": [],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "胸甲",
+          "main_skill": "恢复圣仪",
+          "support_gems": [],
+          "role": "Lv.10"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "收割长杖（物等 80）：所有物理法术技能等级 +5 / 15% 提高 诅咒 Magnitudes / 施法速度提高 42%",
+        "武器组 II 主手": "易形魔符（物等 3）",
+        "头盔": "歌利亚巨盔（物等 78）：火焰抗性 +29% / 冰霜抗性 +25% / 闪电抗性 +37%",
+        "胸甲": "暗金「幻梦曲」（萨满斗篷）",
+        "鞋子": "使徒护腿（物等 80）：+120 生命上限 / 闪电抗性 +26% / +29% 的护甲同样作用于元素伤害",
+        "项链": "海玉项链（物等 52）：+103 生命上限 / +38 精魂 / 物品稀有度提高 11%",
+        "左戒": "青金戒指（物等 62）：+109 生命上限 / +52 魔力上限 / 物品稀有度提高 17%",
+        "右戒": "暗金「卡兰德之触」（戒指）",
+        "腰带": "暗金「猎首」（重革腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「信念的棱镜」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 81）：94% 提高 生命 Recovered / Removes 15% of 生命 Recovered from 魔力 when used / 每秒获得 0.25 次充能",
+        "魔力药剂": "暗金「拉维安加之灵」（恢弘魔力药剂）"
+      },
+      "why_it_works": [
+        "1.0 第四热门升华驱炎使（7% 占比）Lv.95 法系代表：开启恶魔形态叠加超高法伤与施法速度，31 级缠绕连加速生长+审慎施法+沉重+物理专精清图，28 级骨刺风暴爆发打王。",
+        "火炎契约 + 异变血肉分摊承伤，配合衰弱诅咒光环与恢复圣仪稳住恶魔形态持续掉血。"
+      ],
+      "craft_vs_buy_tips": "1.0 长杖 +物理/全法术技能等级与法伤总增均在前缀，优先淘高物等 +4/+5 长杖，防具补满每秒生命回复以延长恶魔层数。",
+      "common_ai_pitfalls": [
+        "恶魔形态层数越高掉血越快，回复不足时务必控层或随时用恢复圣仪止损。"
+      ],
+      "class_rank": 4
+    },
+    {
       "id": "ref10-skeletal_arsonist",
       "season": "1.0",
       "season_name": "1.0 瓦尔克拉斯征服者",
       "season_en": "Conquerors of Wraeclast",
-      "class_rank": 7,
+      "class_rank": 4,
       "class_name": "女巫",
       "ascendancy": "驱炎使",
       "ascendancy_en": "Infernalist",
@@ -9545,11 +10535,1504 @@
       ]
     },
     {
+      "id": "ninja10-assassin_ice_shot",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "暗影",
+      "ascendancy": "暗影大师",
+      "ascendancy_en": "",
+      "title": "暗影潜影 · 冰霜射击与龙卷狙击弓",
+      "title_en": "Assassin · Ice Shot / Tornado Shot / Snipe",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Devotika-3542/Devotika",
+        "date": "2026-12-14",
+        "author": "Devotika (Lv.93)",
+        "account": "Devotika#3542"
+      },
+      "ladder_stats": "Lv.93 · 血 2,157 / 盾 1,378 · 冰射 4.1万 / 龙卷 2.9万 DPS",
+      "preview_counts": [
+        1,
+        16,
+        10,
+        138,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "冰霜 / 暴击",
+      "playstyle_tags": [
+        "清图速刷",
+        "暴击爆发",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Ice_Shot",
+        "Tornado_Shot",
+        "Snipe",
+        "Herald_of_Ice",
+        "Freezing_Mark"
+      ],
+      "core_skills": [
+        "冰霜射击",
+        "龙卷射击",
+        "狙击",
+        "寒冰之捷",
+        "冰冻印记"
+      ],
+      "key_supports": [
+        "元素军械 II",
+        "快速攻击 II",
+        "霜咬 II",
+        "冰霜协调",
+        "分叉",
+        "效能 II",
+        "范围集中",
+        "冗余 II",
+        "从容不迫",
+        "大好时机 II"
+      ],
+      "key_uniques": [
+        "黑暗止步",
+        "库勒马克之握",
+        "新生希望"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "冰霜射击",
+          "support_gems": [
+            "元素军械 II",
+            "快速攻击 II",
+            "霜咬 II",
+            "冰霜协调",
+            "分叉"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "龙卷射击",
+          "support_gems": [
+            "元素军械 II",
+            "效能 II",
+            "范围集中",
+            "冗余 II",
+            "从容不迫"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "狙击",
+          "support_gems": [
+            "元素军械 II",
+            "范围集中",
+            "大好时机 II",
+            "元素集中",
+            "冰霜协调"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "寒冰之捷",
+          "support_gems": [
+            "范围扩大 II",
+            "元素军械 II",
+            "冰霜协调",
+            "元素集中"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "冰冻印记",
+          "support_gems": [
+            "充能印记",
+            "效能 II",
+            "永恒印记",
+            "虹吸印记II"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "弹幕",
+          "support_gems": [
+            "冷却回复 I",
+            "快速施法 II",
+            "强化能量球",
+            "效能 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "幽灵舞步",
+          "support_gems": [
+            "冷却回复 II",
+            "吞灵 I"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "战旗",
+          "support_gems": [
+            "持续时间延长 II",
+            "范围扩大 II"
+          ],
+          "role": "Lv.11"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "双子之弓（物等 82）：物理伤害提高 74% / +174 命中值 / 附加 20 - 41 物理伤害",
+        "武器组 II 主手": "朴实匕首（物等 15）：物理伤害提高 20% / +33 命中值",
+        "副手武器/盾": "精工箭袋（物等 80）：弓类技能伤害提高 38% / +203 命中值 / Bow 攻击 have +39% Surpassing chance to fire an additional 投射物",
+        "武器组 II 副手": "暗金「黑暗止步」（皮制轻盾）",
+        "头盔": "先祖冠冕（物等 81）：+122 生命上限 / 冰霜抗性 +37% / 19.9 生命 Regeneration 每秒",
+        "手套": "雅致裹手（物等 81）：Gain Deflection Rating equal to 23% of 闪避值 / 攻击附加 14 - 22 冰霜伤害 / 攻击速度提高 14%",
+        "鞋子": "急迅便鞋（物等 82）：+117 生命上限 / Gain Deflection Rating equal to 21% of 闪避值 / 闪电抗性 +34%",
+        "项链": "琥珀项链（物等 71）：护甲提高 37% / +122 生命上限 / 能量护盾上限提高 35%",
+        "左戒": "暗金「库勒马克之握」（深渊印戒）",
+        "右戒": "红玉戒指（物等 80）：攻击附加 11 - 20 物理伤害 / 混沌伤害提高 29% / +164 魔力上限",
+        "腰带": "生皮腰带（物等 82）：护符 Slots: 1 / Unique ID: fb7a3ac2e60386518c121deb96adb37ecb2e4dff91dd90b36eb214c873a03830 / Item Level: 81",
+        "天赋珠宝槽 (珠宝插槽)": "翡翠（物等 72）：攻击伤害提高 9% / 投射物伤害提高 8% / Mark Skills have 28% 提高 Skill Effect Duration",
+        "生命药剂": "终极生命药剂（物等 65）：回复量提高 56% / 每秒获得 0.20 次充能",
+        "魔力药剂": "非凡魔力药剂（物等 66）：回复量提高 61% / 每秒获得 0.15 次充能"
+      },
+      "why_it_works": [
+        "1.0 第五热门升华暗影大师（7% 占比）高暴击弓系构筑：依托升华「飘忽暗影 / 普罗斯佩罗之刃 / 收割者之触 / 灵魂收集者」与潜入暗影大幅拉高暴击与爆发。",
+        "冰霜射击连元素军械 II + 冰咬 II + 分裂高速冻屏清图，首领战接龙卷射击 + 弹幕 + 狙击收尾。"
+      ],
+      "craft_vs_buy_tips": "优先买/做高基础物理与冰点伤+暴击率长弓，箭袋追投射物速度、箭袋效果加成与攻击点伤。",
+      "common_ai_pitfalls": [
+        "暗影大师前期身板偏脆，进入红图前务必保证双防（血+盾）过 3,500 并开启幽灵舞步。"
+      ],
+      "class_rank": 5
+    },
+    {
+      "id": "ninja10-deadeye_ci_spiral_mf",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "游侠",
+      "ascendancy": "锐眼",
+      "ascendancy_en": "",
+      "title": "异灵之体螺旋箭雨 · 280% 稀有度打宝",
+      "title_en": "Deadeye · CI Spiral Volley / Ice Shot MF (280% IIR)",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/xiaosssdd-7125/midorewm",
+        "date": "2026-12-14",
+        "author": "midorewm (Lv.95)",
+        "account": "xiaosssdd#7125"
+      },
+      "ladder_stats": "Lv.95 · CI 纯盾 5,754 · 280% 物品稀有度 · 螺旋箭雨 3.7万 DPS",
+      "preview_counts": [
+        1,
+        19,
+        10,
+        119,
+        9
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "纯护盾/CI",
+      "damage_type": "冰霜 / 投射物",
+      "playstyle_tags": [
+        "清图速刷",
+        "打宝刷通货",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Spiral_Volley",
+        "Ice_Shot",
+        "Snipe",
+        "Tornado_Shot",
+        "Herald_of_Ice"
+      ],
+      "core_skills": [
+        "螺旋齐射",
+        "冰霜射击",
+        "狙击",
+        "龙卷射击",
+        "寒冰之捷"
+      ],
+      "key_supports": [
+        "弹射 II",
+        "坚忍 II",
+        "强化能量球",
+        "元素军械 II",
+        "苦寒之意",
+        "冰霜协调",
+        "快速攻击 II",
+        "分叉",
+        "冻结",
+        "范围集中"
+      ],
+      "key_uniques": [
+        "卡迪罗的赌局",
+        "富贵之运",
+        "贪欲之记",
+        "薛朗的背包",
+        "聚光之石",
+        "信念的棱镜"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "螺旋齐射",
+          "support_gems": [
+            "弹射 II",
+            "坚忍 II",
+            "强化能量球",
+            "元素军械 II",
+            "苦寒之意"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "冰霜射击",
+          "support_gems": [
+            "冰霜协调",
+            "元素军械 II",
+            "快速攻击 II",
+            "分叉",
+            "冻结"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "狙击",
+          "support_gems": [
+            "元素军械 II",
+            "范围集中",
+            "大好时机 II",
+            "元素集中",
+            "时之沙漏"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "龙卷射击",
+          "support_gems": [
+            "持续时间延长 II",
+            "冗余 II",
+            "效能 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "寒冰之捷",
+          "support_gems": [
+            "元素军械 II",
+            "范围扩大 II",
+            "苦寒之意",
+            "冰霜专精",
+            "元素集中"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "冰冻印记",
+          "support_gems": [
+            "充能印记",
+            "持续时间延长 II",
+            "永恒印记",
+            "效能 II"
+          ],
+          "role": "Lv.17/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "盛怒",
+          "support_gems": [
+            "精准 I"
+          ],
+          "role": "Lv.14"
+        },
+        {
+          "slot": "主手武器",
+          "main_skill": "弓射击",
+          "support_gems": [],
+          "role": "Lv.20"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "寻战之弓（物等 77）：物理伤害提高 101% / 附加 21 - 30 物理伤害 / 暴击率提高 37%",
+        "武器组 II 主手": "易形魔符（物等 4）：攻击技能的元素伤害提高 45% / 每击败一名敌人获得 3 点魔力",
+        "副手武器/盾": "暗金「卡迪罗的赌局」（精工箭袋）",
+        "头盔": "法术冠冕（物等 79）：物品稀有度提高 19% / 能量护盾提高 36% / +40 生命上限",
+        "胸甲": "邪恶束衣（物等 79）：冰霜抗性 +35% / 闪电抗性 +37%",
+        "手套": "暗金「富贵之运」（垫层护手）",
+        "鞋子": "沙誓鞋履（物等 82）：移动速度提高 30% / 冰霜抗性 +41% / 闪电抗性 +38%",
+        "项链": "帝金项链（物等 81）：能量护盾上限提高 35% / +144 生命上限 / 物品稀有度提高 19%",
+        "左戒": "暗金「贪欲之记」（金光戒指）",
+        "右戒": "金光戒指（物等 78）：攻击附加 12 - 23 物理伤害 / 冰霜伤害提高 40% / 物品稀有度提高 17%",
+        "腰带": "暗金「薛朗的背包」（精致腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「聚光之石」（红玉）",
+        "魔力药剂": "终极魔力药剂（物等 67）：回复量提高 70% / 击败敌人时有 30% 的几率获得 1 次充能"
+      },
+      "why_it_works": [
+        "Lv.95 专精刷通货打宝锐眼：点出异灵之体彻底免疫混沌伤并堆到 5,754 护盾，同时穿安达维尔斯、奥瑞斯之握、佩兰杜斯转门与黄金首饰堆出惊人的 280% 物品稀有度！",
+        "28 级螺旋箭雨连弹跳 II + 充能强化消耗狂怒球（战斗狂怒产出）360° 环射清屏，打图效率拉满。"
+      ],
+      "craft_vs_buy_tips": "三颗蓝玉大谱系珠宝 + 高护盾胸甲/头盔是穿打宝暗金仍能站稳 T15/T16 的关键，预算不足时先保抗性与 4,500+ ES。",
+      "common_ai_pitfalls": [
+        "安达维尔斯会扣大量全抗，切勿在抗性未满 75% 时强行硬堆稀有度进高词缀图。"
+      ],
+      "class_rank": 6
+    },
+    {
+      "id": "ninja10-deadeye_lightning_arrow",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "游侠",
+      "ascendancy": "锐眼",
+      "ascendancy_en": "",
+      "title": "闪电箭矢 · 幻影锐眼与引雷针",
+      "title_en": "Deadeye · Lightning Arrow / Lightning Rod / Mirage Deadeye",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/lua_dipaa-4786/CEO_kanapy",
+        "date": "2026-12-14",
+        "author": "CEO_kanapy (Lv.95)",
+        "account": "lua_dipaa#4786"
+      },
+      "ladder_stats": "Lv.95 · 血 2,500 · 闪避 1.65万 (67% 偏转) · EHP 1.9万 · 电箭 11.5万 DPS",
+      "preview_counts": [
+        1,
+        19,
+        9,
+        143,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "闪电 / 物理转电",
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领",
+        "开荒低造价",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Lightning_Arrow",
+        "Lightning_Rod",
+        "Mirage_Deadeye",
+        "Herald_of_Thunder",
+        "Voltaic_Mark"
+      ],
+      "core_skills": [
+        "闪电箭矢",
+        "引雷针",
+        "蜃影神射",
+        "闪电之捷",
+        "流电印记"
+      ],
+      "key_supports": [
+        "快速攻击 II",
+        "从容不迫",
+        "冷却回复 II",
+        "元素军械 II",
+        "闪电支配",
+        "闪电协调",
+        "充能射击 II",
+        "分叉",
+        "范围集中",
+        "元素集中"
+      ],
+      "key_uniques": [
+        "卡兰德之触",
+        "奇思妙想",
+        "泉井之心",
+        "信念的棱镜"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "蜃影神射",
+          "support_gems": [
+            "快速攻击 II",
+            "从容不迫",
+            "冷却回复 II",
+            "元素军械 II"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "闪电箭矢",
+          "support_gems": [
+            "闪电支配",
+            "元素军械 II",
+            "闪电协调",
+            "充能射击 II",
+            "分叉"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "引雷针",
+          "support_gems": [
+            "范围集中",
+            "元素军械 II",
+            "闪电协调",
+            "从容不迫"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "闪电之捷",
+          "support_gems": [
+            "闪电协调",
+            "元素集中",
+            "元素军械 II",
+            "远射 II"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "流电印记",
+          "support_gems": [
+            "持续时间延长 II",
+            "永恒印记",
+            "充能印记"
+          ],
+          "role": "Lv.17/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "风舞者",
+          "support_gems": [
+            "吞灵 I",
+            "活力 I"
+          ],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "龙卷射击",
+          "support_gems": [
+            "冗余 II"
+          ],
+          "role": "Lv.17"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "电殛箭",
+          "support_gems": [
+            "快速攻击 I"
+          ],
+          "role": "Lv.16/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "毁灭者之弓（物等 80）：附加 17 - 37 物理伤害 / 攻击速度提高 14% / Companions have 18% 提高 攻击速度",
+        "武器组 II 主手": "巫妪小刀（物等 15）：Causes 24% 提高 Stun Buildup / 攻击速度提高 24%",
+        "副手武器/盾": "精工箭袋（物等 80）：攻击附加 17 - 32 火焰伤害 / 投射物速度提高 35% / 攻击附加 1 - 28 闪电伤害",
+        "头盔": "匿踪兜帽（物等 79）：+132 生命上限 / 物品稀有度提高 22% / Gain Deflection Rating equal to 22% of 闪避值",
+        "胸甲": "滑击背心（物等 81）：+172 生命上限 / Gain Deflection Rating equal to 23% of 闪避值 / 冰霜抗性 +34%",
+        "手套": "雕饰护腕（物等 66）：每击败一名敌人获得 25 点魔力",
+        "鞋子": "骑兵长靴（物等 81）：+86 生命上限 / 火焰抗性 +32%",
+        "项链": "珠光项链（物等 76）：+76 魔力上限 / +140 生命上限 / 闪避值提高 35%",
+        "左戒": "暗金「卡兰德之触」（戒指）",
+        "右戒": "黄玉戒指（物等 79）：攻击附加 2 - 72 闪电伤害 / 闪电伤害提高 46% / +138 生命上限",
+        "腰带": "暗金「奇思妙想」（万用腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「泉井之心」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 62）：59% 额外提高 Recovery if used while on Low 生命 / 获得的充能提高 43%",
+        "魔力药剂": "终极魔力药剂（物等 64）：回复量提高 69% / 每秒获得 0.25 次充能"
+      },
+      "why_it_works": [
+        "1.0 锐眼（7% 占比）经典高效率实装：集风 + 无尽弹药 + 幻影锐眼双线齐射闪电箭矢，清图 11.5 万秒伤丝滑无比，首领战脚下铺引雷针触发高频连爆（7.2 万秒伤）。",
+        "16,558 闪避撑起 67% 偏转 + 2,500 血量，配合闪电之捷与流电印记，从开荒到 T16 速刷零转型阵痛。"
+      ],
+      "craft_vs_buy_tips": "先堆高 eDPS 双弦/双子弓与+投射物等级箭袋，戒指补高闪电点伤与全抗，胸甲追求高闪避+精魂+偏转词缀。",
+      "common_ai_pitfalls": [
+        "引雷针需要箭矢光束击中才会反复引爆，打高机动 Boss 记得补射新针。"
+      ],
+      "class_rank": 6
+    },
+    {
+      "id": "ref10-lightning_arrow",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 6,
+      "class_name": "游侠",
+      "ascendancy": "锐眼",
+      "ascendancy_en": "Deadeye",
+      "title": "电弓 · 连锁触发引雷针",
+      "title_en": "Deadeye · Lightning Arrow / Lightning Rod / Voltaic Mark",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/lightning-arrow-deadeye",
+        "date": "2026-12-11",
+        "author": "Crouching_Tuna"
+      },
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领",
+        "开荒低造价"
+      ],
+      "skill_slugs": [
+        "Lightning_Arrow",
+        "Lightning_Rod",
+        "Voltaic_Mark"
+      ],
+      "core_skills": [
+        "闪电箭矢",
+        "引雷针",
+        "流电印记"
+      ],
+      "ascendancy_nodes": [
+        "集风"
+      ],
+      "why_it_works": [
+        "闪电箭矢命中敌人或墙后放出连锁光束。怪群密集时直接射击，借「集风」的技能使用收益边走边打。",
+        "孤立目标先在脚下落引雷针，再让光束连到针上。针蓄力后再次爆发，闪电箭矢能缩短延迟；移动首领需要重新铺针。"
+      ],
+      "craft_vs_buy_tips": "优先弓的本地物理伤害、攻速与命中，鞋补移动速度；在稳定触电后再用流电印记换增益。",
+      "common_ai_pitfalls": [
+        "触电与感电不能互换。印记被消耗后，增益期间转标另一只怪会移除原增益。"
+      ]
+    },
+    {
+      "id": "ninja10-knight_shield_bastion",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "决斗者",
+      "ascendancy": "断罪骁骑",
+      "ascendancy_en": "",
+      "title": "断罪骁骑 · 盾墙共振护盾与战旗壁垒",
+      "title_en": "Knight · Shield Wall / Resonating Shield / Summon Squire",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Slydrake-2500/Sidekick_Schmoopy",
+        "date": "2026-12-14",
+        "author": "Sidekick_Schmoopy (Lv.94)",
+        "account": "Slydrake#2500"
+      },
+      "ladder_stats": "Lv.94 · 血 3,384 / 盾 2,058 · 格挡 52% · EHP 3.1万 · 盾墙+共振盾",
+      "preview_counts": [
+        1,
+        15,
+        11,
+        118,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "护甲/格挡",
+      "damage_type": "物理 / 护盾反击",
+      "playstyle_tags": [
+        "硬核坦克",
+        "攻坚首领",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Shield_Wall",
+        "Resonating_Shield",
+        "Sunder",
+        "Summon_Squire",
+        "Blasphemy"
+      ],
+      "core_skills": [
+        "盾墙",
+        "共振护盾",
+        "大地震击",
+        "召唤侍从",
+        "诅咒光环"
+      ],
+      "key_supports": [
+        "飞掠石 II",
+        "火焰协调",
+        "快速攻击 II",
+        "近战 II",
+        "护甲破坏者 II",
+        "坚定 II",
+        "狂怒 III",
+        "召唤生物专精",
+        "狂噬 II",
+        "范围扩大 II"
+      ],
+      "key_uniques": [
+        "布琳翰德印记",
+        "Aegis Aurora",
+        "The Hallowed Monarch",
+        "吉尔菲的圣殿",
+        "均衡之符"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "盾墙",
+          "support_gems": [
+            "飞掠石 II",
+            "火焰协调",
+            "快速攻击 II",
+            "近战 II"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "共振护盾",
+          "support_gems": [
+            "护甲破坏者 II",
+            "快速攻击 II",
+            "坚定 II",
+            "狂怒 III"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "主力连法",
+          "main_skill": "召唤侍从",
+          "support_gems": [
+            "召唤生物专精",
+            "狂噬 II"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "诅咒光环",
+          "support_gems": [
+            "范围扩大 II"
+          ],
+          "role": "Lv.12"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "战旗",
+          "support_gems": [
+            "德瑞索的热情",
+            "范围扩大 II",
+            "机动",
+            "持续时间延长 II"
+          ],
+          "role": "Lv.4"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "恐怖战旗",
+          "support_gems": [
+            "持续时间延长 II",
+            "机动",
+            "范围扩大 II"
+          ],
+          "role": "Lv.16"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "抗争战旗",
+          "support_gems": [
+            "范围扩大 II",
+            "机动",
+            "持续时间延长 II"
+          ],
+          "role": "Lv.10"
+        },
+        {
+          "slot": "武器组 II 主手",
+          "main_skill": "锤打击",
+          "support_gems": [],
+          "role": "Lv.20"
+        }
+      ],
+      "gear_blueprint": {
+        "武器组 II 主手": "暗金「布琳翰德印记」（木棒）",
+        "副手武器/盾": "暗金「Aegis Aurora」（神尊纹章盾）",
+        "头盔": "暗金「The Hallowed Monarch」（奢华王冠）",
+        "胸甲": "暗金「吉尔菲的圣殿」（崇礼长衣）",
+        "手套": "华丽护手（物等 81）：+33 力量 / 冰霜抗性 +27% / +38% 的护甲同样作用于元素伤害",
+        "鞋子": "图腾胫甲（物等 81）：+112 生命上限 / 火焰抗性 +35% / 混沌抗性 +20%",
+        "项链": "暗金「均衡之符」（星辉项链）",
+        "左戒": "紫晶戒指（物等 82）：攻击附加 6 - 11 物理伤害 / +192 闪避值 / +134 生命上限",
+        "右戒": "紫晶戒指（物等 71）：+37 闪避值 / +136 生命上限 / +124 魔力上限",
+        "腰带": "万用腰带（物等 82）：护符 Slots: 2 / Unique ID: 11383e84ab256d633e4009af347033d6e4c490252441baa2b512bc203e6f2d00 / Item Level: 79",
+        "生命药剂": "终极生命药剂（物等 62）",
+        "魔力药剂": "高阶魔力药剂（物等 32）"
+      },
+      "why_it_works": [
+        "1.0 全新升华断罪骁骑（排名第 7，4% 占比）Lv.94 代表作：盾墙 + 共振护盾 + 大地震击 + 召唤侍从，搭配升华「卡鲁旗主 / 正义远征 / 敬重导师 / 正义壁垒」构筑钢铁防线。",
+        "吉尔菲的圣殿 + 极光之盾 + 狂热誓言把超高生命回复转为持续护盾回复，3,384 血 + 2,058 盾 + 52% 格挡轻松撑起 3.1 万 EHP。"
+      ],
+      "craft_vs_buy_tips": "极光之盾（格挡回护盾）+ 吉尔菲的圣殿 + 群星项链（高全属性）为核心防具铁三角，其余孔位补满四抗与高力量。",
+      "common_ai_pitfalls": [
+        "点狂热誓言后生命再生会转给护盾，确保药剂或击中回复能兜底生命池。"
+      ],
+      "class_rank": 7
+    },
+    {
+      "id": "ninja10-lich_ed_contagion",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "女巫",
+      "ascendancy": "巫妖",
+      "ascendancy_en": "",
+      "title": "混沌箭 · 灵魂吸取与瘟疫传染（5,139 盾）",
+      "title_en": "Lich · Chaos Bolt / Essence Drain / Contagion / Dark Effigy",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/chuckzjj-2689/%E5%98%89%E5%93%A5%E7%9A%84%E4%B8%89%E8%A7%92%E6%98%AF%E5%8F%AA%E5%B0%8F%E9%98%BF%E6%AF%94",
+        "date": "2026-12-14",
+        "author": "嘉哥的三角是只小阿比 (Lv.95)",
+        "account": "chuckzjj#2689"
+      },
+      "ladder_stats": "Lv.95 · 血 1,321 / 盾 5,139 · EHP 1.5万 · 混沌箭 9.5万 / 灵吸 5.3万 DPS",
+      "preview_counts": [
+        1,
+        18,
+        12,
+        143,
+        9
+      ],
+      "budget_tier": "开荒",
+      "defense_archetype": "纯护盾/CI",
+      "damage_type": "混沌持续 / 击中混合",
+      "playstyle_tags": [
+        "清图速刷",
+        "开荒低造价",
+        "硬核坦克",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Essence_Drain",
+        "Contagion",
+        "Chaos_Bolt",
+        "Dark_Effigy",
+        "Despair"
+      ],
+      "core_skills": [
+        "精华吸取",
+        "瘟疫",
+        "混沌箭",
+        "黑暗塑像",
+        "绝望"
+      ],
+      "key_supports": [
+        "天顶 II",
+        "西奥妮的怒火",
+        "萃取",
+        "处决 III",
+        "审慎施法",
+        "释出",
+        "效能 II",
+        "范围扩大 II",
+        "混沌冻结",
+        "凋零之触"
+      ],
+      "key_uniques": [
+        "幻梦者之掌",
+        "阿兹里的蔑视",
+        "塑成惊涛",
+        "蛇穴"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "精华吸取",
+          "support_gems": [
+            "天顶 II",
+            "西奥妮的怒火",
+            "萃取",
+            "处决 III",
+            "审慎施法"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "瘟疫",
+          "support_gems": [
+            "释出",
+            "效能 II",
+            "范围扩大 II",
+            "混沌冻结"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "主手武器",
+          "main_skill": "混沌箭",
+          "support_gems": [
+            "凋零之触",
+            "快速施法 II",
+            "冻结",
+            "萃取",
+            "混沌专精"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "黑暗塑像",
+          "support_gems": [
+            "赤炼",
+            "冗余 II",
+            "紧急图腾 II",
+            "处决 III",
+            "范围集中"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "绝望",
+          "support_gems": [
+            "诅咒之地",
+            "强效诅咒",
+            "效能 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "诅咒光环",
+          "support_gems": [
+            "仪祭诅咒",
+            "减速效能",
+            "范围扩大 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "康复",
+          "support_gems": [
+            "乌崔德的星图",
+            "冷却回复 II",
+            "清晰 II"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "凋零姿态",
+          "support_gems": [
+            "持续时间延长 I",
+            "清晰 I"
+          ],
+          "role": "Lv.19/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "凋零法杖（物等 81）：14% 额外提高 法术伤害 / +28 魔力上限 / 43% 额外提高 法术伤害",
+        "副手武器/盾": "暗金「幻梦者之掌」（圣地权杖）",
+        "武器组 II 副手": "圣洁法器（物等 76）：+1 to maximum number of Summoned Totems which cast 法术 / 19% 额外提高 法术伤害 / 魔力再生率提高 20%",
+        "头盔": "暗金「阿兹里的蔑视」（烁金头冠）",
+        "胸甲": "暗金「塑成惊涛」（潮贤斗篷）",
+        "手套": "瓦尔手套（物等 78）：能量护盾提高 39% / +44 生命上限 / 冰霜抗性 +35%",
+        "鞋子": "奢华便鞋（物等 71）：+60 魔力上限 / 属性需求降低 30% / 冰霜抗性 +30%",
+        "项链": "月影项链（物等 76）：+20% to Maximum Quality / 法术伤害提高 23% / +34 精魂",
+        "左戒": "蓝玉戒指（物等 81）：攻击附加 14 - 20 物理伤害 / 混沌伤害提高 36% / 26% 提高 法术伤害 while on Full 能量护盾",
+        "右戒": "暗金「蛇穴」（珠玉戒指）",
+        "腰带": "万用腰带（物等 82）：护符 Slots: 2 / Unique ID: 3ee9b859b9c3e3ce6ddad3f39391620ff558ab5e2a05a61470874cc3d328914a / Item Level: 71",
+        "天赋珠宝槽 (晶化护符)": "蓝玉（物等 66）：法术伤害提高 11% / 混沌伤害提高 10% / Recover 2% of 魔力上限 击败时",
+        "天赋珠宝槽 (珠宝插槽)": "蓝玉（物等 39）：法术伤害提高 11% / 混沌伤害提高 9% / 施法速度提高 3%",
+        "生命药剂": "终极生命药剂（物等 70）：30% 的回复量立即生效 / 每秒获得 0.25 次充能",
+        "魔力药剂": "终极魔力药剂（物等 82）：98% 提高 魔力 Recovered / Removes 15% of 魔力 Recovered from 生命 when used / 每秒获得 0.25 次充能"
+      },
+      "why_it_works": [
+        "1.0 巫妖（3% 占比）最稳健开荒到 T16 终局范本：瘟疫 + 灵魂吸取链式传染整屏，31 级混沌箭连凋零之触 + 黑暗塑像图腾齐射，吃满 1.0 死亡凋零 +5%/层 DoT 易伤！",
+        "永恒生命 + 无魂形态 + 结晶命匣搭配阿兹里的蔑视与 5,139 能量护盾，抗压容错极高。"
+      ],
+      "craft_vs_buy_tips": "1.0 法杖 +混沌/全法术技能等级与法伤总增均在前缀，优先做 +4/+5 混沌法杖；蛇巢戒指与幻梦者之掌可大幅放大清图范围。",
+      "common_ai_pitfalls": [
+        "1.0 死亡凋零只增幅混沌持续伤害（DoT），若主玩灵魂吸取+瘟疫切勿误点「凋零衰解」导致无法造成持续伤害！"
+      ],
+      "class_rank": 8
+    },
+    {
+      "id": "ninja10-gemling_crossbow_fire",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "佣兵",
+      "ascendancy": "古灵使徒斗士",
+      "ascendancy_en": "",
+      "title": "战弩速射 · 燃烧弹与油榴弹三色平票",
+      "title_en": "Gemling Legionnaire · Rapid Shot / Incendiary Shot / Oil Grenade",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/FireAvian-7282/Magno_Conquerors",
+        "date": "2026-12-14",
+        "author": "Magno_Conquerors (Lv.95)",
+        "account": "FireAvian#7282"
+      },
+      "ladder_stats": "Lv.95 · 血 2,521 · 闪避 4,987 (60% 偏转) · 猎首 + 阿尔法之嚎",
+      "preview_counts": [
+        1,
+        17,
+        9,
+        140,
+        9
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "火焰 / 点燃",
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Incendiary_Shot",
+        "Rapid_Shot",
+        "Oil_Grenade",
+        "Fragmentation_Rounds",
+        "Virtuous_Barrier"
+      ],
+      "core_skills": [
+        "燃烧射击",
+        "快速射击",
+        "黏油榴弹",
+        "碎裂弹药",
+        "美德壁垒"
+      ],
+      "key_supports": [
+        "点燃 III",
+        "元素军械 II",
+        "索伏的葬火",
+        "极速腐化 II",
+        "快速攻击 I",
+        "流线弹药",
+        "机动",
+        "敏捷装填",
+        "多重射击 II",
+        "范围扩大 II"
+      ],
+      "key_uniques": [
+        "爆裂蔓延",
+        "猎首",
+        "信念的棱镜",
+        "Pale Sovereign's Demand",
+        "抗衡黑暗",
+        "泉井之心"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "燃烧射击",
+          "support_gems": [
+            "点燃 III",
+            "元素军械 II",
+            "索伏的葬火",
+            "极速腐化 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "快速射击",
+          "support_gems": [
+            "快速攻击 I",
+            "流线弹药",
+            "机动",
+            "敏捷装填"
+          ],
+          "role": "Lv.6/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "黏油榴弹",
+          "support_gems": [
+            "多重射击 II",
+            "范围扩大 II",
+            "短暂引信 I",
+            "元素集中"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "碎裂弹药",
+          "support_gems": [
+            "多重射击 II"
+          ],
+          "role": "Lv.12"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "美德壁垒",
+          "support_gems": [],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "凋零姿态",
+          "support_gems": [
+            "持续时间延长 II",
+            "混沌专精"
+          ],
+          "role": "Lv.5/20%"
+        },
+        {
+          "slot": "主手武器",
+          "main_skill": "战弩射击",
+          "support_gems": [
+            "元素集中"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "永恒狂怒",
+          "support_gems": [
+            "活力 I"
+          ],
+          "role": "Lv.14/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "机巧战弩（物等 78）：物理伤害提高 129% / 附加 22 - 41 物理伤害 / 攻击速度提高 18%",
+        "胸甲": "懦夫护甲（物等 76）：+181 生命上限 / 冰霜抗性 +34% / 闪电与混沌抗性 +13%",
+        "手套": "雕饰护腕（物等 80）：攻击附加 9 - 12 物理伤害 / +103 生命上限 / 火焰抗性 +38%",
+        "鞋子": "老兵战靴（物等 69）：Gain Deflection Rating equal to 20% of 闪避值 / 护甲与闪避提高 86% / 物品稀有度提高 17%",
+        "项链": "珠光项链（物等 46）：法术伤害提高 31% / 闪避值提高 18% / 物品稀有度提高 15%",
+        "左戒": "暗金「爆裂蔓延」（红玉戒指）",
+        "右戒": "三相戒指（物等 77）：攻击附加 7 - 16 物理伤害 / +138 生命上限 / 攻击附加 15 - 21 火焰伤害",
+        "腰带": "暗金「猎首」（重革腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「信念的棱镜」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 65）：回复量提高 59% / 每次使用消耗的充能次数降低 21%",
+        "魔力药剂": "终极魔力药剂（物等 65）：回复量提高 51% / 53% 提高 maximum Charges"
+      },
+      "why_it_works": [
+        "古灵使徒斗士（3% 占比）Lv.95 战弩火系代表：油榴弹铺地降火抗，28 级/26 品质燃烧弹连炙烈之焰 III + 索伏之火 + 点燃 III 触发超高火焰点燃爆发，速射与裂片弹药补足清图节奏。",
+        "升华「嵌宝美玉 / 奇术深造 / 美德精华」拉高全宝石品质（26% 品质！）与精魂上限，搭配猎首与阿尔法之嚎战力飙升。"
+      ],
+      "craft_vs_buy_tips": "高物等高点伤战弩 + 索伏之火/点燃辅助是输出核心；宝石品质对古灵收益翻倍，优先用宝石匠的棱镜拉满主力技能。",
+      "common_ai_pitfalls": [
+        "油榴弹与燃烧弹注意换弹节奏，给速射插上敏捷装填/流线弹药可显著改善手感。"
+      ],
+      "class_rank": 9
+    },
+    {
+      "id": "ninja10-tactician_doryani_aura",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "佣兵",
+      "ascendancy": "战术家",
+      "ascendancy_en": "",
+      "title": "多里亚尼原型 · 全队战旗减抗光环辅（Lv.97 榜首）",
+      "title_en": "Tactician · Doryani's Prototype / Sacred Flame Aura Support",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/CAESAR-3852/%D0%9F%D0%9E%D0%94%D0%A1%D0%A2%D0%A0%D0%95%D0%9B%D0%95%D0%9D%D0%9D%D0%AB%D0%99",
+        "date": "2026-12-14",
+        "author": "ПОДСТРЕЛЕННЫЙ (Lv.97)",
+        "account": "CAESAR#3852"
+      },
+      "ladder_stats": "Lv.97 战术家榜首 · 多里亚尼原型负电抗 + 神圣烈焰 + 战旗光环",
+      "preview_counts": [
+        1,
+        15,
+        12,
+        121,
+        9
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "魔力 MoM",
+      "damage_type": "团队光环 / 负电抗辅助",
+      "playstyle_tags": [
+        "组队辅助",
+        "攻坚首领",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Purity_of_Fire",
+        "Purity_of_Ice",
+        "Blasphemy",
+        "War_Banner",
+        "Time_of_Need"
+      ],
+      "core_skills": [
+        "火焰净化",
+        "冰霜净化",
+        "诅咒光环",
+        "战旗",
+        "紧急时刻"
+      ],
+      "key_supports": [
+        "活力 II",
+        "药草学 II",
+        "清晰 II",
+        "强健心灵",
+        "仪祭诅咒",
+        "强效诅咒",
+        "范围扩大 II",
+        "持续时间延长 II",
+        "机动",
+        "冷却回复 II"
+      ],
+      "key_uniques": [
+        "扭曲天穹",
+        "神圣之火",
+        "多里亚尼的试作甲",
+        "赌神芬多",
+        "奇思妙想",
+        "为了乌托邦"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "副手武器/盾",
+          "main_skill": "火焰净化",
+          "support_gems": [
+            "活力 II",
+            "药草学 II",
+            "清晰 II",
+            "强健心灵"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "诅咒光环",
+          "support_gems": [
+            "仪祭诅咒",
+            "强效诅咒",
+            "范围扩大 II"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "战旗",
+          "support_gems": [
+            "持续时间延长 II",
+            "范围扩大 II",
+            "机动"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "紧急时刻",
+          "support_gems": [
+            "冷却回复 II"
+          ],
+          "role": "Lv.12/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "抗争战旗",
+          "support_gems": [
+            "范围扩大 II",
+            "持续时间延长 II",
+            "折射 II",
+            "德瑞索的热情",
+            "机动"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "恐怖战旗",
+          "support_gems": [
+            "持续时间延长 II",
+            "范围扩大 II",
+            "机动"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "闪现",
+          "support_gems": [
+            "冷却回复 II",
+            "助力之风 II",
+            "快速施法 II"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "魔力残片",
+          "support_gems": [
+            "无我残片"
+          ],
+          "role": "Lv.18/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "暗金「扭曲天穹」（畸变巨锤）",
+        "副手武器/盾": "暗金「神圣之火」（圣地权杖）",
+        "胸甲": "暗金「多里亚尼的试作甲」（嵌鳞锁甲）",
+        "手套": "黑钢手甲（物等 81）：护甲与闪避提高 98% / +145 生命上限 / 护甲与闪避提高 37%",
+        "鞋子": "老兵战靴（物等 66）：+156 生命上限 / 混沌抗性 +13% / +37% 的护甲同样作用于元素伤害",
+        "项链": "琥珀项链（物等 77）：+20% to Maximum Quality / 护甲提高 47% / +93 生命上限",
+        "左戒": "暗金「赌神芬多」（金光戒指）",
+        "右戒": "暗金「赌神芬多」（金光戒指）",
+        "腰带": "暗金「奇思妙想」（万用腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "红玉（物等 66）：Banner Skills have 9% 提高 效果区域 / 19% 提高 Glory generation for Banner Skills / 晕眩阈值提高 10%",
+        "生命药剂": "终极生命药剂（物等 80）：回复量降低 50% / 立即回复 / 29% 提高 maximum Charges",
+        "魔力药剂": "终极魔力药剂（物等 82）：22% 的回复量立即生效 / 获得的充能提高 67%"
+      },
+      "why_it_works": [
+        "战术家天梯等级第 1 名（Lv.97）：穿多里亚尼的原型配合双赌神芬多把自身闪电抗性压至极负，强行让周围怪物闪电抗性同步归负，令闪电队友伤害翻倍暴涨！",
+        "战术家「可靠的计划」精魂减半 + 阿尔法之嚎双倍范围 + 神圣烈焰权杖，同时套满多层光环与诅咒，是 1.0 冲级/攻坚车队头号辅助。"
+      ],
+      "craft_vs_buy_tips": "双赌神芬多专门找极低/负闪电抗性 roll 值，并用护甲作用于元素伤害与心灵升华防电击暴毙。",
+      "common_ai_pitfalls": [
+        "多里亚尼的原型套路仅适合组队或特定闪电承伤转化，单刷勿盲目照搬负电抗。"
+      ],
+      "class_rank": 10
+    },
+    {
+      "id": "ninja10-tactician_stormblast",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "佣兵",
+      "ascendancy": "战术家",
+      "ascendancy_en": "",
+      "title": "雷爆矢 · 碎冰矢与铁艺反射战弩",
+      "title_en": "Tactician · Stormblast Bolts / Fragmentation / Permafrost Bolts",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/qw101023-9234/Nysaxi",
+        "date": "2026-12-14",
+        "author": "Nysaxi (Lv.93)",
+        "account": "qw101023#9234"
+      },
+      "ladder_stats": "Lv.93 · 血 1,652 / 盾 322 · 护甲 5,347 · 雷爆矢 6.0万 / 碎片弹 2.2万 DPS",
+      "preview_counts": [
+        1,
+        13,
+        10,
+        117,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "护甲/格挡",
+      "damage_type": "闪电 / 冰霜混合",
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Stormblast_Bolts",
+        "Fragmentation_Rounds",
+        "Permafrost_Bolts",
+        "Trinity",
+        "Scrap_Collector"
+      ],
+      "core_skills": [
+        "轰雷弩箭",
+        "碎裂弹药",
+        "永冻弩箭",
+        "三位一体",
+        "碎屑回收"
+      ],
+      "key_supports": [
+        "范围集中",
+        "元素军械 II",
+        "从容不迫",
+        "处决 III",
+        "近战 II",
+        "范围扩大 II",
+        "元素集中",
+        "霜咬 II",
+        "冰霜曝露",
+        "冻结"
+      ],
+      "key_uniques": [
+        "无生之辱",
+        "懦夫之遗",
+        "信念的棱镜"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "轰雷弩箭",
+          "support_gems": [
+            "范围集中",
+            "元素军械 II",
+            "从容不迫",
+            "处决 III",
+            "近战 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "碎裂弹药",
+          "support_gems": [
+            "元素军械 II",
+            "范围扩大 II",
+            "元素集中",
+            "处决 III"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "永冻弩箭",
+          "support_gems": [
+            "元素军械 II",
+            "霜咬 II",
+            "处决 III",
+            "冰霜曝露",
+            "冻结"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "三位一体",
+          "support_gems": [],
+          "role": "Lv.14"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "战旗",
+          "support_gems": [
+            "持续时间延长 II",
+            "范围扩大 I",
+            "德瑞索的热情"
+          ],
+          "role": "Lv.17/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "寒冰之捷",
+          "support_gems": [
+            "范围扩大 II",
+            "元素集中",
+            "元素军械 II"
+          ],
+          "role": "Lv.13/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "永恒狂怒",
+          "support_gems": [
+            "活力 II",
+            "蛮勇打击 I"
+          ],
+          "role": "Lv.14"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "盛怒",
+          "support_gems": [
+            "蛮勇打击 II"
+          ],
+          "role": "Lv.14/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "武器组 II 主手": "雕饰战弩（物等 70）：所有投射物技能等级 +4 / 物理伤害的 7.33% 转化为生命偷取 / 攻击速度提高 16%",
+        "胸甲": "暗金「无生之辱」（恢弘盛装）",
+        "手套": "骑士护手（物等 80）：攻击附加 2 - 47 闪电伤害 / 攻击速度提高 15% / 闪电抗性 +24%",
+        "鞋子": "捷足便鞋（物等 82）：冰霜抗性 +27% / 闪电抗性 +44% / +170 晕眩阈值",
+        "项链": "琥珀项链（物等 53）：+82 魔力上限 / 闪避值提高 17% / +13 生命上限",
+        "左戒": "红玉戒指（物等 76）：攻击附加 1 - 59 闪电伤害 / +200 闪避值 / +104 生命上限",
+        "右戒": "潜能之戒（物等 81）：攻击附加 15 - 30 物理伤害 / 混沌伤害提高 40% / +135 生命上限",
+        "腰带": "暗金「懦夫之遗」（环锁腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「信念的棱镜」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 71）：27% 的回复量立即生效 / 每次使用消耗的充能次数降低 21%",
+        "魔力药剂": "终极魔力药剂（物等 81）：回复量提高 74% / 每次使用消耗的充能次数降低 28%"
+      },
+      "why_it_works": [
+        "战术家（3% 占比）Lv.93 实战战弩配置：永冻矢冻结控场，碎片弹药引爆冰冻清群，雷爆矢（6 万 DPS）定点轰杀首领，完美发挥战术家「压制火力 / 正中下怀 / 可靠的计划」50% 精魂减耗红利。",
+        "莫里奥的征服胸甲 + 阿尔法之嚎 + 懦夫的遗产 + 信念的棱镜钻石，低预算即可成型的强力战弩流派。"
+      ],
+      "craft_vs_buy_tips": "武器优先做高物理+元素点伤双手战弩，并善用战术家 50% 保留减耗多开增益光环。",
+      "common_ai_pitfalls": [
+        "戴懦夫的遗产时确保抗性满 75% 且铁艺反射把高闪避全转为有效护甲。"
+      ],
+      "class_rank": 10
+    },
+    {
+      "id": "ref10-explosive_grenade",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_rank": 10,
+      "class_name": "佣兵",
+      "ascendancy": "战术家",
+      "ascendancy_en": "Tactician",
+      "title": "榴弹开荒 · 手动引爆",
+      "title_en": "Tactician · Explosive Grenade / Explosive Shot / Oil Grenade",
+      "reference_type": "公开攻略解读",
+      "guide_source": {
+        "url": "https://maxroll.gg/poe2/build-guides/grenade-mercenary-leveling-guide",
+        "date": "2026-12-11",
+        "author": "ZiggyD"
+      },
+      "playstyle_tags": [
+        "开荒低造价",
+        "攻坚首领"
+      ],
+      "skill_slugs": [
+        "Explosive_Grenade",
+        "Explosive_Shot",
+        "Oil_Grenade"
+      ],
+      "core_skills": [
+        "高爆榴弹",
+        "爆炸射击",
+        "黏油榴弹"
+      ],
+      "ascendancy_nodes": [
+        "为齿轮抛光"
+      ],
+      "why_it_works": [
+        "1 级可用高爆榴弹，按怪物前进方向预抛。22 级开始用爆炸射击提前引爆范围内的榴弹，减少等引线的时间。",
+        "31 级后在首领脚下铺黏油，再集中投弹、引爆。移动频繁时保留一轮冷却，等它完成位移才集火。"
+      ],
+      "craft_vs_buy_tips": "战弩优先物理伤害，手感看装填速度和榴弹冷却；护甲配「为齿轮抛光」可额外获得偏斜。",
+      "common_ai_pitfalls": [
+        "爆炸射击本身无法点燃。高爆榴弹每发射一枚投射物消耗一次冷却，不能将额外投射物当成免费的额外轮次。"
+      ]
+    },
+    {
       "id": "ref10-galvanic_rounds",
       "season": "1.0",
       "season_name": "1.0 瓦尔克拉斯征服者",
       "season_en": "Conquerors of Wraeclast",
-      "class_rank": 8,
+      "class_rank": 10,
       "class_name": "佣兵",
       "ascendancy": "战术家",
       "ascendancy_en": "Tactician",
@@ -9590,116 +12073,1965 @@
       ]
     },
     {
-      "id": "ref10-explosive_grenade",
+      "id": "ninja10-amazon_ice_shot",
       "season": "1.0",
       "season_name": "1.0 瓦尔克拉斯征服者",
       "season_en": "Conquerors of Wraeclast",
-      "class_rank": 8,
-      "class_name": "佣兵",
-      "ascendancy": "战术家",
-      "ascendancy_en": "Tactician",
-      "title": "榴弹开荒 · 手动引爆",
-      "title_en": "Tactician · Explosive Grenade / Explosive Shot / Oil Grenade",
+      "class_name": "女猎手",
+      "ascendancy": "亚马逊",
+      "ascendancy_en": "",
+      "title": "亚马逊 · 超爆冰霜射击与龙卷狙击（13.7 万 DPS）",
+      "title_en": "Amazon · Crit Ice Shot / Tornado Shot / Snipe",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/PinkiePieQ-6436/piwosokl",
+        "date": "2026-12-14",
+        "author": "piwosokl (Lv.94)",
+        "account": "PinkiePieQ#6436"
+      },
+      "ladder_stats": "Lv.94 · 血 1,297 / 盾 1,461 · 冰霜射击 13.7万 / 龙卷 3.6万 DPS · 狮眼+寒焰",
+      "preview_counts": [
+        1,
+        18,
+        10,
+        132,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "冰霜 / 火焰转化暴击",
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领",
+        "暴击爆发",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Ice_Shot",
+        "Tornado_Shot",
+        "Snipe",
+        "Herald_of_Ice",
+        "Freezing_Mark"
+      ],
+      "core_skills": [
+        "冰霜射击",
+        "龙卷射击",
+        "狙击",
+        "寒冰之捷",
+        "冰冻印记"
+      ],
+      "key_supports": [
+        "元素军械 II",
+        "霜咬 II",
+        "快速攻击 II",
+        "分叉",
+        "近战 II",
+        "持续时间延长 II",
+        "冗余 I",
+        "快速攻击 I",
+        "大好时机 II",
+        "范围集中"
+      ],
+      "key_uniques": [
+        "狮眼的战弓",
+        "卡迪罗的赌局",
+        "寒焰",
+        "苦难羁绊",
+        "库勒马克之握",
+        "奇思妙想"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "冰霜射击",
+          "support_gems": [
+            "元素军械 II",
+            "霜咬 II",
+            "快速攻击 II",
+            "分叉",
+            "近战 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "龙卷射击",
+          "support_gems": [
+            "持续时间延长 II",
+            "冗余 I",
+            "快速攻击 I"
+          ],
+          "role": "Lv.17/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "狙击",
+          "support_gems": [
+            "大好时机 II",
+            "元素军械 II",
+            "范围集中",
+            "元素集中"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "寒冰之捷",
+          "support_gems": [
+            "范围扩大 II",
+            "元素军械 II",
+            "元素集中",
+            "远射 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "冰冻印记",
+          "support_gems": [
+            "持续时间延长 I",
+            "充能印记",
+            "永恒印记"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "冰尖箭矢",
+          "support_gems": [
+            "短暂引信 II",
+            "远射 II",
+            "范围扩大 II",
+            "元素军械 II"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "风舞者",
+          "support_gems": [
+            "击退"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "弹幕",
+          "support_gems": [
+            "快速施法 I"
+          ],
+          "role": "Lv.19"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "暗金「狮眼的战弓」（重装强弓）",
+        "武器组 II 主手": "剥皮刀（物等 17）",
+        "副手武器/盾": "暗金「卡迪罗的赌局」（精工箭袋）",
+        "头盔": "暗金「寒焰」（丝绒帽）",
+        "胸甲": "猎鹰师外衣（物等 80）：+153 闪避值 / +46 能量护盾上限 / +24 智慧",
+        "手套": "瓦尔裹手（物等 75）：攻击附加 1 - 68 闪电伤害 / 火焰抗性 +33% / 冰霜抗性 +35%",
+        "鞋子": "急迅便鞋（物等 76）：闪避与能量护盾提高 100% / 冰霜抗性 +24% / 闪电抗性 +38%",
+        "项链": "暗金「苦难羁绊」（血岩项链）",
+        "左戒": "红玉戒指（物等 75）：攻击附加 14 - 18 物理伤害 / 攻击附加 1 - 66 闪电伤害 / 物品稀有度提高 15%",
+        "右戒": "暗金「库勒马克之握」（深渊印戒）",
+        "腰带": "暗金「奇思妙想」（万用腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「泉井之心」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 79）：22% 的回复量立即生效 / 每次使用消耗的充能次数降低 25%",
+        "魔力药剂": "终极魔力药剂（物等 65）：回复量提高 67% / 获得的充能提高 38%"
+      },
+      "why_it_works": [
+        "Lv.94 亚马逊超暴冰弓：升华「精准暴击（多余命中转基础暴击率！）+ 穿透（武器命中转额外物理点伤）+ 掠食本能」把狮眼弓的必中与超高命中直接化作恐怖满暴伤害，冰霜射击直达 13.7 万 DPS！",
+        "寒焰头盔（对冻结敌人附加巨额额外火伤）+ 苦难羁绊（全异常增伤）形成极低成本高倍率元素乘区。"
+      ],
+      "craft_vs_buy_tips": "狮眼弓 + 寒焰头 + 苦难羁绊三件暗金即可启动，箭袋与戒指疯狂堆高固定命中值既加点伤又加基础暴击率！",
+      "common_ai_pitfalls": [
+        "亚马逊升华强依赖命中转化，装备与天赋务必优先拿高命中率词缀而不是盲目堆低效增伤。"
+      ]
+    },
+    {
+      "id": "ninja10-bloodmage_ember_fusillade",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "女巫",
+      "ascendancy": "命源法师",
+      "ascendancy_en": "",
+      "title": "命源法师 · 祭血灰烬连射与活体炸弹（13.6 万 DPS）",
+      "title_en": "Blood Mage · Blood Magic Ember Fusillade / Living Bomb",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/2ramo-4447/sexyswagggz",
+        "date": "2026-12-14",
+        "author": "sexyswagggz (Lv.93)",
+        "account": "2ramo#4447"
+      },
+      "ladder_stats": "Lv.93 · 血 1,963 / 盾 2,587 · 祭血术 · 灰烬连射 13.6万 DPS",
+      "preview_counts": [
+        1,
+        16,
+        9,
+        117,
+        10
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "纯护盾/CI",
+      "damage_type": "火焰 / 元素法术",
+      "playstyle_tags": [
+        "攻坚首领",
+        "法术爆发",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Ember_Fusillade",
+        "Living_Bomb",
+        "Frost_Bomb",
+        "Solar_Orb",
+        "Summon_Infernal_Hound"
+      ],
+      "core_skills": [
+        "灰烬连射",
+        "活动炸弹",
+        "寒霜爆",
+        "日曜球",
+        "召唤炽焰猎犬"
+      ],
+      "key_supports": [
+        "神主之握",
+        "西奥妮的怒火",
+        "审慎施法",
+        "持续时间压缩 II",
+        "能量保存",
+        "无边能量 II",
+        "仲裁官的点燃",
+        "强力曝露",
+        "范围扩大 II",
+        "奉命 II"
+      ],
+      "key_uniques": [
+        "赌神芬多",
+        "蛇穴",
+        "信念的棱镜"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "灰烬连射",
+          "support_gems": [
+            "神主之握",
+            "西奥妮的怒火",
+            "审慎施法",
+            "持续时间压缩 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "暴击时施放",
+          "support_gems": [
+            "能量保存",
+            "无边能量 II",
+            "仲裁官的点燃"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "寒霜爆",
+          "support_gems": [
+            "强力曝露",
+            "范围扩大 II"
+          ],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "日曜球",
+          "support_gems": [],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "召唤炽焰猎犬",
+          "support_gems": [
+            "奉命 II",
+            "范围集中",
+            "火焰协调"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "元素要害",
+          "support_gems": [
+            "效能 II",
+            "强效诅咒"
+          ],
+          "role": "Lv.17"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "生命残片",
+          "support_gems": [
+            "和谐残迹 II"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "三位一体",
+          "support_gems": [
+            "火焰专精"
+          ],
+          "role": "Lv.19/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "耐火长杖（物等 82）：获得相当于伤害 60% 的额外冰霜伤害 / 法术暴击率提高 71%",
+        "头盔": "法术冠冕（物等 71）：冰霜抗性 +32%",
+        "胸甲": "邪恶束衣（物等 71）：11% 提高 精魂 Reservation Efficiency of Skills / 闪电抗性 +35%",
+        "手套": "瓦尔手套（物等 78）：+54% Surpassing chance to fire an additional 投射物 / 暴击伤害加成提高 28%",
+        "鞋子": "精美鞋履（物等 77）：闪电抗性 +38% / 混沌抗性 +20% / +127 晕眩阈值",
+        "项链": "碧蓝项链（物等 58）：能量护盾上限提高 35% / +24 生命上限 / +47 精魂",
+        "左戒": "暗金「赌神芬多」（金光戒指）",
+        "右戒": "暗金「蛇穴」（珠玉戒指）",
+        "腰带": "亚麻腰带（物等 82）：护符 Slots: 2 / Unique ID: 2f4ccc8b3871be70d26076f99722ba0d1dc9ed9da535ca43556de8ed26bc0e73 / Item Level: 83",
+        "天赋珠宝槽 (珠宝插槽)": "翡翠（物等 73）：闪电伤害提高 12% / 元素伤害提高 10% / 9% 提高 生命 Recovery from 药剂",
+        "生命药剂": "终极生命药剂（物等 70）：88% 提高 生命 Recovered / Removes 15% of 生命 Recovered from 魔力 when used / 击败敌人时有 24% 的几率获得 1 次充能",
+        "魔力药剂": "终极魔力药剂（物等 82）：回复量降低 50% / 立即回复 / 获得的充能提高 59%"
+      },
+      "why_it_works": [
+        "命源法师（2% 占比）Lv.93 祭血高爆法系：灰烬连射（13.6 万 DPS）配活体炸弹与寒霜爆触发元素之相降抗，蛇巢戒指赋予投射物额外连锁/分裂，清图打王双开花。",
+        "升华「血术 / 裂肉（法术基础暴击率直拉 15%）/ 生命虹吸 / 抓握创伤（25% 伤害转 4 秒缓伤）」让血法能打又能扛。"
+      ],
+      "craft_vs_buy_tips": "1.0 长杖 +4/+5 火焰/全法术等级与法伤总增均在前缀；优先高盾胸甲+头盔搭配生命虹吸稳住祭血续航。",
+      "common_ai_pitfalls": [
+        "点祭血术后技能耗血翻倍，务必先点出升华「生命虹吸」与足够血池再拉高主技能等级。"
+      ]
+    },
+    {
+      "id": "ninja10-chrono_ice_nova_ward",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "魔巫",
+      "ascendancy": "塑时术师",
+      "ascendancy_en": "",
+      "title": "塑时术师 · 35 级冰霜新星与符文结界（9.8 万 DPS）",
+      "title_en": "Chronomancer · Lv.35 Ice Nova / Snap / Frost Wall (Runic Ward)",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/nut24305-2616/MinionCreep",
+        "date": "2026-12-14",
+        "author": "MinionCreep (Lv.95)",
+        "account": "nut24305#2616"
+      },
+      "ladder_stats": "Lv.95 · 血 2,561 / 符文结界 1,665 · 35 级冰霜新星 9.8万 / 霜爆 4.4万 DPS",
+      "preview_counts": [
+        1,
+        19,
+        10,
+        129,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "高血/符文结界",
+      "damage_type": "纯冰霜法术",
+      "playstyle_tags": [
+        "清图速刷",
+        "冰冻控场",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Ice_Nova",
+        "Frost_Wall",
+        "Snap",
+        "Frost_Bomb",
+        "Sigil_of_Power"
+      ],
+      "core_skills": [
+        "冰霜新星",
+        "冰墙",
+        "激变",
+        "寒霜爆",
+        "威能法印"
+      ],
+      "key_supports": [
+        "效能 II",
+        "霜咬 II",
+        "扩展",
+        "天顶 II",
+        "符文提取",
+        "沃拉娜的围城",
+        "审慎施法",
+        "风暴骤起",
+        "乌崔德的星图",
+        "从容不迫"
+      ],
+      "key_uniques": [
+        "信念的棱镜",
+        "落刃时刻"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "冰霜新星",
+          "support_gems": [
+            "效能 II",
+            "霜咬 II",
+            "扩展",
+            "天顶 II",
+            "符文提取"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "冰墙",
+          "support_gems": [
+            "沃拉娜的围城",
+            "审慎施法",
+            "风暴骤起",
+            "乌崔德的星图",
+            "从容不迫"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "激变",
+          "support_gems": [
+            "风暴骤起",
+            "审慎施法",
+            "冰霜专精",
+            "范围扩大 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "寒霜爆",
+          "support_gems": [
+            "冗余 I",
+            "多重范围施法",
+            "冷却回复 II",
+            "强力曝露"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "主手武器",
+          "main_skill": "威能法印",
+          "support_gems": [
+            "范围扩大 II",
+            "冷却回复 II",
+            "持续时间延长 II",
+            "快速施法 II"
+          ],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "诅咒光环",
+          "support_gems": [
+            "仪祭诅咒",
+            "减速效能",
+            "范围扩大 II",
+            "强效诅咒"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "巨狼猛扑",
+          "support_gems": [
+            "冷却回复 II",
+            "快速攻击 II",
+            "充能印记"
+          ],
+          "role": "Lv.12"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "魔力残片",
+          "support_gems": [
+            "和谐残迹 II",
+            "清晰 I"
+          ],
+          "role": "Lv.19/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "鸣谐长杖（物等 80）：73% 额外提高 法术伤害 / 获得相当于元素伤害 16% 的额外冰霜伤害 / 施法速度提高 42%",
+        "武器组 II 主手": "狂怒魔符（物等 32）：附加 9 - 11 火焰伤害 / +15% 暴击伤害加成 / 攻击速度提高 23%",
+        "头盔": "符文隐秘之冠（物等 82）：Runic Ward: 390 / Unique ID: 14f34fdac1f6ddbf15bc7756f8c803cd50b01ac84d74b56d0c62026e08b4d5cd / Item Level: 81",
+        "胸甲": "符文邪恶束衣（物等 82）：Runic Ward: 900 / Unique ID: a1a84d8b38d6125d71d0811c967856090d7b5c8813101766199ba6ffd4164b8a / Item Level: 80",
+        "手套": "符文海妖之鳞手套（物等 82）：Runic Ward: 154 / Unique ID: 138869a31f0a58742fa91864f742fa67734b68c1a65e2b0419139229e991e44d / Item Level: 82",
+        "鞋子": "符文丝克玛便鞋（物等 82）：Runic Ward: 221 / Unique ID: 40cc55a8d172de4cbd6e3ee59164f3a307c9708fc6864b41f70066a11d423b69 / Item Level: 80",
+        "项链": "碧蓝项链（物等 77）：+154 生命上限 / +20% to Maximum Quality / 物品稀有度提高 16%",
+        "左戒": "金光戒指（物等 70）：攻击附加 1 - 32 闪电伤害 / +92 魔力上限 / +113 生命上限",
+        "右戒": "三相戒指（物等 71）：攻击附加 13 - 20 火焰伤害 / +120 魔力上限 / +126 生命上限",
+        "腰带": "生皮腰带（物等 82）：护符 Slots: 2 / Unique ID: d86d223fbd97f9a3d7666a7669792fb3718b3e56441d9933425d4a6a011eca09 / Item Level: 70",
+        "Gloves Jewel Socket 1": "蓝玉（物等 43）：元素伤害提高 8% / 暴击伤害加成提高 18% / 施法速度提高 4%",
+        "天赋珠宝槽 (珠宝插槽)": "蓝玉（物等 52）：冰霜伤害提高 11% / 效果区域提高 6% / 暴击伤害加成提高 18%",
+        "生命药剂": "终极生命药剂（物等 66）：29% 的回复量立即生效 / 每次使用消耗的充能次数降低 19%",
+        "魔力药剂": "终极魔力药剂（物等 68）：回复量提高 74% / 40% 提高 maximum Charges"
+      },
+      "why_it_works": [
+        "塑时术师（2% 占比）Lv.95 极致冰法：将冰霜新星推至惊人的 35 级（9.8 万 DPS），配合 32 级冰墙（沃拉娜围攻+乌崔德星图）与 31 级瞬爆连环引爆，全屏冰冻安全感爆棚。",
+        "1,665 点 1.0 符文结界 + 2,561 生命 + 升华「巅峰时刻（周围敌人永恒减速）+ 流沙漏斗」构筑极强控场与减伤。"
+      ],
+      "craft_vs_buy_tips": "优先堆 +冰霜/全法术技能等级长杖与项链，并配维金供能与符文萃取放大冰霜新星直伤与结界收益。",
+      "common_ai_pitfalls": [
+        "冰墙注意摆位避免卡住自己位移，配合时空锁链光环与巨狼猛扑可轻松控距。"
+      ]
+    },
+    {
+      "id": "ninja10-martial_whirling_bell",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "行者",
+      "ascendancy": "武圣",
+      "ascendancy_en": "",
+      "title": "武圣 · 旋风突袭与风暴之钟（79% 偏转）",
+      "title_en": "Martial Artist · Whirling Assault / Tempest Bell / Hollow Focus",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/shenlong987-4260/%E4%B8%8D%E6%98%AF%E9%98%81%E4%B8%BB",
+        "date": "2026-12-14",
+        "author": "不是阁主 (Lv.95)",
+        "account": "shenlong987#4260"
+      },
+      "ladder_stats": "Lv.95 · 血 1,509 / 盾 315 · 闪避 2.32万 (79% 偏转) · 森林之后极速刷图",
+      "preview_counts": [
+        1,
+        17,
+        12,
+        128,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "元素混合 / 战杖连击",
+      "playstyle_tags": [
+        "清图速刷",
+        "极速移速",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Whirling_Assault",
+        "Tempest_Bell",
+        "Herald_of_Ice",
+        "Herald_of_Thunder",
+        "Mantra_of_Destruction"
+      ],
+      "core_skills": [
+        "旋风击",
+        "风雷钟",
+        "寒冰之捷",
+        "闪电之捷",
+        "毁灭之兆"
+      ],
+      "key_supports": [
+        "元素军械 II",
+        "先祖召唤 II",
+        "处决 III",
+        "狂怒 III",
+        "沃拉娜的围城",
+        "怒火锤炼 II",
+        "范围扩大 II",
+        "感电",
+        "冰霜专精",
+        "裂隙领主的分歧"
+      ],
+      "key_uniques": [
+        "爱神曼陀罗",
+        "森林之后",
+        "懦夫之遗",
+        "泉井之心",
+        "贝拉的苦楚",
+        "落刃时刻"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "旋风击",
+          "support_gems": [
+            "元素军械 II",
+            "先祖召唤 II",
+            "处决 III",
+            "狂怒 III",
+            "沃拉娜的围城"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "风雷钟",
+          "support_gems": [
+            "先祖召唤 II",
+            "处决 III",
+            "怒火锤炼 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "寒冰之捷",
+          "support_gems": [
+            "元素军械 II",
+            "处决 III",
+            "范围扩大 II",
+            "感电",
+            "冰霜专精"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "闪电之捷",
+          "support_gems": [
+            "元素军械 II",
+            "处决 III",
+            "裂隙领主的分歧",
+            "冻结",
+            "苦寒之意"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "毁灭之兆",
+          "support_gems": [
+            "混沌专精"
+          ],
+          "role": "Lv.17"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "虚空钟灵",
+          "support_gems": [
+            "冷却回复 II",
+            "处决 III",
+            "范围扩大 II",
+            "冗余 I"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "诅咒光环",
+          "support_gems": [
+            "范围扩大 II",
+            "仪祭诅咒"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "龙爪撕裂",
+          "support_gems": [
+            "连打带跑",
+            "快速攻击 I"
+          ],
+          "role": "Lv.20"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "刀锋节杖（物等 81）：暴击率提高 21% / 所有攻击技能等级 +3",
+        "武器组 II 主手": "暗金「爱神曼陀罗」（易形魔符）",
+        "胸甲": "暗金「森林之后」（走私者外套）",
+        "手套": "石拳（物等 74）：+10% to Quality of all Skills / 所有近战技能等级 +1 / +30 全属性",
+        "鞋子": "龙皮长靴（物等 83）：Gain Deflection Rating equal to 22% of 闪避值 / 闪避值提高 78% / +441 晕眩阈值",
+        "项链": "帝金项链（物等 71）：闪避值提高 41% / +43 精魂 / 闪电抗性 +29%",
+        "左戒": "金光戒指（物等 79）：攻击附加 22 - 37 冰霜伤害 / +108 闪避值 / +80 生命上限",
+        "右戒": "紫晶戒指（物等 81）：攻击附加 2 - 85 闪电伤害 / 冰霜伤害提高 33% / +139 生命上限",
+        "腰带": "暗金「懦夫之遗」（环锁腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「泉井之心」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 82）：30% 的回复量立即生效 / 击败敌人时有 28% 的几率获得 1 次充能",
+        "魔力药剂": "恢弘魔力药剂（物等 78）：回复量提高 65% / 每次使用消耗的充能次数降低 28%"
+      },
+      "why_it_works": [
+        "Lv.95 武圣（2% 占比）高速战杖流：森林之后胸甲把 23,207 闪避转化为极速移速与 79% 偏转，旋风突袭 + 双捷（冰捷/电捷）极速清图，Boss 战拍下风暴之钟高频敲钟爆发。",
+        "升华「符文经脉 / 巨石拳之道 / 空灵专注技」让宝石品质直接突破至 30%，配合阿尔法之嚎与懦夫的遗产吃满低血处决 III。"
+      ],
+      "craft_vs_buy_tips": "高点伤+暴击战杖 + 完美沙漠/猎手符文提升立竿见影；森林之后胸甲优先挑高闪避底子。",
+      "common_ai_pitfalls": [
+        "森林之后会限制移速上限需高闪避驱动，保持风舞者常驻层数才能维持满移速与满偏转。"
+      ]
+    },
+    {
+      "id": "ninja10-oracle_wolf_shred",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "德鲁伊",
+      "ascendancy": "神谕者",
+      "ascendancy_en": "",
+      "title": "神谕者 · 狼人变身撕裂与月蚀突袭（31.6 万 DPS）",
+      "title_en": "Oracle · Werewolf Shred / Lunar Assault / Cross Slash",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/XiaoGe-1377/_XiaoJi_",
+        "date": "2026-12-14",
+        "author": "_XiaoJi_ (Lv.97)",
+        "account": "XiaoGe#1377"
+      },
+      "ladder_stats": "Lv.97 · 血 1,547 / 盾 2,775 · 撕裂 31.6万 / 月蚀突袭 8.8万 / 十字斩 7.9万 DPS",
+      "preview_counts": [
+        1,
+        17,
+        11,
+        147,
+        9
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "纯护盾/CI",
+      "damage_type": "冰霜 / 物理变身近战",
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领",
+        "变身流",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Shred",
+        "Cross_Slash",
+        "Lunar_Assault",
+        "Pounce",
+        "Lunar_Blessing"
+      ],
+      "core_skills": [
+        "狼爪撕裂",
+        "双爪劈击",
+        "月痕突袭",
+        "巨狼猛扑",
+        "月神赐福"
+      ],
+      "key_supports": [
+        "元素军械 II",
+        "快速攻击 II",
+        "近战 II",
+        "渐入佳境 II",
+        "元素集中",
+        "沃拉娜的围城",
+        "冷却回复 II",
+        "效能 II",
+        "闪电支配",
+        "冻结"
+      ],
+      "key_uniques": [
+        "阿维尔之轮",
+        "易变星辰",
+        "猎首",
+        "信念的棱镜",
+        "泉井之心",
+        "仪式通道"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "狼爪撕裂",
+          "support_gems": [
+            "元素军械 II",
+            "快速攻击 II",
+            "近战 II",
+            "渐入佳境 II",
+            "元素集中"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "双爪劈击",
+          "support_gems": [
+            "元素军械 II",
+            "沃拉娜的围城",
+            "冷却回复 II",
+            "效能 II",
+            "闪电支配"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "月痕突袭",
+          "support_gems": [
+            "冻结",
+            "巴蒂尔的复仇",
+            "先祖召唤 II",
+            "元素军械 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "巨狼猛扑",
+          "support_gems": [
+            "冷却回复 II",
+            "永恒印记",
+            "充能印记",
+            "炽烈绝杀"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "月神赐福",
+          "support_gems": [
+            "冷却回复 II",
+            "持续时间延长 II",
+            "效能 II",
+            "元素军械 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "灰烬之捷",
+          "support_gems": [
+            "范围扩大 II",
+            "火焰专精",
+            "元素军械 II",
+            "致命之捷",
+            "清晰 II"
+          ],
+          "role": "Lv.11/20%"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "康复",
+          "support_gems": [
+            "助力之风 III",
+            "冷却回复 II",
+            "持续时间延长 II",
+            "精准 II"
+          ],
+          "role": "Lv.12"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "冰冻印记",
+          "support_gems": [
+            "持续时间延长 II",
+            "充能印记",
+            "永恒印记",
+            "虹吸印记II"
+          ],
+          "role": "Lv.8/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "荆刺魔符（物等 81）：攻击技能的元素伤害提高 132% / 暴击率提高 43%",
+        "武器组 II 副手": "暗金「阿维尔之轮」（硬木圆盾）",
+        "头盔": "法术冠冕（物等 80）：+53 能量护盾上限 / +27 智慧 / 火焰抗性 +38%",
+        "胸甲": "暗金「易变星辰」（圣徒长衣）",
+        "手套": "纹饰袖带（物等 81）：+26 生命上限 / 攻击附加 13 - 27 物理伤害 / 攻击附加 2 - 37 闪电伤害",
+        "鞋子": "丝克玛便鞋（物等 82）：+60 能量护盾上限 / 能量护盾提高 97% / 闪电抗性 +44%",
+        "项链": "海玉项链（物等 79）：+20% to Maximum Quality / +134 魔力上限 / +32 精魂",
+        "左戒": "黄玉戒指（物等 80）：攻击附加 19 - 28 火焰伤害 / 攻击附加 26 - 43 冰霜伤害 / 攻击附加 2 - 56 闪电伤害",
+        "右戒": "三相戒指（物等 82）：攻击附加 19 - 36 火焰伤害 / 攻击附加 18 - 27 冰霜伤害 / 攻击附加 3 - 72 闪电伤害",
+        "腰带": "暗金「猎首」（重革腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「信念的棱镜」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 65）：28% 的回复量立即生效 / 每秒获得 0.20 次充能",
+        "魔力药剂": "终极魔力药剂（物等 79）：回复量提高 75% / 获得的充能提高 26%"
+      },
+      "why_it_works": [
+        "Lv.97 德鲁伊神谕者变身天花板：31 级撕裂直出 31.6 万恐怖秒伤，配合 30 级月蚀突袭冻结、34 级十字斩（连沃拉娜围攻）收割与月神赐福，变身狼人连招行云流水！",
+        "升华「既定命运（暴击幸运重掷）+ 无踪之道（解锁隐藏天赋点）」+ 猎首 + 苦痛灵曲，在 1.0 暴击体系下输出倍率断档领先。"
+      ],
+      "craft_vs_buy_tips": "高点伤+高攻速+高暴击魔符（Talisman）是第一核心，其次补齐信念的棱镜与高 ES/护甲混防装。",
+      "common_ai_pitfalls": [
+        "点苦痛灵曲需在低血态才享 20% 总增，不走低血或没高 ES 护航时注意不要盲目点选。"
+      ]
+    },
+    {
+      "id": "ninja10-pathfinder_poisonburst",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "游侠",
+      "ascendancy": "追猎者",
+      "ascendancy_en": "",
+      "title": "毒爆箭 · 腐解与藤蔓箭叠毒（9.3 万 DPS）",
+      "title_en": "Pathfinder · Poisonburst Arrow / Decompose / Vine Arrow",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Komarichika-9219/%E6%B1%9F%E9%98%BF%E7%94%9F",
+        "date": "2026-12-14",
+        "author": "江阿生 (Lv.94)",
+        "account": "Komarichika#9219"
+      },
+      "ladder_stats": "Lv.94 · 血 2,066 / 盾 386 / 结界 742 · 毒爆箭 9.3万 / 腐解 3.0万 DPS",
+      "preview_counts": [
+        1,
+        17,
+        10,
+        118,
+        9
+      ],
+      "budget_tier": "开荒",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "混沌中毒",
+      "playstyle_tags": [
+        "清图速刷",
+        "开荒低造价",
+        "持续异常",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Poisonburst_Arrow",
+        "Decompose",
+        "Vine_Arrow",
+        "Toxic_Growth",
+        "Gas_Arrow"
+      ],
+      "core_skills": [
+        "毒爆箭",
+        "降解",
+        "藤缠箭",
+        "剧毒增生",
+        "瓦斯之箭"
+      ],
+      "key_supports": [
+        "分叉",
+        "致命毒素 II",
+        "极速腐化 II",
+        "迸发之疫",
+        "塔卡提之怒",
+        "持久地面 II",
+        "侵蚀地面",
+        "厄罗克的熔炼术",
+        "腐蚀",
+        "持续时间延长 II"
+      ],
+      "key_uniques": [
+        "毒疫之指",
+        "泉井之心"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "毒爆箭",
+          "support_gems": [
+            "分叉",
+            "致命毒素 II",
+            "极速腐化 II",
+            "迸发之疫",
+            "塔卡提之怒"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "鞋子",
+          "main_skill": "降解",
+          "support_gems": [
+            "持久地面 II",
+            "侵蚀地面",
+            "厄罗克的熔炼术",
+            "致命毒素 II",
+            "腐蚀"
+          ],
+          "role": "Lv.1"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "藤缠箭",
+          "support_gems": [
+            "极速腐化 II",
+            "持续时间延长 II",
+            "混沌协调",
+            "范围扩大 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "剧毒增生",
+          "support_gems": [
+            "范围集中",
+            "势大力沉",
+            "野性残暴 II",
+            "加长引线 II",
+            "阿拉卡力的欲望"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "瓦斯之箭",
+          "support_gems": [
+            "侵蚀地面",
+            "持久地面 II",
+            "致命毒素 II",
+            "极速腐化 II",
+            "腐蚀"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "战旗",
+          "support_gems": [
+            "持续时间延长 II",
+            "范围扩大 II",
+            "德瑞索的热情"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "荒芜之捷",
+          "support_gems": [
+            "混沌专精"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "紧急时刻",
+          "support_gems": [
+            "冷却回复 II"
+          ],
+          "role": "Lv.19"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "毁灭者之弓（物等 80）：38% 提高 bonuses gained from Equipped Quiver / 附加 20 - 33 物理伤害",
+        "副手武器/盾": "飞矢箭袋（物等 81）：弓类技能伤害提高 43% / 投射物速度提高 33% / +24% Surpassing chance to Pierce a target",
+        "头盔": "符文先祖冠冕（物等 82）：Runic Ward: 288 / Unique ID: 614fc1bfebe100ab064ccab587b0650ef9116d8a3cb1f88fe27daa82f0bd4350 / Item Level: 81",
+        "胸甲": "符文滑击背心（物等 82）：Runic Ward: 454 / Unique ID: b578372c0c088975aa2b1fb4dcfdbddac3c2b29073568f555491342d966f8ec0 / Item Level: 82",
+        "手套": "暗金「毒疫之指」（薄纱裹手）",
+        "鞋子": "羽饰鞋履（物等 72）：+134 生命上限 / +22 智慧 / 冰霜抗性 +22%",
+        "项链": "帝金项链（物等 67）：+36 能量护盾上限 / +106 生命上限 / +45 精魂",
+        "左戒": "三相戒指（物等 82）：攻击附加 32 - 45 火焰伤害 / 火焰伤害提高 31% / 物品稀有度提高 17%",
+        "右戒": "黄玉戒指（物等 81）：攻击附加 14 - 20 物理伤害 / 攻击附加 2 - 42 闪电伤害 / 物品稀有度提高 10%",
+        "腰带": "重革腰带（物等 82）：护符 Slots: 2 / Unique ID: a9028d8183f1e76b62610b730b7ec3c6ad5787c13c1da552ccf7734a955a0f53 / Item Level: 77",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「泉井之心」（宝钻）",
+        "生命药剂": "非凡生命药剂（物等 50）：回复量提高 65% / 击败敌人时有 27% 的几率获得 1 次充能",
+        "魔力药剂": "终极魔力药剂（物等 81）：67% 额外提高 Recovery if used while on Low 魔力 / 获得的充能提高 23%"
+      },
+      "why_it_works": [
+        "追猎者（2% 占比）Lv.94 极高性价比毒弓：瘟疫之指手套让所有伤害都能叠毒，毒爆箭连分裂 + 致命剧毒 II + 爆裂瘟疫 9.3 万秒伤清屏，首领战叠毒气箭 + 藤蔓箭 + 腐解瞬间融化。",
+        "升华「压倒性剧毒（双倍叠毒上限）+ 奔袭强攻（移动射击零减速）+ 持久药剂」兼具顶级手感与低造价上限。"
+      ],
+      "craft_vs_buy_tips": "瘟疫之指是核心质变暗金；拿到后弓只需追求最高总点伤（物理+元素全吃），造价比纯物理弓便宜一半！",
+      "common_ai_pitfalls": [
+        "1.0 中毒基础持续时间统一为 4 秒，优先堆高单发基础伤害、中毒幅度与叠毒上限，别盲目堆低效小伤。"
+      ]
+    },
+    {
+      "id": "ninja10-shaman_bear_molten",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "德鲁伊",
+      "ascendancy": "萨满",
+      "ascendancy_en": "",
+      "title": "萨满 · 巨熊熔岩碎击与狂暴冲锋（10 万 DPS）",
+      "title_en": "Shaman · Bear Molten Crash / Rampage / Walking Calamity",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/clementc71-1098/DechaineLesEnfers",
+        "date": "2026-12-14",
+        "author": "DechaineLesEnfers (Lv.94)",
+        "account": "clementc71#1098"
+      },
+      "ladder_stats": "Lv.94 · 血 2,532 / 盾 454 · 护甲 8,566 · 熔岩碎击 10万 / 狂暴 4.5万 DPS",
+      "preview_counts": [
+        1,
+        18,
+        10,
+        142,
+        9
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "护甲/格挡",
+      "damage_type": "火焰 / 物理巨熊变身",
+      "playstyle_tags": [
+        "硬核坦克",
+        "攻坚首领",
+        "变身流",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Molten_Crash",
+        "Rampage",
+        "Walking_Calamity",
+        "Pounce",
+        "Maul"
+      ],
+      "core_skills": [
+        "熔岩冲击",
+        "横冲直撞",
+        "灾厄行者",
+        "巨狼猛扑",
+        "重殴"
+      ],
+      "key_supports": [
+        "梅德维德的砍伐",
+        "余震 II",
+        "怒火锤炼 I",
+        "元素军械 II",
+        "神圣降临",
+        "迅猛增幅 II",
+        "动量",
+        "破釜一击",
+        "效能 II",
+        "巴蒂尔的复仇"
+      ],
+      "key_uniques": [
+        "君王之怒",
+        "邪眼之冠",
+        "蓝焰护腕",
+        "命运之抗争",
+        "泉井之心",
+        "落刃时刻"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主手武器",
+          "main_skill": "熔岩冲击",
+          "support_gems": [
+            "梅德维德的砍伐",
+            "余震 II",
+            "怒火锤炼 I",
+            "元素军械 II",
+            "神圣降临"
+          ],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "横冲直撞",
+          "support_gems": [
+            "迅猛增幅 II",
+            "动量",
+            "破釜一击",
+            "效能 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "灾厄行者",
+          "support_gems": [
+            "巴蒂尔的复仇",
+            "冻结",
+            "沃拉娜的围城",
+            "元素军械 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "巨狼猛扑",
+          "support_gems": [
+            "冷却回复 II",
+            "侵蚀地面",
+            "永恒印记"
+          ],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "重殴",
+          "support_gems": [
+            "狂怒 III",
+            "快速攻击 II",
+            "魔力偷取",
+            "野性残暴 II",
+            "先祖召唤 II"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "震波图腾",
+          "support_gems": [
+            "紧急图腾 II",
+            "血脉源泉",
+            "快速攻击 II",
+            "坚韧图腾 II"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "灰烬之捷",
+          "support_gems": [
+            "范围扩大 II",
+            "火焰专精",
+            "元素军械 II",
+            "野火"
+          ],
+          "role": "Lv.16/20%"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "盛怒",
+          "support_gems": [
+            "达拉的渴望",
+            "乌崔德的预兆"
+          ],
+          "role": "Lv.19/23%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "暗金「君王之怒」（灰烬树皮魔符）",
+        "头盔": "暗金「邪眼之冠」（朱砂头冠）",
+        "胸甲": "华丽战铠（物等 81）：你受到中毒的持续时间降低 46% / 混沌抗性 +18%",
+        "手套": "暗金「蓝焰护腕」（金索袖带）",
+        "鞋子": "缚革鞋履（物等 71）：冰霜抗性 +39% / 混沌抗性 +22% / 闪电抗性 +15%",
+        "项链": "暗金「命运之抗争」（翠玉项链）",
+        "左戒": "红玉戒指（物等 81）：攻击附加 16 - 27 冰霜伤害 / 冰霜伤害提高 38% / +124 生命上限",
+        "右戒": "黄玉戒指（物等 72）：+171 闪避值 / +133 生命上限 / +64 魔力上限",
+        "腰带": "亚麻腰带（物等 82）：护符 Slots: 2 / Unique ID: 869aaa91b7a33fcd7bd6c34ffe268edc9073795497f06a55adf9eb32a93bad56 / Item Level: 80",
+        "天赋珠宝槽 (珠宝插槽)": "红玉（物等 80）：+2 to Maximum Rage / 生命再生率提高 8% / 点燃幅度提高 12%",
+        "生命药剂": "终极生命药剂（物等 81）：28% 的回复量立即生效 / 54% 提高 maximum Charges",
+        "魔力药剂": "暗金「拉维安加之灵」（恢弘魔力药剂）"
+      },
+      "why_it_works": [
+        "Lv.94 德鲁伊萨满巨熊战神：以重殴叠满怒火后触发横冲直撞（4.5 万）+ 熔岩冲击（10 万 DPS）+ 行走灾厄全屏火雨，打击感与爆发双拉满。",
+        "穿命运之抗拒项链（被击中前瞬间回血）+ 眼眸之冠（法伤转攻伤）+ 萨满「玛基的智慧（强效符文）」+ 狂热誓言，硬抗终局 Boss 毫不虚。"
+      ],
+      "craft_vs_buy_tips": "命运之抗拒 + 眼眸之冠为核心暗金联动；充分利用萨满符文槽特效放大武器点伤与护甲元素减伤。",
+      "common_ai_pitfalls": [
+        "萨满「玛基的智慧」会强化已镶嵌符文效果，记得优先把武器与胸甲孔位插满高阶符文。"
+      ]
+    },
+    {
+      "id": "ninja10-smith_shield_wall",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "战士",
+      "ascendancy": "奇塔弗匠师",
+      "ascendancy_en": "",
+      "title": "奇塔弗匠师 · 祭血白甲盾墙（3.1 万护甲 / 7.3 万 EHP）",
+      "title_en": "Smith of Kitava · Blood Magic White-Chest Shield Wall",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Prec0cious-1317/TheWizardxSeadubs",
+        "date": "2026-12-14",
+        "author": "TheWizardxSeadubs (Lv.97)",
+        "account": "Prec0cious#1317"
+      },
+      "ladder_stats": "Lv.97 · 血 2,940 · 护甲 3.12万 · EHP 7.3万 · 31 级盾墙 10.9万 DPS",
+      "preview_counts": [
+        1,
+        18,
+        12,
+        137,
+        10
+      ],
+      "budget_tier": "开荒",
+      "defense_archetype": "护甲/格挡",
+      "damage_type": "物理 / 火焰战吼",
+      "playstyle_tags": [
+        "硬核坦克",
+        "开荒低造价",
+        "攻坚首领",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Shield_Wall",
+        "Fortifying_Cry",
+        "Shockwave_Totem",
+        "Infernal_Cry",
+        "Herald_of_Ash"
+      ],
+      "core_skills": [
+        "盾墙",
+        "坚韧战吼",
+        "震波图腾",
+        "炽焰战吼",
+        "灰烬之捷"
+      ],
+      "key_supports": [
+        "快速攻击 II",
+        "势大力沉",
+        "近战 II",
+        "沉重挥舞",
+        "阿图鲁伊的放血术",
+        "燃怒战吼 II",
+        "冷却回复 II",
+        "冷酷",
+        "愤怒战吼",
+        "洞悉战嚎"
+      ],
+      "key_uniques": [
+        "卡兰德之触",
+        "法师之血",
+        "信念的棱镜",
+        "仪式通道"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "盾墙",
+          "support_gems": [
+            "快速攻击 II",
+            "势大力沉",
+            "近战 II",
+            "沉重挥舞",
+            "阿图鲁伊的放血术"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "坚韧战吼",
+          "support_gems": [
+            "燃怒战吼 II",
+            "沉重挥舞",
+            "冷却回复 II",
+            "势大力沉"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "震波图腾",
+          "support_gems": [],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "凶蛮咆哮",
+          "support_gems": [
+            "冷酷",
+            "愤怒战吼",
+            "冷却回复 II",
+            "洞悉战嚎"
+          ],
+          "role": "Lv.7/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "灰烬之捷",
+          "support_gems": [
+            "范围扩大 I",
+            "吞灵 I",
+            "活力 II",
+            "药草学 I"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "狼爪撕裂",
+          "support_gems": [
+            "范围扩大 I",
+            "范围集中"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "跃击",
+          "support_gems": [
+            "快速攻击 II"
+          ],
+          "role": "Lv.7"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "重盾冲锋",
+          "support_gems": [
+            "快速攻击 II"
+          ],
+          "role": "Lv.6"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "劫掠之锤（物等 81）：Grants 5 生命 per Enemy Hit / 获得相当于伤害 20% 的额外物理伤害 / 所有近战技能等级 +4",
+        "武器组 II 主手": "荨麻魔符（物等 5）",
+        "副手武器/盾": "瓦尔塔盾（物等 81）：+263 护甲 / +39% 的护甲同样作用于元素伤害 / +76 晕眩阈值",
+        "头盔": "典范巨盔（物等 75）：护甲提高 74% / 火焰抗性 +30% / 闪电抗性 +38%",
+        "胸甲": "华丽战铠（物等 80）",
+        "手套": "骑士护手（物等 65）：+71 魔力上限 / 攻击附加 6 - 16 物理伤害 / 所有近战技能等级 +2",
+        "鞋子": "堡垒胫甲（物等 65）：闪电抗性 +35% / +11 力量与智慧 / 冰霜抗性 +32%",
+        "项链": "帝金项链（物等 79）：护甲提高 48% / 物品稀有度提高 19% / 生命上限提高 5%",
+        "左戒": "红玉戒指（物等 79）：攻击附加 25 - 39 火焰伤害 / +139 生命上限 / 物品稀有度提高 18%",
+        "右戒": "暗金「卡兰德之触」（戒指）",
+        "腰带": "暗金「法师之血」（万用腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「信念的棱镜」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 78）：24% 的回复量立即生效 / 每次使用消耗的充能次数降低 25%",
+        "魔力药剂": "终极魔力药剂（物等 65）：81% 额外提高 Recovery if used while on Low 魔力 / 每次使用消耗的充能次数降低 24%"
+      },
+      "why_it_works": [
+        "Lv.97 极硬核白甲战神：穿普通白色高护甲胸甲吃满奇塔弗匠师「匠人的杰作」全套升华定制词缀（高最大火抗、物理转火、护甲作用于元素伤、海量生命），达成 31,235 护甲与 7.3 万惊人有效生命！",
+        "31 级盾墙连阿图鲁伊的放血术 + 28 级巩固战吼直出 10.9 万秒伤，真正做到零成本胸甲通刷全终局。"
+      ],
+      "craft_vs_buy_tips": "胸甲只穿普通白底高护甲胸甲（可打孔插符文、提品质，绝对不能点成蓝/黄装！）；所有预算全砸极品高护甲塔盾与 +等级武器/项链。",
+      "common_ai_pitfalls": [
+        "奇塔弗匠师「匠人的杰作」要求胸甲必须为普通（白色）品质，切忌顺手拍点金石或蜕变石导致升华全部失效！"
+      ]
+    },
+    {
+      "id": "ninja10-spirit_walker_companions",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "女猎手",
+      "ascendancy": "灵魂行者",
+      "ascendancy_en": "",
+      "title": "灵魂行者 · 巨人之血驯兽伙伴大军（22.3 万 DPS）",
+      "title_en": "Spirit Walker · Companion Beasts & Wild Protector Summoner",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/phivu-2783/HowWhyWhereWhat",
+        "date": "2026-12-14",
+        "author": "HowWhyWhereWhat (Lv.96)",
+        "account": "phivu#2783"
+      },
+      "ladder_stats": "Lv.96 · 血 1,854 / 盾 593 · 闪避 2.57万 (90% 偏转) · 伙伴 22.3万 DPS",
+      "preview_counts": [
+        1,
+        18,
+        10,
+        120,
+        7
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "闪避/偏转",
+      "damage_type": "召唤物物理/元素",
+      "playstyle_tags": [
+        "召唤伙伴",
+        "清图速刷",
+        "攻坚首领",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Wild_Protector",
+        "Tame_Beast",
+        "Bind_Spectre",
+        "Discipline",
+        "Mace_Strike"
+      ],
+      "core_skills": [
+        "野性守护",
+        "驯服野兽",
+        "束缚灵体",
+        "纪律",
+        "锤打击"
+      ],
+      "key_supports": [
+        "快速攻击 II",
+        "狂噬 II",
+        "狂怒 III",
+        "召唤生物溅射伤害 II",
+        "召唤生物专精",
+        "范围扩大 II",
+        "罗米拉的报复",
+        "肉盾 I",
+        "闪电协调"
+      ],
+      "key_uniques": [
+        "尔奇的巨灵之锤",
+        "The Hallowed Monarch",
+        "树之指",
+        "Pale Sovereign's Demand",
+        "信念的棱镜",
+        "From Nothing"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "野性守护",
+          "support_gems": [
+            "快速攻击 II",
+            "狂噬 II",
+            "狂怒 III",
+            "召唤生物溅射伤害 II",
+            "召唤生物专精"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "驯服野兽",
+          "support_gems": [],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "副手武器/盾",
+          "main_skill": "纪律",
+          "support_gems": [],
+          "role": "Lv.18"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "Companion: Zekoa, the Headcrusher",
+          "support_gems": [
+            "快速攻击 II",
+            "狂噬 II",
+            "召唤生物专精",
+            "狂怒 III",
+            "召唤生物溅射伤害 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "Companion: Diretusk Boar",
+          "support_gems": [
+            "范围扩大 II",
+            "罗米拉的报复",
+            "肉盾 I",
+            "闪电协调"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "主手武器",
+          "main_skill": "锤打击",
+          "support_gems": [],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "Companion: Slitherspitter",
+          "support_gems": [],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "风舞者",
+          "support_gems": [],
+          "role": "Lv.18"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "暗金「尔奇的巨灵之锤」（图腾巨棍）",
+        "副手武器/盾": "克己权杖（物等 82）：精魂: 100 / Unique ID: b00a7b713ee01d3dad2d688b47f437232d99ce2361e8538445bfa8dd1f7f235f / Item Level: 80",
+        "头盔": "暗金「The Hallowed Monarch」（奢华王冠）",
+        "胸甲": "滑击背心（物等 80）：Gain Deflection Rating equal to 19% of 闪避值 / 闪电抗性 +28% / 火焰抗性 +34%",
+        "手套": "暗金「树之指」（铆接护手）",
+        "鞋子": "龙皮长靴（物等 80）：Gain Deflection Rating equal to 19% of 闪避值 / +128 闪避值 / 闪电抗性 +36%",
+        "项链": "帝金项链（物等 81）：+20% to Maximum Quality / 能量护盾上限提高 49% / 50% 提高 闪避值 from Equipped Body 护甲",
+        "左戒": "三相戒指（物等 66）：+149 闪避值 / 召唤生物的生命上限提高 20% / 召唤生物造成的伤害提高 28%",
+        "右戒": "黄玉戒指（物等 71）：+99 生命上限 / +82 魔力上限 / 召唤生物造成的伤害提高 21%",
+        "腰带": "重革腰带（物等 82）：护符 Slots: 2 / Unique ID: 00a08088d6981afe34364feb4fbcd6d93c54116b05038cbaef322980311548ba / Item Level: 73",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「Pale Sovereign's Demand」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 66）：回复量提高 58% / 每次使用消耗的充能次数降低 20%",
+        "魔力药剂": "非凡魔力药剂（物等 65）：获得的充能提高 49%"
+      },
+      "why_it_works": [
+        "Lv.96 灵魂行者（2% 占比）顶级召唤构筑：巨人之血单手拿玛洛伊的巨锤配高精魂权杖，靠「信赖羁绊 + 荒野守护者」带齐多只驯服野兽伙伴，头号碎颅者泽科阿单只秒伤高达 22.3 万、荒野守护者 15.1 万！",
+        "25,749 闪避带来 72% 闪避 + 90% 1.0 偏转，搭配戒律光环与圣焰连接，召唤师本体硬如磐石。"
+      ],
+      "craft_vs_buy_tips": "召唤物等级收益远超一切：优先高精魂 + 召唤技能等级权杖、头盔、项链与信念的棱镜钻石。",
+      "common_ai_pitfalls": [
+        "驯服野兽与多伙伴精魂占用较高，换装前务必确认权杖与胸甲精魂余额足够。"
+      ]
+    },
+    {
+      "id": "ninja10-stormweaver_ci_spark",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "魔巫",
+      "ascendancy": "风暴编织者",
+      "ascendancy_en": "",
+      "title": "异灵之体电球 · 风暴漩涡与魔力风暴（6,135 盾）",
+      "title_en": "Stormweaver · CI Orb of Storms / Spark / Mana Tempest",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/guidingsplash3-3658/guidingsplash",
+        "date": "2026-12-14",
+        "author": "guidingsplash (Lv.94)",
+        "account": "guidingsplash3#3658"
+      },
+      "ladder_stats": "Lv.94 · CI 纯盾 6,135 · 风暴漩涡 5.4万 / 电球 4.6万 DPS · 法师之血",
+      "preview_counts": [
+        1,
+        15,
+        10,
+        118,
+        5
+      ],
+      "budget_tier": "终局",
+      "defense_archetype": "纯护盾/CI",
+      "damage_type": "闪电转冰霜",
+      "playstyle_tags": [
+        "清图速刷",
+        "攻坚首领",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Spark",
+        "Orb_of_Storms",
+        "Mana_Tempest",
+        "Frost_Bomb",
+        "Siphon_Elements"
+      ],
+      "core_skills": [
+        "电球",
+        "风暴漩涡",
+        "魔力风暴",
+        "寒霜爆",
+        "汲取元素"
+      ],
+      "key_supports": [
+        "精准破坏",
+        "薇伦塔之推进",
+        "效能 II",
+        "闪电专精",
+        "穿透 II",
+        "冗余 I",
+        "释出",
+        "审慎施法",
+        "天顶 II",
+        "冷却回复 II"
+      ],
+      "key_uniques": [
+        "意志呼唤",
+        "法师之血",
+        "信念的棱镜",
+        "仪式通道",
+        "新生希望",
+        "战士之血"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "电球",
+          "support_gems": [
+            "精准破坏",
+            "薇伦塔之推进",
+            "效能 II",
+            "闪电专精",
+            "穿透 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "风暴漩涡",
+          "support_gems": [
+            "冗余 I",
+            "释出",
+            "审慎施法",
+            "精准破坏",
+            "天顶 II"
+          ],
+          "role": "Lv.20/20%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "魔力风暴",
+          "support_gems": [
+            "效能 II",
+            "冷却回复 II",
+            "闪电专精"
+          ],
+          "role": "Lv.19/10%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "寒霜爆",
+          "support_gems": [
+            "强力曝露",
+            "施法回响",
+            "冷却回复 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "汲取元素",
+          "support_gems": [
+            "和谐残迹 II",
+            "冰霜专精"
+          ],
+          "role": "Lv.18/20%"
+        },
+        {
+          "slot": "技能组 6",
+          "main_skill": "魔力残片",
+          "support_gems": [
+            "和谐残迹 II",
+            "清晰 II",
+            "灵秘 II"
+          ],
+          "role": "Lv.19"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "康复",
+          "support_gems": [
+            "助力之风 II",
+            "冷却回复 II"
+          ],
+          "role": "Lv.14"
+        },
+        {
+          "slot": "技能组 8",
+          "main_skill": "元素要害",
+          "support_gems": [
+            "强效诅咒"
+          ],
+          "role": "Lv.19"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "咆哮长杖（物等 79）：+44 精魂 / 75% 额外提高 法术伤害 / 获得相当于元素伤害 14% 的额外冰霜伤害",
+        "武器组 II 主手": "易形魔符（物等 2）：+7 力量",
+        "头盔": "卡马萨冠冕（物等 81）：物品稀有度提高 11% / 火焰抗性 +30% / 闪电抗性 +33%",
+        "胸甲": "邪恶束衣（物等 80）：+90 能量护盾上限 / 18.6 生命 Regeneration 每秒 / 你受到点燃的持续时间降低 52%",
+        "手套": "瓦尔手套（物等 81）：+20 智慧 / 火焰抗性 +23% / 攻击每击中一名敌人获得 5 点生命",
+        "鞋子": "丝克玛便鞋（物等 82）：物品稀有度提高 13% / +28 智慧 / 冰霜抗性 +40%",
+        "项链": "碧蓝项链（物等 81）：法术伤害提高 29% / 闪避值提高 28% / 能量护盾上限提高 41%",
+        "左戒": "暗金「意志呼唤」（黄玉戒指）",
+        "右戒": "蓝玉戒指（物等 66）：法术伤害提高 33% / 25% 提高 魔力 Cost Efficiency of 法术 / 法术 Skills have 10% 提高 效果区域",
+        "腰带": "暗金「法师之血」（万用腰带）",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「信念的棱镜」（宝钻）",
+        "生命药剂": "暗金「战士之血」（恢弘生命药剂）",
+        "魔力药剂": "非凡魔力药剂（物等 57）：回复量提高 58% / 每次使用消耗的充能次数降低 16%"
+      },
+      "why_it_works": [
+        "风暴编织者（3% 占比）Lv.94 终局范本：31 级电球 + 28 级风暴漩涡 + 28 级魔力风暴联动，带兄弟会之唤把部分电伤转冰触发冻结控场与元素之相增伤。",
+        "异灵之体 6,135 高额能量护盾搭配法师之血常驻药剂与风暴回响双倍触发，站桩输出丝滑安逸。"
+      ],
+      "craft_vs_buy_tips": "1.0 长杖 +5 闪电法术等级与法伤总增都在前缀，优先淘高物等长杖；法师之血前可用高盾/抗性稀有腰带平稳过渡。",
+      "common_ai_pitfalls": [
+        "魔力风暴持续消耗蓝量，确保魔力残片与魔力再生率足够支撑站圈爆发。"
+      ]
+    },
+    {
+      "id": "ninja10-titan_hammer_sunder",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "战士",
+      "ascendancy": "泰坦",
+      "ascendancy_en": "",
+      "title": "双双手锤众神之锤 · 大地震击泰坦（22 万 DPS）",
+      "title_en": "Titan · Dual 2H Hammer of the Gods / Sunder Slam",
+      "reference_type": "poe.ninja 天梯实装",
+      "guide_source": {
+        "platform": "poe.ninja",
+        "url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Song_ycs-4781/%E9%A6%99%E8%8D%89%E9%AA%9A%E5%B1%B1%E4%B9%9E",
+        "date": "2026-12-14",
+        "author": "香草骚山乞 (Lv.96)",
+        "account": "Song_ycs#4781"
+      },
+      "ladder_stats": "Lv.96 · 血 2,523 · 护甲 1.64万 · 众神之锤 22万 / 大地震击 10.4万 DPS",
+      "preview_counts": [
+        1,
+        16,
+        7,
+        120,
+        9
+      ],
+      "budget_tier": "中造价",
+      "defense_archetype": "护甲/格挡",
+      "damage_type": "纯物理猛击",
+      "playstyle_tags": [
+        "攻坚首领",
+        "一锤秒杀",
+        "天梯实装"
+      ],
+      "skill_slugs": [
+        "Hammer_of_the_Gods",
+        "Sunder",
+        "Armour_Breaker",
+        "Infernal_Cry",
+        "Herald_of_Ash"
+      ],
+      "core_skills": [
+        "诸天之锤",
+        "大地震击",
+        "摧甲重击",
+        "炽焰战吼",
+        "灰烬之捷"
+      ],
+      "key_supports": [
+        "战争铁拳 III",
+        "沉重挥舞",
+        "余震 II",
+        "野性残暴 II",
+        "势大力沉",
+        "战争铁拳 II",
+        "狂怒 II",
+        "护甲破坏者 II",
+        "先祖召唤 II",
+        "快速攻击 II"
+      ],
+      "key_uniques": [
+        "信仰之锤",
+        "信念的棱镜",
+        "阿拉卡力的礼物"
+      ],
+      "keystones": [],
+      "ascendancy_nodes": [],
+      "skill_links_blueprint": [
+        {
+          "slot": "主技能 #1",
+          "main_skill": "诸天之锤",
+          "support_gems": [
+            "战争铁拳 III",
+            "沉重挥舞",
+            "余震 II",
+            "野性残暴 II",
+            "势大力沉"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "主技能 #2",
+          "main_skill": "大地震击",
+          "support_gems": [
+            "野性残暴 II",
+            "战争铁拳 II",
+            "余震 II",
+            "沉重挥舞",
+            "狂怒 II"
+          ],
+          "role": "Lv.20/10%"
+        },
+        {
+          "slot": "技能组 3",
+          "main_skill": "摧甲重击",
+          "support_gems": [
+            "护甲破坏者 II",
+            "先祖召唤 II",
+            "快速攻击 II"
+          ],
+          "role": "Lv.19/20%"
+        },
+        {
+          "slot": "技能组 4",
+          "main_skill": "炽焰战吼",
+          "support_gems": [
+            "愤怒战吼",
+            "冷酷"
+          ],
+          "role": "Lv.16"
+        },
+        {
+          "slot": "技能组 5",
+          "main_skill": "灰烬之捷",
+          "support_gems": [
+            "火焰协调",
+            "活力 II"
+          ],
+          "role": "Lv.19/10%"
+        },
+        {
+          "slot": "主手武器",
+          "main_skill": "锤打击",
+          "support_gems": [
+            "狂怒 III",
+            "快速攻击 I",
+            "熔火喷发",
+            "先祖召唤 II"
+          ],
+          "role": "Lv.20"
+        },
+        {
+          "slot": "技能组 7",
+          "main_skill": "压迫气场",
+          "support_gems": [
+            "活力 I",
+            "吞灵 I"
+          ],
+          "role": "Lv.19/20%"
+        }
+      ],
+      "gear_blueprint": {
+        "主手武器": "暗金「信仰之锤」（伟岸巨锤）",
+        "副手武器/盾": "暗金「信仰之锤」（伟岸巨锤）",
+        "头盔": "守护者巨盔（物等 70）：冰霜抗性 +25% / +17% 的护甲同样作用于元素伤害 / 冰霜与混沌抗性 +16%",
+        "胸甲": "深渊胸甲（物等 82）：+209 生命上限 / 31% 降低 effect of 诅咒 on you / 火焰抗性 +40%",
+        "鞋子": "典范胫甲（物等 67）：护甲提高 87% / +86 生命上限 / 19.9 生命 Regeneration 每秒",
+        "项链": "血岩项链（物等 79）：+62 生命上限 / +40 精魂 / 22% 提高 Global 护甲, Evasion and 能量护盾",
+        "左戒": "三相戒指（物等 79）：+18 闪避值 / +122 生命上限 / +101 魔力上限",
+        "右戒": "紫晶戒指（物等 80）：攻击附加 11 - 15 物理伤害 / +184 闪避值 / +90 生命上限",
+        "腰带": "重革腰带（物等 82）：护符 Slots: 1 / Unique ID: ee0e99369362613b64b24ad0367c471ef4e16e10f10ce184a26e72a6856aca30 / Item Level: 73",
+        "天赋珠宝槽 (珠宝插槽)": "暗金「信念的棱镜」（宝钻）",
+        "生命药剂": "终极生命药剂（物等 65）：回复速度提高 62% / 每次使用消耗的充能次数降低 21%",
+        "魔力药剂": "非凡魔力药剂（物等 52）：回复量提高 49% / 每次使用消耗的充能次数降低 18%"
+      },
+      "why_it_works": [
+        "Lv.96 泰坦（2% 占比）纯粹物理猛击美学：巨人之血双持两把双手锤，点必中（坚毅之心）完全解放命中词缀，大地震击（10.4 万）清图、众神之锤（22 万）连战争之拳 III + 余震 II 一锤定音。",
+        "泰坦「巨人神力」让所有小天赋效果提高 50%，配合破地者额外余震与 16,377 护甲，开荒与打王均极其暴力。"
+      ],
+      "craft_vs_buy_tips": "优先升级双手锤物理点伤与物理百分比，防具优先堆高生命、护甲与力量（满足巨人之血 3 倍需求）。",
+      "common_ai_pitfalls": [
+        "必中（坚毅之心）禁用暴击，装备与天赋切勿浪费词缀在暴击率/暴伤上。"
+      ]
+    },
+    {
+      "id": "ref10-blade_of_night",
+      "season": "1.0",
+      "season_name": "1.0 瓦尔克拉斯征服者",
+      "season_en": "Conquerors of Wraeclast",
+      "class_name": "暗影",
+      "ascendancy": "",
+      "ascendancy_en": "",
+      "title": "匕首伏击 · 夜刃进场",
+      "title_en": "Shadow · Blade of Night / Shroud / Viper Strike",
       "reference_type": "公开攻略解读",
       "guide_source": {
-        "url": "https://maxroll.gg/poe2/build-guides/grenade-mercenary-leveling-guide",
-        "date": "2026-12-11",
+        "url": "https://maxroll.gg/poe2/build-guides/the-dagger-shadow-leveling-guide",
+        "date": "2026-12-12",
         "author": "ZiggyD"
       },
       "playstyle_tags": [
         "开荒低造价",
-        "攻坚首领"
+        "清图速刷"
       ],
       "skill_slugs": [
-        "Explosive_Grenade",
-        "Explosive_Shot",
-        "Oil_Grenade"
+        "Blade_of_Night",
+        "Shroud",
+        "Viper_Strike"
       ],
       "core_skills": [
-        "高爆榴弹",
-        "爆炸射击",
-        "黏油榴弹"
-      ],
-      "ascendancy_nodes": [
-        "为齿轮抛光"
-      ],
-      "why_it_works": [
-        "1 级可用高爆榴弹，按怪物前进方向预抛。22 级开始用爆炸射击提前引爆范围内的榴弹，减少等引线的时间。",
-        "31 级后在首领脚下铺黏油，再集中投弹、引爆。移动频繁时保留一轮冷却，等它完成位移才集火。"
-      ],
-      "craft_vs_buy_tips": "战弩优先物理伤害，手感看装填速度和榴弹冷却；护甲配「为齿轮抛光」可额外获得偏斜。",
-      "common_ai_pitfalls": [
-        "爆炸射击本身无法点燃。高爆榴弹每发射一枚投射物消耗一次冷却，不能将额外投射物当成免费的额外轮次。"
-      ]
-    },
-    {
-      "id": "ref10-tempest_flurry",
-      "season": "1.0",
-      "season_name": "1.0 瓦尔克拉斯征服者",
-      "season_en": "Conquerors of Wraeclast",
-      "class_rank": 9,
-      "class_name": "行者",
-      "ascendancy": "",
-      "ascendancy_en": "",
-      "title": "长杖连段 · 风雷钟震波",
-      "title_en": "Monk · Tempest Flurry / Tempest Bell",
-      "reference_type": "数据库推演",
-      "guide_source": {},
-      "playstyle_tags": [
-        "攻坚首领",
-        "开荒低造价"
-      ],
-      "skill_slugs": [
-        "Tempest_Flurry",
-        "Tempest_Bell"
-      ],
-      "core_skills": [
-        "风暴乱舞",
-        "风雷钟"
+        "夜刃",
+        "幽影",
+        "毒蛇打击"
       ],
       "ascendancy_nodes": [],
       "why_it_works": [
-        "6 级可用风雷钟，先用其他打击技能积累连击。14 级后用风暴乱舞接连段，第三次发动包含三次打击，第四次发动终结技。",
-        "等首领停手后，放钟在角色与首领都能触及的位置，让接下来的攻击同时覆盖目标和钟。后者被击中才会额外产生震波。"
+        "用幽影的脱战间隔进入潜行，6 级后利用伏击状态下夜刃的冲刺与大范围击中切入，再用毒蛇打击处理残怪。",
+        "首领连续攻击时先靠毒蛇打击维持中毒，借转场重新获得潜行。需要躲避时别为了下一次伏击贴身等。"
       ],
-      "craft_vs_buy_tips": "长杖优先命中、物理伤害和攻速，兼顾敏捷与智慧。贴身站不住时先补闪避、护盾与抗性。",
+      "craft_vs_buy_tips": "匕首先看物理伤害，再补敏捷、智慧和生存；双持时两把武器都参与毒蛇打击。",
       "common_ai_pitfalls": [
-        "未打中钟或敌人离开震波范围时不能计算双重覆盖，首领转场不要空放。"
-      ]
-    },
-    {
-      "id": "ref10-contagion",
-      "season": "1.0",
-      "season_name": "1.0 瓦尔克拉斯征服者",
-      "season_en": "Conquerors of Wraeclast",
-      "class_rank": 10,
-      "class_name": "女巫",
-      "ascendancy": "",
-      "ascendancy_en": "",
-      "title": "混沌持续伤 · 瘟疫传染",
-      "title_en": "Witch · Contagion / Essence Drain",
-      "reference_type": "数据库推演",
-      "guide_source": {},
-      "playstyle_tags": [
-        "持续异常",
-        "开荒低造价"
-      ],
-      "skill_slugs": [
-        "Contagion",
-        "Essence_Drain"
-      ],
-      "core_skills": [
-        "瘟疫",
-        "精华吸取"
-      ],
-      "ascendancy_nodes": [],
-      "why_it_works": [
-        "先给易击杀的小怪施加瘟疫，6 级后再用精华吸取命中同一目标。目标在减益期间死亡，周围怪会继承持续混沌减益并刷新时间。",
-        "没有小怪可供扩散时，分别维持两种减益，投射物落空要补发；趁持续伤害生效时移动躲招。"
-      ],
-      "craft_vs_buy_tips": "武器优先相关法术等级和混沌持续伤害，生存优先抗性和护盾。先让首个目标能迅速死亡，再投入扩散范围。",
-      "common_ai_pitfalls": [
-        "瘟疫需要死亡触发传播，孤立首领不享受清群连锁；投射物击中面板不能代表持续部分。"
+        "连续用技能或挨打会影响潜行。暗影是基础职业，来源走暗影大师路线，不能据此推断潜伏者的技能使用率。"
       ]
     }
   ],
@@ -9707,60 +14039,133 @@
   "ranking": {
     "league": "Conquerors of Wraeclast",
     "source_url": "https://poe.ninja/poe2/builds/conquerorsofwraeclast",
-    "date": "2026-12-12",
-    "total_characters": 74915,
+    "date": "2026-12-14",
+    "total_characters": 114381,
     "top_classes": [
       {
-        "class": "Duelist",
-        "name": "决斗者",
-        "pct": 9.2572
+        "class": "Master at Arms",
+        "name": "万兵之主",
+        "pct": 18.0
       },
       {
         "class": "Infiltrator",
         "name": "潜伏者",
-        "pct": 8.699
-      },
-      {
-        "class": "Master at Arms",
-        "name": "万兵之主",
-        "pct": 7.7686
-      },
-      {
-        "class": "Shadow",
-        "name": "暗影",
-        "pct": 6.5592
-      },
-      {
-        "class": "Deadeye",
-        "name": "锐眼",
-        "pct": 5.7218
+        "pct": 13.0
       },
       {
         "class": "Acolyte of Chayula",
         "name": "夏乌拉追随者",
-        "pct": 5.6443
+        "pct": 10.0
       },
       {
         "class": "Infernalist",
         "name": "驱炎使",
-        "pct": 5.3652
+        "pct": 7.0
+      },
+      {
+        "class": "Assassin",
+        "name": "暗影大师",
+        "pct": 7.0
+      },
+      {
+        "class": "Deadeye",
+        "name": "锐眼",
+        "pct": 7.0
+      },
+      {
+        "class": "Knight",
+        "name": "断罪骁骑",
+        "pct": 4.0
+      },
+      {
+        "class": "Lich",
+        "name": "巫妖",
+        "pct": 3.0
+      },
+      {
+        "class": "Gemling Legionnaire",
+        "name": "古灵使徒斗士",
+        "pct": 3.0
       },
       {
         "class": "Tactician",
         "name": "战术家",
-        "pct": 4.993
-      },
-      {
-        "class": "Monk",
-        "name": "行者",
-        "pct": 4.7294
-      },
-      {
-        "class": "Witch",
-        "name": "女巫",
-        "pct": 4.2177
+        "pct": 3.0
       }
     ],
-    "top_skills": null
+    "top_skills": [
+      {
+        "skill": "Charged Slash",
+        "name": "充能斩",
+        "slug": "Charged_Slash",
+        "pct": 10.0
+      },
+      {
+        "skill": "Shroud",
+        "name": "幽影",
+        "slug": "Shroud",
+        "pct": 10.0
+      },
+      {
+        "skill": "Ice Shot",
+        "name": "冰霜射击",
+        "slug": "Ice_Shot",
+        "pct": 10.0
+      },
+      {
+        "skill": "Snipe",
+        "name": "狙击",
+        "slug": "Snipe",
+        "pct": 9.0
+      },
+      {
+        "skill": "Dart Traps",
+        "name": "飞镖陷阱",
+        "slug": "Dart_Traps",
+        "pct": 9.0
+      },
+      {
+        "skill": "Bloodied Blade",
+        "name": "浴血之刃",
+        "slug": "Bloodied_Blade",
+        "pct": 9.0
+      },
+      {
+        "skill": "Cyclone",
+        "name": "旋风斩",
+        "slug": "Cyclone",
+        "pct": 9.0
+      },
+      {
+        "skill": "Shrapnel Trap",
+        "name": "破片陷阱",
+        "slug": "Shrapnel_Trap",
+        "pct": 8.0
+      },
+      {
+        "skill": "Freezing Mark",
+        "name": "冰冻印记",
+        "slug": "Freezing_Mark",
+        "pct": 8.0
+      },
+      {
+        "skill": "Null Trap",
+        "name": "空无陷阱",
+        "slug": "Null_Trap",
+        "pct": 7.0
+      },
+      {
+        "skill": "Blade of Night",
+        "name": "夜刃",
+        "slug": "Blade_of_Night",
+        "pct": 7.0
+      },
+      {
+        "skill": "Tornado Shot",
+        "name": "龙卷射击",
+        "slug": "Tornado_Shot",
+        "pct": 6.0
+      }
+    ]
   }
 }

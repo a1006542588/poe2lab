@@ -1902,24 +1902,37 @@ def test_v57_forge_attribute_base_filter_and_60_seasonal_pob_builds(app_client):
     dps_vals = [b["pob_calc"]["total_dps"] for b in s055["builds"]]
     assert dps_vals == sorted(dps_vals, reverse=True)
 
-    s10 = client.get("/api/market/meta_builds", params={"season": "1.0", "limit": 50}).json()
+    s10 = client.get("/api/market/meta_builds", params={"season": "1.0", "limit": 60}).json()
     ranking = s10['facets']['ranking']
-    assert len(ranking['top_classes']) == 10 and ranking['total_characters'] > 0
-    assert {r['class_rank'] for r in s10['builds']} == set(range(1, 11))
+    assert len(ranking['top_classes']) == 10 and ranking['total_characters'] > 100000
+    assert len(ranking.get('top_skills') or []) >= 10
+    assert set(range(1, 11)).issubset({r['class_rank'] for r in s10['builds'] if r.get('class_rank')})
+    from pathlib import Path as _P
     from server.atlas import get_atlas_db
     skill_names = {v['slug']: v['name'] for v in get_atlas_db().skills}
+    ninja_10 = [r for r in s10['builds'] if r.get('reference_type') == 'poe.ninja 天梯实装']
+    assert len(ninja_10) >= 25
     for r in s10['builds']:
-        assert (r['ascendancy'] or r['class_name']) == ranking['top_classes'][r['class_rank']-1]['name']
+        if r.get('class_rank'):
+            assert (r['ascendancy'] or r['class_name']) == ranking['top_classes'][r['class_rank']-1]['name']
         assert [skill_names[k] for k in r['skill_slugs']] == r['core_skills']
         assert r['why_it_works'] and r['common_ai_pitfalls'] and not r.get('pob_calc')
         if r['reference_type'] == '公开攻略解读':
             assert r['guide_source']['url'].startswith('https://maxroll.gg/poe2/build-guides/')
             assert r['guide_source']['date'] and r['guide_source']['author']
+        elif r['reference_type'] == 'poe.ninja 天梯实装':
+            assert r['guide_source']['url'].startswith('https://poe.ninja/poe2/builds/')
+            assert r.get('preview_counts') and len(r['preview_counts']) == 5
+            bd_file = _P("web/static/bd") / f"{r['id']}.json"
+            assert bd_file.exists(), f"Missing BD viewer JSON: {bd_file}"
+            bd_data = json.loads(bd_file.read_text(encoding="utf-8"))
+            assert bd_data.get("pob2_code") and len(bd_data["stages"][0]["items"]) >= 10
+            assert len(bd_data["stages"][0]["tree"]["passives"]) >= 80
 
     ci_ehp = client.get("/api/market/meta_builds", params={"defense": "纯护盾/CI", "sort_by": "ehp", "limit": 50}).json()
     assert len(ci_ehp["builds"]) >= 10
     assert all(b["defense_archetype"] == "纯护盾/CI" for b in ci_ehp["builds"])
-    ehp_vals = [b["pob_calc"]["ehp"] for b in ci_ehp["builds"]]
+    ehp_vals = [(b.get("pob_calc") or {}).get("ehp", 0) for b in ci_ehp["builds"]]
     assert ehp_vals == sorted(ehp_vals, reverse=True)
 
     # 4) v5.8 深度搭配知识库校验：全 60 套带完整 deep_synergy + 18 篇 LLM-Wiki 注册与别名可用

@@ -20,8 +20,9 @@ const BdViewer = (() => {
   const gemName = g => g.name==='震爆弹药' ? `${g.name} · ${g.name_en}` : g.name;
   const btn = (action,label,cls='btn') => `<button type="button" class="${cls}" onclick="BdViewer.${action}">${label}</button>`;
   const closeBtn = () => btn('close()', '← 返回');
-  function strip(v) {
-    return `<div class="bd-pob-strip" title="末阶段规划 · 含药剂、护符与珠宝，天赋按第一武器组显示">${['阶段','物品','技能组','主树 / 升华'].map((k,i)=>`<div class="bd-pob-cell"><span class="bd-pob-k">${k}</span><span class="bd-pob-v">${i===3?v[3]+' / '+v[4]:v[i]}</span></div>`).join('')}</div>`;
+  function strip(v, isLive = false) {
+    const labels = isLive ? ['实装角色','装备·珠宝','技能组','主树 / 升华'] : ['阶段','物品','技能组','主树 / 升华'];
+    return `<div class="bd-pob-strip" title="${isLive ? 'poe.ninja 1.0 天梯头部角色完整实装（含装备/珠宝/药剂/技能/完整天赋盘）' : '末阶段规划 · 含药剂、护符与珠宝，天赋按第一武器组显示'}">${labels.map((k,i)=>`<div class="bd-pob-cell"><span class="bd-pob-k">${k}</span><span class="bd-pob-v">${i===0&&isLive?'天梯实录':(i===3?v[3]+' / '+v[4]:v[i])}</span></div>`).join('')}</div>`;
   }
   function show(html) {
     box.innerHTML = html;
@@ -63,10 +64,46 @@ const BdViewer = (() => {
     }
   }
   function open(id) {
-    if (!Object.hasOwn(BD_PREVIEWS,id)) return;
-    const b=META_BUILDS_MAP[id];
-    return start(async()=>({ ...await read(`/static/bd/${id}.json?v=1`), title:b.title, ref:b,
-      label:`Maxroll · ${b.guide_source.author} · ${b.guide_source.date} · 作者规划` }));
+    const b = (typeof META_BUILDS_MAP !== 'undefined' && META_BUILDS_MAP[id]) || null;
+    if (!Object.hasOwn(BD_PREVIEWS, id) && !b?.preview_counts) return;
+    const isNinja = b?.reference_type === 'poe.ninja 天梯实装' || b?.guide_source?.platform === 'poe.ninja';
+    const lbl = isNinja
+      ? `poe.ninja 1.0 实时天梯 · ${b.guide_source?.author || ''} · ${b.guide_source?.date || ''}`
+      : `Maxroll · ${b?.guide_source?.author || ''} · ${b?.guide_source?.date || ''} · 作者规划`;
+    return start(async()=>({ ...await read(`/static/bd/${id}.json?v=2`), title:b?.title || id, ref:b, label:lbl }));
+  }
+  async function loadIntoWorkbench() {
+    if (!book?.pob2_code) return;
+    try {
+      const resp = await fetch('/api/pob/import', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ code: book.pob2_code }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw Error(data.detail || '导入天赋构筑台失败');
+      if (typeof savePob2Profile === 'function') savePob2Profile(data);
+      else window.POB2_PROFILE = data;
+      const st0 = current();
+      close();
+      switchWorkspace('tree');
+      const lvInp = document.getElementById('pob-calc-level');
+      if (lvInp && st0?.level) lvInp.value = String(st0.level);
+      const skInp = document.getElementById('pob-calc-skill-inp');
+      if (skInp) skInp.value = st0?.steps?.[0]?.groups?.[0]?.[0]?.name || data.skills?.[0]?.gems?.[0]?.name || '';
+      const applyOnceReady = () => {
+        if (typeof TREE !== 'undefined' && TREE.loaded) {
+          if (typeof applyLoadedPob2ToTree === 'function') applyLoadedPob2ToTree();
+          if (typeof renderPobWorkbench === 'function') renderPobWorkbench();
+          if (typeof schedulePobLiveCalc === 'function') schedulePobLiveCalc(true);
+        } else {
+          setTimeout(applyOnceReady, 150);
+        }
+      };
+      setTimeout(applyOnceReady, 120);
+    } catch (err) {
+      alert('载入天赋构筑台失败：' + (err.message || err));
+    }
   }
   // Published plans use the plaza's full-page renderer. Keep the original item for the forge.
   function prepareShare(share) {
@@ -143,7 +180,9 @@ const BdViewer = (() => {
     const stageInfo=[['当前阶段',name],['职业 / 升华',[t.class,t.ascendancy].filter(Boolean).join(' / ')],['装备与珠宝',s.items.length+' 件'],['技能搭配',groups.length+' 组'],['主树 / 升华',ids.length+' / '+t.ascendancy_passives.length]];
     if(s.attributesLabel)stageInfo.push(['力 / 敏 / 智',s.attributesLabel]);
     if(s.spirit!=null)stageInfo.push(['精魂预留',s.spirit]);
-    show(`<div class="pg-shell"><header class="pg-hdr"><div class="bv-row">${closeBtn()}<span>${source}</span>${Object.keys(s.sets||{}).length?`<div>${[1,2].map(n=>btn(`weapons(${n})`,'武器组 '+n,'pg-subtab'+(n===weapon?' active':''))).join('')}</div>`:''}</div><h2>${e(book.title)}</h2><div class="pg-stage-bar">${stageButtons}</div></header>
+    const wbBtn = book?.pob2_code ? btn('loadIntoWorkbench()', '⚡ 一键载入天赋构筑台', 'btn btn-primary') : '';
+    const stageBarHtml = book.stages.length > 1 ? `<div class="pg-stage-bar">${stageButtons}</div>` : '';
+    show(`<div class="pg-shell"><header class="pg-hdr"><div class="bv-row">${closeBtn()}<span>${source}</span><div class="bd-tools">${wbBtn}${Object.keys(s.sets||{}).length?[1,2].map(n=>btn(`weapons(${n})`,'武器组 '+n,'pg-subtab'+(n===weapon?' active':''))).join(''):''}</div></div><h2>${e(book.title)}</h2>${stageBarHtml}</header>
       <div class="pg-metrics-bar">${stageInfo.map(pair=>kpi(...pair)).join('')}</div><nav class="pg-subtabs">${sub}</nav>
       ${s.unmatched?`<div class="bd-note">原始配置有 ${Number(s.unmatched)} 个节点未匹配。</div>`:''}
       <div id="bv-content">${tab==='gear'?gear(s):tab==='skills'?skills(s,groups):tab==='tree'?treeView(s,ids):tab==='route'?route(s,b):overview(s,groups,b)}</div></div>`);
@@ -247,7 +286,7 @@ const BdViewer = (() => {
     const highlights=ids.filter(k=>node(k)?.nb||node(k)?.kb||node(k)?.jb);
     return `<p class="bd-note">仅预览当前配置，白色为起点，青色为武器组专属节点。${ids.length>graph.points.total?'此规划超出本站默认点数，请核对额外天赋点。':''}</p><div class="bv-overview"><section class="pg-skill-card"><h3>主树 · ${ids.length} 点</h3>${draw(ids,t.class_start)}${lines(highlights)}<details><summary>查看全部节点</summary>${lines(ids)}</details></section><section class="pg-skill-card"><h3>${e(t.ascendancy||'未升华')}</h3>${t.ascendancy_passives.length?draw(t.ascendancy_passives,t.ascendancy_start||graph.ascendancy_starts[t.ascendancy])+lines(t.ascendancy_passives):''}</section></div>`;
   }
-  return {open,strip,close,select,local,importCode,parse,stage,focusItem,forge,
+  return {open,strip,close,select,local,importCode,parse,stage,focusItem,forge,loadIntoWorkbench,
     prepareShare,loadGraph,sendToForge,treeView,route,dbLink,
     plazaOverview:s=>overview(s,s.skill_groups.map(g=>g.gems),null,true),
     reopen(){if(draft)start(()=>draft);},forget(){pinDraft(null);},
