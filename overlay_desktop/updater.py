@@ -30,7 +30,72 @@ from typing import Any, Callable
 
 from config_store import APP_VERSION, HOTFIX_VERSION, ConfigStore, get_data_dir
 
-CREATE_NO_WINDOW = 0x08000000
+def _vbs_escape(s: str) -> str:
+    return str(s or "").replace('"', '""')
+
+
+def _spawn_silent_vbs_updater(
+    vbs_path: Path,
+    pid: int,
+    exe_path: Path,
+    new_exe_path: Path | None = None,
+) -> None:
+    """使用纯 GUI 子系统的 wscript.exe 执行静默等待/替换/重启（Windows 10/11 绝不弹出黑框或终端窗口，完整支持中文路径）。"""
+    dst_s = _vbs_escape(str(exe_path))
+    if new_exe_path is not None:
+        src_s = _vbs_escape(str(new_exe_path))
+        swap_block = (
+            f'src = "{src_s}"\r\n'
+            f'dst = "{dst_s}"\r\n'
+            "For i = 1 To 40\r\n"
+            "  Err.Clear\r\n"
+            "  fso.CopyFile src, dst, True\r\n"
+            "  If Err.Number = 0 Then\r\n"
+            "    fso.DeleteFile src, True\r\n"
+            "    Exit For\r\n"
+            "  End If\r\n"
+            "  WScript.Sleep 350\r\n"
+            "Next\r\n"
+        )
+    else:
+        swap_block = f'dst = "{dst_s}"\r\n'
+
+    vbs_script = (
+        "On Error Resume Next\r\n"
+        'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
+        'Set sh = CreateObject("WScript.Shell")\r\n'
+        'Set wmi = GetObject("winmgmts://./root/cimv2")\r\n'
+        f"targetPid = {int(pid)}\r\n"
+        "For i = 1 To 30\r\n"
+        '  Set procs = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE ProcessId = " & targetPid)\r\n'
+        "  If procs.Count = 0 Then Exit For\r\n"
+        "  WScript.Sleep 300\r\n"
+        "Next\r\n"
+        "WScript.Sleep 350\r\n"
+        f"{swap_block}"
+        'sh.Run """" & dst & """", 1, False\r\n'
+        "fso.DeleteFile WScript.ScriptFullName, True\r\n"
+    )
+    # UTF-16 LE with BOM: Windows Script Host 原生支持完整 Unicode/中文路径，彻底避免 GBK 乱码
+    vbs_path.write_bytes(b"\xff\xfe" + vbs_script.encode("utf-16-le"))
+    subprocess.Popen(
+        ["wscript.exe", "//B", "//Nologo", str(vbs_path)],
+        close_fds=True,
+    )
+
+
+def _schedule_clean_exit(on_schedule_quit: Callable[[], None] | None) -> None:
+    """平滑关闭托盘/热键/窗口并在短延迟后确保进程彻底退出，释放 PyInstaller 锁。"""
+    def _do_exit() -> None:
+        try:
+            if on_schedule_quit:
+                on_schedule_quit()
+        except Exception:
+            pass
+        time.sleep(0.5)
+        os._exit(0)
+
+    threading.Timer(0.45, _do_exit).start()
 
 
 def parse_ver(v: str) -> tuple[int, ...]:
@@ -386,34 +451,14 @@ class DesktopUpdater:
         if on_progress:
             on_progress(100, f"热更新 v{new_ver} 部署完成，正在重启生效…")
 
-        # 仅在冻结 EXE 下自动拉起新进程并退出；开发态提示重启即可
+        # 仅在冻结 EXE 下通过纯 GUI 的 wscript.exe 静默拉起新进程并退出（绝不弹黑框！）
         restarting = False
         if getattr(sys, "frozen", False):
             restarting = True
-            exe_path = sys.executable
-            pid = os.getpid()
-            bat = upd_dir / "relaunch_hotfix.cmd"
-            bat_txt = (
-                "@echo off\r\n"
-                "chcp 65001 >nul\r\n"
-                "setlocal\r\n"
-                f"set PID={pid}\r\n"
-                "for /L %%i in (1,1,20) do (\r\n"
-                '  tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul || goto launch\r\n'
-                "  timeout /t 1 /nobreak >nul\r\n"
-                ")\r\n"
-                ":launch\r\n"
-                f'start "" "{exe_path}"\r\n'
-                'del "%~f0"\r\n'
-            )
-            bat.write_text(bat_txt, encoding="utf-8")
-            subprocess.Popen(
-                ["cmd.exe", "/c", str(bat)],
-                creationflags=CREATE_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0),
-                close_fds=True,
-            )
-            if on_schedule_quit:
-                threading.Timer(0.6, on_schedule_quit).start()
+            exe_path = Path(sys.executable).resolve()
+            vbs = upd_dir / "relaunch_hotfix.vbs"
+            _spawn_silent_vbs_updater(vbs, os.getpid(), exe_path, new_exe_path=None)
+            _schedule_clean_exit(on_schedule_quit)
 
         return {
             "ok": True,
@@ -451,39 +496,11 @@ class DesktopUpdater:
             on_progress(96, "SHA-256 校验通过，正在准备无缝替换并重启…")
 
         cur_exe = Path(sys.executable).resolve()
-        pid = os.getpid()
-        bat = upd_dir / "apply_core_update.cmd"
-        # 等待旧进程退出 -> 最多重试 15 次覆盖 EXE（兼容杀软短暂扫描锁）-> 自动重启新 EXE -> 自清理
-        bat_txt = (
-            "@echo off\r\n"
-            "chcp 65001 >nul\r\n"
-            "setlocal\r\n"
-            f"set PID={pid}\r\n"
-            f'set SRC="{new_exe}"\r\n'
-            f'set DST="{cur_exe}"\r\n'
-            "for /L %%i in (1,1,20) do (\r\n"
-            '  tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul || goto swap\r\n'
-            "  timeout /t 1 /nobreak >nul\r\n"
-            ")\r\n"
-            ":swap\r\n"
-            "for /L %%i in (1,1,15) do (\r\n"
-            '  move /Y %SRC% %DST% >nul 2>&1 && goto launch\r\n'
-            "  timeout /t 1 /nobreak >nul\r\n"
-            ")\r\n"
-            ":launch\r\n"
-            'start "" %DST%\r\n'
-            'del "%~f0"\r\n'
-        )
-        bat.write_text(bat_txt, encoding="utf-8")
-        subprocess.Popen(
-            ["cmd.exe", "/c", str(bat)],
-            creationflags=CREATE_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0),
-            close_fds=True,
-        )
+        vbs = upd_dir / "apply_core_update.vbs"
+        _spawn_silent_vbs_updater(vbs, os.getpid(), cur_exe, new_exe_path=new_exe)
         if on_progress:
-            on_progress(100, "校验通过，正在退出旧版并自动拉起新版…")
-        if on_schedule_quit:
-            threading.Timer(0.6, on_schedule_quit).start()
+            on_progress(100, "校验通过，正在静默替换并自动重启新版…")
+        _schedule_clean_exit(on_schedule_quit)
         return {
             "ok": True,
             "kind": "core",
