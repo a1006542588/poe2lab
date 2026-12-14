@@ -18,7 +18,7 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from config_store import APP_VERSION, ConfigStore
+from config_store import APP_VERSION, ConfigStore, get_data_dir
 from log_watcher import ClientLogWatcher, detect_client_txt_paths
 from trade_client import SAMPLE_ITEMS, TradeClient
 from win_bridge import (
@@ -46,78 +46,82 @@ def resource_path(rel: str) -> Path:
 
 
 class OverlayBridgeAPI:
-    """暴露给 WebView2 前端 JS (`window.pywebview.api.*`) 的桥接对象。"""
+    """暴露给 WebView2 前端 JS (`window.pywebview.api.*`) 的桥接对象。
+
+    注意：所有内部引用必须以下划线 `_` 开头，避免 PyWebView 递归反射 WinForms/COM 对象导致主线程卡死。
+    """
 
     def __init__(self, app: "PoE2LabOverlayApp"):
-        self.app = app
+        self._app = app
 
     def get_boot_state(self) -> dict[str, Any]:
         return {
             "version": APP_VERSION,
-            "config": self.app.cfg.get_all(),
-            "market": self.app.trade.get_market_summary(),
-            "maps": self.app.watcher.get_snapshot(),
-            "hotkeys_registered": self.app.hotkeys.registered if self.app.hotkeys else {},
+            "config": self._app.cfg.get_all(),
+            "market": self._app.trade.get_market_summary(),
+            "maps": self._app.watcher.get_snapshot(),
+            "hotkeys_registered": self._app.hotkeys.registered if self._app.hotkeys else {},
             "samples": list(SAMPLE_ITEMS.keys()),
         }
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
-        updated = self.app.cfg.update(patch or {})
-        if "hotkeys_enabled" in (patch or {}) and self.app.hotkeys:
-            self.app.hotkeys.set_enabled(bool(updated.get("hotkeys_enabled", True)))
-        if "always_on_top" in (patch or {}) and self.app.window:
+        updated = self._app.cfg.update(patch or {})
+        if "hotkeys_enabled" in (patch or {}) and self._app.hotkeys:
+            self._app.hotkeys.set_enabled(bool(updated.get("hotkeys_enabled", True)))
+        if "always_on_top" in (patch or {}) and self._app.window:
             try:
-                self.app.window.on_top = bool(updated.get("always_on_top", True))
+                self._app.window.on_top = bool(updated.get("always_on_top", True))
             except Exception:
                 pass
         if "client_txt_path" in (patch or {}):
-            self.app.watcher.set_path(str(updated.get("client_txt_path") or ""))
+            self._app.watcher.set_path(str(updated.get("client_txt_path") or ""))
         return {"ok": True, "config": updated}
 
     def sync_market(self, force: bool = True) -> dict[str, Any]:
-        return self.app.trade.sync_market(force=bool(force))
+        return self._app.trade.sync_market(force=bool(force))
 
     def price_check_text(self, raw_text: str, fetch_live: bool = True) -> dict[str, Any]:
-        return self.app.trade.price_check_item(raw_text, fetch_live_trade=bool(fetch_live))
+        return self._app.trade.price_check_item(raw_text, fetch_live_trade=bool(fetch_live))
 
     def price_check_clipboard(self) -> dict[str, Any]:
         txt = get_clipboard_text()
         if not txt.strip():
             return {"ok": False, "error": "剪贴板当前为空，请先在游戏内对装备按 Ctrl+C，或直接点下方演示样本。"}
-        return self.app.trade.price_check_item(txt, fetch_live_trade=True)
+        return self._app.trade.price_check_item(txt, fetch_live_trade=True)
 
     def price_check_sample(self, key: str) -> dict[str, Any]:
         raw = SAMPLE_ITEMS.get(key) or SAMPLE_ITEMS["en_bow"]
-        return self.app.trade.price_check_item(raw, fetch_live_trade=False)
+        return self._app.trade.price_check_item(raw, fetch_live_trade=False)
 
     def get_map_snapshot(self) -> dict[str, Any]:
-        return self.app.watcher.get_snapshot()
+        return self._app.watcher.get_snapshot()
 
     def load_demo_map_log(self) -> dict[str, Any]:
-        return self.app.watcher.load_demo()
+        return self._app.watcher.load_demo()
 
     def auto_detect_client_txt(self) -> dict[str, Any]:
         found = detect_client_txt_paths()
         if found:
-            self.app.cfg.update({"client_txt_path": found[0]})
-            snap = self.app.watcher.set_path(found[0])
+            self._app.cfg.update({"client_txt_path": found[0]})
+            snap = self._app.watcher.set_path(found[0])
             return {"ok": True, "found": found, "snapshot": snap}
         return {"ok": False, "found": [], "error": "未在常见盘符自动检测到 PoE2 logs\\Client.txt，请点击「手动选择文件」指定。"}
 
     def browse_client_txt(self) -> dict[str, Any]:
-        if not self.app.window:
+        if not self._app.window:
             return {"ok": False, "error": "窗口未就绪"}
         try:
             import webview
-            res = self.app.window.create_file_dialog(
-                webview.OPEN_DIALOG,
+            dlg_type = getattr(getattr(webview, "FileDialog", None), "OPEN", getattr(webview, "OPEN_DIALOG", 10))
+            res = self._app.window.create_file_dialog(
+                dlg_type,
                 allow_multiple=False,
                 file_types=("PoE2 Client Log (Client.txt)", "All files (*.*)"),
             )
             if res and len(res) > 0:
                 picked = str(res[0])
-                self.app.cfg.update({"client_txt_path": picked})
-                snap = self.app.watcher.set_path(picked)
+                self._app.cfg.update({"client_txt_path": picked})
+                snap = self._app.watcher.set_path(picked)
                 return {"ok": True, "path": picked, "snapshot": snap}
             return {"ok": False, "cancelled": True}
         except Exception as exc:
@@ -128,7 +132,7 @@ class OverlayBridgeAPI:
         return {"ok": ok}
 
     def send_chat_command(self, cmd: str) -> dict[str, Any]:
-        ok, msg = send_single_chat_command(cmd, target_hwnd=self.app.last_game_hwnd)
+        ok, msg = send_single_chat_command(cmd, target_hwnd=self._app.last_game_hwnd)
         return {"ok": ok, "message": msg}
 
     def open_url(self, url: str) -> dict[str, Any]:
@@ -140,31 +144,31 @@ class OverlayBridgeAPI:
 
     def open_in_poe2lab_ai(self, item_text: str) -> dict[str, Any]:
         set_clipboard_text(item_text or "")
-        base = (self.app.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
+        base = (self._app.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
         webbrowser.open(f"{base}/")
         return {"ok": True, "message": "装备文本已复制到剪贴板，已为你打开流放实验室网页版！"}
 
     def sync_cn_prices_to_server(self) -> dict[str, Any]:
-        return self.app.trade.sync_cn_prices_to_server()
+        return self._app.trade.sync_cn_prices_to_server()
 
     def set_window_mode(self, compact: bool) -> dict[str, Any]:
-        self.app.set_compact_mode(bool(compact))
+        self._app.set_compact_mode(bool(compact))
         return {"ok": True, "compact": bool(compact)}
 
     def hide_overlay(self) -> dict[str, Any]:
-        self.app.hide_to_game()
+        self._app.hide_to_game()
         return {"ok": True}
 
     def minimize_overlay(self) -> dict[str, Any]:
-        if self.app.window:
+        if self._app.window:
             try:
-                self.app.window.minimize()
+                self._app.window.minimize()
             except Exception:
                 pass
         return {"ok": True}
 
     def quit_app(self) -> dict[str, Any]:
-        threading.Thread(target=self.app.shutdown, daemon=True).start()
+        threading.Thread(target=self._app.shutdown, daemon=True).start()
         return {"ok": True}
 
 
@@ -179,9 +183,10 @@ class PoE2LabOverlayApp:
         self.is_visible = True
         self.last_game_hwnd = 0
         self._stop_evt = threading.Event()
+        self._ui_ready = threading.Event()
 
     def _push_js(self, fn_name: str, payload: Any) -> None:
-        if not self.window:
+        if not self.window or not self._ui_ready.is_set():
             return
         try:
             data = json.dumps(payload, ensure_ascii=False)
@@ -315,16 +320,22 @@ class PoE2LabOverlayApp:
             except Exception:
                 pass
 
-    def run(self) -> None:
-        import webview
+    def _on_ui_loaded(self) -> None:
+        self._ui_ready.set()
 
-        # 启动本地日志监听与全局快捷键
+    def _on_webview_started(self) -> None:
+        """在 WebView2 与 WinForms 主循环完全初始化之后再拉起后台服务，彻底杜绝启动线程竞争。"""
         self.watcher.start(self.cfg.get("client_txt_path") or "")
         self.hotkeys = HotkeyManager(self._on_hotkey)
         self.hotkeys.set_enabled(bool(self.cfg.get("hotkeys_enabled", True)))
         self.hotkeys.start()
-        threading.Thread(target=self._background_market_loop, daemon=True).start()
         self._start_tray()
+        # 等待前端 DOM 就绪后再触发首次行情同步推送
+        self._ui_ready.wait(timeout=8.0)
+        threading.Thread(target=self._background_market_loop, daemon=True).start()
+
+    def run(self) -> None:
+        import webview
 
         compact = bool(self.cfg.get("compact_mode", False))
         ui_index = resource_path("ui/index.html")
@@ -332,7 +343,7 @@ class PoE2LabOverlayApp:
 
         self.window = webview.create_window(
             title="流放实验室 · 桌面悬浮助手",
-            url=ui_index.as_uri(),
+            url=str(ui_index),
             js_api=api,
             width=470 if compact else 940,
             height=685,
@@ -342,8 +353,17 @@ class PoE2LabOverlayApp:
             on_top=bool(self.cfg.get("always_on_top", True)),
             background_color="#09080B",
         )
+        self.window.events.loaded += self._on_ui_loaded
 
-        webview.start(debug=False)
+        wv_cache = get_data_dir() / "webview2_data"
+        wv_cache.mkdir(parents=True, exist_ok=True)
+        webview.start(
+            func=self._on_webview_started,
+            http_server=True,
+            private_mode=False,
+            storage_path=str(wv_cache),
+            debug=False,
+        )
         self.shutdown()
 
 

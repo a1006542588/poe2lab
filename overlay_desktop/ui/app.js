@@ -189,8 +189,11 @@
 
     const m = STATE.market || {};
     const rt = m.rates || {};
-    const d2e = isCn ? Number(STATE.config.cn_de_rate || rt.divine_to_exalted || 180) : Number(rt.divine_to_exalted || 150);
-    const d2c = Number(rt.divine_to_chaos || 60);
+    const cnLive = m.cn_live || {};
+    const cnLiveDE = Number((cnLive.rates || {}).divine_to_exalted || 0);
+    const cnLiveDC = Number((cnLive.rates || {}).divine_to_chaos || 0);
+    const d2e = isCn ? (cnLiveDE > 0 ? cnLiveDE : Number(STATE.config.cn_de_rate || rt.divine_to_exalted || 123)) : Number(rt.divine_to_exalted || 150);
+    const d2c = isCn && cnLiveDC > 0 ? cnLiveDC : Number(rt.divine_to_chaos || 60);
 
     const telRealm = document.getElementById("tel-realm-text");
     const telRate = document.getElementById("tel-rate");
@@ -200,9 +203,11 @@
       if (isCn) {
         const hasCookie = Boolean((STATE.config.cn_poesessid || "").trim());
         telRealm.textContent = hasCookie
-          ? `腾讯国服 · POESESSID 本机直连已就绪 (${STATE.config.cn_league || "国服"})`
-          : `腾讯国服 · 折算模式（设置填 POESESSID 可直连实盘）`;
-        if (telDot) telDot.className = "status-dot" + (hasCookie ? "" : " warn");
+          ? `腾讯国服 · 本机直连 + 官盘实时同步 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})`
+          : (cnLive.available
+            ? `腾讯国服 · 官盘汇率每60分钟自动同步（设置填 POESESSID 可直查单件挂单）`
+            : `腾讯国服 · 折算模式（设置填 POESESSID 可直连实盘）`);
+        if (telDot) telDot.className = "status-dot" + (hasCookie || cnLive.available ? "" : " warn");
       } else {
         const mins = Number((m.auto_refresh || {}).interval_min || 30);
         telRealm.textContent = `国际服 (${m.league_cn || m.league || "Standard"}) · 每 ${mins} 分钟自动同步`;

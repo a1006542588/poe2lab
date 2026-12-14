@@ -50,10 +50,7 @@ def main() -> int:
 
     # Verify compiled EXE via headless --self-test
     print("Running compiled EXE --self-test ...")
-    st = subprocess.run([str(DIST_EXE), "--self-test"], capture_output=True, text=True, timeout=45)
-    print("EXE stdout:", st.stdout)
-    if st.stderr:
-        print("EXE stderr:", st.stderr)
+    st = subprocess.run([str(DIST_EXE), "--self-test"], capture_output=True, timeout=45)
     if st.returncode != 0:
         print("WARNING: --windowed EXE returned non-zero:", st.returncode)
         return st.returncode
