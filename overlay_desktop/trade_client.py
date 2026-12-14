@@ -30,7 +30,90 @@ _STAT_INDEX_LOADED = False
 _STAT_INDEX: dict[tuple[str, str], dict[str, Any]] = {}
 _STAT_ANY_INDEX: dict[str, dict[str, Any]] = {}
 _NUM_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
-_MOD_TAG_RE = re.compile(r"\s*[\(（](?:implicit|fractured|desecrated|enchant|crafted|基底|破裂|亵渎|附魔|工艺)[\)）]\s*", re.I)
+_MOD_TAG_RE = re.compile(
+    r"\s*[\(（](?:implicit|fractured|desecrated|enchant|crafted|augmented|unmet|lightning|fire|cold|chaos|physical|基底|破裂|破碎|亵渎|附魔|工艺|强化)[\)）]\s*",
+    re.I,
+)
+# PoE2 高级说明行内数值区间，例如 "物理伤害提高 16 (15-19)%" / "附加 3 (1-3) - 37 (28-40) 闪电伤害"
+_ROLL_RANGE_RE = re.compile(r"\s*[\(（]\s*[+-]?\d+(?:\.\d+)?\s*(?:[-–—~至]\s*[+-]?\d+(?:\.\d+)?)\s*[\)）]")
+_TIER_NUM_RE = re.compile(r"(?:等阶|阶层|阶级|tier)\s*[:：]?\s*(\d+)", re.I)
+
+# 武器/护甲/药剂/引路石的基础属性行（绝不当作可查价词缀显示）
+_PROP_LINE_RE = re.compile(
+    r"^(?:"
+    r"requirements|requires|level|str|dex|int|sockets|item level|stack size|quality|"
+    r"physical damage|elemental damage|lightning damage|fire damage|cold damage|chaos damage|"
+    r"critical hit chance|attacks per second|reload time|weapon range|"
+    r"armour|evasion rating|energy shield|block chance|spirit|charm slots|"
+    r"waystone tier|waystone drop chance|monster level|area level|"
+    r"right click|shift click|place into|corrupted|unidentified|mirrored|split|cannot be traded|"
+    r"需求|需要|等级|力量|敏捷|智慧|插槽|物品等级|堆叠数量|品质|"
+    r"物理伤害|元素伤害|闪电伤害|火焰伤害|冰霜伤害|混沌伤害|"
+    r"暴击率|基础暴击率|攻击速度|每秒攻击次数|装填时间|武器范围|射程|"
+    r"护甲|闪避值|闪避|能量护盾|格挡几率|精魂|护符栏位|魔力消耗|充能|持续时间|恢复|"
+    r"引路石阶数|引路石掉落几率|怪物等级|区域等级|"
+    r"已腐化|未鉴定|已镜像|已分裂|无法交易|右键点击|按住\s*shift|放入"
+    r")\s*(?:[:：]|$)",
+    re.I,
+)
+
+
+def _strip_roll_ranges(text: str) -> str:
+    """剔除 PoE2 高级说明里的区间括号 (15-19) 与尾部标签，还原简洁干净的单条词缀文本。"""
+    s = _ROLL_RANGE_RE.sub("", text or "")
+    s = _MOD_TAG_RE.sub(" ", s)
+    s = re.sub(r"\s*%", "%", s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
+def _parse_mod_header(line: str) -> dict[str, Any] | None:
+    """解析 PoE2 高级词缀说明头，例如：
+    - `{ 基底词缀 }` / `{ Implicit Modifier }`
+    - `{ 破碎的 前缀属性 "捕捉的" (等阶: 8) — 伤害, 元素, 闪电, 攻击 }`
+    - `{ 前缀属性 "侍从的" (等阶: 8) — 伤害, 物理, 攻击 }`
+    - `{ Suffix Modifier "of the Tempest" (Tier: 2) — Resistance, Lightning }`
+    """
+    s = (line or "").strip()
+    if not (s.startswith("{") and s.endswith("}")):
+        return None
+    inner = s[1:-1].strip()
+    low = inner.lower()
+    kind = "explicit"
+    affix = ""
+    if "基底" in inner or "implicit" in low:
+        kind = "implicit"
+        affix = "基"
+    elif "附魔" in inner or "enchant" in low:
+        kind = "enchant"
+        affix = "附"
+    elif "破碎" in inner or "破裂" in inner or "fractured" in low:
+        kind = "fractured"
+    elif "亵渎" in inner or "desecrated" in low:
+        kind = "desecrated"
+
+    if "前缀" in inner or "prefix" in low:
+        affix = "前"
+    elif "后缀" in inner or "suffix" in low:
+        affix = "后"
+
+    m_t = _TIER_NUM_RE.search(inner)
+    tier = int(m_t.group(1)) if m_t else None
+    return {"kind": kind, "affix": affix, "tier": tier}
+
+
+def _build_tier_badge(kind: str, affix: str, tier: int | None) -> str:
+    if kind == "implicit":
+        return f"基T{tier}" if tier else "基底"
+    if kind == "enchant":
+        return "附魔"
+    if kind == "fractured":
+        return f"碎T{tier}" if tier else "破裂"
+    if kind == "desecrated":
+        return f"亵T{tier}" if tier else "亵渎"
+    if tier:
+        return f"{affix}T{tier}" if affix else f"T{tier}"
+    return affix or ""
 
 _HIGH_PRIORITY_MOD_HINTS = (
     "skill", "技能等级", "spirit", "精魂", "movement speed", "移动速度",
@@ -42,7 +125,7 @@ _HIGH_PRIORITY_MOD_HINTS = (
 
 
 def _norm_stat_skeleton(text: str) -> str:
-    s = _MOD_TAG_RE.sub("", text or "").strip()
+    s = _strip_roll_ranges(text or "")
     s = _NUM_RE.sub("#", s)
     s = s.lower()
     # 统一中文与英文常见同义写法（如 最大生命 <-> 生命上限）
@@ -88,7 +171,7 @@ def _ensure_stat_index() -> None:
 def match_mod_to_trade2_stat(raw_line: str, zh_line: str = "", kind: str = "explicit") -> dict[str, Any]:
     """将游戏内粘贴的单条英文/中文词缀精准映射到官方 GGG/腾讯 Trade2 Stat ID 与默认 85% 下限。"""
     _ensure_stat_index()
-    clean_raw = _MOD_TAG_RE.sub("", raw_line or "").strip()
+    clean_raw = _strip_roll_ranges(raw_line or "")
     nums = [abs(float(x)) for x in _NUM_RE.findall(clean_raw)]
     roll_val: float | None = None
     if len(nums) >= 2 and (" to " in clean_raw.lower() or "至" in clean_raw or "-" in clean_raw):
@@ -112,7 +195,16 @@ def match_mod_to_trade2_stat(raw_line: str, zh_line: str = "", kind: str = "expl
         sk = _norm_stat_skeleton(cand)
         if not sk:
             continue
-        hit = _STAT_INDEX.get((kind, sk)) or _STAT_INDEX.get(("explicit", sk)) or _STAT_ANY_INDEX.get(sk)
+        cands_sk = [sk]
+        # 兼容中文词缀数值前置/后置两种写法（如 "+34% 闪电抗性" <-> "闪电抗性 +34%"）
+        if sk.startswith("#") and sk.count("#") == 1:
+            cands_sk.append(sk[1:] + "#")
+        elif sk.endswith("#") and sk.count("#") == 1:
+            cands_sk.append("#" + sk[:-1])
+        for k_sk in cands_sk:
+            hit = _STAT_INDEX.get((kind, k_sk)) or _STAT_INDEX.get(("explicit", k_sk)) or _STAT_ANY_INDEX.get(k_sk)
+            if hit:
+                break
         if hit:
             break
 
@@ -340,8 +432,9 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     )
 
     for idx, blk in enumerate(blocks[1:], start=1):
-        blk_mods: list[str] = []
+        blk_mods: list[tuple[str, dict[str, Any] | None]] = []
         is_meta_blk = False
+        cur_hdr: dict[str, Any] | None = None
         for ln in blk:
             low = ln.lower()
             m_ilvl = re.match(r"^(?:item level|物品等级)\s*[:：]\s*(\d+)", ln, re.I)
@@ -365,33 +458,68 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 corrupted = True
                 is_meta_blk = True
                 continue
-            if any(low.startswith(sp) for sp in skip_prefixes):
+            # 解析 PoE2 高级词缀说明头 { 前缀属性 "..." (等阶: 8) — ... }，挂到后续词缀上而不单独占行！
+            hdr = _parse_mod_header(ln)
+            if hdr is not None:
+                cur_hdr = hdr
+                continue
+            # 跳过武器/护甲/药剂基础属性行与提示说明行（如 闪电伤害: 3-37 / 装填时间: 0.85）
+            if _PROP_LINE_RE.match(ln) or any(low.startswith(sp) for sp in skip_prefixes):
                 meta_lines.append(ln)
                 is_meta_blk = True
                 continue
-            blk_mods.append(ln)
+            # 跳过武器/底材纯冒号属性行（例如 "XXX: 12-34 (augmented)"）
+            if re.match(r"^[^+\d]{2,16}[:：]\s*\d", ln) and not cur_hdr:
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            blk_mods.append((ln, dict(cur_hdr) if cur_hdr else None))
 
-        if not blk_mods or (is_meta_blk and not any("(" in x or "+" in x or "%" in x for x in blk_mods)):
+        if not blk_mods or (is_meta_blk and not any(h is not None for _, h in blk_mods) and not any("+" in x or "%" in x or "附加" in x or "Adds" in x for x, _ in blk_mods)):
             continue
         # 跳过纯通货说明文案
         if rarity_zh == "通货":
             continue
-        for ln in blk_mods:
-            tag = "explicit"
-            if "(implicit)" in ln.lower() or "（基底）" in ln or "(基底)" in ln:
-                tag = "implicit"
-            elif "(fractured)" in ln.lower() or "(破裂)" in ln or "（破裂）" in ln:
-                tag = "fractured"
-            elif "(desecrated)" in ln.lower() or "(亵渎)" in ln or "（亵渎）" in ln:
-                tag = "desecrated"
-            elif "(enchant)" in ln.lower() or "(附魔)" in ln or "（附魔）" in ln:
-                tag = "enchant"
-            zh_line = translate_mod_quick(ln)
-            st_match = match_mod_to_trade2_stat(ln, zh_line, kind=tag)
+        for ln, hdr in blk_mods:
+            tag = (hdr or {}).get("kind") or "explicit"
+            affix = (hdr or {}).get("affix") or ""
+            tier = (hdr or {}).get("tier")
+            low_ln = ln.lower()
+            if tag == "explicit":
+                if "(implicit)" in low_ln or "（基底）" in ln or "(基底)" in ln:
+                    tag = "implicit"
+                    affix = affix or "基"
+                elif "(fractured)" in low_ln or "(破裂)" in ln or "（破裂）" in ln or "(破碎)" in ln or "（破碎）" in ln:
+                    tag = "fractured"
+                elif "(desecrated)" in low_ln or "(亵渎)" in ln or "（亵渎）" in ln:
+                    tag = "desecrated"
+                elif "(enchant)" in low_ln or "(附魔)" in ln or "（附魔）" in ln:
+                    tag = "enchant"
+                    affix = affix or "附"
+
+            clean_ln = _strip_roll_ranges(ln)
+            if not clean_ln:
+                continue
+            zh_line = translate_mod_quick(clean_ln)
+            st_match = match_mod_to_trade2_stat(clean_ln, zh_line, kind=tag)
+            disp_zh = (
+                st_match["stat_cn"].replace("#", str(st_match["roll_val"]))
+                if (
+                    not is_cn
+                    and st_match["stat_cn"]
+                    and st_match["roll_val"] is not None
+                    and "#" in st_match["stat_cn"]
+                    and st_match["stat_cn"].count("#") == 1
+                )
+                else zh_line
+            )
             entry = {
-                "raw": ln,
-                "zh": st_match["stat_cn"].replace("#", str(st_match["roll_val"])) if (not is_cn and st_match["stat_cn"] and st_match["roll_val"] is not None and "#" in st_match["stat_cn"] and st_match["stat_cn"].count("#") == 1) else zh_line,
+                "raw": clean_ln,
+                "zh": disp_zh,
                 "kind": tag,
+                "affix": affix,
+                "tier": tier,
+                "tier_badge": _build_tier_badge(tag, affix, tier),
                 "stat_id": st_match["stat_id"],
                 "roll_val": st_match["roll_val"],
                 "min_val": st_match["min_val"],
@@ -786,10 +914,21 @@ class TradeClient:
                 "volume_div": float(mkt_hit.get("volume_div") or 0),
             }
 
-        # 2) 对非纯堆叠通货，并发/快速获取 1.0 换装对比 + 词缀分析
+        # 2) 对非纯堆叠通货，并发/快速获取 1.0 换装对比 + 词缀 T 级补全
         compare_res: dict[str, Any] = {}
         if parsed.get("rarity") != "通货":
             compare_res = self.compare_with_poe2lab(raw_text)
+            # 若游戏未开启高级说明（普通 Ctrl+C 不含等阶），自动用云端估算的 T 级补全到每条词缀
+            srv_mods = (compare_res.get("item") or {}).get("mods_detail") or compare_res.get("mod_tiers") or []
+            if isinstance(srv_mods, list) and srv_mods:
+                for idx_m, m in enumerate(parsed.get("explicits") or []):
+                    if m.get("tier") is None and idx_m < len(srv_mods) and isinstance(srv_mods[idx_m], dict):
+                        st = srv_mods[idx_m].get("tier")
+                        if isinstance(st, int) and st > 0:
+                            m["tier"] = st
+                            if not m.get("affix") and srv_mods[idx_m].get("affix"):
+                                m["affix"] = "前" if "prefix" in str(srv_mods[idx_m]["affix"]).lower() or "前" in str(srv_mods[idx_m]["affix"]) else ("后" if "suffix" in str(srv_mods[idx_m]["affix"]).lower() or "后" in str(srv_mods[idx_m]["affix"]) else "")
+                            m["tier_badge"] = _build_tier_badge(m.get("kind") or "explicit", m.get("affix") or "", st)
 
         # 3) 官方 Trade2 实时在售挂单查询
         trade_res: dict[str, Any] = {}

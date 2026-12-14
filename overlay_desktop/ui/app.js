@@ -427,20 +427,30 @@
     ];
     const hasFilterable = allMods.some((m) => Boolean(m.stat_id));
 
+    const tierBadgeClass = (m) => {
+      if (m._sec === "implicit" || m.kind === "implicit") return "mod-tier-badge tier-imp";
+      if (m.kind === "fractured") return "mod-tier-badge tier-frac";
+      if (m.kind === "desecrated") return "mod-tier-badge tier-des";
+      const t = Number(m.tier || 0);
+      if (t >= 1 && t <= 2) return "mod-tier-badge tier-hi";
+      if (t >= 3 && t <= 4) return "mod-tier-badge tier-mid";
+      return "mod-tier-badge tier-lo";
+    };
+
     const renderModRow = (m, globalIdx) => {
       const canFilter = Boolean(m.stat_id);
       const isImp = m._sec === "implicit";
       const cls = isImp ? "implicit" : (m.kind === "fractured" ? "fractured" : "");
+      const badgeText = m.tier_badge || (isImp ? "基底" : (m.tier ? `T${m.tier}` : ""));
+      const tooltip = m.zh !== m.raw ? `原文: ${m.raw}` : "";
       return `
-        <div class="mod-row ${cls}">
+        <div class="mod-row ${cls}"${tooltip ? ` title="${esc(tooltip)}"` : ""}>
           <div class="mod-filter-row">
             ${canFilter
               ? `<input type="checkbox" class="mod-filter-check" data-mod-idx="${globalIdx}" data-stat-id="${esc(m.stat_id)}" ${m.default_checked ? "checked" : ""} aria-label="勾选此词缀查同款" />`
-              : `<span style="width:15px;flex-shrink:0"></span>`}
-            <div style="flex:1;min-width:0">
-              <div class="mod-zh">${esc(m.zh)}</div>
-              ${m.zh !== m.raw ? `<div class="mod-en-sub mono">${esc(m.raw)}</div>` : ""}
-            </div>
+              : `<span style="width:14px;flex-shrink:0"></span>`}
+            ${badgeText ? `<span class="${tierBadgeClass(m)} mono">${esc(badgeText)}</span>` : ""}
+            <div class="mod-zh mod-compact-text">${esc(m.zh)}</div>
             ${canFilter && m.min_val !== null && m.min_val !== undefined
               ? `<input type="number" step="any" class="mod-filter-min mono" id="mod-min-${globalIdx}" value="${esc(m.min_val)}" title="查询最低下限值（默认当前值 85%）" />`
               : ""}
