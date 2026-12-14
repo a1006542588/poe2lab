@@ -58,10 +58,12 @@ HK_TOGGLE_SHOW = 1007
 
 POE2_WINDOW_HINTS = (
     "path of exile 2",
-    "path of exile",
-    "流放之路",
     "流放之路：降临",
+    "流放之路:降临",
+    "流放之路降临",
     "流放之路2",
+    "流放之路 2",
+    "poe2",
 )
 
 

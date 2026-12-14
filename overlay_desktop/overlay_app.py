@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from config_store import APP_VERSION, ConfigStore, get_data_dir
-from log_watcher import ClientLogWatcher, detect_client_txt_paths
+from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from trade_client import SAMPLE_ITEMS, TradeClient
 from win_bridge import (
     HK_CAMPAIGN,
@@ -325,7 +325,15 @@ class PoE2LabOverlayApp:
 
     def _on_webview_started(self) -> None:
         """在 WebView2 与 WinForms 主循环完全初始化之后再拉起后台服务，彻底杜绝启动线程竞争。"""
-        self.watcher.start(self.cfg.get("client_txt_path") or "")
+        saved_log = str(self.cfg.get("client_txt_path") or "").strip()
+        # 自动修复旧版本误缓存的《流放之路 1》(例如 流放之路(511)) 日志路径
+        if saved_log and is_likely_poe1_path(saved_log):
+            saved_log = ""
+            found = detect_client_txt_paths()
+            if found:
+                saved_log = found[0]
+            self.cfg.update({"client_txt_path": saved_log})
+        self.watcher.start(saved_log)
         self.hotkeys = HotkeyManager(self._on_hotkey)
         self.hotkeys.set_enabled(bool(self.cfg.get("hotkeys_enabled", True)))
         self.hotkeys.start()

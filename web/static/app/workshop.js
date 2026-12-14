@@ -315,32 +315,34 @@
 
     root.innerHTML = `
       <div class="wk-topbar">
-        <div class="wk-subtabs" role="tablist" aria-label="实用工坊功能切换">
-          <button class="wk-subtab" id="wktab-desktop" role="tab" aria-selected="false" aria-controls="wkpane-desktop" onclick="PoE2Workshop.switchTab('desktop')">
-            桌面悬浮助手 <span class="wk-tag wk-tag-safe">国服 + 国际服</span>
-          </button>
-          <button class="wk-subtab" id="wktab-filter" role="tab" aria-selected="false" aria-controls="wkpane-filter" onclick="PoE2Workshop.switchTab('filter')">
-            掉落过滤工坊 <span class="wk-tag wk-tag-safe">官方合规</span>
-          </button>
-          <button class="wk-subtab" id="wktab-i18n" role="tab" aria-selected="false" aria-controls="wkpane-i18n" onclick="PoE2Workshop.switchTab('i18n')">
-            国际服汉化定制 <span class="wk-tag wk-tag-cyan">油猴 + 词库包</span>
-          </button>
-          <button class="wk-subtab" id="wktab-patch" role="tab" aria-selected="false" aria-controls="wkpane-patch" onclick="PoE2Workshop.switchTab('patch')">
-            国服/国际服功能补丁 <span class="wk-tag wk-tag-warn">正则 · INI · 高亮</span>
-          </button>
-          <button class="wk-subtab" id="wktab-diagnose" role="tab" aria-selected="false" aria-controls="wkpane-diagnose" onclick="PoE2Workshop.switchTab('diagnose')">
-            报错 AI 诊断 <span class="wk-tag wk-tag-danger">秒诊 + AI 排障</span>
-          </button>
-          <button class="wk-subtab" id="wktab-maps" role="tab" aria-selected="false" aria-controls="wkpane-maps" onclick="PoE2Workshop.switchTab('maps')">
-            刷图复盘 <span class="wk-tag wk-tag-cyan">Client.txt</span>
-          </button>
-          <button class="wk-subtab" id="wktab-campaign" role="tab" aria-selected="false" aria-controls="wkpane-campaign" onclick="PoE2Workshop.switchTab('campaign')">
-            1.0 开荒奖励 <span class="wk-tag wk-tag-safe">永久天赋/精魂</span>
-          </button>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">
-          <span>1.0 数据库已接入：<strong style="color:var(--gold-strong)">${stats.bases || 0}</strong> 底材 · <strong style="color:var(--gold-strong)">${stats.market_items || 0}</strong> 实时物价 · <strong style="color:var(--gold-strong)">${stats.skills || 0}</strong> 技能</span>
-          <button class="btn" style="padding:4px 10px;font-size:12px" onclick="PoE2Workshop.resetCurrentTab()">重置本页</button>
+        <div class="wk-topbar-inner">
+          <div class="wk-subtabs" role="tablist" aria-label="实用工坊功能切换">
+            <button class="wk-subtab" id="wktab-desktop" role="tab" aria-selected="false" aria-controls="wkpane-desktop" onclick="PoE2Workshop.switchTab('desktop')">
+              桌面悬浮助手 <span class="wk-tag wk-tag-safe">国服 + 国际服</span>
+            </button>
+            <button class="wk-subtab" id="wktab-filter" role="tab" aria-selected="false" aria-controls="wkpane-filter" onclick="PoE2Workshop.switchTab('filter')">
+              掉落过滤工坊 <span class="wk-tag wk-tag-safe">官方合规</span>
+            </button>
+            <button class="wk-subtab" id="wktab-i18n" role="tab" aria-selected="false" aria-controls="wkpane-i18n" onclick="PoE2Workshop.switchTab('i18n')">
+              国际服汉化定制 <span class="wk-tag wk-tag-cyan">油猴 + 词库包</span>
+            </button>
+            <button class="wk-subtab" id="wktab-patch" role="tab" aria-selected="false" aria-controls="wkpane-patch" onclick="PoE2Workshop.switchTab('patch')">
+              国服/国际服功能补丁 <span class="wk-tag wk-tag-warn">正则 · INI · 高亮</span>
+            </button>
+            <button class="wk-subtab" id="wktab-diagnose" role="tab" aria-selected="false" aria-controls="wkpane-diagnose" onclick="PoE2Workshop.switchTab('diagnose')">
+              报错 AI 诊断 <span class="wk-tag wk-tag-danger">秒诊 + AI 排障</span>
+            </button>
+            <button class="wk-subtab" id="wktab-maps" role="tab" aria-selected="false" aria-controls="wkpane-maps" onclick="PoE2Workshop.switchTab('maps')">
+              刷图复盘 <span class="wk-tag wk-tag-cyan">Client.txt</span>
+            </button>
+            <button class="wk-subtab" id="wktab-campaign" role="tab" aria-selected="false" aria-controls="wkpane-campaign" onclick="PoE2Workshop.switchTab('campaign')">
+              1.0 开荒奖励 <span class="wk-tag wk-tag-safe">永久天赋/精魂</span>
+            </button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);flex-shrink:0">
+            <span>1.0 数据库已接入：<strong style="color:var(--gold-strong)">${stats.bases || 0}</strong> 底材 · <strong style="color:var(--gold-strong)">${stats.market_items || 0}</strong> 实时物价 · <strong style="color:var(--gold-strong)">${stats.skills || 0}</strong> 技能</span>
+            <button class="btn" style="padding:4px 10px;font-size:12px" onclick="PoE2Workshop.resetCurrentTab()">重置本页</button>
+          </div>
         </div>
       </div>
 
@@ -2343,7 +2345,7 @@
       : `Windows 10/11 64位便携免安装版 · 国际服 + 腾讯国服双区服合一 · 无需安装 Python/Node`;
 
     pane.innerHTML = `
-      <div style="max-width:1360px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
+      <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
         <!-- Hero Banner -->
         <div class="wk-card" style="padding:22px 24px;border-color:rgba(216,168,90,.46);background:linear-gradient(135deg,rgba(216,168,90,.09) 0%,rgba(20,17,23,.96) 45%,rgba(92,199,191,.07) 100%)">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap">

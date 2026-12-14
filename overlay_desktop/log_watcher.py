@@ -13,7 +13,7 @@ LOG_LINE_RE = re.compile(
     r"^(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\s+\d+\s+[0-9a-fA-F]+\s+\[[^\]]+\]\s*(.*)$"
 )
 ENTERED_EN_RE = re.compile(r":\s*You have entered\s+(.+?)\.\s*$")
-ENTERED_CN_RE = re.compile(r"(?:你已进入|你进入了|你已经进入)\s*(.+?)[。.]?\s*$")
+ENTERED_CN_RE = re.compile(r"(?:你已进入|你进入了|你已经进入)\s*[:：]?\s*(.+?)[。.]?\s*$")
 DEATH_RE = re.compile(r"(has been slain|已被击杀|阵亡了|你死亡了)", re.IGNORECASE)
 WHISPER_RE = re.compile(
     r"@(From|来自)\s+(?:<[^>]+>\s*)?([^:：]+)[:：]\s*(.+)$",
@@ -36,10 +36,63 @@ def is_hideout_or_town(zone: str) -> bool:
     return any(h in low for h in NON_MAP_HINTS)
 
 
+def is_likely_poe1_path(path_str: str) -> bool:
+    """判断路径是否属于《流放之路 1》（严格排除，防止误识别 1 代）。"""
+    low = (path_str or "").replace("/", "\\").lower()
+    if not low:
+        return False
+    # 明确包含 2 代特征则不是 1 代
+    if any(k in low for k in ("path of exile 2", "pathofexile2", "poe2", "poe 2", "降临", "流放之路2", "流放之路 2")):
+        return False
+    # WeGame 1 代固定 Rail ID 为 511，或目录名为 Path of Exile / 流放之路 且不含 2/降临
+    if "(511)" in low or "\\path of exile\\" in low or "\\流放之路\\" in low or "\\流放之路(" in low:
+        return True
+    return False
+
+
+def _is_poe2_game_dir(game_dir: Path) -> bool:
+    """严格判定游戏目录为《流放之路 2》（绝不把流放之路 1 当成 2 代）。"""
+    name_low = game_dir.name.lower()
+    if "(511)" in name_low:
+        return False
+    if any(k in name_low for k in ("path of exile 2", "pathofexile2", "poe2", "poe 2", "降临", "流放之路2", "流放之路 2")):
+        return True
+    # 若目录名模糊（例如自定义安装名），检查目录内是否存在 PoE2 专属可执行文件
+    try:
+        for exe in game_dir.glob("*.exe"):
+            el = exe.name.lower()
+            if "pathofexile2" in el or "poe2" in el:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _steam_library_roots() -> list[Path]:
+    """解析 Steam libraryfolders.vdf，自动覆盖用户自定义盘符的 Steam 库。"""
+    roots: list[Path] = []
+    vdf_candidates = [
+        Path(r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf"),
+        Path(r"C:\Program Files\Steam\steamapps\libraryfolders.vdf"),
+    ]
+    for vdf in vdf_candidates:
+        if not vdf.exists():
+            continue
+        try:
+            txt = vdf.read_text(encoding="utf-8", errors="ignore")
+            for m in re.finditer(r'"path"\s+"([^"]+)"', txt):
+                raw_p = m.group(1).replace("\\\\", "\\")
+                lib = Path(raw_p) / "steamapps" / "common"
+                if lib.exists() and lib.is_dir():
+                    roots.append(lib)
+        except Exception:
+            pass
+    return roots
+
+
 def detect_client_txt_paths() -> list[str]:
-    """自动扫描常见 Steam / 独立版 / 腾讯 WeGame 国服的 PoE2 logs\\Client.txt 路径。"""
-    candidates: list[Path] = []
-    drives = [f"{chr(c)}:\\" for c in range(ord("C"), ord("H") + 1) if Path(f"{chr(c)}:\\").exists()]
+    """严格仅扫描《流放之路 2》（Steam / 国际独立端 / Epic / 腾讯 WeGame 国服降临）的 logs\\Client.txt。"""
+    drives = [f"{chr(c)}:\\" for c in range(ord("C"), ord("Z") + 1) if Path(f"{chr(c)}:\\").exists()]
     rel_paths = [
         r"Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt",
         r"Program Files\Steam\steamapps\common\Path of Exile 2\logs\Client.txt",
@@ -49,7 +102,10 @@ def detect_client_txt_paths() -> list[str]:
         r"Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt",
         r"Program Files\Grinding Gear Games\Path of Exile 2\logs\Client.txt",
         r"Grinding Gear Games\Path of Exile 2\logs\Client.txt",
+        r"Program Files\Epic Games\Path of Exile 2\logs\Client.txt",
+        r"Epic Games\Path of Exile 2\logs\Client.txt",
         r"WeGameApps\rail_apps\流放之路：降临\logs\Client.txt",
+        r"WeGameApps\rail_apps\流放之路降临\logs\Client.txt",
         r"WeGameApps\rail_apps\流放之路2\logs\Client.txt",
         r"WeGameApps\rail_apps\Path of Exile 2\logs\Client.txt",
         r"Program Files (x86)\WeGameApps\rail_apps\流放之路：降临\logs\Client.txt",
@@ -57,28 +113,39 @@ def detect_client_txt_paths() -> list[str]:
     ]
     found: list[str] = []
     seen: set[str] = set()
+
+    def _add_if_valid(p: Path) -> None:
+        if not (p.exists() and p.is_file()):
+            return
+        s = str(p)
+        if is_likely_poe1_path(s):
+            return
+        if s.lower() not in seen:
+            seen.add(s.lower())
+            found.append(s)
+
+    for lib in _steam_library_roots():
+        _add_if_valid(lib / "Path of Exile 2" / "logs" / "Client.txt")
+
+    scan_parent_rels = (
+        r"WeGameApps\rail_apps",
+        r"Program Files (x86)\WeGameApps\rail_apps",
+        r"Program Files\WeGameApps\rail_apps",
+        r"Tencent\WeGameApps\rail_apps",
+        r"Games\WeGameApps\rail_apps",
+    )
     for drv in drives:
         for rel in rel_paths:
-            p = Path(drv) / rel
-            if p.exists() and p.is_file():
-                s = str(p)
-                if s.lower() not in seen:
-                    seen.add(s.lower())
-                    found.append(s)
-        # 额外浅扫 WeGameApps\rail_apps\* 目录（兼容版本号后缀）
-        wg = Path(drv) / "WeGameApps" / "rail_apps"
-        if wg.exists() and wg.is_dir():
-            try:
-                for child in wg.iterdir():
-                    if child.is_dir() and any(k in child.name.lower() for k in ("流放", "poe", "exile")):
-                        p = child / "logs" / "Client.txt"
-                        if p.exists() and p.is_file():
-                            s = str(p)
-                            if s.lower() not in seen:
-                                seen.add(s.lower())
-                                found.append(s)
-            except Exception:
-                pass
+            _add_if_valid(Path(drv) / rel)
+        for prel in scan_parent_rels:
+            wg = Path(drv) / prel
+            if wg.exists() and wg.is_dir():
+                try:
+                    for child in wg.iterdir():
+                        if child.is_dir() and _is_poe2_game_dir(child):
+                            _add_if_valid(child / "logs" / "Client.txt")
+                except Exception:
+                    pass
     return found
 
 
@@ -141,7 +208,7 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
         # 进出区域
         em = ENTERED_EN_RE.search(msg) or ENTERED_CN_RE.search(msg)
         if em:
-            zone = em.group(1).strip()
+            zone = em.group(1).strip().lstrip(":： ").rstrip(".。")
             if cur_zone and cur_zone_start > 0 and is_hideout_or_town(cur_zone):
                 gap = max(0.0, ts - cur_zone_start)
                 if gap <= 1800:

@@ -74,7 +74,7 @@ def api_workshop_desktop_info():
     if not zip_path.exists():
         return {
             "available": False,
-            "version": "1.0.1",
+            "version": "1.0.2",
             "filename": "PoE2Lab_Overlay_Win64.zip",
             "download_url": "/downloads/PoE2Lab_Overlay_Win64.zip",
             "size_bytes": 0,
@@ -89,7 +89,7 @@ def api_workshop_desktop_info():
             h.update(chunk)
     return {
         "available": True,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "filename": zip_path.name,
         "download_url": f"/downloads/{zip_path.name}",
         "size_bytes": st.st_size,
