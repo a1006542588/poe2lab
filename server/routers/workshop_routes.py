@@ -89,7 +89,7 @@ def api_workshop_desktop_info():
             h.update(chunk)
     return {
         "available": True,
-        "version": "1.0.0",
+        "version": "1.0.1",
         "filename": zip_path.name,
         "download_url": f"/downloads/{zip_path.name}",
         "size_bytes": st.st_size,
