@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import math
 import re
@@ -23,7 +24,162 @@ from typing import Any
 
 from config_store import ConfigStore, MARKET_CACHE_PATH
 
-USER_AGENT = "PoE2LabOverlay/1.1.0 (Windows NT 10.0; Win64; x64)"
+USER_AGENT = "PoE2LabOverlay/1.4.0 (Windows NT 10.0; Win64; x64)"
+
+# 官方 PoE2 1.0 Trade2 物品类别 ID 映射（实测验证自 /api/trade2/data/filters）
+ITEM_CLASS_TO_TRADE2_CATEGORY: dict[str, str] = {
+    # 武器 (Weapons)
+    "bows": "weapon.bow", "弓": "weapon.bow",
+    "crossbows": "weapon.crossbow", "战弩": "weapon.crossbow", "弩": "weapon.crossbow",
+    "wands": "weapon.wand", "法杖": "weapon.wand",
+    "staves": "weapon.staff", "长杖": "weapon.staff",
+    "quarterstaves": "weapon.warstaff", "细杖": "weapon.warstaff", "节杖": "weapon.warstaff", "战杖": "weapon.warstaff",
+    "sceptres": "weapon.sceptre", "短杖": "weapon.sceptre", "权杖": "weapon.sceptre",
+    "one hand maces": "weapon.onemace", "单手锤": "weapon.onemace",
+    "two hand maces": "weapon.twomace", "双手锤": "weapon.twomace",
+    "one hand swords": "weapon.onesword", "单手剑": "weapon.onesword",
+    "two hand swords": "weapon.twosword", "双手剑": "weapon.twosword",
+    "one hand axes": "weapon.oneaxe", "单手斧": "weapon.oneaxe",
+    "two hand axes": "weapon.twoaxe", "双手斧": "weapon.twoaxe",
+    "spears": "weapon.spear", "战矛": "weapon.spear", "长矛": "weapon.spear",
+    "flails": "weapon.flail", "连枷": "weapon.flail",
+    "claws": "weapon.claw", "爪": "weapon.claw",
+    "daggers": "weapon.dagger", "匕首": "weapon.dagger",
+    "talismans": "weapon.talisman", "魔符": "weapon.talisman",
+    "traps": "weapon.trap", "陷阱": "weapon.trap",
+    # 护甲与副手 (Armour)
+    "helmets": "armour.helmet", "头盔": "armour.helmet", "头部": "armour.helmet",
+    "body armours": "armour.chest", "胸甲": "armour.chest",
+    "gloves": "armour.gloves", "手套": "armour.gloves",
+    "boots": "armour.boots", "鞋子": "armour.boots", "鞋": "armour.boots",
+    "quivers": "armour.quiver", "箭袋": "armour.quiver",
+    "shields": "armour.shield", "盾": "armour.shield", "盾牌": "armour.shield",
+    "foci": "armour.focus", "法器": "armour.focus",
+    "bucklers": "armour.buckler", "轻盾": "armour.buckler",
+    # 首饰 (Accessories)
+    "amulets": "accessory.amulet", "项链": "accessory.amulet", "护身符": "accessory.amulet",
+    "rings": "accessory.ring", "戒指": "accessory.ring",
+    "belts": "accessory.belt", "腰带": "accessory.belt",
+    # 珠宝 / 药剂 / 终局 (Jewel / Flask / Map)
+    "jewels": "jewel", "珠宝": "jewel",
+    "life flasks": "flask.life", "生命药剂": "flask.life",
+    "mana flasks": "flask.mana", "魔力药剂": "flask.mana",
+    "charms": "flask.charm", "咒符": "flask.charm", "护符": "flask.charm",
+    "waystones": "map.waystone", "引路石": "map.waystone",
+    "tablet": "map.tablet", "tablets": "map.tablet", "石板": "map.tablet", "先驱石板": "map.tablet",
+    "relics": "sanctum.relic", "遗物": "sanctum.relic",
+    "omens": "currency.omen", "预兆": "currency.omen",
+}
+
+_ATTACK_WEAPON_CATS = {
+    "weapon.bow", "weapon.crossbow", "weapon.warstaff", "weapon.onemace", "weapon.twomace",
+    "weapon.onesword", "weapon.twosword", "weapon.oneaxe", "weapon.twoaxe",
+    "weapon.spear", "weapon.flail", "weapon.claw", "weapon.dagger",
+}
+
+_TRADE_CUR_SHORT = {
+    "divine": "D",
+    "exalted": "E",
+    "chaos": "C",
+    "alch": "点金",
+    "regal": "富豪",
+    "vaal": "瓦尔",
+    "annul": "剥离",
+    "mirror": "魔镜",
+    "chance": "机会",
+    "transmute": "蜕变",
+    "aug": "增幅",
+    "scroll": "鉴定",
+}
+
+
+def _infer_trade2_category(item_class: str, base_type: str = "") -> str:
+    ic = (item_class or "").strip().lower()
+    if ic in ITEM_CLASS_TO_TRADE2_CATEGORY:
+        return ITEM_CLASS_TO_TRADE2_CATEGORY[ic]
+    for k, v in ITEM_CLASS_TO_TRADE2_CATEGORY.items():
+        if k in ic:
+            return v
+    bt = (base_type or "").strip().lower()
+    if any(w in bt for w in ("crossbow", "战弩", "重弩", "连弩")):
+        return "weapon.crossbow"
+    if any(w in bt for w in ("bow", "长弓", "双弦弓", "短弓", "复合弓")):
+        return "weapon.bow"
+    if any(w in bt for w in ("amulet", "护身符", "项链")):
+        return "accessory.amulet"
+    if any(w in bt for w in ("ring", "戒指", "指环")):
+        return "accessory.ring"
+    if any(w in bt for w in ("belt", "腰带")):
+        return "accessory.belt"
+    if any(w in bt for w in ("boots", "靴", "鞋")):
+        return "armour.boots"
+    if any(w in bt for w in ("gloves", "手套", "护手")):
+        return "armour.gloves"
+    if any(w in bt for w in ("helmet", "头盔", "兜帽", "面具", "王冠")):
+        return "armour.helmet"
+    if any(w in bt for w in ("quiver", "箭袋")):
+        return "armour.quiver"
+    if any(w in bt for w in ("waystone", "引路石")):
+        return "map.waystone"
+    return ""
+
+
+def _extract_local_stats(meta_lines: list[str]) -> dict[str, Any]:
+    """零延迟从剪贴板基础属性行直接计算本地武器 pDPS/eDPS/总DPS 与护甲三维。"""
+    rng_re = re.compile(r"(\d+(?:\.\d+)?)\s*[-–—~]\s*(\d+(?:\.\d+)?)")
+    phys_avg = ele_avg = chaos_avg = 0.0
+    aps = crit = reload_time = 0.0
+    armour = evasion = energy_shield = block = spirit = 0.0
+    for raw_ln in meta_lines or []:
+        ln = _strip_roll_ranges(raw_ln)
+        if not ln:
+            continue
+        nums = [float(x) for x in _NUM_RE.findall(ln)]
+        if re.match(r"^(?:物理伤害|物理傷害|Physical Damage)\s*[:：]", ln, re.I):
+            for rm in rng_re.finditer(ln):
+                phys_avg += (float(rm.group(1)) + float(rm.group(2))) / 2.0
+        elif re.match(r"^(?:元素伤害|元素傷害|火焰伤害|火焰傷害|冰霜伤害|冰冷伤害|闪电伤害|閃電傷害|Elemental Damage|Fire Damage|Cold Damage|Lightning Damage)\s*[:：]", ln, re.I):
+            for rm in rng_re.finditer(ln):
+                ele_avg += (float(rm.group(1)) + float(rm.group(2))) / 2.0
+        elif re.match(r"^(?:混沌伤害|混沌傷害|Chaos Damage)\s*[:：]", ln, re.I):
+            for rm in rng_re.finditer(ln):
+                chaos_avg += (float(rm.group(1)) + float(rm.group(2))) / 2.0
+        elif re.match(r"^(?:每秒攻击次数|每秒攻擊次數|攻击速度|Attacks per Second)\s*[:：]", ln, re.I) and nums:
+            aps = max(aps, nums[0])
+        elif re.match(r"^(?:暴击率|暴擊率|基础暴击率|Critical Hit Chance)\s*[:：]", ln, re.I) and nums:
+            crit = max(crit, nums[0])
+        elif re.match(r"^(?:装填时间|裝填時間|Reload Time)\s*[:：]", ln, re.I) and nums:
+            reload_time = max(reload_time, nums[0])
+        elif re.match(r"^(?:护甲|護甲|Armour)\s*[:：]", ln, re.I) and nums:
+            armour = max(armour, nums[0])
+        elif re.match(r"^(?:闪避值?|閃避值?|Evasion Rating|Evasion)\s*[:：]", ln, re.I) and nums:
+            evasion = max(evasion, nums[0])
+        elif re.match(r"^(?:能量护盾|能量護盾|Energy Shield)\s*[:：]", ln, re.I) and nums:
+            energy_shield = max(energy_shield, nums[0])
+        elif re.match(r"^(?:格挡几率|格擋機率|Block chance)\s*[:：]", ln, re.I) and nums:
+            block = max(block, nums[0])
+        elif re.match(r"^(?:精魂|Spirit)\s*[:：]", ln, re.I) and nums:
+            spirit = max(spirit, nums[0])
+
+    eff_aps = aps if aps > 0 else (round(1.0 / max(0.35, reload_time), 2) if reload_time > 0 else 0.0)
+    pdps = round(phys_avg * eff_aps, 1) if (phys_avg > 0 and eff_aps > 0) else 0.0
+    edps = round(ele_avg * eff_aps, 1) if (ele_avg > 0 and eff_aps > 0) else 0.0
+    cdps = round(chaos_avg * eff_aps, 1) if (chaos_avg > 0 and eff_aps > 0) else 0.0
+    total_dps = round(pdps + edps + cdps, 1)
+    return {
+        "pdps": pdps,
+        "edps": edps,
+        "cdps": cdps,
+        "total_dps": total_dps,
+        "aps": round(aps, 2),
+        "reload_time": round(reload_time, 2),
+        "crit": round(crit, 2),
+        "armour": int(round(armour)),
+        "evasion": int(round(evasion)),
+        "energy_shield": int(round(energy_shield)),
+        "block": round(block, 1),
+        "spirit": int(round(spirit)),
+    }
 
 # 官盘 Trade2 Stat 索引缓存（7,184 条中英文真实 Stat ID，支持稀有装备勾选词缀精准查价）
 _STAT_INDEX_LOADED = False
@@ -293,7 +449,7 @@ CN_SYNC_CORE_ITEMS: list[tuple[str, str, str]] = [
     ("崇高石", "Exalted Orb", "通货"),
     ("混沌石", "Chaos Orb", "通货"),
     ("剥离石", "Orb of Annulment", "通货"),
-    ("破裂宝珠", "Fracturing Orb", "通货"),
+    ("破溃宝珠", "Fracturing Orb", "通货"),
     ("瓦尔宝珠", "Vaal Orb", "通货"),
     ("机会石", "Orb of Chance", "通货"),
     ("点金石", "Orb of Alchemy", "通货"),
@@ -502,12 +658,14 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 continue
             zh_line = translate_mod_quick(clean_ln)
             st_match = match_mod_to_trade2_stat(clean_ln, zh_line, kind=tag)
+            rv = st_match["roll_val"]
+            rv_str = str(int(rv)) if (rv is not None and float(rv).is_integer()) else (str(rv) if rv is not None else "")
             disp_zh = (
-                st_match["stat_cn"].replace("#", str(st_match["roll_val"]))
+                st_match["stat_cn"].replace("#", rv_str)
                 if (
                     not is_cn
                     and st_match["stat_cn"]
-                    and st_match["roll_val"] is not None
+                    and rv is not None
                     and "#" in st_match["stat_cn"]
                     and st_match["stat_cn"].count("#") == 1
                 )
@@ -530,11 +688,43 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
             else:
                 explicits.append(entry)
 
+    local_stats = _extract_local_stats(meta_lines)
+    trade2_category = _infer_trade2_category(item_class, base_type)
+
+    # 为稀有装备智能预选最核心的 2 条可查价词缀（用于首次 Ctrl+D 秒出真实同款价格，勾选框与之 1:1 同步）
+    is_attack_wep = trade2_category in _ATTACK_WEAPON_CATS
+    auto_dps_min = round(local_stats["total_dps"] * 0.85, 1) if (rarity_zh == "稀有" and is_attack_wep and local_stats["total_dps"] >= 60) else None
+    all_mods_for_pick: list[tuple[int, dict[str, Any]]] = []
+    for m in explicits:
+        if not m.get("stat_id"):
+            continue
+        blob = f"{m.get('raw', '')} {m.get('zh', '')}".lower()
+        # 攻击武器已启用总秒伤 DPS 筛选时，跳过纯本地点伤/物理%以免与 DPS 重复叠加导致 0 挂单
+        if auto_dps_min and any(k in blob for k in ("附加", "adds ", "物理伤害提高", "increased physical damage", "命中值", "accuracy")):
+            continue
+        score = 10
+        if m.get("default_checked"):
+            score += 50
+        if m.get("kind") == "fractured":
+            score += 20
+        t_num = m.get("tier")
+        if isinstance(t_num, int) and t_num > 0:
+            score += max(0, (10 - t_num) * 4)
+        if any(k in blob for k in ("技能等级", "level of all", "精魂", "spirit", "移动速度", "movement speed", "额外发射", "additional arrow")):
+            score += 35
+        all_mods_for_pick.append((score, m))
+    all_mods_for_pick.sort(key=lambda x: x[0], reverse=True)
+    max_auto = 1 if auto_dps_min else 2
+    picked_ids = {id(m) for _, m in all_mods_for_pick[:max_auto]}
+    for m in implicits + explicits:
+        m["auto_checked"] = id(m) in picked_ids
+
     return {
         "ok": True,
         "raw_text": text,
         "is_cn": is_cn,
         "item_class": item_class,
+        "trade2_category": trade2_category,
         "rarity": rarity_zh,
         "rarity_raw": rarity_raw,
         "name": name,
@@ -544,6 +734,8 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         "stack_size": stack_size,
         "stack_max": stack_max,
         "corrupted": corrupted,
+        "local_stats": local_stats,
+        "auto_dps_min": auto_dps_min,
         "meta_lines": meta_lines[:10],
         "implicits": implicits,
         "explicits": explicits,
@@ -583,6 +775,7 @@ class TradeClient:
         self.last_market_fetch: float = 0.0
         self._pob_cache_code: str = ""
         self._pob_cache_profile: dict[str, Any] = {}
+        self._trade_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._load_disk_cache()
 
     def _load_disk_cache(self) -> None:
@@ -608,7 +801,8 @@ class TradeClient:
                 self.last_market_fetch = now
                 MARKET_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
                 MARKET_CACHE_PATH.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-                if data.get("league") and not self.cfg.get("global_league"):
+                cur_lg = (self.cfg.get("global_league") or "").strip()
+                if data.get("league") and cur_lg in ("", "Standard"):
                     self.cfg.update({"global_league": data["league"]})
         except Exception as exc:
             return {**self.get_market_summary(), "sync_error": str(exc)[:180]}
@@ -620,8 +814,8 @@ class TradeClient:
         cn_live = snap.get("cn_live") or {}
         return {
             "ok": bool(snap.get("items")),
-            "league": snap.get("league") or self.cfg.get("global_league") or "Standard",
-            "league_cn": snap.get("league_cn") or "标准永恒",
+            "league": snap.get("league") or self.cfg.get("global_league") or "Conquerors of Wraeclast",
+            "league_cn": snap.get("league_cn") or "瓦尔克拉斯征服者",
             "available_leagues": snap.get("available_leagues") or [],
             "available_leagues_cn": snap.get("available_leagues_cn") or {},
             "updated_at": snap.get("updated_at") or "离线缓存",
@@ -652,7 +846,6 @@ class TradeClient:
             cn = str(it.get("name_cn") or "").strip().lower()
             if en in targets or cn in targets:
                 return it
-        # 宽松包含匹配（仅针对长度 >= 4 且非通用词汇）
         for it in items:
             en = str(it.get("name_en") or "").strip().lower()
             cn = str(it.get("name_cn") or "").strip().lower()
@@ -661,27 +854,40 @@ class TradeClient:
                     return it
         return None
 
+    def _resolve_effective_realm(self, parsed: dict[str, Any]) -> tuple[str, str]:
+        """根据装备剪贴板语言智能防呆选服：避免把腾讯国服中文装备发给 pathofexile.com 触发 HTTP 400。"""
+        cfg_realm = self.cfg.get("realm") or "global"
+        is_cn_txt = bool(parsed.get("is_cn"))
+        if is_cn_txt and cfg_realm != "cn":
+            return "cn", "检测到国服中文装备，已自动切换至腾讯国服集市查询"
+        if (not is_cn_txt) and cfg_realm == "cn":
+            return "global", "检测到国际服英文装备，已自动切换至国际服集市查询"
+        return cfg_realm, ""
+
     def query_official_trade2(
         self,
         parsed: dict[str, Any],
         realm: str,
         custom_filters: list[dict[str, Any]] | None = None,
+        dps_min: float | None = None,
     ) -> dict[str, Any]:
-        """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com），支持稀有装备词缀精准筛选。"""
+        """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com），支持稀有装备词缀/DPS/类别精准筛选。"""
         is_cn = realm == "cn"
         host = "https://poe.game.qq.com" if is_cn else "https://www.pathofexile.com"
+        cfg_gl = (self.cfg.get("global_league") or "").strip()
+        live_gl = (self.market_snap.get("league") or "").strip()
         league = (
-            self.cfg.get("cn_league") or "瓦尔克拉斯征服者"
+            (self.cfg.get("cn_league") or "瓦尔克拉斯征服者").strip()
             if is_cn
-            else (self.cfg.get("global_league") or self.market_snap.get("league") or "Standard")
+            else ((live_gl if cfg_gl in ("", "Standard") and live_gl else cfg_gl) or "Conquerors of Wraeclast")
         )
         cookie_val = (self.cfg.get("cn_poesessid") if is_cn else self.cfg.get("global_poesessid") or "").strip()
 
-        # 构造精准 Trade2 查询条件
         rarity = parsed.get("rarity") or ""
         name = (parsed.get("name") or "").strip()
         base_type = (parsed.get("base_type") or "").strip()
         ilvl = int(parsed.get("ilvl") or 0)
+        cat_opt = str(parsed.get("trade2_category") or _infer_trade2_category(parsed.get("item_class") or "", base_type)).strip()
 
         stat_filters: list[dict[str, Any]] = []
         for f in (custom_filters or []):
@@ -700,26 +906,50 @@ class TradeClient:
             "status": {"option": "available"},
             "stats": [{"type": "and", "filters": stat_filters}],
         }
+        filters_obj: dict[str, Any] = {}
+        type_f: dict[str, Any] = {}
+        equip_f: dict[str, Any] = {}
+
         if rarity == "传奇" and name and base_type and name != base_type:
             query_obj["name"] = name
             query_obj["type"] = base_type
         elif rarity in ("通货", "宝石", "传奇"):
             query_obj["type"] = base_type or name
         else:
-            # 稀有装备：勾选了精确词缀时不锁死底材名，以免漏掉同部位高价同款；未勾选词缀时按底材+物等查
-            if base_type and not stat_filters:
-                query_obj["type"] = base_type
-            elif base_type and len(stat_filters) <= 2:
-                query_obj["type"] = base_type
-            if ilvl >= 70 and not stat_filters:
-                query_obj["filters"] = {
-                    "misc_filters": {
-                        "filters": {"ilvl": {"min": max(1, ilvl - 2)}}
-                    }
-                }
+            # 稀有/魔法/普通装备：有词缀或 DPS 筛选时按官方 Trade2 category 查同部位真实同款，不锁死冷门底材名！
+            has_smart_filter = bool(stat_filters or (dps_min and dps_min > 0))
+            if has_smart_filter:
+                if cat_opt:
+                    type_f["category"] = {"option": cat_opt}
+                elif base_type:
+                    query_obj["type"] = base_type
+                if dps_min and dps_min > 0:
+                    equip_f["dps"] = {"min": round(float(dps_min), 1)}
+            else:
+                # 仅查底材（无词缀/白底/魔法底材）：按底材 + 正确位置的 type_filters.ilvl 查
+                if base_type:
+                    query_obj["type"] = base_type
+                if ilvl >= 70:
+                    type_f["ilvl"] = {"min": max(1, ilvl - 2)}
 
-        q_encoded = urllib.parse.quote(json.dumps({"query": query_obj, "sort": {"price": "asc"}}, ensure_ascii=False, separators=(",", ":")))
+        if type_f:
+            filters_obj["type_filters"] = {"filters": type_f}
+        if equip_f:
+            filters_obj["equipment_filters"] = {"filters": equip_f}
+        if filters_obj:
+            query_obj["filters"] = filters_obj
+
+        payload_body = {"query": query_obj, "sort": {"price": "asc"}}
+        q_json = json.dumps(payload_body, ensure_ascii=False, separators=(",", ":"))
+        q_encoded = urllib.parse.quote(q_json)
         portal_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}?q={q_encoded}"
+
+        # 20 秒同查询结果缓存：防止重复按 Ctrl+D 触发官方 429 频控，同时毫秒级响应
+        cache_key = f"{realm}|{league}|{q_json}"
+        now_ts = time.time()
+        cached = self._trade_cache.get(cache_key)
+        if cached and (now_ts - cached[0]) < 20.0:
+            return dict(cached[1])
 
         if is_cn and not cookie_val:
             return {
@@ -728,7 +958,9 @@ class TradeClient:
                 "portal_url": portal_url,
                 "league": league,
                 "applied_mods_count": len(stat_filters),
-                "message": "腾讯国服官方集市需要本机 POESESSID 才能直拉精确挂单（仅存本机，在「设置」页 30 秒填入即可）。点下方「在官方集市查看」已自动带入你勾选的词缀条件！",
+                "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
+                "category": cat_opt,
+                "message": "腾讯国服官方集市需要本机 POESESSID 才能直拉精确挂单（仅存本机，在「设置」页 30 秒填入即可）。点「官盘集市 ↗」已自动带入同部位词缀条件！",
                 "listings": [],
             }
 
@@ -741,7 +973,7 @@ class TradeClient:
             search_res = _http_json(
                 search_url,
                 method="POST",
-                body={"query": query_obj, "sort": {"price": "asc"}},
+                body=payload_body,
                 headers=hdrs,
                 timeout=10.0,
             )
@@ -750,20 +982,25 @@ class TradeClient:
             total = int(search_res.get("total") or 0)
             result_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}/{qid}" if qid else portal_url
             if not ids:
-                return {
+                empty_res = {
                     "queried": True,
                     "total": total,
                     "league": league,
                     "portal_url": result_url,
+                    "applied_mods_count": len(stat_filters),
+                    "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
+                    "category": cat_opt,
                     "listings": [],
-                    "message": "官方集市当前在线挂单数为 0（可点击下方按钮放宽条件搜索）",
+                    "message": "当前勾选条件在售挂单数为 0（可取消勾选 1 条词缀或调低下限后再查同款）",
                 }
+                self._trade_cache[cache_key] = (now_ts, empty_res)
+                return empty_res
             fetch_url = f"{host}/api/trade2/fetch/{','.join(ids)}?query={urllib.parse.quote(qid)}&realm=poe2"
             fetch_res = _http_json(fetch_url, method="GET", headers=hdrs, timeout=10.0)
             listings: list[dict[str, Any]] = []
             norm_ex_prices: list[float] = []
             rates = (self.market_snap.get("rates") or {})
-            d2e = float(rates.get("divine_to_exalted") or self.cfg.get("cn_de_rate") or 150)
+            d2e = float(self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180) if is_cn else float(rates.get("divine_to_exalted") or 150)
             d2c = float(rates.get("divine_to_chaos") or 60)
 
             for entry in (fetch_res.get("result") or []):
@@ -780,10 +1017,15 @@ class TradeClient:
                     ex_eq = amt * d2e
                 elif "chaos" in cur and d2c > 0:
                     ex_eq = amt * (d2e / d2c)
+                elif "alch" in cur or "regal" in cur or "vaal" in cur:
+                    ex_eq = amt * 0.5
                 norm_ex_prices.append(ex_eq)
+                cur_short = _TRADE_CUR_SHORT.get(cur, cur.upper()[:6])
+                amt_disp = int(amt) if float(amt).is_integer() else round(amt, 2)
                 listings.append({
-                    "amount": amt,
+                    "amount": amt_disp,
                     "currency": cur,
+                    "currency_short": cur_short,
                     "exalted_eq": round(ex_eq, 1),
                     "account": acct,
                     "indexed": indexed[:16].replace("T", " "),
@@ -797,26 +1039,32 @@ class TradeClient:
                     "min_div": round(min(norm_ex_prices) / max(1.0, d2e), 2),
                     "median_div": round(statistics.median(norm_ex_prices) / max(1.0, d2e), 2),
                 }
-            return {
+            ok_res = {
                 "queried": True,
                 "total": total,
                 "league": league,
                 "portal_url": result_url,
                 "applied_mods_count": len(stat_filters),
+                "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
+                "category": cat_opt,
                 "summary": summary,
                 "listings": listings[:8],
             }
+            self._trade_cache[cache_key] = (now_ts, ok_res)
+            return ok_res
         except urllib.error.HTTPError as he:
             code = he.code
             if code in (401, 403):
                 hint = "POESESSID 已失效或触发风控，请重新从浏览器复制登录后的 POESESSID"
             elif code == 429:
-                hint = "官方集市查询频率受限（429），请等待 5 秒后重试"
+                ra = he.headers.get("Retry-After") if he.headers else ""
+                wait_s = f" {ra} 秒" if (ra and str(ra).isdigit()) else "片刻"
+                hint = f"官方集市查询过于频繁（429 限流），请等待{wait_s}后再查"
             else:
                 hint = f"官方集市接口返回 HTTP {code}（请检查赛区名「{league}」是否正确）"
-            return {"queried": False, "portal_url": portal_url, "league": league, "error": hint, "listings": []}
+            return {"queried": False, "portal_url": portal_url, "league": league, "applied_mods_count": len(stat_filters), "error": hint, "listings": []}
         except Exception as exc:
-            return {"queried": False, "portal_url": portal_url, "league": league, "error": f"直连集市超时或受限：{str(exc)[:120]}", "listings": []}
+            return {"queried": False, "portal_url": portal_url, "league": league, "applied_mods_count": len(stat_filters), "error": f"直连集市超时或受限：{str(exc)[:120]}", "listings": []}
 
     def _ensure_pob_profile(self) -> dict[str, Any]:
         code = (self.cfg.get("pob_code") or "").strip()
@@ -837,13 +1085,14 @@ class TradeClient:
             pass
         return {}
 
-    def compare_with_poe2lab(self, raw_text: str) -> dict[str, Any]:
+    def compare_with_poe2lab(self, raw_text: str, effective_realm: str = "") -> dict[str, Any]:
         """调用 poe2lab.cc/api/pob/compare_item 获取 1.0 词缀解析、换装 DPS/EHP 差值与精准搜装链接。"""
         base = (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
         prof = self._ensure_pob_profile()
+        r_use = effective_realm or self.cfg.get("realm") or "global"
         payload: dict[str, Any] = {
             "raw_item_text": raw_text,
-            "realm": "cn" if self.cfg.get("realm") == "cn" else "intl",
+            "realm": "cn" if r_use == "cn" else "intl",
             "class_name": prof.get("class_name") or self.cfg.get("pob_class") or "游侠",
             "ascendancy_name": prof.get("ascendancy_name") or "",
             "selected_skill": self.cfg.get("pob_skill") or "闪电箭",
@@ -860,12 +1109,12 @@ class TradeClient:
             return {"ok": False, "error": str(exc)[:140]}
 
     def price_check_item(self, raw_text: str, *, fetch_live_trade: bool = True) -> dict[str, Any]:
-        """全链路装备估价 + 词缀 T 级 + 换装评估 + 双区服市集查询。"""
+        """全链路装备估价 + 智能词缀/DPS 查同款 + 1.0 换装评估 + 双区服并发查询。"""
         parsed = parse_item_clipboard(raw_text)
         if not parsed.get("ok"):
             return parsed
 
-        realm = self.cfg.get("realm") or "global"
+        realm, realm_notice = self._resolve_effective_realm(parsed)
         if not self.market_snap.get("items"):
             self.sync_market(force=False)
 
@@ -914,41 +1163,69 @@ class TradeClient:
                 "volume_div": float(mkt_hit.get("volume_div") or 0),
             }
 
-        # 2) 对非纯堆叠通货，并发/快速获取 1.0 换装对比 + 词缀 T 级补全
-        compare_res: dict[str, Any] = {}
-        if parsed.get("rarity") != "通货":
-            compare_res = self.compare_with_poe2lab(raw_text)
-            # 若游戏未开启高级说明（普通 Ctrl+C 不含等阶），自动用云端估算的 T 级补全到每条词缀
-            srv_mods = (compare_res.get("item") or {}).get("mods_detail") or compare_res.get("mod_tiers") or []
-            if isinstance(srv_mods, list) and srv_mods:
-                for idx_m, m in enumerate(parsed.get("explicits") or []):
-                    if m.get("tier") is None and idx_m < len(srv_mods) and isinstance(srv_mods[idx_m], dict):
-                        st = srv_mods[idx_m].get("tier")
-                        if isinstance(st, int) and st > 0:
-                            m["tier"] = st
-                            if not m.get("affix") and srv_mods[idx_m].get("affix"):
-                                m["affix"] = "前" if "prefix" in str(srv_mods[idx_m]["affix"]).lower() or "前" in str(srv_mods[idx_m]["affix"]) else ("后" if "suffix" in str(srv_mods[idx_m]["affix"]).lower() or "后" in str(srv_mods[idx_m]["affix"]) else "")
-                            m["tier_badge"] = _build_tier_badge(m.get("kind") or "explicit", m.get("affix") or "", st)
+        # 构造稀有装备首次智能筛选条件（不再拿空条件去搜 1E 白底！）
+        auto_filters: list[dict[str, Any]] = []
+        auto_dps_min: float | None = None
+        if parsed.get("rarity") == "稀有":
+            auto_dps_min = parsed.get("auto_dps_min")
+            for m in (parsed.get("explicits") or []):
+                if m.get("auto_checked") and m.get("stat_id"):
+                    item_f: dict[str, Any] = {"stat_id": m["stat_id"]}
+                    if m.get("min_val") is not None:
+                        item_f["min"] = m["min_val"]
+                    auto_filters.append(item_f)
 
-        # 3) 官方 Trade2 实时在售挂单查询
+        # 2) 并发执行：云端 1.0 换装算伤/T阶鉴定 + 官方 Trade2 实盘挂单查询（耗时减半！）
+        compare_res: dict[str, Any] = {}
         trade_res: dict[str, Any] = {}
-        if fetch_live_trade:
-            # 若通货已在国际服命中实时行情，不浪费 Trade2 频控，只提供直达链接；国服或暗金/稀有可直查
+
+        def _do_compare() -> dict[str, Any]:
+            if parsed.get("rarity") == "通货":
+                return {}
+            return self.compare_with_poe2lab(raw_text, effective_realm=realm)
+
+        def _do_trade() -> dict[str, Any]:
+            if not fetch_live_trade:
+                return {}
             if realm == "global" and market_quote and parsed.get("rarity") == "通货":
-                lg = self.cfg.get("global_league") or self.market_snap.get("league") or "Standard"
-                trade_res = {
+                lg = self.market_snap.get("league") or self.cfg.get("global_league") or "Conquerors of Wraeclast"
+                return {
                     "queried": False,
                     "portal_url": f"https://www.pathofexile.com/trade2/search/poe2/{urllib.parse.quote(lg)}",
                     "league": lg,
                     "message": "已直接命中每 30 分钟自动同步的国际服实时批量行情（无需消耗官方集市频控）。",
                     "listings": [],
                 }
-            else:
-                trade_res = self.query_official_trade2(parsed, realm)
+            return self.query_official_trade2(
+                parsed,
+                realm,
+                custom_filters=auto_filters if parsed.get("rarity") == "稀有" else None,
+                dps_min=auto_dps_min,
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            fut_cmp = pool.submit(_do_compare)
+            fut_tr = pool.submit(_do_trade)
+            compare_res = fut_cmp.result()
+            trade_res = fut_tr.result()
+
+        # 若游戏未开启高级说明（普通 Ctrl+C 不含等阶），从云端 parsed_item.classified_mods 精准补全前后缀与 T 级
+        srv_mods = (compare_res.get("parsed_item") or {}).get("classified_mods") or []
+        if isinstance(srv_mods, list) and srv_mods:
+            for idx_m, m in enumerate(parsed.get("explicits") or []):
+                if m.get("tier") is None and idx_m < len(srv_mods) and isinstance(srv_mods[idx_m], dict):
+                    st = srv_mods[idx_m].get("tier")
+                    af_raw = str(srv_mods[idx_m].get("affix_type") or "")
+                    if not m.get("affix") and af_raw:
+                        m["affix"] = "前" if ("前" in af_raw or "prefix" in af_raw.lower()) else ("后" if ("后" in af_raw or "suffix" in af_raw.lower()) else "")
+                    if isinstance(st, int) and st > 0:
+                        m["tier"] = st
+                    m["tier_badge"] = _build_tier_badge(m.get("kind") or "explicit", m.get("affix") or "", m.get("tier"))
 
         return {
             "ok": True,
             "realm": realm,
+            "realm_notice": realm_notice,
             "parsed": parsed,
             "market_quote": market_quote,
             "compare": compare_res,
@@ -956,13 +1233,24 @@ class TradeClient:
             "checked_at": time.strftime("%H:%M:%S"),
         }
 
-    def price_check_filtered_mods(self, parsed: dict[str, Any], selected_filters: list[dict[str, Any]]) -> dict[str, Any]:
-        """按用户在 Ctrl+D 面板中勾选的词缀与自定义下限值，直查国际服/国服官方 Trade2 同款实盘挂单。"""
-        realm = self.cfg.get("realm") or "global"
-        trade_res = self.query_official_trade2(parsed or {}, realm, custom_filters=selected_filters or [])
+    def price_check_filtered_mods(
+        self,
+        parsed: dict[str, Any],
+        selected_filters: list[dict[str, Any]],
+        dps_min: float | None = None,
+    ) -> dict[str, Any]:
+        """按用户在查价浮窗中勾选的词缀与自定义下限值，直查国际服/国服官方 Trade2 同款实盘挂单。"""
+        realm, realm_notice = self._resolve_effective_realm(parsed or {})
+        trade_res = self.query_official_trade2(
+            parsed or {},
+            realm,
+            custom_filters=selected_filters or [],
+            dps_min=dps_min,
+        )
         return {
             "ok": True,
             "realm": realm,
+            "realm_notice": realm_notice,
             "trade": trade_res,
             "checked_at": time.strftime("%H:%M:%S"),
         }
@@ -983,18 +1271,17 @@ class TradeClient:
             "Origin": host,
             "Referer": f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}",
         }
-        # 先探查神圣石对崇高石的基准汇率（直接查神圣石挂单中位价）
         collected: list[dict[str, Any]] = []
         d2e = float(self.cfg.get("cn_de_rate") or 180)
 
         for idx, (cn_name, en_name, cat_zh) in enumerate(CN_SYNC_CORE_ITEMS):
             if idx > 0:
-                time.sleep(1.3)  # 严格限速保护账号不触发 429
+                time.sleep(1.5)
             try:
                 sres = _http_json(
                     f"{host}/api/trade2/search/poe2/{urllib.parse.quote(league)}",
                     method="POST",
-                    body={"query": {"status": {"option": "online"}, "type": cn_name}, "sort": {"price": "asc"}},
+                    body={"query": {"status": {"option": "available"}, "type": cn_name}, "sort": {"price": "asc"}},
                     headers=hdrs,
                     timeout=10.0,
                 )

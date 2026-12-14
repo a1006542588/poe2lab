@@ -348,7 +348,19 @@
     const mq = res.market_quote;
     const cmp = res.compare || {};
     const tr = res.trade || {};
+    const ls = p.local_stats || cmp.local_stats || {};
     const rCls = rarityClass(p.rarity);
+
+    const fmtTradePrice = (divV, exV, sampleListing) => {
+      const d = Number(divV || 0);
+      const e = Number(exV || 0);
+      if (d >= 0.1) return `${d.toFixed(2)} D <span class="dim" style="font-size:12px">(${e.toFixed(e >= 10 ? 0 : 1)}E)</span>`;
+      if (e >= 1) return `${e.toFixed(e >= 10 ? 0 : 1)} E${d >= 0.01 ? ` <span class="dim" style="font-size:12px">(${d.toFixed(2)}D)</span>` : ""}`;
+      if (sampleListing && sampleListing.amount) {
+        return `${esc(sampleListing.amount)} ${esc(sampleListing.currency_short || sampleListing.currency)} <span class="dim" style="font-size:12px">(${e.toFixed(1)}E)</span>`;
+      }
+      return `${e.toFixed(1)} E`;
+    };
 
     let priceBlock = "";
     if (mq) {
@@ -375,16 +387,17 @@
           <span class="pill pill-gold">${esc(mq.source_tag)}</span>
           <span class="muted">${esc(mq.name_cn)} (${esc(mq.name_en)})</span>
         </div>`;
-    } else if (tr.summary && tr.summary.median_ex) {
+    } else if (tr.summary && tr.summary.median_ex !== undefined) {
+      const tList = tr.listings || [];
       priceBlock = `
         <div class="price-hero-grid">
           <div class="price-cell">
             <div class="price-cell-label">官方集市最低挂单</div>
-            <div class="price-cell-val mono">${tr.summary.min_div} D <span class="dim" style="font-size:12px">(${tr.summary.min_ex}E)</span></div>
+            <div class="price-cell-val mono">${fmtTradePrice(tr.summary.min_div, tr.summary.min_ex, tList[0])}</div>
           </div>
           <div class="price-cell">
             <div class="price-cell-label">前 10 在售中位价</div>
-            <div class="price-cell-val mono" style="color:var(--cyan-bright)">${tr.summary.median_div} D <span class="dim" style="font-size:12px">(${tr.summary.median_ex}E)</span></div>
+            <div class="price-cell-val mono" style="color:var(--cyan-bright)">${fmtTradePrice(tr.summary.median_div, tr.summary.median_ex, tList[Math.floor(tList.length / 2)])}</div>
           </div>
           <div class="price-cell">
             <div class="price-cell-label">当前在线挂单数</div>
@@ -393,39 +406,49 @@
         </div>`;
     }
 
-    // PoB2 换装对比结果块
+    // PoB2 换装对比结果块（修正读取 cmp.deltas / cmp.slot_label / cmp.has_pob_baseline）
     let cmpBlock = "";
     if (cmp && cmp.ok) {
-      const d = cmp.delta || {};
-      const dpsPct = Number(cmp.dps_delta_pct ?? d.dps_pct ?? 0);
-      const ehpPct = Number(cmp.ehp_delta_pct ?? d.ehp_pct ?? 0);
-      const lifeDiff = Number(d.life_diff ?? 0);
-      const esDiff = Number(d.es_diff ?? 0);
-      const resSum = Number(d.fire_res_diff ?? 0) + Number(d.cold_res_diff ?? 0) + Number(d.lightning_res_diff ?? 0);
-      const score = cmp.verdict || cmp.summary || cmp.tier_summary || "";
-      const slotLbl = cmp.slot || cmp.item?.slot || "";
-      cmpBlock = `
-        <div style="padding:9px 12px;border-bottom:1px solid var(--border-subtle);background:rgba(92,199,191,.06)">
-          <div class="row-between" style="margin-bottom:5px">
-            <strong style="font-size:12px;color:var(--cyan-bright)">1.0 换装提升评估${slotLbl ? ` · ${esc(slotLbl)}` : ""}</strong>
-            <span class="mono" style="font-size:12px">
-              DPS <strong style="color:${dpsPct >= 0 ? "var(--emerald)" : "var(--crimson-bright)"}">${dpsPct >= 0 ? "+" : ""}${dpsPct.toFixed(1)}%</strong>
-              &nbsp;·&nbsp;
-              EHP <strong style="color:${ehpPct >= 0 ? "var(--emerald)" : "var(--crimson-bright)"}">${ehpPct >= 0 ? "+" : ""}${ehpPct.toFixed(1)}%</strong>
-              ${lifeDiff ? ` · 生命 ${lifeDiff > 0 ? "+" : ""}${Math.round(lifeDiff)}` : ""}
-              ${esDiff ? ` · 护盾 ${esDiff > 0 ? "+" : ""}${Math.round(esDiff)}` : ""}
-              ${resSum ? ` · 元素抗 ${resSum > 0 ? "+" : ""}${Math.round(resSum)}%` : ""}
-            </span>
-          </div>
-          ${score ? `<div class="muted" style="font-size:12px">${esc(score)}</div>` : ""}
-        </div>`;
+      const d = cmp.deltas || cmp.delta || {};
+      const slotLbl = cmp.slot_label || cmp.slot || "";
+      if (cmp.has_pob_baseline) {
+        const dpsPct = Number(d.dps_pct ?? 0);
+        const ehpPct = Number(d.ehp_pct ?? 0);
+        const lifeDiff = Number(d.life ?? 0);
+        const esDiff = Number(d.energy_shield ?? 0);
+        const resSum = Number(d.fire_res ?? 0) + Number(d.cold_res ?? 0) + Number(d.light_res ?? 0);
+        cmpBlock = `
+          <div style="padding:9px 12px;border-bottom:1px solid var(--border-subtle);background:rgba(92,199,191,.06)">
+            <div class="row-between" style="margin-bottom:5px">
+              <strong style="font-size:12px;color:var(--cyan-bright)">1.0 换装提升评估${slotLbl ? ` · ${esc(slotLbl)}` : ""}</strong>
+              <span class="mono" style="font-size:12px">
+                DPS <strong style="color:${dpsPct >= 0 ? "var(--emerald)" : "var(--crimson-bright)"}">${dpsPct >= 0 ? "+" : ""}${dpsPct.toFixed(1)}%</strong>
+                &nbsp;·&nbsp;
+                EHP <strong style="color:${ehpPct >= 0 ? "var(--emerald)" : "var(--crimson-bright)"}">${ehpPct >= 0 ? "+" : ""}${ehpPct.toFixed(1)}%</strong>
+                ${lifeDiff ? ` · 生命 ${lifeDiff > 0 ? "+" : ""}${Math.round(lifeDiff)}` : ""}
+                ${esDiff ? ` · 护盾 ${esDiff > 0 ? "+" : ""}${Math.round(esDiff)}` : ""}
+                ${resSum ? ` · 元素抗 ${resSum > 0 ? "+" : ""}${Math.round(resSum)}%` : ""}
+              </span>
+            </div>
+            ${cmp.verdict ? `<div class="muted" style="font-size:12px">${esc(cmp.verdict)}</div>` : ""}
+          </div>`;
+      } else {
+        cmpBlock = `
+          <div style="padding:9px 12px;border-bottom:1px solid var(--border-subtle);background:rgba(92,199,191,.06)">
+            <div class="row-between" style="margin-bottom:4px">
+              <strong style="font-size:12px;color:var(--cyan-bright)">1.0 单件装备强度评估${slotLbl ? ` · ${esc(slotLbl)}` : ""}</strong>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.switchTab('settings')">绑定 PoB2 算精确 %DPS →</button>
+            </div>
+            <div class="muted" style="font-size:12px">${esc(cmp.verdict || "")}</div>
+          </div>`;
+      }
     }
 
     const allMods = [
       ...(p.implicits || []).map((m, i) => ({ ...m, _idx: i, _sec: "implicit" })),
       ...(p.explicits || []).map((m, i) => ({ ...m, _idx: i, _sec: "explicit" })),
     ];
-    const hasFilterable = allMods.some((m) => Boolean(m.stat_id));
+    const hasFilterable = allMods.some((m) => Boolean(m.stat_id)) || Boolean(ls.total_dps >= 40 && p.rarity === "稀有");
 
     const tierBadgeClass = (m) => {
       if (m._sec === "implicit" || m.kind === "implicit") return "mod-tier-badge tier-imp";
@@ -441,13 +464,14 @@
       const canFilter = Boolean(m.stat_id);
       const isImp = m._sec === "implicit";
       const cls = isImp ? "implicit" : (m.kind === "fractured" ? "fractured" : "");
+      const checked = typeof m.auto_checked === "boolean" ? m.auto_checked : Boolean(m.default_checked);
       const badgeText = m.tier_badge || (isImp ? "基底" : (m.tier ? `T${m.tier}` : ""));
       const tooltip = m.zh !== m.raw ? `原文: ${m.raw}` : "";
       return `
         <div class="mod-row ${cls}"${tooltip ? ` title="${esc(tooltip)}"` : ""}>
           <div class="mod-filter-row">
             ${canFilter
-              ? `<input type="checkbox" class="mod-filter-check" data-mod-idx="${globalIdx}" data-stat-id="${esc(m.stat_id)}" ${m.default_checked ? "checked" : ""} aria-label="勾选此词缀查同款" />`
+              ? `<input type="checkbox" class="mod-filter-check" data-mod-idx="${globalIdx}" data-stat-id="${esc(m.stat_id)}" ${checked ? "checked" : ""} aria-label="勾选此词缀查同款" />`
               : `<span style="width:14px;flex-shrink:0"></span>`}
             ${badgeText ? `<span class="${tierBadgeClass(m)} mono">${esc(badgeText)}</span>` : ""}
             <div class="mod-zh mod-compact-text">${esc(m.zh)}</div>
@@ -458,9 +482,23 @@
         </div>`;
     };
 
-    const modsHtml = allMods.map((m, idx) => renderModRow(m, idx)).join("");
+    let dpsFilterRow = "";
+    if (p.rarity === "稀有" && ls.total_dps >= 40) {
+      const dpsDef = p.auto_dps_min || Math.round(ls.total_dps * 0.85);
+      dpsFilterRow = `
+        <div class="mod-row" style="background:rgba(216,168,90,0.08);border-color:rgba(216,168,90,0.34)">
+          <div class="mod-filter-row">
+            <input type="checkbox" class="mod-filter-check-dps" id="main-dps-chk" ${p.auto_dps_min ? "checked" : ""} aria-label="勾选武器总秒伤筛同款" />
+            <span class="mod-tier-badge tier-hi mono">秒伤</span>
+            <div class="mod-zh mod-compact-text">武器总 DPS（物理 ${Math.round(ls.pdps || 0)} / 元素 ${Math.round(ls.edps || 0)}）</div>
+            <input type="number" step="any" class="mod-filter-min mono" id="main-dps-min" value="${esc(dpsDef)}" title="最低武器总 DPS" />
+          </div>
+        </div>`;
+    }
 
-    const portalUrl = tr.portal_url || (STATE.config.realm === "cn"
+    const modsHtml = dpsFilterRow + allMods.map((m, idx) => renderModRow(m, idx)).join("");
+
+    const portalUrl = tr.portal_url || ((res.realm || STATE.config.realm) === "cn"
       ? "https://poe.game.qq.com/trade2/search/poe2/"
       : "https://www.pathofexile.com/trade2/search/poe2/");
 
@@ -469,11 +507,13 @@
         <div class="item-plate-head">
           <div class="item-name">${esc(p.name || p.base_type || "未知物品")}</div>
           ${p.base_type && p.base_type !== p.name ? `<div class="item-base">${esc(p.base_type)}</div>` : ""}
-          <div class="row" style="justify-content:center;gap:6px;margin-top:6px">
+          <div class="row" style="justify-content:center;gap:6px;margin-top:6px;flex-wrap:wrap">
             <span class="pill">${esc(p.rarity || "稀有")}</span>
             ${p.ilvl ? `<span class="pill pill-gold mono">物等 iLvl ${p.ilvl}</span>` : ""}
+            ${ls.total_dps > 0 ? `<span class="pill pill-gold mono">总秒伤 ${ls.total_dps} DPS</span>` : ""}
             ${p.stack_size > 1 ? `<span class="pill pill-cyan mono">堆叠 ×${p.stack_size}</span>` : ""}
             ${p.corrupted ? `<span class="pill pill-crimson">已腐化</span>` : ""}
+            ${res.realm_notice ? `<span class="pill pill-cyan">${esc(res.realm_notice)}</span>` : ""}
           </div>
         </div>
         ${priceBlock}
@@ -521,7 +561,7 @@
             <tbody>
               ${list.map((l) => `
                 <tr>
-                  <td class="mono" style="color:var(--gold-bright);font-weight:700">${l.amount} ${esc(l.currency)}</td>
+                  <td class="mono" style="color:var(--gold-bright);font-weight:700">${esc(l.amount)} ${esc(l.currency_short || l.currency)}</td>
                   <td class="mono">${l.exalted_eq} E</td>
                   <td class="muted">${esc(l.account || "—")}</td>
                   <td class="dim mono">${esc(l.indexed || "")}</td>
@@ -546,8 +586,11 @@
     const res = STATE.lastPriceRes;
     if (!res || !res.parsed) return;
     const checks = Array.from(document.querySelectorAll(".mod-filter-check:checked"));
-    if (!checks.length) {
-      toast("请至少勾选 1 条词缀再执行精准查同款");
+    const dpsChk = document.getElementById("main-dps-chk");
+    const dpsInp = document.getElementById("main-dps-min");
+    const dpsMin = (dpsChk && dpsChk.checked && dpsInp && dpsInp.value !== "") ? Number(dpsInp.value) : null;
+    if (!checks.length && !dpsMin) {
+      toast("请至少勾选 1 条词缀或武器秒伤再执行精准查同款");
       return;
     }
     const filters = checks.map((chk) => {
@@ -560,17 +603,21 @@
     const btn = document.getElementById("btn-filtered-trade");
     if (btn) { btn.disabled = true; btn.textContent = "精准查价中…"; }
     try {
-      const resp = await apiCall("price_check_filtered_mods", res.parsed, filters);
+      const resp = await apiCall("price_check_filtered_mods", res.parsed, filters, dpsMin);
       if (resp && resp.trade) {
         STATE.lastPriceRes.trade = resp.trade;
         renderTradeListingsPanel(resp.trade, resp.trade.portal_url || "");
         toast(resp.trade.listings && resp.trade.listings.length
-          ? `已查到 ${resp.trade.total} 件同款！中位价 ${resp.trade.summary?.median_div ?? "—"} D`
+          ? `已查到 ${resp.trade.total} 件同款！中位价 ${resp.trade.summary?.median_ex ?? "—"} E`
           : (resp.trade.message || resp.trade.error || "查询完成"));
       }
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = "按勾选词缀精准查同款"; }
     }
+  }
+
+  async function previewCursorPopup() {
+    await apiCall("preview_cursor_popup", STATE.config.realm === "cn" ? "cn_amulet" : "en_bow");
   }
 
   async function exportDesktopPoster() {
@@ -1316,12 +1363,22 @@
     setVal("set-cn-sync-token", c.cn_sync_token || "");
     const hk = document.getElementById("set-hk-enabled");
     if (hk) hk.checked = Boolean(c.hotkeys_enabled !== false);
+    const pm = document.getElementById("set-popup-mode");
+    if (pm) pm.checked = Boolean(c.popup_mode !== false);
+    const pa = document.getElementById("set-popup-autohide");
+    if (pa) pa.checked = Boolean(c.popup_auto_hide !== false);
+    const po = document.getElementById("set-popup-opacity");
+    const poLbl = document.getElementById("set-popup-opacity-lbl");
+    const opPct = Math.round(Math.max(0.7, Math.min(1.0, Number(c.popup_opacity ?? 0.91))) * 100);
+    if (po) po.value = String(opPct);
+    if (poLbl) poLbl.textContent = `${opPct}%`;
   }
 
   async function saveSettings() {
     const getVal = (id) => (document.getElementById(id)?.value || "").trim();
+    const opVal = Math.max(70, Math.min(100, Number(getVal("set-popup-opacity") || 91))) / 100;
     const patch = {
-      global_league: getVal("set-global-league") || "Standard",
+      global_league: getVal("set-global-league") || "Conquerors of Wraeclast",
       cn_league: getVal("set-cn-league") || "瓦尔克拉斯征服者",
       cn_poesessid: getVal("set-cn-cookie"),
       global_poesessid: getVal("set-global-cookie"),
@@ -1332,6 +1389,9 @@
       pob_code: getVal("set-pob-code"),
       cn_sync_token: getVal("set-cn-sync-token"),
       hotkeys_enabled: Boolean(document.getElementById("set-hk-enabled")?.checked),
+      popup_mode: Boolean(document.getElementById("set-popup-mode")?.checked),
+      popup_auto_hide: Boolean(document.getElementById("set-popup-autohide")?.checked),
+      popup_opacity: Number(opVal.toFixed(2)),
     };
     Object.assign(STATE.config, patch);
     await apiCall("update_config", patch);
@@ -1805,6 +1865,7 @@
     renderTopMarket,
     sendCurrentToWebAI,
     querySelectedMods,
+    previewCursorPopup,
     exportDesktopPoster,
     showTradeWhisperBar,
     dismissTradeBar,

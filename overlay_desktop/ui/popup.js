@@ -1,0 +1,432 @@
+/* 流放实验室 · 鼠标旁半透明悬浮查价迷你 HUD (v1.4.0) */
+(() => {
+  "use strict";
+
+  const STATE = {
+    pinned: false,
+    autoHide: true,
+    shownAt: 0,
+    lastRes: null,
+    portalUrl: "",
+  };
+
+  function hasBridge() {
+    return Boolean(window.pywebview && window.pywebview.api);
+  }
+
+  async function apiCall(method, ...args) {
+    if (!hasBridge() || typeof window.pywebview.api[method] !== "function") return null;
+    try {
+      return await window.pywebview.api[method](...args);
+    } catch (err) {
+      console.error("[PopupHUD]", method, err);
+      return null;
+    }
+  }
+
+  function esc(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("hud-toast");
+    if (!el) return;
+    el.textContent = String(msg || "");
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
+  }
+
+  function rarityCls(r) {
+    if (r === "传奇") return "rarity-unique";
+    if (r === "通货") return "rarity-currency";
+    if (r === "魔法") return "rarity-magic";
+    if (r === "宝石") return "rarity-gem";
+    return "rarity-rare";
+  }
+
+  function fmtPrimaryPrice(divVal, exVal, firstListing) {
+    const d = Number(divVal || 0);
+    const e = Number(exVal || 0);
+    if (d >= 0.1) return { main: `${d.toFixed(d >= 1 ? 2 : 2)} D`, sub: `${e.toFixed(e >= 10 ? 0 : 1)} E` };
+    if (e >= 1) return { main: `${e.toFixed(e >= 10 ? 0 : 1)} E`, sub: d >= 0.01 ? `${d.toFixed(2)} D` : "" };
+    if (firstListing && firstListing.amount) {
+      return { main: `${firstListing.amount} ${firstListing.currency_short || firstListing.currency}`, sub: `${e.toFixed(1)} E` };
+    }
+    return { main: `${e.toFixed(1)} E`, sub: "" };
+  }
+
+  function tierCls(m) {
+    if (m._sec === "implicit" || m.kind === "implicit") return "tbadge imp";
+    if (m.kind === "fractured") return "tbadge frac";
+    const t = Number(m.tier || 0);
+    if (t >= 1 && t <= 2) return "tbadge hi";
+    if (t >= 3 && t <= 4) return "tbadge mid";
+    return "tbadge";
+  }
+
+  function onPopupLoading(info) {
+    STATE.shownAt = Date.now();
+    if (typeof info?.auto_hide === "boolean") STATE.autoHide = info.auto_hide;
+    const modeEl = document.getElementById("hud-mode-tag");
+    if (modeEl) modeEl.textContent = info?.mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价";
+    const foot = document.getElementById("hud-foot");
+    if (foot) foot.hidden = true;
+    const body = document.getElementById("hud-body");
+    if (body) {
+      body.innerHTML = `
+        <div class="hud-empty">
+          <div class="hud-spinner"></div>
+          <div class="hud-empty-title">正在解析装备 &amp; 并发查询集市…</div>
+          <div class="hud-empty-sub">${info?.mode === "compare" ? "拉取 1.0 换装 DPS/EHP 与官盘同款报价" : "智能识别部位与核心词缀，实时查询同款挂单"}</div>
+        </div>`;
+    }
+  }
+
+  function onPopupResult(res) {
+    STATE.shownAt = Date.now();
+    STATE.lastRes = res;
+    if (typeof res?._auto_hide === "boolean") STATE.autoHide = res._auto_hide;
+
+    const shell = document.getElementById("hud-shell");
+    const body = document.getElementById("hud-body");
+    const foot = document.getElementById("hud-foot");
+    const realmTag = document.getElementById("hud-realm-tag");
+    const modeTag = document.getElementById("hud-mode-tag");
+    const reqBtn = document.getElementById("btn-hud-requery");
+    if (!body) return;
+
+    if (!res || !res.ok) {
+      if (shell) shell.className = "hud-shell";
+      if (foot) foot.hidden = true;
+      body.innerHTML = `
+        <div class="trade-msg warn" style="margin-top:8px">
+          <div style="font-weight:700;margin-bottom:4px">未完成查价</div>
+          <div>${esc(res?.error || "未捕获到 PoE2 装备，请将鼠标悬停在游戏装备上按 Ctrl+D")}</div>
+          ${res?.uipi_blocked ? `<div style="margin-top:8px"><button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.relaunchAdmin()">一键以管理员重启</button></div>` : ""}
+        </div>`;
+      return;
+    }
+
+    const p = res.parsed || {};
+    const mq = res.market_quote;
+    const cmp = res.compare || {};
+    const tr = res.trade || {};
+    const ls = p.local_stats || cmp.local_stats || {};
+    const realm = res.realm || "global";
+
+    if (shell) shell.className = `hud-shell ${rarityCls(p.rarity)}`;
+    if (realmTag) {
+      realmTag.textContent = realm === "cn" ? "国服 CN" : "国际服 EN";
+      realmTag.className = realm === "cn" ? "hud-tag cn" : "hud-tag";
+    }
+    if (modeTag) modeTag.textContent = res.trigger_mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价";
+
+    STATE.portalUrl = tr.portal_url || (realm === "cn"
+      ? "https://poe.game.qq.com/trade2/search/poe2/"
+      : "https://www.pathofexile.com/trade2/search/poe2/");
+
+    // 1) Item header chips (including instant weapon DPS / armour totals!)
+    const chips = [];
+    chips.push(`<span class="chip">${esc(p.rarity || "稀有")}</span>`);
+    if (p.ilvl) chips.push(`<span class="chip chip-gold mono">iLvl ${p.ilvl}</span>`);
+    if (p.stack_size > 1) chips.push(`<span class="chip chip-cyan mono">×${p.stack_size}</span>`);
+    if (ls.total_dps > 0) chips.push(`<span class="chip chip-gold mono">${ls.total_dps} DPS</span>`);
+    else if (ls.energy_shield > 0) chips.push(`<span class="chip chip-cyan mono">护盾 ${ls.energy_shield}</span>`);
+    else if (ls.evasion > 0) chips.push(`<span class="chip chip-cyan mono">闪避 ${ls.evasion}</span>`);
+    else if (ls.armour > 0) chips.push(`<span class="chip chip-cyan mono">护甲 ${ls.armour}</span>`);
+    if (p.corrupted) chips.push(`<span class="chip chip-red">已腐化</span>`);
+
+    const headerHtml = `
+      <div class="item-head">
+        <div class="item-head-top">
+          <div class="item-title" title="${esc(p.name || p.base_type || "")}">${esc(p.name || p.base_type || "未知物品")}</div>
+        </div>
+        <div class="item-base">
+          ${p.base_type && p.base_type !== p.name ? `<span>${esc(p.base_type)}</span>` : ""}
+          ${chips.join("")}
+        </div>
+      </div>
+      ${res.realm_notice ? `<div class="notice-strip">⚡ ${esc(res.realm_notice)}</div>` : ""}`;
+
+    // 2) Price hero + listings
+    const priceSectionHtml = buildTradePriceHtml(mq, tr, p);
+
+    // 3) Compact 1.0 Compare / Local Stats Strip
+    let cmpHtml = "";
+    if (cmp && cmp.ok) {
+      const d = cmp.deltas || {};
+      const slotLbl = cmp.slot_label || "";
+      if (cmp.has_pob_baseline) {
+        const dpsPct = Number(d.dps_pct || 0);
+        const ehpPct = Number(d.ehp_pct || 0);
+        const lifeDiff = Number(d.life || 0);
+        const esDiff = Number(d.energy_shield || 0);
+        const resSum = Number(d.fire_res || 0) + Number(d.cold_res || 0) + Number(d.light_res || 0);
+        cmpHtml = `
+          <div class="cmp-strip">
+            <div class="cmp-top">
+              <span class="cmp-title">1.0 换装对比${slotLbl ? ` · ${esc(slotLbl)}` : ""}</span>
+              <span class="cmp-metrics">
+                DPS <strong style="color:${dpsPct >= 0 ? "var(--emerald)" : "var(--crimson)"}">${dpsPct >= 0 ? "+" : ""}${dpsPct.toFixed(1)}%</strong>
+                · EHP <strong style="color:${ehpPct >= 0 ? "var(--emerald)" : "var(--crimson)"}">${ehpPct >= 0 ? "+" : ""}${ehpPct.toFixed(1)}%</strong>
+              </span>
+            </div>
+            <div class="cmp-verdict">
+              ${esc(cmp.verdict || "")}
+              ${lifeDiff ? ` · 生命${lifeDiff > 0 ? "+" : ""}${lifeDiff}` : ""}
+              ${esDiff ? ` · 护盾${esDiff > 0 ? "+" : ""}${esDiff}` : ""}
+              ${resSum ? ` · 元素抗${resSum > 0 ? "+" : ""}${resSum}%` : ""}
+            </div>
+          </div>`;
+      } else {
+        const cleanVerdict = String(cmp.verdict || "").replace(/（在设置页绑定 PoB2 角色码后可算精确换装 %DPS\/%EHP）/, "");
+        cmpHtml = `
+          <div class="cmp-strip">
+            <div class="cmp-top">
+              <span class="cmp-title">单件强度评估${slotLbl ? ` · ${esc(slotLbl)}` : ""}</span>
+              <button type="button" class="cmp-link" onclick="PoE2PopupHUD.openSettings()">绑定 PoB2 算 %DPS →</button>
+            </div>
+            <div class="cmp-verdict">${esc(cleanVerdict)}</div>
+          </div>`;
+      }
+    }
+
+    // 4) Interactive compact mod rows + optional Weapon DPS filter row
+    const allMods = [
+      ...(p.implicits || []).map((m, i) => ({ ...m, _sec: "implicit", _idx: i })),
+      ...(p.explicits || []).map((m, i) => ({ ...m, _sec: "explicit", _idx: i })),
+    ];
+    const hasFilterable = allMods.some((m) => Boolean(m.stat_id)) || Boolean(ls.total_dps >= 40 && p.rarity === "稀有");
+
+    let modsRowsHtml = "";
+    if (p.rarity === "稀有" && ls.total_dps >= 40) {
+      const dpsDef = p.auto_dps_min || Math.round(ls.total_dps * 0.85);
+      modsRowsHtml += `
+        <div class="mod-line dps-row">
+          <input type="checkbox" class="mod-chk" id="hud-dps-chk" ${p.auto_dps_min ? "checked" : ""} />
+          <span class="tbadge dps">秒伤</span>
+          <div class="mod-txt">武器总 DPS（物理 ${Math.round(ls.pdps || 0)} / 元素 ${Math.round(ls.edps || 0)}）</div>
+          <input type="number" step="any" class="mod-min" id="hud-dps-min" value="${esc(dpsDef)}" title="最低武器总 DPS" />
+        </div>`;
+    }
+
+    modsRowsHtml += allMods.map((m, idx) => {
+      const canF = Boolean(m.stat_id);
+      const isImp = m._sec === "implicit";
+      const checked = typeof m.auto_checked === "boolean" ? m.auto_checked : Boolean(m.default_checked);
+      const badge = m.tier_badge || (isImp ? "基底" : (m.tier ? `T${m.tier}` : ""));
+      const rowCls = isImp ? "imp-row" : (m.kind === "fractured" ? "frac-row" : "");
+      return `
+        <div class="mod-line ${rowCls}" title="${esc(m.zh)}${m.zh !== m.raw ? ` | 原文: ${m.raw}` : ""}">
+          ${canF
+            ? `<input type="checkbox" class="mod-chk hud-mod-chk" data-idx="${idx}" data-stat-id="${esc(m.stat_id)}" ${checked ? "checked" : ""} />`
+            : `<span style="width:14px;flex-shrink:0"></span>`}
+          ${badge ? `<span class="${tierCls(m)}">${esc(badge)}</span>` : ""}
+          <div class="mod-txt">${esc(m.zh)}</div>
+          ${canF && m.min_val !== null && m.min_val !== undefined
+            ? `<input type="number" step="any" class="mod-min" id="hud-min-${idx}" value="${esc(m.min_val)}" title="查询下限（默认 85%）" />`
+            : ""}
+        </div>`;
+    }).join("");
+
+    body.innerHTML = `
+      ${headerHtml}
+      <div id="hud-trade-slot">${priceSectionHtml}</div>
+      ${cmpHtml}
+      ${modsRowsHtml ? `<div class="mods-box">${modsRowsHtml}</div>` : ""}`;
+
+    if (foot) foot.hidden = false;
+    if (reqBtn) reqBtn.hidden = !hasFilterable;
+  }
+
+  function buildTradePriceHtml(mq, tr, p) {
+    let html = "";
+    if (mq) {
+      const ch = Number(mq.change_7d_pct || 0);
+      const chCol = ch >= 0 ? "var(--emerald)" : "var(--crimson)";
+      html += `
+        <div class="price-strip">
+          <div class="price-box">
+            <div class="price-lbl">单价 (神圣)</div>
+            <div class="price-val">${Number(mq.unit_divine).toFixed(mq.unit_divine >= 1 ? 2 : 3)} D</div>
+          </div>
+          <div class="price-box">
+            <div class="price-lbl">单价 (崇高)</div>
+            <div class="price-val cyan">${Number(mq.unit_exalted).toFixed(1)} E</div>
+          </div>
+          <div class="price-box">
+            <div class="price-lbl">${mq.stack_size > 1 ? `整组 ×${mq.stack_size}` : "7日涨跌"}</div>
+            <div class="price-val" style="color:${mq.stack_size > 1 ? "var(--gold-bright)" : chCol}">
+              ${mq.stack_size > 1 ? `${Number(mq.total_divine).toFixed(2)} D` : `${ch >= 0 ? "+" : ""}${ch.toFixed(1)}%`}
+            </div>
+          </div>
+        </div>
+        <div class="notice-strip" style="margin-top:5px">${esc(mq.source_tag)} · ${esc(mq.name_cn)}</div>`;
+      return html;
+    }
+
+    const list = (tr && tr.listings) || [];
+    const sum = (tr && tr.summary) || {};
+    const condBits = [];
+    if (tr?.applied_dps_min) condBits.push(`DPS≥${tr.applied_dps_min}`);
+    if (tr?.applied_mods_count) condBits.push(`${tr.applied_mods_count} 词缀`);
+    const condStr = condBits.length ? ` · ${condBits.join(" + ")}` : "";
+
+    if (list.length && sum.median_ex !== undefined) {
+      const pMin = fmtPrimaryPrice(sum.min_div, sum.min_ex, list[0]);
+      const pMed = fmtPrimaryPrice(sum.median_div, sum.median_ex, list[Math.floor(list.length / 2)]);
+      html += `
+        <div class="price-strip">
+          <div class="price-box">
+            <div class="price-lbl">在售最低</div>
+            <div class="price-val">${esc(pMin.main)}</div>
+            ${pMin.sub ? `<div class="price-sub">${esc(pMin.sub)}</div>` : ""}
+          </div>
+          <div class="price-box">
+            <div class="price-lbl">前10中位价</div>
+            <div class="price-val cyan">${esc(pMed.main)}</div>
+            ${pMed.sub ? `<div class="price-sub">${esc(pMed.sub)}</div>` : ""}
+          </div>
+          <div class="price-box">
+            <div class="price-lbl">在线同款</div>
+            <div class="price-val">${tr.total || list.length}</div>
+            <div class="price-sub">${esc(tr.league || "")}</div>
+          </div>
+        </div>
+        <div class="listings-box" style="margin-top:5px">
+          <div class="listings-head">
+            <span>实盘前 ${Math.min(6, list.length)} 条挂单${esc(condStr)}</span>
+            <span class="mono">${tr.total || list.length} 件</span>
+          </div>
+          ${list.slice(0, 6).map((l) => `
+            <div class="listing-row">
+              <span class="listing-price">${esc(l.amount)} ${esc(l.currency_short || l.currency)}</span>
+              <span class="listing-eq">${l.exalted_eq}E</span>
+              <span class="listing-acct" title="${esc(l.account || "")}">${esc(l.account || "—")}</span>
+              <span class="listing-time">${esc((l.indexed || "").slice(5, 16))}</span>
+            </div>`).join("")}
+        </div>`;
+    } else if (tr && (tr.error || tr.message)) {
+      html += `
+        <div class="trade-msg ${tr.error ? "warn" : ""}">
+          <div>${esc(tr.error || tr.message)}</div>
+          ${tr.needs_cookie ? `<div style="margin-top:6px"><button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.openSettings()">去设置填本机 POESESSID →</button></div>` : ""}
+        </div>`;
+    }
+    return html;
+  }
+
+  async function requeryMods() {
+    const res = STATE.lastRes;
+    if (!res || !res.parsed) return;
+    const checks = Array.from(document.querySelectorAll(".hud-mod-chk:checked"));
+    const dpsChk = document.getElementById("hud-dps-chk");
+    const dpsInp = document.getElementById("hud-dps-min");
+    const dpsMin = (dpsChk && dpsChk.checked && dpsInp && dpsInp.value !== "") ? Number(dpsInp.value) : null;
+
+    if (!checks.length && !dpsMin) {
+      showToast("请至少勾选 1 条词缀或武器 DPS");
+      return;
+    }
+    const filters = checks.map((chk) => {
+      const idx = chk.dataset.idx;
+      const minInp = document.getElementById("hud-min-" + idx);
+      const item = { stat_id: chk.dataset.statId };
+      if (minInp && minInp.value !== "") item.min = Number(minInp.value);
+      return item;
+    });
+
+    const btn = document.getElementById("btn-hud-requery");
+    if (btn) { btn.disabled = true; btn.textContent = "查询中…"; }
+    try {
+      const resp = await apiCall("popup_query_mods", res.parsed, filters, dpsMin);
+      if (resp && resp.trade) {
+        STATE.lastRes.trade = resp.trade;
+        if (resp.trade.portal_url) STATE.portalUrl = resp.trade.portal_url;
+        const slot = document.getElementById("hud-trade-slot");
+        if (slot) slot.innerHTML = buildTradePriceHtml(STATE.lastRes.market_quote, resp.trade, STATE.lastRes.parsed);
+        showToast(resp.trade.listings?.length
+          ? `查到 ${resp.trade.total} 件同款！`
+          : (resp.trade.error || resp.trade.message || "当前条件 0 挂单"));
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🔍 按勾选查同款"; }
+    }
+  }
+
+  function togglePin() {
+    STATE.pinned = !STATE.pinned;
+    const btn = document.getElementById("btn-hud-pin");
+    if (btn) btn.classList.toggle("pinned", STATE.pinned);
+    showToast(STATE.pinned ? "已锁定浮窗（点游戏不自动隐藏）" : "已取消锁定（点游戏自动隐藏）");
+  }
+
+  function close(refocusGame = true) {
+    apiCall("hide_popup", Boolean(refocusGame));
+  }
+
+  function expandToMain() {
+    apiCall("expand_popup_to_main", "price");
+  }
+
+  function openSettings() {
+    apiCall("expand_popup_to_main", "settings");
+  }
+
+  function openPortal() {
+    if (STATE.portalUrl) apiCall("open_url", STATE.portalUrl);
+  }
+
+  function relaunchAdmin() {
+    apiCall("relaunch_as_admin");
+  }
+
+  // Esc 立即隐藏浮窗并将焦点交还给 PoE2
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close(true);
+    }
+  });
+
+  // 未锁定时，玩家点回游戏画面自动优雅收起浮窗（650ms 初始保护防止刚弹出就被误关）
+  window.addEventListener("blur", () => {
+    if (STATE.pinned || !STATE.autoHide) return;
+    if (Date.now() - STATE.shownAt < 650) return;
+    close(false);
+  });
+
+  async function bootPopup() {
+    const init = await apiCall("get_popup_state");
+    if (init) {
+      if (typeof init.auto_hide === "boolean") STATE.autoHide = init.auto_hide;
+      if (init.loading) onPopupLoading(init.loading);
+      else if (init.result) onPopupResult(init.result);
+    }
+  }
+
+  window.PoE2PopupHUD = {
+    onPopupLoading,
+    onPopupResult,
+    requeryMods,
+    togglePin,
+    close,
+    expandToMain,
+    openSettings,
+    openPortal,
+    relaunchAdmin,
+  };
+
+  if (window.pywebview) {
+    bootPopup();
+  } else {
+    window.addEventListener("pywebviewready", bootPopup, { once: true });
+  }
+})();

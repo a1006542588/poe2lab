@@ -43,12 +43,15 @@ HOTFIX_UI_FILES = [
     "ui/index.html",
     "ui/app.css",
     "ui/app.js",
+    "ui/popup.html",
+    "ui/popup.css",
+    "ui/popup.js",
 ]
 
 RELEASE_CHANGELOG = [
-    "修复 PyInstaller 6.x 热更新自动重启时触发「invalid originating onefile parent process」弹窗报错（彻底清理 _PYI_* 继承环境变量）",
-    "精简查价装备属性列表：紧凑单行展示「T阶徽章 + 精简属性 + 查同款勾选框」并支持国服高级词缀精准查同款",
-    "纯 GUI wscript.exe 静默热更新（~93KB，零黑框秒生效）与 Win64 全局快捷键引擎",
+    "新增「鼠标旁半透明悬浮查价迷你窗」：游戏内按 Ctrl+D / Alt+E 直接在鼠标旁边弹出半透明查价/对比浮窗（支持自定义 70%-100% 透明度、📌 锁定、Esc 秒回游戏与窗内直接勾选词缀查同款，不再打断切回大窗口！）",
+    "全面修复双区服查价引擎：稀有装备自动识别官方 65 类 Trade2 部位 + 智能勾选武器总秒伤 DPS / 核心词缀查真实同款，修复 PoE2 type_filters.ilvl 与国服中文装备自动选服防呆，并发查询提速 50%",
+    "全面修复 1.0 换装对比：修复前端字段读取与服务端 PoE2 高级词缀 { ... } / (15-19) 区间清洗，彻底消除未绑定 PoB2 时的误导性 -94.5% DPS，零延迟直出武器 pDPS/eDPS/总秒伤与护甲三维",
 ]
 
 

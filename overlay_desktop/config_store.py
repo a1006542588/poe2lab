@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "1.3.1"
-HOTFIX_VERSION = "1.3.1.3"
+APP_VERSION = "1.4.0"
+HOTFIX_VERSION = "1.4.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -28,7 +28,7 @@ MARKET_CACHE_PATH = get_data_dir() / "market_cache.json"
 DEFAULT_CONFIG: dict[str, Any] = {
     "realm": "global",  # global | cn
     "server_url": "https://poe2lab.cc",
-    "global_league": "Standard",
+    "global_league": "Conquerors of Wraeclast",
     "cn_league": "瓦尔克拉斯征服者",
     "cn_poesessid": "",
     "global_poesessid": "",
@@ -48,6 +48,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "always_on_top": True,
     "opacity": 0.96,
+    "popup_mode": True,
+    "popup_opacity": 0.91,
+    "popup_auto_hide": True,
     "compact_mode": False,
     "pob_code": "",
     "pob_class": "锐眼",

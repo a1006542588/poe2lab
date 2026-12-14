@@ -82,7 +82,14 @@ HWND_TOPMOST = ctypes.c_void_p(-1)
 HWND_NOTOPMOST = ctypes.c_void_p(-2)
 SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
+SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
+
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_LAYERED = 0x00080000
+LWA_ALPHA = 0x00000002
+MONITOR_DEFAULTTONEAREST = 2
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 TOKEN_QUERY = 0x0008
@@ -245,6 +252,33 @@ shell32.ShellExecuteW.restype = wintypes.HINSTANCE
 WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
 user32.EnumWindows.restype = wintypes.BOOL
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+user32.GetCursorPos.restype = wintypes.BOOL
+user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+user32.MonitorFromPoint.restype = wintypes.HMONITOR
+user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+user32.GetMonitorInfoW.restype = wintypes.BOOL
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetWindowRect.restype = wintypes.BOOL
+user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.GetWindowLongW.restype = ctypes.c_long
+user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+user32.SetWindowLongW.restype = ctypes.c_long
+user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, wintypes.BYTE, wintypes.DWORD]
+user32.SetLayeredWindowAttributes.restype = wintypes.BOOL
+user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+user32.GetSystemMetrics.restype = ctypes.c_int
 
 
 def parse_hotkey_combo(combo: str) -> tuple[int, int, str] | None:
@@ -508,6 +542,110 @@ def force_bring_overlay_front(hwnd: int, always_on_top: bool = True) -> bool:
         return focus_window(hwnd)
     except Exception:
         return False
+
+
+def get_cursor_pos() -> tuple[int, int]:
+    """获取当前鼠标指针全局屏幕物理像素坐标 (x, y)。"""
+    pt = wintypes.POINT(0, 0)
+    if user32.GetCursorPos(ctypes.byref(pt)):
+        return int(pt.x), int(pt.y)
+    return 400, 300
+
+
+def get_monitor_work_area(x: int, y: int) -> tuple[int, int, int, int]:
+    """获取指定坐标所在显示器的可用工作区 (left, top, right, bottom)，完整支持多屏与高 DPI。"""
+    try:
+        pt = wintypes.POINT(int(x), int(y))
+        hmon = user32.MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+        if hmon:
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(MONITORINFO)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcWork
+                return int(r.left), int(r.top), int(r.right), int(r.bottom)
+    except Exception:
+        pass
+    w = int(user32.GetSystemMetrics(0) or 1920)
+    h = int(user32.GetSystemMetrics(1) or 1080)
+    return 0, 0, w, h
+
+
+def get_window_size(hwnd: int, default_w: int = 440, default_h: int = 560) -> tuple[int, int]:
+    """读取窗口当前真实像素宽高（自动适配高 DPI 缩放后的实际窗口尺寸）。"""
+    if hwnd and user32.IsWindow(hwnd):
+        rect = wintypes.RECT()
+        if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            w = int(rect.right - rect.left)
+            h = int(rect.bottom - rect.top)
+            if w > 120 and h > 120:
+                return w, h
+    return default_w, default_h
+
+
+def set_window_opacity(hwnd: int, opacity: float = 0.90, tool_window: bool = False) -> bool:
+    """使用 Win32 WS_EX_LAYERED + SetLayeredWindowAttributes 为悬浮窗设置硬件加速半透明。"""
+    if not hwnd or not user32.IsWindow(hwnd):
+        return False
+    try:
+        clamped = max(0.55, min(1.0, float(opacity)))
+        alpha = int(round(clamped * 255))
+        ex = int(user32.GetWindowLongW(hwnd, GWL_EXSTYLE))
+        new_ex = ex | WS_EX_LAYERED
+        if tool_window:
+            new_ex |= WS_EX_TOOLWINDOW
+        if new_ex != ex:
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex)
+        return bool(user32.SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA))
+    except Exception:
+        return False
+
+
+def compute_cursor_popup_pos(mx: int, my: int, width: int, height: int) -> tuple[int, int]:
+    """根据鼠标位置与当前屏幕工作区智能计算悬浮查价窗左上角坐标（右偏防遮挡，触边自动翻转左/上）。"""
+    left, top, right, bottom = get_monitor_work_area(mx, my)
+    margin = 10
+    # 优先贴鼠标右侧弹出（不挡住鼠标正下方装备说明），若右侧空间不足则自动翻到鼠标左侧
+    if mx + 24 + width <= right - margin:
+        px = mx + 24
+    elif mx - 20 - width >= left + margin:
+        px = mx - 20 - width
+    else:
+        px = max(left + margin, right - width - margin)
+
+    # 垂直方向优先略高于鼠标 48px，若超底边则向上收紧
+    py = my - 48
+    if py + height > bottom - margin:
+        py = bottom - height - margin
+    if py < top + margin:
+        py = top + margin
+    return int(px), int(py)
+
+
+def show_popup_near_cursor(
+    hwnd: int,
+    mx: int,
+    my: int,
+    *,
+    opacity: float = 0.90,
+    width: int = 0,
+    height: int = 0,
+) -> tuple[int, int]:
+    """将悬浮查价窗移动到鼠标旁边、套用半透明并强制置顶于无边框游戏之上。"""
+    if not hwnd or not user32.IsWindow(hwnd):
+        return 0, 0
+    try:
+        cur_w, cur_h = get_window_size(hwnd, width or 440, height or 560)
+        use_w = width if width > 120 else cur_w
+        use_h = height if height > 120 else cur_h
+        px, py = compute_cursor_popup_pos(mx, my, use_w, use_h)
+        set_window_opacity(hwnd, opacity=opacity, tool_window=True)
+        flags = SWP_SHOWWINDOW | (0 if (width > 120 and height > 120) else SWP_NOSIZE)
+        user32.ShowWindow(hwnd, SW_SHOW)
+        user32.SetWindowPos(hwnd, HWND_TOPMOST, px, py, use_w, use_h, flags)
+        focus_window(hwnd)
+        return px, py
+    except Exception:
+        return 0, 0
 
 
 def get_clipboard_text() -> str:

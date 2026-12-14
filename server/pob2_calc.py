@@ -374,6 +374,52 @@ def _collect_item_local_and_global(atlas, item: dict[str, Any]) -> tuple[dict[st
         local_out["weapon_aps"] = w_aps * (1.0 + w_aps_inc / 100.0)
         local_out["weapon_crit"] = (w_crit + w_crit_flat) * (1.0 + w_crit_inc / 100.0)
 
+    # 若装备本身携带游戏内直接导出的 properties（如剪贴板直接复制的已计算物理/元素伤/攻速/护甲/闪避/护盾），优先以其真实面板兜底/覆盖
+    props = item.get("properties") or []
+    if props:
+        p_arm = p_eva = p_es = p_blk = p_spi = 0.0
+        p_dmg_avg = 0.0
+        p_aps = 0.0
+        p_crit = 0.0
+        p_reload = 0.0
+        for pln in props:
+            ps = _strip_markup(str(pln or ""))
+            if not ps:
+                continue
+            if re.match(r"^(?:护甲|Armour)\s*[:：]", ps, re.I):
+                p_arm = max(p_arm, _first_num(ps))
+            elif re.match(r"^(?:闪避值?|閃避值?|Evasion Rating|Evasion)\s*[:：]", ps, re.I):
+                p_eva = max(p_eva, _first_num(ps))
+            elif re.match(r"^(?:能量护盾|能量護盾|Energy Shield)\s*[:：]", ps, re.I):
+                p_es = max(p_es, _first_num(ps))
+            elif re.match(r"^(?:格挡几率|格擋機率|Block chance)\s*[:：]", ps, re.I):
+                p_blk = max(p_blk, _first_num(ps))
+            elif re.match(r"^(?:精魂|Spirit)\s*[:：]", ps, re.I):
+                p_spi = max(p_spi, _first_num(ps))
+            elif re.match(r"^(?:物理伤害|物理傷害|元素伤害|元素傷害|火焰伤害|火焰傷害|冰霜伤害|冰冷伤害|闪电伤害|閃電傷害|混沌伤害|混沌傷害|Physical Damage|Elemental Damage|Fire Damage|Cold Damage|Lightning Damage|Chaos Damage)\s*[:：]", ps, re.I):
+                for rm in _RANGE_RE.finditer(ps):
+                    p_dmg_avg += (float(rm.group(1)) + float(rm.group(2))) / 2.0
+            elif re.match(r"^(?:每秒攻击次数|每秒攻擊次數|攻击速度|Attacks per Second)\s*[:：]", ps, re.I):
+                p_aps = max(p_aps, _first_num(ps))
+            elif re.match(r"^(?:暴击率|暴擊率|基础暴击率|Critical Hit Chance)\s*[:：]", ps, re.I):
+                p_crit = max(p_crit, _first_num(ps))
+            elif re.match(r"^(?:装填时间|裝填時間|Reload Time)\s*[:：]", ps, re.I):
+                p_reload = max(p_reload, _first_num(ps))
+        if p_arm > 0:
+            local_out["armour"] = p_arm
+        if p_eva > 0:
+            local_out["evasion"] = p_eva
+        if p_es > 0:
+            local_out["es"] = p_es
+        if p_blk > 0:
+            local_out["block"] = p_blk
+        if p_spi > 0:
+            local_out["spirit"] = p_spi
+        if p_dmg_avg > 0 and not is_caster_wep:
+            local_out["weapon_avg"] = p_dmg_avg
+            local_out["weapon_aps"] = p_aps if p_aps > 0 else (local_out["weapon_aps"] or (round(1.0 / max(0.35, p_reload), 2) if p_reload > 0 else 1.4))
+            local_out["weapon_crit"] = p_crit if p_crit > 0 else (local_out["weapon_crit"] or 5.0)
+
     return local_out, global_lines
 
 
@@ -1133,15 +1179,15 @@ def _build_trade2_search(item_name: str, base_name: str, base_en: str, rarity: s
     from urllib.parse import quote
 
     is_unique = rarity == "unique"
-    query_obj: dict[str, Any] = {"query": {"status": {"option": "online"}, "stats": [{"type": "and", "filters": []}]}, "sort": {"price": "asc"}}
+    query_obj: dict[str, Any] = {"query": {"status": {"option": "available"}, "stats": [{"type": "and", "filters": []}]}, "sort": {"price": "asc"}}
     if is_unique and (base_en or item_name):
         query_obj["query"]["name"] = item_name
     if base_en:
         query_obj["query"]["type"] = base_en
     if ilvl and ilvl >= 60 and not is_unique:
-        query_obj["query"]["filters"] = {"misc_filters": {"filters": {"ilvl": {"min": max(1, ilvl - 2)}}}}
+        query_obj["query"]["filters"] = {"type_filters": {"filters": {"ilvl": {"min": max(1, ilvl - 2)}}}}
 
-    league_slug = "Standard"
+    league_slug = "Conquerors of Wraeclast"
     try:
         from server.poe_ninja import load_poe_ninja_cache
         snap = load_poe_ninja_cache(get_atlas_db(), auto_refresh=False)
@@ -1152,14 +1198,129 @@ def _build_trade2_search(item_name: str, base_name: str, base_en: str, rarity: s
 
     q_param = quote(json.dumps(query_obj, ensure_ascii=False, separators=(",", ":")))
     intl_url = f"https://www.pathofexile.com/trade2/search/poe2/{quote(league_slug)}?q={q_param}"
-    cn_url = "https://poe.game.qq.com/trade2/search/poe2/"
+
+    cn_league = "瓦尔克拉斯征服者"
+    cn_query: dict[str, Any] = {"query": {"status": {"option": "available"}, "stats": [{"type": "and", "filters": []}]}, "sort": {"price": "asc"}}
+    if is_unique and item_name:
+        cn_query["query"]["name"] = item_name
+    if base_name:
+        cn_query["query"]["type"] = base_name
+    cn_q_param = quote(json.dumps(cn_query, ensure_ascii=False, separators=(",", ":")))
+    cn_url = f"https://poe.game.qq.com/trade2/search/poe2/{quote(cn_league)}?q={cn_q_param}"
     return {
-        "league": league_slug,
+        "league": cn_league if realm == "cn" else league_slug,
         "intl_url": intl_url,
         "cn_url": cn_url,
         "copy_name_cn": item_name if is_unique else (base_name or item_name),
         "copy_name_en": base_en or base_name or item_name,
         "recommended_filters": mods_cn[:4],
+    }
+
+
+_CMP_ROLL_RANGE_RE = re.compile(r"\s*[\(（]\s*[+-]?\d+(?:\.\d+)?\s*(?:[-–—~至]\s*[+-]?\d+(?:\.\d+)?)\s*[\)）]")
+_CMP_TAIL_TAG_RE = re.compile(
+    r"\s*[\(（](?:implicit|fractured|desecrated|enchant|crafted|augmented|unmet|lightning|fire|cold|chaos|physical|rune|基底|固定|破裂|破碎|亵渎|渎灵|锁定|附魔|符文|工艺|强化)[\)）]\s*",
+    re.I,
+)
+_CMP_TIER_RE = re.compile(r"(?:等阶|阶层|阶级|tier)\s*[:：]?\s*(\d+)", re.I)
+_CMP_PROP_LINE_RE = re.compile(
+    r"^(?:护甲|護甲|闪避值?|閃避值?|能量护盾|能量護盾|格挡几率|格擋機率|精魂|品质|品質|"
+    r"物理伤害|物理傷害|元素伤害|元素傷害|闪电伤害|閃電傷害|火焰伤害|火焰傷害|冰霜伤害|冰冷伤害|混沌伤害|混沌傷害|"
+    r"攻击速度|每秒攻击次数|每秒攻擊次數|暴击率|暴擊率|基础暴击率|装填时间|裝填時間|武器范围|射程|"
+    r"Armour|Evasion Rating|Evasion|Energy Shield|Block chance|Spirit|Quality|"
+    r"Physical Damage|Elemental Damage|Lightning Damage|Fire Damage|Cold Damage|Chaos Damage|"
+    r"Attacks per Second|Critical Hit Chance|Reload Time|Weapon Range)\s*[:：]",
+    re.I,
+)
+
+
+def _cmp_clean_mod_line(line: str) -> str:
+    s = _CMP_ROLL_RANGE_RE.sub("", line or "")
+    s = _CMP_TAIL_TAG_RE.sub(" ", s)
+    s = re.sub(r"\s*%", "%", s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
+def _cmp_parse_adv_header(line: str) -> dict[str, Any] | None:
+    s = (line or "").strip()
+    if not (s.startswith("{") and s.endswith("}")):
+        return None
+    inner = s[1:-1].strip()
+    low = inner.lower()
+    kind = "explicit"
+    affix = ""
+    if "基底" in inner or "implicit" in low:
+        kind = "implicit"
+        affix = "基底"
+    elif "附魔" in inner or "enchant" in low:
+        kind = "enchant"
+        affix = "附魔"
+    elif "破碎" in inner or "破裂" in inner or "fractured" in low:
+        kind = "fractured"
+    elif "亵渎" in inner or "desecrated" in low:
+        kind = "desecrated"
+    if "前缀" in inner or "prefix" in low:
+        affix = "前缀"
+    elif "后缀" in inner or "suffix" in low:
+        affix = "后缀"
+    tm = _CMP_TIER_RE.search(inner)
+    return {"kind": kind, "affix": affix, "tier": int(tm.group(1)) if tm else None}
+
+
+def _extract_item_local_stats(prop_lines: list[str]) -> dict[str, Any]:
+    """直接从剪贴板基础属性区精准计算武器 pDPS / eDPS / Total DPS 与护甲本地三维。"""
+    phys_avg = ele_avg = chaos_avg = 0.0
+    aps = crit = reload_time = 0.0
+    armour = evasion = energy_shield = block = spirit = 0.0
+    for raw_ln in prop_lines:
+        ln = _cmp_clean_mod_line(raw_ln)
+        if not ln:
+            continue
+        if re.match(r"^(?:物理伤害|物理傷害|Physical Damage)\s*[:：]", ln, re.I):
+            for rm in _RANGE_RE.finditer(ln):
+                phys_avg += (float(rm.group(1)) + float(rm.group(2))) / 2.0
+        elif re.match(r"^(?:元素伤害|元素傷害|火焰伤害|火焰傷害|冰霜伤害|冰冷伤害|闪电伤害|閃電傷害|Elemental Damage|Fire Damage|Cold Damage|Lightning Damage)\s*[:：]", ln, re.I):
+            for rm in _RANGE_RE.finditer(ln):
+                ele_avg += (float(rm.group(1)) + float(rm.group(2))) / 2.0
+        elif re.match(r"^(?:混沌伤害|混沌傷害|Chaos Damage)\s*[:：]", ln, re.I):
+            for rm in _RANGE_RE.finditer(ln):
+                chaos_avg += (float(rm.group(1)) + float(rm.group(2))) / 2.0
+        elif re.match(r"^(?:每秒攻击次数|每秒攻擊次數|攻击速度|Attacks per Second)\s*[:：]", ln, re.I):
+            aps = max(aps, _first_num(ln))
+        elif re.match(r"^(?:暴击率|暴擊率|基础暴击率|Critical Hit Chance)\s*[:：]", ln, re.I):
+            crit = max(crit, _first_num(ln))
+        elif re.match(r"^(?:装填时间|裝填時間|Reload Time)\s*[:：]", ln, re.I):
+            reload_time = max(reload_time, _first_num(ln))
+        elif re.match(r"^(?:护甲|護甲|Armour)\s*[:：]", ln, re.I):
+            armour = max(armour, _first_num(ln))
+        elif re.match(r"^(?:闪避值?|閃避值?|Evasion Rating|Evasion)\s*[:：]", ln, re.I):
+            evasion = max(evasion, _first_num(ln))
+        elif re.match(r"^(?:能量护盾|能量護盾|Energy Shield)\s*[:：]", ln, re.I):
+            energy_shield = max(energy_shield, _first_num(ln))
+        elif re.match(r"^(?:格挡几率|格擋機率|Block chance)\s*[:：]", ln, re.I):
+            block = max(block, _first_num(ln))
+        elif re.match(r"^(?:精魂|Spirit)\s*[:：]", ln, re.I):
+            spirit = max(spirit, _first_num(ln))
+
+    eff_aps = aps if aps > 0 else (round(1.0 / max(0.35, reload_time), 2) if reload_time > 0 else 0.0)
+    pdps = round(phys_avg * eff_aps, 1) if (phys_avg > 0 and eff_aps > 0) else 0.0
+    edps = round(ele_avg * eff_aps, 1) if (ele_avg > 0 and eff_aps > 0) else 0.0
+    cdps = round(chaos_avg * eff_aps, 1) if (chaos_avg > 0 and eff_aps > 0) else 0.0
+    total_dps = round(pdps + edps + cdps, 1)
+    return {
+        "pdps": pdps,
+        "edps": edps,
+        "cdps": cdps,
+        "total_dps": total_dps,
+        "aps": round(aps, 2),
+        "reload_time": round(reload_time, 2),
+        "crit": round(crit, 2),
+        "armour": int(round(armour)),
+        "evasion": int(round(evasion)),
+        "energy_shield": int(round(energy_shield)),
+        "block": round(block, 1),
+        "spirit": int(round(spirit)),
     }
 
 
@@ -1191,7 +1352,7 @@ def compare_pob2_item(
     atlas = get_atlas_db()
     i18n = get_pob_i18n(atlas)
 
-    # 1) 分段解析 PoE2 剪贴板文本（兼容中文/英文客户端）
+    # 1) 分段解析 PoE2 剪贴板文本（兼容中文/英文客户端及 PoE2 高级说明 { 前缀属性 (等阶: X) } 与 (15-19) 数值区间）
     sections = [
         [ln.strip() for ln in blk.splitlines() if ln.strip()]
         for blk in re.split(r"\r?\n\s*-{4,}\s*\r?\n", raw)
@@ -1206,7 +1367,7 @@ def compare_pob2_item(
     corrupted = False
     prop_lines: list[str] = []
     implicit_lines: list[str] = []
-    explicit_lines: list[str] = []
+    explicit_entries: list[tuple[str, dict[str, Any] | None]] = []
 
     if sections:
         hdr = sections[0]
@@ -1243,32 +1404,43 @@ def compare_pob2_item(
         if any(re.match(r"^(?:已腐化|已汙染|Corrupted)$", ln, re.I) for ln in sec):
             corrupted = True
             continue
-        if any(re.search(r"(?:护甲|閃避|闪避|能量护盾|物理伤害|元素伤害|攻击速度|暴击率|格挡几率|Armour|Evasion|Energy Shield|Physical Damage|Attacks per Second|Critical Hit Chance|Block chance|Quality|品质|精魂|Spirit)\s*[:：]", ln, re.I) for ln in sec):
+        if any(_CMP_PROP_LINE_RE.match(ln) for ln in sec):
             for ln in sec:
+                if _cmp_parse_adv_header(ln) is not None:
+                    continue
                 qm = re.match(r"^(?:品质|品質|Quality)\s*[:：]\s*\+?(\d+)%", ln, re.I)
                 if qm:
                     quality = int(qm.group(1))
                 prop_lines.append(ln)
             continue
-        if "(implicit)" in joined.lower() or "(固定)" in joined or "(基底)" in joined:
-            for ln in sec:
-                clean = re.sub(r"\s*\((?:implicit|固定|基底)\)\s*$", "", ln, flags=re.I).strip()
-                if clean:
-                    implicit_lines.append(clean)
-            continue
         if any(ln.startswith("「") or ln.startswith('"') for ln in sec) and len(sec) <= 3 and not re.search(r"\d", joined):
             continue
+
+        cur_hdr: dict[str, Any] | None = None
+        sec_is_implicit = "(implicit)" in joined.lower() or "(固定)" in joined or "(基底)" in joined
         for ln in sec:
+            adv_hdr = _cmp_parse_adv_header(ln)
+            if adv_hdr is not None:
+                cur_hdr = adv_hdr
+                continue
             if re.match(r"^(?:物品等级|物品等級|Item Level)\s*[:：]\s*(\d+)", ln, re.I):
                 ilvl = int(re.search(r"(\d+)", ln).group(1))
-            elif re.match(r"^(?:未鉴定|Unidentified|可交易|Mirrored|已复制)", ln, re.I):
                 continue
-            elif "(rune)" in ln.lower() or "(enchant)" in ln.lower() or "(附魔)" in ln:
-                implicit_lines.append(re.sub(r"\s*\((?:rune|enchant|附魔|符文)\)\s*$", "", ln, flags=re.I).strip())
+            if re.match(r"^(?:未鉴定|Unidentified|可交易|Mirrored|已复制|已镜像|无法交易|不能交易|Cannot be traded)", ln, re.I):
+                continue
+            if _CMP_PROP_LINE_RE.match(ln):
+                prop_lines.append(ln)
+                continue
+            clean = _cmp_clean_mod_line(ln)
+            if not clean:
+                continue
+            is_imp = sec_is_implicit or (cur_hdr and cur_hdr.get("kind") in ("implicit", "enchant")) or ("(rune)" in ln.lower() or "(enchant)" in ln.lower() or "(附魔)" in ln or "(implicit)" in ln.lower())
+            if is_imp:
+                implicit_lines.append(clean)
             else:
-                clean = re.sub(r"\s*\((?:fractured|desecrated|crafted|锁定|渎灵)\)\s*$", "", ln, flags=re.I).strip()
-                if clean:
-                    explicit_lines.append(clean)
+                explicit_entries.append((clean, dict(cur_hdr) if cur_hdr else None))
+
+    explicit_lines = [x[0] for x in explicit_entries]
 
     # 英文底材/词缀自动本地化（确保英文客户端粘贴也能正确进 pob2_calc 算分！）
     base_en = base_name if re.search(r"[A-Za-z]{3,}", base_name) else ""
@@ -1279,7 +1451,6 @@ def compare_pob2_item(
         if u_rec and u_rec.get("name"):
             item_name_cn = u_rec["name"]
     if not base_en:
-        # 反查英文底材名供国际服 Trade2 链接使用
         for b in atlas.bases:
             if b.get("name") == base_cn and b.get("english_name"):
                 base_en = b["english_name"]
@@ -1294,20 +1465,26 @@ def compare_pob2_item(
     prop_cn = [_tr_line(x) for x in prop_lines]
     imp_cn = [_tr_line(x) for x in implicit_lines]
     exp_cn = [_tr_line(x) for x in explicit_lines]
+    local_stats = _extract_item_local_stats(prop_lines)
 
     cat, matched_base = resolve_base_and_category(atlas, base_cn or item_name_cn, item_class_raw)
     slot_key = _normalize_slot_key(slot_override) or _infer_slot_key_from_category(cat, base_cn, item_class_raw)
     slot_label, slot_aliases = _SLOT_CANON_MAP.get(slot_key, ("主手武器", ["Weapon 1", "主手"]))
 
-    # 词缀前后缀与 T 级鉴定
+    # 词缀前后缀与 T 级鉴定（若剪贴板自带 PoE2 高级说明等阶，优先采信游戏真实等阶！）
     intel = get_mod_intel(atlas)
     classified_mods: list[dict[str, Any]] = []
-    for ln in exp_cn:
+    for idx_m, ln in enumerate(exp_cn):
+        hdr_info = explicit_entries[idx_m][1] if idx_m < len(explicit_entries) else None
         cls = intel.classify_mod_line(cat, ln, ilvl_hint=ilvl) if cat else {}
+        affix_final = (hdr_info.get("affix") if hdr_info and hdr_info.get("affix") else "") or cls.get("affix_type") or ""
+        tier_final = (hdr_info.get("tier") if hdr_info and hdr_info.get("tier") is not None else None)
+        if tier_final is None:
+            tier_final = cls.get("tier")
         classified_mods.append({
             "text": ln,
-            "affix_type": cls.get("affix_type") or "",
-            "tier": cls.get("tier"),
+            "affix_type": affix_final,
+            "tier": tier_final,
             "tier_total": cls.get("tier_total"),
             "mod_name": cls.get("name") or cls.get("mod_name") or "",
         })
@@ -1327,6 +1504,7 @@ def compare_pob2_item(
 
     # 2) 计算换装前（当前角色）与换装后（替换对应槽位）的完整面板
     base_equip = [dict(x) for x in (equipment or []) if isinstance(x, dict)]
+    has_pob_baseline = bool(base_equip)
     replaced_item = None
     swapped_equip: list[dict[str, Any]] = []
     replaced_flag = False
@@ -1394,40 +1572,82 @@ def compare_pob2_item(
         "int": int(a_att["int"] - b_att["int"]),
     }
 
-    warnings: list[str] = []
-    for rk, rlbl in (("fire_res", "火焰抗性"), ("cold_res", "冰霜抗性"), ("light_res", "闪电抗性")):
-        if a_def[rk] < 75 and a_def[rk] < b_def[rk]:
-            warnings.append(f"换装后{rlbl}降至 {a_def[rk]}%（未满 75%，需用符文/珠宝补 {75 - a_def[rk]}%）")
-    if deltas["spirit"] < 0:
-        warnings.append(f"精魂减少 {abs(deltas['spirit'])} 点，请检查常驻光环/精魂宝石是否够开")
-    for ak, albl in (("str", "力量"), ("dex", "敏捷"), ("int", "智慧")):
-        if deltas[ak] <= -15:
-            warnings.append(f"{albl}下降 {abs(deltas[ak])} 点，留意技能宝石与装备穿戴需求")
-
-    if deltas["dps_pct"] >= 3.0 and deltas["ehp_pct"] >= 0:
-        verdict = f"强烈建议换装：DPS {deltas['dps_pct']:+.1f}%，有效生命 {deltas['ehp_pct']:+.1f}%"
-        verdict_level = "upgrade"
-    elif deltas["dps_pct"] >= 3.0 and deltas["ehp_pct"] < 0:
-        verdict = f"进攻提升（DPS {deltas['dps_pct']:+.1f}%），生存略降（EHP {deltas['ehp_pct']:+.1f}%），可按需权衡"
-        verdict_level = "tradeoff"
-    elif deltas["ehp_pct"] >= 5.0 and deltas["dps_pct"] >= -2.0:
-        verdict = f"防御显著提升（EHP {deltas['ehp_pct']:+.1f}%），输出基本持平（{deltas['dps_pct']:+.1f}%）"
-        verdict_level = "upgrade"
-    elif deltas["dps_pct"] <= -2.0 and deltas["ehp_pct"] <= -2.0:
-        verdict = f"不建议替换：DPS（{deltas['dps_pct']:+.1f}%）与 EHP（{deltas['ehp_pct']:+.1f}%）均低于当前装备"
-        verdict_level = "downgrade"
-    else:
-        verdict = f"接近平替：DPS {deltas['dps_pct']:+.1f}% ｜ EHP {deltas['ehp_pct']:+.1f}%"
-        verdict_level = "sidegrade"
-
     t1_cnt = sum(1 for m in classified_mods if m.get("tier") == 1)
     t2_cnt = sum(1 for m in classified_mods if m.get("tier") == 2)
+    warnings: list[str] = []
+
+    if not has_pob_baseline:
+        # 未导入 PoB2 角色码时，不拿 Lv.90 虚拟模板硬减出误导性的 "-94.5% DPS"，改为诚实的单件实测强度评估！
+        if slot_key in ("weapon1", "weapon2"):
+            deltas["dps"] = 0.0
+            deltas["dps_pct"] = 0.0
+        parts: list[str] = []
+        if local_stats["total_dps"] > 0:
+            sub = []
+            if local_stats["pdps"] > 0:
+                sub.append(f"物理 {local_stats['pdps']:.0f}")
+            if local_stats["edps"] > 0:
+                sub.append(f"元素 {local_stats['edps']:.0f}")
+            if local_stats["cdps"] > 0:
+                sub.append(f"混沌 {local_stats['cdps']:.0f}")
+            parts.append(f"面板秒伤 {local_stats['total_dps']:.1f} DPS" + (f" ({'/'.join(sub)})" if sub else ""))
+        def_bits = []
+        if local_stats["armour"] > 0:
+            def_bits.append(f"护甲 {local_stats['armour']}")
+        if local_stats["evasion"] > 0:
+            def_bits.append(f"闪避 {local_stats['evasion']}")
+        if local_stats["energy_shield"] > 0:
+            def_bits.append(f"护盾 {local_stats['energy_shield']}")
+        if def_bits:
+            parts.append(" · ".join(def_bits))
+        if deltas["life"] > 0:
+            parts.append(f"+{deltas['life']} 生命")
+        if deltas["spirit"] > 0:
+            parts.append(f"+{deltas['spirit']} 精魂")
+        res_add = max(0, deltas["fire_res"]) + max(0, deltas["cold_res"]) + max(0, deltas["light_res"])
+        if res_add > 0:
+            parts.append(f"+{res_add}% 总元素抗")
+        if t1_cnt or t2_cnt:
+            parts.append(f"高阶词缀 {t1_cnt}×T1 / {t2_cnt}×T2")
+        summary_body = " ｜ ".join(parts) if parts else f"{slot_label} · 已解析 {len(classified_mods)} 条词缀"
+        verdict = f"{summary_body}（在设置页绑定 PoB2 角色码后可算精确换装 %DPS/%EHP）"
+        verdict_level = "inspect"
+    else:
+        for rk, rlbl in (("fire_res", "火焰抗性"), ("cold_res", "冰霜抗性"), ("light_res", "闪电抗性")):
+            if a_def[rk] < 75 and a_def[rk] < b_def[rk]:
+                warnings.append(f"换装后{rlbl}降至 {a_def[rk]}%（未满 75%，需用符文/珠宝补 {75 - a_def[rk]}%）")
+        if deltas["spirit"] < 0:
+            warnings.append(f"精魂减少 {abs(deltas['spirit'])} 点，请检查常驻光环/精魂宝石是否够开")
+        for ak, albl in (("str", "力量"), ("dex", "敏捷"), ("int", "智慧")):
+            if deltas[ak] <= -15:
+                warnings.append(f"{albl}下降 {abs(deltas[ak])} 点，留意技能宝石与装备穿戴需求")
+
+        if deltas["dps_pct"] >= 3.0 and deltas["ehp_pct"] >= 0:
+            verdict = f"强烈建议换装：DPS {deltas['dps_pct']:+.1f}%，有效生命 {deltas['ehp_pct']:+.1f}%"
+            verdict_level = "upgrade"
+        elif deltas["dps_pct"] >= 3.0 and deltas["ehp_pct"] < 0:
+            verdict = f"进攻提升（DPS {deltas['dps_pct']:+.1f}%），生存略降（EHP {deltas['ehp_pct']:+.1f}%），可按需权衡"
+            verdict_level = "tradeoff"
+        elif deltas["ehp_pct"] >= 5.0 and deltas["dps_pct"] >= -2.0:
+            verdict = f"防御显著提升（EHP {deltas['ehp_pct']:+.1f}%），输出基本持平（{deltas['dps_pct']:+.1f}%）"
+            verdict_level = "upgrade"
+        elif deltas["dps_pct"] <= -2.0 and deltas["ehp_pct"] <= -2.0:
+            verdict = f"不建议替换：DPS（{deltas['dps_pct']:+.1f}%）与 EHP（{deltas['ehp_pct']:+.1f}%）均低于当前装备"
+            verdict_level = "downgrade"
+        elif deltas["dps_pct"] <= -5.0:
+            verdict = f"输出明显下降：DPS {deltas['dps_pct']:+.1f}% ｜ EHP {deltas['ehp_pct']:+.1f}%"
+            verdict_level = "downgrade"
+        else:
+            verdict = f"接近平替：DPS {deltas['dps_pct']:+.1f}% ｜ EHP {deltas['ehp_pct']:+.1f}%"
+            verdict_level = "sidegrade"
 
     return {
         "ok": True,
+        "has_pob_baseline": has_pob_baseline,
         "slot_key": slot_key,
         "slot_label": slot_label,
         "slot_options": [{"key": k, "label": v[0]} for k, v in _SLOT_CANON_MAP.items()],
+        "local_stats": local_stats,
         "parsed_item": {
             "name": candidate_item["name"],
             "base_name": candidate_item["base"],

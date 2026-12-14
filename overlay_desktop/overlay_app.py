@@ -46,6 +46,7 @@ from win_bridge import (
     focus_window,
     force_bring_overlay_front,
     get_clipboard_text,
+    get_cursor_pos,
     get_foreground_window_info,
     is_poe2_foreground,
     is_poe2_window,
@@ -53,10 +54,13 @@ from win_bridge import (
     relaunch_as_admin,
     send_single_chat_command,
     set_clipboard_text,
+    set_window_opacity,
+    show_popup_near_cursor,
     user32,
 )
 
 OVERLAY_WINDOW_TITLE = "流放实验室 · 桌面悬浮助手"
+POPUP_WINDOW_TITLE = "流放实验室 · 悬浮查价"
 
 
 def resource_path(rel: str) -> Path:
@@ -154,6 +158,10 @@ class OverlayBridgeAPI:
                 self._app.window.on_top = bool(updated.get("always_on_top", True))
             except Exception:
                 pass
+        if "popup_opacity" in (patch or {}):
+            phwnd = self._app._get_popup_hwnd()
+            if phwnd:
+                set_window_opacity(phwnd, float(updated.get("popup_opacity") or 0.91), tool_window=True)
         if "client_txt_path" in (patch or {}):
             self._app.watcher.set_path(str(updated.get("client_txt_path") or ""))
         return {"ok": True, "config": updated}
@@ -174,8 +182,52 @@ class OverlayBridgeAPI:
         raw = SAMPLE_ITEMS.get(key) or SAMPLE_ITEMS["en_bow"]
         return self._app.trade.price_check_item(raw, fetch_live_trade=False)
 
-    def price_check_filtered_mods(self, parsed: dict[str, Any], selected_filters: list[dict[str, Any]]) -> dict[str, Any]:
-        return self._app.trade.price_check_filtered_mods(parsed, selected_filters)
+    def price_check_filtered_mods(
+        self,
+        parsed: dict[str, Any],
+        selected_filters: list[dict[str, Any]],
+        dps_min: Any = None,
+    ) -> dict[str, Any]:
+        d_val = float(dps_min) if dps_min not in (None, "") else None
+        return self._app.trade.price_check_filtered_mods(parsed, selected_filters, dps_min=d_val)
+
+    # ---------- v1.4.0 鼠标旁半透明悬浮查价迷你窗控制 ----------
+    def get_popup_state(self) -> dict[str, Any]:
+        st = dict(self._app._popup_state or {})
+        st["auto_hide"] = bool(self._app.cfg.get("popup_auto_hide", True))
+        return st
+
+    def hide_popup(self, refocus_game: bool = True) -> dict[str, Any]:
+        self._app.hide_popup(refocus_game=bool(refocus_game))
+        return {"ok": True}
+
+    def expand_popup_to_main(self, tab: str = "price") -> dict[str, Any]:
+        self._app.hide_popup(refocus_game=False)
+        self._app.show_window(tab or "price")
+        return {"ok": True}
+
+    def popup_query_mods(
+        self,
+        parsed: dict[str, Any],
+        selected_filters: list[dict[str, Any]],
+        dps_min: Any = None,
+    ) -> dict[str, Any]:
+        d_val = float(dps_min) if dps_min not in (None, "") else None
+        res = self._app.trade.price_check_filtered_mods(parsed, selected_filters, dps_min=d_val)
+        if isinstance(self._app._popup_state.get("result"), dict) and res.get("trade"):
+            self._app._popup_state["result"]["trade"] = res["trade"]
+            self._app._push_js("onPriceResult", self._app._popup_state["result"])
+        return res
+
+    def preview_cursor_popup(self, sample_key: str = "en_bow") -> dict[str, Any]:
+        mx, my = get_cursor_pos()
+        raw = SAMPLE_ITEMS.get(sample_key) or SAMPLE_ITEMS["en_bow"]
+        threading.Thread(
+            target=self._app._run_popup_price_flow,
+            args=(raw, "price", mx, my, True),
+            daemon=True,
+        ).start()
+        return {"ok": True}
 
     def send_trade_action(self, action: str, sender: str, realm: str = "global") -> dict[str, Any]:
         """交易密语单动作合规快捷条：仅发送单条官方斜杠命令或单条感谢密语。"""
@@ -357,12 +409,16 @@ class PoE2LabOverlayApp:
         self.watcher = ClientLogWatcher(on_trade_whisper=self._on_new_trade_whisper)
         self.hotkeys: HotkeyManager | None = None
         self.window = None
+        self.popup_window = None
         self.tray = None
         self.is_visible = True
         self.last_game_hwnd = 0
         self._overlay_hwnd = 0
+        self._popup_hwnd = 0
+        self._popup_state: dict[str, Any] = {}
         self._stop_evt = threading.Event()
         self._ui_ready = threading.Event()
+        self._popup_ready = threading.Event()
 
     def _get_overlay_hwnd(self) -> int:
         if self._overlay_hwnd and user32.IsWindow(self._overlay_hwnd):
@@ -371,6 +427,69 @@ class PoE2LabOverlayApp:
         if hwnd:
             self._overlay_hwnd = hwnd
         return hwnd
+
+    def _get_popup_hwnd(self) -> int:
+        if self._popup_hwnd and user32.IsWindow(self._popup_hwnd):
+            return self._popup_hwnd
+        hwnd = int(user32.FindWindowW(None, POPUP_WINDOW_TITLE) or 0)
+        if hwnd:
+            self._popup_hwnd = hwnd
+        return hwnd
+
+    def _push_popup_js(self, fn_name: str, payload: Any) -> None:
+        if not self.popup_window or not self._popup_ready.is_set():
+            return
+        try:
+            data = json.dumps(payload, ensure_ascii=False)
+            self.popup_window.evaluate_js(f"window.PoE2PopupHUD && window.PoE2PopupHUD.{fn_name}({data});")
+        except Exception:
+            pass
+
+    def show_popup_at(self, mx: int, my: int) -> None:
+        if not self.popup_window:
+            return
+        try:
+            self.popup_window.show()
+            phwnd = self._get_popup_hwnd()
+            if not phwnd:
+                for _ in range(8):
+                    time.sleep(0.04)
+                    phwnd = self._get_popup_hwnd()
+                    if phwnd:
+                        break
+            if phwnd:
+                opacity = float(self.cfg.get("popup_opacity") or 0.91)
+                show_popup_near_cursor(phwnd, mx, my, opacity=opacity)
+        except Exception:
+            pass
+
+    def hide_popup(self, refocus_game: bool = True) -> None:
+        if self.popup_window:
+            try:
+                self.popup_window.hide()
+            except Exception:
+                pass
+        if refocus_game:
+            target = self.last_game_hwnd if (self.last_game_hwnd and is_poe2_window(self.last_game_hwnd)) else find_poe2_window()
+            if target:
+                self.last_game_hwnd = target
+                time.sleep(0.03)
+                focus_window(target)
+
+    def _run_popup_price_flow(self, raw_text: str, mode: str, mx: int, my: int, fetch_live: bool = True) -> None:
+        auto_hide = bool(self.cfg.get("popup_auto_hide", True))
+        loading_payload = {"mode": mode, "auto_hide": auto_hide}
+        self._popup_state = {"loading": loading_payload, "result": None}
+        self.show_popup_at(mx, my)
+        self._push_popup_js("onPopupLoading", loading_payload)
+        self._push_js("onPriceLoading", {"mode": mode})
+
+        res = self.trade.price_check_item(raw_text, fetch_live_trade=fetch_live)
+        res["trigger_mode"] = mode
+        res["_auto_hide"] = auto_hide
+        self._popup_state = {"loading": None, "result": res}
+        self._push_popup_js("onPopupResult", res)
+        self._push_js("onPriceResult", res)
 
     def get_hotkey_diagnostics(self) -> dict[str, Any]:
         hk = self.hotkeys.get_status() if self.hotkeys else {"enabled": bool(self.cfg.get("hotkeys_enabled", True)), "ok_count": 0, "fail_count": 0, "items": [], "last_event": {}}
@@ -465,19 +584,39 @@ class PoE2LabOverlayApp:
             return
 
         if hk_id in (HK_PRICE_CHECK, HK_COMPARE_GEAR):
+            mode = "compare" if hk_id == HK_COMPARE_GEAR else "price"
+            mx, my = get_cursor_pos()
+            use_popup = bool(self.cfg.get("popup_mode", True)) and self.popup_window is not None
             captured, diag = capture_hovered_item_text(trigger_vk=trigger_vk)
-            self.show_window("price")
+
             if not captured or not looks_like_poe2_item(captured):
                 if diag.get("uipi_blocked"):
-                    err_msg = "检测到《流放之路 2》以管理员权限运行，Windows 拦截了普通权限的快捷键复制！请点击右上角「一键管理员重启」立即修复。"
+                    err_msg = "检测到《流放之路 2》以管理员权限运行，Windows 拦截了普通权限的快捷键复制！请点击「一键以管理员重启」立即修复。"
                 else:
-                    err_msg = "未捕获到 PoE2 装备文本。请确认：① 鼠标正悬停在装备上；② 游戏为「无边框窗口化」；③ 若游戏以管理员运行，请点顶部「管理员重启」按钮；也可先在游戏按 Ctrl+C 再点「读取剪贴板查价」。"
-                self._push_js("onPriceResult", {"ok": False, "error": err_msg, "uipi_blocked": bool(diag.get("uipi_blocked"))})
+                    err_msg = "未捕获到 PoE2 装备文本。请确认：① 鼠标正悬停在装备上；② 游戏为「无边框窗口化」；③ 若游戏以管理员运行，请点「管理员重启」；也可先按 Ctrl+C 再点「读取剪贴板查价」。"
+                err_payload = {
+                    "ok": False,
+                    "error": err_msg,
+                    "uipi_blocked": bool(diag.get("uipi_blocked")),
+                    "_auto_hide": bool(self.cfg.get("popup_auto_hide", True)),
+                }
+                if use_popup:
+                    self._popup_state = {"loading": None, "result": err_payload}
+                    self.show_popup_at(mx, my)
+                    self._push_popup_js("onPopupResult", err_payload)
+                else:
+                    self.show_window("price")
+                    self._push_js("onPriceResult", err_payload)
                 return
-            self._push_js("onPriceLoading", {"mode": "compare" if hk_id == HK_COMPARE_GEAR else "price"})
-            res = self.trade.price_check_item(captured, fetch_live_trade=True)
-            res["trigger_mode"] = "compare" if hk_id == HK_COMPARE_GEAR else "price"
-            self._push_js("onPriceResult", res)
+
+            if use_popup:
+                self._run_popup_price_flow(captured, mode, mx, my, fetch_live=True)
+            else:
+                self.show_window("price")
+                self._push_js("onPriceLoading", {"mode": mode})
+                res = self.trade.price_check_item(captured, fetch_live_trade=True)
+                res["trigger_mode"] = mode
+                self._push_js("onPriceResult", res)
 
     def _background_market_loop(self) -> None:
         # 启动后立即异步同步国际服最新行情，随后每 30 分钟自动刷新
@@ -520,6 +659,11 @@ class PoE2LabOverlayApp:
                 self.tray.stop()
             except Exception:
                 pass
+        if self.popup_window:
+            try:
+                self.popup_window.destroy()
+            except Exception:
+                pass
         if self.window:
             try:
                 self.window.destroy()
@@ -528,6 +672,13 @@ class PoE2LabOverlayApp:
 
     def _on_ui_loaded(self) -> None:
         self._ui_ready.set()
+
+    def _on_popup_loaded(self) -> None:
+        self._popup_ready.set()
+        if self._popup_state.get("result"):
+            self._push_popup_js("onPopupResult", self._popup_state["result"])
+        elif self._popup_state.get("loading"):
+            self._push_popup_js("onPopupLoading", self._popup_state["loading"])
 
     def _background_boot_sync(self) -> None:
         # 1) 静默校验已登录的网页账号与今日 AI 剩余次数
@@ -570,6 +721,7 @@ class PoE2LabOverlayApp:
 
         compact = bool(self.cfg.get("compact_mode", False))
         ui_index = resource_path("ui/index.html")
+        ui_popup = resource_path("ui/popup.html")
         api = OverlayBridgeAPI(self)
 
         self.window = webview.create_window(
@@ -585,6 +737,23 @@ class PoE2LabOverlayApp:
             background_color="#09080B",
         )
         self.window.events.loaded += self._on_ui_loaded
+
+        # 预热隐藏的鼠标旁半透明悬浮查价迷你窗（Ctrl+D / Alt+E 时 <30ms 秒弹鼠标旁，无需切回大窗口！）
+        if ui_popup.is_file():
+            self.popup_window = webview.create_window(
+                title=POPUP_WINDOW_TITLE,
+                url=str(ui_popup),
+                js_api=api,
+                width=435,
+                height=550,
+                min_size=(370, 320),
+                frameless=True,
+                easy_drag=False,
+                on_top=True,
+                hidden=True,
+                background_color="#0B0910",
+            )
+            self.popup_window.events.loaded += self._on_popup_loaded
 
         wv_cache = get_data_dir() / "webview2_data"
         wv_cache.mkdir(parents=True, exist_ok=True)
@@ -605,6 +774,9 @@ def run_self_test() -> int:
         "ui/index.html",
         "ui/app.css",
         "ui/app.js",
+        "ui/popup.html",
+        "ui/popup.css",
+        "ui/popup.js",
         "assets/logo.png",
         "assets/trade2_stats_map.json",
         "assets/poe2_zh_patcher.exe",

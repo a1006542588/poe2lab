@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>流放实验室 · 悬浮查价</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="hud-shell" id="hud-shell">
+    <!-- Top draggable mini bar -->
+    <header class="hud-bar pywebview-drag-region">
+      <div class="hud-brand">
+        <span class="hud-gem">◆</span>
+        <span class="hud-title">流放实验室</span>
+        <span class="hud-tag" id="hud-realm-tag">国服 CN</span>
+        <span class="hud-mode" id="hud-mode-tag">Ctrl+D</span>
+      </div>
+      <div class="hud-controls">
+        <button type="button" class="hud-icon-btn" id="btn-hud-pin" title="固定窗口（勾选后点击游戏不自动关闭）" onclick="PoE2PopupHUD.togglePin()">📌</button>
+        <button type="button" class="hud-mini-btn" title="切换到完整主控台" onclick="PoE2PopupHUD.expandToMain()">主界面</button>
+        <button type="button" class="hud-icon-btn hud-close" title="关闭并回到游戏 (Esc)" onclick="PoE2PopupHUD.close(true)">✕</button>
+      </div>
+    </header>
+
+    <!-- Main scrollable HUD body -->
+    <main class="hud-body" id="hud-body">
+      <div class="hud-empty">
+        <div class="hud-spinner"></div>
+        <div class="hud-empty-title">准备就绪 · 等待捕获装备</div>
+        <div class="hud-empty-sub">在游戏内悬停装备按 Ctrl+D / Alt+E，按 Esc 秒回游戏</div>
+      </div>
+    </main>
+
+    <!-- Sticky action footer -->
+    <footer class="hud-foot" id="hud-foot" hidden>
+      <div class="hud-foot-left">
+        <button type="button" class="hud-btn hud-btn-gold" id="btn-hud-requery" onclick="PoE2PopupHUD.requeryMods()">🔍 按勾选查同款</button>
+        <button type="button" class="hud-btn" id="btn-hud-portal" onclick="PoE2PopupHUD.openPortal()">官盘集市 ↗</button>
+      </div>
+      <span class="hud-foot-hint" id="hud-foot-hint">Esc 关</span>
+    </footer>
+  </div>
+  <div class="hud-toast" id="hud-toast" hidden></div>
+  <script src="popup.js"></script>
+</body>
+</html>
