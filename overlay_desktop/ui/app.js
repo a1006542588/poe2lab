@@ -3,7 +3,7 @@
    ========================================================================== */
 
 (function () {
-  const TABS = ["price", "maps", "macros", "campaign", "settings", "manual"];
+  const TABS = ["price", "patches", "maps", "macros", "campaign", "settings", "manual"];
 
   const REGEX_PRESETS = [
     { id: "no_regen", kind: "avoid", label: "无法回复生命/魔力", cn: "无法回复", en: "cannot reg" },
@@ -80,6 +80,7 @@
       ],
     },
     maps: null,
+    patches: null,
     lastPriceRes: null,
     activeWhisper: null,
     regexLang: "cn",
@@ -173,6 +174,7 @@
       if (panel) panel.classList.toggle("active", isCur);
     });
     if (t === "maps") refreshMaps();
+    if (t === "patches") refreshPatches();
   }
 
   /* ==================== Realm & Telemetry ==================== */
@@ -751,6 +753,223 @@
     toast(res?.message || "已复制装备并打开流放实验室网页版");
   }
 
+  /* ==================== All-in-One Patch, Filter & Localization Center (v1.2.0) ==================== */
+  function renderPatchesOverview(ov) {
+    if (!ov) return;
+    STATE.patches = ov;
+    const gInp = document.getElementById("patch-game-dir");
+    const dInp = document.getElementById("patch-docs-dir");
+    const procPill = document.getElementById("patch-proc-pill");
+    const chipsBox = document.getElementById("patch-detected-chips");
+    if (gInp && document.activeElement !== gInp) gInp.value = ov.game_dir || "";
+    if (dInp) dInp.value = ov.documents_dir || "";
+    if (procPill) {
+      if (ov.poe2_running) {
+        procPill.textContent = `游戏运行中 (${(ov.poe2_procs || []).join(",")}) · 写入前请先退出`;
+        procPill.className = "pill pill-crimson";
+      } else {
+        procPill.textContent = "游戏未运行 · 可安全写入";
+        procPill.className = "pill pill-emerald";
+      }
+    }
+    if (chipsBox) {
+      const installs = ov.installations || [];
+      chipsBox.innerHTML = installs.length
+        ? installs.map((it) => `
+            <button type="button" class="btn btn-sm ${it.path === ov.game_dir ? "btn-cyan" : "btn-ghost"}" style="font-size:11px;padding:2px 7px" data-gdir="${esc(it.path)}" onclick="PoE2OverlayUI.saveGameDir(this.dataset.gdir)">
+              ${esc(it.label.split("（")[0])}
+            </button>`).join("")
+        : '<span class="dim" style="font-size:11.5px">未在默认盘符自动扫到游戏根目录（点右侧「浏览选择」指定即可）</span>';
+    }
+
+    // Sync filter language selector with current realm automatically
+    const pfLang = document.getElementById("pf-lang");
+    if (pfLang && !pfLang.dataset.touched) {
+      pfLang.value = STATE.config.realm === "cn" ? "cn_zh" : "global_en";
+    }
+
+    renderInstalledFiltersList(ov.filters || []);
+    renderIniStatus(ov.ini || {});
+  }
+
+  function renderInstalledFiltersList(list) {
+    const box = document.getElementById("patch-filters-list");
+    if (!box) return;
+    if (!list.length) {
+      box.innerHTML = '<div class="dim" style="font-size:11.5px;padding:6px">暂无已安装的 .filter 文件，点击上方「一键生成并直装进游戏」即可自动写入。</div>';
+      return;
+    }
+    box.innerHTML = list.map((f) => `
+      <div class="patch-filter-row">
+        <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+          <strong style="color:${f.is_poe2lab ? "var(--gold-bright)" : "var(--text-main)"}">${esc(f.name)}</strong>
+          <span class="dim mono" style="font-size:11px;margin-left:6px">${f.size_kb} KB · ${esc(f.updated_at)}</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:11px" data-fn="${esc(f.name)}" onclick="PoE2OverlayUI.deleteFilterNow(this.dataset.fn)">移除</button>
+      </div>`).join("");
+  }
+
+  function renderIniStatus(ini) {
+    const badge = document.getElementById("patch-ini-badge");
+    const meta = document.getElementById("patch-ini-meta");
+    const restoreBtn = document.getElementById("btn-pi-restore");
+    if (badge) {
+      badge.textContent = ini.exists ? `当前：${ini.renderer || "默认"}` : "尚未生成配置文件";
+    }
+    if (meta) {
+      meta.textContent = ini.has_backup
+        ? `已存原始备份 (${ini.backup_time}) · 路径：${ini.path || ""}`
+        : `目标路径：${ini.path || "Documents\\My Games\\Path of Exile 2\\poe2_production_Config.ini"}`;
+    }
+    if (restoreBtn) restoreBtn.disabled = !ini.has_backup;
+  }
+
+  async function refreshPatches() {
+    const ov = await apiCall("get_patch_overview");
+    if (ov) renderPatchesOverview(ov);
+  }
+
+  async function saveGameDir(pathStr) {
+    const res = await apiCall("set_game_dir", pathStr || "");
+    if (res && res.ok) {
+      renderPatchesOverview(res.overview);
+      toast("已更新《流放之路 2》游戏目录");
+    } else if (res && res.error) {
+      toast(res.error);
+    }
+  }
+
+  async function browseGameDir() {
+    const res = await apiCall("browse_game_dir");
+    if (res && res.ok) {
+      renderPatchesOverview(res.overview);
+      toast("已绑定游戏根目录，可点击「只读体检」校验状态");
+    } else if (res && res.error) {
+      toast(res.error);
+    }
+  }
+
+  async function runClientZh(action) {
+    const logEl = document.getElementById("patch-zh-log");
+    const badge = document.getElementById("patch-zh-badge");
+    if (action === "apply") {
+      const okConfirm = Boolean(document.getElementById("patch-zh-confirm")?.checked);
+      if (!okConfirm) {
+        toast("请先勾选上方「我已完全退出游戏并知晓风险提示」确认框");
+        return;
+      }
+    }
+    const gdir = (document.getElementById("patch-game-dir")?.value || "").trim();
+    if (logEl) logEl.textContent = action === "status" ? "正在只读体检 Bundles2 资源完整性，请稍候…" : "正在校验并处理 Bundles2 汉化资源（约 3–10 秒），请勿关闭程序…";
+    const res = await apiCall("run_client_zh_patch", action, gdir);
+    if (!res) { toast("请在桌面版 EXE 中运行客户端汉化"); return; }
+    if (logEl) logEl.textContent = res.output || res.error || "已完成";
+    if (badge) {
+      if (res.state === "patched") {
+        badge.textContent = "已安装繁中+字幕";
+        badge.className = "pill pill-emerald";
+      } else if (res.state === "original") {
+        badge.textContent = "原版未打补丁";
+        badge.className = "pill pill-cyan";
+      } else {
+        badge.textContent = res.ok ? "检查完成" : "需处理";
+        badge.className = "pill " + (res.ok ? "pill-gold" : "pill-crimson");
+      }
+    }
+    toast(res.ok ? (action === "apply" ? "客户端中文与过场字幕安装完成！" : (action === "restore" ? "已无损还原为 Steam 原版！" : "只读体检完成")) : (res.error || "执行未完成"));
+    refreshPatches();
+  }
+
+  async function installFilterNow() {
+    const btn = document.getElementById("btn-pf-install");
+    if (btn) { btn.disabled = true; btn.textContent = "同步市价生成中…"; }
+    try {
+      const opts = {
+        strictness: Number(document.getElementById("pf-strict")?.value ?? 2),
+        server_lang: document.getElementById("pf-lang")?.value || "global_en",
+        theme: document.getElementById("pf-theme")?.value || "sanctum_gold",
+        build_archetype: document.getElementById("pf-arch")?.value || "ranger_bow",
+        use_live_market: true,
+      };
+      const res = await apiCall("install_loot_filter", opts);
+      if (res && res.ok) {
+        renderInstalledFiltersList(res.filters || []);
+        toast(res.message || "过滤器已直装到游戏目录！");
+      } else {
+        toast(res?.error || "安装过滤器失败");
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "一键生成并直装进游戏"; }
+    }
+  }
+
+  async function deleteFilterNow(filename) {
+    const res = await apiCall("delete_installed_filter", filename);
+    if (res && res.ok) {
+      renderInstalledFiltersList(res.filters || []);
+      toast(res.message || "已删除过滤器");
+    } else if (res?.error) {
+      toast(res.error);
+    }
+  }
+
+  async function applyIniPatchNow() {
+    const btn = document.getElementById("btn-pi-apply");
+    if (btn) { btn.disabled = true; btn.textContent = "备份并合并中…"; }
+    try {
+      const opts = {
+        preset: document.getElementById("pi-preset")?.value || "fps_turbo",
+        renderer_type: document.getElementById("pi-renderer")?.value || "DirectX12",
+        enable_subtitles: Boolean(document.getElementById("pi-subtitles")?.checked),
+        disable_reverb: Boolean(document.getElementById("pi-reverb")?.checked),
+        replay_intro: Boolean(document.getElementById("pi-intro")?.checked),
+      };
+      const res = await apiCall("apply_ini_patch", opts);
+      if (res && res.ok) {
+        renderIniStatus(res.ini || {});
+        toast(res.message || "稳帧配置已安全写入！");
+      } else {
+        toast(res?.error || "写入配置失败");
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "安全合并写入（保留键位）"; }
+    }
+  }
+
+  async function restoreIniNow() {
+    const res = await apiCall("restore_ini_backup");
+    if (res && res.ok) {
+      renderIniStatus(res.ini || {});
+      toast(res.message || "已还原配置文件备份");
+    } else {
+      toast(res?.error || "还原失败");
+    }
+  }
+
+  async function exportUserscript() {
+    const btn = document.getElementById("btn-us-export");
+    const st = document.getElementById("patch-us-status");
+    const mode = document.getElementById("patch-us-mode")?.value || "bilingual";
+    if (btn) { btn.disabled = true; btn.textContent = "拉取词库中…"; }
+    try {
+      const res = await apiCall("export_trade_userscript", mode);
+      if (res && res.ok) {
+        if (st) st.textContent = `已保存至：${res.path} (${res.size_kb} KB)`;
+        toast(res.message || "已导出最新油猴脚本！");
+      } else {
+        if (st) st.textContent = res?.error || "导出失败";
+        toast(res?.error || "导出失败");
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "一键导出脚本"; }
+    }
+  }
+
+  async function openPatchFolder(kind) {
+    const res = await apiCall("open_patch_folder", kind || "documents");
+    if (res && !res.ok && res.error) toast(res.error);
+  }
+
   /* ==================== Live Client.txt Map HUD ==================== */
   function renderMaps(snap) {
     if (!snap) return;
@@ -1153,6 +1372,7 @@
       if (state.config) STATE.config = Object.assign(STATE.config, state.config);
       if (state.market && state.market.item_count) STATE.market = state.market;
       if (state.maps) STATE.maps = state.maps;
+      if (state.patches) STATE.patches = state.patches;
       STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
     }
     renderRealmAndTelemetry();
@@ -1161,6 +1381,7 @@
     renderCampaign();
     renderPriceEmpty();
     if (STATE.maps) renderMaps(STATE.maps);
+    if (STATE.patches) renderPatchesOverview(STATE.patches);
 
     // 1 秒本地读秒器：在刷图面板激活时实时跳动当前地图计时
     setInterval(() => {
@@ -1189,6 +1410,16 @@
     showTradeWhisperBar,
     dismissTradeBar,
     doTradeAction,
+    refreshPatches,
+    saveGameDir,
+    browseGameDir,
+    runClientZh,
+    installFilterNow,
+    deleteFilterNow,
+    applyIniPatchNow,
+    restoreIniNow,
+    exportUserscript,
+    openPatchFolder,
     refreshMaps,
     autoDetectLog,
     browseLog,

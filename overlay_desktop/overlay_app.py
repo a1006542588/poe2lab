@@ -22,6 +22,7 @@ from typing import Any
 
 from config_store import APP_VERSION, ConfigStore, get_data_dir
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
+from patch_manager import PatchManager, _merge_ini_text
 from trade_client import SAMPLE_ITEMS, TradeClient
 from win_bridge import (
     HK_CAMPAIGN,
@@ -62,6 +63,7 @@ class OverlayBridgeAPI:
             "config": self._app.cfg.get_all(),
             "market": self._app.trade.get_market_summary(),
             "maps": self._app.watcher.get_snapshot(),
+            "patches": self._app.patches.get_overview(),
             "hotkeys_registered": self._app.hotkeys.registered if self._app.hotkeys else {},
             "samples": list(SAMPLE_ITEMS.keys()),
         }
@@ -202,6 +204,48 @@ class OverlayBridgeAPI:
     def sync_cn_prices_to_server(self) -> dict[str, Any]:
         return self._app.trade.sync_cn_prices_to_server()
 
+    # ---------- v1.2.0 一站式客户端汉化 / 过滤器 / 稳帧 INI / 油猴脚本 ----------
+    def get_patch_overview(self) -> dict[str, Any]:
+        return self._app.patches.get_overview()
+
+    def set_game_dir(self, path_str: str) -> dict[str, Any]:
+        return self._app.patches.set_game_dir(path_str)
+
+    def browse_game_dir(self) -> dict[str, Any]:
+        if not self._app.window:
+            return {"ok": False, "error": "窗口未就绪"}
+        try:
+            import webview
+            dlg_type = getattr(getattr(webview, "FileDialog", None), "FOLDER", getattr(webview, "FOLDER_DIALOG", 20))
+            res = self._app.window.create_file_dialog(dlg_type)
+            if res and len(res) > 0:
+                picked = str(res[0])
+                return self._app.patches.set_game_dir(picked)
+            return {"ok": False, "cancelled": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:140]}
+
+    def run_client_zh_patch(self, action: str = "status", game_dir: str = "") -> dict[str, Any]:
+        return self._app.patches.run_client_zh_patch(action=action, game_dir=game_dir)
+
+    def install_loot_filter(self, opts: dict[str, Any]) -> dict[str, Any]:
+        return self._app.patches.install_loot_filter(opts or {})
+
+    def delete_installed_filter(self, filename: str) -> dict[str, Any]:
+        return self._app.patches.delete_installed_filter(filename)
+
+    def apply_ini_patch(self, opts: dict[str, Any]) -> dict[str, Any]:
+        return self._app.patches.apply_ini_patch(opts or {})
+
+    def restore_ini_backup(self) -> dict[str, Any]:
+        return self._app.patches.restore_ini_backup()
+
+    def export_trade_userscript(self, mode: str = "bilingual") -> dict[str, Any]:
+        return self._app.patches.export_trade_userscript(mode)
+
+    def open_patch_folder(self, kind: str = "documents") -> dict[str, Any]:
+        return self._app.patches.open_folder(kind)
+
     def set_window_mode(self, compact: bool) -> dict[str, Any]:
         self._app.set_compact_mode(bool(compact))
         return {"ok": True, "compact": bool(compact)}
@@ -227,6 +271,7 @@ class PoE2LabOverlayApp:
     def __init__(self):
         self.cfg = ConfigStore()
         self.trade = TradeClient(self.cfg)
+        self.patches = PatchManager(self.cfg)
         self.watcher = ClientLogWatcher(on_trade_whisper=self._on_new_trade_whisper)
         self.hotkeys: HotkeyManager | None = None
         self.window = None
@@ -433,11 +478,26 @@ class PoE2LabOverlayApp:
 def run_self_test() -> int:
     """编译后无头自检：验证配置、EN/CN 剪贴板解析、词缀映射官盘 Stat ID、poe2lab.cc 行情拉取与 Client.txt 解析。"""
     print(f"[SELF-TEST] PoE2 Lab Overlay v{APP_VERSION}")
-    ui_files = ["ui/index.html", "ui/app.css", "ui/app.js", "assets/logo.png", "assets/trade2_stats_map.json"]
+    ui_files = [
+        "ui/index.html",
+        "ui/app.css",
+        "ui/app.js",
+        "assets/logo.png",
+        "assets/trade2_stats_map.json",
+        "assets/poe2_zh_patcher.exe",
+    ]
     for rf in ui_files:
         p = resource_path(rf)
         assert p.exists(), f"Missing resource: {p}"
     print(f"[PASS] All {len(ui_files)} bundled UI/asset resources present")
+
+    # Verify non-destructive INI merge + PatchManager overview
+    merged = _merge_ini_text("[DISPLAY]\nvsync=on\ncustom_keep=1\n", {"DISPLAY": {"vsync": "off", "renderer_type": "DirectX12"}, "GENERAL": {"enable_subtitles": "true"}})
+    assert "custom_keep=1" in merged and "vsync=off" in merged and "renderer_type=DirectX12" in merged and "enable_subtitles=true" in merged
+    pm = PatchManager(ConfigStore())
+    ov = pm.get_overview()
+    assert ov["ok"] and ov["patcher_bundled"]
+    print(f"[PASS] PatchManager ready: installs={len(ov['installations'])} filters={len(ov['filters'])} docs={ov['documents_dir']}")
 
     cfg = ConfigStore()
     tc = TradeClient(cfg)

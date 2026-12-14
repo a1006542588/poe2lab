@@ -1029,13 +1029,16 @@
               <button class="btn btn-gold-outline" onclick="PoE2Workshop.exportI18n('glossary_json')">⬇ 导出 JSON 中英对照词典</button>
             </div>
 
-            <div class="wk-export-card">
+            <div class="wk-export-card" style="border-color:rgba(216,168,90,.48);background:rgba(216,168,90,.07)">
               <div style="display:flex;justify-content:space-between;align-items:center">
-                <strong>客户端汉化自定义词库包 (.zip)</strong>
-                <span class="wk-tag wk-tag-warn">客户端补丁 · 附风险说明</span>
+                <strong style="color:var(--gold-strong)">国际服客户端一键中文 + 过滤 + 稳帧补丁（已全集成桌面版 v1.2.0）</strong>
+                <span class="wk-tag wk-tag-warn">推荐 · 内置补丁引擎</span>
               </div>
-              <div style="font-size:12px;color:var(--muted)">导出你的自定义词典 (JSON/TSV) + 字体清单 + Steam(<code>Bundles2\\_.index.bin</code>) / 独立端(<code>Content.ggpk</code>) 本地补丁配套说明。</div>
-              <button class="btn" onclick="PoE2Workshop.exportI18n('client_patch_zip')">导出客户端汉化定制包 (.zip)</button>
+              <div style="font-size:12px;color:var(--muted);line-height:1.6">网页版仅导出纯词典与油猴脚本；如需<strong>一键激活 Steam/Epic 国际服客户端内置繁中界面 + 7 段过场中文字幕（自动校验备份与一键还原）</strong>，并同步一站式直装掉落过滤与稳帧 Config.ini，请直接使用桌面悬浮助手 v1.2.0！</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-primary" onclick="PoE2Workshop.switchTab('desktop')">前往下载一站式桌面版 v1.2.0 →</button>
+                <button class="btn" onclick="PoE2Workshop.exportI18n('client_patch_zip')">仅下载词库包 (.zip)</button>
+              </div>
             </div>
 
             <div class="wk-notice" style="margin-top:10px">
@@ -2369,7 +2372,7 @@
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                专为《流放之路 2》1.0 打造的轻量游戏内悬浮伴侣。游戏内悬停任意装备或通货按 <kbd>Ctrl+D</kbd>，毫秒级弹出<strong>实时查价 + 词缀 T 级评定 + 换装 DPS/EHP 对比</strong>；后台自动监听 <code>Client.txt</code> 实时记录刷图节奏与交易密语，并集成 <code>F5</code> 回藏身处、一键重载过滤、异界避坑正则与 1.0 开荒永久奖励清单。
+                专为《流放之路 2》1.0 打造的一站式全能桌面端（<strong>v1.2.0 全面集成「汉化·过滤·补丁」中心</strong>）：内置 Steam/Epic 国际服客户端一键中文与过场字幕（自动备份/还原）、掉落过滤一键直装游戏目录、团战稳帧 INI 无损合并、网页市集油猴脚本导出；同时保留 <kbd>Ctrl+D</kbd> 勾选词缀精准查价、高清鉴宝海报、交易密语快捷条与 <code>Client.txt</code> 刷图 HUD！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
@@ -2437,11 +2440,11 @@
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">6. 国际服查价汉化 + 国服实盘直连</strong>
-              <span class="wk-tag" style="border-color:rgba(216,168,90,.42);color:var(--gold-strong)">隐私仅存本机</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">6. 一站式客户端中文 · 过滤直装 · 稳帧补丁 (v1.2.0)</strong>
+              <span class="wk-tag" style="border-color:rgba(216,168,90,.42);color:var(--gold-strong)">自动备份还原</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              玩国际服看不懂英文词缀？<kbd>Ctrl+D</kbd> 自动附带中文词缀对照翻译，完全不改客户端文件。玩腾讯国服只需在本机填入一次 <code>POESESSID</code>（严禁上传服务器），即可直连 <code>poe.game.qq.com</code> 拉取国服真实在售挂单均价。
+              自动识别 Steam/Epic 国际服、WeGame 国服与 OneDrive 文档目录：内置 Steam 国际服一键客户端中文 + 7 段过场字幕（只读体检 + 自动 SHA-256 备份还原），同步一键直装 1.0 实时市价掉落过滤、无损合并稳帧 <code>Config.ini</code> 与导出市集油猴脚本！
             </p>
           </div>
         </div>

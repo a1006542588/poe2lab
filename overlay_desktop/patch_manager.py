@@ -1,0 +1,749 @@
+"""流放实验室桌面助手 · 一站式客户端汉化 / 掉落过滤 / 稳帧 INI / 油猴脚本管理引擎 (v1.2.0).
+
+核心能力：
+1. 严格仅识别《流放之路 2》（Steam / Epic / 官服独立端 / 腾讯国服降临），绝不误触流放之路 1。
+2. Win32 SHGetFolderPathW 精准定位真实「我的文档」（完美兼容 OneDrive 重定向）下的过滤器与 INI 目录。
+3. 国际服 Steam 客户端一键中文（内置 MIT 开源原生补丁子引擎 poe2_zh_patcher.exe，支持只读体检、自动备份、过场字幕与一键无损还原）。
+4. 掉落过滤一键同步 poe2lab.cc 最新 1.0 实时市价分档并直接写入游戏目录（支持按 F6 秒重载 + 过滤文件管理）。
+5. poe2_production_Config.ini 稳帧/画质补丁按 Section 无损合并（保留玩家全部键位与登录态）+ 原始备份一键还原。
+6. 网页市集 & poe.ninja 零风险汉化油猴脚本一键导出。
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from config_store import APP_VERSION, ConfigStore, get_data_dir
+from log_watcher import _is_poe2_game_dir, _steam_library_roots, is_likely_poe1_path
+
+CREATE_NO_WINDOW = 0x08000000
+CSIDL_PERSONAL = 5  # My Documents (handles OneDrive redirection accurately)
+
+INI_PRESETS: dict[str, dict[str, Any]] = {
+    "fps_turbo": {
+        "label": "团战极致稳帧（中低配 / 裂隙迷雾满油推荐）",
+        "desc": "开启 DirectX12 + 动态分辨率 + 动态剔除 + 关闭高耗能音频混响与软阴影，大幅缓解裂隙/深渊卡顿掉帧。",
+        "sections": {
+            "DISPLAY": {
+                "renderer_type": "DirectX12",
+                "dynamic_resolution_mode": "enabled",
+                "target_framerate": "60",
+                "dynamic_culling": "true",
+                "shadow_type": "hardware_3_samples",
+                "global_illumination_detail": "0",
+                "water_detail": "0",
+                "texture_filtering": "1",
+                "bloom_strength": "0.25",
+                "vsync": "off",
+            },
+            "SOUND": {
+                "reverb_enabled2": "false",
+                "channel_count": "low",
+            },
+            "GENERAL": {
+                "use_engine_multithreading": "true",
+            },
+        },
+    },
+    "balanced": {
+        "label": "画质帧率均衡（主流独显日常推荐）",
+        "desc": "保留清晰暗黑质感与基础光影，同时启用 DX12 多核优化与动态防卡顿机制，兼顾流畅度与画面表现。",
+        "sections": {
+            "DISPLAY": {
+                "renderer_type": "DirectX12",
+                "dynamic_resolution_mode": "enabled",
+                "target_framerate": "90",
+                "dynamic_culling": "true",
+                "shadow_type": "hardware_7_samples",
+                "global_illumination_detail": "1",
+                "bloom_strength": "0.5",
+                "vsync": "off",
+            },
+            "SOUND": {
+                "reverb_enabled2": "false",
+                "channel_count": "medium",
+            },
+            "GENERAL": {
+                "use_engine_multithreading": "true",
+            },
+        },
+    },
+    "high_refresh": {
+        "label": "高刷高清流畅（高端显卡 144Hz+ 推荐）",
+        "desc": "关闭动态降分辨率保持原生锐利画质，开启 DX12 多核线程与适度动态剔除保障高刷稳定输出。",
+        "sections": {
+            "DISPLAY": {
+                "renderer_type": "DirectX12",
+                "dynamic_resolution_mode": "disabled",
+                "target_framerate": "144",
+                "dynamic_culling": "true",
+                "shadow_type": "hardware_7_samples",
+                "global_illumination_detail": "1",
+                "bloom_strength": "0.65",
+                "vsync": "off",
+            },
+            "SOUND": {
+                "reverb_enabled2": "true",
+                "channel_count": "high",
+            },
+            "GENERAL": {
+                "use_engine_multithreading": "true",
+            },
+        },
+    },
+}
+
+FALLBACK_FILTER_TEMPLATE = """# ==============================================================================
+# 流放实验室 PoE2 Lab · 离线保底 1.0 掉落过滤器 (严格度 {strictness})
+# ==============================================================================
+
+Show
+    Class == "Currency"
+    BaseType == "Mirror of Kalandra" "Divine Orb" "Perfect Jeweller's Orb" "Fracturing Orb" "Greater Jeweller's Orb" "神圣石" "卡兰德的魔镜" "破裂宝珠" "完美工匠石"
+    SetFontSize 45
+    SetTextColor 255 0 0 255
+    SetBorderColor 255 0 0 255
+    SetBackgroundColor 255 255 255 255
+    PlayAlertSound 6 300
+    PlayEffect Red
+    MinimapIcon 0 Red Star
+
+Show
+    Class == "Currency" "Omen" "通货" "预兆"
+    BaseType "Omen of" "预兆" "Exalted" "Chaos" "Annulment" "崇高石" "混沌石" "剥离石" "远古" "液化"
+    SetFontSize 40
+    SetTextColor 255 215 110 255
+    SetBorderColor 255 215 110 255
+    SetBackgroundColor 30 22 14 245
+    PlayAlertSound 1 260
+    PlayEffect Yellow
+    MinimapIcon 0 Yellow Diamond
+
+Show
+    Rarity == Unique
+    SetFontSize 38
+    SetTextColor 255 140 40 255
+    SetBorderColor 255 140 40 255
+    SetBackgroundColor 42 18 8 240
+    PlayAlertSound 3 260
+    PlayEffect Orange
+    MinimapIcon 1 Brown Star
+
+Show
+    Class == "Waystones" "Pinnacle Keys" "引路石"
+    WaystoneTier >= {min_tier}
+    SetFontSize 36
+    SetTextColor 126 230 221 255
+    SetBorderColor 126 230 221 255
+    SetBackgroundColor 14 28 32 235
+    PlayAlertSound 2 220
+    PlayEffect Cyan
+    MinimapIcon 1 Cyan Triangle
+
+Show
+    BaseType == "Gold" "金币"
+    StackSize >= {min_gold}
+    SetFontSize 30
+    SetTextColor 235 205 130 255
+    SetBackgroundColor 18 15 12 190
+
+Show
+    Rarity >= Rare
+    SetFontSize 32
+    SetBorderColor 216 168 90 190
+"""
+
+
+def _resource_path(rel: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / rel
+
+
+def get_documents_dir() -> Path:
+    """使用 Win32 SHGetFolderPathW 获取真实 Windows「我的文档」（自动兼容 OneDrive 重定向）。"""
+    try:
+        buf = ctypes.create_unicode_buffer(260)
+        rc = ctypes.windll.shell32.SHGetFolderPathW(0, CSIDL_PERSONAL, 0, 0, buf)
+        if rc == 0 and buf.value:
+            p = Path(buf.value)
+            if p.exists():
+                return p
+    except Exception:
+        pass
+    home = Path.home()
+    for cand in (home / "Documents", home / "OneDrive" / "Documents"):
+        if cand.exists():
+            return cand
+    return home / "Documents"
+
+
+def get_poe2_documents_dir() -> Path:
+    """获取 PoE2 配置文件与掉落过滤器目录（Documents\\My Games\\Path of Exile 2）。"""
+    docs = get_documents_dir()
+    primary = docs / "My Games" / "Path of Exile 2"
+    if primary.exists():
+        return primary
+    # 检查腾讯国服是否创建了中文文档子目录
+    for alt_name in ("流放之路：降临", "流放之路降临", "Path of Exile 2"):
+        alt = docs / "My Games" / alt_name
+        if alt.exists():
+            return alt
+    return primary
+
+
+def is_poe2_running() -> tuple[bool, list[str]]:
+    """检测《流放之路 2》游戏进程是否在运行（写补丁与 INI 前强制防损保护）。"""
+    try:
+        proc = subprocess.run(
+            ["tasklist", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            encoding="gbk",
+            errors="ignore",
+            creationflags=CREATE_NO_WINDOW,
+            timeout=5,
+        )
+        hits: list[str] = []
+        for ln in (proc.stdout or "").splitlines():
+            parts = [x.strip('"') for x in ln.split(",")]
+            if not parts:
+                continue
+            name = parts[0].strip()
+            low = name.lower()
+            if "poe2lab" in low or "patcher" in low:
+                continue
+            if any(k in low for k in ("pathofexile", "poe2")):
+                hits.append(name)
+        return (len(hits) > 0, sorted(set(hits)))
+    except Exception:
+        return False, []
+
+
+def detect_poe2_installations() -> list[dict[str, Any]]:
+    """自动全盘探测《流放之路 2》安装目录（区分 Steam/Epic 国际服、独立官服与 WeGame 国服，严格排除 1 代）。"""
+    drives = [f"{chr(c)}:\\" for c in range(ord("C"), ord("Z") + 1) if Path(f"{chr(c)}:\\").exists()]
+    rel_dirs = [
+        r"Program Files (x86)\Steam\steamapps\common\Path of Exile 2",
+        r"Program Files\Steam\steamapps\common\Path of Exile 2",
+        r"SteamLibrary\steamapps\common\Path of Exile 2",
+        r"Steam\steamapps\common\Path of Exile 2",
+        r"Games\SteamLibrary\steamapps\common\Path of Exile 2",
+        r"Program Files (x86)\Grinding Gear Games\Path of Exile 2",
+        r"Program Files\Grinding Gear Games\Path of Exile 2",
+        r"Grinding Gear Games\Path of Exile 2",
+        r"Program Files\Epic Games\Path of Exile 2",
+        r"Epic Games\Path of Exile 2",
+        r"WeGameApps\rail_apps\流放之路：降临",
+        r"WeGameApps\rail_apps\流放之路降临",
+        r"WeGameApps\rail_apps\流放之路2",
+        r"WeGameApps\rail_apps\Path of Exile 2",
+        r"Program Files (x86)\WeGameApps\rail_apps\流放之路：降临",
+        r"Tencent\WeGameApps\rail_apps\流放之路：降临",
+    ]
+    candidates: list[Path] = []
+    for lib in _steam_library_roots():
+        candidates.append(lib / "Path of Exile 2")
+    for drv in drives:
+        for rel in rel_dirs:
+            candidates.append(Path(drv) / rel)
+        for prel in (
+            r"WeGameApps\rail_apps",
+            r"Program Files (x86)\WeGameApps\rail_apps",
+            r"Program Files\WeGameApps\rail_apps",
+            r"Tencent\WeGameApps\rail_apps",
+            r"Games\WeGameApps\rail_apps",
+        ):
+            wg = Path(drv) / prel
+            if wg.exists() and wg.is_dir():
+                try:
+                    for ch in wg.iterdir():
+                        if ch.is_dir() and _is_poe2_game_dir(ch):
+                            candidates.append(ch)
+                except Exception:
+                    pass
+
+    found: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for d in candidates:
+        try:
+            if not (d.exists() and d.is_dir()):
+                continue
+            s = str(d.resolve())
+            if is_likely_poe1_path(s) or s.lower() in seen:
+                continue
+            has_bundles = (d / "Bundles2" / "_.index.bin").is_file()
+            has_ggpk = (d / "Content.ggpk").is_file()
+            if not (has_bundles or has_ggpk or (d / "logs" / "Client.txt").is_file()):
+                continue
+            seen.add(s.lower())
+            low = s.lower()
+            is_cn = any(k in low for k in ("wegame", "rail_apps", "降临"))
+            if is_cn:
+                kind = "tencent_cn"
+                label = "腾讯 WeGame 国服（自带简体中文）"
+            elif has_bundles:
+                kind = "steam_bundles2"
+                label = "Steam / Epic 国际服（支持一键客户端中文补丁）"
+            else:
+                kind = "standalone_ggpk"
+                label = "官网独立端国际服 (Content.ggpk)"
+            found.append({
+                "path": s,
+                "kind": kind,
+                "label": label,
+                "supports_client_zh": bool(has_bundles and not is_cn),
+                "has_bundles": has_bundles,
+                "has_ggpk": has_ggpk,
+            })
+        except Exception:
+            continue
+    # Steam/Epic 国际服排在前面便于国际服玩家直接操作
+    found.sort(key=lambda x: (0 if x["supports_client_zh"] else 1, x["path"]))
+    return found
+
+
+def _merge_ini_text(orig_text: str, updates: dict[str, dict[str, str]]) -> str:
+    """按 INI [SECTION] 无损合并目标键值，100% 保留原有键位绑定、账号与未提及的设置项。"""
+    lines = (orig_text or "").replace("\r\n", "\n").split("\n")
+    if lines == [""]:
+        lines = []
+
+    pending: dict[str, dict[str, str]] = {sec.upper(): dict(kv) for sec, kv in updates.items()}
+    sec_orig_case: dict[str, str] = {sec.upper(): sec for sec in updates.keys()}
+    out_lines: list[str] = []
+    cur_sec = ""
+
+    def _flush_remaining_for_sec(sec_key: str) -> None:
+        rem = pending.get(sec_key)
+        if not rem:
+            return
+        for k, v in rem.items():
+            out_lines.append(f"{k}={v}")
+        rem.clear()
+
+    for ln in lines:
+        stripped = ln.strip()
+        m_sec = re.match(r"^\[([^\]]+)\]\s*$", stripped)
+        if m_sec:
+            if cur_sec:
+                _flush_remaining_for_sec(cur_sec)
+            cur_sec = m_sec.group(1).strip().upper()
+            out_lines.append(ln)
+            continue
+        if cur_sec and cur_sec in pending and "=" in stripped and not stripped.startswith(("#", ";")):
+            k_part = stripped.split("=", 1)[0].strip()
+            matched_k = next((pk for pk in list(pending[cur_sec].keys()) if pk.lower() == k_part.lower()), None)
+            if matched_k is not None:
+                out_lines.append(f"{k_part}={pending[cur_sec].pop(matched_k)}")
+                continue
+        out_lines.append(ln)
+
+    if cur_sec:
+        _flush_remaining_for_sec(cur_sec)
+
+    # 追加原文件里尚不存在的新 Section
+    for sec_key, rem in pending.items():
+        if not rem:
+            continue
+        if out_lines and out_lines[-1].strip():
+            out_lines.append("")
+        out_lines.append(f"[{sec_orig_case.get(sec_key, sec_key)}]")
+        for k, v in rem.items():
+            out_lines.append(f"{k}={v}")
+
+    return "\r\n".join(out_lines).rstrip("\r\n") + "\r\n"
+
+
+class PatchManager:
+    """桌面端一站式补丁、过滤、INI 与客户端汉化管理器。"""
+
+    def __init__(self, cfg: ConfigStore):
+        self.cfg = cfg
+        self.backups_dir = get_data_dir() / "backups"
+        self.backups_dir.mkdir(parents=True, exist_ok=True)
+
+    def get_overview(self) -> dict[str, Any]:
+        installs = detect_poe2_installations()
+        saved_dir = str(self.cfg.get("poe2_game_dir") or "").strip()
+        if saved_dir and (not Path(saved_dir).exists() or is_likely_poe1_path(saved_dir)):
+            saved_dir = ""
+        if not saved_dir and installs:
+            saved_dir = installs[0]["path"]
+            self.cfg.update({"poe2_game_dir": saved_dir})
+
+        docs_dir = get_poe2_documents_dir()
+        running, procs = is_poe2_running()
+        patcher_exe = _resource_path("assets/poe2_zh_patcher.exe")
+        return {
+            "ok": True,
+            "version": APP_VERSION,
+            "game_dir": saved_dir,
+            "installations": installs,
+            "documents_dir": str(docs_dir),
+            "documents_exists": docs_dir.exists(),
+            "poe2_running": running,
+            "poe2_procs": procs,
+            "patcher_bundled": patcher_exe.exists(),
+            "filters": self.list_installed_filters(),
+            "ini": self.get_ini_status(),
+            "ini_presets": [
+                {"key": k, "label": v["label"], "desc": v["desc"]}
+                for k, v in INI_PRESETS.items()
+            ],
+        }
+
+    def set_game_dir(self, path_str: str) -> dict[str, Any]:
+        p = (path_str or "").strip()
+        if p and is_likely_poe1_path(p):
+            return {"ok": False, "error": "检测到所选目录为《流放之路 1》，已自动拦截！请选择《流放之路 2》游戏根目录。"}
+        if p and not Path(p).is_dir():
+            return {"ok": False, "error": "所选游戏目录不存在"}
+        self.cfg.update({"poe2_game_dir": p})
+        return {"ok": True, "overview": self.get_overview()}
+
+    # ------------------------------------------------------------------
+    # A. Steam / Epic 国际服客户端一键中文化（内置 MIT poe2_zh_patcher.exe）
+    # ------------------------------------------------------------------
+    def run_client_zh_patch(self, action: str = "status", game_dir: str = "") -> dict[str, Any]:
+        act = (action or "status").strip().lower()
+        if act not in ("status", "apply", "restore"):
+            return {"ok": False, "error": f"不支持的操作：{act}"}
+
+        patcher = _resource_path("assets/poe2_zh_patcher.exe")
+        if not patcher.exists():
+            return {"ok": False, "error": "未找到内置汉化子引擎 poe2_zh_patcher.exe，请重新下载完整桌面版。"}
+
+        target = (game_dir or self.cfg.get("poe2_game_dir") or "").strip()
+        if not target:
+            installs = [x for x in detect_poe2_installations() if x["supports_client_zh"]]
+            if installs:
+                target = installs[0]["path"]
+                self.cfg.update({"poe2_game_dir": target})
+        if not target or not Path(target).is_dir():
+            return {
+                "ok": False,
+                "state": "missing_dir",
+                "error": "尚未定位 Steam / Epic 国际服《Path of Exile 2》游戏目录，请点击「手动选择游戏目录」指向包含 Bundles2 文件夹的根目录。",
+            }
+        if is_likely_poe1_path(target):
+            return {"ok": False, "state": "poe1_blocked", "error": "检测到该目录为《流放之路 1》，已拒绝修改！"}
+
+        gpath = Path(target)
+        if not (gpath / "Bundles2" / "_.index.bin").is_file():
+            if (gpath / "Content.ggpk").is_file():
+                return {
+                    "ok": False,
+                    "state": "standalone_ggpk",
+                    "error": "当前选中的是官网独立端 (Content.ggpk)。内置客户端中文补丁当前专用于 Steam / Epic 国际服 (Bundles2\\_.index.bin)；独立端可直接用下方过滤/稳帧/市集油猴与 Ctrl+D 悬浮汉化。",
+                }
+            return {
+                "ok": False,
+                "state": "no_bundles2",
+                "error": f"所选目录下未找到 Bundles2\\_.index.bin：{target}。请确认选择的是 Path of Exile 2 游戏根目录。",
+            }
+
+        if act in ("apply", "restore"):
+            running, procs = is_poe2_running()
+            if running:
+                return {
+                    "ok": False,
+                    "state": "game_running",
+                    "error": f"检测到游戏正在运行 ({', '.join(procs)})！请先完全退出《流放之路 2》并等待 Steam 同步完成后再点击安装/还原。",
+                }
+
+        try:
+            proc = subprocess.run(
+                [str(patcher), act, "--game", str(gpath)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=CREATE_NO_WINDOW,
+                timeout=90,
+            )
+            output = "\n".join(x for x in [proc.stdout.strip(), proc.stderr.strip()] if x).strip()
+            ok = proc.returncode == 0
+            state = "unknown"
+            if "已安装" in output or "安装完成" in output:
+                state = "patched"
+            elif "还原完成" in output or "已是原版" in output or "原版，内存校验通过" in output:
+                state = "original"
+            elif not ok:
+                state = "error"
+            return {
+                "ok": ok,
+                "action": act,
+                "state": state,
+                "game_dir": str(gpath),
+                "output": output or ("执行成功" if ok else f"退出码 {proc.returncode}"),
+            }
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "state": "timeout", "error": "处理超大 Bundles2 资源超时，请确认磁盘空闲且游戏已关闭后重试。"}
+        except Exception as exc:
+            return {"ok": False, "state": "error", "error": f"执行客户端补丁异常：{str(exc)[:180]}"}
+
+    # ------------------------------------------------------------------
+    # B. 掉落过滤一键生成 & 一键直装到游戏目录
+    # ------------------------------------------------------------------
+    def list_installed_filters(self) -> list[dict[str, Any]]:
+        docs = get_poe2_documents_dir()
+        if not docs.exists():
+            return []
+        rows: list[dict[str, Any]] = []
+        try:
+            for f in sorted(docs.glob("*.filter"), key=lambda x: x.stat().st_mtime, reverse=True):
+                st = f.stat()
+                rows.append({
+                    "name": f.name,
+                    "path": str(f),
+                    "size_kb": round(st.st_size / 1024.0, 1),
+                    "updated_at": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)),
+                    "is_poe2lab": f.name.lower().startswith("poe2lab"),
+                })
+        except Exception:
+            pass
+        return rows
+
+    def install_loot_filter(self, opts: dict[str, Any]) -> dict[str, Any]:
+        strictness = max(0, min(5, int(opts.get("strictness", 2))))
+        server_lang = "cn_zh" if opts.get("server_lang") == "cn_zh" else "global_en"
+        theme = str(opts.get("theme") or "sanctum_gold")
+        archetype = str(opts.get("build_archetype") or "ranger_bow")
+        min_tier = max(1, min(16, int(opts.get("min_waystone_tier", 5))))
+        min_gold = max(0, min(50000, int(opts.get("min_gold", 250))))
+        use_live = bool(opts.get("use_live_market", True))
+
+        strict_names = ["0_开荒全显", "1_常规开荒", "2_异界标准", "3_异界严格", "4_速刷极严", "5_终局只捡大货"]
+        lang_tag = "CN" if server_lang == "cn_zh" else "Global"
+        custom_name = re.sub(r"[^\w\u4e00-\u9fa5\-]+", "_", str(opts.get("filter_name") or "").strip())
+        base_fname = custom_name or f"PoE2Lab_1.0_{lang_tag}_S{strictness}"
+        if not base_fname.lower().endswith(".filter"):
+            base_fname += ".filter"
+
+        base_url = (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
+        payload = {
+            "filter_name": base_fname.rsplit(".", 1)[0],
+            "strictness": strictness,
+            "server_lang": server_lang,
+            "theme": theme,
+            "use_live_market": use_live,
+            "min_waystone_tier": min_tier,
+            "min_gold": min_gold,
+            "build_archetype": archetype,
+            "format": "filter",
+        }
+
+        filter_text = ""
+        source_note = "云端实时 1.0 市价分档引擎 (poe2lab.cc)"
+        try:
+            req = urllib.request.Request(
+                f"{base_url}/api/workshop/filter/export",
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": f"PoE2LabOverlay/{APP_VERSION}"},
+                method="POST",
+            )
+            ctx = ssl.create_default_context()
+            with urllib.request.urlopen(req, timeout=16.0, context=ctx) as resp:
+                filter_text = resp.read().decode("utf-8")
+        except Exception:
+            filter_text = FALLBACK_FILTER_TEMPLATE.format(
+                strictness=strict_names[strictness],
+                min_tier=min_tier,
+                min_gold=min_gold,
+            )
+            source_note = "本地离线保底规则（未连上云端，联网后点更新可同步最新物价）"
+
+        docs = get_poe2_documents_dir()
+        docs.mkdir(parents=True, exist_ok=True)
+        out_path = docs / base_fname
+        # UTF-8 with BOM ensures PoE2 Chinese & English clients both parse cleanly
+        out_path.write_bytes(b"\xef\xbb\xbf" + filter_text.encode("utf-8"))
+        lines_cnt = len(filter_text.splitlines())
+
+        return {
+            "ok": True,
+            "filename": base_fname,
+            "path": str(out_path),
+            "lines": lines_cnt,
+            "source": source_note,
+            "filters": self.list_installed_filters(),
+            "message": f"已直装过滤器 {base_fname} ({lines_cnt} 行)！进游戏设置选中后，按 F6 即可随时热重载。",
+        }
+
+    def delete_installed_filter(self, filename: str) -> dict[str, Any]:
+        safe = Path(filename or "").name
+        if not safe or not safe.lower().endswith(".filter"):
+            return {"ok": False, "error": "仅允许删除 .filter 过滤文件"}
+        target = get_poe2_documents_dir() / safe
+        if not target.exists():
+            return {"ok": False, "error": "文件不存在"}
+        try:
+            target.unlink()
+            return {"ok": True, "filters": self.list_installed_filters(), "message": f"已移除过滤器：{safe}"}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:120]}
+
+    # ------------------------------------------------------------------
+    # C. 性能稳帧配置补丁（poe2_production_Config.ini 安全合并 + 备份还原）
+    # ------------------------------------------------------------------
+    def get_ini_status(self) -> dict[str, Any]:
+        docs = get_poe2_documents_dir()
+        ini_path = docs / "poe2_production_Config.ini"
+        orig_bak = self.backups_dir / "poe2_production_Config.ini.orig.bak"
+        latest_bak = self.backups_dir / "poe2_production_Config.ini.latest.bak"
+        cur_renderer = ""
+        cur_subtitles = ""
+        if ini_path.is_file():
+            try:
+                txt = ini_path.read_text(encoding="utf-8", errors="ignore")
+                m1 = re.search(r"(?im)^renderer_type\s*=\s*(\S+)", txt)
+                if m1:
+                    cur_renderer = m1.group(1).strip()
+                m2 = re.search(r"(?im)^enable_subtitles\s*=\s*(\S+)", txt)
+                if m2:
+                    cur_subtitles = m2.group(1).strip()
+            except Exception:
+                pass
+        bak_used = orig_bak if orig_bak.exists() else (latest_bak if latest_bak.exists() else None)
+        return {
+            "path": str(ini_path),
+            "exists": ini_path.is_file(),
+            "renderer": cur_renderer or "未读取",
+            "subtitles": cur_subtitles or "默认",
+            "has_backup": bak_used is not None,
+            "backup_time": time.strftime("%Y-%m-%d %H:%M", time.localtime(bak_used.stat().st_mtime)) if bak_used else "",
+        }
+
+    def apply_ini_patch(self, opts: dict[str, Any]) -> dict[str, Any]:
+        running, procs = is_poe2_running()
+        if running:
+            return {
+                "ok": False,
+                "error": f"检测到游戏正在运行 ({', '.join(procs)})！游戏退出时会覆写配置，请先完全退出《流放之路 2》后再点合并写入。",
+            }
+
+        preset_key = str(opts.get("preset") or "fps_turbo")
+        preset = INI_PRESETS.get(preset_key, INI_PRESETS["fps_turbo"])
+        updates: dict[str, dict[str, str]] = {
+            sec: dict(kv) for sec, kv in preset["sections"].items()
+        }
+
+        # 应用用户在桌面端勾选的精细覆写项
+        renderer = str(opts.get("renderer_type") or "").strip()
+        if renderer in ("DirectX12", "Vulkan", "DirectX11"):
+            updates.setdefault("DISPLAY", {})["renderer_type"] = renderer
+        if opts.get("enable_subtitles") is True:
+            updates.setdefault("GENERAL", {})["enable_subtitles"] = "true"
+        if opts.get("replay_intro") is True:
+            updates.setdefault("LOGIN", {})["seen_intro"] = "false"
+            updates.setdefault("GENERAL", {})["enable_subtitles"] = "true"
+        if opts.get("disable_reverb") is True:
+            updates.setdefault("SOUND", {})["reverb_enabled2"] = "false"
+
+        docs = get_poe2_documents_dir()
+        docs.mkdir(parents=True, exist_ok=True)
+        ini_path = docs / "poe2_production_Config.ini"
+        orig_text = ""
+        if ini_path.is_file():
+            orig_text = ini_path.read_text(encoding="utf-8", errors="ignore")
+            orig_bak = self.backups_dir / "poe2_production_Config.ini.orig.bak"
+            if not orig_bak.exists():
+                shutil.copy2(ini_path, orig_bak)
+            shutil.copy2(ini_path, self.backups_dir / "poe2_production_Config.ini.latest.bak")
+
+        merged = _merge_ini_text(orig_text, updates)
+        ini_path.write_text(merged, encoding="utf-8")
+        return {
+            "ok": True,
+            "path": str(ini_path),
+            "preset": preset_key,
+            "ini": self.get_ini_status(),
+            "message": f"已安全合并写入「{preset['label'].split('（')[0]}」配置（原键位/登录项 100% 保留，原版已自动备份）！",
+        }
+
+    def restore_ini_backup(self) -> dict[str, Any]:
+        running, procs = is_poe2_running()
+        if running:
+            return {"ok": False, "error": f"请先完全退出游戏 ({', '.join(procs)}) 后再还原配置文件。"}
+        orig_bak = self.backups_dir / "poe2_production_Config.ini.orig.bak"
+        latest_bak = self.backups_dir / "poe2_production_Config.ini.latest.bak"
+        src = orig_bak if orig_bak.exists() else (latest_bak if latest_bak.exists() else None)
+        if not src:
+            return {"ok": False, "error": "暂未找到可还原的配置文件备份。"}
+        ini_path = get_poe2_documents_dir() / "poe2_production_Config.ini"
+        ini_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, ini_path)
+        return {
+            "ok": True,
+            "ini": self.get_ini_status(),
+            "message": "已将 poe2_production_Config.ini 无损恢复为备份原版！",
+        }
+
+    # ------------------------------------------------------------------
+    # D. 网页市集 & 忍者网 0 风险汉化油猴脚本一键导出
+    # ------------------------------------------------------------------
+    def export_trade_userscript(self, mode: str = "bilingual") -> dict[str, Any]:
+        m = mode if mode in ("bilingual", "zh_cn", "zh_cn_slang") else "bilingual"
+        base_url = (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
+        payload = {
+            "mode": m,
+            "scopes": ["currency", "uniques", "skills", "bases", "ui"],
+            "custom_overrides": {},
+            "format": "userscript",
+        }
+        try:
+            req = urllib.request.Request(
+                f"{base_url}/api/workshop/i18n/export",
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": f"PoE2LabOverlay/{APP_VERSION}"},
+                method="POST",
+            )
+            ctx = ssl.create_default_context()
+            with urllib.request.urlopen(req, timeout=20.0, context=ctx) as resp:
+                js_bytes = resp.read()
+        except Exception as exc:
+            return {"ok": False, "error": f"拉取云端最新汉化词库失败：{str(exc)[:140]}"}
+
+        desk = Path.home() / "Desktop"
+        out_dir = (desk if desk.exists() else Path.home()) / "PoE2Lab_Patches"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        fname = f"poe2lab_trade_i18n_{m}.user.js"
+        out_file = out_dir / fname
+        out_file.write_bytes(js_bytes)
+        return {
+            "ok": True,
+            "path": str(out_file),
+            "dir": str(out_dir),
+            "size_kb": round(len(js_bytes) / 1024.0, 1),
+            "message": f"已导出最新 1.0 网页市集汉化油猴脚本：{fname}（{round(len(js_bytes)/1024.0, 1)} KB），拖进 Tampermonkey 即可零风险生效！",
+        }
+
+    def open_folder(self, target_kind: str = "documents") -> dict[str, Any]:
+        if target_kind == "game":
+            p = Path(self.cfg.get("poe2_game_dir") or "")
+        elif target_kind == "backups":
+            p = self.backups_dir
+        elif target_kind == "patches":
+            desk = Path.home() / "Desktop"
+            p = (desk if desk.exists() else Path.home()) / "PoE2Lab_Patches"
+            p.mkdir(parents=True, exist_ok=True)
+        else:
+            p = get_poe2_documents_dir()
+            p.mkdir(parents=True, exist_ok=True)
+        if not p.exists():
+            return {"ok": False, "error": f"目录不存在：{p}"}
+        try:
+            os.startfile(str(p))
+            return {"ok": True, "path": str(p)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:120]}

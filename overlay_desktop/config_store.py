@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -34,6 +34,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cn_de_rate": 180,
     "cn_mult": 1.0,
     "client_txt_path": "",
+    "poe2_game_dir": "",
     "hotkeys_enabled": True,
     "always_on_top": True,
     "opacity": 0.96,

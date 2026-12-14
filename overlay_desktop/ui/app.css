@@ -588,6 +588,33 @@ textarea {
   background: rgba(216, 168, 90, 0.05);
 }
 
+/* Unified Patch & Filter Console (v1.2.0) */
+.patch-console {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 145px;
+  overflow-y: auto;
+}
+.patch-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,

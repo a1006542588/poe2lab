@@ -18,7 +18,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室<span class="brand-sub"> · 悬浮助手</span></span>
-        <span class="brand-ver mono" id="app-ver">v1.1.0</span>
+        <span class="brand-ver mono" id="app-ver">v1.2.0</span>
       </div>
 
       <div class="realm-switch" role="group" aria-label="游戏区服切换">
@@ -79,6 +79,10 @@
       <button type="button" class="nav-tab" id="tab-price" role="tab" aria-selected="true" aria-controls="panel-price" tabindex="0" data-tab="price">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         查价与换装
+      </button>
+      <button type="button" class="nav-tab" id="tab-patches" role="tab" aria-selected="false" aria-controls="panel-patches" tabindex="-1" data-tab="patches">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        汉化·过滤·补丁
       </button>
       <button type="button" class="nav-tab" id="tab-maps" role="tab" aria-selected="false" aria-controls="panel-maps" tabindex="-1" data-tab="maps">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
@@ -146,6 +150,180 @@
                 <input type="text" id="quick-mkt-q" placeholder="搜索通货/预兆…" style="width:140px;padding:3px 7px;font-size:12px" oninput="PoE2OverlayUI.renderTopMarket()" />
               </div>
               <div style="max-height:215px;overflow-y:auto" id="quick-mkt-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 1.5: All-in-One Client Localization, Loot Filter, INI & Userscript Center (v1.2.0) -->
+      <section class="tab-panel" id="panel-patches" role="tabpanel" aria-labelledby="tab-patches">
+        <div class="stack">
+          <!-- Game Path & Process Guard Ribbon -->
+          <div class="card card-gold">
+            <div class="row-between" style="margin-bottom:8px">
+              <div class="row" style="gap:8px">
+                <strong style="font-size:13.5px;color:var(--gold-bright)">一站式补丁与过滤中心（国际服 + 国服通用）</strong>
+                <span class="pill pill-emerald" id="patch-proc-pill">游戏未运行 · 可安全写入</span>
+              </div>
+              <div class="row" style="gap:6px">
+                <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.refreshPatches()">重新扫描目录</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('backups')">打开备份目录</button>
+              </div>
+            </div>
+            <div class="grid-equal" style="gap:8px">
+              <div>
+                <label class="field-label" for="patch-game-dir">《流放之路 2》游戏根目录（含 Bundles2 文件夹）</label>
+                <div class="row" style="gap:6px">
+                  <input type="text" id="patch-game-dir" style="flex:1" class="mono" placeholder="未自动检测到 Steam/Epic PoE2 时，点右侧浏览选择根目录" onchange="PoE2OverlayUI.saveGameDir(this.value)" />
+                  <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.browseGameDir()">浏览选择</button>
+                </div>
+                <div id="patch-detected-chips" class="row" style="gap:5px;margin-top:5px"></div>
+              </div>
+              <div>
+                <label class="field-label">游戏配置与过滤器文档目录（自动兼容 OneDrive 重定向）</label>
+                <div class="row" style="gap:6px">
+                  <input type="text" id="patch-docs-dir" style="flex:1" class="mono" readonly />
+                  <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.openPatchFolder('documents')">打开目录</button>
+                </div>
+                <div class="dim" style="font-size:11.5px;margin-top:5px">掉落过滤（.filter）与稳帧配置（poe2_production_Config.ini）均自动直装至此目录，无需手动翻找文件夹。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <!-- Left Column: Client Chinese Localization + Web Trade Userscript -->
+            <div class="stack">
+              <div class="card card-gold">
+                <div class="card-title">
+                  <span>1. 国际服客户端一键中文汉化（Steam / Epic）</span>
+                  <span class="pill pill-gold" id="patch-zh-badge">待检查</span>
+                </div>
+                <p class="muted" style="margin:0 0 8px;font-size:12px;line-height:1.6">
+                  内置原生离线补丁引擎，直接激活国际服 Steam/Epic 客户端自带的<strong>官方「繁體中文」完整界面 + 开场与 1–5 章过场中文字幕</strong>（借用日语入口 <code>ja-JP</code> 原地等长替换，不改包体积、写入前逐字节校验、自动备份原文件）。装完进游戏在「选项 → 游戏 → 语言」选<strong>繁體中文</strong>即可！
+                </p>
+                <label style="display:flex;align-items:flex-start;gap:7px;margin-bottom:9px;cursor:pointer;font-size:12px;line-height:1.5;color:var(--text-main)">
+                  <input type="checkbox" id="patch-zh-confirm" style="width:15px;height:15px;margin-top:2px;flex-shrink:0;accent-color:#D8A85A" />
+                  <span>我已完全退出游戏，知晓修改客户端资源属社区灰区（已开启自动 SHA-256 备份与一键还原）</span>
+                </label>
+                <div class="row" style="gap:6px;margin-bottom:9px">
+                  <button type="button" class="btn btn-sm" id="btn-zh-status" onclick="PoE2OverlayUI.runClientZh('status')">只读体检</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-zh-apply" onclick="PoE2OverlayUI.runClientZh('apply')">一键安装客户端中文</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-zh-restore" onclick="PoE2OverlayUI.runClientZh('restore')">一键还原原版</button>
+                </div>
+                <pre id="patch-zh-log" class="patch-console mono selectable">点击「只读体检」可安全核对 Steam 国际服 Bundles2 资源状态（不修改任何文件）。
+注：腾讯国服已自带官方简体中文，无需执行此步；下方过滤、稳帧与查价全区服通用。</pre>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>4. 网页市集 &amp; 忍者网 0 风险汉化油猴脚本</span>
+                  <span class="pill pill-emerald">100% 零风险</span>
+                </div>
+                <p class="muted" style="margin:0 0 8px;font-size:12px;line-height:1.6">
+                  不修改任何游戏文件，实时拉取 <code>poe2lab.cc</code> 最新 1.0 全量中英词库生成油猴脚本，专为 <code>pathofexile.com/trade2</code> 与 <code>poe.ninja</code> 提供中英对照（按 <kbd>Alt+T</kbd> 秒切）。
+                </p>
+                <div class="row" style="gap:6px">
+                  <select id="patch-us-mode" style="flex:1">
+                    <option value="bilingual">中英双语对照（推荐，查价对照最稳）</option>
+                    <option value="zh_cn">纯简体中文</option>
+                    <option value="zh_cn_slang">简体中文 + 社区黑话简称</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-us-export" onclick="PoE2OverlayUI.exportUserscript()">一键导出脚本</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('patches')">打开目录</button>
+                </div>
+                <div id="patch-us-status" class="muted mono" style="font-size:11.5px;margin-top:6px"></div>
+              </div>
+            </div>
+
+            <!-- Right Column: Loot Filter 1-Click Install + INI FPS Patch -->
+            <div class="stack">
+              <div class="card card-cyan">
+                <div class="card-title">
+                  <span>2. 1.0 掉落过滤一键生成 &amp; 直装到游戏</span>
+                  <span class="pill pill-emerald">官方合规</span>
+                </div>
+                <div class="grid-equal" style="gap:7px;margin-bottom:8px">
+                  <div>
+                    <label class="field-label" for="pf-strict">过滤严格度</label>
+                    <select id="pf-strict">
+                      <option value="0">0 档 · 开荒全显</option>
+                      <option value="1">1 档 · 剧情常规</option>
+                      <option value="2" selected>2 档 · 异界标准（推荐）</option>
+                      <option value="3">3 档 · T15 严格</option>
+                      <option value="4">4 档 · 满油速刷极严</option>
+                      <option value="5">5 档 · 终局只捡高价大货</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="pf-lang">区服语言</label>
+                    <select id="pf-lang">
+                      <option value="global_en">国际服（英文底材名 · 汉化后通用）</option>
+                      <option value="cn_zh">腾讯国服（简体中文底材名）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="pf-theme">光柱与配色主题</label>
+                    <select id="pf-theme">
+                      <option value="sanctum_gold">暗金圣殿（经典高对比）</option>
+                      <option value="jade_lotus">翡翠青莲（清透护眼）</option>
+                      <option value="crimson_abyss">猩红深渊（强警示）</option>
+                      <option value="clean_contrast">极简清爽（无噪点）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="pf-arch">职业高亮做装底材</label>
+                    <select id="pf-arch">
+                      <option value="ranger_bow">游侠 · 双弦弓/箭袋/闪避装</option>
+                      <option value="sorc_wand">法师/女巫 · 法杖/法器/ES装</option>
+                      <option value="merc_crossbow">佣兵 · 战弩/力敏装</option>
+                      <option value="monk_staff">武僧 · 节杖/闪避护盾装</option>
+                      <option value="warrior_mace">战士 · 锤盾/高护甲装</option>
+                      <option value="minion_sceptre">召唤 · 权杖/精魂底材</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="row" style="gap:6px;margin-bottom:9px">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-pf-install" onclick="PoE2OverlayUI.installFilterNow()">一键生成并直装进游戏</button>
+                  <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.runChatCmd('/reloaditemfilter')">游戏内热重载 (F6)</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('documents')">打开过滤目录</button>
+                </div>
+                <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:4px">当前游戏目录已安装的过滤器（.filter）：</div>
+                <div id="patch-filters-list" class="stack" style="max-height:118px;overflow-y:auto;gap:5px"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>3. 团战稳帧与画质配置补丁 (Config.ini)</span>
+                  <span class="pill pill-cyan mono" id="patch-ini-badge">检测中</span>
+                </div>
+                <div class="grid-equal" style="gap:7px;margin-bottom:7px">
+                  <div>
+                    <label class="field-label" for="pi-preset">性能优化方案</label>
+                    <select id="pi-preset">
+                      <option value="fps_turbo">团战极致稳帧（裂隙/迷雾防卡顿推荐）</option>
+                      <option value="balanced">画质帧率均衡（主流独显）</option>
+                      <option value="high_refresh">高刷高清流畅（144Hz+ 显卡）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="pi-renderer">图形渲染引擎</label>
+                    <select id="pi-renderer">
+                      <option value="DirectX12">DirectX 12（PoE2 1.0 推荐）</option>
+                      <option value="Vulkan">Vulkan（DX12 闪退时切换）</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="row" style="gap:12px;margin-bottom:9px;font-size:12px">
+                  <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="pi-subtitles" checked style="width:auto;accent-color:#D8A85A" /> 开启剧情字幕</label>
+                  <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="pi-reverb" checked style="width:auto;accent-color:#D8A85A" /> 关闭音频混响降卡顿</label>
+                  <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="pi-intro" style="width:auto;accent-color:#D8A85A" /> 重播开场动画</label>
+                </div>
+                <div class="row" style="gap:6px">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-pi-apply" onclick="PoE2OverlayUI.applyIniPatchNow()">安全合并写入（保留键位）</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pi-restore" onclick="PoE2OverlayUI.restoreIniNow()">一键还原原版备份</button>
+                </div>
+                <div id="patch-ini-meta" class="dim mono" style="font-size:11.5px;margin-top:6px"></div>
+              </div>
             </div>
           </div>
         </div>

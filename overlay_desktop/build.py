@@ -55,11 +55,15 @@ def main() -> int:
         print("WARNING: --windowed EXE returned non-zero:", st.returncode)
         return st.returncode
 
-    # Create release ZIP (with Chinese manual + readme + portable exe)
+    # Create release ZIP (with Chinese manual + readme + MIT notices + portable exe)
     with zipfile.ZipFile(OUT_ZIP, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         zf.write(DIST_EXE, arcname="PoE2LabOverlay/PoE2LabOverlay.exe")
         zf.write(ROOT / "manual.html", arcname="PoE2LabOverlay/使用说明.html")
         zf.write(ROOT / "启动前必看.txt", arcname="PoE2LabOverlay/启动前必看.txt")
+        for notice in ("zhtw_LICENSE", "zhtw_THIRD-PARTY-NOTICES.txt"):
+            np = ROOT / "assets" / notice
+            if np.exists():
+                zf.write(np, arcname=f"PoE2LabOverlay/licenses/{notice}")
 
     WEB_DOWNLOADS_ZIP.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(OUT_ZIP, WEB_DOWNLOADS_ZIP)
