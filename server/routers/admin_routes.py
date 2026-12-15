@@ -24,7 +24,7 @@ from server.atlas import reload_atlas_db
 from server.auth import require_admin
 from server.database import get_db
 from server.mailer import get_email_config, save_email_config, send_verification_code_email
-from server.models import AiFeedback, EmailVerificationCode, LLMModel, RedeemCode, UsageLog, User
+from server.models import AiFeedback, EmailVerificationCode, GuestUsageLog, LLMModel, RedeemCode, UsageLog, User
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -390,33 +390,65 @@ def admin_update_code(
 # 全站调用流水 & 热重载离线知识库
 # ---------------------------------------------------------------------------
 @router.get("/usage_logs")
-def admin_usage_logs(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    rows = db.execute(
-        select(UsageLog, User.username)
-        .join(User, User.id == UsageLog.user_id)
-        .order_by(desc(UsageLog.id))
-        .limit(200)
-    ).all()
-    return {
-        "logs": [
-            {
-                "id": u.id,
-                "user_id": u.user_id,
-                "username": uname,
-                "model_slug": u.model_slug,
-                "mode": u.mode,
-                "calls_count": u.calls_count,
-                "prompt_tokens": u.prompt_tokens,
-                "cached_tokens": u.cached_tokens,
-                "completion_tokens": u.completion_tokens,
-                "cost_cny": micro_to_cny(u.cost_micro_cny),
-                "status": u.status,
-                "error_msg": u.error_msg,
-                "created_at": u.created_at.isoformat() if u.created_at else "",
-            }
-            for u, uname in rows
-        ]
-    }
+def admin_usage_logs(
+    only_errors: bool = False,
+    source: str = "all",
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    merged: list[dict] = []
+    if source in ("all", "user"):
+        q = (
+            select(UsageLog, User.username)
+            .join(User, User.id == UsageLog.user_id)
+            .order_by(desc(UsageLog.id))
+        )
+        if only_errors:
+            q = q.where(UsageLog.status != "ok")
+        for u, uname in db.execute(q.limit(200)).all():
+            merged.append(
+                {
+                    "id": u.id,
+                    "source": "user",
+                    "user_id": u.user_id,
+                    "username": uname,
+                    "model_slug": u.model_slug,
+                    "mode": u.mode,
+                    "calls_count": u.calls_count,
+                    "prompt_tokens": u.prompt_tokens,
+                    "cached_tokens": u.cached_tokens,
+                    "completion_tokens": u.completion_tokens,
+                    "cost_cny": micro_to_cny(u.cost_micro_cny),
+                    "status": u.status,
+                    "error_msg": u.error_msg or "",
+                    "created_at": u.created_at.isoformat() if u.created_at else "",
+                }
+            )
+    if source in ("all", "guest"):
+        gq = select(GuestUsageLog).order_by(desc(GuestUsageLog.id))
+        if only_errors:
+            gq = gq.where(GuestUsageLog.status != "ok")
+        for g in db.execute(gq.limit(200)).scalars().all():
+            merged.append(
+                {
+                    "id": g.id,
+                    "source": "guest",
+                    "user_id": None,
+                    "username": f"游客 ({g.guest_key})",
+                    "model_slug": g.model_slug,
+                    "mode": g.mode,
+                    "calls_count": g.calls_count,
+                    "prompt_tokens": g.prompt_tokens,
+                    "cached_tokens": g.cached_tokens,
+                    "completion_tokens": g.completion_tokens,
+                    "cost_cny": micro_to_cny(g.cost_micro_cny),
+                    "status": g.status,
+                    "error_msg": getattr(g, "error_msg", "") or "",
+                    "created_at": g.created_at.isoformat() if g.created_at else "",
+                }
+            )
+    merged.sort(key=lambda x: x["created_at"], reverse=True)
+    return {"logs": merged[:250]}
 
 
 @router.post("/reload_atlas")

@@ -3405,6 +3405,653 @@ def _budgeted_output(messages, tools, requested):
     return collector.limit_output(prompt * 5 // 4 + 64, requested)
 
 
+_RESPONSES_API_MODELS: set[tuple[str, str]] = set()
+_VALID_REASONING_EFFORTS = {"low", "medium", "high", "xhigh"}
+
+
+def _is_reasoning_only_model(model: str) -> bool:
+    """识别不允许关闭推理（禁止 reasoning_effort='none' / 禁止 temperature）的新一代推理模型。"""
+    m = (model or "").strip().lower()
+    if not m:
+        return False
+    if "astra" in m:
+        return True
+    if re.match(r"^(o1|o3|o4)([-\.]|$)", m):
+        return True
+    return False
+
+
+def _default_reasoning_effort(model: str) -> str:
+    env_val = (os.environ.get("REASONING_EFFORT") or "").strip().lower()
+    if env_val in _VALID_REASONING_EFFORTS:
+        return env_val
+    return "low"
+
+
+def _should_use_responses_api(base_url: str, model: str, tools: list | None = None) -> bool:
+    """判断是否应直接走 OpenAI /v1/responses 接口（避开老 /v1/chat/completions 推理+工具互斥 400 卡死）。"""
+    if not _is_real_urlopen():
+        return False
+    if (os.environ.get("OPENAI_USE_RESPONSES_API") or "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    key = (base_url.rstrip("/").lower(), (model or "").strip().lower())
+    if key in _RESPONSES_API_MODELS:
+        return True
+    if _is_reasoning_only_model(model):
+        return True
+    return False
+
+
+def _is_responses_fallback_error(body: str, status_code: int | None = None) -> bool:
+    """识别老接口 /v1/chat/completions 因推理模式与函数工具/温度互斥导致的 400/502 卡死报错。"""
+    if status_code not in (400, 422, 502):
+        return False
+    low = (body or "").lower()
+    return any(
+        k in low
+        for k in (
+            "reasoning_effort",
+            "reasoning effort",
+            "use the responses api",
+            "/v1/responses",
+            "responses api",
+            "does not support reasoning",
+            "cannot be used with tools",
+            "tools are not supported",
+            "temperature is not supported",
+            "unsupported parameter: 'temperature'",
+            "unsupported parameter: 'max_tokens'",
+        )
+    )
+
+
+def _chat_to_responses_payload(
+    model: str,
+    messages: list,
+    tools: list | None = None,
+    tool_choice: str = "auto",
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+    stream: bool = False,
+) -> dict:
+    """将内部标准 Chat Completions 消息/工具结构无损转换为 OpenAI /v1/responses 请求体。"""
+    instructions_parts: list[str] = []
+    input_items: list[dict] = []
+
+    for m in messages or []:
+        role = m.get("role") or "user"
+        content = m.get("content")
+        if role in ("system", "developer"):
+            if isinstance(content, str) and content.strip():
+                instructions_parts.append(content.strip())
+            elif isinstance(content, list):
+                txt = "\n".join(str(p.get("text") or "") for p in content if isinstance(p, dict) and p.get("text"))
+                if txt.strip():
+                    instructions_parts.append(txt.strip())
+            continue
+
+        if role == "tool":
+            call_id = str(m.get("tool_call_id") or "").strip()
+            out_str = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+            if call_id:
+                input_items.append({
+                    "type": "function_call_output",
+                    "call_id": call_id,
+                    "output": out_str,
+                })
+            continue
+
+        if role == "assistant":
+            if isinstance(content, str) and content.strip():
+                input_items.append({"role": "assistant", "content": content})
+            for idx_tc, tc in enumerate(m.get("tool_calls") or []):
+                fn = tc.get("function") or {}
+                fn_name = str(fn.get("name") or "").strip()
+                if not fn_name:
+                    continue
+                args_raw = fn.get("arguments")
+                if not isinstance(args_raw, str):
+                    args_raw = json.dumps(args_raw or {}, ensure_ascii=False)
+                input_items.append({
+                    "type": "function_call",
+                    "call_id": str(tc.get("id") or f"call_{idx_tc}"),
+                    "name": fn_name,
+                    "arguments": args_raw or "{}",
+                })
+            continue
+
+        # user 消息（兼容纯文本与多模态图片 OCR）
+        if isinstance(content, list):
+            parts = []
+            for p in content:
+                if not isinstance(p, dict):
+                    continue
+                ptype = p.get("type")
+                if ptype in ("text", "input_text"):
+                    parts.append({"type": "input_text", "text": str(p.get("text") or "")})
+                elif ptype == "image_url":
+                    img = p.get("image_url")
+                    img_url = img.get("url") if isinstance(img, dict) else str(img or "")
+                    if img_url:
+                        parts.append({"type": "input_image", "image_url": img_url})
+                elif ptype == "input_image" and p.get("image_url"):
+                    parts.append({"type": "input_image", "image_url": str(p["image_url"])})
+            input_items.append({"role": "user", "content": parts or [{"type": "input_text", "text": ""}]})
+        else:
+            input_items.append({"role": "user", "content": str(content or "")})
+
+    payload: dict = {
+        "model": model,
+        "input": input_items,
+        "store": False,
+    }
+    if instructions_parts:
+        payload["instructions"] = "\n\n".join(instructions_parts)
+    if stream:
+        payload["stream"] = True
+
+    if tools:
+        resp_tools = []
+        for t in tools:
+            if t.get("type") == "function" and isinstance(t.get("function"), dict):
+                fn = t["function"]
+                resp_tools.append({
+                    "type": "function",
+                    "name": fn["name"],
+                    "description": fn.get("description") or "",
+                    "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
+                    "strict": False,
+                })
+            elif t.get("type") == "function" and t.get("name"):
+                resp_tools.append({**t, "strict": False})
+        if resp_tools:
+            payload["tools"] = resp_tools
+            payload["tool_choice"] = tool_choice or "auto"
+
+    if _is_reasoning_only_model(model):
+        # 推理模型不允许关闭推理（禁止 none），也禁止传 temperature
+        payload["reasoning"] = {"effort": _default_reasoning_effort(model)}
+        if max_tokens:
+            payload["max_output_tokens"] = max(1024, int(max_tokens))
+    else:
+        if temperature is not None:
+            payload["temperature"] = temperature
+        if max_tokens:
+            payload["max_output_tokens"] = int(max_tokens)
+
+    return payload
+
+
+def _normalize_responses_usage(usage_raw: dict | None) -> dict | None:
+    """将 /v1/responses 的 usage（input_tokens/output_tokens）兼容映射为全站统一的 prompt_tokens/completion_tokens。"""
+    if not isinstance(usage_raw, dict):
+        return None
+    u = dict(usage_raw)
+    if "prompt_tokens" not in u and "input_tokens" in u:
+        u["prompt_tokens"] = int(u.get("input_tokens") or 0)
+    if "completion_tokens" not in u and "output_tokens" in u:
+        u["completion_tokens"] = int(u.get("output_tokens") or 0)
+    if "prompt_tokens_details" not in u and isinstance(u.get("input_tokens_details"), dict):
+        u["prompt_tokens_details"] = u["input_tokens_details"]
+    return u
+
+
+def _responses_json_to_chat_format(resp_data: dict) -> dict:
+    """将 /v1/responses 同步返回体规范化为标准 Chat Completions 格式，全链路零改动复用。"""
+    content_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    tool_calls: list[dict] = []
+
+    for idx_o, item in enumerate(resp_data.get("output") or []):
+        if not isinstance(item, dict):
+            continue
+        itype = item.get("type")
+        if itype == "message":
+            for part in item.get("content") or []:
+                if isinstance(part, dict) and part.get("type") in ("output_text", "text") and part.get("text"):
+                    content_parts.append(str(part["text"]))
+        elif itype == "reasoning":
+            for s in item.get("summary") or []:
+                if isinstance(s, dict) and s.get("text"):
+                    reasoning_parts.append(str(s["text"]))
+        elif itype == "function_call":
+            tool_calls.append({
+                "id": str(item.get("call_id") or item.get("id") or f"call_{idx_o}"),
+                "type": "function",
+                "function": {
+                    "name": str(item.get("name") or ""),
+                    "arguments": str(item.get("arguments") or "{}"),
+                },
+            })
+
+    if not content_parts and isinstance(resp_data.get("output_text"), str) and resp_data["output_text"]:
+        content_parts.append(resp_data["output_text"])
+
+    msg: dict = {"role": "assistant", "content": "".join(content_parts)}
+    if reasoning_parts:
+        msg["reasoning_content"] = "".join(reasoning_parts)
+    if tool_calls:
+        msg["tool_calls"] = tool_calls
+
+    out: dict = {"id": resp_data.get("id", ""), "choices": [{"message": msg}]}
+    norm_u = _normalize_responses_usage(resp_data.get("usage"))
+    if norm_u is not None:
+        out["usage"] = norm_u
+    return out
+
+
+def _call_responses_api(
+    base_url: str,
+    api_key: str,
+    model: str,
+    messages: list,
+    tools: list | None = None,
+    tool_choice: str = "auto",
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+    timeout: float | None = None,
+    stage: str = "",
+) -> dict:
+    """调用 OpenAI /v1/responses 同步接口（原生支持推理模式 + 函数工具并行调用，无 400 互斥卡死）。"""
+    url = base_url.rstrip("/") + "/responses"
+    rs = load_runtime_settings()
+    temp = rs["temperature"] if temperature is None else temperature
+    if max_tokens is None:
+        max_tokens = rs["max_output_tokens"] or None
+    max_tokens = _budgeted_output(messages, tools, max_tokens)
+    if timeout is None:
+        timeout = rs["request_timeout_sec"]
+
+    payload = _chat_to_responses_payload(
+        model=model,
+        messages=messages,
+        tools=tools,
+        tool_choice=tool_choice,
+        max_tokens=max_tokens,
+        temperature=temp,
+        stream=False,
+    )
+
+    max_retries = 4
+    resp_raw = None
+    last_err: Exception | None = None
+    use_httpx = True
+    for attempt in range(max_retries + 1):
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "OpenAI/Python 1.x",
+        }
+        try:
+            if use_httpx:
+                st_code, body_txt = _httpx_post_json(url, headers, payload, timeout=timeout)
+                if st_code >= 400:
+                    if attempt < max_retries and _is_retryable_upstream_error(body_txt, st_code):
+                        last_err = RuntimeError(f"Responses API 请求失败 HTTP {st_code}: {body_txt}")
+                        use_httpx = not use_httpx
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    raise RuntimeError(f"Responses API 请求失败 HTTP {st_code}: {body_txt}")
+                resp_raw = json.loads(body_txt)
+            else:
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                    headers=headers,
+                    method="POST",
+                )
+                with _open_with_tls_retry(req, timeout=timeout, retries=2) as resp:
+                    resp_raw = json.loads(resp.read().decode("utf-8"))
+            if isinstance(resp_raw, dict) and resp_raw.get("error"):
+                eo = resp_raw["error"]
+                err_msg = eo.get("message", str(eo)) if isinstance(eo, dict) else str(eo)
+                if attempt < max_retries and _is_retryable_upstream_error(err_msg):
+                    use_httpx = not use_httpx
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                raise RuntimeError(f"上游模型服务返回错误（Responses）：{err_msg}")
+            break
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            if attempt < max_retries and _is_retryable_upstream_error(body, e.code):
+                last_err = RuntimeError(f"Responses API 请求失败 HTTP {e.code}: {body}")
+                use_httpx = not use_httpx
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise RuntimeError(f"Responses API 请求失败 HTTP {e.code}: {body}") from e
+        except (TimeoutError, socket.timeout) as e:
+            if attempt < max_retries:
+                last_err = e
+                use_httpx = not use_httpx
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise RuntimeError(
+                f"请求超时（{timeout}s 内模型没有返回）：推理模型 + 长上下文常见，"
+                "可在 设置中心 调大 request_timeout_sec"
+            ) from e
+        except Exception as e:
+            if attempt < max_retries and (_is_transient_tls_error(e) or _is_retryable_upstream_error(str(e))):
+                last_err = e
+                use_httpx = not use_httpx
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+
+    if resp_raw is None:
+        raise last_err or RuntimeError("上游模型未返回有效响应（Responses）")
+
+    chat_data = _responses_json_to_chat_format(resp_raw)
+    _record_usage_to_context(model, messages, tools, chat_data, stage=stage)
+    return chat_data
+
+
+def _call_responses_api_stream(
+    base_url: str,
+    api_key: str,
+    model: str,
+    messages: list,
+    tools: list | None = None,
+    tool_choice: str = "auto",
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+    timeout: float | None = None,
+    stage: str = "",
+    on_delta=None,
+    is_cancelled=None,
+    on_progress=None,
+) -> dict:
+    """调用 OpenAI /v1/responses SSE 流式接口（支持增量吐字 + 流式 function_call 组装 + 精确 usage）。"""
+    url = base_url.rstrip("/") + "/responses"
+    rs = load_runtime_settings()
+    temp = rs["temperature"] if temperature is None else temperature
+    if max_tokens is None:
+        max_tokens = rs["max_output_tokens"] or None
+    max_tokens = _budgeted_output(messages, tools, max_tokens)
+    if timeout is None:
+        timeout = rs["request_timeout_sec"]
+
+    payload = _chat_to_responses_payload(
+        model=model,
+        messages=messages,
+        tools=tools,
+        tool_choice=tool_choice,
+        max_tokens=max_tokens,
+        temperature=temp,
+        stream=True,
+    )
+
+    content_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    fc_by_idx: dict[int, dict] = {}
+    fc_id_to_idx: dict[str, int] = {}
+    usage_obj: dict | None = None
+    stream_error_msg: str = ""
+    completed_resp: dict | None = None
+
+    def _reset_buffers() -> None:
+        nonlocal usage_obj, stream_error_msg, completed_resp
+        content_parts.clear()
+        reasoning_parts.clear()
+        fc_by_idx.clear()
+        fc_id_to_idx.clear()
+        usage_obj = None
+        stream_error_msg = ""
+        completed_resp = None
+
+    def _process_sse_line(line: str) -> bool:
+        nonlocal usage_obj, stream_error_msg, completed_resp
+        if not line or line.startswith(":") or line.startswith("event:"):
+            return True
+        if not line.startswith("data:"):
+            if line.startswith("{"):
+                try:
+                    ej = json.loads(line)
+                    if isinstance(ej, dict) and ej.get("error"):
+                        eo = ej["error"]
+                        stream_error_msg = eo.get("message", str(eo)) if isinstance(eo, dict) else str(eo)
+                        return False
+                except ValueError:
+                    pass
+            return True
+        data_str = line[5:].strip()
+        if data_str == "[DONE]":
+            return False
+        try:
+            ev = json.loads(data_str)
+        except ValueError:
+            return True
+        if not isinstance(ev, dict):
+            return True
+        et = ev.get("type") or ""
+
+        if et in ("error", "response.failed"):
+            eo = ev.get("error") or (ev.get("response") or {}).get("error") or ev
+            stream_error_msg = eo.get("message", str(eo)) if isinstance(eo, dict) else str(eo)
+            return False
+
+        if et == "response.output_text.delta":
+            piece = str(ev.get("delta") or "")
+            if piece:
+                content_parts.append(piece)
+                if on_delta:
+                    on_delta(piece)
+        elif et in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
+            piece = str(ev.get("delta") or "")
+            if piece:
+                reasoning_parts.append(piece)
+        elif et == "response.output_item.added":
+            item = ev.get("item") or {}
+            if item.get("type") == "function_call":
+                idx = int(ev.get("output_index", len(fc_by_idx)))
+                slot = fc_by_idx.setdefault(
+                    idx,
+                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                )
+                if item.get("call_id"):
+                    slot["id"] = str(item["call_id"])
+                elif item.get("id") and not slot["id"]:
+                    slot["id"] = str(item["id"])
+                if item.get("name"):
+                    slot["function"]["name"] = str(item["name"])
+                if item.get("arguments"):
+                    slot["function"]["arguments"] = str(item["arguments"])
+                if item.get("id"):
+                    fc_id_to_idx[str(item["id"])] = idx
+        elif et == "response.function_call_arguments.delta":
+            idx = ev.get("output_index")
+            if idx is None and ev.get("item_id"):
+                idx = fc_id_to_idx.get(str(ev["item_id"]), 0)
+            idx = int(idx or 0)
+            slot = fc_by_idx.setdefault(
+                idx,
+                {"id": str(ev.get("item_id") or f"call_{idx}"), "type": "function", "function": {"name": "", "arguments": ""}},
+            )
+            slot["function"]["arguments"] += str(ev.get("delta") or "")
+        elif et == "response.function_call_arguments.done":
+            idx = ev.get("output_index")
+            if idx is None and ev.get("item_id"):
+                idx = fc_id_to_idx.get(str(ev["item_id"]), 0)
+            idx = int(idx or 0)
+            slot = fc_by_idx.setdefault(
+                idx,
+                {"id": str(ev.get("item_id") or f"call_{idx}"), "type": "function", "function": {"name": "", "arguments": ""}},
+            )
+            if ev.get("arguments") is not None:
+                slot["function"]["arguments"] = str(ev["arguments"])
+            if ev.get("name"):
+                slot["function"]["name"] = str(ev["name"])
+        elif et == "response.output_item.done":
+            item = ev.get("item") or {}
+            if item.get("type") == "function_call":
+                idx = int(ev.get("output_index", fc_id_to_idx.get(str(item.get("id") or ""), len(fc_by_idx))))
+                slot = fc_by_idx.setdefault(
+                    idx,
+                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                )
+                if item.get("call_id"):
+                    slot["id"] = str(item["call_id"])
+                elif item.get("id") and not slot["id"]:
+                    slot["id"] = str(item["id"])
+                if item.get("name"):
+                    slot["function"]["name"] = str(item["name"])
+                if item.get("arguments") is not None:
+                    slot["function"]["arguments"] = str(item["arguments"])
+        elif et in ("response.completed", "response.incomplete"):
+            resp_obj = ev.get("response") or {}
+            completed_resp = resp_obj
+            norm_u = _normalize_responses_usage(resp_obj.get("usage"))
+            if norm_u is not None:
+                usage_obj = norm_u
+            return False
+        return True
+
+    def _consume_httpx() -> None:
+        import httpx
+
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "text/event-stream",
+            "User-Agent": "OpenAI/Python 1.x",
+        }
+        with httpx.Client(
+            trust_env=False,
+            timeout=httpx.Timeout(connect=15.0, read=float(timeout), write=30.0, pool=15.0),
+        ) as cli:
+            with cli.stream("POST", url, json=payload, headers=headers) as resp:
+                if resp.status_code >= 400:
+                    body = resp.read().decode("utf-8", errors="replace")
+                    raise urllib.error.HTTPError(url, resp.status_code, body, hdrs=None, fp=None)
+                for line in resp.iter_lines():
+                    if is_cancelled and is_cancelled():
+                        break
+                    if not _process_sse_line((line or "").strip()):
+                        break
+
+    def _consume_urllib() -> None:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+                "Accept": "text/event-stream",
+                "User-Agent": "OpenAI/Python 1.x",
+            },
+            method="POST",
+        )
+        with _open_with_tls_retry(req, timeout=timeout, retries=2) as resp:
+            for raw_line in resp:
+                if is_cancelled and is_cancelled():
+                    break
+                if not _process_sse_line(raw_line.decode("utf-8", errors="replace").strip()):
+                    break
+
+    max_retries = 3
+    use_httpx = True
+    fallback_sync_resp: dict | None = None
+    try:
+        for attempt in range(max_retries + 1):
+            if is_cancelled and is_cancelled():
+                break
+            _reset_buffers()
+            try:
+                if use_httpx:
+                    _consume_httpx()
+                else:
+                    _consume_urllib()
+            except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", errors="replace") if getattr(e, "fp", None) else str(getattr(e, "msg", e))
+                if attempt < max_retries and _is_retryable_upstream_error(body, e.code):
+                    if on_progress:
+                        on_progress(f"上游节点繁忙（HTTP {e.code}），正在自动切换通道重试 ({attempt + 2}/{max_retries + 1})…")
+                    use_httpx = not use_httpx
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                raise RuntimeError(f"Responses API 流式请求失败 HTTP {e.code}: {body}") from e
+            except Exception as e:
+                has_partial = bool(content_parts or reasoning_parts or fc_by_idx)
+                if not has_partial and attempt < max_retries and (_is_transient_tls_error(e) or _is_retryable_upstream_error(str(e))):
+                    if on_progress:
+                        on_progress(f"上游连接短暂波动，正在自动重试 ({attempt + 2}/{max_retries + 1})…")
+                    use_httpx = not use_httpx
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                if not has_partial and (_is_transient_tls_error(e) or _is_retryable_upstream_error(str(e))):
+                    if on_progress:
+                        on_progress("流式通道短暂波动，正在自动切换非流式 Responses 稳定通道…")
+                    time.sleep(1.8)
+                    fallback_sync_resp = _call_responses_api(
+                        base_url, api_key, model, messages,
+                        tools=tools, tool_choice=tool_choice,
+                        max_tokens=max_tokens, temperature=temperature,
+                        timeout=timeout, stage=f"{stage}:responses_sync_fallback",
+                    )
+                    break
+                if has_partial and _is_transient_tls_error(e):
+                    break
+                raise
+
+            if is_cancelled and is_cancelled():
+                break
+
+            has_output = bool(content_parts or reasoning_parts or fc_by_idx)
+            if not has_output and completed_resp is not None:
+                # 兜底：部分上游只在 response.completed 汇总 output 而不发 delta
+                converted = _responses_json_to_chat_format(completed_resp)
+                cmsg = converted["choices"][0]["message"]
+                if cmsg.get("content"):
+                    content_parts.append(cmsg["content"])
+                    if on_delta:
+                        on_delta(cmsg["content"])
+                if cmsg.get("reasoning_content"):
+                    reasoning_parts.append(cmsg["reasoning_content"])
+                if cmsg.get("tool_calls"):
+                    for idx_f, tc in enumerate(cmsg["tool_calls"]):
+                        fc_by_idx[idx_f] = tc
+                has_output = bool(content_parts or reasoning_parts or fc_by_idx)
+
+            if stream_error_msg:
+                if not has_output and attempt < max_retries and _is_retryable_upstream_error(stream_error_msg):
+                    if on_progress:
+                        on_progress(f"上游节点暂时拥挤，正在自动重试 ({attempt + 2}/{max_retries + 1})…")
+                    use_httpx = not use_httpx
+                    time.sleep(1.8 * (attempt + 1))
+                    continue
+                if not has_output:
+                    raise RuntimeError(f"上游模型服务返回错误（Responses 流式）：{stream_error_msg}")
+                break
+
+            if not has_output:
+                if attempt < max_retries:
+                    if on_progress:
+                        on_progress(f"上游返回空流，正在自动重试 ({attempt + 2}/{max_retries + 1})…")
+                    use_httpx = not use_httpx
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                raise RuntimeError("上游模型流式返回空内容（已自动重试多次），请稍后重试")
+            break
+    except (TimeoutError, socket.timeout) as e:
+        raise RuntimeError(f"Responses 流式请求超时（{timeout}s）") from e
+
+    if fallback_sync_resp is not None:
+        sync_content = ((fallback_sync_resp.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        if on_delta and sync_content:
+            on_delta(sync_content)
+        return fallback_sync_resp
+
+    msg: dict = {"role": "assistant", "content": "".join(content_parts)}
+    if reasoning_parts:
+        msg["reasoning_content"] = "".join(reasoning_parts)
+    if fc_by_idx:
+        msg["tool_calls"] = [fc_by_idx[i] for i in sorted(fc_by_idx.keys())]
+    resp_data: dict = {"choices": [{"message": msg}]}
+    if usage_obj is not None:
+        resp_data["usage"] = usage_obj
+    _record_usage_to_context(model, messages, tools, resp_data, stage=stage)
+    return resp_data
+
+
 def call_chat_api(
     base_url: str,
     api_key: str,
@@ -3417,6 +4064,18 @@ def call_chat_api(
     timeout: float | None = None,
     stage: str = "",
 ) -> dict:
+    if _should_use_responses_api(base_url, model, tools):
+        try:
+            return _call_responses_api(
+                base_url, api_key, model, messages,
+                tools=tools, tool_choice=tool_choice,
+                max_tokens=max_tokens, temperature=temperature,
+                timeout=timeout, stage=stage,
+            )
+        except Exception as exc:
+            # 若某些非 OpenAI 兼容站未实现 /v1/responses（404/405），自动退回 /chat/completions
+            if not any(code in str(exc) for code in ("HTTP 404", "HTTP 405")):
+                raise
     url = base_url.rstrip("/") + "/chat/completions"
     rs = load_runtime_settings()
     temp = rs["temperature"] if temperature is None else temperature
@@ -3425,16 +4084,20 @@ def call_chat_api(
     max_tokens = _budgeted_output(messages, tools, max_tokens)
     if timeout is None:
         timeout = rs["request_timeout_sec"]
-    payload = {
+    payload: dict = {
         "model": model,
         "messages": messages,
-        "temperature": temp,
     }
+    if not _is_reasoning_only_model(model):
+        payload["temperature"] = temp
     if tools:
         payload["tools"] = tools
         payload["tool_choice"] = tool_choice
     if max_tokens:
-        payload["max_tokens"] = max_tokens
+        if _is_reasoning_only_model(model):
+            payload["max_completion_tokens"] = max_tokens
+        else:
+            payload["max_tokens"] = max_tokens
 
     max_retries = 4
     resp_data = None
@@ -3450,6 +4113,14 @@ def call_chat_api(
             if use_httpx and _is_real_urlopen():
                 st_code, body_txt = _httpx_post_json(url, headers, payload, timeout=timeout)
                 if st_code >= 400:
+                    if _is_responses_fallback_error(body_txt, st_code):
+                        _RESPONSES_API_MODELS.add((base_url.rstrip("/").lower(), (model or "").strip().lower()))
+                        return _call_responses_api(
+                            base_url, api_key, model, messages,
+                            tools=tools, tool_choice=tool_choice,
+                            max_tokens=max_tokens, temperature=temperature,
+                            timeout=timeout, stage=f"{stage}:responses_auto",
+                        )
                     if attempt < max_retries and _is_retryable_upstream_error(body_txt, st_code):
                         last_err = RuntimeError(f"API 请求失败 HTTP {st_code}: {body_txt}")
                         use_httpx = not use_httpx
@@ -3469,6 +4140,14 @@ def call_chat_api(
             if isinstance(resp_data, dict) and resp_data.get("error"):
                 err_obj = resp_data["error"]
                 err_msg = err_obj.get("message", str(err_obj)) if isinstance(err_obj, dict) else str(err_obj)
+                if _is_real_urlopen() and _is_responses_fallback_error(err_msg, 400):
+                    _RESPONSES_API_MODELS.add((base_url.rstrip("/").lower(), (model or "").strip().lower()))
+                    return _call_responses_api(
+                        base_url, api_key, model, messages,
+                        tools=tools, tool_choice=tool_choice,
+                        max_tokens=max_tokens, temperature=temperature,
+                        timeout=timeout, stage=f"{stage}:responses_auto",
+                    )
                 if attempt < max_retries and _is_retryable_upstream_error(err_msg):
                     use_httpx = (not use_httpx) if _is_real_urlopen() else False
                     time.sleep(1.5 * (attempt + 1))
@@ -3477,6 +4156,14 @@ def call_chat_api(
             break
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", errors="replace")
+            if _is_real_urlopen() and _is_responses_fallback_error(body, e.code):
+                _RESPONSES_API_MODELS.add((base_url.rstrip("/").lower(), (model or "").strip().lower()))
+                return _call_responses_api(
+                    base_url, api_key, model, messages,
+                    tools=tools, tool_choice=tool_choice,
+                    max_tokens=max_tokens, temperature=temperature,
+                    timeout=timeout, stage=f"{stage}:responses_auto",
+                )
             if attempt < max_retries and _is_retryable_upstream_error(body, e.code):
                 last_err = RuntimeError(f"API 请求失败 HTTP {e.code}: {body}")
                 use_httpx = (not use_httpx) if _is_real_urlopen() else False
@@ -3554,7 +4241,19 @@ def call_chat_api_stream(
     is_cancelled=None,
     on_progress=None,
 ) -> dict:
-    """支持 OpenAI SSE 流式输出（含流式 tool_calls 组装、实时 on_delta 吐字与精确 usage 采集）。"""
+    """支持 OpenAI SSE 流式输出（自动支持 /v1/responses 与 /v1/chat/completions 双协议，含流式 tool_calls 组装、实时 on_delta 与精确 usage）。"""
+    if _should_use_responses_api(base_url, model, tools):
+        try:
+            return _call_responses_api_stream(
+                base_url, api_key, model, messages,
+                tools=tools, tool_choice=tool_choice,
+                max_tokens=max_tokens, temperature=temperature,
+                timeout=timeout, stage=stage,
+                on_delta=on_delta, is_cancelled=is_cancelled, on_progress=on_progress,
+            )
+        except Exception as exc:
+            if not any(code in str(exc) for code in ("HTTP 404", "HTTP 405")):
+                raise
     url = base_url.rstrip("/") + "/chat/completions"
     rs = load_runtime_settings()
     temp = rs["temperature"] if temperature is None else temperature
@@ -3568,16 +4267,20 @@ def call_chat_api_stream(
         payload: dict = {
             "model": model,
             "messages": messages,
-            "temperature": temp,
             "stream": True,
         }
+        if not _is_reasoning_only_model(model):
+            payload["temperature"] = temp
         if with_usage_opt:
             payload["stream_options"] = {"include_usage": True}
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = tool_choice
         if max_tokens:
-            payload["max_tokens"] = max_tokens
+            if _is_reasoning_only_model(model):
+                payload["max_completion_tokens"] = max_tokens
+            else:
+                payload["max_tokens"] = max_tokens
         return payload
 
     def _build_req(with_usage_opt: bool) -> urllib.request.Request:
@@ -3713,6 +4416,17 @@ def call_chat_api_stream(
                     _consume(_build_req(with_usage_opt=use_usage_opt))
             except urllib.error.HTTPError as e:
                 body = e.read().decode("utf-8", errors="replace") if getattr(e, "fp", None) else str(getattr(e, "msg", e))
+                if _is_real_urlopen() and _is_responses_fallback_error(body, e.code):
+                    _RESPONSES_API_MODELS.add((base_url.rstrip("/").lower(), (model or "").strip().lower()))
+                    if on_progress:
+                        on_progress("检测到推理模型需走新版 Responses 接口，正在自动无缝切换…")
+                    return _call_responses_api_stream(
+                        base_url, api_key, model, messages,
+                        tools=tools, tool_choice=tool_choice,
+                        max_tokens=max_tokens, temperature=temperature,
+                        timeout=timeout, stage=f"{stage}:responses_auto",
+                        on_delta=on_delta, is_cancelled=is_cancelled, on_progress=on_progress,
+                    )
                 if e.code == 400 and "stream_options" in body and use_usage_opt:
                     use_usage_opt = False
                     continue

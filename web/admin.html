@@ -631,13 +631,24 @@
     <section class="tab-pane" id="tab-logs">
       <div class="card">
         <div class="card-hdr">
-          <h2>全站智能调用与微元扣费流水（最近 200 条）</h2>
-          <button class="btn btn-gold-outline" onclick="loadLogs()">刷新流水</button>
+          <h2>全站智能调用与报错排查流水（含注册用户 + 游客试问，最近 250 条）</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="logs-filter-source" style="width:auto" onchange="loadLogs()">
+              <option value="all">全部来源（注册 + 游客）</option>
+              <option value="user">仅注册用户</option>
+              <option value="guest">仅免登游客</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);cursor:pointer">
+              <input type="checkbox" id="logs-only-errors" onchange="loadLogs()" style="width:auto" />
+              仅看报错 / 取消
+            </label>
+            <button class="btn btn-gold-outline" onclick="loadLogs()">刷新流水</button>
+          </div>
         </div>
         <div style="overflow-x:auto">
           <table>
             <thead>
-              <tr><th>时间</th><th>用户</th><th>模型 / 模式</th><th>上游调用次数</th><th>输入 / 缓存 / 输出令牌</th><th>扣费（元）</th><th>状态</th></tr>
+              <tr><th>时间</th><th>用户 / 游客</th><th>模型 / 模式</th><th>调用</th><th>输入 / 缓存 / 输出令牌</th><th>成本（元）</th><th>状态</th><th>具体报错详情</th></tr>
             </thead>
             <tbody id="logs-tbody"></tbody>
           </table>
@@ -1285,18 +1296,26 @@ async function toggleCode(id, active) {
 }
 
 async function loadLogs() {
-  const d = await api("/api/admin/usage_logs");
-  document.getElementById("logs-tbody").innerHTML = (d.logs || []).map(l => `
+  const onlyErr = !!document.getElementById("logs-only-errors")?.checked;
+  const src = document.getElementById("logs-filter-source")?.value || "all";
+  const d = await api(`/api/admin/usage_logs?only_errors=${onlyErr ? "true" : "false"}&source=${encodeURIComponent(src)}`);
+  document.getElementById("logs-tbody").innerHTML = (d.logs || []).map(l => {
+    const errCell = l.error_msg
+      ? `<span style="color:#f5a3aa;font-size:12px;word-break:break-word;display:inline-block;max-width:420px;line-height:1.45">${esc(l.error_msg)}</span>`
+      : (l.status === "ok" ? '<span style="color:var(--dim)">—</span>' : '<span style="color:var(--muted);font-size:11.5px">（历史记录未留存异常文本）</span>');
+    const srcTag = l.source === "guest" ? '<span class="pill" style="margin-right:4px;font-size:10.5px">游客</span>' : '';
+    return `
     <tr>
       <td class="mono" style="font-size:12px;white-space:nowrap">${esc((l.created_at || "").slice(0, 19).replace("T", " "))}</td>
-      <td><strong>${esc(l.username)}</strong></td>
+      <td>${srcTag}<strong>${esc(l.username)}</strong></td>
       <td class="mono">${esc(l.model_slug)} / ${esc(l.mode)}</td>
       <td class="mono">${l.calls_count}</td>
       <td class="mono">${l.prompt_tokens} / ${l.cached_tokens} / ${l.completion_tokens}</td>
       <td class="mono" style="color:var(--gold-strong)">${fmtCny(l.cost_cny, 4)}</td>
       <td><span class="pill ${l.status === "ok" ? "ok" : "bad"}">${esc(l.status)}</span></td>
-    </tr>
-  `).join("");
+      <td>${errCell}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px">暂无匹配流水记录</td></tr>`;
 }
 
 async function loadQuotaSettings() {

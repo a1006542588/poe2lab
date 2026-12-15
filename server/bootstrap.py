@@ -22,6 +22,10 @@ def _migrate_schema(eng) -> None:
             conn.execute(text("ALTER TABLE shared_builds ADD COLUMN likes INTEGER NOT NULL DEFAULT 0"))
         if "auth_version" not in {col["name"] for col in schema.get_columns("users")}:
             conn.execute(text("ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0"))
+        if schema.has_table("guest_usage_logs"):
+            gu_cols = {col["name"] for col in schema.get_columns("guest_usage_logs")}
+            if "error_msg" not in gu_cols:
+                conn.execute(text("ALTER TABLE guest_usage_logs ADD COLUMN error_msg VARCHAR(500) NOT NULL DEFAULT ''"))
 
 
 def init_db_and_seed(target_engine=None, session_factory=None) -> None:

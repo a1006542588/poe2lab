@@ -263,6 +263,7 @@ class GuestUsageLog(Base):
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     cost_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="ok", nullable=False)  # ok | cancelled | error
+    error_msg: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
 
 

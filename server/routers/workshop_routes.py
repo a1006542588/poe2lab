@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from engine.agent import DEFAULT_RUNTIME_SETTINGS
 from server.ai_budget import get_user_daily_quota, guest_cancel_uid, reserve, reserve_guest
 from server.atlas import get_atlas_db
 from server.auth import get_client_ip, get_optional_user
@@ -476,6 +477,12 @@ def api_workshop_diagnose(
             + POE2_SCOPE_SYSTEM_GUARD
         )
         exec_uid = user.id if user is not None else guest_cancel_uid(guest_ip)
+        diag_rs = {
+            **DEFAULT_RUNTIME_SETTINGS,
+            "require_tool_first": False,
+            "single_max_steps": 1,
+            "request_timeout_sec": 120,
+        }
         res, usage_summary, elapsed = execute_agent_chat(
             user_id=exec_uid,
             request_id=request_id,
@@ -486,9 +493,11 @@ def api_workshop_diagnose(
             fast_model_name=model_cfg.fast_model_name or "",
             mode="single",
             concise=False,
-            runtime_settings={"require_tool_first": False, "single_max_steps": 1, "request_timeout_sec": 120},
+            runtime_settings=diag_rs,
+            custom_logic=None,
+            unique_tags={},
             collector=budget,
-            allowed_tools=set(),
+            allowed_tools=[],
             custom_system_prompt=sys_prompt,
         )
         if budget.summary()["calls_count"]:
@@ -525,12 +534,12 @@ def api_workshop_diagnose(
         out["elapsed_sec"] = elapsed
     except HTTPException as exc:
         if budget is not None:
-            budget.abort("workshop_diagnose", request_id)
+            budget.abort("workshop_diagnose", request_id, error_msg=f"HTTP {exc.status_code}: {exc.detail}")
         out["ai_status"] = "login_required" if exc.status_code == 401 else "quota_exceeded"
         out["ai_note"] = str(exc.detail)
     except Exception as exc:
         if budget is not None:
-            budget.abort("workshop_diagnose", request_id)
+            budget.abort("workshop_diagnose", request_id, error_msg=f"{type(exc).__name__}: {exc}")
         out["ai_status"] = "error"
         out["ai_note"] = f"云端 AI 暂时连接失败（{exc}），已为你保留上方完整本地规则诊断（本次未扣减公测次数）。"
     finally:

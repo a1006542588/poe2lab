@@ -635,7 +635,8 @@ def craft_import_image(
             }
     except Exception as exc:
         db.rollback()
-        budget.abort("craft_ocr", request_id)
+        err_txt = f"HTTP {exc.status_code}: {exc.detail}" if isinstance(exc, HTTPException) else f"{type(exc).__name__}: {exc}"
+        budget.abort("craft_ocr", request_id, error_msg=err_txt)
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(status_code=500, detail=f"截图识别失败：{exc}") from exc
@@ -944,7 +945,8 @@ def craft_ai_blueprint(
             }
     except Exception as exc:
         db.rollback()
-        budget.abort("craft_blueprint", request_id)
+        err_txt = f"HTTP {exc.status_code}: {exc.detail}" if isinstance(exc, HTTPException) else f"{type(exc).__name__}: {exc}"
+        budget.abort("craft_blueprint", request_id, error_msg=err_txt)
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(status_code=500, detail=f"生成做装蓝图失败：{exc}") from exc
@@ -1147,7 +1149,8 @@ async def craft_ai_blueprint_stream(
                 "billing": billing_out,
             })
         except Exception as exc:
-            budget.abort("craft_blueprint", request_id)
+            err_txt = f"HTTP {exc.status_code}: {exc.detail}" if isinstance(exc, HTTPException) else f"{type(exc).__name__}: {exc}"
+            budget.abort("craft_blueprint", request_id, error_msg=err_txt)
             _emit("error", {"error": f"生成做装蓝图失败：{exc}"})
         finally:
             guard.release(guard_key)

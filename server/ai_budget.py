@@ -19,6 +19,7 @@ from server.billing import (
     get_quota_policy,
     lock_budget,
     micro_to_cny,
+    sanitize_error_msg,
     settle_chat_usage,
     sol_micro,
     usage_cost,
@@ -289,8 +290,14 @@ class RequestBudget(UsageCollector):
             super().add(**record)
             self.pending.pop(threading.get_ident(), None)
 
-    def abort(self, mode, ref):
-        """仅当预占仍存在才写失败用量，避免报错或断流后重复结算。"""
+    def abort(self, mode, ref, error_msg: str = ""):
+        """仅当预占仍存在才写失败用量，避免报错或断流后重复结算，同时落库脱敏报错原因与服务端日志。"""
+        clean_err = sanitize_error_msg(error_msg)
+        if clean_err:
+            logging.getLogger("poe2lab.ai").warning(
+                "[AI_ERROR] user_id=%s mode=%s model=%s calls=%s err=%s",
+                self.user_id, mode, self.model.model_name, len(self.records), clean_err,
+            )
         try:
             with database.SessionLocal() as db:
                 if db.get(BudgetHold, self.hold_id) is not None:
@@ -301,6 +308,7 @@ class RequestBudget(UsageCollector):
                         conversation_id=ref,
                         mode=mode,
                         status="error",
+                        error_msg=clean_err,
                         usage_summary=self.summary(),
                         budget=self,
                     )
@@ -351,7 +359,7 @@ class GuestRequestBudget(UsageCollector):
             super().add(**record)
             self.pending.pop(threading.get_ident(), None)
 
-    def settle(self, db, *, mode: str, usage_summary: dict | None = None, status: str = "ok") -> tuple[int, dict]:
+    def settle(self, db, *, mode: str, usage_summary: dict | None = None, status: str = "ok", error_msg: str = "") -> tuple[int, dict]:
         with self._lock:
             if self._settled:
                 return 0, get_guest_daily_quota(db, self.guest_key)
@@ -373,14 +381,21 @@ class GuestRequestBudget(UsageCollector):
                 completion_tokens=o_tok,
                 cost_micro_cny=cost,
                 status=status,
+                error_msg=sanitize_error_msg(error_msg),
             )
         )
         db.commit()
         return cost, get_guest_daily_quota(db, self.guest_key)
 
-    def abort(self, mode: str, _ref: str = ""):
+    def abort(self, mode: str, _ref: str = "", error_msg: str = ""):
+        clean_err = sanitize_error_msg(error_msg)
+        if clean_err:
+            logging.getLogger("poe2lab.ai").warning(
+                "[AI_ERROR] guest=%s mode=%s model=%s calls=%s err=%s",
+                self.guest_key, mode, self.model.model_name, len(self.records), clean_err,
+            )
         try:
             with database.SessionLocal() as db:
-                self.settle(db, mode=mode, usage_summary=self.summary(), status="error")
+                self.settle(db, mode=mode, usage_summary=self.summary(), status="error", error_msg=clean_err)
         except Exception:
             logging.getLogger(__name__).exception("游客试问用量清理失败")

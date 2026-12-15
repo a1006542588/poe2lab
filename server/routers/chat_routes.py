@@ -270,8 +270,9 @@ async def chat_stream(
             res["conversation_id"] = conv_id
             _push("done", res)
         except Exception as e:
-            budget.abort(mode, conv_id)
-            _push("error", {"error": str(e), "conversation_id": conv_id})
+            err_txt = f"HTTP {e.status_code}: {e.detail}" if isinstance(e, HTTPException) else f"{type(e).__name__}: {e}"
+            budget.abort(mode, conv_id, error_msg=err_txt)
+            _push("error", {"error": str(e.detail if isinstance(e, HTTPException) else e), "conversation_id": conv_id})
         finally:
             guard.release(guard_key)
             loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -355,10 +356,11 @@ def chat_sync(
         return res
     except Exception as e:
         if budget is not None:
-            budget.abort(mode, conv_id)
+            err_txt = f"HTTP {e.status_code}: {e.detail}" if isinstance(e, HTTPException) else f"{type(e).__name__}: {e}"
+            budget.abort(mode, conv_id, error_msg=err_txt)
         if isinstance(e, HTTPException):
             raise
-        raise HTTPException(status_code=500, detail="AI 请求失败，请稍后重试") from e
+        raise HTTPException(status_code=500, detail=f"AI 请求失败：{e}") from e
     finally:
         guard.release(guard_key)
 

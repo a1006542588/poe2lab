@@ -1,6 +1,7 @@
 """微元精确计费、并发防刷锁、账本原子扣减与卡密/邀请码核销。"""
 from __future__ import annotations
 
+import re
 import secrets
 import string
 import threading
@@ -209,6 +210,19 @@ def lock_budget(db: Session):
         db.execute(text('SELECT pg_advisory_xact_lock(802524)'))
 
 
+_SECRET_PAT = re.compile(r"(Bearer\s+[A-Za-z0-9._\-]{8,}|sk-[A-Za-z0-9_\-]{12,}|[0-9a-f]{32,64})", re.I)
+
+
+def sanitize_error_msg(raw: str, limit: int = 480) -> str:
+    """脱敏后保留完整上游状态码、异常类型与失败原因，供管理后台与日志排查，绝不泄漏密钥。"""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    s = _SECRET_PAT.sub("[REDACTED]", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s[:limit]
+
+
 def settle_chat_usage(
     db: Session,
     *,
@@ -265,7 +279,7 @@ def settle_chat_usage(
         completion_tokens=o_tok,
         cost_micro_cny=cost,
         status=status,
-        error_msg='',  # 异常文本可能含请求内容；只留结算状态。
+        error_msg=sanitize_error_msg(error_msg),
     )
     db.add(usage_log)
 
