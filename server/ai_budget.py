@@ -93,9 +93,9 @@ def _request_cap_cny(model_name: str, mode: str, *, is_guest: bool = False) -> f
             "workshop_diagnose": 0.30,
             "craft_blueprint": 0.30,
             "craft_advisor": 0.35,
-            "single": 0.45,
-            "auto": 0.90,
-            "multi": 0.90,
+            "single": 0.50,
+            "auto": 1.20,
+            "multi": 1.20,
         }
         cap = min(base_cap, astra_caps.get(m, 0.45))
         return min(cap, 0.35) if is_guest else cap

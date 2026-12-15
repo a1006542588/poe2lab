@@ -14,7 +14,9 @@ from __future__ import annotations
 import concurrent.futures
 import contextvars
 import json
+import logging
 import re
+import time
 from typing import Callable
 
 from engine.chat_intent import ChatIntent, understand_chat
@@ -112,7 +114,9 @@ def build_expert_prompt(expert_key: str, concise: bool = True, for_multi: bool =
     logic_block = f"\n\n## 用户自定义底层逻辑\n{logic}\n" if logic else ""
     tree_block = format_tree_context_prompt_block()
     brevity = (
-        "【紧凑输出要求】直击查库事实与联动要点（若涉及整套 PoB2 多组技能体检，完整列出每组核验结果，不要省略关键连线或精魂/颜色统计），不写客套过渡语。不要抱怨「某工具不可用」——只需使用自己被授予的工具完成本领域分析。\n"
+        "【内部交接简报 · 严控 800~1200 字】你正在给「主控构筑师」提供本领域的内部查库证据简报（由主控统一汇总后面向玩家撰写完整详尽的长文）。"
+        "请只用紧凑要点列出：已查到的精确数值、技能/暗金/词缀/升华节点名、连线核验或 PoB2 试算结果、关键坑点与数据边界；"
+        "严禁长篇展开、严禁写开场白/背景介绍/套话、严禁重复其他领域内容，总字数务必控制在 1200 字以内！不要抱怨「某工具不可用」。\n"
         if for_multi
         else (
             "【简洁回答】直接给结论 + 紧凑表格/要点，不抄写整张装备卡片（右侧图鉴会自动展示详情），不写客套过渡语。\n"
@@ -332,7 +336,14 @@ def run_expert(
     rs = load_runtime_settings()
     if max_steps is None:
         max_steps = rs["expert_max_steps"]
-    context_window = rs["context_window"]
+    # 多专家协作中，单个中间专家只负责汇总本域查库证据：限制上下文与总工具次数，防止 38 次工具爆炸拖垮耗时
+    context_window = min(rs["context_window"], 64_000) if for_multi else rs["context_window"]
+    max_calls_per_step = 5 if for_multi else 6
+    max_total_tools = 10 if for_multi else 16
+    expert_out_cap = 2200 if for_multi else None
+    expert_stream_char_cap = 2600 if for_multi else None
+    step_timeout = 110.0 if for_multi else None
+
     meta = EXPERT_META[expert_key]
     tools = [TOOLS_BY_NAME[n] for n in meta["tools"]]
     exp_sys_prompt = build_expert_prompt(expert_key, concise=concise, for_multi=for_multi) + (rag_context or "")
@@ -348,29 +359,42 @@ def run_expert(
     calls = ToolCalls(tools, scope={"skill": "skills", "gear": "equipment"}.get(expert_key, ""))
     stalled = 0
     turn_budget = context_budget(context_window, rs["max_output_tokens"])
-    # 不设小额 max_tokens（deepseek-v4-pro 等推理模型的思考 token 计入 max_tokens，设小会导致正文为空）
+    t_exp_start = time.time()
     if on_progress:
         on_progress(f"[{meta['label']}] 正在查库…")
+
+    def _make_progress_delta_sink():
+        """多专家中间报告走 SSE 流式保活，防止静默连接被代理掐断，同时实时推送字数心跳。"""
+        state = {"chars": 0, "next_mark": 400}
+        def _sink(piece: str):
+            state["chars"] += len(piece or "")
+            if on_progress and state["chars"] >= state["next_mark"]:
+                state["next_mark"] += 500
+                on_progress(f"[{meta['label']}] 正在整理领域报告（已生成 {state['chars']} 字）…")
+        return _sink
 
     for step in range(max_steps):
         if is_cancelled():
             return {"expert": expert_key, "label": meta["label"], "reply": "", "tool_trace": tool_trace, "tool_skills": {}, "passive_path": None, "cancelled": True}
         tc_mode = "required" if (step == 0 and rs["require_tool_first"]) else "auto"
         messages = shrink_messages_to_budget(messages, turn_budget)
-        if on_delta and not for_multi:
-            data = call_chat_api_stream(
-                base_url,
-                api_key,
-                model,
-                messages,
-                tools,
-                tool_choice=tc_mode,
-                stage=f"expert:{expert_key}",
-                on_delta=on_delta,
-                is_cancelled=is_cancelled,
-            )
-        else:
-            data = call_chat_api(base_url, api_key, model, messages, tools, tool_choice=tc_mode, stage=f"expert:{expert_key}")
+        # 始终走 SSE 流式通道以保持长连接活性、支持秒级取消并避免非流式网关超时
+        step_delta = (on_delta if (on_delta and not for_multi) else (_make_progress_delta_sink() if for_multi else None))
+        data = call_chat_api_stream(
+            base_url,
+            api_key,
+            model,
+            messages,
+            tools,
+            tool_choice=tc_mode,
+            max_tokens=expert_out_cap,
+            timeout=step_timeout,
+            stage=f"expert:{expert_key}",
+            on_delta=step_delta,
+            is_cancelled=is_cancelled,
+            on_progress=on_progress,
+            max_stream_chars=expert_stream_char_cap,
+        )
         if is_cancelled():
             return {"expert": expert_key, "label": meta["label"], "reply": "", "tool_trace": tool_trace, "tool_skills": {}, "passive_path": None, "cancelled": True}
         msg = data["choices"][0]["message"]
@@ -378,26 +402,35 @@ def run_expert(
         tool_calls = msg.get("tool_calls")
         if not tool_calls:
             if on_progress:
-                on_progress(f"[{meta['label']}] ✓ 查库与整理完成（{len(tool_trace)} 次工具调用）")
+                on_progress(f"[{meta['label']}] ✓ 查库与整理完成（{len(tool_trace)} 次，{time.time() - t_exp_start:.1f}s）")
             return {
                 "expert": expert_key,
                 "label": meta["label"],
-                "reply": msg.get("content", ""),
+                "reply": msg.get("content", "") or msg.get("reasoning_content", ""),
                 "tool_trace": tool_trace,
                 "tool_skills": tool_skills,
                 "passive_path": last_passive_path,
                 "cancelled": False,
             }
         before = len(calls.seen)
+        step_exec = 0
         for tc in tool_calls:
             if is_cancelled():
                 return {"expert": expert_key, "label": meta["label"], "reply": "", "tool_trace": tool_trace, "tool_skills": {}, "passive_path": None, "cancelled": True}
+            if step_exec >= max_calls_per_step or len(tool_trace) >= max_total_tools:
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc["id"],
+                    "content": json.dumps({"note": "本专家查库配额已足，请直接基于已取得的查库事实总结本领域结论。"}, ensure_ascii=False),
+                })
+                continue
             accepted = calls.accept(tc, messages)
             if not accepted:
                 continue
             fn_name, fn_args = accepted
+            step_exec += 1
             if on_progress:
-                on_progress(f"[{meta['label']}] 调用 {fn_name}…")
+                on_progress(f"[{meta['label']}] 调用 {fn_name} ({len(tool_trace) + 1}/{max_total_tools})…")
             result_str = dispatch_tool(db, fn_name, fn_args)
             result_obj = json.loads(result_str)
             _extract_skill_refs(fn_name, result_obj, tool_skills)
@@ -410,34 +443,46 @@ def run_expert(
                 "content": clip_tool_result(result_str, context_window, f"工具 {fn_name} 的结果"),
             })
 
+        if len(tool_trace) >= max_total_tools:
+            break
         stalled = stalled + 1 if len(calls.seen) == before else 0
         if stalled >= 2:
             break
 
-    # 轮次耗尽或连续两轮没有新查询，改为无工具收口。
+    # 轮次或工具配额耗尽，改为无工具流式收口。
     if is_cancelled():
         return {"expert": expert_key, "label": meta["label"], "reply": "", "tool_trace": tool_trace, "tool_skills": {}, "passive_path": None, "cancelled": True}
     if on_progress:
         on_progress(f"[{meta['label']}] 查库完成（{len(tool_trace)} 次），正在整理最终报告…")
+    multi_final_prompt = (
+        FINAL_INSTRUCTION
+        + "\n【重要：这是给主控构筑师的内部查库简报】请严格控制在 900~1300 字以内，只用要点列出本领域查到的核心事实、数值、连法/装备/节点核验结果与坑点，不要写长篇大论，主控会综合 4 位专家结果写完整详尽的最终攻略。"
+        if for_multi
+        else FINAL_INSTRUCTION
+    )
     messages.append({
         "role": "user",
-        "content": FINAL_INSTRUCTION,
+        "content": multi_final_prompt,
     })
     messages = shrink_messages_to_budget(messages, turn_budget)
-    if on_delta and not for_multi:
-        final_data = call_chat_api_stream(
-            base_url,
-            api_key,
-            model,
-            messages,
-            None,
-            stage=f"expert:{expert_key}:final",
-            on_delta=on_delta,
-            is_cancelled=is_cancelled,
-        )
-    else:
-        final_data = call_chat_api(base_url, api_key, model, messages, None, stage=f"expert:{expert_key}:final")
+    final_delta = (on_delta if (on_delta and not for_multi) else (_make_progress_delta_sink() if for_multi else None))
+    final_data = call_chat_api_stream(
+        base_url,
+        api_key,
+        model,
+        messages,
+        None,
+        max_tokens=expert_out_cap,
+        timeout=step_timeout,
+        stage=f"expert:{expert_key}:final",
+        on_delta=final_delta,
+        is_cancelled=is_cancelled,
+        on_progress=on_progress,
+        max_stream_chars=expert_stream_char_cap,
+    )
     final_msg = final_data["choices"][0]["message"]
+    if on_progress:
+        on_progress(f"[{meta['label']}] ✓ 报告整理完成（{len(tool_trace)} 次查库，{time.time() - t_exp_start:.1f}s）")
     return {
         "expert": expert_key,
         "label": meta["label"],
@@ -739,12 +784,37 @@ def run_multi_agent(
         return r
 
     results_by_key = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(experts)) as ex:
+    failed_errors = []
+    done_cnt = 0
+    total_exp = len(experts)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=total_exp) as ex:
         # 显式拷贝当前线程的 contextvars，保证并发专家线程继承用户级设置与 UsageCollector
         futs = {ex.submit(contextvars.copy_context().run, _run_one, ek): ek for ek in experts}
         for fut in concurrent.futures.as_completed(futs):
             ek = futs[fut]
-            results_by_key[ek] = fut.result()
+            done_cnt += 1
+            try:
+                results_by_key[ek] = fut.result()
+                if on_progress:
+                    on_progress(f"多专家进度：{done_cnt}/{total_exp} 位已完成（{EXPERT_META[ek]['label']}）")
+            except Exception as exc:
+                logging.getLogger("poe2lab.ai").warning("[EXPERT_FALLBACK] expert=%s err=%s", ek, exc)
+                failed_errors.append((ek, exc))
+                if on_progress:
+                    on_progress(f"[{EXPERT_META[ek]['label']}] ⚠ 响应超时或异常，其余专家报告继续汇总（{done_cnt}/{total_exp}）")
+                results_by_key[ek] = {
+                    "expert": ek,
+                    "label": EXPERT_META[ek]["label"],
+                    "task": tasks_map.get(ek) or latest_q,
+                    "reply": f"（本域专家本次请求异常：{exc}，请主控基于其他专家的实查证据补全并注明未二次核验部分）",
+                    "tool_trace": [],
+                    "tool_skills": {},
+                    "passive_path": None,
+                    "cancelled": False,
+                }
+    # 若全部专家都失败（例如上游全挂或预算不足），直接抛出首个真实错误，不产出空壳回答
+    if len(failed_errors) >= total_exp and failed_errors:
+        raise failed_errors[0][1]
 
     if is_cancelled():
         return {"reply": "", "tool_trace": [], "tool_skills": [], "expert_trace": [], "cancelled": True}

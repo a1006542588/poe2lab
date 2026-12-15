@@ -164,8 +164,8 @@ DEFAULT_RUNTIME_SETTINGS = {
     "context_window": 64000,
     # max_output_tokens：单次回复上限；0 = 不下发 max_tokens，交给服务商默认值
     "max_output_tokens": 0,
-    # request_timeout_sec：单次模型请求的读超时（推理模型 gpt-6.2-sol + 长上下文与多轮工具调用建议 >= 240s）
-    "request_timeout_sec": 240,
+    # request_timeout_sec：单次模型请求的读超时（SSE 流式下 150s 无新字节即可判定超时，避免静默卡死 500+ 秒）
+    "request_timeout_sec": 150,
     # —— Agent 循环层（设置中心 → 检索与返回上限）——
     "temperature": 0.0,
     "require_tool_first": True,
@@ -3291,7 +3291,6 @@ def _is_transient_tls_error(exc: Exception) -> bool:
         "ConnectError",
         "WriteError",
         "ConnectTimeout",
-        "ReadTimeout",
         "WriteTimeout",
         "PoolTimeout",
         "CloseError",
@@ -3371,6 +3370,16 @@ def _httpx_post_json(url: str, headers: dict, payload: dict, timeout: float) -> 
     ) as cli:
         resp = cli.post(url, json=payload, headers=clean_headers)
         return resp.status_code, resp.text
+
+
+def _is_read_timeout_error(exc: Exception) -> bool:
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return True
+    if type(exc).__name__ == "ReadTimeout":
+        return True
+    if isinstance(exc, urllib.error.URLError) and isinstance(getattr(exc, "reason", None), (TimeoutError, socket.timeout)):
+        return True
+    return "timed out" in str(exc).lower()
 
 
 def _is_retryable_upstream_error(msg: str, status_code: int | None = None) -> bool:
@@ -3671,7 +3680,8 @@ def _call_responses_api(
         stream=False,
     )
 
-    max_retries = 4
+    max_retries = 3
+    timeout_retries = 0
     resp_raw = None
     last_err: Exception | None = None
     use_httpx = True
@@ -3699,7 +3709,7 @@ def _call_responses_api(
                     headers=headers,
                     method="POST",
                 )
-                with _open_with_tls_retry(req, timeout=timeout, retries=2) as resp:
+                with _open_with_tls_retry(req, timeout=timeout, retries=0) as resp:
                     resp_raw = json.loads(resp.read().decode("utf-8"))
             if isinstance(resp_raw, dict) and resp_raw.get("error"):
                 eo = resp_raw["error"]
@@ -3718,17 +3728,17 @@ def _call_responses_api(
                 time.sleep(1.5 * (attempt + 1))
                 continue
             raise RuntimeError(f"Responses API 请求失败 HTTP {e.code}: {body}") from e
-        except (TimeoutError, socket.timeout) as e:
-            if attempt < max_retries:
-                last_err = e
-                use_httpx = not use_httpx
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            raise RuntimeError(
-                f"请求超时（{timeout}s 内模型没有返回）：推理模型 + 长上下文常见，"
-                "可在 设置中心 调大 request_timeout_sec"
-            ) from e
         except Exception as e:
+            if _is_read_timeout_error(e):
+                if timeout_retries < 1 and attempt < max_retries:
+                    timeout_retries += 1
+                    last_err = e
+                    use_httpx = not use_httpx
+                    time.sleep(1.5)
+                    continue
+                raise RuntimeError(
+                    f"Responses 请求超时（{int(timeout)}s 内模型未返回）：请稍后重试或改用单智能体模式"
+                ) from e
             if attempt < max_retries and (_is_transient_tls_error(e) or _is_retryable_upstream_error(str(e))):
                 last_err = e
                 use_httpx = not use_httpx
@@ -3758,6 +3768,7 @@ def _call_responses_api_stream(
     on_delta=None,
     is_cancelled=None,
     on_progress=None,
+    max_stream_chars: int | None = None,
 ) -> dict:
     """调用 OpenAI /v1/responses SSE 流式接口（支持增量吐字 + 流式 function_call 组装 + 精确 usage）。"""
     url = base_url.rstrip("/") + "/responses"
@@ -3834,6 +3845,10 @@ def _call_responses_api_stream(
                 content_parts.append(piece)
                 if on_delta:
                     on_delta(piece)
+                if max_stream_chars and max_stream_chars > 0:
+                    total_len = sum(len(x) for x in content_parts)
+                    if total_len >= max_stream_chars and ("\n" in piece or total_len >= max_stream_chars + 250):
+                        return False
         elif et in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
             piece = str(ev.get("delta") or "")
             if piece:
@@ -3939,14 +3954,15 @@ def _call_responses_api_stream(
             },
             method="POST",
         )
-        with _open_with_tls_retry(req, timeout=timeout, retries=2) as resp:
+        with _open_with_tls_retry(req, timeout=timeout, retries=0) as resp:
             for raw_line in resp:
                 if is_cancelled and is_cancelled():
                     break
                 if not _process_sse_line(raw_line.decode("utf-8", errors="replace").strip()):
                     break
 
-    max_retries = 3
+    max_retries = 2
+    timeout_retries = 0
     use_httpx = True
     fallback_sync_resp: dict | None = None
     try:
@@ -3970,6 +3986,17 @@ def _call_responses_api_stream(
                 raise RuntimeError(f"Responses API 流式请求失败 HTTP {e.code}: {body}") from e
             except Exception as e:
                 has_partial = bool(content_parts or reasoning_parts or fc_by_idx)
+                if _is_read_timeout_error(e):
+                    if has_partial:
+                        break
+                    if timeout_retries < 1 and attempt < max_retries:
+                        timeout_retries += 1
+                        if on_progress:
+                            on_progress(f"上游响应较慢（>{int(timeout)}s），正在重试连接…")
+                        use_httpx = not use_httpx
+                        time.sleep(1.5)
+                        continue
+                    raise RuntimeError(f"Responses 流式请求超时（{int(timeout)}s 无新数据返回）") from e
                 if not has_partial and attempt < max_retries and (_is_transient_tls_error(e) or _is_retryable_upstream_error(str(e))):
                     if on_progress:
                         on_progress(f"上游连接短暂波动，正在自动重试 ({attempt + 2}/{max_retries + 1})…")
@@ -3979,12 +4006,12 @@ def _call_responses_api_stream(
                 if not has_partial and (_is_transient_tls_error(e) or _is_retryable_upstream_error(str(e))):
                     if on_progress:
                         on_progress("流式通道短暂波动，正在自动切换非流式 Responses 稳定通道…")
-                    time.sleep(1.8)
+                    time.sleep(1.5)
                     fallback_sync_resp = _call_responses_api(
                         base_url, api_key, model, messages,
                         tools=tools, tool_choice=tool_choice,
                         max_tokens=max_tokens, temperature=temperature,
-                        timeout=timeout, stage=f"{stage}:responses_sync_fallback",
+                        timeout=min(float(timeout), 120.0), stage=f"{stage}:responses_sync_fallback",
                     )
                     break
                 if has_partial and _is_transient_tls_error(e):
@@ -4239,6 +4266,7 @@ def call_chat_api_stream(
     on_delta=None,
     is_cancelled=None,
     on_progress=None,
+    max_stream_chars: int | None = None,
 ) -> dict:
     """支持 OpenAI SSE 流式输出（自动支持 /v1/responses 与 /v1/chat/completions 双协议，含流式 tool_calls 组装、实时 on_delta 与精确 usage）。"""
     if _should_use_responses_api(base_url, model, tools):
@@ -4249,6 +4277,7 @@ def call_chat_api_stream(
                 max_tokens=max_tokens, temperature=temperature,
                 timeout=timeout, stage=stage,
                 on_delta=on_delta, is_cancelled=is_cancelled, on_progress=on_progress,
+                max_stream_chars=max_stream_chars,
             )
         except Exception as exc:
             if not any(code in str(exc) for code in ("HTTP 404", "HTTP 405")):

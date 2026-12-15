@@ -114,34 +114,27 @@ def _run_single_agent(
     stalled = 0
     turn_budget = context_budget(context_window, rs["max_output_tokens"])
 
+    max_calls_per_step = 6
+    max_total_tools = 18
+
     for step in range(max_steps):
         if is_cancelled():
             return {"reply": "", "tool_trace": tool_trace, "tool_skills": list(tool_skills.values()), "cancelled": True}
         tc_mode = "required" if (step == 0 and rs["require_tool_first"] and active_tools) else "auto"
         messages = shrink_messages_to_budget(messages, turn_budget)
-        if on_delta and tc_mode != "required":
-            data = call_chat_api_stream(
-                base_url,
-                api_key,
-                model,
-                messages,
-                active_tools or None,
-                tool_choice=tc_mode if active_tools else "auto",
-                stage="single_agent",
-                on_delta=on_delta,
-                is_cancelled=is_cancelled,
-                on_progress=on_progress,
-            )
-        else:
-            data = call_chat_api(
-                base_url,
-                api_key,
-                model,
-                messages,
-                active_tools or None,
-                tool_choice=tc_mode if active_tools else "auto",
-                stage="single_agent",
-            )
+        # 统一走 SSE 流式保持连接活性并支持秒级取消（首轮 tool_choice=required 不吐正文）
+        data = call_chat_api_stream(
+            base_url,
+            api_key,
+            model,
+            messages,
+            active_tools or None,
+            tool_choice=tc_mode if active_tools else "auto",
+            stage="single_agent",
+            on_delta=(on_delta if tc_mode != "required" else None),
+            is_cancelled=is_cancelled,
+            on_progress=on_progress,
+        )
         if is_cancelled():
             return {"reply": "", "tool_trace": tool_trace, "tool_skills": list(tool_skills.values()), "cancelled": True}
         msg = data["choices"][0]["message"]
@@ -155,15 +148,24 @@ def _run_single_agent(
                 "passive_path": last_passive_path,
             }
         before = len(calls.seen)
+        step_exec = 0
         for tc in tool_calls:
             if is_cancelled():
                 return {"reply": "", "tool_trace": tool_trace, "tool_skills": list(tool_skills.values()), "cancelled": True}
+            if step_exec >= max_calls_per_step or len(tool_trace) >= max_total_tools:
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc["id"],
+                    "content": json.dumps({"note": "本轮查库配额已足，请直接基于已取得的查库事实整理完整回答。"}, ensure_ascii=False),
+                })
+                continue
             accepted = calls.accept(tc, messages)
             if not accepted:
                 continue
             fn_name, fn_args = accepted
+            step_exec += 1
             if on_progress:
-                on_progress(f"[Agent] 调用 {fn_name}…")
+                on_progress(f"[Agent] 调用 {fn_name} ({len(tool_trace) + 1}/{max_total_tools})…")
             result_str = dispatch_tool(db, fn_name, fn_args)
             result_obj = json.loads(result_str)
             if fn_name in ("shortest_passive_path", "shortest_passive_path_from_allocated") and not result_obj.get("error"):
@@ -175,6 +177,8 @@ def _run_single_agent(
                 "tool_call_id": tc["id"],
                 "content": clip_tool_result(result_str, context_window, f"工具 {fn_name} 的结果"),
             })
+        if len(tool_trace) >= max_total_tools:
+            break
         stalled = stalled + 1 if len(calls.seen) == before else 0
         if stalled >= 2:
             break
