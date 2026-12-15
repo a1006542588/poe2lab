@@ -995,15 +995,21 @@ class ModDatabase:
 
     def passive_view(self, base: str, asc: str = '') -> dict:
         """每次只替换职业差异点；不修改全站共享的基础节点。"""
+        alias = {"武僧": "行者", "野蛮人": "战士", "圣堂武僧": "德鲁伊"}
+        base_norm = alias.get((base or "").strip(), (base or "").strip())
+        asc_norm = (asc or "").strip()
         for group in self.passive_class_groups:
-            variant = next((a for a in group['ascendancies'] if a['name'] == (asc or base)), None)
-            if not variant and base not in group['names']:
+            variant = next((a for a in group['ascendancies'] if a['name'] == (asc_norm or base_norm)), None)
+            if not variant and base_norm not in group['names']:
                 continue
             changes = {**group.get('overrides', {}), **(variant or {}).get('overrides', {})}
             changes[group['start']] = {'name': group['names'][0]}
             if variant:
                 changes[variant['start']] = {'name': variant['name']}
-            return {**self.passive_nodes, **{k: {**self.passive_nodes[k], **v} for k, v in changes.items()}}
+            return {
+                **self.passive_nodes,
+                **{k: {**self.passive_nodes[k], **v} for k, v in changes.items() if k in self.passive_nodes},
+            }
         return self.passive_nodes
 
     def _resolve_passive_node(self, ref: str, nodes=None) -> str | None:

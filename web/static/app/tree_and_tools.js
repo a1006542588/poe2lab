@@ -28,6 +28,7 @@ const TREE = {
   alloc: new Set(),
   ascAlloc: new Set(),
   canAlloc: new Set(),
+  variantChoices: {},
   searchQ: "",
   searchHits: new Set(),
   searchList: [],
@@ -134,11 +135,21 @@ function buildTreeClassSelect() {
   }).join("");
 }
 
+const _TREE_CLASS_ALIAS = { "野蛮人": "战士", "圣堂武僧": "德鲁伊", "武僧": "行者" };
+function _normTreeClassName(name) {
+  const s = (name || "").trim();
+  return _TREE_CLASS_ALIAS[s] || s;
+}
+
 function treeGroup(startId, name, asc) {
+  const normName = _normTreeClassName(name);
   const candidates = TREE.classGroups.filter(g => !startId || g.start === String(startId));
   // 旧存档只记录共同起点和组合名称；优先用升华还原职业。
   return candidates.find(g => asc && g.ascendancies.some(a => a.name === asc)) ||
-    candidates.find(g => g.names.includes(name)) || (startId && candidates[0]);
+    candidates.find(g => g.names.includes(normName)) ||
+    TREE.classGroups.find(g => asc && g.ascendancies.some(a => a.name === asc)) ||
+    TREE.classGroups.find(g => g.names.includes(normName)) ||
+    (startId && candidates[0]) || TREE.classGroups[0];
 }
 
 function treeApplyOverrides(group, asc) {
@@ -158,6 +169,16 @@ function treeApplyOverrides(group, asc) {
   TREE.list = Object.values(nodes);
 }
 
+function updateTreeAscFocusBtn() {
+  const btn = treeEl("tree-focus-asc-btn");
+  if (!btn) return;
+  const active = !!(TREE.ascKey && TREE.ascStartId && TREE.nodes[TREE.ascStartId]);
+  btn.disabled = !active;
+  btn.classList.toggle("btn-gold-outline", active);
+  btn.textContent = active ? `聚焦升华·${TREE.ascKey.slice(0, 4)}` : "聚焦升华";
+  btn.title = active ? `快速聚焦「${TREE.ascKey}」升华树（不清空已加点）` : "请先选择一个升华职业";
+}
+
 function buildTreeAscSelect() {
   const sel = treeEl("tree-asc-sel");
   if (!sel) return;
@@ -168,6 +189,7 @@ function buildTreeAscSelect() {
     .map(a => `<option value="${escAttr(a.name)}">${escHtml(a.name)}</option>`)
     .join("");
   sel.value = TREE.ascKey || "";
+  updateTreeAscFocusBtn();
 }
 
 function setTreeClass(startId, notify, name, asc) {
@@ -182,20 +204,24 @@ function setTreeClass(startId, notify, name, asc) {
   TREE.ascKey = "";
   TREE.ascStartId = "";
   TREE.ascAlloc = new Set();
+  TREE.variantChoices = {};
   TREE.anointId = "";
   TREE.selectedId = null;
+  TREE.hoverId = null;
   TREE.previewNodes = new Set();
   TREE.previewEdges = new Set();
   TREE.searchHits = new Set();
   TREE.searchList = [];
   TREE.searchQ = "";
+  treeHideTip();
+  if (typeof POB_PREV_CALC !== "undefined") POB_PREV_CALC = null;
   const input = treeEl("tree-search-input");
   if (input) input.value = "";
   buildTreeAscSelect();
   const sel = treeEl("tree-class-sel");
   if (sel) sel.value = TREE.classKey;
   if (notify && hadPoints) treeToast("已切换职业，加点已重置");
-  treeOnBuildChanged();
+  treeOnBuildChanged(true);
 }
 
 function onTreeClassChange() {
@@ -209,16 +235,31 @@ function setTreeAsc(name, silent) {
   const group = treeGroup(TREE.startId, TREE.classKey);
   const list = (group && group.ascendancies) || [];
   const item = list.find(a => a.name === name && a.start && TREE.nodes[a.start]);
+  const nextKey = item ? item.name : "";
+  TREE.hoverId = null;
+  treeHideTip();
+  // 重复点选当前已选升华时保留已加升华点，仅重新聚焦升华树
+  if (nextKey && nextKey === TREE.ascKey && TREE.ascStartId) {
+    updateTreeAscFocusBtn();
+    if (!silent) focusTreeAscendancy();
+    return;
+  }
   if (group) treeApplyOverrides(group, item);
-  TREE.ascKey = item ? item.name : "";
+  TREE.ascKey = nextKey;
   TREE.ascStartId = item ? item.start : "";
   TREE.ascAlloc = new Set();
+  TREE.variantChoices = {};
   if (TREE.ascStartId) TREE.ascAlloc.add(TREE.ascStartId);
+  TREE.selectedId = null;
+  TREE.previewNodes = new Set();
+  TREE.previewEdges = new Set();
   const sel = treeEl("tree-asc-sel");
   if (sel) sel.value = TREE.ascKey;
+  updateTreeAscFocusBtn();
   if (!silent) {
-    treeOnBuildChanged();
+    treeOnBuildChanged(true);
     if (TREE.ascStartId) focusTreeAscendancy();
+    else focusTreeClass();
   }
 }
 
@@ -228,26 +269,60 @@ function onTreeAscChange() {
 }
 
 /* ---------- 状态查询 ---------- */
+function treeBonusMainPoints() {
+  let bonus = 0;
+  for (const id of TREE.ascAlloc) {
+    const gp = TREE.nodes[id]?.gp || 0;
+    if (gp > 0) bonus += gp;
+  }
+  return bonus;
+}
+function treeTotalPoints(pool) {
+  return pool === "asc" ? TREE.points.asc : (TREE.points.total + treeBonusMainPoints());
+}
 function treeSpent(pool) {
   const set = treeAllocSet(pool);
   const start = pool === "asc" ? TREE.ascStartId : TREE.startId;
-  return Math.max(0, set.size - (start && set.has(start) ? 1 : 0));
+  let spent = 0;
+  for (const id of set) {
+    if (id === start) continue;
+    if (TREE.nodes[id]?.free) continue;
+    spent += 1;
+  }
+  return spent;
 }
 function treeRemaining(pool) {
-  return (pool === "asc" ? TREE.points.asc : TREE.points.total) - treeSpent(pool);
+  return treeTotalPoints(pool) - treeSpent(pool);
 }
 function treeAllocSet(pool) { return pool === "asc" ? TREE.ascAlloc : TREE.alloc; }
 function treeSamePool(n, pool) {
   if (!n) return false;
   return pool === "asc" ? !!TREE.ascKey && n.asc === TREE.ascKey : !n.asc;
 }
-function treeVisible(n) { return !n.asc || n.asc === TREE.ascKey; }
+function treeVisible(n) {
+  if (!n) return false;
+  if (n.asc && n.asc !== TREE.ascKey) return false;
+  // 神谕者「未见之道」197 个隐藏主树天赋：仅在选中神谕者且点亮 5571 未见之道 后显现
+  if (n.ua) {
+    if (TREE.ascKey !== n.ua) return false;
+    if (n.un && n.un.length && !n.un.every(reqId => TREE.ascAlloc.has(reqId))) return false;
+  }
+  // 万兵之主「战争教训」(635) 3×4 重叠分支节点：仅显示当前所选分支的 4 个节点，未选前仅显示 4 个占位节点
+  if (n.vp) {
+    return !!(TREE.variantChoices[n.vp] && TREE.variantChoices[n.vp] === n.ve);
+  }
+  if (n.vph) {
+    return !TREE.variantChoices[n.vph];
+  }
+  return true;
+}
 function treeIsAllocated(id) { return TREE.alloc.has(id) || TREE.ascAlloc.has(id); }
 function treeNodePool(n) { return n && n.asc ? "asc" : "main"; }
 
-/* 可穿行：职业起点/升华起点只作起点，不当路径中间点 */
+/* 可穿行：职业起点/升华起点只作起点，不当路径中间点；未解锁/占位节点不可穿行 */
 function treeCanEnter(n, pool) {
-  if (!n) return false;
+  if (!n || !treeVisible(n)) return false;
+  if (n.vph) return false;
   if (n.t === "职业起点" || n.t === "升华起点") return false;
   if (pool === "main") return !n.asc;
   return !!TREE.ascKey && n.asc === TREE.ascKey;
@@ -289,19 +364,27 @@ function treePruneOrphans(pool) {
   const set = treeAllocSet(pool);
   const start = pool === "asc" ? TREE.ascStartId : TREE.startId;
   if (!start || !TREE.nodes[start]) { set.clear(); return; }
+  // 先移除已隐藏/失效节点（如取消神谕者「未见之道」后的 197 个隐藏节点，或切换「战争教训」分支后的旧分支节点）
+  for (const id of [...set]) {
+    if (id !== start && !treeVisible(TREE.nodes[id])) set.delete(id);
+  }
   const reach = new Set([start]);
   const stack = [start];
   while (stack.length) {
     const cur = stack.pop();
     for (const nb of TREE.adj.get(cur) || []) {
       if (!set.has(nb) || reach.has(nb)) continue;
-      if (!treeSamePool(TREE.nodes[nb], pool)) continue;
+      const nbNode = TREE.nodes[nb];
+      if (!treeSamePool(nbNode, pool) || !treeVisible(nbNode)) continue;
       reach.add(nb);
       stack.push(nb);
     }
   }
   for (const id of [...set]) {
-    if (id !== start && !reach.has(id)) set.delete(id);
+    if (id !== start && !reach.has(id)) {
+      set.delete(id);
+      if (TREE.variantChoices[id]) delete TREE.variantChoices[id];
+    }
   }
 }
 
@@ -322,10 +405,37 @@ function treeRecomputeCanAlloc() {
   TREE.canAlloc = result;
 }
 
+function setTreeNodeVariant(nodeId, effectId) {
+  const n = TREE.nodes[nodeId];
+  if (!n || !n.vr || !n.vr.length) return;
+  const chosen = n.vr.find(v => String(v.effect) === String(effectId));
+  if (!chosen) return;
+  TREE.variantChoices[nodeId] = String(chosen.effect);
+  // 若有子分支节点依附此多选大点（如 万兵之主 战争教训 635），切换分支后自动清理旧分支节点
+  for (const id of [...TREE.ascAlloc]) {
+    const cn = TREE.nodes[id];
+    if (cn && cn.vp === nodeId && cn.ve !== String(chosen.effect)) {
+      TREE.ascAlloc.delete(id);
+    }
+  }
+  treeOnBuildChanged(true);
+  treeToast(`已选择「${n.n}」分支：${chosen.label}`);
+}
+
 function treeClickNode(id) {
   const n = TREE.nodes[id];
   if (!n) return;
   TREE.selectedId = id;
+  // 占位分支节点（如 万兵之主 战争教训 尚未选定军团前的 4 个占位节点）
+  if (n.vph) {
+    const parentNode = TREE.nodes[n.vph];
+    TREE.selectedId = n.vph;
+    if (!TREE.sideOpen) TREE.sideOpen = true;
+    treeToast(`请先点击「${parentNode ? parentNode.n : "前置多选节点"}」并在右侧选择 1 个分支，即可揭露对应天赋`);
+    renderTreeSide();
+    requestTreeRender();
+    return;
+  }
   // 涂油专属/特殊机制节点：没有连线，靠涂油而不是天赋点获得；点一下直接标记/取消涂油
   if (n.sp) {
     TREE.previewNodes = new Set();
@@ -350,10 +460,22 @@ function treeClickNode(id) {
   const set = treeAllocSet(pool);
   if (set.has(id)) {
     set.delete(id);
+    if (TREE.variantChoices[id]) delete TREE.variantChoices[id];
     treePruneOrphans(pool);
-    treeOnBuildChanged();
+    treeOnBuildChanged(true);
     treeToast("已移除该节点（连带移除其后的节点）");
     return;
+  }
+  // 互斥多选子节点（如 万兵之主「战斗传统」下卡鲁/瓦尔/马拉克斯三选一）：先退掉同父节点的旧选项
+  let swappedSibling = false;
+  if (n.mco && n.mcp) {
+    for (const sibId of [...set]) {
+      const sn = TREE.nodes[sibId];
+      if (sn && sn.mcp === n.mcp && sibId !== id) {
+        set.delete(sibId);
+        swappedSibling = true;
+      }
+    }
   }
   const path = treeFindPath(pool, id);
   if (!path) {
@@ -363,21 +485,39 @@ function treeClickNode(id) {
     return;
   }
   const newIds = path.filter(x => !set.has(x));
+  const paidCost = newIds.filter(x => !TREE.nodes[x]?.free).length;
   const remaining = treeRemaining(pool);
-  if (newIds.length > remaining) {
-    treeToast(`点数不足：这条路径还需要 ${newIds.length} 点，当前只剩 ${remaining} 点`, true);
+  if (paidCost > remaining) {
+    treeToast(`点数不足：这条路径还需要 ${paidCost} 点，当前只剩 ${remaining} 点`, true);
     TREE.previewNodes = new Set(newIds);
     TREE.previewEdges = new Set();
     for (let i = 1; i < path.length; i++) TREE.previewEdges.add(treeEdgeKey(path[i - 1], path[i]));
-    TREE.previewCost = newIds.length;
+    TREE.previewCost = paidCost;
     renderTreeSide();
     requestTreeRender();
     return;
   }
-  newIds.forEach(x => set.add(x));
+  newIds.forEach(x => {
+    set.add(x);
+    const xn = TREE.nodes[x];
+    if (xn && xn.vr && xn.vr.length && !TREE.variantChoices[x]) {
+      TREE.variantChoices[x] = String(xn.vr[0].effect);
+    }
+  });
   TREE.previewNodes = new Set();
   TREE.previewEdges = new Set();
-  treeOnBuildChanged();
+  if (n.vr && n.vr.length) {
+    if (!TREE.sideOpen) TREE.sideOpen = true;
+    const activeV = n.vr.find(v => String(v.effect) === String(TREE.variantChoices[id])) || n.vr[0];
+    treeToast(`已点亮多选升华「${n.n}」（当前：${activeV.label}，可在右侧面板切换分支）`);
+  } else if (id === "5571" && TREE.ascKey === "神谕者") {
+    treeToast("已点亮「未见之道」：主天赋树已显现 176 个神谕者隐藏天赋！");
+  } else if (swappedSibling) {
+    treeToast(`已切换互斥升华分支为「${n.n}」`);
+  } else if (n.free && paidCost === 0) {
+    treeToast(`已免费激活「${n.n}」（不消耗升华点）`);
+  }
+  treeOnBuildChanged(true);
 }
 
 function treeRecomputePreview(id) {
@@ -386,7 +526,7 @@ function treeRecomputePreview(id) {
   TREE.previewCost = 0;
   TREE.previewOk = true;
   const n = TREE.nodes[id];
-  if (!n || !treeVisible(n)) return;
+  if (!n || !treeVisible(n) || n.vph) return;
   const pool = treeNodePool(n);
   if (pool === "asc" && !TREE.ascKey) return;
   const set = treeAllocSet(pool);
@@ -396,30 +536,37 @@ function treeRecomputePreview(id) {
   const fresh = path.filter(x => !set.has(x));
   TREE.previewNodes = new Set(fresh);
   for (let i = 1; i < path.length; i++) TREE.previewEdges.add(treeEdgeKey(path[i - 1], path[i]));
-  TREE.previewCost = fresh.length;
+  TREE.previewCost = fresh.filter(x => !TREE.nodes[x]?.free).length;
 }
 
 function clearTreeAlloc() {
-  if (treeSpent("main") + treeSpent("asc") === 0 && !TREE.anointId) { treeToast("当前没有已加点的节点"); return; }
+  if (treeSpent("main") + treeSpent("asc") === 0 && !TREE.anointId && TREE.ascAlloc.size <= (TREE.ascStartId ? 1 : 0)) {
+    treeToast("当前没有已加点的节点");
+    return;
+  }
   TREE.alloc = new Set(TREE.startId ? [TREE.startId] : []);
   TREE.ascAlloc = new Set(TREE.ascStartId ? [TREE.ascStartId] : []);
+  TREE.variantChoices = {};
   TREE.anointId = "";
   TREE.selectedId = null;
-  treeOnBuildChanged();
+  TREE.hoverId = null;
+  treeHideTip();
+  treeOnBuildChanged(true);
   treeToast("已清空加点");
 }
 
-function treeOnBuildChanged() {
-  treePruneOrphans("main");
+function treeOnBuildChanged(immediateCalc = false) {
   treePruneOrphans("asc");
+  treePruneOrphans("main");
   treeRecomputeCanAlloc();
   saveTreeBuild();
   renderTreeHud();
   renderTreeSide();
   updateTreeStatusBar();
+  updateTreeAscFocusBtn();
   requestTreeRender();
   if (typeof renderPobWorkbenchSidebar === "function") renderPobWorkbenchSidebar();
-  if (typeof schedulePobLiveCalc === "function") schedulePobLiveCalc();
+  if (typeof schedulePobLiveCalc === "function") schedulePobLiveCalc(immediateCalc);
 }
 
 /* ---------- 视图变换 ---------- */
@@ -452,7 +599,7 @@ function resetTreeView() {
   const { w, h } = treeFitSize();
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const n of TREE.list) {
-    if (n.asc) continue;
+    if (n.asc || !treeVisible(n)) continue;
     if (n.x < minX) minX = n.x;
     if (n.x > maxX) maxX = n.x;
     if (n.y < minY) minY = n.y;
@@ -585,6 +732,14 @@ function treeFrameRect(n, allocated, canAlloc) {
   const key = allocated ? "Allocated" : (canAlloc ? "CanAllocate" : "Unallocated");
   const kind = treeKind(n);
   let name;
+  if (n.ua) {
+    name = (kind === "notable" || kind === "keystone" ? "OracleFrameNotable" : "OracleFrame") + key;
+    if (frames[name]) return frames[name];
+  }
+  if (n.asc && (n.mcv || n.mc)) {
+    const mcName = "AscendancyFrameMultichoice" + key;
+    if (frames[mcName]) return frames[mcName];
+  }
   switch (kind) {
     case "start": name = n.t === "升华起点" ? "AscendancyStartNode" : "PSSkillFrameActive"; break;
     case "keystone": name = "KeystoneFrame" + key; break;
@@ -656,6 +811,7 @@ function renderTree() {
     const a = TREE.nodes[pair[0]];
     const b = TREE.nodes[pair[1]];
     if (!a || !b) continue;
+    if ((a.asc || "") !== (b.asc || "")) continue;
     if (!treeVisible(a) || !treeVisible(b)) continue;
     const ax = a.x * TREE.scale + TREE.ox, ay = a.y * TREE.scale + TREE.oy;
     const bx = b.x * TREE.scale + TREE.ox, by = b.y * TREE.scale + TREE.oy;
@@ -689,6 +845,7 @@ function renderTree() {
 
   /* 2. 节点 */
   const labels = [];
+  const nodeCircles = [];
   for (const n of TREE.list) {
     if (!treeVisible(n)) continue;
     const sx = n.x * TREE.scale + TREE.ox;
@@ -707,6 +864,7 @@ function renderTree() {
 
     let alpha = 1;
     if (searching && !isSearchHit) alpha = 0.22;
+    else if (n.vph) alpha = 0.65;
 
     ctx.globalAlpha = alpha;
 
@@ -740,6 +898,7 @@ function renderTree() {
       else if (kind === "notable") fill = "#a9803f";
       else if (kind === "jewel") fill = "#4fa9b0";
       if (n.asc) fill = "#8f74c4";
+      if (n.ua) fill = "#52c4d6";
       if (n.sp) fill = "#5fbfc7";
       if (allocated) fill = "#f0bd63";
       else if (canAlloc) fill = "#9aa7bf";
@@ -764,6 +923,9 @@ function renderTree() {
 
     /* 状态描边 */
     const ringR = spriteOn ? Math.max(4, treeFrameRadius(n) * TREE.scale * 1.08) : treeDotRadius(n) + 2.4;
+    if (ringR >= 6) {
+      nodeCircles.push({ id: n.id, x1: sx - ringR * 0.88, y1: sy - ringR * 0.88, x2: sx + ringR * 0.88, y2: sy + ringR * 0.88 });
+    }
     if (selected || hit || onPreview || onAi || isSearchHit || (canAlloc && !spriteOn)) {
       ctx.beginPath();
       ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
@@ -811,26 +973,90 @@ function renderTree() {
       || (TREE.scale >= TREE.labelZoom && kind !== "normal")
       || (TREE.scale >= 0.3 && isSearchHit);
     if (wantLabel && (n.n || isStart)) {
-      labels.push({ n, sx, sy, r: ringR, priority: selected || hit ? 2 : 1, anointed });
+      const prio = (selected || hit) ? 3 : (isStart ? 2 : (kind === "keystone" || n.asc ? 1 : 0));
+      labels.push({ n, sx, sy, r: ringR, priority: prio, anointed });
     }
   }
   ctx.globalAlpha = 1;
 
-  /* 3. 标签 */
+  /* 3. 标签（2D 包围盒防重叠排布：避开其他节点图标与已有文字，彻底解决升华大点文字互相遮挡/裁切） */
+  labels.sort((a, b) => b.priority - a.priority);
+  const placedBoxes = [];
+  const boxHits = (b, arr, skipId) => {
+    for (let i = 0; i < arr.length; i++) {
+      const o = arr[i];
+      if (skipId && o.id === skipId) continue;
+      if (b.x1 < o.x2 && b.x2 > o.x1 && b.y1 < o.y2 && b.y2 > o.y1) return true;
+    }
+    return false;
+  };
   for (const item of labels) {
     let name = item.n.n || (item.n.id === TREE.startId ? TREE.classKey : "");
     if (!name) continue;
+    // 密集武器专精集群在低缩放时精简重复前缀，悬停/选中或放大后展示全名
+    if (item.priority < 3 && TREE.scale < 0.30 && name.startsWith("武器专精：")) {
+      name = name.slice(5);
+    }
     if (item.anointed) name = "涂油·" + name;
-    const size = item.priority === 2 ? 12 : 11;
-    ctx.font = `600 ${size}px "Outfit", "Microsoft YaHei", sans-serif`;
+    const size = item.priority >= 2 ? 12 : 11;
+    ctx.font = `600 ${size}px "IBM Plex Sans", "Microsoft YaHei", sans-serif`;
+    const tw = ctx.measureText(name).width;
+    const bw = tw + 8;
+    const bh = size + 4;
+    const gap = item.r + 4;
+    const candidates = [
+      { cx: item.sx, cy: item.sy - gap - bh / 2 },                     // 正上方（默认）
+      { cx: item.sx, cy: item.sy + gap + bh / 2 },                     // 正下方（避开上方大图标，如深渊巫妖）
+      { cx: item.sx + gap + bw / 2 + 2, cy: item.sy },                 // 右侧
+      { cx: item.sx - gap - bw / 2 - 2, cy: item.sy },                 // 左侧
+      { cx: item.sx, cy: item.sy - gap - bh * 1.65 },                  // 上错层
+      { cx: item.sx, cy: item.sy + gap + bh * 1.65 },                  // 下错层
+    ];
+    let chosen = null;
+    const inBounds = (box) => box.x1 >= 4 && box.x2 <= w - 4 && box.y1 >= 4 && box.y2 <= h - 4;
+    for (const c of candidates) {
+      const box = { x1: c.cx - bw / 2, y1: c.cy - bh / 2, x2: c.cx + bw / 2, y2: c.cy + bh / 2 };
+      if (inBounds(box) && !boxHits(box, placedBoxes) && !boxHits(box, nodeCircles, item.n.id)) {
+        chosen = { ...c, box };
+        break;
+      }
+    }
+    // 若 6 个候选中仅与节点轻微贴边但不与文字重叠，次优选择在画布内且不与文字重叠的位置
+    if (!chosen) {
+      for (const c of candidates) {
+        const box = { x1: c.cx - bw / 2, y1: c.cy - bh / 2, x2: c.cx + bw / 2, y2: c.cy + bh / 2 };
+        if (inBounds(box) && !boxHits(box, placedBoxes)) {
+          chosen = { ...c, box };
+          break;
+        }
+      }
+    }
+    if (!chosen) {
+      for (const c of candidates) {
+        const box = { x1: c.cx - bw / 2, y1: c.cy - bh / 2, x2: c.cx + bw / 2, y2: c.cy + bh / 2 };
+        if (!boxHits(box, placedBoxes)) {
+          chosen = { ...c, box };
+          break;
+        }
+      }
+    }
+    if (!chosen) {
+      if (item.priority < 2) continue; // 低优先级标签若实在放不下则先隐藏，悬停/放大即见
+      const c = candidates[0];
+      chosen = { ...c, box: { x1: c.cx - bw / 2, y1: c.cy - bh / 2, x2: c.cx + bw / 2, y2: c.cy + bh / 2 } };
+    }
+    placedBoxes.push(chosen.box);
     ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    const y = item.sy - item.r - 4;
+    ctx.textBaseline = "middle";
+    if (item.priority >= 2) {
+      ctx.fillStyle = "rgba(11, 12, 16, 0.82)";
+      ctx.fillRect(chosen.box.x1, chosen.box.y1, bw, bh);
+    }
     ctx.lineWidth = 3;
-    ctx.strokeStyle = "rgba(9, 10, 12, 0.9)";
-    ctx.strokeText(name, item.sx, y);
-    ctx.fillStyle = item.priority === 2 ? "#f4e3bd" : "#c9b48a";
-    ctx.fillText(name, item.sx, y);
+    ctx.strokeStyle = "rgba(9, 10, 12, 0.94)";
+    ctx.strokeText(name, chosen.cx, chosen.cy);
+    ctx.fillStyle = item.priority >= 2 ? "#f4e3bd" : (item.n.ua ? "#8cece2" : "#c9b48a");
+    ctx.fillText(name, chosen.cx, chosen.cy);
   }
 }
 
@@ -944,19 +1170,41 @@ function treeHitTest(mx, my) {
 }
 
 /* ---------- 悬浮提示 ---------- */
+function treeEffectiveNodeStats(n) {
+  if (!n) return [];
+  if (n.vr && n.vr.length) {
+    const baseLines = (n.s || []).filter(ln => !ln.startsWith("多选一升华节点") && !ln.startsWith("选项 "));
+    const chosenEff = TREE.variantChoices[n.id];
+    const chosen = n.vr.find(v => String(v.effect) === String(chosenEff));
+    if (chosen) {
+      return [...baseLines, `★ 当前分支【${chosen.label}】：`, ...(chosen.stats || [])];
+    }
+    return n.s || [];
+  }
+  return n.s || [];
+}
+
 function treeTipHtml(n) {
-  const pool = treeNodePool(n);
   const allocated = treeIsAllocated(n.id);
   const cost = !allocated && TREE.previewCost > 0 ? TREE.previewCost : 0;
-  let stats = (n.s && n.s.length) ? n.s.map(s => "• " + escHtml(s)).join("<br/>") : `<span style='color:var(--dim)'>（无词条）</span>`;
+  const effLines = treeEffectiveNodeStats(n);
+  let stats = effLines.length
+    ? effLines.map(s => "• " + escHtml(s).replace(/\n/g, "<br/>&nbsp;&nbsp;")).join("<br/>")
+    : `<span style='color:var(--dim)'>（无词条）</span>`;
   let extra = "";
+  if (n.free) extra += `<div style="margin-top:5px;color:var(--ok)"><strong>免费升华节点：</strong>点亮不消耗升华点</div>`;
+  if (n.ua) extra += `<div style="margin-top:5px;color:var(--gem-teal)"><strong>${escHtml(n.ua)}专属隐藏天赋：</strong>通过「未见之道」显现</div>`;
+  if (n.vl) extra += `<div style="margin-top:5px;color:var(--gold-strong)"><strong>所属分支：</strong>${escHtml(n.vl)}</div>`;
+  if (n.id === "5571") extra += `<div style="margin-top:5px;color:var(--gem-teal)">点亮后将在主天赋树显现 176 个神谕者隐藏天赋</div>`;
   if (n.f && n.f.length) extra += `<div style="margin-top:5px;color:var(--dim);font-style:italic">${escHtml(n.f[0])}</div>`;
   if (n.a) extra += `<div style="margin-top:5px;color:var(--gem-teal)"><strong>涂油：</strong>${escHtml(n.a)}</div>`;
   let hint;
-  if (n.sp) hint = n.a ? "涂油专属：点击标记/取消涂油（不占天赋点）" : "特殊机制节点：不能用天赋点直接点亮";
+  if (n.vph) hint = "点击前往前置多选升华节点，选择分支后揭露此天赋";
+  else if (n.sp) hint = n.a ? "涂油专属：点击标记/取消涂油（不占天赋点）" : "特殊机制节点：不能用天赋点直接点亮";
   else if (n.id === TREE.startId || n.id === TREE.ascStartId) hint = "职业起点（免费）";
-  else if (allocated) hint = "已加点 · 点击退回（会移除其后的节点）";
+  else if (allocated) hint = n.vr?.length ? "已加点 · 点击退回，或在右侧节点详情切换分支" : "已加点 · 点击退回（会移除其后的节点）";
   else if (!treeVisible(n)) hint = "先选择对应升华职业";
+  else if (n.free && TREE.previewOk && cost === 0) hint = "点击免费激活（不占升华点）";
   else if (TREE.previewOk && cost) hint = `点击加点：+${cost} 点`;
   else if (!TREE.previewOk) hint = "与当前加点不连通";
   else hint = "点击加点";
@@ -1074,12 +1322,15 @@ function renderTreeHud() {
   const hud = treeEl("tree-hud");
   if (!hud) return;
   const spent = treeSpent("main");
+  const totalMain = treeTotalPoints("main");
   const ascSpent = treeSpent("asc");
   const toggle = TREE.sideOpen ? "" : `<button class="tree-hud-btn" onclick="toggleTreeSide()">规划面板</button>`;
   const anoint = TREE.anointId ? `<span class="tree-pts is-anoint">涂油 <strong>1</strong></span>` : "";
+  const ascCls = TREE.ascStartId ? "tree-pts is-asc is-click" : "tree-pts is-asc";
+  const ascOnclick = TREE.ascStartId ? ` onclick="focusTreeAscendancy()" title="点击快速聚焦「${escAttr(TREE.ascKey)}」升华树"` : ` title="请先在上方选择升华职业"`;
   hud.innerHTML =
-    `<span class="tree-pts">天赋 <strong>${spent}</strong> / ${TREE.points.total} · 剩 ${TREE.points.total - spent}</span>` +
-    `<span class="tree-pts is-asc">升华 <strong>${ascSpent}</strong> / ${TREE.points.asc}</span>` + anoint +
+    `<span class="tree-pts is-click" onclick="focusTreeClass()" title="点击回到主天赋树职业起点">天赋 <strong>${spent}</strong> / ${totalMain} · 剩 ${totalMain - spent}</span>` +
+    `<span class="${ascCls}"${ascOnclick}>升华 <strong>${ascSpent}</strong> / ${TREE.points.asc}${TREE.ascKey ? " · " + escHtml(TREE.ascKey) : ""}</span>` + anoint +
     toggle;
 }
 
@@ -1111,16 +1362,29 @@ function treeKindCounts() {
 
 function treeSummarize() {
   const map = new Map();
+  const addLines = (lines) => {
+    for (const rawLine of lines || []) {
+      for (const line of String(rawLine || "").split("\n")) {
+        const clean = line.trim();
+        if (!clean || clean.startsWith("多选一升华节点") || clean.startsWith("选项 ")) continue;
+        const nums = (clean.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+        const key = clean.replace(/-?\d+(?:\.\d+)?/g, "#");
+        let entry = map.get(key);
+        if (!entry) { entry = { key, nums: new Array(nums.length).fill(0), count: 0 }; map.set(key, entry); }
+        entry.count += 1;
+        nums.forEach((v, i) => { entry.nums[i] += v; });
+      }
+    }
+  };
   const add = (id) => {
     const n = TREE.nodes[id];
     if (!n) return;
-    for (const line of n.s || []) {
-      const nums = (line.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
-      const key = line.replace(/-?\d+(?:\.\d+)?/g, "#");
-      let entry = map.get(key);
-      if (!entry) { entry = { key, nums: new Array(nums.length).fill(0), count: 0 }; map.set(key, entry); }
-      entry.count += 1;
-      nums.forEach((v, i) => { entry.nums[i] += v; });
+    if (n.vr && n.vr.length) {
+      addLines((n.s || []).filter(ln => !ln.startsWith("多选一升华节点") && !ln.startsWith("选项 ")));
+      const chosen = n.vr.find(v => String(v.effect) === String(TREE.variantChoices[id]));
+      if (chosen) addLines(chosen.stats || []);
+    } else {
+      addLines(n.s || []);
     }
   };
   for (const id of TREE.alloc) add(id);
@@ -1153,19 +1417,39 @@ function treeNodeCard(n) {
   } else if (n.id === TREE.startId || n.id === TREE.ascStartId) {
     hint = "职业起点（免费，不计点数）";
   } else if (allocated) {
-    hint = "已加点 · 再点一次退回";
+    hint = n.vr?.length ? "已加点 · 点击下方按钮可随时切换分支，再点节点可退回" : "已加点 · 再点一次退回";
   } else {
     const path = TREE.ascKey || !n.asc ? treeFindPath(pool, n.id) : null;
     if (!path) hint = "与当前加点不连通";
     else {
-      const cost = path.filter(x => !treeAllocSet(pool).has(x)).length;
-      hint = `点击加点：需要 ${cost} 点（剩余 ${treeRemaining(pool)} 点）`;
+      const cost = path.filter(x => !treeAllocSet(pool).has(x) && !TREE.nodes[x]?.free).length;
+      hint = cost === 0
+        ? `点击免费激活（不消耗升华点，当前剩余 ${treeRemaining(pool)} 点）`
+        : `点击加点：需要 ${cost} 点（剩余 ${treeRemaining(pool)} 点）`;
     }
   }
-  const stats = (n.s && n.s.length)
-    ? n.s.map(s => "• " + escHtml(s)).join("<br/>")
-    : `<span style="color:var(--dim)">（无词条）</span>`;
+  const baseStats = (n.vr && n.vr.length)
+    ? (n.s || []).filter(ln => !ln.startsWith("多选一升华节点") && !ln.startsWith("选项 "))
+    : (n.s || []);
+  const stats = baseStats.length
+    ? baseStats.map(s => "• " + escHtml(s).replace(/\n/g, "<br/>&nbsp;&nbsp;")).join("<br/>")
+    : (n.vr?.length ? "" : `<span style="color:var(--dim)">（无词条）</span>`);
   const extra = [];
+  if (n.vr && n.vr.length) {
+    const activeEff = String(TREE.variantChoices[n.id] || "");
+    extra.push(
+      `<div class="tree-variant-box"><div class="tree-variant-title">多选一升华分支（点选切换并联动实时算伤）</div>` +
+      n.vr.map((v, idx) => {
+        const isOn = activeEff && String(v.effect) === activeEff;
+        const body = (v.stats || []).map(s => escHtml(s).replace(/\n/g, "<br/>")).join("<br/>");
+        return `<button type="button" class="tree-variant-btn${isOn ? " is-active" : ""}" onclick="setTreeNodeVariant('${escAttr(n.id)}','${escAttr(v.effect)}')">` +
+          `<strong>${isOn ? "✓ " : `${idx + 1}. `}${escHtml(v.label || `选项 ${idx + 1}`)}</strong><span>${body}</span></button>`;
+      }).join("") +
+      `</div>`
+    );
+  }
+  if (n.free) extra.push(`<div class="tree-node-anoint" style="color:var(--ok)">免费升华节点：不占 8 点升华点数</div>`);
+  if (n.ua) extra.push(`<div class="tree-node-anoint">${escHtml(n.ua)}「未见之道」专属隐藏天赋</div>`);
   if (n.f && n.f.length) extra.push(`<div class="tree-node-flavour">${escHtml(n.f[0])}</div>`);
   if (n.a) {
     extra.push(`<div class="tree-node-anoint">涂油配方：${escHtml(n.a)}</div>`);
@@ -1174,8 +1458,8 @@ function treeNodeCard(n) {
   }
   return `<div>
       <div class="tree-node-name">${escHtml(n.n || n.id)}</div>
-      <div class="tree-node-sub">${escHtml(n.t)}${n.asc ? " · " + escHtml(n.asc) : ""}${allocated ? " · 已加点" : ""}${anointed ? " · 已涂油" : ""}</div>
-      <div class="tree-node-stats">${stats}</div>
+      <div class="tree-node-sub">${escHtml(n.t)}${n.asc ? " · " + escHtml(n.asc) : ""}${n.free ? " · 免费" : ""}${allocated ? " · 已加点" : ""}${anointed ? " · 已涂油" : ""}</div>
+      ${stats ? `<div class="tree-node-stats">${stats}</div>` : ""}
       ${extra.join("")}
       <div class="tree-node-hint">${escHtml(hint)}</div>
     </div>`;
@@ -1189,7 +1473,7 @@ function renderTreeSide() {
   const box = treeEl("tree-canvas-box");
   side.style.width = box && box.clientWidth < 700 ? Math.max(240, box.clientWidth - 20) + "px" : "";
   const spent = treeSpent("main");
-  const total = TREE.points.total;
+  const total = treeTotalPoints("main");
   const ascSpent = treeSpent("asc");
   const pct = total ? Math.min(100, (spent / total) * 100) : 0;
   const selected = TREE.selectedId ? TREE.nodes[TREE.selectedId] : null;
@@ -1252,6 +1536,7 @@ function treeBuildData() {
     ascendancy_start: TREE.ascStartId,
     passives: [...TREE.alloc].filter(id => id !== TREE.startId),
     ascendancy_passives: [...TREE.ascAlloc].filter(id => id !== TREE.ascStartId),
+    variant_choices: {...(TREE.variantChoices || {})},
     anoint: TREE.anointId || "",
   };
 }
@@ -1262,27 +1547,28 @@ function saveTreeBuild() {
 
 function applyTreeBuild(data) {
   if (!data || typeof data !== "object") return false;
+  const normClass = _normTreeClassName(data.class);
   let startId = data.class_start;
   if (!startId || !TREE.nodes[startId]) {
-    const byName = TREE.classGroups.find(g => (g.names || []).includes(data.class));
+    const byName = TREE.classGroups.find(g => (g.names || []).includes(normClass));
     startId = byName ? byName.start : "";
   }
   if (!startId || !TREE.nodes[startId]) return false;
-  const group = treeGroup(startId, data.class, data.ascendancy);
+  const group = treeGroup(startId, normClass, data.ascendancy);
   if (!group) return false;
   startId = group.start;
-  treeApplyOverrides(group, group.ascendancies.find(a => a.name === data.ascendancy));
+  const ascObj = group.ascendancies.find(a => a.name === data.ascendancy);
+  treeApplyOverrides(group, ascObj);
   TREE.startId = startId;
   TREE.classKey = group.names[0] || "";
   TREE.alloc = new Set([startId]);
-  for (const id of data.passives || []) {
-    const n = TREE.nodes[id];
-    if (n && !n.asc) TREE.alloc.add(id);
-  }
   TREE.ascKey = "";
   TREE.ascStartId = "";
   TREE.ascAlloc = new Set();
+  TREE.variantChoices = (data.variant_choices && typeof data.variant_choices === "object") ? {...data.variant_choices} : {};
   TREE.anointId = data.anoint && TREE.nodes[data.anoint] ? data.anoint : "";
+  TREE.hoverId = null;
+  treeHideTip();
   buildTreeAscSelect();
   const ascName = data.ascendancy || "";
   if (ascName) {
@@ -1293,17 +1579,25 @@ function applyTreeBuild(data) {
       TREE.ascAlloc = new Set([item.start]);
       for (const id of data.ascendancy_passives || []) {
         const n = TREE.nodes[id];
-        if (n && n.asc === TREE.ascKey) TREE.ascAlloc.add(id);
+        if (n && n.asc === TREE.ascKey) {
+          TREE.ascAlloc.add(id);
+          if (n.vp && n.ve && !TREE.variantChoices[n.vp]) TREE.variantChoices[n.vp] = n.ve;
+        }
       }
     }
+  }
+  for (const id of data.passives || []) {
+    const n = TREE.nodes[id];
+    if (n && !n.asc) TREE.alloc.add(id);
   }
   const classSel = treeEl("tree-class-sel");
   if (classSel) classSel.value = TREE.classKey;
   const ascSel = treeEl("tree-asc-sel");
   if (ascSel) ascSel.value = TREE.ascKey;
-  treePruneOrphans("main");
+  updateTreeAscFocusBtn();
   treePruneOrphans("asc");
-  treeOnBuildChanged();
+  treePruneOrphans("main");
+  treeOnBuildChanged(true);
   return true;
 }
 
@@ -1573,11 +1867,12 @@ function renderPobWorkbenchSidebar() {
   if (cntItems) cntItems.textContent = eqCnt + jwCnt;
   if (cntSkills) cntSkills.textContent = skCnt;
 
+  const mainTotal = (typeof TREE !== "undefined" && TREE.loaded) ? treeTotalPoints("main") : 123;
   if (titleEl) {
-    if (d) {
+    if (typeof TREE !== "undefined" && TREE.loaded && TREE.classKey) {
+      titleEl.textContent = `${TREE.classKey}${TREE.ascKey ? " · " + TREE.ascKey : ""}`;
+    } else if (d) {
       titleEl.textContent = `${d.class_name || "未知职业"}${d.ascendancy_name ? " · " + d.ascendancy_name : ""}`;
-    } else if (typeof TREE !== "undefined" && TREE.loaded) {
-      titleEl.textContent = `${TREE.classKey || "自由构筑"}${TREE.ascKey ? " · " + TREE.ascKey : ""}`;
     } else {
       titleEl.textContent = "未导入角色档案";
     }
@@ -1587,7 +1882,7 @@ function renderPobWorkbenchSidebar() {
   }
   if (ovEl) {
     ovEl.innerHTML = `
-      <div class="pob-stat-row"><span class="k">主天赋点数</span><span class="v gold">${mainPts} / 123</span></div>
+      <div class="pob-stat-row"><span class="k">主天赋点数</span><span class="v gold">${mainPts} / ${mainTotal}</span></div>
       <div class="pob-stat-row"><span class="k">升华点数</span><span class="v gold">${ascPts} / 8</span></div>
       <div class="pob-stat-row"><span class="k">穿戴装备</span><span class="v">${eqCnt} 件</span></div>
       <div class="pob-stat-row"><span class="k">天赋珠宝</span><span class="v teal">${jwCnt} 颗</span></div>
@@ -1661,8 +1956,8 @@ async function runPobLiveCalc() {
   const className = (typeof TREE !== "undefined" && TREE.loaded && TREE.classKey)
     ? TREE.classKey
     : (d?.class_name || "魔巫");
-  const ascName = (typeof TREE !== "undefined" && TREE.loaded && TREE.ascKey)
-    ? TREE.ascKey
+  const ascName = (typeof TREE !== "undefined" && TREE.loaded)
+    ? (TREE.ascKey || "")
     : (d?.ascendancy_name || "");
   const mainIds = (typeof TREE !== "undefined" && TREE.loaded)
     ? [...TREE.alloc].filter(id => id !== TREE.startId)
@@ -1671,6 +1966,7 @@ async function runPobLiveCalc() {
     ? [...TREE.ascAlloc].filter(id => id !== TREE.ascStartId)
     : (d?.asc_passives || []);
   const anointId = (typeof TREE !== "undefined" && TREE.loaded) ? (TREE.anointId || "") : "";
+  const variantChoices = (typeof TREE !== "undefined" && TREE.loaded && TREE.variantChoices) ? TREE.variantChoices : {};
   const level = Math.max(1, Math.min(100, Number(lvInp?.value || d?.level || 90)));
   const selectedSkill = (skInp?.value || "").trim();
 
@@ -1692,6 +1988,7 @@ async function runPobLiveCalc() {
         skills: d?.skills || [],
         selected_skill: selectedSkill,
         combat_config: _buildPobCombatPayload(),
+        variant_choices: variantChoices,
       }),
     });
     const res = await resp.json();
@@ -2212,17 +2509,25 @@ function renderPob2TabContent() {
 function applyLoadedPob2ToTree() {
   const data = window.POB2_PROFILE;
   if (!data || !TREE.loaded) return;
-  const targetStart = data.class_start_id && TREE.nodes[data.class_start_id] ? data.class_start_id : "";
+  const rawStart = data.class_start_id || data.start_id || "";
+  const targetStart = rawStart && TREE.nodes[rawStart] ? rawStart : "";
+  const normClass = _normTreeClassName(data.class_name);
   if (targetStart) {
-    setTreeClass(targetStart, false, data.class_name, data.ascendancy_name);
-  } else if (data.class_name) {
-    const g = TREE.classGroups.find(x => (x.names || []).some(nm => nm.includes(data.class_name) || data.class_name.includes(nm)));
-    if (g) setTreeClass(g.start, false, g.names[0]);
+    setTreeClass(targetStart, false, normClass, data.ascendancy_name);
+  } else if (normClass) {
+    const g = TREE.classGroups.find(x => (x.names || []).some(nm => nm.includes(normClass) || normClass.includes(nm)));
+    if (g) setTreeClass(g.start, false, g.names[0], data.ascendancy_name);
   }
   if (data.ascendancy_name) setTreeAsc(data.ascendancy_name, true);
-  (data.main_node_ids || []).forEach(id => { if (TREE.nodes[id]) TREE.alloc.add(id); });
-  (data.asc_node_ids || []).forEach(id => { if (TREE.nodes[id]) TREE.ascAlloc.add(id); });
-  treeOnBuildChanged();
+  (data.asc_node_ids || data.asc_passives || []).forEach(id => {
+    const n = TREE.nodes[id];
+    if (n) {
+      TREE.ascAlloc.add(id);
+      if (n.vp && n.ve && !TREE.variantChoices[n.vp]) TREE.variantChoices[n.vp] = n.ve;
+    }
+  });
+  (data.main_node_ids || data.passives || []).forEach(id => { if (TREE.nodes[id]) TREE.alloc.add(id); });
+  treeOnBuildChanged(true);
   const focusIds = [...TREE.alloc, ...TREE.ascAlloc];
   if (focusIds.length > 1) treeFocusNodes(focusIds);
   treeToast(`已成功导入 ${data.matched_count} 个天赋节点、${(data.equipment || []).length} 件装备、${(data.jewels || []).length} 颗珠宝！`);
@@ -2345,7 +2650,7 @@ function renderAscList() {
     : ASC_LIST;
   document.getElementById("asc-meta").textContent = `共匹配 ${filtered.length} / ${ASC_LIST.length} 个升华职业（点击卡片查看完整升华节点与前置链）`;
   document.getElementById("asc-grid").innerHTML = filtered.map(a => {
-    const notables = (a.nodes || []).filter(n => n.is_notable).slice(0, 4).map(n => n.name);
+    const notables = (a.nodes || []).filter(n => n.is_notable).slice(0, 3).map(n => String(n.name || "").replace(/[…\.]+$/g, ""));
     return `
       <div class="u-list-card" onclick="openAscDetail('${escAttr(a.slug)}')">
         ${a.icon_web_path ? `<img class="u-list-img" src="${escAttr(a.icon_web_path)}" loading="lazy" />` : ""}

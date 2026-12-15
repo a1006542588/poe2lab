@@ -108,6 +108,8 @@ def _tw_to_cn(text: str) -> str:
             _OPENCC_CONV = False
     if _OPENCC_CONV:
         s = _OPENCC_CONV.convert(s)
+    # 纠正 OpenCC tw2sp 过度替换为现代计算机词汇的情况（如 智慧→智能、品质→质量、魔力→魔法）
+    s = s.replace("智能", "智慧").replace("连结", "连接").replace("触发", "触发")
     return s
 
 
@@ -130,6 +132,10 @@ def _normalize_raw_tree_to_cn(raw: dict) -> dict:
             n["stats"] = [_tw_to_cn(st) for st in n["stats"]]
         if n.get("flavourText"):
             n["flavourText"] = [_tw_to_cn(fl) for fl in n["flavourText"]]
+        if n.get("variantEffects"):
+            for ve in n["variantEffects"]:
+                if ve.get("stats"):
+                    ve["stats"] = [_tw_to_cn(st) for st in ve["stats"]]
     return raw
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "output" / "passive_tree"
@@ -183,15 +189,148 @@ def calc_node_xy(node: dict, groups: dict, orbit_radii: list, skills_per_orbit: 
     return round(gx + r * math.sin(rad), 2), round(gy - r * math.cos(rad), 2)
 
 
+_EN_TAG_MAP = {
+    "Chill": "冰缓",
+    "Slow": "减速",
+    "Surpassing": "超额",
+    "Pierce": "穿透",
+    "Pinned": "钉身",
+    "Strike": "打击",
+    "Deflect": "偏转",
+    "Recently": "近期",
+    "Spirit": "精魂",
+    "Reservation": "保留",
+    "Poison": "中毒",
+    "Blind": "致盲",
+    "Darkness": "黑暗",
+    "Chaos": "混沌",
+    "Blocking": "格挡",
+    "ActiveBlocking": "举盾格挡",
+    "Critical Damage Bonus": "暴击伤害加成",
+    "CriticalDamageBonus": "暴击伤害加成",
+    "Necrotic": "死灵",
+    "Necrotic Poison": "死灵中毒",
+    "NecroticPoison": "死灵中毒",
+    "Energy Shield": "能量护盾",
+    "EnergyShield": "能量护盾",
+    "Hit": "击中",
+    "Hits": "击中",
+}
+
+# 上游 data_tw.json 在 1.0 中残留的少量未翻译英文词条（精准中文化，确保全站纯中文）
+_EXACT_EN_STAT_CN: list[tuple[str, str]] = [
+    (
+        "5% reduced Movement Speed Penalty while 格挡",
+        "举盾格挡时移动速度惩罚降低 5%",
+    ),
+    (
+        "10% reduced Movement Speed Penalty while 格挡",
+        "举盾格挡时移动速度惩罚降低 10%",
+    ),
+    (
+        "10% increased 暴击伤害加成 for each Enemy you've 钉身 in the past 8 seconds, up to 50%",
+        "过去 8 秒内每钉身一名敌人，提高 10% 暴击伤害加成，上限 50%",
+    ),
+    (
+        "Conduit of the Stormy Seas creates two Conduits",
+        "怒海导引会创造两座导引塔",
+    ),
+    (
+        "Conduit of the Stormy Seas also Triggers Brinerot Arc when you use a 打击 within its radius",
+        "在怒海导引范围内使用打击技能时，也会触发布琳洛特电弧",
+    ),
+    (
+        "+30% 超额 chance to 穿透 a target",
+        "+30% 超额穿透目标几率",
+    ),
+    (
+        "+15% 超额 chance to 穿透 a target",
+        "+15% 超额穿透目标几率",
+    ),
+    (
+        "+50% 超额 chance to 穿透 a target",
+        "+50% 超额穿透目标几率",
+    ),
+    (
+        "1% Increased 致盲 Effect per 黑暗 spent in the last 8 seconds up to 30%",
+        "过去 8 秒内每消耗 1 点黑暗，提高 1% 致盲效果，上限 30%",
+    ),
+    (
+        "1% Increased 混沌 Damage per 黑暗 spent in the last 8 seconds up to 30%",
+        "过去 8 秒内每消耗 1 点黑暗，提高 1% 混沌伤害，上限 30%",
+    ),
+    (
+        "Non-死灵 中毒 you inflict has 50% chance to be re-inflicted as 死灵中毒 after expiring, with an unscalable duration of 16 seconds",
+        "你施加的非死灵中毒在结束时，有 50% 几率重新施加为死灵中毒（固定持续 16 秒，不可缩放）",
+    ),
+    (
+        "偏转 击中 you take if you haven't Deflected 近期",
+        "若你近期未偏转，必定偏转下一次受到的击中",
+    ),
+    (
+        "You have no 精魂",
+        "你没有精魂",
+    ),
+    (
+        "Base Maximum Nightguard is 100",
+        "基础最大夜卫护盾为 100",
+    ),
+    (
+        "+10 to Maximum Nightguard per Level",
+        "每级 +10 最大夜卫护盾",
+    ),
+    (
+        "If you would lose 能量护盾 or Life from taking Damage, Reserve that much Nightguard instead if able",
+        "当你因承受伤害而失去能量护盾或生命时，若可行改为保留等量夜卫护盾",
+    ),
+    (
+        "Nightguard 保留 lasts for 5 seconds",
+        "夜卫护盾保留持续 5 秒",
+    ),
+]
+
+
+def _replace_bracket_tag(m: re.Match) -> str:
+    inner = m.group(1)
+    if "|" in inner:
+        left, right = inner.split("|", 1)
+        right = right.strip()
+        if right:
+            return _EN_TAG_MAP.get(right, right)
+        return _EN_TAG_MAP.get(left.strip(), left.strip())
+    # 形如 [Immobilised禁锢] / [Totem图腾]：提取中文后缀
+    zh = re.sub(r"^[A-Za-z0-9_\-\s]+", "", inner).strip()
+    if zh and re.search(r"[\u4e00-\u9fff]", zh):
+        return zh
+    return _EN_TAG_MAP.get(inner.strip(), inner.strip())
+
+
 def clean_stat(s: str) -> str:
-    # 去掉 [Key|中文] 里的英文前缀，只保留中文
-    s = re.sub(r"\[[^|\]]+\|([^\]]+)\]", r"\1", s)
-    s = re.sub(r"[ \t]+", " ", s).strip()
+    s = str(s or "")
     # 编年史里混着一批内部占位词条（如 "base physical damage reduction rating no display [200]"），
     # 纯英文 + 方括号数值 = 游戏内不展示的隐藏属性，留着只会污染悬浮卡片与汇总
     if re.search(r"\[\d+\]", s) and not re.search(r"[\u4e00-\u9fff]", s):
         return ""
-    return s
+    # 处理 <underline>{技能名} -> 【技能名】
+    s = re.sub(r"<underline>\{([^}]+)\}", r"【\1】", s)
+    s = re.sub(r"</?[a-zA-Z][^>]*>", "", s)
+    # 修复上游个别缺失右括号的标记，如 [Spell|法术\n 或 [Poison|中毒（句末）
+    s = re.sub(r"\[[A-Za-z0-9_]+\|([\u4e00-\u9fff]+)(?=\n|$)", r"\1", s)
+    # 统一清洗 [Key|中文]、[Key|]、[English中文]、[Key]
+    s = re.sub(r"\[([^\]]+)\]", _replace_bracket_tag, s)
+    # 逐行做精准英文残留翻译与空白整理
+    lines = []
+    for raw_ln in s.splitlines():
+        ln = re.sub(r"[ \t]+", " ", raw_ln).strip()
+        if not ln:
+            continue
+        for en_pat, cn_val in _EXACT_EN_STAT_CN:
+            if ln == en_pat:
+                ln = cn_val
+                break
+        ln = ln.replace("Slow强度", "减速强度").replace("智能", "智慧")
+        lines.append(ln)
+    return "\n".join(lines)
 
 
 def classify_node(n: dict) -> str:
@@ -318,6 +457,38 @@ def build_atlas(raw: dict, version: str = DEFAULT_VERSION) -> dict:
     }
 
 
+# PoE2 1.0 正式可玩 10 大职业排序（过滤未实装的野蛮人/圣堂武僧空白占位）
+_PLAYABLE_CLASS_ORDER = [
+    "魔巫", "女巫", "游侠", "女猎手", "佣兵",
+    "决斗者", "战士", "行者", "暗影", "德鲁伊",
+]
+
+# 六大天赋轮盘起点节点在未选中时的友好中文展示名（避免出现上游内部占位 "六" 或未实装职业名）
+_START_NODE_DEFAULT_LABELS = {
+    "47175": "战士",
+    "61525": "德鲁伊",
+    "54447": "女巫 / 魔巫",
+    "50459": "游侠 / 女猎手",
+    "50986": "决斗者 / 佣兵",
+    "44683": "行者 / 暗影",
+}
+_START_NODE_FALLBACK_ICON = {
+    "44683": "Art/2DArt/SkillIcons/passives/criticaldaggerint.png",
+}
+
+
+def _asc_has_real_content(nodes: dict, asc_id: str, asc_obj: dict) -> bool:
+    """判断某个升华是否已实装真实天赋内容（过滤 Marauder3 化身等 17 个空白占位节点）。"""
+    if asc_obj.get("overridePairs"):
+        return True
+    for n in nodes.values():
+        if n.get("ascendancyName") != asc_id:
+            continue
+        if (n.get("name") or "").strip() or n.get("stats") or n.get("variantEffects"):
+            return True
+    return False
+
+
 def build_class_groups(raw: dict, icon_index: dict | None = None) -> list[dict]:
     """基础职业 → 起点节点 / 升华列表（含升华起点节点 id），供前端选择器与升华树使用。"""
     nodes = raw.get("nodes") or {}
@@ -341,7 +512,7 @@ def build_class_groups(raw: dict, icon_index: dict | None = None) -> list[dict]:
             art = icon_art_path(src.get('icon') or '')
             result[key] = {
                 'name': clean_stat(_tw_to_cn(src['name'])),
-                'stats': [clean_stat(_tw_to_cn(st)) for st in src.get('stats') or []],
+                'stats': [cs for cs in (clean_stat(_tw_to_cn(st)) for st in src.get('stats') or []) if cs],
                 'icon_index': (icon_index or {}).get(art, -1),
             }
         return result
@@ -353,14 +524,15 @@ def build_class_groups(raw: dict, icon_index: dict | None = None) -> list[dict]:
         if not name or not start:
             continue
         # 同一起点的两个职业在 1.0 可有不同的词条、图标与升华；保留原始节点 ID。
-        g = {"start": start, "names": [name], "ascendancies": [], "overrides": overrides(c)}
-        groups.append(g)
-        seen = {a["name"] for a in g["ascendancies"]}
+        asc_list = []
+        seen = set()
         for a in c.get("ascendancies") or []:
             aname = (a.get("name") or "").strip()
             if not aname or aname.upper() == "WIP" or aname in seen:
                 continue
             aid = a.get("id") or ""
+            if not _asc_has_real_content(nodes, aid, a):
+                continue
             astart = asc_start_by_name.get(aid, "")
             # Witch3b 借用 Witch3 的拓扑，替换其中的 13 个节点。
             if not astart and a.get('overridePairs'):
@@ -370,12 +542,19 @@ def build_class_groups(raw: dict, icon_index: dict | None = None) -> list[dict]:
             if not astart:
                 continue
             seen.add(aname)
-            g["ascendancies"].append({
+            asc_list.append({
                 "id": aid,
                 "name": aname,
                 "start": astart,
                 "overrides": overrides(a),
             })
+        # 跳过尚无任何已实装升华的未开放职业（如 1.0 未开放的圣堂武僧、野蛮人）
+        if not asc_list:
+            continue
+        groups.append({"start": start, "names": [name], "ascendancies": asc_list, "overrides": overrides(c)})
+
+    order_map = {nm: i for i, nm in enumerate(_PLAYABLE_CLASS_ORDER)}
+    groups.sort(key=lambda g: (order_map.get(g["names"][0], 999), g["names"][0]))
     return groups
 
 
@@ -513,6 +692,25 @@ def main(argv: list[str] | None = None):
             add_edge(u, str(v), 0)
 
     # 3. 整理全部节点（过滤 [DNT-UNUSED] 仅在搜索表过滤，图结构保留连通性）
+    # 预先构建「多选变体 effect ID -> 父节点 ID」索引（例如 万兵之主 635 战争教训 的 19007/19993/20051）
+    variant_effect_to_parent: dict[str, tuple[str, str]] = {}
+    variant_parent_ids: set[str] = set()
+    for nid, n in raw_nodes.items():
+        sid = str(nid)
+        ves = n.get("variantEffects") or []
+        if ves:
+            variant_parent_ids.add(sid)
+            for idx_v, ve in enumerate(ves):
+                eff = str(ve.get("effect") or "")
+                g_sk = ve.get("grantedSkill") or {}
+                v_label = _tw_to_cn(g_sk.get("typeLine") or "") if isinstance(g_sk, dict) else ""
+                if not v_label:
+                    v_sts = [clean_stat(_tw_to_cn(st)) for st in (ve.get("stats") or []) if st]
+                    m_sk = re.search(r"【([^】]+)】", v_sts[0]) if v_sts else None
+                    v_label = m_sk.group(1) if m_sk else f"分支 {idx_v + 1}"
+                if eff:
+                    variant_effect_to_parent[eff] = (sid, v_label)
+
     graph_nodes = {}
     jsonl_nodes = []
     counts_by_type = OrderedDict()
@@ -522,19 +720,63 @@ def main(argv: list[str] | None = None):
         sid = str(nid)
         if sid == "root":
             continue
-        name = clean_stat(n.get("name") or "")
-        stats = [cs for cs in (clean_stat(st) for st in (n.get("stats") or []) if st) if cs]
-        flavour = [cs for cs in (clean_stat(fl) for fl in (n.get("flavourText") or []) if fl) if cs]
+        name = clean_stat(_tw_to_cn(n.get("name") or ""))
+        if sid in _START_NODE_DEFAULT_LABELS:
+            name = _START_NODE_DEFAULT_LABELS[sid]
+        stats = [cs for cs in (clean_stat(_tw_to_cn(st)) for st in (n.get("stats") or []) if st) if cs]
+        flavour = [cs for cs in (clean_stat(_tw_to_cn(fl)) for fl in (n.get("flavourText") or []) if fl) if cs]
+
+        # 解析 PoE2 1.0 多选变体升华节点（15 个大点：植入宝石、斗旗之主、战争教训、防御架势等）
+        variants = []
+        for idx_v, ve in enumerate(n.get("variantEffects") or []):
+            eff = str(ve.get("effect") or (idx_v + 1))
+            v_stats = [cs for cs in (clean_stat(_tw_to_cn(st)) for st in (ve.get("stats") or []) if st) if cs]
+            g_sk = ve.get("grantedSkill") or {}
+            v_label = _tw_to_cn(g_sk.get("typeLine") or "") if isinstance(g_sk, dict) else ""
+            if not v_label and v_stats:
+                m_sk = re.search(r"【([^】]+)】", v_stats[0])
+                v_label = m_sk.group(1) if m_sk else (v_stats[0].splitlines()[0][:18])
+            if not v_label:
+                v_label = f"选项 {idx_v + 1}"
+            variants.append({"effect": eff, "label": v_label, "stats": v_stats})
+        if variants:
+            # 将多选分支摘要一并补入可读 stats（避免 9 个多选大点在搜索/图鉴/未选择分支时显示"无词条"）
+            if not stats:
+                stats.append(f"多选一升华节点（共 {len(variants)} 个可选分支）：")
+            for idx_v, vo in enumerate(variants):
+                joined = "；".join(s.replace("\n", " ") for s in vo["stats"])
+                stats.append(f"选项 {idx_v + 1}：{joined}")
+
         x, y = calc_node_xy(n, groups, orbit_radii, skills_per_orbit)
         ntype = classify_node(n)
         asc_raw = n.get("ascendancyName") or ""
         asc_cn = asc_en_to_cn.get(asc_raw, asc_raw)
         neighbors = sorted(adj.get(sid, set()))
         gid = str(n.get("group", "")) if n.get("group") is not None else ""
-        art = icon_art_path(n.get("icon") or "")
+        art = _START_NODE_FALLBACK_ICON.get(sid) or icon_art_path(n.get("icon") or "")
         if gid and gid in groups and gid not in group_centers:
             group_centers[gid] = [round(float(groups[gid].get("x", 0.0)), 2),
                                   round(float(groups[gid].get("y", 0.0)), 2)]
+
+        # 解锁条件（如 神谕者 未见之道 197 个隐藏节点；万兵之主 战争教训 3×4 个分支替换节点）
+        uc = n.get("unlockConstraint") or {}
+        uc_asc_raw = uc.get("ascendancy") or ""
+        uc_asc = asc_en_to_cn.get(uc_asc_raw, uc_asc_raw) if uc_asc_raw else ""
+        uc_nodes = [str(x_id) for x_id in (uc.get("nodes") or [])]
+        variant_parent = ""
+        variant_effect = ""
+        variant_label = ""
+        if len(uc_nodes) == 1 and uc_nodes[0] in variant_effect_to_parent:
+            variant_parent, variant_label = variant_effect_to_parent[uc_nodes[0]]
+            variant_effect = uc_nodes[0]
+
+        # 万兵之主 战争教训(635) 的 4 个默认占位节点（未选分支前显示，选定分支后由对应 4 个真实节点替代）
+        variant_placeholder_of = ""
+        if not uc_nodes and len(neighbors) == 1 and neighbors[0] in variant_parent_ids and any("揭露全新天赋" in s for s in stats):
+            variant_placeholder_of = neighbors[0]
+
+        raw_str_id = str(n.get("id") or "")
+        is_placeholder_socket = raw_str_id.startswith("voices_jewel_slot") and not neighbors and not stats
 
         node_obj = OrderedDict(
             id=sid,
@@ -555,9 +797,33 @@ def main(argv: list[str] | None = None):
             is_keystone=bool(n.get("isKeystone")),
             is_jewel_socket=bool(n.get("isJewelSocket")),
             # 涂油专属（DeliriumAnoint_*）节点在数据里是零邻居孤点，靠涂油而不是天赋点获得
-            is_blighted=bool(n.get("isBlighted")),
-            is_dnt=("[DNT" in name or "[UNUSED" in name),
+            is_blighted=bool(n.get("isBlighted")) and not is_placeholder_socket,
+            is_dnt=("[DNT" in name or "[UNUSED" in name or is_placeholder_socket),
         )
+        if n.get("isFree"):
+            node_obj["is_free"] = True
+        if n.get("grantedPassivePoints"):
+            node_obj["granted_passive_points"] = int(n["grantedPassivePoints"])
+        if n.get("isMultipleChoice"):
+            node_obj["is_multiple_choice"] = True
+        if n.get("isMultipleChoiceOption"):
+            node_obj["is_multiple_choice_option"] = True
+        if n.get("multipleChoiceParent"):
+            node_obj["mc_parent"] = str(n["multipleChoiceParent"])
+        if variants:
+            node_obj["is_multiple_choice_variant"] = True
+            node_obj["variants"] = variants
+        if uc_asc:
+            node_obj["unlock_asc"] = uc_asc
+        if uc_nodes:
+            node_obj["unlock_nodes"] = uc_nodes
+        if variant_parent:
+            node_obj["variant_parent"] = variant_parent
+            node_obj["variant_effect"] = variant_effect
+            node_obj["variant_label"] = variant_label
+        if variant_placeholder_of:
+            node_obj["variant_placeholder_of"] = variant_placeholder_of
+
         graph_nodes[sid] = node_obj
         if not node_obj["is_dnt"] and (name or stats):
             jsonl_nodes.append(node_obj)
@@ -565,10 +831,25 @@ def main(argv: list[str] | None = None):
 
     points = raw.get("points") or {}
     class_groups = build_class_groups(raw, icon_index)
+    # 仅保留已实装升华的起点，并兼容保留主树基础职业映射
     ascendancy_starts = {
         a["name"]: a["start"]
         for g in class_groups for a in g["ascendancies"] if a.get("start")
     }
+    valid_class_starts: dict[str, str] = {}
+    for g in class_groups:
+        for nm in g["names"]:
+            valid_class_starts[nm] = g["start"]
+        for a in g["ascendancies"]:
+            valid_class_starts[a["name"]] = g["start"]
+    # 兼容别名（武僧→行者；旧存档野蛮人→战士，圣堂武僧→德鲁伊）
+    if "行者" in valid_class_starts:
+        valid_class_starts.setdefault("武僧", valid_class_starts["行者"])
+    if "战士" in valid_class_starts:
+        valid_class_starts.setdefault("野蛮人", valid_class_starts["战士"])
+    if "德鲁伊" in valid_class_starts:
+        valid_class_starts.setdefault("圣堂武僧", valid_class_starts["德鲁伊"])
+    class_starts = valid_class_starts
 
     # 写标准图结构 JSON
     graph_payload = {

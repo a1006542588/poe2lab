@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/static/styles/workbench.css?v=4">
+<link rel="stylesheet" href="/static/styles/workbench.css?v=5">
 <link rel="stylesheet" href="/static/styles/workshop.css?v=7">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 </head>
@@ -623,8 +623,9 @@
                 <input id="tree-search-input" placeholder="搜天赋名 / 词条（如 火之化身、异能魔力、暴击）" oninput="onTreeSearchInput()" onkeydown="onTreeSearchKey(event)" />
                 <button class="btn tree-zoom-btn" onclick="zoomTree(0.8)" title="缩小">−</button>
                 <button class="btn tree-zoom-btn" onclick="zoomTree(1.25)" title="放大">+</button>
-                <button class="btn" onclick="resetTreeView()" title="缩放到整棵树">重置视角</button>
+                <button class="btn" onclick="resetTreeView()" title="缩放到整棵主天赋树">重置视角</button>
                 <button class="btn" onclick="focusTreeClass()" title="聚焦当前职业起点">回到起点</button>
+                <button class="btn" id="tree-focus-asc-btn" onclick="focusTreeAscendancy()" title="快速聚焦当前升华天赋树（不清空已加点）" disabled>聚焦升华</button>
               </div>
               <div class="tree-status-bar" id="tree-status-bar"></div>
               <div class="tree-calc-strip" id="tree-calc-strip">
@@ -1826,7 +1827,7 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/app/core.js?v=4"></script>
+<script src="/static/app/core.js?v=5"></script>
 <script src="/static/app/plaza.js?v=2"></script>
 <script src="/static/app/account.js?v=3"></script>
 <script src="/static/app/settings.js"></script>
@@ -1840,7 +1841,7 @@
 <script src="/static/bd_viewer.js?v=4"></script>
 <script src="/static/app/builds.js?v=11"></script>
 <script src="/static/app/chat.js?v=2"></script>
-<script src="/static/app/tree_and_tools.js"></script>
+<script src="/static/app/tree_and_tools.js?v=6"></script>
 <script src="/static/poe2_fx.js?v=2"></script>
 <script src="/static/rag3d.js"></script>
 <script src="/static/forge.js?v=13"></script>

@@ -213,7 +213,7 @@ async function comparePastedItemWithBuild() {
   const skInp = document.getElementById("pob-calc-skill-inp");
   const slotSel = document.getElementById("paste-item-slot");
   const className = (typeof TREE !== "undefined" && TREE.loaded && TREE.classKey) ? TREE.classKey : (d?.class_name || "游侠");
-  const ascName = (typeof TREE !== "undefined" && TREE.loaded && TREE.ascKey) ? TREE.ascKey : (d?.ascendancy_name || "");
+  const ascName = (typeof TREE !== "undefined" && TREE.loaded) ? (TREE.ascKey || "") : (d?.ascendancy_name || "");
   const mainIds = (typeof TREE !== "undefined" && TREE.loaded) ? [...TREE.alloc].filter(id => id !== TREE.startId) : (d?.passives || []);
   const ascIds = (typeof TREE !== "undefined" && TREE.loaded) ? [...TREE.ascAlloc].filter(id => id !== TREE.ascStartId) : (d?.asc_passives || []);
   const anointId = (typeof TREE !== "undefined" && TREE.loaded) ? (TREE.anointId || "") : "";

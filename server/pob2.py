@@ -28,25 +28,49 @@ from server.pob_i18n import (
 )
 
 _POB_CLASS_MAP: dict[str, str] = {
-    "0": "圣堂武僧",
-    "1": "游侠",
-    "2": "女巫",
+    "0": "战士",
+    "1": "女巫",
+    "2": "游侠",
     "3": "决斗者",
     "4": "暗影",
-    "5": "野蛮人",
-    "6": "魔巫",
+    "5": "德鲁伊",
+    "6": "战士",
+    "7": "魔巫",
+    "8": "女猎手",
+    "9": "佣兵",
+    "10": "行者",
+    "11": "德鲁伊",
     "ranger": "游侠",
     "witch": "女巫",
     "sorceress": "魔巫",
     "warrior": "战士",
-    "marauder": "野蛮人",
+    "marauder": "战士",
     "mercenary": "佣兵",
     "monk": "行者",
+    "武僧": "行者",
+    "野蛮人": "战士",
+    "圣堂武僧": "德鲁伊",
     "huntress": "女猎手",
     "druid": "德鲁伊",
-    "templar": "圣堂武僧",
+    "templar": "德鲁伊",
     "duelist": "决斗者",
     "shadow": "暗影",
+}
+
+_CN_TO_POB_CLASS: dict[str, str] = {
+    "魔巫": "Sorceress",
+    "女巫": "Witch",
+    "游侠": "Ranger",
+    "女猎手": "Huntress",
+    "佣兵": "Mercenary",
+    "决斗者": "Duelist",
+    "战士": "Warrior",
+    "野蛮人": "Warrior",
+    "行者": "Monk",
+    "武僧": "Monk",
+    "暗影": "Shadow",
+    "德鲁伊": "Druid",
+    "圣堂武僧": "Druid",
 }
 
 _POB_ASC_MAP: dict[str, str] = {
@@ -78,6 +102,36 @@ _POB_ASC_MAP: dict[str, str] = {
     "knight": "断罪骁骑",
     "assassin": "暗影大师",
     "infiltrator": "潜伏者",
+}
+
+_CN_TO_POB_ASC: dict[str, str] = {
+    "风暴编织者": "Stormweaver",
+    "塑时术师": "Chronomancer",
+    "瓦拉煞的门徒": "Disciple of Varashta",
+    "驱炎使": "Infernalist",
+    "命源法师": "Blood Mage",
+    "巫妖": "Lich",
+    "深渊巫妖": "Abyssal Lich",
+    "锐眼": "Deadeye",
+    "追猎者": "Pathfinder",
+    "祈求者": "Invoker",
+    "夏乌拉追随者": "Acolyte of Chayula",
+    "武圣": "Martial Artist",
+    "泰坦": "Titan",
+    "战争使者": "Warbringer",
+    "奇塔弗匠师": "Smith of Kitava",
+    "猎巫人": "Witchhunter",
+    "古灵使徒斗士": "Gemling Legionnaire",
+    "战术家": "Tactician",
+    "亚马逊": "Amazon",
+    "仪祭师": "Ritualist",
+    "灵魂行者": "Spirit Walker",
+    "神谕者": "Oracle",
+    "萨满": "Shaman",
+    "万兵之主": "Master at Arms",
+    "断罪骁骑": "Knight",
+    "暗影大师": "Assassin",
+    "潜伏者": "Infiltrator",
 }
 
 _SLOT_ZH_MAP: dict[str, str] = {
@@ -841,14 +895,16 @@ def export_pob2_code(
             all_nodes.append(s)
 
     root = ET.Element("PathOfBuilding")
+    pob_class_en = _CN_TO_POB_CLASS.get((class_name or "").strip(), (class_name or "").strip() or "Sorceress")
+    pob_asc_en = _CN_TO_POB_ASC.get((ascendancy_name or "").strip(), (ascendancy_name or "").strip() or "None")
     ET.SubElement(
         root,
         "Build",
         {
             "level": str(max(1, min(100, int(level)))),
             "targetVersion": "0_1",
-            "className": class_name or "Witch",
-            "ascendClassName": ascendancy_name or "None",
+            "className": pob_class_en,
+            "ascendClassName": pob_asc_en,
         },
     )
     tree = ET.SubElement(root, "Tree", {"activeSpec": "1"})

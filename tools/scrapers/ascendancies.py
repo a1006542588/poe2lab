@@ -191,11 +191,13 @@ def build_records(graph, asc_entries):
                 cur = parent_map.get(cur)
             prereqs.reverse()
 
-            # 判断大点 vs 小点（在 raw_tree 里 Notable 往往名字独特且词条多，或可通过 icon/degree/stats 判断）
-            is_notable = len(n.get("stats") or []) >= 1 and not (
-                len(n.get("stats") or []) == 1 and re.fullmatch(r".{0,12}(提高|增加|\+)\s*\d+%?.*", (n.get("stats") or [""])[0])
-                and depth_map.get(nid, 99) in (1, 3)
-            )
+            # 优先使用图结构中来自官方数据的 is_notable 标记（避免多选升华大点被启发式误判为小点）
+            is_notable = bool(n.get("is_notable")) or bool(n.get("is_multiple_choice_variant")) or bool(n.get("is_multiple_choice"))
+            if not is_notable:
+                is_notable = len(n.get("stats") or []) >= 1 and not (
+                    len(n.get("stats") or []) == 1 and re.fullmatch(r".{0,12}(提高|增加|\+)\s*\d+%?.*", (n.get("stats") or [""])[0])
+                    and depth_map.get(nid, 99) in (1, 3)
+                )
             formatted_nodes.append(OrderedDict(
                 id=nid,
                 name=n.get("name", ""),

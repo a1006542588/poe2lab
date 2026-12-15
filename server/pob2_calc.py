@@ -437,6 +437,7 @@ def calculate_pob2_build(
     selected_skill: str = "",
     extra_stat_lines: list[str] | None = None,
     combat_config: dict[str, Any] | None = None,
+    variant_choices: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """实时计算 PoE2 1.0.0 构筑的完整伤害、防御、有效生命 EHP、抗性与属性面板（同步 PoB2 v0.25.0+）。"""
     atlas = get_atlas_db()
@@ -458,6 +459,7 @@ def calculate_pob2_build(
     passive_lines: list[str] = []
     keystones: list[str] = []
     notables_count = 0
+    v_choices = {str(k): str(v) for k, v in (variant_choices or {}).items() if v}
     for nid in all_node_ids:
         node = nodes_by_id.get(nid)
         if not node:
@@ -466,10 +468,25 @@ def calculate_pob2_build(
             keystones.append(node.get("name") or nid)
         if node.get("is_notable") or node.get("isNotable") or node.get("node_type") == "核心天赋":
             notables_count += 1
-        for st in node.get("stats") or []:
-            ln = _strip_markup(st)
-            if ln:
-                passive_lines.append(ln)
+        variants = node.get("variants") or []
+        if variants:
+            # 多选升华大点：只汇总基础词条 + 用户选定的那一个分支，绝不把所有互斥分支累加在一起
+            for st in node.get("stats") or []:
+                ln = _strip_markup(st)
+                if ln and not ln.startswith(("多选一升华节点", "选项 ")):
+                    passive_lines.append(ln)
+            chosen_eff = v_choices.get(nid)
+            chosen_obj = next((vo for vo in variants if str(vo.get("effect")) == chosen_eff), None)
+            if chosen_obj:
+                for st in chosen_obj.get("stats") or []:
+                    ln = _strip_markup(st)
+                    if ln:
+                        passive_lines.append(ln)
+        else:
+            for st in node.get("stats") or []:
+                ln = _strip_markup(st)
+                if ln:
+                    passive_lines.append(ln)
 
     # 2) 汇总全身装备（先算本地护甲/闪避/ES/武器DPS，再汇入全局词缀；自动忽略副武器组 Swap 避免双算，双持攻击武器按 1.0 规则取平均攻速）
     gear_armour = 0.0

@@ -102,6 +102,32 @@ def get_passive_payload() -> dict:
                 item["jb"] = 1
             if n.get("is_blighted"):
                 item["bl"] = 1
+            if n.get("is_free"):
+                item["free"] = 1
+            if n.get("granted_passive_points"):
+                item["gp"] = int(n["granted_passive_points"])
+            if n.get("is_multiple_choice"):
+                item["mc"] = 1
+            if n.get("is_multiple_choice_option"):
+                item["mco"] = 1
+            if n.get("mc_parent"):
+                item["mcp"] = str(n["mc_parent"])
+            if n.get("is_multiple_choice_variant"):
+                item["mcv"] = 1
+            if n.get("variants"):
+                item["vr"] = n["variants"]
+            if n.get("unlock_asc"):
+                item["ua"] = n["unlock_asc"]
+            if n.get("unlock_nodes"):
+                item["un"] = n["unlock_nodes"]
+            if n.get("variant_parent"):
+                item["vp"] = str(n["variant_parent"])
+            if n.get("variant_effect"):
+                item["ve"] = str(n["variant_effect"])
+            if n.get("variant_label"):
+                item["vl"] = str(n["variant_label"])
+            if n.get("variant_placeholder_of"):
+                item["vph"] = str(n["variant_placeholder_of"])
             flavour = n.get("flavour_text") or []
             if flavour:
                 item["f"] = flavour
@@ -113,8 +139,13 @@ def get_passive_payload() -> dict:
         edges_out = []
         seen_edges = set()
         for nid in nodes_out:
+            a_asc = nodes_out[nid].get("asc") or ""
             for nb in (db.passive_nodes[nid].get("neighbors") or []):
                 if nb in nodes_out:
+                    # 严禁在主树与升华孤岛之间（或不同升华之间）画跨树连线，消除横穿整张图的错乱斜线
+                    b_asc = nodes_out[nb].get("asc") or ""
+                    if a_asc != b_asc:
+                        continue
                     pair = (nid, nb) if nid < nb else (nb, nid)
                     if pair not in seen_edges:
                         seen_edges.add(pair)

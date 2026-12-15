@@ -39,6 +39,7 @@ class PobCalcReq(BaseModel):
     selected_skill: str = ""
     extra_stat_lines: list[str] = Field(default_factory=list)
     combat_config: dict = Field(default_factory=dict)
+    variant_choices: dict[str, str] = Field(default_factory=dict)
 
 
 @router.post("/calculate")
@@ -57,6 +58,7 @@ def api_pob_calculate(req: PobCalcReq):
         selected_skill=req.selected_skill,
         extra_stat_lines=req.extra_stat_lines,
         combat_config=req.combat_config,
+        variant_choices=req.variant_choices,
     )
 
 

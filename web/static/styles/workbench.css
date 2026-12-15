@@ -1125,9 +1125,18 @@
   #tree-canvas:active { cursor: grabbing; }
   .tree-hud { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; z-index: 2; }
   .tree-pts { background: rgba(17, 18, 20, 0.86); backdrop-filter: blur(8px); border: 1px solid var(--border); border-radius: 99px; padding: 3px 11px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--muted); }
+  .tree-pts.is-click { pointer-events: auto; cursor: pointer; transition: border-color 0.14s, color 0.14s, background 0.14s; }
+  .tree-pts.is-click:hover { border-color: var(--gold-border); color: var(--text); background: rgba(28, 26, 32, 0.94); }
   .tree-pts strong { color: var(--gold-strong); font-weight: 600; }
   .tree-pts.is-asc strong { color: #c3a0ec; }
   .tree-pts.is-anoint strong { color: #7be3db; }
+  .tree-variant-box { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+  .tree-variant-title { font-size: 11px; color: var(--gold-strong); font-weight: 600; letter-spacing: 0.02em; }
+  .tree-variant-btn { text-align: left; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); border-radius: 7px; padding: 6px 8px; font-size: 11.5px; line-height: 1.45; cursor: pointer; transition: border-color 0.14s, background 0.14s, color 0.14s; }
+  .tree-variant-btn:hover { border-color: var(--gold-border); color: var(--text); }
+  .tree-variant-btn.is-active { border-color: var(--gold); background: rgba(216, 168, 90, 0.14); color: var(--text); }
+  .tree-variant-btn strong { display: block; color: var(--gold-strong); font-size: 12px; margin-bottom: 2px; }
+  #tree-focus-asc-btn:disabled { opacity: 0.42; cursor: not-allowed; }
   .tree-hud-btn { pointer-events: auto; background: rgba(17, 18, 20, 0.9); border: 1px solid var(--border); color: var(--muted); border-radius: 99px; padding: 3px 10px; font-size: 11.5px; cursor: pointer; }
   .tree-hud-btn:hover { color: var(--text); border-color: var(--gold-border); }
   .tree-side { position: absolute; right: 10px; top: 10px; bottom: 10px; width: 316px; display: flex; flex-direction: column; background: rgba(17, 18, 20, 0.95); backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-elev); overflow: hidden; transition: transform 0.22s var(--ease-spring), opacity 0.18s var(--ease-snap); z-index: 3; }
