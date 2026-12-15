@@ -405,6 +405,29 @@
     }
   }
 
+  async function toggleRealm() {
+    const cur = STATE.lastRes?.realm || "global";
+    const next = cur === "cn" ? "global" : "cn";
+    await apiCall("update_config", { realm: next });
+    const tag = document.getElementById("hud-realm-tag");
+    if (tag) {
+      tag.textContent = next === "cn" ? "国服 CN" : "国际服 EN";
+      tag.className = next === "cn" ? "hud-tag cn" : "hud-tag";
+    }
+    showToast(next === "cn" ? "已切换：腾讯国服 CN，正在重查…" : "已切换：国际服 Global，正在重查…");
+    const raw = STATE.lastRes?.parsed?.raw_text;
+    if (raw) {
+      const mode = STATE.lastRes?.trigger_mode || "price";
+      onPopupLoading({ mode, auto_hide: STATE.autoHide });
+      const res = await apiCall("price_check_text", raw, true);
+      if (res) {
+        res.trigger_mode = mode;
+        res._auto_hide = STATE.autoHide;
+        onPopupResult(res);
+      }
+    }
+  }
+
   async function checkClipboardNow() {
     onPopupLoading({ mode: "price", auto_hide: STATE.autoHide });
     const res = await apiCall("price_check_clipboard");
@@ -448,6 +471,7 @@
     expandToMain,
     openSettings,
     openPortal,
+    toggleRealm,
     switchAltD,
     checkClipboardNow,
     relaunchAdmin,

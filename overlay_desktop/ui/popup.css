@@ -79,12 +79,17 @@ html, body {
 .hud-tag {
   font-size: 10.5px;
   font-weight: 700;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 99px;
   background: rgba(92, 199, 191, 0.14);
   color: var(--cyan-bright);
   border: 1px solid rgba(92, 199, 191, 0.35);
+  cursor: pointer;
+  font-family: var(--font);
+  -webkit-app-region: no-drag;
+  transition: filter 0.12s, transform 0.1s;
 }
+.hud-tag:hover { filter: brightness(1.18); }
 .hud-tag.cn {
   background: rgba(216, 168, 90, 0.16);
   color: var(--gold-bright);
