@@ -107,17 +107,16 @@
       if (foot) foot.hidden = true;
       body.innerHTML = `
         <div class="trade-msg warn" style="margin-top:6px">
-          <div style="font-weight:700;margin-bottom:5px;font-size:13px">未能自动复制装备文本</div>
+          <div style="font-weight:700;margin-bottom:5px;font-size:13px">未能捕获装备文本（可能与官方 AI 助手快捷键冲突）</div>
           <div style="margin-bottom:8px;color:var(--text)">
-            <strong style="color:var(--gold-bright)">⚡ 腾讯国服（ACE 反作弊）免拦截必成法：</strong><br/>
-            无需改设置，直接在游戏里把鼠标悬停装备按原生 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+C</strong>（或 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+Alt+C</strong> 带完整 T 阶），本透明查价窗会自动在鼠标旁秒弹！
-          </div>
-          <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
-            原因：国服 WeGame 客户端自带 ACE 反作弊驱动，即便以管理员运行，系统仍可能拦截 Ctrl+D 模拟按键；原生 Ctrl+C 为真实物理按键，100% 畅通且零封号风险。
+            <strong style="color:var(--gold-bright)">⚡ 两种共存方案（无需关官方 AI 助手）：</strong><br/>
+            ① 游戏内悬停装备直接按原生 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+C</strong>（或 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+Alt+C</strong> 带 T 阶），本透明窗自动在鼠标旁秒弹；<br/>
+            ② 点下方按钮一键把本工具查价改绑为 <strong class="mono" style="color:var(--gold-bright)">Alt+D</strong>，与官方 AI 助手的 Ctrl+D 彻底错开！
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.checkClipboardNow()">读取剪贴板立即查价</button>
-            ${res?.uipi_blocked ? `<button type="button" class="hud-btn" onclick="PoE2PopupHUD.relaunchAdmin()">以管理员重启</button>` : ""}
+            <button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.switchAltD()">一键改用 Alt+D 避冲突</button>
+            <button type="button" class="hud-btn" onclick="PoE2PopupHUD.checkClipboardNow()">读剪贴板查价</button>
+            ${res?.uipi_blocked ? `<button type="button" class="hud-btn" onclick="PoE2PopupHUD.relaunchAdmin()">管理员重启</button>` : ""}
           </div>
         </div>`;
       return;
@@ -393,6 +392,17 @@
     if (STATE.portalUrl) apiCall("open_url", STATE.portalUrl);
   }
 
+  async function switchAltD() {
+    const boot = await apiCall("get_boot_state");
+    const cur = Object.assign({}, (boot && boot.config && boot.config.hotkeys) || {});
+    cur.price_check = "Alt+D";
+    cur.compare_gear = "Alt+W";
+    const res = await apiCall("update_hotkeys", cur);
+    if (res && res.ok) {
+      showToast("已切换为 Alt+D 查价 / Alt+W 对比，立刻生效！");
+    }
+  }
+
   async function checkClipboardNow() {
     onPopupLoading({ mode: "price", auto_hide: STATE.autoHide });
     const res = await apiCall("price_check_clipboard");
@@ -436,6 +446,7 @@
     expandToMain,
     openSettings,
     openPortal,
+    switchAltD,
     checkClipboardNow,
     relaunchAdmin,
   };

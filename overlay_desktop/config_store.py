@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "1.4.0"
-HOTFIX_VERSION = "1.4.0.1"
+HOTFIX_VERSION = "1.4.0.2"
 APP_NAME = "PoE2LabOverlay"
 
 

@@ -657,7 +657,8 @@ def show_popup_near_cursor(
 
 
 def get_clipboard_text() -> str:
-    for _ in range(6):
+    # 兼容多浮窗并发（如同时开启腾讯官方 AI 助手短暂锁剪贴板）：最长优雅重试 ~400ms
+    for _ in range(16):
         if user32.OpenClipboard(0):
             try:
                 handle = user32.GetClipboardData(CF_UNICODETEXT)
@@ -672,7 +673,7 @@ def get_clipboard_text() -> str:
                     kernel32.GlobalUnlock(handle)
             finally:
                 user32.CloseClipboard()
-        time.sleep(0.02)
+        time.sleep(0.025)
     return ""
 
 
@@ -694,7 +695,7 @@ def set_clipboard_text(text: str) -> bool:
         _LAST_INTERNAL_CLIP = val
     suppress_clipboard_watcher(1.1)
     data = val.encode("utf-16-le") + b"\x00\x00"
-    for _ in range(6):
+    for _ in range(12):
         if user32.OpenClipboard(0):
             try:
                 user32.EmptyClipboard()
@@ -827,13 +828,13 @@ def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]
             return txt, diag
         return "", diag
 
-    # 若当前焦点落在我们自己的悬浮窗/主窗口上，先切回 PoE2 游戏窗口再复制，防止把 Ctrl+C 发给自己！
+    # 若当前焦点不在《流放之路 2》（例如被本悬浮窗、或腾讯官方 AI 助手/WeGame 浮窗抢走了焦点），先切回游戏窗口再发复制！
     fg_hwnd, fg_title = get_foreground_window_info()
-    if _is_own_overlay_title(fg_title):
+    if _is_own_overlay_title(fg_title) or (fg_hwnd and not is_poe2_window(fg_hwnd)):
         poe_hwnd = find_poe2_window()
-        if poe_hwnd:
+        if poe_hwnd and poe_hwnd != fg_hwnd:
             focus_window(poe_hwnd)
-            time.sleep(0.08)
+            time.sleep(0.085)
 
     suppress_clipboard_watcher(2.0)
     marker = "__POE2LAB_CAPTURE_SENTINEL__"
@@ -1021,12 +1022,15 @@ class HotkeyManager:
                 fg_hwnd, fg_title = get_foreground_window_info()
                 if _is_own_overlay_title(fg_title):
                     continue
-                # 给游戏 35ms 完成 Unicode 剪贴板写入
-                time.sleep(0.035)
-                txt = get_clipboard_text()
-                if not txt or txt == "__POE2LAB_CAPTURE_SENTINEL__" or txt == internal_clip:
-                    continue
-                if not looks_like_poe2_item(txt):
+                # 兼容官方 AI 助手等多插件短暂占用剪贴板：分 3 次退避读取（40ms / 85ms / 150ms）
+                txt = ""
+                for wait_s in (0.04, 0.045, 0.065):
+                    time.sleep(wait_s)
+                    cand = get_clipboard_text()
+                    if cand and cand != "__POE2LAB_CAPTURE_SENTINEL__" and cand != internal_clip and looks_like_poe2_item(cand):
+                        txt = cand
+                        break
+                if not txt:
                     continue
                 now = time.monotonic()
                 if txt == last_trig_txt and (now - last_trig_ts) < 1.1:

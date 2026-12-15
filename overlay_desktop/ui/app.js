@@ -1549,6 +1549,19 @@
     }
   }
 
+  async function applyConflictFreeHotkeys() {
+    const curMap = Object.assign({}, STATE.config.hotkeys || {});
+    curMap.price_check = "Alt+D";
+    curMap.compare_gear = "Alt+W";
+    STATE.config.hotkeys = curMap;
+    const res = await apiCall("update_hotkeys", curMap);
+    if (res && res.hotkeys) {
+      STATE.hotkeys = res.hotkeys;
+      renderHotkeyDiagnostics();
+      toast("已切换防冲突键位：查价 Alt+D · 对比 Alt+W（也可按原生 Ctrl+C 自动查价）");
+    }
+  }
+
   async function resetHotkeysNow() {
     const res = await apiCall("reset_hotkeys");
     if (res && res.hotkeys) {
@@ -1902,6 +1915,7 @@
     openWebPortal,
     refreshHotkeys,
     rebindSingleHotkey,
+    applyConflictFreeHotkeys,
     resetHotkeysNow,
     relaunchAsAdminNow,
     onHotkeyDiagnostics: (hk) => {
