@@ -1825,9 +1825,26 @@
     }
   }
 
+  function initOfficialAiBanner() {
+    const el = document.getElementById("official-ai-banner");
+    if (!el) return;
+    try {
+      if (localStorage.getItem("poe2lab_dismiss_ai_notice_v1") === "1") {
+        el.hidden = true;
+      }
+    } catch {}
+  }
+
+  function dismissOfficialAiBanner() {
+    const el = document.getElementById("official-ai-banner");
+    if (el) el.hidden = true;
+    try { localStorage.setItem("poe2lab_dismiss_ai_notice_v1", "1"); } catch {}
+  }
+
   /* ==================== Boot Sequence ==================== */
   async function boot() {
     initTabs();
+    initOfficialAiBanner();
     const state = await apiCall("get_boot_state");
     if (state) {
       if (state.version) {
@@ -1918,6 +1935,7 @@
     applyConflictFreeHotkeys,
     resetHotkeysNow,
     relaunchAsAdminNow,
+    dismissOfficialAiBanner,
     onHotkeyDiagnostics: (hk) => {
       if (hk) {
         STATE.hotkeys = hk;

@@ -64,6 +64,20 @@
       </div>
     </div>
 
+    <!-- Official AI Assistant Conflict Reminder Banner -->
+    <div class="ai-conflict-banner" id="official-ai-banner">
+      <div class="row" style="gap:8px;min-width:0;flex:1">
+        <span class="pill pill-gold" style="flex-shrink:0">⚠️ 使用前必看</span>
+        <span style="font-size:12px;color:#FDE68A;line-height:1.45">
+          <strong>请先关闭游戏 / WeGame 自带的「官方 AI 助手」再使用本工具</strong>，否则会与官方 AI 助手冲突导致 <kbd>Ctrl+D</kbd> 查价/对比无响应！（若需同时开启，可切到「设置」改用 <kbd>Alt+D</kbd> 或按原生 <kbd>Ctrl+C</kbd>）
+        </span>
+      </div>
+      <div class="row" style="gap:6px;flex-shrink:0">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.switchTab('manual')">查看说明</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.dismissOfficialAiBanner()">我知道了</button>
+      </div>
+    </div>
+
     <!-- UIPI Admin Elevation Guard Banner (shown automatically when PoE2 runs as Admin or hotkey fails) -->
     <div class="uipi-banner" id="uipi-banner" hidden>
       <div class="row" style="gap:8px;min-width:0;flex:1">
@@ -671,8 +685,12 @@
               <p class="muted" style="margin:4px 0 0">鼠标悬停装备按 <kbd>Ctrl+D</kbd> 弹出浮窗后，可勾选想要匹配的稀有词缀并微调最低数值（默认按当前值 85% 下浮），点击「按勾选词缀精准查同款」直接拉取国际服/国服官方 Trade2 真实同款挂单，或点击「保存鉴宝海报」一键出图发群。当 <code>Client.txt</code> 收到交易密语时，顶部自动弹出合规单动作「组队 / 交易 / 稍等 / 感谢 / 退队」快捷条，看完按 <kbd>Esc</kbd> 秒回游戏。</p>
             </div>
             <div>
+              <strong style="color:#FDE68A">【重要提醒】使用前请先关闭「官方 AI 助手」</strong>
+              <p class="muted" style="margin:4px 0 0">腾讯国服游戏内 / WeGame 自带的<strong>「官方 AI 助手」</strong>会抢占 <kbd>Ctrl+D</kbd> 热键与系统剪贴板，导致查价或对比无法捕获装备文本。<strong>请先关闭官方 AI 助手后再使用本工具</strong>（若必须同时开启，可在「双服与热键设置」点「避开官方 AI 助手 (Alt+D)」或直接按游戏原生 <kbd>Ctrl+C</kbd>）。</p>
+            </div>
+            <div>
               <strong style="color:var(--gold-bright)">第四步：遇到热键不响应怎么办？</strong>
-              <p class="muted" style="margin:4px 0 0">① 确认游戏不是「独占全屏」；② 若你的 PoE2（尤其是国服 WeGame 或部分加速器启动时）是以管理员权限运行的，Windows 会拦截普通权限软件的热键，此时右键 <code>PoE2LabOverlay.exe</code> 选择「以管理员身份运行」即可立即解决；③ 确认未与其他查价软件同时抢占 <kbd>Ctrl+D</kbd>。</p>
+              <p class="muted" style="margin:4px 0 0">① <strong>首先确认已关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>；② 确认游戏不是「独占全屏」；③ 若你的 PoE2（尤其是国服 WeGame 或部分加速器启动时）是以管理员权限运行的，点顶部「一键以管理员重启」即可立即解决。</p>
             </div>
           </div>
 

@@ -1162,6 +1162,22 @@ table.data-table td.mono {
   display: none;
 }
 
+.ai-conflict-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.20), rgba(216, 168, 90, 0.10));
+  border-bottom: 1px solid rgba(245, 158, 11, 0.50);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.ai-conflict-banner[hidden] {
+  display: none;
+}
+
 .hk-row {
   display: grid;
   grid-template-columns: 1fr 122px 110px;

@@ -2457,6 +2457,10 @@
               <span class="wk-tag wk-tag-safe">新手零门槛</span>
             </div>
 
+            <div style="padding:10px 12px;border-radius:9px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);font-size:12.5px;color:#FDE68A;line-height:1.6">
+              <strong>⚠️ 国服玩家使用前必看：</strong>请先<strong>关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>再使用本桌面悬浮助手，否则会与官方 AI 助手抢占 <kbd>Ctrl+D</kbd> 热键及剪贴板导致查价无响应！（如需同时开启，也可在设置里一键切为 <kbd>Alt+D</kbd> 或直接按原生 <kbd>Ctrl+C</kbd>）
+            </div>
+
             <div class="wk-step-item">
               <span class="wk-step-num">1</span>
               <div>
@@ -2506,7 +2510,7 @@
               </div>
               <div class="wk-faq-item">
                 <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q2：按 Ctrl+D 没有弹窗或提示「未检测到装备文本」？</div>
-                <div style="color:var(--muted)">A：请依次检查三项：① 鼠标是否正悬停在装备上且游戏窗口处于激活状态；② 游戏是否设为「无边框窗口化」；③ 若游戏本身用管理员运行（部分国服 WeGame/加速器会提权），请右键 <code>PoE2LabOverlay.exe</code> 选择「以管理员身份运行」。</div>
+                <div style="color:var(--muted)">A：请依次检查四项：① <strong>先关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>（最常见原因，会抢占 Ctrl+D 与剪贴板）；② 鼠标正悬停在装备上且游戏处于激活状态；③ 游戏设为「无边框窗口化」；④ 若游戏本身用管理员运行，请点桌面助手顶部「一键以管理员重启」。</div>
               </div>
               <div class="wk-faq-item">
                 <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q3：为什么国服查价需要我自己在本地填 POESESSID，而国际服不用？</div>

@@ -107,14 +107,16 @@
       if (foot) foot.hidden = true;
       body.innerHTML = `
         <div class="trade-msg warn" style="margin-top:6px">
-          <div style="font-weight:700;margin-bottom:5px;font-size:13px">未能捕获装备文本（可能与官方 AI 助手快捷键冲突）</div>
-          <div style="margin-bottom:8px;color:var(--text)">
-            <strong style="color:var(--gold-bright)">⚡ 两种共存方案（无需关官方 AI 助手）：</strong><br/>
-            ① 游戏内悬停装备直接按原生 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+C</strong>（或 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+Alt+C</strong> 带 T 阶），本透明窗自动在鼠标旁秒弹；<br/>
-            ② 点下方按钮一键把本工具查价改绑为 <strong class="mono" style="color:var(--gold-bright)">Alt+D</strong>，与官方 AI 助手的 Ctrl+D 彻底错开！
+          <div style="font-weight:700;margin-bottom:6px;font-size:13px;color:#FDE68A">⚠️ 请先关闭「官方 AI 助手」再使用！</div>
+          <div style="margin-bottom:8px;color:var(--text);line-height:1.55">
+            游戏 / WeGame 自带的<strong>官方 AI 助手</strong>会抢占 <strong class="mono">Ctrl+D</strong> 热键与剪贴板，导致无法捕获装备。<br/>
+            <strong style="color:var(--gold-bright)">建议关闭官方 AI 助手后立即恢复正常！</strong>
+          </div>
+          <div style="margin-bottom:8px;font-size:11px;color:var(--muted);line-height:1.5">
+            如仍需保留官方 AI 助手：也可直接按原生 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+C</strong>（或 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+Alt+C</strong>）自动查价，或点下方把本工具改绑为 <strong class="mono" style="color:var(--gold-bright)">Alt+D</strong>。
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.switchAltD()">一键改用 Alt+D 避冲突</button>
+            <button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.switchAltD()">改用 Alt+D 避冲突</button>
             <button type="button" class="hud-btn" onclick="PoE2PopupHUD.checkClipboardNow()">读剪贴板查价</button>
             ${res?.uipi_blocked ? `<button type="button" class="hud-btn" onclick="PoE2PopupHUD.relaunchAdmin()">管理员重启</button>` : ""}
           </div>
