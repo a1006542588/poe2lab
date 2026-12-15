@@ -389,6 +389,14 @@ def admin_update_code(
 # ---------------------------------------------------------------------------
 # 全站调用流水 & 热重载离线知识库
 # ---------------------------------------------------------------------------
+def _fmt_cst(dt: datetime | None) -> str:
+    if not dt:
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
+
+
 @router.get("/usage_logs")
 def admin_usage_logs(
     only_errors: bool = False,
@@ -421,7 +429,7 @@ def admin_usage_logs(
                     "cost_cny": micro_to_cny(u.cost_micro_cny),
                     "status": u.status,
                     "error_msg": u.error_msg or "",
-                    "created_at": u.created_at.isoformat() if u.created_at else "",
+                    "created_at": _fmt_cst(u.created_at),
                 }
             )
     if source in ("all", "guest"):
@@ -444,7 +452,7 @@ def admin_usage_logs(
                     "cost_cny": micro_to_cny(g.cost_micro_cny),
                     "status": g.status,
                     "error_msg": getattr(g, "error_msg", "") or "",
-                    "created_at": g.created_at.isoformat() if g.created_at else "",
+                    "created_at": _fmt_cst(g.created_at),
                 }
             )
     merged.sort(key=lambda x: x["created_at"], reverse=True)

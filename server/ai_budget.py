@@ -18,6 +18,7 @@ from server.billing import (
     astra_micro,
     calculate_cost_micro_cny,
     cny_to_micro,
+    default_status_note,
     get_quota_policy,
     lock_budget,
     micro_to_cny,
@@ -350,7 +351,7 @@ class RequestBudget(UsageCollector):
 
     def abort(self, mode, ref, error_msg: str = ""):
         """仅当预占仍存在才写失败用量，避免报错或断流后重复结算，同时落库脱敏报错原因与服务端日志。"""
-        clean_err = sanitize_error_msg(error_msg)
+        clean_err = default_status_note("error", error_msg)
         if clean_err:
             logging.getLogger("poe2lab.ai").warning(
                 "[AI_ERROR] user_id=%s mode=%s model=%s calls=%s err=%s",
@@ -443,14 +444,14 @@ class GuestRequestBudget(UsageCollector):
                 completion_tokens=o_tok,
                 cost_micro_cny=cost,
                 status=status,
-                error_msg=sanitize_error_msg(error_msg),
+                error_msg=default_status_note(status, error_msg),
             )
         )
         db.commit()
         return cost, get_guest_daily_quota(db, self.guest_key)
 
     def abort(self, mode: str, _ref: str = "", error_msg: str = ""):
-        clean_err = sanitize_error_msg(error_msg)
+        clean_err = default_status_note("error", error_msg)
         if clean_err:
             logging.getLogger("poe2lab.ai").warning(
                 "[AI_ERROR] guest=%s mode=%s model=%s calls=%s err=%s",

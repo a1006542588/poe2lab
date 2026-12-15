@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import secrets
 import string
+import sys
 import threading
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_CEILING
@@ -265,6 +266,21 @@ def sanitize_error_msg(raw: str, limit: int = 480) -> str:
     return s[:limit]
 
 
+def default_status_note(status: str, raw_error: str = "") -> str:
+    """确保任何 error / cancelled 记录都不留空，便于后台直接定位问题。"""
+    clean = sanitize_error_msg(raw_error)
+    if clean:
+        return clean
+    if status == "cancelled":
+        return "用户主动点击停止中止了本次生成"
+    if status == "error":
+        exc_type, exc_val, _ = sys.exc_info()
+        if exc_type is not None:
+            return sanitize_error_msg(f"{exc_type.__name__}: {exc_val}")
+        return "请求异常中止（未捕获异常文本，请核查服务端日志）"
+    return ""
+
+
 def settle_chat_usage(
     db: Session,
     *,
@@ -321,7 +337,7 @@ def settle_chat_usage(
         completion_tokens=o_tok,
         cost_micro_cny=cost,
         status=status,
-        error_msg=sanitize_error_msg(error_msg),
+        error_msg=default_status_note(status, error_msg),
     )
     db.add(usage_log)
 

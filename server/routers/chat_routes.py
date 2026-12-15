@@ -140,7 +140,9 @@ def _settle_chat(
         model_cfg = budget.model if budget else sdb.get(LLMModel, model_id)
         status_str = "error" if error_msg else ("cancelled" if res.get("cancelled") else "ok")
         if user_id is None:
-            cost_micro, quota_info = budget.settle(sdb, mode=mode, usage_summary=usage_summary, status=status_str)
+            cost_micro, quota_info = budget.settle(
+                sdb, mode=mode, usage_summary=usage_summary, status=status_str, error_msg=error_msg
+            )
             return {
                 "conversation_id": conv_id,
                 "model_slug": mask_public_model_slug(model_cfg.slug),
