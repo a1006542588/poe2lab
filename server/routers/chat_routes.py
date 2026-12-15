@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from server.ai_budget import (
     get_user_daily_quota,
     guest_cancel_uid,
+    mode_call_weight,
     reserve,
     reserve_guest,
 )
@@ -101,6 +102,8 @@ def _prepare_chat_context(db: Session, user: User | None, guest_ip: str, req: Ch
     clean_msgs = _clean_messages(req.messages)
     model_cfg = _resolve_model(db, req.model_slug)
     rs, custom_logic, unique_tags = req.preferences.unpack()
+    rs = dict(rs)
+    eff_mode = (req.mode if req.mode in ("single", "multi", "auto") else "single") if user is not None else "single"
 
     if user is not None:
         ok_bal, bal_micro = precheck_user_balance(db, user.id)
@@ -109,14 +112,15 @@ def _prepare_chat_context(db: Session, user: User | None, guest_ip: str, req: Ch
                 status_code=402,
                 detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}），请在账户中兑换卡密或联系管理员充值",
             )
-        budget = reserve(db, user.id, model_cfg)
+        rs["single_max_steps"] = min(int(rs.get("single_max_steps") or 6), 6)
+        rs["expert_max_steps"] = min(int(rs.get("expert_max_steps") or 4), 4)
+        budget = reserve(db, user.id, model_cfg, mode=eff_mode)
         db.commit()
     else:
         # 公测游客免登体验：最多携带最近 8 条上下文，单智能体快速响应
         clean_msgs = clean_msgs[-8:]
-        rs = dict(rs)
-        rs["single_max_steps"] = min(int(rs.get("single_max_steps") or 6), 6)
-        budget = reserve_guest(db, guest_ip, model_cfg)
+        rs["single_max_steps"] = min(int(rs.get("single_max_steps") or 5), 5)
+        budget = reserve_guest(db, guest_ip, model_cfg, mode="single")
     return clean_msgs, model_cfg, uuid.uuid4().hex, rs, custom_logic, unique_tags, budget
 
 
@@ -147,6 +151,7 @@ def _settle_chat(
                 "calls_count": int(usage_summary.get("calls_count") or 0),
                 "cost_micro_cny": cost_micro,
                 "cost_cny": micro_to_cny(cost_micro),
+                "call_weight": mode_call_weight(mode) if status_str == "ok" else 0,
                 "quota": quota_info,
             }
 
@@ -177,6 +182,7 @@ def _settle_chat(
             "cost_cny": micro_to_cny(cost_micro),
             "balance_micro_cny": new_bal,
             "balance_cny": micro_to_cny(new_bal),
+            "call_weight": mode_call_weight(mode) if status_str == "ok" else 0,
             "quota": quota_info,
         }
 

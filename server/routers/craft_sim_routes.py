@@ -563,10 +563,10 @@ def craft_import_image(
 
     try:
         if user is not None:
-            budget = reserve(db, user.id, model_cfg)
+            budget = reserve(db, user.id, model_cfg, mode="craft_ocr")
             db.commit()
         else:
-            budget = reserve_guest(db, guest_ip, model_cfg)
+            budget = reserve_guest(db, guest_ip, model_cfg, mode="craft_ocr")
     except Exception:
         guard.release(guard_key)
         raise
@@ -876,10 +876,10 @@ def craft_ai_blueprint(
 
     try:
         if user is not None:
-            budget = reserve(db, user.id, model_cfg)
+            budget = reserve(db, user.id, model_cfg, mode="craft_blueprint")
             db.commit()
         else:
-            budget = reserve_guest(db, guest_ip, model_cfg)
+            budget = reserve_guest(db, guest_ip, model_cfg, mode="craft_blueprint")
     except Exception:
         guard.release(guard_key)
         raise
@@ -1027,10 +1027,10 @@ async def craft_ai_blueprint_stream(
 
     try:
         if user is not None:
-            budget = reserve(db, user.id, model_cfg)
+            budget = reserve(db, user.id, model_cfg, mode="craft_blueprint")
             db.commit()
         else:
-            budget = reserve_guest(db, guest_ip, model_cfg)
+            budget = reserve_guest(db, guest_ip, model_cfg, mode="craft_blueprint")
     except Exception:
         guard.release(guard_key)
         raise

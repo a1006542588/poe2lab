@@ -9,11 +9,13 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 
 from server import database
 from server.billing import (
+    ASTRA_MODEL,
     SOL_MODEL,
+    astra_micro,
     calculate_cost_micro_cny,
     cny_to_micro,
     get_quota_policy,
@@ -57,14 +59,56 @@ def totals(db, now, uid=None):
     return int(db.scalar(spent)) + int(db.scalar(guest_spent)), int(db.scalar(held))
 
 
+def mode_call_weight(mode: str) -> int:
+    """不同 AI 功能的每日计次权重：装备截图 OCR 免费（0 次），多专家深度联审计 2 次，其余统一计 1 次。"""
+    m = (mode or "single").strip().lower()
+    if m == "craft_ocr":
+        return 0
+    if m in ("auto", "multi"):
+        return 2
+    return 1
+
+
+def _weighted_calls_expr(mode_col):
+    return func.coalesce(
+        func.sum(
+            case(
+                (mode_col == "craft_ocr", 0),
+                (mode_col.in_(("auto", "multi")), 2),
+                else_=1,
+            )
+        ),
+        0,
+    )
+
+
+def _request_cap_cny(model_name: str, mode: str, *, is_guest: bool = False) -> float:
+    """按模型与模式设定单次请求后台安全成本熔断线，防止极长上下文/多轮循环打穿单次成本。"""
+    base_cap = float(settings.ai_request_cny)
+    m = (mode or "single").strip().lower()
+    if (model_name or "").strip().lower() == ASTRA_MODEL:
+        astra_caps = {
+            "craft_ocr": 0.12,
+            "workshop_diagnose": 0.30,
+            "craft_blueprint": 0.30,
+            "craft_advisor": 0.35,
+            "single": 0.45,
+            "auto": 0.90,
+            "multi": 0.90,
+        }
+        cap = min(base_cap, astra_caps.get(m, 0.45))
+        return min(cap, 0.35) if is_guest else cap
+    return min(base_cap, 1.5) if is_guest else base_cap
+
+
 def get_user_daily_quota(db, user_id: int) -> dict:
-    """查询登录用户今日 AI 使用次数与剩余公测免费次数（仅 status='ok' 计次，失败不扣次）。"""
+    """查询登录用户今日 AI 使用次数与剩余免费次数（仅 status='ok' 按权重计次：OCR=0，常规=1，多专家=2；失败不扣次）。"""
     now = utcnow()
     policy = get_quota_policy(db)
     start = day_start(now)
     used_today = int(
         db.scalar(
-            select(func.count(UsageLog.id)).where(
+            select(_weighted_calls_expr(UsageLog.mode)).where(
                 UsageLog.user_id == user_id,
                 UsageLog.status == "ok",
                 UsageLog.created_at >= start,
@@ -85,14 +129,14 @@ def get_user_daily_quota(db, user_id: int) -> dict:
 
 
 def get_guest_daily_quota(db, guest_ip: str) -> dict:
-    """查询免登录游客今日试问次数与剩余次数（仅 status='ok' 计次）。"""
+    """查询免登录游客今日试问次数与剩余次数（仅 status='ok' 按权重计次，OCR 免扣次，失败不扣次）。"""
     now = utcnow()
     policy = get_quota_policy(db)
     start = day_start(now)
     key = (guest_ip or "unknown")[:64]
     used_today = int(
         db.scalar(
-            select(func.count(GuestUsageLog.id)).where(
+            select(_weighted_calls_expr(GuestUsageLog.mode)).where(
                 GuestUsageLog.guest_key == key,
                 GuestUsageLog.status == "ok",
                 GuestUsageLog.created_at >= start,
@@ -149,7 +193,7 @@ def overview(db):
     )
 
 
-def reserve(db, user_id, model):
+def reserve(db, user_id, model, mode: str = "single"):
     # 仅在短事务内串行入场，绝不持有写锁等待 AI。调用方和提问一起提交。
     lock_budget(db)
     now = utcnow()
@@ -157,12 +201,14 @@ def reserve(db, user_id, model):
     db.execute(delete(BudgetHold).where(BudgetHold.expires_at <= now).execution_options(synchronize_session=False))
     spent, held = totals(db, now)
     own, pending = totals(db, now, user_id)
+    req_cap_cny = _request_cap_cny(getattr(model, "model_name", ""), mode, is_guest=False)
+    needed_calls = mode_call_weight(mode)
 
     if policy["free_beta_mode"]:
         start = day_start(now)
         used_today = int(
             db.scalar(
-                select(func.count(UsageLog.id)).where(
+                select(_weighted_calls_expr(UsageLog.mode)).where(
                     UsageLog.user_id == user_id,
                     UsageLog.status == "ok",
                     UsageLog.created_at >= start,
@@ -180,14 +226,20 @@ def reserve(db, user_id, model):
             or 0
         )
         limit = int(policy["daily_free_ai_calls"])
-        if used_today + active_holds >= limit:
+        remaining = max(0, limit - used_today - active_holds)
+        if needed_calls > 0 and remaining < needed_calls:
             db.rollback()
+            if needed_calls > 1 and remaining >= 1:
+                raise HTTPException(
+                    429,
+                    f"多专家深度模式需消耗 {needed_calls} 次额度，您今日仅剩 {remaining} 次（北京时间明日 00:00 自动刷新）— 可切换「经典单智能体（计1次）」继续提问！",
+                )
             raise HTTPException(
                 429,
-                f"今日 {limit} 次公测免费 AI 额度已用完（北京时间明日 00:00 自动刷新）— 过滤/汉化/正则/PoB2 算分与报错本地秒诊仍可无限次免费使用！",
+                f"今日 {limit} 次免费 AI 额度已用完（北京时间明日 00:00 自动刷新）— 装备截图 OCR、过滤/汉化/正则、PoB2 算分与报错本地秒诊仍可无限次免费使用！",
             )
         amount = min(
-            cny_to_micro(settings.ai_request_cny),
+            cny_to_micro(req_cap_cny),
             cny_to_micro(settings.ai_site_daily_cny) - spent - held,
             cny_to_micro(settings.ai_user_daily_cny) - own - pending,
         )
@@ -197,7 +249,7 @@ def reserve(db, user_id, model):
     else:
         balance = db.scalar(select(User.balance_micro_cny).where(User.id == user_id, User.is_active.is_(True))) or 0
         amount = min(
-            cny_to_micro(settings.ai_request_cny),
+            cny_to_micro(req_cap_cny),
             cny_to_micro(settings.ai_site_daily_cny) - spent - held,
             cny_to_micro(settings.ai_user_daily_cny) - own - pending,
             balance - pending,
@@ -212,17 +264,18 @@ def reserve(db, user_id, model):
     return RequestBudget(hold, model)
 
 
-def reserve_guest(db, guest_ip: str, model) -> "GuestRequestBudget":
-    """为公测免登录游客预占单次轻量化试问配额（默认每日 3 次，失败不扣次）。"""
+def reserve_guest(db, guest_ip: str, model, mode: str = "single") -> "GuestRequestBudget":
+    """为公测免登录游客预占单次轻量化试问配额（默认每日 3 次，OCR 免扣次，失败不扣次）。"""
     policy = get_quota_policy(db)
     if not policy["free_beta_mode"] or int(policy["guest_daily_free_ai_calls"]) <= 0:
         raise HTTPException(401, "请先登录账号后再使用 AI 功能")
     now = utcnow()
     key = (guest_ip or "unknown")[:64]
     start = day_start(now)
+    needed_calls = mode_call_weight(mode)
     used_today = int(
         db.scalar(
-            select(func.count(GuestUsageLog.id)).where(
+            select(_weighted_calls_expr(GuestUsageLog.mode)).where(
                 GuestUsageLog.guest_key == key,
                 GuestUsageLog.status == "ok",
                 GuestUsageLog.created_at >= start,
@@ -232,14 +285,15 @@ def reserve_guest(db, guest_ip: str, model) -> "GuestRequestBudget":
     )
     limit = int(policy["guest_daily_free_ai_calls"])
     member_limit = int(policy["daily_free_ai_calls"])
-    if used_today >= limit:
+    if needed_calls > 0 and used_today + needed_calls > limit:
         raise HTTPException(
             429,
-            f"今日 {limit} 次游客免登录体验已用完 🎉 免费注册账号即可解锁每日 {member_limit} 次公测 AI 额度！",
+            f"今日 {limit} 次游客免登录体验已用完 🎉 免费注册账号即可解锁每日 {member_limit} 次免费 AI 额度！",
         )
     spent, held = totals(db, now)
+    req_cap_cny = _request_cap_cny(getattr(model, "model_name", ""), mode, is_guest=True)
     guest_cap = min(
-        cny_to_micro(min(settings.ai_request_cny, 1.5)),
+        cny_to_micro(req_cap_cny),
         cny_to_micro(settings.ai_site_daily_cny) - spent - held,
     )
     if guest_cap < max(1, cny_to_micro(settings.min_balance_to_chat_cny)):
@@ -273,10 +327,14 @@ class RequestBudget(UsageCollector):
             available = self.amount - spent - sum(self.pending.values())
             input_cost = calculate_cost_micro_cny(prompt, 0, 0, **self.price)
             output_price = Decimal(str(self.price["output_price_cny_per_1m"]))
-            if self.model.model_name == SOL_MODEL:
+            m_low = (self.model.model_name or "").strip().lower()
+            if m_low == SOL_MODEL:
                 # 请求使用默认 30m 策略，预留可能的写入费，结算仅认实际报告的写入量。
                 input_cost = sol_micro(prompt, 0, 0, write_30m=prompt)
                 output_price = Decimal(15 if prompt > 272_000 else 10)
+            elif m_low == ASTRA_MODEL:
+                input_cost = astra_micro(prompt, 0, 0, write_30m=prompt, price=self.price)
+                output_price = Decimal(str(self.price["output_price_cny_per_1m"] or 3.40))
             cap = min(requested or 16384, 16384)
             if output_price > 0:
                 cap = min(cap, int(Decimal(available - input_cost) / output_price))
@@ -343,9 +401,13 @@ class GuestRequestBudget(UsageCollector):
             available = self.amount - spent - sum(self.pending.values())
             input_cost = calculate_cost_micro_cny(prompt, 0, 0, **self.price)
             output_price = Decimal(str(self.price["output_price_cny_per_1m"]))
-            if self.model.model_name == SOL_MODEL:
+            m_low = (self.model.model_name or "").strip().lower()
+            if m_low == SOL_MODEL:
                 input_cost = sol_micro(prompt, 0, 0, write_30m=prompt)
                 output_price = Decimal(15 if prompt > 272_000 else 10)
+            elif m_low == ASTRA_MODEL:
+                input_cost = astra_micro(prompt, 0, 0, write_30m=prompt, price=self.price)
+                output_price = Decimal(str(self.price["output_price_cny_per_1m"] or 3.40))
             cap = min(requested or 8192, 8192)
             if output_price > 0:
                 cap = min(cap, int(Decimal(available - input_cost) / output_price))

@@ -467,10 +467,10 @@ def api_workshop_diagnose(
     budget = None
     try:
         if user is not None:
-            budget = reserve(db, user.id, model_cfg)
+            budget = reserve(db, user.id, model_cfg, mode="workshop_diagnose")
             db.commit()
         else:
-            budget = reserve_guest(db, guest_ip, model_cfg)
+            budget = reserve_guest(db, guest_ip, model_cfg, mode="workshop_diagnose")
         sys_prompt = (
             "你是《流放之路2》(PoE2 1.0) 客户端、掉落过滤器(.filter)、国际服汉化(油猴/LibGGPK3/PoeChinese3)与性能补丁排障专家。"
             "始终用中文给出准确、可执行、分步骤的修复方案，明确标注路径、编码或语法修改前后对比。"

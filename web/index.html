@@ -157,9 +157,9 @@
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
         <select id="cloud-model-sel" class="mode-sel" title="切换云端可用模型" onchange="onCloudModelChange()" style="max-width:215px;height:30px;white-space:nowrap"></select>
         <select id="agent-mode" class="mode-sel" title="切换协作模式" onchange="localStorage.setItem('poe2_agent_mode', this.value)">
-          <option value="single">经典单智能体（极速）</option>
-          <option value="auto">智能按需路由（推荐）</option>
-          <option value="multi">4 专家深度构筑</option>
+          <option value="single">经典单智能体（推荐 · 计1次）</option>
+          <option value="auto">智能按需路由（深度 · 计2次）</option>
+          <option value="multi">4 专家深度构筑（计2次）</option>
         </select>
         <button class="btn btn-gold-outline" id="concise-btn" onclick="toggleConcise()" title="切换简洁/详细回答风格">简洁</button>
         <button class="btn" onclick="clearCurrentChat()" title="清空当前对话内容">清空</button>
@@ -1661,7 +1661,7 @@
       </div>
 
       <div id="w-beta-tip" style="padding:10px 12px;border-radius:var(--radius);border:1px solid rgba(92,199,191,0.34);background:rgba(92,199,191,0.08);font-size:12.5px;color:var(--text);line-height:1.65;margin-bottom:12px">
-        🧪 <strong>1.0 公测免费开放中</strong>：每人每天享 <strong>20 次</strong>免费 AI 构筑 / 做装蓝图 / 报错解读（北京时间每日 00:00 自动重置，报错或中止均不扣次数）。本地词缀库、PoB2 算分、掉落过滤、汉化与补丁工具永久不限次！
+        🧪 <strong>1.0 免费开放中</strong>：每人每天享 <strong>20 次</strong>免费 AI 额度（单专家对话 / 做装蓝图 / 报错秒诊各计 1 次，多专家深度联审计 2 次，装备截图识别免扣次；北京时间每日 00:00 自动重置，报错或中止均不扣次）。本地词缀库、PoB2 算分、掉落过滤、汉化与补丁工具永久不限次！
       </div>
 
       <div id="w-billing-legacy-wrap" style="display:none">
@@ -1684,7 +1684,7 @@
       <div class="set-group-title">近期 AI 调用记录</div>
       <div style="max-height:180px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:14px">
         <table class="wallet-table">
-          <thead><tr><th>时间</th><th>模型 / 模式</th><th>输入 / 缓存 / 输出</th><th>计费</th><th>状态</th></tr></thead>
+          <thead><tr><th>时间</th><th>模型 / 模式</th><th>输入 / 缓存 / 输出</th><th id="w-usage-cost-th">扣次</th><th>状态</th></tr></thead>
           <tbody id="w-usage-body"></tbody>
         </table>
       </div>
@@ -1829,11 +1829,11 @@
 <script src="/static/local_profile.js"></script>
 <script src="/static/app/core.js?v=5"></script>
 <script src="/static/app/plaza.js?v=2"></script>
-<script src="/static/app/account.js?v=3"></script>
+<script src="/static/app/account.js?v=4"></script>
 <script src="/static/app/settings.js"></script>
 <script src="/static/app/workspace.js"></script>
 <script src="/static/app/crafting.js"></script>
-<script src="/static/app/bootstrap.js?v=2"></script>
+<script src="/static/app/bootstrap.js?v=3"></script>
 <script src="/static/app/updates.js"></script>
 <script src="/static/app/bases.js"></script>
 <script src="/static/app/conversations.js?v=2"></script>
@@ -1844,7 +1844,7 @@
 <script src="/static/app/tree_and_tools.js?v=6"></script>
 <script src="/static/poe2_fx.js?v=2"></script>
 <script src="/static/rag3d.js"></script>
-<script src="/static/forge.js?v=13"></script>
+<script src="/static/forge.js?v=14"></script>
 <script src="/static/app/player_hub.js?v=1"></script>
 <script src="/static/app/workshop.js?v=12"></script>
 </body>

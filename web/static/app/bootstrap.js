@@ -33,7 +33,7 @@ async function init() {
   renderCloudModelsUI();
 
   const savedMode = localStorage.getItem("poe2_agent_mode");
-  document.getElementById("agent-mode").value = (savedMode === "multi" || savedMode === "single" || savedMode === "auto") ? savedMode : "auto";
+  document.getElementById("agent-mode").value = (savedMode === "multi" || savedMode === "single" || savedMode === "auto") ? savedMode : "single";
   updateConciseBtn();
 
   const st = cfg.stats;

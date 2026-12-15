@@ -1789,7 +1789,7 @@
         data.item,
         data.pool,
         isBeta
-          ? `已通过截图识别装载装备「${data.item.item_name || data.item.base_name}」（公测免费）`
+          ? `已通过截图识别装载装备「${data.item.item_name || data.item.base_name}」（免费不扣今日次数）`
           : `已通过截图识别装载装备「${data.item.item_name || data.item.base_name}」（消费 ¥${Number(b.cost_cny || 0).toFixed(4)}）`
       );
       closeOcrModal();

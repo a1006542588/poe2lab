@@ -74,15 +74,27 @@ def save_quota_policy(db: Session, *, free_beta_mode: bool, daily_free_ai_calls:
 
 MICRO_PER_CNY = 1_000_000
 
-# https://developers.openai.com/api/docs/models/gpt-6.2-sol · Standard, USD 数字 1:1 作为元。
+# 官方/中转站标准目录单价（元 / 1M Token）
 SOL_MODEL = 'gpt-6.2-sol'
+ASTRA_MODEL = 'gpt-6.3-astra'
+ASTRA_DEFAULT_PRICES = (0.68, 0.034, 3.40)  # 普通输入 / 缓存读取(5%) / 输出；缓存写入按 1.25x = ¥0.85
 
 
 def apply_catalog(model):
-    if model.model_name == SOL_MODEL:
+    name = (getattr(model, "model_name", "") or "").strip().lower()
+    if name == SOL_MODEL:
         model.input_price_cny_per_1m = 2.0
         model.cached_input_price_cny_per_1m = 0.1
         model.output_price_cny_per_1m = 10.0
+    elif name == ASTRA_MODEL:
+        cur = (
+            round(float(getattr(model, "input_price_cny_per_1m", 0) or 0), 4),
+            round(float(getattr(model, "cached_input_price_cny_per_1m", 0) or 0), 4),
+            round(float(getattr(model, "output_price_cny_per_1m", 0) or 0), 4),
+        )
+        # 仅在新建空白价或从 6.2-sol 默认目录价切过来时自动套用 6.3-astra 精准目录价；尊重站长自定义加价
+        if cur in {(0.0, 0.0, 0.0), (2.0, 0.1, 10.0)}:
+            model.input_price_cny_per_1m, model.cached_input_price_cny_per_1m, model.output_price_cny_per_1m = ASTRA_DEFAULT_PRICES
 
 
 def sol_micro(prompt, cached, output, write_30m=0, write_12h=0):
@@ -100,13 +112,43 @@ def sol_micro(prompt, cached, output, write_30m=0, write_12h=0):
     return (tenths + 9) // 10
 
 
+def astra_micro(prompt, cached, output, write_30m=0, write_12h=0, price=None):
+    """gpt-6.3-astra 精确微元计费：支持缓存写入 1.25x（默认 ¥0.68 输入 / ¥0.85 缓写 / ¥0.034 缓读 / ¥3.40 输出）。"""
+    prompt = max(0, int(prompt or 0))
+    out = max(0, int(output or 0))
+    if prompt == 0 and out == 0:
+        return 0
+    hit = min(prompt, max(0, int(cached or 0)))
+    writes = min(prompt - hit, max(0, int(write_30m or 0)) + max(0, int(write_12h or 0)))
+    ordinary = prompt - hit - writes
+    p = price or {}
+    in_rate = Decimal(str(max(0.0, float(p.get("input_price_cny_per_1m") or ASTRA_DEFAULT_PRICES[0]))))
+    hit_rate = Decimal(str(max(0.0, float(p.get("cached_input_price_cny_per_1m") or ASTRA_DEFAULT_PRICES[1]))))
+    out_rate = Decimal(str(max(0.0, float(p.get("output_price_cny_per_1m") or ASTRA_DEFAULT_PRICES[2]))))
+    write_rate = in_rate * Decimal("1.25")
+    total = (
+        Decimal(ordinary) * in_rate
+        + Decimal(hit) * hit_rate
+        + Decimal(writes) * write_rate
+        + Decimal(out) * out_rate
+    )
+    return int(total.to_integral_value(rounding=ROUND_CEILING))
+
+
 def usage_cost(summary, model_name, price):
-    if model_name == SOL_MODEL:
+    name = (model_name or "").strip().lower()
+    if name == SOL_MODEL:
         if summary.get('records'):
             return sum(sol_micro(r.prompt_tokens, r.cached_tokens, r.completion_tokens, r.write_30m, r.write_12h)
                        for r in summary['records'])
         return sol_micro(int(summary.get('prompt_tokens') or 0), int(summary.get('cached_tokens') or 0),
                          int(summary.get('completion_tokens') or 0))
+    if name == ASTRA_MODEL:
+        if summary.get('records'):
+            return sum(astra_micro(r.prompt_tokens, r.cached_tokens, r.completion_tokens, r.write_30m, r.write_12h, price=price)
+                       for r in summary['records'])
+        return astra_micro(int(summary.get('prompt_tokens') or 0), int(summary.get('cached_tokens') or 0),
+                           int(summary.get('completion_tokens') or 0), price=price)
     return calculate_cost_micro_cny(summary.get('prompt_tokens') or 0, summary.get('cached_tokens') or 0,
                                     summary.get('completion_tokens') or 0, **price)
 

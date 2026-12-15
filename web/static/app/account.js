@@ -372,14 +372,19 @@ async function loadWalletData() {
     const val2 = document.getElementById("w-spent");
     const billingLegacy = document.getElementById("w-billing-legacy-wrap");
     const betaTip = document.getElementById("w-beta-tip");
+    const costTh = document.getElementById("w-usage-cost-th");
 
     if (freeBeta) {
-      if (titleEl) titleEl.textContent = "我的账户与今日公测次数";
+      if (titleEl) titleEl.textContent = "我的账户与今日免费次数";
       if (lbl1) lbl1.textContent = "今日剩余免费 AI 次数";
       if (lbl2) lbl2.textContent = "今日已使用";
       if (val1) val1.textContent = `${q.remaining_today} / ${q.daily_limit}`;
       if (val2) val2.textContent = `${q.used_today} 次`;
-      if (betaTip) betaTip.style.display = "block";
+      if (costTh) costTh.textContent = "扣次";
+      if (betaTip) {
+        betaTip.style.display = "block";
+        betaTip.innerHTML = `🧪 <strong>1.0 免费开放中</strong>：每人每天享 <strong>${Number(q.daily_limit || 20)} 次</strong>免费 AI 额度（单专家对话 / 做装蓝图 / 报错秒诊各计 1 次，多专家深度联审计 2 次，装备截图识别免扣次；北京时间每日 00:00 自动重置，报错或中止均不扣次）。本地词缀库、PoB2 算分、掉落过滤、汉化与补丁工具永久不限次！`;
+      }
       if (billingLegacy) billingLegacy.style.display = "none";
     } else {
       if (titleEl) titleEl.textContent = "我的账户与额度账单";
@@ -387,6 +392,7 @@ async function loadWalletData() {
       if (lbl2) lbl2.textContent = "累计消耗金额";
       if (val1) val1.textContent = formatCny(data.balance_cny, 4);
       if (val2) val2.textContent = formatCny(data.total_spent_cny, 4);
+      if (costTh) costTh.textContent = "计费";
       if (betaTip) betaTip.style.display = "none";
       if (billingLegacy) billingLegacy.style.display = "block";
     }
@@ -409,18 +415,25 @@ async function loadWalletData() {
             </tr>`).join("")
         : '<tr><td colspan="5" style="color:var(--muted)">暂无余额变动记录</td></tr>';
     }
-    const modeMap = { single: "单智能体", auto: "智能路由", multi: "四专家", craft_blueprint: "做装蓝图", craft_advisor: "做装军师", craft_ocr: "截图识别", workshop_diagnose: "报错 AI 诊断" };
-    const stMap = { ok: "成功（计1次）", cancelled: "已中止（不扣次）", error: "失败（不扣次）" };
+    const modeMap = { single: "单智能体", auto: "多专家路由", multi: "多专家", craft_blueprint: "做装蓝图", craft_advisor: "做装军师", craft_ocr: "截图识别", workshop_diagnose: "报错 AI 诊断" };
+    const modeWeight = m => (m === "craft_ocr" ? 0 : (m === "auto" || m === "multi" ? 2 : 1));
     const uBody = document.getElementById("w-usage-body");
     uBody.innerHTML = (data.usage_logs || []).length
-      ? data.usage_logs.map(u => `
+      ? data.usage_logs.map(u => {
+          const w = modeWeight(u.mode);
+          const costCell = freeBeta
+            ? (u.status !== "ok" ? "不扣次" : (w === 0 ? "免扣次" : `计 ${w} 次`))
+            : formatCny(u.cost_cny, 4);
+          const stText = u.status === "ok" ? "成功" : (u.status === "cancelled" ? "已中止" : (u.status === "error" ? "失败" : u.status));
+          return `
           <tr>
             <td class="mono-num" style="white-space:nowrap">${escHtml((u.created_at || "").slice(0, 19).replace("T", " "))}</td>
             <td>${escHtml(u.model_display_name || "MidCode")} / ${escHtml(modeMap[u.mode] || u.mode)}</td>
             <td class="mono-num">${u.prompt_tokens} / ${u.cached_tokens} / ${u.completion_tokens}</td>
-            <td class="mono-num" style="color:var(--gold-strong)">${freeBeta ? "公测免费" : formatCny(u.cost_cny, 4)}</td>
-            <td>${escHtml(stMap[u.status] || u.status)}</td>
-          </tr>`).join("")
+            <td class="mono-num" style="color:var(--gold-strong)">${costCell}</td>
+            <td>${escHtml(stText)}</td>
+          </tr>`;
+        }).join("")
       : '<tr><td colspan="5" style="color:var(--muted)">暂无 AI 使用记录</td></tr>';
   } catch (_) {}
 }

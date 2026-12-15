@@ -169,10 +169,9 @@ DEFAULT_RUNTIME_SETTINGS = {
     # —— Agent 循环层（设置中心 → 检索与返回上限）——
     "temperature": 0.0,
     "require_tool_first": True,
-    # 8 步对「先查暗金 → 再查词缀 → 再算概率」这类多段查询常常不够，撞上限就只剩一句提示；
-    # 12 步覆盖面更广，代价只是每轮多几次很便宜的本地检索。
-    "single_max_steps": 12,
-    "expert_max_steps": 6,
+    # 控制单次工具调用轮次，兼顾多段检索准确度与单次成本可控
+    "single_max_steps": 6,
+    "expert_max_steps": 4,
     "limit_mods": 80,
     "limit_uniques": 40,
     "limit_bases": 35,
