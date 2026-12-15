@@ -22,7 +22,7 @@ from engine.agent import (
 )
 from engine.build_planner import chat_plan, format_plans
 from engine.chat_intent import understand_chat
-from engine.multi_agent import run_multi_agent
+from engine.multi_agent import _is_deep_guide_request, run_multi_agent
 from engine.tool_calls import FINAL_INSTRUCTION, ToolCalls
 from server.tool_summaries import _summarize_single_tool
 from server.atlas import get_atlas_db
@@ -100,7 +100,9 @@ def _run_single_agent(
         if allowed_tools is not None
         else TOOLS
     )
-    sys_prompt = custom_system_prompt if custom_system_prompt else (build_system_prompt(concise=concise) + (rag_context or ""))
+    latest_q = (user_messages[-1].get("content") or "") if user_messages else ""
+    eff_concise = bool(concise) and not _is_deep_guide_request(latest_q)
+    sys_prompt = custom_system_prompt if custom_system_prompt else (build_system_prompt(concise=eff_concise) + (rag_context or ""))
     messages, _dropped = prepare_messages(
         sys_prompt,
         user_messages,
@@ -114,8 +116,8 @@ def _run_single_agent(
     stalled = 0
     turn_budget = context_budget(context_window, rs["max_output_tokens"])
 
-    max_calls_per_step = 6
-    max_total_tools = 18
+    max_calls_per_step = 8
+    max_total_tools = 24
 
     for step in range(max_steps):
         if is_cancelled():
