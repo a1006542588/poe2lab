@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/static/styles/workbench.css?v=6">
+<link rel="stylesheet" href="/static/styles/workbench.css?v=7">
 <link rel="stylesheet" href="/static/styles/md_reader.css?v=1">
 <link rel="stylesheet" href="/static/styles/workshop.css?v=7">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
@@ -1824,12 +1824,75 @@
 
 <!-- 广场已升级为独立工作区 #ws-plaza -->
 
+<!-- 公开分享短链弹窗（原生 <dialog closedby="any">，替换浏览器原生 prompt/confirm） -->
+<dialog id="share-build-dialog" class="p2l-dialog" closedby="any" aria-labelledby="share-dlg-title">
+  <div class="p2l-dialog-hdr">
+    <div style="display:flex;align-items:center;gap:8px">
+      <span class="p2l-dialog-ic" aria-hidden="true">🔗</span>
+      <h1 id="share-dlg-title" class="p2l-dialog-title">生成公开构筑分享短链</h1>
+    </div>
+    <button type="button" class="btn btn-icon" id="share-dlg-close" aria-label="关闭" onclick="closeShareDialog()">
+      <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <!-- Step 1: 填写标题与确认发布范围 -->
+  <form id="share-dlg-form" class="p2l-dialog-body" onsubmit="submitShareDialog(event)">
+    <div class="p2l-field">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <label for="share-dlg-input" style="font-size:12.5px;font-weight:600;color:var(--gold-strong)">构筑标题（自动提取正文大标题，可自由修改）</label>
+        <span id="share-dlg-count" class="mono-num" style="font-size:11px;color:var(--dim)">0 / 80</span>
+      </div>
+      <input id="share-dlg-input" type="text" maxlength="100" autofocus placeholder="例如：1.0 夜刃｜暗影突袭幽影匕首深度攻略" autocomplete="off" />
+    </div>
+
+    <div class="p2l-share-summary" id="share-dlg-summary"></div>
+
+    <label id="share-dlg-tree-row" class="p2l-share-check" style="display:none">
+      <input type="checkbox" id="share-dlg-include-tree" checked style="width:auto" />
+      <span id="share-dlg-tree-label">同时附带右侧交互式天赋树盘面</span>
+    </label>
+
+    <div class="p2l-share-notice">
+      发布后将生成永久公开短链并同步展示在「社区构筑广场」，包含您的用户名、标题、原提问与本次 AI 完整回答，任何人均可打开阅读与追问。
+    </div>
+
+    <div id="share-dlg-error" class="p2l-share-error" style="display:none"></div>
+
+    <div class="p2l-dialog-ftr">
+      <button type="button" class="btn" onclick="closeShareDialog()">取消</button>
+      <button type="submit" class="btn btn-primary" id="share-dlg-submit">确认发布并生成短链</button>
+    </div>
+  </form>
+
+  <!-- Step 2: 发布成功 & 一键复制 / 预览 -->
+  <div id="share-dlg-result" class="p2l-dialog-body" style="display:none">
+    <div class="p2l-share-ok-banner">
+      <span style="font-size:16px">✓</span>
+      <div>
+        <div style="font-weight:650;color:#86E3B0">公开分享短链已生成并自动复制！</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px">可直接发到 QQ 群、B站评论区或论坛，打开即为带左侧章节目录的排版阅读页。</div>
+      </div>
+    </div>
+
+    <div class="p2l-share-url-row">
+      <input id="share-dlg-url" type="text" readonly onclick="this.select()" aria-label="分享短链地址" />
+      <button type="button" class="btn btn-primary" id="share-dlg-copy-btn" onclick="copyShareDialogUrl()">复制链接</button>
+    </div>
+
+    <div class="p2l-dialog-ftr">
+      <a class="btn btn-gold-outline" id="share-dlg-open-link" href="#" target="_blank" rel="noopener noreferrer">新窗口预览阅读页 ↗</a>
+      <button type="button" class="btn" onclick="closeShareDialog()">完成</button>
+    </div>
+  </div>
+</dialog>
+
 <datalist id="custom-tag-list"></datalist>
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
 <script src="/static/app/core.js?v=5"></script>
-<script src="/static/app/plaza.js?v=2"></script>
+<script src="/static/app/plaza.js?v=3"></script>
 <script src="/static/app/account.js?v=4"></script>
 <script src="/static/app/settings.js"></script>
 <script src="/static/app/workspace.js"></script>

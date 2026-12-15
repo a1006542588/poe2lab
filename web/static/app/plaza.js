@@ -665,49 +665,209 @@ function copyPlazaStagePobCode(stageIdx) {
   }
 }
 
+let _SHARE_CTX = null;
+
+function _extractSmartShareTitle(questionText, answerMd) {
+  const md = String(answerMd || "").trim();
+  const h1 = md.match(/^\s*#\s+(.+?)\s*#*\s*(?:\r?\n|$)/);
+  if (h1 && h1[1]) {
+    const clean = h1[1].replace(/`([^`]+)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").trim();
+    if (clean.length >= 4) return clean.slice(0, 80);
+  }
+  const q = String(questionText || "").trim();
+  const bracket = q.match(/【([^】]{3,40})】/);
+  if (bracket && bracket[1]) return bracket[1].trim() + " 构筑深度解析";
+  const cleanedQ = q
+    .replace(/`[^`]*`/g, "")
+    .replace(/^请(?:调|帮我|按|为我|结合)[^，,：:]{0,28}[，,：:]\s*/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (cleanedQ || "我的流放之路2构筑方案").slice(0, 48);
+}
+
+function _initShareDialogFallback() {
+  const dlg = document.getElementById("share-build-dialog");
+  if (!dlg || dlg.dataset.fallbackInit === "1") return;
+  dlg.dataset.fallbackInit = "1";
+  const inp = document.getElementById("share-dlg-input");
+  const cnt = document.getElementById("share-dlg-count");
+  if (inp && cnt) {
+    inp.addEventListener("input", () => {
+      cnt.textContent = `${inp.value.length} / 100`;
+    });
+  }
+  // Light-dismiss fallback for browsers without native dialog.closedBy (e.g. Safari)
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const isOutside = (e) => {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dlg.addEventListener("pointerdown", (e) => { pressedOutside = isOutside(e); });
+    dlg.addEventListener("pointerup", (e) => { if (pressedOutside && isOutside(e)) dlg.close(); });
+  }
+}
+
+function closeShareDialog() {
+  const dlg = document.getElementById("share-build-dialog");
+  if (dlg && dlg.open) dlg.close();
+}
+
+function copyShareDialogUrl() {
+  const urlInp = document.getElementById("share-dlg-url");
+  const btn = document.getElementById("share-dlg-copy-btn");
+  const fullUrl = urlInp ? urlInp.value : "";
+  if (!fullUrl) return;
+  const done = () => {
+    if (btn) {
+      const old = btn.textContent;
+      btn.textContent = "✓ 已复制";
+      setTimeout(() => { btn.textContent = old; }, 1600);
+    }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(fullUrl).then(done).catch(() => {
+      if (urlInp) { urlInp.select(); document.execCommand("copy"); done(); }
+    });
+  } else if (urlInp) {
+    urlInp.select();
+    document.execCommand("copy");
+    done();
+  }
+}
+
 async function shareAssistantReply(btn, questionText, answerMd) {
   if (!CURRENT_USER) { openAuthModal("login"); return; }
-  const defaultTitle = (questionText || "我的流放之路2构筑方案").slice(0, 32);
-  const title = window.prompt("给这份公开分享的构筑方案起个标题（将同步展示在社区构筑广场）：", defaultTitle);
-  if (!title || !title.trim()) return;
+  const dlg = document.getElementById("share-build-dialog");
+  if (!dlg || typeof dlg.showModal !== "function") return;
+  _initShareDialogFallback();
+
   let buildHash = "";
   let clsName = "";
   let ascName = "";
+  let treeNodes = 0;
   if (typeof TREE !== "undefined" && TREE.loaded && TREE.alloc && TREE.alloc.size > 1) {
     try {
       buildHash = "#build=" + treeB64Encode(JSON.stringify(treeBuildData()));
       clsName = TREE.classKey || "";
       ascName = TREE.ascKey || "";
+      treeNodes = TREE.alloc.size;
     } catch (_) {}
   }
-  if (!confirm('确认将用户名、标题、提问、AI 回答及所附天赋树保存到服务器并公开展示？任何人都可以查看。')) return;
-  btn.disabled = true;
-  btn.textContent = "生成中…";
+
+  _SHARE_CTX = {
+    btn,
+    questionText: questionText || "",
+    answerMd: answerMd || "",
+    buildHash,
+    clsName,
+    ascName,
+  };
+
+  const titleInp = document.getElementById("share-dlg-input");
+  const cntEl = document.getElementById("share-dlg-count");
+  const sumEl = document.getElementById("share-dlg-summary");
+  const treeRow = document.getElementById("share-dlg-tree-row");
+  const treeLbl = document.getElementById("share-dlg-tree-label");
+  const treeChk = document.getElementById("share-dlg-include-tree");
+  const errEl = document.getElementById("share-dlg-error");
+  const formEl = document.getElementById("share-dlg-form");
+  const resEl = document.getElementById("share-dlg-result");
+  const subBtn = document.getElementById("share-dlg-submit");
+  const hdrTitle = document.getElementById("share-dlg-title");
+
+  const suggested = _extractSmartShareTitle(questionText, answerMd);
+  if (titleInp) titleInp.value = suggested;
+  if (cntEl) cntEl.textContent = `${suggested.length} / 100`;
+
+  const chars = String(answerMd || "").replace(/\s+/g, "").length;
+  const charLabel = chars >= 10000 ? `${(chars / 10000).toFixed(1)} 万字` : `${chars.toLocaleString()} 字`;
+  const chips = [
+    `<span class="p2l-share-chip">📝 AI 完整正文 · ${escHtml(charLabel)}</span>`,
+    `<span class="p2l-share-chip">👤 作者 · ${escHtml(CURRENT_USER.username || "玩家")}</span>`,
+  ];
+  if (clsName) {
+    chips.push(`<span class="p2l-share-chip">⚔️ ${escHtml(clsName)}${ascName ? " · " + escHtml(ascName) : ""}</span>`);
+  }
+  if (sumEl) sumEl.innerHTML = chips.join("");
+
+  if (treeRow) {
+    if (buildHash && treeNodes > 1) {
+      treeRow.style.display = "flex";
+      if (treeChk) treeChk.checked = true;
+      if (treeLbl) treeLbl.textContent = `同时附带右侧交互式天赋树盘面（已点 ${treeNodes} 节点）`;
+    } else {
+      treeRow.style.display = "none";
+    }
+  }
+
+  if (errEl) { errEl.style.display = "none"; errEl.textContent = ""; }
+  if (formEl) formEl.style.display = "flex";
+  if (resEl) resEl.style.display = "none";
+  if (subBtn) { subBtn.disabled = false; subBtn.textContent = "确认发布并生成短链"; }
+  if (hdrTitle) hdrTitle.textContent = "生成公开构筑分享短链";
+
+  dlg.showModal();
+  if (titleInp) {
+    titleInp.focus();
+    titleInp.select();
+  }
+}
+
+async function submitShareDialog(event) {
+  if (event) event.preventDefault();
+  if (!_SHARE_CTX) return;
+  const titleInp = document.getElementById("share-dlg-input");
+  const errEl = document.getElementById("share-dlg-error");
+  const subBtn = document.getElementById("share-dlg-submit");
+  const treeChk = document.getElementById("share-dlg-include-tree");
+  const title = (titleInp ? titleInp.value : "").trim();
+  if (!title) {
+    if (errEl) { errEl.textContent = "请先填写构筑分享标题"; errEl.style.display = "block"; }
+    if (titleInp) titleInp.focus();
+    return;
+  }
+  if (errEl) { errEl.style.display = "none"; errEl.textContent = ""; }
+  if (subBtn) { subBtn.disabled = true; subBtn.textContent = "正在生成短链…"; }
+  const includeTree = Boolean(_SHARE_CTX.buildHash && treeChk && treeChk.checked);
+
   try {
     const resp = await fetch("/api/shares", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title: title.trim(),
-        question: questionText || "",
-        answer_md: answerMd || "",
-        class_name: clsName,
-        ascendancy_name: ascName,
-        build_hash: buildHash,
-        is_public: true, confirmed: true,
+        title,
+        question: _SHARE_CTX.questionText,
+        answer_md: _SHARE_CTX.answerMd,
+        class_name: includeTree ? _SHARE_CTX.clsName : "",
+        ascendancy_name: includeTree ? _SHARE_CTX.ascName : "",
+        build_hash: includeTree ? _SHARE_CTX.buildHash : "",
+        is_public: true,
+        confirmed: true,
       }),
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.detail || "分享失败");
     const fullUrl = location.origin + data.share.url;
-    if (navigator.clipboard) navigator.clipboard.writeText(fullUrl).catch(() => {});
-    btn.textContent = "已复制短链";
-    window.prompt("公开分享短链已生成并复制，可直接发给好友或社区论坛：", fullUrl);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(fullUrl).catch(() => {});
+    }
+    if (_SHARE_CTX.btn) _SHARE_CTX.btn.textContent = "已分享 ✓";
+
+    const formEl = document.getElementById("share-dlg-form");
+    const resEl = document.getElementById("share-dlg-result");
+    const urlInp = document.getElementById("share-dlg-url");
+    const openLink = document.getElementById("share-dlg-open-link");
+    const hdrTitle = document.getElementById("share-dlg-title");
+    if (urlInp) urlInp.value = fullUrl;
+    if (openLink) openLink.href = fullUrl;
+    if (hdrTitle) hdrTitle.textContent = "分享短链已生成";
+    if (formEl) formEl.style.display = "none";
+    if (resEl) resEl.style.display = "flex";
+    if (urlInp) urlInp.select();
   } catch (e) {
-    btn.textContent = "分享失败";
-    alert("分享失败：" + e.message);
-  } finally {
-    btn.disabled = false;
+    if (errEl) { errEl.textContent = "分享失败：" + (e.message || e); errEl.style.display = "block"; }
+    if (subBtn) { subBtn.disabled = false; subBtn.textContent = "重试生成短链"; }
   }
 }
 
