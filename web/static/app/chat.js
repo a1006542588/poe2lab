@@ -116,10 +116,33 @@ function linkifyEntitiesInHtml(htmlStr, mentionedUniques, mentionedSkills, menti
     ...(mentionedBases || []).map(b => ({ type: "base", name: b.name, slug: b.slug, category: b.category || "" })),
   ];
   if (!all.length) return htmlStr;
-  // 按名称长度降序，且同一位置避免重复套标签
+  // 按名称长度降序，且同一位置避免重复套标签；同时跳过 code/pre/a/button/公式/目录芯片内部，避免破坏排版与交互
   all.sort((a, b) => b.name.length - a.name.length);
   const parts = htmlStr.split(/(<[^>]+>)/g);
-  for (let i = 0; i < parts.length; i += 2) {
+  const skipStack = [];
+  const isSkipOpen = (tag) => {
+    const m = tag.match(/^<(pre|code|a|button)\b/i);
+    if (m) return m[1].toLowerCase();
+    if (/^<(?:div|span)\b[^>]*class="[^"]*md-(?:math-|toc-|inline-bar|code-hdr)/i.test(tag)) {
+      return tag.startsWith("<div") ? "div" : "span";
+    }
+    return "";
+  };
+  for (let i = 0; i < parts.length; i++) {
+    if (i % 2 === 1) {
+      const tag = parts[i];
+      if (tag.startsWith("</")) {
+        const cm = tag.match(/^<\/([a-z0-9]+)/i);
+        if (cm && skipStack.length && skipStack[skipStack.length - 1] === cm[1].toLowerCase()) {
+          skipStack.pop();
+        }
+      } else if (!tag.endsWith("/>")) {
+        const opener = isSkipOpen(tag);
+        if (opener) skipStack.push(opener);
+      }
+      continue;
+    }
+    if (skipStack.length) continue;
     let seg = parts[i];
     for (const ent of all) {
       const en = escHtml(ent.name);
@@ -132,7 +155,6 @@ function linkifyEntitiesInHtml(htmlStr, mentionedUniques, mentionedSkills, menti
       } else {
         replacement = `<a class="base-ref" href="javascript:void(0)" onclick="openBaseItem('${escAttr(ent.name)}','${escAttr(ent.category)}')" title="点击在右侧底材库查看「${escAttr(ent.name)}」">${en}</a>`;
       }
-      // 用占位符防止后续短词替换进已生成的标签里
       const subParts = seg.split(/(<[^>]+>)/g);
       for (let j = 0; j < subParts.length; j += 2) {
         if (subParts[j].includes(en)) subParts[j] = subParts[j].split(en).join(replacement);
@@ -144,50 +166,19 @@ function linkifyEntitiesInHtml(htmlStr, mentionedUniques, mentionedSkills, menti
   return parts.join("");
 }
 
-function renderMarkdown(md, mentionedUniques, mentionedSkills, mentionedBases) {
-  const lines = md.replace(/\r\n/g, "\n").split("\n");
-  let html = "", inList = false, inTable = false;
-
-  const fmtInline = s => escHtml(s)
-    .replace(/!\[([^\]]*)\]\((\/unique-images\/[^)]+)\)/g, '<img src="$2" alt="$1" loading="lazy" />')
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
-
-  const closeList = () => { if (inList) { html += "</ul>"; inList = false; } };
-  const closeTable = () => { if (inTable) { html += "</tbody></table>"; inTable = false; } };
-
-  for (const line of lines) {
-    if (/^\s*\|.*\|\s*$/.test(line)) {
-      closeList();
-      const cells = line.trim().slice(1, -1).split("|").map(c => c.trim());
-      if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
-      if (!inTable) {
-        inTable = true;
-        html += "<table><thead><tr>" + cells.map(c => `<th>${fmtInline(c)}</th>`).join("") + "</tr></thead><tbody>";
-      } else {
-        html += "<tr>" + cells.map(c => `<td>${fmtInline(c)}</td>`).join("") + "</tr>";
-      }
-      continue;
-    } else {
-      closeTable();
-    }
-    if (/^###\s+/.test(line)) { closeList(); html += `<h3>${fmtInline(line.replace(/^###\s+/, ""))}</h3>`; }
-    else if (/^##\s+/.test(line)) { closeList(); html += `<h2>${fmtInline(line.replace(/^##\s+/, ""))}</h2>`; }
-    else if (/^#\s+/.test(line)) { closeList(); html += `<h1>${fmtInline(line.replace(/^#\s+/, ""))}</h1>`; }
-    else if (/^\s*[-*_]{3,}\s*$/.test(line)) { closeList(); html += '<hr style="border:none;border-top:1px solid var(--border);margin:12px 0" />'; }
-    else if (/^\s*>\s?/.test(line)) { closeList(); html += `<blockquote style="margin:6px 0;padding:6px 12px;border-left:3px solid var(--gold-border);background:var(--panel);color:var(--muted);border-radius:0 6px 6px 0">${fmtInline(line.replace(/^\s*>\s?/, ""))}</blockquote>`; }
-    else if (/^\s*[-*]\s+/.test(line)) {
-      if (!inList) { html += "<ul>"; inList = true; }
-      html += `<li>${fmtInline(line.replace(/^\s*[-*]\s+/, ""))}</li>`;
-    } else if (line.trim() === "") {
-      closeList();
-    } else {
-      closeList();
-      html += `<p>${fmtInline(line)}</p>`;
-    }
+function renderMarkdown(md, mentionedUniques, mentionedSkills, mentionedBases, mdOptions) {
+  let html = "";
+  if (window.PoE2Markdown && typeof window.PoE2Markdown.render === "function") {
+    const res = window.PoE2Markdown.render(md || "", Object.assign({
+      structureSections: true,
+      inlineOutline: true,
+      minChapters: 3,
+      minChars: 1200,
+    }, mdOptions || {}));
+    html = res.html;
+  } else {
+    html = `<p>${escHtml(md || "").replace(/\n/g, "<br/>")}</p>`;
   }
-  closeList(); closeTable();
   return linkifyEntitiesInHtml(html, mentionedUniques || [], mentionedSkills || [], mentionedBases || []);
 }
 
@@ -286,6 +277,12 @@ function appendMessage(role, content, toolTrace, toolSkills, routeInfo, expertTr
   }
 
   bubble.innerHTML = role === "assistant" ? renderMarkdown(content, mentioned, mentionedSkills, mentionedBases) : escHtml(content).replace(/\n/g, "<br/>");
+  if (role === "assistant" && window.PoE2Markdown && typeof window.PoE2Markdown.bind === "function") {
+    window.PoE2Markdown.bind(bubble, {
+      rawMd: content || "",
+      scrollContainer: document.getElementById("chat-scroll"),
+    });
+  }
   wrap.appendChild(bubble);
 
   if (role === "assistant" && (content || billing)) {

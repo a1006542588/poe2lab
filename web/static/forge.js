@@ -1246,6 +1246,9 @@
       html += `<div class="forge-ai-output md">${typeof renderMarkdown === "function" ? renderMarkdown(STATE.blueprintRaw) : esc(STATE.blueprintRaw)}</div>`;
     }
     box.innerHTML = html;
+    if (window.PoE2Markdown && typeof window.PoE2Markdown.bind === "function") {
+      window.PoE2Markdown.bind(box, { rawMd: STATE.blueprintRaw || "" });
+    }
   }
 
   let BP_ABORT_CTRL = null;
@@ -1600,7 +1603,11 @@
         out.innerHTML = `<div style="color:var(--danger)">${esc(errText)}</div>`;
       } else if (doneData) {
         const mdText = doneData.reply || streamed || "（空回复）";
+        out.classList.add("md");
         out.innerHTML = typeof renderMarkdown === "function" ? renderMarkdown(mdText) : esc(mdText).replace(/\n/g, "<br/>");
+        if (window.PoE2Markdown && typeof window.PoE2Markdown.bind === "function") {
+          window.PoE2Markdown.bind(out, { rawMd: mdText });
+        }
         const b = doneData.billing || {};
         if (b.quota && typeof applyQuotaUpdate === "function") applyQuotaUpdate(b.quota);
         if (b.balance_cny != null && typeof CURRENT_USER !== "undefined" && CURRENT_USER) {

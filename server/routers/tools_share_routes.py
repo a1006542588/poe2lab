@@ -186,13 +186,22 @@ def create_share(
     while db.execute(select(SharedBuild.id).where(SharedBuild.share_id == sid)).first():
         sid = _gen_share_id()
     clean_tags = [str(t).strip()[:24] for t in (req.tags or [])[:8] if str(t).strip()]
+    raw_title = req.title.strip()
+    raw_md = req.answer_md.strip()
+    # 若分享标题仍是截断的原始提问（含反引号或以指令词开头），自动优先采用正文清晰一级标题
+    if not raw_title or "`" in raw_title or raw_title.endswith("-") or raw_title.startswith(("请调", "请帮我", "请按", "请为我")):
+        first_line = raw_md.splitlines()[0].strip() if raw_md else ""
+        if first_line.startswith("# "):
+            cand = first_line[2:].strip().strip("#").replace("`", "").replace("**", "").strip()
+            if len(cand) >= 4:
+                raw_title = cand
     item = SharedBuild(
         share_id=sid,
         user_id=user.id,
         author_name=user.username,
-        title=req.title.strip()[:160],
+        title=raw_title[:160],
         question=req.question.strip(),
-        answer_md=req.answer_md.strip(),
+        answer_md=raw_md,
         class_name=req.class_name.strip()[:64],
         ascendancy_name=req.ascendancy_name.strip()[:64],
         build_hash=req.build_hash.strip(),

@@ -1765,7 +1765,7 @@
             <h4 style="margin:0">🤖 AI 深度报错解读与排障方案</h4>
             ${bill}
           </div>
-          <div class="wk-ai-md">${renderSimpleMd(res.ai_reply)}</div>
+          <div class="wk-ai-md md">${renderSimpleMd(res.ai_reply)}</div>
           <div id="wk-diag-fb-mount" style="margin-top:10px"></div>
         </div>
       `);

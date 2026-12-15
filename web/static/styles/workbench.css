@@ -1301,16 +1301,7 @@
   .base-ref { color: var(--gold-strong); font-weight: 600; text-decoration: none; border-bottom: 1px solid rgba(194, 155, 97, 0.55); cursor: pointer; padding: 0 2px; border-radius: 3px; }
   .base-ref:hover { color: #111214; background: var(--gold); }
 
-  /* Markdown Prose Inside Assistant Replies */
-  .md h1, .md h2, .md h3 { color: var(--gold-strong); margin: 12px 0 6px; font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
-  .md h1 { font-size: 16px; }
-  .md p { margin: 6px 0; max-width: 65ch; }
-  .md ul, .md ol { margin: 6px 0; padding-left: 19px; }
-  .md li { margin: 3px 0; }
-  .md code { background: var(--bg-deep); border: 1px solid var(--border-subtle); padding: 1px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: 12px; color: var(--gold-strong); }
-  .md table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12px; }
-  .md th, .md td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
-  .md th { background: var(--panel-2); color: var(--gold-strong); font-weight: 600; }
+  /* Markdown Prose Inside Assistant Replies (extended by md_reader.css) */
   .md img { max-height: 60px; max-width: 96px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-deep); padding: 3px; margin: 5px 0; display: block; object-fit: contain; }
 
   /* Chat Composer */

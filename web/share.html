@@ -8,99 +8,310 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png?v=2" />
 <link rel="shortcut icon" href="/static/favicon.ico?v=2" />
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
+<link rel="stylesheet" href="/static/styles/md_reader.css?v=1" />
 <style>
   :root {
-    --bg: #111214; --panel: #16181C; --surface: #1D2026;
-    --border: #272B33; --border-subtle: rgba(255,255,255,0.06);
-    --text: #ECEEF2; --muted: #8B92A0; --gold: #C29B61; --gold-strong: #D4B07A;
-    --gold-tint: rgba(194,155,97,0.12); --gem: #5AB3AC; --radius: 10px;
+    --bg: #0E1015; --panel: #151820; --surface: #1C2029;
+    --border: #282D38; --border-subtle: rgba(255,255,255,0.06);
+    --text: #ECEEF2; --muted: #8E96A6; --dim: #6C7485;
+    --gold: #C29B61; --gold-strong: #E1BE82;
+    --gold-tint: rgba(194,155,97,0.12); --gem: #5AB3AC; --radius: 12px;
     --font-sans: "IBM Plex Sans", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--text); font-family: var(--font-sans); line-height: 1.65; min-height: 100dvh; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: radial-gradient(circle at 20% 0%, rgba(194,155,97,0.06), transparent 42%), var(--bg);
+    color: var(--text); font-family: var(--font-sans); line-height: 1.7; min-height: 100dvh;
+  }
+
+  /* Reading Progress Bar */
+  #read-progress {
+    position: fixed; top: 0; left: 0; width: 0%; height: 2.5px; z-index: 60;
+    background: linear-gradient(90deg, var(--gold), var(--gem));
+    transition: width 0.08s linear;
+  }
+
   header {
-    background: var(--panel); border-bottom: 1px solid var(--border);
-    padding: 12px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    position: sticky; top: 0; z-index: 10;
+    background: rgba(19, 22, 29, 0.92); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 11px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    position: sticky; top: 0; z-index: 30;
   }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text); text-decoration: none; }
-  .brand img { width: 28px; height: 28px; object-fit: contain; filter: drop-shadow(0 0 6px rgba(216, 168, 90, 0.3)); }
+  .brand img { width: 28px; height: 28px; object-fit: contain; filter: drop-shadow(0 0 6px rgba(216, 168, 90, 0.35)); }
   .btn {
-    display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px;
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px;
     border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
     color: var(--text); font-size: 12.5px; font-weight: 500; cursor: pointer; text-decoration: none;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
   }
-  .btn:hover { border-color: var(--gold); }
-  .btn-primary { background: var(--gold); color: #111214; border-color: var(--gold); font-weight: 600; }
-  main { max-width: 880px; margin: 26px auto 64px; padding: 0 18px; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px 24px; margin-bottom: 16px; }
-  .meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; font-family: var(--font-mono); }
-  .pill { padding: 2px 8px; border-radius: 999px; background: var(--gold-tint); color: var(--gold-strong); border: 1px solid rgba(194,155,97,0.3); font-size: 11.5px; }
-  .q-box { background: var(--bg); border-left: 3px solid var(--gold); padding: 12px 14px; border-radius: 6px; margin: 16px 0; font-size: 14px; }
-  .md h1,.md h2,.md h3,.md h4 { color: var(--gold-strong); margin: 16px 0 8px; letter-spacing: -0.01em; }
-  .md p { margin: 8px 0; max-width: 72ch; }
-  .md ul,.md ol { padding-left: 20px; margin: 8px 0; }
-  .md li { margin: 4px 0; }
-  .md code { background: var(--surface); padding: 1px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: 12.5px; color: var(--gem); }
-  .md table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
-  .md th,.md td { border-bottom: 1px solid var(--border-subtle); padding: 7px 8px; text-align: left; }
-  .md th { background: var(--surface); color: var(--muted); }
+  .btn:hover { border-color: var(--gold); color: var(--gold-strong); }
+  .btn-primary { background: var(--gold); color: #111214; border-color: var(--gold); font-weight: 650; }
+  .btn-primary:hover { background: #D2AE73; color: #111214; border-color: #D2AE73; }
+
+  /* Responsive 2-column reading shell */
+  .share-shell {
+    max-width: 1240px; margin: 24px auto 72px; padding: 0 20px;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-items: start;
+  }
+  .share-shell.has-toc {
+    grid-template-columns: 268px minmax(0, 1fr);
+  }
+  .share-main { min-width: 0; }
+
+  /* Sticky Left TOC Sidebar */
+  .toc-aside {
+    position: sticky; top: 72px;
+    max-height: calc(100dvh - 96px);
+    display: flex; flex-direction: column;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .toc-aside-hdr {
+    padding: 11px 14px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12.5px; font-weight: 650; color: var(--gold-strong);
+    background: rgba(194,155,97,0.07);
+  }
+  .toc-list {
+    overflow-y: auto; padding: 8px 8px 12px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .toc-item {
+    display: flex; align-items: baseline; gap: 7px;
+    padding: 6px 9px; border-radius: 7px; border-left: 2px solid transparent;
+    color: #B5BDCB; font-size: 12.5px; line-height: 1.4; text-decoration: none; cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .toc-item:hover { background: rgba(255,255,255,0.04); color: var(--text); }
+  .toc-item.active {
+    background: rgba(194,155,97,0.13); color: var(--gold-strong);
+    border-left-color: var(--gold); font-weight: 600;
+  }
+  .toc-item.sub {
+    padding-left: 24px; font-size: 11.8px; color: var(--muted);
+  }
+  .toc-num {
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--dim); flex-shrink: 0;
+  }
+  .toc-item.active .toc-num { color: var(--gold); }
+
+  /* Mobile Collapsible TOC Drawer */
+  .toc-mobile {
+    display: none; margin-bottom: 14px;
+    background: var(--panel); border: 1px solid rgba(194,155,97,0.3); border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .toc-mobile summary {
+    padding: 10px 14px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--gold-strong);
+    background: rgba(194,155,97,0.08); list-style: none; display: flex; align-items: center; justify-content: space-between;
+  }
+  .toc-mobile .toc-list { max-height: 48vh; border-top: 1px solid var(--border); }
+
+  /* Main Article Card */
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 24px 28px; margin-bottom: 18px;
+  }
+  .hero-title {
+    font-size: clamp(20px, 2.5vw, 25px); font-weight: 700; letter-spacing: -0.02em;
+    line-height: 1.32; color: #F5E6C8;
+  }
+  .meta {
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    font-size: 12px; color: var(--muted); margin-top: 10px; font-family: var(--font-mono);
+  }
+  .pill {
+    padding: 2px 9px; border-radius: 999px; background: var(--gold-tint);
+    color: var(--gold-strong); border: 1px solid rgba(194,155,97,0.34); font-size: 11.5px;
+    font-family: var(--font-sans);
+  }
+  .read-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin: 16px 0 14px; padding: 10px 13px; border-radius: 9px;
+    background: rgba(12, 15, 20, 0.72); border: 1px solid var(--border);
+  }
+  .read-stats {
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    font-size: 12px; color: var(--muted);
+  }
+  .read-stats strong { color: var(--gold-strong); font-weight: 600; }
+  .read-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+
+  .q-details {
+    margin: 0 0 16px; border: 1px solid var(--border); border-left: 3px solid var(--gold);
+    border-radius: 8px; background: rgba(11, 13, 18, 0.75); overflow: hidden;
+  }
+  .q-details summary {
+    padding: 8px 13px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none;
+    list-style: none; display: flex; align-items: center; justify-content: space-between;
+  }
+  .q-details summary:hover { color: var(--gold-strong); }
+  .q-details-body {
+    padding: 2px 14px 12px; font-size: 13.5px; color: #D8DFEC; line-height: 1.65;
+  }
+
   .cta {
     display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
-    background: linear-gradient(135deg, rgba(194,155,97,0.14), rgba(22,24,28,0.95));
+    background: linear-gradient(135deg, rgba(194,155,97,0.14), rgba(21,24,32,0.96));
     border: 1px solid rgba(194,155,97,0.35); border-radius: var(--radius); padding: 18px 22px;
+  }
+
+  /* Floating Back-to-Top */
+  #back-to-top {
+    position: fixed; right: 22px; bottom: 24px; z-index: 40;
+    padding: 9px 13px; border-radius: 999px;
+    background: rgba(24, 28, 37, 0.92); border: 1px solid rgba(194,155,97,0.45);
+    color: var(--gold-strong); font-size: 12px; font-weight: 600; cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    opacity: 0; pointer-events: none; transform: translateY(8px);
+    transition: opacity 0.2s ease, transform 0.2s ease, background 0.15s ease;
+  }
+  #back-to-top.show { opacity: 1; pointer-events: auto; transform: translateY(0); }
+  #back-to-top:hover { background: var(--gold); color: #111214; }
+
+  @media (max-width: 980px) {
+    .share-shell.has-toc { grid-template-columns: minmax(0, 1fr); }
+    .toc-aside { display: none; }
+    .toc-mobile { display: block; }
+    .card { padding: 18px 16px; }
+  }
+  @media (max-width: 600px) {
+    header { padding: 10px 14px; }
+    .share-shell { padding: 0 12px; margin-top: 14px; }
+    .btn { padding: 6px 10px; font-size: 12px; }
   }
 </style>
 </head>
 <body>
+<div id="read-progress" aria-hidden="true"></div>
 <header>
   <a class="brand" href="/">
     <img src="/static/p2l-logo.png?v=2" alt="PoE2 Lab" />
     <span>流放实验室 · 流放之路2</span>
   </a>
-  <div style="display:flex;gap:8px">
-    <button class="btn" onclick="copyLink()">复制分享链接</button>
-    <a class="btn btn-primary" href="/">进入完整工作台（送 ¥5 额度）</a>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn" id="copy-link-btn" onclick="copyLink()">复制分享链接</button>
+    <a class="btn btn-primary" href="/">进入完整工作台（免费 AI）</a>
   </div>
 </header>
-<main id="content">
-  <div class="card" style="color:var(--muted)">正在加载构筑方案…</div>
-</main>
+<div class="share-shell" id="share-shell">
+  <main class="share-main" id="content">
+    <div class="card" style="color:var(--muted)">正在加载构筑方案…</div>
+  </main>
+</div>
+<button id="back-to-top" type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑ 回到顶部</button>
+
+<script src="/static/md_reader.js?v=1"></script>
 <script>
-function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
-function fmtInline(s){
-  return esc(s)
-    .replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>")
-    .replace(/`([^`]+)`/g,"<code>$1</code>");
+function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+
+function fmtBeijingTime(iso){
+  if(!iso) return "";
+  const norm = /[zZ]|[+-]\d{2}:\d{2}$/.test(iso) ? iso : iso.replace(" ", "T") + "Z";
+  const d = new Date(norm);
+  if(Number.isNaN(d.getTime())) return String(iso).slice(0,16).replace("T"," ");
+  const bjt = new Date(d.getTime() + 8 * 3600 * 1000);
+  return bjt.toISOString().slice(0,16).replace("T"," ") + " (北京时间)";
 }
-function renderMd(md){
-  const lines = String(md||"").split(/\r?\n/);
-  let html="", inUl=false;
-  for(const raw of lines){
-    const line=raw.trim();
-    if(!line){ if(inUl){html+="</ul>";inUl=false;} continue; }
-    const hm = line.match(/^(#{1,4})\s+(.+)/);
-    if(hm){ if(inUl){html+="</ul>";inUl=false;} html+=`<h${hm[1].length}>${fmtInline(hm[2])}</h${hm[1].length}>`; continue; }
-    if(/^[-*•]\s+/.test(line)){ if(!inUl){html+="<ul>";inUl=true;} html+=`<li>${fmtInline(line.replace(/^[-*•]\s+/,""))}</li>`; continue; }
-    if(inUl){html+="</ul>";inUl=false;}
-    html+=`<p>${fmtInline(line)}</p>`;
-  }
-  if(inUl) html+="</ul>";
-  return html;
+
+function pickDisplayTitle(savedTitle, extractedTitle){
+  const raw = String(savedTitle || "").trim();
+  const ext = String(extractedTitle || "").trim();
+  if(!ext) return raw || "流放实验室构筑分享";
+  // 若旧分享标题是截断的原始提示词（带反引号、以「请调/请帮我」开头或末尾截断），优先采用正文清晰大标题
+  if(!raw || /`|-$|\.{3}$|^请(?:调|帮我|按|为我|结合)/.test(raw)) return ext;
+  return raw;
 }
+
 function copyLink(){
-  navigator.clipboard?.writeText(location.href).then(()=>alert("分享链接已复制！"));
+  const btn = document.getElementById("copy-link-btn");
+  navigator.clipboard?.writeText(location.href).then(()=>{
+    if(btn){ const old=btn.textContent; btn.textContent="✓ 链接已复制"; setTimeout(()=>btn.textContent=old, 1500); }
+  }).catch(()=>alert("分享链接已复制！"));
 }
+
+function updateProgressBar(){
+  const bar = document.getElementById("read-progress");
+  const topBtn = document.getElementById("back-to-top");
+  const doc = document.documentElement;
+  const max = Math.max(1, doc.scrollHeight - window.innerHeight);
+  const pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
+  if(bar) bar.style.width = pct.toFixed(1) + "%";
+  if(topBtn) topBtn.classList.toggle("show", window.scrollY > 560);
+}
+window.addEventListener("scroll", updateProgressBar, { passive: true });
+
+function renderTocItems(toc){
+  return toc.map(it => {
+    if(it.isChapter){
+      const num = it.index != null ? String(it.index).padStart(2, "0") : "";
+      return `<a class="toc-item" data-toc-id="${esc(it.id)}" href="#${esc(it.id)}">${num ? `<span class="toc-num">${num}</span>` : ""}<span>${esc(it.text)}</span></a>`;
+    }
+    return `<a class="toc-item sub" data-toc-id="${esc(it.id)}" href="#${esc(it.id)}"><span>${esc(it.text)}</span></a>`;
+  }).join("");
+}
+
+function bindTocAndScrollSpy(shellEl, articleEl, toc){
+  if(!toc || !toc.length) return;
+  const links = Array.from(shellEl.querySelectorAll("[data-toc-id]"));
+  links.forEach(a => {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      const id = a.getAttribute("data-toc-id");
+      if(id && window.PoE2Markdown) window.PoE2Markdown.jumpToTarget(articleEl, id, null);
+      const mob = shellEl.querySelector(".toc-mobile");
+      if(mob && mob.open) mob.open = false;
+    });
+  });
+
+  // Scroll-spy for chapter headings
+  const chapterItems = toc.filter(x => x.isChapter);
+  const targets = chapterItems.map(x => document.getElementById(x.id)).filter(Boolean);
+  if(!targets.length || typeof IntersectionObserver === "undefined") return;
+
+  const setActive = (id) => {
+    links.forEach(a => a.classList.toggle("active", a.getAttribute("data-toc-id") === id));
+    const activeAside = shellEl.querySelector(`.toc-aside .toc-item[data-toc-id="${CSS.escape(id)}"]`);
+    if(activeAside) activeAside.scrollIntoView({ block: "nearest" });
+  };
+  setActive(targets[0].id);
+
+  const io = new IntersectionObserver((entries) => {
+    const visible = entries.filter(en => en.isIntersecting).sort((a,b) => a.boundingClientRect.top - b.boundingClientRect.top);
+    if(visible.length) setActive(visible[0].target.id);
+  }, { rootMargin: "-76px 0px -68% 0px", threshold: 0 });
+  targets.forEach(el => io.observe(el));
+}
+
 async function load(){
   const sid = location.pathname.split("/").filter(Boolean).pop();
-  const root = document.getElementById("content");
+  const shell = document.getElementById("share-shell");
   try{
     const resp = await fetch("/api/shares/" + encodeURIComponent(sid));
     const data = await resp.json();
     if(!resp.ok) throw new Error(data.detail || "分享不存在");
     const s = data.share;
-    document.title = s.title + " · PoE2 Lab 流放实验室";
+
+    // Preview title first to decide whether to strip duplicate leading H1
+    const rawMd = String(s.answer_md || "");
+    const firstH1Match = rawMd.match(/^\s*#\s+(.+?)\s*#*\s*(?:\r?\n|$)/);
+    const extractedH1 = firstH1Match && window.PoE2Markdown ? window.PoE2Markdown.cleanPlainTitle(firstH1Match[1]) : "";
+    const displayTitle = pickDisplayTitle(s.title, extractedH1);
+    const stripLeadingTitle = Boolean(extractedH1 && displayTitle === extractedH1);
+
+    const parsed = window.PoE2Markdown.render(rawMd, {
+      idPrefix: "sh",
+      stripLeadingTitle,
+      structureSections: true,
+      inlineOutline: false,
+      minChapters: 2,
+      minChars: 600,
+    });
+
+    document.title = displayTitle + " · 流放实验室 PoE2 Lab";
+
     const stagedBtn = s.has_staged_guide
       ? `<a class="btn btn-primary" href="/?plaza=${encodeURIComponent(s.share_id)}">打开分阶段详卡（装备 / 做装 / 天赋）</a>`
       : "";
@@ -108,29 +319,84 @@ async function load(){
       ? `<a class="btn" href="/#${encodeURIComponent(s.build_hash.replace(/^#/,''))}" style="border-color:var(--gold);color:var(--gold-strong)">在交互式天赋树中打开此盘面</a>`
       : "";
     const remixUrl = "/?remix=" + encodeURIComponent(s.share_id);
-    root.innerHTML = `
-      <div class="card">
-        <h1 style="font-size:21px;letter-spacing:-0.02em">${esc(s.title)}</h1>
-        <div class="meta">
-          <span>作者：${esc(s.author_name)}</span>
-          ${s.has_staged_guide ? `<span class="pill">${esc(s.verified_badge || '规划版 · 待游戏实测')}</span>` : ''}
-          ${s.class_name ? `<span class="pill">${esc(s.class_name)}${s.ascendancy_name ? " · "+esc(s.ascendancy_name) : ""}</span>` : ""}
-          <span>浏览 ${s.views}</span>
-          <span>${esc((s.created_at||"").slice(0,16).replace("T"," "))}</span>
+
+    const chaptersOnly = parsed.toc.filter(x => x.isChapter);
+    const showToc = chaptersOnly.length >= 2;
+    const tocListHtml = showToc ? renderTocItems(parsed.toc.length > 36 ? chaptersOnly : parsed.toc) : "";
+
+    const st = parsed.stats;
+    const charLabel = st.chars >= 10000 ? `${(st.chars / 10000).toFixed(1)} 万字` : `${st.chars.toLocaleString()} 字`;
+    const statItems = [
+      `<span>全文 <strong>${charLabel}</strong></span>`,
+      st.chapters ? `<span><strong>${st.chapters}</strong> 章节</span>` : "",
+      st.tables ? `<span><strong>${st.tables}</strong> 张数据表</span>` : "",
+      st.flows ? `<span><strong>${st.flows}</strong> 张流程图</span>` : "",
+      st.formulas ? `<span><strong>${st.formulas}</strong> 条公式</span>` : "",
+      `<span>预计阅读 <strong>${st.readMin}</strong> 分钟</span>`,
+    ].filter(Boolean).join(`<span style="color:var(--border)">·</span>`);
+
+    shell.classList.toggle("has-toc", showToc);
+    shell.innerHTML = `
+      ${showToc ? `
+        <aside class="toc-aside" aria-label="章节目录">
+          <div class="toc-aside-hdr">
+            <span>📑 章节目录</span>
+            <span style="font-family:var(--font-mono);font-size:11px;color:var(--muted)">${chaptersOnly.length} 章</span>
+          </div>
+          <nav class="toc-list">${tocListHtml}</nav>
+        </aside>
+      ` : ""}
+      <main class="share-main" id="content">
+        ${showToc ? `
+          <details class="toc-mobile">
+            <summary><span>📑 章节目录导航（共 ${chaptersOnly.length} 章，点击跳转）</span><span style="font-size:11.5px;color:var(--muted)">展开 / 收起</span></summary>
+            <nav class="toc-list">${tocListHtml}</nav>
+          </details>
+        ` : ""}
+        <div class="card" id="share-article-card">
+          <h1 class="hero-title">${esc(displayTitle)}</h1>
+          <div class="meta">
+            <span>作者：${esc(s.author_name)}</span>
+            ${s.has_staged_guide ? `<span class="pill">${esc(s.verified_badge || '规划版 · 待游戏实测')}</span>` : ''}
+            ${s.class_name ? `<span class="pill">${esc(s.class_name)}${s.ascendancy_name ? " · "+esc(s.ascendancy_name) : ""}</span>` : ""}
+            <span>浏览 ${s.views}</span>
+            <span>${esc(fmtBeijingTime(s.created_at))}</span>
+          </div>
+          ${(stagedBtn || treeBtn) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${stagedBtn}${treeBtn}</div>` : ""}
+
+          <div class="read-toolbar">
+            <div class="read-stats">${statItems}</div>
+            <div class="read-actions">
+              ${parsed.structured ? `<button type="button" class="md-mini-btn" data-md-toggle-all aria-expanded="true">折叠全部</button>` : ""}
+              <button type="button" class="md-mini-btn" data-md-copy-all>复制全文 Markdown</button>
+            </div>
+          </div>
+
+          ${s.question ? `
+            <details class="q-details">
+              <summary><span>💬 查看原提问</span><span style="font-size:11px;color:var(--dim)">点击展开 / 收起</span></summary>
+              <div class="q-details-body">${esc(s.question)}</div>
+            </details>
+          ` : ""}
+
+          <article class="md" id="share-md-body">${parsed.html}</article>
         </div>
-        ${(stagedBtn || treeBtn) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${stagedBtn}${treeBtn}</div>` : ""}
-        ${s.question ? `<div class="q-box"><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">原提问</div>${esc(s.question)}</div>` : ""}
-        <div class="md">${renderMd(s.answer_md)}</div>
-      </div>
-      <div class="cta">
-        <div>
-          <div style="font-weight:600;font-size:15px">想针对自己的预算或装备魔改这套 BD？</div>
-          <div style="font-size:12.5px;color:var(--muted)">进入流放实验室工作台，免费查全量离线图鉴，注册即领 ¥5.00 智能构筑体验额度。</div>
+        <div class="cta">
+          <div>
+            <div style="font-weight:600;font-size:15px">想针对自己的预算或装备魔改这套 BD？</div>
+            <div style="font-size:12.5px;color:var(--muted)">进入流放实验室工作台，免费查全量 1.0 图鉴、算天赋做装，注册即享每日免费 AI 构筑额度。</div>
+          </div>
+          <a class="btn btn-primary" href="${remixUrl}">基于此 BD 继续追问 AI</a>
         </div>
-        <a class="btn btn-primary" href="${remixUrl}">基于此 BD 继续追问 AI</a>
-      </div>`;
+      </main>`;
+
+    const cardEl = document.getElementById("share-article-card");
+    window.PoE2Markdown.bind(cardEl, { rawMd });
+    if(showToc) bindTocAndScrollSpy(shell, cardEl, parsed.toc);
+    updateProgressBar();
   }catch(e){
-    root.innerHTML = `<div class="card" style="color:#C95D63">${esc(e.message)}</div>`;
+    shell.classList.remove("has-toc");
+    shell.innerHTML = `<main class="share-main"><div class="card" style="color:#E07A80">${esc(e.message)}</div></main>`;
   }
 }
 load();
