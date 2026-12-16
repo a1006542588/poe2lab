@@ -37,6 +37,7 @@ WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 HOTFIX_PY_FILES = [
     "patch_manager.py",
     "trade_client.py",
+    "tablet_engine.py",
     "price_engine.py",
     "vision_ocr.py",
     "stash_ledger.py",
@@ -58,13 +59,14 @@ HOTFIX_UI_FILES = [
     "ui/hud_maps.html",
     "ui/snip.html",
     "ui/drop_overlay.html",
+    "ui/bag_overlay.html",
 ]
 
 RELEASE_CHANGELOG = [
-    "【v2.0.0.1 紧急体验修复】彻底修复国服查价偶发 HTTP 400（清理简繁映射误伤 + 魔法装底材剥离 + 国服 securable 通道 + 智能同部位兜底重查）！",
-    "【v2.0.0.1 Client.txt 全能识别】新增运行中 PoE2 进程自动定位 + Windows 注册表/Steam VDF/WeGame 全盘探测 + 国服/国际服通用引擎切图日志解析（支持 GBK/UTF-8 BOM）！",
-    "【v2.0.0.1 快捷键防冲突】AI 框选识装默认热键由 Alt+A（易与微信截图冲突）调整为 Alt+X，并支持 Win32 冲突自动切换至无冲突热键！",
-    "【v2.0.0 全新重构】采用 Impeccable Operate 工作台 UI + 官方 Windows 安装包 (PoE2Lab_Overlay_Setup.exe) + 静默在线升级，彻底告别单文件临时目录冲突！",
+    "【v2.0.1 重磅新增】12×5 背包引路石/碑牌批量估价透明覆盖层 (Alt+B) + 出货金框高亮 + 1.0 全8大碑牌洗词缀/做装指南 + 到商人按 F2 合规逐件上架助手！",
+    "【v2.0.1 刷图日志全中文化】Client.txt 英文/引擎地图代码自动转官方中文地图名，自动捕获并绑定待刷引路石词缀、高危词缀警告与实时单图成本（0 手写！）",
+    "【v2.0.1 管理员提权彻底加固】引入 --wait-pid 进程无冲突交接 + 临时让出置顶避免 UAC 被遮挡 + 原子 UI 落盘，彻底消除点「以管理员重启」偶发报错与热键占用！",
+    "【v2.0.0.1】修复国服查价 HTTP 400、Client.txt 进程/注册表全能识别、AI 框选识装热键改为 Alt+X（避开微信截图冲突）！",
 ]
 
 

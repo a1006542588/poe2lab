@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>流放实验室 · 12×5 背包碑牌估价</title>
+  <style>
+    :root {
+      --bg: rgba(13, 11, 18, 0.90);
+      --gold: #D8A85A;
+      --gold-hi: #FFE094;
+      --cyan: #5CC7BF;
+      --emerald: #65CA8A;
+      --text: #F2ECE2;
+      --muted: #B6AAA0;
+      --dim: #9A8F84;
+      --font-sans: "IBM Plex Sans", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: rgba(8, 7, 12, 0.72);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      user-select: none;
+    }
+    .bag-shell {
+      width: 100%; height: 100%;
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 6px;
+      border: 1px solid rgba(216, 168, 90, 0.42);
+      border-radius: 10px;
+      background: rgba(11, 9, 15, 0.88);
+    }
+    .bag-top {
+      display: flex; align-items: stretch; justify-content: space-between; gap: 8px;
+      flex-shrink: 0;
+    }
+    .f2-pill {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 10px; border-radius: 8px;
+      background: rgba(18, 28, 22, 0.92);
+      border: 1px solid rgba(101, 202, 138, 0.42);
+      color: #C7F5D6; font-size: 12px; font-weight: 600;
+      cursor: pointer;
+    }
+    .f2-pill:hover { border-color: var(--emerald); background: rgba(25, 42, 32, 0.95); }
+    .f2-kbd {
+      padding: 1px 6px; border-radius: 4px;
+      background: rgba(101, 202, 138, 0.18); border: 1px solid rgba(101, 202, 138, 0.5);
+      font-family: var(--font-mono); font-size: 11px; color: #E2FFE9;
+    }
+    .summary-card {
+      flex: 1; min-width: 0;
+      padding: 7px 11px; border-radius: 8px;
+      background: rgba(20, 17, 27, 0.94);
+      border: 1px solid rgba(216, 168, 90, 0.34);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .sum-row1 {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    }
+    .sum-val {
+      font-family: var(--font-mono); font-size: 20px; font-weight: 800; color: var(--gold-hi);
+      letter-spacing: -0.02em;
+    }
+    .sum-sub { font-size: 11.5px; color: var(--muted); }
+    .sum-bar {
+      width: 100%; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden;
+    }
+    .sum-bar-fill {
+      height: 100%; background: linear-gradient(90deg, #E8823A, #F3D18E); width: 0%;
+      transition: width 0.2s ease;
+    }
+    .sum-row2 {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 11.5px; color: var(--muted);
+    }
+    .jp-line {
+      font-size: 11.5px; color: var(--gold-hi); font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .top-btns {
+      display: flex; flex-direction: column; gap: 4px; flex-shrink: 0;
+    }
+    .mini-btn {
+      appearance: none; border: 1px solid rgba(255,255,255,0.14); background: rgba(26,22,34,0.9);
+      color: var(--text); border-radius: 6px; padding: 4px 8px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; font-family: inherit;
+    }
+    .mini-btn:hover { border-color: var(--gold); color: var(--gold-hi); }
+    .mini-btn.active { border-color: var(--cyan); color: #8BE8E1; background: rgba(92,199,191,0.15); }
+    .mini-btn.danger:hover { border-color: #D64550; color: #FFA1A8; }
+
+    /* 12 x 5 Inventory Grid */
+    .bag-grid {
+      flex: 1; min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-rows: repeat(5, minmax(0, 1fr));
+      gap: 3px;
+    }
+    .bag-cell {
+      position: relative;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(16, 13, 22, 0.62);
+      display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+      padding: 2px 2px 0;
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.12s ease, transform 0.12s ease;
+    }
+    .bag-cell:hover { border-color: var(--gold); background: rgba(28, 23, 36, 0.85); }
+    .bag-cell.empty { opacity: 0.42; cursor: default; }
+    .bag-cell.jackpot {
+      border: 1.5px solid #FFE094;
+      box-shadow: inset 0 0 12px rgba(243, 209, 142, 0.25), 0 0 8px rgba(216, 168, 90, 0.45);
+      background: rgba(42, 31, 14, 0.78);
+    }
+    .bag-cell.list-active {
+      border: 2px solid #65CA8A !important;
+      box-shadow: 0 0 14px rgba(101, 202, 138, 0.85) !important;
+      background: rgba(20, 48, 30, 0.85) !important;
+    }
+    .cell-tag {
+      position: absolute; top: 1px; left: 3px;
+      font-size: 9.5px; font-weight: 700; line-height: 1.2;
+      color: var(--gold-hi); opacity: 0.92;
+    }
+    .cell-tag.tag-jp { color: #FFE69C; }
+    .cell-tag.tag-keep { color: var(--cyan); }
+    .cell-tag.tag-craft { color: var(--dim); }
+    .cell-mid {
+      margin-top: 8px;
+      font-size: 11px; font-weight: 700; color: rgba(242, 236, 226, 0.82);
+      font-family: var(--font-mono);
+      text-align: center; line-height: 1.1;
+    }
+    .cell-price {
+      width: 100%;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 11.5px; font-weight: 800;
+      padding: 1px 0 2px;
+      background: rgba(8, 7, 12, 0.84);
+      border-top: 1px solid rgba(216, 168, 90, 0.28);
+      color: #F4B97B;
+    }
+    .bag-cell.jackpot .cell-price {
+      background: rgba(74, 52, 16, 0.94);
+      color: #FFF0B8;
+      border-top-color: #FFE094;
+    }
+    .bag-cell.empty .cell-price {
+      color: var(--dim); background: transparent; border-top-color: transparent; font-weight: 500;
+    }
+
+    /* Bottom Inspect Strip */
+    .inspect-bar {
+      flex-shrink: 0;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 5px 9px; border-radius: 6px;
+      background: rgba(17, 14, 24, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11.5px; color: var(--muted);
+      min-height: 28px;
+    }
+    .inspect-text {
+      flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <div class="bag-shell">
+    <div class="bag-top pywebview-drag-region">
+      <div style="display:flex;flex-direction:column;gap:4px;min-width:168px">
+        <button type="button" class="f2-pill" id="btn-f2-step" onclick="BagOverlay.stepF2()" title="合规上架引导：每按一次 F2 高亮下一件高价物品并复制标价数字">
+          <span class="f2-kbd">F2</span>
+          <span id="f2-label">到商人按 F2 上架 0 件</span>
+        </button>
+        <div style="display:flex;gap:4px">
+          <button type="button" class="mini-btn" id="btn-scan-toggle" style="flex:1" onclick="BagOverlay.toggleScanMode()">扫包记录：关</button>
+          <button type="button" class="mini-btn" onclick="BagOverlay.syncApi()" title="用 POESESSID 0.3秒同步角色背包">API 同步</button>
+        </div>
+      </div>
+
+      <div class="summary-card">
+        <div class="sum-row1">
+          <div>
+            <span class="sum-sub">本包估值</span>
+            <span class="sum-val" id="sum-div">0.00</span>
+            <span style="color:var(--gold);font-weight:700;font-size:12px">神圣</span>
+            <span class="sum-sub" id="sum-ex" style="margin-left:6px">≈ 0 崇高</span>
+          </div>
+          <div style="text-align:right">
+            <span style="color:var(--cyan);font-weight:600;font-size:11.5px" id="sum-league">瓦尔克拉斯征服者</span>
+            <span class="sum-sub" id="sum-priced" style="margin-left:6px">已定价 0 / 60</span>
+          </div>
+        </div>
+        <div class="sum-bar"><div class="sum-bar-fill" id="sum-bar-fill"></div></div>
+        <div class="sum-row2">
+          <span id="sum-counts">碑牌 0 · 引路石 0 · 卖 0 (0.00D)</span>
+          <span class="jp-line" id="sum-jackpot">悬停背包物品按 Ctrl+C 自动贴价，或点右侧载入演示</span>
+        </div>
+      </div>
+
+      <div class="top-btns">
+        <div style="display:flex;gap:4px">
+          <button type="button" class="mini-btn" onclick="BagOverlay.loadDemo()">演示</button>
+          <button type="button" class="mini-btn" onclick="BagOverlay.clearBag()">清空</button>
+          <button type="button" class="mini-btn danger" onclick="BagOverlay.hideMe()" title="隐藏 12×5 背包浮层">✕</button>
+        </div>
+        <button type="button" class="mini-btn" onclick="BagOverlay.openGuide()" title="回主界面查看 1.0 碑牌完整做装与洗词缀攻略">碑牌怎么做 ↗</button>
+      </div>
+    </div>
+
+    <div class="bag-grid" id="bag-grid"></div>
+
+    <div class="inspect-bar">
+      <div class="inspect-text" id="inspect-text">提示：拖动顶部可对齐游戏右下角 12×5 背包；开启「扫包记录」后悬停碑牌/引路石按 Ctrl+C 自动贴价，点任意格看做装建议。</div>
+      <span class="mono" style="color:var(--dim);font-size:11px;flex-shrink:0" id="inspect-pos">12×5 · poe2lab.cc</span>
+    </div>
+  </div>
+
+  <script>
+    const BagOverlay = (() => {
+      let SNAP = null;
+      const api = (fn, ...args) => (window.pywebview && window.pywebview.api && window.pywebview.api[fn]) ? window.pywebview.api[fn](...args) : Promise.resolve({ ok: false });
+
+      function esc(s) {
+        return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+
+      function render(snap) {
+        if (!snap) return;
+        SNAP = snap;
+        document.getElementById("sum-div").textContent = Number(snap.total_div || 0).toFixed(2);
+        document.getElementById("sum-ex").textContent = `≈ ${Math.round(Number(snap.total_ex || 0)).toLocaleString()} 崇高`;
+        document.getElementById("sum-league").textContent = snap.league || "瓦尔克拉斯征服者";
+        document.getElementById("sum-priced").textContent = `已定价 ${snap.priced_count || 0} / 60`;
+        document.getElementById("sum-bar-fill").style.width = `${Math.min(100, Math.round(((snap.priced_count || 0) / 60) * 100))}%`;
+        document.getElementById("sum-counts").textContent = `碑牌 ${snap.tablet_count || 0} · 引路石 ${snap.waystone_count || 0} · 卖 ${snap.sell_count || 0} (${Number(snap.sell_div || 0).toFixed(2)}D)`;
+        document.getElementById("sum-jackpot").textContent = snap.top_jackpot_summary || "悬停背包碑牌/引路石按 Ctrl+C 自动贴价";
+        document.getElementById("f2-label").textContent = snap.list_index > 0
+          ? `上架中 ${snap.list_index}/${snap.list_total} · 按 F2 下一件`
+          : `到商人按 F2 上架 ${snap.sell_count || 0} 件`;
+
+        const scanBtn = document.getElementById("btn-scan-toggle");
+        if (scanBtn) {
+          scanBtn.textContent = snap.scan_mode_active ? "扫包记录：开" : "扫包记录：关";
+          scanBtn.classList.toggle("active", Boolean(snap.scan_mode_active));
+        }
+
+        const grid = document.getElementById("bag-grid");
+        const cells = snap.cells || {};
+        const activeKey = snap.active_list_key || "";
+        const html = [];
+        for (let r = 0; r < 5; r++) {
+          for (let c = 0; c < 12; c++) {
+            const k = `${c},${r}`;
+            const it = cells[k];
+            if (!it) {
+              html.push(`<div class="bag-cell empty" data-key="${k}"><span class="cell-mid"></span><span class="cell-price">—</span></div>`);
+              continue;
+            }
+            const tag = it.action_tag || "卖";
+            const tagCls = tag === "爆" ? "tag-jp" : (tag === "留" ? "tag-keep" : (tag === "洗" ? "tag-craft" : ""));
+            const cls = [
+              "bag-cell",
+              it.is_jackpot ? "jackpot" : "",
+              k === activeKey ? "list-active" : "",
+            ].filter(Boolean).join(" ");
+            html.push(`
+              <div class="${cls}" data-key="${k}" onclick="BagOverlay.inspectCell('${k}')" title="${esc(it.title_cn)} · ${esc(it.price_label)}">
+                <span class="cell-tag ${tagCls}">${esc(tag)}</span>
+                <span class="cell-mid">${esc(it.short_badge || "图")}</span>
+                <span class="cell-price">${esc(it.price_label || "—")}</span>
+              </div>
+            `);
+          }
+        }
+        grid.innerHTML = html.join("");
+      }
+
+      function inspectCell(key) {
+        const it = (SNAP && SNAP.cells) ? SNAP.cells[key] : null;
+        if (!it) return;
+        const pos = `第 ${Number(it.row || 0) + 1} 行 第 ${Number(it.col || 0) + 1} 列`;
+        const tags = (it.highlight_tags || []).join(" · ");
+        document.getElementById("inspect-text").textContent =
+          `【${it.title_cn} · ${it.price_label}】${tags ? tags + " — " : ""}${it.craft_advice || ""}`;
+        document.getElementById("inspect-pos").textContent = pos;
+      }
+
+      async function stepF2() {
+        const res = await api("bag_step_f2");
+        if (res && res.ok) {
+          document.getElementById("inspect-text").textContent = res.message;
+          if (res.snapshot) render(res.snapshot);
+        } else if (res && res.error) {
+          document.getElementById("inspect-text").textContent = res.error;
+        }
+      }
+
+      async function toggleScanMode() {
+        const res = await api("bag_toggle_scan_mode");
+        if (res && res.snapshot) render(res.snapshot);
+      }
+
+      async function syncApi() {
+        document.getElementById("inspect-text").textContent = "正在通过官方角色背包 API 同步 12×5 碑牌/引路石…";
+        const res = await api("bag_sync_official");
+        if (res && res.snapshot) render(res.snapshot);
+        if (res && res.error) document.getElementById("inspect-text").textContent = res.error;
+        else if (res && res.empty_notice) document.getElementById("inspect-text").textContent = res.empty_notice;
+        else if (res && res.ok) document.getElementById("inspect-text").textContent = `同步完成：角色「${res.character}」共估价 ${res.priced_count || 0} 件碑牌/引路石！`;
+      }
+
+      async function loadDemo() {
+        const res = await api("bag_load_demo");
+        if (res && res.snapshot) render(res.snapshot);
+        document.getElementById("inspect-text").textContent = "已载入 60 格 1.0 引路石 + 裂隙/仪式神牌演示包！点任意格查看做装建议，或按 F2 体验逐件上架。";
+      }
+
+      async function clearBag() {
+        const res = await api("bag_clear");
+        if (res && res.snapshot) render(res.snapshot);
+      }
+
+      async function hideMe() {
+        await api("bag_set_visible", false);
+      }
+
+      async function openGuide() {
+        await api("bag_open_guide");
+      }
+
+      window.PoE2BagOverlay = {
+        onBagUpdate: render,
+        onF2Step: (res) => {
+          if (res && res.message) document.getElementById("inspect-text").textContent = res.message;
+          if (res && res.snapshot) render(res.snapshot);
+        },
+      };
+
+      window.addEventListener("pywebviewready", async () => {
+        const snap = await api("bag_get_snapshot");
+        if (snap) render(snap);
+      });
+
+      return { render, inspectCell, stepF2, toggleScanMode, syncApi, loadDemo, clearBag, hideMe, openGuide };
+    })();
+  </script>
+</body>
+</html>

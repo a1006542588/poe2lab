@@ -1888,6 +1888,40 @@
   };
 
   const TOWN_HIDE_RE = /(hideout|refuge|encampment|caravan|kingsmarch|ziggurat refuge|clearfell encampment|ardura caravan|town|characterselect|藏身处|藏身處|避难所|避難所|营地|營地|商队|商隊|主城|港湾|狮眼|高塔避难所|清风营地|阿杜拉商队|金司马区)/i;
+  const MAP_EN_TO_CN = {
+    "limestone hideout": "石灰岩藏身处", "canal hideout": "运河藏身处", "shrine hideout": "神殿藏身处", "felled hideout": "伐木藏身处",
+    "ziggurat refuge": "金字塔避难所", "ziggurat encampment": "金字塔营地", "clearfell encampment": "清风营地", "ardura caravan": "阿杜拉商队", "kingsmarch": "金司马区",
+    "copper citadel": "青铜要塞（首领）", "iron citadel": "钢铁要塞（首领）", "stone citadel": "岩石要塞（首领）",
+    "the burning monolith": "炽燃巨石（仲裁者）", "twisted domain": "扭曲领域（裂隙领主）", "crux of nothingness": "虚无核心（迷雾之王）",
+    "simulacrum": "拟像裂隙", "lost towers": "失落高塔", "swamp tower": "沼泽高塔", "bluff": "峭壁高塔", "mesa": "平顶高塔", "alpine ridge": "高山脊高塔", "sinking spire": "沉没尖塔",
+    "blooming field": "繁花原野", "savannah": "热带草原", "steppe": "大草原", "sandspit": "沙洲", "oasis": "绿洲",
+    "crypt": "地穴", "augury": "占卜之地", "mire": "泥沼", "slick": "油泥之地", "willow": "柳林", "creek": "溪谷",
+    "decay": "腐朽之地", "sump": "污沼", "sun temple": "太阳神殿", "forge": "熔炉", "channel": "水道", "seepage": "渗水坑",
+    "ravine": "峡谷", "steaming springs": "蒸汽温泉", "rustbowl": "锈蚀盆地", "vaal factory": "瓦尔工厂", "vaal foundry": "瓦尔铸造厂",
+    "vaal city": "瓦尔之城", "fortress": "要塞", "crimson shores": "猩红海岸", "sulphuric caverns": "硫磺洞窟", "hidden grotto": "隐秘石窟",
+    "backwash": "回流湿地", "bloodwood": "血木林", "rupture": "裂口", "headland": "海角", "hive": "虫巢", "abomination": "憎恶之地",
+    "canyon": "大峡谷", "dunes": "沙丘", "glacier": "冰川", "graveyard": "墓地", "grotto": "岩窟", "jungle valley": "丛林山谷",
+    "mausoleum": "陵墓", "necropolis": "冥城", "orchard": "果园", "plateau": "高原", "quarry": "采石场", "reef": "暗礁",
+    "sanctuary": "圣殿", "sewers": "下水道", "shore": "海岸", "shrine": "神祠", "strand": "海滨", "summit": "山巅",
+    "temple": "神庙", "thicket": "荆棘丛", "tomb": "古墓", "tower": "高塔", "tundra": "冻土", "wasteland": "荒原", "wetlands": "湿地荒原", "woodland": "林地",
+  };
+  function translateZoneCn(raw) {
+    const s = String(raw || "").trim();
+    if (!s || /[\u4e00-\u9fff]/.test(s)) return s;
+    const cleaned = s.replace(/^(?:Map|Endgame|Tower|Atlas|G\d+_\d+_?)/, "").replace(/_+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim();
+    const low = cleaned.toLowerCase();
+    if (MAP_EN_TO_CN[s.toLowerCase()]) return MAP_EN_TO_CN[s.toLowerCase()];
+    if (MAP_EN_TO_CN[low]) return MAP_EN_TO_CN[low];
+    const noThe = low.replace(/^the\s+/, "");
+    if (MAP_EN_TO_CN[noThe]) return MAP_EN_TO_CN[noThe];
+    if (low.includes("hideout")) return "藏身处";
+    if (low.includes("citadel")) return `异界要塞 (${cleaned})`;
+    if (low.includes("tower")) return `异界高塔 (${cleaned})`;
+    for (const [k, v] of Object.entries(MAP_EN_TO_CN)) {
+      if (k.length >= 5 && low.includes(k)) return v;
+    }
+    return cleaned || s;
+  }
   const LOG_LINE_RE = /^\ufeff?(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2})\s+\d+\s+[0-9a-fA-F]+\s+\[[^\]]+\]\s*(.+)$/;
   const ENTER_RE = /^(?:[:：]\s*)?(?:You have entered\s+|你已进入|你已進入|你进入了|你已經進入|你已经进入|已进入|已進入|进入区域|進入區域)\s*[:：]?\s*(.+?)[.。]?\s*$/i;
   const GEN_AREA_RE = /Generating\s+level\s+(\d+)\s+area\s+"([^"]+)"/i;
@@ -1916,9 +1950,10 @@
         if (!hasChatEnter) {
           const code = gm[2].trim();
           const isTown = TOWN_HIDE_RE.test(code);
-          const cleanName = isTown ? "藏身处 / 城镇" : (code.replace(/^Map/, "").replace(/([a-z])([A-Z])/g, "$1 $2").trim() || code);
-          const disp = (!isTown && pendingLvl >= 65) ? `${cleanName} (Lv.${pendingLvl})` : cleanName;
-          events.push({ ts, type: "enter", zone: disp, isTown });
+          const cnName = isTown ? "藏身处 / 城镇" : translateZoneCn(code);
+          const tier = pendingLvl >= 65 ? Math.min(16, pendingLvl - 64) : 0;
+          const disp = (!isTown && tier > 0) ? `${cnName} (T${tier}·Lv.${pendingLvl})` : cnName;
+          events.push({ ts, type: "enter", zone: disp, isTown, areaLevel: pendingLvl, tier });
         }
         continue;
       }
@@ -1926,9 +1961,11 @@
       if (em) {
         const rawZone = em[1].trim().replace(/^[:：\s]+|[.。\s]+$/g, "");
         const isTown = TOWN_HIDE_RE.test(rawZone);
+        const cnName = translateZoneCn(rawZone);
         const lvlUse = (!isTown && Math.abs(ts - pendingTs) <= 25000) ? pendingLvl : 0;
-        const zone = (lvlUse >= 65 && !rawZone.includes(`Lv.${lvlUse}`)) ? `${rawZone} (Lv.${lvlUse})` : rawZone;
-        events.push({ ts, type: "enter", zone, isTown });
+        const tier = lvlUse >= 65 ? Math.min(16, lvlUse - 64) : 0;
+        const zone = (tier > 0 && !cnName.includes(`Lv.${lvlUse}`)) ? `${cnName} (T${tier}·Lv.${lvlUse})` : cnName;
+        events.push({ ts, type: "enter", zone, isTown, areaLevel: lvlUse, tier });
       } else if (DEATH_RE.test(msg)) {
         events.push({ ts, type: "death", msg });
       } else if (LEVEL_RE.test(msg)) {

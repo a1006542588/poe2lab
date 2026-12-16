@@ -18,7 +18,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室</span>
-        <span class="brand-ver mono" id="app-ver">v2.0.0</span>
+        <span class="brand-ver mono" id="app-ver">v2.0.1</span>
       </div>
 
       <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="桌面助手功能导航" id="main-tablist">
@@ -176,6 +176,7 @@
               </button>
               <button type="button" class="btn btn-cyan" onclick="PoE2OverlayUI.pasteScreenshotAppraise(true)" title="用 AI 识别剪贴板中的装备截图 (Ctrl+V)">粘贴截图识装</button>
               <button type="button" class="btn" onclick="PoE2OverlayUI.triggerGroundScanNow()" title="AI 扫描当前画面地面掉落并估价 (Alt+G)">地面估价 (Alt+G)</button>
+              <button type="button" class="btn" onclick="PoE2OverlayUI.openBagOverlay()" title="打开游戏内 12×5 背包引路石/碑牌批量估价覆盖层与 F2 上架引导 (Alt+B)">12×5 背包碑牌 (Alt+B)</button>
               <button type="button" class="btn btn-ghost" onclick="document.getElementById('item-img-file').click()">传图识装</button>
               <input type="file" id="item-img-file" accept="image/png,image/jpeg,image/webp" hidden onchange="PoE2OverlayUI.onUploadScreenshot(this)" />
               <button type="button" class="btn btn-ghost" onclick="PoE2OverlayUI.checkClipboard()">读剪贴板</button>
@@ -284,13 +285,23 @@
                   </div>
                 </div>
 
+                <div class="card" style="padding:9px 12px;border-color:rgba(92,199,191,0.3)" id="map-auto-ctx-bar">
+                  <div class="row-between" style="gap:8px">
+                    <div style="min-width:0;flex:1">
+                      <span class="pill pill-cyan" style="margin-right:6px">自动识别进图词缀与成本</span>
+                      <span id="map-auto-ctx-text" class="muted" style="font-size:12px">进图前悬停引路石/碑牌按 Ctrl+C 自动挂钩词缀与单图成本（不按也会按 Lv.79/T15 自动估价，全程 0 手写）</span>
+                    </div>
+                    <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.appraiseTabletFromClip(true)">读取剪贴板引路石</button>
+                  </div>
+                </div>
+
                 <div class="grid-2">
                   <div class="card">
-                    <div class="card-title"><span>刷图节奏与历史记录</span><span class="dim" style="font-size:12px;font-weight:500">青=快 · 金=慢 · 红=阵亡</span></div>
+                    <div class="card-title"><span>刷图节奏与历史记录（全中文地图 + 自动词缀成本）</span><span class="dim" style="font-size:12px;font-weight:500">青=快 · 金=慢 · 红=阵亡</span></div>
                     <div class="pace-bars" id="map-pace-bars"></div>
                     <div style="margin-top:12px;max-height:240px;overflow-y:auto">
                       <table class="data-table">
-                        <thead><tr><th>时间</th><th>区域</th><th>耗时</th><th>进出</th><th>阵亡</th></tr></thead>
+                        <thead><tr><th>时间</th><th>区域</th><th>词缀与自动价值</th><th>耗时</th><th>阵亡</th></tr></thead>
                         <tbody id="map-runs-tbody"></tbody>
                       </table>
                     </div>
@@ -385,6 +396,7 @@
             <div class="row-between">
               <div class="sub-seg" role="tablist" style="margin-bottom:0">
                 <button type="button" class="sub-seg-btn" data-sub-group="stash" data-sub="tabs" aria-selected="true" onclick="PoE2OverlayUI.switchSubTab('stash','tabs')">仓页盘点与明细</button>
+                <button type="button" class="sub-seg-btn" data-sub-group="stash" data-sub="bag" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('stash','bag')">碑牌 · 12×5扫包与上架</button>
                 <button type="button" class="sub-seg-btn" data-sub-group="stash" data-sub="top" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('stash','top')">单品 Top 20 与趋势</button>
                 <button type="button" class="sub-seg-btn" data-sub-group="stash" data-sub="alerts" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('stash','alerts')">通货 / 暗金盯盘提醒</button>
               </div>
@@ -435,6 +447,51 @@
                   <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.addPriceAlertPrompt()">+ 新增盯盘</button>
                 </div>
                 <div id="price-alerts-root" class="stack" style="gap:7px"></div>
+              </div>
+            </div>
+
+            <!-- Sub 4: 12x5 Bag Tablet/Waystone Valuation, F2 Listing Helper & 1.0 Tablet Crafting Guide -->
+            <div class="sub-pane" data-sub-pane="stash:bag">
+              <div class="stack">
+                <div class="card">
+                  <div class="row-between" style="gap:10px">
+                    <div>
+                      <strong style="color:var(--gold-bright);font-size:14px">12×5 背包引路石 / 碑牌批量贴价浮层 &amp; F2 合规上架助手</strong>
+                      <div class="dim" style="font-size:12px;margin-top:2px" id="bag-main-summary">悬停背包碑牌/引路石按 Ctrl+C 自动在游戏背包 12×5 对应格贴价；到异步市集商人处按 F2 逐件高亮并自动复制标价（100% 合规零封号风险）。</div>
+                    </div>
+                    <div class="row" style="gap:6px;flex-shrink:0">
+                      <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.openBagOverlay()">打开 12×5 背包浮层 (Alt+B)</button>
+                      <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.stepBagF2()">按 F2 下一件上架</button>
+                      <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.syncBagOfficial()">官盘 API 同步背包</button>
+                      <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.loadBagDemo()">60格演示</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid-2">
+                  <div class="card stack">
+                    <div class="card-title">
+                      <span>单件碑牌 / 引路石秒估价与洗牌决策</span>
+                      <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.appraiseTabletFromClip(false)">读取剪贴板鉴定</button>
+                    </div>
+                    <div id="tablet-single-result" class="muted" style="font-size:12.5px;line-height:1.65">
+                      在游戏内对任意<strong>先驱碑牌（石板）</strong>或<strong>引路石</strong>按 <kbd>Ctrl+C</kbd>，再点右上角「读取剪贴板鉴定」，立即输出真实估价、T0/T1 核心词缀评分、高危警告与做装止损建议。
+                    </div>
+                  </div>
+
+                  <div class="card stack">
+                    <div class="card-title">
+                      <span>PoE2 1.0 碑牌怎么做（5 步做装与 3 合 1 铁律）</span>
+                      <span class="pill pill-gold">1.0 全 8 大石板</span>
+                    </div>
+                    <div id="tablet-guide-steps" class="stack" style="gap:7px;font-size:12px"></div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-title"><span>8 大先驱碑牌高价词缀速查与洗牌攻略</span></div>
+                  <div id="tablet-guide-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px"></div>
+                </div>
               </div>
             </div>
           </div>

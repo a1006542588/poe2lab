@@ -45,6 +45,7 @@ from cloud_sync import CloudSyncClient
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from patch_manager import PatchManager, _merge_ini_text
 from stash_ledger import FarmingLedger, StashValuationEngine
+from tablet_engine import BagValuationManager, appraise_tablet_or_waystone, get_tablet_crafting_guide
 from trade_client import SAMPLE_ITEMS, TradeClient
 from vision_ocr import (
     analyze_item_screenshot,
@@ -55,6 +56,8 @@ from vision_ocr import (
 )
 from win_bridge import (
     DEFAULT_HOTKEY_MAP,
+    HK_BAG_LIST_NEXT,
+    HK_BAG_OVERLAY,
     HK_CAMPAIGN,
     HK_COMPARE_GEAR,
     HK_GROUND_SCAN,
@@ -91,6 +94,7 @@ from win_bridge import (
     show_popup_near_cursor,
     strip_pyinstaller_env,
     user32,
+    wait_for_pid_exit,
 )
 
 OVERLAY_WINDOW_TITLE = "流放实验室 · 桌面悬浮助手"
@@ -98,6 +102,7 @@ POPUP_WINDOW_TITLE = "流放实验室 · 悬浮查价"
 HUD_WINDOW_TITLE = "流放实验室 · 刷图收益 HUD"
 SNIP_WINDOW_TITLE = "流放实验室 · 框选截图识装查价"
 DROP_WINDOW_TITLE = "流放实验室 · 地面掉落实时估价"
+BAG_WINDOW_TITLE = "流放实验室 · 12×5 背包碑牌估价"
 
 _STAGED_UI_DIR: Path | None = None
 
@@ -117,34 +122,32 @@ def prepare_ui_root() -> Path:
     dst_dir = get_data_dir() / "runtime_ui" / ver_tag
     dst_dir.mkdir(parents=True, exist_ok=True)
 
+    def _copy_atomic(src_f: Path, dst_f: Path) -> None:
+        try:
+            if dst_f.is_file() and dst_f.stat().st_size == src_f.stat().st_size and abs(dst_f.stat().st_mtime - src_f.stat().st_mtime) < 1.0:
+                return
+            tmp_f = dst_f.with_suffix(dst_f.suffix + f".{os.getpid()}.tmp")
+            shutil.copy2(src_f, tmp_f)
+            os.replace(tmp_f, dst_f)
+        except Exception:
+            try:
+                dst_f.write_bytes(src_f.read_bytes())
+            except Exception:
+                pass
+
     # 1) 同步底座内嵌 ui/*
     base_ui = _BUNDLED_BASE / "ui"
     if base_ui.is_dir():
         for src in base_ui.iterdir():
             if src.is_file():
-                target = dst_dir / src.name
-                try:
-                    if not target.is_file() or target.stat().st_size != src.stat().st_size:
-                        shutil.copy2(src, target)
-                except Exception:
-                    try:
-                        target.write_bytes(src.read_bytes())
-                    except Exception:
-                        pass
+                _copy_atomic(src, dst_dir / src.name)
 
     # 2) 若启用了经 SHA-256 校验的热更新 ui/*，覆写到同一目录
     ui_override = HOTFIX_INFO.get("ui_dir")
     if ui_override and Path(ui_override).is_dir():
         for src in Path(ui_override).iterdir():
             if src.is_file():
-                target = dst_dir / src.name
-                try:
-                    shutil.copy2(src, target)
-                except Exception:
-                    try:
-                        target.write_bytes(src.read_bytes())
-                    except Exception:
-                        pass
+                _copy_atomic(src, dst_dir / src.name)
 
     if (dst_dir / "index.html").is_file():
         _STAGED_UI_DIR = dst_dir
@@ -225,14 +228,22 @@ class OverlayBridgeAPI:
         return self.update_hotkeys(dict(DEFAULT_HOTKEY_MAP))
 
     def relaunch_as_admin(self) -> dict[str, Any]:
-        ok, msg = relaunch_as_admin()
+        hwnd = self._app._get_overlay_hwnd()
+        ok, msg = relaunch_as_admin(parent_hwnd=hwnd)
         if ok:
-            # 延后 0.8s 平滑销毁所有 WebView2 窗口并自然退出，让旧进程干净释放 DLL 与 _MEI 目录
-            def _graceful_quit() -> None:
-                self._app.shutdown()
-                time.sleep(3.0)
+            # 立即释放全局热键、日志监听与托盘，避免新提权进程启动时触发 Win32 1409 冲突；
+            # 绝不在后台线程直接调用 WinForms destroy()（防跨线程崩溃），短暂返回 JS 响应后平滑退出！
+            try:
+                if self._app.hotkeys:
+                    self._app.hotkeys.stop()
+                self._app.watcher.stop()
+                if self._app.tray:
+                    self._app.tray.stop()
+            except Exception:
+                pass
+            def _clean_exit() -> None:
                 os._exit(0)
-            threading.Timer(0.8, _graceful_quit).start()
+            threading.Timer(0.28, _clean_exit).start()
         return {"ok": ok, "message": msg}
 
     # ---------- v1.3.0 流放实验室网页账号登录 & 低流量双层自动更新 ----------
@@ -775,6 +786,78 @@ class OverlayBridgeAPI:
     def open_patch_folder(self, kind: str = "documents") -> dict[str, Any]:
         return self._app.patches.open_folder(kind)
 
+    # ---------- v2.0.1 12×5 背包碑牌/引路石估价浮层 & 做装指引 & F2 合规上架 ----------
+    def bag_get_snapshot(self) -> dict[str, Any]:
+        return self._app.bag.get_snapshot(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+
+    def bag_set_visible(self, visible: bool) -> dict[str, Any]:
+        self._app.set_bag_visible(bool(visible))
+        return {"ok": True, "visible": bool(visible)}
+
+    def bag_toggle_scan_mode(self) -> dict[str, Any]:
+        self._app.bag.scan_mode_active = not self._app.bag.scan_mode_active
+        snap = self._app.bag.get_snapshot(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        self._app.push_bag_update(snap)
+        return {"ok": True, "scan_mode_active": self._app.bag.scan_mode_active, "snapshot": snap}
+
+    def bag_sync_official(self) -> dict[str, Any]:
+        realm = self._app.cfg.get("realm") or "global"
+        ck = (self._app.cfg.get("cn_poesessid") if realm == "cn" else self._app.cfg.get("global_poesessid")) or ""
+        acct = (self._app.cfg.get("account_name_cn") if realm == "cn" else self._app.cfg.get("account_name_global")) or ""
+        res = self._app.bag.fetch_official_inventory(
+            realm=realm,
+            cookie=ck,
+            account_name=acct,
+            d2e=self._app._get_current_d2e(),
+            d2c=self._app._get_current_d2c(),
+        )
+        if res.get("snapshot"):
+            self._app.push_bag_update(res["snapshot"])
+        return res
+
+    def bag_load_demo(self) -> dict[str, Any]:
+        snap = self._app.bag.load_demo_bag(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        self._app.push_bag_update(snap)
+        return {"ok": True, "snapshot": snap}
+
+    def bag_clear(self) -> dict[str, Any]:
+        snap = self._app.bag.clear()
+        self._app.push_bag_update(snap)
+        return {"ok": True, "snapshot": snap}
+
+    def bag_step_f2(self) -> dict[str, Any]:
+        res = self._app.bag.step_list_next()
+        snap = self._app.bag.get_snapshot(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        res["snapshot"] = snap
+        if res.get("ok") and res.get("clipboard_text"):
+            set_clipboard_text(str(res["clipboard_text"]))
+        self._app.push_bag_update(snap)
+        if self._app.bag_window and self._app._bag_ready.is_set():
+            try:
+                data = json.dumps(res, ensure_ascii=False)
+                self._app.bag_window.evaluate_js(f"window.PoE2BagOverlay && window.PoE2BagOverlay.onF2Step({data});")
+            except Exception:
+                pass
+        return res
+
+    def bag_open_guide(self) -> dict[str, Any]:
+        self._app.show_window("stash")
+        self._app._push_js("onOpenTabletGuide", {"guide": get_tablet_crafting_guide()})
+        return {"ok": True}
+
+    def get_tablet_guide(self) -> dict[str, Any]:
+        return get_tablet_crafting_guide()
+
+    def appraise_tablet_clipboard(self, raw_text: str = "") -> dict[str, Any]:
+        txt = (raw_text or "").strip() or get_clipboard_text()
+        if not txt:
+            return {"ok": False, "error": "剪贴板为空，请先在游戏内对准碑牌或引路石按 Ctrl+C！"}
+        res = appraise_tablet_or_waystone(txt, d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        if res.get("ok"):
+            self._app.watcher.attach_map_context(res)
+            self._app._on_map_log_update(self._app.watcher.get_snapshot())
+        return res
+
     def set_window_mode(self, compact: bool) -> dict[str, Any]:
         self._app.set_compact_mode(bool(compact))
         return {"ok": True, "compact": bool(compact)}
@@ -803,6 +886,7 @@ class PoE2LabOverlayApp:
         self.patches = PatchManager(self.cfg)
         self.farming = FarmingLedger(self.cfg)
         self.stash = StashValuationEngine()
+        self.bag = BagValuationManager(self.cfg)
         self.auth = AuthClient(self.cfg)
         self.cloud = CloudSyncClient(self.cfg, self.auth, self.stash, self.farming)
         self.updater = DesktopUpdater(
@@ -819,15 +903,18 @@ class PoE2LabOverlayApp:
         self.hud_window = None
         self.snip_window = None
         self.drop_window = None
+        self.bag_window = None
         self.tray = None
         self.is_visible = True
         self.hud_visible = False
+        self.bag_visible = False
         self.last_game_hwnd = 0
         self._overlay_hwnd = 0
         self._popup_hwnd = 0
         self._hud_hwnd = 0
         self._snip_hwnd = 0
         self._drop_hwnd = 0
+        self._bag_hwnd = 0
         self._popup_state: dict[str, Any] = {}
         self._snip_raw_png: bytes = b""
         self._snip_rect: tuple[int, int, int, int] = (0, 0, 1920, 1080)
@@ -837,12 +924,17 @@ class PoE2LabOverlayApp:
         self._hud_ready = threading.Event()
         self._snip_ready = threading.Event()
         self._drop_ready = threading.Event()
+        self._bag_ready = threading.Event()
 
     def _get_current_d2e(self) -> float:
         rates = (self.trade.market_snap or {}).get("rates") or {}
         if self.cfg.get("realm") == "cn":
             return float(self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180.0)
         return float(rates.get("divine_to_exalted") or 150.0)
+
+    def _get_current_d2c(self) -> float:
+        rates = (self.trade.market_snap or {}).get("rates") or {}
+        return float(rates.get("divine_to_chaos") or 60.0)
 
     def get_farming_summary(self) -> dict[str, Any]:
         return self.farming.build_hud_summary(self.watcher.get_snapshot(), d2e=self._get_current_d2e())
@@ -875,6 +967,46 @@ class PoE2LabOverlayApp:
 
     def _get_drop_hwnd(self) -> int:
         return self._get_named_hwnd("_drop_hwnd", DROP_WINDOW_TITLE)
+
+    def _get_bag_hwnd(self) -> int:
+        return self._get_named_hwnd("_bag_hwnd", BAG_WINDOW_TITLE)
+
+    def push_bag_update(self, snap: dict[str, Any] | None = None) -> None:
+        s = snap or self.bag.get_snapshot(d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
+        self._push_js("onBagUpdated", s)
+        if self.bag_window and self._bag_ready.is_set():
+            try:
+                data = json.dumps(s, ensure_ascii=False)
+                self.bag_window.evaluate_js(f"window.PoE2BagOverlay && window.PoE2BagOverlay.onBagUpdate({data});")
+            except Exception:
+                pass
+
+    def set_bag_visible(self, visible: bool) -> None:
+        self.bag_visible = bool(visible)
+        if not self.bag_window:
+            return
+        try:
+            if self.bag_visible:
+                self.bag_window.show()
+                for _ in range(6):
+                    if self._get_bag_hwnd():
+                        break
+                    time.sleep(0.04)
+                bhwnd = self._get_bag_hwnd()
+                if bhwnd:
+                    ml, mt, mw, mh = get_monitor_full_rect(self.last_game_hwnd)
+                    rx, ry, rw, rh = self.bag.get_rect(mw, mh)
+                    # 上方留出 ~118px 放总估值卡与 F2 条，底部留 34px 放单格详情条
+                    win_w = max(620, rw + 14)
+                    win_h = max(390, rh + 152)
+                    wx = max(ml + 8, min(ml + mw - win_w - 8, ml + rx - 7))
+                    wy = max(mt + 8, min(mt + mh - win_h - 8, mt + ry - 114))
+                    position_floating_window(bhwnd, wx, wy, win_w, win_h, opacity=0.92, clickthrough=False, activate=False)
+                self.push_bag_update()
+            else:
+                self.bag_window.hide()
+        except Exception:
+            pass
 
     def _on_map_log_update(self, snap: dict[str, Any]) -> None:
         self._push_js("onMapSnapshot", snap)
@@ -1237,6 +1369,28 @@ class PoE2LabOverlayApp:
             self.start_snip_flow()
             return
 
+        if hk_id == HK_BAG_OVERLAY:
+            self.set_bag_visible(not self.bag_visible)
+            return
+
+        if hk_id == HK_BAG_LIST_NEXT:
+            if not self.bag_visible:
+                self.set_bag_visible(True)
+            res = self.bag.step_list_next()
+            snap = self.bag.get_snapshot(d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
+            res["snapshot"] = snap
+            if res.get("ok") and res.get("clipboard_text"):
+                set_clipboard_text(str(res["clipboard_text"]))
+            self.push_bag_update(snap)
+            if self.bag_window and self._bag_ready.is_set():
+                try:
+                    data = json.dumps(res, ensure_ascii=False)
+                    self.bag_window.evaluate_js(f"window.PoE2BagOverlay && window.PoE2BagOverlay.onF2Step({data});")
+                except Exception:
+                    pass
+            self._push_js("onHotkeyNotice", {"ok": bool(res.get("ok")), "message": res.get("message") or res.get("error") or ""})
+            return
+
         if hk_id == HK_GROUND_SCAN:
             self.run_ground_scan_flow()
             return
@@ -1283,6 +1437,26 @@ class PoE2LabOverlayApp:
                     self.show_window("price")
                     self._push_js("onPriceResult", err_payload)
                 return
+
+            # 自动无感捕获：若是引路石或先驱碑牌，自动挂钩「刷图词缀/单图成本」上下文；若开启 12×5 扫包记录，则自动在当前格子贴价签！
+            try:
+                tw = appraise_tablet_or_waystone(captured, d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
+                if tw.get("ok"):
+                    self.watcher.attach_map_context(tw)
+                    self._on_map_log_update(self.watcher.get_snapshot())
+                    if self.bag.scan_mode_active:
+                        _, _, mw, mh = get_monitor_full_rect(self.last_game_hwnd)
+                        ing = self.bag.ingest_clipboard_at_cursor(
+                            captured, mx, my,
+                            d2e=self._get_current_d2e(), d2c=self._get_current_d2c(),
+                            screen_w=mw, screen_h=mh,
+                        )
+                        if ing.get("ok") and ing.get("snapshot"):
+                            self.push_bag_update(ing["snapshot"])
+                            if not self.bag_visible:
+                                self.set_bag_visible(True)
+            except Exception:
+                pass
 
             if use_popup:
                 self._run_popup_price_flow(captured, mode, mx, my, fetch_live=True)
@@ -1343,7 +1517,7 @@ class PoE2LabOverlayApp:
                 self.tray.stop()
             except Exception:
                 pass
-        for win_attr in ("popup_window", "hud_window", "snip_window", "drop_window", "window"):
+        for win_attr in ("popup_window", "hud_window", "snip_window", "drop_window", "bag_window", "window"):
             w_obj = getattr(self, win_attr, None)
             if w_obj:
                 try:
@@ -1372,6 +1546,9 @@ class PoE2LabOverlayApp:
 
     def _on_drop_loaded(self) -> None:
         self._drop_ready.set()
+
+    def _on_bag_loaded(self) -> None:
+        self._bag_ready.set()
 
     def _background_boot_sync(self) -> None:
         # 1) 静默校验已登录的网页账号与今日 AI 剩余次数
@@ -1502,6 +1679,24 @@ class PoE2LabOverlayApp:
             )
             self.drop_window.events.loaded += self._on_drop_loaded
 
+        # 预热 12×5 背包引路石/碑牌批量估价覆盖层 (Alt+B / F2 上架引导)
+        ui_bag = ui_root / "bag_overlay.html"
+        if ui_bag.is_file():
+            self.bag_window = webview.create_window(
+                title=BAG_WINDOW_TITLE,
+                url=str(ui_bag),
+                js_api=api,
+                width=650,
+                height=420,
+                min_size=(580, 360),
+                frameless=True,
+                easy_drag=False,
+                on_top=True,
+                hidden=True,
+                background_color="#0B0910",
+            )
+            self.bag_window.events.loaded += self._on_bag_loaded
+
         # 管理员权限与普通权限隔离 WebView2 用户数据目录，彻底杜绝权限冲突与进程文件锁！
         wv_dir_name = "webview2_data_admin" if is_current_process_admin() else "webview2_data"
         wv_cache = get_data_dir() / wv_dir_name
@@ -1531,6 +1726,7 @@ def run_self_test() -> int:
         "ui/hud_maps.html",
         "ui/snip.html",
         "ui/drop_overlay.html",
+        "ui/bag_overlay.html",
         "assets/logo.png",
         "assets/trade2_stats_map.json",
         "assets/poe2_zh_patcher.exe",
@@ -1600,4 +1796,12 @@ def run_self_test() -> int:
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         sys.exit(run_self_test())
+    # 若通过「以管理员重启」拉起，先等待旧进程完全退出释放热键与托盘（最多 4.5s）
+    if "--wait-pid" in sys.argv:
+        try:
+            idx = sys.argv.index("--wait-pid")
+            if idx + 1 < len(sys.argv):
+                wait_for_pid_exit(int(sys.argv[idx + 1]), timeout_sec=4.5)
+        except Exception:
+            pass
     PoE2LabOverlayApp().run()

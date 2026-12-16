@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.0.0"
-HOTFIX_VERSION = "2.0.0.1"
+APP_VERSION = "2.0.1"
+HOTFIX_VERSION = "2.0.1.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -64,7 +64,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "ground_scan": "Alt+G",
         "stash_scan": "Alt+V",
         "hud_lock": "Alt+L",
+        "bag_overlay": "Alt+B",
+        "bag_list_next": "F2",
     },
+    "bag_grid_rect": [],
     "always_on_top": True,
     "opacity": 0.96,
     "popup_mode": True,

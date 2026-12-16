@@ -35,6 +35,236 @@ NON_MAP_HINTS = (
 
 _AREA_CODE_TOWN_RE = re.compile(r"(hideout|town|encampment|refuge|caravan|characterselect|login|hub|kingsmarch)", re.I)
 
+# PoE2 1.0 异界地图 / 高塔 / 要塞 / 巅峰首领 / 试炼 / 藏身处 / 剧情城镇 英文名与内部区域代码 → 官方中文名映射
+MAP_EN_TO_CN: dict[str, str] = {
+    # 藏身处与城镇
+    "limestone hideout": "石灰岩藏身处",
+    "canal hideout": "运河藏身处",
+    "shrine hideout": "神殿藏身处",
+    "felled hideout": "伐木藏身处",
+    "dreadnought hideout": "无畏舰藏身处",
+    "ziggurat refuge": "金字塔避难所",
+    "ziggurat encampment": "金字塔营地",
+    "clearfell encampment": "清风营地",
+    "ardura caravan": "阿杜拉商队",
+    "kingsmarch": "金司马区",
+    "the rogue harbour": "盗贼港湾",
+    # 要塞与巅峰首领 / 试炼
+    "copper citadel": "青铜要塞（首领）",
+    "iron citadel": "钢铁要塞（首领）",
+    "stone citadel": "岩石要塞（首领）",
+    "the burning monolith": "炽燃巨石（仲裁者）",
+    "twisted domain": "扭曲领域（裂隙领主）",
+    "crux of nothingness": "虚无核心（迷雾之王）",
+    "simulacrum": "拟像裂隙",
+    "trial of the sekhemas": "丝克玛试炼",
+    "the trial of chaos": "混沌试炼",
+    "the temple of chaos": "混沌神殿",
+    "moment of zen": "禅意时刻",
+    "untainted paradise": "纯净乐园",
+    "vaults of kamasa": "卡玛萨宝库",
+    "castaway": "荒岛遗民",
+    # 异界高塔 (Towers)
+    "lost towers": "失落高塔",
+    "swamp tower": "沼泽高塔",
+    "bluff": "峭壁高塔",
+    "mesa": "平顶高塔",
+    "alpine ridge": "高山脊高塔",
+    "sinking spire": "沉没尖塔",
+    # PoE2 1.0 全部异界地图（Endgame Atlas Maps）
+    "blooming field": "繁花原野",
+    "savannah": "热带草原",
+    "steppe": "大草原",
+    "sandspit": "沙洲",
+    "oasis": "绿洲",
+    "crypt": "地穴",
+    "augury": "占卜之地",
+    "mire": "泥沼",
+    "slick": "油泥之地",
+    "willow": "柳林",
+    "creek": "溪谷",
+    "decay": "腐朽之地",
+    "sump": "污沼",
+    "sun temple": "太阳神殿",
+    "forge": "熔炉",
+    "channel": "水道",
+    "seepage": "渗水坑",
+    "ravine": "峡谷",
+    "steaming springs": "蒸汽温泉",
+    "rustbowl": "锈蚀盆地",
+    "vaal factory": "瓦尔工厂",
+    "vaal foundry": "瓦尔铸造厂",
+    "vaal city": "瓦尔之城",
+    "fortress": "要塞",
+    "crimson shores": "猩红海岸",
+    "sulphuric caverns": "硫磺洞窟",
+    "hidden grotto": "隐秘石窟",
+    "backwash": "回流湿地",
+    "bloodwood": "血木林",
+    "rupture": "裂口",
+    "headland": "海角",
+    "hive": "虫巢",
+    "abomination": "憎恶之地",
+    "abyss": "深渊裂谷",
+    "acropolis": "卫城",
+    "arid lake": "干涸湖泊",
+    "atoll": "环礁",
+    "barrows": "古冢",
+    "bastille": "堡垒",
+    "beach": "海滩",
+    "burial bog": "葬泥沼泽",
+    "canyon": "大峡谷",
+    "caverns": "幽暗洞穴",
+    "cenotes": "天然井",
+    "cliffside": "崖壁",
+    "colosseum": "竞技场",
+    "conduit": "魔力导管",
+    "crater": "陨石坑",
+    "creekside": "溪畔",
+    "deserted": "荒芜之地",
+    "derelict mansion": "废弃庄园",
+    "dunes": "沙丘",
+    "estuary": "河口",
+    "excavation": "挖掘场",
+    "fields": "原野",
+    "flooded mine": "淹水矿井",
+    "forest": "密林",
+    "fractured lake": "破裂之湖",
+    "fungal hollow": "菌丝洞穴",
+    "gardens": "花园",
+    "glacier": "冰川",
+    "graveyard": "墓地",
+    "grimhaven": "阴森避风港",
+    "grotto": "岩窟",
+    "haunted mansion": "闹鬼庄园",
+    "highland": "高地",
+    "iceberg": "冰山",
+    "infested valley": "虫害山谷",
+    "jungle valley": "丛林山谷",
+    "karst": "喀斯特溶洞",
+    "lair": "兽穴",
+    "marsh": "湿地",
+    "mausoleum": "陵墓",
+    "mineshaft": "矿道",
+    "molten vault": "熔岩宝库",
+    "necropolis": "冥城",
+    "orchard": "果园",
+    "outpost": "前哨站",
+    "overgrown": "蔓生遗迹",
+    "peninsula": "半岛",
+    "plateau": "高原",
+    "promenade": "林荫道",
+    "quarry": "采石场",
+    "ramparts": "城墙",
+    "reef": "暗礁",
+    "ruins": "废墟",
+    "sanctuary": "圣殿",
+    "scrublands": "灌木荒原",
+    "sewers": "下水道",
+    "shore": "海岸",
+    "shrine": "神祠",
+    "silo": "筒仓",
+    "spider lair": "蜘蛛巢穴",
+    "strand": "海滨",
+    "stronghold": "据点",
+    "submerged passage": "水下通道",
+    "summit": "山巅",
+    "temple": "神庙",
+    "thicket": "荆棘丛",
+    "tomb": "古墓",
+    "tower": "高塔",
+    "trench": "战壕",
+    "tundra": "冻土",
+    "undercity": "地下城",
+    "vaalsanctum": "瓦尔圣所",
+    "wasteland": "荒原",
+    "waterways": "水路",
+    "wetlands": "湿地荒原",
+    "woodland": "林地",
+    # 剧情常见区
+    "clearfell": "清风旷野",
+    "mud burrow": "泥潭巢穴",
+    "grelwood": "格雷林",
+    "red vale": "赤红山谷",
+    "grim tangle": "阴森荆棘",
+    "cemetery of the eternals": "永恒墓地",
+    "hunting grounds": "狩猎场",
+    "freythorn": "弗雷荆棘",
+    "ogham farmland": "奥格姆农田",
+    "ogham village": "奥格姆村庄",
+    "ogham manor": "奥格姆庄园",
+    "vastiri outskirts": "瓦斯提里郊区",
+    "mawduun quarry": "莫顿采石场",
+    "traitor's passage": "叛徒通道",
+    "halani gates": "哈拉尼之门",
+    "keth": "凯斯",
+    "the lost city": "失落之城",
+    "deshar": "德沙尔",
+    "the dreadnought": "无畏舰",
+    "sandswept marsh": "风沙沼泽",
+    "jungle ruins": "丛林遗迹",
+    "infested barrens": "虫害荒地",
+    "the drowned city": "沉没之城",
+    "utzaal": "乌扎尔",
+    "aggorat": "阿戈拉特",
+    "the black chambers": "漆黑密室",
+}
+
+
+def translate_zone_to_cn(raw_zone: str) -> str:
+    """将英文地图名或 PoE2 引擎内部代码（如 MapSwampTower / Blooming Field）自动转为流畅中文地图名。"""
+    s = (raw_zone or "").strip()
+    if not s or re.search(r"[\u4e00-\u9fff]", s):
+        return s
+    # 先处理 CamelCase 内部代码（例如 MapBloomingField -> Blooming Field）
+    cleaned = re.sub(r"^(?:Map|Endgame|Tower|Atlas|G\d+_\d+_?)", "", s)
+    cleaned = re.sub(r"_+", " ", cleaned)
+    cleaned = re.sub(r"([a-z])([A-Z])", r"\1 \2", cleaned).strip()
+    for cand in (s.lower(), cleaned.lower()):
+        if cand in MAP_EN_TO_CN:
+            return MAP_EN_TO_CN[cand]
+    # 去掉前缀 "the " 再查
+    no_the = re.sub(r"^the\s+", "", cleaned.lower()).strip()
+    if no_the in MAP_EN_TO_CN:
+        return MAP_EN_TO_CN[no_the]
+    # 模糊包含核心地图关键词（如 "Copper Citadel" / "Hideout" / "Tower"）
+    low = cleaned.lower()
+    if "hideout" in low:
+        return "藏身处"
+    if "citadel" in low:
+        return f"异界要塞 ({cleaned})"
+    if "tower" in low:
+        return f"异界高塔 ({cleaned})"
+    for k, v in MAP_EN_TO_CN.items():
+        if len(k) >= 5 and k in low:
+            return v
+    return cleaned or s
+
+
+def area_level_to_tier(area_lvl: int) -> int:
+    """PoE2 异界区域等级换算引路石阶位：Lv.65=T1 ... Lv.79=T15, Lv.80=T16, Lv.81+=T16+。"""
+    lv = int(area_lvl or 0)
+    if lv < 65:
+        return 0
+    return min(16, max(1, lv - 64))
+
+
+def estimate_default_map_value_ex(area_lvl: int, zone_cn: str = "", d2e: float = 180.0) -> tuple[float, float]:
+    """无需玩家手写：按区域等级与地图类型自动推算【默认引路石成本(E), 预期单图产出参考(E)】。"""
+    scale = max(0.5, float(d2e or 180.0) / 180.0)
+    tier = area_level_to_tier(area_lvl)
+    if "要塞" in zone_cn or "仲裁者" in zone_cn:
+        return round(25.0 * scale, 1), round(95.0 * scale, 1)
+    if tier >= 16:
+        return round(22.0 * scale, 1), round(58.0 * scale, 1)
+    if tier == 15:
+        return round(6.0 * scale, 1), round(28.0 * scale, 1)
+    if tier >= 11:
+        return round(2.5 * scale, 1), round(14.0 * scale, 1)
+    if tier >= 1:
+        return round(1.0 * scale, 1), round(6.0 * scale, 1)
+    return 0.0, 0.0
+
 
 def is_hideout_or_town(zone: str) -> bool:
     low = (zone or "").strip().lower()
@@ -446,15 +676,21 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
             if cur_map and (ts - cur_map["last_ts"]) > 600:
                 _close_map(cur_map["last_ts"])
         else:
-            disp_zone = f"{zone} (Lv.{area_lvl})" if (area_lvl >= 65 and f"Lv.{area_lvl}" not in zone) else zone
-            if cur_map and (cur_map["zone"] == disp_zone or cur_map["zone"].split(" (Lv.")[0] == zone) and (ts - cur_map["last_ts"]) <= 600:
+            zone_cn = translate_zone_to_cn(zone)
+            tier_n = area_level_to_tier(area_lvl)
+            tier_tag = f"T{tier_n}" if tier_n > 0 else ""
+            disp_zone = f"{zone_cn} ({tier_tag}·Lv.{area_lvl})" if (area_lvl >= 65 and f"Lv.{area_lvl}" not in zone_cn) else zone_cn
+            if cur_map and (cur_map["zone"] == disp_zone or cur_map["zone"].split(" (")[0] == zone_cn) and (ts - cur_map["last_ts"]) <= 600:
                 cur_map["portals"] += 1
                 cur_map["last_ts"] = ts
             else:
                 if cur_map:
                     _close_map(ts)
+                est_cost_ex, est_val_ex = estimate_default_map_value_ex(area_lvl, zone_cn)
                 cur_map = {
                     "zone": disp_zone,
+                    "zone_cn": zone_cn,
+                    "tier": tier_n,
                     "start_time": ts_str[-8:],
                     "start_ts": ts,
                     "last_ts": ts,
@@ -463,8 +699,12 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
                     "deaths": 0,
                     "whispers": 0,
                     "area_level": area_lvl,
+                    "auto_cost_ex": est_cost_ex,
+                    "auto_est_value_ex": est_val_ex,
+                    "mods_summary": f"{tier_tag} 自动识别（悬停引路石按 Ctrl+C 自动附加词缀与成本）" if tier_tag else "",
+                    "hazards": [],
                 }
-        cur_zone = zone
+        cur_zone = translate_zone_to_cn(zone)
         cur_zone_start = ts
 
     # 先扫描一遍是否包含标准聊天区切图文案，若玩家隐藏系统消息或国服改了措辞则自动启用 Generating level 通用引擎兜底！
@@ -602,12 +842,69 @@ class ClientLogWatcher:
         self._last_mtime = 0.0
         self._initialized_whispers = False
         self._seen_whisper_keys: set[str] = set()
+        # 自动捕获的「待进图引路石 + 已激活碑牌」上下文（零手写！）
+        self._pending_waystone: dict[str, Any] | None = None
+        self._active_tablets: list[dict[str, Any]] = []
+        self._run_meta_by_key: dict[str, dict[str, Any]] = {}
         self.snapshot: dict[str, Any] = {
             "watching": False,
             "path": "",
             "detected_paths": detect_client_txt_paths(),
+            "pending_map_context": {},
             **parse_log_lines([]),
         }
+
+    def attach_map_context(self, appraisal: dict[str, Any]) -> dict[str, Any]:
+        """当玩家悬停引路石或碑牌按 Ctrl+C / Ctrl+D 时自动记录其词缀与实时价值，进图时免手写自动挂钩！"""
+        if not appraisal or not appraisal.get("ok"):
+            return self.get_pending_context()
+        kind = appraisal.get("kind")
+        if kind == "waystone":
+            self._pending_waystone = dict(appraisal)
+            self._pending_waystone["captured_at"] = time.strftime("%H:%M:%S")
+        elif kind == "tablet":
+            # 最多保留最近 3 块激活碑牌（自动按剩余次数摊销单图成本）
+            t_copy = dict(appraisal)
+            t_copy["captured_at"] = time.strftime("%H:%M:%S")
+            self._active_tablets = [t_copy] + [x for x in self._active_tablets if x.get("title_cn") != t_copy.get("title_cn")][:2]
+        self._apply_run_meta_to_snapshot()
+        return self.get_pending_context()
+
+    def get_pending_context(self) -> dict[str, Any]:
+        ws = self._pending_waystone
+        tabs = list(self._active_tablets)
+        ws_cost = float((ws or {}).get("per_map_cost_ex") or 0.0)
+        tab_cost = round(sum(float(t.get("per_map_cost_ex") or 0.0) for t in tabs), 1)
+        return {
+            "waystone": ws,
+            "tablets": tabs,
+            "total_auto_cost_ex": round(ws_cost + tab_cost, 1),
+            "mods_summary": " · ".join((ws or {}).get("highlight_tags") or []) if ws else "",
+            "hazards": list((ws or {}).get("hazards") or []) if ws else [],
+        }
+
+    def _apply_run_meta_to_snapshot(self) -> None:
+        """把自动捕获到的引路石词缀/碑牌/真实单图成本自动绑定到当前进行中及历史刷图记录。"""
+        ctx = self.get_pending_context()
+        self.snapshot["pending_map_context"] = ctx
+        ar = self.snapshot.get("active_run")
+        if isinstance(ar, dict) and ar.get("start_ts"):
+            rk = f"{int(ar['start_ts'])}|{ar.get('zone')}"
+            if rk not in self._run_meta_by_key and (ctx.get("waystone") or ctx.get("tablets")):
+                self._run_meta_by_key[rk] = {
+                    "mods_summary": ctx["mods_summary"] or ar.get("mods_summary") or "",
+                    "hazards": ctx["hazards"],
+                    "auto_cost_ex": ctx["total_auto_cost_ex"],
+                    "tablet_names": [t.get("title_cn") for t in ctx["tablets"]],
+                }
+            meta = self._run_meta_by_key.get(rk)
+            if meta:
+                ar.update(meta)
+        for r in (self.snapshot.get("recent_runs") or []):
+            rk = f"{int(r.get('start_ts') or 0)}|{r.get('zone')}"
+            meta = self._run_meta_by_key.get(rk)
+            if meta:
+                r.update(meta)
 
     def set_path(self, path: str) -> dict[str, Any]:
         p = (path or "").strip()
@@ -693,6 +990,7 @@ class ClientLogWatcher:
                 "detected_paths": self.snapshot.get("detected_paths") or detect_client_txt_paths(),
                 **parsed,
             }
+            self._apply_run_meta_to_snapshot()
             # 检测新到达的交易密语（首次启动仅登记历史不弹窗，后续新增实时推送交易快捷条）
             whispers = parsed.get("recent_whispers") or []
             if not self._initialized_whispers:

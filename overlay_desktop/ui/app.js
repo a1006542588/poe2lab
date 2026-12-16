@@ -220,6 +220,7 @@
     if (group === "maps" && sub === "board") refreshStrategyBoard();
     if (group === "settings" && sub === "hotkeys") refreshHotkeys();
     if (group === "stash" && sub === "alerts") renderPriceAlerts();
+    if (group === "stash" && sub === "bag") ensureTabletGuideRendered();
   }
 
   /* ==================== Realm & Telemetry ==================== */
@@ -1173,17 +1174,45 @@
       }
     }
 
+    const ctxEl = document.getElementById("map-auto-ctx-text");
+    if (ctxEl) {
+      const ctx = snap.pending_map_context || {};
+      const ws = ctx.waystone;
+      const tabs = ctx.tablets || [];
+      if (ws || tabs.length) {
+        const parts = [];
+        if (ws) parts.push(`待刷：${ws.title_cn} (${(ws.highlight_tags || []).join(" · ")})`);
+        if (tabs.length) parts.push(`碑牌：${tabs.map((t) => t.title_cn).join(" + ")}`);
+        if (ctx.total_auto_cost_ex > 0) parts.push(`自动单图成本 ≈ ${ctx.total_auto_cost_ex}E`);
+        if ((ctx.hazards || []).length) parts.push(`⚠ 高危：${ctx.hazards.join("、")}`);
+        ctxEl.textContent = parts.join(" | ");
+        ctxEl.style.color = (ctx.hazards || []).length ? "var(--crimson-bright)" : "var(--gold-bright)";
+      } else {
+        ctxEl.textContent = "进图前悬停引路石/碑牌按 Ctrl+C 自动挂钩词缀与单图成本（不按也会按 Lv.79/T15 自动估价，全程 0 手写）";
+        ctxEl.style.color = "var(--text-muted)";
+      }
+    }
+
     const tbody = document.getElementById("map-runs-tbody");
     if (tbody) {
       tbody.innerHTML = runs.length
-        ? runs.map((r) => `
+        ? runs.map((r) => {
+            const modsTxt = r.mods_summary || (r.tier ? `T${r.tier} 异界图` : "—");
+            const costTxt = Number(r.auto_cost_ex || 0) > 0 ? `成本≈${r.auto_cost_ex}E` : "";
+            const valTxt = Number(r.auto_est_value_ex || 0) > 0 ? `估产≈${r.auto_est_value_ex}E` : "";
+            const hazHtml = (r.hazards && r.hazards.length) ? ` <span class="pill pill-crimson" style="font-size:10.5px;padding:0 5px">⚠ ${esc(r.hazards[0])}</span>` : "";
+            return `
             <tr>
               <td class="mono dim">${esc(r.start_time)}</td>
-              <td><strong>${esc(r.zone)}</strong></td>
+              <td><strong>${esc(r.zone)}</strong>${hazHtml}</td>
+              <td style="font-size:11.5px;color:var(--text-muted)">
+                <div>${esc(modsTxt)}</div>
+                ${(costTxt || valTxt) ? `<div class="mono" style="color:var(--gold-bright);font-size:11px">${esc([costTxt, valTxt].filter(Boolean).join(" · "))}</div>` : ""}
+              </td>
               <td class="mono" style="color:var(--cyan-bright)">${fmtDur(r.duration_sec)}</td>
-              <td class="mono">${r.portals}</td>
               <td class="mono" style="color:${r.deaths > 0 ? "var(--crimson-bright)" : "var(--emerald)"}">${r.deaths > 0 ? `${r.deaths} 死` : "无伤"}</td>
-            </tr>`).join("")
+            </tr>`;
+          }).join("")
         : `<tr><td colspan="5" class="dim" style="text-align:center;padding:12px">等待刷图流水…</td></tr>`;
     }
 
@@ -1247,13 +1276,13 @@
     }
     renderMaps({
       watching: false, demo: true, path: "演示日志 (1.0 国际服 + 国服混合样本)",
-      current_zone: "Limestone Hideout", run_count: 4, avg_sec: 186, maps_per_hour: 16.4,
+      current_zone: "石灰岩藏身处", run_count: 4, avg_sec: 186, maps_per_hour: 16.4,
       hideout_pct: 14, total_deaths: 0, trade_whisper_count: 2,
       recent_runs: [
-        { start_time: "19:22:02", zone: "Mire", duration_sec: 196, portals: 1, deaths: 0 },
-        { start_time: "19:18:10", zone: "绝望荒原", duration_sec: 175, portals: 1, deaths: 0 },
-        { start_time: "19:14:55", zone: "Savannah", duration_sec: 169, portals: 1, deaths: 0 },
-        { start_time: "19:10:42", zone: "Blooming Field", duration_sec: 193, portals: 1, deaths: 0 },
+        { start_time: "19:22:02", zone: "泥沼 (T15·Lv.79)", mods_summary: "T15 · 引路石掉率 +85% · 稀有度 +68%", auto_cost_ex: 6, auto_est_value_ex: 28, duration_sec: 196, portals: 1, deaths: 0 },
+        { start_time: "19:18:10", zone: "绝望荒原 (T15·Lv.79)", mods_summary: "T15 · 怪群 +24% · 裂隙石板", auto_cost_ex: 12, auto_est_value_ex: 38, duration_sec: 175, portals: 1, deaths: 0 },
+        { start_time: "19:14:55", zone: "热带草原 (T15·Lv.79)", mods_summary: "T15 · 稀有度 +82%", auto_cost_ex: 6, auto_est_value_ex: 28, duration_sec: 169, portals: 1, deaths: 0 },
+        { start_time: "19:10:42", zone: "繁花原野 (T15·Lv.79)", mods_summary: "T15 · 自动识别", auto_cost_ex: 6, auto_est_value_ex: 28, duration_sec: 193, portals: 1, deaths: 0 },
       ],
       recent_whispers: [
         { time: "19:21:05", sender: "瓦尔商贩", message: "你好，我想购买你在瓦尔克拉斯征服者中标价 1 神圣石的 远古颚骨", is_trade: true },
@@ -1545,6 +1574,8 @@
     price_check: ["Ctrl+D", "Alt+D", "Ctrl+Alt+D", "Ctrl+Shift+D", "F2", "F3", "Alt+Q", "禁用"],
     compare_gear: ["Alt+E", "Ctrl+E", "Ctrl+Shift+E", "F3", "F4", "Alt+W", "禁用"],
     snip_appraise: ["Alt+X", "F8", "Ctrl+Shift+X", "Alt+Q", "Alt+S", "禁用"],
+    bag_overlay: ["Alt+B", "Ctrl+Shift+B", "Alt+I", "F7", "禁用"],
+    bag_list_next: ["F2", "F3", "Alt+F2", "禁用"],
     ground_scan: ["Alt+G", "Ctrl+Shift+G", "F7", "禁用"],
     stash_scan: ["Alt+V", "Ctrl+Shift+V", "F8", "禁用"],
     hud_lock: ["Alt+L", "Ctrl+Shift+L", "Alt+K", "禁用"],
@@ -2696,6 +2727,96 @@
     }, 1000);
   }
 
+  /* ==================== v2.0.1 12x5 Bag Overlay, F2 Listing & Tablet Crafting Guide ==================== */
+  let TABLET_GUIDE_CACHE = null;
+
+  function renderBagMainSummary(snap) {
+    const el = document.getElementById("bag-main-summary");
+    if (!el || !snap) return;
+    if (snap.priced_count > 0) {
+      el.textContent = `当前本包估值：${Number(snap.total_div || 0).toFixed(2)} 神圣 (≈ ${Math.round(snap.total_ex || 0)} 崇高) · 已定价 ${snap.priced_count}/60 · 待卖 ${snap.sell_count} 件${snap.top_jackpot_summary ? " · " + snap.top_jackpot_summary : ""}`;
+    }
+  }
+
+  async function ensureTabletGuideRendered(guideData) {
+    const stepsEl = document.getElementById("tablet-guide-steps");
+    const gridEl = document.getElementById("tablet-guide-grid");
+    if (!stepsEl || !gridEl) return;
+    const g = guideData || TABLET_GUIDE_CACHE || await apiCall("get_tablet_guide");
+    if (!g || !g.steps) return;
+    TABLET_GUIDE_CACHE = g;
+    stepsEl.innerHTML = g.steps.map((s) => `
+      <div style="padding:7px 9px;border-radius:7px;background:var(--bg-well);border:1px solid var(--border-subtle)">
+        <div style="font-weight:700;color:var(--gold-bright)">第 ${esc(s.step)} 步 · ${esc(s.title)}</div>
+        <div class="muted" style="margin-top:2px;line-height:1.55">${esc(s.detail)}</div>
+      </div>`).join("");
+    gridEl.innerHTML = (g.tablets || []).map((t) => `
+      <div style="padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle)">
+        <div class="row-between" style="margin-bottom:4px">
+          <strong style="color:var(--gold-bright);font-size:13px">${esc(t.name_cn)}</strong>
+          <span class="pill pill-cyan">${esc(t.short)}</span>
+        </div>
+        <div class="muted" style="font-size:12px;line-height:1.55">${esc(t.craft_tip)}</div>
+      </div>`).join("");
+  }
+
+  async function openBagOverlay() {
+    await apiCall("bag_set_visible", true);
+    toast("已呼出 12×5 背包估价浮层（拖动顶部对齐游戏背包，悬停按 Ctrl+C 贴价，到商人按 F2 逐件上架）");
+  }
+
+  async function syncBagOfficial() {
+    toast("正在通过官方背包 API 同步 12×5 碑牌/引路石…");
+    const res = await apiCall("bag_sync_official");
+    if (res?.snapshot) renderBagMainSummary(res.snapshot);
+    if (res?.ok) {
+      await apiCall("bag_set_visible", true);
+      toast(res.empty_notice || `同步完成：角色「${res.character}」共估价 ${res.priced_count || 0} 件！`);
+    } else {
+      toast(res?.error || "官方背包同步失败");
+    }
+  }
+
+  async function loadBagDemo() {
+    const res = await apiCall("bag_load_demo");
+    if (res?.snapshot) renderBagMainSummary(res.snapshot);
+    await apiCall("bag_set_visible", true);
+    toast("已载入 60 格 1.0 引路石 + 碑牌演示并打开 12×5 透明浮层");
+  }
+
+  async function stepBagF2() {
+    const res = await apiCall("bag_step_f2");
+    if (res?.snapshot) renderBagMainSummary(res.snapshot);
+    toast(res?.message || res?.error || "请先扫包或载入演示");
+  }
+
+  async function appraiseTabletFromClip(fromMapTab) {
+    const res = await apiCall("appraise_tablet_clipboard", "");
+    if (!res?.ok) {
+      toast(res?.error || "剪贴板中未检测到碑牌或引路石");
+      return;
+    }
+    const box = document.getElementById("tablet-single-result");
+    if (box) {
+      const tagColor = res.action_tag === "爆" ? "pill-gold" : (res.action_tag === "卖" ? "pill-emerald" : "pill-cyan");
+      const haz = (res.hazards || []).length ? `<div style="margin-top:6px;color:var(--crimson-bright);font-weight:600">⚠ 高危词缀：${esc(res.hazards.join("、"))}</div>` : "";
+      box.innerHTML = `
+        <div class="row-between" style="margin-bottom:6px">
+          <strong style="color:var(--gold-bright);font-size:14.5px">${esc(res.title_cn)}</strong>
+          <div class="row" style="gap:6px">
+            <span class="pill ${tagColor}">${esc(res.action_tag)}</span>
+            <span class="mono" style="font-size:16px;font-weight:800;color:var(--gold-bright)">${esc(res.price_label)}</span>
+          </div>
+        </div>
+        <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:6px">${(res.highlight_tags || []).map((t) => `<span class="pill">${esc(t)}</span>`).join("")}</div>
+        ${haz}
+        <div style="margin-top:6px;padding:8px 10px;border-radius:7px;background:var(--gold-soft);border:1px solid rgba(216,168,90,0.34);color:var(--text-main)">
+          <strong>做装/交易建议：</strong>${esc(res.craft_advice || "")}
+        </div>`;
+    }
+    toast(`已鉴定：${res.title_cn} ≈ ${res.price_label}${fromMapTab ? "（已自动绑定为下一张刷图词缀与成本！）" : ""}`);
+  }
+
   window.PoE2OverlayUI = {
     switchTab,
     switchSubTab,
@@ -2831,6 +2952,17 @@
         STATE.market = mkt;
         renderRealmAndTelemetry();
       }
+    },
+    openBagOverlay,
+    syncBagOfficial,
+    loadBagDemo,
+    stepBagF2,
+    appraiseTabletFromClip,
+    onBagUpdated: (snap) => renderBagMainSummary(snap),
+    onOpenTabletGuide: (payload) => {
+      switchTab("stash");
+      switchSubTab("stash", "bag");
+      ensureTabletGuideRendered(payload?.guide);
     },
     onMapSnapshot: (snap) => renderMaps(snap),
     onTradeWhisper: (w) => {

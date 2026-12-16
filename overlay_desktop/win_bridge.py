@@ -108,11 +108,15 @@ HK_SNIP_APPRAISE = 1008
 HK_GROUND_SCAN = 1009
 HK_STASH_SCAN = 1010
 HK_HUD_LOCK = 1011
+HK_BAG_OVERLAY = 1012
+HK_BAG_LIST_NEXT = 1013
 
 HOTKEY_META: list[dict[str, Any]] = [
     {"id": HK_PRICE_CHECK, "key": "price_check", "label": "悬停装备查价", "default": "Ctrl+D"},
     {"id": HK_COMPARE_GEAR, "key": "compare_gear", "label": "悬停换装对比", "default": "Alt+E"},
     {"id": HK_SNIP_APPRAISE, "key": "snip_appraise", "label": "截图框选识装查价", "default": "Alt+X"},
+    {"id": HK_BAG_OVERLAY, "key": "bag_overlay", "label": "12×5 背包碑牌估价浮层", "default": "Alt+B"},
+    {"id": HK_BAG_LIST_NEXT, "key": "bag_list_next", "label": "到商人按 F2 逐件上架", "default": "F2"},
     {"id": HK_GROUND_SCAN, "key": "ground_scan", "label": "地面掉落 OCR 估价", "default": "Alt+G"},
     {"id": HK_STASH_SCAN, "key": "stash_scan", "label": "仓库页快照估值", "default": "Alt+V"},
     {"id": HK_HUD_LOCK, "key": "hud_lock", "label": "刷图 HUD 穿透锁/解锁", "default": "Alt+L"},
@@ -366,23 +370,69 @@ def strip_pyinstaller_env() -> int:
     return removed
 
 
-def relaunch_as_admin() -> tuple[bool, str]:
+def wait_for_pid_exit(pid: int, timeout_sec: float = 4.5) -> None:
+    """等待旧进程（非提权实例）完全退出并释放全局热键/托盘/文件锁后再启动新实例。"""
+    if not pid or pid <= 0 or pid == os.getpid():
+        return
+    try:
+        SYNCHRONIZE = 0x00100000
+        hproc = kernel32.OpenProcess(SYNCHRONIZE, False, int(pid))
+        if not hproc:
+            return
+        try:
+            kernel32.WaitForSingleObject(hproc, int(max(500, timeout_sec * 1000)))
+        finally:
+            kernel32.CloseHandle(hproc)
+    except Exception:
+        time.sleep(0.6)
+
+
+def relaunch_as_admin(parent_hwnd: int = 0) -> tuple[bool, str]:
     """通过 Windows UAC 一键以管理员权限重启桌面助手（解决 WeGame/加速器提权游戏导致的 UIPI 热键拦截）。"""
     try:
-        # 必须在 ShellExecuteW 之前彻底剥离 _PYI_* 环境变量，确保提权新进程解压到自己独立的全新 _MEI 目录！
+        if is_current_process_admin():
+            return False, "当前已经是管理员权限运行，无需重复重启！"
+
+        # 必须在 ShellExecuteW 之前彻底剥离 _PYI_* 环境变量，避免继承旧进程环境
         strip_pyinstaller_env()
+        cur_pid = os.getpid()
         if getattr(sys, "frozen", False):
             exe = os.path.abspath(sys.executable)
-            params = ""
+            params = f"--wait-pid {cur_pid}"
         else:
             exe = os.path.abspath(sys.executable)
             script = os.path.abspath(sys.argv[0])
-            params = f'"{script}"'
+            params = f'"{script}" --wait-pid {cur_pid}'
+        if not os.path.isfile(exe):
+            return False, f"找不到主程序路径：{exe}"
+
+        # 临时取消父窗置顶，防止 Windows UAC 弹窗被置顶悬浮窗遮挡导致超时或误取消
+        if parent_hwnd:
+            try:
+                user32.SetWindowPos(parent_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+            except Exception:
+                pass
+
         workdir = os.path.dirname(exe) or None
-        rc = int(shell32.ShellExecuteW(None, "runas", exe, params, workdir, SW_SHOW) or 0)
+        ctypes.set_last_error(0)
+        rc = int(shell32.ShellExecuteW(parent_hwnd or None, "runas", exe, params, workdir, SW_SHOW) or 0)
         if rc > 32:
-            return True, "已请求管理员权限重启，请在系统弹窗点「是」…"
-        return False, "管理员权限启动被取消或拒绝"
+            return True, "已请求管理员权限重启，旧窗口将自动退出并切换至提权模式…"
+        err_map = {
+            5: "管理员权限请求被拒绝或在 UAC 弹窗中点击了取消",
+            2: "找不到可执行文件（请确认未删除安装目录）",
+            3: "安装目录路径无效",
+            1223: "您取消了系统管理员权限弹窗",
+        }
+        last_err = int(ctypes.get_last_error() or 0)
+        reason = err_map.get(rc) or err_map.get(last_err) or f"系统未允许提权启动 (code={rc}/{last_err})，也可右键桌面快捷方式选择「以管理员身份运行」"
+        # 若取消 UAC，恢复父窗置顶
+        if parent_hwnd:
+            try:
+                user32.SetWindowPos(parent_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+            except Exception:
+                pass
+        return False, reason
     except Exception as exc:
         return False, f"提权重启失败：{str(exc)[:100]}"
 
