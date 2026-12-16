@@ -45,7 +45,7 @@ from cloud_sync import CloudSyncClient
 from hollow_grid import HollowGridOverlay
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from patch_manager import PatchManager, _merge_ini_text, is_poe2_running
-from price_patch_engine import PricePatchEngine
+from price_patch_engine import PATCH_PRESETS, PricePatchEngine
 from stash_ledger import FarmingLedger, StashValuationEngine
 from tablet_engine import BagValuationManager, appraise_bag_or_stash_item, appraise_tablet_or_waystone, get_tablet_crafting_guide
 from trade_client import SAMPLE_ITEMS, TradeClient
@@ -575,12 +575,13 @@ class OverlayBridgeAPI:
     def run_client_zh_patch(self, action: str = "status", game_dir: str = "") -> dict[str, Any]:
         return self._app.patches.run_client_zh_patch(action=action, game_dir=game_dir)
 
-    # ---------- v2.1.0 游戏内原生物价直显补丁（国际服 + 腾讯 WeGame 国服 Bundles2 / Content.ggpk） ----------
+    # ---------- v2.2.0 游戏内客户端全功能补丁套件（国际服 + 腾讯 WeGame 国服 Bundles2 / Content.ggpk） ----------
     def get_price_patch_status(self, game_dir: str = "") -> dict[str, Any]:
         running, procs = is_poe2_running()
         res = self._app.price_patch.get_status(game_dir=game_dir, poe2_running=running)
         res["poe2_procs"] = procs
         res["options"] = self._app.cfg.get("price_patch_options") or {}
+        res["presets"] = PATCH_PRESETS
         return res
 
     def apply_price_patch(self, opts: dict[str, Any] | None = None, game_dir: str = "") -> dict[str, Any]:

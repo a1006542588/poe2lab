@@ -1014,12 +1014,59 @@
     }
   }
 
-  /* ==================== v2.1.0 Native In-Game Price Patch (Bundles2 & Content.ggpk) ==================== */
+  /* ==================== v2.2.0 Native In-Game Full Functional Patch Suite ==================== */
+  const PRICE_PATCH_PRESETS = {
+    recommended: {
+      name: "全能推荐套装",
+      include_currency: true,
+      include_uniques: true,
+      include_tablets: true,
+      include_waystones: true,
+      include_map_hazards: true,
+      include_item_purposes: true,
+      include_craft_bases: true,
+      include_key_affixes: false,
+      min_exalted: 2,
+      style: "prefix",
+    },
+    endgame_mapper: {
+      name: "终局全开满配",
+      include_currency: true,
+      include_uniques: true,
+      include_tablets: true,
+      include_waystones: true,
+      include_map_hazards: true,
+      include_item_purposes: true,
+      include_craft_bases: true,
+      include_key_affixes: true,
+      min_exalted: 2,
+      style: "prefix",
+    },
+    clean_price: {
+      name: "纯净物价极简",
+      include_currency: true,
+      include_uniques: true,
+      include_tablets: true,
+      include_waystones: true,
+      include_map_hazards: false,
+      include_item_purposes: false,
+      include_craft_bases: false,
+      include_key_affixes: false,
+      min_exalted: 2,
+      style: "prefix",
+    },
+  };
+
   function _readPricePatchFormOpts() {
     return {
       include_currency: Boolean(document.getElementById("pp-inc-currency")?.checked),
       include_uniques: Boolean(document.getElementById("pp-inc-uniques")?.checked),
       include_tablets: Boolean(document.getElementById("pp-inc-tablets")?.checked),
+      include_waystones: Boolean(document.getElementById("pp-inc-waystones")?.checked),
+      include_map_hazards: Boolean(document.getElementById("pp-inc-hazards")?.checked),
+      include_item_purposes: Boolean(document.getElementById("pp-inc-purposes")?.checked),
+      include_craft_bases: Boolean(document.getElementById("pp-inc-craft-bases")?.checked),
+      include_key_affixes: Boolean(document.getElementById("pp-inc-key-affixes")?.checked),
       min_exalted: Number(document.getElementById("pp-min-ex")?.value || 2),
       style: String(document.getElementById("pp-style")?.value || "prefix"),
       target_lang: String(document.getElementById("pp-lang")?.value || "auto"),
@@ -1033,9 +1080,42 @@
     setChk("pp-inc-currency", opts.include_currency);
     setChk("pp-inc-uniques", opts.include_uniques);
     setChk("pp-inc-tablets", opts.include_tablets);
+    setChk("pp-inc-waystones", opts.include_waystones);
+    setChk("pp-inc-hazards", opts.include_map_hazards);
+    setChk("pp-inc-purposes", opts.include_item_purposes);
+    setChk("pp-inc-craft-bases", opts.include_craft_bases);
+    setChk("pp-inc-key-affixes", opts.include_key_affixes);
     setVal("pp-min-ex", opts.min_exalted);
     setVal("pp-style", opts.style);
     setVal("pp-lang", opts.target_lang);
+  }
+
+  function applyPricePatchPreset(presetKey) {
+    const preset = PRICE_PATCH_PRESETS[presetKey];
+    if (!preset) return;
+    _applyPricePatchFormOpts(preset);
+    toast(`已切换至「${preset.name}」勾选方案，点击下方按钮立即写入客户端！`);
+  }
+
+  function _pillClassForSample(s) {
+    if (s.includes("⚠")) return "pill-crimson";
+    if (s.includes("T0") || s.includes("D]") || s.includes("★极品") || s.includes("神圣石") || s.includes("神聖石")) return "pill-gold";
+    if (s.includes("洗最低阶") || s.includes("只消") || s.includes("涂油") || s.includes("★高收益")) return "pill-emerald";
+    return "pill-cyan";
+  }
+
+  function _formatPatchMetaLine(meta) {
+    if (!meta || !meta.updated_at) return "";
+    const mods = Array.isArray(meta.enabled_modules) && meta.enabled_modules.length ? `已启用：${meta.enabled_modules.join(" · ")}` : "";
+    const parts = [
+      `通货/物品 ${meta.base_items_patched || 0}`,
+      `引路石 ${meta.waystones_patched || 0}阶`,
+      `碑牌 ${meta.tablets_patched || 0}+词缀${meta.tablet_mods_patched || 0}`,
+      `高危/收益词 ${(meta.hazards_and_affixes_patched || 0) + (meta.waystone_yield_patched || 0)}`,
+      `暗金 ${meta.uniques_patched || 0}`,
+    ];
+    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)} · 1D=${esc(meta.d2e)}E · 写入 ${esc(meta.files_patched || 0)} 表（${esc(parts.join(" · "))}）</div>` +
+      (mods ? `<div class="dim" style="margin-top:2px;font-size:11.5px">${esc(mods)}</div>` : "");
   }
 
   function renderPricePatchUI(res) {
@@ -1048,7 +1128,7 @@
 
     if (pill) {
       if (res.state === "patched") {
-        pill.textContent = "已写入 1.0 物价补丁";
+        pill.textContent = "已启用 1.0 全功能补丁";
         pill.className = "pill pill-emerald";
       } else if (res.state === "original") {
         pill.textContent = "原版未打补丁";
@@ -1079,18 +1159,17 @@
       if (res.error) {
         log.innerHTML = `<div style="color:var(--crimson-bright);font-weight:600">⚠ ${esc(res.error)}</div>`;
       } else if (res.message) {
-        log.innerHTML = `<div style="color:var(--emerald);font-weight:600">✓ ${esc(res.message)}</div>` +
-          (meta.updated_at ? `<div class="dim" style="margin-top:4px">更新时间：${esc(meta.updated_at)} · 汇率 1D=${esc(meta.d2e)}E · 覆盖 ${esc(meta.files_patched || 0)} 个表（通货/碑牌 ${esc(meta.base_items_patched || 0)} 项 · 暗金 ${esc(meta.uniques_patched || 0)} 项 · 碑牌词缀 ${esc(meta.tablet_mods_patched || 0)} 处）</div>` : "");
+        log.innerHTML = `<div style="color:var(--emerald);font-weight:600">✓ ${esc(res.message)}</div>` + _formatPatchMetaLine(meta);
       } else if (res.ok) {
-        const bakTxt = res.has_backup ? "已存在 SHA-256 原始索引备份（支持一键还原）" : "首次写入时将自动备份原始 _.index.bin";
-        log.innerHTML = `<div><strong>客户端状态：</strong>${res.is_patched ? "<span style='color:var(--emerald)'>已启用流放实验室物价补丁</span>" : "原版客户端（尚未写入物价补丁）"}</div>` +
+        const bakTxt = res.has_backup ? "已存在 SHA-256 原始索引备份（支持一键 100% 无损还原）" : "首次写入时将自动备份原始 _.index.bin";
+        log.innerHTML = `<div><strong>客户端状态：</strong>${res.is_patched ? "<span style='color:var(--emerald)'>已启用流放实验室 1.0 全功能补丁</span>" : "原版客户端（尚未写入补丁）"}</div>` +
           `<div class="dim" style="margin-top:4px">${bakTxt} · 索引校验：<code>${esc((res.index_sha256 || "").slice(0, 16))}</code></div>` +
-          (meta.updated_at ? `<div class="dim" style="margin-top:4px">上次刷新：${esc(meta.updated_at)} · 通货/碑牌 ${esc(meta.base_items_patched || 0)} 项 · 暗金 ${esc(meta.uniques_patched || 0)} 项 · 碑牌词缀 ${esc(meta.tablet_mods_patched || 0)} 处</div>` : "");
+          _formatPatchMetaLine(meta);
       }
     }
 
     if (smpBox && Array.isArray(meta.samples) && meta.samples.length) {
-      smpBox.innerHTML = meta.samples.map((s) => `<span class="pill ${s.includes("T0") || s.includes("D]") ? "pill-gold" : "pill-cyan"}">${esc(s)}</span>`).join("");
+      smpBox.innerHTML = meta.samples.map((s) => `<span class="pill ${_pillClassForSample(s)}">${esc(s)}</span>`).join("");
     }
   }
 
@@ -1106,16 +1185,16 @@
   async function applyPricePatchNow() {
     const btn = document.getElementById("btn-pp-apply");
     const log = document.getElementById("pp-status-log");
-    if (btn) { btn.disabled = true; btn.textContent = "正在同步行情并写入补丁…"; }
-    if (log) log.textContent = "正在从当前客户端解包原表 → 写入 1.0 最新物价与碑牌词缀 → 执行 SHA-256 读回校验（约 5–10 秒）…";
+    if (btn) { btn.disabled = true; btn.textContent = "正在解包写入并校验…"; }
+    if (log) log.textContent = "正在解包当前客户端原表 → 写入 8 大功能补丁模块（物价/引路石/碑牌/高危警报/用途简称/毕业底材）→ 执行强制 SHA-256 读回校验（约 5–12 秒）…";
     try {
       const opts = _readPricePatchFormOpts();
       const gdir = document.getElementById("patch-game-dir")?.value || "";
       const res = await apiCall("apply_price_patch", opts, gdir);
       renderPricePatchUI(res);
-      toast(res?.ok ? (res.message || "1.0 原生物价补丁写入成功！") : (res?.error || "写入失败"));
+      toast(res?.ok ? (res.message || "1.0 客户端全功能补丁写入成功！") : (res?.error || "写入失败"));
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = "一键同步最新行情并写入补丁"; }
+      if (btn) { btn.disabled = false; btn.textContent = "一键同步行情并写入全功能补丁"; }
     }
   }
 
@@ -3099,6 +3178,7 @@
     checkPricePatchStatus,
     applyPricePatchNow,
     restorePricePatchNow,
+    applyPricePatchPreset,
     jumpToPricePatch,
     onBagUpdated: (snap) => renderBagMainSummary(snap),
     onOpenTabletGuide: (payload) => {

@@ -16,6 +16,7 @@ const CUSTOM_BUNDLE_REL_GGPK: &str = "poe2lab_price";
 const MURMUR_EMPTY_HASH: u64 = 0xF42A_94E6_9CFF_42FE;
 const FNV_EMPTY_HASH: u64 = 0x07E4_7507_B4A9_2E53;
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 struct BundleHeader {
     uncompressed_size: u32,
@@ -540,6 +541,7 @@ struct GgpkDirEntry {
     offset: u64,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 struct GgpkDir {
     offset: u64,
@@ -549,6 +551,7 @@ struct GgpkDir {
     entries: Vec<GgpkDirEntry>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 struct GgpkFile {
     offset: u64,
@@ -966,7 +969,11 @@ fn is_target_price_path(p: &str) -> bool {
         return true;
     }
     if low.starts_with("data/statdescriptions/") && low.ends_with(".csd") {
-        return low.contains("tablet")
+        return low == "data/statdescriptions/stat_descriptions.csd"
+            || low == "data/statdescriptions/tablet_stat_descriptions.csd"
+            || low == "data/statdescriptions/map_stat_descriptions.csd"
+            || low == "data/statdescriptions/endgame_map_stat_descriptions.csd"
+            || low.contains("tablet")
             || low.contains("tower")
             || low.contains("endgame")
             || low.contains("map_stat")

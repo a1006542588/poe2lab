@@ -284,7 +284,8 @@ def is_likely_poe1_path(path_str: str) -> bool:
     if any(k in low for k in ("path of exile 2", "pathofexile2", "poe2", "poe 2", "降临", "流放之路2", "流放之路 2")):
         return False
     # WeGame 1 代固定 Rail ID 为 511，或目录名为 Path of Exile / 流放之路 且不含 2/降临
-    if "(511)" in low or "\\path of exile\\" in low or "\\流放之路\\" in low or "\\流放之路(" in low:
+    low_t = low.rstrip("\\") + "\\"
+    if "(511)" in low_t or "\\path of exile\\" in low_t or "\\流放之路\\" in low_t or "\\流放之路(" in low_t:
         return True
     return False
 

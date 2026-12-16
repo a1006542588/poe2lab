@@ -42,7 +42,7 @@
           <div class="rail-group-label">游戏工坊</div>
           <button type="button" class="nav-tab" id="tab-patches" role="tab" aria-selected="false" aria-controls="panel-patches" tabindex="-1" data-tab="patches" title="物价补丁 · 过滤 · 汉化">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-            <span class="nav-tab-label">物价补丁 · 过滤</span>
+            <span class="nav-tab-label">功能补丁 · 过滤</span>
           </button>
           <button type="button" class="nav-tab" id="tab-macros" role="tab" aria-selected="false" aria-controls="panel-macros" tabindex="-1" data-tab="macros" title="快捷指令与正则">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -509,7 +509,7 @@
                 <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('backups')">备份目录</button>
               </div>
               <div class="sub-seg" role="tablist" style="margin-bottom:0">
-                <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="price_patch" aria-selected="true" onclick="PoE2OverlayUI.switchSubTab('patches','price_patch')">游戏内物价补丁</button>
+                <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="price_patch" aria-selected="true" onclick="PoE2OverlayUI.switchSubTab('patches','price_patch')">客户端全功能补丁</button>
                 <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="filter" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','filter')">1.0 掉落过滤</button>
                 <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="i18n" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','i18n')">国际服汉化与油猴</button>
                 <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="ini" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','ini')">团战稳帧 Config.ini</button>
@@ -538,102 +538,138 @@
               </div>
             </details>
 
-            <!-- Sub 0: Native In-Game Price Patch (Bundles2 + Content.ggpk, Global & Tencent CN WeGame) -->
+            <!-- Sub 0: Native In-Game Full Functional Patch Suite (Bundles2 + Content.ggpk, Global & Tencent CN WeGame) -->
             <div class="sub-pane active" data-sub-pane="patches:price_patch">
               <div class="grid-2">
                 <div class="card stack">
                   <div class="card-title">
-                    <span>1.0 游戏内原生物价直显补丁（国服 WeGame + 国际服全兼容）</span>
+                    <span>PoE2 1.0 客户端全功能原生补丁（国服 WeGame + 国际服全兼容）</span>
                     <span class="pill pill-gold" id="pp-state-pill">待检测</span>
                   </div>
-                  <div class="muted" style="font-size:12.5px;line-height:1.65">
-                    直接把 1.0 实时行情写入游戏原生数据表（<code>BaseItemTypes.datc64</code> / <code>Words.datc64</code> / <code>tablet_stat_descriptions.csd</code>）：<strong>背包、仓库、地面掉落、驱灵仪式、商人窗口</strong>全界面原生显示价格与碑牌词缀档位！免手动校准、免 POESESSID，自动备份原始索引支持一键 100% 无损还原。
+                  <div class="muted" style="font-size:12px;line-height:1.6">
+                    直接写入游戏原生数据表（<code>BaseItemTypes</code> / <code>Words</code> / <code>tablet_stat</code> / <code>map_stat</code> / <code>stat_descriptions</code>）：<strong>背包、仓库、地面掉落、驱灵仪式、商人</strong>全界面原生显示物价、16 阶引路石、碑牌词缀 T 级区间价、灭团高危警报与预兆/核心用途简称！自动 SHA-256 备份，支持一键 100% 无损还原。
                   </div>
 
-                  <div class="stack" style="gap:7px;padding:10px 12px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle)">
-                    <label class="row" style="gap:8px;cursor:pointer;font-size:12.5px">
-                      <input type="checkbox" id="pp-inc-currency" checked style="width:15px;height:15px;accent-color:#D8A85A" />
-                      <span><strong>通货 / 预兆 / 符文 / 灵魂核心 / 精华 / 碎片显价</strong>（神圣石同步标出今日实时 D:E 汇率，如 <code>[180E] 神圣石</code>）</span>
-                    </label>
-                    <label class="row" style="gap:8px;cursor:pointer;font-size:12.5px">
-                      <input type="checkbox" id="pp-inc-uniques" checked style="width:15px;height:15px;accent-color:#D8A85A" />
-                      <span><strong>传奇暗金装备显价</strong>（如 <code>[4D] 猎首</code>、<code>[80D] 星芒</code>，扫一眼仓库/仪式立辨大货）</span>
-                    </label>
-                    <label class="row" style="gap:8px;cursor:pointer;font-size:12.5px">
-                      <input type="checkbox" id="pp-inc-tablets" checked style="width:15px;height:15px;accent-color:#D8A85A" />
-                      <span><strong>先驱碑牌（8 大石板）底材 + T0/T1 核心高价词缀显价</strong>（词缀旁直接标 <code>[T0神词·40C~2.6D]</code>）</span>
-                    </label>
+                  <!-- 3 One-Click Presets -->
+                  <div class="row" style="gap:6px;flex-wrap:wrap">
+                    <span class="dim" style="font-size:11.5px;margin-right:2px">一键套装预设：</span>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.applyPricePatchPreset('recommended')">全能推荐套装</button>
+                    <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.applyPricePatchPreset('endgame_mapper')">终局全开满配</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.applyPricePatchPreset('clean_price')">纯净物价极简</button>
                   </div>
 
-                  <div class="grid-equal" style="gap:10px">
+                  <!-- 8 Independently Toggleable Modules (2 Clean Groups) -->
+                  <div class="grid-equal" style="gap:8px">
+                    <div class="stack" style="gap:6px;padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle)">
+                      <div style="font-size:11.5px;font-weight:700;color:var(--gold-bright);margin-bottom:1px">一、实时物价 · 碑牌 · 引路石</div>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:12px" title="530+ 通货/预兆/精华/核心/碎片/巅峰钥匙实时标价，神圣石恒显当日 D:E 汇率">
+                        <input type="checkbox" id="pp-inc-currency" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>通货 / 巅峰钥匙显价</strong> <span class="dim">([180E] 神圣石)</span></span>
+                      </label>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:12px" title="全 1.0 传奇暗金装备名称原生显价">
+                        <input type="checkbox" id="pp-inc-uniques" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>传奇暗金装备显价</strong> <span class="dim">([4D] 猎首)</span></span>
+                      </label>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:12px" title="8 大先驱碑牌（石板）底材精确显价 + 40+ 核心词缀 T0/T1/T2 实时区间价">
+                        <input type="checkbox" id="pp-inc-tablets" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>先驱碑牌底材 + 词缀价</strong> <span class="dim">([T0神词·40C~2.6D])</span></span>
+                      </label>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:12px" title="1~16 阶引路石全部精确标阶 + T14~T16 实时底价 + 高收益词缀高亮">
+                        <input type="checkbox" id="pp-inc-waystones" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>引路石 16 阶 + 收益高亮</strong> <span class="dim">([T15·4E] / ★高收益)</span></span>
+                      </label>
+                    </div>
+
+                    <div class="stack" style="gap:6px;padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle)">
+                      <div style="font-size:11.5px;font-weight:700;color:var(--cyan-bright);margin-bottom:1px">二、异界避坑 · 百科速查 · 捡装增强</div>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:12px" title="28 项异界引路石灭团词缀原生警报：禁回复/降抗上限/物反元反/怪暴击/诅咒/防具总降/燃烧感电地面等">
+                        <input type="checkbox" id="pp-inc-hazards" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>异界高危灭团词警报</strong> <span class="dim">([⚠高危·禁回复/降抗])</span></span>
+                      </label>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:12px" title="全 38 种预兆 + 16 灵魂核心 + 常规符文 + 13 涂油情感 + 完美/腐化精髓一句话功能简称直显">
+                        <input type="checkbox" id="pp-inc-purposes" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>预兆/核心/涂油功能简称</strong> <span class="dim">([3D·洗最低阶])</span></span>
+                      </label>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:12px" title="1.0 终局 38 种热门毕业做装白蓝胚底材高亮标示（双弦弓/双子弩/纯盾衣/裂痕戒/恒星项链/时迭珠宝等）">
+                        <input type="checkbox" id="pp-inc-craft-bases" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>毕业做装底材防漏标示</strong> <span class="dim">([毕业弓底/裂痕戒底])</span></span>
+                      </label>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:12px" title="可选：在鉴定稀有装备时给 +全技能/法术/投射/近战/召唤等级、精魂、移速、稀有度标上 ★极品/★核心">
+                        <input type="checkbox" id="pp-inc-key-affixes" style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>装备极品词缀标星</strong> <span class="dim">(+技能/精魂/移速 ★核心)</span></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="grid-equal" style="gap:8px">
                     <div>
-                      <label class="field-label" for="pp-min-ex">最低显价阈值（低于此价保持原名清爽）</label>
+                      <label class="field-label" for="pp-min-ex">最低显价阈值</label>
                       <select id="pp-min-ex">
                         <option value="1">≥ 1E（几乎全标）</option>
-                        <option value="2" selected>≥ 2E（推荐 · 滤掉低价杂物）</option>
+                        <option value="2" selected>≥ 2E（推荐 · 清爽不刷屏）</option>
                         <option value="5">≥ 5E（只标中高价值）</option>
                         <option value="10">≥ 10E（只标大货）</option>
                       </select>
                     </div>
                     <div>
-                      <label class="field-label" for="pp-style">游戏内价签显示样式</label>
+                      <label class="field-label" for="pp-style">游戏内标签位置</label>
                       <select id="pp-style">
                         <option value="prefix" selected>前置：[180E] 神圣石（推荐）</option>
                         <option value="suffix">后置：神圣石 [180E]</option>
                       </select>
                     </div>
-                  </div>
-
-                  <div class="grid-equal" style="gap:10px">
                     <div>
                       <label class="field-label" for="pp-lang">目标客户端语言表</label>
                       <select id="pp-lang">
-                        <option value="auto" selected>自动识别（国服简中 / 国际服繁中+英文）</option>
-                        <option value="simplified chinese">仅简体中文（腾讯 WeGame 国服）</option>
-                        <option value="traditional chinese">仅繁体中文（国际服汉化/繁中）</option>
+                        <option value="auto" selected>自动（国服简中/国际服双语）</option>
+                        <option value="simplified chinese">仅简体中文（腾讯 WeGame）</option>
+                        <option value="traditional chinese">仅繁体中文（国际服繁中）</option>
                         <option value="english">仅英文（国际服英文）</option>
                         <option value="all">全部可用语言表</option>
                       </select>
                     </div>
-                    <div style="display:flex;align-items:flex-end">
-                      <div class="dim" style="font-size:11.5px;line-height:1.45" id="pp-client-info">
-                        支持 Steam/Epic/WeGame (Bundles2) 与官网独立端 (Content.ggpk)，每次刷新物价永远基于原版表纯净覆写。
-                      </div>
-                    </div>
                   </div>
 
                   <div class="row" style="gap:8px;flex-wrap:wrap">
-                    <button type="button" class="btn btn-primary" id="btn-pp-apply" onclick="PoE2OverlayUI.applyPricePatchNow()">一键同步最新行情并写入补丁</button>
-                    <button type="button" class="btn btn-cyan" id="btn-pp-check" onclick="PoE2OverlayUI.checkPricePatchStatus()">只读体检状态</button>
+                    <button type="button" class="btn btn-primary" id="btn-pp-apply" onclick="PoE2OverlayUI.applyPricePatchNow()">一键同步行情并写入全功能补丁</button>
+                    <button type="button" class="btn btn-cyan" id="btn-pp-check" onclick="PoE2OverlayUI.checkPricePatchStatus()">只读体检</button>
                     <button type="button" class="btn btn-danger" id="btn-pp-restore" onclick="PoE2OverlayUI.restorePricePatchNow()">一键 100% 无损还原</button>
                   </div>
 
-                  <div style="padding:8px 10px;border-radius:7px;background:rgba(214,69,80,0.08);border:1px solid rgba(214,69,80,0.28);font-size:11.5px;color:#F5C2C6;line-height:1.55">
-                    <strong>安全与使用提示：</strong>请务必在<strong>完全退出游戏和启动器</strong>后执行写入或还原；修改客户端资源文件与汉化补丁同属第三方补丁（理论存在官方 ToS 风险），本工具会在写入前自动 SHA-256 备份原始索引并在写入后强制读回校验，游戏官方版本更新后重新点一次「写入补丁」即可无缝适配。
+                  <div style="padding:7px 10px;border-radius:7px;background:rgba(214,69,80,0.08);border:1px solid rgba(214,69,80,0.28);font-size:11.5px;color:#F5C2C6;line-height:1.5">
+                    <strong>安全须知：</strong>请务必<strong>完全退出游戏与启动器</strong>后写入或还原；本引擎 100% 自研纯净无闭源 DLL，写入前自动 SHA-256 备份原始索引、写入后逐文件读回校验，官方版本更新后重新点一次「写入补丁」即可无缝适配。
                   </div>
                 </div>
 
                 <div class="card stack">
                   <div class="card-title">
-                    <span>补丁实时体检 &amp; 游戏内效果预览</span>
+                    <span>客户端体检状态 &amp; 游戏内实机效果预览</span>
                     <span class="pill pill-cyan" id="pp-verify-pill">SHA-256 读回校验</span>
                   </div>
-                  <div id="pp-status-log" class="muted" style="font-size:12.5px;line-height:1.65">
-                    点击左侧「只读体检状态」自动扫描游戏目录、检测客户端类型与可写入的数据表，或直接点「一键同步最新行情并写入补丁」。
+                  <div class="dim" style="font-size:11.5px;line-height:1.45" id="pp-client-info">
+                    支持 Steam / Epic / WeGame 国服 (Bundles2) 与官网独立端 (Content.ggpk)，永远基于原版表纯净覆写绝无双重标签。
                   </div>
-                  <div class="card-title" style="margin-top:4px"><span>实际写入样本预览（进入游戏后所见即所得）</span></div>
+                  <div id="pp-status-log" class="muted" style="font-size:12.5px;line-height:1.65">
+                    点击左侧「只读体检」扫描游戏目录与可写入数据表，或直接选一套预设点击「一键同步行情并写入全功能补丁」。
+                  </div>
+                  <div class="card-title" style="margin-top:2px"><span>游戏内所见即所得样本预览</span></div>
                   <div id="pp-samples-box" class="row" style="gap:6px;flex-wrap:wrap">
                     <span class="pill pill-gold">[180E] 神圣石</span>
                     <span class="pill pill-gold">[4D] 猎首</span>
-                    <span class="pill pill-cyan">[10E] 裂隙石板</span>
-                    <span class="pill">物品数量提高 {0}% [T0神词·40C~2.6D]</span>
-                    <span class="pill">地图中的预兆出现几率提高 {0}% [T0神词·53C~3D]</span>
+                    <span class="pill pill-cyan">[T15·4E] 引路石（15 阶）</span>
+                    <span class="pill pill-cyan">[碑牌·8E] 裂隙石板</span>
+                    <span class="pill pill-gold">物品数量提高 {0}% [T0神词·40C~2.6D]</span>
+                    <span class="pill pill-crimson">玩家无生命或魔力回复 [⚠高危·禁回复]</span>
+                    <span class="pill pill-crimson">玩家最大抗性 {0}% [⚠高危·降抗上限]</span>
+                    <span class="pill pill-emerald">[3D·洗最低阶] 消减预兆</span>
+                    <span class="pill">[全元素抗] 塔普塔特灵魂核心</span>
+                    <span class="pill">[毕业弓底] 双弦弓</span>
                   </div>
-                  <div style="margin-top:auto;padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle);font-size:12px;color:var(--text-muted);line-height:1.6">
-                    <strong style="color:var(--gold-bright)">如何配合日常刷图发挥最大威力：</strong><br />
-                    1. 每天开玩前点一次「一键同步最新行情并写入补丁」，约 5 秒完成最新物价更新；<br />
-                    2. 进游戏后<strong>背包 / 仓库 / 地面 / 驱灵仪式 / 碑牌词缀</strong>直接原生显价，无需开浮窗挡视线；<br />
-                    3. 遇到高阶稀有装备（看多词缀组合）随时按 <kbd>Ctrl+D</kbd> 呼出实时市集多档查价 + AI 做装分析！
+                  <div style="margin-top:auto;padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle);font-size:11.8px;color:var(--text-muted);line-height:1.6">
+                    <strong style="color:var(--gold-bright)">三大名词不混淆 &amp; 最佳实践：</strong><br />
+                    • <strong>引路石（Waystone / 换界石）</strong>= 进图门票（1~16 阶），打完补丁直接显 <code>[T15·4E]</code> + 高危词 <code>[⚠高危·...]</code> + <code>[★高收益]</code>；<br />
+                    • <strong>先驱碑牌（石板）</strong>= 塞进瞭望塔的机制板（8 种），直接显底材价 + 40 条词缀 <code>[T0神词/T1核心·区间价]</code>；<br />
+                    • <strong>配合方式</strong>：每天开刷前点一次 5 秒更新行情；遇到多词缀黄装随时按 <kbd>Ctrl+D</kbd> 实时市集查价 + AI 问做装！
                   </div>
                 </div>
               </div>
