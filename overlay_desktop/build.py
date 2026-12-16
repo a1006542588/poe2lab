@@ -37,6 +37,7 @@ WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 HOTFIX_PY_FILES = [
     "patch_manager.py",
     "price_patch_engine.py",
+    "icon_patcher.py",
     "trade_client.py",
     "tablet_engine.py",
     "hollow_grid.py",
@@ -62,12 +63,13 @@ HOTFIX_UI_FILES = [
     "ui/snip.html",
     "ui/drop_overlay.html",
     "ui/bag_overlay.html",
+    "ui/icon_preview_sheet.png",
 ]
 
 RELEASE_CHANGELOG = [
-    "【v2.2.0 完整客户端 8 大全功能补丁工坊】升级自研 Rust 解包与写回引擎（支持国服 WeGame / 国际服 Steam·Epic 与独立端 GGPK）：新增全 16 阶引路石精准标阶与底价 + 高收益词缀高亮、8 大先驱碑牌精确 ID 显价 + 40+ 核心词缀 T0/T1/T2 实时区间价、28 项异界灭团高危词缀原生警报（禁回复/降抗上限/物反元反/怪暴击/诅咒/防具总降/燃烧感电地面）、全 38 种预兆 + 16 灵魂核心 + 常规符文 + 13 涂油情感 + 完美/腐化精髓一句话功能简称、38 种终局毕业做装底材防漏标示、可选装备极品词缀标星，内置 3 套一键预设与 100% SHA-256 无损还原！",
-    "【v2.1.0 游戏内原生物价直显补丁】全新自研轻量 Rust 引擎 (poe2lab_bundle_tool.exe，零闭源 DLL)，实时通货（神圣石恒显今日 D:E 汇率）、传奇暗金原生写入游戏表。",
-    "【v2.0.2 游戏内真镂空穿透浮层】Win32 逐像素透明 + 硬件点击穿透网格（12×5 背包 / 12×12 仓 / 24×24 大仓），修复扫包连扫与国服误读 1 代旧角色。",
+    "【v2.3.0 终极视觉 & 真彩色客户端全功能补丁】1) Nano Banana 原创暗金重绘 8 大先驱碑牌专属徽记与全 16 阶引路石高对比阶位图标（同步重写 .dds 与伴生 .dds.header 杜绝四倍仓残影，支持切换原图角标风）；2) 全面启用 PoE2 1.0 原生真彩色词缀体系：引路石全 54 组词缀（含 19 条亵渎）4 色危险/安全标注（☠致命鲜红 / ⚠注意醒目橙 / ★高收益翠绿 / ✦安全嫩绿）；3) 装备词缀 T 级无需按 Alt 原生真彩色分段（耀金 T1 → 亮紫 T2 → 亮青 T3）+ Alt 面板前缀粉红/后缀天蓝/等阶耀金；4) 86 条 1.0 活跃碑牌词缀 T0/T1/T2 彩色分段价；5) 新增先祖探险 5 系免疫/20%斩杀鲜红警报、保险箱红绿提示、小地图高价值目标无损放大；6) 支持「炫彩+短签」与「纯变色 100% 兼容第三方查价」双模式，SHA-256 逐字节备份与一键无损还原！",
+    "【v2.2.0】全 16 阶引路石名牌、8 大碑牌底材、预兆/灵魂核心/符文/涂油/精髓一句话简称与 50 种终局毕业底材防漏标示。",
+    "【v2.0.2】Win32 真镂空点击穿透背包/仓库浮层与 PoE1 隔离加固。",
 ]
 
 
@@ -213,6 +215,7 @@ def main() -> int:
         "--hidden-import", "tablet_engine",
         "--hidden-import", "hollow_grid",
         "--hidden-import", "price_patch_engine",
+        "--hidden-import", "icon_patcher",
         str(ROOT / "overlay_app.py"),
     ]
     print(f"Running PyInstaller --onedir (v{APP_VERSION})...")

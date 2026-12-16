@@ -962,10 +962,15 @@ fn atomic_write_file(target: &Path, data: &[u8]) -> Result<(), String> {
 
 fn is_target_price_path(p: &str) -> bool {
     let low = p.to_ascii_lowercase();
-    if low.ends_with("/baseitemtypes.datc64") || low == "data/balance/baseitemtypes.datc64" {
-        return true;
-    }
-    if low.ends_with("/words.datc64") || low == "data/balance/words.datc64" {
+    if low.ends_with("/baseitemtypes.datc64")
+        || low == "data/balance/baseitemtypes.datc64"
+        || low.ends_with("/words.datc64")
+        || low == "data/balance/words.datc64"
+        || low.ends_with("/clientstrings.datc64")
+        || low == "data/balance/clientstrings.datc64"
+        || low.ends_with("/minimapicons.datc64")
+        || low == "data/balance/minimapicons.datc64"
+    {
         return true;
     }
     if low.starts_with("data/statdescriptions/") && low.ends_with(".csd") {
@@ -973,11 +978,21 @@ fn is_target_price_path(p: &str) -> bool {
             || low == "data/statdescriptions/tablet_stat_descriptions.csd"
             || low == "data/statdescriptions/map_stat_descriptions.csd"
             || low == "data/statdescriptions/endgame_map_stat_descriptions.csd"
+            || low == "data/statdescriptions/expedition_relic_stat_descriptions.csd"
+            || low == "data/statdescriptions/chest_stat_descriptions.csd"
+            || low == "data/statdescriptions/sanctum_stat_descriptions.csd"
+            || low == "data/statdescriptions/ultimatum_stat_descriptions.csd"
             || low.contains("tablet")
             || low.contains("tower")
             || low.contains("endgame")
             || low.contains("map_stat")
             || low.contains("atlas");
+    }
+    if (low.starts_with("art/2ditems/maps/endgamemaps/endgamemap")
+        || low.starts_with("art/2ditems/currency/precursortablets/precursortablet"))
+        && (low.ends_with(".dds") || low.ends_with(".dds.header"))
+    {
+        return true;
     }
     false
 }

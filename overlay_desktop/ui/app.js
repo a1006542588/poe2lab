@@ -1014,44 +1014,59 @@
     }
   }
 
-  /* ==================== v2.2.0 Native In-Game Full Functional Patch Suite ==================== */
+  /* ==================== v2.3.0 Native In-Game Full Functional Patch Suite ==================== */
   const PRICE_PATCH_PRESETS = {
     recommended: {
-      name: "全能推荐套装",
+      name: "终极推荐全开",
+      include_icon_overhaul: true,
+      icon_style: "banana_art",
       include_currency: true,
       include_uniques: true,
-      include_tablets: true,
       include_waystones: true,
       include_map_hazards: true,
+      include_tablets: true,
+      include_affix_tiers: true,
+      include_expedition_trials: true,
+      include_minimap_boost: true,
       include_item_purposes: true,
       include_craft_bases: true,
-      include_key_affixes: false,
+      csd_mode: "color_and_tag",
       min_exalted: 2,
       style: "prefix",
     },
-    endgame_mapper: {
-      name: "终局全开满配",
+    pure_color_visual: {
+      name: "纯变色极净兼容",
+      include_icon_overhaul: true,
+      icon_style: "banana_art",
       include_currency: true,
       include_uniques: true,
-      include_tablets: true,
       include_waystones: true,
       include_map_hazards: true,
-      include_item_purposes: true,
-      include_craft_bases: true,
-      include_key_affixes: true,
+      include_tablets: true,
+      include_affix_tiers: true,
+      include_expedition_trials: true,
+      include_minimap_boost: true,
+      include_item_purposes: false,
+      include_craft_bases: false,
+      csd_mode: "color_only",
       min_exalted: 2,
       style: "prefix",
     },
     clean_price: {
-      name: "纯净物价极简",
+      name: "极简物价 + 图标",
+      include_icon_overhaul: true,
+      icon_style: "banana_art",
       include_currency: true,
       include_uniques: true,
-      include_tablets: true,
       include_waystones: true,
-      include_map_hazards: false,
+      include_map_hazards: true,
+      include_tablets: true,
+      include_affix_tiers: false,
+      include_expedition_trials: false,
+      include_minimap_boost: false,
       include_item_purposes: false,
       include_craft_bases: false,
-      include_key_affixes: false,
+      csd_mode: "color_and_tag",
       min_exalted: 2,
       style: "prefix",
     },
@@ -1059,14 +1074,19 @@
 
   function _readPricePatchFormOpts() {
     return {
+      include_icon_overhaul: Boolean(document.getElementById("pp-inc-icons")?.checked),
+      icon_style: String(document.getElementById("pp-icon-style")?.value || "banana_art"),
       include_currency: Boolean(document.getElementById("pp-inc-currency")?.checked),
       include_uniques: Boolean(document.getElementById("pp-inc-uniques")?.checked),
-      include_tablets: Boolean(document.getElementById("pp-inc-tablets")?.checked),
       include_waystones: Boolean(document.getElementById("pp-inc-waystones")?.checked),
       include_map_hazards: Boolean(document.getElementById("pp-inc-hazards")?.checked),
+      include_tablets: Boolean(document.getElementById("pp-inc-tablets")?.checked),
+      include_affix_tiers: Boolean(document.getElementById("pp-inc-affix-tiers")?.checked),
+      include_expedition_trials: Boolean(document.getElementById("pp-inc-expedition")?.checked),
+      include_minimap_boost: Boolean(document.getElementById("pp-inc-minimap")?.checked),
       include_item_purposes: Boolean(document.getElementById("pp-inc-purposes")?.checked),
       include_craft_bases: Boolean(document.getElementById("pp-inc-craft-bases")?.checked),
-      include_key_affixes: Boolean(document.getElementById("pp-inc-key-affixes")?.checked),
+      csd_mode: String(document.getElementById("pp-csd-mode")?.value || "color_and_tag"),
       min_exalted: Number(document.getElementById("pp-min-ex")?.value || 2),
       style: String(document.getElementById("pp-style")?.value || "prefix"),
       target_lang: String(document.getElementById("pp-lang")?.value || "auto"),
@@ -1077,14 +1097,19 @@
     if (!opts || typeof opts !== "object") return;
     const setChk = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.checked = Boolean(v); };
     const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = String(v); };
+    setChk("pp-inc-icons", opts.include_icon_overhaul);
+    setVal("pp-icon-style", opts.icon_style);
     setChk("pp-inc-currency", opts.include_currency);
     setChk("pp-inc-uniques", opts.include_uniques);
-    setChk("pp-inc-tablets", opts.include_tablets);
     setChk("pp-inc-waystones", opts.include_waystones);
     setChk("pp-inc-hazards", opts.include_map_hazards);
+    setChk("pp-inc-tablets", opts.include_tablets);
+    setChk("pp-inc-affix-tiers", opts.include_affix_tiers);
+    setChk("pp-inc-expedition", opts.include_expedition_trials);
+    setChk("pp-inc-minimap", opts.include_minimap_boost);
     setChk("pp-inc-purposes", opts.include_item_purposes);
     setChk("pp-inc-craft-bases", opts.include_craft_bases);
-    setChk("pp-inc-key-affixes", opts.include_key_affixes);
+    setVal("pp-csd-mode", opts.csd_mode);
     setVal("pp-min-ex", opts.min_exalted);
     setVal("pp-style", opts.style);
     setVal("pp-lang", opts.target_lang);
@@ -1094,13 +1119,13 @@
     const preset = PRICE_PATCH_PRESETS[presetKey];
     if (!preset) return;
     _applyPricePatchFormOpts(preset);
-    toast(`已切换至「${preset.name}」勾选方案，点击下方按钮立即写入客户端！`);
+    toast(`已切换至「${preset.name}」，点击下方按钮立即写入客户端！`);
   }
 
   function _pillClassForSample(s) {
-    if (s.includes("⚠")) return "pill-crimson";
-    if (s.includes("T0") || s.includes("D]") || s.includes("★极品") || s.includes("神圣石") || s.includes("神聖石")) return "pill-gold";
-    if (s.includes("洗最低阶") || s.includes("只消") || s.includes("涂油") || s.includes("★高收益")) return "pill-emerald";
+    if (s.includes("☠") || s.includes("⚠")) return "pill-crimson";
+    if (s.includes("T0") || s.includes("T1") || s.includes("顶") || s.includes("D]") || s.includes("神圣石") || s.includes("神聖石")) return "pill-gold";
+    if (s.includes("★") || s.includes("✦") || s.includes("洗最低阶") || s.includes("涂油")) return "pill-emerald";
     return "pill-cyan";
   }
 
@@ -1108,14 +1133,15 @@
     if (!meta || !meta.updated_at) return "";
     const mods = Array.isArray(meta.enabled_modules) && meta.enabled_modules.length ? `已启用：${meta.enabled_modules.join(" · ")}` : "";
     const parts = [
+      `重绘图标 ${meta.icons_patched || 0}张`,
       `通货/物品 ${meta.base_items_patched || 0}`,
-      `引路石 ${meta.waystones_patched || 0}阶`,
-      `碑牌 ${meta.tablets_patched || 0}+词缀${meta.tablet_mods_patched || 0}`,
-      `高危/收益词 ${(meta.hazards_and_affixes_patched || 0) + (meta.waystone_yield_patched || 0)}`,
-      `暗金 ${meta.uniques_patched || 0}`,
+      `词缀真彩 ${(meta.hazards_and_affixes_patched || 0) + (meta.waystone_yield_patched || 0)}`,
+      `碑牌 ${meta.tablet_mods_patched || 0}`,
+      `探险/箱 ${meta.expedition_chest_patched || 0}`,
+      `小地图 ${meta.minimap_icons_patched || 0}`,
     ];
-    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)} · 1D=${esc(meta.d2e)}E · 写入 ${esc(meta.files_patched || 0)} 表（${esc(parts.join(" · "))}）</div>` +
-      (mods ? `<div class="dim" style="margin-top:2px;font-size:11.5px">${esc(mods)}</div>` : "");
+    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)} · 1D=${esc(meta.d2e)}E · 写入 ${esc(meta.files_patched || 0)} 文件（${esc(parts.join(" · "))}）</div>` +
+      (mods ? `<div class="dim" style="margin-top:2px;font-size:11px">${esc(mods)}</div>` : "");
   }
 
   function renderPricePatchUI(res) {
@@ -1128,7 +1154,7 @@
 
     if (pill) {
       if (res.state === "patched") {
-        pill.textContent = "已启用 1.0 全功能补丁";
+        pill.textContent = "已启用 1.0 终极补丁";
         pill.className = "pill pill-emerald";
       } else if (res.state === "original") {
         pill.textContent = "原版未打补丁";
@@ -1162,7 +1188,7 @@
         log.innerHTML = `<div style="color:var(--emerald);font-weight:600">✓ ${esc(res.message)}</div>` + _formatPatchMetaLine(meta);
       } else if (res.ok) {
         const bakTxt = res.has_backup ? "已存在 SHA-256 原始索引备份（支持一键 100% 无损还原）" : "首次写入时将自动备份原始 _.index.bin";
-        log.innerHTML = `<div><strong>客户端状态：</strong>${res.is_patched ? "<span style='color:var(--emerald)'>已启用流放实验室 1.0 全功能补丁</span>" : "原版客户端（尚未写入补丁）"}</div>` +
+        log.innerHTML = `<div><strong>客户端状态：</strong>${res.is_patched ? "<span style='color:var(--emerald)'>已启用流放实验室 1.0 终极全功能补丁</span>" : "原版客户端（尚未写入补丁）"}</div>` +
           `<div class="dim" style="margin-top:4px">${bakTxt} · 索引校验：<code>${esc((res.index_sha256 || "").slice(0, 16))}</code></div>` +
           _formatPatchMetaLine(meta);
       }
@@ -1185,16 +1211,16 @@
   async function applyPricePatchNow() {
     const btn = document.getElementById("btn-pp-apply");
     const log = document.getElementById("pp-status-log");
-    if (btn) { btn.disabled = true; btn.textContent = "正在解包写入并校验…"; }
-    if (log) log.textContent = "正在解包当前客户端原表 → 写入 8 大功能补丁模块（物价/引路石/碑牌/高危警报/用途简称/毕业底材）→ 执行强制 SHA-256 读回校验（约 5–12 秒）…";
+    if (btn) { btn.disabled = true; btn.textContent = "正在重绘图标并写入校验…"; }
+    if (log) log.textContent = "正在解包当前客户端原表与图标 → 重绘 24 张引路石/碑牌 DDS 图标 → 写入真彩色词缀与小地图放大 → 执行强制 SHA-256 读回校验（约 8–18 秒）…";
     try {
       const opts = _readPricePatchFormOpts();
       const gdir = document.getElementById("patch-game-dir")?.value || "";
       const res = await apiCall("apply_price_patch", opts, gdir);
       renderPricePatchUI(res);
-      toast(res?.ok ? (res.message || "1.0 客户端全功能补丁写入成功！") : (res?.error || "写入失败"));
+      toast(res?.ok ? (res.message || "PoE2 1.0 终极全功能补丁写入成功！") : (res?.error || "写入失败"));
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = "一键同步行情并写入全功能补丁"; }
+      if (btn) { btn.disabled = false; btn.textContent = "一键同步行情并写入终极补丁"; }
     }
   }
 

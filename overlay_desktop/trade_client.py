@@ -731,9 +731,19 @@ def _extract_clean_base_type(name: str, rarity_zh: str) -> tuple[str, bool]:
         return s_clean, False
 
 
+def _strip_poe2lab_patch_tags(text: str) -> str:
+    """兼容流放实验室客户端原生补丁（剥离物品名前后价签及词缀末尾 `[☠/⚠/★/✦/T0-T3/顶/高/优]` 标注，确保查价 100% 精准）。"""
+    out_lines: list[str] = []
+    for ln in (text or "").replace("\r\n", "\n").split("\n"):
+        s = re.sub(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心)[^\[\]|]{1,30}\]$", "", ln)
+        s = re.sub(r"^\[(?:T\d{1,2}(?:·[^\[\]|]{1,12})?|碑牌·[^\[\]|]{1,12}|\d+(?:\.\d+)?[DCE](?:·[^\[\]|]{1,16})?|毕业[^\[\]|]{1,10}|热门[^\[\]|]{1,10}|裂痕[^\[\]|]{1,10}|混抗[^\[\]|]{1,10}|三相[^\[\]|]{1,10}|打宝[^\[\]|]{1,10}|时迭[^\[\]|]{1,10}|涂油[^\[\]|]{1,12}|完美·[^\[\]|]{1,10}|腐化·[^\[\]|]{1,10}|只消[^\[\]|]{1,10}|只加[^\[\]|]{1,10}|只剥[^\[\]|]{1,10}|洗最低阶)\]\s*", "", s)
+        out_lines.append(s)
+    return "\n".join(out_lines).strip()
+
+
 def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     """解析国际服(EN)与腾讯国服(CN) PoE2 游戏内 Ctrl+C 装备文本。"""
-    text = (raw_text or "").replace("\r\n", "\n").strip()
+    text = _strip_poe2lab_patch_tags(raw_text)
     if not text:
         return {"ok": False, "error": "剪贴板为空，请将鼠标悬停在游戏装备上按 Ctrl+D"}
 

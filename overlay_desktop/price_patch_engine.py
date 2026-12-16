@@ -1,26 +1,29 @@
-"""流放实验室 PoE2 1.0 游戏内客户端全功能补丁引擎（国际服 Steam/Epic/独立端 + 腾讯 WeGame 国服全兼容）。
+"""流放实验室 PoE2 1.0 游戏内客户端终极全功能原生补丁引擎（v2.3.0 — 国服 WeGame + 国际服 Steam/Epic/独立端全兼容）。
 
-核心架构（100% 原创 MIT 安全实现，零闭源 DLL 依赖）：
+核心架构（100% 原创 MIT 净室实现，零闭源 DLL，零内存读取，零封号红线）：
 1. 底层调用自研轻量 Rust 工具 `poe2lab_bundle_tool.exe`（基于 MIT/Apache `oozextract` + 标准 Oodle Kraken 未压缩块），
    直接读写 `Bundles2/_.index.bin`（Steam / Epic / WeGame 国服）与 `Content.ggpk`（官网独立端）。
-2. 自动从玩家当前版本游戏客户端解包实时 `.datc64` 与 `.csd` 原表（绝不使用写死的过期表），通过「精确内部 ID 优先 + 多语言名兜底」
-   与「精确 `.csd` Stat ID + 符号极性校验」安全写入 8 大客户端原生增强模块：
-   - 模块 1 `include_currency`：530+ 通货 / 预兆 / 符文 / 核心 / 精华 / 碎片 / 巅峰钥匙实时物价（神圣石恒显当日实时 D:E 汇率）；
-   - 模块 2 `include_uniques`：全 1.0 传奇暗金装备原生显价（`Words.datc64` Wordlist == 6）；
-   - 模块 3 `include_tablets`：8 大先驱碑牌（石板）底材精确 ID 显价 + `tablet_stat_descriptions.csd` 40+ 核心词缀 T0/T1/T2 档位与实时区间价；
-   - 模块 4 `include_waystones`：16 阶引路石（`MapKeyTier1..16`）原生阶位 + 实时底价 + `map_stat_descriptions.csd` 高收益词缀高亮；
-   - 模块 5 `include_map_hazards`：`stat_descriptions.csd` 28 项引路石/异界灭团高危词缀原生警报（禁回复/降抗上限/物反/元反/必暴/元素要害/时空减速/防具总降/燃烧感电地面等）；
-   - 模块 6 `include_item_purposes`：全 38 种预兆 + 16 灵魂核心 + 14 常规符文 + 13 液化情感 + 25 完美/腐化精髓「一句话功能简称」直显（智能与物价合并，如 `[3D·洗最低阶] 消减预兆`）；
-   - 模块 7 `include_craft_bases`：1.0 终局 38 种毕业做装高价值底材高亮标示（双弦弓/双子弓/战弩/纯盾衣/先祖头/裂痕戒/恒星项链/时迭珠宝等，防误分解漏捡）；
-   - 模块 8 `include_key_affixes`：装备毕业核心词缀 `★核心` 提示（`+全技能/法术/投射物/近战/召唤等级`、`精魂`、`移速`、`稀有度`，默认关闭按需开启）。
-3. 每次打补丁前自动校验游戏未运行、自动拦截 PoE1 目录、自动 SHA-256 备份原始 `_.index.bin`，写入后强制读回逐文件 SHA-256 核验；
-   支持无限次安全刷新最新物价（永远基于原版纯净表覆写，绝不出现双重标签），且支持一键 100% 无损还原！
+2. 自动从玩家当前客户端实时解包原表与原图，按「精确内部 ID + 精确 `.csd` Stat ID + 原生 `<MarkupColours>{{...}}` 真彩色语法 + 预乘 RGBA8 `.dds`/`.dds.header`」安全写入 **11 大可独立开关模块**：
+   - 模块 1 `include_icon_overhaul`：16 阶引路石 + 8 大先驱碑牌高辨识度图标重绘（Nano Banana 暗金重绘风 / 原图角标增强可选，同步更新 `.dds` 与伴生 `.dds.header` 杜绝四倍仓残影）；
+   - 模块 2 `include_currency`：530+ 通货与巅峰钥匙实时物价（神圣石恒显今日实时 D:E 汇率）；
+   - 模块 3 `include_uniques`：全 1.0 传奇暗金装备原生显价（`Words.datc64` Wordlist == 6）；
+   - 模块 4 `include_waystones`：16 阶引路石名牌底价 + `map_stat_descriptions.csd` 13 条高收益词缀原生翠绿染色；
+   - 模块 5 `include_map_hazards`：全 1.0 54 组引路石词缀（含 19 条亵渎词缀与全部 1.0 真实 Stat ID）4 色危险/安全体系（☠致命鲜红 / ⚠注意醒目橙 / ★高收益翠绿 / ✦安全浅绿）；
+   - 模块 6 `include_tablets`：8 大碑牌底材显价 + 86 条 1.0 活跃碑牌词缀 T0(耀金)/T1(亮紫)/T2(亮青) 彩色分段与实时区间价（含高 Roll 满值分段高亮）；
+   - 模块 7 `include_affix_tiers`：装备词缀 T 级无需按 Alt 原生真彩色分段（移速/单抗/混抗/全抗/+技能等级/精魂/生命/魔力/稀有度/武器物伤%/防御%/攻施速/双暴/属性：耀金T1 → 亮紫T2 → 亮青T3）+ `ClientStrings.datc64` Alt 面板前缀粉红/后缀天蓝/等阶耀金高亮；
+   - 模块 8 `include_expedition_trials`：先祖探险遗物 5 系伤害免疫/20%斩杀/禁暴击鲜红警报 + 保险箱冰冻/冰霜新星红警与多掉落金绿高亮；
+   - 模块 9 `include_minimap_boost`：小地图稀有怪/传奇首领/盗贼流亡/裂隙/祭祀/精髓/神殿/保险箱/深渊/探险图标无损放大与远距指针增强（不碰迷雾透视，100% 合规）；
+   - 模块 10 `include_item_purposes`：全 38 种预兆 + 16 灵魂核心 + 常规符文 + 13 涂油情感 + 25 完美/腐化精髓「一句话功能简称」直显；
+   - 模块 11 `include_craft_bases`：50 种 1.0 终局热门毕业做装白蓝底材高亮防漏标示。
+3. 支持 `csd_mode`: `color_and_tag`（炫彩变色 + 中文短标，推荐）或 `color_only`（纯变色不改字，100% 兼容任意第三方查价与 PoB）。
+4. 写入前强制校验游戏未运行、拦截 PoE1 目录、SHA-256 备份原始索引；写入后强制读回逐文件核验；支持一键 100% 逐字节无损还原！
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -30,16 +33,33 @@ from pathlib import Path
 from typing import Any
 
 from config_store import get_data_dir
+from icon_patcher import (
+    TABLET_DDS_SPECS,
+    WAYSTONE_TIER_BY_DDS,
+    all_icon_target_paths,
+    patch_icon_dds_and_header,
+)
 from log_watcher import is_likely_poe1_path
 
 CREATE_NO_WINDOW = 0x08000000
 DATC64_MAGIC = b"\xBB" * 8
 
-# 注意：绝不在 [...] 内使用竖线 `|`，彻底避开 PoE2 1.0 原生 `[KeywordId|DisplayText]` 词条超链接语法！
-_PREFIX_TAG_RE = re.compile(r"^(?:\[[^\[\]|]{1,30}\]\s*)")
-_SUFFIX_TAG_RE = re.compile(r"\s*\[[^\[\]|]{1,30}\]$")
+# 绝不在 [...] 内使用竖线 `|`，彻底避开 PoE2 1.0 原生 `[KeywordId|DisplayText]` 词条超链接解析器！
+_PREFIX_TAG_RE = re.compile(r"^(?:\[[^\[\]|]{1,32}\]\s*)")
+_SUFFIX_TAG_RE = re.compile(r"\s*\[[^\[\]|]{1,32}\]$")
 
-# 用于自动核验 BaseItemTypes.datc64 与 Words.datc64 字符串列偏移的权威锚点（防止未来 1.1/1.2 改列）
+# 经实机 1.0.0.4.3 metadata/ui/uisettings.xml `<Props id="MarkupColours">` 逐条核验的原生配色标签
+CLR_LETHAL = "brequelwarning"            # #FF3737 鲜红（致命红危 / 免疫红警）
+CLR_CAUTION = "craftaffectremove"        # #FE9900 醒目橙（注意橙危）
+CLR_PROFIT = "questitem"                 # #4AE63A 翠绿（高收益安全绿）
+CLR_SAFE = "talismanmod"                 # #8DF14F 嫩绿（安全机制）
+CLR_T0_GOLD = "nemesismod"               # #FFC800 耀金（T0神词 / 装备T1顶Roll / Alt等阶）
+CLR_T1_PURPLE = "archnemesismodchaospurple"  # #E39EFF 亮紫（T1核心 / 装备T2高Roll）
+CLR_T2_CYAN = "divination"               # #0EBAFF 亮青（T2溢价 / 装备T3优Roll）
+CLR_PREFIX = "itemprefix"                # #EC7676 原生前缀红粉
+CLR_SUFFIX = "itemsuffix"                # #7AAFF1 原生后缀天蓝
+CLR_FRACTURED = "fractured"              # #A29162 原生破裂金褐
+
 _BASE_ITEM_ANCHORS = {
     "divine orb", "exalted orb", "chaos orb", "mirror of kalandra",
     "神圣石", "神聖石", "崇高石", "混沌石", "卡兰德的魔镜", "卡蘭德的魔鏡",
@@ -52,10 +72,9 @@ _UNIQUE_WORD_ANCHORS = {
 }
 
 # =========================================================================
-# 1.0 官方实机验证精确 Metadata/Items/... ID 映射表（简中 / 繁中 / 英文 100% 精准通吃）
+# 1.0 官方实机精确 Metadata/Items/... ID 映射表（简中 / 繁中 / 英文 100% 精准）
 # =========================================================================
 
-# 8 大先驱碑牌（石板）精确内部 ID -> (基准崇高价 @ 1D=180E, 多语言别名兜底)
 _TABLET_BASE_BY_ID: dict[str, tuple[float, tuple[str, ...]]] = {
     "Metadata/Items/TowerAugment/BreachAugment": (8.0, ("裂隙石板", "裂隙先驱石板", "裂痕碑牌", "裂隙碑牌", "breach tablet", "breach precursor tablet")),
     "Metadata/Items/TowerAugment/RitualAugment": (10.0, ("驱灵仪式石板", "仪式石板", "祭祀碑牌", "驅靈儀式石板", "ritual tablet", "ritual precursor tablet")),
@@ -67,7 +86,6 @@ _TABLET_BASE_BY_ID: dict[str, tuple[float, tuple[str, ...]]] = {
     "Metadata/Items/TowerAugment/IncursionAugment": (7.0, ("神庙石板", "瓦尔神庙石板", "神廟碑牌", "temple tablet", "temple precursor tablet")),
 }
 
-# 全 16 阶引路石精确 ID -> (tier_num, 基准底价崇高 @ 1D=180E)
 _WAYSTONE_BY_ID: dict[str, tuple[int, float]] = {
     f"Metadata/Items/Maps/MapKeyTier{t}": (
         t,
@@ -76,30 +94,27 @@ _WAYSTONE_BY_ID: dict[str, tuple[int, float]] = {
     for t in range(1, 17)
 }
 
-# 核心通货 / 巅峰钥匙 精确 ID 兜底价（乘以当日汇率缩放）
 _CORE_CURRENCY_BY_ID: dict[str, tuple[str, float]] = {
-    # (mode: 'div' | 'chaos' | 'ex', mult)
-    "Metadata/Items/Currency/CurrencyDuplicate": ("div", 420.0),         # Mirror of Kalandra
-    "Metadata/Items/Currency/CurrencyRerollRare": ("chaos", 1.0),        # Chaos Orb
-    "Metadata/Items/Currency/CurrencyUpgradeRandomly": ("chaos", 1.6),   # Orb of Chance
-    "Metadata/Items/Currency/CurrencyRemoveMod": ("chaos", 3.0),         # Orb of Annulment
+    "Metadata/Items/Currency/CurrencyDuplicate": ("div", 420.0),
+    "Metadata/Items/Currency/CurrencyRerollRare": ("chaos", 1.0),
+    "Metadata/Items/Currency/CurrencyUpgradeRandomly": ("chaos", 1.6),
+    "Metadata/Items/Currency/CurrencyRemoveMod": ("chaos", 3.0),
     "Metadata/Items/Currency/CurrencyBreachKey": ("div", 0.9),
-    "Metadata/Items/Currency/Breach/BreachPinnacleKey": ("div", 1.2),    # 裂痕领主囊肿
-    "Metadata/Items/Currency/Delirium/DeliriumPinnacleKey": ("div", 1.1),# 渡鸦之映
+    "Metadata/Items/Currency/Breach/BreachPinnacleKey": ("div", 1.2),
+    "Metadata/Items/Currency/Delirium/DeliriumPinnacleKey": ("div", 1.1),
     "Metadata/Items/Currency/Expedition/ExpeditionPinnacleKey": ("div", 1.0),
-    "Metadata/Items/Currency/Ritual/RitualPinnacleKey": ("div", 1.8),    # 国王首级
-    "Metadata/Items/Currency/Abyss/AbyssPinnacleKey": ("div", 1.0),      # 骷髅马克的邀请
-    "Metadata/Items/Currency/Atlas/VaalAtlasKey": ("div", 0.6),          # 艾斯祖太之偶
-    "Metadata/Items/Currency/Conquerors/EzomyteKey": ("div", 0.7),       # 瑟薇拉的第一图印
-    "Metadata/Items/Currency/Conquerors/MarakethKey": ("div", 0.7),      # 第二图印
-    "Metadata/Items/Currency/Conquerors/KaruiKey": ("div", 0.7),         # 第三图印
+    "Metadata/Items/Currency/Ritual/RitualPinnacleKey": ("div", 1.8),
+    "Metadata/Items/Currency/Abyss/AbyssPinnacleKey": ("div", 1.0),
+    "Metadata/Items/Currency/Atlas/VaalAtlasKey": ("div", 0.6),
+    "Metadata/Items/Currency/Conquerors/EzomyteKey": ("div", 0.7),
+    "Metadata/Items/Currency/Conquerors/MarakethKey": ("div", 0.7),
+    "Metadata/Items/Currency/Conquerors/KaruiKey": ("div", 0.7),
     "Metadata/Items/Expedition/ExpeditionLogbook": ("ex", 18.0),
     "Metadata/Items/Expedition/Expedition2Logbook": ("ex", 20.0),
 }
 
-# 模块 6：预兆 / 灵魂核心 / 符文 / 液化情感 / 精髓「一句话功能简称」精确 ID 表（全语言 100% 精准命中）
 _ITEM_PURPOSE_BY_ID: dict[str, str] = {
-    # --- 全 38 种 1.0 预兆 (Omens) ---
+    # --- 全 38 种 1.0 预兆 ---
     "Metadata/Items/Currency/OmenOnChaosLowestLevelMod": "洗最低阶",
     "Metadata/Items/Currency/OmenOnChaosPrefix": "只消前缀",
     "Metadata/Items/Currency/OmenOnChaosSuffix": "只消后缀",
@@ -145,7 +160,7 @@ _ITEM_PURPOSE_BY_ID: dict[str, str] = {
     "Metadata/Items/Currency/OmenSellVendorRandomise": "卖店重随机",
     "Metadata/Items/Currency/OmenTormentedMonsterReleased": "释放魂灵",
     "Metadata/Items/Currency/OmenRogueExileSummonsPartyMember": "流亡增援",
-    # --- 16 经典灵魂核心 (Soul Cores) ---
+    # --- 16 经典灵魂核心 ---
     "Metadata/Items/SoulCores/SoulCoreMaxLife": "生命/回血",
     "Metadata/Items/SoulCores/SoulCoreMaxMana": "魔力上限",
     "Metadata/Items/SoulCores/SoulCoreElemental": "全元素抗",
@@ -162,7 +177,7 @@ _ITEM_PURPOSE_BY_ID: dict[str, str] = {
     "Metadata/Items/SoulCores/SoulCoreDexterity": "敏捷属性",
     "Metadata/Items/SoulCores/SoulCoreIntelligence": "智慧属性",
     "Metadata/Items/SoulCores/SoulCoreVision": "命中/视野",
-    # --- 常规基础符文 (Runes: 普通/高阶/完美) ---
+    # --- 常规基础符文 ---
     "Metadata/Items/SoulCores/RuneEnhance": "物伤/防具%",
     "Metadata/Items/SoulCores/RuneEnhanceGreater": "高阶物伤防具",
     "Metadata/Items/SoulCores/RuneEnhancePerfect": "完美物伤防具",
@@ -191,7 +206,7 @@ _ITEM_PURPOSE_BY_ID: dict[str, str] = {
     "Metadata/Items/SoulCores/RuneLifeRecovery": "击杀回血",
     "Metadata/Items/SoulCores/RuneManaRecovery": "击杀回蓝",
     "Metadata/Items/SoulCores/RuneStun": "眩晕门槛",
-    # --- 13 液化情感涂油 (Distilled / Liquid Emotions) ---
+    # --- 13 液化情感涂油 ---
     "Metadata/Items/Currency/DistilledEmotion1": "涂油T1·怪群",
     "Metadata/Items/Currency/DistilledEmotion2": "涂油T2·怪群",
     "Metadata/Items/Currency/DistilledEmotion3": "涂油T3·稀有度",
@@ -205,7 +220,7 @@ _ITEM_PURPOSE_BY_ID: dict[str, str] = {
     "Metadata/Items/Currency/EndgameDistilledEmotion1": "增幅涂油·忧郁",
     "Metadata/Items/Currency/EndgameDistilledEmotion2": "增幅涂油·蔑视",
     "Metadata/Items/Currency/EndgameDistilledEmotion3": "增幅涂油·怨恨",
-    # --- 腐化 & 完美精髓 (Corrupted & Perfect Essences) ---
+    # --- 腐化 & 完美精髓 ---
     "Metadata/Items/Currency/CurrencyCorruptedEssenceHorror": "腐化·极恐",
     "Metadata/Items/Currency/CurrencyCorruptedEssenceHysteria": "腐化·浮夸",
     "Metadata/Items/Currency/CurrencyCorruptedEssenceInsanity": "腐化·错乱",
@@ -233,9 +248,7 @@ _ITEM_PURPOSE_BY_ID: dict[str, str] = {
     "Metadata/Items/Currency/CurrencyPerfectEssenceLightningResist": "完美·电抗",
 }
 
-# 模块 7：PoE2 1.0 终局高价值毕业做装底材精确 ID（避免误卖/漏捡顶级胚子！）
 _CRAFT_BASE_BY_ID: dict[str, str] = {
-    # 弓 / 箭袋
     "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow6": "毕业弓底",
     "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow6Endgame": "毕业弓底",
     "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow8Endgame": "热门弓底",
@@ -243,12 +256,10 @@ _CRAFT_BASE_BY_ID: dict[str, str] = {
     "Metadata/Items/Quivers/FourQuiver8": "毕业箭袋",
     "Metadata/Items/Quivers/FourQuiver10": "毕业箭袋",
     "Metadata/Items/Quivers/FourQuiver11": "毕业箭袋",
-    # 战弩
     "Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbow5": "毕业弩底",
     "Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbow5Endgame": "毕业弩底",
     "Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbow7Endgame": "热门弩底",
     "Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbow8Endgame": "热门弩底",
-    # 法杖 / 权杖 / 法器
     "Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand1": "热门法杖",
     "Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3": "热门法杖",
     "Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand4": "毕业法杖",
@@ -259,7 +270,6 @@ _CRAFT_BASE_BY_ID: dict[str, str] = {
     "Metadata/Items/Armours/Focii/FourFocus6": "毕业法器",
     "Metadata/Items/Armours/Focii/FourFocus7": "毕业法器",
     "Metadata/Items/Armours/Focii/FourFocus8": "毕业法器",
-    # 细杖 / 长矛 / 巨锤
     "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourQuarterstaff5": "热门细杖",
     "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourQuarterstaff7": "毕业细杖",
     "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourQuarterstaff7Endgame": "毕业细杖",
@@ -268,7 +278,6 @@ _CRAFT_BASE_BY_ID: dict[str, str] = {
     "Metadata/Items/Weapons/OneHandWeapons/OneHandSpears/FourSpear10Endgame": "毕业长矛",
     "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/FourTwoHandMace5": "毕业重锤",
     "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/FourTwoHandMace7Endgame": "毕业重锤",
-    # 终局胸甲 / 头盔
     "Metadata/Items/Armours/BodyArmours/FourBodyInt3Endgame": "毕业盾衣",
     "Metadata/Items/Armours/BodyArmours/FourBodyInt6Endgame": "毕业盾衣",
     "Metadata/Items/Armours/BodyArmours/FourBodyInt8": "热门盾衣",
@@ -276,7 +285,6 @@ _CRAFT_BASE_BY_ID: dict[str, str] = {
     "Metadata/Items/Armours/BodyArmours/FourBodyDexInt6Endgame": "毕业闪盾衣",
     "Metadata/Items/Armours/Helmets/FourHelmetInt5Endgame": "毕业盾头",
     "Metadata/Items/Armours/Helmets/FourHelmetInt8Endgame": "毕业盾头",
-    # 首饰 / 裂痕戒 / 时迭珠宝
     "Metadata/Items/Amulets/FourAmulet8": "毕业项链",
     "Metadata/Items/Amulets/FourAmulet9": "毕业项链",
     "Metadata/Items/Amulets/FourAmulet10": "打宝项链",
@@ -294,182 +302,559 @@ _CRAFT_BASE_BY_ID: dict[str, str] = {
 }
 
 # =========================================================================
-# 精确 `.csd` Stat ID 词缀标注表（全语言 100% 精准零误伤！）
+# 经实机 1.0.0.4.3 逐条验证的真彩色 `.csd` 规则表
+# 结构: (color_tag, badge_text, polarity, selector)
+#   polarity: "pos" | "neg" | "any"
+#   selector: "" | "not_0_first" (用于 2-stat 投射物块，跳过 `0 #` 玩家投射物行)
 # =========================================================================
 
-# 先驱碑牌（tablet_stat_descriptions.csd）Stat ID -> (tier_label, lo_ex@180, hi_ex@180, polarity)
-# polarity: "pos" = 仅正向数值行（跳过 #|-1 / negate 1），"neg" = 仅负向减费行（如重骰/延后费用降低），"any" = 无正负分支
-_TABLET_STAT_ID_RULES: dict[str, tuple[str, float, float, str]] = {
-    # --- T0 神词（出即爆赚，切勿盲洗！）---
-    "map_item_drop_quantity_+%": ("T0神词", 120.0, 480.0, "pos"),
-    "map_ritual_omen_chance_+%": ("T0神词", 160.0, 540.0, "pos"),
-    "map_ritual_additional_reward_rerolls": ("T0神词", 130.0, 380.0, "any"),
-    "map_ritual_rewards_reroll_cost_+%_final": ("T0神词", 90.0, 270.0, "neg"),
-    "map_breach_%_chance_for_3_additional_breach": ("T0神词", 120.0, 380.0, "any"),
-    "map_breach_%_chance_for_1_additional_breach": ("T0神词", 85.0, 240.0, "any"),
-    "map_chance_for_4_additional_abysses_%": ("T0神词", 110.0, 340.0, "any"),
-    "map_abyss_overrun_extra_pits": ("T0神词", 80.0, 220.0, "any"),
-    "map_num_extra_abysses": ("T0神词", 80.0, 220.0, "any"),
-    "expedition_monsters_logbook_chance_+%": ("T0神词", 105.0, 320.0, "pos"),
-    "map_expedition_twinned_elites": ("T0神词", 95.0, 280.0, "pos"),
-    "map_boss_dropped_item_quantity_+%": ("T0神词", 110.0, 340.0, "pos"),
-    "map_abyss_ticket_chance_+%": ("T0神词", 95.0, 280.0, "pos"),
-    "map_abyss_no_reward_chance_+%": ("T0神词", 90.0, 260.0, "any"),
-    # --- T1 核心（主流策略刚需，双 T1 轻松卖 20C~1D+）---
-    "map_number_of_rare_packs_+%": ("T1核心", 28.0, 95.0, "pos"),
-    "map_pack_size_+%": ("T1核心", 22.0, 70.0, "pos"),
-    "map_monster_potency_+%": ("T1核心", 25.0, 80.0, "pos"),
-    "map_rare_monster_additional_modifier_chance_%_with_rollover": ("T1核心", 30.0, 95.0, "pos"),
-    "map_breach_monster_quantity_+%": ("T1核心", 28.0, 95.0, "pos"),
-    "map_breach_monster_splinter_quantity_+%": ("T1核心", 24.0, 85.0, "pos"),
-    "map_breach_wombgift_quantity_+%": ("T1核心", 26.0, 90.0, "pos"),
-    "map_breach_rare_monster_potency_+%": ("T1核心", 22.0, 75.0, "pos"),
-    "map_chance_for_breaches_to_contain_boss_+%": ("T1核心", 24.0, 80.0, "pos"),
-    "map_delirium_splinter_stack_size_+%": ("T1核心", 28.0, 95.0, "pos"),
-    "map_delirium_additional_reward_type_chance_%": ("T1核心", 24.0, 80.0, "pos"),
-    "map_affliction_encounter_boss_chance_+%": ("T1核心", 24.0, 80.0, "pos"),
-    "map_affliction_pack_size_+%": ("T1核心", 20.0, 65.0, "pos"),
-    "map_expedition_elite_marker_count_+%": ("T1核心", 24.0, 80.0, "pos"),
-    "map_expedition_rare_monsters_+%": ("T1核心", 22.0, 75.0, "pos"),
-    "map_expedition_artifact_quantity_+%": ("T1核心", 18.0, 60.0, "pos"),
-    "map_abyss_depths_chance_+%": ("T1核心", 26.0, 90.0, "pos"),
-    "map_abyss_num_additional_rare_monsters": ("T1核心", 24.0, 80.0, "any"),
-    "map_abyss_monster_spawn_amount_+%": ("T1核心", 22.0, 75.0, "pos"),
-    "map_ritual_offered_rewards_amount_+%": ("T1核心", 26.0, 90.0, "pos"),
-    "map_ritual_offered_rewards_from_rerolls_have_permyriad_chance_to_be_free": ("T1核心", 28.0, 95.0, "pos"),
-    "map_ritual_tribute_+%": ("T1核心", 18.0, 60.0, "pos"),
-    "map_incursion_token_chance_+%": ("T1核心", 24.0, 85.0, "pos"),
-    "map_incursion_vaal_beacon_boss_added_to_area_chance_%": ("T1核心", 22.0, 75.0, "pos"),
-    # --- T2 溢价（优质副词缀，搭配 T0/T1 大幅提价）---
-    "map_item_drop_rarity_+%": ("T2溢价", 14.0, 48.0, "pos"),
-    "map_boss_item_rarity_+%": ("T2溢价", 14.0, 45.0, "pos"),
-    "map_ritual_defer_reward_tribute_cost_+%": ("T2溢价", 16.0, 52.0, "neg"),
-    "map_experience_gain_+%": ("T2溢价", 12.0, 40.0, "pos"),
-    "map_map_item_drop_chance_+%": ("T2溢价", 12.0, 38.0, "pos"),
-    "map_breach_X_additional_rare_monsters": ("T2溢价", 15.0, 45.0, "any"),
-    "map_expedition_relic_mod_effect_+%": ("T2溢价", 14.0, 45.0, "pos"),
-    "map_number_of_magic_and_rare_packs_+%_and_rare_monster_modifiers_chance_%": ("T2溢价", 15.0, 48.0, "pos"),
-    "map_extra_gold_piles_chance_%": ("T2溢价", 10.0, 32.0, "pos"),
+# 1) 先驱碑牌（tablet_stat_descriptions.csd）全 1.0 活跃 86 条词缀 T0(耀金)/T1(亮紫)/T2(亮青)
+# (tier_code, color_tag, label, lo_ex@180, hi_ex@180, polarity)
+_TABLET_STAT_META: dict[str, tuple[str, str, str, float, float, str]] = {
+    # --- T0 神词（耀金 #FFC800）---
+    "map_item_drop_quantity_+%": ("T0", CLR_T0_GOLD, "T0神词·数量", 120.0, 480.0, "pos"),
+    "map_monster_potency_+%": ("T0", CLR_T0_GOLD, "T0神词·效能", 85.0, 320.0, "pos"),
+    "map_number_of_rare_packs_+%": ("T0", CLR_T0_GOLD, "T0神词·稀有怪", 90.0, 340.0, "pos"),
+    "map_ritual_omen_chance_+%": ("T0", CLR_T0_GOLD, "T0神词·预兆", 160.0, 540.0, "pos"),
+    "map_ritual_additional_reward_rerolls": ("T0", CLR_T0_GOLD, "T0神词·多刷", 130.0, 380.0, "any"),
+    "map_ritual_rewards_reroll_cost_+%_final": ("T0", CLR_T0_GOLD, "T0神词·减重骰", 95.0, 280.0, "neg"),
+    "map_ritual_offered_rewards_from_rerolls_have_permyriad_chance_to_cost_no_tribute": ("T0", CLR_T0_GOLD, "T0神词·免费刷", 95.0, 300.0, "pos"),
+    "map_breach_wombgift_quantity_+%": ("T0", CLR_T0_GOLD, "T0神词·胎赠", 100.0, 340.0, "pos"),
+    "map_breach_wombgift_additional_item_level_chance_%": ("T0", CLR_T0_GOLD, "T0神词·赠礼+级", 80.0, 260.0, "any"),
+    "map_chance_for_breaches_to_contain_boss_+%": ("T0", CLR_T0_GOLD, "T0神词·裂隙王", 85.0, 260.0, "any"),
+    "map_breach_%_chance_for_3_additional_breach": ("T0", CLR_T0_GOLD, "T0神词·3裂隙", 120.0, 380.0, "any"),
+    "map_breach_%_chance_for_1_additional_breach": ("T0", CLR_T0_GOLD, "T0神词·+裂隙", 85.0, 240.0, "any"),
+    "expedition_monsters_logbook_chance_+%": ("T0", CLR_T0_GOLD, "T0神词·日志", 105.0, 320.0, "pos"),
+    "map_expedition_twinned_elites_surpassing_chance_%": ("T0", CLR_T0_GOLD, "T0神词·双符文", 95.0, 290.0, "pos"),
+    "map_expedition_twinned_elites": ("T0", CLR_T0_GOLD, "T0神词·双符文", 95.0, 280.0, "pos"),
+    "map_chance_for_4_additional_abysses_%": ("T0", CLR_T0_GOLD, "T0神词·4深渊", 110.0, 340.0, "any"),
+    "map_abyss_overrun_extra_pits": ("T0", CLR_T0_GOLD, "T0神词·+深渊", 80.0, 220.0, "any"),
+    "map_num_extra_abysses": ("T0", CLR_T0_GOLD, "T0神词·+深渊", 80.0, 220.0, "any"),
+    "map_abyss_no_reward_chance_+%": ("T0", CLR_T0_GOLD, "T0神词·双倍奖", 95.0, 280.0, "any"),
+    "map_abyss_ticket_chance_+%": ("T0", CLR_T0_GOLD, "T0神词·亵渎币", 95.0, 290.0, "pos"),
+    "map_boss_dropped_item_quantity_+%": ("T0", CLR_T0_GOLD, "T0神词·王数量", 110.0, 340.0, "pos"),
+    "map_delirium_splinter_stack_size_+%": ("T0", CLR_T0_GOLD, "T0神词·拟像片", 85.0, 260.0, "pos"),
+    "map_delirium_special_event_all_chance_+%": ("T0", CLR_T0_GOLD, "T0神词·破溃镜", 80.0, 240.0, "pos"),
+    "map_incursion_token_chance_+%": ("T0", CLR_T0_GOLD, "T0神词·水晶", 85.0, 260.0, "any"),
+    # --- T1 核心（亮紫 #E39EFF）---
+    "map_pack_size_+%": ("T1", CLR_T1_PURPLE, "T1核心·怪群", 26.0, 85.0, "pos"),
+    "map_number_of_magic_and_rare_packs_+%_and_rare_monster_modifiers_chance_%": ("T1", CLR_T1_PURPLE, "T1核心·怪稀有", 28.0, 90.0, "any"),
+    "map_item_drop_rarity_+%": ("T1", CLR_T1_PURPLE, "T1核心·稀有度", 24.0, 80.0, "pos"),
+    "map_breach_monster_quantity_+%": ("T1", CLR_T1_PURPLE, "T1核心·裂隙群", 28.0, 95.0, "pos"),
+    "map_breach_rare_monster_potency_+%": ("T1", CLR_T1_PURPLE, "T1核心·裂隙效", 25.0, 85.0, "pos"),
+    "map_breach_hiveblood_quantity_+%": ("T1", CLR_T1_PURPLE, "T1核心·巢血", 22.0, 75.0, "pos"),
+    "map_unstable_breach_enrage_x_additional_rare_monsters": ("T1", CLR_T1_PURPLE, "T1核心·裂隙稀", 24.0, 80.0, "any"),
+    "map_breach_monster_splinter_quantity_+%": ("T1", CLR_T1_PURPLE, "T1核心·裂隙片", 24.0, 85.0, "pos"),
+    "map_ritual_defer_reward_tribute_cost_+%": ("T1", CLR_T1_PURPLE, "T1核心·减延后", 25.0, 85.0, "neg"),
+    "map_ritual_offered_rewards_amount_+%": ("T1", CLR_T1_PURPLE, "T1核心·多恩典", 26.0, 90.0, "pos"),
+    "map_ritual_tribute_+%": ("T1", CLR_T1_PURPLE, "T1核心·多贡品", 20.0, 68.0, "pos"),
+    "map_ritual_rare_monsters_+%": ("T1", CLR_T1_PURPLE, "T1核心·仪式稀", 22.0, 75.0, "pos"),
+    "map_delirium_doodads_+%_final": ("T1", CLR_T1_PURPLE, "T1核心·破溃镜", 26.0, 85.0, "pos"),
+    "map_affliction_encounter_boss_chance_+%": ("T1", CLR_T1_PURPLE, "T1核心·迷雾王", 24.0, 80.0, "pos"),
+    "map_affliction_pack_size_+%": ("T1", CLR_T1_PURPLE, "T1核心·迷雾群", 22.0, 70.0, "pos"),
+    "map_affliction_encounter_monster_depth_+%": ("T1", CLR_T1_PURPLE, "T1核心·亢奋度", 20.0, 68.0, "pos"),
+    "map_delirium_additional_reward_type_chance_%": ("T1", CLR_T1_PURPLE, "T1核心·额外奖", 24.0, 80.0, "pos"),
+    "map_expedition_elite_marker_count_+%": ("T1", CLR_T1_PURPLE, "T1核心·符文标", 24.0, 80.0, "pos"),
+    "map_expedition_remnants_surpassing_chance_%": ("T1", CLR_T1_PURPLE, "T1核心·维金片", 24.0, 80.0, "pos"),
+    "map_expedition_remnants_pass_2_runic_modifiers_chance_%": ("T1", CLR_T1_PURPLE, "T1核心·双符文词", 22.0, 75.0, "any"),
+    "map_expedition_number_of_magic_and_rare_packs_+%_and_rare_monster_modifiers_chance_%": ("T1", CLR_T1_PURPLE, "T1核心·探险稀", 22.0, 75.0, "any"),
+    "map_expedition_num_vaal_relics_+": ("T1", CLR_T1_PURPLE, "T1核心·瓦尔遗物", 22.0, 75.0, "any"),
+    "map_expedition_num_frozen_bosses_+": ("T1", CLR_T1_PURPLE, "T1核心·冰封王", 20.0, 68.0, "any"),
+    "map_expedition_rare_monsters_+%": ("T1", CLR_T1_PURPLE, "T1核心·探险稀", 22.0, 75.0, "pos"),
+    "map_expedition_artifact_quantity_+%": ("T1", CLR_T1_PURPLE, "T1核心·神器量", 18.0, 60.0, "pos"),
+    "map_abyss_depths_chance_+%": ("T1", CLR_T1_PURPLE, "T1核心·深渊穴", 26.0, 90.0, "pos"),
+    "map_abyss_num_additional_rare_monsters": ("T1", CLR_T1_PURPLE, "T1核心·深渊稀", 24.0, 80.0, "any"),
+    "map_abyss_monster_spawn_amount_+%": ("T1", CLR_T1_PURPLE, "T1核心·深渊怪", 22.0, 75.0, "pos"),
+    "map_abyss_monster_potency_+%_per_chasm_closed": ("T1", CLR_T1_PURPLE, "T1核心·深渊效", 22.0, 75.0, "pos"),
+    "map_abyss_monster_abyssal_modifier_chance_+%": ("T1", CLR_T1_PURPLE, "T1核心·深渊词", 20.0, 68.0, "pos"),
+    "map_boss_item_rarity_+%": ("T1", CLR_T1_PURPLE, "T1核心·王稀有", 22.0, 75.0, "pos"),
+    "map_incursion_vaal_beacon_boss_added_to_area_chance_%": ("T1", CLR_T1_PURPLE, "T1核心·灯塔王", 22.0, 75.0, "any"),
+    "map_incursion_vaal_beacon_pack_size_+%": ("T1", CLR_T1_PURPLE, "T1核心·灯塔群", 20.0, 68.0, "any"),
+    "map_rare_monster_additional_modifier_chance_%_with_rollover": ("T1", CLR_T1_PURPLE, "T1核心·稀有词", 28.0, 90.0, "any"),
+    # --- T2 溢价（亮青 #0EBAFF）---
+    "map_number_of_magic_packs_+%": ("T2", CLR_T2_CYAN, "T2溢价·魔法怪", 12.0, 38.0, "any"),
+    "map_experience_gain_+%": ("T2", CLR_T2_CYAN, "T2溢价·经验", 12.0, 40.0, "pos"),
+    "map_extra_gold_piles_chance_%": ("T2", CLR_T2_CYAN, "T2溢价·金币", 10.0, 32.0, "pos"),
+    "map_map_item_drop_chance_+%": ("T2", CLR_T2_CYAN, "T2溢价·引路石", 12.0, 38.0, "any"),
+    "map_map_boss_bonus_map_drop_chance_+%": ("T2", CLR_T2_CYAN, "T2溢价·王掉图", 12.0, 38.0, "pos"),
+    "map_boss_experience_+%_final": ("T2", CLR_T2_CYAN, "T2溢价·王经验", 10.0, 32.0, "pos"),
+    "map_extra_monoliths": ("T2", CLR_T2_CYAN, "T2溢价·+精髓", 12.0, 35.0, "any"),
+    "map_spawn_extra_exiles": ("T2", CLR_T2_CYAN, "T2溢价·+流亡", 12.0, 35.0, "any"),
+    "map_spawn_extra_torment_spirits": ("T2", CLR_T2_CYAN, "T2溢价·+魂灵", 12.0, 35.0, "any"),
+    "map_num_extra_strongboxes": ("T2", CLR_T2_CYAN, "T2溢价·+保险箱", 12.0, 38.0, "any"),
+    "map_num_extra_shrines": ("T2", CLR_T2_CYAN, "T2溢价·+神殿", 10.0, 30.0, "any"),
+    "map_number_of_additional_mods": ("T2", CLR_T2_CYAN, "T2溢价·+图词", 12.0, 38.0, "any"),
+    "map_breach_X_additional_rare_monsters": ("T2", CLR_T2_CYAN, "T2溢价·裂隙稀", 14.0, 42.0, "any"),
+    "map_expedition_relic_mod_effect_+%": ("T2", CLR_T2_CYAN, "T2溢价·魔符效", 14.0, 45.0, "pos"),
+    "map_ritual_deferred_rewards_are_offered_again_+%_sooner": ("T2", CLR_T2_CYAN, "T2溢价·延后快", 12.0, 38.0, "pos"),
+    "map_ritual_magic_monsters_+%": ("T2", CLR_T2_CYAN, "T2溢价·仪式魔", 10.0, 32.0, "pos"),
+    "map_killing_rare_monsters_pauses_delirium_mirror_timer_for_x_seconds": ("T2", CLR_T2_CYAN, "T2溢价·停雾秒", 12.0, 38.0, "any"),
+    "map_affliction_secondary_wave_acceleration_+%": ("T2", CLR_T2_CYAN, "T2溢价·慢消雾", 12.0, 38.0, "neg"),
+    "map_incursion_vaal_beacon_chest_rare_chance_+%": ("T2", CLR_T2_CYAN, "T2溢价·灯塔箱", 12.0, 36.0, "any"),
+    "map_incursion_vaal_beacon_extra_packs_+": ("T2", CLR_T2_CYAN, "T2溢价·灯塔怪", 12.0, 36.0, "any"),
 }
 
-# 引路石高收益词缀（map_stat_descriptions.csd）Stat ID -> (tag, polarity)
-_WAYSTONE_YIELD_STAT_RULES: dict[str, tuple[str, str]] = {
-    "map_item_drop_quantity_+%": ("★高收益·数量", "pos"),
-    "map_item_drop_rarity_+%": ("★高收益·稀有度", "pos"),
-    "map_item_drop_rarity_+%_final_from_map": ("★高收益·稀有度", "pos"),
-    "map_pack_size_+%": ("★高收益·怪群", "pos"),
-    "map_pack_size_+%_final_from_map": ("★高收益·怪群", "pos"),
-    "map_number_of_rare_packs_+%": ("★高收益·稀有怪", "pos"),
-    "map_monster_potency_+%": ("★高收益·效能", "pos"),
-    "map_monster_potency_+%_final_from_map": ("★高收益·效能", "pos"),
-    "map_map_item_drop_chance_+%": ("★高收益·引路石", "pos"),
-    "map_map_item_drop_chance_+%_final_from_map": ("★高收益·引路石", "pos"),
-    "map_dropped_maps_rarity_+%": ("★高收益·图稀有", "pos"),
+# 碑牌核心 Roll 数值分段规则（高 Roll 自动升耀金 [T0满Roll]！）
+# stat_id -> (target_range_token, [(new_range, color_tag, badge_suffix), ...])
+_TABLET_ROLL_SPLIT_RULES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
+    "map_monster_potency_+%": ("1|#", [
+        ("14|#", CLR_T0_GOLD, "T0满效能"),
+        ("1|13", CLR_T1_PURPLE, "T1效能"),
+    ]),
+    "map_number_of_rare_packs_+%": ("#", [
+        ("32|#", CLR_T0_GOLD, "T0满稀有怪"),
+        ("#|31", CLR_T1_PURPLE, "T1稀有怪"),
+    ]),
+    "map_ritual_omen_chance_+%": ("1|#", [
+        ("60|#", CLR_T0_GOLD, "T0满预兆"),
+        ("1|59", CLR_T0_GOLD, "T0预兆"),
+    ]),
+    "map_breach_wombgift_quantity_+%": ("1|#", [
+        ("50|#", CLR_T0_GOLD, "T0满胎赠"),
+        ("1|49", CLR_T0_GOLD, "T0胎赠"),
+    ]),
+    "expedition_monsters_logbook_chance_+%": ("1|#", [
+        ("22|#", CLR_T0_GOLD, "T0满日志"),
+        ("1|21", CLR_T0_GOLD, "T0日志"),
+    ]),
+    "map_boss_dropped_item_quantity_+%": ("1|#", [
+        ("18|#", CLR_T0_GOLD, "T0满王数量"),
+        ("1|17", CLR_T0_GOLD, "T0王数量"),
+    ]),
+    "map_pack_size_+%": ("1|#", [
+        ("7|#", CLR_T0_GOLD, "T0满怪群"),
+        ("1|6", CLR_T1_PURPLE, "T1怪群"),
+    ]),
+    "map_item_drop_rarity_+%": ("1|#", [
+        ("11|#", CLR_T0_GOLD, "T0满稀有度"),
+        ("1|10", CLR_T1_PURPLE, "T1稀有度"),
+    ]),
 }
 
-# 模块 5：引路石 / 异界 28 项灭团高危词缀（stat_descriptions.csd）Stat ID -> (tag, polarity)
-# 注意：对正负两极词缀严格限定 polarity（如 map_player_status_recovery_speed_+% 仅标负向 `#|-1` 的「回复速度总降」！）
-_MAP_HAZARD_STAT_RULES: dict[str, tuple[str, str]] = {
-    "map_player_no_regeneration": ("⚠高危·禁回复", "any"),
-    "map_player_status_recovery_speed_+%": ("⚠高危·降回复", "neg"),
-    "map_additional_player_maximum_resistances_%": ("⚠高危·降抗上限", "any"),
-    "map_monsters_reflect_%_physical_damage": ("⚠高危·物反", "any"),
-    "map_monsters_reflect_%_elemental_damage": ("⚠高危·元反", "any"),
-    "map_monsters_always_crit": ("⚠高危·怪必暴", "any"),
-    "map_monsters_critical_strike_chance_+%": ("⚠高危·怪暴击", "pos"),
-    "map_monsters_critical_strike_multiplier_+": ("⚠高危·怪暴伤", "pos"),
-    "map_monsters_penetrate_elemental_resistances_%": ("⚠高危·元穿", "any"),
-    "map_monsters_reduce_enemy_chaos_resistance_%": ("⚠高危·混穿", "any"),
-    "map_player_has_level_X_elemental_weakness": ("⚠高危·元素要害", "any"),
-    "map_elemental_weakness_curse_zones": ("⚠高危·元素要害", "any"),
-    "map_player_has_level_X_temporal_chains": ("⚠高危·时空减速", "any"),
-    "map_temporal_chains_curse_zones": ("⚠高危·时空减速", "any"),
-    "map_player_has_level_X_enfeeble": ("⚠高危·衰弱诅咒", "any"),
-    "map_enfeeble_curse_zones": ("⚠高危·衰弱诅咒", "any"),
-    "map_player_has_level_X_vulnerability": ("⚠高危·脆弱诅咒", "any"),
-    "map_monsters_cannot_be_leeched_from": ("⚠高危·禁偷取", "any"),
-    "map_player_global_armour_evasion_energy_shield_+%_final_from_map": ("⚠高危·防具总降", "neg"),
-    "map_monster_attack_cast_and_movement_speed_+%": ("⚠高危·怪加速", "pos"),
-    "map_monsters_always_hit": ("⚠高危·怪必中", "any"),
-    "map_monsters_armour_break_physical_damage_%_dealt_as_armour_break": ("⚠高危·怪破甲", "any"),
-    "map_base_ground_fire_damage_to_deal_per_minute": ("⚠高危·燃烧地面", "any"),
-    "map_base_ground_fire_damage_to_deal_per_10_seconds": ("⚠高危·燃烧地面", "any"),
-    "map_monsters_drop_ground_fire_on_death_base_radius": ("⚠高危·死后火地", "any"),
-    "map_ground_lightning": ("⚠高危·感电地面", "any"),
-    "map_ground_lightning_base_magnitude": ("⚠高危·感电地面", "any"),
-    "map_ground_ice": ("⚠高危·冰缓地面", "any"),
-    "map_ground_ice_base_magnitude": ("⚠高危·冰缓地面", "any"),
-    "map_monster_skills_chain_X_additional_times": ("⚠高危·怪连锁", "any"),
-    "map_monsters_additional_number_of_projecitles": ("⚠高危·多投射", "any"),
-    "map_monsters_steal_charges": ("⚠高危·怪偷球", "any"),
-    "map_player_cooldown_speed_+%_final": ("⚠高危·降冷却", "neg"),
+# 2) 引路石高收益安全绿（map_stat_descriptions.csd — 与碑牌完全隔离！）
+_WAYSTONE_YIELD_CSD_RULES: dict[str, tuple[str, str, str, str]] = {
+    "map_item_drop_quantity_+%": (CLR_PROFIT, "★高收益·数量", "pos", ""),
+    "map_item_drop_rarity_+%": (CLR_PROFIT, "★高收益·稀有度", "pos", ""),
+    "map_item_drop_rarity_+%_final_from_map": (CLR_PROFIT, "★高收益·稀有度", "pos", ""),
+    "map_pack_size_+%": (CLR_PROFIT, "★高收益·怪群", "pos", ""),
+    "map_pack_size_+%_final_from_map": (CLR_PROFIT, "★高收益·怪群", "pos", ""),
+    "map_monster_potency_+%": (CLR_PROFIT, "★高收益·效能", "pos", ""),
+    "map_monster_potency_+%_final_from_map": (CLR_PROFIT, "★高收益·效能", "pos", ""),
+    "map_number_of_rare_packs_+%": (CLR_PROFIT, "★高收益·稀有怪", "any", ""),
+    "map_number_of_magic_and_rare_packs_+%_final_and_rare_monster_modifiers_chance_+%_final_from_map": (CLR_PROFIT, "★高收益·魔稀+词", "pos", ""),
+    "map_number_of_magic_and_rare_packs_+%_and_rare_monster_modifiers_chance_%": (CLR_PROFIT, "★高收益·怪稀有", "any", ""),
+    "map_rare_monster_modifiers_chance_%": (CLR_PROFIT, "★高收益·稀有词", "any", ""),
+    "map_number_of_magic_packs_+%": (CLR_SAFE, "✦收益·魔法怪", "any", ""),
+    "map_map_item_drop_chance_+%": (CLR_PROFIT, "★收益·引路石", "any", ""),
+    "map_map_item_drop_chance_+%_final_from_map": (CLR_PROFIT, "★收益·引路石", "any", ""),
+    "map_dropped_maps_rarity_+%": (CLR_SAFE, "✦收益·图稀有", "pos", ""),
+    "map_tower_augment_quantity_+%": (CLR_PROFIT, "★高收益·碑牌", "any", ""),
+    "map_map_boss_bonus_map_drop_chance_+%": (CLR_SAFE, "✦收益·王掉图", "pos", ""),
 }
 
-# 模块 8：装备毕业极品核心词缀（stat_descriptions.csd）Stat ID -> (tag, polarity)（默认关闭，按需勾选）
-_KEY_GEAR_AFFIX_STAT_RULES: dict[str, tuple[str, str]] = {
-    "all_skill_gem_level_+": ("★极品·全技能", "pos"),
-    "spell_skill_gem_level_+": ("★极品·法术级", "pos"),
-    "projectile_skill_gem_level_+": ("★极品·投射级", "pos"),
-    "melee_skill_gem_level_+": ("★极品·近战级", "pos"),
-    "minion_skill_gem_level_+": ("★极品·召唤级", "pos"),
-    "lightning_skill_gem_level_+": ("★极品·闪电级", "pos"),
-    "lightning_spell_skill_gem_level_+": ("★极品·电法级", "pos"),
-    "fire_skill_gem_level_+": ("★极品·火焰级", "pos"),
-    "fire_spell_skill_gem_level_+": ("★极品·火法级", "pos"),
-    "cold_skill_gem_level_+": ("★极品·冰冷级", "pos"),
-    "cold_spell_skill_gem_level_+": ("★极品·冰法级", "pos"),
-    "chaos_skill_gem_level_+": ("★极品·混沌级", "pos"),
-    "chaos_spell_skill_gem_level_+": ("★极品·混法级", "pos"),
-    "physical_skill_gem_level_+": ("★极品·物理级", "pos"),
-    "physical_spell_skill_gem_level_+": ("★极品·物法级", "pos"),
-    "elemental_skill_gem_level_+": ("★极品·元素级", "pos"),
-    "attack_skill_gem_level_+": ("★极品·攻击级", "pos"),
-    "bow_skill_gem_level_+": ("★极品·弓技能", "pos"),
-    "crossbow_skill_gem_level_+": ("★极品·弩技能", "pos"),
-    "base_spirit": ("★核心·精魂", "pos"),
-    "base_spirit_from_equipment": ("★核心·精魂", "pos"),
-    "base_movement_velocity_+%": ("★核心·移速", "pos"),
-    "base_item_found_rarity_+%": ("★核心·稀有度", "pos"),
+# 3) 全 1.0 54 组引路石词缀 4 色危险/安全体系（stat_descriptions.csd，含全部 19 条亵渎词与 4 处真实 1.0 ID 修正！）
+_WAYSTONE_DANGER_SAFE_RULES: dict[str, tuple[str, str, str, str]] = {
+    # === TIER 1: ☠ 致命红危 (#FF3737 鲜红 — 极易暴毙/毁BD) ===
+    "map_additional_player_maximum_resistances_%": (CLR_LETHAL, "☠致命·降抗上限", "any", ""),
+    "map_monsters_penetrate_elemental_resistances_%": (CLR_LETHAL, "☠致命·怪元穿", "any", ""),
+    "map_player_life_and_es_recovery_speed_+%_final": (CLR_LETHAL, "☠致命·降回复", "neg", ""),
+    "map_player_status_recovery_speed_+%": (CLR_LETHAL, "☠致命·降回复", "neg", ""),
+    "map_players_no_regeneration_including_es": (CLR_LETHAL, "☠致命·禁回复", "any", ""),
+    "map_player_no_regeneration": (CLR_LETHAL, "☠致命·禁回复", "any", ""),
+    "map_monsters_reflect_%_physical_damage": (CLR_LETHAL, "☠致命·物反", "any", ""),
+    "map_monsters_reflect_%_elemental_damage": (CLR_LETHAL, "☠致命·元反", "any", ""),
+    "map_monsters_cannot_be_leeched_from": (CLR_LETHAL, "☠致命·禁偷取", "any", ""),
+    "map_monsters_life_leech_resistance_permyriad": (CLR_LETHAL, "☠致命·禁偷血", "pos", ""),
+    "map_monsters_always_crit": (CLR_LETHAL, "☠致命·怪必暴", "any", ""),
+    "map_monsters_critical_strike_chance_+%": (CLR_LETHAL, "☠致命·怪暴击", "pos", ""),
+    "map_monsters_critical_strike_multiplier_+": (CLR_LETHAL, "☠致命·怪暴伤", "any", ""),
+    "map_monsters_%_all_damage_to_gain_as_chaos": (CLR_LETHAL, "☠致命·额外混伤", "any", ""),
+    "map_monsters_reduce_enemy_chaos_resistance_%": (CLR_LETHAL, "☠致命·怪混穿", "any", ""),
+    "map_elemental_weakness_curse_zones": (CLR_LETHAL, "☠致命·元素要害", "any", ""),
+    "map_player_has_level_X_elemental_weakness": (CLR_LETHAL, "☠致命·元素要害", "any", ""),
+    "map_temporal_chains_curse_zones": (CLR_LETHAL, "☠致命·时空锁链", "any", ""),
+    "map_player_has_level_X_temporal_chains": (CLR_LETHAL, "☠致命·时空锁链", "any", ""),
+    "map_ground_lightning": (CLR_LETHAL, "☠致命·感电地面", "any", ""),
+    "map_ground_lightning_base_magnitude": (CLR_LETHAL, "☠致命·感电地面", "any", ""),
+    "map_tempest_ground_lightning": (CLR_LETHAL, "☠致命·感电地面", "any", ""),
+    "map_base_ground_fire_damage_to_deal_per_10_seconds": (CLR_LETHAL, "☠致命·燃烧地面", "any", ""),
+    "map_base_ground_fire_damage_to_deal_per_minute": (CLR_LETHAL, "☠致命·燃烧地面", "any", ""),
+    "map_tempest_base_ground_fire_damage_to_deal_per_minute": (CLR_LETHAL, "☠致命·燃烧地面", "any", ""),
+    "map_monsters_drop_ground_fire_on_death_base_radius": (CLR_LETHAL, "☠致命·死后火地", "any", ""),
+    "map_ground_mana_siphoning": (CLR_LETHAL, "☠致命·吸蓝地面", "any", ""),
+    "map_uber_map_player_damage_cycle": (CLR_LETHAL, "☠致命·3秒无伤", "any", ""),
+    "map_player_speed_+%_final_per_recent_skill_use": (CLR_LETHAL, "☠致命·施法减速", "neg", ""),
+    "map_player_death_mark_on_rare_unique_kill_ms": (CLR_LETHAL, "☠致命·死亡印记", "any", ""),
+    "map_natural_rare_monsters_have_soul_eater": (CLR_LETHAL, "☠致命·怪噬魂者", "any", ""),
+    "map_player_global_armour_evasion_energy_shield_+%_final_from_sanctum_boon": (CLR_LETHAL, "☠致命·防具总降", "neg", ""),
+    "map_players_armour_+%_final": (CLR_LETHAL, "☠致命·护甲总降", "neg", ""),
+    "map_monsters_armour_break_physical_damage_%_dealt_as_armour_break": (CLR_LETHAL, "☠致命·怪破甲", "any", ""),
+    "map_monsters_always_hit": (CLR_LETHAL, "☠致命·怪必中", "any", ""),
+    # === TIER 2: ⚠ 注意橙危 (#FE9900 醒目橙 — 高伤害/降体验) ===
+    "map_monster_attack_cast_and_movement_speed_+%": (CLR_CAUTION, "⚠注意·怪加速", "pos", ""),
+    "map_monsters_damage_+%": (CLR_CAUTION, "⚠注意·怪增伤", "pos", ""),
+    "map_monsters_%_all_damage_to_gain_as_fire": (CLR_CAUTION, "⚠注意·额外火伤", "any", ""),
+    "map_monsters_%_all_damage_to_gain_as_cold": (CLR_CAUTION, "⚠注意·额外冰伤", "any", ""),
+    "map_monsters_%_all_damage_to_gain_as_lightning": (CLR_CAUTION, "⚠注意·额外电伤", "any", ""),
+    "map_monsters_additional_number_of_projecitles": (CLR_CAUTION, "⚠注意·怪多投射", "any", "not_0_first"),
+    "map_monster_skills_chain_X_additional_times": (CLR_CAUTION, "⚠注意·怪连锁", "any", ""),
+    "map_monsters_area_of_effect_+%": (CLR_CAUTION, "⚠注意·怪范围", "pos", ""),
+    "map_monsters_chance_to_inflict_bleeding_%": (CLR_CAUTION, "⚠注意·怪流血", "pos", ""),
+    "map_monsters_chance_to_poison_on_hit_%": (CLR_CAUTION, "⚠注意·怪中毒", "any", ""),
+    "map_monsters_elemental_ailment_chance_+%": (CLR_CAUTION, "⚠注意·高异常", "pos", ""),
+    "map_monsters_hit_damage_stun_multiplier_+%": (CLR_CAUTION, "⚠注意·高晕眩", "any", ""),
+    "map_ground_ice": (CLR_CAUTION, "⚠注意·冰缓地面", "any", ""),
+    "map_ground_ice_base_magnitude": (CLR_CAUTION, "⚠注意·冰缓地面", "any", ""),
+    "map_tempest_ground_ice": (CLR_CAUTION, "⚠注意·冰缓地面", "any", ""),
+    "map_monster_add_x_grasping_vines_on_hit": (CLR_CAUTION, "⚠注意·缓速藤蔓", "any", ""),
+    "map_enfeeble_curse_zones": (CLR_CAUTION, "⚠注意·衰弱诅咒", "any", ""),
+    "map_player_has_level_X_enfeeble": (CLR_CAUTION, "⚠注意·衰弱诅咒", "any", ""),
+    "map_player_has_level_X_vulnerability": (CLR_CAUTION, "⚠注意·脆弱诅咒", "any", ""),
+    "map_player_cooldown_speed_+%_final": (CLR_CAUTION, "⚠注意·降冷却", "neg", ""),
+    "map_player_charges_gained_+%": (CLR_CAUTION, "⚠注意·降药充能", "neg", ""),
+    "map_monsters_base_self_critical_strike_multiplier_-%": (CLR_CAUTION, "⚠注意·怪抗暴", "pos", ""),
+    "map_monsters_curse_effect_on_self_+%_final": (CLR_CAUTION, "⚠注意·降诅咒", "neg", ""),
+    "map_monsters_life_+%": (CLR_CAUTION, "⚠注意·怪血厚", "pos", ""),
+    "map_watchstone_monsters_life_+%_final": (CLR_CAUTION, "⚠注意·怪血厚", "pos", ""),
+    "map_monsters_maximum_life_%_to_add_to_maximum_energy_shield": (CLR_CAUTION, "⚠注意·怪护盾", "any", ""),
+    "map_monsters_additional_elemental_resistance": (CLR_CAUTION, "⚠注意·怪高抗", "any", ""),
+    "map_monsters_ailment_threshold_+%": (CLR_CAUTION, "⚠注意·怪免控", "any", ""),
+    "map_monsters_stun_threshold_+%": (CLR_CAUTION, "⚠注意·怪高韧", "any", ""),
+    "map_monsters_additional_strength_ratio_%_for_armour": (CLR_CAUTION, "⚠注意·怪护甲", "any", ""),
+    "map_monsters_additional_dexterity_ratio_%_for_evasion": (CLR_CAUTION, "⚠注意·怪闪避", "any", ""),
+    "map_monsters_accuracy_rating_+%": (CLR_CAUTION, "⚠注意·怪高命中", "pos", ""),
+    "map_monsters_steal_charges": (CLR_CAUTION, "⚠注意·怪偷球", "any", ""),
+    "map_monsters_gain_x_frenzy_charges_every_20_seconds": (CLR_CAUTION, "⚠注意·怪得球", "any", ""),
+    "map_monsters_gain_x_endurance_charges_every_20_seconds": (CLR_CAUTION, "⚠注意·怪得球", "any", ""),
+    "map_monsters_gain_x_power_charges_every_20_seconds": (CLR_CAUTION, "⚠注意·怪得球", "any", ""),
+    "map_monsters_add_frenzy_charge_on_hit_%": (CLR_CAUTION, "⚠注意·怪得球", "any", ""),
+    "map_monsters_add_endurance_charge_on_hit_%": (CLR_CAUTION, "⚠注意·怪得球", "any", ""),
+    "map_monsters_add_power_charge_on_hit_%": (CLR_CAUTION, "⚠注意·怪得球", "any", ""),
+    "map_rare_monster_num_additional_modifiers": (CLR_CAUTION, "⚠注意·稀有加词", "any", ""),
+    "map_natural_rare_monsters_have_x_additional_abyssal_modifiers": (CLR_CAUTION, "⚠注意·深渊加词", "any", ""),
+    # === TIER 3: ★ 安全高收益绿 (#4AE63A 翠绿 — 1.0 亵渎收益前缀 + 石板穿透收益) ===
+    "map_abyss_overrun_no_monsters": (CLR_PROFIT, "★深渊暴富", "any", ""),
+    "map_contains_abyss_depths": (CLR_PROFIT, "★深渊地穴", "any", ""),
+    "map_monster_additional_abyssal_monolithic_slug_packs": (CLR_PROFIT, "★深渊母虫", "any", ""),
+    "map_abyss_monster_experience_+%": (CLR_SAFE, "✦深渊经验", "pos", ""),
+    "map_abyss_%_chance_chasm_spawns_at_least_magic_monsters": (CLR_SAFE, "✦深渊魔法怪", "any", ""),
+    "map_abyss_%_chance_path_spawns_at_least_magic_monsters": (CLR_SAFE, "✦深渊魔法怪", "any", ""),
+    "map_player_soul_eater_souls_stolen_on_rare_kill": (CLR_SAFE, "✦安全·玩家噬魂", "any", ""),
+    # 穿透至 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
+    "map_unique_monster_num_additional_modifiers": (CLR_T1_PURPLE, "T1核心·传奇加词", "any", ""),
+    "map_verisium_stack_size_+%": (CLR_T1_PURPLE, "T1核心·维金增产", "pos", ""),
 }
+
+# 4) 装备词缀 T 级原生真彩色分段规则（stat_descriptions.csd — 无需按 Alt 即显耀金T1 / 亮紫T2 / 亮青T3！）
+# stat_id -> (target_range_token, [(new_range, color_tag_or_empty, badge_or_empty), ...])
+_GEAR_AFFIX_RANGE_SPLIT_RULES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
+    # --- Group A: 100% 跨部位一致精确 T 级 ---
+    "base_movement_velocity_+%": ("1|#", [
+        ("35|#", CLR_T0_GOLD, "T1移速"),
+        ("30|34", CLR_T1_PURPLE, "T2移速"),
+        ("25|29", CLR_T2_CYAN, "T3移速"),
+        ("1|24", "", ""),
+    ]),
+    "base_fire_damage_resistance_%": ("1|#", [
+        ("41|#", CLR_T0_GOLD, "T1火抗"),
+        ("36|40", CLR_T1_PURPLE, "T2火抗"),
+        ("31|35", CLR_T2_CYAN, "T3火抗"),
+        ("1|30", "", ""),
+    ]),
+    "base_cold_damage_resistance_%": ("1|#", [
+        ("41|#", CLR_T0_GOLD, "T1冰抗"),
+        ("36|40", CLR_T1_PURPLE, "T2冰抗"),
+        ("31|35", CLR_T2_CYAN, "T3冰抗"),
+        ("1|30", "", ""),
+    ]),
+    "base_lightning_damage_resistance_%": ("1|#", [
+        ("41|#", CLR_T0_GOLD, "T1电抗"),
+        ("36|40", CLR_T1_PURPLE, "T2电抗"),
+        ("31|35", CLR_T2_CYAN, "T3电抗"),
+        ("1|30", "", ""),
+    ]),
+    "base_chaos_damage_resistance_%": ("1|#", [
+        ("24|#", CLR_T0_GOLD, "T1混抗"),
+        ("20|23", CLR_T1_PURPLE, "T2混抗"),
+        ("16|19", CLR_T2_CYAN, "T3混抗"),
+        ("1|15", "", ""),
+    ]),
+    "base_resist_all_elements_%": ("1|#", [
+        ("17|#", CLR_T0_GOLD, "T1全抗"),
+        ("15|16", CLR_T1_PURPLE, "T2全抗"),
+        ("12|14", CLR_T2_CYAN, "T3全抗"),
+        ("1|11", "", ""),
+    ]),
+    "all_skill_gem_level_+": ("#", [
+        ("3|#", CLR_T0_GOLD, "T1全技"),
+        ("2", CLR_T1_PURPLE, "T2全技"),
+        ("1", CLR_T2_CYAN, "核心+1"),
+        ("#|0", "", ""),
+    ]),
+    "additional_strength": ("#", [
+        ("30|#", CLR_T0_GOLD, "T1力量"),
+        ("24|29", CLR_T1_PURPLE, "T2力量"),
+        ("#|23", "", ""),
+    ]),
+    "additional_dexterity": ("#", [
+        ("30|#", CLR_T0_GOLD, "T1敏捷"),
+        ("24|29", CLR_T1_PURPLE, "T2敏捷"),
+        ("#|23", "", ""),
+    ]),
+    "additional_intelligence": ("#", [
+        ("30|#", CLR_T0_GOLD, "T1智慧"),
+        ("24|29", CLR_T1_PURPLE, "T2智慧"),
+        ("#|23", "", ""),
+    ]),
+    "additional_all_attributes": ("#", [
+        ("15|#", CLR_T0_GOLD, "T1全属"),
+        ("11|14", CLR_T1_PURPLE, "T2全属"),
+        ("#|10", "", ""),
+    ]),
+    # --- Group B: 技能等级与高 Roll 价值分级（绝不伪造跨部位错误 T 级！）---
+    "base_spirit": ("#", [
+        ("51|#", CLR_T0_GOLD, "顶精魂"),
+        ("43|50", CLR_T1_PURPLE, "高精魂"),
+        ("35|42", CLR_T2_CYAN, "优精魂"),
+        ("#|34", "", ""),
+    ]),
+    "base_spirit_from_equipment": ("#", [
+        ("51|#", CLR_T0_GOLD, "顶精魂"),
+        ("43|50", CLR_T1_PURPLE, "高精魂"),
+        ("35|42", CLR_T2_CYAN, "优精魂"),
+        ("#|34", "", ""),
+    ]),
+    "base_maximum_life": ("#", [
+        ("200|#", CLR_T0_GOLD, "顶生命"),
+        ("140|199", CLR_T1_PURPLE, "高生命"),
+        ("100|139", CLR_T2_CYAN, "优生命"),
+        ("#|99", "", ""),
+    ]),
+    "base_maximum_mana": ("#", [
+        ("165|#", CLR_T0_GOLD, "顶魔力"),
+        ("125|164", CLR_T1_PURPLE, "高魔力"),
+        ("105|124", CLR_T2_CYAN, "优魔力"),
+        ("#|104", "", ""),
+    ]),
+    "base_item_found_rarity_+%": ("1|#", [
+        ("25|#", CLR_T0_GOLD, "顶稀有"),
+        ("15|24", CLR_T1_PURPLE, "T1稀有"),
+        ("11|14", CLR_T2_CYAN, "T2稀有"),
+        ("1|10", "", ""),
+    ]),
+    "local_physical_damage_+%": ("1|# 0", [
+        ("170|# 0", CLR_T0_GOLD, "顶物伤"),
+        ("135|169 0", CLR_T1_PURPLE, "高物伤"),
+        ("100|134 0", CLR_T2_CYAN, "优物伤"),
+        ("1|99 0", "", ""),
+    ]),
+    "local_energy_shield_+%": ("1|#", [
+        ("100|#", CLR_T0_GOLD, "顶护盾%"),
+        ("75|99", CLR_T1_PURPLE, "高护盾%"),
+        ("55|74", CLR_T2_CYAN, "优护盾%"),
+        ("1|54", "", ""),
+    ]),
+    "local_evasion_rating_+%": ("1|#", [
+        ("100|#", CLR_T0_GOLD, "顶闪避%"),
+        ("75|99", CLR_T1_PURPLE, "高闪避%"),
+        ("55|74", CLR_T2_CYAN, "优闪避%"),
+        ("1|54", "", ""),
+    ]),
+    "local_physical_damage_reduction_rating_+%": ("1|#", [
+        ("100|#", CLR_T0_GOLD, "顶护甲%"),
+        ("75|99", CLR_T1_PURPLE, "高护甲%"),
+        ("55|74", CLR_T2_CYAN, "优护甲%"),
+        ("1|54", "", ""),
+    ]),
+    "local_attack_speed_+%": ("1|#", [
+        ("23|#", CLR_T0_GOLD, "顶攻速"),
+        ("17|22", CLR_T1_PURPLE, "高攻速"),
+        ("14|16", CLR_T2_CYAN, "优攻速"),
+        ("1|13", "", ""),
+    ]),
+    "attack_speed_+%": ("1|#", [
+        ("23|#", CLR_T0_GOLD, "顶攻速"),
+        ("17|22", CLR_T1_PURPLE, "高攻速"),
+        ("14|16", CLR_T2_CYAN, "优攻速"),
+        ("1|13", "", ""),
+    ]),
+    "base_cast_speed_+%": ("1|#", [
+        ("25|#", CLR_T0_GOLD, "顶施法"),
+        ("20|24", CLR_T1_PURPLE, "高施法"),
+        ("17|19", CLR_T2_CYAN, "优施法"),
+        ("1|16", "", ""),
+    ]),
+    "local_critical_strike_chance_+%": ("1|#", [
+        ("55|#", CLR_T0_GOLD, "顶暴击"),
+        ("35|54", CLR_T1_PURPLE, "高暴击"),
+        ("25|34", CLR_T2_CYAN, "优暴击"),
+        ("1|24", "", ""),
+    ]),
+    "critical_strike_chance_+%": ("1|#", [
+        ("55|#", CLR_T0_GOLD, "顶暴击"),
+        ("35|54", CLR_T1_PURPLE, "高暴击"),
+        ("25|34", CLR_T2_CYAN, "优暴击"),
+        ("1|24", "", ""),
+    ]),
+    "base_critical_strike_multiplier_+": ("#", [
+        ("35|#", CLR_T0_GOLD, "顶暴伤"),
+        ("25|34", CLR_T1_PURPLE, "高暴伤"),
+        ("#|24", "", ""),
+    ]),
+}
+
+# 批量注入所有单系/法术/投射/近战/召唤技能等级分段规则
+for _sk_sid, _sk_lbl in (
+    ("spell_skill_gem_level_+", "法术级"),
+    ("lightning_spell_skill_gem_level_+", "电法级"),
+    ("fire_spell_skill_gem_level_+", "火法级"),
+    ("cold_spell_skill_gem_level_+", "冰法级"),
+    ("chaos_spell_skill_gem_level_+", "混法级"),
+    ("physical_spell_skill_gem_level_+", "物法级"),
+    ("projectile_skill_gem_level_+", "投射级"),
+    ("melee_skill_gem_level_+", "近战级"),
+    ("minion_skill_gem_level_+", "召唤级"),
+    ("bow_skill_gem_level_+", "弓技能"),
+    ("crossbow_skill_gem_level_+", "弩技能"),
+    ("attack_skill_gem_level_+", "攻击级"),
+    ("elemental_skill_gem_level_+", "元素级"),
+    ("lightning_skill_gem_level_+", "闪电级"),
+    ("fire_skill_gem_level_+", "火焰级"),
+    ("cold_skill_gem_level_+", "冰冷级"),
+    ("chaos_skill_gem_level_+", "混沌级"),
+    ("physical_skill_gem_level_+", "物理级"),
+):
+    _GEAR_AFFIX_RANGE_SPLIT_RULES[_sk_sid] = ("#", [
+        ("4|#", CLR_T0_GOLD, f"T1{_sk_lbl}"),
+        ("3", CLR_T1_PURPLE, f"T2{_sk_lbl}"),
+        ("2", CLR_T2_CYAN, f"优{_sk_lbl}"),
+        ("#|1", "", ""),
+    ])
+
+# 5) 先祖探险遗物（expedition_relic_stat_descriptions.csd）& 保险箱（chest_stat_descriptions.csd）红绿预警
+_EXPEDITION_RELIC_CSD_RULES: dict[str, tuple[str, str, str, str]] = {
+    "physical_immunity": (CLR_LETHAL, "☠免疫物理", "any", ""),
+    "base_fire_immunity": (CLR_LETHAL, "☠免疫火焰", "any", ""),
+    "base_cold_immunity": (CLR_LETHAL, "☠免疫冰冷", "any", ""),
+    "base_lightning_immunity": (CLR_LETHAL, "☠免疫闪电", "any", ""),
+    "chaos_immunity": (CLR_LETHAL, "☠免疫混沌", "any", ""),
+    "kill_enemy_on_hit_if_under_20%_life": (CLR_LETHAL, "☠20%斩杀", "any", ""),
+    "never_take_critical_strike": (CLR_LETHAL, "☠免疫暴击", "any", ""),
+    "always_crit": (CLR_LETHAL, "☠怪必暴", "any", ""),
+    "immune_to_curses": (CLR_CAUTION, "⚠免疫诅咒", "any", ""),
+    "apply_petrification_for_X_seconds_on_hit": (CLR_LETHAL, "☠石化警告", "any", ""),
+    "enemy_phys_reduction_%_penalty_vs_hit": (CLR_CAUTION, "⚠物理压制", "any", ""),
+    "base_cannot_have_life_leeched_from": (CLR_LETHAL, "☠禁偷血", "any", ""),
+    "remove_%_of_current_energy_shield_on_hit": (CLR_LETHAL, "☠扣护盾", "any", ""),
+    "expedition_monsters_logbook_chance_+%": (CLR_T0_GOLD, "★必炸·日志", "pos", ""),
+    "expedition_chest_logbook_chance_%": (CLR_T0_GOLD, "★必炸·箱日志", "pos", ""),
+    "expedition_elite_%_to_drop_currency": (CLR_T0_GOLD, "★必炸·通货", "pos", ""),
+    "expedition_chest_%_to_drop_currency": (CLR_T0_GOLD, "★必炸·箱通货", "pos", ""),
+    "expedition_twinned_elites": (CLR_PROFIT, "★必炸·双倍怪", "pos", ""),
+    "expedition_monsters_currency_drop_quantity_+%": (CLR_PROFIT, "★神器增产", "pos", ""),
+    "from_league_item_quantity_+%_permyriad": (CLR_PROFIT, "★高数量", "pos", ""),
+    "from_league_item_rarity_+%_permyriad": (CLR_PROFIT, "★高稀有", "pos", ""),
+}
+
+_CHEST_CSD_RULES: dict[str, tuple[str, str, str, str]] = {
+    "chest_display_freeze": (CLR_LETHAL, "☠开箱冰冻", "any", ""),
+    "chest_display_ice_nova": (CLR_LETHAL, "☠冰霜新星", "any", ""),
+    "strongbox_rares_are_bloodbound": (CLR_CAUTION, "⚠鲜血绑定", "any", ""),
+    "chest_item_quantity_+%": (CLR_PROFIT, "★箱数量", "pos", ""),
+    "chest_item_quantity_+%_final_from_mod": (CLR_PROFIT, "★箱总增数量", "pos", ""),
+    "chest_item_rarity_+%": (CLR_PROFIT, "★箱稀有度", "pos", ""),
+    "chest_item_rarity_+%_final_from_mod": (CLR_PROFIT, "★箱总增稀有", "pos", ""),
+    "chest_drop_additional_unqiue_items": (CLR_T0_GOLD, "★必掉暗金", "any", ""),
+    "strongbox_can_reopen_X_times": (CLR_T0_GOLD, "★可重开", "any", ""),
+}
+
+# 6) ClientStrings.datc64 Alt 高级词缀面板染色规则（键名 -> 原生 MarkupColours 标签）
+_CLIENT_STRING_COLOR_RULES: dict[str, str] = {
+    "ModDescriptionLinePrefix": CLR_PREFIX,
+    "ModDescriptionLineSuffix": CLR_SUFFIX,
+    "ModDescriptionLineTier": CLR_T0_GOLD,
+    "ModDescriptionLineTierLevel": CLR_T0_GOLD,
+    "ModDescriptionLineRank": CLR_T0_GOLD,
+    "ModDescriptionLineFractured": CLR_FRACTURED,
+    "ModDescriptionLineDesecrated": CLR_T1_PURPLE,
+    "ModDescriptionLineCorruptedImplicit": CLR_LETHAL,
+}
+
+# 7) MinimapIcons.datc64 高价值目标图标放大规则（绝不修改 +17 ShowInFogOfWar，100% 合规！）
+# (min_minimap_radius, min_largemap_radius, min_pointer_dist)
+_MINIMAP_BOOST_EXACT: dict[str, tuple[int, int, int]] = {
+    "RareMonsterAlive": (3, 4, 650),
+    "UniqueMonsterAlive": (3, 4, 750),
+    "RogueExile": (3, 4, 700),
+    "Breach": (3, 4, 650),
+    "RitualRune": (3, 4, 650),
+    "Essence": (3, 4, 650),
+    "Shrine": (3, 3, 550),
+    "ShrineActive": (3, 3, 550),
+    "Strongbox": (3, 4, 650),
+    "Abyss": (3, 4, 650),
+    "AbyssPitActive": (3, 4, 650),
+    "AbyssChestActive": (3, 4, 650),
+    "ExpeditionDetonator": (3, 4, 650),
+}
+_MINIMAP_BOOST_PREFIXES: tuple[tuple[str, tuple[int, int, int]], ...] = (
+    ("UniqueStrongbox", (3, 4, 750)),
+    ("LootFilterLarge", (3, 4, 650)),
+)
 
 # 3 套一键客户端功能补丁预设方案
 PATCH_PRESETS: dict[str, dict[str, Any]] = {
     "recommended": {
-        "name": "全能推荐套装",
+        "name": "终极推荐全开",
+        "include_icon_overhaul": True,
+        "icon_style": "banana_art",
         "include_currency": True,
         "include_uniques": True,
-        "include_tablets": True,
         "include_waystones": True,
         "include_map_hazards": True,
+        "include_tablets": True,
+        "include_affix_tiers": True,
+        "include_expedition_trials": True,
+        "include_minimap_boost": True,
         "include_item_purposes": True,
         "include_craft_bases": True,
-        "include_key_affixes": False,
+        "csd_mode": "color_and_tag",
         "min_exalted": 2.0,
         "style": "prefix",
     },
-    "endgame_mapper": {
-        "name": "终局全开满配版",
+    "pure_color_visual": {
+        "name": "纯色极净兼容版",
+        "include_icon_overhaul": True,
+        "icon_style": "banana_art",
         "include_currency": True,
         "include_uniques": True,
-        "include_tablets": True,
         "include_waystones": True,
         "include_map_hazards": True,
-        "include_item_purposes": True,
-        "include_craft_bases": True,
-        "include_key_affixes": True,
+        "include_tablets": True,
+        "include_affix_tiers": True,
+        "include_expedition_trials": True,
+        "include_minimap_boost": True,
+        "include_item_purposes": False,
+        "include_craft_bases": False,
+        "csd_mode": "color_only",
         "min_exalted": 2.0,
         "style": "prefix",
     },
     "clean_price": {
-        "name": "纯净物价极简版",
+        "name": "极简物价 + 图标版",
+        "include_icon_overhaul": True,
+        "icon_style": "banana_art",
         "include_currency": True,
         "include_uniques": True,
-        "include_tablets": True,
         "include_waystones": True,
-        "include_map_hazards": False,
+        "include_map_hazards": True,
+        "include_tablets": True,
+        "include_affix_tiers": False,
+        "include_expedition_trials": False,
+        "include_minimap_boost": False,
         "include_item_purposes": False,
         "include_craft_bases": False,
-        "include_key_affixes": False,
+        "csd_mode": "color_and_tag",
         "min_exalted": 2.0,
         "style": "prefix",
     },
@@ -489,7 +874,6 @@ def get_bundle_tool_exe() -> Path:
 
 
 def _game_backup_dir(game_dir: Path) -> Path:
-    """按游戏安装路径哈希隔离备份目录（支持同时装了国服 + 国际服且互不干扰）。"""
     key = hashlib.sha1(str(game_dir.resolve()).lower().encode("utf-8", "ignore")).hexdigest()[:12]
     d = get_data_dir() / "price_patch_backups" / key
     d.mkdir(parents=True, exist_ok=True)
@@ -513,7 +897,6 @@ _T2S_CACHE: dict[str, str] | None = None
 
 
 def _norm_key(name: str) -> str:
-    """统一标准化物品名（去已有价签、繁转简、小写去空白），让国服/繁中/英文通配。"""
     global _T2S_CACHE
     s = (name or "").strip()
     s = _PREFIX_TAG_RE.sub("", s)
@@ -540,7 +923,6 @@ def format_inline_price(
     min_exalted: float = 2.0,
     use_chaos_tier: bool = True,
 ) -> str:
-    """按 PoE2 1.0 玩家习惯格式化极简游戏内价签（1D / 1.5D / 12C / 5E），低于阈值不标价保持清爽。"""
     ex = float(ex_val or 0.0)
     if ex < max(0.5, float(min_exalted or 0.0)):
         return ""
@@ -571,11 +953,11 @@ def apply_name_tag(orig_name: str, tag_text: str, style: str = "prefix") -> str:
 
 
 # =========================================================================
-# PoE2 64-bit `.datc64` Safe Pointer-Append Rewriter
+# PoE2 64-bit `.datc64` Safe Pointer-Append & In-Place Int Rewriter
 # =========================================================================
 
 class Datc64Table:
-    """安全解析并按指针追加模式改写 PoE2 `.datc64` 表的 UTF-16LE 字符串列（绝不破坏原有偏移或共享指针）。"""
+    """安全解析并改写 PoE2 `.datc64` 表（指针追加写字符串 / 原地写 i32）。"""
 
     def __init__(self, raw_bytes: bytes):
         if len(raw_bytes) < 12:
@@ -591,7 +973,6 @@ class Datc64Table:
             self.row_len = (magic_pos - 4) // self.row_count
 
         self.fixed_rows = bytearray(raw_bytes[4:magic_pos])
-        # 关键：PoE2 .datc64 的所有变长区偏移均从 0xBB×8 魔数起始处（offset=0）算起，因此 var_data 包含开头 8 字节魔数！
         self.var_data = bytearray(raw_bytes[magic_pos:])
         self._appended_cache: dict[str, int] = {}
 
@@ -616,19 +997,22 @@ class Datc64Table:
                 return cand
         return candidates[0]
 
+    def get_i32(self, row_idx: int, col_off: int) -> int:
+        return struct.unpack_from("<i", self.fixed_rows, row_idx * self.row_len + col_off)[0]
+
+    def set_i32(self, row_idx: int, col_off: int, val: int) -> None:
+        struct.pack_into("<i", self.fixed_rows, row_idx * self.row_len + col_off, int(val))
+
     def get_u32(self, row_idx: int, col_off: int) -> int:
-        base = row_idx * self.row_len + col_off
-        return struct.unpack_from("<I", self.fixed_rows, base)[0]
+        return struct.unpack_from("<I", self.fixed_rows, row_idx * self.row_len + col_off)[0]
 
     def get_u64(self, row_idx: int, col_off: int) -> int:
-        base = row_idx * self.row_len + col_off
-        return struct.unpack_from("<Q", self.fixed_rows, base)[0]
+        return struct.unpack_from("<Q", self.fixed_rows, row_idx * self.row_len + col_off)[0]
 
     def set_u64(self, row_idx: int, col_off: int, val: int) -> None:
-        base = row_idx * self.row_len + col_off
-        struct.pack_into("<Q", self.fixed_rows, base, int(val))
+        struct.pack_into("<Q", self.fixed_rows, row_idx * self.row_len + col_off, int(val))
 
-    def read_utf16_at(self, var_offset: int, max_bytes: int = 1024) -> str | None:
+    def read_utf16_at(self, var_offset: int, max_bytes: int = 2048) -> str | None:
         if var_offset < 8 or var_offset + 2 > len(self.var_data):
             return None
         end_limit = min(len(self.var_data), var_offset + max_bytes)
@@ -646,8 +1030,7 @@ class Datc64Table:
     def read_string(self, row_idx: int, col_off: int) -> str | None:
         if col_off + 8 > self.row_len:
             return None
-        ptr = self.get_u64(row_idx, col_off)
-        return self.read_utf16_at(ptr)
+        return self.read_utf16_at(self.get_u64(row_idx, col_off))
 
     def write_string(self, row_idx: int, col_off: int, new_text: str) -> None:
         cached = self._appended_cache.get(new_text)
@@ -662,11 +1045,8 @@ class Datc64Table:
         self.set_u64(row_idx, col_off, new_off)
 
     def detect_string_column(self, preferred_off: int, anchors: set[str]) -> int:
-        """优先验证预期偏移，若未来游戏大改列顺序则自动扫描全行寻找精准字符串列。"""
         sample_step = max(1, self.row_count // 1200)
-        sample_rows = list(range(0, self.row_count, sample_step))
-        head_rows = list(range(min(600, self.row_count)))
-        check_rows = sorted(set(head_rows + sample_rows))
+        check_rows = sorted(set(list(range(min(600, self.row_count))) + list(range(0, self.row_count, sample_step))))
 
         def _score_offset(off: int) -> int:
             if off < 0 or off + 8 > self.row_len:
@@ -680,17 +1060,14 @@ class Datc64Table:
 
         if _score_offset(preferred_off) >= 2:
             return preferred_off
-
-        best_off = -1
-        best_hits = 0
+        best_off, best_hits = -1, 0
         for off in range(0, self.row_len - 7, 4):
             sc = _score_offset(off)
             if sc > best_hits:
-                best_hits = sc
-                best_off = off
+                best_hits, best_off = sc, off
         if best_off >= 0 and best_hits >= 1:
             return best_off
-        valid_pref = sum(1 for r in head_rows[:80] if (self.read_string(r, preferred_off) or "").strip())
+        valid_pref = sum(1 for r in check_rows[:80] if (self.read_string(r, preferred_off) or "").strip())
         if valid_pref >= 10:
             return preferred_off
         raise ValueError(f"无法在 datc64 表 (row_len={self.row_len}) 中定位目标名称列")
@@ -700,7 +1077,7 @@ class Datc64Table:
 
 
 # =========================================================================
-# Catalog Builder & `.datc64` / `.csd` Patchers (8 Modules)
+# Catalog Builder & `.datc64` Patchers
 # =========================================================================
 
 def build_price_catalog(
@@ -717,18 +1094,17 @@ def build_price_catalog(
     include_item_purposes: bool = True,
     include_craft_bases: bool = True,
 ) -> dict[str, Any]:
-    """聚合实时行情库 + 1.0 全精确 ID 规则（通货/暗金/碑牌/引路石/预兆核心用途/毕业底材），生成 O(1) 映射表。"""
     d2e_safe = max(20.0, float(d2e or 180.0))
     d2c_safe = max(10.0, float(d2c or 60.0))
     e_per_c = d2e_safe / d2c_safe
     scale = max(0.5, d2e_safe / 180.0)
 
-    base_prices_by_name: dict[str, str] = {}   # norm_name -> price_lbl
-    base_prices_by_id: dict[str, str] = {}     # exact Metadata/Items/... -> price_lbl
-    waystone_tags_by_id: dict[str, str] = {}   # exact MapKeyTier1..16 -> "T15·4E" / "T12"
+    base_prices_by_name: dict[str, str] = {}
+    base_prices_by_id: dict[str, str] = {}
+    waystone_tags_by_id: dict[str, str] = {}
     purpose_by_id: dict[str, str] = dict(_ITEM_PURPOSE_BY_ID) if include_item_purposes else {}
     craft_base_by_id: dict[str, str] = dict(_CRAFT_BASE_BY_ID) if include_craft_bases else {}
-    unique_prices: dict[str, str] = {}        # norm_name -> price_lbl
+    unique_prices: dict[str, str] = {}
 
     def _put_name(target: dict[str, str], raw_name: str, ex_v: float) -> None:
         if not raw_name or ex_v <= 0:
@@ -752,7 +1128,6 @@ def build_price_catalog(
         if lbl:
             base_prices_by_id[rid] = lbl
 
-    # 1) 核心通货与巅峰钥匙兜底
     if include_currency:
         core_currency_names = [
             (("卡兰德的魔镜", "卡蘭德的魔鏡", "Mirror of Kalandra"), d2e_safe * 420.0),
@@ -771,7 +1146,6 @@ def build_price_catalog(
             ex_v = d2e_safe * mult if mode == "div" else (e_per_c * mult if mode == "chaos" else mult * scale)
             _put_id(rid, ex_v)
 
-    # 2) 8 大先驱碑牌（石板）精确 ID + 名称兜底
     if include_tablets:
         for rid, (base_ex, names) in _TABLET_BASE_BY_ID.items():
             val = round(base_ex * scale, 1)
@@ -779,7 +1153,6 @@ def build_price_catalog(
             for nm in names:
                 _put_name(base_prices_by_name, nm, val)
 
-    # 3) 16 阶引路石（MapKeyTier1..16）精确 ID 阶位 + 底价
     waystone_live_ex: dict[int, float] = {}
     items = (market_snap or {}).get("items") or []
     for it in items:
@@ -794,7 +1167,6 @@ def build_price_catalog(
         names = [str(it.get("name_cn") or "").strip(), str(it.get("name_en") or "").strip(), str(it.get("name") or "").strip()]
         names = [n for n in names if n]
 
-        # 检查是否命中实时引路石行情（如 Waystone (Tier 15) / 引路石 (15阶)）
         for nm in names:
             wm = re.search(r"(?:waystone.*tier\s*(\d{1,2})|(?:引路石|換界石)[^\d]{0,4}(\d{1,2}))", nm, re.I)
             if wm:
@@ -812,7 +1184,6 @@ def build_price_catalog(
             if include_tablets:
                 for nm in names:
                     _put_name(base_prices_by_name, nm, ex_v)
-                    # 同时更新对应的精确碑牌 ID 价格
                     nk = _norm_key(nm)
                     for tid, (_, aliases) in _TABLET_BASE_BY_ID.items():
                         if any(_norm_key(a) == nk for a in aliases):
@@ -828,7 +1199,6 @@ def build_price_catalog(
             p_lbl = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0) if live_ex >= 1.5 else ""
             waystone_tags_by_id[rid] = f"T{tier_num}·{p_lbl}" if p_lbl else f"T{tier_num}"
 
-    # 神圣石始终显示本服最新实时汇率（例如 [180E] 神圣石），进游戏一眼看今日 D:E 汇率！
     if include_currency:
         div_lbl = f"{int(round(d2e_safe))}E"
         for nm in ("神圣石", "神聖石", "Divine Orb"):
@@ -854,7 +1224,7 @@ def patch_base_item_types_datc64(
     *,
     style: str = "prefix",
 ) -> tuple[bytes, dict[str, int], list[str]]:
-    """安全改写 BaseItemTypes.datc64（通货/碑牌底材/16阶引路石/预兆核心用途/毕业做装底材），返回 (新字节, 分类命中统计, 样本预览)。"""
+    """安全改写 BaseItemTypes.datc64（保持纯文本无 <tag>，避免污染地面标签与仓库搜索）。"""
     tbl = Datc64Table(raw_bytes)
     name_off = tbl.detect_string_column(32, _BASE_ITEM_ANCHORS)
     id_is_meta = sum(1 for r in range(min(80, tbl.row_count)) if (tbl.read_string(r, 0) or "").startswith("Metadata/")) >= 10
@@ -865,23 +1235,8 @@ def patch_base_item_types_datc64(
     purpose_by_id: dict[str, str] = catalog.get("purpose_by_id") or {}
     craft_by_id: dict[str, str] = catalog.get("craft_base_by_id") or {}
 
-    counts = {
-        "total": 0,
-        "currency": 0,
-        "tablets": 0,
-        "waystones": 0,
-        "purposes": 0,
-        "craft_bases": 0,
-    }
-    samples: list[str] = []
-    bucket_samples: dict[str, list[str]] = {
-        "currency": [],
-        "tablets": [],
-        "waystones": [],
-        "purposes": [],
-        "craft_bases": [],
-    }
-
+    counts = {"total": 0, "currency": 0, "tablets": 0, "waystones": 0, "purposes": 0, "craft_bases": 0}
+    bucket_samples: dict[str, list[str]] = {k: [] for k in ("currency", "waystones", "tablets", "purposes", "craft_bases")}
     showcase_ids = {
         "Metadata/Items/Currency/CurrencyModValues",
         "Metadata/Items/Maps/MapKeyTier15",
@@ -893,6 +1248,7 @@ def patch_base_item_types_datc64(
         "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow6",
         "Metadata/Items/Rings/FourRingBreach",
     }
+
     for r in range(tbl.row_count):
         rid = (tbl.read_string(r, 0) or "") if id_is_meta else ""
         if id_is_meta and rid and not rid.startswith("Metadata/Items/"):
@@ -902,38 +1258,27 @@ def patch_base_item_types_datc64(
             continue
 
         nk = _norm_key(orig)
-        tag = ""
-        bucket = ""
+        tag, bucket = "", ""
 
-        # 1) 16 阶引路石（精确 ID 最高优先）
         if rid and rid in waystone_tags:
-            tag = waystone_tags[rid]
-            bucket = "waystones"
-        # 2) 8 大先驱碑牌（石板）底材
+            tag, bucket = waystone_tags[rid], "waystones"
         elif rid and rid in _TABLET_BASE_BY_ID and (rid in prices_by_id or nk in prices_by_name):
             p_lbl = prices_by_id.get(rid) or prices_by_name.get(nk) or ""
             if p_lbl:
-                tag = f"碑牌·{p_lbl}"
-                bucket = "tablets"
+                tag, bucket = f"碑牌·{p_lbl}", "tablets"
         else:
-            # 3) 通货 / 预兆 / 符文 / 灵魂核心 / 精华 / 碎片（物价 + 一句话用途智能合一）
             p_lbl = (prices_by_id.get(rid) if rid else None) or prices_by_name.get(nk) or ""
             purp = purpose_by_id.get(rid, "") if rid else ""
             cbase = craft_by_id.get(rid, "") if rid else ""
-
             if p_lbl and purp:
-                tag = f"{p_lbl}·{purp}"
-                bucket = "purposes"
+                tag, bucket = f"{p_lbl}·{purp}", "purposes"
                 counts["currency"] += 1
             elif p_lbl:
-                tag = p_lbl
-                bucket = "currency"
+                tag, bucket = p_lbl, "currency"
             elif purp:
-                tag = purp
-                bucket = "purposes"
+                tag, bucket = purp, "purposes"
             elif cbase:
-                tag = cbase
-                bucket = "craft_bases"
+                tag, bucket = cbase, "craft_bases"
 
         if not tag:
             continue
@@ -949,11 +1294,11 @@ def patch_base_item_types_datc64(
                 elif len(bucket_samples[bucket]) < 3:
                     bucket_samples[bucket].append(new_name)
 
+    samples: list[str] = []
     for bk in ("currency", "waystones", "tablets", "purposes", "craft_bases"):
         for s in bucket_samples[bk]:
-            if s not in samples and len(samples) < 12:
+            if s not in samples and len(samples) < 10:
                 samples.append(s)
-
     return tbl.to_bytes(), counts, samples
 
 
@@ -963,7 +1308,6 @@ def patch_words_datc64(
     *,
     style: str = "prefix",
 ) -> tuple[bytes, int, list[str]]:
-    """安全改写 Words.datc64 中的传奇暗金名称（仅限 Wordlist == 6 暗金名称行），返回 (新字节, 命中数, 示例预览)。"""
     tbl = Datc64Table(raw_bytes)
     text_off = tbl.detect_string_column(4, _UNIQUE_WORD_ANCHORS)
     has_wordlist_6 = sum(1 for r in range(min(tbl.row_count, 4000)) if tbl.get_u32(r, 0) == 6) >= 20
@@ -976,50 +1320,221 @@ def patch_words_datc64(
         orig = tbl.read_string(r, text_off)
         if not orig or len(orig) > 80:
             continue
-        nk = _norm_key(orig)
-        lbl = unique_price_map.get(nk)
+        lbl = unique_price_map.get(_norm_key(orig))
         if not lbl:
             continue
         new_name = apply_name_tag(orig, lbl, style=style)
         if new_name != orig:
             tbl.write_string(r, text_off, new_name)
             patched += 1
-            if len(samples) < 6:
+            if len(samples) < 4:
                 samples.append(new_name)
     return tbl.to_bytes(), patched, samples
 
 
+def patch_client_strings_datc64(raw_bytes: bytes) -> tuple[bytes, int]:
+    """安全给 ClientStrings.datc64 的 Alt 高级词缀面板（前缀/后缀/等阶/破裂/亵渎/腐化基底）上原生色！
+
+    严格遵循 1.0.0.4.3 实机核验的花括号转义铁律：
+    - 含 `{0}` / `{1}` 占位符 → 必须双花括号 `<tag>{{...}}`；
+    - 无占位符 → 必须单花括号 `<tag>{...}`！
+    """
+    tbl = Datc64Table(raw_bytes)
+    if tbl.row_len < 16:
+        return raw_bytes, 0
+    # 确认 col 0 为 Id，col 8 为 Text
+    id_ok = sum(1 for r in range(min(200, tbl.row_count)) if (tbl.read_string(r, 0) or "").isascii()) >= 20
+    if not id_ok:
+        return raw_bytes, 0
+
+    patched = 0
+    for r in range(tbl.row_count):
+        cid = tbl.read_string(r, 0) or ""
+        color_tag = _CLIENT_STRING_COLOR_RULES.get(cid)
+        if not color_tag:
+            continue
+        orig = tbl.read_string(r, 8)
+        if not orig or f"<{color_tag}>" in orig or "<" in orig:
+            continue
+        has_fmt = bool(re.search(r"\{\d+", orig))
+        new_txt = f"<{color_tag}>{{{{{orig}}}}}" if has_fmt else f"<{color_tag}>{{{orig}}}"
+        tbl.write_string(r, 8, new_txt)
+        patched += 1
+    return (tbl.to_bytes() if patched > 0 else raw_bytes), patched
+
+
+def patch_minimap_icons_datc64(raw_bytes: bytes) -> tuple[bytes, int]:
+    """安全放大 MinimapIcons.datc64 中高价值终局目标的小地图/大地图图标尺寸与边缘提示距离（绝不改迷雾可见标志）。"""
+    tbl = Datc64Table(raw_bytes)
+    if tbl.row_len != 42:
+        return raw_bytes, 0
+    # 核验锚点列确保版本结构一致
+    anchors_found = 0
+    for r in range(tbl.row_count):
+        rid = tbl.read_string(r, 0) or ""
+        if rid in ("Breach", "Shrine", "Strongbox", "RareMonsterAlive", "Essence"):
+            anchors_found += 1
+    if anchors_found < 3:
+        return raw_bytes, 0
+
+    patched = 0
+    for r in range(tbl.row_count):
+        rid = tbl.read_string(r, 0) or ""
+        rule = _MINIMAP_BOOST_EXACT.get(rid)
+        if rule is None:
+            for pref, rval in _MINIMAP_BOOST_PREFIXES:
+                if rid.startswith(pref):
+                    rule = rval
+                    break
+        if rule is None:
+            continue
+        min_mini, min_large, min_dist = rule
+        cur_mini = tbl.get_i32(r, 8)
+        cur_large = tbl.get_i32(r, 12)
+        cur_dist = tbl.get_i32(r, 18)
+        changed = False
+        if 0 < cur_mini < min_mini:
+            tbl.set_i32(r, 8, min_mini)
+            changed = True
+        if 0 < cur_large < min_large:
+            tbl.set_i32(r, 12, min_large)
+            changed = True
+        if 0 < cur_dist < min_dist:
+            tbl.set_i32(r, 18, min_dist)
+            changed = True
+        if changed:
+            patched += 1
+    return (tbl.to_bytes() if patched > 0 else raw_bytes), patched
+
+
 # =========================================================================
-# Exact Stat-ID Block `.csd` Patcher (Zero False Positives Across All Languages!)
+# True-Color `.csd` Parser with Native Numeric Range Splitting (Double-Brace Safe!)
 # =========================================================================
 
-_CSD_QUOTED_LINE_RE = re.compile(r'^(\s*[^"\n]*?")([^"]+)(".*)$')
-_CSD_OLD_TAG_RE = re.compile(r"\s*\[(?:T[0-2]|⚠|★)[^\[\]|]{1,28}\]$")
+_CSD_ENTRY_RE = re.compile(r'^(\s*)([^"\n]+?)(\s+")([^"]+)(".*)$')
+_CSD_OUTER_COLOR_RE = re.compile(r"^<([a-zA-Z0-9_:(),]+)>\{\{(.*)\}\}$")
+_CSD_OLD_BADGE_RE = re.compile(r"\s*\[(?:T[0-2]|☠|⚠|★|✦|顶|高|优|核心)[^\[\]|]{1,28}\]$")
 _CSD_NEG_TEXT_RE = re.compile(r"(?:降低|减少|減少|更少|总降|總降|reduced|less\b|verringert|réduction|уменьшение|감소|減少する)", re.I)
 
 
-def _line_matches_polarity(prefix: str, inner: str, suffix: str, polarity: str) -> bool:
+def _strip_csd_outer_color(inner: str) -> str:
+    s = inner
+    m = _CSD_OUTER_COLOR_RE.match(s)
+    if m:
+        s = m.group(2)
+    return _CSD_OLD_BADGE_RE.sub("", s)
+
+
+def _wrap_csd_color(inner: str, color_tag: str, badge_text: str = "", *, csd_mode: str = "color_and_tag") -> str:
+    """用 PoE2 1.0 原生 `<MarkupColours>{{...}}` 语法包裹 `.csd` 文本（强制双花括号 + 占位符平衡校验）。"""
+    clean = _strip_csd_outer_color(inner)
+    if not color_tag:
+        return inner
+    if csd_mode == "color_and_tag" and badge_text:
+        safe_badge = badge_text.replace("|", "·").replace("{", "").replace("}", "").strip()
+        body = f"{clean} [{safe_badge}]"
+    else:
+        body = clean
+    out = f"<{color_tag}>{{{{{body}}}}}"
+    # 严格平衡校验：原始 `{0}`/`{1}` 占位符必须全部保留，且双花括号数量严格对称
+    if out.count("{{") != out.count("}}"):
+        return inner
+    return out
+
+
+def _line_matches_polarity(range_tok: str, inner: str, suffix: str, polarity: str, selector: str = "") -> bool:
+    rt = range_tok.strip()
+    if selector == "not_0_first" and rt.startswith("0 "):
+        return False
     if polarity == "any":
         return True
-    p_low = prefix.strip().lower()
     s_low = suffix.lower()
-    is_neg = ("#|-1" in p_low) or ("negate 1" in s_low) or bool(_CSD_NEG_TEXT_RE.search(inner))
-    if polarity == "neg":
-        return is_neg
-    # polarity == "pos"
-    return not is_neg
+    is_neg = ("#|-1" in rt) or ("negate 1" in s_low) or bool(_CSD_NEG_TEXT_RE.search(inner))
+    return is_neg if polarity == "neg" else (not is_neg)
 
 
-def patch_csd_by_stat_ids(
+def _transform_csd_subsection(
+    entry_lines: list[str],
+    *,
+    simple_rule: tuple[str, str, str, str] | None,
+    split_rule: tuple[str, list[tuple[str, str, str]]] | None,
+    csd_mode: str,
+    current_lang: str,
+    samples: list[str],
+) -> tuple[list[str], int]:
+    """对单个语言块内的所有条目行执行真彩色着色或原生数值区间分段，并返回 (新行列表, 命中数)。"""
+    new_entries: list[str] = []
+    hits = 0
+
+    for ln in entry_lines:
+        m = _CSD_ENTRY_RE.match(ln)
+        if not m:
+            new_entries.append(ln)
+            continue
+        indent, range_tok, quote_sep, inner, suffix = m.group(1), m.group(2), m.group(3), m.group(4), m.group(5)
+        rt_norm = " ".join(range_tok.strip().split())
+
+        # 1) 优先尝试精确数值区间分段（如移速 35|# / 30|34 / 25|29 或碑牌 14|# 满效能）
+        if split_rule is not None and rt_norm == split_rule[0]:
+            bands = split_rule[1]
+            # 跳过带 negate 1 的负向行以防万一
+            if "negate 1" in suffix.lower():
+                new_entries.append(ln)
+                continue
+            for band_range, b_color, b_badge in bands:
+                if b_color:
+                    colored = _wrap_csd_color(inner, b_color, b_badge, csd_mode=csd_mode)
+                    new_entries.append(f"{indent}{band_range}{quote_sep}{colored}{suffix}")
+                    hits += 1
+                    _collect_csd_sample(samples, current_lang, colored, b_color)
+                else:
+                    new_entries.append(f"{indent}{band_range}{quote_sep}{inner}{suffix}")
+            continue
+
+        # 2) 常规整行真彩色标注（引路石红危/橙危/翠绿高收益、碑牌 T0/T1/T2、探险免疫/保险箱）
+        if simple_rule is not None:
+            color_tag, badge_text, polarity, selector = simple_rule
+            if _line_matches_polarity(rt_norm, inner, suffix, polarity, selector):
+                colored = _wrap_csd_color(inner, color_tag, badge_text, csd_mode=csd_mode)
+                if colored != inner:
+                    new_entries.append(f"{indent}{range_tok}{quote_sep}{colored}{suffix}")
+                    hits += 1
+                    _collect_csd_sample(samples, current_lang, colored, color_tag)
+                    continue
+
+        new_entries.append(ln)
+    return new_entries, hits
+
+
+def _collect_csd_sample(samples: list[str], lang: str, colored_inner: str, color_tag: str) -> None:
+    if lang not in ("Simplified Chinese", "Traditional Chinese") and len(samples) >= 4:
+        return
+    # 去掉外层 <tag>{{...}} 与 [Kw|Text] 还原可读预览，但保留前缀颜色标签标记给 UI 渲染
+    plain = _CSD_OUTER_COLOR_RE.sub(r"\2", colored_inner)
+    plain = re.sub(r"\[[^\[\]|]+\|([^\[\]]+)\]", r"\1", plain).strip()[:70]
+    if not plain:
+        return
+    if plain not in samples:
+        if lang in ("Simplified Chinese", "Traditional Chinese") and color_tag in (CLR_LETHAL, CLR_T0_GOLD, CLR_PROFIT):
+            samples.insert(0, plain)
+            del samples[8:]
+        elif len(samples) < 8:
+            samples.append(plain)
+
+
+def patch_csd_advanced(
     raw_bytes: bytes,
-    stat_rules: dict[str, tuple[str, str]],
+    *,
+    simple_rules: dict[str, tuple[str, str, str, str]] | None = None,
+    split_rules: dict[str, tuple[str, list[tuple[str, str, str]]]] | None = None,
+    csd_mode: str = "color_and_tag",
 ) -> tuple[bytes, int, list[str]]:
-    """按 PoE2 官方 `.csd` description 块的精确 Stat ID 改写词缀展示文本（保留 UTF-16LE BOM、占位符 `{0}` 与所有 `[Keyword|Text]` 链接）。
-
-    stat_rules: { stat_id: (tag_without_brackets, polarity: 'pos' | 'neg' | 'any') }
-    """
-    if not stat_rules:
+    """结构化解析并安全改写 PoE2 `.csd` 文件（完整支持双花括号原生真彩色 + 区间分段自动更新语言块行数计数）。"""
+    s_rules = simple_rules or {}
+    r_rules = split_rules or {}
+    if not s_rules and not r_rules:
         return raw_bytes, 0, []
+
     has_bom = raw_bytes.startswith(b"\xff\xfe")
     body = raw_bytes[2:] if has_bom else raw_bytes
     try:
@@ -1029,114 +1544,148 @@ def patch_csd_by_stat_ids(
 
     line_sep = "\r\n" if "\r\n" in text else "\n"
     lines = text.split(line_sep)
+    n = len(lines)
 
-    patched = 0
-    samples: list[str] = []
     out_lines: list[str] = []
+    total_hits = 0
+    samples: list[str] = []
 
-    expect_stat_line = False
-    active_rule: tuple[str, str] | None = None  # (tag, polarity)
-    current_lang = "English"
-
-    for ln in lines:
-        stripped = ln.strip()
-        if stripped == "description":
-            expect_stat_line = True
-            active_rule = None
-            current_lang = "English"
+    i = 0
+    while i < n:
+        ln = lines[i]
+        if ln.strip() != "description":
             out_lines.append(ln)
+            i += 1
             continue
 
-        if expect_stat_line:
-            expect_stat_line = False
-            # 格式如: `1 map_item_drop_quantity_+%` 或 `2 stat_a stat_b`
-            toks = stripped.split()
-            matched_rule = None
-            if len(toks) >= 2 and toks[0].isdigit():
-                for sid in toks[1:]:
-                    if sid in stat_rules:
-                        matched_rule = stat_rules[sid]
+        # 捕获整个 description 块 [i .. block_end)
+        block_start = i
+        i += 1
+        while i < n:
+            st = lines[i].strip()
+            if st == "description" or st.startswith(("no_description ", "include ")):
+                break
+            i += 1
+        block = lines[block_start:i]
+
+        # 定位 stat id 行（description 后的第一条非空行）
+        stat_idx = -1
+        for k in range(1, len(block)):
+            if block[k].strip():
+                stat_idx = k
+                break
+        if stat_idx < 0:
+            out_lines.extend(block)
+            continue
+
+        toks = block[stat_idx].strip().split()
+        matched_simple = None
+        matched_split = None
+        if len(toks) >= 2 and toks[0].isdigit():
+            for sid in toks[1:]:
+                if sid in r_rules and matched_split is None:
+                    matched_split = r_rules[sid]
+                if sid in s_rules and matched_simple is None:
+                    matched_simple = s_rules[sid]
+
+        if matched_simple is None and matched_split is None:
+            out_lines.extend(block)
+            continue
+
+        # 按语言子块（count 行 + count 条 entry）安全重建，保证行数计数 100% 精确！
+        out_lines.extend(block[: stat_idx + 1])
+        cur_lang = "English"
+        k = stat_idx + 1
+        blen = len(block)
+        while k < blen:
+            cur = block[k]
+            cst = cur.strip()
+            if cst.startswith("lang "):
+                m_lg = re.search(r'"([^"]+)"', cst)
+                if m_lg:
+                    cur_lang = m_lg.group(1)
+                out_lines.append(cur)
+                k += 1
+                continue
+            if cst.isdigit():
+                expected_cnt = int(cst)
+                count_indent = cur[: len(cur) - len(cur.lstrip())]
+                k += 1
+                sub_entries: list[str] = []
+                # 收集紧随其后的 entry 行直到下一个 lang / 块结束
+                while k < blen:
+                    nxt_st = block[k].strip()
+                    if nxt_st.startswith("lang "):
                         break
-            active_rule = matched_rule
-            out_lines.append(ln)
-            continue
+                    if not nxt_st:
+                        break
+                    sub_entries.append(block[k])
+                    k += 1
+                if len(sub_entries) == expected_cnt and expected_cnt > 0:
+                    new_sub, sub_hits = _transform_csd_subsection(
+                        sub_entries,
+                        simple_rule=matched_simple,
+                        split_rule=matched_split,
+                        csd_mode=csd_mode,
+                        current_lang=cur_lang,
+                        samples=samples,
+                    )
+                    total_hits += sub_hits
+                    out_lines.append(f"{count_indent}{len(new_sub)}")
+                    out_lines.extend(new_sub)
+                else:
+                    # 结构非常规时保守原样输出，绝不破坏计数！
+                    out_lines.append(cur)
+                    out_lines.extend(sub_entries)
+                continue
+            out_lines.append(cur)
+            k += 1
 
-        if active_rule is None:
-            out_lines.append(ln)
-            continue
-
-        if stripped.startswith("lang "):
-            m_lg = re.search(r'"([^"]+)"', stripped)
-            if m_lg:
-                current_lang = m_lg.group(1)
-            out_lines.append(ln)
-            continue
-
-        # 遇到其它顶级指令时结束当前 block
-        if stripped.startswith(("no_description ", "include ")):
-            active_rule = None
-            out_lines.append(ln)
-            continue
-
-        m = _CSD_QUOTED_LINE_RE.match(ln)
-        if not m:
-            out_lines.append(ln)
-            continue
-
-        prefix, inner, suffix = m.group(1), m.group(2), m.group(3)
-        tag_lbl, polarity = active_rule
-        if not _line_matches_polarity(prefix, inner, suffix, polarity):
-            out_lines.append(ln)
-            continue
-
-        clean_inner = _CSD_OLD_TAG_RE.sub("", inner)
-        safe_tag = tag_lbl.replace("|", "·").strip()
-        new_inner = f"{clean_inner} [{safe_tag}]"
-        out_lines.append(f"{prefix}{new_inner}{suffix}")
-        patched += 1
-
-        # 优先收集简中 / 繁中（高危与 T0 样本优先置顶）用于 UI 实时展示
-        if current_lang in ("Simplified Chinese", "Traditional Chinese") or (len(samples) < 4 and current_lang == "English"):
-            short_s = re.sub(r"\[[^\[\]|]+\|([^\[\]]+)\]", r"\1", new_inner)[:76]
-            if short_s not in samples:
-                if current_lang in ("Simplified Chinese", "Traditional Chinese") and ("⚠" in safe_tag or "T0" in safe_tag):
-                    samples.insert(0, short_s)
-                    del samples[8:]
-                elif len(samples) < 8:
-                    samples.append(short_s)
-
-    if patched == 0:
+    if total_hits == 0:
         return raw_bytes, 0, []
     encoded = line_sep.join(out_lines).encode("utf-16-le")
-    return (b"\xff\xfe" + encoded) if has_bom else encoded, patched, samples
+    return (b"\xff\xfe" + encoded) if has_bom else encoded, total_hits, samples
 
 
-def build_tablet_csd_rules(*, d2e: float = 180.0, d2c: float = 60.0) -> dict[str, tuple[str, str]]:
-    """根据当前实时汇率动态生成先驱碑牌（石板）40+ 词缀 T 级与实时区间价标签。"""
+def build_tablet_csd_rules(*, d2e: float = 180.0, d2c: float = 60.0) -> tuple[
+    dict[str, tuple[str, str, str, str]],
+    dict[str, tuple[str, list[tuple[str, str, str]]]],
+]:
+    """根据当前实时汇率动态生成 86 条碑牌词缀的彩色规则 + 高 Roll 分段规则。"""
     scale = max(0.5, float(d2e or 180.0) / 180.0)
-    out: dict[str, tuple[str, str]] = {}
-    for sid, (tier_lbl, lo_ex, hi_ex, pol) in _TABLET_STAT_ID_RULES.items():
+    simple: dict[str, tuple[str, str, str, str]] = {}
+    splits: dict[str, tuple[str, list[tuple[str, str, str]]]] = {}
+
+    for sid, (tier_code, clr, label, lo_ex, hi_ex, pol) in _TABLET_STAT_META.items():
         lo_lbl = format_inline_price(lo_ex * scale, d2e=d2e, d2c=d2c, min_exalted=1.0)
         hi_lbl = format_inline_price(hi_ex * scale, d2e=d2e, d2c=d2c, min_exalted=1.0)
-        if lo_lbl and hi_lbl and lo_lbl != hi_lbl:
-            tag = f"{tier_lbl}·{lo_lbl}~{hi_lbl}"
-        else:
-            tag = f"{tier_lbl}·{lo_lbl or '高价'}"
-        out[sid] = (tag, pol)
-    return out
+        price_span = f"{lo_lbl}~{hi_lbl}" if (lo_lbl and hi_lbl and lo_lbl != hi_lbl) else (lo_lbl or "高价")
+        simple[sid] = (clr, f"{label}·{price_span}", pol, "")
+
+        if sid in _TABLET_ROLL_SPLIT_RULES:
+            rng_tok, raw_bands = _TABLET_ROLL_SPLIT_RULES[sid]
+            enriched: list[tuple[str, str, str]] = []
+            for idx_b, (brng, bclr, blbl) in enumerate(raw_bands):
+                if idx_b == 0:
+                    enriched.append((brng, bclr, f"{blbl}·{price_span}"))
+                else:
+                    enriched.append((brng, bclr, blbl))
+            splits[sid] = (rng_tok, enriched)
+
+    return simple, splits
 
 
 # =========================================================================
-# High-Level PricePatchEngine Orchestrator (8-Module Functional Patch Suite)
+# High-Level PricePatchEngine Orchestrator (v2.3.0 — 11-Module Ultimate Suite)
 # =========================================================================
 
 class PricePatchEngine:
-    """流放实验室桌面端 1.0 游戏内客户端全功能补丁管理器（只读体检 / 8 模块写入 / 刷新最新物价 / 一键 100% 无损还原）。"""
+    """流放实验室桌面端 1.0 游戏内客户端全功能原生补丁管理器（只读体检 / 11 模块全彩+重绘图标写入 / 无损还原）。"""
 
     def __init__(self, cfg: Any):
         self.cfg = cfg
 
-    def _run_tool(self, args: list[str], timeout: int = 120) -> dict[str, Any]:
+    def _run_tool(self, args: list[str], timeout: int = 150) -> dict[str, Any]:
         exe = get_bundle_tool_exe()
         if not exe.is_file():
             return {"ok": False, "error": f"未找到底层补丁引擎 poe2lab_bundle_tool.exe ({exe})，请重新下载完整桌面版！"}
@@ -1225,7 +1774,7 @@ class PricePatchEngine:
         poe2_running: bool = False,
         running_procs: list[str] | None = None,
     ) -> dict[str, Any]:
-        """一键解包当前客户端原表 → 写入 8 大客户端功能补丁模块 → 执行强制 SHA-256 读回校验落盘！"""
+        """一键解包当前客户端原表与原图 → 写入 11 大全功能补丁 → 执行强制 SHA-256 读回校验落盘！"""
         if poe2_running:
             procs_txt = ", ".join(running_procs or ["PathOfExile"])
             return {
@@ -1238,14 +1787,19 @@ class PricePatchEngine:
             return {"ok": False, "state": "missing_dir", "error": err}
 
         opts = options or {}
+        inc_icons = bool(opts.get("include_icon_overhaul", True))
+        icon_style = "vanilla_badge" if str(opts.get("icon_style") or "banana_art") == "vanilla_badge" else "banana_art"
         inc_cur = bool(opts.get("include_currency", True))
         inc_uniq = bool(opts.get("include_uniques", True))
         inc_tab = bool(opts.get("include_tablets", True))
         inc_ws = bool(opts.get("include_waystones", True))
         inc_haz = bool(opts.get("include_map_hazards", True))
+        inc_tiers = bool(opts.get("include_affix_tiers", True))
+        inc_exp = bool(opts.get("include_expedition_trials", True))
+        inc_mini = bool(opts.get("include_minimap_boost", True))
         inc_purp = bool(opts.get("include_item_purposes", True))
         inc_craft = bool(opts.get("include_craft_bases", True))
-        inc_affix = bool(opts.get("include_key_affixes", False))
+        csd_mode = "color_only" if str(opts.get("csd_mode") or "color_and_tag") == "color_only" else "color_and_tag"
         min_ex = max(0.5, float(opts.get("min_exalted", 2.0) or 2.0))
         style = "suffix" if str(opts.get("style") or "prefix") == "suffix" else "prefix"
         target_lang = str(opts.get("target_lang") or "auto").strip().lower()
@@ -1256,6 +1810,7 @@ class PricePatchEngine:
             return {"ok": False, "error": f"分析游戏索引失败：{insp.get('error')}"}
 
         avail_targets: list[str] = [str(x).lower() for x in (insp.get("available_targets") or [])]
+        avail_set = set(avail_targets)
         langs_found: list[str] = [str(x).lower() for x in (insp.get("languages_found") or [])]
 
         if target_lang == "auto":
@@ -1275,36 +1830,65 @@ class PricePatchEngine:
         extract_paths: list[str] = []
         base_paths: list[str] = []
         word_paths: list[str] = []
+        cstr_paths: list[str] = []
+        mini_paths: list[str] = []
         need_base = inc_cur or inc_tab or inc_ws or inc_purp or inc_craft
 
         for lg in chosen_langs:
             bp = "data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64"
             wp = "data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64"
-            if need_base and bp in avail_targets:
+            cp = "data/balance/clientstrings.datc64" if lg == "english" else f"data/balance/{lg}/clientstrings.datc64"
+            mp = "data/balance/minimapicons.datc64" if lg == "english" else f"data/balance/{lg}/minimapicons.datc64"
+            if need_base and bp in avail_set:
                 base_paths.append(bp)
                 extract_paths.append(bp)
-            if inc_uniq and wp in avail_targets:
+            if inc_uniq and wp in avail_set:
                 word_paths.append(wp)
                 extract_paths.append(wp)
+            if inc_tiers and (cp in avail_set or not avail_set):
+                cstr_paths.append(cp)
+                extract_paths.append(cp)
+            if inc_mini and (mp in avail_set or not avail_set):
+                mini_paths.append(mp)
+                extract_paths.append(mp)
 
         tablet_csd = "data/statdescriptions/tablet_stat_descriptions.csd"
         map_csd = "data/statdescriptions/map_stat_descriptions.csd"
         main_csd = "data/statdescriptions/stat_descriptions.csd"
+        exp_csd = "data/statdescriptions/expedition_relic_stat_descriptions.csd"
+        chest_csd = "data/statdescriptions/chest_stat_descriptions.csd"
 
-        use_tablet_csd = inc_tab and (tablet_csd in avail_targets or len(avail_targets) > 0)
-        use_map_csd = (inc_ws or inc_haz) and (map_csd in avail_targets or len(avail_targets) > 0)
-        use_main_csd = (inc_haz or inc_affix) and (main_csd in avail_targets or len(avail_targets) > 0)
+        use_tablet_csd = inc_tab and (tablet_csd in avail_set or bool(avail_set))
+        use_map_csd = (inc_ws or inc_haz) and (map_csd in avail_set or bool(avail_set))
+        use_main_csd = (inc_haz or inc_tiers or inc_tab) and (main_csd in avail_set or bool(avail_set))
+        use_exp_csd = inc_exp and (exp_csd in avail_set)
+        use_chest_csd = inc_exp and (chest_csd in avail_set)
 
-        if use_tablet_csd:
-            extract_paths.append(tablet_csd)
-        if use_map_csd:
-            extract_paths.append(map_csd)
-        if use_main_csd:
-            extract_paths.append(main_csd)
+        for flag, vp in (
+            (use_tablet_csd, tablet_csd),
+            (use_map_csd, map_csd),
+            (use_main_csd, main_csd),
+            (use_exp_csd, exp_csd),
+            (use_chest_csd, chest_csd),
+        ):
+            if flag:
+                extract_paths.append(vp)
+
+        # 16 阶引路石 + 8 大碑牌 `.dds` 与伴生 `.dds.header`（仅提取当前客户端真实存在的路径）
+        icon_dds_list: list[str] = []
+        icon_hdr_set: set[str] = set()
+        if inc_icons:
+            for vp in all_icon_target_paths():
+                if vp in avail_set:
+                    extract_paths.append(vp)
+                    if vp.endswith(".dds"):
+                        icon_dds_list.append(vp)
+                    elif vp.endswith(".dds.header"):
+                        icon_hdr_set.add(vp)
 
         extract_paths = sorted(set(extract_paths))
         if not extract_paths:
-            return {"ok": False, "error": "当前勾选项没有匹配到可写入的游戏数据表，请至少勾选一个功能补丁模块。"}
+            return {"ok": False, "error": "当前勾选项没有匹配到可写入的游戏数据表，请至少勾选一个功能模块。"}
 
         catalog = build_price_catalog(
             market_snap,
@@ -1319,17 +1903,22 @@ class PricePatchEngine:
             include_item_purposes=inc_purp,
             include_craft_bases=inc_craft,
         )
-        tablet_rules = build_tablet_csd_rules(d2e=d2e, d2c=d2c) if use_tablet_csd else {}
-        main_csd_rules: dict[str, tuple[str, str]] = {}
+        tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=d2e, d2c=d2c) if use_tablet_csd else ({}, {})
+        main_simple: dict[str, tuple[str, str, str, str]] = {}
         if inc_haz:
-            main_csd_rules.update(_MAP_HAZARD_STAT_RULES)
-        if inc_affix:
-            main_csd_rules.update(_KEY_GEAR_AFFIX_STAT_RULES)
+            main_simple.update(_WAYSTONE_DANGER_SAFE_RULES)
+        elif inc_tab:
+            # 即使关闭高危警告，也补上穿透到 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
+            for k_tab in ("map_unique_monster_num_additional_modifiers", "map_verisium_stack_size_+%"):
+                main_simple[k_tab] = _WAYSTONE_DANGER_SAFE_RULES[k_tab]
+        main_splits = _GEAR_AFFIX_RANGE_SPLIT_RULES if inc_tiers else {}
 
         work_dir = Path(tempfile.mkdtemp(prefix="poe2lab_pp_"))
         try:
             ext_dir = work_dir / "extracted"
             stg_dir = work_dir / "staged"
+
+            # 分批/安全提取：图标 `.dds.header` 在 Tiny.V*，若极少数测试固件缺少 Tiny.V* 则自动降级只提存在的包
             ext_res = self._run_tool(
                 [
                     "extract",
@@ -1338,12 +1927,34 @@ class PricePatchEngine:
                     "--out", str(ext_dir),
                     "--paths", ",".join(extract_paths),
                 ],
-                timeout=120,
+                timeout=150,
             )
+            if not ext_res.get("ok") and icon_hdr_set and "Tiny." in str(ext_res.get("error") or ""):
+                # 兜底：若目标环境为精简测试夹不含 Tiny.V*，跳过 .dds.header 继续提其余文件（真实完整客户端 100% 都有 Tiny.V*）
+                fallback_paths = [p for p in extract_paths if not p.endswith(".dds.header")]
+                ext_res = self._run_tool(
+                    [
+                        "extract",
+                        "--game", str(gp),
+                        "--backup-dir", str(bak_dir),
+                        "--out", str(ext_dir),
+                        "--paths", ",".join(fallback_paths),
+                    ],
+                    timeout=150,
+                )
             if not ext_res.get("ok"):
                 return {"ok": False, "error": f"解包游戏原表失败：{ext_res.get('error')}"}
 
+            extracted_map: dict[str, Path] = {}
+            for item in (ext_res.get("extracted") or []):
+                vp = str(item.get("virtual_path") or "").lower()
+                lp = Path(str(item.get("local_path") or ""))
+                if vp and lp.is_file():
+                    extracted_map[vp] = lp
+
             stats = {
+                "icons_patched": 0,
+                "icon_headers_patched": 0,
                 "base_items_patched": 0,
                 "currency_patched": 0,
                 "tablets_patched": 0,
@@ -1354,29 +1965,55 @@ class PricePatchEngine:
                 "tablet_mods_patched": 0,
                 "waystone_yield_patched": 0,
                 "hazards_and_affixes_patched": 0,
+                "expedition_chest_patched": 0,
+                "client_strings_patched": 0,
+                "minimap_icons_patched": 0,
             }
             staged_count = 0
             samples: list[str] = []
 
-            def _add_samples(smps: list[str], cap: int = 16) -> None:
+            def _stage(vpath: str, payload: bytes) -> None:
+                nonlocal staged_count
+                out_f = stg_dir / Path(*vpath.split("/"))
+                out_f.parent.mkdir(parents=True, exist_ok=True)
+                out_f.write_bytes(payload)
+                staged_count += 1
+
+            def _add_samples(smps: list[str], cap: int = 14) -> None:
                 for s in smps:
                     if s and s not in samples and len(samples) < cap:
                         samples.append(s)
 
-            # 优先处理主语言 BaseItemTypes & Words，再处理 .csd，确保 UI 预览样本涵盖全部核心类别
-            extracted_items = sorted(
-                (ext_res.get("extracted") or []),
-                key=lambda x: (
-                    0 if "chinese" in str(x.get("virtual_path") or "").lower() else 1,
-                    0 if "baseitemtypes" in str(x.get("virtual_path") or "").lower() else (1 if "words" in str(x.get("virtual_path") or "").lower() else 2),
+            # 1) 重绘全部 16 阶引路石 + 8 大先驱碑牌 `.dds` 与伴生 `.dds.header`
+            if inc_icons:
+                for vp_dds in icon_dds_list:
+                    lp_dds = extracted_map.get(vp_dds)
+                    if not lp_dds:
+                        continue
+                    lp_hdr = extracted_map.get(vp_dds + ".header")
+                    orig_dds = lp_dds.read_bytes()
+                    orig_hdr = lp_hdr.read_bytes() if lp_hdr else None
+                    new_dds, new_hdr, ok_ic = patch_icon_dds_and_header(
+                        vp_dds, orig_dds, orig_hdr, icon_style=icon_style
+                    )
+                    if ok_ic and new_dds != orig_dds:
+                        _stage(vp_dds, new_dds)
+                        stats["icons_patched"] += 1
+                        if new_hdr is not None and orig_hdr is not None and new_hdr != orig_hdr:
+                            _stage(vp_dds + ".header", new_hdr)
+                            stats["icon_headers_patched"] += 1
+
+            # 2) 按中文优先顺序处理 `.datc64` 与 `.csd`
+            ordered_paths = sorted(
+                [vp for vp in extracted_map if not vp.endswith((".dds", ".dds.header"))],
+                key=lambda vp: (
+                    0 if "chinese" in vp else 1,
+                    0 if "baseitemtypes" in vp else (1 if "words" in vp else (2 if "statdescriptions" in vp else 3)),
                 ),
             )
-            for item in extracted_items:
-                vpath = str(item.get("virtual_path") or "").lower()
-                lpath = Path(str(item.get("local_path") or ""))
-                if not lpath.is_file():
-                    continue
-                raw = lpath.read_bytes()
+
+            for vpath in ordered_paths:
+                raw = extracted_map[vpath].read_bytes()
                 new_bytes = raw
                 hits = 0
 
@@ -1389,32 +2026,51 @@ class PricePatchEngine:
                     stats["waystones_patched"] += cdict["waystones"]
                     stats["purposes_patched"] += cdict["purposes"]
                     stats["craft_bases_patched"] += cdict["craft_bases"]
-                    _add_samples(smps)
+                    _add_samples(smps[:8])
                 elif vpath in word_paths:
                     new_bytes, hits, smps = patch_words_datc64(raw, catalog["uniques"], style=style)
                     stats["uniques_patched"] += hits
-                    _add_samples(smps[:3])
-                elif vpath == tablet_csd and tablet_rules:
-                    new_bytes, hits, smps = patch_csd_by_stat_ids(raw, tablet_rules)
+                    _add_samples(smps[:2])
+                elif vpath in cstr_paths:
+                    new_bytes, hits = patch_client_strings_datc64(raw)
+                    stats["client_strings_patched"] += hits
+                elif vpath in mini_paths:
+                    new_bytes, hits = patch_minimap_icons_datc64(raw)
+                    stats["minimap_icons_patched"] += hits
+                elif vpath == tablet_csd and (tablet_simple or tablet_splits):
+                    new_bytes, hits, smps = patch_csd_advanced(
+                        raw, simple_rules=tablet_simple, split_rules=tablet_splits, csd_mode=csd_mode
+                    )
                     stats["tablet_mods_patched"] += hits
-                    _add_samples(smps[:3])
+                    _add_samples(smps[:2])
                 elif vpath == map_csd and use_map_csd:
-                    new_bytes, hits, smps = patch_csd_by_stat_ids(raw, _WAYSTONE_YIELD_STAT_RULES)
+                    new_bytes, hits, smps = patch_csd_advanced(
+                        raw, simple_rules=_WAYSTONE_YIELD_CSD_RULES, csd_mode=csd_mode
+                    )
                     stats["waystone_yield_patched"] += hits
                     _add_samples(smps[:2])
-                elif vpath == main_csd and main_csd_rules:
-                    new_bytes, hits, smps = patch_csd_by_stat_ids(raw, main_csd_rules)
+                elif vpath == main_csd and (main_simple or main_splits):
+                    new_bytes, hits, smps = patch_csd_advanced(
+                        raw, simple_rules=main_simple, split_rules=main_splits, csd_mode=csd_mode
+                    )
                     stats["hazards_and_affixes_patched"] += hits
                     _add_samples(smps[:4])
+                elif vpath == exp_csd and use_exp_csd:
+                    new_bytes, hits, smps = patch_csd_advanced(
+                        raw, simple_rules=_EXPEDITION_RELIC_CSD_RULES, csd_mode=csd_mode
+                    )
+                    stats["expedition_chest_patched"] += hits
+                elif vpath == chest_csd and use_chest_csd:
+                    new_bytes, hits, smps = patch_csd_advanced(
+                        raw, simple_rules=_CHEST_CSD_RULES, csd_mode=csd_mode
+                    )
+                    stats["expedition_chest_patched"] += hits
 
                 if hits > 0 and new_bytes != raw:
-                    out_f = stg_dir / Path(*vpath.split("/"))
-                    out_f.parent.mkdir(parents=True, exist_ok=True)
-                    out_f.write_bytes(new_bytes)
-                    staged_count += 1
+                    _stage(vpath, new_bytes)
 
             if staged_count == 0:
-                return {"ok": False, "error": "当前勾选项未命中可改写条目，请先同步最新行情或调整模块开关。"}
+                return {"ok": False, "error": "当前勾选项未命中可改写条目，请先同步行情或开启至少一个模块。"}
 
             app_res = self._run_tool(
                 [
@@ -1430,14 +2086,17 @@ class PricePatchEngine:
 
             enabled_modules = [
                 lbl for flag, lbl in (
+                    (inc_icons, "引路石/碑牌重绘图标"),
                     (inc_cur, "通货显价"),
                     (inc_uniq, "暗金显价"),
-                    (inc_tab, "碑牌+词缀价"),
-                    (inc_ws, "16阶引路石"),
-                    (inc_haz, "高危灭团警报"),
+                    (inc_ws, "16阶引路石+收益绿"),
+                    (inc_haz, "54组引路石4色危安"),
+                    (inc_tab, "86条碑牌T0~T2彩价"),
+                    (inc_tiers, "装备T级彩段+Alt染色"),
+                    (inc_exp, "探险免疫/保险箱红绿"),
+                    (inc_mini, "小地图图标放大"),
                     (inc_purp, "预兆核心简称"),
-                    (inc_craft, "毕业做装底材"),
-                    (inc_affix, "装备核心词"),
+                    (inc_craft, "50毕业底材"),
                 ) if flag
             ]
 
@@ -1447,6 +2106,8 @@ class PricePatchEngine:
                 "d2e": round(d2e, 1),
                 "min_exalted": min_ex,
                 "style": style,
+                "csd_mode": csd_mode,
+                "icon_style": icon_style,
                 "languages": chosen_langs,
                 "files_patched": app_res.get("patched_count", staged_count),
                 "enabled_modules": enabled_modules,
@@ -1462,16 +2123,14 @@ class PricePatchEngine:
                 "verified_readback": bool(app_res.get("verified_readback")),
                 "meta": meta,
                 "message": (
-                    f"1.0 客户端全功能补丁写入成功（SHA-256 读回校验通过）！"
-                    f"通货/物品 {stats['base_items_patched']} 项 · 引路石 {stats['waystones_patched']} 阶 · "
-                    f"碑牌底材 {stats['tablets_patched']} + 词缀 {stats['tablet_mods_patched']} 处 · "
-                    f"高危/核心词缀 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
-                    f"传奇暗金 {stats['uniques_patched']} 项！"
+                    f"PoE2 1.0 终极全功能补丁写入成功（SHA-256 逐文件读回通过）！"
+                    f"重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）· "
+                    f"通货/物品 {stats['base_items_patched']} 项 · 引路石/词缀染色 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
+                    f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！"
                 ),
             }
         finally:
             try:
-                import shutil
                 shutil.rmtree(work_dir, ignore_errors=True)
             except Exception:
                 pass
@@ -1483,7 +2142,6 @@ class PricePatchEngine:
         poe2_running: bool = False,
         running_procs: list[str] | None = None,
     ) -> dict[str, Any]:
-        """一键 100% 无损还原原始游戏索引并彻底清理自定义补丁包。"""
         if poe2_running:
             procs_txt = ", ".join(running_procs or ["PathOfExile"])
             return {

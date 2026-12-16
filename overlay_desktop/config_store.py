@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.2.0"
-HOTFIX_VERSION = "2.2.0.0"
+APP_VERSION = "2.3.0"
+HOTFIX_VERSION = "2.3.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -106,14 +106,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cloud_last_sync": "",
     "cloud_filter_preset": {},
     "price_patch_options": {
+        "include_icon_overhaul": True,
+        "icon_style": "banana_art",
         "include_currency": True,
         "include_uniques": True,
-        "include_tablets": True,
         "include_waystones": True,
         "include_map_hazards": True,
+        "include_tablets": True,
+        "include_affix_tiers": True,
+        "include_expedition_trials": True,
+        "include_minimap_boost": True,
         "include_item_purposes": True,
         "include_craft_bases": True,
-        "include_key_affixes": False,
+        "csd_mode": "color_and_tag",
         "min_exalted": 2.0,
         "style": "prefix",
         "target_lang": "auto",
