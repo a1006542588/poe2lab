@@ -349,6 +349,13 @@ summary:focus-visible {
   color: #C9F5D8;
 }
 
+.dock-btn-icon {
+  display: none;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
 .acc-dot {
   width: 6px;
   height: 6px;
@@ -1171,6 +1178,23 @@ table.data-table td.mono { white-space: nowrap; }
   font-size: 12px;
   color: var(--text-dim);
   flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.footer-hotkeys {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.footer-status {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 /* Modals (Account & Auto-Update) */
@@ -1265,18 +1289,39 @@ table.data-table td.mono { white-space: nowrap; }
   .rail-group-label,
   .nav-tab-label,
   .dock-rate-box,
+  .dock-btn-label,
   .view-sub,
   .realm-en,
-  .footer-hotkeys-extra {
+  .footer-hotkeys-extra,
+  .footer-hotkeys-compact-hide {
     display: none;
   }
-  .rail-brand { justify-content: center; padding: 0; }
+  .rail-brand { justify-content: center; padding: 8px 0; }
   .rail-nav { padding: 8px 6px; align-items: center; }
   .nav-tab { justify-content: center; padding: 9px 0; }
   .rail-dock { padding: 8px 6px; }
-  .dock-actions { grid-template-columns: 1fr; }
-  .account-pill span:not(.acc-dot),
-  .update-pill span { font-size: 11px; }
+  .dock-actions { grid-template-columns: 1fr; gap: 6px; }
+  .account-pill,
+  .update-pill {
+    position: relative;
+    padding: 8px 0;
+    justify-content: center;
+    gap: 0;
+  }
+  .account-pill .acc-dot {
+    position: absolute;
+    top: 5px;
+    right: 7px;
+    width: 6px;
+    height: 6px;
+  }
+  .dock-btn-icon {
+    display: block;
+  }
+  .footer-bar {
+    padding: 0 12px;
+    gap: 8px;
+  }
   .main-body { padding: 12px; }
   .grid-2,
   .grid-equal { grid-template-columns: 1fr; }

@@ -251,6 +251,9 @@
       if (isCn) {
         const hasCookie = Boolean((STATE.config.cn_poesessid || "").trim());
         telRealm.textContent = hasCookie
+          ? `腾讯国服 · 实盘直连`
+          : (cnLive.available ? `腾讯国服 · 官盘汇率` : `腾讯国服 · 折算模式`);
+        telRealm.title = hasCookie
           ? `腾讯国服 · 本机直连 + 官盘实时同步 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})`
           : (cnLive.available
             ? `腾讯国服 · 官盘汇率每60分钟自动同步（设置填 POESESSID 可直查单件挂单）`
@@ -258,7 +261,8 @@
         if (telDot) telDot.className = "status-dot" + (hasCookie || cnLive.available ? "" : " warn");
       } else {
         const mins = Number((m.auto_refresh || {}).interval_min || 30);
-        telRealm.textContent = `国际服 (${m.league_cn || m.league || "Standard"}) · 每 ${mins} 分钟自动同步`;
+        telRealm.textContent = `国际服 · ${mins}m 自动同步`;
+        telRealm.title = `国际服 (${m.league_cn || m.league || "Standard"}) · 每 ${mins} 分钟自动同步`;
         if (telDot) telDot.className = "status-dot";
       }
     }

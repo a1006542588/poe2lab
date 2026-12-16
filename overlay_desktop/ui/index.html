@@ -86,10 +86,12 @@
         <div class="dock-actions">
           <button type="button" class="account-pill" id="btn-account-pill" onclick="PoE2OverlayUI.openAccountModal()" title="登录流放实验室账号，解锁每日 20 次对话 + 30 次 AI 识图与云同步">
             <span class="acc-dot" id="acc-dot"></span>
-            <span id="acc-pill-text">登录账号</span>
+            <svg class="dock-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span class="dock-btn-label" id="acc-pill-text">登录账号</span>
           </button>
           <button type="button" class="update-pill" id="btn-update-pill" onclick="PoE2OverlayUI.openUpdateModal()" title="检查在线更新（支持轻量热更新与安装包无缝升级）">
-            <span id="upd-pill-text">检查更新</span>
+            <svg class="dock-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="dock-btn-label" id="upd-pill-text">检查更新</span>
           </button>
         </div>
       </div>
@@ -887,14 +889,14 @@
 
       <!-- Slim Bottom Status Footer -->
       <footer class="footer-bar">
-        <div class="row" style="gap:10px">
+        <div class="row footer-hotkeys" style="gap:10px">
           <span><kbd>Ctrl+D</kbd> 查价</span>
-          <span><kbd>Alt+A</kbd> AI识图</span>
+          <span class="footer-hotkeys-compact-hide"><kbd>Alt+A</kbd> AI识图</span>
           <span class="footer-hotkeys-extra"><kbd>Alt+M</kbd> 刷图HUD</span>
           <span class="footer-hotkeys-extra"><kbd>F5</kbd> 回藏身处</span>
           <span><kbd>Esc</kbd> 回游戏</span>
         </div>
-        <span class="mono" id="footer-status">就绪 · poe2lab.cc</span>
+        <span class="mono footer-status" id="footer-status">就绪 · poe2lab.cc</span>
       </footer>
     </div>
   </div>
