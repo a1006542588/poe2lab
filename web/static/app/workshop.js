@@ -2404,9 +2404,13 @@
     if (!pane) return;
     const pkg = DESKTOP_PKG_INFO || {};
     const ready = Boolean(pkg.available);
+    const hasSetup = pkg.setup_available !== false;
+    const primaryUrl = hasSetup ? (pkg.setup_url || "/downloads/PoE2Lab_Overlay_Setup.exe") : (pkg.download_url || "/downloads/PoE2Lab_Overlay_Win64.zip");
+    const primaryFile = hasSetup ? (pkg.setup_filename || "PoE2Lab_Overlay_Setup.exe") : (pkg.filename || "PoE2Lab_Overlay_Win64.zip");
+    const primarySize = hasSetup ? (pkg.setup_size_mb || pkg.size_mb || "") : (pkg.size_mb || "");
     const metaLine = ready
-      ? `版本 v${esc(pkg.version || "1.0.0")} · Windows 10/11 64位便携免安装 · 体积 ${esc(pkg.size_mb || "")} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 ${esc(pkg.sha256_short || "")}`
-      : `Windows 10/11 64位便携免安装版 · 国际服 + 腾讯国服双区服合一 · 无需安装 Python/Node`;
+      ? `版本 v${esc(pkg.version || "2.0.0")} · Windows 10/11 64位官方安装包（零临时解压秒开 · 支持应用内在线自动升级）· 体积 ${esc(primarySize)} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 ${esc(pkg.sha256_short || "")}`
+      : `Windows 10/11 64位官方安装包 · 国际服 + 腾讯国服二合一 · 支持应用内在线静默更新`;
 
     pane.innerHTML = `
       <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
@@ -2417,20 +2421,23 @@
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <span class="wk-tag wk-tag-safe">100% 官方合规 · 零内存读取</span>
                 <span class="wk-tag wk-tag-cyan">国际服 Global + 腾讯国服 CN 二合一</span>
-                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">本站直链高速下载 · 无需访问 GitHub</span>
+                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">v2.0 全新工作台 UI + 官方安装包</span>
               </div>
-              <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 · PoE2 Lab Overlay</h2>
+              <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 v2.0 · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                专为《流放之路 2》1.0 打造的一站式全能查价与搬砖桌面端（<strong>v1.5.1 全新升级</strong>）：鼠标旁透明查价窗支持<strong>自动 T 级多档组合报价</strong>、<strong>一键传送卖家藏身处买货</strong>与<strong>浮窗内 5 秒 AI 问做装</strong>；三大识图（<kbd>Alt+A</kbd> 截图 / <kbd>Alt+G</kbd> 地面 / <kbd>Alt+V</kbd> 仓库图标）采用<strong>视觉 AI + 1.0 库核验</strong>；免费登录更享<strong>网页↔桌面云端漫游同步（过滤一键下发）</strong>、<strong>全服 1.0 搬砖时薪榜</strong>、<strong>通货盯盘提醒</strong>及<strong>一键复制战报图发群 / 在线短链</strong>！
+                <strong>v2.0 全新架构重构</strong>：升级为左侧分组导航轨 + 面板内分段视图的宽敞工作台 UI，彻底告别拥挤；由单文件改为<strong>独立目录 Windows 安装包</strong>，启动提速 5 倍、彻底杜绝临时目录清理报错，并保留<strong>应用内轻量热更新 + 安装包静默在线升级</strong>！内置多档查价、浮窗 AI 问做装、三大视觉 AI 识图（<kbd>Alt+A/G/V</kbd>）、透明穿透刷图 HUD、网页↔桌面云端同步与全服 1.0 搬砖榜！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
-            <div style="display:flex;flex-direction:column;gap:8px;min-width:240px">
-              <a class="btn btn-primary" href="${esc(pkg.download_url || "/downloads/PoE2Lab_Overlay_Win64.zip")}" download="PoE2Lab_Overlay_Win64.zip" style="padding:12px 20px;font-size:14.5px;font-weight:700;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px">
+            <div style="display:flex;flex-direction:column;gap:8px;min-width:252px">
+              <a class="btn btn-primary" href="${esc(primaryUrl)}" download="${esc(primaryFile)}" style="padding:12px 20px;font-size:14.5px;font-weight:700;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                立即下载桌面悬浮版 (.zip)
+                下载 Windows 安装包 (v${esc(pkg.version || "2.0.0")})
               </a>
-              <div style="font-size:11.5px;color:var(--muted);text-align:center">解压双击即用 · 内含完整离线中文图文说明书</div>
+              <a class="btn btn-gold-outline" href="${esc(pkg.zip_url || "/downloads/PoE2Lab_Overlay_Win64.zip")}" download="PoE2Lab_Overlay_Win64.zip" style="padding:7px 14px;font-size:12px;text-align:center;text-decoration:none">
+                便携绿色版 (.zip${pkg.zip_size_mb ? " · " + esc(pkg.zip_size_mb) : ""})
+              </a>
+              <div style="font-size:11.5px;color:var(--muted);text-align:center">免管理员安装 · 支持应用内在线自动升级</div>
             </div>
           </div>
         </div>

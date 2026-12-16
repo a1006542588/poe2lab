@@ -96,6 +96,54 @@ def _spawn_silent_vbs_updater(
     )
 
 
+def _spawn_silent_installer_updater(
+    vbs_path: Path,
+    pid: int,
+    setup_exe: Path,
+    install_dir: Path,
+    app_exe: Path,
+) -> None:
+    """使用纯 GUI wscript.exe 等待旧进程退出 → 静默运行 Inno Setup 原地覆盖升级 → 自动重启新版（零黑框，支持中文路径）。"""
+    setup_s = _vbs_escape(str(setup_exe))
+    dir_s = _vbs_escape(str(install_dir))
+    app_s = _vbs_escape(str(app_exe))
+    vbs_script = (
+        "On Error Resume Next\r\n"
+        'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
+        'Set sh = CreateObject("WScript.Shell")\r\n'
+        'Set procEnv = sh.Environment("PROCESS")\r\n'
+        'procEnv.Remove "_PYI_APPLICATION_HOME_DIR"\r\n'
+        'procEnv.Remove "_PYI_ARCHIVE_FILE"\r\n'
+        'procEnv.Remove "_PYI_PARENT_PROCESS_LEVEL"\r\n'
+        'procEnv.Remove "_PYI_PARENT_PID"\r\n'
+        'procEnv.Remove "_PYI_SPLASH_IPC"\r\n'
+        'Set wmi = GetObject("winmgmts://./root/cimv2")\r\n'
+        f"targetPid = {int(pid)}\r\n"
+        "For i = 1 To 40\r\n"
+        '  Set procs = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE ProcessId = " & targetPid)\r\n'
+        "  If procs.Count = 0 Then Exit For\r\n"
+        "  WScript.Sleep 250\r\n"
+        "Next\r\n"
+        "WScript.Sleep 300\r\n"
+        f'cmd = """{setup_s}"" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /DIR=""{dir_s}"""\r\n'
+        "sh.Run cmd, 0, True\r\n"
+        "WScript.Sleep 300\r\n"
+        f'If fso.FileExists("{app_s}") Then sh.Run """{app_s}""", 1, False\r\n'
+        f'fso.DeleteFile "{setup_s}", True\r\n'
+        "fso.DeleteFile WScript.ScriptFullName, True\r\n"
+    )
+    vbs_path.write_bytes(b"\xff\xfe" + vbs_script.encode("utf-16-le"))
+    clean_env = {
+        k: v for k, v in os.environ.items()
+        if not k.upper().startswith("_PYI_") and k.upper() not in ("TCL_LIBRARY", "TK_LIBRARY")
+    }
+    subprocess.Popen(
+        ["wscript.exe", "//B", "//Nologo", str(vbs_path)],
+        env=clean_env,
+        close_fds=True,
+    )
+
+
 def _schedule_clean_exit(on_schedule_quit: Callable[[], None] | None) -> None:
     """平滑关闭托盘/热键/窗口并在短延迟后确保进程彻底退出，释放 PyInstaller 锁。"""
     def _do_exit() -> None:
@@ -286,10 +334,11 @@ class DesktopUpdater:
         latest_hotfix = str(manifest.get("hotfix_version") or latest_core)
         min_core_hf = str(manifest.get("min_core_for_hotfix") or latest_core)
         hotfix_url = str(manifest.get("hotfix_url") or "")
+        setup_url = str(manifest.get("setup_url") or "")
         core_exe_url = str(manifest.get("core_exe_url") or "")
         changelog = manifest.get("changelog") or []
 
-        need_core = parse_ver(latest_core) > parse_ver(self.current_core) and bool(core_exe_url)
+        need_core = parse_ver(latest_core) > parse_ver(self.current_core) and bool(setup_url or core_exe_url)
         can_hotfix = (
             not need_core
             and parse_ver(self.current_core) >= parse_ver(min_core_hf)
@@ -301,11 +350,12 @@ class DesktopUpdater:
             status = "hotfix_available"
             kind = "hotfix"
             kb = float(manifest.get("hotfix_size_kb") or 0)
-            size_label = f"{kb:.1f} KB 极速热更新（省 99.6% 流量）" if kb > 0 else "轻量热更新包"
+            size_label = f"{kb:.1f} KB 极速热更新（省 98% 流量）" if kb > 0 else "轻量热更新包"
         elif need_core:
             status = "core_available"
             kind = "core"
-            size_label = f"{manifest.get('core_exe_size_mb') or '约 20 MB'} 完整底座升级"
+            sz = manifest.get("setup_size_mb") or manifest.get("core_exe_size_mb") or "约 20 MB"
+            size_label = f"{sz} 官方安装包静默升级" if setup_url else f"{sz} 完整底座升级"
         else:
             status = "up_to_date"
             kind = "none"
@@ -494,6 +544,39 @@ class DesktopUpdater:
             return {
                 "ok": False,
                 "error": "当前为源码开发运行模式，底座 EXE 自替换仅在打包版 PoE2LabOverlay.exe 中执行。",
+            }
+
+        setup_rel = str(manifest.get("setup_url") or "")
+        if setup_rel:
+            urls = _resolve_download_urls(setup_rel, base, mirror)
+            setup_file = upd_dir / "PoE2Lab_Overlay_Setup_update.exe"
+            ok, err = self._download_with_progress(
+                urls, setup_file, str(manifest.get("setup_sha256") or ""), on_progress
+            )
+            if not ok:
+                return {"ok": False, "error": f"下载新版安装包失败：{err}"}
+
+            if on_progress:
+                on_progress(96, "SHA-256 校验通过，正在准备静默升级并重启…")
+
+            cur_exe = Path(sys.executable).resolve()
+            if (cur_exe.parent / "_internal").is_dir():
+                install_dir = cur_exe.parent
+            else:
+                local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+                install_dir = Path(local_app) / "Programs" / "PoE2LabOverlay"
+            target_exe = install_dir / "PoE2LabOverlay.exe"
+            vbs = upd_dir / "apply_installer_update.vbs"
+            _spawn_silent_installer_updater(vbs, os.getpid(), setup_file, install_dir, target_exe)
+            if on_progress:
+                on_progress(100, "校验通过，正在静默安装新版并自动重启…")
+            _schedule_clean_exit(on_schedule_quit)
+            return {
+                "ok": True,
+                "kind": "core",
+                "new_version": str(manifest.get("core_version") or ""),
+                "restarting": True,
+                "message": f"新版 v{manifest.get('core_version')} 安装包校验通过，正在后台静默升级并自动重启…",
             }
 
         urls = _resolve_download_urls(str(manifest.get("core_exe_url") or ""), base, mirror)

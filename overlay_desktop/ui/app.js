@@ -3,7 +3,18 @@
    ========================================================================== */
 
 (function () {
-  const TABS = ["price", "patches", "maps", "stash", "macros", "campaign", "settings", "manual"];
+  const TABS = ["price", "maps", "stash", "patches", "macros", "campaign", "settings", "manual"];
+
+  const VIEW_META = {
+    price: ["查价与 AI 识装", "Ctrl+D 多档查价 · Alt+A 截图识装 · Alt+G 地面估价"],
+    maps: ["刷图 HUD 与收益榜", "Client.txt 实时计时 · 透明穿透 HUD · 1.0 全服搬砖榜"],
+    stash: ["仓库估值与盯盘", "公开仓直拉 · Alt+V AI 扫私人仓 · 通货/暗金价格提醒"],
+    patches: ["过滤 · 汉化 · 稳帧", "1.0 掉落过滤直装 · 国际服客户端中文 · Config.ini 稳帧"],
+    macros: ["指令 · 正则 · 换汇", "单键单动作指令 · 引路石双语避坑正则 · 实时汇率换算"],
+    campaign: ["1.0 开荒奖励清单", "Alt+C 随时呼出核对永久天赋点、精魂与元素抗性"],
+    settings: ["双服 · 热键 · 构筑", "国际服/国服配置 · 全局热键诊断 · PoB2 换装算伤"],
+    manual: ["使用说明与排障", "无边框设置 · 关闭官方 AI 助手防冲突 · 快捷键速查"],
+  };
 
   const REGEX_PRESETS = [
     { id: "no_regen", kind: "avoid", label: "无法回复/再生生命魔力", cn: "无法(回复|再生)", en: "cannot reg" },
@@ -141,8 +152,8 @@
       btn.addEventListener("keydown", (e) => {
         const idx = buttons.indexOf(btn);
         let next = -1;
-        if (e.key === "ArrowRight") next = (idx + 1) % buttons.length;
-        else if (e.key === "ArrowLeft") next = (idx - 1 + buttons.length) % buttons.length;
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (idx + 1) % buttons.length;
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (idx - 1 + buttons.length) % buttons.length;
         else if (e.key === "Home") next = 0;
         else if (e.key === "End") next = buttons.length - 1;
         if (next >= 0) {
@@ -175,6 +186,13 @@
   function switchTab(tab) {
     const t = TABS.includes(tab) ? tab : "price";
     STATE.activeTab = t;
+    const meta = VIEW_META[t];
+    if (meta) {
+      const ttl = document.getElementById("active-view-title");
+      const sub = document.getElementById("active-view-sub");
+      if (ttl) ttl.textContent = meta[0];
+      if (sub) sub.textContent = meta[1];
+    }
     TABS.forEach((k) => {
       const btn = document.getElementById("tab-" + k);
       const panel = document.getElementById("panel-" + k);
@@ -189,6 +207,19 @@
     if (t === "stash") refreshStash();
     if (t === "patches") refreshPatches();
     if (t === "settings") refreshHotkeys();
+  }
+
+  function switchSubTab(group, sub) {
+    document.querySelectorAll(`.sub-seg-btn[data-sub-group="${group}"]`).forEach((btn) => {
+      const isCur = btn.dataset.sub === sub;
+      btn.setAttribute("aria-selected", isCur ? "true" : "false");
+    });
+    document.querySelectorAll(`.sub-pane[data-sub-pane^="${group}:"]`).forEach((pane) => {
+      pane.classList.toggle("active", pane.dataset.subPane === `${group}:${sub}`);
+    });
+    if (group === "maps" && sub === "board") refreshStrategyBoard();
+    if (group === "settings" && sub === "hotkeys") refreshHotkeys();
+    if (group === "stash" && sub === "alerts") renderPriceAlerts();
   }
 
   /* ==================== Realm & Telemetry ==================== */
@@ -254,7 +285,7 @@
     STATE.config.compact_mode = next;
     await apiCall("set_window_mode", next);
     renderRealmAndTelemetry();
-    toast(next ? "已切换：紧凑悬浮查价模式 (470px)" : "已切换：完整双栏控制台模式 (940px)");
+    toast(next ? "已切换：紧凑悬浮模式 (480px)" : "已切换：完整工作台模式 (1120px)");
   }
 
   async function togglePin() {
@@ -2663,6 +2694,7 @@
 
   window.PoE2OverlayUI = {
     switchTab,
+    switchSubTab,
     setRealm,
     toggleCompact,
     togglePin,

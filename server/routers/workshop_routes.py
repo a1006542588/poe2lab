@@ -141,31 +141,36 @@ def api_workshop_desktop_manifest(request: Request):
 
 @router.get("/desktop_info")
 def api_workshop_desktop_info():
-    """返回本站直链托管的「流放实验室桌面悬浮版」安装包元信息（免 GitHub 直下）。"""
+    """返回本站直链托管的「流放实验室桌面悬浮助手」官方安装包 (Setup.exe) 与便携版 (.zip) 元信息。"""
     import hashlib
     import time as _time
     from engine.agent import ROOT
 
     manifest, _ = _load_desktop_manifest()
-    ver = str(manifest.get("core_version") or "1.3.0")
+    ver = str(manifest.get("core_version") or "2.0.0")
+    setup_path = ROOT / "downloads" / "PoE2Lab_Overlay_Setup.exe"
     zip_path = ROOT / "downloads" / "PoE2Lab_Overlay_Win64.zip"
-    if not zip_path.exists():
+    primary_path = setup_path if setup_path.exists() else zip_path
+    if not primary_path.exists():
         return {
             "available": False,
             "version": ver,
             "hotfix_version": str(manifest.get("hotfix_version") or ver),
-            "filename": "PoE2Lab_Overlay_Win64.zip",
-            "download_url": "/downloads/PoE2Lab_Overlay_Win64.zip",
+            "filename": "PoE2Lab_Overlay_Setup.exe",
+            "download_url": "/downloads/PoE2Lab_Overlay_Setup.exe",
+            "setup_available": False,
+            "setup_url": "/downloads/PoE2Lab_Overlay_Setup.exe",
+            "zip_url": "/downloads/PoE2Lab_Overlay_Win64.zip",
             "size_bytes": 0,
             "size_mb": "0.0 MB",
             "updated_at": "",
             "sha256_short": "",
         }
-    st = zip_path.stat()
-    sha_full = str(manifest.get("core_zip_sha256") or "")
+    st = primary_path.stat()
+    sha_full = str(manifest.get("setup_sha256") if primary_path == setup_path else manifest.get("core_zip_sha256") or "")
     if not sha_full:
         h = hashlib.sha256()
-        with zip_path.open("rb") as f:
+        with primary_path.open("rb") as f:
             for chunk in iter(lambda: f.read(65536), b""):
                 h.update(chunk)
         sha_full = h.hexdigest()
@@ -174,8 +179,15 @@ def api_workshop_desktop_info():
         "version": ver,
         "hotfix_version": str(manifest.get("hotfix_version") or ver),
         "hotfix_size_kb": manifest.get("hotfix_size_kb", 0),
-        "filename": zip_path.name,
-        "download_url": f"/downloads/{zip_path.name}",
+        "filename": primary_path.name,
+        "download_url": f"/downloads/{primary_path.name}",
+        "setup_available": setup_path.exists(),
+        "setup_filename": setup_path.name,
+        "setup_url": f"/downloads/{setup_path.name}",
+        "setup_size_mb": f"{setup_path.stat().st_size / (1024 * 1024):.1f} MB" if setup_path.exists() else "",
+        "zip_available": zip_path.exists(),
+        "zip_url": f"/downloads/{zip_path.name}",
+        "zip_size_mb": f"{zip_path.stat().st_size / (1024 * 1024):.1f} MB" if zip_path.exists() else "",
         "size_bytes": st.st_size,
         "size_mb": f"{st.st_size / (1024 * 1024):.1f} MB",
         "updated_at": _time.strftime("%Y-%m-%d %H:%M", _time.localtime(st.st_mtime)),

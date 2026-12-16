@@ -1180,9 +1180,9 @@ class PoE2LabOverlayApp:
         if self.window:
             try:
                 if compact:
-                    self.window.resize(470, 680)
+                    self.window.resize(480, 700)
                 else:
-                    self.window.resize(940, 690)
+                    self.window.resize(1120, 740)
             except Exception:
                 pass
 
@@ -1318,8 +1318,8 @@ class PoE2LabOverlayApp:
 
             menu = pystray.Menu(
                 pystray.MenuItem("显示 / 隐藏悬浮窗 (F9)", lambda _i, _m: self.show_window() if not self.is_visible else self.hide_to_game(), default=True),
-                pystray.MenuItem("紧凑查价模式 (470px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(True))),
-                pystray.MenuItem("完整双栏模式 (940px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(False))),
+                pystray.MenuItem("紧凑悬浮模式 (480px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(True))),
+                pystray.MenuItem("完整工作台模式 (1120px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(False))),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("打开流放实验室网页版", lambda _i, _m: webbrowser.open(self.cfg.get("server_url") or "https://poe2lab.cc")),
                 pystray.MenuItem("退出流放实验室桌面助手", lambda _i, _m: self.shutdown()),
@@ -1422,13 +1422,13 @@ class PoE2LabOverlayApp:
             title=OVERLAY_WINDOW_TITLE,
             url=str(ui_index),
             js_api=api,
-            width=470 if compact else 940,
-            height=685,
-            min_size=(430, 560),
+            width=480 if compact else 1120,
+            height=700 if compact else 740,
+            min_size=(460, 580),
             frameless=True,
             easy_drag=False,
             on_top=bool(self.cfg.get("always_on_top", True)),
-            background_color="#09080B",
+            background_color="#100D14",
         )
         self.window.events.loaded += self._on_ui_loaded
 
