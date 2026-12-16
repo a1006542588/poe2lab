@@ -1,4 +1,4 @@
-"""流放实验室桌面悬浮助手 · 本机持久化配置存储。
+"""流放实验室桌面悬浮助手 · 本机持久化配置存储 (v1.5.0)。
 
 严格保护用户隐私：所有配置与可选 POESESSID 仅保存在本机
 %APPDATA%\\PoE2LabOverlay\\config.json，绝不上传任何第三方服务器。
@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "1.4.0"
-HOTFIX_VERSION = "1.4.0.4"
+APP_VERSION = "1.5.0"
+HOTFIX_VERSION = "1.5.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -25,6 +25,19 @@ def get_data_dir() -> Path:
 CONFIG_PATH = get_data_dir() / "config.json"
 MARKET_CACHE_PATH = get_data_dir() / "market_cache.json"
 
+DEFAULT_HUD_FIELDS: dict[str, bool] = {
+    "zone": True,
+    "timer": True,
+    "runs": True,
+    "avg": True,
+    "mph": True,
+    "cost": True,
+    "profit": True,
+    "div_hr": True,
+    "deaths": True,
+    "whisper": True,
+}
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "realm": "global",  # global | cn
     "server_url": "https://poe2lab.cc",
@@ -32,6 +45,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cn_league": "瓦尔克拉斯征服者",
     "cn_poesessid": "",
     "global_poesessid": "",
+    "account_name_global": "",
+    "account_name_cn": "",
     "cn_de_rate": 180,
     "cn_mult": 1.0,
     "client_txt_path": "",
@@ -45,6 +60,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "hideout": "F5",
         "reload_filter": "F6",
         "toggle_show": "F9",
+        "snip_appraise": "Alt+A",
+        "ground_scan": "Alt+G",
+        "stash_scan": "Alt+V",
+        "hud_lock": "Alt+L",
     },
     "always_on_top": True,
     "opacity": 0.96,
@@ -52,6 +71,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "popup_opacity": 0.91,
     "popup_auto_hide": True,
     "compact_mode": False,
+    "auto_multi_tier": True,
+    "filter_price_voice": True,
+    "auto_refresh_filter": False,
+    "hud_visible": False,
+    "hud_locked": False,
+    "hud_opacity": 0.84,
+    "hud_layout": "horizontal",  # horizontal | vertical
+    "hud_pos": [24, 96],
+    "hud_fields": dict(DEFAULT_HUD_FIELDS),
+    "active_strategy_id": "breach_juiced",
     "pob_code": "",
     "pob_class": "锐眼",
     "pob_skill": "闪电箭",
@@ -78,6 +107,15 @@ class ConfigStore:
                 if isinstance(raw, dict):
                     merged = dict(DEFAULT_CONFIG)
                     merged.update(raw)
+                    # 合并新增热键与 HUD 字段默认值，老配置无损升级
+                    hk = dict(DEFAULT_CONFIG["hotkeys"])
+                    if isinstance(raw.get("hotkeys"), dict):
+                        hk.update(raw["hotkeys"])
+                    merged["hotkeys"] = hk
+                    hf = dict(DEFAULT_HUD_FIELDS)
+                    if isinstance(raw.get("hud_fields"), dict):
+                        hf.update(raw["hud_fields"])
+                    merged["hud_fields"] = hf
                     if not isinstance(merged.get("campaign_chars"), dict) or not merged["campaign_chars"]:
                         merged["campaign_chars"] = {"1.0 主号": {}}
                     self._data = merged
@@ -103,7 +141,13 @@ class ConfigStore:
             return self.get_all()
         for k, v in patch.items():
             if k in DEFAULT_CONFIG:
-                self._data[k] = v
+                if k == "hud_fields" and isinstance(v, dict):
+                    hf = dict(DEFAULT_HUD_FIELDS)
+                    hf.update(self._data.get("hud_fields") or {})
+                    hf.update({fk: bool(fv) for fk, fv in v.items() if fk in DEFAULT_HUD_FIELDS})
+                    self._data[k] = hf
+                else:
+                    self._data[k] = v
         if self._data.get("realm") not in ("global", "cn"):
             self._data["realm"] = "global"
         self.save()

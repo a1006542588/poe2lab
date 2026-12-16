@@ -278,18 +278,81 @@ html, body {
 }
 .listing-row {
   display: grid;
-  grid-template-columns: 78px 54px 1fr 62px;
+  grid-template-columns: 74px 48px 1fr auto;
   align-items: center;
-  gap: 4px;
-  padding: 3.5px 8px;
+  gap: 5px;
+  padding: 4px 8px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   font-size: 11.5px;
 }
+.listing-row.suspect { opacity: 0.62; background: rgba(248, 113, 113, 0.06); }
 .listing-row:last-child { border-bottom: none; }
 .listing-price { font-weight: 700; color: var(--gold-bright); font-family: var(--mono); }
-.listing-eq { color: var(--cyan-bright); font-family: var(--mono); font-size: 11px; }
-.listing-acct { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
-.listing-time { color: var(--dim); font-family: var(--mono); font-size: 10px; text-align: right; }
+.listing-eq { color: var(--cyan-bright); font-family: var(--mono); font-size: 10.5px; }
+.listing-acct { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; }
+.listing-time { color: var(--dim); font-family: var(--mono); font-size: 9.5px; }
+.buy-btn {
+  padding: 2px 7px; border-radius: 5px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+  border: 1px solid rgba(126, 230, 221, 0.55); background: rgba(126, 230, 221, 0.16); color: #8DE7E0;
+  white-space: nowrap;
+}
+.buy-btn:hover { background: rgba(126, 230, 221, 0.30); }
+.buy-btn.whisper { border-color: rgba(216, 168, 90, 0.45); background: rgba(216, 168, 90, 0.12); color: var(--gold-bright); }
+
+/* Multi-tier auto combo matrix */
+.tier-matrix {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 5px;
+}
+.tier-card {
+  padding: 6px 7px; border-radius: 7px; cursor: pointer; text-align: left;
+  background: rgba(18, 16, 26, 0.92); border: 1px solid rgba(255, 255, 255, 0.10);
+  transition: all 0.12s;
+}
+.tier-card:hover { border-color: rgba(216, 168, 90, 0.55); background: rgba(34, 27, 20, 0.92); }
+.tier-card.active {
+  border-color: rgba(245, 214, 150, 0.85);
+  background: linear-gradient(180deg, rgba(46, 36, 20, 0.92), rgba(20, 17, 26, 0.95));
+  box-shadow: 0 0 12px rgba(216, 168, 90, 0.22);
+}
+.tier-card-title { font-size: 10.5px; font-weight: 700; color: var(--gold-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tier-card-price { font-size: 13px; font-weight: 800; color: #FAF4E8; font-family: var(--mono); margin: 2px 0; }
+.tier-card-sub { font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.premium-strip {
+  padding: 5px 8px; border-radius: 6px; margin-bottom: 5px;
+  background: rgba(216, 168, 90, 0.12); border: 1px solid rgba(216, 168, 90, 0.36);
+  color: #FCE2A4; font-size: 11px; line-height: 1.45;
+}
+.denoise-strip {
+  padding: 4px 8px; border-radius: 6px; margin-top: 5px;
+  background: rgba(248, 113, 113, 0.10); border: 1px solid rgba(248, 113, 113, 0.36);
+  color: #FCA5A5; font-size: 10.5px; line-height: 1.4;
+}
+.sell-bar {
+  display: flex; align-items: center; gap: 5px; margin-top: 5px; flex-wrap: wrap;
+}
+.sell-chip {
+  flex: 1; padding: 4px 6px; border-radius: 6px; cursor: pointer; text-align: center;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(216, 168, 90, 0.28);
+  color: var(--text); font-size: 10.5px; font-family: var(--mono);
+}
+.sell-chip:hover { background: rgba(216, 168, 90, 0.2); border-color: var(--gold-bright); color: var(--gold-bright); }
+.hazard-box {
+  padding: 6px 8px; border-radius: 7px; margin-bottom: 5px;
+  background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.45);
+  font-size: 11px; line-height: 1.5;
+}
+.hazard-box.safe { background: rgba(74, 222, 128, 0.08); border-color: rgba(74, 222, 128, 0.38); }
+.hz-pill {
+  display: inline-block; padding: 1px 6px; border-radius: 4px; margin: 2px 4px 2px 0; font-size: 10.5px; font-weight: 700;
+}
+.hz-pill.danger { background: rgba(248, 113, 113, 0.25); color: #FECACA; border: 1px solid rgba(248, 113, 113, 0.55); }
+.hz-pill.warn { background: rgba(251, 191, 36, 0.2); color: #FDE68A; border: 1px solid rgba(251, 191, 36, 0.45); }
+.hz-pill.juice { background: rgba(74, 222, 128, 0.18); color: #86EFAC; border: 1px solid rgba(74, 222, 128, 0.45); }
+.craft-hint-box {
+  padding: 5px 8px; border-radius: 6px; margin-bottom: 5px;
+  background: rgba(168, 85, 247, 0.11); border: 1px solid rgba(192, 132, 252, 0.4);
+  color: #E9D5FF; font-size: 11px; line-height: 1.45;
+}
 
 .trade-msg {
   padding: 7px 9px;

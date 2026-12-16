@@ -163,7 +163,37 @@
           ${chips.join("")}
         </div>
       </div>
+      ${res.ocr_meta?.source_label ? `<div class="notice-strip">📷 ${esc(res.ocr_meta.source_label)}</div>` : ""}
       ${res.realm_notice ? `<div class="notice-strip">⚡ ${esc(res.realm_notice)}</div>` : ""}`;
+
+    // 1.5) Waystone / Tablet Map Hazards + Crafting Embryo Hints + Multi-Tier Auto Combo Matrix
+    let extrasHtml = "";
+    const mh = res.map_hazards || {};
+    if (mh.is_map_item && ((mh.hazards || []).length || (mh.juices || []).length)) {
+      const hzPills = (mh.hazards || []).map((h) => `<span class="hz-pill ${esc(h.severity)}">⚠ ${esc(h.label)}</span>`).join("");
+      const juPills = (mh.juices || []).map((j) => `<span class="hz-pill juice">✦ ${esc(j)}</span>`).join("");
+      extrasHtml += `<div class="hazard-box ${mh.severity === "safe" ? "safe" : ""}">${hzPills}${juPills}</div>`;
+    }
+    const cp = res.craft_potential || {};
+    if (Array.isArray(cp.hints) && cp.hints.length) {
+      extrasHtml += `<div class="craft-hint-box">${cp.hints.map((h) => `<div>${esc(h)}</div>`).join("")}</div>`;
+    }
+    const matrix = Array.isArray(res.tier_matrix) ? res.tier_matrix : [];
+    const activeTierKey = tr.active_tier_key || (matrix.find((x) => (x.listings || []).length)?.key) || (matrix[0]?.key) || "";
+    if (matrix.length >= 2) {
+      extrasHtml += `
+        <div class="tier-matrix" id="hud-tier-matrix">
+          ${matrix.map((row, idx) => `
+            <button type="button" class="tier-card ${row.key === activeTierKey ? "active" : ""}" onclick="PoE2PopupHUD.selectTier(${idx})" title="${esc((row.mod_labels || []).join(" + "))}">
+              <div class="tier-card-title">${esc(row.title)}</div>
+              <div class="tier-card-price">${esc(row.status_text || "—")}</div>
+              <div class="tier-card-sub">${row.queried ? `${row.total || 0} 件在售` : esc(row.subtitle || "")}</div>
+            </button>`).join("")}
+        </div>`;
+    }
+    if (res.premium_note) {
+      extrasHtml += `<div class="premium-strip">${esc(res.premium_note)}</div>`;
+    }
 
     // 2) Price hero + listings
     const priceSectionHtml = buildTradePriceHtml(mq, tr, p);
@@ -248,6 +278,7 @@
 
     body.innerHTML = `
       ${headerHtml}
+      ${extrasHtml}
       <div id="hud-trade-slot">${priceSectionHtml}</div>
       ${cmpHtml}
       ${modsRowsHtml ? `<div class="mods-box">${modsRowsHtml}</div>` : ""}`;
@@ -290,17 +321,18 @@
     const condStr = condBits.length ? ` · ${condBits.join(" + ")}` : "";
 
     if (list.length && sum.median_ex !== undefined) {
-      const pMin = fmtPrimaryPrice(sum.min_div, sum.min_ex, list[0]);
-      const pMed = fmtPrimaryPrice(sum.median_div, sum.median_ex, list[Math.floor(list.length / 2)]);
+      const pMin = fmtPrimaryPrice(sum.fair_min_div ?? sum.min_div, sum.fair_min_ex ?? sum.min_ex, list[0]);
+      const pMed = fmtPrimaryPrice(sum.fair_median_div ?? sum.median_div, sum.fair_median_ex ?? sum.median_ex, list[Math.floor(list.length / 2)]);
+      const adv = sum.sell_advice || null;
       html += `
         <div class="price-strip">
           <div class="price-box">
-            <div class="price-lbl">在售最低</div>
+            <div class="price-lbl">${sum.suspect_count ? "去噪最低" : "在售最低"}</div>
             <div class="price-val">${esc(pMin.main)}</div>
             ${pMin.sub ? `<div class="price-sub">${esc(pMin.sub)}</div>` : ""}
           </div>
           <div class="price-box">
-            <div class="price-lbl">前10中位价</div>
+            <div class="price-lbl">${sum.suspect_count ? "去噪均价" : "前10中位价"}</div>
             <div class="price-val cyan">${esc(pMed.main)}</div>
             ${pMed.sub ? `<div class="price-sub">${esc(pMed.sub)}</div>` : ""}
           </div>
@@ -310,17 +342,24 @@
             <div class="price-sub">${esc(tr.league || "")}</div>
           </div>
         </div>
+        ${sum.denoise_warning ? `<div class="denoise-strip">🛡️ ${esc(sum.denoise_warning)}</div>` : ""}
+        ${adv ? `
+          <div class="sell-bar">
+            <button type="button" class="sell-chip" onclick="PoE2PopupHUD.copySellNote('${esc(adv.fast.note)}')" title="点击复制定价标签 ${esc(adv.fast.note)}">${esc(adv.fast.label)} ${esc(adv.fast.price)}</button>
+            <button type="button" class="sell-chip" onclick="PoE2PopupHUD.copySellNote('${esc(adv.normal.note)}')" title="点击复制定价标签 ${esc(adv.normal.note)}">${esc(adv.normal.label)} ${esc(adv.normal.price)}</button>
+            <button type="button" class="sell-chip" onclick="PoE2PopupHUD.copySellNote('${esc(adv.patient.note)}')" title="点击复制定价标签 ${esc(adv.patient.note)}">${esc(adv.patient.label)} ${esc(adv.patient.price)}</button>
+          </div>` : ""}
         <div class="listings-box" style="margin-top:5px">
           <div class="listings-head">
             <span>实盘前 ${Math.min(6, list.length)} 条挂单${esc(condStr)}</span>
             <span class="mono">${tr.total || list.length} 件</span>
           </div>
-          ${list.slice(0, 6).map((l) => `
-            <div class="listing-row">
+          ${list.slice(0, 6).map((l, idx) => `
+            <div class="listing-row ${l.suspect ? "suspect" : ""}" title="${l.suspect ? esc(l.suspect_reason) : esc(l.account || "")}">
               <span class="listing-price">${esc(l.amount)} ${esc(l.currency_short || l.currency)}</span>
               <span class="listing-eq">${l.exalted_eq}E</span>
-              <span class="listing-acct" title="${esc(l.account || "")}">${esc(l.account || "—")}</span>
-              <span class="listing-time">${esc((l.indexed || "").slice(5, 16))}</span>
+              <span class="listing-acct">${l.suspect ? "⚠ " : ""}${esc(l.account || "—")}</span>
+              <button type="button" class="buy-btn ${l.is_instant_buyout ? "" : "whisper"}" onclick="PoE2PopupHUD.travelBuy(${idx})" title="${l.is_instant_buyout ? "一键传送至卖家藏身处直接从商人购买" : "一键官方密语 / 复制密语购买"}">${l.is_instant_buyout ? "🚪传送买" : "💬密语"}</button>
             </div>`).join("")}
         </div>`;
     } else if (tr && (tr.error || tr.message)) {
@@ -462,10 +501,71 @@
     }
   }
 
+  async function selectTier(idx) {
+    const res = STATE.lastRes;
+    const matrix = res && Array.isArray(res.tier_matrix) ? res.tier_matrix : [];
+    const row = matrix[idx];
+    if (!row) return;
+    document.querySelectorAll("#hud-tier-matrix .tier-card").forEach((el, i) => el.classList.toggle("active", i === idx));
+    if (row.queried && row.trade) {
+      STATE.lastRes.trade = row.trade;
+      if (row.trade.portal_url) STATE.portalUrl = row.trade.portal_url;
+      const slot = document.getElementById("hud-trade-slot");
+      if (slot) slot.innerHTML = buildTradePriceHtml(STATE.lastRes.market_quote, row.trade, STATE.lastRes.parsed);
+      return;
+    }
+    showToast(`正在按需查询「${row.title}」…`);
+    const resp = await apiCall("popup_query_mods", res.parsed, row.filters || [], row.dps_min ?? null);
+    if (resp && resp.trade) {
+      row.queried = true;
+      row.trade = resp.trade;
+      row.listings = resp.trade.listings || [];
+      row.total = resp.trade.total || 0;
+      row.summary = resp.trade.summary || {};
+      const sm = row.summary;
+      const medD = Number(sm.fair_median_div || sm.median_div || 0);
+      const medE = Number(sm.fair_median_ex || sm.median_ex || 0);
+      row.status_text = row.listings.length ? (medD >= 0.2 ? `${medD.toFixed(2)} D` : `${Math.round(medE)} E`) : "0 件";
+      STATE.lastRes.trade = resp.trade;
+      if (resp.trade.portal_url) STATE.portalUrl = resp.trade.portal_url;
+      onPopupResult(STATE.lastRes);
+    }
+  }
+
+  async function travelBuy(idx) {
+    const tr = STATE.lastRes && STATE.lastRes.trade;
+    const item = tr && Array.isArray(tr.listings) ? tr.listings[idx] : null;
+    if (!item) return;
+    const realm = STATE.lastRes?.realm || "global";
+    const resp = await apiCall(
+      "travel_to_hideout",
+      realm,
+      item.hideout_token || "",
+      item.whisper_token || "",
+      item.whisper || "",
+      STATE.portalUrl || tr.portal_url || "",
+    );
+    if (resp && resp.ok) {
+      showToast(resp.message || "已触发传送！");
+    } else if (resp) {
+      showToast(resp.error || "传送失败");
+      if (resp.needs_portal && resp.portal_url) apiCall("open_url", resp.portal_url);
+    }
+  }
+
+  async function copySellNote(note) {
+    if (!note) return;
+    await apiCall("copy_text", note);
+    showToast(`已复制定价标签：${note}`);
+  }
+
   window.PoE2PopupHUD = {
     onPopupLoading,
     onPopupResult,
     requeryMods,
+    selectTier,
+    travelBuy,
+    copySellNote,
     togglePin,
     close,
     expandToMain,

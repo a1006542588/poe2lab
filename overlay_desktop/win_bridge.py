@@ -86,6 +86,7 @@ SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
 
 GWL_EXSTYLE = -20
+WS_EX_TRANSPARENT = 0x00000020
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_LAYERED = 0x00080000
 LWA_ALPHA = 0x00000002
@@ -103,15 +104,23 @@ HK_CAMPAIGN = 1004
 HK_HIDEOUT = 1005
 HK_RELOAD_FILTER = 1006
 HK_TOGGLE_SHOW = 1007
+HK_SNIP_APPRAISE = 1008
+HK_GROUND_SCAN = 1009
+HK_STASH_SCAN = 1010
+HK_HUD_LOCK = 1011
 
 HOTKEY_META: list[dict[str, Any]] = [
     {"id": HK_PRICE_CHECK, "key": "price_check", "label": "悬停装备查价", "default": "Ctrl+D"},
     {"id": HK_COMPARE_GEAR, "key": "compare_gear", "label": "悬停换装对比", "default": "Alt+E"},
-    {"id": HK_MAP_HUD, "key": "map_hud", "label": "刷图节奏 HUD", "default": "Alt+M"},
+    {"id": HK_SNIP_APPRAISE, "key": "snip_appraise", "label": "截图框选识装查价", "default": "Alt+A"},
+    {"id": HK_GROUND_SCAN, "key": "ground_scan", "label": "地面掉落 OCR 估价", "default": "Alt+G"},
+    {"id": HK_STASH_SCAN, "key": "stash_scan", "label": "仓库页快照估值", "default": "Alt+V"},
+    {"id": HK_HUD_LOCK, "key": "hud_lock", "label": "刷图 HUD 穿透锁/解锁", "default": "Alt+L"},
+    {"id": HK_MAP_HUD, "key": "map_hud", "label": "呼出/隐藏刷图 HUD", "default": "Alt+M"},
     {"id": HK_CAMPAIGN, "key": "campaign", "label": "1.0 开荒清单", "default": "Alt+C"},
     {"id": HK_HIDEOUT, "key": "hideout", "label": "一键回藏身处", "default": "F5"},
     {"id": HK_RELOAD_FILTER, "key": "reload_filter", "label": "重载掉落过滤", "default": "F6"},
-    {"id": HK_TOGGLE_SHOW, "key": "toggle_show", "label": "显隐悬浮窗", "default": "F9"},
+    {"id": HK_TOGGLE_SHOW, "key": "toggle_show", "label": "显隐主控台", "default": "F9"},
 ]
 
 DEFAULT_HOTKEY_MAP: dict[str, str] = {m["key"]: m["default"] for m in HOTKEY_META}
@@ -595,7 +604,7 @@ def set_window_opacity(hwnd: int, opacity: float = 0.90, tool_window: bool = Fal
     if not hwnd or not user32.IsWindow(hwnd):
         return False
     try:
-        clamped = max(0.55, min(1.0, float(opacity)))
+        clamped = max(0.30, min(1.0, float(opacity)))
         alpha = int(round(clamped * 255))
         ex = int(user32.GetWindowLongW(hwnd, GWL_EXSTYLE))
         new_ex = ex | WS_EX_LAYERED
@@ -604,6 +613,91 @@ def set_window_opacity(hwnd: int, opacity: float = 0.90, tool_window: bool = Fal
         if new_ex != ex:
             user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex)
         return bool(user32.SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA))
+    except Exception:
+        return False
+
+
+def set_window_clickthrough(
+    hwnd: int,
+    enabled: bool = True,
+    opacity: float | None = None,
+    tool_window: bool = True,
+) -> bool:
+    """开启/关闭 Win32 硬件鼠标穿透（WS_EX_TRANSPARENT | WS_EX_LAYERED），刷图时点击直穿游戏不误触。"""
+    if not hwnd or not user32.IsWindow(hwnd):
+        return False
+    try:
+        ex = int(user32.GetWindowLongW(hwnd, GWL_EXSTYLE))
+        new_ex = ex | WS_EX_LAYERED
+        if tool_window:
+            new_ex |= WS_EX_TOOLWINDOW
+        if enabled:
+            new_ex |= WS_EX_TRANSPARENT
+        else:
+            new_ex &= ~WS_EX_TRANSPARENT
+        if new_ex != ex:
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex)
+        if opacity is not None:
+            clamped = max(0.25, min(1.0, float(opacity)))
+            user32.SetLayeredWindowAttributes(hwnd, 0, int(round(clamped * 255)), LWA_ALPHA)
+        return True
+    except Exception:
+        return False
+
+
+def get_window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
+    """读取窗口当前屏幕物理像素矩形 (left, top, width, height)。"""
+    if hwnd and user32.IsWindow(hwnd):
+        rect = wintypes.RECT()
+        if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return int(rect.left), int(rect.top), int(rect.right - rect.left), int(rect.bottom - rect.top)
+    return None
+
+
+def get_monitor_full_rect(x: int = 0, y: int = 0) -> tuple[int, int, int, int]:
+    """获取所在显示器的完整屏幕区域 (left, top, width, height)，供全屏框选截图与地面掉落浮层使用。"""
+    try:
+        pt = wintypes.POINT(int(x), int(y))
+        hmon = user32.MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+        if hmon:
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(MONITORINFO)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcMonitor
+                return int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)
+    except Exception:
+        pass
+    w = int(user32.GetSystemMetrics(0) or 1920)
+    h = int(user32.GetSystemMetrics(1) or 1080)
+    return 0, 0, w, h
+
+
+def position_floating_window(
+    hwnd: int,
+    x: int,
+    y: int,
+    width: int | None = None,
+    height: int | None = None,
+    *,
+    opacity: float = 0.85,
+    clickthrough: bool = False,
+    activate: bool = False,
+) -> bool:
+    """将透明悬浮 HUD / 浮层置顶并定位到任意屏幕坐标（支持鼠标穿透与不抢焦点）。"""
+    if not hwnd or not user32.IsWindow(hwnd):
+        return False
+    try:
+        set_window_clickthrough(hwnd, enabled=clickthrough, opacity=opacity, tool_window=True)
+        flags = SWP_SHOWWINDOW | (0 if activate else SWP_NOACTIVATE)
+        if width is None or height is None:
+            flags |= SWP_NOSIZE
+            w, h = 0, 0
+        else:
+            w, h = max(120, int(width)), max(48, int(height))
+        user32.SetWindowPos(hwnd, HWND_TOPMOST, int(x), int(y), w, h, flags)
+        if activate:
+            focus_window(hwnd)
+        return True
     except Exception:
         return False
 

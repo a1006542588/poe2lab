@@ -196,6 +196,7 @@ class FilterConfigReq(BaseModel):
     show_salvage: bool = True
     show_scrolls: bool = False
     show_rare_jewelry: bool = True
+    enable_price_voice: bool = False
     build_archetype: str = ""
     workbench_class: str = ""
     highlight_bases: list[str] = Field(default_factory=list)

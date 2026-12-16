@@ -119,7 +119,11 @@
       </button>
       <button type="button" class="nav-tab" id="tab-maps" role="tab" aria-selected="false" aria-controls="panel-maps" tabindex="-1" data-tab="maps">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
-        实时刷图
+        实时刷图与HUD
+      </button>
+      <button type="button" class="nav-tab" id="tab-stash" role="tab" aria-selected="false" aria-controls="panel-stash" tabindex="-1" data-tab="stash">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8V21H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+        仓库估值
       </button>
       <button type="button" class="nav-tab" id="tab-macros" role="tab" aria-selected="false" aria-controls="panel-macros" tabindex="-1" data-tab="macros">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -147,11 +151,16 @@
           <!-- Left: Appraisal Result -->
           <div class="stack">
             <div class="card card-gold">
-              <div class="row-between" style="margin-bottom:8px">
-                <span style="font-size:13px;font-weight:700;color:var(--gold-bright)">游戏内悬停装备按原生 <kbd>Ctrl+C</kbd> / <kbd>Ctrl+Alt+C</kbd> 自动秒弹查价（国服免反作弊拦截）· 或 <kbd>Ctrl+D</kbd> / <kbd>Alt+E</kbd></span>
-                <div class="row" style="gap:6px">
-                  <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.previewCursorPopup()" title="在当前鼠标旁测试弹出半透明悬浮查价窗">测试鼠标旁透明弹窗</button>
-                  <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.checkClipboard()">读取剪贴板查价</button>
+              <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+                <span style="font-size:12.5px;font-weight:700;color:var(--gold-bright)">悬停按 <kbd>Ctrl+D</kbd>/<kbd>Ctrl+C</kbd> 多档组合秒查 · <kbd>Alt+A</kbd> 框选截图识装 · <kbd>Alt+G</kbd> 扫地面估价</span>
+                <div class="row" style="gap:5px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.startSnipAppraise()" title="全屏暗金框选任意装备截图并自动多档查价 + 一键传送买货 (Alt+A)">📷 框选截图查价</button>
+                  <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.pasteScreenshotAppraise(false)" title="直接识别剪贴板里的装备截图（支持 QQ/微信/系统截图，也可直接按 Ctrl+V）">📋 粘贴截图识装</button>
+                  <button type="button" class="btn btn-sm" onclick="document.getElementById('item-img-file').click()" title="从硬盘选择装备截图上传识图">📂 传图</button>
+                  <input type="file" id="item-img-file" accept="image/png,image/jpeg,image/webp" hidden onchange="PoE2OverlayUI.onUploadScreenshot(this)" />
+                  <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.triggerGroundScanNow()" title="识别当前游戏画面地面掉落并直接显示值多少 D (Alt+G)">💎 地面估价</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.previewCursorPopup()" title="在当前鼠标旁测试弹出半透明悬浮查价窗">测试浮窗</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.checkClipboard()">读剪贴板</button>
                 </div>
               </div>
               <div class="row" style="gap:6px">
@@ -318,6 +327,10 @@
                     </select>
                   </div>
                 </div>
+                <label style="display:flex;align-items:center;gap:7px;margin-bottom:8px;cursor:pointer;font-size:12px;color:var(--gold-bright)">
+                  <input type="checkbox" id="pf-voice" checked style="width:15px;height:15px;accent-color:#D8A85A" />
+                  <span>🔊 开启「掉落实时语音报价值」(<code>CustomAlertSoundOptional</code> · ≥1D 单品直报约几神圣，100% 合规不改包)</span>
+                </label>
                 <div class="row" style="gap:6px;margin-bottom:9px">
                   <button type="button" class="btn btn-primary btn-sm" id="btn-pf-install" onclick="PoE2OverlayUI.installFilterNow()">一键生成并直装进游戏</button>
                   <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.runChatCmd('/reloaditemfilter')">游戏内热重载 (F6)</button>
@@ -391,6 +404,62 @@
             <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.refreshMaps()">立即刷新</button>
           </div>
 
+          <!-- v1.5.0 透明可拖拽 + 鼠标穿透刷图收益 HUD 控制中心 -->
+          <div class="card card-gold">
+            <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+              <div class="row" style="gap:8px">
+                <strong style="font-size:13.5px;color:var(--gold-bright)">透明游戏内刷图收益 HUD（任意拖放 · 鼠标穿透不误触）</strong>
+                <span class="pill pill-cyan" id="hud-ctrl-state">未开启</span>
+              </div>
+              <div class="row" style="gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-hud-toggle" onclick="PoE2OverlayUI.toggleFloatingHud()">打开透明刷图 HUD (Alt+M)</button>
+                <button type="button" class="btn btn-cyan btn-sm" id="btn-hud-lock" onclick="PoE2OverlayUI.toggleHudLockFromMain()">🔒 穿透锁 (Alt+L)</button>
+                <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.toggleHudLayoutFromMain()">切换横/竖排</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetFarmingSession()">重置本轮账本</button>
+              </div>
+            </div>
+
+            <div class="grid-equal" style="gap:8px;margin-bottom:8px">
+              <div>
+                <label class="field-label" for="farm-strat-sel">单图消耗成本策略（进新图自动扣账）</label>
+                <div class="row" style="gap:6px">
+                  <select id="farm-strat-sel" style="flex:1" onchange="PoE2OverlayUI.onChangeFarmingStrategy(this.value)"></select>
+                  <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.addCustomStrategy()">自定义成本</button>
+                </div>
+              </div>
+              <div>
+                <label class="field-label">快速收益记账 &amp; HUD 透明度 (<span id="hud-op-lbl" class="mono">84%</span>)</label>
+                <div class="row" style="gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.quickAddLoot('神圣石', 0, 1)">+1D</button>
+                  <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.quickAddLoot('大货通货', 50, 0)">+50E</button>
+                  <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.triggerGroundScanNow()">📷 扫地面收益</button>
+                  <input type="range" id="hud-op-slider" min="30" max="95" value="84" style="width:92px" oninput="PoE2OverlayUI.onHudOpacityInput(this.value)" />
+                </div>
+              </div>
+            </div>
+
+            <div class="kpi-grid" style="margin-bottom:8px">
+              <div class="kpi-card"><div class="kpi-label">本轮总消耗</div><div class="kpi-val mono" id="farm-cost-val" style="color:var(--crimson-bright)">-0.00 D</div></div>
+              <div class="kpi-card"><div class="kpi-label">本轮总产出</div><div class="kpi-val mono" id="farm-gross-val" style="color:var(--cyan-bright)">+0.00 D</div></div>
+              <div class="kpi-card"><div class="kpi-label">净收益</div><div class="kpi-val mono" id="farm-net-val" style="color:var(--emerald)">+0.00 D</div></div>
+              <div class="kpi-card"><div class="kpi-label">实时时薪</div><div class="kpi-val mono" id="farm-dhr-val" style="color:var(--gold-bright)">+0.00 D/h</div></div>
+            </div>
+
+            <div class="row" style="gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted)" id="hud-fields-checks">
+              <strong style="color:var(--gold-bright)">HUD 自定义显示项：</strong>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="zone" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 地图名</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="timer" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 实时计时</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="runs" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 图数</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="avg" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 均耗</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="mph" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 效率/h</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="cost" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 总消耗</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="profit" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 净收益</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="div_hr" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 时薪 D/h</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="deaths" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 阵亡</label>
+              <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="whisper" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 交易密语</label>
+            </div>
+          </div>
+
           <div class="kpi-grid">
             <div class="kpi-card"><div class="kpi-label">近期刷图数</div><div class="kpi-val mono" id="kpi-runs" style="color:var(--gold-bright)">0</div></div>
             <div class="kpi-card"><div class="kpi-label">平均单图耗时</div><div class="kpi-val mono" id="kpi-avg" style="color:var(--cyan-bright)">0:00</div></div>
@@ -418,6 +487,63 @@
                 <span class="pill pill-gold mono" id="map-whisper-cnt">0 条</span>
               </div>
               <div id="map-whispers-list" class="stack" style="max-height:300px;overflow-y:auto"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 2.5: Dual-Track Stash Net Worth Valuation Center (v1.5.0) -->
+      <section class="tab-panel" id="panel-stash" role="tabpanel" aria-labelledby="tab-stash">
+        <div class="stack">
+          <div class="card card-gold">
+            <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+              <div>
+                <strong style="font-size:14px;color:var(--gold-bright)">双轨仓库净资产中心（每页价值 · 单品市价 · 倾倒页收益结算）</strong>
+                <div class="muted" style="font-size:11.5px;margin-top:2px">轨道 A 精准直拉官方公开页/商人页；轨道 B 按 <kbd>Alt+V</kbd> 一键视觉扫描私人通货页/预兆页/倾倒页！</div>
+              </div>
+              <span class="pill pill-emerald" id="stash-sync-time">未同步</span>
+            </div>
+
+            <div class="kpi-grid" style="margin-bottom:10px">
+              <div class="kpi-card"><div class="kpi-label">仓库总净资产 (神圣)</div><div class="kpi-val mono" id="stash-tot-div" style="color:var(--gold-bright)">0.00 D</div></div>
+              <div class="kpi-card"><div class="kpi-label">折合崇高总量</div><div class="kpi-val mono" id="stash-tot-ex" style="color:var(--cyan-bright)">0 E</div></div>
+              <div class="kpi-card"><div class="kpi-label">已盘点页数 / 件数</div><div class="kpi-val mono" id="stash-tot-cnt">0 页 / 0 件</div></div>
+              <div class="kpi-card"><div class="kpi-label">低价被秒 / 滞销预警</div><div class="kpi-val mono" id="stash-alert-cnt" style="color:var(--crimson-bright)">0 条</div></div>
+            </div>
+
+            <div class="grid-equal" style="gap:8px">
+              <div style="padding:9px;border-radius:8px;background:rgba(92,199,191,0.06);border:1px solid rgba(92,199,191,0.28)">
+                <div style="font-size:12px;font-weight:700;color:var(--cyan-bright);margin-bottom:6px">轨道 A · 公开页 / 商人页 100% 精确直拉</div>
+                <div class="row" style="gap:6px">
+                  <input type="text" id="stash-acct-inp" style="flex:1" placeholder="输入游戏账号名（如 ExileName#1234）" />
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-stash-pub" onclick="PoE2OverlayUI.syncPublicStashNow()">拉取公开仓库</button>
+                </div>
+              </div>
+              <div style="padding:9px;border-radius:8px;background:rgba(216,168,90,0.07);border:1px solid rgba(216,168,90,0.3)">
+                <div style="font-size:12px;font-weight:700;color:var(--gold-bright);margin-bottom:6px">轨道 B · 私人仓库页视觉快照扫描 (<kbd>Alt+V</kbd>)</div>
+                <div class="row" style="gap:6px">
+                  <input type="text" id="stash-vis-name" style="flex:1" value="通货/倾倒页" placeholder="给当前仓库页起个名（如 通货页 / Dump1）" />
+                  <button type="button" class="btn btn-cyan btn-sm" id="btn-stash-vis" onclick="PoE2OverlayUI.scanPrivateStashNow()">📷 扫描当前仓页</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="stash-alerts-root"></div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-title">
+                <span>各仓库页价值明细（支持设开刷基准算真实 D/小时）</span>
+              </div>
+              <div id="stash-tabs-root" class="stack" style="max-height:360px;overflow-y:auto"></div>
+            </div>
+            <div class="card">
+              <div class="card-title">
+                <span>全仓高价值单品 Top 20 &amp; 资产趋势</span>
+              </div>
+              <div class="pace-bars" id="stash-hist-bars" style="margin-bottom:8px"></div>
+              <div style="max-height:280px;overflow-y:auto" id="stash-top-items-root"></div>
             </div>
           </div>
         </div>
@@ -560,7 +686,22 @@
                   </div>
                 </div>
 
+                <div class="grid-equal">
+                  <div>
+                    <label class="field-label" for="set-acct-global">国际服游戏账号名（供公开仓库估值直拉，含 #数字）</label>
+                    <input type="text" id="set-acct-global" placeholder="如：ExileName#1234" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="set-acct-cn">腾讯国服账号名（供公开仓库估值直拉）</label>
+                    <input type="text" id="set-acct-cn" placeholder="如：国服集市卖家账号名" />
+                  </div>
+                </div>
+
                 <div class="stack" style="gap:6px;padding:8px 10px;border-radius:8px;background:rgba(216,168,90,0.06);border:1px solid rgba(216,168,90,0.25)">
+                  <label class="row" style="gap:6px;cursor:pointer;font-size:12.5px">
+                    <input type="checkbox" id="set-auto-multi-tier" checked />
+                    <strong>自动按 T 级拆出多档词缀组合查价（推荐）</strong><span class="dim" style="font-size:11.5px">— 免手动勾选，同时显示精准全核 / 核心双轴 / 保底价</span>
+                  </label>
                   <label class="row" style="gap:6px;cursor:pointer;font-size:12.5px">
                     <input type="checkbox" id="set-popup-mode" />
                     <strong>鼠标旁半透明悬浮查价窗（推荐）</strong><span class="dim" style="font-size:11.5px">— 按 Ctrl+D / Alt+E 直接在鼠标位置弹出，不切回大窗口</span>

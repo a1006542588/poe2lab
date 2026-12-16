@@ -29,15 +29,27 @@ HOTFIX_INFO = bootstrap_hotfix()
 from auth_client import AuthClient
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from patch_manager import PatchManager, _merge_ini_text
+from stash_ledger import FarmingLedger, StashValuationEngine
 from trade_client import SAMPLE_ITEMS, TradeClient
+from vision_ocr import (
+    analyze_item_screenshot,
+    capture_screen_region_png,
+    grab_clipboard_image_data_url,
+    scan_ground_drops,
+    scan_stash_screenshot,
+)
 from win_bridge import (
     DEFAULT_HOTKEY_MAP,
     HK_CAMPAIGN,
     HK_COMPARE_GEAR,
+    HK_GROUND_SCAN,
     HK_HIDEOUT,
+    HK_HUD_LOCK,
     HK_MAP_HUD,
     HK_PRICE_CHECK,
     HK_RELOAD_FILTER,
+    HK_SNIP_APPRAISE,
+    HK_STASH_SCAN,
     HK_TOGGLE_SHOW,
     HotkeyManager,
     capture_hovered_item_text,
@@ -48,12 +60,16 @@ from win_bridge import (
     get_clipboard_text,
     get_cursor_pos,
     get_foreground_window_info,
+    get_monitor_full_rect,
+    get_window_rect,
     is_poe2_foreground,
     is_poe2_window,
     looks_like_poe2_item,
+    position_floating_window,
     relaunch_as_admin,
     send_single_chat_command,
     set_clipboard_text,
+    set_window_clickthrough,
     set_window_opacity,
     show_popup_near_cursor,
     user32,
@@ -61,6 +77,9 @@ from win_bridge import (
 
 OVERLAY_WINDOW_TITLE = "流放实验室 · 桌面悬浮助手"
 POPUP_WINDOW_TITLE = "流放实验室 · 悬浮查价"
+HUD_WINDOW_TITLE = "流放实验室 · 刷图收益 HUD"
+SNIP_WINDOW_TITLE = "流放实验室 · 框选截图识装查价"
+DROP_WINDOW_TITLE = "流放实验室 · 地面掉落实时估价"
 
 
 def resource_path(rel: str) -> Path:
@@ -92,6 +111,8 @@ class OverlayBridgeAPI:
             "config": self._app.cfg.get_all(),
             "market": self._app.trade.get_market_summary(),
             "maps": self._app.watcher.get_snapshot(),
+            "farming": self._app.get_farming_summary(),
+            "stash": self._app.stash.get_overview(),
             "patches": self._app.patches.get_overview(),
             "account": self._app.auth.get_cached_state(),
             "update": self._app.updater.get_status(),
@@ -162,6 +183,9 @@ class OverlayBridgeAPI:
             phwnd = self._app._get_popup_hwnd()
             if phwnd:
                 set_window_opacity(phwnd, float(updated.get("popup_opacity") or 0.91), tool_window=True)
+        if any(k in (patch or {}) for k in ("hud_opacity", "hud_layout", "hud_fields", "hud_locked")):
+            self._app.apply_hud_appearance()
+            self._app.push_hud_update()
         if "client_txt_path" in (patch or {}):
             self._app.watcher.set_path(str(updated.get("client_txt_path") or ""))
         return {"ok": True, "config": updated}
@@ -358,7 +382,202 @@ class OverlayBridgeAPI:
         return self._app.patches.run_client_zh_patch(action=action, game_dir=game_dir)
 
     def install_loot_filter(self, opts: dict[str, Any]) -> dict[str, Any]:
-        return self._app.patches.install_loot_filter(opts or {})
+        mkt_items = (self._app.trade.market_snap or {}).get("items") or []
+        return self._app.patches.install_loot_filter(opts or {}, market_items=mkt_items)
+
+    # ---------- v1.5.0 一键传送卖家藏身处、截图识装查价、地面 OCR、透明刷图 HUD、仓库估值 ----------
+    def travel_to_hideout(
+        self,
+        realm: str = "global",
+        hideout_token: str = "",
+        whisper_token: str = "",
+        whisper_text: str = "",
+        portal_url: str = "",
+    ) -> dict[str, Any]:
+        res = self._app.trade.travel_to_seller_hideout(
+            realm=realm,
+            hideout_token=hideout_token,
+            whisper_token=whisper_token,
+            whisper_text=whisper_text,
+            portal_url=portal_url,
+        )
+        if res.get("ok") and res.get("mode") == "copy_whisper" and res.get("whisper_text"):
+            set_clipboard_text(res["whisper_text"])
+            res["message"] = "已复制传统交易密语到剪贴板，切回游戏回车 Ctrl+V 即可密语卖家！"
+        elif res.get("ok") and res.get("mode") == "hideout_travel":
+            # 传送触发后自动交还游戏焦点，丝滑切回读条进卖家藏身处
+            self._app.hide_popup(refocus_game=True)
+        return res
+
+    def appraise_screenshot_data(self, image_data_url: str, prefer_ai: bool = False) -> dict[str, Any]:
+        res = analyze_item_screenshot(
+            image_data_url,
+            self._app.cfg,
+            self._app.trade,
+            prefer_ai=bool(prefer_ai),
+            fetch_live_trade=True,
+        )
+        if res.get("ok"):
+            self._app._push_js("onPriceResult", res)
+        return res
+
+    def appraise_clipboard_image(self, prefer_ai: bool = False) -> dict[str, Any]:
+        data_url = grab_clipboard_image_data_url()
+        if not data_url:
+            return {"ok": False, "error": "剪贴板中未检测到图片！请先用系统截图 / QQ / 微信复制一张装备截图，或按 Alt+A 框选屏幕。"}
+        return self.appraise_screenshot_data(data_url, prefer_ai=bool(prefer_ai))
+
+    def start_snip_capture(self) -> dict[str, Any]:
+        threading.Thread(target=self._app.start_snip_flow, daemon=True).start()
+        return {"ok": True}
+
+    def finish_snip_region(self, x: int, y: int, w: int, h: int) -> dict[str, Any]:
+        threading.Thread(target=self._app.finish_snip_flow, args=(int(x), int(y), int(w), int(h)), daemon=True).start()
+        return {"ok": True}
+
+    def cancel_snip(self) -> dict[str, Any]:
+        self._app.hide_snip(refocus_game=True)
+        return {"ok": True}
+
+    def trigger_ground_scan(self) -> dict[str, Any]:
+        threading.Thread(target=self._app.run_ground_scan_flow, daemon=True).start()
+        return {"ok": True}
+
+    def hide_drop_overlay(self) -> dict[str, Any]:
+        self._app.hide_drop_overlay(refocus_game=True)
+        return {"ok": True}
+
+    def get_hud_state(self) -> dict[str, Any]:
+        return self._app.build_hud_payload()
+
+    def set_hud_visible(self, visible: bool) -> dict[str, Any]:
+        self._app.set_hud_visible(bool(visible))
+        return {"ok": True, "visible": bool(visible)}
+
+    def set_hud_locked(self, locked: bool) -> dict[str, Any]:
+        self._app.cfg.update({"hud_locked": bool(locked)})
+        self._app.apply_hud_appearance()
+        payload = self._app.build_hud_payload()
+        self._app.push_hud_update()
+        self._app._push_js("onHudStateSync", payload)
+        return payload
+
+    def update_hud_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
+        allowed = {"hud_opacity", "hud_layout", "hud_fields", "hud_locked", "hud_pos"}
+        clean = {k: v for k, v in (patch or {}).items() if k in allowed}
+        if clean:
+            self._app.cfg.update(clean)
+        self._app.apply_hud_appearance()
+        payload = self._app.build_hud_payload()
+        self._app.push_hud_update()
+        self._app._push_js("onHudStateSync", payload)
+        return payload
+
+    def hud_save_current_pos(self) -> dict[str, Any]:
+        hhwnd = self._app._get_hud_hwnd()
+        if hhwnd:
+            rect = get_window_rect(hhwnd)
+            if rect:
+                self._app.cfg.update({"hud_pos": [rect[0], rect[1]]})
+        return {"ok": True}
+
+    def open_main_tab(self, tab: str = "maps") -> dict[str, Any]:
+        self._app.show_window(tab or "maps")
+        return {"ok": True}
+
+    def farming_set_strategy(self, strategy_id: str, custom_cost_ex: Any = None, custom_name: str = "") -> dict[str, Any]:
+        cost_v = float(custom_cost_ex) if custom_cost_ex not in (None, "") else None
+        self._app.farming.set_strategy(strategy_id, custom_cost_ex=cost_v, custom_name=custom_name)
+        payload = self._app.build_hud_payload()
+        self._app.push_hud_update()
+        self._app._push_js("onFarmingUpdated", payload["ledger"])
+        return payload
+
+    def farming_add_loot(self, label: str, ex_val: float = 0.0, div_val: float = 0.0, source: str = "manual") -> dict[str, Any]:
+        d2e = self._app._get_current_d2e()
+        self._app.farming.add_loot(label, exalted=float(ex_val or 0), divine=float(div_val or 0), d2e=d2e, source=source)
+        payload = self._app.build_hud_payload()
+        self._app.push_hud_update()
+        self._app._push_js("onFarmingUpdated", payload["ledger"])
+        return payload
+
+    def farming_add_cost(self, ex_val: float = 0.0) -> dict[str, Any]:
+        self._app.farming.add_extra_cost(float(ex_val or 0))
+        payload = self._app.build_hud_payload()
+        self._app.push_hud_update()
+        self._app._push_js("onFarmingUpdated", payload["ledger"])
+        return payload
+
+    def farming_reset_session(self) -> dict[str, Any]:
+        cur_runs = int((self._app.watcher.get_snapshot() or {}).get("run_count") or 0)
+        self._app.farming.reset_session(cur_runs)
+        payload = self._app.build_hud_payload()
+        self._app.push_hud_update()
+        self._app._push_js("onFarmingUpdated", payload["ledger"])
+        return payload
+
+    def get_stash_overview(self) -> dict[str, Any]:
+        return self._app.stash.get_overview()
+
+    def sync_public_stash(self, account_name: str = "", realm: str = "") -> dict[str, Any]:
+        r = realm if realm in ("global", "cn") else (self._app.cfg.get("realm") or "global")
+        key_cfg = "account_name_cn" if r == "cn" else "account_name_global"
+        acct = (account_name or self._app.cfg.get(key_cfg) or "").strip()
+        if acct:
+            self._app.cfg.update({key_cfg: acct})
+        res = self._app.trade.fetch_account_public_stash(acct, realm=r)
+        if not res.get("ok"):
+            return res
+        ov = self._app.stash.ingest_public_stash(res)
+        self._app._push_js("onStashUpdated", ov)
+        return {"ok": True, "overview": ov, "fetched_count": res.get("fetched_count", 0), "message": f"已同步 {len(res.get('tabs') or [])} 个公开仓库页，估值 {res.get('total_divine', 0):.2f} D！"}
+
+    def scan_private_stash_visual(self, tab_name: str = "通货/倾倒页 (视觉扫描)") -> dict[str, Any]:
+        d2e = self._app._get_current_d2e()
+        # 若主控台遮挡在前方，短暂隐藏再截屏，避免把主控台自身截进仓库里
+        was_vis = self._app.is_visible
+        if was_vis and self._app.window:
+            try:
+                self._app.window.hide()
+                time.sleep(0.22)
+            except Exception:
+                pass
+        res = scan_stash_screenshot(self._app.trade, tab_name=tab_name)
+        if was_vis:
+            self._app.show_window("stash")
+        if not res.get("ok"):
+            return res
+        ov = self._app.stash.ingest_visual_tab(res, d2e=d2e)
+        self._app._push_js("onStashUpdated", ov)
+        return {"ok": True, "overview": ov, "tab": res, "message": f"已扫描「{res['tab_name']}」识别 {res['item_count']} 类物品，约 {res['total_divine']:.2f} D！"}
+
+    def delete_stash_tab(self, tab_key: str) -> dict[str, Any]:
+        ov = self._app.stash.delete_tab(tab_key)
+        self._app._push_js("onStashUpdated", ov)
+        return {"ok": True, "overview": ov}
+
+    def farming_set_dump_baseline(self, tab_key: str) -> dict[str, Any]:
+        ov = self._app.stash.get_overview()
+        tb = next((t for t in ov.get("tabs") or [] if t.get("tab_key") == tab_key), None)
+        if not tb:
+            return {"ok": False, "error": "未找到对应仓库页，请先扫描或同步仓库。"}
+        base = self._app.farming.set_dump_baseline(tb["tab_name"], tb["total_divine"], tb["total_exalted"])
+        payload = self._app.build_hud_payload()
+        self._app.push_hud_update()
+        self._app._push_js("onFarmingUpdated", payload["ledger"])
+        return {"ok": True, "baseline": base, "message": f"已记录「{tb['tab_name']}」开刷基准：{tb['total_divine']:.2f} D"}
+
+    def farming_settle_dump_delta(self, tab_key: str) -> dict[str, Any]:
+        ov = self._app.stash.get_overview()
+        tb = next((t for t in ov.get("tabs") or [] if t.get("tab_key") == tab_key), None)
+        if not tb:
+            return {"ok": False, "error": "未找到对应仓库页，请先重新扫描倾倒页。"}
+        res = self._app.farming.settle_dump_delta(tb["tab_name"], tb["total_divine"], tb["total_exalted"], d2e=self._app._get_current_d2e())
+        if res.get("ok"):
+            payload = self._app.build_hud_payload()
+            self._app.push_hud_update()
+            self._app._push_js("onFarmingUpdated", payload["ledger"])
+        return res
 
     def delete_installed_filter(self, filename: str) -> dict[str, Any]:
         return self._app.patches.delete_installed_filter(filename)
@@ -401,24 +620,262 @@ class PoE2LabOverlayApp:
         self.cfg = ConfigStore()
         self.trade = TradeClient(self.cfg)
         self.patches = PatchManager(self.cfg)
+        self.farming = FarmingLedger(self.cfg)
+        self.stash = StashValuationEngine()
         self.auth = AuthClient(self.cfg)
         self.updater = DesktopUpdater(
             self.cfg,
             active_hotfix_version=str(HOTFIX_INFO.get("hotfix_version") or HOTFIX_VERSION),
         )
-        self.watcher = ClientLogWatcher(on_trade_whisper=self._on_new_trade_whisper)
+        self.watcher = ClientLogWatcher(
+            on_update=self._on_map_log_update,
+            on_trade_whisper=self._on_new_trade_whisper,
+        )
         self.hotkeys: HotkeyManager | None = None
         self.window = None
         self.popup_window = None
+        self.hud_window = None
+        self.snip_window = None
+        self.drop_window = None
         self.tray = None
         self.is_visible = True
+        self.hud_visible = False
         self.last_game_hwnd = 0
         self._overlay_hwnd = 0
         self._popup_hwnd = 0
+        self._hud_hwnd = 0
+        self._snip_hwnd = 0
+        self._drop_hwnd = 0
         self._popup_state: dict[str, Any] = {}
+        self._snip_raw_png: bytes = b""
+        self._snip_rect: tuple[int, int, int, int] = (0, 0, 1920, 1080)
         self._stop_evt = threading.Event()
         self._ui_ready = threading.Event()
         self._popup_ready = threading.Event()
+        self._hud_ready = threading.Event()
+        self._snip_ready = threading.Event()
+        self._drop_ready = threading.Event()
+
+    def _get_current_d2e(self) -> float:
+        rates = (self.trade.market_snap or {}).get("rates") or {}
+        if self.cfg.get("realm") == "cn":
+            return float(self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180.0)
+        return float(rates.get("divine_to_exalted") or 150.0)
+
+    def get_farming_summary(self) -> dict[str, Any]:
+        return self.farming.build_hud_summary(self.watcher.get_snapshot(), d2e=self._get_current_d2e())
+
+    def build_hud_payload(self) -> dict[str, Any]:
+        return {
+            "maps": self.watcher.get_snapshot(),
+            "ledger": self.get_farming_summary(),
+            "fields": self.cfg.get("hud_fields") or {},
+            "layout": self.cfg.get("hud_layout") or "horizontal",
+            "locked": bool(self.cfg.get("hud_locked", False)),
+            "opacity": float(self.cfg.get("hud_opacity") or 0.84),
+            "visible": bool(self.hud_visible),
+        }
+
+    def _get_named_hwnd(self, cached_attr: str, title: str) -> int:
+        cur = getattr(self, cached_attr, 0)
+        if cur and user32.IsWindow(cur):
+            return cur
+        hwnd = int(user32.FindWindowW(None, title) or 0)
+        if hwnd:
+            setattr(self, cached_attr, hwnd)
+        return hwnd
+
+    def _get_hud_hwnd(self) -> int:
+        return self._get_named_hwnd("_hud_hwnd", HUD_WINDOW_TITLE)
+
+    def _get_snip_hwnd(self) -> int:
+        return self._get_named_hwnd("_snip_hwnd", SNIP_WINDOW_TITLE)
+
+    def _get_drop_hwnd(self) -> int:
+        return self._get_named_hwnd("_drop_hwnd", DROP_WINDOW_TITLE)
+
+    def _on_map_log_update(self, snap: dict[str, Any]) -> None:
+        self._push_js("onMapSnapshot", snap)
+        self._push_js("onFarmingUpdated", self.farming.build_hud_summary(snap, d2e=self._get_current_d2e()))
+        self.push_hud_update()
+
+    def push_hud_update(self) -> None:
+        if not self.hud_window or not self._hud_ready.is_set():
+            return
+        try:
+            data = json.dumps(self.build_hud_payload(), ensure_ascii=False)
+            self.hud_window.evaluate_js(f"window.PoE2MapHUD && window.PoE2MapHUD.onHudUpdate({data});")
+        except Exception:
+            pass
+
+    def apply_hud_appearance(self) -> None:
+        if not self.hud_window:
+            return
+        hhwnd = self._get_hud_hwnd()
+        layout = self.cfg.get("hud_layout") or "horizontal"
+        w, h = (248, 360) if layout == "vertical" else (590, 114)
+        pos = self.cfg.get("hud_pos") or [24, 96]
+        px = int(pos[0]) if isinstance(pos, list) and len(pos) >= 2 else 24
+        py = int(pos[1]) if isinstance(pos, list) and len(pos) >= 2 else 96
+        if hhwnd and self.hud_visible:
+            position_floating_window(
+                hhwnd,
+                px,
+                py,
+                w,
+                h,
+                opacity=float(self.cfg.get("hud_opacity") or 0.84),
+                clickthrough=bool(self.cfg.get("hud_locked", False)),
+                activate=False,
+            )
+
+    def set_hud_visible(self, visible: bool) -> None:
+        self.hud_visible = bool(visible)
+        self.cfg.update({"hud_visible": self.hud_visible})
+        if not self.hud_window:
+            return
+        try:
+            if self.hud_visible:
+                self.hud_window.show()
+                for _ in range(6):
+                    if self._get_hud_hwnd():
+                        break
+                    time.sleep(0.04)
+                self.apply_hud_appearance()
+                self.push_hud_update()
+            else:
+                self.hud_window.hide()
+        except Exception:
+            pass
+
+    def start_snip_flow(self) -> None:
+        """Alt+A 触发全屏冻屏暗金框选截图识装流程。"""
+        if not self.snip_window:
+            return
+        try:
+            mx, my = get_cursor_pos()
+            left, top, sw, sh = get_monitor_full_rect(mx, my)
+            self._snip_rect = (left, top, sw, sh)
+            png_bytes, iw, ih = capture_screen_region_png((left, top, left + sw, top + sh))
+            self._snip_raw_png = png_bytes
+            data_url = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+            self.snip_window.show()
+            shwnd = self._get_snip_hwnd()
+            if not shwnd:
+                for _ in range(8):
+                    time.sleep(0.04)
+                    shwnd = self._get_snip_hwnd()
+                    if shwnd:
+                        break
+            if shwnd:
+                position_floating_window(shwnd, left, top, sw, sh, opacity=1.0, clickthrough=False, activate=True)
+            payload = json.dumps({"data_url": data_url, "width": iw, "height": ih}, ensure_ascii=False)
+            self.snip_window.evaluate_js(f"window.PoE2SnipUI && window.PoE2SnipUI.loadCapture({payload});")
+        except Exception as exc:
+            self._push_js("onHotkeyNotice", {"ok": False, "message": f"启动框选截图失败：{str(exc)[:100]}"})
+
+    def hide_snip(self, refocus_game: bool = False) -> None:
+        if self.snip_window:
+            try:
+                self.snip_window.hide()
+            except Exception:
+                pass
+        if refocus_game:
+            target = self.last_game_hwnd if (self.last_game_hwnd and is_poe2_window(self.last_game_hwnd)) else find_poe2_window()
+            if target:
+                focus_window(target)
+
+    def finish_snip_flow(self, x: int, y: int, w: int, h: int) -> None:
+        """裁切用户框选区域 → 识图查价 → 在框选旁边弹出透明查价窗（支持一键传送藏身处）。"""
+        self.hide_snip(refocus_game=False)
+        if not self._snip_raw_png:
+            return
+        try:
+            import io
+            from PIL import Image
+
+            im = Image.open(io.BytesIO(self._snip_raw_png)).convert("RGB")
+            x1 = max(0, min(im.width - 10, x))
+            y1 = max(0, min(im.height - 10, y))
+            x2 = max(x1 + 10, min(im.width, x1 + w))
+            y2 = max(y1 + 10, min(im.height, y1 + h))
+            crop = im.crop((x1, y1, x2, y2))
+            buf = io.BytesIO()
+            crop.save(buf, format="PNG")
+            crop_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+            left, top, _, _ = self._snip_rect
+            pop_x, pop_y = left + x2, top + y1
+            auto_hide = bool(self.cfg.get("popup_auto_hide", True))
+            loading_payload = {"mode": "snip", "auto_hide": auto_hide}
+            self._popup_state = {"loading": loading_payload, "result": None}
+            if self.popup_window:
+                self.show_popup_at(pop_x, pop_y)
+                self._push_popup_js("onPopupLoading", loading_payload)
+            self._push_js("onPriceLoading", {"mode": "snip"})
+
+            res = analyze_item_screenshot(crop_url, self.cfg, self.trade, prefer_ai=False, fetch_live_trade=True)
+            res["trigger_mode"] = "snip"
+            res["_auto_hide"] = auto_hide
+            self._popup_state = {"loading": None, "result": res}
+            if self.popup_window:
+                self._push_popup_js("onPopupResult", res)
+            self._push_js("onPriceResult", res)
+        except Exception as exc:
+            err_p = {"ok": False, "error": f"截图查价异常：{str(exc)[:140]}"}
+            if self.popup_window:
+                self._push_popup_js("onPopupResult", err_p)
+            self._push_js("onPriceResult", err_p)
+
+    def run_ground_scan_flow(self) -> None:
+        """Alt+G 触发地面掉落全屏 OCR 估价浮窗。"""
+        if not self.drop_window:
+            return
+        try:
+            mx, my = get_cursor_pos()
+            left, top, sw, sh = get_monitor_full_rect(mx, my)
+            # 截屏前若掉落窗本身显示则先隐藏，防自拍
+            try:
+                self.drop_window.hide()
+                time.sleep(0.08)
+            except Exception:
+                pass
+            raw_png, _, _ = capture_screen_region_png((left, top, left + sw, top + sh))
+            self.drop_window.show()
+            dhwnd = self._get_drop_hwnd()
+            if not dhwnd:
+                for _ in range(6):
+                    time.sleep(0.04)
+                    dhwnd = self._get_drop_hwnd()
+                    if dhwnd:
+                        break
+            if dhwnd:
+                position_floating_window(dhwnd, left + sw - 436, top + 64, 412, 460, opacity=0.92, clickthrough=False, activate=False)
+            if self._drop_ready.is_set():
+                self.drop_window.evaluate_js("window.PoE2DropUI && window.PoE2DropUI.onLoading();")
+
+            import io
+            from PIL import Image
+            pil_img = Image.open(io.BytesIO(raw_png)).convert("RGB")
+            res = scan_ground_drops(self.trade, image_pil=pil_img)
+            if self._drop_ready.is_set():
+                payload = json.dumps(res, ensure_ascii=False)
+                self.drop_window.evaluate_js(f"window.PoE2DropUI && window.PoE2DropUI.onResult({payload});")
+        except Exception as exc:
+            if self._drop_ready.is_set():
+                payload = json.dumps({"ok": False, "error": str(exc)[:140]}, ensure_ascii=False)
+                self.drop_window.evaluate_js(f"window.PoE2DropUI && window.PoE2DropUI.onResult({payload});")
+
+    def hide_drop_overlay(self, refocus_game: bool = True) -> None:
+        if self.drop_window:
+            try:
+                self.drop_window.hide()
+            except Exception:
+                pass
+        if refocus_game:
+            target = self.last_game_hwnd if (self.last_game_hwnd and is_poe2_window(self.last_game_hwnd)) else find_poe2_window()
+            if target:
+                focus_window(target)
 
     def _get_overlay_hwnd(self) -> int:
         if self._overlay_hwnd and user32.IsWindow(self._overlay_hwnd):
@@ -575,8 +1032,43 @@ class PoE2LabOverlayApp:
             return
 
         if hk_id == HK_MAP_HUD:
-            self.show_window("maps")
-            self._push_js("onMapSnapshot", self.watcher.get_snapshot())
+            # Alt+M 优先呼出/隐藏透明刷图收益 HUD（支持游戏内随处拖动与鼠标穿透）
+            if self.hud_window is not None:
+                self.set_hud_visible(not self.hud_visible)
+            else:
+                self.show_window("maps")
+                self._push_js("onMapSnapshot", self.watcher.get_snapshot())
+            return
+
+        if hk_id == HK_HUD_LOCK:
+            nxt_lock = not bool(self.cfg.get("hud_locked", False))
+            self.cfg.update({"hud_locked": nxt_lock})
+            if not self.hud_visible and self.hud_window is not None:
+                self.set_hud_visible(True)
+            else:
+                self.apply_hud_appearance()
+                self.push_hud_update()
+            self._push_js("onHudStateSync", self.build_hud_payload())
+            return
+
+        if hk_id == HK_SNIP_APPRAISE:
+            self.start_snip_flow()
+            return
+
+        if hk_id == HK_GROUND_SCAN:
+            self.run_ground_scan_flow()
+            return
+
+        if hk_id == HK_STASH_SCAN:
+            d2e = self._get_current_d2e()
+            res = scan_stash_screenshot(self.trade, tab_name=f"视觉扫描 {time.strftime('%H:%M')}")
+            if res.get("ok"):
+                ov = self.stash.ingest_visual_tab(res, d2e=d2e)
+                self._push_js("onStashUpdated", ov)
+                self.show_window("stash")
+                self._push_js("onHotkeyNotice", {"ok": True, "message": f"仓库页快照扫描完成：{res['item_count']} 类物品，约 {res['total_divine']:.2f} D！"})
+            else:
+                self._push_js("onHotkeyNotice", {"ok": False, "message": res.get("error") or "仓库快照扫描失败"})
             return
 
         if hk_id == HK_CAMPAIGN:
@@ -659,16 +1151,13 @@ class PoE2LabOverlayApp:
                 self.tray.stop()
             except Exception:
                 pass
-        if self.popup_window:
-            try:
-                self.popup_window.destroy()
-            except Exception:
-                pass
-        if self.window:
-            try:
-                self.window.destroy()
-            except Exception:
-                pass
+        for win_attr in ("popup_window", "hud_window", "snip_window", "drop_window", "window"):
+            w_obj = getattr(self, win_attr, None)
+            if w_obj:
+                try:
+                    w_obj.destroy()
+                except Exception:
+                    pass
 
     def _on_ui_loaded(self) -> None:
         self._ui_ready.set()
@@ -679,6 +1168,17 @@ class PoE2LabOverlayApp:
             self._push_popup_js("onPopupResult", self._popup_state["result"])
         elif self._popup_state.get("loading"):
             self._push_popup_js("onPopupLoading", self._popup_state["loading"])
+
+    def _on_hud_loaded(self) -> None:
+        self._hud_ready.set()
+        if bool(self.cfg.get("hud_visible", False)):
+            self.set_hud_visible(True)
+
+    def _on_snip_loaded(self) -> None:
+        self._snip_ready.set()
+
+    def _on_drop_loaded(self) -> None:
+        self._drop_ready.set()
 
     def _background_boot_sync(self) -> None:
         # 1) 静默校验已登录的网页账号与今日 AI 剩余次数
@@ -744,9 +1244,9 @@ class PoE2LabOverlayApp:
                 title=POPUP_WINDOW_TITLE,
                 url=str(ui_popup),
                 js_api=api,
-                width=435,
-                height=550,
-                min_size=(370, 320),
+                width=455,
+                height=610,
+                min_size=(380, 340),
                 frameless=True,
                 easy_drag=False,
                 on_top=True,
@@ -754,6 +1254,58 @@ class PoE2LabOverlayApp:
                 background_color="#0B0910",
             )
             self.popup_window.events.loaded += self._on_popup_loaded
+
+        # 预热透明可拖拽 + 鼠标穿透「刷图收益 & 耗时 HUD」(Alt+M / Alt+L)
+        ui_hud = resource_path("ui/hud_maps.html")
+        if ui_hud.is_file():
+            self.hud_window = webview.create_window(
+                title=HUD_WINDOW_TITLE,
+                url=str(ui_hud),
+                js_api=api,
+                width=590,
+                height=114,
+                min_size=(220, 96),
+                frameless=True,
+                easy_drag=False,
+                on_top=True,
+                hidden=True,
+                background_color="#0A090F",
+            )
+            self.hud_window.events.loaded += self._on_hud_loaded
+
+        # 预热全屏暗金框选截图识装窗 (Alt+A)
+        ui_snip = resource_path("ui/snip.html")
+        if ui_snip.is_file():
+            self.snip_window = webview.create_window(
+                title=SNIP_WINDOW_TITLE,
+                url=str(ui_snip),
+                js_api=api,
+                width=1280,
+                height=720,
+                frameless=True,
+                easy_drag=False,
+                on_top=True,
+                hidden=True,
+                background_color="#08070B",
+            )
+            self.snip_window.events.loaded += self._on_snip_loaded
+
+        # 预热地面掉落 OCR 估价悬浮卡片 (Alt+G)
+        ui_drop = resource_path("ui/drop_overlay.html")
+        if ui_drop.is_file():
+            self.drop_window = webview.create_window(
+                title=DROP_WINDOW_TITLE,
+                url=str(ui_drop),
+                js_api=api,
+                width=412,
+                height=460,
+                frameless=True,
+                easy_drag=False,
+                on_top=True,
+                hidden=True,
+                background_color="#0B0910",
+            )
+            self.drop_window.events.loaded += self._on_drop_loaded
 
         wv_cache = get_data_dir() / "webview2_data"
         wv_cache.mkdir(parents=True, exist_ok=True)
@@ -777,6 +1329,9 @@ def run_self_test() -> int:
         "ui/popup.html",
         "ui/popup.css",
         "ui/popup.js",
+        "ui/hud_maps.html",
+        "ui/snip.html",
+        "ui/drop_overlay.html",
         "assets/logo.png",
         "assets/trade2_stats_map.json",
         "assets/poe2_zh_patcher.exe",

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>流放实验室 · 框选截图识装查价</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      background: #08070B; cursor: crosshair;
+      font-family: "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    #bg-img {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      object-fit: fill; pointer-events: none;
+    }
+    #veil {
+      position: fixed; inset: 0;
+      background: rgba(6, 5, 10, 0.52);
+      pointer-events: none;
+    }
+    #sel-box {
+      position: fixed; display: none;
+      border: 2px solid #F3CE84;
+      box-shadow: 0 0 0 9999px rgba(6, 5, 10, 0.56), 0 0 22px rgba(243, 206, 132, 0.45);
+      background: transparent;
+      pointer-events: none;
+    }
+    #dim-tag {
+      position: fixed; display: none;
+      padding: 3px 9px; border-radius: 6px;
+      background: rgba(14, 12, 20, 0.94);
+      border: 1px solid rgba(243, 206, 132, 0.72);
+      color: #F3CE84; font-size: 12px; font-weight: 700;
+      font-family: "Cascadia Mono", Consolas, monospace;
+      pointer-events: none; z-index: 20;
+    }
+    .banner {
+      position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+      padding: 9px 22px; border-radius: 999px;
+      background: rgba(14, 12, 20, 0.94);
+      border: 1.5px solid rgba(243, 206, 132, 0.78);
+      color: #FCE2A6; font-size: 14px; font-weight: 700;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+      pointer-events: none; z-index: 30;
+    }
+  </style>
+</head>
+<body>
+  <img id="bg-img" alt="" />
+  <div id="veil"></div>
+  <div id="sel-box"></div>
+  <div id="dim-tag"></div>
+  <div class="banner">🎯 拖动鼠标框选《流放之路 2》装备悬浮窗 → 松手立即识图查价 + 一键传送购买（右键或 Esc 取消）</div>
+
+  <script>
+    (() => {
+      "use strict";
+      let dragging = false, sx = 0, sy = 0, cx = 0, cy = 0;
+      let screenW = window.innerWidth, screenH = window.innerHeight;
+      const bg = document.getElementById("bg-img");
+      const veil = document.getElementById("veil");
+      const box = document.getElementById("sel-box");
+      const tag = document.getElementById("dim-tag");
+
+      function api(m, ...args) {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api[m] === "function") {
+          return window.pywebview.api[m](...args);
+        }
+        return Promise.resolve(null);
+      }
+
+      function resetUI() {
+        dragging = false;
+        box.style.display = "none";
+        tag.style.display = "none";
+        veil.style.display = "block";
+      }
+
+      window.PoE2SnipUI = {
+        loadCapture(info) {
+          resetUI();
+          if (info && info.data_url) bg.src = info.data_url;
+          if (info && info.width) screenW = info.width;
+          if (info && info.height) screenH = info.height;
+        },
+      };
+
+      document.addEventListener("mousedown", (e) => {
+        if (e.button === 2) {
+          e.preventDefault();
+          resetUI();
+          api("cancel_snip");
+          return;
+        }
+        if (e.button !== 0) return;
+        dragging = true;
+        sx = cx = e.clientX;
+        sy = cy = e.clientY;
+        veil.style.display = "none";
+        box.style.display = "block";
+        tag.style.display = "block";
+        updateBox();
+      });
+
+      document.addEventListener("mousemove", (e) => {
+        if (!dragging) return;
+        cx = e.clientX;
+        cy = e.clientY;
+        updateBox();
+      });
+
+      document.addEventListener("mouseup", (e) => {
+        if (!dragging || e.button !== 0) return;
+        dragging = false;
+        const x1 = Math.min(sx, cx), y1 = Math.min(sy, cy);
+        const w = Math.abs(cx - sx), h = Math.abs(cy - sy);
+        if (w < 24 || h < 24) {
+          resetUI();
+          return;
+        }
+        const rx = screenW / Math.max(1, window.innerWidth);
+        const ry = screenH / Math.max(1, window.innerHeight);
+        resetUI();
+        api("finish_snip_region", Math.round(x1 * rx), Math.round(y1 * ry), Math.round(w * rx), Math.round(h * ry));
+      });
+
+      document.addEventListener("contextmenu", (e) => { e.preventDefault(); resetUI(); api("cancel_snip"); });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { resetUI(); api("cancel_snip"); }
+      });
+
+      function updateBox() {
+        const x1 = Math.min(sx, cx), y1 = Math.min(sy, cy);
+        const w = Math.max(2, Math.abs(cx - sx)), h = Math.max(2, Math.abs(cy - sy));
+        box.style.left = x1 + "px"; box.style.top = y1 + "px";
+        box.style.width = w + "px"; box.style.height = h + "px";
+        tag.style.left = x1 + "px";
+        tag.style.top = Math.max(8, y1 - 28) + "px";
+        tag.textContent = `${Math.round(w)} × ${Math.round(h)} px`;
+      }
+    })();
+  </script>
+</body>
+</html>

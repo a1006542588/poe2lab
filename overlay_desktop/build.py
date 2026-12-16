@@ -34,6 +34,9 @@ WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 HOTFIX_PY_FILES = [
     "patch_manager.py",
     "trade_client.py",
+    "price_engine.py",
+    "vision_ocr.py",
+    "stash_ledger.py",
     "log_watcher.py",
     "auth_client.py",
     "updater.py",
@@ -48,12 +51,19 @@ HOTFIX_UI_FILES = [
     "ui/popup.html",
     "ui/popup.css",
     "ui/popup.js",
+    "ui/hud_maps.html",
+    "ui/snip.html",
+    "ui/drop_overlay.html",
 ]
 
 RELEASE_CHANGELOG = [
-    "紧急修复「汉化国际服玩家查价被误切到国服」的问题：严格尊重顶部手动选择的区服（国际服 / 腾讯国服），绝不因为客户端打了中文汉化补丁而自动跳国服！",
-    "全面打通「繁中 / 简中汉化国际服直查国际服官网集市」：内置 5,136 条中/繁↔英物品与底材映射 + 6,781 条官方繁体中文 Trade2 Stat 词条 + 全部 65 个繁中部位类别（十字弓/長鋒/換界石/碑牌/細杖等），汉化国际服查通货/暗金/黄装全部秒出 pathofexile.com 真实挂单！",
-    "透明查价浮窗顶部区服胶囊支持「点击一键切换 国际服 ⇄ 国服 并立即重查」，无需打开主控台",
+    "【全新】智能多档词缀组合查价矩阵：查稀有装备免手动勾选词缀，自动按 T 级拆分「精准全核 / 核心双轴 / 单核胚子保底」三档同步报价并计算词缀溢价；全词缀断货时自动标注孤品并给出参考价！",
+    "【全新】假挂单压价去噪引擎 + 三档一键卖货定价（⚡秒出 / 🎯均价 / 💎高挂，点击复制 ~b/o）+ 异界引路石/碑牌危险词缀红灯预警 + 留空做装胚子提示！",
+    "【全新】PoE2 1.0 查价列表直连「🚪 一键传送卖家藏身处购买」（自动识别异步商人页 hideout_token 与传统密语，单次手动点击触发）",
+    "【全新】截图识装查价（Alt+A 全屏暗金框选截图 / Ctrl+V 直接粘贴群友装备图，本机 Windows OCR 极速免费 + 云端视觉 AI 自动兜底）与地面掉落一键 OCR 估价浮窗（Alt+G）",
+    "【全新】独立透明「刷图收益 & 耗时 HUD」（Alt+M 呼出，支持任意拖拽摆位、Alt+L 鼠标穿透锁定、横竖排切换、自定义显示项、单图成本策略预设与实时 D/小时时薪计算）",
+    "【全新】双轨「仓库净资产估值中心」（轨道 A 公开页/商人页 100% 精确直拉 + 低价被秒/滞销预警；轨道 B Alt+V 私人通货/倾倒页快照扫描 + 刷图前后差值结算真实收益）",
+    "【全新】1.0 掉落过滤升级 6 档实时 D 价分档 + 内置离线中文「报价值语音包」（CustomAlertSoundOptional，掉落 ≥1D 单品直接语音播报约几神圣，100% 合规不改客户端）",
 ]
 
 
@@ -158,12 +168,18 @@ def main() -> int:
         "--icon", str(ROOT / "assets" / "app.ico"),
         "--add-data", f"{ROOT / 'ui'};ui",
         "--add-data", f"{ROOT / 'assets'};assets",
+        "--add-data", f"{ROOT / 'item_zh_en_map.json'};.",
+        "--add-data", f"{ROOT / 'trade2_stats_tw.json'};.",
         "--collect-all", "webview",
         "--collect-submodules", "pystray",
         "--hidden-import", "pystray._win32",
         "--hidden-import", "PIL._tkinter_finder",
+        "--hidden-import", "PIL.ImageGrab",
         "--hidden-import", "auth_client",
         "--hidden-import", "updater",
+        "--hidden-import", "price_engine",
+        "--hidden-import", "vision_ocr",
+        "--hidden-import", "stash_ledger",
         str(ROOT / "overlay_app.py"),
     ]
     print(f"Running PyInstaller (v{APP_VERSION})...")

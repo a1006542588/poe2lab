@@ -69,6 +69,7 @@
       server_lang: "global_en",
       theme: "sanctum_gold",
       use_live_market: true,
+      enable_price_voice: false,
       min_waystone_tier: 5,
       min_skill_gem_level: 14,
       min_base_ilvl: 78,
@@ -540,7 +541,11 @@
                 <label><span>实时市价自动分档（${esc(CATALOG.league_cn || "1.0")}）</span><span style="color:var(--gold)">1D ≈ ${Math.round(CATALOG.rates?.divine_to_exalted || 500)}E</span></label>
                 <label class="wk-check" style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;background:var(--bg-deep)">
                   <input type="checkbox" ${f.use_live_market ? "checked" : ""} onchange="PoE2Workshop.setFilterField('use_live_market',this.checked)">
-                  <span>联动 poe.ninja 实时物价（T0 ${mt.t0_count || 0} / T1 ${mt.t1_count || 0} / T2 ${mt.t2_count || 0}）</span>
+                  <span>联动实时物价 6 档分级（T0 ${mt.t0_count || 0} / T1 ${mt.t1_count || 0} / T2 ${mt.t2_count || 0}）</span>
+                </label>
+                <label class="wk-check" style="padding:7px 10px;margin-top:6px;border:1px solid rgba(216,168,90,.35);border-radius:7px;background:rgba(216,168,90,.06)">
+                  <input type="checkbox" ${f.enable_price_voice ? "checked" : ""} onchange="PoE2Workshop.setFilterField('enable_price_voice',this.checked)">
+                  <span style="color:var(--gold-strong)">🔊 写入实时报价值语音规则（CustomAlertSoundOptional，配合桌面助手一键生成语音包）</span>
                 </label>
               </div>
             </div>
@@ -2372,7 +2377,7 @@
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                专为《流放之路 2》1.0 打造的一站式全能桌面端（<strong>v1.3.0 支持应用内 ~60KB 增量热更新 &amp; 网页账号直登</strong>）：内置 Steam/Epic 国际服客户端一键中文与过场字幕（自动备份/还原）、1.0 双区服白名单核验掉落过滤一键直装、团战稳帧 INI 无损合并、网页市集油猴脚本导出；同时支持 <kbd>Ctrl+D</kbd> 勾选词缀精准查价、高清鉴宝海报、交易密语快捷条与 <code>Client.txt</code> 刷图 HUD！
+                专为《流放之路 2》1.0 打造的一站式全能查价与搬砖桌面端（<strong>v1.5.0 全面升级</strong>）：支持鼠标旁半透明悬浮查价与<strong>自动 T 级多档组合报价矩阵</strong>、<strong>假挂单压价去噪</strong>、<strong>一键传送卖家藏身处买货</strong>、<kbd>Alt+A</kbd> 框选截图 / <kbd>Ctrl+V</kbd> 贴图识装查价、<kbd>Alt+G</kbd> 地面掉落一键 OCR 估价、<kbd>Alt+M</kbd> 透明穿透刷图收益 HUD、<kbd>Alt+V</kbd> 双轨仓库净资产中心，以及过滤实时报价值语音包与百 KB 应用内静默热更新！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
@@ -2390,41 +2395,41 @@
         <div class="wk-desktop-cards-grid">
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">1. 双区服一键悬浮查价 (Ctrl+D)</strong>
-              <span class="wk-tag wk-tag-cyan">国服 / 国际服</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">1. 智能多档组合查价 &amp; 一键传送购买 (Ctrl+D / Alt+A)</strong>
+              <span class="wk-tag wk-tag-cyan">免勾词缀 + 压价去噪</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              自动识别英文与简体中文装备剪贴板。通货/预兆毫秒命中实时市价；<strong>v1.1.0 新增稀有装备勾选词缀 + 85% 数值下限直查同款均价</strong>（内置 7,184 条 GGG/腾讯真实 Stat ID），并支持一键保存高清 PNG 鉴宝海报发群！
+              自动按 T 级拆分<strong>精准全核 / 核心双轴 / 单核胚子保底</strong>三档同步出价，剔除钓鱼压价单并给三档定价标签；支持<strong>框选/粘贴截图识装</strong>与异步商人页<strong>一键传送卖家藏身处直购</strong>！
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">2. 换装 DPS / EHP 提升对比 (Alt+E)</strong>
-              <span class="wk-tag wk-tag-safe">1.0 算伤引擎</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">2. 过滤实时报价值语音 &amp; 地面掉落估价 (Alt+G)</strong>
+              <span class="wk-tag wk-tag-safe">100% 合规不改包</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              悬停地上刚捡的黄装或市集装备按 <kbd>Alt+E</kbd>，直接对接流放实验室 1.0 算伤公式引擎，立即展示物理/元素 DPS、暴击期望、护甲/闪避/能量护盾与抗性差值，并支持一键拉起官方集市查同档位均价。
+              1.0 掉落过滤升级 6 档实时 D 价分档并自动生成离线中文报价值语音包（≥1D 掉下直报约几神圣）；按 <kbd>Alt+G</kbd> 还能一键 OCR 扫描地上掉落列表并直算总值多少 D！
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">3. 实时 Client.txt 刷图节奏 HUD (Alt+M)</strong>
-              <span class="wk-tag wk-tag-cyan">自动后台监听</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">3. 透明穿透「刷图耗时 &amp; 收益 HUD」(Alt+M / Alt+L)</strong>
+              <span class="wk-tag wk-tag-cyan">自由摆位 · D/小时</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              自动探测 Steam / 国际独立端 / 腾讯 WeGame 国服日志目录，无感增量监听 <code>logs\\Client.txt</code>。无需切屏即可在迷你悬浮条查看当前图耗时、今日刷图数、张/小时效率、藏身处发呆占比及新交易密语提醒。
+              独立半透明悬浮条可拖放到游戏窗口任意角落，支持横/竖排切换、字段自定义勾选与 <strong>🔒 鼠标穿透锁定</strong>；内置单图策略成本预设，实时计算每图消耗、净收益与真实时薪（D/小时）！
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">4. 交易密语快捷条 &amp; 单动作安全指令</strong>
-              <span class="wk-tag wk-tag-safe">符合 GGG 条款</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">4. 双轨仓库净资产中心 (Alt+V) &amp; 交易密语条</strong>
+              <span class="wk-tag wk-tag-safe">分页明细 + 滞销预警</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              <strong>v1.1.0 新增交易密语悬浮条</strong>：收到买货密语瞬间弹出 100% 合规单动作「组队 / 交易 / 稍等 / 感谢 / 退队」按钮；另内置 <kbd>F5</kbd> 回藏身处、<kbd>F6</kbd> 重载过滤与双语异界避坑正则。
+              轨道 A 直拉公开页/商人页 100% 精确估值并预警低价被秒与滞销超 24h 物品；轨道 B 按 <kbd>Alt+V</kbd> 扫描私人通货/倾倒页并支持前后快照差值结算刷图净赚！
             </p>
           </div>
 

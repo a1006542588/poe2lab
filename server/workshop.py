@@ -802,7 +802,7 @@ def _emit_style_lines(st: dict[str, Any], custom_sound: str = "", sound_volume: 
     if custom_sound:
         vol = max(0, min(300, int(sound_volume)))
         safe_fn = custom_sound.strip().replace('"', "")
-        lines.append(f'    CustomAlertSound "{safe_fn}" {vol}')
+        lines.append(f'    CustomAlertSoundOptional "{safe_fn}" {vol}')
     elif st.get("sound"):
         lines.append(f"    PlayAlertSound {st['sound']}")
     return lines
@@ -831,7 +831,13 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     show_salvage = bool(cfg.get("show_salvage", strictness <= 3))
     show_scrolls = bool(cfg.get("show_scrolls", strictness <= 1))
     show_rare_jewelry = bool(cfg.get("show_rare_jewelry", strictness <= 3))
-    custom_sounds = cfg.get("custom_sounds") or {}
+    enable_price_voice = bool(cfg.get("enable_price_voice", False))
+    custom_sounds = dict(cfg.get("custom_sounds") or {})
+    if enable_price_voice:
+        custom_sounds.setdefault("t00", "poe2lab_voice/tier_5d.wav")
+        custom_sounds.setdefault("t0", "poe2lab_voice/tier_1d.wav")
+        custom_sounds.setdefault("t1", "poe2lab_voice/tier_02d.wav")
+        custom_sounds.setdefault("t2", "poe2lab_voice/tier_10e.wav")
     sound_vol = max(0, min(300, int(cfg.get("sound_volume", 260))))
     style_overrides = cfg.get("style_overrides") or {}
     custom_rules = cfg.get("custom_rules") or []
@@ -839,7 +845,11 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     filter_name = re.sub(r'[\\/:*?"<>|]+', "_", filter_name)[:64]
 
     def st(key: str) -> dict[str, Any]:
-        base_st = dict(theme[key])
+        if key == "t00":
+            base_st = dict(theme["t0"])
+            base_st["size"] = 45
+        else:
+            base_st = dict(theme[key])
         ov = style_overrides.get(key)
         if isinstance(ov, dict):
             for k in ("text", "bg", "border", "size", "beam", "icon", "sound"):
@@ -849,10 +859,15 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
 
     snap = ninja_snap or {}
     market_items = snap.get("items") or []
-    t0_names, t1_names, t2_names, t3_names = [], [], [], []
+    t00_names, t0_names, t1_names, t2_names, t3_names = [], [], [], [], []
+    voice_item_rules: list[tuple[str, str, str, float]] = []  # (valid_basetype, wav_rel, spoken_text, divine_val)
     if use_live_market and market_items:
         # 始终优先保底 4 个顶级核心通货（防 poe.ninja 快照临时缺失魔镜）
-        for must_t0 in ("Mirror of Kalandra", "Divine Orb", "Hinekora's Lock", "Perfect Jeweller's Orb"):
+        for must_t00 in ("Mirror of Kalandra", "Hinekora's Lock"):
+            resolved_t00 = _resolve_basetype_for_filter(must_t00, lang)
+            if resolved_t00:
+                t00_names.append(resolved_t00)
+        for must_t0 in ("Divine Orb", "Perfect Jeweller's Orb"):
             resolved_t0 = _resolve_basetype_for_filter(must_t0, lang)
             if resolved_t0:
                 t0_names.append(resolved_t0)
@@ -865,17 +880,33 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 continue
             div_v = float(it.get("divine") or 0.0)
             ex_v = float(it.get("exalted") or 0.0)
-            if div_v >= 0.95 or en in ("Mirror of Kalandra", "Divine Orb", "Hinekora's Lock", "Perfect Jeweller's Orb"):
+            if div_v >= 5.0 or en in ("Mirror of Kalandra", "Hinekora's Lock"):
+                t00_names.append(nm)
+            elif div_v >= 0.95 or en in ("Divine Orb", "Perfect Jeweller's Orb"):
                 t0_names.append(nm)
-            elif div_v >= 0.15 or en in ("Greater Jeweller's Orb", "Orb of Annulment", "Chaos Orb", "Fracturing Orb"):
+            elif div_v >= 0.20 or en in ("Greater Jeweller's Orb", "Orb of Annulment", "Chaos Orb", "Fracturing Orb"):
                 t1_names.append(nm)
-            elif ex_v >= 2.0 or en in ("Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"):
+            elif ex_v >= 10.0 or en in ("Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"):
                 t2_names.append(nm)
             else:
                 t3_names.append(nm)
+            # 为 >= 1D 的高价值通货/预兆生成专属实时报价值语音规则（仅取合法 1.0 白名单项）
+            if enable_price_voice and div_v >= 0.95 and len(voice_item_rules) < 12:
+                valid_single = _filter_valid_basetypes([nm], lang, exact_only=True)
+                if valid_single:
+                    slug = re.sub(r"[^a-z0-9]+", "_", en.lower()).strip("_")[:28]
+                    cn_lbl = (it.get("name_cn") or en).strip()
+                    spoken_d = f"{div_v:.1f}" if div_v < 20 else f"{int(round(div_v))}"
+                    voice_item_rules.append((
+                        valid_single[0],
+                        f"poe2lab_voice/item_{slug}.wav",
+                        f"掉落{cn_lbl}，约{spoken_d}神圣",
+                        div_v,
+                    ))
     else:
         defaults_en = [
-            (["Mirror of Kalandra", "Divine Orb", "Perfect Jeweller's Orb", "Hinekora's Lock"], t0_names),
+            (["Mirror of Kalandra", "Hinekora's Lock"], t00_names),
+            (["Divine Orb", "Perfect Jeweller's Orb"], t0_names),
             (["Chaos Orb", "Orb of Annulment", "Orb of Chance", "Greater Jeweller's Orb", "Fracturing Orb"], t1_names),
             (["Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"], t2_names),
             (["Orb of Transmutation", "Orb of Augmentation", "Blacksmith's Whetstone", "Armourer's Scrap", "Glassblower's Bauble"], t3_names),
@@ -886,7 +917,8 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 if resolved:
                     dest.append(resolved)
 
-    # 二次强白名单兜底：确保 T0/T1/T2/T3 中 0 个非法或跨语种 BaseType！
+    # 二次强白名单兜底：确保 T00/T0/T1/T2/T3 中 0 个非法或跨语种 BaseType！
+    t00_names = _filter_valid_basetypes(t00_names, lang, exact_only=True)
     t0_names = _filter_valid_basetypes(t0_names, lang, exact_only=True)
     t1_names = _filter_valid_basetypes(t1_names, lang, exact_only=True)
     t2_names = _filter_valid_basetypes(t2_names, lang, exact_only=True)
@@ -928,25 +960,44 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             ))
             blocks.append("")
 
-    # 1) 实时市价分档通货/预兆/符文/门票/血脉辅助
-    blocks.append("# ======================== [1] 经济通货与实时市价分档 ========================")
+    # 1) 实时市价分档通货/预兆/符文/门票/血脉辅助（支持按 D 价语音播报 CustomAlertSoundOptional）
+    blocks.append("# ======================== [1] 经济通货与实时市价分档（6 档 D 价分级） ========================")
+    if enable_price_voice and voice_item_rules:
+        blocks.append("# --- 高价值单品实时报价值语音播报（>= 1D 专属语音，缺失音频时自动静默回落） ---")
+        for bt_nm, wav_rel, spoken_txt, dv in voice_item_rules:
+            blocks.append(_format_rule_block(
+                "Show",
+                f"{spoken_txt} ({dv:.2f} D)",
+                [f'BaseType == "{bt_nm}"'],
+                st("t00" if dv >= 5.0 else "t0"),
+                custom_sound=wav_rel,
+                sound_volume=min(300, max(240, sound_vol)),
+            ))
+            blocks.append("")
+    if t00_names:
+        blocks.append(_format_rule_block(
+            "Show", "T00 超级镜子级大货 (>= 5 Divine)",
+            [f"BaseType == {_quote_list(t00_names)}"],
+            st("t00"), custom_sound=custom_sounds.get("t00", ""), sound_volume=min(300, max(260, sound_vol)),
+        ))
+        blocks.append("")
     if t0_names:
         blocks.append(_format_rule_block(
-            "Show", "T0 镜子 / 神圣 / 顶级高价值掉落 (>= 1 Divine)",
+            "Show", "T0 神圣 / 顶级高价值掉落 (1 ~ 5 Divine)",
             [f"BaseType == {_quote_list(t0_names)}"],
             st("t0"), custom_sound=custom_sounds.get("t0", ""), sound_volume=sound_vol,
         ))
         blocks.append("")
     if t1_names:
         blocks.append(_format_rule_block(
-            "Show", "T1 高价值通货 / 顶级预兆 / 极品门票 (>= 0.15 Divine)",
+            "Show", "T1 高价值通货 / 顶级预兆 / 极品门票 (0.2 ~ 1 Divine)",
             [f"BaseType == {_quote_list(t1_names)}"],
             st("t1"), custom_sound=custom_sounds.get("t1", ""), sound_volume=sound_vol,
         ))
         blocks.append("")
     if t2_names:
         blocks.append(_format_rule_block(
-            "Show", "T2 主力做装与常用通货 (>= 2E 或崇高/点金/富豪/瓦尔)",
+            "Show", "T2 主力做装与常用通货 (>= 10E 或崇高/点金/富豪/瓦尔)",
             [f"BaseType == {_quote_list(t2_names)}"],
             st("t2"), custom_sound=custom_sounds.get("t2", ""), sound_volume=sound_vol,
         ))

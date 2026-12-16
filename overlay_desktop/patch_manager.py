@@ -621,7 +621,70 @@ class PatchManager:
             pass
         return rows
 
-    def install_loot_filter(self, opts: dict[str, Any]) -> dict[str, Any]:
+    def generate_price_voice_pack(self, market_items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """利用 Windows 内置语音合成引擎离线生成 poe2lab_voice/*.wav 实时报价值语音包（100% 合规 CustomAlertSoundOptional）。"""
+        docs = get_poe2_documents_dir()
+        voice_dir = docs / "poe2lab_voice"
+        voice_dir.mkdir(parents=True, exist_ok=True)
+
+        clips: list[tuple[str, str]] = [
+            ("tier_5d.wav", "掉落五神圣以上超级大货"),
+            ("tier_1d.wav", "掉落一神圣以上大货"),
+            ("tier_02d.wav", "掉落高价通货预兆"),
+            ("tier_10e.wav", "掉落十崇高以上通货"),
+        ]
+        seen_slugs: set[str] = set()
+        for it in (market_items or []):
+            en = str(it.get("name_en") or "").strip()
+            div_v = float(it.get("divine") or 0.0)
+            if not en or div_v < 0.95 or len(seen_slugs) >= 12:
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "_", en.lower()).strip("_")[:28]
+            if not slug or slug in seen_slugs:
+                continue
+            seen_slugs.add(slug)
+            cn_lbl = str(it.get("name_cn") or en).strip()
+            spoken_d = f"{div_v:.1f}" if div_v < 20 else f"{int(round(div_v))}"
+            clips.append((f"item_{slug}.wav", f"掉落{cn_lbl}，约{spoken_d}神圣"))
+
+        # 生成单次批量 PowerShell System.Speech 合成脚本（一次启动仅需 ~1.5 秒）
+        jobs_json = json.dumps(
+            [{"path": str(voice_dir / fn), "text": txt} for fn, txt in clips],
+            ensure_ascii=False,
+        )
+        jobs_file = get_data_dir() / "voice_jobs.json"
+        jobs_file.write_text(jobs_json, encoding="utf-8")
+        ps_code = (
+            "Add-Type -AssemblyName System.Speech; "
+            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+            "$zh = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'zh*' } | Select-Object -First 1; "
+            "if ($zh) { $s.SelectVoice($zh.VoiceInfo.Name) }; "
+            "$s.Rate = 2; $s.Volume = 100; "
+            f"$jobs = Get-Content -Raw -Encoding UTF8 '{str(jobs_file).replace(chr(39), chr(39)*2)}' | ConvertFrom-Json; "
+            "foreach ($j in $jobs) { $s.SetOutputToWaveFile($j.path); $s.Speak($j.text); }; "
+            "$s.SetOutputToNull(); $s.Dispose(); Write-Output $jobs.Count"
+        )
+        try:
+            proc = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_code],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=CREATE_NO_WINDOW,
+                timeout=35,
+            )
+            generated = len(list(voice_dir.glob("*.wav")))
+            return {
+                "ok": proc.returncode == 0 and generated > 0,
+                "voice_dir": str(voice_dir),
+                "count": generated,
+                "message": f"已按当前实时市价生成 {generated} 条中文报价值语音 (.wav) 至 poe2lab_voice 目录！",
+            }
+        except Exception as exc:
+            return {"ok": False, "count": 0, "error": f"语音包生成失败：{str(exc)[:140]}"}
+
+    def install_loot_filter(self, opts: dict[str, Any], market_items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         strictness = max(0, min(5, int(opts.get("strictness", 2))))
         server_lang = "cn_zh" if opts.get("server_lang") == "cn_zh" else "global_en"
         theme = str(opts.get("theme") or "sanctum_gold")
@@ -629,6 +692,7 @@ class PatchManager:
         min_tier = max(1, min(16, int(opts.get("min_waystone_tier", 5))))
         min_gold = max(0, min(50000, int(opts.get("min_gold", 250))))
         use_live = bool(opts.get("use_live_market", True))
+        enable_voice = bool(opts.get("enable_price_voice", self.cfg.get("filter_price_voice", True)))
 
         strict_names = ["0_开荒全显", "1_常规开荒", "2_异界标准", "3_异界严格", "4_速刷极严", "5_终局只捡大货"]
         lang_tag = "CN" if server_lang == "cn_zh" else "Global"
@@ -644,6 +708,7 @@ class PatchManager:
             "server_lang": server_lang,
             "theme": theme,
             "use_live_market": use_live,
+            "enable_price_voice": enable_voice,
             "min_waystone_tier": min_tier,
             "min_gold": min_gold,
             "build_archetype": archetype,
@@ -651,7 +716,7 @@ class PatchManager:
         }
 
         filter_text = ""
-        source_note = "云端实时 1.0 市价分档引擎 (poe2lab.cc)"
+        source_note = "云端实时 1.0 六档市价分档引擎 (poe2lab.cc)"
         try:
             req = urllib.request.Request(
                 f"{base_url}/api/workshop/filter/export",
@@ -678,14 +743,22 @@ class PatchManager:
         out_path.write_bytes(filter_text.lstrip("\ufeff").encode("utf-8"))
         lines_cnt = len(filter_text.splitlines())
 
+        voice_res = None
+        voice_note = ""
+        if enable_voice:
+            voice_res = self.generate_price_voice_pack(market_items=market_items)
+            if voice_res.get("ok"):
+                voice_note = f" + 已同步生成 {voice_res['count']} 条实时报价值语音包"
+
         return {
             "ok": True,
             "filename": base_fname,
             "path": str(out_path),
             "lines": lines_cnt,
             "source": source_note,
+            "voice": voice_res,
             "filters": self.list_installed_filters(),
-            "message": f"已直装过滤器 {base_fname} ({lines_cnt} 行)！进游戏设置选中后，按 F6 即可随时热重载。",
+            "message": f"已直装过滤器 {base_fname} ({lines_cnt} 行{voice_note})！进游戏选中后按 F6 即可热重载。",
         }
 
     def delete_installed_filter(self, filename: str) -> dict[str, Any]:
