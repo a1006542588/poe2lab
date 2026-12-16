@@ -315,11 +315,12 @@
 
   function onPriceLoading(info) {
     const root = document.getElementById("price-result-root");
+    const isSnip = info?.mode === "snip";
     if (root) {
       root.innerHTML = `
         <div class="card card-gold" style="padding:20px;text-align:center">
-          <div style="font-weight:700;color:var(--gold-bright)">正在解析装备并拉取实时行情与 1.0 算伤评估…</div>
-          <div class="dim" style="font-size:12px;margin-top:4px">${info?.mode === "compare" ? "Alt+E 换装对比模式" : "Ctrl+D 极速估价模式"}</div>
+          <div style="font-weight:700;color:var(--gold-bright)">${isSnip ? "🤖 正在调用视觉 AI 识图并核对 1.0 底材/词缀与市价数据库…" : "正在解析装备并拉取实时行情与 1.0 算伤评估…"}</div>
+          <div class="dim" style="font-size:12px;margin-top:4px">${isSnip ? "Alt+A / Ctrl+V AI 视觉识装查价模式（自动校准 T 阶并多档询价）" : (info?.mode === "compare" ? "Alt+E 换装对比模式" : "Ctrl+D 极速估价模式")}</div>
         </div>`;
     }
   }
@@ -1951,12 +1952,12 @@
     await apiCall("start_snip_capture");
   }
 
-  async function pasteScreenshotAppraise(preferAi = false) {
+  async function pasteScreenshotAppraise(preferAi = true) {
     onPriceLoading({ mode: "snip" });
     const res = await apiCall("appraise_clipboard_image", Boolean(preferAi));
     if (res && res.ok) {
       onPriceResult(res);
-      toast("截图识装查价完成！");
+      toast("🤖 AI 视觉识装 + 1.0 库核验查价完成！");
     } else {
       onPriceResult(res || { ok: false, error: "剪贴板未检测到装备截图" });
     }
@@ -1968,10 +1969,10 @@
     const reader = new FileReader();
     reader.onload = async () => {
       onPriceLoading({ mode: "snip" });
-      const res = await apiCall("appraise_screenshot_data", String(reader.result || ""), false);
+      const res = await apiCall("appraise_screenshot_data", String(reader.result || ""), true);
       if (res && res.ok) {
         onPriceResult(res);
-        toast("上传截图识装查价完成！");
+        toast("🤖 AI 视觉识装 + 1.0 库核验查价完成！");
       } else {
         onPriceResult(res || { ok: false, error: "截图识装失败" });
       }
@@ -1984,7 +1985,7 @@
     await apiCall("trigger_ground_scan");
   }
 
-  // 支持在主控台直接按 Ctrl+V 粘贴装备截图一键识图查价！
+  // 支持在主控台直接按 Ctrl+V 粘贴装备截图一键 AI 视觉识图查价！
   document.addEventListener("paste", (ev) => {
     if (STATE.activeTab !== "price") return;
     const items = ev.clipboardData && ev.clipboardData.items;
@@ -1997,7 +1998,7 @@
         const reader = new FileReader();
         reader.onload = async () => {
           onPriceLoading({ mode: "snip" });
-          const res = await apiCall("appraise_screenshot_data", String(reader.result || ""), false);
+          const res = await apiCall("appraise_screenshot_data", String(reader.result || ""), true);
           if (res && res.ok) onPriceResult(res);
           else onPriceResult(res || { ok: false, error: "粘贴截图识装失败" });
         };
@@ -2149,7 +2150,7 @@
               <summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12.5px">
                 <div>
                   <strong style="color:var(--gold-bright)">${esc(tb.tab_name)}</strong>
-                  <span class="pill ${tb.source === "public_trade2" ? "pill-cyan" : "pill-gold"}" style="margin-left:5px;font-size:10px">${tb.source === "public_trade2" ? "公开页" : "视觉快照"}</span>
+                  <span class="pill ${tb.source === "public_trade2" ? "pill-cyan" : "pill-gold"}" style="margin-left:5px;font-size:10px">${tb.source === "public_trade2" ? "公开页" : (tb.source === "ai_vision_db" ? "🤖 AI 视觉+库核验" : "视觉快照")}</span>
                   <span class="dim" style="font-size:11px;margin-left:4px">${tb.item_count} 件</span>
                 </div>
                 <div class="row" style="gap:6px">
@@ -2228,17 +2229,17 @@
     const inp = document.getElementById("stash-vis-name");
     const btn = document.getElementById("btn-stash-vis");
     const tname = (inp?.value || "通货/倾倒页").trim();
-    if (btn) { btn.disabled = true; btn.textContent = "扫描中…"; }
+    if (btn) { btn.disabled = true; btn.textContent = "🤖 AI 识图中…"; }
     try {
       const res = await apiCall("scan_private_stash_visual", tname);
       if (res && res.ok) {
         renderStash(res.overview);
-        toast(res.message || "仓库快照扫描完成！");
+        toast(res.message || "AI 仓库估值扫描完成！");
       } else {
-        toast(res?.error || "仓库快照扫描失败");
+        toast(res?.error || "仓库 AI 扫描失败");
       }
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = "📷 扫描当前仓页"; }
+      if (btn) { btn.disabled = false; btn.textContent = "🤖 AI 扫描当前仓页"; }
     }
   }
 

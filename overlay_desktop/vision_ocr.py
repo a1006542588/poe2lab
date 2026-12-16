@@ -1,12 +1,14 @@
-"""流放实验室 v1.5 · 轻量零体积视觉识图与 OCR 引擎（截图识装查价 / 地面掉落估价 / 仓库快照扫描）。
+"""流放实验室 v1.5 · 多模态 AI 视觉识图 + 1.0 数据库核验引擎（截图识装查价 / 地面掉落估价 / 仓库图标扫描）。
 
-架构亮点：
-1. 优先调用 Windows 10/11 原生内置 WinRT OcrEngine（支持简繁中文 + 英文 + 逐词像素包围盒），
-   零体积增量（无需在 EXE 内打包 300MB 深度学习框架），离线 ~0.5 秒出结果。
-2. 截图识装支持双通道：本地 WinRT OCR 极速解析（免费、零消耗额度）→ 低置信度或用户主动点击时
-   自动切换 poe2lab.cc 多模态视觉 AI 兜底（精准应对手机拍屏/模糊/群聊装备截图）。
-3. 地面掉落一键 OCR 扫描（Alt+G）与私人仓库快照扫描（Alt+V）：匹配 592 项实时市价与 5,136 条双语词库，
-   输出精确屏幕坐标与折合 D/E 价值。
+架构亮点（AI 视觉 + 1.0 数据库交叉核验优先，零误字、直接看懂仓库图标）：
+1. 默认主引擎：截图自动智能压缩为 JPEG（~90–160KB，秒传不占带宽），调用 poe2lab.cc
+   `/api/workshop/vision/scan` 多模态视觉 AI 识别，并与服务端 1.0 AtlasDB（底材/暗金/官方 T 阶词缀库）
+   及 592 项实时市价库逐条交叉核对，彻底告别传统 OCR 错字、漏词缀、看不懂私人仓库图标的问题。
+2. 覆盖三大高频场景：
+   - 装备截图识装查价（Alt+A 框选 / Ctrl+V 粘贴）：AI 读面板三维/武器 DPS + 词缀 → 核对 1.0 库 T 阶 → 多档组合报价 + 一键传送买货
+   - 地面掉落全屏估价（Alt+G）：AI 过滤掉血球/技能栏/聊天框，仅提取地面掉落标签与堆叠数 → 核对实时市价算 D/E
+   - 私人仓库页估值（Alt+V）：AI 直接辨认通货页/预兆页/碎片页/倾倒页图标与堆叠数字 → 核对实时市价算全页总价值
+3. 优雅离线兜底：若用户当前断网或云端不可达，自动平滑回退到本机 Windows WinRT OCR 保证不中断使用。
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ import ssl
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -399,8 +402,79 @@ def json_item_to_poe2_text(item_obj: dict[str, Any]) -> str:
     return "\n--------\n".join(blocks)
 
 
+def _pil_to_compressed_jpeg_data_url(img, max_side: int = 1280, quality: int = 84) -> str:
+    """将截图按最长边 <= max_side 等比缩放并编码为轻量 JPEG Data URL（~90-160KB，秒传且保留清晰文字与图标）。"""
+    from PIL import Image
+
+    work = img.convert("RGB")
+    w, h = work.size
+    longest = max(w, h)
+    if longest > max_side > 0:
+        ratio = float(max_side) / float(longest)
+        work = work.resize((max(1, int(w * ratio)), max(1, int(h * ratio))), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    work.save(buf, format="JPEG", quality=int(quality), optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
+
+
+def _compress_data_url(data_url: str, max_side: int = 1280, quality: int = 84) -> str:
+    try:
+        im = _decode_data_url_to_pil(data_url)
+        return _pil_to_compressed_jpeg_data_url(im, max_side=max_side, quality=quality)
+    except Exception:
+        s = (data_url or "").strip()
+        return s if s.startswith("data:image/") else f"data:image/png;base64,{s}"
+
+
+def _call_server_vision_scan(
+    mode: str,
+    image_data_url: str,
+    cfg: ConfigStore,
+    *,
+    realm: str = "",
+    tab_name: str = "",
+    timeout: float = 55.0,
+) -> dict[str, Any]:
+    """调用 poe2lab.cc/api/workshop/vision/scan 统一视觉 AI + 1.0 数据库核验接口。"""
+    base = (cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
+    url = f"{base}/api/workshop/vision/scan"
+    hdrs = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": f"PoE2LabOverlay/{APP_VERSION}",
+    }
+    tok = str(cfg.get("auth_token") or "").strip()
+    if tok:
+        hdrs["Authorization"] = f"Bearer {tok}"
+    payload: dict[str, Any] = {
+        "mode": mode,
+        "image_data_url": image_data_url,
+        "realm": realm or (cfg.get("realm") or "global"),
+    }
+    if tab_name:
+        payload["tab_name"] = tab_name
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
+    ctx = ssl.create_default_context()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as he:
+        err_txt = ""
+        try:
+            err_raw = he.read().decode("utf-8", errors="replace")
+            ej = json.loads(err_raw)
+            err_txt = str(ej.get("detail") or ej.get("error") or err_raw[:160])
+        except Exception:
+            err_txt = f"HTTP {he.code}"
+        return {"ok": False, "error": err_txt}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:180]}
+
+
 def _call_cloud_vision_ocr(image_data_url: str, cfg: ConfigStore) -> dict[str, Any]:
-    """调用 poe2lab.cc/api/craft_sim/import_image 多模态视觉识图接口作为高精度兜底通道。"""
+    """兼容旧版 poe2lab.cc/api/craft_sim/import_image 多模态视觉识图接口（仅作为二级云端备份）。"""
     base = (cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
     url = f"{base}/api/craft_sim/import_image"
     hdrs = {
@@ -423,54 +497,80 @@ def analyze_item_screenshot(
     cfg: ConfigStore,
     trade_client: Any,
     *,
-    prefer_ai: bool = False,
+    prefer_ai: bool = True,
     fetch_live_trade: bool = True,
 ) -> dict[str, Any]:
-    """装备截图一键识图 → 多档组合查价 + 换装评估 + 一键传送挂单列表（本地 WinRT OCR 优先，AI 视觉兜底）。"""
+    """装备截图一键 AI 视觉识图 + 1.0 数据库核验 → 多档组合查价 + 换装评估 + 一键传送买货（断网自动回退本地 OCR）。"""
     img_str = (image_data_url or "").strip()
     if not img_str:
         return {"ok": False, "error": "未收到截图数据，请先框选或粘贴装备截图"}
     if not img_str.startswith("data:image/"):
         img_str = f"data:image/png;base64,{img_str}"
 
-    ocr_source = "winrt_local"
+    ocr_source = "ai_vision_db"
+    source_label = ""
     item_text = ""
-    local_conf = 0.0
+    db_verified = False
+    ai_err = ""
     local_err = ""
+    local_conf = 0.0
 
-    if not prefer_ai:
+    # 1) 默认主通道：多模态视觉 AI + 服务端 1.0 AtlasDB & 592 市价库交叉核验
+    if prefer_ai:
+        compact_url = _compress_data_url(img_str, max_side=1280, quality=86)
+        v_res = _call_server_vision_scan("item", compact_url, cfg)
+        if isinstance(v_res, dict) and v_res.get("ok") and str(v_res.get("canonical_item_text") or "").strip():
+            item_text = str(v_res["canonical_item_text"]).strip()
+            db_verified = bool(v_res.get("db_verified"))
+            summary = str(v_res.get("verification_summary") or "1.0 数据库核验通过").strip()
+            source_label = f"🤖 AI 视觉识图 + 1.0 库核验 · {summary}"
+            ocr_source = "ai_vision_db"
+        else:
+            ai_err = str((v_res or {}).get("error") or "云端 AI 视觉识别暂不可用")
+            # 二级兼容通道：旧版 /api/craft_sim/import_image
+            try:
+                cloud = _call_cloud_vision_ocr(compact_url, cfg)
+                if isinstance(cloud, dict) and cloud.get("ok") and isinstance(cloud.get("item"), dict):
+                    item_text = json_item_to_poe2_text(cloud["item"])
+                    ocr_source = "cloud_vision_ai"
+                    source_label = "🤖 云端多模态视觉 AI 精准识图"
+            except Exception as exc:
+                if not ai_err:
+                    ai_err = str(exc)[:140]
+
+    # 2) 离线兜底通道：仅当云端不可达或用户显式关闭 prefer_ai 时启用本机 WinRT OCR
+    if not item_text.strip():
         try:
             pil_img = _decode_data_url_to_pil(img_str)
             ocr_res = _pil_to_ocr(pil_img, upscale_small=True)
             if ocr_res.get("ok") and ocr_res.get("lines"):
                 item_text, local_conf = reconstruct_poe2_item_text(ocr_res["lines"], trade_client)
+                ocr_source = "winrt_local_fallback" if prefer_ai else "winrt_local"
+                source_label = (
+                    f"离线本地 OCR 兜底 (置信度 {int(local_conf * 100)}% · 云端暂不可用)"
+                    if prefer_ai
+                    else f"本机 Windows OCR 识图 (置信度 {int(local_conf * 100)}%)"
+                )
             else:
                 local_err = ocr_res.get("error") or "本地 OCR 未检测到文字"
         except Exception as exc:
             local_err = str(exc)[:140]
 
-    # 若本地置信度不足 (< 0.55) 或用户显式点选 AI 深度识图，自动切换云端视觉模型兜底
-    ai_used = False
-    if prefer_ai or local_conf < 0.55 or not item_text.strip():
-        try:
-            cloud = _call_cloud_vision_ocr(img_str, cfg)
-            if isinstance(cloud, dict) and cloud.get("ok") and isinstance(cloud.get("item"), dict):
-                item_text = json_item_to_poe2_text(cloud["item"])
-                ocr_source = "cloud_vision_ai"
-                ai_used = True
-        except Exception as exc:
-            if not item_text.strip():
-                return {
-                    "ok": False,
-                    "error": f"截图识图失败（本地 OCR: {local_err or '置信度低'}；AI 视觉兜底: {str(exc)[:120]}）。建议框选清晰完整的装备悬浮窗重试。",
-                }
+    if not item_text.strip():
+        return {
+            "ok": False,
+            "trigger_mode": "snip",
+            "error": f"截图识图失败（AI 视觉: {ai_err or '未返回内容'}；离线兜底: {local_err or '未识别到有效词缀'}）。请确认网络正常且框选完整清晰的装备悬浮窗后重试。",
+        }
 
     res = trade_client.price_check_item(item_text, fetch_live_trade=fetch_live_trade)
     if not res.get("ok"):
+        res["trigger_mode"] = "snip"
         return res
     res["ocr_meta"] = {
         "source": ocr_source,
-        "source_label": "云端多模态视觉 AI 精准识图" if ai_used else f"本机 Windows OCR 极速识图 (置信度 {int(local_conf * 100)}%)",
+        "db_verified": db_verified,
+        "source_label": source_label or "🤖 AI 视觉识图 + 1.0 库核验",
         "reconstructed_text": item_text,
     }
     return res
@@ -523,11 +623,9 @@ def scan_ground_drops(
     *,
     image_pil: Any = None,
     min_exalted: float = 0.5,
+    prefer_ai: bool = True,
 ) -> dict[str, Any]:
-    """一键扫描当前游戏画面地面掉落标签（Alt+G），匹配 592 项实时市价并返回精确屏幕坐标与 D/E 总值。"""
-    if not (trade_client.market_snap or {}).get("items"):
-        trade_client.sync_market(force=False)
-
+    """一键扫描当前游戏画面地面掉落标签（Alt+G）：默认多模态 AI 视觉 + 592 实时市价库核验，断网回退本机 OCR。"""
     if image_pil is None:
         raw_png, sw, sh = capture_screen_region_png(None)
         from PIL import Image
@@ -535,13 +633,46 @@ def scan_ground_drops(
     else:
         sw, sh = image_pil.width, image_pil.height
 
+    realm = trade_client.cfg.get("realm") or "global"
+
+    # 1) 默认主通道：视觉 AI 过滤血球/技能栏/聊天框，仅提取地面掉落并与 592 实时市价库逐条核对
+    if prefer_ai:
+        try:
+            compact_url = _pil_to_compressed_jpeg_data_url(image_pil, max_side=1280, quality=84)
+            v_res = _call_server_vision_scan("ground", compact_url, trade_client.cfg, realm=realm, timeout=45.0)
+            if isinstance(v_res, dict) and v_res.get("ok"):
+                drops = [
+                    d for d in (v_res.get("drops") or [])
+                    if float(d.get("total_exalted") or 0) >= min_exalted or float(d.get("total_divine") or 0) >= 0.01
+                ]
+                tot_d = round(sum(float(d.get("total_divine") or 0) for d in drops), 2)
+                tot_e = round(sum(float(d.get("total_exalted") or 0) for d in drops), 1)
+                return {
+                    "ok": True,
+                    "source": "ai_vision_db",
+                    "source_label": v_res.get("source_label") or f"🤖 AI 视觉识别 + 1.0 市价库核验（命中 {len(drops)} 项）",
+                    "screen_w": sw,
+                    "screen_h": sh,
+                    "count": len(drops),
+                    "total_divine": tot_d,
+                    "total_exalted": tot_e,
+                    "drops": drops[:40],
+                    "unmatched": v_res.get("unmatched") or [],
+                    "scanned_at": v_res.get("scanned_at") or time.strftime("%H:%M:%S"),
+                }
+        except Exception:
+            pass
+
+    # 2) 离线兜底通道：本机 Windows WinRT OCR
+    if not (trade_client.market_snap or {}).get("items"):
+        trade_client.sync_market(force=False)
+
     ocr_res = _pil_to_ocr(image_pil, upscale_small=False)
     if not ocr_res.get("ok"):
-        return {"ok": False, "error": ocr_res.get("error") or "地面掉落 OCR 失败", "drops": []}
+        return {"ok": False, "error": ocr_res.get("error") or "地面掉落识别失败（云端不可达且本机 OCR 异常）", "drops": []}
 
     lookup = _build_market_lookup(trade_client)
     rates = (trade_client.market_snap or {}).get("rates") or {}
-    realm = trade_client.cfg.get("realm") or "global"
     d2e = float(trade_client.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180) if realm == "cn" else float(rates.get("divine_to_exalted") or 150)
 
     drops: list[dict[str, Any]] = []
@@ -592,6 +723,8 @@ def scan_ground_drops(
     drops.sort(key=lambda d: d["total_divine"], reverse=True)
     return {
         "ok": True,
+        "source": "winrt_local_fallback" if prefer_ai else "winrt_local",
+        "source_label": "离线本机 OCR 兜底识别" if prefer_ai else "本机 Windows OCR 识别",
         "screen_w": sw,
         "screen_h": sh,
         "count": len(drops),
@@ -606,21 +739,53 @@ def scan_stash_screenshot(
     trade_client: Any,
     *,
     image_pil: Any = None,
-    tab_name: str = "视觉扫描仓库页",
+    tab_name: str = "AI 视觉扫描仓库页",
+    prefer_ai: bool = True,
 ) -> dict[str, Any]:
-    """轨道 B：私人仓库页（通货/预兆/碎片/倾倒页）视觉 OCR 快照扫描，提取可见物品及堆叠估值。"""
+    """轨道 B：私人仓库页（通货/预兆/碎片/倾倒页）多模态 AI 图标+堆叠数识别与 1.0 市价库核验，断网回退本机 OCR。"""
     if image_pil is None:
         raw_png, sw, sh = capture_screen_region_png(None)
         from PIL import Image
         full = Image.open(io.BytesIO(raw_png)).convert("RGB")
-        # PoE2 仓库默认位于屏幕左半边 (~52% 宽度)，裁切减少误识别背景
-        image_pil = full.crop((0, 0, int(sw * 0.56), sh))
+        # PoE2 仓库面板位于屏幕左侧 (~58% 宽度)，裁切放大聚焦槽位图标与堆叠数字
+        image_pil = full.crop((0, 0, int(sw * 0.58), sh))
 
-    res = scan_ground_drops(trade_client, image_pil=image_pil, min_exalted=0.2)
+    realm = trade_client.cfg.get("realm") or "global"
+
+    # 1) 默认主通道：视觉 AI 直接辨认仓库图标与角标数字 + 592 实时市价库核验
+    if prefer_ai:
+        try:
+            compact_url = _pil_to_compressed_jpeg_data_url(image_pil, max_side=1280, quality=86)
+            v_res = _call_server_vision_scan(
+                "stash",
+                compact_url,
+                trade_client.cfg,
+                realm=realm,
+                tab_name=tab_name,
+                timeout=55.0,
+            )
+            if isinstance(v_res, dict) and v_res.get("ok"):
+                return {
+                    "ok": True,
+                    "tab_name": v_res.get("tab_name") or tab_name or "AI 视觉扫描仓库页",
+                    "source": "ai_vision_db",
+                    "source_label": v_res.get("source_label") or "🤖 AI 视觉识别图标+堆叠数 & 1.0 市价库核验",
+                    "detected_tab_type": v_res.get("detected_tab_type") or "",
+                    "item_count": int(v_res.get("item_count") or len(v_res.get("items") or [])),
+                    "total_divine": round(float(v_res.get("total_divine") or 0), 2),
+                    "total_exalted": round(float(v_res.get("total_exalted") or 0), 1),
+                    "items": list(v_res.get("items") or []),
+                    "unmatched": v_res.get("unmatched") or [],
+                    "scanned_at": v_res.get("scanned_at") or time.strftime("%Y-%m-%d %H:%M"),
+                }
+        except Exception:
+            pass
+
+    # 2) 离线兜底通道：本机 WinRT OCR（仅对带文字标签的截图有效）
+    res = scan_ground_drops(trade_client, image_pil=image_pil, min_exalted=0.2, prefer_ai=False)
     if not res.get("ok"):
         return res
 
-    # 合并同类物品堆叠计数
     merged: dict[str, dict[str, Any]] = {}
     for d in res.get("drops") or []:
         k = d["name_cn"]
@@ -633,7 +798,7 @@ def scan_stash_screenshot(
                 "unit_divine": float(d["unit_divine"]),
                 "total_divine": float(d["total_divine"]),
                 "total_exalted": float(d["total_exalted"]),
-                "source": "视觉快照 OCR",
+                "source": "离线本机 OCR 兜底",
                 "listed_price": "私人仓未标价",
                 "alert": "",
             }
@@ -647,8 +812,9 @@ def scan_stash_screenshot(
     tot_e = round(sum(x["total_exalted"] for x in items_list), 1)
     return {
         "ok": True,
-        "tab_name": tab_name or "视觉扫描仓库页",
+        "tab_name": tab_name or "离线扫描仓库页",
         "source": "visual_ocr",
+        "source_label": "离线本机 OCR 兜底（联网可自动启用 AI 图标识图）",
         "item_count": len(items_list),
         "total_divine": tot_d,
         "total_exalted": tot_e,

@@ -279,12 +279,13 @@ class StashValuationEngine:
         return self.get_overview()
 
     def ingest_visual_tab(self, tab_res: dict[str, Any], d2e: float = 180.0) -> dict[str, Any]:
-        tname = str(tab_res.get("tab_name") or "视觉扫描仓库页").strip()
+        tname = str(tab_res.get("tab_name") or "AI 视觉扫描仓库页").strip()
         key = f"vis::{tname}"
         self.data["tabs"][key] = {
             "tab_key": key,
             "tab_name": tname,
-            "source": "visual_ocr",
+            "source": str(tab_res.get("source") or "ai_vision_db"),
+            "source_label": str(tab_res.get("source_label") or "AI 视觉识图 + 1.0 市价库核验"),
             "item_count": int(tab_res.get("item_count") or len(tab_res.get("items") or [])),
             "total_divine": round(float(tab_res.get("total_divine") or 0), 2),
             "total_exalted": round(float(tab_res.get("total_exalted") or 0), 1),

@@ -409,7 +409,7 @@ class OverlayBridgeAPI:
             self._app.hide_popup(refocus_game=True)
         return res
 
-    def appraise_screenshot_data(self, image_data_url: str, prefer_ai: bool = False) -> dict[str, Any]:
+    def appraise_screenshot_data(self, image_data_url: str, prefer_ai: bool = True) -> dict[str, Any]:
         res = analyze_item_screenshot(
             image_data_url,
             self._app.cfg,
@@ -421,7 +421,7 @@ class OverlayBridgeAPI:
             self._app._push_js("onPriceResult", res)
         return res
 
-    def appraise_clipboard_image(self, prefer_ai: bool = False) -> dict[str, Any]:
+    def appraise_clipboard_image(self, prefer_ai: bool = True) -> dict[str, Any]:
         data_url = grab_clipboard_image_data_url()
         if not data_url:
             return {"ok": False, "error": "剪贴板中未检测到图片！请先用系统截图 / QQ / 微信复制一张装备截图，或按 Alt+A 框选屏幕。"}
@@ -532,7 +532,7 @@ class OverlayBridgeAPI:
         self._app._push_js("onStashUpdated", ov)
         return {"ok": True, "overview": ov, "fetched_count": res.get("fetched_count", 0), "message": f"已同步 {len(res.get('tabs') or [])} 个公开仓库页，估值 {res.get('total_divine', 0):.2f} D！"}
 
-    def scan_private_stash_visual(self, tab_name: str = "通货/倾倒页 (视觉扫描)") -> dict[str, Any]:
+    def scan_private_stash_visual(self, tab_name: str = "通货/倾倒页 (AI 视觉)") -> dict[str, Any]:
         d2e = self._app._get_current_d2e()
         # 若主控台遮挡在前方，短暂隐藏再截屏，避免把主控台自身截进仓库里
         was_vis = self._app.is_visible
@@ -542,14 +542,15 @@ class OverlayBridgeAPI:
                 time.sleep(0.22)
             except Exception:
                 pass
-        res = scan_stash_screenshot(self._app.trade, tab_name=tab_name)
+        res = scan_stash_screenshot(self._app.trade, tab_name=tab_name, prefer_ai=True)
         if was_vis:
             self._app.show_window("stash")
         if not res.get("ok"):
             return res
         ov = self._app.stash.ingest_visual_tab(res, d2e=d2e)
         self._app._push_js("onStashUpdated", ov)
-        return {"ok": True, "overview": ov, "tab": res, "message": f"已扫描「{res['tab_name']}」识别 {res['item_count']} 类物品，约 {res['total_divine']:.2f} D！"}
+        src_hint = "AI 图标识图+1.0库核验" if res.get("source") == "ai_vision_db" else "离线 OCR"
+        return {"ok": True, "overview": ov, "tab": res, "message": f"[{src_hint}] 已盘点「{res['tab_name']}」识别 {res['item_count']} 类物品，约 {res['total_divine']:.2f} D！"}
 
     def delete_stash_tab(self, tab_key: str) -> dict[str, Any]:
         ov = self._app.stash.delete_tab(tab_key)
@@ -814,7 +815,7 @@ class PoE2LabOverlayApp:
                 self._push_popup_js("onPopupLoading", loading_payload)
             self._push_js("onPriceLoading", {"mode": "snip"})
 
-            res = analyze_item_screenshot(crop_url, self.cfg, self.trade, prefer_ai=False, fetch_live_trade=True)
+            res = analyze_item_screenshot(crop_url, self.cfg, self.trade, prefer_ai=True, fetch_live_trade=True)
             res["trigger_mode"] = "snip"
             res["_auto_hide"] = auto_hide
             self._popup_state = {"loading": None, "result": res}
@@ -1061,14 +1062,15 @@ class PoE2LabOverlayApp:
 
         if hk_id == HK_STASH_SCAN:
             d2e = self._get_current_d2e()
-            res = scan_stash_screenshot(self.trade, tab_name=f"视觉扫描 {time.strftime('%H:%M')}")
+            self._push_js("onHotkeyNotice", {"ok": True, "message": "🤖 正在调用视觉 AI 辨认仓库图标与堆叠数并核对 1.0 市价库…"})
+            res = scan_stash_screenshot(self.trade, tab_name=f"AI 视觉扫描 {time.strftime('%H:%M')}", prefer_ai=True)
             if res.get("ok"):
                 ov = self.stash.ingest_visual_tab(res, d2e=d2e)
                 self._push_js("onStashUpdated", ov)
                 self.show_window("stash")
-                self._push_js("onHotkeyNotice", {"ok": True, "message": f"仓库页快照扫描完成：{res['item_count']} 类物品，约 {res['total_divine']:.2f} D！"})
+                self._push_js("onHotkeyNotice", {"ok": True, "message": f"🤖 仓库 AI 估值完成：{res['item_count']} 类物品，约 {res['total_divine']:.2f} D！"})
             else:
-                self._push_js("onHotkeyNotice", {"ok": False, "message": res.get("error") or "仓库快照扫描失败"})
+                self._push_js("onHotkeyNotice", {"ok": False, "message": res.get("error") or "仓库 AI 视觉扫描失败"})
             return
 
         if hk_id == HK_CAMPAIGN:

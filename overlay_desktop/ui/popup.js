@@ -75,7 +75,8 @@
     STATE.shownAt = Date.now();
     if (typeof info?.auto_hide === "boolean") STATE.autoHide = info.auto_hide;
     const modeEl = document.getElementById("hud-mode-tag");
-    if (modeEl) modeEl.textContent = info?.mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价";
+    const isSnip = info?.mode === "snip";
+    if (modeEl) modeEl.textContent = isSnip ? "Alt+A AI识图" : (info?.mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价");
     const foot = document.getElementById("hud-foot");
     if (foot) foot.hidden = true;
     const body = document.getElementById("hud-body");
@@ -83,8 +84,8 @@
       body.innerHTML = `
         <div class="hud-empty">
           <div class="hud-spinner"></div>
-          <div class="hud-empty-title">正在解析装备 &amp; 并发查询集市…</div>
-          <div class="hud-empty-sub">${info?.mode === "compare" ? "拉取 1.0 换装 DPS/EHP 与官盘同款报价" : "智能识别部位与核心词缀，实时查询同款挂单"}</div>
+          <div class="hud-empty-title">${isSnip ? "🤖 视觉 AI 正在识图并核对 1.0 数据库…" : "正在解析装备 &amp; 并发查询集市…"}</div>
+          <div class="hud-empty-sub">${isSnip ? "自动提取面板三维/词缀、校准官方 T 阶并拉取多档同款报价" : (info?.mode === "compare" ? "拉取 1.0 换装 DPS/EHP 与官盘同款报价" : "智能识别部位与核心词缀，实时查询同款挂单")}</div>
         </div>`;
     }
   }
@@ -105,6 +106,14 @@
     if (!res || !res.ok) {
       if (shell) shell.className = "hud-shell";
       if (foot) foot.hidden = true;
+      if (res?.trigger_mode === "snip") {
+        body.innerHTML = `
+          <div class="trade-msg warn" style="margin-top:6px">
+            <div style="font-weight:700;margin-bottom:6px;font-size:13px;color:#FDE68A">🤖 AI 截图识图未完成</div>
+            <div style="margin-bottom:8px;color:var(--text);line-height:1.55">${esc(res?.error || "请框选完整清晰的装备悬浮窗后重试。")}</div>
+          </div>`;
+        return;
+      }
       body.innerHTML = `
         <div class="trade-msg warn" style="margin-top:6px">
           <div style="font-weight:700;margin-bottom:6px;font-size:13px;color:#FDE68A">⚠️ 请先关闭「官方 AI 助手」再使用！</div>
@@ -136,7 +145,7 @@
       realmTag.textContent = realm === "cn" ? "国服 CN" : "国际服 EN";
       realmTag.className = realm === "cn" ? "hud-tag cn" : "hud-tag";
     }
-    if (modeTag) modeTag.textContent = res.trigger_mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价";
+    if (modeTag) modeTag.textContent = res.trigger_mode === "snip" ? "Alt+A AI识图" : (res.trigger_mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价");
 
     STATE.portalUrl = tr.portal_url || (realm === "cn"
       ? "https://poe.game.qq.com/trade2/search/poe2/"

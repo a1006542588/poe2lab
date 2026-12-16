@@ -547,3 +547,148 @@ def api_workshop_diagnose(
         guard.release(guard_key)
 
     return out
+
+
+class VisionScanReq(BaseModel):
+    mode: str = Field(default="item")  # item | ground | stash
+    image_data_url: str = Field(default="", max_length=6_000_000)
+    realm: str = Field(default="global")  # global | cn
+    tab_name: str = Field(default="", max_length=64)
+    model_slug: str = Field(default="")
+
+
+@router.post("/vision/scan")
+def api_workshop_vision_scan(
+    req: VisionScanReq,
+    request: Request,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """统一多模态视觉 AI 识图 + 1.0 AtlasDB / 592 实时市价数据库核对接口（装备 / 地面掉落 / 私人仓库图标）。"""
+    import re as _re
+    from engine.agent import call_chat_api
+    from server.request_context import scoped_request_context
+    from server.vision_verifier import (
+        build_ground_vision_prompt,
+        build_item_vision_prompt,
+        build_stash_vision_prompt,
+        extract_json_object,
+        verify_vision_ground_drops,
+        verify_vision_item,
+        verify_vision_stash,
+    )
+
+    img_url = (req.image_data_url or "").strip()
+    if not _re.match(r"^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$", img_url, _re.IGNORECASE):
+        raise HTTPException(status_code=400, detail="请提供有效的 PNG / JPG / WEBP 截图数据")
+
+    mode = (req.mode or "item").strip().lower()
+    if mode not in ("item", "ground", "stash"):
+        raise HTTPException(status_code=400, detail="不支持的视觉模式，仅支持 item / ground / stash")
+    realm = "cn" if req.realm == "cn" else "global"
+
+    guest_ip = get_client_ip(request)
+    guard = concurrency_guard if user is not None else guest_concurrency_guard
+    guard_key = user.id if user is not None else f"guest:{guest_ip}"
+
+    if user is not None:
+        ok_bal, bal_micro = precheck_user_balance(db, user.id)
+        if not ok_bal:
+            raise HTTPException(status_code=402, detail=f"可用额度不足（当前余额 ¥{micro_to_cny(bal_micro):.4f}）")
+
+    model_cfg = _resolve_diag_model(db, req.model_slug)
+    if model_cfg is None or not (model_cfg.api_key or "").strip():
+        raise HTTPException(status_code=503, detail="未配置可用的视觉 AI 模型")
+
+    atlas, snap = _load_market_snap()
+    if mode == "item":
+        prompt_txt = build_item_vision_prompt(atlas)
+    elif mode == "ground":
+        prompt_txt = build_ground_vision_prompt(snap)
+    else:
+        prompt_txt = build_stash_vision_prompt(snap)
+
+    if not guard.acquire(guard_key):
+        raise HTTPException(status_code=429, detail="当前已有一条视觉 AI 请求正在处理中，请稍候")
+
+    try:
+        if user is not None:
+            budget = reserve(db, user.id, model_cfg, mode="craft_ocr")
+            db.commit()
+        else:
+            budget = reserve_guest(db, guest_ip, model_cfg, mode="craft_ocr")
+    except Exception:
+        guard.release(guard_key)
+        raise
+
+    request_id = uuid.uuid4().hex
+    try:
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt_txt},
+                    {"type": "image_url", "image_url": {"url": img_url}},
+                ],
+            }
+        ]
+        with scoped_request_context(usage_collector=budget):
+            raw_json = call_chat_api(
+                model_cfg.base_url,
+                model_cfg.api_key,
+                model_cfg.model_name,
+                messages,
+                tools=None,
+                max_tokens=3200,
+                temperature=0.1,
+                timeout=50,
+                stage=f"vision_{mode}",
+            )
+        content = (raw_json.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        parsed_obj = extract_json_object(content)
+        if not isinstance(parsed_obj, dict):
+            raise HTTPException(status_code=422, detail="视觉 AI 未从截图中提取到有效结构化内容，请确保画面清晰完整后重试")
+
+        if mode == "item":
+            verified = verify_vision_item(parsed_obj, atlas, snap)
+        elif mode == "ground":
+            verified = verify_vision_ground_drops(parsed_obj, snap, realm=realm)
+        else:
+            verified = verify_vision_stash(parsed_obj, snap, realm=realm, tab_name=req.tab_name)
+
+        usage_summary = budget.summary()
+        if user is not None:
+            cost_micro, rem_micro = settle_chat_usage(
+                db,
+                user_id=user.id,
+                conversation_id=f"vis-{mode}-{request_id[:10]}",
+                model_cfg=model_cfg,
+                mode="craft_ocr",
+                usage_summary=usage_summary,
+                budget=budget,
+                status="ok",
+            )
+            billing_out = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "balance_cny": round(micro_to_cny(rem_micro), 4),
+                "quota": get_user_daily_quota(db, user.id),
+            }
+        else:
+            cost_micro, quota_info = budget.settle(db, mode="craft_ocr", usage_summary=usage_summary, status="ok")
+            billing_out = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "quota": quota_info,
+            }
+        verified["billing"] = billing_out
+        return verified
+    except Exception as exc:
+        db.rollback()
+        err_txt = f"HTTP {exc.status_code}: {exc.detail}" if isinstance(exc, HTTPException) else f"{type(exc).__name__}: {exc}"
+        budget.abort("craft_ocr", request_id, error_msg=err_txt)
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(status_code=500, detail=f"AI 视觉识图失败：{exc}") from exc
+    finally:
+        guard.release(guard_key)

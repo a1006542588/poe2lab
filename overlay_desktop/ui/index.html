@@ -152,13 +152,13 @@
           <div class="stack">
             <div class="card card-gold">
               <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
-                <span style="font-size:12.5px;font-weight:700;color:var(--gold-bright)">悬停按 <kbd>Ctrl+D</kbd>/<kbd>Ctrl+C</kbd> 多档组合秒查 · <kbd>Alt+A</kbd> 框选截图识装 · <kbd>Alt+G</kbd> 扫地面估价</span>
+                <span style="font-size:12.5px;font-weight:700;color:var(--gold-bright)">悬停按 <kbd>Ctrl+D</kbd>/<kbd>Ctrl+C</kbd> 多档组合秒查 · <kbd>Alt+A</kbd> AI 框选识装 · <kbd>Alt+G</kbd> AI 地面估价</span>
                 <div class="row" style="gap:5px;flex-wrap:wrap">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.startSnipAppraise()" title="全屏暗金框选任意装备截图并自动多档查价 + 一键传送买货 (Alt+A)">📷 框选截图查价</button>
-                  <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.pasteScreenshotAppraise(false)" title="直接识别剪贴板里的装备截图（支持 QQ/微信/系统截图，也可直接按 Ctrl+V）">📋 粘贴截图识装</button>
-                  <button type="button" class="btn btn-sm" onclick="document.getElementById('item-img-file').click()" title="从硬盘选择装备截图上传识图">📂 传图</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.startSnipAppraise()" title="全屏框选装备截图 → 多模态 AI 识图 + 1.0 数据库核对词缀 T 阶 → 多档查价与一键传送买货 (Alt+A)">🤖 AI 框选截图查价</button>
+                  <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.pasteScreenshotAppraise(true)" title="直接用视觉 AI + 1.0 数据库识别剪贴板里的装备截图（支持 QQ/微信/系统截图，也可按 Ctrl+V）">📋 AI 粘贴截图识装</button>
+                  <button type="button" class="btn btn-sm" onclick="document.getElementById('item-img-file').click()" title="上传本地装备截图，AI 视觉识图并核对 1.0 数据库">📂 传图识装</button>
                   <input type="file" id="item-img-file" accept="image/png,image/jpeg,image/webp" hidden onchange="PoE2OverlayUI.onUploadScreenshot(this)" />
-                  <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.triggerGroundScanNow()" title="识别当前游戏画面地面掉落并直接显示值多少 D (Alt+G)">💎 地面估价</button>
+                  <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.triggerGroundScanNow()" title="视觉 AI 扫描当前游戏画面地面掉落并核对 1.0 实时市价显示值多少 D (Alt+G)">💎 AI 地面估价</button>
                   <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.previewCursorPopup()" title="在当前鼠标旁测试弹出半透明悬浮查价窗">测试浮窗</button>
                   <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.checkClipboard()">读剪贴板</button>
                 </div>
@@ -499,7 +499,7 @@
             <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
               <div>
                 <strong style="font-size:14px;color:var(--gold-bright)">双轨仓库净资产中心（每页价值 · 单品市价 · 倾倒页收益结算）</strong>
-                <div class="muted" style="font-size:11.5px;margin-top:2px">轨道 A 精准直拉官方公开页/商人页；轨道 B 按 <kbd>Alt+V</kbd> 一键视觉扫描私人通货页/预兆页/倾倒页！</div>
+                <div class="muted" style="font-size:11.5px;margin-top:2px">轨道 A 精准直拉官方公开页/商人页；轨道 B 按 <kbd>Alt+V</kbd> 由多模态视觉 AI 直接看懂通货/预兆/倾倒页图标与堆叠数并核对 1.0 实时市价库！</div>
               </div>
               <span class="pill pill-emerald" id="stash-sync-time">未同步</span>
             </div>
@@ -520,10 +520,10 @@
                 </div>
               </div>
               <div style="padding:9px;border-radius:8px;background:rgba(216,168,90,0.07);border:1px solid rgba(216,168,90,0.3)">
-                <div style="font-size:12px;font-weight:700;color:var(--gold-bright);margin-bottom:6px">轨道 B · 私人仓库页视觉快照扫描 (<kbd>Alt+V</kbd>)</div>
+                <div style="font-size:12px;font-weight:700;color:var(--gold-bright);margin-bottom:6px">轨道 B · 私人仓库页 AI 视觉图标识图估值 (<kbd>Alt+V</kbd>)</div>
                 <div class="row" style="gap:6px">
                   <input type="text" id="stash-vis-name" style="flex:1" value="通货/倾倒页" placeholder="给当前仓库页起个名（如 通货页 / Dump1）" />
-                  <button type="button" class="btn btn-cyan btn-sm" id="btn-stash-vis" onclick="PoE2OverlayUI.scanPrivateStashNow()">📷 扫描当前仓页</button>
+                  <button type="button" class="btn btn-cyan btn-sm" id="btn-stash-vis" onclick="PoE2OverlayUI.scanPrivateStashNow()">🤖 AI 扫描当前仓页</button>
                 </div>
               </div>
             </div>
