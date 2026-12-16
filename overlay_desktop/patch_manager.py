@@ -24,7 +24,13 @@ from pathlib import Path
 from typing import Any
 
 from config_store import APP_VERSION, ConfigStore, get_data_dir
-from log_watcher import _is_poe2_game_dir, _steam_library_roots, is_likely_poe1_path
+from log_watcher import (
+    _detect_running_poe2_dirs,
+    _is_poe2_game_dir,
+    _registry_poe2_roots,
+    _steam_library_roots,
+    is_likely_poe1_path,
+)
 
 CREATE_NO_WINDOW = 0x08000000
 CSIDL_PERSONAL = 5  # My Documents (handles OneDrive redirection accurately)
@@ -358,6 +364,15 @@ def detect_poe2_installations() -> list[dict[str, Any]]:
         r"Tencent\WeGameApps\rail_apps\流放之路：降临",
     ]
     candidates: list[Path] = []
+    candidates.extend(_detect_running_poe2_dirs())
+    for rroot in _registry_poe2_roots():
+        candidates.append(rroot)
+        try:
+            for ch in rroot.iterdir():
+                if ch.is_dir() and _is_poe2_game_dir(ch):
+                    candidates.append(ch)
+        except Exception:
+            pass
     for lib in _steam_library_roots():
         candidates.append(lib / "Path of Exile 2")
     for drv in drives:

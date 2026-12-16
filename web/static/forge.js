@@ -1033,10 +1033,96 @@
     }
   }
 
+  function _ensureImportModal() {
+    let modal = document.getElementById("fg-paste-import-modal");
+    if (modal) return modal;
+    modal = document.createElement("div");
+    modal.id = "fg-paste-import-modal";
+    modal.style.cssText = "position:fixed;inset:0;z-index:1200;background:rgba(5,4,8,0.78);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px";
+    modal.innerHTML = `
+      <div style="width:100%;max-width:620px;background:#14111A;border:1px solid rgba(216,168,90,0.45);border-radius:12px;box-shadow:0 22px 54px rgba(0,0,0,0.72);overflow:hidden;color:#F2ECE2">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#1A1522;border-bottom:1px solid rgba(216,168,90,0.16)">
+          <div>
+            <div style="font-size:14.5px;font-weight:700;color:#F3D18E">导入游戏内装备（Ctrl+C / Ctrl+Alt+C）</div>
+            <div style="font-size:12px;color:#B6AAA0;margin-top:2px">完整保留多行词缀、等阶与前后缀信息，支持国服中文与国际服英文客户端</div>
+          </div>
+          <button type="button" id="fg-imp-close" style="background:transparent;border:1px solid rgba(255,255,255,0.12);color:#B6AAA0;border-radius:6px;width:28px;height:28px;cursor:pointer;font-size:14px">✕</button>
+        </div>
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+          <textarea id="fg-imp-textarea" rows="12" placeholder="在游戏内把鼠标移到装备上按 Ctrl+C（或 Ctrl+Alt+C），然后在此处按 Ctrl+V 粘贴完整多行文本..." style="width:100%;box-sizing:border-box;background:#0C0A11;color:#F2ECE2;border:1px solid rgba(216,168,90,0.28);border-radius:8px;padding:10px 12px;font-family:var(--font-mono,monospace);font-size:12.5px;line-height:1.55;resize:vertical;outline:none"></textarea>
+          <div id="fg-imp-err" style="display:none;padding:7px 10px;border-radius:6px;background:rgba(214,69,80,0.14);border:1px solid rgba(214,69,80,0.45);color:#FFA1A8;font-size:12px"></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn" id="fg-imp-read-clip" style="font-size:12.5px">📋 从剪贴板一键读取</button>
+            <div style="display:flex;gap:8px">
+              <button type="button" class="btn" id="fg-imp-cancel" style="font-size:12.5px">取消</button>
+              <button type="button" class="btn btn-primary" id="fg-imp-confirm" style="font-size:12.5px">导入做装台 (Ctrl+Enter)</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    const ta = modal.querySelector("#fg-imp-textarea");
+    const errEl = modal.querySelector("#fg-imp-err");
+    const closeFn = () => { modal.style.display = "none"; };
+    modal.addEventListener("click", (ev) => { if (ev.target === modal) closeFn(); });
+    modal.querySelector("#fg-imp-close").onclick = closeFn;
+    modal.querySelector("#fg-imp-cancel").onclick = closeFn;
+    modal.querySelector("#fg-imp-read-clip").onclick = async () => {
+      errEl.style.display = "none";
+      try {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim()) {
+          ta.value = clip;
+          ta.focus();
+        } else {
+          errEl.textContent = "剪贴板为空，请先在游戏内按 Ctrl+C 复制装备后再试。";
+          errEl.style.display = "block";
+        }
+      } catch (_) {
+        errEl.textContent = "浏览器未授予剪贴板读取权限，请直接在上方输入框按 Ctrl+V 粘贴。";
+        errEl.style.display = "block";
+        ta.focus();
+      }
+    };
+    const submitFn = async () => {
+      const txt = (ta.value || "").trim();
+      if (!txt) {
+        errEl.textContent = "请先粘贴游戏内复制的装备文本。";
+        errEl.style.display = "block";
+        return;
+      }
+      errEl.style.display = "none";
+      const ok = await importRawText(txt);
+      if (ok) {
+        ta.value = "";
+        closeFn();
+      } else {
+        errEl.textContent = "导入解析失败，请确认粘贴的是完整的 PoE2 装备文本。";
+        errEl.style.display = "block";
+      }
+    };
+    modal.querySelector("#fg-imp-confirm").onclick = submitFn;
+    ta.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeFn();
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+        ev.preventDefault();
+        submitFn();
+      }
+    });
+    return modal;
+  }
+
   async function openImportModal() {
-    const raw = window.prompt("粘贴游戏内复制的完整装备文本，将直接装载进做装台继续模拟：");
-    if (!raw || !raw.trim()) return;
-    await importRawText(raw);
+    const modal = _ensureImportModal();
+    const ta = modal.querySelector("#fg-imp-textarea");
+    const errEl = modal.querySelector("#fg-imp-err");
+    if (errEl) errEl.style.display = "none";
+    modal.style.display = "flex";
+    if (ta) {
+      ta.focus();
+      ta.select();
+    }
   }
 
   function switchRightTab(tab) {

@@ -6,7 +6,7 @@
   const TABS = ["price", "maps", "stash", "patches", "macros", "campaign", "settings", "manual"];
 
   const VIEW_META = {
-    price: ["查价与 AI 识装", "Ctrl+D 多档查价 · Alt+A 截图识装 · Alt+G 地面估价"],
+    price: ["查价与 AI 识装", "Ctrl+D 多档查价 · Alt+X 截图识装 · Alt+G 地面估价"],
     maps: ["刷图 HUD 与收益榜", "Client.txt 实时计时 · 透明穿透 HUD · 1.0 全服搬砖榜"],
     stash: ["仓库估值与盯盘", "公开仓直拉 · Alt+V AI 扫私人仓 · 通货/暗金价格提醒"],
     patches: ["过滤 · 汉化 · 稳帧", "1.0 掉落过滤直装 · 国际服客户端中文 · Config.ini 稳帧"],
@@ -355,7 +355,7 @@
       root.innerHTML = `
         <div class="card card-gold" style="padding:20px;text-align:center">
           <div style="font-weight:700;color:var(--gold-bright)">${isSnip ? "🤖 正在调用视觉 AI 识图并核对 1.0 底材/词缀与市价数据库…" : "正在解析装备并拉取实时行情与 1.0 算伤评估…"}</div>
-          <div class="dim" style="font-size:12px;margin-top:4px">${isSnip ? "Alt+A / Ctrl+V AI 视觉识装查价模式（自动校准 T 阶并多档询价）" : (info?.mode === "compare" ? "Alt+E 换装对比模式" : "Ctrl+D 极速估价模式")}</div>
+          <div class="dim" style="font-size:12px;margin-top:4px">${isSnip ? "Alt+X / Ctrl+V AI 视觉识装查价模式（自动校准 T 阶并多档询价）" : (info?.mode === "compare" ? "Alt+E 换装对比模式" : "Ctrl+D 极速估价模式")}</div>
         </div>`;
     }
   }
@@ -1544,7 +1544,7 @@
   const HOTKEY_CHOICES = {
     price_check: ["Ctrl+D", "Alt+D", "Ctrl+Alt+D", "Ctrl+Shift+D", "F2", "F3", "Alt+Q", "禁用"],
     compare_gear: ["Alt+E", "Ctrl+E", "Ctrl+Shift+E", "F3", "F4", "Alt+W", "禁用"],
-    snip_appraise: ["Alt+A", "Ctrl+Shift+A", "Alt+S", "F2", "禁用"],
+    snip_appraise: ["Alt+X", "F8", "Ctrl+Shift+X", "Alt+Q", "Alt+S", "禁用"],
     ground_scan: ["Alt+G", "Ctrl+Shift+G", "F7", "禁用"],
     stash_scan: ["Alt+V", "Ctrl+Shift+V", "F8", "禁用"],
     hud_lock: ["Alt+L", "Ctrl+Shift+L", "Alt+K", "禁用"],

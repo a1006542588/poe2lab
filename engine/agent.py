@@ -1254,14 +1254,41 @@ class ModDatabase:
         }
 
     def parse_pasted_item(self, raw_text: str) -> dict:
-        """解析 PoE2 游戏内 Ctrl+C 复制的装备文本，自动匹配底材、物等、词缀与该部位可洗词缀池。"""
-        text = (raw_text or "").replace("\r\n", "\n").strip()
+        """解析 PoE2 游戏内 Ctrl+C / Ctrl+Alt+C 复制的装备文本（支持中/英文与单行粘贴容错），精准拆分基底/符文/前/后缀与 T 阶。"""
+        text = (raw_text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
         if not text:
-            return {"error": "装备文本为空，请在游戏内对准装备按 Ctrl+C 后粘贴"}
+            return {"error": "装备文本为空，请在游戏内对准装备按 Ctrl+C 或 Ctrl+Alt+C 后粘贴"}
+
+        # 若用户从单行输入框粘入导致换行被压扁为空格，自动按 PoE2 结构边界还原换行
+        if "\n" not in text or len(text.splitlines()) <= 2:
+            text = re.sub(r"\s*(-{4,})\s*", r"\n\1\n", text)
+            text = re.sub(
+                r"\s+(?=(?:物品类别|Item Class|稀\s*有\s*度|Rarity|物品等级|Item Level|品质|Quality|需求|Requirements|插槽|Sockets|物理伤害|元素伤害|闪电伤害|火焰伤害|冰霜伤害|冰冷伤害|混沌伤害|暴击率|每秒攻击次数|装填时间|护甲|闪避值|能量护盾|格挡几率|精魂|Physical Damage|Elemental Damage|Critical Hit Chance|Attacks per Second|Reload Time|Armour|Evasion|Energy Shield)\s*[:：])",
+                "\n",
+                text,
+            )
+            # 在每个 PoE2 Ctrl+Alt+C 高级词缀说明头 `{ ... }` 前后恢复换行
+            text = re.sub(r"\s*(\{\s*(?:基底词缀|基底|附魔|破裂|破碎|亵渎|渎灵|前缀属性|后缀属性|前綴屬性|後綴屬性|Implicit|Enchant|Fractured|Desecrated|Prefix|Suffix)[^}]*\})\s*", r"\n\1\n", text, flags=re.I)
+
+        # 拆出连续文本行内可能残留的 `{ ... }` 说明头（例如两段粘在同一行）
+        norm_lines: list[str] = []
+        for raw_ln in text.splitlines():
+            s = raw_ln.strip()
+            if not s:
+                continue
+            if "{" in s and "}" in s and not (s.startswith("{") and s.endswith("}")):
+                parts = re.split(r"(\{[^}]+\})", s)
+                for p in parts:
+                    p = p.strip()
+                    if p:
+                        norm_lines.append(p)
+            else:
+                norm_lines.append(s)
+        text = "\n".join(norm_lines)
 
         blocks = [
             [ln.strip() for ln in blk.splitlines() if ln.strip()]
-            for blk in re.split(r"-{4,}", text)
+            for blk in re.split(r"\n?-{4,}\n?", text)
             if blk.strip()
         ]
         header = blocks[0] if blocks else []
@@ -1269,67 +1296,207 @@ class ModDatabase:
         rarity = ""
         name_lines: list[str] = []
         for ln in header:
-            m_cls = re.match(r"^(?:物品类别|Item Class)\s*[:：]\s*(.+)$", ln, re.I)
-            m_rar = re.match(r"^(?:稀 有 度|稀有度|Rarity)\s*[:：]\s*(.+)$", ln, re.I)
+            m_cls = re.match(r"^(?:物品类别|物品种类|物品種類|Item Class)\s*[:：]\s*(.+)$", ln, re.I)
+            m_rar = re.match(r"^(?:稀\s*有\s*度|Rarity)\s*[:：]\s*(.+)$", ln, re.I)
             if m_cls:
                 item_class = m_cls.group(1).strip()
             elif m_rar:
-                rarity = m_rar.group(1).strip()
+                r_raw = m_rar.group(1).strip()
+                m_rar_split = re.match(r"^(普通|魔法|稀有|传奇|暗金|通货|宝石|Normal|Magic|Rare|Unique|Currency|Gem)\s+(.+)$", r_raw, re.I)
+                if m_rar_split:
+                    rarity = m_rar_split.group(1).strip()
+                    tail = m_rar_split.group(2).strip()
+                    tail_parts = [p for p in tail.split() if p]
+                    if len(tail_parts) >= 2 and rarity in ("稀有", "传奇", "暗金", "Rare", "Unique"):
+                        name_lines.append(" ".join(tail_parts[:-1]))
+                        name_lines.append(tail_parts[-1])
+                    else:
+                        name_lines.append(tail)
+                else:
+                    rarity = r_raw
             else:
                 name_lines.append(ln)
 
         item_name = name_lines[0] if name_lines else ""
         base_name = name_lines[-1] if len(name_lines) >= 2 else (name_lines[0] if name_lines else "")
 
+        # PoE2 Ctrl+Alt+C 高级说明头解析 & 行内 roll 区间清理
+        roll_range_re = re.compile(r"\s*[\(（]\s*[+-]?\d+(?:\.\d+)?\s*[-–—~至]\s*[+-]?\d+(?:\.\d+)?\s*[\)）]")
+        mod_tag_re = re.compile(
+            r"\s*[\(（](?:implicit|fractured|desecrated|enchant|crafted|augmented|unmet|rune|lightning|fire|cold|chaos|physical|基底|固定|破裂|破碎|亵渎|渎灵|附魔|工艺|强化|符文)[\)）]\s*",
+            re.I,
+        )
+        tier_num_re = re.compile(r"(?:等阶|等階|阶层|階層|阶级|階級|tier)\s*[:：]?\s*(\d+)", re.I)
+        prop_line_re = re.compile(
+            r"^(?:"
+            r"品质|品質|quality|护甲|護甲|armour|闪避值?|閃避值?|evasion(?:\s+rating)?|能量护盾|能量護盾|energy shield|"
+            r"物理伤害|物理傷害|physical damage|元素伤害|元素傷害|elemental damage|"
+            r"火焰伤害|火焰傷害|fire damage|冰霜伤害|冰冷伤害|冰冷傷害|cold damage|闪电伤害|閃電傷害|lightning damage|混沌伤害|混沌傷害|chaos damage|"
+            r"暴击率|暴擊率|基础暴击率|critical (?:hit|strike) chance|每秒攻击次数|每秒攻擊次數|攻击速度|attacks per second|"
+            r"装填时间|裝填時間|reload time|武器范围|武器範圍|weapon range|格挡几率|格擋機率|block chance|精魂|spirit|"
+            r"堆叠数量|堆疊數量|stack size|引路石阶数|waystone tier|怪物等级|monster level|区域等级|area level|魔力消耗|持续时间|充能|恢复"
+            r")\s*[:：]",
+            re.I,
+        )
+
+        def _parse_adv_hdr(line: str) -> dict | None:
+            s = (line or "").strip()
+            if not (s.startswith("{") and s.endswith("}")):
+                return None
+            inner = s[1:-1].strip()
+            low = inner.lower()
+            kind = "explicit"
+            af = ""
+            if "基底" in inner or "implicit" in low:
+                kind = "implicit"
+            elif "符文" in inner or "rune" in low:
+                kind = "rune"
+            elif "附魔" in inner or "enchant" in low:
+                kind = "enchant"
+            elif "破碎" in inner or "破裂" in inner or "fractured" in low:
+                kind = "fractured"
+            elif "亵渎" in inner or "渎灵" in inner or "desecrated" in low:
+                kind = "desecrated"
+            if "前缀" in inner or "前綴" in inner or "prefix" in low:
+                af = "前缀"
+            elif "后缀" in inner or "後綴" in inner or "suffix" in low:
+                af = "后缀"
+            mt = tier_num_re.search(inner)
+            tier = int(mt.group(1)) if mt else 0
+            return {"kind": kind, "affix": af, "tier": tier}
+
+        def _clean_mod_text(raw_ln: str) -> str:
+            # 清理 PoE2 Ctrl+Alt+C 括号 roll 区间：如 133(123-143) - 207(187-216) -> 133 - 207，8.17(8-8.9)% -> 8.17%
+            s = roll_range_re.sub("", raw_ln or "")
+            s = mod_tag_re.sub(" ", s)
+            s = re.sub(r"\s*%", "%", s)
+            s = re.sub(r"\s{2,}", " ", s).strip()
+            return s
+
         ilvl: int | None = None
         corrupted = False
         unidentified = False
         sockets = ""
+        sockets_count = 0
         quality = ""
+        quality_num = 0
         properties: list[str] = []
         requirements: list[str] = []
-        mod_blocks: list[list[str]] = []
+        rune_mods: list[str] = []
+        implicit_mods: list[str] = []
+        # 收集每个候选词缀块的明细条目，保留高级说明头携带的 affix / tier / fractured / desecrated
+        mod_blocks: list[list[dict]] = []
 
         for blk in blocks[1:]:
             joined = " ".join(blk)
-            if any(re.match(r"^(?:物品等级|Item Level)\s*[:：]", x, re.I) for x in blk):
+            if any(re.match(r"^(?:物品等级|物品等級|Item Level)\s*[:：]", x, re.I) for x in blk):
                 for x in blk:
                     m = re.search(r"(\d+)", x)
-                    if m and re.match(r"^(?:物品等级|Item Level)", x, re.I):
+                    if m and re.match(r"^(?:物品等级|物品等級|Item Level)", x, re.I):
                         ilvl = int(m.group(1))
                 continue
-            if any(x in ("已腐化", "Corrupted") for x in blk):
-                corrupted = True
+            if all(x.lower() in ("已腐化", "已污染", "corrupted", "已镜像", "mirrored", "已分裂", "split") for x in blk):
+                if any(x.lower() in ("已腐化", "已污染", "corrupted") for x in blk):
+                    corrupted = True
                 continue
-            if any(x in ("未鉴定", "Unidentified") for x in blk):
+            if any(x in ("未鉴定", "未鑑定", "Unidentified") for x in blk):
                 unidentified = True
                 continue
-            if any(re.match(r"^(?:需求|Requirements)\s*[:：]?", x, re.I) for x in blk):
+            if any(re.match(r"^(?:需求|需要|Requirements|Requires)\s*[:：]?", x, re.I) for x in blk):
                 requirements.extend(blk)
                 continue
             if any(re.match(r"^(?:插槽|Sockets)\s*[:：]", x, re.I) for x in blk):
                 sockets = joined
-                continue
-            if any(re.match(r"^(?:品质|Quality|护甲|Armour|闪避值|Evasion|能量护盾|Energy Shield|物理伤害|Physical Damage|暴击率|每秒攻击次数)", x, re.I) for x in blk):
-                properties.extend(blk)
                 for x in blk:
-                    if re.match(r"^(?:品质|Quality)", x, re.I):
-                        quality = x
+                    ms = re.match(r"^(?:插槽|Sockets)\s*[:：]\s*(.+)$", x, re.I)
+                    if ms:
+                        sockets_count = len([ch for ch in ms.group(1) if ch.isalpha()])
                 continue
-            # 跳过纯说明/风味块
-            if all(x.startswith("按住") or x.startswith("Note:") or x.startswith("Place into") for x in blk):
+            if all(x.startswith(("按住", "右键点击", "右鍵點擊", "Note:", "Place into", "Right click", "Shift click", "无法交易")) for x in blk):
                 continue
-            mod_blocks.append(blk)
 
-        implicit_mods: list[str] = []
-        explicit_mods: list[str] = []
+            cur_hdr: dict | None = None
+            blk_entries: list[dict] = []
+            saw_prop = False
+            for ln in blk:
+                low_ln = ln.lower()
+                if low_ln in ("已腐化", "已污染", "corrupted"):
+                    corrupted = True
+                    continue
+                if ln.startswith(("按住", "右键点击", "右鍵點擊", "Note:", "Place into", "Right click", "Shift click")):
+                    continue
+                if re.match(r"^(?:品质|品質|Quality)\s*[:：]", ln, re.I):
+                    quality = ln
+                    mq = re.search(r"\+?(\d+)%", ln)
+                    if mq:
+                        quality_num = int(mq.group(1))
+                    properties.append(ln)
+                    saw_prop = True
+                    continue
+                if prop_line_re.match(ln) and cur_hdr is None:
+                    properties.append(ln)
+                    saw_prop = True
+                    continue
+                # 兜底跳过纯冒号装备基础属性续行（如拆行后的 `1 到 10 (lightning)`）
+                if saw_prop and cur_hdr is None and re.search(r"\((?:augmented|fire|cold|lightning|chaos)\)\s*$", low_ln):
+                    properties.append(ln)
+                    continue
+                hdr = _parse_adv_hdr(ln)
+                if hdr is not None:
+                    cur_hdr = hdr
+                    continue
+
+                is_rune = "(rune)" in low_ln or "（符文）" in ln or "(符文)" in ln or ((cur_hdr or {}).get("kind") == "rune")
+                is_imp = "(implicit)" in low_ln or "（基底）" in ln or "(基底)" in ln or ((cur_hdr or {}).get("kind") == "implicit")
+                is_enc = "(enchant)" in low_ln or "（附魔）" in ln or "(附魔)" in ln or ((cur_hdr or {}).get("kind") == "enchant")
+                is_frac = "(fractured)" in low_ln or "破裂" in ln or "破碎" in ln or ((cur_hdr or {}).get("kind") == "fractured")
+                is_des = "(desecrated)" in low_ln or "渎灵" in ln or "亵渎" in ln or ((cur_hdr or {}).get("kind") == "desecrated")
+                af_hint = (cur_hdr or {}).get("affix") or ""
+                tier_hint = int((cur_hdr or {}).get("tier") or 0)
+                clean_ln = _clean_mod_text(ln)
+                if not clean_ln:
+                    continue
+                if is_rune:
+                    rune_mods.append(clean_ln)
+                    continue
+                if is_imp or is_enc:
+                    implicit_mods.append(clean_ln)
+                    continue
+                blk_entries.append({
+                    "text": clean_ln,
+                    "affix_hint": af_hint,
+                    "tier_hint": tier_hint,
+                    "fractured": is_frac,
+                    "desecrated": is_des,
+                })
+
+            if blk_entries:
+                mod_blocks.append(blk_entries)
+
+        explicit_entries: list[dict] = []
         if len(mod_blocks) >= 2:
-            # 常见情况：前一块为基底/附魔/符文词缀，最后一块为显性词缀
+            # 若显式块自带前/后缀高级说明头，全部保留为显性词缀；否则前面未带头的小块视为基底词缀
             for mb in mod_blocks[:-1]:
-                implicit_mods.extend(mb)
-            explicit_mods = list(mod_blocks[-1])
+                if any(e.get("affix_hint") for e in mb):
+                    explicit_entries.extend(mb)
+                else:
+                    implicit_mods.extend([e["text"] for e in mb])
+            explicit_entries.extend(mod_blocks[-1])
         elif len(mod_blocks) == 1:
-            explicit_mods = list(mod_blocks[0])
+            explicit_entries = list(mod_blocks[0])
+
+        # 英文词缀/符文/基底自动转为官方中文（兼容国际服英文客户端 Ctrl+C / Ctrl+Alt+C）
+        try:
+            from server.pob_i18n import get_pob_i18n, translate_mod_en_to_cn
+            i18n = get_pob_i18n(self)
+            implicit_mods = [translate_mod_en_to_cn(x, i18n) for x in implicit_mods]
+            rune_mods = [translate_mod_en_to_cn(x, i18n) for x in rune_mods]
+            for e in explicit_entries:
+                e["text"] = translate_mod_en_to_cn(e["text"], i18n)
+        except Exception:
+            i18n = None
+
+        explicit_mods = [e["text"] for e in explicit_entries]
 
         # 反查本地底材库与词缀分类
         matched_base = None
@@ -1375,6 +1542,12 @@ class ModDatabase:
                 if inferred_category:
                     break
 
+        if matched_base and matched_base.get("name"):
+            if not re.search(r"[\u4e00-\u9fff]", base_name or ""):
+                base_name = matched_base["name"]
+            if not item_name or (rarity in ("普通", "魔法", "Normal", "Magic") and not re.search(r"[\u4e00-\u9fff]", item_name)):
+                item_name = matched_base["name"]
+
         # 反查当前显性词缀精确占用的前缀/后缀、真实 T 级与词缀族
         def _fam_key(mod_obj: dict) -> str:
             raw_f = mod_obj.get("mod_family")
@@ -1386,12 +1559,16 @@ class ModDatabase:
         prefix_est = 0
         suffix_est = 0
         occupied_families: set[str] = set()
-        if inferred_category and explicit_mods:
+        if inferred_category and explicit_entries:
             ilvl_eff_cls = ilvl or 82
-            for line in explicit_mods:
+            for ent in explicit_entries:
+                line = ent["text"]
+                af_hint = ent.get("affix_hint") or ""
+                tier_hint = int(ent.get("tier_hint") or 0)
                 if mod_intel is not None:
-                    cls = mod_intel.classify_mod_line(inferred_category, line, ilvl_hint=ilvl_eff_cls)
-                    af = cls.get("affix_type") or "前缀"
+                    cls = mod_intel.classify_mod_line(inferred_category, line, ilvl_hint=ilvl_eff_cls, affix_hint=af_hint)
+                    af = af_hint or cls.get("affix_type") or "前缀"
+                    tier_val = tier_hint if (tier_hint > 0 and not cls.get("matched")) else (cls.get("tier") or tier_hint)
                     fam = ",".join(cls.get("mod_family") or [])
                     if fam:
                         occupied_families.add(fam)
@@ -1402,17 +1579,31 @@ class ModDatabase:
                     matched_mod_entries.append({
                         "line": line,
                         "affix_type": af,
+                        "affix_hint": af_hint,
                         "guessed_affix_type": af,
-                        "tier": cls.get("tier", 0),
+                        "tier": tier_val,
+                        "tier_hint": tier_hint,
                         "tier_total": cls.get("tier_total", 0),
                         "family": fam,
                         "pool_sample_text": cls.get("template_text", line),
                         "ilvl_req": cls.get("level", ilvl_eff_cls),
                         "weight": cls.get("weight", 0),
                         "matched": cls.get("matched", False),
+                        "fractured": bool(ent.get("fractured")),
+                        "desecrated": bool(ent.get("desecrated")),
                     })
                 else:
-                    matched_mod_entries.append({"line": line, "guessed_affix_type": "未知"})
+                    af = af_hint or "未知"
+                    matched_mod_entries.append({
+                        "line": line,
+                        "affix_type": af,
+                        "affix_hint": af_hint,
+                        "guessed_affix_type": af,
+                        "tier": tier_hint,
+                        "tier_hint": tier_hint,
+                        "fractured": bool(ent.get("fractured")),
+                        "desecrated": bool(ent.get("desecrated")),
+                    })
 
         pool_summary = {}
         if inferred_category:
@@ -1453,9 +1644,12 @@ class ModDatabase:
             "corrupted": corrupted,
             "unidentified": unidentified,
             "quality": quality,
+            "quality_num": quality_num,
             "sockets": sockets,
+            "sockets_count": sockets_count,
             "properties": properties,
             "requirements": requirements,
+            "rune_mods": rune_mods,
             "implicit_mods": implicit_mods,
             "explicit_mods": explicit_mods,
             "matched_base": {
@@ -1463,6 +1657,7 @@ class ModDatabase:
                 "category": matched_base.get("category"),
                 "req_level": matched_base.get("req_level"),
                 "implicits": matched_base.get("implicits") or [],
+                "image_file": matched_base.get("image_file") or "",
             } if matched_base else None,
             "matched_unique": {"name": matched_unique["name"], "slug": matched_unique["slug"]} if matched_unique else None,
             "mod_slot_analysis": matched_mod_entries,

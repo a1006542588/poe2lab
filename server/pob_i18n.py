@@ -355,6 +355,30 @@ class PobI18nIndex:
                     self.skill_en_to_obj[short] = sk
                     self.skill_en_to_obj[_norm_key(short)] = sk
 
+        # 加载全部符文 / 灵魂核心 / 镶嵌物英文名 -> 中文名（对齐 poe_ninja 词典 + item_zh_en_map.json）
+        self.socketable_en_to_cn: dict[str, str] = {}
+        try:
+            from server.poe_ninja import _EXTRA_EN_TO_CN
+            for k, v in (_EXTRA_EN_TO_CN or {}).items():
+                kl = (k or "").strip().lower()
+                if kl and v:
+                    self.socketable_en_to_cn[kl] = v
+                    self.socketable_en_to_cn[_norm_key(kl)] = v
+        except Exception:
+            pass
+        try:
+            import json as _json
+            map_p = ROOT / "overlay_desktop" / "item_zh_en_map.json"
+            if map_p.exists():
+                en2cn = (_json.loads(map_p.read_text(encoding="utf-8")).get("en_to_cn") or {})
+                for k, v in en2cn.items():
+                    kl = (k or "").strip().lower()
+                    if kl and v and kl not in self.socketable_en_to_cn:
+                        self.socketable_en_to_cn[kl] = v
+                        self.socketable_en_to_cn[_norm_key(kl)] = v
+        except Exception:
+            pass
+
         # 加载全部 874 条涂油大点英文名 -> 中文名映射（用于翻译 Allocates <Notable>）
         self.anoint_en_to_cn: dict[str, str] = {}
         for an in getattr(db, "anoints", []) or []:
@@ -427,6 +451,33 @@ class PobI18nIndex:
             return s
         low = s.lower()
         return self.anoint_en_to_cn.get(low) or self.anoint_en_to_cn.get(_norm_key(low)) or s
+
+    def translate_socketable(self, name: str) -> str:
+        """翻译符文（Rune）、灵魂核心（Soul Core）、护符/神像等镶嵌物名称为官方中文。"""
+        s = (name or "").strip()
+        if not s or _CJK_RE.search(s):
+            return s
+        low = s.lower()
+        hit = self.socketable_en_to_cn.get(low) or self.socketable_en_to_cn.get(_norm_key(low))
+        if hit:
+            return hit
+        # 规则兜底：常见分级符文 (Lesser/Greater/Grand/Ancient) <Elem> Rune
+        m_rune = re.match(r"^(?:(Lesser|Greater|Grand|Ancient)\s+)?([A-Za-z]+)\s+Rune$", s, re.I)
+        if m_rune:
+            tier_map = {"lesser": "低阶", "greater": "高阶", "grand": "宏伟", "ancient": "远古"}
+            elem_map = {
+                "desert": "沙漠", "glacial": "冰川", "storm": "风暴", "iron": "钢铁",
+                "body": "身躯", "mind": "心灵", "rebirth": "重生", "inspiration": "启迪",
+                "stone": "岩石", "vision": "视野", "robust": "强健", "adept": "灵巧",
+                "resolve": "坚定", "noble": "高贵", "tempering": "淬炼", "courage": "勇气",
+                "leadership": "领袖", "alacrity": "迅捷", "efficacy": "效能", "tithing": "什一税",
+                "soul": "灵魂", "warding": "结界", "hedge": "荆棘", "blood": "鲜血",
+            }
+            tp = tier_map.get((m_rune.group(1) or "").lower(), "")
+            em = elem_map.get(m_rune.group(2).lower(), "")
+            if em:
+                return f"{tp}{em}符文"
+        return ""
 
     def translate_skill(self, name: str) -> str:
         s = (name or "").strip()
@@ -668,12 +719,32 @@ _MOD_RULES: list[tuple[re.Pattern[str], Any]] = [
     ),
     # 8) 弓/弩/箭袋/投射物特色词缀
     (
-        re.compile(r"^(?:Bow\s+)?Attacks\s+fire\s+an\s+additional\s+Arrow$", re.I),
+        re.compile(r"^Rain\s+Skills\s+fire\s+an\s+additional\s+Projectile$", re.I),
+        lambda _m: "雨技能额外发射 1 个投射物",
+    ),
+    (
+        re.compile(r"^Rain\s+Skills\s+fire\s+(\d+)\s+additional\s+Projectiles?$", re.I),
+        lambda m: f"雨技能额外发射 {m.group(1)} 个投射物",
+    ),
+    (
+        re.compile(r"^(?:Bow\s+)?Attacks\s+have\s+\+?(\d+(?:\.\d+)?)%\s+overflow\s+chance\s+to\s+fire\s+an\s+additional\s+Projectile$", re.I),
+        lambda m: f"弓类攻击有 +{m.group(1)}% 的溢出几率发射一个额外投射物",
+    ),
+    (
+        re.compile(r"^(?:Bow\s+)?Attacks\s+fire\s+an\s+additional\s+(?:Arrow|Projectile)$", re.I),
         lambda _m: "额外发射一支箭矢",
     ),
     (
-        re.compile(r"^(?:Bow\s+)?Attacks\s+fire\s+(\d+)\s+additional\s+Arrows?$", re.I),
+        re.compile(r"^(?:Bow\s+)?Attacks\s+fire\s+(\d+)\s+additional\s+(?:Arrows?|Projectiles?)$", re.I),
         lambda m: f"额外发射 {m.group(1)} 支箭矢",
+    ),
+    (
+        re.compile(r"^Skills\s+fire\s+an\s+additional\s+Projectile$", re.I),
+        lambda _m: "技能额外发射 1 个投射物",
+    ),
+    (
+        re.compile(r"^Skills\s+fire\s+(\d+)\s+additional\s+Projectiles?$", re.I),
+        lambda m: f"技能额外发射 {m.group(1)} 个投射物",
     ),
     (
         re.compile(r"^\+?(\d+(?:\.\d+)?)%\s+overflow\s+chance\s+to\s+fire\s+an\s+additional\s+Arrow$", re.I),
@@ -682,6 +753,26 @@ _MOD_RULES: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^(?:Crossbow\s+)?Loads\s+an\s+additional\s+Bolt$", re.I),
         lambda _m: "额外装填一支弩箭",
+    ),
+    (
+        re.compile(r"^(?:Crossbow\s+)?Loads\s+(\d+)\s+additional\s+Bolts?$", re.I),
+        lambda m: f"额外装填 {m.group(1)} 支弩箭",
+    ),
+    (
+        re.compile(r"^Attacks\s+with\s+this\s+Weapon\s+Penetrate\s+(\d+(?:\.\d+)?)%\s+([A-Za-z\s]+?)\s+Resistances?$", re.I),
+        lambda m: f"使用该武器的攻击穿透 {m.group(1)}% {_t_dmg(m.group(2))}抗性",
+    ),
+    (
+        re.compile(r"^(\d+(?:\.\d+)?)%\s+chance\s+to\s+Chain\s+an\s+additional\s+time$", re.I),
+        lambda m: f"{m.group(1)}% 几率额外连锁 1 次",
+    ),
+    (
+        re.compile(r"^Projectiles\s+Chain\s+(\d+)\s+additional\s+times?$", re.I),
+        lambda m: f"投射物额外连锁 {m.group(1)} 次",
+    ),
+    (
+        re.compile(r"^(\d+(?:\.\d+)?)%\s+chance\s+to\s+Fork$", re.I),
+        lambda m: f"{m.group(1)}% 几率分裂",
     ),
     (
         re.compile(r"^(\d+(?:\.\d+)?)%\s+chance\s+to\s+Pierce\s+an\s+Enemy$", re.I),
@@ -846,6 +937,10 @@ _MOD_RULES: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^(\d+(?:\.\d+)?)%\s+increased\s+Ignite\s+Magnitude$", re.I),
         lambda m: f"点燃幅度提高 {m.group(1)}%",
+    ),
+    (
+        re.compile(r"^(\d+(?:\.\d+)?)%\s+increased\s+([A-Za-z\s]+?)\s+Magnitude$", re.I),
+        lambda m: f"{_t_ailment(m.group(2))}幅度提高 {m.group(1)}%",
     ),
     (
         re.compile(r"^(\d+(?:\.\d+)?)%\s+increased\s+Freeze\s+Buildup$", re.I),
@@ -1118,12 +1213,32 @@ _FALLBACK_GLOSSARY: list[tuple[re.Pattern[str], str]] = [
 
 
 def translate_mod_en_to_cn(line: str, i18n: PobI18nIndex | None = None) -> str:
-    """将单条 PoE2 英文装备/珠宝/药剂/涂油词缀翻译为贴合官方词缀库的流畅简体中文。"""
+    """将单条 PoE2 英文装备/珠宝/药剂/涂油/符文词缀翻译为贴合官方词缀库的流畅简体中文。"""
     s = (line or "").strip()
     if not s:
         return ""
     if _CJK_RE.search(s):
         return s
+
+    # 0) 符文/灵魂核心/镶嵌物完整名称直译（如 Greater Desert Rune -> 高阶沙漠符文）
+    if i18n is not None:
+        sock_cn = i18n.translate_socketable(s)
+        if sock_cn:
+            return sock_cn
+
+    # 0b) 处理 PoE2 0.5/1.0 符文羁绊前缀 "Bonded: ..." 及其他英文前缀标签
+    m_pref = re.match(r"^(Bonded|Desecrated|Enchant|Fractured|Implicit)\s*:\s*(.+)$", s, re.I)
+    if m_pref:
+        pref_map = {
+            "bonded": "羁绊",
+            "desecrated": "渎灵",
+            "enchant": "附魔",
+            "fractured": "破裂",
+            "implicit": "基底",
+        }
+        plabel = pref_map.get(m_pref.group(1).lower(), m_pref.group(1))
+        rest_cn = translate_mod_en_to_cn(m_pref.group(2).strip(), i18n)
+        return f"{plabel}：{rest_cn}"
 
     # 复合斜杠行拆译（例如极少数 PoB 行用 " / " 拼写）
     if " / " in s:

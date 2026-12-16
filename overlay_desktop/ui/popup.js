@@ -76,7 +76,7 @@
     if (typeof info?.auto_hide === "boolean") STATE.autoHide = info.auto_hide;
     const modeEl = document.getElementById("hud-mode-tag");
     const isSnip = info?.mode === "snip";
-    if (modeEl) modeEl.textContent = isSnip ? "Alt+A AI识图" : (info?.mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价");
+    if (modeEl) modeEl.textContent = isSnip ? "Alt+X AI识图" : (info?.mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价");
     const foot = document.getElementById("hud-foot");
     if (foot) foot.hidden = true;
     const body = document.getElementById("hud-body");
@@ -145,7 +145,7 @@
       realmTag.textContent = realm === "cn" ? "国服 CN" : "国际服 EN";
       realmTag.className = realm === "cn" ? "hud-tag cn" : "hud-tag";
     }
-    if (modeTag) modeTag.textContent = res.trigger_mode === "snip" ? "Alt+A AI识图" : (res.trigger_mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价");
+    if (modeTag) modeTag.textContent = res.trigger_mode === "snip" ? "Alt+X AI识图" : (res.trigger_mode === "compare" ? "Alt+E 对比" : "Ctrl+D 查价");
 
     STATE.portalUrl = tr.portal_url || (realm === "cn"
       ? "https://poe.game.qq.com/trade2/search/poe2/"

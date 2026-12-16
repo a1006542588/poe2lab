@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.0.0"
-HOTFIX_VERSION = "2.0.0.0"
+HOTFIX_VERSION = "2.0.0.1"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -60,7 +60,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "hideout": "F5",
         "reload_filter": "F6",
         "toggle_show": "F9",
-        "snip_appraise": "Alt+A",
+        "snip_appraise": "Alt+X",
         "ground_scan": "Alt+G",
         "stash_scan": "Alt+V",
         "hud_lock": "Alt+L",
@@ -95,6 +95,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         {"id": "alert_div_buy", "query": "神圣石", "op": "lte", "target": 150, "unit": "E", "enabled": False},
         {"id": "alert_omen_sell", "query": "消减预兆", "op": "gte", "target": 2.5, "unit": "D", "enabled": False},
     ],
+    "hotkeys_migrated_altx": True,
     "cloud_last_sync": "",
     "cloud_filter_preset": {},
 }
@@ -117,6 +118,10 @@ class ConfigStore:
                     hk = dict(DEFAULT_CONFIG["hotkeys"])
                     if isinstance(raw.get("hotkeys"), dict):
                         hk.update(raw["hotkeys"])
+                    # 一次性迁移旧默认 Alt+A（易与微信截图冲突）-> Alt+X
+                    if not raw.get("hotkeys_migrated_altx") and str(hk.get("snip_appraise") or "").upper() == "ALT+A":
+                        hk["snip_appraise"] = "Alt+X"
+                    merged["hotkeys_migrated_altx"] = True
                     merged["hotkeys"] = hk
                     hf = dict(DEFAULT_HUD_FIELDS)
                     if isinstance(raw.get("hud_fields"), dict):

@@ -127,6 +127,26 @@ def _infer_trade2_category(item_class: str, base_type: str = "") -> str:
         return "armour.helmet"
     if any(w in bt for w in ("quiver", "箭袋")):
         return "armour.quiver"
+    if any(w in bt for w in ("dagger", "knife", "小刀", "匕首", "短刃")):
+        return "weapon.dagger"
+    if any(w in bt for w in ("claw", "爪")):
+        return "weapon.claw"
+    if any(w in bt for w in ("wand", "法杖", "魔杖")):
+        return "weapon.wand"
+    if any(w in bt for w in ("quarterstaff", "细杖", "細杖", "节杖", "節杖", "战杖")):
+        return "weapon.warstaff"
+    if any(w in bt for w in ("sceptre", "短杖", "权杖", "權杖")):
+        return "weapon.sceptre"
+    if any(w in bt for w in ("staff", "长杖", "長杖")):
+        return "weapon.staff"
+    if any(w in bt for w in ("spear", "战矛", "长矛", "长锋", "長鋒")):
+        return "weapon.spear"
+    if any(w in bt for w in ("focus", "法器", "聚能器")):
+        return "armour.focus"
+    if any(w in bt for w in ("buckler", "轻盾", "輕盾")):
+        return "armour.buckler"
+    if any(w in bt for w in ("shield", "盾")):
+        return "armour.shield"
     if any(w in bt for w in ("waystone", "引路石", "换界石", "換界石")):
         return "map.waystone"
     return ""
@@ -655,6 +675,62 @@ def translate_mod_quick(line: str) -> str:
     return out
 
 
+def _extract_clean_base_type(name: str, rarity_zh: str) -> tuple[str, bool]:
+    """从普通/魔法装备标题中剥离「精良的/前缀的 后缀之/of ...」，还原官方可识别的真实底材名。
+    返回 (base_name, is_verified_known_base)。
+    """
+    _ensure_item_map()
+    s = (name or "").strip()
+    if not s:
+        return "", False
+    # 先剥离常见品质/合成前缀
+    s_clean = re.sub(r"^(?:精良的|卓越的|品质的|高级的|Superior|Exceptional|Synthesised)\s+", "", s, flags=re.I).strip()
+    if rarity_zh in ("通货", "宝石"):
+        return s_clean or s, True
+
+    has_zh = bool(re.search(r"[\u4e00-\u9fff]", s_clean))
+    if has_zh:
+        sc = _to_sc(s_clean)
+        if s_clean in _ZH_TO_EN or sc in _ZH_TO_EN:
+            return sc, True
+        # 魔法装如「闪烁的 吸收之 巫妪小刀」：优先取词典中最长匹配底材后缀
+        best = ""
+        for k in _ZH_TO_EN.keys():
+            if len(k) >= 2 and (sc.endswith(k) or k in sc) and len(k) > len(best):
+                best = k
+        if best:
+            return best, True
+        # 兜底按中文魔法缀词特征剥离：「XX的 YY之 巫妪小刀」-> 取最后一段
+        if rarity_zh == "魔法":
+            parts = [p.strip() for p in re.split(r"\s+", sc) if p.strip()]
+            if len(parts) >= 2:
+                cand = parts[-1]
+                cand = re.sub(r"^.+?[之的]", "", cand).strip() or cand
+                if cand and cand != sc:
+                    return cand, (cand in _ZH_TO_EN)
+            m_tail = re.search(r"(?:之|的)\s*([\u4e00-\u9fff]{2,})$", sc)
+            if m_tail:
+                cand = m_tail.group(1)
+                return cand, (cand in _ZH_TO_EN)
+        return sc, False
+    else:
+        low = s_clean.lower()
+        if low in _EN_TO_CN:
+            return s_clean, True
+        # 英文魔法装如 "Gleaming Dualstring Bow of the Tempest" -> 去掉 "of ..." 再匹配最长底材
+        no_of = re.sub(r"\s+of\s+.+$", "", s_clean, flags=re.I).strip()
+        no_of_low = no_of.lower()
+        best_en = ""
+        for k in _EN_TO_CN.keys():
+            if len(k) >= 4 and (no_of_low.endswith(k) or k in no_of_low) and len(k) > len(best_en):
+                best_en = k
+        if best_en:
+            # 保留原始大小写切片
+            idx = no_of_low.find(best_en)
+            return (no_of[idx : idx + len(best_en)] if idx >= 0 else best_en.title()), True
+        return s_clean, False
+
+
 def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     """解析国际服(EN)与腾讯国服(CN) PoE2 游戏内 Ctrl+C 装备文本。"""
     text = (raw_text or "").replace("\r\n", "\n").strip()
@@ -685,8 +761,10 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     rarity_zh = RARITY_MAP.get(rarity_raw.lower(), RARITY_MAP.get(rarity_raw, rarity_raw or "稀有"))
     name = name_lines[0] if name_lines else ""
     base_type = name_lines[1] if len(name_lines) >= 2 else (name_lines[0] if name_lines else "")
+    base_type_verified = True
     if rarity_zh in ("通货", "宝石", "普通", "魔法"):
-        base_type = name
+        cleaned_base, base_type_verified = _extract_clean_base_type(name, rarity_zh)
+        base_type = cleaned_base or name
 
     ilvl = 0
     stack_size = 1
@@ -851,6 +929,7 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         "rarity_raw": rarity_raw,
         "name": name,
         "base_type": base_type,
+        "base_type_verified": base_type_verified,
         "ilvl": ilvl,
         "quality": quality,
         "stack_size": stack_size,
@@ -1055,13 +1134,22 @@ class TradeClient:
                     pass
             stat_filters.append({"id": sid, "value": val_obj} if val_obj else {"id": sid})
 
+        # 腾讯国服官方过滤器仅允许 status.option = "securable"（立即购买），国际服默认 "available"
+        status_opt = "securable" if is_cn else "available"
         query_obj: dict[str, Any] = {
-            "status": {"option": "available"},
+            "status": {"option": status_opt},
             "stats": [{"type": "and", "filters": stat_filters}],
         }
         filters_obj: dict[str, Any] = {}
         type_f: dict[str, Any] = {}
         equip_f: dict[str, Any] = {}
+
+        # 魔法装若底材未在词典验证且包含空格/的/之/of，绝不直接作为 query.type 发送（否则官盘必报 HTTP 400）
+        looks_like_magic_affix_name = bool(
+            rarity == "魔法"
+            and not parsed.get("base_type_verified", False)
+            and (" " in q_base or "的" in q_base or "之" in q_base or " of " in q_base.lower())
+        )
 
         if rarity == "传奇":
             if q_name and q_base and q_name != q_base:
@@ -1085,16 +1173,18 @@ class TradeClient:
             if has_smart_filter:
                 if cat_opt:
                     type_f["category"] = {"option": cat_opt}
-                elif q_base:
+                elif q_base and not looks_like_magic_affix_name:
                     query_obj["type"] = q_base
                 if dps_min and dps_min > 0:
                     equip_f["dps"] = {"min": round(float(dps_min), 1)}
             else:
-                # 仅查底材（无词缀/白底/魔法底材）：绝不把未映射的中文直接发给 pathofexile.com 触发 HTTP 400！
-                if q_base:
+                # 仅查底材（无词缀/白底/魔法底材）：绝不把魔法前后缀全名或未映射文本直接发给官盘触发 HTTP 400！
+                if q_base and not looks_like_magic_affix_name:
                     query_obj["type"] = q_base
                 elif cat_opt:
                     type_f["category"] = {"option": cat_opt}
+                elif q_base:
+                    query_obj["type"] = q_base
                 if ilvl >= 70:
                     type_f["ilvl"] = {"min": max(1, ilvl - 2)}
 
@@ -1136,15 +1226,50 @@ class TradeClient:
             hdrs["Cookie"] = f"POESESSID={cookie_val}"
 
         host_key = "cn" if is_cn else "global"
+        fallback_note = ""
         try:
             self._rate_limiter.wait_slot(host_key)
-            search_res, s_hdrs = _http_json_with_headers(
-                search_url,
-                method="POST",
-                body=payload_body,
-                headers=hdrs,
-                timeout=10.0,
-            )
+            try:
+                search_res, s_hdrs = _http_json_with_headers(
+                    search_url,
+                    method="POST",
+                    body=payload_body,
+                    headers=hdrs,
+                    timeout=10.0,
+                )
+            except urllib.error.HTTPError as he_first:
+                if he_first.code == 400:
+                    # 自动降级重试：若因未知底材名（如魔法前后缀名/新版本底材译名差异）或个别无效 stat_id 触发 400，改用同部位 category 兜底重查！
+                    retry_q = json.loads(json.dumps(query_obj, ensure_ascii=False))
+                    did_relax = False
+                    if ("type" in retry_q or "name" in retry_q) and cat_opt:
+                        retry_q.pop("type", None)
+                        retry_q.pop("name", None)
+                        retry_q.setdefault("filters", {}).setdefault("type_filters", {}).setdefault("filters", {})["category"] = {"option": cat_opt}
+                        did_relax = True
+                        fallback_note = "已自动按同部位类型查价"
+                    elif stat_filters:
+                        retry_q["stats"] = [{"type": "and", "filters": []}]
+                        if not retry_q.get("type") and cat_opt:
+                            retry_q.setdefault("filters", {}).setdefault("type_filters", {}).setdefault("filters", {})["category"] = {"option": cat_opt}
+                        did_relax = True
+                        fallback_note = "部分词缀官盘 ID 不兼容，已自动放宽为同部位查价"
+                    if did_relax:
+                        retry_body = {"query": retry_q, "sort": {"price": "asc"}}
+                        self._rate_limiter.wait_slot(host_key)
+                        search_res, s_hdrs = _http_json_with_headers(
+                            search_url,
+                            method="POST",
+                            body=retry_body,
+                            headers=hdrs,
+                            timeout=10.0,
+                        )
+                        q_json_r = json.dumps(retry_body, ensure_ascii=False, separators=(",", ":"))
+                        portal_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}?q={urllib.parse.quote(q_json_r)}"
+                    else:
+                        raise
+                else:
+                    raise
             self._rate_limiter.observe_headers(host_key, s_hdrs)
             qid = search_res.get("id") or ""
             ids = (search_res.get("result") or [])[:10]
@@ -1230,10 +1355,20 @@ class TradeClient:
                 "summary": summary,
                 "listings": listings[:8],
             }
+            if fallback_note:
+                ok_res["message"] = fallback_note
             self._trade_cache[cache_key] = (now_ts, ok_res)
             return ok_res
         except urllib.error.HTTPError as he:
             code = he.code
+            err_detail = ""
+            try:
+                raw_err = he.read().decode("utf-8", errors="replace").strip()
+                if raw_err:
+                    ej = json.loads(raw_err)
+                    err_detail = str((ej.get("error") or {}).get("message") or "").strip()
+            except Exception:
+                pass
             if code in (401, 403):
                 hint = "POESESSID 已失效或触发风控，请重新从浏览器复制登录后的 POESESSID"
             elif code == 429:
@@ -1242,7 +1377,8 @@ class TradeClient:
                 wait_s = f" {ra} 秒" if (ra and str(ra).isdigit()) else "片刻"
                 hint = f"官方集市查询过于频繁（429 限流），请等待{wait_s}后再查"
             else:
-                hint = f"官方集市接口返回 HTTP {code}（请检查赛区名「{league}」是否正确）"
+                detail_tail = f"：{err_detail[:90]}" if err_detail else f"（请检查赛区名「{league}」是否正确）"
+                hint = f"官方集市接口返回 HTTP {code}{detail_tail}"
             return {"queried": False, "portal_url": portal_url, "league": league, "applied_mods_count": len(stat_filters), "error": hint, "listings": []}
         except Exception as exc:
             return {"queried": False, "portal_url": portal_url, "league": league, "applied_mods_count": len(stat_filters), "error": f"直连集市超时或受限：{str(exc)[:120]}", "listings": []}
@@ -1944,7 +2080,7 @@ class TradeClient:
                 sres = _http_json(
                     f"{host}/api/trade2/search/poe2/{urllib.parse.quote(league)}",
                     method="POST",
-                    body={"query": {"status": {"option": "available"}, "type": cn_name}, "sort": {"price": "asc"}},
+                    body={"query": {"status": {"option": "securable"}, "type": cn_name}, "sort": {"price": "asc"}},
                     headers=hdrs,
                     timeout=10.0,
                 )

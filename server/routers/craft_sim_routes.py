@@ -316,18 +316,29 @@ def _parse_text_to_sim_item(raw_text: str) -> dict:
         rarity = "rare"
 
     intel = get_mod_intel(atlas)
+    ilvl_eff = int(parsed.get("item_level") or 82)
     prefixes = []
     suffixes = []
+    unique_mods = []
     for entry in (parsed.get("mod_slot_analysis") or []):
-        line_txt = entry.get("line") or ""
-        is_frac = "(fractured)" in line_txt.lower() or "破裂" in line_txt
-        is_des = "(desecrated)" in line_txt.lower() or "渎灵" in line_txt
-        cls = intel.classify_mod_line(cat, line_txt, ilvl_hint=int(parsed.get("item_level") or 82))
+        line_txt = (entry.get("line") or "").strip()
+        if not line_txt:
+            continue
+        if rarity == "unique":
+            unique_mods.append(line_txt)
+            continue
+        is_frac = bool(entry.get("fractured")) or "(fractured)" in line_txt.lower() or "破裂" in line_txt
+        is_des = bool(entry.get("desecrated")) or "(desecrated)" in line_txt.lower() or "渎灵" in line_txt
+        af_hint = entry.get("affix_hint") or entry.get("affix_type") or ""
+        tier_hint = int(entry.get("tier_hint") or 0)
+        cls = intel.classify_mod_line(cat, line_txt, ilvl_hint=ilvl_eff, affix_hint=af_hint)
+        af = af_hint if af_hint in ("前缀", "后缀") else cls["affix_type"]
+        tier_val = int(cls["tier"] or 0) if cls.get("matched") else (tier_hint or int(cls["tier"] or 0))
         mod_obj = {
-            "affix_type": cls["affix_type"],
+            "affix_type": af,
             "name": cls["name"] or "导入词缀",
-            "level": int(cls["level"] or parsed.get("item_level") or 1),
-            "tier": int(cls["tier"] or 0),
+            "level": int(cls["level"] or ilvl_eff),
+            "tier": tier_val,
             "tier_total": int(cls["tier_total"] or 0),
             "weight": int(cls["weight"] or 0),
             "source": cls["source"] or "导入",
@@ -338,7 +349,7 @@ def _parse_text_to_sim_item(raw_text: str) -> dict:
             "fractured": is_frac,
             "desecrated": is_des or ("渎灵" in (cls["source"] or "")),
         }
-        if mod_obj["affix_type"] == "前缀" and len(prefixes) < 3:
+        if af == "前缀" and len(prefixes) < 3:
             prefixes.append(mod_obj)
         elif len(suffixes) < 3:
             mod_obj["affix_type"] = "后缀"
@@ -347,23 +358,37 @@ def _parse_text_to_sim_item(raw_text: str) -> dict:
             mod_obj["affix_type"] = "前缀"
             prefixes.append(mod_obj)
 
+    matched_base = parsed.get("matched_base") or {}
+    img_web = ""
+    img_file = matched_base.get("image_file") or ""
+    if img_file:
+        fname = Path(img_file).name
+        if (BASE_IMG_DIR / fname).exists():
+            img_web = f"/base-images/{fname}"
+
+    runes = [{"name": "已镶嵌符文", "text": r} for r in (parsed.get("rune_mods") or []) if r]
+    sockets_n = max(int(parsed.get("sockets_count") or 0), len(runes))
+    base_name = matched_base.get("name") or parsed.get("base_name") or parsed.get("name") or cat
+    item_name = parsed.get("name") or base_name
+
     return {
         "category": cat,
-        "base_name": parsed.get("base_name") or parsed.get("name") or cat,
-        "item_name": parsed.get("name") or "",
-        "item_level": int(parsed.get("item_level") or 82),
+        "base_name": base_name,
+        "item_name": item_name,
+        "item_level": ilvl_eff,
         "rarity": rarity,
+        "image_web_path": img_web,
         "implicits": parsed.get("implicit_mods") or [],
         "properties": parsed.get("properties") or [],
         "prefixes": prefixes,
         "suffixes": suffixes,
-        "unique_mods": [],
+        "unique_mods": unique_mods,
         "vaal_enchant": "",
         "corrupted": bool(parsed.get("corrupted")),
         "destroyed": False,
-        "quality": 0,
-        "sockets": 0,
-        "runes": [],
+        "quality": int(parsed.get("quality_num") or 0),
+        "sockets": sockets_n,
+        "runes": runes,
         "spent": {},
     }
 

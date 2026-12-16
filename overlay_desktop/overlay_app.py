@@ -485,12 +485,13 @@ class OverlayBridgeAPI:
         return self._app.watcher.load_demo()
 
     def auto_detect_client_txt(self) -> dict[str, Any]:
-        found = detect_client_txt_paths()
+        extra = [str(self._app.cfg.get("poe2_game_dir") or "").strip()]
+        found = detect_client_txt_paths(extra_dirs=extra)
         if found:
             self._app.cfg.update({"client_txt_path": found[0]})
             snap = self._app.watcher.set_path(found[0])
             return {"ok": True, "found": found, "snapshot": snap}
-        return {"ok": False, "found": [], "error": "未在常见盘符自动检测到 PoE2 logs\\Client.txt，请点击「手动选择文件」指定。"}
+        return {"ok": False, "found": [], "error": "未自动检测到 PoE2 logs\\Client.txt（建议先启动游戏再点「自动探测」，或直接点击「手动选择文件」指定游戏目录下的 logs\\Client.txt）。"}
 
     def browse_client_txt(self) -> dict[str, Any]:
         if not self._app.window:
@@ -501,7 +502,7 @@ class OverlayBridgeAPI:
             res = self._app.window.create_file_dialog(
                 dlg_type,
                 allow_multiple=False,
-                file_types=("PoE2 Client Log (Client.txt)", "All files (*.*)"),
+                file_types=("PoE2 Client 日志 (*.txt)", "所有文件 (*.*)"),
             )
             if res and len(res) > 0:
                 picked = str(res[0])
@@ -603,7 +604,7 @@ class OverlayBridgeAPI:
     def appraise_clipboard_image(self, prefer_ai: bool = True) -> dict[str, Any]:
         data_url = grab_clipboard_image_data_url()
         if not data_url:
-            return {"ok": False, "error": "剪贴板中未检测到图片！请先用系统截图 / QQ / 微信复制一张装备截图，或按 Alt+A 框选屏幕。"}
+            return {"ok": False, "error": "剪贴板中未检测到图片！请先用系统截图 / QQ / 微信复制一张装备截图，或按 Alt+X 框选屏幕。"}
         return self.appraise_screenshot_data(data_url, prefer_ai=bool(prefer_ai))
 
     def start_snip_capture(self) -> dict[str, Any]:
@@ -930,7 +931,7 @@ class PoE2LabOverlayApp:
             pass
 
     def start_snip_flow(self) -> None:
-        """Alt+A 触发全屏冻屏暗金框选截图识装流程。"""
+        """Alt+X 触发全屏冻屏暗金框选截图识装流程。"""
         if not self.snip_window:
             return
         try:
@@ -1388,7 +1389,7 @@ class PoE2LabOverlayApp:
         # 自动修复旧版本误缓存的《流放之路 1》(例如 流放之路(511)) 日志路径
         if saved_log and is_likely_poe1_path(saved_log):
             saved_log = ""
-            found = detect_client_txt_paths()
+            found = detect_client_txt_paths(extra_dirs=[str(self.cfg.get("poe2_game_dir") or "").strip()])
             if found:
                 saved_log = found[0]
             self.cfg.update({"client_txt_path": saved_log})
@@ -1467,7 +1468,7 @@ class PoE2LabOverlayApp:
             )
             self.hud_window.events.loaded += self._on_hud_loaded
 
-        # 预热全屏暗金框选截图识装窗 (Alt+A)
+        # 预热全屏暗金框选截图识装窗 (Alt+X)
         ui_snip = ui_root / "snip.html"
         if ui_snip.is_file():
             self.snip_window = webview.create_window(

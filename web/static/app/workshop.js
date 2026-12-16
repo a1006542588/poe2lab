@@ -1887,31 +1887,54 @@
     tradeWhispers: 0,
   };
 
-  const TOWN_HIDE_RE = /(hideout|refuge|encampment|caravan|kingsmarch|ziggurat refuge|clearfell encampment|ardura caravan|藏身处|避难所|营地|商队|主城|港湾|狮眼|高塔避难所|清风营地|阿杜拉商队|金司马区)/i;
-  const LOG_LINE_RE = /^(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2})\s+\d+\s+[0-9a-f]+\s+\[INFO Client \d+\]\s*:\s*(.+)$/;
-  const ENTER_RE = /^(?:You have entered |你已进入|你已進入)(.+?)[.。]?\s*$/;
-  const DEATH_RE = /(?:\bhas been slain\.|被击杀了|被殺死了)/i;
+  const TOWN_HIDE_RE = /(hideout|refuge|encampment|caravan|kingsmarch|ziggurat refuge|clearfell encampment|ardura caravan|town|characterselect|藏身处|藏身處|避难所|避難所|营地|營地|商队|商隊|主城|港湾|狮眼|高塔避难所|清风营地|阿杜拉商队|金司马区)/i;
+  const LOG_LINE_RE = /^\ufeff?(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2})\s+\d+\s+[0-9a-fA-F]+\s+\[[^\]]+\]\s*(.+)$/;
+  const ENTER_RE = /^(?:[:：]\s*)?(?:You have entered\s+|你已进入|你已進入|你进入了|你已經進入|你已经进入|已进入|已進入|进入区域|進入區域)\s*[:：]?\s*(.+?)[.。]?\s*$/i;
+  const GEN_AREA_RE = /Generating\s+level\s+(\d+)\s+area\s+"([^"]+)"/i;
+  const DEATH_RE = /(?:\bhas been slain|已被击杀|被击杀了|被殺死了|阵亡了|你死亡了)/i;
   const LEVEL_RE = /(?:is now level|已升至|已達到)\s*(\d+)/i;
 
   function parseClientLogText(text, fileName) {
     const lines = String(text || "").split(/\r?\n/);
+    const hasChatEnter = lines.some(ln => {
+      const m = LOG_LINE_RE.exec(ln.trim());
+      return Boolean(m && ENTER_RE.test(m[2].trim()));
+    });
     const events = [];
-    for (const ln of lines) {
-      const m = LOG_LINE_RE.exec(ln);
+    let pendingLvl = 0;
+    let pendingTs = 0;
+    for (const rawLn of lines) {
+      const m = LOG_LINE_RE.exec(rawLn.trim());
       if (!m) continue;
       const ts = new Date(m[1].replace(/\//g, "-")).getTime();
       if (!Number.isFinite(ts)) continue;
       const msg = m[2].trim();
+      const gm = GEN_AREA_RE.exec(msg);
+      if (gm) {
+        pendingLvl = Number(gm[1] || 0);
+        pendingTs = ts;
+        if (!hasChatEnter) {
+          const code = gm[2].trim();
+          const isTown = TOWN_HIDE_RE.test(code);
+          const cleanName = isTown ? "藏身处 / 城镇" : (code.replace(/^Map/, "").replace(/([a-z])([A-Z])/g, "$1 $2").trim() || code);
+          const disp = (!isTown && pendingLvl >= 65) ? `${cleanName} (Lv.${pendingLvl})` : cleanName;
+          events.push({ ts, type: "enter", zone: disp, isTown });
+        }
+        continue;
+      }
       const em = ENTER_RE.exec(msg);
       if (em) {
-        const zone = em[1].trim();
-        events.push({ ts, type: "enter", zone, isTown: TOWN_HIDE_RE.test(zone) });
+        const rawZone = em[1].trim().replace(/^[:：\s]+|[.。\s]+$/g, "");
+        const isTown = TOWN_HIDE_RE.test(rawZone);
+        const lvlUse = (!isTown && Math.abs(ts - pendingTs) <= 25000) ? pendingLvl : 0;
+        const zone = (lvlUse >= 65 && !rawZone.includes(`Lv.${lvlUse}`)) ? `${rawZone} (Lv.${lvlUse})` : rawZone;
+        events.push({ ts, type: "enter", zone, isTown });
       } else if (DEATH_RE.test(msg)) {
         events.push({ ts, type: "death", msg });
       } else if (LEVEL_RE.test(msg)) {
         const lm = LEVEL_RE.exec(msg);
         events.push({ ts, type: "level", level: Number(lm[1] || 0), msg });
-      } else if (msg.startsWith("@From ") || msg.startsWith("@来自 ")) {
+      } else if (/^(?:[:：]\s*)?@(?:From|来自|來自)\s+/i.test(msg)) {
         events.push({ ts, type: "whisper", msg });
       }
     }
@@ -1919,6 +1942,7 @@
     MAP_LOG_STATE.events = events;
     recomputeMapRuns();
     renderMapsStudio();
+    return events.length;
   }
 
   function recomputeMapRuns() {
@@ -2005,10 +2029,24 @@
     // 大文件自动只读尾部 8MB（覆盖最近几周完整刷图记录），零卡顿、不上传服务器
     const MAX_BYTES = 8 * 1024 * 1024;
     const blob = file.size > MAX_BYTES ? file.slice(file.size - MAX_BYTES) : file;
+    const label = file.name + (file.size > MAX_BYTES ? "（已读取最新 8MB）" : "");
     const reader = new FileReader();
     reader.onload = () => {
-      parseClientLogText(String(reader.result || ""), file.name + (file.size > MAX_BYTES ? "（已读取最新 8MB）" : ""));
-      toast(`已在本地完成 ${file.name} 解析（文件未上传服务器）`);
+      const cnt = parseClientLogText(String(reader.result || ""), label);
+      if (cnt === 0) {
+        const readerGb = new FileReader();
+        readerGb.onload = () => {
+          const cntGb = parseClientLogText(String(readerGb.result || ""), label);
+          if (cntGb > 0) {
+            toast(`已在本地完成 ${file.name} 解析（GBK 兼容模式，共识别 ${cntGb} 条事件）`);
+          } else {
+            toast(`已读取 ${file.name}，但未检测到切图/刷图记录，请确认选择的是游戏目录下的 logs\\Client.txt`);
+          }
+        };
+        readerGb.readAsText(blob, "gb18030");
+      } else {
+        toast(`已在本地完成 ${file.name} 解析（共识别 ${cnt} 条事件，文件未上传服务器）`);
+      }
     };
     reader.readAsText(blob, "utf-8");
   }
@@ -2425,7 +2463,7 @@
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 v2.0 · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                <strong>v2.0 全新架构重构</strong>：升级为左侧分组导航轨 + 面板内分段视图的宽敞工作台 UI，彻底告别拥挤；由单文件改为<strong>独立目录 Windows 安装包</strong>，启动提速 5 倍、彻底杜绝临时目录清理报错，并保留<strong>应用内轻量热更新 + 安装包静默在线升级</strong>！内置多档查价、浮窗 AI 问做装、三大视觉 AI 识图（<kbd>Alt+A/G/V</kbd>）、透明穿透刷图 HUD、网页↔桌面云端同步与全服 1.0 搬砖榜！
+                <strong>v2.0 全新架构重构</strong>：升级为左侧分组导航轨 + 面板内分段视图的宽敞工作台 UI，彻底告别拥挤；由单文件改为<strong>独立目录 Windows 安装包</strong>，启动提速 5 倍、彻底杜绝临时目录清理报错，并保留<strong>应用内轻量热更新 + 安装包静默在线升级</strong>！内置多档查价、浮窗 AI 问做装、三大视觉 AI 识图（<kbd>Alt+X/G/V</kbd>）、透明穿透刷图 HUD、网页↔桌面云端同步与全服 1.0 搬砖榜！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
@@ -2446,7 +2484,7 @@
         <div class="wk-desktop-cards-grid">
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">1. 智能多档组合查价 &amp; 一键传送购买 (Ctrl+D / Alt+A)</strong>
+              <strong style="font-size:14px;color:var(--gold-strong)">1. 智能多档组合查价 &amp; 一键传送购买 (Ctrl+D / Alt+X)</strong>
               <span class="wk-tag wk-tag-cyan">免勾词缀 + 压价去噪</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">

@@ -373,6 +373,10 @@ def _parse_pob_item_block(item_id: str, raw_text: str, i18n: PobI18nIndex | None
             continue
         if is_rune_mod:
             runes.append(clean)
+            # PoB2 / poe.ninja XML 中 `Implicits: N` 同时计入了 {rune} 与 {enchant} 行，必须同步扣减 imp_left，
+            # 否则剩余的 imp_left 会把真正的显性前缀误吞进基底词缀区！
+            if imp_left > 0:
+                imp_left -= 1
             continue
         if imp_left > 0:
             implicits.append(clean)
@@ -401,6 +405,10 @@ def _parse_pob_item_block(item_id: str, raw_text: str, i18n: PobI18nIndex | None
             t_name = i18n.translate_base(name_en)
             if t_name != name_en:
                 name = t_name
+        elif rarity == "rare":
+            # 稀有装随机英文名（如 Morbid Core）直接以官方中文底材名作为主标题展示（保留 name_en 备查）
+            if not re.search(r"[\u4e00-\u9fff]", name) and re.search(r"[\u4e00-\u9fff]", base_cn):
+                name = base_cn
 
     if rarity == "unique" and u_obj:
         implicits_cn = translate_unique_mod_lines(u_obj, implicits, i18n, is_implicit=True)
@@ -488,8 +496,19 @@ def _enrich_pob_item(db: ModDatabase, obj: dict[str, Any], i18n: PobI18nIndex, m
     if base_obj and base_obj.get("name"):
         if not re.search(r"[\u4e00-\u9fff]", obj.get("base") or ""):
             obj["base"] = base_obj["name"]
-        if obj.get("rarity") in ("normal", "magic") and not re.search(r"[\u4e00-\u9fff]", obj.get("name") or ""):
+        if obj.get("rarity") in ("normal", "magic", "rare") and not re.search(r"[\u4e00-\u9fff]", obj.get("name") or ""):
             obj["name"] = base_obj["name"]
+        # 若基底词缀仍含英文残词，用本地底材库的官方中文基底词缀做精准对齐替换！
+        base_imps = list(base_obj.get("implicits") or [])
+        cur_imps = list(obj.get("implicits") or [])
+        en_imps = list(obj.get("implicits_en") or [])
+        if base_imps and cur_imps and any(re.search(r"[A-Za-z]{3,}", x or "") for x in cur_imps):
+            obj["implicits"] = translate_unique_mod_lines(
+                {"implicit_mods": base_imps},
+                en_imps or cur_imps,
+                i18n,
+                is_implicit=True,
+            )
     obj["image_web_path"] = i18n.resolve_item_image(
         rarity=obj.get("rarity") or "rare",
         name_en=obj.get("name_en") or "",
@@ -527,6 +546,25 @@ def _enrich_pob_item(db: ModDatabase, obj: dict[str, Any], i18n: PobI18nIndex, m
     obj["explicits"] = enriched_exps
     obj["prefixes"] = prefixes
     obj["suffixes"] = suffixes
+    # 用最终中文化后的名称/基底/词缀刷新 obj["raw"]，确保「送去做装台」也是 100% 洁净中文
+    rar_zh = {"normal": "普通", "magic": "魔法", "rare": "稀有", "unique": "传奇"}.get(obj.get("rarity") or "rare", "稀有")
+    exp_lines = [f"稀 有 度: {rar_zh}", obj.get("name") or obj.get("base") or ""]
+    if obj.get("base") and obj.get("base") != obj.get("name"):
+        exp_lines.append(obj["base"])
+    exp_lines.append("--------")
+    exp_lines.append(f"物品等级: {ilvl}")
+    if int(obj.get("quality") or 0) > 0:
+        exp_lines.append(f"品质: +{int(obj['quality'])}%")
+    exp_lines.append("--------")
+    if obj.get("implicits"):
+        exp_lines.extend(obj["implicits"])
+        exp_lines.append("--------")
+    for ex in enriched_exps:
+        pfx = "(fractured) " if ex.get("fractured") else ("(desecrated) " if ex.get("desecrated") else "")
+        exp_lines.append(pfx + (ex.get("text") or ""))
+    if obj.get("corrupted"):
+        exp_lines.extend(["--------", "已腐化"])
+    obj["raw"] = "\n".join(exp_lines)
     return obj
 
 

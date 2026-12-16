@@ -103,7 +103,7 @@
       <header class="titlebar pywebview-drag-region">
         <div class="titlebar-heading">
           <h1 class="view-title" id="active-view-title">查价与 AI 识装</h1>
-          <span class="view-sub" id="active-view-sub">Ctrl+D 多档查价 · Alt+A 截图识装 · Alt+G 地面估价</span>
+          <span class="view-sub" id="active-view-sub">Ctrl+D 多档查价 · Alt+X 截图识装 · Alt+G 地面估价</span>
         </div>
 
         <div class="titlebar-controls">
@@ -170,9 +170,9 @@
         <section class="tab-panel active" id="panel-price" role="tabpanel" aria-labelledby="tab-price">
           <div class="action-strip">
             <div class="row" style="gap:7px">
-              <button type="button" class="btn btn-primary" onclick="PoE2OverlayUI.startSnipAppraise()" title="框选游戏装备截图 → 多模态 AI 识图 + 1.0 数据库核验 (Alt+A)">
+              <button type="button" class="btn btn-primary" onclick="PoE2OverlayUI.startSnipAppraise()" title="框选游戏装备截图 → 多模态 AI 识图 + 1.0 数据库核验 (Alt+X，已避开微信截图键)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3H3v3"/><path d="M18 3h3v3"/><path d="M6 21H3v-3"/><path d="M18 21h3v-3"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
-                AI 框选识装 (Alt+A)
+                AI 框选识装 (Alt+X)
               </button>
               <button type="button" class="btn btn-cyan" onclick="PoE2OverlayUI.pasteScreenshotAppraise(true)" title="用 AI 识别剪贴板中的装备截图 (Ctrl+V)">粘贴截图识装</button>
               <button type="button" class="btn" onclick="PoE2OverlayUI.triggerGroundScanNow()" title="AI 扫描当前画面地面掉落并估价 (Alt+G)">地面估价 (Alt+G)</button>
@@ -891,7 +891,7 @@
       <footer class="footer-bar">
         <div class="row footer-hotkeys" style="gap:10px">
           <span><kbd>Ctrl+D</kbd> 查价</span>
-          <span class="footer-hotkeys-compact-hide"><kbd>Alt+A</kbd> AI识图</span>
+          <span class="footer-hotkeys-compact-hide"><kbd>Alt+X</kbd> AI识图</span>
           <span class="footer-hotkeys-extra"><kbd>Alt+M</kbd> 刷图HUD</span>
           <span class="footer-hotkeys-extra"><kbd>F5</kbd> 回藏身处</span>
           <span><kbd>Esc</kbd> 回游戏</span>
@@ -914,7 +914,7 @@
             <div style="font-weight:700;color:var(--gold-bright);margin-bottom:4px">免费登录立即解锁</div>
             <div class="muted">
               • 每日 <strong>20 次</strong> AI 问做装/构筑对话（自动存网页历史）<br/>
-              • 每日 <strong>30 次</strong>独立 AI 视觉识图（Alt+A / Alt+G / Alt+V）<br/>
+              • 每日 <strong>30 次</strong>独立 AI 视觉识图（Alt+X / Alt+G / Alt+V）<br/>
               • 云端同步 6 套 Pro 过滤、开荒进度、仓库趋势与全服搬砖榜
             </div>
           </div>
@@ -952,7 +952,7 @@
               <div class="ov-progress-fill cyan" id="acc-quota-bar" style="width:100%"></div>
             </div>
             <div class="row-between" style="font-size:12px;margin-bottom:6px">
-              <span class="muted">今日 AI 视觉识图 (Alt+A/G/V)</span>
+              <span class="muted">今日 AI 视觉识图 (Alt+X/G/V)</span>
               <strong class="mono" id="acc-vision-text" style="color:var(--gold-bright)">30 / 30 次</strong>
             </div>
             <div class="row-between" style="font-size:12px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle)">

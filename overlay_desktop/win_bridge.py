@@ -112,7 +112,7 @@ HK_HUD_LOCK = 1011
 HOTKEY_META: list[dict[str, Any]] = [
     {"id": HK_PRICE_CHECK, "key": "price_check", "label": "悬停装备查价", "default": "Ctrl+D"},
     {"id": HK_COMPARE_GEAR, "key": "compare_gear", "label": "悬停换装对比", "default": "Alt+E"},
-    {"id": HK_SNIP_APPRAISE, "key": "snip_appraise", "label": "截图框选识装查价", "default": "Alt+A"},
+    {"id": HK_SNIP_APPRAISE, "key": "snip_appraise", "label": "截图框选识装查价", "default": "Alt+X"},
     {"id": HK_GROUND_SCAN, "key": "ground_scan", "label": "地面掉落 OCR 估价", "default": "Alt+G"},
     {"id": HK_STASH_SCAN, "key": "stash_scan", "label": "仓库页快照估值", "default": "Alt+V"},
     {"id": HK_HUD_LOCK, "key": "hud_lock", "label": "刷图 HUD 穿透锁/解锁", "default": "Alt+L"},
@@ -1279,8 +1279,34 @@ class HotkeyManager:
             ok = bool(user32.RegisterHotKey(None, hk_id, mods, vk))
             err_code = int(ctypes.get_last_error()) if not ok else 0
             err_msg = ""
+            # 若旧配置中的 Alt+A 与微信/QQ等截图软件冲突（Win32 1409），自动回退到无冲突的 Alt+X / F8
+            if not ok and err_code == 1409 and key == "snip_appraise":
+                orig_combo = canonical
+                for fb_combo in ("Alt+X", "Ctrl+Shift+X", "F8"):
+                    if fb_combo.upper() == orig_combo.upper():
+                        continue
+                    fb_parsed = parse_hotkey_combo(fb_combo)
+                    if not fb_parsed:
+                        continue
+                    fb_mods, fb_vk, fb_canon = fb_parsed
+                    ctypes.set_last_error(0)
+                    if user32.RegisterHotKey(None, hk_id, fb_mods, fb_vk):
+                        ok = True
+                        vk = fb_vk
+                        canonical = fb_canon
+                        err_code = 0
+                        err_msg = f"原 {orig_combo} 与截图软件冲突，已自动切至 {fb_canon}"
+                        break
             if not ok:
-                err_msg = "已被其他软件占用（请在下方更换按键）" if err_code == 1409 else f"注册失败 (Win32 错误 {err_code})"
+                if err_code == 1409:
+                    if canonical.upper() in ("ALT+A", "CTRL+ALT+A"):
+                        err_msg = "与微信/QQ截图键冲突（建议改为 Alt+X 或 F8）"
+                    elif canonical.upper() == "CTRL+D":
+                        err_msg = "已被官方 AI 助手或其他软件占用（可改用 Alt+D）"
+                    else:
+                        err_msg = "已被其他软件占用（请在下方更换按键）"
+                else:
+                    err_msg = f"注册失败 (Win32 错误 {err_code})"
             else:
                 active_ids.append(hk_id)
                 id_to_vk[hk_id] = vk
