@@ -72,10 +72,16 @@ async function init() {
   const qs = new URLSearchParams(location.search);
   const remixId = qs.get("remix");
   const plazaGuideId = qs.get("plaza");
+  const filterShareId = qs.get("filter_share");
   const wantDesktop = qs.get("desktop") === "1" || qs.get("tab") === "desktop" || location.hash === "#desktop";
   const wantRegister = qs.get("register") === "1";
   if (remixId) remixSharedBuild(remixId);
-  else if (plazaGuideId) {
+  else if (filterShareId) {
+    switchWorkspace("workshop", null, { instant: true });
+    setTimeout(() => {
+      if (window.PoE2Workshop?.openSharedFilter) window.PoE2Workshop.openSharedFilter(filterShareId);
+    }, 100);
+  } else if (plazaGuideId) {
     switchWorkspace("plaza", null, { instant: true });
     setTimeout(() => openPlazaGuide(plazaGuideId), 120);
   } else if (wantDesktop) {

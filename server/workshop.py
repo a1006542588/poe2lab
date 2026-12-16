@@ -750,6 +750,9 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
         if sk.get("english_name") and sk.get("name"):
             glossary_sample.append({"en": sk["english_name"], "cn": sk["name"], "slang": sk["name"], "group": "热门技能宝石"})
 
+    from server.filter_studio import build_pro_market_catalog
+    pro_cat = build_pro_market_catalog(atlas, ninja_snap)
+
     return {
         "ok": True,
         "league": snap.get("league", "Conquerors of Wraeclast"),
@@ -765,6 +768,10 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
             "t1_top": sorted(t1, key=lambda x: -x["divine"])[:20],
             "t2_top": sorted(t2, key=lambda x: -x["exalted"])[:16],
         },
+        "market_all": pro_cat["market_all"],
+        "valid_classes": pro_cat["valid_classes"],
+        "builtin_sounds": pro_cat["builtin_sounds"],
+        "sandbox_defaults": pro_cat["sandbox_defaults"],
         "strictness_presets": STRICTNESS_PRESETS,
         "themes": {k: {"name": v["name"], "desc": v["desc"], "palette": {pk: pv for pk, pv in v.items() if isinstance(pv, dict)}} for k, v in FILTER_THEMES.items()},
         "build_archetypes": {k: {"label": v["label"], "cats": v["cats"], "attr": v["attr"]} for k, v in BUILD_BASE_ARCHETYPES.items()},
@@ -808,12 +815,22 @@ def _emit_style_lines(st: dict[str, Any], custom_sound: str = "", sound_volume: 
     return lines
 
 
-def _format_rule_block(action: str, comment: str, conditions: list[str], style: dict[str, Any], custom_sound: str = "", sound_volume: int = 260) -> str:
+def _format_rule_block(
+    action: str,
+    comment: str,
+    conditions: list[str],
+    style: dict[str, Any],
+    custom_sound: str = "",
+    sound_volume: int = 260,
+    continue_flow: bool = False,
+) -> str:
     out = [f"# {comment}"] if comment else []
     out.append(action)
     for c in conditions:
         out.append(f"    {c}")
     out.extend(_emit_style_lines(style, custom_sound=custom_sound, sound_volume=sound_volume))
+    if continue_flow:
+        out.append("    Continue")
     return "\n".join(out)
 
 
@@ -833,14 +850,30 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     show_rare_jewelry = bool(cfg.get("show_rare_jewelry", strictness <= 3))
     enable_price_voice = bool(cfg.get("enable_price_voice", False))
     custom_sounds = dict(cfg.get("custom_sounds") or {})
+    voice_lines = dict(cfg.get("voice_lines") or {})
     if enable_price_voice:
         custom_sounds.setdefault("t00", "poe2lab_voice/tier_5d.wav")
         custom_sounds.setdefault("t0", "poe2lab_voice/tier_1d.wav")
         custom_sounds.setdefault("t1", "poe2lab_voice/tier_02d.wav")
         custom_sounds.setdefault("t2", "poe2lab_voice/tier_10e.wav")
+    for vk, vtxt in voice_lines.items():
+        if str(vtxt or "").strip():
+            safe_vk = re.sub(r"[^a-z0-9_]+", "_", str(vk).lower()).strip("_")[:24]
+            if safe_vk:
+                custom_sounds[vk] = f"poe2lab_voice/custom_{safe_vk}.wav"
+
     sound_vol = max(0, min(300, int(cfg.get("sound_volume", 260))))
     style_overrides = cfg.get("style_overrides") or {}
     custom_rules = cfg.get("custom_rules") or []
+    item_tier_overrides = cfg.get("item_tier_overrides") or {}
+    tier_th = cfg.get("tier_thresholds") or {}
+    th_t00_div = float(tier_th.get("t00_div") if tier_th.get("t00_div") is not None else 5.0)
+    th_t0_div = float(tier_th.get("t0_div") if tier_th.get("t0_div") is not None else 0.95)
+    th_t1_div = float(tier_th.get("t1_div") if tier_th.get("t1_div") is not None else 0.20)
+    th_t2_ex = float(tier_th.get("t2_ex") if tier_th.get("t2_ex") is not None else 10.0)
+    th_hide_ex = float(tier_th.get("hide_below_ex") if tier_th.get("hide_below_ex") is not None else 0.0)
+    unid_cfg = cfg.get("unid_tier_rules") or {}
+
     filter_name = (cfg.get("filter_name") or f"PoE2Lab_1.0_{STRICTNESS_PRESETS[strictness]['id']}_{'CN' if lang == 'cn_zh' else 'EN'}").strip()
     filter_name = re.sub(r'[\\/:*?"<>|]+', "_", filter_name)[:64]
 
@@ -848,8 +881,10 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         if key == "t00":
             base_st = dict(theme["t0"])
             base_st["size"] = 45
+        elif key == "unid_hi":
+            base_st = {"text": "130 245 255 255", "bg": "14 38 56 248", "border": "110 230 255 255", "size": 41, "beam": "Cyan", "icon": "0 Cyan Diamond", "sound": "5 260"}
         else:
-            base_st = dict(theme[key])
+            base_st = dict(theme.get(key, theme["t2"]))
         ov = style_overrides.get(key)
         if isinstance(ov, dict):
             for k in ("text", "bg", "border", "size", "beam", "icon", "sound"):
@@ -859,18 +894,36 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
 
     snap = ninja_snap or {}
     market_items = snap.get("items") or []
-    t00_names, t0_names, t1_names, t2_names, t3_names = [], [], [], [], []
+    t00_names, t0_names, t1_names, t2_names, t3_names, hide_econ_names = [], [], [], [], [], []
     voice_item_rules: list[tuple[str, str, str, float]] = []  # (valid_basetype, wav_rel, spoken_text, divine_val)
+
+    def _bucket_append(tier_key: str, nm_val: str):
+        if tier_key == "t00":
+            t00_names.append(nm_val)
+        elif tier_key == "t0":
+            t0_names.append(nm_val)
+        elif tier_key == "t1":
+            t1_names.append(nm_val)
+        elif tier_key == "t2":
+            t2_names.append(nm_val)
+        elif tier_key == "t3":
+            t3_names.append(nm_val)
+        elif tier_key == "hide":
+            hide_econ_names.append(nm_val)
+
     if use_live_market and market_items:
-        # 始终优先保底 4 个顶级核心通货（防 poe.ninja 快照临时缺失魔镜）
-        for must_t00 in ("Mirror of Kalandra", "Hinekora's Lock"):
-            resolved_t00 = _resolve_basetype_for_filter(must_t00, lang)
-            if resolved_t00:
-                t00_names.append(resolved_t00)
-        for must_t0 in ("Divine Orb", "Perfect Jeweller's Orb"):
-            resolved_t0 = _resolve_basetype_for_filter(must_t0, lang)
-            if resolved_t0:
-                t0_names.append(resolved_t0)
+        # 始终优先保底 4 个顶级核心通货（允许用户通过 item_tier_overrides 主动覆写）
+        for must_en, def_t in (
+            ("Mirror of Kalandra", "t00"),
+            ("Hinekora's Lock", "t00"),
+            ("Divine Orb", "t0"),
+            ("Perfect Jeweller's Orb", "t0"),
+        ):
+            resolved_m = _resolve_basetype_for_filter(must_en, lang)
+            if resolved_m:
+                ov_t = str(item_tier_overrides.get(must_en) or item_tier_overrides.get(resolved_m) or def_t).lower()
+                _bucket_append(ov_t, resolved_m)
+
         for it in market_items:
             en = (it.get("name_en") or "").strip()
             if not en or it.get("category") == "未雕刻宝石" or "(" in en or "（" in (it.get("name_cn") or ""):
@@ -880,18 +933,23 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 continue
             div_v = float(it.get("divine") or 0.0)
             ex_v = float(it.get("exalted") or 0.0)
-            if div_v >= 5.0 or en in ("Mirror of Kalandra", "Hinekora's Lock"):
+            ov_t = str(item_tier_overrides.get(en) or item_tier_overrides.get(nm) or "").lower()
+            if ov_t in ("t00", "t0", "t1", "t2", "t3", "hide"):
+                _bucket_append(ov_t, nm)
+            elif div_v >= th_t00_div or en in ("Mirror of Kalandra", "Hinekora's Lock"):
                 t00_names.append(nm)
-            elif div_v >= 0.95 or en in ("Divine Orb", "Perfect Jeweller's Orb"):
+            elif div_v >= th_t0_div or en in ("Divine Orb", "Perfect Jeweller's Orb"):
                 t0_names.append(nm)
-            elif div_v >= 0.20 or en in ("Greater Jeweller's Orb", "Orb of Annulment", "Chaos Orb", "Fracturing Orb"):
+            elif div_v >= th_t1_div or en in ("Greater Jeweller's Orb", "Orb of Annulment", "Chaos Orb", "Fracturing Orb"):
                 t1_names.append(nm)
-            elif ex_v >= 10.0 or en in ("Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"):
+            elif ex_v >= th_t2_ex or en in ("Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"):
                 t2_names.append(nm)
+            elif th_hide_ex > 0 and ex_v < th_hide_ex and div_v < 0.05:
+                hide_econ_names.append(nm)
             else:
                 t3_names.append(nm)
             # 为 >= 1D 的高价值通货/预兆生成专属实时报价值语音规则（仅取合法 1.0 白名单项）
-            if enable_price_voice and div_v >= 0.95 and len(voice_item_rules) < 12:
+            if enable_price_voice and div_v >= 0.95 and ov_t != "hide" and len(voice_item_rules) < 12:
                 valid_single = _filter_valid_basetypes([nm], lang, exact_only=True)
                 if valid_single:
                     slug = re.sub(r"[^a-z0-9]+", "_", en.lower()).strip("_")[:28]
@@ -905,24 +963,31 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                     ))
     else:
         defaults_en = [
-            (["Mirror of Kalandra", "Hinekora's Lock"], t00_names),
-            (["Divine Orb", "Perfect Jeweller's Orb"], t0_names),
-            (["Chaos Orb", "Orb of Annulment", "Orb of Chance", "Greater Jeweller's Orb", "Fracturing Orb"], t1_names),
-            (["Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"], t2_names),
-            (["Orb of Transmutation", "Orb of Augmentation", "Blacksmith's Whetstone", "Armourer's Scrap", "Glassblower's Bauble"], t3_names),
+            (["Mirror of Kalandra", "Hinekora's Lock"], "t00"),
+            (["Divine Orb", "Perfect Jeweller's Orb"], "t0"),
+            (["Chaos Orb", "Orb of Annulment", "Orb of Chance", "Greater Jeweller's Orb", "Fracturing Orb"], "t1"),
+            (["Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"], "t2"),
+            (["Orb of Transmutation", "Orb of Augmentation", "Blacksmith's Whetstone", "Armourer's Scrap", "Glassblower's Bauble"], "t3"),
         ]
-        for en_l, dest in defaults_en:
+        for en_l, def_t in defaults_en:
             for en_nm in en_l:
                 resolved = _resolve_basetype_for_filter(en_nm, lang)
                 if resolved:
-                    dest.append(resolved)
+                    ov_t = str(item_tier_overrides.get(en_nm) or item_tier_overrides.get(resolved) or def_t).lower()
+                    _bucket_append(ov_t, resolved)
 
-    # 二次强白名单兜底：确保 T00/T0/T1/T2/T3 中 0 个非法或跨语种 BaseType！
-    t00_names = _filter_valid_basetypes(t00_names, lang, exact_only=True)
-    t0_names = _filter_valid_basetypes(t0_names, lang, exact_only=True)
-    t1_names = _filter_valid_basetypes(t1_names, lang, exact_only=True)
-    t2_names = _filter_valid_basetypes(t2_names, lang, exact_only=True)
-    t3_names = _filter_valid_basetypes(t3_names, lang, exact_only=True)
+    # 二次强白名单兜底：确保全部 6 档中 0 个非法或跨语种 BaseType，且按优先级去重（高档位/显式覆写优先）
+    hide_econ_names = _filter_valid_basetypes(hide_econ_names, lang, exact_only=True)
+    hide_set = set(hide_econ_names)
+    t00_names = [x for x in _filter_valid_basetypes(t00_names, lang, exact_only=True) if x not in hide_set]
+    used_econ = set(t00_names) | hide_set
+    t0_names = [x for x in _filter_valid_basetypes(t0_names, lang, exact_only=True) if x not in used_econ]
+    used_econ |= set(t0_names)
+    t1_names = [x for x in _filter_valid_basetypes(t1_names, lang, exact_only=True) if x not in used_econ]
+    used_econ |= set(t1_names)
+    t2_names = [x for x in _filter_valid_basetypes(t2_names, lang, exact_only=True) if x not in used_econ]
+    used_econ |= set(t2_names)
+    t3_names = [x for x in _filter_valid_basetypes(t3_names, lang, exact_only=True) if x not in used_econ]
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     blocks: list[str] = [
@@ -937,26 +1002,31 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         "",
     ]
 
-    # 0) 用户自定义置顶规则（或导入修改的规则）
+    # 0) 用户自定义置顶规则（Pro 积木构建器 / AI 生成 / 导入修改的规则）
     if custom_rules:
-        blocks.append("# ======================== [0] 用户自定义规则（最高优先级） ========================")
+        from server.filter_studio import compile_pro_rule_conditions
+
+        blocks.append("# ======================== [0] Pro 自定义与 AI 生成规则（最高优先级） ========================")
         for idx, r in enumerate(custom_rules, 1):
             if r.get("enabled", True) is False:
                 continue
             act = r.get("action") if r.get("action") in ("Show", "Hide", "Minimal") else "Show"
-            conds = []
-            for c in (r.get("conditions") or []):
-                cs = str(c).strip()
-                if cs:
-                    conds.append(cs)
+            conds = compile_pro_rule_conditions(r, lang=lang)
+            if not conds and not r.get("allow_empty_conds"):
+                continue
             r_style = r.get("style") or {}
+            c_snd = str(r.get("custom_sound") or "").strip()
+            if not c_snd and str(r.get("custom_voice_text") or "").strip():
+                rid = re.sub(r"[^a-z0-9_]+", "_", str(r.get("id") or f"r{idx}").lower()).strip("_")[:24]
+                c_snd = f"poe2lab_voice/rule_{rid}.wav"
             blocks.append(_format_rule_block(
                 act,
                 r.get("comment") or f"自定义规则 #{idx}",
                 conds,
                 r_style,
-                custom_sound=r.get("custom_sound", ""),
-                sound_volume=sound_vol,
+                custom_sound=c_snd,
+                sound_volume=int(r.get("sound_volume") or sound_vol),
+                continue_flow=bool(r.get("continue_flow")),
             ))
             blocks.append("")
 
@@ -1012,6 +1082,14 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         st("t3") if show_scrolls else {"size": 24},
     ))
     blocks.append("")
+
+    if hide_econ_names:
+        blocks.append(_format_rule_block(
+            "Hide", "玩家在 Pro 分档看板中主动屏蔽的通货 / 碎片",
+            [f"BaseType == {_quote_list(hide_econ_names[:120])}"],
+            {"size": 22},
+        ))
+        blocks.append("")
 
     if t3_names:
         hide_t3 = strictness >= 4
@@ -1194,8 +1272,22 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     ))
     blocks.append("")
 
-    # 5) 珠宝与专属 BD 做装底材高亮
-    blocks.append("# ======================== [5] 珠宝 & 本 BD 专属高物等做装底材 ========================")
+    # 5) PoE2 1.0 独有未鉴定高阶装备 (UnidentifiedItemTier) + 珠宝 + 专属 BD 做装底材高亮
+    blocks.append("# ======================== [5] 未鉴定高阶装备 (T4-T5) & 珠宝 & BD 做装底材 ========================")
+    if unid_cfg.get("enabled", True):
+        unid_min = max(2, min(5, int(unid_cfg.get("min_tier") or (4 if strictness >= 2 else 3))))
+        unid_conds = ["Rarity Rare", f"UnidentifiedItemTier >= {unid_min}"]
+        if isinstance(unid_cfg.get("classes"), list) and unid_cfg["classes"]:
+            unid_conds.append(_class_cond(unid_cfg["classes"], lang, strict=True))
+        blocks.append(_format_rule_block(
+            "Show",
+            f"PoE2 1.0 高阶未鉴定稀有装备 (UnidentifiedItemTier >= T{unid_min})",
+            unid_conds,
+            st("unid_hi"),
+            custom_sound=custom_sounds.get("unid_hi", ""),
+            sound_volume=sound_vol,
+        ))
+        blocks.append("")
     blocks.append(_format_rule_block(
         "Show", "全部珠宝（高价值词缀 / 腐化潜力）",
         [_class_cond(["Jewels"], lang, strict=True)],
@@ -1284,6 +1376,12 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         {"tier": "t3", "label": "增幅石" if lang == "cn_zh" else "Orb of Augmentation", "sub": "T3 低阶通货" + ("（当前严格度已隐藏）" if strictness >= 4 else ""), "style": st("t3"), "visible": strictness < 4},
     ]
 
+    from server.filter_studio import lint_and_fix_filter_text, simulate_filter_drops
+
+    lint_info = lint_and_fix_filter_text(filter_text, lang=lang)
+    sim_area = max(1, min(84, int(cfg.get("sandbox_area_level") or 79)))
+    sandbox_res = simulate_filter_drops(filter_text, area_level=sim_area, lang=lang)
+
     return {
         "ok": True,
         "filename": f"{filter_name}.filter",
@@ -1291,9 +1389,20 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         "line_count": filter_text.count("\n") + 1,
         "build_bases": build_bases,
         "market_summary": {
-            "t0": len(t0_names), "t1": len(t1_names), "t2": len(t2_names), "t3": len(t3_names),
+            "t00": len(t00_names),
+            "t0": len(t0_names),
+            "t1": len(t1_names),
+            "t2": len(t2_names),
+            "t3": len(t3_names),
+            "hidden": len(hide_econ_names),
         },
         "preview_drops": preview_drops,
+        "sandbox": sandbox_res,
+        "lint": {
+            "valid": lint_info["valid"],
+            "error_count": lint_info["error_count"],
+            "warning_count": lint_info["warning_count"],
+        },
     }
 
 
@@ -1358,6 +1467,8 @@ def parse_loot_filter(raw_text: str) -> dict[str, Any]:
         elif head in ("CustomAlertSound", "CustomAlertSoundOptional"):
             m = re.match(r'"([^"]+)"', rest)
             current["custom_sound"] = m.group(1) if m else rest.split()[0].strip('"')
+        elif head == "Continue":
+            current["continue_flow"] = True
         else:
             current["conditions"].append(code)
 
@@ -1370,9 +1481,66 @@ def parse_loot_filter(raw_text: str) -> dict[str, Any]:
     }
 
 
-def package_filter_zip(filename: str, filter_text: str, lang: str = "global_en") -> bytes:
-    """打包 `.filter` + 纯 ASCII 启动脚本 `.bat` + UTF-8-BOM `install_filter.ps1` + 图文说明（100% 兼容中文 Windows 路径）。"""
+def package_filter_zip(
+    filename: str,
+    filter_text: str,
+    lang: str = "global_en",
+    voice_lines: dict[str, str] | None = None,
+    uploaded_sounds: list[dict[str, str]] | None = None,
+) -> bytes:
+    """打包 `.filter` + 自定义中文语音自动合成安装脚本 + 用户自定义音频 + 一键安装 `.bat`（100% 兼容中文 Windows 路径）。"""
+    import base64 as _b64
+    from server.filter_studio import synth_chime_wav_bytes
+
     safe_fn = filename if filename.endswith(".filter") else f"{filename}.filter"
+    v_map = {str(k): str(v).strip() for k, v in (voice_lines or {}).items() if str(v or "").strip()}
+    up_list = [u for u in (uploaded_sounds or []) if isinstance(u, dict) and u.get("filename") and u.get("data_base64")][:12]
+
+    voice_ps1_block = ""
+    if v_map:
+        voice_ps1_block = r"""
+$voiceDir = Join-Path $dstDir 'poe2lab_voice'
+New-Item -ItemType Directory -Path $voiceDir -Force | Out-Null
+$srcVoice = Join-Path $PSScriptRoot 'poe2lab_voice'
+if (Test-Path -LiteralPath $srcVoice) {
+  Copy-Item -Path (Join-Path $srcVoice '*.wav') -Destination $voiceDir -Force -ErrorAction SilentlyContinue
+}
+$manifestPath = Join-Path $PSScriptRoot 'poe2lab_voice_manifest.json'
+if (Test-Path -LiteralPath $manifestPath) {
+  try {
+    Add-Type -AssemblyName System.Speech
+    $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+    $zhV = $synth.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'zh*' } | Select-Object -First 1
+    if ($zhV) { $synth.SelectVoice($zhV.VoiceInfo.Name) }
+    $synth.Rate = 1; $synth.Volume = 100
+    $items = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($it in $items) {
+      $outWav = Join-Path $dstDir $it.rel_path
+      $outDir = Split-Path -Parent $outWav
+      if (-not (Test-Path -LiteralPath $outDir)) { New-Item -ItemType Directory -Path $outDir -Force | Out-Null }
+      $synth.SetOutputToWaveFile($outWav)
+      $synth.Speak($it.text)
+      $synth.SetOutputToNull()
+    }
+    $synth.Dispose()
+    Write-Host '  [语音包] 已为本机合成全部自定义中文播报 .wav 语音文件！' -ForegroundColor Yellow
+  } catch {
+    Write-Host '  [语音包] 本机未启用中文语音引擎，已保留内置谐波提示音兜底。' -ForegroundColor DarkGray
+  }
+}
+"""
+    sounds_ps1_block = ""
+    if up_list:
+        sounds_ps1_block = r"""
+$srcSounds = Join-Path $PSScriptRoot 'poe2lab_sounds'
+if (Test-Path -LiteralPath $srcSounds) {
+  $dstSounds = Join-Path $dstDir 'poe2lab_sounds'
+  New-Item -ItemType Directory -Path $dstSounds -Force | Out-Null
+  Copy-Item -Path (Join-Path $srcSounds '*') -Destination $dstSounds -Force -ErrorAction SilentlyContinue
+  Write-Host '  [自定义音效] 已复制用户自定义音频文件至过滤器目录！' -ForegroundColor Cyan
+}
+"""
+
     install_ps1 = f"""$ErrorActionPreference = 'Stop'
 $src = Join-Path $PSScriptRoot '{safe_fn}'
 $docs = [Environment]::GetFolderPath('MyDocuments')
@@ -1387,8 +1555,10 @@ if (-not (Test-Path -LiteralPath $dstDir)) {{
 }}
 $dst = Join-Path $dstDir '{safe_fn}'
 Copy-Item -LiteralPath $src -Destination $dst -Force
+{voice_ps1_block}
+{sounds_ps1_block}
 Write-Host '============================================================' -ForegroundColor DarkYellow
-Write-Host '  PoE2 Lab · 流放实验室 1.0 掉落过滤器安装成功！' -ForegroundColor Green
+Write-Host '  PoE2 Lab · 流放实验室 1.0 Pro 掉落过滤器安装成功！' -ForegroundColor Green
 Write-Host "  已写入: $dst" -ForegroundColor Cyan
 Write-Host '============================================================' -ForegroundColor DarkYellow
 Write-Host ''
@@ -1400,24 +1570,18 @@ Write-Host '下一步：进入游戏 -> 按 ESC -> 选项 -> 游戏 -> 物品过
         "echo.\r\n"
         "pause\r\n"
     )
-    readme = f"""流放实验室 · PoE2 1.0 掉落过滤器安装说明
+    readme = f"""流放实验室 · PoE2 1.0 Pro 掉落过滤器安装说明
 ============================================
 文件名: {safe_fn}
 适用服区: {'国服简体中文' if lang == 'cn_zh' else '国际服英文'}
 
-【方式一：一键安装（推荐，自动适配 OneDrive 文档目录与中文用户名）】
-1. 解压本压缩包到任意文件夹（注意：不要在压缩包预览窗里直接双击）；
-2. 双击运行「一键安装过滤器.bat」即可自动复制到 PoE2 过滤器目录；
-3. 进入游戏按 ESC -> 选项 -> 游戏 -> 物品过滤器下拉框选中本文件 -> 点击刷新即可生效。
+【方式一：一键安装（推荐，自动适配 OneDrive 文档目录 + 自动生成中文自定义语音包）】
+1. 解压本压缩包到任意文件夹（不要在压缩包预览窗里直接双击）；
+2. 双击运行「一键安装过滤器.bat」即可自动复制过滤器与自定义语音/音效到 PoE2 目录；
+3. 进入游戏按 ESC -> 选项 -> 游戏 -> 物品过滤器选中本文件 -> 点击刷新即可生效（或按 F6 热重载）。
 
-【方式二：手动安装】
-将 {safe_fn} 复制到你的「文档」目录（如果开启了 OneDrive 同步，请以「文档」文件夹实际路径为准）：
-C:\\Users\\<你的Windows用户名>\\Documents\\My Games\\Path of Exile 2\\
-
-【常见报错排查】
-- 看不到过滤器：检查文件名是否被记事本改成了 `.filter.txt`，或系统开启了 OneDrive 文档重定向；
-- 提示 CustomAlertSound 找不到：请把自定义 .wav 音频文件放到和 .filter 同一个目录里；
-- 遇到任何加载报错：打开 https://poe2lab.cc/ -> 实用工坊 -> 「报错 AI 诊断」粘贴报错即可自动定位修复！
+【方式二：流放实验室桌面悬浮助手一键同步】
+在网页点击「☁️ 保存到云端」，打开桌面悬浮助手点「☁️ 同步网页云端过滤」即可零解压直装！
 """
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -1425,6 +1589,26 @@ C:\\Users\\<你的Windows用户名>\\Documents\\My Games\\Path of Exile 2\\
         zf.writestr("install_filter.ps1", install_ps1.encode("utf-8-sig"))
         zf.writestr("一键安装过滤器.bat", bat.encode("ascii"))
         zf.writestr("安装说明.txt", readme.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+        if v_map:
+            manifest_items = []
+            for vk, vtxt in v_map.items():
+                rel = vk if vk.endswith(".wav") else f"poe2lab_voice/custom_{re.sub(r'[^a-z0-9_]+', '_', vk.lower()).strip('_')[:24]}.wav"
+                manifest_items.append({"rel_path": rel, "text": vtxt})
+                zf.writestr(rel, synth_chime_wav_bytes("t00" if "00" in vk else ("t0" if "t0" in vk else "t1")))
+            zf.writestr("poe2lab_voice_manifest.json", json.dumps(manifest_items, ensure_ascii=False, indent=2).encode("utf-8"))
+        for u in up_list:
+            ufn = re.sub(r'[\\/:*?"<>|]+', "_", str(u["filename"]).strip())[:60]
+            if not ufn.lower().endswith((".wav", ".mp3", ".ogg")):
+                continue
+            b64s = str(u["data_base64"])
+            if "," in b64s:
+                b64s = b64s.split(",", 1)[1]
+            try:
+                raw_audio = _b64.b64decode(b64s)
+                if 64 <= len(raw_audio) <= 2_500_000:
+                    zf.writestr(f"poe2lab_sounds/{ufn}", raw_audio)
+            except Exception:
+                pass
     return buf.getvalue()
 
 

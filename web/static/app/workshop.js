@@ -81,8 +81,15 @@
       workbench_class: "",
       highlight_bases: [],
       custom_sounds: {},
+      voice_lines: {},
+      uploaded_sounds: [],
       sound_volume: 260,
       style_overrides: {},
+      item_tier_overrides: {},
+      tier_thresholds: { t00_div: 5.0, t0_div: 0.95, t1_div: 0.2, t2_ex: 10.0, hide_below_ex: 0.0 },
+      unid_tier_rules: { enabled: true, min_tier: 4, classes: [] },
+      sandbox_area_level: 79,
+      raw_override_text: "",
       custom_rules: [],
     },
     i18n: {
@@ -159,7 +166,9 @@
 
   function saveState() {
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(STATE));
+      const copy = structuredClone(STATE);
+      if (copy.filter && copy.filter.uploaded_sounds) copy.filter.uploaded_sounds = [];
+      localStorage.setItem(LS_KEY, JSON.stringify(copy));
     } catch {}
   }
 
@@ -308,6 +317,19 @@
     try {
       CATALOG = await fetch("/api/workshop/catalog").then(r => r.json());
       INIT_DONE = true;
+      if (window.PoE2FilterPro) {
+        window.PoE2FilterPro.init({
+          getState: () => STATE,
+          getCatalog: () => CATALOG,
+          getLastRes: () => LAST_FILTER_RES,
+          saveState,
+          scheduleRefresh: scheduleFilterRefresh,
+          refreshNow: refreshFilterPreview,
+          exportFilter,
+          toast,
+          renderQuick: renderFilterQuickWizard,
+        });
+      }
       renderShell(root);
       const targetTab = PENDING_TAB || STATE.tab || "desktop";
       PENDING_TAB = null;
@@ -335,7 +357,7 @@
               涂油与打金 <span class="wk-tag wk-tag-safe">957反查·ROI</span>
             </button>
             <button class="wk-subtab" id="wktab-filter" role="tab" aria-selected="false" aria-controls="wkpane-filter" onclick="PoE2Workshop.switchTab('filter')">
-              掉落过滤工坊 <span class="wk-tag wk-tag-safe">官方合规</span>
+              掉落过滤工坊 <span class="wk-tag wk-tag-safe">Pro 编辑器</span>
             </button>
             <button class="wk-subtab" id="wktab-i18n" role="tab" aria-selected="false" aria-controls="wkpane-i18n" onclick="PoE2Workshop.switchTab('i18n')">
               国际服汉化定制 <span class="wk-tag wk-tag-cyan">油猴 + 词库包</span>
@@ -477,9 +499,18 @@
     toast("已恢复默认配置");
   }
 
-  /* ========================== 1. 掉落过滤工坊 ========================== */
+  /* ========================== 1. 掉落过滤工坊（双模式：Pro Studio + 快速向导） ========================== */
   function renderFilterStudio() {
     const host = document.getElementById("wkpane-filter");
+    if (!host || !CATALOG) return;
+    if (window.PoE2FilterPro) {
+      window.PoE2FilterPro.renderRoot();
+      return;
+    }
+    renderFilterQuickWizard(host);
+  }
+
+  function renderFilterQuickWizard(host) {
     if (!host || !CATALOG) return;
     const f = STATE.filter;
     const mt = CATALOG.market_tiers || {};
@@ -813,7 +844,7 @@
       }
       STATE.filter.custom_rules = res.rules.slice(0, 40);
       saveState();
-      renderCustomRules();
+      renderFilterStudio();
       refreshFilterPreview();
       toast(`已成功导入 ${res.rules.length} 条规则（前 ${STATE.filter.custom_rules.length} 条已载入可视化编辑器）`);
     } catch (e) {
@@ -929,6 +960,7 @@
       stats.textContent = `${res.line_count || 0} 行 · 专属底材 ${(res.build_bases || []).length} 种 · 市价 T0:${ms.t0 || 0} / T1:${ms.t1 || 0}`;
     }
     if (code) code.textContent = res.filter_text || "";
+    if (window.PoE2FilterPro) window.PoE2FilterPro.onPreviewUpdated(res);
   }
 
   function toggleFilterCode() {
@@ -2601,10 +2633,19 @@
     }
   }
 
+  async function openSharedFilter(shareId) {
+    if (!shareId) return;
+    await ensureInit("filter");
+    if (window.PoE2FilterPro) {
+      await window.PoE2FilterPro.importSharedFilterById(shareId);
+    }
+  }
+
   function copyRaw(text, label) { copyText(text, label); }
 
   window.PoE2Workshop = {
     ensureInit,
+    openSharedFilter,
     switchTab,
     setTab: switchTab,
     getTab: () => STATE.tab || "desktop",

@@ -201,14 +201,50 @@ class FilterConfigReq(BaseModel):
     workbench_class: str = ""
     highlight_bases: list[str] = Field(default_factory=list)
     custom_sounds: dict[str, str] = Field(default_factory=dict)
+    voice_lines: dict[str, str] = Field(default_factory=dict)
+    uploaded_sounds: list[dict[str, str]] = Field(default_factory=list)
     sound_volume: int = Field(default=260, ge=0, le=300)
     style_overrides: dict[str, Any] = Field(default_factory=dict)
+    item_tier_overrides: dict[str, str] = Field(default_factory=dict)
+    tier_thresholds: dict[str, float] = Field(default_factory=dict)
+    unid_tier_rules: dict[str, Any] = Field(default_factory=dict)
+    sandbox_area_level: int = Field(default=79, ge=1, le=84)
     custom_rules: list[dict[str, Any]] = Field(default_factory=list)
+    raw_override_text: str = Field(default="", max_length=2_000_000)
     format: str = "filter"  # filter | zip
 
 
 class FilterParseReq(BaseModel):
     raw_text: str = Field(default="", max_length=2_000_000)
+
+
+class FilterSimulateReq(BaseModel):
+    filter_text: str = Field(default="", max_length=2_000_000)
+    drops: list[dict[str, Any]] | None = None
+    area_level: int = Field(default=79, ge=1, le=84)
+    server_lang: str = "global_en"
+
+
+class FilterLintReq(BaseModel):
+    raw_text: str = Field(default="", max_length=2_000_000)
+    server_lang: str = "global_en"
+
+
+class FilterParseDropReq(BaseModel):
+    raw_text: str = Field(..., min_length=4, max_length=12000)
+    server_lang: str = "global_en"
+
+
+class FilterAiRuleReq(BaseModel):
+    instruction: str = Field(..., min_length=2, max_length=1000)
+    server_lang: str = "global_en"
+    model_slug: str = ""
+
+
+class FilterShareReq(BaseModel):
+    title: str = Field(..., min_length=2, max_length=140)
+    description: str = Field(default="", max_length=500)
+    filter_config: dict[str, Any]
 
 
 @router.post("/filter/preview")
@@ -222,16 +258,235 @@ def api_filter_parse(req: FilterParseReq):
     return parse_loot_filter(req.raw_text)
 
 
+@router.post("/filter/simulate")
+def api_filter_simulate(req: FilterSimulateReq):
+    from server.filter_studio import simulate_filter_drops
+
+    lang = "cn_zh" if req.server_lang == "cn_zh" else "global_en"
+    return simulate_filter_drops(req.filter_text, req.drops, area_level=req.area_level, lang=lang)
+
+
+@router.post("/filter/lint")
+def api_filter_lint(req: FilterLintReq):
+    from server.filter_studio import lint_and_fix_filter_text
+
+    lang = "cn_zh" if req.server_lang == "cn_zh" else "global_en"
+    return lint_and_fix_filter_text(req.raw_text, lang=lang)
+
+
+@router.post("/filter/parse_item_drop")
+def api_filter_parse_item_drop(req: FilterParseDropReq):
+    from server.filter_studio import parse_pasted_drop_for_sandbox
+
+    atlas = get_atlas_db()
+    lang = "cn_zh" if req.server_lang == "cn_zh" else "global_en"
+    return parse_pasted_drop_for_sandbox(atlas, req.raw_text, lang=lang)
+
+
+@router.post("/filter/ai_rule")
+def api_filter_ai_rule(
+    req: FilterAiRuleReq,
+    request: Request,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """一句话 AI 自然语言生成 PoE2 1.0 Pro 过滤规则积木（自动强制过官服 1.0 白名单，杜绝游戏报错）。"""
+    from engine.agent import call_chat_api
+    from server.filter_studio import build_ai_filter_rule_prompt, sanitize_ai_generated_rules
+    from server.request_context import scoped_request_context
+    from server.vision_verifier import extract_json_object
+
+    ok_scope, refusal = check_poe2_scope([{"role": "user", "content": f"PoE2 掉落过滤器规则：{req.instruction}"}], has_tree_context=True)
+    if not ok_scope:
+        raise HTTPException(status_code=400, detail=refusal)
+
+    model_cfg = _resolve_diag_model(db, req.model_slug)
+    if not model_cfg or not (model_cfg.api_key or "").strip():
+        raise HTTPException(status_code=503, detail="当前未启用云端 AI 模型")
+
+    guest_ip = get_client_ip(request)
+    guard = concurrency_guard if user is not None else guest_concurrency_guard
+    guard_key = user.id if user is not None else f"guest:{guest_ip}"
+    if user is not None:
+        ok_bal, bal_micro = precheck_user_balance(db, user.id)
+        if not ok_bal:
+            raise HTTPException(status_code=402, detail=f"可用额度不足（当前 ¥{micro_to_cny(bal_micro):.4f}）")
+    if not guard.acquire(guard_key):
+        raise HTTPException(status_code=429, detail="当前有一条 AI 请求正在执行，请稍候")
+
+    try:
+        if user is not None:
+            budget = reserve(db, user.id, model_cfg, mode="workshop_diagnose")
+            db.commit()
+        else:
+            budget = reserve_guest(db, guest_ip, model_cfg, mode="workshop_diagnose")
+    except Exception:
+        guard.release(guard_key)
+        raise
+
+    atlas = get_atlas_db()
+    lang = "cn_zh" if req.server_lang == "cn_zh" else "global_en"
+    prompt_txt = build_ai_filter_rule_prompt(req.instruction, lang, atlas)
+    request_id = uuid.uuid4().hex
+    try:
+        with scoped_request_context(usage_collector=budget):
+            raw_json = call_chat_api(
+                model_cfg.base_url,
+                model_cfg.api_key,
+                model_cfg.model_name,
+                [{"role": "user", "content": prompt_txt}],
+                tools=None,
+                max_tokens=2200,
+                temperature=0.1,
+                timeout=45,
+                stage="filter_ai_rule",
+            )
+        content = (((raw_json.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        parsed_obj = extract_json_object(content)
+        if not isinstance(parsed_obj, dict):
+            raise HTTPException(status_code=422, detail="AI 未能生成结构化规则，请把需求描述得更具体一些（如底材名/物等/颜色）")
+
+        clean = sanitize_ai_generated_rules(parsed_obj, lang=lang)
+        if not clean["rules"]:
+            raise HTTPException(status_code=422, detail="生成的规则未命中 PoE2 1.0 官方白名单底材或分类，请确认物品名称后重试")
+
+        usage_summary = budget.summary()
+        if user is not None:
+            cost_micro, rem_micro = settle_chat_usage(
+                db,
+                user_id=user.id,
+                conversation_id=f"fltr-{request_id[:10]}",
+                model_cfg=model_cfg,
+                mode="workshop_diagnose",
+                usage_summary=usage_summary,
+                budget=budget,
+                status="ok",
+            )
+            billing_out = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "quota": get_user_daily_quota(db, user.id),
+            }
+        else:
+            cost_micro, quota_info = budget.settle(db, mode="workshop_diagnose", usage_summary=usage_summary, status="ok")
+            billing_out = {
+                "model_name": mask_public_model_label(model_cfg.display_name),
+                "cost_cny": round(micro_to_cny(cost_micro), 6),
+                "quota": quota_info,
+            }
+        clean["billing"] = billing_out
+        return clean
+    except Exception as exc:
+        db.rollback()
+        err_txt = f"HTTP {exc.status_code}: {exc.detail}" if isinstance(exc, HTTPException) else f"{type(exc).__name__}: {exc}"
+        budget.abort("workshop_diagnose", request_id, error_msg=err_txt)
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(status_code=500, detail=f"AI 生成过滤规则失败：{exc}") from exc
+    finally:
+        guard.release(guard_key)
+
+
+@router.post("/filter/share")
+def api_filter_share_create(
+    req: FilterShareReq,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """生成可点击与一键导入的 PoE2 1.0 掉落过滤方案分享短链（免费登录即可创建）。"""
+    import json as _json
+    import secrets as _sec
+    import string as _str
+    from server.models import SharedBuild
+
+    if user is None:
+        raise HTTPException(status_code=401, detail="免费注册/登录流放实验室账号后，即可一键生成过滤方案分享短链发给群友抄作业！")
+
+    alphabet = _str.ascii_lowercase + _str.digits
+    sid = "".join(_sec.choice(alphabet) for _ in range(8))
+    for _ in range(5):
+        if not db.scalar(select(SharedBuild.id).where(SharedBuild.share_id == sid)):
+            break
+        sid = "".join(_sec.choice(alphabet) for _ in range(8))
+
+    cfg_clean = dict(req.filter_config or {})
+    cfg_clean.pop("uploaded_sounds", None)  # 不在数据库塞大体积音频 base64
+    cfg_str = _json.dumps(cfg_clean, ensure_ascii=False)
+    if len(cfg_str) > 90_000:
+        raise HTTPException(status_code=413, detail="过滤配置过大，请精简自定义规则后再分享")
+
+    lang_lbl = "国服简体" if cfg_clean.get("server_lang") == "cn_zh" else "国际服英文"
+    strict_lbl = f"{int(cfg_clean.get('strictness', 2))} 档严格度"
+    md = (
+        f"## 🎯 PoE2 1.0 Pro 掉落过滤方案：{req.title.strip()}\n"
+        f"- **作者**：{user.username} · **服区**：{lang_lbl} · **严格度**：{strict_lbl}\n"
+        f"- **说明**：{req.description.strip() or '由流放实验室 Pro 掉落过滤编辑器定制生成，100% 官服白名单校验零报错。'}\n\n"
+        f"👉 **[点此一键导入到 Pro 过滤编辑器预览/微调/导出](https://poe2lab.cc/?filter_share={sid})**\n"
+    )
+    sb = SharedBuild(
+        share_id=sid,
+        user_id=user.id,
+        author_name=user.username,
+        title=f"[过滤方案] {req.title.strip()}"[:140],
+        question="PoE2 1.0 Pro 掉落过滤方案分享",
+        answer_md=md,
+        class_name="掉落过滤",
+        ascendancy_name=lang_lbl,
+        tags_json=_json.dumps(["掉落过滤", lang_lbl, strict_lbl], ensure_ascii=False),
+        guide_json=cfg_str,
+        is_public=False,
+    )
+    db.add(sb)
+    db.commit()
+    return {
+        "ok": True,
+        "share_id": sid,
+        "import_url": f"https://poe2lab.cc/?filter_share={sid}",
+        "preview_url": f"https://poe2lab.cc/s/{sid}",
+        "message": "过滤方案分享链接已生成并复制！群友点开即可一键导入预览或同步到桌面助手！",
+    }
+
+
+@router.get("/filter/share/{share_id}")
+def api_filter_share_load(share_id: str, db: Session = Depends(get_db)):
+    import json as _json
+    from server.models import SharedBuild
+
+    sb = db.scalar(select(SharedBuild).where(SharedBuild.share_id == share_id.strip()))
+    if not sb or not (sb.guide_json or "").strip():
+        raise HTTPException(status_code=404, detail="未找到对应的过滤分享方案")
+    try:
+        cfg = _json.loads(sb.guide_json)
+    except Exception:
+        raise HTTPException(status_code=400, detail="分享方案数据格式损坏")
+    sb.views = int(sb.views or 0) + 1
+    db.commit()
+    return {
+        "ok": True,
+        "share_id": sb.share_id,
+        "title": sb.title,
+        "author": sb.author_name,
+        "filter_config": cfg,
+    }
+
+
 @router.post("/filter/export")
 def api_filter_export(req: FilterConfigReq):
     atlas, snap = _load_market_snap()
     res = build_loot_filter(atlas, snap, req.model_dump())
+    final_text = req.raw_override_text.strip() if (req.raw_override_text or "").strip() else res["filter_text"]
     if req.format == "zip":
-        data = package_filter_zip(res["filename"], res["filter_text"], lang=req.server_lang)
+        data = package_filter_zip(
+            res["filename"],
+            final_text,
+            lang=req.server_lang,
+            voice_lines=req.voice_lines,
+            uploaded_sounds=req.uploaded_sounds,
+        )
         zip_name = res["filename"].rsplit(".", 1)[0] + "_PoE2Lab.zip"
         return Response(content=data, media_type="application/zip", headers=_attachment_headers(zip_name))
     return Response(
-        content=res["filter_text"].encode("utf-8"),
+        content=final_text.encode("utf-8"),
         media_type="text/plain; charset=utf-8",
         headers=_attachment_headers(res["filename"]),
     )

@@ -144,11 +144,12 @@
     transition: color 0.18s var(--ease-spring), background-color 0.18s var(--ease-spring);
   }
   @media (max-width: 1620px) and (min-width: 761px) {
-    .ws-tab { padding: 5px 8px; font-size: 12.5px; gap: 0; }
+    .ws-tab { padding: 5px 6px; font-size: 12px; gap: 0; }
     .ws-tab .ic, .fx-mini-btn .ic { display: none; }
-    .fx-mini-btn { padding: 4px 7px; font-size: 12px; }
+    .fx-mini-btn { padding: 3px 6px; font-size: 11.5px; }
     .topbar-user-pill { padding: 4px 8px; gap: 6px; font-size: 12px; }
-    .topbar-right { gap: 5px; }
+    .topbar-right { gap: 4px; }
+    .app-topbar { gap: 6px; padding: 0 10px; }
   }
   @media (max-width: 1320px) and (min-width: 761px) {
     .ws-tab { padding: 4px 6px; font-size: 12px; }
