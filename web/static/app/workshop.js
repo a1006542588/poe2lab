@@ -62,7 +62,7 @@
   ];
 
   const DEFAULT_STATE = {
-    tab: "filter",
+    tab: "desktop",
     filter: {
       filter_name: "PoE2Lab_1.0_Custom",
       strictness: 2,
@@ -292,11 +292,16 @@
     }
   }
 
-  async function ensureInit() {
+  let PENDING_TAB = null;
+
+  async function ensureInit(preferredTab) {
     const root = document.getElementById("ws-workshop");
     if (!root) return;
+    if (preferredTab) PENDING_TAB = preferredTab;
     if (INIT_DONE && CATALOG) {
-      switchTab(STATE.tab || "filter", false);
+      const targetTab = PENDING_TAB || STATE.tab || "desktop";
+      PENDING_TAB = null;
+      switchTab(targetTab, Boolean(preferredTab));
       return;
     }
     root.innerHTML = `<div style="padding:36px;text-align:center;color:var(--muted)">正在加载 1.0 全量图鉴与实时市价工坊…</div>`;
@@ -304,7 +309,9 @@
       CATALOG = await fetch("/api/workshop/catalog").then(r => r.json());
       INIT_DONE = true;
       renderShell(root);
-      switchTab(STATE.tab || "filter", false);
+      const targetTab = PENDING_TAB || STATE.tab || "desktop";
+      PENDING_TAB = null;
+      switchTab(targetTab, false);
       await Promise.all([refreshFilterPreview(), refreshI18nPreview(), refreshPatchPreviews()]);
     } catch (e) {
       root.innerHTML = `<div style="padding:36px;text-align:center;color:var(--danger)">实用工坊加载失败：${esc(e.message || e)}</div>`;
@@ -393,6 +400,10 @@
       }
       if (pane) pane.classList.toggle("active", k === t);
     });
+    const dBtn = document.getElementById("topbar-desktop-btn");
+    if (dBtn && document.body.getAttribute("data-ws") === "workshop") {
+      dBtn.classList.toggle("active", t === "desktop");
+    }
   }
 
   function escCode(s) {
@@ -2377,7 +2388,7 @@
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                专为《流放之路 2》1.0 打造的一站式全能查价与搬砖桌面端（<strong>v1.5.0 全面升级</strong>）：支持鼠标旁半透明悬浮查价与<strong>自动 T 级多档组合报价矩阵</strong>、<strong>假挂单压价去噪</strong>、<strong>一键传送卖家藏身处买货</strong>、<kbd>Alt+A</kbd> 框选截图 / <kbd>Ctrl+V</kbd> 贴图识装查价、<kbd>Alt+G</kbd> 地面掉落一键 OCR 估价、<kbd>Alt+M</kbd> 透明穿透刷图收益 HUD、<kbd>Alt+V</kbd> 双轨仓库净资产中心，以及过滤实时报价值语音包与百 KB 应用内静默热更新！
+                专为《流放之路 2》1.0 打造的一站式全能查价与搬砖桌面端（<strong>v1.5.0.1 重磅升级</strong>）：支持鼠标旁半透明悬浮查价与<strong>自动 T 级多档组合报价矩阵</strong>、<strong>假挂单压价去噪</strong>、<strong>一键传送卖家藏身处买货</strong>；三大识图场景（<kbd>Alt+A</kbd> 框选/<kbd>Ctrl+V</kbd> 贴图装备查价、<kbd>Alt+G</kbd> 地面掉落估价、<kbd>Alt+V</kbd> 私人仓库图标识图）全面升级为<strong>多模态视觉 AI + 1.0 数据库核验</strong>（不扣每日提问次数），更有 <kbd>Alt+M</kbd> 透明穿透刷图收益 HUD、离线中文报价值语音过滤与百 KB 应用内静默热更新！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
@@ -2405,11 +2416,11 @@
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">2. 过滤实时报价值语音 &amp; 地面掉落估价 (Alt+G)</strong>
+              <strong style="font-size:14px;color:var(--gold-strong)">2. 过滤实时报价值语音 &amp; AI 地面掉落估价 (Alt+G)</strong>
               <span class="wk-tag wk-tag-safe">100% 合规不改包</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              1.0 掉落过滤升级 6 档实时 D 价分档并自动生成离线中文报价值语音包（≥1D 掉下直报约几神圣）；按 <kbd>Alt+G</kbd> 还能一键 OCR 扫描地上掉落列表并直算总值多少 D！
+              1.0 掉落过滤升级 6 档实时 D 价分档并自动生成离线中文报价值语音包（≥1D 掉下直报约几神圣）；按 <kbd>Alt+G</kbd> 调用<strong>视觉 AI + 1.0 市价库核验</strong>一键扫描地上掉落并直算总值多少 D！
             </p>
           </div>
 
@@ -2429,7 +2440,7 @@
               <span class="wk-tag wk-tag-safe">分页明细 + 滞销预警</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              轨道 A 直拉公开页/商人页 100% 精确估值并预警低价被秒与滞销超 24h 物品；轨道 B 按 <kbd>Alt+V</kbd> 扫描私人通货/倾倒页并支持前后快照差值结算刷图净赚！
+              轨道 A 直拉公开页/商人页 100% 精确估值并预警低价被秒与滞销超 24h 物品；轨道 B 按 <kbd>Alt+V</kbd> 由<strong>视觉 AI 直接辨认私人通货/预兆/倾倒页图标与堆叠数</strong>并支持前后差值结算刷图净赚！
             </p>
           </div>
 
@@ -2533,14 +2544,16 @@
                   <tr><th style="width:94px">快捷键</th><th>功能说明</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><kbd>Ctrl + D</kbd></td><td><strong>悬停装备一键查价</strong>（双区服市价 + 词缀 T 级 + 市集直达）</td></tr>
+                  <tr><td><kbd>Ctrl + D</kbd></td><td><strong>悬停装备一键多档查价</strong>（自动拆 T 级组合报价 + 压价去噪 + 一键传送买货）</td></tr>
+                  <tr><td><kbd>Alt + A</kbd></td><td><strong>AI 框选截图识装查价</strong>（AI 视觉 + 1.0 库核对 T 阶，也可直接 Ctrl+V 贴图）</td></tr>
+                  <tr><td><kbd>Alt + G</kbd></td><td><strong>AI 地面掉落实时估价</strong>（过滤 UI 干扰，直接显示地上每件值多少 D/E）</td></tr>
+                  <tr><td><kbd>Alt + V</kbd></td><td><strong>AI 私人仓库页图标估值</strong>（直接辨认通货/预兆/倾倒页图标与堆叠数算总值）</td></tr>
+                  <tr><td><kbd>Alt + M</kbd></td><td><strong>呼出 / 隐藏透明刷图收益 HUD</strong>（自动计单图成本、净赚与 D/小时时薪）</td></tr>
+                  <tr><td><kbd>Alt + L</kbd></td><td><strong>切换刷图 HUD 鼠标穿透锁</strong>（锁定后刷图绝不误触，随时解锁拖拽位置）</td></tr>
                   <tr><td><kbd>Alt + E</kbd></td><td><strong>悬停装备换装对比</strong>（实时算伤 DPS / 防御 / 抗性差值）</td></tr>
-                  <tr><td><kbd>Alt + M</kbd></td><td><strong>呼出/折叠刷图节奏 HUD</strong>（Client.txt 实时计时与效率）</td></tr>
-                  <tr><td><kbd>Alt + C</kbd></td><td><strong>呼出 1.0 开荒永久奖励清单</strong>（天赋点/精魂/抗性勾打）</td></tr>
-                  <tr><td><kbd>F5</kbd></td><td>单动作安全指令：发送 <code>/hideout</code> 一键回藏身处</td></tr>
-                  <tr><td><kbd>F6</kbd></td><td>单动作安全指令：发送 <code>/reloaditemfilter</code> 热重载过滤</td></tr>
-                  <tr><td><kbd>F9</kbd></td><td>随时显示 / 隐藏桌面助手主悬浮窗</td></tr>
-                  <tr><td><kbd>Esc</kbd></td><td>悬浮窗处于焦点时，一键最小化并把操作焦点还给游戏</td></tr>
+                  <tr><td><kbd>Alt + C</kbd></td><td><strong>呼出 1.0 开荒永久奖励清单</strong>（天赋点/精魂/抗性多角色勾打）</td></tr>
+                  <tr><td><kbd>F5 / F6</kbd></td><td>单动作安全指令：<code>/hideout</code> 一键回藏身处 · <code>/reloaditemfilter</code> 重载过滤</td></tr>
+                  <tr><td><kbd>F9 / Esc</kbd></td><td>随时显示/隐藏主控台 · 浮窗焦点时按 Esc 瞬间把焦点还给游戏</td></tr>
                 </tbody>
               </table>
             </div>
@@ -2566,6 +2579,7 @@
     ensureInit,
     switchTab,
     setTab: switchTab,
+    getTab: () => STATE.tab || "desktop",
     resetCurrentTab,
     setStrictness,
     setFilterField,

@@ -86,7 +86,39 @@
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     position: relative; z-index: 30;
   }
-  .topbar-left { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .topbar-left { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .topbar-desktop-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+    font-size: 12.5px; font-weight: 700; color: #1A1309;
+    background: linear-gradient(135deg, #F3CE84 0%, #D8A85A 55%, #B88336 100%);
+    border: 1px solid rgba(255, 232, 178, 0.85);
+    box-shadow: 0 2px 12px rgba(216, 168, 90, 0.34), inset 0 1px 0 rgba(255, 250, 235, 0.55);
+    transition: transform 0.16s var(--ease-spring), box-shadow 0.18s ease, filter 0.16s ease;
+  }
+  .topbar-desktop-btn:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.06);
+    box-shadow: 0 4px 18px rgba(216, 168, 90, 0.52), inset 0 1px 0 rgba(255, 250, 235, 0.72);
+  }
+  .topbar-desktop-btn.active {
+    box-shadow: 0 0 0 2px rgba(92, 199, 191, 0.65), 0 4px 18px rgba(216, 168, 90, 0.48);
+  }
+  .topbar-desktop-btn .tdb-short { display: none; }
+  .topbar-desktop-btn .tdb-ver {
+    padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+    background: rgba(18, 14, 10, 0.82); color: #F7D896; letter-spacing: 0.02em;
+  }
+  @media (max-width: 1480px) and (min-width: 761px) {
+    .topbar-desktop-btn { padding: 4px 9px; font-size: 12px; }
+    .topbar-desktop-btn .tdb-full { display: none; }
+    .topbar-desktop-btn .tdb-short { display: inline; }
+  }
+  @media (max-width: 760px) {
+    .topbar-desktop-btn { padding: 4px 8px; font-size: 11.5px; }
+    .topbar-desktop-btn .tdb-full, .topbar-desktop-btn .tdb-ver { display: none; }
+    .topbar-desktop-btn .tdb-short { display: inline; }
+  }
   .ws-nav {
     position: relative;
     display: flex; align-items: center; gap: 2px;
@@ -2117,6 +2149,65 @@
   .scenario-grid {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
     max-width: 760px; margin: 0 auto 14px; text-align: left;
+  }
+  /* 首屏桌面悬浮助手直达横幅 */
+  .desktop-hero-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    max-width: 760px; margin: 0 auto 14px; padding: 14px 16px; border-radius: 12px;
+    text-align: left; position: relative; overflow: hidden;
+    background: linear-gradient(135deg, rgba(216, 168, 90, 0.16) 0%, rgba(24, 20, 31, 0.96) 52%, rgba(92, 199, 191, 0.12) 100%);
+    border: 1.5px solid rgba(226, 178, 94, 0.56);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(248, 224, 168, 0.24);
+  }
+  .dhb-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+  .dhb-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .dhb-pill {
+    display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.01em;
+  }
+  .dhb-pill.gold { background: rgba(216, 168, 90, 0.22); color: #F9DC9C; border: 1px solid rgba(216, 168, 90, 0.52); }
+  .dhb-pill.cyan { background: rgba(92, 199, 191, 0.15); color: #8CECE2; border: 1px solid rgba(92, 199, 191, 0.40); }
+  .dhb-pill.safe { background: rgba(74, 222, 128, 0.14); color: #86EFAC; border: 1px solid rgba(74, 222, 128, 0.38); }
+  .dhb-title { font-size: 15px; font-weight: 800; color: var(--text); letter-spacing: -0.01em; line-height: 1.3; }
+  .dhb-desc { font-size: 12px; color: var(--text-soft); line-height: 1.58; }
+  .dhb-desc strong { color: var(--gold-strong); }
+  .dhb-desc kbd {
+    display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 11px;
+    font-family: var(--font-mono); color: #F7D896;
+    background: rgba(12, 10, 16, 0.78); border: 1px solid rgba(216, 168, 90, 0.4);
+  }
+  .dhb-actions { display: flex; flex-direction: column; gap: 7px; flex-shrink: 0; min-width: 176px; }
+  .dhb-dl-btn {
+    padding: 9px 14px !important; font-size: 13px !important; font-weight: 700 !important;
+    text-decoration: none; justify-content: center; gap: 6px;
+    box-shadow: 0 4px 16px rgba(216, 168, 90, 0.32);
+  }
+  .dhb-more-btn { padding: 6px 12px !important; font-size: 12px !important; justify-content: center; }
+
+  /* 左侧对话栏底部快捷入口卡 */
+  .sidebar-desktop-card {
+    width: 100%; display: flex; flex-direction: column; gap: 4px;
+    margin-bottom: 10px; padding: 8px 10px; border-radius: 9px; cursor: pointer; text-align: left;
+    background: linear-gradient(135deg, rgba(216, 168, 90, 0.16), rgba(92, 199, 191, 0.09));
+    border: 1px solid rgba(216, 168, 90, 0.45); color: var(--text);
+    transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .sidebar-desktop-card:hover {
+    transform: translateY(-1px);
+    border-color: var(--gold-strong);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36), 0 0 14px rgba(216, 168, 90, 0.16);
+  }
+  .sdc-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .sdc-title { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: var(--gold-strong); }
+  .sdc-badge {
+    padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700;
+    background: rgba(74, 222, 128, 0.16); color: #86EFAC; border: 1px solid rgba(74, 222, 128, 0.38);
+  }
+  .sdc-sub { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  @media (max-width: 760px) {
+    .desktop-hero-banner { flex-direction: column; align-items: stretch; }
+    .dhb-actions { flex-direction: row; min-width: 0; }
+    .dhb-actions > * { flex: 1; }
   }
   .scenario-card {
     display: flex; flex-direction: column; gap: 4px;

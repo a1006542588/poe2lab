@@ -72,10 +72,13 @@ async function init() {
   const qs = new URLSearchParams(location.search);
   const remixId = qs.get("remix");
   const plazaGuideId = qs.get("plaza");
+  const wantDesktop = qs.get("desktop") === "1" || qs.get("tab") === "desktop" || location.hash === "#desktop";
   if (remixId) remixSharedBuild(remixId);
   else if (plazaGuideId) {
-    switchWorkspace("plaza");
+    switchWorkspace("plaza", null, { instant: true });
     setTimeout(() => openPlazaGuide(plazaGuideId), 120);
+  } else if (wantDesktop) {
+    openDesktopHelper({ instant: true });
   }
   setInterval(updateCarryTreeChip, 1500);
 }

@@ -393,9 +393,10 @@ let LAST_ATLAS_TAB = "uniques";
 const INTEL_TABS = ["rag", "wiki", "builds", "logic"];
 const ATLAS_DB_TABS = ["uniques", "mods", "bases", "craft", "skills", "asc", "anoint"];
 
-function switchWorkspace(ws) {
+function switchWorkspace(ws, subTab, opts) {
   const valid = ["chat", "intel", "forge", "market", "atlas", "tree", "plaza", "workshop"];
   const target = valid.includes(ws) ? ws : "chat";
+  const instant = Boolean(opts && opts.instant);
   const apply = () => {
     document.body.setAttribute("data-ws", target);
     if (target !== "chat") document.body.classList.remove("drawer-open");
@@ -403,11 +404,21 @@ function switchWorkspace(ws) {
       const btn = document.getElementById("wstab-" + w);
       if (btn) btn.classList.toggle("active", w === target);
     });
+    const dBtn = document.getElementById("topbar-desktop-btn");
+    if (dBtn) {
+      const isDesk = target === "workshop" && (subTab === "desktop" || (!subTab && window.PoE2Workshop?.getTab?.() === "desktop"));
+      dBtn.classList.toggle("active", Boolean(isDesk));
+    }
     if (window.PoE2FX) requestAnimationFrame(() => window.PoE2FX.syncAllNavGlides());
   };
-  if (window.PoE2FX) window.PoE2FX.playSound("tab");
-  if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    document.startViewTransition(apply);
+  if (!instant && window.PoE2FX) window.PoE2FX.playSound("tab");
+  if (!instant && document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    try {
+      const vt = document.startViewTransition(apply);
+      if (vt && vt.finished) vt.finished.catch(() => {});
+    } catch {
+      apply();
+    }
   } else {
     apply();
   }
@@ -434,8 +445,12 @@ function switchWorkspace(ws) {
   } else if (target === "plaza") {
     loadPlaza();
   } else if (target === "workshop" && window.PoE2Workshop) {
-    PoE2Workshop.ensureInit();
+    PoE2Workshop.ensureInit(subTab || null);
   }
+}
+
+function openDesktopHelper(opts) {
+  switchWorkspace("workshop", "desktop", opts);
 }
 
 function openAtlasDrawer() {

@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/static/styles/workbench.css?v=7">
+<link rel="stylesheet" href="/static/styles/workbench.css?v=8">
 <link rel="stylesheet" href="/static/styles/md_reader.css?v=1">
 <link rel="stylesheet" href="/static/styles/workshop.css?v=7">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
@@ -24,6 +24,12 @@
       <img class="brand-badge" src="/static/p2l-logo.png?v=2" alt="流放实验室" />
       <span>流放实验室</span>
     </div>
+    <button type="button" class="topbar-desktop-btn" id="topbar-desktop-btn" onclick="openDesktopHelper()" title="流放实验室桌面悬浮助手 v1.5（国际服+腾讯国服二合一：Ctrl+D多档查价 / 一键传送藏身处 / AI截图地面仓库估值 / 透明刷图HUD）">
+      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span class="tdb-full">桌面查价助手</span>
+      <span class="tdb-short">桌面端</span>
+      <span class="tdb-ver mono-num">v1.5</span>
+    </button>
   </div>
 
   <nav class="ws-nav" aria-label="主工作区导航">
@@ -110,6 +116,16 @@
     <div id="storage-warning" role="alert" hidden style="padding:8px;color:var(--danger);font-size:12px"></div>
     <div class="conv-list" id="conv-list"></div>
     <div class="conv-footer" style="padding:10px 10px 9px;border-top:1px solid var(--border)">
+      <button type="button" class="sidebar-desktop-card" onclick="openDesktopHelper()" title="一键下载流放实验室桌面悬浮助手 v1.5（国服 + 国际服二合一）">
+        <div class="sdc-top">
+          <span class="sdc-title">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            桌面悬浮助手
+          </span>
+          <span class="sdc-badge mono-num">v1.5 · 免费</span>
+        </div>
+        <div class="sdc-sub">多档查价 · AI识图 · 刷图HUD · 语音过滤</div>
+      </button>
       <div class="poe-orbs-dock">
         <button class="poe-orb-wrap" id="poe-life-btn" onclick="openWalletModal(true)" title="公测每日免费 AI 次数球（点击查看今日剩余次数）">
           <div style="position:relative">
@@ -178,6 +194,29 @@
           <span class="beta-dot"></span>
           <span><strong>1.0 公测免费开放中</strong> · 游客免登录每日可试 <strong>3</strong> 次，免费注册享 <strong>20</strong> 次/天（失败不扣次）· 答错请点回复下方 <strong>👎 一键上报</strong>，当天修！</span>
         </div>
+
+        <!-- 桌面悬浮助手首屏直达卡（国际服 + 腾讯国服二合一） -->
+        <div class="desktop-hero-banner">
+          <div class="dhb-main">
+            <div class="dhb-tags">
+              <span class="dhb-pill gold">🔥 热门必装 · v1.5</span>
+              <span class="dhb-pill cyan">国际服 + 腾讯国服二合一</span>
+              <span class="dhb-pill safe">100% 合规 · 免翻墙直下</span>
+            </div>
+            <div class="dhb-title">流放实验室桌面悬浮助手 · 游戏内一键多档查价 &amp; 搬砖神器</div>
+            <div class="dhb-desc">
+              <kbd>Ctrl+D</kbd> 自动拆 T 级多档查价 &amp; 一键传送卖家藏身处 · <kbd>Alt+A/G/V</kbd> <strong>AI 视觉识图 + 1.0 库核验</strong>（截图/地面/仓库图标估值）· <kbd>Alt+M</kbd> 透明穿透刷图收益 HUD · 离线中文报 D 价语音过滤
+            </div>
+          </div>
+          <div class="dhb-actions">
+            <a class="btn btn-primary dhb-dl-btn" href="/downloads/PoE2Lab_Overlay_Win64.zip" download="PoE2Lab_Overlay_Win64.zip">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              一键下载桌面版 (.zip)
+            </a>
+            <button type="button" class="btn btn-gold-outline dhb-more-btn" onclick="openDesktopHelper()">查看功能与教程 →</button>
+          </div>
+        </div>
+
         <div class="scenario-grid">
           <button class="scenario-card" onclick="openItemPasteModal(true)">
             <div class="sc-title">📋 粘贴游戏装备 (Ctrl+C) · 秒解 T 级与做装</div>
@@ -187,7 +226,7 @@
             <div class="sc-title">🏹 1.0 天梯实装 & PoB2 角色体检</div>
             <div class="sc-desc">载入 26 套 1.0 实时天梯角色或粘贴 PoB2，精准找出下一件最高性价比提升</div>
           </button>
-          <button class="scenario-card" onclick="switchWorkspace('workshop');setTimeout(()=>{if(window.PoE2Workshop)PoE2Workshop.setTab('diagnose');},80)">
+          <button class="scenario-card" onclick="switchWorkspace('workshop','diagnose')">
             <div class="sc-title">🩺 过滤 / 汉化 / 补丁报错 AI 秒诊</div>
             <div class="sc-desc">贴入游戏红字或 .filter 代码，1 秒定位 PoE2 1.0 语法/编码错并一键自动修复</div>
           </button>
@@ -1891,13 +1930,13 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/app/core.js?v=5"></script>
+<script src="/static/app/core.js?v=7"></script>
 <script src="/static/app/plaza.js?v=3"></script>
 <script src="/static/app/account.js?v=4"></script>
 <script src="/static/app/settings.js"></script>
 <script src="/static/app/workspace.js"></script>
 <script src="/static/app/crafting.js"></script>
-<script src="/static/app/bootstrap.js?v=3"></script>
+<script src="/static/app/bootstrap.js?v=5"></script>
 <script src="/static/app/updates.js"></script>
 <script src="/static/app/bases.js"></script>
 <script src="/static/app/conversations.js?v=2"></script>
@@ -1911,6 +1950,6 @@
 <script src="/static/rag3d.js"></script>
 <script src="/static/forge.js?v=15"></script>
 <script src="/static/app/player_hub.js?v=1"></script>
-<script src="/static/app/workshop.js?v=13"></script>
+<script src="/static/app/workshop.js?v=14"></script>
 </body>
 </html>
