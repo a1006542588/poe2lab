@@ -42,10 +42,11 @@ HOTFIX_INFO = bootstrap_hotfix()
 
 from auth_client import AuthClient
 from cloud_sync import CloudSyncClient
+from hollow_grid import HollowGridOverlay
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from patch_manager import PatchManager, _merge_ini_text
 from stash_ledger import FarmingLedger, StashValuationEngine
-from tablet_engine import BagValuationManager, appraise_tablet_or_waystone, get_tablet_crafting_guide
+from tablet_engine import BagValuationManager, appraise_bag_or_stash_item, appraise_tablet_or_waystone, get_tablet_crafting_guide
 from trade_client import SAMPLE_ITEMS, TradeClient
 from vision_ocr import (
     analyze_item_screenshot,
@@ -79,6 +80,7 @@ from win_bridge import (
     get_cursor_pos,
     get_foreground_window_info,
     get_monitor_full_rect,
+    get_window_monitor_rect,
     get_window_rect,
     is_current_process_admin,
     is_poe2_foreground,
@@ -786,48 +788,182 @@ class OverlayBridgeAPI:
     def open_patch_folder(self, kind: str = "documents") -> dict[str, Any]:
         return self._app.patches.open_folder(kind)
 
-    # ---------- v2.0.1 12×5 背包碑牌/引路石估价浮层 & 做装指引 & F2 合规上架 ----------
+    # ---------- v2.0.2 游戏内真镂空透明点击穿透 12×5 背包 & 12×12 / 24×24 仓库浮层 & F2 上架 ----------
     def bag_get_snapshot(self) -> dict[str, Any]:
-        return self._app.bag.get_snapshot(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        snap = self._app.bag.get_snapshot(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        snap["calibrating"] = self._app.hollow_grid.is_calibrating
+        return snap
 
     def bag_set_visible(self, visible: bool) -> dict[str, Any]:
         self._app.set_bag_visible(bool(visible))
-        return {"ok": True, "visible": bool(visible)}
+        return {"ok": True, "visible": bool(visible), "snapshot": self.bag_get_snapshot()}
 
     def bag_toggle_scan_mode(self) -> dict[str, Any]:
         self._app.bag.scan_mode_active = not self._app.bag.scan_mode_active
-        snap = self._app.bag.get_snapshot(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        if self._app.bag.scan_mode_active:
+            self._app.bag.status_hint = "扫包监听已开启（仅 PoE2 前台生效）：悬停下方框内物品按 Ctrl+C 秒贴价，不抢焦点！"
+            if self._app.hollow_grid.is_calibrating:
+                self._app.set_bag_calibrating(False)
+        else:
+            self._app.bag.status_hint = "扫包已暂停。"
+        snap = self.bag_get_snapshot()
         self._app.push_bag_update(snap)
         return {"ok": True, "scan_mode_active": self._app.bag.scan_mode_active, "snapshot": snap}
+
+    def bag_set_mode(self, mode: str) -> dict[str, Any]:
+        self._app.bag.set_mode(str(mode or "bag"))
+        if self._app.bag_visible:
+            self._app._sync_bag_positions_and_grid()
+        snap = self.bag_get_snapshot()
+        self._app.push_bag_update(snap)
+        return {"ok": True, "mode": self._app.bag.mode, "snapshot": snap}
+
+    def bag_set_calibrating(self, enabled: bool) -> dict[str, Any]:
+        self._app.set_bag_calibrating(bool(enabled))
+        return {"ok": True, "calibrating": self._app.hollow_grid.is_calibrating, "snapshot": self.bag_get_snapshot()}
+
+    def bag_reset_rect(self) -> dict[str, Any]:
+        _, _, mw, mh = get_window_monitor_rect(self._app.last_game_hwnd)
+        cfg_key = "bag_grid_rect" if self._app.bag.mode == "bag" else "stash_grid_rect"
+        self._app.cfg.update({cfg_key: []})
+        self._app.bag.get_rect(mw, mh)
+        if self._app.bag_visible:
+            self._app._sync_bag_positions_and_grid()
+        snap = self.bag_get_snapshot()
+        self._app.push_bag_update(snap)
+        return {"ok": True, "snapshot": snap}
+
+    def bag_set_auto_hide(self, enabled: bool) -> dict[str, Any]:
+        self._app.cfg.update({"bag_auto_hide_outside_game": bool(enabled)})
+        self._app.bag.status_hint = "已开启切出游戏自动隐藏浮层（切回 PoE2 秒显）。" if enabled else "已关闭切屏自动隐藏（浮层常驻屏幕最前）。"
+        snap = self.bag_get_snapshot()
+        self._app.push_bag_update(snap)
+        return {"ok": True, "snapshot": snap}
+
+    def bag_list_characters(self) -> dict[str, Any]:
+        realm = self._app.cfg.get("realm") or "global"
+        ck = (self._app.cfg.get("cn_poesessid") if realm == "cn" else self._app.cfg.get("global_poesessid")) or ""
+        acct = (self._app.cfg.get("account_name_cn") if realm == "cn" else self._app.cfg.get("account_name_global")) or ""
+        det = str((self._app.watcher.get_snapshot() or {}).get("detected_character") or "")
+        return self._app.bag.list_poe2_characters(realm=realm, cookie=ck, account_name=acct, detected_char=det)
+
+    def bag_select_character(self, char_name: str) -> dict[str, Any]:
+        self._app.cfg.update({"bag_character_name": str(char_name or "").strip()})
+        return self.bag_sync_official()
 
     def bag_sync_official(self) -> dict[str, Any]:
         realm = self._app.cfg.get("realm") or "global"
         ck = (self._app.cfg.get("cn_poesessid") if realm == "cn" else self._app.cfg.get("global_poesessid")) or ""
         acct = (self._app.cfg.get("account_name_cn") if realm == "cn" else self._app.cfg.get("account_name_global")) or ""
+        char = str(self._app.cfg.get("bag_character_name") or "").strip()
+        det = str((self._app.watcher.get_snapshot() or {}).get("detected_character") or "")
         res = self._app.bag.fetch_official_inventory(
             realm=realm,
             cookie=ck,
             account_name=acct,
+            character_name=char,
+            detected_char=det,
+            market_snap=self._app.trade.market_snap,
             d2e=self._app._get_current_d2e(),
             d2c=self._app._get_current_d2c(),
         )
         if res.get("snapshot"):
+            res["snapshot"]["calibrating"] = self._app.hollow_grid.is_calibrating
             self._app.push_bag_update(res["snapshot"])
         return res
 
+    def bag_ai_scan_region(self) -> dict[str, Any]:
+        """直接截取校准框内的游戏背包/仓库图像，调用 AI 识图 + 1.0 市价库并实时贴上镂空价签（零 API 依赖）。"""
+        d2e = self._app._get_current_d2e()
+        d2c = self._app._get_current_d2c()
+        ml, mt, mw, mh = get_window_monitor_rect(self._app.last_game_hwnd)
+        rx, ry, rw, rh = self._app.bag.get_rect(mw, mh)
+        was_vis = self._app.bag_visible
+        # 短暂隐藏镂空网格避免自拍
+        self._app.hollow_grid.update_state(visible=False)
+        time.sleep(0.08)
+        try:
+            raw_png, _, _ = capture_screen_region_png((ml + rx, mt + ry, ml + rx + rw, mt + ry + rh))
+            import io
+            from PIL import Image
+            im = Image.open(io.BytesIO(raw_png)).convert("RGB")
+        except Exception as exc:
+            if was_vis:
+                self._app._sync_bag_positions_and_grid()
+            return {"ok": False, "error": f"截取校准框画面失败：{str(exc)[:100]}"}
+        if was_vis:
+            self._app._sync_bag_positions_and_grid()
+
+        res = scan_stash_screenshot(
+            self._app.trade,
+            image_pil=im,
+            tab_name=f"AI 截框 · {self._app.bag.mode_label}",
+            prefer_ai=True,
+        )
+        if not res.get("ok"):
+            self._app.bag.status_hint = str(res.get("error") or "AI 截框估价失败")
+            snap = self.bag_get_snapshot()
+            self._app.push_bag_update(snap)
+            return {**res, "snapshot": snap}
+
+        # 同步入仓库估值台账 + 顺次贴入镂空网格方便总览
+        ov = self._app.stash.ingest_visual_tab(res, d2e=d2e)
+        self._app._push_js("onStashUpdated", ov)
+        self._app.bag.cells.clear()
+        self._app.bag.is_demo = False
+        idx = 0
+        for it in (res.get("items") or []):
+            if idx >= self._app.bag.total_slots:
+                break
+            c = idx % self._app.bag.cols
+            r = idx // self._app.bag.cols
+            ex_v = float(it.get("total_exalted") or it.get("exalted") or 0.0)
+            div_v = round(ex_v / max(20.0, d2e), 3)
+            qty = int(it.get("quantity") or it.get("count") or 1)
+            nm = str(it.get("name_cn") or it.get("name") or "物品")
+            if div_v >= 0.95:
+                plbl = f"{div_v:.1f}D" if abs(div_v - round(div_v)) >= 0.08 else f"{int(round(div_v))}D"
+            elif ex_v >= 1.0:
+                plbl = f"{int(round(ex_v))}E"
+            else:
+                plbl = "—"
+            self._app.bag.put_cell(c, r, {
+                "ok": True,
+                "kind": "currency",
+                "title_cn": f"{nm} ×{qty}" if qty > 1 else nm,
+                "base_cn": nm,
+                "short_badge": f"×{qty}" if qty > 1 else nm[:2],
+                "price_ex": round(ex_v, 1),
+                "price_div": div_v,
+                "price_label": plbl,
+                "buyout_num": re.sub(r"[^0-9.]", "", plbl) or "1",
+                "action_tag": "爆" if div_v >= 0.45 else ("卖" if ex_v >= 2.0 else "留"),
+                "is_jackpot": div_v >= 0.45,
+                "highlight_tags": [f"AI 识图 ×{qty}", f"约 {plbl}"],
+                "craft_advice": "来自 AI 截框估价（若需精确单格坐标与碑牌词缀评分，建议开启「扫包：开」悬停按 Ctrl+C）。",
+            })
+            idx += 1
+        self._app.bag.last_source = f"AI 截框 ({self._app.bag.mode_label})"
+        self._app.bag.status_hint = f"AI 截框识别 {len(res.get('items') or [])} 类物品，合计约 {res.get('total_divine', 0):.2f} D！"
+        snap = self.bag_get_snapshot()
+        self._app.push_bag_update(snap)
+        return {"ok": True, "message": self._app.bag.status_hint, "snapshot": snap}
+
     def bag_load_demo(self) -> dict[str, Any]:
         snap = self._app.bag.load_demo_bag(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        snap["calibrating"] = self._app.hollow_grid.is_calibrating
         self._app.push_bag_update(snap)
         return {"ok": True, "snapshot": snap}
 
     def bag_clear(self) -> dict[str, Any]:
         snap = self._app.bag.clear()
+        snap["calibrating"] = self._app.hollow_grid.is_calibrating
         self._app.push_bag_update(snap)
         return {"ok": True, "snapshot": snap}
 
     def bag_step_f2(self) -> dict[str, Any]:
         res = self._app.bag.step_list_next()
-        snap = self._app.bag.get_snapshot(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
+        snap = self.bag_get_snapshot()
         res["snapshot"] = snap
         if res.get("ok") and res.get("clipboard_text"):
             set_clipboard_text(str(res["clipboard_text"]))
@@ -887,6 +1023,12 @@ class PoE2LabOverlayApp:
         self.farming = FarmingLedger(self.cfg)
         self.stash = StashValuationEngine()
         self.bag = BagValuationManager(self.cfg)
+        self.hollow_grid = HollowGridOverlay(
+            on_rect_changed=self._on_hollow_rect_changed,
+            on_calibration_done=self._on_hollow_calibration_done,
+        )
+        self._bag_auto_hidden = False
+        self._bag_seen_poe2_fg = False
         self.auth = AuthClient(self.cfg)
         self.cloud = CloudSyncClient(self.cfg, self.auth, self.stash, self.farming)
         self.updater = DesktopUpdater(
@@ -971,9 +1113,62 @@ class PoE2LabOverlayApp:
     def _get_bag_hwnd(self) -> int:
         return self._get_named_hwnd("_bag_hwnd", BAG_WINDOW_TITLE)
 
+    def _on_hollow_rect_changed(self, new_rect: list[int]) -> None:
+        ml, mt, _, _ = get_window_monitor_rect(self.last_game_hwnd)
+        rel = [new_rect[0] - ml, new_rect[1] - mt, new_rect[2], new_rect[3]]
+        self.bag.set_rect(rel)
+        self._position_bag_bar_above_grid(new_rect)
+        self.push_bag_update()
+
+    def _on_hollow_calibration_done(self) -> None:
+        self.bag.status_hint = "框位校准已保存并恢复硬件点击穿透！"
+        self.push_bag_update()
+
+    def _position_bag_bar_above_grid(self, abs_grid_rect: list[int]) -> None:
+        bhwnd = self._get_bag_hwnd()
+        if not bhwnd:
+            return
+        ml, mt, mw, mh = get_monitor_full_rect(abs_grid_rect[0] + abs_grid_rect[2] // 2, abs_grid_rect[1] + abs_grid_rect[3] // 2)
+        bar_w = max(648, min(mw - 16, abs_grid_rect[2] + 8))
+        bar_h = 122
+        bx = max(ml + 8, min(ml + mw - bar_w - 8, abs_grid_rect[0] + (abs_grid_rect[2] - bar_w) // 2))
+        by = abs_grid_rect[1] - bar_h - 6
+        if by < mt + 6:
+            by = min(mt + mh - bar_h - 6, abs_grid_rect[1] + abs_grid_rect[3] + 6)
+        position_floating_window(bhwnd, bx, by, bar_w, bar_h, opacity=0.95, clickthrough=False, activate=False)
+
+    def _sync_bag_positions_and_grid(self, snap: dict[str, Any] | None = None) -> None:
+        s = snap or self.bag.get_snapshot(d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
+        ml, mt, mw, mh = get_window_monitor_rect(self.last_game_hwnd)
+        rx, ry, rw, rh = self.bag.get_rect(mw, mh)
+        abs_rect = [ml + rx, mt + ry, rw, rh]
+        show_now = bool(self.bag_visible and not self._bag_auto_hidden)
+        self.hollow_grid.update_state(
+            visible=show_now,
+            rect=abs_rect,
+            cols=int(s.get("cols") or 12),
+            rows=int(s.get("rows") or 5),
+            cells=s.get("cells") or {},
+            active_key=str(s.get("active_list_key") or ""),
+            scan_mode_active=bool(s.get("scan_mode_active")),
+            is_demo=bool(s.get("is_demo")),
+            mode_label=str(s.get("mode_label") or "背包 12×5"),
+        )
+        if show_now:
+            self._position_bag_bar_above_grid(abs_rect)
+
+    def set_bag_calibrating(self, enabled: bool) -> None:
+        if enabled and not self.bag_visible:
+            self.set_bag_visible(True)
+        self._bag_auto_hidden = False
+        self.hollow_grid.update_state(calibrating=bool(enabled))
+        self.push_bag_update()
+
     def push_bag_update(self, snap: dict[str, Any] | None = None) -> None:
         s = snap or self.bag.get_snapshot(d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
+        s["calibrating"] = self.hollow_grid.is_calibrating
         self._push_js("onBagUpdated", s)
+        self._sync_bag_positions_and_grid(s)
         if self.bag_window and self._bag_ready.is_set():
             try:
                 data = json.dumps(s, ensure_ascii=False)
@@ -983,30 +1178,70 @@ class PoE2LabOverlayApp:
 
     def set_bag_visible(self, visible: bool) -> None:
         self.bag_visible = bool(visible)
+        self._bag_auto_hidden = False
+        if not self.bag_visible:
+            # 关闭浮层时自动停止扫包与校准，彻底杜绝后台悄悄一直扫包！
+            self.bag.scan_mode_active = False
+            self.hollow_grid.update_state(visible=False, calibrating=False, scan_mode_active=False)
+            if self.bag_window:
+                try:
+                    self.bag_window.hide()
+                except Exception:
+                    pass
+            return
+        if is_poe2_foreground():
+            self._bag_seen_poe2_fg = True
         if not self.bag_window:
+            self._sync_bag_positions_and_grid()
             return
         try:
-            if self.bag_visible:
-                self.bag_window.show()
-                for _ in range(6):
-                    if self._get_bag_hwnd():
-                        break
-                    time.sleep(0.04)
-                bhwnd = self._get_bag_hwnd()
-                if bhwnd:
-                    ml, mt, mw, mh = get_monitor_full_rect(self.last_game_hwnd)
-                    rx, ry, rw, rh = self.bag.get_rect(mw, mh)
-                    # 上方留出 ~118px 放总估值卡与 F2 条，底部留 34px 放单格详情条
-                    win_w = max(620, rw + 14)
-                    win_h = max(390, rh + 152)
-                    wx = max(ml + 8, min(ml + mw - win_w - 8, ml + rx - 7))
-                    wy = max(mt + 8, min(mt + mh - win_h - 8, mt + ry - 114))
-                    position_floating_window(bhwnd, wx, wy, win_w, win_h, opacity=0.92, clickthrough=False, activate=False)
-                self.push_bag_update()
-            else:
-                self.bag_window.hide()
+            self.bag_window.show()
+            for _ in range(6):
+                if self._get_bag_hwnd():
+                    break
+                time.sleep(0.04)
+            self.push_bag_update()
         except Exception:
             pass
+
+    def _foreground_bag_watcher_loop(self) -> None:
+        """监听游戏前后台切换：开启「切屏自动隐藏」时，切去浏览器/微信自动藏起镂空浮层，切回 PoE2 秒显。"""
+        while not self._stop_evt.is_set():
+            time.sleep(0.35)
+            try:
+                if not self.bag_visible:
+                    continue
+                if not bool(self.cfg.get("bag_auto_hide_outside_game", True)):
+                    if self._bag_auto_hidden:
+                        self._bag_auto_hidden = False
+                        if self.bag_window:
+                            self.bag_window.show()
+                        self._sync_bag_positions_and_grid()
+                    continue
+                # 校准模式或演示预览时不自动隐藏，方便在桌面调校
+                if self.hollow_grid.is_calibrating or self.bag.is_demo:
+                    continue
+                fg_hwnd, fg_title = get_foreground_window_info()
+                in_poe2 = is_poe2_window(fg_hwnd)
+                in_own = bool(fg_title and ("流放实验室" in fg_title or "poe2 lab" in fg_title.lower()))
+                if in_poe2:
+                    self.last_game_hwnd = fg_hwnd
+                    self._bag_seen_poe2_fg = True
+                    if self._bag_auto_hidden:
+                        self._bag_auto_hidden = False
+                        if self.bag_window:
+                            self.bag_window.show()
+                        self._sync_bag_positions_and_grid()
+                elif not in_own and self._bag_seen_poe2_fg and not self._bag_auto_hidden:
+                    self._bag_auto_hidden = True
+                    self.hollow_grid.update_state(visible=False)
+                    if self.bag_window:
+                        try:
+                            self.bag_window.hide()
+                        except Exception:
+                            pass
+            except Exception:
+                pass
 
     def _on_map_log_update(self, snap: dict[str, Any]) -> None:
         self._push_js("onMapSnapshot", snap)
@@ -1438,25 +1673,39 @@ class PoE2LabOverlayApp:
                     self._push_js("onPriceResult", err_payload)
                 return
 
-            # 自动无感捕获：若是引路石或先驱碑牌，自动挂钩「刷图词缀/单图成本」上下文；若开启 12×5 扫包记录，则自动在当前格子贴价签！
+            # 自动无感捕获：若是引路石或先驱碑牌，自动挂钩「刷图词缀/单图成本」上下文；
+            # 若开启镂空扫包模式且浮层正在显示，则静默在当前鼠标格子贴价签，绝不弹大查价窗打断扫包或抢焦点！
             try:
                 tw = appraise_tablet_or_waystone(captured, d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
                 if tw.get("ok"):
                     self.watcher.attach_map_context(tw)
                     self._on_map_log_update(self.watcher.get_snapshot())
-                    if self.bag.scan_mode_active:
-                        _, _, mw, mh = get_monitor_full_rect(self.last_game_hwnd)
-                        ing = self.bag.ingest_clipboard_at_cursor(
-                            captured, mx, my,
-                            d2e=self._get_current_d2e(), d2c=self._get_current_d2c(),
-                            screen_w=mw, screen_h=mh,
-                        )
-                        if ing.get("ok") and ing.get("snapshot"):
-                            self.push_bag_update(ing["snapshot"])
-                            if not self.bag_visible:
-                                self.set_bag_visible(True)
             except Exception:
                 pass
+
+            if self.bag.scan_mode_active and self.bag_visible:
+                try:
+                    ml, mt, mw, mh = get_window_monitor_rect(self.last_game_hwnd)
+                    ing = self.bag.ingest_clipboard_at_cursor(
+                        captured,
+                        mx - ml,
+                        my - mt,
+                        market_snap=self.trade.market_snap,
+                        d2e=self._get_current_d2e(),
+                        d2c=self._get_current_d2c(),
+                        screen_w=mw,
+                        screen_h=mh,
+                    )
+                    if ing.get("snapshot"):
+                        self.push_bag_update(ing["snapshot"])
+                    elif ing.get("error") and self.bag_window and self._bag_ready.is_set():
+                        msg_json = json.dumps({"message": str(ing["error"]), "tone": "warn"}, ensure_ascii=False)
+                        self.bag_window.evaluate_js(f"window.PoE2BagOverlay && window.PoE2BagOverlay.onNotice({msg_json});")
+                except Exception:
+                    pass
+                # 扫包模式下仅静默贴镂空价签，不弹大窗抢游戏焦点（若要单件深查价，关闭扫包或按 Ctrl+D）
+                if trigger_vk == -1:
+                    return
 
             if use_popup:
                 self._run_popup_price_flow(captured, mode, mx, my, fetch_live=True)
@@ -1512,6 +1761,10 @@ class PoE2LabOverlayApp:
         if self.hotkeys:
             self.hotkeys.stop()
         self.watcher.stop()
+        try:
+            self.hollow_grid.stop()
+        except Exception:
+            pass
         if self.tray:
             try:
                 self.tray.stop()
@@ -1579,6 +1832,8 @@ class PoE2LabOverlayApp:
         )
         self.hotkeys.set_enabled(bool(self.cfg.get("hotkeys_enabled", True)))
         self.hotkeys.start()
+        self.hollow_grid.start()
+        threading.Thread(target=self._foreground_bag_watcher_loop, name="PoE2BagFgWatch", daemon=True).start()
         self._start_tray()
         # 等待前端 DOM 就绪后再推送实时热键注册状态、UIPI 权限状态、行情同步、账号与更新检查
         self._ui_ready.wait(timeout=8.0)
@@ -1679,16 +1934,16 @@ class PoE2LabOverlayApp:
             )
             self.drop_window.events.loaded += self._on_drop_loaded
 
-        # 预热 12×5 背包引路石/碑牌批量估价覆盖层 (Alt+B / F2 上架引导)
+        # 预热游戏内镂空网格的紧凑交互控制顶条 (Alt+B / F2 上架引导；实际网格由 Win32 HollowGridOverlay 真镂空渲染)
         ui_bag = ui_root / "bag_overlay.html"
         if ui_bag.is_file():
             self.bag_window = webview.create_window(
                 title=BAG_WINDOW_TITLE,
                 url=str(ui_bag),
                 js_api=api,
-                width=650,
-                height=420,
-                min_size=(580, 360),
+                width=656,
+                height=122,
+                min_size=(580, 110),
                 frameless=True,
                 easy_drag=False,
                 on_top=True,

@@ -2760,20 +2760,28 @@
       </div>`).join("");
   }
 
-  async function openBagOverlay() {
+  async function openBagOverlay(mode) {
+    if (mode) await apiCall("bag_set_mode", mode);
     await apiCall("bag_set_visible", true);
-    toast("已呼出 12×5 背包估价浮层（拖动顶部对齐游戏背包，悬停按 Ctrl+C 贴价，到商人按 F2 逐件上架）");
+    const lbl = mode === "stash12" ? "12×12 仓库" : (mode === "stash24" ? "24×24 大仓" : "12×5 背包");
+    toast(`已呼出游戏内真镂空穿透 ${lbl} 浮层：点「校准框位」贴合游戏格子，再开「扫包」悬停按 Ctrl+C 静默贴价！`);
+  }
+
+  async function calibrateBagGrid() {
+    await apiCall("bag_set_visible", true);
+    await apiCall("bag_set_calibrating", true);
+    toast("已进入框位校准：拖动琥珀网格对齐游戏背包/仓库，拖右下角缩放，双击网格锁定穿透！");
   }
 
   async function syncBagOfficial() {
-    toast("正在通过官方背包 API 同步 12×5 碑牌/引路石…");
+    toast("正在校验并同步官方 PoE2 角色背包（自动拦截流放之路 1 代角色）…");
     const res = await apiCall("bag_sync_official");
     if (res?.snapshot) renderBagMainSummary(res.snapshot);
     if (res?.ok) {
       await apiCall("bag_set_visible", true);
-      toast(res.empty_notice || `同步完成：角色「${res.character}」共估价 ${res.priced_count || 0} 件！`);
+      toast(res.empty_notice || `同步完成：PoE2 角色「${res.character}」共估价 ${res.priced_count || 0} 件！`);
     } else {
-      toast(res?.error || "官方背包同步失败");
+      toast(res?.error || "官方 PoE2 背包同步失败");
     }
   }
 
@@ -2954,6 +2962,7 @@
       }
     },
     openBagOverlay,
+    calibrateBagGrid,
     syncBagOfficial,
     loadBagDemo,
     stepBagF2,

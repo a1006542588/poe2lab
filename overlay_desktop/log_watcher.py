@@ -20,6 +20,8 @@ ENTERED_CN_RE = re.compile(
 )
 GEN_AREA_RE = re.compile(r'Generating\s+level\s+(\d+)\s+area\s+"([^"]+)"', re.I)
 DEATH_RE = re.compile(r"(has been slain|已被击杀|被击杀了|被殺死了|阵亡了|你死亡了)", re.IGNORECASE)
+CHAR_SELF_EN_RE = re.compile(r":\s*([^\s:：<>]{2,32})\s+(?:has been slain|is now level\s+\d+)", re.I)
+CHAR_SELF_CN_RE = re.compile(r"[:：]\s*([^\s:：<>]{2,32})\s*(?:已被击杀|被击杀了|被殺死了|现在达到了\s*\d+\s*级|已达到\s*\d+\s*级)")
 WHISPER_RE = re.compile(
     r"@(From|来自|來自)\s+(?:<[^>]+>\s*)?([^:：]+)[:：]\s*(.+)$",
     re.IGNORECASE,
@@ -650,6 +652,7 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
     cur_map: dict[str, Any] | None = None
     hideout_sec = 0.0
     total_deaths = 0
+    detected_char = ""
     matched_log_lines = 0
     pending_area_lvl = 0
     pending_area_ts = 0.0
@@ -757,6 +760,13 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
                 cur_map["whispers"] += 1
             continue
 
+        # 提取当前正在游玩的 PoE2 角色名（升级/死亡等系统日志会自动带角色名）
+        cm = CHAR_SELF_EN_RE.search(msg) or CHAR_SELF_CN_RE.search(msg)
+        if cm:
+            cand_char = cm.group(1).strip()
+            if cand_char and not cand_char.lower().startswith(("you", "你", "the")):
+                detected_char = cand_char
+
         # 阵亡
         if DEATH_RE.search(msg):
             total_deaths += 1
@@ -805,6 +815,7 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
         "hideout_sec": int(hideout_sec),
         "hideout_pct": hide_pct,
         "total_deaths": total_deaths,
+        "detected_character": detected_char,
         "trade_whisper_count": sum(1 for w in whispers if w["is_trade"]),
         "recent_runs": list(reversed(runs[-40:])),
         "recent_whispers": list(reversed(whispers[-20:])),

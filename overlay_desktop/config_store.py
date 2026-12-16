@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.0.1"
-HOTFIX_VERSION = "2.0.1.0"
+APP_VERSION = "2.0.2"
+HOTFIX_VERSION = "2.0.2.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -68,6 +68,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "bag_list_next": "F2",
     },
     "bag_grid_rect": [],
+    "stash_grid_rect": [],
+    "bag_grid_mode": "bag",  # bag (12x5) | stash12 (12x12) | stash24 (24x24)
+    "bag_character_name": "",
+    "bag_auto_hide_outside_game": True,
     "always_on_top": True,
     "opacity": 0.96,
     "popup_mode": True,

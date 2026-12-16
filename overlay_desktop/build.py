@@ -38,6 +38,7 @@ HOTFIX_PY_FILES = [
     "patch_manager.py",
     "trade_client.py",
     "tablet_engine.py",
+    "hollow_grid.py",
     "price_engine.py",
     "vision_ocr.py",
     "stash_ledger.py",
@@ -63,10 +64,10 @@ HOTFIX_UI_FILES = [
 ]
 
 RELEASE_CHANGELOG = [
-    "【v2.0.1 重磅新增】12×5 背包引路石/碑牌批量估价透明覆盖层 (Alt+B) + 出货金框高亮 + 1.0 全8大碑牌洗词缀/做装指南 + 到商人按 F2 合规逐件上架助手！",
-    "【v2.0.1 刷图日志全中文化】Client.txt 英文/引擎地图代码自动转官方中文地图名，自动捕获并绑定待刷引路石词缀、高危词缀警告与实时单图成本（0 手写！）",
-    "【v2.0.1 管理员提权彻底加固】引入 --wait-pid 进程无冲突交接 + 临时让出置顶避免 UAC 被遮挡 + 原子 UI 落盘，彻底消除点「以管理员重启」偶发报错与热键占用！",
-    "【v2.0.0.1】修复国服查价 HTTP 400、Client.txt 进程/注册表全能识别、AI 框选识装热键改为 Alt+X（避开微信截图冲突）！",
+    "【v2.0.2 游戏内真镂空穿透浮层】全新 Win32 逐像素透明 + 硬件鼠标点击穿透网格（支持 12×5 背包、12×12 普通仓与 24×24 大仓），格子中心 100% 透出真实游戏图标、点击直穿游戏，支持一键拖拽/缩放框位校准、切屏自动隐藏与 AI 截框估价！",
+    "【v2.0.2 彻底修复扫包连扫与误判】原生 Ctrl+C 监听严格限定仅在 PoE2 游戏前台生效、扫包模式下静默贴价绝不弹大窗抢焦点、关闭浮层自动停扫、严格头部校验杜绝非引路石误标「I / 留」！",
+    "【v2.0.2 彻底修复误读 1 代旧角色】严格校验官方角色 realm=poe2 并自动拦截腾讯国服返回的流放之路 1 代角色（如 S31 赛季），杜绝读错角色！",
+    "【v2.0.1】1.0 全 8 大先驱碑牌做装攻略、到商人按 F2 合规逐件上架、Client.txt 全中文化刷图统计与管理员提权加固。",
 ]
 
 
@@ -209,6 +210,8 @@ def main() -> int:
         "--hidden-import", "vision_ocr",
         "--hidden-import", "stash_ledger",
         "--hidden-import", "cloud_sync",
+        "--hidden-import", "tablet_engine",
+        "--hidden-import", "hollow_grid",
         str(ROOT / "overlay_app.py"),
     ]
     print(f"Running PyInstaller --onedir (v{APP_VERSION})...")

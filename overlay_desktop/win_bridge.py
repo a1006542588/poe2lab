@@ -729,6 +729,21 @@ def get_window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
     return None
 
 
+def get_window_monitor_rect(hwnd: int = 0) -> tuple[int, int, int, int]:
+    """获取指定窗口所在显示器的完整屏幕矩形 (left, top, width, height)。"""
+    try:
+        if hwnd and user32.IsWindow(hwnd):
+            rect = get_window_rect(hwnd)
+            if rect and rect[2] > 0 and rect[3] > 0:
+                cx = rect[0] + rect[2] // 2
+                cy = rect[1] + rect[3] // 2
+                return get_monitor_full_rect(cx, cy)
+    except Exception:
+        pass
+    mx, my = get_cursor_pos()
+    return get_monitor_full_rect(mx, my)
+
+
 def get_monitor_full_rect(x: int = 0, y: int = 0) -> tuple[int, int, int, int]:
     """获取所在显示器的完整屏幕区域 (left, top, width, height)，供全屏框选截图与地面掉落浮层使用。"""
     try:
@@ -848,7 +863,7 @@ def get_clipboard_text() -> str:
 
 def _is_own_overlay_title(title: str) -> bool:
     low = (title or "").lower()
-    return "流放实验室" in low or "poe2 lab" in low
+    return "流放实验室" in low or "poe2 lab" in low or "poe2lab" in low
 
 
 def suppress_clipboard_watcher(seconds: float = 1.2) -> None:
@@ -1108,19 +1123,36 @@ def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]
 
 def looks_like_poe2_item(text: str) -> bool:
     t = (text or "").strip()
-    if len(t) < 12:
+    if len(t) < 16 or len(t) > 12000:
         return False
-    signals = (
+    strong_headers = (
         "Item Class:",
         "Rarity:",
-        "--------",
         "物品类别:",
         "物品类别：",
+        "物品分类:",
+        "物品分类：",
         "稀 有 度:",
         "稀有度:",
         "稀有度：",
     )
-    return any(s in t for s in signals)
+    if any(s in t for s in strong_headers):
+        return True
+    # 兜底：若缺失首行（极少数截断复制），仅当同时具备分割线和官方核心字段时才放行，绝不误认聊天/Markdown 文本
+    if "--------" in t:
+        field_signals = (
+            "Item Level:",
+            "物品等级:",
+            "物品等级：",
+            "Waystone Tier:",
+            "引路石阶数",
+            "Stack Size:",
+            "堆叠数量",
+            "Uses Remaining:",
+            "剩余次数",
+        )
+        return any(f in t for f in field_signals)
+    return False
 
 
 def send_single_chat_command(command: str, target_hwnd: int = 0) -> tuple[bool, str]:
@@ -1213,13 +1245,18 @@ class HotkeyManager:
         self._ready_evt.wait(timeout=2.5)
 
     def _clip_watch_loop(self) -> None:
-        """零锁轻量化原生 Ctrl+C / Ctrl+Alt+C 剪贴板监听（100% 绕过腾讯 ACE/TP 反作弊对模拟按键的拦截）。"""
+        """零锁轻量化原生 Ctrl+C / Ctrl+Alt+C 剪贴板监听（100% 绕过腾讯 ACE/TP 反作弊对模拟按键的拦截）。
+
+        严格防误触与防连扫：
+        1. 仅当《流放之路 2》游戏窗口位于前台时响应原生 Ctrl+C，绝不在浏览器/微信/桌面复制文本时误扫！
+        2. 同文本 3.0s 去重 + 忽略内部写入与 sentinel，杜绝剪贴板工具回写引发连扫循环！
+        """
         global _PRECAPTURED_ITEM_TEXT
         last_seq = int(user32.GetClipboardSequenceNumber() or 0)
         last_trig_txt = ""
         last_trig_ts = 0.0
         while self._running:
-            time.sleep(0.07)
+            time.sleep(0.08)
             try:
                 seq = int(user32.GetClipboardSequenceNumber() or 0)
                 if seq == last_seq:
@@ -1234,6 +1271,9 @@ class HotkeyManager:
                 fg_hwnd, fg_title = get_foreground_window_info()
                 if _is_own_overlay_title(fg_title):
                     continue
+                # 严格限定：仅当 PoE2 游戏在前台时监听原生 Ctrl+C，彻底杜绝桌面/聊天软件误触发与连扫！
+                if not is_poe2_window(fg_hwnd):
+                    continue
                 # 兼容官方 AI 助手等多插件短暂占用剪贴板：分 3 次退避读取（40ms / 85ms / 150ms）
                 txt = ""
                 for wait_s in (0.04, 0.045, 0.065):
@@ -1244,8 +1284,10 @@ class HotkeyManager:
                         break
                 if not txt:
                     continue
+                # 再次同步最新序列号，防止读取期间的重复事件重入
+                last_seq = int(user32.GetClipboardSequenceNumber() or last_seq)
                 now = time.monotonic()
-                if txt == last_trig_txt and (now - last_trig_ts) < 1.1:
+                if txt == last_trig_txt and (now - last_trig_ts) < 3.0:
                     continue
                 last_trig_txt = txt
                 last_trig_ts = now
@@ -1255,7 +1297,7 @@ class HotkeyManager:
                     "hk_id": HK_PRICE_CHECK,
                     "key": "native_ctrl_c",
                     "fg_title": fg_title[:60],
-                    "is_poe2_fg": is_poe2_window(fg_hwnd),
+                    "is_poe2_fg": True,
                     "at": time.strftime("%H:%M:%S"),
                 }
                 threading.Thread(

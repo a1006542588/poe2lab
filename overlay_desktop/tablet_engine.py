@@ -10,12 +10,27 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
 import urllib.parse
 import urllib.request
 from typing import Any
+
+# 流放之路 1 代专属升华职业（严格用于兜底拦截 PoE1 角色，绝不误读 1 代角色！）
+POE1_ONLY_CLASSES = {
+    "slayer", "gladiator", "champion", "saboteur", "assassin", "trickster",
+    "hierophant", "inquisitor", "guardian", "warden", "elementalist", "occultist",
+    "necromancer", "berserker", "juggernaut", "chieftain", "ascendant", "raider",
+    "scions", "scion", "templar", "marauder", "duelist",
+}
+
+GRID_MODES: dict[str, tuple[int, int, str]] = {
+    "bag": (12, 5, "背包 12×5"),
+    "stash12": (12, 12, "仓库 12×12"),
+    "stash24": (24, 24, "大仓 24×24"),
+}
 
 # PoE2 1.0 官方 8 大先驱碑牌（石板）基础行情与权重配置（单位：崇高石 E，按 1D=180E 基准动态缩放）
 TABLET_TYPES: dict[str, dict[str, Any]] = {
@@ -146,12 +161,16 @@ WAYSTONE_HAZARDS: list[tuple[str, str]] = [
 _NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
 
 
-def detect_tablet_type(text_blob: str) -> str | None:
-    low = (text_blob or "").lower()
+def detect_tablet_type(header_blob: str, item_class: str = "") -> str | None:
+    """仅基于物品类别与头部名称识别 8 大先驱碑牌（石板），绝不因普通装备词缀误触发。"""
+    low = (header_blob or "").lower()
+    cls_low = (item_class or "").lower()
     for tkey, cfg in TABLET_TYPES.items():
         if any(k in low for k in cfg["keywords"]):
             return tkey
-    if "石板" in low or "碑牌" in low or "precursor tablet" in low or "tablet" in low:
+    if any(k in cls_low for k in ("碑牌", "石板", "tablet", "precursor")):
+        return "irradiated"
+    if any(k in low for k in ("先驱石板", "precursor tablet", "碑牌")):
         return "irradiated"
     return None
 
@@ -167,6 +186,38 @@ def detect_waystone_tier(text_blob: str) -> int:
     if m3:
         return int(m3.group(1))
     return 0
+
+
+def _is_waystone_item(item_class: str, header_blob: str, full_blob: str, ws_tier: int) -> bool:
+    """严格判断物品本身是否为引路石（绝不因其他装备词缀里提到「引路石掉率」误判为 1 阶引路石！）。"""
+    cls_low = (item_class or "").lower()
+    hdr_low = (header_blob or "").lower()
+    if any(k in cls_low for k in ("引路石", "换界石", "換界石", "waystone")):
+        return True
+    if any(k in hdr_low for k in ("引路石", "换界石", "換界石", "waystone")):
+        return True
+    if ws_tier > 0 and re.search(r"^(?:引路石阶数|換界石階級|换界石阶级|Waystone\s+Tier)\s*[:：]", full_blob or "", re.I | re.M):
+        return True
+    return False
+
+
+def is_poe2_character(ch: dict[str, Any]) -> bool:
+    """严格判定角色是否属于《流放之路 2》（拦截腾讯国服/官网返回的 PoE1 `realm: pc` 旧角色）。"""
+    if not isinstance(ch, dict):
+        return False
+    realm = str(ch.get("realm") or "").strip().lower()
+    if realm:
+        if realm == "poe2":
+            return True
+        if realm in ("pc", "xbox", "sony", "poe1"):
+            return False
+    cls = str(ch.get("class") or "").strip().lower()
+    if cls in POE1_ONLY_CLASSES:
+        return False
+    league = str(ch.get("league") or "").strip()
+    if re.match(r"^S\d{2}赛季", league, re.I):
+        return False
+    return True
 
 
 def _roman_tier(t: int) -> str:
@@ -210,10 +261,12 @@ def appraise_tablet_or_waystone(
     d2c: float = 60.0,
 ) -> dict[str, Any]:
     """精准解析与估价单件 PoE2 1.0 碑牌（石板）或引路石，返回透明网格价签 + 核心词缀 + 做装建议。"""
+    item_class = ""
     if item_obj and not raw_text:
         # 兼容官方 get-items 返回的 JSON 结构
         name = str(item_obj.get("name") or "").strip()
         tline = str(item_obj.get("typeLine") or item_obj.get("baseType") or "").strip()
+        item_class = str(item_obj.get("category") or item_obj.get("itemClass") or "").strip()
         props = []
         for pr in (item_obj.get("properties") or []):
             pn = str(pr.get("name") or "")
@@ -238,9 +291,15 @@ def appraise_tablet_or_waystone(
         ilvl = 0
         corrupted = ("已腐化" in blob) or ("Corrupted" in blob)
         all_mods = []
+        in_header_section = True
         for ln in lines:
+            if ln.startswith("--------"):
+                in_header_section = False
+                continue
             low = ln.lower()
-            if low.startswith(("稀 有 度:", "稀有度:", "rarity:")):
+            if low.startswith(("物品类别:", "物品类别：", "物品分类:", "物品分类：", "item class:")):
+                item_class = re.split(r"[:：]", ln, 1)[1].strip()
+            elif low.startswith(("稀 有 度:", "稀有度:", "稀有度：", "rarity:")):
                 rv = re.split(r"[:：]", ln, 1)[1].strip().lower()
                 if "魔" in rv or "magic" in rv:
                     rarity_zh = "魔法"
@@ -248,22 +307,25 @@ def appraise_tablet_or_waystone(
                     rarity_zh = "普通"
                 elif "传" in rv or "unique" in rv:
                     rarity_zh = "传奇"
+                elif "通" in rv or "currency" in rv:
+                    rarity_zh = "通货"
                 else:
                     rarity_zh = "稀有"
-            elif low.startswith(("物品等级:", "item level:")):
+            elif low.startswith(("物品等级:", "物品等级：", "item level:")):
                 ilvl = int(_extract_first_num(ln, 0))
-            elif not ln.startswith(("-", "{", "物品类别", "Item Class", "需求", "Requirements")):
+            elif in_header_section and not ln.startswith(("{", "需求", "Requirements")):
                 if not name:
                     name = ln
-                elif not tline and len(ln) <= 36 and not re.search(r"[:：\d%+]", ln):
+                elif not tline and len(ln) <= 44 and not re.search(r"[:：\d%+]", ln):
                     tline = ln
-                else:
-                    all_mods.append(ln)
+            elif not ln.startswith(("{", "需求", "Requirements")):
+                all_mods.append(ln)
         if not tline:
             tline = name
 
     scale = max(0.5, float(d2e or 180.0) / 180.0)
-    t_key = detect_tablet_type(f"{name}\n{tline}\n{blob}")
+    header_blob = f"{name}\n{tline}"
+    t_key = detect_tablet_type(header_blob, item_class=item_class)
     ws_tier = detect_waystone_tier(blob)
 
     # ==================== 分支 A：先驱碑牌（石板） ====================
@@ -370,7 +432,7 @@ def appraise_tablet_or_waystone(
         }
 
     # ==================== 分支 B：引路石（Waystone T1–T16） ====================
-    if ws_tier > 0 or "引路石" in blob or "waystone" in blob.lower():
+    if _is_waystone_item(item_class, header_blob, blob, ws_tier):
         tier = ws_tier or 15
         drop_pct = 0.0
         iir_pct = 0.0
@@ -491,6 +553,130 @@ def appraise_tablet_or_waystone(
     return {"ok": False, "kind": "other", "error": "该物品不是碑牌（石板）或引路石"}
 
 
+def appraise_bag_or_stash_item(
+    raw_text: str = "",
+    *,
+    item_obj: dict[str, Any] | None = None,
+    market_snap: dict[str, Any] | None = None,
+    d2e: float = 180.0,
+    d2c: float = 60.0,
+) -> dict[str, Any]:
+    """统一估价背包/仓库单格物品：优先碑牌与引路石，其次匹配 1.0 实时 530+ 通货/预兆/符文/灵魂核心/碎片/暗金市价（含堆叠数量）。"""
+    tw = appraise_tablet_or_waystone(raw_text, item_obj=item_obj, d2e=d2e, d2c=d2c)
+    if tw.get("ok"):
+        return tw
+
+    # 提取头部名称 + 堆叠数量，查 1.0 实时行情库（让 12×12 / 24×24 仓库页与背包通用估价直接可用！）
+    blob = (raw_text or "").replace("\r\n", "\n").strip()
+    if not blob and not item_obj:
+        return tw
+
+    name = ""
+    base = ""
+    stack_size = 1
+    if item_obj and not blob:
+        name = str(item_obj.get("name") or "").strip()
+        base = str(item_obj.get("typeLine") or item_obj.get("baseType") or "").strip()
+        stack_size = max(1, int(item_obj.get("stackSize") or 1))
+    else:
+        header_lines: list[str] = []
+        for ln in blob.splitlines():
+            s = ln.strip()
+            if not s:
+                continue
+            if s.startswith("--------"):
+                break
+            low = s.lower()
+            if low.startswith(("物品类别", "物品分类", "item class", "稀 有 度", "稀有度", "rarity")):
+                continue
+            header_lines.append(s)
+        if header_lines:
+            name = header_lines[0]
+            base = header_lines[1] if len(header_lines) >= 2 else name
+        m_st = re.search(r"(?:堆叠数量|堆疊數量|Stack\s+Size)\s*[:：]?\s*(\d+)", blob, re.I)
+        if m_st:
+            stack_size = max(1, int(m_st.group(1)))
+
+    cands = [x.strip() for x in (name, base) if x and len(x.strip()) >= 2]
+    if not cands:
+        return {"ok": False, "kind": "other", "error": "无法识别该物品名称"}
+
+    # 内置高频通货兜底表（即使行情未加载完也秒出准确价）
+    d2e_safe = max(20.0, float(d2e or 180.0))
+    d2c_safe = max(10.0, float(d2c or 60.0))
+    e_per_c = d2e_safe / d2c_safe
+    builtin_ex = {
+        "神圣石": d2e_safe, "divine orb": d2e_safe,
+        "崇高石": 1.0, "exalted orb": 1.0,
+        "混沌石": round(e_per_c, 2), "chaos orb": round(e_per_c, 2),
+        "卡兰德的魔镜": d2e_safe * 420.0, "mirror of kalandra": d2e_safe * 420.0,
+        "机会石": round(e_per_c * 1.5, 2), "orb of chance": round(e_per_c * 1.5, 2),
+        "无効石": round(e_per_c * 3.0, 2), "无效石": round(e_per_c * 3.0, 2), "orb of annulment": round(e_per_c * 3.0, 2),
+        "完美工匠石": d2e_safe * 1.2, "perfect jeweller's orb": d2e_safe * 1.2,
+        "高阶工匠石": round(e_per_c * 4.0, 2), "greater jeweller's orb": round(e_per_c * 4.0, 2),
+    }
+
+    unit_ex = 0.0
+    matched_title = name or base
+    for cand in cands:
+        clow = cand.lower()
+        if clow in builtin_ex:
+            unit_ex = builtin_ex[clow]
+            matched_title = cand
+            break
+
+    if unit_ex <= 0 and isinstance(market_snap, dict):
+        mkt_items = market_snap.get("items") or []
+        cand_lows = {c.lower() for c in cands}
+        for it in mkt_items:
+            if not isinstance(it, dict):
+                continue
+            cn_n = str(it.get("name_cn") or "").strip().lower()
+            en_n = str(it.get("name_en") or it.get("name") or "").strip().lower()
+            if (cn_n and cn_n in cand_lows) or (en_n and en_n in cand_lows):
+                ex_v = float(it.get("exalted") or 0.0)
+                if ex_v <= 0 and float(it.get("divine") or 0.0) > 0:
+                    ex_v = float(it.get("divine")) * d2e_safe
+                if ex_v > 0:
+                    unit_ex = ex_v
+                    matched_title = str(it.get("name_cn") or it.get("name") or name)
+                    break
+
+    if unit_ex <= 0:
+        return {"ok": False, "kind": "other", "error": f"「{matched_title}」非碑牌/引路石且未命中通货/暗金定价表（如需查稀有装备请按 Ctrl+D）"}
+
+    total_ex = round(unit_ex * stack_size, 1)
+    price_label, price_div = _fmt_price_label(total_ex, d2e_safe, d2c_safe)
+    action_tag = "爆" if price_div >= 0.45 else ("卖" if total_ex >= 2.0 else "留")
+    short_b = matched_title[:2] if len(matched_title) <= 4 else matched_title[:2]
+    if stack_size > 1:
+        short_b = f"×{stack_size}"
+    return {
+        "ok": True,
+        "kind": "currency",
+        "title_cn": f"{matched_title} ×{stack_size}" if stack_size > 1 else matched_title,
+        "base_cn": matched_title,
+        "short_badge": short_b,
+        "tier": 0,
+        "stack_size": stack_size,
+        "rarity": "通货/暗金",
+        "corrupted": False,
+        "price_ex": total_ex,
+        "price_div": price_div,
+        "price_label": price_label,
+        "buyout_value": str(round(price_div, 2) if price_div >= 0.95 else int(round(total_ex))),
+        "buyout_currency": "divine" if price_div >= 0.95 else ("chaos" if price_label.endswith("C") else "exalted"),
+        "buyout_num": re.sub(r"[^0-9.]", "", price_label) or "1",
+        "action_tag": action_tag,
+        "is_jackpot": price_div >= 0.45,
+        "highlight_tags": [f"单价 {unit_ex:.1f}E", f"数量 ×{stack_size}"] if stack_size > 1 else [f"1.0 市价 {price_label}"],
+        "hazards": [],
+        "mods": [],
+        "craft_advice": f"实时 1.0 市价估算：总计约 {price_label}（{total_ex:.1f}E），可直接按 F2 复制数字上架或纳入总估值。",
+        "per_map_cost_ex": 0.0,
+    }
+
+
 def get_tablet_crafting_guide() -> dict[str, Any]:
     """返回 PoE2 1.0 完整碑牌（先驱石板）做装流程与 8 大石板溢价词缀速查表。"""
     return {
@@ -539,7 +725,6 @@ def _default_inventory_rect(screen_w: int = 1920, screen_h: int = 1080) -> list[
     """按 PoE2 标准 16:9 界面比例估算右下角 12×5 背包格子默认屏幕矩形 [x, y, w, h]（可在 UI 一键精准校准）。"""
     sw = max(1024, int(screen_w or 1920))
     sh = max(720, int(screen_h or 1080))
-    # PoE2 1080p 标准 12×5 背包区域约为 x=1272, y=588, w=632, h=264（随高度等比缩放）
     scale = sh / 1080.0
     w = int(round(632 * scale))
     h = int(round(264 * scale))
@@ -548,36 +733,91 @@ def _default_inventory_rect(screen_w: int = 1920, screen_h: int = 1080) -> list[
     return [x, y, w, h]
 
 
+def _default_stash_rect(screen_w: int = 1920, screen_h: int = 1080) -> list[int]:
+    """按 PoE2 标准 16:9 界面比例估算左侧 12×12 / 24×24 仓库页默认屏幕矩形 [x, y, w, h]（可在 UI 一键精准校准）。"""
+    sw = max(1024, int(screen_w or 1920))
+    sh = max(720, int(screen_h or 1080))
+    scale = sh / 1080.0
+    side = int(round(632 * scale))
+    x = int(round(18 * scale))
+    y = int(round(162 * scale))
+    return [x, y, side, side]
+
+
 class BagValuationManager:
-    """12×5 背包批量估价状态机 + 官方背包 API 拉取 + F2 合规逐件上架队列。"""
+    """游戏内镂空透明 12×5 背包 & 12×12 / 24×24 仓库页批量估价状态机 + PoE2 角色校验 + F2 合规逐件上架队列。"""
 
     COLS = 12
     ROWS = 5
 
     def __init__(self, cfg: Any):
         self.cfg = cfg
+        self.mode: str = str(cfg.get("bag_grid_mode") or "bag")
+        if self.mode not in GRID_MODES:
+            self.mode = "bag"
         self.cells: dict[str, dict[str, Any]] = {}  # "col,row" -> cell_data
         self.scan_mode_active: bool = False
+        self.is_demo: bool = False
         self.list_queue: list[str] = []  # ordered cell keys
         self.list_cursor: int = -1
         self.last_source: str = ""
         self.last_updated: str = ""
+        self.status_hint: str = ""
+        self.available_characters: list[dict[str, Any]] = []
+        self._last_scan_sig: tuple[int, int, str] | None = None
+        self._last_scan_ts: float = 0.0
 
-    def get_rect(self, screen_w: int = 1920, screen_h: int = 1080) -> list[int]:
-        saved = self.cfg.get("bag_grid_rect")
-        if isinstance(saved, list) and len(saved) == 4 and all(isinstance(v, (int, float)) for v in saved) and saved[2] >= 240 and saved[3] >= 100:
+    @property
+    def cols(self) -> int:
+        return GRID_MODES.get(self.mode, GRID_MODES["bag"])[0]
+
+    @property
+    def rows(self) -> int:
+        return GRID_MODES.get(self.mode, GRID_MODES["bag"])[1]
+
+    @property
+    def mode_label(self) -> str:
+        return GRID_MODES.get(self.mode, GRID_MODES["bag"])[2]
+
+    @property
+    def total_slots(self) -> int:
+        return self.cols * self.rows
+
+    def set_mode(self, mode: str) -> str:
+        m = mode if mode in GRID_MODES else "bag"
+        if m != self.mode:
+            self.mode = m
+            self.cfg.update({"bag_grid_mode": m})
+            # 切换背包/仓库网格时清理越界格子并重建队列
+            valid_cells = {}
+            for k, v in self.cells.items():
+                if int(v.get("col", 0)) < self.cols and int(v.get("row", 0)) < self.rows:
+                    valid_cells[k] = v
+            self.cells = valid_cells
+            self._rebuild_queue()
+        return self.mode
+
+    def get_rect(self, screen_w: int = 1920, screen_h: int = 1080, mode: str | None = None) -> list[int]:
+        use_mode = mode or self.mode
+        cfg_key = "bag_grid_rect" if use_mode == "bag" else "stash_grid_rect"
+        saved = self.cfg.get(cfg_key)
+        if isinstance(saved, list) and len(saved) == 4 and all(isinstance(v, (int, float)) for v in saved) and saved[2] >= 200 and saved[3] >= 100:
             return [int(v) for v in saved]
-        return _default_inventory_rect(screen_w, screen_h)
+        return _default_inventory_rect(screen_w, screen_h) if use_mode == "bag" else _default_stash_rect(screen_w, screen_h)
 
-    def set_rect(self, rect: list[int]) -> list[int]:
-        clean = [int(rect[0]), int(rect[1]), max(240, int(rect[2])), max(100, int(rect[3]))]
-        self.cfg.update({"bag_grid_rect": clean})
+    def set_rect(self, rect: list[int], mode: str | None = None) -> list[int]:
+        use_mode = mode or self.mode
+        cfg_key = "bag_grid_rect" if use_mode == "bag" else "stash_grid_rect"
+        clean = [int(rect[0]), int(rect[1]), max(200, int(rect[2])), max(100, int(rect[3]))]
+        self.cfg.update({cfg_key: clean})
         return clean
 
     def clear(self) -> dict[str, Any]:
         self.cells.clear()
+        self.is_demo = False
         self.list_queue = []
         self.list_cursor = -1
+        self._last_scan_sig = None
         self.last_updated = time.strftime("%H:%M:%S")
         return self.get_snapshot()
 
@@ -594,8 +834,8 @@ class BagValuationManager:
             self.list_cursor = -1
 
     def put_cell(self, col: int, row: int, appraisal: dict[str, Any]) -> dict[str, Any]:
-        c = max(0, min(self.COLS - 1, int(col)))
-        r = max(0, min(self.ROWS - 1, int(row)))
+        c = max(0, min(self.cols - 1, int(col)))
+        r = max(0, min(self.rows - 1, int(row)))
         key = f"{c},{r}"
         entry = dict(appraisal)
         entry["col"] = c
@@ -612,34 +852,136 @@ class BagValuationManager:
         cursor_x: int,
         cursor_y: int,
         *,
+        market_snap: dict[str, Any] | None = None,
         d2e: float = 180.0,
         d2c: float = 60.0,
         screen_w: int = 1920,
         screen_h: int = 1080,
     ) -> dict[str, Any]:
-        """根据当前鼠标屏幕坐标自动映射到 12×5 对应格子并贴价签（兼容碑牌/引路石）。"""
-        res = appraise_tablet_or_waystone(raw_text, d2e=d2e, d2c=d2c)
+        """根据当前鼠标屏幕坐标精确映射到当前网格对应格子并贴价签（仅接受框内悬停，彻底杜绝框外连扫误填 0,0）。"""
+        res = appraise_bag_or_stash_item(raw_text, market_snap=market_snap, d2e=d2e, d2c=d2c)
         if not res.get("ok"):
             return res
+
         rx, ry, rw, rh = self.get_rect(screen_w, screen_h)
-        if rx <= cursor_x <= (rx + rw) and ry <= cursor_y <= (ry + rh):
-            col = int((cursor_x - rx) / max(1.0, rw / self.COLS))
-            row = int((cursor_y - ry) / max(1.0, rh / self.ROWS))
-        else:
-            # 鼠标不在校准框内时，顺次放入下一个空格
-            col, row = 0, 0
-            for rr in range(self.ROWS):
-                found_empty = False
-                for cc in range(self.COLS):
-                    if f"{cc},{rr}" not in self.cells:
-                        col, row = cc, rr
-                        found_empty = True
-                        break
-                if found_empty:
-                    break
+        pad = 14
+        if not ((rx - pad) <= cursor_x <= (rx + rw + pad) and (ry - pad) <= cursor_y <= (ry + rh + pad)):
+            self.status_hint = f"检测到「{res.get('title_cn')} · {res.get('price_label')}」，但鼠标未在校准框内 — 请点「校准框位」对齐{self.mode_label}后再悬停按 Ctrl+C！"
+            return {
+                "ok": False,
+                "outside_grid": True,
+                "appraisal": res,
+                "error": self.status_hint,
+                "snapshot": self.get_snapshot(d2e=d2e, d2c=d2c),
+            }
+
+        col = max(0, min(self.cols - 1, int((cursor_x - rx) / max(1.0, rw / self.cols))))
+        row = max(0, min(self.rows - 1, int((cursor_y - ry) / max(1.0, rh / self.rows))))
+
+        # 严格去重：同一格子同一件物品在 4 秒内不重复写入
+        item_hash = hashlib.sha1((raw_text or "").encode("utf-8", "ignore")).hexdigest()[:16]
+        sig = (col, row, item_hash)
+        now = time.monotonic()
+        if self._last_scan_sig == sig and (now - self._last_scan_ts) < 4.0:
+            return {"ok": True, "duplicate": True, "cell": self.cells.get(f"{col},{row}"), "snapshot": self.get_snapshot(d2e=d2e, d2c=d2c)}
+
+        if self.is_demo:
+            self.cells.clear()
+            self.is_demo = False
+        self._last_scan_sig = sig
+        self._last_scan_ts = now
         entry = self.put_cell(col, row, res)
-        self.last_source = "游戏内扫包贴标"
+        self.last_source = f"游戏内扫{self.mode_label}"
+        self.status_hint = f"已贴价 第{row + 1}行第{col + 1}列 · {entry.get('title_cn')} → {entry.get('price_label')}"
         return {"ok": True, "cell": entry, "snapshot": self.get_snapshot(d2e=d2e, d2c=d2c)}
+
+    def list_poe2_characters(
+        self,
+        *,
+        realm: str,
+        cookie: str,
+        account_name: str = "",
+        detected_char: str = "",
+    ) -> dict[str, Any]:
+        """查询官方账号下的 PoE2 角色列表，并严格过滤拦截流放之路 1 代角色（realm != 'poe2'）。"""
+        ck = (cookie or "").strip()
+        if not ck:
+            return {"ok": False, "error": "请先在「双服·热键」设置中填写本机 POESESSID。"}
+        host = "https://poe.game.qq.com" if realm == "cn" else "https://www.pathofexile.com"
+        hdrs = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PoE2Lab/2.0",
+            "Cookie": f"POESESSID={ck}",
+            "Accept": "application/json",
+        }
+        acct = (account_name or "").strip()
+        try:
+            if not acct:
+                req_p = urllib.request.Request(f"{host}/api/profile", headers=hdrs)
+                with urllib.request.urlopen(req_p, timeout=10) as r:
+                    prof = json.loads(r.read().decode("utf-8", "replace"))
+                    acct = str(prof.get("name") or "").strip()
+            url_c = f"{host}/character-window/get-characters?realm=poe2"
+            if acct:
+                url_c += f"&accountName={urllib.parse.quote(acct)}"
+            req_c = urllib.request.Request(url_c, headers=hdrs)
+            with urllib.request.urlopen(req_c, timeout=10) as r:
+                raw_chars = json.loads(r.read().decode("utf-8", "replace"))
+            if not isinstance(raw_chars, list):
+                return {"ok": False, "error": "官网角色接口未返回列表数据（可能 POESESSID 已过期或账号隐私未开启）。"}
+
+            poe2_chars = [c for c in raw_chars if is_poe2_character(c)]
+            poe1_chars = [c for c in raw_chars if not is_poe2_character(c)]
+
+            if not poe2_chars and poe1_chars:
+                sample = poe1_chars[0]
+                poe1_sorted = sorted(poe1_chars, key=lambda c: -int(c.get("lastLoginTime") or 0))
+                sample = poe1_sorted[0]
+                s_name = str(sample.get("name") or "")
+                s_league = str(sample.get("league") or "1代区")
+                msg = (
+                    f"已自动拦截 1 代旧角色（官网仅返回了流放之路 1 角色如「{s_name} · {s_league}」）："
+                    f"{'腾讯国服官网暂未开放 PoE2 角色背包 API，' if realm == 'cn' else '当前账号未查到 PoE2 角色，'}"
+                    "请直接使用「扫包：开」（悬停格子按 Ctrl+C 秒贴价）或「校准框位 + 悬停贴价」，零 API 依赖且 100% 精准！"
+                )
+                self.available_characters = []
+                return {
+                    "ok": False,
+                    "poe1_only_blocked": True,
+                    "account": acct,
+                    "blocked_count": len(poe1_chars),
+                    "blocked_sample": f"{s_name} ({s_league})",
+                    "error": msg,
+                }
+
+            target_league = (self.cfg.get("cn_league") or "瓦尔克拉斯征服者") if realm == "cn" else (self.cfg.get("global_league") or "Conquerors of Wraeclast")
+            pref_char = str(self.cfg.get("bag_character_name") or "").strip()
+            det_char = (detected_char or "").strip()
+
+            def _rank(c: dict[str, Any]) -> tuple[int, int, int, int, int]:
+                nm = str(c.get("name") or "")
+                lg = str(c.get("league") or "")
+                return (
+                    0 if (pref_char and nm == pref_char) else 1,
+                    0 if (det_char and nm == det_char) else 1,
+                    0 if (target_league and target_league.lower() in lg.lower()) else 1,
+                    -int(c.get("lastLoginTime") or 0),
+                    -int(c.get("level") or 0),
+                )
+
+            poe2_chars.sort(key=_rank)
+            self.available_characters = [
+                {
+                    "name": str(c.get("name") or ""),
+                    "league": str(c.get("league") or ""),
+                    "class": str(c.get("class") or ""),
+                    "level": int(c.get("level") or 0),
+                    "realm": str(c.get("realm") or "poe2"),
+                }
+                for c in poe2_chars
+            ]
+            return {"ok": True, "account": acct, "characters": self.available_characters}
+        except Exception as exc:
+            return {"ok": False, "error": f"拉取 PoE2 角色列表失败：{str(exc)[:120]}"}
 
     def fetch_official_inventory(
         self,
@@ -648,38 +990,45 @@ class BagValuationManager:
         cookie: str,
         account_name: str = "",
         character_name: str = "",
+        detected_char: str = "",
+        market_snap: dict[str, Any] | None = None,
         d2e: float = 180.0,
         d2c: float = 60.0,
     ) -> dict[str, Any]:
-        """通过官方 character-window API（零内存读取、100% 合规）一次性拉取角色 12×5 背包全部碑牌/引路石并批量估价。"""
+        """通过官方 character-window API（零内存读取、100% 合规）一次性拉取 PoE2 角色 12×5 背包全部物品并批量估价（严格拦截 PoE1 旧角色）。"""
         ck = (cookie or "").strip()
         if not ck:
-            return {"ok": False, "error": "请先在「双服·热键」设置中填写本机 POESESSID，或使用「游戏内扫包模式」悬停 Ctrl+C 逐格贴价。"}
+            return {"ok": False, "error": "请先在「双服·热键」设置中填写本机 POESESSID，或直接点击「扫包：开」在游戏内悬停 Ctrl+C 贴价。"}
+
+        listed = self.list_poe2_characters(
+            realm=realm,
+            cookie=ck,
+            account_name=account_name,
+            detected_char=detected_char,
+        )
+        if not listed.get("ok"):
+            self.status_hint = str(listed.get("error") or "")
+            return {**listed, "snapshot": self.get_snapshot(d2e=d2e, d2c=d2c)}
+
+        acct = str(listed.get("account") or account_name or "").strip()
+        chars = listed.get("characters") or []
+        char = (character_name or "").strip()
+        if char:
+            if not any(c["name"] == char for c in chars):
+                char = chars[0]["name"] if chars else char
+        elif chars:
+            char = chars[0]["name"]
+
+        if not acct or not char:
+            return {"ok": False, "error": "未找到可用的 PoE2 角色，请直接使用「扫包：开」悬停按 Ctrl+C 零依赖贴价！"}
+
         host = "https://poe.game.qq.com" if realm == "cn" else "https://www.pathofexile.com"
         hdrs = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PoE2Lab/2.0",
             "Cookie": f"POESESSID={ck}",
             "Accept": "application/json",
         }
-        acct = (account_name or "").strip()
-        char = (character_name or "").strip()
         try:
-            if not acct:
-                req_p = urllib.request.Request(f"{host}/api/profile", headers=hdrs)
-                with urllib.request.urlopen(req_p, timeout=10) as r:
-                    prof = json.loads(r.read().decode("utf-8", "replace"))
-                    acct = str(prof.get("name") or "").strip()
-            if not char:
-                req_c = urllib.request.Request(f"{host}/character-window/get-characters?realm=poe2", headers=hdrs)
-                with urllib.request.urlopen(req_c, timeout=10) as r:
-                    chars = json.loads(r.read().decode("utf-8", "replace"))
-                if isinstance(chars, list) and chars:
-                    # 优先选当前赛季最高级角色
-                    chars.sort(key=lambda c: (-int(c.get("lastLoginTime") or 0), -int(c.get("level") or 0)))
-                    char = str(chars[0].get("name") or "").strip()
-            if not acct or not char:
-                return {"ok": False, "error": "未能自动获取到 PoE2 角色名，请在「双服·热键」页填好账号名或使用「游戏内扫包模式」。"}
-
             url_it = (
                 f"{host}/character-window/get-items?realm=poe2"
                 f"&accountName={urllib.parse.quote(acct)}&character={urllib.parse.quote(char)}"
@@ -692,55 +1041,64 @@ class BagValuationManager:
                 it for it in (data.get("items") or [])
                 if str(it.get("inventoryId") or "") == "MainInventory"
             ]
+            self.set_mode("bag")
             self.cells.clear()
+            self.is_demo = False
             priced_cnt = 0
             for it in raw_items:
                 gx = int(it.get("x") or 0)
                 gy = int(it.get("y") or 0)
-                app = appraise_tablet_or_waystone(item_obj=it, d2e=d2e, d2c=d2c)
+                app = appraise_bag_or_stash_item(item_obj=it, market_snap=market_snap, d2e=d2e, d2c=d2c)
                 if app.get("ok"):
                     self.put_cell(gx, gy, app)
                     priced_cnt += 1
-            self.last_source = f"官盘背包同步 ({char})"
+            self.cfg.update({"bag_character_name": char})
+            self.last_source = f"官盘 PoE2 同步 ({char})"
             self.last_updated = time.strftime("%H:%M:%S")
             if priced_cnt == 0:
+                self.status_hint = f"已读取 PoE2 角色「{char}」背包（共 {len(raw_items)} 件），暂无碑牌/引路石/通货可定价。"
                 return {
                     "ok": True,
-                    "empty_notice": f"已读取角色「{char}」背包（共 {len(raw_items)} 件物品），其中暂未检测到碑牌或引路石；若角色名不符请在设置修改，或直接在游戏内按 Ctrl+C 扫包。",
+                    "empty_notice": self.status_hint,
                     "character": char,
+                    "characters": chars,
                     "account": acct,
                     "snapshot": self.get_snapshot(d2e=d2e, d2c=d2c),
                 }
+            self.status_hint = f"已同步 PoE2 角色「{char}」背包，共定价 {priced_cnt} 件！"
             return {
                 "ok": True,
                 "character": char,
+                "characters": chars,
                 "account": acct,
                 "priced_count": priced_cnt,
                 "snapshot": self.get_snapshot(d2e=d2e, d2c=d2c),
             }
         except Exception as exc:
-            return {"ok": False, "error": f"拉取官方背包失败：{str(exc)[:120]}（可直接开启「游戏内扫包模式」零依赖使用）"}
+            return {"ok": False, "error": f"拉取官方背包失败：{str(exc)[:120]}（可直接开启「扫包：开」零依赖使用）"}
 
     def load_demo_bag(self, d2e: float = 180.0, d2c: float = 60.0) -> dict[str, Any]:
-        """载入 60 格 1.0 引路石 + 裂隙/仪式碑牌高颜值演示背包，直观体验 12×5 透明贴价与 F2 上架。"""
+        """载入当前网格模式（12×5 背包 或 12×12/24×24 仓库）1.0 引路石 + 碑牌 + 通货高颜值演示数据。"""
         self.cells.clear()
+        self.is_demo = True
         samples = [
-            "引路石（15 阶）\n稀 有 度: 稀有\n引路石掉落几率: +85%\n物品稀有度提高 145%\n怪物群规模提高 34%\n物品数量提高 16%",
-            "裂隙石板\n稀 有 度: 稀有\n为一张地图增加异界裂隙\n剩余次数：16\n物品数量提高 9%\n地图内稀有怪物数量提高 28%\n地图有 32% 的几率包含一个额外的裂隙",
-            "驱灵仪式石板\n稀 有 度: 稀有\n为一张地图增加驱灵祭坛\n剩余次数：14\n物品数量提高 8%\n地图中的预兆出现几率提高 45%\n重骰祭坛费用降低 25%",
-            "引路石（15 阶）\n稀 有 度: 稀有\n引路石掉落几率: +72%\n物品稀有度提高 82%\n怪物群规模提高 18%",
-            "引路石（15 阶）\n稀 有 度: 稀有\n引路石掉落几率: +55%\n物品稀有度提高 42%",
-            "霸主石板\n稀 有 度: 稀有\n强化一张地图中的地图首领\n剩余次数：15\n地图首领掉落的物品数量提高 24%\n物品数量提高 7%",
-            "引路石（15 阶）\n稀 有 度: 稀有\n引路石掉落几率: +65%\n物品稀有度提高 58%\n怪物群规模提高 20%",
-            "惊悸迷雾石板\n稀 有 度: 稀有\n为一张地图增加惊悸迷雾之镜\n剩余次数：12\n地图中的惊悸迷雾生成的破溃之镜碎片提高 32%",
-            "先祖秘藏石板\n稀 有 度: 稀有\n为一张地图增加卡古兰先祖秘藏\n剩余次数：13\n地图内怪物掉落的先祖秘藏神器数量提高 26%",
-            "引路石（15 阶）\n稀 有 度: 稀有\n引路石掉落几率: +40%\n物品稀有度提高 30%",
+            "物品类别: 引路石\n稀 有 度: 稀有\n引路石（15 阶）\n--------\n引路石阶数: 15\n引路石掉落几率: +85%\n--------\n物品稀有度提高 145%\n怪物群规模提高 34%\n物品数量提高 16%",
+            "物品类别: 先驱碑牌\n稀 有 度: 稀有\n裂隙石板\n--------\n剩余次数: 16\n--------\n物品数量提高 9%\n地图内稀有怪物数量提高 28%\n地图有 32% 的几率包含一个额外的裂隙",
+            "物品类别: 先驱碑牌\n稀 有 度: 稀有\n驱灵仪式石板\n--------\n剩余次数: 14\n--------\n物品数量提高 8%\n地图中的预兆出现几率提高 45%\n重骰祭坛费用降低 25%",
+            "物品类别: 引路石\n稀 有 度: 稀有\n引路石（15 阶）\n--------\n引路石阶数: 15\n引路石掉落几率: +72%\n--------\n物品稀有度提高 82%\n怪物群规模提高 18%",
+            "物品类别: 引路石\n稀 有 度: 稀有\n引路石（15 阶）\n--------\n引路石阶数: 15\n引路石掉落几率: +55%\n--------\n物品稀有度提高 42%",
+            "物品类别: 先驱碑牌\n稀 有 度: 稀有\n霸主石板\n--------\n剩余次数: 15\n--------\n地图首领掉落的物品数量提高 24%\n物品数量提高 7%",
+            "物品类别: 引路石\n稀 有 度: 稀有\n引路石（15 阶）\n--------\n引路石阶数: 15\n引路石掉落几率: +65%\n--------\n物品稀有度提高 58%\n怪物群规模提高 20%",
+            "物品类别: 先驱碑牌\n稀 有 度: 稀有\n惊悸迷雾石板\n--------\n剩余次数: 12\n--------\n地图中的惊悸迷雾生成的破溃之镜碎片提高 32%",
+            "物品类别: 先驱碑牌\n稀 有 度: 稀有\n先祖秘藏石板\n--------\n剩余次数: 13\n--------\n地图内怪物掉落的先祖秘藏神器数量提高 26%",
+            "物品类别: 引路石\n稀 有 度: 稀有\n引路石（15 阶）\n--------\n引路石阶数: 15\n引路石掉落几率: +40%\n--------\n物品稀有度提高 30%",
         ]
-        # 填充 60 格（左下角放 1 件 1.9D 出货极品，其余为多样化碑牌 + T15 引路石）
+        max_r = min(self.rows, 6 if self.mode != "bag" else self.rows)
+        max_c = min(self.cols, 12)
         idx = 0
-        for r in range(self.ROWS):
-            for c in range(self.COLS):
-                if r == 4 and c == 0:
+        for r in range(max_r):
+            for c in range(max_c):
+                if r == (max_r - 1) and c == 0:
                     raw = samples[1]  # 极品裂隙神牌 1.9D+
                 elif r == 0 and c == 6:
                     raw = samples[2]  # 极品仪式神牌
@@ -754,7 +1112,8 @@ class BagValuationManager:
                 if app.get("ok"):
                     self.put_cell(c, r, app)
                 idx += 1
-        self.last_source = "1.0 引路石 + 碑牌整包演示"
+        self.last_source = f"1.0 {self.mode_label}演示"
+        self.status_hint = f"已载入 {self.mode_label} 演示数据（真镂空穿透模式）：点「校准框位」可拖动边框贴合游戏背包/仓库，按 F2 体验逐件上架！"
         self.last_updated = time.strftime("%H:%M:%S")
         return self.get_snapshot(d2e=d2e, d2c=d2c)
 
@@ -789,6 +1148,7 @@ class BagValuationManager:
         jackpots = sorted([x for x in items if x.get("is_jackpot")], key=lambda x: -float(x.get("price_ex") or 0))
         tablet_cnt = sum(1 for x in items if x.get("kind") == "tablet")
         ws_cnt = sum(1 for x in items if x.get("kind") == "waystone")
+        cur_cnt = sum(1 for x in items if x.get("kind") == "currency")
 
         active_key = ""
         if 0 <= self.list_cursor < len(self.list_queue):
@@ -802,14 +1162,21 @@ class BagValuationManager:
             top_jp_summary = f"出货 ×{len(jackpots)} 最高 {top_jp.get('price_label')} · {top_jp.get('title_cn')} · {' · '.join((top_jp.get('highlight_tags') or [])[:2])}"
 
         return {
+            "mode": self.mode,
+            "mode_label": self.mode_label,
+            "cols": self.cols,
+            "rows": self.rows,
+            "total_slots": self.total_slots,
+            "is_demo": self.is_demo,
             "total_ex": total_ex,
             "total_div": total_div,
             "priced_count": len(items),
-            "unpriced_count": max(0, 60 - len(items)),
+            "unpriced_count": max(0, self.total_slots - len(items)),
             "sell_count": len(sell_items),
             "sell_div": sell_div,
             "tablet_count": tablet_cnt,
             "waystone_count": ws_cnt,
+            "currency_count": cur_cnt,
             "jackpot_count": len(jackpots),
             "top_jackpot_summary": top_jp_summary,
             "league": league,
@@ -819,6 +1186,10 @@ class BagValuationManager:
             "list_total": len(self.list_queue),
             "last_source": self.last_source,
             "last_updated": self.last_updated,
+            "status_hint": self.status_hint,
+            "selected_character": str(self.cfg.get("bag_character_name") or ""),
+            "available_characters": list(self.available_characters),
+            "auto_hide_outside_game": bool(self.cfg.get("bag_auto_hide_outside_game", True)),
             "rect": self.get_rect(),
             "cells": self.cells,
         }
