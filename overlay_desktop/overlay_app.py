@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -19,6 +21,18 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 from typing import Any
+
+# 关键修复（v1.5.2）：缓存当前冻结资源根目录后，立即从 Win32 PEB 与 os.environ 剥离 PyInstaller 6.x 的 _PYI_* 变量，
+# 彻底杜绝管理员重启或拉起子进程时误继承旧 _MEI 临时目录导致「Failed to remove temporary directory」与「404 index.html」！
+_BUNDLED_BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+if getattr(sys, "frozen", False):
+    for _pyi_k in list(os.environ.keys()):
+        if _pyi_k.upper().startswith("_PYI_") or _pyi_k.upper() in ("TCL_LIBRARY", "TK_LIBRARY"):
+            os.environ.pop(_pyi_k, None)
+            try:
+                ctypes.windll.kernel32.SetEnvironmentVariableW(_pyi_k, None)
+            except Exception:
+                pass
 
 from config_store import APP_VERSION, HOTFIX_VERSION, ConfigStore, get_data_dir
 from updater import DesktopUpdater, bootstrap_hotfix
@@ -63,6 +77,7 @@ from win_bridge import (
     get_foreground_window_info,
     get_monitor_full_rect,
     get_window_rect,
+    is_current_process_admin,
     is_poe2_foreground,
     is_poe2_window,
     looks_like_poe2_item,
@@ -74,6 +89,7 @@ from win_bridge import (
     set_window_clickthrough,
     set_window_opacity,
     show_popup_near_cursor,
+    strip_pyinstaller_env,
     user32,
 )
 
@@ -83,17 +99,85 @@ HUD_WINDOW_TITLE = "流放实验室 · 刷图收益 HUD"
 SNIP_WINDOW_TITLE = "流放实验室 · 框选截图识装查价"
 DROP_WINDOW_TITLE = "流放实验室 · 地面掉落实时估价"
 
+_STAGED_UI_DIR: Path | None = None
+
+
+def prepare_ui_root() -> Path:
+    """将全套前端界面文件稳定同步到 %APPDATA%\\PoE2LabOverlay\\runtime_ui\\（先落底座，再覆热更新）。
+
+    彻底根治两大顽疾：
+    1. 绝不直接从 Temp\\_MEI* 向 PyWebView BottleServer 提供静态文件，即使 Temp 清理或旧进程退出也永不 404！
+    2. 所有 5 个窗口 HTML 强制位于同一父目录，杜绝部分热更新导致 os.path.commonpath() 错位引发 404！
+    """
+    global _STAGED_UI_DIR
+    if _STAGED_UI_DIR is not None and (_STAGED_UI_DIR / "index.html").is_file():
+        return _STAGED_UI_DIR
+
+    ver_tag = re.sub(r"[^0-9A-Za-z._-]+", "_", f"v{APP_VERSION}_{HOTFIX_INFO.get('hotfix_version') or HOTFIX_VERSION}")
+    dst_dir = get_data_dir() / "runtime_ui" / ver_tag
+    dst_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1) 同步底座内嵌 ui/*
+    base_ui = _BUNDLED_BASE / "ui"
+    if base_ui.is_dir():
+        for src in base_ui.iterdir():
+            if src.is_file():
+                target = dst_dir / src.name
+                try:
+                    if not target.is_file() or target.stat().st_size != src.stat().st_size:
+                        shutil.copy2(src, target)
+                except Exception:
+                    try:
+                        target.write_bytes(src.read_bytes())
+                    except Exception:
+                        pass
+
+    # 2) 若启用了经 SHA-256 校验的热更新 ui/*，覆写到同一目录
+    ui_override = HOTFIX_INFO.get("ui_dir")
+    if ui_override and Path(ui_override).is_dir():
+        for src in Path(ui_override).iterdir():
+            if src.is_file():
+                target = dst_dir / src.name
+                try:
+                    shutil.copy2(src, target)
+                except Exception:
+                    try:
+                        target.write_bytes(src.read_bytes())
+                    except Exception:
+                        pass
+
+    if (dst_dir / "index.html").is_file():
+        _STAGED_UI_DIR = dst_dir
+        # 顺手清理过老版本的 runtime_ui 目录（保留最近 2 个）
+        try:
+            parent_rt = dst_dir.parent
+            old_dirs = sorted(
+                [d for d in parent_rt.iterdir() if d.is_dir() and d != dst_dir],
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for od in old_dirs[1:]:
+                shutil.rmtree(od, ignore_errors=True)
+        except Exception:
+            pass
+        return dst_dir
+
+    # 极端只读兜底：回退原始目录
+    return Path(ui_override) if (ui_override and (Path(ui_override) / "index.html").is_file()) else base_ui
+
 
 def resource_path(rel: str) -> Path:
-    # 若已挂载经 SHA-256 校验的 ui/ 热更新层，优先从热更新目录提供前端页面与脚本
-    ui_override = HOTFIX_INFO.get("ui_dir")
     norm = rel.replace("\\", "/")
-    if ui_override and norm.startswith("ui/"):
-        cand = Path(ui_override) / norm[3:]
-        if cand.is_file():
-            return cand
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    return base / rel
+    if norm.startswith("ui/"):
+        staged = prepare_ui_root() / norm[3:]
+        if staged.is_file():
+            return staged
+        ui_override = HOTFIX_INFO.get("ui_dir")
+        if ui_override:
+            cand = Path(ui_override) / norm[3:]
+            if cand.is_file():
+                return cand
+    return _BUNDLED_BASE / rel
 
 
 class OverlayBridgeAPI:
@@ -143,7 +227,12 @@ class OverlayBridgeAPI:
     def relaunch_as_admin(self) -> dict[str, Any]:
         ok, msg = relaunch_as_admin()
         if ok:
-            threading.Timer(0.5, self._app.shutdown).start()
+            # 延后 0.8s 平滑销毁所有 WebView2 窗口并自然退出，让旧进程干净释放 DLL 与 _MEI 目录
+            def _graceful_quit() -> None:
+                self._app.shutdown()
+                time.sleep(3.0)
+                os._exit(0)
+            threading.Timer(0.8, _graceful_quit).start()
         return {"ok": ok, "message": msg}
 
     # ---------- v1.3.0 流放实验室网页账号登录 & 低流量双层自动更新 ----------
@@ -1241,6 +1330,9 @@ class PoE2LabOverlayApp:
             pass
 
     def shutdown(self) -> None:
+        if getattr(self, "_shutdown_done", False):
+            return
+        self._shutdown_done = True
         self._stop_evt.set()
         if self.hotkeys:
             self.hotkeys.stop()
@@ -1257,6 +1349,7 @@ class PoE2LabOverlayApp:
                     w_obj.destroy()
                 except Exception:
                     pass
+                setattr(self, win_attr, None)
 
     def _on_ui_loaded(self) -> None:
         self._ui_ready.set()
@@ -1319,8 +1412,10 @@ class PoE2LabOverlayApp:
         import webview
 
         compact = bool(self.cfg.get("compact_mode", False))
-        ui_index = resource_path("ui/index.html")
-        ui_popup = resource_path("ui/popup.html")
+        # 先把全部 UI 静态文件稳定同步到持久化目录 %APPDATA%\PoE2LabOverlay\runtime_ui\，彻底杜绝 _MEI 清理引发 404！
+        ui_root = prepare_ui_root()
+        ui_index = ui_root / "index.html"
+        ui_popup = ui_root / "popup.html"
         api = OverlayBridgeAPI(self)
 
         self.window = webview.create_window(
@@ -1355,7 +1450,7 @@ class PoE2LabOverlayApp:
             self.popup_window.events.loaded += self._on_popup_loaded
 
         # 预热透明可拖拽 + 鼠标穿透「刷图收益 & 耗时 HUD」(Alt+M / Alt+L)
-        ui_hud = resource_path("ui/hud_maps.html")
+        ui_hud = ui_root / "hud_maps.html"
         if ui_hud.is_file():
             self.hud_window = webview.create_window(
                 title=HUD_WINDOW_TITLE,
@@ -1373,7 +1468,7 @@ class PoE2LabOverlayApp:
             self.hud_window.events.loaded += self._on_hud_loaded
 
         # 预热全屏暗金框选截图识装窗 (Alt+A)
-        ui_snip = resource_path("ui/snip.html")
+        ui_snip = ui_root / "snip.html"
         if ui_snip.is_file():
             self.snip_window = webview.create_window(
                 title=SNIP_WINDOW_TITLE,
@@ -1390,7 +1485,7 @@ class PoE2LabOverlayApp:
             self.snip_window.events.loaded += self._on_snip_loaded
 
         # 预热地面掉落 OCR 估价悬浮卡片 (Alt+G)
-        ui_drop = resource_path("ui/drop_overlay.html")
+        ui_drop = ui_root / "drop_overlay.html"
         if ui_drop.is_file():
             self.drop_window = webview.create_window(
                 title=DROP_WINDOW_TITLE,
@@ -1406,7 +1501,9 @@ class PoE2LabOverlayApp:
             )
             self.drop_window.events.loaded += self._on_drop_loaded
 
-        wv_cache = get_data_dir() / "webview2_data"
+        # 管理员权限与普通权限隔离 WebView2 用户数据目录，彻底杜绝权限冲突与进程文件锁！
+        wv_dir_name = "webview2_data_admin" if is_current_process_admin() else "webview2_data"
+        wv_cache = get_data_dir() / wv_dir_name
         wv_cache.mkdir(parents=True, exist_ok=True)
         webview.start(
             func=self._on_webview_started,
@@ -1416,6 +1513,8 @@ class PoE2LabOverlayApp:
             debug=False,
         )
         self.shutdown()
+        # 短暂等待 WebView2 释放文件句柄后再返回给 PyInstaller 引导器，避免清理 _MEI 临时目录弹警告
+        time.sleep(0.35)
 
 
 def run_self_test() -> int:
@@ -1477,6 +1576,13 @@ def run_self_test() -> int:
     demo = cw.load_demo()
     assert demo["run_count"] == 4 and demo["trade_whisper_count"] == 2
     print(f"[PASS] Client.txt parser: runs={demo['run_count']} whispers={demo['trade_whisper_count']} avg={demo['avg_sec']}s")
+
+    # Verify persistent UI root staging & _PYI_* environment scrubbing (v1.5.2 admin-relaunch fix)
+    ui_root = prepare_ui_root()
+    assert (ui_root / "index.html").is_file() and "_MEI" not in str(ui_root), f"UI root must not live in _MEI: {ui_root}"
+    leaked_pyi = [k for k in os.environ if k.upper().startswith("_PYI_")]
+    assert not leaked_pyi, f"_PYI_* env leaked: {leaked_pyi}"
+    print(f"[PASS] Persistent UI root ready ({ui_root}) & 0 leaked _PYI_* env vars")
 
     # Verify AuthClient, CloudSyncClient & DesktopUpdater initialization cleanly
     ac = AuthClient(cfg)

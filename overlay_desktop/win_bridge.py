@@ -191,6 +191,8 @@ kernel32.QueryFullProcessImageNameW.argtypes = [
     wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)
 ]
 kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+kernel32.SetEnvironmentVariableW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+kernel32.SetEnvironmentVariableW.restype = wintypes.BOOL
 
 advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
 advapi32.OpenProcessToken.restype = wintypes.BOOL
@@ -344,17 +346,40 @@ def is_current_process_admin() -> bool:
         return False
 
 
+def strip_pyinstaller_env() -> int:
+    """从当前进程 Win32 PEB 与 os.environ 中彻底清除 PyInstaller 6.x 注入的 _PYI_* 变量。
+
+    关键防坑：若不清除，以管理员权限重启 (ShellExecuteW 'runas') 启动的新进程会继承旧进程的
+    _PYI_APPLICATION_HOME_DIR (_MEIxxxx)，导致旧进程退出清理 _MEI 时把新进程的 ui/index.html 删光，
+    同时触发「Failed to remove temporary directory」警告与「404 Not Found: index.html」！
+    """
+    removed = 0
+    for k in list(os.environ.keys()):
+        ku = k.upper()
+        if ku.startswith("_PYI_") or ku in ("TCL_LIBRARY", "TK_LIBRARY"):
+            os.environ.pop(k, None)
+            try:
+                kernel32.SetEnvironmentVariableW(k, None)
+            except Exception:
+                pass
+            removed += 1
+    return removed
+
+
 def relaunch_as_admin() -> tuple[bool, str]:
     """通过 Windows UAC 一键以管理员权限重启桌面助手（解决 WeGame/加速器提权游戏导致的 UIPI 热键拦截）。"""
     try:
+        # 必须在 ShellExecuteW 之前彻底剥离 _PYI_* 环境变量，确保提权新进程解压到自己独立的全新 _MEI 目录！
+        strip_pyinstaller_env()
         if getattr(sys, "frozen", False):
-            exe = sys.executable
+            exe = os.path.abspath(sys.executable)
             params = ""
         else:
-            exe = sys.executable
+            exe = os.path.abspath(sys.executable)
             script = os.path.abspath(sys.argv[0])
             params = f'"{script}"'
-        rc = int(shell32.ShellExecuteW(None, "runas", exe, params, os.path.dirname(exe), SW_SHOW) or 0)
+        workdir = os.path.dirname(exe) or None
+        rc = int(shell32.ShellExecuteW(None, "runas", exe, params, workdir, SW_SHOW) or 0)
         if rc > 32:
             return True, "已请求管理员权限重启，请在系统弹窗点「是」…"
         return False, "管理员权限启动被取消或拒绝"
