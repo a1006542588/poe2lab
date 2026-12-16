@@ -555,6 +555,7 @@
         </div>
         ${v15TopHtml}
         ${priceBlock}
+        <div id="main-ai-craft-slot"></div>
         ${cmpBlock}
         ${modsHtml ? `<div class="mod-list">${modsHtml}</div>` : ""}
         ${hasFilterable ? `
@@ -563,10 +564,12 @@
             <button type="button" class="btn btn-primary btn-sm" id="btn-filtered-trade" onclick="PoE2OverlayUI.querySelectedMods()">按勾选词缀精准查同款</button>
           </div>` : ""}
         <div style="padding:9px 12px;border-top:1px solid var(--border-subtle);display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center">
-          <div class="row" style="gap:6px">
+          <div class="row" style="gap:6px;flex-wrap:wrap">
             <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.openUrl('${esc(portalUrl)}')">在官方集市查看 ↗</button>
-            <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.exportDesktopPoster()">保存鉴宝海报 (PNG)</button>
-            <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.sendCurrentToWebAI()">发往 AI 问做装 ↗</button>
+            <button type="button" class="btn btn-cyan btn-sm" id="btn-main-ai-craft" onclick="PoE2OverlayUI.askMainQuickCraft()">🤖 浮窗 AI 问做装</button>
+            <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.exportDesktopPoster(true)" title="直接把暗金鉴宝图写入剪贴板，切去 QQ 群按 Ctrl+V 即可发送">📋 复制鉴宝图发群</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.shareCurrentItemLink()" title="登录后生成可点击的 poe2lab.cc/s/xxx 在线鉴宝短链">🔗 在线短链</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.sendCurrentToWebAI()">网页深度做装 ↗</button>
           </div>
           <span class="dim mono" style="font-size:11px">查价时间 ${esc(res.checked_at || "")}</span>
         </div>
@@ -666,7 +669,7 @@
     await apiCall("preview_cursor_popup", STATE.config.realm === "cn" ? "cn_amulet" : "en_bow");
   }
 
-  async function exportDesktopPoster() {
+  async function exportDesktopPoster(copyToClip = false) {
     const res = STATE.lastPriceRes;
     if (!res || !res.parsed) { toast("请先查价一件装备再生成海报"); return; }
     const p = res.parsed;
@@ -686,13 +689,16 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    ctx.strokeStyle = "rgba(216,168,90,0.45)";
+    ctx.strokeStyle = "rgba(216,168,90,0.52)";
     ctx.lineWidth = 2;
     ctx.strokeRect(18, 18, W - 36, H - 36);
 
+    const author = STATE.account?.authenticated && STATE.account?.user?.username
+      ? `流放者 ${STATE.account.user.username} · 流放实验室 v1.5`
+      : "流放实验室桌面悬浮助手 v1.5 · POE2 1.0 装备鉴宝卡";
     ctx.fillStyle = "#D8A85A";
     ctx.font = '600 13px "Microsoft YaHei", sans-serif';
-    ctx.fillText("流放实验室桌面助手 v1.1 · POE2 1.0 装备鉴宝卡", 40, 52);
+    ctx.fillText(author, 40, 52);
 
     ctx.fillStyle = p.rarity === "传奇" ? "#F59E0B" : "#F3D18E";
     ctx.font = '700 28px "Microsoft YaHei", sans-serif';
@@ -702,10 +708,9 @@
     ctx.font = '500 15px "Microsoft YaHei", sans-serif';
     ctx.fillText(`${p.base_type || ""}  ·  ${p.rarity || "稀有"}${p.ilvl ? `  ·  物等 ${p.ilvl}` : ""}`, 40, 126);
 
-    // Price summary strip
     let priceLine = "官方集市实时参考 · poe2lab.cc";
     if (mq) priceLine = `实时市价：${Number(mq.unit_divine).toFixed(2)} D / ${Number(mq.unit_exalted).toFixed(1)} E (${mq.source_tag})`;
-    else if (tr.summary && tr.summary.median_ex) priceLine = `官方集市在售：最低 ${tr.summary.min_div} D · 中位均价 ${tr.summary.median_div} D（共 ${tr.total || 0} 件）`;
+    else if (tr.summary && tr.summary.median_ex) priceLine = `官方集市在售：最低 ${tr.summary.fair_min_div ?? tr.summary.min_div} D · 中位均价 ${tr.summary.fair_median_div ?? tr.summary.median_div} D（共 ${tr.total || 0} 件）`;
     ctx.fillStyle = "rgba(216,168,90,0.12)";
     ctx.fillRect(40, 144, W - 80, 40);
     ctx.fillStyle = "#7EE6DD";
@@ -716,19 +721,24 @@
     mods.forEach((m) => {
       ctx.fillStyle = m.kind === "implicit" ? "#7EE6DD" : (m.kind === "fractured" ? "#F5A3AA" : "#EFEAE0");
       ctx.font = '600 14px "Microsoft YaHei", sans-serif';
-      const txt = String(m.zh || m.raw || "");
+      const badge = m.tier_badge ? `[${m.tier_badge}] ` : "";
+      const txt = badge + String(m.zh || m.raw || "");
       ctx.fillText(`•  ${txt.length > 56 ? txt.slice(0, 55) + "…" : txt}`, 44, y);
       y += 34;
     });
 
     ctx.fillStyle = "#8D859B";
     ctx.font = '500 12px "Microsoft YaHei", sans-serif';
-    ctx.fillText("由「流放实验室 · https://poe2lab.cc」桌面悬浮助手一键生成", 40, H - 34);
+    ctx.fillText("由「流放实验室 · https://poe2lab.cc/?desktop=1」桌面悬浮助手一键生成", 40, H - 34);
 
     const dataUrl = canvas.toDataURL("image/png");
+    if (copyToClip) {
+      const cp = await apiCall("copy_image_to_clipboard", dataUrl);
+      if (cp && cp.ok) { toast(cp.message || "高清鉴宝图已复制到剪贴板！去 QQ 群按 Ctrl+V 直接发图！"); return; }
+    }
     const saved = await apiCall("save_poster_png", dataUrl, p.name || p.base_type || "item");
     if (saved && saved.ok) {
-      toast(`高清鉴宝海报已保存至桌面：PoE2Lab_Posters`);
+      toast("高清鉴宝海报已保存至桌面：PoE2Lab_Posters");
     } else {
       const a = document.createElement("a");
       a.href = dataUrl;
@@ -1685,6 +1695,15 @@
       if (elB && rem !== null && lim > 0) {
         elB.style.width = `${Math.max(4, Math.min(100, Math.round((rem / lim) * 100)))}%`;
       }
+      const elV = document.getElementById("acc-vision-text");
+      const vq = acc.vision_quota || STATE.visionQuota || {};
+      if (elV && typeof vq.remaining_today === "number") {
+        elV.textContent = `剩余 ${vq.remaining_today} / ${vq.daily_limit} 次`;
+      }
+      const elC = document.getElementById("acc-cloud-time");
+      if (elC) {
+        elC.textContent = STATE.config.cloud_last_sync ? `☁️ 上次云同步：${STATE.config.cloud_last_sync}` : "☁️ 云端漫游：已就绪";
+      }
     }
   }
 
@@ -1730,7 +1749,8 @@
         STATE.account = res.account || { authenticated: true, user: { username } };
         if (passInp) passInp.value = "";
         renderAccountUI();
-        toast(res.message || "账号登录成功！");
+        refreshStrategyBoard();
+        toast(res.message || "账号登录成功！正在自动云同步…");
       } else {
         if (errEl) {
           errEl.textContent = res?.error || "登录失败，请确认用户名和密码正确";
@@ -1764,6 +1784,7 @@
     STATE.account = res?.account || { authenticated: false, user: null, quota: null };
     STATE.config.auth_username = "";
     renderAccountUI();
+    refreshStrategyBoard();
     toast("已退出登录");
   }
 
@@ -2262,6 +2283,337 @@
     }
   }
 
+  /* ==================== v1.5.1 Cloud Sync / Quick AI Craft / Strategy Board / Alerts / Battle Reports ==================== */
+  function openRegisterPortal() {
+    apiCall("open_account_register");
+    toast("已在浏览器打开 15 秒免费注册页！");
+  }
+
+  async function cloudPushNow() {
+    const btn = document.getElementById("btn-cloud-push");
+    if (btn) { btn.disabled = true; btn.textContent = "备份中…"; }
+    try {
+      const res = await apiCall("cloud_sync_push");
+      if (res && res.ok) {
+        STATE.config.cloud_last_sync = res.synced_at || "";
+        renderAccountUI();
+        toast(res.message || "云端备份成功！");
+      } else {
+        toast(res?.error || "云端备份失败");
+        if (res?.needs_login) openAccountModal();
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "☁️ 备份上传"; }
+    }
+  }
+
+  async function cloudPullNow() {
+    const btn = document.getElementById("btn-cloud-pull");
+    if (btn) { btn.disabled = true; btn.textContent = "拉取中…"; }
+    try {
+      const res = await apiCall("cloud_sync_pull");
+      if (res && res.ok) {
+        onCloudVaultSynced(res);
+        toast(res.message || "云端同步完成！");
+      } else {
+        toast(res?.error || "拉取云端数据失败");
+        if (res?.needs_login) openAccountModal();
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "☁️ 拉取同步"; }
+    }
+  }
+
+  function onCloudVaultSynced(res) {
+    if (!res) return;
+    if (res.config) STATE.config = Object.assign(STATE.config, res.config);
+    if (res.stash) renderStash(res.stash);
+    if (res.farming) renderFarmingAndHud(res.farming, null);
+    if (res.vision_quota) STATE.visionQuota = res.vision_quota;
+    renderCampaign();
+    renderPriceAlerts();
+    renderAccountUI();
+    refreshStrategyBoard();
+  }
+
+  async function syncCloudFilterNow() {
+    const btn = document.getElementById("btn-pf-cloud");
+    if (btn) { btn.disabled = true; btn.textContent = "☁️ 同步中…"; }
+    try {
+      const res = await apiCall("cloud_sync_filter");
+      if (res && res.ok) {
+        if (res.patches) renderPatchesOverview(res.patches);
+        toast(res.message || "已同步网页端过滤并直装进游戏！");
+      } else {
+        toast(res?.error || "同步网页过滤失败");
+        if (res?.needs_login) openAccountModal();
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "☁️ 同步网页云端过滤"; }
+    }
+  }
+
+  function fmtInlineMd(s) {
+    return esc(s || "").replace(/\*\*([^*]+)\*\*/g, "<strong style='color:var(--gold-bright)'>$1</strong>").replace(/\n/g, "<br/>");
+  }
+
+  async function askMainQuickCraft() {
+    const res = STATE.lastPriceRes;
+    const raw = res?.raw_text || res?.ocr_meta?.reconstructed_text || "";
+    const slot = document.getElementById("main-ai-craft-slot");
+    const btn = document.getElementById("btn-main-ai-craft");
+    if (!slot || !raw) { toast("请先查价一件装备再问 AI 做装"); return; }
+    if (btn) { btn.disabled = true; btn.textContent = "🤖 AI 诊断中…"; }
+    slot.innerHTML = `<div style="padding:10px 12px;border-bottom:1px solid var(--border-subtle);background:rgba(92,199,191,.07);font-size:12px;color:var(--cyan-bright)">🤖 正在结合 1.0 词缀库与当前市价测算最优工艺步骤与止损线（约 5 秒）…</div>`;
+    try {
+      const sm = res?.trade?.summary || {};
+      const mktSummary = sm.fair_median_div ? `同款中位价 ${sm.fair_median_div}D (${sm.fair_median_ex}E)，共 ${res.trade.total || 0} 件` : "";
+      const resp = await apiCall("ask_quick_craft", raw, mktSummary, "");
+      if (resp && resp.ok) {
+        const upg = resp.upgrade_tip
+          ? `<div class="row-between" style="margin-top:8px;padding:6px 9px;border-radius:6px;background:rgba(216,168,90,.13);border:1px solid rgba(216,168,90,.4);font-size:11.5px;color:#FDE68A"><span>${esc(resp.upgrade_tip)}</span><button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.openAccountModal()">登录 / 注册解锁 ↗</button></div>`
+          : (resp.conversation_id ? `<div style="margin-top:6px;font-size:11px;color:var(--emerald)">✓ 已自动同步到网页端历史对话，随时可去网页继续追问！</div>` : "");
+        slot.innerHTML = `
+          <div style="padding:10px 12px;border-bottom:1px solid var(--border-subtle);background:rgba(16,24,30,.92);font-size:12.5px;line-height:1.68">
+            <div class="row-between" style="margin-bottom:5px">
+              <strong style="color:var(--cyan-bright)">🤖 1.0 浮窗 AI 做装与止损建议</strong>
+              <span class="pill pill-gold mono">${esc(resp.billing?.model_name || "MidCode")}</span>
+            </div>
+            <div>${fmtInlineMd(resp.advice)}</div>
+            ${upg}
+          </div>`;
+      } else {
+        slot.innerHTML = `
+          <div style="padding:10px 12px;border-bottom:1px solid var(--border-subtle);background:rgba(245,158,11,.09);font-size:12px;color:#FDE68A">
+            <div class="row-between" style="gap:8px;flex-wrap:wrap">
+              <span>${esc(resp?.error || "AI 诊断未完成")}</span>
+              ${resp?.needs_login ? `<button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.openAccountModal()">15秒免费登录/注册解锁 20 次/天</button>` : ""}
+            </div>
+          </div>`;
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🤖 浮窗 AI 问做装"; }
+    }
+  }
+
+  async function shareCurrentItemLink() {
+    const res = STATE.lastPriceRes;
+    if (!res || !res.parsed) { toast("请先查价一件装备"); return; }
+    const p = res.parsed;
+    const sm = res.trade?.summary || {};
+    const mq = res.market_quote;
+    const priceTxt = mq ? `${Number(mq.unit_divine).toFixed(2)} D (${Number(mq.unit_exalted).toFixed(1)}E)` : (sm.fair_median_div ? `在售中位价 ${sm.fair_median_div} D (${sm.fair_median_ex}E)` : "实时集市估价");
+    const modsMd = [...(p.implicits || []), ...(p.explicits || [])].map((m) => `- ${m.tier_badge ? `**[${m.tier_badge}]** ` : ""}${m.zh || m.raw}`).join("\n");
+    const md = `## ${p.name || p.base_type}\n- **底材 / 稀有度**：${p.base_type || "—"} · ${p.rarity || "稀有"}${p.ilvl ? ` · 物等 iLvl ${p.ilvl}` : ""}\n- **实时估值**：${priceTxt}\n\n### 核心词缀\n${modsMd || "- (无显性词缀)"}\n\n---\n> 由「[流放实验室桌面悬浮助手](https://poe2lab.cc/?desktop=1)」一键生成`;
+    const resp = await apiCall("create_share_card", `[鉴宝] ${p.name || p.base_type} (${priceTxt})`, "item", md, ["装备鉴宝", p.rarity || "稀有", "1.0"]);
+    if (resp && resp.ok) {
+      toast(`在线鉴宝短链已复制：${resp.url}`);
+    } else {
+      toast(resp?.error || "生成短链失败");
+      if (resp?.needs_login) openAccountModal();
+    }
+  }
+
+  async function copyFarmingBattleReport() {
+    const l = STATE.farming || {};
+    const m = STATE.maps || {};
+    const W = 780;
+    const H = 380;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#0B0912");
+    bg.addColorStop(1, "#181326");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "rgba(216,168,90,0.62)";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(16, 16, W - 32, H - 32);
+
+    const who = STATE.account?.authenticated && STATE.account?.user?.username
+      ? `流放者 ${STATE.account.user.username} · PoE2 1.0 异界搬砖战报`
+      : "流放实验室桌面悬浮助手 · PoE2 1.0 异界搬砖战报";
+    ctx.fillStyle = "#D8A85A";
+    ctx.font = '700 14px "Microsoft YaHei", sans-serif';
+    ctx.fillText(who, 38, 52);
+
+    ctx.fillStyle = "#FAF4E8";
+    ctx.font = '800 28px "Microsoft YaHei", sans-serif';
+    ctx.fillText(String(l.active_strategy?.name || "异界刷图策略"), 38, 96);
+
+    const dhr = Number(l.div_per_hour || 0);
+    ctx.fillStyle = dhr >= 0 ? "#4ADE80" : "#FB7185";
+    ctx.font = '800 44px Consolas, monospace';
+    ctx.fillText(`${dhr >= 0 ? "+" : ""}${dhr.toFixed(2)} D / 小时`, 38, 162);
+
+    const kpis = [
+      ["本轮刷图数", `${l.session_runs || 0} 张`],
+      ["净收益", `${Number(l.net_div || 0) >= 0 ? "+" : ""}${Number(l.net_div || 0).toFixed(2)} D`],
+      ["总投入成本", `-${Number(l.total_cost_div || 0).toFixed(2)} D`],
+      ["均图耗时", `${fmtDur(m.avg_sec || 0)}`],
+    ];
+    kpis.forEach(([lbl, val], idx) => {
+      const bx = 38 + idx * 178;
+      ctx.fillStyle = "rgba(255,255,255,0.045)";
+      ctx.fillRect(bx, 200, 166, 94);
+      ctx.strokeStyle = "rgba(216,168,90,0.28)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, 200, 166, 94);
+      ctx.fillStyle = "#A69D90";
+      ctx.font = '600 13px "Microsoft YaHei", sans-serif';
+      ctx.fillText(lbl, bx + 14, 230);
+      ctx.fillStyle = "#F7D896";
+      ctx.font = '700 22px Consolas, monospace';
+      ctx.fillText(val, bx + 14, 270);
+    });
+
+    ctx.fillStyle = "#8D859B";
+    ctx.font = '500 12px "Microsoft YaHei", sans-serif';
+    ctx.fillText("由「流放实验室 · https://poe2lab.cc/?desktop=1」免费桌面悬浮助手实时记录", 38, H - 30);
+
+    const dataUrl = canvas.toDataURL("image/png");
+    const cp = await apiCall("copy_image_to_clipboard", dataUrl);
+    if (cp && cp.ok) {
+      toast(cp.message || "高清刷图战报图已复制到剪贴板！去 QQ 群按 Ctrl+V 直接发图！");
+    } else {
+      await apiCall("save_poster_png", dataUrl, "farming_report");
+      toast("刷图战报图已保存到桌面 PoE2Lab_Posters");
+    }
+  }
+
+  async function shareFarmingReportLink() {
+    const l = STATE.farming || {};
+    const m = STATE.maps || {};
+    const strat = l.active_strategy?.name || "异界刷图策略";
+    const md = `## 🏆 PoE2 1.0 异界刷图实测战报：${strat}\n- **实时时薪**：**${Number(l.div_per_hour || 0).toFixed(2)} D / 小时**\n- **本轮图数**：${l.session_runs || 0} 张（均耗 ${fmtDur(m.avg_sec || 0)}）\n- **总投入 / 总产出 / 净赚**：-${Number(l.total_cost_div || 0).toFixed(2)} D / +${Number(l.gross_div || 0).toFixed(2)} D / **${Number(l.net_div || 0).toFixed(2)} D**\n\n> 记录工具：[流放实验室桌面悬浮助手 (poe2lab.cc/?desktop=1)](https://poe2lab.cc/?desktop=1)`;
+    const resp = await apiCall("create_share_card", `[战报] ${strat} 实测 ${Number(l.div_per_hour || 0).toFixed(2)} D/h`, "farming", md, ["刷图战报", "搬砖收益", "1.0"]);
+    if (resp && resp.ok) {
+      toast(`在线刷图战报短链已复制：${resp.url}`);
+    } else {
+      toast(resp?.error || "生成战报短链失败");
+      if (resp?.needs_login) openAccountModal();
+    }
+  }
+
+  async function refreshStrategyBoard() {
+    const root = document.getElementById("strategy-board-root");
+    const badge = document.getElementById("strat-board-badge");
+    if (!root) return;
+    const res = await apiCall("get_strategy_board", STATE.config.realm || "global");
+    if (!res || !res.ok) {
+      root.innerHTML = `<div class="dim" style="font-size:12px">暂无法拉取全服搬砖时薪榜，请检查网络连接。</div>`;
+      return;
+    }
+    const list = res.strategies || [];
+    if (badge) badge.textContent = `${res.realm === "cn" ? "国服" : "国际服"} · 共 ${res.total_strategies || list.length} 套策略`;
+    let html = `<table class="data-table"><thead><tr><th>排名 / 策略</th><th>实测时薪</th><th>单图成本</th><th>来源样本</th><th>操作</th></tr></thead><tbody>`;
+    html += list.map((s, idx) => `
+      <tr title="${esc(s.setup_tip || "")}">
+        <td>
+          <span class="pill ${idx < 2 ? "pill-gold" : "pill-cyan"}" style="margin-right:5px;font-size:10px">#${idx + 1} ${esc(s.tier || "")}</span>
+          <strong>${esc(s.strategy_name)}</strong>
+          <div class="dim" style="font-size:11px;margin-top:2px">${esc(s.setup_tip || "")}</div>
+        </td>
+        <td class="mono" style="color:var(--emerald);font-weight:800;white-space:nowrap">${Number(s.div_per_hour || 0).toFixed(2)} D/h</td>
+        <td class="mono" style="white-space:nowrap">${s.cost_per_map_ex} E</td>
+        <td class="dim" style="font-size:11px;white-space:nowrap">${esc(s.source_tag || "")}</td>
+        <td><button type="button" class="btn btn-cyan btn-sm" style="padding:2px 8px;font-size:11px;white-space:nowrap" onclick="PoE2OverlayUI.applyBoardStrategy('${esc(s.strategy_id)}','${esc(s.strategy_name)}',${Number(s.cost_per_map_ex || 0)})">套用到 HUD</button></td>
+      </tr>`).join("");
+    html += `</tbody></table>`;
+    if (res.locked_count > 0) {
+      html += `
+        <div class="row-between" style="padding:8px 10px;border-radius:8px;background:rgba(216,168,90,.12);border:1px solid rgba(216,168,90,.42);font-size:12px;color:#FDE68A;flex-wrap:wrap;gap:8px">
+          <span>🔒 还有 <strong>${res.locked_count} 套</strong> 1.0 热门搬砖策略实时时薪数据已折叠，<strong>免费登录账号</strong>即可全量解锁 + 参与匿名榜单！</span>
+          <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.openAccountModal()">免费登录 / 注册解锁 →</button>
+        </div>`;
+    }
+    root.innerHTML = html;
+  }
+
+  async function applyBoardStrategy(sid, name, costEx) {
+    const st = await apiCall("farming_set_strategy", sid, costEx, name);
+    if (st) renderFarmingAndHud(st.ledger, st);
+    toast(`已套用策略「${name}」(${costEx}E/图) 到透明刷图 HUD！`);
+  }
+
+  async function submitMyStrategyReport() {
+    const btn = document.getElementById("btn-strat-submit");
+    if (btn) { btn.disabled = true; btn.textContent = "上报中…"; }
+    try {
+      const res = await apiCall("submit_strategy_report");
+      if (res && res.ok) {
+        toast(res.message || "感谢贡献匿名实测！");
+        refreshStrategyBoard();
+      } else {
+        toast(res?.error || "上报失败");
+        if (res?.needs_login) openAccountModal();
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "匿名上报本轮实测"; }
+    }
+  }
+
+  function renderPriceAlerts() {
+    const root = document.getElementById("price-alerts-root");
+    if (!root) return;
+    const alerts = Array.isArray(STATE.config.price_alerts) ? STATE.config.price_alerts : [];
+    if (!alerts.length) {
+      root.innerHTML = `<div class="dim" style="font-size:11.5px;text-align:center;padding:8px">点右上角「+ 新增盯盘」添加神圣石/预兆/暗金涨跌提醒。</div>`;
+      return;
+    }
+    root.innerHTML = alerts.map((a, idx) => `
+      <div class="row-between" style="padding:5px 8px;border-radius:7px;background:var(--bg-obsidian);border:1px solid var(--border-subtle);font-size:12px">
+        <label class="row" style="gap:6px;cursor:pointer">
+          <input type="checkbox" ${a.enabled ? "checked" : ""} style="width:auto;accent-color:#D8A85A" onchange="PoE2OverlayUI.togglePriceAlert(${idx}, this.checked)" />
+          <strong>${esc(a.query)}</strong>
+          <span class="pill ${a.op === "lte" ? "pill-cyan" : "pill-gold"}" style="font-size:10px">${a.op === "lte" ? "跌破抄底 ≤" : "涨破出货 ≥"} ${a.target}${esc(a.unit)}</span>
+        </label>
+        <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 6px;font-size:10.5px" onclick="PoE2OverlayUI.removePriceAlert(${idx})">✕</button>
+      </div>`).join("");
+  }
+
+  async function addPriceAlertPrompt() {
+    const q = window.prompt("输入要盯盘的通货 / 预兆 / 暗金名称（中英文均可）：", "神圣石");
+    if (!q || !q.trim()) return;
+    const cond = window.prompt("输入触发条件（<= 代表跌破提醒买入，>= 代表涨破提醒出货），例如：<= 150 E 或 >= 2.5 D：", "<= 150 E");
+    if (!cond) return;
+    const m = cond.trim().match(/^(<=|>=|<|>)\s*(\d+(?:\.\d+)?)\s*([DEde])?$/);
+    if (!m) { toast("格式示例：<= 150 E 或 >= 2.5 D"); return; }
+    const op = m[1].startsWith("<") ? "lte" : "gte";
+    const target = Number(m[2]);
+    const unit = (m[3] || "D").toUpperCase();
+    const alerts = [...(STATE.config.price_alerts || []), { id: `pa_${Date.now()}`, query: q.trim(), op, target, unit, enabled: true }];
+    const res = await apiCall("save_price_alerts", alerts);
+    if (res && res.ok) {
+      STATE.config.price_alerts = res.price_alerts;
+      renderPriceAlerts();
+      toast(`已添加盯盘：「${q.trim()}」${op === "lte" ? "≤" : "≥"} ${target}${unit}`);
+      (res.triggered || []).forEach((h) => toast(h.message));
+    }
+  }
+
+  async function togglePriceAlert(idx, enabled) {
+    const alerts = (STATE.config.price_alerts || []).map((a, i) => (i === idx ? { ...a, enabled: Boolean(enabled) } : a));
+    const res = await apiCall("save_price_alerts", alerts);
+    if (res && res.ok) {
+      STATE.config.price_alerts = res.price_alerts;
+      renderPriceAlerts();
+      (res.triggered || []).forEach((h) => toast(h.message));
+    }
+  }
+
+  async function removePriceAlert(idx) {
+    const alerts = (STATE.config.price_alerts || []).filter((_, i) => i !== idx);
+    const res = await apiCall("save_price_alerts", alerts);
+    if (res && res.ok) {
+      STATE.config.price_alerts = res.price_alerts;
+      renderPriceAlerts();
+    }
+  }
+
   /* ==================== Boot Sequence ==================== */
   async function boot() {
     initTabs();
@@ -2280,6 +2632,7 @@
       if (state.stash) STATE.stash = state.stash;
       if (state.patches) STATE.patches = state.patches;
       if (state.account) STATE.account = state.account;
+      if (state.vision_quota) STATE.visionQuota = state.vision_quota;
       if (state.update) STATE.update = state.update;
       if (state.hotkeys) STATE.hotkeys = state.hotkeys;
       STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
@@ -2295,7 +2648,9 @@
     if (STATE.maps) renderMaps(STATE.maps);
     renderFarmingAndHud(STATE.farming, { visible: Boolean(STATE.config.hud_visible), locked: Boolean(STATE.config.hud_locked), opacity: STATE.config.hud_opacity, fields: STATE.config.hud_fields });
     if (STATE.stash) renderStash(STATE.stash);
+    renderPriceAlerts();
     if (STATE.patches) renderPatchesOverview(STATE.patches);
+    setTimeout(() => refreshStrategyBoard(), 500);
 
     // 1 秒本地读秒器：在刷图面板激活时实时跳动当前地图计时
     setInterval(() => {
@@ -2396,9 +2751,24 @@
     },
     closeModals,
     openAccountModal,
+    openRegisterPortal,
     submitAccountLogin,
     refreshAccountNow,
     logoutAccountNow,
+    cloudPushNow,
+    cloudPullNow,
+    onCloudVaultSynced,
+    syncCloudFilterNow,
+    askMainQuickCraft,
+    shareCurrentItemLink,
+    copyFarmingBattleReport,
+    shareFarmingReportLink,
+    refreshStrategyBoard,
+    applyBoardStrategy,
+    submitMyStrategyReport,
+    addPriceAlertPrompt,
+    togglePriceAlert,
+    removePriceAlert,
     openUpdateModal,
     checkUpdateNow,
     applyUpdateNow,

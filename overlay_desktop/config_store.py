@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "1.5.0"
-HOTFIX_VERSION = "1.5.0.1"
+APP_VERSION = "1.5.1"
+HOTFIX_VERSION = "1.5.1.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -91,6 +91,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "auto_check_update": True,
     "campaign_active_char": "1.0 主号",
     "campaign_chars": {"1.0 主号": {}},
+    "price_alerts": [
+        {"id": "alert_div_buy", "query": "神圣石", "op": "lte", "target": 150, "unit": "E", "enabled": False},
+        {"id": "alert_omen_sell", "query": "消减预兆", "op": "gte", "target": 2.5, "unit": "D", "enabled": False},
+    ],
+    "cloud_last_sync": "",
+    "cloud_filter_preset": {},
 }
 
 

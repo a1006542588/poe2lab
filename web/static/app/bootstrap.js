@@ -73,12 +73,16 @@ async function init() {
   const remixId = qs.get("remix");
   const plazaGuideId = qs.get("plaza");
   const wantDesktop = qs.get("desktop") === "1" || qs.get("tab") === "desktop" || location.hash === "#desktop";
+  const wantRegister = qs.get("register") === "1";
   if (remixId) remixSharedBuild(remixId);
   else if (plazaGuideId) {
     switchWorkspace("plaza", null, { instant: true });
     setTimeout(() => openPlazaGuide(plazaGuideId), 120);
   } else if (wantDesktop) {
     openDesktopHelper({ instant: true });
+  }
+  if (wantRegister && !CURRENT_USER && typeof openAuthModal === "function") {
+    setTimeout(() => openAuthModal("register"), 160);
   }
   setInterval(updateCarryTreeChip, 1500);
 }

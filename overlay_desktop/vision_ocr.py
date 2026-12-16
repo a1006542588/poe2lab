@@ -468,7 +468,7 @@ def _call_server_vision_scan(
             err_txt = str(ej.get("detail") or ej.get("error") or err_raw[:160])
         except Exception:
             err_txt = f"HTTP {he.code}"
-        return {"ok": False, "error": err_txt}
+        return {"ok": False, "status_code": he.code, "needs_login": he.code == 401, "error": err_txt}
     except Exception as exc:
         return {"ok": False, "error": str(exc)[:180]}
 
@@ -516,27 +516,36 @@ def analyze_item_screenshot(
     local_conf = 0.0
 
     # 1) 默认主通道：多模态视觉 AI + 服务端 1.0 AtlasDB & 592 市价库交叉核验
+    vision_quota: dict[str, Any] = {}
+    needs_login = False
+    login_prompt = ""
     if prefer_ai:
         compact_url = _compress_data_url(img_str, max_side=1280, quality=86)
         v_res = _call_server_vision_scan("item", compact_url, cfg)
         if isinstance(v_res, dict) and v_res.get("ok") and str(v_res.get("canonical_item_text") or "").strip():
             item_text = str(v_res["canonical_item_text"]).strip()
             db_verified = bool(v_res.get("db_verified"))
+            vision_quota = v_res.get("vision_quota") or {}
             summary = str(v_res.get("verification_summary") or "1.0 数据库核验通过").strip()
-            source_label = f"🤖 AI 视觉识图 + 1.0 库核验 · {summary}"
+            vq_txt = f" · 今日剩余 {vision_quota['remaining_today']}/{vision_quota['daily_limit']} 次" if "remaining_today" in vision_quota else ""
+            source_label = f"🤖 AI 视觉识图 + 1.0 库核验 · {summary}{vq_txt}"
             ocr_source = "ai_vision_db"
         else:
             ai_err = str((v_res or {}).get("error") or "云端 AI 视觉识别暂不可用")
-            # 二级兼容通道：旧版 /api/craft_sim/import_image
-            try:
-                cloud = _call_cloud_vision_ocr(compact_url, cfg)
-                if isinstance(cloud, dict) and cloud.get("ok") and isinstance(cloud.get("item"), dict):
-                    item_text = json_item_to_poe2_text(cloud["item"])
-                    ocr_source = "cloud_vision_ai"
-                    source_label = "🤖 云端多模态视觉 AI 精准识图"
-            except Exception as exc:
-                if not ai_err:
-                    ai_err = str(exc)[:140]
+            if isinstance(v_res, dict) and v_res.get("needs_login"):
+                needs_login = True
+                login_prompt = ai_err
+            else:
+                # 二级兼容通道：旧版 /api/craft_sim/import_image（仅网络/路由异常时尝试）
+                try:
+                    cloud = _call_cloud_vision_ocr(compact_url, cfg)
+                    if isinstance(cloud, dict) and cloud.get("ok") and isinstance(cloud.get("item"), dict):
+                        item_text = json_item_to_poe2_text(cloud["item"])
+                        ocr_source = "cloud_vision_ai"
+                        source_label = "🤖 云端多模态视觉 AI 精准识图"
+                except Exception as exc:
+                    if not ai_err:
+                        ai_err = str(exc)[:140]
 
     # 2) 离线兜底通道：仅当云端不可达或用户显式关闭 prefer_ai 时启用本机 WinRT OCR
     if not item_text.strip():
@@ -570,7 +579,10 @@ def analyze_item_screenshot(
     res["ocr_meta"] = {
         "source": ocr_source,
         "db_verified": db_verified,
-        "source_label": source_label or "🤖 AI 视觉识图 + 1.0 库核验",
+        "source_label": (f"⚠️ 游客 AI 识图已达上限（免费登录解锁 30 次/天）· 临时降级本地 OCR" if needs_login else (source_label or "🤖 AI 视觉识图 + 1.0 库核验")),
+        "needs_login": needs_login,
+        "login_prompt": login_prompt,
+        "vision_quota": vision_quota,
         "reconstructed_text": item_text,
     }
     return res
@@ -636,6 +648,8 @@ def scan_ground_drops(
     realm = trade_client.cfg.get("realm") or "global"
 
     # 1) 默认主通道：视觉 AI 过滤血球/技能栏/聊天框，仅提取地面掉落并与 592 实时市价库逐条核对
+    needs_login = False
+    login_prompt = ""
     if prefer_ai:
         try:
             compact_url = _pil_to_compressed_jpeg_data_url(image_pil, max_side=1280, quality=84)
@@ -647,10 +661,13 @@ def scan_ground_drops(
                 ]
                 tot_d = round(sum(float(d.get("total_divine") or 0) for d in drops), 2)
                 tot_e = round(sum(float(d.get("total_exalted") or 0) for d in drops), 1)
+                vq = v_res.get("vision_quota") or {}
+                vq_txt = f" · 剩余 {vq['remaining_today']}/{vq['daily_limit']} 次" if "remaining_today" in vq else ""
                 return {
                     "ok": True,
                     "source": "ai_vision_db",
-                    "source_label": v_res.get("source_label") or f"🤖 AI 视觉识别 + 1.0 市价库核验（命中 {len(drops)} 项）",
+                    "source_label": (v_res.get("source_label") or f"🤖 AI 视觉识别 + 1.0 市价库核验（命中 {len(drops)} 项）") + vq_txt,
+                    "vision_quota": vq,
                     "screen_w": sw,
                     "screen_h": sh,
                     "count": len(drops),
@@ -660,6 +677,9 @@ def scan_ground_drops(
                     "unmatched": v_res.get("unmatched") or [],
                     "scanned_at": v_res.get("scanned_at") or time.strftime("%H:%M:%S"),
                 }
+            if isinstance(v_res, dict) and v_res.get("needs_login"):
+                needs_login = True
+                login_prompt = str(v_res.get("error") or "")
         except Exception:
             pass
 
@@ -724,7 +744,9 @@ def scan_ground_drops(
     return {
         "ok": True,
         "source": "winrt_local_fallback" if prefer_ai else "winrt_local",
-        "source_label": "离线本机 OCR 兜底识别" if prefer_ai else "本机 Windows OCR 识别",
+        "source_label": ("⚠️ 游客 5 次 AI 识图已用完（免费登录享 30 次/天）· 临时降级本地 OCR" if needs_login else ("离线本机 OCR 兜底识别" if prefer_ai else "本机 Windows OCR 识别")),
+        "needs_login": needs_login,
+        "login_prompt": login_prompt,
         "screen_w": sw,
         "screen_h": sh,
         "count": len(drops),
@@ -765,11 +787,14 @@ def scan_stash_screenshot(
                 timeout=55.0,
             )
             if isinstance(v_res, dict) and v_res.get("ok"):
+                vq = v_res.get("vision_quota") or {}
+                vq_txt = f" · 剩余 {vq['remaining_today']}/{vq['daily_limit']} 次" if "remaining_today" in vq else ""
                 return {
                     "ok": True,
                     "tab_name": v_res.get("tab_name") or tab_name or "AI 视觉扫描仓库页",
                     "source": "ai_vision_db",
-                    "source_label": v_res.get("source_label") or "🤖 AI 视觉识别图标+堆叠数 & 1.0 市价库核验",
+                    "source_label": (v_res.get("source_label") or "🤖 AI 视觉识别图标+堆叠数 & 1.0 市价库核验") + vq_txt,
+                    "vision_quota": vq,
                     "detected_tab_type": v_res.get("detected_tab_type") or "",
                     "item_count": int(v_res.get("item_count") or len(v_res.get("items") or [])),
                     "total_divine": round(float(v_res.get("total_divine") or 0), 2),
@@ -777,6 +802,12 @@ def scan_stash_screenshot(
                     "items": list(v_res.get("items") or []),
                     "unmatched": v_res.get("unmatched") or [],
                     "scanned_at": v_res.get("scanned_at") or time.strftime("%Y-%m-%d %H:%M"),
+                }
+            if isinstance(v_res, dict) and v_res.get("needs_login"):
+                return {
+                    "ok": False,
+                    "needs_login": True,
+                    "error": str(v_res.get("error") or "今日游客 5 次免费 AI 视觉识图已用完，免费登录流放实验室账号即可解锁 30 次/天仓库图标识图！"),
                 }
         except Exception:
             pass

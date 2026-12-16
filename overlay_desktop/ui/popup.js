@@ -289,11 +289,14 @@
       ${headerHtml}
       ${extrasHtml}
       <div id="hud-trade-slot">${priceSectionHtml}</div>
+      <div id="hud-ai-craft-slot"></div>
       ${cmpHtml}
       ${modsRowsHtml ? `<div class="mods-box">${modsRowsHtml}</div>` : ""}`;
 
     if (foot) foot.hidden = false;
     if (reqBtn) reqBtn.hidden = !hasFilterable;
+    const aiBtn = document.getElementById("btn-hud-ai-craft");
+    if (aiBtn) aiBtn.hidden = (p.rarity === "通货");
   }
 
   function buildTradePriceHtml(mq, tr, p) {
@@ -568,6 +571,61 @@
     showToast(`已复制定价标签：${note}`);
   }
 
+  function fmtMiniMd(s) {
+    return esc(s || "")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\n/g, "<br/>");
+  }
+
+  async function askQuickCraft() {
+    const res = STATE.lastRes;
+    const raw = res?.raw_text || res?.ocr_meta?.reconstructed_text || "";
+    const slot = document.getElementById("hud-ai-craft-slot");
+    const btn = document.getElementById("btn-hud-ai-craft");
+    if (!slot || !raw) {
+      showToast("当前物品不支持做装分析");
+      return;
+    }
+    // 开启 AI 诊断时自动钉住浮窗防止点游戏时丢失回复
+    if (!STATE.pinned) togglePin();
+    if (btn) { btn.disabled = true; btn.textContent = "🤖 诊断中…"; }
+    slot.innerHTML = `<div class="ai-craft-box"><div class="ai-craft-hdr"><span>🤖 1.0 浮窗极速 AI 做装顾问</span><span>思考中…</span></div><div style="color:var(--muted)">正在结合 1.0 词缀库与当前行情测算最优工艺与止损线（约 5 秒）…</div></div>`;
+    try {
+      const tr = res?.trade || {};
+      const sm = tr.summary || {};
+      const mktSummary = sm.fair_median_div ? `同款中位价约 ${sm.fair_median_div}D (${sm.fair_median_ex}E)，共 ${tr.total || 0} 件在售` : "";
+      const resp = await apiCall("ask_quick_craft", raw, mktSummary, "");
+      if (resp && resp.ok) {
+        const tipHtml = resp.upgrade_tip
+          ? `<div class="ai-craft-tip"><span>${esc(resp.upgrade_tip)}</span><button type="button" class="hud-btn hud-btn-gold" style="padding:2px 7px;font-size:10.5px;white-space:nowrap" onclick="PoE2PopupHUD.openRegister()">15秒注册 ↗</button></div>`
+          : (resp.conversation_id ? `<div class="ai-craft-tip" style="color:#86EFAC;border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.09)"><span>✓ 已自动存入网页端历史对话，随时可继续追问！</span></div>` : "");
+        slot.innerHTML = `
+          <div class="ai-craft-box">
+            <div class="ai-craft-hdr">
+              <span>🤖 AI 做装与止损建议</span>
+              <span style="color:var(--dim);font-size:10.5px">${esc(resp.billing?.model_name || "MidCode")}</span>
+            </div>
+            <div>${fmtMiniMd(resp.advice)}</div>
+            ${tipHtml}
+          </div>`;
+      } else {
+        const needReg = Boolean(resp?.needs_login);
+        slot.innerHTML = `
+          <div class="ai-craft-box" style="border-color:rgba(245,158,11,.55)">
+            <div class="ai-craft-hdr" style="color:#FDE68A"><span>${needReg ? "🔓 免费登录解锁每日 20 次" : "未完成 AI 诊断"}</span></div>
+            <div style="color:var(--muted)">${esc(resp?.error || "请求失败")}</div>
+            ${needReg ? `<div style="margin-top:6px;display:flex;gap:6px"><button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.openRegister()">15秒免费注册 ↗</button><button type="button" class="hud-btn" onclick="PoE2PopupHUD.expandToMain()">去主界面登录</button></div>` : ""}
+          </div>`;
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🤖 AI 问做装"; }
+    }
+  }
+
+  function openRegister() {
+    apiCall("open_account_register");
+  }
+
   window.PoE2PopupHUD = {
     onPopupLoading,
     onPopupResult,
@@ -575,6 +633,8 @@
     selectTier,
     travelBuy,
     copySellNote,
+    askQuickCraft,
+    openRegister,
     togglePin,
     close,
     expandToMain,

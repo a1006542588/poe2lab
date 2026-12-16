@@ -27,6 +27,7 @@ from updater import DesktopUpdater, bootstrap_hotfix
 HOTFIX_INFO = bootstrap_hotfix()
 
 from auth_client import AuthClient
+from cloud_sync import CloudSyncClient
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from patch_manager import PatchManager, _merge_ini_text
 from stash_ledger import FarmingLedger, StashValuationEngine
@@ -68,6 +69,7 @@ from win_bridge import (
     position_floating_window,
     relaunch_as_admin,
     send_single_chat_command,
+    set_clipboard_image_data_url,
     set_clipboard_text,
     set_window_clickthrough,
     set_window_opacity,
@@ -115,6 +117,7 @@ class OverlayBridgeAPI:
             "stash": self._app.stash.get_overview(),
             "patches": self._app.patches.get_overview(),
             "account": self._app.auth.get_cached_state(),
+            "vision_quota": self._app.cloud._vision_quota,
             "update": self._app.updater.get_status(),
             "hotkeys": self._app.get_hotkey_diagnostics(),
             "samples": list(SAMPLE_ITEMS.keys()),
@@ -148,13 +151,100 @@ class OverlayBridgeAPI:
         return self._app.auth.get_cached_state()
 
     def account_login(self, username: str, password: str) -> dict[str, Any]:
-        return self._app.auth.login(username, password)
+        res = self._app.auth.login(username, password)
+        if res.get("ok"):
+            def _post_login_sync():
+                try:
+                    pulled = self._app.cloud.pull_vault()
+                    vq = self._app.cloud.get_vision_quota()
+                    if pulled.get("ok"):
+                        self._app._push_js("onCloudVaultSynced", {
+                            "config": self._app.cfg.get_all(),
+                            "stash": self._app.stash.get_overview(),
+                            "farming": self._app.get_farming_summary(),
+                            "vision_quota": vq,
+                            "message": pulled.get("message") or "云端数据已同步！",
+                        })
+                except Exception:
+                    pass
+            threading.Thread(target=_post_login_sync, daemon=True).start()
+        return res
 
     def account_logout(self) -> dict[str, Any]:
         return self._app.auth.logout()
 
     def account_refresh(self) -> dict[str, Any]:
-        return self._app.auth.refresh_me()
+        me = self._app.auth.refresh_me()
+        try:
+            me["vision_quota"] = self._app.cloud.get_vision_quota()
+        except Exception:
+            pass
+        return me
+
+    # ---------- v1.5.1 云端同步 / 浮窗 AI 问做装 / 全服搬砖榜 / 盯盘提醒 / 在线战报短链 ----------
+    def cloud_sync_pull(self) -> dict[str, Any]:
+        res = self._app.cloud.pull_vault()
+        if res.get("ok"):
+            res["config"] = self._app.cfg.get_all()
+            res["stash"] = self._app.stash.get_overview()
+            res["farming"] = self._app.get_farming_summary()
+            self._app._push_js("onCloudVaultSynced", res)
+        return res
+
+    def cloud_sync_push(self) -> dict[str, Any]:
+        return self._app.cloud.push_vault()
+
+    def cloud_sync_filter(self) -> dict[str, Any]:
+        res = self._app.cloud.sync_cloud_filter_to_game(self._app.patches)
+        if res.get("ok"):
+            res["patches"] = self._app.patches.get_overview()
+        return res
+
+    def get_vision_quota(self) -> dict[str, Any]:
+        return {"ok": True, "vision_quota": self._app.cloud.get_vision_quota()}
+
+    def ask_quick_craft(self, raw_item_text: str, market_summary: str = "", goal_hint: str = "") -> dict[str, Any]:
+        res = self._app.cloud.ask_quick_craft(raw_item_text, market_summary=market_summary, goal_hint=goal_hint)
+        if res.get("ok") and isinstance(res.get("billing"), dict) and res["billing"].get("quota"):
+            acc = self._app.auth.get_cached_state()
+            acc["quota"] = res["billing"]["quota"]
+            self._app._push_js("onAccountUpdated", acc)
+        return res
+
+    def get_strategy_board(self, realm: str = "") -> dict[str, Any]:
+        return self._app.cloud.fetch_strategy_board(realm=realm)
+
+    def submit_strategy_report(self) -> dict[str, Any]:
+        return self._app.cloud.submit_strategy_report(
+            self._app.watcher.get_snapshot(),
+            self._app.get_farming_summary(),
+        )
+
+    def create_share_card(self, title: str, kind: str, summary_md: str, tags: list[str] | None = None) -> dict[str, Any]:
+        res = self._app.cloud.create_share_card(title, kind, summary_md, tags=tags)
+        if res.get("ok") and res.get("url"):
+            set_clipboard_text(str(res["url"]))
+        return res
+
+    def copy_image_to_clipboard(self, data_url: str) -> dict[str, Any]:
+        ok = set_clipboard_image_data_url(data_url)
+        return {
+            "ok": ok,
+            "message": "高清战报图已复制到剪贴板！切到 QQ 群/微信按 Ctrl+V 即可直接发送！" if ok else "复制图片到剪贴板失败",
+        }
+
+    def save_price_alerts(self, alerts: list[dict[str, Any]]) -> dict[str, Any]:
+        clean = [a for a in (alerts or []) if isinstance(a, dict) and str(a.get("query") or "").strip()][:15]
+        self._app.cfg.update({"price_alerts": clean})
+        triggered = self._app.cloud.evaluate_price_alerts(self._app.trade.market_snap)
+        if self._app.cfg.get("auth_token"):
+            threading.Thread(target=self._app.cloud.push_vault, daemon=True).start()
+        return {"ok": True, "price_alerts": clean, "triggered": triggered}
+
+    def open_account_register(self) -> dict[str, Any]:
+        base = (self._app.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
+        webbrowser.open(f"{base}/?register=1")
+        return {"ok": True}
 
     def check_update(self, force: bool = True) -> dict[str, Any]:
         res = self._app.updater.check_update(force=bool(force))
@@ -624,6 +714,7 @@ class PoE2LabOverlayApp:
         self.farming = FarmingLedger(self.cfg)
         self.stash = StashValuationEngine()
         self.auth = AuthClient(self.cfg)
+        self.cloud = CloudSyncClient(self.cfg, self.auth, self.stash, self.farming)
         self.updater = DesktopUpdater(
             self.cfg,
             active_hotfix_version=str(HOTFIX_INFO.get("hotfix_version") or HOTFIX_VERSION),
@@ -1113,10 +1204,16 @@ class PoE2LabOverlayApp:
                 self._push_js("onPriceResult", res)
 
     def _background_market_loop(self) -> None:
-        # 启动后立即异步同步国际服最新行情，随后每 30 分钟自动刷新
+        # 启动后立即异步同步国际服最新行情，随后每 30 分钟自动刷新并检测通货/暗金盯盘价格提醒
         while not self._stop_evt.is_set():
             summary = self.trade.sync_market(force=True)
             self._push_js("onMarketUpdated", summary)
+            try:
+                hits = self.cloud.evaluate_price_alerts(self.trade.market_snap)
+                for h in hits[:3]:
+                    self._push_js("onHotkeyNotice", {"ok": True, "message": h["message"]})
+            except Exception:
+                pass
             self._stop_evt.wait(30 * 60)
 
     def _start_tray(self) -> None:
@@ -1381,12 +1478,14 @@ def run_self_test() -> int:
     assert demo["run_count"] == 4 and demo["trade_whisper_count"] == 2
     print(f"[PASS] Client.txt parser: runs={demo['run_count']} whispers={demo['trade_whisper_count']} avg={demo['avg_sec']}s")
 
-    # Verify AuthClient & DesktopUpdater initialization cleanly
+    # Verify AuthClient, CloudSyncClient & DesktopUpdater initialization cleanly
     ac = AuthClient(cfg)
     assert isinstance(ac.get_cached_state(), dict)
+    cs = CloudSyncClient(cfg, ac, StashValuationEngine(), FarmingLedger(cfg))
+    assert isinstance(cs.evaluate_price_alerts({"items": [], "rates": {}}), list)
     upd = DesktopUpdater(cfg)
     assert upd.current_core == APP_VERSION
-    print(f"[PASS] AuthClient & DesktopUpdater initialized (core={upd.current_core}, hotfix={upd.current_hotfix})")
+    print(f"[PASS] AuthClient, CloudSyncClient & DesktopUpdater initialized (core={upd.current_core}, hotfix={upd.current_hotfix})")
     print("[SELF-TEST OK]")
     return 0
 

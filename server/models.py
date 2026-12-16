@@ -286,3 +286,36 @@ class AiFeedback(Base):
     status: Mapped[str] = mapped_column(String(16), index=True, default="open", nullable=False)  # open | resolved | ignored
     admin_note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+
+
+class UserCloudVault(Base):
+    """网页端 ↔ 桌面端云端漫游保险库（开荒进度 / 仓库财富曲线 / 刷图账本 / 价格盯盘 / PoB2 / 过滤配置，严禁存 POESESSID）。"""
+    __tablename__ = "user_cloud_vaults"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True, nullable=False)
+    campaign_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    stash_history_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    farming_ledger_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    price_alerts_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    pob_profile_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    filter_preset_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    overlay_prefs_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class FarmingStrategyReport(Base):
+    """全服 1.0 搬砖策略实测众包样本（仅统计匿名策略耗时与 D/小时，供全服时薪榜汇总）。"""
+    __tablename__ = "farming_strategy_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    realm: Mapped[str] = mapped_column(String(16), index=True, default="global", nullable=False)
+    strategy_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    strategy_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    maps_run: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    avg_map_sec: Mapped[float] = mapped_column(Float, default=180.0, nullable=False)
+    cost_per_map_ex: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    div_per_hour: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    net_divine: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)

@@ -658,9 +658,10 @@
               <button class="btn btn-primary" style="padding:9px 12px" onclick="PoE2Workshop.exportFilter('zip')">📦 下载一键安装 ZIP（含 .bat）</button>
               <button class="btn btn-gold-outline" style="padding:9px 12px" onclick="PoE2Workshop.exportFilter('filter')">⬇ 仅下载 .filter 文件</button>
             </div>
-            <div style="display:flex;gap:8px;margin-top:8px">
-              <button class="btn" style="flex:1;padding:6px 10px" onclick="PoE2Workshop.copyFilterText()">📋 复制完整过滤代码</button>
-              <button class="btn" style="padding:6px 10px" onclick="PoE2Workshop.toggleFilterCode()">查看源码</button>
+            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+              <button class="btn btn-gold-outline" style="flex:1;padding:6px 10px" id="wk-btn-cloud-filter" onclick="PoE2Workshop.saveFilterToCloud()" title="登录后保存到云端，在桌面悬浮助手点「同步网页云端过滤」即可一键直装进游戏">☁️ 保存到云端（桌面一键同步）</button>
+              <button class="btn" style="padding:6px 10px" onclick="PoE2Workshop.copyFilterText()">📋 复制代码</button>
+              <button class="btn" style="padding:6px 10px" onclick="PoE2Workshop.toggleFilterCode()">源码</button>
             </div>
           </div>
 
@@ -2388,7 +2389,7 @@
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                专为《流放之路 2》1.0 打造的一站式全能查价与搬砖桌面端（<strong>v1.5.0.1 重磅升级</strong>）：支持鼠标旁半透明悬浮查价与<strong>自动 T 级多档组合报价矩阵</strong>、<strong>假挂单压价去噪</strong>、<strong>一键传送卖家藏身处买货</strong>；三大识图场景（<kbd>Alt+A</kbd> 框选/<kbd>Ctrl+V</kbd> 贴图装备查价、<kbd>Alt+G</kbd> 地面掉落估价、<kbd>Alt+V</kbd> 私人仓库图标识图）全面升级为<strong>多模态视觉 AI + 1.0 数据库核验</strong>（不扣每日提问次数），更有 <kbd>Alt+M</kbd> 透明穿透刷图收益 HUD、离线中文报价值语音过滤与百 KB 应用内静默热更新！
+                专为《流放之路 2》1.0 打造的一站式全能查价与搬砖桌面端（<strong>v1.5.1 全新升级</strong>）：鼠标旁透明查价窗支持<strong>自动 T 级多档组合报价</strong>、<strong>一键传送卖家藏身处买货</strong>与<strong>浮窗内 5 秒 AI 问做装</strong>；三大识图（<kbd>Alt+A</kbd> 截图 / <kbd>Alt+G</kbd> 地面 / <kbd>Alt+V</kbd> 仓库图标）采用<strong>视觉 AI + 1.0 库核验</strong>；免费登录更享<strong>网页↔桌面云端漫游同步（过滤一键下发）</strong>、<strong>全服 1.0 搬砖时薪榜</strong>、<strong>通货盯盘提醒</strong>及<strong>一键复制战报图发群 / 在线短链</strong>！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
@@ -2573,6 +2574,33 @@
     `;
   }
 
+  async function saveFilterToCloud() {
+    if (typeof CURRENT_USER === "undefined" || !CURRENT_USER) {
+      toast("免费登录流放实验室账号后，即可把过滤配置云端同步到桌面端一键直装！");
+      if (typeof openAuthModal === "function") openAuthModal("register");
+      return;
+    }
+    const btn = document.getElementById("wk-btn-cloud-filter");
+    if (btn) { btn.disabled = true; btn.textContent = "☁️ 同步中…"; }
+    try {
+      const resp = await fetch("/api/desktop/vault", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filter_preset: STATE.filter }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok) {
+        toast("☁️ 过滤配置已保存到云端！打开桌面悬浮助手点「同步网页云端过滤」即可一键安装进游戏！");
+      } else {
+        toast(data.detail || data.error || "保存到云端失败");
+      }
+    } catch (e) {
+      toast("保存失败：" + (e.message || e));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "☁️ 保存到云端（桌面一键同步）"; }
+    }
+  }
+
   function copyRaw(text, label) { copyText(text, label); }
 
   window.PoE2Workshop = {
@@ -2580,6 +2608,7 @@
     switchTab,
     setTab: switchTab,
     getTab: () => STATE.tab || "desktop",
+    saveFilterToCloud,
     resetCurrentTab,
     setStrictness,
     setFilterField,

@@ -331,8 +331,9 @@
                   <input type="checkbox" id="pf-voice" checked style="width:15px;height:15px;accent-color:#D8A85A" />
                   <span>🔊 开启「掉落实时语音报价值」(<code>CustomAlertSoundOptional</code> · ≥1D 单品直报约几神圣，100% 合规不改包)</span>
                 </label>
-                <div class="row" style="gap:6px;margin-bottom:9px">
+                <div class="row" style="gap:6px;margin-bottom:9px;flex-wrap:wrap">
                   <button type="button" class="btn btn-primary btn-sm" id="btn-pf-install" onclick="PoE2OverlayUI.installFilterNow()">一键生成并直装进游戏</button>
+                  <button type="button" class="btn btn-sm" id="btn-pf-cloud" onclick="PoE2OverlayUI.syncCloudFilterNow()" title="一键同步你在网页端「掉落过滤工坊」保存到云端的自定义过滤规则到游戏目录">☁️ 同步网页云端过滤</button>
                   <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.runChatCmd('/reloaditemfilter')">游戏内热重载 (F6)</button>
                   <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('documents')">打开过滤目录</button>
                 </div>
@@ -415,6 +416,8 @@
                 <button type="button" class="btn btn-primary btn-sm" id="btn-hud-toggle" onclick="PoE2OverlayUI.toggleFloatingHud()">打开透明刷图 HUD (Alt+M)</button>
                 <button type="button" class="btn btn-cyan btn-sm" id="btn-hud-lock" onclick="PoE2OverlayUI.toggleHudLockFromMain()">🔒 穿透锁 (Alt+L)</button>
                 <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.toggleHudLayoutFromMain()">切换横/竖排</button>
+                <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.copyFarmingBattleReport()" title="生成高清暗金刷图时薪战报图并直接复制到剪贴板，去 QQ 群按 Ctrl+V 即可发送">📸 复制战报图发群</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.shareFarmingReportLink()" title="登录后生成可点击的 poe2lab.cc/s/xxx 在线刷图战报短链">🔗 战报短链</button>
                 <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetFarmingSession()">重置本轮账本</button>
               </div>
             </div>
@@ -457,6 +460,23 @@
               <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="div_hr" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 时薪 D/h</label>
               <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="deaths" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 阵亡</label>
               <label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" data-hf="whisper" checked onchange="PoE2OverlayUI.onToggleHudField(this)" /> 交易密语</label>
+            </div>
+          </div>
+
+          <!-- v1.5.1 全服 1.0 搬砖策略实测时薪榜 -->
+          <div class="card card-cyan">
+            <div class="row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+              <div class="row" style="gap:8px">
+                <strong style="font-size:13.5px;color:var(--cyan-bright)">🏆 今日 1.0 全服搬砖策略实测时薪榜</strong>
+                <span class="pill pill-gold" id="strat-board-badge">实时汇总</span>
+              </div>
+              <div class="row" style="gap:6px">
+                <button type="button" class="btn btn-sm" id="btn-strat-submit" onclick="PoE2OverlayUI.submitMyStrategyReport()" title="匿名上报本轮 >=3 图实测效率，共建社区真实搬砖榜">匿名上报本轮实测</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.refreshStrategyBoard()">刷新榜单</button>
+              </div>
+            </div>
+            <div id="strategy-board-root" class="stack" style="gap:6px">
+              <div class="dim" style="font-size:12px">正在拉取全服 1.0 搬砖策略实测数据…</div>
             </div>
           </div>
 
@@ -538,12 +558,22 @@
               </div>
               <div id="stash-tabs-root" class="stack" style="max-height:360px;overflow-y:auto"></div>
             </div>
-            <div class="card">
-              <div class="card-title">
-                <span>全仓高价值单品 Top 20 &amp; 资产趋势</span>
+            <div class="stack">
+              <div class="card">
+                <div class="card-title">
+                  <span>全仓高价值单品 Top 20 &amp; 资产趋势</span>
+                </div>
+                <div class="pace-bars" id="stash-hist-bars" style="margin-bottom:8px"></div>
+                <div style="max-height:220px;overflow-y:auto" id="stash-top-items-root"></div>
               </div>
-              <div class="pace-bars" id="stash-hist-bars" style="margin-bottom:8px"></div>
-              <div style="max-height:280px;overflow-y:auto" id="stash-top-items-root"></div>
+              <!-- v1.5.1 通货 / 暗金游戏内盯盘价格提醒 -->
+              <div class="card card-cyan">
+                <div class="card-title">
+                  <span>🔔 通货 / 暗金盯盘价格提醒（登录后自动云同步）</span>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.addPriceAlertPrompt()">+ 新增盯盘</button>
+                </div>
+                <div id="price-alerts-root" class="stack" style="gap:5px;max-height:160px;overflow-y:auto"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -889,9 +919,15 @@
       <div class="ov-modal-body">
         <!-- Guest Login Form -->
         <div id="acc-login-view" class="stack">
-          <p class="muted" style="margin:0;font-size:12px;line-height:1.65">
-            直接使用 <code>poe2lab.cc</code> 网页端已注册的用户名（或邮箱）与密码登录。本机仅加密保存短期登录令牌，<strong>绝不保存明文密码</strong>。
-          </p>
+          <div style="padding:9px 11px;border-radius:8px;background:linear-gradient(135deg,rgba(216,168,90,0.14),rgba(92,199,191,0.09));border:1px solid rgba(216,168,90,0.42);font-size:11.5px;line-height:1.65">
+            <div style="font-weight:700;color:var(--gold-bright);margin-bottom:3px">✨ 免费注册/登录流放实验室账号 · 立即解锁 6 大免费特权：</div>
+            <div class="muted">
+              • <strong>浮窗 AI 问做装</strong>：由游客 3 次提升至 <strong>20 次/天</strong>，自动存网页历史<br/>
+              • <strong>AI 视觉识图 (Alt+A/G/V)</strong>：由 5 次提升至 <strong>30 次/天</strong>高速核验<br/>
+              • <strong>多设备云端漫游</strong>：开荒进度 / 仓库财富曲线 / 盯盘规则 / 网页过滤一键同步<br/>
+              • <strong>全服搬砖时薪榜</strong>全量解锁 + <strong>在线鉴宝/战报短链</strong> (poe2lab.cc/s/xxx)
+            </div>
+          </div>
           <div>
             <label class="field-label" for="acc-input-user">用户名或注册邮箱</label>
             <input type="text" id="acc-input-user" placeholder="输入网页版用户名或邮箱" autocomplete="username" onkeydown="if(event.key==='Enter')PoE2OverlayUI.submitAccountLogin()" />
@@ -902,7 +938,7 @@
           </div>
           <div id="acc-login-err" class="ov-err-box" hidden></div>
           <div class="row-between" style="padding-top:4px">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openWebPortal()">还没有账号？去网页免费注册 ↗</button>
+            <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.openRegisterPortal()">还没有账号？15 秒免费注册 ↗</button>
             <button type="button" class="btn btn-primary" id="btn-acc-submit" onclick="PoE2OverlayUI.submitAccountLogin()">立即登录</button>
           </div>
         </div>
@@ -920,11 +956,22 @@
             </div>
             <div class="dim mono" id="acc-prof-email" style="font-size:11.5px;margin-bottom:8px">poe2lab.cc</div>
             <div class="row-between" style="font-size:12px;margin-bottom:4px">
-              <span class="muted">今日免费 AI 额度</span>
+              <span class="muted">今日免费 AI 做装/构筑额度</span>
               <strong class="mono" id="acc-quota-text" style="color:var(--cyan-bright)">—</strong>
             </div>
-            <div class="ov-progress-track">
+            <div class="ov-progress-track" style="margin-bottom:8px">
               <div class="ov-progress-fill cyan" id="acc-quota-bar" style="width:100%"></div>
+            </div>
+            <div class="row-between" style="font-size:12px;margin-bottom:4px">
+              <span class="muted">今日 AI 视觉识图 (Alt+A/G/V)</span>
+              <strong class="mono" id="acc-vision-text" style="color:var(--gold-bright)">30 / 30 次</strong>
+            </div>
+            <div class="row-between" style="font-size:11.5px;margin-top:6px;padding-top:6px;border-top:1px solid var(--border-subtle)">
+              <span class="dim" id="acc-cloud-time">☁️ 云端漫游：尚未同步</span>
+              <div class="row" style="gap:5px">
+                <button type="button" class="btn btn-sm" id="btn-cloud-push" onclick="PoE2OverlayUI.cloudPushNow()">☁️ 备份上传</button>
+                <button type="button" class="btn btn-cyan btn-sm" id="btn-cloud-pull" onclick="PoE2OverlayUI.cloudPullNow()">☁️ 拉取同步</button>
+              </div>
             </div>
           </div>
           <div class="row-between">

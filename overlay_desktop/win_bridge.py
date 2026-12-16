@@ -811,6 +811,49 @@ def set_clipboard_text(text: str) -> bool:
     return False
 
 
+def set_clipboard_image_data_url(data_url: str) -> bool:
+    """将 Canvas 生成的 PNG Data URL 直接写入 Windows 剪贴板（CF_DIB），玩家去 QQ 群/微信按 Ctrl+V 即可直接发图！"""
+    import base64
+    import io
+    from PIL import Image
+
+    raw = (data_url or "").strip()
+    if "," in raw:
+        raw = raw.split(",", 1)[1]
+    if not raw:
+        return False
+    try:
+        img = Image.open(io.BytesIO(base64.b64decode(raw))).convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, format="BMP")
+        dib = buf.getvalue()[14:]  # 剥离 14 字节 BITMAPFILEHEADER 得到标准 CF_DIB
+    except Exception:
+        return False
+
+    CF_DIB = 8
+    suppress_clipboard_watcher(1.2)
+    for _ in range(12):
+        if user32.OpenClipboard(0):
+            try:
+                user32.EmptyClipboard()
+                hmem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(dib))
+                if not hmem:
+                    return False
+                ptr = kernel32.GlobalLock(hmem)
+                if not ptr:
+                    return False
+                try:
+                    ctypes.memmove(ptr, dib, len(dib))
+                finally:
+                    kernel32.GlobalUnlock(hmem)
+                user32.SetClipboardData(CF_DIB, hmem)
+                return True
+            finally:
+                user32.CloseClipboard()
+        time.sleep(0.02)
+    return False
+
+
 def _send_single_key(vk: int, is_up: bool) -> int:
     """发送带真实硬件扫描码 (wScan) 的单次键盘事件，兼容 PoE2 DX12/Vulkan/国服客户端。"""
     inp = INPUT()

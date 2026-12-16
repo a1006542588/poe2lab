@@ -452,6 +452,20 @@ def api_workshop_diagnose(
     guard = concurrency_guard if user is not None else guest_concurrency_guard
     guard_key = user.id if user is not None else f"guest:{guest_ip}"
 
+    # 多模态视觉 AI 公平配额：游客 5 次/天体验，免费登录账号立即解锁 30 次/天高速通道（且不扣每日 20 次构筑对话额度）
+    from server.routers.desktop_sync_routes import get_vision_quota
+    vq_before = get_vision_quota(db, user, guest_ip)
+    if vq_before["remaining_today"] <= 0:
+        if user is None:
+            raise HTTPException(
+                status_code=401,
+                detail=f"今日游客免费 {vq_before['daily_limit']} 次 AI 视觉识图已用完！免费注册/登录流放实验室账号，立即解锁每日 {vq_before['member_limit']} 次高速 AI 识图 + 云端资产同步（不扣每日构筑提问次数）！",
+            )
+        raise HTTPException(
+            status_code=429,
+            detail=f"今日 AI 视觉识图次数（{vq_before['daily_limit']} 次）已达上限，将于明日 00:00 自动重置。",
+        )
+
     if user is not None:
         ok_bal, bal_micro = precheck_user_balance(db, user.id)
         if not ok_bal:
@@ -591,6 +605,20 @@ def api_workshop_vision_scan(
     guard = concurrency_guard if user is not None else guest_concurrency_guard
     guard_key = user.id if user is not None else f"guest:{guest_ip}"
 
+    # 多模态视觉 AI 公平配额：游客 5 次/天体验，免费登录账号立即解锁 30 次/天高速通道（且不扣每日 20 次构筑对话额度）
+    from server.routers.desktop_sync_routes import get_vision_quota
+    vq_before = get_vision_quota(db, user, guest_ip)
+    if vq_before["remaining_today"] <= 0:
+        if user is None:
+            raise HTTPException(
+                status_code=401,
+                detail=f"今日游客免费 {vq_before['daily_limit']} 次 AI 视觉识图已用完！免费注册/登录流放实验室账号，立即解锁每日 {vq_before['member_limit']} 次高速 AI 识图 + 云端资产同步（不扣每日构筑提问次数）！",
+            )
+        raise HTTPException(
+            status_code=429,
+            detail=f"今日 AI 视觉识图次数（{vq_before['daily_limit']} 次）已达上限，将于明日 00:00 自动重置。",
+        )
+
     if user is not None:
         ok_bal, bal_micro = precheck_user_balance(db, user.id)
         if not ok_bal:
@@ -682,6 +710,7 @@ def api_workshop_vision_scan(
                 "quota": quota_info,
             }
         verified["billing"] = billing_out
+        verified["vision_quota"] = get_vision_quota(db, user, guest_ip)
         return verified
     except Exception as exc:
         db.rollback()
