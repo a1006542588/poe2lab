@@ -1,0 +1,17 @@
+[package]
+name = "poe2lab_bundle_tool"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+oozextract = "0.5"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

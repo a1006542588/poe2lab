@@ -36,6 +36,7 @@ WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 HOTFIX_PY_FILES = [
     "patch_manager.py",
+    "price_patch_engine.py",
     "trade_client.py",
     "tablet_engine.py",
     "hollow_grid.py",
@@ -64,10 +65,9 @@ HOTFIX_UI_FILES = [
 ]
 
 RELEASE_CHANGELOG = [
-    "【v2.0.2 游戏内真镂空穿透浮层】全新 Win32 逐像素透明 + 硬件鼠标点击穿透网格（支持 12×5 背包、12×12 普通仓与 24×24 大仓），格子中心 100% 透出真实游戏图标、点击直穿游戏，支持一键拖拽/缩放框位校准、切屏自动隐藏与 AI 截框估价！",
-    "【v2.0.2 彻底修复扫包连扫与误判】原生 Ctrl+C 监听严格限定仅在 PoE2 游戏前台生效、扫包模式下静默贴价绝不弹大窗抢焦点、关闭浮层自动停扫、严格头部校验杜绝非引路石误标「I / 留」！",
-    "【v2.0.2 彻底修复误读 1 代旧角色】严格校验官方角色 realm=poe2 并自动拦截腾讯国服返回的流放之路 1 代角色（如 S31 赛季），杜绝读错角色！",
-    "【v2.0.1】1.0 全 8 大先驱碑牌做装攻略、到商人按 F2 合规逐件上架、Client.txt 全中文化刷图统计与管理员提权加固。",
+    "【v2.1.0 重磅新增 · 游戏内原生物价直显补丁】全新自研轻量 Rust 引擎 (poe2lab_bundle_tool.exe，零闭源 DLL)，全面支持国服 WeGame / 国际服 Steam·Epic (Bundles2) 与官网独立端 (Content.ggpk)：直接把 1.0 实时通货（含神圣石今日汇率）、传奇暗金、先驱碑牌底材与 T0/T1 碑牌高价词缀写入游戏原表！背包/仓库/地面/仪式全界面原生显价，自动 SHA-256 备份与读回校验、一键 100% 无损还原！",
+    "【v2.0.2 游戏内真镂空穿透浮层】Win32 逐像素透明 + 硬件点击穿透网格（12×5 背包 / 12×12 仓 / 24×24 大仓），修复扫包连扫与国服误读 1 代旧角色。",
+    "【v2.0.1】1.0 全 8 大先驱碑牌做装攻略、F2 合规逐件上架、Client.txt 全中文化刷图统计与管理员提权加固。",
 ]
 
 
@@ -212,6 +212,7 @@ def main() -> int:
         "--hidden-import", "cloud_sync",
         "--hidden-import", "tablet_engine",
         "--hidden-import", "hollow_grid",
+        "--hidden-import", "price_patch_engine",
         str(ROOT / "overlay_app.py"),
     ]
     print(f"Running PyInstaller --onedir (v{APP_VERSION})...")

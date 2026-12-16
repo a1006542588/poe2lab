@@ -205,7 +205,10 @@
     });
     if (t === "maps") refreshMaps();
     if (t === "stash") refreshStash();
-    if (t === "patches") refreshPatches();
+    if (t === "patches") {
+      refreshPatches();
+      checkPricePatchStatus();
+    }
     if (t === "settings") refreshHotkeys();
   }
 
@@ -993,6 +996,7 @@
     const res = await apiCall("set_game_dir", pathStr || "");
     if (res && res.ok) {
       renderPatchesOverview(res.overview);
+      checkPricePatchStatus();
       toast("已更新《流放之路 2》游戏目录");
     } else if (res && res.error) {
       toast(res.error);
@@ -1003,10 +1007,135 @@
     const res = await apiCall("browse_game_dir");
     if (res && res.ok) {
       renderPatchesOverview(res.overview);
-      toast("已绑定游戏根目录，可点击「只读体检」校验状态");
+      checkPricePatchStatus();
+      toast("已绑定游戏根目录，已自动检测原生物价补丁状态");
     } else if (res && res.error) {
       toast(res.error);
     }
+  }
+
+  /* ==================== v2.1.0 Native In-Game Price Patch (Bundles2 & Content.ggpk) ==================== */
+  function _readPricePatchFormOpts() {
+    return {
+      include_currency: Boolean(document.getElementById("pp-inc-currency")?.checked),
+      include_uniques: Boolean(document.getElementById("pp-inc-uniques")?.checked),
+      include_tablets: Boolean(document.getElementById("pp-inc-tablets")?.checked),
+      min_exalted: Number(document.getElementById("pp-min-ex")?.value || 2),
+      style: String(document.getElementById("pp-style")?.value || "prefix"),
+      target_lang: String(document.getElementById("pp-lang")?.value || "auto"),
+    };
+  }
+
+  function _applyPricePatchFormOpts(opts) {
+    if (!opts || typeof opts !== "object") return;
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.checked = Boolean(v); };
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = String(v); };
+    setChk("pp-inc-currency", opts.include_currency);
+    setChk("pp-inc-uniques", opts.include_uniques);
+    setChk("pp-inc-tablets", opts.include_tablets);
+    setVal("pp-min-ex", opts.min_exalted);
+    setVal("pp-style", opts.style);
+    setVal("pp-lang", opts.target_lang);
+  }
+
+  function renderPricePatchUI(res) {
+    if (!res) return;
+    if (res.options) _applyPricePatchFormOpts(res.options);
+    const pill = document.getElementById("pp-state-pill");
+    const info = document.getElementById("pp-client-info");
+    const log = document.getElementById("pp-status-log");
+    const smpBox = document.getElementById("pp-samples-box");
+
+    if (pill) {
+      if (res.state === "patched") {
+        pill.textContent = "已写入 1.0 物价补丁";
+        pill.className = "pill pill-emerald";
+      } else if (res.state === "original") {
+        pill.textContent = "原版未打补丁";
+        pill.className = "pill pill-cyan";
+      } else if (res.state === "game_updated") {
+        pill.textContent = "游戏已更新 · 建议刷新补丁";
+        pill.className = "pill pill-gold";
+      } else if (res.state === "game_running") {
+        pill.textContent = "游戏运行中 · 请先退出";
+        pill.className = "pill pill-crimson";
+      } else if (res.state === "missing_dir") {
+        pill.textContent = "请先选择游戏目录";
+        pill.className = "pill pill-gold";
+      } else {
+        pill.textContent = res.ok ? "就绪" : "检测异常";
+        pill.className = res.ok ? "pill pill-cyan" : "pill pill-crimson";
+      }
+    }
+
+    if (info && res.client_kind) {
+      const kindLbl = res.client_kind === "ggpk" ? "官网独立端 (Content.ggpk)" : "Bundles2 客户端 (Steam / Epic / WeGame)";
+      const langs = (res.languages_found || []).join(", ") || "自动";
+      info.textContent = `已识别：${kindLbl} · 内含 ${Number(res.file_count || 0).toLocaleString()} 个资源 · 语言表：${langs}`;
+    }
+
+    const meta = res.meta || res.last_meta || {};
+    if (log) {
+      if (res.error) {
+        log.innerHTML = `<div style="color:var(--crimson-bright);font-weight:600">⚠ ${esc(res.error)}</div>`;
+      } else if (res.message) {
+        log.innerHTML = `<div style="color:var(--emerald);font-weight:600">✓ ${esc(res.message)}</div>` +
+          (meta.updated_at ? `<div class="dim" style="margin-top:4px">更新时间：${esc(meta.updated_at)} · 汇率 1D=${esc(meta.d2e)}E · 覆盖 ${esc(meta.files_patched || 0)} 个表（通货/碑牌 ${esc(meta.base_items_patched || 0)} 项 · 暗金 ${esc(meta.uniques_patched || 0)} 项 · 碑牌词缀 ${esc(meta.tablet_mods_patched || 0)} 处）</div>` : "");
+      } else if (res.ok) {
+        const bakTxt = res.has_backup ? "已存在 SHA-256 原始索引备份（支持一键还原）" : "首次写入时将自动备份原始 _.index.bin";
+        log.innerHTML = `<div><strong>客户端状态：</strong>${res.is_patched ? "<span style='color:var(--emerald)'>已启用流放实验室物价补丁</span>" : "原版客户端（尚未写入物价补丁）"}</div>` +
+          `<div class="dim" style="margin-top:4px">${bakTxt} · 索引校验：<code>${esc((res.index_sha256 || "").slice(0, 16))}</code></div>` +
+          (meta.updated_at ? `<div class="dim" style="margin-top:4px">上次刷新：${esc(meta.updated_at)} · 通货/碑牌 ${esc(meta.base_items_patched || 0)} 项 · 暗金 ${esc(meta.uniques_patched || 0)} 项 · 碑牌词缀 ${esc(meta.tablet_mods_patched || 0)} 处</div>` : "");
+      }
+    }
+
+    if (smpBox && Array.isArray(meta.samples) && meta.samples.length) {
+      smpBox.innerHTML = meta.samples.map((s) => `<span class="pill ${s.includes("T0") || s.includes("D]") ? "pill-gold" : "pill-cyan"}">${esc(s)}</span>`).join("");
+    }
+  }
+
+  async function checkPricePatchStatus() {
+    const log = document.getElementById("pp-status-log");
+    if (log) log.textContent = "正在只读体检游戏目录与 _.index.bin 索引状态…";
+    const gdir = document.getElementById("patch-game-dir")?.value || "";
+    const res = await apiCall("get_price_patch_status", gdir);
+    renderPricePatchUI(res);
+    return res;
+  }
+
+  async function applyPricePatchNow() {
+    const btn = document.getElementById("btn-pp-apply");
+    const log = document.getElementById("pp-status-log");
+    if (btn) { btn.disabled = true; btn.textContent = "正在同步行情并写入补丁…"; }
+    if (log) log.textContent = "正在从当前客户端解包原表 → 写入 1.0 最新物价与碑牌词缀 → 执行 SHA-256 读回校验（约 5–10 秒）…";
+    try {
+      const opts = _readPricePatchFormOpts();
+      const gdir = document.getElementById("patch-game-dir")?.value || "";
+      const res = await apiCall("apply_price_patch", opts, gdir);
+      renderPricePatchUI(res);
+      toast(res?.ok ? (res.message || "1.0 原生物价补丁写入成功！") : (res?.error || "写入失败"));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "一键同步最新行情并写入补丁"; }
+    }
+  }
+
+  async function restorePricePatchNow() {
+    const btn = document.getElementById("btn-pp-restore");
+    if (btn) { btn.disabled = true; btn.textContent = "正在无损还原…"; }
+    try {
+      const gdir = document.getElementById("patch-game-dir")?.value || "";
+      const res = await apiCall("restore_price_patch", gdir);
+      renderPricePatchUI(res);
+      toast(res?.ok ? (res.message || "已 100% 无损还原原始游戏索引！") : (res?.error || "还原失败"));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "一键 100% 无损还原"; }
+    }
+  }
+
+  function jumpToPricePatch() {
+    switchTab("patches");
+    switchSubTab("patches", "price_patch");
+    checkPricePatchStatus();
   }
 
   async function runClientZh(action) {
@@ -2967,6 +3096,10 @@
     loadBagDemo,
     stepBagF2,
     appraiseTabletFromClip,
+    checkPricePatchStatus,
+    applyPricePatchNow,
+    restorePricePatchNow,
+    jumpToPricePatch,
     onBagUpdated: (snap) => renderBagMainSummary(snap),
     onOpenTabletGuide: (payload) => {
       switchTab("stash");

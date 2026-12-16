@@ -44,7 +44,8 @@ from auth_client import AuthClient
 from cloud_sync import CloudSyncClient
 from hollow_grid import HollowGridOverlay
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
-from patch_manager import PatchManager, _merge_ini_text
+from patch_manager import PatchManager, _merge_ini_text, is_poe2_running
+from price_patch_engine import PricePatchEngine
 from stash_ledger import FarmingLedger, StashValuationEngine
 from tablet_engine import BagValuationManager, appraise_bag_or_stash_item, appraise_tablet_or_waystone, get_tablet_crafting_guide
 from trade_client import SAMPLE_ITEMS, TradeClient
@@ -574,6 +575,47 @@ class OverlayBridgeAPI:
     def run_client_zh_patch(self, action: str = "status", game_dir: str = "") -> dict[str, Any]:
         return self._app.patches.run_client_zh_patch(action=action, game_dir=game_dir)
 
+    # ---------- v2.1.0 游戏内原生物价直显补丁（国际服 + 腾讯 WeGame 国服 Bundles2 / Content.ggpk） ----------
+    def get_price_patch_status(self, game_dir: str = "") -> dict[str, Any]:
+        running, procs = is_poe2_running()
+        res = self._app.price_patch.get_status(game_dir=game_dir, poe2_running=running)
+        res["poe2_procs"] = procs
+        res["options"] = self._app.cfg.get("price_patch_options") or {}
+        return res
+
+    def apply_price_patch(self, opts: dict[str, Any] | None = None, game_dir: str = "") -> dict[str, Any]:
+        running, procs = is_poe2_running()
+        if isinstance(opts, dict):
+            merged = dict(self._app.cfg.get("price_patch_options") or {})
+            merged.update(opts)
+            self._app.cfg.update({"price_patch_options": merged})
+        else:
+            merged = dict(self._app.cfg.get("price_patch_options") or {})
+        # 确保有最新行情再写入
+        if not (self._app.trade.market_snap or {}).get("items"):
+            self._app.trade.sync_market(force=True)
+        realm = self._app.cfg.get("realm") or "global"
+        res = self._app.price_patch.apply_patch(
+            game_dir=game_dir,
+            market_snap=self._app.trade.market_snap,
+            realm=realm,
+            d2e=self._app._get_current_d2e(),
+            d2c=self._app._get_current_d2c(),
+            options=merged,
+            poe2_running=running,
+            running_procs=procs,
+        )
+        res["options"] = merged
+        return res
+
+    def restore_price_patch(self, game_dir: str = "") -> dict[str, Any]:
+        running, procs = is_poe2_running()
+        return self._app.price_patch.restore_patch(
+            game_dir=game_dir,
+            poe2_running=running,
+            running_procs=procs,
+        )
+
     def install_loot_filter(self, opts: dict[str, Any]) -> dict[str, Any]:
         mkt_items = (self._app.trade.market_snap or {}).get("items") or []
         return self._app.patches.install_loot_filter(opts or {}, market_items=mkt_items)
@@ -1020,6 +1062,7 @@ class PoE2LabOverlayApp:
         self.cfg = ConfigStore()
         self.trade = TradeClient(self.cfg)
         self.patches = PatchManager(self.cfg)
+        self.price_patch = PricePatchEngine(self.cfg)
         self.farming = FarmingLedger(self.cfg)
         self.stash = StashValuationEngine()
         self.bag = BagValuationManager(self.cfg)

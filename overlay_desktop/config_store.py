@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.0.2"
-HOTFIX_VERSION = "2.0.2.0"
+APP_VERSION = "2.1.0"
+HOTFIX_VERSION = "2.1.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -105,6 +105,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "hotkeys_migrated_altx": True,
     "cloud_last_sync": "",
     "cloud_filter_preset": {},
+    "price_patch_options": {
+        "include_currency": True,
+        "include_uniques": True,
+        "include_tablets": True,
+        "min_exalted": 2.0,
+        "style": "prefix",
+        "target_lang": "auto",
+    },
+    "price_patch_last_meta": {},
 }
 
 
