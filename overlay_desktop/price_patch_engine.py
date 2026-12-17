@@ -2769,37 +2769,40 @@ class PricePatchEngine:
         # =============================================================
         # 写入前第三方补丁 / 外部修改查验（未选择处理方式时绝不改动游戏文件，先弹窗让用户选「兼容更新」或「彻底覆盖」！）
         # =============================================================
-        if not price_only:
-            tp_bundles = list(insp.get("third_party_bundles") or [])
-            tp_backups = list(insp.get("third_party_backups") or [])
-            ext_mod_after = bool(insp.get("external_modified_after_patch", False))
-            tp_detected = bool(insp.get("third_party_detected") or tp_bundles or tp_backups or ext_mod_after)
-            if tp_detected and not cmode:
-                reasons: list[str] = []
-                if tp_bundles:
-                    reasons.append(f"索引中存在 {len(tp_bundles)} 个第三方自定义补丁包：{', '.join(tp_bundles[:4])}" + (" 等" if len(tp_bundles) > 4 else ""))
-                if tp_backups:
-                    reasons.append(f"目录中存在第三方补丁文件/备份：{', '.join(tp_backups[:4])}" + (" 等" if len(tp_backups) > 4 else ""))
-                if ext_mod_after:
-                    reasons.append("检测到您安装流放实验室补丁后，其他补丁/程序再次修改了游戏索引文件 _.index.bin")
-                summary_txt = "；".join(reasons) or "检测到游戏客户端已安装其他第三方补丁"
-                _emit(100, "检测到其他补丁 · 等待您选择更新或覆盖", summary_txt, "idle")
-                return {
-                    "ok": False,
-                    "code": "third_party_conflict",
-                    "state": "third_party_conflict",
-                    "conflict_info": {
-                        "third_party_bundles": tp_bundles,
-                        "third_party_backups": tp_backups,
-                        "external_modified_after_patch": ext_mod_after,
-                        "has_legacy_zhtw_backup": bool(insp.get("has_legacy_zhtw_backup")),
-                        "has_our_pristine_backup": bool(insp.get("has_backup")),
-                        "client_kind": str(insp.get("client_kind") or "bundles2"),
-                        "reasons": reasons,
-                        "summary": summary_txt,
-                    },
-                    "error": f"检测到客户端已安装其他补丁：{summary_txt}。请选择「兼容更新」或「彻底覆盖」。",
-                }
+        tp_bundles = list(insp.get("third_party_bundles") or [])
+        tp_backups = list(insp.get("third_party_backups") or [])
+        ext_mod_after = bool(insp.get("external_modified_after_patch", False))
+        tp_detected = (
+            bool(insp.get("third_party_detected") or tp_bundles or tp_backups or ext_mod_after)
+            if not price_only
+            else ext_mod_after
+        )
+        if tp_detected and not cmode:
+            reasons: list[str] = []
+            if tp_bundles:
+                reasons.append(f"索引中存在 {len(tp_bundles)} 个第三方自定义补丁包：{', '.join(tp_bundles[:4])}" + (" 等" if len(tp_bundles) > 4 else ""))
+            if tp_backups:
+                reasons.append(f"目录中存在第三方补丁文件/备份：{', '.join(tp_backups[:4])}" + (" 等" if len(tp_backups) > 4 else ""))
+            if ext_mod_after:
+                reasons.append("检测到您安装流放实验室补丁后，其他补丁/程序再次修改了游戏索引文件 _.index.bin")
+            summary_txt = "；".join(reasons) or "检测到游戏客户端已安装其他第三方补丁"
+            _emit(100, "检测到其他补丁 · 等待您选择更新或覆盖", summary_txt, "idle")
+            return {
+                "ok": False,
+                "code": "third_party_conflict",
+                "state": "third_party_conflict",
+                "conflict_info": {
+                    "third_party_bundles": tp_bundles,
+                    "third_party_backups": tp_backups,
+                    "external_modified_after_patch": ext_mod_after,
+                    "has_legacy_zhtw_backup": bool(insp.get("has_legacy_zhtw_backup")),
+                    "has_our_pristine_backup": bool(insp.get("has_backup")),
+                    "client_kind": str(insp.get("client_kind") or "bundles2"),
+                    "reasons": reasons,
+                    "summary": summary_txt,
+                },
+                "error": f"检测到客户端已安装其他补丁：{summary_txt}。请选择「兼容更新」或「彻底覆盖」。",
+            }
 
         cur_glossary_sha = _get_glossary_sha16()
         meta_cli_flags = [

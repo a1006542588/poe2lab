@@ -186,6 +186,11 @@
     // Esc closes open modal first, otherwise hides overlay cleanly back to PoE2
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        const mPc = document.getElementById("modal-patch-conflict");
+        if (mPc && !mPc.hidden) {
+          cancelPatchConflict();
+          return;
+        }
         const mAcc = document.getElementById("modal-account");
         const mUpd = document.getElementById("modal-update");
         const mWish = document.getElementById("modal-wish-quick");
@@ -1991,7 +1996,12 @@
         }
         if (res.third_party_detected) {
           const tpItems = [...(res.third_party_bundles || []), ...(res.third_party_backups || [])].slice(0, 4);
-          extraNotices.push(`<div style="margin-top:4px;color:var(--gold-bright)">⚠️ 检测到其他补丁特征${tpItems.length ? `（${esc(tpItems.join("、"))}）` : ""}，点击「写入补丁」时将弹窗供您选择「兼容更新」或「彻底覆盖」。</div>`);
+          extraNotices.push(
+            `<div style="margin-top:5px;color:var(--gold-bright);display:flex;align-items:center;gap:8px;flex-wrap:wrap">` +
+            `<span>⚠️ 检测到其他补丁特征${tpItems.length ? `（${esc(tpItems.join("、"))}）` : ""}，写入前可选择「兼容更新」或「彻底覆盖」。</span>` +
+            `<button type="button" class="btn btn-ghost btn-sm" style="height:24px;padding:0 9px;font-size:11.5px;border-color:rgba(232,189,108,0.45);color:var(--gold-bright)" onclick="PoE2OverlayUI.openPatchConflictFromStatus()">选择更新 / 覆盖…</button>` +
+            `</div>`,
+          );
         }
         log.innerHTML = `<div><strong>客户端状态：</strong>${stateDesc}</div>` +
           `<div class="dim" style="margin-top:3px">${bakTxt}${res.index_sha256 ? ` · 校验 <code>${esc(String(res.index_sha256).slice(0, 12))}</code>` : ""}</div>` +
@@ -2048,6 +2058,11 @@
       const gdir = document.getElementById("patch-game-dir")?.value || "";
       const res = await apiCall("refresh_price_patch_prices_only", gdir);
       _stopPricePatchTimer();
+      if (res?.code === "third_party_conflict") {
+        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请在弹窗中选择「兼容更新」或「彻底覆盖」", "idle");
+        openPatchConflictModal(res.conflict_info || {}, { kind: "full", gdir });
+        return;
+      }
       if (res?.ok) {
         _setPricePatchProgressUi(100, "极速刷价完成 · 最新市价已写入客户端", res.message || "已完成仅刷市价，全部 BD 定制已保留！", "done");
         renderPricePatchUI(res);
@@ -2148,8 +2163,24 @@
   let _pendingPatchConflict = null;
 
   function openPatchConflictModal(conflictInfo, pendingAction) {
-    _pendingPatchConflict = pendingAction || null;
     closeModals(true);
+    _pendingPatchConflict = pendingAction || { kind: "full" };
+    if (conflictInfo && typeof conflictInfo === "object") {
+      _ppLastStatus = Object.assign({}, _ppLastStatus || { ok: true, state: "original" }, {
+        ok: true,
+        error: "",
+        third_party_detected: true,
+        third_party_bundles: Array.isArray(conflictInfo.third_party_bundles)
+          ? conflictInfo.third_party_bundles
+          : (_ppLastStatus?.third_party_bundles || []),
+        third_party_backups: Array.isArray(conflictInfo.third_party_backups)
+          ? conflictInfo.third_party_backups
+          : (_ppLastStatus?.third_party_backups || []),
+        external_modified_after_patch: Boolean(
+          conflictInfo.external_modified_after_patch ?? _ppLastStatus?.external_modified_after_patch,
+        ),
+      });
+    }
     const sumEl = document.getElementById("pc-conflict-summary");
     const listEl = document.getElementById("pc-conflict-list");
     const reasons = Array.isArray(conflictInfo?.reasons) && conflictInfo.reasons.length
@@ -2164,6 +2195,38 @@
     const m = document.getElementById("modal-patch-conflict");
     if (m) m.hidden = false;
     _setBackgroundInert(true);
+    setTimeout(() => {
+      document.getElementById("btn-pc-update")?.focus();
+    }, 40);
+  }
+
+  function openPatchConflictFromStatus() {
+    const st = _ppLastStatus || {};
+    const reasons = [];
+    const tpB = Array.isArray(st.third_party_bundles) ? st.third_party_bundles : [];
+    const tpBk = Array.isArray(st.third_party_backups) ? st.third_party_backups : [];
+    if (tpB.length) {
+      reasons.push(`索引中存在 ${tpB.length} 个第三方自定义补丁包：${tpB.slice(0, 4).join("、")}${tpB.length > 4 ? " 等" : ""}`);
+    }
+    if (tpBk.length) {
+      reasons.push(`目录中存在第三方补丁文件/备份：${tpBk.slice(0, 4).join("、")}${tpBk.length > 4 ? " 等" : ""}`);
+    }
+    if (st.external_modified_after_patch) {
+      reasons.push("检测到您安装流放实验室补丁后，其他补丁/程序再次修改了游戏索引文件 _.index.bin");
+    }
+    openPatchConflictModal(
+      { reasons, summary: reasons.join("；") || "检测到游戏客户端已安装其他第三方补丁" },
+      { kind: "full" },
+    );
+  }
+
+  function cancelPatchConflict() {
+    _pendingPatchConflict = null;
+    closeModals(true);
+    _setPricePatchProgressUi(100, "已取消写入（未改动任何游戏文件）", "您可以随时点击「写入补丁」重新选择「兼容更新」或「彻底覆盖」。", "idle");
+    if (_ppLastStatus) {
+      renderPricePatchUI(Object.assign({}, _ppLastStatus, { ok: true, error: "", message: "" }));
+    }
   }
 
   function resolvePatchConflict(mode) {
@@ -5923,6 +5986,8 @@
     dismissPatchUpdateBanner,
     quickUpdatePatchFromBanner,
     resolvePatchConflict,
+    cancelPatchConflict,
+    openPatchConflictFromStatus,
     onUpdateProgress,
     onAccountUpdated: (acc) => {
       if (acc) {
