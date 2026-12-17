@@ -1,8 +1,8 @@
 ---
 title: 流放实验室权威知识库总索引与十六大铁律
 slug: 00_index
-summary: PoE2 0.1.0–1.0.0 全版本时间线、AI 绝对禁止触犯的十六大核心机制与做装铁律，以及 00–19 全二十页商业级专题知识库（含 PoB2 算法、双服实时经济、全 60 套深度构筑、Pro 过滤/正则/排障圣经与桌面助手 v2.7.4/原生补丁/国际服完整汉化/许愿池指南）导航地图。
-tags: [index, iron-laws, poe2-vs-poe1, patch-timeline, navigation, 1.0.0, runes-of-aldur, conquerors-of-wraeclast, desktop-v2.7.4, wishlist]
+summary: PoE2 0.1.0–1.0.0 全版本时间线、AI 绝对禁止触犯的十六大核心机制与做装铁律，以及 00–19 全二十页商业级专题知识库（含 PoB2 算法、双服实时经济、全 60 套深度构筑、Pro 过滤/正则/排障圣经与桌面助手 v2.7.5/原生补丁/国际服完整汉化/许愿池指南）导航地图。
+tags: [index, iron-laws, poe2-vs-poe1, patch-timeline, navigation, 1.0.0, runes-of-aldur, conquerors-of-wraeclast, desktop-v2.7.5, wishlist]
 updated: 2026-12-18
 ---
 
@@ -132,4 +132,4 @@ AI 处理用户咨询时，请按问题域调用 `read_wiki_page(slug)` 精读�
 | **16** | `16_deep_bd_analysis_ranged_monk_agility` | `16_deep_bd_analysis_ranged_monk_agility.md` | **全 60 套深度拆解（中 · 24 套）**：弓手（锐眼狙击/电箭/冰箭、追猎 40 层毒）、女猎手战矛（亚马逊溢出命中暴击/流血、仪祭师三戒日耀）、战弩（战术家半价光环/猎巫人）与武圣/祈求者/夏乌拉/古灵节杖逐套深析 | 弓、战矛、战弩、武僧节杖与闪避/偏转体系深度拆解与换装指南 |
 | **17** | `17_deep_bd_analysis_tanks_minions_totems` | `17_deep_bd_analysis_tanks_minions_totems.md` | **全 60 套深度拆解（下 · 17 套）**：重装战士猛击与不死铁龟（泰坦巨人神力/巨人之血、奇塔弗 90% 白甲、战争使者 75% 灵龟格挡）、图腾炮台阵（火力弩炮/震波图腾）与魔侍大军/驯服野兽纯伙伴逐套深析 | 战士猛击、硬核坦克、召唤军团与图腾炮台搭配与避坑精解 |
 | **18** | `18_tools_filter_regex_ini_and_troubleshooting` | `18_tools_filter_regex_ini_and_troubleshooting.md` | **PoE2 1.0 实用工具、Pro 过滤与排障圣经**：Pro 掉落过滤专业编辑器（6 档市价看板/AI 写规则/中文语音包 `CustomAlertSoundOptional`/双向纠错/掉落沙盒/`UnidentifiedItemTier`）、双语避坑正则 (`≤250` 字符)、`poe2_production_Config.ini` 稳帧、国际服双包汉化及官方 AI 助手冲突/`3221226505`/`Bundles2/HighQ` 全排障清单 | 过滤器编写与报错修复、异界正则、掉帧稳帧优化、官方 AI 助手热键冲突与补丁/查价排障 |
-| **19** | `19_desktop_patch_workshop_ai_vision_and_wishlist` | `19_desktop_patch_workshop_ai_vision_and_wishlist.md` | **桌面悬浮助手 `v2.7.4`、客户端原生补丁/国际服完整汉化、AI 识图与许愿池权威指南**：全热键表、多档 T 级查价/反压价/全词缀可选（碑牌双行基底/负向/Local）/内联 AI 问做装、多模态 AI 视觉识图与 12×5 镂空背包网格、14 大原生功能补丁（Nano Banana 图标/阿拉伯数字 1–20/BD 定制/2 秒刷价）× 国际服双包完整汉化、第三方补丁「兼容更新/彻底覆盖」、双层低流量自动更新与社区许愿池永不过期 AI 加油包 | 桌面端安装更新与热键、客户端游戏内显价/图标/汉化补丁、第三方补丁冲突处理、AI 识图、云同步与许愿池反馈激励 |
+| **19** | `19_desktop_patch_workshop_ai_vision_and_wishlist` | `19_desktop_patch_workshop_ai_vision_and_wishlist.md` | **桌面悬浮助手 `v2.7.5`、客户端原生补丁/国际服完整汉化、AI 识图与许愿池权威指南**：全热键表、多档 T 级查价/反压价/全词缀可选（碑牌双行基底/负向/Local）/内联 AI 问做装、多模态 AI 视觉识图与 12×5 镂空背包网格、14 大原生功能补丁（Nano Banana 图标/阿拉伯数字 1–20/BD 定制/2 秒刷价）× 国际服双包完整汉化（含 `zh-CN` 防闪退与 INI 自愈）、第三方补丁「兼容更新/彻底覆盖」、双层低流量自动更新与社区许愿池永不过期 AI 加油包 | 桌面端安装更新与热键、客户端游戏内显价/图标/汉化补丁、第三方补丁冲突处理、AI 识图、云同步与许愿池反馈激励 |

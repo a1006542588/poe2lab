@@ -1205,6 +1205,45 @@ def _ensure_ini_subtitles_enabled(
         return False
 
 
+def _detect_broken_global_ini_language(
+    *,
+    is_cn_native_client: bool,
+    ini_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    """只读检查国际服 INI 是否残留会导致启动报错的 language=zh-CN / zh-TW（国服原生客户端严格跳过）。"""
+    if is_cn_native_client:
+        return {"broken": False, "files": [], "bad_values": []}
+    try:
+        from patch_manager import detect_broken_global_ini_language
+
+        return dict(detect_broken_global_ini_language(ini_paths=ini_paths))
+    except Exception:
+        return {"broken": False, "files": [], "bad_values": []}
+
+
+def _sanitize_global_ini_language(
+    *,
+    is_cn_native_client: bool,
+    backups_dir: Path | None = None,
+    ini_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    """自动自愈国际服 poe2_production_Config.ini 中残留的 zh-CN / zh-TW 异常语言项（国服原生客户端严格 NO-OP）。"""
+    if is_cn_native_client:
+        return {"repaired": False, "files": [], "old_values": [], "target_lang": "en", "errors": []}
+    try:
+        from patch_manager import sanitize_global_language_in_ini
+
+        return dict(
+            sanitize_global_language_in_ini(
+                backups_dir=backups_dir if backups_dir is not None else (get_data_dir() / "backups"),
+                ini_paths=ini_paths,
+                target_lang="en",
+            )
+        )
+    except Exception:
+        return {"repaired": False, "files": [], "old_values": [], "target_lang": "en", "errors": []}
+
+
 def _apply_cutscene_subtitles(gp: Path, bak_dir: Path, mode: str = "zh_cn_full") -> dict[str, Any]:
     """写入 Act 1–5 与开场 CG 过场中文字幕（7 份 BOM-UTF8 `*_JA.srt`），并完整记录原始备份状态供 100% 还原。"""
     asset_p = _locate_asset("assets/poe2_cutscene_srts.json")
@@ -2658,6 +2697,10 @@ class PricePatchEngine:
         res["third_party_base"] = bool(res.get("third_party_base", False))
         res["has_legacy_zhtw_backup"] = bool(res.get("has_legacy_zhtw_backup", legacy_zhtw))
         res["is_cn_native_client"] = is_cn_native_client
+        ini_lang_chk = _detect_broken_global_ini_language(is_cn_native_client=is_cn_native_client)
+        res["broken_global_ini_lang"] = bool(ini_lang_chk.get("broken"))
+        res["broken_global_ini_values"] = list(ini_lang_chk.get("bad_values") or [])
+        res["broken_global_ini_files"] = list(ini_lang_chk.get("files") or [])
         res["last_meta"] = last_meta
         res["sync_meta"] = sync_meta
         res["last_price_sync_at"] = sync_meta.get("last_price_sync_at", "")
@@ -3000,6 +3043,7 @@ class PricePatchEngine:
                     if not has_any_functional:
                         _clear_sync_meta(bak_dir)
                         _clear_price_base_cache(bak_dir)
+                        ini_lang_res = _sanitize_global_ini_language(is_cn_native_client=is_cn_native_client)
                         elapsed_sec = round(time.perf_counter() - t_start, 2)
                         zh_font_label = {
                             "cn_serif": "国服筑紫明朝体",
@@ -3027,6 +3071,8 @@ class PricePatchEngine:
                             "zh_bundle_kb": round(int(zh_res.get("zh_bundle_bytes") or 0) / 1024.0, 1),
                             "subtitles_patched": subtitles_patched,
                             "ini_subtitles_enabled": ini_subtitles_updated,
+                            "ini_language_repaired": bool(ini_lang_res.get("repaired")),
+                            "ini_language_old_values": list(ini_lang_res.get("old_values") or []),
                             "legacy_migrated": legacy_migrated,
                             "languages": ["traditional chinese"],
                             "files_patched": int(zh_res.get("zh_patched_count") or 0),
@@ -3036,10 +3082,15 @@ class PricePatchEngine:
                         self.cfg.update({"price_patch_last_meta": meta})
                         srt_txt = f" · 过场字幕 {subtitles_patched} 段" if subtitles_patched else ""
                         mig_txt = "（已自动无损迁移旧版独立汉化）" if legacy_migrated else ""
+                        ini_fix_txt = ""
+                        if ini_lang_res.get("repaired"):
+                            old_v = "/".join(ini_lang_res.get("old_values") or ["zh-CN"])
+                            lang_pick = "繁體中文" if global_zh_mode == "zh_tw_official" else "简体中文"
+                            ini_fix_txt = f" 已自动修复 poe2_production_Config.ini 残留的异常语言项（{old_v} → en），进游戏后在 Options → UI → Language 重新选择「{lang_pick}」即可生效！"
                         done_msg = (
                             f"国际服纯净中文汉化写入成功（{zh_mode_label} · {zh_font_label} · SHA-256 读回校验通过）{mig_txt}！"
                             f"共汉化 {meta['zh_patched_count']} 个文件（转换数据表 {meta['datc64_converted']} 份 · "
-                            f"词缀描述 {meta['csd_promoted']} 份{srt_txt}），英文过滤底表保持 100% 原版兼容！"
+                            f"词缀描述 {meta['csd_promoted']} 份{srt_txt}），英文过滤底表保持 100% 原版兼容！{ini_fix_txt}"
                         )
                         _emit(100, f"纯净汉化完成 · 耗时 {elapsed_sec:.1f}s", done_msg, "done")
                         return {
@@ -3063,6 +3114,8 @@ class PricePatchEngine:
                             "patch_update_available": False,
                             "game_updated_since_patch": False,
                             "conflict_mode": cmode,
+                            "ini_language_repaired": bool(ini_lang_res.get("repaired")),
+                            "ini_language_old_values": list(ini_lang_res.get("old_values") or []),
                             "meta": meta,
                             "message": done_msg,
                         }
@@ -3751,6 +3804,7 @@ class PricePatchEngine:
             _save_sync_meta(bak_dir, sync_meta)
             elapsed_sec = round(time.perf_counter() - t_start, 2)
 
+            ini_lang_res: dict[str, Any] = {"repaired": False, "files": [], "old_values": []}
             if price_only:
                 prev_meta = dict(self.cfg.get("price_patch_last_meta") or {})
                 meta = {
@@ -3787,6 +3841,7 @@ class PricePatchEngine:
                 )
                 _emit(100, f"极速同步完成 · 耗时 {elapsed_sec:.1f}s", done_msg, "done")
             else:
+                ini_lang_res = _sanitize_global_ini_language(is_cn_native_client=is_cn_native_client)
                 zh_mode_label = "简体全词库" if global_zh_mode == "zh_cn_full" else "官方繁中"
                 zh_font_label = {
                     "cn_serif": "国服筑紫明朝体",
@@ -3858,6 +3913,8 @@ class PricePatchEngine:
                     "zh_bundle_kb": round(int(zh_res.get("zh_bundle_bytes") or 0) / 1024.0, 1) if global_zh_active else 0.0,
                     "subtitles_patched": subtitles_patched if global_zh_active else 0,
                     "ini_subtitles_enabled": ini_subtitles_updated if global_zh_active else False,
+                    "ini_language_repaired": bool(ini_lang_res.get("repaired")),
+                    "ini_language_old_values": list(ini_lang_res.get("old_values") or []),
                     "legacy_migrated": legacy_migrated,
                     "zh_skip_note": zh_skip_note,
                     "files_patched": app_res.get("patched_count", staged_count),
@@ -3883,17 +3940,26 @@ class PricePatchEngine:
                     else ""
                 )
                 skip_prefix = f"（{zh_skip_note}）" if zh_skip_note else ""
+                ini_fix_txt = ""
+                if ini_lang_res.get("repaired"):
+                    old_v = "/".join(ini_lang_res.get("old_values") or ["zh-CN"])
+                    if global_zh_active:
+                        lang_pick = "繁體中文" if global_zh_mode == "zh_tw_official" else "简体中文"
+                        ini_fix_txt = f" 已自动修复 poe2_production_Config.ini 残留的异常语言项（{old_v} → en），进游戏后在 Options → UI → Language 重新选择「{lang_pick}」即可生效！"
+                    else:
+                        ini_fix_txt = f" 已自动修复 poe2_production_Config.ini 残留的异常语言项（{old_v} → en），彻底解除启动报错！"
                 done_msg = (
                     f"PoE2 1.0 统一补丁写入成功（SHA-256 逐文件读回通过）{skip_prefix}！"
                     f"{zh_txt}重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）{arabic_txt} · "
                     f"通货/物品 {stats['base_items_patched']} 项 · 引路石/词缀染色 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
-                    f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！"
+                    f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！{ini_fix_txt}"
                 )
                 _emit(
                     100,
                     "全部完成 · SHA-256 读回校验通过",
                     f"功能包 {meta['files_patched']} 个文件（{meta['custom_bundle_kb']} KB）"
                     + (f" + 汉化包 {meta['zh_patched_count']} 个文件（{meta['zh_bundle_kb']} KB）" if global_zh_active else "")
+                    + (" · 已自动修复 INI 异常语言配置" if ini_lang_res.get("repaired") else "")
                     + "，现在可以启动游戏！",
                     "done",
                 )
@@ -3919,6 +3985,8 @@ class PricePatchEngine:
                 "patch_update_available": False,
                 "game_updated_since_patch": False,
                 "conflict_mode": cmode,
+                "ini_language_repaired": bool(ini_lang_res.get("repaired")),
+                "ini_language_old_values": list(ini_lang_res.get("old_values") or []),
                 "meta": meta,
                 "sync_meta": sync_meta,
                 **sync_meta,
@@ -3964,13 +4032,28 @@ class PricePatchEngine:
             _clear_sync_meta(bak_dir)
             _clear_price_base_cache(bak_dir)
             self.cfg.update({"price_patch_last_meta": {}})
+            # 若为国际服客户端，还原时顺带自愈 poe2_production_Config.ini 中残留的 zh-CN / zh-TW 异常项（腾讯国服严格跳过）
+            ini_lang_res: dict[str, Any] = {"repaired": False, "files": [], "old_values": []}
+            post_insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir), "--fast"], timeout=30)
+            if post_insp.get("ok"):
+                post_langs = [str(x).lower() for x in (post_insp.get("languages_found") or [])]
+                post_is_cn = "simplified chinese" in post_langs
+                ini_lang_res = _sanitize_global_ini_language(is_cn_native_client=post_is_cn)
             res["state"] = "original"
             res["subtitles_restored"] = int(srt_rest.get("restored") or 0)
             res["subtitles_removed"] = int(srt_rest.get("removed") or 0)
+            res["ini_language_repaired"] = bool(ini_lang_res.get("repaired"))
+            res["ini_language_old_values"] = list(ini_lang_res.get("old_values") or [])
             srt_note = ""
             if res["subtitles_restored"] or res["subtitles_removed"]:
                 srt_note = f"（已同步还原过场字幕 {res['subtitles_restored']} 份、清理新增字幕 {res['subtitles_removed']} 份）"
-            _emit(100, "还原完成 · 100% 逐字节恢复原版", str(res.get("message") or "已恢复原版客户端！") + srt_note, "done")
+            ini_note = ""
+            if ini_lang_res.get("repaired"):
+                old_v = "/".join(ini_lang_res.get("old_values") or ["zh-CN"])
+                ini_note = f"（已自动清理 poe2_production_Config.ini 异常语言项 {old_v} → en）"
+            full_msg = str(res.get("message") or "已恢复原版客户端！") + srt_note + ini_note
+            res["message"] = full_msg
+            _emit(100, "还原完成 · 100% 逐字节恢复原版", full_msg, "done")
         else:
             _emit(100, "还原未完成", str(res.get("error") or "还原失败"), "error")
         return res

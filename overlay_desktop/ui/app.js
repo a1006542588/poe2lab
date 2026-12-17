@@ -1868,6 +1868,10 @@
     if (res.has_legacy_zhtw_backup) {
       lines.push("迁移提示：检测到旧版第三方汉化备份 (.poe2-zhtw-backups)，写入新版时将自动先无损还原，也可点上方「清理旧版第三方汉化」手动还原。");
     }
+    if (res.broken_global_ini_lang) {
+      const badVals = (res.broken_global_ini_values || ["zh-CN"]).join("/");
+      lines.push(`⚠️ 语言配置异常：检测到 poe2_production_Config.ini 残留 language=${badVals}（会导致国际服启动报 Failed to set language），点击「写入补丁」或「无损还原」将自动修复！`);
+    }
     uLog.textContent = lines.join("\n");
   }
 
@@ -1993,6 +1997,14 @@
         const extraNotices = [];
         if (res.patch_update_available && res.patch_update_reason) {
           extraNotices.push(`<div style="margin-top:4px;color:var(--cyan-bright);font-weight:600">✨ ${esc(res.patch_update_reason)}</div>`);
+        }
+        if (res.broken_global_ini_lang) {
+          const badVals = (res.broken_global_ini_values || ["zh-CN"]).join("/");
+          extraNotices.push(
+            `<div style="margin-top:5px;color:var(--crimson-bright);font-weight:600">` +
+            `⚠️ 检测到 poe2_production_Config.ini 残留异常语言项（<code>${esc(badVals)}</code>），会导致国际服启动闪退；点击「写入补丁」或「无损还原」将自动修复！` +
+            `</div>`,
+          );
         }
         if (res.third_party_detected) {
           const tpItems = [...(res.third_party_bundles || []), ...(res.third_party_backups || [])].slice(0, 4);

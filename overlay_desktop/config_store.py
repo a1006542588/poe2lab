@@ -11,10 +11,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.7.4"
-HOTFIX_VERSION = "2.7.4.0"
-PATCH_ENGINE_VERSION = "2.7.4"
-PATCH_ENGINE_SUMMARY = "补丁引擎升级：国服 WeGame HighQ 目录白名单零误报、第三方补丁双通道弹窗与进度条直达按钮、GGPK 零膨胀"
+APP_VERSION = "2.7.5"
+HOTFIX_VERSION = "2.7.5.0"
+PATCH_ENGINE_VERSION = "2.7.5"
+PATCH_ENGINE_SUMMARY = "紧急修复国际服 Steam 切换简体中文报 Failed to set language to zh-CN 崩溃，并自动自愈 poe2_production_Config.ini 残留语言配置"
 APP_NAME = "PoE2LabOverlay"
 
 

@@ -2916,6 +2916,12 @@ fn patch_languages_dat(raw: &[u8], mode: &str) -> Result<Vec<u8>, String> {
             row.s1 = "Japanese".to_string();
             row.s2 = "日本語".to_string();
             found_zhtw = true;
+        } else if row.s3 == "zh-CN" && mode == "zh_cn_full" {
+            // CRITICAL (v2.7.5): Row 7 (zh-CN) originally owns native_name "简体中文" and sits
+            // BEFORE Row 10 (ja-JP). If left untouched, picking "简体中文" in Options -> UI -> Language
+            // resolves to Row 7 (zh-CN), saves `language=zh-CN` to poe2_production_Config.ini,
+            // and crashes Global Steam/Standalone with `Failed to set language to "zh-CN"`!
+            row.s2 = "Simplified Chinese".to_string();
         } else if row.s3 == "ja-JP" {
             row.s1 = "Traditional Chinese".to_string();
             row.s2 = if mode == "zh_cn_full" {
@@ -2931,6 +2937,21 @@ fn patch_languages_dat(raw: &[u8], mode: &str) -> Result<Vec<u8>, String> {
             "languages.dat missing expected rows (zh-TW={}, ja-JP={})",
             found_zhtw, found_jajp
         ));
+    }
+    // Hard invariant: every row's s1 (folder key), s2 (UI dropdown label), and s3 (bcp47) MUST be unique!
+    let mut seen_s1 = HashSet::new();
+    let mut seen_s2 = HashSet::new();
+    let mut seen_s3 = HashSet::new();
+    for row in &rows {
+        if !seen_s1.insert(row.s1.as_str()) {
+            return Err(format!("languages.dat duplicate s1 after patch: {}", row.s1));
+        }
+        if !seen_s2.insert(row.s2.as_str()) {
+            return Err(format!("languages.dat duplicate s2 after patch: {}", row.s2));
+        }
+        if !seen_s3.insert(row.s3.as_str()) {
+            return Err(format!("languages.dat duplicate s3 after patch: {}", row.s3));
+        }
     }
 
     let write_u16z = |out: &mut Vec<u8>, s: &str| {
@@ -6072,5 +6093,67 @@ mod tests {
         assert!(!is_known_official_bundle_name("zhtw_patch"));
         assert!(!is_known_official_bundle_name("caimogu/zh_mod"));
         assert!(!is_known_official_bundle_name("custom_no_effects"));
+    }
+
+    #[test]
+    fn test_patch_languages_dat_unique_labels_no_zh_cn_collision() {
+        let game_dir = Path::new(r"C:\Users\公司\.gemini\antigravity\brain\0b7ec872-0ff9-43b5-ab41-c44f8913154f\scratch\repro_1005");
+        if !game_dir.join("Bundles2").join("_.index.bin").is_file() {
+            return;
+        }
+        let client = detect_client(game_dir).unwrap();
+        let idx_bytes = read_current_index_bytes(&client).unwrap();
+        let scan = scan_index_for_paths(idx_bytes, &["data/balance/languages.dat".to_string()]).unwrap();
+        let h = hash_vpath_with_algo("data/balance/languages.dat", scan.use_murmur);
+        let fr = scan.matched.get(&h).expect("languages.dat missing in index");
+        let bname = &scan.bundles[fr.bundle_index as usize].name;
+        let bbytes = read_bundle_bytes(&client, bname).unwrap();
+        let mut ex = new_boxed_extractor();
+        let raw_lang = decompress_bundle_range_with(&mut ex, &bbytes, fr.offset as usize, fr.size as usize, "lang").unwrap();
+
+        // Both zh_cn_full and zh_tw_official MUST pass uniqueness invariants & keep "简体中文" strictly on ja-JP (never zh-CN)!
+        for mode in ["zh_cn_full", "zh_tw_official"] {
+            let patched = patch_languages_dat(&raw_lang, mode).expect("patch_languages_dat failed");
+            // Re-patching (idempotency) MUST also succeed!
+            let patched_twice = patch_languages_dat(&patched, mode).expect("idempotent re-patch failed");
+            assert_eq!(patched, patched_twice, "patch_languages_dat must be idempotent for {}", mode);
+            // Parse back and verify exact labels
+            let rc = u32::from_le_bytes(patched[0..4].try_into().unwrap()) as usize;
+            assert!(rc >= 11);
+            let mut pos = 4usize;
+            let read_u16z = |buf: &[u8], p: &mut usize| -> String {
+                let mut u16s = Vec::new();
+                while *p + 1 < buf.len() {
+                    let v = u16::from_le_bytes([buf[*p], buf[*p + 1]]);
+                    *p += 2;
+                    if v == 0 { break; }
+                    u16s.push(v);
+                }
+                String::from_utf16(&u16s).unwrap()
+            };
+            let mut cn_s2_holders = Vec::new();
+            for _ in 0..rc {
+                let _id = u32::from_le_bytes(patched[pos..pos + 4].try_into().unwrap());
+                pos += 4;
+                let s1 = read_u16z(&patched, &mut pos);
+                let s2 = read_u16z(&patched, &mut pos);
+                let s3 = read_u16z(&patched, &mut pos);
+                let _s4 = read_u16z(&patched, &mut pos);
+                pos += 12;
+                if s2 == "简体中文" {
+                    cn_s2_holders.push((s1.clone(), s3.clone()));
+                }
+                if s3 == "zh-CN" && mode == "zh_cn_full" {
+                    assert_ne!(s2, "简体中文", "zh-CN row must not keep '简体中文' label!");
+                }
+            }
+            if mode == "zh_cn_full" {
+                assert_eq!(
+                    cn_s2_holders,
+                    vec![("Traditional Chinese".to_string(), "ja-JP".to_string())],
+                    "Only ja-JP row may carry '简体中文' label!"
+                );
+            }
+        }
     }
 }

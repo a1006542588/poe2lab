@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import ssl
+import stat
 import subprocess
 import sys
 import time
@@ -528,6 +529,176 @@ def ensure_subtitles_enabled_in_ini(
         return True
     except Exception:
         return False
+
+
+_FORBIDDEN_GLOBAL_INI_LANGS: frozenset[str] = frozenset({
+    "zh-cn",
+    "zh_cn",
+    "zh-hans",
+    "zh_hans",
+    "zh-hans-cn",
+    "simplified chinese",
+    "简体中文",
+    "zh-tw",
+    "zh_tw",
+    "zh-hant",
+    "zh_hant",
+    "zh-hant-tw",
+    "traditional chinese",
+    "繁體中文",
+})
+
+
+def find_all_global_poe2_config_inis() -> list[Path]:
+    """定位所有可能的国际服 PoE2 配置文件 poe2_production_Config.ini（兼容 OneDrive 重定向，严格排除国服文档目录）。"""
+    doc_roots: list[Path] = []
+    try:
+        doc_roots.append(get_documents_dir())
+    except Exception:
+        pass
+    home = Path.home()
+    doc_roots.extend([
+        home / "Documents",
+        home / "OneDrive" / "Documents",
+    ])
+    for env_key in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val:
+            doc_roots.append(Path(val) / "Documents")
+
+    found: list[Path] = []
+    seen: set[str] = set()
+    for root in doc_roots:
+        cand = root / "My Games" / "Path of Exile 2" / "poe2_production_Config.ini"
+        if not cand.is_file():
+            continue
+        try:
+            key = str(cand.resolve()).lower()
+        except Exception:
+            key = str(cand).lower()
+        if key not in seen:
+            seen.add(key)
+            found.append(cand)
+    return found
+
+
+def detect_broken_global_ini_language(
+    ini_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    """只读检测国际服 poe2_production_Config.ini 是否残留会导致启动闪退的 language=zh-CN / zh-TW 配置。"""
+    targets = list(ini_paths) if ini_paths is not None else find_all_global_poe2_config_inis()
+    broken_files: list[str] = []
+    bad_values: list[str] = []
+    for target_ini in targets:
+        if not target_ini.is_file():
+            continue
+        try:
+            text = target_ini.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        cur_sec = ""
+        file_broken = False
+        for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+            s = ln.strip()
+            if not s or s.startswith((";", "#")):
+                continue
+            if s.startswith("[") and s.endswith("]"):
+                cur_sec = s[1:-1].strip().upper()
+                continue
+            if cur_sec in ("", "LANGUAGE") and "=" in s:
+                k, v = s.split("=", 1)
+                if k.strip().lower() in ("language", "chat_language"):
+                    raw_v = v.strip().strip('"').strip("'")
+                    if raw_v.lower() in _FORBIDDEN_GLOBAL_INI_LANGS:
+                        file_broken = True
+                        if raw_v not in bad_values:
+                            bad_values.append(raw_v)
+        if file_broken:
+            broken_files.append(str(target_ini))
+    return {
+        "broken": bool(broken_files),
+        "files": broken_files,
+        "bad_values": bad_values,
+    }
+
+
+def sanitize_global_language_in_ini(
+    *,
+    backups_dir: Path | None = None,
+    ini_paths: list[Path] | None = None,
+    target_lang: str = "en",
+) -> dict[str, Any]:
+    """自动自愈国际服 poe2_production_Config.ini 中残留的非法语言项（zh-CN / zh-TW 等 → en）。
+
+    - 仅用于国际服（Steam / Epic / 独立端）；调用方必须在确认非腾讯国服原生客户端后调用；
+    - 仅替换已知会触发 `Failed to set language to "zh-CN"` / `"zh-TW"` 崩溃的语言值，保留有效 `en` / `ja-JP` 与全部其他设置；
+    - 修改前自动备份 `poe2_production_Config.ini.orig.bak` 并自动解除只读属性，原子落盘。
+    """
+    targets = list(ini_paths) if ini_paths is not None else find_all_global_poe2_config_inis()
+    repaired_files: list[str] = []
+    old_values: list[str] = []
+    errors: list[str] = []
+    bdir = backups_dir if backups_dir is not None else (get_data_dir() / "backups")
+
+    for target_ini in targets:
+        if not target_ini.is_file():
+            continue
+        try:
+            orig_text = target_ini.read_text(encoding="utf-8", errors="ignore")
+            lines = orig_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            cur_sec = ""
+            changed = False
+            out_lines: list[str] = []
+            for ln in lines:
+                s = ln.strip()
+                if s.startswith("[") and s.endswith("]"):
+                    cur_sec = s[1:-1].strip().upper()
+                    out_lines.append(ln)
+                    continue
+                if cur_sec in ("", "LANGUAGE") and "=" in s and not s.startswith((";", "#")):
+                    k, v = ln.split("=", 1)
+                    k_clean = k.strip()
+                    if k_clean.lower() in ("language", "chat_language"):
+                        raw_v = v.strip().strip('"').strip("'")
+                        if raw_v.lower() in _FORBIDDEN_GLOBAL_INI_LANGS:
+                            changed = True
+                            if raw_v not in old_values:
+                                old_values.append(raw_v)
+                            out_lines.append(f"{k_clean}={target_lang}")
+                            continue
+                out_lines.append(ln)
+            if not changed:
+                continue
+
+            new_text = "\r\n".join(out_lines).rstrip("\r\n") + "\r\n"
+            bdir.mkdir(parents=True, exist_ok=True)
+            orig_bak = bdir / "poe2_production_Config.ini.orig.bak"
+            if not orig_bak.exists():
+                shutil.copy2(target_ini, orig_bak)
+            shutil.copy2(target_ini, bdir / "poe2_production_Config.ini.latest.bak")
+
+            # 若用户此前按网传教程勾选了「只读」，自动解除只读后再原子写回
+            try:
+                mode_bits = target_ini.stat().st_mode
+                if not (mode_bits & stat.S_IWRITE):
+                    os.chmod(target_ini, mode_bits | stat.S_IWRITE | stat.S_IREAD)
+            except Exception:
+                pass
+
+            tmp = target_ini.with_name(f".{target_ini.name}.poe2lab.tmp")
+            tmp.write_bytes(new_text.encode("utf-8"))
+            tmp.replace(target_ini)
+            repaired_files.append(str(target_ini))
+        except Exception as exc:
+            errors.append(f"{target_ini}: {str(exc)[:120]}")
+
+    return {
+        "repaired": bool(repaired_files),
+        "files": repaired_files,
+        "old_values": old_values,
+        "target_lang": target_lang,
+        "errors": errors,
+    }
 
 
 class PatchManager:
