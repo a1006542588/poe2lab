@@ -418,12 +418,12 @@ def detect_poe2_installations() -> list[dict[str, Any]]:
                 label = "Steam / Epic 国际服（支持一键客户端中文补丁）"
             else:
                 kind = "standalone_ggpk"
-                label = "官网独立端国际服 (Content.ggpk)"
+                label = "官网独立端国际服 Content.ggpk（支持一键客户端中文补丁）"
             found.append({
                 "path": s,
                 "kind": kind,
                 "label": label,
-                "supports_client_zh": bool(has_bundles and not is_cn),
+                "supports_client_zh": bool((has_bundles or has_ggpk) and not is_cn),
                 "has_bundles": has_bundles,
                 "has_ggpk": has_ggpk,
             })
@@ -486,6 +486,50 @@ def _merge_ini_text(orig_text: str, updates: dict[str, dict[str, str]]) -> str:
     return "\r\n".join(out_lines).rstrip("\r\n") + "\r\n"
 
 
+def _has_unified_bundle_tool() -> bool:
+    mod_dir = Path(__file__).resolve().parent
+    for cand in (
+        _resource_path("assets/poe2lab_bundle_tool.exe"),
+        mod_dir / "assets" / "poe2lab_bundle_tool.exe",
+        mod_dir / "bundle_tool_rs" / "target" / "release" / "poe2lab_bundle_tool.exe",
+    ):
+        if cand.is_file():
+            return True
+    return False
+
+
+def ensure_subtitles_enabled_in_ini(
+    backups_dir: Path | None = None,
+    ini_path: Path | None = None,
+) -> bool:
+    """安全无损合并 [GENERAL] enable_subtitles=true 到 poe2_production_Config.ini（仅当 INI 已存在时生效）。
+
+    - 首次修改前自动创建 poe2_production_Config.ini.orig.bak 备份；
+    - 绝不触碰键位、画质、登录态等任何其他字段；
+    - 若玩家尚未启动过游戏生成 INI，则静默跳过并返回 False。
+    """
+    try:
+        target_ini = ini_path if ini_path is not None else (get_poe2_documents_dir() / "poe2_production_Config.ini")
+        if not target_ini.is_file():
+            return False
+        orig_text = target_ini.read_text(encoding="utf-8", errors="ignore")
+        merged = _merge_ini_text(orig_text, {"GENERAL": {"enable_subtitles": "true"}})
+        if merged.replace("\r\n", "\n") == orig_text.replace("\r\n", "\n"):
+            return True
+        bdir = backups_dir if backups_dir is not None else (get_data_dir() / "backups")
+        bdir.mkdir(parents=True, exist_ok=True)
+        orig_bak = bdir / "poe2_production_Config.ini.orig.bak"
+        if not orig_bak.exists():
+            shutil.copy2(target_ini, orig_bak)
+        shutil.copy2(target_ini, bdir / "poe2_production_Config.ini.latest.bak")
+        tmp = target_ini.with_name(f".{target_ini.name}.poe2lab.tmp")
+        tmp.write_bytes(merged.encode("utf-8"))
+        tmp.replace(target_ini)
+        return True
+    except Exception:
+        return False
+
+
 class PatchManager:
     """桌面端一站式补丁、过滤、INI 与客户端汉化管理器。"""
 
@@ -506,6 +550,8 @@ class PatchManager:
         docs_dir = get_poe2_documents_dir()
         running, procs = is_poe2_running()
         patcher_exe = _resource_path("assets/poe2_zh_patcher.exe")
+        bundle_tool_ready = _has_unified_bundle_tool()
+        legacy_zhtw_detected = bool(saved_dir and (Path(saved_dir) / ".poe2-zhtw-backups").exists())
         return {
             "ok": True,
             "version": APP_VERSION,
@@ -515,7 +561,8 @@ class PatchManager:
             "documents_exists": docs_dir.exists(),
             "poe2_running": running,
             "poe2_procs": procs,
-            "patcher_bundled": patcher_exe.exists(),
+            "patcher_bundled": bool(bundle_tool_ready or patcher_exe.exists()),
+            "legacy_zhtw_detected": legacy_zhtw_detected,
             "filters": self.list_installed_filters(),
             "ini": self.get_ini_status(),
             "ini_presets": [
@@ -534,16 +581,12 @@ class PatchManager:
         return {"ok": True, "overview": self.get_overview()}
 
     # ------------------------------------------------------------------
-    # A. Steam / Epic 国际服客户端一键中文化（内置 MIT poe2_zh_patcher.exe）
+    # A. 旧版独立汉化兼容恢复/状态检查（v2.7.0 起国际服汉化已全面整合至统一补丁引擎）
     # ------------------------------------------------------------------
     def run_client_zh_patch(self, action: str = "status", game_dir: str = "") -> dict[str, Any]:
         act = (action or "status").strip().lower()
         if act not in ("status", "apply", "restore"):
             return {"ok": False, "error": f"不支持的操作：{act}"}
-
-        patcher = _resource_path("assets/poe2_zh_patcher.exe")
-        if not patcher.exists():
-            return {"ok": False, "error": "未找到内置汉化子引擎 poe2_zh_patcher.exe，请重新下载完整桌面版。"}
 
         target = (game_dir or self.cfg.get("poe2_game_dir") or "").strip()
         if not target:
@@ -555,32 +598,64 @@ class PatchManager:
             return {
                 "ok": False,
                 "state": "missing_dir",
-                "error": "尚未定位 Steam / Epic 国际服《Path of Exile 2》游戏目录，请点击「手动选择游戏目录」指向包含 Bundles2 文件夹的根目录。",
+                "error": "尚未定位国际服《Path of Exile 2》游戏目录，请点击「手动选择游戏目录」指向包含 Bundles2 或 Content.ggpk 的根目录。",
             }
         if is_likely_poe1_path(target):
             return {"ok": False, "state": "poe1_blocked", "error": "检测到该目录为《流放之路 1》，已拒绝修改！"}
 
         gpath = Path(target)
+        has_legacy_backup = (gpath / ".poe2-zhtw-backups").exists()
+        patcher = _resource_path("assets/poe2_zh_patcher.exe")
+        if not patcher.is_file():
+            alt_patcher = Path(__file__).resolve().parent / "assets" / "poe2_zh_patcher.exe"
+            if alt_patcher.is_file():
+                patcher = alt_patcher
+
+        if act == "apply":
+            return {
+                "ok": False,
+                "action": "apply",
+                "state": "use_unified_engine",
+                "game_dir": str(gpath),
+                "error": "国际服客户端汉化已升级整合至「全功能统一原生补丁引擎」（支持大陆全词库简体中文、独立端 Content.ggpk 及与物价/高危补丁 100% 兼容叠加）。请在客户端补丁区勾选「国际服完整汉化」后点击「写入补丁」！",
+            }
+
+        if act == "restore" and not has_legacy_backup:
+            return {
+                "ok": True,
+                "action": "restore",
+                "state": "original",
+                "game_dir": str(gpath),
+                "output": "未检测到旧版独立汉化备份 (.poe2-zhtw-backups)；如需还原统一补丁（含汉化与功能补丁），请点击「一键无损还原」。",
+            }
+
+        if act == "status" and not has_legacy_backup:
+            return {
+                "ok": True,
+                "action": "status",
+                "state": "original",
+                "game_dir": str(gpath),
+                "legacy_zhtw_detected": False,
+                "output": "已就绪 · 国际服汉化已升级至统一原生补丁引擎（支持 Steam / Epic / 独立端 Content.ggpk），请在客户端补丁区勾选「国际服完整汉化」一键写入。",
+            }
+
+        if not patcher.is_file():
+            return {"ok": False, "error": "检测到旧版汉化备份 (.poe2-zhtw-backups)，但未找到内置旧版还原工具 poe2_zh_patcher.exe，请先在 Steam 验证游戏文件完整性。"}
+
         if not (gpath / "Bundles2" / "_.index.bin").is_file():
-            if (gpath / "Content.ggpk").is_file():
-                return {
-                    "ok": False,
-                    "state": "standalone_ggpk",
-                    "error": "当前选中的是官网独立端 (Content.ggpk)。内置客户端中文补丁当前专用于 Steam / Epic 国际服 (Bundles2\\_.index.bin)；独立端可直接用下方过滤/稳帧/市集油猴与 Ctrl+D 悬浮汉化。",
-                }
             return {
                 "ok": False,
                 "state": "no_bundles2",
                 "error": f"所选目录下未找到 Bundles2\\_.index.bin：{target}。请确认选择的是 Path of Exile 2 游戏根目录。",
             }
 
-        if act in ("apply", "restore"):
+        if act == "restore":
             running, procs = is_poe2_running()
             if running:
                 return {
                     "ok": False,
                     "state": "game_running",
-                    "error": f"检测到游戏正在运行 ({', '.join(procs)})！请先完全退出《流放之路 2》并等待 Steam 同步完成后再点击安装/还原。",
+                    "error": f"检测到游戏正在运行 ({', '.join(procs)})！请先完全退出《流放之路 2》并等待 Steam 同步完成后再点击还原。",
                 }
 
         try:
@@ -607,6 +682,7 @@ class PatchManager:
                 "action": act,
                 "state": state,
                 "game_dir": str(gpath),
+                "legacy_zhtw_detected": (gpath / ".poe2-zhtw-backups").exists(),
                 "output": output or ("执行成功" if ok else f"退出码 {proc.returncode}"),
             }
         except subprocess.TimeoutExpired:

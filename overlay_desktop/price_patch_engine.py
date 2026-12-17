@@ -853,6 +853,10 @@ _ROMAN_TIER_SET = {
 }
 
 DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
+    "include_global_zh": False,
+    "global_zh_mode": "zh_cn_full",      # "zh_cn_full" | "zh_tw_official"
+    "global_zh_font": "cn_serif",        # "cn_serif" | "noto_sc" | "vanilla_tc"
+    "global_zh_subtitles": True,         # Act 1-5 + intro cutscene SRT + enable_subtitles=true
     "include_icon_overhaul": True,
     "include_uncut_gems": True,
     "include_arabic_numerals": True,
@@ -876,7 +880,7 @@ DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "auto_sync_interval_hours": 6,  # 0=每次退出游戏, 6/12/24=定时间隔(小时), -1=仅手动
 }
 
-# 3 套一键客户端功能补丁预设方案
+# 3 套一键客户端功能补丁预设方案（严格不包含 include_global_zh/global_zh_*，切换功能预设绝不意外关闭国际服汉化！）
 PATCH_PRESETS: dict[str, dict[str, Any]] = {
     "recommended": {
         "name": "终极推荐全开",
@@ -949,9 +953,36 @@ def _resource_path(rel: str) -> Path:
     return base / rel
 
 
+def _locate_asset(rel_name: str) -> Path | None:
+    """定位内置或热更新覆盖的资产文件（优先模块所在目录/hotfix，再回退 assets/ 与 _MEIPASS）。"""
+    rel = str(rel_name or "").replace("\\", "/").lstrip("/")
+    if not rel:
+        return None
+    mod_dir = Path(__file__).resolve().parent
+    meipass = Path(getattr(sys, "_MEIPASS", mod_dir))
+    fname = Path(rel).name
+    candidates: list[Path] = [
+        mod_dir / rel,
+        mod_dir / "assets" / fname,
+        mod_dir / fname,
+        _resource_path(rel),
+        meipass / "assets" / fname,
+        meipass / fname,
+    ]
+    seen: set[str] = set()
+    for cand in candidates:
+        key = str(cand).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if cand.is_file():
+            return cand
+    return None
+
+
 def get_bundle_tool_exe() -> Path:
-    cand = _resource_path("assets/poe2lab_bundle_tool.exe")
-    if cand.is_file():
+    cand = _locate_asset("assets/poe2lab_bundle_tool.exe")
+    if cand and cand.is_file():
         return cand
     return Path(__file__).resolve().parent / "bundle_tool_rs" / "target" / "release" / "poe2lab_bundle_tool.exe"
 
@@ -988,10 +1019,15 @@ def _clear_sync_meta(bak_dir: Path) -> None:
 
 
 PRICE_BASE_CACHE_DIRNAME = "price_base_cache"
+VIDEO_SRT_BACKUP_DIRNAME = "video_srt_backup"
 
 
-def _load_price_base_cache(bak_dir: Path, expected_orig_sha: str) -> dict[str, Path]:
-    """读取与当前 orig_index_sha256 严格绑定的原版物价底文件缓存（仅含 BaseItemTypes/Words/24张底价图标，~3MB）。"""
+def _load_price_base_cache(
+    bak_dir: Path,
+    expected_orig_sha: str,
+    expected_zh_mode: str = "",
+) -> dict[str, Path]:
+    """读取与当前 orig_index_sha256 及 zh_mode 严格绑定的物价底文件缓存（仅含 BaseItemTypes/Words/24张底价图标，~3MB）。"""
     if not expected_orig_sha:
         return {}
     cdir = bak_dir / PRICE_BASE_CACHE_DIRNAME
@@ -1001,6 +1037,8 @@ def _load_price_base_cache(bak_dir: Path, expected_orig_sha: str) -> dict[str, P
     try:
         meta = json.loads(meta_p.read_text(encoding="utf-8"))
         if str(meta.get("orig_index_sha256") or "") != expected_orig_sha:
+            return {}
+        if str(meta.get("zh_mode") or "") != str(expected_zh_mode or ""):
             return {}
         out: dict[str, Path] = {}
         for vp in (meta.get("files") or []):
@@ -1014,14 +1052,22 @@ def _load_price_base_cache(bak_dir: Path, expected_orig_sha: str) -> dict[str, P
         return {}
 
 
-def _save_price_base_cache(bak_dir: Path, orig_sha: str, extracted_map: dict[str, Path], vpaths: list[str]) -> None:
-    """持久化原版未改动物价底文件快照，供后续 price_only 极速刷价在 2 秒内完成（零重复解包 142MB 索引）。"""
+def _save_price_base_cache(
+    bak_dir: Path,
+    orig_sha: str,
+    extracted_map: dict[str, Path],
+    vpaths: list[str],
+    *,
+    zh_mode: str = "",
+) -> None:
+    """持久化未写价的基线底文件快照（含国际服汉化模式标记），供后续 price_only 极速刷价在 2 秒内完成且绝不混用繁简。"""
     if not orig_sha or not vpaths:
         return
     cdir = bak_dir / PRICE_BASE_CACHE_DIRNAME
+    zh_mode_norm = str(zh_mode or "")
     try:
-        # Merge with existing cache if same orig_sha, otherwise start fresh
-        existing = _load_price_base_cache(bak_dir, orig_sha)
+        # Merge with existing cache only if both orig_sha and zh_mode match, otherwise start fresh
+        existing = _load_price_base_cache(bak_dir, orig_sha, expected_zh_mode=zh_mode_norm)
         if not existing and cdir.exists():
             shutil.rmtree(cdir, ignore_errors=True)
         cdir.mkdir(parents=True, exist_ok=True)
@@ -1038,7 +1084,15 @@ def _save_price_base_cache(bak_dir: Path, orig_sha: str, extracted_map: dict[str
             saved_files.add(vlow)
         meta_tmp = cdir / "cache_meta.json.tmp"
         meta_tmp.write_text(
-            json.dumps({"orig_index_sha256": orig_sha, "files": sorted(saved_files)}, ensure_ascii=False, indent=2),
+            json.dumps(
+                {
+                    "orig_index_sha256": orig_sha,
+                    "zh_mode": zh_mode_norm,
+                    "files": sorted(saved_files),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
             encoding="utf-8",
         )
         meta_tmp.replace(cdir / "cache_meta.json")
@@ -1055,6 +1109,214 @@ def _clear_price_base_cache(bak_dir: Path) -> None:
         pass
 
 
+def _ensure_ini_subtitles_enabled(
+    *,
+    ini_path: Path | None = None,
+    backups_dir: Path | None = None,
+) -> bool:
+    """安全调用 patch_manager 的 INI 合并工具开启 [GENERAL] enable_subtitles=true（仅当 INI 已存在时生效）。"""
+    try:
+        from patch_manager import ensure_subtitles_enabled_in_ini
+
+        return bool(
+            ensure_subtitles_enabled_in_ini(
+                backups_dir=backups_dir if backups_dir is not None else (get_data_dir() / "backups"),
+                ini_path=ini_path,
+            )
+        )
+    except Exception:
+        return False
+
+
+def _apply_cutscene_subtitles(gp: Path, bak_dir: Path, mode: str = "zh_cn_full") -> dict[str, Any]:
+    """写入 Act 1–5 与开场 CG 过场中文字幕（7 份 BOM-UTF8 `*_JA.srt`），并完整记录原始备份状态供 100% 还原。"""
+    asset_p = _locate_asset("assets/poe2_cutscene_srts.json")
+    if not asset_p:
+        return {"ok": False, "patched": 0, "skipped": True, "reason": "missing_asset"}
+    try:
+        data = json.loads(asset_p.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {"ok": False, "patched": 0, "error": f"读取过场字幕包失败：{str(exc)[:120]}"}
+
+    lang_key = "tc" if mode == "zh_tw_official" else "sc"
+    srt_map = data.get(lang_key)
+    if not isinstance(srt_map, dict) or not srt_map:
+        return {"ok": False, "patched": 0, "skipped": True, "reason": "empty_srt_map"}
+
+    videos_dir = gp / "Art" / "Videos"
+    if not videos_dir.is_dir():
+        if (gp / "Art").is_dir():
+            videos_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            return {"ok": True, "patched": 0, "skipped": True, "reason": "no_art_videos_dir"}
+
+    srt_bak_dir = bak_dir / VIDEO_SRT_BACKUP_DIRNAME
+    state_p = srt_bak_dir / "srt_state.json"
+    existing_state: dict[str, Any] = {}
+    if state_p.is_file():
+        try:
+            loaded = json.loads(state_p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing_state = loaded
+        except Exception:
+            existing_state = {}
+
+    orig_existed: set[str] = set(str(x) for x in (existing_state.get("orig_existed") or []) if x)
+    created_files: set[str] = set(str(x) for x in (existing_state.get("created_files") or []) if x)
+
+    patched = 0
+    try:
+        srt_bak_dir.mkdir(parents=True, exist_ok=True)
+        for fname, content in srt_map.items():
+            safe_name = Path(str(fname)).name
+            if not safe_name.lower().endswith(".srt"):
+                continue
+            dst = videos_dir / safe_name
+            bak_f = srt_bak_dir / safe_name
+            if safe_name not in orig_existed and safe_name not in created_files:
+                if dst.is_file():
+                    if not bak_f.is_file():
+                        shutil.copy2(dst, bak_f)
+                    orig_existed.add(safe_name)
+                else:
+                    created_files.add(safe_name)
+            txt = str(content or "")
+            if not txt.startswith("\ufeff"):
+                txt = "\ufeff" + txt
+            payload = txt.encode("utf-8")
+            tmp = videos_dir / f".{safe_name}.poe2lab.tmp"
+            tmp.write_bytes(payload)
+            tmp.replace(dst)
+            patched += 1
+
+        state_payload = {
+            "mode": mode,
+            "lang_key": lang_key,
+            "orig_existed": sorted(orig_existed),
+            "created_files": sorted(created_files),
+        }
+        state_tmp = srt_bak_dir / "srt_state.json.tmp"
+        state_tmp.write_text(json.dumps(state_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        state_tmp.replace(state_p)
+        return {"ok": True, "patched": patched, "mode": lang_key, "videos_dir": str(videos_dir)}
+    except Exception as exc:
+        return {"ok": False, "patched": patched, "error": f"写入过场字幕失败：{str(exc)[:140]}"}
+
+
+def _restore_cutscene_subtitles(gp: Path, bak_dir: Path) -> dict[str, Any]:
+    """100% 还原所有备份过的原版 `*_JA.srt`，并清理由我们新创建的过场字幕与备份目录。"""
+    srt_bak_dir = bak_dir / VIDEO_SRT_BACKUP_DIRNAME
+    if not srt_bak_dir.exists():
+        return {"ok": True, "restored": 0, "removed": 0}
+
+    videos_dir = gp / "Art" / "Videos"
+    state_p = srt_bak_dir / "srt_state.json"
+    orig_existed: set[str] = set()
+    created_files: set[str] = set()
+    if state_p.is_file():
+        try:
+            st = json.loads(state_p.read_text(encoding="utf-8"))
+            if isinstance(st, dict):
+                orig_existed = set(str(x) for x in (st.get("orig_existed") or []) if x)
+                created_files = set(str(x) for x in (st.get("created_files") or []) if x)
+        except Exception:
+            pass
+
+    restored = 0
+    removed = 0
+    try:
+        # 还原所有备份目录中保存的原版 .srt（同时覆盖 srt_state.json 与直接存在的备份文件）
+        bak_srts = {p.name: p for p in srt_bak_dir.glob("*.srt") if p.is_file()}
+        for safe_name, bak_f in bak_srts.items():
+            if videos_dir.is_dir():
+                dst = videos_dir / safe_name
+                tmp = videos_dir / f".{safe_name}.poe2lab.restore.tmp"
+                shutil.copy2(bak_f, tmp)
+                tmp.replace(dst)
+                restored += 1
+
+        # 清理此前不存在、由我们新创建的 .srt 文件
+        for fname in created_files:
+            safe_name = Path(fname).name
+            if safe_name in orig_existed or safe_name in bak_srts:
+                continue
+            dst = videos_dir / safe_name
+            if dst.is_file():
+                dst.unlink()
+                removed += 1
+
+        shutil.rmtree(srt_bak_dir, ignore_errors=True)
+        return {"ok": True, "restored": restored, "removed": removed}
+    except Exception as exc:
+        return {"ok": False, "restored": restored, "removed": removed, "error": str(exc)[:140]}
+
+
+def _cleanup_legacy_zhtw_patch(gp: Path) -> dict[str, Any]:
+    """检测并自动无损还原旧版独立汉化 (.poe2-zhtw-backups)，确保统一引擎从 100% 原版索引建立快照。"""
+    legacy_dir = gp / ".poe2-zhtw-backups"
+    if not legacy_dir.exists():
+        return {"ok": True, "migrated": False}
+    if not (gp / "Bundles2" / "_.index.bin").is_file():
+        return {"ok": True, "migrated": False}
+
+    patcher = _locate_asset("assets/poe2_zh_patcher.exe")
+    if not patcher or not patcher.is_file():
+        return {
+            "ok": False,
+            "migrated": False,
+            "error": "检测到旧版独立汉化备份 (.poe2-zhtw-backups)，但未找到内置旧版还原工具 poe2_zh_patcher.exe，请先在 Steam 验证游戏文件完整性后再启用统一汉化。",
+        }
+    try:
+        proc = subprocess.run(
+            [str(patcher), "restore", "--game", str(gp)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=CREATE_NO_WINDOW,
+            timeout=60,
+        )
+        output = "\n".join(x for x in [proc.stdout.strip(), proc.stderr.strip()] if x).strip()
+        if proc.returncode == 0:
+            return {"ok": True, "migrated": True, "output": output}
+        return {
+            "ok": False,
+            "migrated": False,
+            "error": f"自动迁移旧版独立汉化失败：{output[:180] or f'退出码 {proc.returncode}'}。请先还原旧版汉化或在 Steam 验证游戏文件完整性后重试。",
+        }
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "migrated": False, "error": "自动迁移旧版独立汉化超时，请确保磁盘空闲且游戏已退出后重试。"}
+    except Exception as exc:
+        return {"ok": False, "migrated": False, "error": f"自动迁移旧版独立汉化异常：{str(exc)[:160]}"}
+
+
+def _read_backup_orig_sha(
+    bak_dir: Path,
+    insp: dict[str, Any] | None = None,
+    zh_res: dict[str, Any] | None = None,
+) -> str:
+    """尽力解析当前游戏备份对应的原版 _.index.bin SHA-256（供 price_base_cache 精确绑定）。"""
+    for src in (zh_res or {}, insp or {}):
+        sha = str(src.get("orig_index_sha256") or "").strip()
+        if sha:
+            return sha
+    if insp and not insp.get("is_patched"):
+        sha = str(insp.get("index_sha256") or "").strip()
+        if sha:
+            return sha
+    orig_bin = bak_dir / "orig_index.bin"
+    if orig_bin.is_file():
+        try:
+            h = hashlib.sha256()
+            with orig_bin.open("rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    h.update(chunk)
+            return h.hexdigest()
+        except Exception:
+            pass
+    return ""
+
+
 def _game_backup_dir(game_dir: Path) -> Path:
     key = hashlib.sha1(str(game_dir.resolve()).lower().encode("utf-8", "ignore")).hexdigest()[:12]
     d = get_data_dir() / "price_patch_backups" / key
@@ -1063,16 +1325,30 @@ def _game_backup_dir(game_dir: Path) -> Path:
 
 
 def _load_t2s_map() -> dict[str, str]:
-    for cand in (_resource_path("item_zh_en_map.json"), Path(__file__).resolve().parent / "item_zh_en_map.json"):
-        if cand.is_file():
-            try:
-                data = json.loads(cand.read_text(encoding="utf-8"))
-                t2s = data.get("t2s")
-                if isinstance(t2s, dict):
-                    return {str(k): str(v) for k, v in t2s.items() if len(str(k)) == 1 and len(str(v)) == 1}
-            except Exception:
-                pass
-    return {}
+    merged: dict[str, str] = {}
+    p_old = _locate_asset("item_zh_en_map.json")
+    if p_old:
+        try:
+            data = json.loads(p_old.read_text(encoding="utf-8"))
+            t2s = data.get("t2s")
+            if isinstance(t2s, dict):
+                for k, v in t2s.items():
+                    if len(str(k)) == 1 and len(str(v)) == 1:
+                        merged[str(k)] = str(v)
+        except Exception:
+            pass
+    p_gloss = _locate_asset("assets/poe2_t2s_glossary.json")
+    if p_gloss:
+        try:
+            gdata = json.loads(p_gloss.read_text(encoding="utf-8"))
+            cmap = gdata.get("char_map")
+            if isinstance(cmap, dict):
+                for k, v in cmap.items():
+                    if len(str(k)) == 1 and len(str(v)) == 1:
+                        merged[str(k)] = str(v)
+        except Exception:
+            pass
+    return merged
 
 
 _T2S_CACHE: dict[str, str] | None = None
@@ -2139,9 +2415,17 @@ class PricePatchEngine:
                 "last_sync_mode": "",
                 "last_d2e": 0.0,
                 "last_d2c": 0.0,
+                "is_price_patched": False,
+                "is_zh_patched": False,
+                "zh_mode": "",
+                "zh_font": "",
+                "zh_patched_count": 0,
+                "has_legacy_zhtw_backup": False,
+                "is_cn_native_client": False,
             }
         bak_dir = _game_backup_dir(gp)
         sync_meta = _load_sync_meta(bak_dir)
+        legacy_zhtw = (gp / ".poe2-zhtw-backups").exists()
         res = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir), "--fast"], timeout=45)
         if not res.get("ok"):
             return {
@@ -2158,14 +2442,35 @@ class PricePatchEngine:
                 "last_sync_mode": sync_meta.get("last_sync_mode", ""),
                 "last_d2e": float(sync_meta.get("last_d2e") or 0.0),
                 "last_d2c": float(sync_meta.get("last_d2c") or 0.0),
+                "is_price_patched": False,
+                "is_zh_patched": False,
+                "zh_mode": "",
+                "zh_font": "",
+                "zh_patched_count": 0,
+                "has_legacy_zhtw_backup": legacy_zhtw,
+                "is_cn_native_client": False,
             }
-        state = "patched" if res.get("is_patched") else "original"
+        langs_found = [str(x).lower() for x in (res.get("languages_found") or [])]
+        is_cn_native_client = "simplified chinese" in langs_found
+        is_zh_patched = bool(res.get("is_zh_patched", False))
+        is_price_patched = bool(res.get("is_price_patched", bool(res.get("is_patched")) and not is_zh_patched))
+        is_patched = bool(res.get("is_patched") or is_price_patched or is_zh_patched)
+
+        state = "patched" if is_patched else "original"
         if res.get("game_updated_since_patch"):
             state = "game_updated"
         res["tool_ready"] = tool_ready
         res["state"] = state
         res["game_dir"] = str(gp)
         res["poe2_running"] = poe2_running
+        res["is_patched"] = is_patched
+        res["is_price_patched"] = is_price_patched
+        res["is_zh_patched"] = is_zh_patched
+        res["zh_mode"] = str(res.get("zh_mode") or "")
+        res["zh_font"] = str(res.get("zh_font") or "")
+        res["zh_patched_count"] = int(res.get("zh_patched_count") or 0)
+        res["has_legacy_zhtw_backup"] = bool(res.get("has_legacy_zhtw_backup", legacy_zhtw))
+        res["is_cn_native_client"] = is_cn_native_client
         res["last_meta"] = last_meta
         res["sync_meta"] = sync_meta
         res["last_price_sync_at"] = sync_meta.get("last_price_sync_at", "")
@@ -2189,8 +2494,9 @@ class PricePatchEngine:
         on_progress: Callable[[int, str, str, str], None] | None = None,
         price_only: bool = False,
         sync_trigger: str = "manual",
+        allow_partial_zh: bool = False,
     ) -> dict[str, Any]:
-        """一键解包当前客户端原表与原图 → 写入 12 大全功能补丁（含原生阿拉伯数字 & BC7 书签）或极速增量物价同步 → SHA-256 读回校验落盘！"""
+        """一键统一合成：国际服完整汉化（简体全词库/官方繁中 + 字体 + Act1-5 过场字幕）+ 12 大全功能补丁 / 2 秒极速增量刷价 → SHA-256 读回校验落盘！"""
         t_start = time.perf_counter()
 
         def _emit(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
@@ -2213,6 +2519,12 @@ class PricePatchEngine:
             return {"ok": False, "state": "missing_dir", "error": err}
 
         opts = options or {}
+        inc_global_zh = bool(opts.get("include_global_zh", False))
+        global_zh_mode = "zh_tw_official" if str(opts.get("global_zh_mode") or "zh_cn_full") == "zh_tw_official" else "zh_cn_full"
+        _raw_zh_font = str(opts.get("global_zh_font") or "cn_serif").strip().lower()
+        global_zh_font = _raw_zh_font if _raw_zh_font in ("cn_serif", "noto_sc", "vanilla_tc") else "cn_serif"
+        global_zh_subtitles = bool(opts.get("global_zh_subtitles", True))
+
         inc_icons = bool(opts.get("include_icon_overhaul", True))
         inc_uncut_gems = bool(opts.get("include_uncut_gems", True))
         inc_arabic = bool(opts.get("include_arabic_numerals", True))
@@ -2255,6 +2567,12 @@ class PricePatchEngine:
         )
         has_custom_exp = bool(custom_active and custom_rules.get("expedition_overrides"))
 
+        has_any_functional = bool(
+            inc_icons or inc_uncut_gems or inc_arabic or inc_cur or inc_uniq
+            or inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp
+            or inc_mini or inc_purp or inc_craft or custom_active
+        )
+
         bak_dir = _game_backup_dir(gp)
         _emit(10, "步骤 2/6 · 解析客户端资源索引", "正在校验补丁状态与原版备份…" if price_only else "正在读取 Bundles2/_.index.bin…")
         insp_cmd = ["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)]
@@ -2266,8 +2584,21 @@ class PricePatchEngine:
             _emit(100, "索引读取失败", err_msg, "error")
             return {"ok": False, "error": err_msg}
 
+        langs_found: list[str] = [str(x).lower() for x in (insp.get("languages_found") or [])]
+        is_cn_native_client = "simplified chinese" in langs_found
+        global_zh_active = bool((not price_only) and inc_global_zh and (not is_cn_native_client) and ("traditional chinese" in langs_found))
+        zh_skip_note = ""
+        if (not price_only) and inc_global_zh and is_cn_native_client:
+            zh_skip_note = "检测到当前为腾讯国服原生简中客户端，已自动跳过国际服汉化层，直接写入全功能补丁"
+        elif (not price_only) and inc_global_zh and (not is_cn_native_client) and ("traditional chinese" not in langs_found):
+            zh_skip_note = "当前客户端索引中未检测到繁中基础语言表，已跳过国际服汉化层"
+
+        is_zh_installed = bool(insp.get("is_zh_patched", False))
+        is_price_installed = bool(insp.get("is_price_patched", bool(insp.get("is_patched")) and not is_zh_installed))
+        active_zh_mode = str(insp.get("zh_mode") or "") if is_zh_installed else ""
+
         if price_only:
-            if not insp.get("is_patched"):
+            if not (insp.get("is_patched") or is_zh_installed or is_price_installed):
                 err_msg = "尚未写入完整补丁，请先点击「写入补丁」"
                 _emit(100, "需先写入完整补丁", err_msg, "error")
                 return {"ok": False, "code": "not_patched", "state": "original", "error": err_msg}
@@ -2275,293 +2606,523 @@ class PricePatchEngine:
                 err_msg = "检测到游戏客户端在安装补丁后已更新，请先点击「写入补丁」重新应用完整补丁。"
                 _emit(100, "客户端已更新", err_msg, "error")
                 return {"ok": False, "code": "game_updated", "state": "game_updated", "error": err_msg}
-
-        orig_idx_sha = str(insp.get("orig_index_sha256") or "") or (
-            str(insp.get("index_sha256") or "") if not insp.get("is_patched") else ""
-        )
-        langs_found: list[str] = [str(x).lower() for x in (insp.get("languages_found") or [])]
-
-        if target_lang == "auto":
-            is_cn_client = any(k in str(gp).lower() for k in ("wegame", "rail_apps", "降临")) or realm == "cn"
-            if is_cn_client and "simplified chinese" in langs_found:
-                chosen_langs = ["simplified chinese"]
-            else:
-                chosen_langs = [l for l in ("simplified chinese", "traditional chinese", "english") if l in langs_found] or langs_found
-        elif target_lang == "all":
-            chosen_langs = langs_found
+            if is_zh_installed and not is_price_installed:
+                err_msg = "当前仅启用了纯净汉化（未开启功能物价模块），无需刷价"
+                _emit(100, "无需刷价 · 纯净汉化模式", err_msg, "done")
+                return {"ok": False, "code": "zh_only_no_price", "state": "patched", "error": err_msg}
         else:
-            chosen_langs = [target_lang] if target_lang in langs_found else langs_found
+            if not has_any_functional and not global_zh_active:
+                err_msg = (
+                    f"{zh_skip_note}，但当前未勾选任何功能补丁模块，请至少勾选一个功能补丁模块。"
+                    if zh_skip_note
+                    else "请至少勾选「国际服完整汉化」或一个功能补丁模块。"
+                )
+                _emit(100, "未勾选模块", err_msg, "error")
+                return {"ok": False, "error": err_msg}
 
-        if not chosen_langs:
-            return {"ok": False, "error": "未在游戏索引中发现可用的语言数据表 (BaseItemTypes.datc64)。"}
-
-        # price_only 极速路径：优先直读原版物价底文件缓存（零重复解包 142MB 索引！）
-        cached_price_map: dict[str, Path] = {}
-        use_price_cache = False
-        if price_only and orig_idx_sha:
-            cand_cache = _load_price_base_cache(bak_dir, orig_idx_sha)
-            if cand_cache:
-                need_base_chk = inc_cur or inc_tab or inc_ws or inc_purp or inc_craft
-                req_keys: list[str] = []
-                for lg in chosen_langs:
-                    if need_base_chk:
-                        req_keys.append("data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64")
-                    if inc_uniq:
-                        req_keys.append("data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64")
-                if inc_icons:
-                    req_keys.extend(WAYSTONE_DDS_PATHS.values())
-                    req_keys.extend(TABLET_DDS_SPECS.keys())
-                if req_keys and all(k in cand_cache for k in req_keys):
-                    cached_price_map = cand_cache
-                    use_price_cache = True
-            if not use_price_cache:
-                # 缓存未命中（例如老版本首次升级）时透明回退完整索引检查 + 提取
-                insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
-                if not insp.get("ok"):
-                    err_msg = f"分析游戏索引失败：{insp.get('error')}"
-                    _emit(100, "索引读取失败", err_msg, "error")
-                    return {"ok": False, "error": err_msg}
-
-        avail_targets: list[str] = [str(x).lower() for x in (insp.get("available_targets") or [])]
-        avail_set = set(cached_price_map.keys()) if use_price_cache else set(avail_targets)
-
-        extract_paths: list[str] = []
-        base_paths: list[str] = []
-        word_paths: list[str] = []
-        cstr_paths: list[str] = []
-        mini_paths: list[str] = []
-        need_base = inc_cur or inc_tab or inc_ws or inc_purp or inc_craft
-
-        for lg in chosen_langs:
-            bp = "data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64"
-            wp = "data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64"
-            cp = "data/balance/clientstrings.datc64" if lg == "english" else f"data/balance/{lg}/clientstrings.datc64"
-            mp = "data/balance/minimapicons.datc64" if lg == "english" else f"data/balance/{lg}/minimapicons.datc64"
-            if need_base and bp in avail_set:
-                base_paths.append(bp)
-                extract_paths.append(bp)
-            if inc_uniq and wp in avail_set:
-                word_paths.append(wp)
-                extract_paths.append(wp)
-            if (not price_only) and inc_tiers and (cp in avail_set or not avail_set):
-                cstr_paths.append(cp)
-                extract_paths.append(cp)
-            if (not price_only) and inc_mini and (mp in avail_set or not avail_set):
-                mini_paths.append(mp)
-                extract_paths.append(mp)
-
-        tablet_csd = "data/statdescriptions/tablet_stat_descriptions.csd"
-        map_csd = "data/statdescriptions/map_stat_descriptions.csd"
-        main_csd = "data/statdescriptions/stat_descriptions.csd"
-        exp_csd = "data/statdescriptions/expedition_relic_stat_descriptions.csd"
-        chest_csd = "data/statdescriptions/chest_stat_descriptions.csd"
-
-        use_tablet_csd = (not price_only) and inc_tab and (tablet_csd in avail_set or bool(avail_set))
-        use_map_csd = (not price_only) and (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set or bool(avail_set))
-        use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab or has_custom_main) and (main_csd in avail_set or bool(avail_set))
-        use_exp_csd = (not price_only) and (inc_exp or has_custom_exp) and (exp_csd in avail_set)
-        use_chest_csd = (not price_only) and inc_exp and (chest_csd in avail_set)
-
-        for flag, vp in (
-            (use_tablet_csd, tablet_csd),
-            (use_map_csd, map_csd),
-            (use_main_csd, main_csd),
-            (use_exp_csd, exp_csd),
-            (use_chest_csd, chest_csd),
-        ):
-            if flag:
-                extract_paths.append(vp)
-
-        # 16 阶引路石 + 8 大碑牌（+ 非 price_only 时 3 类未切割宝石）`.dds` 与伴生 `.dds.header`
-        icon_dds_list: list[str] = []
-        icon_hdr_set: set[str] = set()
-        want_maps_tablets = inc_icons
-        want_uncut_gems = (not price_only) and inc_uncut_gems
-        if want_maps_tablets or want_uncut_gems:
-            for vp in all_icon_target_paths(include_maps_tablets=want_maps_tablets, include_uncut_gems=want_uncut_gems):
-                if vp in avail_set:
-                    extract_paths.append(vp)
-                    if vp.endswith(".dds"):
-                        icon_dds_list.append(vp)
-                    elif vp.endswith(".dds.header"):
-                        icon_hdr_set.add(vp)
-
-        # 原生阿拉伯数字替换（仅全量写入时）：引路石仓库页标签表 + 40 枚宝石雕刻羊皮纸书签（含 4K 与 .dds.header）
-        use_waystone_subgroups = (not price_only) and inc_arabic and (WAYSTONE_SUBGROUPS_PATH in avail_set)
-        if use_waystone_subgroups:
-            extract_paths.append(WAYSTONE_SUBGROUPS_PATH)
-
-        bookmark_dds_list: list[str] = []
-        bookmark_hdr_set: set[str] = set()
-        if (not price_only) and inc_arabic:
-            for vp in all_gem_bookmark_paths():
-                if vp in avail_set:
-                    extract_paths.append(vp)
-                    if vp.endswith(".dds"):
-                        bookmark_dds_list.append(vp)
-                    elif vp.endswith(".dds.header"):
-                        bookmark_hdr_set.add(vp)
-
-        extract_paths = sorted(set(extract_paths))
-        if not extract_paths:
-            return {"ok": False, "error": "当前勾选项没有匹配到可写入的游戏数据表，请至少勾选一个功能模块。"}
-
-        catalog = build_price_catalog(
-            market_snap,
-            realm=realm,
-            d2e=d2e,
-            d2c=d2c,
-            min_exalted=min_ex,
-            include_currency=inc_cur,
-            include_uniques=inc_uniq,
-            include_tablets=inc_tab,
-            include_waystones=inc_ws,
-            include_item_purposes=inc_purp,
-            include_craft_bases=inc_craft,
-        )
-        tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=d2e, d2c=d2c) if use_tablet_csd else ({}, {})
-        main_simple: dict[str, tuple[str, str, str, str]] = {}
-        if not price_only:
-            if inc_haz:
-                main_simple.update(_WAYSTONE_DANGER_SAFE_RULES)
-            elif inc_tab:
-                # 即使关闭高危警告，也补上穿透到 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
-                for k_tab in ("map_unique_monster_num_additional_modifiers", "map_verisium_stack_size_+%"):
-                    main_simple[k_tab] = _WAYSTONE_DANGER_SAFE_RULES[k_tab]
-        main_splits = dict(_GEAR_AFFIX_RANGE_SPLIT_RULES) if ((not price_only) and inc_tiers) else {}
-        main_dynamic_min: dict[str, tuple[float, str, str]] = {}
-        exp_simple: dict[str, tuple[str, str, str, str]] = dict(_EXPEDITION_RELIC_CSD_RULES) if ((not price_only) and inc_exp) else {}
-        map_kw_rules: list[dict[str, str]] = []
-        main_kw_rules: list[dict[str, str]] = []
-        custom_applied_counts = {"map": 0, "gear": 0, "exp": 0, "kw": 0}
-
-        if custom_active:
-            # 1) 用户自定义 BD 地图高危 / 安全 / 忽略覆写
-            for mod_id, lvl in (custom_rules.get("map_overrides") or {}).items():
-                m_item = MAP_MOD_BY_ID.get(mod_id)
-                if not m_item:
-                    continue
-                custom_applied_counts["map"] += 1
-                short_nm = m_item["short"]
-                for sid, pol, sel in m_item["stats"]:
-                    if lvl == "none":
-                        main_simple.pop(sid, None)
-                    elif lvl == "lethal":
-                        main_simple[sid] = (CLR_LETHAL, f"☠BD高危·{short_nm}", pol, sel)
-                    elif lvl == "caution":
-                        main_simple[sid] = (CLR_CAUTION, f"⚠BD注意·{short_nm}", pol, sel)
-                    elif lvl == "safe":
-                        main_simple[sid] = (CLR_SAFE, f"✦BD安全·{short_nm}", pol, sel)
-
-            # 2) 用户自定义需要高亮的装备词缀（自动优先覆写默认 T 级，支持按阈值精确分段！）
-            for hl in (custom_rules.get("gear_highlights") or []):
-                g_item = GEAR_AFFIX_BY_ID.get(hl["id"])
-                if not g_item:
-                    continue
-                custom_applied_counts["gear"] += 1
-                clr_tag = COLOR_ID_TO_TAG.get(hl["color"], CLR_T0_GOLD)
-                badge = str(hl.get("tag") or f"★{g_item['short']}")
-                mv = float(hl.get("min_val") or 0)
-                for sid in g_item["stat_ids"]:
-                    main_splits.pop(sid, None)
-                    if mv > 0 and g_item.get("supports_threshold", True):
-                        main_simple.pop(sid, None)
-                        main_dynamic_min[sid] = (mv, clr_tag, badge)
-                    else:
-                        main_dynamic_min.pop(sid, None)
-                        main_simple[sid] = (clr_tag, badge, "pos", "")
-
-            # 3) 用户自定义探险遗物免疫红警覆写
-            for eid, lvl in (custom_rules.get("expedition_overrides") or {}).items():
-                e_item = EXPEDITION_BY_ID.get(eid)
-                if not e_item:
-                    continue
-                custom_applied_counts["exp"] += 1
-                short_nm = e_item["short"]
-                for sid in e_item["stat_ids"]:
-                    if lvl == "none":
-                        exp_simple.pop(sid, None)
-                    elif lvl == "lethal":
-                        exp_simple[sid] = (CLR_LETHAL, f"☠BD必避·{short_nm}", "any", "")
-                    elif lvl == "caution":
-                        exp_simple[sid] = (CLR_CAUTION, f"⚠注意·{short_nm}", "any", "")
-                    elif lvl == "safe":
-                        exp_simple[sid] = (CLR_SAFE, f"✦BD安全·{short_nm}", "any", "")
-
-            # 4) 用户自定义自由关键词（可同时作用于装备与地图词缀）
-            for kr in (custom_rules.get("custom_keywords") or []):
-                custom_applied_counts["kw"] += 1
-                main_kw_rules.append(kr)
-                if kr.get("scope") == "map":
-                    map_kw_rules.append(kr)
+        orig_idx_sha = _read_backup_orig_sha(bak_dir, insp)
 
         work_dir = Path(tempfile.mkdtemp(prefix="poe2lab_pp_"))
         try:
+            zh_res: dict[str, Any] = {}
+            zh_base_dump_map: dict[str, Path] = {}
+            subtitles_patched = 0
+            ini_subtitles_updated = False
+            legacy_migrated = False
+
+            # =============================================================
+            # 阶段 A/B：国际服统一完整汉化层（仅全量写入时执行）
+            # =============================================================
+            if not price_only:
+                if global_zh_active:
+                    # 1) 旧版 poe2_zh_patcher.exe (.poe2-zhtw-backups) 自动无损迁移保护
+                    if insp.get("has_legacy_zhtw_backup") or (gp / ".poe2-zhtw-backups").exists():
+                        _emit(13, "步骤 2/6 · 自动迁移旧版独立汉化", "检测到旧版 .poe2-zhtw-backups，正在安全无损还原旧版并建立统一原版快照…")
+                        if insp.get("is_patched") or is_zh_installed or is_price_installed:
+                            pre_rest = self._run_tool(["restore", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=60)
+                            if not pre_rest.get("ok"):
+                                err_msg = f"迁移旧版汉化前还原当前补丁失败：{pre_rest.get('error')}"
+                                _emit(100, "迁移失败", err_msg, "error")
+                                return {"ok": False, "error": err_msg}
+                            _clear_sync_meta(bak_dir)
+                            _clear_price_base_cache(bak_dir)
+                        mig_res = _cleanup_legacy_zhtw_patch(gp)
+                        if not mig_res.get("ok"):
+                            err_msg = str(mig_res.get("error") or "旧版汉化迁移失败")
+                            _emit(100, "旧版汉化迁移失败", err_msg, "error")
+                            return {"ok": False, "error": err_msg}
+                        legacy_migrated = bool(mig_res.get("migrated"))
+                        # 迁移后重新体检干净的原版索引
+                        insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
+                        if not insp.get("ok"):
+                            err_msg = f"迁移后重新读取游戏索引失败：{insp.get('error')}"
+                            _emit(100, "索引读取失败", err_msg, "error")
+                            return {"ok": False, "error": err_msg}
+                        langs_found = [str(x).lower() for x in (insp.get("languages_found") or [])]
+                        orig_idx_sha = _read_backup_orig_sha(bak_dir, insp)
+
+                    glossary_path = _locate_asset("assets/poe2_t2s_glossary.json")
+                    if not glossary_path:
+                        err_msg = "未找到内置国际服词库 assets/poe2_t2s_glossary.json，请重新下载完整桌面版！"
+                        _emit(100, "缺少词库文件", err_msg, "error")
+                        return {"ok": False, "error": err_msg}
+
+                    zh_dump_dir = work_dir / "zh_base_dump"
+                    zh_dump_dir.mkdir(parents=True, exist_ok=True)
+                    zh_mode_label = "大陆全词库简中" if global_zh_mode == "zh_cn_full" else "官方原汁繁中"
+                    _emit(18, "步骤 3/6 · 写入国际服完整汉化层", f"正在生成「{zh_mode_label}」独立汉化包（zh_patch）并导出本地化底表…")
+
+                    zh_cmd = [
+                        "apply-global-zh",
+                        "--game", str(gp),
+                        "--backup-dir", str(bak_dir),
+                        "--mode", global_zh_mode,
+                        "--font", global_zh_font,
+                        "--glossary", str(glossary_path),
+                        "--dump-base-dir", str(zh_dump_dir),
+                    ]
+                    if not has_any_functional:
+                        zh_cmd.append("--clear-price")
+                    if allow_partial_zh:
+                        zh_cmd.append("--skip-missing-bundles")
+
+                    zh_res = self._run_tool(zh_cmd, timeout=180)
+                    if not zh_res.get("ok"):
+                        err_msg = f"写入国际服完整汉化失败：{zh_res.get('error')}"
+                        _emit(100, "国际服汉化写入失败（已自动保护原文件）", err_msg, "error")
+                        return {"ok": False, "error": err_msg}
+
+                    orig_idx_sha = _read_backup_orig_sha(bak_dir, insp, zh_res)
+
+                    # 收集 Rust apply-global-zh 导出的 9 个已本地化底表（供功能层直接叠加，绝不退回繁中！）
+                    for p_dump in zh_dump_dir.rglob("*"):
+                        if p_dump.is_file():
+                            rel_vp = p_dump.relative_to(zh_dump_dir).as_posix().lower()
+                            zh_base_dump_map[rel_vp] = p_dump
+                    for d_item in (zh_res.get("dumped_base_files") or []):
+                        if isinstance(d_item, dict):
+                            vp_d = str(d_item.get("virtual_path") or "").replace("\\", "/").lower()
+                            lp_d = Path(str(d_item.get("local_path") or ""))
+                            if vp_d and lp_d.is_file():
+                                zh_base_dump_map[vp_d] = lp_d
+                        elif isinstance(d_item, str):
+                            vp_d = d_item.replace("\\", "/").lower()
+                            lp_d = zh_dump_dir / Path(*vp_d.split("/"))
+                            if vp_d and lp_d.is_file():
+                                zh_base_dump_map[vp_d] = lp_d
+
+                    # 过场字幕（Act 1–5 + 开场 CG）与 INI enable_subtitles=true
+                    if global_zh_subtitles:
+                        _emit(34, "步骤 3/6 · 写入过场剧情中文字幕", "正在备份原版字幕并写入 Act 1–5 + 开场 CG 中文字幕…")
+                        srt_res = _apply_cutscene_subtitles(gp, bak_dir, mode=global_zh_mode)
+                        subtitles_patched = int(srt_res.get("patched") or 0)
+                        ini_subtitles_updated = _ensure_ini_subtitles_enabled()
+                    elif (bak_dir / VIDEO_SRT_BACKUP_DIRNAME).exists():
+                        _restore_cutscene_subtitles(gp, bak_dir)
+
+                    zh_dat_files = int(zh_res.get("dat_files_patched") or zh_res.get("datc64_converted") or 0)
+                    zh_dat_cells = int(zh_res.get("dat_cells_converted") or zh_res.get("datc64_strings_converted") or 0)
+                    zh_csd_files = int(zh_res.get("csd_files_patched") or zh_res.get("csd_promoted") or 0)
+                    zh_csd_blocks = int(
+                        zh_res.get("csd_blocks_promoted")
+                        or (
+                            int(zh_res.get("csd_blocks_copied_sc") or 0)
+                            + int(zh_res.get("csd_blocks_converted_tc") or 0)
+                            + int(zh_res.get("csd_blocks_appended_tc") or 0)
+                        )
+                    )
+
+                    _emit(
+                        40,
+                        "步骤 3/6 · 国际服汉化层已落盘",
+                        f"已写入 {zh_res.get('zh_patched_count', 0)} 个汉化文件（转换表 {zh_dat_files} 份 · 提升词缀块 {zh_csd_blocks} 处）",
+                    )
+
+                    # 纯净国际服汉化模式（未勾选任何功能物价模块）：直接完成并返回！
+                    if not has_any_functional:
+                        _clear_sync_meta(bak_dir)
+                        _clear_price_base_cache(bak_dir)
+                        elapsed_sec = round(time.perf_counter() - t_start, 2)
+                        zh_font_label = {
+                            "cn_serif": "国服筑紫明朝体",
+                            "noto_sc": "思源黑体",
+                            "vanilla_tc": "原版繁中字体",
+                        }.get(global_zh_font, global_zh_font)
+                        zh_mod_lbl = (
+                            f"国际服完整汉化({zh_mode_label}·{zh_font_label})"
+                            + (f" + {subtitles_patched}段过场字幕" if subtitles_patched else "")
+                        )
+                        meta = {
+                            "updated_at": time.strftime("%Y-%m-%d %H:%M"),
+                            "realm": realm,
+                            "zh_active": True,
+                            "zh_only": True,
+                            "zh_mode": global_zh_mode,
+                            "zh_font": global_zh_font,
+                            "zh_subtitles": global_zh_subtitles,
+                            "zh_patched_count": int(zh_res.get("zh_patched_count") or 0),
+                            "datc64_converted": zh_dat_files,
+                            "datc64_strings_converted": zh_dat_cells,
+                            "csd_promoted": zh_csd_files,
+                            "csd_blocks_promoted": zh_csd_blocks,
+                            "zh_bundle_kb": round(int(zh_res.get("zh_bundle_bytes") or 0) / 1024.0, 1),
+                            "subtitles_patched": subtitles_patched,
+                            "ini_subtitles_enabled": ini_subtitles_updated,
+                            "legacy_migrated": legacy_migrated,
+                            "languages": ["traditional chinese"],
+                            "files_patched": int(zh_res.get("zh_patched_count") or 0),
+                            "enabled_modules": [zh_mod_lbl],
+                            "samples": [],
+                        }
+                        self.cfg.update({"price_patch_last_meta": meta})
+                        srt_txt = f" · 过场字幕 {subtitles_patched} 段" if subtitles_patched else ""
+                        mig_txt = "（已自动无损迁移旧版独立汉化）" if legacy_migrated else ""
+                        done_msg = (
+                            f"国际服纯净中文汉化写入成功（{zh_mode_label} · {zh_font_label} · SHA-256 读回校验通过）{mig_txt}！"
+                            f"共汉化 {meta['zh_patched_count']} 个文件（转换数据表 {meta['datc64_converted']} 份 · "
+                            f"词缀描述 {meta['csd_promoted']} 份{srt_txt}），英文过滤底表保持 100% 原版兼容！"
+                        )
+                        _emit(100, f"纯净汉化完成 · 耗时 {elapsed_sec:.1f}s", done_msg, "done")
+                        return {
+                            "ok": True,
+                            "state": "patched",
+                            "is_patched": True,
+                            "is_price_patched": False,
+                            "is_zh_patched": True,
+                            "zh_mode": global_zh_mode,
+                            "zh_font": global_zh_font,
+                            "zh_patched_count": meta["zh_patched_count"],
+                            "price_only": False,
+                            "zh_only": True,
+                            "zh_active": True,
+                            "sync_mode": "zh_only",
+                            "elapsed_sec": elapsed_sec,
+                            "client_kind": zh_res.get("client_kind") or insp.get("client_kind"),
+                            "verified_readback": bool(zh_res.get("verified_readback", True)),
+                            "meta": meta,
+                            "message": done_msg,
+                        }
+                else:
+                    # 未启用国际服汉化：若此前备份过过场字幕则同步无损还原
+                    if (bak_dir / VIDEO_SRT_BACKUP_DIRNAME).exists():
+                        _restore_cutscene_subtitles(gp, bak_dir)
+
+            # =============================================================
+            # 阶段 C：功能补丁与实时物价层（完整合成 或 2 秒极速 price_only）
+            # =============================================================
+            effective_zh_mode = global_zh_mode if global_zh_active else (active_zh_mode if price_only else "")
+
+            # 关键不变量：国际服开启汉化时，严禁改动根目录英文 BaseItemTypes.datc64（100% 保护 NeverSink / FilterBlade 英文掉落过滤！）
+            if global_zh_active or (price_only and is_zh_installed):
+                chosen_langs = ["traditional chinese"]
+            elif target_lang == "auto":
+                is_cn_client = any(k in str(gp).lower() for k in ("wegame", "rail_apps", "降临")) or realm == "cn"
+                if is_cn_client and "simplified chinese" in langs_found:
+                    chosen_langs = ["simplified chinese"]
+                else:
+                    chosen_langs = [l for l in ("simplified chinese", "traditional chinese", "english") if l in langs_found] or langs_found
+            elif target_lang == "all":
+                chosen_langs = langs_found
+            else:
+                chosen_langs = [target_lang] if target_lang in langs_found else langs_found
+
+            if not chosen_langs:
+                return {"ok": False, "error": "未在游戏索引中发现可用的语言数据表 (BaseItemTypes.datc64)。"}
+
+            # price_only 极速路径：优先直读与 orig_index_sha256 + zh_mode 严格绑定的物价底文件缓存
+            cached_price_map: dict[str, Path] = {}
+            use_price_cache = False
+            if price_only and orig_idx_sha:
+                cand_cache = _load_price_base_cache(bak_dir, orig_idx_sha, expected_zh_mode=effective_zh_mode)
+                if cand_cache:
+                    need_base_chk = inc_cur or inc_tab or inc_ws or inc_purp or inc_craft
+                    req_keys: list[str] = []
+                    for lg in chosen_langs:
+                        if need_base_chk:
+                            req_keys.append("data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64")
+                        if inc_uniq:
+                            req_keys.append("data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64")
+                    if inc_icons:
+                        req_keys.extend(WAYSTONE_DDS_PATHS.values())
+                        req_keys.extend(TABLET_DDS_SPECS.keys())
+                    if req_keys and all(k in cand_cache for k in req_keys):
+                        cached_price_map = cand_cache
+                        use_price_cache = True
+                if not use_price_cache:
+                    # 若当前客户端运行的是 zh_cn_full 且缓存缺失，绝不从原版索引提取未汉化的原生繁中覆写简中译名！
+                    if is_zh_installed and effective_zh_mode == "zh_cn_full":
+                        err_msg = "检测到国际服简体汉化底表缓存缺失，为确保简体译名不被还原为繁中，请点击「写入补丁」完整重建一次。"
+                        _emit(100, "需完整重建汉化底表缓存", err_msg, "error")
+                        return {"ok": False, "code": "zh_cache_miss", "state": "patched", "error": err_msg}
+                    # 缓存未命中（非 zh_cn_full）时透明回退完整索引检查 + 提取
+                    insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
+                    if not insp.get("ok"):
+                        err_msg = f"分析游戏索引失败：{insp.get('error')}"
+                        _emit(100, "索引读取失败", err_msg, "error")
+                        return {"ok": False, "error": err_msg}
+
+            avail_targets: list[str] = [str(x).lower() for x in (insp.get("available_targets") or [])]
+            avail_set = set(cached_price_map.keys()) if use_price_cache else (set(avail_targets) | set(zh_base_dump_map.keys()))
+
+            extract_paths: list[str] = []
+            base_paths: list[str] = []
+            word_paths: list[str] = []
+            cstr_paths: list[str] = []
+            mini_paths: list[str] = []
+            need_base = inc_cur or inc_tab or inc_ws or inc_purp or inc_craft
+
+            for lg in chosen_langs:
+                bp = "data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64"
+                wp = "data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64"
+                cp = "data/balance/clientstrings.datc64" if lg == "english" else f"data/balance/{lg}/clientstrings.datc64"
+                mp = "data/balance/minimapicons.datc64" if lg == "english" else f"data/balance/{lg}/minimapicons.datc64"
+                if need_base and bp in avail_set:
+                    base_paths.append(bp)
+                    extract_paths.append(bp)
+                if inc_uniq and wp in avail_set:
+                    word_paths.append(wp)
+                    extract_paths.append(wp)
+                if (not price_only) and inc_tiers and (cp in avail_set or not avail_set):
+                    cstr_paths.append(cp)
+                    extract_paths.append(cp)
+                if (not price_only) and inc_mini and (mp in avail_set or not avail_set):
+                    mini_paths.append(mp)
+                    extract_paths.append(mp)
+
+            tablet_csd = "data/statdescriptions/tablet_stat_descriptions.csd"
+            map_csd = "data/statdescriptions/map_stat_descriptions.csd"
+            main_csd = "data/statdescriptions/stat_descriptions.csd"
+            exp_csd = "data/statdescriptions/expedition_relic_stat_descriptions.csd"
+            chest_csd = "data/statdescriptions/chest_stat_descriptions.csd"
+
+            use_tablet_csd = (not price_only) and inc_tab and (tablet_csd in avail_set or bool(avail_set))
+            use_map_csd = (not price_only) and (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set or bool(avail_set))
+            use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab or has_custom_main) and (main_csd in avail_set or bool(avail_set))
+            use_exp_csd = (not price_only) and (inc_exp or has_custom_exp) and (exp_csd in avail_set)
+            use_chest_csd = (not price_only) and inc_exp and (chest_csd in avail_set)
+
+            for flag, vp in (
+                (use_tablet_csd, tablet_csd),
+                (use_map_csd, map_csd),
+                (use_main_csd, main_csd),
+                (use_exp_csd, exp_csd),
+                (use_chest_csd, chest_csd),
+            ):
+                if flag:
+                    extract_paths.append(vp)
+
+            # 16 阶引路石 + 8 大碑牌（+ 非 price_only 时 3 类未切割宝石）`.dds` 与伴生 `.dds.header`
+            icon_dds_list: list[str] = []
+            icon_hdr_set: set[str] = set()
+            want_maps_tablets = inc_icons
+            want_uncut_gems = (not price_only) and inc_uncut_gems
+            if want_maps_tablets or want_uncut_gems:
+                for vp in all_icon_target_paths(include_maps_tablets=want_maps_tablets, include_uncut_gems=want_uncut_gems):
+                    if vp in avail_set:
+                        extract_paths.append(vp)
+                        if vp.endswith(".dds"):
+                            icon_dds_list.append(vp)
+                        elif vp.endswith(".dds.header"):
+                            icon_hdr_set.add(vp)
+
+            # 原生阿拉伯数字替换（仅全量写入时）：引路石仓库页标签表 + 40 枚宝石雕刻羊皮纸书签（含 4K 与 .dds.header）
+            use_waystone_subgroups = (not price_only) and inc_arabic and (WAYSTONE_SUBGROUPS_PATH in avail_set)
+            if use_waystone_subgroups:
+                extract_paths.append(WAYSTONE_SUBGROUPS_PATH)
+
+            bookmark_dds_list: list[str] = []
+            bookmark_hdr_set: set[str] = set()
+            if (not price_only) and inc_arabic:
+                for vp in all_gem_bookmark_paths():
+                    if vp in avail_set:
+                        extract_paths.append(vp)
+                        if vp.endswith(".dds"):
+                            bookmark_dds_list.append(vp)
+                        elif vp.endswith(".dds.header"):
+                            bookmark_hdr_set.add(vp)
+
+            extract_paths = sorted(set(extract_paths))
+            if not extract_paths:
+                return {"ok": False, "error": "当前勾选项没有匹配到可写入的游戏数据表，请至少勾选一个功能模块。"}
+
+            catalog = build_price_catalog(
+                market_snap,
+                realm=realm,
+                d2e=d2e,
+                d2c=d2c,
+                min_exalted=min_ex,
+                include_currency=inc_cur,
+                include_uniques=inc_uniq,
+                include_tablets=inc_tab,
+                include_waystones=inc_ws,
+                include_item_purposes=inc_purp,
+                include_craft_bases=inc_craft,
+            )
+            tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=d2e, d2c=d2c) if use_tablet_csd else ({}, {})
+            main_simple: dict[str, tuple[str, str, str, str]] = {}
+            if not price_only:
+                if inc_haz:
+                    main_simple.update(_WAYSTONE_DANGER_SAFE_RULES)
+                elif inc_tab:
+                    # 即使关闭高危警告，也补上穿透到 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
+                    for k_tab in ("map_unique_monster_num_additional_modifiers", "map_verisium_stack_size_+%"):
+                        main_simple[k_tab] = _WAYSTONE_DANGER_SAFE_RULES[k_tab]
+            main_splits = dict(_GEAR_AFFIX_RANGE_SPLIT_RULES) if ((not price_only) and inc_tiers) else {}
+            main_dynamic_min: dict[str, tuple[float, str, str]] = {}
+            exp_simple: dict[str, tuple[str, str, str, str]] = dict(_EXPEDITION_RELIC_CSD_RULES) if ((not price_only) and inc_exp) else {}
+            map_kw_rules: list[dict[str, str]] = []
+            main_kw_rules: list[dict[str, str]] = []
+            custom_applied_counts = {"map": 0, "gear": 0, "exp": 0, "kw": 0}
+
+            if custom_active:
+                # 1) 用户自定义 BD 地图高危 / 安全 / 忽略覆写
+                for mod_id, lvl in (custom_rules.get("map_overrides") or {}).items():
+                    m_item = MAP_MOD_BY_ID.get(mod_id)
+                    if not m_item:
+                        continue
+                    custom_applied_counts["map"] += 1
+                    short_nm = m_item["short"]
+                    for sid, pol, sel in m_item["stats"]:
+                        if lvl == "none":
+                            main_simple.pop(sid, None)
+                        elif lvl == "lethal":
+                            main_simple[sid] = (CLR_LETHAL, f"☠BD高危·{short_nm}", pol, sel)
+                        elif lvl == "caution":
+                            main_simple[sid] = (CLR_CAUTION, f"⚠BD注意·{short_nm}", pol, sel)
+                        elif lvl == "safe":
+                            main_simple[sid] = (CLR_SAFE, f"✦BD安全·{short_nm}", pol, sel)
+
+                # 2) 用户自定义需要高亮的装备词缀（自动优先覆写默认 T 级，支持按阈值精确分段！）
+                for hl in (custom_rules.get("gear_highlights") or []):
+                    g_item = GEAR_AFFIX_BY_ID.get(hl["id"])
+                    if not g_item:
+                        continue
+                    custom_applied_counts["gear"] += 1
+                    clr_tag = COLOR_ID_TO_TAG.get(hl["color"], CLR_T0_GOLD)
+                    badge = str(hl.get("tag") or f"★{g_item['short']}")
+                    mv = float(hl.get("min_val") or 0)
+                    for sid in g_item["stat_ids"]:
+                        main_splits.pop(sid, None)
+                        if mv > 0 and g_item.get("supports_threshold", True):
+                            main_simple.pop(sid, None)
+                            main_dynamic_min[sid] = (mv, clr_tag, badge)
+                        else:
+                            main_dynamic_min.pop(sid, None)
+                            main_simple[sid] = (clr_tag, badge, "pos", "")
+
+                # 3) 用户自定义探险遗物免疫红警覆写
+                for eid, lvl in (custom_rules.get("expedition_overrides") or {}).items():
+                    e_item = EXPEDITION_BY_ID.get(eid)
+                    if not e_item:
+                        continue
+                    custom_applied_counts["exp"] += 1
+                    short_nm = e_item["short"]
+                    for sid in e_item["stat_ids"]:
+                        if lvl == "none":
+                            exp_simple.pop(sid, None)
+                        elif lvl == "lethal":
+                            exp_simple[sid] = (CLR_LETHAL, f"☠BD必避·{short_nm}", "any", "")
+                        elif lvl == "caution":
+                            exp_simple[sid] = (CLR_CAUTION, f"⚠注意·{short_nm}", "any", "")
+                        elif lvl == "safe":
+                            exp_simple[sid] = (CLR_SAFE, f"✦BD安全·{short_nm}", "any", "")
+
+                # 4) 用户自定义自由关键词（可同时作用于装备与地图词缀）
+                for kr in (custom_rules.get("custom_keywords") or []):
+                    custom_applied_counts["kw"] += 1
+                    main_kw_rules.append(kr)
+                    if kr.get("scope") == "map":
+                        map_kw_rules.append(kr)
+
             ext_dir = work_dir / "extracted"
             stg_dir = work_dir / "staged"
 
             extracted_map: dict[str, Path] = {}
             if use_price_cache:
-                _emit(28, "步骤 3/6 · 命中原版底文件高速缓存", f"已极速载入 {len(extract_paths)} 个原版物价表与底价图标（跳过 142MB 索引解包）…")
+                _emit(28, "步骤 3/6 · 命中底文件高速缓存", f"已极速载入 {len(extract_paths)} 个基线物价表与底价图标（跳过 142MB 索引解包）…")
                 for vp in extract_paths:
                     lp = cached_price_map.get(vp)
                     if lp and lp.is_file():
                         extracted_map[vp] = lp
             else:
-                _emit(
-                    22,
-                    "步骤 3/6 · 提取原版物价表与底价图标" if price_only else "步骤 3/6 · 解包游戏原表与原始图标",
-                    f"正在从原版备份索引提取 {len(extract_paths)} 个文件…",
-                )
-                ext_res = self._run_tool(
-                    [
-                        "extract",
-                        "--game", str(gp),
-                        "--backup-dir", str(bak_dir),
-                        "--out", str(ext_dir),
-                        "--paths", ",".join(extract_paths),
-                    ],
-                    timeout=150,
-                )
-                if not ext_res.get("ok"):
-                    err_txt = str(ext_res.get("error") or "")
-                    # 若极少数精简测试固件缺少 Tiny.V* 或 uiimages 分包，允许对可选附加资产降级，但核心数据表仍强校验！
-                    optional_paths = icon_hdr_set | set(bookmark_dds_list) | bookmark_hdr_set | ({WAYSTONE_SUBGROUPS_PATH} if use_waystone_subgroups else set())
-                    if optional_paths and any(tok in err_txt for tok in ("Tiny.", "uiimages")):
-                        fb_res = self._run_tool(
-                            [
-                                "extract",
-                                "--game", str(gp),
-                                "--backup-dir", str(bak_dir),
-                                "--out", str(ext_dir),
-                                "--paths", ",".join(extract_paths),
-                                "--skip-missing-bundles",
-                            ],
-                            timeout=150,
-                        )
-                        if fb_res.get("ok"):
-                            missing_bp = set(str(x).lower() for x in (fb_res.get("missing_bundle_paths") or []))
-                            core_missing = [p for p in missing_bp if p not in optional_paths]
-                            if not core_missing:
-                                ext_res = fb_res
-                if not ext_res.get("ok"):
-                    err_msg = f"解包游戏原表失败：{ext_res.get('error')}"
-                    _emit(100, "解包失败", err_msg, "error")
-                    return {"ok": False, "error": err_msg}
+                # 优先直接复用 apply-global-zh 导出的已本地化底表，排除重复解包并确保功能层严格叠加在简体化结果之上！
+                for vp in extract_paths:
+                    if vp in zh_base_dump_map and zh_base_dump_map[vp].is_file():
+                        extracted_map[vp] = zh_base_dump_map[vp]
+                need_extract_paths = [vp for vp in extract_paths if vp not in extracted_map]
 
-                for item in (ext_res.get("extracted") or []):
-                    vp = str(item.get("virtual_path") or "").lower()
-                    lp = Path(str(item.get("local_path") or ""))
-                    if vp and lp.is_file():
-                        extracted_map[vp] = lp
+                if need_extract_paths:
+                    _emit(
+                        42 if global_zh_active else 22,
+                        "步骤 3/6 · 提取物价表与底价图标" if price_only else "步骤 3/6 · 解包游戏图标与其余资源表",
+                        f"正在从原版备份索引提取 {len(need_extract_paths)} 个文件"
+                        + (f"（已直接复用 {len(extracted_map)} 份汉化基线表）…" if extracted_map else "…"),
+                    )
+                    ext_res = self._run_tool(
+                        [
+                            "extract",
+                            "--game", str(gp),
+                            "--backup-dir", str(bak_dir),
+                            "--out", str(ext_dir),
+                            "--paths", ",".join(need_extract_paths),
+                        ],
+                        timeout=150,
+                    )
+                    if not ext_res.get("ok"):
+                        err_txt = str(ext_res.get("error") or "")
+                        # 若极少数精简测试固件缺少 Tiny.V* 或 uiimages 分包，允许对可选附加资产降级，但核心数据表仍强校验！
+                        optional_paths = icon_hdr_set | set(bookmark_dds_list) | bookmark_hdr_set | ({WAYSTONE_SUBGROUPS_PATH} if use_waystone_subgroups else set())
+                        if optional_paths and any(tok in err_txt for tok in ("Tiny.", "uiimages")):
+                            fb_res = self._run_tool(
+                                [
+                                    "extract",
+                                    "--game", str(gp),
+                                    "--backup-dir", str(bak_dir),
+                                    "--out", str(ext_dir),
+                                    "--paths", ",".join(need_extract_paths),
+                                    "--skip-missing-bundles",
+                                ],
+                                timeout=150,
+                            )
+                            if fb_res.get("ok"):
+                                missing_bp = set(str(x).lower() for x in (fb_res.get("missing_bundle_paths") or []))
+                                core_missing = [p for p in missing_bp if p not in optional_paths]
+                                if not core_missing:
+                                    ext_res = fb_res
+                    if not ext_res.get("ok"):
+                        err_msg = f"解包游戏原表失败：{ext_res.get('error')}"
+                        _emit(100, "解包失败", err_msg, "error")
+                        return {"ok": False, "error": err_msg}
 
-                # 将本次提取出的原版物价表 + 24 张底价图标缓存到备份目录，供后续极速 price_only 刷价秒开！
+                    for item in (ext_res.get("extracted") or []):
+                        vp = str(item.get("virtual_path") or "").lower()
+                        lp = Path(str(item.get("local_path") or ""))
+                        if vp and lp.is_file():
+                            extracted_map[vp] = lp
+
+                # 将本次未写价的基线物价表（含简体汉化后的 BaseItemTypes/Words）+ 24 张底价图标缓存到备份目录，供后续极速 price_only 刷价秒开！
+                cache_src_map = dict(extracted_map)
                 price_cache_vpaths: list[str] = list(base_paths) + list(word_paths)
+                if global_zh_active:
+                    for vp_zh_base in (
+                        "data/balance/traditional chinese/baseitemtypes.datc64",
+                        "data/balance/traditional chinese/words.datc64",
+                    ):
+                        if vp_zh_base in zh_base_dump_map and zh_base_dump_map[vp_zh_base].is_file():
+                            cache_src_map.setdefault(vp_zh_base, zh_base_dump_map[vp_zh_base])
+                            if vp_zh_base not in price_cache_vpaths:
+                                price_cache_vpaths.append(vp_zh_base)
                 for vp_ic in all_icon_target_paths(include_maps_tablets=True, include_uncut_gems=False):
-                    if vp_ic in extracted_map:
+                    if vp_ic in cache_src_map:
                         price_cache_vpaths.append(vp_ic)
                 if orig_idx_sha and price_cache_vpaths:
-                    _save_price_base_cache(bak_dir, orig_idx_sha, extracted_map, price_cache_vpaths)
+                    _save_price_base_cache(
+                        bak_dir,
+                        orig_idx_sha,
+                        cache_src_map,
+                        price_cache_vpaths,
+                        zh_mode=effective_zh_mode,
+                    )
 
             stats = {
                 "icons_patched": 0,
@@ -2604,7 +3165,7 @@ class PricePatchEngine:
             if (want_maps_tablets or want_uncut_gems) and icon_dds_list:
                 total_ic = len(icon_dds_list)
                 _emit(
-                    36,
+                    44 if global_zh_active else 36,
                     "步骤 4/6 · 刷新引路石与碑牌实时底价图标" if price_only else "步骤 4/6 · 重绘引路石、碑牌与未切割宝石高清图标",
                     f"准备处理 {total_ic} 张 108×108 预乘 RGBA8 图标及伴生缩略图…",
                 )
@@ -2632,7 +3193,9 @@ class PricePatchEngine:
                             _stage(vp_dds + ".header", new_hdr)
                             stats["icon_headers_patched"] += 1
                     if ic_idx == 1 or ic_idx % 3 == 0 or ic_idx == total_ic:
-                        pct_ic = 36 + int((ic_idx / max(1, total_ic)) * 18)
+                        base_pct = 44 if global_zh_active else 36
+                        span_pct = 10 if global_zh_active else 18
+                        pct_ic = base_pct + int((ic_idx / max(1, total_ic)) * span_pct)
                         _emit(
                             pct_ic,
                             "步骤 4/6 · 刷新引路石与碑牌实时底价图标" if price_only else "步骤 4/6 · 重绘引路石、碑牌与未切割宝石高清图标",
@@ -2818,7 +3381,9 @@ class PricePatchEngine:
             _emit(
                 84,
                 "步骤 6/6 · 增量合并物价补丁并执行 SHA-256 校验" if price_only else "步骤 6/6 · 写入客户端补丁包并执行 SHA-256 读回校验",
-                f"正在封装 {staged_count} 个已更新文件并执行逐文件 SHA-256 读回校验…",
+                f"正在封装 {staged_count} 个已更新文件"
+                + ("（叠加保留国际服汉化层）" if global_zh_active else "")
+                + "并执行逐文件 SHA-256 读回校验…",
             )
             apply_cmd = [
                 "apply",
@@ -2828,6 +3393,8 @@ class PricePatchEngine:
             ]
             if price_only:
                 apply_cmd.append("--merge")
+            elif global_zh_active:
+                apply_cmd.append("--preserve-zh")
             app_res = self._run_tool(apply_cmd, timeout=150)
             if not app_res.get("ok"):
                 err_msg = f"写入客户端功能补丁失败：{app_res.get('error')}"
@@ -2860,6 +3427,8 @@ class PricePatchEngine:
                     "realm": realm,
                     "d2e": round(d2e, 1),
                     "d2c": round(d2c, 1),
+                    "zh_active": is_zh_installed,
+                    "zh_mode": active_zh_mode if is_zh_installed else prev_meta.get("zh_mode", ""),
                     "files_patched": app_res.get("patched_count", prev_meta.get("files_patched", staged_count)),
                     "price_sync_updated_files": app_res.get("updated_count", staged_count),
                     "price_sync_preserved_files": app_res.get("preserved_count", 0),
@@ -2877,16 +3446,28 @@ class PricePatchEngine:
                     **sync_meta,
                 }
                 self.cfg.update({"price_patch_last_meta": meta})
+                zh_keep_txt = " + 国际服汉化层" if is_zh_installed else ""
                 done_msg = (
                     f"极速物价同步完成（{elapsed_sec:.1f}s · SHA-256 校验通过）！"
                     f"已刷新通货/物品 {stats['base_items_patched']} 项"
                     + (f" · 暗金 {stats['uniques_patched']} 项" if stats["uniques_patched"] else "")
-                    + f" · 底价图标 {stats['icons_patched']} 张（完整保留 {app_res.get('preserved_count', 0)} 个词缀/书签/小地图补丁文件）！"
+                    + f" · 底价图标 {stats['icons_patched']} 张（完整保留 {app_res.get('preserved_count', 0)} 个词缀/书签/小地图补丁文件{zh_keep_txt}）！"
                 )
                 _emit(100, f"极速同步完成 · 耗时 {elapsed_sec:.1f}s", done_msg, "done")
             else:
+                zh_mode_label = "简体全词库" if global_zh_mode == "zh_cn_full" else "官方繁中"
+                zh_font_label = {
+                    "cn_serif": "国服筑紫明朝体",
+                    "noto_sc": "思源黑体",
+                    "vanilla_tc": "原版繁中字体",
+                }.get(global_zh_font, global_zh_font)
+                zh_mod_lbl = (
+                    f"国际服完整汉化({zh_mode_label}·{zh_font_label})"
+                    + (f"+{subtitles_patched}段字幕" if subtitles_patched else "")
+                )
                 enabled_modules = [
                     lbl for flag, lbl in (
+                        (global_zh_active, zh_mod_lbl),
                         (inc_icons, "引路石/碑牌重绘图标" + ("(底价标)" if icon_show_price else "")),
                         (inc_uncut_gems, "3类未切割宝石图标"),
                         (inc_arabic, "阿拉伯数字书签/仓库页"),
@@ -2904,6 +3485,22 @@ class PricePatchEngine:
                     ) if flag
                 ]
 
+                zh_dat_files_final = int(zh_res.get("dat_files_patched") or zh_res.get("datc64_converted") or 0) if global_zh_active else 0
+                zh_dat_cells_final = int(zh_res.get("dat_cells_converted") or zh_res.get("datc64_strings_converted") or 0) if global_zh_active else 0
+                zh_csd_files_final = int(zh_res.get("csd_files_patched") or zh_res.get("csd_promoted") or 0) if global_zh_active else 0
+                zh_csd_blocks_final = (
+                    int(
+                        zh_res.get("csd_blocks_promoted")
+                        or (
+                            int(zh_res.get("csd_blocks_copied_sc") or 0)
+                            + int(zh_res.get("csd_blocks_converted_tc") or 0)
+                            + int(zh_res.get("csd_blocks_appended_tc") or 0)
+                        )
+                    )
+                    if global_zh_active
+                    else 0
+                )
+
                 meta = {
                     "updated_at": time.strftime("%Y-%m-%d %H:%M"),
                     "realm": realm,
@@ -2914,6 +3511,21 @@ class PricePatchEngine:
                     "csd_mode": csd_mode,
                     "icon_style": icon_style,
                     "languages": chosen_langs,
+                    "zh_active": global_zh_active,
+                    "zh_only": False,
+                    "zh_mode": global_zh_mode if global_zh_active else "",
+                    "zh_font": global_zh_font if global_zh_active else "",
+                    "zh_subtitles": global_zh_subtitles if global_zh_active else False,
+                    "zh_patched_count": int(zh_res.get("zh_patched_count") or 0) if global_zh_active else 0,
+                    "datc64_converted": zh_dat_files_final,
+                    "datc64_strings_converted": zh_dat_cells_final,
+                    "csd_promoted": zh_csd_files_final,
+                    "csd_blocks_promoted": zh_csd_blocks_final,
+                    "zh_bundle_kb": round(int(zh_res.get("zh_bundle_bytes") or 0) / 1024.0, 1) if global_zh_active else 0.0,
+                    "subtitles_patched": subtitles_patched if global_zh_active else 0,
+                    "ini_subtitles_enabled": ini_subtitles_updated if global_zh_active else False,
+                    "legacy_migrated": legacy_migrated,
+                    "zh_skip_note": zh_skip_note,
                     "files_patched": app_res.get("patched_count", staged_count),
                     "enabled_modules": enabled_modules,
                     "custom_counts": custom_applied_counts,
@@ -2929,18 +3541,41 @@ class PricePatchEngine:
                     if (stats["arabic_bookmarks_patched"] or stats["waystone_subgroups_patched"])
                     else ""
                 )
+                zh_txt = (
+                    f"国际服完整汉化 {meta['zh_patched_count']} 项（{zh_mode_label}·{zh_font_label}"
+                    + (f"·字幕 {subtitles_patched} 段" if subtitles_patched else "")
+                    + "）+ "
+                    if global_zh_active
+                    else ""
+                )
+                skip_prefix = f"（{zh_skip_note}）" if zh_skip_note else ""
                 done_msg = (
-                    f"PoE2 1.0 终极全功能补丁写入成功（SHA-256 逐文件读回通过）！"
-                    f"重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）{arabic_txt} · "
+                    f"PoE2 1.0 统一补丁写入成功（SHA-256 逐文件读回通过）{skip_prefix}！"
+                    f"{zh_txt}重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）{arabic_txt} · "
                     f"通货/物品 {stats['base_items_patched']} 项 · 引路石/词缀染色 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
                     f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！"
                 )
-                _emit(100, "全部完成 · SHA-256 读回校验通过", f"共写入 {meta['files_patched']} 个文件（补丁包 {meta['custom_bundle_kb']} KB），现在可以启动游戏！", "done")
+                _emit(
+                    100,
+                    "全部完成 · SHA-256 读回校验通过",
+                    f"功能包 {meta['files_patched']} 个文件（{meta['custom_bundle_kb']} KB）"
+                    + (f" + 汉化包 {meta['zh_patched_count']} 个文件（{meta['zh_bundle_kb']} KB）" if global_zh_active else "")
+                    + "，现在可以启动游戏！",
+                    "done",
+                )
 
+            final_zh_active = global_zh_active if not price_only else is_zh_installed
             return {
                 "ok": True,
                 "state": "patched",
+                "is_patched": True,
+                "is_price_patched": True,
+                "is_zh_patched": final_zh_active,
+                "zh_mode": (global_zh_mode if global_zh_active else "") if not price_only else (active_zh_mode if is_zh_installed else ""),
+                "zh_font": (global_zh_font if global_zh_active else "") if not price_only else str(insp.get("zh_font") or ""),
+                "zh_patched_count": int(meta.get("zh_patched_count") or insp.get("zh_patched_count") or 0) if final_zh_active else 0,
                 "price_only": price_only,
+                "zh_active": final_zh_active,
                 "sync_mode": sync_mode,
                 "elapsed_sec": elapsed_sec,
                 "client_kind": app_res.get("client_kind"),
@@ -2985,11 +3620,18 @@ class PricePatchEngine:
         _emit(45, "步骤 2/3 · 还原原始索引并清理补丁包", "正在用 SHA-256 校验过的原版 _.index.bin 原子覆写…")
         res = self._run_tool(["restore", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=60)
         if res.get("ok"):
+            _emit(80, "步骤 3/3 · 还原过场字幕与清理缓存", "正在恢复原版 Act 1–5 过场字幕并清理临时缓存…")
+            srt_rest = _restore_cutscene_subtitles(gp, bak_dir)
             _clear_sync_meta(bak_dir)
             _clear_price_base_cache(bak_dir)
             self.cfg.update({"price_patch_last_meta": {}})
             res["state"] = "original"
-            _emit(100, "还原完成 · 100% 逐字节恢复原版", str(res.get("message") or "已恢复原版客户端！"), "done")
+            res["subtitles_restored"] = int(srt_rest.get("restored") or 0)
+            res["subtitles_removed"] = int(srt_rest.get("removed") or 0)
+            srt_note = ""
+            if res["subtitles_restored"] or res["subtitles_removed"]:
+                srt_note = f"（已同步还原过场字幕 {res['subtitles_restored']} 份、清理新增字幕 {res['subtitles_removed']} 份）"
+            _emit(100, "还原完成 · 100% 逐字节恢复原版", str(res.get("message") or "已恢复原版客户端！") + srt_note, "done")
         else:
             _emit(100, "还原未完成", str(res.get("error") or "还原失败"), "error")
         return res

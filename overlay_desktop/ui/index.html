@@ -502,7 +502,7 @@
           </div>
         </section>
 
-        <!-- ==================== PANEL 4: 客户端补丁工坊 v2.6 ==================== -->
+        <!-- ==================== PANEL 4: 客户端补丁工坊 v2.7 ==================== -->
         <section class="tab-panel" id="panel-patches" role="tabpanel" aria-labelledby="tab-patches">
           <!-- Sticky Workshop Command Bar -->
           <div class="pp-command-bar">
@@ -629,6 +629,64 @@
                     <div class="pp-preset-desc">只保留实时底价与重绘图标</div>
                   </button>
                 </div>
+
+                <!-- Unified Global Client Chinese Localization Card (v2.7.0) -->
+                <article class="pp-zh-card" id="pp-global-zh-card">
+                  <div class="pp-zh-head">
+                    <div class="pp-zh-title-group">
+                      <svg class="pp-zh-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="2" y1="12" x2="22" y2="12"/>
+                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                      </svg>
+                      <h2 class="pp-mod-title">国际服完整汉化</h2>
+                      <span class="pill pill-gold" id="pp-zh-status-pill">未启用</span>
+                    </div>
+                    <input type="checkbox" role="switch" class="pp-switch" id="pp-inc-global-zh" aria-label="开关国际服完整汉化" onchange="PoE2OverlayUI.onGlobalZhChanged()" />
+                  </div>
+                  <p class="pp-mod-sub">Steam / Epic / 独立端通用 · 全 237 表 + 849 词缀库 + 零方框字体 + 过场字幕，与下方功能补丁 100% 融合</p>
+
+                  <div class="pp-zh-notice pp-zh-notice-cn" id="pp-zh-cn-auto-note" hidden>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                    <span>检测到腾讯国服原生简体中文客户端，无需开启国际服汉化；直接勾选下方功能补丁即可。</span>
+                  </div>
+
+                  <div class="pp-zh-notice pp-zh-notice-legacy" id="pp-zh-legacy-note" hidden>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    <span>检测到旧版第三方汉化备份 (.poe2-zhtw-backups)，点击「写入补丁」将自动先无损还原旧汉化，再融合写入新版完整汉化。</span>
+                  </div>
+
+                  <div class="pp-zh-config-row is-dimmed" id="pp-zh-config-row">
+                    <div class="pp-zh-field">
+                      <label class="pp-zh-label" for="pp-zh-mode">汉化模式</label>
+                      <select id="pp-zh-mode" onchange="PoE2OverlayUI.onGlobalZhChanged()">
+                        <option value="zh_cn_full" selected>完整简体中文（国服术语对齐 · 推荐）</option>
+                        <option value="zh_tw_official">官方原版繁体中文（兼容 EE2 查价）</option>
+                      </select>
+                    </div>
+                    <div class="pp-zh-field" id="pp-zh-font-field">
+                      <label class="pp-zh-label" for="pp-zh-font">中文字体</label>
+                      <select id="pp-zh-font" onchange="PoE2OverlayUI.onGlobalZhChanged()">
+                        <option value="cn_serif" selected>国服原版筑紫明朝体（零方框 · 推荐）</option>
+                        <option value="noto_sc">思源黑体 Noto Sans SC</option>
+                        <option value="vanilla_tc">原版 Noto CJK TC</option>
+                      </select>
+                    </div>
+                    <div class="pp-zh-field pp-zh-field-chip">
+                      <span class="pp-zh-label">剧情字幕</span>
+                      <label class="pp-mod-chip pp-zh-sub-chip" id="pp-zh-subtitles-chip" title="同步写入第 1–5 章与开场过场动画中文字幕，还原时自动恢复">
+                        <input type="checkbox" id="pp-zh-subtitles" checked onchange="PoE2OverlayUI.onGlobalZhChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>Act 1–5 过场字幕</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="pp-zh-hint" id="pp-zh-ingame-hint">
+                    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                    <span id="pp-zh-ingame-hint-text">生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「简体中文」（原日语位置）· 英文过滤器 (.filter) 100% 兼容</span>
+                  </div>
+                </article>
 
                 <!-- 2x2 Module Cards -->
                 <div class="pp-module-grid">
@@ -1176,20 +1234,34 @@
           <!-- ==================== SUB-TAB 5: 汉化 · 油猴 · 稳帧 ==================== -->
           <div class="sub-pane" data-sub-pane="patches:utilities">
             <div class="pp-util-grid">
-              <div class="card stack">
-                <div class="card-title" style="margin-bottom:0"><span>国际服客户端汉化</span><span class="pill pill-gold" id="patch-zh-badge">待检查</span></div>
-                <div class="pp-realm-notice" id="patch-zh-cn-hint" hidden>当前为腾讯国服模式：国服已原生自带简体中文，仅游玩 Steam / Epic 国际服时才需要此功能。</div>
-                <p class="muted" style="margin:0;font-size:12.5px">原地激活国际服客户端自带的官方繁体中文界面与 1–5 章过场中文字幕，写入前自动校验并保留 SHA-256 备份。</p>
-                <label class="row" style="align-items:flex-start;flex-wrap:nowrap;gap:8px;cursor:pointer;font-size:12px">
-                  <input type="checkbox" id="patch-zh-confirm" style="width:15px;height:15px;margin-top:2px;flex-shrink:0;accent-color:#D8A85A" />
-                  <span>我已完全退出游戏，知晓修改客户端资源属社区灰区（已开启自动备份与一键还原）</span>
-                </label>
-                <div class="row" style="gap:6px">
-                  <button type="button" class="btn btn-sm" id="btn-zh-status" onclick="PoE2OverlayUI.runClientZh('status')">只读体检</button>
-                  <button type="button" class="btn btn-primary btn-sm" id="btn-zh-apply" onclick="PoE2OverlayUI.runClientZh('apply')">一键安装客户端中文</button>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btn-zh-restore" onclick="PoE2OverlayUI.runClientZh('restore')">还原原版</button>
+              <div class="card stack pp-zh-util-card">
+                <div class="card-title" style="margin-bottom:0"><span>国际服完整汉化（融合引擎）</span><span class="pill pill-gold" id="patch-zh-badge">未启用</span></div>
+                <div class="pp-realm-notice" id="patch-zh-cn-hint" hidden>当前为腾讯国服模式或原生简体中文客户端：国服已自带简体中文，仅游玩 Steam / Epic / 官网独立端国际服时需要此功能。</div>
+                <p class="muted" style="margin:0;font-size:12.5px">双独立补丁包隔离融合：与全部功能补丁 0% 冲突，2 秒极速「仅刷市价」绝不覆盖汉化；英文根表 100% 保持原版，完全兼容 NeverSink / FilterBlade 英文过滤器。</p>
+                <ul class="pp-zh-spec-list">
+                  <li>
+                    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span>全 237 张 <code>.datc64</code> 数据表 + 全 849 份 <code>.csd</code> 词缀与技能描述（国服术语对齐 / 官方官繁双模式）</span>
+                  </li>
+                  <li>
+                    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span>Steam / Epic (<code>Bundles2</code>) 与官网独立端 (<code>Content.ggpk</code>) 三大国际服通用</span>
+                  </li>
+                  <li>
+                    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span>国服原版筑紫明朝体 / 思源黑体（零方框缺字）+ 7 份 Act 1–5 过场中文字幕</span>
+                  </li>
+                  <li>
+                    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span>SHA-256 自动备份 · 顶栏「无损还原」一键逐字节恢复原版（含过场字幕）</span>
+                  </li>
+                </ul>
+                <div class="pp-zh-util-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-zh-go-overview" onclick="PoE2OverlayUI.enableGlobalZhAndGoOverview()">开启汉化并前往一键写入</button>
+                  <button type="button" class="btn btn-cyan btn-sm" id="btn-zh-pure-apply" onclick="PoE2OverlayUI.applyPureGlobalZhNow()">仅安装纯净汉化（不含功能补丁）</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-zh-clean-legacy" hidden onclick="PoE2OverlayUI.runClientZh('restore')">清理旧版第三方汉化</button>
                 </div>
-                <pre id="patch-zh-log" class="patch-console mono selectable">点击「只读体检」可安全核对 Steam 国际服 Bundles2 资源状态。</pre>
+                <pre id="patch-zh-log" class="patch-console mono selectable">统一融合汉化引擎就绪：可在「总览与一键写入」中与功能补丁一并写入，或点上方按钮单独安装纯净汉化。</pre>
               </div>
 
               <div class="card stack">

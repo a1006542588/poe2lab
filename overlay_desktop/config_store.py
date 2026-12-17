@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.6.1"
-HOTFIX_VERSION = "2.6.1.0"
+APP_VERSION = "2.7.0"
+HOTFIX_VERSION = "2.7.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -106,6 +106,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cloud_last_sync": "",
     "cloud_filter_preset": {},
     "price_patch_options": {
+        "include_global_zh": False,
+        "global_zh_mode": "zh_cn_full",      # "zh_cn_full" | "zh_tw_official"
+        "global_zh_font": "cn_serif",        # "cn_serif" | "noto_sc" | "vanilla_tc"
+        "global_zh_subtitles": True,         # Act 1-5 + intro cutscene SRT + enable_subtitles=true
         "include_icon_overhaul": True,
         "include_uncut_gems": True,
         "icon_show_price": True,

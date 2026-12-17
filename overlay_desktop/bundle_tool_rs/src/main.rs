@@ -1,7 +1,7 @@
 use oozextract::Extractor;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -12,6 +12,35 @@ const CHUNK_SIZE: usize = 262_144; // 256 KB
 const COMPRESSOR_KRAKEN: i32 = 8;
 const CUSTOM_BUNDLE_REL_BUNDLES2: &str = "poe2lab/price_patch";
 const CUSTOM_BUNDLE_REL_GGPK: &str = "poe2lab_price";
+const ZH_BUNDLE_REL_BUNDLES2: &str = "poe2lab/zh_patch";
+const ZH_BUNDLE_REL_GGPK: &str = "poe2lab_zh";
+
+const DUMP_BASE_PATHS: [&str; 9] = [
+    "data/balance/traditional chinese/baseitemtypes.datc64",
+    "data/balance/traditional chinese/words.datc64",
+    "data/balance/traditional chinese/clientstrings.datc64",
+    "data/balance/traditional chinese/minimapicons.datc64",
+    "data/statdescriptions/stat_descriptions.csd",
+    "data/statdescriptions/tablet_stat_descriptions.csd",
+    "data/statdescriptions/map_stat_descriptions.csd",
+    "data/statdescriptions/expedition_relic_stat_descriptions.csd",
+    "data/statdescriptions/chest_stat_descriptions.csd",
+];
+
+#[inline]
+fn is_price_bundle(name: &str) -> bool {
+    name == CUSTOM_BUNDLE_REL_BUNDLES2 || name == CUSTOM_BUNDLE_REL_GGPK
+}
+
+#[inline]
+fn is_zh_bundle(name: &str) -> bool {
+    name == ZH_BUNDLE_REL_BUNDLES2 || name == ZH_BUNDLE_REL_GGPK
+}
+
+#[inline]
+fn is_any_custom_bundle(name: &str) -> bool {
+    is_price_bundle(name) || is_zh_bundle(name)
+}
 
 const MURMUR_EMPTY_HASH: u64 = 0xF42A_94E6_9CFF_42FE;
 const FNV_EMPTY_HASH: u64 = 0x07E4_7507_B4A9_2E53;
@@ -896,7 +925,7 @@ impl GgpkArchive {
 // Unified Client Abstraction (Bundles2 OR Content.ggpk) + Backup Manifest
 // =========================================================================
 
-#[derive(Debug, Serialize, Deserialize, Default)]
+#[derive(Debug, Serialize, Deserialize, Default, Clone)]
 struct BackupManifest {
     client_kind: String,
     orig_index_sha256: String,
@@ -905,6 +934,13 @@ struct BackupManifest {
     // For Content.ggpk instant atomic rollback
     ggpk_orig_root_offset: u64,
     ggpk_orig_file_size: u64,
+    // Dual-bundle Global ZH localization slot (100% backwards-compatible)
+    #[serde(default)]
+    zh_patched_files: Vec<String>,
+    #[serde(default)]
+    zh_mode: String,
+    #[serde(default)]
+    zh_font: String,
 }
 
 enum ClientKind {
@@ -956,6 +992,60 @@ fn read_bundle_bytes(client: &ClientKind, bundle_name_no_ext: &str) -> Result<Ve
                 .ok_or_else(|| format!("Bundle Bundles2/{} not found in Content.ggpk", rel_with_ext))?;
             g.read_file_bytes(&f)
         }
+    }
+}
+
+fn read_bundle_bytes_cached_ggpk(
+    client: &ClientKind,
+    ggpk_cache: &mut Option<GgpkArchive>,
+    bundle_name_no_ext: &str,
+) -> Result<Vec<u8>, String> {
+    let rel_with_ext = format!("{}.bundle.bin", bundle_name_no_ext);
+    match client {
+        ClientKind::Bundles2(b2_dir) => {
+            let p = b2_dir.join(rel_with_ext.replace('/', std::path::MAIN_SEPARATOR_STR));
+            fs::read(&p).map_err(|e| format!("Failed reading bundle {}: {}", p.display(), e))
+        }
+        ClientKind::Ggpk(ggpk_path) => {
+            if ggpk_cache.is_none() {
+                *ggpk_cache = Some(GgpkArchive::open(ggpk_path, false)?);
+            }
+            let g = ggpk_cache.as_mut().unwrap();
+            let f = g
+                .find_file_path(&format!("Bundles2/{}", rel_with_ext))?
+                .ok_or_else(|| format!("Bundle Bundles2/{} not found in Content.ggpk", rel_with_ext))?;
+            g.read_file_bytes(&f)
+        }
+    }
+}
+
+fn reset_ggpk_to_original(
+    ggpk_path: &Path,
+    orig_root_offset: u64,
+    orig_file_size: u64,
+) -> Result<(), String> {
+    if orig_root_offset == 0 || orig_file_size == 0 {
+        return Ok(());
+    }
+    let mut g = GgpkArchive::open(ggpk_path, true)?;
+    if g.root_dir_offset != orig_root_offset {
+        g.update_root_pointer(orig_root_offset)?;
+    }
+    let cur_len = fs::metadata(ggpk_path).map_err(|e| e.to_string())?.len();
+    if cur_len != orig_file_size {
+        g.file
+            .set_len(orig_file_size)
+            .map_err(|e| format!("Failed truncating Content.ggpk: {}", e))?;
+        g.file.sync_all().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn remove_bundles2_custom_file(b2_dir: &Path, rel_no_ext: &str) {
+    let cp = b2_dir.join(format!("{}.bundle.bin", rel_no_ext).replace('/', std::path::MAIN_SEPARATOR_STR));
+    let _ = fs::remove_file(&cp);
+    if let Some(parent) = cp.parent() {
+        let _ = fs::remove_dir(parent);
     }
 }
 
@@ -1066,10 +1156,9 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
     } else {
         BundleIndex::parse(&cur_idx_bytes)?
     };
-    let has_custom_bundle = idx
-        .bundles
-        .iter()
-        .any(|b| b.name == CUSTOM_BUNDLE_REL_BUNDLES2 || b.name == CUSTOM_BUNDLE_REL_GGPK);
+    let has_price_bundle = idx.bundles.iter().any(|b| is_price_bundle(&b.name));
+    let has_zh_bundle = idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
+    let has_custom_bundle = has_price_bundle || has_zh_bundle;
 
     let (targets, target_bundles) = if fast_mode {
         (Vec::new(), HashMap::new())
@@ -1111,6 +1200,22 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
         .as_ref()
         .map(|m| !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256 && cur_sha != m.orig_index_sha256)
         .unwrap_or(false);
+    let zh_mode = if has_zh_bundle {
+        manifest.as_ref().map(|m| m.zh_mode.clone()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let zh_font = if has_zh_bundle {
+        manifest.as_ref().map(|m| m.zh_font.clone()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let zh_patched_count = if has_zh_bundle {
+        manifest.as_ref().map(|m| m.zh_patched_files.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    let has_legacy_zhtw_backup = game_dir.join(".poe2-zhtw-backups").exists();
 
     Ok(serde_json::json!({
         "ok": true,
@@ -1121,6 +1226,12 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
         "index_sha256": cur_sha,
         "orig_index_sha256": orig_index_sha,
         "is_patched": has_custom_bundle,
+        "is_price_patched": has_price_bundle,
+        "is_zh_patched": has_zh_bundle,
+        "zh_mode": zh_mode,
+        "zh_font": zh_font,
+        "zh_patched_count": zh_patched_count,
+        "has_legacy_zhtw_backup": has_legacy_zhtw_backup,
         "has_backup": backup_exists,
         "game_updated_since_patch": game_updated_since_patch,
         "languages_found": langs,
@@ -1136,10 +1247,7 @@ fn get_pristine_index_bytes(client: &ClientKind, backup_dir: &Path) -> Result<(V
     let cur_bytes = read_current_index_bytes(client)?;
     let cur_sha = sha256_hex(&cur_bytes);
     let cur_idx = BundleIndex::parse_light(&cur_bytes)?;
-    let currently_patched = cur_idx
-        .bundles
-        .iter()
-        .any(|b| b.name == CUSTOM_BUNDLE_REL_BUNDLES2 || b.name == CUSTOM_BUNDLE_REL_GGPK);
+    let currently_patched = cur_idx.bundles.iter().any(|b| is_any_custom_bundle(&b.name));
 
     if currently_patched {
         let bak_path = backup_dir.join("orig_index.bin");
@@ -1253,11 +1361,50 @@ fn collect_staged_files(root: &Path, cur: &Path, out: &mut Vec<(String, Vec<u8>)
     Ok(())
 }
 
+fn normalize_vpath(p: &str) -> String {
+    p.replace('\\', "/")
+        .trim_start_matches('/')
+        .to_ascii_lowercase()
+}
+
+fn force_rollback_to_original(
+    client: &ClientKind,
+    backup_dir: &Path,
+    expected_orig_sha: &str,
+    ggpk_orig_root_offset: u64,
+    ggpk_orig_file_size: u64,
+) {
+    match client {
+        ClientKind::Bundles2(b2_dir) => {
+            let bak_path = backup_dir.join("orig_index.bin");
+            if let Ok(orig_bytes) = fs::read(&bak_path) {
+                if expected_orig_sha.is_empty() || sha256_hex(&orig_bytes) == expected_orig_sha {
+                    let _ = atomic_write_file(&b2_dir.join("_.index.bin"), &orig_bytes);
+                }
+            }
+            remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
+            remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
+        }
+        ClientKind::Ggpk(ggpk_path) => {
+            let _ = reset_ggpk_to_original(ggpk_path, ggpk_orig_root_offset, ggpk_orig_file_size);
+        }
+    }
+    if let Some(mut m) = load_manifest(backup_dir) {
+        m.patched_index_sha256.clear();
+        m.patched_files.clear();
+        m.zh_patched_files.clear();
+        m.zh_mode.clear();
+        m.zh_font.clear();
+        let _ = save_manifest(backup_dir, &m);
+    }
+}
+
 fn cmd_apply(
     game_dir: &Path,
     stage_dir: &Path,
     backup_dir: &Path,
     merge_mode: bool,
+    preserve_zh: bool,
 ) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
     let mut staged = Vec::new();
@@ -1269,11 +1416,10 @@ fn cmd_apply(
 
     let cur_idx_bytes = read_current_index_bytes(&client)?;
     let cur_idx_sha = sha256_hex(&cur_idx_bytes);
-    let cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
-    let cur_is_patched = cur_idx
-        .bundles
-        .iter()
-        .any(|b| b.name == CUSTOM_BUNDLE_REL_BUNDLES2 || b.name == CUSTOM_BUNDLE_REL_GGPK);
+    let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
+    let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
+    let cur_is_patched = cur_has_price || cur_has_zh;
 
     let custom_name = match client {
         ClientKind::Bundles2(_) => CUSTOM_BUNDLE_REL_BUNDLES2,
@@ -1285,49 +1431,91 @@ fn cmd_apply(
 
     // Resolve target BundleIndex without redundant 142MB Oodle decompressions!
     // Safety invariant: NEVER overwrite orig_index.bin with an already-patched index!
-    let (mut idx, orig_sha, used_backup, prev_cur_idx): (BundleIndex, String, bool, Option<BundleIndex>) =
-        if cur_is_patched {
-            let existing_m = load_manifest(backup_dir).ok_or_else(|| {
-                "Refusing to proceed: client is patched but patch_state.json backup metadata is missing; please restore or verify game files first.".to_string()
-            })?;
-            if !bak_idx_path.is_file() || cur_idx_sha != existing_m.patched_index_sha256 {
-                return Err("Refusing to proceed: client is patched but pristine orig_index.bin backup is missing or index changed externally; please verify game files or restore first.".into());
+    let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_zh_manifest): (
+        BundleIndex,
+        String,
+        bool,
+        bool,
+        bool,
+    ) = if cur_is_patched {
+        let existing_m = load_manifest(backup_dir).ok_or_else(|| {
+            "Refusing to proceed: client is patched but patch_state.json backup metadata is missing; please restore or verify game files first.".to_string()
+        })?;
+        if !bak_idx_path.is_file() || cur_idx_sha != existing_m.patched_index_sha256 {
+            return Err("Refusing to proceed: client is patched but pristine orig_index.bin backup is missing or index changed externally; please verify game files or restore first.".into());
+        }
+        if merge_mode {
+            if !cur_has_price {
+                return Err("Incremental --merge requires an active price bundle in the current client index.".into());
             }
-            if merge_mode {
-                // In --merge mode, every previously patched file in cur_idx stays in final_files (preserved or updated),
-                // so mutating cur_idx directly is 100% bit-identical to rebuilding from orig_index.bin,
-                // while skipping 142MB read/hash/decompress of orig_index.bin (verified intact on restore)!
-                let bak_len = fs::metadata(&bak_idx_path).map(|m| m.len()).unwrap_or(0);
-                if bak_len < BUNDLE_HEADER_SIZE as u64 {
-                    return Err("Refusing to proceed: orig_index.bin backup is missing or empty.".into());
-                }
-                (cur_idx, existing_m.orig_index_sha256.clone(), true, None)
-            } else {
-                let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
-                let orig_h = sha256_hex(&orig_bytes);
-                if orig_h != existing_m.orig_index_sha256 {
-                    return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
-                }
-                let orig_parsed = BundleIndex::parse(&orig_bytes)?;
-                if orig_parsed
-                    .bundles
+            let bak_len = fs::metadata(&bak_idx_path).map(|m| m.len()).unwrap_or(0);
+            if bak_len < BUNDLE_HEADER_SIZE as u64 {
+                return Err("Refusing to proceed: orig_index.bin backup is missing or empty.".into());
+            }
+            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, cur_has_zh)
+        } else if preserve_zh && cur_has_zh {
+            let bak_len = fs::metadata(&bak_idx_path).map(|m| m.len()).unwrap_or(0);
+            if bak_len < BUNDLE_HEADER_SIZE as u64 {
+                return Err("Refusing to proceed: orig_index.bin backup is missing or empty.".into());
+            }
+            if cur_has_price {
+                // Check if any previously price-patched file is being dropped
+                let staged_set: HashSet<&str> = staged.iter().map(|(p, _)| p.as_str()).collect();
+                let zh_set: HashSet<String> = existing_m
+                    .zh_patched_files
                     .iter()
-                    .any(|b| b.name == CUSTOM_BUNDLE_REL_BUNDLES2 || b.name == CUSTOM_BUNDLE_REL_GGPK)
-                {
-                    return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
+                    .map(|p| normalize_vpath(p))
+                    .collect();
+                let mut dropped_non_zh: Vec<String> = Vec::new();
+                for prev in &existing_m.patched_files {
+                    let norm = normalize_vpath(prev);
+                    if !staged_set.contains(norm.as_str()) {
+                        if zh_set.contains(&norm) {
+                            return Err("Client already has both ZH and Price bundles active and a previously overridden ZH file would be dropped; run apply-global-zh first before apply --preserve-zh, or use apply --merge.".into());
+                        }
+                        dropped_non_zh.push(norm);
+                    }
                 }
-                (orig_parsed, orig_h, true, Some(cur_idx))
+                if !dropped_non_zh.is_empty() {
+                    let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+                    if sha256_hex(&orig_bytes) != existing_m.orig_index_sha256 {
+                        return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
+                    }
+                    let orig_light = BundleIndex::parse_light(&orig_bytes)?;
+                    let drop_hashes: Vec<u64> = dropped_non_zh.iter().map(|p| cur_idx.hash_path(p)).collect();
+                    let cur_pos = cur_idx.find_file_indices_batch(&drop_hashes);
+                    let orig_pos = orig_light.find_file_indices_batch(&drop_hashes);
+                    for h in drop_hashes {
+                        if let (Some(&ci), Some(&oi)) = (cur_pos.get(&h), orig_pos.get(&h)) {
+                            cur_idx.files[ci].bundle_index = orig_light.files[oi].bundle_index;
+                            cur_idx.files[ci].offset = orig_light.files[oi].offset;
+                            cur_idx.files[ci].size = orig_light.files[oi].size;
+                        }
+                    }
+                }
             }
+            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, true)
         } else {
-            if merge_mode {
-                return Err("Incremental --merge requires client to already be patched with a valid backup.".into());
+            let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+            let orig_h = sha256_hex(&orig_bytes);
+            if orig_h != existing_m.orig_index_sha256 {
+                return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
             }
-            atomic_write_file(&bak_idx_path, &cur_idx_bytes)?;
-            (cur_idx, cur_idx_sha.clone(), false, None)
-        };
-    let _ = prev_cur_idx;
+            let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+            if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
+                return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
+            }
+            (orig_parsed, orig_h, true, true, false)
+        }
+    } else {
+        if merge_mode {
+            return Err("Incremental --merge requires client to already be patched with a valid backup.".into());
+        }
+        atomic_write_file(&bak_idx_path, &cur_idx_bytes)?;
+        (cur_idx, cur_idx_sha.clone(), false, false, false)
+    };
 
-    // Build final file map: in --merge mode, carry over all untouched files from current custom bundle!
+    // Build final file map: in --merge mode, carry over all untouched files ONLY from price bundle!
     let mut final_files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut preserved_count = 0usize;
     if merge_mode {
@@ -1345,7 +1533,7 @@ fn cmd_apply(
         let prev_norms: Vec<String> = existing_manifest
             .patched_files
             .iter()
-            .map(|p| p.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase())
+            .map(|p| normalize_vpath(p))
             .collect();
         let prev_hashes: Vec<u64> = prev_norms.iter().map(|p| idx.hash_path(p)).collect();
         let prev_pos = idx.find_file_indices_batch(&prev_hashes);
@@ -1431,6 +1619,11 @@ fn cmd_apply(
     }
     manifest.patched_index_sha256 = patched_sha.clone();
     manifest.patched_files = placements.iter().map(|p| p.0.clone()).collect();
+    if !keep_zh_manifest {
+        manifest.zh_patched_files.clear();
+        manifest.zh_mode.clear();
+        manifest.zh_font.clear();
+    }
 
     match &client {
         ClientKind::Bundles2(b2_dir) => {
@@ -1439,9 +1632,16 @@ fn cmd_apply(
             atomic_write_file(&custom_disk_path, &encoded_custom_bundle)?;
             let live_idx_path = b2_dir.join("_.index.bin");
             atomic_write_file(&live_idx_path, &new_idx_bytes)?;
+            if !keep_zh_manifest {
+                let zh_disk_path = b2_dir.join(format!("{}.bundle.bin", ZH_BUNDLE_REL_BUNDLES2).replace('/', std::path::MAIN_SEPARATOR_STR));
+                let _ = fs::remove_file(&zh_disk_path);
+            }
         }
         ClientKind::Ggpk(ggpk_path) => {
             manifest.client_kind = "ggpk".into();
+            if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
+                reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
+            }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
             if !used_backup || manifest.ggpk_orig_root_offset == 0 {
                 manifest.ggpk_orig_root_offset = g.root_dir_offset;
@@ -1486,20 +1686,41 @@ fn cmd_apply(
     // Post-write full readback verification (lightweight parse + single linear scan!)
     let verify_idx_bytes = read_current_index_bytes(&client)?;
     let verify_idx = BundleIndex::parse_light(&verify_idx_bytes)?;
+    let verify_bidx = verify_idx
+        .bundles
+        .iter()
+        .position(|b| b.name == custom_name)
+        .ok_or_else(|| "Post-write verify missing custom bundle in index".to_string())? as u32;
     let verify_bundle_bytes = read_bundle_bytes(&client, custom_name)?;
     let verify_bundle_raw = decompress_bundle_all(&verify_bundle_bytes)?;
     let verify_hashes: Vec<u64> = placements.iter().map(|p| p.1).collect();
     let verify_pos = verify_idx.find_file_indices_batch(&verify_hashes);
     for (vpath, h, _, _, expected_sha) in &placements {
-        let fidx = *verify_pos
-            .get(h)
-            .ok_or_else(|| format!("Post-write verify missing {}", vpath))?;
+        let fidx = match verify_pos.get(h) {
+            Some(&i) => i,
+            None => {
+                force_rollback_to_original(
+                    &client,
+                    backup_dir,
+                    &manifest.orig_index_sha256,
+                    manifest.ggpk_orig_root_offset,
+                    manifest.ggpk_orig_file_size,
+                );
+                return Err(format!("Post-write verify missing {}; auto-rolled back!", vpath));
+            }
+        };
         let fr = &verify_idx.files[fidx];
         let s = fr.offset as usize;
         let e = s + (fr.size as usize);
-        if e > verify_bundle_raw.len() || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha {
+        if fr.bundle_index != verify_bidx || e > verify_bundle_raw.len() || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha {
             // Auto-rollback immediately!
-            let _ = cmd_restore(game_dir, backup_dir);
+            force_rollback_to_original(
+                &client,
+                backup_dir,
+                &manifest.orig_index_sha256,
+                manifest.ggpk_orig_root_offset,
+                manifest.ggpk_orig_file_size,
+            );
             return Err(format!("Post-write SHA-256 verification failed for {}; auto-rolled back!", vpath));
         }
     }
@@ -1509,6 +1730,7 @@ fn cmd_apply(
         "ok": true,
         "client_kind": manifest.client_kind,
         "merged": merge_mode,
+        "preserved_zh": keep_zh_manifest,
         "updated_count": updated_count,
         "preserved_count": preserved_count,
         "patched_count": placements.len(),
@@ -1526,24 +1748,18 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
     let cur_bytes = read_current_index_bytes(&client)?;
     let cur_sha = sha256_hex(&cur_bytes);
     let cur_idx = BundleIndex::parse_light(&cur_bytes)?;
-    let is_patched = cur_idx
-        .bundles
-        .iter()
-        .any(|b| b.name == CUSTOM_BUNDLE_REL_BUNDLES2 || b.name == CUSTOM_BUNDLE_REL_GGPK);
+    let is_patched = cur_idx.bundles.iter().any(|b| is_any_custom_bundle(&b.name));
 
     if !is_patched {
-        // Clean up any leftover custom bundle file safely
+        // Clean up any leftover custom bundle files safely
         if let ClientKind::Bundles2(ref b2_dir) = client {
-            let cp = b2_dir.join(format!("{}.bundle.bin", CUSTOM_BUNDLE_REL_BUNDLES2).replace('/', std::path::MAIN_SEPARATOR_STR));
-            let _ = fs::remove_file(&cp);
-            if let Some(parent) = cp.parent() {
-                let _ = fs::remove_dir(parent);
-            }
+            remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
+            remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
         }
         return Ok(serde_json::json!({
             "ok": true,
             "already_original": true,
-            "message": "客户端当前已是原版状态（未检测到流放实验室物价补丁），无需还原。",
+            "message": "客户端当前已是原版状态（未检测到流放实验室补丁），无需还原。",
         }));
     }
 
@@ -1558,18 +1774,15 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
             return Err("原始备份文件 SHA-256 校验不一致，已中止还原保护游戏文件。".into());
         }
         if !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256 {
-            return Err("检测到游戏客户端在安装物价补丁后发生过官方更新，为避免覆盖新版索引已中止还原。".into());
+            return Err("检测到游戏客户端在安装补丁后发生过官方更新，为避免覆盖新版索引已中止还原。".into());
         }
     }
 
     match &client {
         ClientKind::Bundles2(b2_dir) => {
             atomic_write_file(&b2_dir.join("_.index.bin"), &orig_bytes)?;
-            let cp = b2_dir.join(format!("{}.bundle.bin", CUSTOM_BUNDLE_REL_BUNDLES2).replace('/', std::path::MAIN_SEPARATOR_STR));
-            let _ = fs::remove_file(&cp);
-            if let Some(parent) = cp.parent() {
-                let _ = fs::remove_dir(parent);
-            }
+            remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
+            remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
         }
         ClientKind::Ggpk(ggpk_path) => {
             let m = manifest.as_ref().ok_or_else(|| "Missing GGPK backup manifest".to_string())?;
@@ -1592,6 +1805,9 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
     if let Some(mut m) = manifest {
         m.patched_index_sha256.clear();
         m.patched_files.clear();
+        m.zh_patched_files.clear();
+        m.zh_mode.clear();
+        m.zh_font.clear();
         let _ = save_manifest(backup_dir, &m);
     }
 
@@ -1599,7 +1815,1801 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
         "ok": true,
         "restored": true,
         "orig_index_sha256": orig_sha,
-        "message": "已 100% 无损还原原始游戏索引并清理物价补丁文件！",
+        "message": "已 100% 无损还原原始游戏索引并清理补丁文件！",
+    }))
+}
+
+// =========================================================================
+// Global Client Localization Engine (PoE2 1.0.0.4.3+ Pure-Rust Zero-DLL)
+//   - data/balance/languages.dat dynamic binary swap
+//   - art/uiimages1.txt flag icon swap (UTF-16LE no-BOM preserved)
+//   - metadata/ui/uisettings.traditional chinese.xml font preset patch
+//   - All .csd stat descriptions (SC->TC copy + T2S fallback)
+//   - All .datc64 tables (EN+TC paired zero-false-positive string/string[] T2S)
+// =========================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextEncoding {
+    Utf16LeBom,
+    Utf16LeNoBom,
+    Utf8Bom,
+    Utf8,
+}
+
+fn detect_and_decode_text(data: &[u8]) -> Result<(String, TextEncoding), String> {
+    if data.len() >= 2 && data[0] == 0xFF && data[1] == 0xFE {
+        let s = decode_utf16le_bytes(&data[2..])?;
+        Ok((s, TextEncoding::Utf16LeBom))
+    } else if data.len() >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
+        let s = String::from_utf8(data[3..].to_vec())
+            .map_err(|e| format!("Invalid UTF-8 BOM text: {}", e))?;
+        Ok((s, TextEncoding::Utf8Bom))
+    } else if data.len() >= 4 && data.len() % 2 == 0 && data[1] == 0 && data[3] == 0 {
+        let s = decode_utf16le_bytes(data)?;
+        Ok((s, TextEncoding::Utf16LeNoBom))
+    } else {
+        let s = String::from_utf8(data.to_vec())
+            .map_err(|e| format!("Invalid UTF-8 text: {}", e))?;
+        Ok((s, TextEncoding::Utf8))
+    }
+}
+
+fn decode_utf16le_bytes(data: &[u8]) -> Result<String, String> {
+    if data.len() % 2 != 0 {
+        return Err(format!("Odd byte length {} for UTF-16LE text", data.len()));
+    }
+    let mut units = Vec::with_capacity(data.len() / 2);
+    for pair in data.chunks_exact(2) {
+        units.push(u16::from_le_bytes([pair[0], pair[1]]));
+    }
+    String::from_utf16(&units).map_err(|e| format!("UTF-16LE decode error: {}", e))
+}
+
+fn encode_text_with_encoding(text: &str, enc: TextEncoding) -> Vec<u8> {
+    match enc {
+        TextEncoding::Utf16LeBom => {
+            let mut out = Vec::with_capacity(2 + text.len() * 2);
+            out.push(0xFF);
+            out.push(0xFE);
+            for u in text.encode_utf16() {
+                out.extend_from_slice(&u.to_le_bytes());
+            }
+            out
+        }
+        TextEncoding::Utf16LeNoBom => {
+            let mut out = Vec::with_capacity(text.len() * 2);
+            for u in text.encode_utf16() {
+                out.extend_from_slice(&u.to_le_bytes());
+            }
+            out
+        }
+        TextEncoding::Utf8Bom => {
+            let mut out = Vec::with_capacity(3 + text.len());
+            out.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+            out.extend_from_slice(text.as_bytes());
+            out
+        }
+        TextEncoding::Utf8 => text.as_bytes().to_vec(),
+    }
+}
+
+#[inline]
+fn is_cjk_char(ch: char) -> bool {
+    ('\u{4E00}'..='\u{9FFF}').contains(&ch)
+}
+
+#[inline]
+fn has_cjk(s: &str) -> bool {
+    s.chars().any(is_cjk_char)
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RawGlossaryJson {
+    #[serde(default)]
+    char_map: HashMap<String, String>,
+    #[serde(default)]
+    equal_len_phrases: HashMap<String, String>,
+    #[serde(default)]
+    var_len_phrases: HashMap<String, String>,
+    #[serde(default)]
+    exact_en_basetypes: HashMap<String, String>,
+    #[serde(default)]
+    exact_en_classes: HashMap<String, String>,
+    #[serde(default)]
+    exact_en_words: HashMap<String, String>,
+    #[serde(default)]
+    exact_en_passives: HashMap<String, String>,
+}
+
+struct Glossary {
+    bmp_char_map: Vec<u16>,
+    extra_char_map: HashMap<char, char>,
+    phrase_starts: Vec<bool>,
+    phrases_by_first: HashMap<char, Vec<(String, String)>>,
+    exact_en_basetypes: HashMap<String, String>,
+    exact_en_classes: HashMap<String, String>,
+    exact_en_words: HashMap<String, String>,
+    exact_en_passives: HashMap<String, String>,
+}
+
+impl Glossary {
+    fn load(path: &Path) -> Result<Self, String> {
+        let raw_txt = fs::read_to_string(path)
+            .map_err(|e| format!("Failed reading glossary {}: {}", path.display(), e))?;
+        let raw: RawGlossaryJson = serde_json::from_str(&raw_txt)
+            .map_err(|e| format!("Failed parsing glossary JSON: {}", e))?;
+
+        let mut bmp_char_map: Vec<u16> = (0u32..65536).map(|i| i as u16).collect();
+        let mut extra_char_map: HashMap<char, char> = HashMap::new();
+        for (k, v) in &raw.char_map {
+            let mut kc_it = k.chars();
+            let mut vc_it = v.chars();
+            if let (Some(kc), None, Some(vc), None) =
+                (kc_it.next(), kc_it.next(), vc_it.next(), vc_it.next())
+            {
+                let ku = kc as u32;
+                let vu = vc as u32;
+                if ku < 65536 && vu < 65536 {
+                    bmp_char_map[ku as usize] = vu as u16;
+                } else {
+                    extra_char_map.insert(kc, vc);
+                }
+            }
+        }
+
+        let map_str_chars = |s: &str| -> String {
+            let mut out = String::with_capacity(s.len());
+            for ch in s.chars() {
+                let cp = ch as u32;
+                if cp < 65536 {
+                    let m = bmp_char_map[cp as usize] as u32;
+                    out.push(char::from_u32(m).unwrap_or(ch));
+                } else {
+                    out.push(*extra_char_map.get(&ch).unwrap_or(&ch));
+                }
+            }
+            out
+        };
+
+        // Group phrases by first char: tier 0 = var_len_phrases (longest first),
+        // tier 1 = equal_len_phrases (longest first). Pre-apply char_map to dst
+        // so single-pass matches var_len -> equal_len -> char_map cleanly.
+        let mut raw_grouped: HashMap<char, Vec<(u8, String, String)>> = HashMap::new();
+        let mut phrase_starts = vec![false; 65536];
+
+        for (tier, map) in [(0u8, &raw.var_len_phrases), (1u8, &raw.equal_len_phrases)] {
+            for (src, dst) in map {
+                if src.is_empty() || src == dst {
+                    continue;
+                }
+                if let Some(first) = src.chars().next() {
+                    if (first as u32) < 65536 {
+                        phrase_starts[first as usize] = true;
+                    }
+                    let final_dst = map_str_chars(dst);
+                    raw_grouped
+                        .entry(first)
+                        .or_default()
+                        .push((tier, src.clone(), final_dst));
+                }
+            }
+        }
+
+        let mut phrases_by_first: HashMap<char, Vec<(String, String)>> =
+            HashMap::with_capacity(raw_grouped.len());
+        for (first, mut list) in raw_grouped {
+            list.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.len().cmp(&a.1.len())));
+            phrases_by_first.insert(
+                first,
+                list.into_iter().map(|(_, s, d)| (s, d)).collect(),
+            );
+        }
+
+        let norm_exact = |m: HashMap<String, String>| -> HashMap<String, String> {
+            let mut out = HashMap::with_capacity(m.len());
+            for (k, v) in m {
+                let nk = k.trim().to_ascii_lowercase();
+                if !nk.is_empty() && !v.is_empty() {
+                    out.insert(nk, v);
+                }
+            }
+            out
+        };
+
+        Ok(Glossary {
+            bmp_char_map,
+            extra_char_map,
+            phrase_starts,
+            phrases_by_first,
+            exact_en_basetypes: norm_exact(raw.exact_en_basetypes),
+            exact_en_classes: norm_exact(raw.exact_en_classes),
+            exact_en_words: norm_exact(raw.exact_en_words),
+            exact_en_passives: norm_exact(raw.exact_en_passives),
+        })
+    }
+
+    #[inline]
+    fn map_char(&self, ch: char) -> char {
+        let cp = ch as u32;
+        if cp < 65536 {
+            let m = self.bmp_char_map[cp as usize] as u32;
+            char::from_u32(m).unwrap_or(ch)
+        } else {
+            *self.extra_char_map.get(&ch).unwrap_or(&ch)
+        }
+    }
+
+    /// O(N) single-pass T2S + terminology conversion preserving `<MarkupTag>` and `[KeywordId|Display]`.
+    fn convert_markup_safe(&self, s: &str) -> String {
+        if !s.bytes().any(|b| b >= 0x80) {
+            return s.to_string();
+        }
+        let bytes = s.as_bytes();
+        let len = bytes.len();
+        let mut out = String::with_capacity(len);
+        let mut i = 0usize;
+        while i < len {
+            let b = bytes[i];
+            // Preserve `<TagName>` markup tokens verbatim
+            if b == b'<' {
+                if let Some(rel_end) = bytes[i + 1..].iter().position(|&c| c == b'>' || c == b'<' || c == b'\n') {
+                    if bytes[i + 1 + rel_end] == b'>' {
+                        let tag_slice = &s[i..=i + 1 + rel_end];
+                        if tag_slice.is_ascii() {
+                            out.push_str(tag_slice);
+                            i += rel_end + 2;
+                            continue;
+                        }
+                    }
+                }
+            }
+            // Preserve `[KeywordId|` prefix verbatim (only convert display text right of `|`)
+            if b == b'[' {
+                if let Some(rel_bar) = bytes[i + 1..].iter().position(|&c| c == b'|' || c == b']' || c == b'[' || c == b'\n') {
+                    if bytes[i + 1 + rel_bar] == b'|' {
+                        let kw_slice = &s[i..=i + 1 + rel_bar];
+                        if kw_slice.is_ascii() {
+                            out.push_str(kw_slice);
+                            i += rel_bar + 2;
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            let ch = s[i..].chars().next().unwrap();
+            let cp = ch as u32;
+            let may_phrase = if cp < 65536 {
+                self.phrase_starts[cp as usize]
+            } else {
+                self.phrases_by_first.contains_key(&ch)
+            };
+            if may_phrase {
+                if let Some(cands) = self.phrases_by_first.get(&ch) {
+                    let rest = &s[i..];
+                    let mut matched = false;
+                    for (src, dst) in cands {
+                        if rest.starts_with(src.as_str()) {
+                            out.push_str(dst);
+                            i += src.len();
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if matched {
+                        continue;
+                    }
+                }
+            }
+            out.push(self.map_char(ch));
+            i += ch.len_utf8();
+        }
+        out
+    }
+
+    /// Convert only `"..."` quoted string literals on a `.csd` line (handles `\"` escapes cleanly).
+    fn convert_csd_line(&self, line: &str) -> String {
+        if !line.bytes().any(|b| b >= 0x80) || !line.contains('"') {
+            return line.to_string();
+        }
+        let bytes = line.as_bytes();
+        let len = bytes.len();
+        let mut out = String::with_capacity(len);
+        let mut i = 0usize;
+        while i < len {
+            if bytes[i] == b'"' {
+                out.push('"');
+                i += 1;
+                let lit_start = i;
+                while i < len {
+                    if bytes[i] == b'\\' && i + 1 < len {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == b'"' {
+                        break;
+                    }
+                    i += 1;
+                }
+                let lit = &line[lit_start..i];
+                out.push_str(&self.convert_markup_safe(lit));
+                if i < len && bytes[i] == b'"' {
+                    out.push('"');
+                    i += 1;
+                }
+            } else {
+                let start = i;
+                while i < len && bytes[i] != b'"' {
+                    i += 1;
+                }
+                out.push_str(&line[start..i]);
+            }
+        }
+        out
+    }
+}
+
+/// 1) Dynamic binary parser & serializer for `data/balance/languages.dat`
+fn patch_languages_dat(raw: &[u8], mode: &str) -> Result<Vec<u8>, String> {
+    if raw.len() < 4 {
+        return Err("languages.dat too small".into());
+    }
+    let row_count = read_u32_le(raw, 0)? as usize;
+    let mut pos = 4usize;
+
+    struct LangRow {
+        row_id: u32,
+        s1: String,
+        s2: String,
+        s3: String,
+        s4: String,
+        trailer: [u8; 12],
+    }
+
+    let read_u16z = |buf: &[u8], p: &mut usize| -> Result<String, String> {
+        let start = *p;
+        let mut units = Vec::new();
+        while *p + 2 <= buf.len() {
+            let u = u16::from_le_bytes([buf[*p], buf[*p + 1]]);
+            *p += 2;
+            if u == 0 {
+                return String::from_utf16(&units)
+                    .map_err(|e| format!("Invalid UTF-16LE in languages.dat at {}: {}", start, e));
+            }
+            units.push(u);
+        }
+        Err(format!("Unterminated UTF-16LE string in languages.dat at {}", start))
+    };
+
+    let mut rows = Vec::with_capacity(row_count);
+    for r in 0..row_count {
+        let row_id = read_u32_le(raw, pos)
+            .map_err(|e| format!("languages.dat row {} id: {}", r, e))?;
+        pos += 4;
+        let s1 = read_u16z(raw, &mut pos)?;
+        let s2 = read_u16z(raw, &mut pos)?;
+        let s3 = read_u16z(raw, &mut pos)?;
+        let s4 = read_u16z(raw, &mut pos)?;
+        if pos + 12 > raw.len() {
+            return Err(format!("languages.dat truncated trailer on row {}", r));
+        }
+        let mut trailer = [0u8; 12];
+        trailer.copy_from_slice(&raw[pos..pos + 12]);
+        pos += 12;
+        rows.push(LangRow {
+            row_id,
+            s1,
+            s2,
+            s3,
+            s4,
+            trailer,
+        });
+    }
+    let remainder = &raw[pos..];
+
+    let mut found_zhtw = false;
+    let mut found_jajp = false;
+    for row in &mut rows {
+        if row.s3 == "zh-TW" {
+            row.s1 = "Japanese".to_string();
+            row.s2 = "日本語".to_string();
+            found_zhtw = true;
+        } else if row.s3 == "ja-JP" {
+            row.s1 = "Traditional Chinese".to_string();
+            row.s2 = if mode == "zh_cn_full" {
+                "简体中文".to_string()
+            } else {
+                "繁體中文".to_string()
+            };
+            found_jajp = true;
+        }
+    }
+    if !found_zhtw || !found_jajp {
+        return Err(format!(
+            "languages.dat missing expected rows (zh-TW={}, ja-JP={})",
+            found_zhtw, found_jajp
+        ));
+    }
+
+    let write_u16z = |out: &mut Vec<u8>, s: &str| {
+        for u in s.encode_utf16() {
+            out.extend_from_slice(&u.to_le_bytes());
+        }
+        out.extend_from_slice(&0u16.to_le_bytes());
+    };
+
+    let mut out = Vec::with_capacity(raw.len() + 32);
+    out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+    for row in &rows {
+        out.extend_from_slice(&row.row_id.to_le_bytes());
+        write_u16z(&mut out, &row.s1);
+        write_u16z(&mut out, &row.s2);
+        write_u16z(&mut out, &row.s3);
+        write_u16z(&mut out, &row.s4);
+        out.extend_from_slice(&row.trailer);
+    }
+    out.extend_from_slice(remainder);
+    Ok(out)
+}
+
+/// 2) Swap `jaJP` <-> `zhCN` / `zhTW` flag icons in `art/uiimages1.txt` (UTF-16LE no-BOM preserved)
+fn patch_uiimages1_txt(raw: &[u8], mode: &str) -> Result<(Vec<u8>, usize), String> {
+    let (text, enc) = detect_and_decode_text(raw)?;
+    let target_flag = if mode == "zh_cn_full" { "zhCN" } else { "zhTW" };
+
+    let p4k_ja = "\"Art/2DArt/UIImages/Common/FlagIcons/4K/jaJP\" ";
+    let p4k_zh = format!("\"Art/2DArt/UIImages/Common/FlagIcons/4K/{}\" ", target_flag);
+    let p1k_ja = "\"Art/2DArt/UIImages/Common/FlagIcons/jaJP\" ";
+    let p1k_zh = format!("\"Art/2DArt/UIImages/Common/FlagIcons/{}\" ", target_flag);
+
+    let dds4k_ja = "/4K/jaJP.dds\"";
+    let dds4k_zh = format!("/4K/{}.dds\"", target_flag);
+    let dds1k_ja = "/FlagIcons/jaJP.dds\"";
+    let dds1k_zh = format!("/FlagIcons/{}.dds\"", target_flag);
+
+    let mut swaps = 0usize;
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut first = true;
+    for seg in text.split('\n') {
+        if !first {
+            out.push('\n');
+        }
+        first = false;
+        if seg.starts_with(p4k_ja) && seg.contains(dds4k_ja) {
+            out.push_str(&seg.replacen(dds4k_ja, &dds4k_zh, 1));
+            swaps += 1;
+        } else if seg.starts_with(&p4k_zh) && seg.contains(&dds4k_zh) {
+            out.push_str(&seg.replacen(&dds4k_zh, dds4k_ja, 1));
+            swaps += 1;
+        } else if seg.starts_with(p1k_ja) && seg.contains(dds1k_ja) {
+            out.push_str(&seg.replacen(dds1k_ja, &dds1k_zh, 1));
+            swaps += 1;
+        } else if seg.starts_with(&p1k_zh) && seg.contains(&dds1k_zh) {
+            out.push_str(&seg.replacen(&dds1k_zh, dds1k_ja, 1));
+            swaps += 1;
+        } else {
+            out.push_str(seg);
+        }
+    }
+    if swaps == 0 {
+        return Err("art/uiimages1.txt: no FlagIcons lines matched for swap".into());
+    }
+    Ok((encode_text_with_encoding(&out, enc), swaps))
+}
+
+/// 3) Font preset patcher for `metadata/ui/uisettings.traditional chinese.xml`
+fn patch_uisettings_tc_xml(raw: &[u8], font: &str) -> Result<Vec<u8>, String> {
+    let (text, enc) = detect_and_decode_text(raw)?;
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+
+    let insert_lines: Vec<&str> = match font {
+        "cn_serif" => vec![
+            "\t<InstalledFont id=\"FZFWD\" typeface=\"FZFWZhuZiAOldMinchoD_POE2 D\" quality=\"ClearTypeNatural\" value=\"Art/2DArt/Fonts/FZFWZhuZiAOldMincho-D.ttf\"/>",
+            "\t<InstalledFont id=\"FZFWE\" typeface=\"FZFWZhuZiAOldMinchoE_POE2 E\" quality=\"ClearTypeNatural\" value=\"Art/2DArt/Fonts/FZFWZhuZiAOldMincho-E.ttf\"/>",
+            "\t<InstalledFont id=\"SYHT\" typeface=\"Noto Sans SC\" value=\"Art/2DArt/Fonts/NotoSansSC-Regular.ttf\"/>",
+            "\t<InstalledFont id=\"SYHTB\" typeface=\"Noto Sans SC SemiBold\" value=\"Art/2DArt/Fonts/NotoSansSC-SemiBold.ttf\"/>",
+            "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"FZFWZhuZiAOldMinchoD_POE2 D,FZFWZhuZiAOldMinchoE_POE2 E,Noto Sans SC,Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>",
+        ],
+        "noto_sc" => vec![
+            "\t<InstalledFont id=\"SYHT\" typeface=\"Noto Sans SC\" value=\"Art/2DArt/Fonts/NotoSansSC-Regular.ttf\"/>",
+            "\t<InstalledFont id=\"SYHTB\" typeface=\"Noto Sans SC SemiBold\" value=\"Art/2DArt/Fonts/NotoSansSC-SemiBold.ttf\"/>",
+            "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"Noto Sans SC,Noto Sans SC SemiBold,Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>",
+        ],
+        _ => return Ok(raw.to_vec()),
+    };
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut inserted = false;
+    for raw_line in text.split('\n') {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let mut modified = line.to_string();
+        if modified.contains("typeface=\"Noto Sans CJK TC\"") {
+            let replacement = match font {
+                "cn_serif" => {
+                    if modified.contains("weight=\"700\"")
+                        || modified.contains("id=\"Large\"")
+                        || modified.contains("id=\"LargeNormal\"")
+                        || modified.contains("id=\"LargeSC\"")
+                        || modified.contains("id=\"LargeNormalSC\"")
+                        || modified.contains("id=\"Title\"")
+                    {
+                        "typeface=\"FZFWZhuZiAOldMinchoE_POE2 E\""
+                    } else {
+                        "typeface=\"FZFWZhuZiAOldMinchoD_POE2 D\""
+                    }
+                }
+                "noto_sc" => {
+                    if modified.contains("weight=\"700\"") || modified.contains("id=\"Title\"") {
+                        "typeface=\"Noto Sans SC SemiBold\""
+                    } else {
+                        "typeface=\"Noto Sans SC\""
+                    }
+                }
+                _ => "typeface=\"Noto Sans CJK TC\"",
+            };
+            modified = modified.replace("typeface=\"Noto Sans CJK TC\"", replacement);
+        }
+        out_lines.push(modified);
+        if !inserted && line.contains("<Props id=\"PathOfExile\"") {
+            for ins in &insert_lines {
+                out_lines.push((*ins).to_string());
+            }
+            inserted = true;
+        }
+    }
+    if !inserted {
+        return Err("uisettings.traditional chinese.xml missing <Props id=\"PathOfExile\">".into());
+    }
+    let joined = out_lines.join(eol);
+    Ok(encode_text_with_encoding(&joined, enc))
+}
+
+/// 4) `.csd` stat description transformer:
+///    - Both SC & TC -> copy SC body into TC section
+///    - TC without SC -> convert TC quoted strings via Glossary
+///    - SC without TC -> append TC section copied from SC right after SC
+#[derive(Debug, Default)]
+struct CsdPatchStats {
+    copied_sc: usize,
+    converted_tc: usize,
+    appended_tc: usize,
+}
+
+fn parse_lang_header_name(trimmed: &str) -> Option<&str> {
+    let rest = trimmed.strip_prefix("lang \"")?;
+    let end = rest.find('"')?;
+    Some(&rest[..end])
+}
+
+fn trim_trailing_blank_lines<'a>(lines: &'a [String]) -> &'a [String] {
+    let mut end = lines.len();
+    while end > 0 && lines[end - 1].trim().is_empty() {
+        end -= 1;
+    }
+    &lines[..end]
+}
+
+fn patch_csd_for_zh_cn(
+    raw: &[u8],
+    glossary: &Glossary,
+) -> Result<(Option<Vec<u8>>, CsdPatchStats), String> {
+    let (text, enc) = detect_and_decode_text(raw)?;
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
+
+    let is_block_boundary = |trimmed: &str| -> bool {
+        trimmed == "description"
+            || trimmed.starts_with("description ")
+            || trimmed.starts_with("no_description")
+            || trimmed.starts_with("include ")
+            || trimmed == "no_identifiers"
+    };
+
+    let mut out_lines: Vec<String> = Vec::with_capacity(lines.len() + 64);
+    let mut stats = CsdPatchStats::default();
+    let mut any_changed = false;
+    let mut i = 0usize;
+    let n = lines.len();
+
+    while i < n {
+        let trimmed = lines[i].trim();
+        if trimmed == "description" || trimmed.starts_with("description ") {
+            let block_start = i;
+            i += 1;
+            while i < n && !is_block_boundary(lines[i].trim()) {
+                i += 1;
+            }
+            let block_end = i;
+
+            // Separate trailing blank lines of the block so copying SC never duplicates inter-block blanks
+            let mut content_end = block_end;
+            while content_end > block_start && lines[content_end - 1].trim().is_empty() {
+                content_end -= 1;
+            }
+
+            struct LangSec {
+                lang: String,
+                header_line: String,
+                body: Vec<String>,
+            }
+
+            let mut prefix_lines: Vec<String> = Vec::new();
+            let mut sections: Vec<LangSec> = Vec::new();
+            let mut cur_sec: Option<LangSec> = None;
+
+            for &ln in &lines[block_start..content_end] {
+                let t = ln.trim();
+                if let Some(lang_name) = parse_lang_header_name(t) {
+                    if let Some(sec) = cur_sec.take() {
+                        sections.push(sec);
+                    }
+                    cur_sec = Some(LangSec {
+                        lang: lang_name.to_string(),
+                        header_line: ln.to_string(),
+                        body: Vec::new(),
+                    });
+                } else if let Some(ref mut sec) = cur_sec {
+                    sec.body.push(ln.to_string());
+                } else {
+                    prefix_lines.push(ln.to_string());
+                }
+            }
+            if let Some(sec) = cur_sec.take() {
+                sections.push(sec);
+            }
+
+            let tc_pos = sections.iter().position(|s| s.lang == "Traditional Chinese");
+            let sc_pos = sections.iter().position(|s| s.lang == "Simplified Chinese");
+
+            match (tc_pos, sc_pos) {
+                (Some(ti), Some(si)) => {
+                    let sc_trimmed = trim_trailing_blank_lines(&sections[si].body).to_vec();
+                    let tc_trailing_blanks = sections[ti].body.len()
+                        - trim_trailing_blank_lines(&sections[ti].body).len();
+                    let mut new_tc_body = sc_trimmed;
+                    for _ in 0..tc_trailing_blanks {
+                        new_tc_body.push(String::new());
+                    }
+                    if sections[ti].body != new_tc_body {
+                        sections[ti].body = new_tc_body;
+                        any_changed = true;
+                    }
+                    stats.copied_sc += 1;
+                }
+                (Some(ti), None) => {
+                    let mut block_changed = false;
+                    for ln in &mut sections[ti].body {
+                        let conv = glossary.convert_csd_line(ln);
+                        if conv != *ln {
+                            *ln = conv;
+                            block_changed = true;
+                        }
+                    }
+                    if block_changed {
+                        any_changed = true;
+                        stats.converted_tc += 1;
+                    }
+                }
+                (None, Some(si)) => {
+                    let indent_len = sections[si]
+                        .header_line
+                        .len()
+                        - sections[si].header_line.trim_start().len();
+                    let indent = &sections[si].header_line[..indent_len];
+                    let tc_header = format!("{}lang \"Traditional Chinese\"", indent);
+                    let tc_body = trim_trailing_blank_lines(&sections[si].body).to_vec();
+                    sections.insert(
+                        si + 1,
+                        LangSec {
+                            lang: "Traditional Chinese".to_string(),
+                            header_line: tc_header,
+                            body: tc_body,
+                        },
+                    );
+                    any_changed = true;
+                    stats.appended_tc += 1;
+                }
+                (None, None) => {}
+            }
+
+            out_lines.extend(prefix_lines);
+            for sec in sections {
+                out_lines.push(sec.header_line);
+                out_lines.extend(sec.body);
+            }
+            for &bl in &lines[content_end..block_end] {
+                out_lines.push(bl.to_string());
+            }
+        } else {
+            out_lines.push(lines[i].to_string());
+            i += 1;
+        }
+    }
+
+    if !any_changed {
+        return Ok((None, stats));
+    }
+    let joined = out_lines.join(eol);
+    Ok((Some(encode_text_with_encoding(&joined, enc)), stats))
+}
+
+/// 5) `.datc64` parser, zero-false-positive string/string[] column discovery, and pointer-append T2S
+struct Datc64Table<'a> {
+    row_count: usize,
+    row_len: usize,
+    fixed_rows: &'a [u8],
+    var_data: &'a [u8],
+}
+
+impl<'a> Datc64Table<'a> {
+    fn parse(raw: &'a [u8]) -> Result<Self, String> {
+        if raw.len() < 12 {
+            return Err(format!("datc64 too small: {} bytes", raw.len()));
+        }
+        let row_count = read_u32_le(raw, 0)? as usize;
+        let magic = [0xBBu8; 8];
+        let mut magic_pos: Option<usize> = None;
+        let mut pos = 4usize;
+        while pos + 8 <= raw.len() {
+            if raw[pos..pos + 8] == magic {
+                if row_count == 0 || (pos - 4) % row_count == 0 {
+                    magic_pos = Some(pos);
+                    break;
+                }
+            }
+            pos += 1;
+        }
+        let mpos = magic_pos.ok_or_else(|| "datc64 missing valid 0xBB*8 boundary".to_string())?;
+        let row_len = if row_count == 0 {
+            0
+        } else {
+            (mpos - 4) / row_count
+        };
+        Ok(Datc64Table {
+            row_count,
+            row_len,
+            fixed_rows: &raw[4..mpos],
+            var_data: &raw[mpos..],
+        })
+    }
+
+    #[inline]
+    fn read_u64_cell(&self, row: usize, col_off: usize) -> u64 {
+        let base = row * self.row_len + col_off;
+        u64::from_le_bytes(self.fixed_rows[base..base + 8].try_into().unwrap())
+    }
+}
+
+#[inline]
+fn is_dat_str_boundary(var: &[u8], off: u64) -> bool {
+    if off == 8 {
+        return var.len() >= 10;
+    }
+    if let Ok(o) = usize::try_from(off) {
+        o >= 10
+            && o.checked_add(2).map_or(false, |e| e <= var.len())
+            && var[o - 2] == 0
+            && var[o - 1] == 0
+    } else {
+        false
+    }
+}
+
+/// Zero-allocation validator for UTF-16LE null-terminated strings in `.datc64` var_data.
+/// Returns `Some(has_cjk)` iff valid.
+#[inline]
+fn validate_dat_utf16_str(var: &[u8], off: u64) -> Option<bool> {
+    let o = usize::try_from(off).ok()?;
+    if o < 8 || o.checked_add(2).map_or(true, |e| e > var.len()) {
+        return None;
+    }
+    let limit = var.len().min(o.saturating_add(16384));
+    let mut cur = o;
+    let mut cjk = false;
+    while cur + 2 <= limit {
+        let u = u16::from_le_bytes([var[cur], var[cur + 1]]);
+        if u == 0 {
+            return Some(cjk);
+        }
+        if (0xD800..=0xDFFF).contains(&u) {
+            return None;
+        }
+        if u < 0x20 && u != 0x09 && u != 0x0A && u != 0x0D {
+            return None;
+        }
+        if (0x4E00..=0x9FFF).contains(&u) {
+            cjk = true;
+        }
+        cur += 2;
+    }
+    None
+}
+
+fn read_dat_utf16_str(var: &[u8], off: u64) -> Option<String> {
+    let o = usize::try_from(off).ok()?;
+    if o < 8 || o.checked_add(2).map_or(true, |e| e > var.len()) {
+        return None;
+    }
+    let limit = var.len().min(o.saturating_add(16384));
+    let mut cur = o;
+    let mut out = String::new();
+    while cur + 2 <= limit {
+        let u = u16::from_le_bytes([var[cur], var[cur + 1]]);
+        if u == 0 {
+            return Some(out);
+        }
+        if (0xD800..=0xDFFF).contains(&u) {
+            return None;
+        }
+        if u < 0x20 && u != 0x09 && u != 0x0A && u != 0x0D {
+            return None;
+        }
+        out.push(char::from_u32(u as u32)?);
+        cur += 2;
+    }
+    None
+}
+
+fn discover_localized_dat_cols(
+    tc: &Datc64Table<'_>,
+    en_opt: Option<&Datc64Table<'_>>,
+) -> (Vec<usize>, Vec<usize>) {
+    if tc.row_count == 0 || tc.row_len < 8 {
+        return (Vec::new(), Vec::new());
+    }
+    let en = en_opt.filter(|e| e.row_count == tc.row_count && e.row_len == tc.row_len);
+    let rc = tc.row_count;
+    let rl = tc.row_len;
+
+    let mut all_scalar_cols: Vec<usize> = Vec::new();
+    let mut loc_scalar_cols: Vec<usize> = Vec::new();
+
+    // 1) Discover scalar `string` columns (u64 offset into var_data)
+    let mut off = 0usize;
+    while off + 8 <= rl {
+        let mut ok = true;
+        let mut tc_cjk_rows = 0usize;
+        let mut tc_boundary_hits = 0usize;
+        let mut en_boundary_hits = 0usize;
+
+        for r in 0..rc {
+            let ut = tc.read_u64_cell(r, off);
+            let Some(tc_cjk) = validate_dat_utf16_str(tc.var_data, ut) else {
+                ok = false;
+                break;
+            };
+            let tb = is_dat_str_boundary(tc.var_data, ut);
+            if let Some(et) = en {
+                let ue = et.read_u64_cell(r, off);
+                if validate_dat_utf16_str(et.var_data, ue).is_none() {
+                    ok = false;
+                    break;
+                }
+                if is_dat_str_boundary(et.var_data, ue) {
+                    en_boundary_hits += 1;
+                }
+            } else if !tb {
+                ok = false;
+                break;
+            }
+            if tb {
+                tc_boundary_hits += 1;
+            }
+            if tc_cjk {
+                tc_cjk_rows += 1;
+            }
+        }
+
+        if ok {
+            let boundary_ok = if en.is_some() {
+                tc_boundary_hits * 100 >= rc * 95 && en_boundary_hits * 100 >= rc * 95
+            } else {
+                tc_boundary_hits == rc
+            };
+            if boundary_ok {
+                all_scalar_cols.push(off);
+                if tc_cjk_rows >= 1 {
+                    loc_scalar_cols.push(off);
+                }
+                off += 8;
+                continue;
+            }
+        }
+        off += 1;
+    }
+
+    // Build byte occupancy mask of discovered scalar columns
+    let mut scalar_mask = vec![false; rl];
+    for &so in &all_scalar_cols {
+        for k in 0..8 {
+            scalar_mask[so + k] = true;
+        }
+    }
+
+    // 2) Discover localized array `string[]` columns (`u64 count, u64 offset`)
+    let mut loc_array_cols: Vec<usize> = Vec::new();
+    if rl >= 16 {
+        let mut off = 0usize;
+        while off + 16 <= rl {
+            if scalar_mask[off..off + 16].iter().any(|&used| used) {
+                off += 1;
+                continue;
+            }
+            let mut ok = true;
+            let mut nonzero_rows = 0usize;
+            let mut elem_total = 0usize;
+            let mut elem_eq_ptr = 0usize;
+            let mut tc_cjk_elems = 0usize;
+            let mut tc_cjk_en_noncjk = 0usize;
+
+            for r in 0..rc {
+                let ct = tc.read_u64_cell(r, off);
+                let pt = tc.read_u64_cell(r, off + 8);
+                if ct > 512 {
+                    ok = false;
+                    break;
+                }
+                let en_pair = if let Some(et) = en {
+                    let ce = et.read_u64_cell(r, off);
+                    let pe = et.read_u64_cell(r, off + 8);
+                    if ce != ct {
+                        ok = false;
+                        break;
+                    }
+                    Some((ce, pe))
+                } else {
+                    None
+                };
+
+                if ct > 0 {
+                    nonzero_rows += 1;
+                    let cnt = ct as usize;
+                    let Ok(pt_u) = usize::try_from(pt) else {
+                        ok = false;
+                        break;
+                    };
+                    if pt_u < 8
+                        || pt_u
+                            .checked_add(cnt * 8)
+                            .map_or(true, |e| e > tc.var_data.len())
+                    {
+                        ok = false;
+                        break;
+                    }
+                    let pe_u = if let Some((_, pe)) = en_pair {
+                        let Ok(p) = usize::try_from(pe) else {
+                            ok = false;
+                            break;
+                        };
+                        if p < 8
+                            || p.checked_add(cnt * 8)
+                                .map_or(true, |e| e > en.unwrap().var_data.len())
+                        {
+                            ok = false;
+                            break;
+                        }
+                        Some(p)
+                    } else {
+                        None
+                    };
+
+                    for i in 0..cnt {
+                        let ut = u64::from_le_bytes(
+                            tc.var_data[pt_u + i * 8..pt_u + i * 8 + 8].try_into().unwrap(),
+                        );
+                        if ut % 2 != 0 || !is_dat_str_boundary(tc.var_data, ut) {
+                            ok = false;
+                            break;
+                        }
+                        let Some(tc_cjk) = validate_dat_utf16_str(tc.var_data, ut) else {
+                            ok = false;
+                            break;
+                        };
+                        if let (Some(et), Some(pu)) = (en, pe_u) {
+                            let ue = u64::from_le_bytes(
+                                et.var_data[pu + i * 8..pu + i * 8 + 8].try_into().unwrap(),
+                            );
+                            if ue % 2 != 0 || !is_dat_str_boundary(et.var_data, ue) {
+                                ok = false;
+                                break;
+                            }
+                            let Some(en_cjk) = validate_dat_utf16_str(et.var_data, ue) else {
+                                ok = false;
+                                break;
+                            };
+                            if ue == ut {
+                                elem_eq_ptr += 1;
+                            }
+                            if tc_cjk && !en_cjk {
+                                tc_cjk_en_noncjk += 1;
+                            }
+                        }
+                        elem_total += 1;
+                        if tc_cjk {
+                            tc_cjk_elems += 1;
+                        }
+                    }
+                    if !ok {
+                        break;
+                    }
+                }
+            }
+
+            let is_valid_loc_array = ok
+                && nonzero_rows > 0
+                && tc_cjk_elems >= 1
+                && match en {
+                    Some(et) => {
+                        tc_cjk_en_noncjk >= 1
+                            && !(et.var_data != tc.var_data && elem_eq_ptr == elem_total)
+                    }
+                    None => true,
+                };
+
+            if is_valid_loc_array {
+                loc_array_cols.push(off);
+                off += 16;
+            } else {
+                off += 1;
+            }
+        }
+    }
+
+    (loc_scalar_cols, loc_array_cols)
+}
+
+#[derive(Debug, Default)]
+struct DatPatchStats {
+    cells_converted: usize,
+    cells_exact_en: usize,
+    scalar_cols: usize,
+    array_cols: usize,
+}
+
+fn append_dat_utf16_str(
+    var_data: &mut Vec<u8>,
+    cache: &mut HashMap<String, u64>,
+    s: &str,
+) -> u64 {
+    if let Some(&off) = cache.get(s) {
+        return off;
+    }
+    if var_data.len() % 2 != 0 {
+        var_data.push(0);
+    }
+    // Guarantee `0x00 0x00` string boundary right before every appended string
+    let n = var_data.len();
+    if n >= 2 && (var_data[n - 2] != 0 || var_data[n - 1] != 0) {
+        var_data.extend_from_slice(&[0u8, 0u8]);
+    }
+    let off = var_data.len() as u64;
+    for u in s.encode_utf16() {
+        var_data.extend_from_slice(&u.to_le_bytes());
+    }
+    var_data.extend_from_slice(&0u16.to_le_bytes());
+    cache.insert(s.to_string(), off);
+    off
+}
+
+fn convert_dat_cell(
+    en_str: Option<&str>,
+    tc_str: &str,
+    exact_map: Option<&HashMap<String, String>>,
+    require_tc_cjk_for_exact: bool,
+    glossary: &Glossary,
+) -> (String, bool) {
+    if let (Some(emap), Some(es)) = (exact_map, en_str) {
+        let trimmed = es.trim();
+        let tc_qualifies = if require_tc_cjk_for_exact {
+            has_cjk(tc_str)
+        } else {
+            has_cjk(tc_str) || tc_str != es
+        };
+        if !trimmed.is_empty()
+            && !trimmed.contains('\n')
+            && !trimmed.contains("{0}")
+            && tc_qualifies
+        {
+            let key = trimmed.to_ascii_lowercase();
+            if let Some(cn) = emap.get(&key) {
+                return (cn.clone(), true);
+            }
+        }
+    }
+    (glossary.convert_markup_safe(tc_str), false)
+}
+
+fn patch_datc64_for_zh_cn(
+    fname_lower: &str,
+    tc_raw: &[u8],
+    en_raw_opt: Option<&[u8]>,
+    glossary: &Glossary,
+) -> Result<(Option<Vec<u8>>, DatPatchStats), String> {
+    let tc = Datc64Table::parse(tc_raw)?;
+    if tc.row_count == 0 || tc.row_len < 8 {
+        return Ok((None, DatPatchStats::default()));
+    }
+    let en_parsed = en_raw_opt.and_then(|b| Datc64Table::parse(b).ok());
+    let en_ref = en_parsed
+        .as_ref()
+        .filter(|e| e.row_count == tc.row_count && e.row_len == tc.row_len);
+
+    let (loc_scalars, loc_arrays) = discover_localized_dat_cols(&tc, en_ref);
+    if loc_scalars.is_empty() && loc_arrays.is_empty() {
+        return Ok((None, DatPatchStats::default()));
+    }
+
+    let (exact_map, require_tc_cjk_for_exact): (Option<&HashMap<String, String>>, bool) =
+        match fname_lower {
+            "baseitemtypes.datc64" => (Some(&glossary.exact_en_basetypes), false),
+            "itemclasses.datc64" => (Some(&glossary.exact_en_classes), false),
+            "words.datc64" => (Some(&glossary.exact_en_words), true),
+            "passiveskills.datc64" => (Some(&glossary.exact_en_passives), false),
+            _ => (None, false),
+        };
+
+    let mut new_fixed = tc.fixed_rows.to_vec();
+    let mut new_var = tc.var_data.to_vec();
+    let mut str_cache: HashMap<String, u64> = HashMap::new();
+    let mut stats = DatPatchStats {
+        cells_converted: 0,
+        cells_exact_en: 0,
+        scalar_cols: loc_scalars.len(),
+        array_cols: loc_arrays.len(),
+    };
+
+    // Convert scalar localized string columns
+    for &col_off in &loc_scalars {
+        for r in 0..tc.row_count {
+            let ut = tc.read_u64_cell(r, col_off);
+            let Some(tc_str) = read_dat_utf16_str(tc.var_data, ut) else {
+                continue;
+            };
+            if tc_str.is_empty() {
+                continue;
+            }
+            let en_str = en_ref.and_then(|et| read_dat_utf16_str(et.var_data, et.read_u64_cell(r, col_off)));
+            let (converted, used_exact) = convert_dat_cell(
+                en_str.as_deref(),
+                &tc_str,
+                exact_map,
+                require_tc_cjk_for_exact,
+                glossary,
+            );
+            if converted != tc_str {
+                let new_ptr = append_dat_utf16_str(&mut new_var, &mut str_cache, &converted);
+                let dst = r * tc.row_len + col_off;
+                new_fixed[dst..dst + 8].copy_from_slice(&new_ptr.to_le_bytes());
+                stats.cells_converted += 1;
+                if used_exact {
+                    stats.cells_exact_en += 1;
+                }
+            }
+        }
+    }
+
+    // Convert array localized string[] columns (fresh pointer arrays prevent aliasing!)
+    for &col_off in &loc_arrays {
+        for r in 0..tc.row_count {
+            let ct = tc.read_u64_cell(r, col_off) as usize;
+            if ct == 0 {
+                continue;
+            }
+            let pt = tc.read_u64_cell(r, col_off + 8) as usize;
+            let pe_opt = en_ref.map(|et| et.read_u64_cell(r, col_off + 8) as usize);
+
+            let mut new_ptrs: Vec<u64> = Vec::with_capacity(ct);
+            let mut row_changed = false;
+            let mut row_exact = 0usize;
+            let mut row_conv = 0usize;
+
+            for i in 0..ct {
+                let ut = u64::from_le_bytes(tc.var_data[pt + i * 8..pt + i * 8 + 8].try_into().unwrap());
+                let Some(tc_str) = read_dat_utf16_str(tc.var_data, ut) else {
+                    new_ptrs.push(ut);
+                    continue;
+                };
+                if tc_str.is_empty() {
+                    new_ptrs.push(ut);
+                    continue;
+                }
+                let en_str = match (en_ref, pe_opt) {
+                    (Some(et), Some(pe)) => {
+                        let ue = u64::from_le_bytes(
+                            et.var_data[pe + i * 8..pe + i * 8 + 8].try_into().unwrap(),
+                        );
+                        read_dat_utf16_str(et.var_data, ue)
+                    }
+                    _ => None,
+                };
+                let (converted, used_exact) = convert_dat_cell(
+                    en_str.as_deref(),
+                    &tc_str,
+                    exact_map,
+                    require_tc_cjk_for_exact,
+                    glossary,
+                );
+                if converted != tc_str {
+                    let np = append_dat_utf16_str(&mut new_var, &mut str_cache, &converted);
+                    new_ptrs.push(np);
+                    row_changed = true;
+                    row_conv += 1;
+                    if used_exact {
+                        row_exact += 1;
+                    }
+                } else {
+                    new_ptrs.push(ut);
+                }
+            }
+
+            if row_changed {
+                while new_var.len() % 8 != 0 {
+                    new_var.push(0);
+                }
+                let new_arr_ptr = new_var.len() as u64;
+                for p in new_ptrs {
+                    new_var.extend_from_slice(&p.to_le_bytes());
+                }
+                let dst = r * tc.row_len + col_off + 8;
+                new_fixed[dst..dst + 8].copy_from_slice(&new_arr_ptr.to_le_bytes());
+                stats.cells_converted += row_conv;
+                stats.cells_exact_en += row_exact;
+            }
+        }
+    }
+
+    if stats.cells_converted == 0 {
+        return Ok((None, stats));
+    }
+
+    let mut out = Vec::with_capacity(4 + new_fixed.len() + new_var.len());
+    out.extend_from_slice(&(tc.row_count as u32).to_le_bytes());
+    out.extend_from_slice(&new_fixed);
+    out.extend_from_slice(&new_var);
+    Ok((Some(out), stats))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_apply_global_zh(
+    game_dir: &Path,
+    backup_dir: &Path,
+    mode: &str,
+    font: &str,
+    glossary_path: Option<&Path>,
+    dump_base_dir: Option<&Path>,
+    clear_price: bool,
+    skip_missing_bundles: bool,
+) -> Result<serde_json::Value, String> {
+    if mode != "zh_cn_full" && mode != "zh_tw_official" {
+        return Err(format!("Unsupported --mode '{}'; expected zh_cn_full or zh_tw_official", mode));
+    }
+    if font != "cn_serif" && font != "noto_sc" && font != "vanilla_tc" {
+        return Err(format!("Unsupported --font '{}'; expected cn_serif, noto_sc, or vanilla_tc", font));
+    }
+    let glossary = if mode == "zh_cn_full" {
+        let gp = glossary_path
+            .ok_or_else(|| "Missing --glossary <path/to/poe2_t2s_glossary.json> for zh_cn_full mode".to_string())?;
+        Some(Glossary::load(gp)?)
+    } else {
+        None
+    };
+
+    let client = detect_client(game_dir)?;
+    let zh_bundle_name = match client {
+        ClientKind::Bundles2(_) => ZH_BUNDLE_REL_BUNDLES2,
+        ClientKind::Ggpk(_) => ZH_BUNDLE_REL_GGPK,
+    };
+
+    let cur_idx_bytes = read_current_index_bytes(&client)?;
+    let cur_idx_sha = sha256_hex(&cur_idx_bytes);
+    let cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    let cur_is_patched = cur_idx.bundles.iter().any(|b| is_any_custom_bundle(&b.name));
+
+    fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
+    let bak_idx_path = backup_dir.join("orig_index.bin");
+
+    // Safety invariant: NEVER overwrite orig_index.bin if cur_idx already has any custom bundle!
+    let (mut orig_idx, orig_sha, used_backup, existing_manifest): (
+        BundleIndex,
+        String,
+        bool,
+        Option<BackupManifest>,
+    ) = if cur_is_patched {
+        let existing_m = load_manifest(backup_dir).ok_or_else(|| {
+            "Refusing to proceed: client is patched but patch_state.json backup metadata is missing; please restore or verify game files first.".to_string()
+        })?;
+        if !bak_idx_path.is_file() || cur_idx_sha != existing_m.patched_index_sha256 {
+            return Err("Refusing to proceed: client is patched but pristine orig_index.bin backup is missing or index changed externally; please verify game files or restore first.".into());
+        }
+        let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+        let orig_h = sha256_hex(&orig_bytes);
+        if orig_h != existing_m.orig_index_sha256 {
+            return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
+        }
+        let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+        if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
+            return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
+        }
+        (orig_parsed, orig_h, true, Some(existing_m))
+    } else {
+        atomic_write_file(&bak_idx_path, &cur_idx_bytes)?;
+        (cur_idx, cur_idx_sha.clone(), false, load_manifest(backup_dir))
+    };
+
+    const LANG_DAT_PATH: &str = "data/balance/languages.dat";
+    const UIIMAGES_PATH: &str = "art/uiimages1.txt";
+    const UISETTINGS_TC_PATH: &str = "metadata/ui/uisettings.traditional chinese.xml";
+    const TC_DAT_PREFIX: &str = "data/balance/traditional chinese/";
+
+    let dump_set: HashSet<&str> = if dump_base_dir.is_some() {
+        DUMP_BASE_PATHS.iter().copied().collect()
+    } else {
+        HashSet::new()
+    };
+
+    // Collect all virtual paths we need to extract from pristine bundles
+    let mut wanted_set: HashSet<String> = HashSet::new();
+    wanted_set.insert(LANG_DAT_PATH.to_string());
+    wanted_set.insert(UIIMAGES_PATH.to_string());
+    if mode == "zh_cn_full" && font != "vanilla_tc" {
+        wanted_set.insert(UISETTINGS_TC_PATH.to_string());
+    }
+
+    let mut tc_to_en: HashMap<String, String> = HashMap::new();
+    let mut en_to_tc: HashMap<String, String> = HashMap::new();
+    if mode == "zh_cn_full" {
+        let all_loc_paths = orig_idx.list_matching_paths(|p| {
+            let low = p.to_ascii_lowercase();
+            (low.starts_with("data/statdescriptions/") && low.ends_with(".csd"))
+                || (low.starts_with(TC_DAT_PREFIX) && low.ends_with(".datc64"))
+        })?;
+        for raw_p in all_loc_paths {
+            let norm = normalize_vpath(&raw_p);
+            if norm.starts_with(TC_DAT_PREFIX) && norm.ends_with(".datc64") {
+                let fname = &norm[TC_DAT_PREFIX.len()..];
+                if !fname.contains('/') {
+                    let en_p = format!("data/balance/{}", fname);
+                    wanted_set.insert(norm.clone());
+                    wanted_set.insert(en_p.clone());
+                    tc_to_en.insert(norm.clone(), en_p.clone());
+                    en_to_tc.insert(en_p, norm);
+                }
+            } else {
+                wanted_set.insert(norm);
+            }
+        }
+    }
+    if dump_base_dir.is_some() {
+        for &dp in &DUMP_BASE_PATHS {
+            wanted_set.insert(dp.to_string());
+        }
+    }
+
+    let mut wanted_paths: Vec<String> = wanted_set.into_iter().collect();
+    wanted_paths.sort();
+    let wanted_hashes: Vec<u64> = wanted_paths.iter().map(|p| orig_idx.hash_path(p)).collect();
+    let pos_map = orig_idx.find_file_indices_batch(&wanted_hashes);
+
+    // Group by bundle_index so EVERY source bundle is read at most ONCE!
+    let mut by_bundle: BTreeMap<u32, Vec<(String, u32, u32)>> = BTreeMap::new();
+    let mut en_present_set: HashSet<String> = HashSet::new();
+    for (vpath, h) in wanted_paths.into_iter().zip(wanted_hashes.into_iter()) {
+        if let Some(&fidx) = pos_map.get(&h) {
+            let fr = &orig_idx.files[fidx];
+            if en_to_tc.contains_key(&vpath) {
+                en_present_set.insert(vpath.clone());
+            }
+            by_bundle
+                .entry(fr.bundle_index)
+                .or_default()
+                .push((vpath, fr.offset, fr.size));
+        }
+    }
+
+    let mut patched_files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut dumped_base_files: Vec<String> = Vec::new();
+    let mut missing_bundles: Vec<String> = Vec::new();
+    let mut missing_bundle_paths: Vec<String> = Vec::new();
+
+    // Deferred pairing storage ONLY for .datc64 files whose EN & TC reside in different bundles
+    let mut pending_tc_dat: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut pending_en_dat: HashMap<String, Vec<u8>> = HashMap::new();
+
+    let mut languages_patched = false;
+    let mut uiimages_patched = false;
+    let mut uiimages_swaps = 0usize;
+    let mut uisettings_patched = false;
+    let mut csd_files_scanned = 0usize;
+    let mut csd_files_patched = 0usize;
+    let mut csd_blocks_copied_sc = 0usize;
+    let mut csd_blocks_converted_tc = 0usize;
+    let mut csd_blocks_appended_tc = 0usize;
+    let mut dat_files_scanned = 0usize;
+    let mut dat_files_patched = 0usize;
+    let mut dat_cells_converted = 0usize;
+    let mut dat_cells_exact_en = 0usize;
+    let mut dat_scalar_cols_patched = 0usize;
+    let mut dat_array_cols_patched = 0usize;
+
+    let mut ggpk_read_cache: Option<GgpkArchive> = None;
+
+    let mut maybe_dump = |vpath: &str, bytes: &[u8]| -> Result<(), String> {
+        if let Some(droot) = dump_base_dir {
+            if dump_set.contains(vpath) {
+                let dst = droot.join(vpath.replace('/', std::path::MAIN_SEPARATOR_STR));
+                atomic_write_file(&dst, bytes)?;
+                dumped_base_files.push(vpath.to_string());
+            }
+        }
+        Ok(())
+    };
+
+    for (bidx, group) in by_bundle {
+        let brec = orig_idx
+            .bundles
+            .get(bidx as usize)
+            .ok_or_else(|| format!("Bundle index {} out of bounds", bidx))?;
+        let bbytes = match read_bundle_bytes_cached_ggpk(&client, &mut ggpk_read_cache, &brec.name) {
+            Ok(b) => b,
+            Err(e) => {
+                if skip_missing_bundles {
+                    missing_bundles.push(brec.name.clone());
+                    for (vp, _, _) in group {
+                        missing_bundle_paths.push(vp);
+                    }
+                    continue;
+                }
+                return Err(e);
+            }
+        };
+
+        for (vpath, off, sz) in group {
+            let content = decompress_bundle_range(&bbytes, off as usize, sz as usize)?;
+
+            if vpath == LANG_DAT_PATH {
+                let mod_ld = patch_languages_dat(&content, mode)?;
+                patched_files.insert(vpath, mod_ld);
+                languages_patched = true;
+                continue;
+            }
+            if vpath == UIIMAGES_PATH {
+                let (mod_ui, swaps) = patch_uiimages1_txt(&content, mode)?;
+                patched_files.insert(vpath, mod_ui);
+                uiimages_patched = true;
+                uiimages_swaps = swaps;
+                continue;
+            }
+            if vpath == UISETTINGS_TC_PATH && mode == "zh_cn_full" && font != "vanilla_tc" {
+                let mod_xml = patch_uisettings_tc_xml(&content, font)?;
+                patched_files.insert(vpath, mod_xml);
+                uisettings_patched = true;
+                continue;
+            }
+
+            if mode == "zh_tw_official" {
+                maybe_dump(&vpath, &content)?;
+                continue;
+            }
+
+            // mode == "zh_cn_full"
+            let gl = glossary.as_ref().unwrap();
+            if vpath.starts_with("data/statdescriptions/") && vpath.ends_with(".csd") {
+                csd_files_scanned += 1;
+                let (opt_new, st) = patch_csd_for_zh_cn(&content, gl)?;
+                csd_blocks_copied_sc += st.copied_sc;
+                csd_blocks_converted_tc += st.converted_tc;
+                csd_blocks_appended_tc += st.appended_tc;
+                if let Some(new_bytes) = opt_new {
+                    maybe_dump(&vpath, &new_bytes)?;
+                    patched_files.insert(vpath, new_bytes);
+                    csd_files_patched += 1;
+                } else {
+                    maybe_dump(&vpath, &content)?;
+                }
+            } else if vpath.starts_with(TC_DAT_PREFIX) && vpath.ends_with(".datc64") {
+                let fname = vpath[TC_DAT_PREFIX.len()..].to_string();
+                let en_p = tc_to_en.get(&vpath).cloned();
+                let en_exists_in_idx = en_p.as_ref().map(|ep| en_present_set.contains(ep)).unwrap_or(false);
+                if let Some(en_bytes) = en_p.as_ref().and_then(|ep| pending_en_dat.remove(ep)) {
+                    dat_files_scanned += 1;
+                    let (opt_new, st) = patch_datc64_for_zh_cn(&fname, &content, Some(&en_bytes), gl)?;
+                    dat_cells_converted += st.cells_converted;
+                    dat_cells_exact_en += st.cells_exact_en;
+                    if let Some(new_bytes) = opt_new {
+                        dat_scalar_cols_patched += st.scalar_cols;
+                        dat_array_cols_patched += st.array_cols;
+                        maybe_dump(&vpath, &new_bytes)?;
+                        patched_files.insert(vpath, new_bytes);
+                        dat_files_patched += 1;
+                    } else {
+                        maybe_dump(&vpath, &content)?;
+                    }
+                } else if !en_exists_in_idx {
+                    dat_files_scanned += 1;
+                    let (opt_new, st) = patch_datc64_for_zh_cn(&fname, &content, None, gl)?;
+                    dat_cells_converted += st.cells_converted;
+                    dat_cells_exact_en += st.cells_exact_en;
+                    if let Some(new_bytes) = opt_new {
+                        dat_scalar_cols_patched += st.scalar_cols;
+                        dat_array_cols_patched += st.array_cols;
+                        maybe_dump(&vpath, &new_bytes)?;
+                        patched_files.insert(vpath, new_bytes);
+                        dat_files_patched += 1;
+                    } else {
+                        maybe_dump(&vpath, &content)?;
+                    }
+                } else {
+                    pending_tc_dat.insert(vpath, content);
+                }
+            } else if let Some(tc_p) = en_to_tc.get(&vpath).cloned() {
+                if let Some(tc_bytes) = pending_tc_dat.remove(&tc_p) {
+                    let fname = tc_p[TC_DAT_PREFIX.len()..].to_string();
+                    dat_files_scanned += 1;
+                    let (opt_new, st) = patch_datc64_for_zh_cn(&fname, &tc_bytes, Some(&content), gl)?;
+                    dat_cells_converted += st.cells_converted;
+                    dat_cells_exact_en += st.cells_exact_en;
+                    if let Some(new_bytes) = opt_new {
+                        dat_scalar_cols_patched += st.scalar_cols;
+                        dat_array_cols_patched += st.array_cols;
+                        maybe_dump(&tc_p, &new_bytes)?;
+                        patched_files.insert(tc_p, new_bytes);
+                        dat_files_patched += 1;
+                    } else {
+                        maybe_dump(&tc_p, &tc_bytes)?;
+                    }
+                } else {
+                    pending_en_dat.insert(vpath, content);
+                }
+            }
+        }
+    }
+    // Release read-only GGPK handle before any writes
+    drop(ggpk_read_cache);
+
+    // Process any remaining TC .datc64 files whose EN counterpart bundle was skipped/missing
+    if let Some(gl) = glossary.as_ref() {
+        let mut rem_tc: Vec<(String, Vec<u8>)> = pending_tc_dat.into_iter().collect();
+        rem_tc.sort_by(|a, b| a.0.cmp(&b.0));
+        for (tc_p, tc_bytes) in rem_tc {
+            let fname = tc_p[TC_DAT_PREFIX.len()..].to_string();
+            let en_bytes = tc_to_en.get(&tc_p).and_then(|ep| pending_en_dat.remove(ep));
+            dat_files_scanned += 1;
+            let (opt_new, st) =
+                patch_datc64_for_zh_cn(&fname, &tc_bytes, en_bytes.as_deref(), gl)?;
+            dat_cells_converted += st.cells_converted;
+            dat_cells_exact_en += st.cells_exact_en;
+            if let Some(new_bytes) = opt_new {
+                dat_scalar_cols_patched += st.scalar_cols;
+                dat_array_cols_patched += st.array_cols;
+                maybe_dump(&tc_p, &new_bytes)?;
+                patched_files.insert(tc_p, new_bytes);
+                dat_files_patched += 1;
+            } else {
+                maybe_dump(&tc_p, &tc_bytes)?;
+            }
+        }
+    }
+    pending_en_dat.clear();
+
+    if patched_files.is_empty() {
+        return Err("No localization files were produced to patch (check game directory and bundles)".into());
+    }
+
+    // Resolve all patched virtual path hashes in ONE linear scan
+    let final_hashes: Vec<u64> = patched_files.keys().map(|vp| orig_idx.hash_path(vp)).collect();
+    let final_pos_map = orig_idx.find_file_indices_batch(&final_hashes);
+
+    // Pack all localized files sequentially into ONE uncompressed Kraken bundle
+    let total_payload_est: usize = patched_files.values().map(|v| v.len()).sum();
+    if total_payload_est > (u32::MAX as usize) {
+        return Err(format!("ZH bundle payload too large: {} bytes", total_payload_est));
+    }
+    let mut raw_bundle_payload: Vec<u8> = Vec::with_capacity(total_payload_est);
+    let mut placements: Vec<(String, u64, u32, u32, String)> = Vec::with_capacity(patched_files.len());
+    for ((vpath, data), h) in patched_files.iter().zip(final_hashes.iter()) {
+        if !final_pos_map.contains_key(h) {
+            return Err(format!("Localized virtual path '{}' missing in _.index.bin", vpath));
+        }
+        let off = raw_bundle_payload.len() as u32;
+        let sz = data.len() as u32;
+        raw_bundle_payload.extend_from_slice(data);
+        placements.push((vpath.clone(), *h, off, sz, sha256_hex(data)));
+    }
+    drop(patched_files);
+
+    let encoded_zh_bundle = encode_bundle_uncompressed_kraken(&raw_bundle_payload)?;
+
+    // Self-check round-trip in memory BEFORE touching game directory
+    let verify_raw = decompress_bundle_all(&encoded_zh_bundle)?;
+    if verify_raw != raw_bundle_payload {
+        return Err("Internal error: ZH bundle round-trip verification failed".into());
+    }
+    drop(verify_raw);
+    let zh_uncomp_len = raw_bundle_payload.len() as u32;
+    drop(raw_bundle_payload);
+
+    // Add zh_bundle entry to pristine orig_idx & redirect FileRecs
+    let zh_bidx = orig_idx.bundles.len() as u32;
+    orig_idx.bundles.push(BundleRec {
+        name: zh_bundle_name.to_string(),
+        uncompressed_size: zh_uncomp_len,
+    });
+    for (vpath, h, off, sz, _) in &placements {
+        let fidx = *final_pos_map
+            .get(h)
+            .ok_or_else(|| format!("File hash disappeared for {}", vpath))?;
+        orig_idx.files[fidx].bundle_index = zh_bidx;
+        orig_idx.files[fidx].offset = *off;
+        orig_idx.files[fidx].size = *sz;
+    }
+
+    let new_idx_bytes = orig_idx.serialize()?;
+    let patched_sha = sha256_hex(&new_idx_bytes);
+
+    let mut manifest = existing_manifest.unwrap_or_default();
+    if !used_backup || manifest.orig_index_sha256.is_empty() {
+        manifest.orig_index_sha256 = orig_sha;
+    }
+    manifest.patched_index_sha256 = patched_sha.clone();
+    manifest.patched_files.clear(); // price slot is not in this index yet
+    manifest.zh_patched_files = placements.iter().map(|p| p.0.clone()).collect();
+    manifest.zh_mode = mode.to_string();
+    manifest.zh_font = font.to_string();
+
+    match &client {
+        ClientKind::Bundles2(b2_dir) => {
+            manifest.client_kind = "bundles2".into();
+            let zh_disk_path = b2_dir.join(
+                format!("{}.bundle.bin", zh_bundle_name).replace('/', std::path::MAIN_SEPARATOR_STR),
+            );
+            atomic_write_file(&zh_disk_path, &encoded_zh_bundle)?;
+            let live_idx_path = b2_dir.join("_.index.bin");
+            atomic_write_file(&live_idx_path, &new_idx_bytes)?;
+            if clear_price {
+                let price_disk_path = b2_dir.join(
+                    format!("{}.bundle.bin", CUSTOM_BUNDLE_REL_BUNDLES2)
+                        .replace('/', std::path::MAIN_SEPARATOR_STR),
+                );
+                let _ = fs::remove_file(&price_disk_path);
+            }
+        }
+        ClientKind::Ggpk(ggpk_path) => {
+            manifest.client_kind = "ggpk".into();
+            // Reset & truncate Content.ggpk to pristine size BEFORE appending fresh ZH bundle so GGPK never bloats!
+            if used_backup && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
+                reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
+            }
+            let mut g = GgpkArchive::open(ggpk_path, true)?;
+            if !used_backup || manifest.ggpk_orig_root_offset == 0 {
+                manifest.ggpk_orig_root_offset = g.root_dir_offset;
+                manifest.ggpk_orig_file_size = fs::metadata(ggpk_path).map_err(|e| e.to_string())?.len();
+            }
+            let root_dir = g.read_dir(g.root_dir_offset)?;
+            let Some((b2_entry_idx, b2_tag, b2_off)) = g.find_child_in_dir(&root_dir, "Bundles2")? else {
+                return Err("Bundles2 directory not found in Content.ggpk".into());
+            };
+            if &b2_tag != b"PDIR" {
+                return Err("Bundles2 is not a PDIR in Content.ggpk".into());
+            }
+            let mut b2_dir = g.read_dir(b2_off)?;
+
+            let zh_fname = format!("{}.bundle.bin", zh_bundle_name);
+            let (zb_off, _) = g.append_file_record(&zh_fname, &encoded_zh_bundle)?;
+            let (idx_off, _) = g.append_file_record("_.index.bin", &new_idx_bytes)?;
+
+            if let Some((zi, _, _)) = g.find_child_in_dir(&b2_dir, &zh_fname)? {
+                b2_dir.entries[zi].offset = zb_off;
+            } else {
+                b2_dir.entries.push(GgpkDirEntry {
+                    name_hash: murmur2_ggpk_name(&zh_fname, g.version),
+                    offset: zb_off,
+                });
+            }
+            if let Some((ii, _, _)) = g.find_child_in_dir(&b2_dir, "_.index.bin")? {
+                b2_dir.entries[ii].offset = idx_off;
+            } else {
+                return Err("_.index.bin entry missing in Content.ggpk/Bundles2".into());
+            }
+            let (new_b2_off, _) = g.append_dir_record(&b2_dir.name, &b2_dir.entries)?;
+            let mut new_root_entries = root_dir.entries.clone();
+            new_root_entries[b2_entry_idx].offset = new_b2_off;
+            let (new_root_off, _) = g.append_dir_record(&root_dir.name, &new_root_entries)?;
+            g.update_root_pointer(new_root_off)?;
+        }
+    }
+
+    // Post-write full SHA-256 readback verification (auto-rollback on any mismatch!)
+    let verify_idx_bytes = read_current_index_bytes(&client)?;
+    let verify_idx = BundleIndex::parse_light(&verify_idx_bytes)?;
+    let verify_bidx = verify_idx
+        .bundles
+        .iter()
+        .position(|b| b.name == zh_bundle_name)
+        .ok_or_else(|| {
+            force_rollback_to_original(
+                &client,
+                backup_dir,
+                &manifest.orig_index_sha256,
+                manifest.ggpk_orig_root_offset,
+                manifest.ggpk_orig_file_size,
+            );
+            "Post-write verify missing ZH bundle in index; auto-rolled back!".to_string()
+        })? as u32;
+    let verify_bundle_bytes = read_bundle_bytes(&client, zh_bundle_name)?;
+    let verify_bundle_raw = decompress_bundle_all(&verify_bundle_bytes)?;
+    let verify_hashes: Vec<u64> = placements.iter().map(|p| p.1).collect();
+    let verify_pos = verify_idx.find_file_indices_batch(&verify_hashes);
+    for (vpath, h, _, _, expected_sha) in &placements {
+        let fidx = match verify_pos.get(h) {
+            Some(&i) => i,
+            None => {
+                force_rollback_to_original(
+                    &client,
+                    backup_dir,
+                    &manifest.orig_index_sha256,
+                    manifest.ggpk_orig_root_offset,
+                    manifest.ggpk_orig_file_size,
+                );
+                return Err(format!("Post-write verify missing {}; auto-rolled back!", vpath));
+            }
+        };
+        let fr = &verify_idx.files[fidx];
+        let s = fr.offset as usize;
+        let e = s + (fr.size as usize);
+        if fr.bundle_index != verify_bidx
+            || e > verify_bundle_raw.len()
+            || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha
+        {
+            force_rollback_to_original(
+                &client,
+                backup_dir,
+                &manifest.orig_index_sha256,
+                manifest.ggpk_orig_root_offset,
+                manifest.ggpk_orig_file_size,
+            );
+            return Err(format!(
+                "Post-write SHA-256 verification failed for {}; auto-rolled back!",
+                vpath
+            ));
+        }
+    }
+
+    save_manifest(backup_dir, &manifest)?;
+    dumped_base_files.sort();
+    dumped_base_files.dedup();
+    missing_bundles.sort();
+    missing_bundles.dedup();
+
+    Ok(serde_json::json!({
+        "ok": true,
+        "client_kind": manifest.client_kind,
+        "mode": mode,
+        "font": font,
+        "zh_patched_count": placements.len(),
+        "languages_patched": languages_patched,
+        "uiimages_patched": uiimages_patched,
+        "uiimages_swaps": uiimages_swaps,
+        "uisettings_patched": uisettings_patched,
+        "csd_files_scanned": csd_files_scanned,
+        "csd_files_patched": csd_files_patched,
+        "csd_blocks_copied_sc": csd_blocks_copied_sc,
+        "csd_blocks_converted_tc": csd_blocks_converted_tc,
+        "csd_blocks_appended_tc": csd_blocks_appended_tc,
+        "dat_files_scanned": dat_files_scanned,
+        "dat_files_patched": dat_files_patched,
+        "dat_cells_converted": dat_cells_converted,
+        "dat_cells_exact_en": dat_cells_exact_en,
+        "dat_scalar_cols_patched": dat_scalar_cols_patched,
+        "dat_array_cols_patched": dat_array_cols_patched,
+        "dumped_base_files": dumped_base_files,
+        "missing_bundles": missing_bundles,
+        "missing_bundle_paths_count": missing_bundle_paths.len(),
+        "zh_bundle_bytes": encoded_zh_bundle.len(),
+        "patched_index_sha256": patched_sha,
+        "verified_readback": true,
     }))
 }
 
@@ -2923,7 +4933,7 @@ fn has_flag(args: &[String], flag: &str) -> bool {
 fn run() -> Result<serde_json::Value, String> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        return Err("Usage: poe2lab_bundle_tool <inspect|extract|apply|restore|decode-bc7-dds|decode-bc7-batch|encode-bc7-batch> ...".into());
+        return Err("Usage: poe2lab_bundle_tool <inspect|extract|apply|apply-global-zh|restore|decode-bc7-dds|decode-bc7-batch|encode-bc7-batch> ...".into());
     }
     let cmd = args[1].as_str();
 
@@ -2971,7 +4981,26 @@ fn run() -> Result<serde_json::Value, String> {
         "apply" => {
             let stage_dir = PathBuf::from(parse_arg(&args, "--stage-dir").ok_or("Missing --stage-dir <dir>")?);
             let merge_mode = has_flag(&args, "--merge");
-            cmd_apply(&game_dir, &stage_dir, &backup_dir, merge_mode)
+            let preserve_zh = has_flag(&args, "--preserve-zh");
+            cmd_apply(&game_dir, &stage_dir, &backup_dir, merge_mode, preserve_zh)
+        }
+        "apply-global-zh" => {
+            let mode = parse_arg(&args, "--mode").unwrap_or_else(|| "zh_cn_full".to_string());
+            let font = parse_arg(&args, "--font").unwrap_or_else(|| "cn_serif".to_string());
+            let glossary = parse_arg(&args, "--glossary").map(PathBuf::from);
+            let dump_base_dir = parse_arg(&args, "--dump-base-dir").map(PathBuf::from);
+            let clear_price = has_flag(&args, "--clear-price");
+            let skip_missing = has_flag(&args, "--skip-missing-bundles");
+            cmd_apply_global_zh(
+                &game_dir,
+                &backup_dir,
+                &mode,
+                &font,
+                glossary.as_deref(),
+                dump_base_dir.as_deref(),
+                clear_price,
+                skip_missing,
+            )
         }
         "restore" => cmd_restore(&game_dir, &backup_dir),
         _ => Err(format!("Unknown subcommand: {}", cmd)),
@@ -2987,6 +5016,133 @@ fn main() {
             let out = serde_json::json!({"ok": false, "error": err});
             println!("{}", serde_json::to_string(&out).unwrap_or_else(|_| "{\"ok\":false}".into()));
             std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_csd_all_three_rules() {
+        let mut raw_gl = RawGlossaryJson::default();
+        raw_gl.char_map.insert("榮".into(), "荣".into());
+        raw_gl.char_map.insert("耀".into(), "耀".into());
+        raw_gl.char_map.insert("傷".into(), "伤".into());
+        raw_gl.var_len_phrases.insert("十字弓".into(), "战弩".into());
+        let tmp = env::temp_dir().join("poe2lab_test_gl.json");
+        let gl_json = serde_json::json!({
+            "char_map": {"榮": "荣", "傷": "伤", "擊": "击"},
+            "var_len_phrases": {"十字弓": "战弩"},
+            "equal_len_phrases": {"換界石": "引路石"}
+        });
+        fs::write(&tmp, gl_json.to_string()).unwrap();
+        let gl = Glossary::load(&tmp).unwrap();
+        let _ = fs::remove_file(&tmp);
+
+        let sample_csd = concat!(
+            "description\r\n",
+            "\t1 stat_both\r\n",
+            "\t1\r\n",
+            "\t\t# \"English {0}\"\r\n",
+            "\tlang \"Traditional Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t# \"舊繁體 {0}\"\r\n",
+            "\tlang \"Simplified Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t# \"官方简体 {0}\"\r\n",
+            "\r\n",
+            "description\r\n",
+            "\t1 stat_tc_only\r\n",
+            "\t1\r\n",
+            "\t\t# \"English Crossbow {0}\"\r\n",
+            "\tlang \"Traditional Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t# \"[Crossbow|十字弓]造成[Glory|榮耀]傷擊 {0}\" canonical_line\r\n",
+            "\r\n",
+            "description\r\n",
+            "\t1 stat_sc_only\r\n",
+            "\t1\r\n",
+            "\t\t# \"English SC Only {0}\"\r\n",
+            "\tlang \"Simplified Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t# \"仅简体描述 {0}\"\r\n",
+        );
+        let raw = encode_text_with_encoding(sample_csd, TextEncoding::Utf16LeBom);
+        let (opt_out, st) = patch_csd_for_zh_cn(&raw, &gl).unwrap();
+        assert_eq!(st.copied_sc, 1);
+        assert_eq!(st.converted_tc, 1);
+        assert_eq!(st.appended_tc, 1);
+        let out_bytes = opt_out.unwrap();
+        let (out_txt, enc) = detect_and_decode_text(&out_bytes).unwrap();
+        assert_eq!(enc, TextEncoding::Utf16LeBom);
+        assert!(out_txt.contains("\tlang \"Traditional Chinese\"\r\n\t1\r\n\t\t# \"官方简体 {0}\""));
+        assert!(out_txt.contains("[Crossbow|战弩]造成[Glory|荣耀]伤击 {0}"));
+        assert!(out_txt.contains("canonical_line"));
+        assert!(out_txt.contains("\tlang \"Simplified Chinese\"\r\n\t1\r\n\t\t# \"仅简体描述 {0}\"\r\n\tlang \"Traditional Chinese\"\r\n\t1\r\n\t\t# \"仅简体描述 {0}\""));
+    }
+
+    #[test]
+    fn test_real_passiveskills_and_core_files_if_present() {
+        let gl_path = Path::new(r"C:\Users\公司\.gemini\antigravity\scratch\poe2-foundry-web\overlay_desktop\assets\poe2_t2s_glossary.json");
+        let cdn_dir = Path::new(r"C:\Users\公司\.gemini\antigravity\brain\704dc0d2-a9cf-4e71-a833-5b30075422dc\scratch\loc_audit\cdn");
+        if !gl_path.is_file() || !cdn_dir.is_dir() {
+            return;
+        }
+        let gl = Glossary::load(gl_path).unwrap();
+
+        // 1) passiveskills.datc64 (10,948 rows x 500 bytes, including tricky rid[] at off=327!)
+        let en_ps = fs::read(cdn_dir.join(r"data\balance\passiveskills.datc64")).unwrap();
+        let tc_ps = fs::read(cdn_dir.join(r"data\balance\tc_passiveskills.datc64")).unwrap();
+        let (out_opt, st) = patch_datc64_for_zh_cn("passiveskills.datc64", &tc_ps, Some(&en_ps), &gl).unwrap();
+        let out_ps = out_opt.expect("passiveskills must produce modified bytes");
+        assert_eq!(st.scalar_cols, 2, "PassiveSkills must detect ONLY cols 50 & 76");
+        assert_eq!(st.array_cols, 0, "PassiveSkills must have ZERO false-positive string[] arrays (off=327 is rid[]!)");
+        assert!(st.cells_converted > 3000, "Expected >3000 converted cells, got {}", st.cells_converted);
+        assert!(st.cells_exact_en > 100, "Expected >100 exact EN->CN passives, got {}", st.cells_exact_en);
+        // Verify exact EN->CN substitutions AND untouched rid[] at off=327
+        let orig_tbl = Datc64Table::parse(&tc_ps).unwrap();
+        let new_tbl = Datc64Table::parse(&out_ps).unwrap();
+        let en_tbl = Datc64Table::parse(&en_ps).unwrap();
+        assert_eq!(orig_tbl.row_count, new_tbl.row_count);
+        assert_eq!(orig_tbl.row_len, new_tbl.row_len);
+        let mut saw_ci = false;
+        let mut saw_deadeye = false;
+        for r in 0..new_tbl.row_count {
+            // Confirm rid[] at offset 327 was NOT touched at all!
+            assert_eq!(orig_tbl.read_u64_cell(r, 327), new_tbl.read_u64_cell(r, 327));
+            assert_eq!(orig_tbl.read_u64_cell(r, 335), new_tbl.read_u64_cell(r, 335));
+            let en_nm = read_dat_utf16_str(en_tbl.var_data, en_tbl.read_u64_cell(r, 50)).unwrap_or_default();
+            let new_nm = read_dat_utf16_str(new_tbl.var_data, new_tbl.read_u64_cell(r, 50)).unwrap_or_default();
+            if en_nm == "Chaos Inoculation" {
+                assert_eq!(new_nm, "异灵之体");
+                saw_ci = true;
+            }
+            if en_nm == "Deadeye" {
+                assert_eq!(new_nm, "锐眼");
+                saw_deadeye = true;
+            }
+        }
+        assert!(saw_ci && saw_deadeye);
+
+        // 2) uisettings.traditional_chinese.xml (both cn_serif & noto_sc)
+        let ui_xml = fs::read(cdn_dir.join(r"metadata\ui\uisettings.traditional_chinese.xml")).unwrap();
+        for font in ["cn_serif", "noto_sc"] {
+            let patched_xml = patch_uisettings_tc_xml(&ui_xml, font).unwrap();
+            assert_eq!(&patched_xml[..2], &[0xFF, 0xFE], "Must preserve UTF-16LE BOM");
+            let (txt, enc) = detect_and_decode_text(&patched_xml).unwrap();
+            assert_eq!(enc, TextEncoding::Utf16LeBom);
+            assert!(txt.contains("inherits=\"Metadata/UI/UISettings.xml\""));
+            assert!(!txt.contains("msyh.ttf"), "Must NEVER reference missing msyh.ttf");
+            assert!(!txt.contains("typeface=\"Noto Sans CJK TC\""));
+            if font == "cn_serif" {
+                assert!(txt.contains("FZFWZhuZiAOldMinchoD_POE2 D"));
+                assert!(txt.contains("FZFWZhuZiAOldMinchoE_POE2 E"));
+            } else {
+                assert!(txt.contains("typeface=\"Noto Sans SC\""));
+                assert!(txt.contains("typeface=\"Noto Sans SC SemiBold\""));
+            }
         }
     }
 }

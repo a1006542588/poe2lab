@@ -121,13 +121,36 @@ SPI_GETWORKAREA = 0x0030
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 
-# 确保 ConfigStore.update() 原生支持持久化窗口尺寸与 v2.6 自动刷价选项
+# 确保 ConfigStore.update() 原生支持持久化窗口尺寸与 v2.6/v2.7 补丁选项
 DEFAULT_CONFIG.setdefault("window_width", DEFAULT_WIN_W)
 DEFAULT_CONFIG.setdefault("window_height", DEFAULT_WIN_H)
 if isinstance(DEFAULT_CONFIG.get("price_patch_options"), dict):
     DEFAULT_CONFIG["price_patch_options"].setdefault("include_arabic_numerals", True)
     DEFAULT_CONFIG["price_patch_options"].setdefault("auto_sync_enabled", True)
     DEFAULT_CONFIG["price_patch_options"].setdefault("auto_sync_interval_hours", 6)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("include_global_zh", False)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_mode", "zh_cn_full")
+    DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_font", "cn_serif")
+    DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_subtitles", True)
+
+
+def _apply_price_patch_option_defaults(opts: dict[str, Any]) -> dict[str, Any]:
+    """确保 v2.6/v2.7 全部补丁开关与国际服汉化选项具有安全合法的默认值。"""
+    opts.setdefault("include_arabic_numerals", True)
+    opts.setdefault("auto_sync_enabled", True)
+    opts.setdefault("auto_sync_interval_hours", 6)
+    opts.setdefault("include_global_zh", False)
+    opts.setdefault("global_zh_mode", "zh_cn_full")
+    opts.setdefault("global_zh_font", "cn_serif")
+    opts.setdefault("global_zh_subtitles", True)
+    opts["include_global_zh"] = bool(opts.get("include_global_zh", False))
+    if opts.get("global_zh_mode") not in ("zh_cn_full", "zh_tw_official"):
+        opts["global_zh_mode"] = "zh_cn_full"
+    if opts.get("global_zh_font") not in ("cn_serif", "noto_sc", "vanilla_tc"):
+        opts["global_zh_font"] = "cn_serif"
+    opts["global_zh_subtitles"] = bool(opts.get("global_zh_subtitles", True))
+    opts["custom_rules"] = sanitize_custom_rules(opts.get("custom_rules"))
+    return opts
 
 try:
     user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
@@ -251,11 +274,14 @@ class OverlayBridgeAPI:
         self._app = app
 
     def get_boot_state(self) -> dict[str, Any]:
+        cfg_all = self._app.cfg.get_all()
+        ppo = dict(cfg_all.get("price_patch_options") or {})
+        cfg_all["price_patch_options"] = _apply_price_patch_option_defaults(ppo)
         return {
             "version": APP_VERSION,
             "hotfix_version": str(HOTFIX_INFO.get("hotfix_version") or HOTFIX_VERSION),
             "hotfix_active": bool(HOTFIX_INFO.get("active")),
-            "config": self._app.cfg.get_all(),
+            "config": cfg_all,
             "market": self._app.trade.get_market_summary(),
             "maps": self._app.watcher.get_snapshot(),
             "farming": self._app.get_farming_summary(),
@@ -637,19 +663,46 @@ class OverlayBridgeAPI:
             return {"ok": False, "error": str(exc)[:140]}
 
     def run_client_zh_patch(self, action: str = "status", game_dir: str = "") -> dict[str, Any]:
-        return self._app.patches.run_client_zh_patch(action=action, game_dir=game_dir)
+        act = str(action or "status").strip().lower()
+        if act == "apply_pure_zh":
+            base_opts = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
+            pure_opts = dict(base_opts)
+            pure_opts.update({
+                "include_global_zh": True,
+                "include_icon_overhaul": False,
+                "include_map_icons": False,
+                "include_tablet_icons": False,
+                "include_uncut_gems": False,
+                "include_arabic_numerals": False,
+                "icon_show_price": False,
+                "include_currency": False,
+                "include_uniques": False,
+                "include_waystones": False,
+                "include_gems": False,
+                "include_map_hazards": False,
+                "include_tablets": False,
+                "include_affix_tiers": False,
+                "include_expedition_trials": False,
+                "include_minimap_boost": False,
+                "include_item_purposes": False,
+                "include_craft_bases": False,
+            })
+            return self.apply_price_patch(opts=pure_opts, game_dir=game_dir)
+        return self._app.patches.run_client_zh_patch(action=act, game_dir=game_dir)
 
-    # ---------- v2.2.0~v2.6.0 游戏内客户端全功能补丁套件（国际服 + 腾讯 WeGame 国服 Bundles2 / Content.ggpk） ----------
+    # ---------- v2.2.0~v2.7.0 游戏内客户端全功能补丁与国际服完整汉化融合套件 ----------
     def get_price_patch_status(self, game_dir: str = "") -> dict[str, Any]:
         running, procs = is_poe2_running()
         res = self._app.price_patch.get_status(game_dir=game_dir, poe2_running=running)
         res["poe2_procs"] = procs
-        res["patched"] = bool(res.get("patched") or res.get("is_patched") or res.get("state") == "patched")
-        opts = dict(self._app.cfg.get("price_patch_options") or {})
-        opts.setdefault("include_arabic_numerals", True)
-        opts.setdefault("auto_sync_enabled", True)
-        opts.setdefault("auto_sync_interval_hours", 6)
-        opts["custom_rules"] = sanitize_custom_rules(opts.get("custom_rules"))
+        res["patched"] = bool(
+            res.get("patched")
+            or res.get("is_patched")
+            or res.get("is_price_patched")
+            or res.get("is_zh_patched")
+            or res.get("state") == "patched"
+        )
+        opts = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
         res["options"] = opts
         res["presets"] = PATCH_PRESETS
         res["custom_catalog"] = get_custom_catalog_payload()
@@ -673,7 +726,7 @@ class OverlayBridgeAPI:
         merged.update(self._app.cfg.get("price_patch_options") or {})
         if isinstance(opts, dict):
             merged.update(opts)
-        merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
+        _apply_price_patch_option_defaults(merged)
         now_ts = time.time()
         self._app.cfg.update({
             "price_patch_options": merged,
@@ -753,9 +806,7 @@ class OverlayBridgeAPI:
             summary = self._app.trade.sync_market(force=True)
             if summary and summary.get("item_count"):
                 self._app._push_js("onMarketUpdated", summary)
-            merged = dict(self._app.cfg.get("price_patch_options") or {})
-            merged.setdefault("include_arabic_numerals", True)
-            merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
+            merged = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
             realm = self._app.cfg.get("realm") or "global"
             res = self._app._call_apply_patch_compat(
                 game_dir=game_dir,
@@ -803,13 +854,10 @@ class OverlayBridgeAPI:
             if isinstance(opts, dict):
                 merged = dict(self._app.cfg.get("price_patch_options") or {})
                 merged.update(opts)
-                merged.setdefault("include_arabic_numerals", True)
-                merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
+                _apply_price_patch_option_defaults(merged)
                 self._app.cfg.update({"price_patch_options": merged})
             else:
-                merged = dict(self._app.cfg.get("price_patch_options") or {})
-                merged.setdefault("include_arabic_numerals", True)
-                merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
+                merged = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
             # 确保有最新行情再写入
             if not (self._app.trade.market_snap or {}).get("items"):
                 _push_progress(3, "步骤 0/6 · 同步最新 1.0 实时行情", "正在拉取最新通货/暗金/碑牌实时市价…")
@@ -836,6 +884,20 @@ class OverlayBridgeAPI:
                     "price_patch_options_updated_at": time.time(),
                 })
                 self._app.schedule_cloud_vault_auto_push("apply_patch", delay=0.6)
+                if "is_zh_patched" not in res or "is_price_patched" not in res:
+                    try:
+                        st = self._app.price_patch.get_status(game_dir=game_dir, poe2_running=running)
+                        for sk in (
+                            "is_patched", "is_price_patched", "is_zh_patched",
+                            "zh_mode", "zh_font", "zh_patched_count",
+                            "has_legacy_zhtw_backup", "is_cn_native_client",
+                            "client_kind", "file_count", "languages_found",
+                            "has_backup", "index_sha256",
+                        ):
+                            if sk in st and sk not in res:
+                                res[sk] = st[sk]
+                    except Exception:
+                        pass
             res["options"] = merged
             res["applied_options"] = dict(self._app.cfg.get("price_patch_applied_options") or {})
             res["auto_sync"] = self._app.get_auto_sync_state()
@@ -870,6 +932,14 @@ class OverlayBridgeAPI:
             )
             if res.get("ok"):
                 self._app._auto_sync_pending_after_exit = False
+                res.setdefault("state", "original")
+                res.setdefault("patched", False)
+                res.setdefault("is_patched", False)
+                res.setdefault("is_price_patched", False)
+                res.setdefault("is_zh_patched", False)
+                res.setdefault("zh_mode", "")
+                res.setdefault("zh_font", "")
+                res.setdefault("zh_patched_count", 0)
             res["auto_sync"] = self._app.get_auto_sync_state()
             self._app._push_js("onPricePatchAutoSyncState", res["auto_sync"])
             return res
@@ -2180,8 +2250,7 @@ class PoE2LabOverlayApp:
                 self._push_js("onPricePatchAutoSyncState", self.get_auto_sync_state())
                 if not (self.trade.market_snap or {}).get("items"):
                     self.trade.sync_market(force=True)
-                opts.setdefault("include_arabic_numerals", True)
-                opts["custom_rules"] = sanitize_custom_rules(opts.get("custom_rules"))
+                _apply_price_patch_option_defaults(opts)
                 realm = self.cfg.get("realm") or "global"
                 res = self._call_apply_patch_compat(
                     game_dir=game_dir,
@@ -2694,11 +2763,23 @@ def run_self_test() -> int:
         "assets/logo.png",
         "assets/trade2_stats_map.json",
         "assets/poe2_zh_patcher.exe",
+        "assets/poe2_t2s_glossary.json",
+        "assets/poe2_cutscene_srts.json",
     ]
     for rf in ui_files:
         p = resource_path(rf)
         assert p.exists(), f"Missing resource: {p}"
     print(f"[PASS] All {len(ui_files)} bundled UI/asset resources present")
+
+    # Verify v2.7.0 Global Chinese localization JSON assets parse cleanly
+    glossary_data = json.loads(resource_path("assets/poe2_t2s_glossary.json").read_text(encoding="utf-8"))
+    assert isinstance(glossary_data, dict) and len(glossary_data.get("char_map") or {}) > 100, "Invalid poe2_t2s_glossary.json"
+    srts_data = json.loads(resource_path("assets/poe2_cutscene_srts.json").read_text(encoding="utf-8"))
+    assert isinstance(srts_data, dict) and len(srts_data.get("sc") or {}) >= 5 and len(srts_data.get("tc") or {}) >= 5, "Invalid poe2_cutscene_srts.json"
+    print(
+        f"[PASS] Global ZH assets parsed: char_map={len(glossary_data.get('char_map') or {})} "
+        f"sc_srts={len(srts_data.get('sc') or {})} tc_srts={len(srts_data.get('tc') or {})}"
+    )
 
     # Verify non-destructive INI merge + PatchManager overview
     merged = _merge_ini_text("[DISPLAY]\nvsync=on\ncustom_keep=1\n", {"DISPLAY": {"vsync": "off", "renderer_type": "DirectX12"}, "GENERAL": {"enable_subtitles": "true"}})

@@ -37,7 +37,7 @@ USER_AGENT = f"PoE2LabOverlay/{APP_VERSION} (Windows NT 10.0; Win64; x64)"
 # 官方 PoE2 1.0 Trade2 物品类别 ID 映射（实测验证自 EN / TW / CN /api/trade2/data/filters）
 ITEM_CLASS_TO_TRADE2_CATEGORY: dict[str, str] = {
     # 武器 (Weapons)
-    "bows": "weapon.bow", "弓": "weapon.bow",
+    "bows": "weapon.bow", "弓": "weapon.bow", "弓类": "weapon.bow", "弓類": "weapon.bow",
     "crossbows": "weapon.crossbow", "战弩": "weapon.crossbow", "戰弩": "weapon.crossbow", "十字弓": "weapon.crossbow", "弩": "weapon.crossbow",
     "wands": "weapon.wand", "法杖": "weapon.wand",
     "staves": "weapon.staff", "长杖": "weapon.staff", "長杖": "weapon.staff",
@@ -51,17 +51,20 @@ ITEM_CLASS_TO_TRADE2_CATEGORY: dict[str, str] = {
     "two hand axes": "weapon.twoaxe", "双手斧": "weapon.twoaxe", "雙手斧": "weapon.twoaxe",
     "spears": "weapon.spear", "战矛": "weapon.spear", "长矛": "weapon.spear", "长锋": "weapon.spear", "長鋒": "weapon.spear",
     "flails": "weapon.flail", "连枷": "weapon.flail", "链锤": "weapon.flail", "鏈錘": "weapon.flail",
-    "claws": "weapon.claw", "爪": "weapon.claw",
+    "claws": "weapon.claw", "爪": "weapon.claw", "爪类": "weapon.claw", "爪類": "weapon.claw",
     "daggers": "weapon.dagger", "匕首": "weapon.dagger",
     "talismans": "weapon.talisman", "魔符": "weapon.talisman",
     "traps": "weapon.trap", "陷阱": "weapon.trap",
     # 护甲与副手 (Armour)
     "helmets": "armour.helmet", "头盔": "armour.helmet", "頭盔": "armour.helmet", "头部": "armour.helmet",
-    "body armours": "armour.chest", "胸甲": "armour.chest",
+    "body armours": "armour.chest", "胸甲": "armour.chest", "护甲": "armour.chest", "護甲": "armour.chest",
     "gloves": "armour.gloves", "手套": "armour.gloves", "护手": "armour.gloves", "護手": "armour.gloves",
     "boots": "armour.boots", "鞋子": "armour.boots", "鞋": "armour.boots",
     "quivers": "armour.quiver", "箭袋": "armour.quiver",
     "shields": "armour.shield", "盾": "armour.shield", "盾牌": "armour.shield",
+    "tower shields": "armour.shield", "塔盾": "armour.shield",
+    "crest shields": "armour.shield", "纹章盾": "armour.shield", "紋章盾": "armour.shield",
+    "targes": "armour.shield", "圆盾": "armour.shield", "圓盾": "armour.shield",
     "foci": "armour.focus", "法器": "armour.focus",
     "bucklers": "armour.buckler", "轻盾": "armour.buckler", "輕盾": "armour.buckler",
     # 首饰 (Accessories)
@@ -149,6 +152,8 @@ def _infer_trade2_category(item_class: str, base_type: str = "") -> str:
         return "armour.shield"
     if any(w in bt for w in ("waystone", "引路石", "换界石", "換界石")):
         return "map.waystone"
+    if any(w in bt for w in ("tablet", "石板", "碑牌")):
+        return "map.tablet"
     return ""
 
 
@@ -215,7 +220,9 @@ _STAT_INDEX: dict[tuple[str, str], dict[str, Any]] = {}
 _STAT_ANY_INDEX: dict[str, dict[str, Any]] = {}
 _ITEM_MAP_LOADED = False
 _ZH_TO_EN: dict[str, str] = {}
+_ZH_TO_EN_COMPACT: dict[str, str] = {}
 _EN_TO_CN: dict[str, str] = {}
+_CN_KNOWN_VALUES: set[str] = set()
 _T2S_TABLE: dict[int, str] = {}
 _NUM_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
 _MOD_TAG_RE = re.compile(
@@ -256,24 +263,179 @@ def _locate_data_file(filename: str) -> Path | None:
     return None
 
 
+def _compact_zh_key(text: str) -> str:
+    """将繁简与全角括号/空格归一化，兼容「引路石（15 阶）」/「引路石（ 15 阶）」/「換界石（階級 15）」等细微排版差异。"""
+    s = (text or "").strip()
+    if not s:
+        return ""
+    if _T2S_TABLE:
+        s = s.translate(_T2S_TABLE)
+    s = s.replace("（", "(").replace("）", ")").replace("：", ":").replace("·", "")
+    s = re.sub(r"\s+", "", s)
+    return s.lower()
+
+
 def _ensure_item_map() -> None:
-    global _ITEM_MAP_LOADED, _ZH_TO_EN, _EN_TO_CN, _T2S_TABLE
+    global _ITEM_MAP_LOADED, _ZH_TO_EN, _ZH_TO_EN_COMPACT, _EN_TO_CN, _CN_KNOWN_VALUES, _T2S_TABLE
     if _ITEM_MAP_LOADED:
         return
     _ITEM_MAP_LOADED = True
+
+    t2s_chars: dict[str, str] = {}
+
     p = _locate_data_file("item_zh_en_map.json")
-    if not p:
-        return
-    try:
-        obj = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(obj.get("zh_to_en"), dict):
-            _ZH_TO_EN = obj["zh_to_en"]
-        if isinstance(obj.get("en_to_cn"), dict):
-            _EN_TO_CN = obj["en_to_cn"]
-        if isinstance(obj.get("t2s"), dict):
-            _T2S_TABLE = str.maketrans(obj["t2s"])
-    except Exception:
-        pass
+    if p:
+        try:
+            obj = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(obj.get("zh_to_en"), dict):
+                _ZH_TO_EN.update({str(k): str(v) for k, v in obj["zh_to_en"].items() if k and v})
+            if isinstance(obj.get("en_to_cn"), dict):
+                _EN_TO_CN.update({str(k).lower(): str(v) for k, v in obj["en_to_cn"].items() if k and v})
+            if isinstance(obj.get("t2s"), dict):
+                for k, v in obj["t2s"].items():
+                    if len(str(k)) == 1 and len(str(v)) == 1:
+                        t2s_chars[str(k)] = str(v)
+        except Exception:
+            pass
+
+    # 优先使用 v2.7.0 核验版 poe2_t2s_glossary.json（2,962 繁简字符 + 7,179 底材 + 3,869 暗金/词条 + 63 物品类别）
+    p_gloss = _locate_data_file("poe2_t2s_glossary.json")
+    gloss_dicts: list[dict[str, Any]] = []
+    if p_gloss:
+        try:
+            gobj = json.loads(p_gloss.read_text(encoding="utf-8"))
+            cmap = gobj.get("char_map")
+            if isinstance(cmap, dict):
+                for k, v in cmap.items():
+                    if len(str(k)) == 1 and len(str(v)) == 1:
+                        t2s_chars[str(k)] = str(v)
+            for section_key in ("exact_en_basetypes", "exact_en_words", "exact_en_classes"):
+                sec = gobj.get(section_key)
+                if isinstance(sec, dict):
+                    gloss_dicts.append(sec)
+        except Exception:
+            pass
+
+    if t2s_chars:
+        _T2S_TABLE = str.maketrans(t2s_chars)
+
+    # 两轮反向索引：第 1 轮优先写入标准大写官方英文名（如 Headhunter > headhunter），第 2 轮兜底小写键
+    for pass_cased in (True, False):
+        for sec in gloss_dicts:
+            for en_raw, cn_raw in sec.items():
+                en = str(en_raw or "").strip()
+                cn = str(cn_raw or "").strip()
+                if not en or not cn:
+                    continue
+                is_cased = any(ch.isupper() for ch in en)
+                if pass_cased and not is_cased:
+                    continue
+                if not pass_cased and is_cased:
+                    continue
+                if cn not in _ZH_TO_EN:
+                    _ZH_TO_EN[cn] = en
+                en_low = en.lower()
+                if en_low not in _EN_TO_CN:
+                    _EN_TO_CN[en_low] = cn
+
+    # 补充国际服官方繁中(TW) / 简中(SC) 常用核心译名别名（石板/碑牌、引路石/换界石、十字弓/战弩等）
+    tw_sc_aliases: dict[str, str] = {
+        "裂痕碑牌": "Breach Tablet",
+        "裂隙碑牌": "Breach Tablet",
+        "裂隙先驱石板": "Breach Tablet",
+        "裂隙石板": "Breach Tablet",
+        "祭祀碑牌": "Ritual Tablet",
+        "儀式碑牌": "Ritual Tablet",
+        "仪式碑牌": "Ritual Tablet",
+        "仪式石板": "Ritual Tablet",
+        "驱灵仪式石板": "Ritual Tablet",
+        "譫妄碑牌": "Delirium Tablet",
+        "谵妄碑牌": "Delirium Tablet",
+        "惊悸石板": "Delirium Tablet",
+        "迷雾石板": "Delirium Tablet",
+        "惊悸迷雾石板": "Delirium Tablet",
+        "探險碑牌": "Expedition Tablet",
+        "探险碑牌": "Expedition Tablet",
+        "探险石板": "Expedition Tablet",
+        "先祖石板": "Expedition Tablet",
+        "先祖秘藏石板": "Expedition Tablet",
+        "輻照碑牌": "Irradiated Tablet",
+        "辐照碑牌": "Irradiated Tablet",
+        "辐照石板": "Irradiated Tablet",
+        "先驱石板": "Irradiated Tablet",
+        "能量辐照石板": "Irradiated Tablet",
+        "總督碑牌": "Overseer Tablet",
+        "总督碑牌": "Overseer Tablet",
+        "首领石板": "Overseer Tablet",
+        "霸主石板": "Overseer Tablet",
+        "深淵碑牌": "Abyss Tablet",
+        "深渊碑牌": "Abyss Tablet",
+        "深渊石板": "Abyss Tablet",
+        "神廟碑牌": "Temple Tablet",
+        "神庙碑牌": "Temple Tablet",
+        "瓦尔神庙石板": "Temple Tablet",
+        "神庙石板": "Temple Tablet",
+        "十字弓": "Crossbows",
+        "戰弩": "Crossbows",
+        "战弩": "Crossbows",
+        "長鋒": "Spears",
+        "长锋": "Spears",
+        "細杖": "Quarterstaves",
+        "细杖": "Quarterstaves",
+        "節杖": "Quarterstaves",
+        "节杖": "Quarterstaves",
+        "權杖": "Sceptres",
+        "权杖": "Sceptres",
+        "換界石": "Waystones",
+        "换界石": "Waystones",
+        "引路石": "Waystones",
+        "碑牌": "Tablet",
+        "石板": "Tablet",
+    }
+    for t_num in range(1, 17):
+        en_ws = f"Waystone (Tier {t_num})"
+        for alias in (
+            f"引路石（{t_num} 阶）",
+            f"引路石（ {t_num} 阶）",
+            f"引路石({t_num}阶)",
+            f"換界石（階級 {t_num}）",
+            f"换界石（阶级 {t_num}）",
+        ):
+            tw_sc_aliases.setdefault(alias, en_ws)
+
+    for k_alias, v_en in tw_sc_aliases.items():
+        _ZH_TO_EN.setdefault(k_alias, v_en)
+
+    # 同步索引简体化键与去空格紧凑键（优先保留带大写的官方英文名）
+    snapshot_items = list(_ZH_TO_EN.items())
+    for k, en in snapshot_items:
+        sc_k = k.translate(_T2S_TABLE) if _T2S_TABLE else k
+        if sc_k and sc_k not in _ZH_TO_EN:
+            _ZH_TO_EN[sc_k] = en
+        ck = _compact_zh_key(k)
+        if ck:
+            prev_en = _ZH_TO_EN_COMPACT.get(ck)
+            if prev_en is None or (not any(c.isupper() for c in prev_en) and any(c.isupper() for c in en)):
+                _ZH_TO_EN_COMPACT[ck] = en
+
+    _CN_KNOWN_VALUES = set(_EN_TO_CN.values())
+
+
+def _lookup_zh_to_en(text: str) -> str:
+    """精确 + 繁转简 + 紧凑排版归一化查找官方英文名。"""
+    _ensure_item_map()
+    s = (text or "").strip()
+    if not s:
+        return ""
+    en = _ZH_TO_EN.get(s)
+    if en:
+        return en
+    sc = _to_sc(s)
+    en = _ZH_TO_EN.get(sc)
+    if en:
+        return en
+    ck = _compact_zh_key(sc)
+    return _ZH_TO_EN_COMPACT.get(ck, "")
 
 
 def _to_sc(text: str) -> str:
@@ -300,11 +462,12 @@ def translate_item_text_for_realm(
         if not has_zh:
             return s, False
         sc = _to_sc(s)
-        en = _ZH_TO_EN.get(s) or _ZH_TO_EN.get(sc)
+        en = _lookup_zh_to_en(s)
         if not en and market_items:
+            ck = _compact_zh_key(sc)
             for it in market_items:
                 cn_m = str(it.get("name_cn") or "").strip()
-                if cn_m and (cn_m == s or cn_m == sc):
+                if cn_m and (cn_m == s or cn_m == sc or _compact_zh_key(cn_m) == ck):
                     en = str(it.get("name_en") or "").strip()
                     if en:
                         break
@@ -314,7 +477,17 @@ def translate_item_text_for_realm(
     else:
         # 腾讯国服 poe.game.qq.com 必须传简体中文
         if has_zh:
-            return _to_sc(s), False
+            sc = _to_sc(s)
+            if s in _CN_KNOWN_VALUES:
+                return s, False
+            if sc in _CN_KNOWN_VALUES:
+                return sc, False
+            en = _lookup_zh_to_en(s)
+            if en:
+                cn_official = _EN_TO_CN.get(en.lower())
+                if cn_official:
+                    return cn_official, (cn_official != s)
+            return sc, False
         cn = _EN_TO_CN.get(s.lower())
         if not cn and market_items:
             sl = s.lower()
@@ -691,7 +864,7 @@ def _extract_clean_base_type(name: str, rarity_zh: str) -> tuple[str, bool]:
     has_zh = bool(re.search(r"[\u4e00-\u9fff]", s_clean))
     if has_zh:
         sc = _to_sc(s_clean)
-        if s_clean in _ZH_TO_EN or sc in _ZH_TO_EN:
+        if s_clean in _ZH_TO_EN or sc in _ZH_TO_EN or _compact_zh_key(sc) in _ZH_TO_EN_COMPACT:
             return sc, True
         # 魔法装如「闪烁的 吸收之 巫妪小刀」：优先取词典中最长匹配底材后缀
         best = ""
@@ -731,12 +904,32 @@ def _extract_clean_base_type(name: str, rarity_zh: str) -> tuple[str, bool]:
         return s_clean, False
 
 
+_PATCH_ITEM_TAG_BODY = (
+    r"(?:T\d{1,2}(?:·[^\[\]|]{1,12})?"
+    r"|石板·[^\[\]|]{1,12}|碑牌·[^\[\]|]{1,12}"
+    r"|\d+(?:\.\d+)?[DCE](?:·[^\[\]|]{1,16})?"
+    r"|毕业[^\[\]|]{1,10}|热门[^\[\]|]{1,10}"
+    r"|裂痕[^\[\]|]{1,10}|混抗[^\[\]|]{1,10}|三相[^\[\]|]{1,10}|打宝[^\[\]|]{1,10}|时迭[^\[\]|]{1,10}"
+    r"|涂油[^\[\]|]{1,12}|增幅涂油[^\[\]|]{1,12}"
+    r"|完美·[^\[\]|]{1,10}|腐化·[^\[\]|]{1,10}"
+    r"|只消[^\[\]|]{1,10}|只加[^\[\]|]{1,10}|只剥[^\[\]|]{1,10}|洗最低阶"
+    r"|重选亵渎|全亵渎腐化|保底[^\[\]|]{1,10}|富豪[^\[\]|]{1,10}|点金[^\[\]|]{1,10}"
+    r"|精髓[^\[\]|]{1,10}|瓦尔必变|重骰基底|圣化装备|机会防炸|远古随机|重组幸运"
+    r"|防掉经验|濒死[^\[\]|]{1,10}|免费赌博|图洗[^\[\]|]{1,10}|重开宝箱|双神殿效果"
+    r"|卖店重随机|释放魂灵|流亡增援|同类[^\[\]|]{1,10}|耗品质[^\[\]|]{1,10}|剥离2词|崇高\+2词|深渊[^\[\]|]{1,10})"
+)
+_PATCH_PREFIX_TAG_RE = re.compile(rf"^\[{_PATCH_ITEM_TAG_BODY}\]\s*")
+_PATCH_SUFFIX_TAG_RE = re.compile(rf"\s*\[{_PATCH_ITEM_TAG_BODY}\]$")
+_PATCH_CSD_BADGE_RE = re.compile(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心|自定|BD)[^\[\]|]{1,30}\]$")
+
+
 def _strip_poe2lab_patch_tags(text: str) -> str:
-    """兼容流放实验室客户端原生补丁（剥离物品名前后价签及词缀末尾 `[☠/⚠/★/✦/T0-T3/顶/高/优]` 标注，确保查价 100% 精准）。"""
+    """兼容流放实验室客户端原生补丁（剥离物品名前/后价签与石板/碑牌/做装标及词缀末尾 `[☠/⚠/★/✦/T0-T3/顶/高/优]` 标注，确保查价 100% 精准）。"""
     out_lines: list[str] = []
     for ln in (text or "").replace("\r\n", "\n").split("\n"):
-        s = re.sub(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心|自定|BD)[^\[\]|]{1,30}\]$", "", ln)
-        s = re.sub(r"^\[(?:T\d{1,2}(?:·[^\[\]|]{1,12})?|碑牌·[^\[\]|]{1,12}|\d+(?:\.\d+)?[DCE](?:·[^\[\]|]{1,16})?|毕业[^\[\]|]{1,10}|热门[^\[\]|]{1,10}|裂痕[^\[\]|]{1,10}|混抗[^\[\]|]{1,10}|三相[^\[\]|]{1,10}|打宝[^\[\]|]{1,10}|时迭[^\[\]|]{1,10}|涂油[^\[\]|]{1,12}|完美·[^\[\]|]{1,10}|腐化·[^\[\]|]{1,10}|只消[^\[\]|]{1,10}|只加[^\[\]|]{1,10}|只剥[^\[\]|]{1,10}|洗最低阶)\]\s*", "", s)
+        s = _PATCH_CSD_BADGE_RE.sub("", ln)
+        s = _PATCH_PREFIX_TAG_RE.sub("", s)
+        s = _PATCH_SUFFIX_TAG_RE.sub("", s)
         out_lines.append(s)
     return "\n".join(out_lines).strip()
 
@@ -1073,7 +1266,7 @@ class TradeClient:
             sc = _to_sc(t)
             if sc:
                 targets_set.add(sc.lower())
-            en_m = _ZH_TO_EN.get(t) or _ZH_TO_EN.get(sc)
+            en_m = _lookup_zh_to_en(t)
             if en_m:
                 targets_set.add(en_m.lower())
         targets = list(targets_set)

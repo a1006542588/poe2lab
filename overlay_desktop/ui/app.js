@@ -9,7 +9,7 @@
     price: ["查价与 AI 识装", "Ctrl+D 多档查价 · Alt+X 截图识装 · Alt+G 地面估价"],
     maps: ["刷图 HUD 与收益榜", "Client.txt 实时计时 · 透明穿透 HUD · 1.0 全服搬砖榜"],
     stash: ["仓库估值与盯盘", "公开仓直拉 · Alt+V AI 扫私人仓 · 通货/暗金价格提醒"],
-    patches: ["客户端补丁工坊", "客户端安全补丁 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 自动刷价"],
+    patches: ["客户端补丁工坊", "国际服完整汉化 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 自动刷价"],
     macros: ["指令 · 正则 · 换汇", "单键单动作指令 · 引路石双语避坑正则 · 实时汇率换算"],
     campaign: ["1.0 开荒奖励清单", "Alt+C 随时呼出核对永久天赋点、精魂与元素抗性"],
     settings: ["双服 · 热键 · 构筑", "国际服/国服配置 · 全局热键诊断 · PoB2 换装算伤"],
@@ -262,8 +262,7 @@
     const btnCmp = document.getElementById("btn-compact");
     if (btnCmp) btnCmp.classList.toggle("active", Boolean(STATE.config.compact_mode));
     document.body.classList.toggle("compact-mode", Boolean(STATE.config.compact_mode));
-    const zhCnHint = document.getElementById("patch-zh-cn-hint");
-    if (zhCnHint) zhCnHint.hidden = !isCn;
+    syncGlobalZhUiState();
 
     const m = STATE.market || {};
     const rt = m.rates || {};
@@ -1173,8 +1172,7 @@
     if (pfLang && !pfLang.dataset.touched) {
       pfLang.value = STATE.config.realm === "cn" ? "cn_zh" : "global_en";
     }
-    const zhCnHint = document.getElementById("patch-zh-cn-hint");
-    if (zhCnHint) zhCnHint.hidden = STATE.config.realm !== "cn";
+    syncGlobalZhUiState();
 
     renderInstalledFiltersList(ov.filters || []);
     renderIniStatus(ov.ini || {});
@@ -1323,6 +1321,17 @@
   };
 
   let _ppSavedBaselineJson = "";
+  let _ppLastStatus = null;
+
+  const ZH_MODE_LABELS = {
+    zh_cn_full: "完整简体中文（国服术语对齐）",
+    zh_tw_official: "官方原版繁体中文（兼容 EE2）",
+  };
+  const ZH_FONT_LABELS = {
+    cn_serif: "国服原版筑紫明朝体",
+    noto_sc: "思源黑体 Noto Sans SC",
+    vanilla_tc: "原版 Noto CJK TC",
+  };
 
   function _readPricePatchFormOpts() {
     const mapIcons = Boolean(document.getElementById("pp-inc-map-icons")?.checked);
@@ -1338,6 +1347,9 @@
     const mechOn = Boolean(document.getElementById("pp-inc-mechanics")?.checked);
     const qolOn = Boolean(document.getElementById("pp-inc-qol")?.checked);
     const showPrice = Boolean(document.getElementById("pp-icon-show-price")?.checked);
+    const zhModeRaw = String(document.getElementById("pp-zh-mode")?.value || "zh_cn_full");
+    const zhFontRaw = String(document.getElementById("pp-zh-font")?.value || "cn_serif");
+    const zhSubEl = document.getElementById("pp-zh-subtitles");
     return {
       include_icon_overhaul: mapIcons || tabIcons,
       include_map_icons: mapIcons,
@@ -1357,12 +1369,114 @@
       include_minimap_boost: miniOn,
       include_item_purposes: mechOn,
       include_craft_bases: qolOn,
+      include_global_zh: Boolean(document.getElementById("pp-inc-global-zh")?.checked),
+      global_zh_mode: zhModeRaw === "zh_tw_official" ? "zh_tw_official" : "zh_cn_full",
+      global_zh_font: ["cn_serif", "noto_sc", "vanilla_tc"].includes(zhFontRaw) ? zhFontRaw : "cn_serif",
+      global_zh_subtitles: zhSubEl ? Boolean(zhSubEl.checked) : true,
       csd_mode: String(document.getElementById("pp-csd-mode")?.value || "color_and_tag"),
       min_exalted: Number(document.getElementById("pp-min-ex")?.value || 2),
       style: String(document.getElementById("pp-style")?.value || "prefix"),
       target_lang: String(document.getElementById("pp-lang")?.value || "auto"),
       custom_rules: _cloneCustomRules(PP_CUSTOM.rules),
     };
+  }
+
+  function syncGlobalZhUiState() {
+    const swEl = document.getElementById("pp-inc-global-zh");
+    const modeEl = document.getElementById("pp-zh-mode");
+    const fontEl = document.getElementById("pp-zh-font");
+    const fontField = document.getElementById("pp-zh-font-field");
+    const subEl = document.getElementById("pp-zh-subtitles");
+    const subChip = document.getElementById("pp-zh-subtitles-chip");
+    const cardEl = document.getElementById("pp-global-zh-card");
+    const cfgRow = document.getElementById("pp-zh-config-row");
+    const pillEl = document.getElementById("pp-zh-status-pill");
+    const cnNote = document.getElementById("pp-zh-cn-auto-note");
+    const legacyNote = document.getElementById("pp-zh-legacy-note");
+    const hintTxt = document.getElementById("pp-zh-ingame-hint-text");
+
+    const uBadge = document.getElementById("patch-zh-badge");
+    const uCnHint = document.getElementById("patch-zh-cn-hint");
+    const uGoBtn = document.getElementById("btn-zh-go-overview");
+    const uPureBtn = document.getElementById("btn-zh-pure-apply");
+    const uLegacyBtn = document.getElementById("btn-zh-clean-legacy");
+
+    const st = _ppLastStatus || {};
+    const isCnNative = Boolean(st.is_cn_native_client);
+    const hasLegacy = Boolean(st.has_legacy_zhtw_backup);
+    const isZhPatched = Boolean(st.is_zh_patched);
+    const installedMode = String(st.zh_mode || "");
+    const enabled = !isCnNative && Boolean(swEl?.checked);
+    const mode = modeEl?.value === "zh_tw_official" ? "zh_tw_official" : "zh_cn_full";
+    const isOfficialTw = mode === "zh_tw_official";
+
+    if (swEl) swEl.disabled = isCnNative;
+    if (cardEl) {
+      cardEl.classList.toggle("is-enabled", enabled);
+      cardEl.classList.toggle("is-cn-native", isCnNative);
+    }
+    if (cfgRow) cfgRow.classList.toggle("is-dimmed", !enabled);
+    if (modeEl) modeEl.disabled = !enabled;
+    if (fontEl) {
+      fontEl.disabled = !enabled || isOfficialTw;
+      fontEl.title = isOfficialTw
+        ? "官方原版繁体中文直接使用游戏原生 Noto CJK TC 字体"
+        : "选择简体中文渲染字体（推荐国服原版筑紫明朝体，零方框缺字）";
+    }
+    if (fontField) fontField.classList.toggle("is-font-locked", enabled && isOfficialTw);
+    if (subEl) subEl.disabled = !enabled;
+    if (subChip) {
+      subChip.classList.toggle("is-checked", Boolean(subEl?.checked));
+      subChip.classList.toggle("is-disabled", !enabled);
+    }
+
+    if (cnNote) cnNote.hidden = !isCnNative;
+    if (legacyNote) legacyNote.hidden = !hasLegacy;
+    if (uLegacyBtn) uLegacyBtn.hidden = !hasLegacy;
+    if (uCnHint) uCnHint.hidden = !(isCnNative || (STATE.config.realm === "cn" && !st.client_kind));
+    if (uGoBtn) uGoBtn.disabled = isCnNative;
+    if (uPureBtn) uPureBtn.disabled = isCnNative;
+
+    if (hintTxt) {
+      hintTxt.textContent = isOfficialTw
+        ? "生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「繁體中文」（原日语位置）· 兼容 EE2 查价与英文过滤器 (.filter)"
+        : "生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「简体中文」（原日语位置）· 英文过滤器 (.filter) 100% 兼容";
+    }
+
+    let badgeText = "未启用";
+    let badgeCls = "pill";
+    if (isCnNative) {
+      badgeText = "国服原生简中";
+      badgeCls = "pill pill-emerald";
+    } else if (isZhPatched) {
+      if (!enabled || (installedMode && installedMode !== mode)) {
+        badgeText = "待写入";
+        badgeCls = "pill pill-gold";
+      } else if (installedMode === "zh_tw_official") {
+        badgeText = "官繁 · 已融合";
+        badgeCls = "pill pill-emerald";
+      } else {
+        badgeText = "全简中 · 已融合";
+        badgeCls = "pill pill-emerald";
+      }
+    } else if (enabled) {
+      badgeText = "待写入";
+      badgeCls = "pill pill-gold";
+    }
+
+    if (pillEl) {
+      pillEl.textContent = badgeText;
+      pillEl.className = badgeCls;
+    }
+    if (uBadge) {
+      uBadge.textContent = badgeText;
+      uBadge.className = badgeCls;
+    }
+  }
+
+  function onGlobalZhChanged() {
+    syncGlobalZhUiState();
+    onPatchOptionChanged();
   }
 
   function _syncLegacyAndMirrors() {
@@ -1536,6 +1650,10 @@
     setChk("pp-inc-minimap", opts.include_minimap_boost);
     setChk("pp-inc-mechanics", opts.include_item_purposes);
     setChk("pp-inc-qol", opts.include_craft_bases);
+    if (opts.include_global_zh !== undefined) setChk("pp-inc-global-zh", opts.include_global_zh);
+    if (opts.global_zh_mode !== undefined) setVal("pp-zh-mode", opts.global_zh_mode);
+    if (opts.global_zh_font !== undefined) setVal("pp-zh-font", opts.global_zh_font);
+    if (opts.global_zh_subtitles !== undefined) setChk("pp-zh-subtitles", opts.global_zh_subtitles);
     setVal("pp-csd-mode", opts.csd_mode);
     setVal("pp-min-ex", opts.min_exalted);
     setVal("pp-style", opts.style);
@@ -1546,6 +1664,7 @@
       renderPatchCustomizer();
     }
     _syncLegacyAndMirrors();
+    syncGlobalZhUiState();
     if (isBaseline) {
       capturePatchBaseline();
     } else {
@@ -1671,8 +1790,9 @@
     return "pill-cyan";
   }
 
-  function _formatPatchMetaLine(meta) {
+  function _formatPatchMetaLine(meta, statusObj) {
     if (!meta || !meta.updated_at) return "";
+    const zhCnt = Number(meta.zh_patched_count || statusObj?.zh_patched_count || 0);
     const parts = [
       `图标 ${meta.icons_patched || 0}`,
       `物品 ${meta.base_items_patched || 0}`,
@@ -1680,25 +1800,85 @@
       `碑牌 ${meta.tablet_mods_patched || 0}`,
       `小地图 ${meta.minimap_icons_patched || 0}`,
     ];
-    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)} · 1D=${esc(meta.d2e)}E · 共写入 ${esc(meta.files_patched || 0)} 项资源（${esc(parts.join(" · "))}）</div>`;
+    if (zhCnt > 0) parts.unshift(`汉化 ${zhCnt}`);
+    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)} · 1D=${esc(meta.d2e)}E · 共写入 ${esc(meta.files_patched || zhCnt || 0)} 项资源（${esc(parts.join(" · "))}）</div>`;
+  }
+
+  function _renderSubTab5ZhLog(res) {
+    const uLog = document.getElementById("patch-zh-log");
+    if (!uLog || !res) return;
+    const lines = [];
+    const kindLbl = res.client_kind === "ggpk"
+      ? "官网独立端 (Content.ggpk)"
+      : (res.client_kind ? "Steam / Epic / Bundles2 客户端" : "客户端待检测");
+    const langs = (res.languages_found || []).join(", ");
+    if (res.client_kind) {
+      lines.push(`客户端类型：${kindLbl}${langs ? ` · 语言表：${langs}` : ""}`);
+    }
+    if (res.is_cn_native_client) {
+      lines.push("状态：已识别为腾讯国服原生简体中文客户端，无需开启国际服汉化。");
+    } else if (res.is_zh_patched) {
+      const mLbl = ZH_MODE_LABELS[res.zh_mode] || res.zh_mode || "完整简体中文";
+      const fLbl = res.zh_mode === "zh_tw_official"
+        ? "原生 Noto CJK TC"
+        : (ZH_FONT_LABELS[res.zh_font] || res.zh_font || "国服原版筑紫明朝体");
+      const cnt = Number(res.zh_patched_count || 0);
+      lines.push(`汉化状态：已生效 · ${mLbl}${cnt > 0 ? `（已写入 ${cnt} 项汉化资源）` : ""}`);
+      lines.push(`渲染字体：${fLbl}`);
+      lines.push(res.is_price_patched
+        ? "融合状态：已与功能补丁双包隔离融合，2 秒「仅刷市价」绝不覆盖汉化。"
+        : "融合状态：当前为纯净汉化模式（可随时前往总览勾选功能补丁融合写入）。");
+      const langName = res.zh_mode === "zh_tw_official" ? "繁體中文" : "简体中文";
+      lines.push(`进游戏设置：Options → UI → Language 选择「${langName}」（原日语位置）即可生效。`);
+    } else if (res.error) {
+      lines.push(`提示：${res.error}`);
+    } else {
+      lines.push("汉化状态：尚未写入国际服汉化。");
+      lines.push("点击「开启汉化并前往一键写入」可与功能补丁零冲突融合，或点击「仅安装纯净汉化」直接写入。");
+    }
+    if (res.has_legacy_zhtw_backup) {
+      lines.push("迁移提示：检测到旧版第三方汉化备份 (.poe2-zhtw-backups)，写入新版时将自动先无损还原，也可点上方「清理旧版第三方汉化」手动还原。");
+    }
+    uLog.textContent = lines.join("\n");
   }
 
   function renderPricePatchUI(res) {
     if (!res) return;
+    if (res.state === "original" || (res.patched === false && res.is_patched === false)) {
+      _ppLastStatus = Object.assign({}, _ppLastStatus || {}, res, {
+        patched: false,
+        is_patched: false,
+        is_price_patched: false,
+        is_zh_patched: false,
+        zh_mode: "",
+        zh_font: "",
+        zh_patched_count: 0,
+      });
+    } else {
+      _ppLastStatus = Object.assign({}, _ppLastStatus || {}, res);
+    }
     if (res.custom_catalog) PP_CUSTOM.catalog = res.custom_catalog;
     if (res.options) {
       const hasAppliedSnap = Boolean(
-        (res.patched || res.is_patched) &&
+        (res.patched || res.is_patched || res.is_price_patched || res.is_zh_patched) &&
         res.applied_options &&
         typeof res.applied_options === "object" &&
         Object.keys(res.applied_options).length > 0
       );
       if (hasAppliedSnap) {
-        _applyPricePatchFormOpts(res.applied_options, true);
+        const appliedSnap = Object.assign({
+          include_global_zh: false,
+          global_zh_mode: "zh_cn_full",
+          global_zh_font: "cn_serif",
+          global_zh_subtitles: true,
+        }, res.applied_options);
+        _applyPricePatchFormOpts(appliedSnap, true);
         _applyPricePatchFormOpts(res.options, false);
       } else {
         _applyPricePatchFormOpts(res.options, true);
       }
+    } else {
+      syncGlobalZhUiState();
     }
     if (res.auto_sync) renderAutoSyncState(res.auto_sync);
     renderPatchSyncMeta({
@@ -1717,16 +1897,31 @@
     const log = document.getElementById("pp-status-log");
     const smpBox = document.getElementById("pp-samples-box");
 
+    const isZhPatched = Boolean(res.is_zh_patched);
+    const isPricePatched = res.is_price_patched !== undefined
+      ? Boolean(res.is_price_patched)
+      : Boolean((res.is_patched || res.patched || res.state === "patched") && !isZhPatched);
+    const anyPatched = Boolean(isZhPatched || isPricePatched || res.is_patched || res.patched || res.state === "patched");
+
     if (pill) {
-      if (res.state === "patched" || res.patched) {
-        pill.textContent = "已写入 v2.6";
+      if (res.state === "game_updated") {
+        pill.textContent = "游戏已更新 · 需刷新";
+        pill.className = "pill pill-gold";
+      } else if (isZhPatched && isPricePatched) {
+        pill.textContent = "已生效 · 汉化+功能";
+        pill.className = "pill pill-emerald";
+      } else if (isZhPatched && !isPricePatched) {
+        pill.textContent = "已生效 · 纯汉化";
+        pill.className = "pill pill-cyan";
+      } else if (!isZhPatched && isPricePatched) {
+        pill.textContent = "已生效 · 功能补丁";
+        pill.className = "pill pill-emerald";
+      } else if (anyPatched) {
+        pill.textContent = "已生效 · 功能补丁";
         pill.className = "pill pill-emerald";
       } else if (res.state === "original") {
         pill.textContent = "原版未写入";
         pill.className = "pill pill-cyan";
-      } else if (res.state === "game_updated") {
-        pill.textContent = "游戏已更新 · 需刷新";
-        pill.className = "pill pill-gold";
       } else if (res.state === "game_running") {
         pill.textContent = "游戏运行中";
         pill.className = "pill pill-crimson";
@@ -1750,14 +1945,27 @@
       if (res.error) {
         log.innerHTML = `<div style="color:var(--crimson-bright);font-weight:600">${esc(res.error)}</div>`;
       } else if (res.message) {
-        log.innerHTML = `<div style="color:var(--emerald);font-weight:600">${esc(res.message)}</div>` + _formatPatchMetaLine(meta);
+        log.innerHTML = `<div style="color:var(--emerald);font-weight:600">${esc(res.message)}</div>` + _formatPatchMetaLine(meta, res);
       } else if (res.ok) {
         const bakTxt = res.has_backup ? "SHA-256 原版备份完好" : "首次写入时自动创建原版备份";
-        log.innerHTML = `<div><strong>客户端状态：</strong>${(res.is_patched || res.patched) ? "<span style='color:var(--emerald)'>已写入流放实验室 v2.6 客户端补丁</span>" : "原版客户端（尚未写入补丁）"}</div>` +
+        let stateDesc = "原版客户端（尚未写入补丁）";
+        if (isZhPatched && isPricePatched) {
+          const modeTag = res.zh_mode === "zh_tw_official" ? "官方繁中" : "完整简中";
+          stateDesc = `<span style='color:var(--emerald)'>已融合写入：国际服${modeTag} + 功能补丁</span>`;
+        } else if (isZhPatched) {
+          const modeTag = res.zh_mode === "zh_tw_official" ? "官方繁中" : "完整简中";
+          stateDesc = `<span style='color:var(--cyan-bright)'>已写入：国际服纯净${modeTag}</span>`;
+        } else if (anyPatched) {
+          stateDesc = "<span style='color:var(--emerald)'>已写入流放实验室功能补丁</span>";
+        }
+        log.innerHTML = `<div><strong>客户端状态：</strong>${stateDesc}</div>` +
           `<div class="dim" style="margin-top:3px">${bakTxt}${res.index_sha256 ? ` · 校验 <code>${esc(String(res.index_sha256).slice(0, 12))}</code>` : ""}</div>` +
-          _formatPatchMetaLine(meta);
+          _formatPatchMetaLine(meta, res);
       }
     }
+
+    _renderSubTab5ZhLog(res);
+    syncGlobalZhUiState();
 
     if (smpBox && Array.isArray(meta.samples) && meta.samples.length) {
       smpBox.innerHTML = meta.samples.map((s) => `<span class="pill ${_pillClassForSample(s)}">${esc(s)}</span>`).join("");
@@ -2546,35 +2754,103 @@
     applyCustomBuildPreset("default");
   }
 
-  async function runClientZh(action) {
-    const logEl = document.getElementById("patch-zh-log");
-    const badge = document.getElementById("patch-zh-badge");
-    if (action === "apply") {
-      const okConfirm = Boolean(document.getElementById("patch-zh-confirm")?.checked);
-      if (!okConfirm) {
-        toast("请先勾选上方「我已完全退出游戏并知晓风险提示」确认框");
-        return;
-      }
+  function enableGlobalZhAndGoOverview() {
+    if (_ppLastStatus?.is_cn_native_client) {
+      toast("当前为腾讯国服原生简体中文客户端，无需开启国际服汉化");
+      return;
     }
+    const sw = document.getElementById("pp-inc-global-zh");
+    if (sw) {
+      sw.disabled = false;
+      sw.checked = true;
+    }
+    onGlobalZhChanged();
+    switchSubTab("patches", "price_patch");
+    setTimeout(() => {
+      document.getElementById("pp-global-zh-card")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 50);
+    toast("已开启国际服完整汉化，核对模式与功能模块后点顶栏「写入补丁」即可融合写入");
+  }
+
+  async function applyPureGlobalZhNow() {
+    if (_ppLastStatus?.is_cn_native_client) {
+      toast("当前为腾讯国服原生简体中文客户端，无需安装国际服汉化");
+      return;
+    }
+    const logEl = document.getElementById("patch-zh-log");
+    const pureBtn = document.getElementById("btn-zh-pure-apply");
+    const goBtn = document.getElementById("btn-zh-go-overview");
+    _setPatchCommandButtonsBusy(true, "apply");
+    if (pureBtn) pureBtn.disabled = true;
+    if (goBtn) goBtn.disabled = true;
+    _startPricePatchProgress("步骤 1/4 · 正在安装纯净国际服汉化", "正在准备全 237 数据表、849 词缀库、零方框字体与过场字幕…");
+    if (logEl) logEl.textContent = "正在写入纯净国际服完整汉化（不含功能补丁），请留意顶栏下方实时进度条…";
+    try {
+      if (_ppSaveOptsTimer) {
+        clearTimeout(_ppSaveOptsTimer);
+        _ppSaveOptsTimer = null;
+      }
+      const curOpts = _readPricePatchFormOpts();
+      curOpts.include_global_zh = true;
+      if (hasBridge()) {
+        await apiCall("save_price_patch_options", curOpts);
+      }
+      const gdir = (document.getElementById("patch-game-dir")?.value || "").trim();
+      const res = await apiCall("run_client_zh_patch", "apply_pure_zh", gdir);
+      _stopPricePatchTimer();
+      if (res?.ok) {
+        _setPricePatchProgressUi(100, "纯净汉化写入完成 · SHA-256 校验通过", res.message || "进游戏 Options → UI → Language 选择中文即可生效！", "done");
+        renderPricePatchUI(res);
+        capturePatchBaseline();
+        toast(res.message || "国际服纯净完整汉化写入成功！");
+      } else if (!hasBridge()) {
+        _setPricePatchProgressUi(100, "预览模式 · 纯净汉化演示完成", "已模拟写入 237 表 + 849 词缀 + 筑紫明朝体 + 7 份过场字幕。", "done");
+        const sw = document.getElementById("pp-inc-global-zh");
+        if (sw) sw.checked = true;
+        renderPricePatchUI(Object.assign({}, _ppLastStatus || {}, {
+          ok: true,
+          state: "patched",
+          patched: true,
+          is_patched: true,
+          is_price_patched: false,
+          is_zh_patched: true,
+          zh_mode: curOpts.global_zh_mode,
+          zh_font: curOpts.global_zh_font,
+          zh_patched_count: 1093,
+          is_cn_native_client: false,
+          has_legacy_zhtw_backup: false,
+        }));
+        capturePatchBaseline();
+        toast("预览模式：纯净完整汉化演示完成");
+      } else {
+        _setPricePatchProgressUi(100, "纯净汉化未完成", res?.error || "写入失败", "error");
+        if (res) renderPricePatchUI(res);
+        toast(res?.error || "纯净汉化写入失败");
+      }
+    } finally {
+      _stopPricePatchTimer();
+      _setPatchCommandButtonsBusy(false);
+      syncGlobalZhUiState();
+    }
+  }
+
+  async function runClientZh(action) {
+    if (action === "apply_pure_zh") {
+      return applyPureGlobalZhNow();
+    }
+    const logEl = document.getElementById("patch-zh-log");
     const gdir = (document.getElementById("patch-game-dir")?.value || "").trim();
-    if (logEl) logEl.textContent = action === "status" ? "正在只读体检 Bundles2 资源完整性，请稍候…" : "正在校验并处理 Bundles2 汉化资源（约 3–10 秒），请勿关闭程序…";
+    if (logEl) {
+      logEl.textContent = action === "status"
+        ? "正在只读体检旧版汉化备份与 Bundles2 资源完整性，请稍候…"
+        : "正在清理并无损还原旧版第三方汉化备份 (.poe2-zhtw-backups)，请勿关闭程序…";
+    }
     const res = await apiCall("run_client_zh_patch", action, gdir);
     if (!res) { toast("请在桌面版 EXE 中运行客户端汉化"); return; }
     if (logEl) logEl.textContent = res.output || res.error || "已完成";
-    if (badge) {
-      if (res.state === "patched") {
-        badge.textContent = "已安装繁中+字幕";
-        badge.className = "pill pill-emerald";
-      } else if (res.state === "original") {
-        badge.textContent = "原版未打补丁";
-        badge.className = "pill pill-cyan";
-      } else {
-        badge.textContent = res.ok ? "检查完成" : "需处理";
-        badge.className = "pill " + (res.ok ? "pill-gold" : "pill-crimson");
-      }
-    }
-    toast(res.ok ? (action === "apply" ? "客户端中文与过场字幕安装完成！" : (action === "restore" ? "已无损还原为 Steam 原版！" : "只读体检完成")) : (res.error || "执行未完成"));
+    toast(res.ok ? (action === "restore" ? "已无损清理旧版第三方汉化备份！" : "只读体检完成") : (res.error || "执行未完成"));
     refreshPatches();
+    checkPricePatchStatus();
   }
 
   async function installFilterNow() {
@@ -4240,7 +4516,7 @@
     STATE.market.updated_at = "14:20";
     STATE.market.cn_live = { available: true, item_count: 415, rates: { divine_to_exalted: 186, divine_to_chaos: 31 } };
     const verEl = document.getElementById("app-ver");
-    if (verEl) verEl.textContent = "v2.6.0";
+    if (verEl) verEl.textContent = "v2.7.0";
 
     PP_CUSTOM.catalog = {
       colors: [
@@ -4331,6 +4607,13 @@
       state: "patched",
       patched: true,
       is_patched: true,
+      is_price_patched: true,
+      is_zh_patched: false,
+      zh_mode: "",
+      zh_font: "",
+      zh_patched_count: 0,
+      has_legacy_zhtw_backup: false,
+      is_cn_native_client: true,
       has_backup: true,
       client_kind: "bundles2",
       file_count: 148290,
@@ -4398,6 +4681,7 @@
       csdSel.addEventListener("change", () => renderCustomLivePreview());
     }
     _syncLegacyAndMirrors();
+    syncGlobalZhUiState();
     renderPatchCustomizer();
     if (!PP_CUSTOM.catalog && hasBridge()) {
       ensurePatchCustomCatalog().then(() => renderPatchCustomizer());
@@ -4680,6 +4964,9 @@
     togglePatchDirDrawer,
     togglePatchModuleGroup,
     onPatchOptionChanged,
+    onGlobalZhChanged,
+    enableGlobalZhAndGoOverview,
+    applyPureGlobalZhNow,
     syncVisualMirror,
     setPreviewZoom,
     openPreviewStudioZoom,
