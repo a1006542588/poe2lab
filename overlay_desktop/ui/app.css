@@ -3664,6 +3664,25 @@ table.data-table td.mono { white-space: nowrap; }
   line-height: 1.55;
   color: var(--text-muted);
 }
+.pp-progress-wrap.is-conflict {
+  border-color: rgba(232, 189, 108, 0.58);
+  background: linear-gradient(135deg, rgba(216, 168, 90, 0.14), rgba(24, 18, 28, 0.94));
+}
+.pp-progress-wrap.is-conflict .pp-progress-stage {
+  color: var(--gold-bright);
+}
+.pp-conflict-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(232, 189, 108, 0.22);
+}
+.pp-conflict-inline-actions[hidden] {
+  display: none;
+}
 @media (max-width: 640px) {
   .upd-alert-banner {
     flex-wrap: wrap;

@@ -889,6 +889,11 @@ class OverlayBridgeAPI:
                 price_only=True,
                 sync_trigger="manual_fast",
             )
+            if res.get("code") == "third_party_conflict":
+                self._app._push_js("onPatchConflictDetected", {
+                    "kind": "full",
+                    "conflict_info": res.get("conflict_info") or {},
+                })
             if res.get("ok"):
                 self._app._auto_sync_pending_after_exit = False
                 self._app._last_auto_sync_at = time.strftime("%H:%M")
@@ -956,6 +961,10 @@ class OverlayBridgeAPI:
                 res["options"] = saved_opts if not persist_options else merged
                 res["applied_options"] = dict(self._app.cfg.get("price_patch_applied_options") or {})
                 res["auto_sync"] = self._app.get_auto_sync_state()
+                self._app._push_js("onPatchConflictDetected", {
+                    "kind": "full" if persist_options else "pure_zh",
+                    "conflict_info": res.get("conflict_info") or {},
+                })
                 return res
             if res.get("ok"):
                 self._app._push_js("onPatchAlertStatus", {

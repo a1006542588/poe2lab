@@ -58,6 +58,19 @@ fn is_known_official_bundle_name(name: &str) -> bool {
         || low.starts_with("shaders")
         || low.starts_with("shared/")
         || low == "shared"
+        || low.starts_with("highq/")
+        || low == "highq"
+        || low.starts_with("lowq/")
+        || low == "lowq"
+        || low.starts_with("midq/")
+        || low == "midq"
+        || low.starts_with("hd/")
+        || low.starts_with("sd/")
+        || low.starts_with("tencent/")
+        || low.starts_with("wegame/")
+        || low.starts_with("localized/")
+        || low.starts_with("simplified chinese/")
+        || low.starts_with("traditional chinese/")
         || low.starts_with("art/")
         || low.starts_with("audio/")
         || low.starts_with("data/")
@@ -146,6 +159,21 @@ fn detect_third_party_artifacts(game_dir: &Path, bundles: &[BundleRec]) -> (Vec<
                     || low == "content"
                     || low == "shared"
                     || low == "shared.bundle.bin"
+                    || low == "highq"
+                    || low == "lowq"
+                    || low == "midq"
+                    || low == "hd"
+                    || low == "sd"
+                    || low == "tencent"
+                    || low == "wegame"
+                    || low == "localized"
+                    || low == "simplified chinese"
+                    || low == "traditional chinese"
+                    || low == "shadercache"
+                    || low == "cache"
+                    || low == "temp"
+                    || low == "tmp"
+                    || low == "logs"
                     || low.starts_with("shaders")
                     || low == "poe2lab"
                     || low == "art"

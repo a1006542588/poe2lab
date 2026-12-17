@@ -2059,7 +2059,7 @@
       const res = await apiCall("refresh_price_patch_prices_only", gdir);
       _stopPricePatchTimer();
       if (res?.code === "third_party_conflict") {
-        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请在弹窗中选择「兼容更新」或「彻底覆盖」", "idle");
+        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请选择「兼容更新」或「彻底覆盖」", "conflict");
         openPatchConflictModal(res.conflict_info || {}, { kind: "full", gdir });
         return;
       }
@@ -2075,6 +2075,10 @@
         if (res) renderPricePatchUI(res);
         toast(res?.error || "刷新市价失败");
       }
+    } catch (err) {
+      const msg = String(err?.message || err || "刷新市价时出现异常");
+      _setPricePatchProgressUi(100, "刷价异常", msg, "error");
+      toast(msg);
     } finally {
       _stopPricePatchTimer();
       _setPatchCommandButtonsBusy(false);
@@ -2106,8 +2110,14 @@
     const clamped = Math.max(0, Math.min(100, Math.round(Number(pct || 0))));
     _ppCurrentPct = clamped;
     wrap.hidden = false;
-    wrap.classList.remove("is-running", "is-done", "is-error");
-    wrap.classList.add(status === "done" ? "is-done" : (status === "error" ? "is-error" : "is-running"));
+    wrap.classList.remove("is-running", "is-done", "is-error", "is-conflict");
+    wrap.classList.add(
+      status === "done"
+        ? "is-done"
+        : (status === "error" ? "is-error" : (status === "conflict" ? "is-conflict" : "is-running")),
+    );
+    const inlineAct = document.getElementById("pp-conflict-inline-actions");
+    if (inlineAct) inlineAct.hidden = status !== "conflict";
 
     if (stEl && stage) stEl.textContent = stage;
     if (detEl && detail !== undefined) detEl.textContent = detail;
@@ -2157,6 +2167,9 @@
     } else {
       _stopPricePatchTimer();
       _setPricePatchProgressUi(100, ev.stage, ev.detail, status);
+      if (status === "conflict" && !_pendingPatchConflict) {
+        _pendingPatchConflict = { kind: "full" };
+      }
     }
   }
 
@@ -2193,11 +2206,37 @@
       listEl.innerHTML = reasons.map((r) => `<li>${esc(r)}</li>`).join("");
     }
     const m = document.getElementById("modal-patch-conflict");
-    if (m) m.hidden = false;
+    if (m) {
+      m.hidden = false;
+      m.style.position = "fixed";
+      m.style.inset = "0";
+      m.style.display = "flex";
+      m.style.alignItems = "center";
+      m.style.justifyContent = "center";
+      m.style.zIndex = "9999";
+    }
     _setBackgroundInert(true);
     setTimeout(() => {
       document.getElementById("btn-pc-update")?.focus();
     }, 40);
+  }
+
+  function onPatchConflictDetected(ev) {
+    if (!ev || typeof ev !== "object") return;
+    const cinfo = ev.conflict_info || {};
+    const kind = ev.kind === "pure_zh" ? "pure_zh" : "full";
+    _setPricePatchProgressUi(
+      100,
+      "检测到其他补丁 · 等待您选择更新或覆盖",
+      cinfo.summary || "请选择「兼容更新」或「彻底覆盖」",
+      "conflict",
+    );
+    const m = document.getElementById("modal-patch-conflict");
+    if (m && !m.hidden) {
+      _pendingPatchConflict = Object.assign({ kind }, _pendingPatchConflict || {});
+      return;
+    }
+    openPatchConflictModal(cinfo, { kind });
   }
 
   function openPatchConflictFromStatus() {
@@ -2258,7 +2297,7 @@
       const res = await apiCall("apply_price_patch", opts, gdir, true, cmode);
       _stopPricePatchTimer();
       if (res?.code === "third_party_conflict") {
-        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请在弹窗中选择「兼容更新」或「彻底覆盖」", "idle");
+        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请选择「兼容更新」或「彻底覆盖」", "conflict");
         openPatchConflictModal(res.conflict_info || {}, { kind: "full", opts, gdir });
         return;
       }
@@ -2276,6 +2315,11 @@
         if (res) renderPricePatchUI(res);
         toast(res?.error || "写入失败");
       }
+    } catch (err) {
+      const msg = String(err?.message || err || "写入补丁时发生前端/桥接异常");
+      _setPricePatchProgressUi(100, "写入未完成", msg, "error");
+      if (log) log.textContent = `写入异常：${msg}`;
+      toast(msg);
     } finally {
       _stopPricePatchTimer();
       _setPatchCommandButtonsBusy(false);
@@ -2943,7 +2987,7 @@
       const res = await apiCall("run_client_zh_patch", "apply_pure_zh", gdir, cmode);
       _stopPricePatchTimer();
       if (res?.code === "third_party_conflict") {
-        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请在弹窗中选择「兼容更新」或「彻底覆盖」", "idle");
+        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请选择「兼容更新」或「彻底覆盖」", "conflict");
         openPatchConflictModal(res.conflict_info || {}, { kind: "pure_zh", opts: curOpts, gdir });
         return;
       }
@@ -2974,6 +3018,11 @@
         if (res) renderPricePatchUI(res);
         toast(res?.error || "纯净汉化写入失败");
       }
+    } catch (err) {
+      const msg = String(err?.message || err || "写入纯净汉化时发生异常");
+      _setPricePatchProgressUi(100, "纯净汉化未完成", msg, "error");
+      if (logEl) logEl.textContent = `写入异常：${msg}`;
+      toast(msg);
     } finally {
       _stopPricePatchTimer();
       _setPatchCommandButtonsBusy(false);
@@ -3921,7 +3970,10 @@
     if (mAcc) mAcc.hidden = true;
     if (mUpd) mUpd.hidden = true;
     if (mWish) mWish.hidden = true;
-    if (mPc) mPc.hidden = true;
+    if (mPc) {
+      mPc.hidden = true;
+      mPc.style.cssText = "";
+    }
     _setBackgroundInert(false);
     if (!keepWishRedirect) {
       WISH_STATE.reopenAfterLogin = false;
@@ -5690,8 +5742,8 @@
     if (state) {
       if (state.version) {
         const verEl = document.getElementById("app-ver");
-        const hfTag = state.hotfix_active && state.hotfix_version ? ` · HF` : "";
-        if (verEl) verEl.textContent = "v" + state.version + hfTag;
+        const dispVer = state.hotfix_active && state.hotfix_version ? state.hotfix_version : state.version;
+        if (verEl) verEl.textContent = "v" + dispVer;
       }
       if (state.config) STATE.config = Object.assign(STATE.config, state.config);
       if (state.market && state.market.item_count) STATE.market = state.market;
@@ -5988,6 +6040,7 @@
     resolvePatchConflict,
     cancelPatchConflict,
     openPatchConflictFromStatus,
+    onPatchConflictDetected,
     onUpdateProgress,
     onAccountUpdated: (acc) => {
       if (acc) {

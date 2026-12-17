@@ -1023,6 +1023,59 @@ VIDEO_SRT_BACKUP_DIRNAME = "video_srt_backup"
 _GLOSSARY_SHA_CACHE: str | None = None
 
 
+_OFFICIAL_TP_IGNORE_EXACT = {
+    "bundles2/highq",
+    "bundles2/lowq",
+    "bundles2/midq",
+    "bundles2/hd",
+    "bundles2/sd",
+    "bundles2/tencent",
+    "bundles2/wegame",
+    "bundles2/localized",
+    "bundles2/simplified chinese",
+    "bundles2/traditional chinese",
+    "bundles2/shadercache",
+    "bundles2/cache",
+    "bundles2/temp",
+    "bundles2/tmp",
+    "bundles2/logs",
+    "highq",
+    "lowq",
+    "midq",
+}
+_OFFICIAL_TP_IGNORE_PREFIXES = (
+    "highq/",
+    "lowq/",
+    "midq/",
+    "hd/",
+    "sd/",
+    "tencent/",
+    "wegame/",
+    "localized/",
+    "simplified chinese/",
+    "traditional chinese/",
+    "bundles2/highq/",
+    "bundles2/lowq/",
+    "bundles2/midq/",
+    "bundles2/tencent/",
+    "bundles2/wegame/",
+)
+
+
+def _filter_official_tp_artifacts(items: Any) -> list[str]:
+    """兜底过滤腾讯国服 WeGame/官服官方目录（如 Bundles2/HighQ），避免误报为第三方补丁。"""
+    out: list[str] = []
+    for raw in (items or []):
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        low = s.replace("\\", "/").strip("/").lower()
+        if low in _OFFICIAL_TP_IGNORE_EXACT or low.startswith(_OFFICIAL_TP_IGNORE_PREFIXES):
+            continue
+        out.append(s)
+    return out
+
+
 def _get_glossary_sha16() -> str:
     """计算内置 poe2_t2s_glossary.json 的前 16 位 SHA-256 指纹（词库升级时自动触发旧缓存失效与更新提醒）。"""
     global _GLOSSARY_SHA_CACHE
@@ -2579,10 +2632,10 @@ class PricePatchEngine:
                 patch_update_available = True
                 patch_update_reason = f"内置国际服汉化词库已更新（{installed_glossary_sha[:8]} → {cur_glossary_sha[:8]}），建议一键重新写入补丁生效"
 
-        tp_bundles = list(res.get("third_party_bundles") or [])
-        tp_backups = list(res.get("third_party_backups") or [])
+        tp_bundles = _filter_official_tp_artifacts(res.get("third_party_bundles") or [])
+        tp_backups = _filter_official_tp_artifacts(res.get("third_party_backups") or [])
         ext_mod_after = bool(res.get("external_modified_after_patch", False))
-        tp_detected = bool(res.get("third_party_detected") or tp_bundles or tp_backups or ext_mod_after)
+        tp_detected = bool(tp_bundles or tp_backups or ext_mod_after)
 
         res["tool_ready"] = tool_ready
         res["state"] = state
@@ -2769,11 +2822,11 @@ class PricePatchEngine:
         # =============================================================
         # 写入前第三方补丁 / 外部修改查验（未选择处理方式时绝不改动游戏文件，先弹窗让用户选「兼容更新」或「彻底覆盖」！）
         # =============================================================
-        tp_bundles = list(insp.get("third_party_bundles") or [])
-        tp_backups = list(insp.get("third_party_backups") or [])
+        tp_bundles = _filter_official_tp_artifacts(insp.get("third_party_bundles") or [])
+        tp_backups = _filter_official_tp_artifacts(insp.get("third_party_backups") or [])
         ext_mod_after = bool(insp.get("external_modified_after_patch", False))
         tp_detected = (
-            bool(insp.get("third_party_detected") or tp_bundles or tp_backups or ext_mod_after)
+            bool(tp_bundles or tp_backups or ext_mod_after)
             if not price_only
             else ext_mod_after
         )
@@ -2786,7 +2839,7 @@ class PricePatchEngine:
             if ext_mod_after:
                 reasons.append("检测到您安装流放实验室补丁后，其他补丁/程序再次修改了游戏索引文件 _.index.bin")
             summary_txt = "；".join(reasons) or "检测到游戏客户端已安装其他第三方补丁"
-            _emit(100, "检测到其他补丁 · 等待您选择更新或覆盖", summary_txt, "idle")
+            _emit(100, "检测到其他补丁 · 等待您选择更新或覆盖", summary_txt, "conflict")
             return {
                 "ok": False,
                 "code": "third_party_conflict",

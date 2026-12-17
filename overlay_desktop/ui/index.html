@@ -644,6 +644,12 @@
               <div class="pp-progress-fill" id="pp-progress-fill"></div>
             </div>
             <div class="pp-progress-detail" id="pp-progress-detail">等待开始…</div>
+            <div class="pp-conflict-inline-actions" id="pp-conflict-inline-actions" hidden>
+              <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.resolvePatchConflict('update')">🔄 兼容更新（保留其他补丁）</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.resolvePatchConflict('overwrite')">⚡ 彻底覆盖（清除替换）</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchConflictFromStatus()">查看详情弹窗</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.cancelPatchConflict()">取消（不改动）</button>
+            </div>
           </div>
 
           <!-- Preserved Legacy Alias Inputs (Synced Automatically for Zero-Regression) -->
