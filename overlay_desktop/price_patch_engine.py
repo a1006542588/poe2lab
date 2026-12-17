@@ -30,7 +30,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from config_store import get_data_dir
 from icon_patcher import (
@@ -1773,17 +1773,25 @@ class PricePatchEngine:
         options: dict[str, Any] | None = None,
         poe2_running: bool = False,
         running_procs: list[str] | None = None,
+        on_progress: Callable[[int, str, str, str], None] | None = None,
     ) -> dict[str, Any]:
         """一键解包当前客户端原表与原图 → 写入 11 大全功能补丁 → 执行强制 SHA-256 读回校验落盘！"""
+        def _emit(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
+            if on_progress:
+                try:
+                    on_progress(max(0, min(100, int(pct))), stage, detail, status)
+                except Exception:
+                    pass
+
+        _emit(4, "步骤 1/6 · 安全环境校验", "正在校验游戏未运行与目录合法性…")
         if poe2_running:
             procs_txt = ", ".join(running_procs or ["PathOfExile"])
-            return {
-                "ok": False,
-                "state": "game_running",
-                "error": f"检测到游戏正在运行 ({procs_txt})！为 100% 保护游戏文件，请先完全退出《流放之路 2》与启动器后再点击写入补丁。",
-            }
+            err_msg = f"检测到游戏正在运行 ({procs_txt})！为 100% 保护游戏文件，请先完全退出《流放之路 2》与启动器后再点击写入补丁。"
+            _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
+            return {"ok": False, "state": "game_running", "error": err_msg}
         gp, err = self._validate_game_dir(game_dir)
         if not gp:
+            _emit(100, "目录未就绪", err, "error")
             return {"ok": False, "state": "missing_dir", "error": err}
 
         opts = options or {}
@@ -1805,9 +1813,12 @@ class PricePatchEngine:
         target_lang = str(opts.get("target_lang") or "auto").strip().lower()
 
         bak_dir = _game_backup_dir(gp)
+        _emit(10, "步骤 2/6 · 解析客户端资源索引", "正在读取 Bundles2/_.index.bin（约 3–8 秒）…")
         insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
         if not insp.get("ok"):
-            return {"ok": False, "error": f"分析游戏索引失败：{insp.get('error')}"}
+            err_msg = f"分析游戏索引失败：{insp.get('error')}"
+            _emit(100, "索引读取失败", err_msg, "error")
+            return {"ok": False, "error": err_msg}
 
         avail_targets: list[str] = [str(x).lower() for x in (insp.get("available_targets") or [])]
         avail_set = set(avail_targets)
@@ -1918,6 +1929,7 @@ class PricePatchEngine:
             ext_dir = work_dir / "extracted"
             stg_dir = work_dir / "staged"
 
+            _emit(22, "步骤 3/6 · 解包游戏原表与原始图标", f"正在从原版索引提取 {len(extract_paths)} 个数据表与贴图文件…")
             # 分批/安全提取：图标 `.dds.header` 在 Tiny.V*，若极少数测试固件缺少 Tiny.V* 则自动降级只提存在的包
             ext_res = self._run_tool(
                 [
@@ -1930,7 +1942,6 @@ class PricePatchEngine:
                 timeout=150,
             )
             if not ext_res.get("ok") and icon_hdr_set and "Tiny." in str(ext_res.get("error") or ""):
-                # 兜底：若目标环境为精简测试夹不含 Tiny.V*，跳过 .dds.header 继续提其余文件（真实完整客户端 100% 都有 Tiny.V*）
                 fallback_paths = [p for p in extract_paths if not p.endswith(".dds.header")]
                 ext_res = self._run_tool(
                     [
@@ -1943,7 +1954,9 @@ class PricePatchEngine:
                     timeout=150,
                 )
             if not ext_res.get("ok"):
-                return {"ok": False, "error": f"解包游戏原表失败：{ext_res.get('error')}"}
+                err_msg = f"解包游戏原表失败：{ext_res.get('error')}"
+                _emit(100, "解包失败", err_msg, "error")
+                return {"ok": False, "error": err_msg}
 
             extracted_map: dict[str, Path] = {}
             for item in (ext_res.get("extracted") or []):
@@ -1985,8 +1998,10 @@ class PricePatchEngine:
                         samples.append(s)
 
             # 1) 重绘全部 16 阶引路石 + 8 大先驱碑牌 `.dds` 与伴生 `.dds.header`
-            if inc_icons:
-                for vp_dds in icon_dds_list:
+            if inc_icons and icon_dds_list:
+                total_ic = len(icon_dds_list)
+                _emit(36, "步骤 4/6 · 重绘引路石与碑牌高清 DDS 图标", f"准备重绘 {total_ic} 张 108×108 预乘 RGBA8 图标及伴生缩略图…")
+                for ic_idx, vp_dds in enumerate(icon_dds_list, start=1):
                     lp_dds = extracted_map.get(vp_dds)
                     if not lp_dds:
                         continue
@@ -2002,6 +2017,9 @@ class PricePatchEngine:
                         if new_hdr is not None and orig_hdr is not None and new_hdr != orig_hdr:
                             _stage(vp_dds + ".header", new_hdr)
                             stats["icon_headers_patched"] += 1
+                    if ic_idx == 1 or ic_idx % 3 == 0 or ic_idx == total_ic:
+                        pct_ic = 36 + int((ic_idx / max(1, total_ic)) * 20)
+                        _emit(pct_ic, "步骤 4/6 · 重绘引路石与碑牌高清 DDS 图标", f"已完成 {ic_idx}/{total_ic} 张（{Path(vp_dds).name}）")
 
             # 2) 按中文优先顺序处理 `.datc64` 与 `.csd`
             ordered_paths = sorted(
@@ -2011,11 +2029,16 @@ class PricePatchEngine:
                     0 if "baseitemtypes" in vp else (1 if "words" in vp else (2 if "statdescriptions" in vp else 3)),
                 ),
             )
+            total_tbls = max(1, len(ordered_paths))
+            _emit(58, "步骤 5/6 · 写入真彩色词缀、实时物价与小地图增强", f"正在处理 {len(ordered_paths)} 个数据表与词缀描述文件…")
 
-            for vpath in ordered_paths:
+            for tb_idx, vpath in enumerate(ordered_paths, start=1):
                 raw = extracted_map[vpath].read_bytes()
                 new_bytes = raw
                 hits = 0
+                fname_short = Path(vpath).name
+                pct_tb = 58 + int(((tb_idx - 1) / total_tbls) * 24)
+                _emit(pct_tb, "步骤 5/6 · 写入真彩色词缀、实时物价与小地图增强", f"正在处理 ({tb_idx}/{total_tbls})：{fname_short}")
 
                 if vpath in base_paths:
                     new_bytes, cdict, smps = patch_base_item_types_datc64(raw, catalog, style=style)
@@ -2070,8 +2093,11 @@ class PricePatchEngine:
                     _stage(vpath, new_bytes)
 
             if staged_count == 0:
-                return {"ok": False, "error": "当前勾选项未命中可改写条目，请先同步行情或开启至少一个模块。"}
+                err_msg = "当前勾选项未命中可改写条目，请先同步行情或开启至少一个模块。"
+                _emit(100, "未命中条目", err_msg, "error")
+                return {"ok": False, "error": err_msg}
 
+            _emit(84, "步骤 6/6 · 写入客户端补丁包并执行 SHA-256 读回校验", f"正在封装 {staged_count} 个已改写文件、原子备份原始索引并逐文件读回校验…")
             app_res = self._run_tool(
                 [
                     "apply",
@@ -2082,7 +2108,9 @@ class PricePatchEngine:
                 timeout=150,
             )
             if not app_res.get("ok"):
-                return {"ok": False, "error": f"写入客户端功能补丁失败：{app_res.get('error')}"}
+                err_msg = f"写入客户端功能补丁失败：{app_res.get('error')}"
+                _emit(100, "写入失败（已自动保护原文件）", err_msg, "error")
+                return {"ok": False, "error": err_msg}
 
             enabled_modules = [
                 lbl for flag, lbl in (
@@ -2116,18 +2144,20 @@ class PricePatchEngine:
                 **stats,
             }
             self.cfg.update({"price_patch_last_meta": meta})
+            done_msg = (
+                f"PoE2 1.0 终极全功能补丁写入成功（SHA-256 逐文件读回通过）！"
+                f"重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）· "
+                f"通货/物品 {stats['base_items_patched']} 项 · 引路石/词缀染色 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
+                f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！"
+            )
+            _emit(100, "全部完成 · SHA-256 读回校验通过", f"共写入 {meta['files_patched']} 个文件（补丁包 {meta['custom_bundle_kb']} KB），现在可以启动游戏！", "done")
             return {
                 "ok": True,
                 "state": "patched",
                 "client_kind": app_res.get("client_kind"),
                 "verified_readback": bool(app_res.get("verified_readback")),
                 "meta": meta,
-                "message": (
-                    f"PoE2 1.0 终极全功能补丁写入成功（SHA-256 逐文件读回通过）！"
-                    f"重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）· "
-                    f"通货/物品 {stats['base_items_patched']} 项 · 引路石/词缀染色 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
-                    f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！"
-                ),
+                "message": done_msg,
             }
         finally:
             try:
@@ -2141,20 +2171,32 @@ class PricePatchEngine:
         game_dir: str = "",
         poe2_running: bool = False,
         running_procs: list[str] | None = None,
+        on_progress: Callable[[int, str, str, str], None] | None = None,
     ) -> dict[str, Any]:
+        def _emit(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
+            if on_progress:
+                try:
+                    on_progress(max(0, min(100, int(pct))), stage, detail, status)
+                except Exception:
+                    pass
+
+        _emit(12, "步骤 1/3 · 安全检查", "正在校验游戏未运行与备份完整性…")
         if poe2_running:
             procs_txt = ", ".join(running_procs or ["PathOfExile"])
-            return {
-                "ok": False,
-                "state": "game_running",
-                "error": f"检测到游戏正在运行 ({procs_txt})！请先完全退出游戏后再点一键还原。",
-            }
+            err_msg = f"检测到游戏正在运行 ({procs_txt})！请先完全退出游戏后再点一键还原。"
+            _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
+            return {"ok": False, "state": "game_running", "error": err_msg}
         gp, err = self._validate_game_dir(game_dir)
         if not gp:
+            _emit(100, "目录未就绪", err, "error")
             return {"ok": False, "state": "missing_dir", "error": err}
         bak_dir = _game_backup_dir(gp)
+        _emit(45, "步骤 2/3 · 还原原始索引并清理补丁包", "正在用 SHA-256 校验过的原版 _.index.bin 原子覆写…")
         res = self._run_tool(["restore", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=60)
         if res.get("ok"):
             self.cfg.update({"price_patch_last_meta": {}})
             res["state"] = "original"
+            _emit(100, "还原完成 · 100% 逐字节恢复原版", str(res.get("message") or "已恢复原版客户端！"), "done")
+        else:
+            _emit(100, "还原未完成", str(res.get("error") or "还原失败"), "error")
         return res

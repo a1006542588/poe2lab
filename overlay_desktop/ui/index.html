@@ -656,6 +656,21 @@
                     <button type="button" class="btn btn-danger" id="btn-pp-restore" onclick="PoE2OverlayUI.restorePricePatchNow()">一键 100% 无损还原</button>
                   </div>
 
+                  <!-- Live Step-by-Step Progress Bar (Apply / Restore) -->
+                  <div class="pp-progress-wrap" id="pp-progress-wrap" hidden>
+                    <div class="pp-progress-head">
+                      <span class="pp-progress-stage" id="pp-progress-stage">准备中…</span>
+                      <span class="pp-progress-meta mono">
+                        <span id="pp-progress-elapsed">0.0s</span>
+                        <span class="pp-progress-pct" id="pp-progress-pct">0%</span>
+                      </span>
+                    </div>
+                    <div class="pp-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="pp-progress-track">
+                      <div class="pp-progress-fill" id="pp-progress-fill"></div>
+                    </div>
+                    <div class="pp-progress-detail" id="pp-progress-detail">等待开始…</div>
+                  </div>
+
                   <div style="padding:6px 9px;border-radius:7px;background:rgba(214,69,80,0.08);border:1px solid rgba(214,69,80,0.28);font-size:11px;color:#F5C2C6;line-height:1.48">
                     <strong>安全须知：</strong>请务必<strong>完全退出游戏与启动器</strong>后写入或还原；自动 SHA-256 备份原始索引并逐文件读回校验，官方版本更新后重新点一次「写入补丁」即可无缝适配新版。
                   </div>

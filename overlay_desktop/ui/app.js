@@ -1208,32 +1208,139 @@
     return res;
   }
 
+  let _ppTimer = null;
+  let _ppStartMs = 0;
+  let _ppCurrentPct = 0;
+  let _ppCreepCap = 0;
+
+  function _stopPricePatchTimer() {
+    if (_ppTimer) {
+      clearInterval(_ppTimer);
+      _ppTimer = null;
+    }
+  }
+
+  function _setPricePatchProgressUi(pct, stage, detail, status) {
+    const wrap = document.getElementById("pp-progress-wrap");
+    const stEl = document.getElementById("pp-progress-stage");
+    const pctEl = document.getElementById("pp-progress-pct");
+    const fill = document.getElementById("pp-progress-fill");
+    const track = document.getElementById("pp-progress-track");
+    const detEl = document.getElementById("pp-progress-detail");
+    const elapEl = document.getElementById("pp-progress-elapsed");
+    if (!wrap) return;
+
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(pct || 0))));
+    _ppCurrentPct = clamped;
+    wrap.hidden = false;
+    wrap.classList.remove("is-running", "is-done", "is-error");
+    wrap.classList.add(status === "done" ? "is-done" : (status === "error" ? "is-error" : "is-running"));
+
+    if (stEl && stage) stEl.textContent = stage;
+    if (detEl && detail !== undefined) detEl.textContent = detail;
+    if (pctEl) pctEl.textContent = `${clamped}%`;
+    if (fill) fill.style.width = `${clamped}%`;
+    if (track) track.setAttribute("aria-valuenow", String(clamped));
+    if (elapEl && _ppStartMs > 0) {
+      elapEl.textContent = `${((Date.now() - _ppStartMs) / 1000).toFixed(1)}s`;
+    }
+  }
+
+  function _startPricePatchProgress(stage, detail) {
+    _stopPricePatchTimer();
+    _ppStartMs = Date.now();
+    _ppCurrentPct = 2;
+    _ppCreepCap = 9;
+    _setPricePatchProgressUi(2, stage, detail, "running");
+    _ppTimer = setInterval(() => {
+      const elapEl = document.getElementById("pp-progress-elapsed");
+      if (elapEl && _ppStartMs > 0) {
+        elapEl.textContent = `${((Date.now() - _ppStartMs) / 1000).toFixed(1)}s`;
+      }
+      // 在 Rust 大索引解包/写入长步骤期间平滑微增，避免视觉假死（绝不超过下一阶段上限）
+      if (_ppCurrentPct < _ppCreepCap) {
+        _ppCurrentPct = Math.min(_ppCreepCap, _ppCurrentPct + 1);
+        const pctEl = document.getElementById("pp-progress-pct");
+        const fill = document.getElementById("pp-progress-fill");
+        const track = document.getElementById("pp-progress-track");
+        if (pctEl) pctEl.textContent = `${_ppCurrentPct}%`;
+        if (fill) fill.style.width = `${_ppCurrentPct}%`;
+        if (track) track.setAttribute("aria-valuenow", String(_ppCurrentPct));
+      }
+    }, 450);
+  }
+
+  function onPricePatchProgress(ev) {
+    if (!ev || typeof ev !== "object") return;
+    const status = String(ev.status || "running");
+    const pct = Number(ev.percent ?? _ppCurrentPct);
+    if (status === "running") {
+      // 按阶段动态设置温和自动推进上限
+      if (pct < 20) _ppCreepCap = 20;
+      else if (pct < 34) _ppCreepCap = 34;
+      else if (pct >= 84 && pct < 98) _ppCreepCap = 98;
+      else _ppCreepCap = pct;
+      _setPricePatchProgressUi(Math.max(_ppCurrentPct, pct), ev.stage, ev.detail, "running");
+    } else {
+      _stopPricePatchTimer();
+      _setPricePatchProgressUi(100, ev.stage, ev.detail, status);
+    }
+  }
+
   async function applyPricePatchNow() {
     const btn = document.getElementById("btn-pp-apply");
+    const btnChk = document.getElementById("btn-pp-check");
+    const btnRst = document.getElementById("btn-pp-restore");
     const log = document.getElementById("pp-status-log");
-    if (btn) { btn.disabled = true; btn.textContent = "正在重绘图标并写入校验…"; }
-    if (log) log.textContent = "正在解包当前客户端原表与图标 → 重绘 24 张引路石/碑牌 DDS 图标 → 写入真彩色词缀与小地图放大 → 执行强制 SHA-256 读回校验（约 8–18 秒）…";
+    if (btn) { btn.disabled = true; btn.textContent = "写入补丁中…"; }
+    if (btnChk) btnChk.disabled = true;
+    if (btnRst) btnRst.disabled = true;
+    _startPricePatchProgress("步骤 1/6 · 正在启动补丁任务", "正在校验运行环境与同步 1.0 实时行情…");
+    if (log) log.textContent = "正在执行客户端补丁，请留意下方实时进度条，完成后即可直接启动游戏…";
     try {
       const opts = _readPricePatchFormOpts();
       const gdir = document.getElementById("patch-game-dir")?.value || "";
       const res = await apiCall("apply_price_patch", opts, gdir);
+      _stopPricePatchTimer();
+      if (res?.ok) {
+        _setPricePatchProgressUi(100, "全部完成 · SHA-256 逐文件读回校验通过", res.message || "补丁写入成功，现在可以启动游戏！", "done");
+      } else {
+        _setPricePatchProgressUi(100, "写入未完成", res?.error || "写入失败", "error");
+      }
       renderPricePatchUI(res);
       toast(res?.ok ? (res.message || "PoE2 1.0 终极全功能补丁写入成功！") : (res?.error || "写入失败"));
     } finally {
+      _stopPricePatchTimer();
       if (btn) { btn.disabled = false; btn.textContent = "一键同步行情并写入终极补丁"; }
+      if (btnChk) btnChk.disabled = false;
+      if (btnRst) btnRst.disabled = false;
     }
   }
 
   async function restorePricePatchNow() {
     const btn = document.getElementById("btn-pp-restore");
+    const btnApp = document.getElementById("btn-pp-apply");
+    const btnChk = document.getElementById("btn-pp-check");
     if (btn) { btn.disabled = true; btn.textContent = "正在无损还原…"; }
+    if (btnApp) btnApp.disabled = true;
+    if (btnChk) btnChk.disabled = true;
+    _startPricePatchProgress("步骤 1/3 · 正在无损还原客户端", "正在校验 SHA-256 原版索引备份并清理补丁包…");
     try {
       const gdir = document.getElementById("patch-game-dir")?.value || "";
       const res = await apiCall("restore_price_patch", gdir);
+      _stopPricePatchTimer();
+      if (res?.ok) {
+        _setPricePatchProgressUi(100, "还原完成 · 100% 恢复原版", res.message || "已无损还原原始游戏索引！", "done");
+      } else {
+        _setPricePatchProgressUi(100, "还原未完成", res?.error || "还原失败", "error");
+      }
       renderPricePatchUI(res);
       toast(res?.ok ? (res.message || "已 100% 无损还原原始游戏索引！") : (res?.error || "还原失败"));
     } finally {
+      _stopPricePatchTimer();
       if (btn) { btn.disabled = false; btn.textContent = "一键 100% 无损还原"; }
+      if (btnApp) btnApp.disabled = false;
+      if (btnChk) btnChk.disabled = false;
     }
   }
 
@@ -3205,6 +3312,7 @@
     applyPricePatchNow,
     restorePricePatchNow,
     applyPricePatchPreset,
+    onPricePatchProgress,
     jumpToPricePatch,
     onBagUpdated: (snap) => renderBagMainSummary(snap),
     onOpenTabletGuide: (payload) => {

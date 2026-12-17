@@ -585,6 +585,15 @@ class OverlayBridgeAPI:
         return res
 
     def apply_price_patch(self, opts: dict[str, Any] | None = None, game_dir: str = "") -> dict[str, Any]:
+        def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
+            self._app._push_js("onPricePatchProgress", {
+                "action": "apply",
+                "percent": int(pct),
+                "stage": stage,
+                "detail": detail,
+                "status": status,
+            })
+
         running, procs = is_poe2_running()
         if isinstance(opts, dict):
             merged = dict(self._app.cfg.get("price_patch_options") or {})
@@ -594,6 +603,7 @@ class OverlayBridgeAPI:
             merged = dict(self._app.cfg.get("price_patch_options") or {})
         # 确保有最新行情再写入
         if not (self._app.trade.market_snap or {}).get("items"):
+            _push_progress(3, "步骤 0/6 · 同步最新 1.0 实时行情", "正在拉取最新通货/暗金/碑牌实时市价…")
             self._app.trade.sync_market(force=True)
         realm = self._app.cfg.get("realm") or "global"
         res = self._app.price_patch.apply_patch(
@@ -605,16 +615,27 @@ class OverlayBridgeAPI:
             options=merged,
             poe2_running=running,
             running_procs=procs,
+            on_progress=_push_progress,
         )
         res["options"] = merged
         return res
 
     def restore_price_patch(self, game_dir: str = "") -> dict[str, Any]:
+        def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
+            self._app._push_js("onPricePatchProgress", {
+                "action": "restore",
+                "percent": int(pct),
+                "stage": stage,
+                "detail": detail,
+                "status": status,
+            })
+
         running, procs = is_poe2_running()
         return self._app.price_patch.restore_patch(
             game_dir=game_dir,
             poe2_running=running,
             running_procs=procs,
+            on_progress=_push_progress,
         )
 
     def install_loot_filter(self, opts: dict[str, Any]) -> dict[str, Any]:
