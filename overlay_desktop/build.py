@@ -68,9 +68,9 @@ HOTFIX_UI_FILES = [
 ]
 
 RELEASE_CHANGELOG = [
-    "v2.7.5 紧急修复国际服（Steam/Epic/独立端）简体汉化 languages.dat 重名冲突导致的 Failed to set language to \"zh-CN\" 报错闪退；写入/还原补丁时自动清理 poe2_production_Config.ini 残留的异常语言项（兼容解除只读与 OneDrive 文档目录，腾讯国服自动跳过）。",
+    "v2.7.6 彻底根治 Edge WebView2 跨版本永久缓存旧版前端界面的底层顽疾（修复更新后仍卡死/不弹「兼容更新/彻底覆盖」弹窗与内联按钮缺失问题）：内置无缓存版版本隔离前端服务 + 启动自动清理旧版缓存 + 防死锁弹窗保护。",
+    "v2.7.5 紧急修复国际服（Steam/Epic/独立端）简体汉化 languages.dat 重名导致的 Failed to set language to \"zh-CN\" 闪退，并自动自愈 poe2_production_Config.ini 残留异常语言项。",
     "v2.7.4 国服 WeGame 官方目录（Bundles2/HighQ 等）零误报放行；第三方补丁检测双通道弹窗 + 进度条直达按钮；更新弹窗限高滚动固定底部按钮。",
-    "v2.7.3 查价全词缀可选升级，新增第三方补丁冲突查验与客户端/补丁双端更新提醒。",
 ]
 
 

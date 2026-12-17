@@ -11,8 +11,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.7.5"
-HOTFIX_VERSION = "2.7.5.0"
+APP_VERSION = "2.7.6"
+HOTFIX_VERSION = "2.7.6.0"
 PATCH_ENGINE_VERSION = "2.7.5"
 PATCH_ENGINE_SUMMARY = "紧急修复国际服 Steam 切换简体中文报 Failed to set language to zh-CN 崩溃，并自动自愈 poe2_production_Config.ini 残留语言配置"
 APP_NAME = "PoE2LabOverlay"

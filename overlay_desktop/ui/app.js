@@ -2226,11 +2226,14 @@
       m.style.alignItems = "center";
       m.style.justifyContent = "center";
       m.style.zIndex = "9999";
+      _setBackgroundInert(true);
+      setTimeout(() => {
+        document.getElementById("btn-pc-update")?.focus();
+      }, 40);
+    } else {
+      // 极端防御：若弹窗节点缺失绝不锁死背景交互，直接确保进度条内联操作按钮可见
+      _setBackgroundInert(false);
     }
-    _setBackgroundInert(true);
-    setTimeout(() => {
-      document.getElementById("btn-pc-update")?.focus();
-    }, 40);
   }
 
   function onPatchConflictDetected(ev) {
@@ -4010,8 +4013,10 @@
     const draftHint = document.getElementById("acc-wish-draft-hint");
     if (draftHint) draftHint.hidden = !(fromWishRedirect && WISH_STATE.reopenAfterLogin);
     const m = document.getElementById("modal-account");
-    if (m) m.hidden = false;
-    _setBackgroundInert(true);
+    if (m) {
+      m.hidden = false;
+      _setBackgroundInert(true);
+    }
     if (!STATE.account?.authenticated) {
       const inp = document.getElementById("acc-input-user");
       if (inp) {
@@ -4815,8 +4820,10 @@
     if (pw) pw.hidden = true;
     renderUpdateUI();
     const m = document.getElementById("modal-update");
-    if (m) m.hidden = false;
-    _setBackgroundInert(true);
+    if (m) {
+      m.hidden = false;
+      _setBackgroundInert(true);
+    }
     if (!STATE.update || STATE.update.status === "unknown") {
       checkUpdateNow();
     }

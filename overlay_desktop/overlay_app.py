@@ -188,6 +188,127 @@ def _get_primary_work_area(hwnd: int = 0) -> tuple[int, int, int, int]:
 _STAGED_UI_DIR: Path | None = None
 
 
+def _get_ui_version_tag() -> str:
+    return re.sub(
+        r"[^0-9A-Za-z._-]+",
+        "_",
+        f"v{APP_VERSION}_{HOTFIX_INFO.get('hotfix_version') or HOTFIX_VERSION}",
+    )
+
+
+def _purge_stale_webview_http_cache(wv_cache: Path, ver_tag: str) -> None:
+    """版本或热更新变动时，在 WebView2 启动前清理旧 HTTP 磁盘缓存与 V8 Code Cache（完整保留 Local Storage）。"""
+    try:
+        marker = wv_cache / ".ui_cache_ver"
+        prev = marker.read_text(encoding="utf-8", errors="ignore").strip() if marker.is_file() else ""
+        if prev == ver_tag:
+            return
+        prof = wv_cache / "EBWebView" / "Default"
+        for sub in ("Cache", "Code Cache"):
+            p = prof / sub
+            if p.exists():
+                shutil.rmtree(p, ignore_errors=True)
+        marker.write_text(ver_tag, encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _make_nocache_bottle_server(ver_tag: str):
+    """修复 pywebview 上游 BottleServer 磁盘缓存 Bug（v2.7.6）：
+    1. 上游 bottle.static_file() 会返回新 HTTPResponse 导致预设 Cache-Control 被丢弃，引发 WebView2 跨版本永久缓存旧 index.html/app.js/app.css（老弹窗卡死、新按钮不显示）；
+    2. 为每个版本/热更新挂载独立路径前缀 `/{ver_tag}/`，即使旧缓存被占用也 100% 免疫跨版本串版，同时保留同源 Local Storage；
+    3. 默认端口 42001 被占用时自动回退随机空闲端口，避免端口冲突。
+    """
+    import socket
+    import bottle
+    from webview.http import BottleServer, ThreadedAdapter, _get_random_port
+    from webview.util import abspath, is_local_url
+
+    prefix = re.sub(r"[^0-9A-Za-z._-]+", "_", ver_tag or "cur").strip("/") or "cur"
+
+    def _is_port_free(port: int) -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+                return True
+            except OSError:
+                return False
+
+    class PoE2NoCacheBottleServer(BottleServer):
+        @classmethod
+        def start_server(
+            cls, urls: list[str], http_port: int | None, keyfile=None, certfile=None
+        ):
+            from webview import _state
+
+            server = cls()
+            local_urls = [u.split("#")[0] for u in urls if is_local_url(u)]
+            common_path = os.path.commonpath(local_urls) if local_urls else None
+            if common_path is not None and not os.path.isdir(abspath(common_path)):
+                common_path = os.path.dirname(common_path)
+            server.root_path = abspath(common_path) if common_path is not None else None
+            app = bottle.Bottle()
+
+            @app.post(f"/js_api/{server.uid}")
+            def js_api():
+                bottle.response.headers["Access-Control-Allow-Origin"] = "*"
+                bottle.response.headers["Access-Control-Allow-Methods"] = "PUT, GET, POST, DELETE, OPTIONS"
+                bottle.response.headers["Access-Control-Allow-Headers"] = (
+                    "Origin, Accept, Content-Type, X-Requested-With, X-CSRF-Token"
+                )
+                body = json.loads(bottle.request.body.read().decode("utf-8"))
+                if body["uid"] in server.js_callback:
+                    return json.dumps(server.js_callback[body["uid"]](body))
+                return ""
+
+            def _serve_nocache(file_rel: str):
+                if not server.root_path:
+                    return ""
+                resp = bottle.static_file(file_rel, root=server.root_path)
+                resp.set_header("Cache-Control", "no-cache, no-store, must-revalidate, max-age=0")
+                resp.set_header("Pragma", "no-cache")
+                resp.set_header("Expires", "0")
+                for hdr in ("ETag", "Last-Modified"):
+                    try:
+                        del resp.headers[hdr]
+                    except Exception:
+                        pass
+                return resp
+
+            @app.route(f"/{prefix}/<file:path>")
+            def asset_prefixed(file):
+                return _serve_nocache(file)
+
+            @app.route("/<file:path>")
+            def asset_root(file):
+                return _serve_nocache(file)
+
+            if http_port and _is_port_free(http_port):
+                server.port = http_port
+            else:
+                server.port = _get_random_port()
+
+            server.thread = threading.Thread(
+                target=lambda: bottle.run(
+                    app=app,
+                    server=ThreadedAdapter,
+                    host="127.0.0.1",
+                    port=server.port,
+                    quiet=not _state["debug"],
+                ),
+                daemon=True,
+            )
+            server.thread.start()
+            server.running = True
+            base_origin = f"http://127.0.0.1:{server.port}"
+            server.address = f"{base_origin}/{prefix}/"
+            cls.common_path = common_path
+            server.js_api_endpoint = f"{base_origin}/js_api/{server.uid}"
+            return server.address, common_path, server
+
+    return PoE2NoCacheBottleServer
+
+
 def prepare_ui_root() -> Path:
     """将全套前端界面文件稳定同步到 %APPDATA%\\PoE2LabOverlay\\runtime_ui\\（先落底座，再覆热更新）。
 
@@ -199,7 +320,7 @@ def prepare_ui_root() -> Path:
     if _STAGED_UI_DIR is not None and (_STAGED_UI_DIR / "index.html").is_file():
         return _STAGED_UI_DIR
 
-    ver_tag = re.sub(r"[^0-9A-Za-z._-]+", "_", f"v{APP_VERSION}_{HOTFIX_INFO.get('hotfix_version') or HOTFIX_VERSION}")
+    ver_tag = _get_ui_version_tag()
     dst_dir = get_data_dir() / "runtime_ui" / ver_tag
     dst_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2932,9 +3053,12 @@ class PoE2LabOverlayApp:
         wv_dir_name = "webview2_data_admin" if is_current_process_admin() else "webview2_data"
         wv_cache = get_data_dir() / wv_dir_name
         wv_cache.mkdir(parents=True, exist_ok=True)
+        ver_tag = _get_ui_version_tag()
+        _purge_stale_webview_http_cache(wv_cache, ver_tag)
         webview.start(
             func=self._on_webview_started,
             http_server=True,
+            server=_make_nocache_bottle_server(ver_tag),
             private_mode=False,
             storage_path=str(wv_cache),
             debug=False,
