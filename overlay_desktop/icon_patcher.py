@@ -1,20 +1,27 @@
-"""流放实验室 PoE2 1.0 游戏内 DDS + .dds.header 高辨识度图标重绘引擎（v2.5.0 — 纯净 Pillow 预乘 RGBA8 实现）。
+"""流放实验室 PoE2 1.0 游戏内 DDS + .dds.header 高辨识度图标与书签重绘引擎（v2.6.0 — 零遮挡像素级校准版）。
 
-经实机 PoE2 1.0.0.4.3 客户端逐字节核验：
+经实机 PoE2 1.0.0.4.3 客户端与 44×44 实机仓库截图逐像素反演核验：
 1. 全部 16 阶引路石 (`art/2ditems/maps/endgamemaps/endgamemap1..16.dds`)、
    全部 8 大先驱碑牌 (`art/2ditems/currency/precursortablets/precursortablet*.dds`) 与
    全部 3 类未切割宝石 (`art/2ditems/gems/uncutskillgem.dds` / `uncutsupportgem.dds` / `uncutskillgembuff.dds`)
    均为原生未压缩 `DXGI_FORMAT_R8G8B8A8_UNORM (28)`（`108×108`，7 级 Mipmap，精确 62,244 字节）！
 2. 每个 `.dds` 在 `Tiny.V*` 包中均有伴生流式缩略图 `<path>.dds.header`（精确 3,932 字节，内含 mip 2..6 `27×27 -> 1×1`）。
    同步重写 `.dds` 与 `.dds.header` 可保证普通背包、四倍大仓与刚加载瞬间 100% 统一显示新图标，零闪烁、零残影！
-3. v2.5.0 实机防遮挡排版升级：
-   - PoE2 游戏引擎会在格子【右下角】绘制碑牌剩余次数（如 `13`/`17`）、引路石罗马阶位（`I`~`XVI`）及未切割宝石等级（`1`~`20`）。
-   - 所有中文名称徽章与实时底价标签统一移至【顶部横幅】，彻底避开右下角原生数字，实现 100% 零遮挡、一眼读价与一键区分 3 类未切割宝石！
+3. v2.6.0 实机防遮挡双区排版升级：
+   - 8 大先驱碑牌：顶部独立类型大字横幅（微软雅黑粗体 25px，较 v2.5.0 放大 +39%）+ 中央 78×78 徽记 +
+     左下角独立实时底价胶囊（Bahnschrift Bold 可变字宽 27px，严格 `x1 <= 56`），彻底避让右下角 `13`/`17`/`20` 剩余次数！
+   - 16 阶引路石：中上 90×90 发光阶位圆盘（`1`–`16`）+ 左下角实时底价胶囊，按罗马数字实际宽度分档限宽
+     （`WAYSTONE_SAFE_MAX_X1`：`T14/T16 <= 41`, `T8/T13 <= 43`, `T15 <= 50`, `T7/T12 <= 53`, 其余 `<= 62`），
+     即使 `T16 22E | XVI` / `T16 1.2D | XVI` 亦 100% 零重叠！
+   - 3 类未切割宝石：顶部中文分类胶囊升级至 25px 粗体（`技能` / `辅助` / `精魂`）+ 76×76 精绘原图，避让右下角等级。
+   - 宝石雕刻罗马书签原生替换（NEW）：提供 `GEM_BOOKMARK_DDS_PATHS`、`all_gem_bookmark_paths()` 与
+     `render_gem_bookmark_rgba()`，无缝抹除原羊皮纸书签中央罗马数字并印制高辨识度阿拉伯数字 `1`–`20`。
 """
 from __future__ import annotations
 
 import struct
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +33,26 @@ WAYSTONE_DDS_PATHS: dict[int, str] = {
     for t in range(1, 17)
 }
 WAYSTONE_TIER_BY_DDS: dict[str, int] = {v: k for k, v in WAYSTONE_DDS_PATHS.items()}
+
+# 按 Fontin 罗马数字宽度实测校准的 108×108 左下底价胶囊右边界上限（确保与右下角罗马阶位及其 2px 阴影零重叠）
+WAYSTONE_SAFE_MAX_X1: dict[int, int] = {
+    1: 62,   # I    x0~90
+    2: 62,   # II   x0~81
+    3: 62,   # III  x0~71
+    4: 62,   # IV   x0~66
+    5: 62,   # V    x0~76
+    6: 62,   # VI   x0~66
+    7: 53,   # VII  x0~56 (shadow 54)
+    8: 43,   # VIII x0~46 (shadow 44)
+    9: 62,   # IX   x0~66
+    10: 62,  # X    x0~76
+    11: 62,  # XI   x0~66
+    12: 53,  # XII  x0~56 (shadow 54)
+    13: 43,  # XIII x0~46 (shadow 44)
+    14: 41,  # XIV  x0~44 (shadow 42)
+    15: 50,  # XV   x0~53 (shadow 51)
+    16: 41,  # XVI  x0~44 (shadow 42)
+}
 
 # 2) 全部 8 大先驱碑牌精确虚拟路径（关联 Metadata ID 以读取当日实时底价）
 TABLET_DDS_SPECS: dict[str, dict[str, Any]] = {
@@ -112,6 +139,31 @@ UNCUT_GEM_DDS_SPECS: dict[str, dict[str, Any]] = {
     },
 }
 
+# 4) 全部 20 级宝石雕刻罗马书签精确虚拟路径（1080p/2K 标准 + 4K 共 40 个 .dds）
+GEM_BOOKMARK_DDS_PATHS: dict[str, int] = {
+    **{
+        f"art/textures/interface/2d/2dart/uiimages/ingame/gemcuttingnew/bookmarktier{t}.dds": t
+        for t in range(1, 21)
+    },
+    **{
+        f"art/textures/interface/2d/2dart/uiimages/ingame/gemcuttingnew/4k/bookmarktier{t}.dds": t
+        for t in range(1, 21)
+    },
+}
+
+_BAHNSCHRIFT_PATH = r"C:\Windows\Fonts\bahnschrift.ttf"
+_ROMAN_NUMERALS: dict[int, str] = {
+    1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII",
+    9: "IX", 10: "X", 11: "XI", 12: "XII", 13: "XIII", 14: "XIV", 15: "XV", 16: "XVI",
+}
+_FONTIN_NORM_W: dict[str, float] = {
+    "I": 7.0, "II": 16.5, "III": 26.0, "IV": 31.0, "V": 21.5, "VI": 31.0,
+    "VII": 41.0, "VIII": 51.0, "IX": 31.0, "X": 21.5, "XI": 31.0, "XII": 41.0,
+    "XIII": 51.0, "XIV": 53.0, "XV": 44.0, "XVI": 53.0, "XX": 44.0,
+    "13": 36.8, "17": 39.2, "10": 36.8, "12": 36.8, "14": 36.8, "15": 36.8,
+    "18": 38.0, "20": 41.5, "5": 19.0,
+}
+
 
 def _icons_dir() -> Path:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -121,19 +173,120 @@ def _icons_dir() -> Path:
     return Path(__file__).resolve().parent / "assets" / "icons"
 
 
-def _load_font(size: int, cjk: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    cands = (
-        [r"C:\Windows\Fonts\msyhbd.ttc", r"C:\Windows\Fonts\simhei.ttf", r"C:\Windows\Fonts\msyh.ttc"]
-        if cjk else
-        [r"C:\Windows\Fonts\arialbd.ttf", r"C:\Windows\Fonts\segoeuib.ttf", r"C:\Windows\Fonts\msyhbd.ttc"]
-    )
+@lru_cache(maxsize=1)
+def _bahnschrift_variation_supported() -> bool:
+    if not Path(_BAHNSCHRIFT_PATH).is_file():
+        return False
+    try:
+        f = ImageFont.truetype(_BAHNSCHRIFT_PATH, 24)
+        f.set_variation_by_axes([700, 95])
+        return True
+    except Exception:
+        return False
+
+
+@lru_cache(maxsize=256)
+def _get_cached_font(
+    font_key: str,
+    size: int,
+    width_axis: int | None = None,
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """带缓存的字体加载器：为每个 `(font_key, size, width_axis)` 独立缓存实例，避免可变字体轴互相覆盖。"""
+    sz = max(8, int(size))
+    if font_key == "bahn_bold":
+        if _bahnschrift_variation_supported():
+            try:
+                f = ImageFont.truetype(_BAHNSCHRIFT_PATH, sz)
+                f.set_variation_by_axes([700, int(width_axis if width_axis is not None else 95)])
+                return f
+            except Exception:
+                pass
+        font_key = "latin_bold"
+
+    if font_key == "cjk":
+        cands = (
+            r"C:\Windows\Fonts\msyhbd.ttc",
+            r"C:\Windows\Fonts\simhei.ttf",
+            r"C:\Windows\Fonts\msyh.ttc",
+        )
+    elif font_key == "bookmark":
+        if _bahnschrift_variation_supported():
+            try:
+                f = ImageFont.truetype(_BAHNSCHRIFT_PATH, sz)
+                f.set_variation_by_axes([700, int(width_axis if width_axis is not None else 92)])
+                return f
+            except Exception:
+                pass
+        cands = (
+            r"C:\Windows\Fonts\cambriab.ttf",
+            r"C:\Windows\Fonts\palab.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+            r"C:\Windows\Fonts\georgiab.ttf",
+        )
+    elif font_key == "poe_sim":
+        cands = (
+            r"C:\Windows\Fonts\corbel.ttf",
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+        )
+    else:  # latin_bold
+        cands = (
+            r"C:\Windows\Fonts\arialbd.ttf",
+            r"C:\Windows\Fonts\segoeuib.ttf",
+            r"C:\Windows\Fonts\msyhbd.ttc",
+        )
+
     for fp in cands:
         if Path(fp).is_file():
             try:
-                return ImageFont.truetype(fp, size)
+                return ImageFont.truetype(fp, sz)
             except Exception:
                 pass
     return ImageFont.load_default()
+
+
+def _load_font(size: int, cjk: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    return _get_cached_font("cjk" if cjk else "latin_bold", max(8, int(size)), None)
+
+
+def fit_price_font(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    max_w: int,
+    base_size: int = 27,
+    min_size: int = 18,
+    *,
+    max_h: int | None = None,
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """在 `max_w`（及可选 `max_h`）内挑选字高最大、最清晰的价格字体。
+
+    优先使用 Windows 自带 Bahnschrift Bold 可变字体（`Weight=700`, `Width=95 -> 88 -> 82 -> 75`），
+    在不牺牲字高的前提下优雅收窄 `22E` / `1.2D` / `<1E`；异常或缺失时无缝回退至 Arial/Segoe UI/雅黑粗体。
+    """
+    hi = max(8, int(base_size))
+    lo = max(8, min(hi, int(min_size)))
+    w_lim = max(8, int(max_w))
+    h_lim = int(max_h) if max_h is not None else None
+
+    if _bahnschrift_variation_supported():
+        for sz in range(hi, lo - 1, -1):
+            for w_axis in (95, 88, 82, 75):
+                f = _get_cached_font("bahn_bold", sz, w_axis)
+                bb = draw.textbbox((0, 0), text, font=f)
+                tw, th = bb[2] - bb[0], bb[3] - bb[1]
+                if tw <= w_lim and (h_lim is None or th <= h_lim):
+                    return f
+
+    for sz in range(hi, lo - 1, -1):
+        f = _get_cached_font("latin_bold", sz, None)
+        bb = draw.textbbox((0, 0), text, font=f)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        if tw <= w_lim and (h_lim is None or th <= h_lim):
+            return f
+
+    if _bahnschrift_variation_supported():
+        return _get_cached_font("bahn_bold", lo, 75)
+    return _get_cached_font("latin_bold", lo, None)
 
 
 def _unpremultiply_rgba_bytes(raw: bytes, w: int, h: int) -> Image.Image:
@@ -217,29 +370,32 @@ def _build_mip_chain_bytes(im: Image.Image, width: int, height: int, mip_count: 
     return mips
 
 
-def _place_art_below_banner(src_im: Image.Image, size: tuple[int, int], top_y: int) -> Image.Image:
-    """将主体图案完整缩放并放置于顶部横幅下方区域，避免图案头部被横幅裁切。"""
-    w, h = size
-    avail_h = max(16, h - top_y - 2)
-    avail_w = max(16, w - 6)
-    s = min(avail_w, avail_h)
-    art = src_im.convert("RGBA").resize((s, s), Image.Resampling.LANCZOS)
-    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ox = (w - s) // 2
-    oy = top_y + (avail_h - s) // 2
-    canvas.alpha_composite(art, (ox, oy))
-    return canvas
-
-
 def _price_text_color(price_label: str) -> tuple[int, int, int]:
     s = (price_label or "").upper()
     if "D" in s:
-        return (255, 134, 248)  # 耀粉紫（神圣级高价）
+        return (255, 134, 252)  # 耀粉紫（神圣级高价）
     if "C" in s:
-        return (110, 236, 255)  # 亮青（混沌级中高价）
+        return (102, 240, 255)  # 亮青（混沌级中高价）
     if "<" in s:
-        return (176, 198, 214)  # 柔和银蓝（低阶 <1E）
-    return (255, 224, 92)       # 耀金（崇高底价）
+        return (202, 224, 242)  # 柔和银蓝（低阶 <1E）
+    return (255, 228, 86)       # 耀金（崇高底价）
+
+
+def _price_pill_colors(
+    price_label: str,
+    *,
+    tier: int = 0,
+) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
+    s = (price_label or "").upper()
+    if "D" in s or tier >= 16:
+        return (36, 8, 34, 248), (255, 108, 244, 255)
+    if "C" in s:
+        return (8, 30, 42, 248), (92, 228, 255, 255)
+    if "<" in s:
+        return (14, 20, 30, 244), (144, 180, 214, 255)
+    if tier >= 14:
+        return (32, 18, 6, 248), (255, 208, 68, 255)
+    return (16, 14, 22, 248), (255, 208, 68, 255)
 
 
 def _compose_tablet_image(
@@ -251,12 +407,20 @@ def _compose_tablet_image(
     price_label: str = "",
     show_price: bool = True,
 ) -> Image.Image:
-    """重绘先驱碑牌：顶部横幅显示「机制简称 + 实时底价」，右下角 100% 留空防遮挡游戏次数数字！"""
+    """v2.6.0 重绘先驱碑牌：顶部 25px 独立机制横幅 + 中央 78×78 徽记 + 左下角独立实时底价（x1<=56），100% 避让右下角次数。"""
     w, h = size
     sx = w / 108.0
     sy = h / 108.0
+
+    def rx(v: float) -> int:
+        return int(round(v * sx))
+
+    def ry(v: float) -> int:
+        return int(round(v * sy))
+
     asset_p = _icons_dir() / spec["asset"]
-    if icon_style == "banana_art" and asset_p.is_file():
+    use_banana = icon_style == "banana_art" and asset_p.is_file()
+    if use_banana:
         raw_art = Image.open(asset_p).convert("RGBA")
     elif orig_im is not None:
         raw_art = orig_im.convert("RGBA")
@@ -268,67 +432,82 @@ def _compose_tablet_image(
     label = spec["label"]
     p_txt = (price_label or "").strip()[:5] if show_price else ""
 
-    # 将石板图案置于顶部横幅下方，中心徽记完整展示，右下角留给游戏白字使用次数
-    im = _place_art_below_banner(raw_art, (w, h), top_y=int(25 * sy))
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if use_banana:
+        art_w = max(16, rx(78))
+        art_h = max(16, ry(78))
+        art = raw_art.resize((art_w, art_h), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(art, ((w - art_w) // 2, ry(21)))
+    else:
+        art_w = max(16, rx(82))
+        art_h = max(16, ry(82))
+        art = raw_art.resize((art_w, art_h), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(art, ((w - art_w) // 2, ry(19)))
 
     ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
 
-    if icon_style != "banana_art":
+    if not use_banana:
         d.rounded_rectangle(
-            (int(3 * sx), int(3 * sy), w - int(4 * sx), h - int(4 * sy)),
-            radius=int(9 * sx),
-            outline=(*accent, 220),
-            width=max(2, int(2.5 * sx)),
+            (rx(3), ry(3), w - rx(4), h - ry(4)),
+            radius=max(4, rx(9)),
+            outline=(*accent, 215),
+            width=max(2, int(round(2.2 * sx))),
         )
 
-    # 顶部高对比胶囊横幅（y=2..30，100% 远离右下角 `13`/`17` 剩余次数！）
-    x0, y0, x1, y1 = int(3 * sx), int(2 * sy), int(105 * sx), int(30 * sy)
+    # 1) 顶部类型大字横幅 (x=4..104, y=1..31, 100×30, 雅黑粗体 25px)
+    tx0, ty0, tx1, ty1 = rx(4), ry(1), rx(104), ry(31)
     d.rounded_rectangle(
-        (x0, y0, x1, y1),
-        radius=max(4, int(7 * sx)),
-        fill=(*bg_rgb, 242),
+        (tx0, ty0, tx1, ty1),
+        radius=max(4, rx(7)),
+        fill=(*bg_rgb, 246),
         outline=(*accent, 255),
-        width=max(1, int(2 * sx)),
+        width=max(1, rx(2)),
     )
+    f_zh = _get_cached_font("cjk", max(12, ry(25)), None)
+    bb_zh = d.textbbox((0, 0), label, font=f_zh)
+    w_zh, h_zh = bb_zh[2] - bb_zh[0], bb_zh[3] - bb_zh[1]
+    zx = tx0 + ((tx1 - tx0) - w_zh) // 2 - bb_zh[0]
+    zy = ty0 + ((ty1 - ty0) - h_zh) // 2 - bb_zh[1] - max(1, ry(1))
+    sh = max(1, rx(1))
+    d.text((zx + sh, zy + sh), label, font=f_zh, fill=(0, 0, 0, 245))
+    d.text((zx, zy), label, font=f_zh, fill=(255, 252, 244, 255))
 
+    # 2) 左下角独立实时底价胶囊 (x0=2, y0=74, y1=106, 严格 x1 <= 56 避让右下角 13/17/20)
     if p_txt:
-        # 左半：中文机制名（白字），右半：实时底价（耀金/青/粉）
-        f_zh = _load_font(max(11, int(18 * sy)), cjk=True)
-        f_pr = _load_font(max(11, int((18 if len(p_txt) <= 3 else 15) * sy)), cjk=False)
-        bb_zh = d.textbbox((0, 0), label, font=f_zh)
-        w_zh, h_zh = bb_zh[2] - bb_zh[0], bb_zh[3] - bb_zh[1]
+        px0, py0, py1 = rx(2), ry(74), ry(106)
+        max_px1 = rx(56)
+        max_pill_w = max(16, max_px1 - px0)
+        pad_x = max(2, rx(5))
+        max_tw = max(12, max_pill_w - pad_x * 2)
+        max_th = max(10, (py1 - py0) - max(4, ry(8)))
+        f_pr = fit_price_font(
+            d,
+            p_txt,
+            max_tw,
+            base_size=max(12, ry(27)),
+            min_size=max(10, ry(18)),
+            max_h=max_th,
+        )
         bb_pr = d.textbbox((0, 0), p_txt, font=f_pr)
-        w_pr, h_pr = bb_pr[2] - bb_pr[0], bb_pr[3] - bb_pr[1]
-
-        gap = max(4, int(6 * sx))
-        total_w = w_zh + gap + w_pr
-        start_x = x0 + ((x1 - x0) - total_w) // 2
-
-        tx_zh = start_x - bb_zh[0]
-        ty_zh = y0 + ((y1 - y0) - h_zh) // 2 - bb_zh[1] - 1
-        d.text((tx_zh + 1, ty_zh + 1), label, font=f_zh, fill=(0, 0, 0, 235))
-        d.text((tx_zh, ty_zh), label, font=f_zh, fill=(255, 252, 242, 255))
-
-        # 细竖分割线
-        div_x = start_x + w_zh + gap // 2
-        d.line((div_x, y0 + int(6 * sy), div_x, y1 - int(6 * sy)), fill=(*accent, 150), width=1)
-
-        tx_pr = start_x + w_zh + gap - bb_pr[0]
-        ty_pr = y0 + ((y1 - y0) - h_pr) // 2 - bb_pr[1] - 1
+        ptw, pth = bb_pr[2] - bb_pr[0], bb_pr[3] - bb_pr[1]
+        pill_w = min(max_pill_w, max(rx(40), ptw + pad_x * 2))
+        px1 = px0 + pill_w
+        fill_c, border_c = _price_pill_colors(p_txt)
+        d.rounded_rectangle(
+            (px0, py0, px1, py1),
+            radius=max(4, rx(7)),
+            fill=fill_c,
+            outline=border_c,
+            width=max(1, rx(2)),
+        )
+        ptx = px0 + ((px1 - px0) - ptw) // 2 - bb_pr[0]
+        pty = py0 + ((py1 - py0) - pth) // 2 - bb_pr[1] - max(1, ry(1))
         p_col = _price_text_color(p_txt)
-        d.text((tx_pr + 1, ty_pr + 1), p_txt, font=f_pr, fill=(0, 0, 0, 235))
-        d.text((tx_pr, ty_pr), p_txt, font=f_pr, fill=(*p_col, 255))
-    else:
-        f_zh = _load_font(max(12, int(20 * sy)), cjk=True)
-        bb = d.textbbox((0, 0), label, font=f_zh)
-        tw, th = bb[2] - bb[0], bb[3] - bb[1]
-        tx = (w - tw) // 2 - bb[0]
-        ty = y0 + ((y1 - y0) - th) // 2 - bb[1] - 1
-        d.text((tx + 1, ty + 1), label, font=f_zh, fill=(0, 0, 0, 230))
-        d.text((tx, ty), label, font=f_zh, fill=(255, 252, 242, 255))
+        d.text((ptx + sh, pty + sh), p_txt, font=f_pr, fill=(0, 0, 0, 245))
+        d.text((ptx, pty), p_txt, font=f_pr, fill=(*p_col, 255))
 
-    return Image.alpha_composite(im, ov)
+    return Image.alpha_composite(canvas, ov)
 
 
 def _compose_waystone_image(
@@ -340,107 +519,134 @@ def _compose_waystone_image(
     price_label: str = "",
     show_price: bool = True,
 ) -> Image.Image:
-    """重绘 16 阶引路石：顶部可选标实时底价，中央大号发光阶位，右下角 100% 避开罗马数字！"""
+    """v2.6.0 重绘 16 阶引路石：中上大号发光阶位圆盘 + 左下角按罗马宽度分档限宽底价胶囊，100% 避开 I~XVI。"""
     w, h = size
     sx = w / 108.0
     sy = h / 108.0
 
+    def rx(v: float) -> int:
+        return int(round(v * sx))
+
+    def ry(v: float) -> int:
+        return int(round(v * sy))
+
     if tier <= 5:
-        base_asset, num_col, glow_col = "waystone_white.png", (245, 248, 255), (160, 185, 210)
+        base_asset, num_col, glow_col = "waystone_white.png", (246, 250, 255), (160, 188, 215)
     elif tier <= 10:
-        base_asset, num_col, glow_col = "waystone_yellow.png", (255, 232, 128), (245, 178, 42)
+        base_asset, num_col, glow_col = "waystone_yellow.png", (255, 234, 128), (245, 178, 42)
     elif tier <= 14:
-        base_asset, num_col, glow_col = "waystone_red.png", (255, 172, 118), (235, 76, 48)
+        base_asset, num_col, glow_col = "waystone_red.png", (255, 178, 122), (235, 76, 48)
     elif tier == 15:
-        base_asset, num_col, glow_col = "waystone_red.png", (255, 238, 128), (255, 62, 62)
+        base_asset, num_col, glow_col = "waystone_red.png", (255, 240, 128), (255, 62, 62)
     else:
-        base_asset, num_col, glow_col = "waystone_t16.png", (255, 130, 245), (255, 42, 148)
+        base_asset, num_col, glow_col = "waystone_t16.png", (255, 138, 248), (255, 42, 148)
 
     p_txt = (price_label or "").strip()[:5] if show_price else ""
     asset_p = _icons_dir() / base_asset
     use_banana = icon_style == "banana_art" and asset_p.is_file()
     if use_banana:
         raw_art = Image.open(asset_p).convert("RGBA")
-        im = _place_art_below_banner(raw_art, (w, h), top_y=int(20 * sy)) if p_txt else raw_art.resize((w, h), Image.Resampling.LANCZOS)
     elif orig_im is not None:
         raw_art = orig_im.convert("RGBA")
-        im = _place_art_below_banner(raw_art, (w, h), top_y=int(20 * sy)) if p_txt else raw_art.resize((w, h), Image.Resampling.LANCZOS)
+    else:
+        raw_art = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if p_txt:
+        disc_w, disc_h = max(16, rx(90)), max(16, ry(90))
+        disc_ox, disc_oy = (w - disc_w) // 2, ry(1)
+        disc = raw_art.resize((disc_w, disc_h), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(disc, (disc_ox, disc_oy))
+        num_cy = ry(44)
+        font_sz = ry(42 if tier < 10 else 36)
+    else:
+        disc_w, disc_h = max(16, rx(100)), max(16, ry(100))
+        disc_ox, disc_oy = (w - disc_w) // 2, ry(4)
+        disc = raw_art.resize((disc_w, disc_h), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(disc, (disc_ox, disc_oy))
+        num_cy = ry(50)
+        font_sz = ry(44 if tier < 10 else 38)
+
+    if not use_banana and orig_im is not None:
         dim_disc = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         dd = ImageDraw.Draw(dim_disc)
-        dy = int(8 * sy) if p_txt else 0
+        rad_x = rx(27 if p_txt else 30)
+        rad_y = ry(27 if p_txt else 30)
+        cx = w // 2
         dd.ellipse(
-            (int(22 * sx), int(22 * sy) + dy, int(86 * sx), min(h - 2, int(86 * sy) + dy)),
-            fill=(12, 10, 14, 195),
+            (cx - rad_x, num_cy - rad_y, cx + rad_x, num_cy + rad_y),
+            fill=(12, 10, 14, 198),
             outline=(*glow_col, 235),
-            width=max(2, int(2 * sx)),
+            width=max(2, rx(2)),
         )
-        im = Image.alpha_composite(im, dim_disc)
-    else:
-        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        canvas = Image.alpha_composite(canvas, dim_disc)
 
     ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
 
-    # 中央发光阶位大数字（开启顶部标价时微调下移，视觉完美居中于圆盘内）
     txt = str(tier)
-    font_sz = (40 if tier < 10 else 34) if p_txt else (44 if tier < 10 else 38)
-    f = _load_font(max(15, int(font_sz * sy)), cjk=False)
-    bbox = d.textbbox((0, 0), txt, font=f)
-    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    tx = (w - tw) // 2 - bbox[0]
-    ty = (h - th) // 2 - bbox[1] + (int(8 * sy) if p_txt else -int(2 * sy))
+    f_num = _get_cached_font("latin_bold", max(14, font_sz), None)
+    bb = d.textbbox((0, 0), txt, font=f_num)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    tx = (w - tw) // 2 - bb[0]
+    ty = num_cy - th // 2 - bb[1]
 
     glow_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow_layer)
-    for dx in (-2, 0, 2):
-        for dy in (-2, 0, 2):
-            gd.text((tx + dx, ty + dy), txt, font=f, fill=(*glow_col, 165))
+    g_step = max(1, rx(2))
+    for dx in (-g_step, 0, g_step):
+        for dy in (-g_step, 0, g_step):
+            gd.text((tx + dx, ty + dy), txt, font=f_num, fill=(*glow_col, 170))
     glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=max(1.0, 2.6 * sx)))
-    im = Image.alpha_composite(im, glow_layer)
+    canvas = Image.alpha_composite(canvas, glow_layer)
 
-    d.text((tx, ty), txt, font=f, fill=(*num_col, 255), stroke_width=max(2, int(3 * sx)), stroke_fill=(10, 6, 8, 255))
+    d.text(
+        (tx, ty),
+        txt,
+        font=f_num,
+        fill=(*num_col, 255),
+        stroke_width=max(2, rx(3)),
+        stroke_fill=(10, 6, 8, 255),
+    )
 
     if p_txt:
-        # 顶部居中实时底价胶囊（高阶 T14~T16 耀金/耀粉高亮，低阶柔和银蓝）
+        max_x1_108 = WAYSTONE_SAFE_MAX_X1.get(tier, 41)
+        tight = max_x1_108 <= 44
+        px0, py0, py1 = rx(1), ry(75), ry(106)
+        max_px1 = rx(max_x1_108)
+        max_pill_w = max(16, max_px1 - px0)
+        pad_x = max(2, rx(4 if tight else 5))
+        max_tw = max(10, max_pill_w - pad_x * 2)
+        max_th = max(10, (py1 - py0) - max(4, ry(8)))
+        f_pr = fit_price_font(
+            d,
+            p_txt,
+            max_tw,
+            base_size=max(12, ry(27)),
+            min_size=max(10, ry(18)),
+            max_h=max_th,
+        )
+        bb_pr = d.textbbox((0, 0), p_txt, font=f_pr)
+        ptw, pth = bb_pr[2] - bb_pr[0], bb_pr[3] - bb_pr[1]
+        min_w = rx(34 if tight else 40)
+        pill_w = min(max_pill_w, max(min_w, ptw + pad_x * 2))
+        px1 = px0 + pill_w
+        fill_c, border_c = _price_pill_colors(p_txt, tier=tier)
+        d.rounded_rectangle(
+            (px0, py0, px1, py1),
+            radius=max(3, rx(6 if tight else 7)),
+            fill=fill_c,
+            outline=border_c,
+            width=max(1, rx(2)),
+        )
+        ptx = px0 + ((px1 - px0) - ptw) // 2 - bb_pr[0]
+        pty = py0 + ((py1 - py0) - pth) // 2 - bb_pr[1] - max(1, ry(1))
+        sh = max(1, rx(1))
         p_col = _price_text_color(p_txt)
-        border_col = (255, 96, 240) if tier >= 16 else ((255, 212, 72) if tier >= 14 else (130, 165, 192))
-        fill_col = (34, 10, 32, 244) if tier >= 16 else ((36, 18, 10, 242) if tier >= 14 else (16, 22, 30, 232))
-        bx0, by0, bx1, by1 = int(14 * sx), int(2 * sy), int(94 * sx), int(26 * sy)
-        d.rounded_rectangle(
-            (bx0, by0, bx1, by1),
-            radius=max(4, int(7 * sx)),
-            fill=fill_col,
-            outline=(*border_col, 255),
-            width=max(1, int(2 * sx)),
-        )
-        pf = _load_font(max(11, int((18 if len(p_txt) <= 3 else 15) * sy)), cjk=False)
-        bb = d.textbbox((0, 0), p_txt, font=pf)
-        ptx = bx0 + ((bx1 - bx0) - (bb[2] - bb[0])) // 2 - bb[0]
-        pty = by0 + ((by1 - by0) - (bb[3] - bb[1])) // 2 - bb[1] - 1
-        d.text((ptx + 1, pty + 1), p_txt, font=pf, fill=(0, 0, 0, 235))
-        d.text((ptx, pty), p_txt, font=pf, fill=(*p_col, 255))
-    elif tier >= 15:
-        # 未开启标价时保留经典右上角 T15/T16 尊享角标
-        badge_col = (255, 215, 64) if tier == 15 else (240, 88, 255)
-        bx0, by0, bx1, by1 = int(66 * sx), int(6 * sy), int(102 * sx), int(26 * sy)
-        d.rounded_rectangle(
-            (bx0, by0, bx1, by1),
-            radius=max(3, int(5 * sx)),
-            fill=(22, 8, 14, 240),
-            outline=(*badge_col, 255),
-            width=max(1, int(2 * sx)),
-        )
-        bf = _load_font(max(10, int(13 * sy)), cjk=False)
-        bt = f"T{tier}"
-        bb = d.textbbox((0, 0), bt, font=bf)
-        d.text(
-            (bx0 + ((bx1 - bx0) - (bb[2] - bb[0])) // 2 - bb[0], by0 + ((by1 - by0) - (bb[3] - bb[1])) // 2 - bb[1] - 1),
-            bt,
-            font=bf,
-            fill=(*badge_col, 255),
-        )
+        d.text((ptx + sh, pty + sh), p_txt, font=f_pr, fill=(0, 0, 0, 245))
+        d.text((ptx, pty), p_txt, font=f_pr, fill=(*p_col, 255))
 
-    return Image.alpha_composite(im, ov)
+    return Image.alpha_composite(canvas, ov)
 
 
 def _compose_uncut_gem_image(
@@ -450,12 +656,20 @@ def _compose_uncut_gem_image(
     *,
     icon_style: str = "banana_art",
 ) -> Image.Image:
-    """重绘 3 类未切割宝石（技能红菱晶 / 辅助蓝圆环 / 精魂金羽晶）+ 顶部中文大徽章，彻底解决傻傻分不清！"""
+    """v2.6.0 重绘 3 类未切割宝石：顶部 25px 粗体中文徽章（技能/辅助/精魂）+ 76×76 精绘原图，避让右下角等级。"""
     w, h = size
     sx = w / 108.0
     sy = h / 108.0
+
+    def rx(v: float) -> int:
+        return int(round(v * sx))
+
+    def ry(v: float) -> int:
+        return int(round(v * sy))
+
     asset_p = _icons_dir() / spec["asset"]
-    if icon_style == "banana_art" and asset_p.is_file():
+    use_banana = icon_style == "banana_art" and asset_p.is_file()
+    if use_banana:
         raw_art = Image.open(asset_p).convert("RGBA")
     elif orig_im is not None:
         raw_art = orig_im.convert("RGBA")
@@ -464,38 +678,430 @@ def _compose_uncut_gem_image(
 
     accent = spec["accent"]
     bg_rgb = spec["bg"]
-    text_col = spec.get("text_col") or (255, 252, 242)
+    text_col = spec.get("text_col") or (255, 252, 244)
     label = spec["label"]
 
-    im = _place_art_below_banner(raw_art, (w, h), top_y=int(24 * sy))
+    art_w, art_h = max(16, rx(76)), max(16, ry(76))
+    art = raw_art.resize((art_w, art_h), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    canvas.alpha_composite(art, ((w - art_w) // 2, ry(29)))
+
     ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
 
-    if icon_style != "banana_art":
+    if not use_banana:
         d.rounded_rectangle(
-            (int(3 * sx), int(3 * sy), w - int(4 * sx), h - int(4 * sy)),
-            radius=int(10 * sx),
+            (rx(3), ry(3), w - rx(4), h - ry(4)),
+            radius=max(4, rx(10)),
             outline=(*accent, 235),
-            width=max(2, int(3 * sx)),
+            width=max(2, rx(3)),
         )
 
-    # 顶部高辨识度中文分类胶囊（远离右下角游戏原生宝石等级 `19`/`20`！）
-    x0, y0, x1, y1 = int(16 * sx), int(2 * sy), int(92 * sx), int(29 * sy)
+    # 顶部高辨识度中文分类胶囊 (x=10..98, y=1..31, 88×30, 雅黑粗体 25px)
+    tx0, ty0, tx1, ty1 = rx(10), ry(1), rx(98), ry(31)
     d.rounded_rectangle(
-        (x0, y0, x1, y1),
-        radius=max(4, int(8 * sx)),
-        fill=(*bg_rgb, 242),
+        (tx0, ty0, tx1, ty1),
+        radius=max(4, rx(8)),
+        fill=(*bg_rgb, 246),
         outline=(*accent, 255),
-        width=max(1, int(2 * sx)),
+        width=max(1, rx(2)),
     )
-    f = _load_font(max(12, int(20 * sy)), cjk=True)
-    bb = d.textbbox((0, 0), label, font=f)
+    f_zh = _get_cached_font("cjk", max(12, ry(25)), None)
+    bb = d.textbbox((0, 0), label, font=f_zh)
     tw, th = bb[2] - bb[0], bb[3] - bb[1]
-    tx = (w - tw) // 2 - bb[0]
-    ty = y0 + ((y1 - y0) - th) // 2 - bb[1] - 1
-    d.text((tx + 1, ty + 1), label, font=f, fill=(0, 0, 0, 235))
-    d.text((tx, ty), label, font=f, fill=(*text_col, 255))
-    return Image.alpha_composite(im, ov)
+    zx = (w - tw) // 2 - bb[0]
+    zy = ty0 + ((ty1 - ty0) - th) // 2 - bb[1] - max(1, ry(1))
+    sh = max(1, rx(1))
+    d.text((zx + sh, zy + sh), label, font=f_zh, fill=(0, 0, 0, 245))
+    d.text((zx, zy), label, font=f_zh, fill=(*text_col, 255))
+    return Image.alpha_composite(canvas, ov)
+
+
+def _render_procedural_parchment_ribbon(width: int, height: int, tier: int) -> Image.Image:
+    """生成高还原度暗黑羊皮纸书签底图（用于 UI 预览与无原图时的兜底渲染）。"""
+    w, h = max(16, int(width)), max(16, int(height))
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+    mx = max(2, int(round(w * 0.05)))
+    my = max(3, int(round(h * 0.08)))
+    notch_depth = max(4, int(round(w * 0.10)))
+    x0, y0 = mx, my
+    x1, y1 = w - mx - 1, h - my - 1
+    cy = (y0 + y1) / 2.0
+
+    # 1) 经典左装订圆角 + 右燕尾微缺口书签轮廓
+    poly = [
+        (x0 + 3, y0),
+        (x1, y0),
+        (x1 - notch_depth, int(round(cy))),
+        (x1, y1),
+        (x0 + 3, y1),
+        (x0, y1 - 3),
+        (x0, y0 + 3),
+    ]
+
+    # 柔和底部阴影
+    sh_im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sh_d = ImageDraw.Draw(sh_im)
+    sh_poly = [(px + 1, py + 2) for (px, py) in poly]
+    sh_d.polygon(sh_poly, fill=(0, 0, 0, 145))
+    sh_im = sh_im.filter(ImageFilter.GaussianBlur(radius=max(1.2, h * 0.04)))
+    im.alpha_composite(sh_im)
+
+    # 书签剪裁蒙版（4x 超采样抗锯齿）
+    ss = 4
+    mask_hi = Image.new("L", (w * ss, h * ss), 0)
+    md = ImageDraw.Draw(mask_hi)
+    md.polygon([(px * ss, py * ss) for (px, py) in poly], fill=255)
+    ribbon_mask = mask_hi.resize((w, h), Image.Resampling.LANCZOS)
+
+    # 2) 做旧暖羊皮纸渐变 + 装订侧微暗折痕 + 细腻纸纹
+    tex = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    px_out = bytearray(w * h * 4)
+    mask_bytes = ribbon_mask.tobytes()
+    rw = max(1.0, float(x1 - x0))
+    rh = max(1.0, float(y1 - y0))
+    for y in range(h):
+        ny = (y - y0) / rh
+        v_shade = 1.0 - 0.16 * ((2.0 * ny - 1.0) ** 2)
+        row_off = y * w
+        for x in range(w):
+            a = mask_bytes[row_off + x]
+            if a == 0:
+                continue
+            nx = max(0.0, min(1.0, (x - x0) / rw))
+            # 左侧装订折痕微暗 + 中央暖亮羊皮 + 右侧边缘微焦做旧
+            fold = 0.80 + 0.20 * min(1.0, nx / 0.18)
+            right_age = 1.0 - 0.14 * max(0.0, (nx - 0.72) / 0.28)
+            shade = v_shade * fold * right_age
+            # 确定性细纸纹
+            h_hash = ((x * 73 + y * 151 + tier * 29) ^ (x * 19 + y * 43)) & 15
+            grain = (h_hash - 7.5) * 0.75
+            r = max(0, min(255, int(round(220 * shade + grain))))
+            g = max(0, min(255, int(round(192 * shade + grain * 0.9))))
+            b = max(0, min(255, int(round(142 * shade + grain * 0.75))))
+            idx = (row_off + x) * 4
+            px_out[idx] = r
+            px_out[idx + 1] = g
+            px_out[idx + 2] = b
+            px_out[idx + 3] = a
+    tex = Image.frombytes("RGBA", (w, h), bytes(px_out))
+    im.alpha_composite(tex)
+
+    # 3) 古典金棕外框与细内描边
+    bd = ImageDraw.Draw(im)
+    bd.polygon(poly, outline=(94, 66, 36, 235))
+    inner_poly = [
+        (x0 + 4, y0 + 2),
+        (x1 - 3, y0 + 2),
+        (x1 - notch_depth - 2, int(round(cy))),
+        (x1 - 3, y1 - 2),
+        (x0 + 4, y1 - 2),
+        (x0 + 2, y1 - 4),
+        (x0 + 2, y0 + 4),
+    ]
+    bd.polygon(inner_poly, outline=(154, 118, 72, 130))
+    return im
+
+
+def _erase_roman_numeral_on_parchment(im: Image.Image, tier: int) -> tuple[Image.Image, tuple[int, int, int, int], tuple[int, int, int]]:
+    """无痕抹除原 PoE2 羊皮纸书签中央黑色罗马数字，返回 (洁净羊皮纸图像, 实体包围盒, 羊皮纸中位 RGB)。"""
+    w, h = im.size
+    rgba = im.convert("RGBA").tobytes("raw", "RGBA")
+    src = memoryview(rgba)
+
+    # 1) 计算书签实体不透明包围盒（严格忽略外围半透明阴影）
+    bx0, by0, bx1, by1 = w, h, -1, -1
+    for y in range(h):
+        row = y * w * 4
+        for x in range(w):
+            if src[row + x * 4 + 3] >= 180:
+                if x < bx0:
+                    bx0 = x
+                if x > bx1:
+                    bx1 = x
+                if y < by0:
+                    by0 = y
+                if y > by1:
+                    by1 = y
+
+    if bx1 <= bx0 + 6 or by1 <= by0 + 6:
+        return im.convert("RGBA"), (0, 0, w - 1, h - 1), (206, 178, 134)
+
+    rw = bx1 - bx0 + 1
+    rh = by1 - by0 + 1
+
+    # 2) 中央安全文字搜索区（避开四边折痕与外框，与 16%..82% × 16%..84% 校准一致）
+    ix0 = max(int(round(w * 0.15)), bx0 + max(3, int(round(rw * 0.12))))
+    ix1 = min(int(round(w * 0.84)), bx1 - max(3, int(round(rw * 0.12))))
+    iy0 = max(int(round(h * 0.15)), by0 + max(3, int(round(rh * 0.14))))
+    iy1 = min(int(round(h * 0.85)), by1 - max(3, int(round(rh * 0.14))))
+    if ix1 <= ix0 + 4 or iy1 <= iy0 + 4:
+        return im.convert("RGBA"), (bx0, by0, bx1, by1), (206, 178, 134)
+
+    # 3) 按列估算洁净羊皮纸局部基准亮度（75% 上分位 + 横向平滑），兼顾强明暗渐变与宽罗马数字 XVIII
+    col_luma: dict[int, float] = {}
+    samples: list[tuple[float, int, int, int]] = []
+    for x in range(ix0, ix1 + 1):
+        col_vals: list[float] = []
+        for y in range(iy0, iy1 + 1):
+            off = (y * w + x) * 4
+            if src[off + 3] > 160:
+                r, g, b = src[off], src[off + 1], src[off + 2]
+                luma = 0.299 * r + 0.587 * g + 0.114 * b
+                col_vals.append(luma)
+                samples.append((luma, r, g, b))
+        if col_vals:
+            col_vals.sort()
+            col_luma[x] = col_vals[min(len(col_vals) - 1, int(len(col_vals) * 0.75))]
+
+    if len(samples) < 16:
+        return im.convert("RGBA"), (bx0, by0, bx1, by1), (206, 178, 134)
+
+    samples.sort(key=lambda t: t[0])
+    p65_idx = min(len(samples) - 1, int(len(samples) * 0.65))
+    parchment_luma = samples[p65_idx][0]
+
+    clean_samples = [t for t in samples if t[0] >= parchment_luma - 18.0]
+    if not clean_samples:
+        clean_samples = samples[len(samples) // 2 :]
+    med_s = clean_samples[len(clean_samples) // 2]
+    med_rgb = (med_s[1], med_s[2], med_s[3])
+
+    # 5 列窗口平滑各列羊皮纸基准亮度，消除单列偶发粗竖笔影响，同时紧贴原图真实光影渐变
+    smooth_col_ref: dict[int, float] = {}
+    for x in range(ix0, ix1 + 1):
+        nbrs = [col_luma[nx] for nx in range(max(ix0, x - 2), min(ix1, x + 2) + 1) if nx in col_luma]
+        smooth_col_ref[x] = (sum(nbrs) / len(nbrs)) if nbrs else parchment_luma
+
+    # 4) 标记核心墨迹像素（luma < 局部羊皮纸基准 - 22）及 1px 抗锯齿暗晕边缘
+    core_ink = bytearray(w * h)
+    luma_grid = [0.0] * (w * h)
+    ink_count = 0
+    for y in range(iy0, iy1 + 1):
+        row = y * w * 4
+        r_idx = y * w
+        for x in range(ix0, ix1 + 1):
+            off = row + x * 4
+            a = src[off + 3]
+            if a > 160:
+                luma = 0.299 * src[off] + 0.587 * src[off + 1] + 0.114 * src[off + 2]
+                luma_grid[r_idx + x] = luma
+                local_ref = smooth_col_ref.get(x, parchment_luma)
+                if luma < local_ref - 22.0:
+                    core_ink[r_idx + x] = 1
+                    ink_count += 1
+
+    if ink_count == 0:
+        return im.convert("RGBA"), (bx0, by0, bx1, by1), med_rgb
+
+    # 1px 形态学膨胀 + 抗锯齿灰边吸收，彻底消灭 XV / XX 残影
+    erase_mask = bytearray(core_ink)
+    for y in range(iy0, iy1 + 1):
+        r_idx = y * w
+        for x in range(ix0, ix1 + 1):
+            if core_ink[r_idx + x]:
+                continue
+            off = (r_idx + x) * 4
+            if src[off + 3] <= 160:
+                continue
+            near_core = False
+            for dy in (-1, 0, 1):
+                ny = y + dy
+                if ny < iy0 or ny > iy1:
+                    continue
+                nr = ny * w
+                for dx in (-1, 0, 1):
+                    nx = x + dx
+                    if nx < ix0 or nx > ix1:
+                        continue
+                    if core_ink[nr + nx]:
+                        near_core = True
+                        break
+                if near_core:
+                    break
+            if near_core and luma_grid[r_idx + x] < smooth_col_ref.get(x, parchment_luma) - 8.0:
+                erase_mask[r_idx + x] = 1
+
+    # 5) 归一化高斯卷积局部修复（完美保留原羊皮纸明暗渐变，无生硬纯色补丁块！）
+    clean_rgb_buf = bytearray(w * h * 3)
+    clean_wt_buf = bytearray(w * h)
+    for y in range(h):
+        r_idx = y * w
+        for x in range(w):
+            p_i = r_idx + x
+            off = p_i * 4
+            if src[off + 3] > 160 and not erase_mask[p_i]:
+                o3 = p_i * 3
+                clean_rgb_buf[o3] = src[off]
+                clean_rgb_buf[o3 + 1] = src[off + 1]
+                clean_rgb_buf[o3 + 2] = src[off + 2]
+                clean_wt_buf[p_i] = 255
+
+    clean_rgb_im = Image.frombytes("RGB", (w, h), bytes(clean_rgb_buf))
+    clean_wt_im = Image.frombytes("L", (w, h), bytes(clean_wt_buf))
+
+    rad_s = max(2.4, w * 0.045)
+    rad_l = max(6.0, w * 0.11)
+    blur_rgb_s = clean_rgb_im.filter(ImageFilter.GaussianBlur(radius=rad_s)).tobytes()
+    blur_wt_s = clean_wt_im.filter(ImageFilter.GaussianBlur(radius=rad_s)).tobytes()
+    blur_rgb_l = clean_rgb_im.filter(ImageFilter.GaussianBlur(radius=rad_l)).tobytes()
+    blur_wt_l = clean_wt_im.filter(ImageFilter.GaussianBlur(radius=rad_l)).tobytes()
+
+    # 边缘 0.8px 柔和羽化蒙版
+    feather_im = Image.frombytes("L", (w, h), bytes(255 if v else 0 for v in erase_mask)).filter(
+        ImageFilter.GaussianBlur(radius=0.8)
+    )
+    feather_b = feather_im.tobytes()
+
+    out = bytearray(rgba)
+    for y in range(iy0, iy1 + 1):
+        r_idx = y * w
+        for x in range(ix0, ix1 + 1):
+            p_i = r_idx + x
+            blend = 255 if erase_mask[p_i] else feather_b[p_i]
+            if blend < 10:
+                continue
+            off = p_i * 4
+            if src[off + 3] <= 160:
+                continue
+            ws = blur_wt_s[p_i]
+            wl = blur_wt_l[p_i]
+            o3 = p_i * 3
+            if ws >= 24:
+                fr = min(255, (blur_rgb_s[o3] * 255 + ws // 2) // ws)
+                fg = min(255, (blur_rgb_s[o3 + 1] * 255 + ws // 2) // ws)
+                fb = min(255, (blur_rgb_s[o3 + 2] * 255 + ws // 2) // ws)
+            elif wl >= 12:
+                fr = min(255, (blur_rgb_l[o3] * 255 + wl // 2) // wl)
+                fg = min(255, (blur_rgb_l[o3 + 1] * 255 + wl // 2) // wl)
+                fb = min(255, (blur_rgb_l[o3 + 2] * 255 + wl // 2) // wl)
+            else:
+                fr, fg, fb = med_rgb
+
+            # 注入极细微纸纹肌理，杜绝平滑塑料感
+            grain = (((x * 37 + y * 17 + tier * 13) ^ (x * 11 + y * 29)) & 7) - 3
+            fr = max(0, min(255, fr + grain))
+            fg = max(0, min(255, fg + grain))
+            fb = max(0, min(255, fb + grain))
+
+            if blend >= 250:
+                out[off] = fr
+                out[off + 1] = fg
+                out[off + 2] = fb
+            else:
+                inv = 255 - blend
+                out[off] = (src[off] * inv + fr * blend + 127) // 255
+                out[off + 1] = (src[off + 1] * inv + fg * blend + 127) // 255
+                out[off + 2] = (src[off + 2] * inv + fb * blend + 127) // 255
+
+    return Image.frombytes("RGBA", (w, h), bytes(out)), (bx0, by0, bx1, by1), med_rgb
+
+
+def render_gem_bookmark_rgba(
+    tier: int,
+    width: int,
+    height: int,
+    orig_rgba: bytes | None = None,
+) -> bytes:
+    """将宝石雕刻界面的羊皮纸罗马书签渲染为高辨识度阿拉伯数字 `1`–`20`（返回直通 RGBA8 字节）。
+
+    - 传入真实 `orig_rgba`（如 76×52 或 100×68 解码后的 Mip 0）时：
+      100% 保留原版羊皮纸轮廓、折痕、投影与 Alpha 通道，无痕修复抹除原罗马数字并压印深棕黑墨阿拉伯数字；
+    - `orig_rgba is None` 时：
+      程序化生成古旧羊皮纸金棕描边书签底图并印制同等风格的阿拉伯数字（用于 UI 预览或兜底）。
+    """
+    w, h = max(16, int(width)), max(16, int(height))
+    tier_int = max(1, min(99, int(tier)))
+    expected_len = w * h * 4
+
+    if orig_rgba is not None and len(orig_rgba) == expected_len:
+        base_in = Image.frombytes("RGBA", (w, h), orig_rgba)
+        orig_alpha = base_in.getchannel("A")
+        parchment, (bx0, by0, bx1, by1), med_rgb = _erase_roman_numeral_on_parchment(base_in, tier_int)
+        rw = max(12, bx1 - bx0 + 1)
+        rh = max(12, by1 - by0 + 1)
+        # 用不透明质心与包围盒中心加权，自动避让单侧燕尾缺口并保证 1~20 纵向队列齐整
+        a_bytes = orig_alpha.tobytes()
+        sx_acc = 0
+        sy_acc = 0
+        cnt = 0
+        for yy in range(by0, by1 + 1):
+            r_off = yy * w
+            for xx in range(bx0, bx1 + 1):
+                if a_bytes[r_off + xx] >= 180:
+                    sx_acc += xx
+                    sy_acc += yy
+                    cnt += 1
+        if cnt > 0:
+            cx = (sx_acc / cnt) * 0.55 + ((bx0 + bx1) / 2.0) * 0.45
+            cy = (sy_acc / cnt) * 0.55 + ((by0 + by1) / 2.0) * 0.45
+        else:
+            cx = (bx0 + bx1) / 2.0
+            cy = (by0 + by1) / 2.0
+        keep_alpha = orig_alpha
+    else:
+        parchment = _render_procedural_parchment_ribbon(w, h, tier_int)
+        keep_alpha = parchment.getchannel("A")
+        mx = max(2, int(round(w * 0.05)))
+        my = max(3, int(round(h * 0.08)))
+        notch_depth = max(4, int(round(w * 0.10)))
+        rw = max(12, w - mx * 2 - notch_depth // 2)
+        rh = max(12, h - my * 2)
+        cx = (mx + (w - mx - notch_depth * 0.45)) / 2.0
+        cy = h / 2.0
+        med_rgb = (206, 178, 134)
+
+    txt = str(tier_int)
+    target_h = max(10, int(round(rh * 0.55)))
+    max_tw = max(10, int(round(rw * 0.58)))
+
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+
+    # 选择与目标字高（52%~58% 书签高度）最贴合且不超宽的 Bahnschrift Bold 字体
+    best_font = _get_cached_font("bookmark", max(12, int(round(target_h * 1.35))), 92)
+    best_bb = d.textbbox((0, 0), txt, font=best_font)
+    hi_sz = max(14, int(round(rh * 0.92)))
+    lo_sz = max(10, int(round(rh * 0.36)))
+    found = False
+    for sz in range(hi_sz, lo_sz - 1, -1):
+        for w_axis in (94, 88, 82):
+            f = _get_cached_font("bookmark", sz, w_axis)
+            bb = d.textbbox((0, 0), txt, font=f)
+            tw, th = bb[2] - bb[0], bb[3] - bb[1]
+            if th <= max(10, int(round(rh * 0.58))) and tw <= max_tw:
+                best_font = f
+                best_bb = bb
+                found = True
+                break
+        if found:
+            break
+
+    tw = best_bb[2] - best_bb[0]
+    th = best_bb[3] - best_bb[1]
+    tx = int(round(cx - tw / 2.0 - best_bb[0]))
+    ty = int(round(cy - th / 2.0 - best_bb[1]))
+
+    # 暖羊皮纸浮雕压痕高光 (+1, +1) + 深炭褐原生墨色 (28, 22, 16, 255)
+    emboss_r = min(255, med_rgb[0] + 42)
+    emboss_g = min(255, med_rgb[1] + 40)
+    emboss_b = min(255, med_rgb[2] + 34)
+    d.text((tx + 1, ty + 1), txt, font=best_font, fill=(emboss_r, emboss_g, emboss_b, 165))
+    d.text((tx, ty), txt, font=best_font, fill=(28, 22, 16, 255))
+
+    composed = Image.alpha_composite(parchment, ov)
+    composed.putalpha(keep_alpha)
+    return composed.tobytes("raw", "RGBA")
+
+
+def all_gem_bookmark_paths() -> list[str]:
+    """返回全部 40 个宝石雕刻书签 `.dds` 及伴生 `.dds.header` 路径（共 80 个文件）。"""
+    out: list[str] = []
+    for p in GEM_BOOKMARK_DDS_PATHS:
+        out.append(p)
+        out.append(p + ".header")
+    return out
 
 
 def patch_icon_dds_and_header(
@@ -559,3 +1165,204 @@ def all_icon_target_paths(*, include_maps_tablets: bool = True, include_uncut_ge
         out.append(p)
         out.append(p + ".header")
     return out
+
+
+def _draw_simulated_poe2_br(
+    slot_img: Image.Image,
+    br_text: str,
+    *,
+    kind: str = "tablet",
+) -> tuple[int, int, int, int]:
+    """按 PoE2 实机 Fontin 字宽与锚点模拟右下角白字（次数/罗马阶位/宝石级数），返回归一化 [0..108] 包围盒。"""
+    sz = slot_img.width
+    f = _get_cached_font("poe_sim", 38, None)
+    for test_sz in range(30, 50):
+        tf = _get_cached_font("poe_sim", test_sz, None)
+        tbb = tf.getbbox("I")
+        if tbb[3] - tbb[1] >= 27:
+            f = tf
+            break
+
+    tmp = Image.new("RGBA", (150, 64), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tmp)
+    bb = td.textbbox((10, 10), br_text, font=f)
+    raw_w = max(1, bb[2] - bb[0])
+    raw_h = max(1, bb[3] - bb[1])
+    td.text((10, 10), br_text, font=f, fill=(246, 246, 252, 248), stroke_width=2, stroke_fill=(0, 0, 0, 236))
+
+    pad = 2
+    cropped = tmp.crop((max(0, bb[0] - pad), max(0, bb[1] - pad), min(150, bb[2] + pad), min(64, bb[3] + pad)))
+    target_norm_w = _FONTIN_NORM_W.get(br_text, float(raw_w))
+    out_w = max(2, int(round((target_norm_w + 2 * pad) * sz / 108.0)))
+    out_h = max(4, int(round((raw_h + 2 * pad) * sz / 108.0)))
+    glyph_im = cropped.resize((out_w, out_h), Image.Resampling.LANCZOS)
+
+    if kind == "waystone":
+        right_norm, bot_norm = 97.5, 94.5
+    else:
+        right_norm, bot_norm = 100.0, 100.0
+
+    gx = int(round((right_norm - target_norm_w - pad) * sz / 108.0))
+    gy = int(round((bot_norm - raw_h - pad) * sz / 108.0))
+    slot_img.alpha_composite(glyph_im, (gx, gy))
+    return (
+        int(round(right_norm - target_norm_w)),
+        int(round(bot_norm - raw_h)),
+        int(round(right_norm)),
+        int(round(bot_norm)),
+    )
+
+
+def generate_ui_preview_sheet(out_path: Path) -> Path:
+    """生成嵌入桌面端暗黑玄曜 `#0D0B12` 界面的 v2.6.0 实机效果预览图 `icon_preview_sheet.png`。"""
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    W = 860
+    PAD = 20
+    TILE = 92
+    GAP = 12  # 8 * 92 + 7 * 12 = 820 = W - 2 * PAD
+    H = 564
+
+    bg_col = (13, 11, 18, 255)  # #0D0B12 匹配桌面端 .card 暗黑底色
+    sheet = Image.new("RGBA", (W, H), bg_col)
+    d = ImageDraw.Draw(sheet)
+
+    f_hdr = _get_cached_font("cjk", 16, None)
+    f_sub = _get_cached_font("cjk", 12, None)
+    f_pill = _get_cached_font("cjk", 13, None)
+    f_badge = _get_cached_font("latin_bold", 11, None)
+
+    def draw_slot(x: int, y: int, icon_108: Image.Image, br_text: str = "", *, kind: str = "tablet") -> None:
+        # 暗曜石格子底框
+        d.rounded_rectangle(
+            (x, y, x + TILE, y + TILE),
+            radius=7,
+            fill=(8, 7, 16, 255),
+            outline=(56, 50, 72, 255),
+            width=1,
+        )
+        inner_sz = TILE - 4
+        slot = Image.new("RGBA", (inner_sz, inner_sz), (6, 5, 18, 255))
+        slot.alpha_composite(icon_108.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS), (0, 0))
+        if br_text:
+            _draw_simulated_poe2_br(slot, br_text, kind=kind)
+        sheet.alpha_composite(slot, (x + 2, y + 2))
+
+    y = 18
+
+    # === ROW 1: 8 Precursor Tablets ===
+    d.text(
+        (PAD, y),
+        "一、8 大先驱碑牌 · 顶类型 25px + 左下底价 27px · 避让右下角次数",
+        font=f_hdr,
+        fill=(248, 214, 124, 255),
+    )
+    y += 28
+    tab_prices = ["8E", "10E", "6E", "6E", "6E", "10E", "8E", "1.2D"]
+    tab_uses = ["13", "17", "17", "12", "15", "20", "14", "20"]
+    for idx, (_vp, spec) in enumerate(TABLET_DDS_SPECS.items()):
+        im = _compose_tablet_image(
+            spec, None, (108, 108), icon_style="banana_art", price_label=tab_prices[idx], show_price=True
+        )
+        draw_slot(PAD + idx * (TILE + GAP), y, im, tab_uses[idx], kind="tablet")
+    y += TILE + 20
+
+    # === ROW 2: 16 Waystones (2 clean rows of 8) ===
+    d.text(
+        (PAD, y),
+        "二、16 阶引路石 · 中上发光大字 + 左下底价 · 避让右下角罗马阶位",
+        font=f_hdr,
+        fill=(132, 228, 255, 255),
+    )
+    y += 28
+    for t in range(1, 17):
+        pr = "22E" if t == 16 else ("4E" if t == 15 else ("2E" if t == 14 else ("1E" if t >= 11 else "<1E")))
+        im = _compose_waystone_image(
+            t, None, (108, 108), icon_style="banana_art", price_label=pr, show_price=True
+        )
+        r = (t - 1) // 8
+        c = (t - 1) % 8
+        draw_slot(PAD + c * (TILE + GAP), y + r * (TILE + GAP), im, _ROMAN_NUMERALS[t], kind="waystone")
+    y += TILE * 2 + GAP + 22
+
+    # === ROW 3: Side-by-side (Left: 3 Uncut Gems | Right: Native Arabic Replacement) ===
+    left_w = 3 * TILE + 2 * GAP  # 300px
+    right_x = PAD + left_w + 22  # 342px
+    right_w = (W - PAD) - right_x  # 498px
+
+    d.text((PAD, y), "三、3 类未切割宝石", font=f_hdr, fill=(255, 168, 184, 255))
+    r_title = "四、阿拉伯数字原生替换"
+    d.text((right_x, y), r_title, font=f_hdr, fill=(255, 214, 118, 255))
+    rt_bb = d.textbbox((right_x, y), r_title, font=f_hdr)
+    bx0, by0, bx1, by1 = rt_bb[2] + 8, y + 2, rt_bb[2] + 46, y + 20
+    d.rounded_rectangle((bx0, by0, bx1, by1), radius=5, fill=(22, 58, 36, 255), outline=(92, 238, 146, 255), width=1)
+    n_bb = d.textbbox((0, 0), "NEW", font=f_badge)
+    d.text(
+        (bx0 + ((bx1 - bx0) - (n_bb[2] - n_bb[0])) // 2 - n_bb[0], by0 + ((by1 - by0) - (n_bb[3] - n_bb[1])) // 2 - n_bb[1]),
+        "NEW",
+        font=f_badge,
+        fill=(146, 255, 182, 255),
+    )
+
+    y += 28
+    gem_lvls = ["20", "5", "20"]
+    gem_subs = ["技能 · Lv.20", "辅助 · Lv.5", "精魂 · Lv.20"]
+    for idx, (_vp, spec) in enumerate(UNCUT_GEM_DDS_SPECS.items()):
+        im = _compose_uncut_gem_image(spec, None, (108, 108), icon_style="banana_art")
+        sx = PAD + idx * (TILE + GAP)
+        draw_slot(sx, y, im, gem_lvls[idx], kind="gem")
+        s_bb = d.textbbox((0, 0), gem_subs[idx], font=f_sub)
+        sw = s_bb[2] - s_bb[0]
+        d.text((sx + (TILE - sw) // 2 - s_bb[0], y + TILE + 6), gem_subs[idx], font=f_sub, fill=(186, 182, 206, 255))
+
+    # Right showcase panel: 5 Gem Cutting Bookmarks (14, 15, 18, 19, 20) + Waystone stash Arabic pill
+    panel_h = TILE + 22  # 114px, bottom-aligned with gem captions!
+    d.rounded_rectangle(
+        (right_x, y, right_x + right_w, y + panel_h),
+        radius=10,
+        fill=(20, 17, 30, 255),
+        outline=(68, 58, 92, 255),
+        width=1,
+    )
+
+    bm_tiers = [14, 15, 18, 19, 20]
+    bm_w, bm_h = 80, 54
+    bm_gap = 14
+    bm_total_w = len(bm_tiers) * bm_w + (len(bm_tiers) - 1) * bm_gap
+    bm_start_x = right_x + (right_w - bm_total_w) // 2
+    bm_y = y + 12
+    for idx, bt in enumerate(bm_tiers):
+        raw_bm = render_gem_bookmark_rgba(bt, 100, 68, orig_rgba=None)
+        bm_im = Image.frombytes("RGBA", (100, 68), raw_bm).resize((bm_w, bm_h), Image.Resampling.LANCZOS)
+        sheet.alpha_composite(bm_im, (bm_start_x + idx * (bm_w + bm_gap), bm_y))
+
+    # Bottom clean dual-pill legend inside the right panel
+    pill_y0 = bm_y + bm_h + 11
+    pill_y1 = pill_y0 + 26
+    pills = [
+        ("宝石雕刻书签  I–XX → 1–20", (42, 30, 16, 255), (218, 172, 86, 240), (255, 228, 156, 255)),
+        ("引路石仓页  I–XVI → 1–16", (16, 36, 48, 255), (86, 212, 248, 240), (168, 240, 255, 255)),
+    ]
+    pill_gap = 12
+    pill_widths: list[int] = []
+    pill_bbs: list[tuple[int, int, int, int]] = []
+    for p_label, _, _, _ in pills:
+        pbb = d.textbbox((0, 0), p_label, font=f_pill)
+        pill_bbs.append(pbb)
+        pill_widths.append((pbb[2] - pbb[0]) + 24)
+    total_pw = sum(pill_widths) + pill_gap
+    cur_px = right_x + (right_w - total_pw) // 2
+    for (p_label, p_fill, p_out, p_txt_c), pw, pbb in zip(pills, pill_widths, pill_bbs):
+        d.rounded_rectangle((cur_px, pill_y0, cur_px + pw, pill_y1), radius=7, fill=p_fill, outline=p_out, width=1)
+        tw, th = pbb[2] - pbb[0], pbb[3] - pbb[1]
+        d.text(
+            (cur_px + (pw - tw) // 2 - pbb[0], pill_y0 + ((pill_y1 - pill_y0) - th) // 2 - pbb[1] - 1),
+            p_label,
+            font=f_pill,
+            fill=p_txt_c,
+        )
+        cur_px += pw + pill_gap
+
+    sheet.save(out_path, optimize=True)
+    return out_path

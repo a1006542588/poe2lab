@@ -41,6 +41,32 @@ from icon_patcher import (
     all_icon_target_paths,
     patch_icon_dds_and_header,
 )
+try:
+    from icon_patcher import (
+        GEM_BOOKMARK_DDS_PATHS,
+        all_gem_bookmark_paths,
+        render_gem_bookmark_rgba,
+    )
+except Exception:  # pragma: no cover - defensive fallback during parallel edits
+    GEM_BOOKMARK_DDS_PATHS: dict[str, int] = {
+        **{
+            f"art/textures/interface/2d/2dart/uiimages/ingame/gemcuttingnew/bookmarktier{t}.dds": t
+            for t in range(1, 21)
+        },
+        **{
+            f"art/textures/interface/2d/2dart/uiimages/ingame/gemcuttingnew/4k/bookmarktier{t}.dds": t
+            for t in range(1, 21)
+        },
+    }
+
+    def all_gem_bookmark_paths() -> list[str]:
+        out: list[str] = []
+        for p in GEM_BOOKMARK_DDS_PATHS:
+            out.append(p)
+            out.append(p + ".header")
+        return out
+
+    render_gem_bookmark_rgba = None  # type: ignore[assignment]
 from log_watcher import is_likely_poe1_path
 from patch_custom_catalog import (
     COLOR_ID_TO_TAG,
@@ -818,12 +844,45 @@ _MINIMAP_BOOST_PREFIXES: tuple[tuple[str, tuple[int, int, int]], ...] = (
     ("LootFilterLarge", (3, 4, 650)),
 )
 
+WAYSTONE_SUBGROUPS_PATH = "data/balance/waystonestashtabsubgroups.datc64"
+SYNC_META_FILENAME = "poe2lab_sync_meta.json"
+
+_ROMAN_TIER_SET = {
+    "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
+    "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
+}
+
+DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
+    "include_icon_overhaul": True,
+    "include_uncut_gems": True,
+    "include_arabic_numerals": True,
+    "icon_show_price": True,
+    "icon_style": "banana_art",
+    "include_currency": True,
+    "include_uniques": True,
+    "include_waystones": True,
+    "include_map_hazards": True,
+    "include_tablets": True,
+    "include_affix_tiers": True,
+    "include_expedition_trials": True,
+    "include_minimap_boost": True,
+    "include_item_purposes": True,
+    "include_craft_bases": True,
+    "csd_mode": "color_and_tag",
+    "min_exalted": 2.0,
+    "style": "prefix",
+    "target_lang": "auto",
+    "auto_sync_enabled": True,
+    "auto_sync_interval_hours": 6,  # 0=每次退出游戏, 6/12/24=定时间隔(小时), -1=仅手动
+}
+
 # 3 套一键客户端功能补丁预设方案
 PATCH_PRESETS: dict[str, dict[str, Any]] = {
     "recommended": {
         "name": "终极推荐全开",
         "include_icon_overhaul": True,
         "include_uncut_gems": True,
+        "include_arabic_numerals": True,
         "icon_show_price": True,
         "icon_style": "banana_art",
         "include_currency": True,
@@ -844,6 +903,7 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "name": "纯色极净兼容版",
         "include_icon_overhaul": True,
         "include_uncut_gems": True,
+        "include_arabic_numerals": False,
         "icon_show_price": True,
         "icon_style": "banana_art",
         "include_currency": True,
@@ -864,6 +924,7 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "name": "极简物价 + 图标版",
         "include_icon_overhaul": True,
         "include_uncut_gems": True,
+        "include_arabic_numerals": True,
         "icon_show_price": True,
         "icon_style": "banana_art",
         "include_currency": True,
@@ -893,6 +954,105 @@ def get_bundle_tool_exe() -> Path:
     if cand.is_file():
         return cand
     return Path(__file__).resolve().parent / "bundle_tool_rs" / "target" / "release" / "poe2lab_bundle_tool.exe"
+
+
+def _load_sync_meta(bak_dir: Path) -> dict[str, Any]:
+    p = bak_dir / SYNC_META_FILENAME
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_sync_meta(bak_dir: Path, meta: dict[str, Any]) -> None:
+    try:
+        bak_dir.mkdir(parents=True, exist_ok=True)
+        p = bak_dir / SYNC_META_FILENAME
+        tmp = bak_dir / (SYNC_META_FILENAME + ".tmp")
+        tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(p)
+    except Exception:
+        pass
+
+
+def _clear_sync_meta(bak_dir: Path) -> None:
+    try:
+        p = bak_dir / SYNC_META_FILENAME
+        if p.is_file():
+            p.unlink()
+    except Exception:
+        pass
+
+
+PRICE_BASE_CACHE_DIRNAME = "price_base_cache"
+
+
+def _load_price_base_cache(bak_dir: Path, expected_orig_sha: str) -> dict[str, Path]:
+    """读取与当前 orig_index_sha256 严格绑定的原版物价底文件缓存（仅含 BaseItemTypes/Words/24张底价图标，~3MB）。"""
+    if not expected_orig_sha:
+        return {}
+    cdir = bak_dir / PRICE_BASE_CACHE_DIRNAME
+    meta_p = cdir / "cache_meta.json"
+    if not meta_p.is_file():
+        return {}
+    try:
+        meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        if str(meta.get("orig_index_sha256") or "") != expected_orig_sha:
+            return {}
+        out: dict[str, Path] = {}
+        for vp in (meta.get("files") or []):
+            vlow = str(vp).lower()
+            lp = cdir / Path(*vlow.split("/"))
+            if not lp.is_file():
+                return {}
+            out[vlow] = lp
+        return out
+    except Exception:
+        return {}
+
+
+def _save_price_base_cache(bak_dir: Path, orig_sha: str, extracted_map: dict[str, Path], vpaths: list[str]) -> None:
+    """持久化原版未改动物价底文件快照，供后续 price_only 极速刷价在 2 秒内完成（零重复解包 142MB 索引）。"""
+    if not orig_sha or not vpaths:
+        return
+    cdir = bak_dir / PRICE_BASE_CACHE_DIRNAME
+    try:
+        # Merge with existing cache if same orig_sha, otherwise start fresh
+        existing = _load_price_base_cache(bak_dir, orig_sha)
+        if not existing and cdir.exists():
+            shutil.rmtree(cdir, ignore_errors=True)
+        cdir.mkdir(parents=True, exist_ok=True)
+        saved_files = set(existing.keys())
+        for vp in vpaths:
+            vlow = vp.lower()
+            src = extracted_map.get(vlow)
+            if not src or not src.is_file():
+                continue
+            dst = cdir / Path(*vlow.split("/"))
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.resolve() != dst.resolve():
+                shutil.copy2(src, dst)
+            saved_files.add(vlow)
+        meta_tmp = cdir / "cache_meta.json.tmp"
+        meta_tmp.write_text(
+            json.dumps({"orig_index_sha256": orig_sha, "files": sorted(saved_files)}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        meta_tmp.replace(cdir / "cache_meta.json")
+    except Exception:
+        pass
+
+
+def _clear_price_base_cache(bak_dir: Path) -> None:
+    try:
+        cdir = bak_dir / PRICE_BASE_CACHE_DIRNAME
+        if cdir.exists():
+            shutil.rmtree(cdir, ignore_errors=True)
+    except Exception:
+        pass
 
 
 def _game_backup_dir(game_dir: Path) -> Path:
@@ -1454,6 +1614,69 @@ def patch_minimap_icons_datc64(raw_bytes: bytes) -> tuple[bytes, int]:
     return (tbl.to_bytes() if patched > 0 else raw_bytes), patched
 
 
+def patch_waystone_stash_tab_subgroups_datc64(raw_bytes: bytes) -> tuple[bytes, int]:
+    """将引路石专属仓库页标签 `WaystoneStashTabSubgroups.datc64` 的罗马阶位 `I`–`XVI` 替换为阿拉伯数字 `1`–`16`。
+
+    经 PoE2 1.0.0.4.3 实机逐字节核验（rs=32，16 行）：
+    - +0: Tier (i32, 1..16)
+    - +4: Text (u64 string offset, 'I'..'XVI')
+    - +12: Colour (i32, 0/1/2)
+    - +16: ItemClass (foreignrow, 16B)
+    严格保留行数、行宽、Colour、ItemClass 及 `0xBB*8` 分隔符。
+    """
+    tbl = Datc64Table(raw_bytes)
+    if tbl.row_len < 16 or tbl.row_count == 0:
+        return raw_bytes, 0
+
+    # 校验结构签名：至少 10 行具有合法 Tier (1..20) 且 Text 为罗马/阿拉伯阶位字样
+    valid_rows = 0
+    for r in range(tbl.row_count):
+        tier = tbl.get_i32(r, 0)
+        txt = (tbl.read_string(r, 4) or "").strip()
+        if 1 <= tier <= 20 and (txt.upper() in _ROMAN_TIER_SET or txt == str(tier)):
+            valid_rows += 1
+    if valid_rows < min(10, tbl.row_count):
+        return raw_bytes, 0
+
+    patched = 0
+    for r in range(tbl.row_count):
+        tier = tbl.get_i32(r, 0)
+        if not (1 <= tier <= 20):
+            continue
+        orig = (tbl.read_string(r, 4) or "").strip()
+        target = str(tier)
+        if orig != target and (orig.upper() in _ROMAN_TIER_SET or orig.isdigit()):
+            tbl.write_string(r, 4, target)
+            patched += 1
+    return (tbl.to_bytes() if patched > 0 else raw_bytes), patched
+
+
+def _fallback_render_gem_bookmark_rgba(tier: int, width: int, height: int, orig_rgba: bytes | None = None) -> bytes:
+    """当外部渲染器暂不可用时的安全兜底实现（确保任何场景下都能输出合法直通 RGBA8）。"""
+    from PIL import Image, ImageDraw, ImageFont
+
+    if orig_rgba is not None and len(orig_rgba) == width * height * 4:
+        im = Image.frombytes("RGBA", (width, height), orig_rgba).copy()
+    else:
+        im = Image.new("RGBA", (width, height), (196, 168, 122, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((int(width * 0.22), int(height * 0.20), int(width * 0.78), int(height * 0.80)), fill=(196, 168, 122, 255))
+    font = ImageFont.load_default()
+    for fp in (r"C:\Windows\Fonts\bahnschrift.ttf", r"C:\Windows\Fonts\arialbd.ttf"):
+        if Path(fp).is_file():
+            try:
+                font = ImageFont.truetype(fp, max(12, int(height * 0.54)))
+                break
+            except Exception:
+                pass
+    txt = str(tier)
+    bb = d.textbbox((0, 0), txt, font=font)
+    tx = (width - (bb[2] - bb[0])) // 2 - bb[0]
+    ty = (height - (bb[3] - bb[1])) // 2 - bb[1]
+    d.text((tx, ty), txt, font=font, fill=(28, 22, 16, 255))
+    return im.tobytes("raw", "RGBA")
+
+
 # =========================================================================
 # True-Color `.csd` Parser with Native Numeric Range Splitting (Double-Brace Safe!)
 # =========================================================================
@@ -1910,9 +2133,16 @@ class PricePatchEngine:
                 "poe2_running": poe2_running,
                 "error": err,
                 "last_meta": last_meta,
+                "sync_meta": {},
+                "last_price_sync_at": "",
+                "last_price_sync_ts": 0.0,
+                "last_sync_mode": "",
+                "last_d2e": 0.0,
+                "last_d2c": 0.0,
             }
         bak_dir = _game_backup_dir(gp)
-        res = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
+        sync_meta = _load_sync_meta(bak_dir)
+        res = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir), "--fast"], timeout=45)
         if not res.get("ok"):
             return {
                 "ok": False,
@@ -1922,6 +2152,12 @@ class PricePatchEngine:
                 "poe2_running": poe2_running,
                 "error": res.get("error") or "检查游戏索引失败",
                 "last_meta": last_meta,
+                "sync_meta": sync_meta,
+                "last_price_sync_at": sync_meta.get("last_price_sync_at", ""),
+                "last_price_sync_ts": float(sync_meta.get("last_price_sync_ts") or 0.0),
+                "last_sync_mode": sync_meta.get("last_sync_mode", ""),
+                "last_d2e": float(sync_meta.get("last_d2e") or 0.0),
+                "last_d2c": float(sync_meta.get("last_d2c") or 0.0),
             }
         state = "patched" if res.get("is_patched") else "original"
         if res.get("game_updated_since_patch"):
@@ -1931,6 +2167,12 @@ class PricePatchEngine:
         res["game_dir"] = str(gp)
         res["poe2_running"] = poe2_running
         res["last_meta"] = last_meta
+        res["sync_meta"] = sync_meta
+        res["last_price_sync_at"] = sync_meta.get("last_price_sync_at", "")
+        res["last_price_sync_ts"] = float(sync_meta.get("last_price_sync_ts") or 0.0)
+        res["last_sync_mode"] = sync_meta.get("last_sync_mode", "")
+        res["last_d2e"] = float(sync_meta.get("last_d2e") or 0.0)
+        res["last_d2c"] = float(sync_meta.get("last_d2c") or 0.0)
         return res
 
     def apply_patch(
@@ -1945,8 +2187,12 @@ class PricePatchEngine:
         poe2_running: bool = False,
         running_procs: list[str] | None = None,
         on_progress: Callable[[int, str, str, str], None] | None = None,
+        price_only: bool = False,
+        sync_trigger: str = "manual",
     ) -> dict[str, Any]:
-        """一键解包当前客户端原表与原图 → 写入 11 大全功能补丁 → 执行强制 SHA-256 读回校验落盘！"""
+        """一键解包当前客户端原表与原图 → 写入 12 大全功能补丁（含原生阿拉伯数字 & BC7 书签）或极速增量物价同步 → SHA-256 读回校验落盘！"""
+        t_start = time.perf_counter()
+
         def _emit(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
             if on_progress:
                 try:
@@ -1954,10 +2200,11 @@ class PricePatchEngine:
                 except Exception:
                     pass
 
-        _emit(4, "步骤 1/6 · 安全环境校验", "正在校验游戏未运行与目录合法性…")
+        mode_label = "极速物价同步" if price_only else "写入补丁"
+        _emit(4, f"步骤 1/6 · 安全环境校验（{mode_label}）", "正在校验游戏未运行与目录合法性…")
         if poe2_running:
             procs_txt = ", ".join(running_procs or ["PathOfExile"])
-            err_msg = f"检测到游戏正在运行 ({procs_txt})！为 100% 保护游戏文件，请先完全退出《流放之路 2》与启动器后再点击写入补丁。"
+            err_msg = f"检测到游戏正在运行 ({procs_txt})！为 100% 保护游戏文件，请先完全退出《流放之路 2》与启动器后再点击{mode_label}。"
             _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
             return {"ok": False, "state": "game_running", "error": err_msg}
         gp, err = self._validate_game_dir(game_dir)
@@ -1968,6 +2215,7 @@ class PricePatchEngine:
         opts = options or {}
         inc_icons = bool(opts.get("include_icon_overhaul", True))
         inc_uncut_gems = bool(opts.get("include_uncut_gems", True))
+        inc_arabic = bool(opts.get("include_arabic_numerals", True))
         icon_show_price = bool(opts.get("icon_show_price", True))
         icon_style = "vanilla_badge" if str(opts.get("icon_style") or "banana_art") == "vanilla_badge" else "banana_art"
         inc_cur = bool(opts.get("include_currency", True))
@@ -1985,7 +2233,7 @@ class PricePatchEngine:
         style = "suffix" if str(opts.get("style") or "prefix") == "suffix" else "prefix"
         target_lang = str(opts.get("target_lang") or "auto").strip().lower()
         custom_rules = sanitize_custom_rules(opts.get("custom_rules"))
-        custom_active = bool(
+        custom_active = (not price_only) and bool(
             custom_rules.get("enabled", True)
             and (
                 custom_rules.get("map_overrides")
@@ -2008,15 +2256,29 @@ class PricePatchEngine:
         has_custom_exp = bool(custom_active and custom_rules.get("expedition_overrides"))
 
         bak_dir = _game_backup_dir(gp)
-        _emit(10, "步骤 2/6 · 解析客户端资源索引", "正在读取 Bundles2/_.index.bin（约 3–8 秒）…")
-        insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
+        _emit(10, "步骤 2/6 · 解析客户端资源索引", "正在校验补丁状态与原版备份…" if price_only else "正在读取 Bundles2/_.index.bin…")
+        insp_cmd = ["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)]
+        if price_only:
+            insp_cmd.append("--fast")
+        insp = self._run_tool(insp_cmd, timeout=45)
         if not insp.get("ok"):
             err_msg = f"分析游戏索引失败：{insp.get('error')}"
             _emit(100, "索引读取失败", err_msg, "error")
             return {"ok": False, "error": err_msg}
 
-        avail_targets: list[str] = [str(x).lower() for x in (insp.get("available_targets") or [])]
-        avail_set = set(avail_targets)
+        if price_only:
+            if not insp.get("is_patched"):
+                err_msg = "尚未写入完整补丁，请先点击「写入补丁」"
+                _emit(100, "需先写入完整补丁", err_msg, "error")
+                return {"ok": False, "code": "not_patched", "state": "original", "error": err_msg}
+            if insp.get("game_updated_since_patch"):
+                err_msg = "检测到游戏客户端在安装补丁后已更新，请先点击「写入补丁」重新应用完整补丁。"
+                _emit(100, "客户端已更新", err_msg, "error")
+                return {"ok": False, "code": "game_updated", "state": "game_updated", "error": err_msg}
+
+        orig_idx_sha = str(insp.get("orig_index_sha256") or "") or (
+            str(insp.get("index_sha256") or "") if not insp.get("is_patched") else ""
+        )
         langs_found: list[str] = [str(x).lower() for x in (insp.get("languages_found") or [])]
 
         if target_lang == "auto":
@@ -2032,6 +2294,36 @@ class PricePatchEngine:
 
         if not chosen_langs:
             return {"ok": False, "error": "未在游戏索引中发现可用的语言数据表 (BaseItemTypes.datc64)。"}
+
+        # price_only 极速路径：优先直读原版物价底文件缓存（零重复解包 142MB 索引！）
+        cached_price_map: dict[str, Path] = {}
+        use_price_cache = False
+        if price_only and orig_idx_sha:
+            cand_cache = _load_price_base_cache(bak_dir, orig_idx_sha)
+            if cand_cache:
+                need_base_chk = inc_cur or inc_tab or inc_ws or inc_purp or inc_craft
+                req_keys: list[str] = []
+                for lg in chosen_langs:
+                    if need_base_chk:
+                        req_keys.append("data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64")
+                    if inc_uniq:
+                        req_keys.append("data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64")
+                if inc_icons:
+                    req_keys.extend(WAYSTONE_DDS_PATHS.values())
+                    req_keys.extend(TABLET_DDS_SPECS.keys())
+                if req_keys and all(k in cand_cache for k in req_keys):
+                    cached_price_map = cand_cache
+                    use_price_cache = True
+            if not use_price_cache:
+                # 缓存未命中（例如老版本首次升级）时透明回退完整索引检查 + 提取
+                insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
+                if not insp.get("ok"):
+                    err_msg = f"分析游戏索引失败：{insp.get('error')}"
+                    _emit(100, "索引读取失败", err_msg, "error")
+                    return {"ok": False, "error": err_msg}
+
+        avail_targets: list[str] = [str(x).lower() for x in (insp.get("available_targets") or [])]
+        avail_set = set(cached_price_map.keys()) if use_price_cache else set(avail_targets)
 
         extract_paths: list[str] = []
         base_paths: list[str] = []
@@ -2051,10 +2343,10 @@ class PricePatchEngine:
             if inc_uniq and wp in avail_set:
                 word_paths.append(wp)
                 extract_paths.append(wp)
-            if inc_tiers and (cp in avail_set or not avail_set):
+            if (not price_only) and inc_tiers and (cp in avail_set or not avail_set):
                 cstr_paths.append(cp)
                 extract_paths.append(cp)
-            if inc_mini and (mp in avail_set or not avail_set):
+            if (not price_only) and inc_mini and (mp in avail_set or not avail_set):
                 mini_paths.append(mp)
                 extract_paths.append(mp)
 
@@ -2064,11 +2356,11 @@ class PricePatchEngine:
         exp_csd = "data/statdescriptions/expedition_relic_stat_descriptions.csd"
         chest_csd = "data/statdescriptions/chest_stat_descriptions.csd"
 
-        use_tablet_csd = inc_tab and (tablet_csd in avail_set or bool(avail_set))
-        use_map_csd = (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set or bool(avail_set))
-        use_main_csd = (inc_haz or inc_tiers or inc_tab or has_custom_main) and (main_csd in avail_set or bool(avail_set))
-        use_exp_csd = (inc_exp or has_custom_exp) and (exp_csd in avail_set)
-        use_chest_csd = inc_exp and (chest_csd in avail_set)
+        use_tablet_csd = (not price_only) and inc_tab and (tablet_csd in avail_set or bool(avail_set))
+        use_map_csd = (not price_only) and (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set or bool(avail_set))
+        use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab or has_custom_main) and (main_csd in avail_set or bool(avail_set))
+        use_exp_csd = (not price_only) and (inc_exp or has_custom_exp) and (exp_csd in avail_set)
+        use_chest_csd = (not price_only) and inc_exp and (chest_csd in avail_set)
 
         for flag, vp in (
             (use_tablet_csd, tablet_csd),
@@ -2080,17 +2372,35 @@ class PricePatchEngine:
             if flag:
                 extract_paths.append(vp)
 
-        # 16 阶引路石 + 8 大碑牌 + 3 类未切割宝石 `.dds` 与伴生 `.dds.header`（仅提取当前客户端真实存在的路径）
+        # 16 阶引路石 + 8 大碑牌（+ 非 price_only 时 3 类未切割宝石）`.dds` 与伴生 `.dds.header`
         icon_dds_list: list[str] = []
         icon_hdr_set: set[str] = set()
-        if inc_icons or inc_uncut_gems:
-            for vp in all_icon_target_paths(include_maps_tablets=inc_icons, include_uncut_gems=inc_uncut_gems):
+        want_maps_tablets = inc_icons
+        want_uncut_gems = (not price_only) and inc_uncut_gems
+        if want_maps_tablets or want_uncut_gems:
+            for vp in all_icon_target_paths(include_maps_tablets=want_maps_tablets, include_uncut_gems=want_uncut_gems):
                 if vp in avail_set:
                     extract_paths.append(vp)
                     if vp.endswith(".dds"):
                         icon_dds_list.append(vp)
                     elif vp.endswith(".dds.header"):
                         icon_hdr_set.add(vp)
+
+        # 原生阿拉伯数字替换（仅全量写入时）：引路石仓库页标签表 + 40 枚宝石雕刻羊皮纸书签（含 4K 与 .dds.header）
+        use_waystone_subgroups = (not price_only) and inc_arabic and (WAYSTONE_SUBGROUPS_PATH in avail_set)
+        if use_waystone_subgroups:
+            extract_paths.append(WAYSTONE_SUBGROUPS_PATH)
+
+        bookmark_dds_list: list[str] = []
+        bookmark_hdr_set: set[str] = set()
+        if (not price_only) and inc_arabic:
+            for vp in all_gem_bookmark_paths():
+                if vp in avail_set:
+                    extract_paths.append(vp)
+                    if vp.endswith(".dds"):
+                        bookmark_dds_list.append(vp)
+                    elif vp.endswith(".dds.header"):
+                        bookmark_hdr_set.add(vp)
 
         extract_paths = sorted(set(extract_paths))
         if not extract_paths:
@@ -2111,15 +2421,16 @@ class PricePatchEngine:
         )
         tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=d2e, d2c=d2c) if use_tablet_csd else ({}, {})
         main_simple: dict[str, tuple[str, str, str, str]] = {}
-        if inc_haz:
-            main_simple.update(_WAYSTONE_DANGER_SAFE_RULES)
-        elif inc_tab:
-            # 即使关闭高危警告，也补上穿透到 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
-            for k_tab in ("map_unique_monster_num_additional_modifiers", "map_verisium_stack_size_+%"):
-                main_simple[k_tab] = _WAYSTONE_DANGER_SAFE_RULES[k_tab]
-        main_splits = dict(_GEAR_AFFIX_RANGE_SPLIT_RULES) if inc_tiers else {}
+        if not price_only:
+            if inc_haz:
+                main_simple.update(_WAYSTONE_DANGER_SAFE_RULES)
+            elif inc_tab:
+                # 即使关闭高危警告，也补上穿透到 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
+                for k_tab in ("map_unique_monster_num_additional_modifiers", "map_verisium_stack_size_+%"):
+                    main_simple[k_tab] = _WAYSTONE_DANGER_SAFE_RULES[k_tab]
+        main_splits = dict(_GEAR_AFFIX_RANGE_SPLIT_RULES) if ((not price_only) and inc_tiers) else {}
         main_dynamic_min: dict[str, tuple[float, str, str]] = {}
-        exp_simple: dict[str, tuple[str, str, str, str]] = dict(_EXPEDITION_RELIC_CSD_RULES) if inc_exp else {}
+        exp_simple: dict[str, tuple[str, str, str, str]] = dict(_EXPEDITION_RELIC_CSD_RULES) if ((not price_only) and inc_exp) else {}
         map_kw_rules: list[dict[str, str]] = []
         main_kw_rules: list[dict[str, str]] = []
         custom_applied_counts = {"map": 0, "gear": 0, "exp": 0, "kw": 0}
@@ -2189,46 +2500,76 @@ class PricePatchEngine:
             ext_dir = work_dir / "extracted"
             stg_dir = work_dir / "staged"
 
-            _emit(22, "步骤 3/6 · 解包游戏原表与原始图标", f"正在从原版索引提取 {len(extract_paths)} 个数据表与贴图文件…")
-            # 分批/安全提取：图标 `.dds.header` 在 Tiny.V*，若极少数测试固件缺少 Tiny.V* 则自动降级只提存在的包
-            ext_res = self._run_tool(
-                [
-                    "extract",
-                    "--game", str(gp),
-                    "--backup-dir", str(bak_dir),
-                    "--out", str(ext_dir),
-                    "--paths", ",".join(extract_paths),
-                ],
-                timeout=150,
-            )
-            if not ext_res.get("ok") and icon_hdr_set and "Tiny." in str(ext_res.get("error") or ""):
-                fallback_paths = [p for p in extract_paths if not p.endswith(".dds.header")]
+            extracted_map: dict[str, Path] = {}
+            if use_price_cache:
+                _emit(28, "步骤 3/6 · 命中原版底文件高速缓存", f"已极速载入 {len(extract_paths)} 个原版物价表与底价图标（跳过 142MB 索引解包）…")
+                for vp in extract_paths:
+                    lp = cached_price_map.get(vp)
+                    if lp and lp.is_file():
+                        extracted_map[vp] = lp
+            else:
+                _emit(
+                    22,
+                    "步骤 3/6 · 提取原版物价表与底价图标" if price_only else "步骤 3/6 · 解包游戏原表与原始图标",
+                    f"正在从原版备份索引提取 {len(extract_paths)} 个文件…",
+                )
                 ext_res = self._run_tool(
                     [
                         "extract",
                         "--game", str(gp),
                         "--backup-dir", str(bak_dir),
                         "--out", str(ext_dir),
-                        "--paths", ",".join(fallback_paths),
+                        "--paths", ",".join(extract_paths),
                     ],
                     timeout=150,
                 )
-            if not ext_res.get("ok"):
-                err_msg = f"解包游戏原表失败：{ext_res.get('error')}"
-                _emit(100, "解包失败", err_msg, "error")
-                return {"ok": False, "error": err_msg}
+                if not ext_res.get("ok"):
+                    err_txt = str(ext_res.get("error") or "")
+                    # 若极少数精简测试固件缺少 Tiny.V* 或 uiimages 分包，允许对可选附加资产降级，但核心数据表仍强校验！
+                    optional_paths = icon_hdr_set | set(bookmark_dds_list) | bookmark_hdr_set | ({WAYSTONE_SUBGROUPS_PATH} if use_waystone_subgroups else set())
+                    if optional_paths and any(tok in err_txt for tok in ("Tiny.", "uiimages")):
+                        fb_res = self._run_tool(
+                            [
+                                "extract",
+                                "--game", str(gp),
+                                "--backup-dir", str(bak_dir),
+                                "--out", str(ext_dir),
+                                "--paths", ",".join(extract_paths),
+                                "--skip-missing-bundles",
+                            ],
+                            timeout=150,
+                        )
+                        if fb_res.get("ok"):
+                            missing_bp = set(str(x).lower() for x in (fb_res.get("missing_bundle_paths") or []))
+                            core_missing = [p for p in missing_bp if p not in optional_paths]
+                            if not core_missing:
+                                ext_res = fb_res
+                if not ext_res.get("ok"):
+                    err_msg = f"解包游戏原表失败：{ext_res.get('error')}"
+                    _emit(100, "解包失败", err_msg, "error")
+                    return {"ok": False, "error": err_msg}
 
-            extracted_map: dict[str, Path] = {}
-            for item in (ext_res.get("extracted") or []):
-                vp = str(item.get("virtual_path") or "").lower()
-                lp = Path(str(item.get("local_path") or ""))
-                if vp and lp.is_file():
-                    extracted_map[vp] = lp
+                for item in (ext_res.get("extracted") or []):
+                    vp = str(item.get("virtual_path") or "").lower()
+                    lp = Path(str(item.get("local_path") or ""))
+                    if vp and lp.is_file():
+                        extracted_map[vp] = lp
+
+                # 将本次提取出的原版物价表 + 24 张底价图标缓存到备份目录，供后续极速 price_only 刷价秒开！
+                price_cache_vpaths: list[str] = list(base_paths) + list(word_paths)
+                for vp_ic in all_icon_target_paths(include_maps_tablets=True, include_uncut_gems=False):
+                    if vp_ic in extracted_map:
+                        price_cache_vpaths.append(vp_ic)
+                if orig_idx_sha and price_cache_vpaths:
+                    _save_price_base_cache(bak_dir, orig_idx_sha, extracted_map, price_cache_vpaths)
 
             stats = {
                 "icons_patched": 0,
                 "icon_headers_patched": 0,
                 "uncut_gems_patched": 0,
+                "arabic_bookmarks_patched": 0,
+                "arabic_bookmark_headers_patched": 0,
+                "waystone_subgroups_patched": 0,
                 "base_items_patched": 0,
                 "currency_patched": 0,
                 "tablets_patched": 0,
@@ -2258,11 +2599,15 @@ class PricePatchEngine:
                     if s and s not in samples and len(samples) < cap:
                         samples.append(s)
 
-            # 1) 重绘全部 16 阶引路石 + 8 大先驱碑牌（顶部显实时底价零遮挡）+ 3 类未切割宝石 `.dds` 与伴生 `.dds.header`
+            # 1) 重绘 16 阶引路石 + 8 大先驱碑牌（+ 非 price_only 时 3 类未切割宝石）`.dds` 与伴生 `.dds.header`
             icon_prices: dict[str, str] = catalog.get("icon_price_by_dds") or {}
-            if (inc_icons or inc_uncut_gems) and icon_dds_list:
+            if (want_maps_tablets or want_uncut_gems) and icon_dds_list:
                 total_ic = len(icon_dds_list)
-                _emit(36, "步骤 4/6 · 重绘引路石、碑牌与未切割宝石高清图标", f"准备重绘 {total_ic} 张 108×108 预乘 RGBA8 图标及伴生缩略图…")
+                _emit(
+                    36,
+                    "步骤 4/6 · 刷新引路石与碑牌实时底价图标" if price_only else "步骤 4/6 · 重绘引路石、碑牌与未切割宝石高清图标",
+                    f"准备处理 {total_ic} 张 108×108 预乘 RGBA8 图标及伴生缩略图…",
+                )
                 for ic_idx, vp_dds in enumerate(icon_dds_list, start=1):
                     lp_dds = extracted_map.get(vp_dds)
                     if not lp_dds:
@@ -2287,8 +2632,90 @@ class PricePatchEngine:
                             _stage(vp_dds + ".header", new_hdr)
                             stats["icon_headers_patched"] += 1
                     if ic_idx == 1 or ic_idx % 3 == 0 or ic_idx == total_ic:
-                        pct_ic = 36 + int((ic_idx / max(1, total_ic)) * 20)
-                        _emit(pct_ic, "步骤 4/6 · 重绘引路石、碑牌与未切割宝石高清图标", f"已完成 {ic_idx}/{total_ic} 张（{Path(vp_dds).name}）")
+                        pct_ic = 36 + int((ic_idx / max(1, total_ic)) * 18)
+                        _emit(
+                            pct_ic,
+                            "步骤 4/6 · 刷新引路石与碑牌实时底价图标" if price_only else "步骤 4/6 · 重绘引路石、碑牌与未切割宝石高清图标",
+                            f"已完成 {ic_idx}/{total_ic} 张（{Path(vp_dds).name}）",
+                        )
+
+            # 1b) 宝石雕刻界面羊皮纸罗马书签 → 阿拉伯数字 `1`–`20`（全 40 张 BC7_UNORM `.dds` + `.dds.header`）
+            extracted_bm_dds = [vp for vp in bookmark_dds_list if vp in extracted_map]
+            if (not price_only) and inc_arabic and extracted_bm_dds:
+                _emit(
+                    54,
+                    "步骤 4/6 · 重绘宝石雕刻阿拉伯数字书签 (BC7)",
+                    f"正在批量解码并重绘 {len(extracted_bm_dds)} 张羊皮纸书签（含 4K 与缩略图）…",
+                )
+                bm_dec_dir = work_dir / "bm_decoded"
+                bm_rnd_dir = work_dir / "bm_rendered"
+                bm_dec_dir.mkdir(parents=True, exist_ok=True)
+                bm_rnd_dir.mkdir(parents=True, exist_ok=True)
+
+                dec_manifest: list[dict[str, Any]] = []
+                for idx_bm, vp_bm in enumerate(extracted_bm_dds):
+                    dec_manifest.append({
+                        "in_dds": str(extracted_map[vp_bm]),
+                        "out_rgba": str(bm_dec_dir / f"bm_{idx_bm}.rgba"),
+                        "straight": True,
+                        "mip": 0,
+                    })
+                dec_mf_path = work_dir / "bm_decode_manifest.json"
+                dec_mf_path.write_text(json.dumps(dec_manifest), encoding="utf-8")
+                dec_res = self._run_tool(["decode-bc7-batch", "--manifest", str(dec_mf_path)], timeout=90)
+                if dec_res.get("ok"):
+                    bm_renderer = render_gem_bookmark_rgba or _fallback_render_gem_bookmark_rgba
+                    enc_manifest: list[dict[str, Any]] = []
+                    enc_targets: list[tuple[str, str | None]] = []
+                    dec_items = dec_res.get("items") or []
+                    for idx_bm, (vp_bm, d_item) in enumerate(zip(extracted_bm_dds, dec_items)):
+                        tier = GEM_BOOKMARK_DDS_PATHS.get(vp_bm)
+                        if not tier:
+                            continue
+                        w_bm = int(d_item.get("width") or 0)
+                        h_bm = int(d_item.get("height") or 0)
+                        dec_rgba_p = Path(str(d_item.get("out_rgba") or ""))
+                        if w_bm <= 0 or h_bm <= 0 or not dec_rgba_p.is_file():
+                            continue
+                        orig_rgba = dec_rgba_p.read_bytes()
+                        new_rgba = bm_renderer(tier, w_bm, h_bm, orig_rgba=orig_rgba)
+                        if len(new_rgba) != w_bm * h_bm * 4:
+                            continue
+                        rnd_rgba_p = bm_rnd_dir / f"bm_{idx_bm}.rgba"
+                        rnd_rgba_p.write_bytes(new_rgba)
+
+                        out_dds_p = stg_dir / Path(*vp_bm.split("/"))
+                        out_dds_p.parent.mkdir(parents=True, exist_ok=True)
+                        vp_hdr = vp_bm + ".header"
+                        lp_hdr = extracted_map.get(vp_hdr)
+                        out_hdr_p = (stg_dir / Path(*vp_hdr.split("/"))) if lp_hdr else None
+                        if out_hdr_p is not None:
+                            out_hdr_p.parent.mkdir(parents=True, exist_ok=True)
+
+                        enc_manifest.append({
+                            "orig_dds": str(extracted_map[vp_bm]),
+                            "orig_hdr": str(lp_hdr) if lp_hdr else None,
+                            "rgba_path": str(rnd_rgba_p),
+                            "width": w_bm,
+                            "height": h_bm,
+                            "out_dds": str(out_dds_p),
+                            "out_hdr": str(out_hdr_p) if out_hdr_p else None,
+                            "premultiply": True,
+                        })
+                        enc_targets.append((vp_bm, vp_hdr if lp_hdr else None))
+
+                    if enc_manifest:
+                        enc_mf_path = work_dir / "bm_encode_manifest.json"
+                        enc_mf_path.write_text(json.dumps(enc_manifest), encoding="utf-8")
+                        enc_res = self._run_tool(["encode-bc7-batch", "--manifest", str(enc_mf_path)], timeout=120)
+                        if enc_res.get("ok"):
+                            for vp_bm, vp_hdr in enc_targets:
+                                if (stg_dir / Path(*vp_bm.split("/"))).is_file():
+                                    staged_count += 1
+                                    stats["arabic_bookmarks_patched"] += 1
+                                if vp_hdr and (stg_dir / Path(*vp_hdr.split("/"))).is_file():
+                                    staged_count += 1
+                                    stats["arabic_bookmark_headers_patched"] += 1
 
             # 2) 按中文优先顺序处理 `.datc64` 与 `.csd`
             ordered_paths = sorted(
@@ -2299,7 +2726,11 @@ class PricePatchEngine:
                 ),
             )
             total_tbls = max(1, len(ordered_paths))
-            _emit(58, "步骤 5/6 · 写入真彩色词缀、实时物价与小地图增强", f"正在处理 {len(ordered_paths)} 个数据表与词缀描述文件…")
+            _emit(
+                58,
+                "步骤 5/6 · 写入最新实时物价数据表" if price_only else "步骤 5/6 · 写入真彩色词缀、实时物价与小地图增强",
+                f"正在处理 {len(ordered_paths)} 个数据表与词缀描述文件…",
+            )
 
             for tb_idx, vpath in enumerate(ordered_paths, start=1):
                 raw = extracted_map[vpath].read_bytes()
@@ -2307,7 +2738,11 @@ class PricePatchEngine:
                 hits = 0
                 fname_short = Path(vpath).name
                 pct_tb = 58 + int(((tb_idx - 1) / total_tbls) * 24)
-                _emit(pct_tb, "步骤 5/6 · 写入真彩色词缀、实时物价与小地图增强", f"正在处理 ({tb_idx}/{total_tbls})：{fname_short}")
+                _emit(
+                    pct_tb,
+                    "步骤 5/6 · 写入最新实时物价数据表" if price_only else "步骤 5/6 · 写入真彩色词缀、实时物价与小地图增强",
+                    f"正在处理 ({tb_idx}/{total_tbls})：{fname_short}",
+                )
 
                 if vpath in base_paths:
                     new_bytes, cdict, smps = patch_base_item_types_datc64(raw, catalog, style=style)
@@ -2323,6 +2758,9 @@ class PricePatchEngine:
                     new_bytes, hits, smps = patch_words_datc64(raw, catalog["uniques"], style=style)
                     stats["uniques_patched"] += hits
                     _add_samples(smps[:2])
+                elif vpath == WAYSTONE_SUBGROUPS_PATH and use_waystone_subgroups:
+                    new_bytes, hits = patch_waystone_stash_tab_subgroups_datc64(raw)
+                    stats["waystone_subgroups_patched"] += hits
                 elif vpath in cstr_paths:
                     new_bytes, hits = patch_client_strings_datc64(raw)
                     stats["client_strings_patched"] += hits
@@ -2377,70 +2815,139 @@ class PricePatchEngine:
                 _emit(100, "未命中条目", err_msg, "error")
                 return {"ok": False, "error": err_msg}
 
-            _emit(84, "步骤 6/6 · 写入客户端补丁包并执行 SHA-256 读回校验", f"正在封装 {staged_count} 个已改写文件、原子备份原始索引并逐文件读回校验…")
-            app_res = self._run_tool(
-                [
-                    "apply",
-                    "--game", str(gp),
-                    "--stage-dir", str(stg_dir),
-                    "--backup-dir", str(bak_dir),
-                ],
-                timeout=150,
+            _emit(
+                84,
+                "步骤 6/6 · 增量合并物价补丁并执行 SHA-256 校验" if price_only else "步骤 6/6 · 写入客户端补丁包并执行 SHA-256 读回校验",
+                f"正在封装 {staged_count} 个已更新文件并执行逐文件 SHA-256 读回校验…",
             )
+            apply_cmd = [
+                "apply",
+                "--game", str(gp),
+                "--stage-dir", str(stg_dir),
+                "--backup-dir", str(bak_dir),
+            ]
+            if price_only:
+                apply_cmd.append("--merge")
+            app_res = self._run_tool(apply_cmd, timeout=150)
             if not app_res.get("ok"):
                 err_msg = f"写入客户端功能补丁失败：{app_res.get('error')}"
                 _emit(100, "写入失败（已自动保护原文件）", err_msg, "error")
                 return {"ok": False, "error": err_msg}
 
-            enabled_modules = [
-                lbl for flag, lbl in (
-                    (inc_icons, "引路石/碑牌重绘图标" + ("(顶标底价)" if icon_show_price else "")),
-                    (inc_uncut_gems, "3类未切割宝石图标"),
-                    (inc_cur, "通货显价"),
-                    (inc_uniq, "暗金显价"),
-                    (inc_ws, "16阶引路石+收益绿"),
-                    (inc_haz, "54组引路石4色危安"),
-                    (inc_tab, "86条碑牌T0~T2彩价"),
-                    (inc_tiers, "装备T级彩段+Alt染色"),
-                    (inc_exp, "探险免疫/保险箱红绿"),
-                    (inc_mini, "小地图图标放大"),
-                    (inc_purp, "预兆核心简称"),
-                    (inc_craft, "50毕业底材"),
-                    (custom_active, f"自定义高亮(图{custom_applied_counts['map']}/装{custom_applied_counts['gear']}/探{custom_applied_counts['exp']}/词{custom_applied_counts['kw']})"),
-                ) if flag
-            ]
-
-            meta = {
-                "updated_at": time.strftime("%Y-%m-%d %H:%M"),
-                "realm": realm,
-                "d2e": round(d2e, 1),
-                "min_exalted": min_ex,
-                "style": style,
-                "csd_mode": csd_mode,
-                "icon_style": icon_style,
-                "languages": chosen_langs,
-                "files_patched": app_res.get("patched_count", staged_count),
-                "enabled_modules": enabled_modules,
-                "custom_counts": custom_applied_counts,
-                "custom_build_preset": custom_rules.get("build_preset") if custom_active else "default",
-                "samples": samples[:14],
-                "custom_bundle_kb": round(int(app_res.get("custom_bundle_bytes", 0)) / 1024.0, 1),
-                **stats,
-            }
-            self.cfg.update({"price_patch_last_meta": meta})
-            done_msg = (
-                f"PoE2 1.0 终极全功能补丁写入成功（SHA-256 逐文件读回通过）！"
-                f"重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）· "
-                f"通货/物品 {stats['base_items_patched']} 项 · 引路石/词缀染色 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
-                f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！"
+            now_ts = time.time()
+            now_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now_ts))
+            sync_mode = (
+                "auto_sync"
+                if str(sync_trigger or "").strip().lower() in ("auto", "auto_sync")
+                else ("price_only" if price_only else "full")
             )
-            _emit(100, "全部完成 · SHA-256 读回校验通过", f"共写入 {meta['files_patched']} 个文件（补丁包 {meta['custom_bundle_kb']} KB），现在可以启动游戏！", "done")
+            sync_meta = {
+                "last_price_sync_at": now_iso,
+                "last_price_sync_ts": round(now_ts, 3),
+                "last_sync_mode": sync_mode,
+                "sync_trigger": str(sync_trigger or "manual"),
+                "last_d2e": round(float(d2e or 180.0), 1),
+                "last_d2c": round(float(d2c or 60.0), 1),
+            }
+            _save_sync_meta(bak_dir, sync_meta)
+            elapsed_sec = round(time.perf_counter() - t_start, 2)
+
+            if price_only:
+                prev_meta = dict(self.cfg.get("price_patch_last_meta") or {})
+                meta = {
+                    **prev_meta,
+                    "updated_at": time.strftime("%Y-%m-%d %H:%M"),
+                    "realm": realm,
+                    "d2e": round(d2e, 1),
+                    "d2c": round(d2c, 1),
+                    "files_patched": app_res.get("patched_count", prev_meta.get("files_patched", staged_count)),
+                    "price_sync_updated_files": app_res.get("updated_count", staged_count),
+                    "price_sync_preserved_files": app_res.get("preserved_count", 0),
+                    "custom_bundle_kb": round(int(app_res.get("custom_bundle_bytes", 0)) / 1024.0, 1),
+                    "base_items_patched": stats["base_items_patched"],
+                    "currency_patched": stats["currency_patched"],
+                    "tablets_patched": stats["tablets_patched"],
+                    "waystones_patched": stats["waystones_patched"],
+                    "purposes_patched": stats["purposes_patched"],
+                    "craft_bases_patched": stats["craft_bases_patched"],
+                    "uniques_patched": stats["uniques_patched"] if inc_uniq else prev_meta.get("uniques_patched", 0),
+                    "icons_patched": stats["icons_patched"] if inc_icons else prev_meta.get("icons_patched", 0),
+                    "icon_headers_patched": stats["icon_headers_patched"] if inc_icons else prev_meta.get("icon_headers_patched", 0),
+                    "samples": samples[:14] or prev_meta.get("samples", []),
+                    **sync_meta,
+                }
+                self.cfg.update({"price_patch_last_meta": meta})
+                done_msg = (
+                    f"极速物价同步完成（{elapsed_sec:.1f}s · SHA-256 校验通过）！"
+                    f"已刷新通货/物品 {stats['base_items_patched']} 项"
+                    + (f" · 暗金 {stats['uniques_patched']} 项" if stats["uniques_patched"] else "")
+                    + f" · 底价图标 {stats['icons_patched']} 张（完整保留 {app_res.get('preserved_count', 0)} 个词缀/书签/小地图补丁文件）！"
+                )
+                _emit(100, f"极速同步完成 · 耗时 {elapsed_sec:.1f}s", done_msg, "done")
+            else:
+                enabled_modules = [
+                    lbl for flag, lbl in (
+                        (inc_icons, "引路石/碑牌重绘图标" + ("(底价标)" if icon_show_price else "")),
+                        (inc_uncut_gems, "3类未切割宝石图标"),
+                        (inc_arabic, "阿拉伯数字书签/仓库页"),
+                        (inc_cur, "通货显价"),
+                        (inc_uniq, "暗金显价"),
+                        (inc_ws, "16阶引路石+收益绿"),
+                        (inc_haz, "54组引路石4色危安"),
+                        (inc_tab, "86条碑牌T0~T2彩价"),
+                        (inc_tiers, "装备T级彩段+Alt染色"),
+                        (inc_exp, "探险免疫/保险箱红绿"),
+                        (inc_mini, "小地图图标放大"),
+                        (inc_purp, "预兆核心简称"),
+                        (inc_craft, "50毕业底材"),
+                        (custom_active, f"自定义高亮(图{custom_applied_counts['map']}/装{custom_applied_counts['gear']}/探{custom_applied_counts['exp']}/词{custom_applied_counts['kw']})"),
+                    ) if flag
+                ]
+
+                meta = {
+                    "updated_at": time.strftime("%Y-%m-%d %H:%M"),
+                    "realm": realm,
+                    "d2e": round(d2e, 1),
+                    "d2c": round(d2c, 1),
+                    "min_exalted": min_ex,
+                    "style": style,
+                    "csd_mode": csd_mode,
+                    "icon_style": icon_style,
+                    "languages": chosen_langs,
+                    "files_patched": app_res.get("patched_count", staged_count),
+                    "enabled_modules": enabled_modules,
+                    "custom_counts": custom_applied_counts,
+                    "custom_build_preset": custom_rules.get("build_preset") if custom_active else "default",
+                    "samples": samples[:14],
+                    "custom_bundle_kb": round(int(app_res.get("custom_bundle_bytes", 0)) / 1024.0, 1),
+                    **stats,
+                    **sync_meta,
+                }
+                self.cfg.update({"price_patch_last_meta": meta})
+                arabic_txt = (
+                    f" · 阿拉伯数字(书签 {stats['arabic_bookmarks_patched']} + 仓页 {stats['waystone_subgroups_patched']})"
+                    if (stats["arabic_bookmarks_patched"] or stats["waystone_subgroups_patched"])
+                    else ""
+                )
+                done_msg = (
+                    f"PoE2 1.0 终极全功能补丁写入成功（SHA-256 逐文件读回通过）！"
+                    f"重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）{arabic_txt} · "
+                    f"通货/物品 {stats['base_items_patched']} 项 · 引路石/词缀染色 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
+                    f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！"
+                )
+                _emit(100, "全部完成 · SHA-256 读回校验通过", f"共写入 {meta['files_patched']} 个文件（补丁包 {meta['custom_bundle_kb']} KB），现在可以启动游戏！", "done")
+
             return {
                 "ok": True,
                 "state": "patched",
+                "price_only": price_only,
+                "sync_mode": sync_mode,
+                "elapsed_sec": elapsed_sec,
                 "client_kind": app_res.get("client_kind"),
                 "verified_readback": bool(app_res.get("verified_readback")),
                 "meta": meta,
+                "sync_meta": sync_meta,
+                **sync_meta,
                 "message": done_msg,
             }
         finally:
@@ -2478,6 +2985,8 @@ class PricePatchEngine:
         _emit(45, "步骤 2/3 · 还原原始索引并清理补丁包", "正在用 SHA-256 校验过的原版 _.index.bin 原子覆写…")
         res = self._run_tool(["restore", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=60)
         if res.get("ok"):
+            _clear_sync_meta(bak_dir)
+            _clear_price_base_cache(bak_dir)
             self.cfg.update({"price_patch_last_meta": {}})
             res["state"] = "original"
             _emit(100, "还原完成 · 100% 逐字节恢复原版", str(res.get("message") or "已恢复原版客户端！"), "done")

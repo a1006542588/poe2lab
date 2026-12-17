@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>流放实验室 · 桌面悬浮助手 v2.0</title>
+  <title>流放实验室 · 桌面悬浮助手 v2.6</title>
   <link rel="stylesheet" href="app.css" />
 </head>
 <body>
@@ -18,7 +18,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室</span>
-        <span class="brand-ver mono" id="app-ver">v2.1.0</span>
+        <span class="brand-ver mono" id="app-ver">v2.6.0</span>
       </div>
 
       <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="桌面助手功能导航" id="main-tablist">
@@ -40,9 +40,9 @@
 
         <div class="rail-group">
           <div class="rail-group-label">游戏工坊</div>
-          <button type="button" class="nav-tab" id="tab-patches" role="tab" aria-selected="false" aria-controls="panel-patches" tabindex="-1" data-tab="patches" title="物价补丁 · 过滤 · 汉化">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-            <span class="nav-tab-label">功能补丁 · 过滤</span>
+          <button type="button" class="nav-tab" id="tab-patches" role="tab" aria-selected="false" aria-controls="panel-patches" tabindex="-1" data-tab="patches" title="客户端补丁工坊 · 图标重绘 · 词缀真彩 · 过滤">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span class="nav-tab-label">客户端补丁工坊</span>
           </button>
           <button type="button" class="nav-tab" id="tab-macros" role="tab" aria-selected="false" aria-controls="panel-macros" tabindex="-1" data-tab="macros" title="快捷指令与正则">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -100,7 +100,7 @@
     <!-- Right Main Workstation Column -->
     <div class="main-column">
       <!-- Slim Frameless Titlebar -->
-      <header class="titlebar pywebview-drag-region">
+      <header class="titlebar pywebview-drag-region" ondblclick="if(!event.target.closest('.titlebar-controls'))PoE2OverlayUI.toggleMaximize()">
         <div class="titlebar-heading">
           <h1 class="view-title" id="active-view-title">查价与 AI 识装</h1>
           <span class="view-sub" id="active-view-sub">Ctrl+D 多档查价 · Alt+X 截图识装 · Alt+G 地面估价</span>
@@ -118,6 +118,10 @@
             </button>
             <button type="button" class="win-btn active" id="btn-pin" title="窗口置顶（覆盖在无边框游戏画面上方）" onclick="PoE2OverlayUI.togglePin()" aria-label="切换置顶">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+            </button>
+            <button type="button" class="win-btn" id="btn-maximize" title="最大化 / 还原窗口（双击顶栏也可切换）" onclick="PoE2OverlayUI.toggleMaximize()" aria-label="最大化或还原窗口">
+              <svg class="icon-max" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+              <svg class="icon-restore" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="4" width="12" height="12" rx="2"/><path d="M4 9v9a2 2 0 0 0 2 2h9"/></svg>
             </button>
             <button type="button" class="win-btn" title="隐藏回游戏 (Esc / F9)" onclick="PoE2OverlayUI.hideToGame()" aria-label="隐藏回到游戏">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -498,294 +502,543 @@
           </div>
         </section>
 
-        <!-- ==================== PANEL 4: 过滤 · 汉化 · 稳帧 ==================== -->
+        <!-- ==================== PANEL 4: 客户端补丁工坊 v2.6 ==================== -->
         <section class="tab-panel" id="panel-patches" role="tabpanel" aria-labelledby="tab-patches">
-          <div class="stack">
-            <div class="action-strip" style="margin-bottom:0">
-              <div class="row" style="gap:8px;min-width:0;flex:1">
-                <span class="pill pill-emerald" id="patch-proc-pill">游戏未运行 · 可安全写入</span>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.refreshPatches()">重新扫描目录</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('documents')">打开过滤目录</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('backups')">备份目录</button>
+          <!-- Sticky Workshop Command Bar -->
+          <div class="pp-command-bar">
+            <div class="pp-cmd-top">
+              <div class="pp-cmd-pills">
+                <button type="button" class="pp-dir-pill" id="pp-dir-pill" aria-expanded="false" aria-controls="pp-dir-drawer" onclick="PoE2OverlayUI.togglePatchDirDrawer()">
+                  <svg class="pp-dir-ok-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <svg class="pp-dir-warn-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                  <span id="pp-dir-pill-text">检测游戏目录…</span>
+                  <svg class="pp-dir-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <span class="pill pill-emerald pp-dot-pill" id="patch-proc-pill">游戏未运行</span>
+                <span class="pill pill-gold" id="pp-state-pill">待检测</span>
+                <span class="pill pp-dirty-pill" id="pp-dirty-pill" hidden>有未写入修改</span>
+                <button type="button" class="pill pp-autosync-pill" id="pp-autosync-pill" title="点击配置后台自动刷价周期" onclick="PoE2OverlayUI.jumpToAutoSyncSettings()">自动刷价 · 6h</button>
               </div>
-              <div class="sub-seg" role="tablist" style="margin-bottom:0">
-                <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="price_patch" aria-selected="true" onclick="PoE2OverlayUI.switchSubTab('patches','price_patch')">客户端全功能补丁</button>
-                <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="filter" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','filter')">1.0 掉落过滤</button>
-                <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="i18n" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','i18n')">国际服汉化与油猴</button>
-                <button type="button" class="sub-seg-btn" data-sub-group="patches" data-sub="ini" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','ini')">团战稳帧 Config.ini</button>
+
+              <div class="pp-cmd-actions">
+                <button type="button" class="btn btn-primary" id="btn-pp-apply" onclick="PoE2OverlayUI.applyPricePatchNow()">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span>写入补丁</span>
+                </button>
+                <button type="button" class="btn btn-cyan" id="btn-pp-sync-prices" title="2秒极速仅刷新名称与图标底价，保留全部BD定制" onclick="PoE2OverlayUI.syncPricePatchPricesOnly()">
+                  <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                  <span>仅刷市价</span>
+                </button>
+                <button type="button" class="btn btn-ghost" id="btn-pp-check" onclick="PoE2OverlayUI.checkPricePatchStatus()">
+                  <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                  <span>体检</span>
+                </button>
+                <button type="button" class="btn btn-danger" id="btn-pp-restore" onclick="PoE2OverlayUI.restorePricePatchNow()">
+                  <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                  <span>无损还原</span>
+                </button>
               </div>
             </div>
 
-            <!-- Compact Path Settings Fold -->
-            <details class="card" style="padding:10px 14px" open>
-              <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-muted);display:flex;justify-content:space-between;align-items:center">
-                <span>《流放之路 2》游戏目录与文档路径（自动探测国服 WeGame / Steam / Epic / 独立端）</span>
-                <span class="dim" style="font-size:12px">展开 / 收起</span>
-              </summary>
-              <div class="grid-equal" style="margin-top:10px">
+            <!-- Collapsible Game Directory Drawer (Auto-opens only if missing) -->
+            <div class="pp-dir-drawer" id="pp-dir-drawer" hidden>
+              <div class="pp-dir-drawer-grid">
                 <div>
                   <label class="field-label" for="patch-game-dir">《流放之路 2》游戏根目录（含 Bundles2 或 Content.ggpk）</label>
-                  <div class="row" style="gap:6px">
+                  <div class="row" style="gap:6px;flex-wrap:nowrap">
                     <input type="text" id="patch-game-dir" style="flex:1" class="mono" placeholder="未自动检测到时点右侧选择" onchange="PoE2OverlayUI.saveGameDir(this.value)" />
                     <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.browseGameDir()">浏览</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.refreshPatches()">重扫</button>
                   </div>
-                  <div id="patch-detected-chips" class="row" style="gap:5px;margin-top:5px"></div>
+                  <div id="patch-detected-chips" class="row" style="gap:5px;margin-top:6px"></div>
                 </div>
                 <div>
-                  <label class="field-label">游戏配置与过滤器文档目录</label>
-                  <input type="text" id="patch-docs-dir" class="mono" readonly />
+                  <label class="field-label" for="patch-docs-dir">游戏配置与过滤器文档目录</label>
+                  <div class="row" style="gap:6px;flex-wrap:nowrap">
+                    <input type="text" id="patch-docs-dir" style="flex:1" class="mono" readonly />
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('documents')">过滤目录</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('backups')">备份目录</button>
+                  </div>
                 </div>
               </div>
-            </details>
+            </div>
 
-            <!-- Sub 0: Native In-Game Full Functional Patch Suite v2.3.0 -->
-            <div class="sub-pane active" data-sub-pane="patches:price_patch">
-              <div class="grid-2">
-                <div class="card stack">
+            <!-- Row 2: 5 Focused Single-Row Sub-Tabs -->
+            <div class="pp-subtabs" role="tablist" aria-label="客户端补丁工坊模块切换" id="pp-workshop-tablist">
+              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="price_patch" aria-selected="true" onclick="PoE2OverlayUI.switchSubTab('patches','price_patch')">总览与一键写入</button>
+              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="visuals" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','visuals')">图标与显示风格</button>
+              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="custom" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','custom')">
+                <span>BD高危与词缀定制</span>
+                <span class="pp-tab-count mono" id="pp-custom-tab-badge">0</span>
+              </button>
+              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="filter" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','filter')">掉落过滤 (.filter)</button>
+              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="utilities" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','utilities')">汉化 · 油猴 · 稳帧</button>
+            </div>
+          </div>
+
+          <!-- Always-Visible Context Warning & Live Progress Strip (Outside Individual Sub-Panes) -->
+          <div class="pp-warn-banner" id="pp-warn-banner" hidden>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span id="pp-warn-banner-text">请先完全退出《流放之路 2》游戏客户端与启动器后再执行写入或无损还原。</span>
+          </div>
+
+          <div class="pp-progress-wrap" id="pp-progress-wrap" hidden>
+            <div class="pp-progress-head">
+              <span class="pp-progress-stage" id="pp-progress-stage">准备中…</span>
+              <span class="pp-progress-meta mono">
+                <span id="pp-progress-elapsed">0.0s</span>
+                <span class="pp-progress-pct" id="pp-progress-pct">0%</span>
+              </span>
+            </div>
+            <div class="pp-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="pp-progress-track">
+              <div class="pp-progress-fill" id="pp-progress-fill"></div>
+            </div>
+            <div class="pp-progress-detail" id="pp-progress-detail">等待开始…</div>
+          </div>
+
+          <!-- Preserved Legacy Alias Inputs (Synced Automatically for Zero-Regression) -->
+          <div hidden aria-hidden="true">
+            <input type="checkbox" id="pp-inc-icons" checked />
+            <input type="checkbox" id="pp-inc-icon-price" checked />
+            <input type="checkbox" id="pp-inc-hazards" checked />
+            <input type="checkbox" id="pp-inc-affix-tiers" checked />
+            <input type="checkbox" id="pp-inc-waystones" checked />
+            <input type="checkbox" id="pp-inc-purposes" checked />
+            <input type="checkbox" id="pp-inc-craft-bases" checked />
+            <input type="hidden" id="pp-style" value="prefix" />
+            <span id="pp-cnt-expkw">0</span>
+            <span id="pp-custom-strip-meta"></span>
+          </div>
+
+          <!-- ==================== SUB-TAB 1: 总览与一键写入 ==================== -->
+          <div class="sub-pane active" data-sub-pane="patches:price_patch">
+            <div class="pp-overview-grid">
+              <!-- Left Column: 3 Preset Cards + 2x2 Visual Module Cards -->
+              <div class="stack" style="gap:16px">
+                <div class="pp-preset-row" role="group" aria-label="一键补丁预设方案">
+                  <button type="button" class="pp-preset-card active" data-pp-preset="recommended" onclick="PoE2OverlayUI.applyPricePatchPreset('recommended')">
+                    <div class="pp-preset-name">终极推荐全开</div>
+                    <div class="pp-preset-desc">图标 + 物价 + 真彩 + 1-20 阿拉伯数字全开</div>
+                  </button>
+                  <button type="button" class="pp-preset-card" data-pp-preset="pure_color_visual" onclick="PoE2OverlayUI.applyPricePatchPreset('pure_color_visual')">
+                    <div class="pp-preset-name">纯变色极净兼容</div>
+                    <div class="pp-preset-desc">仅真彩高亮，不改图标与字面</div>
+                  </button>
+                  <button type="button" class="pp-preset-card" data-pp-preset="clean_price" onclick="PoE2OverlayUI.applyPricePatchPreset('clean_price')">
+                    <div class="pp-preset-name">极简物价与图标</div>
+                    <div class="pp-preset-desc">只保留实时底价与重绘图标</div>
+                  </button>
+                </div>
+
+                <!-- 2x2 Module Cards -->
+                <div class="pp-module-grid">
+                  <!-- Module 1: Visual Icons & Arabic Numerals -->
+                  <article class="pp-mod-card">
+                    <div class="pp-mod-head">
+                      <div class="pp-mod-title-row">
+                        <h2 class="pp-mod-title">视觉图标重绘与数字</h2>
+                        <span class="pp-mod-count mono" id="pp-grp-count-visuals">4/4</span>
+                      </div>
+                      <input type="checkbox" role="switch" class="pp-switch" data-pp-group="visuals" checked aria-label="开关全部视觉图标重绘与数字模块" onchange="PoE2OverlayUI.togglePatchModuleGroup('visuals', this.checked)" />
+                    </div>
+                    <p class="pp-mod-sub">碑牌上类型下左价 · 引路石大字 · 宝石书签 1–20</p>
+                    <div class="pp-chip-group">
+                      <label class="pp-mod-chip" title="重绘全 16 阶引路石高清图标与左下底价">
+                        <input type="checkbox" id="pp-inc-map-icons" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>引路石</span>
+                      </label>
+                      <label class="pp-mod-chip" title="重绘 8 大先驱碑牌图标：顶类型大字 + 左下底价，零遮挡">
+                        <input type="checkbox" id="pp-inc-tablet-icons" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>8 碑牌</span>
+                      </label>
+                      <label class="pp-mod-chip" title="红技能 / 蓝辅助 / 金精魂三色重绘未切割宝石">
+                        <input type="checkbox" id="pp-inc-uncut-gems" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>未切割宝石</span>
+                      </label>
+                      <label class="pp-mod-chip" title="宝石切割书签 I–XX → 1–20 + 引路石仓库页 I–XVI → 1–16">
+                        <input type="checkbox" id="pp-inc-arabic-numerals" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>阿拉伯数字 1–20</span>
+                      </label>
+                    </div>
+                    <div class="pp-mod-foot">
+                      <button type="button" class="pp-mod-link" onclick="PoE2OverlayUI.switchSubTab('patches','visuals')">
+                        <span>样式与大图预览</span>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                      </button>
+                    </div>
+                  </article>
+
+                  <!-- Module 2: Live Price Tags -->
+                  <article class="pp-mod-card">
+                    <div class="pp-mod-head">
+                      <div class="pp-mod-title-row">
+                        <h2 class="pp-mod-title">实时物价名牌</h2>
+                        <span class="pp-mod-count mono" id="pp-grp-count-prices">4/4</span>
+                      </div>
+                      <input type="checkbox" role="switch" class="pp-switch" data-pp-group="prices" checked aria-label="开关全部实时物价名牌模块" onchange="PoE2OverlayUI.togglePatchModuleGroup('prices', this.checked)" />
+                    </div>
+                    <p class="pp-mod-sub">暗金、通货、碑牌底价与 19-20 级宝石直显</p>
+                    <div class="pp-chip-group">
+                      <label class="pp-mod-chip" title="全 1.0 传奇暗金装备名称原生显价">
+                        <input type="checkbox" id="pp-inc-uniques" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>暗金</span>
+                      </label>
+                      <label class="pp-mod-chip" title="530+ 通货、预兆、精华与巅峰钥匙实时显价">
+                        <input type="checkbox" id="pp-inc-currency" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>通货预兆</span>
+                      </label>
+                      <label class="pp-mod-chip" title="8 大先驱碑牌底材显价 + 86 条词缀 T0–T2 区间价">
+                        <input type="checkbox" id="pp-inc-tablets" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>碑牌底价</span>
+                      </label>
+                      <label class="pp-mod-chip" title="19/20 级高价技能与精魂宝石防误用显价及引路石名牌">
+                        <input type="checkbox" id="pp-inc-gems" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>19-20 级宝石</span>
+                      </label>
+                    </div>
+                    <div class="pp-mod-foot">
+                      <button type="button" class="pp-mod-link" onclick="PoE2OverlayUI.jumpToAutoSyncSettings()">
+                        <span>调价门槛与自动刷价</span>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                      </button>
+                    </div>
+                  </article>
+
+                  <!-- Module 3: True-Color Affixes & BD Hazards -->
+                  <article class="pp-mod-card">
+                    <div class="pp-mod-head">
+                      <div class="pp-mod-title-row">
+                        <h2 class="pp-mod-title">词缀真彩与BD危安</h2>
+                        <span class="pp-mod-count mono" id="pp-grp-count-affixes">3/3</span>
+                      </div>
+                      <input type="checkbox" role="switch" class="pp-switch" data-pp-group="affixes" checked aria-label="开关全部词缀真彩与BD危安模块" onchange="PoE2OverlayUI.togglePatchModuleGroup('affixes', this.checked)" />
+                    </div>
+                    <p class="pp-mod-sub">6 色原生词缀分级 · 引路石 4 色危安预警</p>
+                    <div class="pp-chip-group">
+                      <label class="pp-mod-chip" title="装备核心词缀 T0–T2 真彩色分段 + Alt 面板前后缀染色">
+                        <input type="checkbox" id="pp-inc-affix" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>装备 T0–T2</span>
+                      </label>
+                      <label class="pp-mod-chip" title="全 54 组引路石词缀 4 色危安预警与高收益翠绿高亮">
+                        <input type="checkbox" id="pp-inc-map-danger" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>地图危安</span>
+                      </label>
+                      <label class="pp-mod-chip" title="先祖探险 5 系免疫红警 + 保险箱危险与高掉提示">
+                        <input type="checkbox" id="pp-inc-expedition" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>探险免疫</span>
+                      </label>
+                    </div>
+                    <div class="pp-mod-foot">
+                      <button type="button" class="pp-mod-link" onclick="PoE2OverlayUI.switchSubTab('patches','custom')">
+                        <span>按 BD 定制<span id="pp-custom-overview-count"></span></span>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                      </button>
+                    </div>
+                  </article>
+
+                  <!-- Module 4: Minimap & Efficiency Wiki -->
+                  <article class="pp-mod-card">
+                    <div class="pp-mod-head">
+                      <div class="pp-mod-title-row">
+                        <h2 class="pp-mod-title">小地图与效率百科</h2>
+                        <span class="pp-mod-count mono" id="pp-grp-count-qol">3/3</span>
+                      </div>
+                      <input type="checkbox" role="switch" class="pp-switch" data-pp-group="qol" checked aria-label="开关全部小地图与效率百科模块" onchange="PoE2OverlayUI.togglePatchModuleGroup('qol', this.checked)" />
+                    </div>
+                    <p class="pp-mod-sub">高价值图标放大 · 异界机制速查与品质缩写</p>
+                    <div class="pp-chip-group">
+                      <label class="pp-mod-chip" title="无损放大稀有怪、首领、裂隙、祭祀、精髓与保险箱图标">
+                        <input type="checkbox" id="pp-inc-minimap" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>小地图放大</span>
+                      </label>
+                      <label class="pp-mod-chip" title="38 预兆、16 灵魂核心、符文与涂油一句话功能速查">
+                        <input type="checkbox" id="pp-inc-mechanics" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>异界百科</span>
+                      </label>
+                      <label class="pp-mod-chip" title="50 种终局毕业做装底材高亮与精简提示">
+                        <input type="checkbox" id="pp-inc-qol" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>效率缩写</span>
+                      </label>
+                    </div>
+                    <div class="pp-mod-foot">
+                      <button type="button" class="pp-mod-link" onclick="PoE2OverlayUI.switchSubTab('patches','visuals')">
+                        <span>查看详情</span>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                      </button>
+                    </div>
+                  </article>
+                </div>
+              </div>
+
+              <!-- Right Column: Live Visual Preview + Auto-Sync & Safety Backup -->
+              <div class="stack" style="gap:16px">
+                <div class="card pp-preview-card">
                   <div class="card-title">
-                    <span>PoE2 1.0 客户端终极全功能补丁工坊（国服 WeGame + 国际服全兼容）</span>
-                    <span class="pill pill-gold" id="pp-state-pill">待检测</span>
+                    <span>实机效果实时预览</span>
+                    <span class="pill pill-gold">v2.6 新排版</span>
                   </div>
-                  <div class="muted" style="font-size:12px;line-height:1.58">
-                    100% 自研净室引擎实时解包当前客户端，写入 <strong>Nano Banana 重绘高清图标 (.dds + 伴生缩略图)</strong>、<strong>PoE2 原生真彩色词缀分级</strong>、<strong>引路石 4 色危安预警</strong>与<strong>小地图高价值放大</strong>！零内存读取、零封号红线，自动 SHA-256 备份，支持一键 100% 逐字节无损还原。
-                  </div>
-
-                  <!-- 3 One-Click Presets -->
-                  <div class="row" style="gap:6px;flex-wrap:wrap">
-                    <span class="dim" style="font-size:11.5px;margin-right:2px">一键预设：</span>
-                    <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.applyPricePatchPreset('recommended')">终极推荐全开</button>
-                    <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.applyPricePatchPreset('pure_color_visual')">纯变色极净兼容</button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.applyPricePatchPreset('clean_price')">极简物价 + 图标</button>
-                  </div>
-
-                  <!-- v2.4.0 Custom Rules Quick Strip -->
-                  <div class="pp-custom-strip">
-                    <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px;min-width:0">
-                      <input type="checkbox" id="pp-custom-enabled" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" onchange="PoE2OverlayUI.toggleCustomRulesEnabled(this.checked)" />
-                      <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                        <strong style="color:var(--gold-bright)">自定义高亮 &amp; BD 高危规则</strong>
-                        <span class="dim" id="pp-custom-strip-meta">（1.0 通用标准 · 点右侧按自己 BD 定制）</span>
-                      </span>
-                    </label>
-                    <button type="button" class="btn btn-cyan btn-sm" style="flex-shrink:0" onclick="PoE2OverlayUI.scrollToPatchCustomizer()">去自定义词缀 ↓</button>
-                  </div>
-
-                  <!-- 11 Independently Toggleable Modules (2 Clean Columns) -->
-                  <div class="grid-equal" style="gap:8px">
-                    <div class="stack" style="gap:5.5px;padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle)">
-                      <div style="font-size:11.5px;font-weight:700;color:var(--gold-bright)">一、视觉图标 · 真彩色词缀分级</div>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="重绘全 16 阶引路石与 8 大碑牌图标，顶部横幅防遮挡右下角剩余次数与罗马阶位，同步更新 .dds 与 .dds.header">
-                        <input type="checkbox" id="pp-inc-icons" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>引路石 16 阶 + 8 大碑牌高清图标</strong> <span class="dim">(顶部防遮挡)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="直接在 8 大碑牌与 16 阶引路石图标顶部绘制当日实时底价（如 裂隙|8E、T15 4E、T16 22E）；若需查看单件不同词缀差异价请配合 Alt+B 背包浮层">
-                        <input type="checkbox" id="pp-inc-icon-price" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>碑牌 / 引路石图标顶部直标底价</strong> <span class="dim">(裂隙|8E · 4E)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="用 Nano Banana 彻底重绘 3 类未切割宝石：红菱[技能] / 蓝环[辅助] / 金羽[精魂]，彻底告别傻傻分不清，并同步标注 19/20 级高价宝石">
-                        <input type="checkbox" id="pp-inc-uncut-gems" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>3 类未切割宝石图标重绘区分</strong> <span class="dim">(技能/辅助/精魂)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="全 54 组引路石词缀（含 19 条亵渎）4 色预警：☠致命鲜红 / ⚠注意醒目橙 / ★高收益翠绿 / ✦安全嫩绿">
-                        <input type="checkbox" id="pp-inc-hazards" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>引路石 4 色危险 / 安全词缀染色</strong> <span class="dim">(红危·橙警·绿赚)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="无需按 Alt！按数值区间自动给移速/抗性/+技能/精魂/生命/物伤%/攻速/暴击染 耀金T1 / 亮紫T2 / 亮青T3，并同步美化 Alt 面板前后缀与等阶">
-                        <input type="checkbox" id="pp-inc-affix-tiers" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>装备词缀 T 级真彩分段 + Alt 染色</strong> <span class="dim">(金T1·紫T2·青T3)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="8 大先驱碑牌底材显价 + 86 条 1.0 活跃词缀 T0 耀金 / T1 亮紫 / T2 亮青 彩色分段与实时区间价">
-                        <input type="checkbox" id="pp-inc-tablets" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>碑牌底材 + 86 条词缀 T0~T2 彩价</strong> <span class="dim">(含满Roll耀金)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="先祖探险 5 系伤害免疫/20%斩杀/禁暴击鲜红警告 + 保险箱冰冻/冰霜新星红警与高掉金绿高亮">
-                        <input type="checkbox" id="pp-inc-expedition" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>探险免疫红警 + 保险箱红绿提示</strong> <span class="dim">(防炸免疫暴毙)</span></span>
-                      </label>
-                    </div>
-
-                    <div class="stack" style="gap:5.5px;padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle)">
-                      <div style="font-size:11.5px;font-weight:700;color:var(--cyan-bright)">二、实时物价 · 小地图 · 效率百科</div>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="530+ 通货/精华/核心/碎片/巅峰钥匙实时显价，神圣石恒显当日 D:E 汇率">
-                        <input type="checkbox" id="pp-inc-currency" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>通货 / 巅峰钥匙实时显价</strong> <span class="dim">([180E] 神圣石)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="全 1.0 传奇暗金装备名称原生显价">
-                        <input type="checkbox" id="pp-inc-uniques" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>传奇暗金装备原生显价</strong> <span class="dim">([4D] 猎首)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="1~16 阶引路石名牌底价 + map_stat 13 条高收益词缀翠绿高亮">
-                        <input type="checkbox" id="pp-inc-waystones" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>引路石 16 阶名牌 + 高收益翠绿</strong> <span class="dim">([T15·4E])</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="无损放大稀有怪/首领/流亡者/裂隙/祭祀/精髓/神殿/保险箱/深渊小地图图标与远距指示（不碰迷雾，100% 合规）">
-                        <input type="checkbox" id="pp-inc-minimap" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>小地图高价值目标图标放大</strong> <span class="dim">(不透迷雾·零漏怪)</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="全 38 种预兆 + 16 核心 + 符文 + 13 涂油 + 完美/腐化精髓一句话功能简称">
-                        <input type="checkbox" id="pp-inc-purposes" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>预兆/核心/涂油功能简称</strong> <span class="dim">([3D·洗最低阶])</span></span>
-                      </label>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="50 种 1.0 终局热门毕业做装白蓝胚底材高亮防漏">
-                        <input type="checkbox" id="pp-inc-craft-bases" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>50 种终局毕业做装底材防漏</strong> <span class="dim">([毕业弓底])</span></span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px">
-                    <div>
-                      <label class="field-label" for="pp-icon-style">图标重绘风格</label>
-                      <select id="pp-icon-style">
-                        <option value="banana_art" selected>Nano Banana 暗金重绘</option>
-                        <option value="vanilla_badge">保留原图 + 高清角标</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label class="field-label" for="pp-csd-mode">词缀染色模式</label>
-                      <select id="pp-csd-mode">
-                        <option value="color_and_tag" selected>真彩色 + 中文短签</option>
-                        <option value="color_only">纯变色（零改字兼容）</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label class="field-label" for="pp-min-ex">最低显价阈值</label>
-                      <select id="pp-min-ex">
-                        <option value="1">≥ 1E（全标）</option>
-                        <option value="2" selected>≥ 2E（推荐）</option>
-                        <option value="5">≥ 5E（中高价）</option>
-                        <option value="10">≥ 10E（仅大货）</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label class="field-label" for="pp-lang">目标语言表</label>
-                      <select id="pp-lang">
-                        <option value="auto" selected>自动识别</option>
-                        <option value="simplified chinese">仅国服简中</option>
-                        <option value="traditional chinese">仅国际服繁中</option>
-                        <option value="english">仅英文</option>
-                        <option value="all">全部语言</option>
-                      </select>
-                    </div>
-                  </div>
-                  <input type="hidden" id="pp-style" value="prefix" />
-
-                  <div class="row" style="gap:8px;flex-wrap:wrap">
-                    <button type="button" class="btn btn-primary" id="btn-pp-apply" onclick="PoE2OverlayUI.applyPricePatchNow()">一键同步行情并写入终极补丁</button>
-                    <button type="button" class="btn btn-cyan" id="btn-pp-check" onclick="PoE2OverlayUI.checkPricePatchStatus()">只读体检</button>
-                    <button type="button" class="btn btn-danger" id="btn-pp-restore" onclick="PoE2OverlayUI.restorePricePatchNow()">一键 100% 无损还原</button>
-                  </div>
-
-                  <!-- Live Step-by-Step Progress Bar (Apply / Restore) -->
-                  <div class="pp-progress-wrap" id="pp-progress-wrap" hidden>
-                    <div class="pp-progress-head">
-                      <span class="pp-progress-stage" id="pp-progress-stage">准备中…</span>
-                      <span class="pp-progress-meta mono">
-                        <span id="pp-progress-elapsed">0.0s</span>
-                        <span class="pp-progress-pct" id="pp-progress-pct">0%</span>
-                      </span>
-                    </div>
-                    <div class="pp-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="pp-progress-track">
-                      <div class="pp-progress-fill" id="pp-progress-fill"></div>
-                    </div>
-                    <div class="pp-progress-detail" id="pp-progress-detail">等待开始…</div>
-                  </div>
-
-                  <div style="padding:6px 9px;border-radius:7px;background:rgba(214,69,80,0.08);border:1px solid rgba(214,69,80,0.28);font-size:11px;color:#F5C2C6;line-height:1.48">
-                    <strong>安全须知：</strong>请务必<strong>完全退出游戏与启动器</strong>后写入或还原；自动 SHA-256 备份原始索引并逐文件读回校验，官方版本更新后重新点一次「写入补丁」即可无缝适配新版。
+                  <button type="button" class="pp-preview-well" onclick="PoE2OverlayUI.openPreviewStudioZoom()" title="点击进入 2× 放大精检视图">
+                    <img src="icon_preview_sheet.png" alt="8 大先驱碑牌、16 阶引路石与 3 类未切割宝石重绘图标实机预览" />
+                  </button>
+                  <div class="pp-preview-foot">
+                    <span class="dim">碑牌顶类型+左下底价 · 宝石书签 1–20 + 引路石仓页 1–16</span>
+                    <button type="button" class="pp-mod-link" onclick="PoE2OverlayUI.openPreviewStudioZoom()">
+                      <span>放大精检</span>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                    </button>
                   </div>
                 </div>
 
-                <div class="card stack">
-                  <div class="card-title">
-                    <span>Nano Banana 重绘图标实机效果（碑牌显价 · 引路石 · 未切割宝石）</span>
-                    <span class="pill pill-cyan" id="pp-verify-pill">SHA-256 读回校验</span>
+                <div class="card pp-safety-card">
+                  <div class="card-title" style="margin-bottom:8px">
+                    <span class="row" style="gap:8px">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                      <span>自动刷价与安全备份</span>
+                    </span>
+                    <span class="pill pill-emerald" id="pp-verify-pill">SHA-256 校验</span>
                   </div>
-                  <!-- Live Visual Preview of ALL 8 Tablets + ALL 16 Waystones + 3 Uncut Gems -->
-                  <div style="border-radius:8px;overflow:hidden;border:1px solid var(--border-gold);background:#101216;padding:4px">
-                    <img src="icon_preview_sheet.png" alt="8 大碑牌显价、16 阶引路石显价与 3 类未切割宝石重绘图标实机预览" style="width:100%;height:auto;display:block;border-radius:5px" />
+                  <div class="pp-safety-promise">SHA-256 自动备份 · 零内存读取 · 100% 逐字节可还原</div>
+                  <div class="pp-autosync-summary" id="pp-autosync-summary">后台每 6 小时静默同步最新底价（游戏运行时等待退出后刷新）</div>
+                  <div class="pp-client-meta dim" id="pp-client-info">兼容 Steam / Epic / 腾讯 WeGame 国服 (Bundles2) 与独立端 (Content.ggpk)</div>
+                  <div class="pp-status-box" id="pp-status-box">
+                    <div id="pp-status-log" class="muted">点击顶栏「体检」扫描客户端索引，或直接点「写入补丁」立即生效。</div>
                   </div>
-                  <!-- Exact In-Game PoE2 MarkupColours Legend -->
-                  <div class="row" style="gap:5px;flex-wrap:wrap;font-size:11px">
-                    <span style="padding:2px 7px;border-radius:5px;background:rgba(255,55,55,0.16);border:1px solid rgba(255,55,55,0.55);color:#FF3737;font-weight:700">☠ 致命红危 / 免疫</span>
-                    <span style="padding:2px 7px;border-radius:5px;background:rgba(254,153,0,0.16);border:1px solid rgba(254,153,0,0.55);color:#FE9900;font-weight:700">⚠ 注意橙危</span>
-                    <span style="padding:2px 7px;border-radius:5px;background:rgba(74,230,58,0.14);border:1px solid rgba(74,230,58,0.5);color:#4AE63A;font-weight:700">★ 高收益安全绿</span>
-                    <span style="padding:2px 7px;border-radius:5px;background:rgba(255,200,0,0.16);border:1px solid rgba(255,200,0,0.55);color:#FFC800;font-weight:700">T0神词 / 装备T1</span>
-                    <span style="padding:2px 7px;border-radius:5px;background:rgba(227,158,255,0.15);border:1px solid rgba(227,158,255,0.5);color:#E39EFF;font-weight:700">T1核心 / 装备T2</span>
-                    <span style="padding:2px 7px;border-radius:5px;background:rgba(14,186,255,0.15);border:1px solid rgba(14,186,255,0.5);color:#0EBAFF;font-weight:700">T2溢价 / 装备T3</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== SUB-TAB 2: 图标与显示风格 ==================== -->
+          <div class="sub-pane" data-sub-pane="patches:visuals">
+            <div class="pp-visuals-grid">
+              <!-- Left: Large Interactive Preview Studio + PoE2 6-Color Legend & Live Samples -->
+              <div class="stack" style="gap:16px">
+                <div class="card stack" style="gap:12px">
+                  <div class="card-title" style="margin-bottom:0">
+                    <span class="row" style="gap:8px">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--gold-bright)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <span>实机图标与数字排版预览板</span>
+                    </span>
+                    <div class="pp-zoom-seg" role="group" aria-label="图标预览缩放比例">
+                      <button type="button" class="pp-zoom-btn active" id="btn-pp-zoom-1" onclick="PoE2OverlayUI.setPreviewZoom(1)">1× 实机比例</button>
+                      <button type="button" class="pp-zoom-btn" id="btn-pp-zoom-2" onclick="PoE2OverlayUI.setPreviewZoom(2)">2× 放大精检</button>
+                    </div>
                   </div>
-                  <div class="dim" style="font-size:11.5px;line-height:1.45" id="pp-client-info">
-                    支持 Steam / Epic / WeGame 国服 (Bundles2) 与官网独立端 (Content.ggpk)，永远基于原版纯净表覆写。
+
+                  <div class="pp-studio-canvas" id="pp-preview-canvas">
+                    <img src="icon_preview_sheet.png" id="pp-studio-img" alt="8 大碑牌、16 阶引路石与 3 类未切割宝石高清重绘实机预览图" />
                   </div>
-                  <div id="pp-status-log" class="muted" style="font-size:12px;line-height:1.6">
-                    点击左侧「只读体检」检查游戏目录，或直接点「一键同步行情并写入终极补丁」立即体验！
+
+                  <div class="pp-numeral-strip">
+                    <span class="pp-num-label">阿拉伯数字替换对照</span>
+                    <span class="pp-num-chip mono">XV → 15</span>
+                    <span class="pp-num-chip mono">XIX → 19</span>
+                    <span class="pp-num-chip mono">XX → 20</span>
+                    <span class="pp-num-chip mono">引路石仓页 I–XVI → 1–16</span>
+                    <span class="pp-num-chip mono">宝石书签 I–XX → 1–20</span>
                   </div>
-                  <div class="card-title" style="margin-top:0"><span>实际写入样本预览</span></div>
-                  <div id="pp-samples-box" class="row" style="gap:5px;flex-wrap:wrap">
-                    <span class="pill pill-gold">[180E] 神圣石</span>
+                </div>
+
+                <div class="card stack" style="gap:10px">
+                  <div class="card-title" style="margin-bottom:0">
+                    <span>PoE2 原生 6 色词缀图例与实时写入样本</span>
+                    <span class="dim" style="font-size:12px;font-weight:500">客户端原生 MarkupColours 实机核验</span>
+                  </div>
+                  <div class="pp-color-legend">
+                    <span class="pp-legend-pill lg-gold">T0 极品金</span>
+                    <span class="pp-legend-pill lg-purple">T1 优质亮紫</span>
+                    <span class="pp-legend-pill lg-cyan">T2 实用亮青</span>
+                    <span class="pp-legend-pill lg-red">致命 绯红</span>
+                    <span class="pp-legend-pill lg-orange">高危 琥珀橙</span>
+                    <span class="pp-legend-pill lg-green">高收益 翠绿</span>
+                  </div>
+                  <div id="pp-samples-box" class="row" style="gap:6px;flex-wrap:wrap">
+                    <span class="pill pill-gold">[186E] 神圣石</span>
                     <span class="pill pill-cyan">[T15·4E] 引路石（15 阶）</span>
-                    <span class="pill pill-cyan">[碑牌·9E] 裂隙石板</span>
-                    <span class="pill pill-crimson">玩家最大抗性 -8% [☠致命·降抗上限]</span>
-                    <span class="pill pill-emerald">区域掉落稀有度提高 {0}% [★高收益·稀有度]</span>
+                    <span class="pill pill-cyan">[碑牌·8E] 裂隙石板</span>
+                    <span class="pill pill-crimson">玩家最大抗性 -12% [致命·降抗上限]</span>
+                    <span class="pill pill-emerald">区域掉落稀有度提高 86% [高收益·稀有度]</span>
                     <span class="pill pill-gold">移动速度提高 35% [T1移速]</span>
-                    <span class="pill">[3D·洗最低阶] 消减预兆</span>
+                    <span class="pill">[3.4D·洗最低阶] 消减预兆</span>
                   </div>
                 </div>
               </div>
 
-              <!-- v2.4.0 Full-Width Custom Affix Highlighter & BD Map Hazard Studio -->
-              <section class="card stack pp-custom-studio" id="pp-custom-studio" aria-labelledby="pp-custom-title">
-                <div class="row-between" style="flex-wrap:wrap;gap:8px">
-                  <div class="row" style="gap:8px;flex-wrap:wrap">
-                    <span id="pp-custom-title" style="font-size:13.5px;font-weight:800;color:var(--gold-bright)">自定义词缀高亮 &amp; 我的 BD 高危地图工坊</span>
-                    <span class="pill pill-gold" id="pp-custom-summary-pill">1.0 通用标准</span>
-                  </div>
-                  <div class="row" style="gap:6px;flex-wrap:wrap">
-                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.exportPatchCustomRules()" title="复制当前自定义 JSON 分享码给群友">导出分享码</button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.importPatchCustomRules()" title="粘贴群友分享的自定义方案代码一键导入">导入方案</button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetPatchCustomRules()">恢复默认</button>
-                    <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.applyPricePatchNow()">保存并立即写入客户端</button>
-                  </div>
+              <!-- Right: Display Parameters & Auto Price-Sync Settings -->
+              <div class="card stack pp-settings-card" style="gap:15px">
+                <div class="card-title" style="margin-bottom:0">
+                  <span class="row" style="gap:8px">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--gold-bright)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span>显示风格与排版参数</span>
+                  </span>
                 </div>
 
-                <!-- 6 One-Click BD Archetype Presets -->
-                <div class="pp-bd-preset-bar" id="pp-bd-preset-bar"></div>
+                <div>
+                  <label class="field-label" for="pp-icon-style">碑牌与引路石图标风格</label>
+                  <select id="pp-icon-style" onchange="PoE2OverlayUI.onPatchOptionChanged()">
+                    <option value="banana_art" selected>Nano Banana 高清重绘（推荐）</option>
+                    <option value="vanilla_badge">原图保留 + 角标</option>
+                  </select>
+                </div>
 
-                <!-- Live In-Game PoE2 Tooltip Preview -->
+                <label class="pp-toggle-row">
+                  <input type="checkbox" role="switch" class="pp-switch" id="pp-icon-show-price" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">图标左下角直显实时底价</div>
+                    <div class="pp-toggle-desc">碑牌与引路石自动读取实时市价，避让右下角数字</div>
+                  </div>
+                </label>
+
+                <label class="pp-toggle-row">
+                  <input type="checkbox" role="switch" class="pp-switch" id="pp-mirror-uncut-gems" checked onchange="PoE2OverlayUI.syncVisualMirror('uncut_gems', this.checked)" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">未切割宝石 3 色重绘区分</div>
+                    <div class="pp-toggle-desc">红技能 / 蓝辅助 / 金精魂一眼分辨</div>
+                  </div>
+                </label>
+
+                <label class="pp-toggle-row">
+                  <input type="checkbox" role="switch" class="pp-switch" id="pp-mirror-arabic-numerals" checked onchange="PoE2OverlayUI.syncVisualMirror('arabic_numerals', this.checked)" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">罗马数字 → 阿拉伯数字 <span class="pp-new-tag">NEW</span></div>
+                    <div class="pp-toggle-desc">宝石切割书签 1–20 + 引路石仓库页标签 1–16</div>
+                  </div>
+                </label>
+
+                <div>
+                  <label class="field-label" for="pp-csd-mode">装备与地图词缀配色模式</label>
+                  <select id="pp-csd-mode" onchange="PoE2OverlayUI.onPatchOptionChanged()">
+                    <option value="color_and_tag" selected>原生真彩色 + 简短分级标签</option>
+                    <option value="color_only">纯变色（零改字极净兼容）</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="field-label" for="pp-min-ex">物价名牌最低显价门槛</label>
+                  <select id="pp-min-ex" onchange="PoE2OverlayUI.onPatchOptionChanged()">
+                    <option value="1">≥ 1 崇高石 (1E) 起显</option>
+                    <option value="2" selected>≥ 2 崇高石 (2E · 推荐)</option>
+                    <option value="5">≥ 5 崇高石 (5E · 中高价)</option>
+                    <option value="10">≥ 10 崇高石 (10E · 仅大货)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="field-label" for="pp-lang">客户端语言表目标</label>
+                  <select id="pp-lang" onchange="PoE2OverlayUI.onPatchOptionChanged()">
+                    <option value="auto" selected>自动匹配当前客户端（简中/繁中/英文）</option>
+                    <option value="simplified chinese">仅国服简体中文</option>
+                    <option value="traditional chinese">仅国际服繁体中文</option>
+                    <option value="english">仅英文</option>
+                    <option value="all">全部语言表</option>
+                  </select>
+                </div>
+
+                <!-- Auto Price-Sync Daemon Config -->
+                <div class="pp-autosync-panel" id="pp-autosync-section">
+                  <label class="pp-toggle-row">
+                    <input type="checkbox" role="switch" class="pp-switch" id="pp-auto-sync-enabled" checked onchange="PoE2OverlayUI.onAutoSyncSettingChanged()" />
+                    <div class="pp-toggle-copy">
+                      <div class="pp-toggle-title">后台自动静默刷新补丁市价</div>
+                      <div class="pp-toggle-desc">仅在游戏未运行时 2 秒增量更新底价，保留全部 BD 定制</div>
+                    </div>
+                  </label>
+                  <div>
+                    <label class="field-label" for="pp-auto-sync-interval">自动刷价触发周期</label>
+                    <select id="pp-auto-sync-interval" onchange="PoE2OverlayUI.onAutoSyncSettingChanged()">
+                      <option value="0">每次关闭游戏后自动刷新</option>
+                      <option value="6" selected>每 6 小时自动刷新（推荐）</option>
+                      <option value="12">每 12 小时自动刷新</option>
+                      <option value="24">每 24 小时自动刷新</option>
+                      <option value="-1">仅手动刷新</option>
+                    </select>
+                  </div>
+                  <div class="dim" style="font-size:12px" id="pp-autosync-detail">已开启 · 每 6 小时自动检测并同步最新行情</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== SUB-TAB 3: BD高危与词缀定制 ==================== -->
+          <div class="sub-pane" data-sub-pane="patches:custom">
+            <section class="stack pp-custom-studio" id="pp-custom-studio" aria-label="BD 高危与词缀定制工坊">
+              <!-- Top BD Presets & JSON/Cloud Utilities -->
+              <div class="card pp-custom-topbar">
+                <div class="pp-bd-preset-bar" id="pp-bd-preset-bar"></div>
+                <div class="pp-custom-util-group">
+                  <label class="pp-inline-switch" title="开启或暂时跳过自定义覆写规则">
+                    <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-custom-enabled" checked onchange="PoE2OverlayUI.toggleCustomRulesEnabled(this.checked)" />
+                    <span>启用定制</span>
+                  </label>
+                  <span class="pill pill-gold" id="pp-custom-summary-pill">1.0 通用标准</span>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.exportPatchCustomRules()" title="复制当前自定义 JSON 分享码给群友">导出 JSON</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.importPatchCustomRules()" title="粘贴群友分享的自定义方案代码一键导入">导入 JSON</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.cloudPushNow()" title="将当前定制备份到流放实验室云端账号">云端同步</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetPatchCustomRules()">恢复默认</button>
+                </div>
+              </div>
+
+              <!-- Collapsible Dual PoE2 Live Tooltip Preview -->
+              <details class="card pp-live-preview-fold" open>
+                <summary class="pp-live-preview-sum">
+                  <span>游戏内词缀实时预览</span>
+                  <svg class="pp-fold-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                </summary>
                 <div class="pp-preview-grid">
                   <div class="pp-poe-tooltip">
-                    <div class="pp-poe-tip-hdr map-hdr">引路石（15 阶）· 我的 BD 地图危安实景</div>
+                    <div class="pp-poe-tip-hdr map-hdr">裂隙引路石（15 阶）</div>
                     <div class="pp-poe-tip-body" id="pp-live-map-preview"></div>
                   </div>
                   <div class="pp-poe-tooltip">
-                    <div class="pp-poe-tip-hdr gear-hdr">稀有毕业装备 · 我的需求词缀高亮实景</div>
+                    <div class="pp-poe-tip-hdr gear-hdr">双弦游侠弓 · 稀有</div>
                     <div class="pp-poe-tip-body" id="pp-live-gear-preview"></div>
                   </div>
                 </div>
+              </details>
 
-                <!-- Accessible 3-Tab Switcher -->
+              <!-- Wide Rule Editor Card -->
+              <div class="card stack" style="gap:12px">
                 <div class="pp-custom-tabs" role="tablist" aria-label="自定义补丁规则分类" id="pp-custom-tablist">
                   <button type="button" class="pp-ctab" role="tab" id="pp-ctab-map" data-ctab="map" aria-selected="true" onclick="PoE2OverlayUI.switchCustomTab('map')">
-                    <span>☠ 我的 BD 高危地图词缀</span>
+                    <span>高危地图词缀</span>
                     <span class="pp-ctab-badge mono" id="pp-cnt-map">0</span>
                   </button>
                   <button type="button" class="pp-ctab" role="tab" id="pp-ctab-gear" data-ctab="gear" aria-selected="false" onclick="PoE2OverlayUI.switchCustomTab('gear')">
-                    <span>★ 我要高亮的装备词缀</span>
+                    <span>装备高亮词缀</span>
                     <span class="pp-ctab-badge mono" id="pp-cnt-gear">0</span>
                   </button>
-                  <button type="button" class="pp-ctab" role="tab" id="pp-ctab-expkw" data-ctab="expkw" aria-selected="false" onclick="PoE2OverlayUI.switchCustomTab('expkw')">
-                    <span>探险免疫 &amp; 自由关键词</span>
-                    <span class="pp-ctab-badge mono" id="pp-cnt-expkw">0</span>
+                  <button type="button" class="pp-ctab" role="tab" id="pp-ctab-exp" data-ctab="exp" aria-selected="false" onclick="PoE2OverlayUI.switchCustomTab('exp')">
+                    <span>探险免疫</span>
+                    <span class="pp-ctab-badge mono" id="pp-cnt-exp">0</span>
+                  </button>
+                  <button type="button" class="pp-ctab" role="tab" id="pp-ctab-kw" data-ctab="kw" aria-selected="false" onclick="PoE2OverlayUI.switchCustomTab('kw')">
+                    <span>自由关键词</span>
+                    <span class="pp-ctab-badge mono" id="pp-cnt-kw">0</span>
                   </button>
                 </div>
 
-                <!-- Panel 1: BD Map Hazards (36 Groups) -->
+                <!-- Custom Tab 1: Map Hazards -->
                 <div role="tabpanel" id="pp-cpanel-map" aria-labelledby="pp-ctab-map">
                   <div class="pp-cpanel-inner stack">
                     <div class="pp-filter-toolbar">
-                      <search style="flex:1;min-width:190px">
+                      <search class="pp-search-box">
                         <label class="visually-hidden" for="pp-map-search">搜索引路石地图词缀</label>
-                        <input type="search" id="pp-map-search" placeholder="搜索地图词缀：如 反伤、回复、混沌、暴击、闪避、地面…" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="PoE2OverlayUI.renderCustomMapList()" />
+                        <svg class="pp-search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="search" id="pp-map-search" placeholder="搜索词缀关键字：如 能量护盾、反伤、回复、混沌、暴击…" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="PoE2OverlayUI.renderCustomMapList()" />
                       </search>
                       <div class="row pp-cat-chips" id="pp-map-cats"></div>
                     </div>
@@ -793,30 +1046,36 @@
                   </div>
                 </div>
 
-                <!-- Panel 2: Desired Gear Affixes (46 Groups) -->
+                <!-- Custom Tab 2: Desired Gear Affixes -->
                 <div role="tabpanel" id="pp-cpanel-gear" aria-labelledby="pp-ctab-gear" hidden>
                   <div class="pp-cpanel-inner stack">
                     <div class="pp-filter-toolbar">
-                      <search style="flex:1;min-width:190px">
+                      <search class="pp-search-box">
                         <label class="visually-hidden" for="pp-gear-search">搜索装备词缀</label>
-                        <input type="search" id="pp-gear-search" placeholder="搜索装备词缀：如 移速、精魂、法术级、暴伤、护盾、电点伤、混抗…" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="PoE2OverlayUI.renderCustomGearList()" />
+                        <svg class="pp-search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="search" id="pp-gear-search" placeholder="搜索装备词缀：如 移速、精魂、法术级、暴伤、护盾、电点伤…" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="PoE2OverlayUI.renderCustomGearList()" />
                       </search>
                       <div class="row pp-cat-chips" id="pp-gear-cats"></div>
                     </div>
-                    <div class="dim" style="font-size:11.2px;line-height:1.45">
-                      勾选你 BD 需要的装备词缀后，可自由切换 <strong>7 种 PoE2 原生真彩色</strong>，并可选填「最低数值门槛」（例如移速填 <code>30</code> 只高亮 ≥30%，留空或填 <code>0</code> 代表任意数值全高亮）。
+                    <div class="dim" style="font-size:12px;line-height:1.5">
+                      勾选 BD 需求词缀后，可自由指定 7 种 PoE2 原生真彩色与最低数值门槛（留空或填 <code>0</code> 代表全档高亮）。修改后点顶栏「写入补丁」生效。
                     </div>
                     <div class="pp-custom-grid" id="pp-gear-list"></div>
                   </div>
                 </div>
 
-                <!-- Panel 3: Expedition Immunities & Free Keywords -->
-                <div role="tabpanel" id="pp-cpanel-expkw" aria-labelledby="pp-ctab-expkw" hidden>
+                <!-- Custom Tab 3: Expedition Immunities -->
+                <div role="tabpanel" id="pp-cpanel-exp" aria-labelledby="pp-ctab-exp" hidden>
                   <div class="pp-cpanel-inner stack">
-                    <div style="font-size:12px;font-weight:700;color:var(--gold-bright)">一、先祖探险遗物高危免疫自定义（只把真正克制你 BD 的免疫标鲜红，其余可降绿忽略）</div>
-                    <div class="pp-custom-grid" id="pp-exp-list" style="max-height:210px"></div>
+                    <div class="dim" style="font-size:12px">将克制当前 BD 的先祖探险遗物免疫标为必避鲜红，BD 不受影响的免疫可设为安全或忽略。</div>
+                    <div class="pp-custom-grid" id="pp-exp-list"></div>
+                  </div>
+                </div>
 
-                    <div style="font-size:12px;font-weight:700;color:var(--cyan-bright);margin-top:4px">二、自由关键词高亮任意冷门词缀（支持简体中文 / 英文片段，精准匹配客户端 `.csd` 原文）</div>
+                <!-- Custom Tab 4: Free Keywords -->
+                <div role="tabpanel" id="pp-cpanel-kw" aria-labelledby="pp-ctab-kw" hidden>
+                  <div class="pp-cpanel-inner stack">
+                    <div class="dim" style="font-size:12px">自由输入任意简中或英文词缀片段，精准匹配客户端 `.csd` 原文并按指定真彩色高亮。</div>
                     <div class="pp-kw-add-bar">
                       <input type="text" id="pp-kw-input" placeholder="输入词缀关键词（至少2字，如：箭袋获得的加成 / 感电强度 / 魔力偷取）" autocorrect="off" autocapitalize="none" spellcheck="false" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();PoE2OverlayUI.addCustomKeywordRule();}" />
                       <select id="pp-kw-scope" aria-label="作用范围">
@@ -832,147 +1091,149 @@
                         <option value="orange">醒目橙</option>
                         <option value="red">鲜红</option>
                       </select>
-                      <input type="text" id="pp-kw-tag" placeholder="短签(如 ★核心)" maxlength="14" style="max-width:118px" />
-                      <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.addCustomKeywordRule()">+ 添加规则</button>
+                      <input type="text" id="pp-kw-tag" placeholder="短签(如 核心)" maxlength="14" style="max-width:120px" />
+                      <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.addCustomKeywordRule()">添加规则</button>
                     </div>
-                    <div id="pp-kw-list" class="stack" style="gap:5px"></div>
+                    <div id="pp-kw-list" class="stack" style="gap:6px"></div>
                   </div>
-                </div>
-              </section>
-            </div>
-
-            <!-- Sub 1: Loot Filter -->
-            <div class="sub-pane" data-sub-pane="patches:filter">
-              <div class="grid-2">
-                <div class="card stack">
-                  <div class="card-title"><span>1.0 掉落过滤一键直装进游戏</span><span class="pill pill-emerald">官方合规</span></div>
-                  <div class="grid-equal" style="gap:10px">
-                    <div>
-                      <label class="field-label" for="pf-strict">过滤严格度</label>
-                      <select id="pf-strict">
-                        <option value="0">0 档 · 开荒全显</option>
-                        <option value="1">1 档 · 剧情常规</option>
-                        <option value="2" selected>2 档 · 异界标准（推荐）</option>
-                        <option value="3">3 档 · T15 严格</option>
-                        <option value="4">4 档 · 满油速刷极严</option>
-                        <option value="5">5 档 · 终局只捡大货</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label class="field-label" for="pf-lang">区服语言</label>
-                      <select id="pf-lang">
-                        <option value="global_en">国际服（英文底材名 · 汉化后通用）</option>
-                        <option value="cn_zh">腾讯国服（简体中文底材名）</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label class="field-label" for="pf-theme">光柱与配色主题</label>
-                      <select id="pf-theme">
-                        <option value="sanctum_gold">圣殿暗金（经典高对比）</option>
-                        <option value="neversink_classic">经典 NeverSink（红白高亮）</option>
-                        <option value="cyber_teal">秘法星图（青紫霓虹）</option>
-                        <option value="minimal_clean">极简护眼（低饱和清透）</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label class="field-label" for="pf-arch">职业高亮做装底材</label>
-                      <select id="pf-arch">
-                        <option value="ranger_bow">游侠 / 锐眼 / 亚马逊 · 弓与箭袋/闪避装</option>
-                        <option value="witch_caster">女巫 / 巫妖 / 法师 · 法杖法器/纯护盾装</option>
-                        <option value="merc_xbow">佣兵 / 战术家 · 战弩/护甲闪避装</option>
-                        <option value="monk_qstaff">武僧 / 武圣 · 节杖/闪避护盾装</option>
-                        <option value="warrior_slam">战士 / 泰坦 · 重锤盾牌/护甲装</option>
-                        <option value="duelist_sword">决斗者 / 剑盾 · 双手剑单手剑/盾甲</option>
-                        <option value="shadow_trap">暗影 / 陷阱 · 匕首陷阱/闪避护盾</option>
-                        <option value="druid_shape">德鲁伊 / 召唤 · 长杖权杖/甲盾装</option>
-                      </select>
-                    </div>
-                  </div>
-                  <label class="row" style="gap:8px;cursor:pointer;font-size:12.5px;color:var(--gold-bright)">
-                    <input type="checkbox" id="pf-voice" checked style="width:15px;height:15px;accent-color:#D8A85A" />
-                    <span>开启掉落实时语音报价值（≥1D 单品播报市价，100% 合规不改包）</span>
-                  </label>
-                  <div class="row" style="gap:8px">
-                    <button type="button" class="btn btn-primary" id="btn-pf-install" onclick="PoE2OverlayUI.installFilterNow()">一键生成并直装</button>
-                    <button type="button" class="btn btn-cyan" id="btn-pf-cloud" onclick="PoE2OverlayUI.syncCloudFilterNow()">同步网页 Pro 云端过滤</button>
-                    <button type="button" class="btn btn-ghost" onclick="PoE2OverlayUI.runChatCmd('/reloaditemfilter')">热重载 (F6)</button>
-                  </div>
-                </div>
-
-                <div class="card">
-                  <div class="card-title"><span>游戏目录已安装的过滤器 (.filter)</span></div>
-                  <div id="patch-filters-list" class="stack" style="max-height:310px;overflow-y:auto;gap:6px"></div>
                 </div>
               </div>
-            </div>
+            </section>
+          </div>
 
-            <!-- Sub 2: Client ZH Localization & Userscript -->
-            <div class="sub-pane" data-sub-pane="patches:i18n">
-              <div class="grid-equal">
-                <div class="card stack">
-                  <div class="card-title"><span>国际服客户端一键中文（Steam / Epic）</span><span class="pill pill-gold" id="patch-zh-badge">待检查</span></div>
-                  <p class="muted" style="margin:0;font-size:12.5px">原地激活国际服客户端自带的官方「繁體中文」界面与 1–5 章过场中文字幕，写入前自动校验并保留 SHA-256 备份。腾讯国服自带简体中文，无需执行此步。</p>
-                  <label class="row" style="align-items:flex-start;gap:8px;cursor:pointer;font-size:12px">
-                    <input type="checkbox" id="patch-zh-confirm" style="width:15px;height:15px;margin-top:2px;flex-shrink:0;accent-color:#D8A85A" />
-                    <span>我已完全退出游戏，知晓修改客户端资源属社区灰区（已开启自动备份与一键还原）</span>
-                  </label>
-                  <div class="row" style="gap:6px">
-                    <button type="button" class="btn btn-sm" id="btn-zh-status" onclick="PoE2OverlayUI.runClientZh('status')">只读体检</button>
-                    <button type="button" class="btn btn-primary btn-sm" id="btn-zh-apply" onclick="PoE2OverlayUI.runClientZh('apply')">一键安装客户端中文</button>
-                    <button type="button" class="btn btn-ghost btn-sm" id="btn-zh-restore" onclick="PoE2OverlayUI.runClientZh('restore')">一键还原原版</button>
-                  </div>
-                  <pre id="patch-zh-log" class="patch-console mono selectable">点击「只读体检」可安全核对 Steam 国际服 Bundles2 资源状态。</pre>
-                </div>
-
-                <div class="card stack">
-                  <div class="card-title"><span>网页市集与忍者网零风险汉化油猴脚本</span><span class="pill pill-emerald">100% 零风险</span></div>
-                  <p class="muted" style="margin:0;font-size:12.5px">不触碰游戏客户端，拉取 <code>poe2lab.cc</code> 最新 1.0 全量中英词库生成油猴脚本，专为 <code>pathofexile.com/trade2</code> 与 <code>poe.ninja</code> 提供双语对照（按 <kbd>Alt+T</kbd> 秒切）。</p>
+          <!-- ==================== SUB-TAB 4: 掉落过滤 (.filter) ==================== -->
+          <div class="sub-pane" data-sub-pane="patches:filter">
+            <div class="grid-2">
+              <div class="card stack">
+                <div class="card-title"><span>1.0 掉落过滤一键直装进游戏</span><span class="pill pill-emerald">官方合规</span></div>
+                <div class="grid-equal" style="gap:12px">
                   <div>
-                    <label class="field-label" for="patch-us-mode">词库显示模式</label>
-                    <select id="patch-us-mode">
-                      <option value="bilingual">中英双语对照（推荐，查价对照最稳）</option>
-                      <option value="zh_cn">纯简体中文</option>
-                      <option value="zh_cn_slang">简体中文 + 社区黑话简称</option>
+                    <label class="field-label" for="pf-strict">过滤严格度</label>
+                    <select id="pf-strict">
+                      <option value="0">0 档 · 开荒全显</option>
+                      <option value="1">1 档 · 剧情常规</option>
+                      <option value="2" selected>2 档 · 异界标准（推荐）</option>
+                      <option value="3">3 档 · T15 严格</option>
+                      <option value="4">4 档 · 满油速刷极严</option>
+                      <option value="5">5 档 · 终局只捡大货</option>
                     </select>
                   </div>
-                  <div class="row" style="gap:8px">
-                    <button type="button" class="btn btn-primary btn-sm" id="btn-us-export" onclick="PoE2OverlayUI.exportUserscript()">一键导出油猴脚本</button>
-                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('patches')">打开脚本目录</button>
+                  <div>
+                    <label class="field-label" for="pf-lang">区服语言</label>
+                    <select id="pf-lang">
+                      <option value="global_en">国际服（英文底材名 · 汉化后通用）</option>
+                      <option value="cn_zh">腾讯国服（简体中文底材名）</option>
+                    </select>
                   </div>
-                  <div id="patch-us-status" class="muted mono" style="font-size:12px"></div>
+                  <div>
+                    <label class="field-label" for="pf-theme">光柱与配色主题</label>
+                    <select id="pf-theme">
+                      <option value="sanctum_gold">圣殿暗金（经典高对比）</option>
+                      <option value="neversink_classic">经典 NeverSink（红白高亮）</option>
+                      <option value="cyber_teal">秘法星图（青紫霓虹）</option>
+                      <option value="minimal_clean">极简护眼（低饱和清透）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="pf-arch">职业高亮做装底材</label>
+                    <select id="pf-arch">
+                      <option value="ranger_bow">游侠 / 锐眼 / 亚马逊 · 弓与箭袋/闪避装</option>
+                      <option value="witch_caster">女巫 / 巫妖 / 法师 · 法杖法器/纯护盾装</option>
+                      <option value="merc_xbow">佣兵 / 战术家 · 战弩/护甲闪避装</option>
+                      <option value="monk_qstaff">武僧 / 武圣 · 节杖/闪避护盾装</option>
+                      <option value="warrior_slam">战士 / 泰坦 · 重锤盾牌/护甲装</option>
+                      <option value="duelist_sword">决斗者 / 剑盾 · 双手剑单手剑/盾甲</option>
+                      <option value="shadow_trap">暗影 / 陷阱 · 匕首陷阱/闪避护盾</option>
+                      <option value="druid_shape">德鲁伊 / 召唤 · 长杖权杖/甲盾装</option>
+                    </select>
+                  </div>
+                </div>
+                <label class="pp-toggle-row" style="padding:8px 10px">
+                  <input type="checkbox" role="switch" class="pp-switch" id="pf-voice" checked />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title" style="color:var(--gold-bright)">开启掉落实时语音报价值</div>
+                    <div class="pp-toggle-desc">单品 ≥1D 播报实时市价，纯过滤器触发不改客户端</div>
+                  </div>
+                </label>
+                <div class="row" style="gap:8px">
+                  <button type="button" class="btn btn-primary" id="btn-pf-install" onclick="PoE2OverlayUI.installFilterNow()">一键生成并直装</button>
+                  <button type="button" class="btn btn-cyan" id="btn-pf-cloud" onclick="PoE2OverlayUI.syncCloudFilterNow()">同步网页 Pro 云端过滤</button>
+                  <button type="button" class="btn btn-ghost" onclick="PoE2OverlayUI.runChatCmd('/reloaditemfilter')">热重载 (F6)</button>
                 </div>
               </div>
-            </div>
 
-            <!-- Sub 3: INI FPS Patch -->
-            <div class="sub-pane" data-sub-pane="patches:ini">
-              <div class="card stack" style="max-width:680px">
-                <div class="card-title"><span>团战稳帧与画质配置补丁 (poe2_production_Config.ini)</span><span class="pill pill-cyan mono" id="patch-ini-badge">检测中</span></div>
-                <div class="grid-equal">
-                  <div>
-                    <label class="field-label" for="pi-preset">性能优化方案</label>
-                    <select id="pi-preset">
-                      <option value="fps_turbo">团战极致稳帧（裂隙/迷雾防卡顿推荐）</option>
-                      <option value="balanced">画质帧率均衡（主流独显）</option>
-                      <option value="high_refresh">高刷高清流畅（144Hz+ 显卡）</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="field-label" for="pi-renderer">图形渲染引擎</label>
-                    <select id="pi-renderer">
-                      <option value="DirectX12">DirectX 12（PoE2 1.0 推荐）</option>
-                      <option value="Vulkan">Vulkan（DX12 闪退时切换）</option>
-                    </select>
-                  </div>
+              <div class="card stack">
+                <div class="card-title" style="margin-bottom:0">
+                  <span>游戏目录已安装的过滤器 (.filter)</span>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('documents')">打开过滤目录</button>
                 </div>
-                <div class="row" style="gap:16px;font-size:12.5px">
-                  <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="pi-subtitles" checked style="width:auto;accent-color:#D8A85A" /> 开启剧情字幕</label>
-                  <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="pi-reverb" checked style="width:auto;accent-color:#D8A85A" /> 关闭音频混响降卡顿</label>
-                  <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="pi-intro" style="width:auto;accent-color:#D8A85A" /> 重播开场动画</label>
+                <div id="patch-filters-list" class="stack" style="max-height:360px;overflow-y:auto;gap:6px"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== SUB-TAB 5: 汉化 · 油猴 · 稳帧 ==================== -->
+          <div class="sub-pane" data-sub-pane="patches:utilities">
+            <div class="pp-util-grid">
+              <div class="card stack">
+                <div class="card-title" style="margin-bottom:0"><span>国际服客户端汉化</span><span class="pill pill-gold" id="patch-zh-badge">待检查</span></div>
+                <div class="pp-realm-notice" id="patch-zh-cn-hint" hidden>当前为腾讯国服模式：国服已原生自带简体中文，仅游玩 Steam / Epic 国际服时才需要此功能。</div>
+                <p class="muted" style="margin:0;font-size:12.5px">原地激活国际服客户端自带的官方繁体中文界面与 1–5 章过场中文字幕，写入前自动校验并保留 SHA-256 备份。</p>
+                <label class="row" style="align-items:flex-start;flex-wrap:nowrap;gap:8px;cursor:pointer;font-size:12px">
+                  <input type="checkbox" id="patch-zh-confirm" style="width:15px;height:15px;margin-top:2px;flex-shrink:0;accent-color:#D8A85A" />
+                  <span>我已完全退出游戏，知晓修改客户端资源属社区灰区（已开启自动备份与一键还原）</span>
+                </label>
+                <div class="row" style="gap:6px">
+                  <button type="button" class="btn btn-sm" id="btn-zh-status" onclick="PoE2OverlayUI.runClientZh('status')">只读体检</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-zh-apply" onclick="PoE2OverlayUI.runClientZh('apply')">一键安装客户端中文</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-zh-restore" onclick="PoE2OverlayUI.runClientZh('restore')">还原原版</button>
+                </div>
+                <pre id="patch-zh-log" class="patch-console mono selectable">点击「只读体检」可安全核对 Steam 国际服 Bundles2 资源状态。</pre>
+              </div>
+
+              <div class="card stack">
+                <div class="card-title" style="margin-bottom:0"><span>网页市集与忍者网零风险油猴脚本</span><span class="pill pill-emerald">零风险</span></div>
+                <p class="muted" style="margin:0;font-size:12.5px">不触碰游戏客户端，拉取 <code>poe2lab.cc</code> 最新 1.0 全量中英词库生成油猴脚本，专为 <code>pathofexile.com/trade2</code> 与 <code>poe.ninja</code> 提供双语对照（按 <kbd>Alt+T</kbd> 秒切）。</p>
+                <div>
+                  <label class="field-label" for="patch-us-mode">词库显示模式</label>
+                  <select id="patch-us-mode">
+                    <option value="bilingual">中英双语对照（推荐，查价对照最稳）</option>
+                    <option value="zh_cn">纯简体中文</option>
+                    <option value="zh_cn_slang">简体中文 + 社区黑话简称</option>
+                  </select>
                 </div>
                 <div class="row" style="gap:8px">
-                  <button type="button" class="btn btn-primary" id="btn-pi-apply" onclick="PoE2OverlayUI.applyIniPatchNow()">安全合并写入（保留个人键位）</button>
-                  <button type="button" class="btn btn-ghost" id="btn-pi-restore" onclick="PoE2OverlayUI.restoreIniNow()">一键还原原版备份</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-us-export" onclick="PoE2OverlayUI.exportUserscript()">一键导出油猴脚本</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('patches')">打开脚本目录</button>
+                </div>
+                <div id="patch-us-status" class="muted mono" style="font-size:12px"></div>
+              </div>
+
+              <div class="card stack">
+                <div class="card-title" style="margin-bottom:0"><span>团战稳帧与画质配置补丁 (INI)</span><span class="pill pill-cyan mono" id="patch-ini-badge">检测中</span></div>
+                <div>
+                  <label class="field-label" for="pi-preset">性能优化方案</label>
+                  <select id="pi-preset">
+                    <option value="fps_turbo">团战极致稳帧（裂隙/迷雾防卡顿推荐）</option>
+                    <option value="balanced">画质帧率均衡（主流独显）</option>
+                    <option value="high_refresh">高刷高清流畅（144Hz+ 显卡）</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label" for="pi-renderer">图形渲染引擎</label>
+                  <select id="pi-renderer">
+                    <option value="DirectX12">DirectX 12（PoE2 1.0 推荐）</option>
+                    <option value="Vulkan">Vulkan（DX12 闪退时切换）</option>
+                  </select>
+                </div>
+                <div class="stack" style="gap:7px;font-size:12.5px">
+                  <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="pi-subtitles" checked style="width:auto;accent-color:#D8A85A" /> 开启剧情字幕</label>
+                  <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="pi-reverb" checked style="width:auto;accent-color:#D8A85A" /> 关闭音频混响降卡顿</label>
+                  <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="pi-intro" style="width:auto;accent-color:#D8A85A" /> 重播开场动画</label>
+                </div>
+                <div class="row" style="gap:8px">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-pi-apply" onclick="PoE2OverlayUI.applyIniPatchNow()">安全合并写入（保留键位）</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pi-restore" onclick="PoE2OverlayUI.restoreIniNow()">还原备份</button>
                 </div>
                 <div id="patch-ini-meta" class="dim mono" style="font-size:12px"></div>
               </div>
@@ -1067,7 +1328,7 @@
 
             <!-- Sub 1: Dual-Realm & Popup Settings -->
             <div class="sub-pane active" data-sub-pane="settings:realm">
-              <div class="card stack" style="max-width:820px">
+              <div class="card stack">
                 <div class="card-title"><span>双区服、本机 Cookie 与浮窗设置</span><span class="pill pill-emerald">Cookie 仅存本机</span></div>
                 <div class="grid-equal">
                   <div>
@@ -1158,7 +1419,7 @@
 
             <!-- Sub 2: Global Hotkeys & Elevation Diagnostics -->
             <div class="sub-pane" data-sub-pane="settings:hotkeys">
-              <div class="card stack" style="max-width:820px">
+              <div class="card stack">
                 <div class="card-title">
                   <span>全局快捷键状态诊断与自定义改键</span>
                   <div class="row" style="gap:6px">
@@ -1180,7 +1441,7 @@
 
             <!-- Sub 3: PoB2 Build Binding -->
             <div class="sub-pane" data-sub-pane="settings:pob2">
-              <div class="card stack" style="max-width:680px">
+              <div class="card stack">
                 <div class="card-title"><span>Alt+E 换装算伤 · 绑定当前角色构筑</span></div>
                 <div class="grid-equal">
                   <div>
@@ -1260,6 +1521,21 @@
         </div>
         <span class="mono footer-status" id="footer-status">就绪 · poe2lab.cc</span>
       </footer>
+    </div>
+
+    <!-- 8-Direction Frameless Window Resize Handles -->
+    <div class="resize-handle resize-n" data-resize-edge="n" aria-hidden="true"></div>
+    <div class="resize-handle resize-s" data-resize-edge="s" aria-hidden="true"></div>
+    <div class="resize-handle resize-w" data-resize-edge="w" aria-hidden="true"></div>
+    <div class="resize-handle resize-e" data-resize-edge="e" aria-hidden="true"></div>
+    <div class="resize-handle resize-nw" data-resize-edge="nw" aria-hidden="true"></div>
+    <div class="resize-handle resize-ne" data-resize-edge="ne" aria-hidden="true"></div>
+    <div class="resize-handle resize-sw" data-resize-edge="sw" aria-hidden="true"></div>
+    <div class="resize-handle resize-se" data-resize-edge="se" aria-hidden="true" title="拖动右下角调整窗口大小">
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
+        <line x1="9" y1="3" x2="3" y2="9"/>
+        <line x1="9" y1="6.5" x2="6.5" y2="9"/>
+      </svg>
     </div>
   </div>
 

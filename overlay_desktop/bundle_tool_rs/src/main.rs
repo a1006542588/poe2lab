@@ -1,7 +1,7 @@
 use oozextract::Extractor;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -153,6 +153,8 @@ fn decompress_bundle_range(bundle_bytes: &[u8], offset: usize, length: usize) ->
         let mut decomp = vec![0u8; chunk_uncomp_len];
         if hdr.compressor == 3 && comp_len == chunk_uncomp_len {
             decomp.copy_from_slice(comp_slice);
+        } else if comp_len == chunk_uncomp_len + 2 && comp_slice[0] == 0xCC && comp_slice[1] == 0x06 {
+            decomp.copy_from_slice(&comp_slice[2..]);
         } else {
             extractor
                 .read_from_slice(comp_slice, &mut decomp)
@@ -244,7 +246,6 @@ struct DirRec {
 struct BundleIndex {
     bundles: Vec<BundleRec>,
     files: Vec<FileRec>,
-    file_pos_by_hash: HashMap<u64, usize>,
     dirs: Vec<DirRec>,
     dir_bundle_raw: Vec<u8>,
     use_murmur: bool,
@@ -310,6 +311,14 @@ fn fnv1a_64(path: &str) -> u64 {
 
 impl BundleIndex {
     fn parse(index_bundle_bytes: &[u8]) -> Result<Self, String> {
+        Self::parse_opts(index_bundle_bytes, true)
+    }
+
+    fn parse_light(index_bundle_bytes: &[u8]) -> Result<Self, String> {
+        Self::parse_opts(index_bundle_bytes, false)
+    }
+
+    fn parse_opts(index_bundle_bytes: &[u8], keep_dir_bundle: bool) -> Result<Self, String> {
         let raw = decompress_bundle_all(index_bundle_bytes)?;
         let mut pos = 0usize;
 
@@ -334,56 +343,59 @@ impl BundleIndex {
 
         let file_count = read_u32_le(&raw, pos)? as usize;
         pos += 4;
+        let files_bytes_end = pos + file_count * 20;
+        if files_bytes_end > raw.len() {
+            return Err("Truncated file record in _.index.bin".into());
+        }
         let mut files = Vec::with_capacity(file_count);
-        let mut file_pos_by_hash = HashMap::with_capacity(file_count);
-        for i in 0..file_count {
-            if pos + 20 > raw.len() {
-                return Err("Truncated file record in _.index.bin".into());
-            }
-            let path_hash = read_u64_le(&raw, pos)?;
-            let bundle_index = read_u32_le(&raw, pos + 8)?;
-            let offset = read_u32_le(&raw, pos + 12)?;
-            let size = read_u32_le(&raw, pos + 16)?;
-            pos += 20;
-            file_pos_by_hash.insert(path_hash, i);
+        for chunk in raw[pos..files_bytes_end].chunks_exact(20) {
             files.push(FileRec {
-                path_hash,
-                bundle_index,
-                offset,
-                size,
+                path_hash: u64::from_le_bytes(chunk[0..8].try_into().unwrap()),
+                bundle_index: u32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                offset: u32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+                size: u32::from_le_bytes(chunk[16..20].try_into().unwrap()),
             });
         }
+        pos = files_bytes_end;
 
         let dir_count = read_u32_le(&raw, pos)? as usize;
         pos += 4;
-        let mut dirs = Vec::with_capacity(dir_count);
-        for _ in 0..dir_count {
-            if pos + 20 > raw.len() {
-                return Err("Truncated dir record in _.index.bin".into());
-            }
-            dirs.push(DirRec {
-                path_hash: read_u64_le(&raw, pos)?,
-                offset: read_u32_le(&raw, pos + 8)?,
-                size: read_u32_le(&raw, pos + 12)?,
-                recursive_size: read_u32_le(&raw, pos + 16)?,
-            });
-            pos += 20;
+        let dirs_bytes_end = pos + dir_count * 20;
+        if dirs_bytes_end > raw.len() {
+            return Err("Truncated dir record in _.index.bin".into());
         }
-        let dir_bundle_raw = raw[pos..].to_vec();
-        let use_murmur = dirs
-            .first()
-            .map(|d| d.path_hash == MURMUR_EMPTY_HASH)
+        let first_dir_hash = if dir_count > 0 {
+            Some(read_u64_le(&raw, pos)?)
+        } else {
+            None
+        };
+        let use_murmur = first_dir_hash
+            .map(|h| h == MURMUR_EMPTY_HASH)
             .unwrap_or(true);
-        if let Some(d0) = dirs.first() {
-            if d0.path_hash != MURMUR_EMPTY_HASH && d0.path_hash != FNV_EMPTY_HASH {
-                return Err(format!("Unsupported index hash algorithm: 0x{:016x}", d0.path_hash));
+        if let Some(h0) = first_dir_hash {
+            if h0 != MURMUR_EMPTY_HASH && h0 != FNV_EMPTY_HASH {
+                return Err(format!("Unsupported index hash algorithm: 0x{:016x}", h0));
             }
         }
+
+        let (dirs, dir_bundle_raw) = if keep_dir_bundle {
+            let mut dirs = Vec::with_capacity(dir_count);
+            for chunk in raw[pos..dirs_bytes_end].chunks_exact(20) {
+                dirs.push(DirRec {
+                    path_hash: u64::from_le_bytes(chunk[0..8].try_into().unwrap()),
+                    offset: u32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                    size: u32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+                    recursive_size: u32::from_le_bytes(chunk[16..20].try_into().unwrap()),
+                });
+            }
+            (dirs, raw[dirs_bytes_end..].to_vec())
+        } else {
+            (Vec::new(), Vec::new())
+        };
 
         Ok(BundleIndex {
             bundles,
             files,
-            file_pos_by_hash,
             dirs,
             dir_bundle_raw,
             use_murmur,
@@ -399,9 +411,34 @@ impl BundleIndex {
         }
     }
 
+    fn find_file_indices_batch(&self, wanted_hashes: &[u64]) -> HashMap<u64, usize> {
+        let mut need: HashMap<u64, usize> = HashMap::with_capacity(wanted_hashes.len() * 2 + 8);
+        for &h in wanted_hashes {
+            need.insert(h, usize::MAX);
+        }
+        let mut remaining = need.len();
+        if remaining == 0 {
+            return need;
+        }
+        for (i, f) in self.files.iter().enumerate() {
+            if let Some(slot) = need.get_mut(&f.path_hash) {
+                if *slot == usize::MAX {
+                    *slot = i;
+                    remaining -= 1;
+                    if remaining == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        need.retain(|_, v| *v != usize::MAX);
+        need
+    }
+
+    #[allow(dead_code)]
     fn find_file(&self, virtual_path: &str) -> Option<&FileRec> {
         let h = self.hash_path(virtual_path);
-        self.file_pos_by_hash.get(&h).map(|&idx| &self.files[idx])
+        self.files.iter().find(|f| f.path_hash == h)
     }
 
     fn serialize(&self) -> Result<Vec<u8>, String> {
@@ -970,6 +1007,8 @@ fn is_target_price_path(p: &str) -> bool {
         || low == "data/balance/clientstrings.datc64"
         || low.ends_with("/minimapicons.datc64")
         || low == "data/balance/minimapicons.datc64"
+        || low.ends_with("/waystonestashtabsubgroups.datc64")
+        || low == "data/balance/waystonestashtabsubgroups.datc64"
     {
         return true;
     }
@@ -995,10 +1034,26 @@ fn is_target_price_path(p: &str) -> bool {
     {
         return true;
     }
+    if let Some(rest) = low.strip_prefix("art/textures/interface/2d/2dart/uiimages/ingame/gemcuttingnew/") {
+        let fname = rest.strip_prefix("4k/").unwrap_or(rest);
+        if let Some(after_prefix) = fname.strip_prefix("bookmarktier") {
+            let num_str = after_prefix
+                .strip_suffix(".dds.header")
+                .or_else(|| after_prefix.strip_suffix(".dds"));
+            if let Some(ns) = num_str {
+                if let Ok(tier) = ns.parse::<u32>() {
+                    // Explicitly skip bookmarktier0 (spirit/beast icon); include 1..=20 only
+                    if (1..=20).contains(&tier) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
     false
 }
 
-fn cmd_inspect(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, String> {
+fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
     let kind_str = match client {
         ClientKind::Bundles2(_) => "bundles2",
@@ -1006,35 +1061,52 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
     };
     let cur_idx_bytes = read_current_index_bytes(&client)?;
     let cur_sha = sha256_hex(&cur_idx_bytes);
-    let idx = BundleIndex::parse(&cur_idx_bytes)?;
+    let idx = if fast_mode {
+        BundleIndex::parse_light(&cur_idx_bytes)?
+    } else {
+        BundleIndex::parse(&cur_idx_bytes)?
+    };
     let has_custom_bundle = idx
         .bundles
         .iter()
         .any(|b| b.name == CUSTOM_BUNDLE_REL_BUNDLES2 || b.name == CUSTOM_BUNDLE_REL_GGPK);
 
-    let targets = idx.list_matching_paths(is_target_price_path)?;
-    let mut target_bundles: HashMap<String, String> = HashMap::new();
-    for tp in &targets {
-        if let Some(fr) = idx.find_file(tp) {
-            if let Some(br) = idx.bundles.get(fr.bundle_index as usize) {
-                target_bundles.insert(tp.clone(), br.name.clone());
+    let (targets, target_bundles) = if fast_mode {
+        (Vec::new(), HashMap::new())
+    } else {
+        let targets = idx.list_matching_paths(is_target_price_path)?;
+        let hashes: Vec<u64> = targets.iter().map(|tp| idx.hash_path(tp)).collect();
+        let pos_map = idx.find_file_indices_batch(&hashes);
+        let mut target_bundles: HashMap<String, String> = HashMap::new();
+        for (tp, h) in targets.iter().zip(hashes.iter()) {
+            if let Some(&fidx) = pos_map.get(h) {
+                if let Some(br) = idx.bundles.get(idx.files[fidx].bundle_index as usize) {
+                    target_bundles.insert(tp.clone(), br.name.clone());
+                }
             }
         }
-    }
+        (targets, target_bundles)
+    };
+    let lang_probes: [(&str, String); 3] = [
+        ("simplified chinese", "data/balance/simplified chinese/baseitemtypes.datc64".to_string()),
+        ("traditional chinese", "data/balance/traditional chinese/baseitemtypes.datc64".to_string()),
+        ("english", "data/balance/baseitemtypes.datc64".to_string()),
+    ];
+    let probe_hashes: Vec<u64> = lang_probes.iter().map(|(_, p)| idx.hash_path(p)).collect();
+    let probe_map = idx.find_file_indices_batch(&probe_hashes);
     let mut langs = Vec::new();
-    for lang in ["simplified chinese", "traditional chinese", "english"] {
-        let probe = if lang == "english" {
-            "data/balance/baseitemtypes.datc64".to_string()
-        } else {
-            format!("data/balance/{}/baseitemtypes.datc64", lang)
-        };
-        if idx.find_file(&probe).is_some() {
-            langs.push(lang.to_string());
+    for ((lang, _), h) in lang_probes.iter().zip(probe_hashes.iter()) {
+        if probe_map.contains_key(h) {
+            langs.push((*lang).to_string());
         }
     }
 
     let manifest = load_manifest(backup_dir);
     let backup_exists = backup_dir.join("orig_index.bin").is_file();
+    let orig_index_sha = manifest
+        .as_ref()
+        .map(|m| m.orig_index_sha256.clone())
+        .unwrap_or_default();
     let game_updated_since_patch = manifest
         .as_ref()
         .map(|m| !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256 && cur_sha != m.orig_index_sha256)
@@ -1047,6 +1119,7 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
         "bundle_count": idx.bundles.len(),
         "file_count": idx.files.len(),
         "index_sha256": cur_sha,
+        "orig_index_sha256": orig_index_sha,
         "is_patched": has_custom_bundle,
         "has_backup": backup_exists,
         "game_updated_since_patch": game_updated_since_patch,
@@ -1062,7 +1135,7 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
 fn get_pristine_index_bytes(client: &ClientKind, backup_dir: &Path) -> Result<(Vec<u8>, bool), String> {
     let cur_bytes = read_current_index_bytes(client)?;
     let cur_sha = sha256_hex(&cur_bytes);
-    let cur_idx = BundleIndex::parse(&cur_bytes)?;
+    let cur_idx = BundleIndex::parse_light(&cur_bytes)?;
     let currently_patched = cur_idx
         .bundles
         .iter()
@@ -1087,18 +1160,26 @@ fn cmd_extract(
     backup_dir: &Path,
     out_dir: &Path,
     paths: &[String],
+    skip_missing_bundles: bool,
 ) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
     let (pristine_bytes, from_backup) = get_pristine_index_bytes(&client, backup_dir)?;
-    let idx = BundleIndex::parse(&pristine_bytes)?;
+    let idx = BundleIndex::parse_light(&pristine_bytes)?;
     fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
 
-    // Group files by bundle index so each source bundle is read only once
+    // Group files by bundle index so each source bundle is read only once (single linear scan over files)
+    let norm_paths: Vec<String> = paths
+        .iter()
+        .map(|p| p.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase())
+        .collect();
+    let hashes: Vec<u64> = norm_paths.iter().map(|p| idx.hash_path(p)).collect();
+    let pos_map = idx.find_file_indices_batch(&hashes);
+
     let mut by_bundle: HashMap<u32, Vec<(String, u32, u32)>> = HashMap::new();
     let mut missing = Vec::new();
-    for p in paths {
-        let norm = p.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase();
-        if let Some(fr) = idx.find_file(&norm) {
+    for (norm, h) in norm_paths.into_iter().zip(hashes.into_iter()) {
+        if let Some(&fidx) = pos_map.get(&h) {
+            let fr = &idx.files[fidx];
             by_bundle
                 .entry(fr.bundle_index)
                 .or_default()
@@ -1109,12 +1190,26 @@ fn cmd_extract(
     }
 
     let mut extracted = Vec::new();
+    let mut missing_bundles = Vec::new();
+    let mut missing_bundle_paths = Vec::new();
     for (bidx, group) in by_bundle {
         let brec = idx
             .bundles
             .get(bidx as usize)
             .ok_or_else(|| format!("Bundle index {} out of bounds", bidx))?;
-        let bbytes = read_bundle_bytes(&client, &brec.name)?;
+        let bbytes = match read_bundle_bytes(&client, &brec.name) {
+            Ok(b) => b,
+            Err(e) => {
+                if skip_missing_bundles {
+                    missing_bundles.push(brec.name.clone());
+                    for (vpath, _, _) in group {
+                        missing_bundle_paths.push(vpath);
+                    }
+                    continue;
+                }
+                return Err(e);
+            }
+        };
         for (vpath, off, sz) in group {
             let content = decompress_bundle_range(&bbytes, off as usize, sz as usize)?;
             let out_file = out_dir.join(vpath.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -1133,6 +1228,8 @@ fn cmd_extract(
         "from_pristine_backup": from_backup,
         "extracted": extracted,
         "missing": missing,
+        "missing_bundles": missing_bundles,
+        "missing_bundle_paths": missing_bundle_paths,
     }))
 }
 
@@ -1156,7 +1253,12 @@ fn collect_staged_files(root: &Path, cur: &Path, out: &mut Vec<(String, Vec<u8>)
     Ok(())
 }
 
-fn cmd_apply(game_dir: &Path, stage_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, String> {
+fn cmd_apply(
+    game_dir: &Path,
+    stage_dir: &Path,
+    backup_dir: &Path,
+    merge_mode: bool,
+) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
     let mut staged = Vec::new();
     collect_staged_files(stage_dir, stage_dir, &mut staged)?;
@@ -1165,28 +1267,120 @@ fn cmd_apply(game_dir: &Path, stage_dir: &Path, backup_dir: &Path) -> Result<ser
     }
     staged.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let (pristine_idx_bytes, used_backup) = get_pristine_index_bytes(&client, backup_dir)?;
-    let orig_sha = sha256_hex(&pristine_idx_bytes);
+    let cur_idx_bytes = read_current_index_bytes(&client)?;
+    let cur_idx_sha = sha256_hex(&cur_idx_bytes);
+    let cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    let cur_is_patched = cur_idx
+        .bundles
+        .iter()
+        .any(|b| b.name == CUSTOM_BUNDLE_REL_BUNDLES2 || b.name == CUSTOM_BUNDLE_REL_GGPK);
 
-    // Ensure pristine backup is persisted BEFORE modifying any game file!
-    fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
-    let bak_idx_path = backup_dir.join("orig_index.bin");
-    if !used_backup || !bak_idx_path.is_file() {
-        atomic_write_file(&bak_idx_path, &pristine_idx_bytes)?;
-    }
-
-    let mut idx = BundleIndex::parse(&pristine_idx_bytes)?;
-    // Strip any stale custom bundle record from index before appending fresh bundle
     let custom_name = match client {
         ClientKind::Bundles2(_) => CUSTOM_BUNDLE_REL_BUNDLES2,
         ClientKind::Ggpk(_) => CUSTOM_BUNDLE_REL_GGPK,
     };
 
-    // Pack all staged files sequentially into ONE uncompressed Kraken bundle
+    fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
+    let bak_idx_path = backup_dir.join("orig_index.bin");
+
+    // Resolve target BundleIndex without redundant 142MB Oodle decompressions!
+    // Safety invariant: NEVER overwrite orig_index.bin with an already-patched index!
+    let (mut idx, orig_sha, used_backup, prev_cur_idx): (BundleIndex, String, bool, Option<BundleIndex>) =
+        if cur_is_patched {
+            let existing_m = load_manifest(backup_dir).ok_or_else(|| {
+                "Refusing to proceed: client is patched but patch_state.json backup metadata is missing; please restore or verify game files first.".to_string()
+            })?;
+            if !bak_idx_path.is_file() || cur_idx_sha != existing_m.patched_index_sha256 {
+                return Err("Refusing to proceed: client is patched but pristine orig_index.bin backup is missing or index changed externally; please verify game files or restore first.".into());
+            }
+            if merge_mode {
+                // In --merge mode, every previously patched file in cur_idx stays in final_files (preserved or updated),
+                // so mutating cur_idx directly is 100% bit-identical to rebuilding from orig_index.bin,
+                // while skipping 142MB read/hash/decompress of orig_index.bin (verified intact on restore)!
+                let bak_len = fs::metadata(&bak_idx_path).map(|m| m.len()).unwrap_or(0);
+                if bak_len < BUNDLE_HEADER_SIZE as u64 {
+                    return Err("Refusing to proceed: orig_index.bin backup is missing or empty.".into());
+                }
+                (cur_idx, existing_m.orig_index_sha256.clone(), true, None)
+            } else {
+                let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+                let orig_h = sha256_hex(&orig_bytes);
+                if orig_h != existing_m.orig_index_sha256 {
+                    return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
+                }
+                let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+                if orig_parsed
+                    .bundles
+                    .iter()
+                    .any(|b| b.name == CUSTOM_BUNDLE_REL_BUNDLES2 || b.name == CUSTOM_BUNDLE_REL_GGPK)
+                {
+                    return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
+                }
+                (orig_parsed, orig_h, true, Some(cur_idx))
+            }
+        } else {
+            if merge_mode {
+                return Err("Incremental --merge requires client to already be patched with a valid backup.".into());
+            }
+            atomic_write_file(&bak_idx_path, &cur_idx_bytes)?;
+            (cur_idx, cur_idx_sha.clone(), false, None)
+        };
+    let _ = prev_cur_idx;
+
+    // Build final file map: in --merge mode, carry over all untouched files from current custom bundle!
+    let mut final_files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut preserved_count = 0usize;
+    if merge_mode {
+        let existing_manifest = load_manifest(backup_dir)
+            .ok_or_else(|| "Missing patch_state.json for incremental --merge".to_string())?;
+        let cur_custom_bidx = idx
+            .bundles
+            .iter()
+            .position(|b| b.name == custom_name)
+            .ok_or_else(|| format!("Active custom bundle '{}' not found in current index", custom_name))?
+            as u32;
+        let cur_custom_bundle_bytes = read_bundle_bytes(&client, custom_name)?;
+        let cur_custom_raw = decompress_bundle_all(&cur_custom_bundle_bytes)?;
+
+        let prev_norms: Vec<String> = existing_manifest
+            .patched_files
+            .iter()
+            .map(|p| p.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase())
+            .collect();
+        let prev_hashes: Vec<u64> = prev_norms.iter().map(|p| idx.hash_path(p)).collect();
+        let prev_pos = idx.find_file_indices_batch(&prev_hashes);
+        for (norm, h) in prev_norms.into_iter().zip(prev_hashes.into_iter()) {
+            if let Some(&fidx) = prev_pos.get(&h) {
+                let fr = &idx.files[fidx];
+                if fr.bundle_index == cur_custom_bidx {
+                    let s = fr.offset as usize;
+                    let e = s + (fr.size as usize);
+                    if e <= cur_custom_raw.len() {
+                        final_files.insert(norm, cur_custom_raw[s..e].to_vec());
+                        preserved_count += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    let updated_count = staged.len();
+    for (vpath, data) in staged {
+        if final_files.contains_key(&vpath) {
+            preserved_count = preserved_count.saturating_sub(1);
+        }
+        final_files.insert(vpath, data);
+    }
+
+    // Resolve all final file hashes in ONE single linear scan
+    let final_hashes: Vec<u64> = final_files.keys().map(|vp| idx.hash_path(vp)).collect();
+    let final_pos_map = idx.find_file_indices_batch(&final_hashes);
+
+    // Pack all final files sequentially into ONE uncompressed Kraken bundle
     let mut raw_bundle_payload: Vec<u8> = Vec::new();
-    let mut placements: Vec<(String, u32, u32, String)> = Vec::new();
-    for (vpath, data) in &staged {
-        if idx.find_file(vpath).is_none() {
+    let mut placements: Vec<(String, u64, u32, u32, String)> = Vec::new();
+    for ((vpath, data), h) in final_files.iter().zip(final_hashes.iter()) {
+        if !final_pos_map.contains_key(h) {
             return Err(format!(
                 "Staged virtual path '{}' does not exist in game _.index.bin",
                 vpath
@@ -1195,7 +1389,7 @@ fn cmd_apply(game_dir: &Path, stage_dir: &Path, backup_dir: &Path) -> Result<ser
         let off = raw_bundle_payload.len() as u32;
         let sz = data.len() as u32;
         raw_bundle_payload.extend_from_slice(data);
-        placements.push((vpath.clone(), off, sz, sha256_hex(data)));
+        placements.push((vpath.clone(), *h, off, sz, sha256_hex(data)));
     }
     let encoded_custom_bundle = encode_bundle_uncompressed_kraken(&raw_bundle_payload)?;
 
@@ -1219,11 +1413,9 @@ fn cmd_apply(game_dir: &Path, stage_dir: &Path, backup_dir: &Path) -> Result<ser
     };
 
     // Redirect target FileRec entries to our custom bundle
-    for (vpath, off, sz, _) in &placements {
-        let h = idx.hash_path(vpath);
-        let fidx = *idx
-            .file_pos_by_hash
-            .get(&h)
+    for (vpath, h, off, sz, _) in &placements {
+        let fidx = *final_pos_map
+            .get(h)
             .ok_or_else(|| format!("File hash disappeared for {}", vpath))?;
         idx.files[fidx].bundle_index = custom_bidx;
         idx.files[fidx].offset = *off;
@@ -1233,11 +1425,10 @@ fn cmd_apply(game_dir: &Path, stage_dir: &Path, backup_dir: &Path) -> Result<ser
     let new_idx_bytes = idx.serialize()?;
     let patched_sha = sha256_hex(&new_idx_bytes);
 
-    // Self-check serialized index parses cleanly before touching disk
-    let _ = BundleIndex::parse(&new_idx_bytes)?;
-
     let mut manifest = load_manifest(backup_dir).unwrap_or_default();
-    manifest.orig_index_sha256 = orig_sha;
+    if !used_backup || manifest.orig_index_sha256.is_empty() {
+        manifest.orig_index_sha256 = orig_sha;
+    }
     manifest.patched_index_sha256 = patched_sha.clone();
     manifest.patched_files = placements.iter().map(|p| p.0.clone()).collect();
 
@@ -1292,16 +1483,21 @@ fn cmd_apply(game_dir: &Path, stage_dir: &Path, backup_dir: &Path) -> Result<ser
         }
     }
 
-    // Post-write full readback verification!
+    // Post-write full readback verification (lightweight parse + single linear scan!)
     let verify_idx_bytes = read_current_index_bytes(&client)?;
-    let verify_idx = BundleIndex::parse(&verify_idx_bytes)?;
+    let verify_idx = BundleIndex::parse_light(&verify_idx_bytes)?;
     let verify_bundle_bytes = read_bundle_bytes(&client, custom_name)?;
-    for (vpath, _, _, expected_sha) in &placements {
-        let fr = verify_idx
-            .find_file(vpath)
+    let verify_bundle_raw = decompress_bundle_all(&verify_bundle_bytes)?;
+    let verify_hashes: Vec<u64> = placements.iter().map(|p| p.1).collect();
+    let verify_pos = verify_idx.find_file_indices_batch(&verify_hashes);
+    for (vpath, h, _, _, expected_sha) in &placements {
+        let fidx = *verify_pos
+            .get(h)
             .ok_or_else(|| format!("Post-write verify missing {}", vpath))?;
-        let got = decompress_bundle_range(&verify_bundle_bytes, fr.offset as usize, fr.size as usize)?;
-        if sha256_hex(&got) != *expected_sha {
+        let fr = &verify_idx.files[fidx];
+        let s = fr.offset as usize;
+        let e = s + (fr.size as usize);
+        if e > verify_bundle_raw.len() || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha {
             // Auto-rollback immediately!
             let _ = cmd_restore(game_dir, backup_dir);
             return Err(format!("Post-write SHA-256 verification failed for {}; auto-rolled back!", vpath));
@@ -1312,6 +1508,9 @@ fn cmd_apply(game_dir: &Path, stage_dir: &Path, backup_dir: &Path) -> Result<ser
     Ok(serde_json::json!({
         "ok": true,
         "client_kind": manifest.client_kind,
+        "merged": merge_mode,
+        "updated_count": updated_count,
+        "preserved_count": preserved_count,
         "patched_count": placements.len(),
         "patched_files": manifest.patched_files,
         "custom_bundle_bytes": encoded_custom_bundle.len(),
@@ -1326,7 +1525,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
     let manifest = load_manifest(backup_dir);
     let cur_bytes = read_current_index_bytes(&client)?;
     let cur_sha = sha256_hex(&cur_bytes);
-    let cur_idx = BundleIndex::parse(&cur_bytes)?;
+    let cur_idx = BundleIndex::parse_light(&cur_bytes)?;
     let is_patched = cur_idx
         .bundles
         .iter()
@@ -1404,16 +1603,1352 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
     }))
 }
 
+// =========================================================================
+// Pure-Rust Zero-Dependency BC7 (DXGI_FORMAT_BC7_UNORM = 98) Codec
+//   - Full 8-Mode (0..7) Spec-Exact Decoder
+//   - High-PSNR Mode 6 PCA + Iterative Least-Squares + P-Bit Encoder
+//   - DX10 DDS & PoE2 Companion .dds.header Batch Processor
+// =========================================================================
+
+const BC7_WEIGHTS_2: [u32; 4] = [0, 21, 43, 64];
+const BC7_WEIGHTS_3: [u32; 8] = [0, 9, 18, 27, 37, 46, 55, 64];
+const BC7_WEIGHTS_4: [u32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+
+const BC7_PARTITION_2: [[u8; 16]; 64] = [
+    [0,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1], [0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1],
+    [0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1], [0,0,0,1,0,0,1,1,0,0,1,1,0,1,1,1],
+    [0,0,0,0,0,0,0,1,0,0,0,1,0,0,1,1], [0,0,1,1,0,1,1,1,0,1,1,1,1,1,1,1],
+    [0,0,0,1,0,0,1,1,0,1,1,1,1,1,1,1], [0,0,0,0,0,0,0,1,0,0,1,1,0,1,1,1],
+    [0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,1], [0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1],
+    [0,0,0,0,0,0,0,1,0,1,1,1,1,1,1,1], [0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1],
+    [0,0,0,1,0,1,1,1,1,1,1,1,1,1,1,1], [0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1],
+    [0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1], [0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1],
+    [0,0,0,0,1,0,0,0,1,1,1,0,1,1,1,1], [0,1,1,1,0,0,0,1,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,1,0,0,0,1,1,1,0], [0,1,1,1,0,0,1,1,0,0,0,1,0,0,0,0],
+    [0,0,1,1,0,0,0,1,0,0,0,0,0,0,0,0], [0,0,0,0,1,0,0,0,1,1,0,0,1,1,1,0],
+    [0,0,0,0,0,0,0,0,1,0,0,0,1,1,0,0], [0,1,1,1,0,0,1,1,0,0,1,1,0,0,0,1],
+    [0,0,1,1,0,0,0,1,0,0,0,1,0,0,0,0], [0,0,0,0,1,0,0,0,1,0,0,0,1,1,0,0],
+    [0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,0], [0,0,1,1,0,1,1,0,0,1,1,0,1,1,0,0],
+    [0,0,0,1,0,1,1,1,1,1,1,0,1,0,0,0], [0,0,0,0,1,1,1,1,1,1,1,1,0,0,0,0],
+    [0,1,1,1,0,0,0,1,1,0,0,0,1,1,1,0], [0,0,1,1,1,0,0,1,1,0,0,1,1,1,0,0],
+    [0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1], [0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1],
+    [0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0], [0,0,1,1,0,0,1,1,1,1,0,0,1,1,0,0],
+    [0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0], [0,1,0,1,0,1,0,1,1,0,1,0,1,0,1,0],
+    [0,1,1,0,1,0,0,1,0,1,1,0,1,0,0,1], [0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1],
+    [0,1,1,1,0,0,1,1,1,1,0,0,1,1,1,0], [0,0,0,1,0,0,1,1,1,1,0,0,1,0,0,0],
+    [0,0,1,1,0,0,1,0,0,1,0,0,1,1,0,0], [0,0,1,1,1,0,1,1,1,1,0,1,1,1,0,0],
+    [0,1,1,0,1,0,0,1,1,0,0,1,0,1,1,0], [0,0,1,1,1,1,0,0,1,1,0,0,0,0,1,1],
+    [0,1,1,0,0,1,1,0,1,0,0,1,1,0,0,1], [0,0,0,0,0,1,1,0,0,1,1,0,0,0,0,0],
+    [0,1,0,0,1,1,1,0,0,1,0,0,0,0,0,0], [0,0,1,0,0,1,1,1,0,0,1,0,0,0,0,0],
+    [0,0,0,0,0,0,1,0,0,1,1,1,0,0,1,0], [0,0,0,0,0,1,0,0,1,1,1,0,0,1,0,0],
+    [0,1,1,0,1,1,0,0,1,0,0,1,0,0,1,1], [0,0,1,1,0,1,1,0,1,1,0,0,1,0,0,1],
+    [0,1,1,0,0,0,1,1,1,0,0,1,1,1,0,0], [0,0,1,1,1,0,0,1,1,1,0,0,0,1,1,0],
+    [0,1,1,0,1,1,0,0,1,1,0,0,1,0,0,1], [0,1,1,0,0,0,1,1,0,0,1,1,1,0,0,1],
+    [0,1,1,1,1,1,1,0,1,0,0,0,0,0,0,1], [0,0,0,1,1,0,0,0,1,1,1,0,0,1,1,1],
+    [0,0,0,0,1,1,1,1,0,0,1,1,0,0,1,1], [0,0,1,1,0,0,1,1,1,1,1,1,0,0,0,0],
+    [0,0,1,0,0,0,1,0,1,1,1,0,1,1,1,0], [0,1,0,0,0,1,0,0,0,1,1,1,0,1,1,1],
+];
+
+const BC7_PARTITION_3: [[u8; 16]; 64] = [
+    [0,0,1,1,0,0,1,1,0,2,2,1,2,2,2,2], [0,0,0,1,0,0,1,1,2,2,1,1,2,2,2,1],
+    [0,0,0,0,2,0,0,1,2,2,1,1,2,2,1,1], [0,2,2,2,0,0,2,2,0,0,1,1,0,1,1,1],
+    [0,0,0,0,0,0,0,0,1,1,2,2,1,1,2,2], [0,0,1,1,0,0,1,1,0,0,2,2,0,0,2,2],
+    [0,0,2,2,0,0,2,2,1,1,1,1,1,1,1,1], [0,0,1,1,0,0,1,1,2,2,1,1,2,2,1,1],
+    [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2], [0,0,0,0,1,1,1,1,1,1,1,1,2,2,2,2],
+    [0,0,0,0,1,1,1,1,2,2,2,2,2,2,2,2], [0,0,1,2,0,0,1,2,0,0,1,2,0,0,1,2],
+    [0,1,1,2,0,1,1,2,0,1,1,2,0,1,1,2], [0,1,2,2,0,1,2,2,0,1,2,2,0,1,2,2],
+    [0,0,1,1,0,1,1,2,1,1,2,2,1,2,2,2], [0,0,1,1,2,0,0,1,2,2,0,0,2,2,2,0],
+    [0,0,0,1,0,0,1,1,0,1,1,2,1,1,2,2], [0,1,1,1,0,0,1,1,2,0,0,1,2,2,0,0],
+    [0,0,0,0,1,1,2,2,1,1,2,2,1,1,2,2], [0,0,2,2,0,0,2,2,0,0,2,2,1,1,1,1],
+    [0,1,1,1,0,1,1,1,0,2,2,2,0,2,2,2], [0,0,0,1,0,0,0,1,2,2,2,1,2,2,2,1],
+    [0,0,0,0,0,0,1,1,0,1,2,2,0,1,2,2], [0,0,0,0,1,1,0,0,2,2,1,0,2,2,1,0],
+    [0,1,2,2,0,1,2,2,0,0,1,1,0,0,0,0], [0,0,1,2,0,0,1,2,1,1,2,2,2,2,2,2],
+    [0,1,1,0,1,2,2,1,1,2,2,1,0,1,1,0], [0,0,0,0,0,1,1,0,1,2,2,1,1,2,2,1],
+    [0,0,2,2,1,1,0,2,1,1,0,2,0,0,2,2], [0,1,1,0,0,1,1,0,2,0,0,2,2,2,2,2],
+    [0,0,1,1,0,1,2,2,0,1,2,2,0,0,1,1], [0,0,0,0,2,0,0,0,2,2,1,1,2,2,2,1],
+    [0,0,0,0,0,0,0,2,1,1,2,2,1,2,2,2], [0,2,2,2,0,0,2,2,0,0,1,2,0,0,1,1],
+    [0,0,1,1,0,0,1,2,0,0,2,2,0,2,2,2], [0,1,2,0,0,1,2,0,0,1,2,0,0,1,2,0],
+    [0,0,0,0,1,1,1,1,2,2,2,2,0,0,0,0], [0,1,2,0,1,2,0,1,2,0,1,2,0,1,2,0],
+    [0,1,2,0,2,0,1,2,1,2,0,1,0,1,2,0], [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1],
+    [0,0,1,1,1,1,2,2,2,2,0,0,0,0,1,1], [0,1,0,1,0,1,0,1,2,2,2,2,2,2,2,2],
+    [0,0,0,0,0,0,0,0,2,1,2,1,2,1,2,1], [0,0,2,2,1,1,2,2,0,0,2,2,1,1,2,2],
+    [0,0,2,2,0,0,1,1,0,0,2,2,0,0,1,1], [0,2,2,0,1,2,2,1,0,2,2,0,1,2,2,1],
+    [0,1,0,1,2,2,2,2,2,2,2,2,0,1,0,1], [0,0,0,0,2,1,2,1,2,1,2,1,2,1,2,1],
+    [0,1,0,1,0,1,0,1,0,1,0,1,2,2,2,2], [0,2,2,2,0,1,1,1,0,2,2,2,0,1,1,1],
+    [0,0,0,2,1,1,1,2,0,0,0,2,1,1,1,2], [0,0,0,0,2,1,1,2,2,1,1,2,2,1,1,2],
+    [0,2,2,2,0,1,1,1,0,1,1,1,0,2,2,2], [0,0,0,2,1,1,1,2,1,1,1,2,0,0,0,2],
+    [0,1,1,0,0,1,1,0,0,1,1,0,2,2,2,2], [0,0,0,0,0,0,0,0,2,1,1,2,2,1,1,2],
+    [0,1,1,0,0,1,1,0,2,2,2,2,2,2,2,2], [0,0,2,2,0,0,1,1,0,0,1,1,0,0,2,2],
+    [0,0,2,2,1,1,2,2,1,1,2,2,0,0,2,2], [0,0,0,0,0,0,0,0,0,0,0,0,2,1,1,2],
+    [0,0,0,2,0,0,0,1,0,0,0,2,0,0,0,1], [0,2,2,2,1,2,2,2,0,2,2,2,1,2,2,2],
+    [0,1,0,1,2,2,2,2,2,2,2,2,2,2,2,2], [0,1,1,1,2,0,1,1,2,2,0,1,2,2,2,0],
+];
+
+const BC7_ANCHOR_2: [u8; 64] = [
+    15,15,15,15, 15,15,15,15, 15,15,15,15, 15,15,15,15,
+    15, 2, 8, 2,  2, 8, 8,15,  2, 8, 2, 2,  8, 8, 2, 2,
+    15,15, 6, 8,  2, 8,15,15,  2, 8, 2, 2,  2,15,15, 6,
+     6, 2, 6, 8, 15,15, 2, 2, 15,15,15,15, 15, 2, 2,15,
+];
+
+const BC7_ANCHOR_3: [[u8; 2]; 64] = [
+    [ 3,15], [ 3, 8], [15, 8], [15, 3], [ 8,15], [ 3,15], [15, 3], [15, 8],
+    [ 8,15], [ 8,15], [ 6,15], [ 6,15], [ 6,15], [ 5,15], [ 3,15], [ 3, 8],
+    [ 3,15], [ 3, 8], [ 8,15], [15, 3], [ 3,15], [ 3, 8], [ 6,15], [10, 8],
+    [ 5, 3], [ 8,15], [ 8, 6], [ 6,10], [ 8,15], [ 5,15], [15,10], [15, 8],
+    [ 8,15], [15, 3], [ 3,15], [ 5,10], [ 6,10], [10, 8], [ 8, 9], [15,10],
+    [15, 6], [ 3,15], [15, 8], [ 5,15], [15, 3], [15, 6], [15, 6], [15, 8],
+    [ 3,15], [15, 3], [ 5,15], [ 5,15], [ 5,15], [ 8,15], [ 5,15], [10,15],
+    [ 5,15], [10,15], [ 8,15], [13,15], [15, 3], [12,15], [ 3,15], [ 3, 8],
+];
+
+struct BitReader128 {
+    val: u128,
+    pos: u32,
+}
+
+impl BitReader128 {
+    #[inline]
+    fn new(block: &[u8; 16]) -> Self {
+        Self {
+            val: u128::from_le_bytes(*block),
+            pos: 0,
+        }
+    }
+
+    #[inline]
+    fn read(&mut self, bits: u32) -> u32 {
+        if bits == 0 {
+            return 0;
+        }
+        let mask = (1u128 << bits) - 1;
+        let out = ((self.val >> self.pos) & mask) as u32;
+        self.pos += bits;
+        out
+    }
+}
+
+struct BitWriter128 {
+    val: u128,
+    pos: u32,
+}
+
+impl BitWriter128 {
+    #[inline]
+    fn new() -> Self {
+        Self { val: 0, pos: 0 }
+    }
+
+    #[inline]
+    fn write(&mut self, v: u32, bits: u32) {
+        if bits == 0 {
+            return;
+        }
+        let mask = (1u128 << bits) - 1;
+        self.val |= ((v as u128) & mask) << self.pos;
+        self.pos += bits;
+    }
+
+    #[inline]
+    fn finish(self) -> [u8; 16] {
+        self.val.to_le_bytes()
+    }
+}
+
+#[inline]
+fn bc7_unquantize(v: u32, bits: u32) -> u8 {
+    if bits >= 8 {
+        v as u8
+    } else {
+        ((v << (8 - bits)) | (v >> (2 * bits - 8))) as u8
+    }
+}
+
+#[inline]
+fn bc7_interp(e0: u8, e1: u8, weight: u32) -> u8 {
+    (((64 - weight) * (e0 as u32) + weight * (e1 as u32) + 32) >> 6) as u8
+}
+
+#[inline]
+fn bc7_weight(index_bits: u32, idx: u32) -> u32 {
+    match index_bits {
+        2 => BC7_WEIGHTS_2[(idx & 3) as usize],
+        3 => BC7_WEIGHTS_3[(idx & 7) as usize],
+        4 => BC7_WEIGHTS_4[(idx & 15) as usize],
+        _ => 0,
+    }
+}
+
+fn decode_bc7_block(block: &[u8; 16]) -> [[u8; 4]; 16] {
+    let b0 = block[0];
+    if b0 == 0 {
+        return [[0u8; 4]; 16];
+    }
+    let mode = b0.trailing_zeros();
+    if mode > 7 {
+        return [[0u8; 4]; 16];
+    }
+
+    // (ns, part_bits, rot_bits, idx_sel_bits, cb, ab, ep_pbits, sh_pbits, ib1, ib2)
+    let (ns, part_bits, rot_bits, idx_sel_bits, cb, ab, ep_pbits, sh_pbits, ib1, ib2): (
+        usize,
+        u32,
+        u32,
+        u32,
+        u32,
+        u32,
+        bool,
+        bool,
+        u32,
+        u32,
+    ) = match mode {
+        0 => (3, 4, 0, 0, 4, 0, true, false, 3, 0),
+        1 => (2, 6, 0, 0, 6, 0, false, true, 3, 0),
+        2 => (3, 6, 0, 0, 5, 0, false, false, 2, 0),
+        3 => (2, 6, 0, 0, 7, 0, true, false, 2, 0),
+        4 => (1, 0, 2, 1, 5, 6, false, false, 2, 3),
+        5 => (1, 0, 2, 0, 7, 8, false, false, 2, 2),
+        6 => (1, 0, 0, 0, 7, 7, true, false, 4, 0),
+        7 => (2, 6, 0, 0, 5, 5, true, false, 2, 0),
+        _ => return [[0u8; 4]; 16],
+    };
+
+    let mut br = BitReader128::new(block);
+    let _ = br.read(mode + 1);
+    let partition = br.read(part_bits) as usize;
+    let rotation = br.read(rot_bits);
+    let index_sel = br.read(idx_sel_bits);
+
+    let ep_cnt = ns * 2;
+    let mut ep_raw = [[0u32; 4]; 6];
+    for e in 0..ep_cnt {
+        ep_raw[e][0] = br.read(cb);
+    }
+    for e in 0..ep_cnt {
+        ep_raw[e][1] = br.read(cb);
+    }
+    for e in 0..ep_cnt {
+        ep_raw[e][2] = br.read(cb);
+    }
+    if ab > 0 {
+        for e in 0..ep_cnt {
+            ep_raw[e][3] = br.read(ab);
+        }
+    }
+
+    let has_pbit = ep_pbits || sh_pbits;
+    if ep_pbits {
+        for e in 0..ep_cnt {
+            let pb = br.read(1);
+            ep_raw[e][0] = (ep_raw[e][0] << 1) | pb;
+            ep_raw[e][1] = (ep_raw[e][1] << 1) | pb;
+            ep_raw[e][2] = (ep_raw[e][2] << 1) | pb;
+            if ab > 0 {
+                ep_raw[e][3] = (ep_raw[e][3] << 1) | pb;
+            }
+        }
+    } else if sh_pbits {
+        for s in 0..ns {
+            let pb = br.read(1);
+            for k in 0..2 {
+                let e = s * 2 + k;
+                ep_raw[e][0] = (ep_raw[e][0] << 1) | pb;
+                ep_raw[e][1] = (ep_raw[e][1] << 1) | pb;
+                ep_raw[e][2] = (ep_raw[e][2] << 1) | pb;
+            }
+        }
+    }
+
+    let cb_eff = cb + if has_pbit { 1 } else { 0 };
+    let ab_eff = if ab > 0 { ab + if ep_pbits { 1 } else { 0 } } else { 0 };
+    let mut ep = [[0u8; 4]; 6];
+    for e in 0..ep_cnt {
+        ep[e][0] = bc7_unquantize(ep_raw[e][0], cb_eff);
+        ep[e][1] = bc7_unquantize(ep_raw[e][1], cb_eff);
+        ep[e][2] = bc7_unquantize(ep_raw[e][2], cb_eff);
+        ep[e][3] = if ab > 0 {
+            bc7_unquantize(ep_raw[e][3], ab_eff)
+        } else {
+            255
+        };
+    }
+
+    let mut subsets = [0u8; 16];
+    let (a1, a2) = match ns {
+        2 => {
+            subsets = BC7_PARTITION_2[partition & 63];
+            (BC7_ANCHOR_2[partition & 63] as usize, 255usize)
+        }
+        3 => {
+            subsets = BC7_PARTITION_3[partition & 63];
+            let anc = BC7_ANCHOR_3[partition & 63];
+            (anc[0] as usize, anc[1] as usize)
+        }
+        _ => (255usize, 255usize),
+    };
+
+    let mut idx1 = [0u32; 16];
+    for i in 0..16 {
+        let is_anchor = i == 0 || i == a1 || i == a2;
+        idx1[i] = br.read(if is_anchor { ib1 - 1 } else { ib1 });
+    }
+    let mut idx2 = [0u32; 16];
+    if ib2 > 0 {
+        for i in 0..16 {
+            idx2[i] = br.read(if i == 0 { ib2 - 1 } else { ib2 });
+        }
+    }
+
+    let mut out = [[0u8; 4]; 16];
+    for i in 0..16 {
+        let s = subsets[i] as usize;
+        let e0 = ep[s * 2];
+        let e1 = ep[s * 2 + 1];
+        let (wc, wa) = if ib2 == 0 {
+            let w = bc7_weight(ib1, idx1[i]);
+            (w, w)
+        } else if index_sel == 0 {
+            (bc7_weight(ib1, idx1[i]), bc7_weight(ib2, idx2[i]))
+        } else {
+            (bc7_weight(ib2, idx2[i]), bc7_weight(ib1, idx1[i]))
+        };
+        let mut r = bc7_interp(e0[0], e1[0], wc);
+        let mut g = bc7_interp(e0[1], e1[1], wc);
+        let mut b = bc7_interp(e0[2], e1[2], wc);
+        let mut a = if ab == 0 { 255 } else { bc7_interp(e0[3], e1[3], wa) };
+        match rotation {
+            1 => std::mem::swap(&mut r, &mut a),
+            2 => std::mem::swap(&mut g, &mut a),
+            3 => std::mem::swap(&mut b, &mut a),
+            _ => {}
+        }
+        out[i] = [r, g, b, a];
+    }
+    out
+}
+
+fn decode_bc7_mip(mip_bytes: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
+    let bx = (width + 3) / 4;
+    let by = (height + 3) / 4;
+    let need = bx * by * 16;
+    if mip_bytes.len() < need {
+        return Err(format!("BC7 mip truncated: {} < {}", mip_bytes.len(), need));
+    }
+    let mut out = vec![0u8; width * height * 4];
+    for ty in 0..by {
+        for tx in 0..bx {
+            let boff = (ty * bx + tx) * 16;
+            let blk: [u8; 16] = mip_bytes[boff..boff + 16].try_into().unwrap();
+            let pixels = decode_bc7_block(&blk);
+            for py in 0..4 {
+                let y = ty * 4 + py;
+                if y >= height {
+                    continue;
+                }
+                for px in 0..4 {
+                    let x = tx * 4 + px;
+                    if x >= width {
+                        continue;
+                    }
+                    let dst = (y * width + x) * 4;
+                    out[dst..dst + 4].copy_from_slice(&pixels[py * 4 + px]);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[inline]
+fn eval_mode6_candidate(
+    pixels: &[[u8; 4]; 16],
+    q0: [u8; 4],
+    q1: [u8; 4],
+    p0: u8,
+    p1: u8,
+) -> (u64, [u8; 16]) {
+    let e0 = [
+        (q0[0] << 1) | p0,
+        (q0[1] << 1) | p0,
+        (q0[2] << 1) | p0,
+        (q0[3] << 1) | p0,
+    ];
+    let e1 = [
+        (q1[0] << 1) | p1,
+        (q1[1] << 1) | p1,
+        (q1[2] << 1) | p1,
+        (q1[3] << 1) | p1,
+    ];
+    let mut pal = [[0i32; 4]; 16];
+    for k in 0..16 {
+        let w = BC7_WEIGHTS_4[k];
+        for c in 0..4 {
+            pal[k][c] = bc7_interp(e0[c], e1[c], w) as i32;
+        }
+    }
+    let mut total_err = 0u64;
+    let mut idxs = [0u8; 16];
+    for i in 0..16 {
+        let pr = pixels[i][0] as i32;
+        let pg = pixels[i][1] as i32;
+        let pb = pixels[i][2] as i32;
+        let pa = pixels[i][3] as i32;
+        let mut best_k = 0u8;
+        let mut best_e = i32::MAX;
+        for k in 0..16 {
+            let dr = pr - pal[k][0];
+            let dg = pg - pal[k][1];
+            let db = pb - pal[k][2];
+            let da = pa - pal[k][3];
+            // Weight alpha slightly higher (1.5x) so crisp UI edges stay razor-clean
+            let err = dr * dr + dg * dg + db * db + ((da * da * 3) >> 1);
+            if err < best_e {
+                best_e = err;
+                best_k = k as u8;
+                if err == 0 {
+                    break;
+                }
+            }
+        }
+        idxs[i] = best_k;
+        total_err += best_e as u64;
+    }
+    (total_err, idxs)
+}
+
+fn refine_endpoints_ls(pixels: &[[f32; 4]; 16], mut e0: [f32; 4], mut e1: [f32; 4]) -> ([f32; 4], [f32; 4]) {
+    for _ in 0..4 {
+        let d = [
+            e1[0] - e0[0],
+            e1[1] - e0[1],
+            e1[2] - e0[2],
+            e1[3] - e0[3],
+        ];
+        let denom = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + 1.5 * d[3] * d[3];
+        if denom < 1e-6 {
+            break;
+        }
+        let inv_denom = 1.0 / denom;
+        let mut a00 = 0.0f32;
+        let mut a01 = 0.0f32;
+        let mut a11 = 0.0f32;
+        let mut b0 = [0.0f32; 4];
+        let mut b1 = [0.0f32; 4];
+        for p in pixels {
+            let t = (((p[0] - e0[0]) * d[0]
+                + (p[1] - e0[1]) * d[1]
+                + (p[2] - e0[2]) * d[2]
+                + 1.5 * (p[3] - e0[3]) * d[3])
+                * inv_denom)
+                .clamp(0.0, 1.0);
+            let k = (t * 15.0 + 0.5) as usize;
+            let w = (BC7_WEIGHTS_4[k.min(15)] as f32) * (1.0 / 64.0);
+            let omw = 1.0 - w;
+            a00 += omw * omw;
+            a01 += omw * w;
+            a11 += w * w;
+            for c in 0..4 {
+                b0[c] += omw * p[c];
+                b1[c] += w * p[c];
+            }
+        }
+        let det = a00 * a11 - a01 * a01;
+        if det.abs() < 1e-5 {
+            break;
+        }
+        let inv_det = 1.0 / det;
+        for c in 0..4 {
+            e0[c] = ((a11 * b0[c] - a01 * b1[c]) * inv_det).clamp(0.0, 255.0);
+            e1[c] = ((a00 * b1[c] - a01 * b0[c]) * inv_det).clamp(0.0, 255.0);
+        }
+    }
+    (e0, e1)
+}
+
+fn encode_bc7_mode6_block_with_err(pixels: &[[u8; 4]; 16]) -> ([u8; 16], u64) {
+    // Convert to float & compute mean + bounding box
+    let mut pf = [[0.0f32; 4]; 16];
+    let mut mean = [0.0f32; 4];
+    let mut bmin = [255.0f32; 4];
+    let mut bmax = [0.0f32; 4];
+    for i in 0..16 {
+        for c in 0..4 {
+            let v = pixels[i][c] as f32;
+            pf[i][c] = v;
+            mean[c] += v;
+            if v < bmin[c] {
+                bmin[c] = v;
+            }
+            if v > bmax[c] {
+                bmax[c] = v;
+            }
+        }
+    }
+    for c in 0..4 {
+        mean[c] *= 1.0 / 16.0;
+    }
+
+    // Fast path for flat constant block
+    let is_const = (0..4).all(|c| bmin[c] == bmax[c]);
+    let mut init_pairs: Vec<([f32; 4], [f32; 4])> = Vec::with_capacity(2);
+    if is_const {
+        init_pairs.push((bmin, bmax));
+    } else {
+        // Candidate 1: 4D PCA principal axis projection + iterative LS
+        let mut cov = [[0.0f32; 4]; 4];
+        for i in 0..16 {
+            let d = [
+                pf[i][0] - mean[0],
+                pf[i][1] - mean[1],
+                pf[i][2] - mean[2],
+                pf[i][3] - mean[3],
+            ];
+            for r in 0..4 {
+                for c in 0..4 {
+                    cov[r][c] += d[r] * d[c];
+                }
+            }
+        }
+        let mut axis = [
+            bmax[0] - bmin[0] + 0.01,
+            bmax[1] - bmin[1] + 0.01,
+            bmax[2] - bmin[2] + 0.01,
+            bmax[3] - bmin[3] + 0.01,
+        ];
+        for _ in 0..8 {
+            let mut nxt = [0.0f32; 4];
+            for r in 0..4 {
+                nxt[r] = cov[r][0] * axis[0]
+                    + cov[r][1] * axis[1]
+                    + cov[r][2] * axis[2]
+                    + cov[r][3] * axis[3];
+            }
+            let norm = (nxt[0] * nxt[0] + nxt[1] * nxt[1] + nxt[2] * nxt[2] + nxt[3] * nxt[3]).sqrt();
+            if norm < 1e-6 {
+                break;
+            }
+            for c in 0..4 {
+                axis[c] = nxt[c] / norm;
+            }
+        }
+        let mut tmin = f32::MAX;
+        let mut tmax = f32::MIN;
+        for i in 0..16 {
+            let t = (pf[i][0] - mean[0]) * axis[0]
+                + (pf[i][1] - mean[1]) * axis[1]
+                + (pf[i][2] - mean[2]) * axis[2]
+                + (pf[i][3] - mean[3]) * axis[3];
+            if t < tmin {
+                tmin = t;
+            }
+            if t > tmax {
+                tmax = t;
+            }
+        }
+        let pca0 = [
+            (mean[0] + tmin * axis[0]).clamp(0.0, 255.0),
+            (mean[1] + tmin * axis[1]).clamp(0.0, 255.0),
+            (mean[2] + tmin * axis[2]).clamp(0.0, 255.0),
+            (mean[3] + tmin * axis[3]).clamp(0.0, 255.0),
+        ];
+        let pca1 = [
+            (mean[0] + tmax * axis[0]).clamp(0.0, 255.0),
+            (mean[1] + tmax * axis[1]).clamp(0.0, 255.0),
+            (mean[2] + tmax * axis[2]).clamp(0.0, 255.0),
+            (mean[3] + tmax * axis[3]).clamp(0.0, 255.0),
+        ];
+        init_pairs.push(refine_endpoints_ls(&pf, pca0, pca1));
+
+        // Candidate 2: Min/Max bounding box corners + iterative LS
+        init_pairs.push(refine_endpoints_ls(&pf, bmin, bmax));
+    }
+
+    let mut best_err = u64::MAX;
+    let mut best_q0 = [0u8; 4];
+    let mut best_q1 = [0u8; 4];
+    let mut best_p0 = 0u8;
+    let mut best_p1 = 0u8;
+    let mut best_idxs = [0u8; 16];
+
+    for (fe0, fe1) in init_pairs {
+        for p0 in 0u8..2 {
+            let mut q0 = [0u8; 4];
+            for c in 0..4 {
+                q0[c] = (((fe0[c] - p0 as f32) * 0.5).round().clamp(0.0, 127.0)) as u8;
+            }
+            for p1 in 0u8..2 {
+                let mut q1 = [0u8; 4];
+                for c in 0..4 {
+                    q1[c] = (((fe1[c] - p1 as f32) * 0.5).round().clamp(0.0, 127.0)) as u8;
+                }
+                let (err, idxs) = eval_mode6_candidate(pixels, q0, q1, p0, p1);
+                if err < best_err {
+                    best_err = err;
+                    best_q0 = q0;
+                    best_q1 = q1;
+                    best_p0 = p0;
+                    best_p1 = p1;
+                    best_idxs = idxs;
+                }
+            }
+        }
+    }
+
+    // 1-pass greedy +/-1 endpoint coordinate polish for razor-sharp text & edges
+    if best_err > 0 {
+        for c in 0..4 {
+            for delta in [-1i16, 1i16] {
+                let n0 = (best_q0[c] as i16 + delta).clamp(0, 127) as u8;
+                if n0 != best_q0[c] {
+                    let mut cand = best_q0;
+                    cand[c] = n0;
+                    let (err, idxs) = eval_mode6_candidate(pixels, cand, best_q1, best_p0, best_p1);
+                    if err < best_err {
+                        best_err = err;
+                        best_q0 = cand;
+                        best_idxs = idxs;
+                    }
+                }
+                let n1 = (best_q1[c] as i16 + delta).clamp(0, 127) as u8;
+                if n1 != best_q1[c] {
+                    let mut cand = best_q1;
+                    cand[c] = n1;
+                    let (err, idxs) = eval_mode6_candidate(pixels, best_q0, cand, best_p0, best_p1);
+                    if err < best_err {
+                        best_err = err;
+                        best_q1 = cand;
+                        best_idxs = idxs;
+                    }
+                }
+            }
+        }
+    }
+
+    // Enforce Mode 6 anchor constraint: pixel 0 index MSB must be 0 (idx[0] in 0..=7)
+    if best_idxs[0] >= 8 {
+        std::mem::swap(&mut best_q0, &mut best_q1);
+        std::mem::swap(&mut best_p0, &mut best_p1);
+        for idx in &mut best_idxs {
+            *idx = 15 - *idx;
+        }
+    }
+
+    let mut bw = BitWriter128::new();
+    bw.write(1u32 << 6, 7); // Mode 6: 0000001
+    bw.write(best_q0[0] as u32, 7);
+    bw.write(best_q1[0] as u32, 7);
+    bw.write(best_q0[1] as u32, 7);
+    bw.write(best_q1[1] as u32, 7);
+    bw.write(best_q0[2] as u32, 7);
+    bw.write(best_q1[2] as u32, 7);
+    bw.write(best_q0[3] as u32, 7);
+    bw.write(best_q1[3] as u32, 7);
+    bw.write(best_p0 as u32, 1);
+    bw.write(best_p1 as u32, 1);
+    bw.write(best_idxs[0] as u32, 3); // Anchor index (3 bits)
+    for i in 1..16 {
+        bw.write(best_idxs[i] as u32, 4);
+    }
+    (bw.finish(), best_err)
+}
+
+/// Mode 5 encoder (7-bit RGB + 2-bit color indices, INDEPENDENT 8-bit Alpha + 2-bit alpha indices).
+/// Eliminates drop-shadow / transparent-edge artifacts where RGB and Alpha are not collinear!
+fn encode_bc7_mode5_block_with_err(pixels: &[[u8; 4]; 16]) -> ([u8; 16], u64) {
+    // 1) Independent 1D Alpha endpoints (8-bit exact!) + 2-bit indices
+    let mut a_min = 255u8;
+    let mut a_max = 0u8;
+    for p in pixels {
+        if p[3] < a_min {
+            a_min = p[3];
+        }
+        if p[3] > a_max {
+            a_max = p[3];
+        }
+    }
+    let mut ae0 = a_min as f32;
+    let mut ae1 = a_max as f32;
+    for _ in 0..3 {
+        let da = ae1 - ae0;
+        if da.abs() < 1e-4 {
+            break;
+        }
+        let mut a00 = 0.0f32;
+        let mut a01 = 0.0f32;
+        let mut a11 = 0.0f32;
+        let mut b0 = 0.0f32;
+        let mut b1 = 0.0f32;
+        for p in pixels {
+            let t = ((p[3] as f32 - ae0) / da).clamp(0.0, 1.0);
+            let k = (t * 3.0 + 0.5) as usize;
+            let w = (BC7_WEIGHTS_2[k.min(3)] as f32) * (1.0 / 64.0);
+            let omw = 1.0 - w;
+            a00 += omw * omw;
+            a01 += omw * w;
+            a11 += w * w;
+            b0 += omw * p[3] as f32;
+            b1 += w * p[3] as f32;
+        }
+        let det = a00 * a11 - a01 * a01;
+        if det.abs() < 1e-5 {
+            break;
+        }
+        ae0 = ((a11 * b0 - a01 * b1) / det).clamp(0.0, 255.0);
+        ae1 = ((a00 * b1 - a01 * b0) / det).clamp(0.0, 255.0);
+    }
+    let mut qa0 = ae0.round().clamp(0.0, 255.0) as u8;
+    let mut qa1 = ae1.round().clamp(0.0, 255.0) as u8;
+    let eval_alpha = |a0: u8, a1: u8| -> (u64, [u8; 16]) {
+        let pal = [
+            bc7_interp(a0, a1, BC7_WEIGHTS_2[0]) as i32,
+            bc7_interp(a0, a1, BC7_WEIGHTS_2[1]) as i32,
+            bc7_interp(a0, a1, BC7_WEIGHTS_2[2]) as i32,
+            bc7_interp(a0, a1, BC7_WEIGHTS_2[3]) as i32,
+        ];
+        let mut tot = 0u64;
+        let mut idxs = [0u8; 16];
+        for i in 0..16 {
+            let pa = pixels[i][3] as i32;
+            let mut bk = 0u8;
+            let mut be = i32::MAX;
+            for k in 0..4 {
+                let d = pa - pal[k];
+                let e = (d * d * 3) >> 1;
+                if e < be {
+                    be = e;
+                    bk = k as u8;
+                }
+            }
+            idxs[i] = bk;
+            tot += be as u64;
+        }
+        (tot, idxs)
+    };
+    let (mut a_err, mut a_idxs) = eval_alpha(qa0, qa1);
+    let (a_err_mm, a_idxs_mm) = eval_alpha(a_min, a_max);
+    if a_err_mm < a_err {
+        qa0 = a_min;
+        qa1 = a_max;
+        a_err = a_err_mm;
+        a_idxs = a_idxs_mm;
+    }
+
+    // 2) Independent 3D RGB endpoints (7-bit) + 2-bit indices via 3D PCA + LS
+    let mut mean = [0.0f32; 3];
+    let mut bmin = [255.0f32; 3];
+    let mut bmax = [0.0f32; 3];
+    for p in pixels {
+        for c in 0..3 {
+            let v = p[c] as f32;
+            mean[c] += v * (1.0 / 16.0);
+            if v < bmin[c] {
+                bmin[c] = v;
+            }
+            if v > bmax[c] {
+                bmax[c] = v;
+            }
+        }
+    }
+    let mut cov = [[0.0f32; 3]; 3];
+    for p in pixels {
+        let d = [p[0] as f32 - mean[0], p[1] as f32 - mean[1], p[2] as f32 - mean[2]];
+        for r in 0..3 {
+            for c in 0..3 {
+                cov[r][c] += d[r] * d[c];
+            }
+        }
+    }
+    let mut axis = [bmax[0] - bmin[0] + 0.01, bmax[1] - bmin[1] + 0.01, bmax[2] - bmin[2] + 0.01];
+    for _ in 0..8 {
+        let nxt = [
+            cov[0][0] * axis[0] + cov[0][1] * axis[1] + cov[0][2] * axis[2],
+            cov[1][0] * axis[0] + cov[1][1] * axis[1] + cov[1][2] * axis[2],
+            cov[2][0] * axis[0] + cov[2][1] * axis[1] + cov[2][2] * axis[2],
+        ];
+        let norm = (nxt[0] * nxt[0] + nxt[1] * nxt[1] + nxt[2] * nxt[2]).sqrt();
+        if norm < 1e-6 {
+            break;
+        }
+        axis = [nxt[0] / norm, nxt[1] / norm, nxt[2] / norm];
+    }
+    let mut tmin = f32::MAX;
+    let mut tmax = f32::MIN;
+    for p in pixels {
+        let t = (p[0] as f32 - mean[0]) * axis[0]
+            + (p[1] as f32 - mean[1]) * axis[1]
+            + (p[2] as f32 - mean[2]) * axis[2];
+        if t < tmin {
+            tmin = t;
+        }
+        if t > tmax {
+            tmax = t;
+        }
+    }
+    let mut c0 = [
+        (mean[0] + tmin * axis[0]).clamp(0.0, 255.0),
+        (mean[1] + tmin * axis[1]).clamp(0.0, 255.0),
+        (mean[2] + tmin * axis[2]).clamp(0.0, 255.0),
+    ];
+    let mut c1 = [
+        (mean[0] + tmax * axis[0]).clamp(0.0, 255.0),
+        (mean[1] + tmax * axis[1]).clamp(0.0, 255.0),
+        (mean[2] + tmax * axis[2]).clamp(0.0, 255.0),
+    ];
+    for _ in 0..4 {
+        let d = [c1[0] - c0[0], c1[1] - c0[1], c1[2] - c0[2]];
+        let denom = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        if denom < 1e-6 {
+            break;
+        }
+        let inv = 1.0 / denom;
+        let mut a00 = 0.0f32;
+        let mut a01 = 0.0f32;
+        let mut a11 = 0.0f32;
+        let mut b0 = [0.0f32; 3];
+        let mut b1 = [0.0f32; 3];
+        for p in pixels {
+            let t = (((p[0] as f32 - c0[0]) * d[0]
+                + (p[1] as f32 - c0[1]) * d[1]
+                + (p[2] as f32 - c0[2]) * d[2])
+                * inv)
+                .clamp(0.0, 1.0);
+            let k = (t * 3.0 + 0.5) as usize;
+            let w = (BC7_WEIGHTS_2[k.min(3)] as f32) * (1.0 / 64.0);
+            let omw = 1.0 - w;
+            a00 += omw * omw;
+            a01 += omw * w;
+            a11 += w * w;
+            for c in 0..3 {
+                b0[c] += omw * p[c] as f32;
+                b1[c] += w * p[c] as f32;
+            }
+        }
+        let det = a00 * a11 - a01 * a01;
+        if det.abs() < 1e-5 {
+            break;
+        }
+        let inv_det = 1.0 / det;
+        for c in 0..3 {
+            c0[c] = ((a11 * b0[c] - a01 * b1[c]) * inv_det).clamp(0.0, 255.0);
+            c1[c] = ((a00 * b1[c] - a01 * b0[c]) * inv_det).clamp(0.0, 255.0);
+        }
+    }
+
+    let eval_rgb = |q0: [u8; 3], q1: [u8; 3]| -> (u64, [u8; 16]) {
+        let e0 = [
+            bc7_unquantize(q0[0] as u32, 7),
+            bc7_unquantize(q0[1] as u32, 7),
+            bc7_unquantize(q0[2] as u32, 7),
+        ];
+        let e1 = [
+            bc7_unquantize(q1[0] as u32, 7),
+            bc7_unquantize(q1[1] as u32, 7),
+            bc7_unquantize(q1[2] as u32, 7),
+        ];
+        let mut pal = [[0i32; 3]; 4];
+        for k in 0..4 {
+            let w = BC7_WEIGHTS_2[k];
+            for c in 0..3 {
+                pal[k][c] = bc7_interp(e0[c], e1[c], w) as i32;
+            }
+        }
+        let mut tot = 0u64;
+        let mut idxs = [0u8; 16];
+        for i in 0..16 {
+            let pr = pixels[i][0] as i32;
+            let pg = pixels[i][1] as i32;
+            let pb = pixels[i][2] as i32;
+            let mut bk = 0u8;
+            let mut be = i32::MAX;
+            for k in 0..4 {
+                let dr = pr - pal[k][0];
+                let dg = pg - pal[k][1];
+                let db = pb - pal[k][2];
+                let e = dr * dr + dg * dg + db * db;
+                if e < be {
+                    be = e;
+                    bk = k as u8;
+                }
+            }
+            idxs[i] = bk;
+            tot += be as u64;
+        }
+        (tot, idxs)
+    };
+
+    let quant7 = |f: f32| -> u8 { ((f * (127.0 / 255.0)).round().clamp(0.0, 127.0)) as u8 };
+    let mut qc0 = [quant7(c0[0]), quant7(c0[1]), quant7(c0[2])];
+    let mut qc1 = [quant7(c1[0]), quant7(c1[1]), quant7(c1[2])];
+    let (mut c_err, mut c_idxs) = eval_rgb(qc0, qc1);
+
+    let bq0 = [quant7(bmin[0]), quant7(bmin[1]), quant7(bmin[2])];
+    let bq1 = [quant7(bmax[0]), quant7(bmax[1]), quant7(bmax[2])];
+    let (be, bi) = eval_rgb(bq0, bq1);
+    if be < c_err {
+        c_err = be;
+        qc0 = bq0;
+        qc1 = bq1;
+        c_idxs = bi;
+    }
+
+    // Enforce Mode 5 anchor constraints independently for color & alpha (pixel 0 index in 0..=1)
+    if c_idxs[0] >= 2 {
+        std::mem::swap(&mut qc0, &mut qc1);
+        for idx in &mut c_idxs {
+            *idx = 3 - *idx;
+        }
+    }
+    if a_idxs[0] >= 2 {
+        std::mem::swap(&mut qa0, &mut qa1);
+        for idx in &mut a_idxs {
+            *idx = 3 - *idx;
+        }
+    }
+
+    let mut bw = BitWriter128::new();
+    bw.write(1u32 << 5, 6); // Mode 5: 000001
+    bw.write(0, 2);         // Rotation = 0
+    bw.write(qc0[0] as u32, 7);
+    bw.write(qc1[0] as u32, 7);
+    bw.write(qc0[1] as u32, 7);
+    bw.write(qc1[1] as u32, 7);
+    bw.write(qc0[2] as u32, 7);
+    bw.write(qc1[2] as u32, 7);
+    bw.write(qa0 as u32, 8);
+    bw.write(qa1 as u32, 8);
+    bw.write(c_idxs[0] as u32, 1); // Color anchor (1 bit)
+    for i in 1..16 {
+        bw.write(c_idxs[i] as u32, 2);
+    }
+    bw.write(a_idxs[0] as u32, 1); // Alpha anchor (1 bit)
+    for i in 1..16 {
+        bw.write(a_idxs[i] as u32, 2);
+    }
+    (bw.finish(), c_err + a_err)
+}
+
+fn encode_bc7_block_best(pixels: &[[u8; 4]; 16]) -> [u8; 16] {
+    let (blk6, err6) = encode_bc7_mode6_block_with_err(pixels);
+    if err6 <= 128 {
+        return blk6;
+    }
+    // Check if alpha varies within this block; if so, Mode 5 (separate RGB & Alpha) often wins dramatically!
+    let a0 = pixels[0][3];
+    let has_alpha_var = pixels.iter().any(|p| p[3] != a0);
+    if has_alpha_var {
+        let (blk5, err5) = encode_bc7_mode5_block_with_err(pixels);
+        if err5 < err6 {
+            return blk5;
+        }
+    }
+    blk6
+}
+
+fn encode_bc7_mip(rgba_premult: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let bx = ((width + 3) / 4).max(1);
+    let by = ((height + 3) / 4).max(1);
+    let mut out = Vec::with_capacity(bx * by * 16);
+    for ty in 0..by {
+        for tx in 0..bx {
+            let mut blk = [[0u8; 4]; 16];
+            for py in 0..4 {
+                let y = (ty * 4 + py).min(height - 1);
+                for px in 0..4 {
+                    let x = (tx * 4 + px).min(width - 1);
+                    let src = (y * width + x) * 4;
+                    blk[py * 4 + px] = [
+                        rgba_premult[src],
+                        rgba_premult[src + 1],
+                        rgba_premult[src + 2],
+                        rgba_premult[src + 3],
+                    ];
+                }
+            }
+            out.extend_from_slice(&encode_bc7_block_best(&blk));
+        }
+    }
+    out
+}
+
+fn premultiply_rgba8(straight: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; straight.len()];
+    for i in (0..straight.len()).step_by(4) {
+        let a = straight[i + 3] as u32;
+        if a == 0 {
+            continue;
+        } else if a == 255 {
+            out[i..i + 4].copy_from_slice(&straight[i..i + 4]);
+        } else {
+            out[i] = ((straight[i] as u32 * a + 127) / 255) as u8;
+            out[i + 1] = ((straight[i + 1] as u32 * a + 127) / 255) as u8;
+            out[i + 2] = ((straight[i + 2] as u32 * a + 127) / 255) as u8;
+            out[i + 3] = a as u8;
+        }
+    }
+    out
+}
+
+fn unpremultiply_rgba8(premult: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; premult.len()];
+    for i in (0..premult.len()).step_by(4) {
+        let a = premult[i + 3] as u32;
+        if a == 0 {
+            continue;
+        } else if a == 255 {
+            out[i..i + 4].copy_from_slice(&premult[i..i + 4]);
+        } else {
+            out[i] = ((premult[i] as u32 * 255 + a / 2) / a).min(255) as u8;
+            out[i + 1] = ((premult[i + 1] as u32 * 255 + a / 2) / a).min(255) as u8;
+            out[i + 2] = ((premult[i + 2] as u32 * 255 + a / 2) / a).min(255) as u8;
+            out[i + 3] = a as u8;
+        }
+    }
+    out
+}
+
+/// High-precision fractional area box filter on premultiplied RGBA8 (handles odd dims cleanly).
+fn downsample_rgba8_area(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
+    if sw == dw && sh == dh {
+        return src.to_vec();
+    }
+    let mut out = vec![0u8; dw * dh * 4];
+    let sx_scale = sw as f32 / dw as f32;
+    let sy_scale = sh as f32 / dh as f32;
+    for dy in 0..dh {
+        let y0 = dy as f32 * sy_scale;
+        let y1 = (dy + 1) as f32 * sy_scale;
+        let iy0 = y0.floor() as usize;
+        let iy1 = (y1.ceil() as usize).min(sh);
+        for dx in 0..dw {
+            let x0 = dx as f32 * sx_scale;
+            let x1 = (dx + 1) as f32 * sx_scale;
+            let ix0 = x0.floor() as usize;
+            let ix1 = (x1.ceil() as usize).min(sw);
+            let mut acc = [0.0f32; 4];
+            let mut wsum = 0.0f32;
+            for sy in iy0..iy1 {
+                let wy = ((sy + 1) as f32).min(y1) - (sy as f32).max(y0);
+                if wy <= 0.0 {
+                    continue;
+                }
+                for sx in ix0..ix1 {
+                    let wx = ((sx + 1) as f32).min(x1) - (sx as f32).max(x0);
+                    if wx <= 0.0 {
+                        continue;
+                    }
+                    let w = wx * wy;
+                    let off = (sy * sw + sx) * 4;
+                    acc[0] += src[off] as f32 * w;
+                    acc[1] += src[off + 1] as f32 * w;
+                    acc[2] += src[off + 2] as f32 * w;
+                    acc[3] += src[off + 3] as f32 * w;
+                    wsum += w;
+                }
+            }
+            let dst = (dy * dw + dx) * 4;
+            if wsum > 0.0 {
+                let inv = 1.0 / wsum;
+                let a = (acc[3] * inv).round().clamp(0.0, 255.0) as u8;
+                // Keep premultiplied invariant RGB <= A
+                out[dst] = ((acc[0] * inv).round().clamp(0.0, a as f32)) as u8;
+                out[dst + 1] = ((acc[1] * inv).round().clamp(0.0, a as f32)) as u8;
+                out[dst + 2] = ((acc[2] * inv).round().clamp(0.0, a as f32)) as u8;
+                out[dst + 3] = a;
+            }
+        }
+    }
+    out
+}
+
+fn parse_dx10_bc7_header(dds: &[u8]) -> Result<(usize, usize, usize, u32), String> {
+    if dds.len() < 148 || &dds[0..4] != b"DDS " {
+        return Err("Not a valid DX10 DDS file".into());
+    }
+    let height = read_u32_le(dds, 12)? as usize;
+    let width = read_u32_le(dds, 16)? as usize;
+    let mip_count = (read_u32_le(dds, 28)? as usize).max(1);
+    if &dds[84..88] != b"DX10" {
+        return Err(format!("DDS is not DX10 (fourcc={:?})", &dds[84..88]));
+    }
+    let dxgi = read_u32_le(dds, 128)?;
+    if dxgi != 98 && dxgi != 99 {
+        return Err(format!("Unsupported DXGI format {} (expected BC7_UNORM 98/99)", dxgi));
+    }
+    Ok((width, height, mip_count, dxgi))
+}
+
+fn decode_single_bc7_dds(
+    in_dds: &Path,
+    out_rgba: &Path,
+    straight: bool,
+    target_mip: usize,
+) -> Result<serde_json::Value, String> {
+    let raw = fs::read(in_dds).map_err(|e| format!("Failed reading {}: {}", in_dds.display(), e))?;
+    let (w, h, mips, dxgi) = parse_dx10_bc7_header(&raw)?;
+    if target_mip >= mips {
+        return Err(format!("Requested mip {} out of range (mip_count={})", target_mip, mips));
+    }
+    let mut off = 148usize;
+    let mut mw = w;
+    let mut mh = h;
+    for lv in 0..target_mip {
+        let bx = ((mw + 3) / 4).max(1);
+        let by = ((mh + 3) / 4).max(1);
+        off += bx * by * 16;
+        mw = (mw / 2).max(1);
+        mh = (mh / 2).max(1);
+        let _ = lv;
+    }
+    let bx = ((mw + 3) / 4).max(1);
+    let by = ((mh + 3) / 4).max(1);
+    let sz = bx * by * 16;
+    if off + sz > raw.len() {
+        return Err(format!("DDS truncated at mip {}", target_mip));
+    }
+    let decoded = decode_bc7_mip(&raw[off..off + sz], mw, mh)?;
+    let final_rgba = if straight { unpremultiply_rgba8(&decoded) } else { decoded };
+    atomic_write_file(out_rgba, &final_rgba)?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "width": mw,
+        "height": mh,
+        "mip_count": mips,
+        "dxgi_format": dxgi,
+        "bytes": final_rgba.len(),
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct DecodeBc7Entry {
+    in_dds: String,
+    out_rgba: String,
+    #[serde(default = "default_true")]
+    straight: bool,
+    #[serde(default)]
+    mip: usize,
+}
+
+#[derive(Debug, Deserialize)]
+struct EncodeBc7Entry {
+    orig_dds: String,
+    #[serde(default)]
+    orig_hdr: Option<String>,
+    rgba_path: String,
+    width: usize,
+    height: usize,
+    out_dds: String,
+    #[serde(default)]
+    out_hdr: Option<String>,
+    #[serde(default = "default_true")]
+    premultiply: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn cmd_decode_bc7_batch(manifest_path: &Path) -> Result<serde_json::Value, String> {
+    let raw = fs::read_to_string(manifest_path)
+        .map_err(|e| format!("Failed reading decode manifest: {}", e))?;
+    let entries: Vec<DecodeBc7Entry> =
+        serde_json::from_str(&raw).map_err(|e| format!("Invalid decode manifest JSON: {}", e))?;
+    let mut results = Vec::with_capacity(entries.len());
+    for entry in &entries {
+        let info = decode_single_bc7_dds(
+            Path::new(&entry.in_dds),
+            Path::new(&entry.out_rgba),
+            entry.straight,
+            entry.mip,
+        )?;
+        results.push(serde_json::json!({
+            "in_dds": entry.in_dds,
+            "out_rgba": entry.out_rgba,
+            "width": info["width"],
+            "height": info["height"],
+            "mip_count": info["mip_count"],
+        }));
+    }
+    Ok(serde_json::json!({
+        "ok": true,
+        "decoded_count": results.len(),
+        "items": results,
+    }))
+}
+
+fn cmd_encode_bc7_batch(manifest_path: &Path) -> Result<serde_json::Value, String> {
+    let raw = fs::read_to_string(manifest_path)
+        .map_err(|e| format!("Failed reading encode manifest: {}", e))?;
+    let entries: Vec<EncodeBc7Entry> =
+        serde_json::from_str(&raw).map_err(|e| format!("Invalid encode manifest JSON: {}", e))?;
+    let mut encoded_count = 0usize;
+    let mut headers_encoded = 0usize;
+
+    for entry in &entries {
+        let orig_dds = fs::read(&entry.orig_dds)
+            .map_err(|e| format!("Failed reading orig_dds {}: {}", entry.orig_dds, e))?;
+        let (w, h, mip_count, _dxgi) = parse_dx10_bc7_header(&orig_dds)?;
+        if w != entry.width || h != entry.height {
+            return Err(format!(
+                "Dimension mismatch for {}: header={}x{}, manifest={}x{}",
+                entry.orig_dds, w, h, entry.width, entry.height
+            ));
+        }
+        let rgba_in = fs::read(&entry.rgba_path)
+            .map_err(|e| format!("Failed reading rgba {}: {}", entry.rgba_path, e))?;
+        if rgba_in.len() != w * h * 4 {
+            return Err(format!(
+                "RGBA byte size mismatch for {}: got {}, expected {}",
+                entry.rgba_path,
+                rgba_in.len(),
+                w * h * 4
+            ));
+        }
+
+        let mip0_premult = if entry.premultiply {
+            premultiply_rgba8(&rgba_in)
+        } else {
+            rgba_in
+        };
+
+        // Build full premultiplied RGBA mip chain AND BC7 Mode 6 encoded mip chain
+        let mut rgba_mips: Vec<Vec<u8>> = Vec::with_capacity(mip_count);
+        let mut bc7_mips: Vec<Vec<u8>> = Vec::with_capacity(mip_count);
+        let mut mw = w;
+        let mut mh = h;
+        for lv in 0..mip_count {
+            let cur_rgba = if lv == 0 {
+                mip0_premult.clone()
+            } else {
+                downsample_rgba8_area(&mip0_premult, w, h, mw, mh)
+            };
+            let cur_bc7 = encode_bc7_mip(&cur_rgba, mw, mh);
+            rgba_mips.push(cur_rgba);
+            bc7_mips.push(cur_bc7);
+            mw = (mw / 2).max(1);
+            mh = (mh / 2).max(1);
+        }
+
+        let total_bc7_bytes: usize = bc7_mips.iter().map(|m| m.len()).sum();
+        if 148 + total_bc7_bytes != orig_dds.len() {
+            return Err(format!(
+                "Encoded BC7 DDS size mismatch for {}: {} != orig {}",
+                entry.orig_dds,
+                148 + total_bc7_bytes,
+                orig_dds.len()
+            ));
+        }
+
+        let mut out_dds_buf = Vec::with_capacity(orig_dds.len());
+        out_dds_buf.extend_from_slice(&orig_dds[..148]);
+        for m in &bc7_mips {
+            out_dds_buf.extend_from_slice(m);
+        }
+        atomic_write_file(Path::new(&entry.out_dds), &out_dds_buf)?;
+        encoded_count += 1;
+
+        // Rebuild companion .dds.header if present (PoE2 embeds uncompressed premultiplied RGBA8 tail mips!)
+        if let (Some(ref orig_hdr_s), Some(ref out_hdr_s)) = (&entry.orig_hdr, &entry.out_hdr) {
+            if !orig_hdr_s.is_empty() && !out_hdr_s.is_empty() {
+                let orig_hdr = fs::read(orig_hdr_s)
+                    .map_err(|e| format!("Failed reading orig_hdr {}: {}", orig_hdr_s, e))?;
+                if orig_hdr.len() > 156 && &orig_hdr[28..32] == b"DDS " {
+                    let hdr_mip_count = (read_u32_le(&orig_hdr, 28 + 28)? as usize).max(1);
+                    if hdr_mip_count <= mip_count {
+                        let start_lv = mip_count - hdr_mip_count;
+                        let tail_rgba_len: usize =
+                            rgba_mips[start_lv..].iter().map(|m| m.len()).sum();
+                        let tail_bc7_len: usize =
+                            bc7_mips[start_lv..].iter().map(|m| m.len()).sum();
+                        let is_dx10_hdr = orig_hdr.len() > 176 && &orig_hdr[28 + 84..28 + 88] == b"DX10";
+
+                        let rebuilt: Option<Vec<u8>> = if !is_dx10_hdr && 156 + tail_rgba_len == orig_hdr.len() {
+                            // Standard PoE2 1.0 .dds.header: 28B prefix + 128B legacy RGBA8 DDS header + premult RGBA8 tail mips
+                            let mut hb = Vec::with_capacity(orig_hdr.len());
+                            hb.extend_from_slice(&orig_hdr[..156]);
+                            for m in &rgba_mips[start_lv..] {
+                                hb.extend_from_slice(m);
+                            }
+                            Some(hb)
+                        } else if is_dx10_hdr && 176 + tail_bc7_len == orig_hdr.len() {
+                            let mut hb = Vec::with_capacity(orig_hdr.len());
+                            hb.extend_from_slice(&orig_hdr[..176]);
+                            for m in &bc7_mips[start_lv..] {
+                                hb.extend_from_slice(m);
+                            }
+                            Some(hb)
+                        } else if 156 + tail_bc7_len == orig_hdr.len() {
+                            let mut hb = Vec::with_capacity(orig_hdr.len());
+                            hb.extend_from_slice(&orig_hdr[..156]);
+                            for m in &bc7_mips[start_lv..] {
+                                hb.extend_from_slice(m);
+                            }
+                            Some(hb)
+                        } else {
+                            None
+                        };
+
+                        if let Some(hb) = rebuilt {
+                            if hb.len() != orig_hdr.len() {
+                                return Err(format!(
+                                    "Header size mismatch for {}: {} != {}",
+                                    orig_hdr_s,
+                                    hb.len(),
+                                    orig_hdr.len()
+                                ));
+                            }
+                            atomic_write_file(Path::new(out_hdr_s), &hb)?;
+                            headers_encoded += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(serde_json::json!({
+        "ok": true,
+        "encoded_count": encoded_count,
+        "headers_encoded": headers_encoded,
+    }))
+}
+
 fn parse_arg(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
 }
 
 fn run() -> Result<serde_json::Value, String> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        return Err("Usage: poe2lab_bundle_tool <inspect|extract|apply|restore> --game <dir> [--backup-dir <dir>] [--out <dir>] [--paths <csv>] [--stage-dir <dir>]".into());
+        return Err("Usage: poe2lab_bundle_tool <inspect|extract|apply|restore|decode-bc7-dds|decode-bc7-batch|encode-bc7-batch> ...".into());
     }
     let cmd = args[1].as_str();
+
+    // Standalone BC7 subcommands (do not require --game)
+    match cmd {
+        "decode-bc7-dds" => {
+            let in_dds = PathBuf::from(parse_arg(&args, "--in").ok_or("Missing --in <orig.dds>")?);
+            let out_rgba = PathBuf::from(parse_arg(&args, "--out").ok_or("Missing --out <out.rgba>")?);
+            let straight = !has_flag(&args, "--raw");
+            let mip: usize = parse_arg(&args, "--mip")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            return decode_single_bc7_dds(&in_dds, &out_rgba, straight, mip);
+        }
+        "decode-bc7-batch" => {
+            let manifest = PathBuf::from(parse_arg(&args, "--manifest").ok_or("Missing --manifest <json>")?);
+            return cmd_decode_bc7_batch(&manifest);
+        }
+        "encode-bc7-batch" => {
+            let manifest = PathBuf::from(parse_arg(&args, "--manifest").ok_or("Missing --manifest <json>")?);
+            return cmd_encode_bc7_batch(&manifest);
+        }
+        _ => {}
+    }
+
     let game_dir = PathBuf::from(parse_arg(&args, "--game").ok_or("Missing --game <dir>")?);
     let backup_dir = PathBuf::from(
         parse_arg(&args, "--backup-dir")
@@ -1421,7 +2956,7 @@ fn run() -> Result<serde_json::Value, String> {
     );
 
     match cmd {
-        "inspect" => cmd_inspect(&game_dir, &backup_dir),
+        "inspect" => cmd_inspect(&game_dir, &backup_dir, has_flag(&args, "--fast")),
         "extract" => {
             let out_dir = PathBuf::from(parse_arg(&args, "--out").ok_or("Missing --out <dir>")?);
             let paths_csv = parse_arg(&args, "--paths").ok_or("Missing --paths <csv>")?;
@@ -1430,11 +2965,13 @@ fn run() -> Result<serde_json::Value, String> {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect();
-            cmd_extract(&game_dir, &backup_dir, &out_dir, &paths)
+            let skip_missing = has_flag(&args, "--skip-missing-bundles");
+            cmd_extract(&game_dir, &backup_dir, &out_dir, &paths, skip_missing)
         }
         "apply" => {
             let stage_dir = PathBuf::from(parse_arg(&args, "--stage-dir").ok_or("Missing --stage-dir <dir>")?);
-            cmd_apply(&game_dir, &stage_dir, &backup_dir)
+            let merge_mode = has_flag(&args, "--merge");
+            cmd_apply(&game_dir, &stage_dir, &backup_dir, merge_mode)
         }
         "restore" => cmd_restore(&game_dir, &backup_dir),
         _ => Err(format!("Unknown subcommand: {}", cmd)),

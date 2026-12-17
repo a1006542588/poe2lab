@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.5.0"
-HOTFIX_VERSION = "2.5.0.0"
+APP_VERSION = "2.6.0"
+HOTFIX_VERSION = "2.6.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -120,6 +120,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "include_minimap_boost": True,
         "include_item_purposes": True,
         "include_craft_bases": True,
+        "include_arabic_numerals": True,
+        "auto_sync_enabled": True,
+        "auto_sync_interval_hours": 6,
         "csd_mode": "color_and_tag",
         "min_exalted": 2.0,
         "style": "prefix",
@@ -134,6 +137,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         },
     },
     "price_patch_last_meta": {},
+    "window_width": 0,
+    "window_height": 0,
 }
 
 

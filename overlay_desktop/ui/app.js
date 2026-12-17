@@ -9,7 +9,7 @@
     price: ["查价与 AI 识装", "Ctrl+D 多档查价 · Alt+X 截图识装 · Alt+G 地面估价"],
     maps: ["刷图 HUD 与收益榜", "Client.txt 实时计时 · 透明穿透 HUD · 1.0 全服搬砖榜"],
     stash: ["仓库估值与盯盘", "公开仓直拉 · Alt+V AI 扫私人仓 · 通货/暗金价格提醒"],
-    patches: ["过滤 · 汉化 · 稳帧", "1.0 掉落过滤直装 · 国际服客户端中文 · Config.ini 稳帧"],
+    patches: ["客户端补丁工坊", "客户端安全补丁 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 自动刷价"],
     macros: ["指令 · 正则 · 换汇", "单键单动作指令 · 引路石双语避坑正则 · 实时汇率换算"],
     campaign: ["1.0 开荒奖励清单", "Alt+C 随时呼出核对永久天赋点、精魂与元素抗性"],
     settings: ["双服 · 热键 · 构筑", "国际服/国服配置 · 全局热键诊断 · PoB2 换装算伤"],
@@ -95,6 +95,15 @@
     farming: null,
     stash: null,
     patches: null,
+    windowMaximized: false,
+    pricePatchAutoSync: {
+      enabled: true,
+      interval_hours: 6,
+      pending_after_exit: false,
+      running: false,
+      last_auto_sync_at: "",
+      last_auto_sync_msg: "",
+    },
     account: { authenticated: false, user: null, quota: null },
     update: { status: "unknown", update_available: false, current_core: "1.3.1", current_hotfix: "1.3.1.0", latest_core: "1.3.1", latest_hotfix: "1.3.1.0", changelog: [] },
     hotkeys: null,
@@ -213,17 +222,31 @@
   }
 
   function switchSubTab(group, sub) {
+    let targetSub = sub;
+    if (group === "patches" && (targetSub === "i18n" || targetSub === "ini")) {
+      targetSub = "utilities";
+    }
     document.querySelectorAll(`.sub-seg-btn[data-sub-group="${group}"]`).forEach((btn) => {
-      const isCur = btn.dataset.sub === sub;
+      const isCur = btn.dataset.sub === targetSub;
       btn.setAttribute("aria-selected", isCur ? "true" : "false");
+      if (btn.getAttribute("role") === "tab") {
+        btn.setAttribute("tabindex", isCur ? "0" : "-1");
+      }
     });
     document.querySelectorAll(`.sub-pane[data-sub-pane^="${group}:"]`).forEach((pane) => {
-      pane.classList.toggle("active", pane.dataset.subPane === `${group}:${sub}`);
+      pane.classList.toggle("active", pane.dataset.subPane === `${group}:${targetSub}`);
     });
-    if (group === "maps" && sub === "board") refreshStrategyBoard();
-    if (group === "settings" && sub === "hotkeys") refreshHotkeys();
-    if (group === "stash" && sub === "alerts") renderPriceAlerts();
-    if (group === "stash" && sub === "bag") ensureTabletGuideRendered();
+    if (group === "maps" && targetSub === "board") refreshStrategyBoard();
+    if (group === "settings" && targetSub === "hotkeys") refreshHotkeys();
+    if (group === "stash" && targetSub === "alerts") renderPriceAlerts();
+    if (group === "stash" && targetSub === "bag") ensureTabletGuideRendered();
+    if (group === "patches" && targetSub === "custom") {
+      if (!PP_CUSTOM.catalog) {
+        ensurePatchCustomCatalog().then(() => renderPatchCustomizer());
+      } else {
+        renderPatchCustomizer();
+      }
+    }
   }
 
   /* ==================== Realm & Telemetry ==================== */
@@ -238,6 +261,9 @@
     if (btnPin) btnPin.classList.toggle("active", Boolean(STATE.config.always_on_top));
     const btnCmp = document.getElementById("btn-compact");
     if (btnCmp) btnCmp.classList.toggle("active", Boolean(STATE.config.compact_mode));
+    document.body.classList.toggle("compact-mode", Boolean(STATE.config.compact_mode));
+    const zhCnHint = document.getElementById("patch-zh-cn-hint");
+    if (zhCnHint) zhCnHint.hidden = !isCn;
 
     const m = STATE.market || {};
     const rt = m.rates || {};
@@ -293,7 +319,145 @@
     STATE.config.compact_mode = next;
     await apiCall("set_window_mode", next);
     renderRealmAndTelemetry();
-    toast(next ? "已切换：紧凑悬浮模式 (480px)" : "已切换：完整工作台模式 (1120px)");
+    toast(next ? "已切换：紧凑悬浮模式 (480px)" : "已切换：完整工作台模式 (1480px)");
+  }
+
+  function onWindowState(st) {
+    const isMax = Boolean(st?.maximized);
+    STATE.windowMaximized = isMax;
+    const shell = document.querySelector(".app-shell");
+    if (shell) shell.classList.toggle("is-maximized", isMax);
+    const btn = document.getElementById("btn-maximize");
+    if (btn) {
+      btn.title = isMax ? "还原窗口大小（双击顶栏也可切换）" : "最大化窗口（双击顶栏也可切换）";
+      btn.classList.toggle("active", isMax);
+    }
+  }
+
+  async function toggleMaximize() {
+    const res = await apiCall("toggle_maximize");
+    if (res && typeof res.maximized === "boolean") {
+      onWindowState(res);
+    } else if (!hasBridge()) {
+      onWindowState({ maximized: !STATE.windowMaximized });
+    }
+  }
+
+  function initResizeHandles() {
+    const handles = document.querySelectorAll("[data-resize-edge]");
+    if (!handles.length) return;
+    handles.forEach((el) => {
+      if (el.dataset.resizeBound) return;
+      el.dataset.resizeBound = "1";
+      let activeEdge = "";
+      let activePid = -1;
+      let rafId = 0;
+      let inFlight = false;
+      let useFallback = false;
+      let startScreenX = 0;
+      let startScreenY = 0;
+      let startRect = null;
+      let lastClientScreenX = 0;
+      let lastClientScreenY = 0;
+
+      const stepResize = async () => {
+        rafId = 0;
+        if (!activeEdge || inFlight) return;
+        inFlight = true;
+        try {
+          if (!useFallback) {
+            await apiCall("step_interactive_resize");
+          } else if (startRect) {
+            const dpr = Math.max(1, Number(window.devicePixelRatio || 1));
+            const dx = Math.round((lastClientScreenX - startScreenX) * dpr);
+            const dy = Math.round((lastClientScreenY - startScreenY) * dpr);
+            let nx = startRect.x;
+            let ny = startRect.y;
+            let nw = startRect.w;
+            let nh = startRect.h;
+            if (activeEdge.includes("e")) nw = Math.max(460, startRect.w + dx);
+            if (activeEdge.includes("s")) nh = Math.max(580, startRect.h + dy);
+            if (activeEdge.includes("w")) {
+              nw = Math.max(460, startRect.w - dx);
+              nx = startRect.x + (startRect.w - nw);
+            }
+            if (activeEdge.includes("n")) {
+              nh = Math.max(580, startRect.h - dy);
+              ny = startRect.y + (startRect.h - nh);
+            }
+            await apiCall("set_window_rect", nx, ny, nw, nh);
+          }
+        } finally {
+          inFlight = false;
+        }
+      };
+
+      el.addEventListener("pointerdown", async (ev) => {
+        if (ev.button !== 0 || STATE.windowMaximized || !hasBridge()) return;
+        const edge = el.dataset.resizeEdge || "";
+        if (!edge) return;
+        ev.preventDefault();
+        activeEdge = edge;
+        activePid = ev.pointerId;
+        startScreenX = ev.screenX;
+        startScreenY = ev.screenY;
+        lastClientScreenX = ev.screenX;
+        lastClientScreenY = ev.screenY;
+        try { el.setPointerCapture(ev.pointerId); } catch {}
+        const res = await apiCall("start_interactive_resize", edge);
+        if (res && res.ok) {
+          useFallback = false;
+          startRect = res;
+        } else {
+          useFallback = true;
+          startRect = await apiCall("get_window_rect");
+        }
+      });
+
+      el.addEventListener("pointermove", (ev) => {
+        if (!activeEdge || ev.pointerId !== activePid) return;
+        lastClientScreenX = ev.screenX;
+        lastClientScreenY = ev.screenY;
+        if (!rafId) {
+          rafId = requestAnimationFrame(stepResize);
+        }
+      });
+
+      const finish = async (ev) => {
+        if (!activeEdge || (ev && ev.pointerId !== activePid)) return;
+        activeEdge = "";
+        activePid = -1;
+        startRect = null;
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        try { if (ev) el.releasePointerCapture(ev.pointerId); } catch {}
+        await apiCall("end_interactive_resize");
+      };
+
+      el.addEventListener("pointerup", finish);
+      el.addEventListener("pointercancel", finish);
+    });
+  }
+
+  function initWorkshopSubtabKeyboard() {
+    const tl = document.getElementById("pp-workshop-tablist");
+    if (!tl || tl.dataset.kbBound) return;
+    tl.dataset.kbBound = "1";
+    const tabs = Array.from(tl.querySelectorAll('[role="tab"]'));
+    tl.addEventListener("keydown", (ev) => {
+      const idx = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+      if (idx < 0) return;
+      let next = -1;
+      if (ev.key === "ArrowRight") next = (idx + 1) % tabs.length;
+      else if (ev.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+      else if (ev.key === "Home") next = 0;
+      else if (ev.key === "End") next = tabs.length - 1;
+      if (next >= 0) {
+        ev.preventDefault();
+        const btn = tabs[next];
+        switchSubTab("patches", btn.dataset.sub);
+        btn.focus();
+      }
+    });
   }
 
   async function togglePin() {
@@ -916,33 +1080,92 @@
     toast(res?.message || "已复制装备并打开流放实验室网页版");
   }
 
-  /* ==================== All-in-One Patch, Filter & Localization Center (v1.2.0) ==================== */
+  /* ==================== All-in-One Patch, Filter & Localization Center (v2.6.0) ==================== */
+  let _ppDirDrawerTouched = false;
+
+  function togglePatchDirDrawer(forceOpen) {
+    const drawer = document.getElementById("pp-dir-drawer");
+    const pill = document.getElementById("pp-dir-pill");
+    if (!drawer) return;
+    _ppDirDrawerTouched = true;
+    const willOpen = typeof forceOpen === "boolean" ? forceOpen : drawer.hidden;
+    drawer.hidden = !willOpen;
+    if (pill) pill.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  }
+
+  function _formatGameDirPillLabel(gameDir) {
+    const p = String(gameDir || "").trim();
+    if (!p) return "未识别游戏目录 · 点此选择";
+    const low = p.toLowerCase();
+    if (low.includes("wegame") || low.includes("rail_apps") || low.includes("降临")) return "国服 WeGame · 更换";
+    if (low.includes("steam")) return "Steam 国际服 · 更换";
+    if (low.includes("epic")) return "Epic 国际服 · 更换";
+    return "独立端目录 · 更换";
+  }
+
+  function _updateProcAndWarnBanner(running, procs) {
+    const procPill = document.getElementById("patch-proc-pill");
+    const warnBanner = document.getElementById("pp-warn-banner");
+    const warnText = document.getElementById("pp-warn-banner-text");
+    if (procPill) {
+      if (running) {
+        procPill.textContent = "游戏运行中";
+        procPill.title = `检测到运行中进程：${(procs || []).join(", ")}（写入或还原前请先完全退出游戏）`;
+        procPill.className = "pill pill-crimson pp-dot-pill";
+      } else {
+        procPill.textContent = "游戏未运行";
+        procPill.title = "未检测到《流放之路 2》运行，可安全写入或还原补丁";
+        procPill.className = "pill pill-emerald pp-dot-pill";
+      }
+    }
+    if (warnBanner) {
+      warnBanner.hidden = !running;
+      if (running && warnText) {
+        const procStr = Array.isArray(procs) && procs.length ? ` (${procs.join(", ")})` : "";
+        warnText.textContent = `检测到《流放之路 2》正在运行${procStr}：写入、刷价或无损还原前请先完全退出游戏与启动器。`;
+      }
+    }
+  }
+
+  function onPoe2ProcessState(ev) {
+    if (!ev) return;
+    _updateProcAndWarnBanner(Boolean(ev.running), ev.procs || []);
+  }
+
   function renderPatchesOverview(ov) {
     if (!ov) return;
     STATE.patches = ov;
     const gInp = document.getElementById("patch-game-dir");
     const dInp = document.getElementById("patch-docs-dir");
-    const procPill = document.getElementById("patch-proc-pill");
     const chipsBox = document.getElementById("patch-detected-chips");
-    if (gInp && document.activeElement !== gInp) gInp.value = ov.game_dir || "";
+    const dirPill = document.getElementById("pp-dir-pill");
+    const dirPillTxt = document.getElementById("pp-dir-pill-text");
+    const drawer = document.getElementById("pp-dir-drawer");
+
+    const gameDir = String(ov.game_dir || "").trim();
+    if (gInp && document.activeElement !== gInp) gInp.value = gameDir;
     if (dInp) dInp.value = ov.documents_dir || "";
-    if (procPill) {
-      if (ov.poe2_running) {
-        procPill.textContent = `游戏运行中 (${(ov.poe2_procs || []).join(",")}) · 写入前请先退出`;
-        procPill.className = "pill pill-crimson";
-      } else {
-        procPill.textContent = "游戏未运行 · 可安全写入";
-        procPill.className = "pill pill-emerald";
-      }
+
+    if (dirPill && dirPillTxt) {
+      dirPillTxt.textContent = _formatGameDirPillLabel(gameDir);
+      dirPill.classList.toggle("is-missing", !gameDir);
+      dirPill.title = gameDir || "未识别到《流放之路 2》目录，点击展开选择";
     }
+    if (drawer && !_ppDirDrawerTouched) {
+      drawer.hidden = Boolean(gameDir);
+      if (dirPill) dirPill.setAttribute("aria-expanded", drawer.hidden ? "false" : "true");
+    }
+
+    _updateProcAndWarnBanner(Boolean(ov.poe2_running), ov.poe2_procs || []);
+
     if (chipsBox) {
       const installs = ov.installations || [];
       chipsBox.innerHTML = installs.length
         ? installs.map((it) => `
-            <button type="button" class="btn btn-sm ${it.path === ov.game_dir ? "btn-cyan" : "btn-ghost"}" style="font-size:11px;padding:2px 7px" data-gdir="${esc(it.path)}" onclick="PoE2OverlayUI.saveGameDir(this.dataset.gdir)">
+            <button type="button" class="btn btn-sm ${it.path === gameDir ? "btn-cyan" : "btn-ghost"}" style="font-size:11px;padding:2px 8px" data-gdir="${esc(it.path)}" onclick="PoE2OverlayUI.saveGameDir(this.dataset.gdir)">
               ${esc(it.label.split("（")[0])}
             </button>`).join("")
-        : '<span class="dim" style="font-size:11.5px">未在默认盘符自动扫到游戏根目录（点右侧「浏览选择」指定即可）</span>';
+        : '<span class="dim" style="font-size:11.5px">未在默认盘符自动扫到游戏根目录（点右侧「浏览」手动指定即可）</span>';
     }
 
     // Sync filter language selector with current realm automatically
@@ -950,6 +1173,8 @@
     if (pfLang && !pfLang.dataset.touched) {
       pfLang.value = STATE.config.realm === "cn" ? "cn_zh" : "global_en";
     }
+    const zhCnHint = document.getElementById("patch-zh-cn-hint");
+    if (zhCnHint) zhCnHint.hidden = STATE.config.realm !== "cn";
 
     renderInstalledFiltersList(ov.filters || []);
     renderIniStatus(ov.ini || {});
@@ -1014,17 +1239,28 @@
     }
   }
 
-  /* ==================== v2.3.0 Native In-Game Full Functional Patch Suite ==================== */
+  /* ==================== v2.6.0 Native In-Game Full Functional Patch Suite ==================== */
+  const PP_MODULE_GROUPS = {
+    visuals: ["pp-inc-map-icons", "pp-inc-tablet-icons", "pp-inc-uncut-gems", "pp-inc-arabic-numerals"],
+    prices: ["pp-inc-uniques", "pp-inc-currency", "pp-inc-tablets", "pp-inc-gems"],
+    affixes: ["pp-inc-affix", "pp-inc-map-danger", "pp-inc-expedition"],
+    qol: ["pp-inc-minimap", "pp-inc-mechanics", "pp-inc-qol"],
+  };
+
   const PRICE_PATCH_PRESETS = {
     recommended: {
       name: "终极推荐全开",
       include_icon_overhaul: true,
+      include_map_icons: true,
+      include_tablet_icons: true,
       include_uncut_gems: true,
+      include_arabic_numerals: true,
       icon_show_price: true,
       icon_style: "banana_art",
       include_currency: true,
       include_uniques: true,
       include_waystones: true,
+      include_gems: true,
       include_map_hazards: true,
       include_tablets: true,
       include_affix_tiers: true,
@@ -1038,13 +1274,17 @@
     },
     pure_color_visual: {
       name: "纯变色极净兼容",
-      include_icon_overhaul: true,
-      include_uncut_gems: true,
-      icon_show_price: true,
+      include_icon_overhaul: false,
+      include_map_icons: false,
+      include_tablet_icons: false,
+      include_uncut_gems: false,
+      include_arabic_numerals: false,
+      icon_show_price: false,
       icon_style: "banana_art",
-      include_currency: true,
-      include_uniques: true,
-      include_waystones: true,
+      include_currency: false,
+      include_uniques: false,
+      include_waystones: false,
+      include_gems: false,
       include_map_hazards: true,
       include_tablets: true,
       include_affix_tiers: true,
@@ -1057,15 +1297,19 @@
       style: "prefix",
     },
     clean_price: {
-      name: "极简物价 + 图标",
+      name: "极简物价与图标",
       include_icon_overhaul: true,
+      include_map_icons: true,
+      include_tablet_icons: true,
       include_uncut_gems: true,
+      include_arabic_numerals: true,
       icon_show_price: true,
       icon_style: "banana_art",
       include_currency: true,
       include_uniques: true,
       include_waystones: true,
-      include_map_hazards: true,
+      include_gems: true,
+      include_map_hazards: false,
       include_tablets: true,
       include_affix_tiers: false,
       include_expedition_trials: false,
@@ -1078,22 +1322,41 @@
     },
   };
 
+  let _ppSavedBaselineJson = "";
+
   function _readPricePatchFormOpts() {
+    const mapIcons = Boolean(document.getElementById("pp-inc-map-icons")?.checked);
+    const tabIcons = Boolean(document.getElementById("pp-inc-tablet-icons")?.checked);
+    const gemsOn = Boolean(document.getElementById("pp-inc-gems")?.checked);
+    const tabOn = Boolean(document.getElementById("pp-inc-tablets")?.checked);
+    const curOn = Boolean(document.getElementById("pp-inc-currency")?.checked);
+    const uniqOn = Boolean(document.getElementById("pp-inc-uniques")?.checked);
+    const affixOn = Boolean(document.getElementById("pp-inc-affix")?.checked);
+    const mapDangerOn = Boolean(document.getElementById("pp-inc-map-danger")?.checked);
+    const expOn = Boolean(document.getElementById("pp-inc-expedition")?.checked);
+    const miniOn = Boolean(document.getElementById("pp-inc-minimap")?.checked);
+    const mechOn = Boolean(document.getElementById("pp-inc-mechanics")?.checked);
+    const qolOn = Boolean(document.getElementById("pp-inc-qol")?.checked);
+    const showPrice = Boolean(document.getElementById("pp-icon-show-price")?.checked);
     return {
-      include_icon_overhaul: Boolean(document.getElementById("pp-inc-icons")?.checked),
+      include_icon_overhaul: mapIcons || tabIcons,
+      include_map_icons: mapIcons,
+      include_tablet_icons: tabIcons,
       include_uncut_gems: Boolean(document.getElementById("pp-inc-uncut-gems")?.checked),
-      icon_show_price: Boolean(document.getElementById("pp-inc-icon-price")?.checked),
+      include_arabic_numerals: Boolean(document.getElementById("pp-inc-arabic-numerals")?.checked),
+      icon_show_price: showPrice,
       icon_style: String(document.getElementById("pp-icon-style")?.value || "banana_art"),
-      include_currency: Boolean(document.getElementById("pp-inc-currency")?.checked),
-      include_uniques: Boolean(document.getElementById("pp-inc-uniques")?.checked),
-      include_waystones: Boolean(document.getElementById("pp-inc-waystones")?.checked),
-      include_map_hazards: Boolean(document.getElementById("pp-inc-hazards")?.checked),
-      include_tablets: Boolean(document.getElementById("pp-inc-tablets")?.checked),
-      include_affix_tiers: Boolean(document.getElementById("pp-inc-affix-tiers")?.checked),
-      include_expedition_trials: Boolean(document.getElementById("pp-inc-expedition")?.checked),
-      include_minimap_boost: Boolean(document.getElementById("pp-inc-minimap")?.checked),
-      include_item_purposes: Boolean(document.getElementById("pp-inc-purposes")?.checked),
-      include_craft_bases: Boolean(document.getElementById("pp-inc-craft-bases")?.checked),
+      include_currency: curOn,
+      include_uniques: uniqOn,
+      include_waystones: gemsOn || mapIcons,
+      include_gems: gemsOn,
+      include_map_hazards: mapDangerOn,
+      include_tablets: tabOn,
+      include_affix_tiers: affixOn,
+      include_expedition_trials: expOn,
+      include_minimap_boost: miniOn,
+      include_item_purposes: mechOn,
+      include_craft_bases: qolOn,
       csd_mode: String(document.getElementById("pp-csd-mode")?.value || "color_and_tag"),
       min_exalted: Number(document.getElementById("pp-min-ex")?.value || 2),
       style: String(document.getElementById("pp-style")?.value || "prefix"),
@@ -1102,87 +1365,310 @@
     };
   }
 
-  function _applyPricePatchFormOpts(opts) {
+  function _syncLegacyAndMirrors() {
+    const chk = (id) => Boolean(document.getElementById(id)?.checked);
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+
+    const mapIcons = chk("pp-inc-map-icons");
+    const tabIcons = chk("pp-inc-tablet-icons");
+    const uncut = chk("pp-inc-uncut-gems");
+    const arabic = chk("pp-inc-arabic-numerals");
+    const showPrice = chk("pp-icon-show-price");
+
+    // Bidirectional mirrors in Sub-Tab 2
+    setChk("pp-mirror-uncut-gems", uncut);
+    setChk("pp-mirror-arabic-numerals", arabic);
+
+    // Hidden legacy aliases for zero-regression compatibility
+    setChk("pp-inc-icons", mapIcons || tabIcons);
+    setChk("pp-inc-icon-price", showPrice);
+    setChk("pp-inc-hazards", chk("pp-inc-map-danger"));
+    setChk("pp-inc-affix-tiers", chk("pp-inc-affix"));
+    setChk("pp-inc-waystones", chk("pp-inc-gems") || mapIcons);
+    setChk("pp-inc-purposes", chk("pp-inc-mechanics"));
+    setChk("pp-inc-craft-bases", chk("pp-inc-qol"));
+
+    // Update chip .is-checked classes + 4 module card counters & master switches
+    Object.entries(PP_MODULE_GROUPS).forEach(([grp, ids]) => {
+      let activeCnt = 0;
+      ids.forEach((id) => {
+        const inp = document.getElementById(id);
+        const on = Boolean(inp?.checked);
+        if (on) activeCnt += 1;
+        const lbl = inp?.closest(".pp-mod-chip");
+        if (lbl) lbl.classList.toggle("is-checked", on);
+      });
+      const cntEl = document.getElementById(`pp-grp-count-${grp}`);
+      if (cntEl) cntEl.textContent = `${activeCnt}/${ids.length}`;
+      const sw = document.querySelector(`.pp-switch[data-pp-group="${grp}"]`);
+      if (sw) {
+        sw.checked = activeCnt === ids.length;
+        sw.indeterminate = activeCnt > 0 && activeCnt < ids.length;
+      }
+    });
+
+    // Highlight matching preset card
+    const cur = _readPricePatchFormOpts();
+    const matchKeys = [
+      "include_map_icons", "include_tablet_icons", "include_uncut_gems", "include_arabic_numerals",
+      "icon_show_price", "include_currency", "include_uniques", "include_tablets", "include_gems",
+      "include_map_hazards", "include_affix_tiers", "include_expedition_trials",
+      "include_minimap_boost", "include_item_purposes", "include_craft_bases", "csd_mode",
+    ];
+    let activePreset = "";
+    for (const [k, p] of Object.entries(PRICE_PATCH_PRESETS)) {
+      if (matchKeys.every((mk) => cur[mk] === p[mk])) {
+        activePreset = k;
+        break;
+      }
+    }
+    document.querySelectorAll(".pp-preset-card[data-pp-preset]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.ppPreset === activePreset);
+    });
+  }
+
+  function _computePatchBaselineJson() {
+    try {
+      return JSON.stringify(_readPricePatchFormOpts());
+    } catch {
+      return "";
+    }
+  }
+
+  function capturePatchBaseline() {
+    _ppSavedBaselineJson = _computePatchBaselineJson();
+    updatePatchDirtyState();
+  }
+
+  function updatePatchDirtyState() {
+    const dirtyPill = document.getElementById("pp-dirty-pill");
+    const applyBtn = document.getElementById("btn-pp-apply");
+    const isDirty = Boolean(_ppSavedBaselineJson && _computePatchBaselineJson() !== _ppSavedBaselineJson);
+    if (dirtyPill) dirtyPill.hidden = !isDirty;
+    if (applyBtn) applyBtn.classList.toggle("is-dirty", isDirty);
+  }
+
+  function onPatchOptionChanged() {
+    _syncLegacyAndMirrors();
+    renderCustomLivePreview();
+    updatePatchDirtyState();
+  }
+
+  function syncVisualMirror(kind, checked) {
+    const id = kind === "arabic_numerals" ? "pp-inc-arabic-numerals" : "pp-inc-uncut-gems";
+    const el = document.getElementById(id);
+    if (el) el.checked = Boolean(checked);
+    onPatchOptionChanged();
+  }
+
+  function togglePatchModuleGroup(groupKey, checked) {
+    const ids = PP_MODULE_GROUPS[groupKey];
+    if (!ids) return;
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = Boolean(checked);
+    });
+    onPatchOptionChanged();
+  }
+
+  function _applyPricePatchFormOpts(opts, isBaseline = false) {
     if (!opts || typeof opts !== "object") return;
     const setChk = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.checked = Boolean(v); };
     const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = String(v); };
-    setChk("pp-inc-icons", opts.include_icon_overhaul);
+
+    const mapIcons = opts.include_map_icons !== undefined ? opts.include_map_icons : opts.include_icon_overhaul;
+    const tabIcons = opts.include_tablet_icons !== undefined ? opts.include_tablet_icons : opts.include_icon_overhaul;
+    setChk("pp-inc-map-icons", mapIcons);
+    setChk("pp-inc-tablet-icons", tabIcons);
     setChk("pp-inc-uncut-gems", opts.include_uncut_gems);
-    setChk("pp-inc-icon-price", opts.icon_show_price);
+    setChk("pp-inc-arabic-numerals", opts.include_arabic_numerals !== undefined ? opts.include_arabic_numerals : true);
+    setChk("pp-icon-show-price", opts.icon_show_price);
     setVal("pp-icon-style", opts.icon_style);
     setChk("pp-inc-currency", opts.include_currency);
     setChk("pp-inc-uniques", opts.include_uniques);
-    setChk("pp-inc-waystones", opts.include_waystones);
-    setChk("pp-inc-hazards", opts.include_map_hazards);
     setChk("pp-inc-tablets", opts.include_tablets);
-    setChk("pp-inc-affix-tiers", opts.include_affix_tiers);
+    setChk("pp-inc-gems", opts.include_gems !== undefined ? opts.include_gems : opts.include_waystones);
+    setChk("pp-inc-map-danger", opts.include_map_hazards);
+    setChk("pp-inc-affix", opts.include_affix_tiers);
     setChk("pp-inc-expedition", opts.include_expedition_trials);
     setChk("pp-inc-minimap", opts.include_minimap_boost);
-    setChk("pp-inc-purposes", opts.include_item_purposes);
-    setChk("pp-inc-craft-bases", opts.include_craft_bases);
+    setChk("pp-inc-mechanics", opts.include_item_purposes);
+    setChk("pp-inc-qol", opts.include_craft_bases);
     setVal("pp-csd-mode", opts.csd_mode);
     setVal("pp-min-ex", opts.min_exalted);
     setVal("pp-style", opts.style);
     setVal("pp-lang", opts.target_lang);
+
     if (opts.custom_rules && typeof opts.custom_rules === "object") {
       PP_CUSTOM.rules = _cloneCustomRules(opts.custom_rules);
       renderPatchCustomizer();
+    }
+    _syncLegacyAndMirrors();
+    if (isBaseline) {
+      capturePatchBaseline();
+    } else {
+      updatePatchDirtyState();
     }
   }
 
   function applyPricePatchPreset(presetKey) {
     const preset = PRICE_PATCH_PRESETS[presetKey];
     if (!preset) return;
-    _applyPricePatchFormOpts(preset);
-    toast(`已切换至「${preset.name}」，点击下方按钮立即写入客户端！`);
+    _applyPricePatchFormOpts(preset, false);
+    toast(`已切换至「${preset.name}」，点击顶栏「写入补丁」即可生效`);
+  }
+
+  function setPreviewZoom(level) {
+    const canvas = document.getElementById("pp-preview-canvas");
+    const b1 = document.getElementById("btn-pp-zoom-1");
+    const b2 = document.getElementById("btn-pp-zoom-2");
+    const zoomed = Number(level) >= 2;
+    if (canvas) canvas.classList.toggle("is-zoomed", zoomed);
+    if (b1) b1.classList.toggle("active", !zoomed);
+    if (b2) b2.classList.toggle("active", zoomed);
+  }
+
+  function openPreviewStudioZoom() {
+    switchSubTab("patches", "visuals");
+    setPreviewZoom(2);
+  }
+
+  function jumpToAutoSyncSettings() {
+    switchSubTab("patches", "visuals");
+    setTimeout(() => {
+      document.getElementById("pp-autosync-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 60);
+  }
+
+  function renderAutoSyncState(st) {
+    if (!st || typeof st !== "object") return;
+    STATE.pricePatchAutoSync = Object.assign({}, STATE.pricePatchAutoSync, st);
+    const s = STATE.pricePatchAutoSync;
+    const iv = Number(s.interval_hours ?? 6);
+    const en = Boolean(s.enabled) && iv >= 0;
+
+    const pill = document.getElementById("pp-autosync-pill");
+    const sumEl = document.getElementById("pp-autosync-summary");
+    const detEl = document.getElementById("pp-autosync-detail");
+    const swEl = document.getElementById("pp-auto-sync-enabled");
+    const selEl = document.getElementById("pp-auto-sync-interval");
+
+    if (swEl) swEl.checked = en;
+    if (selEl) {
+      const targetVal = en ? String(iv) : (iv < 0 ? "-1" : String(iv));
+      if (Array.from(selEl.options).some((o) => o.value === targetVal)) {
+        selEl.value = targetVal;
+      }
+      selEl.disabled = !en && iv >= 0;
+    }
+
+    if (pill) {
+      pill.classList.remove("is-pending", "is-running", "is-off");
+      if (s.running) {
+        pill.textContent = "自动刷价 · 同步中…";
+        pill.classList.add("is-running");
+      } else if (s.pending_after_exit) {
+        pill.textContent = "待同步 · 关游戏后自动刷";
+        pill.classList.add("is-pending");
+      } else if (!en) {
+        pill.textContent = "自动刷价 · 仅手动";
+        pill.classList.add("is-off");
+      } else if (iv === 0) {
+        pill.textContent = "自动刷价 · 关游戏后";
+      } else {
+        pill.textContent = `自动刷价 · ${iv}h`;
+      }
+      pill.title = s.last_auto_sync_msg || "点击配置后台自动刷价周期";
+    }
+
+    const freqDesc = !en
+      ? "后台自动刷价已关闭（可随时点顶栏「仅刷市价」手动 2 秒刷新）"
+      : (iv === 0
+        ? "每次退出游戏后自动静默刷新客户端底价与图标"
+        : `后台每 ${iv} 小时自动检测最新市价（若游戏运行中则等待退出后刷新）`);
+
+    if (sumEl) {
+      if (s.running) sumEl.textContent = "正在后台静默同步最新市价到客户端…";
+      else if (s.pending_after_exit) sumEl.textContent = "新行情已就绪，关闭游戏后将自动 2 秒静默刷新底价。";
+      else if (s.last_auto_sync_msg) sumEl.textContent = `${freqDesc} · ${s.last_auto_sync_msg}`;
+      else sumEl.textContent = freqDesc;
+    }
+    if (detEl) {
+      const tail = s.last_auto_sync_at ? ` · 最近同步：${s.last_auto_sync_at}` : "";
+      detEl.textContent = `${freqDesc}${tail}`;
+    }
+  }
+
+  async function onAutoSyncSettingChanged() {
+    const swEl = document.getElementById("pp-auto-sync-enabled");
+    const selEl = document.getElementById("pp-auto-sync-interval");
+    let iv = Number(selEl?.value ?? 6);
+    let en = Boolean(swEl?.checked);
+    if (iv < 0) {
+      en = false;
+      if (swEl) swEl.checked = false;
+    } else if (en && iv < 0) {
+      iv = 6;
+      if (selEl) selEl.value = "6";
+    }
+    if (selEl) selEl.disabled = !en && iv >= 0;
+    const res = await apiCall("set_price_patch_auto_sync", en, en ? iv : -1);
+    if (res?.auto_sync) {
+      renderAutoSyncState(res.auto_sync);
+    } else {
+      renderAutoSyncState({ enabled: en, interval_hours: en ? iv : -1, pending_after_exit: false });
+    }
+    toast(en ? (iv === 0 ? "已开启：每次关闭游戏后自动刷价" : `已开启：每 ${iv} 小时后台自动刷价`) : "已切换为仅手动刷新市价");
   }
 
   function _pillClassForSample(s) {
-    if (s.includes("☠") || s.includes("⚠")) return "pill-crimson";
+    if (s.includes("致命") || s.includes("☠") || s.includes("⚠") || s.includes("高危")) return "pill-crimson";
     if (s.includes("T0") || s.includes("T1") || s.includes("顶") || s.includes("D]") || s.includes("神圣石") || s.includes("神聖石")) return "pill-gold";
-    if (s.includes("★") || s.includes("✦") || s.includes("洗最低阶") || s.includes("涂油")) return "pill-emerald";
+    if (s.includes("高收益") || s.includes("★") || s.includes("✦") || s.includes("洗最低阶") || s.includes("涂油")) return "pill-emerald";
     return "pill-cyan";
   }
 
   function _formatPatchMetaLine(meta) {
     if (!meta || !meta.updated_at) return "";
-    const mods = Array.isArray(meta.enabled_modules) && meta.enabled_modules.length ? `已启用：${meta.enabled_modules.join(" · ")}` : "";
     const parts = [
-      `重绘图标 ${meta.icons_patched || 0}张`,
-      `通货/物品 ${meta.base_items_patched || 0}`,
-      `词缀真彩 ${(meta.hazards_and_affixes_patched || 0) + (meta.waystone_yield_patched || 0)}`,
+      `图标 ${meta.icons_patched || 0}`,
+      `物品 ${meta.base_items_patched || 0}`,
+      `词缀 ${(meta.hazards_and_affixes_patched || 0) + (meta.waystone_yield_patched || 0)}`,
       `碑牌 ${meta.tablet_mods_patched || 0}`,
-      `探险/箱 ${meta.expedition_chest_patched || 0}`,
       `小地图 ${meta.minimap_icons_patched || 0}`,
     ];
-    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)} · 1D=${esc(meta.d2e)}E · 写入 ${esc(meta.files_patched || 0)} 文件（${esc(parts.join(" · "))}）</div>` +
-      (mods ? `<div class="dim" style="margin-top:2px;font-size:11px">${esc(mods)}</div>` : "");
+    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)} · 1D=${esc(meta.d2e)}E · 共写入 ${esc(meta.files_patched || 0)} 项资源（${esc(parts.join(" · "))}）</div>`;
   }
 
   function renderPricePatchUI(res) {
     if (!res) return;
     if (res.custom_catalog) PP_CUSTOM.catalog = res.custom_catalog;
-    if (res.options) _applyPricePatchFormOpts(res.options);
+    if (res.options) _applyPricePatchFormOpts(res.options, true);
+    if (res.auto_sync) renderAutoSyncState(res.auto_sync);
+    if (typeof res.poe2_running === "boolean") {
+      _updateProcAndWarnBanner(res.poe2_running, res.poe2_procs || []);
+    }
+
     const pill = document.getElementById("pp-state-pill");
     const info = document.getElementById("pp-client-info");
     const log = document.getElementById("pp-status-log");
     const smpBox = document.getElementById("pp-samples-box");
 
     if (pill) {
-      if (res.state === "patched") {
-        pill.textContent = "已启用 1.0 终极补丁";
+      if (res.state === "patched" || res.patched) {
+        pill.textContent = "已写入 v2.6";
         pill.className = "pill pill-emerald";
       } else if (res.state === "original") {
-        pill.textContent = "原版未打补丁";
+        pill.textContent = "原版未写入";
         pill.className = "pill pill-cyan";
       } else if (res.state === "game_updated") {
-        pill.textContent = "游戏已更新 · 建议刷新补丁";
+        pill.textContent = "游戏已更新 · 需刷新";
         pill.className = "pill pill-gold";
       } else if (res.state === "game_running") {
-        pill.textContent = "游戏运行中 · 请先退出";
+        pill.textContent = "游戏运行中";
         pill.className = "pill pill-crimson";
       } else if (res.state === "missing_dir") {
-        pill.textContent = "请先选择游戏目录";
+        pill.textContent = "待选目录";
         pill.className = "pill pill-gold";
       } else {
         pill.textContent = res.ok ? "就绪" : "检测异常";
@@ -1191,21 +1677,21 @@
     }
 
     if (info && res.client_kind) {
-      const kindLbl = res.client_kind === "ggpk" ? "官网独立端 (Content.ggpk)" : "Bundles2 客户端 (Steam / Epic / WeGame)";
+      const kindLbl = res.client_kind === "ggpk" ? "官网独立端 (Content.ggpk)" : "Bundles2 客户端 (WeGame / Steam / Epic)";
       const langs = (res.languages_found || []).join(", ") || "自动";
-      info.textContent = `已识别：${kindLbl} · 内含 ${Number(res.file_count || 0).toLocaleString()} 个资源 · 语言表：${langs}`;
+      info.textContent = `${kindLbl} · ${Number(res.file_count || 0).toLocaleString()} 资源 · 语言表：${langs}`;
     }
 
     const meta = res.meta || res.last_meta || {};
     if (log) {
       if (res.error) {
-        log.innerHTML = `<div style="color:var(--crimson-bright);font-weight:600">⚠ ${esc(res.error)}</div>`;
+        log.innerHTML = `<div style="color:var(--crimson-bright);font-weight:600">${esc(res.error)}</div>`;
       } else if (res.message) {
-        log.innerHTML = `<div style="color:var(--emerald);font-weight:600">✓ ${esc(res.message)}</div>` + _formatPatchMetaLine(meta);
+        log.innerHTML = `<div style="color:var(--emerald);font-weight:600">${esc(res.message)}</div>` + _formatPatchMetaLine(meta);
       } else if (res.ok) {
-        const bakTxt = res.has_backup ? "已存在 SHA-256 原始索引备份（支持一键 100% 无损还原）" : "首次写入时将自动备份原始 _.index.bin";
-        log.innerHTML = `<div><strong>客户端状态：</strong>${res.is_patched ? "<span style='color:var(--emerald)'>已启用流放实验室 1.0 终极全功能补丁</span>" : "原版客户端（尚未写入补丁）"}</div>` +
-          `<div class="dim" style="margin-top:4px">${bakTxt} · 索引校验：<code>${esc((res.index_sha256 || "").slice(0, 16))}</code></div>` +
+        const bakTxt = res.has_backup ? "SHA-256 原版备份完好" : "首次写入时自动创建原版备份";
+        log.innerHTML = `<div><strong>客户端状态：</strong>${(res.is_patched || res.patched) ? "<span style='color:var(--emerald)'>已写入流放实验室 v2.6 客户端补丁</span>" : "原版客户端（尚未写入补丁）"}</div>` +
+          `<div class="dim" style="margin-top:3px">${bakTxt}${res.index_sha256 ? ` · 校验 <code>${esc(String(res.index_sha256).slice(0, 12))}</code>` : ""}</div>` +
           _formatPatchMetaLine(meta);
       }
     }
@@ -1216,12 +1702,60 @@
   }
 
   async function checkPricePatchStatus() {
+    if (!hasBridge()) return null;
     const log = document.getElementById("pp-status-log");
     if (log) log.textContent = "正在只读体检游戏目录与 _.index.bin 索引状态…";
     const gdir = document.getElementById("patch-game-dir")?.value || "";
     const res = await apiCall("get_price_patch_status", gdir);
-    renderPricePatchUI(res);
+    if (res) renderPricePatchUI(res);
     return res;
+  }
+
+  function _setPatchCommandButtonsBusy(busy, activeAction = "") {
+    const btnApp = document.getElementById("btn-pp-apply");
+    const btnSync = document.getElementById("btn-pp-sync-prices");
+    const btnChk = document.getElementById("btn-pp-check");
+    const btnRst = document.getElementById("btn-pp-restore");
+    [btnApp, btnSync, btnChk, btnRst].forEach((b) => { if (b) b.disabled = busy; });
+    if (btnApp) {
+      const sp = btnApp.querySelector("span");
+      if (sp) sp.textContent = (busy && activeAction === "apply") ? "写入中…" : "写入补丁";
+    }
+    if (btnSync) {
+      const sp = btnSync.querySelector("span");
+      if (sp) sp.textContent = (busy && activeAction === "sync") ? "刷价中…" : "仅刷市价";
+    }
+    if (btnRst) {
+      const sp = btnRst.querySelector("span");
+      if (sp) sp.textContent = (busy && activeAction === "restore") ? "还原中…" : "无损还原";
+    }
+  }
+
+  async function syncPricePatchPricesOnly() {
+    const log = document.getElementById("pp-status-log");
+    _setPatchCommandButtonsBusy(true, "sync");
+    _startPricePatchProgress("步骤 1/3 · 极速同步最新市价", "正在拉取最新通货/暗金/碑牌实时底价并保留全部 BD 定制…");
+    if (log) log.textContent = "正在极速刷新名称与图标底价…";
+    try {
+      const gdir = document.getElementById("patch-game-dir")?.value || "";
+      const res = await apiCall("refresh_price_patch_prices_only", gdir);
+      _stopPricePatchTimer();
+      if (res?.ok) {
+        _setPricePatchProgressUi(100, "极速刷价完成 · 最新市价已写入客户端", res.message || "已完成仅刷市价，全部 BD 定制已保留！", "done");
+        renderPricePatchUI(res);
+        toast("已极速刷新客户端实时底价！");
+      } else if (!hasBridge()) {
+        _setPricePatchProgressUi(100, "预览模式 · 极速刷价演示完成", "1.8s 完成 44 项物价与图标底价刷新，保留 12 条 BD 定制。", "done");
+        toast("预览模式：已模拟 2 秒极速刷新市价");
+      } else {
+        _setPricePatchProgressUi(100, "刷价未完成", res?.error || "刷新市价失败", "error");
+        if (res) renderPricePatchUI(res);
+        toast(res?.error || "刷新市价失败");
+      }
+    } finally {
+      _stopPricePatchTimer();
+      _setPatchCommandButtonsBusy(false);
+    }
   }
 
   let _ppTimer = null;
@@ -1304,15 +1838,10 @@
   }
 
   async function applyPricePatchNow() {
-    const btn = document.getElementById("btn-pp-apply");
-    const btnChk = document.getElementById("btn-pp-check");
-    const btnRst = document.getElementById("btn-pp-restore");
     const log = document.getElementById("pp-status-log");
-    if (btn) { btn.disabled = true; btn.textContent = "写入补丁中…"; }
-    if (btnChk) btnChk.disabled = true;
-    if (btnRst) btnRst.disabled = true;
+    _setPatchCommandButtonsBusy(true, "apply");
     _startPricePatchProgress("步骤 1/6 · 正在启动补丁任务", "正在校验运行环境与同步 1.0 实时行情…");
-    if (log) log.textContent = "正在执行客户端补丁，请留意下方实时进度条，完成后即可直接启动游戏…";
+    if (log) log.textContent = "正在执行客户端补丁，请留意顶栏下方实时进度条…";
     try {
       const opts = _readPricePatchFormOpts();
       const gdir = document.getElementById("patch-game-dir")?.value || "";
@@ -1320,26 +1849,26 @@
       _stopPricePatchTimer();
       if (res?.ok) {
         _setPricePatchProgressUi(100, "全部完成 · SHA-256 逐文件读回校验通过", res.message || "补丁写入成功，现在可以启动游戏！", "done");
+        capturePatchBaseline();
+        renderPricePatchUI(res);
+        toast(res.message || "PoE2 1.0 终极全功能补丁写入成功！");
+      } else if (!hasBridge()) {
+        _setPricePatchProgressUi(100, "预览模式 · 模拟写入完成", "SHA-256 逐文件读回通过，已清除未写入修改标记。", "done");
+        capturePatchBaseline();
+        toast("预览模式：补丁写入演示完成");
       } else {
         _setPricePatchProgressUi(100, "写入未完成", res?.error || "写入失败", "error");
+        if (res) renderPricePatchUI(res);
+        toast(res?.error || "写入失败");
       }
-      renderPricePatchUI(res);
-      toast(res?.ok ? (res.message || "PoE2 1.0 终极全功能补丁写入成功！") : (res?.error || "写入失败"));
     } finally {
       _stopPricePatchTimer();
-      if (btn) { btn.disabled = false; btn.textContent = "一键同步行情并写入终极补丁"; }
-      if (btnChk) btnChk.disabled = false;
-      if (btnRst) btnRst.disabled = false;
+      _setPatchCommandButtonsBusy(false);
     }
   }
 
   async function restorePricePatchNow() {
-    const btn = document.getElementById("btn-pp-restore");
-    const btnApp = document.getElementById("btn-pp-apply");
-    const btnChk = document.getElementById("btn-pp-check");
-    if (btn) { btn.disabled = true; btn.textContent = "正在无损还原…"; }
-    if (btnApp) btnApp.disabled = true;
-    if (btnChk) btnChk.disabled = true;
+    _setPatchCommandButtonsBusy(true, "restore");
     _startPricePatchProgress("步骤 1/3 · 正在无损还原客户端", "正在校验 SHA-256 原版索引备份并清理补丁包…");
     try {
       const gdir = document.getElementById("patch-game-dir")?.value || "";
@@ -1347,16 +1876,19 @@
       _stopPricePatchTimer();
       if (res?.ok) {
         _setPricePatchProgressUi(100, "还原完成 · 100% 恢复原版", res.message || "已无损还原原始游戏索引！", "done");
+        renderPricePatchUI(res);
+        toast(res.message || "已 100% 无损还原原始游戏索引！");
+      } else if (!hasBridge()) {
+        _setPricePatchProgressUi(100, "预览模式 · 模拟还原完成", "已无损恢复原版索引。", "done");
+        toast("预览模式：无损还原演示完成");
       } else {
         _setPricePatchProgressUi(100, "还原未完成", res?.error || "还原失败", "error");
+        if (res) renderPricePatchUI(res);
+        toast(res?.error || "还原失败");
       }
-      renderPricePatchUI(res);
-      toast(res?.ok ? (res.message || "已 100% 无损还原原始游戏索引！") : (res?.error || "还原失败"));
     } finally {
       _stopPricePatchTimer();
-      if (btn) { btn.disabled = false; btn.textContent = "一键 100% 无损还原"; }
-      if (btnApp) btnApp.disabled = false;
-      if (btnChk) btnChk.disabled = false;
+      _setPatchCommandButtonsBusy(false);
     }
   }
 
@@ -1429,6 +1961,7 @@
     STATE.config.price_patch_options.custom_rules = _cloneCustomRules(PP_CUSTOM.rules);
     renderCustomSummaryAndBadges();
     renderCustomLivePreview();
+    updatePatchDirtyState();
     if (PP_CUSTOM.saveTimer) clearTimeout(PP_CUSTOM.saveTimer);
     PP_CUSTOM.saveTimer = setTimeout(async () => {
       const res = await apiCall("save_price_patch_custom_rules", PP_CUSTOM.rules);
@@ -1439,8 +1972,8 @@
   }
 
   function scrollToPatchCustomizer() {
-    const el = document.getElementById("pp-custom-studio");
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    switchTab("patches");
+    switchSubTab("patches", "custom");
   }
 
   function toggleCustomRulesEnabled(checked) {
@@ -1465,16 +1998,17 @@
     if (chk) chk.checked = true;
     renderPatchCustomizer();
     _scheduleSaveCustomRules();
-    toast(`已套用「${preset.name}」BD 自定义规则！可继续微调，点「保存并立即写入客户端」生效。`);
+    toast(`已套用「${preset.name}」方案，点击顶栏「写入补丁」即可生效`);
   }
 
   function switchCustomTab(tabKey) {
-    PP_CUSTOM.activeTab = tabKey;
-    const keys = ["map", "gear", "expkw"];
+    const normalized = tabKey === "expkw" ? "exp" : (["map", "gear", "exp", "kw"].includes(tabKey) ? tabKey : "map");
+    PP_CUSTOM.activeTab = normalized;
+    const keys = ["map", "gear", "exp", "kw"];
     keys.forEach((k) => {
       const btn = document.getElementById(`pp-ctab-${k}`);
       const panel = document.getElementById(`pp-cpanel-${k}`);
-      const active = k === tabKey;
+      const active = k === normalized;
       if (btn) {
         btn.setAttribute("aria-selected", active ? "true" : "false");
         btn.tabIndex = active ? 0 : -1;
@@ -1487,7 +2021,7 @@
     const tl = document.getElementById("pp-custom-tablist");
     if (!tl || tl.dataset.kbBound) return;
     tl.dataset.kbBound = "1";
-    const keys = ["map", "gear", "expkw"];
+    const keys = ["map", "gear", "exp", "kw"];
     tl.addEventListener("keydown", (ev) => {
       const idx = keys.indexOf(PP_CUSTOM.activeTab);
       if (idx < 0) return;
@@ -1506,6 +2040,7 @@
 
   function renderCustomSummaryAndBadges() {
     const r = PP_CUSTOM.rules;
+    const cat = PP_CUSTOM.catalog || {};
     const mapCnt = Object.keys(r.map_overrides || {}).length;
     const gearCnt = (r.gear_highlights || []).length;
     const expCnt = Object.keys(r.expedition_overrides || {}).length;
@@ -1513,24 +2048,30 @@
     const total = mapCnt + gearCnt + expCnt + kwCnt;
 
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    setTxt("pp-cnt-map", String(mapCnt));
-    setTxt("pp-cnt-gear", String(gearCnt));
+    setTxt("pp-cnt-map", String((cat.map_mods || []).length || mapCnt));
+    setTxt("pp-cnt-gear", String((cat.gear_affixes || []).length || gearCnt));
+    setTxt("pp-cnt-exp", String((cat.expedition_mods || []).length || expCnt));
+    setTxt("pp-cnt-kw", String(kwCnt));
     setTxt("pp-cnt-expkw", String(expCnt + kwCnt));
+    setTxt("pp-custom-tab-badge", String(total));
 
-    const presetName = PP_CUSTOM.catalog?.build_presets?.[r.build_preset]?.name || (total > 0 ? "个性化自定义" : "1.0 通用标准");
+    const ovCnt = document.getElementById("pp-custom-overview-count");
+    if (ovCnt) ovCnt.textContent = total > 0 ? `（已改 ${total} 条）` : "";
+
+    const presetName = cat.build_presets?.[r.build_preset]?.name || (total > 0 ? "个性化定制" : "1.0 通用标准");
     const chk = document.getElementById("pp-custom-enabled");
     if (chk) chk.checked = r.enabled !== false;
 
     const summaryPill = document.getElementById("pp-custom-summary-pill");
     if (summaryPill) {
       if (!r.enabled) {
-        summaryPill.textContent = "已暂停自定义（使用默认）";
+        summaryPill.textContent = "已暂停定制";
         summaryPill.className = "pill";
       } else if (total > 0) {
-        summaryPill.textContent = `${presetName} · 图 ${mapCnt} / 装 ${gearCnt} / 探 ${expCnt} / 词 ${kwCnt}`;
+        summaryPill.textContent = `${presetName} · 已定制 ${total} 条`;
         summaryPill.className = "pill pill-emerald";
       } else {
-        summaryPill.textContent = "1.0 通用标准（未添加额外覆盖）";
+        summaryPill.textContent = "1.0 通用标准";
         summaryPill.className = "pill pill-gold";
       }
     }
@@ -1538,10 +2079,9 @@
     if (stripMeta) {
       stripMeta.textContent = !r.enabled
         ? "（已暂停）"
-        : (total > 0 ? `（${presetName}：地图 ${mapCnt} · 装备 ${gearCnt} · 探险/词 ${expCnt + kwCnt}）` : "（当前为 1.0 通用标准 · 点右侧按自己 BD 定制）");
+        : (total > 0 ? `（${presetName}：地图 ${mapCnt} · 装备 ${gearCnt} · 探险/词 ${expCnt + kwCnt}）` : "（1.0 通用标准）");
     }
 
-    // 高亮当前激活的 BD 预设按钮
     document.querySelectorAll("#pp-bd-preset-bar .pp-bd-pill").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.preset === r.build_preset);
     });
@@ -1558,68 +2098,62 @@
     const mapOv = r.enabled ? (r.map_overrides || {}) : {};
     const mods = cat.map_mods || [];
 
-    // 1) 地图实时预览：优先展示用户自定义为 lethal / safe / none 的样本，补足 5 条
     const mapLines = [];
-    const pushMapLine = (m, lvl, isCustom) => {
-      if (mapLines.length >= 5) return;
+    const pushMapLine = (m, lvl) => {
+      if (mapLines.length >= 4) return;
       const baseTxt = m.sample_zh || m.name;
       if (lvl === "none") {
         mapLines.push(`<div class="pp-poe-mod-line vanilla">${esc(baseTxt)}</div>`);
         return;
       }
-      const hex = lvl === "lethal" ? "#FF3737" : (lvl === "caution" ? "#FE9900" : "#8DF14F");
-      const badge = lvl === "lethal"
-        ? (isCustom ? `☠BD高危·${m.short}` : `☠致命·${m.short}`)
-        : (lvl === "caution"
-          ? (isCustom ? `⚠BD注意·${m.short}` : `⚠注意·${m.short}`)
-          : `✦BD安全·${m.short}`);
-      mapLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">${esc(baseTxt)}${showTag ? ` [${esc(badge)}]` : ""}</div>`);
+      const hex = lvl === "lethal" ? "#FF5C66" : (lvl === "caution" ? "#FFA93A" : "#6EEB7B");
+      const badge = lvl === "lethal" ? "致命" : (lvl === "caution" ? "注意" : "安全");
+      mapLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">${showTag ? `[${badge}] ` : ""}${esc(baseTxt)}</div>`);
     };
 
     const customLethal = mods.filter((m) => mapOv[m.id] === "lethal");
-    const customSafe = mods.filter((m) => mapOv[m.id] === "safe" || mapOv[m.id] === "none");
     const customCaution = mods.filter((m) => mapOv[m.id] === "caution");
-    customLethal.slice(0, 2).forEach((m) => pushMapLine(m, "lethal", true));
-    customSafe.slice(0, 2).forEach((m) => pushMapLine(m, mapOv[m.id], true));
-    customCaution.slice(0, 1).forEach((m) => pushMapLine(m, "caution", true));
-    // 始终保留一条翠绿收益词缀作对比
-    if (mapLines.length < 5) {
-      mapLines.push(`<div class="pp-poe-mod-line" style="color:#4AE63A">区域掉落物品稀有度提高 86%${showTag ? " [★高收益·稀有度]" : ""}</div>`);
+    const customSafe = mods.filter((m) => mapOv[m.id] === "safe" || mapOv[m.id] === "none");
+    customLethal.slice(0, 1).forEach((m) => pushMapLine(m, "lethal"));
+    customCaution.slice(0, 1).forEach((m) => pushMapLine(m, "caution"));
+    customSafe.slice(0, 1).forEach((m) => pushMapLine(m, mapOv[m.id]));
+    if (mapLines.length < 4) {
+      mapLines.push(`<div class="pp-poe-mod-line" style="color:#6EEB7B">${showTag ? "[高收益] " : ""}掉落物品稀有度提高 92%</div>`);
     }
     for (const m of mods) {
-      if (mapLines.length >= 5) break;
+      if (mapLines.length >= 4) break;
       if (mapOv[m.id]) continue;
-      pushMapLine(m, m.default_level || "caution", false);
+      pushMapLine(m, m.default_level || "caution");
     }
     mapBox.innerHTML = mapLines.join("");
 
-    // 2) 装备实时预览：展示用户勾选的需求词缀 + 自由关键词 + 一条普通蓝字作对照
     const gearLines = [];
     const gearById = Object.fromEntries((cat.gear_affixes || []).map((g) => [g.id, g]));
     if (r.enabled && Array.isArray(r.gear_highlights) && r.gear_highlights.length) {
-      r.gear_highlights.slice(0, 4).forEach((hl) => {
+      r.gear_highlights.slice(0, 3).forEach((hl) => {
         const g = gearById[hl.id];
         if (!g) return;
         const hex = PP_COLOR_HEX[hl.color] || "#FFC800";
         const minHint = Number(hl.min_val || 0) > 0 ? ` (≥${hl.min_val})` : "";
-        const tagTxt = showTag ? ` [${hl.tag || `★${g.short}`}]` : "";
-        gearLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">${esc(g.sample_zh)}${esc(tagTxt)}<span class="dim" style="font-size:10px;margin-left:4px">${esc(minHint)}</span></div>`);
+        const rawTag = String(hl.tag || g.short).replace(/^[★☠⚠✦○]\s*/, "");
+        const tagTxt = showTag ? `[${rawTag}] ` : "";
+        gearLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">${esc(tagTxt)}${esc(g.sample_zh)}<span class="dim" style="font-size:10.5px;margin-left:4px">${esc(minHint)}</span></div>`);
       });
     }
     if (r.enabled && Array.isArray(r.custom_keywords)) {
-      r.custom_keywords.filter((k) => k.scope === "gear").slice(0, 2).forEach((k) => {
-        if (gearLines.length >= 4) return;
+      r.custom_keywords.filter((k) => k.scope === "gear").slice(0, 1).forEach((k) => {
+        if (gearLines.length >= 3) return;
         const hex = PP_COLOR_HEX[k.color] || "#FFC800";
-        const tagTxt = showTag ? ` [${k.tag}]` : "";
-        gearLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">包含「${esc(k.keyword)}」的词缀${esc(tagTxt)}</div>`);
+        const rawTag = String(k.tag || "自定").replace(/^[★☠⚠✦○]\s*/, "");
+        gearLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">${showTag ? `[${esc(rawTag)}] ` : ""}包含「${esc(k.keyword)}」的词缀</div>`);
       });
     }
     if (!gearLines.length) {
-      gearLines.push(`<div class="pp-poe-mod-line" style="color:#FFC800">移动速度提高 35%${showTag ? " [T1移速]" : ""}</div>`);
-      gearLines.push(`<div class="pp-poe-mod-line" style="color:#E39EFF">闪电抗性 +38%${showTag ? " [T2电抗]" : ""}</div>`);
-      gearLines.push(`<div class="pp-poe-mod-line" style="color:#0EBAFF">所有技能等级 +1${showTag ? " [核心+1]" : ""}</div>`);
+      gearLines.push(`<div class="pp-poe-mod-line" style="color:#FFC800">${showTag ? "[T0] " : ""}+4 全部投射物技能等级</div>`);
+      gearLines.push(`<div class="pp-poe-mod-line" style="color:#E39EFF">${showTag ? "[T1] " : ""}暴击伤害加成 +42%</div>`);
+      gearLines.push(`<div class="pp-poe-mod-line" style="color:#0EBAFF">${showTag ? "[T1] " : ""}攻击速度提高 24%</div>`);
     }
-    gearLines.push(`<div class="pp-poe-mod-line vanilla">+22 生命回复（未达标/未勾选保持原版蓝字）</div>`);
+    gearLines.push(`<div class="pp-poe-mod-line vanilla">+34 敏捷（未勾选保持原版蓝字）</div>`);
     gearBox.innerHTML = gearLines.join("");
   }
 
@@ -1628,7 +2162,7 @@
     const cat = PP_CUSTOM.catalog;
     if (!bar || !cat?.build_presets) return;
     const entries = Object.entries(cat.build_presets);
-    bar.innerHTML = `<span class="dim" style="font-size:11.5px;margin-right:2px">一键 BD 方案：</span>` + entries.map(([k, p]) => {
+    bar.innerHTML = `<span class="dim" style="font-size:12px;margin-right:2px;font-weight:600">按流派一键套用：</span>` + entries.map(([k, p]) => {
       const active = PP_CUSTOM.rules.build_preset === k ? "active" : "";
       return `<button type="button" class="pp-bd-pill ${active}" data-preset="${esc(k)}" title="${esc(p.desc || "")}" onclick="PoE2OverlayUI.applyCustomBuildPreset('${esc(k)}')">${esc(p.name)}</button>`;
     }).join("");
@@ -1659,25 +2193,27 @@
     if (!cat || !listBox) return;
 
     const allMods = cat.map_mods || [];
-    const cats = ["全部", ...new Set(allMods.map((m) => m.cat)), "仅看已定制"];
+    const ov = PP_CUSTOM.rules.map_overrides || {};
+    const modCnt = Object.keys(ov).length;
+    const cats = ["全部", "已定制", ...new Set(allMods.map((m) => m.cat))];
     if (chipsBox) {
-      chipsBox.innerHTML = cats.map((c) => `
-        <button type="button" class="pp-cat-chip ${PP_CUSTOM.mapCat === c ? "active" : ""}" onclick="PoE2OverlayUI.setCustomMapCat('${esc(c)}')">${esc(c)}</button>
-      `).join("");
+      chipsBox.innerHTML = cats.map((c) => {
+        const lbl = c === "已定制" ? `已定制 ${modCnt}` : c;
+        return `<button type="button" class="pp-cat-chip ${PP_CUSTOM.mapCat === c ? "active" : ""}" onclick="PoE2OverlayUI.setCustomMapCat('${esc(c)}')">${esc(lbl)}</button>`;
+      }).join("");
     }
 
     const q = (document.getElementById("pp-map-search")?.value || "").trim().toLowerCase();
-    const ov = PP_CUSTOM.rules.map_overrides || {};
     const filtered = allMods.filter((m) => {
       const isMod = Object.prototype.hasOwnProperty.call(ov, m.id);
-      if (PP_CUSTOM.mapCat === "仅看已定制" && !isMod) return false;
-      if (PP_CUSTOM.mapCat !== "全部" && PP_CUSTOM.mapCat !== "仅看已定制" && m.cat !== PP_CUSTOM.mapCat) return false;
+      if ((PP_CUSTOM.mapCat === "已定制" || PP_CUSTOM.mapCat === "仅看已定制") && !isMod) return false;
+      if (PP_CUSTOM.mapCat !== "全部" && PP_CUSTOM.mapCat !== "已定制" && PP_CUSTOM.mapCat !== "仅看已定制" && m.cat !== PP_CUSTOM.mapCat) return false;
       if (q && !(m.name.toLowerCase().includes(q) || m.short.toLowerCase().includes(q) || (m.desc || "").toLowerCase().includes(q) || m.cat.toLowerCase().includes(q))) return false;
       return true;
     });
 
     if (!filtered.length) {
-      listBox.innerHTML = `<div class="dim" style="grid-column:1/-1;text-align:center;padding:18px;font-size:12px">没有匹配的地图词缀，试试清空搜索词或切回「全部」。</div>`;
+      listBox.innerHTML = `<div class="dim" style="grid-column:1/-1;text-align:center;padding:22px;font-size:12.5px">没有匹配的地图词缀，可清空搜索词或切回「全部」。</div>`;
       return;
     }
 
@@ -1686,16 +2222,18 @@
       const curLvl = isMod ? ov[m.id] : m.default_level;
       return `
         <div class="pp-map-row ${isMod ? "is-modified" : ""}">
-          <div class="pp-map-row-top">
-            <span class="pp-mod-name">${esc(m.name)}</span>
-            <span class="dim" style="font-size:10px;flex-shrink:0">${isMod ? "已定制" : esc(m.cat)}</span>
+          <div class="pp-map-info">
+            <div class="pp-map-row-top">
+              ${isMod ? `<span class="pp-mod-dot" title="已按当前 BD 定制"></span>` : ""}
+              <span class="pp-mod-name">${esc(m.name)}</span>
+            </div>
+            <div class="pp-mod-desc">${esc(m.desc || "")}</div>
           </div>
-          <div class="pp-mod-desc">${esc(m.desc || "")}</div>
           <div class="pp-lvl-seg" role="group" aria-label="${esc(m.name)} 危安等级">
-            <button type="button" class="pp-lvl-btn ${curLvl === "lethal" ? "active-lethal" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','lethal')">☠ 红危</button>
-            <button type="button" class="pp-lvl-btn ${curLvl === "caution" ? "active-caution" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','caution')">⚠ 橙警</button>
-            <button type="button" class="pp-lvl-btn ${curLvl === "safe" ? "active-safe" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','safe')">✦ 安全</button>
-            <button type="button" class="pp-lvl-btn ${curLvl === "none" ? "active-none" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','none')">○ 忽略</button>
+            <button type="button" class="pp-lvl-btn ${curLvl === "lethal" ? "active-lethal" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','lethal')">致命</button>
+            <button type="button" class="pp-lvl-btn ${curLvl === "caution" ? "active-caution" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','caution')">注意</button>
+            <button type="button" class="pp-lvl-btn ${curLvl === "safe" ? "active-safe" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','safe')">安全</button>
+            <button type="button" class="pp-lvl-btn ${curLvl === "none" ? "active-none" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','none')">忽略</button>
           </div>
         </div>`;
     }).join("");
@@ -1835,7 +2373,7 @@
     const scope = scSel?.value === "map" ? "map" : "gear";
     const color = clSel?.value || (scope === "map" ? "red" : "gold");
     let tag = String(tgInp?.value || "").trim().slice(0, 14);
-    if (!tag) tag = (scope === "map" && color === "red") ? "☠自定高危" : "★自定高亮";
+    if (!tag) tag = (scope === "map" && color === "red") ? "自定高危" : "自定高亮";
 
     const list = PP_CUSTOM.rules.custom_keywords || [];
     if (list.some((x) => x.keyword.toLowerCase() === kw.toLowerCase() && x.scope === scope)) {
@@ -1870,14 +2408,17 @@
         const curLvl = isMod ? ov[e.id] : e.default_level;
         return `
           <div class="pp-map-row ${isMod ? "is-modified" : ""}">
-            <div class="pp-map-row-top">
-              <span class="pp-mod-name">${esc(e.name)}</span>
-              <span class="dim" style="font-size:10px">${isMod ? "已定制" : "默认"}</span>
+            <div class="pp-map-info">
+              <div class="pp-map-row-top">
+                ${isMod ? `<span class="pp-mod-dot" title="已定制"></span>` : ""}
+                <span class="pp-mod-name">${esc(e.name)}</span>
+              </div>
+              <div class="pp-mod-desc">${isMod ? "已按当前 BD 定制" : "默认免疫预警"}</div>
             </div>
-            <div class="pp-lvl-seg" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-              <button type="button" class="pp-lvl-btn ${curLvl === "lethal" ? "active-lethal" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','lethal')">☠ 必避红</button>
-              <button type="button" class="pp-lvl-btn ${curLvl === "safe" ? "active-safe" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','safe')">✦ BD无视</button>
-              <button type="button" class="pp-lvl-btn ${curLvl === "none" ? "active-none" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','none')">○ 不染色</button>
+            <div class="pp-lvl-seg is-exp" role="group" aria-label="${esc(e.name)} 免疫级别">
+              <button type="button" class="pp-lvl-btn ${curLvl === "lethal" ? "active-lethal" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','lethal')">必避</button>
+              <button type="button" class="pp-lvl-btn ${curLvl === "safe" ? "active-safe" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','safe')">无视</button>
+              <button type="button" class="pp-lvl-btn ${curLvl === "none" ? "active-none" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','none')">忽略</button>
             </div>
           </div>`;
       }).join("");
@@ -1928,7 +2469,8 @@
       if (res?.ok && res.custom_rules) {
         PP_CUSTOM.rules = _cloneCustomRules(res.custom_rules);
         renderPatchCustomizer();
-        toast("导入自定义补丁方案成功！点「保存并立即写入客户端」即可生效。");
+        updatePatchDirtyState();
+        toast("导入自定义补丁方案成功！点击顶栏「写入补丁」即可生效。");
       } else {
         toast("导入失败：方案格式不正确");
       }
@@ -3618,10 +4160,138 @@
     }
   }
 
+  function _hydrateStandalonePreviewMock() {
+    STATE.config.realm = "cn";
+    STATE.config.cn_de_rate = 186;
+    STATE.market.rates = { divine_to_exalted: 186, divine_to_chaos: 31 };
+    STATE.market.updated_at = "14:20";
+    STATE.market.cn_live = { available: true, item_count: 415, rates: { divine_to_exalted: 186, divine_to_chaos: 31 } };
+    const verEl = document.getElementById("app-ver");
+    if (verEl) verEl.textContent = "v2.6.0";
+
+    PP_CUSTOM.catalog = {
+      colors: [
+        { id: "gold", hex: "#FFC800", name: "耀金", hint: "毕业核心" },
+        { id: "purple", hex: "#E39EFF", name: "亮紫", hint: "高优自选" },
+        { id: "cyan", hex: "#0EBAFF", name: "亮青", hint: "清晰高亮" },
+        { id: "green", hex: "#4AE63A", name: "翠绿", hint: "收益安全" },
+        { id: "pink", hex: "#EC7676", name: "粉红", hint: "醒目关注" },
+        { id: "orange", hex: "#FE9900", name: "醒目橙", hint: "注意警示" },
+        { id: "red", hex: "#FF3737", name: "鲜红", hint: "致命必避" },
+      ],
+      build_presets: {
+        ci_es: {
+          name: "能量护盾 CI",
+          desc: "免疫混沌伤，致命关注护盾恢复与最大抗性",
+          map_overrides: { no_regen: "lethal", minus_max_res: "lethal", monster_crit: "caution", less_recovery: "caution", extra_chaos: "safe", chaos_pen: "safe", burning_ground: "caution", monster_speed: "safe" },
+          gear_highlights: [
+            { id: "proj_skills", color: "gold", min_val: 2, tag: "T0技能" },
+            { id: "crit_multi", color: "purple", min_val: 35, tag: "T1暴伤" },
+            { id: "attack_speed", color: "cyan", min_val: 18, tag: "T1攻速" },
+          ],
+          expedition_overrides: { exp_immune_chaos: "safe" },
+          custom_keywords: [],
+        },
+        ele_hit: { name: "元素直伤", desc: "避开元素反射与降抗上限", map_overrides: { reflect_ele: "lethal", minus_max_res: "lethal" }, gear_highlights: [], expedition_overrides: {}, custom_keywords: [] },
+        phys_bleed: { name: "纯物理 / 流血", desc: "避开物反与禁偷取", map_overrides: { reflect_phys: "lethal", no_leech: "lethal" }, gear_highlights: [], expedition_overrides: {}, custom_keywords: [] },
+        crit_burst: { name: "暴击流", desc: "重点高亮双暴与攻施速", map_overrides: { monster_crit: "lethal" }, gear_highlights: [], expedition_overrides: {}, custom_keywords: [] },
+        minion_totem: { name: "召唤 / 图腾", desc: "避开怪物连锁与高回复封锁", map_overrides: { monster_proj_chain: "lethal" }, gear_highlights: [], expedition_overrides: {}, custom_keywords: [] },
+        default: { name: "1.0 通用标准", desc: "内置默认危安分级", map_overrides: {}, gear_highlights: [], expedition_overrides: {}, custom_keywords: [] },
+      },
+      map_mods: [
+        { id: "no_regen", cat: "恢复", name: "无法恢复能量护盾", short: "禁回盾", desc: "禁用护盾充能与恢复效果，CI 流派必避", default_level: "caution", sample_zh: "玩家无法恢复能量护盾" },
+        { id: "minus_max_res", cat: "防御/护盾", name: "元素要害 / 最大抗性降低", short: "降抗上限", desc: "大幅降低元素抗性上限，高危暴毙词缀", default_level: "lethal", sample_zh: "玩家的最大抗性 -12%" },
+        { id: "monster_crit", cat: "伤害", name: "怪物暴击与暴伤加成", short: "怪暴击", desc: "显著提升怪物暴击率及暴击伤害倍率", default_level: "lethal", sample_zh: "怪物暴击率提高 350% 且暴伤 +40%" },
+        { id: "less_recovery", cat: "恢复", name: "玩家回复率降低", short: "降回复", desc: "生命、魔力与能量护盾回复效率下降", default_level: "lethal", sample_zh: "玩家生命与护盾回复速度总降 60%" },
+        { id: "no_leech", cat: "恢复", name: "偷取免疫 / 无法吸取", short: "禁偷取", desc: "怪物免疫生命与能量护盾偷取效果", default_level: "lethal", sample_zh: "无法从怪物身上偷取生命" },
+        { id: "extra_chaos", cat: "伤害", name: "怪物获得额外混沌伤", short: "额外混伤", desc: "怪物攻击附加高额额外混沌伤害（CI 无视）", default_level: "lethal", sample_zh: "怪物获得 38% 额外混沌伤害" },
+        { id: "burning_ground", cat: "防御/护盾", name: "地面燃烧 / 冰缓区域", short: "元素地面", desc: "区域生成持续灼烧或减速冰缓地面", default_level: "caution", sample_zh: "区域内含有燃烧地面" },
+        { id: "monster_speed", cat: "伤害", name: "怪物攻击与施法加速", short: "怪加速", desc: "提升怪物攻击、施法与移动速度", default_level: "caution", sample_zh: "怪物攻击、施法与移速提高 25%" },
+        { id: "chaos_pen", cat: "伤害", name: "怪物混沌穿透 / 降混抗", short: "怪混穿", desc: "非 CI 流派混伤翻倍，CI 纯盾流 100% 免疫", default_level: "lethal", sample_zh: "怪物降低敌人混沌抗性" },
+        { id: "reflect_ele", cat: "防御/护盾", name: "怪物反射元素伤害", short: "元反", desc: "火/冰/电直伤技能极易反伤暴毙", default_level: "lethal", sample_zh: "怪物反射 18% 元素伤害" },
+      ],
+      gear_affixes: [
+        { id: "proj_skills", cat: "技能等级", name: "全部投射物技能等级", short: "T0", desc: "弓、箭袋与项链顶配增伤词缀", default_color: "gold", supports_threshold: true, hint_min: 2, sample_zh: "+4 全部投射物技能等级" },
+        { id: "crit_multi", cat: "双暴输出", name: "暴击伤害加成", short: "T1", desc: "终局暴击 BD 核心乘区", default_color: "purple", supports_threshold: true, hint_min: 30, sample_zh: "暴击伤害加成 +42%" },
+        { id: "attack_speed", cat: "攻施速度", name: "攻击速度提高", short: "T1", desc: "显著提升清图手感与秒伤", default_color: "cyan", supports_threshold: true, hint_min: 18, sample_zh: "攻击速度提高 24%" },
+        { id: "move_speed", cat: "防御移速", name: "鞋子移动速度提高", short: "移速", desc: "30% / 35% 高阶移速鞋底", default_color: "gold", supports_threshold: true, hint_min: 30, sample_zh: "移动速度提高 35%" },
+        { id: "spirit", cat: "核心资源", name: "最大精魂提高", short: "精魂", desc: "衣甲与项链高价值光环资源", default_color: "gold", supports_threshold: true, hint_min: 40, sample_zh: "+54 最大精魂" },
+      ],
+      expedition_mods: [
+        { id: "exp_immune_chaos", name: "怪物免疫混沌伤害", default_level: "lethal" },
+        { id: "exp_immune_cold", name: "怪物免疫冰霜伤害", default_level: "lethal" },
+        { id: "exp_immune_fire", name: "怪物免疫火焰伤害", default_level: "lethal" },
+        { id: "exp_immune_light", name: "怪物免疫闪电伤害", default_level: "lethal" },
+        { id: "exp_cull20", name: "怪物击中斩杀 20% 以下生命玩家", default_level: "lethal" },
+        { id: "exp_no_crit", name: "怪物无法受到暴击伤害", default_level: "lethal" },
+      ],
+    };
+    PP_CUSTOM.rules = _cloneCustomRules({
+      enabled: true,
+      build_preset: "ci_es",
+      map_overrides: PP_CUSTOM.catalog.build_presets.ci_es.map_overrides,
+      gear_highlights: PP_CUSTOM.catalog.build_presets.ci_es.gear_highlights,
+      expedition_overrides: PP_CUSTOM.catalog.build_presets.ci_es.expedition_overrides,
+      custom_keywords: [],
+    });
+
+    STATE.patches = {
+      ok: true,
+      game_dir: "D:\\WeGameApps\\rail_apps\\流放之路：降临",
+      documents_dir: "C:\\Users\\Exile\\Documents\\My Games\\Path of Exile 2",
+      poe2_running: false,
+      poe2_procs: [],
+      installations: [
+        { label: "国服 WeGame（Bundles2）", path: "D:\\WeGameApps\\rail_apps\\流放之路：降临" },
+        { label: "Steam 国际服（Bundles2）", path: "E:\\SteamLibrary\\steamapps\\common\\Path of Exile 2" },
+      ],
+      filters: [
+        { name: "PoE2Lab_1.0_Strict2_CN.filter", size_kb: 148, updated_at: "2026-12-17 14:18", is_poe2lab: true },
+        { name: "NeverSink_Base_SemiStrict.filter", size_kb: 214, updated_at: "2026-12-12 20:05", is_poe2lab: false },
+      ],
+      ini: { exists: true, renderer: "DirectX12", has_backup: true, backup_time: "2026-12-15 18:30", path: "Documents\\My Games\\Path of Exile 2\\poe2_production_Config.ini" },
+    };
+
+    renderPatchesOverview(STATE.patches);
+    renderPricePatchUI({
+      ok: true,
+      state: "patched",
+      patched: true,
+      is_patched: true,
+      has_backup: true,
+      client_kind: "bundles2",
+      file_count: 148290,
+      languages_found: ["Simplified Chinese", "Traditional Chinese", "English"],
+      index_sha256: "9a4c81f2b0d3e71a4421",
+      auto_sync: {
+        enabled: true,
+        interval_hours: 6,
+        pending_after_exit: false,
+        running: false,
+        last_auto_sync_at: "14:20",
+        last_auto_sync_msg: "行情已同步 · 44 项资源已写入",
+      },
+      meta: {
+        updated_at: "2026-12-17 14:20",
+        d2e: 186,
+        files_patched: 44,
+        icons_patched: 27,
+        base_items_patched: 618,
+        hazards_and_affixes_patched: 164,
+        waystone_yield_patched: 13,
+        tablet_mods_patched: 86,
+        minimap_icons_patched: 32,
+      },
+    });
+    capturePatchBaseline();
+  }
+
   /* ==================== Boot Sequence ==================== */
   async function boot() {
     initTabs();
     initOfficialAiBanner();
+    initResizeHandles();
+    initWorkshopSubtabKeyboard();
     const state = await apiCall("get_boot_state");
     if (state) {
       if (state.version) {
@@ -3639,19 +4309,24 @@
       if (state.vision_quota) STATE.visionQuota = state.vision_quota;
       if (state.update) STATE.update = state.update;
       if (state.hotkeys) STATE.hotkeys = state.hotkeys;
+      if (state.window_state) onWindowState(state.window_state);
+      if (state.price_patch_auto_sync) renderAutoSyncState(state.price_patch_auto_sync);
       if (state.price_patch_catalog) PP_CUSTOM.catalog = state.price_patch_catalog;
-      if (state.config?.price_patch_options?.custom_rules) {
-        PP_CUSTOM.rules = _cloneCustomRules(state.config.price_patch_options.custom_rules);
+      if (state.config?.price_patch_options) {
+        _applyPricePatchFormOpts(state.config.price_patch_options, true);
       }
       STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
+    } else {
+      _hydrateStandalonePreviewMock();
     }
     const csdSel = document.getElementById("pp-csd-mode");
     if (csdSel && !csdSel.dataset.previewBound) {
       csdSel.dataset.previewBound = "1";
       csdSel.addEventListener("change", () => renderCustomLivePreview());
     }
+    _syncLegacyAndMirrors();
     renderPatchCustomizer();
-    if (!PP_CUSTOM.catalog) {
+    if (!PP_CUSTOM.catalog && hasBridge()) {
       ensurePatchCustomCatalog().then(() => renderPatchCustomizer());
     }
     renderRealmAndTelemetry();
@@ -3781,6 +4456,8 @@
     switchSubTab,
     setRealm,
     toggleCompact,
+    toggleMaximize,
+    onWindowState,
     togglePin,
     hideToGame,
     quitApp,
@@ -3921,8 +4598,19 @@
     checkPricePatchStatus,
     applyPricePatchNow,
     restorePricePatchNow,
+    syncPricePatchPricesOnly,
     applyPricePatchPreset,
     onPricePatchProgress,
+    onPricePatchAutoSyncState: (st) => renderAutoSyncState(st),
+    onPoe2ProcessState,
+    togglePatchDirDrawer,
+    togglePatchModuleGroup,
+    onPatchOptionChanged,
+    syncVisualMirror,
+    setPreviewZoom,
+    openPreviewStudioZoom,
+    jumpToAutoSyncSettings,
+    onAutoSyncSettingChanged,
     jumpToPricePatch,
     scrollToPatchCustomizer,
     toggleCustomRulesEnabled,

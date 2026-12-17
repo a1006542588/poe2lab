@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import base64
 import ctypes
+from ctypes import wintypes
+import inspect
 import json
 import os
 import re
@@ -34,7 +36,7 @@ if getattr(sys, "frozen", False):
             except Exception:
                 pass
 
-from config_store import APP_VERSION, HOTFIX_VERSION, ConfigStore, get_data_dir
+from config_store import APP_VERSION, DEFAULT_CONFIG, HOTFIX_VERSION, ConfigStore, get_data_dir
 from updater import DesktopUpdater, bootstrap_hotfix
 
 # 在导入可热更新的业务模块前优先挂载已校验的 ~60KB 增量热更新层
@@ -82,6 +84,7 @@ from win_bridge import (
     get_cursor_pos,
     get_foreground_window_info,
     get_monitor_full_rect,
+    get_monitor_work_area,
     get_window_monitor_rect,
     get_window_rect,
     is_current_process_admin,
@@ -107,6 +110,57 @@ HUD_WINDOW_TITLE = "流放实验室 · 刷图收益 HUD"
 SNIP_WINDOW_TITLE = "流放实验室 · 框选截图识装查价"
 DROP_WINDOW_TITLE = "流放实验室 · 地面掉落实时估价"
 BAG_WINDOW_TITLE = "流放实验室 · 12×5 背包碑牌估价"
+
+DEFAULT_WIN_W = 1480
+DEFAULT_WIN_H = 920
+MIN_WIN_W = 460
+MIN_WIN_H = 580
+COMPACT_WIN_W = 480
+COMPACT_WIN_H = 700
+SPI_GETWORKAREA = 0x0030
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+
+# 确保 ConfigStore.update() 原生支持持久化窗口尺寸与 v2.6 自动刷价选项
+DEFAULT_CONFIG.setdefault("window_width", DEFAULT_WIN_W)
+DEFAULT_CONFIG.setdefault("window_height", DEFAULT_WIN_H)
+if isinstance(DEFAULT_CONFIG.get("price_patch_options"), dict):
+    DEFAULT_CONFIG["price_patch_options"].setdefault("include_arabic_numerals", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("auto_sync_enabled", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("auto_sync_interval_hours", 6)
+
+try:
+    user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
+    user32.SystemParametersInfoW.restype = wintypes.BOOL
+    user32.MoveWindow.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.BOOL]
+    user32.MoveWindow.restype = wintypes.BOOL
+except Exception:
+    pass
+
+
+def _get_primary_work_area(hwnd: int = 0) -> tuple[int, int, int, int]:
+    """返回主屏或指定窗口所在显示器的可用工作区 (left, top, width, height)，自动避开 Windows 任务栏。"""
+    if hwnd and user32.IsWindow(hwnd):
+        try:
+            wrect = get_window_rect(hwnd)
+            if wrect:
+                cx = wrect[0] + wrect[2] // 2
+                cy = wrect[1] + wrect[3] // 2
+                wl, wt, wr, wb = get_monitor_work_area(cx, cy)
+                if wr > wl and wb > wt:
+                    return int(wl), int(wt), int(wr - wl), int(wb - wt)
+        except Exception:
+            pass
+    try:
+        rect = wintypes.RECT()
+        if user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+            w = int(rect.right - rect.left)
+            h = int(rect.bottom - rect.top)
+            if w >= 640 and h >= 480:
+                return int(rect.left), int(rect.top), w, h
+    except Exception:
+        pass
+    return 0, 0, 1920, 1040
 
 _STAGED_UI_DIR: Path | None = None
 
@@ -212,6 +266,8 @@ class OverlayBridgeAPI:
             "update": self._app.updater.get_status(),
             "hotkeys": self._app.get_hotkey_diagnostics(),
             "price_patch_catalog": get_custom_catalog_payload(),
+            "price_patch_auto_sync": self._app.get_auto_sync_state(),
+            "window_state": {"maximized": bool(self._app._is_maximized)},
             "samples": list(SAMPLE_ITEMS.keys()),
         }
 
@@ -577,16 +633,21 @@ class OverlayBridgeAPI:
     def run_client_zh_patch(self, action: str = "status", game_dir: str = "") -> dict[str, Any]:
         return self._app.patches.run_client_zh_patch(action=action, game_dir=game_dir)
 
-    # ---------- v2.2.0 游戏内客户端全功能补丁套件（国际服 + 腾讯 WeGame 国服 Bundles2 / Content.ggpk） ----------
+    # ---------- v2.2.0~v2.6.0 游戏内客户端全功能补丁套件（国际服 + 腾讯 WeGame 国服 Bundles2 / Content.ggpk） ----------
     def get_price_patch_status(self, game_dir: str = "") -> dict[str, Any]:
         running, procs = is_poe2_running()
         res = self._app.price_patch.get_status(game_dir=game_dir, poe2_running=running)
         res["poe2_procs"] = procs
+        res["patched"] = bool(res.get("patched") or res.get("is_patched") or res.get("state") == "patched")
         opts = dict(self._app.cfg.get("price_patch_options") or {})
+        opts.setdefault("include_arabic_numerals", True)
+        opts.setdefault("auto_sync_enabled", True)
+        opts.setdefault("auto_sync_interval_hours", 6)
         opts["custom_rules"] = sanitize_custom_rules(opts.get("custom_rules"))
         res["options"] = opts
         res["presets"] = PATCH_PRESETS
         res["custom_catalog"] = get_custom_catalog_payload()
+        res["auto_sync"] = self._app.get_auto_sync_state()
         return res
 
     def get_price_patch_custom_catalog(self) -> dict[str, Any]:
@@ -604,6 +665,78 @@ class OverlayBridgeAPI:
         self._app.cfg.update({"price_patch_options": opts})
         return {"ok": True, "custom_rules": clean}
 
+    def set_price_patch_auto_sync(self, enabled: bool, interval_hours: int = 6) -> dict[str, Any]:
+        try:
+            iv = int(interval_hours)
+        except Exception:
+            iv = 6
+        if iv < -1:
+            iv = -1
+        elif iv > 168:
+            iv = 168
+        en = bool(enabled) and iv >= 0
+        opts = dict(self._app.cfg.get("price_patch_options") or {})
+        opts["auto_sync_enabled"] = en
+        opts["auto_sync_interval_hours"] = iv
+        self._app.cfg.update({"price_patch_options": opts})
+        if not en:
+            self._app._auto_sync_pending_after_exit = False
+        st = self._app.get_auto_sync_state()
+        self._app._push_js("onPricePatchAutoSyncState", st)
+        return {"ok": True, "auto_sync": st}
+
+    def refresh_price_patch_prices_only(self, game_dir: str = "") -> dict[str, Any]:
+        """2 秒极速仅刷新物品名称与图标底价（保留全部 BD 词缀定制与重绘配置）。"""
+        def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
+            self._app._push_js("onPricePatchProgress", {
+                "action": "price_sync",
+                "percent": int(pct),
+                "stage": stage,
+                "detail": detail,
+                "status": status,
+            })
+
+        if not self._app._patch_op_lock.acquire(blocking=False):
+            return {
+                "ok": False,
+                "error": "当前有另一个补丁同步任务正在运行，请等待完成后再试。",
+                "auto_sync": self._app.get_auto_sync_state(),
+            }
+        try:
+            running, procs = is_poe2_running()
+            _push_progress(8, "步骤 1/3 · 拉取最新 1.0 实时市价", "正在刷新通货、暗金、碑牌与宝石实时行情…")
+            summary = self._app.trade.sync_market(force=True)
+            if summary and summary.get("item_count"):
+                self._app._push_js("onMarketUpdated", summary)
+            merged = dict(self._app.cfg.get("price_patch_options") or {})
+            merged.setdefault("include_arabic_numerals", True)
+            merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
+            realm = self._app.cfg.get("realm") or "global"
+            res = self._app._call_apply_patch_compat(
+                game_dir=game_dir,
+                market_snap=self._app.trade.market_snap,
+                realm=realm,
+                d2e=self._app._get_current_d2e(),
+                d2c=self._app._get_current_d2c(),
+                options=merged,
+                poe2_running=running,
+                running_procs=procs,
+                on_progress=_push_progress,
+                price_only=True,
+                sync_trigger="manual_fast",
+            )
+            if res.get("ok"):
+                self._app._auto_sync_pending_after_exit = False
+                self._app._last_auto_sync_at = time.strftime("%H:%M")
+                self._app._last_auto_sync_msg = f"已于 {self._app._last_auto_sync_at} 极速刷新市价（1D={self._app._get_current_d2e():.0f}E）"
+                self._app._stamp_last_price_sync_ts()
+            res["options"] = merged
+            res["auto_sync"] = self._app.get_auto_sync_state()
+            self._app._push_js("onPricePatchAutoSyncState", res["auto_sync"])
+            return res
+        finally:
+            self._app._patch_op_lock.release()
+
     def apply_price_patch(self, opts: dict[str, Any] | None = None, game_dir: str = "") -> dict[str, Any]:
         def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
             self._app._push_js("onPricePatchProgress", {
@@ -614,33 +747,51 @@ class OverlayBridgeAPI:
                 "status": status,
             })
 
-        running, procs = is_poe2_running()
-        if isinstance(opts, dict):
-            merged = dict(self._app.cfg.get("price_patch_options") or {})
-            merged.update(opts)
-            merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
-            self._app.cfg.update({"price_patch_options": merged})
-        else:
-            merged = dict(self._app.cfg.get("price_patch_options") or {})
-            merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
-        # 确保有最新行情再写入
-        if not (self._app.trade.market_snap or {}).get("items"):
-            _push_progress(3, "步骤 0/6 · 同步最新 1.0 实时行情", "正在拉取最新通货/暗金/碑牌实时市价…")
-            self._app.trade.sync_market(force=True)
-        realm = self._app.cfg.get("realm") or "global"
-        res = self._app.price_patch.apply_patch(
-            game_dir=game_dir,
-            market_snap=self._app.trade.market_snap,
-            realm=realm,
-            d2e=self._app._get_current_d2e(),
-            d2c=self._app._get_current_d2c(),
-            options=merged,
-            poe2_running=running,
-            running_procs=procs,
-            on_progress=_push_progress,
-        )
-        res["options"] = merged
-        return res
+        if not self._app._patch_op_lock.acquire(blocking=False):
+            return {
+                "ok": False,
+                "error": "后台自动刷价正在写入客户端，请 2 秒后重试。",
+                "auto_sync": self._app.get_auto_sync_state(),
+            }
+        try:
+            running, procs = is_poe2_running()
+            if isinstance(opts, dict):
+                merged = dict(self._app.cfg.get("price_patch_options") or {})
+                merged.update(opts)
+                merged.setdefault("include_arabic_numerals", True)
+                merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
+                self._app.cfg.update({"price_patch_options": merged})
+            else:
+                merged = dict(self._app.cfg.get("price_patch_options") or {})
+                merged.setdefault("include_arabic_numerals", True)
+                merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
+            # 确保有最新行情再写入
+            if not (self._app.trade.market_snap or {}).get("items"):
+                _push_progress(3, "步骤 0/6 · 同步最新 1.0 实时行情", "正在拉取最新通货/暗金/碑牌实时市价…")
+                self._app.trade.sync_market(force=True)
+            realm = self._app.cfg.get("realm") or "global"
+            res = self._app._call_apply_patch_compat(
+                game_dir=game_dir,
+                market_snap=self._app.trade.market_snap,
+                realm=realm,
+                d2e=self._app._get_current_d2e(),
+                d2c=self._app._get_current_d2c(),
+                options=merged,
+                poe2_running=running,
+                running_procs=procs,
+                on_progress=_push_progress,
+            )
+            if res.get("ok"):
+                self._app._auto_sync_pending_after_exit = False
+                self._app._last_auto_sync_at = time.strftime("%H:%M")
+                self._app._last_auto_sync_msg = f"已于 {self._app._last_auto_sync_at} 完整写入补丁"
+                self._app._stamp_last_price_sync_ts()
+            res["options"] = merged
+            res["auto_sync"] = self._app.get_auto_sync_state()
+            self._app._push_js("onPricePatchAutoSyncState", res["auto_sync"])
+            return res
+        finally:
+            self._app._patch_op_lock.release()
 
     def restore_price_patch(self, game_dir: str = "") -> dict[str, Any]:
         def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
@@ -652,13 +803,27 @@ class OverlayBridgeAPI:
                 "status": status,
             })
 
-        running, procs = is_poe2_running()
-        return self._app.price_patch.restore_patch(
-            game_dir=game_dir,
-            poe2_running=running,
-            running_procs=procs,
-            on_progress=_push_progress,
-        )
+        if not self._app._patch_op_lock.acquire(blocking=False):
+            return {
+                "ok": False,
+                "error": "当前有补丁任务正在执行中，请稍候再点还原。",
+                "auto_sync": self._app.get_auto_sync_state(),
+            }
+        try:
+            running, procs = is_poe2_running()
+            res = self._app.price_patch.restore_patch(
+                game_dir=game_dir,
+                poe2_running=running,
+                running_procs=procs,
+                on_progress=_push_progress,
+            )
+            if res.get("ok"):
+                self._app._auto_sync_pending_after_exit = False
+            res["auto_sync"] = self._app.get_auto_sync_state()
+            self._app._push_js("onPricePatchAutoSyncState", res["auto_sync"])
+            return res
+        finally:
+            self._app._patch_op_lock.release()
 
     def install_loot_filter(self, opts: dict[str, Any]) -> dict[str, Any]:
         mkt_items = (self._app.trade.market_snap or {}).get("items") or []
@@ -1084,6 +1249,24 @@ class OverlayBridgeAPI:
         self._app.set_compact_mode(bool(compact))
         return {"ok": True, "compact": bool(compact)}
 
+    def toggle_maximize(self) -> dict[str, Any]:
+        return self._app.toggle_maximize()
+
+    def get_window_rect(self) -> dict[str, Any]:
+        return self._app.get_window_rect_info()
+
+    def set_window_rect(self, x: int, y: int, w: int, h: int) -> dict[str, Any]:
+        return self._app.set_window_rect(int(round(x)), int(round(y)), int(round(w)), int(round(h)))
+
+    def start_interactive_resize(self, edge: str) -> dict[str, Any]:
+        return self._app.start_interactive_resize(str(edge or ""))
+
+    def step_interactive_resize(self) -> dict[str, Any]:
+        return self._app.step_interactive_resize()
+
+    def end_interactive_resize(self) -> dict[str, Any]:
+        return self._app.end_interactive_resize()
+
     def hide_overlay(self) -> dict[str, Any]:
         self._app.hide_to_game()
         return {"ok": True}
@@ -1154,6 +1337,17 @@ class PoE2LabOverlayApp:
         self._snip_ready = threading.Event()
         self._drop_ready = threading.Event()
         self._bag_ready = threading.Event()
+        # v2.6.0 可缩放主窗口状态 + 后台自动刷价守护线程状态
+        self._is_maximized: bool = False
+        self._pre_max_rect: tuple[int, int, int, int] | None = None
+        self._resize_ctx: dict[str, Any] | None = None
+        self._resize_save_timer: threading.Timer | None = None
+        self._patch_op_lock = threading.Lock()
+        self._auto_sync_pending_after_exit: bool = False
+        self._last_auto_sync_msg: str = ""
+        self._last_auto_sync_at: str = ""
+        self._auto_sync_running: bool = False
+        self._was_poe2_running: bool = False
 
     def _get_current_d2e(self) -> float:
         rates = (self.trade.market_snap or {}).get("rates") or {}
@@ -1630,14 +1824,314 @@ class PoE2LabOverlayApp:
             time.sleep(0.04)
             focus_window(target)
 
+    def _compute_full_window_size(self) -> tuple[int, int]:
+        """计算完整工作台默认或持久化窗口尺寸，自动按当前屏幕可用工作区安全限幅。"""
+        _, _, work_w, work_h = _get_primary_work_area(self._get_overlay_hwnd())
+        max_w = max(680, work_w - 32)
+        max_h = max(MIN_WIN_H, work_h - 32)
+        raw_w = self.cfg.get("window_width")
+        raw_h = self.cfg.get("window_height")
+        try:
+            sw = int(raw_w) if raw_w is not None else 0
+            sh = int(raw_h) if raw_h is not None else 0
+        except Exception:
+            sw, sh = 0, 0
+        if sw >= 680 and sh >= MIN_WIN_H:
+            return max(680, min(sw, max_w)), max(MIN_WIN_H, min(sh, max_h))
+        return min(DEFAULT_WIN_W, max(680, work_w - 40)), min(DEFAULT_WIN_H, max(MIN_WIN_H, work_h - 40))
+
+    def _schedule_save_window_size(self, w: int, h: int) -> None:
+        if bool(self.cfg.get("compact_mode", False)) or self._is_maximized:
+            return
+        if w < MIN_WIN_W or h < MIN_WIN_H:
+            return
+        if self._resize_save_timer is not None:
+            try:
+                self._resize_save_timer.cancel()
+            except Exception:
+                pass
+        def _commit() -> None:
+            try:
+                if not bool(self.cfg.get("compact_mode", False)) and not self._is_maximized:
+                    self.cfg.update({"window_width": int(w), "window_height": int(h)})
+            except Exception:
+                pass
+        self._resize_save_timer = threading.Timer(0.45, _commit)
+        self._resize_save_timer.daemon = True
+        self._resize_save_timer.start()
+
+    def _on_window_resized(self, width: int, height: int) -> None:
+        try:
+            self._schedule_save_window_size(int(width), int(height))
+        except Exception:
+            pass
+
+    def get_window_rect_info(self) -> dict[str, Any]:
+        hwnd = self._get_overlay_hwnd()
+        rect = get_window_rect(hwnd) if hwnd else None
+        if rect:
+            return {"ok": True, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "maximized": bool(self._is_maximized)}
+        w, h = self._compute_full_window_size()
+        return {"ok": False, "x": 80, "y": 40, "w": w, "h": h, "maximized": bool(self._is_maximized)}
+
+    def set_window_rect(self, x: int, y: int, w: int, h: int) -> dict[str, Any]:
+        hwnd = self._get_overlay_hwnd()
+        if not hwnd or not user32.IsWindow(hwnd):
+            return {"ok": False}
+        nw = max(MIN_WIN_W, int(w))
+        nh = max(MIN_WIN_H, int(h))
+        if self._is_maximized:
+            self._is_maximized = False
+            self._push_js("onWindowState", {"maximized": False})
+        user32.SetWindowPos(hwnd, 0, int(x), int(y), nw, nh, SWP_NOZORDER | SWP_NOACTIVATE)
+        self._schedule_save_window_size(nw, nh)
+        return {"ok": True, "x": int(x), "y": int(y), "w": nw, "h": nh, "maximized": False}
+
+    def toggle_maximize(self) -> dict[str, Any]:
+        hwnd = self._get_overlay_hwnd()
+        if not hwnd or not user32.IsWindow(hwnd):
+            return {"ok": False, "maximized": bool(self._is_maximized)}
+        if not self._is_maximized:
+            cur = get_window_rect(hwnd)
+            if cur and cur[2] >= MIN_WIN_W and cur[3] >= MIN_WIN_H:
+                self._pre_max_rect = cur
+            wl, wt, ww, wh = _get_primary_work_area(hwnd)
+            user32.MoveWindow(hwnd, wl, wt, ww, wh, True)
+            self._is_maximized = True
+        else:
+            if self._pre_max_rect:
+                rx, ry, rw, rh = self._pre_max_rect
+            else:
+                wl, wt, ww, wh = _get_primary_work_area(hwnd)
+                rw, rh = self._compute_full_window_size()
+                rx = wl + max(0, (ww - rw) // 2)
+                ry = wt + max(0, (wh - rh) // 2)
+            user32.MoveWindow(hwnd, int(rx), int(ry), max(MIN_WIN_W, int(rw)), max(MIN_WIN_H, int(rh)), True)
+            self._is_maximized = False
+        self._push_js("onWindowState", {"maximized": bool(self._is_maximized)})
+        return {"ok": True, "maximized": bool(self._is_maximized)}
+
+    def start_interactive_resize(self, edge: str) -> dict[str, Any]:
+        e = str(edge or "").strip().lower()
+        if e not in ("n", "s", "e", "w", "nw", "ne", "sw", "se"):
+            return {"ok": False}
+        hwnd = self._get_overlay_hwnd()
+        rect = get_window_rect(hwnd) if hwnd else None
+        if not rect:
+            return {"ok": False}
+        cx, cy = get_cursor_pos()
+        if self._is_maximized:
+            self._is_maximized = False
+            self._push_js("onWindowState", {"maximized": False})
+        self._resize_ctx = {
+            "edge": e,
+            "start_cx": cx,
+            "start_cy": cy,
+            "x": rect[0],
+            "y": rect[1],
+            "w": rect[2],
+            "h": rect[3],
+        }
+        return {"ok": True, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3]}
+
+    def step_interactive_resize(self) -> dict[str, Any]:
+        ctx = self._resize_ctx
+        if not ctx:
+            return {"ok": False}
+        hwnd = self._get_overlay_hwnd()
+        if not hwnd or not user32.IsWindow(hwnd):
+            return {"ok": False}
+        cx, cy = get_cursor_pos()
+        dx = cx - ctx["start_cx"]
+        dy = cy - ctx["start_cy"]
+        edge = ctx["edge"]
+        sx, sy, sw, sh = ctx["x"], ctx["y"], ctx["w"], ctx["h"]
+        nx, ny, nw, nh = sx, sy, sw, sh
+        if "e" in edge:
+            nw = max(MIN_WIN_W, sw + dx)
+        if "s" in edge:
+            nh = max(MIN_WIN_H, sh + dy)
+        if "w" in edge:
+            nw = max(MIN_WIN_W, sw - dx)
+            nx = sx + (sw - nw)
+        if "n" in edge:
+            nh = max(MIN_WIN_H, sh - dy)
+            ny = sy + (sh - nh)
+        user32.SetWindowPos(hwnd, 0, int(nx), int(ny), int(nw), int(nh), SWP_NOZORDER | SWP_NOACTIVATE)
+        return {"ok": True, "x": int(nx), "y": int(ny), "w": int(nw), "h": int(nh)}
+
+    def end_interactive_resize(self) -> dict[str, Any]:
+        self._resize_ctx = None
+        hwnd = self._get_overlay_hwnd()
+        rect = get_window_rect(hwnd) if hwnd else None
+        if rect:
+            self._schedule_save_window_size(rect[2], rect[3])
+            return {"ok": True, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3]}
+        return {"ok": True}
+
     def set_compact_mode(self, compact: bool) -> None:
         self.cfg.update({"compact_mode": compact})
+        if self._is_maximized:
+            self._is_maximized = False
+            self._push_js("onWindowState", {"maximized": False})
         if self.window:
             try:
                 if compact:
-                    self.window.resize(480, 700)
+                    self.window.resize(COMPACT_WIN_W, COMPACT_WIN_H)
                 else:
-                    self.window.resize(1120, 740)
+                    fw, fh = self._compute_full_window_size()
+                    hwnd = self._get_overlay_hwnd()
+                    if hwnd and user32.IsWindow(hwnd):
+                        wl, wt, ww, wh = _get_primary_work_area(hwnd)
+                        cur = get_window_rect(hwnd)
+                        rx = cur[0] if cur else wl + max(0, (ww - fw) // 2)
+                        ry = cur[1] if cur else wt + max(0, (wh - fh) // 2)
+                        rx = max(wl, min(rx, wl + max(0, ww - fw)))
+                        ry = max(wt, min(ry, wt + max(0, wh - fh)))
+                        user32.MoveWindow(hwnd, int(rx), int(ry), int(fw), int(fh), True)
+                    else:
+                        self.window.resize(fw, fh)
+            except Exception:
+                pass
+
+    def get_auto_sync_state(self) -> dict[str, Any]:
+        opts = dict(self.cfg.get("price_patch_options") or {})
+        last_meta = self.cfg.get("price_patch_last_meta") or {}
+        iv = int(opts.get("auto_sync_interval_hours", 6))
+        en = bool(opts.get("auto_sync_enabled", True)) and iv >= 0
+        return {
+            "enabled": en,
+            "interval_hours": iv,
+            "pending_after_exit": bool(self._auto_sync_pending_after_exit),
+            "running": bool(self._auto_sync_running),
+            "last_auto_sync_at": self._last_auto_sync_at or str(last_meta.get("updated_at") or ""),
+            "last_auto_sync_msg": self._last_auto_sync_msg,
+        }
+
+    def _stamp_last_price_sync_ts(self) -> None:
+        try:
+            meta = dict(self.cfg.get("price_patch_last_meta") or {})
+            if not meta.get("last_price_sync_ts"):
+                meta["last_price_sync_ts"] = time.time()
+                self.cfg.update({"price_patch_last_meta": meta})
+        except Exception:
+            pass
+
+    def _call_apply_patch_compat(self, **kwargs: Any) -> dict[str, Any]:
+        """兼容调用 PricePatchEngine.apply_patch：自动适配 price_only / sync_trigger 扩展参数。"""
+        try:
+            sig_params = inspect.signature(self.price_patch.apply_patch).parameters
+            if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()):
+                filtered = kwargs
+            else:
+                filtered = {k: v for k, v in kwargs.items() if k in sig_params}
+        except Exception:
+            filtered = kwargs
+        return self.price_patch.apply_patch(**filtered)
+
+    def _maybe_trigger_auto_price_sync(self, reason: str = "market_refresh") -> None:
+        """后台按间隔或游戏退出后静默同步客户端底价（严守游戏未运行红线与并发互斥锁）。"""
+        try:
+            opts = dict(self.cfg.get("price_patch_options") or {})
+            interval_h = int(opts.get("auto_sync_interval_hours", 6))
+            if not bool(opts.get("auto_sync_enabled", True)) or interval_h < 0:
+                return
+            game_dir = str(self.cfg.get("poe2_game_dir") or "").strip()
+            if not game_dir:
+                return
+            running, _ = is_poe2_running()
+            st = self.price_patch.get_status(game_dir=game_dir, poe2_running=running)
+            is_patched = bool(st.get("patched") or st.get("is_patched") or st.get("state") == "patched")
+            if not is_patched:
+                return
+
+            last_meta = st.get("last_meta") or self.cfg.get("price_patch_last_meta") or {}
+            last_ts = float(st.get("last_price_sync_ts") or last_meta.get("last_price_sync_ts") or last_meta.get("applied_ts") or 0)
+            if last_ts <= 0 and last_meta.get("updated_at"):
+                try:
+                    last_ts = time.mktime(time.strptime(str(last_meta["updated_at"])[:16], "%Y-%m-%d %H:%M"))
+                except Exception:
+                    last_ts = 0.0
+            elapsed_h = (time.time() - last_ts) / 3600.0 if last_ts > 0 else 999.0
+
+            should_sync = (
+                (interval_h == 0 and reason == "game_exit")
+                or (interval_h > 0 and elapsed_h >= interval_h)
+                or (self._auto_sync_pending_after_exit and reason == "game_exit")
+            )
+            if not should_sync:
+                return
+
+            if running:
+                self._auto_sync_pending_after_exit = True
+                self._last_auto_sync_msg = "新行情待同步（关闭游戏后自动刷新）"
+                self._push_js("onPricePatchAutoSyncState", self.get_auto_sync_state())
+                return
+
+            if not self._patch_op_lock.acquire(blocking=False):
+                return
+            try:
+                self._auto_sync_running = True
+                self._last_auto_sync_msg = "正在后台静默刷新最新市价…"
+                self._push_js("onPricePatchAutoSyncState", self.get_auto_sync_state())
+                if not (self.trade.market_snap or {}).get("items"):
+                    self.trade.sync_market(force=True)
+                opts.setdefault("include_arabic_numerals", True)
+                opts["custom_rules"] = sanitize_custom_rules(opts.get("custom_rules"))
+                realm = self.cfg.get("realm") or "global"
+                res = self._call_apply_patch_compat(
+                    game_dir=game_dir,
+                    market_snap=self.trade.market_snap,
+                    realm=realm,
+                    d2e=self._get_current_d2e(),
+                    d2c=self._get_current_d2c(),
+                    options=opts,
+                    poe2_running=False,
+                    running_procs=[],
+                    price_only=True,
+                    sync_trigger="auto_sync",
+                )
+                if res.get("ok"):
+                    self._auto_sync_pending_after_exit = False
+                    self._last_auto_sync_at = time.strftime("%H:%M")
+                    self._last_auto_sync_msg = f"已于 {self._last_auto_sync_at} 静默同步最新市价（1D={self._get_current_d2e():.0f}E）"
+                    self._stamp_last_price_sync_ts()
+                    self._push_js("onHotkeyNotice", {
+                        "ok": True,
+                        "message": "已后台自动同步最新市价到客户端，下次进游戏直接生效",
+                    })
+                else:
+                    self._last_auto_sync_msg = f"自动刷价未完成：{str(res.get('error') or '')[:64]}"
+            finally:
+                self._auto_sync_running = False
+                self._patch_op_lock.release()
+                self._push_js("onPricePatchAutoSyncState", self.get_auto_sync_state())
+        except Exception:
+            pass
+
+    def _poe2_exit_sync_watcher_loop(self) -> None:
+        """每 5 秒检测 PoE2 进程启停，退出后等待 4 秒句柄释放并触发自动刷价。"""
+        try:
+            running_init, _ = is_poe2_running()
+            self._was_poe2_running = bool(running_init)
+        except Exception:
+            self._was_poe2_running = False
+        while not self._stop_evt.is_set():
+            if self._stop_evt.wait(5.0):
+                break
+            try:
+                running, procs = is_poe2_running()
+                if running != self._was_poe2_running:
+                    self._push_js("onPoe2ProcessState", {"running": bool(running), "procs": procs})
+                if self._was_poe2_running and not running:
+                    self._was_poe2_running = False
+                    if self._stop_evt.wait(4.0):
+                        break
+                    still_running, _ = is_poe2_running()
+                    if not still_running:
+                        self._maybe_trigger_auto_price_sync(reason="game_exit")
+                else:
+                    self._was_poe2_running = bool(running)
             except Exception:
                 pass
 
@@ -1814,6 +2308,10 @@ class PoE2LabOverlayApp:
                     self._push_js("onHotkeyNotice", {"ok": True, "message": h["message"]})
             except Exception:
                 pass
+            try:
+                self._maybe_trigger_auto_price_sync(reason="market_refresh")
+            except Exception:
+                pass
             self._stop_evt.wait(30 * 60)
 
     def _start_tray(self) -> None:
@@ -1830,7 +2328,7 @@ class PoE2LabOverlayApp:
             menu = pystray.Menu(
                 pystray.MenuItem("显示 / 隐藏悬浮窗 (F9)", lambda _i, _m: self.show_window() if not self.is_visible else self.hide_to_game(), default=True),
                 pystray.MenuItem("紧凑悬浮模式 (480px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(True))),
-                pystray.MenuItem("完整工作台模式 (1120px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(False))),
+                pystray.MenuItem("完整工作台模式 (1480px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(False))),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("打开流放实验室网页版", lambda _i, _m: webbrowser.open(self.cfg.get("server_url") or "https://poe2lab.cc")),
                 pystray.MenuItem("退出流放实验室桌面助手", lambda _i, _m: self.shutdown()),
@@ -1927,6 +2425,7 @@ class PoE2LabOverlayApp:
         self._push_js("onHotkeyDiagnostics", self.get_hotkey_diagnostics())
         threading.Thread(target=self._background_market_loop, daemon=True).start()
         threading.Thread(target=self._background_boot_sync, daemon=True).start()
+        threading.Thread(target=self._poe2_exit_sync_watcher_loop, name="PoE2ExitPriceSync", daemon=True).start()
 
     def run(self) -> None:
         import webview
@@ -1938,19 +2437,24 @@ class PoE2LabOverlayApp:
         ui_popup = ui_root / "popup.html"
         api = OverlayBridgeAPI(self)
 
+        init_w, init_h = (COMPACT_WIN_W, COMPACT_WIN_H) if compact else self._compute_full_window_size()
         self.window = webview.create_window(
             title=OVERLAY_WINDOW_TITLE,
             url=str(ui_index),
             js_api=api,
-            width=480 if compact else 1120,
-            height=700 if compact else 740,
-            min_size=(460, 580),
+            width=init_w,
+            height=init_h,
+            min_size=(MIN_WIN_W, MIN_WIN_H),
             frameless=True,
             easy_drag=False,
             on_top=bool(self.cfg.get("always_on_top", True)),
             background_color="#100D14",
         )
         self.window.events.loaded += self._on_ui_loaded
+        try:
+            self.window.events.resized += self._on_window_resized
+        except Exception:
+            pass
 
         # 预热隐藏的鼠标旁半透明悬浮查价迷你窗（Ctrl+D / Alt+E 时 <30ms 秒弹鼠标旁，无需切回大窗口！）
         if ui_popup.is_file():
