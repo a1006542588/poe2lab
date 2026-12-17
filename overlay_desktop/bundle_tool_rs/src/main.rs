@@ -15,9 +15,11 @@ const BUNDLE_HEADER_SIZE: usize = 60;
 const CHUNK_SIZE: usize = 262_144; // 256 KB
 const COMPRESSOR_KRAKEN: i32 = 8;
 const CUSTOM_BUNDLE_REL_BUNDLES2: &str = "poe2lab/price_patch";
-const CUSTOM_BUNDLE_REL_GGPK: &str = "poe2lab_price";
+const CUSTOM_BUNDLE_REL_GGPK: &str = "Content/poe2lab_price";
+const LEGACY_CUSTOM_BUNDLE_REL_GGPK: &str = "poe2lab_price";
 const ZH_BUNDLE_REL_BUNDLES2: &str = "poe2lab/zh_patch";
-const ZH_BUNDLE_REL_GGPK: &str = "poe2lab_zh";
+const ZH_BUNDLE_REL_GGPK: &str = "Content/poe2lab_zh";
+const LEGACY_ZH_BUNDLE_REL_GGPK: &str = "poe2lab_zh";
 
 const DUMP_BASE_PATHS: [&str; 9] = [
     "data/balance/traditional chinese/baseitemtypes.datc64",
@@ -33,12 +35,16 @@ const DUMP_BASE_PATHS: [&str; 9] = [
 
 #[inline]
 fn is_price_bundle(name: &str) -> bool {
-    name == CUSTOM_BUNDLE_REL_BUNDLES2 || name == CUSTOM_BUNDLE_REL_GGPK
+    name == CUSTOM_BUNDLE_REL_BUNDLES2
+        || name == CUSTOM_BUNDLE_REL_GGPK
+        || name == LEGACY_CUSTOM_BUNDLE_REL_GGPK
 }
 
 #[inline]
 fn is_zh_bundle(name: &str) -> bool {
-    name == ZH_BUNDLE_REL_BUNDLES2 || name == ZH_BUNDLE_REL_GGPK
+    name == ZH_BUNDLE_REL_BUNDLES2
+        || name == ZH_BUNDLE_REL_GGPK
+        || name == LEGACY_ZH_BUNDLE_REL_GGPK
 }
 
 #[inline]
@@ -238,6 +244,22 @@ fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     out.copy_from_slice(&dig);
     out
+}
+
+fn bytes32_to_hex(bytes: &[u8; 32]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn parse_hex32(s: &str) -> Option<[u8; 32]> {
+    let t = s.trim();
+    if t.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        out[i] = u8::from_str_radix(&t[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
 }
 
 fn read_u32_le(buf: &[u8], off: usize) -> Result<u32, String> {
@@ -1072,6 +1094,40 @@ struct GgpkFile {
     data_len: u64,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct GgpkOrigHashes {
+    root_hash: [u8; 32],
+    b2_hash: [u8; 32],
+    content_hash: Option<[u8; 32]>,
+    idx_hash: [u8; 32],
+}
+
+impl GgpkOrigHashes {
+    fn from_manifest(m: &BackupManifest) -> Option<Self> {
+        let root_hash = parse_hex32(&m.ggpk_orig_root_hash)?;
+        let b2_hash = parse_hex32(&m.ggpk_orig_b2_hash)?;
+        let idx_hash = parse_hex32(&m.ggpk_orig_idx_hash)?;
+        let content_hash = parse_hex32(&m.ggpk_orig_content_hash);
+        Some(Self {
+            root_hash,
+            b2_hash,
+            content_hash,
+            idx_hash,
+        })
+    }
+
+    fn save_to_manifest(&self, m: &mut BackupManifest) {
+        m.ggpk_orig_root_hash = bytes32_to_hex(&self.root_hash);
+        m.ggpk_orig_b2_hash = bytes32_to_hex(&self.b2_hash);
+        m.ggpk_orig_idx_hash = bytes32_to_hex(&self.idx_hash);
+        m.ggpk_orig_content_hash = self
+            .content_hash
+            .as_ref()
+            .map(bytes32_to_hex)
+            .unwrap_or_default();
+    }
+}
+
 struct GgpkArchive {
     file: File,
     version: u32,
@@ -1340,10 +1396,20 @@ impl GgpkArchive {
         }
     }
 
+    #[allow(dead_code)]
     fn append_file_record(&mut self, name: &str, data: &[u8]) -> Result<(u64, [u8; 32]), String> {
+        self.append_file_record_with_hash(name, data, None)
+    }
+
+    fn append_file_record_with_hash(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        hash_override: Option<[u8; 32]>,
+    ) -> Result<(u64, [u8; 32]), String> {
         let off = self.file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         let (nlen, nbytes) = self.encode_name_with_null(name);
-        let hash = sha256_bytes(data);
+        let hash = hash_override.unwrap_or_else(|| sha256_bytes(data));
         let rec_len = (44 + nbytes.len() + data.len()) as u32;
         self.file.write_all(&rec_len.to_le_bytes()).map_err(|e| e.to_string())?;
         self.file.write_all(b"FILE").map_err(|e| e.to_string())?;
@@ -1354,15 +1420,29 @@ impl GgpkArchive {
         Ok((off, hash))
     }
 
+    #[allow(dead_code)]
     fn append_dir_record(&mut self, name: &str, entries: &[GgpkDirEntry]) -> Result<(u64, [u8; 32]), String> {
+        self.append_dir_record_with_hash(name, entries, None)
+    }
+
+    fn append_dir_record_with_hash(
+        &mut self,
+        name: &str,
+        entries: &[GgpkDirEntry],
+        hash_override: Option<[u8; 32]>,
+    ) -> Result<(u64, [u8; 32]), String> {
         let mut sorted = entries.to_vec();
         sorted.sort_by_key(|e| e.name_hash);
-        let mut combined_hashes = Vec::with_capacity(sorted.len() * 32);
-        for e in &sorted {
-            let (_, _, chash) = self.read_record_name_and_tag(e.offset)?;
-            combined_hashes.extend_from_slice(&chash);
-        }
-        let dir_hash = sha256_bytes(&combined_hashes);
+        let dir_hash = if let Some(h) = hash_override {
+            h
+        } else {
+            let mut combined_hashes = Vec::with_capacity(sorted.len() * 32);
+            for e in &sorted {
+                let (_, _, chash) = self.read_record_name_and_tag(e.offset)?;
+                combined_hashes.extend_from_slice(&chash);
+            }
+            sha256_bytes(&combined_hashes)
+        };
         let off = self.file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         let (nlen, nbytes) = self.encode_name_with_null(name);
         let rec_len = (48 + nbytes.len() + sorted.len() * 12) as u32;
@@ -1377,6 +1457,130 @@ impl GgpkArchive {
             self.file.write_all(&e.offset.to_le_bytes()).map_err(|e| e.to_string())?;
         }
         Ok((off, dir_hash))
+    }
+
+    /// Read official 32-byte GGPK header hashes for ROOT, Bundles2, Bundles2/Content (if present), and Bundles2/_.index.bin.
+    fn read_tree_hashes_at(&mut self, root_offset: u64) -> Result<GgpkOrigHashes, String> {
+        let root_dir = self.read_dir(root_offset)?;
+        let Some((_, b2_tag, b2_off)) = self.find_child_in_dir(&root_dir, "Bundles2")? else {
+            return Err("Bundles2 directory not found in Content.ggpk".into());
+        };
+        if &b2_tag != b"PDIR" {
+            return Err("Bundles2 is not a PDIR in Content.ggpk".into());
+        }
+        let b2_dir = self.read_dir(b2_off)?;
+        let Some((_, idx_tag, idx_off)) = self.find_child_in_dir(&b2_dir, "_.index.bin")? else {
+            return Err("_.index.bin entry missing in Content.ggpk/Bundles2".into());
+        };
+        if &idx_tag != b"FILE" {
+            return Err("_.index.bin is not a FILE in Content.ggpk/Bundles2".into());
+        }
+        let (_, _, idx_hash) = self.read_record_name_and_tag(idx_off)?;
+        let content_hash = if let Some((_, c_tag, c_off)) = self.find_child_in_dir(&b2_dir, "Content")? {
+            if &c_tag == b"PDIR" {
+                Some(self.read_dir(c_off)?.hash)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        Ok(GgpkOrigHashes {
+            root_hash: root_dir.hash,
+            b2_hash: b2_dir.hash,
+            content_hash,
+            idx_hash,
+        })
+    }
+
+    /// Append a custom bundle and patched _.index.bin into Content.ggpk while preserving ALL official
+    /// GGPK header hashes (ROOT, Bundles2, Bundles2/Content, and Bundles2/_.index.bin).
+    ///
+    /// Why this is required for PoE2 1.0 Standalone (`PathOfExile.exe` patching protocol v7):
+    /// - `PathOfExile.exe` ALWAYS queries folder `Bundles2` on launch even on an unmodified client,
+    ///   and checks `FILE("Bundles2/_.index.bin").hash` plus prunes unknown direct children of `Bundles2`.
+    /// - `PathOfExile.exe` NEVER recurses into `Bundles2/Content` while `PDIR("Bundles2/Content").hash`
+    ///   matches the official server hash.
+    /// - Placing `poe2lab_*.bundle.bin` inside `Bundles2/Content/` keeps `Bundles2`'s direct child list
+    ///   100% identical to official GGG, and preserving the 4 official hashes prevents launcher reverts
+    ///   on current version while still allowing clean automatic updates on future GGG game patches!
+    fn patch_bundle_and_index(
+        &mut self,
+        bundle_rel_no_ext: &str,
+        legacy_top_fname: &str,
+        encoded_bundle: &[u8],
+        new_idx_bytes: &[u8],
+        preserve: &GgpkOrigHashes,
+    ) -> Result<u64, String> {
+        let root_dir = self.read_dir(self.root_dir_offset)?;
+        let Some((b2_entry_idx, b2_tag, b2_off)) = self.find_child_in_dir(&root_dir, "Bundles2")? else {
+            return Err("Bundles2 directory not found in Content.ggpk".into());
+        };
+        if &b2_tag != b"PDIR" {
+            return Err("Bundles2 is not a PDIR in Content.ggpk".into());
+        }
+        let mut b2_dir = self.read_dir(b2_off)?;
+
+        let (sub_dir_opt, leaf_fname) = if let Some((sd, leaf)) = bundle_rel_no_ext.split_once('/') {
+            (Some(sd), format!("{}.bundle.bin", leaf))
+        } else {
+            (None, format!("{}.bundle.bin", bundle_rel_no_ext))
+        };
+
+        let (cb_off, _) = self.append_file_record_with_hash(&leaf_fname, encoded_bundle, None)?;
+        let (idx_off, _) =
+            self.append_file_record_with_hash("_.index.bin", new_idx_bytes, Some(preserve.idx_hash))?;
+
+        if let Some(sub_dir_name) = sub_dir_opt {
+            let Some((sd_entry_idx, sd_tag, sd_off)) = self.find_child_in_dir(&b2_dir, sub_dir_name)? else {
+                return Err(format!("Bundles2/{} directory not found in Content.ggpk", sub_dir_name));
+            };
+            if &sd_tag != b"PDIR" {
+                return Err(format!("Bundles2/{} is not a PDIR in Content.ggpk", sub_dir_name));
+            }
+            let mut sub_dir = self.read_dir(sd_off)?;
+            if let Some((ci, _, _)) = self.find_child_in_dir(&sub_dir, &leaf_fname)? {
+                sub_dir.entries[ci].offset = cb_off;
+            } else {
+                sub_dir.entries.push(GgpkDirEntry {
+                    name_hash: murmur2_ggpk_name(&leaf_fname, self.version),
+                    offset: cb_off,
+                });
+            }
+            let sub_hash = preserve.content_hash.unwrap_or(sub_dir.hash);
+            let (new_sub_off, _) =
+                self.append_dir_record_with_hash(&sub_dir.name, &sub_dir.entries, Some(sub_hash))?;
+            b2_dir.entries[sd_entry_idx].offset = new_sub_off;
+
+            // Remove any legacy top-level custom bundle entry directly inside Bundles2 if present
+            if !legacy_top_fname.is_empty() {
+                if let Some((li, _, _)) = self.find_child_in_dir(&b2_dir, legacy_top_fname)? {
+                    b2_dir.entries.remove(li);
+                }
+            }
+        } else if let Some((ci, _, _)) = self.find_child_in_dir(&b2_dir, &leaf_fname)? {
+            b2_dir.entries[ci].offset = cb_off;
+        } else {
+            b2_dir.entries.push(GgpkDirEntry {
+                name_hash: murmur2_ggpk_name(&leaf_fname, self.version),
+                offset: cb_off,
+            });
+        }
+
+        if let Some((ii, _, _)) = self.find_child_in_dir(&b2_dir, "_.index.bin")? {
+            b2_dir.entries[ii].offset = idx_off;
+        } else {
+            return Err("_.index.bin entry missing in Content.ggpk/Bundles2".into());
+        }
+
+        let (new_b2_off, _) =
+            self.append_dir_record_with_hash(&b2_dir.name, &b2_dir.entries, Some(preserve.b2_hash))?;
+        let mut new_root_entries = root_dir.entries.clone();
+        new_root_entries[b2_entry_idx].offset = new_b2_off;
+        let (new_root_off, _) =
+            self.append_dir_record_with_hash(&root_dir.name, &new_root_entries, Some(preserve.root_hash))?;
+        self.update_root_pointer(new_root_off)?;
+        Ok(new_root_off)
     }
 
     fn update_root_pointer(&mut self, new_root_offset: u64) -> Result<(), String> {
@@ -1417,6 +1621,15 @@ struct BackupManifest {
     ggpk_zh_base_root_offset: u64,
     #[serde(default)]
     ggpk_zh_base_file_size: u64,
+    // Official GGPK header hashes preserved across patches so Standalone PathOfExile.exe never reverts (v2.7.7+)
+    #[serde(default)]
+    ggpk_orig_root_hash: String,
+    #[serde(default)]
+    ggpk_orig_b2_hash: String,
+    #[serde(default)]
+    ggpk_orig_content_hash: String,
+    #[serde(default)]
+    ggpk_orig_idx_hash: String,
     // Patch engine / app / glossary version tracking + third-party baseline flag (v2.7.3+)
     #[serde(default)]
     patch_engine_version: String,
@@ -1996,6 +2209,10 @@ fn force_rollback_to_original(
         m.zh_font.clear();
         m.ggpk_zh_base_root_offset = 0;
         m.ggpk_zh_base_file_size = 0;
+        m.ggpk_orig_root_hash.clear();
+        m.ggpk_orig_b2_hash.clear();
+        m.ggpk_orig_content_hash.clear();
+        m.ggpk_orig_idx_hash.clear();
         let _ = save_manifest(backup_dir, &m);
     }
 }
@@ -2157,10 +2374,11 @@ fn cmd_apply(
         let cur_custom_bidx = idx
             .bundles
             .iter()
-            .position(|b| b.name == custom_name)
+            .position(|b| is_price_bundle(&b.name))
             .ok_or_else(|| format!("Active custom bundle '{}' not found in current index", custom_name))?
             as u32;
-        let cur_custom_bundle_bytes = read_bundle_bytes(&client, custom_name)?;
+        let cur_custom_bname = idx.bundles[cur_custom_bidx as usize].name.clone();
+        let cur_custom_bundle_bytes = read_bundle_bytes(&client, &cur_custom_bname)?;
         let cur_custom_raw = decompress_bundle_all(&cur_custom_bundle_bytes)?;
 
         let prev_norms: Vec<String> = existing_manifest
@@ -2220,8 +2438,9 @@ fn cmd_apply(
         return Err("Internal error: custom bundle round-trip verification failed".into());
     }
 
-    // Add or reuse custom bundle entry in BundleIndex
-    let custom_bidx = if let Some(pos) = idx.bundles.iter().position(|b| b.name == custom_name) {
+    // Add or reuse custom bundle entry in BundleIndex (also seamlessly migrates legacy GGPK bundle name)
+    let custom_bidx = if let Some(pos) = idx.bundles.iter().position(|b| is_price_bundle(&b.name)) {
+        idx.bundles[pos].name = custom_name.to_string();
         idx.bundles[pos].uncompressed_size = raw_bundle_payload.len() as u32;
         pos as u32
     } else {
@@ -2313,43 +2532,33 @@ fn cmd_apply(
                 reset_ggpk_to_original(ggpk_path, manifest.ggpk_zh_base_root_offset, manifest.ggpk_zh_base_file_size)?;
             }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
-            if !used_backup || manifest.ggpk_orig_root_offset == 0 {
+            let preserve_hashes = if !used_backup || manifest.ggpk_orig_root_offset == 0 {
                 manifest.ggpk_orig_root_offset = g.root_dir_offset;
                 manifest.ggpk_orig_file_size = fs::metadata(ggpk_path).map_err(|e| e.to_string())?.len();
-            }
-            let root_dir = g.read_dir(g.root_dir_offset)?;
-            let Some((b2_entry_idx, b2_tag, b2_off)) = g.find_child_in_dir(&root_dir, "Bundles2")? else {
-                return Err("Bundles2 directory not found in Content.ggpk".into());
+                let h = g.read_tree_hashes_at(g.root_dir_offset)?;
+                h.save_to_manifest(&mut manifest);
+                h
+            } else if let Some(h) = GgpkOrigHashes::from_manifest(&manifest) {
+                h
+            } else {
+                // Seamless upgrade from pre-v2.7.7 manifests: read pristine official hashes directly from ggpk_orig_root_offset
+                let anchor_off = if manifest.ggpk_orig_root_offset > 0 {
+                    manifest.ggpk_orig_root_offset
+                } else {
+                    g.root_dir_offset
+                };
+                let h = g.read_tree_hashes_at(anchor_off)?;
+                h.save_to_manifest(&mut manifest);
+                h
             };
-            if &b2_tag != b"PDIR" {
-                return Err("Bundles2 is not a PDIR in Content.ggpk".into());
-            }
-            let mut b2_dir = g.read_dir(b2_off)?;
-
-            // Append custom bundle FILE record & updated _.index.bin FILE record
-            let custom_fname = format!("{}.bundle.bin", custom_name);
-            let (cb_off, _) = g.append_file_record(&custom_fname, &encoded_custom_bundle)?;
-            let (idx_off, _) = g.append_file_record("_.index.bin", &new_idx_bytes)?;
-
-            // Update or insert entries inside Bundles2 PDIR
-            if let Some((ci, _, _)) = g.find_child_in_dir(&b2_dir, &custom_fname)? {
-                b2_dir.entries[ci].offset = cb_off;
-            } else {
-                b2_dir.entries.push(GgpkDirEntry {
-                    name_hash: murmur2_ggpk_name(&custom_fname, g.version),
-                    offset: cb_off,
-                });
-            }
-            if let Some((ii, _, _)) = g.find_child_in_dir(&b2_dir, "_.index.bin")? {
-                b2_dir.entries[ii].offset = idx_off;
-            } else {
-                return Err("_.index.bin entry missing in Content.ggpk/Bundles2".into());
-            }
-            let (new_b2_off, _) = g.append_dir_record(&b2_dir.name, &b2_dir.entries)?;
-            let mut new_root_entries = root_dir.entries.clone();
-            new_root_entries[b2_entry_idx].offset = new_b2_off;
-            let (new_root_off, _) = g.append_dir_record(&root_dir.name, &new_root_entries)?;
-            g.update_root_pointer(new_root_off)?;
+            let legacy_fname = format!("{}.bundle.bin", LEGACY_CUSTOM_BUNDLE_REL_GGPK);
+            g.patch_bundle_and_index(
+                custom_name,
+                &legacy_fname,
+                &encoded_custom_bundle,
+                &new_idx_bytes,
+                &preserve_hashes,
+            )?;
         }
     }
     let custom_bundle_bytes_len = encoded_custom_bundle.len();
@@ -2445,6 +2654,10 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
             m.ggpk_orig_file_size = 0;
             m.ggpk_zh_base_root_offset = 0;
             m.ggpk_zh_base_file_size = 0;
+            m.ggpk_orig_root_hash.clear();
+            m.ggpk_orig_b2_hash.clear();
+            m.ggpk_orig_content_hash.clear();
+            m.ggpk_orig_idx_hash.clear();
             let _ = save_manifest(backup_dir, &m);
         }
         return Ok(serde_json::json!({
@@ -2509,6 +2722,10 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
         m.third_party_base = false;
         m.ggpk_zh_base_root_offset = 0;
         m.ggpk_zh_base_file_size = 0;
+        m.ggpk_orig_root_hash.clear();
+        m.ggpk_orig_b2_hash.clear();
+        m.ggpk_orig_content_hash.clear();
+        m.ggpk_orig_idx_hash.clear();
         let _ = save_manifest(backup_dir, &m);
     }
 
@@ -3862,9 +4079,10 @@ fn cmd_apply_global_zh(
 
     // Safety invariant: NEVER overwrite orig_index.bin if cur_idx already has any custom bundle;
     // stage orig_index.bin.pending when unpatched and commit atomically right before mutating live files!
-    let (mut orig_idx, orig_sha, used_backup, existing_manifest, has_pending_backup): (
+    let (mut orig_idx, orig_sha, used_backup, should_reset_ggpk, existing_manifest, has_pending_backup): (
         BundleIndex,
         String,
+        bool,
         bool,
         Option<BackupManifest>,
         bool,
@@ -3883,7 +4101,7 @@ fn cmd_apply_global_zh(
             // Compatible update: build on current index preserving non-conflicting third-party entries, without overwriting orig_index.bin!
             let cur_parsed = BundleIndex::parse(&cur_idx_bytes)?;
             drop(cur_idx_bytes);
-            (cur_parsed, existing_m.orig_index_sha256.clone(), true, Some(existing_m), false)
+            (cur_parsed, existing_m.orig_index_sha256.clone(), true, false, Some(existing_m), false)
         } else {
             drop(cur_idx_bytes);
             let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
@@ -3896,13 +4114,13 @@ fn cmd_apply_global_zh(
             if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
                 return Err("orig_index.bin 备份本身含自定义补丁包，请验证游戏文件完整性。".into());
             }
-            (orig_parsed, orig_h, true, Some(existing_m), false)
+            (orig_parsed, orig_h, true, true, Some(existing_m), false)
         }
     } else {
         atomic_write_file(&pending_bak_path, &cur_idx_bytes)?;
         let orig_parsed = BundleIndex::parse(&cur_idx_bytes)?;
         drop(cur_idx_bytes);
-        (orig_parsed, cur_idx_sha.clone(), false, existing_manifest_opt, true)
+        (orig_parsed, cur_idx_sha.clone(), false, false, existing_manifest_opt, true)
     };
     let (tp_bundles_found, _) = detect_third_party_artifacts(game_dir, &orig_idx.bundles);
 
@@ -4207,7 +4425,8 @@ fn cmd_apply_global_zh(
     drop(raw_bundle_payload);
 
     // Add or reuse zh_bundle entry in orig_idx & redirect FileRecs
-    let zh_bidx = if let Some(pos) = orig_idx.bundles.iter().position(|b| b.name == zh_bundle_name) {
+    let zh_bidx = if let Some(pos) = orig_idx.bundles.iter().position(|b| is_zh_bundle(&b.name)) {
+        orig_idx.bundles[pos].name = zh_bundle_name.to_string();
         orig_idx.bundles[pos].uncompressed_size = zh_uncomp_len;
         pos as u32
     } else {
@@ -4292,45 +4511,36 @@ fn cmd_apply_global_zh(
         ClientKind::Ggpk(ggpk_path) => {
             manifest.client_kind = "ggpk".into();
             // Reset & truncate Content.ggpk to pristine size BEFORE appending fresh ZH bundle so GGPK never bloats!
-            if used_backup && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
+            if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
                 reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
             }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
-            if !used_backup || manifest.ggpk_orig_root_offset == 0 {
+            let preserve_hashes = if !used_backup || manifest.ggpk_orig_root_offset == 0 {
                 manifest.ggpk_orig_root_offset = g.root_dir_offset;
                 manifest.ggpk_orig_file_size = fs::metadata(ggpk_path).map_err(|e| e.to_string())?.len();
-            }
-            let root_dir = g.read_dir(g.root_dir_offset)?;
-            let Some((b2_entry_idx, b2_tag, b2_off)) = g.find_child_in_dir(&root_dir, "Bundles2")? else {
-                return Err("Bundles2 directory not found in Content.ggpk".into());
+                let h = g.read_tree_hashes_at(g.root_dir_offset)?;
+                h.save_to_manifest(&mut manifest);
+                h
+            } else if let Some(h) = GgpkOrigHashes::from_manifest(&manifest) {
+                h
+            } else {
+                let anchor_off = if manifest.ggpk_orig_root_offset > 0 {
+                    manifest.ggpk_orig_root_offset
+                } else {
+                    g.root_dir_offset
+                };
+                let h = g.read_tree_hashes_at(anchor_off)?;
+                h.save_to_manifest(&mut manifest);
+                h
             };
-            if &b2_tag != b"PDIR" {
-                return Err("Bundles2 is not a PDIR in Content.ggpk".into());
-            }
-            let mut b2_dir = g.read_dir(b2_off)?;
-
-            let zh_fname = format!("{}.bundle.bin", zh_bundle_name);
-            let (zb_off, _) = g.append_file_record(&zh_fname, &encoded_zh_bundle)?;
-            let (idx_off, _) = g.append_file_record("_.index.bin", &new_idx_bytes)?;
-
-            if let Some((zi, _, _)) = g.find_child_in_dir(&b2_dir, &zh_fname)? {
-                b2_dir.entries[zi].offset = zb_off;
-            } else {
-                b2_dir.entries.push(GgpkDirEntry {
-                    name_hash: murmur2_ggpk_name(&zh_fname, g.version),
-                    offset: zb_off,
-                });
-            }
-            if let Some((ii, _, _)) = g.find_child_in_dir(&b2_dir, "_.index.bin")? {
-                b2_dir.entries[ii].offset = idx_off;
-            } else {
-                return Err("_.index.bin entry missing in Content.ggpk/Bundles2".into());
-            }
-            let (new_b2_off, _) = g.append_dir_record(&b2_dir.name, &b2_dir.entries)?;
-            let mut new_root_entries = root_dir.entries.clone();
-            new_root_entries[b2_entry_idx].offset = new_b2_off;
-            let (new_root_off, _) = g.append_dir_record(&root_dir.name, &new_root_entries)?;
-            g.update_root_pointer(new_root_off)?;
+            let legacy_fname = format!("{}.bundle.bin", LEGACY_ZH_BUNDLE_REL_GGPK);
+            let new_root_off = g.patch_bundle_and_index(
+                zh_bundle_name,
+                &legacy_fname,
+                &encoded_zh_bundle,
+                &new_idx_bytes,
+                &preserve_hashes,
+            )?;
             drop(g);
             // Save ZH base watermark so subsequent price --preserve-zh / --merge rewinds cleanly without tail bloat!
             manifest.ggpk_zh_base_root_offset = new_root_off;
@@ -6155,5 +6365,187 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_ggpk_v3_preserves_official_hashes_and_hides_bundles_in_content() {
+        let base_tmp = env::temp_dir().join(format!("poe2lab_ggpk_v3_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base_tmp);
+        let game_dir = base_tmp.join("game");
+        let stage1 = base_tmp.join("stage1");
+        let stage2 = base_tmp.join("stage2");
+        let bak_dir = base_tmp.join("bak");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::create_dir_all(stage1.join("data/balance")).unwrap();
+        fs::create_dir_all(stage2.join("data/balance")).unwrap();
+        fs::create_dir_all(&bak_dir).unwrap();
+
+        // Build a valid minimal BundleIndex with 2 virtual files inside official bundle "Content/base"
+        let orig_f1 = b"ORIGINAL_FILE_ONE_DATA".to_vec();
+        let orig_f2 = b"ORIGINAL_FILE_TWO_DATA".to_vec();
+        let mut base_raw = Vec::new();
+        base_raw.extend_from_slice(&orig_f1);
+        base_raw.extend_from_slice(&orig_f2);
+        let encoded_base_bundle = encode_bundle_uncompressed_kraken(&base_raw).unwrap();
+
+        let dir_bundle_raw = encode_bundle_uncompressed_kraken(&[]).unwrap();
+        let p1 = "data/balance/baseitemtypes.datc64";
+        let p2 = "data/balance/words.datc64";
+        let idx = BundleIndex {
+            bundles: vec![BundleRec {
+                name: "Content/base".to_string(),
+                uncompressed_size: base_raw.len() as u32,
+            }],
+            files: vec![
+                FileRec {
+                    path_hash: hash_vpath_with_algo(p1, true),
+                    bundle_index: 0,
+                    offset: 0,
+                    size: orig_f1.len() as u32,
+                },
+                FileRec {
+                    path_hash: hash_vpath_with_algo(p2, true),
+                    bundle_index: 0,
+                    offset: orig_f1.len() as u32,
+                    size: orig_f2.len() as u32,
+                },
+            ],
+            dirs: vec![],
+            dir_bundle_raw,
+            use_murmur: true,
+        };
+        let orig_idx_bytes = idx.serialize().unwrap();
+
+        // Build a synthetic GGPK v3 matching PoE2 1.0 layout:
+        // ROOT -> Bundles2 -> { Content -> { base.bundle.bin, ggdh }, _.index.bin, ggdh }
+        let ggpk_path = game_dir.join("Content.ggpk");
+        {
+            let mut f = File::create(&ggpk_path).unwrap();
+            // 28-byte GGPK header (rec_len=28, "GGPK", version=3, root_ptr=0, free_ptr=0)
+            f.write_all(&28u32.to_le_bytes()).unwrap();
+            f.write_all(b"GGPK").unwrap();
+            f.write_all(&3u32.to_le_bytes()).unwrap();
+            f.write_all(&0u64.to_le_bytes()).unwrap();
+            f.write_all(&0u64.to_le_bytes()).unwrap();
+            f.sync_all().unwrap();
+        }
+        // Populate records using GgpkArchive helpers
+        let orig_hashes = {
+            let f = OpenOptions::new().read(true).write(true).open(&ggpk_path).unwrap();
+            // Write dummy empty root first at offset 28 so GgpkArchive::open works cleanly, then replace
+            let mut g = GgpkArchive {
+                file: f,
+                version: 3,
+                root_dir_offset: 0,
+                root_entry_ptr_offset: 12,
+            };
+            let (base_off, _) = g.append_file_record("base.bundle.bin", &encoded_base_bundle).unwrap();
+            let (c_ggdh_off, _) = g.append_file_record("ggdh", b"444912475748c0604ed4a45d58710511").unwrap();
+            let content_entries = vec![
+                GgpkDirEntry {
+                    name_hash: murmur2_ggpk_name("base.bundle.bin", 3),
+                    offset: base_off,
+                },
+                GgpkDirEntry {
+                    name_hash: murmur2_ggpk_name("ggdh", 3),
+                    offset: c_ggdh_off,
+                },
+            ];
+            let (content_off, content_hash) = g.append_dir_record("Content", &content_entries).unwrap();
+            let (idx_off, idx_hash) = g.append_file_record("_.index.bin", &orig_idx_bytes).unwrap();
+            let (b2_ggdh_off, _) = g.append_file_record("ggdh", b"2b45b3a17bd0df0f2fd7fc8ae94ee70b").unwrap();
+            let b2_entries = vec![
+                GgpkDirEntry {
+                    name_hash: murmur2_ggpk_name("Content", 3),
+                    offset: content_off,
+                },
+                GgpkDirEntry {
+                    name_hash: murmur2_ggpk_name("_.index.bin", 3),
+                    offset: idx_off,
+                },
+                GgpkDirEntry {
+                    name_hash: murmur2_ggpk_name("ggdh", 3),
+                    offset: b2_ggdh_off,
+                },
+            ];
+            let (b2_off, b2_hash) = g.append_dir_record("Bundles2", &b2_entries).unwrap();
+            let root_entries = vec![GgpkDirEntry {
+                name_hash: murmur2_ggpk_name("Bundles2", 3),
+                offset: b2_off,
+            }];
+            let (root_off, root_hash) = g.append_dir_record("", &root_entries).unwrap();
+            g.update_root_pointer(root_off).unwrap();
+            GgpkOrigHashes {
+                root_hash,
+                b2_hash,
+                content_hash: Some(content_hash),
+                idx_hash,
+            }
+        };
+        let orig_ggpk_bytes = fs::read(&ggpk_path).unwrap();
+        let orig_ggpk_sha = sha256_hex(&orig_ggpk_bytes);
+
+        // 1) Apply initial functional patch
+        fs::write(stage1.join(p1), b"PATCHED_FILE_ONE_V1").unwrap();
+        let meta = PatchMetaArgs {
+            conflict_mode: String::new(),
+            patch_engine_version: "2.7.7".into(),
+            app_version: "2.7.7".into(),
+            glossary_sha256: String::new(),
+        };
+        let res1 = cmd_apply(&game_dir, &stage1, &bak_dir, false, false, &meta).unwrap();
+        assert_eq!(res1["ok"], true);
+
+        // Verify ALL 4 official GGPK header hashes are 100% preserved AND Bundles2 still has EXACTLY 3 entries!
+        {
+            let mut g = GgpkArchive::open(&ggpk_path, false).unwrap();
+            let cur_hashes = g.read_tree_hashes_at(g.root_dir_offset).unwrap();
+            assert_eq!(cur_hashes.root_hash, orig_hashes.root_hash, "ROOT PDIR hash must stay official!");
+            assert_eq!(cur_hashes.b2_hash, orig_hashes.b2_hash, "Bundles2 PDIR hash must stay official!");
+            assert_eq!(cur_hashes.content_hash, orig_hashes.content_hash, "Bundles2/Content PDIR hash must stay official!");
+            assert_eq!(cur_hashes.idx_hash, orig_hashes.idx_hash, "Bundles2/_.index.bin FILE hash must stay official!");
+
+            let root_d = g.read_dir(g.root_dir_offset).unwrap();
+            let (_, _, b2_off) = g.find_child_in_dir(&root_d, "Bundles2").unwrap().unwrap();
+            let b2_d = g.read_dir(b2_off).unwrap();
+            assert_eq!(b2_d.entries.len(), 3, "Bundles2 must have ZERO extra direct children!");
+            assert!(g.find_child_in_dir(&b2_d, "poe2lab_price.bundle.bin").unwrap().is_none());
+
+            // Custom bundle lives cleanly inside Bundles2/Content/poe2lab_price.bundle.bin
+            let pf = g.find_file_path("Bundles2/Content/poe2lab_price.bundle.bin").unwrap();
+            assert!(pf.is_some(), "Custom bundle must exist inside Bundles2/Content/");
+            // And actual _.index.bin bytes are patched (different real SHA-256 from original)
+            let idx_f = g.find_file_path("Bundles2/_.index.bin").unwrap().unwrap();
+            let live_idx = g.read_file_bytes(&idx_f).unwrap();
+            assert_ne!(sha256_bytes(&live_idx), orig_hashes.idx_hash);
+        }
+
+        // 2) Apply incremental --merge patch (simulates 2-second price refresh)
+        fs::write(stage2.join(p2), b"PATCHED_FILE_TWO_V2").unwrap();
+        let res2 = cmd_apply(&game_dir, &stage2, &bak_dir, true, false, &meta).unwrap();
+        assert_eq!(res2["ok"], true);
+        assert_eq!(res2["patched_count"], 2);
+        {
+            let mut g = GgpkArchive::open(&ggpk_path, false).unwrap();
+            let cur_hashes = g.read_tree_hashes_at(g.root_dir_offset).unwrap();
+            assert_eq!(cur_hashes.root_hash, orig_hashes.root_hash);
+            assert_eq!(cur_hashes.b2_hash, orig_hashes.b2_hash);
+            assert_eq!(cur_hashes.content_hash, orig_hashes.content_hash);
+            assert_eq!(cur_hashes.idx_hash, orig_hashes.idx_hash);
+            let root_d = g.read_dir(g.root_dir_offset).unwrap();
+            let (_, _, b2_off) = g.find_child_in_dir(&root_d, "Bundles2").unwrap().unwrap();
+            assert_eq!(g.read_dir(b2_off).unwrap().entries.len(), 3);
+        }
+
+        // 3) Restore must return Content.ggpk 100% bit-for-bit identical!
+        let res3 = cmd_restore(&game_dir, &bak_dir, false).unwrap();
+        assert_eq!(res3["ok"], true);
+        let restored_bytes = fs::read(&ggpk_path).unwrap();
+        assert_eq!(restored_bytes.len(), orig_ggpk_bytes.len());
+        assert_eq!(sha256_hex(&restored_bytes), orig_ggpk_sha);
+        let m_after = load_manifest(&bak_dir).unwrap();
+        assert!(m_after.ggpk_orig_idx_hash.is_empty());
+
+        let _ = fs::remove_dir_all(&base_tmp);
     }
 }

@@ -11,10 +11,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.7.6"
-HOTFIX_VERSION = "2.7.6.0"
-PATCH_ENGINE_VERSION = "2.7.5"
-PATCH_ENGINE_SUMMARY = "紧急修复国际服 Steam 切换简体中文报 Failed to set language to zh-CN 崩溃，并自动自愈 poe2_production_Config.ini 残留语言配置"
+APP_VERSION = "2.7.7"
+HOTFIX_VERSION = "2.7.7.0"
+PATCH_ENGINE_VERSION = "2.7.7"
+PATCH_ENGINE_SUMMARY = "彻底修复国际服官服独立端（Content.ggpk）打汉化/功能补丁后启动游戏被 PathOfExile.exe 自动重新下载 142MB _.index.bin 还原的根因：完整保留 ROOT / Bundles2 / Bundles2/Content / _.index.bin 四重官方 SHA-256 头哈希，并将补丁包隔离写入 Bundles2/Content/ 避免被启动器清理"
 APP_NAME = "PoE2LabOverlay"
 
 

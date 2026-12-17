@@ -68,9 +68,9 @@ HOTFIX_UI_FILES = [
 ]
 
 RELEASE_CHANGELOG = [
+    "v2.7.7 彻底修复国际服官服独立端（Content.ggpk）打完汉化/功能补丁后启动游戏即触发 142MB 更新把补丁还原的底层难题：完整保留四重官方 GGPK 头哈希并将补丁分包隔离至 Bundles2/Content/，当前版本免还原秒进，官方发新补丁时仍可正常自动更新。",
     "v2.7.6 彻底根治 Edge WebView2 跨版本永久缓存旧版前端界面的底层顽疾（修复更新后仍卡死/不弹「兼容更新/彻底覆盖」弹窗与内联按钮缺失问题）：内置无缓存版版本隔离前端服务 + 启动自动清理旧版缓存 + 防死锁弹窗保护。",
     "v2.7.5 紧急修复国际服（Steam/Epic/独立端）简体汉化 languages.dat 重名导致的 Failed to set language to \"zh-CN\" 闪退，并自动自愈 poe2_production_Config.ini 残留异常语言项。",
-    "v2.7.4 国服 WeGame 官方目录（Bundles2/HighQ 等）零误报放行；第三方补丁检测双通道弹窗 + 进度条直达按钮；更新弹窗限高滚动固定底部按钮。",
 ]
 
 
