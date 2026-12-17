@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.7.3"
-HOTFIX_VERSION = "2.7.3.1"
+HOTFIX_VERSION = "2.7.3.2"
 PATCH_ENGINE_VERSION = "2.7.3"
 PATCH_ENGINE_SUMMARY = "补丁引擎升级：第三方补丁检测与更新/覆盖选择、GGPK 零膨胀、游戏更新后缓存防中毒与独立图标/宝石开关"
 APP_NAME = "PoE2LabOverlay"

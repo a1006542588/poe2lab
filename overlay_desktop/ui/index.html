@@ -1778,7 +1778,7 @@
 
         <div id="upd-changelog-wrap">
           <div class="field-label">本次更新内容</div>
-          <ul id="upd-changelog" class="muted" style="margin:4px 0 0;padding-left:18px;font-size:12px;line-height:1.7"></ul>
+          <ul id="upd-changelog" class="muted upd-changelog-list"></ul>
         </div>
 
         <div id="upd-progress-wrap" hidden>
@@ -1793,10 +1793,11 @@
 
         <div id="upd-err" class="ov-err-box" hidden></div>
 
-        <div class="dim" style="font-size:12px;line-height:1.55">
-          日常功能与界面升级仅拉取 ~400 KB 轻量热更新包（省 98% 流量）；大版本引擎升级将自动下载官方安装包并在后台静默覆盖升级后自动重启。
+        <div class="dim" style="font-size:11.5px;line-height:1.55">
+          日常功能与界面升级仅拉取轻量热更新包（省 98% 流量）；大版本引擎升级将自动静默覆盖安装包并重启。
         </div>
-
+      </div>
+      <div class="ov-modal-ftr stack" style="gap:8px">
         <div class="row-between">
           <button type="button" class="btn btn-sm" id="btn-upd-check" onclick="PoE2OverlayUI.checkUpdateNow()">检查更新</button>
           <div class="row" style="gap:6px">
@@ -1804,8 +1805,7 @@
             <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.closeModals()">关闭</button>
           </div>
         </div>
-
-        <div class="wish-modal-foot-hook">
+        <div class="wish-modal-foot-hook" style="margin-top:0;padding-top:6px">
           <button type="button" class="wish-text-link" onclick="PoE2OverlayUI.openWebWishlist()">对下个版本有想法？去许愿池投票/许愿 ↗</button>
         </div>
       </div>
