@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.7.1"
-HOTFIX_VERSION = "2.7.1.0"
+APP_VERSION = "2.7.2"
+HOTFIX_VERSION = "2.7.2.0"
 APP_NAME = "PoE2LabOverlay"
 
 

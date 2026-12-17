@@ -335,7 +335,7 @@ def is_poe2_running() -> tuple[bool, list[str]]:
             low = name.lower()
             if "poe2lab" in low or "patcher" in low:
                 continue
-            if any(k in low for k in ("pathofexile", "poe2")):
+            if "pathofexile" in low or low.startswith(("poe2client", "poe2_", "poe2.exe", "poe2-")):
                 hits.append(name)
         return (len(hits) > 0, sorted(set(hits)))
     except Exception:

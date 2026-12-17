@@ -751,7 +751,7 @@ class OverlayBridgeAPI:
                 "include_item_purposes": False,
                 "include_craft_bases": False,
             })
-            return self.apply_price_patch(opts=pure_opts, game_dir=game_dir)
+            return self.apply_price_patch(opts=pure_opts, game_dir=game_dir, persist_options=False)
         return self._app.patches.run_client_zh_patch(action=act, game_dir=game_dir)
 
     # ---------- v2.2.0~v2.7.0 游戏内客户端全功能补丁与国际服完整汉化融合套件 ----------
@@ -897,7 +897,12 @@ class OverlayBridgeAPI:
         finally:
             self._app._patch_op_lock.release()
 
-    def apply_price_patch(self, opts: dict[str, Any] | None = None, game_dir: str = "") -> dict[str, Any]:
+    def apply_price_patch(
+        self,
+        opts: dict[str, Any] | None = None,
+        game_dir: str = "",
+        persist_options: bool = True,
+    ) -> dict[str, Any]:
         def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
             self._app._push_js("onPricePatchProgress", {
                 "action": "apply",
@@ -915,13 +920,16 @@ class OverlayBridgeAPI:
             }
         try:
             running, procs = is_poe2_running()
+            saved_opts = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
             if isinstance(opts, dict):
-                merged = dict(self._app.cfg.get("price_patch_options") or {})
+                merged = dict(saved_opts)
                 merged.update(opts)
                 _apply_price_patch_option_defaults(merged)
-                self._app.cfg.update({"price_patch_options": merged})
+                if persist_options:
+                    self._app.cfg.update({"price_patch_options": merged})
+                    saved_opts = dict(merged)
             else:
-                merged = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
+                merged = dict(saved_opts)
             # 确保有最新行情再写入
             if not (self._app.trade.market_snap or {}).get("items"):
                 _push_progress(3, "步骤 0/6 · 同步最新 1.0 实时行情", "正在拉取最新通货/暗金/碑牌实时市价…")
@@ -943,11 +951,19 @@ class OverlayBridgeAPI:
                 self._app._last_auto_sync_at = time.strftime("%H:%M")
                 self._app._last_auto_sync_msg = f"已于 {self._app._last_auto_sync_at} 完整写入补丁"
                 self._app._stamp_last_price_sync_ts()
-                self._app.cfg.update({
-                    "price_patch_applied_options": dict(merged),
-                    "price_patch_options_updated_at": time.time(),
-                })
-                self._app.schedule_cloud_vault_auto_push("apply_patch", delay=0.6)
+                if persist_options:
+                    self._app.cfg.update({
+                        "price_patch_applied_options": dict(merged),
+                        "price_patch_options_updated_at": time.time(),
+                    })
+                    self._app.schedule_cloud_vault_auto_push("apply_patch", delay=0.6)
+                else:
+                    # 纯净汉化不覆盖用户保存的 13 项功能开关，仅记录当前已应用状态并保留 include_global_zh=True
+                    saved_opts["include_global_zh"] = True
+                    self._app.cfg.update({
+                        "price_patch_options": saved_opts,
+                        "price_patch_applied_options": dict(merged),
+                    })
                 if "is_zh_patched" not in res or "is_price_patched" not in res:
                     try:
                         st = self._app.price_patch.get_status(game_dir=game_dir, poe2_running=running)
@@ -962,7 +978,7 @@ class OverlayBridgeAPI:
                                 res[sk] = st[sk]
                     except Exception:
                         pass
-            res["options"] = merged
+            res["options"] = saved_opts if not persist_options else merged
             res["applied_options"] = dict(self._app.cfg.get("price_patch_applied_options") or {})
             res["auto_sync"] = self._app.get_auto_sync_state()
             self._app._push_js("onPricePatchAutoSyncState", res["auto_sync"])

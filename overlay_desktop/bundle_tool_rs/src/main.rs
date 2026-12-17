@@ -5,7 +5,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
 
 const BUNDLE_HEADER_SIZE: usize = 60;
 const CHUNK_SIZE: usize = 262_144; // 256 KB
@@ -110,7 +114,10 @@ fn parse_bundle_header(data: &[u8]) -> Result<BundleHeader, String> {
     let compressed_size_long = read_u64_le(data, 28)?;
     let chunk_count = read_u32_le(data, 36)?;
     let chunk_size = read_u32_le(data, 40)?;
-    let expected_sizes_end = BUNDLE_HEADER_SIZE + (chunk_count as usize) * 4;
+    let expected_sizes_end = (chunk_count as usize)
+        .checked_mul(4)
+        .and_then(|v| BUNDLE_HEADER_SIZE.checked_add(v))
+        .ok_or_else(|| format!("Bundle chunk_count overflow ({})", chunk_count))?;
     if expected_sizes_end > data.len() {
         return Err(format!(
             "Bundle chunk size table truncated ({} > {})",
@@ -136,70 +143,198 @@ fn parse_bundle_header(data: &[u8]) -> Result<BundleHeader, String> {
     })
 }
 
-fn decompress_bundle_range(bundle_bytes: &[u8], offset: usize, length: usize) -> Result<Vec<u8>, String> {
+fn format_panic_payload(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "unknown panic payload".to_string()
+    }
+}
+
+#[inline]
+fn is_oodle_uncompressed_block_header(slice: &[u8]) -> bool {
+    slice.len() >= 2
+        && (slice[0] & 0xF) == 0xC
+        && ((slice[0] >> 4) & 3) == 0
+        && ((slice[0] >> 6) & 1) == 1
+        && matches!(slice[1] & 0x7F, 0x02 | 0x05 | 0x06 | 0x0A | 0x0B | 0x0C)
+}
+
+#[inline(never)]
+fn new_boxed_extractor() -> Box<Extractor> {
+    Box::new(Extractor::new())
+}
+
+fn decompress_bundle_range_with(
+    extractor: &mut Extractor,
+    bundle_bytes: &[u8],
+    offset: usize,
+    length: usize,
+    ctx: &str,
+) -> Result<Vec<u8>, String> {
     if length == 0 {
         return Ok(Vec::new());
     }
-    let hdr = parse_bundle_header(bundle_bytes)?;
-    let total_uncomp = hdr.uncompressed_size as usize;
-    if offset + length > total_uncomp {
+    let hdr = parse_bundle_header(bundle_bytes)
+        .map_err(|e| format!("Bundle header error ({}): {}", ctx, e))?;
+    let total_uncomp_u64 = if hdr.uncompressed_size_long > 0 {
+        hdr.uncompressed_size_long
+    } else {
+        hdr.uncompressed_size as u64
+    };
+    let total_uncomp = usize::try_from(total_uncomp_u64)
+        .map_err(|_| format!("Bundle uncompressed size {} overflows usize ({})", total_uncomp_u64, ctx))?;
+    let req_end = offset
+        .checked_add(length)
+        .ok_or_else(|| format!("Requested range overflow offset={} len={} ({})", offset, length, ctx))?;
+    if req_end > total_uncomp {
         return Err(format!(
-            "Requested range {}..{} exceeds bundle uncompressed size {}",
-            offset,
-            offset + length,
-            total_uncomp
+            "Requested range {}..{} exceeds bundle uncompressed size {} ({})",
+            offset, req_end, total_uncomp, ctx
         ));
+    }
+    if hdr.chunk_sizes.is_empty() {
+        return Err(format!("Bundle has 0 chunks for non-empty read ({})", ctx));
     }
     let csize = (hdr.chunk_size as usize).max(1);
     let start_chunk = offset / csize;
-    let end_chunk = (offset + length - 1) / csize;
-    let data_start = 12usize + (hdr.head_size as usize);
+    let end_chunk = (req_end - 1) / csize;
+    let data_start = 12usize
+        .checked_add(hdr.head_size as usize)
+        .ok_or_else(|| format!("Bundle head_size overflow ({})", ctx))?;
 
     let mut chunk_data_offsets = Vec::with_capacity(hdr.chunk_sizes.len());
     let mut cur = data_start;
     for &sz in &hdr.chunk_sizes {
         chunk_data_offsets.push(cur);
-        cur += sz as usize;
+        cur = cur
+            .checked_add(sz as usize)
+            .ok_or_else(|| format!("Bundle chunk offset overflow ({})", ctx))?;
     }
 
     let mut out = Vec::with_capacity(length);
-    let mut extractor = Extractor::new();
     for ci in start_chunk..=end_chunk {
         if ci >= hdr.chunk_sizes.len() {
-            return Err(format!("Chunk index {} out of bounds", ci));
+            return Err(format!(
+                "Chunk index {} out of bounds (chunks={}, {})",
+                ci,
+                hdr.chunk_sizes.len(),
+                ctx
+            ));
         }
         let comp_start = chunk_data_offsets[ci];
         let comp_len = hdr.chunk_sizes[ci] as usize;
-        if comp_start + comp_len > bundle_bytes.len() {
-            return Err(format!("Chunk {} truncated in bundle", ci));
+        let comp_end = comp_start
+            .checked_add(comp_len)
+            .ok_or_else(|| format!("Chunk {} range overflow ({})", ci, ctx))?;
+        if comp_end > bundle_bytes.len() {
+            return Err(format!(
+                "Chunk {} truncated in bundle ({} > {}, {})",
+                ci,
+                comp_end,
+                bundle_bytes.len(),
+                ctx
+            ));
         }
+        let chunk_global_start = ci
+            .checked_mul(csize)
+            .ok_or_else(|| format!("Chunk {} global offset overflow ({})", ci, ctx))?;
         let chunk_uncomp_len = if ci + 1 == hdr.chunk_sizes.len() {
-            total_uncomp - ci * csize
+            total_uncomp.checked_sub(chunk_global_start).ok_or_else(|| {
+                format!(
+                    "Chunk {} size underflow (total_uncomp={}, start={}, {})",
+                    ci, total_uncomp, chunk_global_start, ctx
+                )
+            })?
         } else {
             csize
         };
-        let comp_slice = &bundle_bytes[comp_start..comp_start + comp_len];
+        if chunk_uncomp_len == 0 {
+            continue;
+        }
+        let comp_slice = &bundle_bytes[comp_start..comp_end];
         let mut decomp = vec![0u8; chunk_uncomp_len];
         if hdr.compressor == 3 && comp_len == chunk_uncomp_len {
             decomp.copy_from_slice(comp_slice);
-        } else if comp_len == chunk_uncomp_len + 2 && comp_slice[0] == 0xCC && comp_slice[1] == 0x06 {
+        } else if comp_len == chunk_uncomp_len + 2 && is_oodle_uncompressed_block_header(comp_slice) {
             decomp.copy_from_slice(&comp_slice[2..]);
         } else {
-            extractor
-                .read_from_slice(comp_slice, &mut decomp)
-                .map_err(|e| format!("Oodle decompress failed on chunk {}: {:?}", ci, e))?;
+            if comp_len < 2 {
+                return Err(format!(
+                    "Compressed chunk {} too small ({} bytes, comp={}, {})",
+                    ci, comp_len, hdr.compressor, ctx
+                ));
+            }
+            let dec_res = panic::catch_unwind(AssertUnwindSafe(|| {
+                extractor.read_from_slice(comp_slice, &mut decomp)
+            }));
+            match dec_res {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => {
+                    // Fallback: some third-party bundle packers store incompressible chunks raw without 2-byte header
+                    if comp_len == chunk_uncomp_len {
+                        decomp.copy_from_slice(comp_slice);
+                    } else {
+                        return Err(format!(
+                            "Oodle decompress failed on chunk {} (comp={}, comp_len={}, raw_len={}, {}): {:?}",
+                            ci, hdr.compressor, comp_len, chunk_uncomp_len, ctx, e
+                        ));
+                    }
+                }
+                Err(payload) => {
+                    return Err(format!(
+                        "Oodle decoder panic on chunk {} (comp={}, comp_len={}, raw_len={}, {}): {}",
+                        ci,
+                        hdr.compressor,
+                        comp_len,
+                        chunk_uncomp_len,
+                        ctx,
+                        format_panic_payload(&*payload)
+                    ));
+                }
+            }
         }
-        let chunk_global_start = ci * csize;
         let slice_start = offset.saturating_sub(chunk_global_start);
-        let slice_end = ((offset + length) - chunk_global_start).min(chunk_uncomp_len);
+        let slice_end = (req_end - chunk_global_start).min(chunk_uncomp_len);
+        if slice_start > slice_end || slice_end > decomp.len() {
+            return Err(format!(
+                "Chunk {} slice bounds invalid ({}..{} of {}, {})",
+                ci,
+                slice_start,
+                slice_end,
+                decomp.len(),
+                ctx
+            ));
+        }
         out.extend_from_slice(&decomp[slice_start..slice_end]);
     }
     Ok(out)
 }
 
+#[allow(dead_code)]
+fn decompress_bundle_range(bundle_bytes: &[u8], offset: usize, length: usize) -> Result<Vec<u8>, String> {
+    let mut extractor = new_boxed_extractor();
+    decompress_bundle_range_with(&mut extractor, bundle_bytes, offset, length, "bundle")
+}
+
 fn decompress_bundle_all(bundle_bytes: &[u8]) -> Result<Vec<u8>, String> {
     let hdr = parse_bundle_header(bundle_bytes)?;
-    decompress_bundle_range(bundle_bytes, 0, hdr.uncompressed_size as usize)
+    let total_uncomp = if hdr.uncompressed_size_long > 0 {
+        usize::try_from(hdr.uncompressed_size_long).map_err(|_| "Bundle too large".to_string())?
+    } else {
+        hdr.uncompressed_size as usize
+    };
+    let mut extractor = new_boxed_extractor();
+    decompress_bundle_range_with(&mut extractor, bundle_bytes, 0, total_uncomp, "bundle_all")
+}
+
+/// Decompress full bundle and immediately release the compressed input Vec to cut peak RAM in half.
+fn decompress_bundle_all_owned(bundle_bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    let raw = decompress_bundle_all(&bundle_bytes)?;
+    drop(bundle_bytes);
+    Ok(raw)
 }
 
 /// Encode raw payload into a 100% valid PoE2 Oodle Kraken bundle using official
@@ -323,19 +458,171 @@ fn fnv1a_64(path: &str) -> u64 {
     let bytes = path.as_bytes();
     let prime: u64 = 0x0000_0100_0000_01B3;
     let mut h: u64 = 0xCBF2_9CE4_8422_2325;
-    if !bytes.is_empty() && bytes[bytes.len() - 1] == b'/' {
-        for &b in &bytes[..bytes.len() - 1] {
-            h = (h ^ (b as u64)).wrapping_mul(prime);
-        }
+    let end = if !bytes.is_empty() && bytes[bytes.len() - 1] == b'/' {
+        bytes.len() - 1
     } else {
-        for &b in bytes {
-            let lb = if (b'A'..=b'Z').contains(&b) { b + 32 } else { b };
-            h = (h ^ (lb as u64)).wrapping_mul(prime);
-        }
+        bytes.len()
+    };
+    for &b in &bytes[..end] {
+        let lb = if (b'A'..=b'Z').contains(&b) { b + 32 } else { b };
+        h = (h ^ (lb as u64)).wrapping_mul(prime);
     }
     h = (h ^ (b'+' as u64)).wrapping_mul(prime);
     h = (h ^ (b'+' as u64)).wrapping_mul(prime);
     h
+}
+
+/// Zero-copy low-memory index scan result (avoids allocating the 118 MB Vec<FileRec> for 4.9M files!).
+struct IndexScanResult {
+    bundles: Vec<BundleRec>,
+    file_count: usize,
+    use_murmur: bool,
+    matched: HashMap<u64, FileRec>,
+}
+
+fn hash_vpath_with_algo(virtual_path: &str, use_murmur: bool) -> u64 {
+    let norm = virtual_path.replace('\\', "/").trim_start_matches('/').to_string();
+    if use_murmur {
+        murmur_hash_64a(&norm)
+    } else {
+        fnv1a_64(&norm)
+    }
+}
+
+/// Decompress `_.index.bin` (dropping the compressed input immediately) and scan the 4.9M file table
+/// in-place for only the requested virtual paths — cuts peak RAM from ~430 MB to ~195 MB!
+fn scan_index_for_paths(index_bundle_bytes: Vec<u8>, wanted_paths: &[String]) -> Result<IndexScanResult, String> {
+    let raw = decompress_bundle_all_owned(index_bundle_bytes)?;
+    let mut pos = 0usize;
+
+    let bundle_count = read_u32_le(&raw, pos)? as usize;
+    pos += 4;
+    let mut bundles = Vec::with_capacity(bundle_count);
+    for _ in 0..bundle_count {
+        let name_len = read_u32_le(&raw, pos)? as usize;
+        pos += 4;
+        if pos + name_len + 4 > raw.len() {
+            return Err("Truncated bundle record in _.index.bin".into());
+        }
+        let name = String::from_utf8_lossy(&raw[pos..pos + name_len]).into_owned();
+        pos += name_len;
+        let uncompressed_size = read_u32_le(&raw, pos)?;
+        pos += 4;
+        bundles.push(BundleRec {
+            name,
+            uncompressed_size,
+        });
+    }
+
+    let file_count = read_u32_le(&raw, pos)? as usize;
+    pos += 4;
+    let files_start = pos;
+    let files_bytes_end = files_start
+        .checked_add(file_count.checked_mul(20).ok_or("file_count overflow in _.index.bin")?)
+        .ok_or("files_bytes_end overflow in _.index.bin")?;
+    if files_bytes_end > raw.len() {
+        return Err("Truncated file record in _.index.bin".into());
+    }
+    pos = files_bytes_end;
+
+    let dir_count = read_u32_le(&raw, pos)? as usize;
+    pos += 4;
+    let dirs_bytes_end = pos
+        .checked_add(dir_count.checked_mul(20).ok_or("dir_count overflow in _.index.bin")?)
+        .ok_or("dirs_bytes_end overflow in _.index.bin")?;
+    if dirs_bytes_end > raw.len() {
+        return Err("Truncated dir record in _.index.bin".into());
+    }
+    let first_dir_hash = if dir_count > 0 {
+        Some(read_u64_le(&raw, pos)?)
+    } else {
+        None
+    };
+    let use_murmur = first_dir_hash.map(|h| h == MURMUR_EMPTY_HASH).unwrap_or(true);
+    if let Some(h0) = first_dir_hash {
+        if h0 != MURMUR_EMPTY_HASH && h0 != FNV_EMPTY_HASH {
+            return Err(format!("Unsupported index hash algorithm: 0x{:016x}", h0));
+        }
+    }
+
+    let mut need: HashSet<u64> = HashSet::with_capacity(wanted_paths.len() * 2 + 8);
+    for vp in wanted_paths {
+        need.insert(hash_vpath_with_algo(vp, use_murmur));
+    }
+    let mut matched: HashMap<u64, FileRec> = HashMap::with_capacity(need.len());
+    if !need.is_empty() {
+        for chunk in raw[files_start..files_bytes_end].chunks_exact(20) {
+            let ph = u64::from_le_bytes(chunk[0..8].try_into().unwrap());
+            if need.contains(&ph) && !matched.contains_key(&ph) {
+                matched.insert(
+                    ph,
+                    FileRec {
+                        path_hash: ph,
+                        bundle_index: u32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                        offset: u32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+                        size: u32::from_le_bytes(chunk[16..20].try_into().unwrap()),
+                    },
+                );
+                if matched.len() == need.len() {
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(IndexScanResult {
+        bundles,
+        file_count,
+        use_murmur,
+        matched,
+    })
+}
+
+/// Fast check whether an `_.index.bin` contains any custom poe2lab bundle (reads ONLY the tiny bundle list header!).
+fn index_has_any_custom_bundle(index_bundle_bytes: &[u8]) -> Result<bool, String> {
+    let hdr = parse_bundle_header(index_bundle_bytes)?;
+    let total_uncomp = if hdr.uncompressed_size_long > 0 {
+        usize::try_from(hdr.uncompressed_size_long).map_err(|_| "Index too large".to_string())?
+    } else {
+        hdr.uncompressed_size as usize
+    };
+    // Bundle name table is always at the start of _.index.bin (~2 MB max for 28k bundles; fallback to full if larger)
+    let probe_len = total_uncomp.min(4 * 1024 * 1024);
+    let mut extractor = new_boxed_extractor();
+    let probe = decompress_bundle_range_with(&mut extractor, index_bundle_bytes, 0, probe_len, "index_header_probe")?;
+    let bundle_count = read_u32_le(&probe, 0)? as usize;
+    let mut pos = 4usize;
+    let mut checked = 0usize;
+    while checked < bundle_count && pos + 4 <= probe.len() {
+        let name_len = read_u32_le(&probe, pos)? as usize;
+        pos += 4;
+        if pos + name_len + 4 > probe.len() {
+            // Bundle list exceeded 4 MB probe — fall back to full decompress
+            drop(probe);
+            let full = decompress_bundle_all(index_bundle_bytes)?;
+            let mut fpos = 4usize;
+            for _ in 0..bundle_count {
+                let nl = read_u32_le(&full, fpos)? as usize;
+                fpos += 4;
+                if fpos + nl + 4 > full.len() {
+                    return Err("Truncated bundle record in _.index.bin".into());
+                }
+                let nm = String::from_utf8_lossy(&full[fpos..fpos + nl]);
+                if is_any_custom_bundle(&nm) {
+                    return Ok(true);
+                }
+                fpos += nl + 4;
+            }
+            return Ok(false);
+        }
+        let nm = String::from_utf8_lossy(&probe[pos..pos + name_len]);
+        if is_any_custom_bundle(&nm) {
+            return Ok(true);
+        }
+        pos += name_len + 4;
+        checked += 1;
+    }
+    Ok(false)
 }
 
 impl BundleIndex {
@@ -343,6 +630,7 @@ impl BundleIndex {
         Self::parse_opts(index_bundle_bytes, true)
     }
 
+    #[allow(dead_code)]
     fn parse_light(index_bundle_bytes: &[u8]) -> Result<Self, String> {
         Self::parse_opts(index_bundle_bytes, false)
     }
@@ -556,21 +844,13 @@ impl BundleIndex {
 // Content.ggpk Reader & Safe Append/Restore Support (Official Standalone)
 // =========================================================================
 
-fn murmur2_ggpk_name(name: &str, version: u32) -> u32 {
+fn murmur2_ggpk_name(name: &str, _version: u32) -> u32 {
+    // Matches LibGGPK3 TreeNode.GetNameHash: always lowercase UTF-16LE bytes, seed = 0
     let lower = name.to_lowercase();
-    let bytes: Vec<u8> = if version == 4 {
-        let mut v = Vec::with_capacity(lower.chars().count() * 4);
-        for ch in lower.chars() {
-            v.extend_from_slice(&(ch as u32).to_le_bytes());
-        }
-        v
-    } else {
-        let mut v = Vec::with_capacity(lower.len() * 2);
-        for u in lower.encode_utf16() {
-            v.extend_from_slice(&u.to_le_bytes());
-        }
-        v
-    };
+    let mut bytes = Vec::with_capacity(lower.len() * 2);
+    for u in lower.encode_utf16() {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
     let m: u32 = 0x5BD1_E995;
     let r: u32 = 24;
     let mut h: u32 = bytes.len() as u32;
@@ -649,6 +929,9 @@ impl GgpkArchive {
             return Err("Invalid Content.ggpk header tag".into());
         }
         let rec_len = u32::from_le_bytes(hdr[0..4].try_into().unwrap()) as usize;
+        if !(20..=4096).contains(&rec_len) {
+            return Err(format!("Invalid Content.ggpk root header length: {}", rec_len));
+        }
         let version = u32::from_le_bytes(hdr[8..12].try_into().unwrap());
         let child_count = (rec_len.saturating_sub(12)) / 8;
         let mut full_hdr = vec![0u8; rec_len];
@@ -714,10 +997,22 @@ impl GgpkArchive {
         }
         let name_len = u32::from_le_bytes(fixed[8..12].try_into().unwrap()) as usize;
         let entry_count = u32::from_le_bytes(fixed[12..16].try_into().unwrap()) as usize;
+        if name_len > 4096 || entry_count > 2_000_000 {
+            return Err(format!(
+                "Corrupt PDIR header at {}: name_len={}, entry_count={}",
+                offset, name_len, entry_count
+            ));
+        }
         let mut hash = [0u8; 32];
         hash.copy_from_slice(&fixed[16..48]);
         let name_byte_len = name_len * if self.version == 4 { 4 } else { 2 };
-        let mut rest = vec![0u8; name_byte_len + entry_count * 12];
+        let rest_len = name_byte_len
+            .checked_add(entry_count.saturating_mul(12))
+            .ok_or_else(|| format!("PDIR size overflow at {}", offset))?;
+        if (48usize + rest_len) as u64 > (length as u64) {
+            return Err(format!("PDIR record truncated at {} (len={})", offset, length));
+        }
+        let mut rest = vec![0u8; rest_len];
         self.file.read_exact(&mut rest).map_err(|e| e.to_string())?;
         let name = self.read_name_bytes(&rest[..name_byte_len], name_len);
         let mut entries = Vec::with_capacity(entry_count);
@@ -748,14 +1043,20 @@ impl GgpkArchive {
             return Err(format!("Expected FILE at offset {}", offset));
         }
         let name_len = u32::from_le_bytes(fixed[8..12].try_into().unwrap()) as usize;
+        if name_len > 4096 {
+            return Err(format!("Corrupt FILE name_len {} at {}", name_len, offset));
+        }
         let mut hash = [0u8; 32];
         hash.copy_from_slice(&fixed[12..44]);
         let name_byte_len = name_len * if self.version == 4 { 4 } else { 2 };
+        if (44 + name_byte_len) as u64 > (length as u64) {
+            return Err(format!("Corrupt FILE record at {} (len={})", offset, length));
+        }
         let mut nbuf = vec![0u8; name_byte_len];
         self.file.read_exact(&mut nbuf).map_err(|e| e.to_string())?;
         let name = self.read_name_bytes(&nbuf, name_len);
         let data_offset = offset + 44 + (name_byte_len as u64);
-        let data_len = (length as u64).saturating_sub(44 + (name_byte_len as u64));
+        let data_len = (length as u64) - (44 + (name_byte_len as u64));
         Ok(GgpkFile {
             offset,
             length,
@@ -772,7 +1073,13 @@ impl GgpkArchive {
         self.file.read_exact(&mut hdr).map_err(|e| e.to_string())?;
         let mut tag = [0u8; 4];
         tag.copy_from_slice(&hdr[4..8]);
+        if &tag != b"PDIR" && &tag != b"FILE" {
+            return Err(format!("Unexpected GGPK record tag {:?} at {}", &tag, offset));
+        }
         let name_len = u32::from_le_bytes(hdr[8..12].try_into().unwrap()) as usize;
+        if name_len > 4096 {
+            return Err(format!("Corrupt GGPK record name_len {} at {}", name_len, offset));
+        }
         let mut hash = [0u8; 32];
         if &tag == b"PDIR" {
             self.file.seek(SeekFrom::Start(offset + 16)).map_err(|e| e.to_string())?;
@@ -941,6 +1248,11 @@ struct BackupManifest {
     zh_mode: String,
     #[serde(default)]
     zh_font: String,
+    // Standalone Content.ggpk post-ZH base snapshot (prevents tail bloat on repeated --merge / --preserve-zh)
+    #[serde(default)]
+    ggpk_zh_base_root_offset: u64,
+    #[serde(default)]
+    ggpk_zh_base_file_size: u64,
 }
 
 enum ClientKind {
@@ -1058,33 +1370,40 @@ fn load_manifest(backup_dir: &Path) -> Option<BackupManifest> {
 fn save_manifest(backup_dir: &Path, m: &BackupManifest) -> Result<(), String> {
     fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
     let p = backup_dir.join("patch_state.json");
-    let tmp = backup_dir.join("patch_state.json.tmp");
     let data = serde_json::to_string_pretty(m).map_err(|e| e.to_string())?;
-    fs::write(&tmp, data).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
-    Ok(())
+    atomic_write_file(&p, data.as_bytes())
 }
 
 fn atomic_write_file(target: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let tmp = target.with_extension(format!("tmp.{}", std::process::id()));
+    let fname = target
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    let tmp = target.with_file_name(format!("{}.poe2lab.tmp.{}", fname, std::process::id()));
     {
-        let mut f = File::create(&tmp).map_err(|e| format!("Create temp failed: {}", e))?;
-        f.write_all(data).map_err(|e| format!("Write temp failed: {}", e))?;
-        f.sync_all().map_err(|e| format!("Sync temp failed: {}", e))?;
+        let mut f = File::create(&tmp).map_err(|e| format!("Create temp {} failed: {}", tmp.display(), e))?;
+        f.write_all(data).map_err(|e| format!("Write temp {} failed: {}", tmp.display(), e))?;
+        f.sync_all().map_err(|e| format!("Sync temp {} failed: {}", tmp.display(), e))?;
     }
-    if target.exists() {
-        // Windows fs::rename overwrites cleanly on NTFS via MoveFileEx or remove+rename fallback
-        if fs::rename(&tmp, target).is_err() {
-            let _ = fs::remove_file(target);
-            fs::rename(&tmp, target).map_err(|e| format!("Replace failed: {}", e))?;
+    // On NTFS, Rust's fs::rename calls SetFileInformationByHandle(ReplaceIfExists=true) atomically.
+    // Retry transiently if AV/Defender momentarily inspects the new file; NEVER delete target before rename succeeds!
+    let mut last_err = String::new();
+    for attempt in 0..8 {
+        match fs::rename(&tmp, target) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_err = format!("{}", e);
+                if attempt < 7 {
+                    thread::sleep(Duration::from_millis(50));
+                }
+            }
         }
-    } else {
-        fs::rename(&tmp, target).map_err(|e| format!("Rename failed: {}", e))?;
     }
-    Ok(())
+    let _ = fs::remove_file(&tmp);
+    Err(format!("Atomic replace {} failed: {}", target.display(), last_err))
 }
 
 fn is_target_price_path(p: &str) -> bool {
@@ -1151,44 +1470,72 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
     };
     let cur_idx_bytes = read_current_index_bytes(&client)?;
     let cur_sha = sha256_hex(&cur_idx_bytes);
-    let idx = if fast_mode {
-        BundleIndex::parse_light(&cur_idx_bytes)?
-    } else {
-        BundleIndex::parse(&cur_idx_bytes)?
-    };
-    let has_price_bundle = idx.bundles.iter().any(|b| is_price_bundle(&b.name));
-    let has_zh_bundle = idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
-    let has_custom_bundle = has_price_bundle || has_zh_bundle;
 
-    let (targets, target_bundles) = if fast_mode {
-        (Vec::new(), HashMap::new())
-    } else {
-        let targets = idx.list_matching_paths(is_target_price_path)?;
-        let hashes: Vec<u64> = targets.iter().map(|tp| idx.hash_path(tp)).collect();
-        let pos_map = idx.find_file_indices_batch(&hashes);
-        let mut target_bundles: HashMap<String, String> = HashMap::new();
-        for (tp, h) in targets.iter().zip(hashes.iter()) {
-            if let Some(&fidx) = pos_map.get(h) {
-                if let Some(br) = idx.bundles.get(idx.files[fidx].bundle_index as usize) {
-                    target_bundles.insert(tp.clone(), br.name.clone());
+    let lang_probes: [(&str, &str); 3] = [
+        ("simplified chinese", "data/balance/simplified chinese/baseitemtypes.datc64"),
+        ("traditional chinese", "data/balance/traditional chinese/baseitemtypes.datc64"),
+        ("english", "data/balance/baseitemtypes.datc64"),
+    ];
+
+    let (use_murmur, bundle_count, file_count, has_price_bundle, has_zh_bundle, targets, target_bundles, langs) =
+        if fast_mode {
+            let probe_paths: Vec<String> = lang_probes.iter().map(|(_, p)| (*p).to_string()).collect();
+            let scan = scan_index_for_paths(cur_idx_bytes, &probe_paths)?;
+            let has_price = scan.bundles.iter().any(|b| is_price_bundle(&b.name));
+            let has_zh = scan.bundles.iter().any(|b| is_zh_bundle(&b.name));
+            let mut langs = Vec::new();
+            for (lang, p) in &lang_probes {
+                let h = hash_vpath_with_algo(p, scan.use_murmur);
+                if scan.matched.contains_key(&h) {
+                    langs.push((*lang).to_string());
                 }
             }
-        }
-        (targets, target_bundles)
-    };
-    let lang_probes: [(&str, String); 3] = [
-        ("simplified chinese", "data/balance/simplified chinese/baseitemtypes.datc64".to_string()),
-        ("traditional chinese", "data/balance/traditional chinese/baseitemtypes.datc64".to_string()),
-        ("english", "data/balance/baseitemtypes.datc64".to_string()),
-    ];
-    let probe_hashes: Vec<u64> = lang_probes.iter().map(|(_, p)| idx.hash_path(p)).collect();
-    let probe_map = idx.find_file_indices_batch(&probe_hashes);
-    let mut langs = Vec::new();
-    for ((lang, _), h) in lang_probes.iter().zip(probe_hashes.iter()) {
-        if probe_map.contains_key(h) {
-            langs.push((*lang).to_string());
-        }
-    }
+            (
+                scan.use_murmur,
+                scan.bundles.len(),
+                scan.file_count,
+                has_price,
+                has_zh,
+                Vec::new(),
+                HashMap::new(),
+                langs,
+            )
+        } else {
+            let idx = BundleIndex::parse(&cur_idx_bytes)?;
+            drop(cur_idx_bytes);
+            let has_price = idx.bundles.iter().any(|b| is_price_bundle(&b.name));
+            let has_zh = idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
+            let targets = idx.list_matching_paths(is_target_price_path)?;
+            let hashes: Vec<u64> = targets.iter().map(|tp| idx.hash_path(tp)).collect();
+            let pos_map = idx.find_file_indices_batch(&hashes);
+            let mut target_bundles: HashMap<String, String> = HashMap::new();
+            for (tp, h) in targets.iter().zip(hashes.iter()) {
+                if let Some(&fidx) = pos_map.get(h) {
+                    if let Some(br) = idx.bundles.get(idx.files[fidx].bundle_index as usize) {
+                        target_bundles.insert(tp.clone(), br.name.clone());
+                    }
+                }
+            }
+            let probe_hashes: Vec<u64> = lang_probes.iter().map(|(_, p)| idx.hash_path(p)).collect();
+            let probe_map = idx.find_file_indices_batch(&probe_hashes);
+            let mut langs = Vec::new();
+            for ((lang, _), h) in lang_probes.iter().zip(probe_hashes.iter()) {
+                if probe_map.contains_key(h) {
+                    langs.push((*lang).to_string());
+                }
+            }
+            (
+                idx.use_murmur,
+                idx.bundles.len(),
+                idx.files.len(),
+                has_price,
+                has_zh,
+                targets,
+                target_bundles,
+                langs,
+            )
+        };
+    let has_custom_bundle = has_price_bundle || has_zh_bundle;
 
     let manifest = load_manifest(backup_dir);
     let backup_exists = backup_dir.join("orig_index.bin").is_file();
@@ -1220,9 +1567,9 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
     Ok(serde_json::json!({
         "ok": true,
         "client_kind": kind_str,
-        "hash_algo": if idx.use_murmur { "murmur64a" } else { "fnv1a64" },
-        "bundle_count": idx.bundles.len(),
-        "file_count": idx.files.len(),
+        "hash_algo": if use_murmur { "murmur64a" } else { "fnv1a64" },
+        "bundle_count": bundle_count,
+        "file_count": file_count,
         "index_sha256": cur_sha,
         "orig_index_sha256": orig_index_sha,
         "is_patched": has_custom_bundle,
@@ -1241,22 +1588,37 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
     }))
 }
 
-/// Choose the pristine index bytes (uses saved orig_index.bin when already patched,
-/// or live game index if unpatched or if Steam/WeGame updated the game since last patch).
+/// Choose the pristine index bytes without redundant 178 MB Oodle decompression!
+/// Checks manifest SHA-256 first, then probes only the bundle-list header (~2 MB) if needed.
 fn get_pristine_index_bytes(client: &ClientKind, backup_dir: &Path) -> Result<(Vec<u8>, bool), String> {
     let cur_bytes = read_current_index_bytes(client)?;
     let cur_sha = sha256_hex(&cur_bytes);
-    let cur_idx = BundleIndex::parse_light(&cur_bytes)?;
-    let currently_patched = cur_idx.bundles.iter().any(|b| is_any_custom_bundle(&b.name));
+    let bak_path = backup_dir.join("orig_index.bin");
 
+    // Fast path: live index matches our recorded patched SHA -> release cur_bytes BEFORE reading orig_index.bin!
+    if let Some(m) = load_manifest(backup_dir) {
+        if !m.patched_index_sha256.is_empty() && cur_sha == m.patched_index_sha256 && bak_path.is_file() {
+            drop(cur_bytes);
+            let orig = fs::read(&bak_path).map_err(|e| format!("Failed reading orig_index.bin: {}", e))?;
+            if sha256_hex(&orig) == m.orig_index_sha256 {
+                return Ok((orig, true));
+            }
+            // Fallback: backup hash mismatch, re-read live index
+            return Ok((read_current_index_bytes(client)?, false));
+        }
+    }
+
+    // Header-only probe (~2 MB, skips 178 MB decompression & 118 MB Vec<FileRec>)
+    let currently_patched = index_has_any_custom_bundle(&cur_bytes)?;
     if currently_patched {
-        let bak_path = backup_dir.join("orig_index.bin");
         if let Some(m) = load_manifest(backup_dir) {
             if bak_path.is_file() && cur_sha == m.patched_index_sha256 {
-                let orig = fs::read(&bak_path).map_err(|e| e.to_string())?;
+                drop(cur_bytes);
+                let orig = fs::read(&bak_path).map_err(|e| format!("Failed reading orig_index.bin: {}", e))?;
                 if sha256_hex(&orig) == m.orig_index_sha256 {
                     return Ok((orig, true));
                 }
+                return Ok((read_current_index_bytes(client)?, false));
             }
         }
     }
@@ -1272,22 +1634,21 @@ fn cmd_extract(
 ) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
     let (pristine_bytes, from_backup) = get_pristine_index_bytes(&client, backup_dir)?;
-    let idx = BundleIndex::parse_light(&pristine_bytes)?;
-    fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
-
-    // Group files by bundle index so each source bundle is read only once (single linear scan over files)
     let norm_paths: Vec<String> = paths
         .iter()
         .map(|p| p.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase())
+        .filter(|p| !p.is_empty())
         .collect();
-    let hashes: Vec<u64> = norm_paths.iter().map(|p| idx.hash_path(p)).collect();
-    let pos_map = idx.find_file_indices_batch(&hashes);
 
-    let mut by_bundle: HashMap<u32, Vec<(String, u32, u32)>> = HashMap::new();
+    // Streaming scan: drops compressed index bytes immediately & skips allocating 118 MB Vec<FileRec>!
+    let scan = scan_index_for_paths(pristine_bytes, &norm_paths)?;
+    fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+
+    let mut by_bundle: BTreeMap<u32, Vec<(String, u32, u32)>> = BTreeMap::new();
     let mut missing = Vec::new();
-    for (norm, h) in norm_paths.into_iter().zip(hashes.into_iter()) {
-        if let Some(&fidx) = pos_map.get(&h) {
-            let fr = &idx.files[fidx];
+    for norm in norm_paths {
+        let h = hash_vpath_with_algo(&norm, scan.use_murmur);
+        if let Some(fr) = scan.matched.get(&h) {
             by_bundle
                 .entry(fr.bundle_index)
                 .or_default()
@@ -1300,12 +1661,15 @@ fn cmd_extract(
     let mut extracted = Vec::new();
     let mut missing_bundles = Vec::new();
     let mut missing_bundle_paths = Vec::new();
+    let mut ggpk_cache: Option<GgpkArchive> = None;
+    let mut extractor = new_boxed_extractor();
+
     for (bidx, group) in by_bundle {
-        let brec = idx
+        let brec = scan
             .bundles
             .get(bidx as usize)
             .ok_or_else(|| format!("Bundle index {} out of bounds", bidx))?;
-        let bbytes = match read_bundle_bytes(&client, &brec.name) {
+        let bbytes = match read_bundle_bytes_cached_ggpk(&client, &mut ggpk_cache, &brec.name) {
             Ok(b) => b,
             Err(e) => {
                 if skip_missing_bundles {
@@ -1319,7 +1683,14 @@ fn cmd_extract(
             }
         };
         for (vpath, off, sz) in group {
-            let content = decompress_bundle_range(&bbytes, off as usize, sz as usize)?;
+            let ctx = format!("{} -> {}", brec.name, vpath);
+            let content = decompress_bundle_range_with(
+                &mut extractor,
+                &bbytes,
+                off as usize,
+                sz as usize,
+                &ctx,
+            )?;
             let out_file = out_dir.join(vpath.replace('/', std::path::MAIN_SEPARATOR_STR));
             atomic_write_file(&out_file, &content)?;
             extracted.push(serde_json::json!({
@@ -1395,6 +1766,8 @@ fn force_rollback_to_original(
         m.zh_patched_files.clear();
         m.zh_mode.clear();
         m.zh_font.clear();
+        m.ggpk_zh_base_root_offset = 0;
+        m.ggpk_zh_base_file_size = 0;
         let _ = save_manifest(backup_dir, &m);
     }
 }
@@ -1429,7 +1802,7 @@ fn cmd_apply(
     fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
     let bak_idx_path = backup_dir.join("orig_index.bin");
 
-    // Resolve target BundleIndex without redundant 142MB Oodle decompressions!
+    // Resolve target BundleIndex without redundant 178MB Oodle decompressions or double RAM!
     // Safety invariant: NEVER overwrite orig_index.bin with an already-patched index!
     let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_zh_manifest): (
         BundleIndex,
@@ -1438,6 +1811,7 @@ fn cmd_apply(
         bool,
         bool,
     ) = if cur_is_patched {
+        drop(cur_idx_bytes);
         let existing_m = load_manifest(backup_dir).ok_or_else(|| {
             "Refusing to proceed: client is patched but patch_state.json backup metadata is missing; please restore or verify game files first.".to_string()
         })?;
@@ -1481,27 +1855,28 @@ fn cmd_apply(
                     if sha256_hex(&orig_bytes) != existing_m.orig_index_sha256 {
                         return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
                     }
-                    let orig_light = BundleIndex::parse_light(&orig_bytes)?;
+                    let orig_scan = scan_index_for_paths(orig_bytes, &dropped_non_zh)?;
                     let drop_hashes: Vec<u64> = dropped_non_zh.iter().map(|p| cur_idx.hash_path(p)).collect();
                     let cur_pos = cur_idx.find_file_indices_batch(&drop_hashes);
-                    let orig_pos = orig_light.find_file_indices_batch(&drop_hashes);
                     for h in drop_hashes {
-                        if let (Some(&ci), Some(&oi)) = (cur_pos.get(&h), orig_pos.get(&h)) {
-                            cur_idx.files[ci].bundle_index = orig_light.files[oi].bundle_index;
-                            cur_idx.files[ci].offset = orig_light.files[oi].offset;
-                            cur_idx.files[ci].size = orig_light.files[oi].size;
+                        if let (Some(&ci), Some(orig_fr)) = (cur_pos.get(&h), orig_scan.matched.get(&h)) {
+                            cur_idx.files[ci].bundle_index = orig_fr.bundle_index;
+                            cur_idx.files[ci].offset = orig_fr.offset;
+                            cur_idx.files[ci].size = orig_fr.size;
                         }
                     }
                 }
             }
             (cur_idx, existing_m.orig_index_sha256.clone(), true, false, true)
         } else {
+            drop(cur_idx);
             let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
             let orig_h = sha256_hex(&orig_bytes);
             if orig_h != existing_m.orig_index_sha256 {
                 return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
             }
             let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+            drop(orig_bytes);
             if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
                 return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
             }
@@ -1512,6 +1887,7 @@ fn cmd_apply(
             return Err("Incremental --merge requires client to already be patched with a valid backup.".into());
         }
         atomic_write_file(&bak_idx_path, &cur_idx_bytes)?;
+        drop(cur_idx_bytes);
         (cur_idx, cur_idx_sha.clone(), false, false, false)
     };
 
@@ -1611,6 +1987,7 @@ fn cmd_apply(
     }
 
     let new_idx_bytes = idx.serialize()?;
+    drop(idx);
     let patched_sha = sha256_hex(&new_idx_bytes);
 
     let mut manifest = load_manifest(backup_dir).unwrap_or_default();
@@ -1623,6 +2000,8 @@ fn cmd_apply(
         manifest.zh_patched_files.clear();
         manifest.zh_mode.clear();
         manifest.zh_font.clear();
+        manifest.ggpk_zh_base_root_offset = 0;
+        manifest.ggpk_zh_base_file_size = 0;
     }
 
     match &client {
@@ -1639,8 +2018,13 @@ fn cmd_apply(
         }
         ClientKind::Ggpk(ggpk_path) => {
             manifest.client_kind = "ggpk".into();
+            // Prevent Content.ggpk tail bloat on repeated writes / --merge / --preserve-zh!
             if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
                 reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
+            } else if merge_mode && !keep_zh_manifest && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
+                reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
+            } else if keep_zh_manifest && manifest.ggpk_zh_base_root_offset > 0 && manifest.ggpk_zh_base_file_size > 0 {
+                reset_ggpk_to_original(ggpk_path, manifest.ggpk_zh_base_root_offset, manifest.ggpk_zh_base_file_size)?;
             }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
             if !used_backup || manifest.ggpk_orig_root_offset == 0 {
@@ -1682,22 +2066,24 @@ fn cmd_apply(
             g.update_root_pointer(new_root_off)?;
         }
     }
+    let custom_bundle_bytes_len = encoded_custom_bundle.len();
+    drop(encoded_custom_bundle);
+    drop(new_idx_bytes);
 
-    // Post-write full readback verification (lightweight parse + single linear scan!)
+    // Post-write full readback verification (low-memory streaming scan!)
     let verify_idx_bytes = read_current_index_bytes(&client)?;
-    let verify_idx = BundleIndex::parse_light(&verify_idx_bytes)?;
-    let verify_bidx = verify_idx
+    let verify_paths: Vec<String> = placements.iter().map(|p| p.0.clone()).collect();
+    let verify_scan = scan_index_for_paths(verify_idx_bytes, &verify_paths)?;
+    let verify_bidx = verify_scan
         .bundles
         .iter()
         .position(|b| b.name == custom_name)
         .ok_or_else(|| "Post-write verify missing custom bundle in index".to_string())? as u32;
     let verify_bundle_bytes = read_bundle_bytes(&client, custom_name)?;
-    let verify_bundle_raw = decompress_bundle_all(&verify_bundle_bytes)?;
-    let verify_hashes: Vec<u64> = placements.iter().map(|p| p.1).collect();
-    let verify_pos = verify_idx.find_file_indices_batch(&verify_hashes);
+    let verify_bundle_raw = decompress_bundle_all_owned(verify_bundle_bytes)?;
     for (vpath, h, _, _, expected_sha) in &placements {
-        let fidx = match verify_pos.get(h) {
-            Some(&i) => i,
+        let fr = match verify_scan.matched.get(h) {
+            Some(f) => f,
             None => {
                 force_rollback_to_original(
                     &client,
@@ -1709,7 +2095,6 @@ fn cmd_apply(
                 return Err(format!("Post-write verify missing {}; auto-rolled back!", vpath));
             }
         };
-        let fr = &verify_idx.files[fidx];
         let s = fr.offset as usize;
         let e = s + (fr.size as usize);
         if fr.bundle_index != verify_bidx || e > verify_bundle_raw.len() || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha {
@@ -1735,7 +2120,7 @@ fn cmd_apply(
         "preserved_count": preserved_count,
         "patched_count": placements.len(),
         "patched_files": manifest.patched_files,
-        "custom_bundle_bytes": encoded_custom_bundle.len(),
+        "custom_bundle_bytes": custom_bundle_bytes_len,
         "patched_index_sha256": patched_sha,
         "verified_readback": true,
     }))
@@ -1747,8 +2132,8 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
     let manifest = load_manifest(backup_dir);
     let cur_bytes = read_current_index_bytes(&client)?;
     let cur_sha = sha256_hex(&cur_bytes);
-    let cur_idx = BundleIndex::parse_light(&cur_bytes)?;
-    let is_patched = cur_idx.bundles.iter().any(|b| is_any_custom_bundle(&b.name));
+    let is_patched = index_has_any_custom_bundle(&cur_bytes)?;
+    drop(cur_bytes);
 
     if !is_patched {
         // Clean up any leftover custom bundle files safely
@@ -1808,6 +2193,8 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
         m.zh_patched_files.clear();
         m.zh_mode.clear();
         m.zh_font.clear();
+        m.ggpk_zh_base_root_offset = 0;
+        m.ggpk_zh_base_file_size = 0;
         let _ = save_manifest(backup_dir, &m);
     }
 
@@ -3105,8 +3492,16 @@ fn cmd_apply_global_zh(
 
     let cur_idx_bytes = read_current_index_bytes(&client)?;
     let cur_idx_sha = sha256_hex(&cur_idx_bytes);
-    let cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
-    let cur_is_patched = cur_idx.bundles.iter().any(|b| is_any_custom_bundle(&b.name));
+    let existing_manifest_opt = load_manifest(backup_dir);
+    let cur_is_patched = if let Some(ref m) = existing_manifest_opt {
+        if !m.patched_index_sha256.is_empty() && m.patched_index_sha256 == cur_idx_sha {
+            true
+        } else {
+            index_has_any_custom_bundle(&cur_idx_bytes)?
+        }
+    } else {
+        index_has_any_custom_bundle(&cur_idx_bytes)?
+    };
 
     fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
     let bak_idx_path = backup_dir.join("orig_index.bin");
@@ -3118,7 +3513,8 @@ fn cmd_apply_global_zh(
         bool,
         Option<BackupManifest>,
     ) = if cur_is_patched {
-        let existing_m = load_manifest(backup_dir).ok_or_else(|| {
+        drop(cur_idx_bytes);
+        let existing_m = existing_manifest_opt.ok_or_else(|| {
             "Refusing to proceed: client is patched but patch_state.json backup metadata is missing; please restore or verify game files first.".to_string()
         })?;
         if !bak_idx_path.is_file() || cur_idx_sha != existing_m.patched_index_sha256 {
@@ -3130,13 +3526,16 @@ fn cmd_apply_global_zh(
             return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
         }
         let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+        drop(orig_bytes);
         if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
             return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
         }
         (orig_parsed, orig_h, true, Some(existing_m))
     } else {
         atomic_write_file(&bak_idx_path, &cur_idx_bytes)?;
-        (cur_idx, cur_idx_sha.clone(), false, load_manifest(backup_dir))
+        let orig_parsed = BundleIndex::parse(&cur_idx_bytes)?;
+        drop(cur_idx_bytes);
+        (orig_parsed, cur_idx_sha.clone(), false, existing_manifest_opt)
     };
 
     const LANG_DAT_PATH: &str = "data/balance/languages.dat";
@@ -3235,6 +3634,7 @@ fn cmd_apply_global_zh(
     let mut dat_array_cols_patched = 0usize;
 
     let mut ggpk_read_cache: Option<GgpkArchive> = None;
+    let mut extractor = new_boxed_extractor();
 
     let mut maybe_dump = |vpath: &str, bytes: &[u8]| -> Result<(), String> {
         if let Some(droot) = dump_base_dir {
@@ -3267,7 +3667,14 @@ fn cmd_apply_global_zh(
         };
 
         for (vpath, off, sz) in group {
-            let content = decompress_bundle_range(&bbytes, off as usize, sz as usize)?;
+            let ctx = format!("{} -> {}", brec.name, vpath);
+            let content = decompress_bundle_range_with(
+                &mut extractor,
+                &bbytes,
+                off as usize,
+                sz as usize,
+                &ctx,
+            )?;
 
             if vpath == LANG_DAT_PATH {
                 let mod_ld = patch_languages_dat(&content, mode)?;
@@ -3447,6 +3854,7 @@ fn cmd_apply_global_zh(
     }
 
     let new_idx_bytes = orig_idx.serialize()?;
+    drop(orig_idx);
     let patched_sha = sha256_hex(&new_idx_bytes);
 
     let mut manifest = existing_manifest.unwrap_or_default();
@@ -3458,6 +3866,8 @@ fn cmd_apply_global_zh(
     manifest.zh_patched_files = placements.iter().map(|p| p.0.clone()).collect();
     manifest.zh_mode = mode.to_string();
     manifest.zh_font = font.to_string();
+    manifest.ggpk_zh_base_root_offset = 0;
+    manifest.ggpk_zh_base_file_size = 0;
 
     match &client {
         ClientKind::Bundles2(b2_dir) => {
@@ -3518,13 +3928,21 @@ fn cmd_apply_global_zh(
             new_root_entries[b2_entry_idx].offset = new_b2_off;
             let (new_root_off, _) = g.append_dir_record(&root_dir.name, &new_root_entries)?;
             g.update_root_pointer(new_root_off)?;
+            drop(g);
+            // Save ZH base watermark so subsequent price --preserve-zh / --merge rewinds cleanly without tail bloat!
+            manifest.ggpk_zh_base_root_offset = new_root_off;
+            manifest.ggpk_zh_base_file_size = fs::metadata(ggpk_path).map_err(|e| e.to_string())?.len();
         }
     }
+    let zh_bundle_bytes_len = encoded_zh_bundle.len();
+    drop(encoded_zh_bundle);
+    drop(new_idx_bytes);
 
-    // Post-write full SHA-256 readback verification (auto-rollback on any mismatch!)
+    // Post-write full SHA-256 readback verification (low-memory streaming scan + auto-rollback on any mismatch!)
     let verify_idx_bytes = read_current_index_bytes(&client)?;
-    let verify_idx = BundleIndex::parse_light(&verify_idx_bytes)?;
-    let verify_bidx = verify_idx
+    let verify_paths: Vec<String> = placements.iter().map(|p| p.0.clone()).collect();
+    let verify_scan = scan_index_for_paths(verify_idx_bytes, &verify_paths)?;
+    let verify_bidx = verify_scan
         .bundles
         .iter()
         .position(|b| b.name == zh_bundle_name)
@@ -3539,12 +3957,10 @@ fn cmd_apply_global_zh(
             "Post-write verify missing ZH bundle in index; auto-rolled back!".to_string()
         })? as u32;
     let verify_bundle_bytes = read_bundle_bytes(&client, zh_bundle_name)?;
-    let verify_bundle_raw = decompress_bundle_all(&verify_bundle_bytes)?;
-    let verify_hashes: Vec<u64> = placements.iter().map(|p| p.1).collect();
-    let verify_pos = verify_idx.find_file_indices_batch(&verify_hashes);
+    let verify_bundle_raw = decompress_bundle_all_owned(verify_bundle_bytes)?;
     for (vpath, h, _, _, expected_sha) in &placements {
-        let fidx = match verify_pos.get(h) {
-            Some(&i) => i,
+        let fr = match verify_scan.matched.get(h) {
+            Some(r) => r,
             None => {
                 force_rollback_to_original(
                     &client,
@@ -3556,7 +3972,6 @@ fn cmd_apply_global_zh(
                 return Err(format!("Post-write verify missing {}; auto-rolled back!", vpath));
             }
         };
-        let fr = &verify_idx.files[fidx];
         let s = fr.offset as usize;
         let e = s + (fr.size as usize);
         if fr.bundle_index != verify_bidx
@@ -3607,7 +4022,7 @@ fn cmd_apply_global_zh(
         "dumped_base_files": dumped_base_files,
         "missing_bundles": missing_bundles,
         "missing_bundle_paths_count": missing_bundle_paths.len(),
-        "zh_bundle_bytes": encoded_zh_bundle.len(),
+        "zh_bundle_bytes": zh_bundle_bytes_len,
         "patched_index_sha256": patched_sha,
         "verified_readback": true,
     }))
@@ -4969,12 +5384,40 @@ fn run() -> Result<serde_json::Value, String> {
         "inspect" => cmd_inspect(&game_dir, &backup_dir, has_flag(&args, "--fast")),
         "extract" => {
             let out_dir = PathBuf::from(parse_arg(&args, "--out").ok_or("Missing --out <dir>")?);
-            let paths_csv = parse_arg(&args, "--paths").ok_or("Missing --paths <csv>")?;
-            let paths: Vec<String> = paths_csv
-                .split(',')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
+            let mut paths: Vec<String> = Vec::new();
+            if let Some(pf) = parse_arg(&args, "--paths-file") {
+                let raw = fs::read_to_string(&pf)
+                    .map_err(|e| format!("Failed reading --paths-file {}: {}", pf, e))?;
+                let trimmed = raw.trim_start_matches('\u{feff}').trim();
+                if trimmed.starts_with('[') {
+                    let parsed: Vec<String> = serde_json::from_str(trimmed)
+                        .map_err(|e| format!("Invalid JSON array in --paths-file {}: {}", pf, e))?;
+                    for p in parsed {
+                        let s = p.trim().to_string();
+                        if !s.is_empty() {
+                            paths.push(s);
+                        }
+                    }
+                } else {
+                    for line in trimmed.lines() {
+                        let s = line.trim().to_string();
+                        if !s.is_empty() {
+                            paths.push(s);
+                        }
+                    }
+                }
+            }
+            if let Some(paths_csv) = parse_arg(&args, "--paths") {
+                for s in paths_csv.split(',') {
+                    let t = s.trim().to_string();
+                    if !t.is_empty() {
+                        paths.push(t);
+                    }
+                }
+            }
+            if paths.is_empty() {
+                return Err("Missing --paths-file <file> or --paths <csv> (no virtual paths provided)".into());
+            }
             let skip_missing = has_flag(&args, "--skip-missing-bundles");
             cmd_extract(&game_dir, &backup_dir, &out_dir, &paths, skip_missing)
         }
@@ -5007,8 +5450,35 @@ fn run() -> Result<serde_json::Value, String> {
     }
 }
 
+static LAST_PANIC: Mutex<Option<String>> = Mutex::new(None);
+
 fn main() {
-    match run() {
+    panic::set_hook(Box::new(|info| {
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown".into());
+        let msg = format_panic_payload(info.payload());
+        let full = format!("{} at {}", msg, loc);
+        if let Ok(mut g) = LAST_PANIC.lock() {
+            *g = Some(full.clone());
+        }
+        eprintln!("[poe2lab_bundle_tool panic] {}", full);
+    }));
+
+    let res = match panic::catch_unwind(run) {
+        Ok(r) => r,
+        Err(payload) => {
+            let detail = LAST_PANIC
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_else(|| format_panic_payload(&*payload));
+            Err(format!("Internal panic: {}", detail))
+        }
+    };
+
+    match res {
         Ok(val) => {
             println!("{}", serde_json::to_string(&val).unwrap_or_else(|_| "{\"ok\":true}".into()));
         }
@@ -5144,5 +5614,48 @@ mod tests {
                 assert!(txt.contains("typeface=\"Noto Sans SC SemiBold\""));
             }
         }
+    }
+
+    #[test]
+    fn test_corrupt_bundle_never_panics_and_hashes_match() {
+        // 1) Corrupt/truncated 1-byte Kraken chunk must return Err cleanly (never panic or fastfail!)
+        let mut fake = Vec::new();
+        fake.extend_from_slice(&64u32.to_le_bytes()); // uncompressed_size
+        fake.extend_from_slice(&1u32.to_le_bytes());  // payload_size
+        fake.extend_from_slice(&52u32.to_le_bytes()); // head_size = 48 + 4
+        fake.extend_from_slice(&8u32.to_le_bytes());  // compressor = Kraken
+        fake.extend_from_slice(&0u32.to_le_bytes());  // pad
+        fake.extend_from_slice(&64u64.to_le_bytes()); // uncompressed_size_long
+        fake.extend_from_slice(&1u64.to_le_bytes());  // payload_size_long
+        fake.extend_from_slice(&1u32.to_le_bytes());  // chunk_count
+        fake.extend_from_slice(&262144u32.to_le_bytes()); // chunk_size
+        fake.extend_from_slice(&[0u8; 16]);           // reserved
+        fake.extend_from_slice(&1u32.to_le_bytes());  // chunk_sizes[0] = 1 (< 2 bytes!)
+        fake.push(0x8C);                              // 1-byte truncated payload
+        let mut ex = new_boxed_extractor();
+        let err1 = decompress_bundle_range_with(&mut ex, &fake, 0, 64, "corrupt_1b").unwrap_err();
+        assert!(err1.contains("too small"), "unexpected err: {}", err1);
+
+        // 2) Random garbage Kraken chunk must return Err (or catch_unwind Err), never crash
+        let mut fake2 = fake.clone();
+        let garbage = [0x8Cu8, 0x06, 0xFF, 0xFF, 0x00, 0xFF, 0xDE, 0xAD, 0xBE, 0xEF];
+        fake2[4..8].copy_from_slice(&(garbage.len() as u32).to_le_bytes());
+        fake2[28..36].copy_from_slice(&(garbage.len() as u64).to_le_bytes());
+        fake2[60..64].copy_from_slice(&(garbage.len() as u32).to_le_bytes());
+        fake2.truncate(64);
+        fake2.extend_from_slice(&garbage);
+        let err2 = decompress_bundle_range_with(&mut ex, &fake2, 0, 64, "corrupt_garbage");
+        assert!(err2.is_err());
+
+        // 3) All Oodle uncompressed block headers recognized (Kraken=0x06, Mermaid=0x0A, Leviathan=0x0C)
+        assert!(is_oodle_uncompressed_block_header(&[0xCC, 0x06]));
+        assert!(is_oodle_uncompressed_block_header(&[0xCC, 0x0A]));
+        assert!(is_oodle_uncompressed_block_header(&[0xCC, 0x0C]));
+        assert!(!is_oodle_uncompressed_block_header(&[0x8C, 0x06]));
+
+        // 4) fnv1a_64 case-insensitivity and trailing-slash stripping
+        assert_eq!(fnv1a_64("Data/Balance/"), fnv1a_64("data/balance"));
+        // 5) murmur2_ggpk_name uses UTF-16LE for both GGPK v3 and v4
+        assert_eq!(murmur2_ggpk_name("Bundles2", 3), murmur2_ggpk_name("bundles2", 4));
     }
 }

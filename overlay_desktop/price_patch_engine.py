@@ -1278,6 +1278,14 @@ def _cleanup_legacy_zhtw_patch(gp: Path) -> dict[str, Any]:
         )
         output = "\n".join(x for x in [proc.stdout.strip(), proc.stderr.strip()] if x).strip()
         if proc.returncode == 0:
+            if legacy_dir.exists():
+                try:
+                    if not any(legacy_dir.iterdir()):
+                        legacy_dir.rmdir()
+                    else:
+                        legacy_dir.rename(gp / f".poe2-zhtw-backups.migrated_{int(time.time())}")
+                except Exception:
+                    pass
             return {"ok": True, "migrated": True, "output": output}
         return {
             "ok": False,
@@ -2355,6 +2363,54 @@ class PricePatchEngine:
     def __init__(self, cfg: Any):
         self.cfg = cfg
 
+    def _append_tool_log(self, args: list[str], rc: int, stdout: str, stderr: str, msg: str) -> str:
+        """将补丁底层引擎失败上下文写入本地 logs/patch_tool.log，便于快速定位问题。"""
+        try:
+            log_dir = get_data_dir() / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_dir / "patch_tool.log"
+            # 超过 512 KB 自动截断保留尾部，防止日志膨胀
+            if log_path.is_file() and log_path.stat().st_size > 512 * 1024:
+                tail_bytes = log_path.read_bytes()[-128 * 1024:]
+                log_path.write_bytes(tail_bytes)
+            u32 = rc & 0xFFFFFFFF
+            subcmd = str(args[0]) if args else "?"
+            arg_preview = " ".join(str(a) for a in args[:12])
+            if len(arg_preview) > 400:
+                arg_preview = arg_preview[:400] + "..."
+            entry = (
+                f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] cmd={subcmd} rc={rc} (0x{u32:08X})\n"
+                f"  args: {arg_preview}\n"
+                f"  msg : {msg}\n"
+                f"  stderr: {(stderr or '')[-600:]!r}\n"
+                f"  stdout: {(stdout or '')[-600:]!r}\n\n"
+            )
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(entry)
+            return str(log_path)
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _explain_exit_code(rc: int) -> str:
+        u32 = rc & 0xFFFFFFFF
+        if u32 == 0xC0000409:
+            return (
+                f"底层引擎异常中止 (0xC0000409 / {u32})：可能由内存不足、杀毒软件/游戏助手拦截进程，"
+                "或游戏索引文件损坏导致。建议关闭多余占用程序或安全软件拦截后重试，必要时在 Steam/启动器校验游戏文件完整性。"
+            )
+        if u32 == 0xC00000FD:
+            return f"底层引擎栈溢出 (0xC00000FD / {u32})，请将日志反馈给开发者。"
+        if u32 == 0xC0000005:
+            return f"底层引擎内存访问冲突 (0xC0000005 / {u32})，请检查游戏索引或安全软件拦截。"
+        if u32 == 0xC0000135:
+            return f"缺少系统运行库 DLL (0xC0000135 / {u32})，请安装 Microsoft Visual C++ Redistributable (x64)。"
+        if u32 == 0xC0000142:
+            return f"底层引擎初始化失败 (0xC0000142 / {u32})，可能被安全软件阻止启动。"
+        if rc == 101:
+            return "底层引擎发生内部异常 (Rust panic 101)，详情已写入日志 logs/patch_tool.log。"
+        return f"退出码 {rc} (0x{u32:08X})"
+
     def _run_tool(self, args: list[str], timeout: int = 150) -> dict[str, Any]:
         exe = get_bundle_tool_exe()
         if not exe.is_file():
@@ -2370,18 +2426,32 @@ class PricePatchEngine:
                 timeout=timeout,
             )
             out = (proc.stdout or "").strip()
+            stderr_txt = (proc.stderr or "").strip()
             if out:
                 last_line = out.splitlines()[-1].strip()
                 try:
-                    return json.loads(last_line)
+                    parsed = json.loads(last_line)
+                    if isinstance(parsed, dict) and not parsed.get("ok"):
+                        self._append_tool_log(args, proc.returncode, out, stderr_txt, str(parsed.get("error") or ""))
+                    return parsed
                 except Exception:
                     pass
-            err = (proc.stderr or out or f"退出码 {proc.returncode}").strip()
-            return {"ok": False, "error": err[:240]}
+            if stderr_txt:
+                err_msg = f"{stderr_txt[:220]}（退出码 {proc.returncode}）"
+            elif out:
+                err_msg = f"{out[:220]}（退出码 {proc.returncode}）"
+            else:
+                err_msg = self._explain_exit_code(proc.returncode)
+            self._append_tool_log(args, proc.returncode, out, stderr_txt, err_msg)
+            return {"ok": False, "error": err_msg[:320], "exit_code": proc.returncode}
         except subprocess.TimeoutExpired:
-            return {"ok": False, "error": "处理游戏大索引文件超时，请确保硬盘空闲且游戏已完全退出后重试。"}
+            err_msg = "处理游戏大索引文件超时，请确保硬盘空闲且游戏已完全退出后重试。"
+            self._append_tool_log(args, -1, "", "", err_msg)
+            return {"ok": False, "error": err_msg}
         except Exception as exc:
-            return {"ok": False, "error": f"调用补丁工具异常：{str(exc)[:180]}"}
+            err_msg = f"调用补丁工具异常：{str(exc)[:180]}"
+            self._append_tool_log(args, -2, "", "", err_msg)
+            return {"ok": False, "error": err_msg}
 
     def _validate_game_dir(self, game_dir: str) -> tuple[Path | None, str]:
         p_str = (game_dir or self.cfg.get("poe2_game_dir") or "").strip()
@@ -2523,6 +2593,8 @@ class PricePatchEngine:
         global_zh_mode = "zh_tw_official" if str(opts.get("global_zh_mode") or "zh_cn_full") == "zh_tw_official" else "zh_cn_full"
         _raw_zh_font = str(opts.get("global_zh_font") or "cn_serif").strip().lower()
         global_zh_font = _raw_zh_font if _raw_zh_font in ("cn_serif", "noto_sc", "vanilla_tc") else "cn_serif"
+        # 官方原汁繁中模式强制保留原版繁中字体（100% 防繁体字形缺字），确保传参、展示与元数据一致
+        effective_zh_font = "vanilla_tc" if global_zh_mode == "zh_tw_official" else global_zh_font
         global_zh_subtitles = bool(opts.get("global_zh_subtitles", True))
 
         inc_icons = bool(opts.get("include_icon_overhaul", True))
@@ -2631,36 +2703,39 @@ class PricePatchEngine:
             legacy_migrated = False
 
             # =============================================================
-            # 阶段 A/B：国际服统一完整汉化层（仅全量写入时执行）
+            # 阶段 A/B：旧版独立汉化防污染迁移 + 国际服统一完整汉化层（仅全量写入时执行）
             # =============================================================
             if not price_only:
-                if global_zh_active:
-                    # 1) 旧版 poe2_zh_patcher.exe (.poe2-zhtw-backups) 自动无损迁移保护
-                    if insp.get("has_legacy_zhtw_backup") or (gp / ".poe2-zhtw-backups").exists():
-                        _emit(13, "步骤 2/6 · 自动迁移旧版独立汉化", "检测到旧版 .poe2-zhtw-backups，正在安全无损还原旧版并建立统一原版快照…")
-                        if insp.get("is_patched") or is_zh_installed or is_price_installed:
-                            pre_rest = self._run_tool(["restore", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=60)
-                            if not pre_rest.get("ok"):
-                                err_msg = f"迁移旧版汉化前还原当前补丁失败：{pre_rest.get('error')}"
-                                _emit(100, "迁移失败", err_msg, "error")
-                                return {"ok": False, "error": err_msg}
-                            _clear_sync_meta(bak_dir)
-                            _clear_price_base_cache(bak_dir)
-                        mig_res = _cleanup_legacy_zhtw_patch(gp)
-                        if not mig_res.get("ok"):
-                            err_msg = str(mig_res.get("error") or "旧版汉化迁移失败")
-                            _emit(100, "旧版汉化迁移失败", err_msg, "error")
+                # 0) 无论是否勾选国际服汉化，只要检测到旧版 .poe2-zhtw-backups 存在，
+                #    都必须先无损还原旧版汉化，防止把已改过的 _.index.bin 误备份成 orig_index.bin！
+                if insp.get("has_legacy_zhtw_backup") or (gp / ".poe2-zhtw-backups").exists():
+                    _emit(13, "步骤 2/6 · 自动迁移旧版独立汉化", "检测到旧版 .poe2-zhtw-backups，正在安全无损还原旧版并建立干净原版快照…")
+                    if insp.get("is_patched") or is_zh_installed or is_price_installed:
+                        pre_rest = self._run_tool(["restore", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=60)
+                        if not pre_rest.get("ok"):
+                            err_msg = f"迁移旧版汉化前还原当前补丁失败：{pre_rest.get('error')}"
+                            _emit(100, "迁移失败", err_msg, "error")
                             return {"ok": False, "error": err_msg}
-                        legacy_migrated = bool(mig_res.get("migrated"))
-                        # 迁移后重新体检干净的原版索引
-                        insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
-                        if not insp.get("ok"):
-                            err_msg = f"迁移后重新读取游戏索引失败：{insp.get('error')}"
-                            _emit(100, "索引读取失败", err_msg, "error")
-                            return {"ok": False, "error": err_msg}
-                        langs_found = [str(x).lower() for x in (insp.get("languages_found") or [])]
-                        orig_idx_sha = _read_backup_orig_sha(bak_dir, insp)
+                        _clear_sync_meta(bak_dir)
+                        _clear_price_base_cache(bak_dir)
+                    mig_res = _cleanup_legacy_zhtw_patch(gp)
+                    if not mig_res.get("ok"):
+                        err_msg = str(mig_res.get("error") or "旧版汉化迁移失败")
+                        _emit(100, "旧版汉化迁移失败", err_msg, "error")
+                        return {"ok": False, "error": err_msg}
+                    legacy_migrated = bool(mig_res.get("migrated"))
+                    insp = self._run_tool(["inspect", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=45)
+                    if not insp.get("ok"):
+                        err_msg = f"迁移后重新读取游戏索引失败：{insp.get('error')}"
+                        _emit(100, "索引读取失败", err_msg, "error")
+                        return {"ok": False, "error": err_msg}
+                    langs_found = [str(x).lower() for x in (insp.get("languages_found") or [])]
+                    is_cn_native_client = "simplified chinese" in langs_found
+                    is_zh_installed = bool(insp.get("is_zh_patched", False))
+                    is_price_installed = bool(insp.get("is_price_patched", bool(insp.get("is_patched")) and not is_zh_installed))
+                    orig_idx_sha = _read_backup_orig_sha(bak_dir, insp)
 
+                if global_zh_active:
                     glossary_path = _locate_asset("assets/poe2_t2s_glossary.json")
                     if not glossary_path:
                         err_msg = "未找到内置国际服词库 assets/poe2_t2s_glossary.json，请重新下载完整桌面版！"
@@ -2677,7 +2752,7 @@ class PricePatchEngine:
                         "--game", str(gp),
                         "--backup-dir", str(bak_dir),
                         "--mode", global_zh_mode,
-                        "--font", global_zh_font,
+                        "--font", effective_zh_font,
                         "--glossary", str(glossary_path),
                         "--dump-base-dir", str(zh_dump_dir),
                     ]
@@ -2747,7 +2822,7 @@ class PricePatchEngine:
                             "cn_serif": "国服筑紫明朝体",
                             "noto_sc": "思源黑体",
                             "vanilla_tc": "原版繁中字体",
-                        }.get(global_zh_font, global_zh_font)
+                        }.get(effective_zh_font, effective_zh_font)
                         zh_mod_lbl = (
                             f"国际服完整汉化({zh_mode_label}·{zh_font_label})"
                             + (f" + {subtitles_patched}段过场字幕" if subtitles_patched else "")
@@ -2758,7 +2833,7 @@ class PricePatchEngine:
                             "zh_active": True,
                             "zh_only": True,
                             "zh_mode": global_zh_mode,
-                            "zh_font": global_zh_font,
+                            "zh_font": effective_zh_font,
                             "zh_subtitles": global_zh_subtitles,
                             "zh_patched_count": int(zh_res.get("zh_patched_count") or 0),
                             "datc64_converted": zh_dat_files,
@@ -2790,7 +2865,7 @@ class PricePatchEngine:
                             "is_price_patched": False,
                             "is_zh_patched": True,
                             "zh_mode": global_zh_mode,
-                            "zh_font": global_zh_font,
+                            "zh_font": effective_zh_font,
                             "zh_patched_count": meta["zh_patched_count"],
                             "price_only": False,
                             "zh_only": True,
@@ -2816,8 +2891,8 @@ class PricePatchEngine:
             if global_zh_active or (price_only and is_zh_installed):
                 chosen_langs = ["traditional chinese"]
             elif target_lang == "auto":
-                is_cn_client = any(k in str(gp).lower() for k in ("wegame", "rail_apps", "降临")) or realm == "cn"
-                if is_cn_client and "simplified chinese" in langs_found:
+                # 只要客户端索引内存在原生 simplified chinese（只有腾讯国服有，国际服绝不会有），一律只处理简中表，不受安装路径名或顶部服区切换影响
+                if is_cn_native_client:
                     chosen_langs = ["simplified chinese"]
                 else:
                     chosen_langs = [l for l in ("simplified chinese", "traditional chinese", "english") if l in langs_found] or langs_found
@@ -3058,13 +3133,16 @@ class PricePatchEngine:
                         f"正在从原版备份索引提取 {len(need_extract_paths)} 个文件"
                         + (f"（已直接复用 {len(extracted_map)} 份汉化基线表）…" if extracted_map else "…"),
                     )
+                    # 使用 --paths-file 代替超长 --paths 命令行参数（从 10,500+ 字符降至 ~180 字符，彻底杜绝 Windows 命令行截断与 0xC0000409 崩溃！）
+                    paths_file = work_dir / "extract_paths.json"
+                    paths_file.write_text(json.dumps(need_extract_paths, ensure_ascii=False), encoding="utf-8")
                     ext_res = self._run_tool(
                         [
                             "extract",
                             "--game", str(gp),
                             "--backup-dir", str(bak_dir),
                             "--out", str(ext_dir),
-                            "--paths", ",".join(need_extract_paths),
+                            "--paths-file", str(paths_file),
                         ],
                         timeout=150,
                     )
@@ -3079,7 +3157,7 @@ class PricePatchEngine:
                                     "--game", str(gp),
                                     "--backup-dir", str(bak_dir),
                                     "--out", str(ext_dir),
-                                    "--paths", ",".join(need_extract_paths),
+                                    "--paths-file", str(paths_file),
                                     "--skip-missing-bundles",
                                 ],
                                 timeout=150,
@@ -3090,9 +3168,20 @@ class PricePatchEngine:
                                 if not core_missing:
                                     ext_res = fb_res
                     if not ext_res.get("ok"):
-                        err_msg = f"解包游戏原表失败：{ext_res.get('error')}"
+                        zh_note = "（注意：国际服汉化层已安全写入，仅功能补丁阶段未完成，可重新点击写入补丁重试或一键还原）" if global_zh_active else ""
+                        err_msg = f"解包游戏原表失败：{ext_res.get('error')}{zh_note}"
                         _emit(100, "解包失败", err_msg, "error")
-                        return {"ok": False, "error": err_msg}
+                        fail_ret: dict[str, Any] = {"ok": False, "error": err_msg}
+                        if global_zh_active:
+                            fail_ret.update({
+                                "state": "patched",
+                                "is_patched": True,
+                                "is_zh_patched": True,
+                                "is_price_patched": False,
+                                "zh_mode": global_zh_mode,
+                                "zh_font": effective_zh_font,
+                            })
+                        return fail_ret
 
                     for item in (ext_res.get("extracted") or []):
                         vp = str(item.get("virtual_path") or "").lower()
@@ -3202,6 +3291,7 @@ class PricePatchEngine:
                             f"已完成 {ic_idx}/{total_ic} 张（{Path(vp_dds).name}）",
                         )
 
+            bookmark_warning = ""
             # 1b) 宝石雕刻界面羊皮纸罗马书签 → 阿拉伯数字 `1`–`20`（全 40 张 BC7_UNORM `.dds` + `.dds.header`）
             extracted_bm_dds = [vp for vp in bookmark_dds_list if vp in extracted_map]
             if (not price_only) and inc_arabic and extracted_bm_dds:
@@ -3226,6 +3316,8 @@ class PricePatchEngine:
                 dec_mf_path = work_dir / "bm_decode_manifest.json"
                 dec_mf_path.write_text(json.dumps(dec_manifest), encoding="utf-8")
                 dec_res = self._run_tool(["decode-bc7-batch", "--manifest", str(dec_mf_path)], timeout=90)
+                if not dec_res.get("ok"):
+                    bookmark_warning = f"BC7书签解码降级跳过：{str(dec_res.get('error') or '未知错误')[:120]}"
                 if dec_res.get("ok"):
                     bm_renderer = render_gem_bookmark_rgba or _fallback_render_gem_bookmark_rgba
                     enc_manifest: list[dict[str, Any]] = []
@@ -3279,6 +3371,8 @@ class PricePatchEngine:
                                 if vp_hdr and (stg_dir / Path(*vp_hdr.split("/"))).is_file():
                                     staged_count += 1
                                     stats["arabic_bookmark_headers_patched"] += 1
+                        else:
+                            bookmark_warning = f"BC7书签编码降级跳过：{str(enc_res.get('error') or '未知错误')[:120]}"
 
             # 2) 按中文优先顺序处理 `.datc64` 与 `.csd`
             ordered_paths = sorted(
@@ -3397,9 +3491,20 @@ class PricePatchEngine:
                 apply_cmd.append("--preserve-zh")
             app_res = self._run_tool(apply_cmd, timeout=150)
             if not app_res.get("ok"):
-                err_msg = f"写入客户端功能补丁失败：{app_res.get('error')}"
+                zh_note = "（国际服汉化层已保留，仅功能补丁未写入，可重试或一键还原）" if global_zh_active else ""
+                err_msg = f"写入客户端功能补丁失败：{app_res.get('error')}{zh_note}"
                 _emit(100, "写入失败（已自动保护原文件）", err_msg, "error")
-                return {"ok": False, "error": err_msg}
+                fail_ret2: dict[str, Any] = {"ok": False, "error": err_msg}
+                if global_zh_active:
+                    fail_ret2.update({
+                        "state": "patched",
+                        "is_patched": True,
+                        "is_zh_patched": True,
+                        "is_price_patched": False,
+                        "zh_mode": global_zh_mode,
+                        "zh_font": effective_zh_font,
+                    })
+                return fail_ret2
 
             now_ts = time.time()
             now_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now_ts))
@@ -3460,7 +3565,7 @@ class PricePatchEngine:
                     "cn_serif": "国服筑紫明朝体",
                     "noto_sc": "思源黑体",
                     "vanilla_tc": "原版繁中字体",
-                }.get(global_zh_font, global_zh_font)
+                }.get(effective_zh_font, effective_zh_font)
                 zh_mod_lbl = (
                     f"国际服完整汉化({zh_mode_label}·{zh_font_label})"
                     + (f"+{subtitles_patched}段字幕" if subtitles_patched else "")
@@ -3514,8 +3619,9 @@ class PricePatchEngine:
                     "zh_active": global_zh_active,
                     "zh_only": False,
                     "zh_mode": global_zh_mode if global_zh_active else "",
-                    "zh_font": global_zh_font if global_zh_active else "",
+                    "zh_font": effective_zh_font if global_zh_active else "",
                     "zh_subtitles": global_zh_subtitles if global_zh_active else False,
+                    "bookmark_warning": bookmark_warning,
                     "zh_patched_count": int(zh_res.get("zh_patched_count") or 0) if global_zh_active else 0,
                     "datc64_converted": zh_dat_files_final,
                     "datc64_strings_converted": zh_dat_cells_final,
@@ -3572,7 +3678,7 @@ class PricePatchEngine:
                 "is_price_patched": True,
                 "is_zh_patched": final_zh_active,
                 "zh_mode": (global_zh_mode if global_zh_active else "") if not price_only else (active_zh_mode if is_zh_installed else ""),
-                "zh_font": (global_zh_font if global_zh_active else "") if not price_only else str(insp.get("zh_font") or ""),
+                "zh_font": (effective_zh_font if global_zh_active else "") if not price_only else str(insp.get("zh_font") or ""),
                 "zh_patched_count": int(meta.get("zh_patched_count") or insp.get("zh_patched_count") or 0) if final_zh_active else 0,
                 "price_only": price_only,
                 "zh_active": final_zh_active,
