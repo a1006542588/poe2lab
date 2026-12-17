@@ -123,13 +123,16 @@ _SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("coupling", "攻防同源", "因果闭环", "搭配法则", "为什么这么搭", "为什么要这样搭配", "协同机制"),
     ("anti-synergy", "反向红线", "反向搭配", "冲突", "反例", "避坑", "负协同"),
     ("upgrade", "边际收益", "升级顺序", "升级优先级", "换装顺序", "性价比"),
-    ("filter", "loot filter", "过滤器", "掉落过滤", "waystonetier", "invalid basetype", "reloaditemfilter", "光柱"),
+    ("filter", "loot filter", "过滤器", "掉落过滤", "pro filter", "pro编辑器", "waystonetier", "unidentifieditemtier", "customalertsoundoptional", "中文语音包", "掉落沙盒", "invalid basetype", "reloaditemfilter", "光柱"),
     ("regex", "正则", "避坑正则", "250字符", "商人淘金"),
     ("ini", "稳帧", "掉帧", "卡顿", "channel_count", "poe2_production_config.ini", "vulkan", "directx12"),
-    ("cn_server", "腾讯国服", "国服", "降临", "poesessid", "官盘汇率", "poe.game.qq.com"),
-    ("overlay", "桌面悬浮助手", "悬浮查价", "无边框窗口化", "windowed fullscreen", "client.txt", "流放之路(511)"),
+    ("cn_server", "腾讯国服", "国服", "降临", "poesessid", "官盘汇率", "poe.game.qq.com", "wegame", "highq", "官方ai助手"),
+    ("overlay", "桌面悬浮助手", "悬浮查价", "无边框窗口化", "windowed fullscreen", "client.txt", "流放之路(511)", "alt+d", "alt+x", "alt+b", "镂空网格", "反压价", "一键藏身处"),
     ("monte carlo", "蒙特卡洛", "期望成本", "p50", "p90", "非酋保底", "止损线", "换装对比"),
-    ("localization", "汉化", "油猴", "tampermonkey", "oo2core_9_win64.dll", "bundles2", "content.ggpk"),
+    ("localization", "汉化", "国际服汉化", "全简中", "官方繁中", "双包隔离", "zh_patch", "油猴", "tampermonkey", "oo2core_9_win64.dll", "bundles2", "content.ggpk"),
+    ("client_patch", "功能补丁", "补丁工坊", "游戏内显价", "碑牌图标", "未切割宝石", "阿拉伯数字", "仅刷市价", "兼容更新", "彻底覆盖", "第三方补丁", "3221226505", "0xc0000409", "无损还原"),
+    ("ai_vision", "ai识图", "视觉识图", "截图识装", "地面扫价", "仓库估价", "战报图", "鉴宝图", "云端漫游", "自动更新", "热更新"),
+    ("wishlist", "许愿池", "需求反馈", "加油包", "永不过期", "助力", "共创勋章", "免费额度"),
 )
 
 _SYNONYM_MAP: dict[str, set[str]] = {}
@@ -270,7 +273,20 @@ _SLUG_ALIASES: dict[str, str] = {
     "正则": "18_tools_filter_regex_ini_and_troubleshooting",
     "稳帧": "18_tools_filter_regex_ini_and_troubleshooting",
     "排障": "18_tools_filter_regex_ini_and_troubleshooting",
-    "悬浮": "18_tools_filter_regex_ini_and_troubleshooting",
+    "悬浮": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "desktop": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "patch_workshop": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "client_patch": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "global_zh": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "wishlist": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "vision": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "补丁工坊": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "功能补丁": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "国际服汉化": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "许愿池": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "识图": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "桌面助手": "19_desktop_patch_workshop_ai_vision_and_wishlist",
+    "第三方补丁": "19_desktop_patch_workshop_ai_vision_and_wishlist",
     "算法": "13_pob2_calc_engine_and_formulas",
     "计算引擎": "13_pob2_calc_engine_and_formulas",
     "coupling": "14_meta_synergy_archetypes_and_coupling_laws",
@@ -575,14 +591,14 @@ def list_wiki_pages() -> list[dict[str, Any]]:
 
 
 def get_wiki_toc_compact() -> str:
-    """生成紧凑中文知识库目录（动态覆盖全部 18 篇专题页），供直接注入 AI 系统提示词。"""
+    """生成紧凑中文知识库目录（动态覆盖全部专题页），供直接注入 AI 系统提示词。"""
     pages = _ensure_loaded()
     if not pages:
         return "【PoE2 Wiki 知识库】当前无已加载知识页。"
 
     header = f"【PoE2 本地权威 Wiki 共 {len(pages)} 篇（调用 search_wiki / read_wiki_page 查证，严禁凭旧记忆瞎猜）】"
     lines = [header]
-    max_budget = 2150
+    max_budget = 2350
     per_page_budget = max(72, (max_budget - len(header) - len(pages) * 2) // max(1, len(pages)))
 
     for p in pages:
@@ -594,8 +610,8 @@ def get_wiki_toc_compact() -> str:
         lines.append(line)
 
     toc = "\n".join(lines)
-    if len(toc) > 2200:
-        toc = toc[:2199] + "…"
+    if len(toc) > 2400:
+        toc = toc[:2399] + "…"
     return toc
 
 

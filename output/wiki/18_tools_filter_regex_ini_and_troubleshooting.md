@@ -1,9 +1,9 @@
 ---
 title: PoE2 1.0 掉落过滤语法、双语异界正则、稳帧 INI 与工具排障圣经
 slug: 18_tools_filter_regex_ini_and_troubleshooting
-summary: 权威梳理 PoE2 1.0 专属掉落过滤语法（严防混入 PoE1 废语法）、国服/国际服双语异界避坑与商人淘金正则（≤250 字符硬上限）、poe2_production_Config.ini 团战稳帧与黑屏还原、国际服汉化合规方案，以及桌面悬浮查价与 Client.txt 刷图排障全清单。
-tags: [loot-filter, regex, waystone, ini, fps, localization, desktop-overlay, client-txt, troubleshooting, poe2-1.0, cn-server]
-updated: 2026-12-14
+summary: 权威梳理 PoE2 1.0 Pro 掉落过滤专业编辑器与专属语法（含 UnidentifiedItemTier / Continue / 中文语音包，严防 PoE1 废语法）、双语异界避坑与商人淘金正则（≤250 字符）、poe2_production_Config.ini 团战稳帧、国际服自研双包隔离完整汉化方案，以及桌面悬浮助手 v2.7.4、官方 AI 助手冲突、3221226505 排障与 Client.txt 全清单。
+tags: [loot-filter, pro-filter, regex, waystone, ini, fps, localization, global-zh, desktop-overlay, client-txt, troubleshooting, poe2-1.0, cn-server, official-ai-conflict]
+updated: 2026-12-18
 ---
 
 # PoE2 1.0 掉落过滤语法、双语正则、稳帧 INI 与实用工具排障圣经
@@ -33,7 +33,17 @@ updated: 2026-12-14
 | **技能宝石** | `Class "Active Skill Gems"` | **`Class == "Uncut Skill Gems"` / `"Uncut Spirit Gems"` / `"Uncut Support Gems"`** + `ItemLevel >= 18` |
 | **通货分级** | 1 代无高阶/完美分级通货 | PoE2 1.0 需区分 `Greater` / `Perfect` 崇高/混沌/富豪/蜕变/增幅/工匠石，以及 `Omen of ...`（预兆）、`Preserved/Ancient/Altered` 深渊骨头 |
 | **光柱与小地图图标** | 语法相似但颜色名区分大小写 | `PlayEffect Red` / `Yellow` / `Cyan` / `Purple` / `Orange Temp`；`MinimapIcon 0 Red Star` / `1 Yellow Diamond` / `2 Cyan Circle` |
-| **自定义音效** | 路径不可含中文乱码或绝对盘符 | `CustomAlertSound "divine.mp3" 300`（音频文件必须与 `.filter` 放在同一目录） |
+| **未鉴定高阶装备** | PoE1 无未鉴定等阶过滤 | **`UnidentifiedItemTier >= 2`**（PoE2 1.0 专属 `T2–T5` 未鉴定高阶装备快捷保护，绝不错过高阶暗金/黄装胚子） |
+| **样式穿透叠加** | 常写大量重复规则块 | **`Continue`**（允许命中后继续向下匹配并叠加字号 `18–45`、RGBA 透明度、光柱与小地图图标） |
+| **自定义语音/音效** | 缺音频直接导致加载失败 | **`CustomAlertSoundOptional "divine.wav" 300`**（零报错可选语音语法：音频存在则播报中文语音，缺失时自动降级不阻断加载） |
+
+### 1.2.5 流放实验室「PoE2 1.0 Pro 掉落过滤专业编辑器 (`Pro Filter Studio`)」
+在官网「实用工坊 → 掉落过滤工坊」可一键切换 **「⚡ 快速向导」** 与 **「🎛 专业编辑器 Pro Studio」**：
+1. **6 档实时市价可视化看板（`T00 / T0 / T1 / T2 / T3 / Hide`）**：实时接入 530+ 件 1.0 经济物品市价（100% 官服/腾讯国服白名单校验），顶部 5 条动态价值阈值滑块一拉全表重分档，支持鼠标拖拽跨档与单品升/降/隐藏。
+2. **积木式全条件规则引擎 + 一句话 AI 写过滤规则**：直接用大白话提需求（如「82物等以上2孔双弦弓加紫光柱高亮」），AI 自动生成可二次编辑的积木规则并强制过 1.0 白名单校验；内置 `UnidentifiedItemTier (T2–T5)` 开关、48 官方双语类别、1,829 底材联想与规则拖拽排序。
+3. **在线中文语音 & 音效工坊**：8 大核心掉落层级自定义中文播报台词并网页直听，导出「一键安装 ZIP」自动打包并在 Windows 合成 `.wav` 语音包（采用 `CustomAlertSoundOptional` 零报错语法），同时支持上传本地 `.wav/.mp3`（≤2MB）与 16 种官方内置音效试听。
+4. **双向代码编辑器 + 实时 1.0 白名单纠错 + 互动掉落沙盒**：直接手改 `.filter` 源码实时扫出 PoE1 废语法或错译底材并一键自动修复；右侧沙盒可切换 `Act1 (Lv.8) ~ T16+ (Lv.82)`、透视被 `Hide` 物品，甚至把游戏内 `Ctrl+C` 的任意装备直接粘贴扔进沙盒，点击掉落物秒看命中规则、行号与完整 `Continue` 叠加链！
+5. **云端 6 套方案切换 & 分享短链**：免费登录可云端保存 6 套过滤方案（开荒/速刷/打金随时切），桌面悬浮助手一键同步直装进游戏。
 
 ### 1.3 掉落过滤常见报错秒诊速查表
 1. **`Line X: Invalid BaseType "..."`**：
@@ -89,32 +99,38 @@ updated: 2026-12-14
 
 ---
 
-## 四、国际服汉化双轨方案与合规安全边界
+## 四、国际服汉化双轨方案与双包隔离引擎
 
-1. **路线 A（推荐 · 100% 零封号风险）**：
-   - **网页端交易站与行情汉化**：安装 Chrome/Edge 油猴扩展（Tampermonkey，需在 `chrome://extensions/` 打开「开发者模式」并开启「允许用户脚本」），导入本站生成的自定义 `.user.js` 词库脚本，访问 `pathofexile.com/trade2` 时自动双语翻译，随时按 `Alt+T` 一键切回英文原版。
-   - **游戏内免补丁查价汉化**：直接使用本站「流放实验室桌面悬浮助手」，游戏内对英文装备按 `Ctrl+D` 直接浮窗显示中文词缀对照 + 实时市价，**完全不改动游戏客户端文件、大版本更新永不失效**。
-2. **路线 B（客户端本体汉化词库包 · 灰区排障）**：
-   - 修改客户端本体资源属于社区灰区且每次大版本更新后会被官方覆盖，操作前务必备份原文件并彻底关闭游戏。
-   - **Steam / Epic 版找不到 `Content.ggpk`**：Steam 与 Epic 版 PoE2 采用分块包结构，没有 `Content.ggpk`，补丁目标文件为游戏目录下的 `Bundles2\_.index.bin`；仅独立官网客户端使用 `Content.ggpk`。
-   - **提示缺少 `oo2core_9_win64.dll`**：无需上网乱下 DLL，直接从 PoE2 游戏安装根目录复制原版 `oo2core_9_win64.dll` 到补丁工具同级目录即可解决。
+1. **路线 A（100% 零改动客户端方案）**：
+   - **网页端交易站与行情汉化**：安装 Chrome/Edge 油猴扩展（Tampermonkey，需在 `chrome://extensions/` 打开「开发者模式」并开启「允许用户脚本」），导入本站生成的 `.user.js` 词库脚本，访问 `pathofexile.com/trade2` 自动双语翻译，随时按 `Alt+T` 一键切回英文原版。
+   - **游戏内免补丁悬浮查价汉化**：直接使用本站「流放实验室桌面悬浮助手」，游戏内对英文装备按 `Ctrl+D` 直接在鼠标旁浮窗显示中文词缀对照 + 实时市价，完全不改游戏客户端文件。
+2. **路线 B（流放实验室 `v2.7.0+` 自研「双包隔离」国际服完整汉化引擎 · Steam/Epic/独立端通用）**：
+   - 无需手动寻找外部汉化包或 `oo2core_9_win64.dll`，桌面助手内置自研 Rust 引擎直接支持 **Steam / Epic (`Bundles2/_.index.bin`)** 与 **官网独立端 (`Content.ggpk`)**；
+   - **完整汉化覆盖**：全 237 张 `.datc64` 数据表 + 全 849 份 `.csd` 词缀/技能描述 + 零方框中文字体（国服筑紫明朝体 / 思源黑体 / 官繁 Noto CJK TC）+ Act 1–5 与开场 CG 共 7 份过场字幕；提供「**完整简体中文（国服术语对齐）**」与「**官方原版繁体中文（兼容 EE2）**」双模式；
+   - **双包隔离零冲突**：汉化写入独立 `zh_patch`，功能物价写入独立 `price_patch`，**英文根表 100% 保持原版**（英文 `.filter` 过滤器零报错），2 秒极速「仅刷市价」绝不覆盖汉化；写入后进游戏 `Options → UI → Language` 选择对应中文（原日语位置）即可生效；旧版第三方 `.poe2-zhtw-backups` 写入前弹窗供选择兼容迁移或彻底覆盖，并支持一键 100% 逐字节无损还原（详见 `19_desktop_patch_workshop_ai_vision_and_wishlist`）。
+   - **若使用外部第三方工具排障**：Steam/Epic 版目标文件为 `Bundles2\_.index.bin`（无 `Content.ggpk`）；缺 `oo2core_9_win64.dll` 时直接从游戏安装根目录复制即可。
 
 ---
 
-## 五、桌面悬浮查价助手（双服合一）与 `Client.txt` 刷图监听排障清单
+## 五、桌面悬浮查价助手 `v2.7.4`（双服合一）与高频排障全清单
 
-### 5.1 100% 合规底线（绝不踩 GGG / 腾讯封号红线）
-- **零内存读取、零 DLL 注入、零客户端修改**：仅通过系统原生剪贴板（`Ctrl+C`）与只读文本日志 `logs\Client.txt` 运行。
-- **严格单键单动作**：仅允许发送原生官方单条斜杠指令（如 `F5` → `/hideout`、`F6` → `/reloaditemfilter`），绝不提供一键多药、自动技能循环或自动交易脚本。
-- **凭证零上传**：玩家在桌面版填写的腾讯国服 `POESESSID` 仅保存在本机 `%APPDATA%\PoE2LabOverlay\config.json`，直连 `poe.game.qq.com`，绝不上传至任何第三方服务器。
+### 5.1 100% 零内存读取安全底线
+- **零内存读取、零 DLL 注入**：悬浮查价与刷图 HUD 仅通过系统剪贴板（`Ctrl+C`）、多模态视觉截图与只读日志 `logs\Client.txt` 运行；客户端资源补丁仅在游戏完全关闭时离线打包，具备 SHA-256 逐字节原版备份与失败自动回滚。
+- **严格单键单动作**：仅发送原生单条斜杠指令（`F5` → `/hideout`、`F6` → `/reloaditemfilter`），绝不提供一键多药或自动化脚本。
+- **凭证零上传**：腾讯国服 `POESESSID` 仅保存在本机 `%APPDATA%\PoE2LabOverlay\config.json`，绝不上传云端。
 
 ### 5.2 高频排障问答（AI 直接复用回答玩家）
-1. **为什么按 `Ctrl+D` 悬浮窗弹不出来或被游戏挡住？**
-   - **原因 1（占 80%）**：游戏处于「独占全屏」。必须在 PoE2 选项 → 图像 → 将显示模式改为 **无边框窗口化（Windowed Fullscreen）**。
-   - **原因 2（国服 WeGame/加速器高发）**：游戏以管理员权限启动，Windows UAC 会阻止普通权限程序发送 `Ctrl+C` 与捕获热键。解决：右键 `PoE2LabOverlay.exe` → 选择 **「以管理员身份运行」**。
-   - **原因 3**：同时开了多个查价软件抢占了 `Ctrl+D`。
-2. **为什么刷图统计识别成了《流放之路 1》（如 `流放之路(511)`）？**
-   - WeGame 中《流放之路 1》的固定目录 Rail ID 为 `511`（`WeGameApps\rail_apps\流放之路(511)\logs\Client.txt`），而《流放之路 2》国服目录含 `降临` / `流放之路2`、国际服目录为 `Path of Exile 2`。桌面版 `v1.0.2+` 已严格排除 `(511)` 与 1 代目录，也可在「实时刷图」页点击「手动选择 Client.txt」精准指向 2 代日志。
-3. **腾讯国服（`poe.game.qq.com`）如何获取本机 `POESESSID` 实现悬浮直查单件挂单？**
-   - 浏览器打开 `https://poe.game.qq.com/trade2` 并登录 QQ/微信 → 按 `F12` → 顶栏点 `Application（应用）` → 左侧展开 `Cookies` → 点 `https://poe.game.qq.com` → 复制 `POESESSID` 对应的 32 位 Value 粘贴进桌面助手「双服与热键设置」页即可。
-   - 仅查看通货/预兆/核心暗金实时市价时，无需手动配置——本站后端已每 30 分钟自动同步国际服、每 60 分钟自动同步腾讯国服官盘汇率与实盘均价。
+1. **为什么国服按 `Ctrl+D` 查价没反应 / 弹不出来 / 快捷键冲突？**
+   - **国服头号元凶（2026-12 实测确认）**：游戏或 WeGame 自带的 **「官方 AI 助手」** 抢占了 `Ctrl+D` / 剪贴板钩子！**解决**：关闭官方 AI 助手后立即恢复，或在桌面助手「双服与热键」页一键点击 **「避开官方 AI 助手 (Alt+D)」** 共存。
+   - **原因 2**：游戏处于「独占全屏」。必须在 PoE2 选项 → 图像 → 改为 **无边框窗口化（Windowed Fullscreen）**。
+   - **原因 3（UAC 权限隔离）**：若游戏以管理员权限启动，需右键 `PoE2LabOverlay.exe` → **「以管理员身份运行」**（`v1.5.2+` 已独立隔离管理员 WebView2 缓存目录并清理 `_PYI_*` 环境变量，杜绝管理员启动报错）。
+2. **为什么国际服打了汉化后查价自动跳到国服，或碑牌/某些词缀无法勾选？**
+   - 桌面端 `v2.7.3+` 已完整支持国际服全简中汉化词库直连国际服 Trade2（请确认右上角服区切在「国际服 Global」），并彻底修复 `— 数值不可调整`、8 大碑牌双行基底、Local 护甲/武器词缀、负向极性词缀与非穿戴物品误显主手武器问题。
+3. **打补丁时遇到 `退出码 3221226505 (0xC0000409)` 怎么办？**
+   - 该错误源于早期命令行过长及解压栈溢出，已在 **`v2.7.2+` 底层 Rust 引擎重构中彻底根治**（升级桌面助手至 `v2.7.4` 即可解决；如仍有异常可在 `%APPDATA%\PoE2LabOverlay\logs\patch_tool.log` 查看精确原因）。
+4. **打补丁时提示检测到其他第三方补丁，选「兼容更新」还是「彻底覆盖」？**
+   - `v2.7.4` 已将国服 WeGame 官方目录 `Bundles2/HighQ` 等加入白名单（0 误报）。若确实装过其他第三方补丁：想保留不冲突的去特效/音效等补丁选 **「🔄 兼容更新」**；想清掉旧汉化或冲突补丁从干净原版重打选 **「⚡ 彻底覆盖」**（若第三方未留备份，可先在 Steam/启动器校验游戏文件完整性再写入）。
+5. **为什么刷图统计识别成了《流放之路 1》（如 `流放之路(511)`）？**
+   - WeGame 中 1 代固定 Rail ID 为 `511`，而 2 代目录含 `降临` / `流放之路2` / `Path of Exile 2`。桌面版已自动屏蔽 `(511)` 与 1 代路径，也可手动指定 2 代 `logs\Client.txt`（已支持英文刷图日志自动转中文并解析地图词缀与收益）。
+6. **腾讯国服（`poe.game.qq.com`）如何获取本机 `POESESSID` 实现悬浮直查单件挂单？**
+   - 浏览器打开 `https://poe.game.qq.com/trade2` 并登录 QQ/微信 → 按 `F12` → 顶栏点 `Application（应用）` → 左侧展开 `Cookies` → 点 `https://poe.game.qq.com` → 复制 `POESESSID` 对应的 32 位 Value 粘贴进桌面助手「双服与热键设置」页即可。仅查看通货/预兆/暗金实时市价时无需手动配置。
