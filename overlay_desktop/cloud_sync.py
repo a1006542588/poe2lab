@@ -14,7 +14,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from config_store import APP_VERSION, ConfigStore
+from config_store import APP_VERSION, DEFAULT_CONFIG, ConfigStore
+from patch_custom_catalog import sanitize_custom_rules
 
 
 class CloudSyncClient:
@@ -72,8 +73,8 @@ class CloudSyncClient:
             self._vision_quota = data["vision_quota"]
         return dict(self._vision_quota)
 
-    def pull_vault(self) -> dict[str, Any]:
-        """从流放实验室云端拉取并智能合并开荒进度、仓库净值曲线、盯盘规则、PoB2 与过滤预设。"""
+    def pull_vault(self, force_patch_override: bool = False) -> dict[str, Any]:
+        """从流放实验室云端拉取并智能合并开荒进度、仓库净值曲线、盯盘规则、PoB2、过滤预设与完整补丁配置。"""
         if not str(self.cfg.get("auth_token") or "").strip():
             return {"ok": False, "needs_login": True, "error": "免费登录流放实验室账号后即可一键跨设备同步云端资产与配置！"}
         code, data, err = self._request("/api/desktop/vault", method="GET", timeout=15.0)
@@ -120,16 +121,43 @@ class CloudSyncClient:
         if isinstance(fp, dict) and fp:
             cfg_patch["cloud_filter_preset"] = fp
 
-        # 5) 合并 HUD 显示偏好与自定义补丁规则
+        # 5) 合并 HUD 显示偏好与完整客户端补丁配置（含全部模块开关 + 图标/数字/自动刷价 + BD 高危与词缀定制）
         prefs = vault.get("overlay_prefs") or {}
+        patch_options_restored = False
         if isinstance(prefs, dict):
             for k in ("hud_opacity", "hud_layout", "hud_fields", "active_strategy_id"):
                 if k in prefs and prefs[k] is not None:
                     cfg_patch[k] = prefs[k]
-            if isinstance(prefs.get("price_patch_custom"), dict) and prefs["price_patch_custom"]:
-                ppo = dict(self.cfg.get("price_patch_options") or {})
-                ppo["custom_rules"] = prefs["price_patch_custom"]
-                cfg_patch["price_patch_options"] = ppo
+            cloud_ppo = prefs.get("price_patch_options")
+            cloud_custom = prefs.get("price_patch_custom")
+            try:
+                cloud_ts = float(prefs.get("price_patch_options_updated_at") or 0.0)
+            except Exception:
+                cloud_ts = 0.0
+            try:
+                local_ts = float(self.cfg.get("price_patch_options_updated_at") or 0.0)
+            except Exception:
+                local_ts = 0.0
+            should_apply_cloud_patch = bool(
+                force_patch_override or local_ts <= 0.0 or (cloud_ts > 0.0 and cloud_ts > local_ts)
+            )
+            if should_apply_cloud_patch and isinstance(cloud_ppo, dict) and cloud_ppo:
+                merged_ppo = dict(DEFAULT_CONFIG.get("price_patch_options") or {})
+                merged_ppo.update(self.cfg.get("price_patch_options") or {})
+                merged_ppo.update(cloud_ppo)
+                merged_ppo["custom_rules"] = sanitize_custom_rules(
+                    cloud_ppo.get("custom_rules") if isinstance(cloud_ppo.get("custom_rules"), dict) else cloud_custom
+                )
+                cfg_patch["price_patch_options"] = merged_ppo
+                cfg_patch["price_patch_options_updated_at"] = max(local_ts, cloud_ts, time.time() if force_patch_override else 0.0)
+                patch_options_restored = True
+            elif should_apply_cloud_patch and isinstance(cloud_custom, dict) and cloud_custom:
+                merged_ppo = dict(DEFAULT_CONFIG.get("price_patch_options") or {})
+                merged_ppo.update(self.cfg.get("price_patch_options") or {})
+                merged_ppo["custom_rules"] = sanitize_custom_rules(cloud_custom)
+                cfg_patch["price_patch_options"] = merged_ppo
+                cfg_patch["price_patch_options_updated_at"] = max(local_ts, cloud_ts)
+                patch_options_restored = True
 
         self.cfg.update(cfg_patch)
 
@@ -159,6 +187,7 @@ class CloudSyncClient:
             "ok": True,
             "vault": vault,
             "has_cloud_filter": bool(fp),
+            "patch_options_restored": patch_options_restored,
             "synced_at": cfg_patch["cloud_last_sync"],
             "message": f"云端漫游同步完成（{cfg_patch['cloud_last_sync']}）！",
         }
@@ -193,7 +222,13 @@ class CloudSyncClient:
                 "hud_layout": self.cfg.get("hud_layout") or "horizontal",
                 "hud_fields": self.cfg.get("hud_fields") or {},
                 "active_strategy_id": self.cfg.get("active_strategy_id") or "breach_juiced",
-                "price_patch_custom": (self.cfg.get("price_patch_options") or {}).get("custom_rules") or {},
+                "price_patch_options": {
+                    **(DEFAULT_CONFIG.get("price_patch_options") or {}),
+                    **(self.cfg.get("price_patch_options") or {}),
+                    "custom_rules": sanitize_custom_rules((self.cfg.get("price_patch_options") or {}).get("custom_rules")),
+                },
+                "price_patch_options_updated_at": float(self.cfg.get("price_patch_options_updated_at") or time.time()),
+                "price_patch_custom": sanitize_custom_rules((self.cfg.get("price_patch_options") or {}).get("custom_rules")),
             },
         }
         code, data, err = self._request("/api/desktop/vault", method="PUT", body=payload, timeout=15.0)
@@ -203,7 +238,7 @@ class CloudSyncClient:
             return {"ok": False, "error": err or "云端同步保存失败"}
         ts = time.strftime("%m-%d %H:%M")
         self.cfg.update({"cloud_last_sync": ts})
-        return {"ok": True, "synced_at": ts, "message": f"已将开荒进度 / 仓库曲线 / 盯盘规则备份到云端（{ts}）！"}
+        return {"ok": True, "synced_at": ts, "message": f"已将补丁方案与 BD 定制 / 开荒进度 / 仓库曲线 / 盯盘规则备份到云端（{ts}）！"}
 
     def sync_cloud_filter_to_game(self, patch_manager: Any) -> dict[str, Any]:
         """从云端保险库读取你在网页「掉落过滤工坊」保存的过滤预设，一键直装进游戏并提示热重载！"""

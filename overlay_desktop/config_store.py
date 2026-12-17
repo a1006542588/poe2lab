@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.6.0"
-HOTFIX_VERSION = "2.6.0.0"
+APP_VERSION = "2.6.1"
+HOTFIX_VERSION = "2.6.1.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -137,6 +137,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         },
     },
     "price_patch_last_meta": {},
+    "price_patch_options_updated_at": 0.0,
+    "price_patch_applied_options": {},
     "window_width": 0,
     "window_height": 0,
 }

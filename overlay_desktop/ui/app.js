@@ -1448,10 +1448,52 @@
     if (applyBtn) applyBtn.classList.toggle("is-dirty", isDirty);
   }
 
+  let _ppSaveOptsTimer = null;
+
+  function renderPatchSyncMeta(meta) {
+    const el = document.getElementById("pp-cloud-persist-note");
+    if (!el || !meta) return;
+    if (meta.cloud_syncing) {
+      el.style.color = "var(--gold-bright)";
+      el.textContent = "已存本机 · 正在自动同步补丁方案到云端…";
+    } else if (meta.cloud_synced && meta.logged_in) {
+      el.style.color = "var(--emerald)";
+      el.textContent = `已存本机 · 云端已自动备份${meta.cloud_last_sync ? `（${meta.cloud_last_sync}）` : ""}，换电脑登录自动恢复`;
+    } else if (meta.logged_in) {
+      el.style.color = "var(--cyan-bright)";
+      el.textContent = meta.cloud_last_sync
+        ? `已存本机 · 最近云端同步 ${meta.cloud_last_sync}（修改即自动云备份）`
+        : "已存本机 · 修改补丁开关与 BD 定制将自动备份至云端";
+    } else {
+      el.style.color = "var(--text-muted)";
+      el.textContent = "已自动保存到本机 · 登录账号可同步开启云端漫游防丢档";
+    }
+  }
+
+  function _scheduleSavePatchOptions() {
+    const curOpts = _readPricePatchFormOpts();
+    STATE.config.price_patch_options = Object.assign({}, STATE.config.price_patch_options || {}, curOpts);
+    if (_ppSaveOptsTimer) clearTimeout(_ppSaveOptsTimer);
+    _ppSaveOptsTimer = setTimeout(async () => {
+      const res = await apiCall("save_price_patch_options", _readPricePatchFormOpts());
+      if (res?.ok) {
+        if (res.options) STATE.config.price_patch_options = res.options;
+        renderPatchSyncMeta({
+          local_saved: true,
+          cloud_synced: false,
+          cloud_syncing: Boolean(res.logged_in),
+          logged_in: Boolean(res.logged_in),
+          cloud_last_sync: res.cloud_last_sync || STATE.config.cloud_last_sync || "",
+        });
+      }
+    }, 240);
+  }
+
   function onPatchOptionChanged() {
     _syncLegacyAndMirrors();
     renderCustomLivePreview();
     updatePatchDirtyState();
+    _scheduleSavePatchOptions();
   }
 
   function syncVisualMirror(kind, checked) {
@@ -1515,7 +1557,8 @@
     const preset = PRICE_PATCH_PRESETS[presetKey];
     if (!preset) return;
     _applyPricePatchFormOpts(preset, false);
-    toast(`已切换至「${preset.name}」，点击顶栏「写入补丁」即可生效`);
+    _scheduleSavePatchOptions();
+    toast(`已切换至「${preset.name}」并自动保存，点击顶栏「写入补丁」即可生效`);
   }
 
   function setPreviewZoom(level) {
@@ -1643,8 +1686,28 @@
   function renderPricePatchUI(res) {
     if (!res) return;
     if (res.custom_catalog) PP_CUSTOM.catalog = res.custom_catalog;
-    if (res.options) _applyPricePatchFormOpts(res.options, true);
+    if (res.options) {
+      const hasAppliedSnap = Boolean(
+        (res.patched || res.is_patched) &&
+        res.applied_options &&
+        typeof res.applied_options === "object" &&
+        Object.keys(res.applied_options).length > 0
+      );
+      if (hasAppliedSnap) {
+        _applyPricePatchFormOpts(res.applied_options, true);
+        _applyPricePatchFormOpts(res.options, false);
+      } else {
+        _applyPricePatchFormOpts(res.options, true);
+      }
+    }
     if (res.auto_sync) renderAutoSyncState(res.auto_sync);
+    renderPatchSyncMeta({
+      local_saved: true,
+      cloud_synced: Boolean(res.logged_in && res.cloud_last_sync),
+      cloud_syncing: false,
+      logged_in: Boolean(res.logged_in ?? STATE.account?.logged_in),
+      cloud_last_sync: res.cloud_last_sync || STATE.config.cloud_last_sync || "",
+    });
     if (typeof res.poe2_running === "boolean") {
       _updateProcAndWarnBanner(res.poe2_running, res.poe2_procs || []);
     }
@@ -3868,11 +3931,21 @@
     if (!res) return;
     if (res.config) {
       STATE.config = Object.assign(STATE.config, res.config);
-      if (res.config.price_patch_options?.custom_rules) {
+      if (res.config.price_patch_options) {
+        _applyPricePatchFormOpts(res.config.price_patch_options, false);
+      } else if (res.config.price_patch_options?.custom_rules) {
         PP_CUSTOM.rules = _cloneCustomRules(res.config.price_patch_options.custom_rules);
         renderPatchCustomizer();
       }
     }
+    if (res.auto_sync) renderAutoSyncState(res.auto_sync);
+    renderPatchSyncMeta({
+      local_saved: true,
+      cloud_synced: true,
+      cloud_syncing: false,
+      logged_in: true,
+      cloud_last_sync: res.synced_at || STATE.config.cloud_last_sync || "",
+    });
     if (res.stash) renderStash(res.stash);
     if (res.farming) renderFarmingAndHud(res.farming, null);
     if (res.vision_quota) STATE.visionQuota = res.vision_quota;
@@ -4602,6 +4675,7 @@
     applyPricePatchPreset,
     onPricePatchProgress,
     onPricePatchAutoSyncState: (st) => renderAutoSyncState(st),
+    onPatchSyncMeta: (m) => renderPatchSyncMeta(m),
     onPoe2ProcessState,
     togglePatchDirDrawer,
     togglePatchModuleGroup,

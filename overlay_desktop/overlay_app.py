@@ -316,14 +316,19 @@ class OverlayBridgeAPI:
         if res.get("ok"):
             def _post_login_sync():
                 try:
-                    pulled = self._app.cloud.pull_vault()
+                    pulled = self._app.cloud.pull_vault(force_patch_override=False)
                     vq = self._app.cloud.get_vision_quota()
                     if pulled.get("ok"):
+                        # 若云端尚无补丁配置但本机已有用户改动，登录瞬间自动把本机方案上传备份
+                        if not pulled.get("patch_options_restored") and float(self._app.cfg.get("price_patch_options_updated_at") or 0.0) > 0:
+                            self._app.schedule_cloud_vault_auto_push("post_login_seed", delay=0.5)
                         self._app._push_js("onCloudVaultSynced", {
                             "config": self._app.cfg.get_all(),
                             "stash": self._app.stash.get_overview(),
                             "farming": self._app.get_farming_summary(),
+                            "auto_sync": self._app.get_auto_sync_state(),
                             "vision_quota": vq,
+                            "synced_at": pulled.get("synced_at") or "",
                             "message": pulled.get("message") or "云端数据已同步！",
                         })
                 except Exception:
@@ -344,11 +349,12 @@ class OverlayBridgeAPI:
 
     # ---------- v1.5.1 云端同步 / 浮窗 AI 问做装 / 全服搬砖榜 / 盯盘提醒 / 在线战报短链 ----------
     def cloud_sync_pull(self) -> dict[str, Any]:
-        res = self._app.cloud.pull_vault()
+        res = self._app.cloud.pull_vault(force_patch_override=True)
         if res.get("ok"):
             res["config"] = self._app.cfg.get_all()
             res["stash"] = self._app.stash.get_overview()
             res["farming"] = self._app.get_farming_summary()
+            res["auto_sync"] = self._app.get_auto_sync_state()
             self._app._push_js("onCloudVaultSynced", res)
         return res
 
@@ -648,6 +654,9 @@ class OverlayBridgeAPI:
         res["presets"] = PATCH_PRESETS
         res["custom_catalog"] = get_custom_catalog_payload()
         res["auto_sync"] = self._app.get_auto_sync_state()
+        res["applied_options"] = dict(self._app.cfg.get("price_patch_applied_options") or {})
+        res["cloud_last_sync"] = str(self._app.cfg.get("cloud_last_sync") or "")
+        res["logged_in"] = bool(str(self._app.cfg.get("auth_token") or "").strip())
         return res
 
     def get_price_patch_custom_catalog(self) -> dict[str, Any]:
@@ -658,12 +667,44 @@ class OverlayBridgeAPI:
             "custom_rules": sanitize_custom_rules(opts.get("custom_rules")),
         }
 
+    def save_price_patch_options(self, opts: dict[str, Any] | None = None) -> dict[str, Any]:
+        """实时持久化全部补丁开关、图标/数字风格、阈值与自定义规则到本机，并防抖静默备份至云端。"""
+        merged = dict(DEFAULT_CONFIG.get("price_patch_options") or {})
+        merged.update(self._app.cfg.get("price_patch_options") or {})
+        if isinstance(opts, dict):
+            merged.update(opts)
+        merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
+        now_ts = time.time()
+        self._app.cfg.update({
+            "price_patch_options": merged,
+            "price_patch_options_updated_at": now_ts,
+        })
+        self._app.schedule_cloud_vault_auto_push("patch_options")
+        logged_in = bool(str(self._app.cfg.get("auth_token") or "").strip())
+        return {
+            "ok": True,
+            "options": merged,
+            "updated_at": now_ts,
+            "logged_in": logged_in,
+            "cloud_last_sync": str(self._app.cfg.get("cloud_last_sync") or ""),
+        }
+
     def save_price_patch_custom_rules(self, custom_rules: dict[str, Any] | None = None) -> dict[str, Any]:
         clean = sanitize_custom_rules(custom_rules)
         opts = dict(self._app.cfg.get("price_patch_options") or {})
         opts["custom_rules"] = clean
-        self._app.cfg.update({"price_patch_options": opts})
-        return {"ok": True, "custom_rules": clean}
+        now_ts = time.time()
+        self._app.cfg.update({
+            "price_patch_options": opts,
+            "price_patch_options_updated_at": now_ts,
+        })
+        self._app.schedule_cloud_vault_auto_push("custom_rules")
+        return {
+            "ok": True,
+            "custom_rules": clean,
+            "updated_at": now_ts,
+            "logged_in": bool(str(self._app.cfg.get("auth_token") or "").strip()),
+        }
 
     def set_price_patch_auto_sync(self, enabled: bool, interval_hours: int = 6) -> dict[str, Any]:
         try:
@@ -678,7 +719,11 @@ class OverlayBridgeAPI:
         opts = dict(self._app.cfg.get("price_patch_options") or {})
         opts["auto_sync_enabled"] = en
         opts["auto_sync_interval_hours"] = iv
-        self._app.cfg.update({"price_patch_options": opts})
+        self._app.cfg.update({
+            "price_patch_options": opts,
+            "price_patch_options_updated_at": time.time(),
+        })
+        self._app.schedule_cloud_vault_auto_push("auto_sync")
         if not en:
             self._app._auto_sync_pending_after_exit = False
         st = self._app.get_auto_sync_state()
@@ -786,7 +831,13 @@ class OverlayBridgeAPI:
                 self._app._last_auto_sync_at = time.strftime("%H:%M")
                 self._app._last_auto_sync_msg = f"已于 {self._app._last_auto_sync_at} 完整写入补丁"
                 self._app._stamp_last_price_sync_ts()
+                self._app.cfg.update({
+                    "price_patch_applied_options": dict(merged),
+                    "price_patch_options_updated_at": time.time(),
+                })
+                self._app.schedule_cloud_vault_auto_push("apply_patch", delay=0.6)
             res["options"] = merged
+            res["applied_options"] = dict(self._app.cfg.get("price_patch_applied_options") or {})
             res["auto_sync"] = self._app.get_auto_sync_state()
             self._app._push_js("onPricePatchAutoSyncState", res["auto_sync"])
             return res
@@ -1348,6 +1399,59 @@ class PoE2LabOverlayApp:
         self._last_auto_sync_at: str = ""
         self._auto_sync_running: bool = False
         self._was_poe2_running: bool = False
+        self._cloud_push_timer: threading.Timer | None = None
+        self._cloud_push_lock = threading.Lock()
+
+    def schedule_cloud_vault_auto_push(self, reason: str = "patch_options", delay: float = 2.2) -> None:
+        """修改补丁开关/BD 定制后，本地已即时落盘；若用户已登录账号，则防抖静默备份至云端保险库。"""
+        logged_in = bool(str(self.cfg.get("auth_token") or "").strip())
+        if not logged_in:
+            self._push_js("onPatchSyncMeta", {
+                "local_saved": True,
+                "cloud_synced": False,
+                "cloud_syncing": False,
+                "logged_in": False,
+                "cloud_last_sync": "",
+                "reason": reason,
+            })
+            return
+
+        self._push_js("onPatchSyncMeta", {
+            "local_saved": True,
+            "cloud_synced": False,
+            "cloud_syncing": True,
+            "logged_in": True,
+            "cloud_last_sync": str(self.cfg.get("cloud_last_sync") or ""),
+            "reason": reason,
+        })
+
+        def _do_push() -> None:
+            try:
+                if not str(self.cfg.get("auth_token") or "").strip():
+                    return
+                res = self.cloud.push_vault()
+                self._push_js("onPatchSyncMeta", {
+                    "local_saved": True,
+                    "cloud_synced": bool(res.get("ok")),
+                    "cloud_syncing": False,
+                    "logged_in": not bool(res.get("needs_login")),
+                    "cloud_last_sync": str(res.get("synced_at") or self.cfg.get("cloud_last_sync") or ""),
+                    "error": "" if res.get("ok") else str(res.get("error") or ""),
+                    "reason": reason,
+                })
+            except Exception:
+                pass
+
+        with self._cloud_push_lock:
+            if self._cloud_push_timer is not None:
+                try:
+                    self._cloud_push_timer.cancel()
+                except Exception:
+                    pass
+            t = threading.Timer(max(0.2, float(delay)), _do_push)
+            t.daemon = True
+            self._cloud_push_timer = t
+            t.start()
 
     def _get_current_d2e(self) -> float:
         rates = (self.trade.market_snap or {}).get("rates") or {}
@@ -2389,10 +2493,24 @@ class PoE2LabOverlayApp:
         self._bag_ready.set()
 
     def _background_boot_sync(self) -> None:
-        # 1) 静默校验已登录的网页账号与今日 AI 剩余次数
+        # 1) 静默校验已登录的网页账号与今日 AI 剩余次数，并按时间戳智能拉取云端补丁配置/开荒/仓库曲线
         if str(self.cfg.get("auth_token") or "").strip():
             acc = self.auth.refresh_me()
             self._push_js("onAccountUpdated", acc)
+            if acc.get("logged_in"):
+                try:
+                    pulled = self.cloud.pull_vault(force_patch_override=False)
+                    if pulled.get("ok"):
+                        self._push_js("onCloudVaultSynced", {
+                            "config": self.cfg.get_all(),
+                            "stash": self.stash.get_overview(),
+                            "farming": self.get_farming_summary(),
+                            "auto_sync": self.get_auto_sync_state(),
+                            "patch_options_restored": bool(pulled.get("patch_options_restored")),
+                            "synced_at": pulled.get("synced_at") or "",
+                        })
+                except Exception:
+                    pass
         # 2) 零流量 ETag 静默检查是否有新热更新或新底座（仅 ~600 字节）
         if bool(self.cfg.get("auto_check_update", True)):
             upd = self.updater.check_update(force=False)
