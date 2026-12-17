@@ -207,9 +207,9 @@
     // 2) Price hero + listings
     const priceSectionHtml = buildTradePriceHtml(mq, tr, p);
 
-    // 3) Compact 1.0 Compare / Local Stats Strip
+    // 3) Compact 1.0 Compare / Local Stats Strip (仅可穿戴装备展示，绝不对碑牌/引路石显示主手武器！)
     let cmpHtml = "";
-    if (cmp && cmp.ok) {
+    if (cmp && cmp.ok && !cmp.non_equippable && cmp.slot_label) {
       const d = cmp.deltas || {};
       const slotLbl = cmp.slot_label || "";
       if (cmp.has_pob_baseline) {
@@ -272,15 +272,20 @@
       const checked = typeof m.auto_checked === "boolean" ? m.auto_checked : Boolean(m.default_checked);
       const badge = m.tier_badge || (isImp ? "基底" : (m.tier ? `T${m.tier}` : ""));
       const rowCls = isImp ? "imp-row" : (m.kind === "fractured" ? "frac-row" : "");
+      const hasMax = m.max_val !== null && m.max_val !== undefined;
+      const hasMin = m.min_val !== null && m.min_val !== undefined;
+      const boundKind = hasMax ? "max" : "min";
+      const boundVal = hasMax ? m.max_val : m.min_val;
+      const boundTitle = hasMax ? "查询上限（反向/负值词缀）" : "查询下限（默认 85%）";
       return `
         <div class="mod-line ${rowCls}" title="${esc(m.zh)}${m.zh !== m.raw ? ` | 原文: ${m.raw}` : ""}">
           ${canF
-            ? `<input type="checkbox" class="mod-chk hud-mod-chk" data-idx="${idx}" data-stat-id="${esc(m.stat_id)}" ${checked ? "checked" : ""} />`
+            ? `<input type="checkbox" class="mod-chk hud-mod-chk" data-idx="${idx}" data-stat-id="${esc(m.stat_id)}" data-bound="${boundKind}" ${checked ? "checked" : ""} />`
             : `<span style="width:14px;flex-shrink:0"></span>`}
           ${badge ? `<span class="${tierCls(m)}">${esc(badge)}</span>` : ""}
           <div class="mod-txt">${esc(m.zh)}</div>
-          ${canF && m.min_val !== null && m.min_val !== undefined
-            ? `<input type="number" step="any" class="mod-min" id="hud-min-${idx}" value="${esc(m.min_val)}" title="查询下限（默认 85%）" />`
+          ${canF && (hasMax || hasMin)
+            ? `<input type="number" step="any" class="mod-min" id="hud-min-${idx}" value="${esc(boundVal)}" title="${boundTitle}" />`
             : ""}
         </div>`;
     }).join("");
@@ -398,9 +403,10 @@
     }
     const filters = checks.map((chk) => {
       const idx = chk.dataset.idx;
+      const bound = chk.dataset.bound === "max" ? "max" : "min";
       const minInp = document.getElementById("hud-min-" + idx);
       const item = { stat_id: chk.dataset.statId };
-      if (minInp && minInp.value !== "") item.min = Number(minInp.value);
+      if (minInp && minInp.value !== "") item[bound] = Number(minInp.value);
       return item;
     });
 
@@ -579,7 +585,7 @@
 
   async function askQuickCraft() {
     const res = STATE.lastRes;
-    const raw = res?.raw_text || res?.ocr_meta?.reconstructed_text || "";
+    const raw = res?.parsed?.raw_text || res?.raw_text || res?.ocr_meta?.reconstructed_text || "";
     const slot = document.getElementById("hud-ai-craft-slot");
     const btn = document.getElementById("btn-hud-ai-craft");
     if (!slot || !raw) {

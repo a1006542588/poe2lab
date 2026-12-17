@@ -514,7 +514,7 @@ class OverlayBridgeAPI:
 
         return self._app.updater.apply_update(
             on_progress=_progress,
-            on_schedule_quit=self._app.shutdown,
+            on_schedule_quit=self._app.shutdown_non_ui_for_update,
         )
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -726,7 +726,7 @@ class OverlayBridgeAPI:
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:140]}
 
-    def run_client_zh_patch(self, action: str = "status", game_dir: str = "") -> dict[str, Any]:
+    def run_client_zh_patch(self, action: str = "status", game_dir: str = "", conflict_mode: str = "") -> dict[str, Any]:
         act = str(action or "status").strip().lower()
         if act == "apply_pure_zh":
             base_opts = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
@@ -750,8 +750,9 @@ class OverlayBridgeAPI:
                 "include_minimap_boost": False,
                 "include_item_purposes": False,
                 "include_craft_bases": False,
+                "custom_rules": {"enabled": False},
             })
-            return self.apply_price_patch(opts=pure_opts, game_dir=game_dir, persist_options=False)
+            return self.apply_price_patch(opts=pure_opts, game_dir=game_dir, persist_options=False, conflict_mode=conflict_mode)
         return self._app.patches.run_client_zh_patch(action=act, game_dir=game_dir)
 
     # ---------- v2.2.0~v2.7.0 游戏内客户端全功能补丁与国际服完整汉化融合套件 ----------
@@ -870,7 +871,10 @@ class OverlayBridgeAPI:
             summary = self._app.trade.sync_market(force=True)
             if summary and summary.get("item_count"):
                 self._app._push_js("onMarketUpdated", summary)
-            merged = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
+            # 优先使用已写入生效的 applied_options，防止用户仅勾选草稿开关尚未点「写入补丁」导致刷价错位！
+            applied_raw = self._app.cfg.get("price_patch_applied_options")
+            base_sync_opts = dict(applied_raw) if isinstance(applied_raw, dict) and applied_raw else dict(self._app.cfg.get("price_patch_options") or {})
+            merged = _apply_price_patch_option_defaults(base_sync_opts)
             realm = self._app.cfg.get("realm") or "global"
             res = self._app._call_apply_patch_compat(
                 game_dir=game_dir,
@@ -890,7 +894,7 @@ class OverlayBridgeAPI:
                 self._app._last_auto_sync_at = time.strftime("%H:%M")
                 self._app._last_auto_sync_msg = f"已于 {self._app._last_auto_sync_at} 极速刷新市价（1D={self._app._get_current_d2e():.0f}E）"
                 self._app._stamp_last_price_sync_ts()
-            res["options"] = merged
+            res["options"] = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
             res["auto_sync"] = self._app.get_auto_sync_state()
             self._app._push_js("onPricePatchAutoSyncState", res["auto_sync"])
             return res
@@ -902,6 +906,7 @@ class OverlayBridgeAPI:
         opts: dict[str, Any] | None = None,
         game_dir: str = "",
         persist_options: bool = True,
+        conflict_mode: str = "",
     ) -> dict[str, Any]:
         def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
             self._app._push_js("onPricePatchProgress", {
@@ -945,8 +950,20 @@ class OverlayBridgeAPI:
                 poe2_running=running,
                 running_procs=procs,
                 on_progress=_push_progress,
+                conflict_mode=str(conflict_mode or ""),
             )
+            if res.get("code") == "third_party_conflict":
+                res["options"] = saved_opts if not persist_options else merged
+                res["applied_options"] = dict(self._app.cfg.get("price_patch_applied_options") or {})
+                res["auto_sync"] = self._app.get_auto_sync_state()
+                return res
             if res.get("ok"):
+                self._app._push_js("onPatchAlertStatus", {
+                    "state": "patched",
+                    "game_updated_since_patch": False,
+                    "patch_update_available": False,
+                    "third_party_detected": False,
+                })
                 self._app._auto_sync_pending_after_exit = False
                 self._app._last_auto_sync_at = time.strftime("%H:%M")
                 self._app._last_auto_sync_msg = f"已于 {self._app._last_auto_sync_at} 完整写入补丁"
@@ -1605,9 +1622,11 @@ class PoE2LabOverlayApp:
             t.start()
 
     def _get_current_d2e(self) -> float:
-        rates = (self.trade.market_snap or {}).get("rates") or {}
+        snap = self.trade.market_snap or {}
+        rates = snap.get("rates") or {}
         if self.cfg.get("realm") == "cn":
-            return float(self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180.0)
+            cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
+            return float(cn_rates.get("divine_to_exalted") or self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180.0)
         return float(rates.get("divine_to_exalted") or 150.0)
 
     def _get_current_d2c(self) -> float:
@@ -2285,23 +2304,22 @@ class PoE2LabOverlayApp:
         return self.price_patch.apply_patch(**filtered)
 
     def _maybe_trigger_auto_price_sync(self, reason: str = "market_refresh") -> None:
-        """后台按间隔或游戏退出后静默同步客户端底价（严守游戏未运行红线与并发互斥锁）。"""
+        """后台按间隔或游戏退出后静默同步客户端底价（严守游戏未运行红线与并发互斥锁，先判断间隔再 inspect 避免游戏时占内存）。"""
         try:
-            opts = dict(self.cfg.get("price_patch_options") or {})
-            interval_h = int(opts.get("auto_sync_interval_hours", 6))
-            if not bool(opts.get("auto_sync_enabled", True)) or interval_h < 0:
+            opts_cfg = dict(self.cfg.get("price_patch_options") or {})
+            interval_h = int(opts_cfg.get("auto_sync_interval_hours", 6))
+            if not bool(opts_cfg.get("auto_sync_enabled", True)) or interval_h < 0:
                 return
             game_dir = str(self.cfg.get("poe2_game_dir") or "").strip()
             if not game_dir:
                 return
-            running, _ = is_poe2_running()
-            st = self.price_patch.get_status(game_dir=game_dir, poe2_running=running)
-            is_patched = bool(st.get("patched") or st.get("is_patched") or st.get("state") == "patched")
-            if not is_patched:
-                return
 
-            last_meta = st.get("last_meta") or self.cfg.get("price_patch_last_meta") or {}
-            last_ts = float(st.get("last_price_sync_ts") or last_meta.get("last_price_sync_ts") or last_meta.get("applied_ts") or 0)
+            # 1) 先用内存/磁盘元数据快速判断时间间隔（0 内存开销，杜绝游戏过程中每 30 分钟空跑 308MB inspect！）
+            last_meta = self.cfg.get("price_patch_last_meta") or {}
+            # 若上次明确为纯净汉化（无物价模块），直接跳过防止无限报错循环
+            if last_meta.get("zh_only") is True:
+                return
+            last_ts = float(last_meta.get("last_price_sync_ts") or last_meta.get("applied_ts") or 0)
             if last_ts <= 0 and last_meta.get("updated_at"):
                 try:
                     last_ts = time.mktime(time.strptime(str(last_meta["updated_at"])[:16], "%Y-%m-%d %H:%M"))
@@ -2317,6 +2335,7 @@ class PoE2LabOverlayApp:
             if not should_sync:
                 return
 
+            running, _ = is_poe2_running()
             if running:
                 self._auto_sync_pending_after_exit = True
                 self._last_auto_sync_msg = "新行情待同步（关闭游戏后自动刷新）"
@@ -2326,12 +2345,30 @@ class PoE2LabOverlayApp:
             if not self._patch_op_lock.acquire(blocking=False):
                 return
             try:
+                st = self.price_patch.get_status(game_dir=game_dir, poe2_running=False)
+                # 若检测到游戏刚更新冲掉了旧补丁或补丁引擎有新版，主动推送提醒横幅而不是默默跳过！
+                if st.get("game_updated_since_patch") or st.get("patch_update_available"):
+                    self._push_js("onPatchAlertStatus", {
+                        "state": st.get("state") or "original",
+                        "game_updated_since_patch": bool(st.get("game_updated_since_patch")),
+                        "patch_update_available": bool(st.get("patch_update_available")),
+                        "installed_patch_version": str(st.get("installed_patch_version") or ""),
+                        "latest_patch_version": str(st.get("latest_patch_version") or ""),
+                        "patch_update_reason": str(st.get("patch_update_reason") or ""),
+                        "third_party_detected": bool(st.get("third_party_detected")),
+                    })
+                # 严格要求已安装功能物价补丁（is_price_patched），彻底杜绝纯净汉化模式无限循环报错！
+                if not st.get("is_price_patched") or st.get("game_updated_since_patch"):
+                    return
+
                 self._auto_sync_running = True
                 self._last_auto_sync_msg = "正在后台静默刷新最新市价…"
                 self._push_js("onPricePatchAutoSyncState", self.get_auto_sync_state())
                 if not (self.trade.market_snap or {}).get("items"):
                     self.trade.sync_market(force=True)
-                _apply_price_patch_option_defaults(opts)
+                applied_raw = self.cfg.get("price_patch_applied_options")
+                run_opts = dict(applied_raw) if isinstance(applied_raw, dict) and applied_raw else dict(opts_cfg)
+                _apply_price_patch_option_defaults(run_opts)
                 realm = self.cfg.get("realm") or "global"
                 res = self._call_apply_patch_compat(
                     game_dir=game_dir,
@@ -2339,7 +2376,7 @@ class PoE2LabOverlayApp:
                     realm=realm,
                     d2e=self._get_current_d2e(),
                     d2c=self._get_current_d2c(),
-                    options=opts,
+                    options=run_opts,
                     poe2_running=False,
                     running_procs=[],
                     price_only=True,
@@ -2552,7 +2589,8 @@ class PoE2LabOverlayApp:
                 self._push_js("onPriceResult", res)
 
     def _background_market_loop(self) -> None:
-        # 启动后立即异步同步国际服最新行情，随后每 30 分钟自动刷新并检测通货/暗金盯盘价格提醒
+        # 启动后立即异步同步国际服最新行情，随后每 30 分钟自动刷新行情/盯盘提醒，并每 4 小时静默复检客户端更新
+        loop_ticks = 0
         while not self._stop_evt.is_set():
             summary = self.trade.sync_market(force=True)
             self._push_js("onMarketUpdated", summary)
@@ -2566,6 +2604,13 @@ class PoE2LabOverlayApp:
                 self._maybe_trigger_auto_price_sync(reason="market_refresh")
             except Exception:
                 pass
+            if loop_ticks > 0 and (loop_ticks % 8 == 0) and bool(self.cfg.get("auto_check_update", True)):
+                try:
+                    upd = self.updater.check_update(force=False)
+                    self._push_js("onUpdateStatus", upd)
+                except Exception:
+                    pass
+            loop_ticks += 1
             self._stop_evt.wait(30 * 60)
 
     def _start_tray(self) -> None:
@@ -2591,6 +2636,28 @@ class PoE2LabOverlayApp:
             threading.Thread(target=self.tray.run, name="PoE2LabTray", daemon=True).start()
         except Exception:
             pass
+
+    def shutdown_non_ui_for_update(self) -> None:
+        """更新重启专用安全清理：仅停托盘/热键/监视线程，绝不在后台线程调用 WinForms window.destroy() 防死锁！"""
+        self._stop_evt.set()
+        if self.hotkeys:
+            try:
+                self.hotkeys.stop()
+            except Exception:
+                pass
+        try:
+            self.watcher.stop()
+        except Exception:
+            pass
+        try:
+            self.hollow_grid.stop()
+        except Exception:
+            pass
+        if self.tray:
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
 
     def shutdown(self) -> None:
         if getattr(self, "_shutdown_done", False):
@@ -2665,6 +2732,47 @@ class PoE2LabOverlayApp:
         if bool(self.cfg.get("auto_check_update", True)):
             upd = self.updater.check_update(force=False)
             self._push_js("onUpdateStatus", upd)
+        # 2b) 若上一次自动静默安装发生 UAC 拒绝/异常，弹窗提醒用户手动重装
+        try:
+            err_marker = get_data_dir() / "updates" / "last_install_error.txt"
+            if err_marker.is_file():
+                err_txt = err_marker.read_text(encoding="utf-8", errors="ignore").strip()[:120]
+                err_marker.unlink(missing_ok=True)
+                if err_txt:
+                    self._push_js("onHotkeyNotice", {
+                        "ok": False,
+                        "message": f"上次自动升级安装包未能完成覆盖（{err_txt}），请右键以管理员身份运行或在官网下载最新安装包。",
+                    })
+        except Exception:
+            pass
+        # 3) 启动轻量体检：若已配置 PoE2 目录且游戏未运行，自动检测「游戏官方已更新冲掉补丁」或「补丁引擎/词库已升级」并主动推送顶部横幅提醒！
+        try:
+            game_dir = str(self.cfg.get("poe2_game_dir") or "").strip()
+            if game_dir and self._patch_op_lock.acquire(blocking=False):
+                try:
+                    running, _ = is_poe2_running()
+                    st = self.price_patch.get_status(game_dir=game_dir, poe2_running=running)
+                    if st.get("ok") and (
+                        st.get("game_updated_since_patch")
+                        or st.get("patch_update_available")
+                        or st.get("third_party_detected")
+                    ):
+                        self._push_js("onPatchAlertStatus", {
+                            "state": st.get("state") or "original",
+                            "is_patched": bool(st.get("is_patched")),
+                            "game_updated_since_patch": bool(st.get("game_updated_since_patch")),
+                            "patch_update_available": bool(st.get("patch_update_available")),
+                            "installed_patch_version": str(st.get("installed_patch_version") or ""),
+                            "latest_patch_version": str(st.get("latest_patch_version") or ""),
+                            "patch_update_reason": str(st.get("patch_update_reason") or ""),
+                            "third_party_detected": bool(st.get("third_party_detected")),
+                            "third_party_bundles": list(st.get("third_party_bundles") or []),
+                            "third_party_backups": list(st.get("third_party_backups") or []),
+                        })
+                finally:
+                    self._patch_op_lock.release()
+        except Exception:
+            pass
 
     def _on_webview_started(self) -> None:
         """在 WebView2 与 WinForms 主循环完全初始化之后再拉起后台服务，彻底杜绝启动线程竞争。"""

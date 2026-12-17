@@ -1251,9 +1251,21 @@ _CMP_PROP_LINE_RE = re.compile(
 )
 
 
+_CMP_UNSCALABLE_RE = re.compile(
+    r"\s*[-–—]\s*(?:数值不可调整|數值不可調整|不可缩放|不可縮放|unscalable(?:\s+value)?)\s*$",
+    re.I,
+)
+_CMP_NON_MOD_RE = re.compile(
+    r"^(?:可以在|可於|可于|放入|放置於|放置于|右键点击|右鍵點擊|按住|can be used|can be socketed|travel to this map|place into|right click|shift click|hold ctrl|note\s*[:：]|备注\s*[:：]|備註\s*[:：]|sanctified|已圣化|已聖化|unmodifiable|无法修改|無法修改)",
+    re.I,
+)
+
+
 def _cmp_clean_mod_line(line: str) -> str:
-    s = _CMP_ROLL_RANGE_RE.sub("", line or "")
+    s = _CMP_UNSCALABLE_RE.sub("", line or "")
+    s = _CMP_ROLL_RANGE_RE.sub("", s)
     s = _CMP_TAIL_TAG_RE.sub(" ", s)
+    s = _CMP_UNSCALABLE_RE.sub("", s)
     s = re.sub(r"\s*%", "%", s)
     s = re.sub(r"\s{2,}", " ", s).strip()
     return s
@@ -1445,6 +1457,8 @@ def compare_pob2_item(
                 continue
             if re.match(r"^(?:未鉴定|Unidentified|可交易|Mirrored|已复制|已镜像|无法交易|不能交易|Cannot be traded)", ln, re.I):
                 continue
+            if _CMP_NON_MOD_RE.match(ln.strip()) and not cur_hdr:
+                continue
             if _CMP_PROP_LINE_RE.match(ln):
                 prop_lines.append(ln)
                 continue
@@ -1483,6 +1497,19 @@ def compare_pob2_item(
     imp_cn = [_tr_line(x) for x in implicit_lines]
     exp_cn = [_tr_line(x) for x in explicit_lines]
     local_stats = _extract_item_local_stats(prop_lines)
+
+    _non_equip_hay = f"{item_class_raw} {base_name} {base_cn} {item_name}".lower()
+    if any(
+        k in _non_equip_hay
+        for k in ("tablet", "waystone", "relic", "logbook", "barya", "ultimatum", "碑牌", "石板", "引路石", "换界石", "換界石", "圣物", "聖物", "日志", "日誌")
+    ):
+        return {
+            "ok": False,
+            "non_equippable": True,
+            "slot_key": "",
+            "slot_label": "",
+            "error": "非穿戴装备（碑牌/引路石/圣物），不参与 PoB2 装备槽位换装对比。",
+        }
 
     cat, matched_base = resolve_base_and_category(atlas, base_cn or item_name_cn, item_class_raw)
     slot_key = _normalize_slot_key(slot_override) or _infer_slot_key_from_category(cat, base_cn, item_class_raw)

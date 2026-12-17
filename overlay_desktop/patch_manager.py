@@ -333,7 +333,7 @@ def is_poe2_running() -> tuple[bool, list[str]]:
                 continue
             name = parts[0].strip()
             low = name.lower()
-            if "poe2lab" in low or "patcher" in low:
+            if "poe2lab" in low or "poe2_zh_patcher" in low:
                 continue
             if "pathofexile" in low or low.startswith(("poe2client", "poe2_", "poe2.exe", "poe2-")):
                 hits.append(name)
@@ -934,7 +934,9 @@ class PatchManager:
             shutil.copy2(ini_path, self.backups_dir / "poe2_production_Config.ini.latest.bak")
 
         merged = _merge_ini_text(orig_text, updates)
-        ini_path.write_text(merged, encoding="utf-8")
+        tmp_ini = ini_path.with_name(f".{ini_path.name}.poe2lab.tmp")
+        tmp_ini.write_bytes(merged.encode("utf-8"))
+        tmp_ini.replace(ini_path)
         return {
             "ok": True,
             "path": str(ini_path),

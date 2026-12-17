@@ -107,6 +107,7 @@ def _spawn_silent_installer_updater(
     setup_s = _vbs_escape(str(setup_exe))
     dir_s = _vbs_escape(str(install_dir))
     app_s = _vbs_escape(str(app_exe))
+    err_log_s = _vbs_escape(str(setup_exe.parent / "last_install_error.txt"))
     vbs_script = (
         "On Error Resume Next\r\n"
         'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
@@ -117,19 +118,30 @@ def _spawn_silent_installer_updater(
         'procEnv.Remove "_PYI_PARENT_PROCESS_LEVEL"\r\n'
         'procEnv.Remove "_PYI_PARENT_PID"\r\n'
         'procEnv.Remove "_PYI_SPLASH_IPC"\r\n'
+        'Set wmi = Nothing\r\n'
         'Set wmi = GetObject("winmgmts://./root/cimv2")\r\n'
         f"targetPid = {int(pid)}\r\n"
-        "For i = 1 To 40\r\n"
-        '  Set procs = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE ProcessId = " & targetPid)\r\n'
-        "  If procs.Count = 0 Then Exit For\r\n"
-        "  WScript.Sleep 250\r\n"
-        "Next\r\n"
-        "WScript.Sleep 300\r\n"
+        "If Not (wmi Is Nothing) Then\r\n"
+        "  For i = 1 To 40\r\n"
+        '    Set procs = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE ProcessId = " & targetPid)\r\n'
+        "    If Err.Number <> 0 Then Exit For\r\n"
+        "    If procs.Count = 0 Then Exit For\r\n"
+        "    WScript.Sleep 250\r\n"
+        "  Next\r\n"
+        "Else\r\n"
+        "  WScript.Sleep 2000\r\n"
+        "End If\r\n"
+        "WScript.Sleep 400\r\n"
+        "Err.Clear\r\n"
         f'cmd = """{setup_s}"" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /DIR=""{dir_s}"""\r\n'
-        "sh.Run cmd, 0, True\r\n"
+        "rc = sh.Run(cmd, 0, True)\r\n"
+        "If Err.Number <> 0 Or rc <> 0 Then\r\n"
+        f'  Set ef = fso.CreateTextFile("{err_log_s}", True, False)\r\n'
+        '  If Not (ef Is Nothing) Then ef.WriteLine("rc=" & rc & " err=" & Err.Number): ef.Close\r\n'
+        "End If\r\n"
         "WScript.Sleep 300\r\n"
         f'If fso.FileExists("{app_s}") Then sh.Run """{app_s}""", 1, False\r\n'
-        f'fso.DeleteFile "{setup_s}", True\r\n'
+        f'If fso.FileExists("{setup_s}") Then fso.DeleteFile "{setup_s}", True\r\n'
         "fso.DeleteFile WScript.ScriptFullName, True\r\n"
     )
     vbs_path.write_bytes(b"\xff\xfe" + vbs_script.encode("utf-16-le"))
@@ -145,14 +157,20 @@ def _spawn_silent_installer_updater(
 
 
 def _schedule_clean_exit(on_schedule_quit: Callable[[], None] | None) -> None:
-    """平滑关闭托盘/热键/窗口并在短延迟后确保进程彻底退出，释放 PyInstaller 锁。"""
+    """安全关闭非 UI 后台资源（托盘/热键/定时器）并在短延迟后硬退出，绝不跨线程调 WinForms destroy() 防死锁！"""
+    def _hard_watchdog() -> None:
+        time.sleep(1.8)
+        os._exit(0)
+
     def _do_exit() -> None:
+        # 独立看门狗保证即使清理回调阻塞也必定在 1.8 秒内退出释放 EXE 文件锁
+        threading.Thread(target=_hard_watchdog, daemon=True).start()
         try:
             if on_schedule_quit:
                 on_schedule_quit()
         except Exception:
             pass
-        time.sleep(0.5)
+        time.sleep(0.35)
         os._exit(0)
 
     threading.Timer(0.45, _do_exit).start()
@@ -407,14 +425,22 @@ class DesktopUpdater:
                             f.write(chunk)
                             h.update(chunk)
                             done += len(chunk)
-                            if on_progress and total > 0:
-                                pct = min(92, max(8, int(done * 88 / total) + 5))
-                                on_progress(pct, f"下载中 {done / 1024:.0f} KB / {total / 1024:.0f} KB…")
+                            if on_progress:
+                                if total > 0:
+                                    pct = min(92, max(8, int(done * 88 / total) + 5))
+                                    on_progress(pct, f"下载中 {done / 1024:.0f} KB / {total / 1024:.0f} KB…")
+                                else:
+                                    pct = min(90, 10 + int(done / (128 * 1024)) % 75)
+                                    on_progress(pct, f"下载中 {done / 1024:.0f} KB…")
                 actual_sha = h.hexdigest().lower()
                 exp = (expected_sha256 or "").strip().lower()
-                if exp and actual_sha != exp:
+                if not exp:
                     tmp_path.unlink(missing_ok=True)
-                    last_err = f"SHA-256 完整性校验未通过（文件可能传输中断）"
+                    last_err = "更新清单缺少 SHA-256 校验摘要，为确保安全已拒绝安装"
+                    continue
+                if actual_sha != exp:
+                    tmp_path.unlink(missing_ok=True)
+                    last_err = "SHA-256 完整性校验未通过（文件可能传输中断）"
                     continue
                 if dest_path.exists():
                     dest_path.unlink(missing_ok=True)
@@ -497,11 +523,22 @@ class DesktopUpdater:
 
             target = get_hotfix_dir()
             backup = get_data_dir() / "hotfix_prev"
+            moved_old = False
             if backup.exists():
                 shutil.rmtree(backup, ignore_errors=True)
             if target.exists():
                 target.replace(backup)
-            staging.replace(target)
+                moved_old = True
+            try:
+                staging.replace(target)
+            except Exception:
+                # 若替换目标目录因杀软占用失败，立即把原热更目录回滚还原！
+                if moved_old and backup.exists() and not target.exists():
+                    try:
+                        backup.replace(target)
+                    except Exception:
+                        pass
+                raise
             shutil.rmtree(backup, ignore_errors=True)
             zip_path.unlink(missing_ok=True)
         except Exception as exc:

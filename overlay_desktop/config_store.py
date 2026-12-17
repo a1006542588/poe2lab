@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.7.2"
-HOTFIX_VERSION = "2.7.2.0"
+APP_VERSION = "2.7.3"
+HOTFIX_VERSION = "2.7.3.0"
+PATCH_ENGINE_VERSION = "2.7.3"
+PATCH_ENGINE_SUMMARY = "补丁引擎升级：第三方补丁检测与更新/覆盖选择、GGPK 零膨胀、游戏更新后缓存防中毒与独立图标/宝石开关"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -151,6 +154,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 class ConfigStore:
     def __init__(self, path: Path = CONFIG_PATH):
         self.path = path
+        self._lock = threading.RLock()
         self._data: dict[str, Any] = dict(DEFAULT_CONFIG)
         self.load()
 
@@ -190,31 +194,42 @@ class ConfigStore:
         return self._data
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(
-            json.dumps(self._data, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            payload = json.dumps(self._data, ensure_ascii=False, indent=2)
+            tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+            try:
+                tmp.write_text(payload, encoding="utf-8")
+                tmp.replace(self.path)
+            except Exception:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                self.path.write_text(payload, encoding="utf-8")
 
     def get_all(self) -> dict[str, Any]:
-        return dict(self._data)
+        with self._lock:
+            return dict(self._data)
 
     def get(self, key: str, default: Any = None) -> Any:
-        return self._data.get(key, default)
+        with self._lock:
+            return self._data.get(key, default)
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
-        if not isinstance(patch, dict):
-            return self.get_all()
-        for k, v in patch.items():
-            if k in DEFAULT_CONFIG:
-                if k == "hud_fields" and isinstance(v, dict):
-                    hf = dict(DEFAULT_HUD_FIELDS)
-                    hf.update(self._data.get("hud_fields") or {})
-                    hf.update({fk: bool(fv) for fk, fv in v.items() if fk in DEFAULT_HUD_FIELDS})
-                    self._data[k] = hf
-                else:
-                    self._data[k] = v
-        if self._data.get("realm") not in ("global", "cn"):
-            self._data["realm"] = "global"
-        self.save()
-        return self.get_all()
+        with self._lock:
+            if not isinstance(patch, dict):
+                return dict(self._data)
+            for k, v in patch.items():
+                if k in DEFAULT_CONFIG:
+                    if k == "hud_fields" and isinstance(v, dict):
+                        hf = dict(DEFAULT_HUD_FIELDS)
+                        hf.update(self._data.get("hud_fields") or {})
+                        hf.update({fk: bool(fv) for fk, fv in v.items() if fk in DEFAULT_HUD_FIELDS})
+                        self._data[k] = hf
+                    else:
+                        self._data[k] = v
+            if self._data.get("realm") not in ("global", "cn"):
+                self._data["realm"] = "global"
+            self.save()
+            return dict(self._data)

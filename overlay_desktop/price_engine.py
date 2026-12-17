@@ -52,7 +52,7 @@ _MAP_HAZARD_RULES: list[tuple[str, str, tuple[str, ...]]] = [
     ("warn", "护甲/闪避/护盾防御总降", ("less armour", "less evasion", "less energy shield", "护甲总降", "闪避总降", "能量护盾总降")),
     ("warn", "诅咒：元素要害 / 时空锁链", ("elemental weakness", "temporal chains", "元素要害", "时空锁链")),
     ("warn", "异常伤害地面（点燃/感电/冰缓）", ("patches of burning", "patches of shocked", "patches of chilled", "点燃地面", "感电地面", "冰缓地面")),
-    ("warn", "怪物额外元素/混沌伤害", ("gain ", "as extra", "额外火焰伤害", "额外冰霜伤害", "额外闪电伤害", "额外混沌伤害")),
+    ("warn", "怪物额外元素/混沌伤害", ("as extra", "额外火焰伤害", "额外冰霜伤害", "额外闪电伤害", "额外混沌伤害", "获得额外")),
     ("warn", "怪物加速 / 狂暴", ("increased monster attack", "monster movement speed", "怪物攻击速度", "怪物移动速度")),
 ]
 
@@ -221,10 +221,22 @@ def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _to_stat_filter(m: dict[str, Any], roll_ratio: float = 0.85) -> dict[str, Any]:
     out: dict[str, Any] = {"stat_id": m["stat_id"]}
+    if m.get("max_val") is not None:
+        try:
+            mv = float(m["max_val"])
+            out["max"] = int(mv) if mv.is_integer() else round(mv, 2)
+            return out
+        except Exception:
+            pass
     rv = m.get("roll_val")
     if rv is not None:
         try:
             v = float(rv)
+            if m.get("inverted"):
+                pos_v = abs(v)
+                adj = pos_v * roll_ratio
+                out["max"] = -(int(math.floor(adj)) if pos_v >= 10 else round(adj, 1))
+                return out
             # 技能等级 (+1/+2/+3) 或极小整数保持原值，不乘 0.85 向下变松导致失真
             blob = f"{m.get('raw') or ''} {m.get('zh') or ''}".lower()
             if any(k in blob for k in ("技能等级", "level of all", "额外发射", "additional arrow")) or (0 < v <= 4 and float(v).is_integer()):
@@ -440,14 +452,33 @@ def analyze_craft_potential(parsed: dict[str, Any], market_quote: dict[str, Any]
     if rarity != "稀有":
         return {"level": level, "hints": hints, "open_prefixes": None, "open_suffixes": None}
 
+    cat_low = str(parsed.get("trade2_category") or "").lower()
+    is_non_gear = cat_low.startswith(("map.", "sanctum.", "flask.", "currency.")) or cat_low == "jewel"
+    max_per_side = 2 if cat_low in ("map.tablet", "jewel") else 3
+    max_total = max_per_side * 2
+
     pref_cnt = sum(1 for m in explicits if m.get("affix") == "前")
     suff_cnt = sum(1 for m in explicits if m.get("affix") == "后")
     total_cnt = len(explicits)
-    open_p = max(0, 3 - pref_cnt) if (pref_cnt + suff_cnt) >= max(1, total_cnt - 1) else None
-    open_s = max(0, 3 - suff_cnt) if (pref_cnt + suff_cnt) >= max(1, total_cnt - 1) else None
+    open_p = max(0, max_per_side - pref_cnt) if (pref_cnt + suff_cnt) >= max(1, total_cnt - 1) else None
+    open_s = max(0, max_per_side - suff_cnt) if (pref_cnt + suff_cnt) >= max(1, total_cnt - 1) else None
     has_frac = any(m.get("kind") == "fractured" for m in explicits)
     t1_cnt = sum(1 for m in explicits if m.get("tier") == 1 or (m.get("value_score") or 0) >= 85)
     ilvl = int(parsed.get("ilvl") or 0)
+
+    if is_non_gear:
+        if cat_low in ("map.tablet", "jewel") and not parsed.get("corrupted") and total_cnt < max_total and t1_cnt >= 2:
+            slot_txt = f"空 {open_p} 前 / {open_s} 后" if (open_p is not None and open_s is not None) else f"当前 {total_cnt}/{max_total} 词缀"
+            hints.append(f"✨ 高阶{'碑牌' if cat_low == 'map.tablet' else '珠宝'}胚子（{t1_cnt} 条 T1/高价值词缀 · {slot_txt}）：可直接崇高补词或按高阶双词行情定价")
+            level = "info"
+        return {
+            "level": level,
+            "hints": hints,
+            "open_prefixes": open_p,
+            "open_suffixes": open_s,
+            "t1_count": t1_cnt,
+            "has_fractured": has_frac,
+        }
 
     if has_frac and not parsed.get("corrupted"):
         hints.append("💎 含破碎锁定词缀：属高价值做装胚子，建议对照下方「破碎胚子保底」再定价，勿按普通黄装甩卖")

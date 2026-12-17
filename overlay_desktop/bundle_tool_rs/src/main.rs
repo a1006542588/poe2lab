@@ -46,6 +46,138 @@ fn is_any_custom_bundle(name: &str) -> bool {
     is_price_bundle(name) || is_zh_bundle(name)
 }
 
+/// Returns true if `name` follows official GGG / Tencent PoE2 bundle naming conventions.
+/// Any bundle outside both our `poe2lab/*` slots and official namespaces is flagged as a third-party patch bundle.
+fn is_known_official_bundle_name(name: &str) -> bool {
+    let norm = name.replace('\\', "/");
+    let low = norm.to_ascii_lowercase();
+    if low.starts_with("tiny.")
+        || low.starts_with("folders/")
+        || low.starts_with("streaming/")
+        || low.starts_with("content/")
+        || low.starts_with("shaders")
+        || low.starts_with("shared/")
+        || low == "shared"
+        || low.starts_with("art/")
+        || low.starts_with("audio/")
+        || low.starts_with("data/")
+        || low.starts_with("metadata/")
+        || low.starts_with("shadercache")
+        || low.starts_with("characterselect/")
+        || low.starts_with("videos/")
+        || low.starts_with("textures/")
+        || low.starts_with("bundles/")
+        || low.starts_with("fmod/")
+        || low.starts_with("fonts/")
+        || low == "art"
+        || low == "audio"
+        || low == "data"
+        || low == "metadata"
+    {
+        return true;
+    }
+    false
+}
+
+/// Scan index bundles + game directory for third-party patch bundles and third-party backup leftovers.
+fn detect_third_party_artifacts(game_dir: &Path, bundles: &[BundleRec]) -> (Vec<String>, Vec<String>) {
+    let mut tp_bundles: Vec<String> = Vec::new();
+    for b in bundles {
+        if !is_any_custom_bundle(&b.name) && !is_known_official_bundle_name(&b.name) {
+            tp_bundles.push(b.name.clone());
+        }
+    }
+    tp_bundles.sort();
+    tp_bundles.dedup();
+
+    let mut tp_backups: Vec<String> = Vec::new();
+    let zhtw_dir = game_dir.join(".poe2-zhtw-backups");
+    if zhtw_dir.is_dir() && fs::read_dir(&zhtw_dir).map(|mut it| it.next().is_some()).unwrap_or(false) {
+        tp_backups.push(".poe2-zhtw-backups".to_string());
+    }
+    for rel in [
+        "Bundles2/_.index.bin.bak",
+        "Bundles2/_.index.bin.orig",
+        "Bundles2/_.index.bin.backup",
+        "Content.ggpk.bak",
+        "Content.ggpk.orig",
+        "Content.ggpk.backup",
+    ] {
+        let p = game_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if p.is_file() {
+            tp_backups.push(rel.to_string());
+        }
+    }
+    // Check game_dir for unrecognized third-party patch/backup directories
+    if let Ok(rd) = fs::read_dir(game_dir) {
+        for ent in rd.flatten() {
+            let nm = ent.file_name().to_string_lossy().into_owned();
+            let low = nm.to_ascii_lowercase();
+            if low == ".poe2lab_price_backup"
+                || low == ".poe2-zhtw-backups"
+                || low.starts_with(".poe2-zhtw-backups.migrated")
+            {
+                continue;
+            }
+            if ent.path().is_dir()
+                && (low.contains("zhtw")
+                    || low.contains("zh_backup")
+                    || low.contains("zh-backup")
+                    || low.contains("patch_backup")
+                    || low.contains("mod_backup")
+                    || low.contains("poe2patch"))
+            {
+                tp_backups.push(nm);
+            }
+        }
+    }
+    // Check Bundles2/ top-level for stray non-official .bundle.bin files or custom folders
+    let b2_dir = game_dir.join("Bundles2");
+    if b2_dir.is_dir() {
+        if let Ok(rd) = fs::read_dir(&b2_dir) {
+            for ent in rd.flatten() {
+                let nm = ent.file_name().to_string_lossy().into_owned();
+                let low = nm.to_ascii_lowercase();
+                if low == "_.index.bin"
+                    || low.starts_with("_.index.bin.poe2lab.tmp")
+                    || low.starts_with("tiny.")
+                    || low == "folders"
+                    || low == "streaming"
+                    || low == "content"
+                    || low == "shared"
+                    || low == "shared.bundle.bin"
+                    || low.starts_with("shaders")
+                    || low == "poe2lab"
+                    || low == "art"
+                    || low == "audio"
+                    || low == "data"
+                    || low == "metadata"
+                    || low == "shaders"
+                    || low == "shaders4"
+                    || low == "characterselect"
+                    || low == "videos"
+                    || low == "textures"
+                    || low == "bundles"
+                    || low == "fmod"
+                    || low == "fonts"
+                    || low.starts_with("poe2lab_")
+                {
+                    continue;
+                }
+                if low.ends_with(".bundle.bin") || ent.path().is_dir() {
+                    let tag = format!("Bundles2/{}", nm);
+                    if !tp_bundles.iter().any(|x| x.eq_ignore_ascii_case(&nm.trim_end_matches(".bundle.bin"))) {
+                        tp_backups.push(tag);
+                    }
+                }
+            }
+        }
+    }
+    tp_backups.sort();
+    tp_backups.dedup();
+    (tp_bundles, tp_backups)
+}
+
 const MURMUR_EMPTY_HASH: u64 = 0xF42A_94E6_9CFF_42FE;
 const FNV_EMPTY_HASH: u64 = 0x07E4_7507_B4A9_2E53;
 
@@ -660,7 +792,9 @@ impl BundleIndex {
 
         let file_count = read_u32_le(&raw, pos)? as usize;
         pos += 4;
-        let files_bytes_end = pos + file_count * 20;
+        let files_bytes_end = pos
+            .checked_add(file_count.checked_mul(20).ok_or("file_count overflow in _.index.bin")?)
+            .ok_or("files_bytes_end overflow in _.index.bin")?;
         if files_bytes_end > raw.len() {
             return Err("Truncated file record in _.index.bin".into());
         }
@@ -677,7 +811,9 @@ impl BundleIndex {
 
         let dir_count = read_u32_le(&raw, pos)? as usize;
         pos += 4;
-        let dirs_bytes_end = pos + dir_count * 20;
+        let dirs_bytes_end = pos
+            .checked_add(dir_count.checked_mul(20).ok_or("dir_count overflow in _.index.bin")?)
+            .ok_or("dirs_bytes_end overflow in _.index.bin")?;
         if dirs_bytes_end > raw.len() {
             return Err("Truncated dir record in _.index.bin".into());
         }
@@ -1253,6 +1389,23 @@ struct BackupManifest {
     ggpk_zh_base_root_offset: u64,
     #[serde(default)]
     ggpk_zh_base_file_size: u64,
+    // Patch engine / app / glossary version tracking + third-party baseline flag (v2.7.3+)
+    #[serde(default)]
+    patch_engine_version: String,
+    #[serde(default)]
+    app_version: String,
+    #[serde(default)]
+    glossary_sha256: String,
+    #[serde(default)]
+    third_party_base: bool,
+}
+
+#[derive(Debug, Default, Clone)]
+struct PatchMetaArgs {
+    conflict_mode: String, // "" | "update" | "overwrite"
+    patch_engine_version: String,
+    app_version: String,
+    glossary_sha256: String,
 }
 
 enum ClientKind {
@@ -1477,12 +1630,13 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
         ("english", "data/balance/baseitemtypes.datc64"),
     ];
 
-    let (use_murmur, bundle_count, file_count, has_price_bundle, has_zh_bundle, targets, target_bundles, langs) =
+    let (use_murmur, bundle_count, file_count, has_price_bundle, has_zh_bundle, targets, target_bundles, langs, tp_bundles, tp_backups) =
         if fast_mode {
             let probe_paths: Vec<String> = lang_probes.iter().map(|(_, p)| (*p).to_string()).collect();
             let scan = scan_index_for_paths(cur_idx_bytes, &probe_paths)?;
             let has_price = scan.bundles.iter().any(|b| is_price_bundle(&b.name));
             let has_zh = scan.bundles.iter().any(|b| is_zh_bundle(&b.name));
+            let (tp_b, tp_bk) = detect_third_party_artifacts(game_dir, &scan.bundles);
             let mut langs = Vec::new();
             for (lang, p) in &lang_probes {
                 let h = hash_vpath_with_algo(p, scan.use_murmur);
@@ -1499,12 +1653,15 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
                 Vec::new(),
                 HashMap::new(),
                 langs,
+                tp_b,
+                tp_bk,
             )
         } else {
             let idx = BundleIndex::parse(&cur_idx_bytes)?;
             drop(cur_idx_bytes);
             let has_price = idx.bundles.iter().any(|b| is_price_bundle(&b.name));
             let has_zh = idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
+            let (tp_b, tp_bk) = detect_third_party_artifacts(game_dir, &idx.bundles);
             let targets = idx.list_matching_paths(is_target_price_path)?;
             let hashes: Vec<u64> = targets.iter().map(|tp| idx.hash_path(tp)).collect();
             let pos_map = idx.find_file_indices_batch(&hashes);
@@ -1533,6 +1690,8 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
                 targets,
                 target_bundles,
                 langs,
+                tp_b,
+                tp_bk,
             )
         };
     let has_custom_bundle = has_price_bundle || has_zh_bundle;
@@ -1543,10 +1702,16 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
         .as_ref()
         .map(|m| m.orig_index_sha256.clone())
         .unwrap_or_default();
-    let game_updated_since_patch = manifest
-        .as_ref()
-        .map(|m| !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256 && cur_sha != m.orig_index_sha256)
-        .unwrap_or(false);
+    let external_modified_after_patch = has_custom_bundle
+        && manifest
+            .as_ref()
+            .map(|m| !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256)
+            .unwrap_or(true);
+    let game_updated_since_patch = !has_custom_bundle
+        && manifest
+            .as_ref()
+            .map(|m| !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256 && cur_sha != m.orig_index_sha256)
+            .unwrap_or(false);
     let zh_mode = if has_zh_bundle {
         manifest.as_ref().map(|m| m.zh_mode.clone()).unwrap_or_default()
     } else {
@@ -1562,7 +1727,29 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
     } else {
         0
     };
-    let has_legacy_zhtw_backup = game_dir.join(".poe2-zhtw-backups").exists();
+    let has_legacy_zhtw_backup = tp_backups.iter().any(|x| x == ".poe2-zhtw-backups");
+    let third_party_detected = !tp_bundles.is_empty() || !tp_backups.is_empty() || external_modified_after_patch;
+    let patch_engine_version = if has_custom_bundle {
+        manifest.as_ref().map(|m| m.patch_engine_version.clone()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let app_version = if has_custom_bundle {
+        manifest.as_ref().map(|m| m.app_version.clone()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let glossary_sha256 = if has_custom_bundle {
+        manifest.as_ref().map(|m| m.glossary_sha256.clone()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let third_party_base = manifest.as_ref().map(|m| m.third_party_base).unwrap_or(false);
+    let patched_files_out = if has_price_bundle {
+        manifest.map(|m| m.patched_files).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
 
     Ok(serde_json::json!({
         "ok": true,
@@ -1578,18 +1765,27 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
         "zh_mode": zh_mode,
         "zh_font": zh_font,
         "zh_patched_count": zh_patched_count,
+        "patch_engine_version": patch_engine_version,
+        "app_version": app_version,
+        "glossary_sha256": glossary_sha256,
+        "third_party_base": third_party_base,
+        "third_party_detected": third_party_detected,
+        "third_party_bundles": tp_bundles,
+        "third_party_backups": tp_backups,
+        "external_modified_after_patch": external_modified_after_patch,
         "has_legacy_zhtw_backup": has_legacy_zhtw_backup,
         "has_backup": backup_exists,
         "game_updated_since_patch": game_updated_since_patch,
         "languages_found": langs,
         "available_targets": targets,
         "target_bundles": target_bundles,
-        "patched_files": manifest.map(|m| m.patched_files).unwrap_or_default(),
+        "patched_files": patched_files_out,
     }))
 }
 
 /// Choose the pristine index bytes without redundant 178 MB Oodle decompression!
 /// Checks manifest SHA-256 first, then probes only the bundle-list header (~2 MB) if needed.
+/// Safety invariant: NEVER silently return an already-patched index when backup is missing/corrupted!
 fn get_pristine_index_bytes(client: &ClientKind, backup_dir: &Path) -> Result<(Vec<u8>, bool), String> {
     let cur_bytes = read_current_index_bytes(client)?;
     let cur_sha = sha256_hex(&cur_bytes);
@@ -1597,14 +1793,16 @@ fn get_pristine_index_bytes(client: &ClientKind, backup_dir: &Path) -> Result<(V
 
     // Fast path: live index matches our recorded patched SHA -> release cur_bytes BEFORE reading orig_index.bin!
     if let Some(m) = load_manifest(backup_dir) {
-        if !m.patched_index_sha256.is_empty() && cur_sha == m.patched_index_sha256 && bak_path.is_file() {
+        if !m.patched_index_sha256.is_empty() && cur_sha == m.patched_index_sha256 {
+            if !bak_path.is_file() {
+                return Err("检测到客户端已安装补丁但缺失 orig_index.bin 原版备份，为防数据损坏已中止提取，请先在 Steam/启动器验证游戏文件完整性。".into());
+            }
             drop(cur_bytes);
             let orig = fs::read(&bak_path).map_err(|e| format!("Failed reading orig_index.bin: {}", e))?;
-            if sha256_hex(&orig) == m.orig_index_sha256 {
-                return Ok((orig, true));
+            if sha256_hex(&orig) != m.orig_index_sha256 {
+                return Err("orig_index.bin 原版备份 SHA-256 校验不一致，已中止提取以保护游戏文件。".into());
             }
-            // Fallback: backup hash mismatch, re-read live index
-            return Ok((read_current_index_bytes(client)?, false));
+            return Ok((orig, true));
         }
     }
 
@@ -1612,15 +1810,17 @@ fn get_pristine_index_bytes(client: &ClientKind, backup_dir: &Path) -> Result<(V
     let currently_patched = index_has_any_custom_bundle(&cur_bytes)?;
     if currently_patched {
         if let Some(m) = load_manifest(backup_dir) {
-            if bak_path.is_file() && cur_sha == m.patched_index_sha256 {
+            if bak_path.is_file() {
                 drop(cur_bytes);
                 let orig = fs::read(&bak_path).map_err(|e| format!("Failed reading orig_index.bin: {}", e))?;
-                if sha256_hex(&orig) == m.orig_index_sha256 {
-                    return Ok((orig, true));
+                if m.orig_index_sha256.is_empty() || sha256_hex(&orig) == m.orig_index_sha256 {
+                    if !index_has_any_custom_bundle(&orig)? {
+                        return Ok((orig, true));
+                    }
                 }
-                return Ok((read_current_index_bytes(client)?, false));
             }
         }
+        return Err("检测到客户端含已有补丁且缺少有效原版备份，为防叠加损坏原表已中止提取；请先一键还原或在 Steam/启动器验证游戏文件完整性。".into());
     }
     Ok((cur_bytes, false))
 }
@@ -1778,6 +1978,7 @@ fn cmd_apply(
     backup_dir: &Path,
     merge_mode: bool,
     preserve_zh: bool,
+    meta_args: &PatchMetaArgs,
 ) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
     let mut staged = Vec::new();
@@ -1793,6 +1994,7 @@ fn cmd_apply(
     let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
     let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
     let cur_is_patched = cur_has_price || cur_has_zh;
+    let (tp_bundles_found, _) = detect_third_party_artifacts(game_dir, &cur_idx.bundles);
 
     let custom_name = match client {
         ClientKind::Bundles2(_) => CUSTOM_BUNDLE_REL_BUNDLES2,
@@ -1801,24 +2003,50 @@ fn cmd_apply(
 
     fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
     let bak_idx_path = backup_dir.join("orig_index.bin");
+    let pending_bak_path = backup_dir.join("orig_index.bin.pending");
+    let _ = fs::remove_file(&pending_bak_path);
+
+    let cmode = meta_args.conflict_mode.as_str();
 
     // Resolve target BundleIndex without redundant 178MB Oodle decompressions or double RAM!
-    // Safety invariant: NEVER overwrite orig_index.bin with an already-patched index!
-    let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_zh_manifest): (
+    // Safety invariant: NEVER overwrite orig_index.bin with an already-patched index; commit new orig_index.bin atomically right before live write!
+    let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_zh_manifest, has_pending_backup): (
         BundleIndex,
         String,
+        bool,
         bool,
         bool,
         bool,
     ) = if cur_is_patched {
         drop(cur_idx_bytes);
         let existing_m = load_manifest(backup_dir).ok_or_else(|| {
-            "Refusing to proceed: client is patched but patch_state.json backup metadata is missing; please restore or verify game files first.".to_string()
+            "检测到客户端含已有补丁但缺少 patch_state.json 备份元数据，请在 Steam/启动器验证游戏文件完整性后重试。".to_string()
         })?;
-        if !bak_idx_path.is_file() || cur_idx_sha != existing_m.patched_index_sha256 {
-            return Err("Refusing to proceed: client is patched but pristine orig_index.bin backup is missing or index changed externally; please verify game files or restore first.".into());
+        let sha_changed_ext = !existing_m.patched_index_sha256.is_empty() && cur_idx_sha != existing_m.patched_index_sha256;
+        if !bak_idx_path.is_file() {
+            return Err("检测到客户端已打补丁但缺少 orig_index.bin 原版备份，请先验证游戏文件完整性。".into());
         }
-        if merge_mode {
+        if sha_changed_ext && cmode != "overwrite" && cmode != "update" {
+            return Err("检测到安装补丁后游戏索引被其他程序修改，请在冲突提醒弹窗中选择「兼容更新」或「彻底覆盖」。".into());
+        }
+        if sha_changed_ext && cmode == "overwrite" {
+            // Overwrite mode: cleanly rebuild from our verified pristine orig_index.bin, stripping third-party edits!
+            drop(cur_idx);
+            let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+            let orig_h = sha256_hex(&orig_bytes);
+            if orig_h != existing_m.orig_index_sha256 {
+                return Err("原版备份 orig_index.bin SHA-256 校验不一致，已中止覆盖保护游戏文件。".into());
+            }
+            let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+            drop(orig_bytes);
+            if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
+                return Err("orig_index.bin 备份本身含自定义补丁包，请验证游戏文件完整性。".into());
+            }
+            (orig_parsed, orig_h, true, true, false, false)
+        } else if sha_changed_ext && cmode == "update" {
+            // Compatible update mode: preserve third-party non-conflicting entries on top of cur_idx without touching orig_index.bin!
+            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, preserve_zh && cur_has_zh, false)
+        } else if merge_mode {
             if !cur_has_price {
                 return Err("Incremental --merge requires an active price bundle in the current client index.".into());
             }
@@ -1826,7 +2054,7 @@ fn cmd_apply(
             if bak_len < BUNDLE_HEADER_SIZE as u64 {
                 return Err("Refusing to proceed: orig_index.bin backup is missing or empty.".into());
             }
-            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, cur_has_zh)
+            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, cur_has_zh, false)
         } else if preserve_zh && cur_has_zh {
             let bak_len = fs::metadata(&bak_idx_path).map(|m| m.len()).unwrap_or(0);
             if bak_len < BUNDLE_HEADER_SIZE as u64 {
@@ -1867,7 +2095,7 @@ fn cmd_apply(
                     }
                 }
             }
-            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, true)
+            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, true, false)
         } else {
             drop(cur_idx);
             let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
@@ -1880,15 +2108,16 @@ fn cmd_apply(
             if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
                 return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
             }
-            (orig_parsed, orig_h, true, true, false)
+            (orig_parsed, orig_h, true, true, false, false)
         }
     } else {
         if merge_mode {
             return Err("Incremental --merge requires client to already be patched with a valid backup.".into());
         }
-        atomic_write_file(&bak_idx_path, &cur_idx_bytes)?;
+        // Stage orig_index.bin.pending now so we free 142 MB RAM immediately, and commit atomically right before live write!
+        atomic_write_file(&pending_bak_path, &cur_idx_bytes)?;
         drop(cur_idx_bytes);
-        (cur_idx, cur_idx_sha.clone(), false, false, false)
+        (cur_idx, cur_idx_sha.clone(), false, false, false, true)
     };
 
     // Build final file map: in --merge mode, carry over all untouched files ONLY from price bundle!
@@ -1992,16 +2221,45 @@ fn cmd_apply(
 
     let mut manifest = load_manifest(backup_dir).unwrap_or_default();
     if !used_backup || manifest.orig_index_sha256.is_empty() {
-        manifest.orig_index_sha256 = orig_sha;
+        manifest.orig_index_sha256 = orig_sha.clone();
+        manifest.third_party_base = !tp_bundles_found.is_empty();
     }
     manifest.patched_index_sha256 = patched_sha.clone();
     manifest.patched_files = placements.iter().map(|p| p.0.clone()).collect();
+    if !meta_args.patch_engine_version.is_empty() {
+        manifest.patch_engine_version = meta_args.patch_engine_version.clone();
+    }
+    if !meta_args.app_version.is_empty() {
+        manifest.app_version = meta_args.app_version.clone();
+    }
+    if !meta_args.glossary_sha256.is_empty() {
+        manifest.glossary_sha256 = meta_args.glossary_sha256.clone();
+    }
     if !keep_zh_manifest {
         manifest.zh_patched_files.clear();
         manifest.zh_mode.clear();
         manifest.zh_font.clear();
         manifest.ggpk_zh_base_root_offset = 0;
         manifest.ggpk_zh_base_file_size = 0;
+    }
+
+    // Commit staged orig_index.bin.pending -> orig_index.bin atomically right before mutating live game files!
+    if has_pending_backup && pending_bak_path.is_file() {
+        let mut moved = false;
+        for attempt in 0..8 {
+            if fs::rename(&pending_bak_path, &bak_idx_path).is_ok() {
+                moved = true;
+                break;
+            }
+            if attempt < 7 {
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+        if !moved {
+            fs::copy(&pending_bak_path, &bak_idx_path)
+                .map_err(|e| format!("Failed committing orig_index.bin backup: {}", e))?;
+            let _ = fs::remove_file(&pending_bak_path);
+        }
     }
 
     match &client {
@@ -2070,44 +2328,43 @@ fn cmd_apply(
     drop(encoded_custom_bundle);
     drop(new_idx_bytes);
 
-    // Post-write full readback verification (low-memory streaming scan!)
-    let verify_idx_bytes = read_current_index_bytes(&client)?;
-    let verify_paths: Vec<String> = placements.iter().map(|p| p.0.clone()).collect();
-    let verify_scan = scan_index_for_paths(verify_idx_bytes, &verify_paths)?;
-    let verify_bidx = verify_scan
-        .bundles
-        .iter()
-        .position(|b| b.name == custom_name)
-        .ok_or_else(|| "Post-write verify missing custom bundle in index".to_string())? as u32;
-    let verify_bundle_bytes = read_bundle_bytes(&client, custom_name)?;
-    let verify_bundle_raw = decompress_bundle_all_owned(verify_bundle_bytes)?;
-    for (vpath, h, _, _, expected_sha) in &placements {
-        let fr = match verify_scan.matched.get(h) {
-            Some(f) => f,
-            None => {
-                force_rollback_to_original(
-                    &client,
-                    backup_dir,
-                    &manifest.orig_index_sha256,
-                    manifest.ggpk_orig_root_offset,
-                    manifest.ggpk_orig_file_size,
-                );
-                return Err(format!("Post-write verify missing {}; auto-rolled back!", vpath));
+    // Post-write full readback verification (ANY failure inside verification guarantees auto-rollback!)
+    let verify_res: Result<(), String> = (|| {
+        let verify_idx_bytes = read_current_index_bytes(&client)?;
+        let verify_paths: Vec<String> = placements.iter().map(|p| p.0.clone()).collect();
+        let verify_scan = scan_index_for_paths(verify_idx_bytes, &verify_paths)?;
+        let verify_bidx = verify_scan
+            .bundles
+            .iter()
+            .position(|b| b.name == custom_name)
+            .ok_or_else(|| "Post-write verify missing custom bundle in index".to_string())? as u32;
+        let verify_bundle_bytes = read_bundle_bytes(&client, custom_name)?;
+        let verify_bundle_raw = decompress_bundle_all_owned(verify_bundle_bytes)?;
+        for (vpath, h, _, _, expected_sha) in &placements {
+            let fr = verify_scan
+                .matched
+                .get(h)
+                .ok_or_else(|| format!("Post-write verify missing {}", vpath))?;
+            let s = fr.offset as usize;
+            let e = s + (fr.size as usize);
+            if fr.bundle_index != verify_bidx
+                || e > verify_bundle_raw.len()
+                || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha
+            {
+                return Err(format!("Post-write SHA-256 verification failed for {}", vpath));
             }
-        };
-        let s = fr.offset as usize;
-        let e = s + (fr.size as usize);
-        if fr.bundle_index != verify_bidx || e > verify_bundle_raw.len() || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha {
-            // Auto-rollback immediately!
-            force_rollback_to_original(
-                &client,
-                backup_dir,
-                &manifest.orig_index_sha256,
-                manifest.ggpk_orig_root_offset,
-                manifest.ggpk_orig_file_size,
-            );
-            return Err(format!("Post-write SHA-256 verification failed for {}; auto-rolled back!", vpath));
         }
+        Ok(())
+    })();
+    if let Err(verr) = verify_res {
+        force_rollback_to_original(
+            &client,
+            backup_dir,
+            &manifest.orig_index_sha256,
+            manifest.ggpk_orig_root_offset,
+            manifest.ggpk_orig_file_size,
+        );
+        return Err(format!("{}; auto-rolled back! [rolled_back_to_original]", verr));
     }
 
     save_manifest(backup_dir, &manifest)?;
@@ -2121,12 +2378,14 @@ fn cmd_apply(
         "patched_count": placements.len(),
         "patched_files": manifest.patched_files,
         "custom_bundle_bytes": custom_bundle_bytes_len,
+        "orig_index_sha256": manifest.orig_index_sha256,
         "patched_index_sha256": patched_sha,
+        "patch_engine_version": manifest.patch_engine_version,
         "verified_readback": true,
     }))
 }
 
-fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, String> {
+fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
     let bak_idx_path = backup_dir.join("orig_index.bin");
     let manifest = load_manifest(backup_dir);
@@ -2136,15 +2395,34 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
     drop(cur_bytes);
 
     if !is_patched {
-        // Clean up any leftover custom bundle files safely
+        // Clean up any leftover custom bundle files AND stale manifest/orig_index.bin so zombie game_updated_since_patch clears 100%!
         if let ClientKind::Bundles2(ref b2_dir) = client {
             remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
             remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
         }
+        let _ = fs::remove_file(&bak_idx_path);
+        let _ = fs::remove_file(backup_dir.join("orig_index.bin.pending"));
+        if let Some(mut m) = manifest {
+            m.orig_index_sha256.clear();
+            m.patched_index_sha256.clear();
+            m.patched_files.clear();
+            m.zh_patched_files.clear();
+            m.zh_mode.clear();
+            m.zh_font.clear();
+            m.patch_engine_version.clear();
+            m.app_version.clear();
+            m.glossary_sha256.clear();
+            m.third_party_base = false;
+            m.ggpk_orig_root_offset = 0;
+            m.ggpk_orig_file_size = 0;
+            m.ggpk_zh_base_root_offset = 0;
+            m.ggpk_zh_base_file_size = 0;
+            let _ = save_manifest(backup_dir, &m);
+        }
         return Ok(serde_json::json!({
             "ok": true,
             "already_original": true,
-            "message": "客户端当前已是原版状态（未检测到流放实验室补丁），无需还原。",
+            "message": "客户端当前已是原版状态（已清理旧补丁残留与过期备份记录），无需还原。",
         }));
     }
 
@@ -2158,8 +2436,8 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
         if !m.orig_index_sha256.is_empty() && orig_sha != m.orig_index_sha256 {
             return Err("原始备份文件 SHA-256 校验不一致，已中止还原保护游戏文件。".into());
         }
-        if !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256 {
-            return Err("检测到游戏客户端在安装补丁后发生过官方更新，为避免覆盖新版索引已中止还原。".into());
+        if !force && !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256 {
+            return Err("检测到安装补丁后游戏索引曾被外部程序或官方更新修改，为保护游戏文件已暂停还原（若确认要恢复至补丁前备份，可在冲突弹窗选择覆盖或在 Steam 验证完整性）。".into());
         }
     }
 
@@ -2177,8 +2455,12 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
             let mut g = GgpkArchive::open(ggpk_path, true)?;
             g.update_root_pointer(m.ggpk_orig_root_offset)?;
             if m.ggpk_orig_file_size > 0 {
-                let _ = g.file.set_len(m.ggpk_orig_file_size);
-                let _ = g.file.sync_all();
+                g.file
+                    .set_len(m.ggpk_orig_file_size)
+                    .map_err(|e| format!("Failed truncating Content.ggpk to original size: {}", e))?;
+                g.file
+                    .sync_all()
+                    .map_err(|e| format!("Failed syncing restored Content.ggpk: {}", e))?;
             }
         }
     }
@@ -2193,6 +2475,10 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path) -> Result<serde_json::Value, 
         m.zh_patched_files.clear();
         m.zh_mode.clear();
         m.zh_font.clear();
+        m.patch_engine_version.clear();
+        m.app_version.clear();
+        m.glossary_sha256.clear();
+        m.third_party_base = false;
         m.ggpk_zh_base_root_offset = 0;
         m.ggpk_zh_base_file_size = 0;
         let _ = save_manifest(backup_dir, &m);
@@ -2385,7 +2671,8 @@ impl Glossary {
         let mut phrases_by_first: HashMap<char, Vec<(String, String)>> =
             HashMap::with_capacity(raw_grouped.len());
         for (first, mut list) in raw_grouped {
-            list.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.len().cmp(&a.1.len())));
+            // Sort strictly by descending source phrase length first (so shorter var_len never shadows longer equal_len!), tie-break by tier
+            list.sort_by(|a, b| b.1.chars().count().cmp(&a.1.chars().count()).then_with(|| a.0.cmp(&b.0)));
             phrases_by_first.insert(
                 first,
                 list.into_iter().map(|(_, s, d)| (s, d)).collect(),
@@ -2679,28 +2966,32 @@ fn patch_uiimages1_txt(raw: &[u8], mode: &str) -> Result<(Vec<u8>, usize), Strin
         }
     }
     if swaps == 0 {
+        // Idempotent compatibility: if a third-party patch already swapped the jaJP FlagIcons lines, do not hard-fail!
+        if text.contains(&dds4k_zh) || text.contains(&dds1k_zh) {
+            return Ok((raw.to_vec(), 0));
+        }
         return Err("art/uiimages1.txt: no FlagIcons lines matched for swap".into());
     }
     Ok((encode_text_with_encoding(&out, enc), swaps))
 }
 
-/// 3) Font preset patcher for `metadata/ui/uisettings.traditional chinese.xml`
+/// 3) Font preset patcher for `metadata/ui/uisettings.traditional chinese.xml` (idempotent against third-party XML edits!)
 fn patch_uisettings_tc_xml(raw: &[u8], font: &str) -> Result<Vec<u8>, String> {
     let (text, enc) = detect_and_decode_text(raw)?;
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
 
-    let insert_lines: Vec<&str> = match font {
+    let insert_lines: Vec<(&str, &str)> = match font {
         "cn_serif" => vec![
-            "\t<InstalledFont id=\"FZFWD\" typeface=\"FZFWZhuZiAOldMinchoD_POE2 D\" quality=\"ClearTypeNatural\" value=\"Art/2DArt/Fonts/FZFWZhuZiAOldMincho-D.ttf\"/>",
-            "\t<InstalledFont id=\"FZFWE\" typeface=\"FZFWZhuZiAOldMinchoE_POE2 E\" quality=\"ClearTypeNatural\" value=\"Art/2DArt/Fonts/FZFWZhuZiAOldMincho-E.ttf\"/>",
-            "\t<InstalledFont id=\"SYHT\" typeface=\"Noto Sans SC\" value=\"Art/2DArt/Fonts/NotoSansSC-Regular.ttf\"/>",
-            "\t<InstalledFont id=\"SYHTB\" typeface=\"Noto Sans SC SemiBold\" value=\"Art/2DArt/Fonts/NotoSansSC-SemiBold.ttf\"/>",
-            "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"FZFWZhuZiAOldMinchoD_POE2 D,FZFWZhuZiAOldMinchoE_POE2 E,Noto Sans SC,Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>",
+            ("id=\"FZFWD\"", "\t<InstalledFont id=\"FZFWD\" typeface=\"FZFWZhuZiAOldMinchoD_POE2 D\" quality=\"ClearTypeNatural\" value=\"Art/2DArt/Fonts/FZFWZhuZiAOldMincho-D.ttf\"/>"),
+            ("id=\"FZFWE\"", "\t<InstalledFont id=\"FZFWE\" typeface=\"FZFWZhuZiAOldMinchoE_POE2 E\" quality=\"ClearTypeNatural\" value=\"Art/2DArt/Fonts/FZFWZhuZiAOldMincho-E.ttf\"/>"),
+            ("id=\"SYHT\"", "\t<InstalledFont id=\"SYHT\" typeface=\"Noto Sans SC\" value=\"Art/2DArt/Fonts/NotoSansSC-Regular.ttf\"/>"),
+            ("id=\"SYHTB\"", "\t<InstalledFont id=\"SYHTB\" typeface=\"Noto Sans SC SemiBold\" value=\"Art/2DArt/Fonts/NotoSansSC-SemiBold.ttf\"/>"),
+            ("id=\"CJK\"", "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"FZFWZhuZiAOldMinchoD_POE2 D,FZFWZhuZiAOldMinchoE_POE2 E,Noto Sans SC,Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>"),
         ],
         "noto_sc" => vec![
-            "\t<InstalledFont id=\"SYHT\" typeface=\"Noto Sans SC\" value=\"Art/2DArt/Fonts/NotoSansSC-Regular.ttf\"/>",
-            "\t<InstalledFont id=\"SYHTB\" typeface=\"Noto Sans SC SemiBold\" value=\"Art/2DArt/Fonts/NotoSansSC-SemiBold.ttf\"/>",
-            "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"Noto Sans SC,Noto Sans SC SemiBold,Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>",
+            ("id=\"SYHT\"", "\t<InstalledFont id=\"SYHT\" typeface=\"Noto Sans SC\" value=\"Art/2DArt/Fonts/NotoSansSC-Regular.ttf\"/>"),
+            ("id=\"SYHTB\"", "\t<InstalledFont id=\"SYHTB\" typeface=\"Noto Sans SC SemiBold\" value=\"Art/2DArt/Fonts/NotoSansSC-SemiBold.ttf\"/>"),
+            ("id=\"CJK\"", "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"Noto Sans SC,Noto Sans SC SemiBold,Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>"),
         ],
         _ => return Ok(raw.to_vec()),
     };
@@ -2709,6 +3000,10 @@ fn patch_uisettings_tc_xml(raw: &[u8], font: &str) -> Result<Vec<u8>, String> {
     let mut inserted = false;
     for raw_line in text.split('\n') {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        // Strip any pre-existing injected node with the same id so re-patching / third-party XML never duplicates nodes!
+        if insert_lines.iter().any(|(id_tok, _)| line.contains(id_tok)) {
+            continue;
+        }
         let mut modified = line.to_string();
         if modified.contains("typeface=\"Noto Sans CJK TC\"") {
             let replacement = match font {
@@ -2738,7 +3033,7 @@ fn patch_uisettings_tc_xml(raw: &[u8], font: &str) -> Result<Vec<u8>, String> {
         }
         out_lines.push(modified);
         if !inserted && line.contains("<Props id=\"PathOfExile\"") {
-            for ins in &insert_lines {
+            for (_, ins) in &insert_lines {
                 out_lines.push((*ins).to_string());
             }
             inserted = true;
@@ -2942,9 +3237,15 @@ impl<'a> Datc64Table<'a> {
         let mut pos = 4usize;
         while pos + 8 <= raw.len() {
             if raw[pos..pos + 8] == magic {
-                if row_count == 0 || (pos - 4) % row_count == 0 {
+                if row_count == 0 {
                     magic_pos = Some(pos);
                     break;
+                } else if (pos - 4) % row_count == 0 {
+                    let cand_rl = (pos - 4) / row_count;
+                    if (1..=4096).contains(&cand_rl) {
+                        magic_pos = Some(pos);
+                        break;
+                    }
                 }
             }
             pos += 1;
@@ -3469,6 +3770,7 @@ fn cmd_apply_global_zh(
     dump_base_dir: Option<&Path>,
     clear_price: bool,
     skip_missing_bundles: bool,
+    meta_args: &PatchMetaArgs,
 ) -> Result<serde_json::Value, String> {
     if mode != "zh_cn_full" && mode != "zh_tw_official" {
         return Err(format!("Unsupported --mode '{}'; expected zh_cn_full or zh_tw_official", mode));
@@ -3505,38 +3807,55 @@ fn cmd_apply_global_zh(
 
     fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
     let bak_idx_path = backup_dir.join("orig_index.bin");
+    let pending_bak_path = backup_dir.join("orig_index.bin.pending");
+    let _ = fs::remove_file(&pending_bak_path);
+    let cmode = meta_args.conflict_mode.as_str();
 
-    // Safety invariant: NEVER overwrite orig_index.bin if cur_idx already has any custom bundle!
-    let (mut orig_idx, orig_sha, used_backup, existing_manifest): (
+    // Safety invariant: NEVER overwrite orig_index.bin if cur_idx already has any custom bundle;
+    // stage orig_index.bin.pending when unpatched and commit atomically right before mutating live files!
+    let (mut orig_idx, orig_sha, used_backup, existing_manifest, has_pending_backup): (
         BundleIndex,
         String,
         bool,
         Option<BackupManifest>,
+        bool,
     ) = if cur_is_patched {
-        drop(cur_idx_bytes);
         let existing_m = existing_manifest_opt.ok_or_else(|| {
-            "Refusing to proceed: client is patched but patch_state.json backup metadata is missing; please restore or verify game files first.".to_string()
+            "检测到客户端已打补丁但缺少 patch_state.json 备份元数据，请先还原或在 Steam/启动器验证游戏文件完整性。".to_string()
         })?;
-        if !bak_idx_path.is_file() || cur_idx_sha != existing_m.patched_index_sha256 {
-            return Err("Refusing to proceed: client is patched but pristine orig_index.bin backup is missing or index changed externally; please verify game files or restore first.".into());
+        let sha_changed_ext = !existing_m.patched_index_sha256.is_empty() && cur_idx_sha != existing_m.patched_index_sha256;
+        if !bak_idx_path.is_file() {
+            return Err("检测到客户端已打补丁但缺少 orig_index.bin 原版备份，请先验证游戏文件完整性。".into());
         }
-        let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
-        let orig_h = sha256_hex(&orig_bytes);
-        if orig_h != existing_m.orig_index_sha256 {
-            return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
+        if sha_changed_ext && cmode != "overwrite" && cmode != "update" {
+            return Err("检测到安装补丁后游戏索引被其他程序修改，请在冲突提醒弹窗中选择「兼容更新」或「彻底覆盖」。".into());
         }
-        let orig_parsed = BundleIndex::parse(&orig_bytes)?;
-        drop(orig_bytes);
-        if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
-            return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
+        if sha_changed_ext && cmode == "update" {
+            // Compatible update: build on current index preserving non-conflicting third-party entries, without overwriting orig_index.bin!
+            let cur_parsed = BundleIndex::parse(&cur_idx_bytes)?;
+            drop(cur_idx_bytes);
+            (cur_parsed, existing_m.orig_index_sha256.clone(), true, Some(existing_m), false)
+        } else {
+            drop(cur_idx_bytes);
+            let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+            let orig_h = sha256_hex(&orig_bytes);
+            if orig_h != existing_m.orig_index_sha256 {
+                return Err("orig_index.bin 原版备份 SHA-256 校验不一致。".into());
+            }
+            let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+            drop(orig_bytes);
+            if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
+                return Err("orig_index.bin 备份本身含自定义补丁包，请验证游戏文件完整性。".into());
+            }
+            (orig_parsed, orig_h, true, Some(existing_m), false)
         }
-        (orig_parsed, orig_h, true, Some(existing_m))
     } else {
-        atomic_write_file(&bak_idx_path, &cur_idx_bytes)?;
+        atomic_write_file(&pending_bak_path, &cur_idx_bytes)?;
         let orig_parsed = BundleIndex::parse(&cur_idx_bytes)?;
         drop(cur_idx_bytes);
-        (orig_parsed, cur_idx_sha.clone(), false, existing_manifest_opt)
+        (orig_parsed, cur_idx_sha.clone(), false, existing_manifest_opt, true)
     };
+    let (tp_bundles_found, _) = detect_third_party_artifacts(game_dir, &orig_idx.bundles);
 
     const LANG_DAT_PATH: &str = "data/balance/languages.dat";
     const UIIMAGES_PATH: &str = "art/uiimages1.txt";
@@ -3838,12 +4157,18 @@ fn cmd_apply_global_zh(
     let zh_uncomp_len = raw_bundle_payload.len() as u32;
     drop(raw_bundle_payload);
 
-    // Add zh_bundle entry to pristine orig_idx & redirect FileRecs
-    let zh_bidx = orig_idx.bundles.len() as u32;
-    orig_idx.bundles.push(BundleRec {
-        name: zh_bundle_name.to_string(),
-        uncompressed_size: zh_uncomp_len,
-    });
+    // Add or reuse zh_bundle entry in orig_idx & redirect FileRecs
+    let zh_bidx = if let Some(pos) = orig_idx.bundles.iter().position(|b| b.name == zh_bundle_name) {
+        orig_idx.bundles[pos].uncompressed_size = zh_uncomp_len;
+        pos as u32
+    } else {
+        let idx_new = orig_idx.bundles.len() as u32;
+        orig_idx.bundles.push(BundleRec {
+            name: zh_bundle_name.to_string(),
+            uncompressed_size: zh_uncomp_len,
+        });
+        idx_new
+    };
     for (vpath, h, off, sz, _) in &placements {
         let fidx = *final_pos_map
             .get(h)
@@ -3859,15 +4184,44 @@ fn cmd_apply_global_zh(
 
     let mut manifest = existing_manifest.unwrap_or_default();
     if !used_backup || manifest.orig_index_sha256.is_empty() {
-        manifest.orig_index_sha256 = orig_sha;
+        manifest.orig_index_sha256 = orig_sha.clone();
+        manifest.third_party_base = !tp_bundles_found.is_empty();
     }
     manifest.patched_index_sha256 = patched_sha.clone();
     manifest.patched_files.clear(); // price slot is not in this index yet
     manifest.zh_patched_files = placements.iter().map(|p| p.0.clone()).collect();
     manifest.zh_mode = mode.to_string();
     manifest.zh_font = font.to_string();
+    if !meta_args.patch_engine_version.is_empty() {
+        manifest.patch_engine_version = meta_args.patch_engine_version.clone();
+    }
+    if !meta_args.app_version.is_empty() {
+        manifest.app_version = meta_args.app_version.clone();
+    }
+    if !meta_args.glossary_sha256.is_empty() {
+        manifest.glossary_sha256 = meta_args.glossary_sha256.clone();
+    }
     manifest.ggpk_zh_base_root_offset = 0;
     manifest.ggpk_zh_base_file_size = 0;
+
+    // Commit staged orig_index.bin.pending -> orig_index.bin atomically right before mutating live game files!
+    if has_pending_backup && pending_bak_path.is_file() {
+        let mut moved = false;
+        for attempt in 0..8 {
+            if fs::rename(&pending_bak_path, &bak_idx_path).is_ok() {
+                moved = true;
+                break;
+            }
+            if attempt < 7 {
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+        if !moved {
+            fs::copy(&pending_bak_path, &bak_idx_path)
+                .map_err(|e| format!("Failed committing orig_index.bin backup: {}", e))?;
+            let _ = fs::remove_file(&pending_bak_path);
+        }
+    }
 
     match &client {
         ClientKind::Bundles2(b2_dir) => {
@@ -3938,58 +4292,43 @@ fn cmd_apply_global_zh(
     drop(encoded_zh_bundle);
     drop(new_idx_bytes);
 
-    // Post-write full SHA-256 readback verification (low-memory streaming scan + auto-rollback on any mismatch!)
-    let verify_idx_bytes = read_current_index_bytes(&client)?;
-    let verify_paths: Vec<String> = placements.iter().map(|p| p.0.clone()).collect();
-    let verify_scan = scan_index_for_paths(verify_idx_bytes, &verify_paths)?;
-    let verify_bidx = verify_scan
-        .bundles
-        .iter()
-        .position(|b| b.name == zh_bundle_name)
-        .ok_or_else(|| {
-            force_rollback_to_original(
-                &client,
-                backup_dir,
-                &manifest.orig_index_sha256,
-                manifest.ggpk_orig_root_offset,
-                manifest.ggpk_orig_file_size,
-            );
-            "Post-write verify missing ZH bundle in index; auto-rolled back!".to_string()
-        })? as u32;
-    let verify_bundle_bytes = read_bundle_bytes(&client, zh_bundle_name)?;
-    let verify_bundle_raw = decompress_bundle_all_owned(verify_bundle_bytes)?;
-    for (vpath, h, _, _, expected_sha) in &placements {
-        let fr = match verify_scan.matched.get(h) {
-            Some(r) => r,
-            None => {
-                force_rollback_to_original(
-                    &client,
-                    backup_dir,
-                    &manifest.orig_index_sha256,
-                    manifest.ggpk_orig_root_offset,
-                    manifest.ggpk_orig_file_size,
-                );
-                return Err(format!("Post-write verify missing {}; auto-rolled back!", vpath));
+    // Post-write full SHA-256 readback verification (ANY failure inside verification guarantees auto-rollback!)
+    let verify_res: Result<(), String> = (|| {
+        let verify_idx_bytes = read_current_index_bytes(&client)?;
+        let verify_paths: Vec<String> = placements.iter().map(|p| p.0.clone()).collect();
+        let verify_scan = scan_index_for_paths(verify_idx_bytes, &verify_paths)?;
+        let verify_bidx = verify_scan
+            .bundles
+            .iter()
+            .position(|b| b.name == zh_bundle_name)
+            .ok_or_else(|| "Post-write verify missing ZH bundle in index".to_string())? as u32;
+        let verify_bundle_bytes = read_bundle_bytes(&client, zh_bundle_name)?;
+        let verify_bundle_raw = decompress_bundle_all_owned(verify_bundle_bytes)?;
+        for (vpath, h, _, _, expected_sha) in &placements {
+            let fr = verify_scan
+                .matched
+                .get(h)
+                .ok_or_else(|| format!("Post-write verify missing {}", vpath))?;
+            let s = fr.offset as usize;
+            let e = s + (fr.size as usize);
+            if fr.bundle_index != verify_bidx
+                || e > verify_bundle_raw.len()
+                || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha
+            {
+                return Err(format!("Post-write SHA-256 verification failed for {}", vpath));
             }
-        };
-        let s = fr.offset as usize;
-        let e = s + (fr.size as usize);
-        if fr.bundle_index != verify_bidx
-            || e > verify_bundle_raw.len()
-            || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha
-        {
-            force_rollback_to_original(
-                &client,
-                backup_dir,
-                &manifest.orig_index_sha256,
-                manifest.ggpk_orig_root_offset,
-                manifest.ggpk_orig_file_size,
-            );
-            return Err(format!(
-                "Post-write SHA-256 verification failed for {}; auto-rolled back!",
-                vpath
-            ));
         }
+        Ok(())
+    })();
+    if let Err(verr) = verify_res {
+        force_rollback_to_original(
+            &client,
+            backup_dir,
+            &manifest.orig_index_sha256,
+            manifest.ggpk_orig_root_offset,
+            manifest.ggpk_orig_file_size,
+        );
+        return Err(format!("{}; auto-rolled back! [rolled_back_to_original]", verr));
     }
 
     save_manifest(backup_dir, &manifest)?;
@@ -4023,7 +4362,9 @@ fn cmd_apply_global_zh(
         "missing_bundles": missing_bundles,
         "missing_bundle_paths_count": missing_bundle_paths.len(),
         "zh_bundle_bytes": zh_bundle_bytes_len,
+        "orig_index_sha256": manifest.orig_index_sha256,
         "patched_index_sha256": patched_sha,
+        "patch_engine_version": manifest.patch_engine_version,
         "verified_readback": true,
     }))
 }
@@ -5425,7 +5766,13 @@ fn run() -> Result<serde_json::Value, String> {
             let stage_dir = PathBuf::from(parse_arg(&args, "--stage-dir").ok_or("Missing --stage-dir <dir>")?);
             let merge_mode = has_flag(&args, "--merge");
             let preserve_zh = has_flag(&args, "--preserve-zh");
-            cmd_apply(&game_dir, &stage_dir, &backup_dir, merge_mode, preserve_zh)
+            let meta_args = PatchMetaArgs {
+                conflict_mode: parse_arg(&args, "--conflict-mode").unwrap_or_default(),
+                patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
+                app_version: parse_arg(&args, "--app-version").unwrap_or_default(),
+                glossary_sha256: parse_arg(&args, "--glossary-sha").unwrap_or_default(),
+            };
+            cmd_apply(&game_dir, &stage_dir, &backup_dir, merge_mode, preserve_zh, &meta_args)
         }
         "apply-global-zh" => {
             let mode = parse_arg(&args, "--mode").unwrap_or_else(|| "zh_cn_full".to_string());
@@ -5434,6 +5781,12 @@ fn run() -> Result<serde_json::Value, String> {
             let dump_base_dir = parse_arg(&args, "--dump-base-dir").map(PathBuf::from);
             let clear_price = has_flag(&args, "--clear-price");
             let skip_missing = has_flag(&args, "--skip-missing-bundles");
+            let meta_args = PatchMetaArgs {
+                conflict_mode: parse_arg(&args, "--conflict-mode").unwrap_or_default(),
+                patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
+                app_version: parse_arg(&args, "--app-version").unwrap_or_default(),
+                glossary_sha256: parse_arg(&args, "--glossary-sha").unwrap_or_default(),
+            };
             cmd_apply_global_zh(
                 &game_dir,
                 &backup_dir,
@@ -5443,9 +5796,10 @@ fn run() -> Result<serde_json::Value, String> {
                 dump_base_dir.as_deref(),
                 clear_price,
                 skip_missing,
+                &meta_args,
             )
         }
-        "restore" => cmd_restore(&game_dir, &backup_dir),
+        "restore" => cmd_restore(&game_dir, &backup_dir, has_flag(&args, "--force")),
         _ => Err(format!("Unknown subcommand: {}", cmd)),
     }
 }
@@ -5657,5 +6011,38 @@ mod tests {
         assert_eq!(fnv1a_64("Data/Balance/"), fnv1a_64("data/balance"));
         // 5) murmur2_ggpk_name uses UTF-16LE for both GGPK v3 and v4
         assert_eq!(murmur2_ggpk_name("Bundles2", 3), murmur2_ggpk_name("bundles2", 4));
+    }
+
+    #[test]
+    fn test_official_bundles_zero_false_positives() {
+        let idx_path = Path::new(r"C:\Users\公司\.gemini\antigravity\brain\0b7ec872-0ff9-43b5-ab41-c44f8913154f\scratch\repro_1005\Bundles2\_.index.bin");
+        if !idx_path.is_file() {
+            return;
+        }
+        let raw_idx = fs::read(idx_path).unwrap();
+        let scan = scan_index_for_paths(raw_idx, &[]).unwrap();
+        let unknown: Vec<&str> = scan
+            .bundles
+            .iter()
+            .filter(|b| !is_any_custom_bundle(&b.name) && !is_known_official_bundle_name(&b.name))
+            .map(|b| b.name.as_str())
+            .collect();
+        let mut uniq_top: Vec<String> = unknown
+            .iter()
+            .map(|s| s.split('/').next().unwrap_or(s).to_string())
+            .collect();
+        uniq_top.sort();
+        uniq_top.dedup();
+        assert!(
+            unknown.is_empty(),
+            "Unexpected official bundle names flagged as third-party ({}), unique prefixes={:?}, samples={:?}",
+            unknown.len(),
+            uniq_top,
+            &unknown[..unknown.len().min(10)]
+        );
+        // Synthetic third-party bundles MUST be detected!
+        assert!(!is_known_official_bundle_name("zhtw_patch"));
+        assert!(!is_known_official_bundle_name("caimogu/zh_mod"));
+        assert!(!is_known_official_bundle_name("custom_no_effects"));
     }
 }

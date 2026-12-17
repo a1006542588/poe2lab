@@ -1152,11 +1152,20 @@ def patch_icon_dds_and_header(
     return new_dds, new_hdr, True
 
 
-def all_icon_target_paths(*, include_maps_tablets: bool = True, include_uncut_gems: bool = True) -> list[str]:
+def all_icon_target_paths(
+    *,
+    include_maps_tablets: bool = True,
+    include_uncut_gems: bool = True,
+    include_map_icons: bool | None = None,
+    include_tablet_icons: bool | None = None,
+) -> list[str]:
     """返回选中的图标 `.dds` 与伴生 `.dds.header` 路径清单（最多 16 引路石 + 8 碑牌 + 3 未切割宝石 = 54 文件）。"""
+    want_maps = include_maps_tablets if include_map_icons is None else bool(include_map_icons)
+    want_tabs = include_maps_tablets if include_tablet_icons is None else bool(include_tablet_icons)
     base_list: list[str] = []
-    if include_maps_tablets:
+    if want_maps:
         base_list.extend(WAYSTONE_DDS_PATHS.values())
+    if want_tabs:
         base_list.extend(TABLET_DDS_SPECS.keys())
     if include_uncut_gems:
         base_list.extend(UNCUT_GEM_DDS_SPECS.keys())

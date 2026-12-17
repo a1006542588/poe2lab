@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from config_store import get_data_dir
+from config_store import APP_VERSION, PATCH_ENGINE_SUMMARY, PATCH_ENGINE_VERSION, get_data_dir
 from icon_patcher import (
     TABLET_DDS_SPECS,
     UNCUT_GEM_DDS_SPECS,
@@ -1020,6 +1020,24 @@ def _clear_sync_meta(bak_dir: Path) -> None:
 
 PRICE_BASE_CACHE_DIRNAME = "price_base_cache"
 VIDEO_SRT_BACKUP_DIRNAME = "video_srt_backup"
+_GLOSSARY_SHA_CACHE: str | None = None
+
+
+def _get_glossary_sha16() -> str:
+    """计算内置 poe2_t2s_glossary.json 的前 16 位 SHA-256 指纹（词库升级时自动触发旧缓存失效与更新提醒）。"""
+    global _GLOSSARY_SHA_CACHE
+    if _GLOSSARY_SHA_CACHE is not None:
+        return _GLOSSARY_SHA_CACHE
+    try:
+        gp = _locate_asset("assets/poe2_t2s_glossary.json")
+        if gp and gp.is_file():
+            h = hashlib.sha256(gp.read_bytes()).hexdigest()[:16]
+            _GLOSSARY_SHA_CACHE = h
+            return h
+    except Exception:
+        pass
+    _GLOSSARY_SHA_CACHE = ""
+    return ""
 
 
 def _load_price_base_cache(
@@ -1027,7 +1045,7 @@ def _load_price_base_cache(
     expected_orig_sha: str,
     expected_zh_mode: str = "",
 ) -> dict[str, Path]:
-    """读取与当前 orig_index_sha256 及 zh_mode 严格绑定的物价底文件缓存（仅含 BaseItemTypes/Words/24张底价图标，~3MB）。"""
+    """读取与当前 orig_index_sha256、zh_mode、补丁引擎版本及词库指纹严格绑定的物价底文件缓存（~3MB）。"""
     if not expected_orig_sha:
         return {}
     cdir = bak_dir / PRICE_BASE_CACHE_DIRNAME
@@ -1039,6 +1057,11 @@ def _load_price_base_cache(
         if str(meta.get("orig_index_sha256") or "") != expected_orig_sha:
             return {}
         if str(meta.get("zh_mode") or "") != str(expected_zh_mode or ""):
+            return {}
+        if str(meta.get("patch_engine_version") or "") != PATCH_ENGINE_VERSION:
+            return {}
+        cur_gl_sha = _get_glossary_sha16()
+        if expected_zh_mode == "zh_cn_full" and cur_gl_sha and str(meta.get("glossary_sha256") or "") != cur_gl_sha:
             return {}
         out: dict[str, Path] = {}
         for vp in (meta.get("files") or []):
@@ -1060,13 +1083,12 @@ def _save_price_base_cache(
     *,
     zh_mode: str = "",
 ) -> None:
-    """持久化未写价的基线底文件快照（含国际服汉化模式标记），供后续 price_only 极速刷价在 2 秒内完成且绝不混用繁简。"""
+    """持久化未写价的基线底文件快照（含国际服汉化模式 + 补丁引擎/词库版本指纹），供极速刷价安全复用。"""
     if not orig_sha or not vpaths:
         return
     cdir = bak_dir / PRICE_BASE_CACHE_DIRNAME
     zh_mode_norm = str(zh_mode or "")
     try:
-        # Merge with existing cache only if both orig_sha and zh_mode match, otherwise start fresh
         existing = _load_price_base_cache(bak_dir, orig_sha, expected_zh_mode=zh_mode_norm)
         if not existing and cdir.exists():
             shutil.rmtree(cdir, ignore_errors=True)
@@ -1088,6 +1110,8 @@ def _save_price_base_cache(
                 {
                     "orig_index_sha256": orig_sha,
                     "zh_mode": zh_mode_norm,
+                    "patch_engine_version": PATCH_ENGINE_VERSION,
+                    "glossary_sha256": _get_glossary_sha16(),
                     "files": sorted(saved_files),
                 },
                 ensure_ascii=False,
@@ -1303,13 +1327,20 @@ def _read_backup_orig_sha(
     insp: dict[str, Any] | None = None,
     zh_res: dict[str, Any] | None = None,
 ) -> str:
-    """尽力解析当前游戏备份对应的原版 _.index.bin SHA-256（供 price_base_cache 精确绑定）。"""
-    for src in (zh_res or {}, insp or {}):
-        sha = str(src.get("orig_index_sha256") or "").strip()
+    """精准解析当前游戏备份对应的原版 _.index.bin SHA-256（彻底杜绝游戏更新后误读旧 SHA 导致缓存中毒！）。"""
+    # 1) 若刚刚执行了 apply-global-zh / apply，优先采信 Rust 刚落盘返回的真实 orig_index_sha256
+    if isinstance(zh_res, dict):
+        sha = str(zh_res.get("orig_index_sha256") or "").strip()
         if sha:
             return sha
-    if insp and not insp.get("is_patched"):
+    # 2) 若当前客户端尚未安装我们的补丁（含游戏刚刚官方更新把旧补丁冲掉的场景！），
+    #    当前 live index_sha256 才是即将备份的真正原版 SHA，绝不误读旧 manifest 的过期 orig_index_sha256！
+    if isinstance(insp, dict) and not insp.get("is_patched"):
         sha = str(insp.get("index_sha256") or "").strip()
+        if sha:
+            return sha
+    if isinstance(insp, dict):
+        sha = str(insp.get("orig_index_sha256") or "").strip()
         if sha:
             return sha
     orig_bin = bak_dir / "orig_index.bin"
@@ -1554,6 +1585,7 @@ def build_price_catalog(
     d2c: float = 60.0,
     min_exalted: float = 2.0,
     include_currency: bool = True,
+    include_gems: bool = True,
     include_uniques: bool = True,
     include_tablets: bool = True,
     include_waystones: bool = True,
@@ -1640,7 +1672,7 @@ def build_price_catalog(
                 if 1 <= tnum <= 16:
                     waystone_live_ex[tnum] = ex_v
             gm = re.search(r"(?:uncut\s+(skill|spirit)\s+gem.*?(?:level|lv\.?)\s*(\d{1,2})|未切割.*?(技能|精魂|精靈)宝石[^\d]{0,4}(\d{1,2}))", nm, re.I)
-            if gm and include_currency:
+            if gm and include_gems:
                 kind = (gm.group(1) or gm.group(3) or "").lower()
                 glv = int(gm.group(2) or gm.group(4) or 0)
                 if glv in (19, 20):
@@ -1965,7 +1997,7 @@ def _fallback_render_gem_bookmark_rgba(tier: int, width: int, height: int, orig_
 # True-Color `.csd` Parser with Native Numeric Range Splitting (Double-Brace Safe!)
 # =========================================================================
 
-_CSD_ENTRY_RE = re.compile(r'^(\s*)([^"\n]+?)(\s+")([^"]+)(".*)$')
+_CSD_ENTRY_RE = re.compile(r'^(\s*)([^"\n]+?)(\s+")((?:\\.|[^"\\])+)(".*)$')
 _CSD_OUTER_COLOR_RE = re.compile(r"^<([a-zA-Z0-9_:(),]+)>\{\{(.*)\}\}$")
 _CSD_OLD_BADGE_RE = re.compile(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心|自定|BD)[^\[\]|]{1,28}\]$")
 _CSD_KW_STRIP_RE = re.compile(r"\[[^\[\]|]+\|([^\[\]]+)\]")
@@ -1974,8 +2006,11 @@ _CSD_NEG_TEXT_RE = re.compile(r"(?:降低|减少|減少|更少|总降|總降|red
 
 def _strip_csd_outer_color(inner: str) -> str:
     s = inner
-    m = _CSD_OUTER_COLOR_RE.match(s)
-    if m:
+    # 防御第三方补丁嵌套多层 <tag>{{...}}：循环剥离直到干净正文
+    for _ in range(3):
+        m = _CSD_OUTER_COLOR_RE.match(s)
+        if not m:
+            break
         s = m.group(2)
     return _CSD_OLD_BADGE_RE.sub("", s)
 
@@ -2529,6 +2564,26 @@ class PricePatchEngine:
         state = "patched" if is_patched else "original"
         if res.get("game_updated_since_patch"):
             state = "game_updated"
+
+        cur_glossary_sha = _get_glossary_sha16()
+        installed_patch_ver = str(res.get("patch_engine_version") or "").strip()
+        installed_glossary_sha = str(res.get("glossary_sha256") or "").strip()
+        patch_update_available = False
+        patch_update_reason = ""
+        if is_patched and state == "patched":
+            if installed_patch_ver != PATCH_ENGINE_VERSION:
+                patch_update_available = True
+                old_lbl = f"v{installed_patch_ver}" if installed_patch_ver else "早期版本"
+                patch_update_reason = f"补丁引擎已升级至 v{PATCH_ENGINE_VERSION}（游戏内当前为 {old_lbl}）：{PATCH_ENGINE_SUMMARY}"
+            elif is_zh_patched and str(res.get("zh_mode") or "") == "zh_cn_full" and cur_glossary_sha and installed_glossary_sha and installed_glossary_sha != cur_glossary_sha:
+                patch_update_available = True
+                patch_update_reason = f"内置国际服汉化词库已更新（{installed_glossary_sha[:8]} → {cur_glossary_sha[:8]}），建议一键重新写入补丁生效"
+
+        tp_bundles = list(res.get("third_party_bundles") or [])
+        tp_backups = list(res.get("third_party_backups") or [])
+        ext_mod_after = bool(res.get("external_modified_after_patch", False))
+        tp_detected = bool(res.get("third_party_detected") or tp_bundles or tp_backups or ext_mod_after)
+
         res["tool_ready"] = tool_ready
         res["state"] = state
         res["game_dir"] = str(gp)
@@ -2539,6 +2594,15 @@ class PricePatchEngine:
         res["zh_mode"] = str(res.get("zh_mode") or "")
         res["zh_font"] = str(res.get("zh_font") or "")
         res["zh_patched_count"] = int(res.get("zh_patched_count") or 0)
+        res["installed_patch_version"] = installed_patch_ver
+        res["latest_patch_version"] = PATCH_ENGINE_VERSION
+        res["patch_update_available"] = patch_update_available
+        res["patch_update_reason"] = patch_update_reason
+        res["third_party_detected"] = tp_detected
+        res["third_party_bundles"] = tp_bundles
+        res["third_party_backups"] = tp_backups
+        res["external_modified_after_patch"] = ext_mod_after
+        res["third_party_base"] = bool(res.get("third_party_base", False))
         res["has_legacy_zhtw_backup"] = bool(res.get("has_legacy_zhtw_backup", legacy_zhtw))
         res["is_cn_native_client"] = is_cn_native_client
         res["last_meta"] = last_meta
@@ -2565,6 +2629,7 @@ class PricePatchEngine:
         price_only: bool = False,
         sync_trigger: str = "manual",
         allow_partial_zh: bool = False,
+        conflict_mode: str = "",
     ) -> dict[str, Any]:
         """一键统一合成：国际服完整汉化（简体全词库/官方繁中 + 字体 + Act1-5 过场字幕）+ 12 大全功能补丁 / 2 秒极速增量刷价 → SHA-256 读回校验落盘！"""
         t_start = time.perf_counter()
@@ -2598,11 +2663,15 @@ class PricePatchEngine:
         global_zh_subtitles = bool(opts.get("global_zh_subtitles", True))
 
         inc_icons = bool(opts.get("include_icon_overhaul", True))
+        inc_map_icons = bool(opts.get("include_map_icons", inc_icons)) if "include_map_icons" in opts else inc_icons
+        inc_tablet_icons = bool(opts.get("include_tablet_icons", inc_icons)) if "include_tablet_icons" in opts else inc_icons
+        inc_any_map_or_tab_icon = inc_map_icons or inc_tablet_icons
         inc_uncut_gems = bool(opts.get("include_uncut_gems", True))
         inc_arabic = bool(opts.get("include_arabic_numerals", True))
         icon_show_price = bool(opts.get("icon_show_price", True))
         icon_style = "vanilla_badge" if str(opts.get("icon_style") or "banana_art") == "vanilla_badge" else "banana_art"
         inc_cur = bool(opts.get("include_currency", True))
+        inc_gems = bool(opts.get("include_gems", inc_cur)) if "include_gems" in opts else inc_cur
         inc_uniq = bool(opts.get("include_uniques", True))
         inc_tab = bool(opts.get("include_tablets", True))
         inc_ws = bool(opts.get("include_waystones", True))
@@ -2640,7 +2709,7 @@ class PricePatchEngine:
         has_custom_exp = bool(custom_active and custom_rules.get("expedition_overrides"))
 
         has_any_functional = bool(
-            inc_icons or inc_uncut_gems or inc_arabic or inc_cur or inc_uniq
+            inc_any_map_or_tab_icon or inc_uncut_gems or inc_arabic or inc_cur or inc_gems or inc_uniq
             or inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp
             or inc_mini or inc_purp or inc_craft or custom_active
         )
@@ -2693,6 +2762,54 @@ class PricePatchEngine:
                 return {"ok": False, "error": err_msg}
 
         orig_idx_sha = _read_backup_orig_sha(bak_dir, insp)
+        cmode = str(conflict_mode or "").strip().lower()
+        if cmode not in ("", "update", "overwrite"):
+            cmode = ""
+
+        # =============================================================
+        # 写入前第三方补丁 / 外部修改查验（未选择处理方式时绝不改动游戏文件，先弹窗让用户选「兼容更新」或「彻底覆盖」！）
+        # =============================================================
+        if not price_only:
+            tp_bundles = list(insp.get("third_party_bundles") or [])
+            tp_backups = list(insp.get("third_party_backups") or [])
+            ext_mod_after = bool(insp.get("external_modified_after_patch", False))
+            tp_detected = bool(insp.get("third_party_detected") or tp_bundles or tp_backups or ext_mod_after)
+            if tp_detected and not cmode:
+                reasons: list[str] = []
+                if tp_bundles:
+                    reasons.append(f"索引中存在 {len(tp_bundles)} 个第三方自定义补丁包：{', '.join(tp_bundles[:4])}" + (" 等" if len(tp_bundles) > 4 else ""))
+                if tp_backups:
+                    reasons.append(f"目录中存在第三方补丁文件/备份：{', '.join(tp_backups[:4])}" + (" 等" if len(tp_backups) > 4 else ""))
+                if ext_mod_after:
+                    reasons.append("检测到您安装流放实验室补丁后，其他补丁/程序再次修改了游戏索引文件 _.index.bin")
+                summary_txt = "；".join(reasons) or "检测到游戏客户端已安装其他第三方补丁"
+                _emit(100, "检测到其他补丁 · 等待您选择更新或覆盖", summary_txt, "idle")
+                return {
+                    "ok": False,
+                    "code": "third_party_conflict",
+                    "state": "third_party_conflict",
+                    "conflict_info": {
+                        "third_party_bundles": tp_bundles,
+                        "third_party_backups": tp_backups,
+                        "external_modified_after_patch": ext_mod_after,
+                        "has_legacy_zhtw_backup": bool(insp.get("has_legacy_zhtw_backup")),
+                        "has_our_pristine_backup": bool(insp.get("has_backup")),
+                        "client_kind": str(insp.get("client_kind") or "bundles2"),
+                        "reasons": reasons,
+                        "summary": summary_txt,
+                    },
+                    "error": f"检测到客户端已安装其他补丁：{summary_txt}。请选择「兼容更新」或「彻底覆盖」。",
+                }
+
+        cur_glossary_sha = _get_glossary_sha16()
+        meta_cli_flags = [
+            "--patch-engine-version", PATCH_ENGINE_VERSION,
+            "--app-version", APP_VERSION,
+        ]
+        if cur_glossary_sha:
+            meta_cli_flags.extend(["--glossary-sha", cur_glossary_sha])
+        if cmode:
+            meta_cli_flags.extend(["--conflict-mode", cmode])
 
         work_dir = Path(tempfile.mkdtemp(prefix="poe2lab_pp_"))
         try:
@@ -2703,15 +2820,23 @@ class PricePatchEngine:
             legacy_migrated = False
 
             # =============================================================
-            # 阶段 A/B：旧版独立汉化防污染迁移 + 国际服统一完整汉化层（仅全量写入时执行）
+            # 阶段 A/B：游戏更新后旧字幕清理 + 旧版独立汉化覆盖迁移 + 国际服统一完整汉化层
             # =============================================================
             if not price_only:
-                # 0) 无论是否勾选国际服汉化，只要检测到旧版 .poe2-zhtw-backups 存在，
-                #    都必须先无损还原旧版汉化，防止把已改过的 _.index.bin 误备份成 orig_index.bin！
-                if insp.get("has_legacy_zhtw_backup") or (gp / ".poe2-zhtw-backups").exists():
-                    _emit(13, "步骤 2/6 · 自动迁移旧版独立汉化", "检测到旧版 .poe2-zhtw-backups，正在安全无损还原旧版并建立干净原版快照…")
+                # 若检测到游戏刚更新（旧补丁已被官服冲掉），先清掉过期过场字幕备份状态以便重新备份新版原字幕
+                if insp.get("game_updated_since_patch") and (bak_dir / VIDEO_SRT_BACKUP_DIRNAME).exists():
+                    shutil.rmtree(bak_dir / VIDEO_SRT_BACKUP_DIRNAME, ignore_errors=True)
+                    _clear_price_base_cache(bak_dir)
+
+                # 仅在用户选择「彻底覆盖 (overwrite)」或未触发冲突（兼容路径）时，才主动卸载旧版 .poe2-zhtw-backups；
+                # 若用户明确选择「兼容更新 (update)」，保留第三方不冲突文件、直接叠加更新！
+                if cmode != "update" and (insp.get("has_legacy_zhtw_backup") or (gp / ".poe2-zhtw-backups").exists()):
+                    _emit(13, "步骤 2/6 · 彻底覆盖：先无损清理旧版独立汉化", "正在还原旧版 .poe2-zhtw-backups 并建立干净原版快照…")
                     if insp.get("is_patched") or is_zh_installed or is_price_installed:
-                        pre_rest = self._run_tool(["restore", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=60)
+                        pre_cmd = ["restore", "--game", str(gp), "--backup-dir", str(bak_dir)]
+                        if insp.get("external_modified_after_patch") or cmode == "overwrite":
+                            pre_cmd.append("--force")
+                        pre_rest = self._run_tool(pre_cmd, timeout=60)
                         if not pre_rest.get("ok"):
                             err_msg = f"迁移旧版汉化前还原当前补丁失败：{pre_rest.get('error')}"
                             _emit(100, "迁移失败", err_msg, "error")
@@ -2731,6 +2856,7 @@ class PricePatchEngine:
                         return {"ok": False, "error": err_msg}
                     langs_found = [str(x).lower() for x in (insp.get("languages_found") or [])]
                     is_cn_native_client = "simplified chinese" in langs_found
+                    global_zh_active = bool(inc_global_zh and (not is_cn_native_client) and ("traditional chinese" in langs_found))
                     is_zh_installed = bool(insp.get("is_zh_patched", False))
                     is_price_installed = bool(insp.get("is_price_patched", bool(insp.get("is_patched")) and not is_zh_installed))
                     orig_idx_sha = _read_backup_orig_sha(bak_dir, insp)
@@ -2755,6 +2881,7 @@ class PricePatchEngine:
                         "--font", effective_zh_font,
                         "--glossary", str(glossary_path),
                         "--dump-base-dir", str(zh_dump_dir),
+                        *meta_cli_flags,
                     ]
                     if not has_any_functional:
                         zh_cmd.append("--clear-price")
@@ -2830,6 +2957,7 @@ class PricePatchEngine:
                         meta = {
                             "updated_at": time.strftime("%Y-%m-%d %H:%M"),
                             "realm": realm,
+                            "patch_engine_version": PATCH_ENGINE_VERSION,
                             "zh_active": True,
                             "zh_only": True,
                             "zh_mode": global_zh_mode,
@@ -2874,6 +3002,11 @@ class PricePatchEngine:
                             "elapsed_sec": elapsed_sec,
                             "client_kind": zh_res.get("client_kind") or insp.get("client_kind"),
                             "verified_readback": bool(zh_res.get("verified_readback", True)),
+                            "installed_patch_version": PATCH_ENGINE_VERSION,
+                            "latest_patch_version": PATCH_ENGINE_VERSION,
+                            "patch_update_available": False,
+                            "game_updated_since_patch": False,
+                            "conflict_mode": cmode,
                             "meta": meta,
                             "message": done_msg,
                         }
@@ -2910,15 +3043,16 @@ class PricePatchEngine:
             if price_only and orig_idx_sha:
                 cand_cache = _load_price_base_cache(bak_dir, orig_idx_sha, expected_zh_mode=effective_zh_mode)
                 if cand_cache:
-                    need_base_chk = inc_cur or inc_tab or inc_ws or inc_purp or inc_craft
+                    need_base_chk = inc_cur or inc_gems or inc_tab or inc_ws or inc_purp or inc_craft
                     req_keys: list[str] = []
                     for lg in chosen_langs:
                         if need_base_chk:
                             req_keys.append("data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64")
                         if inc_uniq:
                             req_keys.append("data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64")
-                    if inc_icons:
+                    if inc_map_icons:
                         req_keys.extend(WAYSTONE_DDS_PATHS.values())
+                    if inc_tablet_icons:
                         req_keys.extend(TABLET_DDS_SPECS.keys())
                     if req_keys and all(k in cand_cache for k in req_keys):
                         cached_price_map = cand_cache
@@ -2944,7 +3078,7 @@ class PricePatchEngine:
             word_paths: list[str] = []
             cstr_paths: list[str] = []
             mini_paths: list[str] = []
-            need_base = inc_cur or inc_tab or inc_ws or inc_purp or inc_craft
+            need_base = inc_cur or inc_gems or inc_tab or inc_ws or inc_purp or inc_craft
 
             for lg in chosen_langs:
                 bp = "data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64"
@@ -2970,9 +3104,9 @@ class PricePatchEngine:
             exp_csd = "data/statdescriptions/expedition_relic_stat_descriptions.csd"
             chest_csd = "data/statdescriptions/chest_stat_descriptions.csd"
 
-            use_tablet_csd = (not price_only) and inc_tab and (tablet_csd in avail_set or bool(avail_set))
-            use_map_csd = (not price_only) and (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set or bool(avail_set))
-            use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab or has_custom_main) and (main_csd in avail_set or bool(avail_set))
+            use_tablet_csd = (not price_only) and inc_tab and (tablet_csd in avail_set)
+            use_map_csd = (not price_only) and (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set)
+            use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab or has_custom_main) and (main_csd in avail_set)
             use_exp_csd = (not price_only) and (inc_exp or has_custom_exp) and (exp_csd in avail_set)
             use_chest_csd = (not price_only) and inc_exp and (chest_csd in avail_set)
 
@@ -2986,13 +3120,18 @@ class PricePatchEngine:
                 if flag:
                     extract_paths.append(vp)
 
-            # 16 阶引路石 + 8 大碑牌（+ 非 price_only 时 3 类未切割宝石）`.dds` 与伴生 `.dds.header`
+            # 16 阶引路石 + 8 大碑牌（支持独立勾选！）+ 非 price_only 时 3 类未切割宝石 `.dds` 与伴生 `.dds.header`
             icon_dds_list: list[str] = []
             icon_hdr_set: set[str] = set()
-            want_maps_tablets = inc_icons
+            want_maps_tablets = inc_any_map_or_tab_icon
             want_uncut_gems = (not price_only) and inc_uncut_gems
             if want_maps_tablets or want_uncut_gems:
-                for vp in all_icon_target_paths(include_maps_tablets=want_maps_tablets, include_uncut_gems=want_uncut_gems):
+                for vp in all_icon_target_paths(
+                    include_maps_tablets=want_maps_tablets,
+                    include_uncut_gems=want_uncut_gems,
+                    include_map_icons=inc_map_icons,
+                    include_tablet_icons=inc_tablet_icons,
+                ):
                     if vp in avail_set:
                         extract_paths.append(vp)
                         if vp.endswith(".dds"):
@@ -3027,6 +3166,7 @@ class PricePatchEngine:
                 d2c=d2c,
                 min_exalted=min_ex,
                 include_currency=inc_cur,
+                include_gems=inc_gems,
                 include_uniques=inc_uniq,
                 include_tablets=inc_tab,
                 include_waystones=inc_ws,
@@ -3148,9 +3288,10 @@ class PricePatchEngine:
                     )
                     if not ext_res.get("ok"):
                         err_txt = str(ext_res.get("error") or "")
+                        err_low = err_txt.lower()
                         # 若极少数精简测试固件缺少 Tiny.V* 或 uiimages 分包，允许对可选附加资产降级，但核心数据表仍强校验！
                         optional_paths = icon_hdr_set | set(bookmark_dds_list) | bookmark_hdr_set | ({WAYSTONE_SUBGROUPS_PATH} if use_waystone_subgroups else set())
-                        if optional_paths and any(tok in err_txt for tok in ("Tiny.", "uiimages")):
+                        if optional_paths and any(tok in err_low for tok in ("tiny.", "uiimages")):
                             fb_res = self._run_tool(
                                 [
                                     "extract",
@@ -3468,9 +3609,20 @@ class PricePatchEngine:
                     _stage(vpath, new_bytes)
 
             if staged_count == 0:
-                err_msg = "当前勾选项未命中可改写条目，请先同步行情或开启至少一个模块。"
+                zh_note = "（注意：国际服汉化层已安全写入，仅功能补丁未命中条目）" if global_zh_active else ""
+                err_msg = f"当前勾选项未命中可改写条目，请先同步行情或开启至少一个模块。{zh_note}"
                 _emit(100, "未命中条目", err_msg, "error")
-                return {"ok": False, "error": err_msg}
+                ret_zero: dict[str, Any] = {"ok": False, "error": err_msg}
+                if global_zh_active:
+                    ret_zero.update({
+                        "state": "patched",
+                        "is_patched": True,
+                        "is_zh_patched": True,
+                        "is_price_patched": False,
+                        "zh_mode": global_zh_mode,
+                        "zh_font": effective_zh_font,
+                    })
+                return ret_zero
 
             _emit(
                 84,
@@ -3484,6 +3636,7 @@ class PricePatchEngine:
                 "--game", str(gp),
                 "--stage-dir", str(stg_dir),
                 "--backup-dir", str(bak_dir),
+                *meta_cli_flags,
             ]
             if price_only:
                 apply_cmd.append("--merge")
@@ -3491,11 +3644,29 @@ class PricePatchEngine:
                 apply_cmd.append("--preserve-zh")
             app_res = self._run_tool(apply_cmd, timeout=150)
             if not app_res.get("ok"):
-                zh_note = "（国际服汉化层已保留，仅功能补丁未写入，可重试或一键还原）" if global_zh_active else ""
-                err_msg = f"写入客户端功能补丁失败：{app_res.get('error')}{zh_note}"
+                raw_err = str(app_res.get("error") or "")
+                rolled_back_all = "[rolled_back_to_original]" in raw_err
+                if rolled_back_all:
+                    if (bak_dir / VIDEO_SRT_BACKUP_DIRNAME).exists():
+                        _restore_cutscene_subtitles(gp, bak_dir)
+                    _clear_sync_meta(bak_dir)
+                    _clear_price_base_cache(bak_dir)
+                zh_note = (
+                    "（写后校验异常已自动全量回滚至原版，原文件 100% 完好）"
+                    if rolled_back_all
+                    else ("（国际服汉化层已保留，仅功能补丁未写入，可重试或一键还原）" if global_zh_active else "")
+                )
+                err_msg = f"写入客户端功能补丁失败：{raw_err.replace('[rolled_back_to_original]', '').strip()}{zh_note}"
                 _emit(100, "写入失败（已自动保护原文件）", err_msg, "error")
                 fail_ret2: dict[str, Any] = {"ok": False, "error": err_msg}
-                if global_zh_active:
+                if rolled_back_all:
+                    fail_ret2.update({
+                        "state": "original",
+                        "is_patched": False,
+                        "is_zh_patched": False,
+                        "is_price_patched": False,
+                    })
+                elif global_zh_active:
                     fail_ret2.update({
                         "state": "patched",
                         "is_patched": True,
@@ -3609,6 +3780,7 @@ class PricePatchEngine:
                 meta = {
                     "updated_at": time.strftime("%Y-%m-%d %H:%M"),
                     "realm": realm,
+                    "patch_engine_version": PATCH_ENGINE_VERSION,
                     "d2e": round(d2e, 1),
                     "d2c": round(d2c, 1),
                     "min_exalted": min_ex,
@@ -3686,6 +3858,11 @@ class PricePatchEngine:
                 "elapsed_sec": elapsed_sec,
                 "client_kind": app_res.get("client_kind"),
                 "verified_readback": bool(app_res.get("verified_readback")),
+                "installed_patch_version": PATCH_ENGINE_VERSION,
+                "latest_patch_version": PATCH_ENGINE_VERSION,
+                "patch_update_available": False,
+                "game_updated_since_patch": False,
+                "conflict_mode": cmode,
                 "meta": meta,
                 "sync_meta": sync_meta,
                 **sync_meta,

@@ -623,9 +623,9 @@
         </div>`;
     }
 
-    // PoB2 换装对比结果块（修正读取 cmp.deltas / cmp.slot_label / cmp.has_pob_baseline）
+    // PoB2 换装对比结果块（仅可穿戴装备展示）
     let cmpBlock = "";
-    if (cmp && cmp.ok) {
+    if (cmp && cmp.ok && !cmp.non_equippable && (cmp.slot_label || cmp.slot)) {
       const d = cmp.deltas || cmp.delta || {};
       const slotLbl = cmp.slot_label || cmp.slot || "";
       if (cmp.has_pob_baseline) {
@@ -684,16 +684,21 @@
       const checked = typeof m.auto_checked === "boolean" ? m.auto_checked : Boolean(m.default_checked);
       const badgeText = m.tier_badge || (isImp ? "基底" : (m.tier ? `T${m.tier}` : ""));
       const tooltip = m.zh !== m.raw ? `原文: ${m.raw}` : "";
+      const hasMax = m.max_val !== null && m.max_val !== undefined;
+      const hasMin = m.min_val !== null && m.min_val !== undefined;
+      const boundKind = hasMax ? "max" : "min";
+      const boundVal = hasMax ? m.max_val : m.min_val;
+      const boundTitle = hasMax ? "查询上限值（反向/负值词缀）" : "查询最低下限值（默认当前值 85%）";
       return `
         <div class="mod-row ${cls}"${tooltip ? ` title="${esc(tooltip)}"` : ""}>
           <div class="mod-filter-row">
             ${canFilter
-              ? `<input type="checkbox" class="mod-filter-check" data-mod-idx="${globalIdx}" data-stat-id="${esc(m.stat_id)}" ${checked ? "checked" : ""} aria-label="勾选此词缀查同款" />`
+              ? `<input type="checkbox" class="mod-filter-check" data-mod-idx="${globalIdx}" data-stat-id="${esc(m.stat_id)}" data-bound="${boundKind}" ${checked ? "checked" : ""} aria-label="勾选此词缀查同款" />`
               : `<span style="width:14px;flex-shrink:0"></span>`}
             ${badgeText ? `<span class="${tierBadgeClass(m)} mono">${esc(badgeText)}</span>` : ""}
             <div class="mod-zh mod-compact-text">${esc(m.zh)}</div>
-            ${canFilter && m.min_val !== null && m.min_val !== undefined
-              ? `<input type="number" step="any" class="mod-filter-min mono" id="mod-min-${globalIdx}" value="${esc(m.min_val)}" title="查询最低下限值（默认当前值 85%）" />`
+            ${canFilter && (hasMax || hasMin)
+              ? `<input type="number" step="any" class="mod-filter-min mono" id="mod-min-${globalIdx}" value="${esc(boundVal)}" title="${boundTitle}" />`
               : ""}
           </div>
         </div>`;
@@ -857,9 +862,10 @@
     }
     const filters = checks.map((chk) => {
       const idx = chk.dataset.modIdx;
+      const bound = chk.dataset.bound === "max" ? "max" : "min";
       const minInp = document.getElementById("mod-min-" + idx);
       const item = { stat_id: chk.dataset.statId };
-      if (minInp && minInp.value !== "") item.min = Number(minInp.value);
+      if (minInp && minInp.value !== "") item[bound] = Number(minInp.value);
       return item;
     });
     const btn = document.getElementById("btn-filtered-trade");
@@ -1371,7 +1377,7 @@
       icon_style: String(document.getElementById("pp-icon-style")?.value || "banana_art"),
       include_currency: curOn,
       include_uniques: uniqOn,
-      include_waystones: gemsOn || mapIcons,
+      include_waystones: mapIcons,
       include_gems: gemsOn,
       include_map_hazards: mapDangerOn,
       include_tablets: tabOn,
@@ -1804,15 +1810,22 @@
   function _formatPatchMetaLine(meta, statusObj) {
     if (!meta || !meta.updated_at) return "";
     const zhCnt = Number(meta.zh_patched_count || statusObj?.zh_patched_count || 0);
-    const parts = [
-      `图标 ${meta.icons_patched || 0}`,
-      `物品 ${meta.base_items_patched || 0}`,
-      `词缀 ${(meta.hazards_and_affixes_patched || 0) + (meta.waystone_yield_patched || 0)}`,
-      `碑牌 ${meta.tablet_mods_patched || 0}`,
-      `小地图 ${meta.minimap_icons_patched || 0}`,
-    ];
-    if (zhCnt > 0) parts.unshift(`汉化 ${zhCnt}`);
-    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)} · 1D=${esc(meta.d2e)}E · 共写入 ${esc(meta.files_patched || zhCnt || 0)} 项资源（${esc(parts.join(" · "))}）</div>`;
+    const isPureZh = Boolean(meta.zh_only) || (statusObj?.is_zh_patched && !statusObj?.is_price_patched);
+    const parts = isPureZh
+      ? [`汉化 ${zhCnt || meta.files_patched || 0}`]
+      : [
+          `图标 ${meta.icons_patched || 0}`,
+          `物品 ${meta.base_items_patched || 0}`,
+          `词缀 ${(meta.hazards_and_affixes_patched || 0) + (meta.waystone_yield_patched || 0)}`,
+          `碑牌 ${meta.tablet_mods_patched || 0}`,
+          `小地图 ${meta.minimap_icons_patched || 0}`,
+        ];
+    if (!isPureZh && zhCnt > 0) parts.unshift(`汉化 ${zhCnt}`);
+    const ratePart = (!isPureZh && meta.d2e !== undefined && meta.d2e !== null && Number(meta.d2e) > 0)
+      ? ` · 1D=${esc(meta.d2e)}E`
+      : "";
+    const verPart = meta.patch_engine_version ? ` · 引擎 v${esc(meta.patch_engine_version)}` : "";
+    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)}${ratePart}${verPart} · 共写入 ${esc(meta.files_patched || zhCnt || 0)} 项资源（${esc(parts.join(" · "))}）</div>`;
   }
 
   function _renderSubTab5ZhLog(res) {
@@ -1958,9 +1971,12 @@
       } else if (res.message) {
         log.innerHTML = `<div style="color:var(--emerald);font-weight:600">${esc(res.message)}</div>` + _formatPatchMetaLine(meta, res);
       } else if (res.ok) {
-        const bakTxt = res.has_backup ? "SHA-256 原版备份完好" : "首次写入时自动创建原版备份";
+        let bakTxt = res.has_backup ? "SHA-256 原版备份完好" : "首次写入时自动创建原版备份";
         let stateDesc = "原版客户端（尚未写入补丁）";
-        if (isZhPatched && isPricePatched) {
+        if (res.state === "game_updated" || res.game_updated_since_patch) {
+          stateDesc = "<span style='color:var(--gold-bright);font-weight:700'>检测到《流放之路 2》刚刚官方更新，旧补丁已被官服覆盖！</span>";
+          bakTxt = "点击「写入补丁」将自动基于新版游戏索引重新建立安全备份并恢复补丁";
+        } else if (isZhPatched && isPricePatched) {
           const modeTag = res.zh_mode === "zh_tw_official" ? "官方繁中" : "完整简中";
           stateDesc = `<span style='color:var(--emerald)'>已融合写入：国际服${modeTag} + 功能补丁</span>`;
         } else if (isZhPatched) {
@@ -1969,12 +1985,22 @@
         } else if (anyPatched) {
           stateDesc = "<span style='color:var(--emerald)'>已写入流放实验室功能补丁</span>";
         }
+        const extraNotices = [];
+        if (res.patch_update_available && res.patch_update_reason) {
+          extraNotices.push(`<div style="margin-top:4px;color:var(--cyan-bright);font-weight:600">✨ ${esc(res.patch_update_reason)}</div>`);
+        }
+        if (res.third_party_detected) {
+          const tpItems = [...(res.third_party_bundles || []), ...(res.third_party_backups || [])].slice(0, 4);
+          extraNotices.push(`<div style="margin-top:4px;color:var(--gold-bright)">⚠️ 检测到其他补丁特征${tpItems.length ? `（${esc(tpItems.join("、"))}）` : ""}，点击「写入补丁」时将弹窗供您选择「兼容更新」或「彻底覆盖」。</div>`);
+        }
         log.innerHTML = `<div><strong>客户端状态：</strong>${stateDesc}</div>` +
           `<div class="dim" style="margin-top:3px">${bakTxt}${res.index_sha256 ? ` · 校验 <code>${esc(String(res.index_sha256).slice(0, 12))}</code>` : ""}</div>` +
+          extraNotices.join("") +
           _formatPatchMetaLine(meta, res);
       }
     }
 
+    onPatchAlertStatus(res);
     _renderSubTab5ZhLog(res);
     syncGlobalZhUiState();
 
@@ -2119,16 +2145,60 @@
     }
   }
 
-  async function applyPricePatchNow() {
+  let _pendingPatchConflict = null;
+
+  function openPatchConflictModal(conflictInfo, pendingAction) {
+    _pendingPatchConflict = pendingAction || null;
+    closeModals(true);
+    const sumEl = document.getElementById("pc-conflict-summary");
+    const listEl = document.getElementById("pc-conflict-list");
+    const reasons = Array.isArray(conflictInfo?.reasons) && conflictInfo.reasons.length
+      ? conflictInfo.reasons
+      : [conflictInfo?.summary || "检测到客户端已安装其他第三方补丁或外部索引改动。"];
+    if (sumEl) {
+      sumEl.textContent = "在写入前查验发现当前游戏客户端已存在其他补丁，为 100% 保护游戏文件尚未执行写入，请选择继续方式：";
+    }
+    if (listEl) {
+      listEl.innerHTML = reasons.map((r) => `<li>${esc(r)}</li>`).join("");
+    }
+    const m = document.getElementById("modal-patch-conflict");
+    if (m) m.hidden = false;
+    _setBackgroundInert(true);
+  }
+
+  function resolvePatchConflict(mode) {
+    const pending = _pendingPatchConflict;
+    _pendingPatchConflict = null;
+    closeModals(true);
+    if (!pending) return;
+    if (pending.kind === "pure_zh") {
+      applyPureGlobalZhNow(mode);
+    } else {
+      applyPricePatchNow(mode);
+    }
+  }
+
+  async function applyPricePatchNow(conflictMode = "") {
+    const cmode = typeof conflictMode === "string" ? conflictMode : "";
     const log = document.getElementById("pp-status-log");
     _setPatchCommandButtonsBusy(true, "apply");
-    _startPricePatchProgress("步骤 1/6 · 正在启动补丁任务", "正在校验运行环境与同步 1.0 实时行情…");
+    _startPricePatchProgress(
+      cmode === "update"
+        ? "步骤 1/6 · 正在以「兼容更新」模式写入补丁"
+        : (cmode === "overwrite" ? "步骤 1/6 · 正在以「彻底覆盖」模式写入补丁" : "步骤 1/6 · 正在查验环境与启动补丁任务"),
+      "正在校验运行环境、第三方补丁状态与同步 1.0 实时行情…",
+    );
     if (log) log.textContent = "正在执行客户端补丁，请留意顶栏下方实时进度条…";
     try {
       const opts = _readPricePatchFormOpts();
       const gdir = document.getElementById("patch-game-dir")?.value || "";
-      const res = await apiCall("apply_price_patch", opts, gdir);
+      const res = await apiCall("apply_price_patch", opts, gdir, true, cmode);
       _stopPricePatchTimer();
+      if (res?.code === "third_party_conflict") {
+        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请在弹窗中选择「兼容更新」或「彻底覆盖」", "idle");
+        openPatchConflictModal(res.conflict_info || {}, { kind: "full", opts, gdir });
+        return;
+      }
       if (res?.ok) {
         _setPricePatchProgressUi(100, "全部完成 · SHA-256 逐文件读回校验通过", res.message || "补丁写入成功，现在可以启动游戏！", "done");
         capturePatchBaseline();
@@ -2177,7 +2247,6 @@
   function jumpToPricePatch() {
     switchTab("patches");
     switchSubTab("patches", "price_patch");
-    checkPricePatchStatus();
   }
 
   /* ==================== v2.4.0 Custom Affix Highlighter & BD Map Hazard Studio ==================== */
@@ -2783,7 +2852,8 @@
     toast("已开启国际服完整汉化，核对模式与功能模块后点顶栏「写入补丁」即可融合写入");
   }
 
-  async function applyPureGlobalZhNow() {
+  async function applyPureGlobalZhNow(conflictMode = "") {
+    const cmode = typeof conflictMode === "string" ? conflictMode : "";
     if (_ppLastStatus?.is_cn_native_client) {
       toast("当前为腾讯国服原生简体中文客户端，无需安装国际服汉化");
       return;
@@ -2794,7 +2864,7 @@
     _setPatchCommandButtonsBusy(true, "apply");
     if (pureBtn) pureBtn.disabled = true;
     if (goBtn) goBtn.disabled = true;
-    _startPricePatchProgress("步骤 1/4 · 正在安装纯净国际服汉化", "正在准备全 237 数据表、849 词缀库、零方框字体与过场字幕…");
+    _startPricePatchProgress("步骤 1/4 · 正在安装纯净国际服汉化", "正在查验第三方补丁并准备全 237 数据表、849 词缀库、零方框字体与过场字幕…");
     if (logEl) logEl.textContent = "正在写入纯净国际服完整汉化（不含功能补丁），请留意顶栏下方实时进度条…";
     try {
       if (_ppSaveOptsTimer) {
@@ -2807,12 +2877,16 @@
         await apiCall("save_price_patch_options", curOpts);
       }
       const gdir = (document.getElementById("patch-game-dir")?.value || "").trim();
-      const res = await apiCall("run_client_zh_patch", "apply_pure_zh", gdir);
+      const res = await apiCall("run_client_zh_patch", "apply_pure_zh", gdir, cmode);
       _stopPricePatchTimer();
+      if (res?.code === "third_party_conflict") {
+        _setPricePatchProgressUi(100, "检测到其他补丁 · 等待您选择更新或覆盖", res.conflict_info?.summary || "请在弹窗中选择「兼容更新」或「彻底覆盖」", "idle");
+        openPatchConflictModal(res.conflict_info || {}, { kind: "pure_zh", opts: curOpts, gdir });
+        return;
+      }
       if (res?.ok) {
         _setPricePatchProgressUi(100, "纯净汉化写入完成 · SHA-256 校验通过", res.message || "进游戏 Options → UI → Language 选择中文即可生效！", "done");
         renderPricePatchUI(res);
-        capturePatchBaseline();
         toast(res.message || "国际服纯净完整汉化写入成功！");
       } else if (!hasBridge()) {
         _setPricePatchProgressUi(100, "预览模式 · 纯净汉化演示完成", "已模拟写入 237 表 + 849 词缀 + 筑紫明朝体 + 7 份过场字幕。", "done");
@@ -2831,7 +2905,6 @@
           is_cn_native_client: false,
           has_legacy_zhtw_backup: false,
         }));
-        capturePatchBaseline();
         toast("预览模式：纯净完整汉化演示完成");
       } else {
         _setPricePatchProgressUi(100, "纯净汉化未完成", res?.error || "写入失败", "error");
@@ -3781,9 +3854,11 @@
     const mAcc = document.getElementById("modal-account");
     const mUpd = document.getElementById("modal-update");
     const mWish = document.getElementById("modal-wish-quick");
+    const mPc = document.getElementById("modal-patch-conflict");
     if (mAcc) mAcc.hidden = true;
     if (mUpd) mUpd.hidden = true;
     if (mWish) mWish.hidden = true;
+    if (mPc) mPc.hidden = true;
     _setBackgroundInert(false);
     if (!keepWishRedirect) {
       WISH_STATE.reopenAfterLogin = false;
@@ -4519,9 +4594,89 @@
     if (applyBtn) {
       applyBtn.hidden = !hasUpd;
       applyBtn.textContent = u.update_kind === "hotfix"
-        ? "一键热更新并重启 (~60KB)"
+        ? `一键热更新并重启 (${u.size_label || "轻量热更"})`
         : "一键下载新版底座并重启";
     }
+    // 顶部醒目客户端更新横幅（全屏与紧凑模式均清晰可见！）
+    const banner = document.getElementById("client-update-banner");
+    const bTitle = document.getElementById("client-upd-banner-title");
+    const bDesc = document.getElementById("client-upd-banner-desc");
+    if (banner) {
+      const nextV = u.update_kind === "hotfix" ? u.latest_hotfix : u.latest_core;
+      const dismissedKey = STATE.dismissedClientUpdateVer || "";
+      if (hasUpd && nextV && dismissedKey !== String(nextV)) {
+        if (bTitle) {
+          bTitle.textContent = u.update_kind === "hotfix"
+            ? `发现轻量热更新 v${nextV}（${u.size_label || "秒级更新"}）`
+            : `发现桌面悬浮助手新版本 v${nextV}（${u.size_label || "一键原地静默升级"}）`;
+        }
+        if (bDesc) {
+          const firstLog = Array.isArray(u.changelog) && u.changelog.length ? String(u.changelog[0]) : "点击右侧「立即更新」即可自动完成升级并重启生效。";
+          bDesc.textContent = firstLog;
+        }
+        banner.hidden = false;
+      } else {
+        banner.hidden = true;
+      }
+    }
+  }
+
+  function dismissClientUpdateBanner() {
+    const u = STATE.update || {};
+    const nextV = u.update_kind === "hotfix" ? u.latest_hotfix : u.latest_core;
+    STATE.dismissedClientUpdateVer = String(nextV || "dismissed");
+    const b = document.getElementById("client-update-banner");
+    if (b) b.hidden = true;
+  }
+
+  function applyUpdateFromBanner() {
+    openUpdateModal();
+    setTimeout(() => applyUpdateNow(), 80);
+  }
+
+  function onPatchAlertStatus(info) {
+    const banner = document.getElementById("patch-update-banner");
+    const ico = document.getElementById("patch-upd-banner-ico");
+    const title = document.getElementById("patch-upd-banner-title");
+    const desc = document.getElementById("patch-upd-banner-desc");
+    const btn = document.getElementById("btn-patch-upd-now");
+    if (!banner || !info || typeof info !== "object") return;
+    const gameUpd = Boolean(info.game_updated_since_patch || info.state === "game_updated");
+    const patchUpd = Boolean(info.patch_update_available);
+    const alertSig = gameUpd ? "game_updated" : (patchUpd ? `patch_${info.latest_patch_version || "new"}` : "");
+    if (!alertSig || STATE.dismissedPatchAlertSig === alertSig) {
+      banner.hidden = true;
+      return;
+    }
+    banner.classList.remove("is-cyan", "is-crimson");
+    if (gameUpd) {
+      banner.classList.add("is-crimson");
+      if (ico) ico.textContent = "⚠️";
+      if (title) title.textContent = "《流放之路 2》游戏客户端已更新，旧补丁已被官服覆盖！";
+      if (desc) desc.textContent = "请点击右侧「一键重新写入补丁」基于新版游戏索引重新建立备份并恢复补丁。";
+      if (btn) btn.textContent = "⚡ 一键重新写入补丁";
+    } else {
+      banner.classList.add("is-cyan");
+      if (ico) ico.textContent = "✨";
+      const oldV = info.installed_patch_version ? `v${info.installed_patch_version}` : "早期版本";
+      const newV = info.latest_patch_version ? `v${info.latest_patch_version}` : "最新版";
+      if (title) title.textContent = `游戏补丁已升级至 ${newV}（游戏内当前为 ${oldV}）`;
+      if (desc) desc.textContent = info.patch_update_reason || "内置补丁引擎、词库或规则有新升级，点击一键刷新即可生效。";
+      if (btn) btn.textContent = "🔄 一键更新游戏补丁";
+    }
+    STATE.lastPatchAlertSig = alertSig;
+    banner.hidden = false;
+  }
+
+  function dismissPatchUpdateBanner() {
+    STATE.dismissedPatchAlertSig = STATE.lastPatchAlertSig || "dismissed";
+    const b = document.getElementById("patch-update-banner");
+    if (b) b.hidden = true;
+  }
+
+  function quickUpdatePatchFromBanner() {
+    jumpToPricePatch();
+    setTimeout(() => applyPricePatchNow(), 180);
   }
 
   function openUpdateModal() {
@@ -4576,20 +4731,25 @@
     const chkBtn = document.getElementById("btn-upd-check");
     const err = document.getElementById("upd-err");
     if (err) err.hidden = true;
+    const origBtnText = btn ? btn.textContent : "立即更新";
     if (btn) { btn.disabled = true; btn.textContent = "更新中…"; }
     if (chkBtn) chkBtn.disabled = true;
     onUpdateProgress({ pct: 6, text: "正在连接更新节点…" });
+    let isRestarting = false;
     try {
       const res = await apiCall("apply_update");
       if (res && res.ok) {
+        isRestarting = Boolean(res.restarting);
         onUpdateProgress({ pct: 100, text: res.message || "更新完成，正在重启…" });
         toast(res.message || "更新成功！");
       } else {
         if (err) { err.textContent = res?.error || "应用更新失败"; err.hidden = false; }
       }
     } finally {
-      if (btn) btn.disabled = false;
-      if (chkBtn) chkBtn.disabled = false;
+      if (!isRestarting) {
+        if (btn) { btn.disabled = false; btn.textContent = origBtnText; }
+        if (chkBtn) chkBtn.disabled = false;
+      }
     }
   }
 
@@ -5478,7 +5638,9 @@
       if (state.patches) STATE.patches = state.patches;
       if (state.account) STATE.account = state.account;
       if (state.vision_quota) STATE.visionQuota = state.vision_quota;
-      if (state.update) STATE.update = state.update;
+      if (state.update && !(STATE.update && STATE.update.status && STATE.update.status !== "unknown" && state.update.status === "unknown")) {
+        STATE.update = state.update;
+      }
       if (state.hotkeys) STATE.hotkeys = state.hotkeys;
       if (state.window_state) onWindowState(state.window_state);
       if (state.price_patch_auto_sync) renderAutoSyncState(state.price_patch_auto_sync);
@@ -5755,6 +5917,12 @@
     openUpdateModal,
     checkUpdateNow,
     applyUpdateNow,
+    applyUpdateFromBanner,
+    dismissClientUpdateBanner,
+    onPatchAlertStatus,
+    dismissPatchUpdateBanner,
+    quickUpdatePatchFromBanner,
+    resolvePatchConflict,
     onUpdateProgress,
     onAccountUpdated: (acc) => {
       if (acc) {

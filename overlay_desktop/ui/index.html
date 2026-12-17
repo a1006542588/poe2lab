@@ -186,6 +186,38 @@
         </div>
       </div>
 
+      <!-- Desktop Client Update Alert Banner (v2.7.3 — visible in both full & compact modes!) -->
+      <div class="upd-alert-banner" id="client-update-banner" role="status" aria-live="polite" hidden>
+        <div class="upd-alert-main">
+          <span class="upd-alert-ico" aria-hidden="true">🚀</span>
+          <div class="upd-alert-copy">
+            <strong class="upd-alert-title" id="client-upd-banner-title">发现桌面悬浮助手新版本</strong>
+            <span class="upd-alert-desc" id="client-upd-banner-desc">点击一键原地更新，自动重启生效。</span>
+          </div>
+        </div>
+        <div class="upd-alert-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-client-upd-now" onclick="PoE2OverlayUI.applyUpdateFromBanner()">立即更新</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openUpdateModal()">查看更新日志</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.dismissClientUpdateBanner()">稍后</button>
+        </div>
+      </div>
+
+      <!-- Game Updated / Patch Engine Upgraded Alert Banner (v2.7.3) -->
+      <div class="upd-alert-banner is-cyan" id="patch-update-banner" role="status" aria-live="polite" hidden>
+        <div class="upd-alert-main">
+          <span class="upd-alert-ico" id="patch-upd-banner-ico" aria-hidden="true">🔄</span>
+          <div class="upd-alert-copy">
+            <strong class="upd-alert-title" id="patch-upd-banner-title">检测到补丁需要更新</strong>
+            <span class="upd-alert-desc" id="patch-upd-banner-desc">游戏客户端或内置补丁词库已更新，建议一键重新写入补丁。</span>
+          </div>
+        </div>
+        <div class="upd-alert-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-patch-upd-now" onclick="PoE2OverlayUI.quickUpdatePatchFromBanner()">一键更新补丁</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.jumpToPricePatch()">前往补丁工坊</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.dismissPatchUpdateBanner()">稍后</button>
+        </div>
+      </div>
+
       <!-- Scrollable Workspace Content -->
       <main class="main-body">
         <!-- ==================== PANEL 1: 查价与 AI 识装 ==================== -->
@@ -1903,6 +1935,47 @@
               <button type="button" class="btn btn-cyan" onclick="PoE2OverlayUI.copyWishShareLink()">复制分享链接</button>
               <button type="button" class="btn btn-primary" onclick="PoE2OverlayUI.openSubmittedWishOnWeb()">前往网页许愿池 ↗</button>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Third-Party Patch Conflict Choice Modal (v2.7.3: Update vs Overwrite) -->
+  <div class="modal-backdrop" id="modal-patch-conflict" hidden onclick="if(event.target===this)PoE2OverlayUI.closeModals()">
+    <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="pc-conflict-title">
+      <div class="modal-head">
+        <div class="modal-title" id="pc-conflict-title">⚠️ 检测到客户端已安装其他补丁</div>
+        <button type="button" class="icon-btn" onclick="PoE2OverlayUI.closeModals()" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body stack" style="gap:12px">
+        <div id="pc-conflict-summary" style="font-size:13px;line-height:1.6;color:var(--text-main)">
+          在写入前查验发现当前游戏目录存在第三方补丁或外部索引修改，为保护您的游戏文件，尚未做任何改动。请选择处理方式：
+        </div>
+        <ul class="pc-conflict-list" id="pc-conflict-list"></ul>
+
+        <div class="pc-choice-grid">
+          <div class="pc-choice-card is-update">
+            <div class="pc-choice-head">🔄 兼容更新（保留其他补丁）</div>
+            <div class="pc-choice-desc">
+              保留第三方补丁中不冲突的文件（如去特效/音效/模型补丁），仅更新流放实验室所选模块；冲突文件以流放实验室为准。<br/>
+              <span class="dim">提示：后续点击「无损还原」将恢复到本次写入前的状态。</span>
+            </div>
+          </div>
+          <div class="pc-choice-card is-overwrite">
+            <div class="pc-choice-head">⚡ 彻底覆盖（清除/替换其他补丁）</div>
+            <div class="pc-choice-desc">
+              若存在旧版汉化备份（如 .poe2-zhtw-backups）或本工具原版快照，将先还原干净原版索引再全新写入，彻底清除冲突。<br/>
+              <span class="dim">提示：若第三方未留备份且需 100% 官服纯净文件，可先在 Steam/启动器校验游戏完整性。</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="row-between" style="padding-top:4px;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-ghost" onclick="PoE2OverlayUI.closeModals()">取消（不改动）</button>
+          <div class="row" style="gap:8px">
+            <button type="button" class="btn btn-cyan" id="btn-pc-update" onclick="PoE2OverlayUI.resolvePatchConflict('update')">🔄 兼容更新</button>
+            <button type="button" class="btn btn-primary" id="btn-pc-overwrite" onclick="PoE2OverlayUI.resolvePatchConflict('overwrite')">⚡ 彻底覆盖</button>
           </div>
         </div>
       </div>
