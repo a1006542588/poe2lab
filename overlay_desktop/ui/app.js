@@ -1090,6 +1090,7 @@
       min_exalted: Number(document.getElementById("pp-min-ex")?.value || 2),
       style: String(document.getElementById("pp-style")?.value || "prefix"),
       target_lang: String(document.getElementById("pp-lang")?.value || "auto"),
+      custom_rules: _cloneCustomRules(PP_CUSTOM.rules),
     };
   }
 
@@ -1113,6 +1114,10 @@
     setVal("pp-min-ex", opts.min_exalted);
     setVal("pp-style", opts.style);
     setVal("pp-lang", opts.target_lang);
+    if (opts.custom_rules && typeof opts.custom_rules === "object") {
+      PP_CUSTOM.rules = _cloneCustomRules(opts.custom_rules);
+      renderPatchCustomizer();
+    }
   }
 
   function applyPricePatchPreset(presetKey) {
@@ -1146,6 +1151,7 @@
 
   function renderPricePatchUI(res) {
     if (!res) return;
+    if (res.custom_catalog) PP_CUSTOM.catalog = res.custom_catalog;
     if (res.options) _applyPricePatchFormOpts(res.options);
     const pill = document.getElementById("pp-state-pill");
     const info = document.getElementById("pp-client-info");
@@ -1348,6 +1354,581 @@
     switchTab("patches");
     switchSubTab("patches", "price_patch");
     checkPricePatchStatus();
+  }
+
+  /* ==================== v2.4.0 Custom Affix Highlighter & BD Map Hazard Studio ==================== */
+  const PP_COLOR_HEX = {
+    gold: "#FFC800",
+    purple: "#E39EFF",
+    cyan: "#0EBAFF",
+    green: "#4AE63A",
+    pink: "#EC7676",
+    orange: "#FE9900",
+    red: "#FF3737",
+  };
+  const PP_COLOR_NAME = {
+    gold: "耀金",
+    purple: "亮紫",
+    cyan: "亮青",
+    green: "翠绿",
+    pink: "粉红",
+    orange: "醒目橙",
+    red: "鲜红",
+  };
+
+  const PP_CUSTOM = {
+    catalog: null,
+    rules: {
+      enabled: true,
+      build_preset: "default",
+      map_overrides: {},
+      gear_highlights: [],
+      expedition_overrides: {},
+      custom_keywords: [],
+    },
+    activeTab: "map",
+    mapCat: "全部",
+    gearCat: "全部",
+    saveTimer: null,
+  };
+
+  function _cloneCustomRules(src) {
+    const s = src && typeof src === "object" ? src : {};
+    return {
+      enabled: s.enabled !== false,
+      build_preset: String(s.build_preset || "default"),
+      map_overrides: Object.assign({}, s.map_overrides && typeof s.map_overrides === "object" ? s.map_overrides : {}),
+      gear_highlights: Array.isArray(s.gear_highlights) ? s.gear_highlights.map((x) => Object.assign({}, x)) : [],
+      expedition_overrides: Object.assign({}, s.expedition_overrides && typeof s.expedition_overrides === "object" ? s.expedition_overrides : {}),
+      custom_keywords: Array.isArray(s.custom_keywords) ? s.custom_keywords.map((x) => Object.assign({}, x)) : [],
+    };
+  }
+
+  async function ensurePatchCustomCatalog() {
+    if (PP_CUSTOM.catalog) return PP_CUSTOM.catalog;
+    const res = await apiCall("get_price_patch_custom_catalog");
+    if (res?.catalog) {
+      PP_CUSTOM.catalog = res.catalog;
+      if (res.custom_rules) PP_CUSTOM.rules = _cloneCustomRules(res.custom_rules);
+    }
+    return PP_CUSTOM.catalog;
+  }
+
+  function _scheduleSaveCustomRules() {
+    if (!STATE.config.price_patch_options) STATE.config.price_patch_options = {};
+    STATE.config.price_patch_options.custom_rules = _cloneCustomRules(PP_CUSTOM.rules);
+    renderCustomSummaryAndBadges();
+    renderCustomLivePreview();
+    if (PP_CUSTOM.saveTimer) clearTimeout(PP_CUSTOM.saveTimer);
+    PP_CUSTOM.saveTimer = setTimeout(async () => {
+      const res = await apiCall("save_price_patch_custom_rules", PP_CUSTOM.rules);
+      if (res?.ok && res.custom_rules) {
+        STATE.config.price_patch_options.custom_rules = _cloneCustomRules(res.custom_rules);
+      }
+    }, 220);
+  }
+
+  function scrollToPatchCustomizer() {
+    const el = document.getElementById("pp-custom-studio");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function toggleCustomRulesEnabled(checked) {
+    PP_CUSTOM.rules.enabled = Boolean(checked);
+    _scheduleSaveCustomRules();
+    toast(PP_CUSTOM.rules.enabled ? "已开启自定义词缀高亮与 BD 高危规则" : "已暂停自定义覆写（将仅使用内置默认规则）");
+  }
+
+  function applyCustomBuildPreset(presetKey) {
+    const cat = PP_CUSTOM.catalog;
+    const preset = cat?.build_presets?.[presetKey];
+    if (!preset) return;
+    PP_CUSTOM.rules = {
+      enabled: true,
+      build_preset: presetKey,
+      map_overrides: Object.assign({}, preset.map_overrides || {}),
+      gear_highlights: (preset.gear_highlights || []).map((x) => Object.assign({}, x)),
+      expedition_overrides: Object.assign({}, preset.expedition_overrides || {}),
+      custom_keywords: (preset.custom_keywords || []).map((x) => Object.assign({}, x)),
+    };
+    const chk = document.getElementById("pp-custom-enabled");
+    if (chk) chk.checked = true;
+    renderPatchCustomizer();
+    _scheduleSaveCustomRules();
+    toast(`已套用「${preset.name}」BD 自定义规则！可继续微调，点「保存并立即写入客户端」生效。`);
+  }
+
+  function switchCustomTab(tabKey) {
+    PP_CUSTOM.activeTab = tabKey;
+    const keys = ["map", "gear", "expkw"];
+    keys.forEach((k) => {
+      const btn = document.getElementById(`pp-ctab-${k}`);
+      const panel = document.getElementById(`pp-cpanel-${k}`);
+      const active = k === tabKey;
+      if (btn) {
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+        btn.tabIndex = active ? 0 : -1;
+      }
+      if (panel) panel.hidden = !active;
+    });
+  }
+
+  function _initCustomTabKeyboard() {
+    const tl = document.getElementById("pp-custom-tablist");
+    if (!tl || tl.dataset.kbBound) return;
+    tl.dataset.kbBound = "1";
+    const keys = ["map", "gear", "expkw"];
+    tl.addEventListener("keydown", (ev) => {
+      const idx = keys.indexOf(PP_CUSTOM.activeTab);
+      if (idx < 0) return;
+      let next = -1;
+      if (ev.key === "ArrowRight") next = (idx + 1) % keys.length;
+      else if (ev.key === "ArrowLeft") next = (idx - 1 + keys.length) % keys.length;
+      else if (ev.key === "Home") next = 0;
+      else if (ev.key === "End") next = keys.length - 1;
+      if (next >= 0) {
+        ev.preventDefault();
+        switchCustomTab(keys[next]);
+        document.getElementById(`pp-ctab-${keys[next]}`)?.focus();
+      }
+    });
+  }
+
+  function renderCustomSummaryAndBadges() {
+    const r = PP_CUSTOM.rules;
+    const mapCnt = Object.keys(r.map_overrides || {}).length;
+    const gearCnt = (r.gear_highlights || []).length;
+    const expCnt = Object.keys(r.expedition_overrides || {}).length;
+    const kwCnt = (r.custom_keywords || []).length;
+    const total = mapCnt + gearCnt + expCnt + kwCnt;
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt("pp-cnt-map", String(mapCnt));
+    setTxt("pp-cnt-gear", String(gearCnt));
+    setTxt("pp-cnt-expkw", String(expCnt + kwCnt));
+
+    const presetName = PP_CUSTOM.catalog?.build_presets?.[r.build_preset]?.name || (total > 0 ? "个性化自定义" : "1.0 通用标准");
+    const chk = document.getElementById("pp-custom-enabled");
+    if (chk) chk.checked = r.enabled !== false;
+
+    const summaryPill = document.getElementById("pp-custom-summary-pill");
+    if (summaryPill) {
+      if (!r.enabled) {
+        summaryPill.textContent = "已暂停自定义（使用默认）";
+        summaryPill.className = "pill";
+      } else if (total > 0) {
+        summaryPill.textContent = `${presetName} · 图 ${mapCnt} / 装 ${gearCnt} / 探 ${expCnt} / 词 ${kwCnt}`;
+        summaryPill.className = "pill pill-emerald";
+      } else {
+        summaryPill.textContent = "1.0 通用标准（未添加额外覆盖）";
+        summaryPill.className = "pill pill-gold";
+      }
+    }
+    const stripMeta = document.getElementById("pp-custom-strip-meta");
+    if (stripMeta) {
+      stripMeta.textContent = !r.enabled
+        ? "（已暂停）"
+        : (total > 0 ? `（${presetName}：地图 ${mapCnt} · 装备 ${gearCnt} · 探险/词 ${expCnt + kwCnt}）` : "（当前为 1.0 通用标准 · 点右侧按自己 BD 定制）");
+    }
+
+    // 高亮当前激活的 BD 预设按钮
+    document.querySelectorAll("#pp-bd-preset-bar .pp-bd-pill").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.preset === r.build_preset);
+    });
+  }
+
+  function renderCustomLivePreview() {
+    const mapBox = document.getElementById("pp-live-map-preview");
+    const gearBox = document.getElementById("pp-live-gear-preview");
+    const cat = PP_CUSTOM.catalog;
+    if (!cat || !mapBox || !gearBox) return;
+
+    const r = PP_CUSTOM.rules;
+    const showTag = (document.getElementById("pp-csd-mode")?.value || "color_and_tag") === "color_and_tag";
+    const mapOv = r.enabled ? (r.map_overrides || {}) : {};
+    const mods = cat.map_mods || [];
+
+    // 1) 地图实时预览：优先展示用户自定义为 lethal / safe / none 的样本，补足 5 条
+    const mapLines = [];
+    const pushMapLine = (m, lvl, isCustom) => {
+      if (mapLines.length >= 5) return;
+      const baseTxt = m.sample_zh || m.name;
+      if (lvl === "none") {
+        mapLines.push(`<div class="pp-poe-mod-line vanilla">${esc(baseTxt)}</div>`);
+        return;
+      }
+      const hex = lvl === "lethal" ? "#FF3737" : (lvl === "caution" ? "#FE9900" : "#8DF14F");
+      const badge = lvl === "lethal"
+        ? (isCustom ? `☠BD高危·${m.short}` : `☠致命·${m.short}`)
+        : (lvl === "caution"
+          ? (isCustom ? `⚠BD注意·${m.short}` : `⚠注意·${m.short}`)
+          : `✦BD安全·${m.short}`);
+      mapLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">${esc(baseTxt)}${showTag ? ` [${esc(badge)}]` : ""}</div>`);
+    };
+
+    const customLethal = mods.filter((m) => mapOv[m.id] === "lethal");
+    const customSafe = mods.filter((m) => mapOv[m.id] === "safe" || mapOv[m.id] === "none");
+    const customCaution = mods.filter((m) => mapOv[m.id] === "caution");
+    customLethal.slice(0, 2).forEach((m) => pushMapLine(m, "lethal", true));
+    customSafe.slice(0, 2).forEach((m) => pushMapLine(m, mapOv[m.id], true));
+    customCaution.slice(0, 1).forEach((m) => pushMapLine(m, "caution", true));
+    // 始终保留一条翠绿收益词缀作对比
+    if (mapLines.length < 5) {
+      mapLines.push(`<div class="pp-poe-mod-line" style="color:#4AE63A">区域掉落物品稀有度提高 86%${showTag ? " [★高收益·稀有度]" : ""}</div>`);
+    }
+    for (const m of mods) {
+      if (mapLines.length >= 5) break;
+      if (mapOv[m.id]) continue;
+      pushMapLine(m, m.default_level || "caution", false);
+    }
+    mapBox.innerHTML = mapLines.join("");
+
+    // 2) 装备实时预览：展示用户勾选的需求词缀 + 自由关键词 + 一条普通蓝字作对照
+    const gearLines = [];
+    const gearById = Object.fromEntries((cat.gear_affixes || []).map((g) => [g.id, g]));
+    if (r.enabled && Array.isArray(r.gear_highlights) && r.gear_highlights.length) {
+      r.gear_highlights.slice(0, 4).forEach((hl) => {
+        const g = gearById[hl.id];
+        if (!g) return;
+        const hex = PP_COLOR_HEX[hl.color] || "#FFC800";
+        const minHint = Number(hl.min_val || 0) > 0 ? ` (≥${hl.min_val})` : "";
+        const tagTxt = showTag ? ` [${hl.tag || `★${g.short}`}]` : "";
+        gearLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">${esc(g.sample_zh)}${esc(tagTxt)}<span class="dim" style="font-size:10px;margin-left:4px">${esc(minHint)}</span></div>`);
+      });
+    }
+    if (r.enabled && Array.isArray(r.custom_keywords)) {
+      r.custom_keywords.filter((k) => k.scope === "gear").slice(0, 2).forEach((k) => {
+        if (gearLines.length >= 4) return;
+        const hex = PP_COLOR_HEX[k.color] || "#FFC800";
+        const tagTxt = showTag ? ` [${k.tag}]` : "";
+        gearLines.push(`<div class="pp-poe-mod-line" style="color:${hex}">包含「${esc(k.keyword)}」的词缀${esc(tagTxt)}</div>`);
+      });
+    }
+    if (!gearLines.length) {
+      gearLines.push(`<div class="pp-poe-mod-line" style="color:#FFC800">移动速度提高 35%${showTag ? " [T1移速]" : ""}</div>`);
+      gearLines.push(`<div class="pp-poe-mod-line" style="color:#E39EFF">闪电抗性 +38%${showTag ? " [T2电抗]" : ""}</div>`);
+      gearLines.push(`<div class="pp-poe-mod-line" style="color:#0EBAFF">所有技能等级 +1${showTag ? " [核心+1]" : ""}</div>`);
+    }
+    gearLines.push(`<div class="pp-poe-mod-line vanilla">+22 生命回复（未达标/未勾选保持原版蓝字）</div>`);
+    gearBox.innerHTML = gearLines.join("");
+  }
+
+  function renderCustomBdPresetsBar() {
+    const bar = document.getElementById("pp-bd-preset-bar");
+    const cat = PP_CUSTOM.catalog;
+    if (!bar || !cat?.build_presets) return;
+    const entries = Object.entries(cat.build_presets);
+    bar.innerHTML = `<span class="dim" style="font-size:11.5px;margin-right:2px">一键 BD 方案：</span>` + entries.map(([k, p]) => {
+      const active = PP_CUSTOM.rules.build_preset === k ? "active" : "";
+      return `<button type="button" class="pp-bd-pill ${active}" data-preset="${esc(k)}" title="${esc(p.desc || "")}" onclick="PoE2OverlayUI.applyCustomBuildPreset('${esc(k)}')">${esc(p.name)}</button>`;
+    }).join("");
+  }
+
+  function setCustomMapCat(catName) {
+    PP_CUSTOM.mapCat = catName;
+    renderCustomMapList();
+  }
+
+  function setCustomMapOverride(modId, lvl) {
+    const mod = (PP_CUSTOM.catalog?.map_mods || []).find((m) => m.id === modId);
+    if (!mod) return;
+    if (lvl === mod.default_level) {
+      delete PP_CUSTOM.rules.map_overrides[modId];
+    } else {
+      PP_CUSTOM.rules.map_overrides[modId] = lvl;
+    }
+    PP_CUSTOM.rules.build_preset = "custom";
+    renderCustomMapList();
+    _scheduleSaveCustomRules();
+  }
+
+  function renderCustomMapList() {
+    const cat = PP_CUSTOM.catalog;
+    const chipsBox = document.getElementById("pp-map-cats");
+    const listBox = document.getElementById("pp-map-list");
+    if (!cat || !listBox) return;
+
+    const allMods = cat.map_mods || [];
+    const cats = ["全部", ...new Set(allMods.map((m) => m.cat)), "仅看已定制"];
+    if (chipsBox) {
+      chipsBox.innerHTML = cats.map((c) => `
+        <button type="button" class="pp-cat-chip ${PP_CUSTOM.mapCat === c ? "active" : ""}" onclick="PoE2OverlayUI.setCustomMapCat('${esc(c)}')">${esc(c)}</button>
+      `).join("");
+    }
+
+    const q = (document.getElementById("pp-map-search")?.value || "").trim().toLowerCase();
+    const ov = PP_CUSTOM.rules.map_overrides || {};
+    const filtered = allMods.filter((m) => {
+      const isMod = Object.prototype.hasOwnProperty.call(ov, m.id);
+      if (PP_CUSTOM.mapCat === "仅看已定制" && !isMod) return false;
+      if (PP_CUSTOM.mapCat !== "全部" && PP_CUSTOM.mapCat !== "仅看已定制" && m.cat !== PP_CUSTOM.mapCat) return false;
+      if (q && !(m.name.toLowerCase().includes(q) || m.short.toLowerCase().includes(q) || (m.desc || "").toLowerCase().includes(q) || m.cat.toLowerCase().includes(q))) return false;
+      return true;
+    });
+
+    if (!filtered.length) {
+      listBox.innerHTML = `<div class="dim" style="grid-column:1/-1;text-align:center;padding:18px;font-size:12px">没有匹配的地图词缀，试试清空搜索词或切回「全部」。</div>`;
+      return;
+    }
+
+    listBox.innerHTML = filtered.map((m) => {
+      const isMod = Object.prototype.hasOwnProperty.call(ov, m.id);
+      const curLvl = isMod ? ov[m.id] : m.default_level;
+      return `
+        <div class="pp-map-row ${isMod ? "is-modified" : ""}">
+          <div class="pp-map-row-top">
+            <span class="pp-mod-name">${esc(m.name)}</span>
+            <span class="dim" style="font-size:10px;flex-shrink:0">${isMod ? "已定制" : esc(m.cat)}</span>
+          </div>
+          <div class="pp-mod-desc">${esc(m.desc || "")}</div>
+          <div class="pp-lvl-seg" role="group" aria-label="${esc(m.name)} 危安等级">
+            <button type="button" class="pp-lvl-btn ${curLvl === "lethal" ? "active-lethal" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','lethal')">☠ 红危</button>
+            <button type="button" class="pp-lvl-btn ${curLvl === "caution" ? "active-caution" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','caution')">⚠ 橙警</button>
+            <button type="button" class="pp-lvl-btn ${curLvl === "safe" ? "active-safe" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','safe')">✦ 安全</button>
+            <button type="button" class="pp-lvl-btn ${curLvl === "none" ? "active-none" : ""}" onclick="PoE2OverlayUI.setCustomMapOverride('${esc(m.id)}','none')">○ 忽略</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  function setCustomGearCat(catName) {
+    PP_CUSTOM.gearCat = catName;
+    renderCustomGearList();
+  }
+
+  function _findGearRule(gid) {
+    return (PP_CUSTOM.rules.gear_highlights || []).find((x) => x.id === gid) || null;
+  }
+
+  function toggleCustomGearAffix(gid, checked) {
+    const g = (PP_CUSTOM.catalog?.gear_affixes || []).find((x) => x.id === gid);
+    if (!g) return;
+    const list = PP_CUSTOM.rules.gear_highlights || [];
+    if (checked) {
+      if (!list.some((x) => x.id === gid)) {
+        list.push({
+          id: gid,
+          color: g.default_color || "gold",
+          min_val: g.supports_threshold ? Number(g.hint_min || 0) : 0,
+          tag: `★${g.short}`,
+        });
+      }
+    } else {
+      PP_CUSTOM.rules.gear_highlights = list.filter((x) => x.id !== gid);
+    }
+    PP_CUSTOM.rules.build_preset = "custom";
+    renderCustomGearList();
+    _scheduleSaveCustomRules();
+  }
+
+  function updateCustomGearField(gid, field, val) {
+    const item = _findGearRule(gid);
+    if (!item) return;
+    if (field === "color") {
+      item.color = String(val || "gold");
+      renderCustomGearList();
+    } else if (field === "min_val") {
+      const num = Number(val);
+      item.min_val = Number.isFinite(num) && num > 0 ? num : 0;
+    } else if (field === "tag") {
+      item.tag = String(val || "").slice(0, 14);
+    }
+    PP_CUSTOM.rules.build_preset = "custom";
+    _scheduleSaveCustomRules();
+  }
+
+  function renderCustomGearList() {
+    const cat = PP_CUSTOM.catalog;
+    const chipsBox = document.getElementById("pp-gear-cats");
+    const listBox = document.getElementById("pp-gear-list");
+    if (!cat || !listBox) return;
+
+    const allGear = cat.gear_affixes || [];
+    const colors = cat.colors || [];
+    const cats = ["全部", ...new Set(allGear.map((g) => g.cat)), "仅看已选"];
+    if (chipsBox) {
+      chipsBox.innerHTML = cats.map((c) => `
+        <button type="button" class="pp-cat-chip ${PP_CUSTOM.gearCat === c ? "active" : ""}" onclick="PoE2OverlayUI.setCustomGearCat('${esc(c)}')">${esc(c)}</button>
+      `).join("");
+    }
+
+    const q = (document.getElementById("pp-gear-search")?.value || "").trim().toLowerCase();
+    const selMap = Object.fromEntries((PP_CUSTOM.rules.gear_highlights || []).map((x) => [x.id, x]));
+    const filtered = allGear.filter((g) => {
+      const isSel = Boolean(selMap[g.id]);
+      if (PP_CUSTOM.gearCat === "仅看已选" && !isSel) return false;
+      if (PP_CUSTOM.gearCat !== "全部" && PP_CUSTOM.gearCat !== "仅看已选" && g.cat !== PP_CUSTOM.gearCat) return false;
+      if (q && !(g.name.toLowerCase().includes(q) || g.short.toLowerCase().includes(q) || (g.desc || "").toLowerCase().includes(q) || g.cat.toLowerCase().includes(q))) return false;
+      return true;
+    });
+
+    if (!filtered.length) {
+      listBox.innerHTML = `<div class="dim" style="grid-column:1/-1;text-align:center;padding:18px;font-size:12px">没有匹配的装备词缀，若为冷门词缀可切到右侧「自由关键词」直接输入词缀文字高亮！</div>`;
+      return;
+    }
+
+    listBox.innerHTML = filtered.map((g) => {
+      const sel = selMap[g.id];
+      const hex = sel ? (PP_COLOR_HEX[sel.color] || "#FFC800") : "";
+      const dotsHtml = sel ? colors.map((c) => `
+        <button type="button" class="pp-cdot ${sel.color === c.id ? "active" : ""}" style="background:${c.hex}" title="${esc(c.name)} (${esc(c.hint)})" aria-label="选择${esc(c.name)}" onclick="PoE2OverlayUI.updateCustomGearField('${esc(g.id)}','color','${esc(c.id)}')"></button>
+      `).join("") : "";
+
+      return `
+        <div class="pp-gear-row ${sel ? "is-selected" : ""}">
+          <label class="row" style="gap:7px;cursor:pointer;align-items:flex-start">
+            <input type="checkbox" ${sel ? "checked" : ""} style="width:14px;height:14px;margin-top:2px;accent-color:#D8A85A;flex-shrink:0" onchange="PoE2OverlayUI.toggleCustomGearAffix('${esc(g.id)}', this.checked)" />
+            <div style="min-width:0;flex:1">
+              <div class="row-between" style="gap:6px">
+                <span class="pp-mod-name" style="${sel ? `color:${hex}` : ""}">${esc(g.name)}</span>
+                <span class="dim" style="font-size:10px;flex-shrink:0">${esc(g.cat)}</span>
+              </div>
+              <div class="pp-mod-desc">${esc(g.desc || "")}</div>
+            </div>
+          </label>
+          ${sel ? `
+            <div class="pp-gear-controls">
+              <div class="pp-color-dots">${dotsHtml}</div>
+              <div class="pp-gear-inputs">
+                ${g.supports_threshold ? `<span title="填 0 或留空则全档位高亮">≥</span><input type="number" class="pp-mini-num mono" min="0" step="1" value="${esc(sel.min_val || 0)}" placeholder="${esc(g.hint_min || "0")}" aria-label="${esc(g.name)}最低数值" onchange="PoE2OverlayUI.updateCustomGearField('${esc(g.id)}','min_val',this.value)" />` : `<span class="dim" style="font-size:10.5px">全档高亮</span>`}
+                <input type="text" class="pp-mini-tag" maxlength="14" value="${esc(sel.tag || `★${g.short}`)}" placeholder="短签" aria-label="${esc(g.name)}自定义标签" onchange="PoE2OverlayUI.updateCustomGearField('${esc(g.id)}','tag',this.value)" />
+              </div>
+            </div>` : ""}
+        </div>`;
+    }).join("");
+  }
+
+  function setCustomExpOverride(eid, lvl) {
+    const item = (PP_CUSTOM.catalog?.expedition_mods || []).find((e) => e.id === eid);
+    if (!item) return;
+    if (lvl === item.default_level) {
+      delete PP_CUSTOM.rules.expedition_overrides[eid];
+    } else {
+      PP_CUSTOM.rules.expedition_overrides[eid] = lvl;
+    }
+    PP_CUSTOM.rules.build_preset = "custom";
+    renderCustomExpAndKeywords();
+    _scheduleSaveCustomRules();
+  }
+
+  function addCustomKeywordRule() {
+    const kwInp = document.getElementById("pp-kw-input");
+    const scSel = document.getElementById("pp-kw-scope");
+    const clSel = document.getElementById("pp-kw-color");
+    const tgInp = document.getElementById("pp-kw-tag");
+    const kw = String(kwInp?.value || "").trim();
+    if (kw.length < 2) {
+      toast("关键词至少输入 2 个字符（如：箭袋、感电强度、偷取）");
+      kwInp?.focus();
+      return;
+    }
+    const scope = scSel?.value === "map" ? "map" : "gear";
+    const color = clSel?.value || (scope === "map" ? "red" : "gold");
+    let tag = String(tgInp?.value || "").trim().slice(0, 14);
+    if (!tag) tag = (scope === "map" && color === "red") ? "☠自定高危" : "★自定高亮";
+
+    const list = PP_CUSTOM.rules.custom_keywords || [];
+    if (list.some((x) => x.keyword.toLowerCase() === kw.toLowerCase() && x.scope === scope)) {
+      toast(`已存在相同关键词规则「${kw}」`);
+      return;
+    }
+    list.push({ keyword: kw, scope, color, tag });
+    PP_CUSTOM.rules.custom_keywords = list;
+    PP_CUSTOM.rules.build_preset = "custom";
+    if (kwInp) kwInp.value = "";
+    if (tgInp) tgInp.value = "";
+    renderCustomExpAndKeywords();
+    _scheduleSaveCustomRules();
+    toast(`已添加自由关键词规则「${kw}」，写入补丁后生效！`);
+  }
+
+  function removeCustomKeywordRule(idx) {
+    PP_CUSTOM.rules.custom_keywords = (PP_CUSTOM.rules.custom_keywords || []).filter((_, i) => i !== idx);
+    PP_CUSTOM.rules.build_preset = "custom";
+    renderCustomExpAndKeywords();
+    _scheduleSaveCustomRules();
+  }
+
+  function renderCustomExpAndKeywords() {
+    const cat = PP_CUSTOM.catalog;
+    const expBox = document.getElementById("pp-exp-list");
+    const kwBox = document.getElementById("pp-kw-list");
+    if (expBox && cat?.expedition_mods) {
+      const ov = PP_CUSTOM.rules.expedition_overrides || {};
+      expBox.innerHTML = cat.expedition_mods.map((e) => {
+        const isMod = Object.prototype.hasOwnProperty.call(ov, e.id);
+        const curLvl = isMod ? ov[e.id] : e.default_level;
+        return `
+          <div class="pp-map-row ${isMod ? "is-modified" : ""}">
+            <div class="pp-map-row-top">
+              <span class="pp-mod-name">${esc(e.name)}</span>
+              <span class="dim" style="font-size:10px">${isMod ? "已定制" : "默认"}</span>
+            </div>
+            <div class="pp-lvl-seg" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+              <button type="button" class="pp-lvl-btn ${curLvl === "lethal" ? "active-lethal" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','lethal')">☠ 必避红</button>
+              <button type="button" class="pp-lvl-btn ${curLvl === "safe" ? "active-safe" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','safe')">✦ BD无视</button>
+              <button type="button" class="pp-lvl-btn ${curLvl === "none" ? "active-none" : ""}" onclick="PoE2OverlayUI.setCustomExpOverride('${esc(e.id)}','none')">○ 不染色</button>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    if (kwBox) {
+      const kws = PP_CUSTOM.rules.custom_keywords || [];
+      kwBox.innerHTML = kws.length
+        ? kws.map((k, idx) => {
+            const hex = PP_COLOR_HEX[k.color] || "#FFC800";
+            return `
+              <div class="pp-kw-item">
+                <div class="row" style="gap:7px;flex-wrap:wrap">
+                  <span style="width:10px;height:10px;border-radius:50%;background:${hex};display:inline-block"></span>
+                  <span class="pill ${k.scope === "map" ? "pill-crimson" : "pill-cyan"}" style="font-size:10px">${k.scope === "map" ? "地图词缀" : "装备词缀"}</span>
+                  <strong style="color:${hex}">${esc(k.keyword)}</strong>
+                  <span class="dim" style="font-size:11px">→ [${esc(k.tag)}]（${esc(PP_COLOR_NAME[k.color] || k.color)}）</span>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 7px;font-size:11px" onclick="PoE2OverlayUI.removeCustomKeywordRule(${idx})">删除</button>
+              </div>`;
+          }).join("")
+        : `<div class="dim" style="font-size:11.5px;padding:6px 2px">暂无自由关键词规则。想高亮任何冷门或专属暗金词缀时，在上方直接输入关键词即可！</div>`;
+    }
+  }
+
+  function renderPatchCustomizer() {
+    if (!PP_CUSTOM.catalog) return;
+    _initCustomTabKeyboard();
+    renderCustomBdPresetsBar();
+    renderCustomSummaryAndBadges();
+    renderCustomLivePreview();
+    renderCustomMapList();
+    renderCustomGearList();
+    renderCustomExpAndKeywords();
+  }
+
+  async function exportPatchCustomRules() {
+    const code = JSON.stringify(PP_CUSTOM.rules);
+    await copyRaw(code, "自定义补丁方案码（可直接发群分享）");
+  }
+
+  async function importPatchCustomRules() {
+    const raw = window.prompt("粘贴群友分享的「流放实验室自定义补丁方案码 (JSON)」：", "");
+    if (!raw || !raw.trim()) return;
+    try {
+      const parsed = JSON.parse(raw.trim());
+      const res = await apiCall("save_price_patch_custom_rules", parsed);
+      if (res?.ok && res.custom_rules) {
+        PP_CUSTOM.rules = _cloneCustomRules(res.custom_rules);
+        renderPatchCustomizer();
+        toast("导入自定义补丁方案成功！点「保存并立即写入客户端」即可生效。");
+      } else {
+        toast("导入失败：方案格式不正确");
+      }
+    } catch {
+      toast("导入失败：请确保粘贴的是完整的 JSON 方案码");
+    }
+  }
+
+  function resetPatchCustomRules() {
+    applyCustomBuildPreset("default");
   }
 
   async function runClientZh(action) {
@@ -2733,7 +3314,13 @@
 
   function onCloudVaultSynced(res) {
     if (!res) return;
-    if (res.config) STATE.config = Object.assign(STATE.config, res.config);
+    if (res.config) {
+      STATE.config = Object.assign(STATE.config, res.config);
+      if (res.config.price_patch_options?.custom_rules) {
+        PP_CUSTOM.rules = _cloneCustomRules(res.config.price_patch_options.custom_rules);
+        renderPatchCustomizer();
+      }
+    }
     if (res.stash) renderStash(res.stash);
     if (res.farming) renderFarmingAndHud(res.farming, null);
     if (res.vision_quota) STATE.visionQuota = res.vision_quota;
@@ -3042,7 +3629,20 @@
       if (state.vision_quota) STATE.visionQuota = state.vision_quota;
       if (state.update) STATE.update = state.update;
       if (state.hotkeys) STATE.hotkeys = state.hotkeys;
+      if (state.price_patch_catalog) PP_CUSTOM.catalog = state.price_patch_catalog;
+      if (state.config?.price_patch_options?.custom_rules) {
+        PP_CUSTOM.rules = _cloneCustomRules(state.config.price_patch_options.custom_rules);
+      }
       STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
+    }
+    const csdSel = document.getElementById("pp-csd-mode");
+    if (csdSel && !csdSel.dataset.previewBound) {
+      csdSel.dataset.previewBound = "1";
+      csdSel.addEventListener("change", () => renderCustomLivePreview());
+    }
+    renderPatchCustomizer();
+    if (!PP_CUSTOM.catalog) {
+      ensurePatchCustomCatalog().then(() => renderPatchCustomizer());
     }
     renderRealmAndTelemetry();
     renderAccountUI();
@@ -3314,6 +3914,24 @@
     applyPricePatchPreset,
     onPricePatchProgress,
     jumpToPricePatch,
+    scrollToPatchCustomizer,
+    toggleCustomRulesEnabled,
+    applyCustomBuildPreset,
+    switchCustomTab,
+    renderCustomLivePreview,
+    setCustomMapCat,
+    setCustomMapOverride,
+    renderCustomMapList,
+    setCustomGearCat,
+    toggleCustomGearAffix,
+    updateCustomGearField,
+    renderCustomGearList,
+    setCustomExpOverride,
+    addCustomKeywordRule,
+    removeCustomKeywordRule,
+    exportPatchCustomRules,
+    importPatchCustomRules,
+    resetPatchCustomRules,
     onBagUpdated: (snap) => renderBagMainSummary(snap),
     onOpenTabletGuide: (payload) => {
       switchTab("stash");

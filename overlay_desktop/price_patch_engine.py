@@ -40,6 +40,15 @@ from icon_patcher import (
     patch_icon_dds_and_header,
 )
 from log_watcher import is_likely_poe1_path
+from patch_custom_catalog import (
+    COLOR_ID_TO_TAG,
+    CUSTOM_BUILD_PRESETS,
+    EXPEDITION_BY_ID,
+    GEAR_AFFIX_BY_ID,
+    MAP_MOD_BY_ID,
+    get_custom_catalog_payload,
+    sanitize_custom_rules,
+)
 
 CREATE_NO_WINDOW = 0x08000000
 DATC64_MAGIC = b"\xBB" * 8
@@ -555,35 +564,35 @@ _GEAR_AFFIX_RANGE_SPLIT_RULES: dict[str, tuple[str, list[tuple[str, str, str]]]]
         ("25|29", CLR_T2_CYAN, "T3移速"),
         ("1|24", "", ""),
     ]),
-    "base_fire_damage_resistance_%": ("1|#", [
+    "base_fire_damage_resistance_%": ("#", [
         ("41|#", CLR_T0_GOLD, "T1火抗"),
         ("36|40", CLR_T1_PURPLE, "T2火抗"),
         ("31|35", CLR_T2_CYAN, "T3火抗"),
-        ("1|30", "", ""),
+        ("#|30", "", ""),
     ]),
-    "base_cold_damage_resistance_%": ("1|#", [
+    "base_cold_damage_resistance_%": ("#", [
         ("41|#", CLR_T0_GOLD, "T1冰抗"),
         ("36|40", CLR_T1_PURPLE, "T2冰抗"),
         ("31|35", CLR_T2_CYAN, "T3冰抗"),
-        ("1|30", "", ""),
+        ("#|30", "", ""),
     ]),
-    "base_lightning_damage_resistance_%": ("1|#", [
+    "base_lightning_damage_resistance_%": ("#", [
         ("41|#", CLR_T0_GOLD, "T1电抗"),
         ("36|40", CLR_T1_PURPLE, "T2电抗"),
         ("31|35", CLR_T2_CYAN, "T3电抗"),
-        ("1|30", "", ""),
+        ("#|30", "", ""),
     ]),
-    "base_chaos_damage_resistance_%": ("1|#", [
+    "base_chaos_damage_resistance_%": ("#", [
         ("24|#", CLR_T0_GOLD, "T1混抗"),
         ("20|23", CLR_T1_PURPLE, "T2混抗"),
         ("16|19", CLR_T2_CYAN, "T3混抗"),
-        ("1|15", "", ""),
+        ("#|15", "", ""),
     ]),
-    "base_resist_all_elements_%": ("1|#", [
+    "base_resist_all_elements_%": ("#", [
         ("17|#", CLR_T0_GOLD, "T1全抗"),
         ("15|16", CLR_T1_PURPLE, "T2全抗"),
         ("12|14", CLR_T2_CYAN, "T3全抗"),
-        ("1|11", "", ""),
+        ("#|11", "", ""),
     ]),
     "all_skill_gem_level_+": ("#", [
         ("3|#", CLR_T0_GOLD, "T1全技"),
@@ -696,10 +705,10 @@ _GEAR_AFFIX_RANGE_SPLIT_RULES: dict[str, tuple[str, list[tuple[str, str, str]]]]
         ("25|34", CLR_T2_CYAN, "优暴击"),
         ("1|24", "", ""),
     ]),
-    "base_critical_strike_multiplier_+": ("#", [
+    "base_critical_strike_multiplier_+": ("1|#", [
         ("35|#", CLR_T0_GOLD, "顶暴伤"),
         ("25|34", CLR_T1_PURPLE, "高暴伤"),
-        ("#|24", "", ""),
+        ("1|24", "", ""),
     ]),
 }
 
@@ -1413,7 +1422,8 @@ def patch_minimap_icons_datc64(raw_bytes: bytes) -> tuple[bytes, int]:
 
 _CSD_ENTRY_RE = re.compile(r'^(\s*)([^"\n]+?)(\s+")([^"]+)(".*)$')
 _CSD_OUTER_COLOR_RE = re.compile(r"^<([a-zA-Z0-9_:(),]+)>\{\{(.*)\}\}$")
-_CSD_OLD_BADGE_RE = re.compile(r"\s*\[(?:T[0-2]|☠|⚠|★|✦|顶|高|优|核心)[^\[\]|]{1,28}\]$")
+_CSD_OLD_BADGE_RE = re.compile(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心|自定|BD)[^\[\]|]{1,28}\]$")
+_CSD_KW_STRIP_RE = re.compile(r"\[[^\[\]|]+\|([^\[\]]+)\]")
 _CSD_NEG_TEXT_RE = re.compile(r"(?:降低|减少|減少|更少|总降|總降|reduced|less\b|verringert|réduction|уменьшение|감소|減少する)", re.I)
 
 
@@ -1458,11 +1468,12 @@ def _transform_csd_subsection(
     *,
     simple_rule: tuple[str, str, str, str] | None,
     split_rule: tuple[str, list[tuple[str, str, str]]] | None,
+    dynamic_min_rule: tuple[float, str, str] | None = None,
     csd_mode: str,
     current_lang: str,
     samples: list[str],
 ) -> tuple[list[str], int]:
-    """对单个语言块内的所有条目行执行真彩色着色或原生数值区间分段，并返回 (新行列表, 命中数)。"""
+    """对单个语言块内的所有条目行执行真彩色着色、预设分段或用户自定义阈值分段，并返回 (新行列表, 命中数)。"""
     new_entries: list[str] = []
     hits = 0
 
@@ -1473,12 +1484,78 @@ def _transform_csd_subsection(
             continue
         indent, range_tok, quote_sep, inner, suffix = m.group(1), m.group(2), m.group(3), m.group(4), m.group(5)
         rt_norm = " ".join(range_tok.strip().split())
+        s_low = suffix.lower()
 
-        # 1) 优先尝试精确数值区间分段（如移速 35|# / 30|34 / 25|29 或碑牌 14|# 满效能）
+        # 0) 最高优先级：用户自定义数值阈值分段（支持 `#`、`1|#`、`1|# 0`、`2|#` 及百分/分钟换算）
+        if dynamic_min_rule is not None:
+            min_v, d_color, d_badge = dynamic_min_rule
+            if ("negate 1" in s_low) or ("#|-1" in rt_norm) or _CSD_NEG_TEXT_RE.search(inner):
+                new_entries.append(ln)
+                continue
+            if "divide_by_one_hundred" in s_low:
+                scaled_min = max(1, int(round(min_v * 100.0)))
+            elif "per_minute_to_per_second" in s_low:
+                scaled_min = max(1, int(round(min_v * 60.0)))
+            else:
+                scaled_min = max(1, int(round(min_v)))
+
+            if rt_norm == "#":
+                colored = _wrap_csd_color(inner, d_color, d_badge, csd_mode=csd_mode)
+                new_entries.append(f"{indent}{scaled_min}|#{quote_sep}{colored}{suffix}")
+                new_entries.append(f"{indent}#|{scaled_min - 1}{quote_sep}{inner}{suffix}")
+                hits += 1
+                _collect_csd_sample(samples, current_lang, colored, d_color)
+                continue
+            if rt_norm == "1|#":
+                colored = _wrap_csd_color(inner, d_color, d_badge, csd_mode=csd_mode)
+                if scaled_min <= 1:
+                    new_entries.append(f"{indent}1|#{quote_sep}{colored}{suffix}")
+                else:
+                    new_entries.append(f"{indent}{scaled_min}|#{quote_sep}{colored}{suffix}")
+                    new_entries.append(f"{indent}1|{scaled_min - 1}{quote_sep}{inner}{suffix}")
+                hits += 1
+                _collect_csd_sample(samples, current_lang, colored, d_color)
+                continue
+            if rt_norm == "1|# 0":
+                colored = _wrap_csd_color(inner, d_color, d_badge, csd_mode=csd_mode)
+                if scaled_min <= 1:
+                    new_entries.append(f"{indent}1|# 0{quote_sep}{colored}{suffix}")
+                else:
+                    new_entries.append(f"{indent}{scaled_min}|# 0{quote_sep}{colored}{suffix}")
+                    new_entries.append(f"{indent}1|{scaled_min - 1} 0{quote_sep}{inner}{suffix}")
+                hits += 1
+                _collect_csd_sample(samples, current_lang, colored, d_color)
+                continue
+            if rt_norm == "2|#":
+                colored = _wrap_csd_color(inner, d_color, d_badge, csd_mode=csd_mode)
+                if scaled_min <= 2:
+                    new_entries.append(f"{indent}2|#{quote_sep}{colored}{suffix}")
+                else:
+                    new_entries.append(f"{indent}{scaled_min}|#{quote_sep}{colored}{suffix}")
+                    new_entries.append(f"{indent}2|{scaled_min - 1}{quote_sep}{inner}{suffix}")
+                hits += 1
+                _collect_csd_sample(samples, current_lang, colored, d_color)
+                continue
+            if rt_norm == "1" and scaled_min <= 1:
+                colored = _wrap_csd_color(inner, d_color, d_badge, csd_mode=csd_mode)
+                new_entries.append(f"{indent}{range_tok}{quote_sep}{colored}{suffix}")
+                hits += 1
+                _collect_csd_sample(samples, current_lang, colored, d_color)
+                continue
+            if rt_norm == "# #":
+                colored = _wrap_csd_color(inner, d_color, d_badge, csd_mode=csd_mode)
+                new_entries.append(f"{indent}{range_tok}{quote_sep}{colored}{suffix}")
+                hits += 1
+                _collect_csd_sample(samples, current_lang, colored, d_color)
+                continue
+            new_entries.append(ln)
+            continue
+
+        # 1) 预设精确数值区间分段（如移速 35|# / 30|34 / 25|29 或碑牌 14|# 满效能）
         if split_rule is not None and rt_norm == split_rule[0]:
             bands = split_rule[1]
             # 跳过带 negate 1 的负向行以防万一
-            if "negate 1" in suffix.lower():
+            if "negate 1" in s_low:
                 new_entries.append(ln)
                 continue
             for band_range, b_color, b_badge in bands:
@@ -1491,7 +1568,7 @@ def _transform_csd_subsection(
                     new_entries.append(f"{indent}{band_range}{quote_sep}{inner}{suffix}")
             continue
 
-        # 2) 常规整行真彩色标注（引路石红危/橙危/翠绿高收益、碑牌 T0/T1/T2、探险免疫/保险箱）
+        # 2) 常规整行真彩色标注（引路石红危/橙危/翠绿高收益、碑牌 T0/T1/T2、探险免疫/保险箱、用户自定义全档高亮）
         if simple_rule is not None:
             color_tag, badge_text, polarity, selector = simple_rule
             if _line_matches_polarity(rt_norm, inner, suffix, polarity, selector):
@@ -1522,17 +1599,64 @@ def _collect_csd_sample(samples: list[str], lang: str, colored_inner: str, color
             samples.append(plain)
 
 
+def _match_csd_block_keyword(
+    block: list[str],
+    sids: list[str],
+    keyword_rules: list[dict[str, str]],
+    *,
+    is_map_file: bool = False,
+) -> tuple[str, str, str, str] | None:
+    """按用户自定义中/英文关键词匹配当前 `.csd` 块（自动剥离 `[Keyword|Text]` 精准命中）。"""
+    if not keyword_rules or not sids:
+        return None
+    # 过滤掉极长/内部技能展示噪音块，避免短关键词误伤
+    if any(s.startswith(("local_display_socketed_", "display_socketed_", "brequel_reward_")) for s in sids):
+        return None
+    is_map_block = is_map_file or any(s.startswith("map_") for s in sids)
+
+    applicable = [
+        kr for kr in keyword_rules
+        if (kr["scope"] == "map" and is_map_block) or (kr["scope"] == "gear" and not is_map_block)
+    ]
+    if not applicable:
+        return None
+
+    # 汇总块内英文与中文字面文本用于匹配（剥离 [Keyword|Display]）
+    searchable_parts: list[str] = []
+    for bl in block[2:]:
+        if '"' not in bl:
+            continue
+        m = _CSD_ENTRY_RE.match(bl)
+        if m:
+            searchable_parts.append(_CSD_KW_STRIP_RE.sub(r"\1", m.group(4)).lower())
+    if not searchable_parts:
+        return None
+    haystack = "\n".join(searchable_parts)
+
+    for kr in applicable:
+        if kr["keyword"].lower() in haystack:
+            clr_tag = COLOR_ID_TO_TAG.get(kr["color"], CLR_T0_GOLD)
+            pol = "any" if kr["scope"] == "map" else "pos"
+            return (clr_tag, kr["tag"], pol, "")
+    return None
+
+
 def patch_csd_advanced(
     raw_bytes: bytes,
     *,
     simple_rules: dict[str, tuple[str, str, str, str]] | None = None,
     split_rules: dict[str, tuple[str, list[tuple[str, str, str]]]] | None = None,
+    dynamic_min_rules: dict[str, tuple[float, str, str]] | None = None,
+    keyword_rules: list[dict[str, str]] | None = None,
+    is_map_file: bool = False,
     csd_mode: str = "color_and_tag",
 ) -> tuple[bytes, int, list[str]]:
-    """结构化解析并安全改写 PoE2 `.csd` 文件（完整支持双花括号原生真彩色 + 区间分段自动更新语言块行数计数）。"""
+    """结构化解析并安全改写 PoE2 `.csd` 文件（完整支持双花括号原生真彩色 + 区间分段 + 自定义阈值/关键词匹配）。"""
     s_rules = simple_rules or {}
     r_rules = split_rules or {}
-    if not s_rules and not r_rules:
+    d_rules = dynamic_min_rules or {}
+    k_rules = keyword_rules or []
+    if not s_rules and not r_rules and not d_rules and not k_rules:
         return raw_bytes, 0, []
 
     has_bom = raw_bytes.startswith(b"\xff\xfe")
@@ -1581,14 +1705,22 @@ def patch_csd_advanced(
         toks = block[stat_idx].strip().split()
         matched_simple = None
         matched_split = None
+        matched_dyn = None
+        block_sids: list[str] = []
         if len(toks) >= 2 and toks[0].isdigit():
-            for sid in toks[1:]:
+            block_sids = toks[1:]
+            for sid in block_sids:
+                if sid in d_rules and matched_dyn is None:
+                    matched_dyn = d_rules[sid]
                 if sid in r_rules and matched_split is None:
                     matched_split = r_rules[sid]
                 if sid in s_rules and matched_simple is None:
                     matched_simple = s_rules[sid]
 
-        if matched_simple is None and matched_split is None:
+        if matched_simple is None and matched_split is None and matched_dyn is None and k_rules:
+            matched_simple = _match_csd_block_keyword(block, block_sids, k_rules, is_map_file=is_map_file)
+
+        if matched_simple is None and matched_split is None and matched_dyn is None:
             out_lines.extend(block)
             continue
 
@@ -1626,6 +1758,7 @@ def patch_csd_advanced(
                         sub_entries,
                         simple_rule=matched_simple,
                         split_rule=matched_split,
+                        dynamic_min_rule=matched_dyn,
                         csd_mode=csd_mode,
                         current_lang=cur_lang,
                         samples=samples,
@@ -1811,6 +1944,28 @@ class PricePatchEngine:
         min_ex = max(0.5, float(opts.get("min_exalted", 2.0) or 2.0))
         style = "suffix" if str(opts.get("style") or "prefix") == "suffix" else "prefix"
         target_lang = str(opts.get("target_lang") or "auto").strip().lower()
+        custom_rules = sanitize_custom_rules(opts.get("custom_rules"))
+        custom_active = bool(
+            custom_rules.get("enabled", True)
+            and (
+                custom_rules.get("map_overrides")
+                or custom_rules.get("gear_highlights")
+                or custom_rules.get("expedition_overrides")
+                or custom_rules.get("custom_keywords")
+            )
+        )
+        has_custom_main = bool(
+            custom_active
+            and (
+                custom_rules.get("map_overrides")
+                or custom_rules.get("gear_highlights")
+                or custom_rules.get("custom_keywords")
+            )
+        )
+        has_custom_map_kw = bool(
+            custom_active and any(k.get("scope") == "map" for k in (custom_rules.get("custom_keywords") or []))
+        )
+        has_custom_exp = bool(custom_active and custom_rules.get("expedition_overrides"))
 
         bak_dir = _game_backup_dir(gp)
         _emit(10, "步骤 2/6 · 解析客户端资源索引", "正在读取 Bundles2/_.index.bin（约 3–8 秒）…")
@@ -1870,9 +2025,9 @@ class PricePatchEngine:
         chest_csd = "data/statdescriptions/chest_stat_descriptions.csd"
 
         use_tablet_csd = inc_tab and (tablet_csd in avail_set or bool(avail_set))
-        use_map_csd = (inc_ws or inc_haz) and (map_csd in avail_set or bool(avail_set))
-        use_main_csd = (inc_haz or inc_tiers or inc_tab) and (main_csd in avail_set or bool(avail_set))
-        use_exp_csd = inc_exp and (exp_csd in avail_set)
+        use_map_csd = (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set or bool(avail_set))
+        use_main_csd = (inc_haz or inc_tiers or inc_tab or has_custom_main) and (main_csd in avail_set or bool(avail_set))
+        use_exp_csd = (inc_exp or has_custom_exp) and (exp_csd in avail_set)
         use_chest_csd = inc_exp and (chest_csd in avail_set)
 
         for flag, vp in (
@@ -1922,7 +2077,72 @@ class PricePatchEngine:
             # 即使关闭高危警告，也补上穿透到 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
             for k_tab in ("map_unique_monster_num_additional_modifiers", "map_verisium_stack_size_+%"):
                 main_simple[k_tab] = _WAYSTONE_DANGER_SAFE_RULES[k_tab]
-        main_splits = _GEAR_AFFIX_RANGE_SPLIT_RULES if inc_tiers else {}
+        main_splits = dict(_GEAR_AFFIX_RANGE_SPLIT_RULES) if inc_tiers else {}
+        main_dynamic_min: dict[str, tuple[float, str, str]] = {}
+        exp_simple: dict[str, tuple[str, str, str, str]] = dict(_EXPEDITION_RELIC_CSD_RULES) if inc_exp else {}
+        map_kw_rules: list[dict[str, str]] = []
+        main_kw_rules: list[dict[str, str]] = []
+        custom_applied_counts = {"map": 0, "gear": 0, "exp": 0, "kw": 0}
+
+        if custom_active:
+            # 1) 用户自定义 BD 地图高危 / 安全 / 忽略覆写
+            for mod_id, lvl in (custom_rules.get("map_overrides") or {}).items():
+                m_item = MAP_MOD_BY_ID.get(mod_id)
+                if not m_item:
+                    continue
+                custom_applied_counts["map"] += 1
+                short_nm = m_item["short"]
+                for sid, pol, sel in m_item["stats"]:
+                    if lvl == "none":
+                        main_simple.pop(sid, None)
+                    elif lvl == "lethal":
+                        main_simple[sid] = (CLR_LETHAL, f"☠BD高危·{short_nm}", pol, sel)
+                    elif lvl == "caution":
+                        main_simple[sid] = (CLR_CAUTION, f"⚠BD注意·{short_nm}", pol, sel)
+                    elif lvl == "safe":
+                        main_simple[sid] = (CLR_SAFE, f"✦BD安全·{short_nm}", pol, sel)
+
+            # 2) 用户自定义需要高亮的装备词缀（自动优先覆写默认 T 级，支持按阈值精确分段！）
+            for hl in (custom_rules.get("gear_highlights") or []):
+                g_item = GEAR_AFFIX_BY_ID.get(hl["id"])
+                if not g_item:
+                    continue
+                custom_applied_counts["gear"] += 1
+                clr_tag = COLOR_ID_TO_TAG.get(hl["color"], CLR_T0_GOLD)
+                badge = str(hl.get("tag") or f"★{g_item['short']}")
+                mv = float(hl.get("min_val") or 0)
+                for sid in g_item["stat_ids"]:
+                    main_splits.pop(sid, None)
+                    if mv > 0 and g_item.get("supports_threshold", True):
+                        main_simple.pop(sid, None)
+                        main_dynamic_min[sid] = (mv, clr_tag, badge)
+                    else:
+                        main_dynamic_min.pop(sid, None)
+                        main_simple[sid] = (clr_tag, badge, "pos", "")
+
+            # 3) 用户自定义探险遗物免疫红警覆写
+            for eid, lvl in (custom_rules.get("expedition_overrides") or {}).items():
+                e_item = EXPEDITION_BY_ID.get(eid)
+                if not e_item:
+                    continue
+                custom_applied_counts["exp"] += 1
+                short_nm = e_item["short"]
+                for sid in e_item["stat_ids"]:
+                    if lvl == "none":
+                        exp_simple.pop(sid, None)
+                    elif lvl == "lethal":
+                        exp_simple[sid] = (CLR_LETHAL, f"☠BD必避·{short_nm}", "any", "")
+                    elif lvl == "caution":
+                        exp_simple[sid] = (CLR_CAUTION, f"⚠注意·{short_nm}", "any", "")
+                    elif lvl == "safe":
+                        exp_simple[sid] = (CLR_SAFE, f"✦BD安全·{short_nm}", "any", "")
+
+            # 4) 用户自定义自由关键词（可同时作用于装备与地图词缀）
+            for kr in (custom_rules.get("custom_keywords") or []):
+                custom_applied_counts["kw"] += 1
+                main_kw_rules.append(kr)
+                if kr.get("scope") == "map":
+                    map_kw_rules.append(kr)
 
         work_dir = Path(tempfile.mkdtemp(prefix="poe2lab_pp_"))
         try:
@@ -2067,20 +2287,31 @@ class PricePatchEngine:
                     stats["tablet_mods_patched"] += hits
                     _add_samples(smps[:2])
                 elif vpath == map_csd and use_map_csd:
+                    map_base_rules = _WAYSTONE_YIELD_CSD_RULES if (inc_ws or inc_haz) else {}
                     new_bytes, hits, smps = patch_csd_advanced(
-                        raw, simple_rules=_WAYSTONE_YIELD_CSD_RULES, csd_mode=csd_mode
+                        raw,
+                        simple_rules=map_base_rules,
+                        keyword_rules=map_kw_rules,
+                        is_map_file=True,
+                        csd_mode=csd_mode,
                     )
                     stats["waystone_yield_patched"] += hits
                     _add_samples(smps[:2])
-                elif vpath == main_csd and (main_simple or main_splits):
+                elif vpath == main_csd and (main_simple or main_splits or main_dynamic_min or main_kw_rules):
                     new_bytes, hits, smps = patch_csd_advanced(
-                        raw, simple_rules=main_simple, split_rules=main_splits, csd_mode=csd_mode
+                        raw,
+                        simple_rules=main_simple,
+                        split_rules=main_splits,
+                        dynamic_min_rules=main_dynamic_min,
+                        keyword_rules=main_kw_rules,
+                        is_map_file=False,
+                        csd_mode=csd_mode,
                     )
                     stats["hazards_and_affixes_patched"] += hits
-                    _add_samples(smps[:4])
-                elif vpath == exp_csd and use_exp_csd:
+                    _add_samples(smps[:6])
+                elif vpath == exp_csd and use_exp_csd and exp_simple:
                     new_bytes, hits, smps = patch_csd_advanced(
-                        raw, simple_rules=_EXPEDITION_RELIC_CSD_RULES, csd_mode=csd_mode
+                        raw, simple_rules=exp_simple, csd_mode=csd_mode
                     )
                     stats["expedition_chest_patched"] += hits
                 elif vpath == chest_csd and use_chest_csd:
@@ -2125,6 +2356,7 @@ class PricePatchEngine:
                     (inc_mini, "小地图图标放大"),
                     (inc_purp, "预兆核心简称"),
                     (inc_craft, "50毕业底材"),
+                    (custom_active, f"自定义高亮(图{custom_applied_counts['map']}/装{custom_applied_counts['gear']}/探{custom_applied_counts['exp']}/词{custom_applied_counts['kw']})"),
                 ) if flag
             ]
 
@@ -2139,6 +2371,8 @@ class PricePatchEngine:
                 "languages": chosen_langs,
                 "files_patched": app_res.get("patched_count", staged_count),
                 "enabled_modules": enabled_modules,
+                "custom_counts": custom_applied_counts,
+                "custom_build_preset": custom_rules.get("build_preset") if custom_active else "default",
                 "samples": samples[:14],
                 "custom_bundle_kb": round(int(app_res.get("custom_bundle_bytes", 0)) / 1024.0, 1),
                 **stats,

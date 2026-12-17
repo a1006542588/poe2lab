@@ -37,6 +37,7 @@ WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 HOTFIX_PY_FILES = [
     "patch_manager.py",
     "price_patch_engine.py",
+    "patch_custom_catalog.py",
     "icon_patcher.py",
     "trade_client.py",
     "tablet_engine.py",
@@ -67,9 +68,9 @@ HOTFIX_UI_FILES = [
 ]
 
 RELEASE_CHANGELOG = [
-    "【v2.3.1 客户端补丁实时进度条体验升级】写入与一键无损还原全程新增分阶段实时进度条（步骤 1/6 → 6/6，动态百分比 + 耗时秒表 + 当前正在重绘的图标/数据表明细 + 成功翠绿/报错红条状态），彻底告别干等焦虑！",
-    "【v2.3.0 终极视觉 & 真彩色客户端全功能补丁】Nano Banana 原创重绘 8 大先驱碑牌专属徽记与全 16 阶引路石图标（同步更新 .dds 与 .dds.header）；引路石 54 组词缀 4 色危安染色；装备词缀 T 级无需按 Alt 原生耀金/亮紫/亮青分段；86 条碑牌 T0~T2 彩价；探险 5 系免疫红警、保险箱提示与小地图高价值目标放大。",
-    "【v2.0.2】Win32 真镂空点击穿透背包/仓库浮层与 PoE1 隔离加固。",
+    "【v2.4.0 功能补丁全自由自定义：高亮自选词缀 + 我的 BD 高危地图】新增可视化自定义工坊！支持 6 套 1.0 主流流派一键套用（锐眼弓/CI纯盾法/泰坦护甲/召唤持续/武僧细杖），支持 36 组全 1.0 引路石地图词缀逐项设为「☠BD高危 / ⚠注意 / ✦BD安全 / ○忽略」，支持 46 组精选装备词缀自选 7 色真彩高亮与最低数值门槛（如移速≥30% 自动分段），支持 10 项探险免疫红警定制 + 自由中英文关键词匹配任意冷门词缀 + 一键导出/导入分享方案 + 云端漫游备份；并同步修复单抗/全抗/暴伤 `.csd` 区间匹配精度！",
+    "【v2.3.1 客户端补丁实时进度条体验升级】写入与一键无损还原全程新增分阶段实时进度条（步骤 1/6 → 6/6，动态百分比 + 耗时秒表 + 当前正在重绘的图标/数据表明细 + 成功翠绿/报错红条状态）。",
+    "【v2.3.0 终极视觉 & 真彩色客户端全功能补丁】Nano Banana 原创重绘 8 大先驱碑牌专属徽记与全 16 阶引路石图标；引路石 54 组词缀 4 色危安染色；装备词缀 T 级无需按 Alt 原生耀金/亮紫/亮青分段；86 条碑牌 T0~T2 彩价；探险免疫红警与小地图高价值目标放大。",
 ]
 
 
@@ -215,6 +216,7 @@ def main() -> int:
         "--hidden-import", "tablet_engine",
         "--hidden-import", "hollow_grid",
         "--hidden-import", "price_patch_engine",
+        "--hidden-import", "patch_custom_catalog",
         "--hidden-import", "icon_patcher",
         str(ROOT / "overlay_app.py"),
     ]

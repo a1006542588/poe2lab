@@ -120,12 +120,16 @@ class CloudSyncClient:
         if isinstance(fp, dict) and fp:
             cfg_patch["cloud_filter_preset"] = fp
 
-        # 5) 合并 HUD 显示偏好
+        # 5) 合并 HUD 显示偏好与自定义补丁规则
         prefs = vault.get("overlay_prefs") or {}
         if isinstance(prefs, dict):
             for k in ("hud_opacity", "hud_layout", "hud_fields", "active_strategy_id"):
                 if k in prefs and prefs[k] is not None:
                     cfg_patch[k] = prefs[k]
+            if isinstance(prefs.get("price_patch_custom"), dict) and prefs["price_patch_custom"]:
+                ppo = dict(self.cfg.get("price_patch_options") or {})
+                ppo["custom_rules"] = prefs["price_patch_custom"]
+                cfg_patch["price_patch_options"] = ppo
 
         self.cfg.update(cfg_patch)
 
@@ -189,6 +193,7 @@ class CloudSyncClient:
                 "hud_layout": self.cfg.get("hud_layout") or "horizontal",
                 "hud_fields": self.cfg.get("hud_fields") or {},
                 "active_strategy_id": self.cfg.get("active_strategy_id") or "breach_juiced",
+                "price_patch_custom": (self.cfg.get("price_patch_options") or {}).get("custom_rules") or {},
             },
         }
         code, data, err = self._request("/api/desktop/vault", method="PUT", body=payload, timeout=15.0)

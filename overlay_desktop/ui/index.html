@@ -558,6 +558,18 @@
                     <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.applyPricePatchPreset('clean_price')">极简物价 + 图标</button>
                   </div>
 
+                  <!-- v2.4.0 Custom Rules Quick Strip -->
+                  <div class="pp-custom-strip">
+                    <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px;min-width:0">
+                      <input type="checkbox" id="pp-custom-enabled" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" onchange="PoE2OverlayUI.toggleCustomRulesEnabled(this.checked)" />
+                      <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                        <strong style="color:var(--gold-bright)">自定义高亮 &amp; BD 高危规则</strong>
+                        <span class="dim" id="pp-custom-strip-meta">（1.0 通用标准 · 点右侧按自己 BD 定制）</span>
+                      </span>
+                    </label>
+                    <button type="button" class="btn btn-cyan btn-sm" style="flex-shrink:0" onclick="PoE2OverlayUI.scrollToPatchCustomizer()">去自定义词缀 ↓</button>
+                  </div>
+
                   <!-- 11 Independently Toggleable Modules (2 Clean Columns) -->
                   <div class="grid-equal" style="gap:8px">
                     <div class="stack" style="gap:5.5px;padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle)">
@@ -712,6 +724,113 @@
                   </div>
                 </div>
               </div>
+
+              <!-- v2.4.0 Full-Width Custom Affix Highlighter & BD Map Hazard Studio -->
+              <section class="card stack pp-custom-studio" id="pp-custom-studio" aria-labelledby="pp-custom-title">
+                <div class="row-between" style="flex-wrap:wrap;gap:8px">
+                  <div class="row" style="gap:8px;flex-wrap:wrap">
+                    <span id="pp-custom-title" style="font-size:13.5px;font-weight:800;color:var(--gold-bright)">自定义词缀高亮 &amp; 我的 BD 高危地图工坊</span>
+                    <span class="pill pill-gold" id="pp-custom-summary-pill">1.0 通用标准</span>
+                  </div>
+                  <div class="row" style="gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.exportPatchCustomRules()" title="复制当前自定义 JSON 分享码给群友">导出分享码</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.importPatchCustomRules()" title="粘贴群友分享的自定义方案代码一键导入">导入方案</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetPatchCustomRules()">恢复默认</button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.applyPricePatchNow()">保存并立即写入客户端</button>
+                  </div>
+                </div>
+
+                <!-- 6 One-Click BD Archetype Presets -->
+                <div class="pp-bd-preset-bar" id="pp-bd-preset-bar"></div>
+
+                <!-- Live In-Game PoE2 Tooltip Preview -->
+                <div class="pp-preview-grid">
+                  <div class="pp-poe-tooltip">
+                    <div class="pp-poe-tip-hdr map-hdr">引路石（15 阶）· 我的 BD 地图危安实景</div>
+                    <div class="pp-poe-tip-body" id="pp-live-map-preview"></div>
+                  </div>
+                  <div class="pp-poe-tooltip">
+                    <div class="pp-poe-tip-hdr gear-hdr">稀有毕业装备 · 我的需求词缀高亮实景</div>
+                    <div class="pp-poe-tip-body" id="pp-live-gear-preview"></div>
+                  </div>
+                </div>
+
+                <!-- Accessible 3-Tab Switcher -->
+                <div class="pp-custom-tabs" role="tablist" aria-label="自定义补丁规则分类" id="pp-custom-tablist">
+                  <button type="button" class="pp-ctab" role="tab" id="pp-ctab-map" data-ctab="map" aria-selected="true" onclick="PoE2OverlayUI.switchCustomTab('map')">
+                    <span>☠ 我的 BD 高危地图词缀</span>
+                    <span class="pp-ctab-badge mono" id="pp-cnt-map">0</span>
+                  </button>
+                  <button type="button" class="pp-ctab" role="tab" id="pp-ctab-gear" data-ctab="gear" aria-selected="false" onclick="PoE2OverlayUI.switchCustomTab('gear')">
+                    <span>★ 我要高亮的装备词缀</span>
+                    <span class="pp-ctab-badge mono" id="pp-cnt-gear">0</span>
+                  </button>
+                  <button type="button" class="pp-ctab" role="tab" id="pp-ctab-expkw" data-ctab="expkw" aria-selected="false" onclick="PoE2OverlayUI.switchCustomTab('expkw')">
+                    <span>探险免疫 &amp; 自由关键词</span>
+                    <span class="pp-ctab-badge mono" id="pp-cnt-expkw">0</span>
+                  </button>
+                </div>
+
+                <!-- Panel 1: BD Map Hazards (36 Groups) -->
+                <div role="tabpanel" id="pp-cpanel-map" aria-labelledby="pp-ctab-map">
+                  <div class="pp-cpanel-inner stack">
+                    <div class="pp-filter-toolbar">
+                      <search style="flex:1;min-width:190px">
+                        <label class="visually-hidden" for="pp-map-search">搜索引路石地图词缀</label>
+                        <input type="search" id="pp-map-search" placeholder="搜索地图词缀：如 反伤、回复、混沌、暴击、闪避、地面…" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="PoE2OverlayUI.renderCustomMapList()" />
+                      </search>
+                      <div class="row pp-cat-chips" id="pp-map-cats"></div>
+                    </div>
+                    <div class="pp-custom-grid" id="pp-map-list"></div>
+                  </div>
+                </div>
+
+                <!-- Panel 2: Desired Gear Affixes (46 Groups) -->
+                <div role="tabpanel" id="pp-cpanel-gear" aria-labelledby="pp-ctab-gear" hidden>
+                  <div class="pp-cpanel-inner stack">
+                    <div class="pp-filter-toolbar">
+                      <search style="flex:1;min-width:190px">
+                        <label class="visually-hidden" for="pp-gear-search">搜索装备词缀</label>
+                        <input type="search" id="pp-gear-search" placeholder="搜索装备词缀：如 移速、精魂、法术级、暴伤、护盾、电点伤、混抗…" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="PoE2OverlayUI.renderCustomGearList()" />
+                      </search>
+                      <div class="row pp-cat-chips" id="pp-gear-cats"></div>
+                    </div>
+                    <div class="dim" style="font-size:11.2px;line-height:1.45">
+                      勾选你 BD 需要的装备词缀后，可自由切换 <strong>7 种 PoE2 原生真彩色</strong>，并可选填「最低数值门槛」（例如移速填 <code>30</code> 只高亮 ≥30%，留空或填 <code>0</code> 代表任意数值全高亮）。
+                    </div>
+                    <div class="pp-custom-grid" id="pp-gear-list"></div>
+                  </div>
+                </div>
+
+                <!-- Panel 3: Expedition Immunities & Free Keywords -->
+                <div role="tabpanel" id="pp-cpanel-expkw" aria-labelledby="pp-ctab-expkw" hidden>
+                  <div class="pp-cpanel-inner stack">
+                    <div style="font-size:12px;font-weight:700;color:var(--gold-bright)">一、先祖探险遗物高危免疫自定义（只把真正克制你 BD 的免疫标鲜红，其余可降绿忽略）</div>
+                    <div class="pp-custom-grid" id="pp-exp-list" style="max-height:210px"></div>
+
+                    <div style="font-size:12px;font-weight:700;color:var(--cyan-bright);margin-top:4px">二、自由关键词高亮任意冷门词缀（支持简体中文 / 英文片段，精准匹配客户端 `.csd` 原文）</div>
+                    <div class="pp-kw-add-bar">
+                      <input type="text" id="pp-kw-input" placeholder="输入词缀关键词（至少2字，如：箭袋获得的加成 / 感电强度 / 魔力偷取）" autocorrect="off" autocapitalize="none" spellcheck="false" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();PoE2OverlayUI.addCustomKeywordRule();}" />
+                      <select id="pp-kw-scope" aria-label="作用范围">
+                        <option value="gear">装备词缀</option>
+                        <option value="map">地图词缀</option>
+                      </select>
+                      <select id="pp-kw-color" aria-label="高亮颜色">
+                        <option value="gold">耀金</option>
+                        <option value="purple">亮紫</option>
+                        <option value="cyan">亮青</option>
+                        <option value="green">翠绿</option>
+                        <option value="pink">粉红</option>
+                        <option value="orange">醒目橙</option>
+                        <option value="red">鲜红</option>
+                      </select>
+                      <input type="text" id="pp-kw-tag" placeholder="短签(如 ★核心)" maxlength="14" style="max-width:118px" />
+                      <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.addCustomKeywordRule()">+ 添加规则</button>
+                    </div>
+                    <div id="pp-kw-list" class="stack" style="gap:5px"></div>
+                  </div>
+                </div>
+              </section>
             </div>
 
             <!-- Sub 1: Loot Filter -->

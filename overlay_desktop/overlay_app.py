@@ -44,6 +44,7 @@ from auth_client import AuthClient
 from cloud_sync import CloudSyncClient
 from hollow_grid import HollowGridOverlay
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
+from patch_custom_catalog import get_custom_catalog_payload, sanitize_custom_rules
 from patch_manager import PatchManager, _merge_ini_text, is_poe2_running
 from price_patch_engine import PATCH_PRESETS, PricePatchEngine
 from stash_ledger import FarmingLedger, StashValuationEngine
@@ -210,6 +211,7 @@ class OverlayBridgeAPI:
             "vision_quota": self._app.cloud._vision_quota,
             "update": self._app.updater.get_status(),
             "hotkeys": self._app.get_hotkey_diagnostics(),
+            "price_patch_catalog": get_custom_catalog_payload(),
             "samples": list(SAMPLE_ITEMS.keys()),
         }
 
@@ -580,9 +582,27 @@ class OverlayBridgeAPI:
         running, procs = is_poe2_running()
         res = self._app.price_patch.get_status(game_dir=game_dir, poe2_running=running)
         res["poe2_procs"] = procs
-        res["options"] = self._app.cfg.get("price_patch_options") or {}
+        opts = dict(self._app.cfg.get("price_patch_options") or {})
+        opts["custom_rules"] = sanitize_custom_rules(opts.get("custom_rules"))
+        res["options"] = opts
         res["presets"] = PATCH_PRESETS
+        res["custom_catalog"] = get_custom_catalog_payload()
         return res
+
+    def get_price_patch_custom_catalog(self) -> dict[str, Any]:
+        opts = dict(self._app.cfg.get("price_patch_options") or {})
+        return {
+            "ok": True,
+            "catalog": get_custom_catalog_payload(),
+            "custom_rules": sanitize_custom_rules(opts.get("custom_rules")),
+        }
+
+    def save_price_patch_custom_rules(self, custom_rules: dict[str, Any] | None = None) -> dict[str, Any]:
+        clean = sanitize_custom_rules(custom_rules)
+        opts = dict(self._app.cfg.get("price_patch_options") or {})
+        opts["custom_rules"] = clean
+        self._app.cfg.update({"price_patch_options": opts})
+        return {"ok": True, "custom_rules": clean}
 
     def apply_price_patch(self, opts: dict[str, Any] | None = None, game_dir: str = "") -> dict[str, Any]:
         def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
@@ -598,9 +618,11 @@ class OverlayBridgeAPI:
         if isinstance(opts, dict):
             merged = dict(self._app.cfg.get("price_patch_options") or {})
             merged.update(opts)
+            merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
             self._app.cfg.update({"price_patch_options": merged})
         else:
             merged = dict(self._app.cfg.get("price_patch_options") or {})
+            merged["custom_rules"] = sanitize_custom_rules(merged.get("custom_rules"))
         # 确保有最新行情再写入
         if not (self._app.trade.market_snap or {}).get("items"):
             _push_progress(3, "步骤 0/6 · 同步最新 1.0 实时行情", "正在拉取最新通货/暗金/碑牌实时市价…")

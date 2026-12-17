@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.3.1"
-HOTFIX_VERSION = "2.3.1.0"
+APP_VERSION = "2.4.0"
+HOTFIX_VERSION = "2.4.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -122,6 +122,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "min_exalted": 2.0,
         "style": "prefix",
         "target_lang": "auto",
+        "custom_rules": {
+            "enabled": True,
+            "build_preset": "default",
+            "map_overrides": {},
+            "gear_highlights": [],
+            "expedition_overrides": {},
+            "custom_keywords": [],
+        },
     },
     "price_patch_last_meta": {},
 }
@@ -156,6 +164,10 @@ class ConfigStore:
                     ppo = dict(DEFAULT_CONFIG["price_patch_options"])
                     if isinstance(raw.get("price_patch_options"), dict):
                         ppo.update(raw["price_patch_options"])
+                    cr = dict(DEFAULT_CONFIG["price_patch_options"]["custom_rules"])
+                    if isinstance(ppo.get("custom_rules"), dict):
+                        cr.update(ppo["custom_rules"])
+                    ppo["custom_rules"] = cr
                     merged["price_patch_options"] = ppo
                     if not isinstance(merged.get("campaign_chars"), dict) or not merged["campaign_chars"]:
                         merged["campaign_chars"] = {"1.0 主号": {}}
