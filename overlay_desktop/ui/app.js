@@ -1019,6 +1019,8 @@
     recommended: {
       name: "终极推荐全开",
       include_icon_overhaul: true,
+      include_uncut_gems: true,
+      icon_show_price: true,
       icon_style: "banana_art",
       include_currency: true,
       include_uniques: true,
@@ -1037,6 +1039,8 @@
     pure_color_visual: {
       name: "纯变色极净兼容",
       include_icon_overhaul: true,
+      include_uncut_gems: true,
+      icon_show_price: true,
       icon_style: "banana_art",
       include_currency: true,
       include_uniques: true,
@@ -1055,6 +1059,8 @@
     clean_price: {
       name: "极简物价 + 图标",
       include_icon_overhaul: true,
+      include_uncut_gems: true,
+      icon_show_price: true,
       icon_style: "banana_art",
       include_currency: true,
       include_uniques: true,
@@ -1075,6 +1081,8 @@
   function _readPricePatchFormOpts() {
     return {
       include_icon_overhaul: Boolean(document.getElementById("pp-inc-icons")?.checked),
+      include_uncut_gems: Boolean(document.getElementById("pp-inc-uncut-gems")?.checked),
+      icon_show_price: Boolean(document.getElementById("pp-inc-icon-price")?.checked),
       icon_style: String(document.getElementById("pp-icon-style")?.value || "banana_art"),
       include_currency: Boolean(document.getElementById("pp-inc-currency")?.checked),
       include_uniques: Boolean(document.getElementById("pp-inc-uniques")?.checked),
@@ -1099,6 +1107,8 @@
     const setChk = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.checked = Boolean(v); };
     const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = String(v); };
     setChk("pp-inc-icons", opts.include_icon_overhaul);
+    setChk("pp-inc-uncut-gems", opts.include_uncut_gems);
+    setChk("pp-inc-icon-price", opts.icon_show_price);
     setVal("pp-icon-style", opts.icon_style);
     setChk("pp-inc-currency", opts.include_currency);
     setChk("pp-inc-uniques", opts.include_uniques);

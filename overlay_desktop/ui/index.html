@@ -574,9 +574,17 @@
                   <div class="grid-equal" style="gap:8px">
                     <div class="stack" style="gap:5.5px;padding:9px 11px;border-radius:8px;background:var(--bg-well);border:1px solid var(--border-subtle)">
                       <div style="font-size:11.5px;font-weight:700;color:var(--gold-bright)">一、视觉图标 · 真彩色词缀分级</div>
-                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="重绘全 16 阶引路石与 8 大碑牌图标，同步更新 .dds 与 .dds.header 四倍仓零残影">
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="重绘全 16 阶引路石与 8 大碑牌图标，顶部横幅防遮挡右下角剩余次数与罗马阶位，同步更新 .dds 与 .dds.header">
                         <input type="checkbox" id="pp-inc-icons" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
-                        <span><strong>引路石 16 阶 + 8 大碑牌高清图标</strong> <span class="dim">(Nano Banana)</span></span>
+                        <span><strong>引路石 16 阶 + 8 大碑牌高清图标</strong> <span class="dim">(顶部防遮挡)</span></span>
+                      </label>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="直接在 8 大碑牌与 16 阶引路石图标顶部绘制当日实时底价（如 裂隙|8E、T15 4E、T16 22E）；若需查看单件不同词缀差异价请配合 Alt+B 背包浮层">
+                        <input type="checkbox" id="pp-inc-icon-price" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>碑牌 / 引路石图标顶部直标底价</strong> <span class="dim">(裂隙|8E · 4E)</span></span>
+                      </label>
+                      <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="用 Nano Banana 彻底重绘 3 类未切割宝石：红菱[技能] / 蓝环[辅助] / 金羽[精魂]，彻底告别傻傻分不清，并同步标注 19/20 级高价宝石">
+                        <input type="checkbox" id="pp-inc-uncut-gems" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
+                        <span><strong>3 类未切割宝石图标重绘区分</strong> <span class="dim">(技能/辅助/精魂)</span></span>
                       </label>
                       <label class="row" style="gap:7px;cursor:pointer;font-size:11.8px" title="全 54 组引路石词缀（含 19 条亵渎）4 色预警：☠致命鲜红 / ⚠注意醒目橙 / ★高收益翠绿 / ✦安全嫩绿">
                         <input type="checkbox" id="pp-inc-hazards" checked style="width:14px;height:14px;accent-color:#D8A85A;flex-shrink:0" />
@@ -690,12 +698,12 @@
 
                 <div class="card stack">
                   <div class="card-title">
-                    <span>Nano Banana 重绘图标实机效果 &amp; 真彩色图例</span>
+                    <span>Nano Banana 重绘图标实机效果（碑牌显价 · 引路石 · 未切割宝石）</span>
                     <span class="pill pill-cyan" id="pp-verify-pill">SHA-256 读回校验</span>
                   </div>
-                  <!-- Live Visual Preview of ALL 8 Tablets + ALL 16 Waystones -->
+                  <!-- Live Visual Preview of ALL 8 Tablets + ALL 16 Waystones + 3 Uncut Gems -->
                   <div style="border-radius:8px;overflow:hidden;border:1px solid var(--border-gold);background:#101216;padding:4px">
-                    <img src="icon_preview_sheet.png" alt="8 大碑牌与 16 阶引路石重绘图标实机预览" style="width:100%;height:auto;display:block;border-radius:5px" />
+                    <img src="icon_preview_sheet.png" alt="8 大碑牌显价、16 阶引路石显价与 3 类未切割宝石重绘图标实机预览" style="width:100%;height:auto;display:block;border-radius:5px" />
                   </div>
                   <!-- Exact In-Game PoE2 MarkupColours Legend -->
                   <div class="row" style="gap:5px;flex-wrap:wrap;font-size:11px">

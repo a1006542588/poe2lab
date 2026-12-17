@@ -35,6 +35,8 @@ from typing import Any, Callable
 from config_store import get_data_dir
 from icon_patcher import (
     TABLET_DDS_SPECS,
+    UNCUT_GEM_DDS_SPECS,
+    WAYSTONE_DDS_PATHS,
     WAYSTONE_TIER_BY_DDS,
     all_icon_target_paths,
     patch_icon_dds_and_header,
@@ -120,6 +122,11 @@ _CORE_CURRENCY_BY_ID: dict[str, tuple[str, float]] = {
     "Metadata/Items/Currency/Conquerors/KaruiKey": ("div", 0.7),
     "Metadata/Items/Expedition/ExpeditionLogbook": ("ex", 18.0),
     "Metadata/Items/Expedition/Expedition2Logbook": ("ex", 20.0),
+    # 高级未切割宝石（19/20级价值极高，防误用/漏捡！）
+    "Metadata/Items/Gems/SkillGemUncut20": ("div", 1.2),
+    "Metadata/Items/Gems/ReservationGemUncut20": ("div", 2.0),
+    "Metadata/Items/Gems/SkillGemUncut19": ("ex", 8.0),
+    "Metadata/Items/Gems/ReservationGemUncut19": ("ex", 14.0),
 }
 
 _ITEM_PURPOSE_BY_ID: dict[str, str] = {
@@ -816,6 +823,8 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
     "recommended": {
         "name": "终极推荐全开",
         "include_icon_overhaul": True,
+        "include_uncut_gems": True,
+        "icon_show_price": True,
         "icon_style": "banana_art",
         "include_currency": True,
         "include_uniques": True,
@@ -834,6 +843,8 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
     "pure_color_visual": {
         "name": "纯色极净兼容版",
         "include_icon_overhaul": True,
+        "include_uncut_gems": True,
+        "icon_show_price": True,
         "icon_style": "banana_art",
         "include_currency": True,
         "include_uniques": True,
@@ -852,6 +863,8 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
     "clean_price": {
         "name": "极简物价 + 图标版",
         "include_icon_overhaul": True,
+        "include_uncut_gems": True,
+        "icon_show_price": True,
         "icon_style": "banana_art",
         "include_currency": True,
         "include_uniques": True,
@@ -1182,6 +1195,13 @@ def build_price_catalog(
                 tnum = int(wm.group(1) or wm.group(2))
                 if 1 <= tnum <= 16:
                     waystone_live_ex[tnum] = ex_v
+            gm = re.search(r"(?:uncut\s+(skill|spirit)\s+gem.*?(?:level|lv\.?)\s*(\d{1,2})|未切割.*?(技能|精魂|精靈)宝石[^\d]{0,4}(\d{1,2}))", nm, re.I)
+            if gm and include_currency:
+                kind = (gm.group(1) or gm.group(3) or "").lower()
+                glv = int(gm.group(2) or gm.group(4) or 0)
+                if glv in (19, 20):
+                    gid = f"Metadata/Items/Gems/{'ReservationGemUncut' if kind in ('spirit', '精魂', '精靈') else 'SkillGemUncut'}{glv}"
+                    _put_id(gid, ex_v, force_min=1.0)
 
         is_unique = any(k in cat for k in ("unique", "传奇", "暗金", "weapon", "armour", "accessory", "jewel", "flask"))
         is_tablet = "tablet" in cat or "石板" in cat or "碑牌" in cat
@@ -1214,10 +1234,28 @@ def build_price_catalog(
             base_prices_by_name[_norm_key(nm)] = div_lbl
         base_prices_by_id["Metadata/Items/Currency/CurrencyModValues"] = div_lbl
 
+    # 为 8 大碑牌与 16 阶引路石生成图标顶部实时底价短标（同步今日汇率）
+    icon_price_by_dds: dict[str, str] = {}
+    for vp_tab, tspec in TABLET_DDS_SPECS.items():
+        mid = str(tspec.get("meta_id") or "")
+        p_lbl = base_prices_by_id.get(mid) or ""
+        if not p_lbl and mid in _TABLET_BASE_BY_ID:
+            p_lbl = format_inline_price(_TABLET_BASE_BY_ID[mid][0] * scale, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0)
+        if p_lbl:
+            icon_price_by_dds[vp_tab] = p_lbl
+    for tier_num, vp_ws in WAYSTONE_DDS_PATHS.items():
+        fb_ex = 22.0 if tier_num == 16 else (4.0 if tier_num == 15 else (2.0 if tier_num == 14 else (1.0 if tier_num >= 11 else 0.0)))
+        live_ex = waystone_live_ex.get(tier_num, fb_ex * scale if fb_ex > 0 else 0.0)
+        if live_ex >= 1.0:
+            icon_price_by_dds[vp_ws] = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0)
+        else:
+            icon_price_by_dds[vp_ws] = "<1E"
+
     return {
         "base_prices_by_name": base_prices_by_name,
         "base_prices_by_id": base_prices_by_id,
         "waystone_tags_by_id": waystone_tags_by_id,
+        "icon_price_by_dds": icon_price_by_dds,
         "purpose_by_id": purpose_by_id,
         "craft_base_by_id": craft_base_by_id,
         "uniques": unique_prices,
@@ -1929,6 +1967,8 @@ class PricePatchEngine:
 
         opts = options or {}
         inc_icons = bool(opts.get("include_icon_overhaul", True))
+        inc_uncut_gems = bool(opts.get("include_uncut_gems", True))
+        icon_show_price = bool(opts.get("icon_show_price", True))
         icon_style = "vanilla_badge" if str(opts.get("icon_style") or "banana_art") == "vanilla_badge" else "banana_art"
         inc_cur = bool(opts.get("include_currency", True))
         inc_uniq = bool(opts.get("include_uniques", True))
@@ -2040,11 +2080,11 @@ class PricePatchEngine:
             if flag:
                 extract_paths.append(vp)
 
-        # 16 阶引路石 + 8 大碑牌 `.dds` 与伴生 `.dds.header`（仅提取当前客户端真实存在的路径）
+        # 16 阶引路石 + 8 大碑牌 + 3 类未切割宝石 `.dds` 与伴生 `.dds.header`（仅提取当前客户端真实存在的路径）
         icon_dds_list: list[str] = []
         icon_hdr_set: set[str] = set()
-        if inc_icons:
-            for vp in all_icon_target_paths():
+        if inc_icons or inc_uncut_gems:
+            for vp in all_icon_target_paths(include_maps_tablets=inc_icons, include_uncut_gems=inc_uncut_gems):
                 if vp in avail_set:
                     extract_paths.append(vp)
                     if vp.endswith(".dds"):
@@ -2188,6 +2228,7 @@ class PricePatchEngine:
             stats = {
                 "icons_patched": 0,
                 "icon_headers_patched": 0,
+                "uncut_gems_patched": 0,
                 "base_items_patched": 0,
                 "currency_patched": 0,
                 "tablets_patched": 0,
@@ -2217,10 +2258,11 @@ class PricePatchEngine:
                     if s and s not in samples and len(samples) < cap:
                         samples.append(s)
 
-            # 1) 重绘全部 16 阶引路石 + 8 大先驱碑牌 `.dds` 与伴生 `.dds.header`
-            if inc_icons and icon_dds_list:
+            # 1) 重绘全部 16 阶引路石 + 8 大先驱碑牌（顶部显实时底价零遮挡）+ 3 类未切割宝石 `.dds` 与伴生 `.dds.header`
+            icon_prices: dict[str, str] = catalog.get("icon_price_by_dds") or {}
+            if (inc_icons or inc_uncut_gems) and icon_dds_list:
                 total_ic = len(icon_dds_list)
-                _emit(36, "步骤 4/6 · 重绘引路石与碑牌高清 DDS 图标", f"准备重绘 {total_ic} 张 108×108 预乘 RGBA8 图标及伴生缩略图…")
+                _emit(36, "步骤 4/6 · 重绘引路石、碑牌与未切割宝石高清图标", f"准备重绘 {total_ic} 张 108×108 预乘 RGBA8 图标及伴生缩略图…")
                 for ic_idx, vp_dds in enumerate(icon_dds_list, start=1):
                     lp_dds = extracted_map.get(vp_dds)
                     if not lp_dds:
@@ -2229,17 +2271,24 @@ class PricePatchEngine:
                     orig_dds = lp_dds.read_bytes()
                     orig_hdr = lp_hdr.read_bytes() if lp_hdr else None
                     new_dds, new_hdr, ok_ic = patch_icon_dds_and_header(
-                        vp_dds, orig_dds, orig_hdr, icon_style=icon_style
+                        vp_dds,
+                        orig_dds,
+                        orig_hdr,
+                        icon_style=icon_style,
+                        price_label=icon_prices.get(vp_dds, ""),
+                        show_price=icon_show_price,
                     )
                     if ok_ic and new_dds != orig_dds:
                         _stage(vp_dds, new_dds)
                         stats["icons_patched"] += 1
+                        if vp_dds in UNCUT_GEM_DDS_SPECS:
+                            stats["uncut_gems_patched"] += 1
                         if new_hdr is not None and orig_hdr is not None and new_hdr != orig_hdr:
                             _stage(vp_dds + ".header", new_hdr)
                             stats["icon_headers_patched"] += 1
                     if ic_idx == 1 or ic_idx % 3 == 0 or ic_idx == total_ic:
                         pct_ic = 36 + int((ic_idx / max(1, total_ic)) * 20)
-                        _emit(pct_ic, "步骤 4/6 · 重绘引路石与碑牌高清 DDS 图标", f"已完成 {ic_idx}/{total_ic} 张（{Path(vp_dds).name}）")
+                        _emit(pct_ic, "步骤 4/6 · 重绘引路石、碑牌与未切割宝石高清图标", f"已完成 {ic_idx}/{total_ic} 张（{Path(vp_dds).name}）")
 
             # 2) 按中文优先顺序处理 `.datc64` 与 `.csd`
             ordered_paths = sorted(
@@ -2345,7 +2394,8 @@ class PricePatchEngine:
 
             enabled_modules = [
                 lbl for flag, lbl in (
-                    (inc_icons, "引路石/碑牌重绘图标"),
+                    (inc_icons, "引路石/碑牌重绘图标" + ("(顶标底价)" if icon_show_price else "")),
+                    (inc_uncut_gems, "3类未切割宝石图标"),
                     (inc_cur, "通货显价"),
                     (inc_uniq, "暗金显价"),
                     (inc_ws, "16阶引路石+收益绿"),

@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.4.0"
-HOTFIX_VERSION = "2.4.0.0"
+APP_VERSION = "2.5.0"
+HOTFIX_VERSION = "2.5.0.0"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -107,6 +107,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cloud_filter_preset": {},
     "price_patch_options": {
         "include_icon_overhaul": True,
+        "include_uncut_gems": True,
+        "icon_show_price": True,
         "icon_style": "banana_art",
         "include_currency": True,
         "include_uniques": True,

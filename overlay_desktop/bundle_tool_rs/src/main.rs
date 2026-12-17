@@ -989,7 +989,8 @@ fn is_target_price_path(p: &str) -> bool {
             || low.contains("atlas");
     }
     if (low.starts_with("art/2ditems/maps/endgamemaps/endgamemap")
-        || low.starts_with("art/2ditems/currency/precursortablets/precursortablet"))
+        || low.starts_with("art/2ditems/currency/precursortablets/precursortablet")
+        || low.starts_with("art/2ditems/gems/uncut"))
         && (low.ends_with(".dds") || low.ends_with(".dds.header"))
     {
         return true;
