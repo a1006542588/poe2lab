@@ -219,6 +219,822 @@
   .pill.ok { color: var(--ok); border-color: rgba(101, 202, 138, 0.4); background: rgba(101, 202, 138, 0.11); }
   .pill.bad { color: #F5A3AA; border-color: rgba(201, 59, 71, 0.45); background: rgba(201, 59, 71, 0.14); }
   .pill.gold { color: var(--gold-strong); border-color: var(--gold-border); background: var(--gold-tint); }
+  .pill.teal { color: var(--gem-teal); border-color: rgba(92, 199, 191, 0.42); background: rgba(92, 199, 191, 0.11); }
+  .pill.amber { color: #F5C469; border-color: rgba(245, 196, 105, 0.45); background: rgba(245, 196, 105, 0.13); }
+  .pill.copper { color: var(--unique-text); border-color: rgba(226, 138, 72, 0.45); background: rgba(226, 138, 72, 0.12); }
+  .pill.muted { color: var(--dim); border-color: var(--border); background: rgba(255, 255, 255, 0.03); }
+  .pill.xs { padding: 1px 6px; font-size: 11px; line-height: 1.45; }
+
+  .nav-badge-amber {
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: 99px;
+    background: rgba(216, 168, 90, 0.2);
+    border: 1px solid rgba(216, 168, 90, 0.52);
+    color: var(--gold-strong);
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+  }
+
+  /* =====================================================================
+     Wishlist Triage Workbench (#tab-wishes)
+     ===================================================================== */
+  .wish-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 1120px) {
+    .wish-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); }
+  }
+  .wish-kpi {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    padding: 13px 15px;
+  }
+  .wish-kpi:focus-visible {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 2px rgba(216, 168, 90, 0.28);
+  }
+  .wish-kpi.is-filter-active {
+    border-color: var(--gold);
+    background:
+      radial-gradient(220px circle at var(--mx, 50%) var(--my, 40%), rgba(216, 168, 90, 0.16), transparent 72%),
+      linear-gradient(180deg, rgba(38, 31, 22, 0.94) 0%, rgba(19, 15, 22, 0.96) 100%);
+  }
+  .wish-kpi .kpi-val { font-size: 20px; line-height: 1.25; }
+  .wish-kpi .kpi-sub { font-size: 11.5px; line-height: 1.45; margin-top: 5px; }
+
+  .wish-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .wish-status-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .wish-stab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+  }
+  .wish-stab:hover { color: var(--text); border-color: var(--gold-border); }
+  .wish-stab.active {
+    border-color: var(--gold-border);
+    background: var(--gold-tint);
+    color: var(--gold-strong);
+    font-weight: 600;
+  }
+  .wish-stab-cnt {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--dim);
+  }
+  .wish-stab.active .wish-stab-cnt {
+    background: rgba(216, 168, 90, 0.24);
+    color: var(--gold-strong);
+  }
+
+  .wish-actions-bar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  .wish-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .wish-toolbar select {
+    width: auto;
+    min-width: 114px;
+    padding: 6px 9px;
+    font-size: 12.5px;
+  }
+  .wish-search-wrap {
+    position: relative;
+    flex: 1 1 210px;
+    max-width: 300px;
+  }
+  .wish-search-wrap .ic {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--dim);
+    pointer-events: none;
+  }
+  .wish-search-wrap input {
+    padding: 6px 10px 6px 29px;
+    font-size: 12.5px;
+  }
+  .wish-chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .wish-chk input { width: auto; accent-color: var(--gold); cursor: pointer; }
+  .wish-kbd-hint {
+    margin-left: auto;
+    font-size: 11.5px;
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .wish-kbd {
+    display: inline-block;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .wish-table-wrap {
+    overflow: auto;
+    max-block-size: min(650px, 68dvh);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius);
+    background: rgba(12, 10, 15, 0.55);
+    container-type: inline-size;
+  }
+  .wish-table-wrap:focus-visible {
+    outline: none;
+    border-color: var(--gold-border);
+  }
+  table.wish-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+    min-width: 880px;
+    font-size: 12.5px;
+  }
+  .wish-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 8px 9px;
+    font-size: 11.5px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .wish-table tbody td {
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border-subtle);
+    vertical-align: middle;
+    line-height: 1.38;
+  }
+  .wish-table tbody tr { cursor: pointer; }
+  .wish-table tbody tr.wish-row-active td {
+    background: rgba(216, 168, 90, 0.11);
+  }
+  .wish-table tbody tr.wish-row-active td:first-child {
+    box-shadow: inset 1px 0 0 var(--gold);
+  }
+  .wish-table tbody tr.wish-row-hidden { opacity: 0.62; }
+
+  .wish-id-col { white-space: nowrap; width: 116px; }
+  .wish-id-top { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; }
+  .wish-id-num { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-weight: 600; }
+  .wish-flag-row { display: inline-flex; align-items: center; gap: 3px; color: var(--gold); }
+  .wish-flag-row .ic { width: 12px; height: 12px; }
+
+  .wish-sum-col { max-width: 380px; }
+  .wish-title-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .wish-title-text {
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wish-title-text:hover { color: var(--gold-strong); }
+  .wish-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    margin-top: 3px;
+  }
+  .wish-prio {
+    display: inline-block;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+  }
+  .wish-prio.P0 { color: #F5A3AA; border-color: rgba(201, 59, 71, 0.5); background: rgba(201, 59, 71, 0.15); }
+  .wish-prio.P1 { color: var(--unique-text); border-color: rgba(226, 138, 72, 0.48); background: rgba(226, 138, 72, 0.13); }
+  .wish-prio.P2 { color: var(--gold-strong); border-color: var(--gold-border); background: var(--gold-tint); }
+  .wish-prio.P3 { color: var(--muted); border-color: var(--border); background: var(--surface); }
+  .wish-effort {
+    display: inline-block;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--gem-teal);
+    border: 1px solid rgba(92, 199, 191, 0.35);
+    background: rgba(92, 199, 191, 0.08);
+  }
+  .wish-micro-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--dim);
+  }
+  .wish-micro-stat .ic { width: 12px; height: 12px; }
+
+  .wish-votes-col { width: 88px; text-align: right; white-space: nowrap; }
+  .wish-vote-num { font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--text); }
+  .wish-vote-num.hot { color: var(--gold-strong); }
+  .wish-merged-sub { font-family: var(--font-mono); font-size: 11px; color: var(--gem-teal); margin-top: 1px; }
+
+  .wish-author-col { width: 132px; max-width: 142px; }
+  .wish-author-name {
+    font-weight: 500;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wish-author-sub { font-size: 11px; color: var(--dim); margin-top: 2px; white-space: nowrap; }
+
+  .wish-receipt-col { width: 196px; max-width: 210px; }
+  .wish-receipt-snippet {
+    font-size: 11.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 2px;
+  }
+  .wish-receipt-tags { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+
+  .wish-act-col { width: 178px; white-space: nowrap; }
+  .wish-act-group { display: inline-flex; align-items: center; gap: 4px; }
+  .wish-act-btn { padding: 4px 8px; font-size: 11.5px; }
+  .wish-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 27px;
+    height: 27px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+  }
+  .wish-icon-btn:hover { color: var(--gold-strong); border-color: var(--gold-border); background: var(--surface); }
+  .wish-icon-btn.active { color: var(--gold-strong); border-color: var(--gold-border); background: var(--gold-tint); }
+  .wish-icon-btn.danger-active { color: #F5A3AA; border-color: rgba(201, 59, 71, 0.5); background: rgba(201, 59, 71, 0.14); }
+  .wish-icon-btn .ic { width: 13.5px; height: 13.5px; }
+
+  .wish-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* =====================================================================
+     Native Top-Layer Dialogs & Right 580px Slide-Over Drawer
+     ===================================================================== */
+  dialog.adm-dialog,
+  dialog.wish-drawer {
+    color: var(--text);
+    background: transparent;
+    border: none;
+    padding: 0;
+    max-width: none;
+    max-height: none;
+  }
+  dialog.adm-dialog:modal,
+  dialog.wish-drawer:modal {
+    overscroll-behavior: contain;
+  }
+  dialog.adm-dialog::backdrop,
+  dialog.wish-drawer::backdrop {
+    background: rgba(8, 7, 10, 0.76);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  dialog.adm-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    margin: auto;
+    width: min(540px, calc(100vw - 24px));
+    max-height: calc(100dvh - 32px);
+    background: linear-gradient(180deg, #19151E 0%, #120F16 100%);
+    border: 1px solid var(--gold-border);
+    border-radius: 12px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.74);
+    overflow: hidden;
+    animation: paneReveal 0.22s var(--ease-spring);
+  }
+  dialog.adm-dialog.adm-dialog-wide[open] {
+    width: min(680px, calc(100vw - 24px));
+  }
+  dialog.adm-dialog .modal-body {
+    overflow-y: auto;
+  }
+  dialog.wish-drawer[open] {
+    display: flex;
+    flex-direction: column;
+    margin: 0 0 0 auto;
+    width: min(580px, 100vw);
+    height: 100dvh;
+    max-height: 100dvh;
+    background: linear-gradient(180deg, #17131C 0%, #100D14 100%);
+    border-left: 1px solid var(--gold-border);
+    box-shadow: -18px 0 48px rgba(0, 0, 0, 0.72);
+    overflow: hidden;
+    animation: drawerSlideIn 0.26s var(--ease-spring);
+  }
+  @keyframes drawerSlideIn {
+    from { opacity: 0; transform: translateX(28px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .wd-hdr {
+    flex-shrink: 0;
+    padding: 14px 18px 12px;
+    background: var(--bg-deep);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .wd-hdr-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .wd-hdr-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .wd-title {
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--gold-strong);
+    line-height: 1.35;
+    word-break: break-word;
+  }
+  .wd-mod-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .wd-mod-btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
+    gap: 5px;
+  }
+  .wd-mod-btn.is-on {
+    border-color: var(--gold-border);
+    background: var(--gold-tint);
+    color: var(--gold-strong);
+  }
+  .wd-mod-btn.is-warn {
+    border-color: rgba(201, 59, 71, 0.5);
+    background: rgba(201, 59, 71, 0.14);
+    color: #F5A3AA;
+  }
+
+  .wd-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .wd-sec {
+    background: rgba(20, 17, 23, 0.88);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .wd-sec-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--gold-strong);
+  }
+  .wd-sec-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .wd-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 99px;
+    border: 1px solid var(--gold-border);
+    background: var(--gold-tint);
+    color: var(--gold-strong);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .wd-content-box {
+    background: var(--bg-deep);
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.6;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .wd-thumbs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .wd-thumb-btn {
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--bg-deep);
+    width: 78px;
+    height: 56px;
+    cursor: pointer;
+    transition: border-color 0.16s ease, transform 0.16s var(--ease-spring);
+  }
+  .wd-thumb-btn:hover { border-color: var(--gold-border); transform: translateY(-1px); }
+  .wd-thumb-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .wd-abuse-bar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.025);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .wd-abuse-bar.is-high {
+    border-color: rgba(226, 138, 72, 0.48);
+    background: rgba(226, 138, 72, 0.09);
+    color: #F4B98A;
+  }
+
+  .wd-status-grid {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .wd-st-btn {
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  }
+  .wd-st-btn:hover { color: var(--text); border-color: var(--gold-border); }
+  .wd-st-btn.active[data-status="pending"] { border-color: rgba(245, 196, 105, 0.55); background: rgba(245, 196, 105, 0.15); color: #F5C469; font-weight: 600; }
+  .wd-st-btn.active[data-status="planned"] { border-color: var(--gold-border); background: var(--gold-tint); color: var(--gold-strong); font-weight: 600; }
+  .wd-st-btn.active[data-status="in_progress"] { border-color: rgba(92, 199, 191, 0.55); background: rgba(92, 199, 191, 0.15); color: var(--gem-teal); font-weight: 600; }
+  .wd-st-btn.active[data-status="shipped"] { border-color: rgba(101, 202, 138, 0.55); background: rgba(101, 202, 138, 0.15); color: var(--ok); font-weight: 600; }
+  .wd-st-btn.active[data-status="declined"] { border-color: rgba(176, 166, 153, 0.45); background: rgba(176, 166, 153, 0.12); color: var(--text); font-weight: 600; }
+
+  .wd-ver-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+    align-items: end;
+  }
+  @media (max-width: 520px) { .wd-ver-row { grid-template-columns: 1fr; } }
+
+  .wd-tpl-row {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .wd-tpl-btn {
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  }
+  .wd-tpl-btn:hover { border-color: var(--gold-border); color: var(--gold-strong); background: var(--gold-tint); }
+
+  .wd-tier-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+  }
+  @media (max-width: 520px) { .wd-tier-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .wd-tier-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 6px 7px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  }
+  .wd-tier-btn strong { font-size: 11.5px; color: var(--text); font-weight: 600; }
+  .wd-tier-btn span { font-family: var(--font-mono); font-size: 10.5px; color: var(--dim); }
+  .wd-tier-btn:hover { border-color: var(--gold-border); }
+  .wd-tier-btn.active {
+    border-color: var(--gold);
+    background: var(--gold-tint);
+  }
+  .wd-tier-btn.active strong { color: var(--gold-strong); }
+  .wd-tier-btn.active span { color: var(--gold); }
+
+  .wd-reward-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  @media (max-width: 480px) { .wd-reward-grid { grid-template-columns: 1fr; } }
+  .wd-input-with-delta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .wd-input-with-delta input { flex: 1; }
+  .wd-delta-tag {
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--dim);
+  }
+  .wd-delta-tag.pos {
+    color: var(--ok);
+    border-color: rgba(101, 202, 138, 0.45);
+    background: rgba(101, 202, 138, 0.12);
+    font-weight: 600;
+  }
+  .wd-delta-tag.warn {
+    color: #F4B98A;
+    border-color: rgba(226, 138, 72, 0.45);
+    background: rgba(226, 138, 72, 0.12);
+  }
+
+  .wd-details {
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    background: var(--bg-deep);
+    padding: 8px 10px;
+  }
+  .wd-details summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .wd-details summary::-webkit-details-marker { display: none; }
+  .wd-chev { transition: transform 0.18s ease; color: var(--muted); }
+  .wd-details[open] .wd-chev { transform: rotate(180deg); }
+  .wd-sub-list {
+    margin-top: 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .wd-sub-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: rgba(20, 17, 23, 0.85);
+    font-size: 12px;
+  }
+  .wd-sub-item.is-hidden { opacity: 0.56; }
+
+  .wd-ftr {
+    flex-shrink: 0;
+    padding: 11px 18px;
+    background: var(--bg-deep);
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .wd-ftr-checks {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .wd-ftr-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* Merge Modal & Export Modal */
+  .wm-source-strip {
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    font-size: 12.5px;
+  }
+  .wm-cand-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 250px;
+    overflow-y: auto;
+  }
+  .wm-cand {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .wm-cand:hover { border-color: var(--gold-border); background: var(--surface); }
+  .wm-cand.selected {
+    border-color: var(--gold);
+    background: var(--gold-tint);
+  }
+  .wm-preview-box {
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid rgba(92, 199, 191, 0.42);
+    background: rgba(92, 199, 191, 0.08);
+    font-size: 12.5px;
+    color: var(--text);
+  }
+
+  .we-fmt-tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    flex-wrap: wrap;
+  }
+  .we-fmt-btn {
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .we-fmt-btn:hover { color: var(--text); }
+  .we-fmt-btn.active {
+    border-color: var(--gold-border);
+    background: var(--gold-tint);
+    color: var(--gold-strong);
+    font-weight: 600;
+  }
+  .we-meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .we-credits-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    max-height: 76px;
+    overflow-y: auto;
+  }
+  .wish-img-dialog img {
+    max-width: 100%;
+    max-height: 75dvh;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+  }
 
   /* Dramatic Wraeclast Login Gate */
   .login-gate {
@@ -305,6 +1121,7 @@
       <button class="adm-nav-btn" id="nav-codes" onclick="switchTab('codes')">卡密与邀请码</button>
       <button class="adm-nav-btn" id="nav-rag" onclick="switchTab('rag')">语义与知识库</button>
       <button class="adm-nav-btn" id="nav-feedback" onclick="switchTab('feedback')">AI 错题本 <span id="nav-fb-badge" style="display:none;margin-left:4px;padding:1px 6px;border-radius:99px;background:var(--danger);color:#fff;font-size:11px">0</span></button>
+      <button class="adm-nav-btn" id="nav-wishes" onclick="switchTab('wishes')">许愿池管理 <span id="nav-wishes-badge" class="nav-badge-amber" style="display:none">待审 0</span></button>
       <button class="adm-nav-btn" id="nav-logs" onclick="switchTab('logs')">全站流水</button>
     </nav>
     <div class="top-actions">
@@ -347,6 +1164,7 @@
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button class="btn" style="flex:1;padding:5px 8px;font-size:12px" onclick="reloadAtlas()">重载图鉴</button>
           <button class="btn btn-gold-outline" style="flex:1;padding:5px 8px;font-size:12px" onclick="switchTab('rag')">语义库管理</button>
+          <button class="btn btn-gold-outline" id="ov-pending-wishes-btn" style="flex:1 1 100%;padding:5px 8px;font-size:12px" onclick="jumpToPendingWishes()">待审许愿 (0)</button>
         </div>
       </div>
     </div>
@@ -627,6 +1445,151 @@
       </div>
     </section>
 
+    <!-- Tab 6: 许愿池分诊与激励工作台 -->
+    <section class="tab-pane" id="tab-wishes">
+      <!-- 5-KPI Interactive Strip -->
+      <div class="wish-kpi-grid" aria-label="许愿池核心指标">
+        <button type="button" class="kpi wish-kpi" id="wk-kpi-pending" onclick="applyWishKpiFilter('pending')">
+          <div class="kpi-label">
+            <span>待评估新许愿</span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          </div>
+          <div class="kpi-val mono" id="wk-pending-val">0</div>
+          <div class="kpi-sub" id="wk-pending-sub">≥10票高呼声 0 条</div>
+        </button>
+
+        <button type="button" class="kpi wish-kpi" id="wk-kpi-new7d" onclick="applyWishKpiFilter('new7d')">
+          <div class="kpi-label">
+            <span>本周新增</span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+          </div>
+          <div class="kpi-val mono" id="wk-new7d-val">0</div>
+          <div class="kpi-sub" id="wk-new7d-sub">网页 0 · 桌面 0</div>
+        </button>
+
+        <button type="button" class="kpi wish-kpi" id="wk-kpi-active" onclick="applyWishKpiFilter('active')">
+          <div class="kpi-label">
+            <span>排期与开发中</span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          </div>
+          <div class="kpi-val mono" id="wk-active-val" style="color:var(--gem-teal)">0</div>
+          <div class="kpi-sub" id="wk-active-sub">排期 0 · 开发 0</div>
+        </button>
+
+        <button type="button" class="kpi wish-kpi" id="wk-kpi-shipped" onclick="applyWishKpiFilter('shipped')">
+          <div class="kpi-label">
+            <span>累计已实现</span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          </div>
+          <div class="kpi-val mono" id="wk-shipped-val" style="color:var(--ok)">0</div>
+          <div class="kpi-sub" id="wk-shipped-sub">实现率 0%</div>
+        </button>
+
+        <button type="button" class="kpi wish-kpi" id="wk-kpi-rewards" onclick="applyWishKpiFilter('rewards')">
+          <div class="kpi-label">
+            <span>历史发放激励</span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
+          </div>
+          <div class="kpi-val mono" id="wk-rewards-val">+0 次</div>
+          <div class="kpi-sub" id="wk-rewards-sub">对话 +0 次 · 识图 +0 次 · 授勋 0 人</div>
+        </button>
+      </div>
+
+      <!-- Main Triage Workbench Card -->
+      <div class="card">
+        <div class="wish-status-bar">
+          <div class="wish-status-tabs" id="wish-status-tabs" role="tablist" aria-label="许愿状态筛选">
+            <button type="button" class="wish-stab active" data-st="" role="tab" aria-selected="true" onclick="setWishStatusFilter('')">全部 <span class="wish-stab-cnt" id="wst-cnt-all">0</span></button>
+            <button type="button" class="wish-stab" data-st="pending" role="tab" aria-selected="false" onclick="setWishStatusFilter('pending')">待评估 <span class="wish-stab-cnt" id="wst-cnt-pending">0</span></button>
+            <button type="button" class="wish-stab" data-st="planned" role="tab" aria-selected="false" onclick="setWishStatusFilter('planned')">已采纳·排期 <span class="wish-stab-cnt" id="wst-cnt-planned">0</span></button>
+            <button type="button" class="wish-stab" data-st="in_progress" role="tab" aria-selected="false" onclick="setWishStatusFilter('in_progress')">开发中 <span class="wish-stab-cnt" id="wst-cnt-in_progress">0</span></button>
+            <button type="button" class="wish-stab" data-st="shipped" role="tab" aria-selected="false" onclick="setWishStatusFilter('shipped')">已上线 <span class="wish-stab-cnt" id="wst-cnt-shipped">0</span></button>
+            <button type="button" class="wish-stab" data-st="declined" role="tab" aria-selected="false" onclick="setWishStatusFilter('declined')">暂缓 <span class="wish-stab-cnt" id="wst-cnt-declined">0</span></button>
+            <button type="button" class="wish-stab" data-st="merged" role="tab" aria-selected="false" onclick="setWishStatusFilter('merged')">已合并 <span class="wish-stab-cnt" id="wst-cnt-merged">0</span></button>
+          </div>
+          <div class="wish-actions-bar">
+            <button type="button" class="btn btn-gold-outline" onclick="openWishOfficialModal()">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              发布官方调研
+            </button>
+            <button type="button" class="btn btn-primary" onclick="openWishExportModal()">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              导出版本公告
+            </button>
+            <button type="button" class="btn" onclick="loadWishesWorkbench()" title="刷新许愿池列表与指标">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              刷新
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter & Sort Toolbar -->
+        <div class="wish-toolbar">
+          <select id="wf-category" aria-label="按模块筛选" onchange="onWishFilterChange()">
+            <option value="">全部模块</option>
+            <option value="desktop_overlay">桌面悬浮窗</option>
+            <option value="client_patch">客户端与汉化补丁</option>
+            <option value="filter_pro">掉落过滤工坊</option>
+            <option value="ai_craft_build">AI 构筑与做装</option>
+            <option value="web_workshop">网页端与实用工坊</option>
+            <option value="bug_compat">Bug 反馈与兼容适配</option>
+          </select>
+          <select id="wf-source" aria-label="按来源筛选" onchange="onWishFilterChange()">
+            <option value="">全部来源</option>
+            <option value="web">网页端</option>
+            <option value="desktop">桌面悬浮端</option>
+            <option value="official">官方调研</option>
+          </select>
+          <select id="wf-sort" aria-label="排序方式" onchange="onWishFilterChange()">
+            <option value="votes">票数最高</option>
+            <option value="pending_first">综合热度（待审优先）</option>
+            <option value="new">最新发布</option>
+            <option value="updated">最近更新</option>
+          </select>
+          <div class="wish-search-wrap">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="wf-q" type="search" placeholder="搜索 #ID / 标题 / 提案人 / 版本…" oninput="onWishSearchInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();onWishFilterChange();}" />
+          </div>
+          <label class="wish-chk"><input type="checkbox" id="wf-unreplied" onchange="onWishFilterChange()" /> 仅看未回复</label>
+          <label class="wish-chk"><input type="checkbox" id="wf-pinned" onchange="onWishFilterChange()" /> 仅看置顶</label>
+          <label class="wish-chk"><input type="checkbox" id="wf-hidden" onchange="onWishFilterChange()" /> 显示已隐藏</label>
+          <span class="wish-kbd-hint" title="键盘快捷操作：上下方向键移动高亮行，回车打开右侧分诊抽屉，抽屉内 Ctrl+Enter 保存并跳转下一条待审"><span class="wish-kbd">↑</span> <span class="wish-kbd">↓</span> 选行 · <span class="wish-kbd">Enter</span> 分诊</span>
+        </div>
+
+        <!-- Compact High-Density Triage Table -->
+        <div class="wish-table-wrap" tabindex="0" role="region" aria-label="许愿池高密度分诊表">
+          <table class="wish-table">
+            <thead>
+              <tr>
+                <th>#ID / 状态</th>
+                <th>需求摘要 &amp; 标签</th>
+                <th style="text-align:right">票数 (+合并)</th>
+                <th>提案人</th>
+                <th>官方回执 / 版本 / 已发奖</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="wishes-tbody">
+              <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:26px">点击「许愿池管理」加载分诊列表…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Pagination Bar -->
+        <div class="wish-pager">
+          <span id="wish-pager-info" class="mono">共 0 条 · 第 1 / 1 页</span>
+          <div style="display:flex;align-items:center;gap:6px">
+            <select id="wf-page-size" style="width:auto;padding:4px 8px;font-size:12px" aria-label="每页条数" onchange="onWishFilterChange()">
+              <option value="25" selected>25 条/页</option>
+              <option value="50">50 条/页</option>
+            </select>
+            <button type="button" class="btn" id="wish-prev-btn" style="padding:4px 10px;font-size:12px" onclick="wishChangePage(-1)">上一页</button>
+            <button type="button" class="btn" id="wish-next-btn" style="padding:4px 10px;font-size:12px" onclick="wishChangePage(1)">下一页</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Tab 6: 消费流水 -->
     <section class="tab-pane" id="tab-logs">
       <div class="card">
@@ -693,6 +1656,370 @@
   </div>
 </div>
 
+<!-- Right 580px Slide-Over Wish Triage & Reward Drawer -->
+<dialog id="wish-triage-drawer" class="wish-drawer" closedby="any" aria-labelledby="wd-title">
+  <div class="wd-hdr">
+    <div class="wd-hdr-top">
+      <div class="wd-hdr-meta" id="wd-hdr-meta">
+        <span class="pill gold mono" id="wd-id-chip">#-</span>
+      </div>
+      <button type="button" class="wish-icon-btn" onclick="closeWishDrawer()" aria-label="关闭抽屉" title="关闭 (Esc)">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <h1 id="wd-title" class="wd-title">加载许愿详情中…</h1>
+    <div class="wd-mod-bar">
+      <button type="button" class="btn wd-mod-btn" id="wd-btn-pin" onclick="toggleDrawerModeration('is_pinned')">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+        <span class="wd-mod-lbl">置顶</span>
+      </button>
+      <button type="button" class="btn wd-mod-btn" id="wd-btn-lock" onclick="toggleDrawerModeration('comments_locked')">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span class="wd-mod-lbl">锁评</span>
+      </button>
+      <button type="button" class="btn wd-mod-btn" id="wd-btn-hide" onclick="toggleDrawerModeration('is_hidden')">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+        <span class="wd-mod-lbl">隐藏</span>
+      </button>
+      <button type="button" class="btn wd-mod-btn" id="wd-btn-merge" onclick="openDrawerMergeOrUnmerge()">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+        <span class="wd-mod-lbl">合并重复</span>
+      </button>
+      <button type="button" class="btn btn-danger wd-mod-btn" style="margin-left:auto" onclick="deleteCurrentWish()">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        <span class="wd-mod-lbl">删除</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="wd-body" id="wd-body">
+    <!-- Meta & Content -->
+    <div class="wd-sec">
+      <div id="wd-meta-line" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted)"></div>
+      <div id="wd-merged-banner" style="display:none;padding:8px 10px;border-radius:7px;border:1px solid rgba(92,199,191,0.45);background:rgba(92,199,191,0.09);font-size:12px;color:var(--gem-teal);align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"></div>
+      <div class="wd-content-box" id="wd-content"></div>
+      <div class="wd-thumbs" id="wd-attachments" style="display:none"></div>
+      <div class="wd-abuse-bar" id="wd-abuse-bar">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <span id="wd-abuse-text">该用户近 30 天已获赠加油包：对话 +0 次 · 识图 +0 次</span>
+      </div>
+    </div>
+
+    <!-- Step 1: Status Flow & Version -->
+    <div class="wd-sec">
+      <div class="wd-sec-hdr">
+        <span class="wd-sec-title"><span class="wd-step-num">1</span>状态流转与版本排期</span>
+        <button type="button" class="wd-tpl-btn" id="wd-last-ver-chip" style="display:none" onclick="applyRememberedVersion()"></button>
+      </div>
+      <div class="wd-status-grid" id="wd-status-pills" role="radiogroup" aria-label="许愿状态">
+        <button type="button" class="wd-st-btn" data-status="pending" onclick="selectDrawerStatus('pending')">待评估</button>
+        <button type="button" class="wd-st-btn" data-status="planned" onclick="selectDrawerStatus('planned')">已采纳·排期中</button>
+        <button type="button" class="wd-st-btn" data-status="in_progress" onclick="selectDrawerStatus('in_progress')">开发中</button>
+        <button type="button" class="wd-st-btn" data-status="shipped" onclick="selectDrawerStatus('shipped')">已上线</button>
+        <button type="button" class="wd-st-btn" data-status="declined" onclick="selectDrawerStatus('declined')">暂缓</button>
+      </div>
+      <div class="wd-ver-row">
+        <div>
+          <label for="wd-version" id="wd-version-label">目标 / 上线版本号</label>
+          <input id="wd-version" list="wd-version-list" class="mono" placeholder="例如 v2.1.0（自动记住上次输入）" />
+          <datalist id="wd-version-list"></datalist>
+        </div>
+        <label class="wish-chk" style="padding-bottom:7px;color:var(--text)">
+          <input type="checkbox" id="wd-credits" checked /> 写入版本致谢名单
+        </label>
+      </div>
+    </div>
+
+    <!-- Step 2: Official Reply -->
+    <div class="wd-sec">
+      <div class="wd-sec-hdr">
+        <span class="wd-sec-title"><span class="wd-step-num">2</span>官方公开回执</span>
+        <span style="font-size:11.5px;color:var(--dim);font-weight:400">自动替换 {version}</span>
+      </div>
+      <div class="wd-tpl-row">
+        <button type="button" class="wd-tpl-btn" onclick="applyWishReplyTemplate('planned')">已采纳排期</button>
+        <button type="button" class="wd-tpl-btn" onclick="applyWishReplyTemplate('in_progress')">火速开发中</button>
+        <button type="button" class="wd-tpl-btn" onclick="applyWishReplyTemplate('shipped')">正式上线</button>
+        <button type="button" class="wd-tpl-btn" onclick="applyWishReplyTemplate('declined')">暂缓说明</button>
+        <button type="button" class="wd-tpl-btn" onclick="applyWishReplyTemplate('need_info')">请补充细节</button>
+      </div>
+      <textarea id="wd-reply" rows="4" placeholder="填写对玩家公开显示的官方回复内容…"></textarea>
+    </div>
+
+    <!-- Step 3: Target-Delta Idempotent Reward Panel -->
+    <div class="wd-sec">
+      <div class="wd-sec-hdr">
+        <span class="wd-sec-title"><span class="wd-step-num">3</span>幂等建言激励发奖</span>
+        <span class="mono" id="wd-already-granted" style="font-size:11.5px;color:var(--muted);font-weight:400">已累计发放：对话 +0 / 识图 +0 / 无徽章</span>
+      </div>
+      <div class="wd-tier-grid" id="wd-tier-grid">
+        <button type="button" class="wd-tier-btn" data-tier="L0" onclick="applyRewardTier('L0')"><strong>L0 仅致谢</strong><span>+0 / +0</span></button>
+        <button type="button" class="wd-tier-btn" data-tier="L1" onclick="applyRewardTier('L1')"><strong>L1 采纳礼</strong><span>+10 / +15</span></button>
+        <button type="button" class="wd-tier-btn" data-tier="L2" onclick="applyRewardTier('L2')"><strong>L2 上线礼</strong><span>+20/+30·先驱</span></button>
+        <button type="button" class="wd-tier-btn" data-tier="L3" onclick="applyRewardTier('L3')"><strong>L3 Bug赏金</strong><span>+30/+40·猎手</span></button>
+        <button type="button" class="wd-tier-btn" data-tier="L4" onclick="applyRewardTier('L4')"><strong>L4 重大共创</strong><span>+50/+60·共创</span></button>
+      </div>
+      <div class="wd-reward-grid">
+        <div>
+          <label for="wd-bonus-text">目标对话加油包总额</label>
+          <div class="wd-input-with-delta">
+            <input id="wd-bonus-text" type="number" min="0" step="5" value="0" class="mono" oninput="refreshRewardDeltaPreview()" />
+            <span class="wd-delta-tag" id="wd-bonus-text-delta">本次 +0</span>
+          </div>
+        </div>
+        <div>
+          <label for="wd-bonus-vision">目标识图加油包总额</label>
+          <div class="wd-input-with-delta">
+            <input id="wd-bonus-vision" type="number" min="0" step="5" value="0" class="mono" oninput="refreshRewardDeltaPreview()" />
+            <span class="wd-delta-tag" id="wd-bonus-vision-delta">本次 +0</span>
+          </div>
+        </div>
+      </div>
+      <div class="wd-reward-grid" style="align-items:end">
+        <div>
+          <label for="wd-badge">授予荣誉徽章</label>
+          <select id="wd-badge" onchange="refreshRewardDeltaPreview()">
+            <option value="">不授勋</option>
+            <option value="pioneer">先驱建言人</option>
+            <option value="cocreator">流放共创者</option>
+            <option value="bug_hunter">Bug 猎手</option>
+          </select>
+        </div>
+        <label class="wish-chk" style="padding-bottom:7px;color:var(--text)">
+          <input type="checkbox" id="wd-reward-merged" checked />
+          <span id="wd-reward-merged-lbl">上线时同时奖励被合并子许愿作者 (+10 对话)</span>
+        </label>
+      </div>
+      <details class="wd-details" id="wd-reward-logs-details" style="display:none">
+        <summary>
+          <span id="wd-reward-logs-title">历史激励发放记录 (0)</span>
+          <svg class="ic wd-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="wd-sub-list" id="wd-reward-logs-list"></div>
+      </details>
+    </div>
+
+    <!-- Step 4: Admin-Only Internal Dev Notes -->
+    <div class="wd-sec">
+      <div class="wd-sec-hdr">
+        <span class="wd-sec-title"><span class="wd-step-num">4</span>内部排期备注（仅管理员可见）</span>
+      </div>
+      <div class="wd-reward-grid">
+        <div>
+          <label for="wd-priority">内部优先级</label>
+          <select id="wd-priority">
+            <option value="">未设定</option>
+            <option value="P0">P0 · 紧急阻断</option>
+            <option value="P1">P1 · 高优主线</option>
+            <option value="P2">P2 · 常规排期</option>
+            <option value="P3">P3 · 低优观察</option>
+          </select>
+        </div>
+        <div>
+          <label for="wd-effort">预估开发工时</label>
+          <select id="wd-effort">
+            <option value="">未评估</option>
+            <option value="S">S · 半天内</option>
+            <option value="M">M · 1–2 天</option>
+            <option value="L">L · 3 天及以上</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label for="wd-priority-note">内部开发备注</label>
+        <textarea id="wd-priority-note" rows="2" placeholder="记录关联接口、技术难点或合并原因（严禁对前台暴露）…"></textarea>
+      </div>
+    </div>
+
+    <!-- Step 5: Collapsible Comments Moderation & Merged Children -->
+    <div class="wd-sec">
+      <div class="wd-sec-hdr">
+        <span class="wd-sec-title"><span class="wd-step-num">5</span>评论审核与被合并子许愿</span>
+      </div>
+      <details class="wd-details" id="wd-merged-details">
+        <summary>
+          <span id="wd-merged-summary">被合并子许愿 (0)</span>
+          <svg class="ic wd-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="wd-sub-list" id="wd-merged-list"></div>
+      </details>
+      <details class="wd-details" id="wd-comments-details">
+        <summary>
+          <span id="wd-comments-summary">评论列表与审核 (0)</span>
+          <svg class="ic wd-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="wd-sub-list" id="wd-comments-list"></div>
+      </details>
+    </div>
+  </div>
+
+  <div class="wd-ftr">
+    <div class="wd-ftr-checks">
+      <label class="wish-chk" style="color:var(--text)">
+        <input type="checkbox" id="wd-notify-voters" checked /> 通知所有投票者（上线时）
+      </label>
+      <label class="wish-chk" style="color:var(--text)">
+        <input type="checkbox" id="wd-send-email" checked /> 给提案人发邮件（若已绑邮箱）
+      </label>
+    </div>
+    <div class="wd-ftr-actions">
+      <span style="font-size:11.5px;color:var(--dim)"><span class="wish-kbd">Ctrl</span>+<span class="wish-kbd">Enter</span> 保存并下一条</span>
+      <div style="display:flex;gap:7px">
+        <button type="button" class="btn btn-gold-outline" id="wd-save-btn" onclick="saveWishTriage(false)">保存生效</button>
+        <button type="button" class="btn btn-primary" id="wd-save-next-btn" onclick="saveWishTriage(true)">
+          保存并下一条
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- Duplicate Merge Modal -->
+<dialog id="wish-merge-modal" class="adm-dialog" closedby="any" aria-labelledby="wm-title">
+  <div class="modal-hdr">
+    <h1 id="wm-title" style="font-family:var(--font-display);font-size:15px;color:var(--gold-strong)">合并重复许愿</h1>
+    <button type="button" class="wish-icon-btn" onclick="closeWishMergeModal()" aria-label="关闭合并窗口">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <div class="wm-source-strip" id="wm-source-info">加载来源许愿…</div>
+    <div>
+      <label for="wm-search">搜索并选择目标主许愿（系统已自动推荐相似提案）</label>
+      <div class="wish-search-wrap" style="max-width:none">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="wm-search" type="search" placeholder="输入关键词或目标 #ID 筛选主许愿…" oninput="onMergeSearchInput()" />
+      </div>
+    </div>
+    <div class="wm-cand-list" id="wm-candidates">
+      <div style="color:var(--muted);font-size:12.5px;padding:12px;text-align:center">正在检索相似候选许愿…</div>
+    </div>
+    <div class="wm-preview-box" id="wm-preview" style="display:none"></div>
+    <div>
+      <label for="wm-reply">合并暖心回执（可选，留空将使用系统默认暖心说明）</label>
+      <textarea id="wm-reply" rows="2" placeholder="例如：你的想法与高票主提案完全一致，已将支持票无损合并集中推进！"></textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+      <button type="button" class="btn" onclick="closeWishMergeModal()">取消</button>
+      <button type="button" class="btn btn-primary" id="wm-submit-btn" disabled onclick="submitWishMerge()">确认合并并迁移票数</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Official Survey / Roadmap Post Modal -->
+<dialog id="wish-official-modal" class="adm-dialog" closedby="any" aria-labelledby="wo-title">
+  <div class="modal-hdr">
+    <h1 id="wo-title" style="font-family:var(--font-display);font-size:15px;color:var(--gold-strong)">发布官方调研 / 路线图征集</h1>
+    <button type="button" class="wish-icon-btn" onclick="closeWishOfficialModal()" aria-label="关闭窗口">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <div>
+      <label for="wo-title-input">调研标题</label>
+      <input id="wo-title-input" placeholder="例如：下个版本桌面端查价最希望优先补齐哪 3 项体验？" maxlength="120" />
+    </div>
+    <div class="wd-reward-grid">
+      <div>
+        <label for="wo-category">所属模块</label>
+        <select id="wo-category">
+          <option value="desktop_overlay">桌面悬浮窗</option>
+          <option value="client_patch">客户端与汉化补丁</option>
+          <option value="filter_pro">掉落过滤工坊</option>
+          <option value="ai_craft_build">AI 构筑与做装</option>
+          <option value="web_workshop">网页端与实用工坊</option>
+          <option value="bug_compat">Bug 反馈与兼容适配</option>
+        </select>
+      </div>
+      <div>
+        <label for="wo-realm">适用区服</label>
+        <select id="wo-realm">
+          <option value="both">全服通用（国际服 + 国服）</option>
+          <option value="global">仅国际服</option>
+          <option value="cn">仅腾讯国服</option>
+        </select>
+      </div>
+    </div>
+    <div>
+      <label for="wo-content">调研说明与征集方向</label>
+      <textarea id="wo-content" rows="5" placeholder="说明本次版本调研背景、候选方案与玩家反馈格式…"></textarea>
+    </div>
+    <label class="wish-chk" style="color:var(--text)">
+      <input type="checkbox" id="wo-pinned" checked /> 发布后立即置顶在许愿池顶部
+    </label>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+      <button type="button" class="btn" onclick="closeWishOfficialModal()">取消</button>
+      <button type="button" class="btn btn-primary" id="wo-submit-btn" onclick="submitOfficialWish()">立即发布官方调研</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 1-Click Changelog / QQ Group Announcement Exporter Modal -->
+<dialog id="wish-export-modal" class="adm-dialog adm-dialog-wide" closedby="any" aria-labelledby="we-title">
+  <div class="modal-hdr">
+    <h1 id="we-title" style="font-family:var(--font-display);font-size:15px;color:var(--gold-strong)">导出版本更新公告与致谢名单</h1>
+    <button type="button" class="wish-icon-btn" onclick="closeWishExportModal()" aria-label="关闭导出窗口">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div style="min-width:190px;flex:1">
+        <label for="we-version">选择上线版本</label>
+        <select id="we-version" onchange="refreshWishExport()">
+          <option value="">全部已上线版本</option>
+        </select>
+      </div>
+      <label class="wish-chk" style="padding-bottom:7px;color:var(--text)">
+        <input type="checkbox" id="we-include-merged" checked onchange="refreshWishExport()" /> 包含被合并提案人
+      </label>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <div class="we-fmt-tabs" id="we-fmt-tabs" role="tablist" aria-label="导出格式">
+        <button type="button" class="we-fmt-btn active" data-fmt="qq" role="tab" aria-selected="true" onclick="selectWishExportFormat('qq')">QQ 群公告 (≤600字)</button>
+        <button type="button" class="we-fmt-btn" data-fmt="md" role="tab" aria-selected="false" onclick="selectWishExportFormat('md')">Markdown 更新日志</button>
+        <button type="button" class="we-fmt-btn" data-fmt="bbs" role="tab" aria-selected="false" onclick="selectWishExportFormat('bbs')">NGA·B站精简帖</button>
+      </div>
+      <button type="button" class="btn" style="padding:4px 10px;font-size:12px" onclick="refreshWishExport()">重新生成</button>
+    </div>
+
+    <div class="we-meta-bar">
+      <span id="we-meta-summary">涵盖 0 条已上线许愿</span>
+      <span id="we-char-count" class="mono">0 字</span>
+    </div>
+
+    <textarea id="we-preview" rows="12" class="mono" placeholder="正在生成更新公告…" oninput="updateWishExportCharCount()"></textarea>
+
+    <div id="we-credits-box" style="display:none">
+      <label>本次致谢名单</label>
+      <div class="we-credits-row" id="we-credits-row"></div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+      <button type="button" class="btn" onclick="closeWishExportModal()">关闭</button>
+      <button type="button" class="btn btn-primary" onclick="copyWishExportText()">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        一键复制公告
+      </button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Attachment Screenshot Lightbox -->
+<dialog id="wish-img-modal" class="adm-dialog adm-dialog-wide wish-img-dialog" closedby="any" aria-labelledby="wimg-title">
+  <div class="modal-hdr">
+    <h1 id="wimg-title" style="font-family:var(--font-display);font-size:14.5px;color:var(--gold-strong)">附件截图预览</h1>
+    <button type="button" class="wish-icon-btn" onclick="document.getElementById('wish-img-modal').close()" aria-label="关闭预览">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <img id="wimg-el" src="" alt="许愿附件截图" />
+  </div>
+</dialog>
+
 <div class="toast" id="toast"></div>
 
 <script src="/static/poe2_fx.js"></script>
@@ -705,8 +2032,55 @@ const RAG_COLORS = {
   vaal_enchant: "#F43F5E", market: "#34D399",
 };
 
-function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+function safeAssetUrl(u) {
+  const s = String(u || "").trim();
+  if (!s) return "";
+  if (s.startsWith("/") && !s.startsWith("//")) return s;
+  if (/^https?:\/\//i.test(s)) return s;
+  return "";
+}
 function fmtCny(v, d = 4) { return "¥" + Number(v || 0).toFixed(d); }
+function fmtShortTime(iso) {
+  const s = String(iso || "").replace("T", " ");
+  return s.length >= 16 ? s.slice(5, 16) : (s || "—");
+}
+function fmtFullTime(iso) {
+  const s = String(iso || "").replace("T", " ");
+  return s.length >= 16 ? s.slice(0, 16) : (s || "—");
+}
+function updateNavBadges(ov) {
+  if (!ov || typeof ov !== "object") return;
+  if (typeof ov.open_feedback_count === "number") {
+    const fb = document.getElementById("nav-fb-badge");
+    if (fb) {
+      fb.textContent = String(ov.open_feedback_count);
+      fb.style.display = ov.open_feedback_count > 0 ? "inline-block" : "none";
+    }
+  }
+  const pw = ov.pending_wishes_count ?? ov.pending_count;
+  if (typeof pw === "number") {
+    const wb = document.getElementById("nav-wishes-badge");
+    if (wb) {
+      wb.textContent = `待审 ${pw}`;
+      wb.style.display = pw > 0 ? "inline-block" : "none";
+    }
+    const ovBtn = document.getElementById("ov-pending-wishes-btn");
+    if (ovBtn) {
+      ovBtn.textContent = `待审许愿 (${pw})`;
+      ovBtn.classList.toggle("btn-primary", pw > 0);
+      ovBtn.classList.toggle("btn-gold-outline", pw <= 0);
+    }
+  }
+  if (window.PoE2FX) requestAnimationFrame(() => window.PoE2FX.syncAllNavGlides());
+}
 function showToast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -726,7 +2100,7 @@ async function api(path, opts = {}) {
 }
 
 function switchTab(name) {
-  ["overview", "models", "users", "codes", "rag", "feedback", "logs"].forEach(t => {
+  ["overview", "models", "users", "codes", "rag", "feedback", "wishes", "logs"].forEach(t => {
     document.getElementById("nav-" + t)?.classList.toggle("active", t === name);
     document.getElementById("tab-" + t)?.classList.toggle("active", t === name);
   });
@@ -740,7 +2114,17 @@ function switchTab(name) {
   if (name === "codes") loadCodes();
   if (name === "rag") loadRagAdminPanel();
   if (name === "feedback") loadFeedbackList();
+  if (name === "wishes") loadWishesWorkbench();
   if (name === "logs") loadLogs();
+}
+
+function jumpToPendingWishes() {
+  WISH_STATE.status = "pending";
+  WISH_STATE.page = 1;
+  const sortEl = document.getElementById("wf-sort");
+  if (sortEl) sortEl.value = "votes";
+  syncWishStatusTabUI();
+  switchTab("wishes");
 }
 
 async function boot() {
@@ -787,6 +2171,7 @@ async function loadOverview() {
     api("/api/admin/overview"),
     api("/api/rag/stats").catch(() => null),
   ]);
+  updateNavBadges(d);
   const budget = d.ai_budget;
   if (budget) {
     const used = document.getElementById("ai-budget-used");
@@ -1330,13 +2715,7 @@ async function loadQuotaSettings() {
       pill.className = "pill " + (q.free_beta_mode ? "ok" : "bad");
     }
     const ov = await api("/api/admin/overview").catch(() => null);
-    if (ov && typeof ov.open_feedback_count === "number") {
-      const b = document.getElementById("nav-fb-badge");
-      if (b) {
-        b.textContent = String(ov.open_feedback_count);
-        b.style.display = ov.open_feedback_count > 0 ? "inline-block" : "none";
-      }
-    }
+    if (ov) updateNavBadges(ov);
   } catch (_) {}
 }
 
@@ -1424,6 +2803,1458 @@ async function markFeedback(id, status) {
     loadFeedbackList();
   } catch (e) { showToast(e.message); }
 }
+
+/* =========================================================================
+   Wishlist Triage & Reward Workbench (#tab-wishes)
+   ========================================================================= */
+const WISH_LAST_VER_KEY = "poe2_admin_last_wish_version";
+
+const WISH_STATUS_META = {
+  pending:     { label: "待评估",       pill: "amber" },
+  planned:     { label: "已采纳·排期",  pill: "gold" },
+  in_progress: { label: "开发中",       pill: "teal" },
+  shipped:     { label: "已上线",       pill: "ok" },
+  declined:    { label: "暂缓",         pill: "muted" },
+  merged:      { label: "已合并",       pill: "muted" },
+};
+
+const WISH_CAT_LABELS = {
+  desktop_overlay: "桌面悬浮窗",
+  client_patch:    "客户端与汉化补丁",
+  filter_pro:      "掉落过滤工坊",
+  ai_craft_build:  "AI 构筑与做装",
+  web_workshop:    "网页端与实用工坊",
+  bug_compat:      "Bug 反馈与兼容适配",
+};
+
+const WISH_REALM_LABELS = {
+  both:   "全服",
+  all:    "全服",
+  global: "国际服",
+  cn:     "国服",
+};
+
+const WISH_SOURCE_LABELS = {
+  web:      "网页",
+  desktop:  "桌面",
+  mobile:   "移动",
+  official: "官方",
+};
+
+const WISH_BADGE_LABELS = {
+  "":         "不授勋",
+  pioneer:    "先驱建言人",
+  cocreator:  "流放共创者",
+  bug_hunter: "Bug 猎手",
+  catalyst:   "热心助力官",
+};
+
+const WISH_INTENT_LABELS = {
+  scenario: "场景补充",
+  endorse:  "同求附议",
+  verified: "实测反馈",
+  official: "官方回复",
+  system:   "系统动态",
+};
+
+const WISH_REPLY_TEMPLATES = {
+  planned:     "感谢建言！该需求已评估通过并纳入 {version} 版本排期，上线后将第一时间通知你并奉上永不过期 AI 加油包致谢。",
+  in_progress: "好点子！团队已正式启动开发（目标 {version}），开发进展会在这里第一时间同步。",
+  shipped:     "已在 {version} 版本正式上线！非常感谢你的宝贵建议，已为你发放建言激励并写入版本致谢名单，快去体验吧！",
+  declined:    "感谢提出这个想法！综合评估当前版本精力与底层限制，该需求暂缓放入观察池，待条件成熟后再重新评估。",
+  need_info:   "感谢反馈！为了更精准地设计方案或复现问题，能否在评论区补充一下具体区服、操作步骤或截图细节？",
+};
+
+const WISH_REWARD_TIERS = {
+  L0: { text: 0,  vision: 0,  badge: "" },
+  L1: { text: 10, vision: 15, badge: "" },
+  L2: { text: 20, vision: 30, badge: "pioneer" },
+  L3: { text: 30, vision: 40, badge: "bug_hunter" },
+  L4: { text: 50, vision: 60, badge: "cocreator" },
+};
+
+const WISH_ICONS = {
+  pin:     '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>',
+  lock:    '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  eyeOff:  '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
+  eye:     '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+  msg:     '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  img:     '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+  star:    '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+};
+
+const WISH_STATE = {
+  status: "",
+  page: 1,
+  pageSize: 25,
+  total: 0,
+  items: [],
+  rawItems: [],
+  activeIndex: -1,
+  summary: null,
+  versions: [],
+  activeKpi: "",
+  drawerWish: null,
+  drawerDetail: null,
+  drawerStatus: "pending",
+  mergeSourceId: null,
+  mergeTargetId: null,
+  mergeCandidates: [],
+  exportFormat: "qq",
+  searchTimer: null,
+  mergeSearchTimer: null,
+  smtpConfigured: false,
+};
+
+function normalizeWishSummary(d) {
+  const s = (d && d.summary && typeof d.summary === "object") ? d.summary : (d || {});
+  const pending = Number(d?.pending_count ?? s.pending ?? 0);
+  const planned = Number(d?.planned_count ?? s.planned ?? 0);
+  const inProgress = Number(d?.in_progress_count ?? s.in_progress ?? 0);
+  const shipped = Number(d?.shipped_count ?? s.shipped ?? 0);
+  const declined = Number(d?.declined_count ?? s.declined ?? 0);
+  const merged = Number(d?.merged_count ?? s.merged ?? 0);
+  const all = Number(d?.total ?? s.total ?? (pending + planned + inProgress + shipped + declined));
+  const denom = Math.max(1, pending + planned + inProgress + shipped + declined);
+  const rawRate = d?.realize_rate ?? s.realize_rate;
+  let realizePct = Math.round((shipped / denom) * 100);
+  if (rawRate != null && rawRate !== "") {
+    if (typeof rawRate === "string" && rawRate.includes("%")) {
+      realizePct = rawRate;
+    } else {
+      const n = Number(rawRate);
+      if (Number.isFinite(n)) {
+        const scaled = (n > 0 && n < 1) || (n === 1 && shipped === denom && denom > 0) ? n * 100 : n;
+        realizePct = Number.isInteger(scaled) ? scaled : Number(scaled.toFixed(1));
+      }
+    }
+  }
+  const versionsRaw = d?.versions ?? s.versions ?? [];
+  const versions = Array.isArray(versionsRaw)
+    ? versionsRaw.map(v => (typeof v === "string" ? v : (v?.version || ""))).filter(Boolean)
+    : [];
+  return {
+    all,
+    pending,
+    planned,
+    inProgress,
+    shipped,
+    declined,
+    merged,
+    pendingOver7d: Number(d?.pending_over_7d ?? s.pending_over_7d ?? 0),
+    highVotePending: d?.high_vote_pending_count ?? s.high_vote_pending_count ?? null,
+    new7d: d?.new_7d_count ?? s.new_7d_count ?? null,
+    new7dWeb: d?.new_7d_web ?? s.new_7d_web ?? null,
+    new7dDesktop: d?.new_7d_desktop ?? s.new_7d_desktop ?? null,
+    realizeRate: typeof realizePct === "string" ? realizePct : `${realizePct}%`,
+    bonusText: Number(d?.total_bonus_text ?? s.total_reward_text_granted ?? 0),
+    bonusVision: Number(d?.total_bonus_vision ?? s.total_reward_vision_granted ?? 0),
+    badgedUsers: d?.total_badged_users ?? s.total_badged_users ?? null,
+    smtpConfigured: Boolean(d?.smtp_configured ?? s.smtp_configured ?? false),
+    versions,
+  };
+}
+
+function mergeKnownVersions(list) {
+  const set = new Set(WISH_STATE.versions);
+  (list || []).forEach(v => {
+    const clean = String(v || "").trim();
+    if (clean) set.add(clean);
+  });
+  WISH_STATE.versions = Array.from(set);
+  const dl = document.getElementById("wd-version-list");
+  if (dl) {
+    dl.innerHTML = WISH_STATE.versions.map(v => `<option value="${esc(v)}"></option>`).join("");
+  }
+}
+
+function updateWishStatusCounts(counts) {
+  if (!counts) return;
+  const map = {
+    all: counts.all ?? counts.total,
+    pending: counts.pending,
+    planned: counts.planned,
+    in_progress: counts.in_progress ?? counts.inProgress,
+    shipped: counts.shipped,
+    declined: counts.declined,
+    merged: counts.merged,
+  };
+  Object.entries(map).forEach(([k, val]) => {
+    const el = document.getElementById("wst-cnt-" + k);
+    if (el && val != null) el.textContent = String(val);
+  });
+}
+
+function renderWishKpis() {
+  const s = WISH_STATE.summary;
+  if (!s) return;
+  // Derive fallbacks from loaded items if backend summary omitted granular metrics
+  const nowMs = Date.now();
+  const weekMs = 7 * 86400 * 1000;
+  let highVotePending = s.highVotePending;
+  let new7d = s.new7d;
+  let new7dWeb = s.new7dWeb;
+  let new7dDesktop = s.new7dDesktop;
+  let badgedUsers = s.badgedUsers;
+
+  if (highVotePending == null) {
+    highVotePending = WISH_STATE.rawItems.filter(w => w.status === "pending" && Number(w.vote_count || 0) >= 10).length;
+  }
+  if (new7d == null) {
+    const recent = WISH_STATE.rawItems.filter(w => {
+      const t = Date.parse(w.created_at || "");
+      return Number.isFinite(t) && (nowMs - t) <= weekMs;
+    });
+    new7d = recent.length;
+    new7dWeb = recent.filter(w => (w.source_client || "web") === "web").length;
+    new7dDesktop = recent.filter(w => w.source_client === "desktop").length;
+  }
+  if (badgedUsers == null) {
+    const uSet = new Set();
+    WISH_STATE.rawItems.forEach(w => { if (w.reward_badge) uSet.add(w.user_id || w.author_id || w.author_name); });
+    badgedUsers = uSet.size;
+  }
+
+  const activeTotal = s.planned + s.inProgress;
+  const totalBonus = s.bonusText + s.bonusVision;
+
+  const setNum = (id, val, opts) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (window.PoE2FX) window.PoE2FX.animateNumber(el, val, opts);
+    else el.textContent = (opts?.prefix || "") + String(val) + (opts?.suffix || "");
+  };
+
+  setNum("wk-pending-val", s.pending, { decimals: 0 });
+  const pSub = document.getElementById("wk-pending-sub");
+  if (pSub) {
+    const overStr = s.pendingOver7d > 0 ? ` · 超7天 ${s.pendingOver7d} 条` : "";
+    pSub.textContent = `≥10票高呼声 ${highVotePending} 条${overStr}`;
+    pSub.style.color = highVotePending > 0 ? "var(--unique-text)" : "var(--dim)";
+  }
+
+  setNum("wk-new7d-val", new7d, { decimals: 0 });
+  const nSub = document.getElementById("wk-new7d-sub");
+  if (nSub) nSub.textContent = `网页 ${new7dWeb ?? 0} · 桌面 ${new7dDesktop ?? 0}`;
+
+  setNum("wk-active-val", activeTotal, { decimals: 0 });
+  const aSub = document.getElementById("wk-active-sub");
+  if (aSub) aSub.textContent = `排期 ${s.planned} · 开发 ${s.inProgress}`;
+
+  setNum("wk-shipped-val", s.shipped, { decimals: 0 });
+  const sSub = document.getElementById("wk-shipped-sub");
+  if (sSub) sSub.textContent = `实现率 ${s.realizeRate}`;
+
+  const rVal = document.getElementById("wk-rewards-val");
+  if (rVal) rVal.textContent = `+${totalBonus} 次`;
+  const rSub = document.getElementById("wk-rewards-sub");
+  if (rSub) rSub.textContent = `对话 +${s.bonusText} 次 · 识图 +${s.bonusVision} 次 · 授勋 ${badgedUsers} 人`;
+
+  updateWishStatusCounts(s);
+  updateNavBadges({ pending_wishes_count: s.pending });
+  syncWishKpiActiveHighlight();
+}
+
+function syncWishKpiActiveHighlight() {
+  document.querySelectorAll(".wish-kpi").forEach(el => el.classList.remove("is-filter-active"));
+  const st = WISH_STATE.status;
+  if (st === "pending") document.getElementById("wk-kpi-pending")?.classList.add("is-filter-active");
+  else if (st === "planned" || st === "in_progress") document.getElementById("wk-kpi-active")?.classList.add("is-filter-active");
+  else if (st === "shipped" && WISH_STATE.activeKpi === "rewards") document.getElementById("wk-kpi-rewards")?.classList.add("is-filter-active");
+  else if (st === "shipped") document.getElementById("wk-kpi-shipped")?.classList.add("is-filter-active");
+  else if (WISH_STATE.activeKpi === "new7d") document.getElementById("wk-kpi-new7d")?.classList.add("is-filter-active");
+}
+
+function syncWishStatusTabUI() {
+  document.querySelectorAll("#wish-status-tabs .wish-stab").forEach(btn => {
+    const active = (btn.dataset.st || "") === WISH_STATE.status;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  syncWishKpiActiveHighlight();
+}
+
+async function loadWishesWorkbench() {
+  syncWishStatusTabUI();
+  await Promise.all([loadWishesSummary(), loadWishesList()]);
+}
+
+async function loadWishesSummary() {
+  try {
+    const d = await api("/api/admin/wishes/summary");
+    WISH_STATE.summary = normalizeWishSummary(d);
+    WISH_STATE.smtpConfigured = WISH_STATE.summary.smtpConfigured;
+    mergeKnownVersions(WISH_STATE.summary.versions);
+    renderWishKpis();
+  } catch (e) {
+    showToast("加载许愿池指标失败：" + e.message);
+  }
+}
+
+async function loadWishesList() {
+  const tbody = document.getElementById("wishes-tbody");
+  if (!tbody) return;
+  const cat = document.getElementById("wf-category")?.value || "";
+  const source = document.getElementById("wf-source")?.value || "";
+  const sort = document.getElementById("wf-sort")?.value || "votes";
+  const q = (document.getElementById("wf-q")?.value || "").trim();
+  const onlyUnreplied = !!document.getElementById("wf-unreplied")?.checked;
+  const onlyPinned = !!document.getElementById("wf-pinned")?.checked;
+  const includeHidden = !!document.getElementById("wf-hidden")?.checked;
+  WISH_STATE.pageSize = Number(document.getElementById("wf-page-size")?.value || 25);
+
+  const params = new URLSearchParams({
+    status: WISH_STATE.status || "all",
+    category: cat,
+    source: source,
+    sort: sort,
+    q: q,
+    only_unreplied: onlyUnreplied ? "true" : "false",
+    only_pinned: onlyPinned ? "true" : "false",
+    include_hidden: includeHidden ? "true" : "false",
+    include_merged: WISH_STATE.status === "merged" ? "true" : "false",
+    page: String(WISH_STATE.page),
+    page_size: String(WISH_STATE.pageSize),
+  });
+
+  tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">加载许愿池数据中…</td></tr>`;
+  try {
+    const d = await api("/api/admin/wishes?" + params.toString());
+    if (d.counts) updateWishStatusCounts(d.counts);
+    const raw = Array.isArray(d.items) ? d.items : [];
+    WISH_STATE.rawItems = raw;
+
+    // Collect known versions for datalist & export dropdown
+    mergeKnownVersions(raw.flatMap(w => [w.shipped_version, w.target_version]));
+
+    // Client-side post-filtering guarantees immediate accuracy for source/unreplied/pinned toggles
+    let filtered = raw;
+    if (source === "official") {
+      filtered = filtered.filter(w => Boolean(w.is_official_post) || w.source_client === "official");
+    } else if (source === "web" || source === "desktop") {
+      filtered = filtered.filter(w => !w.is_official_post && (w.source_client || "web") === source);
+    }
+    if (onlyUnreplied) {
+      filtered = filtered.filter(w => !(w.official_reply || "").trim());
+    }
+    if (onlyPinned) {
+      filtered = filtered.filter(w => Boolean(w.is_pinned));
+    }
+
+    WISH_STATE.items = filtered;
+    const isClientFiltered = Boolean(source || onlyUnreplied || onlyPinned);
+    WISH_STATE.total = isClientFiltered ? filtered.length : Number(d.total ?? filtered.length);
+    if (WISH_STATE.activeIndex >= filtered.length) {
+      WISH_STATE.activeIndex = filtered.length ? filtered.length - 1 : -1;
+    }
+
+    renderWishesTable();
+    renderWishKpis();
+    updateWishPager();
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--danger);padding:24px">加载失败：${esc(e.message)}</td></tr>`;
+  }
+}
+
+function applyWishKpiFilter(kind) {
+  WISH_STATE.activeKpi = kind;
+  WISH_STATE.page = 1;
+  const sortEl = document.getElementById("wf-sort");
+  if (kind === "pending") {
+    WISH_STATE.status = "pending";
+    if (sortEl) sortEl.value = "votes";
+  } else if (kind === "new7d") {
+    WISH_STATE.status = "";
+    if (sortEl) sortEl.value = "new";
+  } else if (kind === "active") {
+    WISH_STATE.status = WISH_STATE.status === "planned" ? "in_progress" : "planned";
+    if (sortEl) sortEl.value = "votes";
+  } else if (kind === "shipped") {
+    WISH_STATE.status = "shipped";
+    if (sortEl) sortEl.value = "updated";
+  } else if (kind === "rewards") {
+    WISH_STATE.status = "shipped";
+    if (sortEl) sortEl.value = "votes";
+  }
+  syncWishStatusTabUI();
+  loadWishesList();
+}
+
+function setWishStatusFilter(st) {
+  WISH_STATE.status = st || "";
+  WISH_STATE.activeKpi = "";
+  WISH_STATE.page = 1;
+  WISH_STATE.activeIndex = -1;
+  syncWishStatusTabUI();
+  loadWishesList();
+}
+
+function onWishFilterChange() {
+  WISH_STATE.page = 1;
+  WISH_STATE.activeIndex = -1;
+  loadWishesList();
+}
+
+function onWishSearchInput() {
+  clearTimeout(WISH_STATE.searchTimer);
+  WISH_STATE.searchTimer = setTimeout(() => {
+    WISH_STATE.page = 1;
+    loadWishesList();
+  }, 260);
+}
+
+function wishChangePage(delta) {
+  const maxPage = Math.max(1, Math.ceil(WISH_STATE.total / Math.max(1, WISH_STATE.pageSize)));
+  const next = Math.min(maxPage, Math.max(1, WISH_STATE.page + delta));
+  if (next === WISH_STATE.page) return;
+  WISH_STATE.page = next;
+  WISH_STATE.activeIndex = -1;
+  loadWishesList();
+}
+
+function updateWishPager() {
+  const maxPage = Math.max(1, Math.ceil(WISH_STATE.total / Math.max(1, WISH_STATE.pageSize)));
+  const info = document.getElementById("wish-pager-info");
+  if (info) info.textContent = `共 ${WISH_STATE.total} 条 · 第 ${WISH_STATE.page} / ${maxPage} 页`;
+  const prev = document.getElementById("wish-prev-btn");
+  const next = document.getElementById("wish-next-btn");
+  if (prev) prev.disabled = WISH_STATE.page <= 1;
+  if (next) next.disabled = WISH_STATE.page >= maxPage;
+}
+
+function renderStatusPill(status, customLabel) {
+  const m = WISH_STATUS_META[status] || { label: customLabel || status || "未知", pill: "muted" };
+  return `<span class="pill xs ${m.pill}">${esc(m.label)}</span>`;
+}
+
+function renderWishesTable() {
+  const tbody = document.getElementById("wishes-tbody");
+  if (!tbody) return;
+  const items = WISH_STATE.items;
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:30px">当前筛选条件下暂无许愿记录</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = items.map((w, idx) => {
+    const wid = Number(w.id);
+    const isActive = idx === WISH_STATE.activeIndex;
+    const rowCls = [
+      isActive ? "wish-row-active" : "",
+      w.is_hidden ? "wish-row-hidden" : "",
+    ].filter(Boolean).join(" ");
+
+    const flags = [];
+    if (w.is_pinned) flags.push(`<span title="已置顶">${WISH_ICONS.pin}</span>`);
+    if (w.comments_locked) flags.push(`<span title="已锁评" style="color:var(--muted)">${WISH_ICONS.lock}</span>`);
+    if (w.is_hidden) flags.push(`<span title="已隐藏" style="color:#F5A3AA">${WISH_ICONS.eyeOff}</span>`);
+    if (w.is_official_post) flags.push(`<span title="官方发布" style="color:var(--gem-teal)">${WISH_ICONS.star}</span>`);
+
+    const catLabel = w.category_label || WISH_CAT_LABELS[w.category] || w.category || "未分类";
+    const realmLabel = WISH_REALM_LABELS[w.realm_scope] || w.realm_scope || "";
+    const srcLabel = w.is_official_post
+      ? "官方"
+      : `${WISH_SOURCE_LABELS[w.source_client] || w.source_client || "网页"}${w.client_version ? " " + w.client_version : ""}`;
+    const prioHtml = w.internal_priority ? `<span class="wish-prio ${esc(w.internal_priority)}">${esc(w.internal_priority)}</span>` : "";
+    const effortHtml = w.internal_effort ? `<span class="wish-effort">${esc(w.internal_effort)}</span>` : "";
+    const attCount = Array.isArray(w.attachments) ? w.attachments.length : 0;
+    const attHtml = attCount > 0 ? `<span class="wish-micro-stat" title="包含 ${attCount} 张截图">${WISH_ICONS.img}${attCount}</span>` : "";
+    const cmtHtml = Number(w.comment_count || 0) > 0 ? `<span class="wish-micro-stat" title="${w.comment_count} 条评论">${WISH_ICONS.msg}${Number(w.comment_count)}</span>` : "";
+    const mergedIntoHtml = w.merged_into_id
+      ? `<span class="pill xs teal mono" title="已并入主提案 #${Number(w.merged_into_id)}">→ #${Number(w.merged_into_id)}</span>`
+      : "";
+
+    const votes = Number(w.vote_count || 0);
+    const isHotPending = w.status === "pending" && votes >= 10;
+    const mergedSub = Number(w.merged_count || 0) > 0
+      ? `<div class="wish-merged-sub">+${Number(w.merged_count)} 合并</div>`
+      : "";
+
+    const adoptedCnt = Number(w.author_adopted_count || 0);
+    const adoptedTag = adoptedCnt > 0
+      ? `<span style="color:var(--gold)">采纳 ${adoptedCnt}</span> · `
+      : "";
+
+    const verChip = w.shipped_version
+      ? `<span class="pill xs ok mono">${esc(w.shipped_version)}</span>`
+      : (w.target_version ? `<span class="pill xs gold mono">${esc(w.target_version)}</span>` : "");
+    const rewardParts = [];
+    if (Number(w.reward_text_bonus || 0) > 0) rewardParts.push(`对+${Number(w.reward_text_bonus)}`);
+    if (Number(w.reward_vision_bonus || 0) > 0) rewardParts.push(`图+${Number(w.reward_vision_bonus)}`);
+    if (w.reward_badge) rewardParts.push(WISH_BADGE_LABELS[w.reward_badge] || w.reward_badge);
+    const rewardChip = rewardParts.length
+      ? `<span class="pill xs amber mono" title="已发激励">${esc(rewardParts.join(" "))}</span>`
+      : "";
+    const replyText = (w.official_reply || "").trim();
+    const replyHtml = replyText
+      ? `<div class="wish-receipt-snippet" title="${esc(replyText)}">${esc(replyText)}</div>`
+      : `<div class="wish-receipt-snippet" style="color:var(--dim)">待官方回执</div>`;
+
+    const mergeBtn = w.status === "merged"
+      ? `<button type="button" class="btn wish-act-btn" onclick="event.stopPropagation();unmergeWish(${wid}, false)">撤销合并</button>`
+      : `<button type="button" class="btn wish-act-btn" onclick="event.stopPropagation();openWishMergeModal(${wid})">合并</button>`;
+
+    return `
+      <tr class="${rowCls}" data-wish-idx="${idx}" data-wish-id="${wid}" onclick="onWishRowClick(${idx}, ${wid})">
+        <td class="wish-id-col">
+          <div class="wish-id-top">
+            <span class="wish-id-num">#${wid}</span>
+            ${flags.length ? `<span class="wish-flag-row">${flags.join("")}</span>` : ""}
+          </div>
+          ${renderStatusPill(w.status, w.status_label)}
+        </td>
+        <td class="wish-sum-col">
+          <div class="wish-title-line">
+            <span class="wish-title-text" title="${esc(w.title)}">${esc(w.title)}</span>
+            ${mergedIntoHtml}
+          </div>
+          <div class="wish-meta-row">
+            <span class="pill xs">${esc(catLabel)}</span>
+            ${realmLabel ? `<span class="pill xs muted">${esc(realmLabel)}</span>` : ""}
+            <span class="pill xs muted">${esc(srcLabel)}</span>
+            ${prioHtml}${effortHtml}${attHtml}${cmtHtml}
+          </div>
+        </td>
+        <td class="wish-votes-col">
+          <div class="wish-vote-num ${isHotPending ? "hot" : ""}">${votes}</div>
+          ${mergedSub}
+        </td>
+        <td class="wish-author-col">
+          <div class="wish-author-name" title="${esc(w.author_name)}">${esc(w.author_name)}</div>
+          <div class="wish-author-sub mono">${adoptedTag}${esc(fmtShortTime(w.created_at))}</div>
+        </td>
+        <td class="wish-receipt-col">
+          <div class="wish-receipt-tags">${verChip}${rewardChip}</div>
+          ${replyHtml}
+        </td>
+        <td class="wish-act-col" onclick="event.stopPropagation()">
+          <div class="wish-act-group">
+            <button type="button" class="btn btn-gold-outline wish-act-btn" onclick="openWishDrawer(${wid})">分诊/发奖</button>
+            ${mergeBtn}
+            <button type="button" class="wish-icon-btn ${w.is_pinned ? "active" : ""}" title="${w.is_pinned ? "取消置顶" : "置顶该许愿"}" aria-label="${w.is_pinned ? "取消置顶" : "置顶"}" onclick="quickToggleWishMod(${wid}, 'is_pinned', ${!w.is_pinned})">${WISH_ICONS.pin}</button>
+            <button type="button" class="wish-icon-btn ${w.is_hidden ? "danger-active" : ""}" title="${w.is_hidden ? "恢复显示" : "隐藏该许愿"}" aria-label="${w.is_hidden ? "恢复显示" : "隐藏"}" onclick="quickToggleWishMod(${wid}, 'is_hidden', ${!w.is_hidden})">${w.is_hidden ? WISH_ICONS.eye : WISH_ICONS.eyeOff}</button>
+          </div>
+        </td>
+      </tr>`;
+  }).join("");
+}
+
+function onWishRowClick(idx, wid) {
+  WISH_STATE.activeIndex = idx;
+  highlightWishRow(idx);
+  openWishDrawer(wid);
+}
+
+function highlightWishRow(idx) {
+  const rows = document.querySelectorAll("#wishes-tbody tr[data-wish-idx]");
+  rows.forEach((tr, i) => {
+    const active = i === idx;
+    tr.classList.toggle("wish-row-active", active);
+    if (active) tr.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+}
+
+async function quickToggleWishMod(wid, field, nextVal) {
+  try {
+    await api(`/api/admin/wishes/${wid}/moderation`, {
+      method: "PATCH",
+      body: JSON.stringify({ [field]: nextVal }),
+    });
+    const labels = {
+      is_pinned: nextVal ? "已置顶" : "已取消置顶",
+      comments_locked: nextVal ? "已锁定评论" : "已解锁评论",
+      is_hidden: nextVal ? "已隐藏该许愿" : "已恢复显示",
+    };
+    showToast(`#${wid} ${labels[field] || "已更新"}`);
+    await Promise.all([loadWishesSummary(), loadWishesList()]);
+    if (WISH_STATE.drawerWish && Number(WISH_STATE.drawerWish.id) === Number(wid)) {
+      await openWishDrawer(wid, { keepOpen: true });
+    }
+  } catch (e) {
+    showToast("操作失败：" + e.message);
+  }
+}
+
+/* ---------- Right 580px Slide-Over Triage Drawer ---------- */
+function getRememberedVersion() {
+  try { return (localStorage.getItem(WISH_LAST_VER_KEY) || "").trim(); } catch (_) { return ""; }
+}
+
+function setRememberedVersion(ver) {
+  const v = String(ver || "").trim();
+  if (!v) return;
+  try { localStorage.setItem(WISH_LAST_VER_KEY, v); } catch (_) {}
+}
+
+function closeWishDrawer() {
+  const dlg = document.getElementById("wish-triage-drawer");
+  if (dlg && dlg.open) dlg.close();
+}
+
+async function openWishDrawer(wid, opts = {}) {
+  const dlg = document.getElementById("wish-triage-drawer");
+  if (!dlg) return;
+  if (!dlg.open) dlg.showModal();
+  document.getElementById("wd-id-chip").textContent = `#${wid}`;
+  if (!opts.keepOpen) {
+    document.getElementById("wd-title").textContent = "加载许愿详情中…";
+    document.getElementById("wd-content").textContent = "正在读取完整内容、激励记录与评论…";
+  }
+
+  try {
+    const d = await api(`/api/admin/wishes/${wid}`);
+    WISH_STATE.drawerDetail = d;
+    WISH_STATE.drawerWish = d.wish;
+    if (typeof d.smtp_configured === "boolean") WISH_STATE.smtpConfigured = d.smtp_configured;
+    renderWishDrawer(d);
+    const body = document.getElementById("wd-body");
+    if (body && !opts.keepScroll) body.scrollTop = 0;
+  } catch (e) {
+    showToast("读取许愿详情失败：" + e.message);
+    closeWishDrawer();
+  }
+}
+
+function renderWishDrawer(d) {
+  const w = d.wish;
+  if (!w) return;
+
+  // Header
+  const srcLabel = w.is_official_post
+    ? "官方调研"
+    : `${WISH_SOURCE_LABELS[w.source_client] || w.source_client || "网页"}${w.client_version ? " " + w.client_version : ""}`;
+  document.getElementById("wd-hdr-meta").innerHTML = `
+    <span class="pill gold mono" id="wd-id-chip">#${Number(w.id)}</span>
+    ${renderStatusPill(w.status, w.status_label)}
+    <span class="pill xs muted">${esc(srcLabel)}</span>
+    <span class="pill xs">${esc(w.category_label || WISH_CAT_LABELS[w.category] || w.category)}</span>
+    ${w.realm_scope ? `<span class="pill xs muted">${esc(WISH_REALM_LABELS[w.realm_scope] || w.realm_scope)}</span>` : ""}
+  `;
+  document.getElementById("wd-title").textContent = w.title || "";
+
+  // Quick moderation buttons
+  const setModBtn = (id, cls, active, label) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.classList.toggle(cls, !!active);
+    const lbl = btn.querySelector(".wd-mod-lbl");
+    if (lbl) lbl.textContent = label;
+  };
+  setModBtn("wd-btn-pin", "is-on", w.is_pinned, w.is_pinned ? "已置顶" : "置顶");
+  setModBtn("wd-btn-lock", "is-on", w.comments_locked, w.comments_locked ? "已锁评" : "锁评");
+  setModBtn("wd-btn-hide", "is-warn", w.is_hidden, w.is_hidden ? "已隐藏" : "隐藏");
+  setModBtn("wd-btn-merge", "is-on", w.status === "merged", w.status === "merged" ? "撤销合并" : "合并重复");
+
+  // Meta & full content
+  const adopted = Number(w.author_adopted_count || 0);
+  const votes = Number(w.vote_count || 0);
+  const mergedCnt = Number(w.merged_count || 0);
+  document.getElementById("wd-meta-line").innerHTML = `
+    <span>提案人 <strong style="color:var(--text)">${esc(w.author_name)}</strong>${adopted > 0 ? ` <span class="pill xs gold">历史采纳 ${adopted}</span>` : ""}</span>
+    <span class="mono">票数 <strong style="color:var(--gold-strong)">${votes}</strong>${mergedCnt > 0 ? ` (+${mergedCnt}合并)` : ""}</span>
+    <span class="mono">评论 ${Number(w.comment_count || 0)}</span>
+    <span class="mono">创建 ${esc(fmtFullTime(w.created_at))}</span>
+  `;
+
+  // Merged-into notice banner
+  const mBanner = document.getElementById("wd-merged-banner");
+  if (w.status === "merged" && w.merged_into_id) {
+    const parentInfo = d.merged_into;
+    const parentTitle = parentInfo ? `「${esc(parentInfo.title)}」` : "";
+    mBanner.style.display = "flex";
+    mBanner.innerHTML = `
+      <span>该许愿已合并至主提案 <strong class="mono">#${Number(w.merged_into_id)}</strong> ${parentTitle}（主帖请前往处理，或先撤销合并）</span>
+      <span style="display:flex;gap:6px">
+        <button type="button" class="btn wish-act-btn" onclick="openWishDrawer(${Number(w.merged_into_id)})">查看主帖</button>
+        <button type="button" class="btn btn-gold-outline wish-act-btn" onclick="unmergeWish(${Number(w.id)}, true)">撤销合并</button>
+      </span>
+    `;
+  } else {
+    mBanner.style.display = "none";
+  }
+
+  document.getElementById("wd-content").textContent = w.content || "（无正文补充）";
+
+  // Attachments thumbnails
+  const attWrap = document.getElementById("wd-attachments");
+  const atts = Array.isArray(w.attachments) ? w.attachments : [];
+  const cleanAtts = atts
+    .map((item, i) => {
+      const rawUrl = typeof item === "string" ? item : (item?.url || item?.thumb_url || "");
+      const url = safeAssetUrl(rawUrl);
+      const name = (typeof item === "object" && item?.name) ? item.name : `附件截图 ${i + 1}`;
+      return url ? { url, name } : null;
+    })
+    .filter(Boolean);
+  if (cleanAtts.length) {
+    attWrap.style.display = "flex";
+    attWrap.innerHTML = cleanAtts.map((a, idx) => `
+      <button type="button" class="wd-thumb-btn" data-att-idx="${idx}" title="点击放大查看：${esc(a.name)}" onclick="openDrawerAttachment(${idx})">
+        <img src="${esc(a.url)}" alt="${esc(a.name)}" loading="lazy" />
+      </button>
+    `).join("");
+    attWrap._cleanAtts = cleanAtts;
+  } else {
+    attWrap.style.display = "none";
+    attWrap.innerHTML = "";
+    attWrap._cleanAtts = [];
+  }
+
+  // Anti-abuse 30d bonus bar
+  const b30Text = Number(d.author_recent_30d_bonus_text ?? d.author_recent_30d_bonus?.text ?? w.author_recent_30d_bonus_text ?? 0);
+  const b30Vision = Number(d.author_recent_30d_bonus_vision ?? d.author_recent_30d_bonus?.vision ?? w.author_recent_30d_bonus_vision ?? 0);
+  const abuseBar = document.getElementById("wd-abuse-bar");
+  const abuseText = document.getElementById("wd-abuse-text");
+  const isHigh = b30Text >= 50 || b30Vision >= 60;
+  abuseBar.classList.toggle("is-high", isHigh);
+  abuseText.textContent = `该提案人近 30 天已获赠加油包：对话 +${b30Text} 次 · 识图 +${b30Vision} 次${isHigh ? "（高频获赠，发奖前请核对实质贡献）" : ""}`;
+
+  // Step 1: Status flow + version + credits
+  const initStatus = w.status === "merged" ? "pending" : (w.status || "pending");
+  WISH_STATE.drawerStatus = initStatus;
+  syncDrawerStatusPills();
+
+  const curVer = w.shipped_version || w.target_version || "";
+  document.getElementById("wd-version").value = curVer;
+  refreshRememberedVersionChip();
+  document.getElementById("wd-credits").checked = w.add_to_credits !== false;
+
+  // Step 2: Official reply
+  document.getElementById("wd-reply").value = w.official_reply || "";
+
+  // Step 3: Target-Delta Reward Panel
+  const alreadyT = Number(w.reward_text_bonus || 0);
+  const alreadyV = Number(w.reward_vision_bonus || 0);
+  const alreadyB = w.reward_badge || "";
+  const badgeTxt = alreadyB ? (WISH_BADGE_LABELS[alreadyB] || alreadyB) : "无徽章";
+  document.getElementById("wd-already-granted").textContent = `已累计发放：对话 +${alreadyT} / 识图 +${alreadyV} / ${badgeTxt}`;
+  document.getElementById("wd-bonus-text").value = String(alreadyT);
+  document.getElementById("wd-bonus-vision").value = String(alreadyV);
+  document.getElementById("wd-badge").value = alreadyB;
+  const mergedLbl = document.getElementById("wd-reward-merged-lbl");
+  if (mergedLbl) {
+    mergedLbl.textContent = mergedCnt > 0
+      ? `上线时同时奖励被合并子许愿作者 (+10 对话，当前 ${mergedCnt} 条)`
+      : `上线时同时奖励被合并子许愿作者 (+10 对话)`;
+  }
+  document.getElementById("wd-reward-merged").checked = mergedCnt > 0;
+  refreshRewardDeltaPreview();
+
+  // Reward audit logs
+  const rLogs = Array.isArray(d.reward_logs) ? d.reward_logs : [];
+  const rLogsDet = document.getElementById("wd-reward-logs-details");
+  if (rLogs.length) {
+    rLogsDet.style.display = "block";
+    document.getElementById("wd-reward-logs-title").textContent = `历史激励发放审计 (${rLogs.length})`;
+    document.getElementById("wd-reward-logs-list").innerHTML = rLogs.map(l => {
+      const dt = Number(l.delta_text_quota ?? l.delta_text ?? 0);
+      const dv = Number(l.delta_vision_quota ?? l.delta_vision ?? 0);
+      const bc = l.badge_code || l.badge || "";
+      const bl = l.badge_label || WISH_BADGE_LABELS[bc] || bc;
+      const parts = [];
+      if (dt > 0) parts.push(`对话 +${dt}`);
+      if (dv > 0) parts.push(`识图 +${dv}`);
+      if (bl) parts.push(`授勋「${bl}」`);
+      return `
+        <div class="wd-sub-item">
+          <div>
+            <div><strong style="color:var(--gold-strong)">${esc(parts.join(" · ") || "记录")}</strong>${l.recipient_username ? ` → ${esc(l.recipient_username)}` : ""}</div>
+            ${l.reason ? `<div style="color:var(--muted);margin-top:2px">${esc(l.reason)}</div>` : ""}
+          </div>
+          <span class="mono" style="color:var(--dim);white-space:nowrap">${esc(fmtShortTime(l.created_at))}</span>
+        </div>`;
+    }).join("");
+  } else {
+    rLogsDet.style.display = "none";
+  }
+
+  // Step 4: Admin-only dev notes
+  document.getElementById("wd-priority").value = w.internal_priority || "";
+  document.getElementById("wd-effort").value = w.internal_effort || "";
+  document.getElementById("wd-priority-note").value = w.priority_note || "";
+
+  // Step 5: Merged children & comments moderation
+  const children = Array.isArray(d.merged_children) ? d.merged_children : [];
+  document.getElementById("wd-merged-summary").textContent = `被合并子许愿 (${children.length})`;
+  const mList = document.getElementById("wd-merged-list");
+  if (children.length) {
+    mList.innerHTML = children.map(ch => `
+      <div class="wd-sub-item">
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="mono" style="color:var(--gold-strong)">#${Number(ch.id)}</span>
+            <strong style="color:var(--text)">${esc(ch.title)}</strong>
+          </div>
+          <div style="color:var(--muted);margin-top:2px">
+            提案人 ${esc(ch.author_name)} · 原票 ${Number(ch.vote_count || 0)} · ${esc(fmtShortTime(ch.created_at))}
+          </div>
+        </div>
+        <button type="button" class="btn wish-act-btn" onclick="unmergeWish(${Number(ch.id)}, true)">撤销合并</button>
+      </div>
+    `).join("");
+  } else {
+    mList.innerHTML = `<div style="color:var(--dim);font-size:12px">暂无被合并到本提案的子许愿。</div>`;
+  }
+
+  const comments = Array.isArray(d.comments) ? d.comments : [];
+  document.getElementById("wd-comments-summary").textContent = `评论列表与审核 (${comments.length})`;
+  const cList = document.getElementById("wd-comments-list");
+  if (comments.length) {
+    cList.innerHTML = comments.map(c => {
+      const cid = Number(c.id);
+      const intentLbl = WISH_INTENT_LABELS[c.intent_tag] || c.intent_tag || "";
+      const roleTag = c.is_system_event
+        ? `<span class="pill xs muted">系统动态</span>`
+        : (c.is_official ? `<span class="pill xs gold">官方</span>` : (intentLbl ? `<span class="pill xs">${esc(intentLbl)}</span>` : ""));
+      return `
+        <div class="wd-sub-item ${c.is_hidden ? "is-hidden" : ""}">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:3px">
+              <strong>${esc(c.author_name)}</strong>
+              ${roleTag}
+              ${c.is_pinned ? `<span class="pill xs amber">已置顶</span>` : ""}
+              ${c.is_hidden ? `<span class="pill xs bad">已隐藏</span>` : ""}
+              <span class="mono" style="color:var(--dim);font-size:11px">${esc(fmtShortTime(c.created_at))}</span>
+            </div>
+            <div style="color:var(--text);white-space:pre-wrap;word-break:break-word;line-height:1.5">${esc(c.content)}</div>
+          </div>
+          <div style="display:flex;gap:4px;flex-shrink:0">
+            <button type="button" class="btn wish-act-btn ${c.is_pinned ? "btn-gold-outline" : ""}" onclick="moderateWishComment(${cid}, { is_pinned: ${!c.is_pinned} })">${c.is_pinned ? "取消置顶" : "置顶"}</button>
+            <button type="button" class="btn wish-act-btn ${c.is_hidden ? "" : "btn-danger"}" onclick="moderateWishComment(${cid}, { is_hidden: ${!c.is_hidden} })">${c.is_hidden ? "恢复" : "隐藏"}</button>
+          </div>
+        </div>`;
+    }).join("");
+  } else {
+    cList.innerHTML = `<div style="color:var(--dim);font-size:12px">暂无玩家评论或系统动态。</div>`;
+  }
+
+  // Footer notification defaults
+  document.getElementById("wd-notify-voters").checked = true;
+  const hasAuthorEmail = Boolean((w.author_email || "").trim());
+  const emailChk = document.getElementById("wd-send-email");
+  emailChk.checked = hasAuthorEmail && WISH_STATE.smtpConfigured && w.author_email_notify_wish !== false;
+  const saveDisabled = w.status === "merged";
+  document.getElementById("wd-save-btn").disabled = saveDisabled;
+  document.getElementById("wd-save-next-btn").disabled = saveDisabled;
+}
+
+function openDrawerAttachment(idx) {
+  const attWrap = document.getElementById("wd-attachments");
+  const list = attWrap?._cleanAtts || [];
+  const item = list[idx];
+  if (!item) return;
+  const dlg = document.getElementById("wish-img-modal");
+  document.getElementById("wimg-title").textContent = item.name || "附件截图预览";
+  document.getElementById("wimg-el").src = item.url;
+  dlg.showModal();
+}
+
+function syncDrawerStatusPills() {
+  document.querySelectorAll("#wd-status-pills .wd-st-btn").forEach(btn => {
+    const active = btn.dataset.status === WISH_STATE.drawerStatus;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-checked", active ? "true" : "false");
+  });
+  const lbl = document.getElementById("wd-version-label");
+  if (lbl) {
+    lbl.textContent = WISH_STATE.drawerStatus === "shipped"
+      ? "上线版本号（自动记住上次输入）"
+      : "目标排期版本号（自动记住上次输入）";
+  }
+}
+
+function selectDrawerStatus(st) {
+  WISH_STATE.drawerStatus = st;
+  syncDrawerStatusPills();
+  const verInp = document.getElementById("wd-version");
+  const lastVer = getRememberedVersion();
+  if ((st === "planned" || st === "in_progress" || st === "shipped") && verInp && !verInp.value.trim() && lastVer) {
+    verInp.value = lastVer;
+    refreshRememberedVersionChip();
+  }
+  if (st === "shipped") {
+    document.getElementById("wd-credits").checked = true;
+    document.getElementById("wd-notify-voters").checked = true;
+  }
+}
+
+function refreshRememberedVersionChip() {
+  const chip = document.getElementById("wd-last-ver-chip");
+  const cur = (document.getElementById("wd-version")?.value || "").trim();
+  const last = getRememberedVersion();
+  if (chip && last && last !== cur) {
+    chip.textContent = `填入上次: ${last}`;
+    chip.style.display = "inline-block";
+  } else if (chip) {
+    chip.style.display = "none";
+  }
+}
+
+function applyRememberedVersion() {
+  const last = getRememberedVersion();
+  if (!last) return;
+  document.getElementById("wd-version").value = last;
+  refreshRememberedVersionChip();
+}
+
+function applyWishReplyTemplate(tplKey) {
+  const raw = WISH_REPLY_TEMPLATES[tplKey] || "";
+  const ver = (document.getElementById("wd-version")?.value || "").trim() || getRememberedVersion() || "下个";
+  const text = raw.replace(/\{version\}/g, ver);
+  const ta = document.getElementById("wd-reply");
+  if (!ta) return;
+  ta.value = text;
+  ta.focus();
+  ta.setSelectionRange(text.length, text.length);
+  if (tplKey === "planned" || tplKey === "in_progress" || tplKey === "shipped" || tplKey === "declined") {
+    selectDrawerStatus(tplKey);
+  }
+}
+
+function applyRewardTier(tierKey) {
+  const t = WISH_REWARD_TIERS[tierKey];
+  if (!t) return;
+  const w = WISH_STATE.drawerWish || {};
+  const curT = Number(w.reward_text_bonus || 0);
+  const curV = Number(w.reward_vision_bonus || 0);
+  const curB = w.reward_badge || "";
+  document.getElementById("wd-bonus-text").value = String(Math.max(curT, t.text));
+  document.getElementById("wd-bonus-vision").value = String(Math.max(curV, t.vision));
+  document.getElementById("wd-badge").value = t.badge || curB;
+  refreshRewardDeltaPreview(tierKey);
+}
+
+function refreshRewardDeltaPreview(explicitTier) {
+  const w = WISH_STATE.drawerWish || {};
+  const alreadyT = Number(w.reward_text_bonus || 0);
+  const alreadyV = Number(w.reward_vision_bonus || 0);
+  const targetT = Math.max(0, Math.floor(Number(document.getElementById("wd-bonus-text")?.value || 0)));
+  const targetV = Math.max(0, Math.floor(Number(document.getElementById("wd-bonus-vision")?.value || 0)));
+  const badge = document.getElementById("wd-badge")?.value || "";
+
+  const updateTag = (id, target, already) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (target < already) {
+      el.className = "wd-delta-tag warn";
+      el.textContent = `低于已发(${already})`;
+    } else if (target > already) {
+      el.className = "wd-delta-tag pos";
+      el.textContent = `本次净增 +${target - already}`;
+    } else {
+      el.className = "wd-delta-tag";
+      el.textContent = "本次 +0";
+    }
+  };
+  updateTag("wd-bonus-text-delta", targetT, alreadyT);
+  updateTag("wd-bonus-vision-delta", targetV, alreadyV);
+
+  // Sync preset active visual state
+  document.querySelectorAll("#wd-tier-grid .wd-tier-btn").forEach(btn => {
+    const tk = btn.dataset.tier;
+    const cfg = WISH_REWARD_TIERS[tk];
+    const match = explicitTier
+      ? tk === explicitTier
+      : (cfg && cfg.text === targetT && cfg.vision === targetV && cfg.badge === badge);
+    btn.classList.toggle("active", !!match);
+  });
+}
+
+async function toggleDrawerModeration(field) {
+  const w = WISH_STATE.drawerWish;
+  if (!w) return;
+  await quickToggleWishMod(Number(w.id), field, !w[field]);
+}
+
+function openDrawerMergeOrUnmerge() {
+  const w = WISH_STATE.drawerWish;
+  if (!w) return;
+  if (w.status === "merged") {
+    unmergeWish(Number(w.id), true);
+  } else {
+    openWishMergeModal(Number(w.id));
+  }
+}
+
+async function deleteCurrentWish() {
+  const w = WISH_STATE.drawerWish;
+  if (!w) return;
+  if (!confirm(`确认永久删除许愿 #${w.id}「${w.title}」？此操作不可撤销。`)) return;
+  try {
+    await api(`/api/admin/wishes/${Number(w.id)}`, { method: "DELETE" });
+    showToast(`已删除许愿 #${w.id}`);
+    closeWishDrawer();
+    await Promise.all([loadWishesSummary(), loadWishesList(), loadOverview()]);
+  } catch (e) {
+    showToast("删除失败：" + e.message);
+  }
+}
+
+async function moderateWishComment(cid, patch) {
+  const w = WISH_STATE.drawerWish;
+  if (!w) return;
+  try {
+    await api(`/api/admin/wishes/comments/${cid}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+    showToast("评论状态已更新");
+    await openWishDrawer(Number(w.id), { keepOpen: true, keepScroll: true });
+    loadWishesList();
+  } catch (e) {
+    showToast("评论操作失败：" + e.message);
+  }
+}
+
+async function saveWishTriage(andNext = false) {
+  const w = WISH_STATE.drawerWish;
+  if (!w) return;
+  if (w.status === "merged") {
+    showToast("已合并的许愿请前往主帖处理，或先撤销合并");
+    return;
+  }
+
+  const saveBtn = document.getElementById("wd-save-btn");
+  const nextBtn = document.getElementById("wd-save-next-btn");
+  saveBtn.disabled = true;
+  nextBtn.disabled = true;
+
+  const status = WISH_STATE.drawerStatus || w.status || "pending";
+  const ver = (document.getElementById("wd-version")?.value || "").trim();
+  if (ver) setRememberedVersion(ver);
+
+  const alreadyT = Number(w.reward_text_bonus || 0);
+  const alreadyV = Number(w.reward_vision_bonus || 0);
+  const rawTargetT = Math.max(0, Math.floor(Number(document.getElementById("wd-bonus-text")?.value || 0)));
+  const rawTargetV = Math.max(0, Math.floor(Number(document.getElementById("wd-bonus-vision")?.value || 0)));
+  const targetT = Math.max(alreadyT, rawTargetT);
+  const targetV = Math.max(alreadyV, rawTargetV);
+  const badge = document.getElementById("wd-badge")?.value || "";
+
+  const payload = {
+    status,
+    target_version: status === "shipped" ? (w.target_version || ver) : ver,
+    shipped_version: status === "shipped" ? ver : (w.shipped_version || ""),
+    add_to_credits: !!document.getElementById("wd-credits")?.checked,
+    official_reply: (document.getElementById("wd-reply")?.value || "").trim(),
+    reward_text_bonus: targetT,
+    reward_vision_bonus: targetV,
+    reward_badge: badge,
+    grant_text_bonus_target: targetT,
+    grant_vision_bonus_target: targetV,
+    grant_badge: badge,
+    reward_merged_authors: !!document.getElementById("wd-reward-merged")?.checked,
+    internal_priority: document.getElementById("wd-priority")?.value || "",
+    internal_effort: document.getElementById("wd-effort")?.value || "",
+    priority_note: (document.getElementById("wd-priority-note")?.value || "").trim(),
+    notify_voters: !!document.getElementById("wd-notify-voters")?.checked,
+    send_email: !!document.getElementById("wd-send-email")?.checked,
+  };
+
+  try {
+    const res = await api(`/api/admin/wishes/${Number(w.id)}/triage`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const dText = Number(res.reward_delta?.text ?? res.granted_delta_text ?? 0);
+    const dVis = Number(res.reward_delta?.vision ?? res.granted_delta_vision ?? 0);
+    const gBadge = res.reward_delta?.badge_unlocked || res.granted_badge || "";
+    const notified = Number(res.voters_notified ?? res.notified_count ?? 0);
+
+    const toastParts = [`已保存 #${w.id}`];
+    if (dText > 0 || dVis > 0) toastParts.push(`发放 对话+${dText} / 识图+${dVis}`);
+    if (gBadge) toastParts.push(`授勋「${WISH_BADGE_LABELS[gBadge] || gBadge}」`);
+    if (notified > 0) toastParts.push(`通知 ${notified} 人`);
+    if (res.email_queued) toastParts.push("邮件已入队");
+    showToast(toastParts.join(" · "));
+
+    if (window.PoE2FX) window.PoE2FX.playSound(dText > 0 || dVis > 0 || gBadge ? "exalt" : "tink");
+
+    const curId = Number(w.id);
+    await Promise.all([loadWishesSummary(), loadWishesList(), loadOverview()]);
+
+    if (andNext) {
+      let nextId = null;
+      const idx = WISH_STATE.items.findIndex(x => Number(x.id) === curId);
+      for (let i = idx + 1; i < WISH_STATE.items.length; i++) {
+        if (WISH_STATE.items[i].status === "pending" && Number(WISH_STATE.items[i].id) !== curId) {
+          nextId = Number(WISH_STATE.items[i].id);
+          WISH_STATE.activeIndex = i;
+          break;
+        }
+      }
+      if (!nextId) {
+        const pendingRes = await api("/api/admin/wishes?status=pending&sort=votes&page=1&page_size=5").catch(() => ({ items: [] }));
+        const candidate = (pendingRes.items || []).find(x => Number(x.id) !== curId);
+        if (candidate) nextId = Number(candidate.id);
+      }
+      if (nextId) {
+        highlightWishRow(WISH_STATE.activeIndex);
+        await openWishDrawer(nextId, { keepOpen: true });
+      } else {
+        closeWishDrawer();
+        showToast("太棒了！当前所有待评估许愿已全部分诊完毕");
+      }
+    } else {
+      await openWishDrawer(curId, { keepOpen: true, keepScroll: true });
+    }
+  } catch (e) {
+    showToast("保存失败：" + e.message);
+  } finally {
+    saveBtn.disabled = false;
+    nextBtn.disabled = false;
+  }
+}
+
+/* ---------- Duplicate Merge Modal (#wish-merge-modal) ---------- */
+function closeWishMergeModal() {
+  const dlg = document.getElementById("wish-merge-modal");
+  if (dlg && dlg.open) dlg.close();
+}
+
+async function openWishMergeModal(wid) {
+  WISH_STATE.mergeSourceId = Number(wid);
+  WISH_STATE.mergeTargetId = null;
+  WISH_STATE.mergeCandidates = [];
+  const srcItem = WISH_STATE.items.find(x => Number(x.id) === Number(wid)) || WISH_STATE.drawerWish;
+  document.getElementById("wm-title").textContent = `合并重复许愿 · #${wid}`;
+  document.getElementById("wm-source-info").innerHTML = srcItem
+    ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span><strong>#${Number(srcItem.id)} ${esc(srcItem.title)}</strong></span><span class="pill xs gold mono">当前 ${Number(srcItem.vote_count || 0)} 票 · ${esc(srcItem.author_name)}</span></div>`
+    : `来源许愿 #${wid}`;
+  document.getElementById("wm-search").value = "";
+  document.getElementById("wm-reply").value = "";
+  document.getElementById("wm-preview").style.display = "none";
+  document.getElementById("wm-submit-btn").disabled = true;
+
+  const dlg = document.getElementById("wish-merge-modal");
+  if (dlg && !dlg.open) dlg.showModal();
+  await searchSimilarWishes();
+}
+
+function onMergeSearchInput() {
+  clearTimeout(WISH_STATE.mergeSearchTimer);
+  WISH_STATE.mergeSearchTimer = setTimeout(searchSimilarWishes, 240);
+}
+
+async function searchSimilarWishes() {
+  const wid = WISH_STATE.mergeSourceId;
+  if (!wid) return;
+  const q = (document.getElementById("wm-search")?.value || "").trim();
+  const box = document.getElementById("wm-candidates");
+  box.innerHTML = `<div style="color:var(--muted);font-size:12.5px;padding:12px;text-align:center">正在检索相似候选许愿…</div>`;
+  try {
+    const d = await api(`/api/admin/wishes/${wid}/similar?q=${encodeURIComponent(q)}`);
+    const items = Array.isArray(d.items) ? d.items : [];
+    WISH_STATE.mergeCandidates = items;
+    if (!items.length) {
+      box.innerHTML = `<div style="color:var(--dim);font-size:12.5px;padding:14px;text-align:center">未匹配到相似主许愿，请输入关键词或目标 #ID 检索。</div>`;
+      return;
+    }
+    box.innerHTML = items.map(c => {
+      const cid = Number(c.id);
+      const selected = cid === WISH_STATE.mergeTargetId;
+      const netNew = Number(c.net_new_votes || 0);
+      const curVotes = Number(c.vote_count || 0);
+      return `
+        <button type="button" class="wm-cand ${selected ? "selected" : ""}" data-cand-id="${cid}" onclick="selectMergeTarget(${cid})">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px">
+              <span class="mono" style="color:var(--gold-strong);font-weight:600">#${cid}</span>
+              ${renderStatusPill(c.status, c.status_label)}
+              <span class="pill xs">${esc(c.category_label || WISH_CAT_LABELS[c.category] || c.category)}</span>
+            </div>
+            <div style="font-weight:600;color:var(--text);line-height:1.38">${esc(c.title)}</div>
+          </div>
+          <div style="text-align:right;flex-shrink:0">
+            <div class="mono" style="font-size:12px;color:var(--muted)">现有 ${curVotes} 票</div>
+            <div class="pill xs teal mono" style="margin-top:3px">预计净增 +${netNew} 票</div>
+          </div>
+        </button>`;
+    }).join("");
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--danger);font-size:12.5px;padding:12px">检索失败：${esc(e.message)}</div>`;
+  }
+}
+
+function selectMergeTarget(tid) {
+  WISH_STATE.mergeTargetId = Number(tid);
+  document.querySelectorAll("#wm-candidates .wm-cand").forEach(btn => {
+    btn.classList.toggle("selected", Number(btn.dataset.candId) === WISH_STATE.mergeTargetId);
+  });
+  const cand = WISH_STATE.mergeCandidates.find(c => Number(c.id) === WISH_STATE.mergeTargetId);
+  const prev = document.getElementById("wm-preview");
+  if (cand && prev) {
+    const netNew = Number(cand.net_new_votes || 0);
+    const projected = Number(cand.projected_vote_count ?? (Number(cand.vote_count || 0) + netNew));
+    prev.style.display = "block";
+    prev.innerHTML = `合并预览：<strong class="mono">#${WISH_STATE.mergeSourceId}</strong> → <strong class="mono">#${Number(cand.id)}</strong>「${esc(cand.title)}」，预计净增 <strong style="color:var(--gem-teal)">+${netNew} 位不重复投票者</strong>（合并后总计 <strong class="mono">${projected} 票</strong>）。`;
+    document.getElementById("wm-submit-btn").disabled = false;
+  }
+}
+
+async function submitWishMerge() {
+  const srcId = WISH_STATE.mergeSourceId;
+  const tgtId = WISH_STATE.mergeTargetId;
+  if (!srcId || !tgtId) return;
+  const btn = document.getElementById("wm-submit-btn");
+  btn.disabled = true;
+  const replyTxt = (document.getElementById("wm-reply")?.value || "").trim();
+  try {
+    const res = await api(`/api/admin/wishes/${srcId}/merge`, {
+      method: "POST",
+      body: JSON.stringify({
+        target_wish_id: tgtId,
+        note: replyTxt,
+        custom_reply: replyTxt,
+      }),
+    });
+    const migrated = Number(res.migrated_votes || 0);
+    const finalTarget = Number(res.target_wish_id ?? res.target_id ?? tgtId);
+    const finalVotes = Number(res.target_vote_count || 0);
+    showToast(`已合并 #${srcId} → #${finalTarget}，净迁移 ${migrated} 票（主帖现 ${finalVotes} 票）`);
+    if (window.PoE2FX) window.PoE2FX.playSound("tink");
+    closeWishMergeModal();
+    await Promise.all([loadWishesSummary(), loadWishesList(), loadOverview()]);
+    if (WISH_STATE.drawerWish && (Number(WISH_STATE.drawerWish.id) === srcId || Number(WISH_STATE.drawerWish.id) === finalTarget)) {
+      await openWishDrawer(Number(WISH_STATE.drawerWish.id), { keepOpen: true });
+    }
+  } catch (e) {
+    showToast("合并失败：" + e.message);
+    btn.disabled = false;
+  }
+}
+
+async function unmergeWish(wid, fromDrawer = false) {
+  if (!confirm(`确认撤销许愿 #${wid} 的合并关系？将精准回退已迁移的投票并恢复为待评估状态。`)) return;
+  try {
+    const res = await api(`/api/admin/wishes/${Number(wid)}/unmerge`, { method: "POST" });
+    const former = res.former_target_id ?? res.target_id ?? "";
+    const rolled = res.rolled_back_votes != null ? `，精准回退 ${res.rolled_back_votes} 票` : "";
+    showToast(`已撤销 #${wid} 的合并${former ? `（原主帖 #${former}${rolled}）` : ""}`);
+    await Promise.all([loadWishesSummary(), loadWishesList(), loadOverview()]);
+    if (fromDrawer && WISH_STATE.drawerWish) {
+      await openWishDrawer(Number(WISH_STATE.drawerWish.id), { keepOpen: true, keepScroll: true });
+    }
+  } catch (e) {
+    showToast("撤销合并失败：" + e.message);
+  }
+}
+
+/* ---------- Official Survey Modal (#wish-official-modal) ---------- */
+function openWishOfficialModal() {
+  document.getElementById("wo-title-input").value = "";
+  document.getElementById("wo-content").value = "";
+  document.getElementById("wo-pinned").checked = true;
+  const dlg = document.getElementById("wish-official-modal");
+  if (dlg && !dlg.open) dlg.showModal();
+  document.getElementById("wo-title-input").focus();
+}
+
+function closeWishOfficialModal() {
+  const dlg = document.getElementById("wish-official-modal");
+  if (dlg && dlg.open) dlg.close();
+}
+
+async function submitOfficialWish() {
+  const title = (document.getElementById("wo-title-input")?.value || "").trim();
+  const content = (document.getElementById("wo-content")?.value || "").trim();
+  if (title.length < 4 || content.length < 4) {
+    showToast("调研标题与正文请至少填写 4 个字");
+    return;
+  }
+  const btn = document.getElementById("wo-submit-btn");
+  btn.disabled = true;
+  try {
+    await api("/api/admin/wishes/official", {
+      method: "POST",
+      body: JSON.stringify({
+        title,
+        content,
+        category: document.getElementById("wo-category")?.value || "desktop_overlay",
+        realm_scope: document.getElementById("wo-realm")?.value || "both",
+        is_pinned: !!document.getElementById("wo-pinned")?.checked,
+      }),
+    });
+    showToast("官方调研已发布并置顶");
+    if (window.PoE2FX) window.PoE2FX.playSound("exalt");
+    closeWishOfficialModal();
+    await Promise.all([loadWishesSummary(), loadWishesList()]);
+  } catch (e) {
+    showToast("发布失败：" + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- 1-Click Changelog / QQ Exporter Modal (#wish-export-modal) ---------- */
+function openWishExportModal() {
+  const sel = document.getElementById("we-version");
+  const curVal = sel?.value || "";
+  populateExportVersions(WISH_STATE.versions, curVal);
+  const dlg = document.getElementById("wish-export-modal");
+  if (dlg && !dlg.open) dlg.showModal();
+  refreshWishExport();
+}
+
+function closeWishExportModal() {
+  const dlg = document.getElementById("wish-export-modal");
+  if (dlg && dlg.open) dlg.close();
+}
+
+function populateExportVersions(versions, selectedVal) {
+  const sel = document.getElementById("we-version");
+  if (!sel) return;
+  const uniq = Array.from(new Set((versions || []).map(v => String(v || "").trim()).filter(Boolean)));
+  const opts = [`<option value="">全部已上线 / 最新版本</option>`]
+    .concat(uniq.map(v => `<option value="${esc(v)}">${esc(v)}</option>`));
+  sel.innerHTML = opts.join("");
+  if (selectedVal && uniq.includes(selectedVal)) sel.value = selectedVal;
+}
+
+function selectWishExportFormat(fmt) {
+  WISH_STATE.exportFormat = fmt;
+  document.querySelectorAll("#we-fmt-tabs .we-fmt-btn").forEach(btn => {
+    const active = btn.dataset.fmt === fmt;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  refreshWishExport();
+}
+
+function updateWishExportCharCount() {
+  const txt = document.getElementById("we-preview")?.value || "";
+  const len = txt.length;
+  const el = document.getElementById("we-char-count");
+  if (!el) return;
+  if (WISH_STATE.exportFormat === "qq") {
+    const ok = len <= 600;
+    el.textContent = `${len} / 600 字${ok ? " · 适合 QQ 群公告" : " · 超出 600 字建议精简"}`;
+    el.style.color = ok ? "var(--ok)" : "var(--unique-text)";
+  } else {
+    el.textContent = `${len} 字`;
+    el.style.color = "var(--muted)";
+  }
+}
+
+async function refreshWishExport() {
+  const sel = document.getElementById("we-version");
+  const version = sel?.value || "";
+  const includeMerged = !!document.getElementById("we-include-merged")?.checked;
+  const preview = document.getElementById("we-preview");
+  preview.value = "正在拉取已上线许愿并生成版本公告…";
+
+  try {
+    const params = new URLSearchParams({
+      version,
+      format: WISH_STATE.exportFormat,
+      include_merged_credits: includeMerged ? "true" : "false",
+    });
+    const res = await api("/api/admin/wishes/export-changelog?" + params.toString());
+    if (Array.isArray(res.available_versions) && res.available_versions.length) {
+      mergeKnownVersions(res.available_versions);
+      populateExportVersions(WISH_STATE.versions, version || "");
+    }
+    preview.value = res.text || "";
+    const credits = Array.isArray(res.credits) ? res.credits : [];
+    const wishCnt = Number(res.wish_count || 0);
+    document.getElementById("we-meta-summary").textContent =
+      `涵盖 ${wishCnt} 条已上线许愿 · 致谢 ${credits.length} 位流放者${res.version ? " · 版本 " + res.version : ""}`;
+
+    const cBox = document.getElementById("we-credits-box");
+    const cRow = document.getElementById("we-credits-row");
+    if (credits.length) {
+      cBox.style.display = "block";
+      cRow.innerHTML = credits.map(item => {
+        const name = typeof item === "string" ? item : (item?.author_name || item?.name || "");
+        return `<span class="pill xs gold">@${esc(name)}</span>`;
+      }).join("");
+    } else {
+      cBox.style.display = "none";
+      cRow.innerHTML = "";
+    }
+    updateWishExportCharCount();
+  } catch (e) {
+    preview.value = "";
+    showToast("生成版本公告失败：" + e.message);
+  }
+}
+
+async function copyWishExportText() {
+  const ta = document.getElementById("we-preview");
+  const txt = ta?.value || "";
+  if (!txt.trim()) { showToast("暂无可复制的公告内容"); return; }
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast("已一键复制版本公告到剪贴板");
+    if (window.PoE2FX) window.PoE2FX.playSound("tink");
+  } catch (_) {
+    ta.select();
+    document.execCommand("copy");
+    showToast("已选中并复制版本公告");
+  }
+}
+
+/* ---------- Keyboard Shortcuts & Native Dialog Light-Dismiss Fallback ---------- */
+(function initWishWorkbenchInteractions() {
+  // Remembered version chip live sync on typing
+  document.getElementById("wd-version")?.addEventListener("input", refreshRememberedVersionChip);
+
+  // Keyboard shortcuts for #tab-wishes & drawer
+  document.addEventListener("keydown", (e) => {
+    const wishesPane = document.getElementById("tab-wishes");
+    if (!wishesPane || !wishesPane.classList.contains("active")) return;
+
+    const drawer = document.getElementById("wish-triage-drawer");
+    if (drawer && drawer.open) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        saveWishTriage(true);
+      }
+      return;
+    }
+
+    // Ignore when any other modal/dialog is open or user is typing in an input
+    if (document.querySelector("dialog[open], .modal-bg.open")) return;
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+
+    const len = WISH_STATE.items.length;
+    if (!len) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      WISH_STATE.activeIndex = WISH_STATE.activeIndex < len - 1 ? WISH_STATE.activeIndex + 1 : 0;
+      highlightWishRow(WISH_STATE.activeIndex);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      WISH_STATE.activeIndex = WISH_STATE.activeIndex > 0 ? WISH_STATE.activeIndex - 1 : len - 1;
+      highlightWishRow(WISH_STATE.activeIndex);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const idx = WISH_STATE.activeIndex >= 0 ? WISH_STATE.activeIndex : 0;
+      WISH_STATE.activeIndex = idx;
+      highlightWishRow(idx);
+      const item = WISH_STATE.items[idx];
+      if (item) openWishDrawer(Number(item.id));
+    }
+  });
+
+  // Progressive-enhancement fallback for <dialog closedby="any"> on browsers without closedBy
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const isOutside = (ev, dlg) => {
+      const r = dlg.getBoundingClientRect();
+      return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+    };
+    document.querySelectorAll('dialog[closedby="any"]').forEach(dlg => {
+      let downOutside = false;
+      dlg.addEventListener("pointerdown", (ev) => { downOutside = isOutside(ev, dlg); });
+      dlg.addEventListener("pointerup", (ev) => {
+        if (downOutside && isOutside(ev, dlg)) dlg.close();
+        downOutside = false;
+      });
+    });
+  }
+})();
 
 boot();
 </script>

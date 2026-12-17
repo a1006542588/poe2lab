@@ -21,12 +21,121 @@ class AuthClient:
 
     def __init__(self, cfg: ConfigStore):
         self.cfg = cfg
-        self._state: dict[str, Any] = {
+        self._state: dict[str, Any] = self._build_empty_state(checked=False)
+
+    @staticmethod
+    def _normalize_notifications(raw: Any) -> dict[str, Any]:
+        if not isinstance(raw, dict):
+            return {"unread_count": 0, "celebration": None}
+        cel = raw.get("celebration")
+        try:
+            unread = max(0, int(raw.get("unread_count") or 0))
+        except Exception:
+            unread = 0
+        return {
+            "unread_count": unread,
+            "celebration": dict(cel) if isinstance(cel, dict) else None,
+        }
+
+    @staticmethod
+    def _normalize_user(raw: Any) -> dict[str, Any] | None:
+        if not isinstance(raw, dict):
+            return None
+        user = dict(raw)
+        try:
+            user["bonus_text_quota"] = max(0, int(user.get("bonus_text_quota") or 0))
+        except Exception:
+            user["bonus_text_quota"] = 0
+        try:
+            user["bonus_vision_quota"] = max(0, int(user.get("bonus_vision_quota") or 0))
+        except Exception:
+            user["bonus_vision_quota"] = 0
+        badges = user.get("badges")
+        user["badges"] = list(badges) if isinstance(badges, list) else []
+        user["equipped_badge"] = str(user.get("equipped_badge") or "")
+        user["equipped_badge_label"] = str(user.get("equipped_badge_label") or "")
+        return user
+
+    @staticmethod
+    def _normalize_quota(raw: Any, bonus_text_fallback: int = 0) -> dict[str, Any] | None:
+        if not isinstance(raw, dict):
+            return None
+        quota = dict(raw)
+        try:
+            bonus_rem = max(0, int(quota.get("bonus_remaining") if quota.get("bonus_remaining") is not None else bonus_text_fallback))
+        except Exception:
+            bonus_rem = max(0, int(bonus_text_fallback or 0))
+        quota["bonus_remaining"] = bonus_rem
+        if "total_available" not in quota or quota.get("total_available") is None:
+            rem_today = quota.get("remaining_today")
+            if isinstance(rem_today, (int, float)):
+                quota["total_available"] = max(0, int(rem_today)) + bonus_rem
+        return quota
+
+    def _build_empty_state(self, *, checked: bool = True, ok: bool | None = None) -> dict[str, Any]:
+        st: dict[str, Any] = {
             "authenticated": False,
+            "logged_in": False,
             "user": None,
             "quota": None,
-            "checked": False,
+            "notifications": {"unread_count": 0, "celebration": None},
+            "bonus_text_quota": 0,
+            "bonus_vision_quota": 0,
+            "badges": [],
+            "equipped_badge": "",
+            "equipped_badge_label": "",
+            "checked": checked,
         }
+        if ok is not None:
+            st["ok"] = ok
+        return st
+
+    def _build_authed_state(
+        self,
+        user_raw: Any,
+        quota_raw: Any = None,
+        notifications_raw: Any = None,
+    ) -> dict[str, Any]:
+        user = self._normalize_user(user_raw)
+        bonus_text = int((user or {}).get("bonus_text_quota") or 0)
+        bonus_vision = int((user or {}).get("bonus_vision_quota") or 0)
+        quota = self._normalize_quota(quota_raw, bonus_text_fallback=bonus_text)
+        notifications = self._normalize_notifications(notifications_raw)
+        return {
+            "ok": True,
+            "authenticated": bool(user),
+            "logged_in": bool(user),
+            "user": user,
+            "quota": quota,
+            "notifications": notifications,
+            "bonus_text_quota": bonus_text,
+            "bonus_vision_quota": bonus_vision,
+            "badges": list((user or {}).get("badges") or []),
+            "equipped_badge": str((user or {}).get("equipped_badge") or ""),
+            "equipped_badge_label": str((user or {}).get("equipped_badge_label") or ""),
+            "checked": True,
+        }
+
+    def update_cached_notifications(
+        self,
+        *,
+        unread_count: int | None = None,
+        clear_celebration_id: int | None = None,
+    ) -> dict[str, Any]:
+        notif = self._normalize_notifications(self._state.get("notifications"))
+        if unread_count is not None:
+            try:
+                notif["unread_count"] = max(0, int(unread_count))
+            except Exception:
+                pass
+        if clear_celebration_id is not None and isinstance(notif.get("celebration"), dict):
+            try:
+                if int(notif["celebration"].get("id") or 0) == int(clear_celebration_id):
+                    notif["celebration"] = None
+            except Exception:
+                notif["celebration"] = None
+        self._state["notifications"] = notif
+        return dict(self._state)
 
     def _base_url(self) -> str:
         return (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
@@ -72,27 +181,27 @@ class AuthClient:
         return dict(self._state)
 
     def refresh_me(self) -> dict[str, Any]:
-        """校验本机保存的 JWT 令牌并同步账号信息与今日 AI 剩余次数。"""
+        """校验本机保存的 JWT 令牌并同步账号信息、今日 AI 剩余次数、加油包、勋章与许愿通知。"""
         tok = str(self.cfg.get("auth_token") or "").strip()
         code, data, err = self._request_json("/api/auth/me", method="GET", token=tok)
         if code == 200 and isinstance(data, dict):
             authed = bool(data.get("authenticated"))
-            user = data.get("user") if authed else None
-            quota = data.get("quota")
+            user_raw = data.get("user") if authed else None
+            quota_raw = data.get("quota")
+            notif_raw = data.get("notifications") if authed else None
             if tok and not authed:
                 # 令牌已过期或改密失效，自动清理本地陈旧令牌
                 self.cfg.update({"auth_token": "", "auth_username": ""})
-            elif authed and isinstance(user, dict):
-                uname = str(user.get("username") or "")
+            elif authed and isinstance(user_raw, dict):
+                uname = str(user_raw.get("username") or "")
                 if uname and uname != self.cfg.get("auth_username"):
                     self.cfg.update({"auth_username": uname})
-            self._state = {
-                "ok": True,
-                "authenticated": authed,
-                "user": user,
-                "quota": quota,
-                "checked": True,
-            }
+            if authed and isinstance(user_raw, dict):
+                self._state = self._build_authed_state(user_raw, quota_raw, notif_raw)
+            else:
+                st = self._build_empty_state(checked=True, ok=True)
+                st["quota"] = self._normalize_quota(quota_raw)
+                self._state = st
             return dict(self._state)
         return {
             **self._state,
@@ -118,16 +227,14 @@ class AuthClient:
                 "auth_token": token,
                 "auth_username": str(user.get("username") or ident),
             })
-            # 紧接着拉一次 /api/auth/me 获取最新今日免费 AI 次数额度
+            # 紧接着拉一次 /api/auth/me 获取最新今日免费 AI 次数额度、加油包、勋章与上线庆贺通知
             me = self.refresh_me()
             if not me.get("authenticated"):
-                self._state = {
-                    "ok": True,
-                    "authenticated": True,
-                    "user": user,
-                    "quota": None,
-                    "checked": True,
-                }
+                self._state = self._build_authed_state(
+                    user,
+                    quota_raw=data.get("quota"),
+                    notifications_raw=data.get("notifications"),
+                )
             return {
                 "ok": True,
                 "account": dict(self._state),
@@ -143,11 +250,5 @@ class AuthClient:
             except Exception:
                 pass
         self.cfg.update({"auth_token": "", "auth_username": ""})
-        self._state = {
-            "ok": True,
-            "authenticated": False,
-            "user": None,
-            "quota": None,
-            "checked": True,
-        }
+        self._state = self._build_empty_state(checked=True, ok=True)
         return {"ok": True, "account": dict(self._state), "message": "已安全退出账号"}

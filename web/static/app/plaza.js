@@ -45,6 +45,12 @@ function togglePlazaFav(shareId, btn) {
   }
 }
 
+function plazaAuthorBadgeHtml(s) {
+  const lbl = String(s?.author_badge_label || "").trim();
+  if (!lbl) return "";
+  return `<span class="plaza-author-badge" title="流放实验室共创勋章">${escHtml(lbl)}</span>`;
+}
+
 function plazaBadges(s) {
   const p = s.plan_summary;
   const status = s.verified_badge ? `✓ ${escHtml(s.verified_badge)}` : '规划版 · 待游戏实测';
@@ -127,7 +133,7 @@ async function loadPlaza() {
                 </div>
                 <strong style="color:var(--gold-strong);font-size:16.5px;letter-spacing:-0.01em">${escHtml(s.title)}</strong>
               </div>
-              <span class="mono-num" style="font-size:11.5px;color:var(--muted)">作者 ${escHtml(s.author_name)} · 浏览 ${s.views} · 赞 ${s.likes || 0}</span>
+              <span class="mono-num" style="font-size:11.5px;color:var(--muted)">作者 ${escHtml(s.author_name)}${plazaAuthorBadgeHtml(s)} · 浏览 ${s.views} · 赞 ${s.likes || 0}</span>
             </div>
             <div style="font-size:12.5px;color:var(--text);opacity:0.86;margin:8px 0 10px;line-height:1.6">${escHtml(s.guide_summary || s.excerpt || "")}</div>
             <div class="pg-card-stats">
@@ -153,7 +159,7 @@ async function loadPlaza() {
         <div class="plaza-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
             <strong style="color:var(--gold-strong);font-size:14px">${escHtml(s.title)}</strong>
-            <span class="mono-num" style="font-size:11px;color:var(--muted)">作者 ${escHtml(s.author_name)} · 浏览 ${s.views} · 赞 ${s.likes || 0}</span>
+            <span class="mono-num" style="font-size:11px;color:var(--muted)">作者 ${escHtml(s.author_name)}${plazaAuthorBadgeHtml(s)} · 浏览 ${s.views} · 赞 ${s.likes || 0}</span>
           </div>
           <div style="font-size:12px;color:var(--muted);margin:6px 0 8px">${escHtml(s.excerpt || s.question)}…</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -485,6 +491,7 @@ function renderPlazaGuideView() {
             <span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(52,211,153,0.16);color:#6EE7B7;border:1px solid rgba(52,211,153,0.4)">${g.verified_badge ? '✓ '+escHtml(g.verified_badge) : '规划版 · 待游戏实测'}</span>
             <span class="tag-pill">${escHtml(s.class_name)} · ${escHtml(s.ascendancy_name)}</span>
             <span class="tag-pill mono-num">${plan ? `${st.items.length} 件目标装备` : `同步 ${escHtml(g.pob2_sync || "v0.25.0+")}`}</span>
+            ${s.author_name ? `<span class="tag-pill">作者 ${escHtml(s.author_name)}${plazaAuthorBadgeHtml(s)}</span>` : ""}
           </div>
           <h2 style="font-size:19px;font-weight:700;color:var(--gold-strong);margin:0 0 4px">${escHtml(s.title)}</h2>
           <div style="font-size:12.5px;color:var(--muted);line-height:1.55">${escHtml(g.summary || "")}</div>

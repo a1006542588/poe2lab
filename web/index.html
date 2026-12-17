@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="/static/styles/workshop.css?v=7">
 <link rel="stylesheet" href="/static/styles/filter_pro.css?v=2">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
+<link rel="stylesheet" href="/static/styles/wishlist.css?v=1">
 </head>
 <body data-ws="chat">
 
@@ -66,6 +67,11 @@
       <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
       实用工坊
     </button>
+    <button class="ws-tab" id="wstab-wishes" onclick="switchWorkspace('wishes')">
+      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 3l2.2 5.4L20 10.6l-5.8 2.2L12 18.2l-2.2-5.4L4 10.6l5.8-2.2L12 3z"/><path d="M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>
+      <span>许愿池</span>
+      <span class="wstab-dot" id="wstab-wishes-dot" aria-hidden="true"></span>
+    </button>
   </nav>
 
   <div class="topbar-right">
@@ -89,6 +95,21 @@
       <button class="btn btn-primary" id="guest-reg-btn" onclick="openAuthModal('register')" title="免费注册即享每日 20 次公测 AI 额度">免费注册 · 20次/天</button>
     </div>
     <div id="acct-logged" style="display:none;align-items:center;gap:6px">
+      <div class="notif-bell-wrap" id="notif-bell-wrap">
+        <button type="button" class="btn btn-icon notif-bell-btn" id="notif-bell-btn" aria-label="站内通知" aria-haspopup="true" aria-expanded="false" title="许愿进度与奖励通知" onclick="PoE2Wishlist.toggleNotifDropdown(event)">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="notif-badge mono-num" id="notif-unread-badge" hidden>0</span>
+        </button>
+        <div class="notif-dropdown" id="notif-dropdown" role="menu" hidden>
+          <div class="notif-dd-hdr">
+            <span class="notif-dd-title">站内通知</span>
+            <button type="button" class="notif-dd-readall" id="notif-readall-btn" onclick="PoE2Wishlist.markAllNotificationsRead()">全部已读</button>
+          </div>
+          <div class="notif-dd-list" id="notif-dd-list">
+            <div class="notif-dd-empty">暂无新通知</div>
+          </div>
+        </div>
+      </div>
       <div class="topbar-user-pill">
         <span class="acct-name" id="acct-username" style="max-width:110px">—</span>
         <span class="acct-bal" id="acct-balance" title="点击查看今日公测免费次数与调用记录" style="cursor:pointer" onclick="openWalletModal(true)">今日 20/20 次</span>
@@ -193,7 +214,7 @@
         <h2>流放实验室 · 流放之路 2 (1.0)</h2>
         <div class="beta-banner">
           <span class="beta-dot"></span>
-          <span><strong>1.0 公测免费开放中</strong> · 游客免登录每日可试 <strong>3</strong> 次，免费注册享 <strong>20</strong> 次/天（失败不扣次）· 答错请点回复下方 <strong>👎 一键上报</strong>，当天修！</span>
+          <span><strong>1.0 公测免费开放中</strong> · 游客免登录每日可试 <strong>3</strong> 次，免费注册享 <strong>20</strong> 次/天（失败不扣次）· 答错请点回复下方 <strong>👎 一键上报</strong>，当天修！· <button type="button" class="wish-inline-link" onclick="switchWorkspace('wishes')">想要新功能？去许愿池提需求</button></span>
         </div>
 
         <!-- 桌面悬浮助手首屏直达卡（国际服 + 腾讯国服二合一） -->
@@ -1305,6 +1326,9 @@
 <!-- ================= WORKSPACE 6: 实用工坊（掉落过滤 / 国际服汉化 / 国服国际服功能补丁） ================= -->
 <section class="ws-page" id="ws-workshop"></section>
 
+<!-- ================= WORKSPACE 7: 玩家许愿池（功能投票 / 路线图 / 更新致谢） ================= -->
+<section class="ws-page" id="ws-wishes" aria-label="流放实验室许愿池"></section>
+
 <!-- ================= WORKSPACE 5: 独立全宽 BD 分享广场 ================= -->
 <section class="ws-page" id="ws-plaza">
   <div class="plaza-page-inner" style="max-width:1280px">
@@ -1705,6 +1729,28 @@
         🧪 <strong>1.0 免费开放中</strong>：每人每天享 <strong>20 次</strong>免费 AI 额度（单专家对话 / 做装蓝图 / 报错秒诊各计 1 次，多专家深度联审计 2 次，装备截图识别免扣次；北京时间每日 00:00 自动重置，报错或中止均不扣次）。本地词缀库、PoB2 算分、掉落过滤、汉化与补丁工具永久不限次！
       </div>
 
+      <div class="w-bonus-panel" id="w-bonus-badge-section">
+        <div class="w-bonus-hdr">
+          <span class="w-bonus-title">永不过期 AI 加油包与共创勋章</span>
+          <button type="button" class="btn w-bonus-link" onclick="openWalletModal(false);switchWorkspace('wishes')">去许愿池赢加油包</button>
+        </div>
+        <div class="w-bonus-stats">
+          <div class="w-bonus-stat">
+            <span class="w-bonus-k">永不过期 AI 对话加油包</span>
+            <span class="w-bonus-v mono-num" id="w-bonus-text">0 次</span>
+          </div>
+          <div class="w-bonus-stat">
+            <span class="w-bonus-k">桌面端 AI 识图加油包</span>
+            <span class="w-bonus-v mono-num" id="w-bonus-vision">0 次</span>
+          </div>
+        </div>
+        <div class="w-badges-wrap">
+          <div class="w-badges-lbl">我的共创勋章（点击已解锁勋章可切换全站佩戴）</div>
+          <div class="w-badges-list" id="w-badges-list"></div>
+          <div class="w-badges-msg" id="w-badges-msg" aria-live="polite"></div>
+        </div>
+      </div>
+
       <div id="w-billing-legacy-wrap" style="display:none">
         <div class="set-group-title" style="margin-top:4px">卡密 / 兑换码充值</div>
         <div style="display:flex;gap:8px;margin-bottom:6px">
@@ -1927,17 +1973,128 @@
   </div>
 </dialog>
 
+<!-- 许愿池：提交新许愿弹窗 -->
+<div class="modal-bg" id="wish-submit-modal" onclick="if(event.target===this)PoE2Wishlist.closeSubmitModal()">
+  <div class="modal wl-submit-modal" role="dialog" aria-modal="true" aria-labelledby="wl-sub-hdr-title">
+    <div class="modal-hdr">
+      <h3 id="wl-sub-hdr-title">提交新许愿</h3>
+      <button type="button" class="btn btn-icon" aria-label="关闭" onclick="PoE2Wishlist.closeSubmitModal()">
+        <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <form class="wl-form-body" onsubmit="PoE2Wishlist.submitWishForm(event)">
+      <div class="wl-guest-note" id="wl-sub-guest-note" style="display:none"></div>
+
+      <div class="wl-field">
+        <label>所属功能模块</label>
+        <div class="wl-radio-grid" id="wl-sub-cats"></div>
+      </div>
+
+      <div class="wl-field">
+        <label>适用区服</label>
+        <div class="wl-radio-grid" id="wl-sub-realms"></div>
+      </div>
+
+      <div class="wl-field">
+        <div class="wl-field-hdr">
+          <label for="wl-sub-title">一句话概括需求或问题</label>
+          <span class="wl-char-cnt mono-num" id="wl-sub-title-cnt">0 / 80</span>
+        </div>
+        <input id="wl-sub-title" type="text" maxlength="80" placeholder="例如：桌面悬浮助手查价支持一键复制国服市集筛选词缀" autocomplete="off" oninput="PoE2Wishlist.onSubmitTitleInput()" />
+      </div>
+
+      <div class="wl-similar-box" id="wish-similar-box" hidden></div>
+
+      <div class="wl-field">
+        <div class="wl-field-hdr">
+          <label for="wl-sub-content">详细场景与期望效果</label>
+          <span class="wl-char-cnt mono-num" id="wl-sub-content-cnt">0 / 2000</span>
+        </div>
+        <textarea id="wl-sub-content" rows="5" maxlength="2000" placeholder="描述你当前的痛点、触发步骤或理想交互方式，方便团队精准评估与快速实装…" oninput="PoE2Wishlist.updateSubmitCounters()"></textarea>
+      </div>
+
+      <div class="wl-field">
+        <label>补充截图（选填，最多 3 张）</label>
+        <div class="wl-upload-zone" ondragover="event.preventDefault()" ondrop="event.preventDefault();PoE2Wishlist.handleUploadFiles(event.dataTransfer?.files)">
+          <div class="wl-upload-top">
+            <span id="wl-sub-upload-status">已附带 0 / 3 张（支持 Ctrl+V 直接粘贴截图）</span>
+            <label class="btn" style="padding:4px 10px;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>选择图片</span>
+              <input type="file" id="wl-sub-file" accept="image/png,image/jpeg,image/webp" multiple style="display:none" onchange="PoE2Wishlist.handleUploadFiles(this.files);this.value=''" />
+            </label>
+          </div>
+          <div class="wl-upload-previews" id="wl-sub-previews"></div>
+        </div>
+      </div>
+
+      <div class="wl-form-error" id="wl-sub-error" role="alert"></div>
+
+      <div class="modal-ftr" style="margin:0 -18px -16px;padding:12px 18px">
+        <button type="button" class="btn" onclick="PoE2Wishlist.closeSubmitModal()">取消</button>
+        <button type="submit" class="btn btn-primary" id="wl-sub-submit-btn">提交我的许愿</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 许愿池：右侧滑出详情抽屉 -->
+<div class="wl-drawer-backdrop" id="wish-detail-backdrop" onclick="PoE2Wishlist.closeWishDetail()"></div>
+<aside class="wl-drawer" id="wish-detail-drawer" role="dialog" aria-modal="true" aria-label="许愿详情">
+  <div class="wl-drawer-hdr" id="wl-drawer-hdr"></div>
+  <div class="wl-drawer-body" id="wl-drawer-body"></div>
+</aside>
+
+<!-- 许愿池：暗金一次性庆祝弹窗 -->
+<div class="modal-bg" id="wish-celebration-modal" onclick="if(event.target===this)PoE2Wishlist.closeCelebrationModal()">
+  <div class="modal wl-celeb-modal" role="dialog" aria-modal="true" aria-label="许愿进度喜报">
+    <div class="modal-hdr">
+      <span style="font-size:13.5px;font-weight:700;color:var(--gold-strong)">流放实验室 · 共创喜报</span>
+      <button type="button" class="btn btn-icon" aria-label="关闭" onclick="PoE2Wishlist.closeCelebrationModal()">
+        <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="wl-celeb-body" id="wish-celeb-content"></div>
+  </div>
+</div>
+
+<!-- 许愿池：Canvas 暗金海报预览弹窗 -->
+<div class="modal-bg" id="wish-poster-modal" onclick="if(event.target===this)PoE2Wishlist.closePosterModal()">
+  <div class="modal wl-poster-modal" role="dialog" aria-modal="true" aria-labelledby="wl-poster-title">
+    <div class="modal-hdr">
+      <h3 id="wl-poster-title">许愿拉票 · 暗金海报 PNG</h3>
+      <button type="button" class="btn btn-icon" aria-label="关闭" onclick="PoE2Wishlist.closePosterModal()">
+        <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="wl-poster-body">
+      <img id="wl-poster-img" class="wl-poster-preview" alt="暗金拉票或纪念海报预览" />
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%">
+        <button type="button" class="btn btn-primary" onclick="PoE2Wishlist.copyPosterImage()">复制海报图片</button>
+        <a class="btn btn-gold-outline" id="wl-poster-dl" href="#" download="poe2lab_wish_poster.png" style="text-decoration:none">下载 PNG 海报</a>
+        <button type="button" class="btn" onclick="PoE2Wishlist.copyPosterShareText()">复制拉票文案</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 许愿池：截图原图灯箱 -->
+<div class="modal-bg" id="wish-lightbox-modal" onclick="PoE2Wishlist.closeLightbox()">
+  <img id="wl-lightbox-img" class="wl-lightbox-img" alt="截图放大预览" onclick="event.stopPropagation()" />
+</div>
+
 <datalist id="custom-tag-list"></datalist>
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
 <script src="/static/app/core.js?v=7"></script>
-<script src="/static/app/plaza.js?v=3"></script>
-<script src="/static/app/account.js?v=4"></script>
+<script src="/static/app/plaza.js?v=4"></script>
+<script src="/static/app/account.js?v=5"></script>
 <script src="/static/app/settings.js"></script>
-<script src="/static/app/workspace.js"></script>
+<script src="/static/app/workspace.js?v=2"></script>
+<script src="/static/app/wishlist.js?v=1"></script>
 <script src="/static/app/crafting.js"></script>
-<script src="/static/app/bootstrap.js?v=7"></script>
+<script src="/static/app/bootstrap.js?v=8"></script>
 <script src="/static/app/updates.js"></script>
 <script src="/static/app/bases.js"></script>
 <script src="/static/app/conversations.js?v=2"></script>

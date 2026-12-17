@@ -72,11 +72,21 @@ function renderAuthUI() {
   logged.style.display = "flex";
   document.getElementById("acct-username").textContent = CURRENT_USER.username + (CURRENT_USER.role === "admin" ? " [管理员]" : "");
   const balEl = document.getElementById("acct-balance");
+  const bonusRem = Math.max(0, Number(q.bonus_remaining ?? CURRENT_USER.bonus_text_quota ?? 0));
+  const totalAvail = Number(q.total_available ?? (Number(q.remaining_today || 0) + bonusRem));
   if (freeBeta) {
-    balEl.textContent = `今日 ${q.remaining_today}/${q.daily_limit} 次`;
-    balEl.title = `1.0 公测免费中 · 今日剩余 ${q.remaining_today}/${q.daily_limit} 次（明日 00:00 自动刷新，点击查看记录）`;
-    balEl.classList.toggle("low", Number(q.remaining_today || 0) <= 3);
-    if (lifeBtn) lifeBtn.title = `公测免费 AI 次数：今日剩余 ${q.remaining_today}/${q.daily_limit} 次（北京时间明日 00:00 自动刷新）`;
+    balEl.textContent = bonusRem > 0
+      ? `今日 ${q.remaining_today}/${q.daily_limit} (+${bonusRem}加油包)`
+      : `今日 ${q.remaining_today}/${q.daily_limit} 次`;
+    balEl.title = bonusRem > 0
+      ? `1.0 公测免费中 · 今日剩余 ${q.remaining_today}/${q.daily_limit} 次 + 永不过期加油包 ${bonusRem} 次（总可用 ${totalAvail} 次，点击查看记录与勋章）`
+      : `1.0 公测免费中 · 今日剩余 ${q.remaining_today}/${q.daily_limit} 次（明日 00:00 自动刷新，点击查看记录与勋章）`;
+    balEl.classList.toggle("low", totalAvail <= 3);
+    if (lifeBtn) {
+      lifeBtn.title = bonusRem > 0
+        ? `公测免费 AI 次数：今日剩余 ${q.remaining_today}/${q.daily_limit} 次 + 永不过期加油包 ${bonusRem} 次`
+        : `公测免费 AI 次数：今日剩余 ${q.remaining_today}/${q.daily_limit} 次（北京时间明日 00:00 自动刷新）`;
+    }
     if (window.PoE2FX) window.PoE2FX.updateOrbs({ freeBetaMode: true, dailyRemaining: q.remaining_today, dailyLimit: q.daily_limit });
   } else {
     balEl.textContent = formatCny(CURRENT_USER.balance_cny, 2);
@@ -93,7 +103,14 @@ function renderAuthUI() {
 async function refreshAccountStatus() {
   try {
     const authData = await fetch("/api/auth/me").then(r => r.json());
+    if (authData && authData.authenticated && authData.user) {
+      CURRENT_USER = { ...(CURRENT_USER || {}), ...authData.user };
+    }
     if (authData && authData.quota) applyQuotaUpdate(authData.quota);
+    else if (authData && authData.authenticated) renderAuthUI();
+    if (window.PoE2Wishlist && typeof window.PoE2Wishlist.syncNotificationsFromAuth === "function") {
+      window.PoE2Wishlist.syncNotificationsFromAuth(authData);
+    }
   } catch (_) {}
 }
 
@@ -149,13 +166,17 @@ function onCloudModelChange() {
   renderCloudModelsUI();
 }
 
-function openAuthModal(mode = "login") {
+let _AUTH_CONTEXT_HINT = "";
+
+function openAuthModal(mode = "login", contextHint = "") {
+  _AUTH_CONTEXT_HINT = String(contextHint || "").trim();
   document.getElementById("auth-error").textContent = "";
   document.getElementById("auth-modal").classList.add("open");
   switchAuthMode(mode);
 }
 
 function closeAuthModal() {
+  _AUTH_CONTEXT_HINT = "";
   document.getElementById("auth-modal").classList.remove("open");
 }
 
@@ -171,10 +192,16 @@ function switchAuthMode(mode) {
     const regSubmit = document.getElementById("reg-submit-btn");
     const memberLim = Number(SITE_INFO.daily_free_ai_calls || 20);
     if (isFreeBetaMode()) {
-      if (tip) tip.textContent = `1.0 公测免费开放中！免费注册即享每日 ${memberLim} 次 AI 构筑/做装/排障额度（明日 00:00 自动刷新），个人对话保存在当前浏览器。`;
+      if (tip) {
+        tip.textContent = _AUTH_CONTEXT_HINT
+          || `1.0 公测免费开放中！免费注册即享每日 ${memberLim} 次 AI 构筑/做装/排障额度（明日 00:00 自动刷新），个人对话保存在当前浏览器。`;
+      }
       if (regSubmit) regSubmit.textContent = `免费注册（享每日 ${memberLim} 次）`;
     } else {
-      if (tip) tip.textContent = `新用户注册即赠 ¥${Number(SITE_INFO.new_user_quota_cny || 5).toFixed(2)} 体验额度，私人对话和设置保存在当前浏览器。`;
+      if (tip) {
+        tip.textContent = _AUTH_CONTEXT_HINT
+          || `新用户注册即赠 ¥${Number(SITE_INFO.new_user_quota_cny || 5).toFixed(2)} 体验额度，私人对话和设置保存在当前浏览器。`;
+      }
       if (regSubmit) regSubmit.textContent = "注册并领取体验额度";
     }
     const invLbl = document.getElementById("reg-invite-label");
@@ -358,12 +385,25 @@ async function openWalletModal(open) {
 
 async function loadWalletData() {
   try {
-    const resp = await fetch("/api/user/wallet");
-    if (!resp.ok) return;
-    const data = await resp.json();
+    const [walletResp, authData] = await Promise.all([
+      fetch("/api/user/wallet"),
+      fetch("/api/auth/me").then(r => r.json()).catch(() => null),
+    ]);
+    if (authData && authData.authenticated && authData.user) {
+      CURRENT_USER = { ...(CURRENT_USER || {}), ...authData.user };
+      if (window.PoE2Wishlist?.syncNotificationsFromAuth) {
+        window.PoE2Wishlist.syncNotificationsFromAuth(authData);
+      }
+    }
+    if (!walletResp.ok) {
+      renderWalletBonusAndBadges();
+      return;
+    }
+    const data = await walletResp.json();
     if (data.quota) applyQuotaUpdate(data.quota);
+    else if (authData?.quota) applyQuotaUpdate(authData.quota);
     const freeBeta = isFreeBetaMode();
-    const q = data.quota || getEffectiveQuota();
+    const q = data.quota || authData?.quota || getEffectiveQuota();
 
     const titleEl = document.getElementById("wallet-modal-title");
     const lbl1 = document.getElementById("w-kpi-lbl-1");
@@ -401,6 +441,7 @@ async function loadWalletData() {
       CURRENT_USER.balance_cny = data.balance_cny;
       renderAuthUI();
     }
+    renderWalletBonusAndBadges();
     const typeMap = { register_bonus: "注册赠额", chat_cost: "智能对话消费", redeem_code: "卡密充值", admin_adjust: "管理员调额" };
     const lBody = document.getElementById("w-ledger-body");
     if (lBody) {
@@ -487,5 +528,110 @@ async function submitChangePassword() {
     document.getElementById("pw-old").value = "";
     document.getElementById("pw-new").value = "";
     msg.innerHTML = '<span class="badge-ok">✓ 密码已更新</span>';
+  }
+}
+
+const KNOWN_USER_BADGES = [
+  { code: "pioneer", label: "先驱建言人", hint: "首次许愿被官方采纳排期即可解锁" },
+  { code: "cocreator", label: "流放共创者", hint: "提出的功能建议成功实装上线即可解锁" },
+  { code: "bug_hunter", label: "Bug 猎手", hint: "提交有效 Bug 报错并确认修复即可解锁" },
+  { code: "catalyst", label: "热心助力官", hint: "为其他玩家的高票许愿助力并成功上线即可解锁" },
+];
+
+function renderWalletBonusAndBadges() {
+  const sec = document.getElementById("w-bonus-badge-section");
+  const txtEl = document.getElementById("w-bonus-text");
+  const visEl = document.getElementById("w-bonus-vision");
+  const listEl = document.getElementById("w-badges-list");
+  const msgEl = document.getElementById("w-badges-msg");
+  if (!sec || !CURRENT_USER) return;
+
+  const q = getEffectiveQuota();
+  const bonusText = Math.max(0, Number(CURRENT_USER.bonus_text_quota ?? q.bonus_remaining ?? 0));
+  const bonusVision = Math.max(0, Number(CURRENT_USER.bonus_vision_quota ?? 0));
+  if (txtEl) txtEl.textContent = `${bonusText} 次`;
+  if (visEl) visEl.textContent = `${bonusVision} 次`;
+  if (msgEl) msgEl.textContent = "";
+
+  if (!listEl) return;
+  const rawBadges = Array.isArray(CURRENT_USER.badges) ? CURRENT_USER.badges : [];
+  const ownedSet = new Set(
+    rawBadges.map(b => (typeof b === "string" ? b : (b?.code || b?.badge_code || ""))).filter(Boolean)
+  );
+  const equipped = String(CURRENT_USER.equipped_badge || "");
+
+  const catalog = [...KNOWN_USER_BADGES];
+  rawBadges.forEach(b => {
+    const code = typeof b === "string" ? b : (b?.code || b?.badge_code || "");
+    const label = typeof b === "string" ? code : (b?.label || b?.badge_label || code);
+    if (code && !catalog.some(x => x.code === code)) {
+      catalog.push({ code, label, hint: "已解锁的共创荣誉勋章" });
+    }
+  });
+
+  const checkSvg = '<svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+  const lockSvg = '<svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+  const chipsHtml = catalog.map(b => {
+    const isOwned = ownedSet.has(b.code);
+    const isEq = isOwned && equipped === b.code;
+    const tip = isEq
+      ? `${b.label}（当前全站佩戴中）`
+      : (isOwned ? `点击全站佩戴「${b.label}」勋章` : `未解锁：${b.hint}`);
+    return `
+      <button type="button"
+        class="w-badge-chip ${isOwned ? "earned" : ""} ${isEq ? "equipped" : ""}"
+        title="${escAttr(tip)}"
+        ${isOwned ? `onclick="equipUserBadge('${escAttr(b.code)}')"` : "disabled"}>
+        ${isOwned ? checkSvg : lockSvg}
+        <span>${escHtml(b.label)}</span>
+        ${isEq ? '<span>· 佩戴中</span>' : ""}
+      </button>`;
+  }).join("");
+
+  const unequipHtml = equipped
+    ? `<button type="button" class="w-badge-unequip" onclick="equipUserBadge('')">取消佩戴</button>`
+    : "";
+
+  listEl.innerHTML = chipsHtml + unequipHtml;
+}
+
+async function equipUserBadge(badgeCode) {
+  const msgEl = document.getElementById("w-badges-msg");
+  if (msgEl) {
+    msgEl.style.color = "var(--muted)";
+    msgEl.textContent = "更新佩戴勋章中…";
+  }
+  try {
+    const resp = await fetch("/api/users/me/badge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ badge: badgeCode || "", badge_code: badgeCode || "" }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      if (msgEl) {
+        msgEl.style.color = "#F5A3AA";
+        msgEl.textContent = data.detail || "切换勋章失败";
+      }
+      return;
+    }
+    if (CURRENT_USER) {
+      CURRENT_USER.equipped_badge = data.equipped_badge || "";
+      CURRENT_USER.equipped_badge_label = data.equipped_badge_label || "";
+    }
+    renderWalletBonusAndBadges();
+    const afterMsg = document.getElementById("w-badges-msg");
+    if (afterMsg) {
+      afterMsg.style.color = "var(--ok)";
+      afterMsg.textContent = data.equipped_badge_label
+        ? `已全站佩戴「${data.equipped_badge_label}」勋章（将展示在许愿池与构筑广场）`
+        : "已取消佩戴勋章";
+    }
+  } catch (e) {
+    if (msgEl) {
+      msgEl.style.color = "#F5A3AA";
+      msgEl.textContent = "网络错误：" + e.message;
+    }
   }
 }

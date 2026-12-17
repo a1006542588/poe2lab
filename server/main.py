@@ -16,7 +16,7 @@ from engine.agent import ROOT
 from server.atlas import get_atlas_db
 from server.bootstrap import init_db_and_seed
 from server.config import settings
-from server.routers import admin_routes, atlas_routes, auth_routes, chat_routes, craft_sim_routes, desktop_sync_routes, player_tools_routes, pob2_routes, rag_routes, tools_share_routes, user_routes, workshop_routes
+from server.routers import admin_routes, atlas_routes, auth_routes, chat_routes, craft_sim_routes, desktop_sync_routes, player_tools_routes, pob2_routes, rag_routes, tools_share_routes, user_routes, wishlist_routes, workshop_routes
 
 WEB_DIR = ROOT / "web"
 STATIC_DIR = WEB_DIR / "static"
@@ -169,6 +169,8 @@ app.include_router(player_tools_routes.router)
 app.include_router(rag_routes.router)
 app.include_router(workshop_routes.router)
 app.include_router(desktop_sync_routes.router)
+app.include_router(wishlist_routes.router)
+app.include_router(wishlist_routes.admin_router)
 app.include_router(admin_routes.router)
 
 

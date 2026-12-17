@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import secrets
 import smtplib
 import socket
@@ -212,3 +213,135 @@ def send_verification_code_email(
 </body>
 </html>"""
     send_email_raw(cfg, to_email, title, html_body, text_body)
+
+
+def is_smtp_configured(cfg: dict[str, Any] | None) -> bool:
+    if not cfg:
+        return False
+    host = (cfg.get("smtp_host") or "").strip()
+    user = (cfg.get("smtp_user") or "").strip()
+    password = (cfg.get("smtp_password") or "").strip()
+    from_email = (cfg.get("smtp_from_email") or user).strip()
+    return bool(host and user and password and from_email)
+
+
+def send_wish_milestone_email(
+    cfg: dict[str, Any],
+    to_email: str,
+    *,
+    username: str,
+    wish_id: int,
+    wish_title: str,
+    milestone_label: str,
+    version: str = "",
+    official_reply: str = "",
+    reward_summary: str = "",
+    badge_label: str = "",
+    wish_url: str = "",
+    unsub_url: str = "",
+    site_name: str | None = None,
+) -> bool:
+    """发送功能许愿池采纳 / 上线 / 奖励到账暗金风格 HTML 邮件；若 SMTP 未配置则安全静默跳过。"""
+    addr = (to_email or "").strip()
+    if not addr or not is_smtp_configured(cfg):
+        return False
+
+    brand = (site_name or cfg.get("smtp_from_name") or settings.site_name or "流放实验室").strip()
+    ver_tag = f"（{version.strip()}）" if (version or "").strip() else ""
+    subject = f"【{brand}】你的许愿 #{wish_id}「{milestone_label}」{ver_tag}"
+
+    safe_brand = html.escape(brand)
+    safe_user = html.escape((username or "流放者").strip())
+    safe_title = html.escape((wish_title or "").strip())
+    safe_milestone = html.escape((milestone_label or "").strip())
+    safe_version = html.escape((version or "").strip())
+    safe_reply = html.escape((official_reply or "").strip()).replace("\n", "<br/>")
+    safe_reward = html.escape((reward_summary or "").strip())
+    safe_badge = html.escape((badge_label or "").strip())
+    safe_wish_url = html.escape((wish_url or "").strip(), quote=True)
+    safe_unsub_url = html.escape((unsub_url or "").strip(), quote=True)
+
+    text_lines = [
+        f"{brand} · 功能许愿池进展播报",
+        "",
+        f"流放者 {username}，你好！",
+        f"你在许愿池提交的提案 #{wish_id}「{wish_title}」迎来新里程碑：{milestone_label}{ver_tag}",
+    ]
+    if official_reply.strip():
+        text_lines += ["", f"官方回复：{official_reply.strip()}"]
+    if reward_summary.strip() or badge_label.strip():
+        parts = [p for p in (reward_summary.strip(), f"荣誉勋章：{badge_label.strip()}" if badge_label.strip() else "") if p]
+        text_lines += ["", f"已为你发放共创奖励（永不过期）：{' · '.join(parts)}"]
+    if wish_url.strip():
+        text_lines += ["", f"查看详情：{wish_url.strip()}"]
+    if unsub_url.strip():
+        text_lines += ["", f"如不再接收许愿进展邮件，可点击退订：{unsub_url.strip()}"]
+    text_body = "\n".join(text_lines)
+
+    ver_pill = (
+        f'<span style="display:inline-block;margin-left:8px;padding:2px 10px;border-radius:999px;background:rgba(216,168,90,0.18);border:1px solid rgba(216,168,90,0.45);color:#F5D492;font-size:12px;">{safe_version}</span>'
+        if safe_version
+        else ""
+    )
+    reply_block = (
+        f"""<div style="margin:16px 0;padding:14px 16px;background:#0D0B10;border-left:3px solid #D8A85A;border-radius:8px;">
+        <div style="font-size:11px;letter-spacing:0.14em;color:#C89B54;margin-bottom:6px;">官方回复</div>
+        <div style="font-size:13px;line-height:1.7;color:#E4DEC8;">{safe_reply}</div>
+      </div>"""
+        if safe_reply
+        else ""
+    )
+    reward_parts_html = []
+    if safe_reward:
+        reward_parts_html.append(f"<div style='font-size:14px;font-weight:700;color:#F5D492;'>{safe_reward}</div>")
+    if safe_badge:
+        reward_parts_html.append(f"<div style='margin-top:6px;font-size:13px;color:#E8C37D;'>荣誉勋章已解锁：{safe_badge}</div>")
+    reward_block = (
+        f"""<div style="margin:18px 0;padding:16px;background:linear-gradient(135deg,rgba(216,168,90,0.14),rgba(13,11,16,0.9));border:1px solid rgba(216,168,90,0.5);border-radius:10px;text-align:center;">
+        <div style="font-size:11px;letter-spacing:0.18em;color:#C89B54;margin-bottom:8px;">共创致谢奖励 · 永不过期</div>
+        {''.join(reward_parts_html)}
+      </div>"""
+        if reward_parts_html
+        else ""
+    )
+    cta_block = (
+        f"""<div style="margin:22px 0 8px;text-align:center;">
+        <a href="{safe_wish_url}" style="display:inline-block;padding:11px 26px;background:linear-gradient(180deg,#E5BE75 0%,#B8863B 100%);color:#120E14;text-decoration:none;font-weight:700;font-size:14px;border-radius:8px;letter-spacing:0.06em;">前往许愿池查看详情</a>
+      </div>"""
+        if safe_wish_url
+        else ""
+    )
+    unsub_html = (
+        f' · <a href="{safe_unsub_url}" style="color:#A59A88;text-decoration:underline;">退订许愿进展邮件</a>'
+        if safe_unsub_url
+        else ""
+    )
+
+    html_body = f"""<!doctype html>
+<html lang="zh-CN">
+<body style="margin:0;padding:24px;background:#0A080C;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#E8E2D6;">
+  <div style="max-width:560px;margin:0 auto;background:#141118;border:1px solid rgba(216,168,90,0.42);border-radius:12px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,0.55);">
+    <div style="padding:20px 26px;background:linear-gradient(180deg,#1F1925 0%,#141118 100%);border-bottom:1px solid rgba(216,168,90,0.28);text-align:center;">
+      <div style="font-size:11px;letter-spacing:0.24em;color:#C89B54;margin-bottom:6px;">瓦尔克拉斯圣殿 · 功能许愿池</div>
+      <div style="font-size:20px;font-weight:700;letter-spacing:0.08em;color:#F2D296;">{safe_brand}</div>
+    </div>
+    <div style="padding:26px 28px;">
+      <p style="margin:0 0 14px;font-size:14px;line-height:1.7;color:#D8D1C4;">流放者 <strong style="color:#F2D296;">{safe_user}</strong>，感谢你与流放实验室共创！</p>
+      <div style="margin:14px 0 16px;padding:16px 18px;background:#0D0B10;border:1px solid rgba(216,168,90,0.36);border-radius:10px;">
+        <div style="margin-bottom:8px;">
+          <span style="display:inline-block;padding:2px 10px;border-radius:999px;background:rgba(216,168,90,0.25);color:#F5D492;font-size:12px;font-weight:700;">{safe_milestone}</span>{ver_pill}
+        </div>
+        <div style="font-size:16px;font-weight:700;color:#F6EFE0;line-height:1.5;">#{wish_id} {safe_title}</div>
+      </div>
+      {reply_block}
+      {reward_block}
+      {cta_block}
+    </div>
+    <div style="padding:14px 24px;background:#0F0C13;border-top:1px solid rgba(255,255,255,0.06);text-align:center;font-size:11px;color:#746C60;">
+      由 {safe_brand} 功能许愿池系统自动发出 · 请勿直接回复{unsub_html}
+    </div>
+  </div>
+</body>
+</html>"""
+    send_email_raw(cfg, addr, subject, html_body, text_body)
+    return True

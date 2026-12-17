@@ -11,6 +11,9 @@ async function init() {
   restoreSavedPob2Profile();
   if (authData.site) SITE_INFO = { ...SITE_INFO, ...authData.site };
   renderAuthUI();
+  if (window.PoE2Wishlist && typeof window.PoE2Wishlist.initFromBoot === "function") {
+    window.PoE2Wishlist.initFromBoot(authData);
+  }
 
   HOVER_KEYWORDS = hoverData.keywords || {};
 
@@ -73,6 +76,14 @@ async function init() {
   const remixId = qs.get("remix");
   const plazaGuideId = qs.get("plaza");
   const filterShareId = qs.get("filter_share");
+  const wishIdParam = qs.get("wish");
+  const hashWishMatch = /^#wishlist[/:](\d+)$/i.exec(location.hash || "");
+  const deepWishId = Number(wishIdParam || (hashWishMatch ? hashWishMatch[1] : 0)) || 0;
+  const wantWishes = qs.get("ws") === "wishes"
+    || qs.get("tab") === "wishlist"
+    || qs.get("tab") === "wishes"
+    || location.hash === "#wishlist"
+    || deepWishId > 0;
   const wantDesktop = qs.get("desktop") === "1" || qs.get("tab") === "desktop" || location.hash === "#desktop";
   const wantRegister = qs.get("register") === "1";
   if (remixId) remixSharedBuild(remixId);
@@ -84,6 +95,13 @@ async function init() {
   } else if (plazaGuideId) {
     switchWorkspace("plaza", null, { instant: true });
     setTimeout(() => openPlazaGuide(plazaGuideId), 120);
+  } else if (wantWishes) {
+    switchWorkspace("wishes", null, { instant: true });
+    if (deepWishId > 0) {
+      setTimeout(() => {
+        if (window.PoE2Wishlist?.openWishDetail) window.PoE2Wishlist.openWishDetail(deepWishId);
+      }, 120);
+    }
   } else if (wantDesktop) {
     openDesktopHelper({ instant: true });
   }

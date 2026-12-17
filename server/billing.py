@@ -6,10 +6,10 @@ import secrets
 import string
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING
 
-from sqlalchemy import select, text, update
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.orm import Session
 
 from server.config import settings
@@ -19,6 +19,37 @@ from server.models import BudgetHold, LLMModel, RedeemClaim, RedeemCode, SiteSet
 _QUOTA_KEY_FREE_BETA = "free_beta_mode"
 _QUOTA_KEY_USER_DAILY = "daily_free_ai_calls"
 _QUOTA_KEY_GUEST_DAILY = "guest_daily_free_ai_calls"
+
+CST = timezone(timedelta(hours=8))
+GUEST_DAILY_VISION_LIMIT = 5
+MEMBER_DAILY_VISION_LIMIT = 30
+
+
+def day_start(now: datetime) -> datetime:
+    return now.astimezone(CST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+
+def mode_call_weight(mode: str) -> int:
+    """不同 AI 功能的每日计次权重：装备截图 OCR 免费（0 次），多专家深度联审计 2 次，其余统一计 1 次。"""
+    m = (mode or "single").strip().lower()
+    if m == "craft_ocr":
+        return 0
+    if m in ("auto", "multi"):
+        return 2
+    return 1
+
+
+def weighted_calls_expr(mode_col):
+    return func.coalesce(
+        func.sum(
+            case(
+                (mode_col == "craft_ocr", 0),
+                (mode_col.in_(("auto", "multi")), 2),
+                else_=1,
+            )
+        ),
+        0,
+    )
 
 
 def get_quota_policy(db: Session | None) -> dict:
@@ -237,11 +268,13 @@ def _lock_wallet(db: Session, user_id: int) -> User:
 
 
 def precheck_user_balance(db: Session, user_id: int) -> tuple[bool, int]:
-    """检查用户是否满足发起对话资格（公测免费按次模式下不拦截余额，由每日次数门禁把关）。"""
+    """检查用户是否满足发起对话资格（公测免费按次模式或持有永不过期加油包时不拦截余额）。"""
     user = db.get(User, user_id)
     if not user or not user.is_active:
         return False, 0
     if get_quota_policy(db)["free_beta_mode"]:
+        return True, user.balance_micro_cny
+    if int(user.bonus_text_quota or 0) > 0 or int(user.bonus_vision_quota or 0) > 0:
         return True, user.balance_micro_cny
     min_micro = cny_to_micro(settings.min_balance_to_chat_cny)
     return user.balance_micro_cny >= min_micro, user.balance_micro_cny
@@ -315,14 +348,58 @@ def settle_chat_usage(
     cost = usage_cost(usage_summary, model_cfg.model_name, price)
 
     user = _lock_wallet(db, user_id)
-    free_beta = get_quota_policy(db)["free_beta_mode"]
-    charge = 0 if free_beta else min(cost, user.balance_micro_cny)
+    policy = get_quota_policy(db)
+    free_beta = bool(policy["free_beta_mode"])
+    daily_limit = int(policy["daily_free_ai_calls"])
+    m_low = (mode or "single").strip().lower()
+    w = mode_call_weight(m_low)
+    used_bonus_quota = False
+
+    # 仅在本次调用成功（status == "ok"）且今日免费配额已耗尽时，无缝溢出扣减永不过期加油包（须在插入本次 UsageLog 前统计今日已用）
+    if status == "ok":
+        start = day_start(datetime.now(timezone.utc))
+        if m_low == "craft_ocr":
+            v_used = int(
+                db.scalar(
+                    select(func.count(UsageLog.id)).where(
+                        UsageLog.user_id == user_id,
+                        UsageLog.mode == "craft_ocr",
+                        UsageLog.status == "ok",
+                        UsageLog.created_at >= start,
+                    )
+                )
+                or 0
+            )
+            if v_used >= MEMBER_DAILY_VISION_LIMIT and int(user.bonus_vision_quota or 0) > 0:
+                user.bonus_vision_quota = max(0, int(user.bonus_vision_quota or 0) - 1)
+                used_bonus_quota = True
+        elif free_beta and w > 0:
+            t_used = int(
+                db.scalar(
+                    select(weighted_calls_expr(UsageLog.mode)).where(
+                        UsageLog.user_id == user_id,
+                        UsageLog.status == "ok",
+                        UsageLog.created_at >= start,
+                    )
+                )
+                or 0
+            )
+            daily_left = max(0, daily_limit - t_used)
+            overflow = max(0, w - daily_left)
+            if overflow > 0 and int(user.bonus_text_quota or 0) > 0:
+                user.bonus_text_quota = max(0, int(user.bonus_text_quota or 0) - overflow)
+                used_bonus_quota = True
+        elif (not free_beta) and w > 0 and int(user.bonus_text_quota or 0) >= w:
+            user.bonus_text_quota = max(0, int(user.bonus_text_quota or 0) - w)
+            used_bonus_quota = True
+
+    charge = 0 if (free_beta or used_bonus_quota) else min(cost, user.balance_micro_cny)
     if budget is not None:
         hold = db.get(BudgetHold, budget.hold_id, with_for_update=True)
         if not hold or hold.user_id != user_id:
             raise RuntimeError("请求预算已失效，请重试")
-        # 公测免费模式或失败请求均不从玩家钱包扣款，仅记录上游成本用于站长风控统计。
-        charge = 0 if (free_beta or status == "error") else min(cost, hold.amount, user.balance_micro_cny)
+        # 公测免费模式、加油包抵扣或失败请求均不从玩家钱包扣款，仅记录上游成本用于站长风控统计。
+        charge = 0 if (free_beta or used_bonus_quota or status == "error") else min(cost, hold.amount, user.balance_micro_cny)
         db.delete(hold)
 
     # 记录完整用量日志

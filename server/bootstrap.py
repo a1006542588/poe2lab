@@ -15,13 +15,27 @@ def _migrate_schema(eng) -> None:
     """幂等增量列迁移，确保老 SQLite/PostgreSQL 库平滑升级零丢数据。"""
     with eng.begin() as conn:
         schema = inspect(conn)
-        sb_cols = {col["name"] for col in schema.get_columns("shared_builds")}
-        if "guide_json" not in sb_cols:
-            conn.execute(text("ALTER TABLE shared_builds ADD COLUMN guide_json TEXT NOT NULL DEFAULT ''"))
-        if "likes" not in sb_cols:
-            conn.execute(text("ALTER TABLE shared_builds ADD COLUMN likes INTEGER NOT NULL DEFAULT 0"))
-        if "auth_version" not in {col["name"] for col in schema.get_columns("users")}:
-            conn.execute(text("ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0"))
+        if schema.has_table("shared_builds"):
+            sb_cols = {col["name"] for col in schema.get_columns("shared_builds")}
+            if "guide_json" not in sb_cols:
+                conn.execute(text("ALTER TABLE shared_builds ADD COLUMN guide_json TEXT NOT NULL DEFAULT ''"))
+            if "likes" not in sb_cols:
+                conn.execute(text("ALTER TABLE shared_builds ADD COLUMN likes INTEGER NOT NULL DEFAULT 0"))
+        if schema.has_table("users"):
+            user_cols = {col["name"] for col in schema.get_columns("users")}
+            if "auth_version" not in user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0"))
+            if "bonus_text_quota" not in user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN bonus_text_quota INTEGER NOT NULL DEFAULT 0"))
+            if "bonus_vision_quota" not in user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN bonus_vision_quota INTEGER NOT NULL DEFAULT 0"))
+            if "badges_json" not in user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN badges_json TEXT NOT NULL DEFAULT '[]'"))
+            if "equipped_badge" not in user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN equipped_badge VARCHAR(32) NOT NULL DEFAULT ''"))
+            if "email_notify_wish" not in user_cols:
+                bool_default = "1" if eng.dialect.name == "sqlite" else "TRUE"
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN email_notify_wish BOOLEAN NOT NULL DEFAULT {bool_default}"))
         if schema.has_table("guest_usage_logs"):
             gu_cols = {col["name"] for col in schema.get_columns("guest_usage_logs")}
             if "error_msg" not in gu_cols:

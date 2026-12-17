@@ -14,28 +14,26 @@ from sqlalchemy import case, delete, func, select
 from server import database
 from server.billing import (
     ASTRA_MODEL,
+    CST,
     SOL_MODEL,
     astra_micro,
     calculate_cost_micro_cny,
     cny_to_micro,
+    day_start,
     default_status_note,
     get_quota_policy,
     lock_budget,
     micro_to_cny,
+    mode_call_weight,
     sanitize_error_msg,
     settle_chat_usage,
     sol_micro,
     usage_cost,
+    weighted_calls_expr as _weighted_calls_expr,
 )
 from server.config import settings
 from server.models import BudgetHold, GuestUsageLog, UsageLog, User, utcnow
 from server.request_context import UsageCollector
-
-CST = timezone(timedelta(hours=8))
-
-
-def day_start(now: datetime) -> datetime:
-    return now.astimezone(CST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
 def next_day_start_cst(now: datetime) -> datetime:
@@ -60,29 +58,6 @@ def totals(db, now, uid=None):
     return int(db.scalar(spent)) + int(db.scalar(guest_spent)), int(db.scalar(held))
 
 
-def mode_call_weight(mode: str) -> int:
-    """不同 AI 功能的每日计次权重：装备截图 OCR 免费（0 次），多专家深度联审计 2 次，其余统一计 1 次。"""
-    m = (mode or "single").strip().lower()
-    if m == "craft_ocr":
-        return 0
-    if m in ("auto", "multi"):
-        return 2
-    return 1
-
-
-def _weighted_calls_expr(mode_col):
-    return func.coalesce(
-        func.sum(
-            case(
-                (mode_col == "craft_ocr", 0),
-                (mode_col.in_(("auto", "multi")), 2),
-                else_=1,
-            )
-        ),
-        0,
-    )
-
-
 def _request_cap_cny(model_name: str, mode: str, *, is_guest: bool = False) -> float:
     """按模型与模式设定单次请求后台安全成本熔断线，防止极长上下文/多轮循环打穿单次成本。"""
     base_cap = float(settings.ai_request_cny)
@@ -103,7 +78,7 @@ def _request_cap_cny(model_name: str, mode: str, *, is_guest: bool = False) -> f
 
 
 def get_user_daily_quota(db, user_id: int) -> dict:
-    """查询登录用户今日 AI 使用次数与剩余免费次数（仅 status='ok' 按权重计次：OCR=0，常规=1，多专家=2；失败不扣次）。"""
+    """查询登录用户今日 AI 使用次数、剩余免费次数与永不过期加油包余额（失败不扣次）。"""
     now = utcnow()
     policy = get_quota_policy(db)
     start = day_start(now)
@@ -117,14 +92,21 @@ def get_user_daily_quota(db, user_id: int) -> dict:
         )
         or 0
     )
+    bonus_remaining = max(
+        0,
+        int(db.scalar(select(User.bonus_text_quota).where(User.id == user_id)) or 0),
+    )
     limit = int(policy["daily_free_ai_calls"])
+    remaining_today = max(0, limit - used_today)
     return {
         "mode": "free_beta" if policy["free_beta_mode"] else "balance",
         "free_beta_mode": bool(policy["free_beta_mode"]),
         "is_guest": False,
         "daily_limit": limit,
         "used_today": used_today,
-        "remaining_today": max(0, limit - used_today),
+        "remaining_today": remaining_today,
+        "bonus_remaining": bonus_remaining,
+        "total_available": remaining_today + bonus_remaining,
         "resets_at": next_day_start_cst(now).isoformat(),
     }
 
@@ -146,13 +128,16 @@ def get_guest_daily_quota(db, guest_ip: str) -> dict:
         or 0
     )
     limit = int(policy["guest_daily_free_ai_calls"]) if policy["free_beta_mode"] else 0
+    remaining_today = max(0, limit - used_today)
     return {
         "mode": "free_beta" if policy["free_beta_mode"] else "balance",
         "free_beta_mode": bool(policy["free_beta_mode"]),
         "is_guest": True,
         "daily_limit": limit,
         "used_today": used_today,
-        "remaining_today": max(0, limit - used_today),
+        "remaining_today": remaining_today,
+        "bonus_remaining": 0,
+        "total_available": remaining_today,
         "member_daily_limit": int(policy["daily_free_ai_calls"]),
         "resets_at": next_day_start_cst(now).isoformat(),
     }
@@ -227,17 +212,21 @@ def reserve(db, user_id, model, mode: str = "single"):
             or 0
         )
         limit = int(policy["daily_free_ai_calls"])
-        remaining = max(0, limit - used_today - active_holds)
-        if needed_calls > 0 and remaining < needed_calls:
+        bonus_text = max(
+            0,
+            int(db.scalar(select(User.bonus_text_quota).where(User.id == user_id)) or 0),
+        )
+        total_avail = max(0, limit - used_today) + bonus_text - active_holds
+        if needed_calls > 0 and needed_calls > total_avail:
             db.rollback()
-            if needed_calls > 1 and remaining >= 1:
+            if needed_calls > 1 and total_avail >= 1:
                 raise HTTPException(
                     429,
-                    f"多专家深度模式需消耗 {needed_calls} 次额度，您今日仅剩 {remaining} 次（北京时间明日 00:00 自动刷新）— 可切换「经典单智能体（计1次）」继续提问！",
+                    f"多专家深度模式需消耗 {needed_calls} 次额度，您当前仅剩 {total_avail} 次（北京时间明日 00:00 自动刷新）— 可切换「经典单智能体（计1次）」继续提问，或在「功能许愿池」提交建议被采纳赢取永不过期 AI 加油包！",
                 )
             raise HTTPException(
                 429,
-                f"今日 {limit} 次免费 AI 额度已用完（北京时间明日 00:00 自动刷新）— 装备截图 OCR、过滤/汉化/正则、PoB2 算分与报错本地秒诊仍可无限次免费使用！",
+                f"今日 {limit} 次免费 AI 额度及加油包已用完（北京时间明日 00:00 自动刷新）— 欢迎前往「功能许愿池」提建议，采纳上线可赢永不过期 AI 加油包！本地过滤/汉化/正则/PoB2 算分仍可无限次免费使用！",
             )
         amount = min(
             cny_to_micro(req_cap_cny),
@@ -248,13 +237,20 @@ def reserve(db, user_id, model, mode: str = "single"):
             db.rollback()
             raise HTTPException(429, "站点今日公测 AI 安全总配额已达上限，将于北京时间明日 00:00 自动恢复，本地工具仍可正常免费使用")
     else:
-        balance = db.scalar(select(User.balance_micro_cny).where(User.id == user_id, User.is_active.is_(True))) or 0
-        amount = min(
+        user_row = db.execute(
+            select(User.balance_micro_cny, User.bonus_text_quota).where(User.id == user_id, User.is_active.is_(True))
+        ).first()
+        balance = int(user_row[0] or 0) if user_row else 0
+        bonus_text = max(0, int(user_row[1] or 0)) if user_row else 0
+        has_bonus_cover = needed_calls > 0 and bonus_text >= needed_calls
+        caps = [
             cny_to_micro(req_cap_cny),
             cny_to_micro(settings.ai_site_daily_cny) - spent - held,
             cny_to_micro(settings.ai_user_daily_cny) - own - pending,
-            balance - pending,
-        )
+        ]
+        if not has_bonus_cover:
+            caps.append(balance - pending)
+        amount = min(caps)
         if amount < max(1, cny_to_micro(settings.min_balance_to_chat_cny)):
             db.rollback()
             raise HTTPException(429, "当前可用 AI 预算不足，请等待进行中的任务结束或北京时间零点重置")

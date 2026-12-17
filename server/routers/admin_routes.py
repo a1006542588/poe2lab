@@ -24,7 +24,7 @@ from server.atlas import reload_atlas_db
 from server.auth import require_admin
 from server.database import get_db
 from server.mailer import get_email_config, save_email_config, send_verification_code_email
-from server.models import AiFeedback, EmailVerificationCode, GuestUsageLog, LLMModel, RedeemCode, UsageLog, User
+from server.models import AiFeedback, EmailVerificationCode, GuestUsageLog, LLMModel, RedeemCode, UsageLog, User, Wish
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -58,10 +58,17 @@ def admin_overview(_admin: User = Depends(require_admin), db: Session = Depends(
         ).scalar_one()
         or 0
     )
+    pending_wishes_count = int(
+        db.execute(
+            select(func.count(Wish.id)).where(Wish.status == "pending", Wish.is_hidden.is_(False))
+        ).scalar_one()
+        or 0
+    )
     return {
         "ai_budget": overview(db),
         "quota_policy": get_quota_policy(db),
         "open_feedback_count": open_feedback_count,
+        "pending_wishes_count": pending_wishes_count,
         "total_users": total_users,
         "active_users": active_users,
         "total_balance_cny": micro_to_cny(int(total_balance_micro)),

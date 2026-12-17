@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -43,6 +44,13 @@ class User(Base):
     balance_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     total_spent_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     total_requests: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # 许愿池采纳奖励：永不过期 AI 文本/视觉加油包、荣誉勋章与进展邮件偏好
+    bonus_text_quota: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    bonus_vision_quota: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    badges_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    equipped_badge: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    email_notify_wish: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     register_ip: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -318,4 +326,121 @@ class FarmingStrategyReport(Base):
     cost_per_map_ex: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     div_per_hour: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     net_divine: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+
+
+class Wish(Base):
+    """功能许愿池主表：玩家提需求/Bug、社区助力投票、路线图排期、重复合并与上线答谢闭环。"""
+    __tablename__ = "wishes"
+    __table_args__ = (
+        Index("ix_wishes_public_hot", "is_hidden", "status", "is_pinned", "vote_count"),
+        Index("ix_wishes_public_new", "is_hidden", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    author_name: Mapped[str] = mapped_column(String(48), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    category: Mapped[str] = mapped_column(String(24), index=True, default="desktop_overlay", nullable=False)
+    realm_scope: Mapped[str] = mapped_column(String(16), index=True, default="both", nullable=False)
+    source_client: Mapped[str] = mapped_column(String(16), default="web", nullable=False)
+    client_version: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    client_meta_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    attachments_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+
+    status: Mapped[str] = mapped_column(String(20), index=True, default="pending", nullable=False)
+    target_version: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    shipped_version: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    add_to_credits: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    official_reply: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    # 站长内部排期字段（严禁泄漏给公开接口）
+    internal_priority: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    internal_effort: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    priority_note: Mapped[str] = mapped_column(String(600), default="", nullable=False)
+
+    merged_into_id: Mapped[int | None] = mapped_column(ForeignKey("wishes.id", ondelete="SET NULL"), index=True, nullable=True)
+    merged_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    comments_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_official_post: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    vote_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    comment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    reward_text_bonus: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    reward_vision_bonus: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    reward_badge: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    reward_granted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    client_ip: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, onupdate=utcnow, nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WishVote(Base):
+    """许愿助力投票记录（支持重复帖无损迁移与精准回退）。"""
+    __tablename__ = "wish_votes"
+    __table_args__ = (UniqueConstraint("wish_id", "user_id", name="uq_wish_vote_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wish_id: Mapped[int] = mapped_column(ForeignKey("wishes.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    migrated_from_wish_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class WishComment(Base):
+    """许愿讨论评论、官方回复与状态流转系统动态。"""
+    __tablename__ = "wish_comments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wish_id: Mapped[int] = mapped_column(ForeignKey("wishes.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    author_name: Mapped[str] = mapped_column(String(48), nullable=False)
+    is_official: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_system_event: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    intent_tag: Mapped[str] = mapped_column(String(20), default="scenario", nullable=False)
+    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+
+
+class WishRewardLog(Base):
+    """许愿采纳与上线激励审计流水（支持 Target-Delta 幂等发放与 30 天内频控观察）。"""
+    __tablename__ = "wish_reward_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    wish_id: Mapped[int] = mapped_column(ForeignKey("wishes.id", ondelete="CASCADE"), index=True, nullable=False)
+    recipient_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    delta_text_quota: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    delta_vision_quota: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    badge_code: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    reason: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    operator_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+
+
+class UserNotification(Base):
+    """站内通知中心与上线/采纳高光弹窗队列。"""
+    __tablename__ = "user_notifications"
+    __table_args__ = (Index("ix_notif_user_unread", "user_id", "is_read", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    body: Mapped[str] = mapped_column(String(800), default="", nullable=False)
+    link: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    wish_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    ref_id: Mapped[str] = mapped_column(String(96), index=True, default="", nullable=False)
+    meta_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    popup_shown: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)

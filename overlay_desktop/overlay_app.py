@@ -439,6 +439,70 @@ class OverlayBridgeAPI:
         webbrowser.open(f"{base}/?register=1")
         return {"ok": True}
 
+    # ---------- v2.7.x 许愿池快捷反馈、相似检索、截图上传与上线庆贺通知 ----------
+    def get_wish_env_context(self, active_tab: str = "") -> dict[str, Any]:
+        """返回脱敏的运行环境摘要（仅含版本号、区服与客户端封装类型，绝不暴露本机路径或 POESESSID）。"""
+        realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        client_kind = "unknown"
+        gdir = str(self._app.cfg.get("poe2_game_dir") or "").strip()
+        if gdir:
+            try:
+                gp = Path(gdir)
+                if (gp / "Bundles2" / "_.index.bin").is_file() or (gp / "Bundles2").is_dir():
+                    client_kind = "bundles2"
+                elif (gp / "Content.ggpk").is_file():
+                    client_kind = "ggpk"
+            except Exception:
+                client_kind = "unknown"
+
+        tab = str(active_tab or "").strip().lower()
+        if tab == "patches":
+            default_category = "client_patch"
+        elif tab == "manual":
+            default_category = "bug_compat"
+        else:
+            default_category = "desktop_overlay"
+
+        return {
+            "app_version": str(APP_VERSION),
+            "hotfix_version": str(HOTFIX_INFO.get("hotfix_version") or HOTFIX_VERSION),
+            "realm": realm,
+            "client_kind": client_kind,
+            "default_category": default_category,
+        }
+
+    def find_similar_wishes(self, q: str, category: str = "") -> dict[str, Any]:
+        return self._app.cloud.find_similar_wishes(q, category=category)
+
+    def upload_wish_image(self, data_url: str, filename: str = "clip.png") -> dict[str, Any]:
+        return self._app.cloud.upload_wish_image_base64(data_url, filename=filename)
+
+    def submit_wish(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._app.cloud.submit_wish(payload)
+
+    def vote_wish(self, wish_id: int) -> dict[str, Any]:
+        return self._app.cloud.vote_wish(wish_id)
+
+    def get_notifications(self, only_unread: bool = False, limit: int = 15) -> dict[str, Any]:
+        res = self._app.cloud.get_notifications(only_unread=bool(only_unread), limit=int(limit or 15))
+        if res.get("ok"):
+            self._app.auth.update_cached_notifications(unread_count=res.get("unread_count"))
+        return res
+
+    def mark_notifications_read(self, ids: list[int] | None = None, mark_all: bool = False) -> dict[str, Any]:
+        res = self._app.cloud.mark_notifications_read(ids=ids, mark_all=bool(mark_all))
+        if res.get("ok"):
+            acc = self._app.auth.update_cached_notifications(unread_count=res.get("unread_count", 0))
+            self._app._push_js("onAccountUpdated", acc)
+        return res
+
+    def ack_notification_popup(self, notif_id: int) -> dict[str, Any]:
+        res = self._app.cloud.ack_notification_popup(notif_id)
+        if res.get("ok"):
+            acc = self._app.auth.update_cached_notifications(clear_celebration_id=int(notif_id))
+            self._app._push_js("onAccountUpdated", acc)
+        return res
+
     def check_update(self, force: bool = True) -> dict[str, Any]:
         res = self._app.updater.check_update(force=bool(force))
         self._app._push_js("onUpdateStatus", res)
@@ -1422,6 +1486,7 @@ class PoE2LabOverlayApp:
         self._bag_seen_poe2_fg = False
         self.auth = AuthClient(self.cfg)
         self.cloud = CloudSyncClient(self.cfg, self.auth, self.stash, self.farming)
+        self.cloud.active_hotfix_version = str(HOTFIX_INFO.get("hotfix_version") or HOTFIX_VERSION)
         self.updater = DesktopUpdater(
             self.cfg,
             active_hotfix_version=str(HOTFIX_INFO.get("hotfix_version") or HOTFIX_VERSION),
@@ -2566,7 +2631,7 @@ class PoE2LabOverlayApp:
         if str(self.cfg.get("auth_token") or "").strip():
             acc = self.auth.refresh_me()
             self._push_js("onAccountUpdated", acc)
-            if acc.get("logged_in"):
+            if acc.get("authenticated") or acc.get("logged_in"):
                 try:
                     pulled = self.cloud.pull_vault(force_patch_override=False)
                     if pulled.get("ok"):

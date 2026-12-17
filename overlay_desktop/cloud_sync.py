@@ -6,16 +6,30 @@
 """
 from __future__ import annotations
 
+import base64
 import json
+import re
 import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
 
-from config_store import APP_VERSION, DEFAULT_CONFIG, ConfigStore
+from config_store import APP_VERSION, DEFAULT_CONFIG, HOTFIX_VERSION, ConfigStore
 from patch_custom_catalog import sanitize_custom_rules
+
+_MAX_WISH_IMAGE_BYTES = 2 * 1024 * 1024
+_SAFE_WISH_META_KEYS = frozenset({
+    "app_version",
+    "hotfix_version",
+    "realm",
+    "client_kind",
+    "active_tab",
+    "os",
+})
+_WISH_DATA_URL_RE = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", re.DOTALL)
 
 
 class CloudSyncClient:
@@ -26,6 +40,7 @@ class CloudSyncClient:
         self.farming = farming
         self._alert_cooldowns: dict[str, float] = {}
         self._vision_quota: dict[str, Any] = {}
+        self.active_hotfix_version: str = str(HOTFIX_VERSION)
 
     def _base_url(self) -> str:
         return (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
@@ -389,3 +404,262 @@ class CloudSyncClient:
                     "message": f"🔔 盯盘触发：「{hit.get('name_cn') or rule.get('query')}」现价 {cur_val:.2f}{unit}，{act} ({target}{unit})！",
                 })
         return triggered
+
+    # ---------- 许愿池快捷反馈、截图上传与站内通知同步 ----------
+    def find_similar_wishes(self, q: str, category: str = "") -> dict[str, Any]:
+        """根据标题关键字检索社区 Top 相似许愿，避免重复提单并支持直接 +1 助力。"""
+        query = (q or "").strip()
+        if len(query) < 2:
+            return {"ok": True, "items": []}
+        params: dict[str, str] = {"q": query[:120]}
+        cat = (category or "").strip()[:32]
+        if cat:
+            params["category"] = cat
+        qs = urllib.parse.urlencode(params)
+        code, data, err = self._request(f"/api/wishes/similar?{qs}", method="GET", timeout=8.0)
+        if code == 200 and isinstance(data, dict):
+            items = data.get("items")
+            return {
+                "ok": bool(data.get("ok", True)),
+                "items": list(items) if isinstance(items, list) else [],
+            }
+        return {"ok": False, "items": [], "error": err or "检索相似许愿失败"}
+
+    def upload_wish_image_base64(self, data_url: str, filename: str = "clip.png") -> dict[str, Any]:
+        """将剪贴板/本地图片的 Base64 Data URL 封装为 multipart/form-data 上传至许愿池图床（≤2MB）。"""
+        tok = str(self.cfg.get("auth_token") or "").strip()
+        if not tok:
+            return {
+                "ok": False,
+                "needs_login": True,
+                "error": "请先登录流放实验室账号后再上传截图附件。",
+            }
+        raw_input = str(data_url or "").strip()
+        if not raw_input:
+            return {"ok": False, "error": "图片数据为空"}
+
+        declared_mime = ""
+        b64_payload = raw_input
+        m = _WISH_DATA_URL_RE.match(raw_input)
+        if m:
+            declared_mime = m.group(1).lower().strip()
+            b64_payload = m.group(2).strip()
+        elif "," in raw_input and raw_input.lower().startswith("data:"):
+            b64_payload = raw_input.split(",", 1)[1].strip()
+
+        try:
+            img_bytes = base64.b64decode(b64_payload, validate=False)
+        except Exception:
+            return {"ok": False, "error": "图片编码解析失败，请重新粘贴或选择图片。"}
+
+        if not img_bytes:
+            return {"ok": False, "error": "图片内容为空"}
+        if len(img_bytes) > _MAX_WISH_IMAGE_BYTES:
+            return {"ok": False, "error": "单张截图不能超过 2 MB，请裁剪或压缩后重试。"}
+
+        # 严格校验魔数，仅允许 PNG / JPEG / WEBP
+        if img_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime, ext = "image/png", ".png"
+        elif img_bytes.startswith(b"\xff\xd8\xff"):
+            mime, ext = "image/jpeg", ".jpg"
+        elif len(img_bytes) >= 12 and img_bytes[:4] == b"RIFF" and img_bytes[8:12] == b"WEBP":
+            mime, ext = "image/webp", ".webp"
+        elif declared_mime in ("image/png", "image/jpeg", "image/webp"):
+            mime = declared_mime
+            ext = ".png" if mime == "image/png" else (".jpg" if mime == "image/jpeg" else ".webp")
+        else:
+            return {"ok": False, "error": "仅支持 PNG、JPEG 或 WEBP 格式截图。"}
+
+        base_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", (filename or "clip").replace("\\", "/").split("/")[-1]).strip("._")
+        if not base_name:
+            base_name = "clip"
+        stem = re.sub(r"\.(png|jpe?g|webp)$", "", base_name, flags=re.IGNORECASE)[:40] or "clip"
+        safe_filename = f"{stem}{ext}"
+
+        boundary = f"----PoE2LabWish{uuid.uuid4().hex}"
+        body = b"".join([
+            f"--{boundary}\r\n".encode("ascii"),
+            f'Content-Disposition: form-data; name="file"; filename="{safe_filename}"\r\n'.encode("utf-8"),
+            f"Content-Type: {mime}\r\n\r\n".encode("ascii"),
+            img_bytes,
+            f"\r\n--{boundary}--\r\n".encode("ascii"),
+        ])
+
+        url = f"{self._base_url()}/api/wishes/upload-image"
+        headers = {
+            "User-Agent": f"PoE2LabOverlay/{APP_VERSION}",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {tok}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(len(body)),
+        }
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        ctx = ssl.create_default_context()
+        try:
+            with urllib.request.urlopen(req, timeout=22.0, context=ctx) as resp:
+                raw_resp = resp.read().decode("utf-8", errors="replace")
+                parsed = json.loads(raw_resp) if raw_resp.strip() else {}
+                if resp.status in (200, 201) and parsed.get("ok") and parsed.get("url"):
+                    return {"ok": True, "url": str(parsed["url"])}
+                return {"ok": False, "error": str(parsed.get("detail") or parsed.get("error") or "上传截图失败")}
+        except urllib.error.HTTPError as he:
+            try:
+                raw_err = he.read().decode("utf-8", errors="replace")
+                parsed = json.loads(raw_err) if raw_err.strip() else {}
+            except Exception:
+                parsed = {}
+            detail = str(parsed.get("detail") or parsed.get("error") or f"HTTP {he.code}")
+            if he.code == 401:
+                return {"ok": False, "needs_login": True, "error": detail or "登录状态已失效，请重新登录后上传。"}
+            if he.code == 413:
+                return {"ok": False, "error": "图片体积超过服务器限制（2 MB），请裁剪后重试。"}
+            return {"ok": False, "error": detail}
+        except Exception as exc:
+            return {"ok": False, "error": f"上传截图连接失败：{str(exc)[:120]}"}
+
+    def submit_wish(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """从桌面端提交许愿或问题反馈（自动附带桌面版本号，严禁泄露本机路径与 POESESSID）。"""
+        if not str(self.cfg.get("auth_token") or "").strip():
+            return {
+                "ok": False,
+                "needs_login": True,
+                "error": "注册/登录 15 秒即可提交并接收上线通知与 AI 加油包！",
+            }
+        p = payload if isinstance(payload, dict) else {}
+        title = str(p.get("title") or "").strip()[:120]
+        if len(title) < 4:
+            return {"ok": False, "error": "标题至少需要 4 个字，请简单概括你的建议或问题。"}
+
+        content = str(p.get("content") or "").strip()[:4000]
+        if len(content) < 8:
+            return {"ok": False, "error": "补充说明至少需要 8 个字，方便开发组快速定位与排期。"}
+        category = str(p.get("category") or "desktop_overlay").strip().lower()[:24] or "desktop_overlay"
+        if category not in ("desktop_overlay", "client_patch", "filter_pro", "ai_craft_build", "web_workshop", "bug_compat"):
+            category = "desktop_overlay"
+        realm_scope = str(p.get("realm_scope") or "both").strip().lower()
+        if realm_scope not in ("both", "global", "cn"):
+            realm_scope = "both"
+
+        hf_ver = str(self.active_hotfix_version or HOTFIX_VERSION)
+        client_version = str(p.get("client_version") or f"{APP_VERSION} (hf {hf_ver})")[:40]
+
+        raw_meta = p.get("client_meta")
+        safe_meta: dict[str, str] = {}
+        if isinstance(raw_meta, dict):
+            for k, v in raw_meta.items():
+                ks = str(k or "").strip()
+                if ks in _SAFE_WISH_META_KEYS and v not in (None, ""):
+                    safe_meta[ks] = str(v).strip()[:64]
+
+        raw_atts = p.get("attachments")
+        clean_atts: list[str] = []
+        if isinstance(raw_atts, list):
+            for u in raw_atts:
+                us = str(u or "").strip()
+                if us.startswith(("/", "http://", "https://")) and len(clean_atts) < 3:
+                    clean_atts.append(us[:500])
+
+        body = {
+            "title": title,
+            "content": content,
+            "category": category,
+            "realm_scope": realm_scope,
+            "source_client": "desktop",
+            "client_version": client_version,
+            "client_meta": safe_meta,
+            "attachments": clean_atts,
+        }
+        code, data, err = self._request("/api/wishes", method="POST", body=body, timeout=18.0)
+        if code in (200, 201) and isinstance(data, dict) and data.get("ok"):
+            return data
+        if code == 401:
+            return {
+                "ok": False,
+                "needs_login": True,
+                "error": err or "登录已过期，请重新登录后再提交。",
+            }
+        return {"ok": False, "error": err or "提交许愿失败，请稍后重试。"}
+
+    def vote_wish(self, wish_id: int) -> dict[str, Any]:
+        """为社区已有相似许愿直接 +1 助力（再次点击取消）。"""
+        if not str(self.cfg.get("auth_token") or "").strip():
+            return {
+                "ok": False,
+                "needs_login": True,
+                "error": "免费登录后即可为心仪提案一键助力！",
+            }
+        try:
+            wid = int(wish_id)
+        except Exception:
+            return {"ok": False, "error": "无效的许愿编号"}
+        if wid <= 0:
+            return {"ok": False, "error": "无效的许愿编号"}
+        code, data, err = self._request(f"/api/wishes/{wid}/vote", method="POST", body={}, timeout=10.0)
+        if code == 200 and isinstance(data, dict) and data.get("ok"):
+            return data
+        if code == 401:
+            return {"ok": False, "needs_login": True, "error": err or "请先登录账号后再助力。"}
+        return {"ok": False, "error": err or "助力操作失败，请稍后重试。"}
+
+    def get_notifications(self, only_unread: bool = False, limit: int = 15) -> dict[str, Any]:
+        """拉取账号站内许愿进度与答谢通知。"""
+        if not str(self.cfg.get("auth_token") or "").strip():
+            return {"ok": True, "unread_count": 0, "items": []}
+        try:
+            lim = max(1, min(50, int(limit or 15)))
+        except Exception:
+            lim = 15
+        qs = urllib.parse.urlencode({
+            "only_unread": "true" if only_unread else "false",
+            "limit": str(lim),
+        })
+        code, data, err = self._request(f"/api/notifications?{qs}", method="GET", timeout=10.0)
+        if code == 200 and isinstance(data, dict):
+            items = data.get("items")
+            return {
+                "ok": bool(data.get("ok", True)),
+                "unread_count": max(0, int(data.get("unread_count") or 0)),
+                "items": list(items) if isinstance(items, list) else [],
+            }
+        return {"ok": False, "unread_count": 0, "items": [], "error": err or "获取站内通知失败"}
+
+    def mark_notifications_read(self, ids: list[int] | None = None, mark_all: bool = False) -> dict[str, Any]:
+        """将指定通知或全部通知标记为已读。"""
+        if not str(self.cfg.get("auth_token") or "").strip():
+            return {"ok": False, "needs_login": True, "error": "请先登录账号"}
+        if mark_all:
+            body: dict[str, Any] = {"all": True}
+        else:
+            clean_ids: list[int] = []
+            for x in (ids or []):
+                try:
+                    n = int(x)
+                    if n > 0:
+                        clean_ids.append(n)
+                except Exception:
+                    continue
+            if not clean_ids:
+                return {"ok": True, "unread_count": 0}
+            body = {"ids": clean_ids}
+        code, data, err = self._request("/api/notifications/read", method="POST", body=body, timeout=10.0)
+        if code == 200 and isinstance(data, dict):
+            return {
+                "ok": bool(data.get("ok", True)),
+                "unread_count": max(0, int(data.get("unread_count") or 0)),
+            }
+        return {"ok": False, "error": err or "标记已读失败"}
+
+    def ack_notification_popup(self, notif_id: int) -> dict[str, Any]:
+        """确认并关闭已读的许愿采纳/上线庆贺横幅，避免重复弹出。"""
+        if not str(self.cfg.get("auth_token") or "").strip():
+            return {"ok": False, "needs_login": True, "error": "请先登录账号"}
+        try:
+            nid = int(notif_id)
+        except Exception:
+            return {"ok": False, "error": "无效的通知编号"}
+        if nid <= 0:
+            return {"ok": False, "error": "无效的通知编号"}
+        code, data, err = self._request(f"/api/notifications/{nid}/ack-popup", method="POST", body={}, timeout=10.0)
+        if code == 200:
+            return data if isinstance(data, dict) and "ok" in data else {"ok": True}
+        return {"ok": False, "error": err or "确认庆贺通知失败"}

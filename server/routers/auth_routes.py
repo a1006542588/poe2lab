@@ -38,6 +38,11 @@ from server.models import (
     WalletLedger,
     utcnow,
 )
+from server.routers.wishlist_routes import (
+    BADGE_CATALOG,
+    get_user_notification_summary,
+    parse_user_badges,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -72,6 +77,7 @@ class ChangePasswordReq(BaseModel):
 
 
 def serialize_user(user: User) -> dict:
+    eq_badge = (getattr(user, "equipped_badge", "") or "").strip()
     return {
         "id": user.id,
         "username": user.username,
@@ -83,6 +89,12 @@ def serialize_user(user: User) -> dict:
         "total_spent_micro_cny": user.total_spent_micro_cny,
         "total_spent_cny": micro_to_cny(user.total_spent_micro_cny),
         "total_requests": user.total_requests,
+        "bonus_text_quota": int(getattr(user, "bonus_text_quota", 0) or 0),
+        "bonus_vision_quota": int(getattr(user, "bonus_vision_quota", 0) or 0),
+        "badges": parse_user_badges(getattr(user, "badges_json", "[]")),
+        "equipped_badge": eq_badge,
+        "equipped_badge_label": BADGE_CATALOG.get(eq_badge, ""),
+        "email_notify_wish": bool(getattr(user, "email_notify_wish", True)),
         "created_at": user.created_at.isoformat() if user.created_at else "",
     }
 
@@ -393,10 +405,16 @@ def me(request: Request, user: User | None = Depends(get_optional_user), db: Ses
     email_cfg = get_email_config(db)
     policy = get_quota_policy(db)
     quota = get_user_daily_quota(db, user.id) if user else get_guest_daily_quota(db, get_client_ip(request))
+    notifications = (
+        get_user_notification_summary(db, user.id)
+        if user
+        else {"unread_count": 0, "celebration": None}
+    )
     return {
         "authenticated": user is not None,
         "user": serialize_user(user) if user else None,
         "quota": quota,
+        "notifications": notifications,
         "site": {
             "name": settings.site_name,
             "free_beta_mode": bool(policy["free_beta_mode"]),

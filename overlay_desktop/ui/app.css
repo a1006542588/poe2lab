@@ -2931,3 +2931,602 @@ table.data-table td.mono { white-space: nowrap; }
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ==========================================================================
+   v2.7.1 Quick-Wish Modal, Footer Micro-Entry & Boot Celebration Banner
+   ========================================================================== */
+
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.footer-wish-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 90, 0.44);
+  background: rgba(216, 168, 90, 0.08);
+  color: var(--gold-bright);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.footer-wish-pill:hover {
+  background: rgba(216, 168, 90, 0.18);
+  border-color: rgba(243, 209, 142, 0.72);
+  color: #FFF4DC;
+}
+
+.footer-wish-pill svg {
+  flex-shrink: 0;
+  color: var(--gold);
+}
+
+.footer-wish-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #FF7885;
+  flex-shrink: 0;
+}
+
+.footer-wish-dot[hidden] {
+  display: none;
+}
+
+/* Boot / Online Celebration Banner (Non-blocking, uniform 1px hairline) */
+.wish-celebration-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px;
+  background: linear-gradient(90deg, rgba(216, 168, 90, 0.14) 0%, rgba(92, 199, 191, 0.08) 100%);
+  border-bottom: 1px solid rgba(216, 168, 90, 0.36);
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.wish-celebration-banner[hidden] {
+  display: none;
+}
+
+.wish-cel-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.wish-cel-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid rgba(216, 168, 90, 0.42);
+  background: rgba(216, 168, 90, 0.14);
+  color: var(--gold-bright);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.wish-cel-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.wish-cel-title {
+  color: #FFF4DC;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.wish-cel-body {
+  color: #DFD2BD;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 380px;
+}
+
+.wish-cel-body[hidden] {
+  display: none;
+}
+
+.wish-cel-rewards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wish-cel-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Manual & Update Modal Subtle Hooks */
+.wish-inline-hook {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--gold);
+}
+
+.wish-modal-foot-hook {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: center;
+}
+
+.wish-text-link {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  color: var(--gold-bright);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: rgba(243, 209, 142, 0.36);
+  text-underline-offset: 3px;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.wish-text-link:hover {
+  color: #FFF4DC;
+  text-decoration-color: var(--gold-bright);
+}
+
+/* Account Modal Bonus Quota & Draft Notice */
+.acc-bonus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(101, 202, 138, 0.34);
+  background: rgba(101, 202, 138, 0.09);
+  margin-bottom: 4px;
+}
+
+.acc-bonus-row[hidden] {
+  display: none;
+}
+
+.wish-login-draft-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(92, 199, 191, 0.40);
+  background: rgba(92, 199, 191, 0.10);
+  color: #D2F8F4;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.wish-login-draft-hint svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--cyan-bright);
+}
+
+.wish-login-draft-hint[hidden] {
+  display: none;
+}
+
+/* Quick-Wish Modal (~528px, reuses .ov-modal) */
+.ov-modal-wish {
+  max-width: 532px;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+}
+
+.ov-modal-title-h {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--gold-bright);
+  line-height: 1.3;
+}
+
+.ov-modal-wish-body {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.wish-form {
+  gap: 12px;
+}
+
+.wish-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.wish-fieldset > legend.field-label {
+  display: block;
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.wish-pill-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wish-pill-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wish-choice-pill {
+  appearance: none;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-well);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.wish-choice-pill:hover {
+  border-color: rgba(216, 168, 90, 0.42);
+  color: var(--text-main);
+}
+
+.wish-choice-pill[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: rgba(216, 168, 90, 0.16);
+  color: var(--gold-bright);
+}
+
+.wish-req {
+  color: var(--crimson-bright);
+  margin-left: 2px;
+}
+
+/* Unread Notification Strip inside Quick-Wish Modal */
+.wish-unread-panel {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(216, 168, 90, 0.36);
+  background: rgba(216, 168, 90, 0.08);
+}
+
+.wish-unread-panel[hidden] {
+  display: none;
+}
+
+.wish-unread-heading {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+
+.wish-unread-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--bg-well);
+  font-size: 12px;
+}
+
+.wish-unread-item-title {
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+/* Real-Time Similar Wishes Box */
+.wish-similar-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(92, 199, 191, 0.34);
+  background: rgba(92, 199, 191, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wish-similar-box[hidden] {
+  display: none;
+}
+
+.wish-similar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cyan-bright);
+}
+
+.wish-similar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wish-similar-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-well);
+}
+
+.wish-similar-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wish-similar-title {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wish-similar-title:hover {
+  color: var(--gold-bright);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.wish-similar-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.wish-vote-btn {
+  flex-shrink: 0;
+  min-width: 96px;
+}
+
+.wish-vote-btn.is-voted {
+  border-color: rgba(101, 202, 138, 0.50);
+  background: rgba(101, 202, 138, 0.14);
+  color: #B4F4CA;
+}
+
+/* Clipboard / Local Screenshot Attachments */
+.wish-attach-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+
+.wish-attach-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.wish-attach-list[hidden] {
+  display: none;
+}
+
+.wish-thumb {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 7px;
+  border: 1px solid var(--border-bronze);
+  background: var(--bg-well);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.wish-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wish-thumb-state {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 2px 4px;
+  background: rgba(11, 9, 15, 0.86);
+  color: var(--gold-bright);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wish-thumb-state.is-err {
+  color: var(--crimson-bright);
+}
+
+.wish-thumb-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(11, 9, 15, 0.88);
+  color: var(--text-main);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.wish-thumb-remove:hover {
+  background: rgba(214, 69, 80, 0.90);
+  border-color: rgba(255, 161, 168, 0.85);
+}
+
+/* Transparent Environment Checkbox */
+.wish-env-box {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-well);
+}
+
+.wish-env-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.wish-env-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #D8A85A;
+  flex-shrink: 0;
+}
+
+.wish-form-actions {
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Success View */
+.wish-success-view {
+  gap: 14px;
+  padding: 4px 0;
+}
+
+.wish-success-view[hidden],
+.wish-quick-form[hidden] {
+  display: none !important;
+}
+
+.wish-success-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.wish-success-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid rgba(101, 202, 138, 0.42);
+  background: rgba(101, 202, 138, 0.12);
+  color: var(--emerald);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.wish-success-title {
+  font-size: 14.5px;
+  color: var(--text-main);
+}
+
+.wish-share-well {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-well);
+}
+
+@media (max-width: 760px) {
+  .wish-celebration-banner {
+    padding: 8px 12px;
+    flex-wrap: wrap;
+  }
+  .wish-cel-body {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .wish-pill-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .footer-right {
+    gap: 6px;
+  }
+}

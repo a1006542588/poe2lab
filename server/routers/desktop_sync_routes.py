@@ -25,6 +25,8 @@ from server.ai_budget import (
 from server.atlas import get_atlas_db
 from server.auth import get_client_ip, get_current_user, get_optional_user
 from server.billing import (
+    GUEST_DAILY_VISION_LIMIT,
+    MEMBER_DAILY_VISION_LIMIT,
     concurrency_guard,
     guest_concurrency_guard,
     micro_to_cny,
@@ -50,9 +52,6 @@ from server.request_context import scoped_request_context
 from server.scope_guard import POE2_SCOPE_SYSTEM_GUARD
 
 router = APIRouter(prefix="/api/desktop", tags=["desktop-sync"])
-
-GUEST_DAILY_VISION_LIMIT = 5
-MEMBER_DAILY_VISION_LIMIT = 30
 
 _SENSITIVE_KEYS = {
     "poesessid",
@@ -97,7 +96,7 @@ def _resolve_model(db: Session, slug: str = "") -> LLMModel | None:
 
 
 def get_vision_quota(db: Session, user: User | None, guest_ip: str) -> dict[str, Any]:
-    """查询今日多模态视觉 AI 识图配额（游客 5 次/天，免费注册登录解锁 30 次/天，不占 20 次构筑对话次数）。"""
+    """查询今日多模态视觉 AI 识图配额（游客 5 次/天，免费注册登录解锁 30 次/天 + 永不过期视觉加油包，不占构筑对话次数）。"""
     now = utcnow()
     start = day_start(now)
     if user is not None:
@@ -113,11 +112,18 @@ def get_vision_quota(db: Session, user: User | None, guest_ip: str) -> dict[str,
             or 0
         )
         limit = MEMBER_DAILY_VISION_LIMIT
+        remaining_today = max(0, limit - used)
+        bonus_remaining = max(
+            0,
+            int(db.scalar(select(User.bonus_vision_quota).where(User.id == user.id)) or 0),
+        )
         return {
             "is_guest": False,
             "used_today": used,
             "daily_limit": limit,
-            "remaining_today": max(0, limit - used),
+            "remaining_today": remaining_today,
+            "bonus_remaining": bonus_remaining,
+            "total_available": remaining_today + bonus_remaining,
             "member_limit": MEMBER_DAILY_VISION_LIMIT,
             "resets_at": next_day_start_cst(now).isoformat(),
         }
@@ -134,11 +140,14 @@ def get_vision_quota(db: Session, user: User | None, guest_ip: str) -> dict[str,
         or 0
     )
     limit = GUEST_DAILY_VISION_LIMIT
+    remaining_today = max(0, limit - used)
     return {
         "is_guest": True,
         "used_today": used,
         "daily_limit": limit,
-        "remaining_today": max(0, limit - used),
+        "remaining_today": remaining_today,
+        "bonus_remaining": 0,
+        "total_available": remaining_today,
         "member_limit": MEMBER_DAILY_VISION_LIMIT,
         "resets_at": next_day_start_cst(now).isoformat(),
     }

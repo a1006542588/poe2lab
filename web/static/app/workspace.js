@@ -74,3 +74,64 @@ function switchLeftTab(tab) {
   if (tab === "anoint") ensureAnointsLoaded();
   if (tab === "logic") loadCustomLogic();
 }
+
+function switchWorkspace(ws, subTab, opts) {
+  const valid = ["chat", "intel", "forge", "market", "atlas", "tree", "plaza", "workshop", "wishes"];
+  const target = valid.includes(ws) ? ws : "chat";
+  const instant = Boolean(opts && opts.instant);
+  const apply = () => {
+    document.body.setAttribute("data-ws", target);
+    if (target !== "chat") document.body.classList.remove("drawer-open");
+    valid.forEach(w => {
+      const btn = document.getElementById("wstab-" + w);
+      if (btn) btn.classList.toggle("active", w === target);
+    });
+    const dBtn = document.getElementById("topbar-desktop-btn");
+    if (dBtn) {
+      const isDesk = target === "workshop" && (subTab === "desktop" || (!subTab && window.PoE2Workshop?.getTab?.() === "desktop"));
+      dBtn.classList.toggle("active", Boolean(isDesk));
+    }
+    if (window.PoE2FX) requestAnimationFrame(() => window.PoE2FX.syncAllNavGlides());
+  };
+  if (!instant && window.PoE2FX) window.PoE2FX.playSound("tab");
+  if (!instant && document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    try {
+      const vt = document.startViewTransition(apply);
+      if (vt && vt.finished) vt.finished.catch(() => {});
+    } catch {
+      apply();
+    }
+  } else {
+    apply();
+  }
+  if (target === "forge" && window.ForgeSim) {
+    ForgeSim.ensureInit();
+  } else if (target === "market") {
+    switchLeftTab("market");
+    ensureMarketLoaded();
+  } else if (target === "intel") {
+    const activeIntel = INTEL_TABS.find(t => document.getElementById("view-" + t)?.classList.contains("active"));
+    switchLeftTab(activeIntel || LAST_INTEL_TAB || "rag");
+  } else if (target === "atlas") {
+    const activeDb = ATLAS_DB_TABS.find(t => document.getElementById("view-" + t)?.classList.contains("active"));
+    switchLeftTab(activeDb || LAST_ATLAS_TAB || "uniques");
+  } else if (target === "tree") {
+    switchLeftTab("tree");
+    if (typeof renderPobWorkbench === "function") renderPobWorkbench();
+    setTimeout(() => {
+      if (typeof TREE !== "undefined" && TREE.loaded && typeof resizeTreeCanvas === "function") {
+        resizeTreeCanvas();
+        renderTree();
+      }
+    }, 60);
+  } else if (target === "plaza") {
+    loadPlaza();
+  } else if (target === "workshop" && window.PoE2Workshop) {
+    PoE2Workshop.ensureInit(subTab || null);
+    if (window.PoE2Wishlist?.ensureWorkshopLinks) {
+      requestAnimationFrame(() => window.PoE2Wishlist.ensureWorkshopLinks());
+    }
+  } else if (target === "wishes" && window.PoE2Wishlist?.onEnterWorkspace) {
+    window.PoE2Wishlist.onEnterWorkspace(subTab || null);
+  }
+}

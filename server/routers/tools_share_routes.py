@@ -15,6 +15,7 @@ from server.atlas import get_atlas_db
 from server.auth import get_current_user
 from server.database import get_db
 from server.models import SharedBuild, User
+from server.routers.wishlist_routes import BADGE_CATALOG
 
 router = APIRouter(tags=["tools-and-shares"])
 
@@ -121,7 +122,7 @@ def _plan_summary(stage: dict) -> dict:
     }
 
 
-def _serialize_share(s: SharedBuild, include_body: bool = False) -> dict:
+def _serialize_share(s: SharedBuild, include_body: bool = False, author_badge: str = "") -> dict:
     try:
         tags = json.loads(s.tags_json or "[]")
         if not isinstance(tags, list):
@@ -137,10 +138,13 @@ def _serialize_share(s: SharedBuild, include_body: bool = False) -> dict:
         except Exception:
             guide_obj = None
 
+    clean_badge = (author_badge or "").strip()
     out = {
         "share_id": s.share_id,
         "url": f"/s/{s.share_id}",
         "author_name": s.author_name,
+        "author_badge": clean_badge,
+        "author_badge_label": BADGE_CATALOG.get(clean_badge, ""),
         "title": s.title,
         "question": s.question[:200] if not include_body else s.question,
         "class_name": s.class_name,
@@ -212,7 +216,7 @@ def create_share(
     db.add(item)
     db.commit()
     db.refresh(item)
-    return {"ok": True, "share": _serialize_share(item, include_body=True)}
+    return {"ok": True, "share": _serialize_share(item, include_body=True, author_badge=user.equipped_badge or "")}
 
 
 @router.get("/api/shares")
@@ -234,7 +238,12 @@ def list_public_shares(q: str = "", sort: str = "latest", db: Session = Depends(
     else:
         stmt = stmt.order_by(desc(SharedBuild.id))
     rows = db.execute(stmt.limit(60)).scalars().all()
-    return {"items": [_serialize_share(s, include_body=False) for s in rows]}
+    author_ids = list({s.user_id for s in rows if s.user_id is not None})
+    badge_map: dict[int, str] = {}
+    if author_ids:
+        for uid, eq_b in db.execute(select(User.id, User.equipped_badge).where(User.id.in_(author_ids))).all():
+            badge_map[int(uid)] = (eq_b or "").strip()
+    return {"items": [_serialize_share(s, include_body=False, author_badge=badge_map.get(s.user_id, "")) for s in rows]}
 
 
 @router.get("/api/shares/{share_id}")
@@ -244,7 +253,12 @@ def get_share_detail(share_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="该构筑分享不存在或已被删除")
     item.views += 1
     db.commit()
-    return {"share": _serialize_share(item, include_body=True)}
+    author_badge = (
+        db.scalar(select(User.equipped_badge).where(User.id == item.user_id)) or ""
+        if item.user_id is not None
+        else ""
+    )
+    return {"share": _serialize_share(item, include_body=True, author_badge=author_badge)}
 
 
 @router.delete("/api/shares/{share_id}")
@@ -393,4 +407,4 @@ def publish_community_build(
     db.add(item)
     db.commit()
     db.refresh(item)
-    return {"ok": True, "share": _serialize_share(item, include_body=True)}
+    return {"ok": True, "share": _serialize_share(item, include_body=True, author_badge=user.equipped_badge or "")}

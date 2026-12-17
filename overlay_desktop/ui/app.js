@@ -104,7 +104,17 @@
       last_auto_sync_at: "",
       last_auto_sync_msg: "",
     },
-    account: { authenticated: false, user: null, quota: null },
+    account: {
+      authenticated: false,
+      user: null,
+      quota: null,
+      notifications: { unread_count: 0, celebration: null },
+      bonus_text_quota: 0,
+      bonus_vision_quota: 0,
+      badges: [],
+      equipped_badge: "",
+      equipped_badge_label: "",
+    },
     update: { status: "unknown", update_available: false, current_core: "1.3.1", current_hotfix: "1.3.1.0", latest_core: "1.3.1", latest_hotfix: "1.3.1.0", changelog: [] },
     hotkeys: null,
     lastPriceRes: null,
@@ -178,7 +188,8 @@
       if (e.key === "Escape") {
         const mAcc = document.getElementById("modal-account");
         const mUpd = document.getElementById("modal-update");
-        if ((mAcc && !mAcc.hidden) || (mUpd && !mUpd.hidden)) {
+        const mWish = document.getElementById("modal-wish-quick");
+        if ((mAcc && !mAcc.hidden) || (mUpd && !mUpd.hidden) || (mWish && !mWish.hidden)) {
           closeModals();
           return;
         }
@@ -3527,23 +3538,183 @@
     }
   }
 
-  /* ==================== Account Login & Quota Sync (v1.3.0) ==================== */
+  /* ==================== Account Login, Bonus Quota & Wish Notifications (v1.3.0 / v2.7.1) ==================== */
+  const WISH_STATUS_META = {
+    pending: { label: "待评估", cls: "pill" },
+    planned: { label: "已采纳", cls: "pill pill-gold" },
+    in_progress: { label: "开发中", cls: "pill pill-cyan" },
+    shipped: { label: "已上线", cls: "pill pill-emerald" },
+    declined: { label: "暂不采纳", cls: "pill" },
+    merged: { label: "已合并", cls: "pill" },
+  };
+
+  const WISH_STATE = {
+    category: "desktop_overlay",
+    realm: "both",
+    envCtx: null,
+    attachments: [],
+    similarTimer: null,
+    similarSeq: 0,
+    similarItems: [],
+    pendingDraft: null,
+    reopenAfterLogin: false,
+    lastSubmittedWish: null,
+    activeCelebration: null,
+    dismissedCelebrationIds: new Set(),
+    unreadCount: 0,
+    unreadItems: [],
+    submitting: false,
+    lastTriggerEl: null,
+  };
+
+  function _getServerBaseUrl() {
+    return String(STATE.config.server_url || "https://poe2lab.cc").replace(/\/+$/, "");
+  }
+
+  function _setBackgroundInert(isInert) {
+    const shell = document.querySelector(".app-shell");
+    if (shell) shell.inert = Boolean(isInert);
+  }
+
+  function _formatBonusQuotaText(bonusText, bonusVision) {
+    const parts = [];
+    if (bonusText > 0) parts.push(`+${bonusText} 对话`);
+    if (bonusVision > 0) parts.push(`+${bonusVision} 识图`);
+    return parts.join(" · ");
+  }
+
+  function _extractCelebrationRewardText(cel) {
+    if (!cel || typeof cel !== "object") return "";
+    if (typeof cel.reward_text === "string" && cel.reward_text.trim()) {
+      return cel.reward_text.trim();
+    }
+    const meta = cel.meta && typeof cel.meta === "object" ? cel.meta : {};
+    const rt = Number(meta.reward_text ?? (typeof cel.reward_text === "number" ? cel.reward_text : 0) ?? 0);
+    const rv = Number(meta.reward_vision ?? cel.reward_vision ?? 0);
+    const parts = [];
+    if (rt > 0) parts.push(`+${rt} AI对话`);
+    if (rv > 0) parts.push(`+${rv} AI识图`);
+    return parts.join(" · ");
+  }
+
+  function renderWishlistNotifications(notif) {
+    const unread = Math.max(0, Number(notif?.unread_count || 0));
+    WISH_STATE.unreadCount = unread;
+
+    const dot = document.getElementById("footer-wish-dot");
+    const btn = document.getElementById("btn-footer-wish");
+    if (dot) dot.hidden = !(unread > 0);
+    if (btn) {
+      btn.title = unread > 0
+        ? `许愿 / 反馈（有 ${unread} 条未读进度通知）`
+        : "提交功能许愿、问题反馈或查看处理进展";
+    }
+
+    const banner = document.getElementById("wish-celebration-banner");
+    if (!banner) return;
+    const cel = notif && notif.celebration && typeof notif.celebration === "object" ? notif.celebration : null;
+    const celId = Number(cel?.id || 0);
+    if (!cel || !celId || WISH_STATE.dismissedCelebrationIds.has(celId)) {
+      WISH_STATE.activeCelebration = null;
+      banner.hidden = true;
+      return;
+    }
+
+    WISH_STATE.activeCelebration = cel;
+    const titleEl = document.getElementById("wish-cel-title");
+    const bodyEl = document.getElementById("wish-cel-body");
+    const rewardsEl = document.getElementById("wish-cel-rewards");
+
+    const title = String(cel.title || "你的许愿已上线").trim();
+    const body = String(cel.body || "").trim();
+    const version = String(cel.version || cel.meta?.version || "").trim();
+    const rewardText = _extractCelebrationRewardText(cel);
+    const badgeLabel = String(cel.badge_label || cel.meta?.badge_label || "").trim();
+
+    if (titleEl) titleEl.textContent = title;
+    if (bodyEl) {
+      if (body && body !== title) {
+        bodyEl.textContent = body;
+        bodyEl.hidden = false;
+      } else {
+        bodyEl.textContent = "";
+        bodyEl.hidden = true;
+      }
+    }
+    if (rewardsEl) {
+      const chips = [];
+      if (version) chips.push(`<span class="pill pill-cyan mono">${esc(version)}</span>`);
+      if (rewardText) chips.push(`<span class="pill pill-emerald">${esc(rewardText)}</span>`);
+      if (badgeLabel) chips.push(`<span class="pill pill-gold">${esc(badgeLabel)}</span>`);
+      rewardsEl.innerHTML = chips.join("");
+    }
+    banner.hidden = false;
+  }
+
+  function openCelebrationDetail() {
+    const cel = WISH_STATE.activeCelebration;
+    const base = _getServerBaseUrl();
+    let url = `${base}/?ws=wishes`;
+    if (cel?.wish_id) {
+      url = `${base}/?ws=wishes&wish=${encodeURIComponent(String(cel.wish_id))}`;
+    } else if (cel?.link) {
+      const lnk = String(cel.link).trim();
+      url = /^https?:\/\//i.test(lnk) ? lnk : `${base}${lnk.startsWith("/") ? "" : "/"}${lnk}`;
+    }
+    openUrl(url);
+    ackCelebrationBanner(true);
+  }
+
+  async function ackCelebrationBanner(silent = false) {
+    const cel = WISH_STATE.activeCelebration;
+    const banner = document.getElementById("wish-celebration-banner");
+    if (banner) banner.hidden = true;
+    WISH_STATE.activeCelebration = null;
+    if (cel && cel.id) {
+      const nid = Number(cel.id);
+      WISH_STATE.dismissedCelebrationIds.add(nid);
+      if (STATE.account?.notifications?.celebration && Number(STATE.account.notifications.celebration.id) === nid) {
+        STATE.account.notifications.celebration = null;
+      }
+      await apiCall("ack_notification_popup", nid);
+    }
+    if (!silent) {
+      toast("已确认许愿进度通知");
+    }
+  }
+
   function renderAccountUI() {
     const acc = STATE.account || {};
     const authed = Boolean(acc.authenticated && acc.user);
     const pill = document.getElementById("btn-account-pill");
     const txt = document.getElementById("acc-pill-text");
     const quota = acc.quota || {};
+    const u = authed ? acc.user : {};
     const rem = typeof quota.remaining_today === "number"
       ? quota.remaining_today
       : (typeof quota.remaining === "number" ? quota.remaining : null);
     const lim = typeof quota.daily_limit === "number" ? quota.daily_limit : null;
+    const bonusText = Math.max(0, Number(acc.bonus_text_quota ?? u.bonus_text_quota ?? quota.bonus_remaining ?? 0));
+    const bonusVision = Math.max(0, Number(acc.bonus_vision_quota ?? u.bonus_vision_quota ?? 0));
+    const equippedBadgeLabel = String(acc.equipped_badge_label || u.equipped_badge_label || "").trim();
+    const bonusLabel = _formatBonusQuotaText(bonusText, bonusVision);
 
-    if (pill) pill.classList.toggle("logged-in", authed);
+    if (pill) {
+      pill.classList.toggle("logged-in", authed);
+      if (authed) {
+        const tipParts = [u.username || "已登录"];
+        if (rem !== null && lim !== null) tipParts.push(`今日 AI 对话 ${rem}/${lim}`);
+        if (bonusLabel) tipParts.push(`永久加油包：${bonusLabel}`);
+        if (equippedBadgeLabel) tipParts.push(`勋章：${equippedBadgeLabel}`);
+        pill.title = tipParts.join(" · ");
+      } else {
+        pill.title = "登录流放实验室账号，解锁每日 20 次对话 + 30 次 AI 识图与云同步";
+      }
+    }
     if (txt) {
       if (authed) {
         const qPart = (rem !== null && lim !== null) ? ` · AI ${rem}/${lim}` : "";
-        txt.textContent = `${acc.user.username || "已登录"}${qPart}`;
+        txt.textContent = `${u.username || "已登录"}${qPart}`;
       } else {
         const savedName = (STATE.config.auth_username || "").trim();
         txt.textContent = savedName ? `重新登录 (${savedName})` : "登录账号";
@@ -3555,14 +3726,24 @@
     if (loginView) loginView.hidden = authed;
     if (profView) profView.hidden = !authed;
     if (authed) {
-      const u = acc.user;
       const elN = document.getElementById("acc-prof-name");
       const elR = document.getElementById("acc-prof-role");
+      const elBadge = document.getElementById("acc-prof-badge");
       const elE = document.getElementById("acc-prof-email");
       const elQ = document.getElementById("acc-quota-text");
       const elB = document.getElementById("acc-quota-bar");
+      const elBonusRow = document.getElementById("acc-bonus-row");
+      const elBonusTxt = document.getElementById("acc-bonus-text");
       if (elN) elN.textContent = u.username || "—";
       if (elR) elR.textContent = u.role === "admin" ? "管理员" : "流放者";
+      if (elBadge) {
+        if (equippedBadgeLabel) {
+          elBadge.textContent = equippedBadgeLabel;
+          elBadge.hidden = false;
+        } else {
+          elBadge.hidden = true;
+        }
+      }
       if (elE) elE.textContent = u.email || "流放实验室网页账号 (poe2lab.cc)";
       if (elQ) {
         if (rem !== null && lim !== null) {
@@ -3579,27 +3760,56 @@
       if (elV && typeof vq.remaining_today === "number") {
         elV.textContent = `剩余 ${vq.remaining_today} / ${vq.daily_limit} 次`;
       }
+      if (elBonusRow && elBonusTxt) {
+        if (bonusLabel) {
+          elBonusTxt.textContent = bonusLabel;
+          elBonusRow.hidden = false;
+        } else {
+          elBonusRow.hidden = true;
+        }
+      }
       const elC = document.getElementById("acc-cloud-time");
       if (elC) {
-        elC.textContent = STATE.config.cloud_last_sync ? `☁️ 上次云同步：${STATE.config.cloud_last_sync}` : "☁️ 云端漫游：已就绪";
+        elC.textContent = STATE.config.cloud_last_sync ? `上次云同步：${STATE.config.cloud_last_sync}` : "云端漫游：已就绪";
+      }
+    }
+
+    renderWishlistNotifications(authed ? acc.notifications : null);
+  }
+
+  function closeModals(keepWishRedirect = false) {
+    const mAcc = document.getElementById("modal-account");
+    const mUpd = document.getElementById("modal-update");
+    const mWish = document.getElementById("modal-wish-quick");
+    if (mAcc) mAcc.hidden = true;
+    if (mUpd) mUpd.hidden = true;
+    if (mWish) mWish.hidden = true;
+    _setBackgroundInert(false);
+    if (!keepWishRedirect) {
+      WISH_STATE.reopenAfterLogin = false;
+      const hint = document.getElementById("acc-wish-draft-hint");
+      if (hint) hint.hidden = true;
+      const trig = WISH_STATE.lastTriggerEl;
+      WISH_STATE.lastTriggerEl = null;
+      if (trig && typeof trig.focus === "function" && document.contains(trig)) {
+        try { trig.focus(); } catch {}
       }
     }
   }
 
-  function closeModals() {
-    const mAcc = document.getElementById("modal-account");
-    const mUpd = document.getElementById("modal-update");
-    if (mAcc) mAcc.hidden = true;
-    if (mUpd) mUpd.hidden = true;
-  }
-
-  function openAccountModal() {
-    closeModals();
+  function openAccountModal(fromWishRedirect = false) {
+    if (!fromWishRedirect) {
+      WISH_STATE.lastTriggerEl = document.activeElement;
+    }
+    closeModals(Boolean(fromWishRedirect));
     renderAccountUI();
     const err = document.getElementById("acc-login-err");
     if (err) { err.hidden = true; err.textContent = ""; }
+    const draftHint = document.getElementById("acc-wish-draft-hint");
+    if (draftHint) draftHint.hidden = !(fromWishRedirect && WISH_STATE.reopenAfterLogin);
     const m = document.getElementById("modal-account");
     if (m) m.hidden = false;
+    _setBackgroundInert(true);
     if (!STATE.account?.authenticated) {
       const inp = document.getElementById("acc-input-user");
       if (inp) {
@@ -3629,7 +3839,15 @@
         if (passInp) passInp.value = "";
         renderAccountUI();
         refreshStrategyBoard();
-        toast(res.message || "账号登录成功！正在自动云同步…");
+        if (WISH_STATE.reopenAfterLogin && WISH_STATE.pendingDraft) {
+          WISH_STATE.reopenAfterLogin = false;
+          const hint = document.getElementById("acc-wish-draft-hint");
+          if (hint) hint.hidden = true;
+          await openQuickWishModal();
+          toast("登录成功，已恢复你的许愿草稿，点击「提交许愿」即可发布！");
+        } else {
+          toast(res.message || "账号登录成功！正在自动云同步…");
+        }
       } else {
         if (errEl) {
           errEl.textContent = res?.error || "登录失败，请确认用户名和密码正确";
@@ -3639,6 +3857,596 @@
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = "立即登录"; }
     }
+  }
+
+  /* ==================== Quick-Wish Modal, Similar Dedup & Clipboard Image Upload ==================== */
+  function openWebWishlist(wishId = null) {
+    const base = _getServerBaseUrl();
+    const url = wishId
+      ? `${base}/?ws=wishes&wish=${encodeURIComponent(String(wishId))}`
+      : `${base}/?ws=wishes`;
+    openUrl(url);
+  }
+
+  function openWishOnWeb(wishId) {
+    openWebWishlist(wishId);
+  }
+
+  function _setWishError(msg, focusEl = null) {
+    const err = document.getElementById("wish-form-err");
+    if (!err) return;
+    if (!msg) {
+      err.hidden = true;
+      err.textContent = "";
+      return;
+    }
+    err.textContent = msg;
+    err.hidden = false;
+    if (focusEl) {
+      focusEl.setAttribute("aria-invalid", "true");
+      focusEl.focus();
+    }
+  }
+
+  function selectWishCategory(cat) {
+    const valid = ["desktop_overlay", "client_patch", "filter_pro", "ai_craft_build", "web_workshop", "bug_compat"];
+    WISH_STATE.category = valid.includes(cat) ? cat : "desktop_overlay";
+    document.querySelectorAll("#wish-cat-group [data-wish-cat]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", btn.dataset.wishCat === WISH_STATE.category ? "true" : "false");
+    });
+    const curTitle = (document.getElementById("wish-title-input")?.value || "").trim();
+    if (curTitle.length >= 2) {
+      clearTimeout(WISH_STATE.similarTimer);
+      WISH_STATE.similarTimer = setTimeout(() => fetchSimilarWishesNow(curTitle), 250);
+    }
+  }
+
+  function selectWishRealm(realm) {
+    const valid = ["both", "global", "cn"];
+    WISH_STATE.realm = valid.includes(realm) ? realm : "both";
+    document.querySelectorAll("#wish-realm-group [data-wish-realm]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", btn.dataset.wishRealm === WISH_STATE.realm ? "true" : "false");
+    });
+  }
+
+  function _renderWishEnvLabel(ctx) {
+    const lbl = document.getElementById("wish-env-label");
+    if (!lbl || !ctx) return;
+    const realmTxt = ctx.realm === "cn" ? "腾讯国服" : "国际服";
+    const kindTxt = ctx.client_kind === "bundles2"
+      ? " · Bundles2"
+      : (ctx.client_kind === "ggpk" ? " · GGPK" : "");
+    lbl.textContent = `附带运行环境：桌面端 v${ctx.app_version || "2.7.0"} · ${realmTxt}${kindTxt}`;
+  }
+
+  function _captureWishDraft() {
+    return {
+      category: WISH_STATE.category,
+      realm: WISH_STATE.realm,
+      title: String(document.getElementById("wish-title-input")?.value || ""),
+      content: String(document.getElementById("wish-content-input")?.value || ""),
+      attachEnv: Boolean(document.getElementById("wish-attach-env")?.checked ?? true),
+      attachments: WISH_STATE.attachments.map((a) => ({ ...a })),
+    };
+  }
+
+  function _redirectToLoginWithWishDraft(message) {
+    WISH_STATE.pendingDraft = _captureWishDraft();
+    WISH_STATE.reopenAfterLogin = true;
+    openAccountModal(true);
+    toast(message || "注册/登录 15 秒即可提交并接收上线通知与 AI 加油包！");
+  }
+
+  function renderWishAttachments() {
+    const listEl = document.getElementById("wish-attach-list");
+    const pickLbl = document.getElementById("wish-pick-img-label");
+    const pickBtn = document.getElementById("btn-wish-pick-img");
+    const atts = WISH_STATE.attachments;
+    if (pickLbl) pickLbl.textContent = `添加截图 (${atts.length}/3)`;
+    if (pickBtn) pickBtn.disabled = atts.length >= 3;
+    if (!listEl) return;
+    if (!atts.length) {
+      listEl.hidden = true;
+      listEl.innerHTML = "";
+      return;
+    }
+    listEl.hidden = false;
+    listEl.innerHTML = atts.map((a) => {
+      let stBadge = "";
+      if (a.status === "uploading") stBadge = `<span class="wish-thumb-state">上传中…</span>`;
+      else if (a.status === "pending_login") stBadge = `<span class="wish-thumb-state">待登录上传</span>`;
+      else if (a.status === "error") stBadge = `<span class="wish-thumb-state is-err" title="${esc(a.error || "上传失败")}">上传失败</span>`;
+      return `
+        <div class="wish-thumb">
+          <img src="${esc(a.localDataUrl)}" alt="${esc(a.filename || "截图附件")}" />
+          ${stBadge}
+          <button type="button" class="wish-thumb-remove" aria-label="移除截图" onclick="PoE2OverlayUI.removeWishAttachment('${esc(a.id)}')">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>`;
+    }).join("");
+  }
+
+  function removeWishAttachment(attId) {
+    WISH_STATE.attachments = WISH_STATE.attachments.filter((a) => a.id !== attId);
+    renderWishAttachments();
+  }
+
+  function _compressWishImageBlob(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("读取图片失败"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("图片解码失败"));
+        img.onload = () => {
+          const encodeAt = (maxDim, mime, quality) => {
+            const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const cv = document.createElement("canvas");
+            cv.width = w;
+            cv.height = h;
+            const ctx = cv.getContext("2d");
+            if (!ctx) return String(reader.result || "");
+            ctx.drawImage(img, 0, 0, w, h);
+            return cv.toDataURL(mime, quality);
+          };
+          let out = encodeAt(1600, "image/webp", 0.85);
+          if (!out.startsWith("data:image/webp") || out.length > 2350000) {
+            out = encodeAt(1600, "image/jpeg", 0.85);
+          }
+          if (out.length > 2350000) {
+            out = encodeAt(1200, "image/jpeg", 0.76);
+          }
+          resolve(out);
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function _uploadSingleWishAttachment(entry) {
+    if (!entry || !entry.localDataUrl) return false;
+    if (!STATE.account?.authenticated) {
+      entry.status = "pending_login";
+      entry.error = "";
+      renderWishAttachments();
+      return false;
+    }
+    entry.status = "uploading";
+    entry.error = "";
+    renderWishAttachments();
+    const res = await apiCall("upload_wish_image", entry.localDataUrl, entry.filename || "clip.png");
+    if (res && res.ok && res.url) {
+      entry.url = String(res.url);
+      entry.status = "ready";
+      entry.error = "";
+      renderWishAttachments();
+      return true;
+    }
+    if (res && res.needs_login) {
+      entry.status = "pending_login";
+      entry.error = "";
+      renderWishAttachments();
+      return false;
+    }
+    if (!hasBridge()) {
+      entry.url = "/api/wishes/uploads/preview.webp";
+      entry.status = "ready";
+      renderWishAttachments();
+      return true;
+    }
+    entry.status = "error";
+    entry.error = res?.error || "上传截图失败";
+    renderWishAttachments();
+    toast(entry.error);
+    return false;
+  }
+
+  async function _ingestWishImageBlobs(blobs) {
+    const room = 3 - WISH_STATE.attachments.length;
+    if (room <= 0) {
+      toast("最多附带 3 张截图，请先移除一张再添加");
+      return;
+    }
+    const queue = Array.from(blobs || []).slice(0, room);
+    for (let i = 0; i < queue.length; i += 1) {
+      const blob = queue[i];
+      if (!blob) continue;
+      try {
+        const dataUrl = await _compressWishImageBlob(blob);
+        const ext = dataUrl.startsWith("data:image/webp") ? "webp" : (dataUrl.startsWith("data:image/jpeg") ? "jpg" : "png");
+        const entry = {
+          id: `wa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          localDataUrl: dataUrl,
+          url: "",
+          filename: (blob.name && /\.(png|jpe?g|webp)$/i.test(blob.name)) ? blob.name : `clip_${i + 1}.${ext}`,
+          status: STATE.account?.authenticated ? "uploading" : "pending_login",
+          error: "",
+        };
+        WISH_STATE.attachments.push(entry);
+        renderWishAttachments();
+        if (STATE.account?.authenticated) {
+          _uploadSingleWishAttachment(entry);
+        }
+      } catch (err) {
+        toast(err?.message || "处理截图失败，请重试");
+      }
+    }
+  }
+
+  function handleWishPasteEvent(ev) {
+    const items = ev.clipboardData && ev.clipboardData.items;
+    if (!items) return;
+    const imgBlobs = [];
+    for (const it of items) {
+      if (it.type && it.type.startsWith("image/")) {
+        const f = it.getAsFile();
+        if (f) imgBlobs.push(f);
+      }
+    }
+    if (imgBlobs.length) {
+      ev.preventDefault();
+      _ingestWishImageBlobs(imgBlobs);
+    }
+  }
+
+  function onWishFilePicked(inputEl) {
+    const files = inputEl && inputEl.files ? Array.from(inputEl.files) : [];
+    if (inputEl) inputEl.value = "";
+    if (!files.length) return;
+    _ingestWishImageBlobs(files);
+  }
+
+  function renderSimilarWishes() {
+    const box = document.getElementById("wish-similar-box");
+    const cnt = document.getElementById("wish-similar-count");
+    const list = document.getElementById("wish-similar-list");
+    if (!box || !list) return;
+    const items = WISH_STATE.similarItems || [];
+    if (!items.length) {
+      box.hidden = true;
+      list.innerHTML = "";
+      return;
+    }
+    if (cnt) cnt.textContent = `Top ${items.length}`;
+    list.innerHTML = items.map((it) => {
+      const stMeta = WISH_STATUS_META[it.status] || WISH_STATUS_META.pending;
+      const stText = (it.status === "shipped" && it.shipped_version)
+        ? `已上线 ${it.shipped_version}`
+        : stMeta.label;
+      const voted = Boolean(it.has_voted);
+      const votes = Number(it.vote_count || 0);
+      return `
+        <div class="wish-similar-item">
+          <div class="wish-similar-meta">
+            <button type="button" class="wish-similar-title" onclick="PoE2OverlayUI.openWishOnWeb(${Number(it.id)})" title="在网页许愿池查看详情">${esc(it.title)}</button>
+            <div class="wish-similar-sub">
+              <span class="${stMeta.cls}">${esc(stText)}</span>
+              <span class="mono">#${Number(it.id)}</span>
+            </div>
+          </div>
+          <button type="button" class="btn ${voted ? "is-voted" : "btn-cyan"} btn-sm wish-vote-btn" onclick="PoE2OverlayUI.voteSimilarWish(${Number(it.id)})">
+            ${voted ? `已助力 (${votes})` : `直接助力 +1 (${votes})`}
+          </button>
+        </div>`;
+    }).join("");
+    box.hidden = false;
+  }
+
+  async function fetchSimilarWishesNow(q) {
+    const seq = ++WISH_STATE.similarSeq;
+    const res = await apiCall("find_similar_wishes", q, WISH_STATE.category);
+    if (seq !== WISH_STATE.similarSeq) return;
+    if (res && res.ok && Array.isArray(res.items)) {
+      WISH_STATE.similarItems = res.items.slice(0, 3);
+      renderSimilarWishes();
+    } else {
+      WISH_STATE.similarItems = [];
+      renderSimilarWishes();
+    }
+  }
+
+  function onWishTitleInput() {
+    const inp = document.getElementById("wish-title-input");
+    const cnt = document.getElementById("wish-title-count");
+    const val = String(inp?.value || "");
+    if (inp) inp.removeAttribute("aria-invalid");
+    if (cnt) cnt.textContent = `${val.length} / 120`;
+    _setWishError("");
+    clearTimeout(WISH_STATE.similarTimer);
+    const q = val.trim();
+    if (q.length < 2) {
+      WISH_STATE.similarItems = [];
+      renderSimilarWishes();
+      return;
+    }
+    WISH_STATE.similarTimer = setTimeout(() => fetchSimilarWishesNow(q), 350);
+  }
+
+  function onWishContentInput() {
+    const ta = document.getElementById("wish-content-input");
+    if (ta) ta.removeAttribute("aria-invalid");
+    _setWishError("");
+  }
+
+  async function voteSimilarWish(wishId) {
+    if (!STATE.account?.authenticated) {
+      _redirectToLoginWithWishDraft("注册/登录 15 秒即可为心仪提案一键助力！");
+      return;
+    }
+    const res = await apiCall("vote_wish", Number(wishId));
+    if (res && res.needs_login) {
+      _redirectToLoginWithWishDraft(res.error);
+      return;
+    }
+    if (res && res.ok) {
+      const target = WISH_STATE.similarItems.find((x) => Number(x.id) === Number(wishId));
+      if (target) {
+        target.has_voted = Boolean(res.voted);
+        target.vote_count = Number(res.vote_count ?? target.vote_count ?? 0);
+      }
+      renderSimilarWishes();
+      toast(res.voted ? "助力 +1 成功，开发组将按热度优先排期！" : "已取消助力");
+    } else {
+      toast(res?.error || "助力操作失败，请稍后重试");
+    }
+  }
+
+  async function _loadWishUnreadStrip() {
+    const panel = document.getElementById("wish-unread-panel");
+    const listEl = document.getElementById("wish-unread-list");
+    const hdrEl = document.getElementById("wish-unread-heading");
+    if (!panel || !listEl) return;
+    if (!STATE.account?.authenticated || WISH_STATE.unreadCount <= 0) {
+      panel.hidden = true;
+      return;
+    }
+    const res = await apiCall("get_notifications", true, 5);
+    if (!res || !res.ok || !Array.isArray(res.items) || !res.items.length) {
+      panel.hidden = true;
+      return;
+    }
+    WISH_STATE.unreadItems = res.items;
+    if (hdrEl) hdrEl.textContent = `你有 ${res.unread_count || res.items.length} 条未读许愿进展`;
+    listEl.innerHTML = res.items.slice(0, 4).map((n) => `
+      <div class="wish-unread-item">
+        <span class="wish-unread-item-title" title="${esc(n.body || n.title)}">${esc(n.title || "许愿进度更新")}</span>
+        <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px" onclick="PoE2OverlayUI.openUnreadNotif(${Number(n.id)}, ${Number(n.wish_id || 0)})">查看 ↗</button>
+      </div>`).join("");
+    panel.hidden = false;
+  }
+
+  async function openUnreadNotif(notifId, wishId) {
+    openWebWishlist(wishId || null);
+    if (notifId) {
+      const res = await apiCall("mark_notifications_read", [Number(notifId)], false);
+      if (res && res.ok) {
+        renderWishlistNotifications({
+          unread_count: res.unread_count ?? Math.max(0, WISH_STATE.unreadCount - 1),
+          celebration: WISH_STATE.activeCelebration,
+        });
+        _loadWishUnreadStrip();
+      }
+    }
+  }
+
+  async function markAllWishNotificationsRead() {
+    const btn = document.getElementById("btn-wish-read-all");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await apiCall("mark_notifications_read", null, true);
+      if (res && res.ok) {
+        if (STATE.account?.notifications) {
+          STATE.account.notifications.unread_count = 0;
+        }
+        renderWishlistNotifications({ unread_count: 0, celebration: WISH_STATE.activeCelebration });
+        const panel = document.getElementById("wish-unread-panel");
+        if (panel) panel.hidden = true;
+        toast("全部通知已标记为已读");
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function openQuickWishModal(presetCategory = "") {
+    WISH_STATE.lastTriggerEl = document.activeElement;
+    closeModals(true);
+
+    const formEl = document.getElementById("wish-quick-form");
+    const okEl = document.getElementById("wish-success-view");
+    if (formEl) formEl.hidden = false;
+    if (okEl) okEl.hidden = true;
+    _setWishError("");
+
+    const defaultFallbackCat = STATE.activeTab === "patches"
+      ? "client_patch"
+      : (STATE.activeTab === "manual" ? "bug_compat" : "desktop_overlay");
+    const envCtx = (await apiCall("get_wish_env_context", STATE.activeTab)) || {
+      app_version: String(STATE.update?.current_core || "2.7.0"),
+      hotfix_version: String(STATE.update?.current_hotfix || "2.7.0.0"),
+      realm: STATE.config.realm === "cn" ? "cn" : "global",
+      client_kind: STATE.patches ? "bundles2" : "unknown",
+      default_category: defaultFallbackCat,
+    };
+    WISH_STATE.envCtx = envCtx;
+    _renderWishEnvLabel(envCtx);
+
+    const titleInp = document.getElementById("wish-title-input");
+    const contentInp = document.getElementById("wish-content-input");
+    const envChk = document.getElementById("wish-attach-env");
+    const cnt = document.getElementById("wish-title-count");
+
+    if (WISH_STATE.pendingDraft) {
+      const d = WISH_STATE.pendingDraft;
+      WISH_STATE.pendingDraft = null;
+      selectWishCategory(d.category || envCtx.default_category);
+      selectWishRealm(d.realm || "both");
+      if (titleInp) titleInp.value = d.title || "";
+      if (contentInp) contentInp.value = d.content || "";
+      if (envChk) envChk.checked = d.attachEnv !== false;
+      WISH_STATE.attachments = Array.isArray(d.attachments) ? d.attachments : [];
+      if (cnt) cnt.textContent = `${(d.title || "").length} / 120`;
+      renderWishAttachments();
+      if (STATE.account?.authenticated) {
+        WISH_STATE.attachments
+          .filter((a) => a.status === "pending_login" && a.localDataUrl)
+          .forEach((a) => _uploadSingleWishAttachment(a));
+      }
+      if ((d.title || "").trim().length >= 2) {
+        fetchSimilarWishesNow(d.title.trim());
+      }
+    } else {
+      selectWishCategory(presetCategory || envCtx.default_category || "desktop_overlay");
+      selectWishRealm(WISH_STATE.realm || "both");
+      if (cnt && titleInp) cnt.textContent = `${titleInp.value.length} / 120`;
+      renderWishAttachments();
+    }
+
+    const modal = document.getElementById("modal-wish-quick");
+    if (modal) modal.hidden = false;
+    _setBackgroundInert(true);
+    _loadWishUnreadStrip();
+    setTimeout(() => titleInp?.focus(), 40);
+  }
+
+  async function submitQuickWish(ev) {
+    if (ev) ev.preventDefault();
+    if (WISH_STATE.submitting) return;
+
+    const titleInp = document.getElementById("wish-title-input");
+    const contentInp = document.getElementById("wish-content-input");
+    const envChk = document.getElementById("wish-attach-env");
+    const btn = document.getElementById("btn-wish-submit");
+
+    const title = String(titleInp?.value || "").trim();
+    const content = String(contentInp?.value || "").trim();
+    if (title.length < 4) {
+      _setWishError("标题至少输入 4 个字，方便社区检索与开发组排期。", titleInp);
+      return;
+    }
+    if (content.length < 8) {
+      _setWishError("请补充至少 8 个字的场景说明或问题复现步骤。", contentInp);
+      return;
+    }
+    _setWishError("");
+
+    if (!STATE.account?.authenticated) {
+      _redirectToLoginWithWishDraft("注册/登录 15 秒即可提交并接收上线通知与 AI 加油包！");
+      return;
+    }
+
+    WISH_STATE.submitting = true;
+    if (btn) { btn.disabled = true; btn.textContent = "提交中…"; }
+    try {
+      // 确保所有待上传截图均已成功上传
+      for (const att of WISH_STATE.attachments) {
+        if (att.status === "ready" && att.url) continue;
+        if (att.status === "uploading") {
+          _setWishError("有截图仍在上传中，请稍候 1 秒后再提交。");
+          return;
+        }
+        const ok = await _uploadSingleWishAttachment(att);
+        if (!ok) {
+          if (att.status === "pending_login") {
+            _redirectToLoginWithWishDraft("登录状态已过期，请重新登录后提交。");
+            return;
+          }
+          _setWishError(att.error || "部分截图上传失败，请移除或重试后再提交。");
+          return;
+        }
+      }
+
+      const ctx = WISH_STATE.envCtx || {};
+      const clientMeta = envChk?.checked
+        ? {
+            app_version: String(ctx.app_version || "2.7.0"),
+            hotfix_version: String(ctx.hotfix_version || "2.7.0.0"),
+            realm: String(ctx.realm || STATE.config.realm || "global"),
+            client_kind: String(ctx.client_kind || "unknown"),
+            active_tab: String(STATE.activeTab || "price"),
+          }
+        : {};
+
+      const payload = {
+        title,
+        content,
+        category: WISH_STATE.category,
+        realm_scope: WISH_STATE.realm,
+        client_meta: clientMeta,
+        attachments: WISH_STATE.attachments.map((a) => a.url).filter(Boolean).slice(0, 3),
+      };
+
+      const res = await apiCall("submit_wish", payload);
+      if (res && res.needs_login) {
+        _redirectToLoginWithWishDraft(res.error);
+        return;
+      }
+      if (res && res.ok && res.wish) {
+        WISH_STATE.lastSubmittedWish = res.wish;
+        WISH_STATE.pendingDraft = null;
+        WISH_STATE.attachments = [];
+        WISH_STATE.similarItems = [];
+        if (titleInp) titleInp.value = "";
+        if (contentInp) contentInp.value = "";
+        renderWishAttachments();
+        renderSimilarWishes();
+
+        const shareUrl = `${_getServerBaseUrl()}/?wish=${encodeURIComponent(String(res.wish.id))}`;
+        const sumEl = document.getElementById("wish-success-summary");
+        const urlInp = document.getElementById("wish-share-url");
+        if (sumEl) sumEl.textContent = `#${res.wish.id} · ${res.wish.title || title}`;
+        if (urlInp) urlInp.value = shareUrl;
+        const formEl = document.getElementById("wish-quick-form");
+        const okEl = document.getElementById("wish-success-view");
+        if (formEl) formEl.hidden = true;
+        if (okEl) okEl.hidden = false;
+        toast("许愿已提交成功！");
+      } else if (!hasBridge()) {
+        const mockWish = { id: 108, title };
+        WISH_STATE.lastSubmittedWish = mockWish;
+        const shareUrl = `${_getServerBaseUrl()}/?wish=${mockWish.id}`;
+        const sumEl = document.getElementById("wish-success-summary");
+        const urlInp = document.getElementById("wish-share-url");
+        if (sumEl) sumEl.textContent = `#${mockWish.id} · ${mockWish.title}`;
+        if (urlInp) urlInp.value = shareUrl;
+        const formEl = document.getElementById("wish-quick-form");
+        const okEl = document.getElementById("wish-success-view");
+        if (formEl) formEl.hidden = true;
+        if (okEl) okEl.hidden = false;
+        toast("预览模式：模拟提交成功");
+      } else {
+        _setWishError(res?.error || "提交许愿失败，请稍后重试。");
+      }
+    } finally {
+      WISH_STATE.submitting = false;
+      if (btn) { btn.disabled = false; btn.textContent = "提交许愿"; }
+    }
+  }
+
+  async function copyWishShareLink() {
+    const val = document.getElementById("wish-share-url")?.value || "";
+    if (!val) return;
+    await copyRaw(val, "许愿分享链接");
+  }
+
+  function openSubmittedWishOnWeb() {
+    const wid = WISH_STATE.lastSubmittedWish?.id || null;
+    openWebWishlist(wid);
+  }
+
+  function resetQuickWishForAnother() {
+    const formEl = document.getElementById("wish-quick-form");
+    const okEl = document.getElementById("wish-success-view");
+    if (formEl) formEl.hidden = false;
+    if (okEl) okEl.hidden = true;
+    const cnt = document.getElementById("wish-title-count");
+    if (cnt) cnt.textContent = "0 / 120";
+    _setWishError("");
+    setTimeout(() => document.getElementById("wish-title-input")?.focus(), 30);
   }
 
   async function refreshAccountNow() {
@@ -3717,7 +4525,8 @@
   }
 
   function openUpdateModal() {
-    closeModals();
+    WISH_STATE.lastTriggerEl = document.activeElement;
+    closeModals(true);
     const err = document.getElementById("upd-err");
     if (err) { err.hidden = true; err.textContent = ""; }
     const pw = document.getElementById("upd-progress-wrap");
@@ -3725,6 +4534,7 @@
     renderUpdateUI();
     const m = document.getElementById("modal-update");
     if (m) m.hidden = false;
+    _setBackgroundInert(true);
     if (!STATE.update || STATE.update.status === "unknown") {
       checkUpdateNow();
     }
@@ -3885,8 +4695,13 @@
     await apiCall("trigger_ground_scan");
   }
 
-  // 支持在主控台直接按 Ctrl+V 粘贴装备截图一键 AI 视觉识图查价！
+  // 支持在主控台直接按 Ctrl+V 粘贴装备截图（或在许愿弹窗内直接粘贴反馈截图）
   document.addEventListener("paste", (ev) => {
+    const wishModal = document.getElementById("modal-wish-quick");
+    if (wishModal && !wishModal.hidden) {
+      handleWishPasteEvent(ev);
+      return;
+    }
     if (STATE.activeTab !== "price") return;
     const items = ev.clipboardData && ev.clipboardData.items;
     if (!items) return;
@@ -4905,6 +5720,24 @@
     submitAccountLogin,
     refreshAccountNow,
     logoutAccountNow,
+    openQuickWishModal,
+    openWebWishlist,
+    openWishOnWeb,
+    selectWishCategory,
+    selectWishRealm,
+    onWishTitleInput,
+    onWishContentInput,
+    onWishFilePicked,
+    removeWishAttachment,
+    voteSimilarWish,
+    submitQuickWish,
+    copyWishShareLink,
+    openSubmittedWishOnWeb,
+    resetQuickWishForAnother,
+    openCelebrationDetail,
+    ackCelebrationBanner,
+    openUnreadNotif,
+    markAllWishNotificationsRead,
     cloudPushNow,
     cloudPullNow,
     onCloudVaultSynced,

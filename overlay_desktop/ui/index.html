@@ -168,6 +168,24 @@
         </div>
       </div>
 
+      <!-- Boot / Online Wish Celebration Banner (Non-blocking, dismissible) -->
+      <div class="wish-celebration-banner" id="wish-celebration-banner" role="status" aria-live="polite" hidden>
+        <div class="wish-cel-info">
+          <span class="wish-cel-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          </span>
+          <div class="wish-cel-copy">
+            <strong class="wish-cel-title" id="wish-cel-title">你的许愿迎来新进展</strong>
+            <span class="wish-cel-body" id="wish-cel-body" hidden></span>
+          </div>
+          <div class="wish-cel-rewards" id="wish-cel-rewards"></div>
+        </div>
+        <div class="wish-cel-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-wish-cel-detail" onclick="PoE2OverlayUI.openCelebrationDetail()">查看详情 ↗</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-wish-cel-ack" onclick="PoE2OverlayUI.ackCelebrationBanner()">知道了</button>
+        </div>
+      </div>
+
       <!-- Scrollable Workspace Content -->
       <main class="main-body">
         <!-- ==================== PANEL 1: 查价与 AI 识装 ==================== -->
@@ -1560,6 +1578,10 @@
                 <strong style="color:var(--gold-bright)">隐私与账号安全承诺</strong>
                 <p class="muted" style="margin:4px 0 0">零内存读取、零进程注入、严格单键单动作；本机 <code>POESESSID</code> 仅保存在 <code>%APPDATA%\PoE2LabOverlay\config.json</code>，绝不上传任何服务器。</p>
               </div>
+              <div class="wish-inline-hook">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <button type="button" class="wish-text-link" onclick="PoE2OverlayUI.openQuickWishModal('bug_compat')">没找到解决方案或想要新功能？点此提交至许愿池 →</button>
+              </div>
             </div>
 
             <div class="card">
@@ -1592,7 +1614,14 @@
           <span class="footer-hotkeys-extra"><kbd>F5</kbd> 回藏身处</span>
           <span><kbd>Esc</kbd> 回游戏</span>
         </div>
-        <span class="mono footer-status" id="footer-status">就绪 · poe2lab.cc</span>
+        <div class="footer-right">
+          <button type="button" class="footer-wish-pill" id="btn-footer-wish" onclick="PoE2OverlayUI.openQuickWishModal()" title="提交功能许愿、问题反馈或查看处理进展">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <span>许愿 / 反馈</span>
+            <span class="footer-wish-dot" id="footer-wish-dot" hidden aria-label="有未读许愿通知"></span>
+          </button>
+          <span class="mono footer-status" id="footer-status">就绪 · poe2lab.cc</span>
+        </div>
       </footer>
     </div>
 
@@ -1621,6 +1650,10 @@
       </div>
       <div class="ov-modal-body">
         <div id="acc-login-view" class="stack">
+          <div class="wish-login-draft-hint" id="acc-wish-draft-hint" role="status" hidden>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <span>注册/登录 15 秒即可提交并接收上线通知与 AI 加油包！你的许愿草稿已自动暂存。</span>
+          </div>
           <div style="padding:10px 12px;border-radius:8px;background:var(--gold-soft);border:1px solid rgba(216,168,90,0.34);font-size:12px;line-height:1.65">
             <div style="font-weight:700;color:var(--gold-bright);margin-bottom:4px">免费登录立即解锁</div>
             <div class="muted">
@@ -1651,6 +1684,7 @@
                 <span class="status-dot"></span>
                 <strong id="acc-prof-name" style="font-size:14.5px;color:var(--gold-bright)">—</strong>
                 <span class="pill pill-gold" id="acc-prof-role">流放者</span>
+                <span class="pill pill-cyan" id="acc-prof-badge" hidden></span>
               </div>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-acc-refresh" onclick="PoE2OverlayUI.refreshAccountNow()">刷新额度</button>
             </div>
@@ -1665,6 +1699,10 @@
             <div class="row-between" style="font-size:12px;margin-bottom:6px">
               <span class="muted">今日 AI 视觉识图 (Alt+X/G/V)</span>
               <strong class="mono" id="acc-vision-text" style="color:var(--gold-bright)">30 / 30 次</strong>
+            </div>
+            <div class="acc-bonus-row" id="acc-bonus-row" hidden>
+              <span class="muted">许愿采纳永久加油包</span>
+              <strong class="mono" id="acc-bonus-text" style="color:var(--emerald)"></strong>
             </div>
             <div class="row-between" style="font-size:12px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle)">
               <span class="dim" id="acc-cloud-time">云端漫游：尚未同步</span>
@@ -1732,6 +1770,139 @@
           <div class="row" style="gap:6px">
             <button type="button" class="btn btn-primary btn-sm" id="btn-upd-apply" onclick="PoE2OverlayUI.applyUpdateNow()" hidden>一键下载并更新</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.closeModals()">关闭</button>
+          </div>
+        </div>
+
+        <div class="wish-modal-foot-hook">
+          <button type="button" class="wish-text-link" onclick="PoE2OverlayUI.openWebWishlist()">对下个版本有想法？去许愿池投票/许愿 ↗</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick-Wish Modal (Desktop Overlay Feedback & Feature Wishlist) -->
+  <div class="ov-modal-backdrop" id="modal-wish-quick" hidden onclick="if(event.target===this)PoE2OverlayUI.closeModals()">
+    <div class="ov-modal ov-modal-wish" role="dialog" aria-modal="true" aria-labelledby="wish-modal-title">
+      <div class="ov-modal-hdr">
+        <div class="row" style="gap:8px;min-width:0">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <h2 class="ov-modal-title-h" id="wish-modal-title">许愿池 · 提交建议或问题反馈</h2>
+        </div>
+        <button type="button" class="win-btn" onclick="PoE2OverlayUI.closeModals()" aria-label="关闭许愿窗口">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="ov-modal-body ov-modal-wish-body">
+        <!-- Unread Wish Notifications Strip (Only shown when unread_count > 0) -->
+        <div class="wish-unread-panel" id="wish-unread-panel" hidden>
+          <div class="row-between" style="margin-bottom:6px">
+            <span class="wish-unread-heading" id="wish-unread-heading">未读许愿进度通知</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-wish-read-all" onclick="PoE2OverlayUI.markAllWishNotificationsRead()">全部已读</button>
+          </div>
+          <div class="stack" id="wish-unread-list" style="gap:5px"></div>
+        </div>
+
+        <!-- Form View -->
+        <form id="wish-quick-form" class="stack wish-form" novalidate onsubmit="PoE2OverlayUI.submitQuickWish(event)">
+          <fieldset class="wish-fieldset">
+            <legend class="field-label">反馈分类</legend>
+            <div class="wish-pill-grid" id="wish-cat-group" role="group" aria-label="选择许愿分类">
+              <button type="button" class="wish-choice-pill" data-wish-cat="desktop_overlay" aria-pressed="true" onclick="PoE2OverlayUI.selectWishCategory('desktop_overlay')">桌面悬浮助手</button>
+              <button type="button" class="wish-choice-pill" data-wish-cat="client_patch" aria-pressed="false" onclick="PoE2OverlayUI.selectWishCategory('client_patch')">客户端补丁与汉化</button>
+              <button type="button" class="wish-choice-pill" data-wish-cat="filter_pro" aria-pressed="false" onclick="PoE2OverlayUI.selectWishCategory('filter_pro')">掉落过滤 Pro</button>
+              <button type="button" class="wish-choice-pill" data-wish-cat="ai_craft_build" aria-pressed="false" onclick="PoE2OverlayUI.selectWishCategory('ai_craft_build')">AI 构筑与做装</button>
+              <button type="button" class="wish-choice-pill" data-wish-cat="web_workshop" aria-pressed="false" onclick="PoE2OverlayUI.selectWishCategory('web_workshop')">网页工坊与查价</button>
+              <button type="button" class="wish-choice-pill" data-wish-cat="bug_compat" aria-pressed="false" onclick="PoE2OverlayUI.selectWishCategory('bug_compat')">Bug 报错与兼容</button>
+            </div>
+          </fieldset>
+
+          <fieldset class="wish-fieldset">
+            <legend class="field-label">适用区服</legend>
+            <div class="wish-pill-row" id="wish-realm-group" role="group" aria-label="选择适用区服">
+              <button type="button" class="wish-choice-pill" data-wish-realm="both" aria-pressed="true" onclick="PoE2OverlayUI.selectWishRealm('both')">双服通用</button>
+              <button type="button" class="wish-choice-pill" data-wish-realm="global" aria-pressed="false" onclick="PoE2OverlayUI.selectWishRealm('global')">国际服 Global</button>
+              <button type="button" class="wish-choice-pill" data-wish-realm="cn" aria-pressed="false" onclick="PoE2OverlayUI.selectWishRealm('cn')">腾讯国服 CN</button>
+            </div>
+          </fieldset>
+
+          <div>
+            <div class="row-between" style="margin-bottom:5px">
+              <label class="field-label" for="wish-title-input" style="margin-bottom:0">简明标题 <span class="wish-req" aria-hidden="true">*</span></label>
+              <span class="dim mono" id="wish-title-count" style="font-size:12px">0 / 120</span>
+            </div>
+            <input type="text" id="wish-title-input" name="title" maxlength="120" required placeholder="4 字以上，例如：希望支持碑牌高危词缀自定义着色" aria-describedby="wish-title-hint" oninput="PoE2OverlayUI.onWishTitleInput()" />
+            <div class="dim" id="wish-title-hint" style="font-size:12px;margin-top:4px">输入关键词将自动匹配社区已有许愿，相同想法直接助力更快排期</div>
+          </div>
+
+          <!-- Real-Time Similar Wishes Deduplication Panel -->
+          <div class="wish-similar-box" id="wish-similar-box" aria-live="polite" hidden>
+            <div class="wish-similar-head">
+              <span>发现相似许愿 · 可直接助力 +1</span>
+              <span class="dim mono" id="wish-similar-count"></span>
+            </div>
+            <div class="wish-similar-list" id="wish-similar-list"></div>
+          </div>
+
+          <div>
+            <div class="row-between" style="margin-bottom:5px">
+              <label class="field-label" for="wish-content-input" style="margin-bottom:0">详细描述与截图 <span class="wish-req" aria-hidden="true">*</span></label>
+              <span class="dim" style="font-size:12px">支持直接按 <kbd>Ctrl+V</kbd> 粘贴截图（最多 3 张）</span>
+            </div>
+            <textarea id="wish-content-input" name="content" rows="4" maxlength="4000" required placeholder="说明你的使用场景、期望效果或报错前操作步骤（至少 8 字）…" oninput="PoE2OverlayUI.onWishContentInput()"></textarea>
+            <div class="wish-attach-bar">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-wish-pick-img" onclick="document.getElementById('wish-img-file').click()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                <span id="wish-pick-img-label">添加截图 (0/3)</span>
+              </button>
+              <input type="file" id="wish-img-file" accept="image/png,image/jpeg,image/webp" multiple hidden onchange="PoE2OverlayUI.onWishFilePicked(this)" />
+              <span class="dim" style="font-size:12px">PNG / JPG / WEBP，自动压缩上传</span>
+            </div>
+            <div class="wish-attach-list" id="wish-attach-list" hidden></div>
+          </div>
+
+          <div class="wish-env-box">
+            <label class="wish-env-check">
+              <input type="checkbox" id="wish-attach-env" name="attach_env" checked />
+              <span id="wish-env-label">附带运行环境：桌面端 v2.7.0 · 国际服</span>
+            </label>
+            <div class="dim" style="font-size:12px;margin-top:3px">仅附带版本号、区服与客户端类型，绝不含本机目录路径或 POESESSID</div>
+          </div>
+
+          <div id="wish-form-err" class="ov-err-box" role="alert" hidden></div>
+
+          <div class="row-between wish-form-actions">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openWebWishlist()">前往网页许愿池 ↗</button>
+            <div class="row" style="gap:8px">
+              <button type="button" class="btn btn-ghost" onclick="PoE2OverlayUI.closeModals()">取消</button>
+              <button type="submit" class="btn btn-primary" id="btn-wish-submit">提交许愿</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Success Confirmation View -->
+        <div id="wish-success-view" class="stack wish-success-view" hidden>
+          <div class="wish-success-head">
+            <span class="wish-success-ico" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </span>
+            <div style="min-width:0;flex:1">
+              <strong class="wish-success-title">许愿已提交至流放实验室许愿池</strong>
+              <div class="muted" id="wish-success-summary" style="font-size:12.5px;margin-top:2px"></div>
+            </div>
+          </div>
+
+          <div class="wish-share-well">
+            <div class="dim" style="font-size:12px;margin-bottom:4px">分享此链接邀群友助力，票数越高排期越优先</div>
+            <input type="text" id="wish-share-url" class="mono selectable" readonly aria-label="许愿分享链接" />
+          </div>
+
+          <div class="row-between" style="padding-top:4px">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetQuickWishForAnother()">再提一条</button>
+            <div class="row" style="gap:8px">
+              <button type="button" class="btn btn-cyan" onclick="PoE2OverlayUI.copyWishShareLink()">复制分享链接</button>
+              <button type="button" class="btn btn-primary" onclick="PoE2OverlayUI.openSubmittedWishOnWeb()">前往网页许愿池 ↗</button>
+            </div>
           </div>
         </div>
       </div>
