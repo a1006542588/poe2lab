@@ -18,8 +18,29 @@ _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", re.IGNORECAS
 
 # 常见繁转简映射（避免国际服繁中截图与简中市价库漏匹配）
 _TW_TO_SC = str.maketrans(
-    "神聖崇高混沌點金富豪瓦爾寶珠鏡預兆精華藥劑項鍊護身符長弓細杖長鋒戰弩法杖權杖頭盔胸甲手套鞋子腰帶戒指箭袋盾牌寶石輔助技能階級品質等級傷害攻擊速度暴擊機率抗性護盾閃避護甲生命魔力精魂破潰鎖定褻瀆換界石碑牌裂隙儀式驚悸",
-    "神圣崇高混沌点金富豪瓦尔宝珠镜预兆精华药剂项链护身符长弓细杖长锋战弩法杖权杖头盔胸甲手套鞋子腰带戒指箭袋盾牌宝石辅助技能阶级品质等级伤害攻击速度暴击几率抗性护盾闪避护甲生命魔力精魂破溃锁定亵渎换界石碑牌裂隙仪式惊悸",
+    "神聖崇高混沌點金富豪瓦爾寶珠鏡預兆精華藥劑項鍊護身符長弓細杖長鋒戰弩法杖權杖頭盔胸甲手套鞋子腰帶戒指箭袋盾牌寶石輔助技能階級品質等級傷害攻擊速度暴擊機率抗性護盾閃避護甲生命魔力精魂破潰鎖定褻瀆換界石碑牌裂隙儀式驚悸無效剝離機會破裂獵首稜鏡",
+    "神圣崇高混沌点金富豪瓦尔宝珠镜预兆精华药剂项链护身符长弓细杖长锋战弩法杖权杖头盔胸甲手套鞋子腰带戒指箭袋盾牌宝石辅助技能阶级品质等级伤害攻击速度暴击几率抗性护盾闪避护甲生命魔力精魂破溃锁定亵渎换界石碑牌裂隙仪式惊悸无效剥离机会破裂猎首棱镜",
+)
+
+# 国服社区别名 <-> 官方译名 / 英文名双向映射
+_CN_VISION_ALIAS_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("神圣石", "Divine Orb"),
+    ("崇高石", "Exalted Orb"),
+    ("混沌石", "Chaos Orb"),
+    ("无效石", "剥离石", "Orb of Annulment"),
+    ("机会石", "Orb of Chance"),
+    ("瓦尔宝珠", "瓦尔石", "Vaal Orb"),
+    ("点金石", "Orb of Alchemy"),
+    ("富豪石", "Regal Orb"),
+    ("卡兰德的魔镜", "Mirror of Kalandra"),
+    ("破溃宝珠", "破裂宝珠", "Fracturing Orb"),
+    ("辛格拉的发辫", "希内库拉的发丝", "Hinekora's Lock"),
+    ("完美工匠石", "完美工匠宝珠", "Perfect Jeweller's Orb"),
+    ("高等工匠石", "高级工匠石", "高级工匠宝珠", "Greater Jeweller's Orb"),
+    ("低等工匠石", "低级工匠石", "低级工匠宝珠", "Lesser Jeweller's Orb"),
+    ("巧匠石", "工匠石", "Artificer's Orb"),
+    ("宝石匠的棱镜", "Gemcutter's Prism"),
+    ("猎首", "Headhunter"),
 )
 
 
@@ -58,22 +79,134 @@ def extract_json_object(content: str) -> dict[str, Any] | None:
     return None
 
 
-def _build_market_index(snap: dict[str, Any] | None) -> tuple[dict[str, dict[str, Any]], list[tuple[str, dict[str, Any]]], float, float]:
+def _build_cn_vision_context(snap: dict[str, Any] | None, intl_d2e: float, intl_d2c: float) -> dict[str, Any]:
+    """加载腾讯国服实盘缓存（优先 snap.cn_live，缺省自动回落 load_cn_market_cache()）并展开国服社区别名。"""
+    s = snap or {}
+    cn_live_in = s.get("cn_live") if isinstance(s.get("cn_live"), dict) else None
+    if cn_live_in and (cn_live_in.get("items") or cn_live_in.get("prices_map") or cn_live_in.get("rates")):
+        cn_live: dict[str, Any] = cn_live_in
+    else:
+        try:
+            from server.poe_ninja import load_cn_market_cache
+
+            cn_live = load_cn_market_cache() or {}
+        except Exception:
+            cn_live = {}
+
+    alias_expand: dict[str, tuple[str, ...]] = {}
+    for grp in _CN_VISION_ALIAS_GROUPS:
+        for gname in grp:
+            alias_expand[_norm_key(gname)] = grp
+
+    cn_prices_map: dict[str, dict[str, Any]] = {}
+    cn_by_norm: dict[str, dict[str, Any]] = {}
+    cn_items: list[dict[str, Any]] = []
+
+    def _reg(rec: dict[str, Any], extra_key: str = ""):
+        cand_keys = [
+            extra_key,
+            str(rec.get("name_cn") or ""),
+            str(rec.get("name_en") or ""),
+            str(rec.get("name") or ""),
+        ]
+        for ck in cand_keys:
+            cks = ck.strip()
+            if not cks:
+                continue
+            cn_prices_map.setdefault(cks, rec)
+            cn_prices_map.setdefault(cks.lower(), rec)
+            nk = _norm_key(cks)
+            if nk:
+                cn_by_norm.setdefault(nk, rec)
+                for al in alias_expand.get(nk, ()):
+                    cn_prices_map.setdefault(al, rec)
+                    cn_prices_map.setdefault(al.lower(), rec)
+                    cn_by_norm.setdefault(_norm_key(al), rec)
+
+    raw_pmap = cn_live.get("prices_map")
+    if isinstance(raw_pmap, dict):
+        for k_raw, v_rec in raw_pmap.items():
+            if isinstance(v_rec, dict):
+                _reg(v_rec, str(k_raw or ""))
+    for ci in (cn_live.get("items") or []):
+        if isinstance(ci, dict):
+            cn_items.append(ci)
+            _reg(ci)
+
+    cn_rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
+    cn_d2e = float(cn_rates.get("divine_to_exalted") or 0.0)
+    if cn_d2e <= 0:
+        div_rec = cn_by_norm.get(_norm_key("Divine Orb"))
+        if isinstance(div_rec, dict) and float(div_rec.get("exalted") or 0.0) > 0:
+            cn_d2e = float(div_rec["exalted"])
+    if cn_d2e <= 0:
+        cn_d2e = intl_d2e
+    cn_d2e = max(1.0, cn_d2e)
+
+    cn_d2c = float(cn_rates.get("divine_to_chaos") or 0.0)
+    if cn_d2c <= 0:
+        ch_rec = cn_by_norm.get(_norm_key("Chaos Orb"))
+        if isinstance(ch_rec, dict):
+            ch_ex = float(ch_rec.get("exalted") or 0.0)
+            ch_div = float(ch_rec.get("divine") or 0.0)
+            if ch_ex > 0:
+                cn_d2c = cn_d2e / ch_ex
+            elif ch_div > 0:
+                cn_d2c = 1.0 / ch_div
+    if cn_d2c <= 0:
+        cn_d2c = intl_d2c
+    cn_d2c = max(1.0, cn_d2c)
+
+    return {
+        "available": bool(cn_live.get("available") or cn_prices_map),
+        "updated_at": str(cn_live.get("updated_at") or cn_live.get("updated_at_iso") or ""),
+        "cn_d2e": round(cn_d2e, 2),
+        "cn_d2c": round(cn_d2c, 2),
+        "intl_d2e": max(1.0, float(intl_d2e or 180.0)),
+        "cn_prices_map": cn_prices_map,
+        "cn_by_norm": cn_by_norm,
+        "cn_items": cn_items,
+    }
+
+
+def _build_market_index(
+    snap: dict[str, Any] | None,
+    cn_ctx: dict[str, Any] | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[tuple[str, dict[str, Any]]], float, float]:
     s = snap or {}
     items = s.get("items") or []
     rates = s.get("rates") or {}
     d2e = float(rates.get("divine_to_exalted") or 180.0)
     d2c = float(rates.get("divine_to_chaos") or 60.0)
 
+    alias_expand: dict[str, tuple[str, ...]] = {}
+    for grp in _CN_VISION_ALIAS_GROUPS:
+        for gname in grp:
+            alias_expand[_norm_key(gname)] = grp
+
     exact: dict[str, dict[str, Any]] = {}
     ordered: list[tuple[str, dict[str, Any]]] = []
-    for it in items:
+
+    def _index_item(it: dict[str, Any]):
         for fld in ("name_cn", "name_en"):
             nm = str(it.get(fld) or "").strip()
             nk = _norm_key(nm)
             if len(nk) >= 2 and nk not in exact:
                 exact[nk] = it
                 ordered.append((nk, it))
+            for al in alias_expand.get(nk, ()):
+                ank = _norm_key(al)
+                if len(ank) >= 2 and ank not in exact:
+                    exact[ank] = it
+                    ordered.append((ank, it))
+
+    for it in items:
+        if isinstance(it, dict):
+            _index_item(it)
+    if isinstance(cn_ctx, dict):
+        for ci in (cn_ctx.get("cn_items") or []):
+            if isinstance(ci, dict):
+                _index_item(ci)
     ordered.sort(key=lambda x: len(x[0]), reverse=True)
     return exact, ordered, d2e, d2c
 
@@ -99,20 +232,61 @@ def _match_market_item(
     return None
 
 
-def _resolve_unit_price(it: dict[str, Any], snap: dict[str, Any] | None, realm: str, d2e: float) -> tuple[float, float]:
-    """根据区服返回 (unit_divine, unit_exalted)。"""
+def _resolve_unit_price(
+    it: dict[str, Any],
+    snap: dict[str, Any] | None,
+    realm: str,
+    d2e: float,
+    cn_ctx: dict[str, Any] | None = None,
+) -> tuple[float, float]:
+    """根据区服返回 (unit_divine, unit_exalted)；国服优先使用 load_cn_market_cache() 实盘与国服汇率重算。"""
+    intl_d2e = max(1.0, float(((snap or {}).get("rates") or {}).get("divine_to_exalted") or d2e or 180.0))
+    intl_d2c = max(1.0, float(((snap or {}).get("rates") or {}).get("divine_to_chaos") or 60.0))
     raw_d = float(it.get("divine") or 0.0)
-    raw_e = float(it.get("exalted") or (raw_d * d2e))
+    raw_e = float(it.get("exalted") or (raw_d * intl_d2e))
     if realm == "cn":
-        cn_live = (snap or {}).get("cn_live") or {}
-        cn_map = cn_live.get("prices_map") or {}
-        cn_d2e = float((cn_live.get("rates") or {}).get("divine_to_exalted") or d2e)
-        hit = cn_map.get(it.get("name_cn") or "") or cn_map.get(str(it.get("name_en") or "").lower())
+        ctx = cn_ctx if isinstance(cn_ctx, dict) else _build_cn_vision_context(snap, intl_d2e, intl_d2c)
+        cn_d2e = max(1.0, float(ctx.get("cn_d2e") or d2e or intl_d2e))
+        cn_d2c = max(1.0, float(ctx.get("cn_d2c") or intl_d2c))
+        cn_map = ctx.get("cn_prices_map") or {}
+        cn_by_norm = ctx.get("cn_by_norm") or {}
+        en_nm = str(it.get("name_en") or "").strip()
+        cn_nm = str(it.get("name_cn") or "").strip()
+
+        hit = None
+        for nm in (cn_nm, en_nm):
+            if not nm:
+                continue
+            hit = cn_map.get(nm) or cn_map.get(nm.lower()) or cn_by_norm.get(_norm_key(nm))
+            if isinstance(hit, dict):
+                break
         if isinstance(hit, dict):
-            ud = float(hit.get("divine") or raw_d)
-            ue = float(hit.get("exalted") or ud * cn_d2e)
+            ud = float(hit.get("divine") or 0.0)
+            ue = float(hit.get("exalted") or 0.0)
+            uc = float(hit.get("chaos") or 0.0)
+            if ud <= 0 and ue > 0:
+                ud = ue / cn_d2e
+            elif ud <= 0 and uc > 0:
+                ud = uc / cn_d2c
+            if ue <= 0 and ud > 0:
+                ue = ud * cn_d2e
+            elif ue <= 0 and uc > 0:
+                ue = uc * (cn_d2e / cn_d2c)
+            if en_nm == "Divine Orb":
+                ud = 1.0
+                ue = ue if ue > 0 else cn_d2e
+            elif en_nm == "Exalted Orb":
+                ue = 1.0
+                ud = ud if ud > 0 else (1.0 / cn_d2e)
             return ud, ue
-        return raw_d, raw_d * cn_d2e if raw_d > 0 else raw_e
+
+        if en_nm == "Divine Orb":
+            return 1.0, cn_d2e
+        if en_nm == "Exalted Orb":
+            return 1.0 / cn_d2e, 1.0
+        eff_d = raw_d if raw_d > 0 else (raw_e / intl_d2e if raw_e > 0 else 0.0)
+        eff_e = eff_d * cn_d2e if eff_d > 0 else raw_e * (cn_d2e / intl_d2e)
+        return eff_d, eff_e
     return raw_d, raw_e
 
 
@@ -373,9 +547,13 @@ def verify_vision_ground_drops(
     snap: dict[str, Any] | None,
     realm: str = "global",
 ) -> dict[str, Any]:
-    exact_mkt, ord_mkt, d2e, _ = _build_market_index(snap)
-    if realm == "cn":
-        d2e = float((((snap or {}).get("cn_live") or {}).get("rates") or {}).get("divine_to_exalted") or d2e)
+    rates_base = (snap or {}).get("rates") or {}
+    intl_d2e = float(rates_base.get("divine_to_exalted") or 180.0)
+    intl_d2c = float(rates_base.get("divine_to_chaos") or 60.0)
+    cn_ctx = _build_cn_vision_context(snap, intl_d2e, intl_d2c) if realm == "cn" else None
+    exact_mkt, ord_mkt, d2e, _ = _build_market_index(snap, cn_ctx=cn_ctx)
+    if realm == "cn" and cn_ctx is not None:
+        d2e = float(cn_ctx.get("cn_d2e") or d2e)
 
     drops_out: list[dict[str, Any]] = []
     unmatched: list[str] = []
@@ -394,20 +572,30 @@ def verify_vision_ground_drops(
         if not hit:
             unmatched.append(nm or nm_en)
             continue
-        ud, ue = _resolve_unit_price(hit, snap, realm, d2e)
+        ud, ue = _resolve_unit_price(hit, snap, realm, d2e, cn_ctx=cn_ctx)
         line_d = ud * stack
         line_e = ue * stack
         tier = "t00" if line_d >= 5.0 else ("t0" if line_d >= 1.0 else ("t1" if line_d >= 0.2 else ("t2" if line_e >= 10 else "t3")))
         badge = f"{line_d:.2f} D" if line_d >= 0.2 else f"{line_e:.0f} E"
+        is_cn_live = bool(
+            realm == "cn"
+            and cn_ctx
+            and (
+                (cn_ctx.get("cn_by_norm") or {}).get(_norm_key(str(hit.get("name_cn") or "")))
+                or (cn_ctx.get("cn_by_norm") or {}).get(_norm_key(str(hit.get("name_en") or "")))
+            )
+        )
         drops_out.append({
             "name_cn": hit.get("name_cn") or nm,
             "name_en": hit.get("name_en") or nm_en,
             "matched_text": nm or nm_en,
             "stack": stack,
             "unit_divine": round(ud, 4),
+            "unit_exalted": round(ue, 2),
             "total_divine": round(line_d, 3),
             "total_exalted": round(line_e, 1),
             "price_badge": badge,
+            "price_source": ("cn_live" if is_cn_live else "cn_scaled") if realm == "cn" else "global",
             "tier": tier,
             "db_verified": True,
             "x_pct": float(row.get("x_pct") or 50),
@@ -417,11 +605,14 @@ def verify_vision_ground_drops(
         tot_e += line_e
 
     drops_out.sort(key=lambda x: x["total_divine"], reverse=True)
+    realm_lbl = f"腾讯国服 1D≈{int(round(d2e))}E" if realm == "cn" else f"国际服 1D≈{int(round(d2e))}E"
     return {
         "ok": True,
         "mode": "ground",
+        "realm": realm,
+        "rate_d2e": round(d2e, 2),
         "source": "ai_vision_db",
-        "source_label": f"视觉 AI 识别 + 1.0 实时市价库核验（命中 {len(drops_out)} 项）",
+        "source_label": f"视觉 AI 识别 + 1.0 实时市价库核验（{realm_lbl} · 命中 {len(drops_out)} 项）",
         "count": len(drops_out),
         "total_divine": round(tot_d, 2),
         "total_exalted": round(tot_e, 1),
@@ -467,9 +658,13 @@ def verify_vision_stash(
     realm: str = "global",
     tab_name: str = "AI 视觉扫描仓库页",
 ) -> dict[str, Any]:
-    exact_mkt, ord_mkt, d2e, _ = _build_market_index(snap)
-    if realm == "cn":
-        d2e = float((((snap or {}).get("cn_live") or {}).get("rates") or {}).get("divine_to_exalted") or d2e)
+    rates_base = (snap or {}).get("rates") or {}
+    intl_d2e = float(rates_base.get("divine_to_exalted") or 180.0)
+    intl_d2c = float(rates_base.get("divine_to_chaos") or 60.0)
+    cn_ctx = _build_cn_vision_context(snap, intl_d2e, intl_d2c) if realm == "cn" else None
+    exact_mkt, ord_mkt, d2e, _ = _build_market_index(snap, cn_ctx=cn_ctx)
+    if realm == "cn" and cn_ctx is not None:
+        d2e = float(cn_ctx.get("cn_d2e") or d2e)
 
     merged: dict[str, dict[str, Any]] = {}
     unmatched: list[str] = []
@@ -486,7 +681,15 @@ def verify_vision_stash(
         if not hit:
             unmatched.append(f"{cn or en}×{stack}")
             continue
-        ud, ue = _resolve_unit_price(hit, snap, realm, d2e)
+        ud, ue = _resolve_unit_price(hit, snap, realm, d2e, cn_ctx=cn_ctx)
+        is_cn_live = bool(
+            realm == "cn"
+            and cn_ctx
+            and (
+                (cn_ctx.get("cn_by_norm") or {}).get(_norm_key(str(hit.get("name_cn") or "")))
+                or (cn_ctx.get("cn_by_norm") or {}).get(_norm_key(str(hit.get("name_en") or "")))
+            )
+        )
         key = str(hit.get("name_cn") or hit.get("name_en") or cn)
         if key not in merged:
             merged[key] = {
@@ -495,8 +698,10 @@ def verify_vision_stash(
                 "name_en": hit.get("name_en") or en,
                 "stack": stack,
                 "unit_divine": round(ud, 4),
+                "unit_exalted": round(ue, 2),
                 "total_divine": round(ud * stack, 3),
                 "total_exalted": round(ue * stack, 1),
+                "price_source": ("cn_live" if is_cn_live else "cn_scaled") if realm == "cn" else "global",
                 "source": "AI 识图 + 市价库核验",
                 "listed_price": "私人仓未标价",
                 "alert": "",
@@ -512,12 +717,15 @@ def verify_vision_stash(
     tot_e = round(sum(x["total_exalted"] for x in items_list), 1)
     detected_type = str(parsed_obj.get("detected_tab_type") or "").strip()
     final_tab = (tab_name or "").strip() or detected_type or "AI 视觉扫描仓库页"
+    realm_lbl = f"腾讯国服 1D≈{int(round(d2e))}E" if realm == "cn" else f"国际服 1D≈{int(round(d2e))}E"
 
     return {
         "ok": True,
         "mode": "stash",
+        "realm": realm,
+        "rate_d2e": round(d2e, 2),
         "source": "ai_vision_db",
-        "source_label": f"视觉 AI 识别图标+堆叠数 & 1.0 市价库核验（{len(items_list)} 类）",
+        "source_label": f"视觉 AI 识别图标+堆叠数 & 1.0 市价库核验（{realm_lbl} · {len(items_list)} 类）",
         "tab_name": final_tab,
         "detected_tab_type": detected_type,
         "item_count": len(items_list),

@@ -628,6 +628,7 @@ async function sendChat() {
         request_id: currentRequestId,
         mode: document.getElementById("agent-mode").value,
         tree_context: collectTreeContextForAI(),
+        realm: window.PoE2Realm ? window.PoE2Realm.get() : "global",
       }),
     });
 

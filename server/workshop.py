@@ -759,6 +759,197 @@ def _item_name(item: dict[str, Any], lang: str) -> str:
     return ""
 
 
+# 国服常见社区别名 <-> 腾讯官服译名 / 英文名双向映射（如国服官服「无效石」与社区/实盘「剥离石」）
+_CN_LIVE_ALIAS_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("神圣石", "神聖石", "Divine Orb"),
+    ("崇高石", "Exalted Orb"),
+    ("混沌石", "Chaos Orb"),
+    ("无效石", "無效石", "剥离石", "剝離石", "Orb of Annulment"),
+    ("机会石", "機會石", "Orb of Chance"),
+    ("瓦尔宝珠", "瓦爾寶珠", "瓦尔石", "瓦爾石", "Vaal Orb"),
+    ("点金石", "點金石", "Orb of Alchemy"),
+    ("富豪石", "Regal Orb"),
+    ("卡兰德的魔镜", "卡蘭德的魔鏡", "Mirror of Kalandra"),
+    ("破溃宝珠", "破裂宝珠", "破裂寶珠", "Fracturing Orb"),
+    ("辛格拉的发辫", "希内库拉的发丝", "Hinekora's Lock"),
+    ("完美工匠石", "完美工匠宝珠", "Perfect Jeweller's Orb"),
+    ("高等工匠石", "高级工匠石", "高级工匠宝珠", "Greater Jeweller's Orb"),
+    ("低等工匠石", "低级工匠石", "低级工匠宝珠", "Lesser Jeweller's Orb"),
+    ("巧匠石", "工匠石", "Artificer's Orb"),
+    ("宝石匠的棱镜", "寶石匠的稜鏡", "Gemcutter's Prism"),
+    ("猎首", "獵首", "Headhunter"),
+)
+
+_CN_TW_TO_SC = str.maketrans(
+    "神聖崇高混沌點金富豪瓦爾寶珠鏡無效剝離機會破潰破裂獵首寶石匠稜鏡",
+    "神圣崇高混沌点金富豪瓦尔宝珠镜无效剥离机会破溃破裂猎首宝石匠棱镜",
+)
+
+
+def _cn_norm_key(s: str) -> str:
+    t = str(s or "").strip().translate(_CN_TW_TO_SC).lower()
+    return re.sub(r"[\s'’`\-·•_()（）\[\]【】]+", "", t)
+
+
+def _build_cn_market_context(ninja_snap: dict[str, Any] | None) -> dict[str, Any]:
+    """读取腾讯国服实盘缓存并构造带社区别名索引的国服物价上下文。"""
+    snap = ninja_snap or {}
+    rates = snap.get("rates") or {}
+    intl_d2e = max(1.0, float(rates.get("divine_to_exalted") or 180.0))
+    intl_d2c = max(1.0, float(rates.get("divine_to_chaos") or 60.0))
+
+    cn_live_in = snap.get("cn_live") if isinstance(snap.get("cn_live"), dict) else None
+    if cn_live_in and (cn_live_in.get("items") or cn_live_in.get("prices_map") or cn_live_in.get("rates")):
+        cn_live: dict[str, Any] = cn_live_in
+    else:
+        try:
+            from server.poe_ninja import load_cn_market_cache
+
+            cn_live = load_cn_market_cache() or {}
+        except Exception:
+            cn_live = {}
+
+    alias_expand: dict[str, tuple[str, ...]] = {}
+    for grp in _CN_LIVE_ALIAS_GROUPS:
+        for gname in grp:
+            alias_expand[_cn_norm_key(gname)] = grp
+
+    cn_prices_map: dict[str, dict[str, Any]] = {}
+    cn_by_norm: dict[str, dict[str, Any]] = {}
+
+    def _register_cn_rec(rec: dict[str, Any], extra_key: str = ""):
+        cand_keys = [
+            extra_key,
+            str(rec.get("name_cn") or ""),
+            str(rec.get("name_en") or ""),
+            str(rec.get("name") or ""),
+        ]
+        for ck in cand_keys:
+            cks = ck.strip()
+            if not cks:
+                continue
+            cn_prices_map.setdefault(cks, rec)
+            cn_prices_map.setdefault(cks.lower(), rec)
+            nk = _cn_norm_key(cks)
+            if nk:
+                cn_by_norm.setdefault(nk, rec)
+                for al in alias_expand.get(nk, ()):
+                    cn_prices_map.setdefault(al, rec)
+                    cn_prices_map.setdefault(al.lower(), rec)
+                    cn_by_norm.setdefault(_cn_norm_key(al), rec)
+
+    raw_pmap = cn_live.get("prices_map")
+    if isinstance(raw_pmap, dict):
+        for k_raw, v_rec in raw_pmap.items():
+            if isinstance(v_rec, dict):
+                _register_cn_rec(v_rec, str(k_raw or ""))
+    for ci in (cn_live.get("items") or []):
+        if isinstance(ci, dict):
+            _register_cn_rec(ci)
+
+    cn_live_rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
+    cn_d2e = float(cn_live_rates.get("divine_to_exalted") or 0.0)
+    if cn_d2e <= 0:
+        div_rec = cn_by_norm.get(_cn_norm_key("Divine Orb"))
+        if isinstance(div_rec, dict) and float(div_rec.get("exalted") or 0.0) > 0:
+            cn_d2e = float(div_rec["exalted"])
+    if cn_d2e <= 0:
+        cn_d2e = intl_d2e
+    cn_d2e = max(1.0, cn_d2e)
+
+    cn_d2c = float(cn_live_rates.get("divine_to_chaos") or 0.0)
+    if cn_d2c <= 0:
+        ch_rec = cn_by_norm.get(_cn_norm_key("Chaos Orb"))
+        if isinstance(ch_rec, dict):
+            ch_ex = float(ch_rec.get("exalted") or 0.0)
+            ch_div = float(ch_rec.get("divine") or 0.0)
+            if ch_ex > 0:
+                cn_d2c = cn_d2e / ch_ex
+            elif ch_div > 0:
+                cn_d2c = 1.0 / ch_div
+    if cn_d2c <= 0:
+        cn_d2c = intl_d2c
+    cn_d2c = max(1.0, cn_d2c)
+
+    cn_available = bool(cn_live.get("available") or cn_prices_map)
+    cn_updated_at = str(cn_live.get("updated_at") or cn_live.get("updated_at_iso") or "")
+
+    return {
+        "cn_d2e": round(cn_d2e, 2),
+        "cn_d2c": round(cn_d2c, 2),
+        "intl_d2e": intl_d2e,
+        "intl_d2c": intl_d2c,
+        "available": cn_available,
+        "updated_at": cn_updated_at,
+        "cn_prices_map": cn_prices_map,
+        "cn_by_norm": cn_by_norm,
+        "cn_rates": {
+            "divine_to_exalted": round(cn_d2e, 2),
+            "divine_to_chaos": round(cn_d2c, 2),
+            "available": cn_available,
+            "updated_at": cn_updated_at,
+        },
+    }
+
+
+def _resolve_cn_item_price(
+    en_name: str,
+    cn_name: str,
+    raw_div: float,
+    raw_ex: float,
+    cn_ctx: dict[str, Any],
+) -> tuple[float, float, str]:
+    """计算单件物品的国服 (divine_cn, exalted_cn, cn_price_source)。"""
+    cn_d2e = max(1.0, float(cn_ctx.get("cn_d2e") or 180.0))
+    cn_d2c = max(1.0, float(cn_ctx.get("cn_d2c") or 60.0))
+    intl_d2e = max(1.0, float(cn_ctx.get("intl_d2e") or 180.0))
+    cn_prices_map = cn_ctx.get("cn_prices_map") or {}
+    cn_by_norm = cn_ctx.get("cn_by_norm") or {}
+
+    hit = None
+    for nm in (cn_name, en_name):
+        s = str(nm or "").strip()
+        if not s:
+            continue
+        hit = cn_prices_map.get(s) or cn_prices_map.get(s.lower()) or cn_by_norm.get(_cn_norm_key(s))
+        if isinstance(hit, dict):
+            break
+
+    if isinstance(hit, dict):
+        live_d = float(hit.get("divine") or 0.0)
+        live_e = float(hit.get("exalted") or 0.0)
+        live_c = float(hit.get("chaos") or 0.0)
+        if live_d <= 0 and live_e > 0:
+            live_d = live_e / cn_d2e
+        elif live_d <= 0 and live_c > 0:
+            live_d = live_c / cn_d2c
+        if live_e <= 0 and live_d > 0:
+            live_e = live_d * cn_d2e
+        elif live_e <= 0 and live_c > 0:
+            live_e = live_c * (cn_d2e / cn_d2c)
+        if en_name == "Divine Orb":
+            live_d = 1.0
+            if live_e <= 0:
+                live_e = cn_d2e
+        elif en_name == "Exalted Orb":
+            live_e = 1.0
+            if live_d <= 0:
+                live_d = 1.0 / cn_d2e
+        return round(live_d, 4), round(live_e, 2), "cn_live"
+
+    if en_name == "Divine Orb":
+        return 1.0, round(cn_d2e, 2), "cn_scaled"
+    if en_name == "Exalted Orb":
+        return round(1.0 / cn_d2e, 4), 1.0, "cn_scaled"
+
+    d_val = float(raw_div or 0.0)
+    e_val = float(raw_ex or 0.0)
+    if d_val <= 0 and e_val > 0:
+        d_val = e_val / intl_d2e
+    cn_e = d_val * cn_d2e if d_val > 0 else e_val * (cn_d2e / intl_d2e)
+    return round(d_val, 4), round(cn_e, 2), "cn_scaled"
+
+
 def _base_attr_bucket(base: dict[str, Any]) -> str:
     stats = base.get("stats") or {}
     has_ar = any("护甲" in k for k in stats)
@@ -854,6 +1045,14 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
     snap = ninja_snap or {}
     items = snap.get("items") or []
     rates = snap.get("rates") or {"divine_to_exalted": 150.0, "divine_to_chaos": 5.0}
+    cn_ctx = _build_cn_market_context(snap)
+
+    # 构建国际服实时索引，确保保底核心通货在 market_all 中也能同步最新国际服价格
+    live_intl_by_en: dict[str, dict[str, Any]] = {}
+    for it in items:
+        en_k = str(it.get("name_en") or "").strip()
+        if en_k and en_k not in live_intl_by_en:
+            live_intl_by_en[en_k] = it
 
     # 按当前市价把经济物品归入 T0 / T1 / T2 / T3 统计（排除带等级括号的未雕刻宝石，宝石由专门规则按 ItemLevel 处理）
     t0, t1, t2, t3 = [], [], [], []
@@ -863,12 +1062,17 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
             continue
         div_v = float(it.get("divine") or 0.0)
         ex_v = float(it.get("exalted") or 0.0)
+        cn_nm = str(it.get("name_cn") or "")
+        div_cn, ex_cn, cn_src = _resolve_cn_item_price(en_nm, cn_nm, div_v, ex_v, cn_ctx)
         row = {
             "name_en": en_nm,
-            "name_cn": it.get("name_cn", ""),
+            "name_cn": cn_nm,
             "category": it.get("category", ""),
             "divine": round(div_v, 4),
             "exalted": round(ex_v, 2),
+            "divine_cn": div_cn,
+            "exalted_cn": ex_cn,
+            "cn_price_source": cn_src,
         }
         if div_v >= 0.95 or en_nm in ("Mirror of Kalandra", "Divine Orb", "Hinekora's Lock", "Perfect Jeweller's Orb"):
             t0.append(row)
@@ -914,6 +1118,31 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
 
     from server.filter_studio import build_pro_market_catalog
     pro_cat = build_pro_market_catalog(atlas, ninja_snap)
+    enriched_market_all: list[dict[str, Any]] = []
+    for m in (pro_cat.get("market_all") or []):
+        row = dict(m)
+        en_m = str(row.get("name_en") or "").strip()
+        cn_m = str(row.get("name_cn") or "").strip()
+        live_it = live_intl_by_en.get(en_m)
+        if isinstance(live_it, dict):
+            if float(live_it.get("divine") or 0.0) > 0:
+                row["divine"] = round(float(live_it["divine"]), 4)
+            if float(live_it.get("exalted") or 0.0) > 0:
+                row["exalted"] = round(float(live_it["exalted"]), 2)
+        elif en_m == "Divine Orb" and float(rates.get("divine_to_exalted") or 0.0) > 0:
+            row["divine"] = 1.0
+            row["exalted"] = round(float(rates["divine_to_exalted"]), 2)
+        div_cn, ex_cn, cn_src = _resolve_cn_item_price(
+            en_m,
+            cn_m,
+            float(row.get("divine") or 0.0),
+            float(row.get("exalted") or 0.0),
+            cn_ctx,
+        )
+        row["divine_cn"] = div_cn
+        row["exalted_cn"] = ex_cn
+        row["cn_price_source"] = cn_src
+        enriched_market_all.append(row)
 
     return {
         "ok": True,
@@ -921,6 +1150,7 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
         "league_cn": snap.get("league_cn", "1.0 瓦尔克拉斯征服者"),
         "market_updated_at": snap.get("updated_at_iso", ""),
         "rates": rates,
+        "cn_rates": cn_ctx["cn_rates"],
         "market_tiers": {
             "t0_count": len(t0),
             "t1_count": len(t1),
@@ -930,7 +1160,7 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
             "t1_top": sorted(t1, key=lambda x: -x["divine"])[:20],
             "t2_top": sorted(t2, key=lambda x: -x["exalted"])[:16],
         },
-        "market_all": pro_cat["market_all"],
+        "market_all": enriched_market_all,
         "valid_classes": pro_cat["valid_classes"],
         "builtin_sounds": pro_cat["builtin_sounds"],
         "sandbox_defaults": pro_cat["sandbox_defaults"],
@@ -1097,6 +1327,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
 
     snap = ninja_snap or {}
     market_items = snap.get("items") or []
+    cn_ctx = _build_cn_market_context(snap) if lang == "cn_zh" else None
     t00_names, t0_names, t1_names, t2_names, t3_names, hide_econ_names = [], [], [], [], [], []
     voice_item_rules: list[tuple[str, str, str, float]] = []  # (valid_basetype, wav_rel, spoken_text, divine_val)
 
@@ -1136,6 +1367,8 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 continue
             div_v = float(it.get("divine") or 0.0)
             ex_v = float(it.get("exalted") or 0.0)
+            if lang == "cn_zh" and cn_ctx is not None:
+                div_v, ex_v, _ = _resolve_cn_item_price(en, str(it.get("name_cn") or nm), div_v, ex_v, cn_ctx)
             ov_t = str(item_tier_overrides.get(en) or item_tier_overrides.get(nm) or "").lower()
             if ov_t in ("t00", "t0", "t1", "t2", "t3", "hide"):
                 _bucket_append(ov_t, nm)
@@ -1193,12 +1426,17 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     t3_names = [x for x in _filter_valid_basetypes(t3_names, lang, exact_only=True) if x not in used_econ]
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    market_basis_desc = (
+        f"已开启（腾讯国服口径 1D≈{int(round(cn_ctx['cn_d2e']))}E · 接入 {len(market_items)} 项物价）"
+        if (use_live_market and lang == "cn_zh" and cn_ctx is not None)
+        else (f"已开启（已接入 {len(market_items)} 项实时物价）" if use_live_market else "静态默认分档")
+    )
     blocks: list[str] = [
         "# ============================================================================",
         f"# 流放实验室 · 流放之路 2（1.0）专属掉落过滤器 — {filter_name}",
         f"# 生成时间：{now_iso} | 版本：1.0 瓦尔克拉斯征服者",
         f"# 语言模式：{'国服简体中文' if lang == 'cn_zh' else '国际服英文'} | 严格度：{STRICTNESS_PRESETS[strictness]['name']} | 配色主题：{theme['name']}",
-        f"# 实时市价分档：{'已开启（已接入 ' + str(len(market_items)) + ' 项实时物价）' if use_live_market else '静态默认分档'} | 显价补丁兼容：{'已开启（最长优先包含匹配）' if compat_price_patch else '精确匹配'}",
+        f"# 实时市价分档：{market_basis_desc} | 显价补丁兼容：{'已开启（最长优先包含匹配）' if compat_price_patch else '精确匹配'}",
         "# 安装路径：%USERPROFILE%\\Documents\\My Games\\Path of Exile 2\\",
         "# 在线定制与更新：https://poe2lab.cc/",
         "# ============================================================================",

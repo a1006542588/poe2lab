@@ -474,6 +474,7 @@
     desktopEnv: null,
     installedFilters: [],
     installBusy: false,
+    pendingRealm: "",
   };
 
   let CTX = null; // { getState, getCatalog, getLastRes, saveState, scheduleRefresh, refreshNow, exportFilter, toast, renderQuick }
@@ -756,6 +757,9 @@
         cn_valid: it.cn_valid !== false,
         divine: Number(it.divine || 0),
         exalted: Number(it.exalted || 0),
+        divine_cn: it.divine_cn != null ? Number(it.divine_cn) : null,
+        exalted_cn: it.exalted_cn != null ? Number(it.exalted_cn) : null,
+        cn_price_source: String(it.cn_price_source || ""),
         is_econ: Boolean(it.is_econ),
       };
       if (!byEn.has(entry.name_en.toLowerCase())) {
@@ -806,11 +810,73 @@
     return hit ? (hit.name_cn || enCode) : baseLabelCn(enCode);
   }
 
-  function formatPriceCn(item) {
+  function isCnRealmMode(f) {
+    const flt = f || (CTX ? getFilter() : null);
+    return Boolean(flt && flt.server_lang === "cn_zh");
+  }
+
+  function getItemEffectivePrice(item, f) {
+    if (!item || typeof item !== "object") {
+      return { divine: 0, exalted: 0, isCnLive: false, source: "global" };
+    }
+    const isCn = isCnRealmMode(f);
+    if (isCn) {
+      const dv = item.divine_cn != null ? Number(item.divine_cn) : Number(item.divine || 0);
+      const ev = item.exalted_cn != null ? Number(item.exalted_cn) : Number(item.exalted || 0);
+      return {
+        divine: Number.isFinite(dv) ? dv : 0,
+        exalted: Number.isFinite(ev) ? ev : 0,
+        isCnLive: item.cn_price_source === "cn_live",
+        source: item.cn_price_source || "cn_scaled",
+      };
+    }
     const dv = Number(item.divine || 0);
     const ev = Number(item.exalted || 0);
-    if (dv >= 0.5) return `${dv.toFixed(2)} 神圣`;
-    return `${ev.toFixed(1)} 崇高`;
+    return {
+      divine: Number.isFinite(dv) ? dv : 0,
+      exalted: Number.isFinite(ev) ? ev : 0,
+      isCnLive: false,
+      source: "global",
+    };
+  }
+
+  function formatPriceCn(item, f) {
+    const p = getItemEffectivePrice(item, f);
+    if (p.divine >= 0.5) return `${p.divine.toFixed(2)} 神圣`;
+    return `${p.exalted.toFixed(1)} 崇高`;
+  }
+
+  function getPriceBasisBannerHtml(cat, f) {
+    const isCn = isCnRealmMode(f);
+    const cnRates = (cat && cat.cn_rates) || {};
+    const intlRates = (cat && cat.rates) || {};
+    if (isCn) {
+      const d2e = Math.round(Number(cnRates.divine_to_exalted || intlRates.divine_to_exalted || 180));
+      const d2c = Number(cnRates.divine_to_chaos || 0);
+      const hasLive = Boolean(cnRates.available);
+      const livePill = hasLive
+        ? `<span class="wk-tag" style="border-color:rgba(216,168,90,0.55);color:var(--gold-strong);background:rgba(216,168,90,0.14)">腾讯国服实盘已接入</span>`
+        : `<span class="wk-tag">国服汇率折算</span>`;
+      const upd = cnRates.updated_at ? ` · ${esc(cnRates.updated_at)}` : "";
+      return `
+        <div id="fp-price-basis-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 11px;margin-bottom:10px;border-radius:8px;background:rgba(214,69,80,0.10);border:1px solid rgba(214,69,80,0.36);font-size:12px">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+            <strong style="color:#FFB4BA">当前物价口径：腾讯国服 1D ≈ ${d2e}E${d2c > 0 ? ` / ${d2c.toFixed(0)}C` : ""}</strong>
+            ${livePill}
+            ${upd ? `<span style="font-size:11px;color:var(--muted)">${upd}</span>` : ""}
+          </div>
+          <span style="font-size:11px;color:var(--muted)">带「国服实盘」徽章的物品直取腾讯官盘挂单价，其余按国服实时汇率折算</span>
+        </div>`;
+    }
+    const d2e = Math.round(Number(intlRates.divine_to_exalted || 180));
+    return `
+      <div id="fp-price-basis-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 11px;margin-bottom:10px;border-radius:8px;background:rgba(92,199,191,0.08);border:1px solid rgba(92,199,191,0.30);font-size:12px">
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+          <strong style="color:#8BE8E1">当前物价口径：国际服 poe.ninja 实时 1D ≈ ${d2e}E</strong>
+          <span class="wk-tag wk-tag-cyan">国际服实时行情</span>
+        </div>
+        <span style="font-size:11px;color:var(--muted)">切换上方「国服（简体匹配）」或顶栏「国服」即刻切换腾讯国服物价口径</span>
+      </div>`;
   }
 
   function ensureProDefaults(f) {
@@ -903,7 +969,42 @@
     CTX = ctx;
     const savedMode = localStorage.getItem("poe2lab_filter_editor_mode");
     if (savedMode === "quick" || savedMode === "pro") UI.mode = savedMode;
+    if (UI.pendingRealm) {
+      const pend = UI.pendingRealm;
+      UI.pendingRealm = "";
+      syncRealm(pend, { silentRender: true, skipRefresh: true });
+    } else if (!isDesktopMode()) {
+      let hasDraft = false;
+      try { hasDraft = Boolean(localStorage.getItem("poe2lab_workshop_state_v1")); } catch {}
+      if (!hasDraft && window.PoE2Realm && typeof window.PoE2Realm.get === "function") {
+        syncRealm(window.PoE2Realm.get(), { silentRender: true, skipRefresh: true });
+      }
+    }
     restorePersistedSounds();
+  }
+
+  function syncRealm(realm, opts = {}) {
+    const norm = (realm === "cn" || realm === "cn_zh") ? "cn" : "global";
+    const targetLang = norm === "cn" ? "cn_zh" : "global_en";
+    if (!CTX) {
+      UI.pendingRealm = norm;
+      return false;
+    }
+    const f = getFilter();
+    const changed = (f.server_lang !== targetLang) || (norm === "cn" && !f.compat_price_patch);
+    f.server_lang = targetLang;
+    if (norm === "cn") {
+      f.compat_price_patch = true;
+    }
+    f.unid_tier_rules._compat_price_patch = Boolean(f.compat_price_patch);
+    CTX.saveState();
+    if (!opts.silentRender) {
+      renderRoot();
+    }
+    if (!opts.skipRefresh && (changed || opts.forceRefresh)) {
+      CTX.scheduleRefresh();
+    }
+    return true;
   }
 
   function setMode(m) {
@@ -1168,8 +1269,9 @@
     const t1 = Number(th.t1_div ?? 0.2);
     const t2 = Number(th.t2_ex ?? 10.0);
     const hideEx = Number(th.hide_below_ex ?? 0.0);
-    const dv = Number(item.divine || 0);
-    const ev = Number(item.exalted || 0);
+    const eff = getItemEffectivePrice(item, f);
+    const dv = eff.divine;
+    const ev = eff.exalted;
     if (dv >= t00 || item.name_en === "Mirror of Kalandra" || item.name_en === "Hinekora's Lock") return "t00";
     if (dv >= t0 || item.name_en === "Divine Orb" || item.name_en === "Perfect Jeweller's Orb") return "t0";
     if (dv >= t1 || ["Greater Jeweller's Orb", "Orb of Annulment", "Chaos Orb", "Fracturing Orb"].includes(item.name_en)) return "t1";
@@ -1191,6 +1293,14 @@
       return true;
     });
 
+    filtered.sort((a, b) => {
+      const pa = getItemEffectivePrice(a, f);
+      const pb = getItemEffectivePrice(b, f);
+      if (pb.divine !== pa.divine) return pb.divine - pa.divine;
+      if (pb.exalted !== pa.exalted) return pb.exalted - pa.exalted;
+      return String(a.name_en || "").localeCompare(String(b.name_en || ""));
+    });
+
     const buckets = { t00: [], t0: [], t1: [], t2: [], t3: [], hide: [] };
     filtered.forEach(it => {
       const t = computeEffectiveTier(it, f);
@@ -1201,7 +1311,11 @@
       const list = buckets[lane.id] || [];
       const rowsHtml = list.slice(0, 60).map(it => {
         const isOv = Boolean(f.item_tier_overrides?.[it.name_en]);
-        const priceStr = formatPriceCn(it);
+        const effP = getItemEffectivePrice(it, f);
+        const priceStr = formatPriceCn(it, f);
+        const cnLiveTag = (isCn && effP.isCnLive)
+          ? `<span class="fp-cn-live-tag" style="display:inline-flex;align-items:center;padding:0 5px;border-radius:4px;font-size:10px;font-weight:700;background:rgba(216,168,90,0.18);color:var(--gold-strong);border:1px solid rgba(216,168,90,0.48);line-height:1.45">国服实盘</span>`
+          : "";
         const cnTitle = it.name_cn || itemLabelCn(it.name_en);
         const catCn = it.category || "通货";
         const upLane = lIdx > 0 ? LANES[lIdx - 1] : null;
@@ -1215,6 +1329,7 @@
               <div class="fp-item-name" title="${esc(cnTitle)}">${esc(cnTitle)}</div>
               <div class="fp-item-sub">
                 <span class="fp-item-price">${esc(priceStr)}</span>
+                ${cnLiveTag}
                 <span>${esc(catCn)}</span>
                 ${isOv ? `<span style="color:#7ee6dd">· 已手调</span>` : ""}
               </div>
@@ -1267,6 +1382,7 @@
     const ovCnt = Object.keys(f.item_tier_overrides || {}).length;
 
     host.innerHTML = `
+      ${getPriceBasisBannerHtml(cat, f)}
       <div class="wk-card">
         <div class="wk-card-hdr">
           <div class="wk-card-title">动态价值门槛滑块（实时重算全部 ${allItems.length} 件经济物品分档）</div>
@@ -1497,6 +1613,9 @@
         attr: "any",
         divine: Number(m.divine || 0),
         exalted: Number(m.exalted || 0),
+        divine_cn: m.divine_cn != null ? Number(m.divine_cn) : null,
+        exalted_cn: m.exalted_cn != null ? Number(m.exalted_cn) : null,
+        cn_price_source: String(m.cn_price_source || ""),
         en_valid: true,
         cn_valid: m.cn_valid !== false,
         is_econ: true,
@@ -1574,8 +1693,10 @@
     }
     dedup.sort((a, b) => {
       if (a.is_econ && b.is_econ) {
-        if ((b.divine || 0) !== (a.divine || 0)) return (b.divine || 0) - (a.divine || 0);
-        if ((b.exalted || 0) !== (a.exalted || 0)) return (b.exalted || 0) - (a.exalted || 0);
+        const pa = getItemEffectivePrice(a, f);
+        const pb = getItemEffectivePrice(b, f);
+        if (pb.divine !== pa.divine) return pb.divine - pa.divine;
+        if (pb.exalted !== pa.exalted) return pb.exalted - pa.exalted;
       }
       if ((b.req_level || 0) !== (a.req_level || 0)) return (b.req_level || 0) - (a.req_level || 0);
       return String(a.name_cn || a.name_en).localeCompare(String(b.name_cn || b.name_en), "zh-CN");
@@ -1636,8 +1757,9 @@
     const shown = items.slice(0, limit);
     const rows = shown.map(item => {
       const checked = isBasePicked(arr, item);
+      const effP = item.is_econ ? getItemEffectivePrice(item) : null;
       const rightTag = item.is_econ
-        ? (item.divine > 0 || item.exalted > 0 ? formatPriceCn(item) : (item.req_level ? `Lv.${item.req_level}` : ""))
+        ? (effP && (effP.divine > 0 || effP.exalted > 0) ? formatPriceCn(item) : (item.req_level ? `Lv.${item.req_level}` : ""))
         : `Lv.${item.req_level || 0}`;
       return `
         <button type="button" class="fp-bp-item ${checked ? "checked" : ""}" role="checkbox" aria-checked="${checked}"
@@ -1876,7 +1998,7 @@
     if (!items.length) { CTX.toast("当前筛选条件下没有底材"); return; }
     let picks = [];
     if (isEconTab) {
-      picks = items.filter(x => (x.divine || 0) >= 0.2 || (x.req_level || 0) >= 19).slice(0, 24);
+      picks = items.filter(x => getItemEffectivePrice(x).divine >= 0.2 || (x.req_level || 0) >= 19).slice(0, 24);
       if (!picks.length) picks = items.slice(0, 12);
     } else {
       const byCat = new Map();
@@ -2801,6 +2923,7 @@
     };
 
     host.innerHTML = `
+      ${getPriceBasisBannerHtml(cat, f)}
       <div class="wk-card">
         <div class="wk-card-hdr">
           <div class="wk-card-title">1. 在线中文掉落语音播报工坊（即时试听 · ${desktop ? "一键装入自动离线合成语音" : "一键安装包自动生成语音"}）</div>
@@ -3312,6 +3435,7 @@
     const usingOverride = Boolean((f.raw_override_text || "").trim());
 
     host.innerHTML = `
+      ${getPriceBasisBannerHtml(cat, f)}
       <div class="wk-card">
         <div class="wk-card-hdr">
           <div class="wk-card-title">过滤器源码编辑器与官方白名单校验</div>
@@ -4147,6 +4271,8 @@
       } catch {}
     };
 
+    const hadDeskSaved = Boolean(localStorage.getItem(LS_DESK_KEY));
+    const hadPendingRealm = Boolean(UI.pendingRealm);
     UI.soundsRestored = false;
     init({
       getState: () => deskState,
@@ -4173,8 +4299,12 @@
         UI.installedFilters = Array.isArray(inst) ? inst : (inst?.filters || []);
       }
 
-      // 首次无本地存档时，按客户端自动探测结果初始化语系与显价补丁防冲突开关
-      if (!localStorage.getItem(LS_DESK_KEY) && UI.desktopEnv) {
+      // 首次无本地存档时，按宿主传入区服或客户端自动探测结果初始化语系与显价补丁防冲突开关
+      if (opts.realm === "cn" || opts.realm === "global") {
+        deskState.filter.server_lang = opts.realm === "cn" ? "cn_zh" : "global_en";
+        if (opts.realm === "cn") deskState.filter.compat_price_patch = true;
+        deskState.filter.unid_tier_rules._compat_price_patch = Boolean(deskState.filter.compat_price_patch);
+      } else if (!hadDeskSaved && !hadPendingRealm && UI.desktopEnv) {
         deskState.filter.server_lang = UI.desktopEnv.recommended_server_lang || "global_en";
         deskState.filter.compat_price_patch = Boolean(UI.desktopEnv.recommended_compat_price_patch);
         deskState.filter.unid_tier_rules._compat_price_patch = deskState.filter.compat_price_patch;
@@ -4188,9 +4318,19 @@
     }
   }
 
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("poe2lab:realm-changed", (ev) => {
+      const r = ev?.detail?.realm;
+      if (r === "cn" || r === "global") {
+        syncRealm(r);
+      }
+    });
+  }
+
   window.PoE2FilterPro = {
     init,
     mountDesktop,
+    syncRealm,
     renderRoot,
     onPreviewUpdated,
     buildPayload,

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,26 @@ from typing import Any
 from config_store import ConfigStore, get_data_dir
 
 FARMING_LEDGER_PATH = get_data_dir() / "farming_ledger.json"
+FARMING_LEDGER_CN_PATH = get_data_dir() / "farming_ledger_cn.json"
 STASH_LEDGER_PATH = get_data_dir() / "stash_ledger.json"
+STASH_LEDGER_CN_PATH = get_data_dir() / "stash_ledger_cn.json"
+
+
+def _normalize_realm(realm: str | None) -> str:
+    return "cn" if str(realm or "").strip().lower() == "cn" else "global"
+
+
+def _resolve_realm_ledger_path(base_path: Path, default_stem: str, realm: str) -> Path:
+    r = _normalize_realm(realm)
+    parent = base_path.parent
+    stem = base_path.stem
+    if stem.endswith("_cn"):
+        stem = stem[:-3]
+    if not stem:
+        stem = default_stem
+    suffix = base_path.suffix or ".json"
+    fname = f"{stem}_cn{suffix}" if r == "cn" else f"{stem}{suffix}"
+    return parent / fname
 
 DEFAULT_STRATEGIES: list[dict[str, Any]] = [
     {"id": "zero_cost", "name": "零成本开荒 / 白图", "cost_ex": 0.0, "desc": "只记产出，不扣门票成本"},
@@ -28,14 +48,21 @@ DEFAULT_STRATEGIES: list[dict[str, Any]] = [
 
 
 class FarmingLedger:
-    """刷图每张图消耗、大货收益与实时 D/小时时薪账本（纯本机持久化）。"""
+    """刷图每张图消耗、大货收益与实时 D/小时时薪账本（纯本机按服区分库持久化）。"""
 
-    def __init__(self, cfg: ConfigStore, path: Path = FARMING_LEDGER_PATH):
+    def __init__(self, cfg: ConfigStore, path: Path | None = None, realm: str | None = None):
         self.cfg = cfg
-        self.path = path
-        self.data: dict[str, Any] = {
-            "strategies": list(DEFAULT_STRATEGIES),
-            "active_strategy_id": cfg.get("active_strategy_id") or "breach_juiced",
+        self._base_path = Path(path) if path is not None else FARMING_LEDGER_PATH
+        self.realm = _normalize_realm(realm if realm is not None else (cfg.get("realm") or "global"))
+        self.path = _resolve_realm_ledger_path(self._base_path, "farming_ledger", self.realm)
+        self.data: dict[str, Any] = self._default_data()
+        self._load()
+
+    def _default_data(self) -> dict[str, Any]:
+        return {
+            "realm": self.realm,
+            "strategies": [dict(s) for s in DEFAULT_STRATEGIES],
+            "active_strategy_id": self.cfg.get("active_strategy_id") or "breach_juiced",
             "session_started_at": time.time(),
             "session_started_str": time.strftime("%H:%M:%S"),
             "baseline_run_count": 0,
@@ -43,7 +70,23 @@ class FarmingLedger:
             "loot_events": [],  # [{"ts", "time", "label", "exalted", "divine", "source"}]
             "dump_baseline": None,  # {"tab_name", "total_divine", "total_exalted", "at"}
         }
-        self._load()
+
+    def set_realm(
+        self,
+        realm: str,
+        map_snap: dict[str, Any] | None = None,
+        d2e: float = 180.0,
+    ) -> dict[str, Any]:
+        """切换刷图账本服区：若服区变更，先保存当前服数据，再切换文件路径并重置/加载目标服数据。"""
+        new_realm = _normalize_realm(realm)
+        if new_realm != self.realm:
+            self._save()
+            self.realm = new_realm
+            self.path = _resolve_realm_ledger_path(self._base_path, "farming_ledger", self.realm)
+            self.data = self._default_data()
+            self._load()
+            self.data["realm"] = self.realm
+        return self.build_hud_summary(map_snap or {}, d2e=d2e)
 
     def _load(self) -> None:
         if self.path.exists():
@@ -51,8 +94,9 @@ class FarmingLedger:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
                     self.data.update(raw)
+                    self.data["realm"] = self.realm
                     if not isinstance(self.data.get("strategies"), list) or not self.data["strategies"]:
-                        self.data["strategies"] = list(DEFAULT_STRATEGIES)
+                        self.data["strategies"] = [dict(s) for s in DEFAULT_STRATEGIES]
                     if not isinstance(self.data.get("loot_events"), list):
                         self.data["loot_events"] = []
             except Exception:
@@ -61,7 +105,17 @@ class FarmingLedger:
     def _save(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+            payload = json.dumps(self.data, ensure_ascii=False, indent=2)
+            tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+            try:
+                tmp.write_text(payload, encoding="utf-8")
+                tmp.replace(self.path)
+            except Exception:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                self.path.write_text(payload, encoding="utf-8")
         except Exception:
             pass
 
@@ -194,6 +248,7 @@ class FarmingLedger:
         profit_per_map_ex = round(net_ex / max(1, cost_runs), 1) if cost_runs > 0 else 0.0
 
         return {
+            "realm": self.realm,
             "active_strategy": strat,
             "strategies": self.data.get("strategies") or DEFAULT_STRATEGIES,
             "session_started": self.data.get("session_started_str") or "",
@@ -214,18 +269,47 @@ class FarmingLedger:
 
 
 class StashValuationEngine:
-    """双轨仓库净资产统计中心：聚合公开页直拉（轨道 A）与私人视觉快照扫描（轨道 B）并记录净资产曲线。"""
+    """双轨仓库净资产统计中心：聚合公开页直拉（轨道 A）与私人视觉快照扫描（轨道 B）并按服区分库持久化。"""
 
-    def __init__(self, path: Path = STASH_LEDGER_PATH):
-        self.path = path
-        self.data: dict[str, Any] = {
+    def __init__(
+        self,
+        path: Path | ConfigStore | None = None,
+        *,
+        cfg: ConfigStore | None = None,
+        realm: str | None = None,
+    ):
+        if path is not None and not isinstance(path, (Path, str)) and hasattr(path, "get"):
+            cfg = path  # type: ignore[assignment]
+            path = None
+        self.cfg = cfg
+        self._base_path = Path(path) if path is not None else STASH_LEDGER_PATH
+        init_realm = realm if realm is not None else (cfg.get("realm") if cfg is not None else "global")
+        self.realm = _normalize_realm(init_realm)
+        self.path = _resolve_realm_ledger_path(self._base_path, "stash_ledger", self.realm)
+        self.data: dict[str, Any] = self._default_data()
+        self._load()
+
+    def _default_data(self) -> dict[str, Any]:
+        return {
+            "realm": self.realm,
             "tabs": {},  # tab_key -> tab_obj
             "alerts": [],
             "history": [],  # [{"at", "total_divine", "total_exalted", "tab_count"}]
             "last_public_sync": "",
             "last_visual_scan": "",
         }
-        self._load()
+
+    def set_realm(self, realm: str) -> dict[str, Any]:
+        """切换仓库估值账本服区：若服区变更，先保存当前服数据，再切换文件路径并重置/加载目标服数据。"""
+        new_realm = _normalize_realm(realm)
+        if new_realm != self.realm:
+            self._save()
+            self.realm = new_realm
+            self.path = _resolve_realm_ledger_path(self._base_path, "stash_ledger", self.realm)
+            self.data = self._default_data()
+            self._load()
+            self.data["realm"] = self.realm
+        return self.get_overview()
 
     def _load(self) -> None:
         if self.path.exists():
@@ -233,6 +317,7 @@ class StashValuationEngine:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
                     self.data.update(raw)
+                    self.data["realm"] = self.realm
                     if not isinstance(self.data.get("tabs"), dict):
                         self.data["tabs"] = {}
                     if not isinstance(self.data.get("history"), list):
@@ -243,7 +328,17 @@ class StashValuationEngine:
     def _save(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+            payload = json.dumps(self.data, ensure_ascii=False, indent=2)
+            tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+            try:
+                tmp.write_text(payload, encoding="utf-8")
+                tmp.replace(self.path)
+            except Exception:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                self.path.write_text(payload, encoding="utf-8")
         except Exception:
             pass
 
@@ -323,6 +418,7 @@ class StashValuationEngine:
 
         return {
             "ok": True,
+            "realm": self.realm,
             "tab_count": len(tabs),
             "total_items": tot_items,
             "total_divine": tot_d,

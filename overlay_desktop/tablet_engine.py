@@ -578,12 +578,19 @@ def appraise_bag_or_stash_item(
     market_snap: dict[str, Any] | None = None,
     d2e: float = 180.0,
     d2c: float = 60.0,
+    realm: str = "global",
 ) -> dict[str, Any]:
-    """统一估价背包/仓库单格物品：优先碑牌与引路石，其次匹配 1.0 实时 530+ 通货/预兆/符文/灵魂核心/碎片/暗金市价（含堆叠数量）。"""
+    """统一估价背包/仓库单格物品：优先碑牌与引路石，其次匹配 1.0 实时 530+ 通货/预兆/符文/灵魂核心/碎片/暗金市价（含堆叠数量）。
+
+    当 realm == 'cn' 时，市场快查优先命中 `market_snap['cn_live']['prices_map']` 国服实盘价格；
+    未命中且条目有 `divine > 0` 时按传入国服汇率 `d2e` 重算 `exalted`。
+    """
+    active_realm = "cn" if str(realm or "global").strip().lower() == "cn" else "global"
     # P0-1: 复用统一补丁清洗器，剥离神圣石=248E / ◆混沌石=12E / [12E] / 【2.5D】 等补丁标
     clean_raw = strip_all_patch_tags(raw_text or "")
     tw = appraise_tablet_or_waystone(clean_raw, item_obj=item_obj, d2e=d2e, d2c=d2c)
     if tw.get("ok"):
+        tw["realm"] = active_realm
         return tw
 
     # 提取头部名称 + 堆叠数量，查 1.0 实时行情库（让 12×12 / 24×24 仓库页与背包通用估价直接可用！）
@@ -638,37 +645,136 @@ def appraise_bag_or_stash_item(
 
     unit_ex = 0.0
     matched_title = name or base
-    for cand in cands:
-        clow = _to_sc(cand).lower()
-        if clow in builtin_ex:
-            unit_ex = builtin_ex[clow]
-            matched_title = cand
-            break
+    price_source = "builtin"
 
+    def _norm_mkt_key(s: str) -> str:
+        return re.sub(r"[\s''`\-·•_]+", "", str(s or "").strip().lower())
+
+    cand_lows: set[str] = set()
+    cand_norms: set[str] = set()
+    for c in cands:
+        cl = c.lower()
+        cand_lows.add(cl)
+        cand_norms.add(_norm_mkt_key(c))
+        sc = _to_sc(c)
+        if sc:
+            cand_lows.add(sc.lower())
+            cand_norms.add(_norm_mkt_key(sc))
+        en_c = _lookup_zh_to_en(c)
+        if en_c:
+            cand_lows.add(en_c.lower())
+            cand_norms.add(_norm_mkt_key(en_c))
+    cand_norms.discard("")
+
+    def _cn_rec_ex(rec: dict[str, Any]) -> float:
+        re_v = float(rec.get("exalted") or 0.0)
+        if re_v > 0:
+            return re_v
+        rd_v = float(rec.get("divine") or 0.0)
+        if rd_v > 0:
+            return rd_v * d2e_safe
+        rc_v = float(rec.get("chaos") or 0.0)
+        if rc_v > 0:
+            return rc_v * e_per_c
+        return 0.0
+
+    # 1) 国服优先查 cn_live.prices_map 实盘价格
+    cn_prices_map: dict[str, Any] = {}
+    cn_by_norm: dict[str, dict[str, Any]] = {}
+    if active_realm == "cn" and isinstance(market_snap, dict):
+        cn_live = market_snap.get("cn_live")
+        if isinstance(cn_live, dict) and isinstance(cn_live.get("prices_map"), dict):
+            cn_prices_map = cn_live["prices_map"]
+            for k_raw, rec in cn_prices_map.items():
+                if not isinstance(rec, dict):
+                    continue
+                for ck in (str(k_raw or ""), str(rec.get("name_cn") or ""), str(rec.get("name_en") or ""), str(rec.get("name") or "")):
+                    nk = _norm_mkt_key(ck)
+                    if nk:
+                        cn_by_norm.setdefault(nk, rec)
+            for c_key in list(cand_lows):
+                hit_cn = cn_prices_map.get(c_key)
+                if isinstance(hit_cn, dict):
+                    ex_v = _cn_rec_ex(hit_cn)
+                    if ex_v > 0:
+                        unit_ex = ex_v
+                        matched_title = str(hit_cn.get("name_cn") or hit_cn.get("name") or matched_title)
+                        price_source = "cn_live"
+                        break
+            if unit_ex <= 0:
+                for c_orig in cands:
+                    hit_cn = cn_prices_map.get(c_orig) or cn_prices_map.get(_to_sc(c_orig))
+                    if isinstance(hit_cn, dict):
+                        ex_v = _cn_rec_ex(hit_cn)
+                        if ex_v > 0:
+                            unit_ex = ex_v
+                            matched_title = str(hit_cn.get("name_cn") or hit_cn.get("name") or matched_title)
+                            price_source = "cn_live"
+                            break
+            if unit_ex <= 0:
+                for nk in cand_norms:
+                    hit_cn = cn_by_norm.get(nk)
+                    if isinstance(hit_cn, dict):
+                        ex_v = _cn_rec_ex(hit_cn)
+                        if ex_v > 0:
+                            unit_ex = ex_v
+                            matched_title = str(hit_cn.get("name_cn") or hit_cn.get("name") or matched_title)
+                            price_source = "cn_live"
+                            break
+
+    # 2) 查标准市场行情表（国服未命中 cn_live 且有 divine > 0 时按传入国服 d2e 重算 exalted）
     if unit_ex <= 0 and isinstance(market_snap, dict):
         mkt_items = market_snap.get("items") or []
-        cand_lows = set()
-        for c in cands:
-            cand_lows.add(c.lower())
-            sc = _to_sc(c)
-            if sc:
-                cand_lows.add(sc.lower())
-            en_c = _lookup_zh_to_en(c)
-            if en_c:
-                cand_lows.add(en_c.lower())
         for it in mkt_items:
             if not isinstance(it, dict):
                 continue
             cn_n = str(it.get("name_cn") or "").strip().lower()
             en_n = str(it.get("name_en") or it.get("name") or "").strip().lower()
-            if (cn_n and cn_n in cand_lows) or (en_n and en_n in cand_lows):
-                ex_v = float(it.get("exalted") or 0.0)
-                if ex_v <= 0 and float(it.get("divine") or 0.0) > 0:
-                    ex_v = float(it.get("divine")) * d2e_safe
+            if (cn_n and (cn_n in cand_lows or _norm_mkt_key(cn_n) in cand_norms)) or (
+                en_n and (en_n in cand_lows or _norm_mkt_key(en_n) in cand_norms)
+            ):
+                if active_realm == "cn":
+                    cross_cn = (
+                        cn_prices_map.get(it.get("name_cn") or "")
+                        or cn_prices_map.get(cn_n)
+                        or cn_prices_map.get(it.get("name_en") or "")
+                        or cn_prices_map.get(en_n)
+                        or cn_by_norm.get(_norm_mkt_key(cn_n))
+                        or cn_by_norm.get(_norm_mkt_key(en_n))
+                    )
+                    if isinstance(cross_cn, dict):
+                        ex_v = _cn_rec_ex(cross_cn)
+                        if ex_v > 0:
+                            unit_ex = ex_v
+                            matched_title = str(cross_cn.get("name_cn") or it.get("name_cn") or it.get("name") or name)
+                            price_source = "cn_live"
+                            break
+                    div_v = float(it.get("divine") or 0.0)
+                    if div_v > 0:
+                        ex_v = div_v * d2e_safe
+                        price_source = "cn_rate_scaled"
+                    else:
+                        ex_v = float(it.get("exalted") or 0.0)
+                        price_source = "cn_fallback_ex"
+                else:
+                    ex_v = float(it.get("exalted") or 0.0)
+                    if ex_v <= 0 and float(it.get("divine") or 0.0) > 0:
+                        ex_v = float(it.get("divine")) * d2e_safe
+                    price_source = "global_market"
                 if ex_v > 0:
                     unit_ex = ex_v
                     matched_title = str(it.get("name_cn") or it.get("name") or name)
                     break
+
+    # 3) 离线 / 高频核心通货兜底（按传入 d2e / e_per_c 计算）
+    if unit_ex <= 0:
+        for cand in cands:
+            clow = _to_sc(cand).lower()
+            if clow in builtin_ex:
+                unit_ex = builtin_ex[clow]
+                matched_title = cand
+                price_source = "builtin"
+                break
 
     if unit_ex <= 0:
         return {"ok": False, "kind": "other", "error": f"「{matched_title}」非碑牌/引路石且未命中通货/暗金定价表（如需查稀有装备请按 Ctrl+D）"}
@@ -682,6 +788,8 @@ def appraise_bag_or_stash_item(
     return {
         "ok": True,
         "kind": "currency",
+        "realm": active_realm,
+        "price_source": price_source,
         "title_cn": f"{matched_title} ×{stack_size}" if stack_size > 1 else matched_title,
         "base_cn": matched_title,
         "short_badge": short_b,
@@ -885,9 +993,11 @@ class BagValuationManager:
         d2c: float = 60.0,
         screen_w: int = 1920,
         screen_h: int = 1080,
+        realm: str = "",
     ) -> dict[str, Any]:
         """根据当前鼠标屏幕坐标精确映射到当前网格对应格子并贴价签（仅接受框内悬停，彻底杜绝框外连扫误填 0,0）。"""
-        res = appraise_bag_or_stash_item(raw_text, market_snap=market_snap, d2e=d2e, d2c=d2c)
+        use_realm = realm if realm in ("global", "cn") else (self.cfg.get("realm") or "global")
+        res = appraise_bag_or_stash_item(raw_text, market_snap=market_snap, d2e=d2e, d2c=d2c, realm=use_realm)
         if not res.get("ok"):
             return res
 
@@ -1076,7 +1186,7 @@ class BagValuationManager:
             for it in raw_items:
                 gx = int(it.get("x") or 0)
                 gy = int(it.get("y") or 0)
-                app = appraise_bag_or_stash_item(item_obj=it, market_snap=market_snap, d2e=d2e, d2c=d2c)
+                app = appraise_bag_or_stash_item(item_obj=it, market_snap=market_snap, d2e=d2e, d2c=d2c, realm=realm)
                 if app.get("ok"):
                     self.put_cell(gx, gy, app)
                     priced_cnt += 1

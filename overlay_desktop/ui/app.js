@@ -9,12 +9,25 @@
     price: ["查价与 AI 识装", "Ctrl+D 多档查价 · Alt+X 截图识装 · Alt+G 地面估价"],
     maps: ["刷图 HUD 与收益榜", "Client.txt 实时计时 · 透明穿透 HUD · 1.0 全服搬砖榜"],
     stash: ["仓库估值与盯盘", "公开仓直拉 · Alt+V AI 扫私人仓 · 通货/暗金价格提醒"],
-    patches: ["客户端补丁工坊", "国际服完整汉化 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 自动刷价"],
+    patches: ["客户端补丁工坊", "国际服完整汉化 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 航海挖坟直显 · 自动刷价"],
     macros: ["指令 · 正则 · 换汇", "单键单动作指令 · 引路石双语避坑正则 · 实时汇率换算"],
     campaign: ["1.0 开荒奖励清单", "Alt+C 随时呼出核对永久天赋点、精魂与元素抗性"],
     settings: ["双服 · 热键 · 构筑", "国际服/国服配置 · 全局热键诊断 · PoB2 换装算伤"],
     manual: ["使用说明与排障", "无边框设置 · 关闭官方 AI 助手防冲突 · 快捷键速查"],
   };
+
+  function getViewMeta(tab) {
+    if (tab === "patches") {
+      const isCn = STATE.config.realm === "cn";
+      return [
+        "客户端补丁工坊",
+        isCn
+          ? "图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 航海挖坟直显 · 自动刷价"
+          : "国际服完整汉化 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 航海挖坟直显 · 自动刷价",
+      ];
+    }
+    return VIEW_META[tab] || null;
+  }
 
   const REGEX_PRESETS = [
     { id: "no_regen", kind: "avoid", label: "无法回复/再生生命魔力", cn: "无法(回复|再生)", en: "cannot reg" },
@@ -211,7 +224,7 @@
   function switchTab(tab) {
     const t = TABS.includes(tab) ? tab : "price";
     STATE.activeTab = t;
-    const meta = VIEW_META[t];
+    const meta = getViewMeta(t);
     if (meta) {
       const ttl = document.getElementById("active-view-title");
       const sub = document.getElementById("active-view-sub");
@@ -269,8 +282,58 @@
   }
 
   /* ==================== Realm & Telemetry ==================== */
+  let _lastSettingsRealm = "";
+  let _lastManualRealmAt = 0;
+  let _lastManualRealmVal = "";
+
+  function syncRealmScopedUi(isCn) {
+    const realmKey = isCn ? "cn" : "global";
+
+    // Sub-Tab 5 button label adapts cleanly to active realm
+    const utilBtn = document.getElementById("pp-subtab-utilities")
+      || document.querySelector('.sub-seg-btn[data-sub-group="patches"][data-sub="utilities"]');
+    if (utilBtn) {
+      utilBtn.textContent = isCn ? "稳帧优化 · 工具" : "汉化 · 油猴 · 稳帧";
+    }
+
+    // Patch Workshop titlebar subtitle adapts dynamically
+    if (STATE.activeTab === "patches") {
+      const subEl = document.getElementById("active-view-sub");
+      const meta = getViewMeta("patches");
+      if (subEl && meta) subEl.textContent = meta[1];
+    }
+
+    // Settings page primary/secondary dual-realm blocks (active pinned top & expanded)
+    const gBlock = document.getElementById("set-block-global");
+    const cBlock = document.getElementById("set-block-cn");
+    const gBadge = document.getElementById("set-badge-global");
+    const cBadge = document.getElementById("set-badge-cn");
+    const realmChanged = _lastSettingsRealm !== realmKey;
+    _lastSettingsRealm = realmKey;
+
+    if (gBlock) {
+      gBlock.classList.toggle("is-primary", !isCn);
+      gBlock.classList.toggle("is-secondary", isCn);
+      if (realmChanged) gBlock.open = !isCn;
+    }
+    if (cBlock) {
+      cBlock.classList.toggle("is-primary", isCn);
+      cBlock.classList.toggle("is-secondary", !isCn);
+      if (realmChanged) cBlock.open = isCn;
+    }
+    if (gBadge) {
+      gBadge.textContent = !isCn ? "当前激活服区" : "备用服区 · 点击展开";
+      gBadge.className = "pill realm-block-badge" + (!isCn ? " pill-cyan" : "");
+    }
+    if (cBadge) {
+      cBadge.textContent = isCn ? "当前激活服区" : "备用服区 · 点击展开";
+      cBadge.className = "pill realm-block-badge" + (isCn ? " pill-crimson" : "");
+    }
+  }
+
   function renderRealmAndTelemetry() {
     const isCn = STATE.config.realm === "cn";
+    document.body.dataset.realm = isCn ? "cn" : "global";
     const btnG = document.getElementById("btn-realm-global");
     const btnC = document.getElementById("btn-realm-cn");
     if (btnG) btnG.className = "realm-btn" + (!isCn ? " active-global" : "");
@@ -281,6 +344,7 @@
     const btnCmp = document.getElementById("btn-compact");
     if (btnCmp) btnCmp.classList.toggle("active", Boolean(STATE.config.compact_mode));
     document.body.classList.toggle("compact-mode", Boolean(STATE.config.compact_mode));
+    syncRealmScopedUi(isCn);
     syncGlobalZhUiState();
 
     const m = STATE.market || {};
@@ -323,13 +387,91 @@
     updateConverter();
   }
 
-  async function setRealm(realm) {
-    STATE.config.realm = realm === "cn" ? "cn" : "global";
-    STATE.regexLang = STATE.config.realm === "cn" ? "cn" : "en";
-    await apiCall("update_config", { realm: STATE.config.realm });
+  function _applyRealmSyncPayload(targetRealm, payload, opts = {}) {
+    const next = targetRealm === "cn" ? "cn" : "global";
+    const isCn = next === "cn";
+    const data = payload && typeof payload === "object" ? payload : null;
+
+    if (data && data.config && typeof data.config === "object") {
+      STATE.config = Object.assign(STATE.config, data.config);
+    }
+    STATE.config.realm = next;
+    STATE.regexLang = isCn ? "cn" : "en";
+
+    if (data && data.market && data.market.item_count) {
+      STATE.market = data.market;
+    }
+
+    const stashAcctInp = document.getElementById("stash-acct-inp");
+    if (stashAcctInp && document.activeElement !== stashAcctInp) {
+      stashAcctInp.value = isCn ? (STATE.config.account_name_cn || "") : (STATE.config.account_name_global || "");
+    }
+
+    if (data && data.config) {
+      hydrateSettingsForm();
+    }
+
     renderRealmAndTelemetry();
     renderRegexBuilder();
-    toast(STATE.config.realm === "cn" ? "已切换至：腾讯国服 CN" : "已切换至：国际服 Global");
+
+    if (data && data.patches) {
+      renderPatchesOverview(data.patches);
+    } else if (!opts.skipFallbackRefresh && hasBridge()) {
+      refreshPatches();
+    }
+
+    if (data && data.stash) {
+      renderStash(data.stash);
+    } else if (!opts.skipFallbackRefresh && hasBridge() && (opts.forceRefreshAll || STATE.activeTab === "stash")) {
+      refreshStash();
+    }
+
+    if (data && data.farming) {
+      renderFarmingAndHud(data.farming, data.hud_state || null);
+    }
+
+    if (data && data.maps) {
+      renderMaps(data.maps);
+    } else if (!opts.skipFallbackRefresh && hasBridge() && (opts.forceRefreshAll || STATE.activeTab === "maps")) {
+      refreshMaps();
+    }
+
+    if (!opts.skipStatusCheck) {
+      checkPricePatchStatus();
+    }
+    renderPriceAlerts();
+
+    if (!opts.skipFilterSync && window.PoE2FilterPro && typeof window.PoE2FilterPro.syncRealm === "function") {
+      try {
+        window.PoE2FilterPro.syncRealm(next);
+      } catch (e) {
+        console.warn("[PoE2OverlayUI] FilterPro.syncRealm failed:", e);
+      }
+    }
+  }
+
+  async function setRealm(realm) {
+    const next = realm === "cn" ? "cn" : "global";
+    const isCn = next === "cn";
+    _lastManualRealmVal = next;
+    _lastManualRealmAt = Date.now();
+
+    STATE.config.realm = next;
+    STATE.regexLang = isCn ? "cn" : "en";
+    renderRealmAndTelemetry();
+    renderRegexBuilder();
+
+    let res = null;
+    if (hasBridge()) {
+      res = await apiCall("set_realm", next);
+      if (!res) {
+        await apiCall("update_config", { realm: next });
+      }
+    }
+
+    _lastManualRealmAt = Date.now();
+    _applyRealmSyncPayload(next, res, { skipStatusCheck: false, skipFallbackRefresh: false });
+    toast(isCn ? "已切换至：腾讯国服 CN" : "已切换至：国际服 Global");
   }
 
   async function toggleCompact() {
@@ -1185,6 +1327,36 @@
     }
 
     _updateProcAndWarnBanner(Boolean(ov.poe2_running), ov.poe2_procs || []);
+
+    // Cross-realm game directory mismatch warning bar
+    const mismatchBar = document.getElementById("pp-realm-mismatch-bar");
+    const mismatchTxt = document.getElementById("pp-realm-mismatch-text");
+    const switchMatchBtn = document.getElementById("btn-pp-switch-match-dir");
+    if (mismatchBar) {
+      const isMismatch = ov.realm_dir_mismatch === true;
+      mismatchBar.hidden = !isMismatch;
+      if (isMismatch) {
+        const isCn = (ov.realm || STATE.config.realm) === "cn";
+        const fallbackMsg = isCn
+          ? "当前处于「腾讯国服」，但绑定目录为「国际服」客户端！跨服写入会导致补丁异常，请先切回本机国服目录。"
+          : "当前处于「国际服」，但绑定目录为「腾讯国服」客户端！跨服写入会导致补丁异常，请先切回本机国际服目录。";
+        if (mismatchTxt) {
+          mismatchTxt.textContent = String(ov.realm_dir_mismatch_msg || ov.realm_mismatch_msg || fallbackMsg);
+        }
+        const matchDir = String(ov.realm_matching_dir || "").trim();
+        if (switchMatchBtn) {
+          if (matchDir) {
+            switchMatchBtn.hidden = false;
+            switchMatchBtn.textContent = isCn ? "⚡ 一键切到本机国服目录" : "⚡ 一键切到本机国际服目录";
+            switchMatchBtn.title = matchDir;
+            switchMatchBtn.onclick = () => saveGameDir(matchDir);
+          } else {
+            switchMatchBtn.hidden = true;
+            switchMatchBtn.onclick = null;
+          }
+        }
+      }
+    }
 
     if (chipsBox) {
       const installs = ov.installations || [];
@@ -5653,7 +5825,7 @@
     STATE.market.updated_at = "14:20";
     STATE.market.cn_live = { available: true, item_count: 415, rates: { divine_to_exalted: 186, divine_to_chaos: 31 } };
     const verEl = document.getElementById("app-ver");
-    if (verEl) verEl.textContent = "v2.7.0";
+    if (verEl) verEl.textContent = "v2.10.1";
 
     PP_CUSTOM.catalog = {
       colors: [
@@ -5957,10 +6129,26 @@
 
   function onRealmChanged(payload) {
     if (!payload) return;
-    if (payload.config) STATE.config = payload.config;
-    else if (payload.realm) STATE.config.realm = payload.realm;
-    if (typeof updateRealmButtons === "function") updateRealmButtons();
-    if (typeof renderTopMarket === "function") renderTopMarket();
+    const rawRealm = String(payload.realm || (payload.config && payload.config.realm) || "").trim().toLowerCase();
+    const next = rawRealm === "cn" ? "cn" : (rawRealm === "global" ? "global" : STATE.config.realm);
+    const isCn = next === "cn";
+    const isEcho = next === _lastManualRealmVal && (Date.now() - _lastManualRealmAt) < 1500;
+
+    if (isEcho) {
+      _applyRealmSyncPayload(next, payload, {
+        skipStatusCheck: true,
+        skipFallbackRefresh: true,
+        skipFilterSync: true,
+      });
+      return;
+    }
+
+    _applyRealmSyncPayload(next, payload, {
+      skipStatusCheck: false,
+      skipFallbackRefresh: false,
+      forceRefreshAll: true,
+    });
+    toast(isCn ? "已同步切换至：腾讯国服 CN" : "已同步切换至：国际服 Global");
   }
 
   async function calibrateBagGrid() {

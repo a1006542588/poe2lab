@@ -147,12 +147,14 @@
     .ws-tab { padding: 5px 6px; font-size: 12px; gap: 0; }
     .ws-tab .ic, .fx-mini-btn .ic { display: none; }
     .fx-mini-btn { padding: 3px 6px; font-size: 11.5px; }
+    .realm-seg-btn { padding: 3px 7px; font-size: 11px; }
     .topbar-user-pill { padding: 4px 8px; gap: 6px; font-size: 12px; }
     .topbar-right { gap: 4px; }
     .app-topbar { gap: 6px; padding: 0 10px; }
   }
   @media (max-width: 1320px) and (min-width: 761px) {
     .ws-tab { padding: 4px 6px; font-size: 12px; }
+    .realm-seg-btn { padding: 2px 6px; font-size: 11px; }
     .guest-quota-pill { padding: 3px 7px; font-size: 11.5px; }
     .topbar-fx-grp { display: none; }
   }
@@ -163,6 +165,32 @@
     border-radius: 99px; background: linear-gradient(90deg, transparent, var(--gold-strong), transparent);
   }
   .topbar-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+  .topbar-realm-seg {
+    display: inline-flex; align-items: center; gap: 2px;
+    padding: 2px; border-radius: 999px; flex-shrink: 0;
+    background: rgba(12, 10, 14, 0.88);
+    border: 1px solid var(--border);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+  }
+  .realm-seg-btn {
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    line-height: 1.35; cursor: pointer; white-space: nowrap;
+    transition: color 0.16s var(--ease-snap), background-color 0.16s var(--ease-snap), border-color 0.16s var(--ease-snap), box-shadow 0.16s ease;
+  }
+  .realm-seg-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+  .realm-seg-btn.active {
+    color: var(--gold-strong);
+    background: linear-gradient(180deg, rgba(216, 168, 90, 0.26) 0%, rgba(216, 168, 90, 0.11) 100%);
+    border-color: var(--gold-border);
+    box-shadow: inset 0 1px 0 rgba(242, 206, 132, 0.28), 0 0 10px rgba(216, 168, 90, 0.18);
+  }
+  .realm-seg-btn.cn.active {
+    color: #FFB4BA;
+    background: linear-gradient(180deg, rgba(214, 69, 80, 0.28) 0%, rgba(156, 36, 48, 0.16) 100%);
+    border-color: rgba(214, 69, 80, 0.62);
+    box-shadow: inset 0 1px 0 rgba(255, 180, 186, 0.26), 0 0 10px rgba(214, 69, 80, 0.24);
+  }
   .topbar-fx-grp {
     display: inline-flex; align-items: center; gap: 3px;
     padding: 2px; border-radius: 8px;
@@ -1997,6 +2025,8 @@
   }
   @media (max-width: 760px) {
     .app-topbar { height: auto; flex-wrap: wrap; padding: 7px 10px; gap: 6px; }
+    .topbar-realm-seg { padding: 2px; }
+    .realm-seg-btn { padding: 2px 7px; font-size: 11px; }
     .ws-nav { order: 3; flex: 1 0 100%; max-width: 100%; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
     .ws-nav::-webkit-scrollbar { display: none; }
     .shell, .ws-page { height: calc(100dvh - 96px); }

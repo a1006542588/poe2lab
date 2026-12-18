@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/static/styles/workbench.css?v=9">
+<link rel="stylesheet" href="/static/styles/workbench.css?v=10">
 <link rel="stylesheet" href="/static/styles/md_reader.css?v=1">
 <link rel="stylesheet" href="/static/styles/workshop.css?v=7">
 <link rel="stylesheet" href="/static/styles/filter_pro.css?v=4">
@@ -26,11 +26,11 @@
       <img class="brand-badge" src="/static/p2l-logo.png?v=2" alt="流放实验室" />
       <span>流放实验室</span>
     </div>
-    <button type="button" class="topbar-desktop-btn" id="topbar-desktop-btn" onclick="openDesktopHelper()" title="流放实验室桌面悬浮助手 v1.5（国际服+腾讯国服二合一：Ctrl+D多档查价 / 一键传送藏身处 / AI截图地面仓库估值 / 透明刷图HUD）">
+    <button type="button" class="topbar-desktop-btn" id="topbar-desktop-btn" onclick="openDesktopHelper()" title="流放实验室桌面悬浮助手 v2.10（国际服+腾讯国服二合一：Ctrl+D多档查价 / 一键传送藏身处 / AI截图地面仓库估值 / 透明刷图HUD）">
       <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       <span class="tdb-full">桌面悬浮助手</span>
       <span class="tdb-short">桌面端</span>
-      <span class="tdb-ver mono-num">v2.0</span>
+      <span class="tdb-ver mono-num">v2.10</span>
     </button>
   </div>
 
@@ -75,6 +75,10 @@
   </nav>
 
   <div class="topbar-right">
+    <div class="topbar-realm-seg" id="topbar-realm-seg" role="group" aria-label="全站区服切换" title="全站记忆区服切换：实时市价、过滤工坊物价口径、异界石正则与桌面端指引全站联动">
+      <button type="button" class="realm-seg-btn active" data-realm="global" aria-pressed="true" onclick="window.PoE2Realm && PoE2Realm.set('global')">国际服</button>
+      <button type="button" class="realm-seg-btn cn" data-realm="cn" aria-pressed="false" onclick="window.PoE2Realm && PoE2Realm.set('cn')">国服</button>
+    </div>
     <div class="topbar-fx-grp">
       <button class="fx-mini-btn fx-shrine-btn" onclick="PoE2FX.openShrineModal(true)" title="瓦尔命途神龛：模拟神圣石/魔镜掉宝光柱与今日刷图运势占卜">
         <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="12 2 19 9 12 22 5 9 12 2"/></svg>
@@ -2087,7 +2091,7 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/app/core.js?v=7"></script>
+<script src="/static/app/core.js?v=8"></script>
 <script src="/static/app/plaza.js?v=4"></script>
 <script src="/static/app/account.js?v=5"></script>
 <script src="/static/app/settings.js"></script>
@@ -2098,17 +2102,17 @@
 <script src="/static/app/updates.js"></script>
 <script src="/static/app/bases.js"></script>
 <script src="/static/app/conversations.js?v=2"></script>
-<script src="/static/app/market.js?v=4"></script>
+<script src="/static/app/market.js?v=5"></script>
 <script src="/static/bd_viewer.js?v=4"></script>
 <script src="/static/app/builds.js?v=11"></script>
 <script src="/static/md_reader.js?v=1"></script>
-<script src="/static/app/chat.js?v=3"></script>
+<script src="/static/app/chat.js?v=4"></script>
 <script src="/static/app/tree_and_tools.js?v=6"></script>
 <script src="/static/poe2_fx.js?v=2"></script>
 <script src="/static/rag3d.js"></script>
 <script src="/static/forge.js?v=16"></script>
 <script src="/static/app/player_hub.js?v=1"></script>
-<script src="/static/app/filter_pro.js?v=4"></script>
-<script src="/static/app/workshop.js?v=21"></script>
+<script src="/static/app/filter_pro.js?v=5"></script>
+<script src="/static/app/workshop.js?v=22"></script>
 </body>
 </html>

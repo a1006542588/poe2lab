@@ -388,6 +388,7 @@
     const ratePill = document.getElementById("mkt-rate-pill");
     const cookieBadge = document.getElementById("mkt-cookie-badge");
     const isCn = state.realm === "cn";
+    if (document.body) document.body.dataset.realm = isCn ? "cn" : "global";
     if (realmBtn) {
       realmBtn.textContent = `${isCn ? "腾讯国服" : "国际服"} · ${state.league || (isCn ? "国服" : "Global")}`;
       realmBtn.classList.toggle("is-cn", isCn);
@@ -2289,6 +2290,7 @@
     if (!a || !a.market_get_meta) return;
     const m = await a.market_get_meta();
     if (!m || !m.ok) return;
+    const prevRealm = state.realm;
     state.meta = m;
     state.realm = m.realm || "global";
     state.league = m.league || "";
@@ -2304,9 +2306,11 @@
     fillSelect("f-indexed", m.indexed_options, false);
     if (m.sale_types) fillSelect("f-sale-type", m.sale_types, false);
     if (m.ultimatum_hints) fillSelect("f-ultimatum-hint", m.ultimatum_hints, false);
-    if (!preserveForm) {
+    if (!preserveForm || prevRealm !== state.realm) {
       const stEl = document.getElementById("f-status");
       if (stEl) stEl.value = state.realm === "cn" ? "securable" : "available";
+    }
+    if (!preserveForm) {
       const sortEl = document.getElementById("f-sort");
       if (sortEl) sortEl.value = "price_asc";
     }
@@ -2315,6 +2319,71 @@
     renderHistory(m.history || []);
     renderBlacklist();
     renderStatGroups();
+  }
+
+  // Real-time realm sync pushed from main overlay window
+  function onRealmChanged(payload) {
+    if (!payload) return;
+    const rawRealm = String(payload.realm || (payload.config && payload.config.realm) || "").trim().toLowerCase();
+    if (rawRealm !== "cn" && rawRealm !== "global") return;
+    if (rawRealm === state.realm) return;
+
+    state.realm = rawRealm;
+    const isCn = state.realm === "cn";
+    const cfg = payload.config && typeof payload.config === "object" ? payload.config : null;
+
+    if (payload.league) {
+      state.league = String(payload.league);
+    } else if (cfg) {
+      state.league = isCn
+        ? String(cfg.cn_league || state.league || "瓦尔克拉斯征服者")
+        : String(cfg.global_league || state.league || "Standard");
+    }
+
+    if (typeof payload.has_cookie === "boolean") {
+      state.hasCookie = payload.has_cookie;
+    } else if (cfg) {
+      state.hasCookie = Boolean(String(isCn ? (cfg.cn_poesessid || "") : (cfg.global_poesessid || "")).trim());
+    }
+
+    const cnLiveRates = isCn && payload.market && payload.market.cn_live && payload.market.cn_live.rates;
+    const payRates = cnLiveRates || payload.rates || (payload.market && payload.market.rates);
+    const directD2e = Number(payload.d2e || 0);
+    if (directD2e > 0) {
+      if (!state.meta) state.meta = {};
+      state.meta.rates = Object.assign({}, state.meta.rates || {}, { d2e: Math.round(directD2e) });
+    } else if (payRates) {
+      const d2e = Number(payRates.d2e || payRates.divine_to_exalted || 0);
+      if (d2e > 0) {
+        if (!state.meta) state.meta = {};
+        state.meta.rates = Object.assign({}, state.meta.rates || {}, { d2e: Math.round(d2e) });
+      }
+    } else if (isCn && cfg && Number(cfg.cn_de_rate) > 0) {
+      if (!state.meta) state.meta = {};
+      state.meta.rates = Object.assign({}, state.meta.rates || {}, { d2e: Math.round(Number(cfg.cn_de_rate)) });
+    }
+
+    renderTopMeta();
+
+    const targetStatus = isCn ? "securable" : "available";
+    const stEl = document.getElementById("f-status");
+    if (stEl && Array.from(stEl.options).some((o) => o.value === targetStatus)) {
+      stEl.value = targetStatus;
+    }
+    const tab = activeTab();
+    if (tab && tab.formParams) {
+      tab.formParams.status = targetStatus;
+    }
+
+    showToast(isCn ? "已随主窗口切换至腾讯国服" : "已随主窗口切换至国际服");
+
+    if (api() && typeof api().market_get_meta === "function") {
+      loadMeta(true).then(() => {
+        const stAfter = document.getElementById("f-status");
+        if (stAfter) stAfter.value = state.realm === "cn" ? "securable" : "available";
+        renderTopMeta();
+      }).catch(() => {});
+    }
   }
 
   // Called by Python when opening via Alt+S or from Ctrl+D popup with prefilled query!
@@ -2342,6 +2411,7 @@
 
   window.PoE2MarketUI = {
     toggleRealm,
+    onRealmChanged,
     setBilingual,
     cycleOpacity,
     togglePin,
@@ -2366,6 +2436,10 @@
     expandToMain,
     close,
   };
+
+  window.PoE2MarketOverlay = Object.assign(window.PoE2MarketOverlay || {}, {
+    onRealmChanged,
+  });
 
   function isEditableEl(el) {
     if (!el) return false;

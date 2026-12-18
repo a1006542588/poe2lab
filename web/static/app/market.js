@@ -1,6 +1,8 @@
 /* ==================== 独立实时市价（国际服 poe.ninja + 腾讯国服参考与集市直达） ==================== */
 let MARKET_LOADED = false;
-let MARKET_REALM = localStorage.getItem("poe2_market_realm") || "intl"; // intl | cn
+let MARKET_REALM = (window.PoE2Realm
+  ? (window.PoE2Realm.get() === "cn" ? "cn" : "intl")
+  : (localStorage.getItem("poe2_market_realm") || "intl")); // intl | cn
 let MARKET_LAST_RES = null;
 let MARKET_ALL_ITEMS = [];
 let MARKET_AUTO_TIMER = null;
@@ -34,13 +36,33 @@ function initMarketRealmUI() {
   if (multInp && savedMult) multInp.value = savedMult;
 }
 
-function setMarketRealm(realm) {
-  MARKET_REALM = realm === "cn" ? "cn" : "intl";
-  localStorage.setItem("poe2_market_realm", MARKET_REALM);
+function setMarketRealm(realm, opts = {}) {
+  const nextMkt = realm === "cn" ? "cn" : "intl";
+  const changed = MARKET_REALM !== nextMkt;
+  MARKET_REALM = nextMkt;
+  try { localStorage.setItem("poe2_market_realm", MARKET_REALM); } catch {}
+  if (!opts.fromGlobal && window.PoE2Realm) {
+    const globalTarget = nextMkt === "cn" ? "cn" : "global";
+    if (window.PoE2Realm.get() !== globalTarget) {
+      window.PoE2Realm.set(globalTarget);
+    }
+  }
   initMarketRealmUI();
-  if (MARKET_LAST_RES) renderMarketTable(MARKET_LAST_RES);
-  else runMarketSearch();
+  if (MARKET_LAST_RES) {
+    renderMarketTable(MARKET_LAST_RES);
+  } else if (!opts.fromGlobal || (changed && document.getElementById("view-market")?.classList.contains("active"))) {
+    runMarketSearch();
+  }
 }
+
+window.addEventListener("poe2lab:realm-changed", (ev) => {
+  const nextMkt = ev?.detail?.realm === "cn" ? "cn" : "intl";
+  if (MARKET_REALM === nextMkt) {
+    initMarketRealmUI();
+    return;
+  }
+  setMarketRealm(nextMkt, { fromGlobal: true });
+});
 
 function onCnCalibChange() {
   MARKET_CN_USER_EDITED = true;

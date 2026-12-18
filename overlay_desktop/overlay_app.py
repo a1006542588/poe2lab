@@ -52,10 +52,16 @@ from filter_engine import (
     save_uploaded_sound as fe_save_uploaded_sound,
 )
 from hollow_grid import HollowGridOverlay
-from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
+from log_watcher import ClientLogWatcher, classify_client_txt_realm, detect_client_txt_paths, is_likely_poe1_path
 from market_search import MarketSearchEngine
 from patch_custom_catalog import get_custom_catalog_payload, sanitize_custom_rules
-from patch_manager import PatchManager, _merge_ini_text, is_poe2_running
+from patch_manager import (
+    PatchManager,
+    _merge_ini_text,
+    classify_poe2_install_realm,
+    detect_game_dir_for_realm,
+    is_poe2_running,
+)
 from price_patch_engine import PATCH_PRESETS, PricePatchEngine
 from stash_ledger import FarmingLedger, StashValuationEngine
 from tablet_engine import BagValuationManager, appraise_bag_or_stash_item, appraise_tablet_or_waystone, get_tablet_crafting_guide
@@ -570,7 +576,8 @@ class OverlayBridgeAPI:
     def save_price_alerts(self, alerts: list[dict[str, Any]]) -> dict[str, Any]:
         clean = [a for a in (alerts or []) if isinstance(a, dict) and str(a.get("query") or "").strip()][:15]
         self._app.cfg.update({"price_alerts": clean})
-        triggered = self._app.cloud.evaluate_price_alerts(self._app.trade.market_snap)
+        cur_realm = self._app.cfg.get("realm") or "global"
+        triggered = self._app.cloud.evaluate_price_alerts(self._app.trade.market_snap, realm=cur_realm)
         if self._app.cfg.get("auth_token"):
             threading.Thread(target=self._app.cloud.push_vault, daemon=True).start()
         return {"ok": True, "price_alerts": clean, "triggered": triggered}
@@ -659,23 +666,66 @@ class OverlayBridgeAPI:
         )
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
-        updated = self._app.cfg.update(patch or {})
-        if "hotkeys_enabled" in (patch or {}) and self._app.hotkeys:
+        raw_patch = dict(patch or {})
+        old_realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        target_realm = old_realm
+        realm_changed = False
+        if "realm" in raw_patch:
+            target_realm = "cn" if str(raw_patch.get("realm") or "").strip().lower() == "cn" else "global"
+            if target_realm != old_realm:
+                realm_changed = True
+                raw_patch.pop("realm", None)
+
+        explicit_gdir_on_switch = raw_patch.pop("poe2_game_dir", None) if (realm_changed and "poe2_game_dir" in raw_patch) else None
+        explicit_log_on_switch = raw_patch.pop("client_txt_path", None) if (realm_changed and "client_txt_path" in raw_patch) else None
+
+        if not realm_changed:
+            if "poe2_game_dir" in raw_patch:
+                raw_patch.setdefault(f"poe2_game_dir_{old_realm}", str(raw_patch.get("poe2_game_dir") or "").strip())
+            if "client_txt_path" in raw_patch:
+                raw_patch.setdefault(f"client_txt_path_{old_realm}", str(raw_patch.get("client_txt_path") or "").strip())
+
+        updated = self._app.cfg.update(raw_patch) if raw_patch else self._app.cfg.get_all()
+        if "hotkeys_enabled" in raw_patch and self._app.hotkeys:
             self._app.hotkeys.set_enabled(bool(updated.get("hotkeys_enabled", True)))
-        if "always_on_top" in (patch or {}) and self._app.window:
+        if "always_on_top" in raw_patch and self._app.window:
             try:
                 self._app.window.on_top = bool(updated.get("always_on_top", True))
             except Exception:
                 pass
-        if "popup_opacity" in (patch or {}):
+        if "popup_opacity" in raw_patch:
             phwnd = self._app._get_popup_hwnd()
             if phwnd:
                 set_window_opacity(phwnd, float(updated.get("popup_opacity") or 0.91), tool_window=True)
-        if any(k in (patch or {}) for k in ("hud_opacity", "hud_layout", "hud_fields", "hud_locked")):
+        if any(k in raw_patch for k in ("hud_opacity", "hud_layout", "hud_fields", "hud_locked")):
             self._app.apply_hud_appearance()
             self._app.push_hud_update()
-        if "client_txt_path" in (patch or {}):
-            self._app.watcher.set_path(str(updated.get("client_txt_path") or ""))
+
+        if realm_changed:
+            switch_res = self._app.switch_realm(target_realm)
+            post_patch: dict[str, Any] = {}
+            if explicit_gdir_on_switch is not None:
+                eg = str(explicit_gdir_on_switch or "").strip()
+                post_patch["poe2_game_dir"] = eg
+                post_patch[f"poe2_game_dir_{target_realm}"] = eg
+            if explicit_log_on_switch is not None:
+                el = str(explicit_log_on_switch or "").strip()
+                post_patch["client_txt_path"] = el
+                post_patch[f"client_txt_path_{target_realm}"] = el
+            if post_patch:
+                switch_res["config"] = self._app.cfg.update(post_patch)
+                if "client_txt_path" in post_patch:
+                    switch_res["maps"] = self._app.watcher.set_path(post_patch["client_txt_path"], prefer_realm=target_realm)
+                    self._app._push_js("onMapSnapshot", switch_res["maps"])
+                if "poe2_game_dir" in post_patch:
+                    switch_res["patches"] = self._app.patches.get_overview()
+                    self._app._push_js("onPatchesUpdated", switch_res["patches"])
+            return switch_res
+
+        if "client_txt_path" in raw_patch:
+            self._app.watcher.set_path(str(updated.get("client_txt_path") or ""), prefer_realm=old_realm)
+        if "poe2_game_dir" in raw_patch:
+            self._app._push_js("onPatchesUpdated", self._app.patches.get_overview())
         return {"ok": True, "config": updated}
 
     def sync_market(self, force: bool = True) -> dict[str, Any]:
@@ -794,11 +844,15 @@ class OverlayBridgeAPI:
         return self._app.watcher.load_demo()
 
     def auto_detect_client_txt(self) -> dict[str, Any]:
+        cur_realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
         extra = [str(self._app.cfg.get("poe2_game_dir") or "").strip()]
-        found = detect_client_txt_paths(extra_dirs=extra)
+        found = detect_client_txt_paths(extra_dirs=extra, prefer_realm=cur_realm)
         if found:
-            self._app.cfg.update({"client_txt_path": found[0]})
-            snap = self._app.watcher.set_path(found[0])
+            self._app.cfg.update({
+                "client_txt_path": found[0],
+                f"client_txt_path_{cur_realm}": found[0],
+            })
+            snap = self._app.watcher.set_path(found[0], prefer_realm=cur_realm)
             return {"ok": True, "found": found, "snapshot": snap}
         return {"ok": False, "found": [], "error": "未自动检测到 PoE2 logs\\Client.txt（建议先启动游戏再点「自动探测」，或直接点击「手动选择文件」指定游戏目录下的 logs\\Client.txt）。"}
 
@@ -815,8 +869,12 @@ class OverlayBridgeAPI:
             )
             if res and len(res) > 0:
                 picked = str(res[0])
-                self._app.cfg.update({"client_txt_path": picked})
-                snap = self._app.watcher.set_path(picked)
+                cur_realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+                self._app.cfg.update({
+                    "client_txt_path": picked,
+                    f"client_txt_path_{cur_realm}": picked,
+                })
+                snap = self._app.watcher.set_path(picked, prefer_realm=cur_realm)
                 return {"ok": True, "path": picked, "snapshot": snap}
             return {"ok": False, "cancelled": True}
         except Exception as exc:
@@ -841,10 +899,7 @@ class OverlayBridgeAPI:
         return self.open_url(url)
 
     def set_realm(self, realm: str) -> dict[str, Any]:
-        r = "cn" if str(realm or "").strip().lower() == "cn" else "global"
-        updated = self._app.cfg.update({"realm": r})
-        self._app._push_js("onRealmChanged", {"realm": r, "config": updated})
-        return {"ok": True, "realm": r}
+        return self._app.switch_realm(realm)
 
     # ---------- v2.8.0 游戏内中文市集搜索浮窗 (Alt+S · 零注入零封号风险) ----------
     def market_open(self, prefill_params: dict[str, Any] | None = None, auto_search: bool = False) -> dict[str, Any]:
@@ -908,8 +963,21 @@ class OverlayBridgeAPI:
         return self._app.market_search.remove_blacklist(str(account or ""))
 
     # ---------- v2.9.0 桌面端 100% 纯中文离线 Pro 掉落过滤工坊 ----------
-    def filter_get_catalog(self) -> dict[str, Any]:
-        return self._app.filter_engine.get_catalog()
+    def filter_get_catalog(self, realm: str = "") -> dict[str, Any]:
+        r = "cn" if str(realm or self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        fn = self._app.filter_engine.get_catalog
+        try:
+            sig = inspect.signature(fn)
+            if "realm" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            ):
+                return fn(realm=r)
+        except Exception:
+            pass
+        try:
+            return fn(realm=r)
+        except TypeError:
+            return fn()
 
     def filter_preview(self, filter_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         return self._app.filter_engine.compile_filter(filter_cfg or {})
@@ -1053,7 +1121,10 @@ class OverlayBridgeAPI:
         return self._app.patches.get_overview()
 
     def set_game_dir(self, path_str: str) -> dict[str, Any]:
-        return self._app.patches.set_game_dir(path_str)
+        res = self._app.patches.set_game_dir(path_str)
+        if res.get("ok") and isinstance(res.get("overview"), dict):
+            self._app._push_js("onPatchesUpdated", res["overview"])
+        return res
 
     def browse_game_dir(self) -> dict[str, Any]:
         if not self._app.window:
@@ -1064,7 +1135,7 @@ class OverlayBridgeAPI:
             res = self._app.window.create_file_dialog(dlg_type)
             if res and len(res) > 0:
                 picked = str(res[0])
-                return self._app.patches.set_game_dir(picked)
+                return self.set_game_dir(picked)
             return {"ok": False, "cancelled": True}
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:140]}
@@ -1118,6 +1189,14 @@ class OverlayBridgeAPI:
         res["applied_options"] = dict(self._app.cfg.get("price_patch_applied_options") or {})
         res["cloud_last_sync"] = str(self._app.cfg.get("cloud_last_sync") or "")
         res["logged_in"] = bool(str(self._app.cfg.get("auth_token") or "").strip())
+        cur_realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        eff_dir = str(game_dir or res.get("game_dir") or self._app.cfg.get("poe2_game_dir") or "").strip()
+        dir_realm = classify_poe2_install_realm(eff_dir) if eff_dir else "unknown"
+        mismatch = bool(eff_dir and dir_realm in ("cn", "global") and dir_realm != cur_realm)
+        res["realm"] = cur_realm
+        res["game_dir_realm"] = dir_realm
+        res["realm_dir_mismatch"] = mismatch
+        res["realm_matching_dir"] = detect_game_dir_for_realm(cur_realm) if mismatch else ""
         return res
 
     def get_price_patch_custom_catalog(self) -> dict[str, Any]:
@@ -1209,6 +1288,30 @@ class OverlayBridgeAPI:
                 "auto_sync": self._app.get_auto_sync_state(),
             }
         try:
+            realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+            eff_dir = str(game_dir or self._app.cfg.get("poe2_game_dir") or "").strip()
+            dir_realm = classify_poe2_install_realm(eff_dir) if eff_dir else "unknown"
+            if eff_dir and dir_realm in ("cn", "global") and dir_realm != realm:
+                match_dir = detect_game_dir_for_realm(realm)
+                realm_lbl = "腾讯国服" if realm == "cn" else "国际服"
+                dir_lbl = "腾讯国服 (WeGame)" if dir_realm == "cn" else "国际服 (Steam/Epic/独立端)"
+                hint = (
+                    f"已检测到本机{realm_lbl}目录：{match_dir}，请先一键切换目录后再刷价！"
+                    if match_dir
+                    else f"请先将游戏目录切换为{realm_lbl}客户端，或切换顶栏服区至{dir_lbl}！"
+                )
+                return {
+                    "ok": False,
+                    "code": "realm_dir_mismatch",
+                    "state": "realm_dir_mismatch",
+                    "realm": realm,
+                    "game_dir": eff_dir,
+                    "game_dir_realm": dir_realm,
+                    "realm_dir_mismatch": True,
+                    "realm_matching_dir": match_dir,
+                    "error": f"防错服保护已拦截：当前顶栏为【{realm_lbl}】，但绑定目录属于【{dir_lbl}】！{hint}",
+                    "auto_sync": self._app.get_auto_sync_state(),
+                }
             running, procs = is_poe2_running()
             _push_progress(8, "步骤 1/3 · 拉取最新 1.0 实时市价", "正在刷新通货、暗金、碑牌与宝石实时行情…")
             summary = self._app.trade.sync_market(force=True)
@@ -1218,7 +1321,6 @@ class OverlayBridgeAPI:
             applied_raw = self._app.cfg.get("price_patch_applied_options")
             base_sync_opts = dict(applied_raw) if isinstance(applied_raw, dict) and applied_raw else dict(self._app.cfg.get("price_patch_options") or {})
             merged = _apply_price_patch_option_defaults(base_sync_opts)
-            realm = self._app.cfg.get("realm") or "global"
             res = self._app._call_apply_patch_compat(
                 game_dir=game_dir,
                 market_snap=self._app.trade.market_snap,
@@ -1283,11 +1385,41 @@ class OverlayBridgeAPI:
                     saved_opts = dict(merged)
             else:
                 merged = dict(saved_opts)
+            realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+            eff_dir = str(game_dir or self._app.cfg.get("poe2_game_dir") or "").strip()
+            dir_realm = classify_poe2_install_realm(eff_dir) if eff_dir else "unknown"
+            if (
+                eff_dir
+                and dir_realm in ("cn", "global")
+                and dir_realm != realm
+                and str(conflict_mode or "").strip().lower() != "force_realm"
+            ):
+                match_dir = detect_game_dir_for_realm(realm)
+                realm_lbl = "腾讯国服" if realm == "cn" else "国际服"
+                dir_lbl = "腾讯国服 (WeGame)" if dir_realm == "cn" else "国际服 (Steam/Epic/独立端)"
+                hint = (
+                    f"已检测到本机{realm_lbl}目录：{match_dir}，请先一键切换目录后再写入补丁！"
+                    if match_dir
+                    else f"请先将游戏目录切换为{realm_lbl}客户端，或切换顶栏服区至{dir_lbl}！"
+                )
+                return {
+                    "ok": False,
+                    "code": "realm_dir_mismatch",
+                    "state": "realm_dir_mismatch",
+                    "realm": realm,
+                    "game_dir": eff_dir,
+                    "game_dir_realm": dir_realm,
+                    "realm_dir_mismatch": True,
+                    "realm_matching_dir": match_dir,
+                    "error": f"防错服保护已拦截：当前顶栏为【{realm_lbl}】，但绑定目录属于【{dir_lbl}】，继续写入会导致物价/汉化串服！{hint}",
+                    "options": saved_opts if not persist_options else merged,
+                    "applied_options": dict(self._app.cfg.get("price_patch_applied_options") or {}),
+                    "auto_sync": self._app.get_auto_sync_state(),
+                }
             # 确保有最新行情再写入
             if not (self._app.trade.market_snap or {}).get("items"):
                 _push_progress(3, "步骤 0/6 · 同步最新 1.0 实时行情", "正在拉取最新通货/暗金/碑牌实时市价…")
                 self._app.trade.sync_market(force=True)
-            realm = self._app.cfg.get("realm") or "global"
             res = self._app._call_apply_patch_compat(
                 game_dir=game_dir,
                 market_snap=self._app.trade.market_snap,
@@ -1543,6 +1675,8 @@ class OverlayBridgeAPI:
         res = self._app.trade.fetch_account_public_stash(acct, realm=r)
         if not res.get("ok"):
             return res
+        if self._app.stash.realm != r:
+            self._app.stash.set_realm(r)
         ov = self._app.stash.ingest_public_stash(res)
         self._app._push_js("onStashUpdated", ov)
         return {"ok": True, "overview": ov, "fetched_count": res.get("fetched_count", 0), "message": f"已同步 {len(res.get('tabs') or [])} 个公开仓库页，估值 {res.get('total_divine', 0):.2f} D！"}
@@ -1858,13 +1992,14 @@ class OverlayBridgeAPI:
 class PoE2LabOverlayApp:
     def __init__(self):
         self.cfg = ConfigStore()
+        self._migrate_dual_realm_paths()
         self.trade = TradeClient(self.cfg)
         self.market_search = MarketSearchEngine(self.cfg, self.trade)
         self.patches = PatchManager(self.cfg)
         self.filter_engine = OfflineFilterEngine(cfg=self.cfg, trade_client=self.trade, patch_manager=self.patches)
         self.price_patch = PricePatchEngine(self.cfg)
         self.farming = FarmingLedger(self.cfg)
-        self.stash = StashValuationEngine()
+        self.stash = StashValuationEngine(cfg=self.cfg)
         self.bag = BagValuationManager(self.cfg)
         self.hollow_grid = HollowGridOverlay(
             on_rect_changed=self._on_hollow_rect_changed,
@@ -1931,6 +2066,148 @@ class PoE2LabOverlayApp:
         self._cloud_push_lock = threading.Lock()
         self._price_req_seq: int = 0
         self._price_req_lock = threading.Lock()
+
+    def _migrate_dual_realm_paths(self) -> None:
+        """启动一次性兼容迁移：将旧版单一 poe2_game_dir / client_txt_path 按服区特征自动归档到对应服槽位。"""
+        active_realm = "cn" if str(self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        cur_gdir = str(self.cfg.get("poe2_game_dir") or "").strip()
+        cur_log = str(self.cfg.get("client_txt_path") or "").strip()
+        patch: dict[str, Any] = {}
+
+        if cur_gdir and not is_likely_poe1_path(cur_gdir):
+            det_g = classify_poe2_install_realm(cur_gdir)
+            slot_r = det_g if det_g in ("cn", "global") else active_realm
+            slot_k = f"poe2_game_dir_{slot_r}"
+            if not str(self.cfg.get(slot_k) or "").strip():
+                patch[slot_k] = cur_gdir
+
+        if cur_log and not is_likely_poe1_path(cur_log):
+            det_l = classify_client_txt_realm(cur_log)
+            slot_r = det_l if det_l in ("cn", "global") else active_realm
+            slot_k = f"client_txt_path_{slot_r}"
+            if not str(self.cfg.get(slot_k) or "").strip():
+                patch[slot_k] = cur_log
+
+        if patch:
+            self.cfg.update(patch)
+
+    def _push_market_js(self, fn_name: str, payload: Any) -> None:
+        """向已打开的 Alt+S 游戏内中文市集浮窗推送事件（同时兼容 window.PoE2MarketUI.* 与 window.*）。"""
+        if not self.market_window or not self._market_ready.is_set():
+            return
+        try:
+            data = json.dumps(payload, ensure_ascii=False)
+            self.market_window.evaluate_js(
+                f"(window.PoE2MarketUI && window.PoE2MarketUI.{fn_name}) "
+                f"? window.PoE2MarketUI.{fn_name}({data}) "
+                f": (window.{fn_name} && window.{fn_name}({data}));"
+            )
+        except Exception:
+            pass
+
+    def switch_realm(self, realm: str) -> dict[str, Any]:
+        """原子化切换国际服 / 腾讯国服：
+        1. 归档当前活跃游戏目录与日志到旧服槽位（目录归属不冲突时）；
+        2. 读取或自动探测目标服游戏目录与 Client.txt（严禁错绑另一服客户端）；
+        3. 原子更新 cfg 并同步切换 watcher / farming / stash 分服实例；
+        4. 向主控台、透明刷图 HUD、背包浮层及 Alt+S 中文市集浮窗实时推送全量切服事件。
+        """
+        target_r = "cn" if str(realm or "").strip().lower() == "cn" else "global"
+        old_r = "cn" if str(self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        cfg_patch: dict[str, Any] = {"realm": target_r}
+
+        cur_gdir = str(self.cfg.get("poe2_game_dir") or "").strip()
+        cur_log = str(self.cfg.get("client_txt_path") or "").strip()
+
+        if old_r != target_r:
+            if cur_gdir and not is_likely_poe1_path(cur_gdir):
+                g_owner = classify_poe2_install_realm(cur_gdir)
+                if g_owner in (old_r, "unknown"):
+                    cfg_patch[f"poe2_game_dir_{old_r}"] = cur_gdir
+                elif g_owner == target_r and not str(self.cfg.get(f"poe2_game_dir_{target_r}") or "").strip():
+                    cfg_patch[f"poe2_game_dir_{target_r}"] = cur_gdir
+            if cur_log and not is_likely_poe1_path(cur_log):
+                l_owner = classify_client_txt_realm(cur_log)
+                if l_owner in (old_r, "unknown"):
+                    cfg_patch[f"client_txt_path_{old_r}"] = cur_log
+                elif l_owner == target_r and not str(self.cfg.get(f"client_txt_path_{target_r}") or "").strip():
+                    cfg_patch[f"client_txt_path_{target_r}"] = cur_log
+        else:
+            if cur_gdir and not str(self.cfg.get(f"poe2_game_dir_{target_r}") or "").strip():
+                cfg_patch[f"poe2_game_dir_{target_r}"] = cur_gdir
+            if cur_log and not str(self.cfg.get(f"client_txt_path_{target_r}") or "").strip():
+                cfg_patch[f"client_txt_path_{target_r}"] = cur_log
+
+        # 解析目标服游戏目录：槽位优先 -> 本机同服自动探测
+        new_gdir = str(cfg_patch.get(f"poe2_game_dir_{target_r}") or self.cfg.get(f"poe2_game_dir_{target_r}") or "").strip()
+        if new_gdir and (not Path(new_gdir).is_dir() or is_likely_poe1_path(new_gdir)):
+            new_gdir = ""
+        if not new_gdir:
+            det_dir = detect_game_dir_for_realm(target_r)
+            if det_dir:
+                new_gdir = det_dir
+
+        # 解析目标服 Client.txt：槽位优先 -> 结合目标 game_dir 自动探测（严禁错绑另一服日志）
+        new_log = str(cfg_patch.get(f"client_txt_path_{target_r}") or self.cfg.get(f"client_txt_path_{target_r}") or "").strip()
+        if new_log and (not Path(new_log).is_file() or is_likely_poe1_path(new_log)):
+            new_log = ""
+        if not new_log:
+            extra_dirs = [new_gdir] if new_gdir else []
+            cands = detect_client_txt_paths(extra_dirs=extra_dirs, prefer_realm=target_r)
+            norm_gdir = new_gdir.replace("/", "\\").rstrip("\\").lower() if new_gdir else ""
+            for cand in cands:
+                c_owner = classify_client_txt_realm(cand)
+                cand_norm = cand.replace("/", "\\").lower()
+                if c_owner == target_r or (c_owner == "unknown" and norm_gdir and cand_norm.startswith(norm_gdir + "\\")):
+                    new_log = cand
+                    break
+
+        cfg_patch["poe2_game_dir"] = new_gdir
+        cfg_patch[f"poe2_game_dir_{target_r}"] = new_gdir
+        cfg_patch["client_txt_path"] = new_log
+        cfg_patch[f"client_txt_path_{target_r}"] = new_log
+        updated = self.cfg.update(cfg_patch)
+
+        # 原子切换本地日志监听、刷图账本与仓库估值账本
+        maps_snap = self.watcher.set_path(new_log, prefer_realm=target_r)
+        self.farming.set_realm(target_r, map_snap=maps_snap, d2e=self._get_current_d2e())
+        farming_summary = self.get_farming_summary()
+        stash_ov = self.stash.set_realm(target_r)
+        patches_ov = self.patches.get_overview()
+
+        # 实时推送全量切服通知（主控台 + HUD + 背包浮层 + Alt+S 市集浮窗）
+        realm_payload = {
+            "realm": target_r,
+            "league": (updated.get("cn_league") if target_r == "cn" else updated.get("global_league")) or "",
+            "config": updated,
+            "patches": patches_ov,
+            "stash": stash_ov,
+            "farming": farming_summary,
+            "maps": maps_snap,
+        }
+        self._push_js("onRealmChanged", realm_payload)
+        self._push_js("onPatchesUpdated", patches_ov)
+        self._push_js("onStashUpdated", stash_ov)
+        self._push_js("onFarmingUpdated", farming_summary)
+        self._push_js("onMapSnapshot", maps_snap)
+        self.push_hud_update()
+        if self.bag_visible:
+            self.push_bag_update()
+        self._push_market_js("onRealmChanged", {
+            "realm": target_r,
+            "league": realm_payload["league"],
+            "config": updated,
+        })
+
+        return {
+            "ok": True,
+            "realm": target_r,
+            "config": updated,
+            "patches": patches_ov,
+            "stash": stash_ov,
+            "farming": farming_summary,
+            "maps": maps_snap,
+        }
 
     def schedule_cloud_vault_auto_push(self, reason: str = "patch_options", delay: float = 2.2) -> None:
         """修改补丁开关/BD 定制后，本地已即时落盘；若用户已登录账号，则防抖静默备份至云端保险库。"""
@@ -2780,6 +3057,10 @@ class PoE2LabOverlayApp:
             game_dir = str(self.cfg.get("poe2_game_dir") or "").strip()
             if not game_dir:
                 return
+            realm = "cn" if str(self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+            dir_realm = classify_poe2_install_realm(game_dir)
+            if dir_realm in ("cn", "global") and dir_realm != realm:
+                return
 
             # 1) 先用内存/磁盘元数据快速判断时间间隔（0 内存开销，杜绝游戏过程中每 30 分钟空跑 308MB inspect！）
             last_meta = self.cfg.get("price_patch_last_meta") or {}
@@ -3040,6 +3321,7 @@ class PoE2LabOverlayApp:
                         d2c=self._get_current_d2c(),
                         screen_w=mw,
                         screen_h=mh,
+                        realm=self.cfg.get("realm") or "global",
                     )
                     if ing.get("snapshot"):
                         self.push_bag_update(ing["snapshot"])
@@ -3072,7 +3354,8 @@ class PoE2LabOverlayApp:
             summary = self.trade.sync_market(force=True)
             self._push_js("onMarketUpdated", summary)
             try:
-                hits = self.cloud.evaluate_price_alerts(self.trade.market_snap)
+                cur_realm = self.cfg.get("realm") or "global"
+                hits = self.cloud.evaluate_price_alerts(self.trade.market_snap, realm=cur_realm)
                 for h in hits[:3]:
                     self._push_js("onHotkeyNotice", {"ok": True, "message": h["message"]})
             except Exception:
@@ -3264,15 +3547,19 @@ class PoE2LabOverlayApp:
 
     def _on_webview_started(self) -> None:
         """在 WebView2 与 WinForms 主循环完全初始化之后再拉起后台服务，彻底杜绝启动线程竞争。"""
-        saved_log = str(self.cfg.get("client_txt_path") or "").strip()
+        cur_realm = "cn" if str(self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        saved_log = str(self.cfg.get("client_txt_path") or self.cfg.get(f"client_txt_path_{cur_realm}") or "").strip()
         # 自动修复旧版本误缓存的《流放之路 1》(例如 流放之路(511)) 日志路径
         if saved_log and is_likely_poe1_path(saved_log):
             saved_log = ""
-            found = detect_client_txt_paths(extra_dirs=[str(self.cfg.get("poe2_game_dir") or "").strip()])
+            found = detect_client_txt_paths(
+                extra_dirs=[str(self.cfg.get("poe2_game_dir") or "").strip()],
+                prefer_realm=cur_realm,
+            )
             if found:
                 saved_log = found[0]
-            self.cfg.update({"client_txt_path": saved_log})
-        self.watcher.start(saved_log)
+            self.cfg.update({"client_txt_path": saved_log, f"client_txt_path_{cur_realm}": saved_log})
+        self.watcher.start(saved_log, prefer_realm=cur_realm)
         self._get_overlay_hwnd()
         saved_hk = self.cfg.get("hotkeys")
         self.hotkeys = HotkeyManager(
@@ -3582,7 +3869,7 @@ def run_self_test() -> int:
     # Verify AuthClient, CloudSyncClient & DesktopUpdater initialization cleanly
     ac = AuthClient(cfg)
     assert isinstance(ac.get_cached_state(), dict)
-    cs = CloudSyncClient(cfg, ac, StashValuationEngine(), FarmingLedger(cfg))
+    cs = CloudSyncClient(cfg, ac, StashValuationEngine(cfg=cfg), FarmingLedger(cfg))
     assert isinstance(cs.evaluate_price_alerts({"items": [], "rates": {}}), list)
     upd = DesktopUpdater(cfg)
     assert upd.current_core == APP_VERSION

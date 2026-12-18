@@ -3726,3 +3726,166 @@ table.data-table td.mono { white-space: nowrap; }
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== v2.10.1 Pure Dual-Realm UI Isolation & Settings Blocks ==================== */
+body[data-realm="global"] [data-realm-only="cn"] {
+  display: none !important;
+}
+body[data-realm="cn"] [data-realm-only="global"] {
+  display: none !important;
+}
+
+body[data-realm="cn"] .pp-util-grid {
+  grid-template-columns: minmax(0, 680px);
+}
+
+/* Patch Workshop: Cross-Realm Directory Mismatch Alert Strip */
+.pp-mismatch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(235, 168, 72, 0.54);
+  background: linear-gradient(90deg, rgba(214, 69, 80, 0.16), rgba(216, 168, 90, 0.10));
+  color: #FFE4BE;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.pp-mismatch-bar[hidden] {
+  display: none;
+}
+.pp-mismatch-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+.pp-mismatch-main svg {
+  flex-shrink: 0;
+  color: var(--gold-bright);
+}
+.pp-mismatch-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Settings Page: Primary / Secondary Dual-Realm Configuration Blocks */
+.realm-settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.realm-setting-block {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-well);
+  transition: border-color 0.16s ease, background-color 0.16s ease, opacity 0.16s ease;
+  overflow: hidden;
+}
+.realm-setting-block.is-primary {
+  order: 1;
+  border-color: rgba(216, 168, 90, 0.46);
+  background: linear-gradient(180deg, rgba(216, 168, 90, 0.07), rgba(13, 11, 18, 0.94));
+}
+body[data-realm="global"] #set-block-global.is-primary {
+  border-color: rgba(92, 199, 191, 0.46);
+  background: linear-gradient(180deg, rgba(92, 199, 191, 0.07), rgba(13, 11, 18, 0.94));
+}
+body[data-realm="cn"] #set-block-cn.is-primary {
+  border-color: rgba(214, 69, 80, 0.48);
+  background: linear-gradient(180deg, rgba(214, 69, 80, 0.08), rgba(13, 11, 18, 0.94));
+}
+.realm-setting-block.is-secondary {
+  order: 2;
+  opacity: 0.88;
+}
+.realm-setting-block.is-secondary:hover,
+.realm-setting-block.is-secondary[open] {
+  opacity: 1;
+  border-color: var(--border-bronze);
+}
+.realm-block-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  user-select: none;
+}
+.realm-block-summary::-webkit-details-marker {
+  display: none;
+}
+.realm-setting-block.is-secondary:not([open]) .realm-block-summary {
+  padding: 8px 14px;
+}
+.realm-block-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.realm-block-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.realm-block-dot.dot-global {
+  background: var(--cyan);
+  box-shadow: 0 0 6px rgba(92, 199, 191, 0.45);
+}
+.realm-block-dot.dot-cn {
+  background: var(--crimson-bright);
+  box-shadow: 0 0 6px rgba(214, 69, 80, 0.45);
+}
+.realm-block-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+.realm-setting-block.is-secondary .realm-block-title {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.realm-block-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.realm-block-hint {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.realm-block-chev {
+  color: var(--text-dim);
+  transition: transform 0.16s ease;
+  flex-shrink: 0;
+}
+.realm-setting-block[open] > .realm-block-summary .realm-block-chev {
+  transform: rotate(180deg);
+}
+.realm-block-body {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border-subtle);
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .pp-mismatch-bar {
+    flex-wrap: wrap;
+    padding: 9px 12px;
+  }
+  .realm-block-hint {
+    display: none;
+  }
+}

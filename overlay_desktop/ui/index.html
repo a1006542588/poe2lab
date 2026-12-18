@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="app.css" />
   <link rel="stylesheet" href="filter_pro.css" />
 </head>
-<body>
+<body data-realm="global">
   <div class="app-shell">
     <!-- Left Vertical Navigation Rail (216px full / 56px compact icon rail) -->
     <aside class="sidebar-rail">
@@ -19,7 +19,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室</span>
-        <span class="brand-ver mono" id="app-ver">v2.10.0</span>
+        <span class="brand-ver mono" id="app-ver">v2.10.1</span>
       </div>
 
       <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="桌面助手功能导航" id="main-tablist">
@@ -140,7 +140,7 @@
       </header>
 
       <!-- Slim Contextual Alerts (Only shown when actionable) -->
-      <div class="ai-conflict-banner" id="official-ai-banner">
+      <div class="ai-conflict-banner" id="official-ai-banner" data-realm-only="cn">
         <span style="min-width:0;flex:1">
           <strong>提示：</strong>国服请先关闭游戏 / WeGame 自带的「官方 AI 助手」再使用 <kbd>Ctrl+D</kbd>，或在设置切换 <kbd>Alt+D</kbd> 共存。
         </span>
@@ -632,7 +632,19 @@
                 <span class="pp-tab-count mono" id="pp-custom-tab-badge">0</span>
               </button>
               <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="filter" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','filter')">掉落过滤工坊</button>
-              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="utilities" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','utilities')">汉化 · 油猴 · 稳帧</button>
+              <button type="button" class="sub-seg-btn pp-subtab-btn" id="pp-subtab-utilities" role="tab" data-sub-group="patches" data-sub="utilities" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','utilities')">汉化 · 油猴 · 稳帧</button>
+            </div>
+          </div>
+
+          <!-- Cross-Realm Game Directory Mismatch Warning Strip -->
+          <div class="pp-mismatch-bar" id="pp-realm-mismatch-bar" role="alert" hidden>
+            <div class="pp-mismatch-main">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span id="pp-realm-mismatch-text">当前服区与绑定游戏目录不匹配，请先切换至对应服区客户端目录。</span>
+            </div>
+            <div class="pp-mismatch-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-pp-switch-match-dir" hidden>⚡ 一键切换目录</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.togglePatchDirDrawer(true)">目录设置</button>
             </div>
           </div>
 
@@ -696,7 +708,7 @@
                 </div>
 
                 <!-- Unified Global Client Chinese Localization Card (v2.7.0) -->
-                <article class="pp-zh-card" id="pp-global-zh-card">
+                <article class="pp-zh-card" id="pp-global-zh-card" data-realm-only="global">
                   <div class="pp-zh-head">
                     <div class="pp-zh-title-group">
                       <svg class="pp-zh-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1269,7 +1281,7 @@
           <!-- ==================== SUB-TAB 5: 汉化 · 油猴 · 稳帧 ==================== -->
           <div class="sub-pane" data-sub-pane="patches:utilities">
             <div class="pp-util-grid">
-              <div class="card stack pp-zh-util-card">
+              <div class="card stack pp-zh-util-card" data-realm-only="global">
                 <div class="card-title" style="margin-bottom:0"><span>国际服完整汉化（融合引擎）</span><span class="pill pill-gold" id="patch-zh-badge">未启用</span></div>
                 <div class="pp-realm-notice" id="patch-zh-cn-hint" hidden>当前为腾讯国服模式或原生简体中文客户端：国服已自带简体中文，仅游玩 Steam / Epic / 官网独立端国际服时需要此功能。</div>
                 <p class="muted" style="margin:0;font-size:12.5px">双独立补丁包隔离融合：与全部功能补丁 0% 冲突，2 秒极速「仅刷市价」绝不覆盖汉化；英文根表 100% 保持原版，完全兼容 NeverSink / FilterBlade 英文过滤器。</p>
@@ -1299,7 +1311,7 @@
                 <pre id="patch-zh-log" class="patch-console mono selectable">统一融合汉化引擎就绪：可在「总览与一键写入」中与功能补丁一并写入，或点上方按钮单独安装纯净汉化。</pre>
               </div>
 
-              <div class="card stack">
+              <div class="card stack" data-realm-only="global">
                 <div class="card-title" style="margin-bottom:0"><span>网页市集与忍者网零风险油猴脚本</span><span class="pill pill-emerald">零风险</span></div>
                 <p class="muted" style="margin:0;font-size:12.5px">不触碰游戏客户端，拉取 <code>poe2lab.cc</code> 最新 1.0 全量中英词库生成油猴脚本，专为 <code>pathofexile.com/trade2</code> 与 <code>poe.ninja</code> 提供双语对照（按 <kbd>Alt+T</kbd> 秒切）。</p>
                 <div>
@@ -1438,45 +1450,102 @@
             <div class="sub-pane active" data-sub-pane="settings:realm">
               <div class="card stack">
                 <div class="card-title"><span>双区服、本机 Cookie 与浮窗设置</span><span class="pill pill-emerald">Cookie 仅存本机</span></div>
-                <div class="grid-equal">
-                  <div>
-                    <label class="field-label" for="set-global-league">国际服赛区 (Global League)</label>
-                    <input type="text" id="set-global-league" placeholder="Standard 或当前赛季名" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="set-cn-league">腾讯国服赛区名</label>
-                    <input type="text" id="set-cn-league" placeholder="瓦尔克拉斯征服者 或 标准模式" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="set-cn-cookie">腾讯国服 POESESSID（填后可直拉实时挂单价）</label>
-                    <div class="row" style="gap:6px">
-                      <input type="password" id="set-cn-cookie" style="flex:1" placeholder="选填，仅保存在本机 config.json" />
-                      <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.toggleSecret('set-cn-cookie')">显隐</button>
+
+                <!-- Primary / Secondary Dual-Realm Setting Blocks (Active Realm Pinned Top & Expanded) -->
+                <div class="realm-settings-stack" id="set-realm-blocks">
+                  <!-- Global Realm Block -->
+                  <details class="realm-setting-block is-primary" id="set-block-global" open>
+                    <summary class="realm-block-summary">
+                      <div class="realm-block-title-wrap">
+                        <span class="realm-block-dot dot-global" aria-hidden="true"></span>
+                        <span class="realm-block-title">国际服配置 · Global</span>
+                        <span class="pill pill-cyan realm-block-badge" id="set-badge-global">当前激活服区</span>
+                      </div>
+                      <div class="realm-block-right">
+                        <span class="realm-block-hint dim" id="set-hint-global">赛区 · POESESSID · 公开仓账号</span>
+                        <svg class="realm-block-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                      </div>
+                    </summary>
+                    <div class="realm-block-body stack">
+                      <div class="grid-equal">
+                        <div>
+                          <label class="field-label" for="set-global-league">国际服赛区 (Global League)</label>
+                          <input type="text" id="set-global-league" placeholder="Standard 或当前赛季名" />
+                        </div>
+                        <div>
+                          <label class="field-label" for="set-acct-global">国际服游戏账号名（公开仓估值）</label>
+                          <input type="text" id="set-acct-global" placeholder="如：ExileName#1234" />
+                        </div>
+                        <div style="grid-column:1 / -1">
+                          <label class="field-label" for="set-global-cookie">国际服 POESESSID（选填，防高频限流）</label>
+                          <div class="row" style="gap:6px">
+                            <input type="password" id="set-global-cookie" style="flex:1" placeholder="国际服通常留空即可" />
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.toggleSecret('set-global-cookie')">显隐</button>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <label class="field-label" for="set-global-cookie">国际服 POESESSID（选填，防高频限流）</label>
-                    <div class="row" style="gap:6px">
-                      <input type="password" id="set-global-cookie" style="flex:1" placeholder="国际服通常留空即可" />
-                      <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.toggleSecret('set-global-cookie')">显隐</button>
+                  </details>
+
+                  <!-- Tencent CN Realm Block -->
+                  <details class="realm-setting-block is-secondary" id="set-block-cn">
+                    <summary class="realm-block-summary">
+                      <div class="realm-block-title-wrap">
+                        <span class="realm-block-dot dot-cn" aria-hidden="true"></span>
+                        <span class="realm-block-title">腾讯国服配置 · CN</span>
+                        <span class="pill realm-block-badge" id="set-badge-cn">备用服区 · 点击展开</span>
+                      </div>
+                      <div class="realm-block-right">
+                        <span class="realm-block-hint dim" id="set-hint-cn">赛区 · POESESSID · 汇率 · 公开仓</span>
+                        <svg class="realm-block-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                      </div>
+                    </summary>
+                    <div class="realm-block-body stack">
+                      <div class="grid-equal">
+                        <div>
+                          <label class="field-label" for="set-cn-league">腾讯国服赛区名</label>
+                          <input type="text" id="set-cn-league" placeholder="瓦尔克拉斯征服者 或 标准模式" />
+                        </div>
+                        <div>
+                          <label class="field-label" for="set-acct-cn">腾讯国服账号名（公开仓估值）</label>
+                          <input type="text" id="set-acct-cn" placeholder="如：国服卖家账号名" />
+                        </div>
+                        <div style="grid-column:1 / -1">
+                          <label class="field-label" for="set-cn-cookie">腾讯国服 POESESSID（填后可直拉实时挂单价）</label>
+                          <div class="row" style="gap:6px">
+                            <input type="password" id="set-cn-cookie" style="flex:1" placeholder="选填，仅保存在本机 config.json" />
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.toggleSecret('set-cn-cookie')">显隐</button>
+                          </div>
+                        </div>
+                        <div>
+                          <label class="field-label" for="set-cn-de">国服兜底汇率 (1D ≈ ?E)</label>
+                          <input type="number" id="set-cn-de" min="1" step="5" class="mono" />
+                        </div>
+                        <div>
+                          <label class="field-label" for="set-cn-mult">国服物价参考倍率</label>
+                          <input type="number" id="set-cn-mult" min="0.2" max="5" step="0.05" class="mono" />
+                        </div>
+                      </div>
+
+                      <details class="clean-fold">
+                        <summary><span>30 秒获取国服 POESESSID 教程</span><span class="dim">展开查看</span></summary>
+                        <ol class="muted" style="margin:8px 0 0;padding-left:18px;font-size:12px;line-height:1.75">
+                          <li>用 Chrome / Edge 打开 <code>poe.game.qq.com/trade2</code> 并登录账号。</li>
+                          <li>按 <kbd>F12</kbd> 打开开发者工具 → 顶栏切到 <strong>Application（应用）</strong> → 左侧展开 <strong>Cookies</strong> → 选中 <code>poe.game.qq.com</code>。</li>
+                          <li>找到 <code>POESESSID</code> 行，双击其 Value 列复制并粘到上方即可，仅保存在本机。</li>
+                        </ol>
+                      </details>
+
+                      <details class="clean-fold">
+                        <summary><span>站长专用：推送国服实盘行情至网页端</span><span class="dim">可选进阶</span></summary>
+                        <div class="row" style="gap:6px;margin-top:8px">
+                          <input type="password" id="set-cn-sync-token" style="flex:1" placeholder="管理员推送密钥 X-CN-Sync-Token（普通玩家留空）" />
+                          <button type="button" class="btn btn-cyan btn-sm" id="btn-cn-push" onclick="PoE2OverlayUI.pushCnMarketToServer()">采集并推送国服实盘</button>
+                        </div>
+                        <div id="cn-push-status" class="mono muted" style="font-size:12px;margin-top:6px"></div>
+                      </details>
                     </div>
-                  </div>
-                  <div>
-                    <label class="field-label" for="set-cn-de">国服兜底汇率 (1D ≈ ?E)</label>
-                    <input type="number" id="set-cn-de" min="1" step="5" class="mono" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="set-cn-mult">国服物价参考倍率</label>
-                    <input type="number" id="set-cn-mult" min="0.2" max="5" step="0.05" class="mono" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="set-acct-global">国际服游戏账号名（公开仓估值）</label>
-                    <input type="text" id="set-acct-global" placeholder="如：ExileName#1234" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="set-acct-cn">腾讯国服账号名（公开仓估值）</label>
-                    <input type="text" id="set-acct-cn" placeholder="如：国服卖家账号名" />
-                  </div>
+                  </details>
                 </div>
 
                 <div class="stack" style="gap:8px;padding-top:10px;border-top:1px solid var(--border-subtle)">
@@ -1504,24 +1573,6 @@
                     <span>启用全局游戏快捷键</span>
                   </label>
                 </div>
-
-                <details class="clean-fold">
-                  <summary><span>30 秒获取国服 POESESSID 教程</span><span class="dim">展开查看</span></summary>
-                  <ol class="muted" style="margin:8px 0 0;padding-left:18px;font-size:12px;line-height:1.75">
-                    <li>用 Chrome / Edge 打开 <code>poe.game.qq.com/trade2</code> 并登录账号。</li>
-                    <li>按 <kbd>F12</kbd> 打开开发者工具 → 顶栏切到 <strong>Application（应用）</strong> → 左侧展开 <strong>Cookies</strong> → 选中 <code>poe.game.qq.com</code>。</li>
-                    <li>找到 <code>POESESSID</code> 行，双击其 Value 列复制并粘到上方即可，仅保存在本机。</li>
-                  </ol>
-                </details>
-
-                <details class="clean-fold">
-                  <summary><span>站长专用：推送国服实盘行情至网页端</span><span class="dim">可选进阶</span></summary>
-                  <div class="row" style="gap:6px;margin-top:8px">
-                    <input type="password" id="set-cn-sync-token" style="flex:1" placeholder="管理员推送密钥 X-CN-Sync-Token（普通玩家留空）" />
-                    <button type="button" class="btn btn-cyan btn-sm" id="btn-cn-push" onclick="PoE2OverlayUI.pushCnMarketToServer()">采集并推送国服实盘</button>
-                  </div>
-                  <div id="cn-push-status" class="mono muted" style="font-size:12px;margin-top:6px"></div>
-                </details>
               </div>
             </div>
 
@@ -1538,7 +1589,7 @@
                 <div class="row-between">
                   <span class="muted" style="font-size:12px" id="hk-summary-text">正在检测全局热键注册状态…</span>
                   <div class="row" style="gap:6px">
-                    <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.applyConflictFreeHotkeys()">避开官方 AI 助手 (Alt+D)</button>
+                    <button type="button" class="btn btn-cyan btn-sm" data-realm-only="cn" onclick="PoE2OverlayUI.applyConflictFreeHotkeys()">避开官方 AI 助手 (Alt+D)</button>
                     <button type="button" class="btn btn-primary btn-sm" id="btn-hk-admin" onclick="PoE2OverlayUI.relaunchAsAdminNow()">以管理员重启</button>
                     <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetHotkeysNow()">恢复默认</button>
                   </div>

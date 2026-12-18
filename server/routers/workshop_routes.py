@@ -50,18 +50,47 @@ def _attachment_headers(filename: str) -> dict[str, str]:
 
 
 def _load_market_snap():
+    from server.poe_ninja import load_cn_market_cache
+
     atlas = get_atlas_db()
     try:
-        snap = load_poe_ninja_cache(atlas, auto_refresh=False)
+        raw_snap = load_poe_ninja_cache(atlas, auto_refresh=False)
+        snap = dict(raw_snap) if isinstance(raw_snap, dict) else {}
     except Exception:
         snap = {}
+    try:
+        cn_snap = load_cn_market_cache()
+        if isinstance(cn_snap, dict) and (cn_snap.get("available") or cn_snap.get("items")):
+            cn_by_name: dict[str, dict[str, Any]] = {}
+            for ci in (cn_snap.get("items") or []):
+                if not isinstance(ci, dict):
+                    continue
+                if ci.get("name_cn"):
+                    cn_by_name[str(ci["name_cn"]).strip()] = ci
+                if ci.get("name_en"):
+                    cn_by_name[str(ci["name_en"]).strip().lower()] = ci
+            snap["cn_live"] = {
+                "available": bool(cn_snap.get("available")),
+                "source": cn_snap.get("source") or "poe.game.qq.com",
+                "league": cn_snap.get("league") or "",
+                "updated_at": cn_snap.get("updated_at_iso") or "",
+                "rates": cn_snap.get("rates") or {},
+                "item_count": int(cn_snap.get("item_count") or len(cn_snap.get("items") or [])),
+                "prices_map": cn_by_name,
+                "items": cn_snap.get("items") or [],
+            }
+    except Exception:
+        pass
     return atlas, snap
 
 
 @router.get("/catalog")
-def api_workshop_catalog():
+def api_workshop_catalog(realm: str = ""):
     atlas, snap = _load_market_snap()
-    return get_workshop_catalog(atlas, snap)
+    res = get_workshop_catalog(atlas, snap)
+    if realm:
+        res["active_realm"] = "cn" if str(realm).strip().lower() in ("cn", "cn_zh") else "global"
+    return res
 
 
 _DESKTOP_MANIFEST_CACHE: dict[str, Any] = {"mtime": -1.0, "data": None, "etag": ""}

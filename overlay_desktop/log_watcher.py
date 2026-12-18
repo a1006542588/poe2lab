@@ -542,8 +542,49 @@ def _candidate_log_files_in_dir(game_dir: Path) -> list[Path]:
     return out
 
 
-def detect_client_txt_paths(extra_dirs: list[str] | None = None) -> list[str]:
-    """全维度扫描《流放之路 2》（运行中进程 / 注册表 / Steam VDF / WeGame 国服 / 全盘）的 logs\\Client.txt。"""
+def classify_client_txt_realm(path_str: str) -> str:
+    """根据 Client.txt 路径及所属游戏目录特征判定归属服区：返回 'cn' / 'global' / 'unknown'。"""
+    raw = str(path_str or "").strip()
+    if not raw:
+        return "unknown"
+    low = raw.replace("/", "\\").lower()
+    if any(k in low for k in ("wegame", "rail_apps", "流放之路", "降临", "降臨", "tgp", "2002052", "腾讯游戏", "client_cn.txt")):
+        return "cn"
+    try:
+        p = Path(raw)
+        gdir = p.parent.parent if p.parent.name.lower() == "logs" else p.parent
+        if gdir.is_dir():
+            if (
+                (gdir / "rail_user_data").exists()
+                or (gdir / "rail_game_identify.json").exists()
+                or (gdir / "WeGame").exists()
+                or (gdir / "tgp_game_info.ini").exists()
+                or (gdir / "logs" / "Client_CN.txt").is_file()
+            ):
+                return "cn"
+            if (
+                (gdir / "Content.ggpk").is_file()
+                or (gdir / "steam_api64.dll").is_file()
+                or (gdir / "PathOfExileSteam.exe").is_file()
+                or (gdir / "PathOfExileEpic.exe").is_file()
+            ):
+                return "global"
+    except Exception:
+        pass
+    if any(k in low for k in ("steam", "steamapps", "epic", "grinding gear games")):
+        return "global"
+    return "unknown"
+
+
+def detect_client_txt_paths(
+    extra_dirs: list[str] | None = None,
+    prefer_realm: str = "",
+) -> list[str]:
+    """全维度扫描《流放之路 2》（运行中进程 / 注册表 / Steam VDF / WeGame 国服 / 全盘）的 logs\\Client.txt。
+
+    当指定 prefer_realm ('cn' 或 'global') 时，优先将匹配该服区路径特征的 Client.txt 排在最前，
+    同优先级内仍按最近修改时间倒序排列。
+    """
     drives = [f"{chr(c)}:\\" for c in range(ord("C"), ord("Z") + 1) if Path(f"{chr(c)}:\\").exists()]
     rel_paths = [
         r"Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt",
@@ -638,8 +679,21 @@ def detect_client_txt_paths(extra_dirs: list[str] | None = None) -> list[str]:
                 except Exception:
                     pass
 
-    # 按最近修改时间倒序排列，优先选中玩家今天正在玩的那一份 Client.txt！
-    found.sort(key=lambda sp: Path(sp).stat().st_mtime if Path(sp).exists() else 0.0, reverse=True)
+    # 按服区偏好（若指定）+ 最近修改时间倒序排列，优先选中目标服区且玩家最近在玩的那一份 Client.txt！
+    pref = str(prefer_realm or "").strip().lower()
+    if pref in ("cn", "global"):
+        def _sort_key(sp: str) -> tuple[int, float]:
+            r_tag = classify_client_txt_realm(sp)
+            rank = 0 if r_tag == pref else (1 if r_tag == "unknown" else 2)
+            try:
+                mt = Path(sp).stat().st_mtime if Path(sp).exists() else 0.0
+            except Exception:
+                mt = 0.0
+            return (rank, -mt)
+
+        found.sort(key=_sort_key)
+    else:
+        found.sort(key=lambda sp: Path(sp).stat().st_mtime if Path(sp).exists() else 0.0, reverse=True)
     return found
 
 
@@ -858,6 +912,7 @@ class ClientLogWatcher:
         self._pending_waystone: dict[str, Any] | None = None
         self._active_tablets: list[dict[str, Any]] = []
         self._run_meta_by_key: dict[str, dict[str, Any]] = {}
+        self._prefer_realm: str = ""
         self.snapshot: dict[str, Any] = {
             "watching": False,
             "path": "",
@@ -918,13 +973,18 @@ class ClientLogWatcher:
             if meta:
                 r.update(meta)
 
-    def set_path(self, path: str) -> dict[str, Any]:
+    def set_path(self, path: str, prefer_realm: str = "") -> dict[str, Any]:
         p = (path or "").strip()
+        if prefer_realm in ("cn", "global"):
+            self._prefer_realm = prefer_realm
+        if p != self.path:
+            self._run_meta_by_key.clear()
         self.path = p
         self._last_size = -1
         self._last_mtime = 0.0
         self._initialized_whispers = False
         self._seen_whisper_keys.clear()
+        self.snapshot["detected_paths"] = detect_client_txt_paths(prefer_realm=self._prefer_realm)
         self._read_now()
         return self.get_snapshot()
 
@@ -934,16 +994,18 @@ class ClientLogWatcher:
             "watching": False,
             "demo": True,
             "path": "演示日志 (1.0 国际服 + 国服混合样本)",
-            "detected_paths": detect_client_txt_paths(),
+            "detected_paths": detect_client_txt_paths(prefer_realm=self._prefer_realm),
             **parsed,
         }
         return self.get_snapshot()
 
-    def start(self, path: str = "") -> None:
+    def start(self, path: str = "", prefer_realm: str = "") -> None:
+        if prefer_realm in ("cn", "global"):
+            self._prefer_realm = prefer_realm
         if path:
             self.path = path
         elif not self.path:
-            found = detect_client_txt_paths()
+            found = detect_client_txt_paths(prefer_realm=self._prefer_realm)
             if found:
                 self.path = found[0]
         self._read_now()
@@ -968,8 +1030,14 @@ class ClientLogWatcher:
     def _read_now(self) -> None:
         p = Path(self.path) if self.path else None
         if not p or not p.exists() or not p.is_file():
-            self.snapshot["watching"] = False
-            self.snapshot["path"] = self.path
+            self.snapshot = {
+                "watching": False,
+                "demo": False,
+                "path": self.path,
+                "detected_paths": self.snapshot.get("detected_paths") or detect_client_txt_paths(prefer_realm=self._prefer_realm),
+                "pending_map_context": self.get_pending_context(),
+                **parse_log_lines([]),
+            }
             return
         try:
             st = p.stat()

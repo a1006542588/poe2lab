@@ -150,18 +150,28 @@
   let GLOSSARY_SEARCH_Q = "";
 
   function loadState() {
+    const def = structuredClone(DEFAULT_STATE);
+    const globalRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function")
+      ? window.PoE2Realm.get()
+      : "global";
+    const isCnInit = globalRealm === "cn";
+    def.filter.server_lang = isCnInit ? "cn_zh" : "global_en";
+    def.filter.compat_price_patch = isCnInit;
+    def.filter.unid_tier_rules._compat_price_patch = isCnInit;
+    def.patch.realm = isCnInit ? "cn" : "global";
+    def.patch.regex_lang = isCnInit ? "cn_zh" : "global_en";
     try {
       const raw = localStorage.getItem(LS_KEY);
-      if (!raw) return structuredClone(DEFAULT_STATE);
+      if (!raw) return def;
       const parsed = JSON.parse(raw);
       return {
         tab: parsed.tab || "filter",
-        filter: Object.assign(structuredClone(DEFAULT_STATE.filter), parsed.filter || {}),
-        i18n: Object.assign(structuredClone(DEFAULT_STATE.i18n), parsed.i18n || {}),
-        patch: Object.assign(structuredClone(DEFAULT_STATE.patch), parsed.patch || {}),
+        filter: Object.assign(def.filter, parsed.filter || {}),
+        i18n: Object.assign(def.i18n, parsed.i18n || {}),
+        patch: Object.assign(def.patch, parsed.patch || {}),
       };
     } catch {
-      return structuredClone(DEFAULT_STATE);
+      return def;
     }
   }
 
@@ -602,7 +612,7 @@
                 <input class="wk-input" value="${esc(f.filter_name)}" oninput="PoE2Workshop.setFilterField('filter_name',this.value,false)">
               </div>
               <div class="wk-field">
-                <label><span>实时市价自动分档（${esc(CATALOG.league_cn || "1.0")}）</span><span style="color:var(--gold)">1 神圣 ≈ ${Math.round(CATALOG.rates?.divine_to_exalted || 500)} 崇高</span></label>
+                <label><span>实时市价自动分档（${esc(CATALOG.league_cn || "1.0")}）</span><span style="color:var(--gold)">${f.server_lang === "cn_zh" ? `腾讯国服 1 神圣 ≈ ${Math.round(CATALOG.cn_rates?.divine_to_exalted || CATALOG.rates?.divine_to_exalted || 180)} 崇高` : `1 神圣 ≈ ${Math.round(CATALOG.rates?.divine_to_exalted || 500)} 崇高`}</span></label>
                 <label class="wk-check" style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;background:var(--bg-deep)">
                   <input type="checkbox" ${f.use_live_market ? "checked" : ""} onchange="PoE2Workshop.setFilterField('use_live_market',this.checked)">
                   <span>联动实时物价六档分级（神圣级 ${mt.t0_count || 0} / 高价级 ${mt.t1_count || 0} / 常用级 ${mt.t2_count || 0}）</span>
@@ -2293,6 +2303,22 @@
       </tr>
     `).join("");
 
+    const activeRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function")
+      ? window.PoE2Realm.get()
+      : "global";
+    const isCnRealm = activeRealm === "cn";
+    const cnAiHelperNoticeHtml = isCnRealm
+      ? `
+            <div id="wk-desktop-cn-ai-tip" style="padding:11px 13px;border-radius:9px;background:rgba(214,69,80,0.14);border:1px solid rgba(214,69,80,0.52);font-size:12.5px;color:#FFD5D8;line-height:1.65;box-shadow:0 4px 14px rgba(214,69,80,0.12)">
+              <span class="wk-tag wk-tag-danger" style="margin-right:6px;vertical-align:1px">腾讯国服必看</span>
+              <strong>⚠️ 使用前请务必先关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>再启动本桌面悬浮助手，否则会与官方 AI 助手抢占 <kbd>Ctrl+D</kbd> 热键及剪贴板导致查价无响应！（如需同时开启，也可在桌面版设置里一键改键为 <kbd>Alt+D</kbd> 或直接按原生 <kbd>Ctrl+C</kbd>）
+            </div>`
+      : `
+            <details id="wk-desktop-cn-ai-tip" style="padding:8px 11px;border-radius:8px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;color:var(--muted);line-height:1.6">
+              <summary style="cursor:pointer;font-weight:600;color:var(--muted);user-select:none">ℹ️ 腾讯国服玩家补充提示：如同时游玩 WeGame 国服请先关闭「官方 AI 助手」（点击展开）</summary>
+              <div style="margin-top:6px;color:var(--dim)">WeGame / 腾讯国服客户端自带的「官方 AI 助手」会抢占 <kbd>Ctrl+D</kbd> 与剪贴板；国际服玩家无此冲突，开箱即用。若切回腾讯国服使用，请先关闭官方 AI 助手或在设置中改为 <kbd>Alt+D</kbd>。</div>
+            </details>`;
+
     pane.innerHTML = `
       <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
         <div class="wk-card">
@@ -2514,6 +2540,22 @@
       `;
     }).join("") : '<div class="wk-card" style="text-align:center;color:#86EFAC;padding:28px">🎉 当前筛选下的 1.0 永久奖励已全部拿齐！可以安心进异界刷图了！</div>';
 
+    const activeRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function")
+      ? window.PoE2Realm.get()
+      : "global";
+    const isCnRealm = activeRealm === "cn";
+    const cnAiHelperNoticeHtml = isCnRealm
+      ? `
+            <div id="wk-desktop-cn-ai-tip" style="padding:11px 13px;border-radius:9px;background:rgba(214,69,80,0.14);border:1px solid rgba(214,69,80,0.52);font-size:12.5px;color:#FFD5D8;line-height:1.65;box-shadow:0 4px 14px rgba(214,69,80,0.12)">
+              <span class="wk-tag wk-tag-danger" style="margin-right:6px;vertical-align:1px">腾讯国服必看</span>
+              <strong>⚠️ 使用前请务必先关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>再启动本桌面悬浮助手，否则会与官方 AI 助手抢占 <kbd>Ctrl+D</kbd> 热键及剪贴板导致查价无响应！（如需同时开启，也可在桌面版设置里一键改键为 <kbd>Alt+D</kbd> 或直接按原生 <kbd>Ctrl+C</kbd>）
+            </div>`
+      : `
+            <details id="wk-desktop-cn-ai-tip" style="padding:8px 11px;border-radius:8px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;color:var(--muted);line-height:1.6">
+              <summary style="cursor:pointer;font-weight:600;color:var(--muted);user-select:none">ℹ️ 腾讯国服玩家补充提示：如同时游玩 WeGame 国服请先关闭「官方 AI 助手」（点击展开）</summary>
+              <div style="margin-top:6px;color:var(--dim)">WeGame / 腾讯国服客户端自带的「官方 AI 助手」会抢占 <kbd>Ctrl+D</kbd> 与剪贴板；国际服玩家无此冲突，开箱即用。若切回腾讯国服使用，请先关闭官方 AI 助手或在设置中改为 <kbd>Alt+D</kbd>。</div>
+            </details>`;
+
     pane.innerHTML = `
       <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
         <div class="wk-card">
@@ -2581,6 +2623,22 @@
     const metaLine = ready
       ? `版本 v${esc(pkg.version || "2.0.0")} · Windows 10/11 64位官方安装包（零临时解压秒开 · 支持应用内在线自动升级）· 体积 ${esc(primarySize)} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 ${esc(pkg.sha256_short || "")}`
       : `Windows 10/11 64位官方安装包 · 国际服 + 腾讯国服二合一 · 支持应用内在线静默更新`;
+
+    const activeRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function")
+      ? window.PoE2Realm.get()
+      : "global";
+    const isCnRealm = activeRealm === "cn";
+    const cnAiHelperNoticeHtml = isCnRealm
+      ? `
+            <div id="wk-desktop-cn-ai-tip" style="padding:11px 13px;border-radius:9px;background:rgba(214,69,80,0.14);border:1px solid rgba(214,69,80,0.52);font-size:12.5px;color:#FFD5D8;line-height:1.65;box-shadow:0 4px 14px rgba(214,69,80,0.12)">
+              <span class="wk-tag wk-tag-danger" style="margin-right:6px;vertical-align:1px">腾讯国服必看</span>
+              <strong>⚠️ 使用前请务必先关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>再启动本桌面悬浮助手，否则会与官方 AI 助手抢占 <kbd>Ctrl+D</kbd> 热键及剪贴板导致查价无响应！（如需同时开启，也可在桌面版设置里一键改键为 <kbd>Alt+D</kbd> 或直接按原生 <kbd>Ctrl+C</kbd>）
+            </div>`
+      : `
+            <details id="wk-desktop-cn-ai-tip" style="padding:8px 11px;border-radius:8px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;color:var(--muted);line-height:1.6">
+              <summary style="cursor:pointer;font-weight:600;color:var(--muted);user-select:none">ℹ️ 腾讯国服玩家补充提示：如同时游玩 WeGame 国服请先关闭「官方 AI 助手」（点击展开）</summary>
+              <div style="margin-top:6px;color:var(--dim)">WeGame / 腾讯国服客户端自带的「官方 AI 助手」会抢占 <kbd>Ctrl+D</kbd> 与剪贴板；国际服玩家无此冲突，开箱即用。若切回腾讯国服使用，请先关闭官方 AI 助手或在设置中改为 <kbd>Alt+D</kbd>。</div>
+            </details>`;
 
     pane.innerHTML = `
       <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:16px">
@@ -2680,12 +2738,10 @@
           <div class="wk-card" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
               <h3 style="margin:0;font-size:15.5px;color:var(--text)">保姆级详细安装与上手指南（3 分钟完成配置）</h3>
-              <span class="wk-tag wk-tag-safe">新手零门槛</span>
+              <span class="wk-tag ${isCnRealm ? "wk-tag-danger" : "wk-tag-cyan"}">${isCnRealm ? "当前指引：腾讯国服模式" : "当前指引：国际服模式"}</span>
             </div>
 
-            <div style="padding:10px 12px;border-radius:9px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);font-size:12.5px;color:#FDE68A;line-height:1.6">
-              <strong>⚠️ 国服玩家使用前必看：</strong>请先<strong>关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>再使用本桌面悬浮助手，否则会与官方 AI 助手抢占 <kbd>Ctrl+D</kbd> 热键及剪贴板导致查价无响应！（如需同时开启，也可在设置里一键切为 <kbd>Alt+D</kbd> 或直接按原生 <kbd>Ctrl+C</kbd>）
-            </div>
+            ${cnAiHelperNoticeHtml}
 
             <div class="wk-step-item">
               <span class="wk-step-num">1</span>
@@ -2820,10 +2876,45 @@
     }
   }
 
+  function applyGlobalRealm(realm, opts = {}) {
+    const isCn = realm === "cn";
+    const targetLang = isCn ? "cn_zh" : "global_en";
+    const targetPatchRealm = isCn ? "cn" : "global";
+    STATE.filter.server_lang = targetLang;
+    if (isCn) {
+      STATE.filter.compat_price_patch = true;
+    }
+    if (!STATE.filter.unid_tier_rules || typeof STATE.filter.unid_tier_rules !== "object") {
+      STATE.filter.unid_tier_rules = { enabled: true, min_tier: 4, classes: [] };
+    }
+    STATE.filter.unid_tier_rules._compat_price_patch = Boolean(STATE.filter.compat_price_patch);
+    STATE.patch.realm = targetPatchRealm;
+    STATE.patch.regex_lang = targetLang;
+    saveState();
+    if (!INIT_DONE || !CATALOG) return;
+    renderDesktopStudio();
+    renderPatchStudio();
+    refreshPatchPreviews();
+    if (!opts.fromEvent && window.PoE2FilterPro?.syncRealm) {
+      window.PoE2FilterPro.syncRealm(isCn ? "cn" : "global");
+    } else if (!window.PoE2FilterPro) {
+      renderFilterStudio();
+      scheduleFilterRefresh();
+    }
+  }
+
+  window.addEventListener("poe2lab:realm-changed", (ev) => {
+    const r = ev?.detail?.realm;
+    if (r === "cn" || r === "global") {
+      applyGlobalRealm(r, { fromEvent: true });
+    }
+  });
+
   function copyRaw(text, label) { copyText(text, label); }
 
   window.PoE2Workshop = {
     ensureInit,
+    applyGlobalRealm,
     openSharedFilter,
     switchTab,
     setTab: switchTab,

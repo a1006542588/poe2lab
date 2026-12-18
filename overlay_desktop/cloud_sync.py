@@ -484,57 +484,192 @@ class CloudSyncClient:
             return data
         return {"ok": False, "needs_login": code == 401, "error": err or "生成在线短链失败"}
 
-    def evaluate_price_alerts(self, market_snap: dict[str, Any] | None) -> list[dict[str, Any]]:
-        """根据最新实时市价检查用户设置的通货/暗金盯盘价格提醒（带 30 分钟冷却防刷屏）。"""
+    def evaluate_price_alerts(
+        self,
+        market_snap: dict[str, Any] | None,
+        realm: str = "",
+    ) -> list[dict[str, Any]]:
+        """根据最新实时市价检查用户设置的通货/暗金盯盘价格提醒（带 30 分钟按服冷却防刷屏）。
+
+        - 支持单条提醒可选字段 `realm`（'all' / 'global' / 'cn'，空串或 'all' 在双服均生效）；
+        - 当生效服区为 'cn' 时，优先查 `market_snap['cn_live']['prices_map']` 国服实盘价，
+          未命中且条目有 `divine > 0` 时按国服 `d2e` 重算 `exalted`。
+        """
         rules = self.cfg.get("price_alerts") or []
-        items = (market_snap or {}).get("items") or []
-        if not rules or not items:
+        snap = market_snap if isinstance(market_snap, dict) else {}
+        items = snap.get("items") or []
+        active_realm = "cn" if str(realm or self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+
+        cn_live = snap.get("cn_live") if isinstance(snap.get("cn_live"), dict) else {}
+        cn_prices_map = cn_live.get("prices_map") if isinstance(cn_live.get("prices_map"), dict) else {}
+        cn_rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
+        rates = snap.get("rates") if isinstance(snap.get("rates"), dict) else {}
+
+        if not rules or (not items and not (active_realm == "cn" and cn_prices_map)):
             return []
-        rates = (market_snap or {}).get("rates") or {}
-        d2e = float(rates.get("divine_to_exalted") or 180.0)
+
+        if active_realm == "cn":
+            live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
+            cfg_de = float(self.cfg.get("cn_de_rate") or 0.0)
+            d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180.0))
+            live_dc = float(cn_rates.get("divine_to_chaos") or 0.0)
+            d2c = live_dc if live_dc > 1 else float(rates.get("divine_to_chaos") or 60.0)
+        else:
+            d2e = float(rates.get("divine_to_exalted") or 150.0)
+            d2c = float(rates.get("divine_to_chaos") or 60.0)
+        d2e = max(1.0, d2e)
+        e_per_c = d2e / max(1.0, d2c)
+
+        def _norm_k(s: str) -> str:
+            return re.sub(r"[\s''`\-·•_]+", "", str(s or "").strip().lower())
+
+        # 构建国服实盘索引（仅在 cn 服区下构建，零开销）
+        cn_exact: dict[str, tuple[str, dict[str, Any]]] = {}
+        cn_norm: dict[str, tuple[str, dict[str, Any]]] = {}
+        cn_entries: list[tuple[str, dict[str, Any]]] = []
+        if active_realm == "cn" and cn_prices_map:
+            for k_raw, rec in cn_prices_map.items():
+                if not isinstance(rec, dict):
+                    continue
+                k_str = str(k_raw or "").strip()
+                cn_entries.append((k_str, rec))
+                for cand in (k_str, str(rec.get("name_cn") or ""), str(rec.get("name_en") or ""), str(rec.get("name") or "")):
+                    c_low = cand.strip().lower()
+                    if c_low:
+                        cn_exact.setdefault(c_low, (k_str, rec))
+                    c_nk = _norm_k(cand)
+                    if c_nk:
+                        cn_norm.setdefault(c_nk, (k_str, rec))
+
+        def _extract_cn_prices(rec: dict[str, Any]) -> tuple[float, float]:
+            rd = float(rec.get("divine") or 0.0)
+            re_v = float(rec.get("exalted") or 0.0)
+            rc = float(rec.get("chaos") or 0.0)
+            if re_v <= 0 and rd > 0:
+                re_v = rd * d2e
+            elif re_v <= 0 and rc > 0:
+                re_v = rc * e_per_c
+            if rd <= 0 and re_v > 0:
+                rd = re_v / d2e
+            return rd, re_v
+
         now = time.time()
         triggered: list[dict[str, Any]] = []
 
         for rule in rules:
             if not isinstance(rule, dict) or not rule.get("enabled", True):
                 continue
+            rule_realm = str(rule.get("realm") or "").strip().lower()
+            if rule_realm in ("global", "cn") and rule_realm != active_realm:
+                continue
+
             rid = str(rule.get("id") or rule.get("query") or "")
             q = str(rule.get("query") or "").strip().lower()
+            q_nk = _norm_k(q)
             op = str(rule.get("op") or "lte")  # lte (跌破/买入) | gte (涨破/出货)
             unit = str(rule.get("unit") or "D").upper()  # D | E
             target = float(rule.get("target") or 0)
             if not q or target <= 0:
                 continue
-            if now - self._alert_cooldowns.get(rid, 0) < 1800:
+            cd_key = f"{active_realm}:{rid}"
+            if now - self._alert_cooldowns.get(cd_key, 0) < 1800:
                 continue
 
+            # 在标准 items 表中查找匹配项（先精确，再子串）
             hit = None
             for it in items:
-                cn = str(it.get("name_cn") or "").lower()
-                en = str(it.get("name_en") or "").lower()
-                if q == cn or q == en or (len(q) >= 2 and (q in cn or q in en)):
+                if not isinstance(it, dict):
+                    continue
+                cn = str(it.get("name_cn") or "").strip().lower()
+                en = str(it.get("name_en") or "").strip().lower()
+                if q == cn or q == en or (q_nk and (q_nk == _norm_k(cn) or q_nk == _norm_k(en))):
                     hit = it
                     break
-            if not hit:
-                continue
+            if hit is None and len(q) >= 2:
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    cn = str(it.get("name_cn") or "").lower()
+                    en = str(it.get("name_en") or "").lower()
+                    if q in cn or q in en:
+                        hit = it
+                        break
 
-            cur_d = float(hit.get("divine") or 0.0)
-            cur_e = float(hit.get("exalted") or cur_d * d2e)
+            cur_d = 0.0
+            cur_e = 0.0
+            disp_name = str(rule.get("query") or "")
+            price_source = "global_market"
+
+            if active_realm == "cn":
+                cn_match: tuple[str, dict[str, Any]] | None = None
+                if cn_exact or cn_norm:
+                    cn_match = cn_exact.get(q) or (cn_norm.get(q_nk) if q_nk else None)
+                    if cn_match is None and hit is not None:
+                        for h_cand in (str(hit.get("name_cn") or ""), str(hit.get("name_en") or "")):
+                            hl = h_cand.strip().lower()
+                            hnk = _norm_k(h_cand)
+                            cn_match = (cn_exact.get(hl) if hl else None) or (cn_norm.get(hnk) if hnk else None)
+                            if cn_match is not None:
+                                break
+                    if cn_match is None and len(q) >= 2:
+                        for k_str, rec in cn_entries:
+                            k_l = k_str.lower()
+                            r_cn = str(rec.get("name_cn") or "").lower()
+                            r_en = str(rec.get("name_en") or "").lower()
+                            if q in k_l or q in r_cn or q in r_en:
+                                cn_match = (k_str, rec)
+                                break
+
+                if cn_match is not None:
+                    cn_k, cn_rec = cn_match
+                    cur_d, cur_e = _extract_cn_prices(cn_rec)
+                    disp_name = str(
+                        cn_rec.get("name_cn")
+                        or (hit.get("name_cn") if isinstance(hit, dict) else "")
+                        or cn_rec.get("name_en")
+                        or cn_k
+                        or rule.get("query")
+                    )
+                    price_source = "cn_live"
+                elif hit is not None:
+                    cur_d = float(hit.get("divine") or 0.0)
+                    if cur_d > 0:
+                        cur_e = cur_d * d2e
+                    else:
+                        cur_e = float(hit.get("exalted") or 0.0)
+                        cur_d = (cur_e / d2e) if cur_e > 0 else 0.0
+                    disp_name = str(hit.get("name_cn") or hit.get("name_en") or rule.get("query"))
+                    price_source = "cn_rate_scaled"
+                else:
+                    continue
+            else:
+                if hit is None:
+                    continue
+                cur_d = float(hit.get("divine") or 0.0)
+                cur_e = float(hit.get("exalted") or (cur_d * d2e))
+                if cur_d <= 0 and cur_e > 0:
+                    cur_d = cur_e / d2e
+                disp_name = str(hit.get("name_cn") or hit.get("name_en") or rule.get("query"))
+                price_source = "global_market"
+
             cur_val = cur_d if unit == "D" else cur_e
             if cur_val <= 0:
                 continue
             matched = (cur_val <= target) if op == "lte" else (cur_val >= target)
             if matched:
-                self._alert_cooldowns[rid] = now
+                self._alert_cooldowns[cd_key] = now
                 act = "已跌破目标抄底价" if op == "lte" else "已涨破目标出货价"
+                realm_tag = "[国服]" if active_realm == "cn" else ""
                 triggered.append({
                     "id": rid,
-                    "name_cn": hit.get("name_cn") or hit.get("name_en") or rule.get("query"),
+                    "realm": active_realm,
+                    "price_source": price_source,
+                    "name_cn": disp_name,
                     "current_val": round(cur_val, 2),
                     "target": target,
                     "unit": unit,
                     "op": op,
-                    "message": f"🔔 盯盘触发：「{hit.get('name_cn') or rule.get('query')}」现价 {cur_val:.2f}{unit}，{act} ({target}{unit})！",
+                    "message": f"🔔 盯盘触发{realm_tag}：「{disp_name}」现价 {cur_val:.2f}{unit}，{act} ({target}{unit})！",
                 })
         return triggered
 

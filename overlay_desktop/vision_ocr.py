@@ -592,18 +592,113 @@ def _norm_ocr_key(s: str) -> str:
     return re.sub(r"[\s''`\-·•_]+", "", str(s or "").strip().lower())
 
 
-def _build_market_lookup(trade_client: Any) -> list[tuple[str, str, str, dict[str, Any]]]:
-    """构建按名称长度降序排列的实时市价检索表（含去符号归一化键），避免短词误匹配或撇号丢失漏判。"""
-    items = (trade_client.market_snap or {}).get("items") or []
+def _build_price_index(
+    market_snap: dict[str, Any] | None,
+    realm: str = "global",
+    d2e: float = 0.0,
+) -> list[tuple[str, str, str, dict[str, Any]]]:
+    """构建按名称长度降序排列的实时市价检索表（含去符号归一化键），全面支持国服实盘口径。
+
+    - realm == 'cn'：优先命中 `market_snap['cn_live']['prices_map']` 国服实盘价（含国服独有条目）；
+      未命中且条目有 `divine > 0` 时按国服 `d2e`（传入 `d2e` > `cn_live.rates.divine_to_exalted` > `rates.divine_to_exalted`）重算 `exalted`。
+    - realm == 'global'：使用国际服实时 `items` 与 `rates`。
+    - 绝不原地修改传入的 `market_snap` 字典。
+    """
+    snap = market_snap if isinstance(market_snap, dict) else {}
+    active_realm = "cn" if str(realm or "global").strip().lower() == "cn" else "global"
+    items = snap.get("items") or []
+    rates = snap.get("rates") if isinstance(snap.get("rates"), dict) else {}
+    cn_live = snap.get("cn_live") if isinstance(snap.get("cn_live"), dict) else {}
+    cn_prices_map = cn_live.get("prices_map") if isinstance(cn_live.get("prices_map"), dict) else {}
+    cn_rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
+
+    if float(d2e or 0.0) > 0:
+        eff_d2e = float(d2e)
+    elif active_realm == "cn":
+        live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
+        eff_d2e = live_de if live_de > 10 else float(rates.get("divine_to_exalted") or 180.0)
+    else:
+        eff_d2e = float(rates.get("divine_to_exalted") or 150.0)
+    eff_d2e = max(1.0, eff_d2e)
+
+    if active_realm == "cn":
+        live_dc = float(cn_rates.get("divine_to_chaos") or 0.0)
+        eff_d2c = live_dc if live_dc > 1 else float(rates.get("divine_to_chaos") or 60.0)
+    else:
+        eff_d2c = float(rates.get("divine_to_chaos") or 60.0)
+    e_per_c = eff_d2e / max(1.0, eff_d2c)
+
+    cn_by_norm: dict[str, dict[str, Any]] = {}
+    if active_realm == "cn" and cn_prices_map:
+        for k_raw, rec in cn_prices_map.items():
+            if not isinstance(rec, dict):
+                continue
+            for ck in (str(k_raw or ""), str(rec.get("name_cn") or ""), str(rec.get("name_en") or ""), str(rec.get("name") or "")):
+                nk = _norm_ocr_key(ck)
+                if nk:
+                    cn_by_norm.setdefault(nk, rec)
+
+    def _cn_rec_prices(rec: dict[str, Any]) -> tuple[float, float]:
+        rd = float(rec.get("divine") or 0.0)
+        re_v = float(rec.get("exalted") or 0.0)
+        rc = float(rec.get("chaos") or 0.0)
+        if re_v <= 0 and rd > 0:
+            re_v = rd * eff_d2e
+        elif re_v <= 0 and rc > 0:
+            re_v = rc * e_per_c
+        if rd <= 0 and re_v > 0:
+            rd = re_v / eff_d2e
+        return round(rd, 6), round(re_v, 3)
+
     entries: list[tuple[str, str, str, dict[str, Any]]] = []
     seen: set[str] = set()
+
     for it in items:
-        d_val = float(it.get("divine") or 0)
-        e_val = float(it.get("exalted") or 0)
+        if not isinstance(it, dict):
+            continue
+        eff_it = dict(it)
+        if active_realm == "cn":
+            cn_hit = None
+            if cn_prices_map or cn_by_norm:
+                for kf in ("name_cn", "name_en"):
+                    raw_n = str(it.get(kf) or "").strip()
+                    if not raw_n:
+                        continue
+                    cand_rec = cn_prices_map.get(raw_n) or cn_prices_map.get(raw_n.lower()) or cn_by_norm.get(_norm_ocr_key(raw_n))
+                    if isinstance(cand_rec, dict):
+                        cn_hit = cand_rec
+                        break
+            if cn_hit is not None:
+                d_val, e_val = _cn_rec_prices(cn_hit)
+                eff_it["divine"] = d_val
+                eff_it["exalted"] = e_val
+                eff_it["price_source"] = "cn_live"
+            else:
+                d_val = float(it.get("divine") or 0.0)
+                if d_val > 0:
+                    e_val = round(d_val * eff_d2e, 3)
+                    eff_it["price_source"] = "cn_rate_scaled"
+                else:
+                    e_val = float(it.get("exalted") or 0.0)
+                    d_val = round(e_val / eff_d2e, 6) if e_val > 0 else 0.0
+                    eff_it["price_source"] = "cn_fallback_ex"
+                eff_it["divine"] = d_val
+                eff_it["exalted"] = e_val
+        else:
+            d_val = float(it.get("divine") or 0.0)
+            e_val = float(it.get("exalted") or 0.0)
+            if e_val <= 0 and d_val > 0:
+                e_val = round(d_val * eff_d2e, 3)
+            elif d_val <= 0 and e_val > 0:
+                d_val = round(e_val / eff_d2e, 6)
+            eff_it["divine"] = d_val
+            eff_it["exalted"] = e_val
+            eff_it["price_source"] = "global_market"
+
         if d_val <= 0 and e_val < 0.4:
             continue
         for k_field in ("name_cn", "name_en"):
-            nm = str(it.get(k_field) or "").strip()
+            nm = str(eff_it.get(k_field) or "").strip()
             if not nm or len(nm) < 2:
                 continue
             key = nm.lower()
@@ -611,9 +706,50 @@ def _build_market_lookup(trade_client: Any) -> list[tuple[str, str, str, dict[st
             if not nkey or nkey in seen:
                 continue
             seen.add(nkey)
-            entries.append((nm, key, nkey, it))
+            entries.append((nm, key, nkey, eff_it))
+
+    # 补充仅存在于 cn_live.prices_map 的国服实盘条目
+    if active_realm == "cn" and cn_prices_map:
+        for k_raw, rec in cn_prices_map.items():
+            if not isinstance(rec, dict):
+                continue
+            d_val, e_val = _cn_rec_prices(rec)
+            if d_val <= 0 and e_val < 0.4:
+                continue
+            eff_it = dict(rec)
+            eff_it["name_cn"] = str(rec.get("name_cn") or k_raw or "").strip()
+            eff_it["name_en"] = str(rec.get("name_en") or "").strip()
+            eff_it["divine"] = d_val
+            eff_it["exalted"] = e_val
+            eff_it["price_source"] = "cn_live"
+            for nm_raw in (str(k_raw or ""), eff_it["name_cn"], eff_it["name_en"]):
+                nm = nm_raw.strip()
+                if not nm or len(nm) < 2:
+                    continue
+                key = nm.lower()
+                nkey = _norm_ocr_key(nm)
+                if not nkey or nkey in seen:
+                    continue
+                seen.add(nkey)
+                entries.append((nm, key, nkey, eff_it))
+
     entries.sort(key=lambda x: len(x[2]), reverse=True)
     return entries
+
+
+def _build_market_lookup(trade_client: Any, realm: str = "", d2e: float = 0.0) -> list[tuple[str, str, str, dict[str, Any]]]:
+    """构建按名称长度降序排列的实时市价检索表（自动按当前服区与国服实盘口径构建）。"""
+    snap = getattr(trade_client, "market_snap", None) or {}
+    cfg = getattr(trade_client, "cfg", None)
+    r = realm if realm in ("global", "cn") else ((cfg.get("realm") if cfg else None) or "global")
+    use_d2e = float(d2e or 0.0)
+    if use_d2e <= 0 and r == "cn":
+        cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
+        live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
+        cfg_de = float((cfg.get("cn_de_rate") if cfg else 0) or 0.0)
+        rates = snap.get("rates") or {}
+        use_d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180.0))
+    return _build_price_index(snap, realm=r, d2e=use_d2e)
 
 
 def _extract_stack_near_text(text: str) -> int:
@@ -691,9 +827,16 @@ def scan_ground_drops(
     if not ocr_res.get("ok"):
         return {"ok": False, "error": ocr_res.get("error") or "地面掉落识别失败（云端不可达且本机 OCR 异常）", "drops": []}
 
-    lookup = _build_market_lookup(trade_client)
-    rates = (trade_client.market_snap or {}).get("rates") or {}
-    d2e = float(trade_client.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180) if realm == "cn" else float(rates.get("divine_to_exalted") or 150)
+    snap = trade_client.market_snap or {}
+    rates = snap.get("rates") or {}
+    cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
+    if realm == "cn":
+        live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
+        cfg_de = float(trade_client.cfg.get("cn_de_rate") or 0.0)
+        d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180.0))
+    else:
+        d2e = float(rates.get("divine_to_exalted") or 150.0)
+    lookup = _build_price_index(snap, realm=realm, d2e=d2e)
 
     drops: list[dict[str, Any]] = []
     total_div = 0.0

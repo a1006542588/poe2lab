@@ -292,6 +292,37 @@ def _norm_en_key(s: str) -> str:
     return re.sub(r"['’`]+", "", str(s or "").strip().lower())
 
 
+_CN_LIVE_ALIAS_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("神圣石", "神聖石", "Divine Orb"),
+    ("崇高石", "Exalted Orb"),
+    ("混沌石", "Chaos Orb"),
+    ("无效石", "無效石", "剥离石", "剝離石", "Orb of Annulment"),
+    ("机会石", "機會石", "Orb of Chance"),
+    ("瓦尔宝珠", "瓦爾寶珠", "瓦尔石", "瓦爾石", "Vaal Orb"),
+    ("点金石", "點金石", "Orb of Alchemy"),
+    ("富豪石", "Regal Orb"),
+    ("卡兰德的魔镜", "卡蘭德的魔鏡", "Mirror of Kalandra"),
+    ("破溃宝珠", "破裂宝珠", "破裂寶珠", "Fracturing Orb"),
+    ("辛格拉的发辫", "希内库拉的发丝", "Hinekora's Lock"),
+    ("完美工匠石", "完美工匠宝珠", "Perfect Jeweller's Orb"),
+    ("高等工匠石", "高级工匠石", "高级工匠宝珠", "Greater Jeweller's Orb"),
+    ("低等工匠石", "低级工匠石", "低级工匠宝珠", "Lesser Jeweller's Orb"),
+    ("巧匠石", "工匠石", "Artificer's Orb"),
+    ("宝石匠的棱镜", "寶石匠的稜鏡", "Gemcutter's Prism"),
+    ("猎首", "獵首", "Headhunter"),
+)
+
+_CN_TW_TO_SC = str.maketrans(
+    "神聖崇高混沌點金富豪瓦爾寶珠鏡無效剝離機會破潰破裂獵首寶石匠稜鏡",
+    "神圣崇高混沌点金富豪瓦尔宝珠镜无效剥离机会破溃破裂猎首宝石匠棱镜",
+)
+
+
+def _cn_norm_key(s: str) -> str:
+    t = str(s or "").strip().translate(_CN_TW_TO_SC).lower()
+    return re.sub(r"[\s'’`\-·•_()（）\[\]【】]+", "", t)
+
+
 def load_filter_catalog() -> dict[str, Any]:
     """懒加载静态离线词库 assets/filter_catalog.json（含 48 官方双语类别、1829 底材与双语白名单）。"""
     global _CATALOG_CACHE
@@ -651,12 +682,168 @@ class OfflineFilterEngine:
                         })
         return results
 
-    def get_catalog(self, market_snap: dict[str, Any] | None = None) -> dict[str, Any]:
-        """返回与网页端 filter_pro.js 100% 同构的离线专业过滤目录 + 当前市价物品 + 本机环境检测。"""
+    def _build_cn_price_context(self, snap: dict[str, Any] | None) -> dict[str, Any]:
+        """从 snap.cn_live + cfg.cn_de_rate 构造带社区别名的国服物价上下文。"""
+        s = snap or {}
+        rates = s.get("rates") or {}
+        intl_d2e = max(1.0, float(rates.get("divine_to_exalted") or 180.0))
+        intl_d2c = max(1.0, float(rates.get("divine_to_chaos") or 60.0))
+        cn_live = s.get("cn_live") if isinstance(s.get("cn_live"), dict) else {}
+
+        alias_expand: dict[str, tuple[str, ...]] = {}
+        for grp in _CN_LIVE_ALIAS_GROUPS:
+            for gname in grp:
+                alias_expand[_cn_norm_key(gname)] = grp
+
+        cn_prices_map: dict[str, dict[str, Any]] = {}
+        cn_by_norm: dict[str, dict[str, Any]] = {}
+
+        def _register_cn_rec(rec: dict[str, Any], extra_key: str = ""):
+            cand_keys = [
+                extra_key,
+                str(rec.get("name_cn") or ""),
+                str(rec.get("name_en") or ""),
+                str(rec.get("name") or ""),
+            ]
+            for ck in cand_keys:
+                cks = ck.strip()
+                if not cks:
+                    continue
+                cn_prices_map.setdefault(cks, rec)
+                cn_prices_map.setdefault(cks.lower(), rec)
+                nk = _cn_norm_key(cks)
+                if nk:
+                    cn_by_norm.setdefault(nk, rec)
+                    for al in alias_expand.get(nk, ()):
+                        cn_prices_map.setdefault(al, rec)
+                        cn_prices_map.setdefault(al.lower(), rec)
+                        cn_by_norm.setdefault(_cn_norm_key(al), rec)
+
+        raw_pmap = cn_live.get("prices_map")
+        if isinstance(raw_pmap, dict):
+            for k_raw, v_rec in raw_pmap.items():
+                if isinstance(v_rec, dict):
+                    _register_cn_rec(v_rec, str(k_raw or ""))
+        for ci in (cn_live.get("items") or []):
+            if isinstance(ci, dict):
+                _register_cn_rec(ci)
+
+        cn_live_rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
+        cn_d2e = float(cn_live_rates.get("divine_to_exalted") or 0.0)
+        if cn_d2e <= 0:
+            div_rec = cn_by_norm.get(_cn_norm_key("Divine Orb"))
+            if isinstance(div_rec, dict) and float(div_rec.get("exalted") or 0.0) > 0:
+                cn_d2e = float(div_rec["exalted"])
+        if cn_d2e <= 0 and self.cfg is not None:
+            try:
+                cfg_de = float(self.cfg.get("cn_de_rate") or 0.0)
+                if cfg_de > 0:
+                    cn_d2e = cfg_de
+            except Exception:
+                pass
+        if cn_d2e <= 0:
+            cn_d2e = intl_d2e
+        cn_d2e = max(1.0, cn_d2e)
+
+        cn_d2c = float(cn_live_rates.get("divine_to_chaos") or 0.0)
+        if cn_d2c <= 0:
+            ch_rec = cn_by_norm.get(_cn_norm_key("Chaos Orb"))
+            if isinstance(ch_rec, dict):
+                ch_ex = float(ch_rec.get("exalted") or 0.0)
+                ch_div = float(ch_rec.get("divine") or 0.0)
+                if ch_ex > 0:
+                    cn_d2c = cn_d2e / ch_ex
+                elif ch_div > 0:
+                    cn_d2c = 1.0 / ch_div
+        if cn_d2c <= 0:
+            cn_d2c = intl_d2c
+        cn_d2c = max(1.0, cn_d2c)
+
+        cn_available = bool(cn_live.get("available") or cn_prices_map)
+        cn_updated_at = str(cn_live.get("updated_at") or cn_live.get("updated_at_iso") or "")
+
+        return {
+            "cn_d2e": round(cn_d2e, 2),
+            "cn_d2c": round(cn_d2c, 2),
+            "intl_d2e": intl_d2e,
+            "intl_d2c": intl_d2c,
+            "available": cn_available,
+            "updated_at": cn_updated_at,
+            "cn_prices_map": cn_prices_map,
+            "cn_by_norm": cn_by_norm,
+            "cn_rates": {
+                "divine_to_exalted": round(cn_d2e, 2),
+                "divine_to_chaos": round(cn_d2c, 2),
+                "available": cn_available,
+                "updated_at": cn_updated_at,
+            },
+        }
+
+    def _resolve_cn_item_price(
+        self,
+        en_name: str,
+        cn_name: str,
+        raw_div: float,
+        raw_ex: float,
+        cn_ctx: dict[str, Any],
+    ) -> tuple[float, float, str]:
+        cn_d2e = max(1.0, float(cn_ctx.get("cn_d2e") or 180.0))
+        cn_d2c = max(1.0, float(cn_ctx.get("cn_d2c") or 60.0))
+        intl_d2e = max(1.0, float(cn_ctx.get("intl_d2e") or 180.0))
+        cn_prices_map = cn_ctx.get("cn_prices_map") or {}
+        cn_by_norm = cn_ctx.get("cn_by_norm") or {}
+
+        hit = None
+        for nm in (cn_name, en_name):
+            s = str(nm or "").strip()
+            if not s:
+                continue
+            hit = cn_prices_map.get(s) or cn_prices_map.get(s.lower()) or cn_by_norm.get(_cn_norm_key(s))
+            if isinstance(hit, dict):
+                break
+
+        if isinstance(hit, dict):
+            live_d = float(hit.get("divine") or 0.0)
+            live_e = float(hit.get("exalted") or 0.0)
+            live_c = float(hit.get("chaos") or 0.0)
+            if live_d <= 0 and live_e > 0:
+                live_d = live_e / cn_d2e
+            elif live_d <= 0 and live_c > 0:
+                live_d = live_c / cn_d2c
+            if live_e <= 0 and live_d > 0:
+                live_e = live_d * cn_d2e
+            elif live_e <= 0 and live_c > 0:
+                live_e = live_c * (cn_d2e / cn_d2c)
+            if en_name == "Divine Orb":
+                live_d = 1.0
+                if live_e <= 0:
+                    live_e = cn_d2e
+            elif en_name == "Exalted Orb":
+                live_e = 1.0
+                if live_d <= 0:
+                    live_d = 1.0 / cn_d2e
+            return round(live_d, 4), round(live_e, 2), "cn_live"
+
+        if en_name == "Divine Orb":
+            return 1.0, round(cn_d2e, 2), "cn_scaled"
+        if en_name == "Exalted Orb":
+            return round(1.0 / cn_d2e, 4), 1.0, "cn_scaled"
+
+        d_val = float(raw_div or 0.0)
+        e_val = float(raw_ex or 0.0)
+        if d_val <= 0 and e_val > 0:
+            d_val = e_val / intl_d2e
+        cn_e = d_val * cn_d2e if d_val > 0 else e_val * (cn_d2e / intl_d2e)
+        return round(d_val, 4), round(cn_e, 2), "cn_scaled"
+
+    def get_catalog(self, market_snap: dict[str, Any] | None = None, realm: str = "") -> dict[str, Any]:
+        """返回与网页端 filter_pro.js 100% 同构的离线专业过滤目录 + 当前市价物品（含国服真实口径）+ 本机环境检测。"""
         cat = self.cat
         snap = self._get_market_snap(market_snap)
         items = snap.get("items") or []
         rates = snap.get("rates") or {"divine_to_exalted": 180.0, "divine_to_chaos": 60.0}
+        cn_ctx = self._build_cn_price_context(snap)
+        is_cn_req = str(realm or "").strip().lower() in ("cn", "cn_zh")
 
         seen_en: set[str] = set()
         market_all: list[dict[str, Any]] = []
@@ -668,23 +855,30 @@ class OfflineFilterEngine:
                 return
             seen_en.add(en_ok)
             cn_ok = _resolve_basetype(en_ok, "cn_zh", cat)
-            if div_v >= 5.0 or en_ok in ("Mirror of Kalandra", "Hinekora's Lock"):
+            cn_disp = cn_ok or (cn_raw or en_ok).strip()
+            div_cn, ex_cn, cn_src = self._resolve_cn_item_price(en_ok, cn_disp, div_v, ex_v, cn_ctx)
+            eff_d = div_cn if is_cn_req else div_v
+            eff_e = ex_cn if is_cn_req else ex_v
+            if eff_d >= 5.0 or en_ok in ("Mirror of Kalandra", "Hinekora's Lock"):
                 tier = "t00"
-            elif div_v >= 0.95 or en_ok in ("Divine Orb", "Perfect Jeweller's Orb"):
+            elif eff_d >= 0.95 or en_ok in ("Divine Orb", "Perfect Jeweller's Orb"):
                 tier = "t0"
-            elif div_v >= 0.20 or en_ok in ("Greater Jeweller's Orb", "Orb of Annulment", "Chaos Orb", "Fracturing Orb"):
+            elif eff_d >= 0.20 or en_ok in ("Greater Jeweller's Orb", "Orb of Annulment", "Chaos Orb", "Fracturing Orb"):
                 tier = "t1"
-            elif ex_v >= 10.0 or en_ok in ("Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"):
+            elif eff_e >= 10.0 or en_ok in ("Exalted Orb", "Orb of Alchemy", "Regal Orb", "Vaal Orb", "Gemcutter's Prism", "Artificer's Orb", "Lesser Jeweller's Orb"):
                 tier = "t2"
             else:
                 tier = "t3"
             row = {
                 "name_en": en_ok,
-                "name_cn": cn_ok or (cn_raw or en_ok).strip(),
+                "name_cn": cn_disp,
                 "cn_valid": bool(cn_ok),
                 "category": icat or "通货",
                 "divine": round(float(div_v), 4),
                 "exalted": round(float(ex_v), 2),
+                "divine_cn": div_cn,
+                "exalted_cn": ex_cn,
+                "cn_price_source": cn_src,
                 "default_tier": tier,
             }
             market_all.append(row)
@@ -697,28 +891,7 @@ class OfflineFilterEngine:
             else:
                 t3.append(row)
 
-        # 保底核心高价通货（确保断网冷启动看板也完整丰富）
-        _add_item("Mirror of Kalandra", "卡兰德的魔镜", "通货", 1200.0, 216000.0)
-        _add_item("Hinekora's Lock", "辛格拉的发辫", "通货", 28.0, 5040.0)
-        _add_item("Divine Orb", "神圣石", "通货", 1.0, float(rates.get("divine_to_exalted") or 180.0))
-        _add_item("Perfect Jeweller's Orb", "完美工匠石", "通货", 1.15, 207.0)
-        _add_item("Fracturing Orb", "破溃宝珠", "通货", 0.65, 117.0)
-        _add_item("Orb of Annulment", "剥离石", "通货", 0.35, 63.0)
-        _add_item("Greater Jeweller's Orb", "高等工匠石", "通货", 0.25, 45.0)
-        _add_item("Chaos Orb", "混沌石", "通货", 0.22, 39.0)
-        _add_item("Exalted Orb", "崇高石", "通货", 0.006, 1.0)
-        _add_item("Orb of Alchemy", "点金石", "通货", 0.004, 0.7)
-        _add_item("Regal Orb", "富豪石", "通货", 0.005, 0.9)
-        _add_item("Vaal Orb", "瓦尔宝珠", "通货", 0.012, 2.2)
-        _add_item("Gemcutter's Prism", "宝石匠的棱镜", "通货", 0.08, 14.0)
-        _add_item("Artificer's Orb", "巧匠石", "通货", 0.01, 1.8)
-        _add_item("Lesser Jeweller's Orb", "低等工匠石", "通货", 0.01, 1.8)
-        _add_item("Orb of Chance", "机会石", "通货", 0.20, 36.0)
-        _add_item("Orb of Transmutation", "蜕变石", "通货", 0.0005, 0.1)
-        _add_item("Orb of Augmentation", "增幅石", "通货", 0.0005, 0.1)
-        _add_item("Blacksmith's Whetstone", "磨刀石", "通货", 0.002, 0.35)
-        _add_item("Armourer's Scrap", "护甲片", "通货", 0.002, 0.35)
-
+        # 优先载入实时市价快照，确保核心通货价格不被静态兜底覆盖
         for it in items:
             en = str(it.get("name_en") or "").strip()
             if not en or it.get("category") == "未雕刻宝石" or "(" in en or "（" in str(it.get("name_cn") or ""):
@@ -731,7 +904,33 @@ class OfflineFilterEngine:
                 float(it.get("exalted") or 0.0),
             )
 
-        market_all.sort(key=lambda x: (-x["divine"], -x["exalted"], x["name_en"]))
+        # 保底核心高价通货（仅补齐快照中缺失项，确保断网冷启动看板也完整丰富）
+        d2e_fb = float(rates.get("divine_to_exalted") or 180.0)
+        _add_item("Mirror of Kalandra", "卡兰德的魔镜", "通货", 1200.0, 1200.0 * d2e_fb)
+        _add_item("Hinekora's Lock", "辛格拉的发辫", "通货", 28.0, 28.0 * d2e_fb)
+        _add_item("Divine Orb", "神圣石", "通货", 1.0, d2e_fb)
+        _add_item("Perfect Jeweller's Orb", "完美工匠石", "通货", 1.15, 1.15 * d2e_fb)
+        _add_item("Fracturing Orb", "破溃宝珠", "通货", 0.65, 0.65 * d2e_fb)
+        _add_item("Orb of Annulment", "剥离石", "通货", 0.35, 0.35 * d2e_fb)
+        _add_item("Greater Jeweller's Orb", "高等工匠石", "通货", 0.25, 0.25 * d2e_fb)
+        _add_item("Chaos Orb", "混沌石", "通货", 0.22, 0.22 * d2e_fb)
+        _add_item("Exalted Orb", "崇高石", "通货", round(1.0 / max(1.0, d2e_fb), 4), 1.0)
+        _add_item("Orb of Alchemy", "点金石", "通货", 0.004, 0.7)
+        _add_item("Regal Orb", "富豪石", "通货", 0.005, 0.9)
+        _add_item("Vaal Orb", "瓦尔宝珠", "通货", 0.012, 2.2)
+        _add_item("Gemcutter's Prism", "宝石匠的棱镜", "通货", 0.08, 14.0)
+        _add_item("Artificer's Orb", "巧匠石", "通货", 0.01, 1.8)
+        _add_item("Lesser Jeweller's Orb", "低等工匠石", "通货", 0.01, 1.8)
+        _add_item("Orb of Chance", "机会石", "通货", 0.20, 36.0)
+        _add_item("Orb of Transmutation", "蜕变石", "通货", 0.0005, 0.1)
+        _add_item("Orb of Augmentation", "增幅石", "通货", 0.0005, 0.1)
+        _add_item("Blacksmith's Whetstone", "磨刀石", "通货", 0.002, 0.35)
+        _add_item("Armourer's Scrap", "护甲片", "通货", 0.002, 0.35)
+
+        if is_cn_req:
+            market_all.sort(key=lambda x: (-x["divine_cn"], -x["exalted_cn"], x["name_en"]))
+        else:
+            market_all.sort(key=lambda x: (-x["divine"], -x["exalted"], x["name_en"]))
         themes_payload = {
             k: {
                 "name": v["name"],
@@ -740,6 +939,8 @@ class OfflineFilterEngine:
             }
             for k, v in cat["themes"].items()
         }
+        sort_d_key = "divine_cn" if is_cn_req else "divine"
+        sort_e_key = "exalted_cn" if is_cn_req else "exalted"
         return {
             "ok": True,
             "offline": True,
@@ -747,11 +948,15 @@ class OfflineFilterEngine:
             "league_cn": snap.get("league_cn", "1.0 瓦尔克拉斯征服者"),
             "market_updated_at": snap.get("updated_at_iso", ""),
             "rates": rates,
+            "cn_rates": cn_ctx["cn_rates"],
             "market_tiers": {
                 "t0_count": len(t0),
                 "t1_count": len(t1),
                 "t2_count": len(t2),
                 "t3_count": len(t3),
+                "t0_top": sorted(t0, key=lambda x: -x[sort_d_key])[:16],
+                "t1_top": sorted(t1, key=lambda x: -x[sort_d_key])[:20],
+                "t2_top": sorted(t2, key=lambda x: -x[sort_e_key])[:16],
             },
             "market_all": market_all,
             "valid_classes": cat["classes"],
@@ -964,6 +1169,7 @@ class OfflineFilterEngine:
 
         snap = self._get_market_snap(market_snap)
         market_items = snap.get("items") or []
+        cn_ctx = self._build_cn_price_context(snap) if lang == "cn_zh" else None
         t00_names, t0_names, t1_names, t2_names, t3_names, hide_econ_names = [], [], [], [], [], []
         voice_item_rules: list[tuple[str, str, str, float]] = []
 
@@ -1002,6 +1208,8 @@ class OfflineFilterEngine:
                     continue
                 div_v = float(it.get("divine") or 0.0)
                 ex_v = float(it.get("exalted") or 0.0)
+                if lang == "cn_zh" and cn_ctx is not None:
+                    div_v, ex_v, _ = self._resolve_cn_item_price(en, str(it.get("name_cn") or nm), div_v, ex_v, cn_ctx)
                 ov_t = str(item_tier_overrides.get(en) or item_tier_overrides.get(nm) or "").lower()
                 if ov_t in ("t00", "t0", "t1", "t2", "t3", "hide"):
                     _bucket_append(ov_t, nm)
@@ -1058,12 +1266,17 @@ class OfflineFilterEngine:
         t3_names = [x for x in _filter_valid_basetypes(t3_names, lang, cat, exact_only=True) if x not in used_econ]
 
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        market_basis_desc = (
+            f"已开启（腾讯国服口径 1D≈{int(round(cn_ctx['cn_d2e']))}E · 接入 {len(market_items)} 项物价）"
+            if (use_live_market and market_items and lang == "cn_zh" and cn_ctx is not None)
+            else (f"已开启（已接入 {len(market_items)} 项实时物价）" if (use_live_market and market_items) else "静态默认分档")
+        )
         blocks: list[str] = [
             "# ============================================================================",
             f"# 流放实验室桌面版 · 流放之路 2（1.0）专属掉落过滤器 — {filter_name}",
             f"# 生成时间：{now_iso} | 版本：1.0 瓦尔克拉斯征服者（离线引擎编译）",
             f"# 语言模式：{'国服简体中文' if lang == 'cn_zh' else '国际服英文'} | 严格度：{strict_presets[strictness]['name']} | 配色主题：{theme['name']}",
-            f"# 实时市价分档：{'已开启（已接入 ' + str(len(market_items)) + ' 项实时物价）' if (use_live_market and market_items) else '静态默认分档'} | 显价补丁兼容：{'已开启（最长优先包含匹配）' if compat_price_patch else '精确匹配'}",
+            f"# 实时市价分档：{market_basis_desc} | 显价补丁兼容：{'已开启（最长优先包含匹配）' if compat_price_patch else '精确匹配'}",
             "# 安装路径：%USERPROFILE%\\Documents\\My Games\\Path of Exile 2\\",
             "# ============================================================================",
             "",

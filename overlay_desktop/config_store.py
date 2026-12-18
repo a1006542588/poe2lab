@@ -11,10 +11,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.10.0"
-HOTFIX_VERSION = "2.10.0.0"
-PATCH_ENGINE_VERSION = "2.10.0"
-PATCH_ENGINE_SUMMARY = "① 航海传闻直显副本类型 & 挖坟计数高亮（未知水域全 20 张海洋传闻秒辨 11 挖坟 / 4 BOSS / 5 传奇商人，精准适配奥杜尔之传说 + 5 航海传说预兆简称 + 4 条残片词缀高亮 + 国服实盘物价直覆）；② 掉落过滤工坊重构真·复选框底材多选器（修失焦/断输入法/含撇号报错/补齐流派做装底材多选）与全链路音频适配（扁平根目录纯 ASCII 命名 + 内置/语音双保险永不静音 + 44.1kHz WinRT 中文 TTS 静音熔断）；③ 查价精准识别 15 项全链路大修（补丁标签剥离/4,381 件 1.0 官盘权威词典/未鉴定暗金与 20 级宝石参数/清除子串误判/拆解 3,948 条 option 词缀/防具武器局部词缀分层/全币种换算与防压价去噪）！"
+APP_VERSION = "2.10.1"
+HOTFIX_VERSION = "2.10.1.0"
+PATCH_ENGINE_VERSION = "2.10.1"
+PATCH_ENGINE_SUMMARY = "① 国际服 / 腾讯国服双服彻底隔离：独立游戏目录与 Client.txt 日志槽位自动识别与切服秒切、防错服打补丁守卫与一键匹配目录切换；② 刷图收益账本与双轨仓库估值按服区分库隔离（国际服无损继承原账本，国服独立落盘绝不互串）；③ 盯盘价格提醒、12×5 背包估价与离线 OCR 全链路接入国服 cn_live 实盘价格与汇率重算，切服实时同步主控台与 Alt+S 中文市集浮窗！"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -53,7 +53,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cn_de_rate": 180,
     "cn_mult": 1.0,
     "client_txt_path": "",
+    "client_txt_path_global": "",
+    "client_txt_path_cn": "",
     "poe2_game_dir": "",
+    "poe2_game_dir_global": "",
+    "poe2_game_dir_cn": "",
     "hotkeys_enabled": True,
     "hotkeys": {
         "price_check": "Ctrl+D",

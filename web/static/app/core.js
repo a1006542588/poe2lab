@@ -1,3 +1,72 @@
+/* ==================== 全站统一区服记忆管理器 (window.PoE2Realm) ==================== */
+(function initPoE2Realm() {
+  const LS_REALM_KEY = "poe2lab_realm";
+  const normalize = (r) => (r === "cn" || r === "cn_zh") ? "cn" : "global";
+
+  function readStored() {
+    try {
+      const saved = localStorage.getItem(LS_REALM_KEY);
+      if (saved === "cn" || saved === "global") return saved;
+      const legacyMkt = localStorage.getItem("poe2_market_realm");
+      if (legacyMkt === "cn") return "cn";
+    } catch {}
+    return "global";
+  }
+
+  let currentRealm = readStored();
+
+  function syncTopbarUI(realm) {
+    if (document.body) {
+      document.body.dataset.realm = realm;
+    }
+    const seg = document.getElementById("topbar-realm-seg");
+    if (!seg) return;
+    seg.querySelectorAll("[data-realm]").forEach(btn => {
+      const active = btn.dataset.realm === realm;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  const api = {
+    KEY: LS_REALM_KEY,
+    get() {
+      try {
+        const stored = localStorage.getItem(LS_REALM_KEY);
+        if (stored === "cn" || stored === "global") {
+          currentRealm = stored;
+        }
+      } catch {}
+      return currentRealm;
+    },
+    set(realm, { silent = false } = {}) {
+      const next = normalize(realm);
+      const prev = currentRealm;
+      currentRealm = next;
+      try {
+        localStorage.setItem(LS_REALM_KEY, next);
+      } catch {}
+      syncTopbarUI(next);
+      if (!silent && prev !== next) {
+        try {
+          window.dispatchEvent(new CustomEvent("poe2lab:realm-changed", { detail: { realm: next, prev } }));
+        } catch {}
+      }
+      return next;
+    },
+    syncUI() {
+      syncTopbarUI(this.get());
+    },
+  };
+
+  window.PoE2Realm = api;
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => api.syncUI(), { once: true });
+  } else {
+    api.syncUI();
+  }
+})();
+
 const BUILTIN_PRESETS = {
   deepseek: {
     label: "DeepSeek",
@@ -239,7 +308,9 @@ async function comparePastedItemWithBuild() {
         skills: d?.skills || [],
         selected_skill: selectedSkill,
         combat_config: combatCfg,
-        realm: typeof MARKET_REALM !== "undefined" ? MARKET_REALM : "intl",
+        realm: window.PoE2Realm
+          ? (window.PoE2Realm.get() === "cn" ? "cn" : "intl")
+          : (typeof MARKET_REALM !== "undefined" ? MARKET_REALM : "intl"),
       }),
     });
     const res = await resp.json();

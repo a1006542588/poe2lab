@@ -383,6 +383,81 @@ def is_poe2_running() -> tuple[bool, list[str]]:
         return False, []
 
 
+def classify_poe2_install_realm(game_dir: str) -> str:
+    """识别《流放之路 2》游戏目录所属服区：返回 'cn' / 'global' / 'unknown'。
+
+    判定口径：
+    - 路径含 wegame / rail_apps / 流放之路 / 降临 / tgp / 2002052 / 腾讯游戏，或目录存在 Bundles2 且含 rail_user_data / WeGame / TGP 等腾讯国服特征 -> 'cn'；
+    - 路径含 steam / epic / grinding gear games，或目录存在 Content.ggpk / steam_api64.dll 等国际服特征 -> 'global'；
+    - 其余自定义中立路径 -> 'unknown'。
+    """
+    raw = str(game_dir or "").strip()
+    if not raw:
+        return "unknown"
+    low = raw.replace("/", "\\").lower()
+    if any(k in low for k in ("wegame", "rail_apps", "流放之路", "降临", "降臨", "tgp", "2002052", "腾讯游戏")):
+        return "cn"
+
+    try:
+        p = Path(raw)
+        if p.is_dir():
+            has_bundles = (p / "Bundles2").is_dir() or (p / "Bundles2" / "_.index.bin").is_file()
+            if (
+                (p / "rail_user_data").exists()
+                or (p / "rail_game_identify.json").exists()
+                or (p / "WeGame").exists()
+                or (p / "wegame").exists()
+                or (p / "tgp_game_info.ini").exists()
+                or (p / "logs" / "Client_CN.txt").is_file()
+            ):
+                return "cn"
+            if has_bundles:
+                try:
+                    for ch in p.iterdir():
+                        cn_nm = ch.name.lower()
+                        if any(tok in cn_nm for tok in ("rail_user_data", "wegame", "rail_api", "tgp", "tenprotect")):
+                            return "cn"
+                except Exception:
+                    pass
+            if (
+                (p / "Content.ggpk").is_file()
+                or (p / "steam_api64.dll").is_file()
+                or (p / "PathOfExileSteam.exe").is_file()
+                or (p / "PathOfExileEpic.exe").is_file()
+            ):
+                return "global"
+    except Exception:
+        pass
+
+    if any(k in low for k in ("steam", "steamapps", "epic", "grinding gear games")):
+        return "global"
+    return "unknown"
+
+
+def detect_game_dir_for_realm(
+    realm: str,
+    installs: list[dict[str, Any]] | None = None,
+) -> str:
+    """遍历本机探测到的 PoE2 安装目录，按 classify_poe2_install_realm 优先返回匹配目标服区的游戏根目录；无匹配则返回空串。"""
+    target_r = "cn" if str(realm or "").strip().lower() == "cn" else "global"
+    items = list(installs) if installs is not None else detect_poe2_installations()
+    for inst in items:
+        if not isinstance(inst, dict):
+            continue
+        p = str(inst.get("path") or "").strip()
+        if not p:
+            continue
+        det = classify_poe2_install_realm(p)
+        if det == "unknown":
+            if inst.get("kind") == "tencent_cn" or inst.get("realm") == "cn":
+                det = "cn"
+            elif inst.get("kind") in ("steam_bundles2", "standalone_ggpk") or inst.get("realm") == "global":
+                det = "global"
+        if det == target_r:
+            return p
+    return ""
+
+
 def detect_poe2_installations() -> list[dict[str, Any]]:
     """自动全盘探测《流放之路 2》安装目录（区分 Steam/Epic 国际服、独立官服与 WeGame 国服，严格排除 1 代）。"""
     drives = [f"{chr(c)}:\\" for c in range(ord("C"), ord("Z") + 1) if Path(f"{chr(c)}:\\").exists()]
@@ -449,8 +524,8 @@ def detect_poe2_installations() -> list[dict[str, Any]]:
             if not (has_bundles or has_ggpk or (d / "logs" / "Client.txt").is_file()):
                 continue
             seen.add(s.lower())
-            low = s.lower()
-            is_cn = any(k in low for k in ("wegame", "rail_apps", "降临"))
+            inst_realm = classify_poe2_install_realm(s)
+            is_cn = inst_realm == "cn"
             if is_cn:
                 kind = "tencent_cn"
                 label = "腾讯 WeGame 国服（自带简体中文）"
@@ -463,6 +538,7 @@ def detect_poe2_installations() -> list[dict[str, Any]]:
             found.append({
                 "path": s,
                 "kind": kind,
+                "realm": "cn" if is_cn else (inst_realm if inst_realm != "unknown" else "global"),
                 "label": label,
                 "supports_client_zh": bool((has_bundles or has_ggpk) and not is_cn),
                 "has_bundles": has_bundles,
@@ -808,13 +884,23 @@ class PatchManager:
         self.backups_dir.mkdir(parents=True, exist_ok=True)
 
     def get_overview(self) -> dict[str, Any]:
+        realm = "cn" if str(self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
         installs = detect_poe2_installations()
+        realm_matching_dir = detect_game_dir_for_realm(realm, installs=installs)
         saved_dir = str(self.cfg.get("poe2_game_dir") or "").strip()
         if saved_dir and (not Path(saved_dir).exists() or is_likely_poe1_path(saved_dir)):
             saved_dir = ""
-        if not saved_dir and installs:
-            saved_dir = installs[0]["path"]
-            self.cfg.update({"poe2_game_dir": saved_dir})
+        if not saved_dir:
+            slot_dir = str(self.cfg.get(f"poe2_game_dir_{realm}") or "").strip()
+            if slot_dir and Path(slot_dir).exists() and not is_likely_poe1_path(slot_dir):
+                saved_dir = slot_dir
+            elif realm_matching_dir:
+                saved_dir = realm_matching_dir
+            if saved_dir:
+                self.cfg.update({"poe2_game_dir": saved_dir, f"poe2_game_dir_{realm}": saved_dir})
+
+        game_dir_realm = classify_poe2_install_realm(saved_dir) if saved_dir else "unknown"
+        realm_dir_mismatch = bool(saved_dir and game_dir_realm in ("cn", "global") and game_dir_realm != realm)
 
         docs_dir = get_poe2_documents_dir()
         running, procs = is_poe2_running()
@@ -824,7 +910,11 @@ class PatchManager:
         return {
             "ok": True,
             "version": APP_VERSION,
+            "realm": realm,
             "game_dir": saved_dir,
+            "game_dir_realm": game_dir_realm,
+            "realm_dir_mismatch": realm_dir_mismatch,
+            "realm_matching_dir": realm_matching_dir,
             "installations": installs,
             "documents_dir": str(docs_dir),
             "documents_exists": docs_dir.exists(),
@@ -846,7 +936,8 @@ class PatchManager:
             return {"ok": False, "error": "检测到所选目录为《流放之路 1》，已自动拦截！请选择《流放之路 2》游戏根目录。"}
         if p and not Path(p).is_dir():
             return {"ok": False, "error": "所选游戏目录不存在"}
-        self.cfg.update({"poe2_game_dir": p})
+        realm = "cn" if str(self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        self.cfg.update({"poe2_game_dir": p, f"poe2_game_dir_{realm}": p})
         return {"ok": True, "overview": self.get_overview()}
 
     # ------------------------------------------------------------------
@@ -871,6 +962,12 @@ class PatchManager:
             }
         if is_likely_poe1_path(target):
             return {"ok": False, "state": "poe1_blocked", "error": "检测到该目录为《流放之路 1》，已拒绝修改！"}
+        if classify_poe2_install_realm(target) == "cn":
+            return {
+                "ok": False,
+                "state": "realm_dir_mismatch",
+                "error": "检测到所选目录为腾讯 WeGame 国服客户端（自带官方简体中文），已拦截国际服汉化补丁，请切换至国际服目录后再操作！",
+            }
 
         gpath = Path(target)
         has_legacy_backup = (gpath / ".poe2-zhtw-backups").exists()
