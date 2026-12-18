@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.1"
-HOTFIX_VERSION = "2.10.1.0"
+HOTFIX_VERSION = "2.10.1.1"
 PATCH_ENGINE_VERSION = "2.10.1"
 PATCH_ENGINE_SUMMARY = "① 国际服 / 腾讯国服双服彻底隔离：独立游戏目录与 Client.txt 日志槽位自动识别与切服秒切、防错服打补丁守卫与一键匹配目录切换；② 刷图收益账本与双轨仓库估值按服区分库隔离（国际服无损继承原账本，国服独立落盘绝不互串）；③ 盯盘价格提醒、12×5 背包估价与离线 OCR 全链路接入国服 cn_live 实盘价格与汇率重算，切服实时同步主控台与 Alt+S 中文市集浮窗！"
 APP_NAME = "PoE2LabOverlay"

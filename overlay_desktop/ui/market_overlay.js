@@ -1490,7 +1490,7 @@
     if (!bar || !tab) return;
 
     const ps = tab.priceStats;
-    if (!ps || !ps.count || ps.median_ex === undefined) {
+    if (tab.isSearching || tab.errorText || !ps || !ps.count || ps.median_ex === undefined) {
       bar.hidden = true;
       return;
     }
@@ -1702,7 +1702,10 @@
         `<div class="mkt-error-box">` +
           `<div class="mkt-error-title">无法获取官方市集挂单</div>` +
           `<div style="font-size:12.5px;line-height:1.65">${escHtml(tab.errorText)}</div>` +
-          (tab.activePortalUrl ? `<div style="margin-top:10px"><button type="button" class="mkt-btn" onclick="PoE2MarketUI.openPortal()">在浏览器打开官方市集 ↗</button></div>` : "") +
+          `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">` +
+            `<button type="button" class="mkt-btn mkt-btn-primary" onclick="PoE2MarketUI.runSearch()">🔄 立即重试</button>` +
+            (tab.activePortalUrl ? `<button type="button" class="mkt-btn" onclick="PoE2MarketUI.openPortal()">在浏览器打开官方市集 ↗</button>` : "") +
+          `</div>` +
         `</div>`;
       return;
     }

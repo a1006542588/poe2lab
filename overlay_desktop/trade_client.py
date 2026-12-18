@@ -2242,6 +2242,9 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     }
 
 
+_TRANSIENT_HTTP_CODES = {502, 503, 504, 520, 521, 522, 523, 524, 525}
+
+
 def _http_json_with_headers(
     url: str,
     *,
@@ -2249,6 +2252,7 @@ def _http_json_with_headers(
     body: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
     timeout: float = 12.0,
+    max_retries: int = 2,
 ) -> tuple[dict[str, Any], Any]:
     hdrs = {
         "User-Agent": USER_AGENT,
@@ -2260,12 +2264,30 @@ def _http_json_with_headers(
         hdrs["Content-Type"] = "application/json"
     if headers:
         hdrs.update(headers)
-    req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method=method)
     ctx = ssl.create_default_context()
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
-        raw = resp.read().decode("utf-8", errors="replace")
-        parsed = json.loads(raw) if raw.strip() else {}
-        return parsed, resp.headers
+    attempts = max(1, int(max_retries) + 1)
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                parsed = json.loads(raw) if raw.strip() else {}
+                return parsed, resp.headers
+        except urllib.error.HTTPError as he:
+            if he.code in _TRANSIENT_HTTP_CODES and attempt + 1 < attempts:
+                try:
+                    he.close()
+                except Exception:
+                    pass
+                time.sleep(0.85 * (attempt + 1))
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionResetError, BrokenPipeError):
+            if attempt + 1 < attempts:
+                time.sleep(0.85 * (attempt + 1))
+                continue
+            raise
+    raise RuntimeError("HTTP request failed after retries")
 
 
 def _http_json(
@@ -3323,6 +3345,10 @@ class TradeClient:
                 self._rate_limiter.observe_429(host_key, ra)
                 wait_s = f" {ra} 秒" if (ra and str(ra).isdigit()) else "片刻"
                 hint = f"官方集市查询过于频繁（429 限流），请等待{wait_s}后再查"
+            elif code in _TRANSIENT_HTTP_CODES:
+                hint = f"官方集市或加速器/代理节点临时抖动（HTTP {code}，已自动重试仍超时），请稍候重查或切换代理节点"
+            elif code == 500:
+                hint = "官方集市服务器内部临时异常（HTTP 500），请稍候重查或减少部分词缀条件"
             else:
                 detail_tail = f"：{err_detail[:90]}" if err_detail else f"（请检查赛区名「{league}」是否正确）"
                 hint = f"官方集市接口返回 HTTP {code}{detail_tail}"
