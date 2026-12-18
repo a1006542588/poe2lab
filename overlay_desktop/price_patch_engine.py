@@ -855,6 +855,7 @@ _ROMAN_TIER_SET = {
 DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "include_global_zh": False,
     "global_zh_mode": "zh_cn_full",      # "zh_cn_full" | "zh_tw_official"
+    "global_zh_slot": "native_zhtw",     # "native_zhtw" | "ja_jp"
     "global_zh_font": "cn_serif",        # "cn_serif" | "noto_sc" | "vanilla_tc"
     "global_zh_subtitles": True,         # Act 1-5 + intro cutscene SRT + enable_subtitles=true
     "include_icon_overhaul": True,
@@ -1244,8 +1245,8 @@ def _sanitize_global_ini_language(
         return {"repaired": False, "files": [], "old_values": [], "target_lang": "en", "errors": []}
 
 
-def _apply_cutscene_subtitles(gp: Path, bak_dir: Path, mode: str = "zh_cn_full") -> dict[str, Any]:
-    """写入 Act 1–5 与开场 CG 过场中文字幕（7 份 BOM-UTF8 `*_JA.srt`），并完整记录原始备份状态供 100% 还原。"""
+def _apply_cutscene_subtitles(gp: Path, bak_dir: Path, mode: str = "zh_cn_full", slot: str = "native_zhtw") -> dict[str, Any]:
+    """写入 Act 1–5 与开场 CG 过场中文字幕（兼容 native_zhtw 与 ja_jp 槽位），并完整记录原始备份状态供 100% 还原。"""
     asset_p = _locate_asset("assets/poe2_cutscene_srts.json")
     if not asset_p:
         return {"ok": False, "patched": 0, "skipped": True, "reason": "missing_asset"}
@@ -1283,10 +1284,22 @@ def _apply_cutscene_subtitles(gp: Path, bak_dir: Path, mode: str = "zh_cn_full")
     patched = 0
     try:
         srt_bak_dir.mkdir(parents=True, exist_ok=True)
+        # native_zhtw 模式下探测真实目录中的繁中字幕后缀（如 _ZH_TW.srt / _TW.srt / _TC.srt），不污染原版日语字幕
+        slot_suffix = "_JA.srt"
+        if slot != "ja_jp":
+            detected_suffix = ""
+            for cand in ("_ZH_TW.srt", "_ZHTW.srt", "_TW.srt", "_TC.srt"):
+                if any(p.name.upper().endswith(cand.upper()) for p in videos_dir.glob("*.srt")):
+                    detected_suffix = cand
+                    break
+            slot_suffix = detected_suffix or "_ZH_TW.srt"
+
         for fname, content in srt_map.items():
             safe_name = Path(str(fname)).name
             if not safe_name.lower().endswith(".srt"):
                 continue
+            if slot != "ja_jp" and safe_name.upper().endswith("_JA.SRT"):
+                safe_name = safe_name[:-7] + slot_suffix
             dst = videos_dir / safe_name
             bak_f = srt_bak_dir / safe_name
             if safe_name not in orig_existed and safe_name not in created_files:
@@ -2755,6 +2768,7 @@ class PricePatchEngine:
         opts = options or {}
         inc_global_zh = bool(opts.get("include_global_zh", False))
         global_zh_mode = "zh_tw_official" if str(opts.get("global_zh_mode") or "zh_cn_full") == "zh_tw_official" else "zh_cn_full"
+        global_zh_slot = "ja_jp" if str(opts.get("global_zh_slot") or "native_zhtw") == "ja_jp" else "native_zhtw"
         _raw_zh_font = str(opts.get("global_zh_font") or "cn_serif").strip().lower()
         global_zh_font = _raw_zh_font if _raw_zh_font in ("cn_serif", "noto_sc", "vanilla_tc") else "cn_serif"
         # 官方原汁繁中模式强制保留原版繁中字体（100% 防繁体字形缺字），确保传参、展示与元数据一致
@@ -2980,6 +2994,7 @@ class PricePatchEngine:
                         "--game", str(gp),
                         "--backup-dir", str(bak_dir),
                         "--mode", global_zh_mode,
+                        "--slot", global_zh_slot,
                         "--font", effective_zh_font,
                         "--glossary", str(glossary_path),
                         "--dump-base-dir", str(zh_dump_dir),
@@ -3028,11 +3043,19 @@ class PricePatchEngine:
                     # 过场字幕（Act 1–5 + 开场 CG）与 INI enable_subtitles=true
                     if global_zh_subtitles:
                         _emit(34, "步骤 3/6 · 写入过场剧情中文字幕", "正在备份原版字幕并写入 Act 1–5 + 开场 CG 中文字幕…")
-                        srt_res = _apply_cutscene_subtitles(gp, bak_dir, mode=global_zh_mode)
+                        srt_res = _apply_cutscene_subtitles(gp, bak_dir, mode=global_zh_mode, slot=global_zh_slot)
                         subtitles_patched = int(srt_res.get("patched") or 0)
                         ini_subtitles_updated = _ensure_ini_subtitles_enabled()
                     elif (bak_dir / VIDEO_SRT_BACKUP_DIRNAME).exists():
                         _restore_cutscene_subtitles(gp, bak_dir)
+
+                    # 平滑迁移 poe2_production_Config.ini（如旧补丁遗留 ja-JP → 自动切为原生 zh-TW，内置市集恢复英文！）
+                    if not is_cn_native_client:
+                        try:
+                            from patch_manager import sync_global_ini_language_for_slot
+                            sync_global_ini_language_for_slot(slot=global_zh_slot)
+                        except Exception:
+                            pass
 
                     zh_dat_files = int(zh_res.get("dat_files_patched") or zh_res.get("datc64_converted") or 0)
                     zh_dat_cells = int(zh_res.get("dat_cells_converted") or zh_res.get("datc64_strings_converted") or 0)
@@ -3074,6 +3097,7 @@ class PricePatchEngine:
                             "zh_active": True,
                             "zh_only": True,
                             "zh_mode": global_zh_mode,
+                            "zh_slot": global_zh_slot,
                             "zh_font": effective_zh_font,
                             "zh_subtitles": global_zh_subtitles,
                             "zh_patched_count": int(zh_res.get("zh_patched_count") or 0),
@@ -3113,6 +3137,7 @@ class PricePatchEngine:
                             "is_price_patched": False,
                             "is_zh_patched": True,
                             "zh_mode": global_zh_mode,
+                            "zh_slot": global_zh_slot,
                             "zh_font": effective_zh_font,
                             "zh_patched_count": meta["zh_patched_count"],
                             "price_only": False,
@@ -3926,6 +3951,7 @@ class PricePatchEngine:
                     "zh_active": global_zh_active,
                     "zh_only": False,
                     "zh_mode": global_zh_mode if global_zh_active else "",
+                    "zh_slot": global_zh_slot if global_zh_active else "",
                     "zh_font": effective_zh_font if global_zh_active else "",
                     "zh_subtitles": global_zh_subtitles if global_zh_active else False,
                     "bookmark_warning": bookmark_warning,

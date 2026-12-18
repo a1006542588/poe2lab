@@ -11,10 +11,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.7.9"
-HOTFIX_VERSION = "2.7.9.0"
-PATCH_ENGINE_VERSION = "2.7.9"
-PATCH_ENGINE_SUMMARY = "修复国际服官服独立端（Content.ggpk）叠加第三方汉化补丁（如 EniBundle/Localization）时报错 not found in Content.ggpk 的兼容问题：新增独立端磁盘散包回退（Bundles2/ 散文件 + GGPK 多路径/扁平路径 + 非空终止名兼容），并在第三方旧分包已被游戏更新彻底删除时输出清晰中文修复指引"
+APP_VERSION = "2.8.0"
+HOTFIX_VERSION = "2.8.0.0"
+PATCH_ENGINE_VERSION = "2.8.0"
+PATCH_ENGINE_SUMMARY = "重磅上线「游戏内中文市集搜索浮窗 (Alt+S)」（零注入零封号风险：4381件1.0底材/暗金/俗称与9456条词缀99%+简体覆盖、全官盘筛选器、官方前T1/后T1阶位与Roll区间、简体/中英瞬切、一键秒传卖家藏身处），并升级国际服汉化默认采用原生繁中入口（内置 / 市集不再串日语，保持英文）"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -57,6 +57,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "hotkeys_enabled": True,
     "hotkeys": {
         "price_check": "Ctrl+D",
+        "market_search": "Alt+S",
         "compare_gear": "Alt+E",
         "map_hud": "Alt+M",
         "campaign": "Alt+C",
@@ -111,6 +112,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "price_patch_options": {
         "include_global_zh": False,
         "global_zh_mode": "zh_cn_full",      # "zh_cn_full" | "zh_tw_official"
+        "global_zh_slot": "native_zhtw",     # "native_zhtw" (原生繁中入口·内置市集保持英文) | "ja_jp" (旧日语槽位备用)
         "global_zh_font": "cn_serif",        # "cn_serif" | "noto_sc" | "vanilla_tc"
         "global_zh_subtitles": True,         # Act 1-5 + intro cutscene SRT + enable_subtitles=true
         "include_icon_overhaul": True,
@@ -148,6 +150,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "price_patch_applied_options": {},
     "window_width": 0,
     "window_height": 0,
+    "market_bookmarks": [],
+    "market_history": [],
+    "market_bilingual": False,
+    "market_opacity": 0.96,
+    "market_width": 1160,
+    "market_height": 760,
 }
 
 

@@ -539,14 +539,72 @@ _FORBIDDEN_GLOBAL_INI_LANGS: frozenset[str] = frozenset({
     "zh-hans-cn",
     "simplified chinese",
     "简体中文",
-    "zh-tw",
-    "zh_tw",
-    "zh-hant",
-    "zh_hant",
-    "zh-hant-tw",
-    "traditional chinese",
-    "繁體中文",
 })
+
+
+def sync_global_ini_language_for_slot(
+    *,
+    slot: str = "native_zhtw",
+    backups_dir: Path | None = None,
+    ini_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    """在国际服汉化切换入口槽位时平滑迁移 poe2_production_Config.ini 语言配置。
+
+    - slot == "native_zhtw"：若 INI 当前为旧补丁遗留的 `ja-JP`（或非法 `zh-CN`），自动改为 `zh-TW`（原生入口，内置 `/` 市集立刻恢复英文不串日语！）；
+    - slot == "ja_jp"：若 INI 当前为 `zh-TW`（或非法 `zh-CN`），自动改为 `ja-JP`；
+    - 保留全部其他配置项并先备份 `.orig.bak`。
+    """
+    targets = list(ini_paths) if ini_paths is not None else find_all_global_poe2_config_inis()
+    want_lang = "ja-JP" if slot == "ja_jp" else "zh-TW"
+    from_langs = {"zh-tw", "zh_tw", "zh-cn", "zh_cn"} if slot == "ja_jp" else {"ja-jp", "ja_jp", "zh-cn", "zh_cn"}
+    bdir = backups_dir if backups_dir is not None else (get_data_dir() / "backups")
+    migrated_files: list[str] = []
+    old_values: list[str] = []
+    for target_ini in targets:
+        if not target_ini.is_file():
+            continue
+        try:
+            orig_text = target_ini.read_text(encoding="utf-8", errors="ignore")
+            lines = orig_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            cur_sec = ""
+            changed = False
+            out_lines: list[str] = []
+            for ln in lines:
+                s = ln.strip()
+                if s.startswith("[") and s.endswith("]"):
+                    cur_sec = s[1:-1].strip().upper()
+                    out_lines.append(ln)
+                    continue
+                if cur_sec in ("", "LANGUAGE") and "=" in s and not s.startswith((";", "#")):
+                    k, v = ln.split("=", 1)
+                    k_clean = k.strip()
+                    if k_clean.lower() == "language":
+                        raw_v = v.strip().strip('"').strip("'")
+                        if raw_v.lower() in from_langs:
+                            changed = True
+                            if raw_v not in old_values:
+                                old_values.append(raw_v)
+                            out_lines.append(f"{k_clean}={want_lang}")
+                            continue
+                out_lines.append(ln)
+            if not changed:
+                continue
+            new_text = "\r\n".join(out_lines).rstrip("\r\n") + "\r\n"
+            bdir.mkdir(parents=True, exist_ok=True)
+            orig_bak = bdir / "poe2_production_Config.ini.orig.bak"
+            if not orig_bak.exists():
+                shutil.copy2(target_ini, orig_bak)
+            try:
+                os.chmod(target_ini, 0o666)
+            except Exception:
+                pass
+            tmp = target_ini.with_name(f".{target_ini.name}.poe2lab.tmp")
+            tmp.write_bytes(new_text.encode("utf-8"))
+            tmp.replace(target_ini)
+            migrated_files.append(str(target_ini))
+        except Exception:
+            pass
+    return {"migrated": bool(migrated_files), "files": migrated_files, "old_values": old_values, "target_lang": want_lang}
 
 
 def find_all_global_poe2_config_inis() -> list[Path]:

@@ -1931,11 +1931,42 @@ table.data-table td.mono { white-space: nowrap; }
 }
 .pp-zh-config-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   align-items: end;
   padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.titlebar-market-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(216, 168, 90, 0.45);
+  background: linear-gradient(180deg, rgba(216, 168, 90, 0.18), rgba(160, 114, 48, 0.14));
+  color: var(--gold-bright, #F4D594);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+.titlebar-market-btn:hover {
+  border-color: rgba(244, 213, 148, 0.72);
+  background: linear-gradient(180deg, rgba(216, 168, 90, 0.28), rgba(160, 114, 48, 0.22));
+}
+.titlebar-market-btn kbd {
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 10.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(11, 9, 16, 0.55);
+  border: 1px solid rgba(216, 168, 90, 0.32);
+  color: #E5E7EB;
 }
 .pp-zh-config-row.is-dimmed .pp-zh-label {
   color: var(--text-dim);

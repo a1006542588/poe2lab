@@ -1653,6 +1653,8 @@ struct BackupManifest {
     #[serde(default)]
     zh_mode: String,
     #[serde(default)]
+    zh_slot: String,
+    #[serde(default)]
     zh_font: String,
     // Standalone Content.ggpk post-ZH base snapshot (prevents tail bloat on repeated --merge / --preserve-zh)
     #[serde(default)]
@@ -2057,6 +2059,12 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
     } else {
         String::new()
     };
+    let zh_slot = if has_zh_bundle {
+        let s = manifest.as_ref().map(|m| m.zh_slot.clone()).unwrap_or_default();
+        if s.is_empty() { "ja_jp".to_string() } else { s }
+    } else {
+        String::new()
+    };
     let zh_font = if has_zh_bundle {
         manifest.as_ref().map(|m| m.zh_font.clone()).unwrap_or_default()
     } else {
@@ -2103,6 +2111,7 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
         "is_price_patched": has_price_bundle,
         "is_zh_patched": has_zh_bundle,
         "zh_mode": zh_mode,
+        "zh_slot": zh_slot,
         "zh_font": zh_font,
         "zh_patched_count": zh_patched_count,
         "patch_engine_version": patch_engine_version,
@@ -2305,6 +2314,7 @@ fn force_rollback_to_original(
         m.patched_files.clear();
         m.zh_patched_files.clear();
         m.zh_mode.clear();
+        m.zh_slot.clear();
         m.zh_font.clear();
         m.ggpk_zh_base_root_offset = 0;
         m.ggpk_zh_base_file_size = 0;
@@ -2584,6 +2594,7 @@ fn cmd_apply(
     if !keep_zh_manifest {
         manifest.zh_patched_files.clear();
         manifest.zh_mode.clear();
+        manifest.zh_slot.clear();
         manifest.zh_font.clear();
         manifest.ggpk_zh_base_root_offset = 0;
         manifest.ggpk_zh_base_file_size = 0;
@@ -2744,6 +2755,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
             m.patched_files.clear();
             m.zh_patched_files.clear();
             m.zh_mode.clear();
+        m.zh_slot.clear();
             m.zh_font.clear();
             m.patch_engine_version.clear();
             m.app_version.clear();
@@ -2814,6 +2826,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
         m.patched_files.clear();
         m.zh_patched_files.clear();
         m.zh_mode.clear();
+        m.zh_slot.clear();
         m.zh_font.clear();
         m.patch_engine_version.clear();
         m.app_version.clear();
@@ -3168,7 +3181,9 @@ impl Glossary {
 }
 
 /// 1) Dynamic binary parser & serializer for `data/balance/languages.dat`
-fn patch_languages_dat(raw: &[u8], mode: &str) -> Result<Vec<u8>, String> {
+/// Supports `slot = "native_zhtw"` (default: keeps zh-TW native slot so built-in `/` Trade Market stays English!)
+/// and `slot = "ja_jp"` (legacy fallback swapping zh-TW <-> ja-JP).
+fn patch_languages_dat(raw: &[u8], mode: &str, slot: &str) -> Result<Vec<u8>, String> {
     if raw.len() < 4 {
         return Err("languages.dat too small".into());
     }
@@ -3225,26 +3240,40 @@ fn patch_languages_dat(raw: &[u8], mode: &str) -> Result<Vec<u8>, String> {
     }
     let remainder = &raw[pos..];
 
+    let use_native_zhtw = slot != "ja_jp";
     let mut found_zhtw = false;
     let mut found_jajp = false;
     for row in &mut rows {
         if row.s3 == "zh-TW" {
-            row.s1 = "Japanese".to_string();
-            row.s2 = "日本語".to_string();
+            if use_native_zhtw {
+                row.s1 = "Traditional Chinese".to_string();
+                row.s2 = if mode == "zh_cn_full" {
+                    "简体中文".to_string()
+                } else {
+                    "繁體中文".to_string()
+                };
+            } else {
+                row.s1 = "Japanese".to_string();
+                row.s2 = "日本語".to_string();
+            }
             found_zhtw = true;
         } else if row.s3 == "zh-CN" && mode == "zh_cn_full" {
-            // CRITICAL (v2.7.5): Row 7 (zh-CN) originally owns native_name "简体中文" and sits
-            // BEFORE Row 10 (ja-JP). If left untouched, picking "简体中文" in Options -> UI -> Language
-            // resolves to Row 7 (zh-CN), saves `language=zh-CN` to poe2_production_Config.ini,
-            // and crashes Global Steam/Standalone with `Failed to set language to "zh-CN"`!
+            // CRITICAL (v2.7.5): Row 7 (zh-CN) originally owns native_name "简体中文" and is disabled on Global
+            // (tail=(1,0,0)). Renaming its dropdown label prevents selecting "简体中文" from saving `language=zh-CN`
+            // and crashing Global Steam/Standalone with `Failed to set language to "zh-CN"`!
             row.s2 = "Simplified Chinese".to_string();
         } else if row.s3 == "ja-JP" {
-            row.s1 = "Traditional Chinese".to_string();
-            row.s2 = if mode == "zh_cn_full" {
-                "简体中文".to_string()
+            if use_native_zhtw {
+                row.s1 = "Japanese".to_string();
+                row.s2 = "日本語".to_string();
             } else {
-                "繁體中文".to_string()
-            };
+                row.s1 = "Traditional Chinese".to_string();
+                row.s2 = if mode == "zh_cn_full" {
+                    "简体中文".to_string()
+                } else {
+                    "繁體中文".to_string()
+                };
+            }
             found_jajp = true;
         }
     }
@@ -3291,20 +3320,28 @@ fn patch_languages_dat(raw: &[u8], mode: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// 2) Swap `jaJP` <-> `zhCN` / `zhTW` flag icons in `art/uiimages1.txt` (UTF-16LE no-BOM preserved)
-fn patch_uiimages1_txt(raw: &[u8], mode: &str) -> Result<(Vec<u8>, usize), String> {
+/// 2) Swap flag icons in `art/uiimages1.txt` (UTF-16LE no-BOM preserved)
+/// - `native_zhtw` + `zh_cn_full`: swap `zhTW` <-> `zhCN` (leaves `jaJP` untouched!)
+/// - `native_zhtw` + `zh_tw_official`: no swap needed
+/// - `ja_jp`: swap `jaJP` <-> `zhCN`/`zhTW`
+fn patch_uiimages1_txt(raw: &[u8], mode: &str, slot: &str) -> Result<(Vec<u8>, usize), String> {
+    let use_native_zhtw = slot != "ja_jp";
+    if use_native_zhtw && mode != "zh_cn_full" {
+        return Ok((raw.to_vec(), 0));
+    }
     let (text, enc) = detect_and_decode_text(raw)?;
+    let src_flag = if use_native_zhtw { "zhTW" } else { "jaJP" };
     let target_flag = if mode == "zh_cn_full" { "zhCN" } else { "zhTW" };
 
-    let p4k_ja = "\"Art/2DArt/UIImages/Common/FlagIcons/4K/jaJP\" ";
-    let p4k_zh = format!("\"Art/2DArt/UIImages/Common/FlagIcons/4K/{}\" ", target_flag);
-    let p1k_ja = "\"Art/2DArt/UIImages/Common/FlagIcons/jaJP\" ";
-    let p1k_zh = format!("\"Art/2DArt/UIImages/Common/FlagIcons/{}\" ", target_flag);
+    let p4k_src = format!("\"Art/2DArt/UIImages/Common/FlagIcons/4K/{}\" ", src_flag);
+    let p4k_dst = format!("\"Art/2DArt/UIImages/Common/FlagIcons/4K/{}\" ", target_flag);
+    let p1k_src = format!("\"Art/2DArt/UIImages/Common/FlagIcons/{}\" ", src_flag);
+    let p1k_dst = format!("\"Art/2DArt/UIImages/Common/FlagIcons/{}\" ", target_flag);
 
-    let dds4k_ja = "/4K/jaJP.dds\"";
-    let dds4k_zh = format!("/4K/{}.dds\"", target_flag);
-    let dds1k_ja = "/FlagIcons/jaJP.dds\"";
-    let dds1k_zh = format!("/FlagIcons/{}.dds\"", target_flag);
+    let dds4k_src = format!("/4K/{}.dds\"", src_flag);
+    let dds4k_dst = format!("/4K/{}.dds\"", target_flag);
+    let dds1k_src = format!("/FlagIcons/{}.dds\"", src_flag);
+    let dds1k_dst = format!("/FlagIcons/{}.dds\"", target_flag);
 
     let mut swaps = 0usize;
     let mut out = String::with_capacity(text.len() + 64);
@@ -3314,25 +3351,24 @@ fn patch_uiimages1_txt(raw: &[u8], mode: &str) -> Result<(Vec<u8>, usize), Strin
             out.push('\n');
         }
         first = false;
-        if seg.starts_with(p4k_ja) && seg.contains(dds4k_ja) {
-            out.push_str(&seg.replacen(dds4k_ja, &dds4k_zh, 1));
+        if seg.starts_with(&p4k_src) && seg.contains(&dds4k_src) {
+            out.push_str(&seg.replacen(&dds4k_src, &dds4k_dst, 1));
             swaps += 1;
-        } else if seg.starts_with(&p4k_zh) && seg.contains(&dds4k_zh) {
-            out.push_str(&seg.replacen(&dds4k_zh, dds4k_ja, 1));
+        } else if seg.starts_with(&p4k_dst) && seg.contains(&dds4k_dst) {
+            out.push_str(&seg.replacen(&dds4k_dst, &dds4k_src, 1));
             swaps += 1;
-        } else if seg.starts_with(p1k_ja) && seg.contains(dds1k_ja) {
-            out.push_str(&seg.replacen(dds1k_ja, &dds1k_zh, 1));
+        } else if seg.starts_with(&p1k_src) && seg.contains(&dds1k_src) {
+            out.push_str(&seg.replacen(&dds1k_src, &dds1k_dst, 1));
             swaps += 1;
-        } else if seg.starts_with(&p1k_zh) && seg.contains(&dds1k_zh) {
-            out.push_str(&seg.replacen(&dds1k_zh, dds1k_ja, 1));
+        } else if seg.starts_with(&p1k_dst) && seg.contains(&dds1k_dst) {
+            out.push_str(&seg.replacen(&dds1k_dst, &dds1k_src, 1));
             swaps += 1;
         } else {
             out.push_str(seg);
         }
     }
     if swaps == 0 {
-        // Idempotent compatibility: if a third-party patch already swapped the jaJP FlagIcons lines, do not hard-fail!
-        if text.contains(&dds4k_zh) || text.contains(&dds1k_zh) {
+        if text.contains(&dds4k_dst) || text.contains(&dds1k_dst) {
             return Ok((raw.to_vec(), 0));
         }
         return Err("art/uiimages1.txt: no FlagIcons lines matched for swap".into());
@@ -4282,6 +4318,7 @@ fn cmd_apply_global_zh(
     game_dir: &Path,
     backup_dir: &Path,
     mode: &str,
+    slot: &str,
     font: &str,
     glossary_path: Option<&Path>,
     dump_base_dir: Option<&Path>,
@@ -4291,6 +4328,9 @@ fn cmd_apply_global_zh(
 ) -> Result<serde_json::Value, String> {
     if mode != "zh_cn_full" && mode != "zh_tw_official" {
         return Err(format!("Unsupported --mode '{}'; expected zh_cn_full or zh_tw_official", mode));
+    }
+    if slot != "native_zhtw" && slot != "ja_jp" {
+        return Err(format!("Unsupported --slot '{}'; expected native_zhtw or ja_jp", slot));
     }
     if font != "cn_serif" && font != "noto_sc" && font != "vanilla_tc" {
         return Err(format!("Unsupported --font '{}'; expected cn_serif, noto_sc, or vanilla_tc", font));
@@ -4514,16 +4554,18 @@ fn cmd_apply_global_zh(
             )?;
 
             if vpath == LANG_DAT_PATH {
-                let mod_ld = patch_languages_dat(&content, mode)?;
+                let mod_ld = patch_languages_dat(&content, mode, slot)?;
                 patched_files.insert(vpath, mod_ld);
                 languages_patched = true;
                 continue;
             }
             if vpath == UIIMAGES_PATH {
-                let (mod_ui, swaps) = patch_uiimages1_txt(&content, mode)?;
-                patched_files.insert(vpath, mod_ui);
-                uiimages_patched = true;
-                uiimages_swaps = swaps;
+                let (mod_ui, swaps) = patch_uiimages1_txt(&content, mode, slot)?;
+                if swaps > 0 {
+                    patched_files.insert(vpath, mod_ui);
+                    uiimages_patched = true;
+                    uiimages_swaps = swaps;
+                }
                 continue;
             }
             if vpath == UISETTINGS_TC_PATH && mode == "zh_cn_full" && font != "vanilla_tc" {
@@ -4710,6 +4752,7 @@ fn cmd_apply_global_zh(
     manifest.patched_files.clear(); // price slot is not in this index yet
     manifest.zh_patched_files = placements.iter().map(|p| p.0.clone()).collect();
     manifest.zh_mode = mode.to_string();
+    manifest.zh_slot = slot.to_string();
     manifest.zh_font = font.to_string();
     if !meta_args.patch_engine_version.is_empty() {
         manifest.patch_engine_version = meta_args.patch_engine_version.clone();
@@ -4851,6 +4894,8 @@ fn cmd_apply_global_zh(
         "ok": true,
         "client_kind": manifest.client_kind,
         "mode": mode,
+        "slot": slot,
+        "zh_slot": slot,
         "font": font,
         "zh_patched_count": placements.len(),
         "languages_patched": languages_patched,
@@ -6286,6 +6331,7 @@ fn run() -> Result<serde_json::Value, String> {
         }
         "apply-global-zh" => {
             let mode = parse_arg(&args, "--mode").unwrap_or_else(|| "zh_cn_full".to_string());
+            let slot = parse_arg(&args, "--slot").unwrap_or_else(|| "native_zhtw".to_string());
             let font = parse_arg(&args, "--font").unwrap_or_else(|| "cn_serif".to_string());
             let glossary = parse_arg(&args, "--glossary").map(PathBuf::from);
             let dump_base_dir = parse_arg(&args, "--dump-base-dir").map(PathBuf::from);
@@ -6301,6 +6347,7 @@ fn run() -> Result<serde_json::Value, String> {
                 &game_dir,
                 &backup_dir,
                 &mode,
+                &slot,
                 &font,
                 glossary.as_deref(),
                 dump_base_dir.as_deref(),
@@ -6572,50 +6619,104 @@ mod tests {
         let mut ex = new_boxed_extractor();
         let raw_lang = decompress_bundle_range_with(&mut ex, &bbytes, fr.offset as usize, fr.size as usize, "lang").unwrap();
 
-        // Both zh_cn_full and zh_tw_official MUST pass uniqueness invariants & keep "简体中文" strictly on ja-JP (never zh-CN)!
-        for mode in ["zh_cn_full", "zh_tw_official"] {
-            let patched = patch_languages_dat(&raw_lang, mode).expect("patch_languages_dat failed");
-            // Re-patching (idempotency) MUST also succeed!
-            let patched_twice = patch_languages_dat(&patched, mode).expect("idempotent re-patch failed");
-            assert_eq!(patched, patched_twice, "patch_languages_dat must be idempotent for {}", mode);
-            // Parse back and verify exact labels
-            let rc = u32::from_le_bytes(patched[0..4].try_into().unwrap()) as usize;
-            assert!(rc >= 11);
-            let mut pos = 4usize;
-            let read_u16z = |buf: &[u8], p: &mut usize| -> String {
-                let mut u16s = Vec::new();
-                while *p + 1 < buf.len() {
-                    let v = u16::from_le_bytes([buf[*p], buf[*p + 1]]);
-                    *p += 2;
-                    if v == 0 { break; }
-                    u16s.push(v);
+        // Both zh_cn_full and zh_tw_official MUST pass uniqueness invariants for BOTH native_zhtw and ja_jp slots!
+        for slot in ["native_zhtw", "ja_jp"] {
+            for mode in ["zh_cn_full", "zh_tw_official"] {
+                let patched = patch_languages_dat(&raw_lang, mode, slot).expect("patch_languages_dat failed");
+                let patched_twice = patch_languages_dat(&patched, mode, slot).expect("idempotent re-patch failed");
+                assert_eq!(patched, patched_twice, "patch_languages_dat must be idempotent for {}/{}", slot, mode);
+                let rc = u32::from_le_bytes(patched[0..4].try_into().unwrap()) as usize;
+                assert!(rc >= 11);
+                let mut pos = 4usize;
+                let read_u16z = |buf: &[u8], p: &mut usize| -> String {
+                    let mut u16s = Vec::new();
+                    while *p + 1 < buf.len() {
+                        let v = u16::from_le_bytes([buf[*p], buf[*p + 1]]);
+                        *p += 2;
+                        if v == 0 { break; }
+                        u16s.push(v);
+                    }
+                    String::from_utf16(&u16s).unwrap()
+                };
+                let mut cn_s2_holders = Vec::new();
+                let mut jp_row = None;
+                for _ in 0..rc {
+                    let _id = u32::from_le_bytes(patched[pos..pos + 4].try_into().unwrap());
+                    pos += 4;
+                    let s1 = read_u16z(&patched, &mut pos);
+                    let s2 = read_u16z(&patched, &mut pos);
+                    let s3 = read_u16z(&patched, &mut pos);
+                    let _s4 = read_u16z(&patched, &mut pos);
+                    pos += 12;
+                    if s2 == "简体中文" {
+                        cn_s2_holders.push((s1.clone(), s3.clone()));
+                    }
+                    if s3 == "ja-JP" {
+                        jp_row = Some((s1.clone(), s2.clone()));
+                    }
+                    if s3 == "zh-CN" && mode == "zh_cn_full" {
+                        assert_ne!(s2, "简体中文", "zh-CN row must not keep '简体中文' label!");
+                    }
                 }
-                String::from_utf16(&u16s).unwrap()
-            };
-            let mut cn_s2_holders = Vec::new();
-            for _ in 0..rc {
-                let _id = u32::from_le_bytes(patched[pos..pos + 4].try_into().unwrap());
-                pos += 4;
-                let s1 = read_u16z(&patched, &mut pos);
-                let s2 = read_u16z(&patched, &mut pos);
-                let s3 = read_u16z(&patched, &mut pos);
-                let _s4 = read_u16z(&patched, &mut pos);
-                pos += 12;
-                if s2 == "简体中文" {
-                    cn_s2_holders.push((s1.clone(), s3.clone()));
+                if mode == "zh_cn_full" {
+                    let expected_bcp = if slot == "native_zhtw" { "zh-TW" } else { "ja-JP" };
+                    assert_eq!(
+                        cn_s2_holders,
+                        vec![("Traditional Chinese".to_string(), expected_bcp.to_string())],
+                        "Wrong holder for '简体中文' in slot={}", slot
+                    );
                 }
-                if s3 == "zh-CN" && mode == "zh_cn_full" {
-                    assert_ne!(s2, "简体中文", "zh-CN row must not keep '简体中文' label!");
+                if slot == "native_zhtw" {
+                    assert_eq!(jp_row, Some(("Japanese".to_string(), "日本語".to_string())));
                 }
-            }
-            if mode == "zh_cn_full" {
-                assert_eq!(
-                    cn_s2_holders,
-                    vec![("Traditional Chinese".to_string(), "ja-JP".to_string())],
-                    "Only ja-JP row may carry '简体中文' label!"
-                );
             }
         }
+    }
+
+    #[test]
+    fn test_synthetic_native_zhtw_slot_and_flag_swap() {
+        let write_u16z = |out: &mut Vec<u8>, s: &str| {
+            for u in s.encode_utf16() {
+                out.extend_from_slice(&u.to_le_bytes());
+            }
+            out.extend_from_slice(&0u16.to_le_bytes());
+        };
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&4u32.to_le_bytes());
+        for (id, s1, s2, s3) in [
+            (0u32, "English", "English", "en"),
+            (6u32, "Traditional Chinese", "繁體中文", "zh-TW"),
+            (7u32, "Simplified Chinese", "简体中文", "zh-CN"),
+            (10u32, "Japanese", "日本語", "ja-JP"),
+        ] {
+            raw.extend_from_slice(&id.to_le_bytes());
+            write_u16z(&mut raw, s1);
+            write_u16z(&mut raw, s2);
+            write_u16z(&mut raw, s3);
+            write_u16z(&mut raw, "");
+            raw.extend_from_slice(&[0u8; 12]);
+        }
+        // Switch native_zhtw -> ja_jp -> native_zhtw seamlessly
+        let p_nat = patch_languages_dat(&raw, "zh_cn_full", "native_zhtw").unwrap();
+        let p_ja = patch_languages_dat(&p_nat, "zh_cn_full", "ja_jp").unwrap();
+        let p_nat2 = patch_languages_dat(&p_ja, "zh_cn_full", "native_zhtw").unwrap();
+        assert_eq!(p_nat, p_nat2);
+
+        // FlagIcons swap in native_zhtw touches zhTW <-> zhCN and leaves jaJP untouched
+        let ui_txt = concat!(
+            "\"Art/2DArt/UIImages/Common/FlagIcons/4K/jaJP\" \"Art/Textures/FlagIcons/4K/jaJP.dds\" 0 0 64 42\r\n",
+            "\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhCN\" \"Art/Textures/FlagIcons/4K/zhCN.dds\" 0 0 64 42\r\n",
+            "\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhTW\" \"Art/Textures/FlagIcons/4K/zhTW.dds\" 0 0 64 42\r\n",
+            "\"Art/2DArt/UIImages/Common/FlagIcons/jaJP\" \"Art/Textures/FlagIcons/jaJP.dds\" 0 0 47 31\r\n",
+            "\"Art/2DArt/UIImages/Common/FlagIcons/zhCN\" \"Art/Textures/FlagIcons/zhCN.dds\" 0 0 47 31\r\n",
+            "\"Art/2DArt/UIImages/Common/FlagIcons/zhTW\" \"Art/Textures/FlagIcons/zhTW.dds\" 0 0 47 31\r\n",
+        );
+        let ui_raw = encode_text_with_encoding(ui_txt, TextEncoding::Utf16LeNoBom);
+        let (mod_ui, swaps) = patch_uiimages1_txt(&ui_raw, "zh_cn_full", "native_zhtw").unwrap();
+        assert_eq!(swaps, 4);
+        let (decoded, _) = detect_and_decode_text(&mod_ui).unwrap();
+        assert!(decoded.contains("\"Art/2DArt/UIImages/Common/FlagIcons/4K/jaJP\" \"Art/Textures/FlagIcons/4K/jaJP.dds\""));
+        assert!(decoded.contains("\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhTW\" \"Art/Textures/FlagIcons/4K/zhCN.dds\""));
     }
 
     #[test]

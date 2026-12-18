@@ -110,9 +110,11 @@ HK_STASH_SCAN = 1010
 HK_HUD_LOCK = 1011
 HK_BAG_OVERLAY = 1012
 HK_BAG_LIST_NEXT = 1013
+HK_MARKET_SEARCH = 1014
 
 HOTKEY_META: list[dict[str, Any]] = [
     {"id": HK_PRICE_CHECK, "key": "price_check", "label": "悬停装备查价", "default": "Ctrl+D"},
+    {"id": HK_MARKET_SEARCH, "key": "market_search", "label": "游戏内中文市集搜索浮窗", "default": "Alt+S"},
     {"id": HK_COMPARE_GEAR, "key": "compare_gear", "label": "悬停换装对比", "default": "Alt+E"},
     {"id": HK_SNIP_APPRAISE, "key": "snip_appraise", "label": "截图框选识装查价", "default": "Alt+X"},
     {"id": HK_BAG_OVERLAY, "key": "bag_overlay", "label": "12×5 背包碑牌估价浮层", "default": "Alt+B"},

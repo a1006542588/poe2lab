@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>流放实验室 · 桌面悬浮助手 v2.6</title>
+  <title>流放实验室 · 桌面悬浮助手 v2.8</title>
   <link rel="stylesheet" href="app.css" />
 </head>
 <body>
@@ -18,7 +18,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室</span>
-        <span class="brand-ver mono" id="app-ver">v2.6.1</span>
+        <span class="brand-ver mono" id="app-ver">v2.8.0</span>
       </div>
 
       <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="桌面助手功能导航" id="main-tablist">
@@ -107,6 +107,11 @@
         </div>
 
         <div class="titlebar-controls">
+          <button type="button" class="titlebar-market-btn" onclick="PoE2OverlayUI.openMarketOverlay()" title="打开「游戏内中文市集搜索浮窗」(全局快捷键 Alt+S · 100% 零注入)">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-2 7h4l-2-7z"/><path d="M19 7l-2 7h4l-2-7z"/></svg>
+            <span>中文市集</span>
+            <kbd>Alt+S</kbd>
+          </button>
           <div class="realm-switch" role="group" aria-label="游戏区服切换">
             <button type="button" class="realm-btn active-global" id="btn-realm-global" onclick="PoE2OverlayUI.setRealm('global')">国际服<span class="realm-en"> Global</span></button>
             <button type="button" class="realm-btn" id="btn-realm-cn" onclick="PoE2OverlayUI.setRealm('cn')">腾讯国服<span class="realm-en"> CN</span></button>
@@ -224,11 +229,15 @@
         <section class="tab-panel active" id="panel-price" role="tabpanel" aria-labelledby="tab-price">
           <div class="action-strip">
             <div class="row" style="gap:7px">
-              <button type="button" class="btn btn-primary" onclick="PoE2OverlayUI.startSnipAppraise()" title="框选游戏装备截图 → 多模态 AI 识图 + 1.0 数据库核验 (Alt+X，已避开微信截图键)">
+              <button type="button" class="btn btn-primary" onclick="PoE2OverlayUI.openMarketOverlay()" title="打开游戏内中文市集搜索浮窗：中文搜 4381 件 1.0 物品与 9456 条词缀、全官盘筛选、一键秒传藏身处 (Alt+S)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-2 7h4l-2-7z"/><path d="M19 7l-2 7h4l-2-7z"/></svg>
+                游戏内中文市集 (Alt+S)
+              </button>
+              <button type="button" class="btn btn-cyan" onclick="PoE2OverlayUI.startSnipAppraise()" title="框选游戏装备截图 → 多模态 AI 识图 + 1.0 数据库核验 (Alt+X，已避开微信截图键)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3H3v3"/><path d="M18 3h3v3"/><path d="M6 21H3v-3"/><path d="M18 21h3v-3"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
                 AI 框选识装 (Alt+X)
               </button>
-              <button type="button" class="btn btn-cyan" onclick="PoE2OverlayUI.pasteScreenshotAppraise(true)" title="用 AI 识别剪贴板中的装备截图 (Ctrl+V)">粘贴截图识装</button>
+              <button type="button" class="btn" onclick="PoE2OverlayUI.pasteScreenshotAppraise(true)" title="用 AI 识别剪贴板中的装备截图 (Ctrl+V)">粘贴截图识装</button>
               <button type="button" class="btn" onclick="PoE2OverlayUI.triggerGroundScanNow()" title="AI 扫描当前画面地面掉落并估价 (Alt+G)">地面估价 (Alt+G)</button>
               <button type="button" class="btn" onclick="PoE2OverlayUI.openBagOverlay()" title="打开游戏内 12×5 背包引路石/碑牌批量估价覆盖层与 F2 上架引导 (Alt+B)">12×5 背包碑牌 (Alt+B)</button>
               <button type="button" class="btn btn-ghost" onclick="document.getElementById('item-img-file').click()">传图识装</button>
@@ -720,6 +729,13 @@
                         <option value="zh_tw_official">官方原版繁体中文（兼容 EE2 查价）</option>
                       </select>
                     </div>
+                    <div class="pp-zh-field">
+                      <label class="pp-zh-label" for="pp-zh-slot">语言入口槽位</label>
+                      <select id="pp-zh-slot" onchange="PoE2OverlayUI.onGlobalZhChanged()" title="原生繁中入口可让游戏内置 / 市集、商城与聊天保持英文不串日语；如极少数客户端在语言选单中找不到中文再切回日语入口">
+                        <option value="native_zhtw" selected>原生繁中入口（推荐 · 内置市集保持英文不串日语）</option>
+                        <option value="ja_jp">借用日语入口（兼容备用 · 内置市集显示日语）</option>
+                      </select>
+                    </div>
                     <div class="pp-zh-field" id="pp-zh-font-field">
                       <label class="pp-zh-label" for="pp-zh-font">中文字体</label>
                       <select id="pp-zh-font" onchange="PoE2OverlayUI.onGlobalZhChanged()">
@@ -740,7 +756,7 @@
 
                   <div class="pp-zh-hint" id="pp-zh-ingame-hint">
                     <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-                    <span id="pp-zh-ingame-hint-text">生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「简体中文」（原日语位置）· 英文过滤器 (.filter) 100% 兼容</span>
+                    <span id="pp-zh-ingame-hint-text">生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「简体中文」（原生中文入口，内置 / 市集保持英文不串日语；按 Alt+S 可呼出全中文市集搜索浮窗）</span>
                   </div>
                 </article>
 
@@ -1627,8 +1643,9 @@
               <table class="data-table">
                 <thead><tr><th style="width:94px">快捷键</th><th>触发功能</th></tr></thead>
                 <tbody>
+                  <tr><td><kbd>Alt + S</kbd></td><td>呼出 / 隐藏「游戏内中文市集搜索浮窗」（零注入、全中文词缀筛选、一键秒传藏身处）</td></tr>
                   <tr><td><kbd>Ctrl + D</kbd></td><td>悬停装备多档查价 + 鼠标旁透明浮窗 + AI 问做装</td></tr>
-                  <tr><td><kbd>Alt + A</kbd></td><td>AI 框选截图识装查价（支持 Ctrl+V 贴图）</td></tr>
+                  <tr><td><kbd>Alt + X</kbd></td><td>AI 框选截图识装查价（支持 Ctrl+V 贴图，已避开微信截图键）</td></tr>
                   <tr><td><kbd>Alt + G</kbd></td><td>AI 扫描地面掉落实时估价</td></tr>
                   <tr><td><kbd>Alt + V</kbd></td><td>AI 扫描私人仓库页图标算总净值</td></tr>
                   <tr><td><kbd>Alt + M / L</kbd></td><td>呼出透明刷图收益 HUD / 切换鼠标穿透锁</td></tr>
@@ -1646,6 +1663,7 @@
       <!-- Slim Bottom Status Footer -->
       <footer class="footer-bar">
         <div class="row footer-hotkeys" style="gap:10px">
+          <span><kbd>Alt+S</kbd> 中文市集</span>
           <span><kbd>Ctrl+D</kbd> 查价</span>
           <span class="footer-hotkeys-compact-hide"><kbd>Alt+X</kbd> AI识图</span>
           <span class="footer-hotkeys-extra"><kbd>Alt+M</kbd> 刷图HUD</span>

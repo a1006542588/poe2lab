@@ -1370,6 +1370,7 @@
     const qolOn = Boolean(document.getElementById("pp-inc-qol")?.checked);
     const showPrice = Boolean(document.getElementById("pp-icon-show-price")?.checked);
     const zhModeRaw = String(document.getElementById("pp-zh-mode")?.value || "zh_cn_full");
+    const zhSlotRaw = String(document.getElementById("pp-zh-slot")?.value || "native_zhtw");
     const zhFontRaw = String(document.getElementById("pp-zh-font")?.value || "cn_serif");
     const zhSubEl = document.getElementById("pp-zh-subtitles");
     return {
@@ -1393,6 +1394,7 @@
       include_craft_bases: qolOn,
       include_global_zh: Boolean(document.getElementById("pp-inc-global-zh")?.checked),
       global_zh_mode: zhModeRaw === "zh_tw_official" ? "zh_tw_official" : "zh_cn_full",
+      global_zh_slot: zhSlotRaw === "ja_jp" ? "ja_jp" : "native_zhtw",
       global_zh_font: ["cn_serif", "noto_sc", "vanilla_tc"].includes(zhFontRaw) ? zhFontRaw : "cn_serif",
       global_zh_subtitles: zhSubEl ? Boolean(zhSubEl.checked) : true,
       csd_mode: String(document.getElementById("pp-csd-mode")?.value || "color_and_tag"),
@@ -1406,6 +1408,7 @@
   function syncGlobalZhUiState() {
     const swEl = document.getElementById("pp-inc-global-zh");
     const modeEl = document.getElementById("pp-zh-mode");
+    const slotEl = document.getElementById("pp-zh-slot");
     const fontEl = document.getElementById("pp-zh-font");
     const fontField = document.getElementById("pp-zh-font-field");
     const subEl = document.getElementById("pp-zh-subtitles");
@@ -1430,6 +1433,7 @@
     const installedMode = String(st.zh_mode || "");
     const enabled = !isCnNative && Boolean(swEl?.checked);
     const mode = modeEl?.value === "zh_tw_official" ? "zh_tw_official" : "zh_cn_full";
+    const slot = slotEl?.value === "ja_jp" ? "ja_jp" : "native_zhtw";
     const isOfficialTw = mode === "zh_tw_official";
 
     if (swEl) swEl.disabled = isCnNative;
@@ -1439,6 +1443,7 @@
     }
     if (cfgRow) cfgRow.classList.toggle("is-dimmed", !enabled);
     if (modeEl) modeEl.disabled = !enabled;
+    if (slotEl) slotEl.disabled = !enabled;
     if (fontEl) {
       fontEl.disabled = !enabled || isOfficialTw;
       fontEl.title = isOfficialTw
@@ -1460,9 +1465,12 @@
     if (uPureBtn) uPureBtn.disabled = isCnNative;
 
     if (hintTxt) {
+      const slotDesc = slot === "ja_jp"
+        ? "原日语位置（若内置 / 市集显示日语，可切回「原生繁中入口」恢复英文，或直接按 Alt+S 使用全中文市集浮窗）"
+        : "原生中文入口，内置 / 市集与商城保持英文不串日语 · 按 Alt+S 可随时呼出全中文市集搜索浮窗";
       hintTxt.textContent = isOfficialTw
-        ? "生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「繁體中文」（原日语位置）· 兼容 EE2 查价与英文过滤器 (.filter)"
-        : "生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「简体中文」（原日语位置）· 英文过滤器 (.filter) 100% 兼容";
+        ? `生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「繁體中文」（${slotDesc}）· 兼容 EE2 与英文过滤器`
+        : `生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「简体中文」（${slotDesc}）· 英文过滤器 100% 兼容`;
     }
 
     let badgeText = "未启用";
@@ -1674,6 +1682,7 @@
     setChk("pp-inc-qol", opts.include_craft_bases);
     if (opts.include_global_zh !== undefined) setChk("pp-inc-global-zh", opts.include_global_zh);
     if (opts.global_zh_mode !== undefined) setVal("pp-zh-mode", opts.global_zh_mode);
+    if (opts.global_zh_slot !== undefined) setVal("pp-zh-slot", opts.global_zh_slot);
     if (opts.global_zh_font !== undefined) setVal("pp-zh-font", opts.global_zh_font);
     if (opts.global_zh_subtitles !== undefined) setChk("pp-zh-subtitles", opts.global_zh_subtitles);
     setVal("pp-csd-mode", opts.csd_mode);
@@ -5861,6 +5870,18 @@
     toast(`已呼出游戏内真镂空穿透 ${lbl} 浮层：点「校准框位」贴合游戏格子，再开「扫包」悬停按 Ctrl+C 静默贴价！`);
   }
 
+  async function openMarketOverlay(prefillParams, autoSearch) {
+    await apiCall("market_open", prefillParams || null, Boolean(autoSearch));
+  }
+
+  function onRealmChanged(payload) {
+    if (!payload) return;
+    if (payload.config) STATE.config = payload.config;
+    else if (payload.realm) STATE.config.realm = payload.realm;
+    if (typeof updateRealmButtons === "function") updateRealmButtons();
+    if (typeof renderTopMarket === "function") renderTopMarket();
+  }
+
   async function calibrateBagGrid() {
     await apiCall("bag_set_visible", true);
     await apiCall("bag_set_calibrating", true);
@@ -6085,6 +6106,8 @@
       }
     },
     openBagOverlay,
+    openMarketOverlay,
+    onRealmChanged,
     calibrateBagGrid,
     syncBagOfficial,
     loadBagDemo,

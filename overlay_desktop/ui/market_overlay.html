@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>流放实验室 · 游戏内中文市集</title>
+  <link rel="stylesheet" href="market_overlay.css" />
+</head>
+<body>
+  <div class="mkt-shell" id="mkt-shell">
+    <!-- 8-direction resize handles -->
+    <div class="resize-handle resize-n" data-dir="n"></div>
+    <div class="resize-handle resize-s" data-dir="s"></div>
+    <div class="resize-handle resize-w" data-dir="w"></div>
+    <div class="resize-handle resize-e" data-dir="e"></div>
+    <div class="resize-handle resize-nw" data-dir="nw"></div>
+    <div class="resize-handle resize-ne" data-dir="ne"></div>
+    <div class="resize-handle resize-sw" data-dir="sw"></div>
+    <div class="resize-handle resize-se" data-dir="se" title="拖拽调整浮窗尺寸">◢</div>
+
+    <!-- Top draggable HUD header -->
+    <header class="mkt-topbar pywebview-drag-region">
+      <div class="mkt-brand">
+        <span class="mkt-gem" aria-hidden="true">◆</span>
+        <span class="mkt-title">流放实验室 · 游戏内中文市集</span>
+        <span class="mkt-hk-pill mono" id="mkt-hk-pill">Alt+S</span>
+        <button type="button" class="mkt-realm-pill" id="mkt-realm-btn" title="点击切换 国际服 / 腾讯国服" onclick="PoE2MarketUI.toggleRealm()">国际服 · 加载中…</button>
+        <span class="mkt-rate-pill mono" id="mkt-rate-pill">1D ≈ --E</span>
+      </div>
+      <div class="mkt-controls">
+        <div class="mkt-seg" role="group" aria-label="词缀显示语言">
+          <button type="button" class="mkt-seg-btn is-active" id="btn-lang-sc" onclick="PoE2MarketUI.setBilingual(false)">简体</button>
+          <button type="button" class="mkt-seg-btn" id="btn-lang-bi" onclick="PoE2MarketUI.setBilingual(true)">中英</button>
+        </div>
+        <button type="button" class="mkt-icon-btn" id="btn-mkt-opacity" title="切换浮窗透明度 (96% / 86% / 76%)" onclick="PoE2MarketUI.cycleOpacity()">透</button>
+        <button type="button" class="mkt-icon-btn" id="btn-mkt-pin" title="固定浮窗置顶" onclick="PoE2MarketUI.togglePin()">📌</button>
+        <button type="button" class="mkt-mini-btn" title="返回桌面主控台" onclick="PoE2MarketUI.expandToMain()">主界面</button>
+        <button type="button" class="mkt-icon-btn mkt-close" title="隐藏浮窗并回到游戏 (Esc)" onclick="PoE2MarketUI.close(true)">✕</button>
+      </div>
+    </header>
+
+    <!-- Quick presets + Bookmarks + History bar -->
+    <section class="mkt-quickbar" aria-label="快捷搜索与收藏">
+      <div class="mkt-presets-scroll" id="mkt-presets-row"></div>
+      <div class="mkt-quick-actions">
+        <div class="mkt-pop-wrap">
+          <button type="button" class="mkt-chip-btn" id="btn-bookmarks-toggle" onclick="PoE2MarketUI.toggleDrawer('bookmarks')">⭐ 收藏 <span class="mono" id="bm-count">0</span></button>
+          <div class="mkt-dropdown-panel" id="drawer-bookmarks" hidden>
+            <div class="mkt-dd-head">
+              <span>已保存搜索收藏</span>
+              <button type="button" class="mkt-link-btn" onclick="PoE2MarketUI.saveCurrentBookmark()">+ 收藏当前条件</button>
+            </div>
+            <div class="mkt-dd-list" id="bm-list"></div>
+          </div>
+        </div>
+        <div class="mkt-pop-wrap">
+          <button type="button" class="mkt-chip-btn" id="btn-history-toggle" onclick="PoE2MarketUI.toggleDrawer('history')">🕘 最近</button>
+          <div class="mkt-dropdown-panel" id="drawer-history" hidden>
+            <div class="mkt-dd-head"><span>最近搜索记录</span></div>
+            <div class="mkt-dd-list" id="hist-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 2-column split body -->
+    <div class="mkt-workspace">
+      <!-- LEFT: Search Filter Workbench -->
+      <aside class="mkt-sidebar" aria-label="市集筛选条件">
+        <div class="mkt-sidebar-scroll" id="mkt-sidebar-scroll">
+          <!-- 1. Item Name / Base Type / Slang Autocomplete -->
+          <div class="mkt-block">
+            <label class="mkt-label" for="f-item-search">物品名 / 底材 / 俗称（支持简体中文、英文或俗称如「猎首」「智行手」）</label>
+            <div class="mkt-combo-wrap">
+              <input
+                type="text"
+                id="f-item-search"
+                class="mkt-input mkt-input-hero"
+                placeholder="输入中文或英文，如：猎首、双弦弓、神圣石、消减预兆…"
+                autocomplete="off"
+                spellcheck="false"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="item-suggest-list"
+              />
+              <button type="button" class="mkt-input-clear" id="btn-clear-item" hidden title="清除所选物品" onclick="PoE2MarketUI.clearItemSelection()">✕</button>
+              <div class="mkt-suggest-list" id="item-suggest-list" role="listbox" hidden></div>
+            </div>
+            <div class="mkt-selected-item-chip" id="selected-item-chip" hidden></div>
+          </div>
+
+          <!-- 2. Core Type / Rarity / Status / Sort -->
+          <div class="mkt-block mkt-grid-2">
+            <div>
+              <label class="mkt-label" for="f-category">物品分类</label>
+              <select id="f-category" class="mkt-select"></select>
+            </div>
+            <div>
+              <label class="mkt-label" for="f-rarity">稀有度</label>
+              <select id="f-rarity" class="mkt-select"></select>
+            </div>
+            <div>
+              <label class="mkt-label" for="f-status">交易模式</label>
+              <select id="f-status" class="mkt-select"></select>
+            </div>
+            <div>
+              <label class="mkt-label" for="f-sort">排序方式</label>
+              <select id="f-sort" class="mkt-select"></select>
+            </div>
+          </div>
+
+          <!-- 3. Stat Filter Groups (Multi-Group AND / COUNT / NOT) -->
+          <div class="mkt-block">
+            <div class="mkt-block-head">
+              <span class="mkt-label" style="margin:0">词缀筛选（移速 / 生命 / 火抗 / 精魂）</span>
+              <button type="button" class="mkt-link-btn" onclick="PoE2MarketUI.addStatGroup()">+ 新增词缀组</button>
+            </div>
+            <div class="mkt-stat-groups" id="stat-groups-container"></div>
+          </div>
+
+          <!-- 4. Price & Trade Filters -->
+          <div class="mkt-block">
+            <div class="mkt-block-head">
+              <span class="mkt-label" style="margin:0">价格与交易筛选</span>
+              <label class="mkt-inline-check">
+                <input type="checkbox" id="f-collapse" />
+                <span>每账号仅显1条</span>
+              </label>
+            </div>
+            <div class="mkt-price-row">
+              <select id="f-price-currency" class="mkt-select" aria-label="货币单位"></select>
+              <input type="number" id="f-price-min" class="mkt-num" placeholder="最低价" min="0" step="any" />
+              <span class="mkt-dash">–</span>
+              <input type="number" id="f-price-max" class="mkt-num" placeholder="最高价" min="0" step="any" />
+            </div>
+            <div class="mkt-grid-2" style="margin-top:6px">
+              <div>
+                <select id="f-indexed" class="mkt-select" aria-label="上架时间"></select>
+              </div>
+              <div>
+                <input type="text" id="f-account" class="mkt-input" placeholder="指定卖家账号（可选）" autocomplete="off" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. Equipment Attributes (Collapsible) -->
+          <details class="mkt-fold" id="fold-equip">
+            <summary class="mkt-fold-sum">武器与防具数值（物等 / DPS / 护甲闪避护盾 / 精魂 / 孔数）</summary>
+            <div class="mkt-fold-body">
+              <div class="mkt-rng-grid">
+                <div class="mkt-rng-item"><span>物等</span><input type="number" id="f-ilvl-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-ilvl-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>品质%</span><input type="number" id="f-quality-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-quality-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>总DPS</span><input type="number" id="f-dps-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-dps-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>物理DPS</span><input type="number" id="f-pdps-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-pdps-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>元素DPS</span><input type="number" id="f-edps-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-edps-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>攻速</span><input type="number" id="f-aps-min" class="mkt-num" placeholder="最低" step="0.05" /><input type="number" id="f-aps-max" class="mkt-num" placeholder="最高" step="0.05" /></div>
+                <div class="mkt-rng-item"><span>暴击%</span><input type="number" id="f-crit-min" class="mkt-num" placeholder="最低" step="0.1" /><input type="number" id="f-crit-max" class="mkt-num" placeholder="最高" step="0.1" /></div>
+                <div class="mkt-rng-item"><span>护甲</span><input type="number" id="f-ar-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-ar-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>闪避</span><input type="number" id="f-ev-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-ev-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>护盾ES</span><input type="number" id="f-es-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-es-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>精魂</span><input type="number" id="f-spirit-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-spirit-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>符文孔</span><input type="number" id="f-sockets-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-sockets-max" class="mkt-num" placeholder="最高" /></div>
+              </div>
+            </div>
+          </details>
+
+          <!-- 6. Endgame / Gem / Misc Flags (Collapsible) -->
+          <details class="mkt-fold" id="fold-misc">
+            <summary class="mkt-fold-sum">终局引路石 / 宝石 / 腐化分裂亵渎状态</summary>
+            <div class="mkt-fold-body">
+              <div class="mkt-rng-grid">
+                <div class="mkt-rng-item"><span>引路阶位</span><input type="number" id="f-map-tier-min" class="mkt-num" placeholder="1" min="1" max="16" /><input type="number" id="f-map-tier-max" class="mkt-num" placeholder="16" min="1" max="16" /></div>
+                <div class="mkt-rng-item"><span>宝石等级</span><input type="number" id="f-gem-lvl-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-gem-lvl-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>宝石孔</span><input type="number" id="f-gem-sock-min" class="mkt-num" placeholder="最低" /><input type="number" id="f-gem-sock-max" class="mkt-num" placeholder="最高" /></div>
+                <div class="mkt-rng-item"><span>未鉴阶</span><input type="number" id="f-unid-tier-min" class="mkt-num" placeholder="2" min="1" max="5" /><input type="number" id="f-unid-tier-max" class="mkt-num" placeholder="5" min="1" max="5" /></div>
+              </div>
+              <div class="mkt-grid-3" style="margin-top:8px">
+                <div>
+                  <label class="mkt-label" for="f-corrupted">腐化</label>
+                  <select id="f-corrupted" class="mkt-select">
+                    <option value="">不限</option>
+                    <option value="false">未腐化</option>
+                    <option value="true">已腐化</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="mkt-label" for="f-fractured">分裂</label>
+                  <select id="f-fractured" class="mkt-select">
+                    <option value="">不限</option>
+                    <option value="true">已分裂</option>
+                    <option value="false">未分裂</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="mkt-label" for="f-desecrated">亵渎</label>
+                  <select id="f-desecrated" class="mkt-select">
+                    <option value="">不限</option>
+                    <option value="true">已亵渎</option>
+                    <option value="false">未亵渎</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Sticky Left CTA Footer -->
+        <footer class="mkt-sidebar-foot">
+          <button type="button" class="mkt-btn mkt-btn-primary" id="btn-search-go" onclick="PoE2MarketUI.runSearch()">🔍 搜索市集</button>
+          <button type="button" class="mkt-btn" title="将当前筛选条件保存到收藏夹" onclick="PoE2MarketUI.saveCurrentBookmark()">⭐ 收藏</button>
+          <button type="button" class="mkt-btn" title="清空全部筛选条件" onclick="PoE2MarketUI.resetAll()">↺ 重置</button>
+          <button type="button" class="mkt-btn" id="btn-open-portal" title="在浏览器打开官方 Trade2 市集页面" onclick="PoE2MarketUI.openPortal()">官盘 ↗</button>
+        </footer>
+      </aside>
+
+      <!-- RIGHT: Live Chinese Results Feed -->
+      <main class="mkt-results-pane" aria-label="市集搜索结果">
+        <div class="mkt-results-bar" id="mkt-results-bar">
+          <div class="mkt-results-meta" id="mkt-results-meta">
+            <span class="mkt-meta-main">就绪 · 4,381 件 1.0 物品与 9,456 条官方词缀已加载</span>
+          </div>
+          <div class="mkt-results-tools">
+            <span class="mkt-cookie-badge" id="mkt-cookie-badge" title="在主控台「设置」填入 POESESSID 后支持游戏内一键秒传卖家藏身处">游客直连模式</span>
+          </div>
+        </div>
+
+        <div class="mkt-results-scroll" id="mkt-results-scroll">
+          <!-- Initial welcome state -->
+          <div class="mkt-empty-state" id="mkt-welcome-state">
+            <div class="mkt-empty-icon" aria-hidden="true">⚖</div>
+            <div class="mkt-empty-title">PoE2 1.0 游戏内中文市集（0 注入 · 0 封号风险）</div>
+            <div class="mkt-empty-desc">
+              直接输入<strong>简体中文物品名 / 俗称 / 词缀</strong>直连国际服或国服官方 Trade2 实盘：<br />
+              所有挂单自动转译为简体中文，并直显官方 <strong>前T1 / 后T1 等阶</strong> 与 <strong>数值 Roll 区间</strong>。<br />
+              点击任意挂单词缀右侧的 <strong>+</strong> 可秒加到左侧筛选，按 <kbd>Esc</kbd> 秒回游戏。
+            </div>
+            <div class="mkt-welcome-tips">
+              <span>⚡ 异步直购标示金币费</span>
+              <span>💬 一键复制官盘密语</span>
+              <span>🌐 随时切换简体 / 中英</span>
+              <span>🔄 热更新永不失效</span>
+            </div>
+          </div>
+          <div class="mkt-cards-list" id="mkt-cards-list"></div>
+          <div class="mkt-loadmore-wrap" id="mkt-loadmore-wrap" hidden>
+            <button type="button" class="mkt-btn mkt-btn-loadmore" id="btn-load-more" onclick="PoE2MarketUI.loadMore()">加载更多 (+10 条)</button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="mkt-toast" id="mkt-toast" hidden role="status" aria-live="polite"></div>
+
+  <script src="market_overlay.js"></script>
+</body>
+</html>

@@ -46,6 +46,7 @@ from auth_client import AuthClient
 from cloud_sync import CloudSyncClient
 from hollow_grid import HollowGridOverlay
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
+from market_search import MarketSearchEngine
 from patch_custom_catalog import get_custom_catalog_payload, sanitize_custom_rules
 from patch_manager import PatchManager, _merge_ini_text, is_poe2_running
 from price_patch_engine import PATCH_PRESETS, PricePatchEngine
@@ -69,6 +70,7 @@ from win_bridge import (
     HK_HIDEOUT,
     HK_HUD_LOCK,
     HK_MAP_HUD,
+    HK_MARKET_SEARCH,
     HK_PRICE_CHECK,
     HK_RELOAD_FILTER,
     HK_SNIP_APPRAISE,
@@ -110,6 +112,7 @@ HUD_WINDOW_TITLE = "流放实验室 · 刷图收益 HUD"
 SNIP_WINDOW_TITLE = "流放实验室 · 框选截图识装查价"
 DROP_WINDOW_TITLE = "流放实验室 · 地面掉落实时估价"
 BAG_WINDOW_TITLE = "流放实验室 · 12×5 背包碑牌估价"
+MARKET_WINDOW_TITLE = "流放实验室 · 游戏内中文市集"
 
 DEFAULT_WIN_W = 1480
 DEFAULT_WIN_H = 920
@@ -130,22 +133,26 @@ if isinstance(DEFAULT_CONFIG.get("price_patch_options"), dict):
     DEFAULT_CONFIG["price_patch_options"].setdefault("auto_sync_interval_hours", 6)
     DEFAULT_CONFIG["price_patch_options"].setdefault("include_global_zh", False)
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_mode", "zh_cn_full")
+    DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_slot", "native_zhtw")
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_font", "cn_serif")
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_subtitles", True)
 
 
 def _apply_price_patch_option_defaults(opts: dict[str, Any]) -> dict[str, Any]:
-    """确保 v2.6/v2.7 全部补丁开关与国际服汉化选项具有安全合法的默认值。"""
+    """确保 v2.6/v2.7/v2.8 全部补丁开关与国际服汉化选项具有安全合法的默认值。"""
     opts.setdefault("include_arabic_numerals", True)
     opts.setdefault("auto_sync_enabled", True)
     opts.setdefault("auto_sync_interval_hours", 6)
     opts.setdefault("include_global_zh", False)
     opts.setdefault("global_zh_mode", "zh_cn_full")
+    opts.setdefault("global_zh_slot", "native_zhtw")
     opts.setdefault("global_zh_font", "cn_serif")
     opts.setdefault("global_zh_subtitles", True)
     opts["include_global_zh"] = bool(opts.get("include_global_zh", False))
     if opts.get("global_zh_mode") not in ("zh_cn_full", "zh_tw_official"):
         opts["global_zh_mode"] = "zh_cn_full"
+    if opts.get("global_zh_slot") not in ("native_zhtw", "ja_jp"):
+        opts["global_zh_slot"] = "native_zhtw"
     if opts.get("global_zh_font") not in ("cn_serif", "noto_sc", "vanilla_tc"):
         opts["global_zh_font"] = "cn_serif"
     opts["global_zh_subtitles"] = bool(opts.get("global_zh_subtitles", True))
@@ -817,6 +824,82 @@ class OverlayBridgeAPI:
             return {"ok": True}
         return {"ok": False, "error": "无效链接"}
 
+    def open_external_url(self, url: str) -> dict[str, Any]:
+        return self.open_url(url)
+
+    def set_realm(self, realm: str) -> dict[str, Any]:
+        r = "cn" if str(realm or "").strip().lower() == "cn" else "global"
+        updated = self._app.cfg.update({"realm": r})
+        self._app._push_js("onRealmChanged", {"realm": r, "config": updated})
+        return {"ok": True, "realm": r}
+
+    # ---------- v2.8.0 游戏内中文市集搜索浮窗 (Alt+S · 零注入零封号风险) ----------
+    def market_open(self, prefill_params: dict[str, Any] | None = None, auto_search: bool = False) -> dict[str, Any]:
+        self._app.show_market_overlay(
+            prefill_params=prefill_params if isinstance(prefill_params, dict) else None,
+            auto_search=bool(auto_search),
+        )
+        return {"ok": True}
+
+    def market_close(self, refocus_game: bool = True) -> dict[str, Any]:
+        self._app.hide_market_overlay(refocus_game=bool(refocus_game))
+        return {"ok": True}
+
+    def market_expand_to_main(self) -> dict[str, Any]:
+        self._app.hide_market_overlay(refocus_game=False)
+        self._app.show_window("price")
+        return {"ok": True}
+
+    def market_get_meta(self) -> dict[str, Any]:
+        return self._app.market_search.get_bootstrap_meta()
+
+    def market_suggest_items(self, q: str = "", limit: int = 18, category_group: str = "") -> list[dict[str, Any]]:
+        return self._app.market_search.suggest_items(
+            str(q or ""),
+            limit=int(limit or 18),
+            category_group=str(category_group or ""),
+        )
+
+    def market_suggest_stats(self, q: str = "", limit: int = 24, stat_type: str = "") -> list[dict[str, Any]]:
+        return self._app.market_search.suggest_stats(
+            str(q or ""),
+            limit=int(limit or 24),
+            stat_type=str(stat_type or ""),
+        )
+
+    def market_execute_search(self, params: dict[str, Any] | None = None, realm: str = "") -> dict[str, Any]:
+        return self._app.market_search.execute_search(params or {}, realm=str(realm or ""))
+
+    def market_fetch_more(self, query_id: str = "", offset: int = 0, limit: int = 10) -> dict[str, Any]:
+        return self._app.market_search.fetch_more(str(query_id or ""), offset=int(offset or 0), limit=int(limit or 10))
+
+    def market_save_bookmark(self, title: str = "", params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._app.market_search.save_bookmark(str(title or ""), params or {})
+
+    def market_delete_bookmark(self, bid: str = "") -> dict[str, Any]:
+        return self._app.market_search.delete_bookmark(str(bid or ""))
+
+    def market_set_prefs(self, prefs: dict[str, Any] | None = None) -> dict[str, Any]:
+        p = prefs if isinstance(prefs, dict) else {}
+        patch: dict[str, Any] = {}
+        if "bilingual" in p:
+            patch["market_bilingual"] = bool(p["bilingual"])
+        if "opacity" in p:
+            try:
+                op = max(0.55, min(1.0, float(p["opacity"])))
+                patch["market_opacity"] = op
+                mhwnd = self._app._get_market_hwnd()
+                if mhwnd:
+                    set_window_opacity(mhwnd, op, tool_window=False)
+            except Exception:
+                pass
+        if patch:
+            self._app.cfg.update(patch)
+        return {"ok": True, "prefs": patch}
+
+    def market_resize_drag(self, direction: str = "se", dx: int = 0, dy: int = 0) -> dict[str, Any]:
+        return self._app.resize_market_drag(str(direction or "se"), int(dx or 0), int(dy or 0))
+
     def open_in_poe2lab_ai(self, item_text: str) -> dict[str, Any]:
         set_clipboard_text(item_text or "")
         base = (self._app.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
@@ -1197,8 +1280,9 @@ class OverlayBridgeAPI:
             set_clipboard_text(res["whisper_text"])
             res["message"] = "已复制传统交易密语到剪贴板，切回游戏回车 Ctrl+V 即可密语卖家！"
         elif res.get("ok") and res.get("mode") == "hideout_travel":
-            # 传送触发后自动交还游戏焦点，丝滑切回读条进卖家藏身处
-            self._app.hide_popup(refocus_game=True)
+            # 传送触发后自动关闭悬浮窗并交还游戏焦点，丝滑切回读条进卖家藏身处
+            self._app.hide_popup(refocus_game=False)
+            self._app.hide_market_overlay(refocus_game=True)
         return res
 
     def appraise_screenshot_data(self, image_data_url: str, prefer_ai: bool = True) -> dict[str, Any]:
@@ -1636,6 +1720,7 @@ class PoE2LabOverlayApp:
     def __init__(self):
         self.cfg = ConfigStore()
         self.trade = TradeClient(self.cfg)
+        self.market_search = MarketSearchEngine(self.cfg, self.trade)
         self.patches = PatchManager(self.cfg)
         self.price_patch = PricePatchEngine(self.cfg)
         self.farming = FarmingLedger(self.cfg)
@@ -1665,10 +1750,12 @@ class PoE2LabOverlayApp:
         self.snip_window = None
         self.drop_window = None
         self.bag_window = None
+        self.market_window = None
         self.tray = None
         self.is_visible = True
         self.hud_visible = False
         self.bag_visible = False
+        self.market_visible = False
         self.last_game_hwnd = 0
         self._overlay_hwnd = 0
         self._popup_hwnd = 0
@@ -1676,7 +1763,9 @@ class PoE2LabOverlayApp:
         self._snip_hwnd = 0
         self._drop_hwnd = 0
         self._bag_hwnd = 0
+        self._market_hwnd = 0
         self._popup_state: dict[str, Any] = {}
+        self._pending_market_show: dict[str, Any] | None = None
         self._snip_raw_png: bytes = b""
         self._snip_rect: tuple[int, int, int, int] = (0, 0, 1920, 1080)
         self._stop_evt = threading.Event()
@@ -1686,6 +1775,7 @@ class PoE2LabOverlayApp:
         self._snip_ready = threading.Event()
         self._drop_ready = threading.Event()
         self._bag_ready = threading.Event()
+        self._market_ready = threading.Event()
         # v2.6.0 可缩放主窗口状态 + 后台自动刷价守护线程状态
         self._is_maximized: bool = False
         self._pre_max_rect: tuple[int, int, int, int] | None = None
@@ -1797,6 +1887,96 @@ class PoE2LabOverlayApp:
 
     def _get_bag_hwnd(self) -> int:
         return self._get_named_hwnd("_bag_hwnd", BAG_WINDOW_TITLE)
+
+    def _get_market_hwnd(self) -> int:
+        return self._get_named_hwnd("_market_hwnd", MARKET_WINDOW_TITLE)
+
+    def show_market_overlay(self, prefill_params: dict[str, Any] | None = None, auto_search: bool = False) -> None:
+        """呼出游戏内中文市集搜索浮窗（Alt+S / 按钮 / Ctrl+D 浮窗联动），居中于当前活动显示器并置顶。"""
+        if not self.market_window:
+            return
+        try:
+            self.market_window.show()
+            self.market_visible = True
+            mhwnd = self._get_market_hwnd()
+            if not mhwnd:
+                for _ in range(8):
+                    time.sleep(0.04)
+                    mhwnd = self._get_market_hwnd()
+                    if mhwnd:
+                        break
+            if mhwnd:
+                # 在当前游戏或鼠标所在的显示器可用区安全居中
+                target_hwnd = self.last_game_hwnd if (self.last_game_hwnd and user32.IsWindow(self.last_game_hwnd)) else 0
+                wl, wt, ww, wh = _get_primary_work_area(target_hwnd)
+                want_w = max(840, min(int(self.cfg.get("market_width") or 1160), max(840, ww - 36)))
+                want_h = max(520, min(int(self.cfg.get("market_height") or 760), max(520, wh - 36)))
+                mx = wl + max(0, (ww - want_w) // 2)
+                my = wt + max(0, (wh - want_h) // 2)
+                op = max(0.55, min(1.0, float(self.cfg.get("market_opacity") or 0.96)))
+                user32.MoveWindow(mhwnd, int(mx), int(my), int(want_w), int(want_h), True)
+                set_window_opacity(mhwnd, op, tool_window=False)
+                force_bring_overlay_front(mhwnd, always_on_top=True)
+            hk_lbl = str((self.cfg.get("hotkeys") or {}).get("market_search") or "Alt+S")
+            payload = {
+                "hotkey": hk_lbl,
+                "prefill_params": prefill_params if isinstance(prefill_params, dict) else None,
+                "auto_search": bool(auto_search),
+            }
+            if self._market_ready.is_set():
+                data = json.dumps(payload, ensure_ascii=False)
+                self.market_window.evaluate_js(f"window.onMarketOverlayShown && window.onMarketOverlayShown({data});")
+            else:
+                self._pending_market_show = payload
+        except Exception:
+            pass
+
+    def hide_market_overlay(self, refocus_game: bool = True) -> None:
+        if self.market_window:
+            try:
+                self.market_window.hide()
+            except Exception:
+                pass
+        self.market_visible = False
+        if refocus_game:
+            target = self.last_game_hwnd if (self.last_game_hwnd and is_poe2_window(self.last_game_hwnd)) else find_poe2_window()
+            if target:
+                self.last_game_hwnd = target
+                time.sleep(0.03)
+                focus_window(target)
+
+    def toggle_market_overlay(self) -> None:
+        mhwnd = self._get_market_hwnd()
+        vis = bool(mhwnd and user32.IsWindowVisible(mhwnd)) if mhwnd else self.market_visible
+        fg_hwnd, _ = get_foreground_window_info()
+        if vis and mhwnd and fg_hwnd == mhwnd:
+            self.hide_market_overlay(refocus_game=True)
+        else:
+            self.show_market_overlay()
+
+    def resize_market_drag(self, direction: str, dx: int, dy: int) -> dict[str, Any]:
+        mhwnd = self._get_market_hwnd()
+        if not mhwnd or not user32.IsWindow(mhwnd):
+            return {"ok": False}
+        rect = get_window_rect(mhwnd)
+        if not rect:
+            return {"ok": False}
+        sx, sy, sw, sh = rect
+        nx, ny, nw, nh = sx, sy, sw, sh
+        d = str(direction or "").lower()
+        if "e" in d:
+            nw = max(840, sw + dx)
+        if "s" in d:
+            nh = max(520, sh + dy)
+        if "w" in d:
+            nw = max(840, sw - dx)
+            nx = sx + (sw - nw)
+        if "n" in d:
+            nh = max(520, sh - dy)
+            ny = sy + (sh - nh)
+        user32.SetWindowPos(mhwnd, 0, int(nx), int(ny), int(nw), int(nh), SWP_NOZORDER | SWP_NOACTIVATE)
+        self.cfg.update({"market_width": int(nw), "market_height": int(nh)})
+        return {"ok": True, "w": int(nw), "h": int(nh)}
 
     def _on_hollow_rect_changed(self, new_rect: list[int]) -> None:
         ml, mt, _, _ = get_window_monitor_rect(self.last_game_hwnd)
@@ -2649,6 +2829,10 @@ class PoE2LabOverlayApp:
             self.show_window("campaign")
             return
 
+        if hk_id == HK_MARKET_SEARCH:
+            self.toggle_market_overlay()
+            return
+
         if hk_id in (HK_PRICE_CHECK, HK_COMPARE_GEAR):
             mode = "compare" if hk_id == HK_COMPARE_GEAR else "price"
             mx, my = get_cursor_pos()
@@ -2756,6 +2940,7 @@ class PoE2LabOverlayApp:
 
             menu = pystray.Menu(
                 pystray.MenuItem("显示 / 隐藏悬浮窗 (F9)", lambda _i, _m: self.show_window() if not self.is_visible else self.hide_to_game(), default=True),
+                pystray.MenuItem("游戏内中文市集搜索浮窗 (Alt+S)", lambda _i, _m: self.toggle_market_overlay()),
                 pystray.MenuItem("紧凑悬浮模式 (480px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(True))),
                 pystray.MenuItem("完整工作台模式 (1480px)", lambda _i, _m: (self.show_window(), self.set_compact_mode(False))),
                 pystray.Menu.SEPARATOR,
@@ -2806,7 +2991,7 @@ class PoE2LabOverlayApp:
                 self.tray.stop()
             except Exception:
                 pass
-        for win_attr in ("popup_window", "hud_window", "snip_window", "drop_window", "bag_window", "window"):
+        for win_attr in ("popup_window", "hud_window", "snip_window", "drop_window", "bag_window", "market_window", "window"):
             w_obj = getattr(self, win_attr, None)
             if w_obj:
                 try:
@@ -2838,6 +3023,16 @@ class PoE2LabOverlayApp:
 
     def _on_bag_loaded(self) -> None:
         self._bag_ready.set()
+
+    def _on_market_loaded(self) -> None:
+        self._market_ready.set()
+        if self._pending_market_show and self.market_window:
+            try:
+                data = json.dumps(self._pending_market_show, ensure_ascii=False)
+                self._pending_market_show = None
+                self.market_window.evaluate_js(f"window.onMarketOverlayShown && window.onMarketOverlayShown({data});")
+            except Exception:
+                pass
 
     def _background_boot_sync(self) -> None:
         # 1) 静默校验已登录的网页账号与今日 AI 剩余次数，并按时间戳智能拉取云端补丁配置/开荒/仓库曲线
@@ -3049,6 +3244,24 @@ class PoE2LabOverlayApp:
             )
             self.bag_window.events.loaded += self._on_bag_loaded
 
+        # 预热「游戏内中文市集搜索浮窗」(Alt+S · 100% 零注入合规 · 99%+ 1.0 简体译文 + 全筛选 + 秒传藏身处)
+        ui_market = ui_root / "market_overlay.html"
+        if ui_market.is_file():
+            self.market_window = webview.create_window(
+                title=MARKET_WINDOW_TITLE,
+                url=str(ui_market),
+                js_api=api,
+                width=max(840, int(self.cfg.get("market_width") or 1160)),
+                height=max(520, int(self.cfg.get("market_height") or 760)),
+                min_size=(840, 520),
+                frameless=True,
+                easy_drag=False,
+                on_top=True,
+                hidden=True,
+                background_color="#0B0910",
+            )
+            self.market_window.events.loaded += self._on_market_loaded
+
         # 管理员权限与普通权限隔离 WebView2 用户数据目录，彻底杜绝权限冲突与进程文件锁！
         wv_dir_name = "webview2_data_admin" if is_current_process_admin() else "webview2_data"
         wv_cache = get_data_dir() / wv_dir_name
@@ -3082,8 +3295,12 @@ def run_self_test() -> int:
         "ui/snip.html",
         "ui/drop_overlay.html",
         "ui/bag_overlay.html",
+        "ui/market_overlay.html",
+        "ui/market_overlay.css",
+        "ui/market_overlay.js",
         "assets/logo.png",
         "assets/trade2_stats_map.json",
+        "assets/trade2_items_map.json",
         "assets/poe2_zh_patcher.exe",
         "assets/poe2_t2s_glossary.json",
         "assets/poe2_cutscene_srts.json",
@@ -3147,6 +3364,34 @@ def run_self_test() -> int:
     leaked_pyi = [k for k in os.environ if k.upper().startswith("_PYI_")]
     assert not leaked_pyi, f"_PYI_* env leaked: {leaked_pyi}"
     print(f"[PASS] Persistent UI root ready ({ui_root}) & 0 leaked _PYI_* env vars")
+
+    # Verify v2.8.0 In-Game Chinese Market Search Engine (offline catalog + payload + rich mod translation)
+    ms = MarketSearchEngine(cfg, tc)
+    item_hits = ms.suggest_items("猎首", limit=5)
+    assert item_hits and item_hits[0].get("name") == "Headhunter", f"Expected Headhunter for 猎首, got {item_hits[:2]}"
+    stat_hits = ms.suggest_stats("移速", limit=5)
+    assert stat_hits and any(k in stat_hits[0].get("id", "") for k in ("pseudo_increased_movement_speed", "stat_2250533757")), f"Expected movement speed stat, got {stat_hits[:2]}"
+    built_p, _ = ms.build_trade2_payload({"term": "猎首", "rarity": "unique", "status": "available"}, "global")
+    assert built_p["query"].get("name") == "Headhunter"
+    parsed_card = ms._parse_fetched_entry({
+        "id": "self_test_1",
+        "listing": {"price": {"amount": 25, "currency": "chaos"}, "fee": 12000, "account": {"name": "tester", "lastCharacterName": "TestChar"}},
+        "item": {
+            "name": "Rapture Volley",
+            "typeLine": "Obliterator Bow",
+            "baseType": "Obliterator Bow",
+            "rarity": "Rare",
+            "ilvl": 83,
+            "explicitMods": [{
+                "description": "+136 to maximum Life",
+                "hash": "stat.explicit.stat_3299347043",
+                "mods": [{"name": "Virile", "tier": "P2", "magnitudes": [{"min": "120", "max": "139"}]}],
+            }],
+        },
+    }, d2e=250.0, d2c=22.0)
+    rich_mod = parsed_card["mods"][0]
+    assert "生命" in rich_mod["cn"] and rich_mod["tier"] == "前T2" and rich_mod["range"] == "120-139", f"Unexpected rich_mod: {rich_mod}"
+    print(f"[PASS] MarketSearchEngine ready: items={len(ms._items)} stats={len(ms._stats)} rich-mod={rich_mod['tier']} {rich_mod['cn']}")
 
     # Verify AuthClient, CloudSyncClient & DesktopUpdater initialization cleanly
     ac = AuthClient(cfg)

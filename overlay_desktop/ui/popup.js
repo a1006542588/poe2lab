@@ -632,6 +632,48 @@
     apiCall("open_account_register");
   }
 
+  async function openInChineseMarket() {
+    const res = STATE.lastRes;
+    const p = res?.parsed || {};
+    const prefill = {};
+    const rarMap = { "传奇": "unique", "稀有": "rare", "魔法": "magic", "普通": "normal" };
+    if (p.rarity === "传奇" && p.name) {
+      prefill.term = p.name;
+      prefill.rarity = "unique";
+    } else if (p.base_type) {
+      prefill.term = p.base_type;
+      if (rarMap[p.rarity]) prefill.rarity = rarMap[p.rarity];
+    }
+    const dpsChk = document.getElementById("hud-dps-chk");
+    const dpsMin = document.getElementById("hud-dps-min");
+    if (dpsChk && dpsChk.checked && dpsMin && dpsMin.value !== "") {
+      prefill.dps_min = String(dpsMin.value);
+    }
+    const filters = [];
+    document.querySelectorAll(".hud-mod-chk:checked").forEach((chk) => {
+      const sid = chk.getAttribute("data-stat-id") || "";
+      if (!sid) return;
+      const bound = chk.getAttribute("data-bound") || "min";
+      const row = chk.closest(".mod-line");
+      const valInp = row ? row.querySelector(".mod-min") : null;
+      const txtEl = row ? row.querySelector(".mod-txt") : null;
+      const vStr = valInp && valInp.value !== "" ? String(valInp.value) : "";
+      filters.push({
+        id: sid,
+        t: sid.split(".")[0] || "explicit",
+        cn: txtEl ? txtEl.textContent.trim() : sid,
+        en: "",
+        min: bound === "min" ? vStr : "",
+        max: bound === "max" ? vStr : "",
+      });
+    });
+    if (filters.length) {
+      prefill.stat_groups = [{ type: "and", min: "", filters }];
+    }
+    await apiCall("hide_popup", false);
+    await apiCall("market_open", prefill, true);
+  }
+
   window.PoE2PopupHUD = {
     onPopupLoading,
     onPopupResult,
@@ -641,6 +683,7 @@
     copySellNote,
     askQuickCraft,
     openRegister,
+    openInChineseMarket,
     togglePin,
     close,
     expandToMain,
