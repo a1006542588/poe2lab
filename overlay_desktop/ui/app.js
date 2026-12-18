@@ -256,6 +256,9 @@
     if (group === "settings" && targetSub === "hotkeys") refreshHotkeys();
     if (group === "stash" && targetSub === "alerts") renderPriceAlerts();
     if (group === "stash" && targetSub === "bag") ensureTabletGuideRendered();
+    if (group === "patches" && targetSub === "filter") {
+      ensureDesktopFilterProMounted();
+    }
     if (group === "patches" && targetSub === "custom") {
       if (!PP_CUSTOM.catalog) {
         ensurePatchCustomCatalog().then(() => renderPatchCustomizer());
@@ -1370,9 +1373,12 @@
     const qolOn = Boolean(document.getElementById("pp-inc-qol")?.checked);
     const showPrice = Boolean(document.getElementById("pp-icon-show-price")?.checked);
     const zhModeRaw = String(document.getElementById("pp-zh-mode")?.value || "zh_cn_full");
-    const zhSlotRaw = String(document.getElementById("pp-zh-slot")?.value || "native_zhtw");
+    const zhSlotRaw = String(document.getElementById("pp-zh-slot")?.value || "ja_jp");
     const zhFontRaw = String(document.getElementById("pp-zh-font")?.value || "cn_serif");
     const zhSubEl = document.getElementById("pp-zh-subtitles");
+    const minExRaw = document.getElementById("pp-min-ex")?.value;
+    const minExNum = (minExRaw !== undefined && minExRaw !== "") ? Number(minExRaw) : 1;
+    const styleRaw = String(document.getElementById("pp-style")?.value || "prefix");
     return {
       include_icon_overhaul: mapIcons || tabIcons,
       include_map_icons: mapIcons,
@@ -1394,12 +1400,13 @@
       include_craft_bases: qolOn,
       include_global_zh: Boolean(document.getElementById("pp-inc-global-zh")?.checked),
       global_zh_mode: zhModeRaw === "zh_tw_official" ? "zh_tw_official" : "zh_cn_full",
-      global_zh_slot: zhSlotRaw === "ja_jp" ? "ja_jp" : "native_zhtw",
+      global_zh_slot: zhSlotRaw === "native_zhtw" ? "native_zhtw" : "ja_jp",
       global_zh_font: ["cn_serif", "noto_sc", "vanilla_tc"].includes(zhFontRaw) ? zhFontRaw : "cn_serif",
       global_zh_subtitles: zhSubEl ? Boolean(zhSubEl.checked) : true,
+      preserve_base_names: Boolean(document.getElementById("pp-preserve-base-names")?.checked),
       csd_mode: String(document.getElementById("pp-csd-mode")?.value || "color_and_tag"),
-      min_exalted: Number(document.getElementById("pp-min-ex")?.value || 2),
-      style: String(document.getElementById("pp-style")?.value || "prefix"),
+      min_exalted: Number.isFinite(minExNum) ? minExNum : 1,
+      style: ["prefix", "suffix", "equals_suffix"].includes(styleRaw) ? styleRaw : "prefix",
       target_lang: String(document.getElementById("pp-lang")?.value || "auto"),
       custom_rules: _cloneCustomRules(PP_CUSTOM.rules),
     };
@@ -1433,7 +1440,7 @@
     const installedMode = String(st.zh_mode || "");
     const enabled = !isCnNative && Boolean(swEl?.checked);
     const mode = modeEl?.value === "zh_tw_official" ? "zh_tw_official" : "zh_cn_full";
-    const slot = slotEl?.value === "ja_jp" ? "ja_jp" : "native_zhtw";
+    const slot = slotEl?.value === "native_zhtw" ? "native_zhtw" : "ja_jp";
     const isOfficialTw = mode === "zh_tw_official";
 
     if (swEl) swEl.disabled = isCnNative;
@@ -1465,12 +1472,12 @@
     if (uPureBtn) uPureBtn.disabled = isCnNative;
 
     if (hintTxt) {
-      const slotDesc = slot === "ja_jp"
-        ? "原日语位置（若内置 / 市集显示日语，可切回「原生繁中入口」恢复英文，或直接按 Alt+S 使用全中文市集浮窗）"
-        : "原生中文入口，内置 / 市集与商城保持英文不串日语 · 按 Alt+S 可随时呼出全中文市集搜索浮窗";
+      const slotDesc = slot === "native_zhtw"
+        ? "原生繁中入口，内置 / 市集保持英文 · 过滤器需在「掉落过滤工坊」勾选「显价补丁防冲突」"
+        : "日语槽位推荐：100% 兼容所有英文过滤器（NeverSink / FilterBlade / 流放实验室）与全显价，市集按 Alt+S 用全中文浮窗！";
       hintTxt.textContent = isOfficialTw
-        ? `生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「繁體中文」（${slotDesc}）· 兼容 EE2 与英文过滤器`
-        : `生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「简体中文」（${slotDesc}）· 英文过滤器 100% 兼容`;
+        ? `生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「繁體中文」（${slotDesc}）`
+        : `生效步骤：写入后启动游戏 → 设置 (Options) → UI → 语言 (Language) 选择「简体中文」（${slotDesc}）`;
     }
 
     let badgeText = "未启用";
@@ -1685,8 +1692,9 @@
     if (opts.global_zh_slot !== undefined) setVal("pp-zh-slot", opts.global_zh_slot);
     if (opts.global_zh_font !== undefined) setVal("pp-zh-font", opts.global_zh_font);
     if (opts.global_zh_subtitles !== undefined) setChk("pp-zh-subtitles", opts.global_zh_subtitles);
+    if (opts.preserve_base_names !== undefined) setChk("pp-preserve-base-names", opts.preserve_base_names);
     setVal("pp-csd-mode", opts.csd_mode);
-    setVal("pp-min-ex", opts.min_exalted);
+    if (opts.min_exalted !== undefined) setVal("pp-min-ex", String(opts.min_exalted));
     setVal("pp-style", opts.style);
     setVal("pp-lang", opts.target_lang);
 
@@ -5872,6 +5880,56 @@
 
   async function openMarketOverlay(prefillParams, autoSearch) {
     await apiCall("market_open", prefillParams || null, Boolean(autoSearch));
+  }
+
+  let _desktopFilterProMounted = false;
+  function ensureDesktopFilterProMounted() {
+    if (_desktopFilterProMounted) return;
+    const mountEl = document.getElementById("filter-pro-mount");
+    if (!mountEl || !window.PoE2FilterPro || typeof window.PoE2FilterPro.mountDesktop !== "function") return;
+    window.POE2_FILTER_ADAPTER = {
+      isDesktop: true,
+      async getCatalog() { return await apiCall("filter_get_catalog"); },
+      async preview(filterCfg) { return await apiCall("filter_preview", filterCfg); },
+      async simulate(filterText, drops, areaLevel, serverLang) {
+        return await apiCall("filter_simulate", filterText, drops || null, Number(areaLevel || 79), serverLang || "global_en");
+      },
+      async lint(rawText, serverLang) { return await apiCall("filter_lint", rawText, serverLang || "global_en"); },
+      async parseFilter(rawText) { return await apiCall("filter_parse", rawText); },
+      async parseDrop(rawText, serverLang) { return await apiCall("filter_parse_drop", rawText, serverLang || "global_en"); },
+      async aiGenerateRule(instruction, serverLang) {
+        const res = await apiCall("filter_ai_rule", instruction, serverLang || "global_en");
+        if (!res || !res.ok) throw new Error(res?.error || res?.detail || "AI 规则生成失败");
+        return res;
+      },
+      async applyInstall(filterCfg, autoReload) {
+        return await apiCall("filter_install_and_reload", filterCfg, Boolean(autoReload));
+      },
+      async loadInstalled() { return await apiCall("filter_list_installed"); },
+      async readInstalled(filename) { return await apiCall("filter_read_installed", filename); },
+      async convertInstalled(filename) { return await apiCall("filter_convert_installed", filename); },
+      async deleteInstalled(filename) { return await apiCall("filter_delete_installed", filename); },
+      async openFilterFolder() { return await apiCall("filter_open_folder"); },
+      async detectEnv() { return await apiCall("filter_detect_env"); },
+      async loadCloudList() { return await apiCall("filter_load_cloud"); },
+      async saveCloud(vaultPayload) {
+        const res = await apiCall("filter_save_cloud", vaultPayload);
+        if (!res || !res.ok) throw new Error(res?.error || res?.detail || "云端保存失败");
+        return res;
+      },
+      async deleteCloud(presetId, remainingPayload) { return await this.saveCloud(remainingPayload); },
+      async sharePreset(payload) {
+        const res = await apiCall("filter_share", payload?.title || "", payload?.description || "", payload?.filter_config || {});
+        if (!res || !res.ok) throw new Error(res?.error || res?.detail || "生成分享短链失败");
+        return res;
+      },
+      async getClipboardText() {
+        const r = await apiCall("filter_get_clipboard");
+        return (r && typeof r === "object") ? String(r.text || "") : String(r || "");
+      },
+    };
+    _desktopFilterProMounted = true;
+    window.PoE2FilterPro.mountDesktop(mountEl, { toast });
   }
 
   function onRealmChanged(payload) {

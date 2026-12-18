@@ -3,9 +3,10 @@
 直接对接 poe.ninja PoE2 公开 JSON 接口：
 - /poe2/api/data/index-state
 - /poe2/api/economy/exchange/current/overview?league=<League>&type=<Type>
-  覆盖全部 11 类核心交易品：Currency（通货）、Ritual（27+ 预兆）、Essences（普通/强效/完美精华）、
+  覆盖全部 14 类核心交易品：Currency（通货）、Ritual（27+ 预兆）、Essences（普通/强效/完美精华）、
   Abyss（10+ 亵渎骨头）、SoulCores（灵魂核心）、Runes（符文）、Delirium（液化情感）、
-  Breach（裂隙催化剂）、Fragments（门票碎片）、UncutGems（未雕刻宝石）、LineageSupportGems（血脉辅助）
+  Breach（裂隙催化剂）、Fragments（门票碎片）、UncutGems（未雕刻宝石）、LineageSupportGems（血脉辅助）、
+  Expedition（先祖探险）、Idols（雕像）、Verisium（维金/符文合金）
 
 特性：
 - 自动映射英文名 → 中文名（支持中/英文双语查询实时市价）
@@ -70,6 +71,9 @@ EXCHANGE_TYPES: list[tuple[str, str]] = [
     ("Fragments", "门票/碎片"),
     ("UncutGems", "未雕刻宝石"),
     ("LineageSupportGems", "血脉辅助"),
+    ("Expedition", "先祖探险"),
+    ("Idols", "雕像"),
+    ("Verisium", "维金/符文合金"),
 ]
 
 # 常见通货/工艺/精华/预兆/骨头全量官方中文补全词典（严格对齐 poe2db 中文与本地 poe2_mods.jsonl）
@@ -381,10 +385,96 @@ _EXTRA_EN_TO_CN.update({
     "warding rune of hollowing": "虚空结界符文",
     "warding rune of reinforcement": "强化结界符文",
     "warding rune of salvaging": "回收结界符文",
+    # 6) 先祖探险（Expedition：4 阵营文物、异域铸币、符文碎片、探险日志、5 传说、溶剂）
+    "broken circle artifact": "破碎之环文物",
+    "black scythe artifact": "黑暗血镰文物",
+    "order artifact": "秩序文物",
+    "sun artifact": "艳阳文物",
+    "exotic coinage": "异域铸币",
+    "runic splinter": "符文碎片",
+    "expedition logbook": "探险日志",
+    "aldur's saga": "奥杜尔之传说",
+    "medved's saga": "梅德维德之传说",
+    "vorana's saga": "沃拉娜之传说",
+    "uhtred's saga": "乌崔德之传说",
+    "olroth's saga": "欧罗什之传说",
+    "blazing flux": "炽焰溶剂",
+    "chilling flux": "冰寒溶剂",
+    "crackling flux": "雷霆溶剂",
+    "void flux": "虚空溶剂",
+    "perfect flux": "完美溶剂",
+    "thaumaturgic flux": "秘术溶剂",
+    # 7) 维金与符文合金（Verisium：维金、符文合金、四大首领徽记、星辉矿石）
+    "verisium": "维金",
+    "exceptional verisium": "卓越维金",
+    "liquid verisium": "液态维金",
+    "mutated verisium": "突变维金",
+    "corrupted verisium": "腐化维金",
+    "founders verisium": "始创维金",
+    "runic alloy": "符文合金",
+    "adaptive alloy": "适性合金",
+    "protective alloy": "防护合金",
+    "expansive alloy": "扩展合金",
+    "swift alloy": "迅捷合金",
+    "cyclonic alloy": "飓风合金",
+    "prismatic alloy": "棱镜合金",
+    "mystic alloy": "神秘合金",
+    "sovereign alloy": "君王合金",
+    "celestial alloy": "天界合金",
+    "transcendent alloy": "超凡合金",
+    "the runebinder's alloy": "符文缚者的合金",
+    "the runefather's alloy": "符文之父的合金",
+    "medved's crest of the circle": "梅德维德的圆环徽记",
+    "vorana's crest of the scythe": "沃拉娜的镰刀徽记",
+    "uhtred's crest of the chalice": "乌崔德的圣杯徽记",
+    "olroth's crest of the sun": "欧罗什的太阳徽记",
+    "starlit ore": "星辉矿石",
+    "revered starlit ore": "尊崇星辉矿石",
+    "venerable starlit ore": "庄严星辉矿石",
+    "veridical starlit ore": "真实星辉矿石",
+    "warding starlit ore": "守护星辉矿石",
+    # 8) 雕像与雕琢魔偶（Idols）
+    "carved cunning": "雕琢诡诈",
+    "carved majesty": "雕琢威严",
+    "carved mischief": "雕琢祸心",
+    "carved tenacity": "雕琢坚韧",
+    "bear idol": "巨熊雕像",
+    "boar idol": "野猪雕像",
+    "cat idol": "灵猫雕像",
+    "fox idol": "狐狸雕像",
+    "hawk idol": "翔鹰雕像",
+    "owl idol": "猫头鹰雕像",
+    "ox idol": "公牛雕像",
+    "panther idol": "花豹雕像",
+    "primate idol": "狂猿雕像",
+    "rabbit idol": "狡兔雕像",
+    "snake idol": "毒蛇雕像",
+    "stag idol": "雄鹿雕像",
+    "stoat idol": "白鼬雕像",
+    "wolf idol": "恶狼雕像",
+    "idol of alira": "阿莉亚之雕像",
+    "idol of eeshta": "埃什塔之雕像",
+    "idol of egrin": "艾格林之雕像",
+    "idol of eramir": "艾米尔之雕像",
+    "idol of estazunti": "埃斯塔祖提的雕像",
+    "idol of greust": "古斯特之雕像",
+    "idol of grold": "格罗尔德之雕像",
+    "idol of kraityn": "克雷顿之雕像",
+    "idol of maxarius": "玛萨留斯之雕像",
+    "idol of oak": "欧克之雕像",
+    "idol of ralakesh": "拉克斯之雕像",
+    "idol of silk": "流丝之雕像",
+    "idol of sirrius": "西里乌斯之雕像",
+    "idol of thruldana": "舒尔达纳之雕像",
+    "idol of yeena": "伊娜之雕像",
+    "idol of the martyr": "殉道者之雕像",
+    "idol of the pharisee": "法利赛之雕像",
+    "idol of the sycophant": "谄媚者之雕像",
 })
 
 _UNCUT_GEM_RE = re.compile(r"^uncut\s+(skill|spirit|support)\s+gem(?:\s*\(level\s*(\d+)\))?$", re.IGNORECASE)
 _UNCUT_KIND_ZH = {"skill": "技能", "spirit": "精魂", "support": "辅助"}
+_THAUM_FLUX_RE = re.compile(r"^thaumaturgic\s+flux(?:\s*\(level\s*(\d+)\))?$", re.IGNORECASE)
 
 
 def translate_market_item_cn(name_en: str, en_to_cn: dict[str, str]) -> str:
@@ -402,6 +492,10 @@ def translate_market_item_cn(name_en: str, en_to_cn: dict[str, str]) -> str:
         kind = _UNCUT_KIND_ZH.get(m.group(1).lower(), "技能")
         lv = m.group(2)
         return f"未雕刻{kind}宝石（等级 {lv}）" if lv else f"未雕刻{kind}宝石"
+    mf = _THAUM_FLUX_RE.match(raw)
+    if mf:
+        lv = mf.group(1)
+        return f"秘术溶剂（等级 {lv}）" if lv else "秘术溶剂"
     return raw
 
 _MEM_CACHE: dict[str, Any] | None = None
@@ -441,7 +535,7 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
     d2c = float(rates_in.get("divine_to_chaos") or 0)
 
     cleaned: list[dict[str, Any]] = []
-    for it in raw_items[:500]:
+    for it in raw_items[:2000]:
         if not isinstance(it, dict):
             continue
         name_cn = str(it.get("name_cn") or "").strip()
@@ -769,7 +863,7 @@ def query_market_prices(
         "updated_at": snap.get("updated_at_iso", ""),
         "rates": snap.get("rates") or {},
         "total_matched": len(matched),
-        "items": matched[: max(1, min(limit, 500))],
+        "items": matched[: max(1, min(limit, 2000))],
     }
 
 

@@ -10,17 +10,22 @@
 """
 from __future__ import annotations
 
+import base64
 import ctypes
+import io
 import json
+import math
 import os
 import re
 import shutil
 import ssl
 import stat
+import struct
 import subprocess
 import sys
 import time
 import urllib.request
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -276,6 +281,41 @@ Show
     SetFontSize 32
     SetBorderColor 216 168 90 190
 """
+
+
+def _synth_chime_wav_bytes(tier: str = "t1") -> bytes:
+    """纯 Python 零依赖生成谐波提示音 WAV，作为 Windows TTS 缺失时的保底语音文件。"""
+    sr = 22050
+    chords = {
+        "t00": [(523.25, 0.0, 0.55), (659.25, 0.06, 0.55), (783.99, 0.12, 0.6), (1046.5, 0.18, 0.72)],
+        "t0": [(523.25, 0.0, 0.42), (659.25, 0.07, 0.45), (1046.5, 0.14, 0.55)],
+        "t1": [(587.33, 0.0, 0.30), (880.0, 0.08, 0.40)],
+        "t2": [(493.88, 0.0, 0.22), (659.25, 0.06, 0.25)],
+    }
+    notes = chords.get(tier, chords["t1"])
+    dur = max(t + d for _, t, d in notes) + 0.05
+    n_samples = int(sr * dur)
+    pcm = [0.0] * n_samples
+    for freq, start_t, ndur in notes:
+        i0 = int(start_t * sr)
+        i1 = min(n_samples, int((start_t + ndur) * sr))
+        span = max(1, i1 - i0)
+        for i in range(i0, i1):
+            t = (i - i0) / sr
+            env = min(1.0, t / 0.015) * math.exp(-3.8 * ((i - i0) / span))
+            pcm[i] += 0.34 * env * (math.sin(2 * math.pi * freq * t) + 0.25 * math.sin(4 * math.pi * freq * t))
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        frames = bytearray()
+        for sample in pcm:
+            val = max(-32767, min(32767, int(sample * 30000)))
+            frames.extend(struct.pack("<h", val))
+        wf.writeframes(bytes(frames))
+    return buf.getvalue()
 
 
 def _resource_path(rel: str) -> Path:
@@ -941,18 +981,71 @@ class PatchManager:
             pass
         return rows
 
-    def generate_price_voice_pack(self, market_items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        """利用 Windows 内置语音合成引擎离线生成 poe2lab_voice/*.wav 实时报价值语音包（100% 合规 CustomAlertSoundOptional）。"""
+    def generate_price_voice_pack(
+        self,
+        market_items: list[dict[str, Any]] | None = None,
+        *,
+        filter_text: str = "",
+        voice_lines: dict[str, str] | None = None,
+        custom_rules: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """利用 Windows 内置语音合成引擎离线生成全部被引用的 poe2lab_voice/*.wav 语音文件（含纯 Python 谐波兜底，保证 0 缺失音频）。"""
         docs = get_poe2_documents_dir()
         voice_dir = docs / "poe2lab_voice"
         voice_dir.mkdir(parents=True, exist_ok=True)
 
-        clips: list[tuple[str, str]] = [
-            ("tier_5d.wav", "掉落五神圣以上超级大货"),
-            ("tier_1d.wav", "掉落一神圣以上大货"),
-            ("tier_02d.wav", "掉落高价通货预兆"),
-            ("tier_10e.wav", "掉落十崇高以上通货"),
-        ]
+        default_tier_clips = {
+            "poe2lab_voice/tier_5d.wav": "掉落五神圣以上超级大货",
+            "poe2lab_voice/tier_1d.wav": "掉落一神圣以上大货",
+            "poe2lab_voice/tier_02d.wav": "掉落高价通货预兆",
+            "poe2lab_voice/tier_10e.wav": "掉落十崇高以上通货",
+        }
+        clip_map: dict[str, str] = {}
+
+        # 1) 用户在音效工坊自定义的各档位中文台词
+        for vk, vtxt in (voice_lines or {}).items():
+            v_clean = str(vtxt or "").strip()
+            if not v_clean:
+                continue
+            rel = str(vk) if str(vk).endswith(".wav") else f"poe2lab_voice/custom_{re.sub(r'[^a-z0-9_]+', '_', str(vk).lower()).strip('_')[:24]}.wav"
+            clip_map[rel] = v_clean
+
+        # 2) 自定义规则中的专属中文语音台词
+        for idx, r in enumerate(custom_rules or [], 1):
+            if not isinstance(r, dict):
+                continue
+            v_txt = str(r.get("custom_voice_text") or "").strip()
+            if not v_txt:
+                continue
+            c_snd = str(r.get("custom_sound") or "").strip()
+            if not c_snd:
+                rid = re.sub(r"[^a-z0-9_]+", "_", str(r.get("id") or f"r{idx}").lower()).strip("_")[:24]
+                c_snd = f"poe2lab_voice/rule_{rid}.wav"
+            if c_snd.startswith("poe2lab_voice/") and c_snd.endswith(".wav"):
+                clip_map[c_snd] = v_txt
+
+        # 3) 扫描过滤器正文里所有实际引用的 poe2lab_voice/*.wav（保证 100% 全覆盖，零漏生成！）
+        referenced_in_filter: set[str] = set()
+        if filter_text:
+            last_comment = ""
+            for raw in filter_text.replace("\r\n", "\n").split("\n"):
+                s = raw.strip()
+                if s.startswith("#"):
+                    txt = s.lstrip("#").strip()
+                    if txt and "====" not in txt and "---" not in txt:
+                        last_comment = re.sub(r"[（(][^()（）]*[)）]", "", txt).strip()
+                    continue
+                m = re.search(r'CustomAlertSound(?:Optional)?\s+"(poe2lab_voice/[^"]+\.wav)"', s)
+                if m:
+                    rel = m.group(1)
+                    referenced_in_filter.add(rel)
+                    if rel not in clip_map:
+                        clip_map[rel] = default_tier_clips.get(rel) or (last_comment[:28] if last_comment else "高价值掉落提示")
+
+        # 4) 若未传 filter_text 或开启了实时报价值，补齐标准 4 档 + 高价单品语音
+        if not filter_text:
+            for rel, txt in default_tier_clips.items():
+                clip_map.setdefault(rel, txt)
         seen_slugs: set[str] = set()
         for it in (market_items or []):
             en = str(it.get("name_en") or "").strip()
@@ -963,17 +1056,24 @@ class PatchManager:
             if not slug or slug in seen_slugs:
                 continue
             seen_slugs.add(slug)
-            cn_lbl = str(it.get("name_cn") or en).strip()
-            spoken_d = f"{div_v:.1f}" if div_v < 20 else f"{int(round(div_v))}"
-            clips.append((f"item_{slug}.wav", f"掉落{cn_lbl}，约{spoken_d}神圣"))
+            rel = f"poe2lab_voice/item_{slug}.wav"
+            if not filter_text or rel in referenced_in_filter:
+                cn_lbl = str(it.get("name_cn") or en).strip()
+                spoken_d = f"{div_v:.1f}" if div_v < 20 else f"{int(round(div_v))}"
+                clip_map[rel] = f"掉落{cn_lbl}，约{spoken_d}神圣"
+
+        if not clip_map:
+            return {"ok": True, "voice_dir": str(voice_dir), "count": 0, "message": "当前过滤器未引用自定义语音文件。"}
 
         # 生成单次批量 PowerShell System.Speech 合成脚本（一次启动仅需 ~1.5 秒）
-        jobs_json = json.dumps(
-            [{"path": str(voice_dir / fn), "text": txt} for fn, txt in clips],
-            ensure_ascii=False,
-        )
+        jobs = []
+        for rel, txt in clip_map.items():
+            out_wav = docs / Path(*rel.split("/"))
+            out_wav.parent.mkdir(parents=True, exist_ok=True)
+            jobs.append({"path": str(out_wav), "rel": rel, "text": txt})
+
         jobs_file = get_data_dir() / "voice_jobs.json"
-        jobs_file.write_text(jobs_json, encoding="utf-8")
+        jobs_file.write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
         ps_code = (
             "Add-Type -AssemblyName System.Speech; "
             "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
@@ -984,6 +1084,8 @@ class PatchManager:
             "foreach ($j in $jobs) { $s.SetOutputToWaveFile($j.path); $s.Speak($j.text); }; "
             "$s.SetOutputToNull(); $s.Dispose(); Write-Output $jobs.Count"
         )
+        ps_ok = False
+        err_msg = ""
         try:
             proc = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_code],
@@ -994,81 +1096,187 @@ class PatchManager:
                 creationflags=CREATE_NO_WINDOW,
                 timeout=35,
             )
-            generated = len(list(voice_dir.glob("*.wav")))
-            return {
-                "ok": proc.returncode == 0 and generated > 0,
-                "voice_dir": str(voice_dir),
-                "count": generated,
-                "message": f"已按当前实时市价生成 {generated} 条中文报价值语音 (.wav) 至 poe2lab_voice 目录！",
-            }
+            ps_ok = proc.returncode == 0
         except Exception as exc:
-            return {"ok": False, "count": 0, "error": f"语音包生成失败：{str(exc)[:140]}"}
+            err_msg = str(exc)[:120]
+
+        # 强兜底：逐个检查所有被引用 .wav 是否真实存在且非空，缺失则写入纯 Python 谐波提示音（确保游戏 0 报错！）
+        fallback_cnt = 0
+        ready_cnt = 0
+        for job in jobs:
+            p_wav = Path(job["path"])
+            if p_wav.is_file() and p_wav.stat().st_size > 128:
+                ready_cnt += 1
+                continue
+            rel = job["rel"]
+            tier_hint = "t00" if ("5d" in rel or "00" in rel) else ("t0" if ("1d" in rel or "t0" in rel or "item_" in rel) else "t1")
+            try:
+                p_wav.write_bytes(_synth_chime_wav_bytes(tier_hint))
+                fallback_cnt += 1
+                ready_cnt += 1
+            except Exception:
+                pass
+
+        note = f"（其中 {fallback_cnt} 条使用谐波提示音兜底）" if fallback_cnt else ""
+        return {
+            "ok": ready_cnt > 0,
+            "voice_dir": str(voice_dir),
+            "count": ready_cnt,
+            "tts_ok": ps_ok,
+            "fallback_count": fallback_cnt,
+            "message": f"已为过滤器全部 {ready_cnt} 条语音生成完毕{note}！" if ready_cnt else f"语音包生成失败：{err_msg}",
+        }
 
     def install_loot_filter(self, opts: dict[str, Any], market_items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         strictness = max(0, min(5, int(opts.get("strictness", 2))))
         server_lang = "cn_zh" if opts.get("server_lang") == "cn_zh" else "global_en"
         theme = str(opts.get("theme") or "sanctum_gold")
-        archetype = str(opts.get("build_archetype") or "ranger_bow")
+        archetype = str(opts.get("build_archetype") or "")
         min_tier = max(1, min(16, int(opts.get("min_waystone_tier", 5))))
+        min_gem = max(1, min(20, int(opts.get("min_skill_gem_level", 14))))
+        min_ilvl = max(1, min(86, int(opts.get("min_base_ilvl", 78))))
         min_gold = max(0, min(50000, int(opts.get("min_gold", 250))))
         use_live = bool(opts.get("use_live_market", True))
-        enable_voice = bool(opts.get("enable_price_voice", self.cfg.get("filter_price_voice", True)))
+        enable_voice = bool(opts.get("enable_price_voice", self.cfg.get("filter_price_voice", False)))
+        unid_rules = dict(opts.get("unid_tier_rules") or {})
+        if "compat_price_patch" in opts and opts["compat_price_patch"] is not None:
+            compat_pp = bool(opts["compat_price_patch"])
+        elif "_compat_price_patch" in unid_rules:
+            compat_pp = bool(unid_rules["_compat_price_patch"])
+        else:
+            compat_pp = (server_lang == "cn_zh")
+        unid_rules["_compat_price_patch"] = compat_pp
 
-        strict_names = ["0_开荒全显", "1_常规开荒", "2_异界标准", "3_异界严格", "4_速刷极严", "5_终局只捡大货"]
+        strict_names = ["0_开荒全显", "1_常规过渡", "2_进阶刷图", "3_严格速刷", "4_极严打宝", "5_终局极简"]
         lang_tag = "CN" if server_lang == "cn_zh" else "Global"
         custom_name = re.sub(r"[^\w\u4e00-\u9fa5\-]+", "_", str(opts.get("filter_name") or "").strip())
         base_fname = custom_name or f"PoE2Lab_1.0_{lang_tag}_S{strictness}"
         if not base_fname.lower().endswith(".filter"):
             base_fname += ".filter"
 
-        base_url = (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
-        payload = {
+        full_cfg: dict[str, Any] = {
             "filter_name": base_fname.rsplit(".", 1)[0],
             "strictness": strictness,
             "server_lang": server_lang,
             "theme": theme,
             "use_live_market": use_live,
             "enable_price_voice": enable_voice,
+            "compat_price_patch": compat_pp,
             "min_waystone_tier": min_tier,
+            "min_skill_gem_level": min_gem,
+            "min_base_ilvl": min_ilvl,
             "min_gold": min_gold,
+            "show_salvage": bool(opts.get("show_salvage", strictness <= 3)),
+            "show_scrolls": bool(opts.get("show_scrolls", strictness <= 1)),
+            "show_rare_jewelry": bool(opts.get("show_rare_jewelry", strictness <= 3)),
             "build_archetype": archetype,
+            "workbench_class": str(opts.get("workbench_class") or ""),
+            "highlight_bases": list(opts.get("highlight_bases") or []),
+            "custom_sounds": dict(opts.get("custom_sounds") or {}),
+            "voice_lines": dict(opts.get("voice_lines") or {}),
+            "sound_volume": max(0, min(300, int(opts.get("sound_volume", 260)))),
+            "style_overrides": dict(opts.get("style_overrides") or {}),
+            "item_tier_overrides": dict(opts.get("item_tier_overrides") or {}),
+            "tier_thresholds": dict(opts.get("tier_thresholds") or {}),
+            "unid_tier_rules": unid_rules,
+            "sandbox_area_level": int(opts.get("sandbox_area_level", 79)),
+            "custom_rules": list(opts.get("custom_rules") or []),
+            "raw_override_text": str(opts.get("raw_override_text") or ""),
             "format": "filter",
         }
 
         filter_text = ""
         source_note = "云端实时 1.0 六档市价分档引擎 (poe2lab.cc)"
-        try:
-            req = urllib.request.Request(
-                f"{base_url}/api/workshop/filter/export",
-                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-                headers={"Content-Type": "application/json", "User-Agent": f"PoE2LabOverlay/{APP_VERSION}"},
-                method="POST",
-            )
-            ctx = ssl.create_default_context()
-            with urllib.request.urlopen(req, timeout=16.0, context=ctx) as resp:
-                filter_text = resp.read().decode("utf-8")
-        except Exception:
-            tpl = FALLBACK_FILTER_TEMPLATE_CN if server_lang == "cn_zh" else FALLBACK_FILTER_TEMPLATE_EN
-            filter_text = tpl.format(
-                strictness=strict_names[strictness],
-                min_tier=min_tier,
-                min_gold=min_gold,
-            )
-            source_note = "本地离线保底规则（未连上云端，联网后点更新可同步最新物价）"
+        raw_override = full_cfg["raw_override_text"].strip()
+        if raw_override:
+            filter_text = raw_override
+            source_note = "手工源码直出模式"
+        elif bool(opts.get("prefer_offline")):
+            try:
+                from filter_engine import OfflineFilterEngine
+
+                eng = OfflineFilterEngine(cfg=self.cfg, patch_manager=self)
+                msnap = {"items": list(market_items or [])} if market_items else None
+                res_off = eng.compile_filter(full_cfg, market_snap=msnap)
+                filter_text = str(res_off.get("filter_text") or "")
+                source_note = "本地离线专业过滤引擎（零延迟全功能编译）"
+            except Exception:
+                filter_text = ""
+
+        if not filter_text:
+            base_url = (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
+            try:
+                req = urllib.request.Request(
+                    f"{base_url}/api/workshop/filter/export",
+                    data=json.dumps(full_cfg, ensure_ascii=False).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "User-Agent": f"PoE2LabOverlay/{APP_VERSION}"},
+                    method="POST",
+                )
+                ctx = ssl.create_default_context()
+                with urllib.request.urlopen(req, timeout=16.0, context=ctx) as resp:
+                    filter_text = resp.read().decode("utf-8")
+            except Exception:
+                try:
+                    from filter_engine import OfflineFilterEngine
+
+                    eng = OfflineFilterEngine(cfg=self.cfg, patch_manager=self)
+                    msnap = {"items": list(market_items or [])} if market_items else None
+                    res_off = eng.compile_filter(full_cfg, market_snap=msnap)
+                    filter_text = str(res_off.get("filter_text") or "")
+                    source_note = "本地离线专业过滤引擎（断网无损全功能编译）"
+                except Exception:
+                    tpl = FALLBACK_FILTER_TEMPLATE_CN if server_lang == "cn_zh" else FALLBACK_FILTER_TEMPLATE_EN
+                    filter_text = tpl.format(
+                        strictness=strict_names[strictness],
+                        min_tier=min_tier,
+                        min_gold=min_gold,
+                    )
+                    if compat_pp:
+                        filter_text = re.sub(r"(?m)^(\s*)BaseType\s+==\s+", r"\1BaseType ", filter_text)
+                    source_note = "本地离线保底规则（未连上云端，联网后点更新可同步最新物价）"
 
         docs = get_poe2_documents_dir()
         docs.mkdir(parents=True, exist_ok=True)
         out_path = docs / base_fname
-        # PoE2 1.0 官方规范要求无 BOM 的纯净 UTF-8 编码（写入 BOM 可能导致第 1 行解析失败！）
-        out_path.write_bytes(filter_text.lstrip("\ufeff").encode("utf-8"))
+        # PoE2 1.0 官方规范要求无 BOM 的纯净 UTF-8 编码（原子写盘防损坏）
+        tmp_path = out_path.with_name(f".{out_path.name}.poe2lab.tmp")
+        tmp_path.write_bytes(filter_text.lstrip("\ufeff").encode("utf-8"))
+        tmp_path.replace(out_path)
         lines_cnt = len(filter_text.splitlines())
+
+        # 同步写入用户上传的本地自定义音效（若有）
+        up_sounds = opts.get("uploaded_sounds") or []
+        if isinstance(up_sounds, list) and up_sounds:
+            snd_dir = docs / "poe2lab_sounds"
+            snd_dir.mkdir(parents=True, exist_ok=True)
+            for u in up_sounds[:12]:
+                if not isinstance(u, dict):
+                    continue
+                ufn = re.sub(r'[\\/:*?"<>|]+', "_", str(u.get("filename") or "").strip())[:60]
+                b64s = str(u.get("data_base64") or u.get("data_b64") or "")
+                if not ufn or not b64s or not ufn.lower().endswith((".wav", ".mp3", ".ogg")):
+                    continue
+                if "," in b64s:
+                    b64s = b64s.split(",", 1)[1]
+                try:
+                    raw_audio = base64.b64decode(b64s)
+                    if 64 <= len(raw_audio) <= 2_500_000:
+                        (snd_dir / ufn).write_bytes(raw_audio)
+                except Exception:
+                    pass
 
         voice_res = None
         voice_note = ""
-        if enable_voice:
-            voice_res = self.generate_price_voice_pack(market_items=market_items)
-            if voice_res.get("ok"):
-                voice_note = f" + 已同步生成 {voice_res['count']} 条实时报价值语音包"
+        has_voice_refs = bool(re.search(r'CustomAlertSound(?:Optional)?\s+"poe2lab_voice/[^"]+\.wav"', filter_text))
+        if enable_voice or has_voice_refs or full_cfg["voice_lines"]:
+            voice_res = self.generate_price_voice_pack(
+                market_items=market_items,
+                filter_text=filter_text,
+                voice_lines=full_cfg["voice_lines"],
+                custom_rules=full_cfg["custom_rules"],
+            )
+            if voice_res.get("ok") and voice_res.get("count", 0) > 0:
+                voice_note = f" + 已同步生成 {voice_res['count']} 条语音文件"
 
         return {
             "ok": True,
@@ -1076,9 +1284,98 @@ class PatchManager:
             "path": str(out_path),
             "lines": lines_cnt,
             "source": source_note,
+            "compat_price_patch": compat_pp,
             "voice": voice_res,
             "filters": self.list_installed_filters(),
-            "message": f"已直装过滤器 {base_fname} ({lines_cnt} 行{voice_note})！进游戏选中后按 F6 即可热重载。",
+            "message": f"已直装过滤器 {base_fname}（共 {lines_cnt} 行{voice_note}）！进游戏选中后按 F6 即可热重载。",
+        }
+
+    def convert_existing_filter_for_price_patch(self, filename: str) -> dict[str, Any]:
+        """将游戏目录中已有的 .filter 文件自动备份，并安全转换为「显价补丁防冲突格式」（BaseType == -> 最长优先子串 BaseType）。"""
+        safe = Path(filename or "").name
+        if not safe or not safe.lower().endswith(".filter"):
+            return {"ok": False, "error": "仅支持转换 .filter 格式的掉落过滤器文件"}
+        docs = get_poe2_documents_dir()
+        target = docs / safe
+        if not target.is_file():
+            return {"ok": False, "error": f"未找到过滤器文件：{safe}"}
+
+        try:
+            raw_bytes = target.read_bytes()
+            orig_text = raw_bytes.decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
+        except Exception as exc:
+            return {"ok": False, "error": f"读取过滤器失败：{str(exc)[:120]}"}
+
+        # 原子备份原文件（保留首次 .orig.bak 与本次时间戳备份）
+        bak_dir = self.backups_dir / "filters"
+        bak_dir.mkdir(parents=True, exist_ok=True)
+        stem = target.stem
+        orig_bak = bak_dir / f"{stem}.orig.filter.bak"
+        if not orig_bak.exists():
+            shutil.copy2(target, orig_bak)
+        ts_bak = bak_dir / f"{stem}.{time.strftime('%Y%m%d_%H%M%S')}.filter.bak"
+        shutil.copy2(target, ts_bak)
+
+        tok_re = re.compile(r'"([^"]+)"|(\S+)')
+        out_lines: list[str] = []
+        converted_lines = 0
+        reordered_lines = 0
+
+        for line in orig_text.split("\n"):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                out_lines.append(line)
+                continue
+            code_part, sep, comment_part = line.partition("#")
+            m = re.match(r"^(\s*)BaseType\s+(==\s+)?(.+?)\s*$", code_part)
+            if not m:
+                out_lines.append(line)
+                continue
+            indent, eq_op, rest = m.group(1), m.group(2), m.group(3)
+            vals = [tm.group(1) if tm.group(1) is not None else tm.group(2) for tm in tok_re.finditer(rest)]
+            dedup: list[str] = []
+            seen: set[str] = set()
+            for v in vals:
+                vc = v.strip().replace('"', "")
+                if vc and vc not in seen:
+                    seen.add(vc)
+                    dedup.append(vc)
+            if not dedup:
+                out_lines.append(line)
+                continue
+            sorted_vals = sorted(dedup, key=lambda x: (-len(x), x))
+            if eq_op:
+                converted_lines += 1
+            if sorted_vals != dedup:
+                reordered_lines += 1
+            quoted = " ".join(f'"{v}"' for v in sorted_vals)
+            tail = f"  #{comment_part}" if sep else ""
+            out_lines.append(f"{indent}BaseType {quoted}{tail}")
+
+        new_text = "\n".join(out_lines)
+        if not new_text.endswith("\n"):
+            new_text += "\n"
+
+        try:
+            tmp = target.with_name(f".{target.name}.poe2lab.tmp")
+            tmp.write_bytes(new_text.lstrip("\ufeff").encode("utf-8"))
+            tmp.replace(target)
+        except Exception as exc:
+            return {"ok": False, "error": f"写回转换结果失败：{str(exc)[:120]}"}
+
+        return {
+            "ok": True,
+            "filename": safe,
+            "path": str(target),
+            "backup_path": str(ts_bak),
+            "converted_lines": converted_lines,
+            "reordered_lines": reordered_lines,
+            "filters": self.list_installed_filters(),
+            "message": (
+                f"已将「{safe}」转换为显价补丁防冲突格式（转换 {converted_lines} 处精确匹配、优化 {reordered_lines} 行最长优先顺序，原文件已备份）！游戏内按 F6 重载即可生效。"
+                if (converted_lines or reordered_lines)
+                else f"「{safe}」已符合显价补丁兼容格式（无须修改，已顺手校验无 BOM 编码）！"
+            ),
         }
 
     def delete_installed_filter(self, filename: str) -> dict[str, Any]:

@@ -255,29 +255,162 @@ class CloudSyncClient:
         self.cfg.update({"cloud_last_sync": ts})
         return {"ok": True, "synced_at": ts, "message": f"已将补丁方案与 BD 定制 / 开荒进度 / 仓库曲线 / 盯盘规则备份到云端（{ts}）！"}
 
-    def sync_cloud_filter_to_game(self, patch_manager: Any) -> dict[str, Any]:
-        """从云端保险库读取你在网页「掉落过滤工坊」保存的过滤预设，一键直装进游戏并提示热重载！"""
+    def sync_cloud_filter_to_game(
+        self,
+        patch_manager: Any,
+        market_items: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """从云端保险库读取你在网页「掉落过滤工坊」保存的完整专业过滤预设，保留全部规则/分档/语音与显价兼容配置一键直装进游戏！"""
         pulled = self.pull_vault()
         if not pulled.get("ok"):
             return pulled
-        fp = (pulled.get("vault") or {}).get("filter_preset") or self.cfg.get("cloud_filter_preset") or {}
-        if not isinstance(fp, dict) or not fp:
+        fp_root = (pulled.get("vault") or {}).get("filter_preset") or self.cfg.get("cloud_filter_preset") or {}
+        if not isinstance(fp_root, dict) or not fp_root:
             return {
                 "ok": False,
-                "error": "你的云端还没有保存过网页版过滤预设！请先打开 poe2lab.cc → 实用工坊 → 掉落过滤工坊，点击「☁️ 保存到云端」后再回来一键同步。",
+                "error": "你的云端还没有保存过网页版过滤预设！请先打开 poe2lab.cc → 实用工坊 → 掉落过滤工坊，点击「☁️ 存云端方案」后再回来一键同步。",
             }
-        opts = {
-            "strictness": int(fp.get("strictness", 2)),
-            "server_lang": str(fp.get("server_lang") or ("cn_zh" if self.cfg.get("realm") == "cn" else "global_en")),
-            "theme": str(fp.get("theme") or "sanctum_gold"),
-            "build_archetype": str(fp.get("build_archetype") or "ranger_bow"),
-            "enable_price_voice": bool(fp.get("enable_price_voice", True)),
+
+        # 若云端存有多方案列表（presets + active_preset_id），优先提取当前激活方案的完整 config，并合并顶层字段兜底
+        fp: dict[str, Any] = {k: v for k, v in fp_root.items() if k not in ("presets", "active_preset_id")}
+        presets = fp_root.get("presets")
+        active_pid = str(fp_root.get("active_preset_id") or "")
+        if isinstance(presets, list) and presets:
+            picked = next((p for p in presets if isinstance(p, dict) and str(p.get("id") or "") == active_pid), None)
+            if picked is None:
+                picked = presets[0] if isinstance(presets[0], dict) else None
+            if isinstance(picked, dict) and isinstance(picked.get("config"), dict):
+                fp.update(picked["config"])
+
+        default_lang = "cn_zh" if self.cfg.get("realm") == "cn" else "global_en"
+        server_lang = "cn_zh" if fp.get("server_lang") == "cn_zh" else (
+            "global_en" if fp.get("server_lang") == "global_en" else default_lang
+        )
+        unid_rules = dict(fp.get("unid_tier_rules") or {})
+        if "compat_price_patch" in fp and fp["compat_price_patch"] is not None:
+            compat_pp = bool(fp["compat_price_patch"])
+        elif "_compat_price_patch" in unid_rules:
+            compat_pp = bool(unid_rules["_compat_price_patch"])
+        else:
+            compat_pp = (server_lang == "cn_zh")
+
+        opts: dict[str, Any] = {
             "filter_name": str(fp.get("filter_name") or "PoE2Lab_Cloud_Sync"),
+            "strictness": int(fp.get("strictness", 2)),
+            "server_lang": server_lang,
+            "theme": str(fp.get("theme") or "sanctum_gold"),
+            "use_live_market": bool(fp.get("use_live_market", True)),
+            "enable_price_voice": bool(fp.get("enable_price_voice", False)),
+            "compat_price_patch": compat_pp,
+            "min_waystone_tier": int(fp.get("min_waystone_tier", 5)),
+            "min_skill_gem_level": int(fp.get("min_skill_gem_level", 14)),
+            "min_base_ilvl": int(fp.get("min_base_ilvl", 78)),
+            "min_gold": int(fp.get("min_gold", 250)),
+            "show_salvage": bool(fp.get("show_salvage", True)),
+            "show_scrolls": bool(fp.get("show_scrolls", False)),
+            "show_rare_jewelry": bool(fp.get("show_rare_jewelry", True)),
+            "build_archetype": str(fp.get("build_archetype") or ""),
+            "workbench_class": str(fp.get("workbench_class") or ""),
+            "highlight_bases": list(fp.get("highlight_bases") or []),
+            "custom_sounds": dict(fp.get("custom_sounds") or {}),
+            "voice_lines": dict(fp.get("voice_lines") or {}),
+            "sound_volume": int(fp.get("sound_volume", 260)),
+            "style_overrides": dict(fp.get("style_overrides") or {}),
+            "item_tier_overrides": dict(fp.get("item_tier_overrides") or {}),
+            "tier_thresholds": dict(fp.get("tier_thresholds") or {}),
+            "unid_tier_rules": unid_rules,
+            "sandbox_area_level": int(fp.get("sandbox_area_level", 79)),
+            "custom_rules": list(fp.get("custom_rules") or []),
+            "raw_override_text": str(fp.get("raw_override_text") or ""),
         }
-        res = patch_manager.install_loot_filter(opts)
+        res = patch_manager.install_loot_filter(opts, market_items=market_items)
         if res.get("ok"):
-            res["message"] = f"☁️ 已从网页云端同步并安装「{opts['filter_name']}.filter」，游戏内按 F6 即可热重载生效！"
+            res["message"] = f"☁️ 已从云端同步并安装「{res.get('filename', opts['filter_name'] + '.filter')}」（完整保留全部专业规则与分档），游戏内按 F6 即可热重载生效！"
         return res
+
+    def load_cloud_filter_presets(self) -> dict[str, Any]:
+        """读取云端保险库中的多套过滤方案列表（供桌面端专业过滤工坊切换）。"""
+        if not str(self.cfg.get("auth_token") or "").strip():
+            return {"ok": True, "logged_in": False, "presets": [], "active_preset_id": ""}
+        code, data, err = self._request("/api/desktop/vault", method="GET", timeout=12.0)
+        if code == 401:
+            return {"ok": False, "needs_login": True, "presets": [], "error": "登录状态已失效，请重新登录。"}
+        if code != 200 or not data.get("ok"):
+            return {"ok": False, "presets": [], "error": err or "拉取云端过滤方案失败"}
+        fp = (data.get("vault") or {}).get("filter_preset") or {}
+        if isinstance(fp, dict):
+            self.cfg.update({"cloud_filter_preset": fp})
+            if isinstance(fp.get("presets"), list) and fp["presets"]:
+                return {
+                    "ok": True,
+                    "logged_in": True,
+                    "presets": fp["presets"][:6],
+                    "active_preset_id": str(fp.get("active_preset_id") or fp["presets"][0].get("id") or ""),
+                }
+            if fp.get("filter_name") or fp.get("strictness") is not None:
+                return {
+                    "ok": True,
+                    "logged_in": True,
+                    "presets": [{
+                        "id": "cloud_default",
+                        "name": str(fp.get("filter_name") or "云端默认方案"),
+                        "server_lang": str(fp.get("server_lang") or "global_en"),
+                        "strictness": int(fp.get("strictness", 2)),
+                        "config": fp,
+                    }],
+                    "active_preset_id": "cloud_default",
+                }
+        return {"ok": True, "logged_in": True, "presets": [], "active_preset_id": ""}
+
+    def save_cloud_filter_preset(self, vault_payload: dict[str, Any]) -> dict[str, Any]:
+        """将当前专业过滤方案（含全部自定义规则/分档/语音/显价兼容开关）保存到云端保险库。"""
+        if not str(self.cfg.get("auth_token") or "").strip():
+            return {"ok": False, "needs_login": True, "error": "免费登录流放实验室账号后即可保存云端多方案并跨设备漫游！"}
+        clean = dict(vault_payload or {})
+        clean.pop("uploaded_sounds", None)
+        code, data, err = self._request("/api/desktop/vault", method="PUT", body={"filter_preset": clean}, timeout=15.0)
+        if code == 401:
+            return {"ok": False, "needs_login": True, "error": "登录已过期，请重新登录。"}
+        if code != 200 or not data.get("ok"):
+            return {"ok": False, "error": err or "保存云端过滤方案失败"}
+        self.cfg.update({"cloud_filter_preset": clean})
+        return {"ok": True, "message": "云端过滤方案已保存！"}
+
+    def share_filter_preset(self, title: str, description: str, filter_config: dict[str, Any]) -> dict[str, Any]:
+        """调用站内分享短链接口生成可一键导入的专业过滤方案短链。"""
+        if not str(self.cfg.get("auth_token") or "").strip():
+            return {"ok": False, "needs_login": True, "error": "免费登录账号后即可生成过滤方案分享短链发给好友！"}
+        cfg_clean = dict(filter_config or {})
+        cfg_clean.pop("uploaded_sounds", None)
+        body = {
+            "title": str(title or "我的流放之路 2 过滤方案")[:120],
+            "description": str(description or "")[:400],
+            "filter_config": cfg_clean,
+        }
+        code, data, err = self._request("/api/workshop/filter/share", method="POST", body=body, timeout=15.0)
+        if code == 401:
+            return {"ok": False, "needs_login": True, "error": "登录状态已失效，请重新登录。"}
+        if code == 200 and data.get("ok"):
+            return data
+        return {"ok": False, "error": err or "生成分享短链失败"}
+
+    def ai_generate_filter_rule(self, instruction: str, server_lang: str = "global_en") -> dict[str, Any]:
+        """在桌面端专业过滤工坊中调用云端 AI 生成经官方白名单核验的过滤规则积木。"""
+        body = {
+            "instruction": str(instruction or "").strip()[:1000],
+            "server_lang": "cn_zh" if server_lang == "cn_zh" else "global_en",
+            "model_slug": "",
+        }
+        code, data, err = self._request("/api/workshop/filter/ai_rule", method="POST", body=body, timeout=50.0)
+        if code == 200 and data.get("ok"):
+            return data
+        if code in (401, 402, 429):
+            return {
+                "ok": False,
+                "needs_login": code == 401 or not bool(self.cfg.get("auth_token")),
+                "error": err or "今日免费 AI 生成次数已用完，登录账号即可继续使用。",
+            }
+        return {"ok": False, "error": err or "云端智能规则生成暂不可用，请使用下方快捷规则模板或手动积木添加。"}
 
     def ask_quick_craft(
         self,

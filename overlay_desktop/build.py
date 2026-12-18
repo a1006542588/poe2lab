@@ -41,6 +41,7 @@ HOTFIX_PY_FILES = [
     "icon_patcher.py",
     "trade_client.py",
     "market_search.py",
+    "filter_engine.py",
     "tablet_engine.py",
     "hollow_grid.py",
     "price_engine.py",
@@ -68,10 +69,13 @@ HOTFIX_UI_FILES = [
     "ui/market_overlay.html",
     "ui/market_overlay.css",
     "ui/market_overlay.js",
+    "ui/filter_pro.js",
+    "ui/filter_pro.css",
     "ui/icon_preview_sheet.png",
 ]
 
 RELEASE_CHANGELOG = [
+    "v2.9.0 三大重磅全能升级：① 物价补丁 100% 精准显价全覆盖：接入只读英文原表按行号对齐（国服/国际服显价命中数由 335 跃升至 631 项！）、补齐 poe.ninja 缺失的炸坟(Expedition)/维金(Verisium)/雕像(Idols) 3 大 1.0 品类共 14 类 668 件、修复 1.0 Words.datc64 暗金列、新增等号紧凑后缀(=1.0D)、<1E 低门槛与第三方严格过滤零冲突开关，彻底杜绝误改英文根表；② 掉落过滤全修复 + 100% 纯中文桌面端 Pro 过滤工坊落地：修复更新后过滤器失效与云同步丢字段 Bug，新增「显价补丁防冲突（长名优先子串匹配）」与一键转换本地旧过滤，网页与桌面端 100% 清除残留英文并新增 4 大新手一键场景卡 + 6 套中文快捷规则模板；③ 游戏内中文市集浮窗 Alt+S 超级进化：补齐官方全部 6 大词缀运算符（与/非/如果/数量/加权求和/加权求和 v2，含游客本地加权兜底与加权总分排序）及全部 91 项 1.0 官盘筛选器，新增粘贴装备秒填筛选、价格分布去噪/防压价条、6 标签页同时比价、卖家黑名单、实时盯盘扫货与任意挂单内联 AI 评值！",
     "v2.8.0 重磅上线「游戏内中文市集搜索浮窗 (Alt+S)」+ 国际服汉化原生繁中槽位升级（100% 零注入零封号风险）：① 按 Alt+S（或顶栏/Ctrl+D 浮窗「⚖ 中文市集」）在游戏内直接呼出可缩放半透明中文市集，内置 4,381 件 PoE2 1.0 物品（99.9% 简中+猎首/独创/智行手等俗称）与 9,456 条官方词缀（99.2% 简中+移速/精魂/总抗等快捷简称），支持全部官盘筛选、多词缀组(AND/COUNT/NOT)、返回卡片实时简体转译+官方前T1/后T1阶位与Roll区间、简体/中英瞬切、收藏夹/历史/免重查翻页，以及一键秒传卖家藏身处/复制密语；② 国际服完整汉化默认改用原生繁中入口（可选回退日语槽位），游戏内置 `/` 市集、商城与聊天不再串日语，恢复清爽英文！",
     "v2.7.9 修复国际服官服独立端（Content.ggpk）安装第三方汉化补丁（如 EniBundle/Localization）后叠加本工具报错 not found in Content.ggpk 的兼容问题：支持独立端磁盘散包回退（<游戏目录>/Bundles2/ 散文件读取）、GGPK 多路径与非空终止名称兼容，并在第三方旧分包确实已损坏缺失时给出清晰中文修复引导。",
     "v2.7.8 紧急根治国际服完整简中汉化选角色进图/进藏身处 0xC0000005 闪退：全面加固 .datc64 列嗅探器彻底杜绝误改 30 个空/混合数组指针列（237 张游戏表逐列对照官方 schema 0 误报），并补齐游戏原生 4 字节双空字符串终止符（0x00000000）。",
@@ -221,6 +225,7 @@ def main() -> int:
         "--hidden-import", "cloud_sync",
         "--hidden-import", "tablet_engine",
         "--hidden-import", "market_search",
+        "--hidden-import", "filter_engine",
         "--hidden-import", "hollow_grid",
         "--hidden-import", "price_patch_engine",
         "--hidden-import", "patch_custom_catalog",

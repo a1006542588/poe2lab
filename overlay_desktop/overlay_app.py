@@ -44,6 +44,7 @@ HOTFIX_INFO = bootstrap_hotfix()
 
 from auth_client import AuthClient
 from cloud_sync import CloudSyncClient
+from filter_engine import OfflineFilterEngine
 from hollow_grid import HollowGridOverlay
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from market_search import MarketSearchEngine
@@ -133,26 +134,29 @@ if isinstance(DEFAULT_CONFIG.get("price_patch_options"), dict):
     DEFAULT_CONFIG["price_patch_options"].setdefault("auto_sync_interval_hours", 6)
     DEFAULT_CONFIG["price_patch_options"].setdefault("include_global_zh", False)
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_mode", "zh_cn_full")
-    DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_slot", "native_zhtw")
+    DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_slot", "ja_jp")
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_font", "cn_serif")
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_subtitles", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("preserve_base_names", False)
 
 
 def _apply_price_patch_option_defaults(opts: dict[str, Any]) -> dict[str, Any]:
-    """确保 v2.6/v2.7/v2.8 全部补丁开关与国际服汉化选项具有安全合法的默认值。"""
+    """确保 v2.6~v2.9 全部补丁开关与国际服汉化选项具有安全合法的默认值。"""
     opts.setdefault("include_arabic_numerals", True)
     opts.setdefault("auto_sync_enabled", True)
     opts.setdefault("auto_sync_interval_hours", 6)
     opts.setdefault("include_global_zh", False)
     opts.setdefault("global_zh_mode", "zh_cn_full")
-    opts.setdefault("global_zh_slot", "native_zhtw")
+    opts.setdefault("global_zh_slot", "ja_jp")
     opts.setdefault("global_zh_font", "cn_serif")
     opts.setdefault("global_zh_subtitles", True)
+    opts.setdefault("preserve_base_names", False)
     opts["include_global_zh"] = bool(opts.get("include_global_zh", False))
+    opts["preserve_base_names"] = bool(opts.get("preserve_base_names", False))
     if opts.get("global_zh_mode") not in ("zh_cn_full", "zh_tw_official"):
         opts["global_zh_mode"] = "zh_cn_full"
     if opts.get("global_zh_slot") not in ("native_zhtw", "ja_jp"):
-        opts["global_zh_slot"] = "native_zhtw"
+        opts["global_zh_slot"] = "ja_jp"
     if opts.get("global_zh_font") not in ("cn_serif", "noto_sc", "vanilla_tc"):
         opts["global_zh_font"] = "cn_serif"
     opts["global_zh_subtitles"] = bool(opts.get("global_zh_subtitles", True))
@@ -871,7 +875,120 @@ class OverlayBridgeAPI:
         return self._app.market_search.execute_search(params or {}, realm=str(realm or ""))
 
     def market_fetch_more(self, query_id: str = "", offset: int = 0, limit: int = 10) -> dict[str, Any]:
-        return self._app.market_search.fetch_more(str(query_id or ""), offset=int(offset or 0), limit=int(limit or 10))
+        return self._app.market_search.fetch_more(str(query_id or ""), offset=int(offset or 0), count=int(limit or 10))
+
+    def market_import_clipboard(self) -> dict[str, Any]:
+        return self._app.market_search.params_from_clipboard(get_clipboard_text())
+
+    def market_poll_live(
+        self,
+        params: dict[str, Any] | None = None,
+        seen_ids: list[str] | None = None,
+        realm: str = "",
+    ) -> dict[str, Any]:
+        return self._app.market_search.poll_live_diff(
+            params or {},
+            seen_ids=seen_ids if isinstance(seen_ids, list) else [],
+            realm=str(realm or ""),
+        )
+
+    def market_blacklist_add(self, account: str = "") -> dict[str, Any]:
+        return self._app.market_search.add_blacklist(str(account or ""))
+
+    def market_blacklist_remove(self, account: str = "") -> dict[str, Any]:
+        return self._app.market_search.remove_blacklist(str(account or ""))
+
+    # ---------- v2.9.0 桌面端 100% 纯中文离线 Pro 掉落过滤工坊 ----------
+    def filter_get_catalog(self) -> dict[str, Any]:
+        return self._app.filter_engine.get_catalog()
+
+    def filter_preview(self, filter_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._app.filter_engine.compile_filter(filter_cfg or {})
+
+    def filter_simulate(
+        self,
+        filter_text: str = "",
+        drops: list[dict[str, Any]] | None = None,
+        area_level: int = 79,
+        server_lang: str = "global_en",
+    ) -> dict[str, Any]:
+        return self._app.filter_engine.simulate_drops(
+            str(filter_text or ""),
+            drops=drops if isinstance(drops, list) else None,
+            area_level=int(area_level or 79),
+            server_lang=str(server_lang or "global_en"),
+        )
+
+    def filter_lint(self, raw_text: str = "", server_lang: str = "global_en") -> dict[str, Any]:
+        return self._app.filter_engine.lint_filter_text(
+            str(raw_text or ""),
+            server_lang=str(server_lang or "global_en"),
+        )
+
+    def filter_parse(self, raw_text: str = "") -> dict[str, Any]:
+        return self._app.filter_engine.parse_filter_to_rules(str(raw_text or ""))
+
+    def filter_parse_drop(self, raw_text: str = "", server_lang: str = "global_en") -> dict[str, Any]:
+        return self._app.filter_engine.parse_pasted_item_to_drop(
+            str(raw_text or ""),
+            server_lang=str(server_lang or "global_en"),
+        )
+
+    def filter_detect_env(self) -> dict[str, Any]:
+        return self._app.filter_engine.detect_client_filter_env()
+
+    def filter_install_and_reload(
+        self,
+        filter_cfg: dict[str, Any] | None = None,
+        auto_reload: bool = True,
+    ) -> dict[str, Any]:
+        res = self._app.filter_engine.install_and_reload(
+            filter_cfg or {},
+            auto_reload=bool(auto_reload),
+            target_hwnd=self._app.last_game_hwnd,
+        )
+        if res.get("ok"):
+            self._app._push_js("onPatchesUpdated", self._app.patches.get_overview())
+        return res
+
+    def filter_list_installed(self) -> dict[str, Any]:
+        return self._app.filter_engine.list_installed_filters()
+
+    def filter_read_installed(self, filename: str = "") -> dict[str, Any]:
+        return self._app.filter_engine.read_installed_filter(str(filename or ""))
+
+    def filter_convert_installed(self, filename: str = "") -> dict[str, Any]:
+        res = self._app.filter_engine.convert_installed_filter(str(filename or ""))
+        if res.get("ok"):
+            self._app._push_js("onPatchesUpdated", self._app.patches.get_overview())
+        return res
+
+    def filter_delete_installed(self, filename: str = "") -> dict[str, Any]:
+        res = self._app.filter_engine.delete_installed_filter(str(filename or ""))
+        if res.get("ok"):
+            self._app._push_js("onPatchesUpdated", self._app.patches.get_overview())
+        return res
+
+    def filter_open_folder(self) -> dict[str, Any]:
+        return self._app.patches.open_folder("documents")
+
+    def filter_load_cloud(self) -> dict[str, Any]:
+        return self._app.cloud.load_cloud_filter_presets()
+
+    def filter_save_cloud(self, vault_payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._app.cloud.save_cloud_filter_preset(vault_payload or {})
+
+    def filter_share(self, title: str = "", desc: str = "", cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        res = self._app.cloud.share_filter_preset(str(title or ""), str(desc or ""), cfg or {})
+        if res.get("ok") and res.get("url"):
+            set_clipboard_text(str(res["url"]))
+        return res
+
+    def filter_ai_rule(self, instruction: str = "", server_lang: str = "global_en") -> dict[str, Any]:
+        return self._app.cloud.ai_generate_filter_rule(str(instruction or ""), str(server_lang or "global_en"))
+
+    def filter_get_clipboard(self) -> dict[str, Any]:
+        return {"ok": True, "text": get_clipboard_text()}
 
     def market_save_bookmark(self, title: str = "", params: dict[str, Any] | None = None) -> dict[str, Any]:
         return self._app.market_search.save_bookmark(str(title or ""), params or {})
@@ -1722,6 +1839,7 @@ class PoE2LabOverlayApp:
         self.trade = TradeClient(self.cfg)
         self.market_search = MarketSearchEngine(self.cfg, self.trade)
         self.patches = PatchManager(self.cfg)
+        self.filter_engine = OfflineFilterEngine(cfg=self.cfg, trade_client=self.trade, patch_manager=self.patches)
         self.price_patch = PricePatchEngine(self.cfg)
         self.farming = FarmingLedger(self.cfg)
         self.stash = StashValuationEngine()
@@ -3298,9 +3416,12 @@ def run_self_test() -> int:
         "ui/market_overlay.html",
         "ui/market_overlay.css",
         "ui/market_overlay.js",
+        "ui/filter_pro.js",
+        "ui/filter_pro.css",
         "assets/logo.png",
         "assets/trade2_stats_map.json",
         "assets/trade2_items_map.json",
+        "assets/filter_catalog.json",
         "assets/poe2_zh_patcher.exe",
         "assets/poe2_t2s_glossary.json",
         "assets/poe2_cutscene_srts.json",
@@ -3391,7 +3512,27 @@ def run_self_test() -> int:
     }, d2e=250.0, d2c=22.0)
     rich_mod = parsed_card["mods"][0]
     assert "生命" in rich_mod["cn"] and rich_mod["tier"] == "前T2" and rich_mod["range"] == "120-139", f"Unexpected rich_mod: {rich_mod}"
-    print(f"[PASS] MarketSearchEngine ready: items={len(ms._items)} stats={len(ms._stats)} rich-mod={rich_mod['tier']} {rich_mod['cn']}")
+    w2_p, _ = ms.build_trade2_payload({
+        "category": "accessory.ring",
+        "sort": "statgroup_0_desc",
+        "stat_groups": [{"type": "weight2", "min": "60", "filters": [{"id": "explicit.stat_3299347043", "weight": "1.5", "min": "50"}]}],
+    }, "global")
+    assert w2_p["query"]["stats"][0]["type"] == "weight2" and w2_p["sort"] == {"statgroup.0": "desc"}, f"Bad weight2 payload: {w2_p}"
+    clip_p = ms.params_from_clipboard(SAMPLE_ITEMS["en_bow"])
+    assert clip_p.get("ok") and clip_p.get("params", {}).get("stat_groups"), f"Bad clipboard import: {clip_p}"
+    print(f"[PASS] MarketSearchEngine ready: items={len(ms._items)} stats={len(ms._stats)} weight2+clipboard OK")
+
+    # Verify v2.9.0 Offline Desktop Pro Filter Studio Engine (compile + lint + simulate + compat_price_patch)
+    fe = OfflineFilterEngine(cfg=cfg, trade_client=tc, patch_manager=pm)
+    fcat = fe.get_catalog()
+    assert fcat.get("ok") and len(fcat.get("valid_classes") or []) == 48 and len(fcat.get("bases") or []) >= 1500
+    fcomp = fe.compile_filter({"strictness": 2, "server_lang": "cn_zh", "compat_price_patch": True})
+    assert fcomp.get("ok") and "BaseType ==" not in fcomp.get("filter_text", "")
+    flint = fe.lint_filter_text(fcomp["filter_text"], server_lang="cn_zh")
+    assert flint.get("ok") and len(flint.get("errors") or []) == 0, f"Offline filter lint errors: {flint.get('errors')}"
+    fsim = fe.simulate_drops(fcomp["filter_text"], server_lang="cn_zh")
+    assert fsim.get("ok") and len(fsim.get("drops") or fsim.get("results") or []) >= 10
+    print(f"[PASS] OfflineFilterEngine ready: classes=48 bases={len(fcat['bases'])} compat_lint=0_errors sim={len(fsim.get('drops') or fsim.get('results') or [])}")
 
     # Verify AuthClient, CloudSyncClient & DesktopUpdater initialization cleanly
     ac = AuthClient(cfg)

@@ -3,6 +3,365 @@
    Wraeclast Sanctum 暗金专业工坊风格 · 零冗余动效 · 完整键盘无障碍焦点环
    ========================================================================== */
 
+/* 桌面端独立挂载容器变量桥接与基础控件样式（不影响网页版 workshop.css） */
+.fp-desktop-shell {
+  --text: var(--text-main, #f2ece2);
+  --muted: var(--text-muted, #b6aaa0);
+  --dim: var(--text-dim, #9a8f84);
+  --border: var(--border-subtle, rgba(255, 255, 255, 0.1));
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --gold: #d8a85a;
+  --gold-strong: var(--gold-bright, #f3d18e);
+  --gold-border: var(--border-gold, rgba(216, 168, 90, 0.45));
+  --bg-deep: var(--bg-well, #0d0b12);
+  color: var(--text);
+  font-family: var(--font-sans, "Microsoft YaHei UI", system-ui, sans-serif);
+}
+
+.fp-desktop-shell .wk-card {
+  background: var(--bg-surface, #16131c);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.fp-desktop-shell .wk-card-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.fp-desktop-shell .wk-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-strong);
+}
+
+.fp-desktop-shell .wk-subdesc {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+  margin-bottom: 10px;
+}
+
+.fp-desktop-shell .wk-input,
+.fp-desktop-shell .wk-select,
+.fp-desktop-shell .wk-textarea {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-well, #0d0b12);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.fp-desktop-shell .wk-input:focus,
+.fp-desktop-shell .wk-select:focus,
+.fp-desktop-shell .wk-textarea:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+
+.fp-desktop-shell .wk-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(8, 7, 11, 0.9);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+
+.fp-desktop-shell .wk-seg button {
+  padding: 5px 10px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fp-desktop-shell .wk-seg button.active {
+  color: var(--gold-strong);
+  background: rgba(216, 168, 90, 0.18);
+  border-color: var(--gold-border);
+}
+
+.fp-desktop-shell .wk-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.fp-desktop-shell .wk-check input[type="checkbox"] {
+  accent-color: var(--gold);
+}
+
+.fp-desktop-shell .wk-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.fp-desktop-shell .wk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fp-desktop-shell .wk-field label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.fp-desktop-shell .wk-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+}
+
+.fp-desktop-shell .wk-tag-safe {
+  color: #8be8af;
+  border-color: rgba(101, 202, 138, 0.42);
+  background: rgba(101, 202, 138, 0.14);
+}
+
+.fp-desktop-shell .wk-tag-cyan {
+  color: #8be8e1;
+  border-color: rgba(92, 199, 191, 0.42);
+  background: rgba(92, 199, 191, 0.14);
+}
+
+.fp-desktop-shell .wk-tag-danger {
+  color: #ffa3ab;
+  border-color: rgba(214, 69, 80, 0.45);
+  background: rgba(214, 69, 80, 0.16);
+}
+
+.fp-desktop-shell .wk-sticky-col {
+  position: sticky;
+  top: 8px;
+}
+
+.fp-desktop-shell .wk-color-pick {
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.fp-desktop-shell .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fp-desktop-shell .btn:hover {
+  border-color: var(--gold-border);
+  background: rgba(216, 168, 90, 0.12);
+}
+
+.fp-desktop-shell .btn-primary {
+  background: linear-gradient(180deg, #f3d28c 0%, #c89444 100%);
+  color: #161210;
+  border-color: #f8e2ad;
+  font-weight: 700;
+}
+
+.fp-desktop-shell .btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.fp-desktop-shell .btn-gold-outline {
+  border-color: var(--gold-border);
+  color: var(--gold-strong);
+  background: rgba(216, 168, 90, 0.09);
+}
+
+.fp-desktop-shell .mono-num {
+  font-family: var(--font-mono, Consolas, monospace);
+}
+
+/* 一键场景预设条（零门槛 4 卡片） */
+.fp-scene-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 960px) {
+  .fp-scene-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.fp-scene-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(24, 20, 31, 0.92) 0%, rgba(14, 12, 19, 0.96) 100%);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.fp-scene-card:hover {
+  border-color: var(--gold-border);
+  background: rgba(34, 28, 42, 0.96);
+}
+
+.fp-scene-card.active {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, rgba(216, 168, 90, 0.2) 0%, rgba(26, 20, 16, 0.95) 100%);
+  box-shadow: 0 0 0 1px rgba(216, 168, 90, 0.35), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.fp-scene-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-strong);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fp-scene-desc {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.42;
+}
+
+/* 显价补丁防冲突开关条 */
+.fp-compat-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(101, 202, 138, 0.32);
+  background: rgba(16, 28, 24, 0.72);
+  font-size: 12px;
+}
+
+.fp-compat-bar.is-off {
+  border-color: var(--border);
+  background: rgba(15, 13, 20, 0.8);
+}
+
+/* 桌面端环境自动检测提示条 */
+.fp-env-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(92, 199, 191, 0.42);
+  background: linear-gradient(90deg, rgba(16, 36, 40, 0.85) 0%, rgba(20, 17, 28, 0.92) 100%);
+  font-size: 12px;
+  color: #bcefed;
+}
+
+/* 规则页一键快捷中文模板条 */
+.fp-quick-tpl-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(10, 9, 14, 0.75);
+  border: 1px dashed rgba(216, 168, 90, 0.32);
+}
+
+.fp-quick-tpl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 168, 90, 0.42);
+  background: rgba(216, 168, 90, 0.1);
+  color: var(--gold-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.fp-quick-tpl-btn:hover {
+  background: rgba(216, 168, 90, 0.22);
+  border-color: var(--gold);
+}
+
+/* 桌面端已安装过滤器管理列表 */
+.fp-installed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.fp-installed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(11, 9, 15, 0.86);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.fp-installed-row:hover {
+  border-color: var(--gold-border);
+}
+
 /* 顶部模式切换 & 云端多方案工具栏 */
 .fp-mode-bar {
   display: flex;

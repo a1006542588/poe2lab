@@ -24,13 +24,13 @@
   };
 
   const TIER_ROWS = [
-    { key: "t0", label: "T0 镜子 / 神圣级", hint: "≥ 1 Divine" },
-    { key: "t1", label: "T1 高价通货 / 预兆", hint: "0.15–1 Divine" },
-    { key: "t2", label: "T2 常用主力通货", hint: "崇高/点金/富豪" },
-    { key: "unique_hi", label: "热门传奇暗金", hint: "猎首/星芒等底子" },
-    { key: "waystone_hi", label: "高阶引路石 / 门票", hint: "T15–T16 / 碑牌" },
-    { key: "gem", label: "高阶技能 / 精魂宝石", hint: "未雕刻宝石" },
-    { key: "build_base", label: "BD 专属做装底材", hint: "职业高亮底材" },
+    { key: "t0", label: "神圣 / 魔镜级", hint: "≥ 1 神圣" },
+    { key: "t1", label: "高价通货 / 预兆", hint: "0.15–1 神圣" },
+    { key: "t2", label: "常用主力通货", hint: "崇高/点金/富豪" },
+    { key: "unique_hi", label: "热门传奇装备", hint: "猎首/星芒等底材" },
+    { key: "waystone_hi", label: "高阶引路石 / 门票", hint: "15–16 阶 / 石板" },
+    { key: "gem", label: "高阶技能 / 精魂宝石", hint: "未切割宝石" },
+    { key: "build_base", label: "流派专属做装底材", hint: "职业高亮底材" },
   ];
 
   const BEAM_OPTIONS = [
@@ -70,6 +70,7 @@
       theme: "sanctum_gold",
       use_live_market: true,
       enable_price_voice: false,
+      compat_price_patch: false,
       min_waystone_tier: 5,
       min_skill_gem_level: 14,
       min_base_ilvl: 78,
@@ -87,7 +88,7 @@
       style_overrides: {},
       item_tier_overrides: {},
       tier_thresholds: { t00_div: 5.0, t0_div: 0.95, t1_div: 0.2, t2_ex: 10.0, hide_below_ex: 0.0 },
-      unid_tier_rules: { enabled: true, min_tier: 4, classes: [] },
+      unid_tier_rules: { enabled: true, min_tier: 4, classes: [], _compat_price_patch: false },
       sandbox_area_level: 79,
       raw_override_text: "",
       custom_rules: [],
@@ -357,7 +358,7 @@
               涂油与打金 <span class="wk-tag wk-tag-safe">957反查·ROI</span>
             </button>
             <button class="wk-subtab" id="wktab-filter" role="tab" aria-selected="false" aria-controls="wkpane-filter" onclick="PoE2Workshop.switchTab('filter')">
-              掉落过滤工坊 <span class="wk-tag wk-tag-safe">Pro 编辑器</span>
+              掉落过滤工坊 <span class="wk-tag wk-tag-safe">专业过滤工坊</span>
             </button>
             <button class="wk-subtab" id="wktab-i18n" role="tab" aria-selected="false" aria-controls="wkpane-i18n" onclick="PoE2Workshop.switchTab('i18n')">
               国际服汉化定制 <span class="wk-tag wk-tag-cyan">油猴 + 词库包</span>
@@ -568,30 +569,30 @@
           <!-- Card 1: 基础配置 & 严格度 & 主题 -->
           <div class="wk-card">
             <div class="wk-card-hdr">
-              <div class="wk-card-title">1. 服区语言、严格度与视觉主题</div>
+              <div class="wk-card-title">1. 服区语系、严格度与视觉主题</div>
               <div class="wk-seg">
-                <button class="${f.server_lang === "global_en" ? "active" : ""}" onclick="PoE2Workshop.setFilterField('server_lang','global_en')">国际服英文 (Global)</button>
-                <button class="${f.server_lang === "cn_zh" ? "active" : ""}" onclick="PoE2Workshop.setFilterField('server_lang','cn_zh')">国服简体 (CN)</button>
+                <button class="${f.server_lang === "global_en" ? "active" : ""}" onclick="PoE2Workshop.setFilterField('server_lang','global_en')">国际服（英文匹配）</button>
+                <button class="${f.server_lang === "cn_zh" ? "active" : ""}" onclick="PoE2Workshop.setFilterField('server_lang','cn_zh')">国服（简体匹配）</button>
               </div>
             </div>
             <div class="wk-form-row">
               <div class="wk-field">
-                <label><span>过滤器文件名（导出为 .filter）</span></label>
+                <label><span>过滤器文件名</span></label>
                 <input class="wk-input" value="${esc(f.filter_name)}" oninput="PoE2Workshop.setFilterField('filter_name',this.value,false)">
               </div>
               <div class="wk-field">
-                <label><span>实时市价自动分档（${esc(CATALOG.league_cn || "1.0")}）</span><span style="color:var(--gold)">1D ≈ ${Math.round(CATALOG.rates?.divine_to_exalted || 500)}E</span></label>
+                <label><span>实时市价自动分档（${esc(CATALOG.league_cn || "1.0")}）</span><span style="color:var(--gold)">1 神圣 ≈ ${Math.round(CATALOG.rates?.divine_to_exalted || 500)} 崇高</span></label>
                 <label class="wk-check" style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;background:var(--bg-deep)">
                   <input type="checkbox" ${f.use_live_market ? "checked" : ""} onchange="PoE2Workshop.setFilterField('use_live_market',this.checked)">
-                  <span>联动实时物价 6 档分级（T0 ${mt.t0_count || 0} / T1 ${mt.t1_count || 0} / T2 ${mt.t2_count || 0}）</span>
+                  <span>联动实时物价六档分级（神圣级 ${mt.t0_count || 0} / 高价级 ${mt.t1_count || 0} / 常用级 ${mt.t2_count || 0}）</span>
                 </label>
                 <label class="wk-check" style="padding:7px 10px;margin-top:6px;border:1px solid rgba(216,168,90,.35);border-radius:7px;background:rgba(216,168,90,.06)">
                   <input type="checkbox" ${f.enable_price_voice ? "checked" : ""} onchange="PoE2Workshop.setFilterField('enable_price_voice',this.checked)">
-                  <span style="color:var(--gold-strong)">🔊 写入实时报价值语音规则（CustomAlertSoundOptional，配合桌面助手一键生成语音包）</span>
+                  <span style="color:var(--gold-strong)">🔊 开启实时报价值中文语音（配合一键安装包或桌面助手自动合成语音）</span>
                 </label>
               </div>
             </div>
-            <div style="font-size:12px;color:var(--muted);margin:8px 0 6px">选择严格度预设（切换时自动匹配推荐引路石/宝石/金币门槛）：</div>
+            <div style="font-size:12px;color:var(--muted);margin:8px 0 6px">选择严格度预设（切换时自动匹配推荐引路石、宝石与金币门槛）：</div>
             <div class="wk-preset-grid">${strictHtml}</div>
             <div style="font-size:12px;color:var(--muted);margin:12px 0 6px">选择地面标签配色主题：</div>
             <div class="wk-theme-grid">${themeHtml}</div>
@@ -601,20 +602,20 @@
           <div class="wk-card">
             <div class="wk-card-hdr">
               <div class="wk-card-title">2. 掉落门槛与分级外观 / 语音微调</div>
-              <span class="wk-tag">自定义音效需将 .wav 放入游戏过滤器同目录</span>
+              <span class="wk-tag">自定义音效请放入游戏过滤器同目录</span>
             </div>
             <div class="wk-form-row">
               <div class="wk-field">
-                <label><span>引路石最低显示阶位</span><strong class="mono-num" style="color:var(--gold-strong)" id="wk-lbl-ws">T${f.min_waystone_tier}</strong></label>
-                <input type="range" min="1" max="16" value="${f.min_waystone_tier}" oninput="document.getElementById('wk-lbl-ws').textContent='T'+this.value;PoE2Workshop.setFilterField('min_waystone_tier',Number(this.value),false)">
+                <label><span>引路石最低显示阶位</span><strong class="mono-num" style="color:var(--gold-strong)" id="wk-lbl-ws">${f.min_waystone_tier} 阶</strong></label>
+                <input type="range" min="1" max="16" value="${f.min_waystone_tier}" oninput="document.getElementById('wk-lbl-ws').textContent=this.value+' 阶';PoE2Workshop.setFilterField('min_waystone_tier',Number(this.value),false)">
               </div>
               <div class="wk-field">
-                <label><span>未雕刻宝石最低等级</span><strong class="mono-num" style="color:var(--gold-strong)" id="wk-lbl-gem">Lv.${f.min_skill_gem_level}</strong></label>
-                <input type="range" min="1" max="20" value="${f.min_skill_gem_level}" oninput="document.getElementById('wk-lbl-gem').textContent='Lv.'+this.value;PoE2Workshop.setFilterField('min_skill_gem_level',Number(this.value),false)">
+                <label><span>未切割宝石最低等级</span><strong class="mono-num" style="color:var(--gold-strong)" id="wk-lbl-gem">${f.min_skill_gem_level} 级</strong></label>
+                <input type="range" min="1" max="20" value="${f.min_skill_gem_level}" oninput="document.getElementById('wk-lbl-gem').textContent=this.value+' 级';PoE2Workshop.setFilterField('min_skill_gem_level',Number(this.value),false)">
               </div>
               <div class="wk-field">
-                <label><span>专属底材最低物等</span><strong class="mono-num" style="color:var(--gold-strong)" id="wk-lbl-ilvl">iLvl ${f.min_base_ilvl}</strong></label>
-                <input type="range" min="65" max="86" value="${f.min_base_ilvl}" oninput="document.getElementById('wk-lbl-ilvl').textContent='iLvl '+this.value;PoE2Workshop.setFilterField('min_base_ilvl',Number(this.value),false)">
+                <label><span>专属底材最低物品等级</span><strong class="mono-num" style="color:var(--gold-strong)" id="wk-lbl-ilvl">物等 ${f.min_base_ilvl}</strong></label>
+                <input type="range" min="65" max="86" value="${f.min_base_ilvl}" oninput="document.getElementById('wk-lbl-ilvl').textContent='物等 '+this.value;PoE2Workshop.setFilterField('min_base_ilvl',Number(this.value),false)">
               </div>
               <div class="wk-field">
                 <label><span>金币最低堆叠</span><strong class="mono-num" style="color:var(--gold-strong)" id="wk-lbl-gold">${f.min_gold}</strong></label>
@@ -636,10 +637,10 @@
             </div>
           </div>
 
-          <!-- Card 3: BD 专属底材高亮（联动天赋构筑台） -->
+          <!-- Card 3: 流派专属底材高亮（联动天赋构筑台） -->
           <div class="wk-card">
             <div class="wk-card-hdr">
-              <div class="wk-card-title">3. 职业 / BD 专属做装底材高亮</div>
+              <div class="wk-card-title">3. 职业与流派专属做装底材高亮</div>
               <button class="btn btn-gold-outline" style="padding:4px 10px;font-size:12px" onclick="PoE2Workshop.syncFromWorkbench()">⚡ 读取天赋构筑台当前职业</button>
             </div>
             <div class="wk-form-row">
@@ -648,27 +649,27 @@
                 <select class="wk-select" onchange="PoE2Workshop.setFilterField('build_archetype',this.value)">${archOpts}</select>
               </div>
               <div class="wk-field">
-                <label><span>从 1.0 全量 1,829 底材库搜索追加必捡底子</span></label>
-                <input class="wk-input" placeholder="输入中文或英文底材名（如 双弦弓 / Dualstring / 法杖）…" value="${esc(BASE_SEARCH_Q)}" oninput="PoE2Workshop.searchBases(this.value)">
+                <label><span>从全量 1,829 底材库搜索追加必捡底材</span></label>
+                <input class="wk-input" placeholder="输入底材名搜索（如 双弦弓 / 祭礼法杖）…" value="${esc(BASE_SEARCH_Q)}" oninput="PoE2Workshop.searchBases(this.value)">
               </div>
             </div>
             <div id="wk-base-picker-results" class="wk-chip-list"></div>
             <div id="wk-base-selected-wrap" style="margin-top:10px"></div>
           </div>
 
-          <!-- Card 4: 导入已有 .filter & 自定义置顶规则 -->
+          <!-- Card 4: 导入已有过滤文件 & 自定义置顶规则 -->
           <div class="wk-card">
             <div class="wk-card-hdr">
-              <div class="wk-card-title">4. 导入已有 .filter 文件编辑 & 自定义置顶规则</div>
+              <div class="wk-card-title">4. 导入已有过滤文件编辑与自定义置顶规则</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
                 <label class="btn" style="padding:4px 10px;font-size:12px;cursor:pointer">
-                  📂 导入本地 .filter
+                  📂 导入本地过滤文件
                   <input type="file" accept=".filter,.txt" style="display:none" onchange="PoE2Workshop.importFilterFile(this)">
                 </label>
                 <button class="btn btn-gold-outline" style="padding:4px 10px;font-size:12px" onclick="PoE2Workshop.addCustomRule()">+ 新增置顶规则</button>
               </div>
             </div>
-            <div class="wk-subdesc">支持上传你的 NeverSink / 一乐过滤或自定义 <code>.filter</code> 文件，解析后直接开关显示/隐藏、改备注与条件并合并导出。</div>
+            <div class="wk-subdesc">支持上传你正在使用的本地过滤文件，解析后直接开关显示/隐藏、修改备注与条件并合并导出。</div>
             <div id="wk-custom-rules-list"></div>
           </div>
 
@@ -686,8 +687,8 @@
               <div style="color:var(--muted);font-size:12px">生成预览中…</div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
-              <button class="btn btn-primary" style="padding:9px 12px" onclick="PoE2Workshop.exportFilter('zip')">📦 下载一键安装 ZIP（含 .bat）</button>
-              <button class="btn btn-gold-outline" style="padding:9px 12px" onclick="PoE2Workshop.exportFilter('filter')">⬇ 仅下载 .filter 文件</button>
+              <button class="btn btn-primary" style="padding:9px 12px" onclick="PoE2Workshop.exportFilter('zip')">📦 下载一键安装包（含安装脚本）</button>
+              <button class="btn btn-gold-outline" style="padding:9px 12px" onclick="PoE2Workshop.exportFilter('filter')">⬇ 仅下载过滤文件</button>
             </div>
             <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
               <button class="btn btn-gold-outline" style="flex:1;padding:6px 10px" id="wk-btn-cloud-filter" onclick="PoE2Workshop.saveFilterToCloud()" title="登录后保存到云端，在桌面悬浮助手点「同步网页云端过滤」即可一键直装进游戏">☁️ 保存到云端（桌面一键同步）</button>
@@ -698,7 +699,7 @@
 
           <div class="wk-card" id="wk-filter-code-card">
             <div class="wk-card-hdr">
-              <div class="wk-card-title">实时生成的 .filter 规则预览</div>
+              <div class="wk-card-title">实时生成的过滤规则源码预览</div>
               <span class="mono-num" style="font-size:11.5px;color:var(--muted)" id="wk-filter-stats">—</span>
             </div>
             <pre class="wk-code" id="wk-filter-code">加载中…</pre>
@@ -727,6 +728,13 @@
 
   function setFilterField(key, val, rerender = true) {
     STATE.filter[key] = val;
+    if (key === "server_lang" && val === "cn_zh") {
+      STATE.filter.compat_price_patch = true;
+    }
+    if (!STATE.filter.unid_tier_rules || typeof STATE.filter.unid_tier_rules !== "object") {
+      STATE.filter.unid_tier_rules = { enabled: true, min_tier: 4, classes: [] };
+    }
+    STATE.filter.unid_tier_rules._compat_price_patch = Boolean(STATE.filter.compat_price_patch);
     saveState();
     if (rerender) renderFilterStudio();
     scheduleFilterRefresh();
@@ -775,14 +783,18 @@
     resBox.innerHTML = matches.map(b => {
       const isSel = picked.has(b.name_en) || picked.has(b.name_cn);
       return `<button class="wk-chip ${isSel ? "selected" : ""}" onclick="PoE2Workshop.toggleHighlightBase('${esc(b.name_en)}')">
-        <span>${esc(b.name_cn)}</span><span style="color:var(--dim);font-size:11px">${esc(b.name_en)} · ${esc(b.category)}</span>
+        <span>${esc(b.name_cn)}</span><span style="color:var(--dim);font-size:11px">${esc(b.category)}</span>
       </button>`;
     }).join("") || `<span style="font-size:12px;color:var(--dim)">没有匹配的底材</span>`;
 
     const selList = STATE.filter.highlight_bases || [];
+    const enToCnBase = nm => {
+      const hit = (CATALOG.bases || []).find(x => x.name_en === nm || x.name_cn === nm);
+      return hit ? (hit.name_cn || nm) : nm;
+    };
     selBox.innerHTML = selList.length
       ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">已手工追加的专属底材 (${selList.length})：</div><div class="wk-chip-list">` +
-        selList.map(nm => `<button class="wk-chip selected" onclick="PoE2Workshop.toggleHighlightBase('${esc(nm)}')">${esc(nm)} <span class="wk-x">×</span></button>`).join("") +
+        selList.map(nm => `<button class="wk-chip selected" onclick="PoE2Workshop.toggleHighlightBase('${esc(nm)}')">${esc(enToCnBase(nm))} <span class="wk-x">×</span></button>`).join("") +
         `</div>`
       : `<div style="font-size:11.5px;color:var(--dim)">提示：上方选定职业流派后会自动高亮该职业全套终局顶级底材，也可在此额外点选任意单件底材。</div>`;
   }
@@ -881,14 +893,14 @@
         <div class="wk-rule-top">
           <input type="checkbox" ${r.enabled !== false ? "checked" : ""} onchange="PoE2Workshop.updateRule(${idx},'enabled',this.checked)" style="accent-color:var(--gold)">
           <select class="wk-select" style="width:82px;padding:3px 6px;font-size:12px" onchange="PoE2Workshop.updateRule(${idx},'action',this.value)">
-            <option value="Show" ${r.action === "Show" ? "selected" : ""}>Show</option>
-            <option value="Hide" ${r.action === "Hide" ? "selected" : ""}>Hide</option>
+            <option value="Show" ${r.action === "Show" ? "selected" : ""}>显示</option>
+            <option value="Hide" ${r.action === "Hide" ? "selected" : ""}>隐藏</option>
           </select>
           <input class="wk-input" style="flex:1;min-width:150px;padding:4px 8px;font-size:12px" value="${esc(r.comment || "")}" placeholder="规则备注" onchange="PoE2Workshop.updateRule(${idx},'comment',this.value)">
-          <input class="wk-input" style="width:120px;padding:4px 8px;font-size:11.5px" value="${esc(r.custom_sound || "")}" placeholder="自定义 .wav" onchange="PoE2Workshop.updateRule(${idx},'custom_sound',this.value)">
+          <input class="wk-input" style="width:120px;padding:4px 8px;font-size:11.5px" value="${esc(r.custom_sound || "")}" placeholder="自定义音频" onchange="PoE2Workshop.updateRule(${idx},'custom_sound',this.value)">
           <button class="btn" style="padding:3px 8px;font-size:11.5px;color:#F5A3AA" onclick="PoE2Workshop.deleteRule(${idx})">删除</button>
         </div>
-        <textarea class="wk-textarea" rows="2" style="font-family:var(--font-mono);font-size:11.5px" placeholder="每行一条 PoE2 条件，如 BaseType &quot;Divine Orb&quot;" onchange="PoE2Workshop.updateRuleConds(${idx},this.value)">${esc((r.conditions || []).join("\n"))}</textarea>
+        <textarea class="wk-textarea" rows="2" style="font-family:var(--font-mono);font-size:11.5px" placeholder="每行一条过滤条件（建议在专业过滤工坊用可视化积木编辑）" onchange="PoE2Workshop.updateRuleConds(${idx},this.value)">${esc((r.conditions || []).join("\n"))}</textarea>
       </div>
     `).join("");
   }
@@ -917,12 +929,24 @@
     FILTER_TIMER = setTimeout(refreshFilterPreview, 180);
   }
 
+  function buildFilterRequestPayload(extra = {}) {
+    const payload = structuredClone(STATE.filter);
+    if (!payload.unid_tier_rules || typeof payload.unid_tier_rules !== "object") {
+      payload.unid_tier_rules = { enabled: true, min_tier: 4, classes: [] };
+    }
+    if (typeof payload.compat_price_patch !== "boolean") {
+      payload.compat_price_patch = payload.server_lang === "cn_zh";
+    }
+    payload.unid_tier_rules._compat_price_patch = Boolean(payload.compat_price_patch);
+    return Object.assign(payload, extra);
+  }
+
   async function refreshFilterPreview() {
     try {
       const res = await fetch("/api/workshop/filter/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(STATE.filter),
+        body: JSON.stringify(buildFilterRequestPayload()),
       }).then(r => r.json());
       LAST_FILTER_RES = res;
       paintFilterPreview(res);
@@ -957,7 +981,7 @@
     }
     if (stats) {
       const ms = res.market_summary || {};
-      stats.textContent = `${res.line_count || 0} 行 · 专属底材 ${(res.build_bases || []).length} 种 · 市价 T0:${ms.t0 || 0} / T1:${ms.t1 || 0}`;
+      stats.textContent = `${res.line_count || 0} 行 · 专属底材 ${(res.build_bases || []).length} 种 · 市价神圣级 ${ms.t0 || 0} / 高价级 ${ms.t1 || 0}`;
     }
     if (code) code.textContent = res.filter_text || "";
     if (window.PoE2FilterPro) window.PoE2FilterPro.onPreviewUpdated(res);
@@ -970,7 +994,7 @@
   }
 
   function exportFilter(format) {
-    downloadPost("/api/workshop/filter/export", Object.assign({}, STATE.filter, { format }), format === "zip" ? "PoE2Lab_Filter.zip" : "PoE2Lab.filter");
+    downloadPost("/api/workshop/filter/export", buildFilterRequestPayload({ format }), format === "zip" ? "PoE2Lab_Filter.zip" : "PoE2Lab.filter");
   }
 
   function copyFilterText() {

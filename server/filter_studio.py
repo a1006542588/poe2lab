@@ -52,15 +52,15 @@ POE2_BUILTIN_SOUNDS: list[dict[str, Any]] = [
 ]
 
 POE1_OBSOLETE_KEYWORDS: dict[str, str] = {
-    "LinkedSockets": "PoE2 已取消装备连孔机制，请改用 Sockets",
-    "SocketGroup": "PoE2 无装备颜色连孔，请改用 Sockets",
-    "ShaperItem": "PoE1 塑界者势力已移除，请删除此行",
-    "ElderItem": "PoE1 裂界者势力已移除，请删除此行",
-    "HasInfluence": "PoE2 1.0 暂无此势力语法，请删除此行",
-    "MapTier": "PoE2 异界地图改名引路石，请改用 WaystoneTier",
-    "GemLevel": "PoE2 1.0 未切割宝石建议按 BaseType 等级或 ItemLevel 过滤",
-    "SynthesisedItem": "PoE1 追忆机制已移除，请删除此行",
-    "Replica": "PoE1 仿品机制已移除，请删除此行",
+    "LinkedSockets": "流放之路 2 已取消装备连孔机制，请改用插槽数量（Sockets）",
+    "SocketGroup": "流放之路 2 无装备颜色连孔，请改用插槽数量（Sockets）",
+    "ShaperItem": "旧版塑界者势力已移除，请删除此行",
+    "ElderItem": "旧版裂界者势力已移除，请删除此行",
+    "HasInfluence": "当前版本暂无此势力语法，请删除此行",
+    "MapTier": "异界地图已更名为引路石，请改用引路石阶位（WaystoneTier）",
+    "GemLevel": "流放之路 2 (1.0) 未切割宝石使用物品等级（ItemLevel）或直接按带等级底材名过滤，请改用 ItemLevel",
+    "SynthesisedItem": "旧版追忆机制已移除，请删除此行",
+    "Replica": "旧版仿品机制已移除，请删除此行",
 }
 
 RARITY_RANK: dict[str, int] = {
@@ -75,7 +75,20 @@ RARITY_RANK: dict[str, int] = {
     "傳奇": 4,
 }
 
-# 默认内置 16 个高覆盖率沙盒掉落测试样本（覆盖通货/预兆/暗金/引路石/未鉴定T4-T5/做装底材/卷轴/金币/低阶装）
+RARITY_EN_TO_CN: dict[str, str] = {
+    "Normal": "普通",
+    "Magic": "魔法",
+    "Rare": "稀有",
+    "Unique": "传奇",
+}
+
+ACTION_EN_TO_CN: dict[str, str] = {
+    "Show": "显示",
+    "Hide": "隐藏",
+    "Minimal": "极简",
+}
+
+# 默认内置 16 个高覆盖率沙盒掉落测试样本（全部 class_en 均严格属于 PoE2 1.0 官方 48 类！）
 DEFAULT_SANDBOX_DROPS: list[dict[str, Any]] = [
     {"id": "sd_mirror", "name_en": "Mirror of Kalandra", "name_cn": "卡兰德的魔镜", "class_en": "Stackable Currency", "rarity": "Normal", "ilvl": 82, "stack": 1, "waystone_tier": 0, "unid_tier": 0, "sockets": 0, "quality": 0, "corrupted": False},
     {"id": "sd_divine", "name_en": "Divine Orb", "name_cn": "神圣石", "class_en": "Stackable Currency", "rarity": "Normal", "ilvl": 80, "stack": 1, "waystone_tier": 0, "unid_tier": 0, "sockets": 0, "quality": 0, "corrupted": False},
@@ -89,7 +102,7 @@ DEFAULT_SANDBOX_DROPS: list[dict[str, Any]] = [
     {"id": "sd_hh", "name_en": "Heavy Belt", "name_cn": "重革腰带", "class_en": "Belts", "rarity": "Unique", "ilvl": 81, "stack": 1, "waystone_tier": 0, "unid_tier": 0, "sockets": 0, "quality": 0, "corrupted": False},
     {"id": "sd_ws15", "name_en": "Waystone (Tier 15)", "name_cn": "引路石（阶位 15）", "class_en": "Waystones", "rarity": "Rare", "ilvl": 80, "stack": 1, "waystone_tier": 15, "unid_tier": 0, "sockets": 0, "quality": 0, "corrupted": False},
     {"id": "sd_ws4", "name_en": "Waystone (Tier 4)", "name_cn": "引路石（阶位 4）", "class_en": "Waystones", "rarity": "Normal", "ilvl": 72, "stack": 1, "waystone_tier": 4, "unid_tier": 0, "sockets": 0, "quality": 0, "corrupted": False},
-    {"id": "sd_gem20", "name_en": "Uncut Skill Gem (Level 20)", "name_cn": "未切割的技能宝石（等级 20）", "class_en": "Uncut Skill Gems", "rarity": "Normal", "ilvl": 82, "stack": 1, "waystone_tier": 0, "unid_tier": 0, "sockets": 0, "quality": 0, "corrupted": False},
+    {"id": "sd_gem20", "name_en": "Uncut Skill Gem (Level 20)", "name_cn": "未切割的技能宝石（等级 20）", "class_en": "Skill Gems", "rarity": "Normal", "ilvl": 82, "stack": 1, "waystone_tier": 0, "unid_tier": 0, "sockets": 0, "quality": 0, "corrupted": False},
     {"id": "sd_unid5", "name_en": "Stellar Amulet", "name_cn": "星辉项链", "class_en": "Amulets", "rarity": "Rare", "ilvl": 82, "stack": 1, "waystone_tier": 0, "unid_tier": 5, "sockets": 0, "quality": 0, "corrupted": False},
     {"id": "sd_bow82", "name_en": "Dualstring Bow", "name_cn": "双弦弓", "class_en": "Bows", "rarity": "Rare", "ilvl": 82, "stack": 1, "waystone_tier": 0, "unid_tier": 3, "sockets": 2, "quality": 14, "corrupted": False},
     {"id": "sd_junk", "name_en": "Crude Bow", "name_cn": "粗制弓", "class_en": "Bows", "rarity": "Magic", "ilvl": 79, "stack": 1, "waystone_tier": 0, "unid_tier": 0, "sockets": 0, "quality": 0, "corrupted": False},
@@ -156,7 +169,11 @@ def build_pro_market_catalog(atlas, ninja_snap: dict[str, Any] | None) -> dict[s
     }
 
 
-def compile_pro_rule_conditions(rule: dict[str, Any], lang: str = "global_en") -> list[str]:
+def compile_pro_rule_conditions(
+    rule: dict[str, Any],
+    lang: str = "global_en",
+    compat_price_patch: bool = False,
+) -> list[str]:
     """把积木式规则对象的结构化条件（以及兼容手写 conditions 列表）编译为 100% 合法的 PoE2 1.0 条件行。"""
     out: list[str] = []
     # 若有结构化 blocks 字段，优先按结构化编译（保证双语自动转换 + 官服白名单过滤！）
@@ -196,8 +213,11 @@ def compile_pro_rule_conditions(rule: dict[str, Any], lang: str = "global_en") -
                     if ok_l:
                         resolved_bt.append(ok_l[0])
             if resolved_bt:
-                op = "==" if b.get("basetype_exact", True) else ""
-                out.append(f"BaseType {op + ' ' if op else ''}{_quote_list(resolved_bt)}")
+                use_exact = bool(b.get("basetype_exact", True)) and not compat_price_patch
+                if use_exact:
+                    out.append(f"BaseType == {_quote_list(resolved_bt)}")
+                else:
+                    out.append(f"BaseType {_quote_list(resolved_bt, longest_first=True)}")
 
         if b.get("rarity"):
             op = b.get("rarity_op") if b.get("rarity_op") in ("==", "<=", ">=", "<", ">", "=") else "=="
@@ -235,7 +255,13 @@ def compile_pro_rule_conditions(rule: dict[str, Any], lang: str = "global_en") -
     # 追加手写扩展条件行（兼容导入规则与极客补充条件）
     for c in (rule.get("conditions") or []):
         cs = str(c).strip()
-        if cs and cs not in out:
+        if not cs:
+            continue
+        if compat_price_patch and re.match(r"^BaseType\s+==\s+", cs):
+            _, bt_vals = _parse_tokens(cs[len("BaseType"):].strip())
+            if bt_vals:
+                cs = f"BaseType {_quote_list(bt_vals, longest_first=True)}"
+        if cs not in out:
             out.append(cs)
     return out
 
@@ -467,6 +493,7 @@ def simulate_filter_drops(
                     "rule_idx": r["rule_idx"],
                     "line_no": r["line_no"],
                     "action": r["action"],
+                    "action_cn": ACTION_EN_TO_CN.get(r["action"], "显示"),
                     "comment": r["comment"],
                     "continue_flow": bool(r.get("continue_flow")),
                     "raw_preview": "\n".join(r["raw_lines"][:12]),
@@ -483,23 +510,44 @@ def simulate_filter_drops(
         else:
             hidden_cnt += 1
 
-        label = str(d.get("name_cn" if lang == "cn_zh" else "name_en") or d.get("name") or "未知物品")
-        if int(d.get("stack") or 1) > 1:
-            label = f"{label} ×{int(d['stack'])}"
-        if int(d.get("unid_tier") or 0) >= 2:
-            label = f"{label} (等阶 {int(d['unid_tier'])})"
+        stack_n = int(d.get("stack") or 1)
+        unid_n = int(d.get("unid_tier") or 0)
+        base_cn = str(d.get("name_cn") or d.get("name") or d.get("name_en") or "未知物品").strip()
+        label_cn = base_cn
+        if stack_n > 1:
+            label_cn = f"{label_cn} ×{stack_n}"
+        if unid_n >= 2:
+            label_cn = f"{label_cn}（未鉴定 {unid_n} 阶）"
+
+        label = label_cn if lang == "cn_zh" else str(d.get("name_en") or base_cn).strip()
+        if lang != "cn_zh":
+            if stack_n > 1:
+                label = f"{label} ×{stack_n}"
+            if unid_n >= 2:
+                label = f"{label}（未鉴定 {unid_n} 阶）"
+
+        rar_en = str(d.get("rarity") or "Normal")
+        rar_cn = RARITY_EN_TO_CN.get(rar_en, "普通")
+        cls_en = str(d.get("class_en") or "")
+        cls_cn = str(d.get("class_cn") or POE2_CLASS_EN_TO_CN.get(cls_en, cls_en))
 
         results.append({
             "id": d.get("id") or f"drop_{len(results)+1}",
-            "label": label,
+            "label": label_cn,
+            "label_cn": label_cn,
+            "label_raw": label,
             "name_en": d.get("name_en") or "",
-            "name_cn": d.get("name_cn") or "",
-            "rarity": d.get("rarity") or "Normal",
+            "name_cn": base_cn,
+            "class_en": cls_en,
+            "class_cn": cls_cn,
+            "rarity": rar_en,
+            "rarity_cn": rar_cn,
             "ilvl": int(d.get("ilvl") or 80),
-            "unid_tier": int(d.get("unid_tier") or 0),
+            "unid_tier": unid_n,
             "waystone_tier": int(d.get("waystone_tier") or 0),
             "visible": visible,
             "action": final_action,
+            "action_cn": ACTION_EN_TO_CN.get(final_action, "显示"),
             "style": merged_style,
             "custom_sound": custom_sound,
             "matched_rule": matched_terminal or (trace[-1] if trace else None),
@@ -523,6 +571,9 @@ def parse_pasted_drop_for_sandbox(atlas, raw_text: str, lang: str = "global_en")
         return {"ok": False, "error": parsed["error"]}
 
     base_raw = str(parsed.get("base_name") or parsed.get("name") or "").strip()
+    # 自动剥离游戏内物价补丁的前缀/后缀标签（如 [251E] 神圣石 或 神圣石=1.00D）
+    base_raw = re.sub(r"^(?:\[[^\[\]|]{1,32}\]\s*)", "", base_raw)
+    base_raw = re.sub(r"(?:\s*\[[^\[\]|]{1,32}\]|\s*=\s*[\d.]+\s*[DEC神崇]?)$", "", base_raw).strip()
     wl = _get_filter_whitelist()
     cn_to_en = {v: k for k, v in (wl.get("en_to_cn_qq") or {}).items()}
     en_base = _resolve_basetype_for_filter(cn_to_en.get(base_raw, base_raw), "global_en") or base_raw
@@ -545,7 +596,13 @@ def parse_pasted_drop_for_sandbox(atlas, raw_text: str, lang: str = "global_en")
     m_cls = re.search(r"(?:Item Class|物品类别)\s*[:：]\s*(.+)", raw_text, re.I)
     if m_cls:
         raw_cls = m_cls.group(1).strip()
-        alias_cn = {"护身符": "Amulets", "项链": "Amulets", "戒指": "Rings", "腰带": "Belts", "引路石": "Waystones"}
+        alias_cn = {
+            "护身符": "Amulets", "项链": "Amulets", "戒指": "Rings", "腰带": "Belts",
+            "引路石": "Waystones", "换界石": "Waystones", "胸甲": "Body Armours",
+            "细杖": "Quarterstaves", "盾牌": "Tower Shields", "碑牌": "Tablet",
+            "未切割的技能宝石": "Skill Gems", "未切割的精魂宝石": "Skill Gems",
+            "未切割的辅助宝石": "Support Gems", "试炼硬币": "Coin",
+        }
         if raw_cls in alias_cn:
             cls_guess = alias_cn[raw_cls]
         elif raw_cls in POE2_CLASS_CN_TO_EN:
@@ -611,24 +668,31 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
         rest = parts[1].strip() if len(parts) > 1 else ""
         indent = orig[: len(orig) - len(orig.lstrip())]
 
-        # 1) 检查 PoE1 废弃语法
+        # 1) 检查旧版废弃语法
         if head in POE1_OBSOLETE_KEYWORDS:
+            sugg = (
+                "改为引路石阶位（WaystoneTier）" if head == "MapTier"
+                else ("改为插槽数量（Sockets）" if head == "LinkedSockets"
+                      else ("改为物品等级（ItemLevel）" if head == "GemLevel" else "删除该行"))
+            )
             issues.append({
                 "line": lineno,
                 "severity": "error",
                 "token": head,
                 "message": POE1_OBSOLETE_KEYWORDS[head],
-                "suggestion": "WaystoneTier" if head == "MapTier" else ("Sockets" if head == "LinkedSockets" else "删除该行"),
+                "suggestion": sugg,
             })
             if head == "MapTier":
                 fixed_lines.append(f"{indent}WaystoneTier {rest}")
             elif head == "LinkedSockets":
                 fixed_lines.append(f"{indent}Sockets {rest}")
+            elif head == "GemLevel":
+                fixed_lines.append(f"{indent}ItemLevel {rest}")
             else:
-                fixed_lines.append(f"{indent}# [PoE2Lab 自动注释 PoE1 废弃项] {code}")
+                fixed_lines.append(f"{indent}# [流放实验室自动注释旧版废弃项] {code}")
             continue
 
-        # 2) 检查 Class 是否在官方 48 类白名单内
+        # 2) 检查物品类别是否在官方 48 类白名单内
         if head == "Class":
             op, vals = _parse_tokens(rest)
             good_vals: list[str] = []
@@ -645,7 +709,7 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                             "severity": "error",
                             "token": v,
                             "message": f"物品类别「{v}」与当前{'国服简体' if lang=='cn_zh' else '国际服英文'}客户端语言不匹配",
-                            "suggestion": alt,
+                            "suggestion": f"替换为「{alt}」",
                         })
                         good_vals.append(alt)
                         changed = True
@@ -654,18 +718,18 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                             "line": lineno,
                             "severity": "error",
                             "token": v,
-                            "message": f"PoE2 1.0 客户端不存在物品类别「{v}」，进游戏会导致读取过滤失败",
-                            "suggestion": "移除非法 Class",
+                            "message": f"流放之路 2 客户端不存在物品类别「{v}」，进游戏会导致读取过滤失败",
+                            "suggestion": "移除无效类别",
                         })
                         changed = True
             if changed:
                 if good_vals:
                     fixed_lines.append(f"{indent}Class {op + ' ' if op else ''}{_quote_list(good_vals)}")
                 else:
-                    fixed_lines.append(f"{indent}# [PoE2Lab 移除非法 Class] {code}")
+                    fixed_lines.append(f"{indent}# [流放实验室移除无效物品类别] {code}")
                 continue
 
-        # 3) 检查 BaseType 是否在官方 1.0.0.1 / 腾讯国服白名单内
+        # 3) 检查底材名称是否在官方/国服白名单内
         if head == "BaseType" and valid_bt:
             op, vals = _parse_tokens(rest)
             exact = op == "=="
@@ -685,8 +749,8 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                             "line": lineno,
                             "severity": "error",
                             "token": v,
-                            "message": f"底材名「{v}」在目标客户端白名单中不存在（会导致加载失败！）",
-                            "suggestion": auto_v,
+                            "message": f"底材名「{v}」不在目标客户端白名单中，进游戏会导致加载失败",
+                            "suggestion": f"替换为「{auto_v}」",
                         })
                         good_bt.append(auto_v)
                         changed = True
@@ -695,7 +759,7 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                             "line": lineno,
                             "severity": "error",
                             "token": v,
-                            "message": f"未在 PoE2 1.0 {'腾讯国服' if lang=='cn_zh' else '国际服'}白名单中找到底材「{v}」",
+                            "message": f"未在{'国服简体' if lang=='cn_zh' else '国际服'}官方白名单中找到底材「{v}」",
                             "suggestion": "移除该项",
                         })
                         changed = True
@@ -703,22 +767,22 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                 if good_bt:
                     fixed_lines.append(f"{indent}BaseType {op + ' ' if op else ''}{_quote_list(good_bt)}")
                 else:
-                    fixed_lines.append(f"{indent}# [PoE2Lab 移除无效 BaseType] {code}")
+                    fixed_lines.append(f"{indent}# [流放实验室移除无效底材名] {code}")
                 continue
 
-        # 4) 检查 CustomAlertSound 强依赖风险（推荐用 Optional 防缺文件报错）
+        # 4) 检查强依赖音频风险（推荐改用安全容错音频语法）
         if head == "CustomAlertSound":
             issues.append({
                 "line": lineno,
                 "severity": "warn",
                 "token": head,
-                "message": "使用 CustomAlertSound 若缺少音频文件会导致整个过滤器读取失败，强烈建议改为 CustomAlertSoundOptional",
-                "suggestion": "CustomAlertSoundOptional",
+                "message": "使用强依赖音频语法（CustomAlertSound）在缺少音频文件时会导致整份过滤器加载失败，建议改用容错音频语法（CustomAlertSoundOptional）",
+                "suggestion": "改为容错音频（CustomAlertSoundOptional）",
             })
             fixed_lines.append(f"{indent}CustomAlertSoundOptional {rest}")
             continue
 
-        # 5) 检查 SetFontSize 合法范围 (18-45)
+        # 5) 检查字体大小合法范围 (18-45)
         if head == "SetFontSize":
             try:
                 sz = int(rest.split()[0])
@@ -728,8 +792,8 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                         "line": lineno,
                         "severity": "error",
                         "token": f"SetFontSize {sz}",
-                        "message": f"PoE2 字体大小必须在 18–45 之间（当前 {sz} 会导致读取失败）",
-                        "suggestion": f"SetFontSize {clamped}",
+                        "message": f"字体大小必须在 18 至 45 之间（当前 {sz} 会导致游戏读取失败）",
+                        "suggestion": f"调整为 {clamped}",
                     })
                     fixed_lines.append(f"{indent}SetFontSize {clamped}")
                     continue

@@ -635,40 +635,62 @@
   async function openInChineseMarket() {
     const res = STATE.lastRes;
     const p = res?.parsed || {};
+    const ls = p.local_stats || res?.compare?.local_stats || {};
     const prefill = {};
+    const rawTxt = p.raw_text || res?.raw_text || res?.ocr_meta?.reconstructed_text || "";
+    if (rawTxt) prefill.raw_text = rawTxt;
+
     const rarMap = { "传奇": "unique", "稀有": "rare", "魔法": "magic", "普通": "normal" };
     if (p.rarity === "传奇" && p.name) {
       prefill.term = p.name;
       prefill.rarity = "unique";
-    } else if (p.base_type) {
-      prefill.term = p.base_type;
+    } else if (p.rarity === "通货" || p.rarity === "宝石") {
+      if (p.base_type || p.name) prefill.term = p.base_type || p.name;
+    } else {
+      if (p.trade2_category) {
+        prefill.category = p.trade2_category;
+      } else if (p.base_type) {
+        prefill.term = p.base_type;
+      }
       if (rarMap[p.rarity]) prefill.rarity = rarMap[p.rarity];
+      if (p.ilvl > 0) prefill.ilvl_min = String(p.ilvl);
+      if (ls.energy_shield >= 30) prefill.es_min = String(Math.floor(ls.energy_shield * 0.85));
+      if (ls.evasion >= 80) prefill.ev_min = String(Math.floor(ls.evasion * 0.85));
+      if (ls.armour >= 80) prefill.ar_min = String(Math.floor(ls.armour * 0.85));
+      if (ls.spirit >= 15) prefill.spirit_min = String(Math.floor(ls.spirit * 0.85));
     }
+
     const dpsChk = document.getElementById("hud-dps-chk");
     const dpsMin = document.getElementById("hud-dps-min");
     if (dpsChk && dpsChk.checked && dpsMin && dpsMin.value !== "") {
       prefill.dps_min = String(dpsMin.value);
     }
+
+    // 传入所有可筛词缀：已勾选的保持启用 + 未勾选的设为暂禁，进入中文市集后可一键补勾！
     const filters = [];
-    document.querySelectorAll(".hud-mod-chk:checked").forEach((chk) => {
+    const seenIds = new Set();
+    document.querySelectorAll(".hud-mod-chk").forEach((chk) => {
       const sid = chk.getAttribute("data-stat-id") || "";
-      if (!sid) return;
+      if (!sid || seenIds.has(sid)) return;
+      seenIds.add(sid);
       const bound = chk.getAttribute("data-bound") || "min";
       const row = chk.closest(".mod-line");
       const valInp = row ? row.querySelector(".mod-min") : null;
       const txtEl = row ? row.querySelector(".mod-txt") : null;
       const vStr = valInp && valInp.value !== "" ? String(valInp.value) : "";
+      const rawPref = sid.split(".")[0] || "explicit";
       filters.push({
         id: sid,
-        t: sid.split(".")[0] || "explicit",
+        t: rawPref === "rune" ? "augment" : rawPref,
         cn: txtEl ? txtEl.textContent.trim() : sid,
         en: "",
         min: bound === "min" ? vStr : "",
         max: bound === "max" ? vStr : "",
+        disabled: !chk.checked,
       });
     });
     if (filters.length) {
-      prefill.stat_groups = [{ type: "and", min: "", filters }];
+      prefill.stat_groups = [{ type: "and", min: "", max: "", disabled: false, filters }];
     }
     await apiCall("hide_popup", false);
     await apiCall("market_open", prefill, true);

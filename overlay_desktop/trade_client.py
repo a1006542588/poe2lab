@@ -1643,26 +1643,226 @@ class TradeClient:
             except Exception:
                 self.market_snap = {}
 
+    _POE_NINJA_EXCHANGE_TYPES: tuple[tuple[str, str], ...] = (
+        ("Currency", "通货"),
+        ("Ritual", "预兆/仪式"),
+        ("Essences", "精华"),
+        ("Abyss", "亵渎骨头"),
+        ("SoulCores", "灵魂核心"),
+        ("Runes", "符文"),
+        ("Delirium", "液化情感"),
+        ("Breach", "裂隙催化剂"),
+        ("Fragments", "门票/碎片"),
+        ("UncutGems", "未雕刻宝石"),
+        ("LineageSupportGems", "血脉辅助"),
+        ("Expedition", "先祖探险"),
+        ("Idols", "雕像"),
+        ("Verisium", "维金/符文合金"),
+    )
+
+    @staticmethod
+    def _ninja_quote_units(data: dict[str, Any]) -> dict[str, float]:
+        core = data.get("core") or {}
+        units = {k: float(v) for k, v in (core.get("rates") or {}).items() if v}
+        units[core.get("primary") or "divine"] = 1.0
+        for item in data.get("lines") or []:
+            val = float(item.get("primaryValue") or 0.0)
+            if item.get("id") in ("divine", "exalted", "chaos") and val > 0:
+                units[item["id"]] = 1.0 / val
+        return units
+
+    def _fetch_poe_ninja_direct(self, league_hint: str = "") -> dict[str, Any]:
+        """当 poe2lab.cc 不可达或返回条目过少时，快速直连 poe.ninja 拉取全部 14 类交易品兜底。"""
+        _ensure_item_map()
+        target_league = (league_hint or "").strip()
+        avail_leagues: list[str] = []
+        if not target_league or target_league.lower() == "standard":
+            try:
+                idx = _http_json("https://poe.ninja/poe2/api/data/index-state", timeout=5.0)
+                for lg in (idx.get("economyLeagues") or []):
+                    nm = str(lg.get("name") or "").strip()
+                    if nm and not lg.get("hardcore") and not lg.get("isPrivate"):
+                        avail_leagues.append(nm)
+                        if (not target_league or target_league.lower() == "standard") and nm.lower() != "standard":
+                            target_league = nm
+                for lg in (idx.get("oldEconomyLeagues") or []):
+                    nm = str(lg.get("name") or "").strip()
+                    if nm and not lg.get("hardcore") and not lg.get("isPrivate") and nm not in avail_leagues:
+                        avail_leagues.append(nm)
+                        if (not target_league or target_league.lower() == "standard") and lg.get("indexed"):
+                            target_league = nm
+            except Exception:
+                pass
+        if not target_league:
+            target_league = (self.cfg.get("global_league") or "").strip() or "Conquerors of Wraeclast"
+
+        def _fetch_one(api_type: str) -> dict[str, Any] | None:
+            u = (
+                "https://poe.ninja/poe2/api/economy/exchange/current/overview"
+                f"?league={urllib.parse.quote(target_league)}&type={urllib.parse.quote(api_type)}"
+            )
+            try:
+                return _http_json(u, timeout=6.0)
+            except Exception:
+                return None
+
+        # 先探测 Currency；若 poe.ninja 不可达则立即中止，绝不阻塞等待 14 次超时
+        first_type, first_cat = self._POE_NINJA_EXCHANGE_TYPES[0]
+        first_data = _fetch_one(first_type)
+        if not isinstance(first_data, dict) or not first_data.get("lines"):
+            return {}
+
+        cat_payloads: list[tuple[str, str, dict[str, Any]]] = [(first_type, first_cat, first_data)]
+        rest_specs = self._POE_NINJA_EXCHANGE_TYPES[1:]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            futs = {pool.submit(_fetch_one, at): (at, cz) for at, cz in rest_specs}
+            for fut in concurrent.futures.as_completed(futs):
+                at, cz = futs[fut]
+                try:
+                    d = fut.result()
+                except Exception:
+                    d = None
+                if isinstance(d, dict) and d.get("lines"):
+                    cat_payloads.append((at, cz, d))
+
+        rates: dict[str, float] = {"divine": 1.0, "exalted": 0.0, "chaos": 0.0}
+        all_items: list[dict[str, Any]] = []
+        seen_keys: set[tuple[str, str]] = set()
+
+        for api_type, cat_zh, data in cat_payloads:
+            core = data.get("core") or {}
+            units = self._ninja_quote_units(data)
+            div_unit = float(units.get("divine") or 0.0)
+            if div_unit <= 0:
+                continue
+            for rk in ("exalted", "chaos"):
+                if not rates[rk] and units.get(rk):
+                    rates[rk] = units[rk] / div_unit
+
+            item_meta = {str(it.get("id") or ""): it for it in (data.get("items") or [])}
+            for core_it in (core.get("items") or []):
+                cid = str(core_it.get("id") or "")
+                if cid and cid not in item_meta:
+                    item_meta[cid] = core_it
+
+            for ln in (data.get("lines") or []):
+                iid = str(ln.get("id") or "")
+                meta = item_meta.get(iid) or {}
+                name_en = str(meta.get("name") or iid).strip()
+                if not name_en:
+                    continue
+                dedup_k = (api_type, name_en.lower())
+                if dedup_k in seen_keys:
+                    continue
+                seen_keys.add(dedup_k)
+
+                div_val = float(ln.get("primaryValue") or 0.0) * div_unit
+                ex_val = round(div_val * rates["exalted"], 2) if rates["exalted"] > 0 else 0.0
+                ch_val = round(div_val * rates["chaos"], 2) if rates["chaos"] > 0 else 0.0
+                vol_div = float(ln.get("volumePrimaryValue") or 0.0) * div_unit
+                name_cn = _EN_TO_CN.get(name_en.lower()) or name_en
+
+                all_items.append({
+                    "id": iid,
+                    "name_en": name_en,
+                    "name_cn": name_cn,
+                    "category": cat_zh,
+                    "api_type": api_type,
+                    "divine": round(div_val, 4),
+                    "chaos": ch_val,
+                    "exalted": ex_val,
+                    "change_7d_pct": round(float((ln.get("sparkline") or {}).get("totalChange") or 0.0), 1),
+                    "volume_div": round(vol_div, 1),
+                })
+
+        if not all_items:
+            return {}
+        if not any(it["name_en"].lower() == "divine orb" for it in all_items):
+            all_items.insert(0, {
+                "id": "divine",
+                "name_en": "Divine Orb",
+                "name_cn": "神圣石",
+                "category": "通货",
+                "api_type": "Currency",
+                "divine": 1.0,
+                "chaos": round(rates["chaos"], 2),
+                "exalted": round(rates["exalted"], 1),
+                "change_7d_pct": 0.0,
+                "volume_div": 0.0,
+            })
+
+        return {
+            "ok": True,
+            "source": "poe.ninja/poe2 (direct)",
+            "league": target_league,
+            "available_leagues": avail_leagues or [target_league],
+            "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "rates": {
+                "divine_to_exalted": round(rates["exalted"], 2),
+                "divine_to_chaos": round(rates["chaos"], 2),
+            },
+            "categories": [cz for _, cz in self._POE_NINJA_EXCHANGE_TYPES],
+            "item_count": len(all_items),
+            "items": all_items,
+        }
+
     def sync_market(self, force: bool = False) -> dict[str, Any]:
-        """从 poe2lab.cc 拉取 30 分钟自动更新的实时行情（含国际服全量 + 可选国服实盘）。"""
+        """从 poe2lab.cc 拉取 30 分钟自动更新的实时行情（含国际服全量 + 可选国服实盘），失败或条目过少时自动回退直连 poe.ninja 14 大类。"""
         now = time.time()
         if not force and self.market_snap.get("items") and (now - self.last_market_fetch) < 1500:
             return self.get_market_summary()
         base = (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
-        url = f"{base}/api/market/prices?limit=450"
+        url = f"{base}/api/market/prices?limit=1500"
+        data: dict[str, Any] | None = None
+        primary_err = ""
         try:
             data = _http_json(url, timeout=14.0)
-            if data.get("items"):
-                data["_fetched_ts"] = now
-                self.market_snap = data
-                self.last_market_fetch = now
-                MARKET_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-                MARKET_CACHE_PATH.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-                cur_lg = (self.cfg.get("global_league") or "").strip()
-                if data.get("league") and cur_lg in ("", "Standard"):
-                    self.cfg.update({"global_league": data["league"]})
+        except urllib.error.HTTPError as he:
+            if he.code == 422:
+                # 兼容尚未升级 limit 上限的旧版远端服务端
+                try:
+                    data = _http_json(f"{base}/api/market/prices?limit=500", timeout=10.0)
+                except Exception as exc2:
+                    primary_err = str(exc2)[:180]
+            else:
+                primary_err = str(he)[:180]
         except Exception as exc:
-            return {**self.get_market_summary(), "sync_error": str(exc)[:180]}
+            primary_err = str(exc)[:180]
+
+        items_list = (data or {}).get("items") if isinstance(data, dict) else None
+        if not isinstance(items_list, list) or len(items_list) < 100:
+            # 回退直连 poe.ninja 全部 14 个 PoE2 1.0 交易品分类
+            league_hint = (
+                str((data or {}).get("league") or "").strip()
+                or str(self.market_snap.get("league") or "").strip()
+                or str(self.cfg.get("global_league") or "").strip()
+            )
+            try:
+                fb_data = self._fetch_poe_ninja_direct(league_hint=league_hint)
+            except Exception:
+                fb_data = {}
+            if fb_data and len(fb_data.get("items") or []) > len(items_list or []):
+                # 保留已有或远端返回的 cn_live 国服实盘信息
+                cn_live_keep = (data or {}).get("cn_live") or self.market_snap.get("cn_live")
+                if cn_live_keep:
+                    fb_data["cn_live"] = cn_live_keep
+                data = fb_data
+                items_list = fb_data.get("items") or []
+                primary_err = ""
+
+        if isinstance(data, dict) and items_list:
+            data["_fetched_ts"] = now
+            self.market_snap = data
+            self.last_market_fetch = now
+            MARKET_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            MARKET_CACHE_PATH.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            cur_lg = (self.cfg.get("global_league") or "").strip()
+            if data.get("league") and cur_lg in ("", "Standard"):
+                self.cfg.update({"global_league": data["league"]})
+            return self.get_market_summary()
+
+        if primary_err:
+            return {**self.get_market_summary(), "sync_error": primary_err}
         return self.get_market_summary()
 
     def get_market_summary(self) -> dict[str, Any]:

@@ -220,6 +220,7 @@ class FilterConfigReq(BaseModel):
     item_tier_overrides: dict[str, str] = Field(default_factory=dict)
     tier_thresholds: dict[str, float] = Field(default_factory=dict)
     unid_tier_rules: dict[str, Any] = Field(default_factory=dict)
+    compat_price_patch: bool | None = None
     sandbox_area_level: int = Field(default=79, ge=1, le=84)
     custom_rules: list[dict[str, Any]] = Field(default_factory=list)
     raw_override_text: str = Field(default="", max_length=2_000_000)

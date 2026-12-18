@@ -11,10 +11,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.8.0"
-HOTFIX_VERSION = "2.8.0.0"
-PATCH_ENGINE_VERSION = "2.8.0"
-PATCH_ENGINE_SUMMARY = "重磅上线「游戏内中文市集搜索浮窗 (Alt+S)」（零注入零封号风险：4381件1.0底材/暗金/俗称与9456条词缀99%+简体覆盖、全官盘筛选器、官方前T1/后T1阶位与Roll区间、简体/中英瞬切、一键秒传卖家藏身处），并升级国际服汉化默认采用原生繁中入口（内置 / 市集不再串日语，保持英文）"
+APP_VERSION = "2.9.0"
+HOTFIX_VERSION = "2.9.0.0"
+PATCH_ENGINE_VERSION = "2.9.0"
+PATCH_ENGINE_SUMMARY = "① 补丁显价 100% 全覆盖（只读英文行号对齐 335→631 项，补齐炸坟/维金/雕像 14 大品类、紧凑 =价签、<1E 低门槛与过滤零冲突保护）；② 掉落过滤全修复 + 100% 纯中文桌面端 Pro 过滤工坊落地（显价前缀子串兼容模式 + 一键转换本地旧过滤 + 4大场景卡）；③ 游戏内中文市集浮窗 Alt+S 补齐官方 6 大运算符（与/非/如果/数量/加权求和/加权求和 v2）与全部 91 项 1.0 筛选器、粘贴装备秒填、去噪防压价、6标签页比价、卖家黑名单、实时盯盘与内联 AI 评值！"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -112,9 +112,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "price_patch_options": {
         "include_global_zh": False,
         "global_zh_mode": "zh_cn_full",      # "zh_cn_full" | "zh_tw_official"
-        "global_zh_slot": "native_zhtw",     # "native_zhtw" (原生繁中入口·内置市集保持英文) | "ja_jp" (旧日语槽位备用)
+        "global_zh_slot": "ja_jp",           # "ja_jp" (推荐·100%兼容英文过滤与全显价) | "native_zhtw" (原生繁中入口·内置市集英文)
         "global_zh_font": "cn_serif",        # "cn_serif" | "noto_sc" | "vanilla_tc"
         "global_zh_subtitles": True,         # Act 1-5 + intro cutscene SRT + enable_subtitles=true
+        "preserve_base_names": False,        # True = 不改 BaseItemTypes 原名，100% 兼容第三方严格 == 过滤
         "include_icon_overhaul": True,
         "include_uncut_gems": True,
         "icon_show_price": True,
@@ -133,8 +134,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "auto_sync_enabled": True,
         "auto_sync_interval_hours": 6,
         "csd_mode": "color_and_tag",
-        "min_exalted": 2.0,
-        "style": "prefix",
+        "min_exalted": 1.0,
+        "style": "prefix",                   # "prefix" | "equals_suffix" | "suffix"
         "target_lang": "auto",
         "custom_rules": {
             "enabled": True,
@@ -152,10 +153,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "window_height": 0,
     "market_bookmarks": [],
     "market_history": [],
+    "market_blacklist": [],
     "market_bilingual": False,
     "market_opacity": 0.96,
     "market_width": 1160,
     "market_height": 760,
+    "filter_studio_state": {},
 }
 
 

@@ -9,7 +9,9 @@
 from __future__ import annotations
 
 import json
+import math
 import re
+import statistics
 import sys
 import time
 import urllib.error
@@ -18,8 +20,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from config_store import ConfigStore
-from trade_client import TradeClient, _TRADE_CUR_SHORT, _http_json_with_headers
+from config_store import ConfigStore, DEFAULT_CONFIG
+from price_engine import _to_stat_filter, denoise_trade_listings, score_item_mods
+from trade_client import (
+    TradeClient,
+    _TRADE_CUR_SHORT,
+    _http_json_with_headers,
+    parse_item_clipboard,
+    translate_item_text_for_realm,
+)
+
+# 确保 ConfigStore.update() 支持持久化卖家黑名单（无需修改 config_store.py）
+DEFAULT_CONFIG.setdefault("market_blacklist", [])
 
 
 def _resource_path(rel: str) -> Path:
@@ -52,6 +64,8 @@ MARKET_CATEGORIES: list[dict[str, Any]] = [
             {"id": "weapon.wand", "cn": "法杖", "en": "Wand"},
             {"id": "weapon.sceptre", "cn": "权杖 / 短杖", "en": "Sceptre"},
             {"id": "weapon.staff", "cn": "长杖", "en": "Staff"},
+            {"id": "weapon.trap", "cn": "陷阱 · 1.0新", "en": "Trap"},
+            {"id": "weapon.rod", "cn": "钓鱼竿", "en": "Fishing Rod"},
         ],
     },
     {
@@ -60,6 +74,7 @@ MARKET_CATEGORIES: list[dict[str, Any]] = [
             {"id": "weapon.warstaff", "cn": "细杖 / 节杖", "en": "Quarterstaff"},
             {"id": "weapon.spear", "cn": "战矛 / 长锋", "en": "Spear"},
             {"id": "weapon.talisman", "cn": "魔符 (德鲁伊)", "en": "Talisman"},
+            {"id": "weapon.unarmed", "cn": "空手 / 徒手", "en": "Unarmed"},
             {"id": "weapon.onemace", "cn": "单手锤", "en": "One-Handed Mace"},
             {"id": "weapon.twomace", "cn": "双手锤", "en": "Two-Handed Mace"},
             {"id": "weapon.onesword", "cn": "单手剑", "en": "One-Handed Sword"},
@@ -107,13 +122,16 @@ MARKET_CATEGORIES: list[dict[str, Any]] = [
     {
         "group": "终局 · 宝石 · 通货",
         "options": [
+            {"id": "map", "cn": "任意终局地图 / 门票", "en": "Any Endgame Item"},
             {"id": "map.waystone", "cn": "引路石 (换界石)", "en": "Waystone"},
             {"id": "map.tablet", "cn": "先驱碑牌 (石板)", "en": "Tablet"},
+            {"id": "map.fragment", "cn": "地图碎片 / Boss门票", "en": "Map Fragment"},
             {"id": "map.bosskey", "cn": "巅峰首领门票", "en": "Pinnacle Key"},
             {"id": "map.breachstone", "cn": "裂隙石", "en": "Breachstone"},
             {"id": "map.logbook", "cn": "探险日志", "en": "Logbook"},
             {"id": "map.barya", "cn": "试炼硬币 (Barya)", "en": "Barya"},
             {"id": "map.ultimatum", "cn": "混沌试炼门票", "en": "Ultimatum Key"},
+            {"id": "card", "cn": "命运卡", "en": "Divination Card"},
             {"id": "sanctum.relic", "cn": "圣所遗物", "en": "Relic"},
             {"id": "gem", "cn": "任意宝石", "en": "Any Gem"},
             {"id": "gem.activegem", "cn": "技能宝石", "en": "Skill Gem"},
@@ -155,6 +173,10 @@ MARKET_CURRENCIES: list[dict[str, str]] = [
     {"id": "chaos", "cn": "仅混沌石 (C)", "en": "Chaos Orb"},
     {"id": "annul", "cn": "剥离石", "en": "Orb of Annulment"},
     {"id": "vaal", "cn": "瓦尔宝珠", "en": "Vaal Orb"},
+    {"id": "alch", "cn": "点金石", "en": "Orb of Alchemy"},
+    {"id": "regal", "cn": "富豪石", "en": "Regal Orb"},
+    {"id": "transmute", "cn": "蜕变石", "en": "Orb of Transmutation"},
+    {"id": "aug", "cn": "增幅石", "en": "Orb of Augmentation"},
     {"id": "mirror", "cn": "卡兰德的魔镜", "en": "Mirror"},
 ]
 
@@ -166,19 +188,46 @@ MARKET_INDEXED_OPTIONS: list[dict[str, str]] = [
     {"id": "1day", "cn": "1 天内", "en": "1 Day"},
     {"id": "3days", "cn": "3 天内", "en": "3 Days"},
     {"id": "1week", "cn": "1 周内", "en": "1 Week"},
+    {"id": "2weeks", "cn": "2 周内", "en": "2 Weeks"},
+    {"id": "1month", "cn": "1 个月内", "en": "1 Month"},
+    {"id": "2months", "cn": "2 个月内", "en": "2 Months"},
+]
+
+MARKET_SALE_TYPES: list[dict[str, str]] = [
+    {"id": "", "cn": "仅一口价 / 标价", "en": "Buyout or Fixed Price"},
+    {"id": "any", "cn": "全部 (含无标价)", "en": "Any"},
+    {"id": "priced_with_info", "cn": "带标价备注", "en": "Price with Note"},
+    {"id": "unpriced", "cn": "仅无标价 / 面议", "en": "No Listed Price"},
+]
+
+MARKET_ULTIMATUM_HINTS: list[dict[str, str]] = [
+    {"id": "", "cn": "不限试炼提示", "en": "Any"},
+    {"id": "Victorious", "cn": "凯旋 (Victorious)", "en": "Victorious"},
+    {"id": "Cowardly", "cn": "怯懦 (Cowardly)", "en": "Cowardly"},
+    {"id": "Deadly", "cn": "致命 (Deadly)", "en": "Deadly"},
 ]
 
 MARKET_SORT_OPTIONS: list[dict[str, str]] = [
     {"id": "price_asc", "cn": "价格从低到高", "en": "Price ↑"},
     {"id": "price_desc", "cn": "价格从高到低", "en": "Price ↓"},
+    {"id": "statgroup_0_desc", "cn": "按加权总分 ↓", "en": "Weighted Sum ↓"},
     {"id": "indexed_desc", "cn": "最新上架优先", "en": "Newest"},
     {"id": "dps_desc", "cn": "总 DPS 从高到低", "en": "DPS ↓"},
     {"id": "pdps_desc", "cn": "物理 pDPS 从高到低", "en": "pDPS ↓"},
     {"id": "edps_desc", "cn": "元素 eDPS 从高到低", "en": "eDPS ↓"},
-    {"id": "es_desc", "cn": "能量护盾从高到低", "en": "ES ↓"},
-    {"id": "ev_desc", "cn": "闪避值从高到低", "en": "Evasion ↓"},
-    {"id": "ar_desc", "cn": "护甲值从高到低", "en": "Armour ↓"},
-    {"id": "ilvl_desc", "cn": "物品等级从高到低", "en": "iLvl ↓"},
+    {"id": "damage_desc", "cn": "单次伤害 ↓", "en": "Damage ↓"},
+    {"id": "aps_desc", "cn": "攻速 ↓", "en": "APS ↓"},
+    {"id": "crit_desc", "cn": "暴击率 ↓", "en": "Crit ↓"},
+    {"id": "es_desc", "cn": "能量护盾 ↓", "en": "ES ↓"},
+    {"id": "ev_desc", "cn": "闪避值 ↓", "en": "Evasion ↓"},
+    {"id": "ar_desc", "cn": "护甲值 ↓", "en": "Armour ↓"},
+    {"id": "ward_desc", "cn": "符文结界 ↓", "en": "Ward ↓"},
+    {"id": "block_desc", "cn": "格挡率 ↓", "en": "Block ↓"},
+    {"id": "spirit_desc", "cn": "精魂 ↓", "en": "Spirit ↓"},
+    {"id": "ilvl_desc", "cn": "物品等级 ↓", "en": "iLvl ↓"},
+    {"id": "quality_desc", "cn": "品质 ↓", "en": "Quality ↓"},
+    {"id": "fee_asc", "cn": "金币手续费 ↑", "en": "Gold Fee ↑"},
+    {"id": "stack_desc", "cn": "堆叠数量 ↓", "en": "Stack Size ↓"},
 ]
 
 STAT_TYPE_CN: dict[str, str] = {
@@ -187,7 +236,7 @@ STAT_TYPE_CN: dict[str, str] = {
     "implicit": "基底",
     "enchant": "附魔",
     "rune": "符文",
-    "augment": "镶嵌",
+    "augment": "符文",
     "fractured": "分裂",
     "desecrated": "亵渎",
     "crafted": "工艺",
@@ -225,6 +274,27 @@ _STAT_SYNONYMS: list[tuple[str, str]] = [
     ("es", "能量护盾"),
     ("精神", "精魂"),
     ("魔寻", "物品稀有度"),
+    # PoE2 1.0 新增术语同义词
+    ("渎灵", "亵渎"),
+    ("亵渎", "渎灵"),
+    ("破裂", "分裂"),
+    ("分裂", "破裂"),
+    ("空前", "空前缀"),
+    ("空前缀", "空前缀位"),
+    ("空后", "空后缀"),
+    ("空后缀", "空后缀位"),
+    ("次数", "碑牌剩余使用次数"),
+    ("结界", "符文结界"),
+    ("涂油", "配置"),
+    ("箭矢", "额外箭矢"),
+    ("额外箭矢", "箭矢"),
+    ("换界石", "引路石"),
+    ("引路石", "换界石"),
+    ("削切", "消减"),
+    ("消减", "削切"),
+    ("偏转", "偏转值"),
+    ("咒符", "护符"),
+    ("护符", "咒符"),
 ]
 
 # 1.0 玩家高频一键快捷预设
@@ -245,7 +315,33 @@ MARKET_QUICK_PRESETS: list[dict[str, Any]] = [
         "id": "howa",
         "label": "智行之手",
         "tag": "暗金",
-        "params": {"item_name": "Hand of Wisdom and Action", "item_type": "Furtive Wraps", "item_label": "智行之手 · 诡秘裹手", "status": "available"},
+        "params": {"item_name": "Hand of Wisdom and Action", "item_label": "智行之手（全底材）", "status": "available"},
+    },
+    {
+        "id": "wand_plus4",
+        "label": "+4单系法杖(iLvl81+)",
+        "tag": "1.0法系",
+        "params": {
+            "category": "weapon.wand",
+            "rarity": "rare",
+            "ilvl_min": 81,
+            "status": "available",
+            "sort": "price_asc",
+            "stat_groups": [
+                {
+                    "type": "count",
+                    "min": 1,
+                    "filters": [
+                        {"id": "explicit.stat_1545858329", "t": "explicit", "type_cn": "显性", "cn": "所有闪电法术技能等级 #", "min": 4},
+                        {"id": "explicit.stat_591105508", "t": "explicit", "type_cn": "显性", "cn": "所有火焰法术技能等级 #", "min": 4},
+                        {"id": "explicit.stat_2254480358", "t": "explicit", "type_cn": "显性", "cn": "所有冰霜法术技能等级 #", "min": 4},
+                        {"id": "explicit.stat_4226189338", "t": "explicit", "type_cn": "显性", "cn": "所有混沌法术技能等级 #", "min": 4},
+                        {"id": "explicit.stat_1600707273", "t": "explicit", "type_cn": "显性", "cn": "所有物理法术技能等级 #", "min": 4},
+                        {"id": "explicit.stat_124131830", "t": "explicit", "type_cn": "显性", "cn": "所有法术技能等级 #", "min": 4},
+                    ],
+                }
+            ],
+        },
     },
     {
         "id": "high_pdps_bow",
@@ -271,12 +367,23 @@ MARKET_QUICK_PRESETS: list[dict[str, Any]] = [
                 {
                     "type": "and",
                     "filters": [
-                        {"id": "explicit.stat_2250533757", "cn": "移动速度提高 #%", "min": 35},
-                        {"id": "pseudo.pseudo_total_life", "cn": "+# 总生命", "min": 80},
-                        {"id": "pseudo.pseudo_total_elemental_resistance", "cn": "+#% 总元素抗性", "min": 60},
+                        {"id": "explicit.stat_2250533757", "t": "explicit", "type_cn": "显性", "cn": "移动速度提高 #%", "min": 35},
+                        {"id": "pseudo.pseudo_total_life", "t": "pseudo", "type_cn": "综合", "cn": "+# 最大生命值", "min": 80},
+                        {"id": "pseudo.pseudo_total_elemental_resistance", "t": "pseudo", "type_cn": "综合", "cn": "+#% 总元素抗性", "min": 60},
                     ],
                 }
             ],
+        },
+    },
+    {
+        "id": "ward_chest",
+        "label": "高结界胸甲(Ward≥350)",
+        "tag": "1.0防御",
+        "params": {
+            "category": "armour.chest",
+            "ward_min": 350,
+            "status": "available",
+            "sort": "ward_desc",
         },
     },
     {
@@ -291,8 +398,8 @@ MARKET_QUICK_PRESETS: list[dict[str, Any]] = [
                 {
                     "type": "and",
                     "filters": [
-                        {"id": "pseudo.pseudo_total_life", "cn": "+# 总生命", "min": 70},
-                        {"id": "pseudo.pseudo_total_elemental_resistance", "cn": "+#% 总元素抗性", "min": 90},
+                        {"id": "pseudo.pseudo_total_life", "t": "pseudo", "type_cn": "综合", "cn": "+# 最大生命值", "min": 70},
+                        {"id": "pseudo.pseudo_total_elemental_resistance", "t": "pseudo", "type_cn": "综合", "cn": "+#% 总元素抗性", "min": 90},
                     ],
                 }
             ],
@@ -310,11 +417,89 @@ MARKET_QUICK_PRESETS: list[dict[str, Any]] = [
                 {
                     "type": "and",
                     "filters": [
-                        {"id": "explicit.stat_3981240776", "cn": "+# 精魂", "min": 40},
-                        {"id": "pseudo.pseudo_total_life", "cn": "+# 总生命", "min": 60},
+                        {"id": "explicit.stat_3981240776", "t": "explicit", "type_cn": "显性", "cn": "+# 精魂", "min": 40},
+                        {"id": "pseudo.pseudo_total_life", "t": "pseudo", "type_cn": "综合", "cn": "+# 最大生命值", "min": 60},
                     ],
                 }
             ],
+        },
+    },
+    {
+        "id": "t15_6mod_waystone",
+        "label": "6词T15引路石",
+        "tag": "1.0终局",
+        "params": {
+            "category": "map.waystone",
+            "map_tier_min": 15,
+            "map_tier_max": 15,
+            "status": "available",
+            "stat_groups": [
+                {
+                    "type": "and",
+                    "filters": [
+                        {"id": "pseudo.pseudo_number_of_affix_mods", "t": "pseudo", "type_cn": "综合", "cn": "# 条总词缀", "min": 6},
+                    ],
+                }
+            ],
+        },
+    },
+    {
+        "id": "breach_tablet_10",
+        "label": "10次满裂隙碑牌",
+        "tag": "1.0终局",
+        "params": {
+            "item_type": "Breach Tablet",
+            "item_label": "裂隙碑牌",
+            "status": "available",
+            "stat_groups": [
+                {
+                    "type": "and",
+                    "filters": [
+                        {"id": "pseudo.pseudo_number_of_uses_remaining", "t": "pseudo", "type_cn": "综合", "cn": "碑牌剩余使用次数 #", "min": 10},
+                    ],
+                }
+            ],
+        },
+    },
+    {
+        "id": "fractured_open_suffix",
+        "label": "iLvl82+预破裂空后缀胚子",
+        "tag": "1.0做装",
+        "params": {
+            "rarity": "rare",
+            "ilvl_min": 82,
+            "fractured_item": "true",
+            "corrupted": "false",
+            "status": "available",
+            "stat_groups": [
+                {
+                    "type": "and",
+                    "filters": [
+                        {"id": "pseudo.pseudo_number_of_empty_suffix_mods", "t": "pseudo", "type_cn": "综合", "cn": "# 个空后缀位", "min": 1},
+                    ],
+                }
+            ],
+        },
+    },
+    {
+        "id": "double_corrupt_gem21",
+        "label": "双瓦21级技能宝石",
+        "tag": "1.0宝石",
+        "params": {
+            "category": "gem.activegem",
+            "gem_level_min": 21,
+            "twice_corrupted": "true",
+            "status": "available",
+        },
+    },
+    {
+        "id": "logbook_79",
+        "label": "Lv79+探险日志",
+        "tag": "1.0终局",
+        "params": {
+            "category": "map.logbook",
+            "area_level_min": 79,
+            "status": "available",
         },
     },
     {
@@ -322,12 +507,6 @@ MARKET_QUICK_PRESETS: list[dict[str, Any]] = [
         "label": "T15 终局引路石",
         "tag": "终局",
         "params": {"category": "map.waystone", "map_tier_min": 15, "map_tier_max": 15, "status": "available"},
-    },
-    {
-        "id": "breach_tablet",
-        "label": "裂隙先驱碑牌",
-        "tag": "终局",
-        "params": {"item_type": "Breach Tablet", "item_label": "裂隙碑牌", "status": "available"},
     },
     {
         "id": "whittling_omen",
@@ -577,13 +756,47 @@ class MarketSearchEngine:
             "statuses": MARKET_STATUSES,
             "currencies": MARKET_CURRENCIES,
             "indexed_options": MARKET_INDEXED_OPTIONS,
+            "sale_types": MARKET_SALE_TYPES,
+            "ultimatum_hints": MARKET_ULTIMATUM_HINTS,
             "sort_options": MARKET_SORT_OPTIONS,
             "presets": MARKET_QUICK_PRESETS,
             "bookmarks": list(self.cfg.get("market_bookmarks") or []),
             "history": list(self.cfg.get("market_history") or []),
+            "blacklist": self.get_blacklist(),
             "bilingual": bool(self.cfg.get("market_bilingual", False)),
             "opacity": float(self.cfg.get("market_opacity", 0.96) or 0.96),
         }
+
+    def get_blacklist(self) -> list[str]:
+        raw = self.cfg.get("market_blacklist")
+        if not isinstance(raw, list):
+            return []
+        out: list[str] = []
+        seen: set[str] = set()
+        for a in raw:
+            s = str(a or "").strip()
+            sl = s.lower()
+            if s and sl not in seen:
+                seen.add(sl)
+                out.append(s)
+        return out
+
+    def add_blacklist(self, account: str) -> dict[str, Any]:
+        acct = str(account or "").strip()[:80]
+        if not acct:
+            return {"ok": False, "error": "卖家账号为空", "blacklist": self.get_blacklist()}
+        bl = self.get_blacklist()
+        if acct.lower() not in {x.lower() for x in bl}:
+            bl.insert(0, acct)
+            bl = bl[:200]
+            self.cfg.update({"market_blacklist": bl})
+        return {"ok": True, "account": acct, "blacklist": bl}
+
+    def remove_blacklist(self, account: str) -> dict[str, Any]:
+        acct = str(account or "").strip().lower()
+        bl = [x for x in self.get_blacklist() if x.lower() != acct]
+        self.cfg.update({"market_blacklist": bl})
+        return {"ok": True, "blacklist": bl}
 
     def save_bookmark(self, title: str, params: dict[str, Any]) -> dict[str, Any]:
         bms = list(self.cfg.get("market_bookmarks") or [])
@@ -636,8 +849,9 @@ class MarketSearchEngine:
         stat_cnt = sum(
             1
             for grp in (params.get("stat_groups") or [])
+            if isinstance(grp, dict) and not grp.get("disabled")
             for f in (grp.get("filters") or [])
-            if f.get("id") and not f.get("disabled")
+            if isinstance(f, dict) and f.get("id") and not f.get("disabled")
         )
         if stat_cnt:
             parts.append(f"{stat_cnt}条词缀")
@@ -660,6 +874,17 @@ class MarketSearchEngine:
         if not tokens:
             return []
 
+        item_syns = (("换界石", "引路石"), ("換界石", "引路石"), ("石板", "碑牌"), ("削切", "消减"))
+        token_groups: list[list[str]] = []
+        for tok in tokens:
+            alts = [tok]
+            for a, b in item_syns:
+                if a in tok:
+                    rep = tok.replace(a, b)
+                    if rep not in alts:
+                        alts.append(rep)
+            token_groups.append(alts)
+
         scored: list[tuple[int, dict[str, Any]]] = []
         cg_low = (category_group or "").split(".")[0].lower()
         for it in self._items:
@@ -667,7 +892,7 @@ class MarketSearchEngine:
                 continue
             hay_cn = it["_hay_cn"]
             hay_en = it["_hay_en"]
-            if not all((t in hay_cn or t in hay_en) for t in tokens):
+            if not all(any((a in hay_cn or a in hay_en) for a in alts) for alts in token_groups):
                 continue
             cn_l = it["cn"].lower()
             nc_l = it["nc"].lower()
@@ -981,15 +1206,22 @@ class MarketSearchEngine:
             else:
                 query_obj["type"] = item_type
 
-        # Stat groups
+        # Stat groups (全 6 种官方 Trade2 运算符: and / not / if / count / weight / weight2)
         stats_payload: list[dict[str, Any]] = []
-        for grp in (params.get("stat_groups") or []):
-            if not isinstance(grp, dict):
+        ui_to_payload_idx: dict[int, int] = {}
+        weight_groups: list[dict[str, Any]] = []
+
+        def _fmt_num(val: float) -> int | float:
+            return int(val) if float(val).is_integer() else round(float(val), 4)
+
+        for ui_idx, grp in enumerate(params.get("stat_groups") or []):
+            if not isinstance(grp, dict) or grp.get("disabled"):
                 continue
             gtype = str(grp.get("type") or "and").strip().lower()
-            if gtype not in ("and", "count", "weight", "not", "if"):
+            if gtype not in ("and", "not", "if", "count", "weight", "weight2"):
                 gtype = "and"
             g_filters: list[dict[str, Any]] = []
+            w_filter_specs: list[dict[str, Any]] = []
             for f in (grp.get("filters") or []):
                 if not isinstance(f, dict) or f.get("disabled"):
                     continue
@@ -1001,25 +1233,39 @@ class MarketSearchEngine:
                 mx = _parse_opt_float(f.get("max"))
                 wt = _parse_opt_float(f.get("weight"))
                 if mn is not None:
-                    vobj["min"] = mn
+                    vobj["min"] = _fmt_num(mn)
                 if mx is not None:
-                    vobj["max"] = mx
-                if gtype == "weight" and wt is not None:
-                    vobj["weight"] = wt
+                    vobj["max"] = _fmt_num(mx)
+                if gtype in ("weight", "weight2"):
+                    eff_wt = 1.0 if wt is None else wt
+                    vobj["weight"] = _fmt_num(eff_wt)
+                    w_filter_specs.append({"id": sid, "min": mn, "max": mx, "weight": eff_wt})
                 g_filters.append({"id": sid, "value": vobj} if vobj else {"id": sid})
             if g_filters:
+                out_idx = len(stats_payload)
+                ui_to_payload_idx[ui_idx] = out_idx
                 gobj: dict[str, Any] = {"type": gtype, "filters": g_filters}
-                if gtype in ("count", "weight"):
+                gmn = _parse_opt_float(grp.get("min"))
+                gmx = _parse_opt_float(grp.get("max"))
+                if gtype in ("count", "weight", "weight2"):
                     gv: dict[str, Any] = {}
-                    gmn = _parse_opt_float(grp.get("min"))
-                    gmx = _parse_opt_float(grp.get("max"))
                     if gmn is not None:
-                        gv["min"] = gmn
+                        gv["min"] = _fmt_num(gmn)
                     if gmx is not None:
-                        gv["max"] = gmx
+                        gv["max"] = _fmt_num(gmx)
                     if gv:
                         gobj["value"] = gv
+                if gtype in ("weight", "weight2"):
+                    weight_groups.append({
+                        "payload_idx": out_idx,
+                        "ui_idx": ui_idx,
+                        "type": gtype,
+                        "min": gmn,
+                        "max": gmx,
+                        "filters": w_filter_specs,
+                    })
                 stats_payload.append(gobj)
+        has_real_stats = bool(stats_payload)
         if not stats_payload:
             stats_payload = [{"type": "and", "filters": []}]
         query_obj["stats"] = stats_payload
@@ -1052,9 +1298,13 @@ class MarketSearchEngine:
         if tf:
             filters_obj["type_filters"] = {"filters": tf}
 
-        # 2) equipment_filters
+        # 2) equipment_filters (完整 PoE2 1.0 全部 15 项装备数值)
         ef: dict[str, Any] = {}
-        for fk in ("dps", "pdps", "edps", "aps", "crit", "ar", "ev", "es", "ward", "block", "spirit", "rune_sockets"):
+        for fk in (
+            "damage", "aps", "crit", "dps", "pdps", "edps", "reload_time",
+            "ar", "ev", "es", "ward", "block", "spirit",
+            "rune_sockets", "total_augment_sockets",
+        ):
             r = _rng(f"{fk}_min", f"{fk}_max")
             if r:
                 ef[fk] = r
@@ -1070,28 +1320,42 @@ class MarketSearchEngine:
         if rf:
             filters_obj["req_filters"] = {"filters": rf}
 
-        # 4) map_filters
+        # 4) map_filters (完整 PoE2 1.0 终局异界 / 碑牌 / 试炼)
         mf: dict[str, Any] = {}
-        for fk in ("map_tier", "map_packsize", "map_iir", "map_rare_monsters", "map_revives", "map_bonus"):
+        for fk in (
+            "map_tier", "map_packsize", "map_magic_monsters",
+            "map_iir", "map_rare_monsters", "map_revives", "map_bonus",
+        ):
             r = _rng(f"{fk}_min", f"{fk}_max")
             if r:
                 mf[fk] = r
+        ult_hint = str(params.get("ultimatum_hint") or "").strip()
+        if ult_hint in ("Victorious", "Cowardly", "Deadly"):
+            mf["ultimatum_hint"] = {"option": ult_hint}
         if mf:
             filters_obj["map_filters"] = {"filters": mf}
 
-        # 5) misc_filters
+        # 5) misc_filters (完整 PoE2 1.0 杂项范围 + 11 项状态布尔)
         msf: dict[str, Any] = {}
-        for fk in ("gem_level", "gem_sockets", "area_level", "unidentified_tier"):
+        for fk in ("gem_level", "gem_sockets", "area_level", "stack_size", "sanctum_gold", "unidentified_tier"):
             r = _rng(f"{fk}_min", f"{fk}_max")
             if r:
                 msf[fk] = r
+        # 同时兼容 fractured 与 fractured_item 两种键名
+        frac_val = str(params.get("fractured_item") if params.get("fractured_item") not in (None, "") else (params.get("fractured") or "")).strip().lower()
+        if frac_val in ("true", "false"):
+            msf["fractured_item"] = {"option": frac_val}
         for param_k, api_k in (
             ("corrupted", "corrupted"),
-            ("fractured", "fractured_item"),
             ("desecrated", "desecrated"),
+            ("sanctified", "sanctified"),
+            ("twice_corrupted", "twice_corrupted"),
+            ("mutated", "mutated"),
+            ("veiled", "veiled"),
+            ("crafted", "crafted"),
             ("identified", "identified"),
             ("mirrored", "mirrored"),
-            ("sanctified", "sanctified"),
+            ("foreseeing", "foreseeing"),
         ):
             val = str(params.get(param_k) or "").strip().lower()
             if val in ("true", "false"):
@@ -1113,6 +1377,9 @@ class MarketSearchEngine:
             price_obj["max"] = int(pmx) if pmx.is_integer() else pmx
         if price_obj:
             trf["price"] = price_obj
+        fee_r = _rng("fee_min", "fee_max")
+        if fee_r:
+            trf["fee"] = fee_r
         idx_opt = str(params.get("indexed") or "").strip()
         if idx_opt:
             trf["indexed"] = {"option": idx_opt}
@@ -1130,7 +1397,7 @@ class MarketSearchEngine:
         if filters_obj:
             query_obj["filters"] = filters_obj
 
-        # Sort
+        # Sort (全部官方排序键 + 动态 statgroup.<idx> 精确映射)
         sort_id = str(params.get("sort") or "price_asc").strip().lower()
         sort_map: dict[str, dict[str, str]] = {
             "price_asc": {"price": "asc"},
@@ -1139,20 +1406,82 @@ class MarketSearchEngine:
             "dps_desc": {"dps": "desc"},
             "pdps_desc": {"pdps": "desc"},
             "edps_desc": {"edps": "desc"},
+            "damage_desc": {"damage": "desc"},
+            "aps_desc": {"aps": "desc"},
+            "crit_desc": {"crit": "desc"},
             "es_desc": {"es": "desc"},
             "ev_desc": {"ev": "desc"},
             "ar_desc": {"ar": "desc"},
+            "ward_desc": {"ward": "desc"},
+            "block_desc": {"block": "desc"},
+            "spirit_desc": {"spirit": "desc"},
             "ilvl_desc": {"ilvl": "desc"},
+            "quality_desc": {"quality": "desc"},
+            "fee_asc": {"fee": "asc"},
+            "stack_desc": {"stack_size": "desc"},
         }
-        sort_obj = sort_map.get(sort_id, {"price": "asc"})
+        sort_statgroup: tuple[int, str] | None = None
+        if sort_id in ("statgroup_desc", "statgroup_asc"):
+            sdir = "asc" if sort_id.endswith("_asc") else "desc"
+            if has_real_stats:
+                target_idx = weight_groups[0]["payload_idx"] if weight_groups else 0
+                sort_obj = {f"statgroup.{target_idx}": sdir}
+                sort_statgroup = (target_idx, sdir)
+            else:
+                sort_obj = {"price": "asc"}
+        else:
+            m_sg = re.match(r"^statgroup[._](\d+)(?:[._:](asc|desc))?$", sort_id)
+            if m_sg:
+                req_idx = int(m_sg.group(1))
+                sdir = m_sg.group(2) or "desc"
+                if has_real_stats:
+                    # 优先将 UI 词缀组下标精确映射到跳过空/禁用组后的 stats_payload 下标
+                    if sort_id == "statgroup_0_desc" and weight_groups and (
+                        0 not in ui_to_payload_idx
+                        or stats_payload[ui_to_payload_idx[0]].get("type") not in ("weight", "weight2")
+                    ):
+                        target_idx = weight_groups[0]["payload_idx"]
+                    elif req_idx in ui_to_payload_idx:
+                        target_idx = ui_to_payload_idx[req_idx]
+                    elif req_idx < len(stats_payload):
+                        target_idx = req_idx
+                    elif weight_groups:
+                        target_idx = weight_groups[0]["payload_idx"]
+                    else:
+                        target_idx = 0
+                    sort_obj = {f"statgroup.{target_idx}": sdir}
+                    sort_statgroup = (target_idx, sdir)
+                else:
+                    sort_obj = {"price": "asc"}
+            else:
+                sort_obj = sort_map.get(sort_id, {"price": "asc"})
 
         body = {"query": query_obj, "sort": sort_obj}
-        meta = {"resolved_note": resolved_note}
+        meta = {
+            "resolved_note": resolved_note,
+            "weight_groups": weight_groups,
+            "has_weight_group": bool(weight_groups),
+            "sort_statgroup": sort_statgroup,
+            "sort_id": sort_id,
+            "ui_to_payload_idx": ui_to_payload_idx,
+        }
         return body, meta
 
     # ------------------------------------------------------------------
     # 6. 转译单条 Trade2 Fetch 挂单为完整简体中文卡片数据
     # ------------------------------------------------------------------
+    @staticmethod
+    def _extract_mod_numeric_val(en_s: str) -> float | None:
+        s = _clean_poe_markup(str(en_s or "")).strip()
+        if not s:
+            return None
+        nums = [float(x) for x in _NUM_RE.findall(s)]
+        if not nums:
+            return None
+        if len(nums) >= 2 and re.search(r"\d\s*(?:to|-|–|—)\s*\d", s, re.I):
+            return round((abs(nums[0]) + abs(nums[1])) / 2.0, 2)
+        return nums[0]
+
     def _parse_fetched_entry(self, entry: dict[str, Any], d2e: float, d2c: float) -> dict[str, Any]:
         lst = entry.get("listing") or {}
         item = entry.get("item") or {}
@@ -1188,13 +1517,14 @@ class MarketSearchEngine:
         raw_type = str(item.get("baseType") or item.get("typeLine") or "").strip()
         cn_name = self.translate_item_name(raw_name) if raw_name else ""
         cn_type = self.translate_item_name(raw_type) if raw_type else ""
-        frame_type = int(item.get("frameType") or 0)  # 0 normal, 1 magic, 2 rare, 3 unique, 4 gem, 5 currency
+        frame_type = int(item.get("frameType") or 0)  # 0 normal, 1 magic, 2 rare, 3 unique, 4 gem, 5 currency, 9 foil
         rarity_map = {0: "normal", 1: "magic", 2: "rare", 3: "unique", 4: "gem", 5: "currency", 9: "unique"}
         rarity_cls = rarity_map.get(frame_type, "normal")
 
-        # 提取核心数值（pDPS / eDPS / DPS / AR / EV / ES / Spirit）
+        # 提取核心数值（pDPS / eDPS / DPS / AR / EV / ES / Ward / Block / Spirit）
         ext = item.get("extended") or {}
         stats_summary: list[dict[str, str]] = []
+        has_block_summary = False
         for k_ext, lbl in (
             ("dps", "总DPS"),
             ("pdps", "物DPS"),
@@ -1202,14 +1532,21 @@ class MarketSearchEngine:
             ("ar", "护甲"),
             ("ev", "闪避"),
             ("es", "护盾"),
+            ("ward", "结界"),
+            ("block", "格挡"),
         ):
             v = ext.get(k_ext)
             if v is not None and float(v) > 0:
                 fv = float(v)
-                stats_summary.append({"k": lbl, "v": str(int(round(fv)) if fv >= 10 else round(fv, 1))})
+                v_str = str(int(round(fv)) if fv >= 10 else round(fv, 1))
+                if k_ext == "block":
+                    v_str += "%"
+                    has_block_summary = True
+                stats_summary.append({"k": lbl, "v": v_str})
 
-        # 提取物品属性行（品质/精魂/暴击/攻速/引路石阶位/宝石等级）
+        # 提取物品属性行（品质/精魂/结界/格挡/暴击/攻速/引路石阶位/宝石等级）
         prop_badges: list[str] = []
+        has_ward_summary = any(s["k"] == "结界" for s in stats_summary)
         for prop in (item.get("properties") or []):
             pname = _clean_poe_markup(str(prop.get("name") or "")).strip()
             vals = prop.get("values") or []
@@ -1219,6 +1556,9 @@ class MarketSearchEngine:
             pl = pname.lower()
             if "spirit" in pl or "精魂" in pl:
                 stats_summary.append({"k": "精魂", "v": pval})
+            elif ("ward" in pl or "结界" in pl) and not has_ward_summary:
+                stats_summary.append({"k": "结界", "v": pval})
+                has_ward_summary = True
             elif "quality" in pl or "品质" in pl or "品質" in pl:
                 prop_badges.append(f"品质 {pval}")
             elif "waystone tier" in pl or "引路石" in pl:
@@ -1229,16 +1569,24 @@ class MarketSearchEngine:
                 prop_badges.append(f"攻速 {pval}")
             elif "critical" in pl:
                 prop_badges.append(f"暴击 {pval}")
-            elif "block" in pl:
+            elif "block" in pl and not has_block_summary:
                 prop_badges.append(f"格挡 {pval}")
+                has_block_summary = True
 
         ilvl = int(item.get("ilvl") or 0)
         sockets = item.get("sockets") or []
         socket_cnt = len(sockets) if isinstance(sockets, list) else 0
         stack_size = int(item.get("stackSize") or 0)
 
+        affix_tier_seen: set[tuple[str, str]] = set()
+        affix_p_fallback = 0
+        affix_s_fallback = 0
+        affix_seq = 0
+
         def _tx_mods(field_name: str, kind: str) -> list[dict[str, Any]]:
+            nonlocal affix_p_fallback, affix_s_fallback, affix_seq
             res_list: list[dict[str, Any]] = []
+            is_affix_kind = kind in ("explicit", "fractured", "desecrated", "crafted")
             for raw_entry in (item.get(field_name) or []):
                 stat_hash = ""
                 tier_tag = ""
@@ -1256,15 +1604,28 @@ class MarketSearchEngine:
                         if not isinstance(sm, dict):
                             continue
                         t_raw = str(sm.get("tier") or "").strip().upper()
+                        sm_name = str(sm.get("name") or "").strip()
                         if t_raw:
                             if t_raw.startswith("P") and t_raw[1:].isdigit():
                                 n = int(t_raw[1:])
                                 tiers.append(f"前T{n}")
                                 tier_rank = min(tier_rank, n)
+                                if is_affix_kind:
+                                    affix_seq += 1
+                                    dedup_k = (sm_name or f"_anon_{affix_seq}", t_raw)
+                                    if dedup_k not in affix_tier_seen:
+                                        affix_tier_seen.add(dedup_k)
+                                        affix_p_fallback += 1
                             elif t_raw.startswith("S") and t_raw[1:].isdigit():
                                 n = int(t_raw[1:])
                                 tiers.append(f"后T{n}")
                                 tier_rank = min(tier_rank, n)
+                                if is_affix_kind:
+                                    affix_seq += 1
+                                    dedup_k = (sm_name or f"_anon_{affix_seq}", t_raw)
+                                    if dedup_k not in affix_tier_seen:
+                                        affix_tier_seen.add(dedup_k)
+                                        affix_s_fallback += 1
                             else:
                                 tiers.append(t_raw)
                         mags = sm.get("magnitudes") or []
@@ -1286,7 +1647,14 @@ class MarketSearchEngine:
                 if not en_s:
                     continue
                 cn_s = self.translate_mod_line(en_s, stat_hash=stat_hash)
+                is_bonded = bool(
+                    en_s.lower().startswith("bonded:")
+                    or cn_s.startswith(("命定:", "命定：", "契约:", "契约："))
+                )
                 m_obj: dict[str, Any] = {"kind": kind, "cn": cn_s, "en": en_s}
+                rval = self._extract_mod_numeric_val(en_s)
+                if rval is not None:
+                    m_obj["roll_val"] = rval
                 if tier_tag:
                     m_obj["tier"] = tier_tag
                     m_obj["tier_rank"] = tier_rank
@@ -1294,10 +1662,13 @@ class MarketSearchEngine:
                     m_obj["range"] = roll_range
                 if stat_hash:
                     m_obj["stat_id"] = stat_hash[5:] if stat_hash.startswith("stat.") else stat_hash
+                if is_bonded:
+                    m_obj["bonded"] = True
+                    m_obj["bonded_tip"] = "仅萨满升华/特定暗金生效"
                 res_list.append(m_obj)
             return res_list
 
-        mods: list[dict[str, str]] = []
+        mods: list[dict[str, Any]] = []
         mods.extend(_tx_mods("enchantMods", "enchant"))
         mods.extend(_tx_mods("runeMods", "rune"))
         mods.extend(_tx_mods("implicitMods", "implicit"))
@@ -1306,15 +1677,51 @@ class MarketSearchEngine:
         mods.extend(_tx_mods("desecratedMods", "desecrated"))
         mods.extend(_tx_mods("craftedMods", "crafted"))
 
+        # 计算稀有装备空前缀 / 空后缀（优先采用 extended.mods，其次回退词缀 P*/S* 等阶）
+        open_prefixes: int | None = None
+        open_suffixes: int | None = None
+        if frame_type == 2:
+            ext_p = 0
+            ext_s = 0
+            ext_mods_map = ext.get("mods") if isinstance(ext.get("mods"), dict) else {}
+            for em_k in ("explicit", "fractured", "desecrated", "crafted"):
+                for em in (ext_mods_map.get(em_k) or []):
+                    if not isinstance(em, dict):
+                        continue
+                    tr = str(em.get("tier") or "").strip().upper()
+                    if tr.startswith("P") and tr[1:].isdigit():
+                        ext_p += 1
+                    elif tr.startswith("S") and tr[1:].isdigit():
+                        ext_s += 1
+            p_cnt = ext_p if (ext_p + ext_s) > 0 else affix_p_fallback
+            s_cnt = ext_s if (ext_p + ext_s) > 0 else affix_s_fallback
+            if (p_cnt + s_cnt) > 0:
+                tl_low = f"{raw_type} {cn_type}".lower()
+                max_side = 2 if any(k in tl_low for k in ("jewel", "tablet", "珠宝", "碑牌", "石板")) else 3
+                open_prefixes = max(0, max_side - p_cnt)
+                open_suffixes = max(0, max_side - s_cnt)
+
         flags: list[str] = []
-        if item.get("corrupted"):
+        if item.get("twiceCorrupted") or item.get("twice_corrupted"):
+            flags.append("双瓦")
+        elif item.get("corrupted"):
             flags.append("已腐化")
+        if item.get("mutated"):
+            flags.append("瓦尔培育")
         if item.get("sanctified"):
             flags.append("已圣化")
-        if item.get("fractured"):
+        if item.get("desecrated") or item.get("desecratedMods"):
+            flags.append("已亵渎")
+        if item.get("veiled"):
+            flags.append("未揭示")
+        if item.get("foreseeing"):
+            flags.append("已预视")
+        if item.get("fractured") or item.get("fracturedMods"):
             flags.append("已分裂")
         if item.get("duplicated"):
             flags.append("已镜像")
+        if item.get("foilVariation") is not None or frame_type == 9:
+            flags.append("闪光")
         if item.get("identified") is False:
             flags.append("未鉴定")
         if item.get("unidentifiedTier"):
@@ -1331,9 +1738,11 @@ class MarketSearchEngine:
             "ilvl": ilvl,
             "sockets": socket_cnt,
             "stack_size": stack_size,
-            "stats_summary": stats_summary[:6],
-            "prop_badges": prop_badges[:5],
+            "stats_summary": stats_summary[:7],
+            "prop_badges": prop_badges[:6],
             "flags": flags,
+            "open_prefixes": open_prefixes,
+            "open_suffixes": open_suffixes,
             "mods": mods,
             "amount": amt_disp,
             "currency": cur,
@@ -1355,7 +1764,328 @@ class MarketSearchEngine:
         }
 
     # ------------------------------------------------------------------
-    # 7. 执行实时搜索 & 分页加载更多
+    # 6.5 本地加权总分计算（支持 v1 严格越界淘汰 + v2 越界记0分）& 价格分布去噪统计
+    # ------------------------------------------------------------------
+    def _extract_item_stat_values(self, card: dict[str, Any]) -> tuple[dict[str, float], dict[str, float]]:
+        """从已解析卡片中提取 exact stat_id -> 数值、suffix -> 数值，并计算常用 pseudo.* 综合值。"""
+        exact_vals: dict[str, float] = {}
+        suffix_vals: dict[str, float] = {}
+
+        fire_res = 0.0
+        cold_res = 0.0
+        light_res = 0.0
+        chaos_res = 0.0
+        all_ele_res = 0.0
+        flat_life = 0.0
+        flat_mana = 0.0
+        flat_es = 0.0
+        inc_es = 0.0
+        inc_ms = 0.0
+        str_val = 0.0
+        dex_val = 0.0
+        int_val = 0.0
+        all_attr = 0.0
+        affix_count = 0
+        fractured_count = 0
+        desecrated_count = 0
+        crafted_count = 0
+        implicit_count = 0
+        enchant_count = 0
+        uses_rem = 0.0
+
+        for m in (card.get("mods") or []):
+            kind = str(m.get("kind") or "explicit")
+            if kind in ("explicit", "fractured", "desecrated", "crafted"):
+                affix_count += 1
+            if kind == "fractured":
+                fractured_count += 1
+            elif kind == "desecrated":
+                desecrated_count += 1
+            elif kind == "crafted":
+                crafted_count += 1
+            elif kind == "implicit":
+                implicit_count += 1
+            elif kind == "enchant":
+                enchant_count += 1
+
+            val = m.get("roll_val")
+            if val is None:
+                val = self._extract_mod_numeric_val(str(m.get("en") or m.get("cn") or ""))
+            sid = str(m.get("stat_id") or "").strip()
+            if sid and val is not None:
+                fv = float(val)
+                exact_vals[sid] = exact_vals.get(sid, 0.0) + fv
+                if "." in sid:
+                    suf = sid.split(".", 1)[1]
+                    suffix_vals[suf] = suffix_vals.get(suf, 0.0) + fv
+
+            en_l = str(m.get("en") or "").lower()
+            cn_l = str(m.get("cn") or "").lower()
+            if val is None:
+                continue
+            fv = float(val)
+            if "to all elemental resistances" in en_l or "所有元素抗性" in cn_l or "全元素抗性" in cn_l:
+                all_ele_res += fv
+            elif "to fire and cold resistances" in en_l:
+                fire_res += fv
+                cold_res += fv
+            elif "to fire and lightning resistances" in en_l:
+                fire_res += fv
+                light_res += fv
+            elif "to cold and lightning resistances" in en_l:
+                cold_res += fv
+                light_res += fv
+            elif "to fire resistance" in en_l or "火焰抗性" in cn_l:
+                fire_res += fv
+            elif "to cold resistance" in en_l or "冰霜抗性" in cn_l:
+                cold_res += fv
+            elif "to lightning resistance" in en_l or "闪电抗性" in cn_l:
+                light_res += fv
+            elif "to chaos resistance" in en_l or "混沌抗性" in cn_l:
+                chaos_res += fv
+            elif "to maximum life" in en_l or ("最大生命" in cn_l and "%" not in cn_l) or ("生命上限" in cn_l and "%" not in cn_l):
+                flat_life += fv
+            elif "to maximum mana" in en_l or ("最大魔力" in cn_l and "%" not in cn_l) or ("魔力上限" in cn_l and "%" not in cn_l):
+                flat_mana += fv
+            elif "to maximum energy shield" in en_l or ("能量护盾" in cn_l and "%" not in cn_l and "提高" not in cn_l):
+                flat_es += fv
+            elif "increased maximum energy shield" in en_l:
+                inc_es += fv
+            elif "increased movement speed" in en_l or "移动速度提高" in cn_l:
+                inc_ms += fv
+            elif "to all attributes" in en_l or "所有属性" in cn_l or "全属性" in cn_l:
+                all_attr += fv
+            elif "to strength and dexterity" in en_l:
+                str_val += fv
+                dex_val += fv
+            elif "to strength and intelligence" in en_l:
+                str_val += fv
+                int_val += fv
+            elif "to dexterity and intelligence" in en_l:
+                dex_val += fv
+                int_val += fv
+            elif "to strength" in en_l or (re.search(r"[+#]\s*力量$", cn_l) is not None):
+                str_val += fv
+            elif "to dexterity" in en_l or (re.search(r"[+#]\s*敏捷$", cn_l) is not None):
+                dex_val += fv
+            elif "to intelligence" in en_l or (re.search(r"[+#]\s*智慧$", cn_l) is not None):
+                int_val += fv
+            elif "uses remaining" in en_l or "剩余使用次数" in cn_l or "剩余次数" in cn_l:
+                uses_rem = max(uses_rem, fv)
+
+        tot_str = str_val + all_attr
+        tot_dex = dex_val + all_attr
+        tot_int = int_val + all_attr
+        tot_fire = fire_res + all_ele_res
+        tot_cold = cold_res + all_ele_res
+        tot_light = light_res + all_ele_res
+        tot_ele = tot_fire + tot_cold + tot_light
+        tot_res = tot_ele + chaos_res
+        # PoE2 中每 1 点力量提供 +2 生命上限
+        tot_life = flat_life + tot_str * 2.0
+        tot_mana = flat_mana + tot_int * 2.0
+
+        pseudo_map: dict[str, float] = {
+            "pseudo.pseudo_total_fire_resistance": tot_fire,
+            "pseudo.pseudo_total_cold_resistance": tot_cold,
+            "pseudo.pseudo_total_lightning_resistance": tot_light,
+            "pseudo.pseudo_total_elemental_resistance": tot_ele,
+            "pseudo.pseudo_total_chaos_resistance": chaos_res,
+            "pseudo.pseudo_total_resistance": tot_res,
+            "pseudo.pseudo_total_all_elemental_resistances": all_ele_res,
+            "pseudo.pseudo_total_strength": tot_str,
+            "pseudo.pseudo_total_dexterity": tot_dex,
+            "pseudo.pseudo_total_intelligence": tot_int,
+            "pseudo.pseudo_total_all_attributes": all_attr,
+            "pseudo.pseudo_total_attributes": tot_str + tot_dex + tot_int,
+            "pseudo.pseudo_total_life": tot_life,
+            "pseudo.pseudo_total_mana": tot_mana,
+            "pseudo.pseudo_total_energy_shield": flat_es,
+            "pseudo.pseudo_increased_energy_shield": inc_es,
+            "pseudo.pseudo_increased_movement_speed": inc_ms,
+            "pseudo.pseudo_number_of_affix_mods": float(affix_count),
+            "pseudo.pseudo_number_of_fractured_mods": float(fractured_count),
+            "pseudo.pseudo_number_of_desecrated_mods": float(desecrated_count),
+            "pseudo.pseudo_number_of_crafted_mods": float(crafted_count),
+            "pseudo.pseudo_number_of_implicit_mods": float(implicit_count),
+            "pseudo.pseudo_number_of_enchant_mods": float(enchant_count),
+            "pseudo.pseudo_number_of_uses_remaining": uses_rem,
+        }
+        if card.get("open_prefixes") is not None:
+            pseudo_map["pseudo.pseudo_number_of_empty_prefix_mods"] = float(card["open_prefixes"])
+        if card.get("open_suffixes") is not None:
+            pseudo_map["pseudo.pseudo_number_of_empty_suffix_mods"] = float(card["open_suffixes"])
+        if card.get("open_prefixes") is not None and card.get("open_suffixes") is not None:
+            pseudo_map["pseudo.pseudo_number_of_empty_affix_mods"] = float(card["open_prefixes"] + card["open_suffixes"])
+
+        for pk, pv in pseudo_map.items():
+            if pv != 0.0:
+                exact_vals[pk] = pv
+        return exact_vals, suffix_vals
+
+    def _evaluate_weight_groups(
+        self,
+        items: list[dict[str, Any]],
+        weight_groups: list[dict[str, Any]],
+        *,
+        filter_items: bool,
+        sort_statgroup: tuple[int, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """在本地按官方 v1(weight) / v2(weight2) 语义精确计算每件挂单的加权总分。"""
+        if not weight_groups or not items:
+            return items
+
+        primary_pidx = sort_statgroup[0] if sort_statgroup else weight_groups[0]["payload_idx"]
+        out: list[dict[str, Any]] = []
+        for card in items:
+            exact_vals, suffix_vals = self._extract_item_stat_values(card)
+            passed = True
+            primary_score: float | None = None
+
+            for wg in weight_groups:
+                gtype = wg["type"]  # "weight" or "weight2"
+                g_score = 0.0
+                for flt in wg["filters"]:
+                    sid = flt["id"]
+                    val: float | None = exact_vals.get(sid)
+                    if val is None and "." in sid and not sid.startswith("pseudo."):
+                        val = suffix_vals.get(sid.split(".", 1)[1])
+                    if val is None:
+                        continue
+                    fmin = flt.get("min")
+                    fmax = flt.get("max")
+                    out_of_bounds = (fmin is not None and val < fmin) or (fmax is not None and val > fmax)
+                    if out_of_bounds:
+                        if gtype == "weight":
+                            # v1: 单条词缀越界即淘汰该挂单
+                            passed = False
+                            break
+                        # v2 (weight2): 越界仅记 0 分，不淘汰
+                        continue
+                    g_score += val * float(flt.get("weight", 1.0))
+                if not passed:
+                    break
+                if filter_items:
+                    if wg.get("min") is not None and g_score < float(wg["min"]):
+                        passed = False
+                        break
+                    if wg.get("max") is not None and g_score > float(wg["max"]):
+                        passed = False
+                        break
+                if wg["payload_idx"] == primary_pidx or primary_score is None:
+                    primary_score = g_score
+
+            if filter_items and not passed:
+                continue
+            if primary_score is not None:
+                card["weighted_score"] = round(primary_score, 2)
+            out.append(card)
+
+        if sort_statgroup:
+            _, sdir = sort_statgroup
+            reverse = sdir != "asc"
+            out.sort(key=lambda x: float(x.get("weighted_score") or 0.0), reverse=reverse)
+        return out
+
+    @staticmethod
+    def _build_guest_weight_fallback_body(body: dict[str, Any], max_per_group: int | None = None) -> dict[str, Any]:
+        """构造游客模式降级查询：将 weight/weight2 组安全转为 count(min=1) 拉取在售候选，再由本地精确算分。"""
+        fb = json.loads(json.dumps(body))
+        new_stats: list[dict[str, Any]] = []
+        for grp in (fb.get("query", {}).get("stats") or []):
+            gtype = str(grp.get("type") or "and").lower()
+            if gtype in ("weight", "weight2"):
+                flts = list(grp.get("filters") or [])
+                if max_per_group is not None and len(flts) > max_per_group:
+                    flts.sort(
+                        key=lambda x: abs(float((x.get("value") or {}).get("weight", 1.0))),
+                        reverse=True,
+                    )
+                    flts = flts[:max_per_group]
+                clean_flts = [{"id": f["id"]} for f in flts if f.get("id")]
+                if clean_flts:
+                    new_stats.append({"type": "count", "value": {"min": 1}, "filters": clean_flts})
+            else:
+                new_stats.append(grp)
+        fb["query"]["stats"] = new_stats or [{"type": "and", "filters": []}]
+        # count 组无法使用 statgroup 排序，先按 price asc 拉取再本地按 weighted_score 排序
+        if any(str(k).startswith("statgroup") for k in (fb.get("sort") or {}).keys()):
+            fb["sort"] = {"price": "asc"}
+        return fb
+
+    def _compute_price_stats(self, items: list[dict[str, Any]], d2e: float) -> dict[str, Any]:
+        """利用 price_engine.denoise_trade_listings 计算去噪价格分布 + 5 桶直方图。"""
+        if not items:
+            return {"count": 0, "suspect_count": 0, "suspect_ids": [], "histogram": []}
+
+        denoise = denoise_trade_listings(items, d2e)
+        suspect_ids = [str(it.get("id") or "") for it in items if it.get("suspect") and it.get("id")]
+        all_prices = [float(it.get("exalted_eq") or 0) for it in items if float(it.get("exalted_eq") or 0) > 0]
+        clean_prices = [
+            float(it.get("exalted_eq") or 0)
+            for it in items
+            if not it.get("suspect") and float(it.get("exalted_eq") or 0) > 0
+        ]
+        use_prices = sorted(clean_prices) if len(clean_prices) >= 2 else sorted(all_prices)
+        if not use_prices:
+            return {
+                "count": len(items),
+                "suspect_count": len(suspect_ids),
+                "suspect_ids": suspect_ids,
+                "histogram": [],
+            }
+
+        p_min = use_prices[0]
+        p_max = use_prices[-1]
+        p_med = statistics.median(use_prices)
+        p75_idx = min(len(use_prices) - 1, max(0, int(round((len(use_prices) - 1) * 0.75))))
+        p75 = use_prices[p75_idx]
+        p_avg = sum(use_prices) / len(use_prices)
+
+        # 5 桶价格直方图
+        buckets: list[dict[str, Any]] = []
+        if p_max <= p_min + 1e-6:
+            buckets.append({
+                "min_ex": round(p_min, 1),
+                "max_ex": round(p_max, 1),
+                "label": f"{int(round(p_min))}E",
+                "count": len(use_prices),
+                "pct": 100,
+            })
+        else:
+            step = (p_max - p_min) / 5.0
+            counts = [0] * 5
+            for v in use_prices:
+                bi = min(4, max(0, int((v - p_min) / step)))
+                counts[bi] += 1
+            max_c = max(counts) or 1
+            for bi in range(5):
+                lo = p_min + bi * step
+                hi = p_max if bi == 4 else (p_min + (bi + 1) * step)
+                buckets.append({
+                    "min_ex": round(lo, 1),
+                    "max_ex": round(hi, 1),
+                    "label": f"{int(round(lo))}-{int(round(hi))}E",
+                    "count": counts[bi],
+                    "pct": int(round(counts[bi] * 100 / max_c)),
+                })
+
+        return {
+            "count": len(items),
+            "raw_min_ex": round(float(denoise.get("min_ex") or p_min), 1),
+            "min_ex": round(float(denoise.get("fair_min_ex") or p_min), 1),
+            "median_ex": round(float(denoise.get("fair_median_ex") or p_med), 1),
+            "median_div": round(float(denoise.get("fair_median_div") or (p_med / max(1.0, d2e))), 2),
+            "p75_ex": round(p75, 1),
+            "avg_ex": round(p_avg, 1),
+            "suspect_count": len(suspect_ids),
+            "suspect_ids": suspect_ids,
+            "denoise_warning": str(denoise.get("denoise_warning") or ""),
+            "histogram": buckets,
+        }
+
+    # ------------------------------------------------------------------
+    # 7. 执行实时搜索、分页加载、剪贴板导入与实时盯盘
     # ------------------------------------------------------------------
     def _get_rates(self, is_cn: bool) -> tuple[float, float]:
         rates = self.trade.market_snap.get("rates") or {}
@@ -1363,9 +2093,73 @@ class MarketSearchEngine:
         d2c = float(rates.get("divine_to_chaos") or 60)
         return d2e, d2c
 
-    def execute_search(self, params: dict[str, Any], realm: str = "") -> dict[str, Any]:
-        """执行官方 Trade2 搜索并拉取首页前 10 条结果（全中文卡片转译）。"""
-        self._ensure_loaded()
+    @staticmethod
+    def _parse_http_error_body(he: urllib.error.HTTPError) -> tuple[int | None, str, str]:
+        raw = ""
+        err_code: int | None = None
+        err_msg = ""
+        try:
+            raw = he.read().decode("utf-8", errors="replace").strip()
+            if raw:
+                ej = json.loads(raw)
+                eo = ej.get("error") or {}
+                if isinstance(eo, dict):
+                    if eo.get("code") is not None:
+                        err_code = int(eo.get("code"))
+                    err_msg = str(eo.get("message") or "").strip()
+        except Exception:
+            pass
+        return err_code, err_msg, raw
+
+    def _post_search_with_guest_fallback(
+        self,
+        search_url: str,
+        body: dict[str, Any],
+        hdrs: dict[str, str],
+        host_key: str,
+        cookie_val: str,
+        meta: dict[str, Any],
+    ) -> tuple[dict[str, Any], bool, str]:
+        """POST 搜索请求；若游客模式触发 weight/weight2 复杂度限制 (HTTP 400 code=2)，自动降级到本地加权。"""
+        try:
+            self.trade._rate_limiter.wait_slot(host_key)
+            search_res, s_hdrs = _http_json_with_headers(search_url, method="POST", body=body, headers=hdrs, timeout=12.0)
+            self.trade._rate_limiter.observe_headers(host_key, s_hdrs)
+            return search_res, False, ""
+        except urllib.error.HTTPError as he:
+            err_code, err_msg, raw_body = self._parse_http_error_body(he)
+            is_too_complex = he.code == 400 and (err_code == 2 or "complex" in err_msg.lower())
+            if is_too_complex and not cookie_val and meta.get("has_weight_group"):
+                # 游客模式优雅降级：count(min=1) -> 若仍超限则裁剪至权重最高的前 4 条词缀
+                for cap in (None, 4):
+                    fb_body = self._build_guest_weight_fallback_body(body, max_per_group=cap)
+                    try:
+                        self.trade._rate_limiter.wait_slot(host_key)
+                        fb_res, fb_hdrs = _http_json_with_headers(search_url, method="POST", body=fb_body, headers=hdrs, timeout=12.0)
+                        self.trade._rate_limiter.observe_headers(host_key, fb_hdrs)
+                        return (
+                            fb_res,
+                            True,
+                            "游客模式已自动本地计算加权总分（绑定 POESESSID 后启用官盘全库加权检索）",
+                        )
+                    except urllib.error.HTTPError as he2:
+                        ec2, em2, _ = self._parse_http_error_body(he2)
+                        if cap is None and he2.code == 400 and (ec2 == 2 or "complex" in em2.lower()):
+                            continue
+                        he2._poe2_parsed_err = (ec2, em2, "")  # type: ignore[attr-defined]
+                        raise he2
+            # 若官盘拒绝特定排序键（如部分特殊分类不支持 stack_size），自动回退 price asc
+            if he.code == 400 and "sort" in err_msg.lower() and body.get("sort") != {"price": "asc"}:
+                retry_body = dict(body)
+                retry_body["sort"] = {"price": "asc"}
+                self.trade._rate_limiter.wait_slot(host_key)
+                r_res, r_hdrs = _http_json_with_headers(search_url, method="POST", body=retry_body, headers=hdrs, timeout=12.0)
+                self.trade._rate_limiter.observe_headers(host_key, r_hdrs)
+                return r_res, False, "当前排序键不受官盘该分类支持，已自动按价格升序展示"
+            he._poe2_parsed_err = (err_code, err_msg, raw_body)  # type: ignore[attr-defined]
+            raise he
+
+    def _resolve_realm_ctx(self, realm: str) -> tuple[str, bool, str, str, str, str]:
         eff_realm = (realm or str(self.cfg.get("realm") or "global")).strip().lower()
         is_cn = eff_realm == "cn"
         host = "https://poe.game.qq.com" if is_cn else "https://www.pathofexile.com"
@@ -1377,6 +2171,13 @@ class MarketSearchEngine:
             else ((live_gl if cfg_gl in ("", "Standard") and live_gl else cfg_gl) or "Conquerors of Wraeclast")
         )
         cookie_val = (self.cfg.get("cn_poesessid") if is_cn else self.cfg.get("global_poesessid") or "").strip()
+        host_key = "cn" if is_cn else "global"
+        return eff_realm, is_cn, host, league, cookie_val, host_key
+
+    def execute_search(self, params: dict[str, Any], realm: str = "") -> dict[str, Any]:
+        """执行官方 Trade2 搜索并拉取首页前 10 条结果（全中文卡片转译 + 去噪统计 + 游客加权兜底）。"""
+        self._ensure_loaded()
+        eff_realm, is_cn, host, league, cookie_val, host_key = self._resolve_realm_ctx(realm)
 
         body, meta = self.build_trade2_payload(params, eff_realm)
         q_json = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
@@ -1398,34 +2199,22 @@ class MarketSearchEngine:
         if cookie_val:
             hdrs["Cookie"] = f"POESESSID={cookie_val}"
 
-        host_key = "cn" if is_cn else "global"
         try:
-            self.trade._rate_limiter.wait_slot(host_key)
-            search_res, s_hdrs = _http_json_with_headers(search_url, method="POST", body=body, headers=hdrs, timeout=12.0)
-            self.trade._rate_limiter.observe_headers(host_key, s_hdrs)
+            search_res, used_guest_fb, fb_note = self._post_search_with_guest_fallback(
+                search_url, body, hdrs, host_key, cookie_val, meta
+            )
             qid = str(search_res.get("id") or "")
             all_ids = [str(x) for x in (search_res.get("result") or []) if x]
             total = int(search_res.get("total") or 0)
             result_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}/{qid}" if qid else portal_url
 
-            # 保存会话以便「加载更多」免重复 POST 搜索
-            if qid:
-                # 控制内存最多留 20 个最近搜索会话
-                if len(self._search_sessions) > 20:
-                    oldest = sorted(self._search_sessions.items(), key=lambda kv: kv[1].get("ts", 0))[0][0]
-                    self._search_sessions.pop(oldest, None)
-                self._search_sessions[qid] = {
-                    "ids": all_ids,
-                    "realm": eff_realm,
-                    "league": league,
-                    "host": host,
-                    "portal_url": result_url,
-                    "total": total,
-                    "ts": time.time(),
-                }
+            notes = [x for x in (meta.get("resolved_note") or "", fb_note) if x]
+            resolved_note = " · ".join(notes)
 
             hist = self._record_history(params, total)
             if not all_ids:
+                if qid:
+                    self._save_session(qid, all_ids, eff_realm, league, host, result_url, total, meta, used_guest_fb, [])
                 return {
                     "ok": True,
                     "query_id": qid,
@@ -1435,23 +2224,53 @@ class MarketSearchEngine:
                     "fetched_count": 0,
                     "has_more": False,
                     "portal_url": result_url,
-                    "resolved_note": meta.get("resolved_note") or "",
+                    "resolved_note": resolved_note,
+                    "guest_weight_fallback": used_guest_fb,
+                    "price_stats": {"count": 0, "suspect_count": 0, "suspect_ids": [], "histogram": []},
                     "items": [],
                     "history": hist,
                 }
 
             first_batch = all_ids[:10]
-            items = self._fetch_batch(host, host_key, qid, first_batch, hdrs, is_cn)
+            raw_items = self._fetch_batch(host, host_key, qid, first_batch, hdrs, is_cn)
+            fetched_cursor = len(first_batch)
+
+            w_groups = meta.get("weight_groups") or []
+            sort_sg = meta.get("sort_statgroup")
+            if used_guest_fb and w_groups:
+                items = self._evaluate_weight_groups(raw_items, w_groups, filter_items=True, sort_statgroup=sort_sg)
+                # 若本地过滤后不足 5 条且仍有候选，多拉 1 批（最多 10 条）补充结果
+                if len(items) < 5 and len(all_ids) > fetched_cursor:
+                    second_batch = all_ids[fetched_cursor : fetched_cursor + 10]
+                    more_raw = self._fetch_batch(host, host_key, qid, second_batch, hdrs, is_cn)
+                    fetched_cursor += len(second_batch)
+                    items = self._evaluate_weight_groups(
+                        raw_items + more_raw, w_groups, filter_items=True, sort_statgroup=sort_sg
+                    )
+            elif w_groups:
+                # 已绑 POESESSID 的官盘原生加权结果：同样算出本地加权分方便卡片直观展示，但不二次淘汰官盘结果
+                items = self._evaluate_weight_groups(raw_items, w_groups, filter_items=False, sort_statgroup=None)
+            else:
+                items = raw_items
+
+            d2e, _ = self._get_rates(is_cn)
+            price_stats = self._compute_price_stats(items, d2e)
+
+            if qid:
+                self._save_session(qid, all_ids, eff_realm, league, host, result_url, total, meta, used_guest_fb, list(items))
+
             return {
                 "ok": True,
                 "query_id": qid,
                 "realm": eff_realm,
                 "league": league,
                 "total": total,
-                "fetched_count": len(first_batch),
-                "has_more": len(all_ids) > len(first_batch),
+                "fetched_count": fetched_cursor,
+                "has_more": len(all_ids) > fetched_cursor,
                 "portal_url": result_url,
-                "resolved_note": meta.get("resolved_note") or "",
+                "resolved_note": resolved_note,
+                "guest_weight_fallback": used_guest_fb,
+                "price_stats": price_stats,
                 "items": items,
                 "history": hist,
             }
@@ -1467,15 +2286,60 @@ class MarketSearchEngine:
                 "items": [],
             }
 
-    def fetch_more(self, query_id: str, offset: int = 10, count: int = 10) -> dict[str, Any]:
+    def _save_session(
+        self,
+        qid: str,
+        all_ids: list[str],
+        realm: str,
+        league: str,
+        host: str,
+        portal_url: str,
+        total: int,
+        meta: dict[str, Any],
+        guest_fb: bool,
+        items: list[dict[str, Any]],
+    ) -> None:
+        if len(self._search_sessions) > 20:
+            oldest = sorted(self._search_sessions.items(), key=lambda kv: kv[1].get("ts", 0))[0][0]
+            self._search_sessions.pop(oldest, None)
+        self._search_sessions[qid] = {
+            "ids": all_ids,
+            "realm": realm,
+            "league": league,
+            "host": host,
+            "portal_url": portal_url,
+            "total": total,
+            "weight_groups": meta.get("weight_groups") or [],
+            "sort_statgroup": meta.get("sort_statgroup"),
+            "guest_weight_fallback": guest_fb,
+            "items": items,
+            "ts": time.time(),
+        }
+
+    def fetch_more(
+        self,
+        query_id: str,
+        offset: int = 10,
+        count: int = 10,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
         sess = self._search_sessions.get(str(query_id or ""))
         if not sess:
             return {"ok": False, "error": "搜索会话已过期，请重新点击「搜索市集」"}
         all_ids: list[str] = sess["ids"]
         start = max(0, int(offset))
-        batch = all_ids[start : start + max(1, min(10, int(count)))]
+        n = max(1, min(10, int(limit if limit is not None else count)))
+        batch = all_ids[start : start + n]
         if not batch:
-            return {"ok": True, "query_id": query_id, "items": [], "fetched_count": len(all_ids), "has_more": False}
+            d2e, _ = self._get_rates(sess["realm"] == "cn")
+            return {
+                "ok": True,
+                "query_id": query_id,
+                "items": [],
+                "fetched_count": len(all_ids),
+                "has_more": False,
+                "price_stats": self._compute_price_stats(sess.get("items") or [], d2e),
+            }
 
         eff_realm = sess["realm"]
         is_cn = eff_realm == "cn"
@@ -1486,7 +2350,28 @@ class MarketSearchEngine:
         if cookie_val:
             hdrs["Cookie"] = f"POESESSID={cookie_val}"
         try:
-            items = self._fetch_batch(host, host_key, query_id, batch, hdrs, is_cn)
+            raw_items = self._fetch_batch(host, host_key, query_id, batch, hdrs, is_cn)
+            w_groups = sess.get("weight_groups") or []
+            if w_groups:
+                items = self._evaluate_weight_groups(
+                    raw_items,
+                    w_groups,
+                    filter_items=bool(sess.get("guest_weight_fallback")),
+                    sort_statgroup=sess.get("sort_statgroup") if sess.get("guest_weight_fallback") else None,
+                )
+            else:
+                items = raw_items
+            acc_items = list(sess.get("items") or [])
+            seen_ids = {str(x.get("id") or "") for x in acc_items if x.get("id")}
+            for it in items:
+                iid = str(it.get("id") or "")
+                if not iid or iid not in seen_ids:
+                    acc_items.append(it)
+                    if iid:
+                        seen_ids.add(iid)
+            sess["items"] = acc_items
+            d2e, _ = self._get_rates(is_cn)
+            price_stats = self._compute_price_stats(acc_items, d2e)
             new_fetched = start + len(batch)
             return {
                 "ok": True,
@@ -1494,11 +2379,240 @@ class MarketSearchEngine:
                 "items": items,
                 "fetched_count": new_fetched,
                 "has_more": len(all_ids) > new_fetched,
+                "price_stats": price_stats,
             }
         except urllib.error.HTTPError as he:
             return self._format_http_error(he, host_key, eff_realm, sess["league"], sess["portal_url"])
         except Exception as exc:
             return {"ok": False, "error": f"加载更多失败：{str(exc)[:140]}", "items": []}
+
+    def params_from_clipboard(self, raw_text: str) -> dict[str, Any]:
+        """解析游戏内 Ctrl+C 剪贴板装备文本，一键生成完整中文市集筛选参数（核心词缀默认勾选，其余暂禁可一键勾选）。"""
+        self._ensure_loaded()
+        txt = str(raw_text or "").strip()
+        if not txt:
+            return {"ok": False, "error": "剪贴板为空，请先在游戏内将鼠标悬停装备按 Ctrl+C 复制！"}
+
+        parse_fn = getattr(self.trade, "parse_item_clipboard", None) or parse_item_clipboard
+        parsed = parse_fn(txt)
+        if not isinstance(parsed, dict) or not parsed.get("ok"):
+            return {"ok": False, "error": str((parsed or {}).get("error") or "未识别到有效的 PoE2 装备文本，请在游戏内按 Ctrl+C 复制装备")}
+
+        rarity_zh = str(parsed.get("rarity") or "稀有")
+        rar_map = {"传奇": "unique", "稀有": "rare", "魔法": "magic", "普通": "normal"}
+        realm = str(self.cfg.get("realm") or "global").strip().lower()
+        params: dict[str, Any] = {
+            "status": "securable" if realm == "cn" else "available",
+            "sort": "price_asc",
+        }
+
+        name_raw = str(parsed.get("name") or "").strip()
+        base_raw = str(parsed.get("base_type") or "").strip()
+        cat = str(parsed.get("trade2_category") or "").strip()
+        ilvl = int(parsed.get("ilvl") or 0)
+        ls = parsed.get("local_stats") or {}
+
+        if rarity_zh == "传奇" and name_raw:
+            en_name, _ = translate_item_text_for_realm(name_raw, "global")
+            if not en_name:
+                rn, _, _ = self._resolve_free_term(name_raw)
+                en_name = rn or name_raw
+            cn_lbl = self.translate_item_name(en_name) or name_raw
+            params["item_name"] = en_name
+            params["item_label"] = cn_lbl
+            params["rarity"] = "unique"
+        elif rarity_zh in ("通货", "宝石") and (base_raw or name_raw):
+            target_raw = base_raw or name_raw
+            en_type, _ = translate_item_text_for_realm(target_raw, "global")
+            if not en_type:
+                _, rt, _ = self._resolve_free_term(target_raw)
+                en_type = rt or target_raw
+            params["item_type"] = en_type
+            params["item_label"] = self.translate_item_name(en_type) or target_raw
+        else:
+            if cat:
+                params["category"] = cat
+            elif base_raw:
+                en_base, _ = translate_item_text_for_realm(base_raw, "global")
+                if en_base:
+                    params["item_type"] = en_base
+                    params["item_label"] = self.translate_item_name(en_base) or base_raw
+            if rar_map.get(rarity_zh):
+                params["rarity"] = rar_map[rarity_zh]
+            if ilvl > 0:
+                params["ilvl_min"] = ilvl
+
+            # 武器 / 防具本地数值按 85% 预填下限
+            total_dps = float(ls.get("total_dps") or 0)
+            pdps = float(ls.get("pdps") or 0)
+            if total_dps >= 50:
+                if pdps >= 50 and pdps >= total_dps * 0.78:
+                    params["pdps_min"] = int(math.floor(pdps * 0.85))
+                else:
+                    params["dps_min"] = int(math.floor(total_dps * 0.85))
+            es_v = float(ls.get("energy_shield") or 0)
+            ev_v = float(ls.get("evasion") or 0)
+            ar_v = float(ls.get("armour") or 0)
+            sp_v = float(ls.get("spirit") or 0)
+            if es_v >= 30:
+                params["es_min"] = int(math.floor(es_v * 0.85))
+            if ev_v >= 80:
+                params["ev_min"] = int(math.floor(ev_v * 0.85))
+            if ar_v >= 80:
+                params["ar_min"] = int(math.floor(ar_v * 0.85))
+            if sp_v >= 15:
+                params["spirit_min"] = int(math.floor(sp_v * 0.85))
+
+        # 全部已识别词缀：高价值前 2~3 条默认勾选（85% 下限），其余词缀以 disabled=True 加入供玩家一键勾选
+        scored_explicits = score_item_mods(parsed)
+        all_candidates = list(scored_explicits) + list(parsed.get("implicits") or [])
+        has_wep_dps = bool(params.get("dps_min") or params.get("pdps_min"))
+        auto_enable_cap = 0 if rarity_zh in ("传奇", "通货", "宝石") else (2 if has_wep_dps else 3)
+
+        filters: list[dict[str, Any]] = []
+        seen_sids: set[str] = set()
+        enabled_cnt = 0
+        for m in all_candidates:
+            sid = str(m.get("stat_id") or "").strip()
+            if not sid or sid in seen_sids:
+                continue
+            seen_sids.add(sid)
+            sf = _to_stat_filter(m, roll_ratio=0.85)
+            st_rec = self._stats_by_id.get(sid)
+            raw_pref = sid.split(".")[0] if "." in sid else "explicit"
+            disp_t = "augment" if raw_pref == "rune" else (st_rec["t"] if st_rec else raw_pref)
+            cn_tpl = (st_rec["cn"] if st_rec else "") or str(m.get("zh") or m.get("raw") or sid)
+            en_tpl = (st_rec["en"] if st_rec else "") or str(m.get("raw") or "")
+            should_enable = False
+            if enabled_cnt < auto_enable_cap and not m.get("is_wep_local_dmg") and m.get("kind") not in ("implicit", "enchant", "rune"):
+                should_enable = True
+                enabled_cnt += 1
+            filters.append({
+                "id": sid,
+                "t": disp_t,
+                "type_cn": STAT_TYPE_CN.get(disp_t, STAT_TYPE_CN.get(raw_pref, "显性")),
+                "cn": cn_tpl,
+                "en": en_tpl,
+                "min": "" if sf.get("min") is None else str(sf["min"]),
+                "max": "" if sf.get("max") is None else str(sf["max"]),
+                "weight": "",
+                "disabled": not should_enable,
+            })
+
+        if filters:
+            params["stat_groups"] = [{
+                "type": "and",
+                "min": "",
+                "max": "",
+                "disabled": False,
+                "filters": filters,
+            }]
+
+        title_disp = name_raw or base_raw or self._summarize_params(params)
+        return {
+            "ok": True,
+            "params": params,
+            "summary": self._summarize_params(params),
+            "parsed_title": title_disp,
+            "enabled_mods": enabled_cnt,
+            "total_mods": len(filters),
+        }
+
+    def poll_live_diff(
+        self,
+        params: dict[str, Any],
+        seen_ids: list[str] | None = None,
+        realm: str = "",
+    ) -> dict[str, Any]:
+        """安全轮询实时盯盘：遵守官方限流令牌桶，最多仅拉取 5 条真正新上架的挂单。"""
+        self._ensure_loaded()
+        eff_realm, is_cn, host, league, cookie_val, host_key = self._resolve_realm_ctx(realm)
+        body, meta = self.build_trade2_payload(params or {}, eff_realm)
+        q_json = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+        portal_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}?q={urllib.parse.quote(q_json)}"
+
+        if is_cn and not cookie_val:
+            return {
+                "ok": False,
+                "rate_limited": False,
+                "retry_after": 0,
+                "new_items": [],
+                "error": "国服实时盯盘需要先绑定本机 POESESSID",
+            }
+
+        search_url = f"{host}/api/trade2/search/poe2/{urllib.parse.quote(league)}"
+        hdrs: dict[str, str] = {"Origin": host, "Referer": portal_url}
+        if cookie_val:
+            hdrs["Cookie"] = f"POESESSID={cookie_val}"
+
+        seen_set = {str(x) for x in (seen_ids or []) if x}
+        try:
+            search_res, used_guest_fb, _ = self._post_search_with_guest_fallback(
+                search_url, body, hdrs, host_key, cookie_val, meta
+            )
+            qid = str(search_res.get("id") or "")
+            all_ids = [str(x) for x in (search_res.get("result") or []) if x]
+            total = int(search_res.get("total") or 0)
+            result_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}/{qid}" if qid else portal_url
+
+            new_ids = [rid for rid in all_ids if rid not in seen_set][:5]
+            if not new_ids or not qid:
+                return {
+                    "ok": True,
+                    "query_id": qid,
+                    "portal_url": result_url,
+                    "total": total,
+                    "new_items": [],
+                    "new_ids": [],
+                    "rate_limited": False,
+                    "retry_after": 0,
+                }
+
+            raw_new = self._fetch_batch(host, host_key, qid, new_ids, hdrs, is_cn)
+            w_groups = meta.get("weight_groups") or []
+            if w_groups:
+                new_items = self._evaluate_weight_groups(
+                    raw_new,
+                    w_groups,
+                    filter_items=used_guest_fb,
+                    sort_statgroup=meta.get("sort_statgroup") if used_guest_fb else None,
+                )
+            else:
+                new_items = raw_new
+
+            return {
+                "ok": True,
+                "query_id": qid,
+                "portal_url": result_url,
+                "total": total,
+                "new_items": new_items,
+                "new_ids": [str(it.get("id") or "") for it in new_items if it.get("id")],
+                "rate_limited": False,
+                "retry_after": 0,
+            }
+        except urllib.error.HTTPError as he:
+            if he.code == 429:
+                ra = he.headers.get("Retry-After") if he.headers else ""
+                self.trade._rate_limiter.observe_429(host_key, ra)
+                retry_s = int(ra) if (ra and str(ra).isdigit()) else 30
+                return {
+                    "ok": False,
+                    "rate_limited": True,
+                    "retry_after": retry_s,
+                    "new_items": [],
+                    "error": f"实时盯盘触发官方限流（429），已自动退避 {retry_s} 秒",
+                }
+            err_res = self._format_http_error(he, host_key, eff_realm, league, portal_url)
+            err_res.update({"rate_limited": False, "retry_after": 0, "new_items": []})
+            return err_res
+        except Exception as exc:
+            return {
+                "ok": False,
+                "rate_limited": False,
+                "retry_after": 0,
+                "new_items": [],
+                "error": f"实时盯盘轮询异常：{str(exc)[:120]}",
+            }
 
     def _fetch_batch(
         self,
@@ -1530,14 +2644,12 @@ class MarketSearchEngine:
         portal_url: str,
     ) -> dict[str, Any]:
         code = he.code
-        detail = ""
-        try:
-            raw = he.read().decode("utf-8", errors="replace").strip()
-            if raw:
-                ej = json.loads(raw)
-                detail = str((ej.get("error") or {}).get("message") or "").strip()
-        except Exception:
-            pass
+        cached = getattr(he, "_poe2_parsed_err", None)
+        if isinstance(cached, tuple) and len(cached) == 3:
+            err_code, detail, _ = cached
+        else:
+            err_code, detail, _ = self._parse_http_error_body(he)
+
         if code in (401, 403):
             msg = "POESESSID 已失效或触发风控，请重新从浏览器复制登录后的 POESESSID（或清空后以游客身份查国际服）"
         elif code == 429:
@@ -1545,6 +2657,11 @@ class MarketSearchEngine:
             self.trade._rate_limiter.observe_429(host_key, ra)
             wait_s = f" {ra} 秒" if (ra and str(ra).isdigit()) else "几秒"
             msg = f"官方市集触发频率限制（HTTP 429），请等待{wait_s}后再搜"
+        elif code == 400 and (err_code == 2 or "too complex" in (detail or "").lower()):
+            msg = (
+                "查询条件过于复杂（GGG 错误码 2）：游客模式下官方限制复杂词缀组与加权检索，"
+                "建议减少部分词缀或在主控台「设置」绑定本机 POESESSID 解锁官盘全库复杂查询"
+            )
         else:
             tail = f"：{detail[:110]}" if detail else f"（请检查所选物品名或赛区「{league}」）"
             msg = f"官方市集返回 HTTP {code}{tail}"

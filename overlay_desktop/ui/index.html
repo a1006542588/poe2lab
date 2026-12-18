@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>流放实验室 · 桌面悬浮助手 v2.8</title>
+  <title>流放实验室 · 桌面悬浮助手 v2.9</title>
   <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="filter_pro.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -18,7 +19,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室</span>
-        <span class="brand-ver mono" id="app-ver">v2.8.0</span>
+        <span class="brand-ver mono" id="app-ver">v2.9.0</span>
       </div>
 
       <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="桌面助手功能导航" id="main-tablist">
@@ -630,7 +631,7 @@
                 <span>BD高危与词缀定制</span>
                 <span class="pp-tab-count mono" id="pp-custom-tab-badge">0</span>
               </button>
-              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="filter" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','filter')">掉落过滤 (.filter)</button>
+              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="filter" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','filter')">掉落过滤工坊</button>
               <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="utilities" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','utilities')">汉化 · 油猴 · 稳帧</button>
             </div>
           </div>
@@ -670,7 +671,6 @@
             <input type="checkbox" id="pp-inc-waystones" checked />
             <input type="checkbox" id="pp-inc-purposes" checked />
             <input type="checkbox" id="pp-inc-craft-bases" checked />
-            <input type="hidden" id="pp-style" value="prefix" />
             <span id="pp-cnt-expkw">0</span>
             <span id="pp-custom-strip-meta"></span>
           </div>
@@ -731,9 +731,9 @@
                     </div>
                     <div class="pp-zh-field">
                       <label class="pp-zh-label" for="pp-zh-slot">语言入口槽位</label>
-                      <select id="pp-zh-slot" onchange="PoE2OverlayUI.onGlobalZhChanged()" title="原生繁中入口可让游戏内置 / 市集、商城与聊天保持英文不串日语；如极少数客户端在语言选单中找不到中文再切回日语入口">
-                        <option value="native_zhtw" selected>原生繁中入口（推荐 · 内置市集保持英文不串日语）</option>
-                        <option value="ja_jp">借用日语入口（兼容备用 · 内置市集显示日语）</option>
+                      <select id="pp-zh-slot" onchange="PoE2OverlayUI.onGlobalZhChanged()" title="日语入口槽位可保证 NeverSink / FilterBlade / 流放实验室英文过滤与全显价 100% 零冲突；原生繁中入口让内置 / 市集保持英文，但过滤改为匹配中文底材">
+                        <option value="ja_jp" selected>日语入口槽位（推荐 · 英文过滤与显价 100% 零冲突）</option>
+                        <option value="native_zhtw">原生繁中入口（内置 / 市集英文 · 需配合显价兼容过滤）</option>
                       </select>
                     </div>
                     <div class="pp-zh-field" id="pp-zh-font-field">
@@ -1059,14 +1059,32 @@
                 </div>
 
                 <div>
-                  <label class="field-label" for="pp-min-ex">物价名牌最低显价门槛</label>
+                  <label class="field-label" for="pp-style">地面 / 炸坟物价名牌显示格式</label>
+                  <select id="pp-style" onchange="PoE2OverlayUI.onPatchOptionChanged()">
+                    <option value="prefix" selected>前缀方括号：[1.0D] 神圣石 / [11E] 混沌石</option>
+                    <option value="equals_suffix">等号紧凑后缀：神圣石=1.0D / 异域铸币=0.8E（地面/炸坟推荐）</option>
+                    <option value="suffix">后缀方括号：神圣石 [1.0D]</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="field-label" for="pp-min-ex">物价名牌最低显价门槛（含炸坟/维金/雕像全 14 类）</label>
                   <select id="pp-min-ex" onchange="PoE2OverlayUI.onPatchOptionChanged()">
-                    <option value="1">≥ 1 崇高石 (1E) 起显</option>
-                    <option value="2" selected>≥ 2 崇高石 (2E · 推荐)</option>
+                    <option value="0">显示全部已定价物品（含 &lt;1E 炸坟/维金/符文）</option>
+                    <option value="1" selected>≥ 1 崇高石 (1E · 推荐)</option>
+                    <option value="2">≥ 2 崇高石 (2E)</option>
                     <option value="5">≥ 5 崇高石 (5E · 中高价)</option>
                     <option value="10">≥ 10 崇高石 (10E · 仅大货)</option>
                   </select>
                 </div>
+
+                <label class="pp-toggle-row" title="开启后不再修改物品文字名（保留原名以兼容第三方严格 == 过滤器），但仍保留全部重绘图标底价、词缀真彩、高危警报、暗金显价与小地图放大">
+                  <input type="checkbox" role="switch" class="pp-switch" id="pp-preserve-base-names" onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">🛡️ 第三方严格过滤零冲突模式（不改物品原名）</div>
+                    <div class="pp-toggle-desc">保留 BaseItemTypes 原名；如希望地面/炸坟直接显价且兼容过滤，请在「掉落过滤工坊」开启「显价防冲突」</div>
+                  </div>
+                </label>
 
                 <div>
                   <label class="field-label" for="pp-lang">客户端语言表目标</label>
@@ -1232,74 +1250,14 @@
             </section>
           </div>
 
-          <!-- ==================== SUB-TAB 4: 掉落过滤 (.filter) ==================== -->
+          <!-- ==================== SUB-TAB 4: 掉落过滤工坊（100% 纯中文离线 Pro 编辑器） ==================== -->
           <div class="sub-pane" data-sub-pane="patches:filter">
-            <div class="grid-2">
-              <div class="card stack">
-                <div class="card-title"><span>1.0 掉落过滤一键直装进游戏</span><span class="pill pill-emerald">官方合规</span></div>
-                <div class="grid-equal" style="gap:12px">
-                  <div>
-                    <label class="field-label" for="pf-strict">过滤严格度</label>
-                    <select id="pf-strict">
-                      <option value="0">0 档 · 开荒全显</option>
-                      <option value="1">1 档 · 剧情常规</option>
-                      <option value="2" selected>2 档 · 异界标准（推荐）</option>
-                      <option value="3">3 档 · T15 严格</option>
-                      <option value="4">4 档 · 满油速刷极严</option>
-                      <option value="5">5 档 · 终局只捡大货</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="field-label" for="pf-lang">区服语言</label>
-                    <select id="pf-lang">
-                      <option value="global_en">国际服（英文底材名 · 汉化后通用）</option>
-                      <option value="cn_zh">腾讯国服（简体中文底材名）</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="field-label" for="pf-theme">光柱与配色主题</label>
-                    <select id="pf-theme">
-                      <option value="sanctum_gold">圣殿暗金（经典高对比）</option>
-                      <option value="neversink_classic">经典 NeverSink（红白高亮）</option>
-                      <option value="cyber_teal">秘法星图（青紫霓虹）</option>
-                      <option value="minimal_clean">极简护眼（低饱和清透）</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="field-label" for="pf-arch">职业高亮做装底材</label>
-                    <select id="pf-arch">
-                      <option value="ranger_bow">游侠 / 锐眼 / 亚马逊 · 弓与箭袋/闪避装</option>
-                      <option value="witch_caster">女巫 / 巫妖 / 法师 · 法杖法器/纯护盾装</option>
-                      <option value="merc_xbow">佣兵 / 战术家 · 战弩/护甲闪避装</option>
-                      <option value="monk_qstaff">武僧 / 武圣 · 节杖/闪避护盾装</option>
-                      <option value="warrior_slam">战士 / 泰坦 · 重锤盾牌/护甲装</option>
-                      <option value="duelist_sword">决斗者 / 剑盾 · 双手剑单手剑/盾甲</option>
-                      <option value="shadow_trap">暗影 / 陷阱 · 匕首陷阱/闪避护盾</option>
-                      <option value="druid_shape">德鲁伊 / 召唤 · 长杖权杖/甲盾装</option>
-                    </select>
-                  </div>
-                </div>
-                <label class="pp-toggle-row" style="padding:8px 10px">
-                  <input type="checkbox" role="switch" class="pp-switch" id="pf-voice" checked />
-                  <div class="pp-toggle-copy">
-                    <div class="pp-toggle-title" style="color:var(--gold-bright)">开启掉落实时语音报价值</div>
-                    <div class="pp-toggle-desc">单品 ≥1D 播报实时市价，纯过滤器触发不改客户端</div>
-                  </div>
-                </label>
-                <div class="row" style="gap:8px">
-                  <button type="button" class="btn btn-primary" id="btn-pf-install" onclick="PoE2OverlayUI.installFilterNow()">一键生成并直装</button>
-                  <button type="button" class="btn btn-cyan" id="btn-pf-cloud" onclick="PoE2OverlayUI.syncCloudFilterNow()">同步网页 Pro 云端过滤</button>
-                  <button type="button" class="btn btn-ghost" onclick="PoE2OverlayUI.runChatCmd('/reloaditemfilter')">热重载 (F6)</button>
-                </div>
-              </div>
-
-              <div class="card stack">
-                <div class="card-title" style="margin-bottom:0">
-                  <span>游戏目录已安装的过滤器 (.filter)</span>
-                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchFolder('documents')">打开过滤目录</button>
-                </div>
-                <div id="patch-filters-list" class="stack" style="max-height:360px;overflow-y:auto;gap:6px"></div>
-              </div>
+            <div id="filter-pro-mount" class="fp-desktop-shell">
+              <div style="padding:36px;text-align:center;color:var(--muted)">正在初始化 100% 纯中文掉落过滤工坊…</div>
+            </div>
+            <!-- 兼容保留元素供云端同步/旧状态回写不报错 -->
+            <div hidden aria-hidden="true">
+              <div id="patch-filters-list"></div>
             </div>
           </div>
 
@@ -2007,6 +1965,7 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="filter_pro.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

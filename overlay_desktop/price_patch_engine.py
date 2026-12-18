@@ -84,6 +84,14 @@ DATC64_MAGIC = b"\xBB" * 8
 # 绝不在 [...] 内使用竖线 `|`，彻底避开 PoE2 1.0 原生 `[KeywordId|DisplayText]` 词条超链接解析器！
 _PREFIX_TAG_RE = re.compile(r"^(?:\[[^\[\]|]{1,32}\]\s*)")
 _SUFFIX_TAG_RE = re.compile(r"\s*\[[^\[\]|]{1,32}\]$")
+_EQUALS_SUFFIX_TAG_RE = re.compile(r"\s*=[^=\[\]|]{1,32}$")
+# 匹配名称前导装饰符号（如 ◆、★、✦、● 等非字母数字/非中文/非括号字符，保留原样防止双标）
+_LEADING_DECOR_RE = re.compile(
+    r"^([^\w\s\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\[\]<>()（）【】「」『』\"'`]+(?:\s+)?)"
+)
+
+EN_BASE_REF_VPATH = "data/balance/baseitemtypes.datc64"
+EN_WORDS_REF_VPATH = "data/balance/words.datc64"
 
 # 经实机 1.0.0.4.3 metadata/ui/uisettings.xml `<Props id="MarkupColours">` 逐条核验的原生配色标签
 CLR_LETHAL = "brequelwarning"            # #FF3737 鲜红（致命红危 / 免疫红警）
@@ -105,7 +113,8 @@ _BASE_ITEM_ANCHORS = {
 }
 _UNIQUE_WORD_ANCHORS = {
     "headhunter", "astramentis", "ingenuity", "temporalis", "dream fragments",
-    "猎首", "獵首", "星芒", "独创", "獨創", "时空之物", "時空之物", "梦境碎片", "夢境碎片",
+    "猎首", "獵首", "星芒", "均衡之符", "独创", "獨創", "奇思妙想",
+    "时空之物", "時空之物", "时空之肌", "梦境碎片", "夢境碎片", "梦语之痕", "夢語之痕",
 }
 
 # =========================================================================
@@ -855,7 +864,9 @@ _ROMAN_TIER_SET = {
 DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "include_global_zh": False,
     "global_zh_mode": "zh_cn_full",      # "zh_cn_full" | "zh_tw_official"
-    "global_zh_slot": "native_zhtw",     # "native_zhtw" | "ja_jp"
+    # "ja_jp" 保证 100% 兼容英文掉落过滤（NeverSink / FilterBlade）+ 完整地面标价；
+    # "native_zhtw" 保留给希望游戏内 `/` 市集显示英文且配合中文字串过滤的玩家
+    "global_zh_slot": "ja_jp",           # "ja_jp" | "native_zhtw"
     "global_zh_font": "cn_serif",        # "cn_serif" | "noto_sc" | "vanilla_tc"
     "global_zh_subtitles": True,         # Act 1-5 + intro cutscene SRT + enable_subtitles=true
     "include_icon_overhaul": True,
@@ -873,9 +884,10 @@ DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "include_minimap_boost": True,
     "include_item_purposes": True,
     "include_craft_bases": True,
+    "preserve_base_names": False,        # True = 跳过修改 BaseItemTypes.datc64 名称，100% 严格 BaseType == 过滤兼容
     "csd_mode": "color_and_tag",
-    "min_exalted": 2.0,
-    "style": "prefix",
+    "min_exalted": 1.0,
+    "style": "prefix",                   # "prefix" | "suffix" | "equals_suffix"
     "target_lang": "auto",
     "auto_sync_enabled": True,
     "auto_sync_interval_hours": 6,  # 0=每次退出游戏, 6/12/24=定时间隔(小时), -1=仅手动
@@ -901,7 +913,7 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_item_purposes": True,
         "include_craft_bases": True,
         "csd_mode": "color_and_tag",
-        "min_exalted": 2.0,
+        "min_exalted": 1.0,
         "style": "prefix",
     },
     "pure_color_visual": {
@@ -922,7 +934,7 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_item_purposes": False,
         "include_craft_bases": False,
         "csd_mode": "color_only",
-        "min_exalted": 2.0,
+        "min_exalted": 1.0,
         "style": "prefix",
     },
     "clean_price": {
@@ -943,7 +955,7 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_item_purposes": False,
         "include_craft_bases": False,
         "csd_mode": "color_and_tag",
-        "min_exalted": 2.0,
+        "min_exalted": 1.0,
         "style": "prefix",
     },
 }
@@ -1245,7 +1257,7 @@ def _sanitize_global_ini_language(
         return {"repaired": False, "files": [], "old_values": [], "target_lang": "en", "errors": []}
 
 
-def _apply_cutscene_subtitles(gp: Path, bak_dir: Path, mode: str = "zh_cn_full", slot: str = "native_zhtw") -> dict[str, Any]:
+def _apply_cutscene_subtitles(gp: Path, bak_dir: Path, mode: str = "zh_cn_full", slot: str = "ja_jp") -> dict[str, Any]:
     """写入 Act 1–5 与开场 CG 过场中文字幕（兼容 native_zhtw 与 ja_jp 槽位），并完整记录原始备份状态供 100% 还原。"""
     asset_p = _locate_asset("assets/poe2_cutscene_srts.json")
     if not asset_p:
@@ -1498,11 +1510,48 @@ def _load_t2s_map() -> dict[str, str]:
 _T2S_CACHE: dict[str, str] | None = None
 
 
+def split_decor(text: str) -> tuple[str, str]:
+    """拆分物品名前导装饰符（如 `◆混沌石` -> `('◆', '混沌石')`），防止归一化误伤或重复标价。"""
+    s = (text or "").strip()
+    if not s:
+        return "", ""
+    m = _LEADING_DECOR_RE.match(s)
+    if not m:
+        return "", s
+    decor = m.group(1)
+    core = s[len(decor):]
+    if not core.strip():
+        return "", s
+    return decor, core
+
+
+def strip_existing_price_tag(text: str) -> str:
+    """幂等剥离所有历史物价/功能标（`[tag] Name` / `Name [tag]` / `Name=tag`），同时完整保留前导装饰符（如 `◆`）。"""
+    s = (text or "").strip()
+    if not s:
+        return ""
+    # 若已有 `[tag] ◆名称` 形式，先剥离最外层前置括号标再拆装饰符
+    for _ in range(3):
+        s_next = _PREFIX_TAG_RE.sub("", s)
+        if s_next == s:
+            break
+        s = s_next.strip()
+    decor, core = split_decor(s)
+    for _ in range(3):
+        prev = core
+        core = _PREFIX_TAG_RE.sub("", core).strip()
+        core = _SUFFIX_TAG_RE.sub("", core).strip()
+        core = _EQUALS_SUFFIX_TAG_RE.sub("", core).strip()
+        if core == prev:
+            break
+    return f"{decor}{core}".strip() if core else s
+
+
 def _norm_key(name: str) -> str:
     global _T2S_CACHE
-    s = (name or "").strip()
-    s = _PREFIX_TAG_RE.sub("", s)
-    s = _SUFFIX_TAG_RE.sub("", s).strip()
+    s = strip_existing_price_tag(name)
+    _, s = split_decor(s)
+    s = s.replace("\u2019", "'").replace("\u2018", "'")
     if _T2S_CACHE is None:
         _T2S_CACHE = _load_t2s_map()
     if _T2S_CACHE:
@@ -1510,23 +1559,17 @@ def _norm_key(name: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def strip_existing_price_tag(text: str) -> str:
-    s = (text or "").strip()
-    s = _PREFIX_TAG_RE.sub("", s)
-    s = _SUFFIX_TAG_RE.sub("", s)
-    return s.strip()
-
-
 def format_inline_price(
     ex_val: float,
     *,
     d2e: float = 180.0,
     d2c: float = 60.0,
-    min_exalted: float = 2.0,
+    min_exalted: float = 1.0,
     use_chaos_tier: bool = True,
 ) -> str:
     ex = float(ex_val or 0.0)
-    if ex < max(0.5, float(min_exalted or 0.0)):
+    min_thr = max(0.0, float(min_exalted if min_exalted is not None else 0.0))
+    if ex <= 0.0 or ex < min_thr:
         return ""
     d2e_safe = max(20.0, float(d2e or 180.0))
     d2c_safe = max(10.0, float(d2c or 60.0))
@@ -1541,17 +1584,28 @@ def format_inline_price(
     if use_chaos_tier and ex >= max(10.0, e_per_c * 3.0):
         c_v = max(1, int(ex / e_per_c))
         return f"{c_v}C"
-    return f"{max(1, int(ex))}E"
+    if ex < 1.0:
+        if ex >= 0.05:
+            v = round(ex, 1)
+            return "1E" if v >= 1.0 else f"{v:.1f}E"
+        return f"{ex:.2f}E" if ex >= 0.01 else "<0.1E"
+    if ex < 2.0:
+        v = round(ex, 1)
+        return f"{int(v)}E" if abs(v - int(v)) < 1e-6 else f"{v:.1f}E"
+    return f"{int(round(ex))}E"
 
 
 def apply_name_tag(orig_name: str, tag_text: str, style: str = "prefix") -> str:
     clean = strip_existing_price_tag(orig_name)
+    decor, core = split_decor(clean)
     safe_tag = (tag_text or "").replace("|", "·").strip()
-    if not clean or not safe_tag:
+    if not core or not safe_tag:
         return clean
+    if style == "equals_suffix":
+        return f"{decor}{core}={safe_tag}"
     if style == "suffix":
-        return f"{clean} [{safe_tag}]"
-    return f"[{safe_tag}] {clean}"
+        return f"{decor}{core} [{safe_tag}]"
+    return f"{decor}[{safe_tag}] {core}"
 
 
 # =========================================================================
@@ -1691,7 +1745,7 @@ def build_price_catalog(
     realm: str = "cn",
     d2e: float = 180.0,
     d2c: float = 60.0,
-    min_exalted: float = 2.0,
+    min_exalted: float = 1.0,
     include_currency: bool = True,
     include_gems: bool = True,
     include_uniques: bool = True,
@@ -1706,21 +1760,25 @@ def build_price_catalog(
     scale = max(0.5, d2e_safe / 180.0)
 
     base_prices_by_name: dict[str, str] = {}
+    base_prices_by_en_name: dict[str, str] = {}
     base_prices_by_id: dict[str, str] = {}
     waystone_tags_by_id: dict[str, str] = {}
     purpose_by_id: dict[str, str] = dict(_ITEM_PURPOSE_BY_ID) if include_item_purposes else {}
     craft_base_by_id: dict[str, str] = dict(_CRAFT_BASE_BY_ID) if include_craft_bases else {}
     unique_prices: dict[str, str] = {}
+    unique_prices_by_en_name: dict[str, str] = {}
 
-    def _put_name(target: dict[str, str], raw_name: str, ex_v: float) -> None:
+    def _put_name(target: dict[str, str], raw_name: str, ex_v: float, *, clear_below_min: bool = False) -> None:
         if not raw_name or ex_v <= 0:
             return
-        lbl = format_inline_price(ex_v, d2e=d2e_safe, d2c=d2c_safe, min_exalted=min_exalted)
-        if not lbl:
-            return
         nk = _norm_key(raw_name)
-        if nk:
+        if not nk:
+            return
+        lbl = format_inline_price(ex_v, d2e=d2e_safe, d2c=d2c_safe, min_exalted=min_exalted)
+        if lbl:
             target[nk] = lbl
+        elif clear_below_min:
+            target.pop(nk, None)
 
     def _put_id(rid: str, ex_v: float, *, force_min: float | None = None) -> None:
         if not rid or ex_v <= 0:
@@ -1748,6 +1806,8 @@ def build_price_catalog(
         for names, ex_v in core_currency_names:
             for nm in names:
                 _put_name(base_prices_by_name, nm, ex_v)
+                if nm.isascii():
+                    _put_name(base_prices_by_en_name, nm, ex_v)
         for rid, (mode, mult) in _CORE_CURRENCY_BY_ID.items():
             ex_v = d2e_safe * mult if mode == "div" else (e_per_c * mult if mode == "chaos" else mult * scale)
             _put_id(rid, ex_v)
@@ -1758,6 +1818,8 @@ def build_price_catalog(
             _put_id(rid, val, force_min=1.0)
             for nm in names:
                 _put_name(base_prices_by_name, nm, val)
+                if nm.isascii():
+                    _put_name(base_prices_by_en_name, nm, val)
 
     waystone_live_ex: dict[int, float] = {}
     items = (market_snap or {}).get("items") or []
@@ -1765,12 +1827,17 @@ def build_price_catalog(
         if not isinstance(it, dict):
             continue
         cat = str(it.get("category") or it.get("group") or "").lower()
+        api_type = str(it.get("api_type") or "").lower()
         ex_v = float(it.get("exalted") or 0.0)
         if ex_v <= 0 and float(it.get("divine") or 0.0) > 0:
             ex_v = float(it.get("divine")) * d2e_safe
         if ex_v <= 0:
             continue
-        names = [str(it.get("name_cn") or "").strip(), str(it.get("name_en") or "").strip(), str(it.get("name") or "").strip()]
+        en_nm = str(it.get("name_en") or "").strip()
+        raw_n = str(it.get("name") or "").strip()
+        if not en_nm and raw_n and raw_n.isascii():
+            en_nm = raw_n
+        names = [str(it.get("name_cn") or "").strip(), en_nm, raw_n]
         names = [n for n in names if n]
 
         for nm in names:
@@ -1789,10 +1856,13 @@ def build_price_catalog(
 
         is_unique = any(k in cat for k in ("unique", "传奇", "暗金", "weapon", "armour", "accessory", "jewel", "flask"))
         is_tablet = "tablet" in cat or "石板" in cat or "碑牌" in cat
+        is_uncut_gem = (api_type == "uncutgems") or ("未雕刻宝石" in cat) or ("uncut" in cat)
         if is_unique:
             if include_uniques:
                 for nm in names:
-                    _put_name(unique_prices, nm, ex_v)
+                    _put_name(unique_prices, nm, ex_v, clear_below_min=True)
+                if en_nm:
+                    _put_name(unique_prices_by_en_name, en_nm, ex_v, clear_below_min=True)
         elif is_tablet:
             if include_tablets:
                 for nm in names:
@@ -1801,10 +1871,20 @@ def build_price_catalog(
                     for tid, (_, aliases) in _TABLET_BASE_BY_ID.items():
                         if any(_norm_key(a) == nk for a in aliases):
                             _put_id(tid, ex_v, force_min=1.0)
+                if en_nm:
+                    _put_name(base_prices_by_en_name, en_nm, ex_v)
+        elif is_uncut_gem:
+            if include_gems:
+                for nm in names:
+                    _put_name(base_prices_by_name, nm, ex_v, clear_below_min=True)
+                if en_nm:
+                    _put_name(base_prices_by_en_name, en_nm, ex_v, clear_below_min=True)
         else:
             if include_currency:
                 for nm in names:
-                    _put_name(base_prices_by_name, nm, ex_v)
+                    _put_name(base_prices_by_name, nm, ex_v, clear_below_min=True)
+                if en_nm:
+                    _put_name(base_prices_by_en_name, en_nm, ex_v, clear_below_min=True)
 
     if include_waystones:
         for rid, (tier_num, fallback_ex) in _WAYSTONE_BY_ID.items():
@@ -1816,6 +1896,7 @@ def build_price_catalog(
         div_lbl = f"{int(round(d2e_safe))}E"
         for nm in ("神圣石", "神聖石", "Divine Orb"):
             base_prices_by_name[_norm_key(nm)] = div_lbl
+        base_prices_by_en_name[_norm_key("Divine Orb")] = div_lbl
         base_prices_by_id["Metadata/Items/Currency/CurrencyModValues"] = div_lbl
 
     # 为 8 大碑牌与 16 阶引路石生成图标顶部实时底价短标（同步今日汇率）
@@ -1837,12 +1918,14 @@ def build_price_catalog(
 
     return {
         "base_prices_by_name": base_prices_by_name,
+        "base_prices_by_en_name": base_prices_by_en_name,
         "base_prices_by_id": base_prices_by_id,
         "waystone_tags_by_id": waystone_tags_by_id,
         "icon_price_by_dds": icon_price_by_dds,
         "purpose_by_id": purpose_by_id,
         "craft_base_by_id": craft_base_by_id,
         "uniques": unique_prices,
+        "unique_prices_by_en_name": unique_prices_by_en_name,
         "d2e": d2e_safe,
         "d2c": d2c_safe,
         "scale": scale,
@@ -1854,12 +1937,25 @@ def patch_base_item_types_datc64(
     catalog: dict[str, Any],
     *,
     style: str = "prefix",
+    en_ref_bytes: bytes | None = None,
 ) -> tuple[bytes, dict[str, int], list[str]]:
-    """安全改写 BaseItemTypes.datc64（保持纯文本无 <tag>，避免污染地面标签与仓库搜索）。"""
+    """安全改写 BaseItemTypes.datc64（保持纯文本无 <tag>，支持只读英文基准表按行号 100% 精确对齐）。"""
     tbl = Datc64Table(raw_bytes)
     name_off = tbl.detect_string_column(32, _BASE_ITEM_ANCHORS)
     id_is_meta = sum(1 for r in range(min(80, tbl.row_count)) if (tbl.read_string(r, 0) or "").startswith("Metadata/")) >= 10
 
+    en_tbl: Datc64Table | None = None
+    en_name_off = -1
+    if en_ref_bytes:
+        try:
+            cand_en = Datc64Table(en_ref_bytes)
+            if cand_en.row_count == tbl.row_count:
+                en_name_off = cand_en.detect_string_column(32, _BASE_ITEM_ANCHORS)
+                en_tbl = cand_en
+        except Exception:
+            en_tbl = None
+
+    prices_by_en_name: dict[str, str] = catalog.get("base_prices_by_en_name") or {}
     prices_by_id: dict[str, str] = catalog.get("base_prices_by_id") or {}
     prices_by_name: dict[str, str] = catalog.get("base_prices_by_name") or {}
     waystone_tags: dict[str, str] = catalog.get("waystone_tags_by_id") or {}
@@ -1882,6 +1978,8 @@ def patch_base_item_types_datc64(
 
     for r in range(tbl.row_count):
         rid = (tbl.read_string(r, 0) or "") if id_is_meta else ""
+        if not rid and en_tbl is not None:
+            rid = en_tbl.read_string(r, 0) or ""
         if id_is_meta and rid and not rid.startswith("Metadata/Items/"):
             continue
         orig = tbl.read_string(r, name_off)
@@ -1889,16 +1987,29 @@ def patch_base_item_types_datc64(
             continue
 
         nk = _norm_key(orig)
+        en_k = ""
+        if en_tbl is not None:
+            en_orig = en_tbl.read_string(r, en_name_off)
+            if en_orig:
+                en_k = _norm_key(en_orig)
         tag, bucket = "", ""
 
         if rid and rid in waystone_tags:
             tag, bucket = waystone_tags[rid], "waystones"
-        elif rid and rid in _TABLET_BASE_BY_ID and (rid in prices_by_id or nk in prices_by_name):
-            p_lbl = prices_by_id.get(rid) or prices_by_name.get(nk) or ""
+        elif rid and rid in _TABLET_BASE_BY_ID and (
+            (en_k and en_k in prices_by_en_name) or rid in prices_by_id or nk in prices_by_name
+        ):
+            p_lbl = (prices_by_en_name.get(en_k) if en_k else None) or prices_by_id.get(rid) or prices_by_name.get(nk) or ""
             if p_lbl:
                 tag, bucket = f"碑牌·{p_lbl}", "tablets"
         else:
-            p_lbl = (prices_by_id.get(rid) if rid else None) or prices_by_name.get(nk) or ""
+            p_lbl = (
+                (prices_by_en_name.get(en_k) if en_k else None)
+                or prices_by_en_name.get(nk)
+                or (prices_by_id.get(rid) if rid else None)
+                or prices_by_name.get(nk)
+                or ""
+            )
             purp = purpose_by_id.get(rid, "") if rid else ""
             cbase = craft_by_id.get(rid, "") if rid else ""
             if p_lbl and purp:
@@ -1938,10 +2049,25 @@ def patch_words_datc64(
     unique_price_map: dict[str, str],
     *,
     style: str = "prefix",
+    en_ref_bytes: bytes | None = None,
+    unique_prices_by_en_name: dict[str, str] | None = None,
 ) -> tuple[bytes, int, list[str]]:
     tbl = Datc64Table(raw_bytes)
-    text_off = tbl.detect_string_column(4, _UNIQUE_WORD_ANCHORS)
+    # PoE2 1.0 Words.datc64 (row_len=64): col 4 为内部英文键 Text，col 48 为实际游戏内本地化显示名 Text2！
+    text_off = tbl.detect_string_column(48 if tbl.row_len >= 56 else 4, _UNIQUE_WORD_ANCHORS)
     has_wordlist_6 = sum(1 for r in range(min(tbl.row_count, 4000)) if tbl.get_u32(r, 0) == 6) >= 20
+
+    en_tbl: Datc64Table | None = None
+    en_text_off = -1
+    if en_ref_bytes:
+        try:
+            cand_en = Datc64Table(en_ref_bytes)
+            if cand_en.row_count == tbl.row_count:
+                en_text_off = cand_en.detect_string_column(48 if cand_en.row_len >= 56 else 4, _UNIQUE_WORD_ANCHORS)
+                en_tbl = cand_en
+        except Exception:
+            en_tbl = None
+    en_price_map = unique_prices_by_en_name if unique_prices_by_en_name is not None else unique_price_map
 
     patched = 0
     samples: list[str] = []
@@ -1951,7 +2077,17 @@ def patch_words_datc64(
         orig = tbl.read_string(r, text_off)
         if not orig or len(orig) > 80:
             continue
-        lbl = unique_price_map.get(_norm_key(orig))
+        lbl = None
+        if en_tbl is not None:
+            en_orig = en_tbl.read_string(r, en_text_off)
+            if en_orig:
+                lbl = en_price_map.get(_norm_key(en_orig))
+            if not lbl and en_text_off != 4 and en_tbl.row_len >= 12:
+                en_key = en_tbl.read_string(r, 4)
+                if en_key:
+                    lbl = en_price_map.get(_norm_key(en_key))
+        if not lbl:
+            lbl = unique_price_map.get(_norm_key(orig))
         if not lbl:
             continue
         new_name = apply_name_tag(orig, lbl, style=style)
@@ -2496,6 +2632,30 @@ def build_tablet_csd_rules(*, d2e: float = 180.0, d2c: float = 60.0) -> tuple[
     return simple, splits
 
 
+def _resolve_target_langs(
+    langs_found: list[str],
+    *,
+    target_lang: str = "auto",
+    is_cn_native_client: bool = False,
+    global_zh_active: bool = False,
+    price_only: bool = False,
+    is_zh_installed: bool = False,
+) -> list[str]:
+    """解析写入目标语言表：严格保护国际服英文根目录 BaseItemTypes.datc64，避免破坏 NeverSink / FilterBlade 掉落过滤。"""
+    norm_found = [str(x).lower() for x in (langs_found or []) if x]
+    tl = str(target_lang or "auto").strip().lower()
+    if global_zh_active or (price_only and is_zh_installed):
+        return ["traditional chinese"] if "traditional chinese" in norm_found or not norm_found else []
+    if tl == "auto":
+        if is_cn_native_client:
+            return ["simplified chinese"]
+        # 国际服默认严禁改动 english 根目录表，仅定位 traditional chinese（如存在）
+        return ["traditional chinese"] if "traditional chinese" in norm_found else []
+    if tl == "all":
+        return list(norm_found)
+    return [tl] if tl in norm_found else list(norm_found)
+
+
 # =========================================================================
 # High-Level PricePatchEngine Orchestrator (v2.3.0 — 11-Module Ultimate Suite)
 # =========================================================================
@@ -2768,7 +2928,7 @@ class PricePatchEngine:
         opts = options or {}
         inc_global_zh = bool(opts.get("include_global_zh", False))
         global_zh_mode = "zh_tw_official" if str(opts.get("global_zh_mode") or "zh_cn_full") == "zh_tw_official" else "zh_cn_full"
-        global_zh_slot = "ja_jp" if str(opts.get("global_zh_slot") or "native_zhtw") == "ja_jp" else "native_zhtw"
+        global_zh_slot = "native_zhtw" if str(opts.get("global_zh_slot") or "ja_jp") == "native_zhtw" else "ja_jp"
         _raw_zh_font = str(opts.get("global_zh_font") or "cn_serif").strip().lower()
         global_zh_font = _raw_zh_font if _raw_zh_font in ("cn_serif", "noto_sc", "vanilla_tc") else "cn_serif"
         # 官方原汁繁中模式强制保留原版繁中字体（100% 防繁体字形缺字），确保传参、展示与元数据一致
@@ -2794,9 +2954,12 @@ class PricePatchEngine:
         inc_mini = bool(opts.get("include_minimap_boost", True))
         inc_purp = bool(opts.get("include_item_purposes", True))
         inc_craft = bool(opts.get("include_craft_bases", True))
+        preserve_base_names = bool(opts.get("preserve_base_names", False))
         csd_mode = "color_only" if str(opts.get("csd_mode") or "color_and_tag") == "color_only" else "color_and_tag"
-        min_ex = max(0.5, float(opts.get("min_exalted", 2.0) or 2.0))
-        style = "suffix" if str(opts.get("style") or "prefix") == "suffix" else "prefix"
+        _raw_min_ex = opts.get("min_exalted", DEFAULT_PRICE_PATCH_OPTIONS["min_exalted"])
+        min_ex = max(0.0, float(1.0 if (_raw_min_ex is None or _raw_min_ex == "") else _raw_min_ex))
+        _raw_style = str(opts.get("style") or "prefix").strip().lower()
+        style = _raw_style if _raw_style in ("prefix", "suffix", "equals_suffix") else "prefix"
         target_lang = str(opts.get("target_lang") or "auto").strip().lower()
         custom_rules = sanitize_custom_rules(opts.get("custom_rules"))
         custom_active = (not price_only) and bool(
@@ -3167,22 +3330,22 @@ class PricePatchEngine:
             # =============================================================
             effective_zh_mode = global_zh_mode if global_zh_active else (active_zh_mode if price_only else "")
 
-            # 关键不变量：国际服开启汉化时，严禁改动根目录英文 BaseItemTypes.datc64（100% 保护 NeverSink / FilterBlade 英文掉落过滤！）
-            if global_zh_active or (price_only and is_zh_installed):
-                chosen_langs = ["traditional chinese"]
-            elif target_lang == "auto":
-                # 只要客户端索引内存在原生 simplified chinese（只有腾讯国服有，国际服绝不会有），一律只处理简中表，不受安装路径名或顶部服区切换影响
-                if is_cn_native_client:
-                    chosen_langs = ["simplified chinese"]
-                else:
-                    chosen_langs = [l for l in ("simplified chinese", "traditional chinese", "english") if l in langs_found] or langs_found
-            elif target_lang == "all":
-                chosen_langs = langs_found
-            else:
-                chosen_langs = [target_lang] if target_lang in langs_found else langs_found
+            # 关键不变量：国际服默认严禁改动根目录英文 BaseItemTypes.datc64（100% 保护 NeverSink / FilterBlade 英文掉落过滤！）
+            chosen_langs = _resolve_target_langs(
+                langs_found,
+                target_lang=target_lang,
+                is_cn_native_client=is_cn_native_client,
+                global_zh_active=global_zh_active,
+                price_only=price_only,
+                is_zh_installed=is_zh_installed,
+            )
 
-            if not chosen_langs:
-                return {"ok": False, "error": "未在游戏索引中发现可用的语言数据表 (BaseItemTypes.datc64)。"}
+            has_lang_independent_modules = bool(
+                inc_any_map_or_tab_icon or inc_uncut_gems or inc_arabic
+                or ((not price_only) and (inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp or custom_active))
+            )
+            if not chosen_langs and not has_lang_independent_modules:
+                return {"ok": False, "error": "未在游戏索引中发现可用的安全目标语言数据表 (BaseItemTypes.datc64)；为保护英文过滤，auto 模式默认不修改英文原表。"}
 
             # price_only 极速路径：优先直读与 orig_index_sha256 + zh_mode 严格绑定的物价底文件缓存
             cached_price_map: dict[str, Path] = {}
@@ -3190,13 +3353,13 @@ class PricePatchEngine:
             if price_only and orig_idx_sha:
                 cand_cache = _load_price_base_cache(bak_dir, orig_idx_sha, expected_zh_mode=effective_zh_mode)
                 if cand_cache:
-                    need_base_chk = inc_cur or inc_gems or inc_tab or inc_ws or inc_purp or inc_craft
+                    need_base_chk = (not preserve_base_names) and (inc_cur or inc_gems or inc_tab or inc_ws or inc_purp or inc_craft)
                     req_keys: list[str] = []
                     for lg in chosen_langs:
                         if need_base_chk:
-                            req_keys.append("data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64")
+                            req_keys.append(EN_BASE_REF_VPATH if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64")
                         if inc_uniq:
-                            req_keys.append("data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64")
+                            req_keys.append(EN_WORDS_REF_VPATH if lg == "english" else f"data/balance/{lg}/words.datc64")
                     if inc_map_icons:
                         req_keys.extend(WAYSTONE_DDS_PATHS.values())
                     if inc_tablet_icons:
@@ -3225,11 +3388,12 @@ class PricePatchEngine:
             word_paths: list[str] = []
             cstr_paths: list[str] = []
             mini_paths: list[str] = []
-            need_base = inc_cur or inc_gems or inc_tab or inc_ws or inc_purp or inc_craft
+            en_ref_paths: list[str] = []
+            need_base = (not preserve_base_names) and (inc_cur or inc_gems or inc_tab or inc_ws or inc_purp or inc_craft)
 
             for lg in chosen_langs:
-                bp = "data/balance/baseitemtypes.datc64" if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64"
-                wp = "data/balance/words.datc64" if lg == "english" else f"data/balance/{lg}/words.datc64"
+                bp = EN_BASE_REF_VPATH if lg == "english" else f"data/balance/{lg}/baseitemtypes.datc64"
+                wp = EN_WORDS_REF_VPATH if lg == "english" else f"data/balance/{lg}/words.datc64"
                 cp = "data/balance/clientstrings.datc64" if lg == "english" else f"data/balance/{lg}/clientstrings.datc64"
                 mp = "data/balance/minimapicons.datc64" if lg == "english" else f"data/balance/{lg}/minimapicons.datc64"
                 if need_base and bp in avail_set:
@@ -3244,6 +3408,18 @@ class PricePatchEngine:
                 if (not price_only) and inc_mini and (mp in avail_set or not avail_set):
                     mini_paths.append(mp)
                     extract_paths.append(mp)
+
+            # 只读英文基准参考表（仅用于行号 100% 精确对齐，绝不加入 base_paths/word_paths，绝不覆写！）
+            if any(bp != EN_BASE_REF_VPATH for bp in base_paths):
+                if use_price_cache or (EN_BASE_REF_VPATH in avail_set):
+                    en_ref_paths.append(EN_BASE_REF_VPATH)
+                    if EN_BASE_REF_VPATH in avail_set:
+                        extract_paths.append(EN_BASE_REF_VPATH)
+            if inc_uniq and any(wp != EN_WORDS_REF_VPATH for wp in word_paths):
+                if use_price_cache or (EN_WORDS_REF_VPATH in avail_set):
+                    en_ref_paths.append(EN_WORDS_REF_VPATH)
+                    if EN_WORDS_REF_VPATH in avail_set:
+                        extract_paths.append(EN_WORDS_REF_VPATH)
 
             tablet_csd = "data/statdescriptions/tablet_stat_descriptions.csd"
             map_csd = "data/statdescriptions/map_stat_descriptions.csd"
@@ -3406,6 +3582,41 @@ class PricePatchEngine:
                     lp = cached_price_map.get(vp)
                     if lp and lp.is_file():
                         extracted_map[vp] = lp
+                # 若旧版缓存尚未保存只读英文对齐参考表，顺带补提 1~2 份 EN 基准表并增量写入缓存（不影响已有简中底表）
+                missing_en_refs = [vp for vp in en_ref_paths if vp not in extracted_map]
+                if missing_en_refs:
+                    try:
+                        ref_paths_file = work_dir / "en_ref_paths.json"
+                        ref_paths_file.write_text(json.dumps(missing_en_refs, ensure_ascii=False), encoding="utf-8")
+                        ref_res = self._run_tool(
+                            [
+                                "extract",
+                                "--game", str(gp),
+                                "--backup-dir", str(bak_dir),
+                                "--out", str(ext_dir),
+                                "--paths-file", str(ref_paths_file),
+                                "--skip-missing-bundles",
+                            ],
+                            timeout=60,
+                        )
+                        if ref_res.get("ok"):
+                            new_ref_vpaths: list[str] = []
+                            for item in (ref_res.get("extracted") or []):
+                                vp_r = str(item.get("virtual_path") or "").lower()
+                                lp_r = Path(str(item.get("local_path") or ""))
+                                if vp_r and lp_r.is_file():
+                                    extracted_map[vp_r] = lp_r
+                                    new_ref_vpaths.append(vp_r)
+                            if orig_idx_sha and new_ref_vpaths:
+                                _save_price_base_cache(
+                                    bak_dir,
+                                    orig_idx_sha,
+                                    extracted_map,
+                                    new_ref_vpaths,
+                                    zh_mode=effective_zh_mode,
+                                )
+                    except Exception:
+                        pass
             else:
                 # 优先直接复用 apply-global-zh 导出的已本地化底表，排除重复解包并确保功能层严格叠加在简体化结果之上！
                 for vp in extract_paths:
@@ -3488,9 +3699,12 @@ class PricePatchEngine:
                         if vp and lp.is_file():
                             extracted_map[vp] = lp
 
-                # 将本次未写价的基线物价表（含简体汉化后的 BaseItemTypes/Words）+ 24 张底价图标缓存到备份目录，供后续极速 price_only 刷价秒开！
+                # 将本次未写价的基线物价表（含简体汉化后的 BaseItemTypes/Words + 只读英文对齐基准表）+ 24 张底价图标缓存到备份目录，供后续极速 price_only 刷价秒开！
                 cache_src_map = dict(extracted_map)
                 price_cache_vpaths: list[str] = list(base_paths) + list(word_paths)
+                for vp_ref in en_ref_paths:
+                    if vp_ref in cache_src_map and vp_ref not in price_cache_vpaths:
+                        price_cache_vpaths.append(vp_ref)
                 if global_zh_active:
                     for vp_zh_base in (
                         "data/balance/traditional chinese/baseitemtypes.datc64",
@@ -3673,9 +3887,23 @@ class PricePatchEngine:
                         else:
                             bookmark_warning = f"BC7书签编码降级跳过：{str(enc_res.get('error') or '未知错误')[:120]}"
 
-            # 2) 按中文优先顺序处理 `.datc64` 与 `.csd`
+            # 2) 读取只读英文基准表（绝不加入修改队列）并按中文优先顺序处理 `.datc64` 与 `.csd`
+            en_base_ref_bytes: bytes | None = None
+            if EN_BASE_REF_VPATH in extracted_map and extracted_map[EN_BASE_REF_VPATH].is_file():
+                en_base_ref_bytes = extracted_map[EN_BASE_REF_VPATH].read_bytes()
+            en_words_ref_bytes: bytes | None = None
+            if EN_WORDS_REF_VPATH in extracted_map and extracted_map[EN_WORDS_REF_VPATH].is_file():
+                en_words_ref_bytes = extracted_map[EN_WORDS_REF_VPATH].read_bytes()
+            en_ref_only_set = {
+                vp for vp in (EN_BASE_REF_VPATH, EN_WORDS_REF_VPATH)
+                if vp not in base_paths and vp not in word_paths
+            }
+
             ordered_paths = sorted(
-                [vp for vp in extracted_map if not vp.endswith((".dds", ".dds.header"))],
+                [
+                    vp for vp in extracted_map
+                    if not vp.endswith((".dds", ".dds.header")) and vp not in en_ref_only_set
+                ],
                 key=lambda vp: (
                     0 if "chinese" in vp else 1,
                     0 if "baseitemtypes" in vp else (1 if "words" in vp else (2 if "statdescriptions" in vp else 3)),
@@ -3701,7 +3929,12 @@ class PricePatchEngine:
                 )
 
                 if vpath in base_paths:
-                    new_bytes, cdict, smps = patch_base_item_types_datc64(raw, catalog, style=style)
+                    new_bytes, cdict, smps = patch_base_item_types_datc64(
+                        raw,
+                        catalog,
+                        style=style,
+                        en_ref_bytes=(None if vpath == EN_BASE_REF_VPATH else en_base_ref_bytes),
+                    )
                     hits = cdict["total"]
                     stats["base_items_patched"] += cdict["total"]
                     stats["currency_patched"] += cdict["currency"]
@@ -3711,7 +3944,13 @@ class PricePatchEngine:
                     stats["craft_bases_patched"] += cdict["craft_bases"]
                     _add_samples(smps[:8])
                 elif vpath in word_paths:
-                    new_bytes, hits, smps = patch_words_datc64(raw, catalog["uniques"], style=style)
+                    new_bytes, hits, smps = patch_words_datc64(
+                        raw,
+                        catalog["uniques"],
+                        style=style,
+                        en_ref_bytes=(None if vpath == EN_WORDS_REF_VPATH else en_words_ref_bytes),
+                        unique_prices_by_en_name=catalog.get("unique_prices_by_en_name"),
+                    )
                     stats["uniques_patched"] += hits
                     _add_samples(smps[:2])
                 elif vpath == WAYSTONE_SUBGROUPS_PATH and use_waystone_subgroups:
@@ -3915,8 +4154,9 @@ class PricePatchEngine:
                         (inc_tiers, "装备T级彩段+Alt染色"),
                         (inc_exp, "探险免疫/保险箱红绿"),
                         (inc_mini, "小地图图标放大"),
-                        (inc_purp, "预兆核心简称"),
-                        (inc_craft, "50毕业底材"),
+                        (inc_purp and not preserve_base_names, "预兆核心简称"),
+                        (inc_craft and not preserve_base_names, "50毕业底材"),
+                        (preserve_base_names, "保留原版底材名(过滤安全)"),
                         (custom_active, f"自定义高亮(图{custom_applied_counts['map']}/装{custom_applied_counts['gear']}/探{custom_applied_counts['exp']}/词{custom_applied_counts['kw']})"),
                     ) if flag
                 ]
@@ -3945,6 +4185,7 @@ class PricePatchEngine:
                     "d2c": round(d2c, 1),
                     "min_exalted": min_ex,
                     "style": style,
+                    "preserve_base_names": preserve_base_names,
                     "csd_mode": csd_mode,
                     "icon_style": icon_style,
                     "languages": chosen_langs,

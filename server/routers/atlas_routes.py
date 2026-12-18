@@ -404,7 +404,7 @@ def api_wiki_search(q: str = Query(default=""), top_k: int = Query(default=6, ge
 def api_market_prices(
     q: str = Query(default=""),
     category: str = Query(default=""),
-    limit: int = Query(default=80, ge=1, le=500),
+    limit: int = Query(default=1000, ge=1, le=2000),
 ):
     from server.poe_ninja import (
         EXCHANGE_TYPES,
