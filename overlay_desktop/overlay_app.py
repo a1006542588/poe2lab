@@ -44,7 +44,13 @@ HOTFIX_INFO = bootstrap_hotfix()
 
 from auth_client import AuthClient
 from cloud_sync import CloudSyncClient
-from filter_engine import OfflineFilterEngine
+from filter_engine import (
+    OfflineFilterEngine,
+    delete_uploaded_sound as fe_delete_uploaded_sound,
+    list_uploaded_sounds as fe_list_uploaded_sounds,
+    preview_voice_wav as fe_preview_voice_wav,
+    save_uploaded_sound as fe_save_uploaded_sound,
+)
 from hollow_grid import HollowGridOverlay
 from log_watcher import ClientLogWatcher, detect_client_txt_paths, is_likely_poe1_path
 from market_search import MarketSearchEngine
@@ -138,11 +144,13 @@ if isinstance(DEFAULT_CONFIG.get("price_patch_options"), dict):
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_font", "cn_serif")
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_subtitles", True)
     DEFAULT_CONFIG["price_patch_options"].setdefault("preserve_base_names", False)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("include_ocean_rumours", True)
 
 
 def _apply_price_patch_option_defaults(opts: dict[str, Any]) -> dict[str, Any]:
-    """确保 v2.6~v2.9 全部补丁开关与国际服汉化选项具有安全合法的默认值。"""
+    """确保 v2.6~v2.10 全部补丁开关与国际服汉化选项具有安全合法的默认值。"""
     opts.setdefault("include_arabic_numerals", True)
+    opts.setdefault("include_ocean_rumours", True)
     opts.setdefault("auto_sync_enabled", True)
     opts.setdefault("auto_sync_interval_hours", 6)
     opts.setdefault("include_global_zh", False)
@@ -151,6 +159,7 @@ def _apply_price_patch_option_defaults(opts: dict[str, Any]) -> dict[str, Any]:
     opts.setdefault("global_zh_font", "cn_serif")
     opts.setdefault("global_zh_subtitles", True)
     opts.setdefault("preserve_base_names", False)
+    opts["include_ocean_rumours"] = bool(opts.get("include_ocean_rumours", True))
     opts["include_global_zh"] = bool(opts.get("include_global_zh", False))
     opts["preserve_base_names"] = bool(opts.get("preserve_base_names", False))
     if opts.get("global_zh_mode") not in ("zh_cn_full", "zh_tw_official"):
@@ -989,6 +998,19 @@ class OverlayBridgeAPI:
 
     def filter_get_clipboard(self) -> dict[str, Any]:
         return {"ok": True, "text": get_clipboard_text()}
+
+    def filter_preview_voice(self, text: str = "") -> dict[str, Any]:
+        return fe_preview_voice_wav(str(text or ""))
+
+    def filter_save_uploaded_sound(self, item: dict[str, Any] | None = None) -> dict[str, Any]:
+        return fe_save_uploaded_sound(item if isinstance(item, dict) else {})
+
+    def filter_list_uploaded_sounds(self) -> dict[str, Any]:
+        items = fe_list_uploaded_sounds()
+        return {"ok": True, "items": items}
+
+    def filter_delete_uploaded_sound(self, filename: str = "") -> dict[str, Any]:
+        return fe_delete_uploaded_sound(str(filename or ""))
 
     def market_save_bookmark(self, title: str = "", params: dict[str, Any] | None = None) -> dict[str, Any]:
         return self._app.market_search.save_bookmark(str(title or ""), params or {})
@@ -1907,6 +1929,8 @@ class PoE2LabOverlayApp:
         self._was_poe2_running: bool = False
         self._cloud_push_timer: threading.Timer | None = None
         self._cloud_push_lock = threading.Lock()
+        self._price_req_seq: int = 0
+        self._price_req_lock = threading.Lock()
 
     def schedule_cloud_vault_auto_push(self, reason: str = "patch_options", delay: float = 2.2) -> None:
         """修改补丁开关/BD 定制后，本地已即时落盘；若用户已登录账号，则防抖静默备份至云端保险库。"""
@@ -1968,7 +1992,12 @@ class PoE2LabOverlayApp:
         return float(rates.get("divine_to_exalted") or 150.0)
 
     def _get_current_d2c(self) -> float:
-        rates = (self.trade.market_snap or {}).get("rates") or {}
+        snap = self.trade.market_snap or {}
+        rates = snap.get("rates") or {}
+        if self.cfg.get("realm") == "cn":
+            cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
+            if float(cn_rates.get("divine_to_chaos") or 0) > 0:
+                return float(cn_rates["divine_to_chaos"])
         return float(rates.get("divine_to_chaos") or 60.0)
 
     def get_farming_summary(self) -> dict[str, Any]:
@@ -2465,17 +2494,27 @@ class PoE2LabOverlayApp:
                 time.sleep(0.03)
                 focus_window(target)
 
+    def _next_price_req_seq(self) -> int:
+        with self._price_req_lock:
+            self._price_req_seq += 1
+            return self._price_req_seq
+
     def _run_popup_price_flow(self, raw_text: str, mode: str, mx: int, my: int, fetch_live: bool = True) -> None:
+        seq = self._next_price_req_seq()
         auto_hide = bool(self.cfg.get("popup_auto_hide", True))
-        loading_payload = {"mode": mode, "auto_hide": auto_hide}
+        loading_payload = {"mode": mode, "auto_hide": auto_hide, "_req_seq": seq}
         self._popup_state = {"loading": loading_payload, "result": None}
         self.show_popup_at(mx, my)
         self._push_popup_js("onPopupLoading", loading_payload)
-        self._push_js("onPriceLoading", {"mode": mode})
+        self._push_js("onPriceLoading", {"mode": mode, "_req_seq": seq})
 
         res = self.trade.price_check_item(raw_text, fetch_live_trade=fetch_live)
+        with self._price_req_lock:
+            if seq != self._price_req_seq:
+                return
         res["trigger_mode"] = mode
         res["_auto_hide"] = auto_hide
+        res["_req_seq"] = seq
         self._popup_state = {"loading": None, "result": res}
         self._push_popup_js("onPopupResult", res)
         self._push_js("onPriceResult", res)
@@ -2960,6 +2999,8 @@ class PoE2LabOverlayApp:
             if not captured or not looks_like_poe2_item(captured):
                 if diag.get("uipi_blocked"):
                     err_msg = "检测到《流放之路 2》以管理员权限运行，Windows 拦截了普通权限的快捷键复制！请点击「一键以管理员重启」立即修复。"
+                elif diag.get("source") == "capture_failed" and diag.get("reason"):
+                    err_msg = str(diag["reason"])
                 else:
                     err_msg = "未捕获到 PoE2 装备文本。请确认：① 鼠标正悬停在装备上；② 游戏为「无边框窗口化」；③ 若游戏以管理员运行，请点「管理员重启」；也可先按 Ctrl+C 再点「读取剪贴板查价」。"
                 err_payload = {
@@ -3014,9 +3055,13 @@ class PoE2LabOverlayApp:
             if use_popup:
                 self._run_popup_price_flow(captured, mode, mx, my, fetch_live=True)
             else:
+                seq = self._next_price_req_seq()
                 self.show_window("price")
-                self._push_js("onPriceLoading", {"mode": mode})
+                self._push_js("onPriceLoading", {"mode": mode, "_req_seq": seq})
                 res = self.trade.price_check_item(captured, fetch_live_trade=True)
+                with self._price_req_lock:
+                    if seq != self._price_req_seq:
+                        return
                 res["trigger_mode"] = mode
                 self._push_js("onPriceResult", res)
 

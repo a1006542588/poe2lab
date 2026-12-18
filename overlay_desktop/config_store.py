@@ -11,10 +11,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.9.0"
-HOTFIX_VERSION = "2.9.0.0"
-PATCH_ENGINE_VERSION = "2.9.0"
-PATCH_ENGINE_SUMMARY = "① 补丁显价 100% 全覆盖（只读英文行号对齐 335→631 项，补齐炸坟/维金/雕像 14 大品类、紧凑 =价签、<1E 低门槛与过滤零冲突保护）；② 掉落过滤全修复 + 100% 纯中文桌面端 Pro 过滤工坊落地（显价前缀子串兼容模式 + 一键转换本地旧过滤 + 4大场景卡）；③ 游戏内中文市集浮窗 Alt+S 补齐官方 6 大运算符（与/非/如果/数量/加权求和/加权求和 v2）与全部 91 项 1.0 筛选器、粘贴装备秒填、去噪防压价、6标签页比价、卖家黑名单、实时盯盘与内联 AI 评值！"
+APP_VERSION = "2.10.0"
+HOTFIX_VERSION = "2.10.0.0"
+PATCH_ENGINE_VERSION = "2.10.0"
+PATCH_ENGINE_SUMMARY = "① 航海传闻直显副本类型 & 挖坟计数高亮（未知水域全 20 张海洋传闻秒辨 11 挖坟 / 4 BOSS / 5 传奇商人，精准适配奥杜尔之传说 + 5 航海传说预兆简称 + 4 条残片词缀高亮 + 国服实盘物价直覆）；② 掉落过滤工坊重构真·复选框底材多选器（修失焦/断输入法/含撇号报错/补齐流派做装底材多选）与全链路音频适配（扁平根目录纯 ASCII 命名 + 内置/语音双保险永不静音 + 44.1kHz WinRT 中文 TTS 静音熔断）；③ 查价精准识别 15 项全链路大修（补丁标签剥离/4,381 件 1.0 官盘权威词典/未鉴定暗金与 20 级宝石参数/清除子串误判/拆解 3,948 条 option 词缀/防具武器局部词缀分层/全币种换算与防压价去噪）！"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -127,6 +127,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "include_tablets": True,
         "include_affix_tiers": True,
         "include_expedition_trials": True,
+        "include_ocean_rumours": True,
         "include_minimap_boost": True,
         "include_item_purposes": True,
         "include_craft_bases": True,

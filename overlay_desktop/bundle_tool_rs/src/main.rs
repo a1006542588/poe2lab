@@ -21,11 +21,12 @@ const ZH_BUNDLE_REL_BUNDLES2: &str = "poe2lab/zh_patch";
 const ZH_BUNDLE_REL_GGPK: &str = "Content/poe2lab_zh";
 const LEGACY_ZH_BUNDLE_REL_GGPK: &str = "poe2lab_zh";
 
-const DUMP_BASE_PATHS: [&str; 9] = [
+const DUMP_BASE_PATHS: [&str; 10] = [
     "data/balance/traditional chinese/baseitemtypes.datc64",
     "data/balance/traditional chinese/words.datc64",
     "data/balance/traditional chinese/clientstrings.datc64",
     "data/balance/traditional chinese/minimapicons.datc64",
+    "data/balance/traditional chinese/endgamemaps.datc64",
     "data/statdescriptions/stat_descriptions.csd",
     "data/statdescriptions/tablet_stat_descriptions.csd",
     "data/statdescriptions/map_stat_descriptions.csd",
@@ -1913,6 +1914,9 @@ fn is_target_price_path(p: &str) -> bool {
         || low == "data/balance/minimapicons.datc64"
         || low.ends_with("/waystonestashtabsubgroups.datc64")
         || low == "data/balance/waystonestashtabsubgroups.datc64"
+        || (low.starts_with("data/balance/") && low.ends_with("/endgamemaps.datc64"))
+        || low == "data/balance/endgamemaps.datc64"
+        || low == "data/balance/worldareas.datc64"
     {
         return true;
     }

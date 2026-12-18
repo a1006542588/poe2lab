@@ -1024,9 +1024,13 @@ def _send_triple_chord(mod1_vk: int, mod2_vk: int, key_vk: int) -> None:
     _send_single_key(mod1_vk, True)
 
 
-def _poll_clipboard_change(marker: str, tries: int = 8, interval: float = 0.035) -> str:
+def _poll_clipboard_change(marker: str, tries: int = 8, interval: float = 0.035, seq_before: int = 0) -> str:
     for _ in range(tries):
         time.sleep(interval)
+        if seq_before:
+            cur_seq = int(user32.GetClipboardSequenceNumber() or 0)
+            if cur_seq == seq_before:
+                continue
         cur = get_clipboard_text()
         if cur and cur != marker:
             return cur
@@ -1069,6 +1073,7 @@ def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]
     marker = "__POE2LAB_CAPTURE_SENTINEL__"
     prev_clip = get_clipboard_text()
     set_clipboard_text(marker)
+    seq_after_marker = int(user32.GetClipboardSequenceNumber() or 0)
     suppress_clipboard_watcher(2.0)
 
     # 等待触发字母键（如 D/E）与 Alt 松开
@@ -1089,7 +1094,7 @@ def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]
         _tap_key(VK_C)
     else:
         _send_chord(VK_LCONTROL, VK_C)
-    captured = _poll_clipboard_change(marker, tries=8, interval=0.035)
+    captured = _poll_clipboard_change(marker, tries=8, interval=0.035, seq_before=seq_after_marker)
     if captured:
         diag["source"] = "captured_stage1_ctrl_c"
 
@@ -1098,7 +1103,7 @@ def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]
         _release_modifiers()
         time.sleep(0.035)
         _send_triple_chord(VK_LCONTROL, VK_LMENU, VK_C)
-        captured = _poll_clipboard_change(marker, tries=8, interval=0.035)
+        captured = _poll_clipboard_change(marker, tries=8, interval=0.035, seq_before=seq_after_marker)
         if captured:
             diag["source"] = "captured_stage2_ctrl_alt_c"
 
@@ -1107,18 +1112,22 @@ def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]
         _release_modifiers()
         time.sleep(0.035)
         _send_chord_keybd_event(VK_CONTROL, VK_C)
-        captured = _poll_clipboard_change(marker, tries=7, interval=0.035)
+        captured = _poll_clipboard_change(marker, tries=7, interval=0.035, seq_before=seq_after_marker)
         if captured:
             diag["source"] = "captured_stage3_keybd_event"
 
     if not captured:
         uipi = check_uipi_status()
         diag["uipi_blocked"] = bool(uipi.get("uipi_blocked"))
+        # 恢复用户原剪贴板内容（不残留 sentinel），但严禁静默拿旧剪贴板物品伪装成当前悬停装备！
         if prev_clip and prev_clip != marker:
             set_clipboard_text(prev_clip)
-            if looks_like_poe2_item(prev_clip):
-                diag["source"] = "clipboard_fallback"
-                return prev_clip, diag
+        diag["source"] = "capture_failed"
+        diag["error"] = (
+            "检测到《流放之路 2》以管理员权限运行，请点击「管理员重启」后再按 Ctrl+D"
+            if diag["uipi_blocked"]
+            else "未检测到鼠标悬停物品，请把光标移到装备上再按 Ctrl+D"
+        )
         return "", diag
     return captured, diag
 

@@ -92,6 +92,8 @@ _LEADING_DECOR_RE = re.compile(
 
 EN_BASE_REF_VPATH = "data/balance/baseitemtypes.datc64"
 EN_WORDS_REF_VPATH = "data/balance/words.datc64"
+EN_WORLD_AREAS_REF_VPATH = "data/balance/worldareas.datc64"
+EN_ENDGAME_MAPS_VPATH = "data/balance/endgamemaps.datc64"
 
 # 经实机 1.0.0.4.3 metadata/ui/uisettings.xml `<Props id="MarkupColours">` 逐条核验的原生配色标签
 CLR_LETHAL = "brequelwarning"            # #FF3737 鲜红（致命红危 / 免疫红警）
@@ -116,6 +118,156 @@ _UNIQUE_WORD_ANCHORS = {
     "猎首", "獵首", "星芒", "均衡之符", "独创", "獨創", "奇思妙想",
     "时空之物", "時空之物", "时空之肌", "梦境碎片", "夢境碎片", "梦语之痕", "夢語之痕",
 }
+
+# =========================================================================
+# 1.0 航海海洋传闻（EndgameMaps.datc64 col[25]）全 20 个 WorldAreas.Id 精准直显映射
+# 严格禁止在 [...] 内含竖线 `|`，100% 避开 PoE2 原生 [KeywordId|DisplayText] 超链接解析器！
+# =========================================================================
+OCEAN_RUMOUR_BY_WORLD_AREA_ID: dict[str, dict[str, str]] = {
+    # --- 11 张宏大先祖秘藏（吃「奥杜尔之传说 / Aldur's Saga」强化）---
+    "ExpeditionLogBook_Heath": {
+        "zh_cn": "★【挖坟·必掉奥杜尔】天陨荒原·符文加槽",
+        "zh_tw": "★【挖墳·必掉阿德爾】殞空荒原·符文加槽",
+        "en": "★[Dig·Aldur Saga] Moor of Fallen Skies",
+    },
+    "ExpeditionLogBook_Tundra": {
+        "zh_cn": "◆【挖坟·瓦尔遗物】凛风悬崖",
+        "zh_tw": "◆【挖墳·瓦爾遺物】寒風峭壁",
+        "en": "◆[Dig·Vaal Relics] Frigid Bluffs",
+    },
+    "ExpeditionLogBook_Basin": {
+        "zh_cn": "◆【挖坟·油井大爆】死水盆地",
+        "zh_tw": "◆【挖墳·油井大爆】靜滯盆地",
+        "en": "◆[Dig·Oil Derricks] Stagnant Basin",
+    },
+    "ExpeditionLogBook_Digsite": {
+        "zh_cn": "◆【挖坟·照亮海域】掘尸遗迹",
+        "zh_tw": "◆【挖墳·照亮海域】廢棄挖掘場",
+        "en": "◆[Dig·Reveal Ocean] Exhumed Ruins",
+    },
+    "ExpeditionLogBook_Atoll": {
+        "zh_cn": "◆【挖坟·多保险箱】贫瘠环礁",
+        "zh_tw": "◆【挖墳·多保險箱】貧瘠環礁",
+        "en": "◆[Dig·Strongboxes] Barren Atoll",
+    },
+    "ExpeditionLogBook_Peninsula": {
+        "zh_cn": "◆【挖坟·高稀流亡】乱石半岛",
+        "zh_tw": "◆【挖墳·高稀流亡】崎嶇半島",
+        "en": "◆[Dig·Rogue Exiles] Craggy Peninsula",
+    },
+    "ExpeditionLogBook_Wastes": {
+        "zh_cn": "◆【挖坟·硫酸冈姆】焦灼小岛",
+        "zh_tw": "◆【挖墳·硫酸岡姆】焦灼孤島",
+        "en": "◆[Dig·Sulphite] Scorched Cay",
+    },
+    "ExpeditionLogBook_Prairie": {
+        "zh_cn": "◆【挖坟·阿兹鬼灵】牧野荒原",
+        "zh_tw": "◆【挖墳·阿茲鬼靈】闊牧遼原",
+        "en": "◆[Dig·Azmeri Wisps] Grazed Prairie",
+    },
+    "ExpeditionLogBook_Tropical": {
+        "zh_cn": "◆【挖坟·卡鲁雕塑】笼葱海岛",
+        "zh_tw": "◆【挖墳·卡魯雕塑】蓊鬱群島",
+        "en": "◆[Dig·Karui Totems] Lush Isle",
+    },
+    "ExpeditionLogBook_Reef": {
+        "zh_cn": "◆【挖坟·蛤蜊宝箱】褪色浅滩",
+        "zh_tw": "◆【挖墳·蛤蜊寶箱】白化淺灘",
+        "en": "◆[Dig·Clam Chests] Bleached Shoals",
+    },
+    "ExpeditionLogBook_Gully": {
+        "zh_cn": "◆【挖坟·效能掘虫】脱落沟壑",
+        "zh_tw": "◆【挖墳·效能掘蟲】滑塌溪谷",
+        "en": "◆[Dig·Burrowers] Sloughed Gully",
+    },
+    # --- 4 张先祖 BOSS 岛（不吃奥杜尔，占岛位）---
+    "ExpeditionSubArea_OlrothBoss": {
+        "zh_cn": "☠【BOSS·欧罗什】无名之岛",
+        "zh_tw": "☠【BOSS·奧爾羅斯】幽隱島嶼",
+        "en": "☠[BOSS·Olroth] Obscure Island",
+    },
+    "ExpeditionSubArea_UhtredBoss": {
+        "zh_cn": "☠【BOSS·乌崔德】静谧神庙",
+        "zh_tw": "☠【BOSS·烏特雷】隱密神廟",
+        "en": "☠[BOSS·Uhtred] Secluded Temple",
+    },
+    "ExpeditionSubArea_VoranaBoss": {
+        "zh_cn": "☠【BOSS·沃拉娜】恸哭悬崖",
+        "zh_tw": "☠【BOSS·沃拉娜】哀泣崖壁",
+        "en": "☠[BOSS·Vorana] Mournful Cliffside",
+    },
+    "ExpeditionSubArea_MedvedBoss": {
+        "zh_cn": "☠【BOSS·梅德维德】蔓生丛林",
+        "zh_tw": "☠【BOSS·梅德偉】蔓延叢林",
+        "en": "☠[BOSS·Medved] Sprawling Jungle",
+    },
+    # --- 5 张传奇 / 商人 / 城塞岛（非挖坟）---
+    "MapUniqueUntaintedParadise": {
+        "zh_cn": "✦【传奇·经验图】纯净乐园",
+        "zh_tw": "✦【傳奇·經驗圖】純淨樂園",
+        "en": "✦[Unique·EXP Map] Untainted Paradise",
+    },
+    "MapUniqueCastaway": {
+        "zh_cn": "✦【传奇·金币图】颠沛领域",
+        "zh_tw": "✦【傳奇·金幣圖】漂流者之所",
+        "en": "✦[Unique·Gold Map] Castaway",
+    },
+    "MapUniqueLake": {
+        "zh_cn": "✦【传奇·魔镜复制】千裂泽",
+        "zh_tw": "✦【傳奇·魔鏡複製】破裂迷湖",
+        "en": "✦[Unique·Mirror Copy] The Fractured Lake",
+    },
+    "MapUniqueMerchant03_Raft": {
+        "zh_cn": "✦【商人·免费暗金】顿悟时刻",
+        "zh_tw": "✦【商人·免費暗金】禪意時刻",
+        "en": "✦[Merchant·Free Unique] Moment of Zen",
+    },
+    "MapUberBoss_JadeCitadel": {
+        "zh_cn": "☠【城塞BOSS】青玉群岛",
+        "zh_tw": "☠【城塞BOSS】翠玉群島",
+        "en": "☠[Citadel BOSS] The Jade Isles",
+    },
+}
+
+_OCEAN_CLUE_ANCHORS_RAW: tuple[str, ...] = (
+    # EN original clues
+    "All that glitters...", "Almost paradise.", "A good fellow...", "Reflective waters...",
+    "Crazed Chieftain...", "Somethin' fishy...", "End of the circle...", "The last to fall...",
+    "Stardrinker...", "Origin of the fall...", "Nothin' to drink...", "Unknown ruins...",
+    "It's dry at least...", "Fallen stars...", "Endless cliffs...", "Warm but risky...",
+    "Bleak and awful...", "Wild roaming free...", "Cold as ice...", "Sulphite!",
+    # SC original clues
+    "所有闪闪发光之物……", "近乎天堂。", "一个好人……", "倒映的水面……",
+    "疯狂的酋长……", "有点可疑……", "循环的尽头……", "最后一个倒下……",
+    "吞星者……", "陨落的源头……", "没东西喝……", "未知的废墟……",
+    "至少很干燥……", "坠落的星辰……", "无尽的悬崖……", "温暖但危险……",
+    "荒凉而可怕……", "肆意奔走的野性……", "寒冷如冰……", "亚硫酸！",
+    # TC original clues (and zh_cn_full converted forms normalized via _norm_key)
+    "閃光的未必是金……", "好人一個……", "映照水域……", "瘋狂酋長……",
+    "有點可疑……", "圓環的終點……", "最後倒下者……", "飲星者……",
+    "墮落的起源……", "沒東西可喝……", "未知的遺跡……", "至少很乾燥……",
+    "殞落群星……", "無盡懸崖……", "溫暖但危險……", "荒涼又糟糕……",
+    "野性自由遊蕩……", "冷如寒冰……", "硫酸！",
+)
+_OCEAN_CLUE_ANCHORS_CACHE: set[str] | None = None
+
+
+def _get_ocean_clue_anchors() -> set[str]:
+    """返回经 _norm_key 归一化后的海洋传闻列锚点集合（覆盖 EN / 简中 / 繁中 / 简中汉化后 / 已补丁幂等形态）。"""
+    global _OCEAN_CLUE_ANCHORS_CACHE
+    if _OCEAN_CLUE_ANCHORS_CACHE is None:
+        s: set[str] = set()
+        for raw in _OCEAN_CLUE_ANCHORS_RAW:
+            nk = _norm_key(raw)
+            if nk:
+                s.add(nk)
+        for entry in OCEAN_RUMOUR_BY_WORLD_AREA_ID.values():
+            for txt in entry.values():
+                nk = _norm_key(txt)
+                if nk:
+                    s.add(nk)
+        _OCEAN_CLUE_ANCHORS_CACHE = s
+    return _OCEAN_CLUE_ANCHORS_CACHE
 
 # =========================================================================
 # 1.0 官方实机精确 Metadata/Items/... ID 映射表（简中 / 繁中 / 英文 100% 精准）
@@ -211,6 +363,12 @@ _ITEM_PURPOSE_BY_ID: dict[str, str] = {
     "Metadata/Items/Currency/OmenSellVendorRandomise": "卖店重随机",
     "Metadata/Items/Currency/OmenTormentedMonsterReleased": "释放魂灵",
     "Metadata/Items/Currency/OmenRogueExileSummonsPartyMember": "流亡增援",
+    # --- 5 种 1.0 航海传说预兆 ---
+    "Metadata/Items/Expedition/Expedition2LogbookSpecial": "强化挖坟词缀",
+    "Metadata/Items/Expedition/Expedition2LogbookOlroth": "必出欧罗什",
+    "Metadata/Items/Expedition/Expedition2LogbookUhtred": "必出乌崔德",
+    "Metadata/Items/Expedition/Expedition2LogbookVorana": "必出沃拉娜",
+    "Metadata/Items/Expedition/Expedition2LogbookMedved": "必出梅德维德",
     # --- 16 经典灵魂核心 ---
     "Metadata/Items/SoulCores/SoulCoreMaxLife": "生命/回血",
     "Metadata/Items/SoulCores/SoulCoreMaxMana": "魔力上限",
@@ -594,7 +752,19 @@ _WAYSTONE_DANGER_SAFE_RULES: dict[str, tuple[str, str, str, str]] = {
     # 穿透至 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
     "map_unique_monster_num_additional_modifiers": (CLR_T1_PURPLE, "T1核心·传奇加词", "any", ""),
     "map_verisium_stack_size_+%": (CLR_T1_PURPLE, "T1核心·维金增产", "pos", ""),
+    # 奥杜尔之传说（Aldur's Saga）施加给宏大先祖秘藏的 4 条核心强化词缀
+    "map_expedition2_remnants_have_at_least_x_slots": (CLR_T0_GOLD, "★奥杜尔·保底残片槽", "pos", ""),
+    "map_logbook_has_at_least_1_expedition2_remnant_with_at_least_x_slots": (CLR_T0_GOLD, "★奥杜尔·高槽残片", "pos", ""),
+    "map_logbook_has_at_least_1_expedition2_remnant_with_a_power_rune": (CLR_T0_GOLD, "★奥杜尔·力量符文", "any", ""),
+    "map_expedition2_remnant_generation_has_x_lucky_rolls": (CLR_PROFIT, "★奥杜尔·残片幸运", "pos", ""),
 }
+
+_ALDUR_SAGA_STAT_IDS: tuple[str, ...] = (
+    "map_expedition2_remnants_have_at_least_x_slots",
+    "map_logbook_has_at_least_1_expedition2_remnant_with_at_least_x_slots",
+    "map_logbook_has_at_least_1_expedition2_remnant_with_a_power_rune",
+    "map_expedition2_remnant_generation_has_x_lucky_rolls",
+)
 
 # 4) 装备词缀 T 级原生真彩色分段规则（stat_descriptions.csd — 无需按 Alt 即显耀金T1 / 亮紫T2 / 亮青T3！）
 # stat_id -> (target_range_token, [(new_range, color_tag_or_empty, badge_or_empty), ...])
@@ -884,6 +1054,7 @@ DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "include_minimap_boost": True,
     "include_item_purposes": True,
     "include_craft_bases": True,
+    "include_ocean_rumours": True,
     "preserve_base_names": False,        # True = 跳过修改 BaseItemTypes.datc64 名称，100% 严格 BaseType == 过滤兼容
     "csd_mode": "color_and_tag",
     "min_exalted": 1.0,
@@ -912,6 +1083,7 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_minimap_boost": True,
         "include_item_purposes": True,
         "include_craft_bases": True,
+        "include_ocean_rumours": True,
         "csd_mode": "color_and_tag",
         "min_exalted": 1.0,
         "style": "prefix",
@@ -933,6 +1105,7 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_minimap_boost": True,
         "include_item_purposes": False,
         "include_craft_bases": False,
+        "include_ocean_rumours": True,
         "csd_mode": "color_only",
         "min_exalted": 1.0,
         "style": "prefix",
@@ -954,6 +1127,7 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_minimap_boost": False,
         "include_item_purposes": False,
         "include_craft_bases": False,
+        "include_ocean_rumours": True,
         "csd_mode": "color_and_tag",
         "min_exalted": 1.0,
         "style": "prefix",
@@ -1572,7 +1746,7 @@ def format_inline_price(
     if ex <= 0.0 or ex < min_thr:
         return ""
     d2e_safe = max(20.0, float(d2e or 180.0))
-    d2c_safe = max(10.0, float(d2c or 60.0))
+    d2c_safe = max(1.0, float(d2c or 60.0))
     e_per_c = d2e_safe / d2c_safe
     div_v = ex / d2e_safe
 
@@ -1665,6 +1839,9 @@ class Datc64Table:
     def get_u64(self, row_idx: int, col_off: int) -> int:
         return struct.unpack_from("<Q", self.fixed_rows, row_idx * self.row_len + col_off)[0]
 
+    def get_i64(self, row_idx: int, col_off: int) -> int:
+        return struct.unpack_from("<q", self.fixed_rows, row_idx * self.row_len + col_off)[0]
+
     def set_u64(self, row_idx: int, col_off: int, val: int) -> None:
         struct.pack_into("<Q", self.fixed_rows, row_idx * self.row_len + col_off, int(val))
 
@@ -1703,7 +1880,7 @@ class Datc64Table:
         self._appended_cache[new_text] = new_off
         self.set_u64(row_idx, col_off, new_off)
 
-    def detect_string_column(self, preferred_off: int, anchors: set[str]) -> int:
+    def detect_string_column(self, preferred_off: int, anchors: set[str], *, step: int = 4) -> int:
         sample_step = max(1, self.row_count // 1200)
         check_rows = sorted(set(list(range(min(600, self.row_count))) + list(range(0, self.row_count, sample_step))))
 
@@ -1720,10 +1897,17 @@ class Datc64Table:
         if _score_offset(preferred_off) >= 2:
             return preferred_off
         best_off, best_hits = -1, 0
-        for off in range(0, self.row_len - 7, 4):
+        scan_step = max(1, int(step))
+        for off in range(0, self.row_len - 7, scan_step):
             sc = _score_offset(off)
             if sc > best_hits:
                 best_hits, best_off = sc, off
+        # 兼容非 4 字节对齐列（如 EndgameMaps.datc64 col[25] @ off=227）
+        if best_hits == 0 and scan_step != 1:
+            for off in range(0, self.row_len - 7, 1):
+                sc = _score_offset(off)
+                if sc > best_hits:
+                    best_hits, best_off = sc, off
         if best_off >= 0 and best_hits >= 1:
             return best_off
         valid_pref = sum(1 for r in check_rows[:80] if (self.read_string(r, preferred_off) or "").strip())
@@ -1738,6 +1922,28 @@ class Datc64Table:
 # =========================================================================
 # Catalog Builder & `.datc64` Patchers
 # =========================================================================
+
+# 核心通货英文名 -> BaseItemTypes 精确内部 ID（用于国服实盘与国际服实时行情双向同步覆盖保底表）
+_CORE_CURRENCY_EN_TO_ID: dict[str, str] = {
+    "mirror of kalandra": "Metadata/Items/Currency/CurrencyDuplicate",
+    "chaos orb": "Metadata/Items/Currency/CurrencyRerollRare",
+    "orb of chance": "Metadata/Items/Currency/CurrencyUpgradeRandomly",
+    "orb of annulment": "Metadata/Items/Currency/CurrencyRemoveMod",
+    "vaal orb": "Metadata/Items/Currency/CurrencyCorrupt",
+    "fracturing orb": "Metadata/Items/Currency/CurrencyFracture",
+}
+
+# 国服常见社区别名 <-> 官方译名 / 英文名双向映射（如国服常称「无效石」为「剥离石」）
+_CN_LIVE_ALIAS_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("混沌石", "Chaos Orb"),
+    ("无效石", "無效石", "剥离石", "剝離石", "Orb of Annulment"),
+    ("机会石", "機會石", "Orb of Chance"),
+    ("瓦尔宝珠", "瓦爾寶珠", "瓦尔石", "瓦爾石", "Vaal Orb"),
+    ("卡兰德的魔镜", "卡蘭德的魔鏡", "Mirror of Kalandra"),
+    ("破溃宝珠", "破裂寶珠", "Fracturing Orb"),
+    ("猎首", "獵首", "Headhunter"),
+)
+
 
 def build_price_catalog(
     market_snap: dict[str, Any] | None,
@@ -1754,10 +1960,85 @@ def build_price_catalog(
     include_item_purposes: bool = True,
     include_craft_bases: bool = True,
 ) -> dict[str, Any]:
+    is_cn_realm = str(realm or "").strip().lower() == "cn"
+    cn_live_obj = ((market_snap or {}).get("cn_live") or {}) if (is_cn_realm and isinstance(market_snap, dict)) else {}
+    cn_prices_map: dict[str, Any] = (
+        cn_live_obj.get("prices_map") if isinstance(cn_live_obj, dict) and isinstance(cn_live_obj.get("prices_map"), dict) else {}
+    )
+    cn_live_rates: dict[str, Any] = (
+        cn_live_obj.get("rates") if isinstance(cn_live_obj, dict) and isinstance(cn_live_obj.get("rates"), dict) else {}
+    )
+
     d2e_safe = max(20.0, float(d2e or 180.0))
-    d2c_safe = max(10.0, float(d2c or 60.0))
+    d2c_raw = float(d2c or 60.0)
+    if is_cn_realm:
+        cn_d2c = float(cn_live_rates.get("divine_to_chaos") or 0.0)
+        if cn_d2c > 0:
+            d2c_raw = cn_d2c
+        else:
+            cn_chaos_rec = cn_prices_map.get("混沌石") or cn_prices_map.get("chaos orb")
+            if isinstance(cn_chaos_rec, dict):
+                ch_ex = float(cn_chaos_rec.get("exalted") or 0.0)
+                if ch_ex > 0:
+                    d2c_raw = d2e_safe / ch_ex
+    d2c_safe = max(1.0, d2c_raw)
     e_per_c = d2e_safe / d2c_safe
     scale = max(0.5, d2e_safe / 180.0)
+
+    # 构建国服实盘价格索引（兼容原始键、小写英文键、繁简归一化键与社区常用别名）
+    cn_live_by_norm: dict[str, dict[str, Any]] = {}
+    if is_cn_realm:
+        alias_expand: dict[str, tuple[str, ...]] = {}
+        for grp in _CN_LIVE_ALIAS_GROUPS:
+            for gname in grp:
+                alias_expand[_norm_key(gname)] = grp
+        for k_raw, v_rec in cn_prices_map.items():
+            if not isinstance(v_rec, dict):
+                continue
+            cand_keys = [str(k_raw or ""), str(v_rec.get("name_cn") or ""), str(v_rec.get("name_en") or ""), str(v_rec.get("name") or "")]
+            for ck in cand_keys:
+                nk_c = _norm_key(ck)
+                if not nk_c:
+                    continue
+                cn_live_by_norm[nk_c] = v_rec
+                for al in alias_expand.get(nk_c, ()):
+                    cn_live_by_norm.setdefault(_norm_key(al), v_rec)
+        for ci in (cn_live_obj.get("items") or []) if isinstance(cn_live_obj, dict) else ():
+            if not isinstance(ci, dict):
+                continue
+            for ck in (str(ci.get("name_cn") or ""), str(ci.get("name_en") or ""), str(ci.get("name") or "")):
+                nk_c = _norm_key(ck)
+                if nk_c:
+                    cn_live_by_norm.setdefault(nk_c, ci)
+                    for al in alias_expand.get(nk_c, ()):
+                        cn_live_by_norm.setdefault(_norm_key(al), ci)
+
+    def _lookup_cn_live(names_list: list[str]) -> dict[str, Any] | None:
+        if not is_cn_realm or not (cn_prices_map or cn_live_by_norm):
+            return None
+        for nm in names_list:
+            hit = cn_prices_map.get(nm) or cn_prices_map.get(nm.lower())
+            if isinstance(hit, dict):
+                return hit
+        for nm in names_list:
+            hit = cn_live_by_norm.get(_norm_key(nm))
+            if isinstance(hit, dict):
+                return hit
+        return None
+
+    def _cn_rec_to_ex(rec: dict[str, Any]) -> float:
+        div_live = float(rec.get("divine") or 0.0)
+        ex_live = float(rec.get("exalted") or 0.0)
+        if div_live >= 0.95:
+            return div_live * d2e_safe
+        if ex_live > 0:
+            return ex_live
+        if div_live > 0:
+            return div_live * d2e_safe
+        ch_live = float(rec.get("chaos") or 0.0)
+        if ch_live > 0:
+            return ch_live * e_per_c
+        return 0.0
 
     base_prices_by_name: dict[str, str] = {}
     base_prices_by_en_name: dict[str, str] = {}
@@ -1791,6 +2072,19 @@ def build_price_catalog(
         )
         if lbl:
             base_prices_by_id[rid] = lbl
+
+    def _sync_core_currency_id(names_list: list[str], en_nm_s: str, ex_v: float) -> None:
+        if not include_currency or ex_v <= 0:
+            return
+        cand_en = _norm_key(en_nm_s) if en_nm_s else ""
+        if cand_en in _CORE_CURRENCY_EN_TO_ID:
+            _put_id(_CORE_CURRENCY_EN_TO_ID[cand_en], ex_v)
+            return
+        for nm in names_list:
+            nk = _norm_key(nm)
+            if nk in _CORE_CURRENCY_EN_TO_ID:
+                _put_id(_CORE_CURRENCY_EN_TO_ID[nk], ex_v)
+                return
 
     if include_currency:
         core_currency_names = [
@@ -1828,17 +2122,29 @@ def build_price_catalog(
             continue
         cat = str(it.get("category") or it.get("group") or "").lower()
         api_type = str(it.get("api_type") or "").lower()
-        ex_v = float(it.get("exalted") or 0.0)
-        if ex_v <= 0 and float(it.get("divine") or 0.0) > 0:
-            ex_v = float(it.get("divine")) * d2e_safe
-        if ex_v <= 0:
-            continue
         en_nm = str(it.get("name_en") or "").strip()
         raw_n = str(it.get("name") or "").strip()
         if not en_nm and raw_n and raw_n.isascii():
             en_nm = raw_n
         names = [str(it.get("name_cn") or "").strip(), en_nm, raw_n]
         names = [n for n in names if n]
+
+        if is_cn_realm:
+            cn_hit = _lookup_cn_live(names)
+            if cn_hit is not None:
+                ex_v = _cn_rec_to_ex(cn_hit)
+            else:
+                div_it = float(it.get("divine") or 0.0)
+                if div_it > 0:
+                    ex_v = div_it * d2e_safe
+                else:
+                    ex_v = float(it.get("exalted") or 0.0)
+        else:
+            ex_v = float(it.get("exalted") or 0.0)
+            if ex_v <= 0 and float(it.get("divine") or 0.0) > 0:
+                ex_v = float(it.get("divine")) * d2e_safe
+        if ex_v <= 0:
+            continue
 
         for nm in names:
             wm = re.search(r"(?:waystone.*tier\s*(\d{1,2})|(?:引路石|換界石)[^\d]{0,4}(\d{1,2}))", nm, re.I)
@@ -1885,6 +2191,56 @@ def build_price_catalog(
                     _put_name(base_prices_by_name, nm, ex_v, clear_below_min=True)
                 if en_nm:
                     _put_name(base_prices_by_en_name, en_nm, ex_v, clear_below_min=True)
+                _sync_core_currency_id(names, en_nm, ex_v)
+
+    # 国服实盘 prices_map 兜底直写：确保即使 market_snap["items"] 缺失或别名不同，国服实盘价仍 100% 生效
+    if is_cn_realm and cn_prices_map:
+        seen_recs: set[int] = set()
+        alias_by_norm: dict[str, tuple[str, ...]] = {}
+        for grp in _CN_LIVE_ALIAS_GROUPS:
+            for gname in grp:
+                alias_by_norm[_norm_key(gname)] = grp
+        for k_raw, rec in cn_prices_map.items():
+            if not isinstance(rec, dict):
+                continue
+            rid_obj = id(rec)
+            if rid_obj in seen_recs:
+                continue
+            seen_recs.add(rid_obj)
+            ex_v = _cn_rec_to_ex(rec)
+            if ex_v <= 0:
+                continue
+            cn_nm = str(rec.get("name_cn") or "").strip()
+            en_nm = str(rec.get("name_en") or "").strip()
+            raw_k = str(k_raw or "").strip()
+            if not en_nm and raw_k and raw_k.isascii():
+                en_nm = raw_k
+            cands = [n for n in (cn_nm, en_nm, raw_k) if n]
+            expanded: list[str] = list(cands)
+            for nm in cands:
+                for al in alias_by_norm.get(_norm_key(nm), ()):
+                    if al not in expanded:
+                        expanded.append(al)
+                        if not en_nm and al.isascii():
+                            en_nm = al
+            cat = str(rec.get("category") or rec.get("group") or "").lower()
+            is_uniq_rec = any(k in cat for k in ("unique", "传奇", "暗金", "weapon", "armour", "accessory", "jewel", "flask")) or any(
+                _norm_key(nm) in unique_prices or _norm_key(nm) in unique_prices_by_en_name or _norm_key(nm) in _UNIQUE_WORD_ANCHORS
+                for nm in expanded
+            )
+            if is_uniq_rec:
+                if include_uniques:
+                    for nm in expanded:
+                        _put_name(unique_prices, nm, ex_v, clear_below_min=True)
+                    if en_nm:
+                        _put_name(unique_prices_by_en_name, en_nm, ex_v, clear_below_min=True)
+            else:
+                if include_currency:
+                    for nm in expanded:
+                        _put_name(base_prices_by_name, nm, ex_v, clear_below_min=True)
+                        if nm.isascii():
+                            _put_name(base_prices_by_en_name, nm, ex_v, clear_below_min=True)
+                    _sync_core_currency_id(expanded, en_nm, ex_v)
 
     if include_waystones:
         for rid, (tier_num, fallback_ex) in _WAYSTONE_BY_ID.items():
@@ -2172,6 +2528,94 @@ def patch_minimap_icons_datc64(raw_bytes: bytes) -> tuple[bytes, int]:
         if changed:
             patched += 1
     return (tbl.to_bytes() if patched > 0 else raw_bytes), patched
+
+
+_OCEAN_SHOWCASE_WA_IDS: tuple[str, ...] = (
+    "ExpeditionLogBook_Heath",
+    "ExpeditionLogBook_Tundra",
+    "ExpeditionLogBook_Basin",
+    "ExpeditionSubArea_OlrothBoss",
+    "MapUniqueUntaintedParadise",
+    "MapUniqueLake",
+)
+
+
+def patch_endgame_maps_datc64(
+    raw_bytes: bytes,
+    world_areas_bytes: bytes,
+    *,
+    lang: str = "zh_cn",
+) -> tuple[bytes, int, list[str]]:
+    """安全改写 EndgameMaps.datc64 col[25]（海洋传闻 / Ocean Clues）为精准直显副本类型与挖坟高亮。
+
+    通过只读基准表 `WorldAreas.datc64` (off=0 Id 列) 建立 `wa_row_idx -> WorldAreas.Id` 映射，
+    使用 `detect_string_column(227, anchors, step=1)` 动态定位传闻字符串列（兼容未来版本偏移变化），
+    仅改写命中 20 张海洋传闻岛屿行，其余全部行与字段 100% 逐字节保持原样。
+    """
+    if not raw_bytes or not world_areas_bytes:
+        return raw_bytes, 0, []
+
+    wa_tbl = Datc64Table(world_areas_bytes)
+    if wa_tbl.row_count == 0 or wa_tbl.row_len < 8:
+        return raw_bytes, 0, []
+    wa_id_by_row: dict[int, str] = {}
+    for r in range(wa_tbl.row_count):
+        wid = wa_tbl.read_string(r, 0)
+        if wid:
+            wa_id_by_row[r] = wid
+
+    em_tbl = Datc64Table(raw_bytes)
+    if em_tbl.row_count == 0 or em_tbl.row_len < 16:
+        return raw_bytes, 0, []
+
+    clue_off = em_tbl.detect_string_column(227, _get_ocean_clue_anchors(), step=1)
+
+    lang_norm = str(lang or "zh_cn").strip().lower()
+    if lang_norm in ("zh_tw", "traditional chinese", "tc", "tw"):
+        lang_key = "zh_tw"
+    elif lang_norm in ("en", "english"):
+        lang_key = "en"
+    else:
+        lang_key = "zh_cn"
+
+    patched = 0
+    showcase_hits: dict[str, str] = {}
+    other_samples: list[str] = []
+
+    for r in range(em_tbl.row_count):
+        wa_row_idx = em_tbl.get_i64(r, 0)
+        if not (0 <= wa_row_idx < wa_tbl.row_count):
+            continue
+        wa_id = wa_id_by_row.get(wa_row_idx)
+        if not wa_id:
+            continue
+        entry = OCEAN_RUMOUR_BY_WORLD_AREA_ID.get(wa_id)
+        if not entry:
+            continue
+        new_text = entry.get(lang_key) or entry.get("zh_cn") or ""
+        if not new_text:
+            continue
+        # 防御性校验：严禁 [...] 内出现竖线 `|` 触发 PoE2 词条超链接解析器
+        if "[" in new_text and "|" in new_text:
+            new_text = new_text.replace("|", "·")
+        orig_text = em_tbl.read_string(r, clue_off)
+        if orig_text != new_text:
+            em_tbl.write_string(r, clue_off, new_text)
+            patched += 1
+            if wa_id in _OCEAN_SHOWCASE_WA_IDS:
+                showcase_hits[wa_id] = new_text
+            elif len(other_samples) < 6:
+                other_samples.append(new_text)
+
+    samples: list[str] = []
+    for wid in _OCEAN_SHOWCASE_WA_IDS:
+        if wid in showcase_hits and len(samples) < 6:
+            samples.append(showcase_hits[wid])
+    for s in other_samples:
+        if s not in samples and len(samples) < 6:
+            samples.append(s)
+
+    return (em_tbl.to_bytes() if patched > 0 else raw_bytes), patched, samples
 
 
 def patch_waystone_stash_tab_subgroups_datc64(raw_bytes: bytes) -> tuple[bytes, int]:
@@ -2954,6 +3398,7 @@ class PricePatchEngine:
         inc_mini = bool(opts.get("include_minimap_boost", True))
         inc_purp = bool(opts.get("include_item_purposes", True))
         inc_craft = bool(opts.get("include_craft_bases", True))
+        inc_ocean = bool(opts.get("include_ocean_rumours", True))
         preserve_base_names = bool(opts.get("preserve_base_names", False))
         csd_mode = "color_only" if str(opts.get("csd_mode") or "color_and_tag") == "color_only" else "color_and_tag"
         _raw_min_ex = opts.get("min_exalted", DEFAULT_PRICE_PATCH_OPTIONS["min_exalted"])
@@ -2987,7 +3432,7 @@ class PricePatchEngine:
         has_any_functional = bool(
             inc_any_map_or_tab_icon or inc_uncut_gems or inc_arabic or inc_cur or inc_gems or inc_uniq
             or inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp
-            or inc_mini or inc_purp or inc_craft or custom_active
+            or inc_mini or inc_purp or inc_craft or inc_ocean or custom_active
         )
 
         bak_dir = _game_backup_dir(gp)
@@ -3342,7 +3787,7 @@ class PricePatchEngine:
 
             has_lang_independent_modules = bool(
                 inc_any_map_or_tab_icon or inc_uncut_gems or inc_arabic
-                or ((not price_only) and (inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp or custom_active))
+                or ((not price_only) and (inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp or inc_ocean or custom_active))
             )
             if not chosen_langs and not has_lang_independent_modules:
                 return {"ok": False, "error": "未在游戏索引中发现可用的安全目标语言数据表 (BaseItemTypes.datc64)；为保护英文过滤，auto 模式默认不修改英文原表。"}
@@ -3388,6 +3833,7 @@ class PricePatchEngine:
             word_paths: list[str] = []
             cstr_paths: list[str] = []
             mini_paths: list[str] = []
+            ocean_map_lang_by_path: dict[str, str] = {}
             en_ref_paths: list[str] = []
             need_base = (not preserve_base_names) and (inc_cur or inc_gems or inc_tab or inc_ws or inc_purp or inc_craft)
 
@@ -3396,6 +3842,7 @@ class PricePatchEngine:
                 wp = EN_WORDS_REF_VPATH if lg == "english" else f"data/balance/{lg}/words.datc64"
                 cp = "data/balance/clientstrings.datc64" if lg == "english" else f"data/balance/{lg}/clientstrings.datc64"
                 mp = "data/balance/minimapicons.datc64" if lg == "english" else f"data/balance/{lg}/minimapicons.datc64"
+                emp = EN_ENDGAME_MAPS_VPATH if lg == "english" else f"data/balance/{lg}/endgamemaps.datc64"
                 if need_base and bp in avail_set:
                     base_paths.append(bp)
                     extract_paths.append(bp)
@@ -3408,8 +3855,23 @@ class PricePatchEngine:
                 if (not price_only) and inc_mini and (mp in avail_set or not avail_set):
                     mini_paths.append(mp)
                     extract_paths.append(mp)
+                if (not price_only) and inc_ocean and (emp in avail_set or not avail_set):
+                    if lg == "simplified chinese":
+                        em_lang = "zh_cn"
+                    elif lg == "traditional chinese":
+                        em_lang = "zh_cn" if (global_zh_active and global_zh_mode == "zh_cn_full") else "zh_tw"
+                    else:
+                        em_lang = "en"
+                    ocean_map_lang_by_path[emp] = em_lang
+                    extract_paths.append(emp)
 
-            # 只读英文基准参考表（仅用于行号 100% 精确对齐，绝不加入 base_paths/word_paths，绝不覆写！）
+            # 英文国际服未开汉化且 target_lang="auto" 仅命中英文时，可安全改写英文根表 endgamemaps.datc64（绝不影响掉落过滤与物品名！）
+            if (not price_only) and inc_ocean and not ocean_map_lang_by_path and target_lang == "auto":
+                if EN_ENDGAME_MAPS_VPATH in avail_set:
+                    ocean_map_lang_by_path[EN_ENDGAME_MAPS_VPATH] = "en"
+                    extract_paths.append(EN_ENDGAME_MAPS_VPATH)
+
+            # 只读英文基准参考表（仅用于行号 100% 精确对齐，绝不加入修改队列，绝不覆写！）
             if any(bp != EN_BASE_REF_VPATH for bp in base_paths):
                 if use_price_cache or (EN_BASE_REF_VPATH in avail_set):
                     en_ref_paths.append(EN_BASE_REF_VPATH)
@@ -3420,6 +3882,8 @@ class PricePatchEngine:
                     en_ref_paths.append(EN_WORDS_REF_VPATH)
                     if EN_WORDS_REF_VPATH in avail_set:
                         extract_paths.append(EN_WORDS_REF_VPATH)
+            if ocean_map_lang_by_path and (EN_WORLD_AREAS_REF_VPATH in avail_set or not avail_set):
+                extract_paths.append(EN_WORLD_AREAS_REF_VPATH)
 
             tablet_csd = "data/statdescriptions/tablet_stat_descriptions.csd"
             map_csd = "data/statdescriptions/map_stat_descriptions.csd"
@@ -3429,7 +3893,7 @@ class PricePatchEngine:
 
             use_tablet_csd = (not price_only) and inc_tab and (tablet_csd in avail_set)
             use_map_csd = (not price_only) and (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set)
-            use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab or has_custom_main) and (main_csd in avail_set)
+            use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab or inc_ocean or has_custom_main) and (main_csd in avail_set)
             use_exp_csd = (not price_only) and (inc_exp or has_custom_exp) and (exp_csd in avail_set)
             use_chest_csd = (not price_only) and inc_exp and (chest_csd in avail_set)
 
@@ -3501,10 +3965,15 @@ class PricePatchEngine:
             if not price_only:
                 if inc_haz:
                     main_simple.update(_WAYSTONE_DANGER_SAFE_RULES)
-                elif inc_tab:
-                    # 即使关闭高危警告，也补上穿透到 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
-                    for k_tab in ("map_unique_monster_num_additional_modifiers", "map_verisium_stack_size_+%"):
-                        main_simple[k_tab] = _WAYSTONE_DANGER_SAFE_RULES[k_tab]
+                else:
+                    if inc_tab:
+                        # 即使关闭高危警告，也补上穿透到 stat_descriptions.csd 的 2 条活跃 1.0 石板词缀
+                        for k_tab in ("map_unique_monster_num_additional_modifiers", "map_verisium_stack_size_+%"):
+                            main_simple[k_tab] = _WAYSTONE_DANGER_SAFE_RULES[k_tab]
+                    if inc_ocean:
+                        # 即使关闭高危警告，也保留奥杜尔之传说（Aldur's Saga）4 条挖坟强化词缀高亮
+                        for k_aldur in _ALDUR_SAGA_STAT_IDS:
+                            main_simple[k_aldur] = _WAYSTONE_DANGER_SAFE_RULES[k_aldur]
             main_splits = dict(_GEAR_AFFIX_RANGE_SPLIT_RULES) if ((not price_only) and inc_tiers) else {}
             main_dynamic_min: dict[str, tuple[float, str, str]] = {}
             exp_simple: dict[str, tuple[str, str, str, str]] = dict(_EXPEDITION_RELIC_CSD_RULES) if ((not price_only) and inc_exp) else {}
@@ -3746,6 +4215,8 @@ class PricePatchEngine:
                 "expedition_chest_patched": 0,
                 "client_strings_patched": 0,
                 "minimap_icons_patched": 0,
+                "ocean_rumours": 0,
+                "ocean_rumours_patched": 0,
             }
             staged_count = 0
             samples: list[str] = []
@@ -3894,10 +4365,14 @@ class PricePatchEngine:
             en_words_ref_bytes: bytes | None = None
             if EN_WORDS_REF_VPATH in extracted_map and extracted_map[EN_WORDS_REF_VPATH].is_file():
                 en_words_ref_bytes = extracted_map[EN_WORDS_REF_VPATH].read_bytes()
+            world_areas_ref_bytes: bytes | None = None
+            if EN_WORLD_AREAS_REF_VPATH in extracted_map and extracted_map[EN_WORLD_AREAS_REF_VPATH].is_file():
+                world_areas_ref_bytes = extracted_map[EN_WORLD_AREAS_REF_VPATH].read_bytes()
             en_ref_only_set = {
                 vp for vp in (EN_BASE_REF_VPATH, EN_WORDS_REF_VPATH)
                 if vp not in base_paths and vp not in word_paths
             }
+            en_ref_only_set.add(EN_WORLD_AREAS_REF_VPATH)
 
             ordered_paths = sorted(
                 [
@@ -3962,6 +4437,15 @@ class PricePatchEngine:
                 elif vpath in mini_paths:
                     new_bytes, hits = patch_minimap_icons_datc64(raw)
                     stats["minimap_icons_patched"] += hits
+                elif vpath in ocean_map_lang_by_path and world_areas_ref_bytes:
+                    new_bytes, hits, smps = patch_endgame_maps_datc64(
+                        raw,
+                        world_areas_ref_bytes,
+                        lang=ocean_map_lang_by_path[vpath],
+                    )
+                    stats["ocean_rumours"] += hits
+                    stats["ocean_rumours_patched"] += hits
+                    _add_samples(smps[:4])
                 elif vpath == tablet_csd and (tablet_simple or tablet_splits):
                     new_bytes, hits, smps = patch_csd_advanced(
                         raw, simple_rules=tablet_simple, split_rules=tablet_splits, csd_mode=csd_mode
@@ -4154,6 +4638,7 @@ class PricePatchEngine:
                         (inc_tiers, "装备T级彩段+Alt染色"),
                         (inc_exp, "探险免疫/保险箱红绿"),
                         (inc_mini, "小地图图标放大"),
+                        (inc_ocean, "航海传闻直显副本"),
                         (inc_purp and not preserve_base_names, "预兆核心简称"),
                         (inc_craft and not preserve_base_names, "50毕业底材"),
                         (preserve_base_names, "保留原版底材名(过滤安全)"),
@@ -4223,6 +4708,11 @@ class PricePatchEngine:
                     if (stats["arabic_bookmarks_patched"] or stats["waystone_subgroups_patched"])
                     else ""
                 )
+                ocean_txt = (
+                    f" · 航海传闻 {stats['ocean_rumours']} 处"
+                    if stats["ocean_rumours"]
+                    else ""
+                )
                 zh_txt = (
                     f"国际服完整汉化 {meta['zh_patched_count']} 项（{zh_mode_label}·{zh_font_label}"
                     + (f"·字幕 {subtitles_patched} 段" if subtitles_patched else "")
@@ -4243,7 +4733,7 @@ class PricePatchEngine:
                     f"PoE2 1.0 统一补丁写入成功（SHA-256 逐文件读回通过）{skip_prefix}！"
                     f"{zh_txt}重绘图标 {stats['icons_patched']} 张（伴生缩略图 {stats['icon_headers_patched']}）{arabic_txt} · "
                     f"通货/物品 {stats['base_items_patched']} 项 · 引路石/词缀染色 {stats['hazards_and_affixes_patched'] + stats['waystone_yield_patched']} 处 · "
-                    f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项！{ini_fix_txt}"
+                    f"碑牌词缀 {stats['tablet_mods_patched']} 处 · 探险/保险箱 {stats['expedition_chest_patched']} 处 · 小地图 {stats['minimap_icons_patched']} 项{ocean_txt}！{ini_fix_txt}"
                 )
                 _emit(
                     100,
@@ -4279,6 +4769,8 @@ class PricePatchEngine:
                 "ini_language_repaired": bool(ini_lang_res.get("repaired")),
                 "ini_language_old_values": list(ini_lang_res.get("old_values") or []),
                 "meta": meta,
+                "stats": dict(stats),
+                "summary": done_msg,
                 "sync_meta": sync_meta,
                 **sync_meta,
                 "message": done_msg,

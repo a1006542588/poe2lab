@@ -26,7 +26,9 @@ from trade_client import (
     TradeClient,
     _TRADE_CUR_SHORT,
     _http_json_with_headers,
+    build_trade2_stat_filter,
     parse_item_clipboard,
+    resolve_unique_for_realm,
     translate_item_text_for_realm,
 )
 
@@ -740,9 +742,7 @@ class MarketSearchEngine:
             else ((live_gl if cfg_gl in ("", "Standard") and live_gl else cfg_gl) or "Conquerors of Wraeclast")
         )
         has_cookie = bool((self.cfg.get("cn_poesessid") if is_cn else self.cfg.get("global_poesessid") or "").strip())
-        rates = self.trade.market_snap.get("rates") or {}
-        d2e = float(self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180) if is_cn else float(rates.get("divine_to_exalted") or 150)
-        d2c = float(rates.get("divine_to_chaos") or 60)
+        d2e, d2c = self._get_rates(is_cn)
         return {
             "ok": True,
             "realm": realm,
@@ -1228,19 +1228,17 @@ class MarketSearchEngine:
                 sid = str(f.get("id") or "").strip()
                 if not sid:
                     continue
-                vobj: dict[str, Any] = {}
                 mn = _parse_opt_float(f.get("min"))
                 mx = _parse_opt_float(f.get("max"))
                 wt = _parse_opt_float(f.get("weight"))
-                if mn is not None:
-                    vobj["min"] = _fmt_num(mn)
-                if mx is not None:
-                    vobj["max"] = _fmt_num(mx)
+                extra_v: dict[str, Any] = {}
                 if gtype in ("weight", "weight2"):
                     eff_wt = 1.0 if wt is None else wt
-                    vobj["weight"] = _fmt_num(eff_wt)
-                    w_filter_specs.append({"id": sid, "min": mn, "max": mx, "weight": eff_wt})
-                g_filters.append({"id": sid, "value": vobj} if vobj else {"id": sid})
+                    extra_v["weight"] = _fmt_num(eff_wt)
+                    w_filter_specs.append({"id": sid.split("|", 1)[0] if "|" in sid else sid, "min": mn, "max": mx, "weight": eff_wt})
+                sf_obj = build_trade2_stat_filter(sid, min_val=mn, max_val=mx, extra=extra_v or None)
+                if sf_obj:
+                    g_filters.append(sf_obj)
             if g_filters:
                 out_idx = len(stats_payload)
                 ui_to_payload_idx[ui_idx] = out_idx
@@ -1482,7 +1480,7 @@ class MarketSearchEngine:
             return round((abs(nums[0]) + abs(nums[1])) / 2.0, 2)
         return nums[0]
 
-    def _parse_fetched_entry(self, entry: dict[str, Any], d2e: float, d2c: float) -> dict[str, Any]:
+    def _parse_fetched_entry(self, entry: dict[str, Any], d2e: float, d2c: float, is_cn: bool = False) -> dict[str, Any]:
         lst = entry.get("listing") or {}
         item = entry.get("item") or {}
         price = lst.get("price") or {}
@@ -1491,13 +1489,7 @@ class MarketSearchEngine:
         amt_disp = int(amt) if amt > 0 and float(amt).is_integer() else (round(amt, 2) if amt > 0 else 0)
         cur_short = _TRADE_CUR_SHORT.get(cur, cur.upper()[:6] if cur else "")
 
-        ex_eq = amt
-        if "divine" in cur:
-            ex_eq = amt * d2e
-        elif "chaos" in cur and d2c > 0:
-            ex_eq = amt * (d2e / d2c)
-        elif cur in ("alch", "regal", "vaal"):
-            ex_eq = amt * 0.5
+        ex_eq = self.trade.currency_to_exalted(cur, amt, is_cn=is_cn) if amt > 0 else 0.0
         div_eq = round(ex_eq / d2e, 2) if d2e > 0 and ex_eq > 0 else 0.0
 
         acct_obj = lst.get("account") or {}
@@ -2002,7 +1994,12 @@ class MarketSearchEngine:
                         reverse=True,
                     )
                     flts = flts[:max_per_group]
-                clean_flts = [{"id": f["id"]} for f in flts if f.get("id")]
+                clean_flts = []
+                for f in flts:
+                    if not f.get("id"):
+                        continue
+                    opt_v = (f.get("value") or {}).get("option")
+                    clean_flts.append({"id": f["id"], "value": {"option": opt_v}} if opt_v is not None else {"id": f["id"]})
                 if clean_flts:
                     new_stats.append({"type": "count", "value": {"min": 1}, "filters": clean_flts})
             else:
@@ -2088,10 +2085,7 @@ class MarketSearchEngine:
     # 7. 执行实时搜索、分页加载、剪贴板导入与实时盯盘
     # ------------------------------------------------------------------
     def _get_rates(self, is_cn: bool) -> tuple[float, float]:
-        rates = self.trade.market_snap.get("rates") or {}
-        d2e = float(self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180) if is_cn else float(rates.get("divine_to_exalted") or 150)
-        d2c = float(rates.get("divine_to_chaos") or 60)
-        return d2e, d2c
+        return self.trade.get_effective_rates(is_cn=is_cn)
 
     @staticmethod
     def _parse_http_error_body(he: urllib.error.HTTPError) -> tuple[int | None, str, str]:
@@ -2412,23 +2406,42 @@ class MarketSearchEngine:
         ilvl = int(parsed.get("ilvl") or 0)
         ls = parsed.get("local_stats") or {}
 
-        if rarity_zh == "传奇" and name_raw:
-            en_name, _ = translate_item_text_for_realm(name_raw, "global")
-            if not en_name:
-                rn, _, _ = self._resolve_free_term(name_raw)
-                en_name = rn or name_raw
-            cn_lbl = self.translate_item_name(en_name) or name_raw
-            params["item_name"] = en_name
-            params["item_label"] = cn_lbl
-            params["rarity"] = "unique"
+        if rarity_zh == "传奇" and (name_raw or base_raw):
+            if parsed.get("unidentified"):
+                en_base, _ = translate_item_text_for_realm(base_raw or name_raw, "global", base_only=True)
+                if en_base:
+                    params["item_type"] = en_base
+                    params["item_label"] = self.translate_item_name(en_base) or base_raw
+                params["rarity"] = "unique"
+                params["identified"] = "false"
+            else:
+                en_name, en_base, u_ok = resolve_unique_for_realm(name_raw, base_raw, "global", trade2_category=cat)
+                if not u_ok:
+                    rn, _, _ = self._resolve_free_term(name_raw)
+                    en_name = rn or ""
+                if en_name:
+                    cn_lbl = self.translate_item_name(en_name) or name_raw
+                    params["item_name"] = en_name
+                    params["item_label"] = cn_lbl
+                if en_base:
+                    params["item_type"] = en_base
+                params["rarity"] = "unique"
         elif rarity_zh in ("通货", "宝石") and (base_raw or name_raw):
             target_raw = base_raw or name_raw
-            en_type, _ = translate_item_text_for_realm(target_raw, "global")
+            en_type, _ = translate_item_text_for_realm(target_raw, "global", base_only=True)
             if not en_type:
                 _, rt, _ = self._resolve_free_term(target_raw)
                 en_type = rt or target_raw
             params["item_type"] = en_type
             params["item_label"] = self.translate_item_name(en_type) or target_raw
+            if int(parsed.get("gem_level") or 0) > 0:
+                params["gem_level_min"] = int(parsed["gem_level"])
+            if int(parsed.get("sockets") or 0) >= 3:
+                params["gem_sockets_min"] = int(parsed["sockets"])
+            if int(parsed.get("quality") or 0) >= 15:
+                params["quality_min"] = int(parsed["quality"])
+            if parsed.get("corrupted"):
+                params["corrupted"] = "true"
         else:
             if cat:
                 params["category"] = cat
@@ -2632,7 +2645,7 @@ class MarketSearchEngine:
         for entry in (fetch_res.get("result") or []):
             if not isinstance(entry, dict):
                 continue
-            items.append(self._parse_fetched_entry(entry, d2e, d2c))
+            items.append(self._parse_fetched_entry(entry, d2e, d2c, is_cn=is_cn))
         return items
 
     def _format_http_error(

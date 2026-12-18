@@ -114,15 +114,16 @@
           </div>`;
         return;
       }
+      const errTitle = res?.uipi_blocked
+        ? "⚠️ 游戏正以管理员权限运行（UIPI 拦截）"
+        : "⚠️ 未检测到鼠标悬停物品（或热键被官方 AI 助手占用）";
+      const errDetail = esc(res?.error || "未检测到鼠标悬停物品，请把光标移到装备上再按 Ctrl+D。");
       body.innerHTML = `
         <div class="trade-msg warn" style="margin-top:6px">
-          <div style="font-weight:700;margin-bottom:6px;font-size:13px;color:#FDE68A">⚠️ 请先关闭「官方 AI 助手」再使用！</div>
-          <div style="margin-bottom:8px;color:var(--text);line-height:1.55">
-            游戏 / WeGame 自带的<strong>官方 AI 助手</strong>会抢占 <strong class="mono">Ctrl+D</strong> 热键与剪贴板，导致无法捕获装备。<br/>
-            <strong style="color:var(--gold-bright)">建议关闭官方 AI 助手后立即恢复正常！</strong>
-          </div>
+          <div style="font-weight:700;margin-bottom:6px;font-size:13px;color:#FDE68A">${errTitle}</div>
+          <div style="margin-bottom:8px;color:var(--text);line-height:1.55">${errDetail}</div>
           <div style="margin-bottom:8px;font-size:11px;color:var(--muted);line-height:1.5">
-            如仍需保留官方 AI 助手：也可直接按原生 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+C</strong>（或 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+Alt+C</strong>）自动查价，或点下方把本工具改绑为 <strong class="mono" style="color:var(--gold-bright)">Alt+D</strong>。
+            如鼠标已悬停仍无法捕获，通常是游戏/WeGame 自带<strong>官方 AI 助手</strong>抢占了 <strong class="mono">Ctrl+D</strong>：建议关闭官方 AI 助手，或直接按原生 <strong class="mono" style="color:var(--cyan-bright)">Ctrl+C</strong> 自动查价，或改用 <strong class="mono" style="color:var(--gold-bright)">Alt+D</strong>。
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.switchAltD()">改用 Alt+D 避冲突</button>
@@ -160,6 +161,8 @@
     else if (ls.energy_shield > 0) chips.push(`<span class="chip chip-cyan mono">护盾 ${ls.energy_shield}</span>`);
     else if (ls.evasion > 0) chips.push(`<span class="chip chip-cyan mono">闪避 ${ls.evasion}</span>`);
     else if (ls.armour > 0) chips.push(`<span class="chip chip-cyan mono">护甲 ${ls.armour}</span>`);
+    if (ls.spirit >= 100) chips.push(`<span class="chip chip-gold mono">精魂 ${ls.spirit}</span>`);
+    if (p.unidentified) chips.push(`<span class="chip chip-red">未鉴定</span>`);
     if (p.corrupted) chips.push(`<span class="chip chip-red">已腐化</span>`);
 
     const headerHtml = `
@@ -306,57 +309,93 @@
 
   function buildTradePriceHtml(mq, tr, p) {
     let html = "";
+    const list = (tr && tr.listings) || [];
+    const sum = (tr && tr.summary) || {};
+    const hasLiveListings = list.length > 0 && sum.median_ex !== undefined;
+
+    if (tr && tr.warning) {
+      html += `<div class="trade-msg warn" style="margin-bottom:6px;padding:6px 8px;font-size:11.5px">⚠️ ${esc(tr.warning)}</div>`;
+    }
+
     if (mq) {
       const ch = Number(mq.change_7d_pct || 0);
       const chCol = ch >= 0 ? "var(--emerald)" : "var(--crimson)";
-      html += `
-        <div class="price-strip">
-          <div class="price-box">
-            <div class="price-lbl">单价 (神圣)</div>
-            <div class="price-val">${Number(mq.unit_divine).toFixed(mq.unit_divine >= 1 ? 2 : 3)} D</div>
-          </div>
-          <div class="price-box">
-            <div class="price-lbl">单价 (崇高)</div>
-            <div class="price-val cyan">${Number(mq.unit_exalted).toFixed(1)} E</div>
-          </div>
-          <div class="price-box">
-            <div class="price-lbl">${mq.stack_size > 1 ? `整组 ×${mq.stack_size}` : "7日涨跌"}</div>
-            <div class="price-val" style="color:${mq.stack_size > 1 ? "var(--gold-bright)" : chCol}">
-              ${mq.stack_size > 1 ? `${Number(mq.total_divine).toFixed(2)} D` : `${ch >= 0 ? "+" : ""}${ch.toFixed(1)}%`}
+      if (hasLiveListings) {
+        // P0-5: 当同时存在真实 Trade2 实盘挂单时，将 market_quote 作为紧凑顶部行情参考条展示，继续渲染下方完整实盘挂单！
+        const unitStr = Number(mq.unit_divine) >= 0.5
+          ? `${Number(mq.unit_divine).toFixed(2)} D (${Number(mq.unit_exalted).toFixed(1)} E)`
+          : `${Number(mq.unit_exalted).toFixed(1)} E (${Number(mq.unit_divine).toFixed(3)} D)`;
+        const stackRef = mq.stack_size > 1
+          ? ` · 整组 ×${mq.stack_size} ≈ ${Number(mq.total_divine).toFixed(2)} D (${Number(mq.total_exalted).toFixed(0)} E)`
+          : "";
+        html += `<div class="notice-strip" style="margin-bottom:5px">📊 ${esc(mq.source_tag)} · ${esc(mq.name_cn)} 参考单价 <strong class="mono">${esc(unitStr)}</strong>${esc(stackRef)}</div>`;
+      } else {
+        html += `
+          <div class="price-strip">
+            <div class="price-box">
+              <div class="price-lbl">单价 (神圣)</div>
+              <div class="price-val">${Number(mq.unit_divine).toFixed(mq.unit_divine >= 1 ? 2 : 3)} D</div>
+            </div>
+            <div class="price-box">
+              <div class="price-lbl">单价 (崇高)</div>
+              <div class="price-val cyan">${Number(mq.unit_exalted).toFixed(1)} E</div>
+            </div>
+            <div class="price-box">
+              <div class="price-lbl">${mq.stack_size > 1 ? `整组 ×${mq.stack_size}` : "7日涨跌"}</div>
+              <div class="price-val" style="color:${mq.stack_size > 1 ? "var(--gold-bright)" : chCol}">
+                ${mq.stack_size > 1 ? `${Number(mq.total_divine).toFixed(2)} D` : `${ch >= 0 ? "+" : ""}${ch.toFixed(1)}%`}
+              </div>
             </div>
           </div>
-        </div>
-        <div class="notice-strip" style="margin-top:5px">${esc(mq.source_tag)} · ${esc(mq.name_cn)}</div>`;
-      return html;
+          <div class="notice-strip" style="margin-top:5px">${esc(mq.source_tag)} · ${esc(mq.name_cn)}</div>`;
+        if (tr && tr.needs_cookie) {
+          html += `
+            <div class="trade-msg" style="margin-top:5px">
+              <div>${esc(tr.message || "")}</div>
+              <div style="margin-top:6px"><button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.openSettings()">去设置填本机 POESESSID →</button></div>
+            </div>`;
+        }
+        return html;
+      }
     }
 
-    const list = (tr && tr.listings) || [];
-    const sum = (tr && tr.summary) || {};
     const condBits = [];
     if (tr?.applied_dps_min) condBits.push(`DPS≥${tr.applied_dps_min}`);
     if (tr?.applied_mods_count) condBits.push(`${tr.applied_mods_count} 词缀`);
     const condStr = condBits.length ? ` · ${condBits.join(" + ")}` : "";
 
-    if (list.length && sum.median_ex !== undefined) {
+    if (hasLiveListings) {
       const pMin = fmtPrimaryPrice(sum.fair_min_div ?? sum.min_div, sum.fair_min_ex ?? sum.min_ex, list[0]);
       const pMed = fmtPrimaryPrice(sum.fair_median_div ?? sum.median_div, sum.fair_median_ex ?? sum.median_ex, list[Math.floor(list.length / 2)]);
       const adv = sum.sell_advice || null;
+      const stackN = Number(sum.stack_size || p?.stack_size || 1);
+      const hasStackTotal = stackN > 1 && Number(sum.stack_total_ex || 0) > 0;
+      const stackDisp = hasStackTotal
+        ? (Number(sum.stack_total_div || 0) >= 0.5
+          ? `${Number(sum.stack_total_div).toFixed(2)} D`
+          : `${Number(sum.stack_total_ex).toFixed(1)} E`)
+        : "";
+      const stackSub = hasStackTotal
+        ? (Number(sum.stack_total_div || 0) >= 0.5
+          ? `${Number(sum.stack_total_ex).toFixed(0)} E`
+          : `${Number(sum.stack_total_div).toFixed(2)} D`)
+        : "";
       html += `
         <div class="price-strip">
           <div class="price-box">
-            <div class="price-lbl">${sum.suspect_count ? "去噪最低" : "在售最低"}</div>
+            <div class="price-lbl">${sum.suspect_count ? "去噪最低(单价)" : (hasStackTotal ? "在售最低(单价)" : "在售最低")}</div>
             <div class="price-val">${esc(pMin.main)}</div>
             ${pMin.sub ? `<div class="price-sub">${esc(pMin.sub)}</div>` : ""}
           </div>
           <div class="price-box">
-            <div class="price-lbl">${sum.suspect_count ? "去噪均价" : "前10中位价"}</div>
+            <div class="price-lbl">${sum.suspect_count ? "去噪均价(单价)" : (hasStackTotal ? "中位单价" : "前20中位价")}</div>
             <div class="price-val cyan">${esc(pMed.main)}</div>
             ${pMed.sub ? `<div class="price-sub">${esc(pMed.sub)}</div>` : ""}
           </div>
           <div class="price-box">
-            <div class="price-lbl">在线同款</div>
-            <div class="price-val">${tr.total || list.length}</div>
-            <div class="price-sub">${esc(tr.league || "")}</div>
+            <div class="price-lbl">${hasStackTotal ? `整组 ×${stackN} 总价` : "在线同款"}</div>
+            <div class="price-val" style="${hasStackTotal ? "color:var(--gold-bright)" : ""}">${hasStackTotal ? esc(stackDisp) : (tr.total || list.length)}</div>
+            <div class="price-sub">${hasStackTotal ? `${esc(stackSub)} · ${tr.total || list.length}件` : esc(tr.league || "")}</div>
           </div>
         </div>
         ${sum.denoise_warning ? `<div class="denoise-strip">🛡️ ${esc(sum.denoise_warning)}</div>` : ""}

@@ -18,6 +18,18 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+try:
+    from trade_client import _lookup_zh_to_en, _to_sc, strip_all_patch_tags
+except Exception:
+    def strip_all_patch_tags(text: str) -> str:
+        return (text or "").strip()
+
+    def _lookup_zh_to_en(text: str) -> str:
+        return ""
+
+    def _to_sc(text: str) -> str:
+        return text or ""
+
 # 流放之路 1 代专属升华职业（严格用于兜底拦截 PoE1 角色，绝不误读 1 代角色！）
 POE1_ONLY_CLASSES = {
     "slayer", "gladiator", "champion", "saboteur", "assassin", "trickster",
@@ -37,7 +49,7 @@ TABLET_TYPES: dict[str, dict[str, Any]] = {
     "breach": {
         "name_cn": "裂隙石板",
         "short": "裂隙",
-        "keywords": ("裂隙石板", "裂隙碑牌", "breach precursor tablet", "breach tablet"),
+        "keywords": ("裂隙石板", "裂隙碑牌", "裂痕碑牌", "裂隙先驱碑牌", "裂隙先驱石板", "breach precursor tablet", "breach tablet"),
         "base_ex": 6.0,
         "core_mods": [
             ("额外裂隙几率", r"(?:额外.*裂隙|additional\s+breach)", 1.35, "T0 裂隙神词"),
@@ -49,7 +61,7 @@ TABLET_TYPES: dict[str, dict[str, Any]] = {
     "ritual": {
         "name_cn": "驱灵仪式石板",
         "short": "仪式",
-        "keywords": ("驱灵仪式石板", "仪式石板", "仪式碑牌", "ritual precursor tablet", "ritual tablet"),
+        "keywords": ("驱灵仪式石板", "仪式石板", "仪式碑牌", "祭祀碑牌", "儀式碑牌", "祭祀先驱碑牌", "ritual precursor tablet", "ritual tablet"),
         "base_ex": 7.0,
         "core_mods": [
             ("额外驱灵祭坛", r"(?:额外.*(?:驱灵|祭坛)|additional\s+ritual)", 1.40, "T0 额外祭坛"),
@@ -62,7 +74,7 @@ TABLET_TYPES: dict[str, dict[str, Any]] = {
     "delirium": {
         "name_cn": "惊悸迷雾石板",
         "short": "惊悸",
-        "keywords": ("惊悸迷雾石板", "惊悸石板", "迷雾石板", "delirium precursor tablet", "delirium tablet"),
+        "keywords": ("惊悸迷雾石板", "惊悸石板", "迷雾石板", "迷雾碑牌", "迷霧碑牌", "譫妄碑牌", "谵妄碑牌", "惊悸先驱碑牌", "delirium precursor tablet", "delirium tablet"),
         "base_ex": 5.0,
         "core_mods": [
             ("破溃之镜碎片", r"(?:破溃之镜碎片|拟像碎片|simulacrum\s+splinter)", 1.05, "碎片增产"),
@@ -74,7 +86,7 @@ TABLET_TYPES: dict[str, dict[str, Any]] = {
     "expedition": {
         "name_cn": "先祖秘藏石板",
         "short": "先祖",
-        "keywords": ("先祖秘藏石板", "先祖石板", "探险石板", "expedition precursor tablet", "expedition tablet"),
+        "keywords": ("先祖秘藏石板", "先祖石板", "探险石板", "探险碑牌", "探險碑牌", "探险先驱碑牌", "expedition precursor tablet", "expedition tablet"),
         "base_ex": 5.0,
         "core_mods": [
             ("探险日志掉率", r"(?:日志|logbook)", 1.35, "T0 日志掉率"),
@@ -87,7 +99,7 @@ TABLET_TYPES: dict[str, dict[str, Any]] = {
     "overseer": {
         "name_cn": "霸主石板",
         "short": "霸主",
-        "keywords": ("霸主石板", "首领石板", "overseer precursor tablet", "overseer tablet"),
+        "keywords": ("霸主石板", "霸主碑牌", "首领石板", "总督碑牌", "總督碑牌", "总督先驱碑牌", "overseer precursor tablet", "overseer tablet"),
         "base_ex": 8.0,
         "core_mods": [
             ("首领物品数量", r"(?:首领.*物品数量|boss.*quantity)", 1.40, "T0 首领数量"),
@@ -99,7 +111,7 @@ TABLET_TYPES: dict[str, dict[str, Any]] = {
     "irradiated": {
         "name_cn": "能量辐照石板",
         "short": "辐照",
-        "keywords": ("能量辐照石板", "辐照石板", "先驱石板", "irradiated precursor tablet", "precursor tablet"),
+        "keywords": ("能量辐照石板", "辐照石板", "辐照碑牌", "輻照碑牌", "先驱石板", "先驱碑牌", "先驅碑牌", "irradiated precursor tablet", "irradiated tablet", "precursor tablet"),
         "base_ex": 5.0,
         "core_mods": [
             ("区域等级+1", r"(?:区域等级|怪物等级|area\s+level)", 1.10, "Lv+1 高物等"),
@@ -110,7 +122,7 @@ TABLET_TYPES: dict[str, dict[str, Any]] = {
     "abyss": {
         "name_cn": "深渊石板",
         "short": "深渊",
-        "keywords": ("深渊石板", "深渊碑牌", "abyss precursor tablet", "abyss tablet"),
+        "keywords": ("深渊石板", "深渊碑牌", "深淵碑牌", "深渊先驱碑牌", "abyss precursor tablet", "abyss tablet"),
         "base_ex": 6.5,
         "core_mods": [
             ("深渊骨头/宝箱", r"(?:深渊.*(?:宝箱|骨|裂隙|trove|hoard|bone))", 1.20, "深渊骨头增产"),
@@ -121,7 +133,7 @@ TABLET_TYPES: dict[str, dict[str, Any]] = {
     "temple": {
         "name_cn": "神庙石板",
         "short": "神庙",
-        "keywords": ("神庙石板", "神庙碑牌", "瓦尔神庙石板", "temple precursor tablet", "temple tablet"),
+        "keywords": ("神庙石板", "神庙碑牌", "神廟碑牌", "瓦尔神庙石板", "神庙先驱碑牌", "temple precursor tablet", "temple tablet"),
         "base_ex": 6.0,
         "core_mods": [
             ("神庙房间/建筑", r"(?:神庙|瓦尔|temple|vaal)", 1.05, "神庙收益"),
@@ -179,7 +191,7 @@ def detect_waystone_tier(text_blob: str) -> int:
     m = re.search(r"(?:引路石阶数|換界石階級|换界石阶级|Waystone\s+Tier)\s*[:：]?\s*(\d+)", text_blob or "", re.I)
     if m:
         return int(m.group(1))
-    m2 = re.search(r"引路石\s*[\(（]\s*(\d+)\s*阶\s*[\)）]", text_blob or "")
+    m2 = re.search(r"(?:引路石|换界石|換界石)\s*[\(（]\s*(?:阶级|階級)?\s*(\d+)\s*(?:阶|階)?\s*[\)）]", text_blob or "")
     if m2:
         return int(m2.group(1))
     m3 = re.search(r"Waystone\s*\(Tier\s*(\d+)\)", text_blob or "", re.I)
@@ -283,13 +295,13 @@ def appraise_tablet_or_waystone(
         blob = "\n".join([name, tline] + props + imps + ench + exps)
         all_mods = imps + ench + exps
     else:
-        blob = (raw_text or "").replace("\r\n", "\n").strip()
+        blob = strip_all_patch_tags(raw_text or "")
         lines = [ln.strip() for ln in blob.splitlines() if ln.strip()]
         tline = ""
         name = ""
         rarity_zh = "稀有"
         ilvl = 0
-        corrupted = ("已腐化" in blob) or ("Corrupted" in blob)
+        corrupted = ("已腐化" in blob) or ("已汙染" in blob) or ("Corrupted" in blob)
         all_mods = []
         in_header_section = True
         for ln in lines:
@@ -297,21 +309,21 @@ def appraise_tablet_or_waystone(
                 in_header_section = False
                 continue
             low = ln.lower()
-            if low.startswith(("物品类别:", "物品类别：", "物品分类:", "物品分类：", "item class:")):
+            if low.startswith(("物品类别:", "物品类别：", "物品分类:", "物品分类：", "物品種類:", "物品種類：", "物品种类:", "物品种类：", "item class:")):
                 item_class = re.split(r"[:：]", ln, 1)[1].strip()
-            elif low.startswith(("稀 有 度:", "稀有度:", "稀有度：", "rarity:")):
+            elif low.startswith(("稀 有 度:", "稀 有 度：", "稀有度:", "稀有度：", "rarity:")):
                 rv = re.split(r"[:：]", ln, 1)[1].strip().lower()
                 if "魔" in rv or "magic" in rv:
                     rarity_zh = "魔法"
                 elif "普" in rv or "normal" in rv:
                     rarity_zh = "普通"
-                elif "传" in rv or "unique" in rv:
+                elif "传" in rv or "傳" in rv or "unique" in rv:
                     rarity_zh = "传奇"
                 elif "通" in rv or "currency" in rv:
                     rarity_zh = "通货"
                 else:
                     rarity_zh = "稀有"
-            elif low.startswith(("物品等级:", "物品等级：", "item level:")):
+            elif low.startswith(("物品等级:", "物品等级：", "物品等級:", "物品等級：", "item level:")):
                 ilvl = int(_extract_first_num(ln, 0))
             elif in_header_section and not ln.startswith(("{", "需求", "Requirements")):
                 if not name:
@@ -331,11 +343,17 @@ def appraise_tablet_or_waystone(
     # ==================== 分支 A：先驱碑牌（石板） ====================
     if t_key:
         tcfg = TABLET_TYPES[t_key]
-        # 提取剩余使用次数（PoE2 0.3+/1.0 碑牌默认 10~18 次，次数直接决定价值乘数）
+        # 提取剩余使用次数（PoE2 0.3+/1.0 碑牌默认 10~18 次，兼容 EN / 简中 / 繁中）
         uses = 10
-        m_uses = re.search(r"(?:剩余次数|Uses\s+Remaining|(\d+)\s+Maps?\s+in\s+Range)\s*[:：]?\s*(\d+)?", blob, re.I)
+        m_uses = re.search(
+            r"(?:剩余使用次数|剩餘使用次數|剩余次数|剩餘次數|Uses?\s+Remaining)\s*[:：]?\s*(\d+)"
+            r"|(\d+)\s+(?:Uses?\s+Remaining|Maps?\s+in\s+Range)"
+            r"|(?:剩余|剩餘)\s*(\d+)\s*次(?:使用)?",
+            blob,
+            re.I,
+        )
         if m_uses:
-            u_str = m_uses.group(2) or m_uses.group(1) or "10"
+            u_str = m_uses.group(1) or m_uses.group(2) or m_uses.group(3) or "10"
             uses = max(1, min(30, int(u_str)))
 
         ex_val = float(tcfg["base_ex"]) * scale
@@ -562,12 +580,14 @@ def appraise_bag_or_stash_item(
     d2c: float = 60.0,
 ) -> dict[str, Any]:
     """统一估价背包/仓库单格物品：优先碑牌与引路石，其次匹配 1.0 实时 530+ 通货/预兆/符文/灵魂核心/碎片/暗金市价（含堆叠数量）。"""
-    tw = appraise_tablet_or_waystone(raw_text, item_obj=item_obj, d2e=d2e, d2c=d2c)
+    # P0-1: 复用统一补丁清洗器，剥离神圣石=248E / ◆混沌石=12E / [12E] / 【2.5D】 等补丁标
+    clean_raw = strip_all_patch_tags(raw_text or "")
+    tw = appraise_tablet_or_waystone(clean_raw, item_obj=item_obj, d2e=d2e, d2c=d2c)
     if tw.get("ok"):
         return tw
 
     # 提取头部名称 + 堆叠数量，查 1.0 实时行情库（让 12×12 / 24×24 仓库页与背包通用估价直接可用！）
-    blob = (raw_text or "").replace("\r\n", "\n").strip()
+    blob = clean_raw
     if not blob and not item_obj:
         return tw
 
@@ -587,7 +607,7 @@ def appraise_bag_or_stash_item(
             if s.startswith("--------"):
                 break
             low = s.lower()
-            if low.startswith(("物品类别", "物品分类", "item class", "稀 有 度", "稀有度", "rarity")):
+            if low.startswith(("物品类别", "物品分类", "物品種類", "物品种类", "item class", "稀 有 度", "稀有度", "rarity")):
                 continue
             header_lines.append(s)
         if header_lines:
@@ -611,7 +631,7 @@ def appraise_bag_or_stash_item(
         "混沌石": round(e_per_c, 2), "chaos orb": round(e_per_c, 2),
         "卡兰德的魔镜": d2e_safe * 420.0, "mirror of kalandra": d2e_safe * 420.0,
         "机会石": round(e_per_c * 1.5, 2), "orb of chance": round(e_per_c * 1.5, 2),
-        "无効石": round(e_per_c * 3.0, 2), "无效石": round(e_per_c * 3.0, 2), "orb of annulment": round(e_per_c * 3.0, 2),
+        "无効石": round(e_per_c * 3.0, 2), "无效石": round(e_per_c * 3.0, 2), "剥离石": round(e_per_c * 3.0, 2), "orb of annulment": round(e_per_c * 3.0, 2),
         "完美工匠石": d2e_safe * 1.2, "perfect jeweller's orb": d2e_safe * 1.2,
         "高阶工匠石": round(e_per_c * 4.0, 2), "greater jeweller's orb": round(e_per_c * 4.0, 2),
     }
@@ -619,7 +639,7 @@ def appraise_bag_or_stash_item(
     unit_ex = 0.0
     matched_title = name or base
     for cand in cands:
-        clow = cand.lower()
+        clow = _to_sc(cand).lower()
         if clow in builtin_ex:
             unit_ex = builtin_ex[clow]
             matched_title = cand
@@ -627,7 +647,15 @@ def appraise_bag_or_stash_item(
 
     if unit_ex <= 0 and isinstance(market_snap, dict):
         mkt_items = market_snap.get("items") or []
-        cand_lows = {c.lower() for c in cands}
+        cand_lows = set()
+        for c in cands:
+            cand_lows.add(c.lower())
+            sc = _to_sc(c)
+            if sc:
+                cand_lows.add(sc.lower())
+            en_c = _lookup_zh_to_en(c)
+            if en_c:
+                cand_lows.add(en_c.lower())
         for it in mkt_items:
             if not isinstance(it, dict):
                 continue

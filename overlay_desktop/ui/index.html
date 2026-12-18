@@ -19,7 +19,7 @@
           </svg>
         </div>
         <span class="brand-title">流放实验室</span>
-        <span class="brand-ver mono" id="app-ver">v2.9.0</span>
+        <span class="brand-ver mono" id="app-ver">v2.10.0</span>
       </div>
 
       <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="桌面助手功能导航" id="main-tablist">
@@ -882,12 +882,17 @@
                     <div class="pp-mod-head">
                       <div class="pp-mod-title-row">
                         <h2 class="pp-mod-title">小地图与效率百科</h2>
-                        <span class="pp-mod-count mono" id="pp-grp-count-qol">3/3</span>
+                        <span class="pp-mod-count mono" id="pp-grp-count-qol">4/4</span>
                       </div>
                       <input type="checkbox" role="switch" class="pp-switch" data-pp-group="qol" checked aria-label="开关全部小地图与效率百科模块" onchange="PoE2OverlayUI.togglePatchModuleGroup('qol', this.checked)" />
                     </div>
-                    <p class="pp-mod-sub">高价值图标放大 · 异界机制速查与品质缩写</p>
+                    <p class="pp-mod-sub">航海挖坟直显 · 图标放大 · 预兆百科与毕业底材</p>
                     <div class="pp-chip-group">
+                      <label class="pp-mod-chip" title="未知水域全 20 张海洋岛屿传闻直显副本类型（11 挖坟 / 4 BOSS / 5 传奇商人），换日志秒数挖坟配奥杜尔之传说">
+                        <input type="checkbox" id="pp-inc-ocean-rumours" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>航海挖坟直显</span>
+                      </label>
                       <label class="pp-mod-chip" title="无损放大稀有怪、首领、裂隙、祭祀、精髓与保险箱图标">
                         <input type="checkbox" id="pp-inc-minimap" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
                         <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>

@@ -224,12 +224,33 @@
     el._t = setTimeout(() => { el.style.display = "none"; }, 2200);
   }
 
-  function playDropSound(tier) {
+  async function playDropSound(tier) {
+    const f = STATE.filter || {};
+    const gvRaw = Number(f.sound_volume);
+    const gv = Number.isFinite(gvRaw) ? Math.max(0, Math.min(300, Math.round(gvRaw))) : 260;
+    if (gv <= 0) { toast("当前全局音量为 0（静音状态）"); return; }
+    // 优先试听该档位绑定的上传音频或中文语音
+    if (window.PoE2FilterPro) {
+      const aliasKey = tier === "unique_hi" ? "unique" : (tier === "waystone_hi" ? "waystone" : tier);
+      const cs = (f.custom_sounds || {})[tier] || (f.custom_sounds || {})[aliasKey] || "";
+      if (cs) {
+        const up = (f.uploaded_sounds || []).find(u => u && (u.filename === cs || u.filename === window.PoE2FilterPro.migrateAudioPath(cs)));
+        if (up && (up.data_b64 || up.data_base64)) {
+          window.PoE2FilterPro.playUploadedSound(up.filename);
+          return;
+        }
+      }
+      const vt = (f.voice_lines || {})[tier] || (f.voice_lines || {})[aliasKey] || "";
+      if (vt && String(vt).trim()) {
+        window.PoE2FilterPro.speakChinese(vt);
+        return;
+      }
+    }
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       if (!AUDIO_CTX) AUDIO_CTX = new Ctx();
-      if (AUDIO_CTX.state === "suspended") AUDIO_CTX.resume();
+      if (AUDIO_CTX.state === "suspended") await AUDIO_CTX.resume();
       const now = AUDIO_CTX.currentTime;
       const presets = {
         t0: [[523.25, 0, 0.45, "triangle"], [659.25, 0.06, 0.5, "sine"], [1046.5, 0.12, 0.72, "sine"]],
@@ -242,7 +263,7 @@
         t3: [[360.0, 0, 0.12, "sine"]],
       };
       const notes = presets[tier] || presets.t2;
-      const vol = Math.max(0.03, Math.min(0.28, (STATE.filter.sound_volume || 260) / 1100));
+      const vol = Math.max(0.03, Math.min(0.28, (gv / 300) * 0.25));
       notes.forEach(([freq, delay, dur, type]) => {
         const osc = AUDIO_CTX.createOscillator();
         const gain = AUDIO_CTX.createGain();
@@ -756,7 +777,10 @@
 
   function setCustomSound(tierKey, val) {
     if (!STATE.filter.custom_sounds) STATE.filter.custom_sounds = {};
-    const v = String(val || "").trim();
+    let v = String(val || "").trim();
+    if (v && window.PoE2FilterPro?.migrateAudioPath) {
+      v = window.PoE2FilterPro.migrateAudioPath(v);
+    }
     if (v) STATE.filter.custom_sounds[tierKey] = v;
     else delete STATE.filter.custom_sounds[tierKey];
     saveState();
@@ -772,39 +796,63 @@
     const resBox = document.getElementById("wk-base-picker-results");
     const selBox = document.getElementById("wk-base-selected-wrap");
     if (!resBox || !selBox || !CATALOG) return;
-    const picked = new Set(STATE.filter.highlight_bases || []);
+    const isCn = STATE.filter.server_lang === "cn_zh";
+    const selArr = STATE.filter.highlight_bases || [];
+    const pickedLow = new Set(selArr.map(s => String(s || "").trim().toLowerCase()));
     const q = BASE_SEARCH_Q.toLowerCase();
-    const matches = q
-      ? (CATALOG.bases || []).filter(b =>
-          b.name_cn.toLowerCase().includes(q) || b.name_en.toLowerCase().includes(q) || b.category.toLowerCase().includes(q)
-        ).slice(0, 18)
-      : (CATALOG.bases || []).filter(b => b.req_level >= 72).slice(0, 12);
+    const pool = (CATALOG.bases || []).filter(b => {
+      if (!b || !b.name_en || String(b.name_en).toUpperCase().startsWith("DNT")) return false;
+      if (isCn && b.cn_valid === false) return false;
+      return true;
+    });
+    const matches = (q
+      ? pool.filter(b =>
+          String(b.name_cn || "").toLowerCase().includes(q) ||
+          String(b.name_en || "").toLowerCase().includes(q) ||
+          String(b.category || "").toLowerCase().includes(q)
+        )
+      : [...pool].sort((a, b) => Number(b.req_level || 0) - Number(a.req_level || 0))
+    ).slice(0, 60);
 
     resBox.innerHTML = matches.map(b => {
-      const isSel = picked.has(b.name_en) || picked.has(b.name_cn);
-      return `<button class="wk-chip ${isSel ? "selected" : ""}" onclick="PoE2Workshop.toggleHighlightBase('${esc(b.name_en)}')">
-        <span>${esc(b.name_cn)}</span><span style="color:var(--dim);font-size:11px">${esc(b.category)}</span>
+      const isSel = pickedLow.has(String(b.name_en).toLowerCase()) || pickedLow.has(String(b.name_cn || "").toLowerCase());
+      return `<button type="button" class="wk-chip ${isSel ? "selected" : ""}" data-val="${esc(b.name_en)}" onclick="PoE2Workshop.toggleHighlightBase(this.dataset.val)">
+        <span>${isSel ? "☑" : "☐"} ${esc(b.name_cn || b.name_en)}</span><span style="color:var(--dim);font-size:11px">${esc(b.category)}${b.req_level ? ` Lv.${b.req_level}` : ""}</span>
       </button>`;
-    }).join("") || `<span style="font-size:12px;color:var(--dim)">没有匹配的底材</span>`;
+    }).join("") || `<span style="font-size:12px;color:var(--dim)">没有匹配的 1.0 官方底材</span>`;
 
-    const selList = STATE.filter.highlight_bases || [];
     const enToCnBase = nm => {
-      const hit = (CATALOG.bases || []).find(x => x.name_en === nm || x.name_cn === nm);
+      const low = String(nm || "").trim().toLowerCase();
+      const hit = (CATALOG.bases || []).find(x =>
+        String(x.name_en || "").toLowerCase() === low || String(x.name_cn || "").toLowerCase() === low
+      );
       return hit ? (hit.name_cn || nm) : nm;
     };
-    selBox.innerHTML = selList.length
-      ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">已手工追加的专属底材 (${selList.length})：</div><div class="wk-chip-list">` +
-        selList.map(nm => `<button class="wk-chip selected" onclick="PoE2Workshop.toggleHighlightBase('${esc(nm)}')">${esc(enToCnBase(nm))} <span class="wk-x">×</span></button>`).join("") +
+    selBox.innerHTML = selArr.length
+      ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">已手工追加的专属底材 (${selArr.length})：</div><div class="wk-chip-list">` +
+        selArr.map(nm => `<button type="button" class="wk-chip selected" data-val="${esc(nm)}" onclick="PoE2Workshop.toggleHighlightBase(this.dataset.val)">${esc(enToCnBase(nm))} <span class="wk-x">×</span></button>`).join("") +
         `</div>`
-      : `<div style="font-size:11.5px;color:var(--dim)">提示：上方选定职业流派后会自动高亮该职业全套终局顶级底材，也可在此额外点选任意单件底材。</div>`;
+      : `<div style="font-size:11.5px;color:var(--dim)">提示：上方选定职业流派后会自动高亮该职业全套终局顶级底材，也可在此额外点选任意单件底材（支持连续多选）。</div>`;
   }
 
-  function toggleHighlightBase(nameEn) {
-    const arr = STATE.filter.highlight_bases || [];
-    const idx = arr.indexOf(nameEn);
-    if (idx >= 0) arr.splice(idx, 1);
-    else arr.push(nameEn);
-    STATE.filter.highlight_bases = arr;
+  function toggleHighlightBase(nameVal) {
+    const raw = String(nameVal || "").trim();
+    if (!raw) return;
+    const low = raw.toLowerCase();
+    const hit = (CATALOG?.bases || []).find(x =>
+      String(x.name_en || "").toLowerCase() === low || String(x.name_cn || "").toLowerCase() === low
+    );
+    const canonEn = hit ? hit.name_en : raw;
+    const canonCn = hit ? (hit.name_cn || "") : "";
+    const aliases = new Set([low, canonEn.toLowerCase(), canonCn.toLowerCase()].filter(Boolean));
+    const arr = Array.isArray(STATE.filter.highlight_bases) ? [...STATE.filter.highlight_bases] : [];
+    const existed = arr.some(x => aliases.has(String(x || "").trim().toLowerCase()));
+    if (existed) {
+      STATE.filter.highlight_bases = arr.filter(x => !aliases.has(String(x || "").trim().toLowerCase()));
+    } else {
+      arr.push(canonEn);
+      STATE.filter.highlight_bases = arr;
+    }
     saveState();
     renderBasePicker();
     scheduleFilterRefresh();
@@ -929,15 +977,32 @@
     FILTER_TIMER = setTimeout(refreshFilterPreview, 180);
   }
 
-  function buildFilterRequestPayload(extra = {}) {
-    const payload = structuredClone(STATE.filter);
-    if (!payload.unid_tier_rules || typeof payload.unid_tier_rules !== "object") {
-      payload.unid_tier_rules = { enabled: true, min_tier: 4, classes: [] };
-    }
-    if (typeof payload.compat_price_patch !== "boolean") {
-      payload.compat_price_patch = payload.server_lang === "cn_zh";
-    }
-    payload.unid_tier_rules._compat_price_patch = Boolean(payload.compat_price_patch);
+  function buildFilterRequestPayload(extra = {}, includeAudioBytes = false) {
+    const payload = window.PoE2FilterPro?.buildPayload
+      ? window.PoE2FilterPro.buildPayload(STATE.filter, { includeAudioBytes: Boolean(includeAudioBytes) })
+      : (() => {
+          const cp = structuredClone(STATE.filter);
+          if (!cp.unid_tier_rules || typeof cp.unid_tier_rules !== "object") {
+            cp.unid_tier_rules = { enabled: true, min_tier: 4, classes: [] };
+          }
+          if (typeof cp.compat_price_patch !== "boolean") {
+            cp.compat_price_patch = cp.server_lang === "cn_zh";
+          }
+          cp.unid_tier_rules._compat_price_patch = Boolean(cp.compat_price_patch);
+          if (!includeAudioBytes) {
+            cp.uploaded_sounds = [];
+          } else {
+            cp.uploaded_sounds = (cp.uploaded_sounds || [])
+              .filter(u => u && u.filename && (u.data_b64 || u.data_base64))
+              .map(u => ({
+                filename: u.filename,
+                display_name: u.display_name || u.filename,
+                mime: u.mime || "audio/wav",
+                data_b64: u.data_b64 || u.data_base64,
+              }));
+          }
+          return cp;
+        })();
     return Object.assign(payload, extra);
   }
 
@@ -946,7 +1011,7 @@
       const res = await fetch("/api/workshop/filter/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildFilterRequestPayload()),
+        body: JSON.stringify(buildFilterRequestPayload({}, false)),
       }).then(r => r.json());
       LAST_FILTER_RES = res;
       paintFilterPreview(res);
@@ -969,7 +1034,8 @@
         const shadowGlow = beamHex ? `0 0 18px ${beamHex}44, 0 -10px 24px ${beamHex}2e` : "0 4px 12px rgba(0,0,0,0.6)";
         return `
           <div class="wk-drop-item ${d.visible ? "" : "hidden-drop"}"
-               onclick="PoE2Workshop.playDropSound('${esc(d.tier)}')"
+               data-tier="${esc(d.tier)}"
+               onclick="PoE2Workshop.playDropSound(this.dataset.tier)"
                style="color:${rgbaToCss(st.text)};background:${rgbaToCss(st.bg)};border:2px solid ${rgbaToCss(st.border, "rgba(216,168,90,0.4)")};font-size:${fontPx}px;box-shadow:${shadowGlow}"
                title="点击试听该层级掉落音效">
             ${beamHex ? `<span class="wk-beam-dot" style="background:${beamHex};color:${beamHex}"></span>` : ""}
@@ -994,7 +1060,12 @@
   }
 
   function exportFilter(format) {
-    downloadPost("/api/workshop/filter/export", buildFilterRequestPayload({ format }), format === "zip" ? "PoE2Lab_Filter.zip" : "PoE2Lab.filter");
+    const includeAudio = format === "zip";
+    downloadPost(
+      "/api/workshop/filter/export",
+      buildFilterRequestPayload({ format }, includeAudio),
+      format === "zip" ? "PoE2Lab_Filter.zip" : "PoE2Lab.filter"
+    );
   }
 
   function copyFilterText() {
@@ -1175,7 +1246,7 @@
     if (cnt) cnt.textContent = `已自定义 ${entries.length} 条`;
     if (!box) return;
     box.innerHTML = entries.map(([k, v]) =>
-      `<button class="wk-chip selected" onclick="PoE2Workshop.removeI18nOverride('${esc(k)}')">${esc(k)} → ${esc(v)} <span class="wk-x">×</span></button>`
+      `<button type="button" class="wk-chip selected" data-en="${esc(k)}" onclick="PoE2Workshop.removeI18nOverride(this.dataset.en)">${esc(k)} → ${esc(v)} <span class="wk-x">×</span></button>`
     ).join("");
   }
 
@@ -1192,7 +1263,7 @@
       !q || x.en.toLowerCase().includes(q) || x.cn.toLowerCase().includes(q) || x.slang.toLowerCase().includes(q)
     ).slice(0, 18);
     box.innerHTML = list.map(x =>
-      `<button class="wk-chip" onclick="PoE2Workshop.pickSampleForOverride('${esc(x.en)}','${esc(x.slang)}')" title="点击填入上方自定义编辑">
+      `<button type="button" class="wk-chip" data-en="${esc(x.en)}" data-slang="${esc(x.slang)}" onclick="PoE2Workshop.pickSampleForOverride(this.dataset.en,this.dataset.slang)" title="点击填入上方自定义编辑">
         <span>${esc(x.en)}</span><span style="color:var(--gold)">→ ${esc(x.slang)}</span>
       </button>`
     ).join("");
@@ -2721,10 +2792,12 @@
     const btn = document.getElementById("wk-btn-cloud-filter");
     if (btn) { btn.disabled = true; btn.textContent = "☁️ 同步中…"; }
     try {
+      const cleanPreset = buildFilterRequestPayload({}, false);
+      delete cleanPreset.uploaded_sounds;
       const resp = await fetch("/api/desktop/vault", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filter_preset: STATE.filter }),
+        body: JSON.stringify({ filter_preset: cleanPreset }),
       });
       const data = await resp.json().catch(() => ({}));
       if (resp.ok && data.ok) {

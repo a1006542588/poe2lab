@@ -614,15 +614,19 @@
         </div>`;
     } else if (tr.summary && tr.summary.median_ex !== undefined) {
       const tList = tr.listings || [];
+      const minD = tr.summary.fair_min_div ?? tr.summary.min_div;
+      const minE = tr.summary.fair_min_ex ?? tr.summary.min_ex;
+      const medD = tr.summary.fair_median_div ?? tr.summary.median_div;
+      const medE = tr.summary.fair_median_ex ?? tr.summary.median_ex;
       priceBlock = `
         <div class="price-hero-grid">
           <div class="price-cell">
-            <div class="price-cell-label">官方集市最低挂单</div>
-            <div class="price-cell-val mono">${fmtTradePrice(tr.summary.min_div, tr.summary.min_ex, tList[0])}</div>
+            <div class="price-cell-label">${tr.summary.suspect_count ? "官方集市去噪最低" : "官方集市最低挂单"}</div>
+            <div class="price-cell-val mono">${fmtTradePrice(minD, minE, tList[0])}</div>
           </div>
           <div class="price-cell">
-            <div class="price-cell-label">前 10 在售中位价</div>
-            <div class="price-cell-val mono" style="color:var(--cyan-bright)">${fmtTradePrice(tr.summary.median_div, tr.summary.median_ex, tList[Math.floor(tList.length / 2)])}</div>
+            <div class="price-cell-label">${tr.summary.suspect_count ? "去噪在售中位价" : "在售中位均价"}</div>
+            <div class="price-cell-val mono" style="color:var(--cyan-bright)">${fmtTradePrice(medD, medE, tList[Math.floor(tList.length / 2)])}</div>
           </div>
           <div class="price-cell">
             <div class="price-cell-label">当前在线挂单数</div>
@@ -1267,7 +1271,7 @@
     visuals: ["pp-inc-map-icons", "pp-inc-tablet-icons", "pp-inc-uncut-gems", "pp-inc-arabic-numerals"],
     prices: ["pp-inc-uniques", "pp-inc-currency", "pp-inc-tablets", "pp-inc-gems"],
     affixes: ["pp-inc-affix", "pp-inc-map-danger", "pp-inc-expedition"],
-    qol: ["pp-inc-minimap", "pp-inc-mechanics", "pp-inc-qol"],
+    qol: ["pp-inc-ocean-rumours", "pp-inc-minimap", "pp-inc-mechanics", "pp-inc-qol"],
   };
 
   const PRICE_PATCH_PRESETS = {
@@ -1288,6 +1292,7 @@
       include_tablets: true,
       include_affix_tiers: true,
       include_expedition_trials: true,
+      include_ocean_rumours: true,
       include_minimap_boost: true,
       include_item_purposes: true,
       include_craft_bases: true,
@@ -1312,6 +1317,7 @@
       include_tablets: true,
       include_affix_tiers: true,
       include_expedition_trials: true,
+      include_ocean_rumours: true,
       include_minimap_boost: true,
       include_item_purposes: false,
       include_craft_bases: false,
@@ -1336,6 +1342,7 @@
       include_tablets: true,
       include_affix_tiers: false,
       include_expedition_trials: false,
+      include_ocean_rumours: true,
       include_minimap_boost: false,
       include_item_purposes: false,
       include_craft_bases: false,
@@ -1368,6 +1375,8 @@
     const affixOn = Boolean(document.getElementById("pp-inc-affix")?.checked);
     const mapDangerOn = Boolean(document.getElementById("pp-inc-map-danger")?.checked);
     const expOn = Boolean(document.getElementById("pp-inc-expedition")?.checked);
+    const oceanEl = document.getElementById("pp-inc-ocean-rumours");
+    const oceanOn = oceanEl ? Boolean(oceanEl.checked) : true;
     const miniOn = Boolean(document.getElementById("pp-inc-minimap")?.checked);
     const mechOn = Boolean(document.getElementById("pp-inc-mechanics")?.checked);
     const qolOn = Boolean(document.getElementById("pp-inc-qol")?.checked);
@@ -1395,6 +1404,7 @@
       include_tablets: tabOn,
       include_affix_tiers: affixOn,
       include_expedition_trials: expOn,
+      include_ocean_rumours: oceanOn,
       include_minimap_boost: miniOn,
       include_item_purposes: mechOn,
       include_craft_bases: qolOn,
@@ -1563,7 +1573,7 @@
     const matchKeys = [
       "include_map_icons", "include_tablet_icons", "include_uncut_gems", "include_arabic_numerals",
       "icon_show_price", "include_currency", "include_uniques", "include_tablets", "include_gems",
-      "include_map_hazards", "include_affix_tiers", "include_expedition_trials",
+      "include_map_hazards", "include_affix_tiers", "include_expedition_trials", "include_ocean_rumours",
       "include_minimap_boost", "include_item_purposes", "include_craft_bases", "csd_mode",
     ];
     let activePreset = "";
@@ -1684,6 +1694,7 @@
     setChk("pp-inc-map-danger", opts.include_map_hazards);
     setChk("pp-inc-affix", opts.include_affix_tiers);
     setChk("pp-inc-expedition", opts.include_expedition_trials);
+    setChk("pp-inc-ocean-rumours", opts.include_ocean_rumours !== undefined ? opts.include_ocean_rumours : true);
     setChk("pp-inc-minimap", opts.include_minimap_boost);
     setChk("pp-inc-mechanics", opts.include_item_purposes);
     setChk("pp-inc-qol", opts.include_craft_bases);
@@ -5926,6 +5937,18 @@
       async getClipboardText() {
         const r = await apiCall("filter_get_clipboard");
         return (r && typeof r === "object") ? String(r.text || "") : String(r || "");
+      },
+      async previewVoice(text) {
+        return await apiCall("filter_preview_voice", String(text || ""));
+      },
+      async saveUploadedSound(item) {
+        return await apiCall("filter_save_uploaded_sound", item || {});
+      },
+      async listUploadedSounds() {
+        return await apiCall("filter_list_uploaded_sounds");
+      },
+      async deleteUploadedSound(filename) {
+        return await apiCall("filter_delete_uploaded_sound", String(filename || ""));
       },
     };
     _desktopFilterProMounted = true;

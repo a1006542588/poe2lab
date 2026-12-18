@@ -20,6 +20,7 @@ from typing import Any
 
 from server.workshop import (
     BAD_CN_BASETYPE_AUTOFIX,
+    POE1_SOUND_AUTOFIX,
     POE2_CLASS_EN_TO_CN,
     VALID_POE2_CLASSES_CN,
     VALID_POE2_CLASSES_EN,
@@ -28,6 +29,7 @@ from server.workshop import (
     _norm_en_key,
     _quote_list,
     _resolve_basetype_for_filter,
+    migrate_audio_path,
 )
 
 POE2_CLASS_CN_TO_EN: dict[str, str] = {cn: en for en, cn in POE2_CLASS_EN_TO_CN.items()}
@@ -196,6 +198,7 @@ def compile_pro_rule_conditions(
 
         basetypes = [str(x).strip() for x in (b.get("basetypes") or []) if str(x).strip()]
         if basetypes:
+            use_exact = bool(b.get("basetype_exact", True)) and not compat_price_patch
             resolved_bt: list[str] = []
             wl = _get_filter_whitelist()
             cn_to_en = {v: k for k, v in (wl.get("en_to_cn_qq") or {}).items()}
@@ -203,17 +206,16 @@ def compile_pro_rule_conditions(
                 fixed_bt = BAD_CN_BASETYPE_AUTOFIX.get(bt, bt)
                 if lang == "cn_zh":
                     cand = _resolve_basetype_for_filter(fixed_bt, "cn_zh") or fixed_bt
-                    ok_l = _filter_valid_basetypes([cand], "cn_zh", exact_only=False)
+                    ok_l = _filter_valid_basetypes([cand], "cn_zh", exact_only=use_exact)
                     if ok_l:
                         resolved_bt.append(ok_l[0])
                 else:
                     en_guess = cn_to_en.get(fixed_bt, fixed_bt)
                     cand = _resolve_basetype_for_filter(en_guess, "global_en") or en_guess
-                    ok_l = _filter_valid_basetypes([cand], "global_en", exact_only=False)
+                    ok_l = _filter_valid_basetypes([cand], "global_en", exact_only=use_exact)
                     if ok_l:
                         resolved_bt.append(ok_l[0])
             if resolved_bt:
-                use_exact = bool(b.get("basetype_exact", True)) and not compat_price_patch
                 if use_exact:
                     out.append(f"BaseType == {_quote_list(resolved_bt)}")
                 else:
@@ -770,17 +772,112 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                     fixed_lines.append(f"{indent}# [流放实验室移除无效底材名] {code}")
                 continue
 
-        # 4) 检查强依赖音频风险（推荐改用安全容错音频语法）
-        if head == "CustomAlertSound":
-            issues.append({
-                "line": lineno,
-                "severity": "warn",
-                "token": head,
-                "message": "使用强依赖音频语法（CustomAlertSound）在缺少音频文件时会导致整份过滤器加载失败，建议改用容错音频语法（CustomAlertSoundOptional）",
-                "suggestion": "改为容错音频（CustomAlertSoundOptional）",
-            })
-            fixed_lines.append(f"{indent}CustomAlertSoundOptional {rest}")
-            continue
+        # 4) 检查内置音效 ID (1-16) 与音量 (0-300)，拦截 PoE1 旧版 ShDivine 等音效名
+        if head in ("PlayAlertSound", "PlayAlertSoundPositional"):
+            toks = rest.split()
+            if not toks:
+                issues.append({
+                    "line": lineno,
+                    "severity": "error",
+                    "token": head,
+                    "message": "缺少内置提示音编号（PoE2 合法编号为 1–16）",
+                    "suggestion": "补全为 PlayAlertSound 1 260",
+                })
+                fixed_lines.append(f"{indent}{head} 1 260")
+                continue
+            sid_raw = toks[0]
+            vol_raw = toks[1] if len(toks) >= 2 else "260"
+            new_sid = sid_raw
+            new_vol = vol_raw
+            changed = False
+            if sid_raw in POE1_SOUND_AUTOFIX:
+                new_sid = POE1_SOUND_AUTOFIX[sid_raw]
+                changed = True
+                issues.append({
+                    "line": lineno,
+                    "severity": "error",
+                    "token": f"{head} {sid_raw}",
+                    "message": f"PoE1 旧版内置音效名「{sid_raw}」在流放之路 2 中无效，进游戏会报错拒载",
+                    "suggestion": f"替换为 PoE2 内置音 {new_sid}",
+                })
+            elif not sid_raw.isdigit() or not (1 <= int(sid_raw) <= 16):
+                new_sid = str(max(1, min(16, int(sid_raw)))) if sid_raw.lstrip("-").isdigit() else "1"
+                changed = True
+                issues.append({
+                    "line": lineno,
+                    "severity": "error",
+                    "token": f"{head} {sid_raw}",
+                    "message": f"内置提示音编号「{sid_raw}」不在 PoE2 合法范围 1–16 内",
+                    "suggestion": f"调整为 {new_sid}",
+                })
+            try:
+                vi = int(vol_raw)
+                if not (0 <= vi <= 300):
+                    new_vol = str(max(0, min(300, vi)))
+                    changed = True
+                    issues.append({
+                        "line": lineno,
+                        "severity": "error",
+                        "token": f"{head} {sid_raw} {vol_raw}",
+                        "message": f"提示音量 {vi} 超出 0–300 合法范围",
+                        "suggestion": f"钳制为 {new_vol}",
+                    })
+            except Exception:
+                new_vol = "260"
+                changed = True
+            if changed:
+                fixed_lines.append(f"{indent}{head} {new_sid} {new_vol}")
+                continue
+
+        # 5) 检查自定义音频语法、子目录路径与非 ASCII 中文文件名风险
+        if head in ("CustomAlertSound", "CustomAlertSoundOptional"):
+            m_fn = re.match(r'"([^"]+)"(?:\s+(\S+))?', rest)
+            fn_raw = m_fn.group(1) if m_fn else (rest.split()[0].strip('"') if rest else "")
+            vol_part = m_fn.group(2) if (m_fn and m_fn.group(2)) else (rest.split()[1] if len(rest.split()) >= 2 else "")
+            fixed_fn = fn_raw
+            fixed_vol = vol_part
+            changed = False
+            if head == "CustomAlertSound":
+                changed = True
+                issues.append({
+                    "line": lineno,
+                    "severity": "warn",
+                    "token": head,
+                    "message": "使用强依赖音频语法（CustomAlertSound）在缺少音频文件时会导致整份过滤器加载失败，建议改用容错音频语法（CustomAlertSoundOptional）",
+                    "suggestion": "改为容错音频（CustomAlertSoundOptional）",
+                })
+            if fn_raw and ("/" in fn_raw or "\\" in fn_raw or any(ord(ch) >= 128 for ch in fn_raw)):
+                fixed_fn = migrate_audio_path(fn_raw)
+                changed = True
+                issues.append({
+                    "line": lineno,
+                    "severity": "warn",
+                    "token": fn_raw,
+                    "message": f"自定义音频路径「{fn_raw}」含子目录或中文/非 ASCII 字符，PoE2 客户端极易无法读取而静音",
+                    "suggestion": f"改为扁平根目录纯 ASCII 文件名「{fixed_fn}」",
+                })
+            if fixed_vol:
+                try:
+                    vi = int(fixed_vol)
+                    if not (0 <= vi <= 300):
+                        fixed_vol = str(max(0, min(300, vi)))
+                        changed = True
+                        issues.append({
+                            "line": lineno,
+                            "severity": "error",
+                            "token": f"{head} {vi}",
+                            "message": f"自定义音频音量 {vi} 超出 0–300 合法范围",
+                            "suggestion": f"钳制为 {fixed_vol}",
+                        })
+                except Exception:
+                    pass
+            if changed:
+                if fixed_fn:
+                    vol_suffix = f" {fixed_vol}" if fixed_vol else ""
+                    fixed_lines.append(f'{indent}CustomAlertSoundOptional "{fixed_fn}"{vol_suffix}')
+                else:
+                    fixed_lines.append(f"{indent}CustomAlertSoundOptional {rest}")
+                continue
 
         # 5) 检查字体大小合法范围 (18-45)
         if head == "SetFontSize":
@@ -924,8 +1021,8 @@ def sanitize_ai_generated_rules(parsed_obj: dict[str, Any], lang: str = "global_
 
 
 def synth_chime_wav_bytes(tier: str = "t0") -> bytes:
-    """纯 Python 零依赖生成高品质谐波掉落提示音 WAV（作为自定义语音安装前的兜底音频，确保零缺失文件）。"""
-    sr = 22050
+    """纯 Python 零依赖生成 44.1kHz 16-bit PCM 谐波掉落提示音 WAV（作为自定义语音安装前的兜底音频，确保零缺失文件）。"""
+    sr = 44100
     chords = {
         "t00": [(523.25, 0.0, 0.55), (659.25, 0.06, 0.55), (783.99, 0.12, 0.6), (1046.5, 0.18, 0.72)],
         "t0": [(523.25, 0.0, 0.42), (659.25, 0.07, 0.45), (1046.5, 0.14, 0.55)],

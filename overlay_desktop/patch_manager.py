@@ -284,8 +284,8 @@ Show
 
 
 def _synth_chime_wav_bytes(tier: str = "t1") -> bytes:
-    """纯 Python 零依赖生成谐波提示音 WAV，作为 Windows TTS 缺失时的保底语音文件。"""
-    sr = 22050
+    """纯 Python 零依赖生成 44.1kHz 16-bit PCM 谐波提示音 WAV，作为 Windows TTS 缺失时的保底语音文件。"""
+    sr = 44100
     chords = {
         "t00": [(523.25, 0.0, 0.55), (659.25, 0.06, 0.55), (783.99, 0.12, 0.6), (1046.5, 0.18, 0.72)],
         "t0": [(523.25, 0.0, 0.42), (659.25, 0.07, 0.45), (1046.5, 0.14, 0.55)],
@@ -989,16 +989,22 @@ class PatchManager:
         voice_lines: dict[str, str] | None = None,
         custom_rules: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """利用 Windows 内置语音合成引擎离线生成全部被引用的 poe2lab_voice/*.wav 语音文件（含纯 Python 谐波兜底，保证 0 缺失音频）。"""
+        """利用 Windows 三级离线中文 TTS 引擎（SAPI5 44.1kHz -> WinRT OneCore -> 44.1kHz 谐波兜底 + 静音熔断）直接在 PoE2 根目录生成扁平纯 ASCII 语音文件 poe2lab_v_*.wav。"""
+        from filter_engine import (
+            build_hardened_tts_ps_code,
+            is_valid_pcm_wav,
+            make_voice_filename,
+            migrate_audio_path,
+        )
+
         docs = get_poe2_documents_dir()
-        voice_dir = docs / "poe2lab_voice"
-        voice_dir.mkdir(parents=True, exist_ok=True)
+        docs.mkdir(parents=True, exist_ok=True)
 
         default_tier_clips = {
-            "poe2lab_voice/tier_5d.wav": "掉落五神圣以上超级大货",
-            "poe2lab_voice/tier_1d.wav": "掉落一神圣以上大货",
-            "poe2lab_voice/tier_02d.wav": "掉落高价通货预兆",
-            "poe2lab_voice/tier_10e.wav": "掉落十崇高以上通货",
+            "poe2lab_v_tier_5d.wav": "掉落五神圣以上超级大货",
+            "poe2lab_v_tier_1d.wav": "掉落一神圣以上大货",
+            "poe2lab_v_tier_02d.wav": "掉落高价通货预兆",
+            "poe2lab_v_tier_10e.wav": "掉落十崇高以上通货",
         }
         clip_map: dict[str, str] = {}
 
@@ -1007,8 +1013,14 @@ class PatchManager:
             v_clean = str(vtxt or "").strip()
             if not v_clean:
                 continue
-            rel = str(vk) if str(vk).endswith(".wav") else f"poe2lab_voice/custom_{re.sub(r'[^a-z0-9_]+', '_', str(vk).lower()).strip('_')[:24]}.wav"
-            clip_map[rel] = v_clean
+            vk_s = str(vk).strip()
+            if vk_s.lower().endswith(".wav"):
+                flat_fn = migrate_audio_path(vk_s)
+            else:
+                norm_vk = {"unique_hi": "unique", "waystone_hi": "waystone"}.get(vk_s, vk_s)
+                flat_fn = make_voice_filename("custom", norm_vk)
+            if flat_fn.startswith("poe2lab_v_") and flat_fn.endswith(".wav"):
+                clip_map[flat_fn] = v_clean
 
         # 2) 自定义规则中的专属中文语音台词
         for idx, r in enumerate(custom_rules or [], 1):
@@ -1017,14 +1029,16 @@ class PatchManager:
             v_txt = str(r.get("custom_voice_text") or "").strip()
             if not v_txt:
                 continue
-            c_snd = str(r.get("custom_sound") or "").strip()
-            if not c_snd:
-                rid = re.sub(r"[^a-z0-9_]+", "_", str(r.get("id") or f"r{idx}").lower()).strip("_")[:24]
-                c_snd = f"poe2lab_voice/rule_{rid}.wav"
-            if c_snd.startswith("poe2lab_voice/") and c_snd.endswith(".wav"):
-                clip_map[c_snd] = v_txt
+            c_snd_raw = str(r.get("custom_sound") or "").strip()
+            if c_snd_raw:
+                flat_fn = migrate_audio_path(c_snd_raw)
+            else:
+                rid = re.sub(r"[^a-z0-9_]+", "_", str(r.get("id") or f"r{idx}").lower()).strip("_")[:24] or f"r{idx}"
+                flat_fn = make_voice_filename("rule", rid)
+            if flat_fn.startswith("poe2lab_v_") and flat_fn.endswith(".wav"):
+                clip_map[flat_fn] = v_txt
 
-        # 3) 扫描过滤器正文里所有实际引用的 poe2lab_voice/*.wav（保证 100% 全覆盖，零漏生成！）
+        # 3) 扫描过滤器正文里所有实际引用的扁平 poe2lab_v_*.wav（兼容旧版 poe2lab_voice/*.wav）
         referenced_in_filter: set[str] = set()
         if filter_text:
             last_comment = ""
@@ -1035,56 +1049,47 @@ class PatchManager:
                     if txt and "====" not in txt and "---" not in txt:
                         last_comment = re.sub(r"[（(][^()（）]*[)）]", "", txt).strip()
                     continue
-                m = re.search(r'CustomAlertSound(?:Optional)?\s+"(poe2lab_voice/[^"]+\.wav)"', s)
+                m = re.search(r'CustomAlertSound(?:Optional)?\s+"((?:poe2lab_voice/|poe2lab_v_)[^"]+\.wav)"', s)
                 if m:
-                    rel = m.group(1)
-                    referenced_in_filter.add(rel)
-                    if rel not in clip_map:
-                        clip_map[rel] = default_tier_clips.get(rel) or (last_comment[:28] if last_comment else "高价值掉落提示")
+                    flat_fn = migrate_audio_path(m.group(1))
+                    referenced_in_filter.add(flat_fn)
+                    if flat_fn not in clip_map:
+                        clip_map[flat_fn] = default_tier_clips.get(flat_fn) or (last_comment[:28] if last_comment else "高价值掉落提示")
 
         # 4) 若未传 filter_text 或开启了实时报价值，补齐标准 4 档 + 高价单品语音
         if not filter_text:
-            for rel, txt in default_tier_clips.items():
-                clip_map.setdefault(rel, txt)
+            for flat_fn, txt in default_tier_clips.items():
+                clip_map.setdefault(flat_fn, txt)
         seen_slugs: set[str] = set()
         for it in (market_items or []):
             en = str(it.get("name_en") or "").strip()
             div_v = float(it.get("divine") or 0.0)
             if not en or div_v < 0.95 or len(seen_slugs) >= 12:
                 continue
-            slug = re.sub(r"[^a-z0-9]+", "_", en.lower()).strip("_")[:28]
+            slug = re.sub(r"[^a-z0-9]+", "_", en.lower()).strip("_")[:22]
             if not slug or slug in seen_slugs:
                 continue
             seen_slugs.add(slug)
-            rel = f"poe2lab_voice/item_{slug}.wav"
-            if not filter_text or rel in referenced_in_filter:
+            flat_fn = make_voice_filename("item", slug)
+            if not filter_text or flat_fn in referenced_in_filter:
                 cn_lbl = str(it.get("name_cn") or en).strip()
                 spoken_d = f"{div_v:.1f}" if div_v < 20 else f"{int(round(div_v))}"
-                clip_map[rel] = f"掉落{cn_lbl}，约{spoken_d}神圣"
+                clip_map[flat_fn] = f"掉落{cn_lbl}，约{spoken_d}神圣"
 
         if not clip_map:
-            return {"ok": True, "voice_dir": str(voice_dir), "count": 0, "message": "当前过滤器未引用自定义语音文件。"}
+            return {"ok": True, "voice_dir": str(docs), "count": 0, "message": "当前过滤器未引用自定义语音文件。"}
 
-        # 生成单次批量 PowerShell System.Speech 合成脚本（一次启动仅需 ~1.5 秒）
+        # 三级引擎离线批量合成：直接落盘 PoE2 根目录（.tmp.wav 原子替换 + 静音 WAV 熔断）
         jobs = []
-        for rel, txt in clip_map.items():
-            out_wav = docs / Path(*rel.split("/"))
-            out_wav.parent.mkdir(parents=True, exist_ok=True)
-            jobs.append({"path": str(out_wav), "rel": rel, "text": txt})
+        for flat_fn, txt in clip_map.items():
+            out_wav = docs / flat_fn
+            jobs.append({"path": str(out_wav), "rel": flat_fn, "text": txt})
 
         jobs_file = get_data_dir() / "voice_jobs.json"
         jobs_file.write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
-        ps_code = (
-            "Add-Type -AssemblyName System.Speech; "
-            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-            "$zh = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'zh*' } | Select-Object -First 1; "
-            "if ($zh) { $s.SelectVoice($zh.VoiceInfo.Name) }; "
-            "$s.Rate = 2; $s.Volume = 100; "
-            f"$jobs = Get-Content -Raw -Encoding UTF8 '{str(jobs_file).replace(chr(39), chr(39)*2)}' | ConvertFrom-Json; "
-            "foreach ($j in $jobs) { $s.SetOutputToWaveFile($j.path); $s.Speak($j.text); }; "
-            "$s.SetOutputToNull(); $s.Dispose(); Write-Output $jobs.Count"
-        )
+        ps_code = build_hardened_tts_ps_code(jobs_file)
         ps_ok = False
+        engine_used = "fallback"
         err_msg = ""
         try:
             proc = subprocess.run(
@@ -1094,22 +1099,25 @@ class PatchManager:
                 encoding="utf-8",
                 errors="replace",
                 creationflags=CREATE_NO_WINDOW,
-                timeout=35,
+                timeout=45,
             )
             ps_ok = proc.returncode == 0
+            out_s = (proc.stdout or "").strip()
+            if ":" in out_s:
+                engine_used = out_s.split(":", 1)[0]
         except Exception as exc:
             err_msg = str(exc)[:120]
 
-        # 强兜底：逐个检查所有被引用 .wav 是否真实存在且非空，缺失则写入纯 Python 谐波提示音（确保游戏 0 报错！）
+        # 强兜底与静音熔断：严格校验 > 2000 字节且 PCM 峰值振幅 > 200，异常则写 44.1kHz 谐波提示音
         fallback_cnt = 0
         ready_cnt = 0
         for job in jobs:
             p_wav = Path(job["path"])
-            if p_wav.is_file() and p_wav.stat().st_size > 128:
+            if is_valid_pcm_wav(p_wav):
                 ready_cnt += 1
                 continue
-            rel = job["rel"]
-            tier_hint = "t00" if ("5d" in rel or "00" in rel) else ("t0" if ("1d" in rel or "t0" in rel or "item_" in rel) else "t1")
+            flat_fn = job["rel"]
+            tier_hint = "t00" if ("5d" in flat_fn or "t00" in flat_fn) else ("t0" if ("1d" in flat_fn or "t0" in flat_fn or "item_" in flat_fn) else "t1")
             try:
                 p_wav.write_bytes(_synth_chime_wav_bytes(tier_hint))
                 fallback_cnt += 1
@@ -1117,14 +1125,15 @@ class PatchManager:
             except Exception:
                 pass
 
-        note = f"（其中 {fallback_cnt} 条使用谐波提示音兜底）" if fallback_cnt else ""
+        note = f"（其中 {fallback_cnt} 条使用 44.1kHz 谐波提示音兜底）" if fallback_cnt else ""
         return {
             "ok": ready_cnt > 0,
-            "voice_dir": str(voice_dir),
+            "voice_dir": str(docs),
             "count": ready_cnt,
-            "tts_ok": ps_ok,
+            "tts_ok": ps_ok and engine_used in ("sapi5", "winrt"),
+            "engine": engine_used,
             "fallback_count": fallback_cnt,
-            "message": f"已为过滤器全部 {ready_cnt} 条语音生成完毕{note}！" if ready_cnt else f"语音包生成失败：{err_msg}",
+            "message": f"已为过滤器全部 {ready_cnt} 条语音写入 PoE2 根目录{note}！" if ready_cnt else f"语音包生成失败：{err_msg}",
         }
 
     def install_loot_filter(self, opts: dict[str, Any], market_items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -1244,30 +1253,42 @@ class PatchManager:
         tmp_path.replace(out_path)
         lines_cnt = len(filter_text.splitlines())
 
-        # 同步写入用户上传的本地自定义音效（若有）
+        # 同步写入用户上传的本地自定义音效：直接落盘至 PoE2 根目录（纯 ASCII 扁平名，彻底淘汰子目录！）
+        from filter_engine import make_safe_uploaded_sound_filename
+
         up_sounds = opts.get("uploaded_sounds") or []
+        written_sounds: set[str] = set()
         if isinstance(up_sounds, list) and up_sounds:
-            snd_dir = docs / "poe2lab_sounds"
-            snd_dir.mkdir(parents=True, exist_ok=True)
             for u in up_sounds[:12]:
                 if not isinstance(u, dict):
                     continue
-                ufn = re.sub(r'[\\/:*?"<>|]+', "_", str(u.get("filename") or "").strip())[:60]
-                b64s = str(u.get("data_base64") or u.get("data_b64") or "")
-                if not ufn or not b64s or not ufn.lower().endswith((".wav", ".mp3", ".ogg")):
+                ufn = make_safe_uploaded_sound_filename(str(u.get("filename") or u.get("display_name") or ""))
+                b64s = str(u.get("data_b64") or u.get("data_base64") or "")
+                if not ufn or not b64s:
                     continue
                 if "," in b64s:
                     b64s = b64s.split(",", 1)[1]
                 try:
                     raw_audio = base64.b64decode(b64s)
                     if 64 <= len(raw_audio) <= 2_500_000:
-                        (snd_dir / ufn).write_bytes(raw_audio)
+                        (docs / ufn).write_bytes(raw_audio)
+                        written_sounds.add(ufn)
                 except Exception:
                     pass
+        try:
+            sdir = get_data_dir() / "custom_sounds"
+            if sdir.is_dir():
+                for m in re.finditer(r'CustomAlertSound(?:Optional)?\s+"(poe2lab_s_[^"]+)"', filter_text):
+                    sfn = m.group(1)
+                    if sfn not in written_sounds and (sdir / sfn).is_file():
+                        (docs / sfn).write_bytes((sdir / sfn).read_bytes())
+                        written_sounds.add(sfn)
+        except Exception:
+            pass
 
         voice_res = None
         voice_note = ""
-        has_voice_refs = bool(re.search(r'CustomAlertSound(?:Optional)?\s+"poe2lab_voice/[^"]+\.wav"', filter_text))
+        has_voice_refs = bool(re.search(r'CustomAlertSound(?:Optional)?\s+"(?:poe2lab_voice/|poe2lab_v_)[^"]+\.wav"', filter_text))
         if enable_voice or has_voice_refs or full_cfg["voice_lines"]:
             voice_res = self.generate_price_voice_pack(
                 market_items=market_items,

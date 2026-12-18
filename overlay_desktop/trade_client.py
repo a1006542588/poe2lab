@@ -79,7 +79,18 @@ ITEM_CLASS_TO_TRADE2_CATEGORY: dict[str, str] = {
     "waystones": "map.waystone", "引路石": "map.waystone", "换界石": "map.waystone", "換界石": "map.waystone",
     "tablet": "map.tablet", "tablets": "map.tablet", "石板": "map.tablet", "先驱石板": "map.tablet", "碑牌": "map.tablet",
     "relics": "sanctum.relic", "遗物": "sanctum.relic", "古典": "sanctum.relic",
-    "omens": "currency.omen", "预兆": "currency.omen", "預兆": "currency.omen",
+    "omen": "currency.omen", "omens": "currency.omen", "预兆": "currency.omen", "預兆": "currency.omen",
+    # 宝石与未切割宝石 (Gems / Uncut Gems)
+    "skill gems": "gem.activegem", "skill gem": "gem.activegem", "技能宝石": "gem.activegem", "技能寶石": "gem.activegem", "主动技能宝石": "gem.activegem",
+    "support gems": "gem.supportgem", "support gem": "gem.supportgem", "辅助宝石": "gem.supportgem", "輔助寶石": "gem.supportgem",
+    "spirit gems": "gem.metagem", "spirit gem": "gem.metagem", "meta gems": "gem.metagem", "精魂宝石": "gem.metagem", "精魂寶石": "gem.metagem",
+    "uncut skill gems": "currency", "uncut skill gem": "currency", "未切割的技能宝石": "currency", "未切割的技能寶石": "currency", "未雕刻技能宝石": "currency",
+    "uncut spirit gems": "currency", "uncut spirit gem": "currency", "未切割的精魂宝石": "currency", "未切割的精魂寶石": "currency", "未雕刻精魂宝石": "currency",
+    "uncut support gems": "currency", "uncut support gem": "currency", "未切割的辅助宝石": "currency", "未切割的輔助寶石": "currency", "未雕刻辅助宝石": "currency",
+    # 探险日志与试炼门票 (Logbooks / Trial Coins / Ultimatum)
+    "expedition logbooks": "map.logbook", "expedition logbook": "map.logbook", "探险日志": "map.logbook", "先祖秘藏日志": "map.logbook", "探險日誌": "map.logbook",
+    "trial coins": "map.barya", "trial coin": "map.barya", "试炼币": "map.barya", "試煉幣": "map.barya", "试炼硬币": "map.barya", "巨灵之币": "map.barya", "巨靈之幣": "map.barya",
+    "inscribed ultimatum": "map.ultimatum", "inscribed ultimatums": "map.ultimatum", "最后通牒雕刻": "map.ultimatum", "最後通牒雕刻": "map.ultimatum",
 }
 
 _ATTACK_WEAPON_CATS = {
@@ -101,17 +112,36 @@ _TRADE_CUR_SHORT = {
     "transmute": "蜕变",
     "aug": "增幅",
     "scroll": "鉴定",
+    "wisdom": "鉴定",
+    "greater-exalted": "高崇高",
+    "greater-exalted-orb": "高崇高",
+    "perfect-exalted": "完崇高",
+    "perfect-exalted-orb": "完崇高",
+    "greater-chaos": "高混沌",
+    "greater-chaos-orb": "高混沌",
+    "perfect-chaos": "完混沌",
+    "perfect-chaos-orb": "完混沌",
+    "fracturing": "破裂",
+    "fracturing-orb": "破裂",
+    "hinekoras-lock": "发丝",
+    "gcp": "棱镜",
+    "perfect-jewellers-orb": "完匠",
+    "greater-jewellers-orb": "高匠",
 }
+
+_ITEM_CLASS_SUBSTR_SORTED = sorted(ITEM_CLASS_TO_TRADE2_CATEGORY.items(), key=lambda kv: len(kv[0]), reverse=True)
 
 
 def _infer_trade2_category(item_class: str, base_type: str = "") -> str:
     ic = (item_class or "").strip().lower()
     if ic in ITEM_CLASS_TO_TRADE2_CATEGORY:
         return ITEM_CLASS_TO_TRADE2_CATEGORY[ic]
-    for k, v in ITEM_CLASS_TO_TRADE2_CATEGORY.items():
+    for k, v in _ITEM_CLASS_SUBSTR_SORTED:
         if k in ic:
             return v
     bt = (base_type or "").strip().lower()
+    if any(w in bt for w in ("uncut skill", "uncut spirit", "uncut support", "未切割的技能", "未切割的精魂", "未切割的辅助", "未切割的輔助", "未雕刻技能", "未雕刻精魂", "未雕刻辅助")):
+        return "currency"
     if any(w in bt for w in ("crossbow", "战弩", "戰弩", "十字弓", "重弩", "连弩")):
         return "weapon.crossbow"
     if any(w in bt for w in ("bow", "长弓", "長弓", "双弦弓", "雙弦弓", "短弓", "复合弓", "合成弓")):
@@ -154,6 +184,12 @@ def _infer_trade2_category(item_class: str, base_type: str = "") -> str:
         return "map.waystone"
     if any(w in bt for w in ("tablet", "石板", "碑牌")):
         return "map.tablet"
+    if any(w in bt for w in ("logbook", "探险日志", "先祖秘藏日志", "探險日誌")):
+        return "map.logbook"
+    if any(w in bt for w in ("barya", "巨灵之币", "巨靈之幣", "测试代币", "測試代幣")):
+        return "map.barya"
+    if any(w in bt for w in ("inscribed ultimatum", "最后通牒雕刻", "最後通牒雕刻")):
+        return "map.ultimatum"
     return ""
 
 
@@ -179,7 +215,7 @@ def _extract_local_stats(meta_lines: list[str]) -> dict[str, Any]:
                 chaos_avg += (float(rm.group(1)) + float(rm.group(2))) / 2.0
         elif re.match(r"^(?:每秒攻击次数|每秒攻擊次數|攻击速度|Attacks per Second)\s*[:：]", ln, re.I) and nums:
             aps = max(aps, nums[0])
-        elif re.match(r"^(?:暴击率|暴擊率|基础暴击率|Critical Hit Chance)\s*[:：]", ln, re.I) and nums:
+        elif re.match(r"^(?:暴击率|暴擊率|暴击几率|暴擊機率|基础暴击率|基礎暴擊率|Critical Hit Chance)\s*[:：]", ln, re.I) and nums:
             crit = max(crit, nums[0])
         elif re.match(r"^(?:装填时间|裝填時間|Reload Time)\s*[:：]", ln, re.I) and nums:
             reload_time = max(reload_time, nums[0])
@@ -227,6 +263,16 @@ _ZH_TO_EN: dict[str, str] = {}
 _ZH_TO_EN_COMPACT: dict[str, str] = {}
 _EN_TO_CN: dict[str, str] = {}
 _CN_KNOWN_VALUES: set[str] = set()
+# P0-2: 权威 1.0 官盘词典分库（严格分离 暗金 vs 底材/通货/宝石，消除跨底材同名暗金串台！）
+_BASE_ZH_TO_EN: dict[str, str] = {}
+_BASE_ZH_TO_EN_COMPACT: dict[str, str] = {}
+_BASE_EN_TO_CN: dict[str, str] = {}
+_BASE_EN_GROUP: dict[str, str] = {}
+_UNIQUE_BY_PAIR: dict[tuple[str, str], dict[str, Any]] = {}
+_UNIQUE_BY_ZH: dict[str, list[dict[str, Any]]] = {}
+_UNIQUE_BY_EN: dict[str, list[dict[str, Any]]] = {}
+_UNIQUE_EN_TO_CN: dict[str, str] = {}
+_UNIQUE_AMBIGUOUS_ZH: set[str] = set()
 _T2S_TABLE: dict[int, str] = {}
 _GLOSSARY_PHRASES: list[tuple[str, str]] = []
 _GENERIC_ITEM_CLASSES_EN: set[str] = {
@@ -257,20 +303,25 @@ _MOD_TAG_RE = re.compile(
 _ROLL_RANGE_RE = re.compile(r"\s*[\(（]\s*[+-]?\d+(?:\.\d+)?\s*(?:[-–—~至到]\s*[+-]?\d+(?:\.\d+)?)\s*[\)）]")
 _TIER_NUM_RE = re.compile(r"(?:等阶|等階|阶层|階層|阶级|階級|tier)\s*[:：]?\s*(\d+)", re.I)
 
-# 武器/护甲/药剂/引路石的基础属性行（绝不当作可查价词缀显示，完整覆盖 EN + 简中 + 繁中）
+# 武器/护甲/药剂/引路石的基础属性行（绝不当作可查价词缀显示，完整覆盖 EN + 简中 + 繁中，含无冒号 Requires Level N / 需要 等级 N）
 _PROP_LINE_RE = re.compile(
     r"^(?:"
+    r"requires\s+(?:level|str|dex|int)\b|"
+    r"需要\s*(?:等级|等級|力量|敏捷|智慧|智能)\b|"
+    r"(?:"
     r"requirements|requires|level|str|dex|int|sockets|item level|stack size|quality|"
+    r"skill gem level|spirit gem level|support gem level|"
     r"physical damage|elemental damage|lightning damage|fire damage|cold damage|chaos damage|"
     r"critical hit chance|attacks per second|reload time|weapon range|"
     r"armour|evasion rating|energy shield|block chance|spirit|charm slots|"
     r"waystone tier|waystone drop chance|monster level|area level|grants skill|note|"
-    r"需求|需要|等级|等級|力量|敏捷|智慧|智能|插槽|物品等级|物品等級|堆叠数量|堆疊數量|品质|品質|"
+    r"需求|需要|等级|等級|技能宝石等级|技能寶石等級|精魂宝石等级|辅助宝石等级|力量|敏捷|智慧|智能|插槽|物品等级|物品等級|堆叠数量|堆疊數量|品质|品質|"
     r"物理伤害|物理傷害|元素伤害|元素傷害|闪电伤害|閃電傷害|火焰伤害|火焰傷害|冰霜伤害|冰冷伤害|冰冷傷害|混沌伤害|混沌傷害|"
-    r"暴击率|暴擊率|暴擊機率|基础暴击率|攻击速度|攻擊速度|每秒攻击次数|每秒攻擊次數|装填时间|裝填時間|武器范围|武器範圍|射程|"
+    r"暴击率|暴擊率|暴击几率|暴擊機率|基础暴击率|基礎暴擊率|攻击速度|攻擊速度|每秒攻击次数|每秒攻擊次數|装填时间|裝填時間|武器范围|武器範圍|射程|"
     r"护甲|護甲|闪避值|閃避值|闪避|閃避|能量护盾|能量護盾|格挡几率|格擋機率|精魂|护符栏位|護符欄位|魔力消耗|充能|持续时间|持續時間|恢复|恢復|"
     r"引路石阶数|換界石階級|换界石阶级|引路石掉落几率|換界石掉落機率|怪物等级|怪物等級|区域等级|區域等級|赋予技能|給予技能|备注|備註"
-    r")\s*(?:[:：]|$)",
+    r")\s*(?:[:：]|$)"
+    r")",
     re.I,
 )
 
@@ -278,10 +329,12 @@ _PROP_LINE_RE = re.compile(
 _NON_MOD_SENTENCE_RE = re.compile(
     r"^(?:"
     r"right\s*click|shift\s*click|place\s+into|can\s+be\s+used\b|can\s+be\s+socketed\b|"
+    r"creates\s+a\s+(?:skill|spirit|support)\s+gem\b|engraves?\s+a\b|"
     r"travel\s+to\s+this\s+map\b|hold\s+(?:ctrl|alt|shift)\b|"
     r"lasts\s+\d|consumes\s+\d|currently\s+has\s+\d|recovers\s+\d|"
     r"~(?:b/o|price)\b|"
     r"可以在|可於|可于|放入|放置於|放置于|可镶嵌|可鑲嵌|右键点击|右鍵點擊|按住|"
+    r"制造一个.*宝石|製造一個.*寶石|刻印.*宝石|刻印.*寶石|"
     r"持续\s*\d|持續\s*\d|使用时消耗|使用時消耗|当前拥有|當前擁有|回复\s*\d+[\s\d]*(?:点)?(?:生命|魔力)"
     r")",
     re.I,
@@ -294,10 +347,19 @@ _NON_MOD_STATE_RE = re.compile(
 
 
 def _locate_data_file(filename: str) -> Path | None:
-    """优先从当前模块目录（支持 hotfix/py/ 热更新覆盖！）查找数据文件，再回退到 assets/。"""
+    """优先从当前模块目录（支持 hotfix/py/ 热更新覆盖！）查找数据文件，再回退到 assets/ 与 PyInstaller _MEIPASS。"""
     mod_dir = Path(__file__).resolve().parent
     meipass = Path(getattr(sys, "_MEIPASS", mod_dir))
-    for cand in (mod_dir / filename, mod_dir / "assets" / filename, meipass / "assets" / filename, meipass / filename):
+    cands: list[Path] = [
+        mod_dir / filename,
+        mod_dir / "assets" / filename,
+        meipass / "assets" / filename,
+        meipass / filename,
+    ]
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        cands.extend([exe_dir / "assets" / filename, exe_dir / filename])
+    for cand in cands:
         if cand.is_file():
             return cand
     return None
@@ -315,34 +377,40 @@ def _compact_zh_key(text: str) -> str:
     return s.lower()
 
 
+def _cat_to_item_group(trade2_category: str) -> str:
+    cat = (trade2_category or "").strip().lower()
+    if not cat:
+        return ""
+    return cat.split(".", 1)[0]
+
+
 def _ensure_item_map() -> None:
-    global _ITEM_MAP_LOADED, _ZH_TO_EN, _ZH_TO_EN_COMPACT, _EN_TO_CN, _CN_KNOWN_VALUES, _T2S_TABLE, _GLOSSARY_PHRASES
+    global _ITEM_MAP_LOADED, _ZH_TO_EN, _ZH_TO_EN_COMPACT, _EN_TO_CN, _CN_KNOWN_VALUES
+    global _BASE_ZH_TO_EN, _BASE_ZH_TO_EN_COMPACT, _BASE_EN_TO_CN, _BASE_EN_GROUP
+    global _UNIQUE_BY_PAIR, _UNIQUE_BY_ZH, _UNIQUE_BY_EN, _UNIQUE_EN_TO_CN, _UNIQUE_AMBIGUOUS_ZH
+    global _T2S_TABLE, _GLOSSARY_PHRASES
     if _ITEM_MAP_LOADED:
         return
     _ITEM_MAP_LOADED = True
 
     t2s_chars: dict[str, str] = {}
     phrases_map: dict[str, str] = {}
+    zm_obj: dict[str, Any] = {}
+    gloss_dicts: list[dict[str, Any]] = []
 
-    p = _locate_data_file("item_zh_en_map.json")
-    if p:
+    # Step 1: 先加载繁简字符表与短语表，确保后续全部紧凑键与简体化键一次到位
+    p_zm = _locate_data_file("item_zh_en_map.json")
+    if p_zm:
         try:
-            obj = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(obj.get("zh_to_en"), dict):
-                _ZH_TO_EN.update({str(k): str(v) for k, v in obj["zh_to_en"].items() if k and v})
-            if isinstance(obj.get("en_to_cn"), dict):
-                _EN_TO_CN.update({str(k).lower(): str(v) for k, v in obj["en_to_cn"].items() if k and v})
-            if isinstance(obj.get("t2s"), dict):
-                for k, v in obj["t2s"].items():
+            zm_obj = json.loads(p_zm.read_text(encoding="utf-8"))
+            if isinstance(zm_obj.get("t2s"), dict):
+                for k, v in zm_obj["t2s"].items():
                     if len(str(k)) == 1 and len(str(v)) == 1:
                         t2s_chars[str(k)] = str(v)
         except Exception:
-            pass
+            zm_obj = {}
 
-    # 优先使用核验版 poe2_t2s_glossary.json（2,962 繁简字符 + 262 术语短语 + 7,179 底材 + 3,869 暗金/词条）
-    # 注意：不再把 exact_en_classes（泛称如 Tablet/Waystones）混入底材表，避免魔法装误输出 query.type="Tablet" 报 HTTP 400！
     p_gloss = _locate_data_file("poe2_t2s_glossary.json")
-    gloss_dicts: list[dict[str, Any]] = []
     if p_gloss:
         try:
             gobj = json.loads(p_gloss.read_text(encoding="utf-8"))
@@ -370,72 +438,240 @@ def _ensure_item_map() -> None:
     if phrases_map:
         _GLOSSARY_PHRASES = sorted(phrases_map.items(), key=lambda kv: len(kv[0]), reverse=True)
 
-    # 两轮反向索引：第 1 轮优先写入标准大写官方英文名（如 Headhunter > headhunter），第 2 轮兜底小写键
-    for pass_cased in (True, False):
-        for sec in gloss_dicts:
-            for en_raw, cn_raw in sec.items():
-                en = str(en_raw or "").strip()
-                cn = str(cn_raw or "").strip()
-                if not en or not cn:
-                    continue
-                is_cased = any(ch.isupper() for ch in en)
-                if pass_cased and not is_cased:
-                    continue
-                if not pass_cased and is_cased:
-                    continue
-                if cn not in _ZH_TO_EN:
-                    _ZH_TO_EN[cn] = en
-                en_low = en.lower()
-                if en_low not in _EN_TO_CN:
-                    _EN_TO_CN[en_low] = cn
+    # 辅助登记函数：不覆盖更高优先级权威映射
+    def _reg_base(zh: str, en: str, group: str = "", *, overwrite: bool = False) -> None:
+        z = (zh or "").strip()
+        e = (en or "").strip()
+        if not z or not e:
+            return
+        sc = z.translate(_T2S_TABLE) if _T2S_TABLE else z
+        ck = _compact_zh_key(sc)
+        if overwrite or z not in _BASE_ZH_TO_EN:
+            _BASE_ZH_TO_EN[z] = e
+        if sc and (overwrite or sc not in _BASE_ZH_TO_EN):
+            _BASE_ZH_TO_EN[sc] = e
+        if ck and (overwrite or ck not in _BASE_ZH_TO_EN_COMPACT):
+            _BASE_ZH_TO_EN_COMPACT[ck] = e
+        if overwrite or z not in _ZH_TO_EN:
+            _ZH_TO_EN[z] = e
+        if sc and (overwrite or sc not in _ZH_TO_EN):
+            _ZH_TO_EN[sc] = e
+        el = e.lower()
+        if overwrite or el not in _BASE_EN_TO_CN:
+            _BASE_EN_TO_CN[el] = sc or z
+        if overwrite or el not in _EN_TO_CN:
+            _EN_TO_CN[el] = sc or z
+        if group and (overwrite or el not in _BASE_EN_GROUP):
+            _BASE_EN_GROUP[el] = group
 
-    # 补充国际服官方繁中(TW) / 简中(SC) 常用核心译名别名（石板/碑牌、引路石/换界石、十字弓/战弩等）
-    tw_sc_aliases: dict[str, str] = {
-        "裂痕碑牌": "Breach Tablet",
-        "裂隙碑牌": "Breach Tablet",
-        "裂隙先驱石板": "Breach Tablet",
-        "裂隙石板": "Breach Tablet",
-        "祭祀碑牌": "Ritual Tablet",
-        "儀式碑牌": "Ritual Tablet",
-        "仪式碑牌": "Ritual Tablet",
-        "仪式石板": "Ritual Tablet",
-        "驱灵仪式石板": "Ritual Tablet",
-        "譫妄碑牌": "Delirium Tablet",
-        "谵妄碑牌": "Delirium Tablet",
-        "惊悸石板": "Delirium Tablet",
-        "迷雾石板": "Delirium Tablet",
-        "惊悸迷雾石板": "Delirium Tablet",
-        "探險碑牌": "Expedition Tablet",
-        "探险碑牌": "Expedition Tablet",
-        "探险石板": "Expedition Tablet",
-        "先祖石板": "Expedition Tablet",
-        "先祖秘藏石板": "Expedition Tablet",
-        "輻照碑牌": "Irradiated Tablet",
-        "辐照碑牌": "Irradiated Tablet",
-        "辐照石板": "Irradiated Tablet",
-        "先驱石板": "Irradiated Tablet",
-        "先驱碑牌": "Irradiated Tablet",
-        "先驅碑牌": "Irradiated Tablet",
-        "能量辐照石板": "Irradiated Tablet",
-        "裂隙先驱碑牌": "Breach Tablet",
-        "惊悸先驱碑牌": "Delirium Tablet",
-        "祭祀先驱碑牌": "Ritual Tablet",
-        "探险先驱碑牌": "Expedition Tablet",
-        "总督先驱碑牌": "Overseer Tablet",
-        "深渊先驱碑牌": "Abyss Tablet",
-        "神庙先驱碑牌": "Temple Tablet",
-        "總督碑牌": "Overseer Tablet",
-        "总督碑牌": "Overseer Tablet",
-        "首领石板": "Overseer Tablet",
-        "霸主石板": "Overseer Tablet",
-        "深淵碑牌": "Abyss Tablet",
-        "深渊碑牌": "Abyss Tablet",
-        "深渊石板": "Abyss Tablet",
-        "神廟碑牌": "Temple Tablet",
-        "神庙碑牌": "Temple Tablet",
-        "瓦尔神庙石板": "Temple Tablet",
-        "神庙石板": "Temple Tablet",
+    canonical_en_no_apos: dict[str, str] = {}
+    official_uncut_sing = {
+        "uncut skill gems": "Uncut Skill Gem",
+        "uncut spirit gems": "Uncut Spirit Gem",
+        "uncut support gems": "Uncut Support Gem",
     }
+
+    # Step 2: 单一权威底座 —— 加载 assets/trade2_items_map.json（4,381 件 1.0 官盘正版数据）
+    p_t2 = _locate_data_file("trade2_items_map.json")
+    if p_t2:
+        try:
+            raw_items = json.loads(p_t2.read_text(encoding="utf-8"))
+            if isinstance(raw_items, list):
+                for it in raw_items:
+                    if not isinstance(it, dict):
+                        continue
+                    en_n = str(it.get("n") or "").strip()
+                    en_t = str(it.get("t") or "").strip()
+                    cn = str(it.get("cn") or "").strip()
+                    nc = str(it.get("nc") or "").strip()
+                    tc = str(it.get("tc") or "").strip()
+                    g = str(it.get("g") or "").strip().lower()
+                    is_u = bool(it.get("u"))
+                    if "[dnt]" in en_t.lower() or "[dnt]" in en_n.lower() or en_n == "INCOMPLETE":
+                        continue
+                    if en_t:
+                        canonical_en_no_apos.setdefault(en_t.replace("'", "").lower(), en_t)
+                    if en_n:
+                        canonical_en_no_apos.setdefault(en_n.replace("'", "").lower(), en_n)
+
+                    if not is_u:
+                        if en_t and cn:
+                            _reg_base(cn, en_t, g, overwrite=False)
+                        elif en_t:
+                            _BASE_EN_GROUP.setdefault(en_t.lower(), g)
+                    else:
+                        if not en_n or not en_t:
+                            continue
+                        rec = {"n": en_n, "t": en_t, "nc": nc, "tc": tc, "g": g}
+                        _UNIQUE_BY_EN.setdefault(en_n.lower(), []).append(rec)
+                        if nc:
+                            ck_n = _compact_zh_key(nc)
+                            if ck_n:
+                                _UNIQUE_BY_ZH.setdefault(ck_n, []).append(rec)
+                                if tc:
+                                    ck_t = _compact_zh_key(tc)
+                                    if ck_t:
+                                        _UNIQUE_BY_PAIR.setdefault((ck_n, ck_t), rec)
+                                _UNIQUE_BY_PAIR.setdefault((ck_n, en_t.lower()), rec)
+                            _UNIQUE_EN_TO_CN.setdefault(en_n.lower(), nc)
+                            _EN_TO_CN.setdefault(en_n.lower(), nc)
+                        if tc and en_t:
+                            _reg_base(tc, en_t, g, overwrite=False)
+        except Exception:
+            pass
+
+    # 计算同名跨底材冲突暗金集合（如 夜临 -> Darkness Enthroned vs Nightfall；阿兹里的蔑视 -> Atziri's Disdain vs Atziri's Contempt）
+    for ck_n, recs in _UNIQUE_BY_ZH.items():
+        distinct_en = {r["n"] for r in recs if r.get("n")}
+        if len(distinct_en) > 1:
+            _UNIQUE_AMBIGUOUS_ZH.add(ck_n)
+        elif len(distinct_en) == 1:
+            r0 = recs[0]
+            nc0 = r0.get("nc") or ""
+            if nc0 and nc0 not in _BASE_ZH_TO_EN:
+                _ZH_TO_EN.setdefault(nc0, r0["n"])
+                sc0 = nc0.translate(_T2S_TABLE) if _T2S_TABLE else nc0
+                if sc0:
+                    _ZH_TO_EN.setdefault(sc0, r0["n"])
+
+    # Step 3: 补齐官方繁中暗金别名、国服 8 大碑牌官名、未切割宝石/秘术溶剂、及 8 项官译漂移别名
+    def _reg_unique_alias(alias_zh: str, en_unique: str) -> None:
+        ck_a = _compact_zh_key(alias_zh)
+        if not ck_a:
+            return
+        recs = _UNIQUE_BY_EN.get(en_unique.lower())
+        if recs:
+            bucket = _UNIQUE_BY_ZH.setdefault(ck_a, [])
+            existing_pairs = {(r["n"], r["t"]) for r in bucket}
+            for r in recs:
+                if (r["n"], r["t"]) not in existing_pairs:
+                    bucket.append(r)
+                    existing_pairs.add((r["n"], r["t"]))
+                    ck_t = _compact_zh_key(r.get("tc") or "")
+                    if ck_t:
+                        _UNIQUE_BY_PAIR.setdefault((ck_a, ck_t), r)
+                    _UNIQUE_BY_PAIR.setdefault((ck_a, r["t"].lower()), r)
+        if alias_zh not in _BASE_ZH_TO_EN:
+            _ZH_TO_EN.setdefault(alias_zh, en_unique)
+            sc_a = alias_zh.translate(_T2S_TABLE) if _T2S_TABLE else alias_zh
+            if sc_a:
+                _ZH_TO_EN.setdefault(sc_a, en_unique)
+
+    tw_unique_aliases: dict[str, str] = {
+        "星芒": "Astramentis",
+        "均衡之符": "Astramentis",
+        "獨創": "Ingenuity",
+        "独创": "Ingenuity",
+        "奇思妙想": "Ingenuity",
+        "夢境碎片": "Dream Fragments",
+        "梦境碎片": "Dream Fragments",
+        "梦语之痕": "Dream Fragments",
+        "獵首": "Headhunter",
+        "猎首": "Headhunter",
+        "時空之物": "Temporalis",
+        "时空之物": "Temporalis",
+        "時空之肌": "Temporalis",
+        "时空之肌": "Temporalis",
+        "智行之手": "Hand of Wisdom and Action",
+        "卡蘭德之觸": "Kalandra's Touch",
+        "卡兰德之触": "Kalandra's Touch",
+        "無盡之衣": "Tabula Rasa",
+        "无尽之衣": "Tabula Rasa",
+        "悉妮蔻拉之志": "Hinekora's Will",
+    }
+    for u_zh, u_en in tw_unique_aliases.items():
+        _reg_unique_alias(u_zh, u_en)
+
+    # 国服 8 大碑牌官名 + 繁中 + 民间石板名 + 常见官译别名
+    tw_sc_base_aliases: list[tuple[str, str, str]] = [
+        # 8 大碑牌
+        ("裂隙碑牌", "Breach Tablet", "map"),
+        ("裂痕碑牌", "Breach Tablet", "map"),
+        ("裂隙先驱碑牌", "Breach Tablet", "map"),
+        ("裂隙先驱石板", "Breach Tablet", "map"),
+        ("裂隙石板", "Breach Tablet", "map"),
+        ("祭祀碑牌", "Ritual Tablet", "map"),
+        ("儀式碑牌", "Ritual Tablet", "map"),
+        ("仪式碑牌", "Ritual Tablet", "map"),
+        ("祭祀先驱碑牌", "Ritual Tablet", "map"),
+        ("仪式石板", "Ritual Tablet", "map"),
+        ("驱灵仪式石板", "Ritual Tablet", "map"),
+        ("迷雾碑牌", "Delirium Tablet", "map"),
+        ("迷霧碑牌", "Delirium Tablet", "map"),
+        ("譫妄碑牌", "Delirium Tablet", "map"),
+        ("谵妄碑牌", "Delirium Tablet", "map"),
+        ("惊悸先驱碑牌", "Delirium Tablet", "map"),
+        ("惊悸石板", "Delirium Tablet", "map"),
+        ("迷雾石板", "Delirium Tablet", "map"),
+        ("惊悸迷雾石板", "Delirium Tablet", "map"),
+        ("探险碑牌", "Expedition Tablet", "map"),
+        ("探險碑牌", "Expedition Tablet", "map"),
+        ("探险先驱碑牌", "Expedition Tablet", "map"),
+        ("探险石板", "Expedition Tablet", "map"),
+        ("先祖石板", "Expedition Tablet", "map"),
+        ("先祖秘藏石板", "Expedition Tablet", "map"),
+        ("霸主碑牌", "Overseer Tablet", "map"),
+        ("總督碑牌", "Overseer Tablet", "map"),
+        ("总督碑牌", "Overseer Tablet", "map"),
+        ("总督先驱碑牌", "Overseer Tablet", "map"),
+        ("首领石板", "Overseer Tablet", "map"),
+        ("霸主石板", "Overseer Tablet", "map"),
+        ("辐照碑牌", "Irradiated Tablet", "map"),
+        ("輻照碑牌", "Irradiated Tablet", "map"),
+        ("辐照石板", "Irradiated Tablet", "map"),
+        ("先驱石板", "Irradiated Tablet", "map"),
+        ("先驱碑牌", "Irradiated Tablet", "map"),
+        ("先驅碑牌", "Irradiated Tablet", "map"),
+        ("能量辐照石板", "Irradiated Tablet", "map"),
+        ("深渊碑牌", "Abyss Tablet", "map"),
+        ("深淵碑牌", "Abyss Tablet", "map"),
+        ("深渊先驱碑牌", "Abyss Tablet", "map"),
+        ("深渊石板", "Abyss Tablet", "map"),
+        ("神庙碑牌", "Temple Tablet", "map"),
+        ("神廟碑牌", "Temple Tablet", "map"),
+        ("神庙先驱碑牌", "Temple Tablet", "map"),
+        ("瓦尔神庙石板", "Temple Tablet", "map"),
+        ("神庙石板", "Temple Tablet", "map"),
+        # 未切割宝石 & 秘术溶剂（严禁复数 Gems！）
+        ("未切割的技能宝石", "Uncut Skill Gem", "gem"),
+        ("未切割的技能寶石", "Uncut Skill Gem", "gem"),
+        ("未雕刻技能宝石", "Uncut Skill Gem", "gem"),
+        ("未切割的精魂宝石", "Uncut Spirit Gem", "gem"),
+        ("未切割的精魂寶石", "Uncut Spirit Gem", "gem"),
+        ("未雕刻精魂宝石", "Uncut Spirit Gem", "gem"),
+        ("未切割的辅助宝石", "Uncut Support Gem", "gem"),
+        ("未切割的輔助寶石", "Uncut Support Gem", "gem"),
+        ("未雕刻辅助宝石", "Uncut Support Gem", "gem"),
+        ("秘术溶剂", "Thaumaturgic Flux", "currency"),
+        ("秘術溶劑", "Thaumaturgic Flux", "currency"),
+        # 8 项官译/市集库别名 + 常见底材别名
+        ("叉戟长矛", "Pronged Spear", "weapon"),
+        ("翔鹰魔偶", "Hawk Idol", "currency"),
+        ("翔鹰雕像", "Hawk Idol", "currency"),
+        ("花豹魔偶", "Panther Idol", "currency"),
+        ("花豹雕像", "Panther Idol", "currency"),
+        ("白鼬魔偶", "Stoat Idol", "currency"),
+        ("白鼬雕像", "Stoat Idol", "currency"),
+        ("泽洛克的克制", "Zarokh's Refrain", "gem"),
+        ("扎洛卡的克制", "Zarokh's Refrain", "gem"),
+        ("奥尔罗斯的傲慢", "Olroth's Hubris", "gem"),
+        ("欧罗什的傲慢", "Olroth's Hubris", "gem"),
+        ("卡莉莎的渐强", "Kalisa's Crescendo", "gem"),
+        ("卡莉莎的强音", "Kalisa's Crescendo", "gem"),
+        ("海尔宾姆的躲藏", "Helbrym's Hide", "gem"),
+        ("赫尔布林的隐瞒", "Helbrym's Hide", "gem"),
+        ("塔赫亚的照顾", "Tawhoa's Tending", "gem"),
+        ("塔赫亚的照料", "Tawhoa's Tending", "gem"),
+        ("巨灵之币", "Djinn Barya", "map"),
+        ("巨靈之幣", "Djinn Barya", "map"),
+        ("最后通牒雕刻", "Inscribed Ultimatum", "map"),
+        ("最後通牒雕刻", "Inscribed Ultimatum", "map"),
+        ("探险日志", "Expedition Logbook", "map"),
+        ("先祖秘藏日志", "Expedition Logbook", "map"),
+    ]
+    for z_a, e_a, g_a in tw_sc_base_aliases:
+        _reg_base(z_a, e_a, g_a, overwrite=False)
+
     for t_num in range(1, 17):
         en_ws = f"Waystone (Tier {t_num})"
         for alias in (
@@ -445,14 +681,84 @@ def _ensure_item_map() -> None:
             f"換界石（階級 {t_num}）",
             f"换界石（阶级 {t_num}）",
         ):
-            tw_sc_aliases.setdefault(alias, en_ws)
+            _reg_base(alias, en_ws, "map", overwrite=False)
 
-    for k_alias, v_en in tw_sc_aliases.items():
-        _ZH_TO_EN.setdefault(k_alias, v_en)
+    for lv in range(1, 21):
+        for cn_pref, en_pref, grp in (
+            ("未切割的技能宝石", "Uncut Skill Gem", "gem"),
+            ("未雕刻技能宝石", "Uncut Skill Gem", "gem"),
+            ("未切割的精魂宝石", "Uncut Spirit Gem", "gem"),
+            ("未雕刻精魂宝石", "Uncut Spirit Gem", "gem"),
+            ("未切割的辅助宝石", "Uncut Support Gem", "gem"),
+            ("未雕刻辅助宝石", "Uncut Support Gem", "gem"),
+            ("秘术溶剂", "Thaumaturgic Flux", "currency"),
+        ):
+            en_lv = f"{en_pref} (Level {lv})"
+            _reg_base(f"{cn_pref}（等级 {lv}）", en_lv, grp, overwrite=False)
+            _reg_base(f"{cn_pref}（等级{lv}）", en_lv, grp, overwrite=False)
 
-    # 同步索引简体化键与去空格紧凑键（优先保留带大写的官方英文名）
-    snapshot_items = list(_ZH_TO_EN.items())
-    for k, en in snapshot_items:
+    # Step 4: 叠加补充 item_zh_en_map.json 与 poe2_t2s_glossary.json（绝不覆盖官盘正版表，且自动修复缺撇号/复数错译！）
+    def _repair_supp_en(en_val: str) -> str:
+        e = (en_val or "").strip()
+        if not e:
+            return ""
+        el = e.lower()
+        if el in official_uncut_sing:
+            return official_uncut_sing[el]
+        no_ap = el.replace("'", "")
+        if no_ap in canonical_en_no_apos:
+            return canonical_en_no_apos[no_ap]
+        return e
+
+    if isinstance(zm_obj.get("zh_to_en"), dict):
+        for k_raw, v_raw in zm_obj["zh_to_en"].items():
+            k = str(k_raw or "").strip()
+            v = _repair_supp_en(str(v_raw or ""))
+            if not k or not v:
+                continue
+            ck = _compact_zh_key(k)
+            if ck in _UNIQUE_AMBIGUOUS_ZH:
+                continue
+            if v.lower() in _UNIQUE_BY_EN:
+                _reg_unique_alias(k, v)
+            else:
+                if ck not in _BASE_ZH_TO_EN_COMPACT and k not in _ZH_TO_EN:
+                    _reg_base(k, v, overwrite=False)
+
+    if isinstance(zm_obj.get("en_to_cn"), dict):
+        for k_raw, v_raw in zm_obj["en_to_cn"].items():
+            e = _repair_supp_en(str(k_raw or ""))
+            c = str(v_raw or "").strip()
+            if e and c:
+                _EN_TO_CN.setdefault(e.lower(), c)
+                if e.lower() not in _UNIQUE_BY_EN:
+                    _BASE_EN_TO_CN.setdefault(e.lower(), c)
+
+    # 两轮反向索引 poe2_t2s_glossary.json：仅补充缺失条目，繁中暗金名同步注入 _UNIQUE_BY_ZH
+    for pass_cased in (True, False):
+        for sec in gloss_dicts:
+            for en_raw, cn_raw in sec.items():
+                en = _repair_supp_en(str(en_raw or ""))
+                cn = str(cn_raw or "").strip()
+                if not en or not cn:
+                    continue
+                is_cased = any(ch.isupper() for ch in en)
+                if pass_cased and not is_cased:
+                    continue
+                if not pass_cased and is_cased:
+                    continue
+                ck = _compact_zh_key(cn)
+                if ck in _UNIQUE_AMBIGUOUS_ZH:
+                    continue
+                if en.lower() in _UNIQUE_BY_EN:
+                    _reg_unique_alias(cn, en)
+                else:
+                    if ck not in _BASE_ZH_TO_EN_COMPACT and cn not in _ZH_TO_EN:
+                        _reg_base(cn, en, overwrite=False)
+                _EN_TO_CN.setdefault(en.lower(), cn)
+
+    # 同步索引简体化键与去空格紧凑键（优先保留官盘正版 & 带大写的官方英文名）
+    for k, en in list(_ZH_TO_EN.items()):
         sc_k = k.translate(_T2S_TABLE) if _T2S_TABLE else k
         if sc_k and sc_k not in _ZH_TO_EN:
             _ZH_TO_EN[sc_k] = en
@@ -462,15 +768,35 @@ def _ensure_item_map() -> None:
             if prev_en is None or (not any(c.isupper() for c in prev_en) and any(c.isupper() for c in en)):
                 _ZH_TO_EN_COMPACT[ck] = en
 
-    _CN_KNOWN_VALUES = set(_EN_TO_CN.values())
+    _CN_KNOWN_VALUES = set(_EN_TO_CN.values()) | set(_BASE_EN_TO_CN.values()) | set(_UNIQUE_EN_TO_CN.values())
 
 
-def _lookup_zh_to_en(text: str) -> str:
-    """精确 + 繁转简 + 紧凑排版归一化查找官方英文名。"""
+def _lookup_base_zh_to_en(text: str) -> str:
+    """在权威底材/通货/宝石字典中查找官方英文名（绝不误命中暗金名）。"""
     _ensure_item_map()
     s = (text or "").strip()
     if not s:
         return ""
+    en = _BASE_ZH_TO_EN.get(s)
+    if en:
+        return en
+    sc = _to_sc(s)
+    en = _BASE_ZH_TO_EN.get(sc)
+    if en:
+        return en
+    ck = _compact_zh_key(sc)
+    return _BASE_ZH_TO_EN_COMPACT.get(ck, "")
+
+
+def _lookup_zh_to_en(text: str) -> str:
+    """精确 + 繁转简 + 紧凑排版归一化查找官方英文名（优先底材/通货表，再回退全量表）。"""
+    _ensure_item_map()
+    s = (text or "").strip()
+    if not s:
+        return ""
+    en = _lookup_base_zh_to_en(s)
+    if en:
+        return en
     en = _ZH_TO_EN.get(s)
     if en:
         return en
@@ -480,6 +806,104 @@ def _lookup_zh_to_en(text: str) -> str:
         return en
     ck = _compact_zh_key(sc)
     return _ZH_TO_EN_COMPACT.get(ck, "")
+
+
+def resolve_unique_for_realm(
+    raw_name: str,
+    raw_base: str,
+    target_realm: str,
+    trade2_category: str = "",
+    market_items: list[dict[str, Any]] | None = None,
+) -> tuple[str, str, bool]:
+    """按 (暗金名, 底材名) 二元组 + 部位分组精确消歧暗金译名，彻底消灭夜临/阿兹里的蔑视等跨底材串台！
+    返回 (q_name, q_base, name_resolved)。
+    """
+    _ensure_item_map()
+    rn = (raw_name or "").strip()
+    rb = (raw_base or "").strip()
+    grp = _cat_to_item_group(trade2_category)
+
+    # 先把底材转到目标区服
+    q_base, _ = translate_item_text_for_realm(rb, target_realm, market_items, base_only=True) if rb else ("", False)
+    en_base = rb if (rb and not re.search(r"[\u4e00-\u9fff]", rb)) else (_lookup_base_zh_to_en(rb) if rb else "")
+
+    if not rn:
+        return "", q_base, False
+
+    has_zh_name = bool(re.search(r"[\u4e00-\u9fff]", rn))
+
+    if target_realm != "cn":
+        if not has_zh_name:
+            return rn, q_base or en_base, True
+        ck_n = _compact_zh_key(rn)
+        ck_b = _compact_zh_key(rb)
+        # 1) (name_zh, base_zh) / (name_zh, base_en) 精确二元组消歧
+        hit = _UNIQUE_BY_PAIR.get((ck_n, ck_b)) if ck_b else None
+        if not hit and en_base:
+            hit = _UNIQUE_BY_PAIR.get((ck_n, en_base.lower()))
+        if hit:
+            return hit["n"], q_base or hit["t"], True
+
+        # 2) 按候选取样 + 部位分组消歧（兼容底材异译，如「阿兹里的蔑视」+「叉戟长矛」+ weapon.spear -> Atziri's Contempt）
+        cands = _UNIQUE_BY_ZH.get(ck_n) or []
+        if cands:
+            filtered = cands
+            if en_base:
+                by_b = [r for r in filtered if r["t"].lower() == en_base.lower()]
+                if by_b:
+                    filtered = by_b
+            if grp and len({r["n"] for r in filtered}) > 1:
+                by_g = [r for r in filtered if r.get("g") == grp]
+                if by_g:
+                    filtered = by_g
+            distinct_names = {r["n"] for r in filtered}
+            if len(distinct_names) == 1:
+                chosen = filtered[0]
+                return chosen["n"], q_base or chosen["t"], True
+            # 若仍存在多个同名暗金且无法凭底材/部位消歧，绝不猜错！
+            return "", q_base, False
+
+        # 3) 仅在非冲突且非底材时回退全表 / 市集表
+        if ck_n not in _UNIQUE_AMBIGUOUS_ZH:
+            en_fb = _ZH_TO_EN.get(rn) or _ZH_TO_EN.get(_to_sc(rn)) or _ZH_TO_EN_COMPACT.get(ck_n) or ""
+            if en_fb and en_fb.lower() != (en_base or "").lower():
+                return en_fb, q_base, True
+        return "", q_base, False
+    else:
+        # 腾讯国服 CN
+        if not has_zh_name:
+            cands = _UNIQUE_BY_EN.get(rn.lower()) or []
+            if cands:
+                filtered = cands
+                if en_base:
+                    by_b = [r for r in filtered if r["t"].lower() == en_base.lower()]
+                    if by_b:
+                        filtered = by_b
+                if grp and len({r["nc"] for r in filtered if r.get("nc")}) > 1:
+                    by_g = [r for r in filtered if r.get("g") == grp]
+                    if by_g:
+                        filtered = by_g
+                chosen = filtered[0]
+                if chosen.get("nc"):
+                    return chosen["nc"], q_base or chosen.get("tc") or "", True
+            cn_fb = _UNIQUE_EN_TO_CN.get(rn.lower()) or _EN_TO_CN.get(rn.lower()) or ""
+            return cn_fb, q_base, bool(cn_fb)
+        # 已有中文暗金名：若在繁简/官译表中命中官方国服名则标准化，否则保留简体中文直接查国服
+        ck_n = _compact_zh_key(rn)
+        ck_b = _compact_zh_key(rb)
+        hit = _UNIQUE_BY_PAIR.get((ck_n, ck_b)) if ck_b else None
+        if not hit and en_base:
+            hit = _UNIQUE_BY_PAIR.get((ck_n, en_base.lower()))
+        if not hit:
+            cands = _UNIQUE_BY_ZH.get(ck_n) or []
+            if cands:
+                filtered = [r for r in cands if (not grp or r.get("g") == grp)] or cands
+                if len({r["nc"] for r in filtered if r.get("nc")}) == 1:
+                    hit = filtered[0]
+        if hit and hit.get("nc"):
+            return hit["nc"], q_base or hit.get("tc") or "", True
+        sc = _to_sc(rn)
+        return sc, q_base, bool(sc)
 
 
 def _to_sc(text: str) -> str:
@@ -494,6 +918,8 @@ def translate_item_text_for_realm(
     text: str,
     target_realm: str,
     market_items: list[dict[str, Any]] | None = None,
+    *,
+    base_only: bool = False,
 ) -> tuple[str, bool]:
     """将物品名或底材名按目标区服转换为官方 Trade2 可识别语言（国际服->英文，国服->简体中文）。"""
     _ensure_item_map()
@@ -506,7 +932,7 @@ def translate_item_text_for_realm(
         if not has_zh:
             return s, False
         sc = _to_sc(s)
-        en = _lookup_zh_to_en(s)
+        en = _lookup_base_zh_to_en(s) if base_only else _lookup_zh_to_en(s)
         if not en and market_items:
             ck = _compact_zh_key(sc)
             for it in market_items:
@@ -526,13 +952,13 @@ def translate_item_text_for_realm(
                 return s, False
             if sc in _CN_KNOWN_VALUES:
                 return sc, False
-            en = _lookup_zh_to_en(s)
+            en = _lookup_base_zh_to_en(s) if base_only else _lookup_zh_to_en(s)
             if en:
-                cn_official = _EN_TO_CN.get(en.lower())
+                cn_official = (_BASE_EN_TO_CN.get(en.lower()) if base_only else _EN_TO_CN.get(en.lower())) or _EN_TO_CN.get(en.lower())
                 if cn_official:
                     return cn_official, (cn_official != s)
             return sc, False
-        cn = _EN_TO_CN.get(s.lower())
+        cn = (_BASE_EN_TO_CN.get(s.lower()) if base_only else _EN_TO_CN.get(s.lower())) or _EN_TO_CN.get(s.lower())
         if not cn and market_items:
             sl = s.lower()
             for it in market_items:
@@ -552,6 +978,11 @@ def _strip_roll_ranges(text: str) -> str:
     s = _ROLL_RANGE_RE.sub("", s)
     s = _MOD_TAG_RE.sub(" ", s)
     s = _PATCH_CSD_BADGE_RE.sub(" ", s)
+    for _ in range(2):
+        s2 = _PATCH_MOD_TRAILING_BRACKET_RE.sub("", s)
+        if s2 == s:
+            break
+        s = s2
     s = _UNSCALABLE_SUFFIX_RE.sub("", s)
     s = re.sub(r"\s*%", "%", s)
     s = re.sub(r"\s{2,}", " ", s).strip()
@@ -638,12 +1069,19 @@ _EN_PLURAL_TO_SING = {
     "shrines": "shrine", "essences": "essence", "strongboxes": "strongbox",
     "chests": "chest", "altars": "altar", "monsters": "monster", "modifiers": "modifier",
 }
-_LOCAL_CAPABLE_CATS = (
-    "weapon.", "armour.helmet", "armour.chest", "armour.gloves",
-    "armour.boots", "armour.shield", "armour.focus", "armour.buckler",
+_SHIELD_LOCAL_CATS = (
+    "armour.shield", "armour.buckler", "armour.towershield", "armour.targe", "armour.crestshield",
 )
+_ARMOUR_LOCAL_CATS = (
+    "armour.helmet", "armour.chest", "armour.gloves", "armour.boots", "armour.focus",
+) + _SHIELD_LOCAL_CATS
 _TABLET_USES_ONLY_RE = re.compile(
-    r"^(?:(?:剩余次数|剩餘次數)\s*[:：]?\s*(\d+)|(?:剩餘|剩余)\s*(\d+)\s*次(?:使用)?|(\d+)\s*uses?\s+remaining)$",
+    r"^(?:"
+    r"(?:剩余使用次数|剩餘使用次數|剩余次数|剩餘次數)\s*[:：]?\s*(\d+)"
+    r"|(?:剩餘|剩余)\s*(\d+)\s*次(?:使用)?"
+    r"|uses?\s+remaining\s*[:：]?\s*(\d+)"
+    r"|(\d+)\s*uses?\s+remaining"
+    r")$",
     re.I,
 )
 
@@ -660,6 +1098,16 @@ def _apply_glossary_t2s(text: str) -> str:
     return _to_sc(s)
 
 
+def _classify_local_domain(text: str) -> str:
+    """将 (Local)/(区域)/(部分) 精确拆分为三类：Shield-Local / Armour-Local / Weapon-Local，彻底防止手套攻速、头盔命中错映武器 (Local)！"""
+    low = (text or "").lower()
+    if any(k in low for k in ("block", "格挡", "格擋")):
+        return "local_shield"
+    if any(k in low for k in ("armour", "evasion", "energy shield", "ward", "护甲", "護甲", "闪避", "閃避", "能量护盾", "能量護盾", "结界", "結界")):
+        return "local_armour"
+    return "local_weapon"
+
+
 def _extract_scope_and_strip(text: str) -> tuple[str, str]:
     """识别并剥离 Trade2 词条中的 (Local)/(区域)/(部分)/(Global)/(Tablets) 等作用域括号。"""
     scope = "any"
@@ -674,6 +1122,8 @@ def _extract_scope_and_strip(text: str) -> tuple[str, str]:
             scope = "tablet"
         return " "
     cleaned = _SCOPE_QUALIFIER_RE.sub(_sub, text or "")
+    if scope == "local":
+        scope = _classify_local_domain(cleaned)
     return cleaned, scope
 
 
@@ -685,11 +1135,14 @@ def _norm_stat_skeleton(text: str) -> str:
     s = re.sub(r"([+-]?\d+(?:\.\d+)?|#)\s*[到至]\s*([+-]?\d+(?:\.\d+)?|#)", r"\1-\2", s)
     s = _NUM_RE.sub("#", s)
     s = s.lower()
-    # 英文单复数与 GGG 官方拼写归一化
+    # 英文单复数、地图/碑牌句式与 GGG 官方拼写归一化
     s = s.replace("otherworldy", "otherworldly")
+    s = re.sub(r"\bin\s+this\s+map\b", "in map", s)
+    s = re.sub(r"\bin\s+your\s+maps?\b", "in map", s)
+    s = re.sub(r"\bin\s+this\s+area\b", "in area", s)
     s = re.sub(r"\ban\s+additional\b", "# additional", s)
     s = _EN_PLURAL_NOUN_RE.sub(lambda m: "#" + _EN_PLURAL_TO_SING.get(m.group(1).lower(), m.group(1).lower()), s)
-    # 统一简中 / 繁中 / 国际服 zh_cn_full 常见同义写法
+    # 统一简中 / 繁中 / 国际服 zh_cn_full 常见同义写法（含地图/碑牌词缀归一化）
     s = (
         s.replace("最大生命", "生命上限")
         .replace("最大魔力", "魔力上限")
@@ -706,6 +1159,15 @@ def _norm_stat_skeleton(text: str) -> str:
         .replace("照耀区域", "能量辐照")
         .replace("神殿", "神龛")
         .replace("神庙", "神龛")
+        .replace("获取物品的数量", "物品数量")
+        .replace("获取物品的稀有度", "物品稀有度")
+        .replace("找到的物品稀有度", "物品稀有度")
+        .replace("怪物的效能", "怪物效能")
+        .replace("玩家的最大抗性", "玩家的抗性上限")
+        .replace("玩家最大抗性", "玩家的抗性上限")
+        .replace("玩家抗性上限", "玩家的抗性上限")
+        .replace("怪物群落规模", "怪物群规模")
+        .replace("怪物群大小", "怪物群规模")
         .replace("一个", "#个")
     )
     s = re.sub(r"(?:基础|点)(物理|火焰|冰霜|闪电|混沌)伤害", r"\1伤害", s)
@@ -720,7 +1182,9 @@ def _loose_stat_skeleton(sk: str) -> str:
     out = sk
     for tok in (
         "你地图中的", "你地图中", "地图内的", "地图内", "区域内的", "区域内", "地图中的", "地图中",
-        "inyourmaps", "inyourmap", "inthisarea", "inarea", "inmaps", "inmap",
+        "地图具有", "地图有", "你地图",
+        "inyourmaps", "inyourmap", "inthismap", "inthisarea", "inarea", "inmaps", "inmap",
+        "mapshave", "maphas", "areascontain", "areahas",
     ):
         out = out.replace(tok, "")
     return out if len(out) >= 6 and out != sk else ""
@@ -778,7 +1242,10 @@ def _ensure_stat_index() -> None:
         return
     _STAT_INDEX_LOADED = True
     _ensure_item_map()
-    priority = {"explicit": 6, "implicit": 5, "fractured": 4, "desecrated": 3, "enchant": 2, "rune": 2, "crafted": 2, "pseudo": 1}
+    priority = {"explicit": 6, "implicit": 5, "fractured": 4, "desecrated": 3, "enchant": 2, "rune": 2, "augment": 2, "crafted": 2, "pseudo": 1}
+
+    def _is_local_scope(sc: str) -> bool:
+        return sc.startswith("local")
 
     def _index_entry(stype: str, raw_txt: str, row: dict[str, Any]) -> None:
         if not raw_txt:
@@ -787,27 +1254,38 @@ def _ensure_stat_index() -> None:
         sk = _norm_stat_skeleton(raw_txt)
         if not sk:
             return
-        skey = (stype, scope, sk)
-        if skey not in _STAT_SCOPED_INDEX:
-            _STAT_SCOPED_INDEX[skey] = row
-        # 无 scope 索引优先写入非 local（避免全局词缀误命中 local，local 由 scoped 索引按物品部位精准优先匹配）
-        key = (stype, sk)
-        if key not in _STAT_INDEX:
-            _STAT_INDEX[key] = row
-        else:
-            prev_row = _STAT_INDEX[key]
-            if prev_row.get("id") != row.get("id"):
-                bucket = _STAT_COLLISIONS.setdefault(key, [prev_row])
-                if not any(r.get("id") == row.get("id") for r in bucket):
-                    bucket.append(row)
-            if scope != "local" and _extract_scope_and_strip(str(prev_row.get("en") or prev_row.get("cn") or ""))[1] == "local":
+        # 统一 rune 与 augment 类型索引，消除 trade2_stats_map.json (t="augment", id="rune.stat_*") 错位！
+        stypes_to_reg = ("augment", "rune") if (stype in ("augment", "rune") or str(row.get("id") or "").startswith("rune.")) else (stype,)
+        for st in stypes_to_reg:
+            skey = (st, scope, sk)
+            if skey not in _STAT_SCOPED_INDEX:
+                _STAT_SCOPED_INDEX[skey] = row
+            # 无 scope 索引优先写入非 local（避免全局词缀误命中 local，local 由 scoped 索引按物品部位精准优先匹配）
+            key = (st, sk)
+            if key not in _STAT_INDEX:
                 _STAT_INDEX[key] = row
+            else:
+                prev_row = _STAT_INDEX[key]
+                if prev_row.get("id") != row.get("id"):
+                    bucket = _STAT_COLLISIONS.setdefault(key, [prev_row])
+                    if not any(r.get("id") == row.get("id") for r in bucket):
+                        bucket.append(row)
+                if not _is_local_scope(scope) and _is_local_scope(_extract_scope_and_strip(str(prev_row.get("en") or prev_row.get("cn") or ""))[1]):
+                    _STAT_INDEX[key] = row
         prev = _STAT_ANY_INDEX.get(sk)
-        if (prev is None) or (priority.get(stype, 0) > priority.get(str(prev.get("t") or ""), 0)):
+        if prev is None:
             _STAT_ANY_INDEX[sk] = row
+        else:
+            p_new = priority.get(stype, 0)
+            p_old = priority.get(str(prev.get("t") or ""), 0)
+            old_is_loc = _is_local_scope(_extract_scope_and_strip(str(prev.get("en") or prev.get("cn") or ""))[1])
+            if p_new > p_old or (p_new == p_old and not _is_local_scope(scope) and old_is_loc):
+                _STAT_ANY_INDEX[sk] = row
         lsk = _loose_stat_skeleton(sk)
-        if lsk and lsk not in _STAT_LOOSE_INDEX:
-            _STAT_LOOSE_INDEX[lsk] = row
+        if lsk:
+            prev_l = _STAT_LOOSE_INDEX.get(lsk)
+            if prev_l is None or priority.get(stype, 0) > priority.get(str(prev_l.get("t") or ""), 0):
+                _STAT_LOOSE_INDEX[lsk] = row
         # 记录多行官方词缀的首行骨架（用于无高级说明头时也能自动合并双行碑牌基底等 116 条多行词缀！）
         if "\n" in raw_txt:
             first_ln = raw_txt.split("\n", 1)[0].strip()
@@ -893,7 +1371,7 @@ def _disambiguate_collision(key: tuple[str, str], cand_text: str, default_hit: d
     return best_row
 
 
-def _lookup_stat_row(cand_text: str, kind: str, preferred_scope: str) -> dict[str, Any] | None:
+def _lookup_stat_row(cand_text: str, kind: str, preferred_scopes: tuple[str, ...] | str) -> dict[str, Any] | None:
     sk = _norm_stat_skeleton(cand_text)
     if not sk:
         return None
@@ -903,22 +1381,35 @@ def _lookup_stat_row(cand_text: str, kind: str, preferred_scope: str) -> dict[st
     elif sk.endswith("#") and sk.count("#") == 1:
         cands_sk.append("#" + sk[:-1])
 
-    # 1) 优先按物品部位作用域 (local / global / tablet) 精准命中
-    kind_order = [kind] if kind == "explicit" else [kind, "explicit"]
-    if preferred_scope in ("local", "global", "tablet"):
+    scopes = (preferred_scopes,) if isinstance(preferred_scopes, str) and preferred_scopes else (tuple(preferred_scopes) if preferred_scopes else ())
+
+    if kind == "rune":
+        kind_order = ["rune", "augment", "explicit"]
+    elif kind == "augment":
+        kind_order = ["augment", "rune", "explicit"]
+    elif kind == "explicit":
+        kind_order = ["explicit"]
+    else:
+        kind_order = [kind, "explicit"]
+
+    # 1) 优先按物品部位作用域 (local_weapon / local_armour / local_shield / global / tablet) 精准命中
+    for sc in scopes:
+        if sc not in ("local_weapon", "local_armour", "local_shield", "global", "tablet"):
+            continue
         for k_sk in cands_sk:
             for st in kind_order:
-                hit = _STAT_SCOPED_INDEX.get((st, preferred_scope, k_sk))
+                hit = _STAT_SCOPED_INDEX.get((st, sc, k_sk))
                 if hit:
                     return hit
-            # 跨 kind 尝试同 scope（例如 fractured/desecrated 上的 local 护甲%）
-            if preferred_scope == "local":
-                for st in ("explicit", "fractured", "desecrated", "enchant"):
-                    hit = _STAT_SCOPED_INDEX.get((st, "local", k_sk))
+            # 跨 kind 尝试同部位 local scope（例如 fractured/desecrated/enchant/rune 上的 local 护甲%或武器攻速）
+            if sc.startswith("local_"):
+                cross_sts = ("rune", "augment", "explicit") if kind in ("rune", "augment") else ("explicit", "fractured", "desecrated", "enchant")
+                for st in cross_sts:
+                    hit = _STAT_SCOPED_INDEX.get((st, sc, k_sk))
                     if hit:
                         return hit
 
-    # 2) 标准精确骨架匹配（遇同骨架多常量词缀如 每 10/20/25 敏捷 自动按字面常量精准消歧！）
+    # 2) 标准精确骨架匹配（非 local 优先；遇同骨架多常量词缀如 每 10/20/25 敏捷 自动按字面常量精准消歧！）
     for k_sk in cands_sk:
         for st in kind_order:
             h0 = _STAT_INDEX.get((st, k_sk))
@@ -928,12 +1419,15 @@ def _lookup_stat_row(cand_text: str, kind: str, preferred_scope: str) -> dict[st
         if hit:
             return _disambiguate_collision((str(hit.get("t") or "explicit"), k_sk), cand_text, hit)
 
-    # 3) 兜底弱化地图/区域前缀差异
+    # 3) 兜底弱化地图/区域前缀差异（双向兼容：输入含前缀找无前缀官条，或输入无前缀找带 inmap/地图内 官条！）
     lsk = _loose_stat_skeleton(sk)
     if lsk:
-        hit = _STAT_LOOSE_INDEX.get(lsk)
+        hit = _STAT_LOOSE_INDEX.get(lsk) or _STAT_ANY_INDEX.get(lsk)
         if hit:
             return hit
+    hit_direct_loose = _STAT_LOOSE_INDEX.get(sk)
+    if hit_direct_loose:
+        return hit_direct_loose
     return None
 
 
@@ -947,14 +1441,19 @@ def match_mod_to_trade2_stat(
     _ensure_stat_index()
     clean_raw = _strip_roll_ranges(raw_line or "")
     cat_low = (trade2_category or "").lower()
-    if any(cat_low.startswith(p) for p in _LOCAL_CAPABLE_CATS):
-        preferred_scope = "local"
+    # P1-2: 本地词缀作用域严格三分类 —— Weapon-Local / Armour-Local / Shield-Local
+    if cat_low.startswith("weapon."):
+        preferred_scopes: tuple[str, ...] = ("local_weapon",)
+    elif cat_low in _SHIELD_LOCAL_CATS:
+        preferred_scopes = ("local_shield", "local_armour")
+    elif cat_low in _ARMOUR_LOCAL_CATS:
+        preferred_scopes = ("local_armour",)
     elif cat_low == "map.tablet":
-        preferred_scope = "tablet"
+        preferred_scopes = ("tablet",)
     elif cat_low.startswith(("accessory.", "jewel", "flask.", "armour.quiver")):
-        preferred_scope = "global"
+        preferred_scopes = ("global",)
     else:
-        preferred_scope = "any"
+        preferred_scopes = ()
 
     hit: dict[str, Any] | None = None
     inverted = False
@@ -973,7 +1472,7 @@ def match_mod_to_trade2_stat(
             "stat_id": str(pseudo_row.get("id") or "pseudo.pseudo_number_of_uses_remaining"),
             "stat_cn": str(pseudo_row.get("cn") or "使用剩余 # 次（石板）"),
             "roll_val": float(u_num) if u_num is not None else None,
-            "min_val": u_num,
+            "min_val": max(1, u_num - 2) if (u_num is not None and u_num >= 12) else u_num,
             "max_val": None,
             "inverted": False,
             "default_checked": False,
@@ -990,7 +1489,7 @@ def match_mod_to_trade2_stat(
     for cand in cands_in:
         if not cand:
             continue
-        hit = _lookup_stat_row(cand, kind, preferred_scope)
+        hit = _lookup_stat_row(cand, kind, preferred_scopes)
         if hit:
             break
 
@@ -1003,7 +1502,7 @@ def match_mod_to_trade2_stat(
             for neg_tok, pos_tok in _INVERT_SWAPS:
                 if neg_tok in cand_low or neg_tok in cand:
                     swapped = re.sub(re.escape(neg_tok), pos_tok, cand, flags=re.I)
-                    h_inv = _lookup_stat_row(swapped, kind, preferred_scope)
+                    h_inv = _lookup_stat_row(swapped, kind, preferred_scopes)
                     if h_inv:
                         hit = h_inv
                         inverted = True
@@ -1216,55 +1715,62 @@ def translate_mod_quick(line: str) -> str:
 
 def _extract_clean_base_type(name: str, rarity_zh: str) -> tuple[str, bool]:
     """从普通/魔法装备标题中剥离「精良的/前缀的 后缀之/of ...」，还原官方可识别的真实底材名。
+    注意：通货严禁剥离 Exceptional / Superior（保护 Exceptional Verisium 等 1.0 高价变体！）。
     返回 (base_name, is_verified_known_base)。
     """
     _ensure_item_map()
     s = (name or "").strip()
     if not s:
         return "", False
-    # 先剥离常见品质/合成前缀
-    s_clean = re.sub(r"^(?:精良的|卓越的|品质的|高级的|Superior|Exceptional|Synthesised)\s+", "", s, flags=re.I).strip()
+    # P0-5: 通货与宝石严禁剥离 Exceptional / Superior / 卓越 / 精良前缀！
     if rarity_zh in ("通货", "宝石"):
-        return s_clean or s, True
+        return s, True
+    # 仅可穿戴普通/魔法/稀有底材剥离品质/合成前缀
+    s_clean = re.sub(r"^(?:精良的|卓越的|品质的|高级的|Superior|Exceptional|Synthesised)\s+", "", s, flags=re.I).strip()
 
     has_zh = bool(re.search(r"[\u4e00-\u9fff]", s_clean))
     if has_zh:
         sc = _to_sc(s_clean)
-        if s_clean in _ZH_TO_EN or sc in _ZH_TO_EN or _compact_zh_key(sc) in _ZH_TO_EN_COMPACT:
+        if s_clean in _BASE_ZH_TO_EN or sc in _BASE_ZH_TO_EN or _compact_zh_key(sc) in _BASE_ZH_TO_EN_COMPACT:
             return sc, True
-        # 魔法装如「闪烁的 吸收之 巫妪小刀」：优先取词典中最长匹配底材后缀（排除泛物品类别名如「碑牌」「引路石」）
+        # 魔法装如「强固的 符锻束带外套 之火焰」「丰饶的 霸主碑牌」：优先在权威底材表中取最长匹配（排除泛物品类别名与暗金名）
         best = ""
-        for k in _ZH_TO_EN.keys():
+        for k in _BASE_ZH_TO_EN.keys():
             if len(k) >= 2 and k not in _GENERIC_ITEM_CLASSES_ZH and (sc.endswith(k) or k in sc) and len(k) > len(best):
                 best = k
         if best:
             return best, True
-        # 兜底按中文魔法缀词特征剥离：「XX的 YY之 巫妪小刀」-> 取最后一段
+        # 兜底按中文魔法缀词特征剥离：「XX的 YY之 巫妪小刀」或「XX的 基底 之YY」
         if rarity_zh == "魔法":
             parts = [p.strip() for p in re.split(r"\s+", sc) if p.strip()]
             if len(parts) >= 2:
+                # 优先检查不带 之/的 缀词的中间段（如「强力的 双弦弓 之迅捷」）
+                for part in reversed(parts):
+                    if part.startswith("之") or part.endswith(("的", "之")):
+                        continue
+                    if part in _BASE_ZH_TO_EN or _compact_zh_key(part) in _BASE_ZH_TO_EN_COMPACT:
+                        return part, True
                 cand = parts[-1]
                 cand = re.sub(r"^.+?[之的]", "", cand).strip() or cand
                 if cand and cand != sc:
-                    return cand, (cand in _ZH_TO_EN)
+                    return cand, (cand in _BASE_ZH_TO_EN or _compact_zh_key(cand) in _BASE_ZH_TO_EN_COMPACT)
             m_tail = re.search(r"(?:之|的)\s*([\u4e00-\u9fff]{2,})$", sc)
             if m_tail:
                 cand = m_tail.group(1)
-                return cand, (cand in _ZH_TO_EN)
+                return cand, (cand in _BASE_ZH_TO_EN or _compact_zh_key(cand) in _BASE_ZH_TO_EN_COMPACT)
         return sc, False
     else:
         low = s_clean.lower()
-        if low in _EN_TO_CN:
+        if low in _BASE_EN_TO_CN or low in _BASE_EN_GROUP:
             return s_clean, True
-        # 英文魔法装如 "Gleaming Dualstring Bow of the Tempest" -> 去掉 "of ..." 再匹配最长底材
+        # 英文魔法装如 "Gleaming Dualstring Bow of the Tempest" / "Plentiful Waystone (Tier 15) of Monsters"
         no_of = re.sub(r"\s+of\s+.+$", "", s_clean, flags=re.I).strip()
         no_of_low = no_of.lower()
         best_en = ""
-        for k in _EN_TO_CN.keys():
-            if len(k) >= 4 and (no_of_low.endswith(k) or k in no_of_low) and len(k) > len(best_en):
+        for k in _BASE_EN_TO_CN.keys():
+            if len(k) >= 4 and k not in _GENERIC_ITEM_CLASSES_EN and (no_of_low.endswith(k) or k in no_of_low) and len(k) > len(best_en):
                 best_en = k
         if best_en:
-            # 保留原始大小写切片
             idx = no_of_low.find(best_en)
             return (no_of[idx : idx + len(best_en)] if idx >= 0 else best_en.title()), True
         return s_clean, False
@@ -1286,29 +1792,61 @@ _PATCH_ITEM_TAG_BODY = (
 )
 _PATCH_PREFIX_TAG_RE = re.compile(rf"^\[{_PATCH_ITEM_TAG_BODY}\]\s*")
 _PATCH_SUFFIX_TAG_RE = re.compile(rf"\s*\[{_PATCH_ITEM_TAG_BODY}\]$")
-_PATCH_CSD_BADGE_RE = re.compile(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心|自定|BD)[^\[\]|]{1,36}\]")
-_PATCH_GENERIC_BRACKET_PREFIX_RE = re.compile(r"^\[[^\[\]|]{1,20}\]\s*")
-_PATCH_GENERIC_BRACKET_SUFFIX_RE = re.compile(r"\s*\[[^\[\]|]{1,20}\]$")
+_PATCH_CSD_BADGE_RE = re.compile(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心|自定|BD)[^\[\]|]{1,40}\]")
+_PATCH_MOD_TRAILING_BRACKET_RE = re.compile(r"\s*\[[^\[\]|]{1,40}\]\s*$")
+_PATCH_LEAD_DECOR_RE = re.compile(r"^[◆★✦●▪▫•♦❖◈]+\s*")
+_PATCH_HDR_BRACKET_PREFIX_RE = re.compile(r"^\[[^\[\]|]{1,40}\]\s*")
+_PATCH_HDR_BRACKET_SUFFIX_RE = re.compile(r"\s*\[[^\[\]|]{1,40}\]$")
+_PATCH_HDR_EQUALS_SUFFIX_RE = re.compile(r"\s*=[^=\[\]|]{1,40}$")
+_PATCH_HDR_THIRD_PARTY_PREFIX_RE = re.compile(r"^【[^】]{1,24}】\s*")
+_PATCH_HDR_THIRD_PARTY_SUFFIX_RE = re.compile(
+    r"(?:\s*[\(（]\s*<?\d+(?:\.\d+)?[DCE]\s*[\)）]|\s*【[^】]{1,24}】)$",
+    re.I,
+)
 
 
-def _strip_poe2lab_patch_tags(text: str) -> str:
-    """兼容流放实验室客户端原生补丁（剥离物品名前/后价签与石板/碑牌/做装/符文/灵魂核心简称标，以及词缀末尾/中间 `[☠/⚠/★/✦/T0-T3/顶/高/优]` 标注，确保查价 100% 精准）。"""
+def strip_all_patch_tags(text: str) -> str:
+    """P0-1 统一补丁标签清洗器（全链路复用：trade_client / tablet_engine）。
+
+    - 头部非冒号行循环清洗（最多 3 轮）：前导装饰符 `◆★✦...`、前置/后置 `[...]`（≤40字避开含`|`超链接）、
+      v2.9.0 `=...` 后缀、第三方价签 `(10E)` / `【2.5D】`（严格保护 `(Tier 15)` / `（15 阶）` / `(Level 20)` / `(技能孔)`）。
+    - 词缀行：剥离中间 CSD 徽章与任意末尾非超链接方括号 `[...]`（涵盖自定义徽章如 `[电箭毕业]`）。
+    """
     out_lines: list[str] = []
     in_header = True
     for ln in (text or "").replace("\r\n", "\n").split("\n"):
         if re.match(r"^-{4,}$", ln.strip()):
             in_header = False
         s = _MARKUP_UNWRAP_RE.sub(r"\1", ln)
-        s = _PATCH_CSD_BADGE_RE.sub(" ", s)
-        s = _PATCH_PREFIX_TAG_RE.sub("", s)
-        s = _PATCH_SUFFIX_TAG_RE.sub("", s)
-        # 物品头区块的名称/底材行兜底剥离任意补丁短标 `[+力量]` / `[全元素抗]` / `[1.2D]`（PoE2 原版物品名绝不带方括号）
         if in_header and not (":" in s or "：" in s):
-            s = _PATCH_GENERIC_BRACKET_PREFIX_RE.sub("", s)
-            s = _PATCH_GENERIC_BRACKET_SUFFIX_RE.sub("", s)
+            s = s.strip()
+            for _ in range(3):
+                prev = s
+                s = _PATCH_LEAD_DECOR_RE.sub("", s)
+                s = _PATCH_HDR_THIRD_PARTY_PREFIX_RE.sub("", s)
+                s = _PATCH_HDR_BRACKET_PREFIX_RE.sub("", s)
+                s = _PATCH_PREFIX_TAG_RE.sub("", s)
+                s = _PATCH_HDR_EQUALS_SUFFIX_RE.sub("", s)
+                s = _PATCH_HDR_BRACKET_SUFFIX_RE.sub("", s)
+                s = _PATCH_SUFFIX_TAG_RE.sub("", s)
+                s = _PATCH_HDR_THIRD_PARTY_SUFFIX_RE.sub("", s)
+                s = s.strip()
+                if s == prev:
+                    break
+        else:
+            s = _PATCH_CSD_BADGE_RE.sub(" ", s)
+            for _ in range(2):
+                s2 = _PATCH_MOD_TRAILING_BRACKET_RE.sub("", s)
+                if s2 == s:
+                    break
+                s = s2
         s = re.sub(r"\s{2,}", " ", s).rstrip()
         out_lines.append(s)
     return "\n".join(out_lines).strip()
+
+
+# 兼容旧内部调用名
+_strip_poe2lab_patch_tags = strip_all_patch_tags
 
 
 def _is_flavor_or_help_line(ln: str, has_hdr: bool) -> bool:
@@ -1329,7 +1867,7 @@ def _is_flavor_or_help_line(ln: str, has_hdr: bool) -> bool:
 def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     """解析国际服(EN)、国际服汉化(繁/简中)与腾讯国服(CN) PoE2 游戏内 Ctrl+C / Ctrl+Alt+C 装备文本。"""
     _ensure_stat_index()
-    text = _strip_poe2lab_patch_tags(raw_text)
+    text = strip_all_patch_tags(raw_text)
     if not text:
         return {"ok": False, "error": "剪贴板为空，请将鼠标悬停在游戏装备上按 Ctrl+D"}
 
@@ -1362,27 +1900,58 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         cleaned_base, base_type_verified = _extract_clean_base_type(name, rarity_zh)
         base_type = cleaned_base or name
 
-    # 提前推导 trade2_category，供词缀匹配精准区分 Local（武器/护甲/盾牌）vs Global（首饰/珠宝/药剂）与碑牌！
+    # 提前推导 trade2_category，供词缀匹配精准区分 Weapon/Armour/Shield Local vs Global 与碑牌！
     trade2_category = _infer_trade2_category(item_class, base_type)
+
+    hdr_check_blob = _to_sc(f"{item_class} {name} {base_type}").lower()
+    is_uncut_gem = any(
+        k in hdr_check_blob
+        for k in (
+            "uncut skill gem", "uncut spirit gem", "uncut support gem",
+            "未切割的技能宝石", "未切割的精魂宝石", "未切割的辅助宝石",
+            "未雕刻技能宝石", "未雕刻精魂宝石", "未雕刻辅助宝石",
+        )
+    )
+    is_flux = any(k in hdr_check_blob for k in ("thaumaturgic flux", "秘术溶剂"))
 
     ilvl = 0
     stack_size = 1
     stack_max = 1
     quality = 0
     corrupted = False
+    unidentified = False
+    gem_level = 0
+    sockets = 0
+    waystone_tier = 0
+    tablet_uses = 0
+    area_level = 0
+    delirious_pct = 0
     is_cn = bool(re.search(r"[\u4e00-\u9fff]", text))
+
+    # 从名称/底材行内括号预提取等级（仅未切割宝石 / 秘术溶剂 / 宝石）与引路石阶数
+    if is_uncut_gem or is_flux or rarity_zh == "宝石":
+        m_inl_lv = re.search(r"[\(（]\s*(?:Level\s*|等级\s*|等級\s*)(\d+)\s*[\)）]|[\(（]\s*(\d+)\s*(?:级|級)\s*[\)）]", f"{name} {base_type}", re.I)
+        if m_inl_lv:
+            gem_level = int(m_inl_lv.group(1) or m_inl_lv.group(2))
+    m_ws_hdr = re.search(
+        r"Waystone\s*\(\s*Tier\s*(\d+)\s*\)|(?:引路石|换界石|換界石)\s*[\(（]\s*(?:阶级|階級)?\s*(\d+)\s*(?:阶|階)?\s*[\)）]",
+        f"{name} {base_type}",
+        re.I,
+    )
+    if m_ws_hdr:
+        waystone_tier = int(m_ws_hdr.group(1) or m_ws_hdr.group(2))
 
     implicits: list[dict[str, Any]] = []
     explicits: list[dict[str, Any]] = []
     meta_lines: list[str] = []
 
     skip_prefixes = (
-        "requirements", "需求", "level:", "等级:", "等级：", "str:", "dex:", "int:",
-        "力量:", "敏捷:", "智慧:", "sockets:", "插槽:", "item level:", "物品等级:", "物品等级：",
-        "stack size:", "堆叠数量:", "quality:", "品质:", "corrupted", "已腐化",
-        "unidentified", "未鉴定", "physical damage:", "elemental damage:", "critical hit chance:",
+        "requirements", "需求", "level:", "等级:", "等级：", "等級:", "等級：", "str:", "dex:", "int:",
+        "力量:", "敏捷:", "智慧:", "sockets:", "插槽:", "item level:", "物品等级:", "物品等级：", "物品等級:", "物品等級：",
+        "stack size:", "堆叠数量:", "堆疊數量:", "quality:", "品质:", "品質:", "corrupted", "已腐化",
+        "unidentified", "未鉴定", "未鑑定", "physical damage:", "elemental damage:", "critical hit chance:",
         "attacks per second:", "armour:", "evasion rating:", "energy shield:", "block chance:",
-        "物理伤害:", "元素伤害:", "暴击率:", "每秒攻击次数:", "护甲:", "闪避值:", "能量护盾:",
+        "物理伤害:", "元素伤害:", "暴击率:", "暴击几率:", "暴擊機率:", "每秒攻击次数:", "护甲:", "闪避值:", "能量护盾:",
         "right click", "右键点击", "shift click", "按住 shift", "place into",
         "can be used", "可以在", "可於", "可于", "放入", "放置於", "放置于",
         "note:", "备注:", "备注：", "備註:", "備註：", "grants skill:", "赋予技能:", "赋予技能：", "給予技能:", "給予技能：",
@@ -1394,6 +1963,7 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         is_meta_blk = False
         cur_hdr: dict[str, Any] | None = None
         cur_gid = 0
+        in_req_blk = any(re.match(r"^(?:requirements|需求)\s*[:：]?$", x.strip(), re.I) for x in blk)
         for ln in blk:
             low = ln.lower()
             m_ilvl = re.match(r"^(?:item level|物品等级|物品等級)\s*[:：]\s*(\d+)", ln, re.I)
@@ -1413,10 +1983,52 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 quality = int(m_qual.group(1))
                 is_meta_blk = True
                 continue
+            m_sock = re.match(r"^(?:sockets|插槽)\s*[:：]\s*(.+)$", ln, re.I)
+            if m_sock:
+                rhs = _strip_roll_ranges(m_sock.group(1))
+                sock_toks = [tok for tok in re.split(r"[\s\-]+", rhs) if tok]
+                sockets = max(sockets, len(sock_toks))
+                is_meta_blk = True
+                continue
+            m_wst = re.match(r"^(?:waystone tier|引路石阶数|換界石階級|换界石阶级)\s*[:：]\s*(\d+)", ln, re.I)
+            if m_wst:
+                waystone_tier = max(waystone_tier, int(m_wst.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            m_area = re.match(r"^(?:area level|monster level|区域等级|區域等級|怪物等级|怪物等級)\s*[:：]\s*(\d+)", ln, re.I)
+            if m_area:
+                area_level = max(area_level, int(m_area.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            m_glv_explicit = re.match(r"^(?:skill gem level|spirit gem level|support gem level|技能宝石等级|技能寶石等級|精魂宝石等级|辅助宝石等级)\s*[:：]\s*(\d+)", ln, re.I)
+            if m_glv_explicit:
+                gem_level = max(gem_level, int(m_glv_explicit.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            if not in_req_blk and (is_uncut_gem or is_flux or rarity_zh == "宝石" or "gem" in item_class.lower() or "宝石" in item_class or "寶石" in item_class):
+                m_lv = re.match(r"^(?:level|等级|等級)\s*[:：]\s*(\d+)", ln, re.I)
+                if m_lv:
+                    gem_level = max(gem_level, int(m_lv.group(1)))
+                    meta_lines.append(ln)
+                    is_meta_blk = True
+                    continue
             if low in ("corrupted", "已腐化", "已汙染", "已污染"):
                 corrupted = True
                 is_meta_blk = True
                 continue
+            if low in ("unidentified", "未鉴定", "未鑑定"):
+                unidentified = True
+                is_meta_blk = True
+                continue
+            # 识别碑牌剩余使用次数（完整覆盖 Uses Remaining: N / 剩余使用次数: N / 剩餘使用次數: N / 剩余次数: N）
+            m_tab_u = _TABLET_USES_ONLY_RE.match(_strip_roll_ranges(ln))
+            if m_tab_u:
+                u_val = next((int(g) for g in m_tab_u.groups() if g), 0)
+                if u_val > 0:
+                    tablet_uses = max(tablet_uses, u_val)
             # 解析 PoE2 高级词缀说明头 { 前缀属性 "..." (等阶: 8) — ... }，挂到后续词缀上而不单独占行！
             hdr = _parse_mod_header(ln)
             if hdr is not None:
@@ -1429,13 +2041,13 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 meta_lines.append(ln)
                 is_meta_blk = True
                 continue
-            # 跳过武器/护甲/药剂基础属性行与提示说明行（如 闪电伤害: 3-37 / 装填时间: 0.85）
+            # 跳过武器/护甲/药剂基础属性行与提示说明行（如 闪电伤害: 3-37 / 装填时间: 0.85 / Requires Level 65）
             if _PROP_LINE_RE.match(ln) or any(low.startswith(sp) for sp in skip_prefixes):
                 meta_lines.append(ln)
                 is_meta_blk = True
                 continue
-            # 跳过武器/底材纯冒号属性行（但保留碑牌 `剩余次数: 10` 给双行基底合并！）
-            if re.match(r"^[^+\d]{2,16}[:：]\s*\d", ln) and not cur_hdr and not _TABLET_USES_ONLY_RE.match(_strip_roll_ranges(ln)):
+            # 跳过武器/底材纯冒号属性行（但保留碑牌 `Uses Remaining: 15` / `剩余使用次数: 14` 给双行基底合并或独立筛选！）
+            if re.match(r"^[^+\d]{2,16}[:：]\s*\d", ln) and not cur_hdr and not m_tab_u:
                 meta_lines.append(ln)
                 is_meta_blk = True
                 continue
@@ -1497,6 +2109,12 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 continue
             zh_line = translate_mod_quick(clean_ln)
             st_match = match_mod_to_trade2_stat(raw_m, zh_line, kind=tag, trade2_category=trade2_category)
+            if st_match["stat_id"] == "enchant.stat_1715784068" and st_match["roll_val"]:
+                delirious_pct = max(delirious_pct, int(round(float(st_match["roll_val"]))))
+            else:
+                m_deli = re.search(r"players\s+in\s+area\s+are\s+(\d+)%\s+delirious|(?:区域|區域)(?:里|裡)的玩家\s*(\d+)%\s*(?:亢奋|亢奮)", clean_ln, re.I)
+                if m_deli:
+                    delirious_pct = max(delirious_pct, int(m_deli.group(1) or m_deli.group(2)))
             rv = st_match["roll_val"]
             rv_str = str(int(rv)) if (rv is not None and float(rv).is_integer()) else (str(rv) if rv is not None else "")
             disp_zh = (
@@ -1531,31 +2149,61 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
 
     local_stats = _extract_local_stats(meta_lines)
 
-    # 为稀有装备（以及魔法碑牌/珠宝）智能预选核心可查价词缀（首次 Ctrl+D 秒出真实同款价格，勾选框与之 1:1 同步）
+    # P0-4: 未切割宝石 / 秘术溶剂若等级在独立行（如 Level: 20 / 等级: 20），自动将带等级规范名写入 base_type，
+    # 保证 14 类市价库与任意两参调用 _find_market_item(name, base_type) 100% 精确命中！
+    if (is_uncut_gem or is_flux) and gem_level > 0 and not re.search(r"(?:Level|等级|等級)\s*\d+", base_type, re.I):
+        if re.search(r"[\u4e00-\u9fff]", base_type):
+            base_type = f"{base_type}（等级 {gem_level}）"
+        else:
+            base_type = f"{base_type} (Level {gem_level})"
+
+    # P1-6: 高防御面板护甲（ES ≥ 250 / EV ≥ 700 / AR ≥ 700）与高精魂权杖（Spirit ≥ 120）自动生成 equipment_filters（85% 下限）
+    auto_equip_filters: dict[str, int] = {}
+    if rarity_zh == "稀有":
+        if trade2_category.startswith("armour.") and trade2_category != "armour.quiver":
+            if local_stats["energy_shield"] >= 250:
+                auto_equip_filters["es"] = int(math.floor(local_stats["energy_shield"] * 0.85))
+            if local_stats["evasion"] >= 700:
+                auto_equip_filters["ev"] = int(math.floor(local_stats["evasion"] * 0.85))
+            if local_stats["armour"] >= 700:
+                auto_equip_filters["ar"] = int(math.floor(local_stats["armour"] * 0.85))
+        elif trade2_category == "weapon.sceptre" and local_stats["spirit"] >= 120:
+            auto_equip_filters["spirit"] = int(math.floor(local_stats["spirit"] * 0.85))
+
+    # P2-2: auto_checked 1:1 严格同步 auto_filter_eligible（仅稀有装备 + 魔法碑牌/珠宝自动预选！）
+    auto_filter_eligible = (
+        rarity_zh == "稀有"
+        or (rarity_zh == "魔法" and trade2_category in ("map.tablet", "jewel"))
+    )
     is_attack_wep = trade2_category in _ATTACK_WEAPON_CATS
     auto_dps_min = round(local_stats["total_dps"] * 0.85, 1) if (rarity_zh == "稀有" and is_attack_wep and local_stats["total_dps"] >= 60) else None
-    all_mods_for_pick: list[tuple[int, dict[str, Any]]] = []
-    for m in explicits:
-        if not m.get("stat_id"):
-            continue
-        blob = f"{m.get('raw', '')} {m.get('zh', '')}".lower()
-        # 攻击武器已启用总秒伤 DPS 筛选时，跳过纯本地点伤/物理%以免与 DPS 重复叠加导致 0 挂单
-        if auto_dps_min and any(k in blob for k in ("附加", "adds ", "物理伤害提高", "increased physical damage", "命中值", "accuracy")):
-            continue
-        score = 10
-        if m.get("default_checked"):
-            score += 50
-        if m.get("kind") == "fractured":
-            score += 20
-        t_num = m.get("tier")
-        if isinstance(t_num, int) and t_num > 0:
-            score += max(0, (10 - t_num) * 4)
-        if any(k in blob for k in ("技能等级", "level of all", "精魂", "spirit", "移动速度", "movement speed", "额外发射", "additional arrow", "物品数量", "quantity", "怪物群规模", "pack size")):
-            score += 35
-        all_mods_for_pick.append((score, m))
-    all_mods_for_pick.sort(key=lambda x: x[0], reverse=True)
-    max_auto = 1 if auto_dps_min else 2
-    picked_ids = {id(m) for _, m in all_mods_for_pick[:max_auto]}
+    picked_ids: set[int] = set()
+    if auto_filter_eligible:
+        all_mods_for_pick: list[tuple[int, dict[str, Any]]] = []
+        for m in explicits:
+            if not m.get("stat_id"):
+                continue
+            blob = f"{m.get('raw', '')} {m.get('zh', '')}".lower()
+            # 攻击武器已启用总秒伤 DPS 筛选时，跳过纯本地点伤/物理%以免与 DPS 重复叠加导致 0 挂单
+            if auto_dps_min and any(k in blob for k in ("附加", "adds ", "物理伤害提高", "increased physical damage", "命中值", "accuracy")):
+                continue
+            # 碑牌剩余次数不抢占核心词缀名额（高次数由 query_official_trade2 自动带入）
+            if m.get("stat_id") == "pseudo.pseudo_number_of_uses_remaining":
+                continue
+            score = 10
+            if m.get("default_checked"):
+                score += 50
+            if m.get("kind") == "fractured":
+                score += 20
+            t_num = m.get("tier")
+            if isinstance(t_num, int) and t_num > 0:
+                score += max(0, (10 - t_num) * 4)
+            if any(k in blob for k in ("技能等级", "level of all", "精魂", "spirit", "移动速度", "movement speed", "额外发射", "additional arrow", "物品数量", "quantity", "怪物群规模", "pack size")):
+                score += 35
+            all_mods_for_pick.append((score, m))
+        all_mods_for_pick.sort(key=lambda x: x[0], reverse=True)
+        max_auto = 1 if auto_dps_min else 2
+        picked_ids = {id(m) for _, m in all_mods_for_pick[:max_auto]}
     for m in implicits + explicits:
         m["auto_checked"] = id(m) in picked_ids
 
@@ -1575,6 +2223,17 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         "stack_size": stack_size,
         "stack_max": stack_max,
         "corrupted": corrupted,
+        "unidentified": unidentified,
+        "gem_level": gem_level,
+        "sockets": sockets,
+        "waystone_tier": waystone_tier,
+        "tablet_uses": tablet_uses,
+        "area_level": area_level,
+        "delirious_pct": delirious_pct,
+        "is_uncut_gem": is_uncut_gem,
+        "is_flux": is_flux,
+        "auto_filter_eligible": auto_filter_eligible,
+        "auto_equip_filters": auto_equip_filters,
         "local_stats": local_stats,
         "auto_dps_min": auto_dps_min,
         "meta_lines": meta_lines[:10],
@@ -1621,6 +2280,93 @@ def _http_json(
     return data
 
 
+def build_trade2_stat_filter(
+    sid: str,
+    *,
+    min_val: Any = None,
+    max_val: Any = None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """P1-1: 构造官方 Trade2 stat filter；自动拆解 3,948 条 `stat_id|option_id` 词缀为 `{"id": base_id, "value": {"option": opt}}`。"""
+    s = (sid or "").strip()
+    if not s:
+        return None
+    val_obj: dict[str, Any] = dict(extra) if extra else {}
+    if min_val not in (None, ""):
+        try:
+            fv = float(min_val)
+            val_obj["min"] = int(fv) if fv.is_integer() else round(fv, 4)
+        except Exception:
+            pass
+    if max_val not in (None, ""):
+        try:
+            fv = float(max_val)
+            val_obj["max"] = int(fv) if fv.is_integer() else round(fv, 4)
+        except Exception:
+            pass
+    if "|" in s:
+        base_id, opt_raw = s.split("|", 1)
+        opt_val: int | str = int(opt_raw) if opt_raw.isdigit() else opt_raw
+        val_obj["option"] = opt_val
+        return {"id": base_id, "value": val_obj}
+    return {"id": s, "value": val_obj} if val_obj else {"id": s}
+
+
+_CURRENCY_SLUG_ALIASES: dict[str, tuple[str, ...]] = {
+    "divine": ("divine", "div", "divine-orb"),
+    "exalted": ("exalted", "exa", "exalted-orb"),
+    "chaos": ("chaos", "chaos-orb"),
+    "mirror": ("mirror", "mirror-of-kalandra"),
+    "annul": ("annul", "orb-of-annulment"),
+    "chance": ("chance", "orb-of-chance"),
+    "alch": ("alch", "orb-of-alchemy"),
+    "regal": ("regal", "regal-orb"),
+    "vaal": ("vaal", "vaal-orb"),
+    "transmute": ("transmute", "orb-of-transmutation"),
+    "aug": ("aug", "orb-of-augmentation"),
+    "wisdom": ("wisdom", "scroll", "scroll-of-wisdom"),
+    "greater-exalted-orb": ("greater-exalted", "greater-exalted-orb"),
+    "perfect-exalted-orb": ("perfect-exalted", "perfect-exalted-orb"),
+    "greater-chaos-orb": ("greater-chaos", "greater-chaos-orb"),
+    "perfect-chaos-orb": ("perfect-chaos", "perfect-chaos-orb"),
+    "fracturing-orb": ("fracturing", "fracturing-orb"),
+    "hinekoras-lock": ("hinekoras-lock", "hinekora", "lock"),
+    "perfect-jewellers-orb": ("perfect-jewellers", "perfect-jewellers-orb"),
+    "greater-jewellers-orb": ("greater-jewellers", "greater-jewellers-orb"),
+    "greater-regal-orb": ("greater-regal", "greater-regal-orb"),
+    "perfect-regal-orb": ("perfect-regal", "perfect-regal-orb"),
+    "greater-orb-of-transmutation": ("greater-transmute", "greater-orb-of-transmutation"),
+    "perfect-orb-of-transmutation": ("perfect-transmute", "perfect-orb-of-transmutation"),
+    "greater-orb-of-augmentation": ("greater-aug", "greater-orb-of-augmentation"),
+    "perfect-orb-of-augmentation": ("perfect-aug", "perfect-orb-of-augmentation"),
+    "gcp": ("gcp", "gemcutters-prism"),
+    "scrap": ("scrap", "armourers-scrap"),
+    "whetstone": ("whetstone", "blacksmiths-whetstone"),
+    "bauble": ("bauble", "glassblowers-bauble"),
+    "artificers": ("artificers", "artificers-orb"),
+    "etcher": ("etcher", "arcanists-etcher"),
+}
+
+_MARKET_ALLOWED_GROUPS = frozenset({"currency", "gem", "map", "wombgift"})
+_MARKET_BLOCKED_CAT_PREFIXES = ("weapon.", "armour.", "accessory.", "flask.", "sanctum.")
+_MARKET_BLOCKED_CATS = frozenset({"jewel", "map.waystone", "map.tablet"})
+
+
+def _normalize_uncut_or_flux_base_en(text: str) -> str:
+    """将未切割技能/精魂/辅助宝石与秘术溶剂（含括号等级）归一化为标准无等级英文基底名。"""
+    s = _to_sc((text or "").strip())
+    low = s.lower()
+    if any(k in low for k in ("uncut skill gem", "未切割的技能宝石", "未雕刻技能宝石")):
+        return "Uncut Skill Gem"
+    if any(k in low for k in ("uncut spirit gem", "未切割的精魂宝石", "未雕刻精魂宝石")):
+        return "Uncut Spirit Gem"
+    if any(k in low for k in ("uncut support gem", "未切割的辅助宝石", "未雕刻辅助宝石")):
+        return "Uncut Support Gem"
+    if any(k in low for k in ("thaumaturgic flux", "秘术溶剂")):
+        return "Thaumaturgic Flux"
+    return ""
+
+
 class TradeClient:
     """统一管理国际服 + 腾讯国服实时市价、直连 Trade2 挂单、多档组合查价、一键传送藏身处与 poe2lab.cc 换装算伤。"""
 
@@ -1631,6 +2377,12 @@ class TradeClient:
         self._pob_cache_code: str = ""
         self._pob_cache_profile: dict[str, Any] = {}
         self._trade_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._mkt_idx_key: tuple[int, int] = (0, 0)
+        self._mkt_by_en: dict[str, dict[str, Any]] = {}
+        self._mkt_by_cn: dict[str, dict[str, Any]] = {}
+        self._mkt_by_cn_compact: dict[str, dict[str, Any]] = {}
+        self._cur_map_key: tuple[int, int, bool, float, float] = (0, 0, False, 0.0, 0.0)
+        self._cur_ex_map: dict[str, float] = {}
         self._rate_limiter = TradeRateLimiter(min_interval=0.55)
         self._last_travel_ts: float = 0.0
         self._load_disk_cache()
@@ -1891,35 +2643,249 @@ class TradeClient:
             "top_items": (snap.get("items") or [])[:40],
         }
 
-    def _find_market_item(self, name: str, base_type: str = "") -> dict[str, Any] | None:
+    def get_effective_rates(self, is_cn: bool = False) -> tuple[float, float]:
+        """获取当前区服实时 (divine_to_exalted, divine_to_chaos)；国服优先使用 cn_live.rates。"""
+        rates = self.market_snap.get("rates") or {}
+        cn_rates = (self.market_snap.get("cn_live") or {}).get("rates") or {}
+        if is_cn:
+            live_de = float(cn_rates.get("divine_to_exalted") or 0)
+            live_dc = float(cn_rates.get("divine_to_chaos") or 0)
+            cfg_de = float(self.cfg.get("cn_de_rate") or 0)
+            d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180))
+            d2c = live_dc if live_dc > 1 else float(rates.get("divine_to_chaos") or 60)
+            return d2e, d2c
+        d2e = float(rates.get("divine_to_exalted") or 150)
+        d2c = float(rates.get("divine_to_chaos") or 60)
+        return d2e, d2c
+
+    def _get_currency_ex_map(self, is_cn: bool = False) -> dict[str, float]:
+        """P1-5: 基于 market_snap['items'] 动态构建完整 Trade2 currency slug -> exalted 换算表（严禁模糊子串换算）。"""
+        d2e, d2c = self.get_effective_rates(is_cn=is_cn)
+        items = self.market_snap.get("items") or []
+        key = (id(items), len(items), bool(is_cn), round(d2e, 2), round(d2c, 2))
+        if self._cur_map_key == key and self._cur_ex_map:
+            return self._cur_ex_map
+
+        c_ex = round(d2e / d2c, 4) if d2c > 0 else 4.0
+        cur_map: dict[str, float] = {
+            "exalted": 1.0,
+            "exa": 1.0,
+            "exalted-orb": 1.0,
+            "divine": d2e,
+            "div": d2e,
+            "divine-orb": d2e,
+            "chaos": c_ex,
+            "chaos-orb": c_ex,
+            "mirror": d2e * 1000.0,
+            "mirror-of-kalandra": d2e * 1000.0,
+            "annul": max(5.0, d2e * 0.20),
+            "orb-of-annulment": max(5.0, d2e * 0.20),
+            "chance": max(1.0, c_ex),
+            "orb-of-chance": max(1.0, c_ex),
+            "alch": 1.0,
+            "orb-of-alchemy": 1.0,
+            "regal": 0.9,
+            "regal-orb": 0.9,
+            "vaal": 2.0,
+            "vaal-orb": 2.0,
+            "transmute": 0.2,
+            "orb-of-transmutation": 0.2,
+            "aug": 0.2,
+            "orb-of-augmentation": 0.2,
+            "scroll": 0.01,
+            "wisdom": 0.01,
+            "scroll-of-wisdom": 0.01,
+            "greater-exalted": max(5.0, d2e * 0.05),
+            "greater-exalted-orb": max(5.0, d2e * 0.05),
+            "perfect-exalted": max(30.0, d2e * 1.5),
+            "perfect-exalted-orb": max(30.0, d2e * 1.5),
+            "greater-chaos": max(5.0, c_ex * 2.5),
+            "greater-chaos-orb": max(5.0, c_ex * 2.5),
+            "perfect-chaos": max(30.0, d2e * 1.5),
+            "perfect-chaos-orb": max(30.0, d2e * 1.5),
+            "fracturing": max(30.0, d2e * 2.0),
+            "fracturing-orb": max(30.0, d2e * 2.0),
+            "hinekoras-lock": max(1000.0, d2e * 250.0),
+            "hinekora": max(1000.0, d2e * 250.0),
+            "lock": max(1000.0, d2e * 250.0),
+        }
+
+        intl_de = float((self.market_snap.get("rates") or {}).get("divine_to_exalted") or d2e or 150.0)
+        scale_cn = (d2e / max(1.0, intl_de)) if is_cn else 1.0
+
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            api_t = str(it.get("api_type") or "")
+            cat = str(it.get("category") or "")
+            if api_t not in ("Currency", "") and cat not in ("通货", ""):
+                continue
+            iid = str(it.get("id") or "").strip().lower()
+            en_slug = re.sub(r"[^a-z0-9]+", "-", str(it.get("name_en") or "").strip().lower().replace("'", "")).strip("-")
+            ex_v = float(it.get("exalted") or 0.0)
+            div_v = float(it.get("divine") or 0.0)
+            if ex_v <= 0 and div_v > 0:
+                ex_v = div_v * intl_de
+            if ex_v <= 0:
+                continue
+            eff_ex = ex_v * scale_cn if (iid not in ("exalted", "divine", "chaos")) else (
+                1.0 if iid == "exalted" else (d2e if iid == "divine" else c_ex)
+            )
+            if iid:
+                cur_map[iid] = eff_ex
+                for alias in _CURRENCY_SLUG_ALIASES.get(iid, ()):
+                    cur_map[alias] = eff_ex
+                if iid.endswith("-orb"):
+                    cur_map.setdefault(iid[:-4], eff_ex)
+            if en_slug:
+                cur_map[en_slug] = eff_ex
+
+        cur_map["exalted"] = cur_map["exa"] = cur_map["exalted-orb"] = 1.0
+        cur_map["divine"] = cur_map["div"] = cur_map["divine-orb"] = d2e
+        cur_map["chaos"] = cur_map["chaos-orb"] = c_ex
+
+        self._cur_map_key = key
+        self._cur_ex_map = cur_map
+        return cur_map
+
+    def currency_to_exalted(self, cur: str, amount: float, *, is_cn: bool = False) -> float:
+        """将任意官方 Trade2 标价币种 slug 精确折算为崇高石 (E)，杜绝 perfect-chaos/mirror/annul/scroll 错算！"""
+        amt = float(amount or 0.0)
+        if amt <= 0:
+            return 0.0
+        slug = (cur or "").strip().lower().replace("_", "-")
+        if not slug:
+            return amt
+        cmap = self._get_currency_ex_map(is_cn=is_cn)
+        unit = cmap.get(slug)
+        if unit is None and slug.endswith("-orb"):
+            unit = cmap.get(slug[:-4])
+        if unit is None:
+            unit = cmap.get(f"{slug}-orb")
+        if unit is not None:
+            return amt * unit
+        return amt
+
+    def _ensure_market_index(self) -> None:
+        items = self.market_snap.get("items") or []
+        key = (id(items), len(items))
+        if self._mkt_idx_key == key and self._mkt_by_en:
+            return
+        _ensure_item_map()
+        by_en: dict[str, dict[str, Any]] = {}
+        by_cn: dict[str, dict[str, Any]] = {}
+        by_cn_c: dict[str, dict[str, Any]] = {}
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            en = str(it.get("name_en") or "").strip().lower()
+            cn = str(it.get("name_cn") or "").strip()
+            if en:
+                by_en.setdefault(en, it)
+            if cn:
+                by_cn.setdefault(cn.lower(), it)
+                sc = _to_sc(cn)
+                if sc:
+                    by_cn.setdefault(sc.lower(), it)
+                ck = _compact_zh_key(cn)
+                if ck:
+                    by_cn_c.setdefault(ck, it)
+        self._mkt_idx_key = key
+        self._mkt_by_en = by_en
+        self._mkt_by_cn = by_cn
+        self._mkt_by_cn_compact = by_cn_c
+
+    def _find_market_item(
+        self,
+        name: str,
+        base_type: str = "",
+        *,
+        rarity: str = "",
+        item_class: str = "",
+        trade2_category: str = "",
+        gem_level: int = 0,
+        unidentified: bool = False,
+    ) -> dict[str, Any] | None:
+        """P0-5: 严格精确匹配市价库（彻底删除危险子串匹配，严禁普通/魔法/稀有装备或跨底材暗金误撞通货/维金！）。"""
         items = self.market_snap.get("items") or []
         if not items:
             return None
-        _ensure_item_map()
-        raw_cands = [t.strip() for t in (name, base_type) if t and t.strip()]
-        targets_set: set[str] = set()
-        for t in raw_cands:
-            targets_set.add(t.lower())
-            sc = _to_sc(t)
-            if sc:
-                targets_set.add(sc.lower())
-            en_m = _lookup_zh_to_en(t)
-            if en_m:
-                targets_set.add(en_m.lower())
-        targets = list(targets_set)
-        if not targets:
+        if unidentified:
             return None
-        for it in items:
-            en = str(it.get("name_en") or "").strip().lower()
-            cn = str(it.get("name_cn") or "").strip().lower()
-            if en in targets or cn in targets:
-                return it
-        for it in items:
-            en = str(it.get("name_en") or "").strip().lower()
-            cn = str(it.get("name_cn") or "").strip().lower()
-            for t in targets:
-                if len(t) >= 4 and (t == en or t == cn or (en and en in t) or (cn and cn in t)):
-                    return it
+        if rarity in ("普通", "魔法", "稀有"):
+            return None
+        cat_low = (trade2_category or "").strip().lower()
+        if rarity != "传奇" and (cat_low in _MARKET_BLOCKED_CATS or cat_low.startswith(_MARKET_BLOCKED_CAT_PREFIXES)):
+            return None
+
+        _ensure_item_map()
+        self._ensure_market_index()
+
+        rn = (name or "").strip()
+        rb = (base_type or "").strip()
+        if "[dnt]" in rn.lower() or "[dnt]" in rb.lower():
+            return None
+
+        # 传奇暗金（或名称 != 底材的非未切割宝石/溶剂双行命名物品）绝不允许用 base_type 撞市价库！
+        rb_is_uncut_flux = bool(_normalize_uncut_or_flux_base_en(rb))
+        is_named_distinct = bool(rarity == "传奇" or (rn and rb and rn != rb and not rb_is_uncut_flux))
+        if is_named_distinct:
+            raw_cands = [rn] if rn else []
+        elif rb_is_uncut_flux and rb and rb != rn:
+            raw_cands = [rb, rn]
+        else:
+            raw_cands = [rn] if (not rb or rn == rb) else [rn, rb]
+        raw_cands = [c for c in raw_cands if c]
+        if not raw_cands:
+            return None
+
+        if not is_named_distinct and not rarity:
+            for c in raw_cands:
+                en_chk = c.lower() if not re.search(r"[\u4e00-\u9fff]", c) else _lookup_base_zh_to_en(c).lower()
+                grp = _BASE_EN_GROUP.get(en_chk, "")
+                if grp and grp not in _MARKET_ALLOWED_GROUPS:
+                    return None
+
+        if gem_level > 0:
+            for c in raw_cands:
+                uf_base = _normalize_uncut_or_flux_base_en(c)
+                if uf_base:
+                    leveled_en = f"{uf_base} (Level {gem_level})".lower()
+                    hit_lv = self._mkt_by_en.get(leveled_en)
+                    if hit_lv:
+                        return hit_lv
+
+        for c in raw_cands:
+            cl = c.lower()
+            hit = self._mkt_by_en.get(cl)
+            if hit:
+                return hit
+            if is_named_distinct:
+                en_u, _, u_ok = resolve_unique_for_realm(c, rb, "global", trade2_category=trade2_category)
+                if u_ok and en_u:
+                    hit = self._mkt_by_en.get(en_u.lower())
+                    if hit:
+                        return hit
+            else:
+                en_m = _lookup_base_zh_to_en(c) or _lookup_zh_to_en(c)
+                if en_m:
+                    hit = self._mkt_by_en.get(en_m.lower())
+                    if hit:
+                        return hit
+            hit = self._mkt_by_cn.get(cl)
+            if hit:
+                return hit
+            sc = _to_sc(c)
+            if sc:
+                hit = self._mkt_by_cn.get(sc.lower())
+                if hit:
+                    return hit
+            ck = _compact_zh_key(c)
+            if ck:
+                hit = self._mkt_by_cn_compact.get(ck)
+                if hit:
+                    return hit
+
         return None
 
     def _resolve_effective_realm(self, parsed: dict[str, Any]) -> tuple[str, str]:
@@ -1938,8 +2904,9 @@ class TradeClient:
         realm: str,
         custom_filters: list[dict[str, Any]] | None = None,
         dps_min: float | None = None,
+        equip_filters: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com），支持汉化国际服中英映射与词缀/DPS/类别精准筛选。"""
+        """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com），支持汉化国际服中英映射、暗金安全消歧、宝石/引路石/碑牌/高防防具全参筛选与按卖家去重防压价。"""
         is_cn = realm == "cn"
         host = "https://poe.game.qq.com" if is_cn else "https://www.pathofexile.com"
         cfg_gl = (self.cfg.get("global_league") or "").strip()
@@ -1955,31 +2922,62 @@ class TradeClient:
         raw_name = (parsed.get("name") or "").strip()
         raw_base = (parsed.get("base_type") or "").strip()
         ilvl = int(parsed.get("ilvl") or 0)
+        quality = int(parsed.get("quality") or 0)
+        gem_level = int(parsed.get("gem_level") or 0)
+        sockets = int(parsed.get("sockets") or 0)
+        waystone_tier = int(parsed.get("waystone_tier") or 0)
+        tablet_uses = int(parsed.get("tablet_uses") or 0)
+        area_level = int(parsed.get("area_level") or 0)
+        delirious_pct = int(parsed.get("delirious_pct") or 0)
+        corrupted = bool(parsed.get("corrupted"))
+        unidentified = bool(parsed.get("unidentified"))
+        is_uncut_gem = bool(parsed.get("is_uncut_gem"))
+        is_flux = bool(parsed.get("is_flux"))
+        stack_size = max(1, int(parsed.get("stack_size") or 1))
         cat_opt = str(parsed.get("trade2_category") or _infer_trade2_category(parsed.get("item_class") or "", raw_base)).strip()
 
         mkt_items = self.market_snap.get("items") or []
-        q_name, _ = translate_item_text_for_realm(raw_name, realm, mkt_items)
-        q_base, _ = translate_item_text_for_realm(raw_base, realm, mkt_items)
+        unique_warning = ""
+
+        if rarity == "传奇":
+            if unidentified:
+                q_name = ""
+                q_base, _ = translate_item_text_for_realm(raw_base or raw_name, realm, mkt_items, base_only=True)
+            else:
+                q_name, q_base, u_resolved = resolve_unique_for_realm(
+                    raw_name, raw_base, realm, trade2_category=cat_opt, market_items=mkt_items
+                )
+                if not u_resolved:
+                    q_name = ""
+        else:
+            q_name, _ = translate_item_text_for_realm(raw_name, realm, mkt_items, base_only=True)
+            q_base, _ = translate_item_text_for_realm(raw_base, realm, mkt_items, base_only=True)
 
         stat_filters: list[dict[str, Any]] = []
+        seen_stat_ids: set[str] = set()
         for f in (custom_filters or []):
             sid = str(f.get("stat_id") or "").strip()
-            if not sid:
-                continue
-            val_obj: dict[str, Any] = {}
-            if f.get("min") not in (None, ""):
-                try:
-                    val_obj["min"] = float(f["min"])
-                except Exception:
-                    pass
-            if f.get("max") not in (None, ""):
-                try:
-                    val_obj["max"] = float(f["max"])
-                except Exception:
-                    pass
-            stat_filters.append({"id": sid, "value": val_obj} if val_obj else {"id": sid})
+            sf_entry = build_trade2_stat_filter(sid, min_val=f.get("min"), max_val=f.get("max"))
+            if sf_entry:
+                stat_filters.append(sf_entry)
+                seen_stat_ids.add(sf_entry["id"])
 
-        # 腾讯国服官方过滤器仅允许 status.option = "securable"（立即购买），国际服默认 "available"
+        if (cat_opt == "map.waystone" or waystone_tier > 0) and delirious_pct >= 20:
+            if "enchant.stat_1715784068" not in seen_stat_ids:
+                stat_filters.append({
+                    "id": "enchant.stat_1715784068",
+                    "value": {"min": int(math.floor(delirious_pct * 0.85))},
+                })
+                seen_stat_ids.add("enchant.stat_1715784068")
+
+        if cat_opt == "map.tablet" and tablet_uses >= 12:
+            if "pseudo.pseudo_number_of_uses_remaining" not in seen_stat_ids:
+                stat_filters.append({
+                    "id": "pseudo.pseudo_number_of_uses_remaining",
+                    "value": {"min": max(1, tablet_uses - 2)},
+                })
+                seen_stat_ids.add("pseudo.pseudo_number_of_uses_remaining")
+
         status_opt = "securable" if is_cn else "available"
         query_obj: dict[str, Any] = {
             "status": {"option": status_opt},
@@ -1988,8 +2986,10 @@ class TradeClient:
         filters_obj: dict[str, Any] = {}
         type_f: dict[str, Any] = {}
         equip_f: dict[str, Any] = {}
+        map_f: dict[str, Any] = {}
+        misc_f: dict[str, Any] = {}
+        trade_f: dict[str, Any] = {"collapse": {"option": "true"}}
 
-        # 魔法装若底材未在词典验证且包含空格/的/之/of，绝不直接作为 query.type 发送（否则官盘必报 HTTP 400）
         looks_like_magic_affix_name = bool(
             rarity == "魔法"
             and not parsed.get("base_type_verified", False)
@@ -1997,50 +2997,103 @@ class TradeClient:
         )
 
         if rarity == "传奇":
-            if q_name and q_base and q_name != q_base:
+            type_f["rarity"] = {"option": "unique"}
+            if unidentified:
+                if q_base:
+                    query_obj["type"] = q_base
+                elif cat_opt:
+                    type_f["category"] = {"option": cat_opt}
+                misc_f["identified"] = {"option": "false"}
+            elif q_name and q_base and q_name != q_base:
                 query_obj["name"] = q_name
                 query_obj["type"] = q_base
-            elif q_name:
+            elif q_name and q_name != q_base:
                 query_obj["name"] = q_name
-            elif q_base:
-                query_obj["type"] = q_base
-            elif cat_opt:
-                type_f["category"] = {"option": cat_opt}
-                type_f["rarity"] = {"option": "unique"}
+            else:
+                if q_base:
+                    query_obj["type"] = q_base
+                elif cat_opt:
+                    type_f["category"] = {"option": cat_opt}
+                unique_warning = "未能精确识别暗金名称，以下仅展示同底材传奇暗金参考"
         elif rarity in ("通货", "宝石"):
-            if q_base or q_name:
-                query_obj["type"] = q_base or q_name
-            elif cat_opt:
-                type_f["category"] = {"option": cat_opt}
+            uf_en_base = _normalize_uncut_or_flux_base_en(raw_base or raw_name) if (is_uncut_gem or is_flux) else ""
+            if uf_en_base:
+                if uf_en_base == "Thaumaturgic Flux" and gem_level > 0:
+                    target_type_en = f"Thaumaturgic Flux (Level {gem_level})"
+                else:
+                    target_type_en = uf_en_base
+                q_uf, _ = translate_item_text_for_realm(target_type_en, realm, mkt_items, base_only=True)
+                query_obj["type"] = q_uf or target_type_en
+                if gem_level > 0:
+                    misc_f["gem_level"] = {"min": gem_level, "max": gem_level}
+            else:
+                if q_base or q_name:
+                    query_obj["type"] = q_base or q_name
+                elif cat_opt:
+                    type_f["category"] = {"option": cat_opt}
+                if rarity == "宝石":
+                    if gem_level >= 20:
+                        misc_f["gem_level"] = {"min": gem_level, "max": gem_level}
+                    elif gem_level == 19:
+                        misc_f["gem_level"] = {"min": 19}
+                    if quality >= 15:
+                        type_f["quality"] = {"min": quality}
+                    if sockets >= 3:
+                        misc_f["gem_sockets"] = {"min": sockets}
+                    if corrupted:
+                        misc_f["corrupted"] = {"option": "true"}
         else:
-            # 稀有/魔法/普通装备：有词缀或 DPS 筛选时按官方 Trade2 category 查同部位真实同款（完全语言无关！）
-            has_smart_filter = bool(stat_filters or (dps_min and dps_min > 0))
+            eff_eq_f = equip_filters if equip_filters is not None else (parsed.get("auto_equip_filters") if rarity == "稀有" else None)
+            if isinstance(eff_eq_f, dict):
+                for ek in ("es", "ev", "ar", "spirit", "ward", "block"):
+                    ev_val = eff_eq_f.get(ek)
+                    if ev_val not in (None, "") and float(ev_val) > 0:
+                        fv = float(ev_val)
+                        equip_f[ek] = {"min": int(fv) if fv.is_integer() else round(fv, 1)}
+            if dps_min and dps_min > 0:
+                equip_f["dps"] = {"min": round(float(dps_min), 1)}
+
+            has_smart_filter = bool(stat_filters or equip_f)
             is_generic_cls = q_base.lower() in _GENERIC_ITEM_CLASSES_EN or q_base in _GENERIC_ITEM_CLASSES_ZH
             if has_smart_filter:
                 if cat_opt:
                     type_f["category"] = {"option": cat_opt}
-                # 碑牌/引路石保留具体底材类型（如 Irradiated Tablet / Waystone (Tier 15)），避免不同类型碑牌或 T1/T15 混查！
                 if cat_opt in ("map.tablet", "map.waystone") and q_base and not is_generic_cls and not looks_like_magic_affix_name:
                     query_obj["type"] = q_base
                 elif not cat_opt and q_base and not is_generic_cls and not looks_like_magic_affix_name:
                     query_obj["type"] = q_base
-                if dps_min and dps_min > 0:
-                    equip_f["dps"] = {"min": round(float(dps_min), 1)}
             else:
-                # 仅查底材（无词缀/白底/魔法底材）：绝不把魔法前后缀全名或泛类名直接发给官盘触发 HTTP 400！
                 if q_base and not is_generic_cls and not looks_like_magic_affix_name:
                     query_obj["type"] = q_base
                 elif cat_opt:
                     type_f["category"] = {"option": cat_opt}
                 elif q_base and not is_generic_cls:
                     query_obj["type"] = q_base
-                if ilvl >= 70:
+                if ilvl >= 70 and cat_opt not in ("map.waystone", "map.tablet", "map.logbook", "map.barya", "map.ultimatum"):
                     type_f["ilvl"] = {"min": max(1, ilvl - 2)}
+
+        if cat_opt == "map.waystone" or waystone_tier > 0:
+            if waystone_tier > 0:
+                map_f["map_tier"] = {"min": waystone_tier, "max": waystone_tier}
+            if corrupted:
+                misc_f["corrupted"] = {"option": "true"}
+
+        if area_level > 0 and (
+            cat_opt in ("map.barya", "map.ultimatum", "map.logbook")
+            or any(k in f"{raw_name} {raw_base}".lower() for k in ("barya", "ultimatum", "logbook", "巨灵之币", "最后通牒", "探险日志", "先祖秘藏日志"))
+        ):
+            misc_f["area_level"] = {"min": area_level}
 
         if type_f:
             filters_obj["type_filters"] = {"filters": type_f}
         if equip_f:
             filters_obj["equipment_filters"] = {"filters": equip_f}
+        if map_f:
+            filters_obj["map_filters"] = {"filters": map_f}
+        if misc_f:
+            filters_obj["misc_filters"] = {"filters": misc_f}
+        if trade_f:
+            filters_obj["trade_filters"] = {"filters": trade_f}
         if filters_obj:
             query_obj["filters"] = filters_obj
 
@@ -2049,7 +3102,6 @@ class TradeClient:
         q_encoded = urllib.parse.quote(q_json)
         portal_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}?q={q_encoded}"
 
-        # 45 秒同查询结果缓存：防止重复按 Ctrl+D / 多档查价触发官方 429 频控，同时毫秒级响应
         cache_key = f"{realm}|{league}|{q_json}"
         now_ts = time.time()
         cached = self._trade_cache.get(cache_key)
@@ -2057,7 +3109,7 @@ class TradeClient:
             return dict(cached[1])
 
         if is_cn and not cookie_val:
-            return {
+            res_nc: dict[str, Any] = {
                 "queried": False,
                 "needs_cookie": True,
                 "portal_url": portal_url,
@@ -2068,6 +3120,9 @@ class TradeClient:
                 "message": "腾讯国服官方集市需要本机 POESESSID 才能直拉精确挂单（仅存本机，在「设置」页 30 秒填入即可）。点「官盘集市 ↗」已自动带入同部位词缀条件！",
                 "listings": [],
             }
+            if unique_warning:
+                res_nc["warning"] = unique_warning
+            return res_nc
 
         search_url = f"{host}/api/trade2/search/poe2/{urllib.parse.quote(league)}"
         hdrs: dict[str, str] = {"Origin": host, "Referer": portal_url}
@@ -2088,44 +3143,77 @@ class TradeClient:
                 )
             except urllib.error.HTTPError as he_first:
                 if he_first.code == 400:
-                    # 自动降级重试：若因未知底材名（如魔法前后缀名/新版本底材译名差异）或个别无效 stat_id 触发 400，改用同部位 category 兜底重查！
-                    retry_q = json.loads(json.dumps(query_obj, ensure_ascii=False))
-                    did_relax = False
-                    if ("type" in retry_q or "name" in retry_q) and cat_opt:
-                        retry_q.pop("type", None)
-                        retry_q.pop("name", None)
-                        retry_q.setdefault("filters", {}).setdefault("type_filters", {}).setdefault("filters", {})["category"] = {"option": cat_opt}
-                        did_relax = True
-                        fallback_note = "已自动按同部位类型查价"
+                    retry_candidates: list[tuple[dict[str, Any], str]] = []
+                    if ((query_obj.get("filters") or {}).get("trade_filters") or {}).get("filters", {}).get("collapse"):
+                        rq_nc = json.loads(json.dumps(query_obj, ensure_ascii=False))
+                        tf_nc = rq_nc.get("filters", {}).get("trade_filters", {}).get("filters", {})
+                        tf_nc.pop("collapse", None)
+                        if not tf_nc:
+                            rq_nc.get("filters", {}).pop("trade_filters", None)
+                        retry_candidates.append((rq_nc, ""))
+
+                    def _preserve_critical_filters(rq: dict[str, Any]) -> None:
+                        if rarity == "传奇":
+                            rq.setdefault("filters", {}).setdefault("type_filters", {}).setdefault("filters", {})["rarity"] = {"option": "unique"}
+                        if unidentified and rarity == "传奇":
+                            rq.setdefault("filters", {}).setdefault("misc_filters", {}).setdefault("filters", {})["identified"] = {"option": "false"}
+                        if waystone_tier > 0:
+                            rq.setdefault("filters", {}).setdefault("map_filters", {}).setdefault("filters", {})["map_tier"] = {"min": waystone_tier, "max": waystone_tier}
+
+                    if ("type" in query_obj or "name" in query_obj) and cat_opt:
+                        rq_cat = json.loads(json.dumps(query_obj, ensure_ascii=False))
+                        rq_cat.pop("type", None)
+                        rq_cat.pop("name", None)
+                        rq_cat.setdefault("filters", {}).setdefault("type_filters", {}).setdefault("filters", {})["category"] = {"option": cat_opt}
+                        tf_c = rq_cat.get("filters", {}).get("trade_filters", {}).get("filters", {})
+                        tf_c.pop("collapse", None)
+                        if not tf_c:
+                            rq_cat.get("filters", {}).pop("trade_filters", None)
+                        _preserve_critical_filters(rq_cat)
+                        retry_candidates.append((rq_cat, "已自动按同部位类型查价"))
                     elif stat_filters:
-                        retry_q["stats"] = [{"type": "and", "filters": []}]
-                        if not retry_q.get("type") and cat_opt:
-                            retry_q.setdefault("filters", {}).setdefault("type_filters", {}).setdefault("filters", {})["category"] = {"option": cat_opt}
-                        did_relax = True
-                        fallback_note = "部分词缀官盘 ID 不兼容，已自动放宽为同部位查价"
-                    if did_relax:
-                        retry_body = {"query": retry_q, "sort": {"price": "asc"}}
-                        self._rate_limiter.wait_slot(host_key)
-                        search_res, s_hdrs = _http_json_with_headers(
-                            search_url,
-                            method="POST",
-                            body=retry_body,
-                            headers=hdrs,
-                            timeout=10.0,
-                        )
-                        q_json_r = json.dumps(retry_body, ensure_ascii=False, separators=(",", ":"))
-                        portal_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}?q={urllib.parse.quote(q_json_r)}"
-                    else:
-                        raise
+                        rq_st = json.loads(json.dumps(query_obj, ensure_ascii=False))
+                        rq_st["stats"] = [{"type": "and", "filters": []}]
+                        if not rq_st.get("type") and cat_opt:
+                            rq_st.setdefault("filters", {}).setdefault("type_filters", {}).setdefault("filters", {})["category"] = {"option": cat_opt}
+                        _preserve_critical_filters(rq_st)
+                        retry_candidates.append((rq_st, "部分词缀官盘 ID 不兼容，已自动放宽为同部位查价"))
+
+                    last_he = he_first
+                    search_res = {}
+                    s_hdrs = {}
+                    succeeded = False
+                    for rq_try, note_try in retry_candidates:
+                        retry_body = {"query": rq_try, "sort": {"price": "asc"}}
+                        try:
+                            self._rate_limiter.wait_slot(host_key)
+                            search_res, s_hdrs = _http_json_with_headers(
+                                search_url,
+                                method="POST",
+                                body=retry_body,
+                                headers=hdrs,
+                                timeout=10.0,
+                            )
+                            q_json_r = json.dumps(retry_body, ensure_ascii=False, separators=(",", ":"))
+                            portal_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}?q={urllib.parse.quote(q_json_r)}"
+                            fallback_note = note_try
+                            succeeded = True
+                            break
+                        except urllib.error.HTTPError as he_next:
+                            last_he = he_next
+                            if he_next.code != 400:
+                                raise
+                    if not succeeded:
+                        raise last_he
                 else:
                     raise
             self._rate_limiter.observe_headers(host_key, s_hdrs)
             qid = search_res.get("id") or ""
-            ids = (search_res.get("result") or [])[:10]
+            ids = (search_res.get("result") or [])[:20]
             total = int(search_res.get("total") or 0)
             result_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}/{qid}" if qid else portal_url
             if not ids:
-                empty_res = {
+                empty_res: dict[str, Any] = {
                     "queried": True,
                     "total": total,
                     "league": league,
@@ -2136,18 +3224,26 @@ class TradeClient:
                     "listings": [],
                     "message": "当前组合在售挂单数为 0（孤品或条件偏严，可切换下方次级组合档位参考）",
                 }
+                if unique_warning:
+                    empty_res["warning"] = unique_warning
                 self._trade_cache[cache_key] = (now_ts, empty_res)
                 return empty_res
-            fetch_url = f"{host}/api/trade2/fetch/{','.join(ids)}?query={urllib.parse.quote(qid)}&realm=poe2"
-            self._rate_limiter.wait_slot(host_key)
-            fetch_res, f_hdrs = _http_json_with_headers(fetch_url, method="GET", headers=hdrs, timeout=10.0)
-            self._rate_limiter.observe_headers(host_key, f_hdrs)
-            listings: list[dict[str, Any]] = []
-            rates = (self.market_snap.get("rates") or {})
-            d2e = float(self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180) if is_cn else float(rates.get("divine_to_exalted") or 150)
-            d2c = float(rates.get("divine_to_chaos") or 60)
 
-            for entry in (fetch_res.get("result") or []):
+            fetched_entries: list[dict[str, Any]] = []
+            for chunk_start in range(0, len(ids), 10):
+                chunk_ids = ids[chunk_start : chunk_start + 10]
+                if not chunk_ids:
+                    continue
+                fetch_url = f"{host}/api/trade2/fetch/{','.join(chunk_ids)}?query={urllib.parse.quote(qid)}&realm=poe2"
+                self._rate_limiter.wait_slot(host_key)
+                fetch_res, f_hdrs = _http_json_with_headers(fetch_url, method="GET", headers=hdrs, timeout=10.0)
+                self._rate_limiter.observe_headers(host_key, f_hdrs)
+                fetched_entries.extend(fetch_res.get("result") or [])
+
+            listings: list[dict[str, Any]] = []
+            d2e, d2c = self.get_effective_rates(is_cn=is_cn)
+
+            for entry in fetched_entries:
                 lst = entry.get("listing") or {}
                 price = lst.get("price") or {}
                 amt = float(price.get("amount") or 0)
@@ -2158,13 +3254,7 @@ class TradeClient:
                 acct = acct_obj.get("name") or ""
                 ign = acct_obj.get("lastCharacterName") or acct
                 indexed = str(lst.get("indexed") or "")
-                ex_eq = amt
-                if "divine" in cur:
-                    ex_eq = amt * d2e
-                elif "chaos" in cur and d2c > 0:
-                    ex_eq = amt * (d2e / d2c)
-                elif "alch" in cur or "regal" in cur or "vaal" in cur:
-                    ex_eq = amt * 0.5
+                ex_eq = self.currency_to_exalted(cur, amt, is_cn=is_cn)
                 cur_short = _TRADE_CUR_SHORT.get(cur, cur.upper()[:6])
                 amt_disp = int(amt) if float(amt).is_integer() else round(amt, 2)
                 hideout_token = str(lst.get("hideout_token") or "").strip()
@@ -2193,7 +3283,13 @@ class TradeClient:
                 })
 
             summary = denoise_trade_listings(listings, d2e) if listings else {}
-            ok_res = {
+            if summary and stack_size > 1:
+                unit_med_ex = float(summary.get("fair_median_ex") or summary.get("median_ex") or 0)
+                summary["stack_size"] = stack_size
+                summary["stack_total_ex"] = round(unit_med_ex * stack_size, 1)
+                summary["stack_total_div"] = round((unit_med_ex * stack_size) / max(1.0, d2e), 2)
+
+            ok_res: dict[str, Any] = {
                 "queried": True,
                 "total": total,
                 "league": league,
@@ -2202,10 +3298,12 @@ class TradeClient:
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
                 "category": cat_opt,
                 "summary": summary,
-                "listings": listings[:8],
+                "listings": listings[:10],
             }
             if fallback_note:
                 ok_res["message"] = fallback_note
+            if unique_warning:
+                ok_res["warning"] = unique_warning
             self._trade_cache[cache_key] = (now_ts, ok_res)
             return ok_res
         except urllib.error.HTTPError as he:
@@ -2284,14 +3382,20 @@ class TradeClient:
         if not self.market_snap.get("items"):
             self.sync_market(force=False)
 
-        rates = (self.market_snap.get("rates") or {})
-        intl_de = float(rates.get("divine_to_exalted") or 150)
-        intl_dc = float(rates.get("divine_to_chaos") or 60)
-        cn_de = max(1.0, float(self.cfg.get("cn_de_rate") or intl_de))
+        intl_de, intl_dc = self.get_effective_rates(is_cn=False)
+        cn_de, cn_dc = self.get_effective_rates(is_cn=True)
         cn_mult = max(0.1, float(self.cfg.get("cn_mult") or 1.0))
 
-        # 1) 命中本地实时通货/预兆/精华/骨头/符文市价
-        mkt_hit = self._find_market_item(parsed.get("name") or "", parsed.get("base_type") or "")
+        # 1) 命中本地实时通货/预兆/精华/骨头/符文/未切割宝石/血脉辅助市价（严格品类守护，杜绝装备误撞）
+        mkt_hit = self._find_market_item(
+            parsed.get("name") or "",
+            parsed.get("base_type") or "",
+            rarity=parsed.get("rarity") or "",
+            item_class=parsed.get("item_class") or "",
+            trade2_category=parsed.get("trade2_category") or "",
+            gem_level=int(parsed.get("gem_level") or 0),
+            unidentified=bool(parsed.get("unidentified")),
+        )
         market_quote = None
         if mkt_hit:
             cn_live_map = (self.market_snap.get("cn_live") or {}).get("prices_map") or {}
@@ -2300,13 +3404,13 @@ class TradeClient:
             if realm == "cn" and cn_real:
                 unit_d = float(cn_real.get("divine") or raw_d)
                 unit_e = float(cn_real.get("exalted") or unit_d * cn_de)
-                unit_c = float(cn_real.get("chaos") or unit_d * intl_dc)
+                unit_c = float(cn_real.get("chaos") or unit_d * cn_dc)
                 source_tag = "腾讯国服 · 实盘同步"
             elif realm == "cn":
                 unit_d = raw_d * cn_mult
                 unit_e = unit_d * cn_de
-                unit_c = unit_d * intl_dc
-                source_tag = f"腾讯国服 · 折算参考 (1D={int(cn_de)}E)"
+                unit_c = unit_d * cn_dc
+                source_tag = f"腾讯国服 · 折算参考 (1D={int(round(cn_de))}E)"
             else:
                 unit_d = raw_d
                 unit_e = float(mkt_hit.get("exalted") or raw_d * intl_de)
@@ -2489,6 +3593,7 @@ class TradeClient:
                 realm,
                 custom_filters=b["filters"],
                 dps_min=b["dps_min"],
+                equip_filters=b.get("equip_filters") if "equip_filters" in b else None,
             )
             results_by_key[b["key"]] = tr
             # 若遇缺国服 POESESSID 或 429 限流，直接停止后续补查
@@ -2509,6 +3614,7 @@ class TradeClient:
                 realm,
                 custom_filters=bf["filters"],
                 dps_min=bf["dps_min"],
+                equip_filters=bf.get("equip_filters") if "equip_filters" in bf else None,
             )
 
         matrix: list[dict[str, Any]] = []
@@ -2779,9 +3885,7 @@ class TradeClient:
                     "message": f"未在「{league}」查到账号 {acct} 的公开/商人页上架物品（请确认账号名含 #后缀 且仓库页已设为公开）。",
                 }
 
-            rates = (self.market_snap.get("rates") or {})
-            d2e = float(self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180) if is_cn else float(rates.get("divine_to_exalted") or 150)
-            d2c = float(rates.get("divine_to_chaos") or 60)
+            d2e, d2c = self.get_effective_rates(is_cn=is_cn)
 
             fetched_entries: list[dict[str, Any]] = []
             for i in range(0, len(all_ids), 10):
@@ -2816,20 +3920,18 @@ class TradeClient:
                 pr = lst.get("price") or {}
                 listed_amt = float(pr.get("amount") or 0)
                 listed_cur = str(pr.get("currency") or "").lower()
-                listed_ex = 0.0
-                if listed_amt > 0:
-                    if "divine" in listed_cur:
-                        listed_ex = listed_amt * d2e
-                    elif "chaos" in listed_cur and d2c > 0:
-                        listed_ex = listed_amt * (d2e / d2c)
-                    elif "exalted" in listed_cur:
-                        listed_ex = listed_amt
-                    else:
-                        listed_ex = listed_amt * 0.5
+                listed_ex = self.currency_to_exalted(listed_cur, listed_amt, is_cn=is_cn) if listed_amt > 0 else 0.0
                 listed_div = listed_ex / max(1.0, d2e)
 
-                # 实时市价核对
-                mkt_hit = self._find_market_item(item_name or base_type, base_type)
+                # 实时市价核对（按 frameType 区分稀有度避免装备误撞）
+                ft = int(item.get("frameType") or 0)
+                ft_rar = {0: "普通", 1: "魔法", 2: "稀有", 3: "传奇", 4: "宝石", 5: "通货", 9: "传奇"}.get(ft, "")
+                mkt_hit = self._find_market_item(
+                    item_name or base_type,
+                    base_type,
+                    rarity=ft_rar,
+                    unidentified=(item.get("identified") is False),
+                )
                 mkt_unit_div = float(mkt_hit.get("divine") or 0) if mkt_hit else 0.0
                 mkt_total_div = mkt_unit_div * stack if mkt_unit_div > 0 else 0.0
 

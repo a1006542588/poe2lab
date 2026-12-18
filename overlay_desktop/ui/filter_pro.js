@@ -189,8 +189,83 @@
     { key: "t2", label: "常用级 · 做装通货", defText: "常用通货" },
     { key: "unique", label: "热门传奇装备", defText: "传奇暗金掉落" },
     { key: "waystone", label: "高阶引路石（15–16 阶）", defText: "高阶引路石" },
+    { key: "gem", label: "高阶技能 / 精魂宝石", defText: "高阶技能宝石" },
     { key: "unid_hi", label: "高阶未鉴定装备（4–5 阶）", defText: "高阶未鉴定极品" },
     { key: "build_base", label: "流派专属做装底材", defText: "极品做装底材" },
+  ];
+
+  const WEAPON_CATS = new Set([
+    "弓类", "战弩", "法杖", "长杖", "节杖", "细杖", "权杖", "匕首",
+    "单手剑", "双手剑", "单手锤", "双手锤", "单手斧", "双手斧",
+    "爪类", "连枷", "战矛", "陷阱", "魔符",
+  ]);
+  const ARMOUR_CATS = new Set([
+    "护甲", "头盔", "手套", "鞋子", "盾牌", "塔盾", "纹章盾", "圆盾", "轻盾", "法器",
+  ]);
+  const ACCESSORY_CATS = new Set([
+    "项链", "戒指", "腰带", "箭袋", "咒符", "生命药剂", "魔力药剂", "珠宝",
+  ]);
+  const CLASS_EN_TO_BASE_CATS = {
+    "Body Armours": ["护甲"],
+    "Helmets": ["头盔"],
+    "Gloves": ["手套"],
+    "Boots": ["鞋子"],
+    "Tower Shields": ["盾牌"],
+    "Crest Shields": ["盾牌"],
+    "Targes": ["盾牌"],
+    "Bucklers": ["轻盾", "盾牌"],
+    "Foci": ["法器"],
+    "Bows": ["弓类"],
+    "Quivers": ["箭袋"],
+    "Crossbows": ["战弩"],
+    "Wands": ["法杖"],
+    "Staves": ["长杖"],
+    "Quarterstaves": ["节杖", "细杖"],
+    "Sceptres": ["权杖"],
+    "Daggers": ["匕首"],
+    "One Hand Swords": ["单手剑"],
+    "Two Hand Swords": ["双手剑"],
+    "One Hand Maces": ["单手锤"],
+    "Two Hand Maces": ["双手锤"],
+    "Spears": ["战矛"],
+    "Traps": ["陷阱"],
+    "Talismans": ["魔符"],
+    "Amulets": ["项链"],
+    "Rings": ["戒指"],
+    "Belts": ["腰带"],
+    "Charms": ["咒符"],
+    "Life Flasks": ["生命药剂"],
+    "Mana Flasks": ["魔力药剂"],
+    "Jewels": ["珠宝"],
+  };
+  const ECON_CLASSES_EN = new Set([
+    "Stackable Currency", "Omen", "Augment", "Skill Gems", "Support Gems",
+    "Waystones", "Tablet", "Map Fragments", "Pinnacle Keys", "Vault Keys",
+    "Coin", "Expedition Logbook",
+  ]);
+  const ARMOUR_CLASSES_EN = new Set([
+    "Body Armours", "Helmets", "Gloves", "Boots",
+    "Tower Shields", "Crest Shields", "Targes", "Bucklers", "Foci",
+  ]);
+  const BASE_PART_TABS = [
+    { id: "linked", label: "联动已选类别" },
+    { id: "all_gear", label: "全部装备" },
+    { id: "weapons", label: "武器" },
+    { id: "armour", label: "防具" },
+    { id: "accessories", label: "首饰药剂珠宝" },
+    { id: "econ", label: "通货/预兆/宝石/门票" },
+  ];
+  const ARMOR_ATTR_FILTERS = [
+    { id: "all", label: "全部防御" },
+    { id: "str", label: "护甲" },
+    { id: "dex", label: "闪避" },
+    { id: "int", label: "护盾" },
+  ];
+  const MIN_LV_FILTERS = [
+    { lv: 0, label: "全部等级" },
+    { lv: 50, label: "≥50级" },
+    { lv: 65, label: "≥65级" },
+    { lv: 75, label: "≥75级" },
   ];
 
   const BEAM_HEX = {
@@ -345,6 +420,10 @@
     deleteInstalled: null,
     openFilterFolder: null,
     detectEnv: null,
+    previewVoice: null,
+    saveUploadedSound: null,
+    listUploadedSounds: null,
+    deleteUploadedSound: null,
   };
 
   function getAdapter() {
@@ -364,7 +443,10 @@
     tierSearch: "",
     tierCategory: "全部",
     openRules: new Set(),
-    rulePickerSearch: {},
+    pickerState: {},
+    highlightCardOpen: false,
+    bulkPasteScope: "",
+    bulkPasteLastValid: [],
     aiInput: "",
     aiBusy: false,
     aiBanner: "",
@@ -382,9 +464,11 @@
     cloudPresets: [],
     activePresetId: "",
     cloudLoaded: false,
+    soundsRestored: false,
     dragItemEn: "",
     dragRuleIdx: -1,
     audioCtx: null,
+    activeAudio: null,
     // 桌面端专属状态
     desktopMountEl: null,
     desktopEnv: null,
@@ -425,7 +509,277 @@
     return `${(v >> 16) & 255} ${(v >> 8) & 255} ${v & 255} ${a}`;
   }
 
-  /* ==================== 中英文名称映射工具（界面永远展示纯简体中文） ==================== */
+  /* ==================== 纯 ASCII 扁平音频安全命名 + 路径迁移 + IndexedDB 持久化 ==================== */
+  function fnv1a4Hex(str) {
+    let h = 0x811c9dc5;
+    const bytes = new TextEncoder().encode(String(str || ""));
+    for (let i = 0; i < bytes.length; i++) {
+      h ^= bytes[i];
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return (h & 0xffff).toString(16).padStart(4, "0");
+  }
+
+  function inferAudioMime(filename, fallback = "audio/wav") {
+    const low = String(filename || "").toLowerCase();
+    if (low.endsWith(".mp3")) return "audio/mpeg";
+    if (low.endsWith(".ogg")) return "audio/ogg";
+    if (low.endsWith(".wav")) return "audio/wav";
+    return fallback || "audio/wav";
+  }
+
+  function makeSafeUploadedSoundFilename(rawName) {
+    const base = String(rawName || "").trim().replace(/"/g, "").replace(/\\/g, "/").split("/").pop() || "";
+    const mExt = /\.(wav|mp3|ogg)$/i.exec(base);
+    if (!mExt) return "";
+    const ext = "." + mExt[1].toLowerCase();
+    const lowBase = base.slice(0, -ext.length) + ext;
+    if (lowBase.length <= 48 && /^poe2lab_s_[a-z0-9_]{1,28}_[0-9a-f]{4}\.(wav|mp3|ogg)$/.test(lowBase)) {
+      return lowBase;
+    }
+    const stem = base.slice(0, -ext.length);
+    const rawSlug = stem.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "clip";
+    const h4 = fnv1a4Hex(base);
+    const maxSlug = Math.max(4, 48 - "poe2lab_s_".length - 1 - 4 - ext.length);
+    const slug = rawSlug.slice(0, maxSlug).replace(/_+$/g, "") || "clip";
+    return `poe2lab_s_${slug}_${h4}${ext}`;
+  }
+
+  function migrateAudioPath(rawPath) {
+    const s = String(rawPath || "").trim().replace(/"/g, "").replace(/\\/g, "/");
+    if (!s) return "";
+    const low = s.toLowerCase();
+    if (low.startsWith("poe2lab_voice/")) {
+      const tail = s.slice("poe2lab_voice/".length);
+      if (tail.toLowerCase().endsWith(".wav")) {
+        const stem = tail.slice(0, -4);
+        const lowStem = stem.toLowerCase();
+        const clean = x => String(x || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+        if (lowStem.startsWith("custom_")) return `poe2lab_v_${(clean(stem.slice(7)) || "custom").slice(0, 26)}.wav`;
+        if (lowStem.startsWith("tier_")) return `poe2lab_v_tier_${(clean(stem.slice(5)) || "t0").slice(0, 24)}.wav`;
+        if (lowStem.startsWith("item_")) return `poe2lab_v_item_${(clean(stem.slice(5)) || "drop").slice(0, 22)}.wav`;
+        if (lowStem.startsWith("rule_")) return `poe2lab_v_rule_${(clean(stem.slice(5)) || "r1").slice(0, 24)}.wav`;
+        return `poe2lab_v_${(clean(stem) || "custom").slice(0, 26)}.wav`;
+      }
+    }
+    if (low.startsWith("poe2lab_sounds/")) {
+      const tail = s.slice("poe2lab_sounds/".length);
+      return makeSafeUploadedSoundFilename(tail) || tail;
+    }
+    const base = s.split("/").pop() || "";
+    if (/^poe2lab_v_[a-z0-9_]{1,34}\.wav$/.test(base) || /^poe2lab_s_[a-z0-9_]{1,28}_[0-9a-f]{4}\.(wav|mp3|ogg)$/.test(base)) {
+      return base;
+    }
+    if (s.includes("/") || /[^\x20-\x7e]/.test(base)) {
+      return makeSafeUploadedSoundFilename(base) || base;
+    }
+    return base.replace(/[^A-Za-z0-9._\-]+/g, "_").slice(0, 48);
+  }
+
+  const IDB_NAME = "poe2lab_audio_store_v1";
+  const IDB_STORE = "sounds";
+
+  function openAudioIdb() {
+    return new Promise((resolve) => {
+      if (typeof indexedDB === "undefined") { resolve(null); return; }
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE, { keyPath: "filename" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  async function idbLoadAllSounds() {
+    const db = await openAudioIdb();
+    if (!db) return [];
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).getAll();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => resolve([]);
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  async function idbPutSound(item) {
+    const db = await openAudioIdb();
+    if (!db || !item?.filename) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put({
+          filename: item.filename,
+          display_name: item.display_name || item.filename,
+          mime: item.mime || inferAudioMime(item.filename),
+          size: Number(item.size || 0),
+          data_b64: item.data_b64 || "",
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  async function idbDeleteSound(filename) {
+    const db = await openAudioIdb();
+    if (!db || !filename) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete(filename);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  async function restorePersistedSounds() {
+    if (UI.soundsRestored || !CTX) return;
+    UI.soundsRestored = true;
+    const f = getFilter();
+    let loaded = [];
+    const ad = getAdapter();
+    if (typeof ad.listUploadedSounds === "function") {
+      try {
+        const res = await ad.listUploadedSounds();
+        loaded = Array.isArray(res) ? res : (Array.isArray(res?.items) ? res.items : []);
+      } catch {}
+    }
+    if (!loaded.length) {
+      loaded = await idbLoadAllSounds();
+    }
+    if (!loaded.length) return;
+    const existing = new Map((f.uploaded_sounds || []).map(u => [u.filename, u]));
+    loaded.forEach(item => {
+      const fn = makeSafeUploadedSoundFilename(item.filename || item.display_name || "");
+      const b64 = item.data_b64 || item.data_base64 || "";
+      if (!fn || !b64) return;
+      if (!existing.has(fn)) {
+        existing.set(fn, {
+          filename: fn,
+          display_name: item.display_name || item.filename || fn,
+          mime: item.mime || inferAudioMime(fn),
+          size: Number(item.size || 0),
+          data_b64: b64,
+        });
+      }
+    });
+    f.uploaded_sounds = Array.from(existing.values()).slice(0, 8);
+    if (UI.proTab === "sounds" || UI.proTab === "rules") {
+      renderProWorkspace();
+    }
+  }
+
+  /* ==================== 中英文名称映射与 1.0 底材池工具（界面永远展示纯简体中文） ==================== */
+  function safeDomId(s) {
+    return String(s || "x").replace(/[^a-zA-Z0-9_-]/g, "_");
+  }
+
+  function normApostropheKey(s) {
+    return String(s || "").trim().toLowerCase().replace(/['’`]+/g, "");
+  }
+
+  function getUncutGemCatalogItems() {
+    const out = [];
+    for (let lv = 20; lv >= 1; lv--) {
+      out.push({
+        name_en: `Uncut Skill Gem (Level ${lv})`,
+        name_cn: `未切割的技能宝石（等级 ${lv}）`,
+        category: "未切割技能宝石",
+        req_level: lv,
+        attr: "any",
+        en_valid: true,
+        cn_valid: true,
+        is_econ: true,
+      });
+    }
+    for (let lv = 20; lv >= 4; lv--) {
+      out.push({
+        name_en: `Uncut Spirit Gem (Level ${lv})`,
+        name_cn: `未切割的精魂宝石（等级 ${lv}）`,
+        category: "未切割精魂宝石",
+        req_level: lv,
+        attr: "any",
+        en_valid: true,
+        cn_valid: true,
+        is_econ: true,
+      });
+    }
+    for (let lv = 5; lv >= 1; lv--) {
+      out.push({
+        name_en: `Uncut Support Gem (Level ${lv})`,
+        name_cn: `未切割的辅助宝石（等级 ${lv}）`,
+        category: "未切割辅助宝石",
+        req_level: lv,
+        attr: "any",
+        en_valid: true,
+        cn_valid: true,
+        is_econ: true,
+      });
+    }
+    return out;
+  }
+
+  const UNCUT_GEMS_POOL = getUncutGemCatalogItems();
+
+  function getCatalogBaseIndex() {
+    const cat = CTX?.getCatalog() || {};
+    const byEn = new Map();
+    const byCn = new Map();
+    const byNorm = new Map();
+    const add = (it) => {
+      if (!it || !it.name_en) return;
+      if (String(it.name_en).toUpperCase().startsWith("DNT")) return;
+      const entry = {
+        name_en: String(it.name_en).trim(),
+        name_cn: String(it.name_cn || it.name_en).trim(),
+        category: String(it.category || "").trim(),
+        req_level: Number(it.req_level || 0),
+        attr: String(it.attr || "any"),
+        en_valid: it.en_valid !== false,
+        cn_valid: it.cn_valid !== false,
+        divine: Number(it.divine || 0),
+        exalted: Number(it.exalted || 0),
+        is_econ: Boolean(it.is_econ),
+      };
+      if (!byEn.has(entry.name_en.toLowerCase())) {
+        byEn.set(entry.name_en.toLowerCase(), entry);
+      }
+      if (entry.name_cn && !byCn.has(entry.name_cn.toLowerCase())) {
+        byCn.set(entry.name_cn.toLowerCase(), entry);
+      }
+      const nk = normApostropheKey(entry.name_en);
+      if (nk && !byNorm.has(nk)) byNorm.set(nk, entry);
+    };
+    (cat.bases || []).forEach(add);
+    (cat.market_all || []).forEach(m => add(Object.assign({}, m, { is_econ: true })));
+    UNCUT_GEMS_POOL.forEach(add);
+    return { byEn, byCn, byNorm };
+  }
+
+  function resolveBaseEntry(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return null;
+    const idx = getCatalogBaseIndex();
+    return idx.byEn.get(s.toLowerCase()) || idx.byCn.get(s.toLowerCase()) || idx.byNorm.get(normApostropheKey(s)) || null;
+  }
+
   function classLabelCn(code) {
     const cat = CTX?.getCatalog() || {};
     const hit = (cat.valid_classes || []).find(c => c.en === code || c.cn === code);
@@ -433,20 +787,16 @@
   }
 
   function baseLabelCn(code) {
-    const cat = CTX?.getCatalog() || {};
     const s = String(code || "").trim();
     if (!s) return "";
-    const hitB = (cat.bases || []).find(b => b.name_en === s || b.name_cn === s);
-    if (hitB && hitB.name_cn) return hitB.name_cn;
-    const hitM = (cat.market_all || []).find(m => m.name_en === s || m.name_cn === s);
-    if (hitM && hitM.name_cn) return hitM.name_cn;
-    // 兜底映射常见 1.0 未切割宝石英文名 -> 中文名
+    const hit = resolveBaseEntry(s);
+    if (hit && hit.name_cn) return hit.name_cn;
     const mSkill = /^Uncut Skill Gem \(Level (\d+)\)$/i.exec(s);
-    if (mSkill) return `未切割的技能宝石（${mSkill[1]} 级）`;
+    if (mSkill) return `未切割的技能宝石（等级 ${mSkill[1]}）`;
     const mSpirit = /^Uncut Spirit Gem \(Level (\d+)\)$/i.exec(s);
-    if (mSpirit) return `未切割的精魂宝石（${mSpirit[1]} 级）`;
+    if (mSpirit) return `未切割的精魂宝石（等级 ${mSpirit[1]}）`;
     const mSup = /^Uncut Support Gem \(Level (\d+)\)$/i.exec(s);
-    if (mSup) return `未切割的辅助宝石（${mSup[1]} 级）`;
+    if (mSup) return `未切割的辅助宝石（等级 ${mSup[1]}）`;
     return s;
   }
 
@@ -474,13 +824,53 @@
     if (typeof f.compat_price_patch !== "boolean") {
       f.compat_price_patch = (f.server_lang === "cn_zh");
     }
-    // 同步镜像至 unid_tier_rules._compat_price_patch，确保网页端与桌面端完整透传
     f.unid_tier_rules._compat_price_patch = Boolean(f.compat_price_patch);
     if (!f.voice_lines || typeof f.voice_lines !== "object") f.voice_lines = {};
+    if (!f.custom_sounds || typeof f.custom_sounds !== "object") f.custom_sounds = {};
+    // 自动迁移旧版子目录 / 非 ASCII 音频路径
+    Object.keys(f.custom_sounds).forEach(k => {
+      const v = String(f.custom_sounds[k] || "").trim();
+      if (!v) delete f.custom_sounds[k];
+      else f.custom_sounds[k] = migrateAudioPath(v);
+    });
     if (!Array.isArray(f.uploaded_sounds)) f.uploaded_sounds = [];
+    // 瘦身与规整 uploaded_sounds：仅保留单份 data_b64 与纯 ASCII filename + display_name
+    const normUps = [];
+    const seenUp = new Set();
+    f.uploaded_sounds.forEach(u => {
+      if (!u || typeof u !== "object") return;
+      const origName = String(u.display_name || u.filename || "").trim();
+      const safeFn = makeSafeUploadedSoundFilename(u.filename || origName);
+      const b64 = String(u.data_b64 || u.data_base64 || "");
+      if (!safeFn || seenUp.has(safeFn)) return;
+      seenUp.add(safeFn);
+      normUps.push({
+        filename: safeFn,
+        display_name: origName || safeFn,
+        mime: u.mime || inferAudioMime(safeFn),
+        size: Number(u.size || 0),
+        data_b64: b64,
+      });
+    });
+    f.uploaded_sounds = normUps;
+    if (!Array.isArray(f.highlight_bases)) f.highlight_bases = [];
+    if (typeof f.build_archetype !== "string") f.build_archetype = "";
+    if (!f.min_base_ilvl) f.min_base_ilvl = 78;
     if (!f.sandbox_area_level) f.sandbox_area_level = 79;
     if (typeof f.raw_override_text !== "string") f.raw_override_text = "";
     if (!Array.isArray(f.custom_rules)) f.custom_rules = [];
+    // 确保每条规则拥有稳定唯一 r.id 并迁移旧版自定义音频路径
+    const usedIds = new Set();
+    f.custom_rules.forEach((r, i) => {
+      if (!r || typeof r !== "object") return;
+      let rid = String(r.id || "").trim();
+      if (!rid || usedIds.has(rid)) {
+        rid = `rule_${i}_${Date.now().toString(36)}`;
+      }
+      usedIds.add(rid);
+      r.id = rid;
+      if (r.custom_sound) r.custom_sound = migrateAudioPath(r.custom_sound);
+    });
     return f;
   }
 
@@ -488,11 +878,24 @@
     return ensureProDefaults(CTX.getState().filter);
   }
 
-  function buildPayload(f) {
+  function buildPayload(f, opts = {}) {
+    const includeAudioBytes = Boolean(opts.includeAudioBytes);
     const copy = structuredClone(ensureProDefaults(f));
     copy.unid_tier_rules = Object.assign({}, copy.unid_tier_rules || {}, {
       _compat_price_patch: Boolean(copy.compat_price_patch),
     });
+    if (!includeAudioBytes) {
+      copy.uploaded_sounds = [];
+    } else {
+      copy.uploaded_sounds = (copy.uploaded_sounds || [])
+        .filter(u => u && u.filename && u.data_b64)
+        .map(u => ({
+          filename: u.filename,
+          display_name: u.display_name || u.filename,
+          mime: u.mime || inferAudioMime(u.filename),
+          data_b64: u.data_b64,
+        }));
+    }
     return copy;
   }
 
@@ -500,6 +903,7 @@
     CTX = ctx;
     const savedMode = localStorage.getItem("poe2lab_filter_editor_mode");
     if (savedMode === "quick" || savedMode === "pro") UI.mode = savedMode;
+    restorePersistedSounds();
   }
 
   function setMode(m) {
@@ -774,14 +1178,11 @@
     return "t3";
   }
 
-  function renderTierBoardTab(host) {
+  function buildTierBoardGridHtml() {
     const f = getFilter();
     const cat = CTX.getCatalog() || {};
     const allItems = cat.market_all || [];
-    const th = f.tier_thresholds;
     const isCn = f.server_lang === "cn_zh";
-    const cats = ["全部", ...Array.from(new Set(allItems.map(x => x.category || "通货")))].slice(0, 10);
-
     const q = UI.tierSearch.trim().toLowerCase();
     const filtered = allItems.filter(it => {
       if (isCn && !it.cn_valid) return false;
@@ -796,6 +1197,73 @@
       buckets[t].push(it);
     });
 
+    const gridHtml = LANES.map((lane, lIdx) => {
+      const list = buckets[lane.id] || [];
+      const rowsHtml = list.slice(0, 60).map(it => {
+        const isOv = Boolean(f.item_tier_overrides?.[it.name_en]);
+        const priceStr = formatPriceCn(it);
+        const cnTitle = it.name_cn || itemLabelCn(it.name_en);
+        const catCn = it.category || "通货";
+        const upLane = lIdx > 0 ? LANES[lIdx - 1] : null;
+        const downLane = lIdx < LANES.length - 1 ? LANES[lIdx + 1] : null;
+        return `
+          <div class="fp-item-row ${isOv ? "overridden" : ""}" draggable="true"
+               data-val="${esc(it.name_en)}"
+               ondragstart="PoE2FilterPro.onTierDragStart(event,this.dataset.val)"
+               ondragend="PoE2FilterPro.onTierDragEnd(event)">
+            <div class="fp-item-info">
+              <div class="fp-item-name" title="${esc(cnTitle)}">${esc(cnTitle)}</div>
+              <div class="fp-item-sub">
+                <span class="fp-item-price">${esc(priceStr)}</span>
+                <span>${esc(catCn)}</span>
+                ${isOv ? `<span style="color:#7ee6dd">· 已手调</span>` : ""}
+              </div>
+            </div>
+            <div class="fp-item-acts">
+              ${upLane ? `<button type="button" class="fp-mini-btn" title="升至「${esc(upLane.label)}」" aria-label="升一档" data-val="${esc(it.name_en)}" data-tier="${esc(upLane.id)}" onclick="PoE2FilterPro.moveItemTier(this.dataset.val,this.dataset.tier)">↑</button>` : ""}
+              ${downLane ? `<button type="button" class="fp-mini-btn" title="降至「${esc(downLane.label)}」" aria-label="降一档" data-val="${esc(it.name_en)}" data-tier="${esc(downLane.id)}" onclick="PoE2FilterPro.moveItemTier(this.dataset.val,this.dataset.tier)">↓</button>` : ""}
+              ${lane.id !== "hide" ? `<button type="button" class="fp-mini-btn danger" title="移入屏蔽隐藏" aria-label="屏蔽隐藏" data-val="${esc(it.name_en)}" onclick="PoE2FilterPro.moveItemTier(this.dataset.val,'hide')">✕</button>` : ""}
+              ${isOv ? `<button type="button" class="fp-mini-btn" title="恢复市价自动分档" aria-label="重置" data-val="${esc(it.name_en)}" onclick="PoE2FilterPro.resetItemTier(this.dataset.val)">↺</button>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("") || `<div style="font-size:11.5px;color:var(--dim);text-align:center;padding:24px 8px">可将任意物品拖入此档位</div>`;
+      return `
+        <div class="fp-lane" data-lane="${lane.id}"
+             ondragover="PoE2FilterPro.onTierDragOver(event)"
+             ondragleave="PoE2FilterPro.onTierDragLeave(event)"
+             ondrop="PoE2FilterPro.onTierDrop(event,this.dataset.lane)">
+          <div class="fp-lane-hdr">
+            <span class="fp-lane-title"><span class="fp-lane-dot" style="background:${lane.dot}"></span>${esc(lane.fullLabel)}</span>
+            <span class="fp-tab-badge">${list.length}</span>
+          </div>
+          <div class="fp-lane-list">${rowsHtml}${list.length > 60 ? `<div style="font-size:11px;color:var(--dim);text-align:center;padding:4px">还有 ${list.length - 60} 项，可用上方搜索精准定位</div>` : ""}</div>
+        </div>
+      `;
+    }).join("");
+
+    return { gridHtml, filteredCount: filtered.length };
+  }
+
+  function refreshTierBoardGridOnly() {
+    const grid = document.getElementById("fp-tier-board-grid");
+    if (!grid) { renderActiveProTab(); return; }
+    const { gridHtml, filteredCount } = buildTierBoardGridHtml();
+    grid.innerHTML = gridHtml;
+    const cntEl = document.getElementById("fp-tier-filtered-count");
+    if (cntEl) cntEl.textContent = `官方白名单校验 · 当前显示 ${filteredCount} 项`;
+    document.querySelectorAll("#fp-tier-cat-pills [data-cat]").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.cat === UI.tierCategory);
+    });
+  }
+
+  function renderTierBoardTab(host) {
+    const f = getFilter();
+    const cat = CTX.getCatalog() || {};
+    const allItems = cat.market_all || [];
+    const th = f.tier_thresholds;
+    const cats = ["全部", ...Array.from(new Set(allItems.map(x => x.category || "通货")))].slice(0, 10);
+    const { gridHtml, filteredCount } = buildTierBoardGridHtml();
     const ovCnt = Object.keys(f.item_tier_overrides || {}).length;
 
     host.innerHTML = `
@@ -834,58 +1302,16 @@
       <div class="wk-card">
         <div class="wk-card-hdr">
           <div class="wk-card-title">六档市价物品看板（拖拽任意物品跨档，或点 ↑ / ↓ / 屏蔽 自由微调）</div>
-          <span style="font-size:11.5px;color:var(--muted)">官方白名单校验 · 当前显示 ${filtered.length} 项</span>
+          <span id="fp-tier-filtered-count" style="font-size:11.5px;color:var(--muted)">官方白名单校验 · 当前显示 ${filteredCount} 项</span>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
-          <input class="wk-input" style="max-width:260px" placeholder="搜索通货、预兆、精华或碎片名称…" value="${esc(UI.tierSearch)}" oninput="PoE2FilterPro.setTierSearch(this.value)">
-          <div style="display:flex;flex-wrap:wrap;gap:5px">
-            ${cats.map(c => `<button type="button" class="fp-chip-btn ${UI.tierCategory === c ? "active" : ""}" onclick="PoE2FilterPro.setTierCategory('${esc(c)}')">${esc(c)}</button>`).join("")}
+          <input id="fp-tier-search-inp" class="wk-input" style="max-width:260px" placeholder="搜索通货、预兆、精华或碎片名称…" value="${esc(UI.tierSearch)}" oninput="PoE2FilterPro.setTierSearch(this.value)">
+          <div id="fp-tier-cat-pills" style="display:flex;flex-wrap:wrap;gap:5px">
+            ${cats.map(c => `<button type="button" class="fp-chip-btn ${UI.tierCategory === c ? "active" : ""}" data-cat="${esc(c)}" onclick="PoE2FilterPro.setTierCategory(this.dataset.cat)">${esc(c)}</button>`).join("")}
           </div>
         </div>
 
-        <div class="fp-tier-board">
-          ${LANES.map((lane, lIdx) => {
-            const list = buckets[lane.id] || [];
-            const rowsHtml = list.slice(0, 60).map(it => {
-              const isOv = Boolean(f.item_tier_overrides?.[it.name_en]);
-              const priceStr = formatPriceCn(it);
-              const cnTitle = it.name_cn || itemLabelCn(it.name_en);
-              const catCn = it.category || "通货";
-              return `
-                <div class="fp-item-row ${isOv ? "overridden" : ""}" draggable="true"
-                     ondragstart="PoE2FilterPro.onTierDragStart(event,'${esc(it.name_en)}')"
-                     ondragend="PoE2FilterPro.onTierDragEnd(event)">
-                  <div class="fp-item-info">
-                    <div class="fp-item-name" title="${esc(cnTitle)}">${esc(cnTitle)}</div>
-                    <div class="fp-item-sub">
-                      <span class="fp-item-price">${esc(priceStr)}</span>
-                      <span>${esc(catCn)}</span>
-                      ${isOv ? `<span style="color:#7ee6dd">· 已手调</span>` : ""}
-                    </div>
-                  </div>
-                  <div class="fp-item-acts">
-                    ${lIdx > 0 ? `<button type="button" class="fp-mini-btn" title="升至「${esc(LANES[lIdx - 1].label)}」" aria-label="升一档" onclick="PoE2FilterPro.moveItemTier('${esc(it.name_en)}','${LANES[lIdx - 1].id}')">↑</button>` : ""}
-                    ${lIdx < LANES.length - 1 ? `<button type="button" class="fp-mini-btn" title="降至「${esc(LANES[lIdx + 1].label)}」" aria-label="降一档" onclick="PoE2FilterPro.moveItemTier('${esc(it.name_en)}','${LANES[lIdx + 1].id}')">↓</button>` : ""}
-                    ${lane.id !== "hide" ? `<button type="button" class="fp-mini-btn danger" title="移入屏蔽隐藏" aria-label="屏蔽隐藏" onclick="PoE2FilterPro.moveItemTier('${esc(it.name_en)}','hide')">✕</button>` : ""}
-                    ${isOv ? `<button type="button" class="fp-mini-btn" title="恢复市价自动分档" aria-label="重置" onclick="PoE2FilterPro.resetItemTier('${esc(it.name_en)}')">↺</button>` : ""}
-                  </div>
-                </div>
-              `;
-            }).join("") || `<div style="font-size:11.5px;color:var(--dim);text-align:center;padding:24px 8px">可将任意物品拖入此档位</div>`;
-            return `
-              <div class="fp-lane" data-lane="${lane.id}"
-                   ondragover="PoE2FilterPro.onTierDragOver(event)"
-                   ondragleave="PoE2FilterPro.onTierDragLeave(event)"
-                   ondrop="PoE2FilterPro.onTierDrop(event,'${lane.id}')">
-                <div class="fp-lane-hdr">
-                  <span class="fp-lane-title"><span class="fp-lane-dot" style="background:${lane.dot}"></span>${esc(lane.fullLabel)}</span>
-                  <span class="fp-tab-badge">${list.length}</span>
-                </div>
-                <div class="fp-lane-list">${rowsHtml}${list.length > 60 ? `<div style="font-size:11px;color:var(--dim);text-align:center;padding:4px">还有 ${list.length - 60} 项，可用上方搜索精准定位</div>` : ""}</div>
-              </div>
-            `;
-          }).join("")}
-        </div>
+        <div id="fp-tier-board-grid" class="fp-tier-board">${gridHtml}</div>
       </div>
     `;
   }
@@ -897,7 +1323,7 @@
     CTX.saveState();
     clearTimeout(UI._thTimer);
     UI._thTimer = setTimeout(() => {
-      if (UI.proTab === "tiers") renderActiveProTab();
+      if (UI.proTab === "tiers") refreshTierBoardGridOnly();
       CTX.scheduleRefresh();
     }, 180);
   }
@@ -922,15 +1348,16 @@
 
   function setTierSearch(q) {
     UI.tierSearch = String(q || "");
-    renderActiveProTab();
+    refreshTierBoardGridOnly();
   }
 
   function setTierCategory(c) {
     UI.tierCategory = c;
-    renderActiveProTab();
+    refreshTierBoardGridOnly();
   }
 
   function moveItemTier(nameEn, targetTier) {
+    if (!nameEn || !targetTier) return;
     const f = getFilter();
     f.item_tier_overrides[nameEn] = targetTier;
     CTX.saveState();
@@ -939,6 +1366,7 @@
   }
 
   function resetItemTier(nameEn) {
+    if (!nameEn) return;
     const f = getFilter();
     delete f.item_tier_overrides[nameEn];
     CTX.saveState();
@@ -976,13 +1404,670 @@
     }
   }
 
-  /* ==================== TAB 2: 积木规则编辑器 + 6 快捷中文模板 + 智能写规则 ==================== */
+  /* ==================== 真·复选框多选底材选择器核心（100% 纯中文 + 局部 DOM 更新零失焦） ==================== */
+  function findRuleById(rid) {
+    const f = getFilter();
+    return (f.custom_rules || []).find(x => x.id === rid) || null;
+  }
+
+  function getPickerState(scopeKey) {
+    if (!UI.pickerState[scopeKey]) {
+      UI.pickerState[scopeKey] = {
+        clsQ: "",
+        baseQ: "",
+        partTab: scopeKey === "highlight" ? "all_gear" : "linked",
+        armorAttr: "all",
+        minLv: 0,
+        showAll: false,
+      };
+    }
+    return UI.pickerState[scopeKey];
+  }
+
+  function getScopeSelectedArray(scopeKey) {
+    const f = getFilter();
+    if (scopeKey === "highlight") {
+      if (!Array.isArray(f.highlight_bases)) f.highlight_bases = [];
+      return f.highlight_bases;
+    }
+    const r = findRuleById(scopeKey);
+    if (!r) return [];
+    if (!r.builder) r.builder = {};
+    if (!Array.isArray(r.builder.basetypes)) r.builder.basetypes = [];
+    return r.builder.basetypes;
+  }
+
+  function setScopeSelectedArray(scopeKey, nextArr) {
+    const f = getFilter();
+    if (scopeKey === "highlight") {
+      f.highlight_bases = nextArr;
+      return;
+    }
+    const r = findRuleById(scopeKey);
+    if (!r) return;
+    if (!r.builder) r.builder = {};
+    r.builder.basetypes = nextArr;
+  }
+
+  function isBaseValueMatch(storedVal, item) {
+    const sv = String(storedVal || "").trim();
+    if (!sv) return false;
+    const svLow = sv.toLowerCase();
+    const enLow = String(item.name_en || "").toLowerCase();
+    const cnLow = String(item.name_cn || "").toLowerCase();
+    if (svLow === enLow || (cnLow && svLow === cnLow)) return true;
+    if (normApostropheKey(sv) === normApostropheKey(item.name_en)) return true;
+    return false;
+  }
+
+  function isBasePicked(arr, item) {
+    return (arr || []).some(v => isBaseValueMatch(v, item));
+  }
+
+  function getBaseCandidates(scopeKey) {
+    const f = getFilter();
+    const cat = CTX?.getCatalog() || {};
+    const isCn = f.server_lang === "cn_zh";
+    const ps = getPickerState(scopeKey);
+    const rule = scopeKey === "highlight" ? null : findRuleById(scopeKey);
+    const ruleClasses = Array.isArray(rule?.builder?.classes) ? rule.builder.classes : [];
+
+    const gearPool = (cat.bases || []).filter(b => {
+      const en = String(b.name_en || "").trim();
+      if (!en || en.toUpperCase().startsWith("DNT")) return false;
+      if (isCn && b.cn_valid === false) return false;
+      return true;
+    }).map(b => ({
+      name_en: b.name_en,
+      name_cn: b.name_cn || b.name_en,
+      category: b.category || "装备",
+      req_level: Number(b.req_level || 0),
+      attr: String(b.attr || "any"),
+      en_valid: b.en_valid !== false,
+      cn_valid: b.cn_valid !== false,
+      is_econ: false,
+    }));
+
+    const econPool = [
+      ...(cat.market_all || []).filter(m => !(isCn && m.cn_valid === false)).map(m => ({
+        name_en: m.name_en,
+        name_cn: m.name_cn || m.name_en,
+        category: m.category || "通货",
+        req_level: 0,
+        attr: "any",
+        divine: Number(m.divine || 0),
+        exalted: Number(m.exalted || 0),
+        en_valid: true,
+        cn_valid: m.cn_valid !== false,
+        is_econ: true,
+      })),
+      ...UNCUT_GEMS_POOL,
+    ];
+
+    let pool = [];
+    const tab = ps.partTab || (scopeKey === "highlight" ? "all_gear" : "linked");
+    if (tab === "econ") {
+      pool = econPool;
+    } else if (tab === "weapons") {
+      pool = gearPool.filter(b => WEAPON_CATS.has(b.category));
+    } else if (tab === "armour") {
+      pool = gearPool.filter(b => ARMOUR_CATS.has(b.category));
+    } else if (tab === "accessories") {
+      pool = gearPool.filter(b => ACCESSORY_CATS.has(b.category));
+    } else if (tab === "linked" && ruleClasses.length) {
+      const linkedCats = new Set();
+      let wantsEcon = false;
+      let wantsSkillGems = false;
+      let wantsSupportGems = false;
+      ruleClasses.forEach(c => {
+        (CLASS_EN_TO_BASE_CATS[c] || []).forEach(ct => linkedCats.add(ct));
+        if (ECON_CLASSES_EN.has(c)) wantsEcon = true;
+        if (c === "Skill Gems") wantsSkillGems = true;
+        if (c === "Support Gems") wantsSupportGems = true;
+      });
+      if (linkedCats.size) {
+        pool.push(...gearPool.filter(b => linkedCats.has(b.category)));
+      }
+      if (wantsEcon) {
+        if (wantsSkillGems || wantsSupportGems) {
+          pool.push(...UNCUT_GEMS_POOL.filter(g =>
+            (wantsSkillGems && (g.category === "未切割技能宝石" || g.category === "未切割精魂宝石")) ||
+            (wantsSupportGems && g.category === "未切割辅助宝石")
+          ));
+        }
+        if (ruleClasses.some(c => c !== "Skill Gems" && c !== "Support Gems" && ECON_CLASSES_EN.has(c))) {
+          pool.push(...econPool.filter(x => !x.category.startsWith("未切割")));
+        }
+      }
+      if (!pool.length) pool = gearPool;
+    } else {
+      pool = gearPool;
+    }
+
+    const showArmorSub = tab === "armour" || (tab === "linked" && ruleClasses.some(c => ARMOUR_CLASSES_EN.has(c)));
+    if (showArmorSub && ps.armorAttr && ps.armorAttr !== "all") {
+      pool = pool.filter(b => !ARMOUR_CATS.has(b.category) || String(b.attr || "").includes(ps.armorAttr));
+    }
+
+    if (tab !== "econ" && Number(ps.minLv || 0) > 0) {
+      const minLv = Number(ps.minLv);
+      pool = pool.filter(b => b.is_econ || Number(b.req_level || 0) >= minLv);
+    }
+
+    const rawQ = String(ps.baseQ || "").trim().toLowerCase();
+    if (rawQ) {
+      const toks = rawQ.split(/\s+/).filter(Boolean);
+      pool = pool.filter(b => {
+        const hay = `${b.name_cn} ${b.name_en} ${b.category}`.toLowerCase();
+        return toks.every(t => hay.includes(t));
+      });
+    }
+
+    // 去重并排序：装备按需求等级降序，经济品按神圣/崇高降序
+    const seen = new Set();
+    const dedup = [];
+    for (const item of pool) {
+      const k = item.name_en.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      dedup.push(item);
+    }
+    dedup.sort((a, b) => {
+      if (a.is_econ && b.is_econ) {
+        if ((b.divine || 0) !== (a.divine || 0)) return (b.divine || 0) - (a.divine || 0);
+        if ((b.exalted || 0) !== (a.exalted || 0)) return (b.exalted || 0) - (a.exalted || 0);
+      }
+      if ((b.req_level || 0) !== (a.req_level || 0)) return (b.req_level || 0) - (a.req_level || 0);
+      return String(a.name_cn || a.name_en).localeCompare(String(b.name_cn || b.name_en), "zh-CN");
+    });
+    return { items: dedup, showArmorSub, isEconTab: tab === "econ", ruleClasses };
+  }
+
+  function renderBaseSelectedHtml(scopeKey) {
+    const arr = getScopeSelectedArray(scopeKey);
+    if (!arr.length) {
+      return `<span style="font-size:11px;color:var(--dim)">${scopeKey === "highlight" ? "尚未手工勾选底材（可在下方连续点选，或点「批量粘贴底材」）" : "不限底材（勾选下方条目可精准限定一件或多件底材）"}</span>`;
+    }
+    return `<span style="font-size:11px;color:var(--gold-strong);font-weight:700;margin-right:2px">已选 ${arr.length} 项：</span>` +
+      arr.map(bt => `
+        <button type="button" class="fp-chip-btn active"
+                data-scope="${esc(scopeKey)}" data-val="${esc(bt)}"
+                onclick="PoE2FilterPro.toggleScopeBase(this.dataset.scope,this.dataset.val)">
+          ${esc(baseLabelCn(bt))} ×
+        </button>
+      `).join("");
+  }
+
+  function renderBaseSubfiltersHtml(scopeKey, showArmorSub, isEconTab) {
+    const ps = getPickerState(scopeKey);
+    if (isEconTab) {
+      return `<span style="font-size:11px;color:var(--dim)">已合并全部实时市价通货、预兆、门票及 1–20 级未切割宝石</span>`;
+    }
+    const armorHtml = showArmorSub ? `
+      <div class="fp-bp-subgrp">
+        <span>防御类型：</span>
+        ${ARMOR_ATTR_FILTERS.map(af => `
+          <button type="button" class="fp-chip-btn ${ps.armorAttr === af.id ? "active" : ""}" style="padding:2px 7px;font-size:11px"
+                  data-scope="${esc(scopeKey)}" data-val="${af.id}"
+                  onclick="PoE2FilterPro.setBasePickerArmorAttr(this.dataset.scope,this.dataset.val)">${esc(af.label)}</button>
+        `).join("")}
+      </div>
+    ` : "";
+    const lvHtml = `
+      <div class="fp-bp-subgrp">
+        <span>需求等级：</span>
+        ${MIN_LV_FILTERS.map(lf => `
+          <button type="button" class="fp-chip-btn ${Number(ps.minLv || 0) === lf.lv ? "active" : ""}" style="padding:2px 7px;font-size:11px"
+                  data-scope="${esc(scopeKey)}" data-lv="${lf.lv}"
+                  onclick="PoE2FilterPro.setBasePickerMinLv(this.dataset.scope,Number(this.dataset.lv))">${esc(lf.label)}</button>
+        `).join("")}
+      </div>
+    `;
+    return armorHtml + lvHtml;
+  }
+
+  function renderBaseListHtml(scopeKey, items) {
+    const arr = getScopeSelectedArray(scopeKey);
+    const ps = getPickerState(scopeKey);
+    if (!items.length) {
+      return `<div style="grid-column:1/-1;text-align:center;color:var(--dim);font-size:12px;padding:34px 8px">当前筛选条件下没有匹配的底材，请切换部位胶囊或放宽关键词 / 等级限制</div>`;
+    }
+    const limit = ps.showAll ? items.length : 80;
+    const shown = items.slice(0, limit);
+    const rows = shown.map(item => {
+      const checked = isBasePicked(arr, item);
+      const rightTag = item.is_econ
+        ? (item.divine > 0 || item.exalted > 0 ? formatPriceCn(item) : (item.req_level ? `Lv.${item.req_level}` : ""))
+        : `Lv.${item.req_level || 0}`;
+      return `
+        <button type="button" class="fp-bp-item ${checked ? "checked" : ""}" role="checkbox" aria-checked="${checked}"
+                data-scope="${esc(scopeKey)}" data-val="${esc(item.name_en)}"
+                title="${esc(item.name_cn)}（${esc(item.category)}${rightTag ? " · " + rightTag : ""}）"
+                onclick="PoE2FilterPro.toggleScopeBase(this.dataset.scope,this.dataset.val)">
+          <span class="fp-bp-chk">${checked ? "✓" : ""}</span>
+          <span class="fp-bp-name">${esc(item.name_cn || item.name_en)}</span>
+          <span class="fp-bp-cat">${esc(item.category)}</span>
+          ${rightTag ? `<span class="fp-bp-lv">${esc(rightTag)}</span>` : ""}
+        </button>
+      `;
+    }).join("");
+    const moreBtn = items.length > limit
+      ? `<button type="button" class="fp-bp-more-btn" data-scope="${esc(scopeKey)}" onclick="PoE2FilterPro.expandBasePickerAll(this.dataset.scope)">展开显示全部 ${items.length} 条匹配项（当前显示前 ${limit} 条）</button>`
+      : "";
+    return rows + moreBtn;
+  }
+
+  function renderBasePickerWidget(scopeKey, opts = {}) {
+    const domId = safeDomId(scopeKey);
+    const ps = getPickerState(scopeKey);
+    const { items, showArmorSub, isEconTab, ruleClasses } = getBaseCandidates(scopeKey);
+    const isHighlight = scopeKey === "highlight";
+    const tabsToShow = isHighlight ? BASE_PART_TABS.filter(t => t.id !== "linked") : BASE_PART_TABS;
+    const f = getFilter();
+    const isCn = f.server_lang === "cn_zh";
+
+    return `
+      <div class="fp-bp-wrap" data-bp-scope="${esc(scopeKey)}">
+        <div class="fp-bp-top-row">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span style="font-size:11.5px;color:var(--muted);font-weight:600">${esc(opts.title || "物品底材多选（支持连续勾选，自动对齐 1.0 白名单）")}</span>
+            ${opts.exactToggleHtml || ""}
+          </div>
+          <input id="fp-base-search-${domId}" class="wk-input" style="width:230px;padding:4px 8px;font-size:11.5px"
+                 placeholder="搜索中文名 / 英文名 / 部位（如 猎鹰师 / 项链）…"
+                 value="${esc(ps.baseQ || "")}"
+                 data-scope="${esc(scopeKey)}"
+                 oninput="PoE2FilterPro.setBasePickerSearch(this.dataset.scope,this.value)">
+        </div>
+
+        <div id="fp-base-tabs-${domId}" class="fp-bp-tabs">
+          ${tabsToShow.map(tb => {
+            let lbl = tb.label;
+            if (tb.id === "linked") {
+              lbl = ruleClasses.length ? `联动已选类别（${ruleClasses.length}类）` : "联动已选类别";
+            }
+            return `<button type="button" class="fp-chip-btn ${ps.partTab === tb.id ? "active" : ""}"
+                            data-scope="${esc(scopeKey)}" data-tab="${tb.id}"
+                            onclick="PoE2FilterPro.setBasePickerTab(this.dataset.scope,this.dataset.tab)">${esc(lbl)}</button>`;
+          }).join("")}
+        </div>
+
+        <div id="fp-base-subfilters-${domId}" class="fp-bp-subfilters">
+          ${renderBaseSubfiltersHtml(scopeKey, showArmorSub, isEconTab)}
+        </div>
+
+        <div class="fp-bp-toolbar">
+          <div class="fp-bp-actions">
+            <button type="button" class="fp-bp-act-btn" data-scope="${esc(scopeKey)}" onclick="PoE2FilterPro.bulkSelectMatchedBases(this.dataset.scope)">☑ 全选当前结果</button>
+            <button type="button" class="fp-bp-act-btn" data-scope="${esc(scopeKey)}" onclick="PoE2FilterPro.bulkDeselectMatchedBases(this.dataset.scope)">☐ 取消当前结果</button>
+            <button type="button" class="fp-bp-act-btn" data-scope="${esc(scopeKey)}" onclick="PoE2FilterPro.bulkSelectHighTierBases(this.dataset.scope)">⚡ 勾选高阶底材</button>
+            <button type="button" class="fp-bp-act-btn" data-scope="${esc(scopeKey)}" onclick="PoE2FilterPro.openBulkPasteBasesModal(this.dataset.scope)">📋 批量粘贴底材</button>
+            <button type="button" class="fp-bp-act-btn danger" data-scope="${esc(scopeKey)}" onclick="PoE2FilterPro.clearSelectedBases(this.dataset.scope)">🗑 清空已选</button>
+          </div>
+          <span id="fp-base-meta-${domId}" style="font-size:11px;color:var(--dim)">
+            匹配 ${items.length} 条${isCn ? "（国服简中已自动隐藏不可用底材）" : ""}
+          </span>
+        </div>
+
+        <div id="fp-base-selected-${domId}" class="fp-bp-selected">
+          ${renderBaseSelectedHtml(scopeKey)}
+        </div>
+
+        <div id="fp-base-list-${domId}" class="fp-bp-list">
+          ${renderBaseListHtml(scopeKey, items)}
+        </div>
+      </div>
+    `;
+  }
+
+  function updateBasePickerDom(scopeKey) {
+    const domId = safeDomId(scopeKey);
+    const listEl = document.getElementById(`fp-base-list-${domId}`);
+    const selEl = document.getElementById(`fp-base-selected-${domId}`);
+    const subEl = document.getElementById(`fp-base-subfilters-${domId}`);
+    const metaEl = document.getElementById(`fp-base-meta-${domId}`);
+    const tabsEl = document.getElementById(`fp-base-tabs-${domId}`);
+    if (!listEl || !selEl) return;
+
+    const prevScroll = listEl.scrollTop;
+    const ps = getPickerState(scopeKey);
+    const { items, showArmorSub, isEconTab, ruleClasses } = getBaseCandidates(scopeKey);
+    const isCn = getFilter().server_lang === "cn_zh";
+
+    selEl.innerHTML = renderBaseSelectedHtml(scopeKey);
+    if (subEl) subEl.innerHTML = renderBaseSubfiltersHtml(scopeKey, showArmorSub, isEconTab);
+    if (metaEl) metaEl.textContent = `匹配 ${items.length} 条${isCn ? "（国服简中已自动隐藏不可用底材）" : ""}`;
+    if (tabsEl) {
+      tabsEl.querySelectorAll("[data-tab]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.tab === ps.partTab);
+        if (btn.dataset.tab === "linked") {
+          btn.textContent = ruleClasses.length ? `联动已选类别（${ruleClasses.length}类）` : "联动已选类别";
+        }
+      });
+    }
+    listEl.innerHTML = renderBaseListHtml(scopeKey, items);
+    listEl.scrollTop = prevScroll;
+
+    if (scopeKey === "highlight") {
+      const cntBadge = document.getElementById("fp-hl-count-badge");
+      if (cntBadge) cntBadge.textContent = `手工勾选 ${(getFilter().highlight_bases || []).length} 件`;
+    }
+  }
+
+  function updateClassPickerDom(rid) {
+    const r = findRuleById(rid);
+    if (!r) return;
+    const domId = safeDomId(rid);
+    const listEl = document.getElementById(`fp-cls-list-${domId}`);
+    const selEl = document.getElementById(`fp-cls-selected-${domId}`);
+    if (!listEl || !selEl) return;
+
+    const prevScroll = listEl.scrollTop;
+    const cat = CTX?.getCatalog() || {};
+    const ps = getPickerState(rid);
+    const clsQ = String(ps.clsQ || "").trim().toLowerCase();
+    const classes = (r.builder && Array.isArray(r.builder.classes)) ? r.builder.classes : [];
+    const matchedClasses = (cat.valid_classes || []).filter(c =>
+      !clsQ || c.cn.toLowerCase().includes(clsQ) || c.en.toLowerCase().includes(clsQ)
+    );
+
+    selEl.innerHTML = classes.length
+      ? classes.map(c => `<button type="button" class="fp-chip-btn active" data-rid="${esc(rid)}" data-val="${esc(c)}" onclick="PoE2FilterPro.toggleRuleArray(this.dataset.rid,'classes',this.dataset.val)">${esc(classLabelCn(c))} ×</button>`).join("")
+      : `<span style="font-size:11px;color:var(--dim)">不限类别（点击下方标签快速多选）</span>`;
+
+    listEl.innerHTML = matchedClasses.map(c => {
+      const picked = classes.includes(c.en) || classes.includes(c.cn);
+      return `<button type="button" class="fp-chip-btn ${picked ? "active" : ""}" data-rid="${esc(rid)}" data-val="${esc(c.en)}" onclick="PoE2FilterPro.toggleRuleArray(this.dataset.rid,'classes',this.dataset.val)">${picked ? "☑ " : "☐ "}${esc(c.cn)}</button>`;
+    }).join("") || `<span style="font-size:11px;color:var(--dim)">没有匹配的物品类别</span>`;
+    listEl.scrollTop = prevScroll;
+
+    // 若底材选择器处于「联动已选类别」，立即局部刷新底材候选区
+    if (getPickerState(rid).partTab === "linked") {
+      updateBasePickerDom(rid);
+    }
+  }
+
+  function setBasePickerSearch(scopeKey, q) {
+    const ps = getPickerState(scopeKey);
+    ps.baseQ = String(q || "");
+    ps.showAll = false;
+    updateBasePickerDom(scopeKey);
+  }
+
+  function setBasePickerTab(scopeKey, tabId) {
+    const ps = getPickerState(scopeKey);
+    ps.partTab = tabId;
+    ps.showAll = false;
+    updateBasePickerDom(scopeKey);
+  }
+
+  function setBasePickerArmorAttr(scopeKey, attr) {
+    const ps = getPickerState(scopeKey);
+    ps.armorAttr = attr || "all";
+    ps.showAll = false;
+    updateBasePickerDom(scopeKey);
+  }
+
+  function setBasePickerMinLv(scopeKey, lv) {
+    const ps = getPickerState(scopeKey);
+    ps.minLv = Number(lv || 0);
+    ps.showAll = false;
+    updateBasePickerDom(scopeKey);
+  }
+
+  function expandBasePickerAll(scopeKey) {
+    const ps = getPickerState(scopeKey);
+    ps.showAll = true;
+    updateBasePickerDom(scopeKey);
+  }
+
+  function toggleScopeBase(scopeKey, rawVal) {
+    const val = String(rawVal || "").trim();
+    if (!val) return;
+    const entry = resolveBaseEntry(val) || { name_en: val, name_cn: val };
+    const arr = [...getScopeSelectedArray(scopeKey)];
+    const hitIdx = arr.findIndex(v => isBaseValueMatch(v, entry));
+    if (hitIdx >= 0) {
+      // 双语去重删除：同步清理该底材对应的中文/英文/撇号变体
+      const filtered = arr.filter(v => !isBaseValueMatch(v, entry));
+      setScopeSelectedArray(scopeKey, filtered);
+    } else {
+      arr.push(entry.name_en);
+      setScopeSelectedArray(scopeKey, arr);
+    }
+    CTX.saveState();
+    updateBasePickerDom(scopeKey);
+    CTX.scheduleRefresh();
+  }
+
+  function bulkSelectMatchedBases(scopeKey) {
+    const { items } = getBaseCandidates(scopeKey);
+    if (!items.length) { CTX.toast("当前没有可勾选的底材"); return; }
+    const arr = [...getScopeSelectedArray(scopeKey)];
+    let added = 0;
+    items.forEach(item => {
+      if (!isBasePicked(arr, item)) {
+        arr.push(item.name_en);
+        added++;
+      }
+    });
+    setScopeSelectedArray(scopeKey, arr);
+    CTX.saveState();
+    updateBasePickerDom(scopeKey);
+    CTX.scheduleRefresh();
+    CTX.toast(added ? `已全选当前结果（新增 ${added} 项，共 ${arr.length} 项）` : "当前匹配项已全部在选中列表中");
+  }
+
+  function bulkDeselectMatchedBases(scopeKey) {
+    const { items } = getBaseCandidates(scopeKey);
+    if (!items.length) return;
+    const prev = getScopeSelectedArray(scopeKey);
+    const next = prev.filter(v => !items.some(item => isBaseValueMatch(v, item)));
+    const removed = prev.length - next.length;
+    setScopeSelectedArray(scopeKey, next);
+    CTX.saveState();
+    updateBasePickerDom(scopeKey);
+    CTX.scheduleRefresh();
+    CTX.toast(removed ? `已取消当前结果中的 ${removed} 项底材` : "当前结果中没有已勾选项");
+  }
+
+  function bulkSelectHighTierBases(scopeKey) {
+    const { items, isEconTab } = getBaseCandidates(scopeKey);
+    if (!items.length) { CTX.toast("当前筛选条件下没有底材"); return; }
+    let picks = [];
+    if (isEconTab) {
+      picks = items.filter(x => (x.divine || 0) >= 0.2 || (x.req_level || 0) >= 19).slice(0, 24);
+      if (!picks.length) picks = items.slice(0, 12);
+    } else {
+      const byCat = new Map();
+      items.forEach(b => {
+        const c = b.category || "其他";
+        if (!byCat.has(c)) byCat.set(c, []);
+        byCat.get(c).push(b);
+      });
+      byCat.forEach(list => {
+        const hi = list.filter(x => Number(x.req_level || 0) >= 72);
+        const top = hi.length ? hi.slice(0, 4) : list.slice(0, 3);
+        picks.push(...top);
+      });
+    }
+    const arr = [...getScopeSelectedArray(scopeKey)];
+    let added = 0;
+    picks.forEach(item => {
+      if (!isBasePicked(arr, item)) {
+        arr.push(item.name_en);
+        added++;
+      }
+    });
+    setScopeSelectedArray(scopeKey, arr);
+    CTX.saveState();
+    updateBasePickerDom(scopeKey);
+    CTX.scheduleRefresh();
+    CTX.toast(added ? `⚡ 已一键勾选 ${added} 件高阶底材（共 ${arr.length} 项）` : "当前部位的高阶底材均已勾选");
+  }
+
+  function clearSelectedBases(scopeKey) {
+    const prev = getScopeSelectedArray(scopeKey);
+    if (!prev.length) return;
+    setScopeSelectedArray(scopeKey, []);
+    CTX.saveState();
+    updateBasePickerDom(scopeKey);
+    CTX.scheduleRefresh();
+    CTX.toast(`已清空全部 ${prev.length} 项已选底材`);
+  }
+
+  function ensureBulkPasteDialog() {
+    let dlg = document.getElementById("fp-bulk-base-dialog");
+    if (dlg) return dlg;
+    dlg = document.createElement("dialog");
+    dlg.id = "fp-bulk-base-dialog";
+    dlg.className = "fp-share-dialog";
+    dlg.innerHTML = `
+      <div class="p2l-dialog-hdr" style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border)">
+        <strong style="color:var(--gold-strong);font-size:14px">📋 批量粘贴底材（自动对照 PoE2 1.0 官方白名单）</strong>
+        <button type="button" class="btn" style="padding:3px 9px" onclick="document.getElementById('fp-bulk-base-dialog').close()">✕</button>
+      </div>
+      <div id="fp-bulk-base-body" style="padding:14px 18px;display:flex;flex-direction:column;gap:10px"></div>
+    `;
+    dlg.addEventListener("click", ev => { if (ev.target === dlg) dlg.close(); });
+    document.body.appendChild(dlg);
+    return dlg;
+  }
+
+  function openBulkPasteBasesModal(scopeKey) {
+    UI.bulkPasteScope = scopeKey;
+    UI.bulkPasteLastValid = [];
+    const dlg = ensureBulkPasteDialog();
+    const body = dlg.querySelector("#fp-bulk-base-body");
+    body.innerHTML = `
+      <div style="font-size:12px;color:var(--muted);line-height:1.5">
+        支持按<strong>换行、逗号、中文逗号、顿号或双引号</strong>一次粘贴多条中文/英文底材名（例如：<code>双弦弓, 猎鹰师外衣, "Stellar Amulet", Falconer's Jacket</code>），系统会自动对照 1.0 白名单校验并反馈命中与无效项。
+      </div>
+      <textarea id="fp-bulk-base-ta" class="wk-textarea" rows="5" style="font-family:var(--font-mono);font-size:12px"
+                placeholder="每行或逗号分隔粘贴多条底材名…"
+                oninput="PoE2FilterPro.previewBulkPasteBases()"></textarea>
+      <div id="fp-bulk-base-report" style="font-size:12px;color:var(--dim)">粘贴底材文本后将在此实时显示白名单校验结果…</div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+        <button type="button" class="btn" onclick="document.getElementById('fp-bulk-base-dialog').close()">取消</button>
+        <button type="button" id="fp-bulk-base-apply" class="btn btn-primary" disabled onclick="PoE2FilterPro.applyBulkPasteBases()">确认添加命中项</button>
+      </div>
+    `;
+    if (typeof dlg.showModal === "function") dlg.showModal();
+    setTimeout(() => document.getElementById("fp-bulk-base-ta")?.focus(), 20);
+  }
+
+  function parseBulkBaseTokens(raw) {
+    const tokens = [];
+    const s = String(raw || "");
+    const quotedRe = /"([^"]+)"/g;
+    let rest = s;
+    let m;
+    while ((m = quotedRe.exec(s)) !== null) {
+      const t = m[1].trim();
+      if (t) tokens.push(t);
+    }
+    rest = s.replace(quotedRe, "\n");
+    rest.split(/[\r\n,，、;；]+/).forEach(part => {
+      const t = part.trim();
+      if (t) tokens.push(t);
+    });
+    return Array.from(new Set(tokens));
+  }
+
+  function previewBulkPasteBases() {
+    const ta = document.getElementById("fp-bulk-base-ta");
+    const rep = document.getElementById("fp-bulk-base-report");
+    const btn = document.getElementById("fp-bulk-base-apply");
+    if (!ta || !rep || !btn) return;
+    const tokens = parseBulkBaseTokens(ta.value);
+    const isCn = getFilter().server_lang === "cn_zh";
+    const valid = [];
+    const invalid = [];
+    const seenEn = new Set();
+    tokens.forEach(tok => {
+      const hit = resolveBaseEntry(tok);
+      if (hit && (!isCn || hit.cn_valid !== false)) {
+        if (!seenEn.has(hit.name_en)) {
+          seenEn.add(hit.name_en);
+          valid.push(hit);
+        }
+      } else {
+        invalid.push({ raw: tok, reason: hit && isCn && hit.cn_valid === false ? "国服 1.0 客户端暂不可用" : "未在 1.0 白名单中找到" });
+      }
+    });
+    UI.bulkPasteLastValid = valid;
+    btn.disabled = valid.length === 0;
+    btn.textContent = valid.length ? `确认添加 ${valid.length} 项命中底材` : "确认添加命中项";
+    if (!tokens.length) {
+      rep.innerHTML = `<span style="color:var(--dim)">粘贴底材文本后将在此实时显示白名单校验结果…</span>`;
+      return;
+    }
+    rep.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div style="color:#8be8af;font-weight:600">✅ 白名单命中 ${valid.length} 项：${valid.length ? valid.slice(0, 24).map(x => `<span class="wk-tag wk-tag-safe" style="margin:2px">${esc(x.name_cn)}</span>`).join("") + (valid.length > 24 ? ` 等共 ${valid.length} 项` : "") : "无"}</div>
+        ${invalid.length ? `<div style="color:#ffa3ab">⚠️ 无效 / 未匹配 ${invalid.length} 项：${invalid.slice(0, 16).map(x => `<span class="wk-tag wk-tag-danger" style="margin:2px" title="${esc(x.reason)}">${esc(x.raw)}</span>`).join("")}</div>` : ""}
+      </div>
+    `;
+  }
+
+  function applyBulkPasteBases() {
+    const scopeKey = UI.bulkPasteScope;
+    const valid = UI.bulkPasteLastValid || [];
+    if (!scopeKey || !valid.length) return;
+    const arr = [...getScopeSelectedArray(scopeKey)];
+    let added = 0;
+    valid.forEach(item => {
+      if (!isBasePicked(arr, item)) {
+        arr.push(item.name_en);
+        added++;
+      }
+    });
+    setScopeSelectedArray(scopeKey, arr);
+    CTX.saveState();
+    updateBasePickerDom(scopeKey);
+    CTX.scheduleRefresh();
+    document.getElementById("fp-bulk-base-dialog")?.close();
+    CTX.toast(`✅ 已批量追加 ${added} 项白名单底材（当前共选 ${arr.length} 项）！`);
+  }
+
+  function toggleHighlightCard(open) {
+    UI.highlightCardOpen = Boolean(open);
+  }
+
+  function setBuildArchetype(val) {
+    const f = getFilter();
+    f.build_archetype = String(val || "");
+    CTX.saveState();
+    const archBadge = document.getElementById("fp-hl-arch-badge");
+    const cat = CTX.getCatalog() || {};
+    if (archBadge) {
+      const a = (cat.build_archetypes || {})[f.build_archetype];
+      archBadge.textContent = a ? `流派：${a.label.split("·")[0].trim()}` : "仅手工勾选";
+    }
+    CTX.scheduleRefresh();
+  }
+
+  function setMinBaseIlvl(val) {
+    const f = getFilter();
+    f.min_base_ilvl = Math.max(1, Math.min(86, Number(val || 78)));
+    CTX.saveState();
+    const lbl = document.getElementById("fp-hl-ilvl-lbl");
+    const badge = document.getElementById("fp-hl-ilvl-badge");
+    if (lbl) lbl.textContent = `物等 ≥ ${f.min_base_ilvl}`;
+    if (badge) badge.textContent = `物等 ≥ ${f.min_base_ilvl}`;
+    CTX.scheduleRefresh();
+  }
+
+  /* ==================== TAB 2: 专属做装底材高亮 + 积木规则编辑器 + 智能写规则 ==================== */
   function renderRulesTab(host) {
     const f = getFilter();
     const cat = CTX.getCatalog() || {};
     const rules = f.custom_rules || [];
     const unid = f.unid_tier_rules || { enabled: true, min_tier: 4, classes: [] };
     const desktop = isDesktopMode();
+    const archMap = cat.build_archetypes || {};
+    const curArch = archMap[f.build_archetype];
+    const archBadgeText = curArch ? `流派：${curArch.label.split("·")[0].trim()}` : "仅手工勾选";
 
     const rulesHtml = rules.map((r, idx) => renderRuleCard(r, idx, cat)).join("") ||
       `<div style="padding:26px 14px;text-align:center;color:var(--dim);font-size:12.5px;border:1px dashed var(--border);border-radius:9px">
@@ -990,6 +2075,36 @@
       </div>`;
 
     host.innerHTML = `
+      <!-- 职业流派 & 专属做装底材高亮（多选，Pro 与桌面端统一可用） -->
+      <details id="fp-build-bases-card" class="wk-card fp-highlight-card" ${UI.highlightCardOpen ? "open" : ""} ontoggle="PoE2FilterPro.toggleHighlightCard(this.open)">
+        <summary class="fp-highlight-summary">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="wk-card-title" style="color:#8be8af">🎯 专属做装底材高亮（多选）</span>
+            <span id="fp-hl-arch-badge" class="wk-tag wk-tag-safe">${esc(archBadgeText)}</span>
+            <span id="fp-hl-count-badge" class="wk-tag wk-tag-cyan">手工勾选 ${(f.highlight_bases || []).length} 件</span>
+            <span id="fp-hl-ilvl-badge" class="wk-tag">物等 ≥ ${Number(f.min_base_ilvl || 78)}</span>
+          </div>
+          <span style="font-size:11.5px;color:var(--muted)">点击展开 / 收起 ▾</span>
+        </summary>
+        <div class="fp-highlight-body">
+          <div class="wk-form-row" style="margin-bottom:0">
+            <div class="wk-field">
+              <label><span>职业流派自动高亮</span></label>
+              <select class="wk-select" onchange="PoE2FilterPro.setBuildArchetype(this.value)">
+                <option value="" ${!f.build_archetype ? "selected" : ""}>不自动高亮流派底材（仅高亮下方手工勾选）</option>
+                ${Object.entries(archMap).map(([aid, a]) => `<option value="${esc(aid)}" ${f.build_archetype === aid ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="wk-field">
+              <label><span>做装底材最低物品等级</span><strong id="fp-hl-ilvl-lbl" class="mono-num" style="color:var(--gold-strong)">物等 ≥ ${Number(f.min_base_ilvl || 78)}</strong></label>
+              <input type="range" min="60" max="86" value="${Number(f.min_base_ilvl || 78)}" oninput="PoE2FilterPro.setMinBaseIlvl(Number(this.value))">
+            </div>
+          </div>
+          ${!desktop ? `<div style="display:flex;justify-content:flex-end"><button type="button" class="btn btn-gold-outline" style="padding:3px 10px;font-size:11.5px" onclick="PoE2Workshop.syncFromWorkbench()">⚡ 自动同步天赋构筑台当前职业</button></div>` : ""}
+          ${renderBasePickerWidget("highlight", { title: "手工追加必捡做装底材（支持多选、按部位/防御/等级筛选与批量粘贴）" })}
+        </div>
+      </details>
+
       <!-- 一句话智能写过滤规则 -->
       <div class="fp-ai-bar">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
@@ -1005,7 +2120,7 @@
           </button>
         </div>
         <div class="fp-ai-chips">
-          ${AI_PROMPTS.map(p => `<button type="button" class="fp-chip-btn" onclick="PoE2FilterPro.pickAiPrompt('${esc(p)}')">💡 ${esc(p)}</button>`).join("")}
+          ${AI_PROMPTS.map(p => `<button type="button" class="fp-chip-btn" data-prompt="${esc(p)}" onclick="PoE2FilterPro.pickAiPrompt(this.dataset.prompt)">💡 ${esc(p)}</button>`).join("")}
         </div>
         ${UI.aiBanner ? `<div style="margin-top:8px;padding:7px 10px;border-radius:6px;background:rgba(101,202,138,0.12);border:1px solid rgba(101,202,138,0.4);color:#9bf2bc;font-size:12px">${esc(UI.aiBanner)}</div>` : ""}
       </div>
@@ -1046,14 +2161,13 @@
               📂 导入已有过滤文件
               <input type="file" accept=".filter,.txt" style="display:none" onchange="PoE2FilterPro.importLocalFilterFile(this)">
             </label>
-            ${!desktop ? `<button type="button" class="btn" style="padding:4px 10px;font-size:12px" onclick="PoE2Workshop.syncFromWorkbench()">⚡ 同步天赋台职业底材</button>` : ""}
             <button type="button" class="btn btn-primary" style="padding:4px 11px;font-size:12px" onclick="PoE2FilterPro.addProRule()">+ 新建空白规则</button>
           </div>
         </div>
 
         <div class="fp-quick-tpl-row" aria-label="一键中文快捷规则模板">
           <span style="font-size:11.5px;color:var(--muted);align-self:center;margin-right:2px">⚡ 一键添加常用规则：</span>
-          ${QUICK_RULE_TEMPLATES.map(tpl => `<button type="button" class="fp-quick-tpl-btn" onclick="PoE2FilterPro.addQuickTemplateRule('${tpl.id}')">${esc(tpl.label)}</button>`).join("")}
+          ${QUICK_RULE_TEMPLATES.map(tpl => `<button type="button" class="fp-quick-tpl-btn" data-tpl="${esc(tpl.id)}" onclick="PoE2FilterPro.addQuickTemplateRule(this.dataset.tpl)">${esc(tpl.label)}</button>`).join("")}
         </div>
 
         <div id="fp-rules-list">${rulesHtml}</div>
@@ -1062,7 +2176,9 @@
   }
 
   function renderRuleCard(r, idx, cat) {
-    const isOpen = UI.openRules.has(r.id || idx);
+    const rid = r.id;
+    const domId = safeDomId(rid);
+    const isOpen = UI.openRules.has(rid);
     const b = r.builder || {};
     const st = r.style || {};
     const act = r.action || "Show";
@@ -1074,17 +2190,11 @@
     const pBg = rgbaToParts(st.bg, "#2a1628", 245);
     const pBd = rgbaToParts(st.border, "#ffd26e", 255);
 
-    const pickSearch = UI.rulePickerSearch[idx] || { cls: "", base: "" };
-    const clsQ = (pickSearch.cls || "").toLowerCase();
-    const baseQ = (pickSearch.base || "").toLowerCase();
-
+    const ps = getPickerState(rid);
+    const clsQ = String(ps.clsQ || "").trim().toLowerCase();
     const matchedClasses = (cat.valid_classes || []).filter(c =>
       !clsQ || c.cn.toLowerCase().includes(clsQ) || c.en.toLowerCase().includes(clsQ)
-    ).slice(0, 24);
-
-    const matchedBases = baseQ
-      ? (cat.bases || []).filter(x => (x.name_cn || "").toLowerCase().includes(baseQ) || (x.name_en || "").toLowerCase().includes(baseQ)).slice(0, 18)
-      : (cat.bases || []).filter(x => Number(x.req_level || 0) >= 75).slice(0, 14);
+    );
 
     const opSel = (field, cur) => `
       <select class="wk-select" onchange="PoE2FilterPro.setRuleBuilder(${idx},'${field}',this.value)">
@@ -1092,11 +2202,25 @@
       </select>
     `;
 
+    const soundParts = String(st.sound || "").trim().split(/\s+/).filter(Boolean);
+    const curSoundId = soundParts[0] || "";
+    const curSoundVol = soundParts[1] && !Number.isNaN(Number(soundParts[1])) ? Math.max(0, Math.min(300, Number(soundParts[1]))) : 280;
+
     const f = getFilter();
-    const uploadedOpts = (f.uploaded_sounds || []).map(s => `<option value="poe2lab_sounds/${esc(s.filename)}" ${r.custom_sound === `poe2lab_sounds/${s.filename}` ? "selected" : ""}>🎵 已传：${esc(s.filename)}</option>`).join("");
+    const uploadedOpts = (f.uploaded_sounds || []).map(s =>
+      `<option value="${esc(s.filename)}" ${r.custom_sound === s.filename ? "selected" : ""}>🎵 ${esc(s.display_name || s.filename)}</option>`
+    ).join("");
+
+    const exactToggleHtml = `
+      <label class="wk-check" style="font-size:11.5px">
+        <input type="checkbox" ${b.basetype_exact !== false ? "checked" : ""} onchange="PoE2FilterPro.setRuleBuilder(${idx},'basetype_exact',this.checked,false)">
+        <span>精确同名匹配</span>
+      </label>
+    `;
 
     return `
       <div class="fp-rule-card ${isOpen ? "open" : ""} ${r.enabled === false ? "disabled" : ""}"
+           data-rid="${esc(rid)}"
            draggable="true"
            ondragstart="PoE2FilterPro.onRuleDragStart(event,${idx})"
            ondragover="PoE2FilterPro.onRuleDragOver(event)"
@@ -1114,7 +2238,7 @@
             <button type="button" class="fp-mini-btn" title="上移优先级" aria-label="上移" onclick="PoE2FilterPro.moveRule(${idx},-1)">↑</button>
             <button type="button" class="fp-mini-btn" title="下移优先级" aria-label="下移" onclick="PoE2FilterPro.moveRule(${idx},1)">↓</button>
             <button type="button" class="fp-mini-btn" title="复制该规则" aria-label="复制" onclick="PoE2FilterPro.dupRule(${idx})">⧉</button>
-            <button type="button" class="fp-mini-btn" title="${isOpen ? "收起" : "展开详细条件与样式"}" onclick="PoE2FilterPro.toggleRuleOpen('${esc(r.id || idx)}')">${isOpen ? "▾ 收起" : "▸ 编辑"}</button>
+            <button type="button" class="fp-mini-btn" title="${isOpen ? "收起" : "展开详细条件与样式"}" data-rid="${esc(rid)}" onclick="PoE2FilterPro.toggleRuleOpen(this.dataset.rid)">${isOpen ? "▾ 收起" : "▸ 编辑"}</button>
             <button type="button" class="fp-mini-btn danger" title="删除规则" aria-label="删除" onclick="PoE2FilterPro.delRule(${idx})">✕</button>
           </div>
         </div>
@@ -1137,42 +2261,29 @@
             </label>
           </div>
 
-          <!-- 物品类别多选（纯简体中文） -->
+          <!-- 物品类别多选（纯简体中文，局部 DOM 更新零失焦） -->
           <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-              <span style="font-size:11.5px;color:var(--muted);font-weight:600">物品类别（官方 48 类白名单，自动适配国服与国际服）</span>
-              <input class="wk-input" style="width:170px;padding:3px 7px;font-size:11.5px" placeholder="筛选类别（如 弓类 / 项链）…" value="${esc(pickSearch.cls || "")}" oninput="PoE2FilterPro.setRulePickerSearch(${idx},'cls',this.value)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+              <span style="font-size:11.5px;color:var(--muted);font-weight:600">物品类别（官方 48 类白名单，选中后下方底材默认自动联动）</span>
+              <input id="fp-cls-search-${domId}" class="wk-input" style="width:190px;padding:3px 7px;font-size:11.5px"
+                     placeholder="筛选类别（如 弓类 / 项链 / 通货）…"
+                     value="${esc(ps.clsQ || "")}"
+                     data-rid="${esc(rid)}"
+                     oninput="PoE2FilterPro.setRulePickerSearch(this.dataset.rid,'cls',this.value)">
             </div>
-            <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px">
-              ${(b.classes || []).map(c => `<button type="button" class="fp-chip-btn active" onclick="PoE2FilterPro.toggleRuleArray(${idx},'classes','${esc(c)}')">${esc(classLabelCn(c))} ×</button>`).join("") || `<span style="font-size:11px;color:var(--dim)">不限类别（点击下方标签快速添加）</span>`}
+            <div id="fp-cls-selected-${domId}" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px">
+              ${(b.classes || []).map(c => `<button type="button" class="fp-chip-btn active" data-rid="${esc(rid)}" data-val="${esc(c)}" onclick="PoE2FilterPro.toggleRuleArray(this.dataset.rid,'classes',this.dataset.val)">${esc(classLabelCn(c))} ×</button>`).join("") || `<span style="font-size:11px;color:var(--dim)">不限类别（点击下方标签快速多选）</span>`}
             </div>
-            <div class="fp-picker-pop">
+            <div id="fp-cls-list-${domId}" class="fp-picker-pop">
               ${matchedClasses.map(c => {
-                const picked = (b.classes || []).includes(c.en);
-                return `<button type="button" class="fp-chip-btn ${picked ? "active" : ""}" onclick="PoE2FilterPro.toggleRuleArray(${idx},'classes','${esc(c.en)}')">${esc(c.cn)}</button>`;
+                const picked = (b.classes || []).includes(c.en) || (b.classes || []).includes(c.cn);
+                return `<button type="button" class="fp-chip-btn ${picked ? "active" : ""}" data-rid="${esc(rid)}" data-val="${esc(c.en)}" onclick="PoE2FilterPro.toggleRuleArray(this.dataset.rid,'classes',this.dataset.val)">${picked ? "☑ " : "☐ "}${esc(c.cn)}</button>`;
               }).join("")}
             </div>
           </div>
 
-          <!-- 物品底材联想（纯简体中文） -->
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-              <span style="font-size:11.5px;color:var(--muted);font-weight:600">物品底材（全量官方底材自动联想）</span>
-              <div style="display:flex;gap:8px;align-items:center">
-                <label class="wk-check" style="font-size:11.5px"><input type="checkbox" ${b.basetype_exact !== false ? "checked" : ""} onchange="PoE2FilterPro.setRuleBuilder(${idx},'basetype_exact',this.checked)"><span>精确同名匹配</span></label>
-                <input class="wk-input" style="width:190px;padding:3px 7px;font-size:11.5px" placeholder="搜索底材名（如 双弦弓 / 星辉）…" value="${esc(pickSearch.base || "")}" oninput="PoE2FilterPro.setRulePickerSearch(${idx},'base',this.value)">
-              </div>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px">
-              ${(b.basetypes || []).map(bt => `<button type="button" class="fp-chip-btn active" onclick="PoE2FilterPro.toggleRuleArray(${idx},'basetypes','${esc(bt)}')">${esc(baseLabelCn(bt))} ×</button>`).join("") || `<span style="font-size:11px;color:var(--dim)">不限底材</span>`}
-            </div>
-            <div class="fp-picker-pop">
-              ${matchedBases.map(x => {
-                const picked = (b.basetypes || []).includes(x.name_en) || (b.basetypes || []).includes(x.name_cn);
-                return `<button type="button" class="fp-chip-btn ${picked ? "active" : ""}" onclick="PoE2FilterPro.toggleRuleArray(${idx},'basetypes','${esc(x.name_en)}')">${esc(x.name_cn || x.name_en)} <span style="opacity:.65">需求 ${x.req_level} 级</span></button>`;
-              }).join("")}
-            </div>
-          </div>
+          <!-- 升级版真·复选框多选底材选择器 -->
+          ${renderBasePickerWidget(rid, { title: "物品底材多选（复选框连续勾选 · 含部位/防御/等级/批量粘贴）", exactToggleHtml })}
 
           <!-- 全维度数值与状态条件网格（100% 纯简体中文） -->
           <div class="fp-cond-grid">
@@ -1288,21 +2399,32 @@
                 ${ICON_OPTS.map(([v, lb]) => `<option value="${esc(v)}" ${(st.icon || "") === v ? "selected" : ""}>${esc(lb)}</option>`).join("")}
               </select>
             </div>
-            <div class="wk-field">
-              <label><span>内置提示音（1–16 号）</span></label>
-              <div style="display:flex;gap:4px">
-                <select class="wk-select" onchange="PoE2FilterPro.setRuleStyle(${idx},'sound',this.value ? this.value + ' 280' : '')">
+            <div class="wk-field" style="grid-column: span 2">
+              <label><span>内置提示音（1–16 号）与音量（0–300）</span></label>
+              <div style="display:flex;gap:4px;align-items:center">
+                <select class="wk-select" style="flex:1" onchange="PoE2FilterPro.setRuleBuiltinSound(${idx},this.value,${curSoundVol})">
                   <option value="">无内置提示音</option>
-                  ${(cat.builtin_sounds || []).map(s => `<option value="${s.id}" ${String(st.sound || "").split(/\s+/)[0] === String(s.id) ? "selected" : ""}>${esc(s.label)}</option>`).join("")}
+                  ${(cat.builtin_sounds || []).map(s => `<option value="${s.id}" ${curSoundId === String(s.id) ? "selected" : ""}>${esc(s.label)}</option>`).join("")}
                 </select>
-                <button type="button" class="fp-mini-btn" style="height:31px;padding:0 8px" title="试听该规则提示音" onclick="PoE2FilterPro.playBuiltinSound('${esc(String(st.sound || "6").split(/\s+/)[0])}')">▶</button>
+                <input class="wk-input mono-num" type="number" min="0" max="300" step="10" style="width:66px;padding:4px 6px;font-size:11.5px"
+                       title="该规则内置提示音量 (0–300)" value="${curSoundVol}" ${!curSoundId ? "disabled" : ""}
+                       data-sid="${esc(curSoundId)}"
+                       onchange="PoE2FilterPro.setRuleBuiltinSound(${idx},this.dataset.sid,Number(this.value))">
+                <button type="button" class="fp-mini-btn" style="height:31px;padding:0 8px"
+                        ${!curSoundId ? 'disabled title="当前规则未选择内置提示音"' : 'title="试听该规则内置提示音"'}
+                        data-sid="${esc(curSoundId)}" data-vol="${curSoundVol}"
+                        onclick="PoE2FilterPro.playBuiltinSound(this.dataset.sid,Number(this.dataset.vol))">▶</button>
               </div>
             </div>
-            <div class="wk-field">
-              <label><span>自定义语音播报台词 / 音频路径</span></label>
-              <div style="display:flex;gap:4px">
-                <input class="wk-input" placeholder="如：掉落极品双孔弓（或音频文件名）" value="${esc(r.custom_voice_text || r.custom_sound || "")}" onchange="PoE2FilterPro.setRuleVoiceOrSound(${idx},this.value)">
-                ${uploadedOpts ? `<select class="wk-select" style="width:92px" onchange="if(this.value)PoE2FilterPro.setRuleField(${idx},'custom_sound',this.value)"><option value="">选用已传</option>${uploadedOpts}</select>` : ""}
+            <div class="wk-field" style="grid-column: span 2">
+              <label><span>自定义中文语音台词 / 已传音频（双保险：缺音频自动回退内置音）</span></label>
+              <div style="display:flex;gap:4px;align-items:center">
+                <input class="wk-input" style="flex:1" placeholder="输入中文播报台词（如：掉落极品双孔弓）或纯英文音频名"
+                       value="${esc(r.custom_voice_text || r.custom_sound || "")}"
+                       onchange="PoE2FilterPro.setRuleVoiceOrSound(${idx},this.value)">
+                ${uploadedOpts ? `<select class="wk-select" style="width:125px" onchange="if(this.value)PoE2FilterPro.pickRuleUploadedSound(${idx},this.value)"><option value="">选用已传音频</option>${uploadedOpts}</select>` : ""}
+                <button type="button" class="fp-mini-btn" style="height:31px;padding:0 8px" title="试听该规则自定义语音或音频"
+                        onclick="PoE2FilterPro.previewRuleCustomAudio(${idx})">▶</button>
               </div>
             </div>
           </div>
@@ -1365,6 +2487,7 @@
       }
       const f = getFilter();
       f.custom_rules = res.rules.slice(0, 60);
+      ensureProDefaults(f);
       CTX.saveState();
       renderProWorkspace();
       CTX.refreshNow();
@@ -1389,6 +2512,52 @@
     CTX.scheduleRefresh();
   }
 
+  function setRuleBuiltinSound(idx, soundId, vol) {
+    const f = getFilter();
+    const r = f.custom_rules[idx];
+    if (!r) return;
+    if (!r.style) r.style = {};
+    const sid = String(soundId || "").trim();
+    const v = Math.max(0, Math.min(300, Number.isFinite(vol) ? Math.round(vol) : 280));
+    r.style.sound = sid ? `${sid} ${v}` : "";
+    CTX.saveState();
+    renderActiveProTab();
+    CTX.scheduleRefresh();
+  }
+
+  function pickRuleUploadedSound(idx, filename) {
+    const f = getFilter();
+    const r = f.custom_rules[idx];
+    if (!r || !filename) return;
+    r.custom_sound = migrateAudioPath(filename);
+    r.custom_voice_text = "";
+    CTX.saveState();
+    renderActiveProTab();
+    CTX.scheduleRefresh();
+    const up = (f.uploaded_sounds || []).find(u => u.filename === r.custom_sound);
+    CTX.toast(`已为该规则绑定音频「${up ? (up.display_name || up.filename) : r.custom_sound}」并自动清空旧语音台词`);
+  }
+
+  function previewRuleCustomAudio(idx) {
+    const f = getFilter();
+    const r = f.custom_rules[idx];
+    if (!r) return;
+    if (r.custom_voice_text && String(r.custom_voice_text).trim()) {
+      speakChinese(r.custom_voice_text);
+      return;
+    }
+    if (r.custom_sound) {
+      const uIdx = (f.uploaded_sounds || []).findIndex(u => u.filename === r.custom_sound);
+      if (uIdx >= 0) {
+        playUploadedSound(uIdx);
+        return;
+      }
+      CTX.toast(`该规则绑定了外部音频「${r.custom_sound}」（游戏目录同级播放）`);
+      return;
+    }
+    CTX.toast("该规则尚未填写自定义语音台词或选择已传音频");
+  }
+
   function setRuleVoiceOrSound(idx, rawVal) {
     const f = getFilter();
     const r = f.custom_rules[idx];
@@ -1398,7 +2567,7 @@
       r.custom_sound = "";
       r.custom_voice_text = "";
     } else if (/\.(wav|mp3|ogg)$/i.test(v)) {
-      r.custom_sound = v;
+      r.custom_sound = migrateAudioPath(v);
       r.custom_voice_text = "";
     } else {
       r.custom_voice_text = v;
@@ -1416,21 +2585,25 @@
     CTX.scheduleRefresh();
   }
 
-  function setRuleBuilder(idx, k, v) {
+  function setRuleBuilder(idx, k, v, rerender = true) {
     const f = getFilter();
     if (!f.custom_rules[idx]) return;
     if (!f.custom_rules[idx].builder) f.custom_rules[idx].builder = {};
     if (v === null || v === "") delete f.custom_rules[idx].builder[k];
     else f.custom_rules[idx].builder[k] = v;
     CTX.saveState();
-    renderActiveProTab();
+    if (rerender) renderActiveProTab();
     CTX.scheduleRefresh();
   }
 
-  function toggleRuleArray(idx, k, val) {
+  function toggleRuleArray(ridOrIdx, k, val) {
     const f = getFilter();
-    const r = f.custom_rules[idx];
+    const r = typeof ridOrIdx === "number" ? f.custom_rules[ridOrIdx] : findRuleById(ridOrIdx);
     if (!r) return;
+    if (k === "basetypes") {
+      toggleScopeBase(r.id, val);
+      return;
+    }
     if (!r.builder) r.builder = {};
     const arr = Array.isArray(r.builder[k]) ? [...r.builder[k]] : [];
     const pos = arr.indexOf(val);
@@ -1438,13 +2611,14 @@
     else arr.push(val);
     r.builder[k] = arr;
     CTX.saveState();
-    renderActiveProTab();
+    if (k === "classes") updateClassPickerDom(r.id);
+    else renderActiveProTab();
     CTX.scheduleRefresh();
   }
 
   function setRuleExplicitMods(idx, raw) {
     const arr = String(raw || "").split(/[,，]/).map(s => s.trim()).filter(Boolean);
-    setRuleBuilder(idx, "explicit_mods", arr.length ? arr : null);
+    setRuleBuilder(idx, "explicit_mods", arr.length ? arr : null, false);
   }
 
   function setRuleStyle(idx, k, v) {
@@ -1462,10 +2636,19 @@
     setRuleStyle(idx, k, hexAlphaToRgba(hex, alpha));
   }
 
-  function setRulePickerSearch(idx, kind, q) {
-    if (!UI.rulePickerSearch[idx]) UI.rulePickerSearch[idx] = { cls: "", base: "" };
-    UI.rulePickerSearch[idx][kind] = q;
-    renderActiveProTab();
+  function setRulePickerSearch(ridOrIdx, kind, q) {
+    const f = getFilter();
+    const r = typeof ridOrIdx === "number" ? f.custom_rules[ridOrIdx] : findRuleById(ridOrIdx);
+    const key = r ? r.id : String(ridOrIdx);
+    const ps = getPickerState(key);
+    if (kind === "cls") {
+      ps.clsQ = String(q || "");
+      updateClassPickerDom(key);
+    } else {
+      ps.baseQ = String(q || "");
+      ps.showAll = false;
+      updateBasePickerDom(key);
+    }
   }
 
   function moveRule(idx, delta) {
@@ -1590,12 +2773,32 @@
   }
 
   /* ==================== TAB 3: 提示音与中文语音工坊 ==================== */
+  function getEffectiveGlobalVolume(f) {
+    const raw = (f || getFilter()).sound_volume;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.max(0, Math.min(300, Math.round(n))) : 260;
+  }
+
   function renderSoundsTab(host) {
     const f = getFilter();
     const cat = CTX.getCatalog() || {};
     const vl = f.voice_lines || {};
+    const cs = f.custom_sounds || {};
     const ups = f.uploaded_sounds || [];
     const desktop = isDesktopMode();
+    const curVol = getEffectiveGlobalVolume(f);
+    const upByFile = new Map(ups.map(u => [u.filename, u]));
+
+    const boundSummaryFor = (fn) => {
+      const refs = [];
+      VOICE_TIERS.forEach(vt => {
+        if (cs[vt.key] === fn) refs.push(vt.label.split("·")[0].trim());
+      });
+      (f.custom_rules || []).forEach((r, idx) => {
+        if (r && r.custom_sound === fn) refs.push(`规则#${idx + 1}`);
+      });
+      return refs;
+    };
 
     host.innerHTML = `
       <div class="wk-card">
@@ -1606,18 +2809,43 @@
             <button type="button" class="btn" style="padding:4px 10px;font-size:12px" onclick="PoE2FilterPro.clearAllVoices()">清空语音</button>
           </div>
         </div>
-        <div class="wk-subdesc">填写任意中文播报台词后，${desktop ? "点击「一键装入游戏并热重载」即可自动通过系统语音引擎生成全部语音文件并写入游戏过滤目录" : "下载「一键安装包」并运行安装脚本，即会自动合成清晰中文语音文件写入游戏过滤目录"}（全程采用安全容错语音语法，绝不导致游戏报错）。</div>
-        <div style="display:flex;flex-direction:column;gap:7px">
-          ${VOICE_TIERS.map(vt => `
-            <div class="fp-voice-row">
-              <strong style="font-size:12px;color:var(--gold-strong)">${esc(vt.label)}</strong>
-              <input class="wk-input" placeholder="留空使用默认提示音，例如：${esc(vt.defText)}" value="${esc(vl[vt.key] || "")}"
-                     onchange="PoE2FilterPro.setVoiceLine('${vt.key}',this.value)">
-              <div style="display:flex;gap:5px">
-                <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="PoE2FilterPro.speakChinese('${esc(vl[vt.key] || vt.defText)}')">▶ 试听中文</button>
+        <div class="wk-subdesc">填写中文播报台词或绑定本机音频后，${desktop ? "点击「一键装入游戏并热重载」即会自动离线合成 44.1kHz 中文语音并直接平铺写入游戏过滤根目录（纯英文安全文件名 + 内置音双保险，绝不静音或报错）" : "下载「一键安装包」并运行安装脚本，会自动合成 44.1kHz 中文语音并写入游戏过滤根目录（纯英文安全文件名 + 内置音双保险，绝不静音或报错）"}。</div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${VOICE_TIERS.map(vt => {
+            const boundFn = String(cs[vt.key] || "").trim();
+            const matchedUp = boundFn ? upByFile.get(boundFn) : null;
+            const voiceTxt = String(vl[vt.key] || "").trim();
+            let statusHtml = `<span class="fp-sound-bind-tag">🔔 默认内置音</span>`;
+            if (boundFn) {
+              const showLabel = matchedUp ? (matchedUp.display_name || matchedUp.filename) : boundFn;
+              statusHtml = `
+                <span class="fp-sound-bind-tag is-file" title="游戏目录文件：${esc(boundFn)}">🎵 已绑定：${esc(showLabel)}</span>
+                <button type="button" class="fp-mini-btn danger" title="解绑自定义音频，恢复默认内置音" onclick="PoE2FilterPro.unbindTierAudio('${vt.key}')">✕</button>
+              `;
+            } else if (voiceTxt) {
+              statusHtml = `
+                <span class="fp-sound-bind-tag is-voice">🎙 中文语音</span>
+                <button type="button" class="fp-mini-btn" title="清除此档中文语音" onclick="PoE2FilterPro.unbindTierAudio('${vt.key}')">✕</button>
+              `;
+            }
+            return `
+              <div class="fp-voice-row">
+                <div style="display:flex;flex-direction:column;gap:3px;min-width:0">
+                  <strong style="font-size:12px;color:var(--gold-strong)">${esc(vt.label)}</strong>
+                  <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">${statusHtml}</div>
+                </div>
+                <input id="fp-vl-inp-${vt.key}" class="wk-input"
+                       placeholder="${boundFn ? "当前已绑定音频（输入台词将改用中文语音）" : `留空使用默认提示音，例如：${esc(vt.defText)}`}"
+                       value="${esc(voiceTxt)}"
+                       onchange="PoE2FilterPro.setVoiceLine('${vt.key}',this.value)">
+                <div style="display:flex;gap:5px">
+                  <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px" onclick="PoE2FilterPro.previewTierAudio('${vt.key}')">
+                    ${boundFn ? "▶ 试听音频" : "▶ 试听中文"}
+                  </button>
+                </div>
               </div>
-            </div>
-          `).join("")}
+            `;
+          }).join("")}
         </div>
         <div style="margin-top:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <label class="wk-check">
@@ -1625,44 +2853,54 @@
             <span style="color:var(--gold-strong)">同时启用「实时报价值」单品语音规则（1 神圣以上大货直报实时市价）</span>
           </label>
           <div style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)">
-            <span>全局音量：</span>
-            <input type="range" min="50" max="300" step="10" style="width:110px" value="${f.sound_volume || 260}" oninput="document.getElementById('fp-vol-val').textContent=this.value;PoE2FilterPro.updateFilterField('sound_volume',Number(this.value),false)">
-            <strong class="mono-num" id="fp-vol-val" style="color:var(--gold-strong)">${f.sound_volume || 260}</strong>
+            <span>全局音量（同步缩放内置音与语音）：</span>
+            <input type="range" min="0" max="300" step="10" style="width:120px" value="${curVol}"
+                   oninput="document.getElementById('fp-vol-val').textContent=this.value;PoE2FilterPro.updateFilterField('sound_volume',Number(this.value),false)">
+            <strong class="mono-num" id="fp-vol-val" style="color:var(--gold-strong)">${curVol}</strong>
           </div>
         </div>
       </div>
 
       <div class="wk-card">
         <div class="wk-card-hdr">
-          <div class="wk-card-title">2. 上传本机自定义音效文件（安装时自动写入游戏过滤目录）</div>
+          <div class="wk-card-title">2. 上传本机自定义音效文件（自动转为纯英文安全文件名平铺写入游戏目录）</div>
           <label class="btn btn-gold-outline" style="padding:4px 10px;font-size:12px;cursor:pointer">
-            📤 选择本机音频（单文件不超过 2 兆）
+            📤 选择本机音频（支持 WAV / MP3 / OGG，≤2MB）
             <input type="file" accept=".wav,.mp3,.ogg" multiple style="display:none" onchange="PoE2FilterPro.handleUploadSounds(this)">
           </label>
         </div>
         ${ups.length ? `
           <div style="display:flex;flex-direction:column;gap:6px">
-            ${ups.map((u, i) => `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:7px;background:rgba(12,10,16,0.85);border:1px solid var(--border-subtle);flex-wrap:wrap">
-                <span style="font-size:12px;color:var(--gold-strong)">🎵 ${esc(u.filename)}</span>
-                <div style="display:flex;gap:5px;align-items:center">
-                  <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px" onclick="PoE2FilterPro.playUploadedSound(${i})">▶ 试听</button>
-                  <select class="wk-select" style="width:138px;padding:3px 6px;font-size:11.5px" onchange="if(this.value){PoE2FilterPro.bindUploadedToTier(${i},this.value);this.value='';}">
-                    <option value="">绑定到指定档位…</option>
-                    ${VOICE_TIERS.map(vt => `<option value="${vt.key}">${esc(vt.label)}</option>`).join("")}
-                  </select>
-                  <button type="button" class="fp-mini-btn danger" onclick="PoE2FilterPro.removeUploadedSound(${i})">✕</button>
+            ${ups.map((u, i) => {
+              const refs = boundSummaryFor(u.filename);
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:7px;background:rgba(12,10,16,0.85);border:1px solid var(--border-subtle);flex-wrap:wrap">
+                  <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+                    <span style="font-size:12.5px;color:var(--gold-strong);font-weight:600">🎵 ${esc(u.display_name || u.filename)}</span>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--dim)">
+                      <span>游戏安全文件名：<code>${esc(u.filename)}</code></span>
+                      ${refs.length ? `<span class="fp-sound-bind-tag is-file">已绑：${esc(refs.join(" / "))}</span>` : `<span>未绑定档位</span>`}
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:5px;align-items:center">
+                    <button type="button" class="btn" style="padding:3px 9px;font-size:11.5px" onclick="PoE2FilterPro.playUploadedSound(${i})">▶ 试听</button>
+                    <select class="wk-select" style="width:148px;padding:3px 6px;font-size:11.5px" onchange="if(this.value){PoE2FilterPro.bindUploadedToTier(${i},this.value);this.value='';}">
+                      <option value="">绑定到指定档位…</option>
+                      ${VOICE_TIERS.map(vt => `<option value="${vt.key}">${esc(vt.label)}</option>`).join("")}
+                    </select>
+                    <button type="button" class="fp-mini-btn danger" title="删除此音频并清理所有引用" onclick="PoE2FilterPro.removeUploadedSound(${i})">✕</button>
+                  </div>
                 </div>
-              </div>
-            `).join("")}
+              `;
+            }).join("")}
           </div>
-        ` : `<div style="font-size:12px;color:var(--dim)">暂未上传本机音效。支持直接上传你喜欢的动漫台词、主播音效或自定义提示音，绑定后可在积木规则或各档位下拉选用。</div>`}
+        ` : `<div style="font-size:12px;color:var(--dim)">暂未上传本机音效。支持直接上传你喜欢的动漫台词、主播音效或自定义提示音；${desktop ? "桌面端自动本地持久保存" : "网页端自动持久缓存在浏览器中"}，刷新不丢失且预览时不传输体积，仅打包/装入游戏时写入。</div>`}
       </div>
 
       <div class="wk-card">
         <div class="wk-card-hdr">
           <div class="wk-card-title">3. 官方 16 种内置掉落提示音速听板（1–16 号内置音效）</div>
-          <span style="font-size:11.5px;color:var(--muted)">点击任意卡片即时试听</span>
+          <span style="font-size:11.5px;color:var(--muted)">点击任意卡片即时试听 · 跟随上方全局音量</span>
         </div>
         <div class="fp-sound-grid">
           ${(cat.builtin_sounds || []).map(s => `
@@ -1679,20 +2917,81 @@
   function setVoiceLine(tierKey, txt) {
     const f = getFilter();
     const v = String(txt || "").trim();
-    if (v) f.voice_lines[tierKey] = v;
-    else delete f.voice_lines[tierKey];
+    if (v) {
+      f.voice_lines[tierKey] = v;
+      if (f.custom_sounds && f.custom_sounds[tierKey]) delete f.custom_sounds[tierKey];
+    } else {
+      delete f.voice_lines[tierKey];
+    }
     CTX.saveState();
+    if (UI.proTab === "sounds") renderActiveProTab();
     CTX.scheduleRefresh();
+  }
+
+  function unbindTierAudio(tierKey) {
+    const f = getFilter();
+    if (f.custom_sounds) delete f.custom_sounds[tierKey];
+    if (f.voice_lines) delete f.voice_lines[tierKey];
+    CTX.saveState();
+    renderActiveProTab();
+    CTX.scheduleRefresh();
+    const vt = VOICE_TIERS.find(x => x.key === tierKey);
+    CTX.toast(`已解绑「${vt ? vt.label : tierKey}」的自定义音频，恢复默认内置提示音`);
+  }
+
+  function lookupVoiceManifestText(customSoundFile) {
+    const raw = String(customSoundFile || "").trim();
+    const cs = migrateAudioPath(raw);
+    if (!raw && !cs) return "";
+    const manifest = CTX?.getLastRes?.()?.voice_manifest;
+    if (Array.isArray(manifest)) {
+      const hit = manifest.find(it => {
+        if (!it || typeof it !== "object") return false;
+        const rp = String(it.rel_path || it.file || "").trim();
+        return rp && (rp === raw || rp === cs || migrateAudioPath(rp) === cs);
+      });
+      if (hit && hit.text) return String(hit.text);
+    } else if (manifest && typeof manifest === "object") {
+      if (manifest[raw]) return String(manifest[raw]);
+      if (manifest[cs]) return String(manifest[cs]);
+    }
+    return "";
+  }
+
+  function previewTierAudio(tierKey) {
+    const f = getFilter();
+    const boundFn = String((f.custom_sounds || {})[tierKey] || "").trim();
+    if (boundFn) {
+      const idx = (f.uploaded_sounds || []).findIndex(u => u.filename === boundFn || u.filename === migrateAudioPath(boundFn));
+      if (idx >= 0) {
+        playUploadedSound(idx);
+        return;
+      }
+      const mTxt = lookupVoiceManifestText(boundFn);
+      if (mTxt) {
+        speakChinese(mTxt);
+        return;
+      }
+    }
+    const inp = document.getElementById(`fp-vl-inp-${tierKey}`);
+    const vt = VOICE_TIERS.find(x => x.key === tierKey);
+    const liveVal = inp ? String(inp.value || "").trim() : "";
+    const txt = liveVal || String((f.voice_lines || {})[tierKey] || "").trim() || (vt ? vt.defText : "");
+    if (txt) speakChinese(txt);
+    else playBuiltinSound("1");
   }
 
   function fillDefaultVoices() {
     const f = getFilter();
-    VOICE_TIERS.forEach(vt => { f.voice_lines[vt.key] = vt.defText; });
+    VOICE_TIERS.forEach(vt => {
+      f.voice_lines[vt.key] = vt.defText;
+      if (f.custom_sounds && f.custom_sounds[vt.key]) delete f.custom_sounds[vt.key];
+    });
     CTX.saveState();
     renderProWorkspace();
     CTX.scheduleRefresh();
     speakChinese("流放实验室，全套中文掉落语音播报已就绪");
-    CTX.toast("已填入全套 8 档中文语音播报！");
+    CTX.toast(`已填入全套 ${VOICE_TIERS.length} 档中文语音播报！`);
   }
 
   function clearAllVoices() {
@@ -1704,54 +3003,195 @@
     CTX.toast("已清空自定义中文语音播报");
   }
 
-  function speakChinese(text) {
-    if (!text) return;
-    try {
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = "zh-CN";
-        u.rate = 1.08;
-        u.pitch = 1.05;
-        window.speechSynthesis.speak(u);
-      } else {
-        playBuiltinSound("1");
-      }
-    } catch {
-      playBuiltinSound("1");
+  function stopActiveAudio() {
+    if (UI.activeAudio) {
+      try {
+        UI.activeAudio.pause();
+        UI.activeAudio.currentTime = 0;
+      } catch {}
+      UI.activeAudio = null;
     }
   }
 
-  function playBuiltinSound(idStr) {
-    const id = Math.max(1, Math.min(16, Number(idStr) || 1));
+  async function playAudioBase64(b64, mime = "audio/wav", volOverride = null) {
+    if (!b64) return false;
+    stopActiveAudio();
+    const gVol = getEffectiveGlobalVolume();
+    const effVol = volOverride != null && Number.isFinite(Number(volOverride))
+      ? Math.max(0, Math.min(300, Math.round(Number(volOverride) * (gVol / 300))))
+      : gVol;
+    if (effVol <= 0) {
+      CTX.toast("当前全局音量为 0（静音状态），请调高音量再试听");
+      return true;
+    }
+    try {
+      const audio = new Audio(`data:${mime || "audio/wav"};base64,${b64}`);
+      audio.volume = Math.max(0.02, Math.min(1.0, effVol / 300));
+      UI.activeAudio = audio;
+      audio.onended = () => { if (UI.activeAudio === audio) UI.activeAudio = null; };
+      audio.onerror = () => { if (UI.activeAudio === audio) UI.activeAudio = null; };
+      await audio.play();
+      return true;
+    } catch {
+      if (UI.activeAudio) UI.activeAudio = null;
+      return false;
+    }
+  }
+
+  function pickChineseSpeechVoice() {
+    try {
+      const voices = window.speechSynthesis?.getVoices?.() || [];
+      if (!voices.length) return null;
+      const zhCn = voices.filter(v => /^zh[-_]?(cn|hans)/i.test(v.lang || ""));
+      const preferred = zhCn.find(v => /(xiaoxiao|yaoyao|kangkang|huihui|yunxi|google|natural)/i.test(v.name || ""));
+      if (preferred) return preferred;
+      if (zhCn.length) return zhCn[0];
+      return voices.find(v => /^zh/i.test(v.lang || "")) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function speakChinese(text) {
+    const t = String(text || "").trim();
+    if (!t) return;
+    const gVol = getEffectiveGlobalVolume();
+    if (gVol <= 0) {
+      CTX.toast("当前全局音量为 0（静音状态），请先调高音量再试听");
+      return;
+    }
+    // 1. 优先走桌面端真 TTS 合成 WAV（彻底解决 WebView2 speechSynthesis 无声）
+    const ad = getAdapter();
+    if (typeof ad.previewVoice === "function") {
+      try {
+        const res = await ad.previewVoice(t);
+        const b64 = res && (res.data_b64 || res.wav_b64 || res.b64);
+        if (res?.ok && b64) {
+          const played = await playAudioBase64(b64, res.mime || "audio/wav");
+          if (played) return;
+        }
+      } catch {}
+    }
+    // 2. 网页端 Web Speech API：显式选中文语音 + cancel() 延迟 50ms + 监听 onerror
+    try {
+      if ("speechSynthesis" in window && typeof SpeechSynthesisUtterance === "function") {
+        stopActiveAudio();
+        window.speechSynthesis.cancel();
+        setTimeout(() => {
+          try {
+            const u = new SpeechSynthesisUtterance(t);
+            const zhV = pickChineseSpeechVoice();
+            if (zhV) {
+              u.voice = zhV;
+              u.lang = zhV.lang || "zh-CN";
+            } else {
+              u.lang = "zh-CN";
+            }
+            u.rate = 1.06;
+            u.pitch = 1.02;
+            u.volume = Math.max(0.05, Math.min(1.0, gVol / 300));
+            u.onerror = (ev) => {
+              const err = ev?.error || "";
+              if (err && err !== "canceled" && err !== "interrupted") {
+                CTX.toast("浏览器中文语音试听不可用，已播放内置提示音代替（导出/直装会自动用系统离线语音合成）");
+                playBuiltinSound("1");
+              }
+            };
+            window.speechSynthesis.speak(u);
+          } catch {
+            CTX.toast("浏览器语音试听启动失败，已回退内置提示音");
+            playBuiltinSound("1");
+          }
+        }, 50);
+        return;
+      }
+    } catch {}
+    CTX.toast("当前浏览器不支持中文语音合成，已播放内置提示音代替");
+    playBuiltinSound("1");
+  }
+
+  // 16 种高辨识度内置提示音合成配方：[freq, delay, dur, oscType, gainMul, endFreq?, lowpassHz?]
+  const BUILTIN_SOUND_RECIPES = {
+    1:  [[587.3, 0, 0.36, "triangle", 1.0], [880.0, 0.055, 0.48, "sine", 0.9], [1174.7, 0.11, 0.55, "sine", 0.55]],
+    2:  [[293.7, 0, 0.62, "triangle", 1.05], [440.0, 0.04, 0.68, "sine", 0.78], [587.3, 0.10, 0.72, "sine", 0.5]],
+    3:  [[246.9, 0, 0.32, "sawtooth", 0.65, null, 950], [370.0, 0.03, 0.36, "triangle", 0.85], [246.9, 0.19, 0.58, "sawtooth", 0.7, null, 1100], [493.9, 0.22, 0.65, "sine", 0.75]],
+    4:  [[392.0, 0, 0.42, "sine", 0.95], [587.3, 0.06, 0.52, "triangle", 0.85], [784.0, 0.13, 0.62, "sine", 0.6]],
+    5:  [[659.3, 0, 0.28, "triangle", 0.95], [987.8, 0.045, 0.38, "square", 0.35, null, 2400], [1318.5, 0.09, 0.48, "sine", 0.75]],
+    // 6 号：魔镜/顶级大货深沉钟鸣 + 华丽长尾泛音！
+    6:  [
+      [146.8, 0.00, 1.35, "sawtooth", 0.82, null, 620],
+      [220.0, 0.01, 1.25, "triangle", 0.92],
+      [293.7, 0.03, 1.15, "sawtooth", 0.52, null, 1400],
+      [587.3, 0.06, 1.20, "triangle", 0.85],
+      [880.0, 0.11, 1.30, "sine", 0.72],
+      [1174.7, 0.17, 1.38, "sine", 0.52],
+    ],
+    7:  [[880.0, 0, 0.22, "sine", 0.9], [1318.5, 0.05, 0.30, "sine", 0.7]],
+    8:  [[440.0, 0, 0.16, "triangle", 0.95], [554.4, 0.09, 0.22, "triangle", 0.85]],
+    9:  [[174.6, 0, 0.30, "sine", 1.1, 108.0], [349.2, 0.04, 0.28, "triangle", 0.65]],
+    10: [[659.3, 0, 0.24, "sine", 0.85], [830.6, 0.065, 0.28, "sine", 0.85], [1046.5, 0.13, 0.42, "sine", 0.9]],
+    11: [[523.3, 0, 0.52, "triangle", 0.95], [659.3, 0.035, 0.58, "triangle", 0.8], [784.0, 0.07, 0.66, "sine", 0.85], [1046.5, 0.11, 0.78, "sine", 0.65]],
+    12: [[329.6, 0, 0.16, "sine", 0.82], [493.9, 0.03, 0.14, "sine", 0.42]],
+    13: [[622.3, 0, 0.28, "triangle", 0.85], [466.2, 0.09, 0.34, "triangle", 0.85], [311.1, 0.18, 0.48, "sine", 0.8]],
+    14: [[523.3, 0, 0.22, "sine", 0.78], [659.3, 0.045, 0.25, "sine", 0.82], [784.0, 0.09, 0.30, "sine", 0.85], [1318.5, 0.14, 0.45, "sine", 0.72]],
+    15: [[196.0, 0, 0.82, "sawtooth", 0.75, null, 720], [233.1, 0.04, 0.78, "triangle", 0.7], [392.0, 0.09, 0.85, "sine", 0.62]],
+    16: [[554.4, 0, 0.30, "triangle", 0.9], [830.6, 0.06, 0.40, "sine", 0.82], [1108.7, 0.12, 0.50, "sine", 0.58]],
+  };
+
+  async function playBuiltinSound(idStr, volOverride = null) {
+    const raw = String(idStr ?? "").trim();
+    const parsed = Number(raw);
+    if (!raw || raw.toLowerCase() === "none" || !Number.isFinite(parsed) || parsed <= 0) {
+      CTX.toast("当前规则未启用内置提示音（请先选择 1–16 号提示音）");
+      return;
+    }
+    const id = Math.max(1, Math.min(16, Math.round(parsed)));
+    const gVol = getEffectiveGlobalVolume();
+    const effVol = volOverride != null && Number.isFinite(Number(volOverride))
+      ? Math.max(0, Math.min(300, Math.round(Number(volOverride) * (gVol / 300))))
+      : gVol;
+    if (effVol <= 0) {
+      CTX.toast("当前音量为 0（静音状态），请调高音量再试听");
+      return;
+    }
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       if (!UI.audioCtx) UI.audioCtx = new Ctx();
-      if (UI.audioCtx.state === "suspended") UI.audioCtx.resume();
+      if (UI.audioCtx.state === "suspended") {
+        await UI.audioCtx.resume();
+      }
       const now = UI.audioCtx.currentTime;
-      const baseFreqs = [523, 440, 329, 293, 659, 587, 740, 392, 494, 830, 698, 261, 622, 784, 246, 554];
-      const f0 = baseFreqs[(id - 1) % 16];
-      const pattern = id === 6
-        ? [[f0, 0, 0.55, "sawtooth"], [f0 * 1.5, 0.06, 0.65, "triangle"], [f0 * 2, 0.13, 0.8, "sine"]]
-        : id === 1 || id === 11
-          ? [[f0, 0, 0.4, "triangle"], [f0 * 1.5, 0.07, 0.55, "sine"]]
-          : [[f0, 0, 0.25, "triangle"], [f0 * 1.25, 0.06, 0.3, "sine"]];
-      const vol = Math.max(0.04, Math.min(0.24, (getFilter().sound_volume || 260) / 1150));
-      pattern.forEach(([freq, dly, dur, type]) => {
+      const recipe = BUILTIN_SOUND_RECIPES[id] || BUILTIN_SOUND_RECIPES[1];
+      const baseGain = Math.max(0.025, Math.min(0.28, (effVol / 300) * 0.24));
+      recipe.forEach(([freq, dly, dur, type, mul, endFreq, lpHz]) => {
         const osc = UI.audioCtx.createOscillator();
         const g = UI.audioCtx.createGain();
-        osc.type = type;
+        osc.type = type || "sine";
         osc.frequency.setValueAtTime(freq, now + dly);
+        if (endFreq) {
+          osc.frequency.exponentialRampToValueAtTime(endFreq, now + dly + dur);
+        }
+        const peak = Math.max(0.001, baseGain * (mul || 1));
         g.gain.setValueAtTime(0.0001, now + dly);
-        g.gain.exponentialRampToValueAtTime(vol, now + dly + 0.015);
+        g.gain.exponentialRampToValueAtTime(peak, now + dly + 0.014);
         g.gain.exponentialRampToValueAtTime(0.0001, now + dly + dur);
-        osc.connect(g);
+        if (lpHz) {
+          const flt = UI.audioCtx.createBiquadFilter();
+          flt.type = "lowpass";
+          flt.frequency.setValueAtTime(lpHz, now + dly);
+          osc.connect(flt);
+          flt.connect(g);
+        } else {
+          osc.connect(g);
+        }
         g.connect(UI.audioCtx.destination);
         osc.start(now + dly);
-        osc.stop(now + dly + dur + 0.02);
+        osc.stop(now + dly + dur + 0.03);
       });
-    } catch {}
+    } catch {
+      CTX.toast("浏览器音频播放受限，请先点击页面任意位置再试听");
+    }
   }
 
   async function handleUploadSounds(input) {
@@ -1759,9 +3199,13 @@
     input.value = "";
     if (!files.length) return;
     const f = getFilter();
+    const ad = getAdapter();
+    let addedCount = 0;
     for (const file of files) {
       if (f.uploaded_sounds.length >= 8) { CTX.toast("最多支持同时携带 8 个自定义音频文件"); break; }
-      if (file.size > 2 * 1024 * 1024) { CTX.toast(`跳过 ${file.name}（超过 2 兆上限）`); continue; }
+      if (file.size > 2 * 1024 * 1024) { CTX.toast(`跳过「${file.name}」（超过 2 兆上限）`); continue; }
+      const safeName = makeSafeUploadedSoundFilename(file.name);
+      if (!safeName) { CTX.toast(`跳过「${file.name}」（仅支持 .wav / .mp3 / .ogg 格式）`); continue; }
       const b64 = await new Promise(resolve => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
@@ -1769,23 +3213,44 @@
         reader.readAsDataURL(file);
       });
       if (b64) {
-        const safeName = file.name.replace(/[^\w.\-\u4e00-\u9fa5]+/g, "_");
+        const item = {
+          filename: safeName,
+          display_name: file.name,
+          mime: inferAudioMime(safeName, file.type),
+          size: Number(file.size || 0),
+          data_b64: b64,
+        };
         f.uploaded_sounds = f.uploaded_sounds.filter(x => x.filename !== safeName);
-        f.uploaded_sounds.push({ filename: safeName, data_b64: b64, data_base64: b64, mime: file.type || "audio/wav" });
+        f.uploaded_sounds.push(item);
+        addedCount += 1;
+        if (typeof ad.saveUploadedSound === "function") {
+          try { await ad.saveUploadedSound(item); } catch {}
+        }
+        await idbPutSound(item);
       }
     }
-    renderProWorkspace();
-    CTX.toast(`已加载 ${f.uploaded_sounds.length} 个本机音效！`);
+    if (addedCount > 0) {
+      CTX.saveState();
+      renderProWorkspace();
+      CTX.toast(`已加载 ${addedCount} 个本机音效（共 ${f.uploaded_sounds.length} 个，已转为游戏安全纯英文文件名并持久保存）！`);
+    }
   }
 
-  function playUploadedSound(idx) {
-    const u = (getFilter().uploaded_sounds || [])[idx];
+  async function playUploadedSound(idxOrFilename, volOverride = null) {
+    const ups = getFilter().uploaded_sounds || [];
+    const u = typeof idxOrFilename === "number"
+      ? ups[idxOrFilename]
+      : ups.find(x => x.filename === idxOrFilename || x.filename === migrateAudioPath(idxOrFilename));
     const b64 = u && (u.data_b64 || u.data_base64);
-    if (!b64) return;
-    try {
-      const audio = new Audio(`data:${u.mime || "audio/wav"};base64,${b64}`);
-      audio.play().catch(() => {});
-    } catch {}
+    if (!u || !b64) {
+      CTX.toast("未找到该自定义音频内容，请重新上传本机音频文件");
+      return;
+    }
+    const mime = inferAudioMime(u.filename, u.mime);
+    const ok = await playAudioBase64(b64, mime, volOverride);
+    if (!ok) {
+      CTX.toast(`无法解码或播放「${u.display_name || u.filename}」，请确认为标准 WAV/MP3/OGG 音频`);
+    }
   }
 
   function bindUploadedToTier(idx, tierKey) {
@@ -1793,18 +3258,48 @@
     const u = (f.uploaded_sounds || [])[idx];
     if (!u) return;
     if (!f.custom_sounds) f.custom_sounds = {};
-    f.custom_sounds[tierKey] = `poe2lab_sounds/${u.filename}`;
+    // 扁平纯 ASCII 根目录文件名（彻底弃用 poe2lab_sounds/ 子目录）
+    f.custom_sounds[tierKey] = u.filename;
     delete f.voice_lines[tierKey];
     CTX.saveState();
+    renderActiveProTab();
     CTX.scheduleRefresh();
     const vt = VOICE_TIERS.find(x => x.key === tierKey);
-    CTX.toast(`已将「${u.filename}」绑定至「${vt ? vt.label : tierKey}」！`);
+    CTX.toast(`已将「${u.display_name || u.filename}」绑定至「${vt ? vt.label : tierKey}」！`);
   }
 
-  function removeUploadedSound(idx) {
+  async function removeUploadedSound(idx) {
     const f = getFilter();
+    const removed = (f.uploaded_sounds || [])[idx];
+    if (!removed) return;
     f.uploaded_sounds.splice(idx, 1);
+    const targetFn = removed.filename;
+    let cleaned = 0;
+    // 同步清理 custom_sounds 与规则中的死链引用
+    Object.keys(f.custom_sounds || {}).forEach(k => {
+      const v = String(f.custom_sounds[k] || "").trim();
+      if (v === targetFn || migrateAudioPath(v) === targetFn) {
+        delete f.custom_sounds[k];
+        cleaned += 1;
+      }
+    });
+    (f.custom_rules || []).forEach(r => {
+      if (r && r.custom_sound && (r.custom_sound === targetFn || migrateAudioPath(r.custom_sound) === targetFn)) {
+        r.custom_sound = "";
+        cleaned += 1;
+      }
+    });
+    const ad = getAdapter();
+    if (typeof ad.deleteUploadedSound === "function") {
+      try { await ad.deleteUploadedSound(targetFn); } catch {}
+    }
+    await idbDeleteSound(targetFn);
+    CTX.saveState();
     renderProWorkspace();
+    CTX.scheduleRefresh();
+    CTX.toast(cleaned > 0
+      ? `已删除「${removed.display_name || targetFn}」，并自动清理 ${cleaned} 处已绑定引用`
+      : `已删除本机音频「${removed.display_name || targetFn}」`);
   }
 
   /* ==================== TAB 4: 双向过滤器源码编辑器与官方白名单校验 ==================== */
@@ -2013,8 +3508,9 @@
       return `
         <button type="button" class="fp-drop-pill ${d.visible ? "" : "is-hidden"} ${selDrop && selDrop.id === d.id ? "selected" : ""}"
                 style="color:${rgbaToCss(st.text)};background:${rgbaToCss(st.bg)};border:2px solid ${rgbaToCss(st.border, "rgba(216,168,90,0.45)")};font-size:${fontPx}px;box-shadow:${glow}"
-                onclick="PoE2FilterPro.selectSandboxDrop('${esc(d.id)}')"
-                title="点击查看命中规则溯源与穿透叠加链">
+                data-drop-id="${esc(d.id)}"
+                onclick="PoE2FilterPro.selectSandboxDrop(this.dataset.dropId)"
+                title="点击查看命中规则溯源并试听掉落音效">
           ${d.visible && beamHex ? `<span class="fp-beam-bar" style="background:${beamHex};color:${beamHex}"></span>` : ""}
           ${d.visible && iconGlyph ? `<span class="fp-icon-glyph" style="color:${iconColor}">${iconGlyph}</span>` : ""}
           <span>${esc(dropTitle)}</span>
@@ -2042,7 +3538,7 @@
             </div>
           </div>
           <div style="font-size:11px;color:var(--dim);margin-top:3px">
-            稀有度：${esc(rarCn)} · 物等 ${selDrop.ilvl}${selDrop.unid_tier ? ` · 未鉴定 ${selDrop.unid_tier} 阶` : ""}${selDrop.waystone_tier ? ` · 引路石 ${selDrop.waystone_tier} 阶` : ""}${selDrop.custom_sound ? ` · 🔊 自定义语音` : ""}
+            稀有度：${esc(rarCn)} · 物等 ${selDrop.ilvl}${selDrop.unid_tier ? ` · 未鉴定 ${selDrop.unid_tier} 阶` : ""}${selDrop.waystone_tier ? ` · 引路石 ${selDrop.waystone_tier} 阶` : ""}${selDrop.custom_sound ? ` · 🔊 自定义音频：${esc(selDrop.custom_sound)}` : ""}
           </div>
           ${chain.length ? chain.map((step, sIdx) => `
             <div class="fp-trace-step ${step.continue_flow ? "is-continue" : ""} ${step.action === "Hide" ? "is-hide" : ""}">
@@ -2090,9 +3586,9 @@
                   <div style="font-size:10.5px;color:var(--dim)">${esc(item.size_kb)} KB · ${esc(item.updated_at || "")}</div>
                 </div>
                 <div style="display:flex;gap:4px;flex-shrink:0">
-                  <button type="button" class="fp-mini-btn" title="载入到编辑器修改" onclick="PoE2FilterPro.loadInstalledForEdit('${esc(item.name)}')">编辑</button>
-                  <button type="button" class="fp-mini-btn" title="一键备份并转换为显价补丁防冲突格式" onclick="PoE2FilterPro.convertInstalledForPricePatch('${esc(item.name)}')">显价兼容</button>
-                  <button type="button" class="fp-mini-btn danger" title="移除此过滤文件" onclick="PoE2FilterPro.removeInstalledFilter('${esc(item.name)}')">✕</button>
+                  <button type="button" class="fp-mini-btn" title="载入到编辑器修改" data-fn="${esc(item.name)}" onclick="PoE2FilterPro.loadInstalledForEdit(this.dataset.fn)">编辑</button>
+                  <button type="button" class="fp-mini-btn" title="一键备份并转换为显价补丁防冲突格式" data-fn="${esc(item.name)}" onclick="PoE2FilterPro.convertInstalledForPricePatch(this.dataset.fn)">显价兼容</button>
+                  <button type="button" class="fp-mini-btn danger" title="移除此过滤文件" data-fn="${esc(item.name)}" onclick="PoE2FilterPro.removeInstalledFilter(this.dataset.fn)">✕</button>
                 </div>
               </div>
             `).join("")}
@@ -2169,13 +3665,57 @@
     `;
   }
 
+  function resolveSandboxVoiceText(customSoundFile) {
+    const cs = migrateAudioPath(customSoundFile);
+    if (!cs) return "";
+    const fromManifest = lookupVoiceManifestText(customSoundFile);
+    if (fromManifest) return fromManifest;
+    const f = getFilter();
+    const vl = f.voice_lines || {};
+    for (const [k, v] of Object.entries(vl)) {
+      const ck = String(k || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+      if (v && (cs === `poe2lab_v_${ck}.wav` || cs === `poe2lab_v_tier_${ck}.wav`)) {
+        return String(v);
+      }
+    }
+    for (const r of (f.custom_rules || [])) {
+      if (!r || !r.custom_voice_text) continue;
+      const cr = String(r.id || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+      if (cs === `poe2lab_v_rule_${cr}.wav`) return String(r.custom_voice_text);
+    }
+    return "";
+  }
+
   function selectSandboxDrop(dropId) {
     UI.selectedDropId = dropId;
     const sim = UI.sandboxRes || CTX.getLastRes()?.sandbox;
     const d = (sim?.results || []).find(x => x.id === dropId);
     if (d && d.visible) {
-      const snd = String(d.style?.sound || "").split(/\s+/)[0];
-      if (snd) playBuiltinSound(snd);
+      let playedCustom = false;
+      const cs = String(d.custom_sound || "").trim();
+      if (cs) {
+        const mig = migrateAudioPath(cs);
+        const ups = getFilter().uploaded_sounds || [];
+        const matchedUp = ups.find(u => u && (u.filename === cs || u.filename === mig) && (u.data_b64 || u.data_base64));
+        if (matchedUp) {
+          playUploadedSound(matchedUp.filename);
+          playedCustom = true;
+        } else {
+          const voiceTxt = resolveSandboxVoiceText(cs);
+          if (voiceTxt) {
+            speakChinese(voiceTxt);
+            playedCustom = true;
+          }
+        }
+      }
+      if (!playedCustom) {
+        const sndParts = String(d.style?.sound || "").trim().split(/\s+/);
+        const sndId = sndParts[0];
+        const sndVol = sndParts[1] ? Number(sndParts[1]) : null;
+        if (sndId && sndId.toLowerCase() !== "none" && Number(sndId) > 0) {
+          playBuiltinSound(sndId, sndVol);
+        }
+      }
     }
     renderSandboxColumn();
   }
@@ -2264,7 +3804,7 @@
     UI.installBusy = true;
     renderSandboxColumn();
     try {
-      const res = await ad.applyInstall(buildPayload(getFilter()), Boolean(autoReload));
+      const res = await ad.applyInstall(buildPayload(getFilter(), { includeAudioBytes: true }), Boolean(autoReload));
       if (res?.ok) {
         if (Array.isArray(res.filters)) UI.installedFilters = res.filters;
         CTX.toast(res.message || "⚡ 已装入游戏过滤目录！");
@@ -2374,7 +3914,7 @@
       if (typeof openAuthModal === "function") openAuthModal("register");
       return;
     }
-    const f = buildPayload(getFilter());
+    const f = buildPayload(getFilter(), { includeAudioBytes: false });
     delete f.uploaded_sounds;
     const pName = (f.filter_name || "我的过滤方案").trim().slice(0, 36);
     const existing = UI.cloudPresets.find(p => p.name === pName);
@@ -2464,7 +4004,7 @@
     const btn = document.getElementById("fp-sh-submit");
     if (btn) { btn.disabled = true; btn.textContent = "生成中…"; }
     try {
-      const snap = buildPayload(getFilter());
+      const snap = buildPayload(getFilter(), { includeAudioBytes: false });
       delete snap.uploaded_sounds;
       const data = await getAdapter().sharePreset({ title, description: desc, filter_config: snap });
       if (!data?.ok) throw new Error(data?.detail || data?.error || "分享失败");
@@ -2475,7 +4015,7 @@
             <div style="font-size:12.5px;color:#8be8af;font-weight:700;margin-bottom:6px">✅ 短链已生成！好友点开即可一键导入过滤工坊：</div>
             <div style="display:flex;gap:6px">
               <input class="wk-input" readonly value="${esc(data.import_url)}" onclick="this.select()">
-              <button type="button" class="btn btn-primary" onclick="PoE2FilterPro.copyRawText('${esc(data.import_url)}','分享链接')">复制</button>
+              <button type="button" class="btn btn-primary" data-copy="${esc(data.import_url)}" onclick="PoE2FilterPro.copyRawText(this.dataset.copy,'分享链接')">复制</button>
             </div>
           </div>
         `;
@@ -2599,7 +4139,7 @@
 
     const refreshDesk = async () => {
       try {
-        const res = await getAdapter().preview(buildPayload(deskState.filter));
+        const res = await getAdapter().preview(buildPayload(deskState.filter, { includeAudioBytes: false }));
         if (res && res.ok) {
           deskLastRes = res;
           onPreviewUpdated(res);
@@ -2607,6 +4147,7 @@
       } catch {}
     };
 
+    UI.soundsRestored = false;
     init({
       getState: () => deskState,
       getCatalog: () => deskCatalog,
@@ -2639,6 +4180,7 @@
         deskState.filter.unid_tier_rules._compat_price_patch = deskState.filter.compat_price_patch;
       }
 
+      await restorePersistedSounds();
       renderRoot();
       await refreshDesk();
     } catch (e) {
@@ -2651,6 +4193,10 @@
     mountDesktop,
     renderRoot,
     onPreviewUpdated,
+    buildPayload,
+    fnv1a4Hex,
+    makeSafeUploadedSoundFilename,
+    migrateAudioPath,
     setMode,
     setProTab,
     updateFilterField,
@@ -2670,11 +4216,30 @@
     onTierDragOver,
     onTierDragLeave,
     onTierDrop,
+    toggleHighlightCard,
+    setBuildArchetype,
+    setMinBaseIlvl,
+    setBasePickerSearch,
+    setBasePickerTab,
+    setBasePickerArmorAttr,
+    setBasePickerMinLv,
+    expandBasePickerAll,
+    toggleScopeBase,
+    bulkSelectMatchedBases,
+    bulkDeselectMatchedBases,
+    bulkSelectHighTierBases,
+    clearSelectedBases,
+    openBulkPasteBasesModal,
+    previewBulkPasteBases,
+    applyBulkPasteBases,
     addProRule,
     addQuickTemplateRule,
     importLocalFilterFile,
     toggleRuleOpen,
     setRuleField,
+    setRuleBuiltinSound,
+    pickRuleUploadedSound,
+    previewRuleCustomAudio,
     setRuleVoiceOrSound,
     setRuleRawConds,
     setRuleBuilder,
@@ -2697,10 +4262,13 @@
     pickAiPrompt,
     generateAiRule,
     setVoiceLine,
+    unbindTierAudio,
+    previewTierAudio,
     fillDefaultVoices,
     clearAllVoices,
     speakChinese,
     playBuiltinSound,
+    playAudioBase64,
     handleUploadSounds,
     playUploadedSound,
     bindUploadedToTier,

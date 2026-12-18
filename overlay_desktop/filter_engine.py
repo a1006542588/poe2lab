@@ -62,6 +62,215 @@ POE1_OBSOLETE_KEYWORDS: dict[str, str] = {
 _QUOTED_OR_WORD_RE = re.compile(r'"([^"]+)"|(\S+)')
 _PRICE_TAG_PREFIX_RE = re.compile(r"^(?:\[[^\[\]|]{1,32}\]\s*)")
 _PRICE_TAG_SUFFIX_RE = re.compile(r"(?:\s*\[[^\[\]|]{1,32}\]|\s*=\s*[\d.]+\s*[DEC神崇]?)$")
+_AUDIO_EXT_RE = re.compile(r"\.(wav|mp3|ogg)$", re.I)
+_FLAT_UPLOAD_SOUND_RE = re.compile(r"^poe2lab_s_[a-z0-9_]{1,28}_[0-9a-f]{4}\.(wav|mp3|ogg)$")
+_FLAT_VOICE_SOUND_RE = re.compile(r"^poe2lab_v_[a-z0-9_]{1,34}\.wav$")
+
+POE1_SOUND_AUTOFIX: dict[str, str] = {
+    "ShMirror": "6",
+    "ShDivine": "1",
+    "ShExalted": "2",
+    "ShChaos": "1",
+    "ShAlchemy": "2",
+    "ShVaal": "2",
+    "ShFusing": "2",
+    "ShGeneral": "3",
+    "ShBlessed": "2",
+    "ShRegal": "2",
+    "ShOrb": "2",
+}
+
+
+def _fnv1a_4hex(text: str) -> str:
+    h = 0x811C9DC5
+    for b in str(text or "").encode("utf-8"):
+        h ^= b
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return f"{h & 0xFFFF:04x}"
+
+
+def make_safe_uploaded_sound_filename(raw_name: str) -> str:
+    """将任意上传音频名规整为纯 ASCII 扁平根目录安全名 poe2lab_s_<slug>_<4hex>.<ext>（总长 <= 48，绝不截断扩展名）。"""
+    base = str(raw_name or "").strip().replace('"', "").replace("\\", "/").rsplit("/", 1)[-1]
+    if not base:
+        return ""
+    m_ext = _AUDIO_EXT_RE.search(base)
+    if not m_ext:
+        return ""
+    ext = "." + m_ext.group(1).lower()
+    low_base = base[:-len(ext)] + ext
+    if len(low_base) <= 48 and _FLAT_UPLOAD_SOUND_RE.match(low_base):
+        return low_base
+    stem = base[:-len(ext)]
+    slug = re.sub(r"[^a-z0-9]+", "_", stem.lower()).strip("_") or "clip"
+    h4 = _fnv1a_4hex(base)
+    max_slug = max(4, 48 - len("poe2lab_s_") - 1 - 4 - len(ext))
+    slug = slug[:max_slug].rstrip("_") or "clip"
+    return f"poe2lab_s_{slug}_{h4}{ext}"
+
+
+def make_voice_filename(kind: str, key: str) -> str:
+    safe = re.sub(r"[^a-z0-9_]+", "_", str(key or "").lower()).strip("_")
+    if kind == "tier":
+        return f"poe2lab_v_tier_{(safe or 't0')[:24]}.wav"
+    if kind == "item":
+        return f"poe2lab_v_item_{(safe or 'drop')[:22]}.wav"
+    if kind == "rule":
+        return f"poe2lab_v_rule_{(safe or 'r1')[:24]}.wav"
+    return f"poe2lab_v_{(safe or 'custom')[:26]}.wav"
+
+
+def is_auto_price_voice_path(path: str) -> bool:
+    s = str(path or "").strip().replace("\\", "/")
+    return bool(re.match(r"^(?:poe2lab_voice/|poe2lab_v_)(?:tier_|item_)", s, re.I))
+
+
+def migrate_audio_path(raw_path: str) -> str:
+    """自动迁移旧版 poe2lab_voice/、poe2lab_sounds/ 与含中文路径为 PoE2 根目录纯 ASCII 扁平文件名。"""
+    s = str(raw_path or "").strip().replace('"', "").replace("\\", "/")
+    if not s:
+        return ""
+    low = s.lower()
+    if low.startswith("poe2lab_voice/"):
+        tail = s.split("/", 1)[1]
+        if tail.lower().endswith(".wav"):
+            stem = tail[:-4]
+            if stem.lower().startswith("custom_"):
+                return make_voice_filename("custom", stem[7:])
+            if stem.lower().startswith("tier_"):
+                return make_voice_filename("tier", stem[5:])
+            if stem.lower().startswith("item_"):
+                return make_voice_filename("item", stem[5:])
+            if stem.lower().startswith("rule_"):
+                return make_voice_filename("rule", stem[5:])
+            return make_voice_filename("custom", stem)
+    if low.startswith("poe2lab_sounds/"):
+        tail = s.split("/", 1)[1]
+        return make_safe_uploaded_sound_filename(tail) or tail
+    base = s.rsplit("/", 1)[-1]
+    if _FLAT_VOICE_SOUND_RE.match(base) or _FLAT_UPLOAD_SOUND_RE.match(base):
+        return base
+    if "/" in s or any(ord(ch) >= 128 for ch in base):
+        return make_safe_uploaded_sound_filename(base) or base
+    return re.sub(r"[^A-Za-z0-9._\-]+", "_", base)[:48]
+
+
+def scale_alert_sound_spec(sound_spec: str, sound_volume: int = 260) -> str:
+    raw = str(sound_spec or "").strip()
+    if not raw:
+        return ""
+    parts = raw.split()
+    sid = parts[0]
+    if sid in POE1_SOUND_AUTOFIX:
+        sid = POE1_SOUND_AUTOFIX[sid]
+    if not sid.isdigit():
+        return ""
+    sid_n = max(1, min(16, int(sid)))
+    base_vol = 260
+    if len(parts) >= 2 and parts[1].isdigit():
+        base_vol = max(0, min(300, int(parts[1])))
+    gvol = max(0, min(300, int(sound_volume)))
+    if gvol == 0 or base_vol == 0:
+        scaled = 0
+    else:
+        scaled = max(1, min(300, int(round(base_vol * (gvol / 260.0)))))
+    return f"{sid_n} {scaled}"
+
+
+def is_valid_pcm_wav(wav_path: Path, min_bytes: int = 2001, min_peak: int = 201) -> bool:
+    """严格校验 WAV 文件 > 2000 字节且 16-bit PCM 峰值振幅 > 200（拦截 46 字节静音 WAV 覆写！）。"""
+    try:
+        if not wav_path.is_file() or wav_path.stat().st_size < min_bytes:
+            return False
+        with wave.open(str(wav_path), "rb") as wf:
+            if wf.getsampwidth() != 2 or wf.getnframes() < 200:
+                return False
+            data = wf.readframes(wf.getnframes())
+        if len(data) < 400:
+            return False
+        n_samples = len(data) // 2
+        step = max(1, n_samples // 4000)
+        for i in range(0, n_samples, step):
+            sample = struct.unpack_from("<h", data, i * 2)[0]
+            if abs(sample) >= min_peak:
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def build_hardened_tts_ps_code(jobs_file: Path) -> str:
+    """构造三级中文 TTS 合成 PowerShell 脚本：SAPI5 44.1kHz PCM -> WinRT OneCore 中文 -> 静音熔断（绝不用英文语音覆写）。"""
+    jf_esc = str(jobs_file).replace("'", "''")
+    return (
+        "$ErrorActionPreference = 'Stop'; "
+        "function Test-ValidPcmWav([string]$p) { "
+        "  if (-not (Test-Path -LiteralPath $p)) { return $false }; "
+        "  $fi = Get-Item -LiteralPath $p -ErrorAction SilentlyContinue; "
+        "  if (-not $fi -or $fi.Length -le 2000) { return $false }; "
+        "  $bytes = [System.IO.File]::ReadAllBytes($p); "
+        "  if ($bytes.Length -le 2000 -or $bytes[0] -ne 82 -or $bytes[1] -ne 73 -or $bytes[8] -ne 87 -or $bytes[9] -ne 65) { return $false }; "
+        "  $pos = 12; $ds = -1; $dl = 0; "
+        "  while ($pos + 8 -le $bytes.Length) { "
+        "    $sz = [BitConverter]::ToInt32($bytes, $pos + 4); "
+        "    if ($bytes[$pos] -eq 100 -and $bytes[$pos+1] -eq 97 -and $bytes[$pos+2] -eq 116 -and $bytes[$pos+3] -eq 97) { $ds = $pos + 8; $dl = [Math]::Min($sz, $bytes.Length - $ds); break }; "
+        "    if ($sz -lt 0) { break }; "
+        "    $pos += 8 + $sz + ($sz % 2); "
+        "  }; "
+        "  if ($ds -lt 0 -or $dl -lt 400) { return $false }; "
+        "  $step = [Math]::Max(2, [int]([Math]::Floor($dl / 4000)) * 2); "
+        "  for ($i = $ds; $i + 1 -lt $ds + $dl; $i += $step) { if ([Math]::Abs([int][BitConverter]::ToInt16($bytes, $i)) -gt 200) { return $true } }; "
+        "  return $false; "
+        "}; "
+        f"$jobs = @(Get-Content -LiteralPath '{jf_esc}' -Raw -Encoding UTF8 | ConvertFrom-Json); "
+        "$okCnt = 0; $engine = 'none'; "
+        "try { "
+        "  Add-Type -AssemblyName System.Speech; "
+        "  $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "  $zh = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like 'zh*' } | Select-Object -First 1; "
+        "  if ($zh) { "
+        "    $s.SelectVoice($zh.VoiceInfo.Name); $s.Rate = 1; $s.Volume = 100; "
+        "    $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(44100, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); "
+        "    foreach ($j in $jobs) { "
+        "      $tmp = \"$($j.path).tmp.wav\"; "
+        "      try { $s.SetOutputToWaveFile($tmp, $fmt); $s.Speak([string]$j.text) } finally { $s.SetOutputToNull() }; "
+        "      if (Test-ValidPcmWav $tmp) { Move-Item -LiteralPath $tmp -Destination $j.path -Force; $okCnt++ } elseif (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }; "
+        "    }; "
+        "    if ($okCnt -gt 0) { $engine = 'sapi5' }; "
+        "  }; "
+        "  $s.Dispose(); "
+        "} catch {}; "
+        "if ($okCnt -eq 0) { "
+        "  try { "
+        "    Add-Type -AssemblyName System.Runtime.WindowsRuntime; "
+        "    $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
+        "    function Await-RT($op, $rt) { $t = $asTask.MakeGenericMethod($rt).Invoke($null, @($op)); $t.Wait(); return $t.Result }; "
+        "    [void][Windows.Media.SpeechSynthesis.SpeechSynthesizer, Windows.Media.SpeechSynthesis, ContentType=WindowsRuntime]; "
+        "    [void][Windows.Media.SpeechSynthesis.SpeechSynthesisStream, Windows.Media.SpeechSynthesis, ContentType=WindowsRuntime]; "
+        "    [void][Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType=WindowsRuntime]; "
+        "    $allRt = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices | Where-Object { $_.Language -like 'zh*' }; "
+        "    $rtV = $allRt | Where-Object { $_.DisplayName -match 'Xiaoxiao|Kangkang|Yaoyao|Huihui' } | Select-Object -First 1; "
+        "    if (-not $rtV) { $rtV = $allRt | Select-Object -First 1 }; "
+        "    if ($rtV) { "
+        "      $rs = New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer; $rs.Voice = $rtV; "
+        "      foreach ($j in $jobs) { "
+        "        $tmp = \"$($j.path).tmp.wav\"; "
+        "        try { "
+        "          $st = Await-RT ($rs.SynthesizeTextToStreamAsync([string]$j.text)) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream]); "
+        "          $sz = [uint32]$st.Size; $rd = New-Object Windows.Storage.Streams.DataReader($st.GetInputStreamAt(0)); "
+        "          [void](Await-RT ($rd.LoadAsync($sz)) ([uint32])); "
+        "          $buf = New-Object byte[] $sz; $rd.ReadBytes($buf); [System.IO.File]::WriteAllBytes($tmp, $buf); "
+        "          $rd.Dispose(); $st.Dispose(); "
+        "          if (Test-ValidPcmWav $tmp) { Move-Item -LiteralPath $tmp -Destination $j.path -Force; $okCnt++ } elseif (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }; "
+        "        } catch { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }; "
+        "      }; "
+        "      if ($okCnt -gt 0) { $engine = 'winrt' }; "
+        "      $rs.Dispose(); "
+        "    }; "
+        "  } catch {}; "
+        "}; "
+        "Write-Output \"$engine`:$okCnt\""
+    )
 
 _CATALOG_CACHE: dict[str, Any] | None = None
 
@@ -228,12 +437,15 @@ def _emit_style_lines(st: dict[str, Any], custom_sound: str = "", sound_volume: 
         lines.append(f"    PlayEffect {st['beam']}")
     if st.get("icon"):
         lines.append(f"    MinimapIcon {st['icon']}")
-    if custom_sound:
-        vol = max(0, min(300, int(sound_volume)))
-        safe_fn = custom_sound.strip().replace('"', "")
-        lines.append(f'    CustomAlertSoundOptional "{safe_fn}" {vol}')
-    elif st.get("sound"):
-        lines.append(f"    PlayAlertSound {st['sound']}")
+    vol = max(0, min(300, int(sound_volume)))
+    scaled_builtin = scale_alert_sound_spec(str(st.get("sound") or ""), vol)
+    safe_custom = migrate_audio_path(custom_sound) if custom_sound else ""
+    if safe_custom:
+        fallback_builtin = scaled_builtin or f"1 {vol}"
+        lines.append(f"    PlayAlertSound {fallback_builtin}")
+        lines.append(f'    CustomAlertSoundOptional "{safe_custom}" {vol}')
+    elif scaled_builtin:
+        lines.append(f"    PlayAlertSound {scaled_builtin}")
     return lines
 
 
@@ -296,7 +508,7 @@ def _match_str_list(actual: str, op: str, targets: list[str]) -> bool:
 
 
 def _synth_chime_wav_bytes(tier: str = "t1") -> bytes:
-    sr = 22050
+    sr = 44100
     chords = {
         "t00": [(523.25, 0.0, 0.55), (659.25, 0.06, 0.55), (783.99, 0.12, 0.6), (1046.5, 0.18, 0.72)],
         "t0": [(523.25, 0.0, 0.42), (659.25, 0.07, 0.45), (1046.5, 0.14, 0.55)],
@@ -584,6 +796,7 @@ class OfflineFilterEngine:
 
             basetypes = [str(x).strip() for x in (b.get("basetypes") or []) if str(x).strip()]
             if basetypes:
+                use_exact = bool(b.get("basetype_exact", True)) and not compat_price_patch
                 resolved_bt: list[str] = []
                 autofix = cat["bad_cn_autofix"]
                 cn_to_en = cat["cn_to_en_qq"]
@@ -591,17 +804,16 @@ class OfflineFilterEngine:
                     fixed_bt = autofix.get(bt, bt)
                     if lang == "cn_zh":
                         cand = _resolve_basetype(fixed_bt, "cn_zh", cat) or fixed_bt
-                        ok_l = _filter_valid_basetypes([cand], "cn_zh", cat, exact_only=False)
+                        ok_l = _filter_valid_basetypes([cand], "cn_zh", cat, exact_only=use_exact)
                         if ok_l:
                             resolved_bt.append(ok_l[0])
                     else:
                         en_guess = cn_to_en.get(fixed_bt, fixed_bt)
                         cand = _resolve_basetype(en_guess, "global_en", cat) or en_guess
-                        ok_l = _filter_valid_basetypes([cand], "global_en", cat, exact_only=False)
+                        ok_l = _filter_valid_basetypes([cand], "global_en", cat, exact_only=use_exact)
                         if ok_l:
                             resolved_bt.append(ok_l[0])
                 if resolved_bt:
-                    use_exact = bool(b.get("basetype_exact", True)) and not compat_price_patch
                     if use_exact:
                         out.append(f"BaseType == {_quote_list(resolved_bt)}")
                     else:
@@ -687,30 +899,39 @@ class OfflineFilterEngine:
             cvs = str(cv or "").strip()
             if not cvs:
                 continue
-            if not enable_price_voice and re.match(r"^poe2lab_voice/(?:tier_|item_)", cvs, re.I):
+            if not enable_price_voice and is_auto_price_voice_path(cvs):
                 continue
-            custom_sounds[ck] = cvs
+            migrated_snd = migrate_audio_path(cvs)
+            if migrated_snd:
+                custom_sounds[ck] = migrated_snd
+
+        def _pick_custom_sound(*keys: str) -> str:
+            for k in keys:
+                v = custom_sounds.get(k)
+                if v:
+                    return v
+            return ""
 
         voice_lines = dict(cfg.get("voice_lines") or {})
         voice_manifest_map: dict[str, str] = {}
         if enable_price_voice:
-            for tk, rel_p, spoken in (
-                ("t00", "poe2lab_voice/tier_5d.wav", "掉落五神圣以上超级大货"),
-                ("t0", "poe2lab_voice/tier_1d.wav", "掉落一神圣以上大货"),
-                ("t1", "poe2lab_voice/tier_02d.wav", "掉落高价通货预兆"),
-                ("t2", "poe2lab_voice/tier_10e.wav", "掉落十崇高以上通货"),
+            for tk, flat_fn, spoken in (
+                ("t00", make_voice_filename("tier", "5d"), "掉落五神圣以上超级大货"),
+                ("t0", make_voice_filename("tier", "1d"), "掉落一神圣以上大货"),
+                ("t1", make_voice_filename("tier", "02d"), "掉落高价通货预兆"),
+                ("t2", make_voice_filename("tier", "10e"), "掉落十崇高以上通货"),
             ):
-                custom_sounds.setdefault(tk, rel_p)
-                if custom_sounds.get(tk) == rel_p:
-                    voice_manifest_map[rel_p] = spoken
+                custom_sounds.setdefault(tk, flat_fn)
+                if custom_sounds.get(tk) == flat_fn:
+                    voice_manifest_map[flat_fn] = spoken
         for vk, vtxt in voice_lines.items():
             v_clean = str(vtxt or "").strip()
             if v_clean:
-                safe_vk = re.sub(r"[^a-z0-9_]+", "_", str(vk).lower()).strip("_")[:24]
-                if safe_vk:
-                    rel_p = f"poe2lab_voice/custom_{safe_vk}.wav"
-                    custom_sounds[vk] = rel_p
-                    voice_manifest_map[rel_p] = v_clean
+                norm_vk = {"unique_hi": "unique", "waystone_hi": "waystone"}.get(str(vk), str(vk))
+                flat_fn = make_voice_filename("custom", norm_vk)
+                custom_sounds[vk] = flat_fn
+                custom_sounds[norm_vk] = flat_fn
+                voice_manifest_map[flat_fn] = v_clean
 
         sound_vol = max(0, min(300, int(cfg.get("sound_volume", 260))))
         style_overrides = cfg.get("style_overrides") or {}
@@ -804,7 +1025,7 @@ class OfflineFilterEngine:
                         spoken_d = f"{div_v:.1f}" if div_v < 20 else f"{int(round(div_v))}"
                         voice_item_rules.append((
                             valid_single[0],
-                            f"poe2lab_voice/item_{slug}.wav",
+                            make_voice_filename("item", slug),
                             f"掉落{cn_lbl}，约{spoken_d}神圣",
                             div_v,
                         ))
@@ -859,21 +1080,23 @@ class OfflineFilterEngine:
                 if not conds and not r.get("allow_empty_conds"):
                     continue
                 r_style = r.get("style") or {}
-                c_snd = str(r.get("custom_sound") or "").strip()
+                c_snd_raw = str(r.get("custom_sound") or "").strip()
+                c_snd = migrate_audio_path(c_snd_raw) if c_snd_raw else ""
                 v_txt = str(r.get("custom_voice_text") or "").strip()
                 if not c_snd and v_txt:
-                    rid = re.sub(r"[^a-z0-9_]+", "_", str(r.get("id") or f"r{idx}").lower()).strip("_")[:24]
-                    c_snd = f"poe2lab_voice/rule_{rid}.wav"
+                    rid = re.sub(r"[^a-z0-9_]+", "_", str(r.get("id") or f"r{idx}").lower()).strip("_")[:24] or f"r{idx}"
+                    c_snd = make_voice_filename("rule", rid)
                     voice_manifest_map[c_snd] = v_txt
-                elif c_snd.startswith("poe2lab_voice/") and v_txt:
+                elif c_snd.startswith("poe2lab_v_") and v_txt:
                     voice_manifest_map[c_snd] = v_txt
+                r_vol = int(r["sound_volume"]) if r.get("sound_volume") is not None else sound_vol
                 blocks.append(_format_rule_block(
                     act,
                     r.get("comment") or f"自定义规则 #{idx}",
                     conds,
                     r_style,
                     custom_sound=c_snd,
-                    sound_volume=int(r.get("sound_volume") or sound_vol),
+                    sound_volume=r_vol,
                     continue_flow=bool(r.get("continue_flow")),
                 ))
                 blocks.append("")
@@ -891,7 +1114,7 @@ class OfflineFilterEngine:
                     [_basetype_cond([bt_nm], compat_price_patch)],
                     st("t00" if dv >= 5.0 else "t0"),
                     custom_sound=wav_rel,
-                    sound_volume=min(300, max(240, sound_vol)),
+                    sound_volume=sound_vol,
                 ))
                 blocks.append("")
 
@@ -936,21 +1159,21 @@ class OfflineFilterEngine:
                 blocks.append(_format_rule_block(
                     "Show", "显价兼容优先分级：名称更长的常用做装通货",
                     [_basetype_cond(shadow_t2, True)],
-                    st("t2"), custom_sound=custom_sounds.get("t2", ""), sound_volume=sound_vol,
+                    st("t2"), custom_sound=_pick_custom_sound("t2"), sound_volume=sound_vol,
                 ))
                 blocks.append("")
             if shadow_t1:
                 blocks.append(_format_rule_block(
                     "Show", "显价兼容优先分级：名称更长的高价通货 / 预兆",
                     [_basetype_cond(shadow_t1, True)],
-                    st("t1"), custom_sound=custom_sounds.get("t1", ""), sound_volume=sound_vol,
+                    st("t1"), custom_sound=_pick_custom_sound("t1"), sound_volume=sound_vol,
                 ))
                 blocks.append("")
             if shadow_t0:
                 blocks.append(_format_rule_block(
                     "Show", "显价兼容优先分级：名称更长的神圣级大货",
                     [_basetype_cond(shadow_t0, True)],
-                    st("t0"), custom_sound=custom_sounds.get("t0", ""), sound_volume=sound_vol,
+                    st("t0"), custom_sound=_pick_custom_sound("t0"), sound_volume=sound_vol,
                 ))
                 blocks.append("")
 
@@ -958,28 +1181,28 @@ class OfflineFilterEngine:
             blocks.append(_format_rule_block(
                 "Show", "巅峰级超级大货（5 神圣及以上）",
                 [_basetype_cond(t00_emit, compat_price_patch)],
-                st("t00"), custom_sound=custom_sounds.get("t00", ""), sound_volume=min(300, max(260, sound_vol)),
+                st("t00"), custom_sound=_pick_custom_sound("t00", "t0"), sound_volume=sound_vol,
             ))
             blocks.append("")
         if t0_emit:
             blocks.append(_format_rule_block(
                 "Show", "神圣级高价值掉落（1 至 5 神圣）",
                 [_basetype_cond(t0_emit, compat_price_patch)],
-                st("t0"), custom_sound=custom_sounds.get("t0", ""), sound_volume=sound_vol,
+                st("t0"), custom_sound=_pick_custom_sound("t0"), sound_volume=sound_vol,
             ))
             blocks.append("")
         if t1_emit:
             blocks.append(_format_rule_block(
                 "Show", "高价通货 / 顶级预兆 / 极品门票（0.2 至 1 神圣）",
                 [_basetype_cond(t1_emit, compat_price_patch)],
-                st("t1"), custom_sound=custom_sounds.get("t1", ""), sound_volume=sound_vol,
+                st("t1"), custom_sound=_pick_custom_sound("t1"), sound_volume=sound_vol,
             ))
             blocks.append("")
         if t2_emit:
             blocks.append(_format_rule_block(
                 "Show", "常用做装与主力通货（10 崇高以上或崇高/点金/富豪/瓦尔）",
                 [_basetype_cond(t2_emit, compat_price_patch)],
-                st("t2"), custom_sound=custom_sounds.get("t2", ""), sound_volume=sound_vol,
+                st("t2"), custom_sound=_pick_custom_sound("t2"), sound_volume=sound_vol,
             ))
             blocks.append("")
 
@@ -1037,10 +1260,10 @@ class OfflineFilterEngine:
             blocks.append(_format_rule_block(
                 "Show", "高价值底子传奇（猎首/独创/星芒等热门传奇底材）",
                 ["Rarity Unique", _basetype_cond(chase_uniques, compat_price_patch)],
-                st("unique_hi"), custom_sound=custom_sounds.get("unique", ""), sound_volume=sound_vol,
+                st("unique_hi"), custom_sound=_pick_custom_sound("unique_hi", "unique"), sound_volume=sound_vol,
             ))
             blocks.append("")
-        blocks.append(_format_rule_block("Show", "其他全部传奇装备", ["Rarity Unique"], st("unique_std")))
+        blocks.append(_format_rule_block("Show", "其他全部传奇装备", ["Rarity Unique"], st("unique_std"), sound_volume=sound_vol))
         blocks.append("")
 
         # [3] 异界引路石 / 石板 / 终局门票
@@ -1048,13 +1271,13 @@ class OfflineFilterEngine:
         blocks.append(_format_rule_block(
             "Show", "15–16 阶高阶引路石（顶级终局地图）",
             [_class_cond(["Waystones"], lang, cat, strict=True), "WaystoneTier >= 15"],
-            st("waystone_hi"), custom_sound=custom_sounds.get("waystone", ""), sound_volume=sound_vol,
+            st("waystone_hi"), custom_sound=_pick_custom_sound("waystone_hi", "waystone"), sound_volume=sound_vol,
         ))
         blocks.append("")
         blocks.append(_format_rule_block(
             "Show", f"目标阶位引路石（{min_waystone_tier}–14 阶）",
             [_class_cond(["Waystones"], lang, cat, strict=True), f"WaystoneTier >= {min_waystone_tier}"],
-            st("waystone_mid"),
+            st("waystone_mid"), sound_volume=sound_vol,
         ))
         blocks.append("")
         if min_waystone_tier > 1:
@@ -1068,7 +1291,7 @@ class OfflineFilterEngine:
             blocks.append(_format_rule_block(
                 "Show", "异界石板 / 巅峰钥匙 / 地图碎片（国服官方核验类别）",
                 [_class_cond(["Tablet", "Pinnacle Keys", "Map Fragments"], lang, cat, strict=True)],
-                st("waystone_hi"),
+                st("waystone_hi"), sound_volume=sound_vol,
             ))
             blocks.append("")
             cn_endgame_bases = _filter_valid_basetypes(["圣物厅钥匙", "先祖秘藏日志", "巨灵币", "测试硬币"], "cn_zh", cat, exact_only=False)
@@ -1076,20 +1299,20 @@ class OfflineFilterEngine:
                 blocks.append(_format_rule_block(
                     "Show", "圣物厅宝库钥匙 / 先祖秘藏日志 / 丝克玛巨灵币与试炼硬币",
                     [f"BaseType {_quote_list(cn_endgame_bases, longest_first=True)}"],
-                    st("waystone_hi"),
+                    st("waystone_hi"), sound_volume=sound_vol,
                 ))
                 blocks.append("")
         else:
             blocks.append(_format_rule_block(
                 "Show", "巅峰钥匙 / 宝库钥匙 / 试炼硬币 / 先祖秘藏日志",
                 [_class_cond(["Pinnacle Keys", "Vault Keys", "Coin", "Expedition Logbook"], lang, cat, strict=True)],
-                st("waystone_hi"),
+                st("waystone_hi"), sound_volume=sound_vol,
             ))
             blocks.append("")
             blocks.append(_format_rule_block(
                 "Show", "异界石板与地图碎片",
                 [_class_cond(["Tablet", "Map Fragments"], lang, cat, strict=False)],
-                st("waystone_hi"),
+                st("waystone_hi"), sound_volume=sound_vol,
             ))
             blocks.append("")
 
@@ -1099,7 +1322,7 @@ class OfflineFilterEngine:
             blocks.append(_format_rule_block(
                 "Show", "丝克玛试炼遗物",
                 [_basetype_cond(relic_bases, compat_price_patch)],
-                st("waystone_mid"),
+                st("waystone_mid"), sound_volume=sound_vol,
             ))
             blocks.append("")
 
@@ -1113,7 +1336,7 @@ class OfflineFilterEngine:
             blocks.append(_format_rule_block(
                 "Show", "满级 20 级极品未切割技能 / 精魂宝石",
                 [_basetype_cond(uncut_lv20, compat_price_patch)],
-                st("t0"), custom_sound=custom_sounds.get("t0", ""), sound_volume=sound_vol,
+                st("t0"), custom_sound=_pick_custom_sound("gem", "t0"), sound_volume=sound_vol,
             ))
             blocks.append("")
 
@@ -1127,7 +1350,7 @@ class OfflineFilterEngine:
             blocks.append(_format_rule_block(
                 "Show", f"目标等级以上未切割宝石（{min_skill_gem_lvl} 级及以上及高阶辅助宝石）",
                 [_basetype_cond(uncut_hi, compat_price_patch)],
-                st("gem"),
+                st("gem"), custom_sound=_pick_custom_sound("gem"), sound_volume=sound_vol,
             ))
             blocks.append("")
 
@@ -1149,7 +1372,7 @@ class OfflineFilterEngine:
         blocks.append(_format_rule_block(
             "Show", "辅助宝石 / 血脉辅助宝石（防漏高价血脉辅助）",
             [_class_cond(["Support Gems"], lang, cat, strict=True)],
-            st("gem"),
+            st("gem"), custom_sound=_pick_custom_sound("gem"), sound_volume=sound_vol,
         ))
         blocks.append("")
 
@@ -1163,13 +1386,13 @@ class OfflineFilterEngine:
             blocks.append(_format_rule_block(
                 "Show", f"高阶未鉴定稀有装备（未鉴定等阶 ≥ {unid_min} 阶）",
                 unid_conds, st("unid_hi"),
-                custom_sound=custom_sounds.get("unid_hi", ""), sound_volume=sound_vol,
+                custom_sound=_pick_custom_sound("unid_hi"), sound_volume=sound_vol,
             ))
             blocks.append("")
         blocks.append(_format_rule_block(
             "Show", "全部珠宝（高价值词缀 / 腐化潜力）",
             [_class_cond(["Jewels"], lang, cat, strict=True)],
-            st("gem"),
+            st("gem"), sound_volume=sound_vol,
         ))
         blocks.append("")
 
@@ -1189,29 +1412,29 @@ class OfflineFilterEngine:
                     "Show",
                     f"当前流派 / 手工勾选专属做装底材（共 {len(base_names)} 种，物品等级 ≥ {min_base_ilvl}）",
                     ["Rarity <= Rare", f"ItemLevel >= {min_base_ilvl}", _basetype_cond(base_names, compat_price_patch)],
-                    st("build_base"), custom_sound=custom_sounds.get("build_base", ""), sound_volume=sound_vol,
+                    st("build_base"), custom_sound=_pick_custom_sound("build_base"), sound_volume=sound_vol,
                 ))
                 blocks.append("")
 
         # [6] 拆解材料装与稀有首饰
         blocks.append("# ======================== [6] 拆解材料装与稀有装备 ========================")
         if show_salvage:
-            blocks.append(_format_rule_block("Show", "带插槽装备（拆解获取巧匠石碎片）", ["Sockets >= 1", "Rarity <= Rare"], st("salvage")))
+            blocks.append(_format_rule_block("Show", "带插槽装备（拆解获取巧匠石碎片）", ["Sockets >= 1", "Rarity <= Rare"], st("salvage"), sound_volume=sound_vol))
             blocks.append("")
-            blocks.append(_format_rule_block("Show", "带品质装备（品质 ≥ 10%，拆解获取磨刀石/护甲片/秘法蚀刻师）", ["Quality >= 10", "Rarity <= Rare"], st("salvage")))
+            blocks.append(_format_rule_block("Show", "带品质装备（品质 ≥ 10%，拆解获取磨刀石/护甲片/秘法蚀刻师）", ["Quality >= 10", "Rarity <= Rare"], st("salvage"), sound_volume=sound_vol))
             blocks.append("")
         if show_rare_jewelry:
             blocks.append(_format_rule_block(
                 "Show", "稀有首饰（项链 / 戒指 / 腰带）",
                 ["Rarity Rare", _class_cond(["Amulets", "Rings", "Belts"], lang, cat, strict=True)],
-                st("rare_hi"),
+                st("rare_hi"), sound_volume=sound_vol,
             ))
             blocks.append("")
 
         blocks.append(_format_rule_block(
             "Show", "其余未列出的通货 / 预兆 / 符文 / 灵魂核心（安全兜底防漏新通货）",
             [_class_cond(["Stackable Currency", "Omen", "Augment"], lang, cat, strict=True)],
-            st("t2"),
+            st("t2"), sound_volume=sound_vol,
         ))
         blocks.append("")
 
@@ -1651,16 +1874,110 @@ class OfflineFilterEngine:
                         fixed_lines.append(f"{indent}# [流放实验室移除无效底材名] {code}")
                     continue
 
-            if head == "CustomAlertSound":
-                issues.append({
-                    "line": lineno,
-                    "severity": "warn",
-                    "token": head,
-                    "message": "使用强依赖音频语法（CustomAlertSound）在缺少音频文件时会导致整份过滤器加载失败，建议改用容错音频语法（CustomAlertSoundOptional）",
-                    "suggestion": "改为容错音频（CustomAlertSoundOptional）",
-                })
-                fixed_lines.append(f"{indent}CustomAlertSoundOptional {rest}")
-                continue
+            if head in ("PlayAlertSound", "PlayAlertSoundPositional"):
+                toks = rest.split()
+                if not toks:
+                    issues.append({
+                        "line": lineno,
+                        "severity": "error",
+                        "token": head,
+                        "message": "缺少内置提示音编号（PoE2 合法编号为 1–16）",
+                        "suggestion": "补全为 PlayAlertSound 1 260",
+                    })
+                    fixed_lines.append(f"{indent}{head} 1 260")
+                    continue
+                sid_raw = toks[0]
+                vol_raw = toks[1] if len(toks) >= 2 else "260"
+                new_sid = sid_raw
+                new_vol = vol_raw
+                changed = False
+                if sid_raw in POE1_SOUND_AUTOFIX:
+                    new_sid = POE1_SOUND_AUTOFIX[sid_raw]
+                    changed = True
+                    issues.append({
+                        "line": lineno,
+                        "severity": "error",
+                        "token": f"{head} {sid_raw}",
+                        "message": f"PoE1 旧版内置音效名「{sid_raw}」在流放之路 2 中无效，进游戏会报错拒载",
+                        "suggestion": f"替换为 PoE2 内置音 {new_sid}",
+                    })
+                elif not sid_raw.isdigit() or not (1 <= int(sid_raw) <= 16):
+                    new_sid = str(max(1, min(16, int(sid_raw)))) if sid_raw.lstrip("-").isdigit() else "1"
+                    changed = True
+                    issues.append({
+                        "line": lineno,
+                        "severity": "error",
+                        "token": f"{head} {sid_raw}",
+                        "message": f"内置提示音编号「{sid_raw}」不在 PoE2 合法范围 1–16 内",
+                        "suggestion": f"调整为 {new_sid}",
+                    })
+                try:
+                    vi = int(vol_raw)
+                    if not (0 <= vi <= 300):
+                        new_vol = str(max(0, min(300, vi)))
+                        changed = True
+                        issues.append({
+                            "line": lineno,
+                            "severity": "error",
+                            "token": f"{head} {sid_raw} {vol_raw}",
+                            "message": f"提示音量 {vi} 超出 0–300 合法范围",
+                            "suggestion": f"钳制为 {new_vol}",
+                        })
+                except Exception:
+                    new_vol = "260"
+                    changed = True
+                if changed:
+                    fixed_lines.append(f"{indent}{head} {new_sid} {new_vol}")
+                    continue
+
+            if head in ("CustomAlertSound", "CustomAlertSoundOptional"):
+                m_fn = re.match(r'"([^"]+)"(?:\s+(\S+))?', rest)
+                fn_raw = m_fn.group(1) if m_fn else (rest.split()[0].strip('"') if rest else "")
+                vol_part = m_fn.group(2) if (m_fn and m_fn.group(2)) else (rest.split()[1] if len(rest.split()) >= 2 else "")
+                fixed_fn = fn_raw
+                fixed_vol = vol_part
+                changed = False
+                if head == "CustomAlertSound":
+                    changed = True
+                    issues.append({
+                        "line": lineno,
+                        "severity": "warn",
+                        "token": head,
+                        "message": "使用强依赖音频语法（CustomAlertSound）在缺少音频文件时会导致整份过滤器加载失败，建议改用容错音频语法（CustomAlertSoundOptional）",
+                        "suggestion": "改为容错音频（CustomAlertSoundOptional）",
+                    })
+                if fn_raw and ("/" in fn_raw or "\\" in fn_raw or any(ord(ch) >= 128 for ch in fn_raw)):
+                    fixed_fn = migrate_audio_path(fn_raw)
+                    changed = True
+                    issues.append({
+                        "line": lineno,
+                        "severity": "warn",
+                        "token": fn_raw,
+                        "message": f"自定义音频路径「{fn_raw}」含子目录或中文/非 ASCII 字符，PoE2 客户端极易无法读取而静音",
+                        "suggestion": f"改为扁平根目录纯 ASCII 文件名「{fixed_fn}」",
+                    })
+                if fixed_vol:
+                    try:
+                        vi = int(fixed_vol)
+                        if not (0 <= vi <= 300):
+                            fixed_vol = str(max(0, min(300, vi)))
+                            changed = True
+                            issues.append({
+                                "line": lineno,
+                                "severity": "error",
+                                "token": f"{head} {vi}",
+                                "message": f"自定义音频音量 {vi} 超出 0–300 合法范围",
+                                "suggestion": f"钳制为 {fixed_vol}",
+                            })
+                    except Exception:
+                        pass
+                if changed:
+                    if fixed_fn:
+                        vol_suffix = f" {fixed_vol}" if fixed_vol else ""
+                        fixed_lines.append(f'{indent}CustomAlertSoundOptional "{fixed_fn}"{vol_suffix}')
+                    else:
+                        fixed_lines.append(f"{indent}CustomAlertSoundOptional {rest}")
+                    continue
 
             if head == "SetFontSize":
                 try:
@@ -1766,7 +2083,8 @@ class OfflineFilterEngine:
                 current["style"][key] = int(rest) if key == "size" and rest.isdigit() else rest
             elif head in ("CustomAlertSound", "CustomAlertSoundOptional"):
                 m = re.match(r'"([^"]+)"', rest)
-                current["custom_sound"] = m.group(1) if m else rest.split()[0].strip('"')
+                raw_snd = m.group(1) if m else (rest.split()[0].strip('"') if rest else "")
+                current["custom_sound"] = migrate_audio_path(raw_snd) if raw_snd else ""
             elif head == "Continue":
                 current["continue_flow"] = True
             elif head == "Class":
@@ -2149,6 +2467,151 @@ class OfflineFilterEngine:
         pm = PatchManager(self.cfg or ConfigStore())
         return pm.delete_installed_filter(filename)
 
+    def _custom_sounds_store_dir(self) -> Path:
+        from config_store import get_data_dir
+
+        d = get_data_dir() / "custom_sounds"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def save_uploaded_sound(self, item: dict[str, Any]) -> dict[str, Any]:
+        """将用户上传的自定义音频持久化到本地 custom_sounds/（纯 ASCII 安全名）并记录原中文 display_name。"""
+        if not isinstance(item, dict):
+            return {"ok": False, "error": "无效的音频数据"}
+        orig_name = str(item.get("display_name") or item.get("filename") or "").strip()
+        safe_fn = make_safe_uploaded_sound_filename(str(item.get("filename") or orig_name))
+        b64s = str(item.get("data_b64") or item.get("data_base64") or "")
+        if not safe_fn or not b64s:
+            return {"ok": False, "error": "仅支持 .wav / .mp3 / .ogg 音频文件"}
+        if "," in b64s:
+            b64s = b64s.split(",", 1)[1]
+        try:
+            raw_audio = base64.b64decode(b64s)
+        except Exception:
+            return {"ok": False, "error": "音频 Base64 解码失败"}
+        if not (64 <= len(raw_audio) <= 2_500_000):
+            return {"ok": False, "error": "音频文件大小需在 64B 至 2.5MB 之间"}
+        sdir = self._custom_sounds_store_dir()
+        (sdir / safe_fn).write_bytes(raw_audio)
+        meta_path = sdir / "manifest.json"
+        meta: dict[str, Any] = {}
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+        ext = safe_fn.rsplit(".", 1)[-1].lower()
+        mime = "audio/mpeg" if ext == "mp3" else ("audio/ogg" if ext == "ogg" else "audio/wav")
+        meta[safe_fn] = {
+            "filename": safe_fn,
+            "display_name": orig_name or safe_fn,
+            "mime": str(item.get("mime") or mime),
+            "size": len(raw_audio),
+        }
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"ok": True, "item": meta[safe_fn]}
+
+    def list_uploaded_sounds(self) -> list[dict[str, Any]]:
+        sdir = self._custom_sounds_store_dir()
+        meta_path = sdir / "manifest.json"
+        meta: dict[str, Any] = {}
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+        out: list[dict[str, Any]] = []
+        for f in sorted(sdir.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+            if not f.is_file() or not _AUDIO_EXT_RE.search(f.name):
+                continue
+            info = dict(meta.get(f.name) or {})
+            ext = f.suffix.lower().lstrip(".")
+            mime = "audio/mpeg" if ext == "mp3" else ("audio/ogg" if ext == "ogg" else "audio/wav")
+            try:
+                raw = f.read_bytes()
+                b64 = base64.b64encode(raw).decode("ascii")
+            except Exception:
+                continue
+            out.append({
+                "filename": f.name,
+                "display_name": str(info.get("display_name") or f.name),
+                "mime": str(info.get("mime") or mime),
+                "size": len(raw),
+                "data_b64": b64,
+            })
+        return out[:12]
+
+    def delete_uploaded_sound(self, filename: str) -> dict[str, Any]:
+        safe_fn = make_safe_uploaded_sound_filename(filename) or Path(str(filename or "")).name
+        if not safe_fn:
+            return {"ok": False, "error": "无效文件名"}
+        sdir = self._custom_sounds_store_dir()
+        target = sdir / safe_fn
+        if target.is_file():
+            try:
+                target.unlink()
+            except Exception:
+                pass
+        meta_path = sdir / "manifest.json"
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                meta.pop(safe_fn, None)
+                meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+        return {"ok": True, "filename": safe_fn}
+
+    def preview_voice_wav(self, text: str) -> dict[str, Any]:
+        """用本机三级离线中文 TTS 引擎（SAPI5 44.1kHz -> WinRT OneCore -> 谐波兜底）合成单条试听 WAV 并返回 base64。"""
+        from config_store import get_data_dir
+
+        txt = str(text or "").strip()[:80]
+        if not txt:
+            return {"ok": False, "error": "播报台词为空"}
+        cache_dir = get_data_dir() / "voice_preview_cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        h = hashlib.sha1(txt.encode("utf-8")).hexdigest()[:12]
+        out_wav = cache_dir / f"preview_{h}.wav"
+        engine = "cache"
+        if not is_valid_pcm_wav(out_wav):
+            jobs_file = cache_dir / f"job_{h}.json"
+            jobs_file.write_text(json.dumps([{"path": str(out_wav), "rel": out_wav.name, "text": txt}], ensure_ascii=False), encoding="utf-8")
+            ps_code = build_hardened_tts_ps_code(jobs_file)
+            try:
+                proc = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_code],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    creationflags=CREATE_NO_WINDOW,
+                    timeout=18,
+                )
+                out_s = (proc.stdout or "").strip()
+                if ":" in out_s:
+                    engine = out_s.split(":", 1)[0]
+            except Exception:
+                pass
+            finally:
+                try:
+                    jobs_file.unlink()
+                except Exception:
+                    pass
+            if not is_valid_pcm_wav(out_wav):
+                out_wav.write_bytes(_synth_chime_wav_bytes("t0"))
+                engine = "chime_fallback"
+        try:
+            raw = out_wav.read_bytes()
+            return {
+                "ok": True,
+                "engine": engine,
+                "mime": "audio/wav",
+                "data_b64": base64.b64encode(raw).decode("ascii"),
+            }
+        except Exception as exc:
+            return {"ok": False, "error": f"读取试听音频失败：{str(exc)[:100]}"}
+
     def _synthesize_voices_offline(
         self,
         docs_dir: Path,
@@ -2156,26 +2619,34 @@ class OfflineFilterEngine:
         voice_manifest: list[dict[str, str]],
         voice_lines: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """扫描过滤器中引用的全部 poe2lab_voice/*.wav，使用 Windows System.Speech 批量合成，缺失则谐波兜底。"""
+        """扫描过滤器中引用的全部扁平 poe2lab_v_*.wav，三级中文 TTS 引擎批量合成（44.1kHz PCM + 静音熔断），缺失则 44.1kHz 谐波兜底。"""
         from config_store import get_data_dir
 
         default_tier_spoken = {
-            "poe2lab_voice/tier_5d.wav": "掉落五神圣以上超级大货",
-            "poe2lab_voice/tier_1d.wav": "掉落一神圣以上大货",
-            "poe2lab_voice/tier_02d.wav": "掉落高价通货预兆",
-            "poe2lab_voice/tier_10e.wav": "掉落十崇高以上通货",
+            "poe2lab_v_tier_5d.wav": "掉落五神圣以上超级大货",
+            "poe2lab_v_tier_1d.wav": "掉落一神圣以上大货",
+            "poe2lab_v_tier_02d.wav": "掉落高价通货预兆",
+            "poe2lab_v_tier_10e.wav": "掉落十崇高以上通货",
         }
         clip_map: dict[str, str] = {}
         for item in voice_manifest or []:
-            rel = str(item.get("rel_path") or "").strip()
+            raw_rel = str(item.get("rel_path") or "").strip()
             txt = str(item.get("text") or "").strip()
-            if rel.startswith("poe2lab_voice/") and rel.endswith(".wav") and txt:
-                clip_map[rel] = txt
+            if raw_rel and txt:
+                flat_fn = migrate_audio_path(raw_rel)
+                if flat_fn.startswith("poe2lab_v_") and flat_fn.endswith(".wav"):
+                    clip_map[flat_fn] = txt
         for vk, vtxt in (voice_lines or {}).items():
             vc = str(vtxt or "").strip()
             if vc:
-                rel = str(vk) if str(vk).endswith(".wav") else f"poe2lab_voice/custom_{re.sub(r'[^a-z0-9_]+', '_', str(vk).lower()).strip('_')[:24]}.wav"
-                clip_map[rel] = vc
+                vk_s = str(vk).strip()
+                if vk_s.lower().endswith(".wav"):
+                    flat_fn = migrate_audio_path(vk_s)
+                else:
+                    norm_vk = {"unique_hi": "unique", "waystone_hi": "waystone"}.get(vk_s, vk_s)
+                    flat_fn = make_voice_filename("custom", norm_vk)
+                if flat_fn.startswith("poe2lab_v_") and flat_fn.endswith(".wav"):
+                    clip_map[flat_fn] = vc
 
         last_comment = ""
         for raw in (filter_text or "").replace("\r\n", "\n").split("\n"):
@@ -2185,43 +2656,38 @@ class OfflineFilterEngine:
                 if t and "====" not in t and "---" not in t:
                     last_comment = re.sub(r"[（(][^()（）]*[)）]", "", t).strip()
                 continue
-            m = re.search(r'CustomAlertSound(?:Optional)?\s+"(poe2lab_voice/[^"]+\.wav)"', s)
+            m = re.search(r'CustomAlertSound(?:Optional)?\s+"((?:poe2lab_voice/|poe2lab_v_)[^"]+\.wav)"', s)
             if m:
-                rel = m.group(1)
-                clip_map.setdefault(rel, default_tier_spoken.get(rel) or (last_comment[:28] if last_comment else "高价值掉落提示"))
+                flat_fn = migrate_audio_path(m.group(1))
+                clip_map.setdefault(flat_fn, default_tier_spoken.get(flat_fn) or (last_comment[:28] if last_comment else "高价值掉落提示"))
 
         if not clip_map:
-            return {"ok": True, "count": 0, "fallback_count": 0}
+            return {"ok": True, "count": 0, "fallback_count": 0, "engine": "none"}
 
+        docs_dir.mkdir(parents=True, exist_ok=True)
         jobs = []
-        for rel, txt in clip_map.items():
-            out_wav = docs_dir / Path(*rel.split("/"))
-            out_wav.parent.mkdir(parents=True, exist_ok=True)
-            jobs.append({"path": str(out_wav), "rel": rel, "text": txt})
+        for flat_fn, txt in clip_map.items():
+            out_wav = docs_dir / flat_fn
+            jobs.append({"path": str(out_wav), "rel": flat_fn, "text": txt})
 
         jobs_file = get_data_dir() / "voice_jobs.json"
         jobs_file.parent.mkdir(parents=True, exist_ok=True)
         jobs_file.write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
-        ps_code = (
-            "Add-Type -AssemblyName System.Speech; "
-            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-            "$zh = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'zh*' } | Select-Object -First 1; "
-            "if ($zh) { $s.SelectVoice($zh.VoiceInfo.Name) }; "
-            "$s.Rate = 2; $s.Volume = 100; "
-            f"$jobs = Get-Content -Raw -Encoding UTF8 '{str(jobs_file).replace(chr(39), chr(39)*2)}' | ConvertFrom-Json; "
-            "foreach ($j in $jobs) { $s.SetOutputToWaveFile($j.path); $s.Speak($j.text); }; "
-            "$s.SetOutputToNull(); $s.Dispose(); Write-Output $jobs.Count"
-        )
+        ps_code = build_hardened_tts_ps_code(jobs_file)
+        engine_used = "fallback"
         try:
-            subprocess.run(
+            proc = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_code],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
                 creationflags=CREATE_NO_WINDOW,
-                timeout=35,
+                timeout=45,
             )
+            out_s = (proc.stdout or "").strip()
+            if ":" in out_s:
+                engine_used = out_s.split(":", 1)[0]
         except Exception:
             pass
 
@@ -2229,18 +2695,18 @@ class OfflineFilterEngine:
         fallback_cnt = 0
         for job in jobs:
             pw = Path(job["path"])
-            if pw.is_file() and pw.stat().st_size > 128:
+            if is_valid_pcm_wav(pw):
                 ready_cnt += 1
                 continue
-            rel = job["rel"]
-            tier_hint = "t00" if ("5d" in rel or "00" in rel) else ("t0" if ("1d" in rel or "t0" in rel or "item_" in rel) else "t1")
+            flat_fn = job["rel"]
+            tier_hint = "t00" if ("5d" in flat_fn or "t00" in flat_fn) else ("t0" if ("1d" in flat_fn or "t0" in flat_fn or "item_" in flat_fn) else "t1")
             try:
                 pw.write_bytes(_synth_chime_wav_bytes(tier_hint))
                 ready_cnt += 1
                 fallback_cnt += 1
             except Exception:
                 pass
-        return {"ok": ready_cnt > 0, "count": ready_cnt, "fallback_count": fallback_cnt}
+        return {"ok": ready_cnt > 0, "count": ready_cnt, "fallback_count": fallback_cnt, "engine": engine_used}
 
     def install_and_reload(
         self,
@@ -2250,7 +2716,7 @@ class OfflineFilterEngine:
         market_snap: dict[str, Any] | None = None,
         target_hwnd: int = 0,
     ) -> dict[str, Any]:
-        """离线编译 -> 原子写入无 BOM UTF-8 `.filter` -> 全量合成引用语音 `.wav` -> 可选自动发送 `/reloaditemfilter` 热重载！"""
+        """离线编译 -> 原子写入无 BOM UTF-8 `.filter` -> 扁平根目录写入纯 ASCII 上传音效与 44.1kHz 中文语音 -> 可选 F6 热重载！"""
         from patch_manager import get_poe2_documents_dir, is_poe2_running
 
         compiled = self.compile_filter(filter_cfg, market_snap=market_snap)
@@ -2264,26 +2730,37 @@ class OfflineFilterEngine:
         tmp_path.write_bytes(filter_text.encode("utf-8"))
         tmp_path.replace(out_path)
 
-        # 写入用户上传的本地自定义音效（如有）
+        # 写入用户上传的本地自定义音效：直接落盘至 PoE2 根目录（纯 ASCII 扁平名，彻底淘汰子目录！）
         up_sounds = (filter_cfg or {}).get("uploaded_sounds") or []
+        written_sounds: set[str] = set()
         if isinstance(up_sounds, list) and up_sounds:
-            snd_dir = docs / "poe2lab_sounds"
-            snd_dir.mkdir(parents=True, exist_ok=True)
             for u in up_sounds[:12]:
                 if not isinstance(u, dict):
                     continue
-                ufn = re.sub(r'[\\/:*?"<>|]+', "_", str(u.get("filename") or "").strip())[:60]
-                b64s = str(u.get("data_base64") or u.get("data_b64") or "")
-                if not ufn or not b64s or not ufn.lower().endswith((".wav", ".mp3", ".ogg")):
+                ufn = make_safe_uploaded_sound_filename(str(u.get("filename") or u.get("display_name") or ""))
+                if not ufn:
                     continue
-                if "," in b64s:
-                    b64s = b64s.split(",", 1)[1]
-                try:
-                    raw_audio = base64.b64decode(b64s)
-                    if 64 <= len(raw_audio) <= 2_500_000:
-                        (snd_dir / ufn).write_bytes(raw_audio)
-                except Exception:
-                    pass
+                b64s = str(u.get("data_b64") or u.get("data_base64") or "")
+                if b64s:
+                    if "," in b64s:
+                        b64s = b64s.split(",", 1)[1]
+                    try:
+                        raw_audio = base64.b64decode(b64s)
+                        if 64 <= len(raw_audio) <= 2_500_000:
+                            (docs / ufn).write_bytes(raw_audio)
+                            written_sounds.add(ufn)
+                    except Exception:
+                        pass
+        # 若上传音频已持久化到本地 custom_sounds/ 且被过滤器引用但本次 payload 未携带字节，自动补拷贝到 PoE2 根目录
+        try:
+            sdir = self._custom_sounds_store_dir()
+            for m in re.finditer(r'CustomAlertSound(?:Optional)?\s+"(poe2lab_s_[^"]+)"', filter_text):
+                sfn = m.group(1)
+                if sfn not in written_sounds and (sdir / sfn).is_file():
+                    (docs / sfn).write_bytes((sdir / sfn).read_bytes())
+                    written_sounds.add(sfn)
+        except Exception:
+            pass
 
         voice_res = self._synthesize_voices_offline(
             docs,
@@ -2381,3 +2858,19 @@ def install_and_reload(
         market_snap=market_snap,
         target_hwnd=target_hwnd,
     )
+
+
+def preview_voice_wav(text: str) -> dict[str, Any]:
+    return get_default_engine().preview_voice_wav(text)
+
+
+def save_uploaded_sound(item: dict[str, Any]) -> dict[str, Any]:
+    return get_default_engine().save_uploaded_sound(item)
+
+
+def list_uploaded_sounds() -> list[dict[str, Any]]:
+    return get_default_engine().list_uploaded_sounds()
+
+
+def delete_uploaded_sound(filename: str) -> dict[str, Any]:
+    return get_default_engine().delete_uploaded_sound(filename)

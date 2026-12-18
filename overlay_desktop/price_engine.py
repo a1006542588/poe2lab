@@ -32,6 +32,7 @@ _HIGH_VALUE_PATTERNS: list[tuple[int, tuple[str, ...]]] = [
     (28, ("所有元素抗性", "all elemental resistances", "混沌抗性", "chaos resistance")),
     (26, ("最大生命", "maximum life", "最大能量护盾", "maximum energy shield", "能量护盾提高", "increased energy shield")),
     (24, ("法术伤害", "spell damage", "元素伤害", "elemental damage with attacks", "物理伤害提高", "increased physical damage", "物品稀有度", "rarity of items")),
+    (22, ("allies in your presence", "在场的友军", "存在范围中的友方", "召唤物伤害", "minion damage")),
     (20, ("火焰抗性", "fire resistance", "冰霜抗性", "cold resistance", "闪电抗性", "lightning resistance", "魔力回复", "mana regeneration", "最大魔力", "maximum mana")),
     (16, ("闪避值", "evasion rating", "护甲", "armour", "力量", "strength", "敏捷", "dexterity", "智慧", "intelligence", "所有属性", "all attributes")),
 ]
@@ -147,6 +148,10 @@ def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
     is_attack_wep = cat in ATTACK_WEAPON_CATS
     local_stats = parsed.get("local_stats") or {}
     has_wep_dps = bool(is_attack_wep and float(local_stats.get("total_dps") or 0) >= 60)
+    has_panel_es = bool(cat.startswith("armour.") and cat != "armour.quiver" and float(local_stats.get("energy_shield") or 0) >= 250)
+    has_panel_ev = bool(cat.startswith("armour.") and cat != "armour.quiver" and float(local_stats.get("evasion") or 0) >= 700)
+    has_panel_ar = bool(cat.startswith("armour.") and cat != "armour.quiver" and float(local_stats.get("armour") or 0) >= 700)
+    has_panel_spirit = bool(cat == "weapon.sceptre" and float(local_stats.get("spirit") or 0) >= 120)
 
     scored: list[dict[str, Any]] = []
     for m in (parsed.get("explicits") or []):
@@ -197,8 +202,17 @@ def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
         is_wep_local_dmg = has_wep_dps and any(
             k in blob for k in ("附加", "adds ", "物理伤害提高", "increased physical damage", "命中值", "accuracy")
         )
+        # 高防御面板护甲 / 高精魂权杖若已带 equipment_filters，压低已被面板体现的纯本地防具/精魂%词缀
+        is_panel_covered = (
+            (has_panel_es and any(k in blob for k in ("energy shield", "能量护盾")))
+            or (has_panel_ev and any(k in blob for k in ("evasion", "闪避")))
+            or (has_panel_ar and any(k in blob for k in ("armour", "护甲")))
+            or (has_panel_spirit and any(k in blob for k in ("increased spirit", "精魂提高", "增加#%精魂")))
+        )
         if is_wep_local_dmg:
             score = max(5, score - 42)
+        elif is_panel_covered:
+            score = max(12, score - 24)
 
         score = max(0, min(150, int(score)))
         if score >= 85:
@@ -213,6 +227,7 @@ def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
         m["value_score"] = score
         m["value_grade"] = grade
         m["is_wep_local_dmg"] = is_wep_local_dmg
+        m["is_panel_covered"] = is_panel_covered
         scored.append(m)
 
     scored.sort(key=lambda x: (int(bool(x.get("stat_id"))), int(x.get("value_score") or 0)), reverse=True)
@@ -253,7 +268,7 @@ def _to_stat_filter(m: dict[str, Any], roll_ratio: float = 0.85) -> dict[str, An
 
 
 def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
-    """自动拆出 3 档由严到宽的词缀组合（精准全核态 / 核心双轴价 / 单核胚子保底），自动去重。"""
+    """自动拆出 3 档由严到宽的词缀组合（精准全核态 / 核心双轴价 / 单核胚子保底），支持武器 DPS 及高防防具/高精魂权杖面板筛选，自动去重。"""
     if not parsed or parsed.get("rarity") != "稀有":
         return []
 
@@ -268,13 +283,52 @@ def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
     total_dps = float(ls.get("total_dps") or 0)
     is_attack_wep = cat in ATTACK_WEAPON_CATS and total_dps >= 60
 
+    # P1-6: 高防御面板护甲（ES ≥ 250 / EV ≥ 700 / AR ≥ 700）与高精魂权杖（Spirit ≥ 120）
+    es_v = float(ls.get("energy_shield") or 0)
+    ev_v = float(ls.get("evasion") or 0)
+    ar_v = float(ls.get("armour") or 0)
+    sp_v = float(ls.get("spirit") or 0)
+    equip_f_85: dict[str, int] = {}
+    equip_f_80: dict[str, int] = {}
+    if not is_attack_wep:
+        if cat.startswith("armour.") and cat != "armour.quiver":
+            if es_v >= 250:
+                equip_f_85["es"] = int(math.floor(es_v * 0.85))
+                equip_f_80["es"] = int(math.floor(es_v * 0.80))
+            if ev_v >= 700:
+                equip_f_85["ev"] = int(math.floor(ev_v * 0.85))
+                equip_f_80["ev"] = int(math.floor(ev_v * 0.80))
+            if ar_v >= 700:
+                equip_f_85["ar"] = int(math.floor(ar_v * 0.85))
+                equip_f_80["ar"] = int(math.floor(ar_v * 0.80))
+        elif cat == "weapon.sceptre" and sp_v >= 120:
+            equip_f_85["spirit"] = int(math.floor(sp_v * 0.85))
+            equip_f_80["spirit"] = int(math.floor(sp_v * 0.80))
+
+    eq_label_names = {"es": "护盾", "ev": "闪避", "ar": "护甲", "spirit": "精魂"}
+
+    def _fmt_eq_labels(eqf: dict[str, int] | None) -> list[str]:
+        if not eqf:
+            return []
+        return [f"{eq_label_names.get(k, k)}≥{v}" for k, v in eqf.items() if v]
+
     brackets: list[dict[str, Any]] = []
     seen_sigs: set[str] = set()
 
-    def _add_bracket(key: str, title: str, subtitle: str, mods: list[dict[str, Any]], dps_min: float | None, priority: int) -> None:
+    def _add_bracket(
+        key: str,
+        title: str,
+        subtitle: str,
+        mods: list[dict[str, Any]],
+        dps_min: float | None,
+        priority: int,
+        equip_filters: dict[str, int] | None = None,
+    ) -> None:
         filters = [_to_stat_filter(m) for m in mods if m.get("stat_id")]
-        sig = f"{round(dps_min or 0)}|" + ",".join(sorted(f["stat_id"] for f in filters))
-        if (not filters and not dps_min) or sig in seen_sigs:
+        eqf = {k: int(v) for k, v in (equip_filters or {}).items() if v}
+        eq_sig = ",".join(f"{k}:{v}" for k, v in sorted(eqf.items()))
+        sig = f"{round(dps_min or 0)}|{eq_sig}|" + ",".join(sorted(f["stat_id"] for f in filters))
+        if (not filters and not dps_min and not eqf) or sig in seen_sigs:
             return
         seen_sigs.add(sig)
         brackets.append({
@@ -283,7 +337,8 @@ def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
             "subtitle": subtitle,
             "filters": filters,
             "dps_min": round(dps_min, 1) if dps_min else None,
-            "mod_labels": ([f"秒伤≥{int(round(dps_min))}"] if dps_min else []) + [_mod_short_label(m) for m in mods],
+            "equip_filters": eqf,
+            "mod_labels": ([f"秒伤≥{int(round(dps_min))}"] if dps_min else []) + _fmt_eq_labels(eqf) + [_mod_short_label(m) for m in mods],
             "priority": priority,  # 1=默认并发查, 2=兜底按需补查
         })
 
@@ -305,6 +360,22 @@ def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
             _add_bracket("floor", "破碎胚子保底", f"破碎词缀底材参考 ({_mod_short_label(frac_mods[0])})", frac_mods[:1], None, priority=2)
         else:
             _add_bracket("floor", "武器秒伤保底", f"纯按总秒伤≥{int(dps80)} 保底参考", [], dps80, priority=2)
+    elif equip_f_85:
+        eq_desc = "/".join(_fmt_eq_labels(equip_f_85))
+        eq_desc_80 = "/".join(_fmt_eq_labels(equip_f_80))
+        non_panel = [m for m in filterable if not m.get("is_panel_covered")] or filterable
+        top2 = [m for m in non_panel if (m.get("value_score") or 0) >= 30][:2]
+        if top2:
+            _add_bracket("strict", "精准全核成品", f"{eq_desc} + {len(top2)}条核心词缀", top2, None, priority=1, equip_filters=equip_f_85)
+        if len(top2) >= 2:
+            _add_bracket("core", "面板+核心词", f"{eq_desc} + {_mod_short_label(top2[0])}", top2[:1], None, priority=1, equip_filters=equip_f_85)
+        else:
+            _add_bracket("core", "同面板底价", f"同部位 {eq_desc}", [], None, priority=1, equip_filters=equip_f_85)
+        frac_mods = [m for m in all_filterable if m.get("kind") == "fractured"]
+        if frac_mods:
+            _add_bracket("floor", "破碎胚子保底", f"破碎词缀参考 ({_mod_short_label(frac_mods[0])})", frac_mods[:1], None, priority=2)
+        else:
+            _add_bracket("floor", "面板防御保底", f"纯按 {eq_desc_80} 面板保底参考", [], None, priority=2, equip_filters=equip_f_80)
     else:
         # 档位 1：高价值前 3~4 条词缀（精准全核）
         hi_mods = [m for m in filterable if (m.get("value_score") or 0) >= 38][:4]
@@ -358,20 +429,25 @@ def _fmt_price_label(ex_val: float, d2e: float) -> tuple[str, str]:
 
 
 def denoise_trade_listings(listings: list[dict[str, Any]], d2e: float) -> dict[str, Any]:
-    """智能识别钓鱼压价单/假低价并计算去噪真实成交价与三档卖货定价。"""
+    """P1-5: 智能识别钓鱼压价单/假低价（支持 len>=3，基于中上分位 P60 防过半压价单污染中位数）并计算去噪真实成交价与三档卖货定价。"""
     if not listings:
         return {}
     prices = [float(x.get("exalted_eq") or 0) for x in listings if float(x.get("exalted_eq") or 0) > 0]
     if not prices:
         return {}
 
-    raw_min = min(prices)
-    raw_med = statistics.median(prices)
+    sorted_p = sorted(prices)
+    raw_min = sorted_p[0]
+    raw_med = statistics.median(sorted_p)
+    # 采用 P60 中上分位作为抗压价锚点（即使前 60% 挂单被压价团伙霸屏，P60 仍锚定在真实价格区间！）
+    p60_idx = min(len(sorted_p) - 1, int(math.floor(len(sorted_p) * 0.60)))
+    anchor_p60 = sorted_p[p60_idx]
+
     acct_low_counts: dict[str, int] = {}
     for row in listings:
         p = float(row.get("exalted_eq") or 0)
         acct = str(row.get("account") or "").strip().lower()
-        if acct and p > 0 and p < raw_med * 0.72:
+        if acct and p > 0 and p < anchor_p60 * 0.72:
             acct_low_counts[acct] = acct_low_counts.get(acct, 0) + 1
 
     clean_prices: list[float] = []
@@ -381,13 +457,16 @@ def denoise_trade_listings(listings: list[dict[str, Any]], d2e: float) -> dict[s
         acct = str(row.get("account") or "").strip().lower()
         age_h = _parse_iso_age_hours(row.get("indexed_iso") or row.get("indexed") or "")
         reason = ""
-        if len(prices) >= 4:
-            if acct and acct_low_counts.get(acct, 0) >= 2 and p < raw_med * 0.72:
-                reason = "同卖家多条压价"
-            elif p < raw_med * 0.45:
+        if len(prices) >= 3 and p > 0:
+            if p < anchor_p60 * 0.35:
                 reason = "离群疑似钓鱼低价"
-            elif age_h >= 48.0 and p < raw_med * 0.65:
-                reason = f"挂单超{int(age_h)}h未出"
+            elif len(prices) >= 4:
+                if acct and acct_low_counts.get(acct, 0) >= 2 and p < anchor_p60 * 0.72:
+                    reason = "同卖家多条压价"
+                elif p < raw_med * 0.45:
+                    reason = "离群疑似钓鱼低价"
+                elif age_h >= 48.0 and p < anchor_p60 * 0.65:
+                    reason = f"挂单超{int(age_h)}h未出"
         row["suspect"] = bool(reason)
         row["suspect_reason"] = reason
         if reason:
@@ -396,7 +475,7 @@ def denoise_trade_listings(listings: list[dict[str, Any]], d2e: float) -> dict[s
             clean_prices.append(p)
 
     # 若全部被过滤掉，回退原始价格列表避免空值
-    use_prices = sorted(clean_prices) if len(clean_prices) >= 2 else sorted(prices)
+    use_prices = sorted(clean_prices) if len(clean_prices) >= 2 else sorted_p
     fair_min = use_prices[0]
     fair_med = statistics.median(use_prices)
     p75_idx = min(len(use_prices) - 1, max(0, int(round((len(use_prices) - 1) * 0.75))))

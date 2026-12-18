@@ -495,6 +495,7 @@ def api_filter_export(req: FilterConfigReq):
             lang=req.server_lang,
             voice_lines=req.voice_lines,
             uploaded_sounds=req.uploaded_sounds,
+            voice_manifest=res.get("voice_manifest"),
         )
         zip_name = res["filename"].rsplit(".", 1)[0] + "_PoE2Lab.zip"
         return Response(content=data, media_type="application/zip", headers=_attachment_headers(zip_name))
