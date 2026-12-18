@@ -1628,8 +1628,11 @@ class Datc64Table:
             return
         if len(self.var_data) % 2 == 1:
             self.var_data.append(0)
+        if len(self.var_data) >= 4 and self.var_data[-4:] != b"\x00\x00\x00\x00":
+            self.var_data.extend(b"\x00\x00\x00\x00")
         new_off = len(self.var_data)
-        self.var_data.extend(new_text.encode("utf-16-le") + b"\x00\x00")
+        # PoE2 native .datc64 strings require a 4-byte double-null terminator (0x00 0x00 0x00 0x00)
+        self.var_data.extend(new_text.encode("utf-16-le") + b"\x00\x00\x00\x00")
         self._appended_cache[new_text] = new_off
         self.set_u64(row_idx, col_off, new_off)
 

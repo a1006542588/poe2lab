@@ -3540,11 +3540,13 @@ impl<'a> Datc64Table<'a> {
 #[inline]
 fn is_dat_str_boundary(var: &[u8], off: u64) -> bool {
     if off == 8 {
-        return var.len() >= 10;
+        return var.len() >= 12;
     }
     if let Ok(o) = usize::try_from(off) {
-        o >= 10
-            && o.checked_add(2).map_or(false, |e| e <= var.len())
+        o >= 12
+            && o.checked_add(4).map_or(false, |e| e <= var.len())
+            && var[o - 4] == 0
+            && var[o - 3] == 0
             && var[o - 2] == 0
             && var[o - 1] == 0
     } else {
@@ -3552,21 +3554,47 @@ fn is_dat_str_boundary(var: &[u8], off: u64) -> bool {
     }
 }
 
-/// Zero-allocation validator for UTF-16LE null-terminated strings in `.datc64` var_data.
-/// Returns `Some(has_cjk)` iff valid.
+/// Allowed UTF-16 code points inside genuine English `.datc64` localized text columns.
+/// Rejects binary `foreignrow` / `u64` / `i32` array elements that accidentally fall inside
+/// random Unicode blocks (Tibetan, Thai, Oriya, Coptic, IPA, Tifinagh, combining marks, etc.).
 #[inline]
-fn validate_dat_utf16_str(var: &[u8], off: u64) -> Option<bool> {
+fn is_valid_en_dat_codepoint(u: u16) -> bool {
+    matches!(
+        u,
+        0x0009
+            | 0x000A
+            | 0x000D
+            | 0x0020..=0x007E
+            | 0x00A0..=0x01FF
+            | 0x2000..=0x206F
+            | 0x2122
+            | 0x2190..=0x2199
+            | 0x2212
+            | 0x25CF
+            | 0xFF00..=0xFF5E
+    )
+}
+
+/// Zero-allocation validator for PoE2 UTF-16LE double-null (`0x00 0x00 0x00 0x00`) strings in `.datc64` var_data.
+/// Returns `Some((has_cjk, char_len))` iff valid.
+#[inline]
+fn validate_dat_utf16_str(var: &[u8], off: u64, check_en_chars: bool) -> Option<(bool, usize)> {
     let o = usize::try_from(off).ok()?;
-    if o < 8 || o.checked_add(2).map_or(true, |e| e > var.len()) {
+    if o < 8 || o.checked_add(4).map_or(true, |e| e > var.len()) {
         return None;
     }
     let limit = var.len().min(o.saturating_add(16384));
     let mut cur = o;
     let mut cjk = false;
-    while cur + 2 <= limit {
+    let mut char_len = 0usize;
+    while cur + 4 <= limit {
+        if var[cur] == 0 && var[cur + 1] == 0 && var[cur + 2] == 0 && var[cur + 3] == 0 {
+            return Some((cjk, char_len));
+        }
         let u = u16::from_le_bytes([var[cur], var[cur + 1]]);
         if u == 0 {
-            return Some(cjk);
+            // Single 0x0000 without full 4-byte PoE2 double-null terminator -> not a valid .datc64 string
+            return None;
         }
         if (0xD800..=0xDFFF).contains(&u) {
             return None;
@@ -3574,9 +3602,13 @@ fn validate_dat_utf16_str(var: &[u8], off: u64) -> Option<bool> {
         if u < 0x20 && u != 0x09 && u != 0x0A && u != 0x0D {
             return None;
         }
+        if check_en_chars && !is_valid_en_dat_codepoint(u) {
+            return None;
+        }
         if (0x4E00..=0x9FFF).contains(&u) {
             cjk = true;
         }
+        char_len += 1;
         cur += 2;
     }
     None
@@ -3584,16 +3616,19 @@ fn validate_dat_utf16_str(var: &[u8], off: u64) -> Option<bool> {
 
 fn read_dat_utf16_str(var: &[u8], off: u64) -> Option<String> {
     let o = usize::try_from(off).ok()?;
-    if o < 8 || o.checked_add(2).map_or(true, |e| e > var.len()) {
+    if o < 8 || o.checked_add(4).map_or(true, |e| e > var.len()) {
         return None;
     }
     let limit = var.len().min(o.saturating_add(16384));
     let mut cur = o;
     let mut out = String::new();
-    while cur + 2 <= limit {
+    while cur + 4 <= limit {
+        if var[cur] == 0 && var[cur + 1] == 0 && var[cur + 2] == 0 && var[cur + 3] == 0 {
+            return Some(out);
+        }
         let u = u16::from_le_bytes([var[cur], var[cur + 1]]);
         if u == 0 {
-            return Some(out);
+            return None;
         }
         if (0xD800..=0xDFFF).contains(&u) {
             return None;
@@ -3618,32 +3653,48 @@ fn discover_localized_dat_cols(
     let rc = tc.row_count;
     let rl = tc.row_len;
 
-    let mut all_scalar_cols: Vec<usize> = Vec::new();
-    let mut loc_scalar_cols: Vec<usize> = Vec::new();
+    struct CandScalar {
+        off: usize,
+        tc_cjk_rows: usize,
+        tc_en_diff_cjk: usize,
+        ptrs_tc: Vec<u64>,
+        cjk_flags: Vec<bool>,
+        en_lens: Vec<usize>,
+    }
 
-    // 1) Discover scalar `string` columns (u64 offset into var_data)
+    // 1) Pass 1: Collect candidate scalar `string` columns using strict 4-byte null termination + EN charset validation
+    let mut cands: Vec<CandScalar> = Vec::new();
     let mut off = 0usize;
     while off + 8 <= rl {
         let mut ok = true;
         let mut tc_cjk_rows = 0usize;
+        let mut tc_en_diff_cjk = 0usize;
         let mut tc_boundary_hits = 0usize;
         let mut en_boundary_hits = 0usize;
+        let mut ptrs_tc = Vec::with_capacity(rc);
+        let mut cjk_flags = Vec::with_capacity(rc);
+        let mut en_lens = Vec::with_capacity(rc);
 
         for r in 0..rc {
             let ut = tc.read_u64_cell(r, off);
-            let Some(tc_cjk) = validate_dat_utf16_str(tc.var_data, ut) else {
+            let Some((tc_cjk, tc_len)) = validate_dat_utf16_str(tc.var_data, ut, false) else {
                 ok = false;
                 break;
             };
             let tb = is_dat_str_boundary(tc.var_data, ut);
+            let mut elen = tc_len;
             if let Some(et) = en {
                 let ue = et.read_u64_cell(r, off);
-                if validate_dat_utf16_str(et.var_data, ue).is_none() {
+                let Some((en_cjk, e_len)) = validate_dat_utf16_str(et.var_data, ue, true) else {
                     ok = false;
                     break;
-                }
+                };
+                elen = e_len;
                 if is_dat_str_boundary(et.var_data, ue) {
                     en_boundary_hits += 1;
+                }
+                if tc_cjk && !en_cjk {
+                    tc_en_diff_cjk += 1;
                 }
             } else if !tb {
                 ok = false;
@@ -3655,6 +3706,9 @@ fn discover_localized_dat_cols(
             if tc_cjk {
                 tc_cjk_rows += 1;
             }
+            ptrs_tc.push(ut);
+            cjk_flags.push(tc_cjk);
+            en_lens.push(elen);
         }
 
         if ok {
@@ -3664,15 +3718,112 @@ fn discover_localized_dat_cols(
                 tc_boundary_hits == rc
             };
             if boundary_ok {
-                all_scalar_cols.push(off);
-                if tc_cjk_rows >= 1 {
-                    loc_scalar_cols.push(off);
-                }
+                cands.push(CandScalar {
+                    off,
+                    tc_cjk_rows,
+                    tc_en_diff_cjk,
+                    ptrs_tc,
+                    cjk_flags,
+                    en_lens,
+                });
                 off += 8;
                 continue;
             }
         }
         off += 1;
+    }
+
+    // 1b) Pass 2: Filter out empty/mixed `(u64 count, u64 ptr)` array pointer halves!
+    // In PoE2 .datc64, an empty array `(count=0, ptr=var_cursor)` stores the current var_data cursor
+    // (either 8 or the exact offset of the next real string column in row r or row r+1).
+    let mut col_ptr_sets: Vec<(usize, HashSet<u64>)> = Vec::with_capacity(cands.len());
+    for c in &cands {
+        let s: HashSet<u64> = c.ptrs_tc.iter().copied().collect();
+        col_ptr_sets.push((c.off, s));
+    }
+
+    let mut all_scalar_cols: Vec<usize> = Vec::new();
+    let mut loc_scalar_cols: Vec<usize> = Vec::new();
+
+    for c in &cands {
+        let mut is_array_ptr_half = false;
+        if c.off >= 8 {
+            let mut all_prev_zero = true;
+            let mut all_small_eq = true;
+            for r in 0..rc {
+                let ct_t = tc.read_u64_cell(r, c.off - 8);
+                if ct_t != 0 {
+                    all_prev_zero = false;
+                }
+                if ct_t > 512 {
+                    all_small_eq = false;
+                }
+                if let Some(et) = en {
+                    let ct_e = et.read_u64_cell(r, c.off - 8);
+                    if ct_e != ct_t {
+                        all_prev_zero = false;
+                        all_small_eq = false;
+                    }
+                }
+            }
+            if all_prev_zero {
+                let mut other_ptrs: HashSet<u64> = HashSet::new();
+                for (o2, pset) in &col_ptr_sets {
+                    if *o2 != c.off {
+                        other_ptrs.extend(pset.iter().copied());
+                    }
+                }
+                let shared_hits = c
+                    .ptrs_tc
+                    .iter()
+                    .filter(|&&p| p == 8 || other_ptrs.contains(&p))
+                    .count();
+                if shared_hits * 100 >= rc * 80 || (rc > 1 && c.ptrs_tc.iter().all(|&p| p == 8)) {
+                    is_array_ptr_half = true;
+                }
+            } else if all_small_eq {
+                let mut other_ptrs: HashSet<u64> = HashSet::new();
+                for (o2, pset) in &col_ptr_sets {
+                    if *o2 != c.off {
+                        other_ptrs.extend(pset.iter().copied());
+                    }
+                }
+                let mut z_total = 0usize;
+                let mut z_shared = 0usize;
+                let mut nz_total = 0usize;
+                let mut nz_cjk = 0usize;
+                let mut nz_short_id = 0usize;
+                for r in 0..rc {
+                    let ct_t = tc.read_u64_cell(r, c.off - 8);
+                    if ct_t == 0 {
+                        z_total += 1;
+                        let p = c.ptrs_tc[r];
+                        if p == 8 || other_ptrs.contains(&p) {
+                            z_shared += 1;
+                        }
+                    } else {
+                        nz_total += 1;
+                        if c.cjk_flags[r] {
+                            nz_cjk += 1;
+                        }
+                        if c.en_lens[r] <= 1 {
+                            nz_short_id += 1;
+                        }
+                    }
+                }
+                if z_total > 0 && z_shared == z_total && nz_total > 0 && (nz_cjk == 0 || nz_short_id == nz_total) {
+                    is_array_ptr_half = true;
+                }
+            }
+        }
+        if is_array_ptr_half {
+            continue;
+        }
+        all_scalar_cols.push(c.off);
+        let en_ok = en.is_none() || c.tc_en_diff_cjk >= 1;
+        if c.tc_cjk_rows >= 1 && en_ok {
+            loc_scalar_cols.push(c.off);
+        }
     }
 
     // Build byte occupancy mask of discovered scalar columns
@@ -3758,7 +3909,7 @@ fn discover_localized_dat_cols(
                             ok = false;
                             break;
                         }
-                        let Some(tc_cjk) = validate_dat_utf16_str(tc.var_data, ut) else {
+                        let Some((tc_cjk, _)) = validate_dat_utf16_str(tc.var_data, ut, false) else {
                             ok = false;
                             break;
                         };
@@ -3770,7 +3921,7 @@ fn discover_localized_dat_cols(
                                 ok = false;
                                 break;
                             }
-                            let Some(en_cjk) = validate_dat_utf16_str(et.var_data, ue) else {
+                            let Some((en_cjk, _)) = validate_dat_utf16_str(et.var_data, ue, true) else {
                                 ok = false;
                                 break;
                             };
@@ -3834,16 +3985,17 @@ fn append_dat_utf16_str(
     if var_data.len() % 2 != 0 {
         var_data.push(0);
     }
-    // Guarantee `0x00 0x00` string boundary right before every appended string
+    // Guarantee native PoE2 4-byte double-null (`0x00 0x00 0x00 0x00`) boundary before every appended string
     let n = var_data.len();
-    if n >= 2 && (var_data[n - 2] != 0 || var_data[n - 1] != 0) {
-        var_data.extend_from_slice(&[0u8, 0u8]);
+    if n >= 4 && var_data[n - 4..n] != [0u8, 0u8, 0u8, 0u8] {
+        var_data.extend_from_slice(&[0u8, 0u8, 0u8, 0u8]);
     }
     let off = var_data.len() as u64;
     for u in s.encode_utf16() {
         var_data.extend_from_slice(&u.to_le_bytes());
     }
-    var_data.extend_from_slice(&0u16.to_le_bytes());
+    // Native PoE2 .datc64 STRING_TERMINATOR = 4 zero bytes (`0x00 0x00 0x00 0x00`)!
+    var_data.extend_from_slice(&[0u8, 0u8, 0u8, 0u8]);
     cache.insert(s.to_string(), off);
     off
 }
@@ -6547,5 +6699,86 @@ mod tests {
         assert!(m_after.ggpk_orig_idx_hash.is_empty());
 
         let _ = fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn test_datc64_never_corrupts_empty_array_or_foreignrow_ptrs_and_writes_4null() {
+        // Synthetic PoE2 .datc64 with:
+        //   col 0..8   : real localized string (Name)
+        //   col 8..24  : empty foreignrow[] (count=0, ptr=same as col 0 — GGG cursor sharing!)
+        //   col 24..40 : mixed foreignrow[] (row 0 empty ptr=8, row 1 count=1 ptr -> binary row_idx 0x5A23 + 0x00000000!)
+        let gl_tmp = env::temp_dir().join(format!("poe2_gl_dat_test_{}.json", std::process::id()));
+        fs::write(
+            &gl_tmp,
+            r#"{"char_map":{"傷":"伤","害":"害","體":"体"},"var_len_phrases":{},"equal_len_phrases":{}}"#,
+        )
+        .unwrap();
+        let gl = Glossary::load(&gl_tmp).unwrap();
+        let _ = fs::remove_file(&gl_tmp);
+
+        let build_tbl = |s0: &str, s1: &str| -> Vec<u8> {
+            let mut var: Vec<u8> = vec![0xBB; 8];
+            let off_s0 = var.len() as u64; // 8
+            for u in s0.encode_utf16() {
+                var.extend_from_slice(&u.to_le_bytes());
+            }
+            var.extend_from_slice(&[0, 0, 0, 0]);
+            let off_s1 = var.len() as u64;
+            for u in s1.encode_utf16() {
+                var.extend_from_slice(&u.to_le_bytes());
+            }
+            var.extend_from_slice(&[0, 0, 0, 0]);
+            let off_arr = var.len() as u64;
+            // foreignrow element with row_idx = 0x5A23 (looks like CJK U+5A23 + 0x00000000!)
+            var.extend_from_slice(&0x5A23u64.to_le_bytes());
+            var.extend_from_slice(&0u64.to_le_bytes());
+
+            let mut fixed = Vec::new();
+            // Row 0: Name=off_s0, EmptyArr=(0, off_s0), MixedArr=(0, 8)
+            fixed.extend_from_slice(&off_s0.to_le_bytes());
+            fixed.extend_from_slice(&0u64.to_le_bytes());
+            fixed.extend_from_slice(&off_s0.to_le_bytes());
+            fixed.extend_from_slice(&0u64.to_le_bytes());
+            fixed.extend_from_slice(&8u64.to_le_bytes());
+            // Row 1: Name=off_s1, EmptyArr=(0, off_s1), MixedArr=(1, off_arr)
+            fixed.extend_from_slice(&off_s1.to_le_bytes());
+            fixed.extend_from_slice(&0u64.to_le_bytes());
+            fixed.extend_from_slice(&off_s1.to_le_bytes());
+            fixed.extend_from_slice(&1u64.to_le_bytes());
+            fixed.extend_from_slice(&off_arr.to_le_bytes());
+
+            let mut out = Vec::new();
+            out.extend_from_slice(&2u32.to_le_bytes());
+            out.extend_from_slice(&fixed);
+            out.extend_from_slice(&var);
+            out
+        };
+
+        let tc_raw = build_tbl("額外傷害", "身體防禦");
+        let en_raw = build_tbl("Extra Damage", "Body Defence");
+        let tc_orig = Datc64Table::parse(&tc_raw).unwrap();
+        let en_orig = Datc64Table::parse(&en_raw).unwrap();
+
+        let (sc, ar) = discover_localized_dat_cols(&tc_orig, Some(&en_orig));
+        assert_eq!(sc, vec![0], "MUST detect ONLY col 0 (real string), NEVER array ptrs at 16 or 32!");
+        assert!(ar.is_empty());
+
+        let (patched_opt, st) = patch_datc64_for_zh_cn("test.datc64", &tc_raw, Some(&en_raw), &gl).unwrap();
+        let patched = patched_opt.expect("must patch col 0");
+        assert_eq!(st.scalar_cols, 1);
+        assert_eq!(st.cells_converted, 2);
+
+        let pt = Datc64Table::parse(&patched).unwrap();
+        // Verify col 0 converted & terminated with 4 zero bytes (0x00 0x00 0x00 0x00)!
+        assert_eq!(read_dat_utf16_str(pt.var_data, pt.read_u64_cell(0, 0)).unwrap(), "額外伤害");
+        assert_eq!(read_dat_utf16_str(pt.var_data, pt.read_u64_cell(1, 0)).unwrap(), "身体防禦");
+        assert!(pt.var_data.ends_with(&[0, 0, 0, 0]), "var_data must end with 4-byte PoE2 double-null!");
+        // Verify array columns at 8..24 and 24..40 were 100% UNTOUCHED!
+        for r in 0..2 {
+            assert_eq!(pt.read_u64_cell(r, 8), tc_orig.read_u64_cell(r, 8));
+            assert_eq!(pt.read_u64_cell(r, 16), tc_orig.read_u64_cell(r, 16));
+            assert_eq!(pt.read_u64_cell(r, 24), tc_orig.read_u64_cell(r, 24));
+            assert_eq!(pt.read_u64_cell(r, 32), tc_orig.read_u64_cell(r, 32));
+        }
     }
 }
