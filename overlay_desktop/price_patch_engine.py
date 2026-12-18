@@ -2992,7 +2992,17 @@ class PricePatchEngine:
 
                     zh_res = self._run_tool(zh_cmd, timeout=180)
                     if not zh_res.get("ok"):
-                        err_msg = f"写入国际服完整汉化失败：{zh_res.get('error')}"
+                        raw_zh_err = str(zh_res.get("error") or "")
+                        if "[third_party_bundle_missing]" in raw_zh_err or "enibundle" in raw_zh_err.lower():
+                            clean_err = raw_zh_err.replace("[third_party_bundle_missing]", "").strip()
+                            err_msg = (
+                                f"检测到客户端残留残缺的第三方补丁索引（{clean_err}）："
+                                "该第三方分包在 Content.ggpk 与游戏磁盘目录中均已不存在（通常是此前安装过其他汉化补丁如 EniBundle，随后游戏更新清理了分包文件但索引未还原）。"
+                                "解决方法：① 请先在旧补丁工具内点「还原/卸载」，或在游戏启动器/Steam 中「验证游戏文件完整性」恢复原版索引；"
+                                "② 恢复原版后再回来一键写入流放实验室完整汉化与功能补丁即可！"
+                            )
+                        else:
+                            err_msg = f"写入国际服完整汉化失败：{raw_zh_err}"
                         _emit(100, "国际服汉化写入失败（已自动保护原文件）", err_msg, "error")
                         return {"ok": False, "error": err_msg}
 
@@ -3422,7 +3432,18 @@ class PricePatchEngine:
                                     ext_res = fb_res
                     if not ext_res.get("ok"):
                         zh_note = "（注意：国际服汉化层已安全写入，仅功能补丁阶段未完成，可重新点击写入补丁重试或一键还原）" if global_zh_active else ""
-                        err_msg = f"解包游戏原表失败：{ext_res.get('error')}{zh_note}"
+                        raw_ext_err = str(ext_res.get("error") or "")
+                        if "[third_party_bundle_missing]" in raw_ext_err or "enibundle" in raw_ext_err.lower():
+                            clean_err = raw_ext_err.replace("[third_party_bundle_missing]", "").strip()
+                            err_msg = (
+                                f"检测到客户端残留残缺的第三方补丁索引（{clean_err}）："
+                                "该第三方分包在 Content.ggpk 与游戏磁盘目录中均已不存在（通常是此前安装过其他汉化补丁如 EniBundle，随后游戏更新清理了分包文件但索引未还原）。"
+                                "解决方法：① 请先在旧补丁工具内点「还原/卸载」，或在游戏启动器/Steam 中「验证游戏文件完整性」恢复原版索引；"
+                                "② 恢复原版后，直接开启本工具自带的「国际服完整汉化」与功能补丁一键写入即可！"
+                                f"{zh_note}"
+                            )
+                        else:
+                            err_msg = f"解包游戏原表失败：{raw_ext_err}{zh_note}"
                         _emit(100, "解包失败", err_msg, "error")
                         fail_ret: dict[str, Any] = {"ok": False, "error": err_msg}
                         if global_zh_active:

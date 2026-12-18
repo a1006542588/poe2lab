@@ -11,10 +11,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "2.7.8"
-HOTFIX_VERSION = "2.7.8.0"
-PATCH_ENGINE_VERSION = "2.7.8"
-PATCH_ENGINE_SUMMARY = "紧急根治国际服完整简中汉化选角色进图/进藏身处闪退（0xC0000005）：修复 .datc64 自动列嗅探误改 30 个空/混合数组指针列（含 characterpanelstats / chests / acts / endgamemaps / shrines 等核心表），并将全链路 .datc64 字符串统一升级为游戏原生 4 字节双空终止符（0x00000000）"
+APP_VERSION = "2.7.9"
+HOTFIX_VERSION = "2.7.9.0"
+PATCH_ENGINE_VERSION = "2.7.9"
+PATCH_ENGINE_SUMMARY = "修复国际服官服独立端（Content.ggpk）叠加第三方汉化补丁（如 EniBundle/Localization）时报错 not found in Content.ggpk 的兼容问题：新增独立端磁盘散包回退（Bundles2/ 散文件 + GGPK 多路径/扁平路径 + 非空终止名兼容），并在第三方旧分包已被游戏更新彻底删除时输出清晰中文修复指引"
 APP_NAME = "PoE2LabOverlay"
 
 

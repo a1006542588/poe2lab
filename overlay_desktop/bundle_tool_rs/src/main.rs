@@ -1183,8 +1183,9 @@ impl GgpkArchive {
 
     fn read_name_bytes(&self, buf: &[u8], char_count: usize) -> String {
         if self.version == 4 {
+            let max_c = char_count.min(buf.len() / 4);
             let mut s = String::new();
-            for i in 0..char_count.saturating_sub(1) {
+            for i in 0..max_c {
                 let cp = u32::from_le_bytes(buf[i * 4..i * 4 + 4].try_into().unwrap());
                 if cp == 0 {
                     break;
@@ -1195,8 +1196,9 @@ impl GgpkArchive {
             }
             s
         } else {
-            let mut u16s = Vec::with_capacity(char_count);
-            for i in 0..char_count.saturating_sub(1) {
+            let max_c = char_count.min(buf.len() / 2);
+            let mut u16s = Vec::with_capacity(max_c);
+            for i in 0..max_c {
                 let u = u16::from_le_bytes(buf[i * 2..i * 2 + 2].try_into().unwrap());
                 if u == 0 {
                     break;
@@ -1362,6 +1364,42 @@ impl GgpkArchive {
                 cur_dir = self.read_dir(off)?;
             } else {
                 return Ok(None);
+            }
+        }
+        Ok(None)
+    }
+
+    fn find_bundle_file_resilient(&mut self, rel_with_ext: &str) -> Result<Option<GgpkFile>, String> {
+        let norm = rel_with_ext.replace('\\', "/");
+        let norm = norm.trim_start_matches('/');
+        if let Some(f) = self.find_file_path(&format!("Bundles2/{}", norm))? {
+            return Ok(Some(f));
+        }
+        if let Some(f) = self.find_file_path(norm)? {
+            return Ok(Some(f));
+        }
+        if let Some(f) = self.find_file_path(&format!("Bundles2/Content/{}", norm))? {
+            return Ok(Some(f));
+        }
+        // Fallback: third-party patcher stored the full relative path as a flat FILE entry inside Bundles2
+        let want_low = norm.to_ascii_lowercase();
+        let root_dir = self.read_dir(self.root_dir_offset)?;
+        if let Some((_, b2_tag, b2_off)) = self.find_child_in_dir(&root_dir, "Bundles2")? {
+            if &b2_tag == b"PDIR" {
+                let b2_dir = self.read_dir(b2_off)?;
+                for e in &b2_dir.entries {
+                    if let Ok((tag, nm, _)) = self.read_record_name_and_tag(e.offset) {
+                        if &tag == b"FILE" {
+                            let nm_norm = nm
+                                .replace('\\', "/")
+                                .trim_start_matches('/')
+                                .to_ascii_lowercase();
+                            if nm_norm == want_low {
+                                return Ok(Some(self.read_file_meta(e.offset)?));
+                            }
+                        }
+                    }
+                }
             }
         }
         Ok(None)
@@ -1684,19 +1722,87 @@ fn read_current_index_bytes(client: &ClientKind) -> Result<Vec<u8>, String> {
     }
 }
 
+fn normalize_bundle_rel_with_ext(bundle_name_no_ext: &str) -> String {
+    let mut s = bundle_name_no_ext.replace('\\', "/");
+    while s.starts_with('/') {
+        s.remove(0);
+    }
+    if s.len() >= 9 && s[..9].eq_ignore_ascii_case("bundles2/") {
+        s = s[9..].to_string();
+    }
+    if !s.to_ascii_lowercase().ends_with(".bundle.bin") {
+        s.push_str(".bundle.bin");
+    }
+    s
+}
+
+fn read_ggpk_bundle_with_disk_fallback(
+    ggpk_path: &Path,
+    g: &mut GgpkArchive,
+    bundle_name_no_ext: &str,
+) -> Result<Vec<u8>, String> {
+    let rel_with_ext = normalize_bundle_rel_with_ext(bundle_name_no_ext);
+    if let Some(f) = g.find_bundle_file_resilient(&rel_with_ext)? {
+        return g.read_file_bytes(&f);
+    }
+    // Disk loose-file fallback: PoE2 Standalone loads loose bundles from <game_dir>/Bundles2/<rel>
+    // (commonly used by third-party localization/mod bundles such as EniBundle/Localization/<guid>/0.bundle.bin).
+    if let Some(game_dir) = ggpk_path.parent() {
+        let rel_os = rel_with_ext.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let disk_candidates = [
+            game_dir.join("Bundles2").join(&rel_os),
+            game_dir.join(&rel_os),
+            game_dir.join("Bundles2").join("Content").join(&rel_os),
+        ];
+        for cand in &disk_candidates {
+            if cand.is_file() {
+                return fs::read(cand).map_err(|e| {
+                    format!("Failed reading disk loose bundle {}: {}", cand.display(), e)
+                });
+            }
+        }
+    }
+    let tp_hint = if !is_any_custom_bundle(bundle_name_no_ext)
+        && !is_known_official_bundle_name(bundle_name_no_ext)
+    {
+        " [third_party_bundle_missing]"
+    } else {
+        ""
+    };
+    Err(format!(
+        "Bundle Bundles2/{} not found in Content.ggpk or disk Bundles2/{}",
+        rel_with_ext, tp_hint
+    ))
+}
+
 fn read_bundle_bytes(client: &ClientKind, bundle_name_no_ext: &str) -> Result<Vec<u8>, String> {
-    let rel_with_ext = format!("{}.bundle.bin", bundle_name_no_ext);
+    let rel_with_ext = normalize_bundle_rel_with_ext(bundle_name_no_ext);
     match client {
         ClientKind::Bundles2(b2_dir) => {
             let p = b2_dir.join(rel_with_ext.replace('/', std::path::MAIN_SEPARATOR_STR));
-            fs::read(&p).map_err(|e| format!("Failed reading bundle {}: {}", p.display(), e))
+            if p.is_file() {
+                return fs::read(&p)
+                    .map_err(|e| format!("Failed reading bundle {}: {}", p.display(), e));
+            }
+            if let Some(game_dir) = b2_dir.parent() {
+                let alt = game_dir.join(rel_with_ext.replace('/', std::path::MAIN_SEPARATOR_STR));
+                if alt.is_file() {
+                    return fs::read(&alt)
+                        .map_err(|e| format!("Failed reading bundle {}: {}", alt.display(), e));
+                }
+            }
+            let tp_hint = if !is_any_custom_bundle(bundle_name_no_ext)
+                && !is_known_official_bundle_name(bundle_name_no_ext)
+            {
+                " [third_party_bundle_missing]"
+            } else {
+                ""
+            };
+            Err(format!("Failed reading bundle {}: file not found{}", p.display(), tp_hint))
         }
         ClientKind::Ggpk(ggpk_path) => {
             let mut g = GgpkArchive::open(ggpk_path, false)?;
-            let f = g
-                .find_file_path(&format!("Bundles2/{}", rel_with_ext))?
-                .ok_or_else(|| format!("Bundle Bundles2/{} not found in Content.ggpk", rel_with_ext))?;
-            g.read_file_bytes(&f)
+            read_ggpk_bundle_with_disk_fallback(ggpk_path, &mut g, bundle_name_no_ext)
         }
     }
 }
@@ -1706,21 +1812,14 @@ fn read_bundle_bytes_cached_ggpk(
     ggpk_cache: &mut Option<GgpkArchive>,
     bundle_name_no_ext: &str,
 ) -> Result<Vec<u8>, String> {
-    let rel_with_ext = format!("{}.bundle.bin", bundle_name_no_ext);
     match client {
-        ClientKind::Bundles2(b2_dir) => {
-            let p = b2_dir.join(rel_with_ext.replace('/', std::path::MAIN_SEPARATOR_STR));
-            fs::read(&p).map_err(|e| format!("Failed reading bundle {}: {}", p.display(), e))
-        }
+        ClientKind::Bundles2(_) => read_bundle_bytes(client, bundle_name_no_ext),
         ClientKind::Ggpk(ggpk_path) => {
             if ggpk_cache.is_none() {
                 *ggpk_cache = Some(GgpkArchive::open(ggpk_path, false)?);
             }
             let g = ggpk_cache.as_mut().unwrap();
-            let f = g
-                .find_file_path(&format!("Bundles2/{}", rel_with_ext))?
-                .ok_or_else(|| format!("Bundle Bundles2/{} not found in Content.ggpk", rel_with_ext))?;
-            g.read_file_bytes(&f)
+            read_ggpk_bundle_with_disk_fallback(ggpk_path, g, bundle_name_no_ext)
         }
     }
 }
@@ -6780,5 +6879,135 @@ mod tests {
             assert_eq!(pt.read_u64_cell(r, 24), tc_orig.read_u64_cell(r, 24));
             assert_eq!(pt.read_u64_cell(r, 32), tc_orig.read_u64_cell(r, 32));
         }
+    }
+
+    #[test]
+    fn test_ggpk_reads_third_party_enibundle_from_disk_loose_file() {
+        // Reproduce Standalone Content.ggpk whose Bundles2/_.index.bin references a third-party
+        // EniBundle/Localization/<uuid>/0.bundle.bin stored as a loose file on disk under <game_dir>/Bundles2/
+        let base_tmp = env::temp_dir().join(format!(
+            "poe2_enibundle_disk_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let game_dir = base_tmp.join("game");
+        let bak_dir = base_tmp.join("bak");
+        let out_dir = base_tmp.join("out");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::create_dir_all(&bak_dir).unwrap();
+
+        let eni_rel = "EniBundle/Localization/bfd27321-243f-4c45-a3c7-68ceccc9aeb1/0";
+        let vpath = "data/balance/traditional chinese/baseitemtypes.datc64";
+        let payload = b"FAKE_ENIBUNDLE_DATC64_PAYLOAD_1234567890";
+        let eni_bundle_bytes = encode_bundle_uncompressed_kraken(payload).unwrap();
+
+        // Place EniBundle ONLY on disk under <game_dir>/Bundles2/EniBundle/Localization/.../0.bundle.bin
+        let loose_path = game_dir
+            .join("Bundles2")
+            .join(format!("{}.bundle.bin", eni_rel).replace('/', std::path::MAIN_SEPARATOR_STR));
+        fs::create_dir_all(loose_path.parent().unwrap()).unwrap();
+        fs::write(&loose_path, &eni_bundle_bytes).unwrap();
+
+        // Build minimal _.index.bin referencing eni_rel (NOT inside Content.ggpk!)
+        let idx = BundleIndex {
+            bundles: vec![BundleRec {
+                name: eni_rel.to_string(),
+                uncompressed_size: payload.len() as u32,
+            }],
+            files: vec![FileRec {
+                path_hash: murmur_hash_64a(vpath),
+                bundle_index: 0,
+                offset: 0,
+                size: payload.len() as u32,
+            }],
+            dirs: vec![],
+            dir_bundle_raw: encode_bundle_uncompressed_kraken(&[]).unwrap(),
+            use_murmur: true,
+        };
+        let idx_bytes = idx.serialize().unwrap();
+
+        // Write synthetic Content.ggpk v3 containing ONLY Bundles2/_.index.bin + Bundles2/Content
+        let ggpk_path = game_dir.join("Content.ggpk");
+        let mut buf: Vec<u8> = Vec::new();
+        buf.extend_from_slice(&28u32.to_le_bytes());
+        buf.extend_from_slice(b"GGPK");
+        buf.extend_from_slice(&3u32.to_le_bytes());
+        buf.extend_from_slice(&0u64.to_le_bytes());
+        buf.extend_from_slice(&0u64.to_le_bytes());
+
+        let write_u16z = |name: &str| -> (u32, Vec<u8>) {
+            let mut v = Vec::new();
+            let mut cnt = 0u32;
+            for u in name.encode_utf16() {
+                v.extend_from_slice(&u.to_le_bytes());
+                cnt += 1;
+            }
+            v.extend_from_slice(&0u16.to_le_bytes());
+            (cnt + 1, v)
+        };
+        let append_file = |buf: &mut Vec<u8>, name: &str, data: &[u8]| -> u64 {
+            let off = buf.len() as u64;
+            let (nlen, nb) = write_u16z(name);
+            let h = sha256_bytes(data);
+            let rlen = (44 + nb.len() + data.len()) as u32;
+            buf.extend_from_slice(&rlen.to_le_bytes());
+            buf.extend_from_slice(b"FILE");
+            buf.extend_from_slice(&nlen.to_le_bytes());
+            buf.extend_from_slice(&h);
+            buf.extend_from_slice(&nb);
+            buf.extend_from_slice(data);
+            off
+        };
+        let append_dir = |buf: &mut Vec<u8>, name: &str, mut ents: Vec<(u32, u64)>| -> u64 {
+            ents.sort_by_key(|x| x.0);
+            let off = buf.len() as u64;
+            let (nlen, nb) = write_u16z(name);
+            let h = sha256_bytes(name.as_bytes());
+            let rlen = (48 + nb.len() + ents.len() * 12) as u32;
+            buf.extend_from_slice(&rlen.to_le_bytes());
+            buf.extend_from_slice(b"PDIR");
+            buf.extend_from_slice(&nlen.to_le_bytes());
+            buf.extend_from_slice(&(ents.len() as u32).to_le_bytes());
+            buf.extend_from_slice(&h);
+            buf.extend_from_slice(&nb);
+            for (nh, co) in ents {
+                buf.extend_from_slice(&nh.to_le_bytes());
+                buf.extend_from_slice(&co.to_le_bytes());
+            }
+            off
+        };
+        let idx_off = append_file(&mut buf, "_.index.bin", &idx_bytes);
+        let content_off = append_dir(&mut buf, "Content", vec![]);
+        let b2_off = append_dir(
+            &mut buf,
+            "Bundles2",
+            vec![
+                (murmur2_ggpk_name("_.index.bin", 3), idx_off),
+                (murmur2_ggpk_name("Content", 3), content_off),
+            ],
+        );
+        let root_off = append_dir(&mut buf, "", vec![(murmur2_ggpk_name("Bundles2", 3), b2_off)]);
+        buf[12..20].copy_from_slice(&root_off.to_le_bytes());
+        fs::write(&ggpk_path, &buf).unwrap();
+
+        // 1) Extract must succeed via disk loose-file fallback!
+        let ext = cmd_extract(&game_dir, &bak_dir, &out_dir, &[vpath.to_string()], false).unwrap();
+        assert_eq!(ext["ok"], true);
+        let ext_path = out_dir.join(vpath.replace('/', std::path::MAIN_SEPARATOR_STR));
+        assert_eq!(fs::read(&ext_path).unwrap(), payload);
+
+        // 2) If loose file is genuinely deleted on disk too, error must tag [third_party_bundle_missing]
+        fs::remove_file(&loose_path).unwrap();
+        let err = cmd_extract(&game_dir, &bak_dir, &out_dir, &[vpath.to_string()], false).unwrap_err();
+        assert!(
+            err.contains("[third_party_bundle_missing]"),
+            "missing third-party bundle error should include marker, got: {}",
+            err
+        );
+
+        let _ = fs::remove_dir_all(&base_tmp);
     }
 }
