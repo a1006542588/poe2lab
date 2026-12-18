@@ -81,6 +81,8 @@
       cn_de_rate: 180,
       cn_mult: 1.0,
       hotkeys_enabled: true,
+      hotkeys_game_only: true,
+      auto_elevate_admin: false,
       always_on_top: true,
       compact_mode: false,
       campaign_active_char: "1.0 主号",
@@ -3712,6 +3714,14 @@
     if (amt) amt.checked = Boolean(c.auto_multi_tier !== false);
     const hk = document.getElementById("set-hk-enabled");
     if (hk) hk.checked = Boolean(c.hotkeys_enabled !== false);
+    const hkGo = document.getElementById("set-hk-game-only");
+    if (hkGo) hkGo.checked = Boolean(c.hotkeys_game_only !== false);
+    const hkGoQ = document.getElementById("hk-quick-game-only");
+    if (hkGoQ) hkGoQ.checked = Boolean(c.hotkeys_game_only !== false);
+    const autoAdm = document.getElementById("set-auto-elevate-admin");
+    if (autoAdm) autoAdm.checked = Boolean(c.auto_elevate_admin);
+    const autoAdmQ = document.getElementById("hk-quick-auto-admin");
+    if (autoAdmQ) autoAdmQ.checked = Boolean(c.auto_elevate_admin);
     const pm = document.getElementById("set-popup-mode");
     if (pm) pm.checked = Boolean(c.popup_mode !== false);
     const pa = document.getElementById("set-popup-autohide");
@@ -3741,6 +3751,8 @@
       cn_sync_token: getVal("set-cn-sync-token"),
       auto_multi_tier: Boolean(document.getElementById("set-auto-multi-tier")?.checked),
       hotkeys_enabled: Boolean(document.getElementById("set-hk-enabled")?.checked),
+      hotkeys_game_only: Boolean(document.getElementById("set-hk-game-only")?.checked),
+      auto_elevate_admin: Boolean(document.getElementById("set-auto-elevate-admin")?.checked),
       popup_mode: Boolean(document.getElementById("set-popup-mode")?.checked),
       popup_auto_hide: Boolean(document.getElementById("set-popup-autohide")?.checked),
       popup_opacity: Number(opVal.toFixed(2)),
@@ -3796,6 +3808,7 @@
   /* ==================== Hotkey Diagnostics, Custom Rebind & UIPI Guard (v1.3.1) ==================== */
   const HOTKEY_CHOICES = {
     price_check: ["Ctrl+D", "Alt+D", "Ctrl+Alt+D", "Ctrl+Shift+D", "F2", "F3", "Alt+Q", "禁用"],
+    market_search: ["Alt+S", "Ctrl+Shift+S", "Alt+Q", "F3", "F4", "禁用"],
     compare_gear: ["Alt+E", "Ctrl+E", "Ctrl+Shift+E", "F3", "F4", "Alt+W", "禁用"],
     snip_appraise: ["Alt+X", "F8", "Ctrl+Shift+X", "Alt+Q", "Alt+S", "禁用"],
     bag_overlay: ["Alt+B", "Ctrl+Shift+B", "Alt+I", "F7", "禁用"],
@@ -3817,6 +3830,20 @@
     const items = Array.isArray(hk.items) ? hk.items : [];
     const failCount = Number(hk.fail_count || 0);
     const okCount = Number(hk.ok_count || 0);
+    const engine = String(hk.engine || "");
+    const isLL = engine === "native_ll_hook" || engine === "python_ll_hook";
+    const gameOnly = hk.game_only !== false;
+
+    const goQuick = document.getElementById("hk-quick-game-only");
+    if (goQuick) goQuick.checked = gameOnly;
+    const goSet = document.getElementById("set-hk-game-only");
+    if (goSet) goSet.checked = gameOnly;
+    if (typeof hk.auto_elevate_admin === "boolean") {
+      const aaQuick = document.getElementById("hk-quick-auto-admin");
+      if (aaQuick) aaQuick.checked = hk.auto_elevate_admin;
+      const aaSet = document.getElementById("set-auto-elevate-admin");
+      if (aaSet) aaSet.checked = hk.auto_elevate_admin;
+    }
 
     // 顶部 UIPI / 冲突警示条
     const banner = document.getElementById("uipi-banner");
@@ -3824,17 +3851,31 @@
     if (banner) {
       if (uipi.uipi_blocked) {
         banner.hidden = false;
-        if (bannerTxt) bannerTxt.textContent = "检测到《流放之路 2》正以管理员权限运行，Windows 已拦截普通权限快捷键！点右侧「一键以管理员重启」即可立即生效。";
+        if (bannerTxt) bannerTxt.textContent = "检测到《流放之路 2》正以管理员权限运行（WeGame 常见），Windows 已拦截普通权限快捷键！点右侧「一键以管理员重启」即可立即恢复最高优先级。";
       } else if (failCount > 0) {
         banner.hidden = false;
         const badNames = items.filter((x) => !x.disabled && !x.ok).map((x) => `${x.label}(${x.combo})`).join("、");
-        if (bannerTxt) bannerTxt.textContent = `有 ${failCount} 项快捷键被其他软件占用：${badNames}。点右侧「去改键/诊断」可一键更换按键！`;
+        if (bannerTxt) bannerTxt.textContent = `有 ${failCount} 项快捷键键位冲突：${badNames}。点右侧「去改键/诊断」可一键更换按键！`;
       } else {
         banner.hidden = true;
       }
     }
 
-    // 设置页权限与状态栏
+    // 设置页引擎、权限与状态栏
+    const engPill = document.getElementById("hk-engine-pill");
+    if (engPill) {
+      if (engine === "native_ll_hook" && hk.hook_alive) {
+        engPill.textContent = "⚡ 零GIL底层钩子 · 最高优先级";
+        engPill.className = "pill pill-emerald";
+      } else if (engine === "python_ll_hook" && hk.hook_alive) {
+        engPill.textContent = "底层钩子 · 最高优先级";
+        engPill.className = "pill pill-cyan";
+      } else {
+        engPill.textContent = "兼容模式";
+        engPill.className = "pill";
+      }
+    }
+
     const adminPill = document.getElementById("hk-admin-pill");
     const adminBtn = document.getElementById("btn-hk-admin");
     const sumTxt = document.getElementById("hk-summary-text");
@@ -3852,26 +3893,31 @@
     }
     if (adminBtn) adminBtn.hidden = Boolean(uipi.is_admin);
     if (sumTxt) {
+      const scopeTag = gameOnly ? "仅游戏内生效" : "全局生效";
+      const ctxLbl = hk.current_ctx_label ? ` · 当前：${hk.current_ctx_label}` : "";
+      const reCnt = Number(hk.reanchor_count || 0) > 0 ? ` · 自动置顶 ${hk.reanchor_count} 次` : "";
       const last = hk.last_event && hk.last_event.at ? ` · 最近触发：${hk.last_event.key} (${hk.last_event.at})` : "";
-      sumTxt.textContent = `已成功注册 ${okCount} 项，冲突 ${failCount} 项${uipi.poe2_found ? " · 已检测到运行中的 PoE2" : ""}${last}`;
+      sumTxt.textContent = `${scopeTag} · 已激活 ${okCount} 项${failCount > 0 ? ` / 冲突 ${failCount} 项` : ""}${ctxLbl}${reCnt}${uipi.poe2_found ? " · 已检测到运行中的 PoE2" : ""}${last}`;
     }
 
-    // 逐行渲染 7 个热键 + 即时改键下拉框
+    // 逐行渲染全部热键 + 作用域标签 + 即时改键下拉框
     const root = document.getElementById("hk-table-root");
     if (!root) return;
     root.innerHTML = items.map((it) => {
       const choices = HOTKEY_CHOICES[it.key] || [it.combo || "禁用", "禁用"];
       const curVal = it.disabled ? "禁用" : (it.combo || "");
       const opts = choices.includes(curVal) ? choices : [curVal, ...choices];
+      const scopeMask = Number(it.scope || 1);
+      const scopeBadge = (scopeMask & 4) ? "游戏内 + 浮窗开关" : "严格仅游戏内";
       const badge = it.disabled
         ? `<span class="pill">已禁用</span>`
         : (it.ok
-          ? `<span class="pill pill-emerald">✓ 已生效</span>`
-          : `<span class="pill pill-crimson" title="${esc(it.error || "")}">✗ 被占用</span>`);
+          ? `<span class="pill pill-emerald">${isLL ? "⚡ 最高优先级" : "✓ 已生效"}</span>`
+          : `<span class="pill pill-crimson" title="${esc(it.error || "")}">✗ 键位冲突</span>`);
       return `
         <div class="hk-row ${!it.disabled && !it.ok ? "hk-err" : ""}">
           <div>
-            <div style="font-weight:700;color:var(--text-main)">${esc(it.label)}</div>
+            <div style="font-weight:700;color:var(--text-main)">${esc(it.label)} <span class="muted" style="font-weight:400;font-size:11px;margin-left:4px">${scopeBadge}</span></div>
             ${!it.disabled && !it.ok && it.error ? `<div style="font-size:11px;color:#FFA0A8">${esc(it.error)}</div>` : ""}
           </div>
           <select onchange="PoE2OverlayUI.rebindSingleHotkey('${esc(it.key)}', this.value)" style="padding:4px 7px;font-size:12px" class="mono">
@@ -3880,6 +3926,29 @@
           <div style="text-align:right">${badge}</div>
         </div>`;
     }).join("");
+  }
+
+  async function reanchorHotkeysNow() {
+    const res = await apiCall("reanchor_hotkeys");
+    if (res && res.hotkeys) {
+      STATE.hotkeys = res.hotkeys;
+      renderHotkeyDiagnostics();
+      toast("已将热键底层钩子置顶至 Windows 首位，稳压 WeGame / 官方 AI 助手！");
+    }
+  }
+
+  async function toggleHotkeysGameOnly(enabled) {
+    STATE.config.hotkeys_game_only = Boolean(enabled);
+    await apiCall("update_config", { hotkeys_game_only: Boolean(enabled) });
+    await refreshHotkeys();
+    toast(enabled ? "已开启「仅在游戏内生效」：切出游戏自动穿透放行！" : "已切换为全局生效模式");
+  }
+
+  async function toggleAutoElevateAdmin(enabled) {
+    STATE.config.auto_elevate_admin = Boolean(enabled);
+    await apiCall("update_config", { auto_elevate_admin: Boolean(enabled) });
+    await refreshHotkeys();
+    toast(enabled ? "已开启启动自动以管理员身份运行（下次启动自动提权防国服拦截）" : "已关闭启动自动提权");
   }
 
   async function refreshHotkeys() {
@@ -6286,6 +6355,9 @@
     openUrl,
     openWebPortal,
     refreshHotkeys,
+    reanchorHotkeysNow,
+    toggleHotkeysGameOnly,
+    toggleAutoElevateAdmin,
     rebindSingleHotkey,
     applyConflictFreeHotkeys,
     resetHotkeysNow,

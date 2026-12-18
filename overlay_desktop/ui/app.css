@@ -827,6 +827,16 @@ summary:focus-visible {
   background: rgba(92, 199, 191, 0.22);
 }
 
+.btn-emerald {
+  background: rgba(54, 189, 129, 0.14);
+  border-color: rgba(54, 189, 129, 0.44);
+  color: #6CE4A8;
+}
+
+.btn-emerald:hover {
+  background: rgba(54, 189, 129, 0.24);
+}
+
 .btn-ghost {
   background: transparent;
   border-color: var(--border-subtle);

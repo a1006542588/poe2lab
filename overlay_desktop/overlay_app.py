@@ -447,6 +447,9 @@ class OverlayBridgeAPI:
     def get_hotkey_diagnostics(self) -> dict[str, Any]:
         return self._app.get_hotkey_diagnostics()
 
+    def reanchor_hotkeys(self) -> dict[str, Any]:
+        return {"ok": True, "hotkeys": self._app.reanchor_hotkeys()}
+
     def update_hotkeys(self, hotkey_map: dict[str, str]) -> dict[str, Any]:
         merged = dict(DEFAULT_HOTKEY_MAP)
         if isinstance(hotkey_map, dict):
@@ -688,6 +691,10 @@ class OverlayBridgeAPI:
         updated = self._app.cfg.update(raw_patch) if raw_patch else self._app.cfg.get_all()
         if "hotkeys_enabled" in raw_patch and self._app.hotkeys:
             self._app.hotkeys.set_enabled(bool(updated.get("hotkeys_enabled", True)))
+        if "hotkeys_game_only" in raw_patch and self._app.hotkeys:
+            self._app.hotkeys.set_game_only(bool(updated.get("hotkeys_game_only", True)))
+        if any(k in raw_patch for k in ("hotkeys_enabled", "hotkeys_game_only", "auto_elevate_admin")):
+            self._app._push_js("onHotkeyDiagnostics", self._app.get_hotkey_diagnostics())
         if "always_on_top" in raw_patch and self._app.window:
             try:
                 self._app.window.on_top = bool(updated.get("always_on_top", True))
@@ -2796,9 +2803,45 @@ class PoE2LabOverlayApp:
         self._push_popup_js("onPopupResult", res)
         self._push_js("onPriceResult", res)
 
+    def _sync_hotkey_own_windows(self) -> None:
+        """同步本助手所有悬浮工具窗与交互窗 HWND 给底层热键引擎，确保游戏外 100% 放行且浮窗内连续查价/开关丝滑。"""
+        if not self.hotkeys:
+            return
+        try:
+            floating = [
+                h for h in (
+                    self._get_popup_hwnd(),
+                    self._get_hud_hwnd(),
+                    self._get_bag_hwnd(),
+                    self._get_drop_hwnd(),
+                    self._get_snip_hwnd(),
+                )
+                if h
+            ]
+            ui = [
+                h for h in (
+                    self._get_overlay_hwnd(),
+                    self._get_market_hwnd(),
+                )
+                if h
+            ]
+            self.hotkeys.set_own_windows(floating, ui)
+        except Exception:
+            pass
+
+    def reanchor_hotkeys(self) -> dict[str, Any]:
+        self._sync_hotkey_own_windows()
+        if self.hotkeys:
+            self.hotkeys.reanchor_now()
+        diag = self.get_hotkey_diagnostics()
+        self._push_js("onHotkeyDiagnostics", diag)
+        return diag
+
     def get_hotkey_diagnostics(self) -> dict[str, Any]:
+        self._sync_hotkey_own_windows()
         hk = self.hotkeys.get_status() if self.hotkeys else {"enabled": bool(self.cfg.get("hotkeys_enabled", True)), "ok_count": 0, "fail_count": 0, "items": [], "last_event": {}}
         hk["uipi"] = check_uipi_status()
+        hk["auto_elevate_admin"] = bool(self.cfg.get("auto_elevate_admin", False))
         return hk
 
     def _on_new_trade_whisper(self, whisper: dict[str, Any]) -> None:
@@ -3162,6 +3205,21 @@ class PoE2LabOverlayApp:
                 running, procs = is_poe2_running()
                 if running != self._was_poe2_running:
                     self._push_js("onPoe2ProcessState", {"running": bool(running), "procs": procs})
+                    if running:
+                        # 游戏刚启动（含 WeGame/官方 AI 助手后拉起场景）：立即置顶重锚热键钩子并刷新 UIPI 权限诊断！
+                        try:
+                            self._sync_hotkey_own_windows()
+                            if self.hotkeys:
+                                self.hotkeys.reanchor_now()
+                            self._push_js("onHotkeyDiagnostics", self.get_hotkey_diagnostics())
+                        except Exception:
+                            pass
+                        def _delayed_reanchor() -> None:
+                            if not self._stop_evt.is_set() and self.hotkeys:
+                                self._sync_hotkey_own_windows()
+                                self.hotkeys.reanchor_now()
+                                self._push_js("onHotkeyDiagnostics", self.get_hotkey_diagnostics())
+                        threading.Timer(6.0, _delayed_reanchor).start()
                 if self._was_poe2_running and not running:
                     self._was_poe2_running = False
                     if self._stop_evt.wait(4.0):
@@ -3189,13 +3247,13 @@ class PoE2LabOverlayApp:
             return
 
         if hk_id == HK_HIDEOUT:
-            ok, msg = send_single_chat_command("/hideout", target_hwnd=self.last_game_hwnd)
+            ok, msg = send_single_chat_command("/hideout", target_hwnd=self.last_game_hwnd, trigger_vk=trigger_vk)
             if not ok:
                 self._push_js("onHotkeyNotice", {"ok": False, "message": msg})
             return
 
         if hk_id == HK_RELOAD_FILTER:
-            ok, msg = send_single_chat_command("/reloaditemfilter", target_hwnd=self.last_game_hwnd)
+            ok, msg = send_single_chat_command("/reloaditemfilter", target_hwnd=self.last_game_hwnd, trigger_vk=trigger_vk)
             if not ok:
                 self._push_js("onHotkeyNotice", {"ok": False, "message": msg})
             return
@@ -3448,9 +3506,11 @@ class PoE2LabOverlayApp:
 
     def _on_ui_loaded(self) -> None:
         self._ui_ready.set()
+        self._sync_hotkey_own_windows()
 
     def _on_popup_loaded(self) -> None:
         self._popup_ready.set()
+        self._sync_hotkey_own_windows()
         if self._popup_state.get("result"):
             self._push_popup_js("onPopupResult", self._popup_state["result"])
         elif self._popup_state.get("loading"):
@@ -3458,20 +3518,25 @@ class PoE2LabOverlayApp:
 
     def _on_hud_loaded(self) -> None:
         self._hud_ready.set()
+        self._sync_hotkey_own_windows()
         if bool(self.cfg.get("hud_visible", False)):
             self.set_hud_visible(True)
 
     def _on_snip_loaded(self) -> None:
         self._snip_ready.set()
+        self._sync_hotkey_own_windows()
 
     def _on_drop_loaded(self) -> None:
         self._drop_ready.set()
+        self._sync_hotkey_own_windows()
 
     def _on_bag_loaded(self) -> None:
         self._bag_ready.set()
+        self._sync_hotkey_own_windows()
 
     def _on_market_loaded(self) -> None:
         self._market_ready.set()
+        self._sync_hotkey_own_windows()
         if self._pending_market_show and self.market_window:
             try:
                 data = json.dumps(self._pending_market_show, ensure_ascii=False)
@@ -3565,9 +3630,11 @@ class PoE2LabOverlayApp:
         self.hotkeys = HotkeyManager(
             self._on_hotkey,
             hotkey_map=saved_hk if isinstance(saved_hk, dict) else DEFAULT_HOTKEY_MAP,
+            game_only=bool(self.cfg.get("hotkeys_game_only", True)),
         )
         self.hotkeys.set_enabled(bool(self.cfg.get("hotkeys_enabled", True)))
         self.hotkeys.start()
+        self._sync_hotkey_own_windows()
         self.hollow_grid.start()
         threading.Thread(target=self._foreground_bag_watcher_loop, name="PoE2BagFgWatch", daemon=True).start()
         self._start_tray()
@@ -3755,6 +3822,7 @@ def run_self_test() -> int:
         "assets/trade2_items_map.json",
         "assets/filter_catalog.json",
         "assets/poe2_zh_patcher.exe",
+        "assets/poe2lab_hotkey.dll",
         "assets/poe2_t2s_glossary.json",
         "assets/poe2_cutscene_srts.json",
     ]
@@ -3874,6 +3942,34 @@ def run_self_test() -> int:
     upd = DesktopUpdater(cfg)
     assert upd.current_core == APP_VERSION
     print(f"[PASS] AuthClient, CloudSyncClient & DesktopUpdater initialized (core={upd.current_core}, hotfix={upd.current_hotfix})")
+
+    # Verify v2.10.2 Native Zero-GIL WH_KEYBOARD_LL Hotkey Engine (highest priority in-game, 100% passthrough outside)
+    hk_mgr = HotkeyManager(lambda *_: None, hotkey_map=dict(DEFAULT_HOTKEY_MAP), game_only=True)
+    hk_mgr.start()
+    try:
+        st_hk = hk_mgr.get_status()
+        assert st_hk["engine"] == "native_ll_hook" and st_hk["hook_alive"], f"Native hotkey engine failed: {st_hk}"
+        dll = hk_mgr._native_dll
+        assert dll is not None
+        # Outside game (CTX_NONE=0): ALL hotkeys MUST pass through (return 0)
+        assert dll.poe2hk_debug_simulate_match(0, 0x0002, 0x44) == 0, "Ctrl+D must pass through outside game"
+        assert dll.poe2hk_debug_simulate_match(0, 0x0001, 0x53) == 0, "Alt+S must pass through outside game"
+        assert dll.poe2hk_debug_simulate_match(0, 0x0000, 0x74) == 0, "F5 must pass through outside game"
+        # Inside PoE2 (CTX_GAME=1): ALL hotkeys intercept at highest priority
+        assert dll.poe2hk_debug_simulate_match(1, 0x0002, 0x44) == HK_PRICE_CHECK, "Ctrl+D must match in game"
+        assert dll.poe2hk_debug_simulate_match(1, 0x0002 | 0x0001, 0x44) == HK_PRICE_CHECK, "Ctrl+Alt+D (holding Alt for tiers) must match price_check in game"
+        assert dll.poe2hk_debug_simulate_match(1, 0x0001, 0x53) == HK_MARKET_SEARCH, "Alt+S must match in game"
+        assert dll.poe2hk_debug_simulate_match(1, 0x0000, 0x74) == HK_HIDEOUT, "F5 must match in game"
+        # In Overlay UI (CTX_OVERLAY_UI=4): Alt+S / F9 toggle works, Ctrl+D / F5 pass through
+        assert dll.poe2hk_debug_simulate_match(4, 0x0001, 0x53) == HK_MARKET_SEARCH, "Alt+S must toggle close on market overlay"
+        assert dll.poe2hk_debug_simulate_match(4, 0x0000, 0x78) == HK_TOGGLE_SHOW, "F9 must toggle hide on main overlay"
+        assert dll.poe2hk_debug_simulate_match(4, 0x0000, 0x74) == 0, "F5 must pass through on overlay UI"
+        assert dll.poe2hk_debug_simulate_match(1, 0x0008 | 0x0002, 0x44) == 0, "Win+Ctrl+D must never be intercepted"
+        re_st = hk_mgr.reanchor_now()
+        assert re_st["reanchor_count"] >= 1, f"Expected reanchor_count>=1, got {re_st}"
+        print(f"[PASS] Native Zero-GIL Hotkey Engine ready: engine={st_hk['engine']} ok={st_hk['ok_count']} reanchors={re_st['reanchor_count']} game_only=True")
+    finally:
+        hk_mgr.stop()
     print("[SELF-TEST OK]")
     return 0
 
@@ -3887,6 +3983,16 @@ if __name__ == "__main__":
             idx = sys.argv.index("--wait-pid")
             if idx + 1 < len(sys.argv):
                 wait_for_pid_exit(int(sys.argv[idx + 1]), timeout_sec=4.5)
+        except Exception:
+            pass
+    # 若用户勾选了「启动时自动以管理员身份运行（国服 WeGame 推荐）」且当前非管理员，自动提权一次（带防循环标记）
+    if "--no-auto-elevate" not in sys.argv and not is_current_process_admin():
+        try:
+            boot_cfg = ConfigStore()
+            if bool(boot_cfg.get("auto_elevate_admin", False)):
+                ok_elev, _ = relaunch_as_admin(extra_args="--no-auto-elevate")
+                if ok_elev:
+                    sys.exit(0)
         except Exception:
             pass
     PoE2LabOverlayApp().run()

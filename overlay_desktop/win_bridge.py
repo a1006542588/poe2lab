@@ -14,6 +14,7 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 import os
+from pathlib import Path
 import subprocess
 import sys
 import threading
@@ -74,6 +75,19 @@ VK_F12 = 0x7B
 INPUT_KEYBOARD = 1
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_SCANCODE = 0x0008
+
+# 标记本助手自身发出的 SendInput / keybd_event，供 WH_KEYBOARD_LL 钩子零延迟直通防自触发
+POE2LAB_EXTRA_INFO = 0x504F4532  # "POE2"
+
+# 前台焦点三态上下文（与 poe2lab_hotkey.dll 严格一致）
+CTX_NONE = 0x00
+CTX_GAME = 0x01
+CTX_FLOATING_TOOL = 0x02
+CTX_OVERLAY_UI = 0x04
+FLAG_ALLOW_EXTRA_ALT = 0x01
+
+GA_ROOT = 2
 
 MAPVK_VK_TO_VSC = 0
 SW_RESTORE = 9
@@ -113,20 +127,20 @@ HK_BAG_LIST_NEXT = 1013
 HK_MARKET_SEARCH = 1014
 
 HOTKEY_META: list[dict[str, Any]] = [
-    {"id": HK_PRICE_CHECK, "key": "price_check", "label": "悬停装备查价", "default": "Ctrl+D"},
-    {"id": HK_MARKET_SEARCH, "key": "market_search", "label": "游戏内中文市集搜索浮窗", "default": "Alt+S"},
-    {"id": HK_COMPARE_GEAR, "key": "compare_gear", "label": "悬停换装对比", "default": "Alt+E"},
-    {"id": HK_SNIP_APPRAISE, "key": "snip_appraise", "label": "截图框选识装查价", "default": "Alt+X"},
-    {"id": HK_BAG_OVERLAY, "key": "bag_overlay", "label": "12×5 背包碑牌估价浮层", "default": "Alt+B"},
-    {"id": HK_BAG_LIST_NEXT, "key": "bag_list_next", "label": "到商人按 F2 逐件上架", "default": "F2"},
-    {"id": HK_GROUND_SCAN, "key": "ground_scan", "label": "地面掉落 OCR 估价", "default": "Alt+G"},
-    {"id": HK_STASH_SCAN, "key": "stash_scan", "label": "仓库页快照估值", "default": "Alt+V"},
-    {"id": HK_HUD_LOCK, "key": "hud_lock", "label": "刷图 HUD 穿透锁/解锁", "default": "Alt+L"},
-    {"id": HK_MAP_HUD, "key": "map_hud", "label": "呼出/隐藏刷图 HUD", "default": "Alt+M"},
-    {"id": HK_CAMPAIGN, "key": "campaign", "label": "1.0 开荒清单", "default": "Alt+C"},
-    {"id": HK_HIDEOUT, "key": "hideout", "label": "一键回藏身处", "default": "F5"},
-    {"id": HK_RELOAD_FILTER, "key": "reload_filter", "label": "重载掉落过滤", "default": "F6"},
-    {"id": HK_TOGGLE_SHOW, "key": "toggle_show", "label": "显隐主控台", "default": "F9"},
+    {"id": HK_PRICE_CHECK, "key": "price_check", "label": "悬停装备查价", "default": "Ctrl+D", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": FLAG_ALLOW_EXTRA_ALT},
+    {"id": HK_MARKET_SEARCH, "key": "market_search", "label": "游戏内中文市集搜索浮窗", "default": "Alt+S", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
+    {"id": HK_COMPARE_GEAR, "key": "compare_gear", "label": "悬停换装对比", "default": "Alt+E", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
+    {"id": HK_SNIP_APPRAISE, "key": "snip_appraise", "label": "截图框选识装查价", "default": "Alt+X", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
+    {"id": HK_BAG_OVERLAY, "key": "bag_overlay", "label": "12×5 背包碑牌估价浮层", "default": "Alt+B", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
+    {"id": HK_BAG_LIST_NEXT, "key": "bag_list_next", "label": "到商人按 F2 逐件上架", "default": "F2", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
+    {"id": HK_GROUND_SCAN, "key": "ground_scan", "label": "地面掉落 OCR 估价", "default": "Alt+G", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
+    {"id": HK_STASH_SCAN, "key": "stash_scan", "label": "仓库页快照估值", "default": "Alt+V", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
+    {"id": HK_HUD_LOCK, "key": "hud_lock", "label": "刷图 HUD 穿透锁/解锁", "default": "Alt+L", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
+    {"id": HK_MAP_HUD, "key": "map_hud", "label": "呼出/隐藏刷图 HUD", "default": "Alt+M", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
+    {"id": HK_CAMPAIGN, "key": "campaign", "label": "1.0 开荒清单", "default": "Alt+C", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
+    {"id": HK_HIDEOUT, "key": "hideout", "label": "一键回藏身处", "default": "F5", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
+    {"id": HK_RELOAD_FILTER, "key": "reload_filter", "label": "重载掉落过滤", "default": "F6", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
+    {"id": HK_TOGGLE_SHOW, "key": "toggle_show", "label": "显隐主控台", "default": "F9", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
 ]
 
 DEFAULT_HOTKEY_MAP: dict[str, str] = {m["key"]: m["default"] for m in HOTKEY_META}
@@ -233,6 +247,10 @@ user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
 user32.GetWindowTextLengthW.restype = ctypes.c_int
 user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetWindowTextW.restype = ctypes.c_int
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetClassNameW.restype = ctypes.c_int
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
 user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
 user32.FindWindowW.restype = wintypes.HWND
 user32.OpenClipboard.argtypes = [wintypes.HWND]
@@ -389,7 +407,7 @@ def wait_for_pid_exit(pid: int, timeout_sec: float = 4.5) -> None:
         time.sleep(0.6)
 
 
-def relaunch_as_admin(parent_hwnd: int = 0) -> tuple[bool, str]:
+def relaunch_as_admin(parent_hwnd: int = 0, extra_args: str = "") -> tuple[bool, str]:
     """通过 Windows UAC 一键以管理员权限重启桌面助手（解决 WeGame/加速器提权游戏导致的 UIPI 热键拦截）。"""
     try:
         if is_current_process_admin():
@@ -398,13 +416,14 @@ def relaunch_as_admin(parent_hwnd: int = 0) -> tuple[bool, str]:
         # 必须在 ShellExecuteW 之前彻底剥离 _PYI_* 环境变量，避免继承旧进程环境
         strip_pyinstaller_env()
         cur_pid = os.getpid()
+        tail = f" {extra_args.strip()}" if (extra_args or "").strip() else ""
         if getattr(sys, "frozen", False):
             exe = os.path.abspath(sys.executable)
-            params = f"--wait-pid {cur_pid}"
+            params = f"--wait-pid {cur_pid}{tail}"
         else:
             exe = os.path.abspath(sys.executable)
             script = os.path.abspath(sys.argv[0])
-            params = f'"{script}" --wait-pid {cur_pid}'
+            params = f'"{script}" --wait-pid {cur_pid}{tail}'
         if not os.path.isfile(exe):
             return False, f"找不到主程序路径：{exe}"
 
@@ -498,6 +517,15 @@ def get_window_title(hwnd: int) -> str:
     return buf.value
 
 
+def get_window_class(hwnd: int) -> str:
+    """读取 Win32 窗口类名（内核只读元数据，100% 免疫腾讯 ACE 屏蔽 OpenProcess 与 UIPI）。"""
+    if not hwnd:
+        return ""
+    buf = ctypes.create_unicode_buffer(128)
+    n = user32.GetClassNameW(hwnd, buf, 128)
+    return buf.value if n > 0 else ""
+
+
 def get_foreground_window_info() -> tuple[int, str]:
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
@@ -505,30 +533,93 @@ def get_foreground_window_info() -> tuple[int, str]:
     return int(hwnd), get_window_title(int(hwnd))
 
 
+_NON_GAME_CLASSES = frozenset({
+    "CabinetWClass",
+    "ExploreWClass",
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Chrome_WidgetWin_1",
+    "Chrome_WidgetWin_0",
+    "MozillaWindowClass",
+    "TXGuiFoundation",
+    "WeChatMainWndForPC",
+    "ChatWnd",
+    "Notepad",
+    "ApplicationFrameWindow",
+    "Windows.UI.Core.CoreWindow",
+    "TaskManagerWindow",
+    "ConsoleWindowClass",
+    "CASCADIA_HOSTING_WINDOW_CLASS",
+})
+
+_NON_GAME_EXES = frozenset({
+    "explorer.exe",
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "qq.exe",
+    "wechat.exe",
+    "weixin.exe",
+    "code.exe",
+    "notepad.exe",
+})
+
+
 def is_poe2_window(hwnd: int) -> bool:
-    """进程路径 + 窗口标题双维度判定是否为《流放之路 2》游戏窗口（绝不误认 PoE1 或浏览器）。"""
+    """窗口类名(POEWindowClass) + 进程路径 + 标题三维度判定《流放之路 2》窗口。
+
+    关键加固：
+    1. 优先识别官方 `POEWindowClass`（国际服与腾讯国服 WeGame 实测共用），100% 免疫腾讯 ACE 拦截 OpenProcess！
+    2. 严格排除 PoE1（标题精确为 Path of Exile / 流放之路，或路径含 (511) / \\流放之路\\）。
+    3. 严格排除资源管理器文件夹、浏览器、QQ/微信、WeGame 启动器/内嵌浏览器，绝不在游戏外误判！
+    """
     if not hwnd:
         return False
-    title = get_window_title(hwnd)
+    root = int(user32.GetAncestor(hwnd, GA_ROOT) or hwnd)
+    cls = get_window_class(root)
+    title = get_window_title(root)
     low = (title or "").strip().lower()
-    if "poe2 lab" in low or "流放实验室" in low:
+
+    if "poe2 lab" in low or "流放实验室" in low or "poe2lab" in low:
         return False
-    # 排除常见浏览器/编辑器标签页标题里恰好含 PoE2 的窗口
+
+    # 第一通道：官方 PoE2 Win32 类名（国际服 PathOfExile.exe & 腾讯国服 PathOfExile_x64.exe 均使用 POEWindowClass）
+    if cls == "POEWindowClass":
+        if low in ("path of exile", "流放之路"):
+            return False
+        _, proc_path = _get_hwnd_process_info(root)
+        if proc_path and ("(511)" in proc_path or "\\流放之路\\" in proc_path):
+            return False
+        return True
+
+    # 快速排除系统外壳/浏览器/聊天软件（防止打开含“流放之路：降临”名字的文件夹或群聊被误认！）
+    if cls in _NON_GAME_CLASSES:
+        return False
     if any(b in low for b in ("chrome", "edge", "firefox", "visual studio", "bilibili", "poe2lab")):
         return False
 
-    _, proc_path = _get_hwnd_process_info(hwnd)
+    _, proc_path = _get_hwnd_process_info(root)
     exe_name = os.path.basename(proc_path) if proc_path else ""
     if exe_name:
-        if "poe2lab" in exe_name or "patcher" in exe_name:
+        if (
+            exe_name in _NON_GAME_EXES
+            or "poe2lab" in exe_name
+            or "patcher" in exe_name
+            or "launcher" in exe_name
+            or "wegame" in exe_name
+            or "browser" in exe_name
+            or "cefclient" in exe_name
+        ):
             return False
         if "pathofexile" in exe_name or exe_name.startswith("poe2"):
-            # 确认不是 WeGame 1 代 (511)
             if "(511)" in proc_path or "\\流放之路\\" in proc_path:
                 return False
             return True
+        return False
 
-    # 兼容腾讯 WeGame 等非标准可执行文件名（如 client_x64.exe）但标题明确为《流放之路：降临》的窗口
+    # 仅在内核反作弊拒绝 OpenProcess（exe_name 为空）且类名非系统外壳/浏览器时按标题兜底
     return any(h in low for h in POE2_WINDOW_HINTS)
 
 
@@ -947,7 +1038,7 @@ def set_clipboard_image_data_url(data_url: str) -> bool:
 
 
 def _send_single_key(vk: int, is_up: bool) -> int:
-    """发送带真实硬件扫描码 (wScan) 的单次键盘事件，兼容 PoE2 DX12/Vulkan/国服客户端。"""
+    """发送带真实硬件扫描码 (wScan) + POE2LAB_EXTRA_INFO 标记的单次键盘事件，兼容 PoE2 DX12/Vulkan/国服客户端。"""
     inp = INPUT()
     inp.type = INPUT_KEYBOARD
     inp.union.ki.wVk = vk
@@ -956,6 +1047,24 @@ def _send_single_key(vk: int, is_up: bool) -> int:
     if vk in (VK_RCONTROL, VK_RMENU):
         flags |= KEYEVENTF_EXTENDEDKEY
     inp.union.ki.dwFlags = flags
+    inp.union.ki.dwExtraInfo = POE2LAB_EXTRA_INFO
+    return int(user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT)))
+
+
+def _send_single_scancode(vk: int, is_up: bool) -> int:
+    """纯硬件扫描码模式（KEYEVENTF_SCANCODE, wVk=0），供部分 DirectInput / 国服 ACE 通道兜底。"""
+    scan = user32.MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xFFFF
+    if not scan:
+        return _send_single_key(vk, is_up)
+    inp = INPUT()
+    inp.type = INPUT_KEYBOARD
+    inp.union.ki.wVk = 0
+    inp.union.ki.wScan = scan
+    flags = KEYEVENTF_SCANCODE | (KEYEVENTF_KEYUP if is_up else 0)
+    if vk in (VK_RCONTROL, VK_RMENU):
+        flags |= KEYEVENTF_EXTENDEDKEY
+    inp.union.ki.dwFlags = flags
+    inp.union.ki.dwExtraInfo = POE2LAB_EXTRA_INFO
     return int(user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT)))
 
 
@@ -976,7 +1085,7 @@ def _release_modifiers() -> None:
     for vk in (VK_LMENU, VK_RMENU, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_SHIFT, VK_LCONTROL, VK_RCONTROL, VK_CONTROL):
         if _is_vk_down(vk):
             _send_single_key(vk, True)
-    time.sleep(0.02)
+    time.sleep(0.022)
 
 
 def _send_chord(mod_vk: int, key_vk: int) -> None:
@@ -990,6 +1099,17 @@ def _send_chord(mod_vk: int, key_vk: int) -> None:
     _send_single_key(mod_vk, True)
 
 
+def _send_chord_scancode(mod_vk: int, key_vk: int) -> None:
+    """纯硬件扫描码组合键通道（KEYEVENTF_SCANCODE），适配国服客户端与 DirectInput。"""
+    _send_single_scancode(mod_vk, False)
+    time.sleep(0.028)
+    _send_single_scancode(key_vk, False)
+    time.sleep(0.038)
+    _send_single_scancode(key_vk, True)
+    time.sleep(0.022)
+    _send_single_scancode(mod_vk, True)
+
+
 def _tap_key(vk: int) -> None:
     _send_single_key(vk, False)
     time.sleep(0.032)
@@ -997,16 +1117,16 @@ def _tap_key(vk: int) -> None:
 
 
 def _send_chord_keybd_event(mod_vk: int, key_vk: int) -> None:
-    """Win32 传统 keybd_event 兜底通道（部分客户端钩子与 SendInput 行为不同）。"""
+    """Win32 传统 keybd_event 兜底通道（带 POE2LAB_EXTRA_INFO 防自触发）。"""
     mod_scan = user32.MapVirtualKeyW(mod_vk, MAPVK_VK_TO_VSC) & 0xFF
     key_scan = user32.MapVirtualKeyW(key_vk, MAPVK_VK_TO_VSC) & 0xFF
-    user32.keybd_event(mod_vk, mod_scan, 0, 0)
+    user32.keybd_event(mod_vk, mod_scan, 0, POE2LAB_EXTRA_INFO)
     time.sleep(0.03)
-    user32.keybd_event(key_vk, key_scan, 0, 0)
+    user32.keybd_event(key_vk, key_scan, 0, POE2LAB_EXTRA_INFO)
     time.sleep(0.038)
-    user32.keybd_event(key_vk, key_scan, KEYEVENTF_KEYUP, 0)
+    user32.keybd_event(key_vk, key_scan, KEYEVENTF_KEYUP, POE2LAB_EXTRA_INFO)
     time.sleep(0.025)
-    user32.keybd_event(mod_vk, mod_scan, KEYEVENTF_KEYUP, 0)
+    user32.keybd_event(mod_vk, mod_scan, KEYEVENTF_KEYUP, POE2LAB_EXTRA_INFO)
 
 
 def _send_triple_chord(mod1_vk: int, mod2_vk: int, key_vk: int) -> None:
@@ -1076,45 +1196,70 @@ def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]
     seq_after_marker = int(user32.GetClipboardSequenceNumber() or 0)
     suppress_clipboard_watcher(2.0)
 
-    # 等待触发字母键（如 D/E）与 Alt 松开
-    wait_list = [VK_LMENU, VK_RMENU, VK_MENU]
-    if trigger_vk:
+    # 等待触发字母键（如 D/E）松开（不强等 Alt 过久，避免按住 Alt 看词缀阶位按 Ctrl+D 卡顿）
+    wait_list = []
+    if trigger_vk and trigger_vk > 0:
         wait_list.append(trigger_vk)
-    _wait_trigger_keys_released(wait_list, max_wait=0.20)
+    if wait_list:
+        _wait_trigger_keys_released(wait_list, max_wait=0.16)
 
-    # 仅释放 Alt/Shift，如果玩家手指仍按着 Ctrl（Ctrl+D 场景），顺势直接发 C，避免发假 Ctrl UP 搞乱输入态！
-    for vk in (VK_LMENU, VK_RMENU, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_SHIFT):
+    # 若物理 Alt/Shift 被按住，仅在非 Ctrl+Alt 场景先松开 Shift 避免干扰复制
+    for vk in (VK_LSHIFT, VK_RSHIFT, VK_SHIFT):
         if _is_vk_down(vk):
             _send_single_key(vk, True)
-    time.sleep(0.025)
+    time.sleep(0.018)
 
     captured = ""
-    # 第 1 轮：若物理 Ctrl 已按下则直接点 C（否则发完整 Ctrl+C）
-    if _is_vk_down(VK_LCONTROL) or _is_vk_down(VK_RCONTROL) or _is_vk_down(VK_CONTROL):
+    # 第 1 轮：显式补按 Ctrl 再点 C（彻底消除玩家手指中途抬起 Ctrl 导致单发 C 误开角色面板的竞态！）
+    phys_ctrl = _is_vk_down(VK_LCONTROL) or _is_vk_down(VK_RCONTROL) or _is_vk_down(VK_CONTROL)
+    if phys_ctrl:
+        # 显式补发 LCONTROL DOWN 保证 C 期间 Ctrl 必为按下态，再点 C，若玩家没松开不发多余 Ctrl UP
+        _send_single_key(VK_LCONTROL, False)
+        time.sleep(0.015)
         _tap_key(VK_C)
+        if not (_is_vk_down(VK_LCONTROL) or _is_vk_down(VK_RCONTROL)):
+            _send_single_key(VK_LCONTROL, True)
     else:
         _send_chord(VK_LCONTROL, VK_C)
-    captured = _poll_clipboard_change(marker, tries=8, interval=0.035, seq_before=seq_after_marker)
+    captured = _poll_clipboard_change(marker, tries=6, interval=0.032, seq_before=seq_after_marker)
     if captured:
         diag["source"] = "captured_stage1_ctrl_c"
 
-    # 第 2 轮：彻底释放所有修饰键，发 PoE2 原生高级复制 Ctrl+Alt+C
+    # 第 2 轮：释放所有修饰键，发送完整标准 Ctrl+C（带硬件扫描码）
     if not captured:
         _release_modifiers()
-        time.sleep(0.035)
-        _send_triple_chord(VK_LCONTROL, VK_LMENU, VK_C)
-        captured = _poll_clipboard_change(marker, tries=8, interval=0.035, seq_before=seq_after_marker)
+        time.sleep(0.028)
+        _send_chord(VK_LCONTROL, VK_C)
+        captured = _poll_clipboard_change(marker, tries=7, interval=0.032, seq_before=seq_after_marker)
         if captured:
-            diag["source"] = "captured_stage2_ctrl_alt_c"
+            diag["source"] = "captured_stage2_full_ctrl_c"
 
-    # 第 3 轮：Win32 keybd_event 兜底通道
+    # 第 3 轮：发 PoE2 原生高级复制 Ctrl+Alt+C（连带 T 阶）
     if not captured:
         _release_modifiers()
-        time.sleep(0.035)
-        _send_chord_keybd_event(VK_CONTROL, VK_C)
-        captured = _poll_clipboard_change(marker, tries=7, interval=0.035, seq_before=seq_after_marker)
+        time.sleep(0.028)
+        _send_triple_chord(VK_LCONTROL, VK_LMENU, VK_C)
+        captured = _poll_clipboard_change(marker, tries=7, interval=0.032, seq_before=seq_after_marker)
         if captured:
-            diag["source"] = "captured_stage3_keybd_event"
+            diag["source"] = "captured_stage3_ctrl_alt_c"
+
+    # 第 4 轮：纯硬件扫描码 KEYEVENTF_SCANCODE Ctrl+C（适配 DirectInput / 国服客户端）
+    if not captured:
+        _release_modifiers()
+        time.sleep(0.028)
+        _send_chord_scancode(VK_LCONTROL, VK_C)
+        captured = _poll_clipboard_change(marker, tries=6, interval=0.032, seq_before=seq_after_marker)
+        if captured:
+            diag["source"] = "captured_stage4_scancode"
+
+    # 第 5 轮：Win32 传统 keybd_event 兜底通道
+    if not captured:
+        _release_modifiers()
+        time.sleep(0.028)
+        _send_chord_keybd_event(VK_CONTROL, VK_C)
+        captured = _poll_clipboard_change(marker, tries=6, interval=0.032, seq_before=seq_after_marker)
+        if captured:
+            diag["source"] = "captured_stage5_keybd_event"
 
     if not captured:
         uipi = check_uipi_status()
@@ -1124,9 +1269,9 @@ def capture_hovered_item_text(trigger_vk: int = 0) -> tuple[str, dict[str, Any]]
             set_clipboard_text(prev_clip)
         diag["source"] = "capture_failed"
         diag["error"] = (
-            "检测到《流放之路 2》以管理员权限运行，请点击「管理员重启」后再按 Ctrl+D"
+            "检测到《流放之路 2》以管理员权限运行或被权限隔离，请点击「以管理员重启」后再按查价热键！"
             if diag["uipi_blocked"]
-            else "未检测到鼠标悬停物品，请把光标移到装备上再按 Ctrl+D"
+            else "未检测到鼠标悬停物品（国服若遇 ACE 拦截模拟按键，可直接悬停装备按原生 Ctrl+C 自动查价）"
         )
         return "", diag
     return captured, diag
@@ -1171,7 +1316,7 @@ def looks_like_poe2_item(text: str) -> bool:
     return False
 
 
-def send_single_chat_command(command: str, target_hwnd: int = 0) -> tuple[bool, str]:
+def send_single_chat_command(command: str, target_hwnd: int = 0, trigger_vk: int = 0) -> tuple[bool, str]:
     """向 PoE2 聊天框发送严格单键单动作官方指令（带硬件扫描码 + 帧级时序）。"""
     cmd = (command or "").replace("\r", " ").replace("\n", " ").strip()
     if not cmd or len(cmd) > 140:
@@ -1213,12 +1358,15 @@ def send_single_chat_command(command: str, target_hwnd: int = 0) -> tuple[bool, 
 
     prev_clip = get_clipboard_text()
     set_clipboard_text(cmd)
-    _wait_trigger_keys_released([VK_F5, VK_F6, VK_LMENU, VK_RMENU], max_wait=0.18)
+    wait_vks = [VK_F5, VK_F6, VK_LMENU, VK_RMENU, VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT]
+    if trigger_vk and trigger_vk > 0 and trigger_vk not in wait_vks:
+        wait_vks.append(trigger_vk)
+    _wait_trigger_keys_released(wait_vks, max_wait=0.22)
     _release_modifiers()
     _tap_key(VK_RETURN)
-    time.sleep(0.075)
+    time.sleep(0.08)
     _send_chord(VK_LCONTROL, VK_V)
-    time.sleep(0.055)
+    time.sleep(0.06)
     _tap_key(VK_RETURN)
     time.sleep(0.08)
     if prev_clip:
@@ -1226,39 +1374,675 @@ def send_single_chat_command(command: str, target_hwnd: int = 0) -> tuple[bool, 
     return True, f"已发送官方指令：{cmd}"
 
 
+WH_KEYBOARD_LL = 13
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+WM_SYSKEYDOWN = 0x0104
+WM_SYSKEYUP = 0x0105
+WM_TIMER = 0x0113
+LLKHF_LOWER_IL_INJECTED = 0x02
+LLKHF_INJECTED = 0x10
+LLKHF_ALTDOWN = 0x20
+
+_LRESULT = ctypes.c_ssize_t
+_LL_HOOKPROC = ctypes.WINFUNCTYPE(_LRESULT, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t)
+
+
+class _KBDLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [
+        ("vkCode", wintypes.DWORD),
+        ("scanCode", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+user32.SetWindowsHookExW.argtypes = [ctypes.c_int, _LL_HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
+user32.SetWindowsHookExW.restype = ctypes.c_void_p
+user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t]
+user32.CallNextHookEx.restype = _LRESULT
+user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+user32.SetTimer.restype = ctypes.c_size_t
+user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
+user32.KillTimer.restype = wintypes.BOOL
+kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+kernel32.GetModuleHandleW.restype = wintypes.HINSTANCE
+
+
+class _NativeHotkeyEntry(ctypes.Structure):
+    _fields_ = [
+        ("hk_id", ctypes.c_uint32),
+        ("mods", ctypes.c_uint32),
+        ("vk", ctypes.c_uint32),
+        ("scope_mask", ctypes.c_uint32),
+        ("flags", ctypes.c_uint32),
+    ]
+
+
+class _NativeHotkeyEvent(ctypes.Structure):
+    _fields_ = [
+        ("hk_id", ctypes.c_uint32),
+        ("vk", ctypes.c_uint32),
+        ("mods", ctypes.c_uint32),
+        ("ctx", ctypes.c_uint32),
+        ("fg_hwnd", ctypes.c_size_t),
+        ("ts_ms", ctypes.c_uint64),
+    ]
+
+
+class _NativeHookStats(ctypes.Structure):
+    _fields_ = [
+        ("hook_alive", ctypes.c_uint32),
+        ("enabled", ctypes.c_uint32),
+        ("game_only", ctypes.c_uint32),
+        ("current_ctx", ctypes.c_uint32),
+        ("current_fg_hwnd", ctypes.c_size_t),
+        ("last_game_hwnd", ctypes.c_size_t),
+        ("reanchor_count", ctypes.c_uint32),
+        ("last_error", ctypes.c_uint32),
+        ("events_seen", ctypes.c_uint64),
+        ("game_events_seen", ctypes.c_uint64),
+        ("intercepted_count", ctypes.c_uint64),
+    ]
+
+
+_CTX_LABELS = {
+    CTX_NONE: "游戏外（热键已自动穿透放行）",
+    CTX_GAME: "《流放之路 2》游戏中（热键最高优先级激活）",
+    CTX_FLOATING_TOOL: "悬浮工具窗（支持连续查价与热键控制）",
+    CTX_OVERLAY_UI: "助手交互窗（仅窗口开关热键生效）",
+}
+
+_MOD_VKS = frozenset({
+    VK_SHIFT, VK_CONTROL, VK_MENU,
+    VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU,
+    0x5B, 0x5C,  # VK_LWIN, VK_RWIN
+})
+
+
+def _find_hotkey_dll_path() -> Path | None:
+    """定位零 GIL 原生 Rust 热键引擎 poe2lab_hotkey.dll（优先热更新目录，其次内嵌 assets）。"""
+    candidates: list[Path] = []
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        hf = Path(appdata) / "PoE2LabOverlay" / "hotfix"
+        candidates.append(hf / "assets" / "poe2lab_hotkey.dll")
+        candidates.append(hf / "py" / "poe2lab_hotkey.dll")
+    here = Path(__file__).resolve().parent
+    candidates.append(here / "assets" / "poe2lab_hotkey.dll")
+    candidates.append(here.parent / "assets" / "poe2lab_hotkey.dll")
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "assets" / "poe2lab_hotkey.dll")
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates.append(exe_dir / "_internal" / "assets" / "poe2lab_hotkey.dll")
+    candidates.append(exe_dir / "assets" / "poe2lab_hotkey.dll")
+    for p in candidates:
+        try:
+            if p.is_file() and p.stat().st_size > 16384:
+                return p
+        except Exception:
+            pass
+    return None
+
+
+def _load_native_hotkey_dll() -> tuple[Any | None, str]:
+    dll_path = _find_hotkey_dll_path()
+    if not dll_path:
+        return None, "poe2lab_hotkey.dll not found"
+    try:
+        dll = ctypes.WinDLL(str(dll_path))
+        dll.poe2hk_start.argtypes = []
+        dll.poe2hk_start.restype = ctypes.c_int32
+        dll.poe2hk_stop.argtypes = []
+        dll.poe2hk_stop.restype = ctypes.c_int32
+        dll.poe2hk_set_enabled.argtypes = [ctypes.c_int32]
+        dll.poe2hk_set_enabled.restype = None
+        dll.poe2hk_set_game_only.argtypes = [ctypes.c_int32]
+        dll.poe2hk_set_game_only.restype = None
+        dll.poe2hk_set_hotkeys.argtypes = [ctypes.POINTER(_NativeHotkeyEntry), ctypes.c_uint32]
+        dll.poe2hk_set_hotkeys.restype = ctypes.c_int32
+        dll.poe2hk_set_own_windows.argtypes = [
+            ctypes.POINTER(ctypes.c_size_t), ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_size_t), ctypes.c_uint32,
+        ]
+        dll.poe2hk_set_own_windows.restype = None
+        dll.poe2hk_reanchor.argtypes = []
+        dll.poe2hk_reanchor.restype = ctypes.c_int32
+        dll.poe2hk_poll_event.argtypes = [ctypes.POINTER(_NativeHotkeyEvent), ctypes.c_uint32]
+        dll.poe2hk_poll_event.restype = ctypes.c_int32
+        dll.poe2hk_get_stats.argtypes = [ctypes.POINTER(_NativeHookStats)]
+        dll.poe2hk_get_stats.restype = None
+        dll.poe2hk_debug_classify_hwnd.argtypes = [ctypes.c_size_t]
+        dll.poe2hk_debug_classify_hwnd.restype = ctypes.c_uint32
+        dll.poe2hk_debug_simulate_match.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
+        dll.poe2hk_debug_simulate_match.restype = ctypes.c_int32
+        return dll, str(dll_path)
+    except Exception as exc:
+        return None, f"load failed: {exc}"
+
+
 class HotkeyManager:
-    """后台 Win32 全局快捷键消息循环（支持自定义按键、即时热重绑与冲突精确诊断）。"""
+    """三层自愈热键引擎（v2.10.2）：
+    1. 主引擎：零 GIL 原生 Rust WH_KEYBOARD_LL 钩子（poe2lab_hotkey.dll）
+       - 单次按键耗时 <3µs，永不触发 Windows LowLevelHooksTimeout 静默踢钩
+       - 优先级高于所有 RegisterHotKey 与游戏窗口；切入游戏及空闲定时自动重锚至钩子链首位（稳压 WeGame / 腾讯 AI 助手）
+       - 默认仅在游戏内（及悬浮窗必要开关）生效，游戏外 100% 穿透放行不抢浏览器/QQ/微信按键
+    2. 降级引擎：纯 Python WH_KEYBOARD_LL 钩子（若 DLL 缺失时无缝接管）
+    3. 应急引擎：Win32 RegisterHotKey（仅当系统策略禁止底层钩子时启用）
+    """
 
     def __init__(
         self,
         on_hotkey: Callable[[int, int, int], None],
         hotkey_map: dict[str, str] | None = None,
+        *,
+        game_only: bool = True,
     ):
         self.on_hotkey = on_hotkey
         self._hotkey_map: dict[str, str] = dict(DEFAULT_HOTKEY_MAP)
         if isinstance(hotkey_map, dict):
             self._hotkey_map.update(hotkey_map)
+        self._lifecycle_lock = threading.RLock()
+        self._stop_evt = threading.Event()
         self._thread: threading.Thread | None = None
         self._clip_thread: threading.Thread | None = None
         self._thread_id: int = 0
         self._running = False
         self._enabled = True
+        self._game_only = bool(game_only)
         self._ready_evt = threading.Event()
         self._id_to_vk: dict[int, int] = {}
+        self._own_floating_hwnds: set[int] = set()
+        self._own_ui_hwnds: set[int] = set()
+
+        self._native_dll: Any | None = None
+        self._native_dll_path: str = ""
+        self._engine: str = "uninitialized"
+        self._engine_note: str = ""
+        # Python LL 钩子回退态
+        self._py_entries: list[tuple[int, int, int, int, int]] = []
+        self._py_swallowed: set[int] = set()
+        self._py_ctx: int = CTX_NONE
+        self._py_fg_hwnd: int = 0
+        self._py_reanchor_count: int = 0
+        self._py_hook_alive: bool = False
+        self._py_events_seen: int = 0
+        self._py_game_events_seen: int = 0
+        self._py_intercepted: int = 0
+
         self.registered: dict[str, dict[str, Any]] = {}
         self.last_event: dict[str, Any] = {}
 
-    def start(self) -> None:
-        if self._running:
+    def _compile_hotkey_table(self) -> tuple[list[_NativeHotkeyEntry], list[tuple[int, int, int, int, int]], dict[str, dict[str, Any]], dict[int, int]]:
+        native_entries: list[_NativeHotkeyEntry] = []
+        py_entries: list[tuple[int, int, int, int, int]] = []
+        reg_status: dict[str, dict[str, Any]] = {}
+        id_to_vk: dict[int, int] = {}
+        seen_combos: dict[tuple[int, int], str] = {}
+
+        for meta in HOTKEY_META:
+            hk_id = int(meta["id"])
+            key = str(meta["key"])
+            scope = int(meta.get("scope", CTX_GAME))
+            flags = int(meta.get("flags", 0))
+            combo_raw = str(self._hotkey_map.get(key, meta["default"]) or "").strip()
+            parsed = parse_hotkey_combo(combo_raw)
+            if parsed is None:
+                reg_status[key] = {
+                    "id": hk_id,
+                    "key": key,
+                    "label": meta["label"],
+                    "combo": "已禁用",
+                    "ok": False,
+                    "disabled": True,
+                    "error_code": 0,
+                    "error": "",
+                    "scope": scope,
+                }
+                continue
+            mods_raw, vk, canonical = parsed
+            mods = mods_raw & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN)
+            combo_sig = (mods, vk)
+            if combo_sig in seen_combos:
+                dup_label = seen_combos[combo_sig]
+                reg_status[key] = {
+                    "id": hk_id,
+                    "key": key,
+                    "label": meta["label"],
+                    "combo": canonical,
+                    "ok": False,
+                    "disabled": False,
+                    "error_code": 1409,
+                    "error": f"与「{dup_label}」键位重复，请更换按键",
+                    "scope": scope,
+                }
+                continue
+            seen_combos[combo_sig] = str(meta["label"])
+            native_entries.append(_NativeHotkeyEntry(hk_id=hk_id, mods=mods, vk=vk, scope_mask=scope, flags=flags))
+            py_entries.append((hk_id, mods, vk, scope, flags))
+            id_to_vk[hk_id] = vk
+            reg_status[key] = {
+                "id": hk_id,
+                "key": key,
+                "label": meta["label"],
+                "combo": canonical,
+                "ok": True,
+                "disabled": False,
+                "error_code": 0,
+                "error": "",
+                "scope": scope,
+            }
+        return native_entries, py_entries, reg_status, id_to_vk
+
+    def _push_table_to_native(self) -> None:
+        native_entries, py_entries, reg_status, id_to_vk = self._compile_hotkey_table()
+        self._py_entries = py_entries
+        self._id_to_vk = id_to_vk
+        self.registered = reg_status
+        if self._native_dll is not None:
+            n = len(native_entries)
+            if n > 0:
+                arr = (_NativeHotkeyEntry * n)(*native_entries)
+                self._native_dll.poe2hk_set_hotkeys(arr, n)
+            else:
+                self._native_dll.poe2hk_set_hotkeys(None, 0)
+
+    def _push_own_windows_to_native(self) -> None:
+        if self._native_dll is None:
             return
-        self._running = True
-        self._ready_evt.clear()
-        self._thread = threading.Thread(target=self._loop, name="PoE2LabHotkeys", daemon=True)
-        self._thread.start()
-        self._clip_thread = threading.Thread(target=self._clip_watch_loop, name="PoE2LabClipWatch", daemon=True)
-        self._clip_thread.start()
-        # 等待 Win32 线程完成首次 RegisterHotKey，确保前端首屏拿到的注册状态 100% 准确
-        self._ready_evt.wait(timeout=2.5)
+        fl = [h for h in self._own_floating_hwnds if h]
+        ui = [h for h in self._own_ui_hwnds if h]
+        fl_arr = (ctypes.c_size_t * len(fl))(*fl) if fl else None
+        ui_arr = (ctypes.c_size_t * len(ui))(*ui) if ui else None
+        self._native_dll.poe2hk_set_own_windows(fl_arr, len(fl), ui_arr, len(ui))
+
+    def set_own_windows(self, floating_hwnds: list[int] | set[int], ui_hwnds: list[int] | set[int]) -> None:
+        """同步本助手悬浮工具窗（查价迷你窗/HUD/背包）与交互窗（主控台/中文市集）的 HWND，用于精准三态焦点隔离。"""
+        with self._lifecycle_lock:
+            self._own_floating_hwnds = {int(h) for h in (floating_hwnds or []) if h}
+            self._own_ui_hwnds = {int(h) for h in (ui_hwnds or []) if h}
+            self._push_own_windows_to_native()
+
+    def set_game_only(self, game_only: bool) -> None:
+        """开启/关闭「仅游戏内生效（游戏外完全穿透放行）」模式。"""
+        with self._lifecycle_lock:
+            self._game_only = bool(game_only)
+            if self._native_dll is not None:
+                self._native_dll.poe2hk_set_game_only(1 if self._game_only else 0)
+
+    def set_enabled(self, enabled: bool) -> None:
+        with self._lifecycle_lock:
+            self._enabled = bool(enabled)
+            if self._native_dll is not None:
+                self._native_dll.poe2hk_set_enabled(1 if self._enabled else 0)
+
+    def reanchor_now(self) -> dict[str, Any]:
+        """立即将底层键盘钩子重新置顶到 Windows 钩子链首位（压制后启动的 WeGame / 官方 AI 助手）。"""
+        with self._lifecycle_lock:
+            if self._native_dll is not None and self._engine == "native_ll_hook":
+                try:
+                    self._native_dll.poe2hk_reanchor()
+                    time.sleep(0.04)
+                except Exception:
+                    pass
+            elif self._engine == "python_ll_hook" and self._thread_id:
+                try:
+                    user32.PostThreadMessageW(self._thread_id, 0x8001, 0, 0)
+                    time.sleep(0.04)
+                except Exception:
+                    pass
+        return self.get_status()
+
+    def start(self) -> None:
+        with self._lifecycle_lock:
+            if self._running:
+                return
+            self._running = True
+            self._stop_evt.clear()
+            self._ready_evt.clear()
+
+            # 1) 优先启动零 GIL 原生 Rust WH_KEYBOARD_LL 引擎
+            dll, note = _load_native_hotkey_dll()
+            if dll is not None:
+                self._native_dll = dll
+                self._native_dll_path = note
+                self._push_table_to_native()
+                self._push_own_windows_to_native()
+                dll.poe2hk_set_enabled(1 if self._enabled else 0)
+                dll.poe2hk_set_game_only(1 if self._game_only else 0)
+                started_ok = int(dll.poe2hk_start())
+                if started_ok == 1:
+                    self._engine = "native_ll_hook"
+                    self._engine_note = "零 GIL 原生底层钩子（最高优先级 · 自动置顶 · 永不超时）"
+                    self._thread = threading.Thread(
+                        target=self._native_consumer_loop,
+                        name="PoE2LabHotkeysNative",
+                        daemon=True,
+                    )
+                    self._thread.start()
+                    self._ready_evt.set()
+                else:
+                    try:
+                        dll.poe2hk_stop()
+                    except Exception:
+                        pass
+                    self._native_dll = None
+                    note = "native poe2hk_start returned 0"
+
+            # 2) 若原生 DLL 缺失或启动失败，自动降级至纯 Python WH_KEYBOARD_LL（仍保持最高优先级与仅游戏内生效）
+            if not self._ready_evt.is_set():
+                self._engine = "python_ll_hook"
+                self._engine_note = f"底层键盘钩子兼容模式 ({note})"
+                self._thread = threading.Thread(
+                    target=self._py_ll_hook_loop,
+                    name="PoE2LabHotkeysPyLL",
+                    daemon=True,
+                )
+                self._thread.start()
+                self._ready_evt.wait(timeout=2.5)
+
+            # 3) 若底层钩子完全被系统策略禁止，应急降级到传统 RegisterHotKey
+            if self._engine == "python_ll_hook" and not self._py_hook_alive:
+                self._stop_hotkey_thread_only()
+                self._ready_evt.clear()
+                self._engine = "register_hotkey"
+                self._engine_note = "传统 RegisterHotKey 应急模式"
+                self._thread = threading.Thread(
+                    target=self._legacy_register_hotkey_loop,
+                    name="PoE2LabHotkeysLegacy",
+                    daemon=True,
+                )
+                self._thread.start()
+                self._ready_evt.wait(timeout=2.5)
+
+            # 启动原生 Ctrl+C 剪贴板零拦截通道（严格受 self._stop_evt 控制，绝不泄露重复线程！）
+            self._clip_thread = threading.Thread(
+                target=self._clip_watch_loop,
+                name="PoE2LabClipWatch",
+                daemon=True,
+            )
+            self._clip_thread.start()
+
+    def _stop_hotkey_thread_only(self) -> None:
+        if self._thread_id:
+            try:
+                user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
+            except Exception:
+                pass
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=1.5)
+        self._thread = None
+        self._thread_id = 0
+
+    def stop(self) -> None:
+        with self._lifecycle_lock:
+            self._running = False
+            self._stop_evt.set()
+            if self._native_dll is not None:
+                try:
+                    self._native_dll.poe2hk_stop()
+                except Exception:
+                    pass
+            self._stop_hotkey_thread_only()
+            if self._clip_thread and self._clip_thread.is_alive():
+                self._clip_thread.join(timeout=1.0)
+            self._clip_thread = None
+
+    def rebind(self, hotkey_map: dict[str, str]) -> dict[str, Any]:
+        """热重绑自定义快捷键（原生/底层钩子模式下 <1ms 原子生效，不重启线程、不丢挂钩）。"""
+        with self._lifecycle_lock:
+            merged = dict(DEFAULT_HOTKEY_MAP)
+            if isinstance(hotkey_map, dict):
+                merged.update(hotkey_map)
+            self._hotkey_map = merged
+
+            if self._running and self._engine in ("native_ll_hook", "python_ll_hook"):
+                self._push_table_to_native()
+                if self._engine == "native_ll_hook" and self._native_dll is not None:
+                    self._native_dll.poe2hk_reanchor()
+                return self.get_status()
+
+            self.stop()
+            self.start()
+            return self.get_status()
+
+    def get_status(self) -> dict[str, Any]:
+        ok_cnt = sum(1 for v in self.registered.values() if v.get("ok"))
+        fail_cnt = sum(1 for v in self.registered.values() if not v.get("disabled") and not v.get("ok"))
+        hook_alive = False
+        current_ctx = CTX_NONE
+        reanchor_count = 0
+        events_seen = 0
+        game_events_seen = 0
+        intercepted_count = 0
+        last_error = 0
+
+        if self._engine == "native_ll_hook" and self._native_dll is not None:
+            st = _NativeHookStats()
+            try:
+                self._native_dll.poe2hk_get_stats(ctypes.byref(st))
+                hook_alive = bool(st.hook_alive)
+                current_ctx = int(st.current_ctx)
+                reanchor_count = int(st.reanchor_count)
+                events_seen = int(st.events_seen)
+                game_events_seen = int(st.game_events_seen)
+                intercepted_count = int(st.intercepted_count)
+                last_error = int(st.last_error)
+            except Exception:
+                pass
+        elif self._engine == "python_ll_hook":
+            hook_alive = bool(self._py_hook_alive)
+            current_ctx = int(self._py_ctx)
+            reanchor_count = int(self._py_reanchor_count)
+            events_seen = int(self._py_events_seen)
+            game_events_seen = int(self._py_game_events_seen)
+            intercepted_count = int(self._py_intercepted)
+        elif self._engine == "register_hotkey":
+            hook_alive = ok_cnt > 0
+
+        return {
+            "enabled": self._enabled,
+            "game_only": self._game_only,
+            "engine": self._engine,
+            "engine_note": self._engine_note,
+            "hook_alive": hook_alive,
+            "current_ctx": current_ctx,
+            "current_ctx_label": _CTX_LABELS.get(current_ctx, "游戏外"),
+            "reanchor_count": reanchor_count,
+            "events_seen": events_seen,
+            "game_events_seen": game_events_seen,
+            "intercepted_count": intercepted_count,
+            "last_error": last_error,
+            "ok_count": ok_cnt,
+            "fail_count": fail_cnt,
+            "items": [
+                dict(self.registered.get(m["key"], {"key": m["key"], "label": m["label"], "combo": m["default"], "ok": False}))
+                for m in HOTKEY_META
+            ],
+            "last_event": dict(self.last_event),
+        }
+
+    def _native_consumer_loop(self) -> None:
+        evt = _NativeHotkeyEvent()
+        while self._running and not self._stop_evt.is_set() and self._native_dll is not None:
+            try:
+                rc = int(self._native_dll.poe2hk_poll_event(ctypes.byref(evt), 250))
+            except Exception:
+                break
+            if rc < 0:
+                break
+            if rc == 0:
+                continue
+            hk_id = int(evt.hk_id)
+            fg_hwnd = int(evt.fg_hwnd)
+            vk = int(evt.vk)
+            ctx = int(evt.ctx)
+            fg_title = get_window_title(fg_hwnd) if fg_hwnd else ""
+            self.last_event = {
+                "hk_id": hk_id,
+                "key": HK_ID_TO_KEY.get(hk_id, str(hk_id)),
+                "fg_title": fg_title[:60],
+                "is_poe2_fg": ctx == CTX_GAME,
+                "ctx": ctx,
+                "engine": "native_ll_hook",
+                "at": time.strftime("%H:%M:%S"),
+            }
+            threading.Thread(
+                target=self._dispatch_safe,
+                args=(hk_id, fg_hwnd, vk),
+                daemon=True,
+            ).start()
+
+    def _classify_hwnd_py(self, hwnd: int) -> int:
+        if not hwnd:
+            return CTX_NONE
+        root = int(user32.GetAncestor(hwnd, GA_ROOT) or hwnd)
+        if hwnd in self._own_floating_hwnds or root in self._own_floating_hwnds:
+            return CTX_FLOATING_TOOL
+        if hwnd in self._own_ui_hwnds or root in self._own_ui_hwnds:
+            return CTX_OVERLAY_UI
+        if is_poe2_window(root):
+            return CTX_GAME
+        return CTX_NONE
+
+    def _py_ll_hook_loop(self) -> None:
+        """纯 Python 底层钩子回退通道：仅读缓存上下文、零慢调用，支持自动重锚与仅游戏内生效。"""
+        self._thread_id = int(kernel32.GetCurrentThreadId())
+        self._push_table_to_native()
+        self._py_swallowed.clear()
+        self._py_ctx = self._classify_hwnd_py(int(user32.GetForegroundWindow() or 0))
+        self._py_fg_hwnd = int(user32.GetForegroundWindow() or 0)
+        hhk_box: list[Any] = [None]
+        last_reanchor = time.monotonic()
+
+        def _read_mods(ll_flags: int) -> int:
+            m = 0
+            if _is_vk_down(VK_LCONTROL) or _is_vk_down(VK_RCONTROL):
+                m |= MOD_CONTROL
+            if (ll_flags & LLKHF_ALTDOWN) or _is_vk_down(VK_LMENU) or _is_vk_down(VK_RMENU):
+                m |= MOD_ALT
+            if _is_vk_down(VK_LSHIFT) or _is_vk_down(VK_RSHIFT):
+                m |= MOD_SHIFT
+            if _is_vk_down(0x5B) or _is_vk_down(0x5C):
+                m |= MOD_WIN
+            return m
+
+        def _proc(code: int, wparam: int, lparam: int) -> int:
+            if code >= 0 and lparam:
+                kbd = ctypes.cast(lparam, ctypes.POINTER(_KBDLLHOOKSTRUCT)).contents
+                if (kbd.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) or kbd.dwExtraInfo == POE2LAB_EXTRA_INFO:
+                    return user32.CallNextHookEx(None, code, wparam, lparam)
+                vk = int(kbd.vkCode)
+                if 0 < vk < 256:
+                    self._py_events_seen += 1
+                    if wparam in (WM_KEYUP, WM_SYSKEYUP):
+                        self._py_swallowed.discard(vk)
+                        return user32.CallNextHookEx(None, code, wparam, lparam)
+                    if wparam in (WM_KEYDOWN, WM_SYSKEYDOWN) and vk not in _MOD_VKS:
+                        if vk in self._py_swallowed:
+                            return 1
+                        if self._enabled:
+                            ctx = self._py_ctx
+                            if ctx == CTX_GAME:
+                                self._py_game_events_seen += 1
+                            if not (self._game_only and ctx == CTX_NONE):
+                                mods = _read_mods(int(kbd.flags))
+                                if not (mods & MOD_WIN):
+                                    eff_ctx = ctx if self._game_only else CTX_GAME
+                                    matched_id = 0
+                                    for hk_id, smods, svk, scope, _fl in self._py_entries:
+                                        if svk == vk and smods == mods and (scope & eff_ctx):
+                                            matched_id = hk_id
+                                            break
+                                    if not matched_id and (mods & MOD_ALT):
+                                        no_alt = mods & ~MOD_ALT
+                                        for hk_id, smods, svk, scope, fl in self._py_entries:
+                                            if (fl & FLAG_ALLOW_EXTRA_ALT) and svk == vk and smods == no_alt and (scope & eff_ctx):
+                                                matched_id = hk_id
+                                                break
+                                    if matched_id:
+                                        self._py_swallowed.add(vk)
+                                        self._py_intercepted += 1
+                                        fg = self._py_fg_hwnd
+                                        self.last_event = {
+                                            "hk_id": matched_id,
+                                            "key": HK_ID_TO_KEY.get(matched_id, str(matched_id)),
+                                            "fg_title": get_window_title(fg)[:60] if fg else "",
+                                            "is_poe2_fg": ctx == CTX_GAME,
+                                            "ctx": ctx,
+                                            "engine": "python_ll_hook",
+                                            "at": time.strftime("%H:%M:%S"),
+                                        }
+                                        threading.Thread(
+                                            target=self._dispatch_safe,
+                                            args=(matched_id, fg, vk),
+                                            daemon=True,
+                                        ).start()
+                                        return 1
+            return user32.CallNextHookEx(None, code, wparam, lparam)
+
+        cb_ref = _LL_HOOKPROC(_proc)
+
+        def _install(is_reanchor: bool) -> bool:
+            nonlocal last_reanchor
+            if hhk_box[0]:
+                try:
+                    user32.UnhookWindowsHookEx(hhk_box[0])
+                except Exception:
+                    pass
+                hhk_box[0] = None
+            hmod = kernel32.GetModuleHandleW(None)
+            h = user32.SetWindowsHookExW(WH_KEYBOARD_LL, cb_ref, hmod, 0)
+            if not h:
+                h = user32.SetWindowsHookExW(WH_KEYBOARD_LL, cb_ref, None, 0)
+            hhk_box[0] = h
+            self._py_hook_alive = bool(h)
+            if h:
+                last_reanchor = time.monotonic()
+                if is_reanchor:
+                    self._py_reanchor_count += 1
+            return bool(h)
+
+        _install(False)
+        timer_id = user32.SetTimer(None, 0, 300, None)
+        self._ready_evt.set()
+
+        msg = wintypes.MSG()
+        try:
+            while self._running and not self._stop_evt.is_set() and self._py_hook_alive:
+                ret = int(user32.GetMessageW(ctypes.byref(msg), None, 0, 0))
+                if ret <= 0:
+                    break
+                if msg.message == WM_TIMER:
+                    fg = int(user32.GetForegroundWindow() or 0)
+                    prev = self._py_ctx
+                    new_ctx = self._classify_hwnd_py(fg)
+                    self._py_fg_hwnd = fg
+                    self._py_ctx = new_ctx
+                    if new_ctx == CTX_NONE and prev != CTX_NONE:
+                        self._py_swallowed.clear()
+                    if new_ctx == CTX_GAME and (prev != CTX_GAME or (time.monotonic() - last_reanchor) >= 30.0):
+                        if not self._py_swallowed and not (_is_vk_down(VK_CONTROL) or _is_vk_down(VK_MENU) or _is_vk_down(VK_SHIFT)):
+                            _install(True)
+                elif msg.message == 0x8001:
+                    self._py_swallowed.clear()
+                    _install(True)
+        finally:
+            if timer_id:
+                try:
+                    user32.KillTimer(None, timer_id)
+                except Exception:
+                    pass
+            if hhk_box[0]:
+                try:
+                    user32.UnhookWindowsHookEx(hhk_box[0])
+                except Exception:
+                    pass
+            self._py_hook_alive = False
 
     def _clip_watch_loop(self) -> None:
         """零锁轻量化原生 Ctrl+C / Ctrl+Alt+C 剪贴板监听（100% 绕过腾讯 ACE/TP 反作弊对模拟按键的拦截）。
@@ -1266,13 +2050,13 @@ class HotkeyManager:
         严格防误触与防连扫：
         1. 仅当《流放之路 2》游戏窗口位于前台时响应原生 Ctrl+C，绝不在浏览器/微信/桌面复制文本时误扫！
         2. 同文本 3.0s 去重 + 忽略内部写入与 sentinel，杜绝剪贴板工具回写引发连扫循环！
+        3. 受 self._stop_evt 严格管控并在 stop() 中回收，彻底杜绝 rebind 泄露重复监听线程！
         """
         global _PRECAPTURED_ITEM_TEXT
         last_seq = int(user32.GetClipboardSequenceNumber() or 0)
         last_trig_txt = ""
         last_trig_ts = 0.0
-        while self._running:
-            time.sleep(0.08)
+        while self._running and not self._stop_evt.wait(0.08):
             try:
                 seq = int(user32.GetClipboardSequenceNumber() or 0)
                 if seq == last_seq:
@@ -1287,20 +2071,18 @@ class HotkeyManager:
                 fg_hwnd, fg_title = get_foreground_window_info()
                 if _is_own_overlay_title(fg_title):
                     continue
-                # 严格限定：仅当 PoE2 游戏在前台时监听原生 Ctrl+C，彻底杜绝桌面/聊天软件误触发与连扫！
                 if not is_poe2_window(fg_hwnd):
                     continue
-                # 兼容官方 AI 助手等多插件短暂占用剪贴板：分 3 次退避读取（40ms / 85ms / 150ms）
                 txt = ""
                 for wait_s in (0.04, 0.045, 0.065):
-                    time.sleep(wait_s)
+                    if self._stop_evt.wait(wait_s):
+                        return
                     cand = get_clipboard_text()
                     if cand and cand != "__POE2LAB_CAPTURE_SENTINEL__" and cand != internal_clip and looks_like_poe2_item(cand):
                         txt = cand
                         break
                 if not txt:
                     continue
-                # 再次同步最新序列号，防止读取期间的重复事件重入
                 last_seq = int(user32.GetClipboardSequenceNumber() or last_seq)
                 now = time.monotonic()
                 if txt == last_trig_txt and (now - last_trig_ts) < 3.0:
@@ -1314,6 +2096,8 @@ class HotkeyManager:
                     "key": "native_ctrl_c",
                     "fg_title": fg_title[:60],
                     "is_poe2_fg": True,
+                    "ctx": CTX_GAME,
+                    "engine": "native_clipboard",
                     "at": time.strftime("%H:%M:%S"),
                 }
                 threading.Thread(
@@ -1324,43 +2108,8 @@ class HotkeyManager:
             except Exception:
                 pass
 
-    def set_enabled(self, enabled: bool) -> None:
-        self._enabled = bool(enabled)
-
-    def stop(self) -> None:
-        self._running = False
-        if self._thread_id:
-            try:
-                user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
-            except Exception:
-                pass
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=1.5)
-        self._thread = None
-        self._thread_id = 0
-
-    def rebind(self, hotkey_map: dict[str, str]) -> dict[str, dict[str, Any]]:
-        """热重绑自定义快捷键（无需重启软件）。"""
-        self.stop()
-        merged = dict(DEFAULT_HOTKEY_MAP)
-        if isinstance(hotkey_map, dict):
-            merged.update(hotkey_map)
-        self._hotkey_map = merged
-        self.start()
-        return self.get_status()
-
-    def get_status(self) -> dict[str, Any]:
-        ok_cnt = sum(1 for v in self.registered.values() if v.get("ok"))
-        fail_cnt = sum(1 for v in self.registered.values() if not v.get("disabled") and not v.get("ok"))
-        return {
-            "enabled": self._enabled,
-            "ok_count": ok_cnt,
-            "fail_count": fail_cnt,
-            "items": [dict(self.registered.get(m["key"], {"key": m["key"], "label": m["label"], "combo": m["default"], "ok": False})) for m in HOTKEY_META],
-            "last_event": dict(self.last_event),
-        }
-
-    def _loop(self) -> None:
+    def _legacy_register_hotkey_loop(self) -> None:
+        """应急兜底通道：仅当系统组策略禁止 WH_KEYBOARD_LL 时使用传统 RegisterHotKey。"""
         self._thread_id = int(kernel32.GetCurrentThreadId())
         active_ids: list[int] = []
         reg_status: dict[str, dict[str, Any]] = {}
@@ -1387,34 +2136,10 @@ class HotkeyManager:
             ok = bool(user32.RegisterHotKey(None, hk_id, mods, vk))
             err_code = int(ctypes.get_last_error()) if not ok else 0
             err_msg = ""
-            # 若旧配置中的 Alt+A 与微信/QQ等截图软件冲突（Win32 1409），自动回退到无冲突的 Alt+X / F8
-            if not ok and err_code == 1409 and key == "snip_appraise":
-                orig_combo = canonical
-                for fb_combo in ("Alt+X", "Ctrl+Shift+X", "F8"):
-                    if fb_combo.upper() == orig_combo.upper():
-                        continue
-                    fb_parsed = parse_hotkey_combo(fb_combo)
-                    if not fb_parsed:
-                        continue
-                    fb_mods, fb_vk, fb_canon = fb_parsed
-                    ctypes.set_last_error(0)
-                    if user32.RegisterHotKey(None, hk_id, fb_mods, fb_vk):
-                        ok = True
-                        vk = fb_vk
-                        canonical = fb_canon
-                        err_code = 0
-                        err_msg = f"原 {orig_combo} 与截图软件冲突，已自动切至 {fb_canon}"
-                        break
-            if not ok:
-                if err_code == 1409:
-                    if canonical.upper() in ("ALT+A", "CTRL+ALT+A"):
-                        err_msg = "与微信/QQ截图键冲突（建议改为 Alt+X 或 F8）"
-                    elif canonical.upper() == "CTRL+D":
-                        err_msg = "已被官方 AI 助手或其他软件占用（可改用 Alt+D）"
-                    else:
-                        err_msg = "已被其他软件占用（请在下方更换按键）"
-                else:
-                    err_msg = f"注册失败 (Win32 错误 {err_code})"
+            if not ok and err_code == 1409:
+                err_msg = "已被其他软件占用（请在下方更换按键）"
+            elif not ok:
+                err_msg = f"注册失败 (Win32 错误 {err_code})"
             else:
                 active_ids.append(hk_id)
                 id_to_vk[hk_id] = vk
@@ -1435,19 +2160,24 @@ class HotkeyManager:
 
         msg = wintypes.MSG()
         try:
-            while self._running:
+            while self._running and not self._stop_evt.is_set():
                 ret = int(user32.GetMessageW(ctypes.byref(msg), None, 0, 0))
                 if ret <= 0:
                     break
                 if msg.message == WM_HOTKEY and self._enabled:
                     hk_id = int(msg.wParam)
                     fg_hwnd, fg_title = get_foreground_window_info()
+                    ctx = self._classify_hwnd_py(fg_hwnd)
+                    if self._game_only and ctx == CTX_NONE:
+                        continue
                     vk = self._id_to_vk.get(hk_id, 0)
                     self.last_event = {
                         "hk_id": hk_id,
                         "key": HK_ID_TO_KEY.get(hk_id, str(hk_id)),
                         "fg_title": fg_title[:60],
-                        "is_poe2_fg": is_poe2_window(fg_hwnd),
+                        "is_poe2_fg": ctx == CTX_GAME,
+                        "ctx": ctx,
+                        "engine": "register_hotkey",
                         "at": time.strftime("%H:%M:%S"),
                     }
                     threading.Thread(
