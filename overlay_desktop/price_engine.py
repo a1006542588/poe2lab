@@ -398,6 +398,149 @@ def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
     return brackets
 
 
+def _format_age_short(age_h: float) -> str:
+    """将挂单时长（小时）转为紧凑中文时间标签（刚刚 / 3分 / 2时 / 4天）。"""
+    mins = int(round(max(0.0, age_h) * 60.0))
+    if mins < 1:
+        return "刚刚"
+    if mins < 60:
+        return f"{mins}分"
+    hrs = int(age_h)
+    if hrs < 24:
+        return f"{hrs}时"
+    days = int(hrs // 24)
+    return f"{days}天"
+
+
+def compute_pseudo_stats(parsed: dict[str, Any]) -> list[dict[str, Any]]:
+    """从装备全部基底+显性词缀中自动聚合 PoE2 1.0 官方伪词缀（总元素抗/总抗性/总属性/总生命/空前后缀）。"""
+    if not parsed or parsed.get("rarity") in ("通货", "宝石"):
+        return []
+    cat = str(parsed.get("trade2_category") or "").lower()
+    if cat.startswith(("map.", "sanctum.", "currency.")):
+        return []
+
+    all_mods = list(parsed.get("implicits") or []) + list(parsed.get("explicits") or [])
+    if not all_mods:
+        return []
+
+    ele_res_total = 0.0
+    ele_res_sources = 0
+    chaos_res_total = 0.0
+    attr_total = 0.0
+    attr_sources = 0
+    str_total = 0.0
+    flat_life_total = 0.0
+    life_sources = 0
+    flat_es_total = 0.0
+    es_sources = 0
+
+    for m in all_mods:
+        rv = m.get("roll_val")
+        if rv is None:
+            continue
+        try:
+            v = float(rv)
+        except Exception:
+            continue
+        if v <= 0:
+            continue
+        blob = f"{m.get('raw') or ''} {m.get('zh') or ''}".lower()
+        # 跳过“上限/穿透/怪物/区域”等非玩家抗性词缀
+        is_max_res = any(k in blob for k in ("maximum fire", "maximum cold", "maximum lightning", "maximum chaos", "maximum elemental", "最大火焰抗", "最大冰", "最大闪电抗", "最大混沌抗", "最大元素抗", "抗性上限", "穿透", "penetrates"))
+        if not is_max_res:
+            if any(k in blob for k in ("to all elemental resistances", "全元素抗性", "所有元素抗性")):
+                ele_res_total += v * 3.0
+                ele_res_sources += 2
+            elif any(k in blob for k in ("to fire and cold", "火焰与冰霜抗性", "火焰和冰霜抗性", "火焰与冰冷抗性")) or (
+                any(k in blob for k in ("to fire and lightning", "火焰与闪电抗性", "火焰和闪电抗性"))
+            ) or (
+                any(k in blob for k in ("to cold and lightning", "冰霜与闪电抗性", "冰冷与闪电抗性", "冰霜和闪电抗性"))
+            ):
+                ele_res_total += v * 2.0
+                ele_res_sources += 2
+            elif any(k in blob for k in ("to fire resistance", "火焰抗性", "to cold resistance", "冰霜抗性", "冰冷抗性", "to lightning resistance", "闪电抗性")):
+                ele_res_total += v
+                ele_res_sources += 1
+            elif any(k in blob for k in ("to chaos resistance", "混沌抗性")):
+                chaos_res_total += v
+
+        # 属性汇总（排除“需求/每 X 敏捷”等非加属性词缀）
+        is_attr_req = any(k in blob for k in ("requirement", "需求", "per ", "每 "))
+        if not is_attr_req and "%" not in blob:
+            if any(k in blob for k in ("to all attributes", "全属性", "所有属性", "全能力")):
+                attr_total += v * 3.0
+                str_total += v
+                attr_sources += 2
+            elif any(k in blob for k in ("strength and dexterity", "strength and intelligence", "dexterity and intelligence", "力量与敏捷", "力量与智慧", "敏捷与智慧")):
+                attr_total += v * 2.0
+                if "strength" in blob or "力量" in blob:
+                    str_total += v
+                attr_sources += 2
+            elif any(k in blob for k in ("to strength", "力量")):
+                attr_total += v
+                str_total += v
+                attr_sources += 1
+            elif any(k in blob for k in ("to dexterity", "敏捷", "to intelligence", "智慧")):
+                attr_total += v
+                attr_sources += 1
+
+        # 生命与能量护盾汇总（排除百分比提高）
+        if "%" not in blob:
+            if any(k in blob for k in ("to maximum life", "最大生命", "生命上限")):
+                flat_life_total += v
+                life_sources += 1
+            if any(k in blob for k in ("to maximum energy shield", "最大能量护盾", "能量护盾上限")):
+                flat_es_total += v
+                es_sources += 1
+
+    pseudos: list[dict[str, Any]] = []
+
+    def _add_pseudo(sid: str, label: str, total_v: float, *, auto_chk: bool = False, ratio: float = 0.85) -> None:
+        iv = int(round(total_v))
+        if iv <= 0:
+            return
+        mv = max(1, int(math.floor(iv * ratio))) if iv >= 8 else iv
+        pseudos.append({
+            "stat_id": sid,
+            "kind": "pseudo",
+            "tier_badge": "汇总",
+            "zh": label.replace("#", str(iv)),
+            "raw": label.replace("#", str(iv)),
+            "roll_val": float(iv),
+            "min_val": mv,
+            "max_val": None,
+            "inverted": False,
+            "auto_checked": auto_chk,
+            "default_checked": auto_chk,
+        })
+
+    if ele_res_sources >= 2 and ele_res_total >= 30:
+        _add_pseudo("pseudo.pseudo_total_elemental_resistance", "+#% 总元素抗性", ele_res_total, auto_chk=(ele_res_total >= 55))
+    if chaos_res_total >= 12 and ele_res_total >= 25:
+        _add_pseudo("pseudo.pseudo_total_resistance", "+#% 总抗性（含混沌）", ele_res_total + chaos_res_total)
+    if attr_sources >= 2 and attr_total >= 25:
+        _add_pseudo("pseudo.pseudo_total_attributes", "+# 总属性", attr_total)
+    eff_life = flat_life_total + (str_total * 2.0 if flat_life_total > 0 and str_total >= 15 else 0.0)
+    if (life_sources >= 2 or (flat_life_total >= 40 and str_total >= 15)) and eff_life >= 50:
+        _add_pseudo("pseudo.pseudo_total_life", "+# 总最大生命", eff_life)
+    if es_sources >= 2 and flat_es_total >= 40:
+        _add_pseudo("pseudo.pseudo_total_energy_shield", "+# 总最大能量护盾", flat_es_total)
+
+    # 检测留空前后缀（仅当显性词缀已携带前/后缀标签且属于稀有装）
+    if parsed.get("rarity") == "稀有":
+        exps = parsed.get("explicits") or []
+        pre_cnt = sum(1 for m in exps if m.get("affix") == "前")
+        suf_cnt = sum(1 for m in exps if m.get("affix") == "后")
+        if (pre_cnt + suf_cnt) >= 2:
+            if 0 < pre_cnt < 3:
+                _add_pseudo("pseudo.pseudo_number_of_empty_prefix_mods", "空前缀 ≥ # 条（留空可做装）", float(3 - pre_cnt), ratio=1.0)
+            if 0 < suf_cnt < 3:
+                _add_pseudo("pseudo.pseudo_number_of_empty_suffix_mods", "空后缀 ≥ # 条（留空可做装）", float(3 - suf_cnt), ratio=1.0)
+
+    return pseudos
+
+
 def _parse_iso_age_hours(indexed_str: str) -> float:
     raw = str(indexed_str or "").strip()
     if not raw:
@@ -456,6 +599,8 @@ def denoise_trade_listings(listings: list[dict[str, Any]], d2e: float) -> dict[s
         p = float(row.get("exalted_eq") or 0)
         acct = str(row.get("account") or "").strip().lower()
         age_h = _parse_iso_age_hours(row.get("indexed_iso") or row.get("indexed") or "")
+        row["age_hours"] = round(age_h, 2)
+        row["age_text"] = _format_age_short(age_h) if (row.get("indexed_iso") or row.get("indexed")) else ""
         reason = ""
         if len(prices) >= 3 and p > 0:
             if p < anchor_p60 * 0.35:
@@ -489,6 +634,30 @@ def denoise_trade_listings(listings: list[dict[str, Any]], d2e: float) -> dict[s
     if suspect_cnt > 0:
         warn = f"已自动剔除 {suspect_cnt} 条疑似压价钓鱼单，真实成交参考约 {norm_disp}"
 
+    # 计算 5 档紧凑价格分布柱状图（帮助玩家 0.5 秒看清真实价格聚集带）
+    histogram: list[dict[str, Any]] = []
+    if len(use_prices) >= 2:
+        lo_p, hi_p = use_prices[0], use_prices[-1]
+        if hi_p <= lo_p * 1.05:
+            lbl, _ = _fmt_price_label(lo_p, d2e)
+            histogram = [{"label": lbl, "count": len(use_prices), "pct": 100}]
+        else:
+            bins = min(5, max(3, len(use_prices)))
+            step = (hi_p - lo_p) / bins
+            counts = [0] * bins
+            for pv in use_prices:
+                bi = min(bins - 1, int((pv - lo_p) / max(1e-6, step)))
+                counts[bi] += 1
+            max_c = max(counts) or 1
+            for i, c in enumerate(counts):
+                mid_p = lo_p + step * (i + 0.5)
+                lbl, _ = _fmt_price_label(mid_p, d2e)
+                histogram.append({
+                    "label": lbl,
+                    "count": c,
+                    "pct": max(14 if c > 0 else 0, int(round((c / max_c) * 100))),
+                })
+
     return {
         "min_ex": round(raw_min, 1),
         "median_ex": round(raw_med, 1),
@@ -500,10 +669,11 @@ def denoise_trade_listings(listings: list[dict[str, Any]], d2e: float) -> dict[s
         "fair_median_div": round(fair_med / max(1.0, d2e), 2),
         "suspect_count": suspect_cnt,
         "denoise_warning": warn,
+        "histogram": histogram,
         "sell_advice": {
-            "fast": {"label": "⚡ 秒出价", "price": fast_disp, "note": fast_note},
-            "normal": {"label": "🎯 均价", "price": norm_disp, "note": norm_note},
-            "patient": {"label": "💎 高挂", "price": high_disp, "note": high_note},
+            "fast": {"label": "秒出价", "price": fast_disp, "note": fast_note},
+            "normal": {"label": "均价", "price": norm_disp, "note": norm_note},
+            "patient": {"label": "高挂", "price": high_disp, "note": high_note},
         },
     }
 

@@ -28,6 +28,7 @@ from price_engine import (
     analyze_craft_potential,
     analyze_map_hazards,
     build_tier_brackets,
+    compute_pseudo_stats,
     denoise_trade_listings,
     score_item_mods,
 )
@@ -2207,7 +2208,7 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     for m in implicits + explicits:
         m["auto_checked"] = id(m) in picked_ids
 
-    return {
+    parsed_out = {
         "ok": True,
         "raw_text": text,
         "is_cn": is_cn,
@@ -2240,6 +2241,20 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         "implicits": implicits,
         "explicits": explicits,
     }
+    parsed_out["pseudos"] = compute_pseudo_stats(parsed_out)
+    # 若装备有多条独立元素抗性且已生成「总元素抗性」伪词缀，避免同时自动勾 2 条单抗导致 0 挂单
+    ele_pseudo = next((ps for ps in parsed_out["pseudos"] if ps.get("stat_id") == "pseudo.pseudo_total_elemental_resistance" and ps.get("auto_checked")), None)
+    if ele_pseudo and auto_filter_eligible:
+        res_auto = [
+            m for m in explicits
+            if m.get("auto_checked") and any(k in f"{m.get('raw','')} {m.get('zh','')}".lower() for k in ("fire resistance", "cold resistance", "lightning resistance", "火焰抗性", "冰霜抗性", "冰冷抗性", "闪电抗性"))
+        ]
+        if res_auto:
+            for rm in res_auto:
+                rm["auto_checked"] = False
+        else:
+            ele_pseudo["auto_checked"] = False
+    return parsed_out
 
 
 _TRANSIENT_HTTP_CODES = {502, 503, 504, 520, 521, 522, 523, 524, 525}
@@ -3075,8 +3090,12 @@ class TradeClient:
         custom_filters: list[dict[str, Any]] | None = None,
         dps_min: float | None = None,
         equip_filters: dict[str, Any] | None = None,
+        query_opts: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com），支持汉化国际服中英映射、暗金安全消歧、宝石/引路石/碑牌/高防防具全参筛选与按卖家去重防压价。"""
+        """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com），支持 EE2 全快捷芯片、汉化国际服中英映射、暗金安全消歧、富挂单详情与按卖家去重防压价。"""
+        qopts: dict[str, Any] = dict(query_opts) if isinstance(query_opts, dict) else (
+            dict(parsed.get("_query_opts")) if isinstance(parsed.get("_query_opts"), dict) else {}
+        )
         is_cn = realm == "cn"
         host = "https://poe.game.qq.com" if is_cn else "https://www.pathofexile.com"
         cfg_gl = (self.cfg.get("global_league") or "").strip()
@@ -3148,7 +3167,11 @@ class TradeClient:
                 })
                 seen_stat_ids.add("pseudo.pseudo_number_of_uses_remaining")
 
-        status_opt = "securable" if is_cn else "available"
+        req_status = str(qopts.get("buyout_mode") or "").strip().lower()
+        if req_status in ("securable", "available", "online", "any"):
+            status_opt = req_status
+        else:
+            status_opt = "securable" if is_cn else "available"
         query_obj: dict[str, Any] = {
             "status": {"option": status_opt},
             "stats": [{"type": "and", "filters": stat_filters}],
@@ -3158,7 +3181,11 @@ class TradeClient:
         equip_f: dict[str, Any] = {}
         map_f: dict[str, Any] = {}
         misc_f: dict[str, Any] = {}
-        trade_f: dict[str, Any] = {"collapse": {"option": "true"}}
+        use_collapse = bool(qopts.get("collapse", True))
+        trade_f: dict[str, Any] = {"collapse": {"option": "true"}} if use_collapse else {}
+        cur_opt = str(qopts.get("currency_filter") or "").strip().lower()
+        if cur_opt in ("exalted", "chaos", "divine"):
+            trade_f["price"] = {"option": cur_opt}
 
         looks_like_magic_affix_name = bool(
             rarity == "魔法"
@@ -3213,19 +3240,29 @@ class TradeClient:
                     if corrupted:
                         misc_f["corrupted"] = {"option": "true"}
         else:
-            eff_eq_f = equip_filters if equip_filters is not None else (parsed.get("auto_equip_filters") if rarity == "稀有" else None)
+            if "equip_filters" in qopts and isinstance(qopts["equip_filters"], dict):
+                eff_eq_f = qopts["equip_filters"]
+            elif equip_filters is not None:
+                eff_eq_f = equip_filters
+            else:
+                eff_eq_f = parsed.get("auto_equip_filters") if rarity == "稀有" else None
             if isinstance(eff_eq_f, dict):
-                for ek in ("es", "ev", "ar", "spirit", "ward", "block"):
+                for ek in ("dps", "pdps", "edps", "es", "ev", "ar", "spirit", "ward", "block"):
                     ev_val = eff_eq_f.get(ek)
                     if ev_val not in (None, "") and float(ev_val) > 0:
                         fv = float(ev_val)
                         equip_f[ek] = {"min": int(fv) if fv.is_integer() else round(fv, 1)}
-            if dps_min and dps_min > 0:
+            if dps_min and dps_min > 0 and "dps" not in equip_f:
                 equip_f["dps"] = {"min": round(float(dps_min), 1)}
 
             has_smart_filter = bool(stat_filters or equip_f)
             is_generic_cls = q_base.lower() in _GENERIC_ITEM_CLASSES_EN or q_base in _GENERIC_ITEM_CLASSES_ZH
-            if has_smart_filter:
+            force_same_base = qopts.get("same_base")
+            if force_same_base is True and q_base and not is_generic_cls and not looks_like_magic_affix_name:
+                query_obj["type"] = q_base
+            elif force_same_base is False and cat_opt:
+                type_f["category"] = {"option": cat_opt}
+            elif has_smart_filter:
                 if cat_opt:
                     type_f["category"] = {"option": cat_opt}
                 if cat_opt in ("map.tablet", "map.waystone") and q_base and not is_generic_cls and not looks_like_magic_affix_name:
@@ -3239,8 +3276,39 @@ class TradeClient:
                     type_f["category"] = {"option": cat_opt}
                 elif q_base and not is_generic_cls:
                     query_obj["type"] = q_base
-                if ilvl >= 70 and cat_opt not in ("map.waystone", "map.tablet", "map.logbook", "map.barya", "map.ultimatum"):
+                if ilvl >= 70 and "ilvl_min" not in qopts and cat_opt not in ("map.waystone", "map.tablet", "map.logbook", "map.barya", "map.ultimatum"):
                     type_f["ilvl"] = {"min": max(1, ilvl - 2)}
+
+        # 应用 EE2 快捷芯片覆盖项（物等 / 品质 / 插槽 / 腐化状态）
+        if qopts.get("ilvl_min") not in (None, "", 0):
+            try:
+                iv = int(float(qopts["ilvl_min"]))
+                if iv > 0:
+                    type_f["ilvl"] = {"min": iv}
+            except Exception:
+                pass
+        if qopts.get("quality_min") not in (None, "", 0):
+            try:
+                qv = int(float(qopts["quality_min"]))
+                if qv > 0:
+                    type_f["quality"] = {"min": qv}
+            except Exception:
+                pass
+        if qopts.get("sockets_min") not in (None, "", 0):
+            try:
+                sv = int(float(qopts["sockets_min"]))
+                if sv > 0:
+                    if rarity == "宝石":
+                        misc_f["gem_sockets"] = {"min": sv}
+                    else:
+                        equip_f["rune_sockets"] = {"min": sv}
+            except Exception:
+                pass
+        corr_opt = str(qopts.get("corrupted") or "").strip().lower()
+        if corr_opt in ("true", "false"):
+            misc_f["corrupted"] = {"option": corr_opt}
+        elif corr_opt == "any":
+            misc_f.pop("corrupted", None)
 
         if cat_opt == "map.waystone" or waystone_tier > 0:
             if waystone_tier > 0:
@@ -3379,7 +3447,8 @@ class TradeClient:
                     raise
             self._rate_limiter.observe_headers(host_key, s_hdrs)
             qid = search_res.get("id") or ""
-            ids = (search_res.get("result") or [])[:20]
+            # 单次拉取前 10 条实盘挂单（1 次 fetch 替代 2 次，查询延迟与限流消耗直接减半！）
+            ids = (search_res.get("result") or [])[:10]
             total = int(search_res.get("total") or 0)
             result_url = f"{host}/trade2/search/poe2/{urllib.parse.quote(league)}/{qid}" if qid else portal_url
             if not ids:
@@ -3390,9 +3459,10 @@ class TradeClient:
                     "portal_url": result_url,
                     "applied_mods_count": len(stat_filters),
                     "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
+                    "applied_status": status_opt,
                     "category": cat_opt,
                     "listings": [],
-                    "message": "当前组合在售挂单数为 0（孤品或条件偏严，可切换下方次级组合档位参考）",
+                    "message": "当前条件在售 0 件（可放宽数值下限、取消次要词缀或切换快捷芯片）",
                 }
                 if unique_warning:
                     empty_res["warning"] = unique_warning
@@ -3400,18 +3470,23 @@ class TradeClient:
                 return empty_res
 
             fetched_entries: list[dict[str, Any]] = []
-            for chunk_start in range(0, len(ids), 10):
-                chunk_ids = ids[chunk_start : chunk_start + 10]
-                if not chunk_ids:
-                    continue
-                fetch_url = f"{host}/api/trade2/fetch/{','.join(chunk_ids)}?query={urllib.parse.quote(qid)}&realm=poe2"
-                self._rate_limiter.wait_slot(host_key)
-                fetch_res, f_hdrs = _http_json_with_headers(fetch_url, method="GET", headers=hdrs, timeout=10.0)
-                self._rate_limiter.observe_headers(host_key, f_hdrs)
-                fetched_entries.extend(fetch_res.get("result") or [])
+            fetch_url = f"{host}/api/trade2/fetch/{','.join(ids)}?query={urllib.parse.quote(qid)}&realm=poe2"
+            self._rate_limiter.wait_slot(host_key)
+            fetch_res, f_hdrs = _http_json_with_headers(fetch_url, method="GET", headers=hdrs, timeout=10.0)
+            self._rate_limiter.observe_headers(host_key, f_hdrs)
+            fetched_entries.extend(fetch_res.get("result") or [])
 
             listings: list[dict[str, Any]] = []
             d2e, d2c = self.get_effective_rates(is_cn=is_cn)
+
+            def _fmt_item_mods(raw_list: Any) -> list[str]:
+                out_m: list[str] = []
+                for ln in (raw_list or [])[:8]:
+                    s = _strip_roll_ranges(str(ln or "").strip())
+                    if not s:
+                        continue
+                    out_m.append(translate_mod_quick(s) if not is_cn else s)
+                return out_m
 
             for entry in fetched_entries:
                 lst = entry.get("listing") or {}
@@ -3433,6 +3508,36 @@ class TradeClient:
                 fee_gold = int(lst.get("fee") or 0)
                 stash_obj = lst.get("stash") or {}
                 item_obj = entry.get("item") or {}
+                ext_obj = item_obj.get("extended") or {}
+                # 提取对方装备的关键防御/DPS/品质/孔数/词缀，供悬停卡片 0 延迟秒看对比！
+                it_socks = len(item_obj.get("sockets") or [])
+                it_qual = 0
+                it_spirit = 0
+                for prop in (item_obj.get("properties") or []):
+                    pname = str(prop.get("name") or "").lower()
+                    pvals = prop.get("values") or []
+                    if not pvals:
+                        continue
+                    v0 = str(pvals[0][0] or "")
+                    nums_p = _NUM_RE.findall(v0)
+                    if not nums_p:
+                        continue
+                    if "quality" in pname or "品质" in pname or "品質" in pname:
+                        it_qual = int(abs(float(nums_p[0])))
+                    elif "spirit" in pname or "精魂" in pname:
+                        it_spirit = int(abs(float(nums_p[0])))
+                stats_brief: list[str] = []
+                if float(ext_obj.get("dps") or 0) >= 30:
+                    stats_brief.append(f"{int(round(float(ext_obj['dps'])))}DPS")
+                if int(ext_obj.get("es") or 0) >= 50:
+                    stats_brief.append(f"盾{int(ext_obj['es'])}")
+                if int(ext_obj.get("ev") or 0) >= 100:
+                    stats_brief.append(f"闪{int(ext_obj['ev'])}")
+                if int(ext_obj.get("ar") or 0) >= 100:
+                    stats_brief.append(f"甲{int(ext_obj['ar'])}")
+                if it_spirit >= 40:
+                    stats_brief.append(f"魂{it_spirit}")
+
                 listings.append({
                     "id": str(entry.get("id") or ""),
                     "amount": amt_disp,
@@ -3450,6 +3555,20 @@ class TradeClient:
                     "is_instant_buyout": bool(hideout_token or str(lst.get("method") or "").lower() == "instant"),
                     "stash_name": str(stash_obj.get("name") or ""),
                     "ilvl": int(item_obj.get("ilvl") or 0),
+                    "item_name": str(item_obj.get("name") or "").strip(),
+                    "item_base": str(item_obj.get("typeLine") or item_obj.get("baseType") or "").strip(),
+                    "corrupted": bool(item_obj.get("corrupted")),
+                    "quality": it_qual,
+                    "sockets": it_socks,
+                    "stats_brief": stats_brief[:3],
+                    "item_mods": {
+                        "enchant": _fmt_item_mods(item_obj.get("enchantMods")),
+                        "implicit": _fmt_item_mods(item_obj.get("implicitMods")),
+                        "fractured": _fmt_item_mods(item_obj.get("fracturedMods")),
+                        "explicit": _fmt_item_mods(item_obj.get("explicitMods")),
+                        "desecrated": _fmt_item_mods(item_obj.get("desecratedMods")),
+                        "rune": _fmt_item_mods(item_obj.get("runeMods")),
+                    },
                 })
 
             summary = denoise_trade_listings(listings, d2e) if listings else {}
@@ -3466,6 +3585,7 @@ class TradeClient:
                 "portal_url": result_url,
                 "applied_mods_count": len(stat_filters),
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
+                "applied_status": status_opt,
                 "category": cat_opt,
                 "summary": summary,
                 "listings": listings[:10],
@@ -3655,6 +3775,11 @@ class TradeClient:
         def _do_compare() -> dict[str, Any]:
             if not is_equippable_gear:
                 return {}
+            # 极速查价优化：若未绑定 PoB2 且剪贴板已含等阶（开启高级说明），不阻塞等待云端评估接口
+            has_pob = bool((self.cfg.get("pob_code") or "").strip())
+            mods_have_tiers = any(m.get("tier") is not None for m in (parsed.get("explicits") or []))
+            if not has_pob and mods_have_tiers:
+                return {}
             return self.compare_with_poe2lab(raw_text, effective_realm=realm)
 
         def _do_trade() -> tuple[dict[str, Any], list[dict[str, Any]], str]:
@@ -3783,40 +3908,48 @@ class TradeClient:
             single = self.query_official_trade2(parsed, realm)
             return single, [], ""
 
+        # 仅在首个自动推荐档位查价（单次请求 ~0.6s 极速出价！）；仅当首档 0~1 件挂单时才自动放宽补查次级档位，其余档位点击即查
         results_by_key: dict[str, dict[str, Any]] = {}
-        p1 = [b for b in br_list if b.get("priority", 1) == 1][:2]
-        p2 = [b for b in br_list if b.get("priority", 1) >= 2][:1]
-
-        # 顺次走令牌桶并发控制，避免同秒狂发触发 429
-        for b in p1:
-            tr = self.query_official_trade2(
-                parsed,
-                realm,
-                custom_filters=b["filters"],
-                dps_min=b["dps_min"],
-                equip_filters=b.get("equip_filters") if "equip_filters" in b else None,
-            )
-            results_by_key[b["key"]] = tr
-            # 若遇缺国服 POESESSID 或 429 限流，直接停止后续补查
-            if tr.get("needs_cookie") or "429" in str(tr.get("error") or ""):
-                break
-
-        # 若严格全核档位挂单 < 3 或 0 挂单，且未遇限流/缺 Cookie，自动补查第 3 档单核/胚子保底价！
-        first_res = results_by_key.get(p1[0]["key"]) if p1 else {}
-        need_floor = (
-            bool(p2)
-            and not any(r.get("needs_cookie") or "429" in str(r.get("error") or "") for r in results_by_key.values())
-            and (int(first_res.get("total") or 0) < 3 or not (first_res.get("listings") or []))
+        first_b = br_list[0]
+        first_tr = self.query_official_trade2(
+            parsed,
+            realm,
+            custom_filters=first_b["filters"],
+            dps_min=first_b["dps_min"],
+            equip_filters=first_b.get("equip_filters") if "equip_filters" in first_b else None,
         )
-        if need_floor:
-            bf = p2[0]
-            results_by_key[bf["key"]] = self.query_official_trade2(
+        results_by_key[first_b["key"]] = first_tr
+
+        # 若首档挂单极少 (<2) 且未遇限流/缺 Cookie，自动放宽补查下一档避免 0 挂单空白
+        if (
+            len(br_list) >= 2
+            and not first_tr.get("needs_cookie")
+            and "429" not in str(first_tr.get("error") or "")
+            and len(first_tr.get("listings") or []) < 2
+        ):
+            second_b = br_list[1]
+            second_tr = self.query_official_trade2(
                 parsed,
                 realm,
-                custom_filters=bf["filters"],
-                dps_min=bf["dps_min"],
-                equip_filters=bf.get("equip_filters") if "equip_filters" in bf else None,
+                custom_filters=second_b["filters"],
+                dps_min=second_b["dps_min"],
+                equip_filters=second_b.get("equip_filters") if "equip_filters" in second_b else None,
             )
+            results_by_key[second_b["key"]] = second_tr
+            if (
+                len(br_list) >= 3
+                and not second_tr.get("needs_cookie")
+                and "429" not in str(second_tr.get("error") or "")
+                and len(second_tr.get("listings") or []) == 0
+            ):
+                third_b = br_list[2]
+                results_by_key[third_b["key"]] = self.query_official_trade2(
+                    parsed,
+                    realm,
+                    custom_filters=third_b["filters"],
+                    dps_min=third_b["dps_min"],
+                    equip_filters=third_b.get("equip_filters") if "equip_filters" in third_b else None,
+                )
 
         matrix: list[dict[str, Any]] = []
         primary_trade: dict[str, Any] = {}
@@ -3833,12 +3966,13 @@ class TradeClient:
                     "mod_labels": b["mod_labels"],
                     "filters": b["filters"],
                     "dps_min": b["dps_min"],
+                    "equip_filters": b.get("equip_filters") or {},
                     "queried": False,
                     "total": 0,
                     "summary": {},
                     "listings": [],
                     "portal_url": "",
-                    "status_text": "点击按需查保底",
+                    "status_text": "点击查此档",
                 })
                 continue
             lst = tr.get("listings") or []
@@ -3862,6 +3996,7 @@ class TradeClient:
                 "mod_labels": b["mod_labels"],
                 "filters": b["filters"],
                 "dps_min": b["dps_min"],
+                "equip_filters": b.get("equip_filters") or {},
                 "queried": bool(tr.get("queried")),
                 "total": tot,
                 "summary": sm,
@@ -4211,19 +4346,110 @@ class TradeClient:
         except Exception as exc:
             return {"ok": False, "error": f"拉取公开仓库异常：{str(exc)[:140]}"}
 
+    def quick_parse_preview(self, raw_text: str) -> dict[str, Any]:
+        """<10ms 零网络延迟极速解析装备、伪词缀、即时市价与档位预设，供浮窗秒开先渲染词缀面板再异步填挂单！"""
+        parsed = parse_item_clipboard(raw_text)
+        if not parsed.get("ok"):
+            return parsed
+        realm, realm_notice = self._resolve_effective_realm(parsed)
+        score_item_mods(parsed)
+        brackets = build_tier_brackets(parsed) if (parsed.get("rarity") == "稀有" and bool(self.cfg.get("auto_multi_tier", True))) else []
+        mkt_hit = self._find_market_item(
+            parsed.get("name") or "",
+            parsed.get("base_type") or "",
+            rarity=parsed.get("rarity") or "",
+            item_class=parsed.get("item_class") or "",
+            trade2_category=parsed.get("trade2_category") or "",
+            gem_level=int(parsed.get("gem_level") or 0),
+            unidentified=bool(parsed.get("unidentified")),
+        )
+        market_quote = None
+        if mkt_hit:
+            intl_de, intl_dc = self.get_effective_rates(is_cn=False)
+            cn_de, cn_dc = self.get_effective_rates(is_cn=True)
+            cn_mult = max(0.1, float(self.cfg.get("cn_mult") or 1.0))
+            cn_live_map = (self.market_snap.get("cn_live") or {}).get("prices_map") or {}
+            cn_real = cn_live_map.get(mkt_hit.get("name_cn") or "") or cn_live_map.get((mkt_hit.get("name_en") or "").lower())
+            raw_d = float(mkt_hit.get("divine") or 0)
+            if realm == "cn" and cn_real:
+                unit_d = float(cn_real.get("divine") or raw_d)
+                unit_e = float(cn_real.get("exalted") or unit_d * cn_de)
+                unit_c = float(cn_real.get("chaos") or unit_d * cn_dc)
+                source_tag = "腾讯国服 · 实盘同步"
+            elif realm == "cn":
+                unit_d = raw_d * cn_mult
+                unit_e = unit_d * cn_de
+                unit_c = unit_d * cn_dc
+                source_tag = f"国服 · 参考国际服实时行情 (1D≈{int(round(cn_de))}E)"
+            else:
+                unit_d = raw_d
+                unit_e = float(mkt_hit.get("exalted") or raw_d * intl_de)
+                unit_c = float(mkt_hit.get("chaos") or raw_d * intl_dc)
+                source_tag = "国际服 · 30分钟实时同步"
+            stack = int(parsed.get("stack_size") or 1)
+            market_quote = {
+                "name_cn": mkt_hit.get("name_cn") or parsed.get("name"),
+                "name_en": mkt_hit.get("name_en") or "",
+                "category": mkt_hit.get("category") or "",
+                "source_tag": source_tag,
+                "unit_divine": round(unit_d, 4),
+                "unit_chaos": round(unit_c, 2),
+                "unit_exalted": round(unit_e, 2),
+                "stack_size": stack,
+                "total_divine": round(unit_d * stack, 3),
+                "total_exalted": round(unit_e * stack, 1),
+                "change_7d_pct": float(mkt_hit.get("change_7d_pct") or 0),
+                "volume_div": float(mkt_hit.get("volume_div") or 0),
+            }
+        preview_matrix = [
+            {
+                "key": b["key"],
+                "title": b["title"],
+                "subtitle": b["subtitle"],
+                "mod_labels": b["mod_labels"],
+                "filters": b["filters"],
+                "dps_min": b["dps_min"],
+                "equip_filters": b.get("equip_filters") or {},
+                "queried": False,
+                "total": 0,
+                "summary": {},
+                "listings": [],
+                "portal_url": "",
+                "status_text": "查询中…" if i == 0 else "点击查此档",
+            }
+            for i, b in enumerate(brackets)
+        ]
+        return {
+            "ok": True,
+            "is_preview": True,
+            "realm": realm,
+            "realm_notice": realm_notice,
+            "parsed": parsed,
+            "market_quote": market_quote,
+            "compare": {},
+            "trade": {"loading": True, "listings": []},
+            "tier_matrix": preview_matrix,
+            "premium_note": "",
+            "craft_potential": analyze_craft_potential(parsed, market_quote=market_quote),
+            "map_hazards": analyze_map_hazards(parsed),
+        }
+
     def price_check_filtered_mods(
         self,
         parsed: dict[str, Any],
         selected_filters: list[dict[str, Any]],
         dps_min: float | None = None,
+        query_opts: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """按用户在查价浮窗中勾选的词缀与自定义下限值，直查国际服/国服官方 Trade2 同款实盘挂单。"""
-        realm, realm_notice = self._resolve_effective_realm(parsed or {})
+        """按用户在查价浮窗中勾选的词缀、伪词缀与 EE2 快捷芯片，直查国际服/国服官方 Trade2 同款实盘挂单。"""
+        p_in = parsed or {}
+        realm, realm_notice = self._resolve_effective_realm(p_in)
         trade_res = self.query_official_trade2(
-            parsed or {},
+            p_in,
             realm,
             custom_filters=selected_filters or [],
             dps_min=dps_min,
+            query_opts=query_opts,
         )
         return {
             "ok": True,

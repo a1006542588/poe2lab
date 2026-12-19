@@ -2777,10 +2777,25 @@ class PoE2LabOverlayApp:
     def _run_popup_price_flow(self, raw_text: str, mode: str, mx: int, my: int, fetch_live: bool = True) -> None:
         seq = self._next_price_req_seq()
         auto_hide = bool(self.cfg.get("popup_auto_hide", True))
+        # <10ms 秒开：先立即本地解析装备、伪词缀与快捷芯片，让浮窗瞬间出现词缀列表，仅在挂单区展示骨架加载！
+        preview = None
+        if hasattr(self.trade, "quick_parse_preview"):
+            try:
+                pv = self.trade.quick_parse_preview(raw_text)
+                if isinstance(pv, dict) and pv.get("ok"):
+                    pv["trigger_mode"] = mode
+                    pv["_auto_hide"] = auto_hide
+                    pv["_req_seq"] = seq
+                    preview = pv
+            except Exception:
+                preview = None
         loading_payload = {"mode": mode, "auto_hide": auto_hide, "_req_seq": seq}
-        self._popup_state = {"loading": loading_payload, "result": None}
+        self._popup_state = {"loading": None if preview else loading_payload, "result": preview}
         self.show_popup_at(mx, my)
-        self._push_popup_js("onPopupLoading", loading_payload)
+        if preview is not None:
+            self._push_popup_js("onPopupResult", preview)
+        else:
+            self._push_popup_js("onPopupLoading", loading_payload)
         self._push_js("onPriceLoading", {"mode": mode, "_req_seq": seq})
 
         res = self.trade.price_check_item(raw_text, fetch_live_trade=fetch_live)
@@ -3671,14 +3686,14 @@ class PoE2LabOverlayApp:
                 title=POPUP_WINDOW_TITLE,
                 url=str(ui_popup),
                 js_api=api,
-                width=455,
-                height=610,
-                min_size=(380, 340),
+                width=540,
+                height=710,
+                min_size=(460, 420),
                 frameless=True,
                 easy_drag=False,
                 on_top=True,
                 hidden=True,
-                background_color="#0B0910",
+                background_color="#0D0C12",
             )
             self.popup_window.events.loaded += self._on_popup_loaded
 

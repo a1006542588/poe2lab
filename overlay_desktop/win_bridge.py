@@ -919,12 +919,24 @@ def show_popup_near_cursor(
     if not hwnd or not user32.IsWindow(hwnd):
         return 0, 0
     try:
-        cur_w, cur_h = get_window_size(hwnd, width or 440, height or 560)
-        use_w = width if width > 120 else cur_w
-        use_h = height if height > 120 else cur_h
+        cur_w, cur_h = get_window_size(hwnd, width or 540, height or 670)
+        # 兼容旧版 455x610 底座自动升级至 540x670 宽屏 EE2 专业查价布局（自动适配屏幕可用高度）
+        _, _, work_w, work_h = get_monitor_work_area(mx, my)
+        target_min_w = min(540, max(420, work_w - 40))
+        target_min_h = min(710, max(500, work_h - 48))
+        need_resize = False
+        if width > 120 and height > 120:
+            use_w, use_h = width, height
+            need_resize = True
+        elif cur_w < target_min_w - 10 or cur_h < target_min_h - 10:
+            use_w = max(cur_w, target_min_w)
+            use_h = max(cur_h, target_min_h)
+            need_resize = True
+        else:
+            use_w, use_h = cur_w, cur_h
         px, py = compute_cursor_popup_pos(mx, my, use_w, use_h)
         set_window_opacity(hwnd, opacity=opacity, tool_window=True)
-        flags = SWP_SHOWWINDOW | (0 if (width > 120 and height > 120) else SWP_NOSIZE)
+        flags = SWP_SHOWWINDOW | (0 if need_resize else SWP_NOSIZE)
         user32.ShowWindow(hwnd, SW_SHOW)
         user32.SetWindowPos(hwnd, HWND_TOPMOST, px, py, use_w, use_h, flags)
         focus_window(hwnd)
