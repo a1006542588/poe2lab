@@ -404,10 +404,10 @@ def api_wiki_search(q: str = Query(default=""), top_k: int = Query(default=6, ge
 def api_market_prices(
     q: str = Query(default=""),
     category: str = Query(default=""),
-    limit: int = Query(default=1000, ge=1, le=2000),
+    limit: int = Query(default=2000, ge=1, le=3000),
 ):
     from server.poe_ninja import (
-        EXCHANGE_TYPES,
+        ALL_MARKET_TYPES,
         load_cn_market_cache,
         load_poe_ninja_cache,
         query_market_prices,
@@ -416,7 +416,7 @@ def api_market_prices(
     atlas = get_atlas_db()
     snap = load_poe_ninja_cache(atlas, auto_refresh=False)
     res = query_market_prices(query=q, category=category, limit=limit, db=atlas)
-    res["categories"] = [zh for _, zh in EXCHANGE_TYPES]
+    res["categories"] = [zh for _, zh in ALL_MARKET_TYPES]
     avail = snap.get("available_leagues") or []
     res["available_leagues"] = avail
     res["available_leagues_cn"] = {lg: translate_league_cn(lg) for lg in avail}

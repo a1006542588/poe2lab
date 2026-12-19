@@ -114,8 +114,12 @@ function renderMarketTable(res) {
   const cnLiveDE = Number((cnLive.rates || {}).divine_to_exalted || 0);
   const cnLiveDC = Number((cnLive.rates || {}).divine_to_chaos || 0);
   const deInp = document.getElementById("mkt-cn-de");
-  if (hasCnLive && cnLiveDE > 0 && deInp && !MARKET_CN_USER_EDITED) {
-    deInp.value = String(Math.round(cnLiveDE));
+  if (deInp && !MARKET_CN_USER_EDITED) {
+    if (hasCnLive && cnLiveDE > 0) {
+      deInp.value = String(Math.round(cnLiveDE));
+    } else if (!localStorage.getItem("poe2_cn_de_rate") && intlDE > 0) {
+      deInp.value = String(Math.round(intlDE));
+    }
   }
   const cnDE = Math.max(1, Number(deInp?.value || (cnLiveDE > 0 ? cnLiveDE : intlDE)));
   const cnDC = hasCnLive && cnLiveDC > 0 ? cnLiveDC : intlDC;
@@ -151,7 +155,7 @@ function renderMarketTable(res) {
     if (isCn) {
       rateEl.textContent = hasCnLive && cnLiveDE > 0
         ? `腾讯国服官盘：1神圣 ≈ ${cnLiveDE.toFixed(0)}崇高 ≈ ${cnLiveDC.toFixed(1)}混沌`
-        : `国服校准：1神圣 ≈ ${cnDE}崇高（倍率 ${cnMult.toFixed(2)}×）`;
+        : `国服通货参考国际服：1神圣 ≈ ${cnDE}崇高 ≈ ${cnDC.toFixed(1)}混沌（倍率 ${cnMult.toFixed(2)}×）`;
     } else {
       rateEl.textContent = rt.divine_to_exalted
         ? `国际服实时：1神圣 ≈ ${rt.divine_to_exalted}崇高 ≈ ${rt.divine_to_chaos}混沌`
@@ -164,7 +168,7 @@ function renderMarketTable(res) {
     metaEl.textContent = isCn
       ? (hasCnLive
         ? `区服：腾讯国服（${cnLive.league || leagueDisp} · 官盘 ${cnLive.item_count} 项 + 官盘汇率折算）｜ 最近同步：${cnLive.updated_at || "—"} ｜ 共 ${res.total_matched || 0} 条`
-        : `区服：腾讯国服（降临 · 参考换算）｜ 基准赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条`)
+        : `区服：腾讯国服（暂无官方通货接口 · 参考国际服实时行情）｜ 基准赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条`)
       : `区服：国际服（30分钟自动同步）｜ 赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条 ｜ 最近同步：${res.updated_at || "—"}`;
   }
   const thD = document.getElementById("mkt-th-d");

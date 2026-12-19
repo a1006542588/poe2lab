@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.2"
-HOTFIX_VERSION = "2.10.2.1"
-PATCH_ENGINE_VERSION = "2.10.1"
-PATCH_ENGINE_SUMMARY = "① 国际服 / 腾讯国服双服彻底隔离：独立游戏目录与 Client.txt 日志槽位自动识别与切服秒切、防错服打补丁守卫与一键匹配目录切换；② 刷图收益账本与双轨仓库估值按服区分库隔离（国际服无损继承原账本，国服独立落盘绝不互串）；③ 盯盘价格提醒、12×5 背包估价与离线 OCR 全链路接入国服 cn_live 实盘价格与汇率重算，切服实时同步主控台与 Alt+S 中文市集浮窗！"
+HOTFIX_VERSION = "2.10.2.2"
+PATCH_ENGINE_VERSION = "2.10.2.2"
+PATCH_ENGINE_SUMMARY = "① 补全 1.0 瓦尔克拉斯征服者全新「熔炉/血契印记（Forgemarks，含不朽之皮 Undying Hide 等全 17 项）」+ 8 大先驱碑牌实时底价 + 全 7 类 450+ 传奇暗金实时物价；② 国服通货/印记/石板/暗金无官方通货接口时全链路自动参考国际服 30 分钟实时行情与实时汇率（告别 180E 旧兜底与国服查通货报错）。"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -50,7 +50,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "global_poesessid": "",
     "account_name_global": "",
     "account_name_cn": "",
-    "cn_de_rate": 180,
+    "cn_de_rate": 0,  # 0 = 自动参考国际服实时 D:E 汇率（手动填写 >10 时覆盖）
     "cn_mult": 1.0,
     "client_txt_path": "",
     "client_txt_path_global": "",
@@ -187,6 +187,10 @@ class ConfigStore:
                     hk = dict(DEFAULT_CONFIG["hotkeys"])
                     if isinstance(raw.get("hotkeys"), dict):
                         hk.update(raw["hotkeys"])
+                    # 一次性迁移旧默认 cn_de_rate=180 -> 0（自动跟随国际服实时汇率）
+                    if not raw.get("cn_de_rate_migrated_auto") and float(merged.get("cn_de_rate") or 0) == 180.0:
+                        merged["cn_de_rate"] = 0
+                    merged["cn_de_rate_migrated_auto"] = True
                     # 一次性迁移旧默认 Alt+A（易与微信截图冲突）-> Alt+X
                     if not raw.get("hotkeys_migrated_altx") and str(hk.get("snip_appraise") or "").upper() == "ALT+A":
                         hk["snip_appraise"] = "Alt+X"

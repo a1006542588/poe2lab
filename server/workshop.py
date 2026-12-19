@@ -1054,11 +1054,20 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
         if en_k and en_k not in live_intl_by_en:
             live_intl_by_en[en_k] = it
 
-    # 按当前市价把经济物品归入 T0 / T1 / T2 / T3 统计（排除带等级括号的未雕刻宝石，宝石由专门规则按 ItemLevel 处理）
+    # 按当前市价把经济物品归入 T0 / T1 / T2 / T3 统计（排除传奇暗金与带等级括号的未雕刻宝石，暗金/宝石由专门规则处理）
     t0, t1, t2, t3 = [], [], [], []
     for it in items:
         en_nm = (it.get("name_en") or "").strip()
-        if not en_nm or it.get("category") == "未雕刻宝石" or "(" in en_nm or "（" in (it.get("name_cn") or ""):
+        api_t = str(it.get("api_type") or "")
+        cat_s = str(it.get("category") or "")
+        if (
+            not en_nm
+            or api_t.startswith("Unique")
+            or cat_s.startswith("传奇")
+            or cat_s == "未雕刻宝石"
+            or "(" in en_nm
+            or "（" in (it.get("name_cn") or "")
+        ):
             continue
         div_v = float(it.get("divine") or 0.0)
         ex_v = float(it.get("exalted") or 0.0)
@@ -1360,7 +1369,16 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
 
         for it in market_items:
             en = (it.get("name_en") or "").strip()
-            if not en or it.get("category") == "未雕刻宝石" or "(" in en or "（" in (it.get("name_cn") or ""):
+            api_t = str(it.get("api_type") or "")
+            cat_s = str(it.get("category") or "")
+            if (
+                not en
+                or api_t.startswith("Unique")
+                or cat_s.startswith("传奇")
+                or cat_s == "未雕刻宝石"
+                or "(" in en
+                or "（" in (it.get("name_cn") or "")
+            ):
                 continue
             nm = _item_name(it, lang)
             if not nm:

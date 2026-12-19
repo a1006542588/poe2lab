@@ -61,6 +61,7 @@ def _norm_en_key(s: str) -> str:
 
 EXCHANGE_TYPES: list[tuple[str, str]] = [
     ("Currency", "通货"),
+    ("Forgemarks", "熔炉/血契印记"),
     ("Ritual", "预兆/仪式"),
     ("Essences", "精华"),
     ("Abyss", "亵渎骨头"),
@@ -75,6 +76,20 @@ EXCHANGE_TYPES: list[tuple[str, str]] = [
     ("Idols", "雕像"),
     ("Verisium", "维金/符文合金"),
 ]
+
+# poe.ninja PoE2 1.0 Stash 物品行情（先驱碑牌 + 全 7 类传奇暗金）
+STASH_ITEM_TYPES: list[tuple[str, str]] = [
+    ("PrecursorTablets", "先驱碑牌"),
+    ("UniqueWeapons", "传奇武器"),
+    ("UniqueArmours", "传奇护甲"),
+    ("UniqueAccessories", "传奇饰品"),
+    ("UniqueJewels", "传奇珠宝"),
+    ("UniqueFlasks", "传奇药剂"),
+    ("UniqueTablets", "传奇碑牌"),
+    ("UniqueCharms", "传奇护符"),
+]
+
+ALL_MARKET_TYPES: list[tuple[str, str]] = EXCHANGE_TYPES + STASH_ITEM_TYPES
 
 # 常见通货/工艺/精华/预兆/骨头全量官方中文补全词典（严格对齐 poe2db 中文与本地 poe2_mods.jsonl）
 _EXTRA_EN_TO_CN: dict[str, str] = {
@@ -470,6 +485,34 @@ _EXTRA_EN_TO_CN.update({
     "idol of the martyr": "殉道者之雕像",
     "idol of the pharisee": "法利赛之雕像",
     "idol of the sycophant": "谄媚者之雕像",
+    # 1.0 瓦尔克拉斯征服者：熔炉印记 & 血契印记（全 18 项，严格对齐国服 BaseItemTypes.datc64）
+    "crimson iron": "赤红之铁",
+    "sanguine iron": "血色之铁",
+    "sovereign iron": "君王之铁",
+    "sanguar resin": "血兽树脂",
+    "scarlet hide": "猩红之皮",
+    "incurable hide": "无愈之皮",
+    "undying hide": "不朽之皮",
+    "sanguar thread": "血兽丝线",
+    "vermilion gold": "赤红之金",
+    "auric gold": "纯黄之金",
+    "eternal gold": "永恒之金",
+    "sanguar oil": "血兽油脂",
+    "raw bloodstone": "原生血石",
+    "bloodvial of komaki": "科马基血瓶",
+    "bloodvial of eldra": "艾德拉血瓶",
+    "bloodvial of rithva": "里斯瓦血瓶",
+    "bloodvial of sevira": "塞维拉血瓶",
+    "bloodstone of sevira": "塞维拉血石",
+    # 1.0 全 8 种先驱碑牌（石板）
+    "delirium tablet": "惊悸迷雾石板",
+    "abyss tablet": "深渊石板",
+    "ritual tablet": "驱灵仪式石板",
+    "irradiated tablet": "能量辐照石板",
+    "breach tablet": "裂隙石板",
+    "overseer tablet": "霸主石板",
+    "temple tablet": "神庙石板",
+    "expedition tablet": "先祖秘藏石板",
 })
 
 _UNCUT_GEM_RE = re.compile(r"^uncut\s+(skill|spirit|support)\s+gem(?:\s*\(level\s*(\d+)\))?$", re.IGNORECASE)
@@ -591,31 +634,78 @@ def _http_get_json(url: str, timeout: float = 18.0) -> dict[str, Any]:
         return json.loads(resp.read().decode("utf-8"))
 
 
+_TRADE2_ITEMS_CN_CACHE: dict[str, str] | None = None
+
+
+def _load_trade2_items_en_to_cn() -> dict[str, str]:
+    """加载内置 4,381 项 1.0 官盘中英词典（覆盖全部 846 件传奇暗金与底材中文译名）。"""
+    global _TRADE2_ITEMS_CN_CACHE
+    if _TRADE2_ITEMS_CN_CACHE is not None:
+        return _TRADE2_ITEMS_CN_CACHE
+    out: dict[str, str] = {}
+    for cand in (
+        ROOT / "overlay_desktop" / "assets" / "trade2_items_map.json",
+        ROOT / "data" / "trade2_items_map.json",
+    ):
+        if not cand.exists():
+            continue
+        try:
+            rows = json.loads(cand.read_text(encoding="utf-8"))
+            if isinstance(rows, list):
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    en_u = str(row.get("n") or "").strip()
+                    cn_u = str(row.get("nc") or "").strip()
+                    if en_u and cn_u:
+                        out.setdefault(en_u.lower(), cn_u)
+                        out.setdefault(_norm_en_key(en_u), cn_u)
+                    elif not en_u:
+                        en_t = str(row.get("t") or "").strip()
+                        cn_t = str(row.get("cn") or "").strip()
+                        if en_t and cn_t:
+                            out.setdefault(en_t.lower(), cn_t)
+                            out.setdefault(_norm_en_key(en_t), cn_t)
+            break
+        except Exception:
+            pass
+    _TRADE2_ITEMS_CN_CACHE = out
+    return out
+
+
 def _build_en_to_cn_map(db: ModDatabase | None) -> dict[str, str]:
     m: dict[str, str] = {}
+    for k, v in _load_trade2_items_en_to_cn().items():
+        m[k] = v
+    if db is not None:
+        for u in getattr(db, "uniques", []) or []:
+            en = (u.get("name_en") or u.get("english_name") or "").strip().lower()
+            cn = (u.get("name") or "").strip()
+            if en and cn:
+                m.setdefault(en, cn)
+                m.setdefault(_norm_en_key(en), cn)
+        for c in db.crafting:
+            en = (c.get("name_en") or "").strip().lower()
+            cn = (c.get("name") or "").strip()
+            if en and cn:
+                m[en] = cn
+                m[_norm_en_key(en)] = cn
+        for emo in getattr(db, "emotions", []) or []:
+            en = (emo.get("english_name") or emo.get("name_en") or "").strip().lower()
+            cn = (emo.get("name") or "").strip()
+            if en and cn:
+                m[en] = cn
+                m[_norm_en_key(en)] = cn
+        for sk in db.skills:
+            en = (sk.get("english_name") or "").strip().lower()
+            cn = (sk.get("name") or "").strip()
+            if en and cn:
+                m[en] = cn
+                m[_norm_en_key(en)] = cn
+    # 人工校准词典优先级最高（确保 1.0 熔炉印记/碑牌/通货准确对齐国服官方译名）
     for k, v in _EXTRA_EN_TO_CN.items():
         m[k] = v
         m[_norm_en_key(k)] = v
-    if db is None:
-        return m
-    for c in db.crafting:
-        en = (c.get("name_en") or "").strip().lower()
-        cn = (c.get("name") or "").strip()
-        if en and cn:
-            m[en] = cn
-            m[_norm_en_key(en)] = cn
-    for emo in getattr(db, "emotions", []) or []:
-        en = (emo.get("english_name") or emo.get("name_en") or "").strip().lower()
-        cn = (emo.get("name") or "").strip()
-        if en and cn:
-            m[en] = cn
-            m[_norm_en_key(en)] = cn
-    for sk in db.skills:
-        en = (sk.get("english_name") or "").strip().lower()
-        cn = (sk.get("name") or "").strip()
-        if en and cn:
-            m[en] = cn
-            m[_norm_en_key(en)] = cn
     return m
 
 
@@ -655,6 +745,48 @@ def _quote_units(data: dict) -> dict[str, float]:
         if item.get('id') in ('divine', 'exalted', 'chaos') and value > 0:
             units[item['id']] = 1 / value
     return units
+
+
+def _pick_stash_representative(api_type: str, group: list[dict[str, Any]]) -> dict[str, Any]:
+    """从 poe.ninja stash/current/item 同名多变体中挑选最真实代表价。
+
+    - PrecursorTablets：优先未腐化 Normal 白板底材（次选 Magic / 最高挂单量）。
+    - Unique*：自动过滤 Runemastered / Runeforged 稀缺工艺变体，优先未腐化且挂单量最高的主流底材，
+      杜绝 1 件 10D 符文师匠变体污染 460 件 1E 常规暗金估价。
+    """
+    cands = [x for x in group if float(x.get("primaryValue") or 0.0) > 0]
+    if not cands:
+        return group[0]
+    if api_type == "PrecursorTablets":
+        uncorr = [x for x in cands if not x.get("corrupted")] or cands
+        normals = [
+            x for x in uncorr
+            if str(x.get("variant") or "").lower() == "normal"
+            or str(x.get("itemId") or "").lower().endswith(" normal")
+        ]
+        if normals:
+            return max(normals, key=lambda x: int(x.get("listingCount") or 0))
+        magics = [
+            x for x in uncorr
+            if str(x.get("variant") or "").lower() == "magic"
+            or str(x.get("itemId") or "").lower().endswith(" magic")
+        ]
+        if magics:
+            return max(magics, key=lambda x: int(x.get("listingCount") or 0))
+        return max(uncorr, key=lambda x: int(x.get("listingCount") or 0))
+
+    std_base = [
+        x for x in cands
+        if not str(x.get("baseType") or "").startswith(("Runemastered ", "Runeforged "))
+    ]
+    pool = std_base or cands
+    uncorr = [x for x in pool if not x.get("corrupted")] or pool
+    active = [x for x in uncorr if int(x.get("listingCount") or 0) >= 3]
+    target = active or uncorr
+    return max(
+        target,
+        key=lambda x: (int(x.get("listingCount") or 0), -float(x.get("primaryValue") or 0.0)),
+    )
 
 
 def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> dict[str, Any]:
@@ -721,6 +853,64 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
                 "exalted": ex_val,
                 "change_7d_pct": round(change_7d, 1),
                 "volume_div": round(vol_div, 1),
+            })
+
+    # 拉取 Stash 物品行情（先驱碑牌 + 全 7 类传奇暗金），按同名变体智能去重
+    for api_type, cat_zh in STASH_ITEM_TYPES:
+        url = (
+            "https://poe.ninja/poe2/api/economy/stash/current/item/overview"
+            f"?league={urllib.parse.quote(target_league)}&type={urllib.parse.quote(api_type)}"
+        )
+        try:
+            data = _http_get_json(url, timeout=18.0)
+        except Exception:
+            continue
+        units = _quote_units(data)
+        div_unit = float(units.get("divine") or 0.0)
+        if div_unit <= 0:
+            continue
+        for key in ("exalted", "chaos"):
+            if not rates[key] and units.get(key):
+                rates[key] = units[key] / div_unit
+
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for ln in (data.get("lines") or []):
+            name_en = str(ln.get("name") or "").strip()
+            if not name_en:
+                continue
+            grouped.setdefault(name_en.lower(), []).append(ln)
+
+        for name_low, grp in grouped.items():
+            best = _pick_stash_representative(api_type, grp)
+            name_en = str(best.get("name") or "").strip()
+            key = (api_type, name_low)
+            if not name_en or key in seen_ids:
+                continue
+            seen_ids.add(key)
+
+            div_val = float(best.get("primaryValue") or 0.0) * div_unit
+            if div_val <= 0:
+                continue
+            ex_val = round(div_val * rates["exalted"], 2) if rates["exalted"] > 0 else 0.0
+            ch_val = round(div_val * rates["chaos"], 2) if rates["chaos"] > 0 else 0.0
+            sp = best.get("sparkLine") or best.get("sparkline") or {}
+            change_7d = float(sp.get("totalChange") or 0.0)
+            listings = int(best.get("listingCount") or 0)
+            name_cn = translate_market_item_cn(name_en, en_to_cn)
+
+            all_items.append({
+                "id": str(best.get("detailsId") or best.get("id") or name_low),
+                "name_en": name_en,
+                "name_cn": name_cn or name_en,
+                "base_type": str(best.get("baseType") or "").strip(),
+                "category": cat_zh,
+                "api_type": api_type,
+                "divine": round(div_val, 4),
+                "chaos": ch_val,
+                "exalted": ex_val,
+                "change_7d_pct": round(change_7d, 1),
+                "volume_div": 0.0,
+                "listings": listings,
             })
 
     # 补充 Divine Orb 基准行
@@ -863,7 +1053,7 @@ def query_market_prices(
         "updated_at": snap.get("updated_at_iso", ""),
         "rates": snap.get("rates") or {},
         "total_matched": len(matched),
-        "items": matched[: max(1, min(limit, 2000))],
+        "items": matched[: max(1, min(limit, 3000))],
     }
 
 

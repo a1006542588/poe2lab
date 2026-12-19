@@ -2403,22 +2403,44 @@ class TradeClient:
         self._mkt_by_en: dict[str, dict[str, Any]] = {}
         self._mkt_by_cn: dict[str, dict[str, Any]] = {}
         self._mkt_by_cn_compact: dict[str, dict[str, Any]] = {}
+        self._mkt_uniq_by_en: dict[str, dict[str, Any]] = {}
+        self._mkt_uniq_by_cn: dict[str, dict[str, Any]] = {}
+        self._mkt_uniq_by_cn_compact: dict[str, dict[str, Any]] = {}
         self._cur_map_key: tuple[int, int, bool, float, float] = (0, 0, False, 0.0, 0.0)
         self._cur_ex_map: dict[str, float] = {}
         self._rate_limiter = TradeRateLimiter(min_interval=0.55)
         self._last_travel_ts: float = 0.0
+        self._migrate_legacy_cn_rate()
         self._load_disk_cache()
+
+    def _migrate_legacy_cn_rate(self) -> None:
+        """热更新兼容：将老版本默认写死的 cn_de_rate=180 一次性迁移为 0（自动参考国际服实时汇率）。"""
+        marker = MARKET_CACHE_PATH.parent / ".cn_de_auto_v21022"
+        if marker.exists():
+            return
+        try:
+            if float(self.cfg.get("cn_de_rate") or 0) == 180.0:
+                self.cfg.update({"cn_de_rate": 0})
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("1", encoding="utf-8")
+        except Exception:
+            pass
 
     def _load_disk_cache(self) -> None:
         if MARKET_CACHE_PATH.exists():
             try:
                 self.market_snap = json.loads(MARKET_CACHE_PATH.read_text(encoding="utf-8"))
                 self.last_market_fetch = float(self.market_snap.get("_fetched_ts") or 0)
+                items_cached = self.market_snap.get("items") or []
+                if not any(str(it.get("api_type") or "") == "Forgemarks" for it in items_cached):
+                    # 旧版缓存缺少 1.0 熔炉印记/先驱碑牌/传奇暗金，立即触发下一次增量拉取
+                    self.last_market_fetch = 0.0
             except Exception:
                 self.market_snap = {}
 
     _POE_NINJA_EXCHANGE_TYPES: tuple[tuple[str, str], ...] = (
         ("Currency", "通货"),
+        ("Forgemarks", "熔炉/血契印记"),
         ("Ritual", "预兆/仪式"),
         ("Essences", "精华"),
         ("Abyss", "亵渎骨头"),
@@ -2433,6 +2455,54 @@ class TradeClient:
         ("Idols", "雕像"),
         ("Verisium", "维金/符文合金"),
     )
+
+    _POE_NINJA_STASH_TYPES: tuple[tuple[str, str], ...] = (
+        ("PrecursorTablets", "先驱碑牌"),
+        ("UniqueWeapons", "传奇武器"),
+        ("UniqueArmours", "传奇护甲"),
+        ("UniqueAccessories", "传奇饰品"),
+        ("UniqueJewels", "传奇珠宝"),
+        ("UniqueFlasks", "传奇药剂"),
+        ("UniqueTablets", "传奇碑牌"),
+        ("UniqueCharms", "传奇护符"),
+    )
+
+    _EXCHANGE_API_TYPE_SET: frozenset[str] = frozenset(t for t, _ in _POE_NINJA_EXCHANGE_TYPES)
+
+    @staticmethod
+    def _pick_stash_representative(api_type: str, group: list[dict[str, Any]]) -> dict[str, Any]:
+        cands = [x for x in group if float(x.get("primaryValue") or 0.0) > 0]
+        if not cands:
+            return group[0]
+        if api_type == "PrecursorTablets":
+            uncorr = [x for x in cands if not x.get("corrupted")] or cands
+            normals = [
+                x for x in uncorr
+                if str(x.get("variant") or "").lower() == "normal"
+                or str(x.get("itemId") or "").lower().endswith(" normal")
+            ]
+            if normals:
+                return max(normals, key=lambda x: int(x.get("listingCount") or 0))
+            magics = [
+                x for x in uncorr
+                if str(x.get("variant") or "").lower() == "magic"
+                or str(x.get("itemId") or "").lower().endswith(" magic")
+            ]
+            if magics:
+                return max(magics, key=lambda x: int(x.get("listingCount") or 0))
+            return max(uncorr, key=lambda x: int(x.get("listingCount") or 0))
+        std_base = [
+            x for x in cands
+            if not str(x.get("baseType") or "").startswith(("Runemastered ", "Runeforged "))
+        ]
+        pool = std_base or cands
+        uncorr = [x for x in pool if not x.get("corrupted")] or pool
+        active = [x for x in uncorr if int(x.get("listingCount") or 0) >= 3]
+        target = active or uncorr
+        return max(
+            target,
+            key=lambda x: (int(x.get("listingCount") or 0), -float(x.get("primaryValue") or 0.0)),
+        )
 
     @staticmethod
     def _ninja_quote_units(data: dict[str, Any]) -> dict[str, float]:
@@ -2470,40 +2540,48 @@ class TradeClient:
         if not target_league:
             target_league = (self.cfg.get("global_league") or "").strip() or "Conquerors of Wraeclast"
 
-        def _fetch_one(api_type: str) -> dict[str, Any] | None:
+        def _fetch_one(mode: str, api_type: str) -> dict[str, Any] | None:
             u = (
-                "https://poe.ninja/poe2/api/economy/exchange/current/overview"
+                f"https://poe.ninja/poe2/api/economy/{mode}/overview"
                 f"?league={urllib.parse.quote(target_league)}&type={urllib.parse.quote(api_type)}"
             )
             try:
-                return _http_json(u, timeout=6.0)
+                return _http_json(u, timeout=7.0)
             except Exception:
                 return None
 
-        # 先探测 Currency；若 poe.ninja 不可达则立即中止，绝不阻塞等待 14 次超时
+        # 先探测 Currency；若 poe.ninja 不可达则立即中止，绝不阻塞等待超时
         first_type, first_cat = self._POE_NINJA_EXCHANGE_TYPES[0]
-        first_data = _fetch_one(first_type)
+        first_data = _fetch_one("exchange/current", first_type)
         if not isinstance(first_data, dict) or not first_data.get("lines"):
             return {}
 
-        cat_payloads: list[tuple[str, str, dict[str, Any]]] = [(first_type, first_cat, first_data)]
-        rest_specs = self._POE_NINJA_EXCHANGE_TYPES[1:]
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-            futs = {pool.submit(_fetch_one, at): (at, cz) for at, cz in rest_specs}
+        ex_payloads: list[tuple[str, str, dict[str, Any]]] = [(first_type, first_cat, first_data)]
+        stash_payloads: list[tuple[str, str, dict[str, Any]]] = []
+        rest_jobs: list[tuple[str, str, str]] = [
+            ("exchange/current", at, cz) for at, cz in self._POE_NINJA_EXCHANGE_TYPES[1:]
+        ] + [
+            ("stash/current/item", at, cz) for at, cz in self._POE_NINJA_STASH_TYPES
+        ]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            futs = {pool.submit(_fetch_one, md, at): (md, at, cz) for md, at, cz in rest_jobs}
             for fut in concurrent.futures.as_completed(futs):
-                at, cz = futs[fut]
+                md, at, cz = futs[fut]
                 try:
                     d = fut.result()
                 except Exception:
                     d = None
                 if isinstance(d, dict) and d.get("lines"):
-                    cat_payloads.append((at, cz, d))
+                    if md == "exchange/current":
+                        ex_payloads.append((at, cz, d))
+                    else:
+                        stash_payloads.append((at, cz, d))
 
         rates: dict[str, float] = {"divine": 1.0, "exalted": 0.0, "chaos": 0.0}
         all_items: list[dict[str, Any]] = []
         seen_keys: set[tuple[str, str]] = set()
 
-        for api_type, cat_zh, data in cat_payloads:
+        for api_type, cat_zh, data in ex_payloads:
             core = data.get("core") or {}
             units = self._ninja_quote_units(data)
             div_unit = float(units.get("divine") or 0.0)
@@ -2534,7 +2612,7 @@ class TradeClient:
                 ex_val = round(div_val * rates["exalted"], 2) if rates["exalted"] > 0 else 0.0
                 ch_val = round(div_val * rates["chaos"], 2) if rates["chaos"] > 0 else 0.0
                 vol_div = float(ln.get("volumePrimaryValue") or 0.0) * div_unit
-                name_cn = _EN_TO_CN.get(name_en.lower()) or name_en
+                name_cn = _BASE_EN_TO_CN.get(name_en.lower()) or _EN_TO_CN.get(name_en.lower()) or name_en
 
                 all_items.append({
                     "id": iid,
@@ -2547,6 +2625,53 @@ class TradeClient:
                     "exalted": ex_val,
                     "change_7d_pct": round(float((ln.get("sparkline") or {}).get("totalChange") or 0.0), 1),
                     "volume_div": round(vol_div, 1),
+                })
+
+        for api_type, cat_zh, data in stash_payloads:
+            units = self._ninja_quote_units(data)
+            div_unit = float(units.get("divine") or 0.0)
+            if div_unit <= 0:
+                continue
+            for rk in ("exalted", "chaos"):
+                if not rates[rk] and units.get(rk):
+                    rates[rk] = units[rk] / div_unit
+
+            grouped: dict[str, list[dict[str, Any]]] = {}
+            for ln in (data.get("lines") or []):
+                nm = str(ln.get("name") or "").strip()
+                if nm:
+                    grouped.setdefault(nm.lower(), []).append(ln)
+
+            for nm_low, grp in grouped.items():
+                best = self._pick_stash_representative(api_type, grp)
+                name_en = str(best.get("name") or "").strip()
+                dedup_k = (api_type, nm_low)
+                if not name_en or dedup_k in seen_keys:
+                    continue
+                seen_keys.add(dedup_k)
+                div_val = float(best.get("primaryValue") or 0.0) * div_unit
+                if div_val <= 0:
+                    continue
+                ex_val = round(div_val * rates["exalted"], 2) if rates["exalted"] > 0 else 0.0
+                ch_val = round(div_val * rates["chaos"], 2) if rates["chaos"] > 0 else 0.0
+                sp = best.get("sparkLine") or best.get("sparkline") or {}
+                if api_type.startswith("Unique"):
+                    name_cn = _UNIQUE_EN_TO_CN.get(nm_low) or _EN_TO_CN.get(nm_low) or name_en
+                else:
+                    name_cn = _BASE_EN_TO_CN.get(nm_low) or _EN_TO_CN.get(nm_low) or name_en
+                all_items.append({
+                    "id": str(best.get("detailsId") or best.get("id") or nm_low),
+                    "name_en": name_en,
+                    "name_cn": name_cn,
+                    "base_type": str(best.get("baseType") or "").strip(),
+                    "category": cat_zh,
+                    "api_type": api_type,
+                    "divine": round(div_val, 4),
+                    "chaos": ch_val,
+                    "exalted": ex_val,
+                    "change_7d_pct": round(float(sp.get("totalChange") or 0.0), 1),
+                    "volume_div": 0.0,
+                    "listings": int(best.get("listingCount") or 0),
                 })
 
         if not all_items:
@@ -2575,7 +2700,7 @@ class TradeClient:
                 "divine_to_exalted": round(rates["exalted"], 2),
                 "divine_to_chaos": round(rates["chaos"], 2),
             },
-            "categories": [cz for _, cz in self._POE_NINJA_EXCHANGE_TYPES],
+            "categories": [cz for _, cz in (self._POE_NINJA_EXCHANGE_TYPES + self._POE_NINJA_STASH_TYPES)],
             "item_count": len(all_items),
             "items": all_items,
         }
@@ -2586,7 +2711,7 @@ class TradeClient:
         if not force and self.market_snap.get("items") and (now - self.last_market_fetch) < 1500:
             return self.get_market_summary()
         base = (self.cfg.get("server_url") or "https://poe2lab.cc").rstrip("/")
-        url = f"{base}/api/market/prices?limit=1500"
+        url = f"{base}/api/market/prices?limit=2000"
         data: dict[str, Any] | None = None
         primary_err = ""
         try:
@@ -2594,18 +2719,23 @@ class TradeClient:
         except urllib.error.HTTPError as he:
             if he.code == 422:
                 # 兼容尚未升级 limit 上限的旧版远端服务端
-                try:
-                    data = _http_json(f"{base}/api/market/prices?limit=500", timeout=10.0)
-                except Exception as exc2:
-                    primary_err = str(exc2)[:180]
+                for fb_lim in (1500, 500):
+                    try:
+                        data = _http_json(f"{base}/api/market/prices?limit={fb_lim}", timeout=10.0)
+                        break
+                    except Exception as exc2:
+                        primary_err = str(exc2)[:180]
             else:
                 primary_err = str(he)[:180]
         except Exception as exc:
             primary_err = str(exc)[:180]
 
         items_list = (data or {}).get("items") if isinstance(data, dict) else None
-        if not isinstance(items_list, list) or len(items_list) < 100:
-            # 回退直连 poe.ninja 全部 14 个 PoE2 1.0 交易品分类
+        has_forgemarks = isinstance(items_list, list) and any(
+            str(it.get("api_type") or "") == "Forgemarks" for it in items_list
+        )
+        if not isinstance(items_list, list) or len(items_list) < 100 or not has_forgemarks:
+            # 远端不可达或尚未包含 1.0 熔炉印记/先驱碑牌/暗金时，回退直连 poe.ninja 全量 23 类行情
             league_hint = (
                 str((data or {}).get("league") or "").strip()
                 or str(self.market_snap.get("league") or "").strip()
@@ -2615,7 +2745,7 @@ class TradeClient:
                 fb_data = self._fetch_poe_ninja_direct(league_hint=league_hint)
             except Exception:
                 fb_data = {}
-            if fb_data and len(fb_data.get("items") or []) > len(items_list or []):
+            if fb_data and len(fb_data.get("items") or []) >= max(len(items_list or []), 100):
                 # 保留已有或远端返回的 cn_live 国服实盘信息
                 cn_live_keep = (data or {}).get("cn_live") or self.market_snap.get("cn_live")
                 if cn_live_keep:
@@ -2662,23 +2792,23 @@ class TradeClient:
                 "updated_at": cn_live.get("updated_at") or "",
                 "rates": cn_live.get("rates") or {},
             },
-            "top_items": (snap.get("items") or [])[:40],
+            "top_items": (snap.get("items") or [])[:120],
         }
 
     def get_effective_rates(self, is_cn: bool = False) -> tuple[float, float]:
-        """获取当前区服实时 (divine_to_exalted, divine_to_chaos)；国服优先使用 cn_live.rates。"""
+        """获取当前区服实时 (divine_to_exalted, divine_to_chaos)；国服无通货接口时自动参考国际服实时汇率。"""
         rates = self.market_snap.get("rates") or {}
         cn_rates = (self.market_snap.get("cn_live") or {}).get("rates") or {}
+        intl_de = float(rates.get("divine_to_exalted") or 180)
+        intl_dc = float(rates.get("divine_to_chaos") or 60)
         if is_cn:
             live_de = float(cn_rates.get("divine_to_exalted") or 0)
             live_dc = float(cn_rates.get("divine_to_chaos") or 0)
             cfg_de = float(self.cfg.get("cn_de_rate") or 0)
-            d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180))
-            d2c = live_dc if live_dc > 1 else float(rates.get("divine_to_chaos") or 60)
+            d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else intl_de)
+            d2c = live_dc if live_dc > 1 else intl_dc
             return d2e, d2c
-        d2e = float(rates.get("divine_to_exalted") or 150)
-        d2c = float(rates.get("divine_to_chaos") or 60)
-        return d2e, d2c
+        return intl_de, intl_dc
 
     def _get_currency_ex_map(self, is_cn: bool = False) -> dict[str, float]:
         """P1-5: 基于 market_snap['items'] 动态构建完整 Trade2 currency slug -> exalted 换算表（严禁模糊子串换算）。"""
@@ -2791,31 +2921,41 @@ class TradeClient:
     def _ensure_market_index(self) -> None:
         items = self.market_snap.get("items") or []
         key = (id(items), len(items))
-        if self._mkt_idx_key == key and self._mkt_by_en:
+        if self._mkt_idx_key == key and (self._mkt_by_en or self._mkt_uniq_by_en):
             return
         _ensure_item_map()
         by_en: dict[str, dict[str, Any]] = {}
         by_cn: dict[str, dict[str, Any]] = {}
         by_cn_c: dict[str, dict[str, Any]] = {}
+        u_by_en: dict[str, dict[str, Any]] = {}
+        u_by_cn: dict[str, dict[str, Any]] = {}
+        u_by_cn_c: dict[str, dict[str, Any]] = {}
         for it in items:
             if not isinstance(it, dict):
                 continue
+            api_t = str(it.get("api_type") or "")
+            cat_s = str(it.get("category") or "")
+            is_u = api_t.startswith("Unique") or cat_s.startswith("传奇")
+            t_en, t_cn, t_cnc = (u_by_en, u_by_cn, u_by_cn_c) if is_u else (by_en, by_cn, by_cn_c)
             en = str(it.get("name_en") or "").strip().lower()
             cn = str(it.get("name_cn") or "").strip()
             if en:
-                by_en.setdefault(en, it)
+                t_en.setdefault(en, it)
             if cn:
-                by_cn.setdefault(cn.lower(), it)
+                t_cn.setdefault(cn.lower(), it)
                 sc = _to_sc(cn)
                 if sc:
-                    by_cn.setdefault(sc.lower(), it)
+                    t_cn.setdefault(sc.lower(), it)
                 ck = _compact_zh_key(cn)
                 if ck:
-                    by_cn_c.setdefault(ck, it)
+                    t_cnc.setdefault(ck, it)
         self._mkt_idx_key = key
         self._mkt_by_en = by_en
         self._mkt_by_cn = by_cn
         self._mkt_by_cn_compact = by_cn_c
+        self._mkt_uniq_by_en = u_by_en
+        self._mkt_uniq_by_cn = u_by_cn
+        self._mkt_uniq_by_cn_compact = u_by_cn_c
 
     def _find_market_item(
         self,
@@ -2828,16 +2968,19 @@ class TradeClient:
         gem_level: int = 0,
         unidentified: bool = False,
     ) -> dict[str, Any] | None:
-        """P0-5: 严格精确匹配市价库（彻底删除危险子串匹配，严禁普通/魔法/稀有装备或跨底材暗金误撞通货/维金！）。"""
+        """P0-5: 严格分库精确匹配市价库（传奇暗金与通货/碑牌索引完全隔离，严禁普通/魔法/稀有装备或跨底材暗金误撞！）。"""
         items = self.market_snap.get("items") or []
         if not items:
             return None
         if unidentified:
             return None
-        if rarity in ("普通", "魔法", "稀有"):
-            return None
         cat_low = (trade2_category or "").strip().lower()
-        if rarity != "传奇" and (cat_low in _MARKET_BLOCKED_CATS or cat_low.startswith(_MARKET_BLOCKED_CAT_PREFIXES)):
+        is_normal_tablet = bool(rarity == "普通" and cat_low == "map.tablet")
+        if rarity in ("魔法", "稀有") or (rarity == "普通" and not is_normal_tablet):
+            return None
+        if rarity != "传奇" and not is_normal_tablet and (
+            cat_low in _MARKET_BLOCKED_CATS or cat_low.startswith(_MARKET_BLOCKED_CAT_PREFIXES)
+        ):
             return None
 
         _ensure_item_map()
@@ -2848,9 +2991,14 @@ class TradeClient:
         if "[dnt]" in rn.lower() or "[dnt]" in rb.lower():
             return None
 
-        # 传奇暗金（或名称 != 底材的非未切割宝石/溶剂双行命名物品）绝不允许用 base_type 撞市价库！
+        # 传奇暗金只查传奇分库；非传奇只查通货/印记/石板分库，100% 杜绝同名跨类碰撞
+        is_unique_req = rarity == "传奇"
+        idx_en = self._mkt_uniq_by_en if is_unique_req else self._mkt_by_en
+        idx_cn = self._mkt_uniq_by_cn if is_unique_req else self._mkt_by_cn
+        idx_cnc = self._mkt_uniq_by_cn_compact if is_unique_req else self._mkt_by_cn_compact
+
         rb_is_uncut_flux = bool(_normalize_uncut_or_flux_base_en(rb))
-        is_named_distinct = bool(rarity == "传奇" or (rn and rb and rn != rb and not rb_is_uncut_flux))
+        is_named_distinct = bool(is_unique_req or (rn and rb and rn != rb and not rb_is_uncut_flux))
         if is_named_distinct:
             raw_cands = [rn] if rn else []
         elif rb_is_uncut_flux and rb and rb != rn:
@@ -2868,43 +3016,43 @@ class TradeClient:
                 if grp and grp not in _MARKET_ALLOWED_GROUPS:
                     return None
 
-        if gem_level > 0:
+        if not is_unique_req and gem_level > 0:
             for c in raw_cands:
                 uf_base = _normalize_uncut_or_flux_base_en(c)
                 if uf_base:
                     leveled_en = f"{uf_base} (Level {gem_level})".lower()
-                    hit_lv = self._mkt_by_en.get(leveled_en)
+                    hit_lv = idx_en.get(leveled_en)
                     if hit_lv:
                         return hit_lv
 
         for c in raw_cands:
             cl = c.lower()
-            hit = self._mkt_by_en.get(cl)
+            hit = idx_en.get(cl)
             if hit:
                 return hit
             if is_named_distinct:
                 en_u, _, u_ok = resolve_unique_for_realm(c, rb, "global", trade2_category=trade2_category)
                 if u_ok and en_u:
-                    hit = self._mkt_by_en.get(en_u.lower())
+                    hit = idx_en.get(en_u.lower())
                     if hit:
                         return hit
             else:
                 en_m = _lookup_base_zh_to_en(c) or _lookup_zh_to_en(c)
                 if en_m:
-                    hit = self._mkt_by_en.get(en_m.lower())
+                    hit = idx_en.get(en_m.lower())
                     if hit:
                         return hit
-            hit = self._mkt_by_cn.get(cl)
+            hit = idx_cn.get(cl)
             if hit:
                 return hit
             sc = _to_sc(c)
             if sc:
-                hit = self._mkt_by_cn.get(sc.lower())
+                hit = idx_cn.get(sc.lower())
                 if hit:
                     return hit
             ck = _compact_zh_key(c)
             if ck:
-                hit = self._mkt_by_cn_compact.get(ck)
+                hit = idx_cnc.get(ck)
                 if hit:
                     return hit
 
@@ -3436,7 +3584,12 @@ class TradeClient:
                 unit_d = raw_d * cn_mult
                 unit_e = unit_d * cn_de
                 unit_c = unit_d * cn_dc
-                source_tag = f"腾讯国服 · 折算参考 (1D={int(round(cn_de))}E)"
+                same_as_intl = abs(cn_de - intl_de) < 0.5 and abs(cn_mult - 1.0) < 0.01
+                source_tag = (
+                    f"国服 · 参考国际服实时行情 (1D≈{int(round(cn_de))}E)"
+                    if same_as_intl
+                    else f"国服 · 参考国际服换算 (1D={int(round(cn_de))}E)"
+                )
             else:
                 unit_d = raw_d
                 unit_e = float(mkt_hit.get("exalted") or raw_d * intl_de)
@@ -3525,7 +3678,29 @@ class TradeClient:
                     for b in brackets
                 ]
                 return {}, preview_matrix, ""
-            if realm == "global" and market_quote and parsed.get("rarity") == "通货":
+            mkt_api_type = str((mkt_hit or {}).get("api_type") or "")
+            is_exchange_quote = bool(
+                market_quote
+                and parsed.get("rarity") not in ("魔法", "稀有", "传奇")
+                and (
+                    parsed.get("rarity") == "通货"
+                    or mkt_api_type in self._EXCHANGE_API_TYPE_SET
+                )
+            )
+            if is_exchange_quote:
+                if realm == "cn":
+                    cn_lg = (self.cfg.get("cn_league") or "瓦尔克拉斯征服者").strip()
+                    return (
+                        {
+                            "queried": False,
+                            "portal_url": f"https://poe.game.qq.com/trade2/search/poe2/{urllib.parse.quote(cn_lg)}",
+                            "league": cn_lg,
+                            "message": "国服暂无官方通货批量接口，已自动参考国际服 30 分钟实时行情（装备/暗金/词缀物品仍直查国服官盘）。",
+                            "listings": [],
+                        },
+                        [],
+                        "",
+                    )
                 lg = self.market_snap.get("league") or self.cfg.get("global_league") or "Conquerors of Wraeclast"
                 return (
                     {

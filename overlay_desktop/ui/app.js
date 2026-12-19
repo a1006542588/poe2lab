@@ -78,7 +78,7 @@
       realm: "global",
       global_league: "Standard",
       cn_league: "瓦尔克拉斯征服者",
-      cn_de_rate: 180,
+      cn_de_rate: 0,
       cn_mult: 1.0,
       hotkeys_enabled: true,
       hotkeys_game_only: true,
@@ -354,8 +354,10 @@
     const cnLive = m.cn_live || {};
     const cnLiveDE = Number((cnLive.rates || {}).divine_to_exalted || 0);
     const cnLiveDC = Number((cnLive.rates || {}).divine_to_chaos || 0);
-    const d2e = isCn ? (cnLiveDE > 0 ? cnLiveDE : Number(STATE.config.cn_de_rate || rt.divine_to_exalted || 123)) : Number(rt.divine_to_exalted || 150);
-    const d2c = isCn && cnLiveDC > 0 ? cnLiveDC : Number(rt.divine_to_chaos || 60);
+    const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
+    const intlDe = Number(rt.divine_to_exalted || 180);
+    const d2e = isCn ? (cnLiveDE > 10 ? cnLiveDE : (cfgCnDe > 10 ? cfgCnDe : intlDe)) : intlDe;
+    const d2c = isCn && cnLiveDC > 1 ? cnLiveDC : Number(rt.divine_to_chaos || 60);
 
     const telRealm = document.getElementById("tel-realm-text");
     const telRate = document.getElementById("tel-rate");
@@ -365,14 +367,14 @@
       if (isCn) {
         const hasCookie = Boolean((STATE.config.cn_poesessid || "").trim());
         telRealm.textContent = hasCookie
-          ? `腾讯国服 · 实盘直连`
-          : (cnLive.available ? `腾讯国服 · 官盘汇率` : `腾讯国服 · 折算模式`);
+          ? `腾讯国服 · 装备直连 / 通货参国际`
+          : (cnLive.available ? `腾讯国服 · 官盘汇率` : `腾讯国服 · 通货参考国际服`);
         telRealm.title = hasCookie
-          ? `腾讯国服 · 本机直连 + 官盘实时同步 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})`
+          ? `腾讯国服：装备/暗金直连国服官盘 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})；通货/印记/石板无官盘接口，自动参考国际服 30m 实时行情`
           : (cnLive.available
             ? `腾讯国服 · 官盘汇率每60分钟自动同步（设置填 POESESSID 可直查单件挂单）`
-            : `腾讯国服 · 折算模式（设置填 POESESSID 可直连实盘）`);
-        if (telDot) telDot.className = "status-dot" + (hasCookie || cnLive.available ? "" : " warn");
+            : `腾讯国服暂无官方通货接口，通货/印记/石板均价自动参考国际服 30m 实时行情；装备/暗金查价与 Alt+S 市集直连国服官盘`);
+        if (telDot) telDot.className = "status-dot";
       } else {
         const mins = Number((m.auto_refresh || {}).interval_min || 30);
         telRealm.textContent = `国际服 · ${mins}m 自动同步`;
@@ -384,7 +386,7 @@
     if (telTime) telTime.textContent = `同步：${m.updated_at || "—"}`;
 
     const convTag = document.getElementById("conv-realm-tag");
-    if (convTag) convTag.textContent = isCn ? `国服校准 1D=${d2e}E` : `国际服实时 1D=${d2e.toFixed(0)}E`;
+    if (convTag) convTag.textContent = isCn ? `国服参考 1D≈${d2e.toFixed(0)}E` : `国际服实时 1D≈${d2e.toFixed(0)}E`;
     renderTopMarket();
     updateConverter();
   }
@@ -1215,7 +1217,11 @@
     if (!box) return;
     const q = (document.getElementById("quick-mkt-q")?.value || "").trim().toLowerCase();
     const isCn = STATE.config.realm === "cn";
-    const cnDe = Number(STATE.config.cn_de_rate || 180);
+    const rt = STATE.market?.rates || {};
+    const cnLiveDE = Number((STATE.market?.cn_live?.rates || {}).divine_to_exalted || 0);
+    const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
+    const intlDe = Number(rt.divine_to_exalted || 180);
+    const cnDe = cnLiveDE > 10 ? cnLiveDE : (cfgCnDe > 10 ? cfgCnDe : intlDe);
     const cnMult = Number(STATE.config.cn_mult || 1.0);
     const items = (STATE.market?.top_items || []).filter((it) => {
       if (!q) return true;
@@ -3543,8 +3549,13 @@
     const unit = document.getElementById("conv-unit")?.value || "divine";
     const rt = STATE.market?.rates || {};
     const isCn = STATE.config.realm === "cn";
-    const d2e = Math.max(1, isCn ? Number(STATE.config.cn_de_rate || 180) : Number(rt.divine_to_exalted || 150));
-    const d2c = Math.max(1, Number(rt.divine_to_chaos || 60));
+    const cnLiveRates = STATE.market?.cn_live?.rates || {};
+    const cnLiveDE = Number(cnLiveRates.divine_to_exalted || 0);
+    const cnLiveDC = Number(cnLiveRates.divine_to_chaos || 0);
+    const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
+    const intlDe = Number(rt.divine_to_exalted || 180);
+    const d2e = Math.max(1, isCn ? (cnLiveDE > 10 ? cnLiveDE : (cfgCnDe > 10 ? cfgCnDe : intlDe)) : intlDe);
+    const d2c = Math.max(1, isCn && cnLiveDC > 1 ? cnLiveDC : Number(rt.divine_to_chaos || 60));
 
     let div = amt;
     if (unit === "chaos") div = amt / d2c;
@@ -3717,7 +3728,7 @@
     setVal("set-acct-cn", c.account_name_cn || "");
     setVal("set-cn-cookie", c.cn_poesessid || "");
     setVal("set-global-cookie", c.global_poesessid || "");
-    setVal("set-cn-de", c.cn_de_rate || 180);
+    setVal("set-cn-de", Number(c.cn_de_rate || 0) > 0 ? c.cn_de_rate : "");
     setVal("set-cn-mult", c.cn_mult || 1.0);
     setVal("set-pob-class", c.pob_class || "锐眼");
     setVal("set-pob-skill", c.pob_skill || "闪电箭");
@@ -3756,7 +3767,7 @@
       account_name_cn: getVal("set-acct-cn"),
       cn_poesessid: getVal("set-cn-cookie"),
       global_poesessid: getVal("set-global-cookie"),
-      cn_de_rate: Math.max(1, Number(getVal("set-cn-de") || 180)),
+      cn_de_rate: (() => { const v = Number(getVal("set-cn-de") || 0); return v > 10 ? v : 0; })(),
       cn_mult: Math.max(0.2, Number(getVal("set-cn-mult") || 1.0)),
       pob_class: getVal("set-pob-class") || "锐眼",
       pob_skill: getVal("set-pob-skill") || "闪电箭",

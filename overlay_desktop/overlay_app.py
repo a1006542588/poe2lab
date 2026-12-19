@@ -2268,21 +2268,12 @@ class PoE2LabOverlayApp:
             t.start()
 
     def _get_current_d2e(self) -> float:
-        snap = self.trade.market_snap or {}
-        rates = snap.get("rates") or {}
-        if self.cfg.get("realm") == "cn":
-            cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
-            return float(cn_rates.get("divine_to_exalted") or self.cfg.get("cn_de_rate") or rates.get("divine_to_exalted") or 180.0)
-        return float(rates.get("divine_to_exalted") or 150.0)
+        d2e, _ = self.trade.get_effective_rates(is_cn=(self.cfg.get("realm") == "cn"))
+        return float(d2e)
 
     def _get_current_d2c(self) -> float:
-        snap = self.trade.market_snap or {}
-        rates = snap.get("rates") or {}
-        if self.cfg.get("realm") == "cn":
-            cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
-            if float(cn_rates.get("divine_to_chaos") or 0) > 0:
-                return float(cn_rates["divine_to_chaos"])
-        return float(rates.get("divine_to_chaos") or 60.0)
+        _, d2c = self.trade.get_effective_rates(is_cn=(self.cfg.get("realm") == "cn"))
+        return float(d2c)
 
     def get_farming_summary(self) -> dict[str, Any]:
         return self.farming.build_hud_summary(self.watcher.get_snapshot(), d2e=self._get_current_d2e())

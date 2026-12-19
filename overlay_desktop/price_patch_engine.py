@@ -32,7 +32,15 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from config_store import APP_VERSION, PATCH_ENGINE_SUMMARY, PATCH_ENGINE_VERSION, get_data_dir
+from config_store import APP_VERSION, PATCH_ENGINE_SUMMARY as _CFG_PATCH_SUMMARY, PATCH_ENGINE_VERSION as _CFG_PATCH_VER, get_data_dir
+
+# 热更新可独立升级补丁引擎版本号（确保热更新用户收到 1.0 熔炉印记/碑牌/传奇暗金新物价补丁提醒）
+PATCH_ENGINE_VERSION = "2.10.2.2" if tuple(int(x) for x in "2.10.2.2".split(".")) >= tuple(int(x) for x in str(_CFG_PATCH_VER or "0").split(".") if x.isdigit()) else _CFG_PATCH_VER
+PATCH_ENGINE_SUMMARY = (
+    "① 新增 1.0 瓦尔克拉斯征服者「熔炉/血契印记（Forgemarks，含不朽之皮 Undying Hide 等全 17 项）」"
+    "+ 8 大先驱碑牌实时底价 + 全 7 类 450+ 传奇暗金实时物价；"
+    "② 国服通货/印记/石板/暗金无官方通货接口时全链路自动参考国际服 30 分钟实时行情与实时汇率。"
+) if PATCH_ENGINE_VERSION == "2.10.2.2" else _CFG_PATCH_SUMMARY
 from icon_patcher import (
     TABLET_DDS_SPECS,
     UNCUT_GEM_DDS_SPECS,
@@ -363,6 +371,25 @@ _ITEM_PURPOSE_BY_ID: dict[str, str] = {
     "Metadata/Items/Currency/OmenSellVendorRandomise": "卖店重随机",
     "Metadata/Items/Currency/OmenTormentedMonsterReleased": "释放魂灵",
     "Metadata/Items/Currency/OmenRogueExileSummonsPartyMember": "流亡增援",
+    # --- 1.0 瓦尔克拉斯征服者：18 种熔炉印记 & 血契血瓶 ---
+    "Metadata/Items/Currency/ConquerorsReforgeWeaponLow": "低阶武器印记",
+    "Metadata/Items/Currency/ConquerorsReforgeWeapon": "武器熔炉印记",
+    "Metadata/Items/Currency/ConquerorsReforgeWeaponHigh": "完美武器印记",
+    "Metadata/Items/Currency/ConquerorsReforgeWeaponModTier": "武器词缀升阶",
+    "Metadata/Items/Currency/ConquerorsReforgeArmourLow": "低阶护甲印记",
+    "Metadata/Items/Currency/ConquerorsReforgeArmour": "护甲熔炉印记",
+    "Metadata/Items/Currency/ConquerorsReforgeArmourHigh": "完美护甲印记",
+    "Metadata/Items/Currency/ConquerorsReforgeArmourModTier": "护甲词缀升阶",
+    "Metadata/Items/Currency/ConquerorsReforgeJewelleryLow": "低阶饰品印记",
+    "Metadata/Items/Currency/ConquerorsReforgeJewellery": "饰品熔炉印记",
+    "Metadata/Items/Currency/ConquerorsReforgeJewelleryHigh": "完美饰品印记",
+    "Metadata/Items/Currency/ConquerorsReforgeJewelleryModTier": "饰品词缀升阶",
+    "Metadata/Items/Currency/ConquerorsReforgeJewel": "珠宝血石印记",
+    "Metadata/Items/Currency/ConquerorsReforgeKarui": "卡鲁血契印记",
+    "Metadata/Items/Currency/ConquerorsReforgeEzomyte": "艾兹麦血契印记",
+    "Metadata/Items/Currency/ConquerorsReforgeMaraketh": "马拉克斯血契印记",
+    "Metadata/Items/Currency/ConquerorsReforgeVampireJewellery": "吸血鬼饰品印记",
+    "Metadata/Items/Currency/ConquerorsReforgeVampireJewel": "吸血鬼珠宝血石",
     # --- 5 种 1.0 航海传说预兆 ---
     "Metadata/Items/Expedition/Expedition2LogbookSpecial": "强化挖坟词缀",
     "Metadata/Items/Expedition/Expedition2LogbookOlroth": "必出欧罗什",
@@ -1969,7 +1996,12 @@ def build_price_catalog(
         cn_live_obj.get("rates") if isinstance(cn_live_obj, dict) and isinstance(cn_live_obj.get("rates"), dict) else {}
     )
 
-    d2e_safe = max(20.0, float(d2e or 180.0))
+    intl_rates_obj = ((market_snap or {}).get("rates") or {}) if isinstance(market_snap, dict) else {}
+    intl_d2e_snap = float(intl_rates_obj.get("divine_to_exalted") or 0.0)
+    d2e_in = float(d2e or 0.0)
+    if d2e_in <= 10.0 and intl_d2e_snap > 10.0:
+        d2e_in = intl_d2e_snap
+    d2e_safe = max(20.0, d2e_in or 180.0)
     d2c_raw = float(d2c or 60.0)
     if is_cn_realm:
         cn_d2c = float(cn_live_rates.get("divine_to_chaos") or 0.0)
@@ -2134,11 +2166,14 @@ def build_price_catalog(
             if cn_hit is not None:
                 ex_v = _cn_rec_to_ex(cn_hit)
             else:
+                ex_it = float(it.get("exalted") or 0.0)
                 div_it = float(it.get("divine") or 0.0)
-                if div_it > 0:
+                if ex_it > 0 and intl_d2e_snap > 10.0:
+                    ex_v = ex_it if abs(d2e_safe - intl_d2e_snap) < 0.5 else (ex_it * (d2e_safe / intl_d2e_snap))
+                elif div_it > 0:
                     ex_v = div_it * d2e_safe
                 else:
-                    ex_v = float(it.get("exalted") or 0.0)
+                    ex_v = ex_it
         else:
             ex_v = float(it.get("exalted") or 0.0)
             if ex_v <= 0 and float(it.get("divine") or 0.0) > 0:
@@ -2160,8 +2195,8 @@ def build_price_catalog(
                     gid = f"Metadata/Items/Gems/{'ReservationGemUncut' if kind in ('spirit', '精魂', '精靈') else 'SkillGemUncut'}{glv}"
                     _put_id(gid, ex_v, force_min=1.0)
 
-        is_unique = any(k in cat for k in ("unique", "传奇", "暗金", "weapon", "armour", "accessory", "jewel", "flask"))
-        is_tablet = "tablet" in cat or "石板" in cat or "碑牌" in cat
+        is_unique = api_type.startswith("unique") or any(k in cat for k in ("unique", "传奇", "暗金", "weapon", "armour", "accessory", "jewel", "flask"))
+        is_tablet = (not is_unique) and (api_type == "precursortablets" or "tablet" in cat or "石板" in cat or "碑牌" in cat)
         is_uncut_gem = (api_type == "uncutgems") or ("未雕刻宝石" in cat) or ("uncut" in cat)
         if is_unique:
             if include_uniques:

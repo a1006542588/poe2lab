@@ -744,11 +744,14 @@ def _build_market_lookup(trade_client: Any, realm: str = "", d2e: float = 0.0) -
     r = realm if realm in ("global", "cn") else ((cfg.get("realm") if cfg else None) or "global")
     use_d2e = float(d2e or 0.0)
     if use_d2e <= 0 and r == "cn":
-        cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
-        live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
-        cfg_de = float((cfg.get("cn_de_rate") if cfg else 0) or 0.0)
-        rates = snap.get("rates") or {}
-        use_d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180.0))
+        if hasattr(trade_client, "get_effective_rates"):
+            use_d2e, _ = trade_client.get_effective_rates(is_cn=True)
+        else:
+            cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
+            live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
+            cfg_de = float((cfg.get("cn_de_rate") if cfg else 0) or 0.0)
+            rates = snap.get("rates") or {}
+            use_d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180.0))
     return _build_price_index(snap, realm=r, d2e=use_d2e)
 
 
@@ -830,7 +833,9 @@ def scan_ground_drops(
     snap = trade_client.market_snap or {}
     rates = snap.get("rates") or {}
     cn_rates = (snap.get("cn_live") or {}).get("rates") or {}
-    if realm == "cn":
+    if hasattr(trade_client, "get_effective_rates"):
+        d2e, _ = trade_client.get_effective_rates(is_cn=(realm == "cn"))
+    elif realm == "cn":
         live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
         cfg_de = float(trade_client.cfg.get("cn_de_rate") or 0.0)
         d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180.0))

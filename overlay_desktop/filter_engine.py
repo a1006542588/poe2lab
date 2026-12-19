@@ -737,7 +737,7 @@ class OfflineFilterEngine:
         if cn_d2e <= 0 and self.cfg is not None:
             try:
                 cfg_de = float(self.cfg.get("cn_de_rate") or 0.0)
-                if cfg_de > 0:
+                if cfg_de > 10:
                     cn_d2e = cfg_de
             except Exception:
                 pass
@@ -891,15 +891,24 @@ class OfflineFilterEngine:
             else:
                 t3.append(row)
 
-        # 优先载入实时市价快照，确保核心通货价格不被静态兜底覆盖
+        # 优先载入实时市价快照，确保核心通货/熔炉印记/碑牌价格不被静态兜底覆盖（排除传奇暗金与带等级括号未雕刻宝石）
         for it in items:
             en = str(it.get("name_en") or "").strip()
-            if not en or it.get("category") == "未雕刻宝石" or "(" in en or "（" in str(it.get("name_cn") or ""):
+            api_t = str(it.get("api_type") or "")
+            cat_s = str(it.get("category") or "")
+            if (
+                not en
+                or api_t.startswith("Unique")
+                or cat_s.startswith("传奇")
+                or cat_s == "未雕刻宝石"
+                or "(" in en
+                or "（" in str(it.get("name_cn") or "")
+            ):
                 continue
             _add_item(
                 en,
                 str(it.get("name_cn") or ""),
-                str(it.get("category") or "通货"),
+                cat_s or "通货",
                 float(it.get("divine") or 0.0),
                 float(it.get("exalted") or 0.0),
             )
@@ -1201,7 +1210,16 @@ class OfflineFilterEngine:
 
             for it in market_items:
                 en = str(it.get("name_en") or "").strip()
-                if not en or it.get("category") == "未雕刻宝石" or "(" in en or "（" in str(it.get("name_cn") or ""):
+                api_t = str(it.get("api_type") or "")
+                cat_s = str(it.get("category") or "")
+                if (
+                    not en
+                    or api_t.startswith("Unique")
+                    or cat_s.startswith("传奇")
+                    or cat_s == "未雕刻宝石"
+                    or "(" in en
+                    or "（" in str(it.get("name_cn") or "")
+                ):
                     continue
                 nm = _resolve_basetype(en, lang, cat)
                 if not nm:
