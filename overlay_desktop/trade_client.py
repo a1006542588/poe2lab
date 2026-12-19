@@ -258,6 +258,7 @@ _STAT_COLLISIONS: dict[tuple[str, str], list[dict[str, Any]]] = {}
 _STAT_SCOPED_INDEX: dict[tuple[str, str, str], dict[str, Any]] = {}
 _STAT_ANY_INDEX: dict[str, dict[str, Any]] = {}
 _STAT_LOOSE_INDEX: dict[str, dict[str, Any]] = {}
+_STAT_ID_TO_CN: dict[str, str] = {}
 _MULTILINE_PREFIX_SKS: set[str] = set()
 _ITEM_MAP_LOADED = False
 _ZH_TO_EN: dict[str, str] = {}
@@ -1030,6 +1031,324 @@ def _parse_mod_header(line: str) -> dict[str, Any] | None:
     return {"kind": kind, "affix": affix, "tier": tier}
 
 
+_BRACKET_PIPE_RE = re.compile(r"\[[^\]|]+\|([^\]]+)\]")
+_BRACKET_SIMPLE_RE = re.compile(r"\[([^\]]+)\]")
+
+
+def _clean_poe_markup(text: str) -> str:
+    """清除 PoE2 官方 Trade2 词缀里的富文本方括号（如 [Fire|Fire] / [Projectile] / <tag>{...}）。"""
+    s = str(text or "")
+    if not s:
+        return ""
+    s = _MARKUP_UNWRAP_RE.sub(r"\1", s)
+    s = _BRACKET_PIPE_RE.sub(r"\1", s)
+    s = _BRACKET_SIMPLE_RE.sub(r"\1", s)
+    return re.sub(r"[ \t]{2,}", " ", s).strip()
+
+
+def _translate_trade_mod_text(raw_text: str, stat_hash: str = "", *, is_cn: bool = False) -> str:
+    """将 Trade2 返回的词缀文本（含 [Fire|Fire] 标记）精准转译为干净中文并保留精确数值。"""
+    clean = _strip_roll_ranges(_clean_poe_markup(raw_text))
+    if not clean:
+        return ""
+    if is_cn and re.search(r"[\u4e00-\u9fff]", clean) and not re.search(r"[A-Za-z]{4,}", clean):
+        return clean
+    _ensure_stat_index()
+    sid = stat_hash[5:] if stat_hash.startswith("stat.") else stat_hash
+    tpl = _STAT_ID_TO_CN.get(sid) if sid else ""
+    if tpl:
+        nums = _NUM_RE.findall(clean)
+        if "#" in tpl and nums:
+            out_tpl = tpl.replace("\n", " · ")
+            idx_n = 0
+            def _sub_num(_m: re.Match[str]) -> str:
+                nonlocal idx_n
+                if idx_n < len(nums):
+                    val = nums[idx_n]
+                    idx_n += 1
+                    return val.lstrip("+") if _m.start() > 0 and out_tpl[_m.start() - 1] == "+" else val
+                return "#"
+            rendered = re.sub(r"#", _sub_num, out_tpl)
+            if "#" not in rendered:
+                return rendered
+        elif "#" not in tpl:
+            return tpl.replace("\n", " · ")
+    return translate_mod_quick(clean) if not is_cn else clean
+
+
+def _infer_affix_type(zh: str, raw: str, trade2_category: str = "") -> str:
+    """当剪贴板未含高级说明头（普通 Ctrl+C）时，基于 PoE2 1.0 词缀归属规则推断前/后缀以便有序排列。"""
+    blob = f"{zh} {raw}".lower()
+    cat = (trade2_category or "").lower()
+    # 明确前缀
+    if any(k in blob for k in (
+        "附加", "adds ", "物理伤害提高", "increased physical damage", "法术伤害", "spell damage",
+        "攻击元素伤害", "elemental damage with attacks", "最大生命", "maximum life",
+        "最大魔力", "maximum mana", "最大能量护盾", "maximum energy shield", "能量护盾提高",
+        "increased energy shield", "护甲提高", "increased armour", "闪避值提高", "increased evasion",
+        "移动速度", "movement speed", "精魂", "spirit", "照亮范围", "light radius",
+        "护甲值", "闪避值", "增益效果", "获得额外", "as extra",
+    )):
+        return "前"
+    # 明确后缀
+    if any(k in blob for k in (
+        "攻击速度", "attack speed", "施法速度", "cast speed",
+        "暴击几率", "暴击率", "critical hit chance", "暴击伤害", "critical damage",
+        "元素抗性", "火焰抗性", "冰霜抗性", "闪电抗性", "混沌抗性", "resistance",
+        "力量", "敏捷", "智慧", "所有属性", "strength", "dexterity", "intelligence", "all attributes",
+        "命中值", "accuracy", "回复速率", "每秒回复", "regeneration", "regenerate",
+        "眩晕门槛", "stun threshold", "击杀", "on kill", "药剂充能", "flask charges",
+        "额外发射", "additional arrow", "additional projectile",
+    )):
+        return "后"
+    if "技能等级" in blob or "level of all" in blob:
+        return "后" if (cat.startswith("weapon.") or cat in ("armour.focus", "armour.quiver")) else "前"
+    return ""
+
+
+def _sort_parsed_explicits(explicits: list[dict[str, Any]]) -> None:
+    """按 PoE2 标准装备阅读顺序排序词缀：破裂 → 前缀(T1→T9) → 后缀(T1→T9) → 其他显式 → 亵渎 → 工艺。"""
+    def _key(m: dict[str, Any]) -> tuple[int, int, int]:
+        kind = str(m.get("kind") or "explicit")
+        affix = str(m.get("affix") or "")
+        t_raw = m.get("tier")
+        t_num = int(t_raw) if isinstance(t_raw, int) and t_raw > 0 else 99
+        aff_ord = 0 if affix == "前" else (1 if affix == "后" else 2)
+        if kind == "fractured":
+            return (0, aff_ord, t_num)
+        if kind == "explicit":
+            if affix == "前":
+                return (1, 0, t_num)
+            if affix == "后":
+                return (2, 0, t_num)
+            return (3, 0, t_num)
+        if kind == "desecrated":
+            return (4, aff_ord, t_num)
+        if kind == "crafted":
+            return (5, aff_ord, t_num)
+        return (6, aff_ord, t_num)
+    explicits.sort(key=_key)
+
+
+def _extract_listing_item_card(item_obj: dict[str, Any], *, is_cn: bool = False) -> dict[str, Any]:
+    """从 Trade2 /fetch 返回的 item 对象中提取完整结构化装备对比卡片（修复 dict 原始串喷出并按前/后缀+T级排序）。"""
+    ext = item_obj.get("extended") or {}
+    frame_type = int(item_obj.get("frameType") or 0)
+    rarity_map = {0: "normal", 1: "magic", 2: "rare", 3: "unique", 4: "gem", 5: "currency", 9: "unique"}
+    rarity_cls = rarity_map.get(frame_type, "normal")
+
+    props_summary: list[dict[str, str]] = []
+    for k_ext, lbl in (
+        ("dps", "总DPS"),
+        ("pdps", "物DPS"),
+        ("edps", "元DPS"),
+        ("ar", "护甲"),
+        ("ev", "闪避"),
+        ("es", "护盾"),
+        ("ward", "结界"),
+        ("block", "格挡"),
+    ):
+        v = ext.get(k_ext)
+        if v is not None:
+            try:
+                fv = float(v)
+            except Exception:
+                fv = 0.0
+            if fv > 0:
+                v_str = str(int(round(fv)) if fv >= 10 else round(fv, 1))
+                if k_ext == "block":
+                    v_str += "%"
+                props_summary.append({"k": lbl, "v": v_str})
+
+    it_qual = 0
+    it_spirit = 0
+    prop_extras: list[str] = []
+    for prop in (item_obj.get("properties") or []):
+        pname = _clean_poe_markup(str(prop.get("name") or "")).strip()
+        pvals = prop.get("values") or []
+        pval = str(pvals[0][0]) if pvals and isinstance(pvals[0], list) and pvals[0] else ""
+        if not pval:
+            continue
+        pl = pname.lower()
+        nums_p = _NUM_RE.findall(pval)
+        if "quality" in pl or "品质" in pl or "品質" in pl:
+            if nums_p:
+                it_qual = int(abs(float(nums_p[0])))
+        elif "spirit" in pl or "精魂" in pl:
+            if nums_p:
+                it_spirit = int(abs(float(nums_p[0])))
+            props_summary.append({"k": "精魂", "v": pval})
+        elif "attacks per second" in pl or "每秒攻击" in pl:
+            prop_extras.append(f"攻速 {pval}")
+        elif "critical" in pl or "暴击几率" in pl:
+            prop_extras.append(f"暴击 {pval}")
+        elif "waystone tier" in pl or "引路石" in pl:
+            prop_extras.append(f"T{pval}")
+        elif "level" in pl and frame_type == 4:
+            prop_extras.append(f"Lv.{pval}")
+
+    # 若 extended.mods 存在，构建按文本/顺序映射的备用等阶表（适配某些只返回字符串 explicitMods 的国服/旧结构）
+    ext_mods_root = ext.get("mods") if isinstance(ext.get("mods"), dict) else {}
+    ext_hashes_root = ext.get("hashes") if isinstance(ext.get("hashes"), dict) else {}
+
+    p_seen: set[tuple[str, str]] = set()
+    s_seen: set[tuple[str, str]] = set()
+    anon_seq = 0
+
+    def _parse_group(field_name: str, kind: str) -> list[dict[str, Any]]:
+        nonlocal anon_seq
+        raw_list = item_obj.get(field_name) or []
+        out_items: list[dict[str, Any]] = []
+        ext_kind_mods = ext_mods_root.get(kind) if isinstance(ext_mods_root.get(kind), list) else []
+        ext_kind_hashes = ext_hashes_root.get(kind) if isinstance(ext_hashes_root.get(kind), list) else []
+
+        for idx, raw_entry in enumerate(raw_list[:12]):
+            stat_hash = ""
+            affix = ""
+            tier_rank = 99
+            tier_badge = ""
+            roll_range = ""
+            sub_mods: list[dict[str, Any]] = []
+
+            if isinstance(raw_entry, dict):
+                raw_desc = str(raw_entry.get("description") or raw_entry.get("text") or "").strip()
+                stat_hash = str(raw_entry.get("hash") or "").strip()
+                sm_raw = raw_entry.get("mods") or []
+                sub_mods = [sm_raw] if isinstance(sm_raw, dict) else (sm_raw if isinstance(sm_raw, list) else [])
+            else:
+                raw_desc = str(raw_entry or "").strip()
+                if idx < len(ext_kind_hashes):
+                    h_pair = ext_kind_hashes[idx]
+                    if isinstance(h_pair, list) and h_pair:
+                        stat_hash = str(h_pair[0] or "").strip()
+                        if len(h_pair) > 1 and isinstance(h_pair[1], list):
+                            for mi in h_pair[1]:
+                                if isinstance(mi, int) and 0 <= mi < len(ext_kind_mods) and isinstance(ext_kind_mods[mi], dict):
+                                    sub_mods.append(ext_kind_mods[mi])
+
+            clean_en = _clean_poe_markup(raw_desc)
+            if not clean_en:
+                continue
+
+            tiers: list[str] = []
+            ranges: list[str] = []
+            for sm in sub_mods:
+                if not isinstance(sm, dict):
+                    continue
+                t_raw = str(sm.get("tier") or "").strip().upper()
+                sm_name = str(sm.get("name") or "").strip()
+                if t_raw:
+                    if t_raw.startswith("P") and t_raw[1:].isdigit():
+                        n = int(t_raw[1:])
+                        tiers.append(f"前T{n}")
+                        tier_rank = min(tier_rank, n)
+                        affix = affix or "前"
+                        if kind in ("explicit", "fractured", "desecrated", "crafted"):
+                            anon_seq += 1
+                            p_seen.add((sm_name or f"_p_{anon_seq}", t_raw))
+                    elif t_raw.startswith("S") and t_raw[1:].isdigit():
+                        n = int(t_raw[1:])
+                        tiers.append(f"后T{n}")
+                        tier_rank = min(tier_rank, n)
+                        affix = affix or "后"
+                        if kind in ("explicit", "fractured", "desecrated", "crafted"):
+                            anon_seq += 1
+                            s_seen.add((sm_name or f"_s_{anon_seq}", t_raw))
+                    else:
+                        tiers.append(t_raw)
+                mags = sm.get("magnitudes") or []
+                if isinstance(mags, dict):
+                    mags = [mags]
+                for mg in mags:
+                    if not isinstance(mg, dict):
+                        continue
+                    mn_v = str(mg.get("min") or "").strip()
+                    mx_v = str(mg.get("max") or "").strip()
+                    if mn_v and mx_v and mn_v != mx_v:
+                        ranges.append(f"{mn_v}-{mx_v}")
+
+            disp_text = _translate_trade_mod_text(clean_en, stat_hash=stat_hash, is_cn=is_cn)
+            if not affix and kind in ("explicit", "fractured"):
+                affix = _infer_affix_type(disp_text, clean_en)
+            if tiers:
+                tier_badge = "+".join(tiers[:2])
+            else:
+                tier_badge = _build_tier_badge(kind, affix, None if tier_rank >= 99 else tier_rank)
+            if ranges:
+                roll_range = " / ".join(ranges[:2])
+
+            out_items.append({
+                "kind": kind,
+                "affix": affix,
+                "tier_badge": tier_badge,
+                "tier_rank": tier_rank,
+                "text": disp_text,
+                "roll_range": roll_range,
+            })
+        return out_items
+
+    ench = _parse_group("enchantMods", "enchant")
+    rune = _parse_group("runeMods", "rune")
+    imp = _parse_group("implicitMods", "implicit")
+    frac = _parse_group("fracturedMods", "fractured")
+    expl = _parse_group("explicitMods", "explicit")
+    desec = _parse_group("desecratedMods", "desecrated")
+    crafted = _parse_group("craftedMods", "crafted")
+
+    # 按标准 PoE2 装备卡片分组与等阶排序：破裂 → 前缀(T1→T9) → 后缀(T1→T9) → 其他 → 亵渎 → 工艺
+    def _mod_sort_key(m: dict[str, Any]) -> tuple[int, int]:
+        aff = m.get("affix") or ""
+        a_ord = 0 if aff == "前" else (1 if aff == "后" else 2)
+        return (a_ord, int(m.get("tier_rank") or 99))
+
+    frac.sort(key=_mod_sort_key)
+    expl_pre = sorted([m for m in expl if m.get("affix") == "前"], key=lambda x: int(x.get("tier_rank") or 99))
+    expl_suf = sorted([m for m in expl if m.get("affix") == "后"], key=lambda x: int(x.get("tier_rank") or 99))
+    expl_oth = sorted([m for m in expl if m.get("affix") not in ("前", "后")], key=lambda x: int(x.get("tier_rank") or 99))
+
+    affix_summary = ""
+    if frame_type == 2:
+        p_cnt = len(p_seen) if p_seen else sum(1 for m in (frac + expl + desec + crafted) if m.get("affix") == "前")
+        s_cnt = len(s_seen) if s_seen else sum(1 for m in (frac + expl + desec + crafted) if m.get("affix") == "后")
+        if p_cnt > 0 or s_cnt > 0:
+            p_cnt = min(3, p_cnt)
+            s_cnt = min(3, s_cnt)
+            open_bits = []
+            if 3 - p_cnt > 0:
+                open_bits.append(f"空{3 - p_cnt}前")
+            if 3 - s_cnt > 0:
+                open_bits.append(f"空{3 - s_cnt}后")
+            affix_summary = f"{p_cnt}前{s_cnt}后" + (f" · {'/'.join(open_bits)}" if open_bits else " · 满词缀")
+
+    return {
+        "rarity": rarity_cls,
+        "quality": it_qual,
+        "spirit": it_spirit,
+        "props_summary": props_summary[:5],
+        "prop_extras": prop_extras[:3],
+        "affix_summary": affix_summary,
+        "groups": {
+            "enchant": ench,
+            "rune": rune,
+            "implicit": imp,
+            "fractured": frac,
+            "prefix": expl_pre,
+            "suffix": expl_suf,
+            "other": expl_oth,
+            "desecrated": desec,
+            "crafted": crafted,
+        },
+        "plain_mods": {
+            "enchant": [m["text"] for m in ench],
+            "rune": [m["text"] for m in rune],
+            "implicit": [m["text"] for m in imp],
+            "fractured": [m["text"] for m in frac],
+            "explicit": [m["text"] for m in (expl_pre + expl_suf + expl_oth)],
+            "desecrated": [m["text"] for m in desec],
+        },
+    }
+
+
 def _build_tier_badge(kind: str, affix: str, tier: int | None) -> str:
     if kind == "implicit":
         return f"基T{tier}" if tier else "基底"
@@ -1251,6 +1570,11 @@ def _ensure_stat_index() -> None:
     def _index_entry(stype: str, raw_txt: str, row: dict[str, Any]) -> None:
         if not raw_txt:
             return
+        sid_full = str(row.get("id") or "").strip()
+        cn_clean_row = str(row.get("cn") or "").strip()
+        if sid_full and cn_clean_row and sid_full not in _STAT_ID_TO_CN:
+            _cn_stripped, _ = _extract_scope_and_strip(cn_clean_row)
+            _STAT_ID_TO_CN[sid_full] = _apply_glossary_t2s(_cn_stripped or cn_clean_row)
         _, scope = _extract_scope_and_strip(raw_txt)
         sk = _norm_stat_skeleton(raw_txt)
         if not sk:
@@ -2129,6 +2453,10 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 )
                 else zh_line
             )
+            if not affix and tag in ("explicit", "fractured"):
+                affix = _infer_affix_type(disp_zh, clean_ln, trade2_category)
+            if re.search(r"[\u4e00-\u9fff]", disp_zh):
+                disp_zh = re.sub(r"(\d+(?:\.\d+)?)\s+to\s+(\d+(?:\.\d+)?)", r"\1 - \2", disp_zh, flags=re.I)
             entry = {
                 "raw": clean_ln,
                 "zh": disp_zh,
@@ -2147,6 +2475,8 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 implicits.append(entry)
             else:
                 explicits.append(entry)
+
+    _sort_parsed_explicits(explicits)
 
     local_stats = _extract_local_stats(meta_lines)
 
@@ -2811,18 +3141,14 @@ class TradeClient:
         }
 
     def get_effective_rates(self, is_cn: bool = False) -> tuple[float, float]:
-        """获取当前区服实时 (divine_to_exalted, divine_to_chaos)；国服无通货接口时自动参考国际服实时汇率。"""
+        """获取当前区服实时 (divine_to_exalted, divine_to_chaos)；国服统一以国际服 30 分钟实时行情作为参考（仅用户手动填写 >10 时覆盖 D:E）。"""
         rates = self.market_snap.get("rates") or {}
-        cn_rates = (self.market_snap.get("cn_live") or {}).get("rates") or {}
         intl_de = float(rates.get("divine_to_exalted") or 180)
         intl_dc = float(rates.get("divine_to_chaos") or 60)
         if is_cn:
-            live_de = float(cn_rates.get("divine_to_exalted") or 0)
-            live_dc = float(cn_rates.get("divine_to_chaos") or 0)
             cfg_de = float(self.cfg.get("cn_de_rate") or 0)
-            d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else intl_de)
-            d2c = live_dc if live_dc > 1 else intl_dc
-            return d2e, d2c
+            d2e = cfg_de if cfg_de > 10 else intl_de
+            return d2e, intl_dc
         return intl_de, intl_dc
 
     def _get_currency_ex_map(self, is_cn: bool = False) -> dict[str, float]:
@@ -3479,15 +3805,6 @@ class TradeClient:
             listings: list[dict[str, Any]] = []
             d2e, d2c = self.get_effective_rates(is_cn=is_cn)
 
-            def _fmt_item_mods(raw_list: Any) -> list[str]:
-                out_m: list[str] = []
-                for ln in (raw_list or [])[:8]:
-                    s = _strip_roll_ranges(str(ln or "").strip())
-                    if not s:
-                        continue
-                    out_m.append(translate_mod_quick(s) if not is_cn else s)
-                return out_m
-
             for entry in fetched_entries:
                 lst = entry.get("listing") or {}
                 price = lst.get("price") or {}
@@ -3509,23 +3826,10 @@ class TradeClient:
                 stash_obj = lst.get("stash") or {}
                 item_obj = entry.get("item") or {}
                 ext_obj = item_obj.get("extended") or {}
-                # 提取对方装备的关键防御/DPS/品质/孔数/词缀，供悬停卡片 0 延迟秒看对比！
+                card_info = _extract_listing_item_card(item_obj, is_cn=is_cn)
                 it_socks = len(item_obj.get("sockets") or [])
-                it_qual = 0
-                it_spirit = 0
-                for prop in (item_obj.get("properties") or []):
-                    pname = str(prop.get("name") or "").lower()
-                    pvals = prop.get("values") or []
-                    if not pvals:
-                        continue
-                    v0 = str(pvals[0][0] or "")
-                    nums_p = _NUM_RE.findall(v0)
-                    if not nums_p:
-                        continue
-                    if "quality" in pname or "品质" in pname or "品質" in pname:
-                        it_qual = int(abs(float(nums_p[0])))
-                    elif "spirit" in pname or "精魂" in pname:
-                        it_spirit = int(abs(float(nums_p[0])))
+                it_qual = int(card_info.get("quality") or 0)
+                it_spirit = int(card_info.get("spirit") or 0)
                 stats_brief: list[str] = []
                 if float(ext_obj.get("dps") or 0) >= 30:
                     stats_brief.append(f"{int(round(float(ext_obj['dps'])))}DPS")
@@ -3555,20 +3859,21 @@ class TradeClient:
                     "is_instant_buyout": bool(hideout_token or str(lst.get("method") or "").lower() == "instant"),
                     "stash_name": str(stash_obj.get("name") or ""),
                     "ilvl": int(item_obj.get("ilvl") or 0),
-                    "item_name": str(item_obj.get("name") or "").strip(),
-                    "item_base": str(item_obj.get("typeLine") or item_obj.get("baseType") or "").strip(),
+                    "item_name": _clean_poe_markup(str(item_obj.get("name") or "")).strip(),
+                    "item_base": _clean_poe_markup(str(item_obj.get("typeLine") or item_obj.get("baseType") or "")).strip(),
+                    "rarity": card_info["rarity"],
                     "corrupted": bool(item_obj.get("corrupted")),
                     "quality": it_qual,
                     "sockets": it_socks,
                     "stats_brief": stats_brief[:3],
-                    "item_mods": {
-                        "enchant": _fmt_item_mods(item_obj.get("enchantMods")),
-                        "implicit": _fmt_item_mods(item_obj.get("implicitMods")),
-                        "fractured": _fmt_item_mods(item_obj.get("fracturedMods")),
-                        "explicit": _fmt_item_mods(item_obj.get("explicitMods")),
-                        "desecrated": _fmt_item_mods(item_obj.get("desecratedMods")),
-                        "rune": _fmt_item_mods(item_obj.get("runeMods")),
+                    "item_card": {
+                        "rarity": card_info["rarity"],
+                        "props_summary": card_info["props_summary"],
+                        "prop_extras": card_info["prop_extras"],
+                        "affix_summary": card_info["affix_summary"],
+                        "groups": card_info["groups"],
                     },
+                    "item_mods": card_info["plain_mods"],
                 })
 
             summary = denoise_trade_listings(listings, d2e) if listings else {}
@@ -3692,23 +3997,16 @@ class TradeClient:
         )
         market_quote = None
         if mkt_hit:
-            cn_live_map = (self.market_snap.get("cn_live") or {}).get("prices_map") or {}
-            cn_real = cn_live_map.get(mkt_hit.get("name_cn") or "") or cn_live_map.get((mkt_hit.get("name_en") or "").lower())
             raw_d = float(mkt_hit.get("divine") or 0)
-            if realm == "cn" and cn_real:
-                unit_d = float(cn_real.get("divine") or raw_d)
-                unit_e = float(cn_real.get("exalted") or unit_d * cn_de)
-                unit_c = float(cn_real.get("chaos") or unit_d * cn_dc)
-                source_tag = "腾讯国服 · 实盘同步"
-            elif realm == "cn":
+            if realm == "cn":
                 unit_d = raw_d * cn_mult
                 unit_e = unit_d * cn_de
                 unit_c = unit_d * cn_dc
                 same_as_intl = abs(cn_de - intl_de) < 0.5 and abs(cn_mult - 1.0) < 0.01
                 source_tag = (
-                    f"国服 · 参考国际服实时行情 (1D≈{int(round(cn_de))}E)"
+                    f"国际服实时物价参考 (1D≈{int(round(cn_de))}E)"
                     if same_as_intl
-                    else f"国服 · 参考国际服换算 (1D={int(round(cn_de))}E)"
+                    else f"国际服物价参考 · 自定汇率 (1D={int(round(cn_de))}E)"
                 )
             else:
                 unit_d = raw_d
@@ -3722,6 +4020,7 @@ class TradeClient:
                 "name_en": mkt_hit.get("name_en") or "",
                 "category": mkt_hit.get("category") or "",
                 "source_tag": source_tag,
+                "is_global_ref": realm == "cn",
                 "unit_divine": round(unit_d, 4),
                 "unit_chaos": round(unit_c, 2),
                 "unit_exalted": round(unit_e, 2),
@@ -3775,9 +4074,10 @@ class TradeClient:
         def _do_compare() -> dict[str, Any]:
             if not is_equippable_gear:
                 return {}
-            # 极速查价优化：若未绑定 PoB2 且剪贴板已含等阶（开启高级说明），不阻塞等待云端评估接口
+            # 极速查价优化：仅当未绑定 PoB2 且所有显式词缀均已解析出等阶时才跳过云端 T 阶鉴定
             has_pob = bool((self.cfg.get("pob_code") or "").strip())
-            mods_have_tiers = any(m.get("tier") is not None for m in (parsed.get("explicits") or []))
+            expls_list = parsed.get("explicits") or []
+            mods_have_tiers = bool(expls_list) and all(m.get("tier") is not None for m in expls_list)
             if not has_pob and mods_have_tiers:
                 return {}
             return self.compare_with_poe2lab(raw_text, effective_realm=realm)
@@ -3876,6 +4176,7 @@ class TradeClient:
                 if isinstance(st, int) and st > 0:
                     m["tier"] = st
                 m["tier_badge"] = _build_tier_badge(m.get("kind") or "explicit", m.get("affix") or "", m.get("tier"))
+            _sort_parsed_explicits(parsed.get("explicits") or [])
             score_item_mods(parsed)
 
         craft_potential = analyze_craft_potential(parsed, market_quote=market_quote)

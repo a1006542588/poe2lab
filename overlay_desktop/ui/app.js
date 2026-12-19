@@ -351,13 +351,12 @@
 
     const m = STATE.market || {};
     const rt = m.rates || {};
-    const cnLive = m.cn_live || {};
-    const cnLiveDE = Number((cnLive.rates || {}).divine_to_exalted || 0);
-    const cnLiveDC = Number((cnLive.rates || {}).divine_to_chaos || 0);
     const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
     const intlDe = Number(rt.divine_to_exalted || 180);
-    const d2e = isCn ? (cnLiveDE > 10 ? cnLiveDE : (cfgCnDe > 10 ? cfgCnDe : intlDe)) : intlDe;
-    const d2c = isCn && cnLiveDC > 1 ? cnLiveDC : Number(rt.divine_to_chaos || 60);
+    const intlDc = Number(rt.divine_to_chaos || 60);
+    // 国服暂无官方通货行情接口，默认统一采用国际服 30 分钟实时行情作为参考（仅手动填写 >10 时覆盖 D:E）
+    const d2e = isCn ? (cfgCnDe > 10 ? cfgCnDe : intlDe) : intlDe;
+    const d2c = intlDc;
 
     const telRealm = document.getElementById("tel-realm-text");
     const telRate = document.getElementById("tel-rate");
@@ -366,14 +365,10 @@
     if (telRealm) {
       if (isCn) {
         const hasCookie = Boolean((STATE.config.cn_poesessid || "").trim());
-        telRealm.textContent = hasCookie
-          ? `腾讯国服 · 装备直连 / 通货参国际`
-          : (cnLive.available ? `腾讯国服 · 官盘汇率` : `腾讯国服 · 通货参考国际服`);
+        telRealm.textContent = "腾讯国服 · 国际服物价参考";
         telRealm.title = hasCookie
-          ? `腾讯国服：装备/暗金直连国服官盘 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})；通货/印记/石板无官盘接口，自动参考国际服 30m 实时行情`
-          : (cnLive.available
-            ? `腾讯国服 · 官盘汇率每60分钟自动同步（设置填 POESESSID 可直查单件挂单）`
-            : `腾讯国服暂无官方通货接口，通货/印记/石板均价自动参考国际服 30m 实时行情；装备/暗金查价与 Alt+S 市集直连国服官盘`);
+          ? `腾讯国服：装备/暗金直连国服官盘 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})；因国服暂无官方通货批量接口，通货/印记/石板/补丁/过滤/仓库均采用国际服 30m 实时物价参考`
+          : `因腾讯国服暂无官方通货批量接口，当前通货/印记/石板/补丁/过滤/仓库均采用国际服 30m 实时物价参考；装备/暗金查价与 Alt+S 市集直连国服官盘`;
         if (telDot) telDot.className = "status-dot";
       } else {
         const mins = Number((m.auto_refresh || {}).interval_min || 30);
@@ -382,11 +377,14 @@
         if (telDot) telDot.className = "status-dot";
       }
     }
-    if (telRate) telRate.textContent = `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C`;
+    if (telRate) telRate.textContent = isCn
+      ? `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C（国际服参考）`
+      : `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C`;
     if (telTime) telTime.textContent = `同步：${m.updated_at || "—"}`;
 
     const convTag = document.getElementById("conv-realm-tag");
-    if (convTag) convTag.textContent = isCn ? `国服参考 1D≈${d2e.toFixed(0)}E` : `国际服实时 1D≈${d2e.toFixed(0)}E`;
+    if (convTag) convTag.textContent = isCn ? `国际服物价参考 1D≈${d2e.toFixed(0)}E` : `国际服实时 1D≈${d2e.toFixed(0)}E`;
+    syncCnGuideUi();
     renderTopMarket();
     updateConverter();
   }
@@ -475,7 +473,19 @@
 
     _lastManualRealmAt = Date.now();
     _applyRealmSyncPayload(next, res, { skipStatusCheck: false, skipFallbackRefresh: false });
-    toast(isCn ? "已切换至：腾讯国服 CN" : "已切换至：国际服 Global");
+    if (isCn) {
+      const bannerEl = document.getElementById("official-ai-banner");
+      if (bannerEl) bannerEl.hidden = false;
+      syncCnGuideUi();
+      const isAdminNow = Boolean(STATE.hotkeys?.uipi?.is_admin);
+      if (!isAdminNow) {
+        openCnGuideModal();
+      } else {
+        toast("已切换至：腾讯国服 CN（已管理员运行 · 通货参考国际服实时物价）");
+      }
+    } else {
+      toast("已切换至：国际服 Global");
+    }
   }
 
   async function toggleCompact() {
@@ -1218,10 +1228,9 @@
     const q = (document.getElementById("quick-mkt-q")?.value || "").trim().toLowerCase();
     const isCn = STATE.config.realm === "cn";
     const rt = STATE.market?.rates || {};
-    const cnLiveDE = Number((STATE.market?.cn_live?.rates || {}).divine_to_exalted || 0);
     const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
     const intlDe = Number(rt.divine_to_exalted || 180);
-    const cnDe = cnLiveDE > 10 ? cnLiveDE : (cfgCnDe > 10 ? cfgCnDe : intlDe);
+    const cnDe = cfgCnDe > 10 ? cfgCnDe : intlDe;
     const cnMult = Number(STATE.config.cn_mult || 1.0);
     const items = (STATE.market?.top_items || []).filter((it) => {
       if (!q) return true;
@@ -1232,7 +1241,10 @@
       box.innerHTML = `<div class="dim" style="padding:10px;text-align:center">暂无匹配通货</div>`;
       return;
     }
-    box.innerHTML = `
+    const cnRefBar = isCn
+      ? `<div style="padding:5px 8px;margin-bottom:6px;border-radius:6px;background:rgba(216,168,90,0.09);border:1px solid rgba(216,168,90,0.28);font-size:11px;color:#F3D99B">国服暂无通货行情接口，以下均价为 <strong>国际服实时物价参考</strong>（1D ≈ ${cnDe.toFixed(0)}E）</div>`
+      : "";
+    box.innerHTML = `${cnRefBar}
       <table class="data-table">
         <thead><tr><th>名称</th><th>神圣价</th><th>崇高价</th><th>7日</th></tr></thead>
         <tbody>
@@ -3549,13 +3561,10 @@
     const unit = document.getElementById("conv-unit")?.value || "divine";
     const rt = STATE.market?.rates || {};
     const isCn = STATE.config.realm === "cn";
-    const cnLiveRates = STATE.market?.cn_live?.rates || {};
-    const cnLiveDE = Number(cnLiveRates.divine_to_exalted || 0);
-    const cnLiveDC = Number(cnLiveRates.divine_to_chaos || 0);
     const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
     const intlDe = Number(rt.divine_to_exalted || 180);
-    const d2e = Math.max(1, isCn ? (cnLiveDE > 10 ? cnLiveDE : (cfgCnDe > 10 ? cfgCnDe : intlDe)) : intlDe);
-    const d2c = Math.max(1, isCn && cnLiveDC > 1 ? cnLiveDC : Number(rt.divine_to_chaos || 60));
+    const d2e = Math.max(1, isCn ? (cfgCnDe > 10 ? cfgCnDe : intlDe) : intlDe);
+    const d2c = Math.max(1, Number(rt.divine_to_chaos || 60));
 
     let div = amt;
     if (unit === "chaos") div = amt / d2c;
@@ -3916,6 +3925,7 @@
       }
     }
     if (adminBtn) adminBtn.hidden = Boolean(uipi.is_admin);
+    syncCnGuideUi();
     if (sumTxt) {
       const scopeTag = gameOnly ? "仅游戏内生效" : "全局生效";
       const ctxLbl = hk.current_ctx_label ? ` · 当前：${hk.current_ctx_label}` : "";
@@ -5180,11 +5190,73 @@
     }
   }
 
+  function syncCnGuideUi() {
+    const isAdmin = Boolean(STATE.hotkeys?.uipi?.is_admin);
+    const chip = document.getElementById("cn-banner-admin-chip");
+    const btnAdm = document.getElementById("btn-cn-banner-admin");
+    if (chip) {
+      if (isAdmin) {
+        chip.textContent = "✓ ① 已以管理员身份运行（热键畅通）";
+        chip.className = "cn-step-chip ok";
+      } else {
+        chip.textContent = "① 请以管理员身份运行（WeGame 提权游戏否则会拦截 Ctrl+D）";
+        chip.className = "cn-step-chip warn";
+      }
+    }
+    if (btnAdm) btnAdm.hidden = isAdmin;
+
+    const mState = document.getElementById("cn-modal-admin-state");
+    const mStep = document.getElementById("cn-modal-step-admin");
+    const mBtn = document.getElementById("btn-cn-modal-admin");
+    const mChk = document.getElementById("cn-modal-auto-admin");
+    if (mState) {
+      mState.textContent = isAdmin ? "✓ 已以管理员身份运行" : "当前未以管理员运行";
+      mState.className = isAdmin ? "pill pill-emerald" : "pill pill-crimson";
+    }
+    if (mStep) {
+      mStep.className = "cn-guide-step " + (isAdmin ? "is-ok" : "is-warn");
+    }
+    if (mBtn) mBtn.hidden = isAdmin;
+    if (mChk) mChk.checked = Boolean(STATE.config.auto_elevate_admin);
+  }
+
+  function openCnGuideModal() {
+    syncCnGuideUi();
+    const el = document.getElementById("modal-cn-guide");
+    if (el) el.hidden = false;
+  }
+
+  function closeCnGuideModal() {
+    const el = document.getElementById("modal-cn-guide");
+    if (el) el.hidden = true;
+  }
+
+  async function quickSwitchAltD() {
+    const cur = Object.assign({}, STATE.config.hotkeys || {});
+    cur.price_check = "Alt+D";
+    cur.compare_gear = "Alt+W";
+    const res = await apiCall("update_hotkeys", cur);
+    if (res && res.ok) {
+      STATE.config.hotkeys = cur;
+      if (res.diagnostics) {
+        STATE.hotkeys = res.diagnostics;
+        renderHotkeyDiagnostics();
+      }
+      toast("已一键切换查价快捷键为 Alt+D（与官方 AI 助手 0 冲突）");
+      closeCnGuideModal();
+    } else {
+      toast(res?.error || "改键失败，请在设置页手动调整");
+    }
+  }
+
   function initOfficialAiBanner() {
     const el = document.getElementById("official-ai-banner");
     if (!el) return;
+    syncCnGuideUi();
+    const isAdmin = Boolean(STATE.hotkeys?.uipi?.is_admin);
     try {
-      if (localStorage.getItem("poe2lab_dismiss_ai_notice_v1") === "1") {
+      // 仅当已以管理员运行且用户主动收起过横幅时保持隐藏；未提权时始终可见防止快捷键失效踩坑
+      if (isAdmin && localStorage.getItem("poe2lab_dismiss_ai_notice_v2") === "1") {
         el.hidden = true;
       }
     } catch {}
@@ -5193,7 +5265,7 @@
   function dismissOfficialAiBanner() {
     const el = document.getElementById("official-ai-banner");
     if (el) el.hidden = true;
-    try { localStorage.setItem("poe2lab_dismiss_ai_notice_v1", "1"); } catch {}
+    try { localStorage.setItem("poe2lab_dismiss_ai_notice_v2", "1"); } catch {}
   }
 
   /* ==================== v1.5.0 多档切换、一键传送、截图识装、HUD 收益账本 & 双轨仓库估值 ==================== */
@@ -6387,6 +6459,9 @@
     resetHotkeysNow,
     relaunchAsAdminNow,
     dismissOfficialAiBanner,
+    openCnGuideModal,
+    closeCnGuideModal,
+    quickSwitchAltD,
     onHotkeyDiagnostics: (hk) => {
       if (hk) {
         STATE.hotkeys = hk;

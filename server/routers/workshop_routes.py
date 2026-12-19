@@ -60,9 +60,12 @@ def _load_market_snap():
         snap = {}
     try:
         cn_snap = load_cn_market_cache()
-        if isinstance(cn_snap, dict) and (cn_snap.get("available") or cn_snap.get("items")):
+        cn_items = (cn_snap.get("items") or []) if isinstance(cn_snap, dict) else []
+        cn_count = int((cn_snap.get("item_count") if isinstance(cn_snap, dict) else 0) or len(cn_items))
+        # 仅当国服缓存具备完整 ≥50 项实盘数据时才覆盖国际服实时行情；否则国服过滤分档统一参考国际服 30 分钟实时行情
+        if isinstance(cn_snap, dict) and cn_count >= 50:
             cn_by_name: dict[str, dict[str, Any]] = {}
-            for ci in (cn_snap.get("items") or []):
+            for ci in cn_items:
                 if not isinstance(ci, dict):
                     continue
                 if ci.get("name_cn"):
@@ -70,14 +73,14 @@ def _load_market_snap():
                 if ci.get("name_en"):
                     cn_by_name[str(ci["name_en"]).strip().lower()] = ci
             snap["cn_live"] = {
-                "available": bool(cn_snap.get("available")),
+                "available": True,
                 "source": cn_snap.get("source") or "poe.game.qq.com",
                 "league": cn_snap.get("league") or "",
                 "updated_at": cn_snap.get("updated_at_iso") or "",
                 "rates": cn_snap.get("rates") or {},
-                "item_count": int(cn_snap.get("item_count") or len(cn_snap.get("items") or [])),
+                "item_count": cn_count,
                 "prices_map": cn_by_name,
-                "items": cn_snap.get("items") or [],
+                "items": cn_items,
             }
     except Exception:
         pass

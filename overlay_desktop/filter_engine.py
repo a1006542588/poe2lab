@@ -683,12 +683,14 @@ class OfflineFilterEngine:
         return results
 
     def _build_cn_price_context(self, snap: dict[str, Any] | None) -> dict[str, Any]:
-        """从 snap.cn_live + cfg.cn_de_rate 构造带社区别名的国服物价上下文。"""
+        """从国际服实时行情与可选自定义汇率构造国服物价上下文（国服暂无官方通货接口，统一参考国际服 30 分钟实时行情）。"""
         s = snap or {}
         rates = s.get("rates") or {}
         intl_d2e = max(1.0, float(rates.get("divine_to_exalted") or 180.0))
         intl_d2c = max(1.0, float(rates.get("divine_to_chaos") or 60.0))
-        cn_live = s.get("cn_live") if isinstance(s.get("cn_live"), dict) else {}
+        raw_cn_live = s.get("cn_live") if isinstance(s.get("cn_live"), dict) else {}
+        cn_live_full = int(raw_cn_live.get("item_count") or len(raw_cn_live.get("items") or [])) >= 50
+        cn_live = raw_cn_live if cn_live_full else {}
 
         alias_expand: dict[str, tuple[str, ...]] = {}
         for grp in _CN_LIVE_ALIAS_GROUPS:

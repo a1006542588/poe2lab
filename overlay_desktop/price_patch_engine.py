@@ -1988,7 +1988,10 @@ def build_price_catalog(
     include_craft_bases: bool = True,
 ) -> dict[str, Any]:
     is_cn_realm = str(realm or "").strip().lower() == "cn"
-    cn_live_obj = ((market_snap or {}).get("cn_live") or {}) if (is_cn_realm and isinstance(market_snap, dict)) else {}
+    # 国服暂无完整通货官盘接口，全链路统一参考国际服 30 分钟实时行情（仅当 cn_live 含完整 ≥50 项实盘才启用覆盖）
+    raw_cn_live = (market_snap or {}).get("cn_live") if (is_cn_realm and isinstance(market_snap, dict)) else {}
+    cn_live_full = isinstance(raw_cn_live, dict) and int(raw_cn_live.get("item_count") or len(raw_cn_live.get("items") or [])) >= 50
+    cn_live_obj = raw_cn_live if cn_live_full else {}
     cn_prices_map: dict[str, Any] = (
         cn_live_obj.get("prices_map") if isinstance(cn_live_obj, dict) and isinstance(cn_live_obj.get("prices_map"), dict) else {}
     )

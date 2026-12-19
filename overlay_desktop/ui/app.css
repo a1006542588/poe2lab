@@ -576,6 +576,114 @@ summary:focus-visible {
   color: #F3D99B;
 }
 
+.cn-guide-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 18px;
+  font-size: 12px;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, rgba(214, 69, 80, 0.16) 0%, rgba(216, 168, 90, 0.11) 60%, rgba(20, 17, 25, 0.94) 100%);
+  border-bottom: 1px solid rgba(216, 168, 90, 0.36);
+  color: #F5E6C4;
+}
+.cn-guide-banner[hidden] { display: none; }
+.cn-guide-main { min-width: 0; flex: 1; }
+.cn-guide-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.cn-guide-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(214, 69, 80, 0.28);
+  border: 1px solid rgba(245, 130, 140, 0.52);
+  color: #FFD5D9;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cn-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #F3E2BE;
+}
+.cn-step-chip.warn {
+  background: rgba(214, 69, 80, 0.22);
+  border-color: rgba(245, 130, 140, 0.52);
+  color: #FFD6DA;
+  font-weight: 600;
+}
+.cn-step-chip.ok {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #86EFAC;
+  font-weight: 600;
+}
+.cn-step-chip.muted {
+  color: var(--text-muted);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.cn-guide-step {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(14, 12, 20, 0.78);
+  border: 1px solid var(--border-subtle);
+}
+.cn-guide-step.is-warn {
+  border-color: rgba(245, 130, 140, 0.46);
+  background: rgba(214, 69, 80, 0.09);
+}
+.cn-guide-step.is-ok {
+  border-color: rgba(52, 211, 153, 0.36);
+  background: rgba(52, 211, 153, 0.06);
+}
+.cn-guide-step.is-info {
+  border-color: rgba(216, 168, 90, 0.34);
+  background: rgba(216, 168, 90, 0.06);
+}
+.cn-guide-step-hdr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+  font-size: 13px;
+  color: var(--gold-bright);
+}
+.cn-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #161108;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.cn-guide-step-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
 .uipi-banner {
   background: rgba(214, 69, 80, 0.14);
   color: #FFD2D6;

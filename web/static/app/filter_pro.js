@@ -851,21 +851,19 @@
     const cnRates = (cat && cat.cn_rates) || {};
     const intlRates = (cat && cat.rates) || {};
     if (isCn) {
-      const d2e = Math.round(Number(cnRates.divine_to_exalted || intlRates.divine_to_exalted || 180));
-      const d2c = Number(cnRates.divine_to_chaos || 0);
-      const hasLive = Boolean(cnRates.available);
-      const livePill = hasLive
+      const hasFullLive = Boolean(cnRates.available);
+      const d2e = Math.round(Number((hasFullLive ? cnRates.divine_to_exalted : 0) || intlRates.divine_to_exalted || 180));
+      const d2c = Number((hasFullLive ? cnRates.divine_to_chaos : 0) || intlRates.divine_to_chaos || 0);
+      const livePill = hasFullLive
         ? `<span class="wk-tag" style="border-color:rgba(216,168,90,0.55);color:var(--gold-strong);background:rgba(216,168,90,0.14)">腾讯国服实盘已接入</span>`
-        : `<span class="wk-tag">国服汇率折算</span>`;
-      const upd = cnRates.updated_at ? ` · ${esc(cnRates.updated_at)}` : "";
+        : `<span class="wk-tag" style="border-color:rgba(216,168,90,0.55);color:var(--gold-strong);background:rgba(216,168,90,0.14)">国际服实时物价参考</span>`;
       return `
         <div id="fp-price-basis-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 11px;margin-bottom:10px;border-radius:8px;background:rgba(214,69,80,0.10);border:1px solid rgba(214,69,80,0.36);font-size:12px">
           <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-            <strong style="color:#FFB4BA">当前物价口径：腾讯国服 1D ≈ ${d2e}E${d2c > 0 ? ` / ${d2c.toFixed(0)}C` : ""}</strong>
+            <strong style="color:#FFB4BA">国服过滤 · 国际服实时物价参考 1D ≈ ${d2e}E${d2c > 0 ? ` / ${d2c.toFixed(0)}C` : ""}</strong>
             ${livePill}
-            ${upd ? `<span style="font-size:11px;color:var(--muted)">${upd}</span>` : ""}
           </div>
-          <span style="font-size:11px;color:var(--muted)">带「国服实盘」徽章的物品直取腾讯官盘挂单价，其余按国服实时汇率折算</span>
+          <span style="font-size:11px;color:var(--muted)">国服暂无官方通货行情接口，过滤物价分档统一采用国际服 30 分钟实时行情作为参考</span>
         </div>`;
     }
     const d2e = Math.round(Number(intlRates.divine_to_exalted || 180));
@@ -875,7 +873,7 @@
           <strong style="color:#8BE8E1">当前物价口径：国际服 poe.ninja 实时 1D ≈ ${d2e}E</strong>
           <span class="wk-tag wk-tag-cyan">国际服实时行情</span>
         </div>
-        <span style="font-size:11px;color:var(--muted)">切换上方「国服（简体匹配）」或顶栏「国服」即刻切换腾讯国服物价口径</span>
+        <span style="font-size:11px;color:var(--muted)">切换上方「国服（简体匹配）」可自动生成简体中文国服规则（物价参考国际服）</span>
       </div>`;
   }
 

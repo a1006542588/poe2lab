@@ -139,14 +139,20 @@
         </div>
       </header>
 
-      <!-- Slim Contextual Alerts (Only shown when actionable) -->
-      <div class="ai-conflict-banner" id="official-ai-banner" data-realm-only="cn">
-        <span style="min-width:0;flex:1">
-          <strong>提示：</strong>国服请先关闭游戏 / WeGame 自带的「官方 AI 助手」再使用 <kbd>Ctrl+D</kbd>，或在设置切换 <kbd>Alt+D</kbd> 共存。
-        </span>
-        <div class="row" style="gap:6px;flex-shrink:0">
-          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.switchTab('manual')">查看排障</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.dismissOfficialAiBanner()">知道了</button>
+      <!-- Prominent CN Usage & Admin Guidance Banner (Shown in CN realm) -->
+      <div class="cn-guide-banner" id="official-ai-banner" data-realm-only="cn">
+        <div class="cn-guide-main">
+          <div class="cn-guide-row">
+            <span class="cn-guide-badge">国服必看</span>
+            <span class="cn-step-chip warn" id="cn-banner-admin-chip">① 请以管理员身份运行（WeGame 提权游戏否则会拦截 Ctrl+D）</span>
+            <span class="cn-step-chip">② 请关闭游戏内 / WeGame 自带的「官方 AI 助手」防抢热键</span>
+            <span class="cn-step-chip muted">③ 窗口化全屏 · 通货/补丁采用国际服实时物价参考</span>
+          </div>
+        </div>
+        <div class="row" style="gap:6px;flex-shrink:0;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-cn-banner-admin" onclick="PoE2OverlayUI.relaunchAsAdminNow()">以管理员重启</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openCnGuideModal()">使用指引</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.dismissOfficialAiBanner()" title="收起此横幅">收起</button>
         </div>
       </div>
 
@@ -818,7 +824,7 @@
                   <article class="pp-mod-card">
                     <div class="pp-mod-head">
                       <div class="pp-mod-title-row">
-                        <h2 class="pp-mod-title">实时物价名牌</h2>
+                        <h2 class="pp-mod-title">实时物价名牌 <span class="pill pill-gold" data-realm-only="cn" style="font-size:10.5px;margin-left:4px">国际服实时物价参考</span></h2>
                         <span class="pp-mod-count mono" id="pp-grp-count-prices">4/4</span>
                       </div>
                       <input type="checkbox" role="switch" class="pp-switch" data-pp-group="prices" checked aria-label="开关全部实时物价名牌模块" onchange="PoE2OverlayUI.togglePatchModuleGroup('prices', this.checked)" />
@@ -2035,6 +2041,58 @@
             <button type="button" class="btn btn-cyan" id="btn-pc-update" onclick="PoE2OverlayUI.resolvePatchConflict('update')">🔄 兼容更新</button>
             <button type="button" class="btn btn-primary" id="btn-pc-overwrite" onclick="PoE2OverlayUI.resolvePatchConflict('overwrite')">⚡ 彻底覆盖</button>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CN Mode Quick Onboarding Modal (Admin + Turn Off Official AI Assistant + Global-Ref Pricing) -->
+  <div class="ov-modal-backdrop" id="modal-cn-guide" hidden onclick="if(event.target===this)PoE2OverlayUI.closeCnGuideModal()">
+    <div class="ov-modal" style="max-width:540px" role="dialog" aria-modal="true" aria-labelledby="cn-guide-modal-title">
+      <div class="ov-modal-hdr">
+        <strong id="cn-guide-modal-title">腾讯国服使用必看（2 步即通 · 快捷键零失灵）</strong>
+        <button type="button" class="win-btn" onclick="PoE2OverlayUI.closeCnGuideModal()" aria-label="关闭">✕</button>
+      </div>
+      <div class="ov-modal-body stack" style="gap:11px">
+        <div class="cn-guide-step" id="cn-modal-step-admin">
+          <div class="cn-guide-step-hdr">
+            <span class="cn-step-num">1</span>
+            <strong>必须以管理员身份运行桌面助手</strong>
+            <span class="pill pill-crimson" id="cn-modal-admin-state">当前未以管理员运行</span>
+          </div>
+          <p class="cn-guide-step-desc">腾讯国服（WeGame + ACE）游戏进程默认带管理员权限，若本助手为普通权限，Windows 会静默拦截游戏内的 <kbd>Ctrl+D</kbd> / <kbd>Alt+S</kbd> / <kbd>F5</kbd> 快捷键。</p>
+          <div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-cn-modal-admin" onclick="PoE2OverlayUI.relaunchAsAdminNow()">一键以管理员身份重启</button>
+            <label class="row" style="gap:6px;cursor:pointer;font-size:12px;color:var(--text-main)">
+              <input type="checkbox" id="cn-modal-auto-admin" style="width:auto;accent-color:#D8A85A" onchange="PoE2OverlayUI.toggleAutoElevateAdmin(this.checked)" />
+              <span>下次启动自动以管理员运行（强烈推荐）</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="cn-guide-step">
+          <div class="cn-guide-step-hdr">
+            <span class="cn-step-num">2</span>
+            <strong>关闭游戏内 / WeGame 自带的「官方 AI 助手」</strong>
+          </div>
+          <p class="cn-guide-step-desc">WeGame / 国服内置官方 AI 助手默认占用 <kbd>Ctrl+D</kbd> 等组合键；请先在游戏设置或 WeGame 辅助功能中关闭它，或点击下方按钮一键将本工具查价改键为 <kbd>Alt+D</kbd> 共存。</p>
+          <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.quickSwitchAltD()">一键改用 Alt+D 查价</button>
+            <span class="dim" style="font-size:11.5px">游戏画面请设为「窗口化全屏」以确保浮窗置顶</span>
+          </div>
+        </div>
+
+        <div class="cn-guide-step is-info">
+          <div class="cn-guide-step-hdr">
+            <span class="cn-step-num">3</span>
+            <strong>国服物价口径说明（国际服实时物价参考）</strong>
+          </div>
+          <p class="cn-guide-step-desc">因腾讯国服暂无官方通货批量行情接口，当前国服模式下的<strong>通货/印记/石板/客户端物价补丁/掉落过滤分档/仓库估值</strong>均采用<strong>国际服 30 分钟实时行情作为参考</strong>；装备与暗金单件查价及 <kbd>Alt+S</kbd> 市集搜索仍直连国服官方集市。</p>
+        </div>
+
+        <div class="row-between" style="padding-top:4px">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.closeCnGuideModal();PoE2OverlayUI.switchTab('settings')">前往双服与热键设置</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.closeCnGuideModal()">我知道了</button>
         </div>
       </div>
     </div>

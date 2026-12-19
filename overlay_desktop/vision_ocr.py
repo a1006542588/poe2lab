@@ -608,7 +608,9 @@ def _build_price_index(
     active_realm = "cn" if str(realm or "global").strip().lower() == "cn" else "global"
     items = snap.get("items") or []
     rates = snap.get("rates") if isinstance(snap.get("rates"), dict) else {}
-    cn_live = snap.get("cn_live") if isinstance(snap.get("cn_live"), dict) else {}
+    raw_cn_live = snap.get("cn_live") if isinstance(snap.get("cn_live"), dict) else {}
+    cn_live_full = int(raw_cn_live.get("item_count") or len(raw_cn_live.get("items") or [])) >= 50
+    cn_live = raw_cn_live if cn_live_full else {}
     cn_prices_map = cn_live.get("prices_map") if isinstance(cn_live.get("prices_map"), dict) else {}
     cn_rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
 

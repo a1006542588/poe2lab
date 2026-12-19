@@ -204,8 +204,9 @@
         stat_id: m.stat_id || "",
         zh: m.zh || m.raw || "",
         raw: m.raw || "",
+        affix: m.affix || "",
         tier: m.tier ?? null,
-        tier_badge: m.tier_badge || (m.tier ? `T${m.tier}` : ""),
+        tier_badge: m.tier_badge || (m.tier ? `${m.affix || ""}T${m.tier}` : (m.affix || "")),
         kind: m.kind || "explicit",
         roll_val: m.roll_val ?? null,
         min_val: m.min_val ?? null,
@@ -546,6 +547,9 @@
       <button type="button" class="mini-seg ${STATE.rollScale === ratio ? "active" : ""}" onclick="PoE2PopupHUD.applyRollRatio(${ratio})" title="按当前词缀实值批量缩放所有下限">${lbl}</button>
     `).join("");
 
+    const hasPreSufSplit = models.some((m) => m.sec === "explicit" && m.affix === "前")
+      && models.some((m) => m.sec === "explicit" && m.affix === "后");
+    let lastGroupLbl = "";
     const rowsHtml = models.map((m) => {
       const canF = Boolean(m.stat_id);
       const rowCls = [
@@ -556,7 +560,17 @@
         !canF ? "disabled" : "",
       ].filter(Boolean).join(" ");
       const hasVal = m.roll_val !== null && m.roll_val !== undefined || m.min_val !== null && m.min_val !== undefined || m.max_val !== null && m.max_val !== undefined;
-      return `
+      let groupDivider = "";
+      if (hasPreSufSplit && m.sec === "explicit") {
+        const gLbl = m.kind === "fractured" ? "破裂锁定"
+          : (m.affix === "前" ? "前缀词缀（按 T 级排序）"
+            : (m.affix === "后" ? "后缀词缀（按 T 级排序）" : "其他词缀"));
+        if (gLbl !== lastGroupLbl) {
+          lastGroupLbl = gLbl;
+          groupDivider = `<div class="mod-group-sep">${gLbl}</div>`;
+        }
+      }
+      return `${groupDivider}
         <div class="${rowCls}" onclick="PoE2PopupHUD.onModRowClick(event, ${m.uid})" title="${esc(m.zh)}${m.zh !== m.raw ? ` | ${m.raw}` : ""}">
           ${canF
             ? `<input type="checkbox" class="mod-chk" id="mchk-${m.uid}" ${m.checked ? "checked" : ""} onchange="PoE2PopupHUD.toggleMod(${m.uid}, this.checked)" onclick="event.stopPropagation()" />`
@@ -1057,37 +1071,106 @@
   }
 
   /* ==================== Top-Layer Listing Inspection Hovercard ==================== */
+  function _hcTierCls(m) {
+    const k = String(m.kind || "explicit");
+    if (k === "implicit") return "hc-tb imp";
+    if (k === "enchant" || k === "rune") return "hc-tb ench";
+    if (k === "fractured") return "hc-tb frac";
+    if (k === "desecrated") return "hc-tb desec";
+    const r = Number(m.tier_rank || 99);
+    if (r >= 1 && r <= 2) return "hc-tb hi";
+    if (r >= 3 && r <= 4) return "hc-tb mid";
+    return "hc-tb";
+  }
+
+  function _renderHcModRow(m, extraCls = "") {
+    if (typeof m === "string") {
+      return `<div class="hc-mod-row ${extraCls}"><span class="hc-mod-text">${esc(m)}</span></div>`;
+    }
+    const tb = m.tier_badge ? `<span class="${_hcTierCls(m)}">${esc(m.tier_badge)}</span>` : "";
+    const rng = m.roll_range ? `<span class="hc-mod-rng">(${esc(m.roll_range)})</span>` : "";
+    return `<div class="hc-mod-row ${extraCls}">${tb}<span class="hc-mod-text">${esc(m.text || "")}</span>${rng}</div>`;
+  }
+
   function showListingHover(ev, idx, toggleSticky = false) {
     const tr = STATE.lastRes?.trade;
     const l = tr && Array.isArray(tr.listings) ? tr.listings[idx] : null;
     const card = document.getElementById("listing-hovercard");
     if (!card || !l) return;
 
-    const im = l.item_mods || {};
-    const modLines = [];
-    for (const s of (im.enchant || [])) modLines.push(`<div class="hc-mod ench">${esc(s)}</div>`);
-    for (const s of (im.implicit || [])) modLines.push(`<div class="hc-mod imp">${esc(s)}</div>`);
-    for (const s of (im.fractured || [])) modLines.push(`<div class="hc-mod frac">${esc(s)} (破裂)</div>`);
-    for (const s of (im.explicit || [])) modLines.push(`<div class="hc-mod">${esc(s)}</div>`);
-    for (const s of (im.desecrated || [])) modLines.push(`<div class="hc-mod desec">${esc(s)} (亵渎)</div>`);
-    for (const s of (im.rune || [])) modLines.push(`<div class="hc-mod rune">${esc(s)} (符文)</div>`);
+    const ic = l.item_card || null;
+    const rarity = String((ic && ic.rarity) || l.rarity || "rare");
+    const sections = [];
+
+    if (ic && ic.groups) {
+      const g = ic.groups;
+      const topMods = [...(g.enchant || []), ...(g.rune || [])];
+      if (topMods.length) {
+        sections.push(`<div class="hc-sec">${topMods.map((m) => _renderHcModRow(m, m.kind === "rune" ? "rune" : "ench")).join("")}</div>`);
+      }
+      if ((g.implicit || []).length) {
+        sections.push(`<div class="hc-sec">${g.implicit.map((m) => _renderHcModRow(m, "imp")).join("")}</div>`);
+      }
+      if ((g.fractured || []).length) {
+        sections.push(`<div class="hc-sec"><div class="hc-sec-lbl">破裂锁定</div>${g.fractured.map((m) => _renderHcModRow(m, "frac")).join("")}</div>`);
+      }
+      if ((g.prefix || []).length) {
+        sections.push(`<div class="hc-sec"><div class="hc-sec-lbl">前缀 (${g.prefix.length})</div>${g.prefix.map((m) => _renderHcModRow(m, "pre")).join("")}</div>`);
+      }
+      if ((g.suffix || []).length) {
+        sections.push(`<div class="hc-sec"><div class="hc-sec-lbl">后缀 (${g.suffix.length})</div>${g.suffix.map((m) => _renderHcModRow(m, "suf")).join("")}</div>`);
+      }
+      if ((g.other || []).length) {
+        sections.push(`<div class="hc-sec">${g.other.map((m) => _renderHcModRow(m, "")).join("")}</div>`);
+      }
+      const tailMods = [...(g.desecrated || []), ...(g.crafted || [])];
+      if (tailMods.length) {
+        sections.push(`<div class="hc-sec">${tailMods.map((m) => _renderHcModRow(m, m.kind === "desecrated" ? "desec" : "imp")).join("")}</div>`);
+      }
+    } else {
+      const im = l.item_mods || {};
+      const legacy = [];
+      for (const s of (im.enchant || [])) legacy.push(_renderHcModRow(s, "ench"));
+      for (const s of (im.rune || [])) legacy.push(_renderHcModRow(s, "rune"));
+      for (const s of (im.implicit || [])) legacy.push(_renderHcModRow(s, "imp"));
+      for (const s of (im.fractured || [])) legacy.push(_renderHcModRow(s, "frac"));
+      for (const s of (im.explicit || [])) legacy.push(_renderHcModRow(s, ""));
+      for (const s of (im.desecrated || [])) legacy.push(_renderHcModRow(s, "desec"));
+      if (legacy.length) sections.push(`<div class="hc-sec">${legacy.join("")}</div>`);
+    }
+
+    const propPills = [];
+    if (ic && Array.isArray(ic.props_summary)) {
+      for (const ps of ic.props_summary) {
+        propPills.push(`<span class="hc-prop-pill"><span class="hc-pk">${esc(ps.k)}</span><strong>${esc(ps.v)}</strong></span>`);
+      }
+    }
+    if (ic && Array.isArray(ic.prop_extras)) {
+      for (const pe of ic.prop_extras) {
+        propPills.push(`<span class="hc-prop-pill">${esc(pe)}</span>`);
+      }
+    }
 
     const metaBits = [];
     if (l.ilvl) metaBits.push(`物等 ${l.ilvl}`);
     if (l.sockets > 0) metaBits.push(`${l.sockets} 孔`);
     if (l.quality > 0) metaBits.push(`品质 +${l.quality}%`);
-    if (Array.isArray(l.stats_brief)) metaBits.push(...l.stats_brief);
-    if (l.corrupted) metaBits.push(`<span style="color:var(--crimson)">已腐化</span>`);
-    if (l.age_text) metaBits.push(`上架 ${l.age_text}`);
+    if (ic && ic.affix_summary) metaBits.push(`<span class="hc-affix-tag">${esc(ic.affix_summary)}</span>`);
+    if (l.corrupted) metaBits.push(`<span style="color:var(--crimson);font-weight:700">已腐化</span>`);
+    if (l.age_text) metaBits.push(`上架 ${esc(l.age_text)}`);
 
+    card.className = `listing-hovercard hc-r-${rarity}`;
     card.innerHTML = `
       <div class="hc-head">
-        <div class="hc-name">${esc(l.item_name || l.item_base || "在售商品")}</div>
-        <div class="hc-price">${esc(l.amount)} ${esc(l.currency_short || l.currency)} (${l.exalted_eq}E)</div>
+        <div class="hc-title-wrap">
+          <div class="hc-name hc-n-${rarity}">${esc(l.item_name || l.item_base || "在售商品")}</div>
+          ${l.item_base && l.item_base !== l.item_name ? `<div class="hc-base">${esc(l.item_base)}</div>` : ""}
+        </div>
+        <div class="hc-price">${esc(l.amount)} ${esc(l.currency_short || l.currency)}<span class="hc-price-sub">${l.exalted_eq}E</span></div>
       </div>
-      ${l.item_base && l.item_base !== l.item_name ? `<div style="font-size:10.5px;color:var(--dim);margin-top:2px">${esc(l.item_base)}</div>` : ""}
-      <div class="hc-meta">${metaBits.map((b) => `<span>${b}</span>`).join("<span>·</span>")}</div>
-      <div class="hc-mods">${modLines.length ? modLines.join("") : `<div style="color:var(--dim)">无额外词缀信息</div>`}</div>`;
+      ${propPills.length ? `<div class="hc-props">${propPills.join("")}</div>` : ""}
+      <div class="hc-meta">${metaBits.map((b) => `<span>${b}</span>`).join('<span class="hc-dot">·</span>')}</div>
+      <div class="hc-mods">${sections.length ? sections.join("") : `<div style="color:var(--dim);padding:4px 0">无额外词缀信息</div>`}</div>`;
 
     card.hidden = false;
     try {
@@ -1096,8 +1179,8 @@
 
     // 智能定位在鼠标/行上方或下方，严防溢出窗口边界
     const rect = ev.currentTarget?.getBoundingClientRect?.() || { top: 200, bottom: 230, left: 20 };
-    const cw = card.offsetWidth || 310;
-    const ch = card.offsetHeight || 180;
+    const cw = card.offsetWidth || 368;
+    const ch = card.offsetHeight || 220;
     const left = Math.max(10, Math.min(window.innerWidth - cw - 10, Math.round((window.innerWidth - cw) / 2)));
     let top = rect.top - ch - 8;
     if (top < 36) top = Math.min(window.innerHeight - ch - 42, rect.bottom + 6);
