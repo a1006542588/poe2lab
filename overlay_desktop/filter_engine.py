@@ -2524,13 +2524,17 @@ class OfflineFilterEngine:
 
         client_kind = "unknown"
         if saved_dir:
-            low_dir = saved_dir.lower()
-            if any(k in low_dir for k in ("wegame", "rail_apps", "降临")):
+            from patch_manager import classify_poe2_install_realm
+
+            det_realm = classify_poe2_install_realm(saved_dir)
+            if det_realm == "cn":
                 client_kind = "tencent_cn"
-            elif (Path(saved_dir) / "Bundles2" / "_.index.bin").is_file():
-                client_kind = "steam_bundles2"
             elif (Path(saved_dir) / "Content.ggpk").is_file():
                 client_kind = "standalone_ggpk"
+            elif (Path(saved_dir) / "Bundles2" / "_.index.bin").is_file():
+                client_kind = "steam_bundles2"
+            elif det_realm == "global":
+                client_kind = "steam_bundles2"
         elif self.cfg and self.cfg.get("realm") == "cn":
             client_kind = "tencent_cn"
 

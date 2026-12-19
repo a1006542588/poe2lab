@@ -281,7 +281,7 @@ def is_likely_poe1_path(path_str: str) -> bool:
     if not low:
         return False
     # 明确包含 2 代特征则不是 1 代
-    if any(k in low for k in ("path of exile 2", "pathofexile2", "poe2", "poe 2", "降临", "流放之路2", "流放之路 2")):
+    if any(k in low for k in ("path of exile 2", "pathofexile2", "poe2", "poe 2", "降临", "降臨", "流放之路2", "流放之路 2", "流放2")):
         return False
     # WeGame 1 代固定 Rail ID 为 511，或目录名为 Path of Exile / 流放之路 且不含 2/降临
     low_t = low.rstrip("\\") + "\\"
@@ -542,38 +542,113 @@ def _candidate_log_files_in_dir(game_dir: Path) -> list[Path]:
     return out
 
 
-def classify_client_txt_realm(path_str: str) -> str:
-    """根据 Client.txt 路径及所属游戏目录特征判定归属服区：返回 'cn' / 'global' / 'unknown'。"""
-    raw = str(path_str or "").strip()
+# 腾讯 WeGame 国服客户端磁盘专属目录/文件指纹（国际服 Steam/Epic/独立端绝不会存在）
+_CN_DISK_ENTRIES = (
+    "AntiCheatExpert",
+    "WeGameLauncher",
+    "TCLS",
+    "TQM64",
+    "rail_files",
+    "rail_user_data",
+    "qbclient64",
+    "gamelet",
+    "WeGame",
+    "wegame",
+    "rail_api64.dll",
+    "wegame.ini",
+    "poe2_helper_sdk.dll",
+    "MSDKCore.dll",
+    "QQOpenSDK.dll",
+    "wxlogin.dll",
+    "SSOPlatform.dll",
+    "GbSpy64.dll",
+    "GameBabyConfig64.dat",
+    "rail_game_identify.json",
+    "tgp_game_info.ini",
+)
+
+# 国际服客户端磁盘专属文件指纹（腾讯 WeGame 国服绝不会存在）
+_GLOBAL_DISK_FILES = (
+    "Content.ggpk",
+    "steam_api64.dll",
+    "PathOfExileSteam.exe",
+    "PathOfExile_x64Steam.exe",
+    "PathOfExileEpic.exe",
+    "PathOfExile_x64Epic.exe",
+    "EOSSDK-Win64-Shipping.dll",
+    "PackCheck.exe",
+    "Client.exe",
+    "PathOfExile.exe",
+)
+
+
+def classify_poe2_dir_realm(game_dir: str) -> str:
+    """磁盘真实指纹优先的《流放之路 2》目录服区识别：返回 'cn' / 'global' / 'unknown'。
+
+    修复国际服放在中文路径（如 D:\\流放之路2\\、E:\\游戏\\流放之路降临国际服）被误判为国服的问题：
+    1. 目录在磁盘存在时，严格以客户端真实文件指纹为唯一依据（腾讯 ACE/WeGame/TCLS/rail_api64.dll 等 vs
+       国际服 Content.ggpk/steam_api64.dll/PathOfExileSteam.exe/PathOfExile.exe 或无腾讯特征的 Bundles2）；
+    2. 仅当路径不在本机磁盘存在时才回退路径关键词，且只认平台特征（wegame/rail_apps/tgp/2002052/腾讯游戏 vs
+       steamapps/epic games/grinding gear games），绝不因路径含「流放之路」「降临」等中文名误判为国服！
+    """
+    raw = str(game_dir or "").strip()
     if not raw:
         return "unknown"
-    low = raw.replace("/", "\\").lower()
-    if any(k in low for k in ("wegame", "rail_apps", "流放之路", "降临", "降臨", "tgp", "2002052", "腾讯游戏", "client_cn.txt")):
-        return "cn"
+
+    # 第一优先级：磁盘真实客户端文件指纹（100% 免疫中文文件夹路径误判）
     try:
         p = Path(raw)
-        gdir = p.parent.parent if p.parent.name.lower() == "logs" else p.parent
-        if gdir.is_dir():
-            if (
-                (gdir / "rail_user_data").exists()
-                or (gdir / "rail_game_identify.json").exists()
-                or (gdir / "WeGame").exists()
-                or (gdir / "tgp_game_info.ini").exists()
-                or (gdir / "logs" / "Client_CN.txt").is_file()
-            ):
+        if p.is_dir():
+            if (p / "logs" / "Client_CN.txt").is_file():
                 return "cn"
-            if (
-                (gdir / "Content.ggpk").is_file()
-                or (gdir / "steam_api64.dll").is_file()
-                or (gdir / "PathOfExileSteam.exe").is_file()
-                or (gdir / "PathOfExileEpic.exe").is_file()
-            ):
+            for marker in _CN_DISK_ENTRIES:
+                if (p / marker).exists():
+                    return "cn"
+            has_bundles = (p / "Bundles2" / "_.index.bin").is_file() or (p / "Bundles2").is_dir()
+            if has_bundles:
+                try:
+                    for ch in p.iterdir():
+                        cn_nm = ch.name.lower()
+                        if any(tok in cn_nm for tok in ("rail_user_data", "rail_api", "wegame", "tgp_game", "tenprotect", "anticheatexpert")):
+                            return "cn"
+                except Exception:
+                    pass
+            for gfile in _GLOBAL_DISK_FILES:
+                if (p / gfile).is_file():
+                    return "global"
+            # 真实存在的 PoE2 Bundles2 目录且完全不含上述 20+ 项腾讯国服必备组件 -> 必为国际服（Steam/Epic/自定义目录）
+            if (p / "Bundles2" / "_.index.bin").is_file():
                 return "global"
     except Exception:
         pass
-    if any(k in low for k in ("steam", "steamapps", "epic", "grinding gear games")):
+
+    # 第二优先级（仅磁盘目录不存在或无客户端文件时回退）：只认明确平台启动器特征，绝不按「流放之路/降临」中文名判国服
+    low = raw.replace("/", "\\").lower()
+    if any(k in low for k in ("steamapps", "\\steam\\", "epic games", "grinding gear games")):
+        return "global"
+    if any(k in low for k in ("wegame", "rail_apps", "tgp", "2002052", "腾讯游戏", "client_cn.txt")):
+        return "cn"
+    if "steam" in low or "epic" in low:
         return "global"
     return "unknown"
+
+
+def classify_client_txt_realm(path_str: str) -> str:
+    """根据 Client.txt 所属游戏目录真实文件指纹判定归属服区：返回 'cn' / 'global' / 'unknown'。"""
+    raw = str(path_str or "").strip()
+    if not raw:
+        return "unknown"
+    try:
+        p = Path(raw)
+        if p.name.lower() == "client_cn.txt":
+            return "cn"
+        gdir = p.parent.parent if p.parent.name.lower() == "logs" else p.parent
+        det = classify_poe2_dir_realm(str(gdir))
+        if det in ("cn", "global"):
+            return det
+    except Exception:
+        pass
+    return classify_poe2_dir_realm(raw)
 
 
 def detect_client_txt_paths(

@@ -1265,11 +1265,24 @@
     if (pill) pill.setAttribute("aria-expanded", willOpen ? "true" : "false");
   }
 
-  function _formatGameDirPillLabel(gameDir) {
+  function _formatGameDirPillLabel(gameDir, ov = null) {
     const p = String(gameDir || "").trim();
     if (!p) return "未识别游戏目录 · 点此选择";
     const low = p.toLowerCase();
-    if (low.includes("wegame") || low.includes("rail_apps") || low.includes("降临")) return "国服 WeGame · 更换";
+    const dirRealm = String(ov?.game_dir_realm || "").toLowerCase();
+    const installs = Array.isArray(ov?.installations) ? ov.installations : [];
+    const norm = p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+    const matched = installs.find(
+      (x) => String(x?.path || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase() === norm
+    );
+    if (dirRealm === "cn" || matched?.kind === "tencent_cn") return "国服 WeGame · 更换";
+    if (dirRealm === "global") {
+      if (low.includes("steam")) return "Steam 国际服 · 更换";
+      if (low.includes("epic")) return "Epic 国际服 · 更换";
+      if (matched?.has_ggpk || matched?.kind === "standalone_ggpk") return "独立端国际服 · 更换";
+      return "国际服目录 · 更换";
+    }
+    if (low.includes("wegame") || low.includes("rail_apps")) return "国服 WeGame · 更换";
     if (low.includes("steam")) return "Steam 国际服 · 更换";
     if (low.includes("epic")) return "Epic 国际服 · 更换";
     return "独立端目录 · 更换";
@@ -1319,7 +1332,7 @@
     if (dInp) dInp.value = ov.documents_dir || "";
 
     if (dirPill && dirPillTxt) {
-      dirPillTxt.textContent = _formatGameDirPillLabel(gameDir);
+      dirPillTxt.textContent = _formatGameDirPillLabel(gameDir, ov);
       dirPill.classList.toggle("is-missing", !gameDir);
       dirPill.title = gameDir || "未识别到《流放之路 2》目录，点击展开选择";
     }

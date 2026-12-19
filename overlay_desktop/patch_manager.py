@@ -35,6 +35,7 @@ from log_watcher import (
     _is_poe2_game_dir,
     _registry_poe2_roots,
     _steam_library_roots,
+    classify_poe2_dir_realm,
     is_likely_poe1_path,
 )
 
@@ -384,54 +385,8 @@ def is_poe2_running() -> tuple[bool, list[str]]:
 
 
 def classify_poe2_install_realm(game_dir: str) -> str:
-    """识别《流放之路 2》游戏目录所属服区：返回 'cn' / 'global' / 'unknown'。
-
-    判定口径：
-    - 路径含 wegame / rail_apps / 流放之路 / 降临 / tgp / 2002052 / 腾讯游戏，或目录存在 Bundles2 且含 rail_user_data / WeGame / TGP 等腾讯国服特征 -> 'cn'；
-    - 路径含 steam / epic / grinding gear games，或目录存在 Content.ggpk / steam_api64.dll 等国际服特征 -> 'global'；
-    - 其余自定义中立路径 -> 'unknown'。
-    """
-    raw = str(game_dir or "").strip()
-    if not raw:
-        return "unknown"
-    low = raw.replace("/", "\\").lower()
-    if any(k in low for k in ("wegame", "rail_apps", "流放之路", "降临", "降臨", "tgp", "2002052", "腾讯游戏")):
-        return "cn"
-
-    try:
-        p = Path(raw)
-        if p.is_dir():
-            has_bundles = (p / "Bundles2").is_dir() or (p / "Bundles2" / "_.index.bin").is_file()
-            if (
-                (p / "rail_user_data").exists()
-                or (p / "rail_game_identify.json").exists()
-                or (p / "WeGame").exists()
-                or (p / "wegame").exists()
-                or (p / "tgp_game_info.ini").exists()
-                or (p / "logs" / "Client_CN.txt").is_file()
-            ):
-                return "cn"
-            if has_bundles:
-                try:
-                    for ch in p.iterdir():
-                        cn_nm = ch.name.lower()
-                        if any(tok in cn_nm for tok in ("rail_user_data", "wegame", "rail_api", "tgp", "tenprotect")):
-                            return "cn"
-                except Exception:
-                    pass
-            if (
-                (p / "Content.ggpk").is_file()
-                or (p / "steam_api64.dll").is_file()
-                or (p / "PathOfExileSteam.exe").is_file()
-                or (p / "PathOfExileEpic.exe").is_file()
-            ):
-                return "global"
-    except Exception:
-        pass
-
-    if any(k in low for k in ("steam", "steamapps", "epic", "grinding gear games")):
-        return "global"
-    return "unknown"
+    """识别《流放之路 2》游戏目录所属服区：返回 'cn' / 'global' / 'unknown'（磁盘真实指纹优先，免疫中文路径误判）。"""
+    return classify_poe2_dir_realm(game_dir)
 
 
 def detect_game_dir_for_realm(
@@ -892,7 +847,18 @@ class PatchManager:
             saved_dir = ""
         if not saved_dir:
             slot_dir = str(self.cfg.get(f"poe2_game_dir_{realm}") or "").strip()
-            if slot_dir and Path(slot_dir).exists() and not is_likely_poe1_path(slot_dir):
+            slot_valid = bool(slot_dir and Path(slot_dir).exists() and not is_likely_poe1_path(slot_dir))
+            if slot_valid:
+                slot_det = classify_poe2_install_realm(slot_dir)
+                if slot_det in ("cn", "global") and slot_det != realm:
+                    # 自愈旧版本因中文路径误存到错服槽位的目录，归还给正确服区并优先选用当前服目录
+                    heal_patch: dict[str, Any] = {f"poe2_game_dir_{realm}": ""}
+                    if not str(self.cfg.get(f"poe2_game_dir_{slot_det}") or "").strip():
+                        heal_patch[f"poe2_game_dir_{slot_det}"] = slot_dir
+                    self.cfg.update(heal_patch)
+                    slot_dir = ""
+                    slot_valid = False
+            if slot_valid:
                 saved_dir = slot_dir
             elif realm_matching_dir:
                 saved_dir = realm_matching_dir
