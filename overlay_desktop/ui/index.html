@@ -240,6 +240,9 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-2 7h4l-2-7z"/><path d="M19 7l-2 7h4l-2-7z"/></svg>
                 游戏内中文市集 (Alt+S)
               </button>
+              <button type="button" class="btn" style="border-color:rgba(92,199,191,0.48);color:#9BF4EC" onclick="PoE2OverlayUI.openAffinityDict()" title="查询苍白王谕（玉珀）全 97 条亲和词缀每档效果并一键去市集搜同款">
+                💎 亲和词典
+              </button>
               <button type="button" class="btn btn-cyan" onclick="PoE2OverlayUI.startSnipAppraise()" title="框选游戏装备截图 → 多模态 AI 识图 + 1.0 数据库核验 (Alt+X，已避开微信截图键)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3H3v3"/><path d="M18 3h3v3"/><path d="M6 21H3v-3"/><path d="M18 21h3v-3"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
                 AI 框选识装 (Alt+X)
@@ -2099,6 +2102,7 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="affinity_hover.js"></script>
   <script src="filter_pro.js"></script>
   <script src="app.js"></script>
 </body>

@@ -2409,14 +2409,32 @@ def build_localization_pack(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     dict_json = json.dumps(glossary, ensure_ascii=False)
 
+    # 载入苍白王谕（玉珀）全 97 条亲和词缀数据，内置官盘交易页悬停卡片（兼容国服 & 国际服）
+    aff_compact: list[list[Any]] = []
+    aff_path = Path(__file__).resolve().parent / "affinity_data.json"
+    if aff_path.is_file():
+        try:
+            aff_raw = json.loads(aff_path.read_text(encoding="utf-8"))
+            aff_compact = [
+                [e["en"], e["cn"], e["tag"], e["steps"]]
+                for e in (aff_raw.get("entries") or [])
+                if isinstance(e, dict) and e.get("en") and e.get("cn")
+            ]
+        except Exception:
+            aff_compact = []
+    aff_json = json.dumps(aff_compact, ensure_ascii=False, separators=(",", ":"))
+
     userscript = f"""// ==UserScript==
-// @name         PoE2 Lab · 流放实验室 自定义国际服网页汉化（市集 + poe.ninja）
+// @name         PoE2 Lab · 流放实验室 官盘汉化 + 苍白王谕亲和词缀悬停卡片（国服/国际服通用）
 // @namespace    https://poe2lab.cc/
-// @version      1.0.{datetime.now(timezone.utc).strftime('%Y%m%d')}
-// @description  零封号风险：将 PoE2 官方交易市集与 poe.ninja 网页实时替换为你的自定义中文化/双语术语库（按 Alt+T 一键开关对照）。
+// @version      1.1.{datetime.now(timezone.utc).strftime('%Y%m%d')}
+// @description  零封号风险：国际服 PoE2 官盘与 poe.ninja 实时中文化（Alt+T 开关），并在国服/国际服官方交易页自动开启「苍白王谕（玉珀）」97 条亲和词缀悬停详情卡片。
 // @author       PoE2 Lab (https://poe2lab.cc/)
 // @match        https://www.pathofexile.com/trade2*
 // @match        https://pathofexile.com/trade2*
+// @match        https://www.pathofexile2.com/trade*
+// @match        https://pathofexile2.com/trade*
+// @match        https://poe.game.qq.com/trade2*
 // @match        https://poe.ninja/poe2*
 // @grant        none
 // @run-at       document-idle
@@ -2424,13 +2442,14 @@ def build_localization_pack(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[
 
 (function() {{
   'use strict';
+  const IS_CN_HOST = location.hostname === 'poe.game.qq.com';
   const MODE = {json.dumps(mode)};
   const DICT = {dict_json};
   const KEYS = Object.keys(DICT).sort((a, b) => b.length - a.length);
   const LOWER_MAP = Object.create(null);
   for (const k of KEYS) LOWER_MAP[k.toLowerCase()] = DICT[k];
 
-  let enabled = true;
+  let enabled = !IS_CN_HOST;
   const ORIGINALS = new WeakMap();
 
   function translateText(text) {{
@@ -2448,7 +2467,7 @@ def build_localization_pack(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[
   }}
 
   function walk(root) {{
-    if (!root) return;
+    if (!root || IS_CN_HOST) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {{
       acceptNode(node) {{
         const p = node.parentElement;
@@ -2469,32 +2488,140 @@ def build_localization_pack(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[
     }}
   }}
 
-  let timer = null;
-  const schedule = () => {{
-    clearTimeout(timer);
-    timer = setTimeout(() => walk(document.body), 160);
-  }};
+  if (!IS_CN_HOST) {{
+    let timer = null;
+    const schedule = () => {{
+      clearTimeout(timer);
+      timer = setTimeout(() => walk(document.body), 160);
+    }};
+    const obs = new MutationObserver(schedule);
+    obs.observe(document.documentElement, {{ childList: true, subtree: true }});
+    walk(document.body);
 
-  const obs = new MutationObserver(schedule);
-  obs.observe(document.documentElement, {{ childList: true, subtree: true }});
-  walk(document.body);
+    // Alt+T 一键切换中/英文原版对照
+    window.addEventListener('keydown', (e) => {{
+      if (e.altKey && e.key.toLowerCase() === 't') {{
+        enabled = !enabled;
+        walk(document.body);
+        const toast = document.createElement('div');
+        toast.textContent = enabled ? 'PoE2 Lab 汉化：已开启 (' + MODE + ')' : 'PoE2 Lab 汉化：已临时恢复英文原版';
+        Object.assign(toast.style, {{
+          position: 'fixed', right: '18px', bottom: '18px', zIndex: 999999,
+          padding: '8px 14px', borderRadius: '8px', background: '#141117', color: '#F2CE84',
+          border: '1px solid #D8A85A', fontSize: '13px', boxShadow: '0 8px 24px rgba(0,0,0,0.6)'
+        }});
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 1800);
+      }}
+    }});
+  }}
 
-  // Alt+T 一键切换中/英文原版对照
-  window.addEventListener('keydown', (e) => {{
-    if (e.altKey && e.key.toLowerCase() === 't') {{
-      enabled = !enabled;
-      walk(document.body);
-      const toast = document.createElement('div');
-      toast.textContent = enabled ? 'PoE2 Lab 汉化：已开启 (' + MODE + ')' : 'PoE2 Lab 汉化：已临时恢复英文原版';
-      Object.assign(toast.style, {{
-        position: 'fixed', right: '18px', bottom: '18px', zIndex: 999999,
-        padding: '8px 14px', borderRadius: '8px', background: '#141117', color: '#F2CE84',
-        border: '1px solid #D8A85A', fontSize: '13px', boxShadow: '0 8px 24px rgba(0,0,0,0.6)'
-      }});
-      document.body.appendChild(toast);
-      setTimeout(() => toast.remove(), 1800);
+  // ===== 苍白王谕（玉珀）全 97 条亲和词缀悬停详情卡片（国服 & 国际服官方交易页通用） =====
+  const AFF_RAW = {aff_json};
+  if (AFF_RAW.length) {{
+    const clean = (s) => String(s || '').toLowerCase().replace(/[\\s\\u200b-\\u200d\\ufeff]+/g, '');
+    const lookup = new Map();
+    for (const row of AFF_RAW) {{
+      lookup.set(clean(row[0]), row);
+      lookup.set(clean(row[1]), row);
     }}
-  }});
+    const keys = Array.from(lookup.keys()).sort((a, b) => b.length - a.length);
+    const escRe = /[.*+?^${{}}()|[\\]\\\\]/g;
+    const pat = new RegExp(keys.map((k) => k.replace(escRe, '\\\\$&')).join('|'), 'g');
+    function mk(tag, txt) {{ const e = document.createElement(tag); e.textContent = txt; return e; }}
+    function buildCard(row) {{
+      const [en, cn, tag, steps] = row;
+      const host = document.createElement('div');
+      const root = host.attachShadow({{ mode: 'closed' }});
+      root.append(mk('style', `
+        :host{{all:initial;display:block;color:#ece7dc;background:#141c22;border:1px solid #846b45;border-radius:9px;font:14px/1.55 "Microsoft YaHei",sans-serif;text-align:left}}
+        header{{padding:12px 14px;background:#20292e;border-radius:9px 9px 0 0;color:#f2ce91;font:bold 16px/24px Georgia,serif}}
+        small{{display:block;font:13px/18px Georgia,serif;color:#c5cdd1}}
+        b{{float:right;font:13px/24px "Microsoft YaHei",sans-serif;color:#92d9cf}}
+        div{{display:flex;gap:10px;margin:0 14px;padding:7px 0;border-bottom:1px solid #2b353b}}
+        i{{flex:none;color:#f0ca89;font:bold 13px/21px Georgia;text-align:center;width:21px;height:21px;border-radius:50%;background:#383329}}
+        footer{{padding:9px 14px;color:#abbac0;font-size:12px}}
+      `));
+      const head = mk('header', cn);
+      head.append(mk('small', en));
+      head.prepend(mk('b', tag));
+      root.append(head);
+      steps.forEach((s, i) => {{
+        const line = mk('div', s);
+        line.prepend(mk('i', String(i + 1)));
+        root.append(line);
+      }});
+      root.append(mk('footer', '数字表示带有「' + tag + '」词缀的已装备物品件数。同一件装备只计一次。'));
+      return host;
+    }}
+    function matchEv(e) {{
+      for (let el = e.target, depth = 0; el && depth < 8; el = el.parentElement, depth++) {{
+        if (el === document.body || el.childElementCount > 40) break;
+        const t = (el.value && typeof el.value === 'string') ? el.value : el.textContent;
+        if (!t) continue;
+        if (t.length > 1600) break;
+        const c = clean(t);
+        pat.lastIndex = 0;
+        const hits = c.match(pat);
+        if (!hits) continue;
+        if (hits.length === 1 && t.length < 110 && el.getBoundingClientRect().height < 68) return lookup.get(hits[0]);
+        const pos = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
+        const node = pos && pos.startContainer;
+        if (node && node.nodeType === 3 && el.contains(node)) {{
+          const offsets = [];
+          for (let i = 0; i < node.length; i++) if (clean(node.data[i])) offsets.push(i);
+          const nc = clean(node.data);
+          pat.lastIndex = 0;
+          let m;
+          while ((m = pat.exec(nc)) !== null) {{
+            const r = document.createRange();
+            r.setStart(node, offsets[m.index]);
+            r.setEnd(node, offsets[m.index + m[0].length - 1] + 1);
+            if (Array.from(r.getClientRects()).some((b) => e.clientY >= b.top && e.clientY <= b.bottom && e.clientX >= b.left - 40 && e.clientX <= b.right)) {{
+              return lookup.get(m[0]);
+            }}
+          }}
+        }}
+        break;
+      }}
+      return null;
+    }}
+    let tip = null, cur = null, raf = 0, blocked = null;
+    function hide() {{
+      cancelAnimationFrame(raf);
+      if (tip) tip.remove();
+      tip = null; cur = null;
+    }}
+    document.addEventListener('pointermove', (e) => {{
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {{
+        if (blocked === e.target) return;
+        blocked = null;
+        const row = matchEv(e);
+        if (!row) return hide();
+        if (row !== cur) {{
+          hide(); cur = row;
+          tip = document.createElement('div');
+          tip.style.cssText = 'all:initial;position:fixed;display:block;pointer-events:none;z-index:2147483647;width:min(390px,calc(100vw - 16px));box-shadow:0 8px 32px #0009;border-radius:9px';
+          tip.append(buildCard(row));
+          document.documentElement.append(tip);
+        }}
+        const x = e.clientX, y = e.clientY, w = tip.offsetWidth, h = tip.offsetHeight;
+        tip.style.left = Math.max(8, x + 18 + w <= innerWidth - 8 ? x + 18 : x - 18 - w) + 'px';
+        tip.style.top = Math.max(8, Math.min(y - 30, innerHeight - h - 8)) + 'px';
+      }});
+    }}, true);
+    document.addEventListener('keydown', (e) => {{
+      if (e.key === 'Escape') {{
+        const hv = document.querySelectorAll(':hover');
+        blocked = hv.length ? hv[hv.length - 1] : null;
+        hide();
+      }}
+    }}, true);
+    document.addEventListener('pointerout', (e) => {{ if (!e.relatedTarget) hide(); }}, true);
+    window.addEventListener('blur', hide);
+    window.addEventListener('scroll', hide, true);
+  }}
 }})();
 """
 

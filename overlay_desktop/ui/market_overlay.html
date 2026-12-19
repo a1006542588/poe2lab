@@ -52,6 +52,7 @@
     <section class="mkt-quickbar" aria-label="快捷搜索与收藏">
       <div class="mkt-presets-scroll" id="mkt-presets-row"></div>
       <div class="mkt-quick-actions">
+        <button type="button" class="mkt-chip-btn" id="btn-affinity-dict" onclick="PoE2MarketUI.openAffinityDict()" title="查询苍白王谕（玉珀）全 97 条亲和词缀分档效果并一键搜索市集" style="border-color:rgba(92,199,191,0.48);color:#9BF4EC">💎 亲和词典</button>
         <div class="mkt-pop-wrap">
           <button type="button" class="mkt-chip-btn" id="btn-bookmarks-toggle" onclick="PoE2MarketUI.toggleDrawer('bookmarks')">⭐ 收藏 <span class="mono" id="bm-count">0</span></button>
           <div class="mkt-dropdown-panel" id="drawer-bookmarks" hidden>
@@ -428,6 +429,7 @@
   <!-- Toast notification -->
   <div class="mkt-toast" id="mkt-toast" hidden role="status" aria-live="polite"></div>
 
+  <script src="affinity_hover.js"></script>
   <script src="market_overlay.js"></script>
 </body>
 </html>

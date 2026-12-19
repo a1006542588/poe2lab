@@ -1065,10 +1065,13 @@
     }
     dd.innerHTML = hits.map((st, idx) => {
       const bt = normalizeStatBadgeType(st.id, st.t);
+      const aff = window.PoE2Affinity && (window.PoE2Affinity.findByStatId(st.id) || window.PoE2Affinity.findInText(st.cn || st.en));
+      const affAttr = aff ? ` data-affinity-en="${escHtml(aff.en)}"` : "";
+      const affChip = aff ? `<span class="aff-hint-chip">✦ ${escHtml(aff.tag)}</span>` : "";
       return (
-        `<div class="mkt-sug-row${idx === activeIdx ? " is-active" : ""}" data-idx="${idx}">` +
+        `<div class="mkt-sug-row${idx === activeIdx ? " is-active" : ""}${aff ? " has-affinity" : ""}" data-idx="${idx}"${affAttr}>` +
           `<div class="mkt-sug-main">` +
-            `<span class="mkt-sug-cn">${escHtml(st.cn)}</span>` +
+            `<span class="mkt-sug-cn">${escHtml(st.cn)}${affChip}</span>` +
             `<span class="mkt-sug-en">${escHtml(st.en)}</span>` +
           `</div>` +
           `<span class="mkt-sug-badge badge-${escHtml(bt)}">${escHtml(st.type_cn || TYPE_CN_MAP[bt] || bt)}</span>` +
@@ -1107,12 +1110,14 @@
         const badgeT = normalizeStatBadgeType(f.id, f.t);
         const badgeCls = `badge-${escHtml(badgeT)}`;
         const labelTxt = state.bilingual && f.en && f.en !== f.cn ? `${f.cn} (${f.en})` : f.cn;
+        const aff = window.PoE2Affinity && (window.PoE2Affinity.findByStatId(f.id) || window.PoE2Affinity.findInText(f.cn || f.en));
+        const affAttr = aff ? ` data-affinity-en="${escHtml(aff.en)}"` : "";
         return (
-          `<div class="mkt-stat-row${isWeight ? " has-weight" : ""}${f.disabled ? " is-disabled" : ""}">` +
+          `<div class="mkt-stat-row${isWeight ? " has-weight" : ""}${f.disabled ? " is-disabled" : ""}${aff ? " has-affinity" : ""}"${affAttr}>` +
             `<input type="checkbox" ${f.disabled ? "" : "checked"} data-sg-chk="${escHtml(grp.id)}" data-fidx="${fIdx}" title="启用/暂禁该词缀" />` +
             `<div class="mkt-stat-label" title="${escHtml(f.cn + (f.en ? "\n" + f.en : "") + "\n[" + f.id + "]")}">` +
               `<span class="mkt-sug-badge ${badgeCls}">${escHtml(f.type_cn || TYPE_CN_MAP[badgeT] || "显性")}</span>` +
-              `<span class="mkt-stat-txt">${escHtml(labelTxt)}</span>` +
+              `<span class="mkt-stat-txt">${escHtml(labelTxt)}${aff ? `<span class="aff-hint-chip">✦ ${escHtml(aff.tag)}</span>` : ""}</span>` +
             `</div>` +
             `<input type="number" class="mkt-num" placeholder="最低" step="any" value="${escHtml(f.min)}" data-sg-min="${escHtml(grp.id)}" data-fidx="${fIdx}" />` +
             `<input type="number" class="mkt-num" placeholder="最高" step="any" value="${escHtml(f.max)}" data-sg-max="${escHtml(grp.id)}" data-fidx="${fIdx}" />` +
@@ -1597,9 +1602,16 @@
       const addBtn = m.stat_id
         ? `<button type="button" class="mkt-mod-add" data-add-idx="${idx}" data-add-midx="${mIdx}" title="将此词缀加入左侧筛选">+</button>`
         : "";
+      const aff = window.PoE2Affinity && (
+        window.PoE2Affinity.findByStatId(m.stat_id)
+        || window.PoE2Affinity.findInText(m.cn)
+        || window.PoE2Affinity.findInText(m.en)
+      );
+      const affAttr = aff ? ` data-affinity-en="${escHtml(aff.en)}"` : "";
+      const affChip = aff ? `<span class="aff-hint-chip">✦ ${escHtml(aff.tag)}</span>` : "";
       return (
-        `<div class="mkt-mod-line kind-${escHtml(m.kind || "explicit")}${m.bonded ? " is-bonded" : ""}"${m.bonded ? ` title="${escHtml(m.bonded_tip || "仅萨满升华/特定暗金生效")}"` : ""}>` +
-          `<div class="mkt-mod-content">${tierHtml}${bondedHtml}<span class="mkt-mod-cn">${escHtml(m.cn)}</span>${rngHtml}${enHtml}</div>` +
+        `<div class="mkt-mod-line kind-${escHtml(m.kind || "explicit")}${m.bonded ? " is-bonded" : ""}${aff ? " has-affinity" : ""}"${affAttr}${m.bonded ? ` title="${escHtml(m.bonded_tip || "仅萨满升华/特定暗金生效")}"` : ""}>` +
+          `<div class="mkt-mod-content">${tierHtml}${bondedHtml}<span class="mkt-mod-cn">${escHtml(m.cn)}</span>${affChip}${rngHtml}${enHtml}</div>` +
           `${addBtn}` +
         `</div>`
       );
@@ -2412,7 +2424,48 @@
     });
   };
 
+  function openAffinityDict() {
+    if (!window.PoE2Affinity) return;
+    closeDrawers();
+    window.PoE2Affinity.openDictionaryModal({
+      onSearchMarket(aff) {
+        // 自动锁定「苍白王谕 · 宝钻」并追加此亲和词缀，直接执行检索！
+        const tab0 = activeTab();
+        const curSel = tab0 && tab0.selectedItem;
+        if (!curSel || curSel.name !== "Pale Sovereign's Demand") {
+          selectItem({
+            g: "jewel",
+            name: "Pale Sovereign's Demand",
+            type: "Diamond",
+            cn: "苍白王谕 · 宝钻",
+            unique: true,
+            en: "Pale Sovereign's Demand Diamond",
+          });
+        }
+        const groups = getGroups();
+        const target = groups.find((g) => !g.disabled) || groups[0];
+        if (target && aff.stat_id) {
+          addStatToGroup(target.id, {
+            id: aff.stat_id,
+            t: "explicit",
+            type_cn: "显性",
+            cn: `获得 ${aff.cn}`,
+            en: `Grants ${aff.en}`,
+          });
+        }
+        const tab = activeTab();
+        if (tab) {
+          tab.title = `苍白王谕·${aff.cn.replace(/亲和$/, "")}`.slice(0, 14);
+          renderTabBar();
+        }
+        showToast(`已填入「苍白王谕」+「获得 ${aff.cn}」，正在检索…`);
+        runSearch();
+      },
+    });
+  }
+
   window.PoE2MarketUI = {
+    openAffinityDict,
     toggleRealm,
     onRealmChanged,
     setBilingual,
@@ -2458,6 +2511,11 @@
     initResizeHandles();
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
+        const affDict = document.getElementById("poe2-affinity-dict-modal");
+        if (affDict && !affDict.hidden) {
+          window.PoE2Affinity && window.PoE2Affinity.closeDictionaryModal();
+          return;
+        }
         const anyOpen = ["drawer-bookmarks", "drawer-history", "drawer-blacklist"].some((id) => {
           const el = document.getElementById(id);
           return el && !el.hidden;

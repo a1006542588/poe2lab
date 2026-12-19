@@ -611,6 +611,26 @@ class MarketSearchEngine:
             return
         self._loaded = True
 
+        # 0) 97 条 PoE2 1.0 苍白王谕（玉珀）亲和词缀权威表（支持热更新独立覆盖旧版 assets/trade2_*.json）
+        aff_by_sid: dict[str, dict[str, Any]] = {}
+        aff_by_en: dict[str, dict[str, Any]] = {}
+        for cand_aff in (Path(__file__).resolve().parent / "affinity_data.json", _resource_path("affinity_data.json")):
+            if cand_aff.is_file():
+                try:
+                    aff_raw = json.loads(cand_aff.read_text(encoding="utf-8"))
+                    for ae in (aff_raw.get("entries") or []):
+                        if not isinstance(ae, dict):
+                            continue
+                        en_k = str(ae.get("en") or "").strip()
+                        sid_k = str(ae.get("stat_id") or "").strip()
+                        if en_k:
+                            aff_by_en[en_k.lower()] = ae
+                        if sid_k:
+                            aff_by_sid[sid_k] = ae
+                    break
+                except Exception:
+                    pass
+
         # 1) 4,381 件 PoE2 1.0 物品双语词典
         items_p = _resource_path("assets/trade2_items_map.json")
         if items_p.is_file():
@@ -626,6 +646,12 @@ class MarketSearchEngine:
                         nc = str(it.get("nc") or "").strip()
                         tc = str(it.get("tc") or "").strip()
                         alias = str(it.get("a") or "").strip()
+                        if en_n == "Pale Sovereign's Demand":
+                            nc = "苍白王谕"
+                            cn = "苍白王谕 · 宝钻"
+                            extra_a = "苍白王谕 玉珀 苍白君主的号令 亲和珠宝 亲和宝钻 宝钻"
+                            if "玉珀" not in alias:
+                                alias = (alias + " " + extra_a).strip()
                         is_u = bool(it.get("u"))
                         rec = {
                             "g": str(it.get("g") or ""),
@@ -690,6 +716,22 @@ class MarketSearchEngine:
                         cn_txt = str(st.get("cn") or "").strip() or en_txt
                         if not sid or not en_txt:
                             continue
+                        # 苍白王谕 97 条亲和词缀动态正版汉化 + 标签/效果反查索引（兼容旧包热更）
+                        aff_meta = aff_by_sid.get(sid)
+                        if not aff_meta and en_txt.startswith("Grants ") and en_txt.endswith(" Affinity"):
+                            aff_meta = aff_by_en.get(en_txt[7:].strip().lower())
+                        aff_hay = ""
+                        aff_tag = ""
+                        if aff_meta:
+                            cn_txt = f"获得 {aff_meta['cn']}"
+                            aff_tag = str(aff_meta.get("tag") or "")
+                            aff_hay = " ".join([
+                                aff_tag,
+                                str(aff_meta.get("cn") or ""),
+                                str(aff_meta.get("en") or ""),
+                                "苍白王谕 玉珀 亲和",
+                                *[str(x) for x in (aff_meta.get("steps") or [])],
+                            ]).lower()
                         # 跳过内部未使用 DNT 词条进入搜索联想，但保留 ID 字典
                         is_dnt = en_txt.upper().startswith("DNT") or "[DNT" in en_txt.upper()
                         rec = {
@@ -700,6 +742,8 @@ class MarketSearchEngine:
                             "cn": cn_txt,
                             "_cn_l": cn_txt.lower(),
                             "_en_l": en_txt.lower(),
+                            "_aff_hay": aff_hay,
+                            "_aff_tag": aff_tag,
                             "_dnt": is_dnt,
                         }
                         self._stats.append(rec)
@@ -976,11 +1020,18 @@ class MarketSearchEngine:
                 continue
             cn_l = st["_cn_l"]
             en_l = st["_en_l"]
+            aff_hay = st.get("_aff_hay") or ""
             ok = True
+            matched_aff_effect_only = False
             for alts in expanded_groups:
-                if not any((a in cn_l or a in en_l) for a in alts):
-                    ok = False
-                    break
+                hit_direct = any((a in cn_l or a in en_l) for a in alts)
+                if hit_direct:
+                    continue
+                if aff_hay and any((a in aff_hay) for a in alts):
+                    matched_aff_effect_only = True
+                    continue
+                ok = False
+                break
             if not ok:
                 continue
             score = type_prio.get(st["t"], 40)
@@ -1007,6 +1058,9 @@ class MarketSearchEngine:
                     score += 130
             elif q in en_l:
                 score += 140
+            elif matched_aff_effect_only:
+                # 通过亲和具体效果反查命中（如搜「偏转」「抗性上限」），略低于直接词缀但保证可见
+                score += 60
             # 更简短通用的词缀排前面（如 "# 生命上限" 排在长句词缀之前）
             score -= min(130, len(st["cn"]) * 3)
             scored.append((score, st))
@@ -1014,15 +1068,16 @@ class MarketSearchEngine:
         scored.sort(key=lambda x: (-x[0], len(x[1]["cn"]), x[1]["id"]))
         out: list[dict[str, Any]] = []
         for _, st in scored[: max(1, min(40, int(limit)))]:
-            out.append(
-                {
-                    "id": st["id"],
-                    "t": st["t"],
-                    "type_cn": st["type_cn"],
-                    "cn": st["cn"],
-                    "en": st["en"],
-                }
-            )
+            row_out: dict[str, Any] = {
+                "id": st["id"],
+                "t": st["t"],
+                "type_cn": st["type_cn"],
+                "cn": st["cn"],
+                "en": st["en"],
+            }
+            if st.get("_aff_tag"):
+                row_out["aff_tag"] = st["_aff_tag"]
+            out.append(row_out)
         return out
 
     # ------------------------------------------------------------------

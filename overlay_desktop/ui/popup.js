@@ -552,11 +552,17 @@
     let lastGroupLbl = "";
     const rowsHtml = models.map((m) => {
       const canF = Boolean(m.stat_id);
+      const aff = window.PoE2Affinity && (
+        window.PoE2Affinity.findByStatId(m.stat_id)
+        || window.PoE2Affinity.findInText(m.zh)
+        || window.PoE2Affinity.findInText(m.raw)
+      );
       const rowCls = [
         "mod-row",
         m.checked ? "checked" : "",
         m.isPseudo ? "pseudo-row" : "",
         m.kind === "fractured" ? "frac-row" : "",
+        aff ? "has-affinity" : "",
         !canF ? "disabled" : "",
       ].filter(Boolean).join(" ");
       const hasVal = m.roll_val !== null && m.roll_val !== undefined || m.min_val !== null && m.min_val !== undefined || m.max_val !== null && m.max_val !== undefined;
@@ -570,13 +576,16 @@
           groupDivider = `<div class="mod-group-sep">${gLbl}</div>`;
         }
       }
+      const dispZh = aff && /^Grants\s+/i.test(String(m.zh || "").trim()) ? `获得 ${aff.cn}` : m.zh;
+      const affAttr = aff ? ` data-affinity-en="${esc(aff.en)}"` : ` title="${esc(m.zh)}${m.zh !== m.raw ? ` | ${m.raw}` : ""}"`;
+      const affChip = aff ? `<span class="aff-hint-chip">✦ ${esc(aff.tag)}</span>` : "";
       return `${groupDivider}
-        <div class="${rowCls}" onclick="PoE2PopupHUD.onModRowClick(event, ${m.uid})" title="${esc(m.zh)}${m.zh !== m.raw ? ` | ${m.raw}` : ""}">
+        <div class="${rowCls}" onclick="PoE2PopupHUD.onModRowClick(event, ${m.uid})"${affAttr}>
           ${canF
             ? `<input type="checkbox" class="mod-chk" id="mchk-${m.uid}" ${m.checked ? "checked" : ""} onchange="PoE2PopupHUD.toggleMod(${m.uid}, this.checked)" onclick="event.stopPropagation()" />`
             : `<span class="mod-chk-spacer"></span>`}
           ${m.tier_badge ? `<span class="${badgeCls(m)}">${esc(m.tier_badge)}</span>` : ""}
-          <div class="mod-txt">${esc(m.zh)}</div>
+          <div class="mod-txt">${esc(dispZh)}${affChip}</div>
           ${canF && hasVal ? `
             <div class="mod-bounds" onclick="event.stopPropagation()">
               <input type="number" step="any" class="bound-inp" id="mmin-${m.uid}" placeholder="下限" value="${m.min_val ?? ""}" oninput="PoE2PopupHUD.setModBound(${m.uid}, 'min', this.value)" onwheel="PoE2PopupHUD.wheelModBound(event, ${m.uid}, 'min', this)" />
@@ -1085,11 +1094,18 @@
 
   function _renderHcModRow(m, extraCls = "") {
     if (typeof m === "string") {
-      return `<div class="hc-mod-row ${extraCls}"><span class="hc-mod-text">${esc(m)}</span></div>`;
+      const aff = window.PoE2Affinity && window.PoE2Affinity.findInText(m);
+      const disp = aff && /^Grants\s+/i.test(m.trim()) ? `获得 ${aff.cn}` : m;
+      const inline = aff ? window.PoE2Affinity.renderInlineBreakdownHtml(aff) : "";
+      return `<div class="hc-mod-row ${extraCls}"><span class="hc-mod-text">${esc(disp)}</span></div>${inline}`;
     }
+    const rawTxt = String(m.text || "");
+    const aff = window.PoE2Affinity && window.PoE2Affinity.findInText(rawTxt);
+    const dispTxt = aff && /^Grants\s+/i.test(rawTxt.trim()) ? `获得 ${aff.cn}` : rawTxt;
     const tb = m.tier_badge ? `<span class="${_hcTierCls(m)}">${esc(m.tier_badge)}</span>` : "";
     const rng = m.roll_range ? `<span class="hc-mod-rng">(${esc(m.roll_range)})</span>` : "";
-    return `<div class="hc-mod-row ${extraCls}">${tb}<span class="hc-mod-text">${esc(m.text || "")}</span>${rng}</div>`;
+    const inline = aff ? window.PoE2Affinity.renderInlineBreakdownHtml(aff) : "";
+    return `<div class="hc-mod-row ${extraCls}">${tb}<span class="hc-mod-text">${esc(dispTxt)}</span>${rng}</div>${inline}`;
   }
 
   function showListingHover(ev, idx, toggleSticky = false) {

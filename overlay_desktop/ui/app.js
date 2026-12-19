@@ -6230,6 +6230,32 @@
     await apiCall("market_open", prefillParams || null, Boolean(autoSearch));
   }
 
+  function openAffinityDict() {
+    if (!window.PoE2Affinity) {
+      toast("亲和词典模块未加载");
+      return;
+    }
+    window.PoE2Affinity.openDictionaryModal({
+      onSearchMarket(aff) {
+        openMarketOverlay({
+          item_name: "Pale Sovereign's Demand",
+          item_type: "Diamond",
+          item_label: "苍白王谕 · 宝钻",
+          stat_groups: [{
+            type: "and",
+            filters: aff.stat_id ? [{
+              id: aff.stat_id,
+              t: "explicit",
+              type_cn: "显性",
+              cn: `获得 ${aff.cn}`,
+              en: `Grants ${aff.en}`,
+            }] : [],
+          }],
+        }, true);
+      },
+    });
+  }
+
   let _desktopFilterProMounted = false;
   function ensureDesktopFilterProMounted() {
     if (_desktopFilterProMounted) return;
@@ -6547,6 +6573,7 @@
     },
     openBagOverlay,
     openMarketOverlay,
+    openAffinityDict,
     onRealmChanged,
     calibrateBagGrid,
     syncBagOfficial,

@@ -519,6 +519,16 @@ def _ensure_item_map() -> None:
                             _EN_TO_CN.setdefault(en_n.lower(), nc)
                         if tc and en_t:
                             _reg_base(tc, en_t, g, overwrite=False)
+                        if en_n == "Pale Sovereign's Demand":
+                            for _alias_zh in ("苍白王谕", "玉珀", "苍白君主的号令"):
+                                _ck_al = _compact_zh_key(_alias_zh)
+                                if _ck_al:
+                                    _UNIQUE_BY_ZH.setdefault(_ck_al, []).append(rec)
+                                    _UNIQUE_BY_PAIR.setdefault((_ck_al, en_t.lower()), rec)
+                                    if tc:
+                                        _UNIQUE_BY_PAIR.setdefault((_ck_al, _compact_zh_key(tc)), rec)
+                            _UNIQUE_EN_TO_CN[en_n.lower()] = "苍白王谕"
+                            _EN_TO_CN[en_n.lower()] = "苍白王谕"
         except Exception:
             pass
 
@@ -1618,6 +1628,24 @@ def _ensure_stat_index() -> None:
             if fsk:
                 _MULTILINE_PREFIX_SKS.add(fsk)
 
+    # 0) 加载苍白王谕（玉珀）97 条亲和官方中文表，保证热更新客户端也能精准翻译和查价
+    aff_by_sid: dict[str, dict[str, Any]] = {}
+    aff_by_en: dict[str, dict[str, Any]] = {}
+    for _cand_aff in (Path(__file__).resolve().parent / "affinity_data.json", _locate_data_file("affinity_data.json")):
+        if _cand_aff and Path(_cand_aff).is_file():
+            try:
+                _aff_raw = json.loads(Path(_cand_aff).read_text(encoding="utf-8"))
+                for _ae in (_aff_raw.get("entries") or []):
+                    if not isinstance(_ae, dict):
+                        continue
+                    if _ae.get("stat_id"):
+                        aff_by_sid[str(_ae["stat_id"])] = _ae
+                    if _ae.get("en"):
+                        aff_by_en[str(_ae["en"]).strip().lower()] = _ae
+                break
+            except Exception:
+                pass
+
     p = _locate_data_file("trade2_stats_map.json")
     id_to_row: dict[str, dict[str, Any]] = {}
     if p:
@@ -1629,6 +1657,13 @@ def _ensure_stat_index() -> None:
                     stype = str(row.get("t") or "explicit").strip()
                     if not sid:
                         continue
+                    _en_r = str(row.get("en") or "").strip()
+                    _aff_m = aff_by_sid.get(sid)
+                    if not _aff_m and _en_r.startswith("Grants ") and _en_r.endswith(" Affinity"):
+                        _aff_m = aff_by_en.get(_en_r[7:].strip().lower())
+                    if _aff_m and _aff_m.get("cn"):
+                        row = dict(row)
+                        row["cn"] = f"获得 {_aff_m['cn']}"
                     id_to_row[sid] = row
                     for raw_txt in (row.get("en") or "", row.get("cn") or ""):
                         _index_entry(stype, raw_txt, row)
@@ -2442,17 +2477,16 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                     delirious_pct = max(delirious_pct, int(m_deli.group(1) or m_deli.group(2)))
             rv = st_match["roll_val"]
             rv_str = str(int(rv)) if (rv is not None and float(rv).is_integer()) else (str(rv) if rv is not None else "")
-            disp_zh = (
-                st_match["stat_cn"].replace("\n", " · ").replace("#", rv_str)
-                if (
-                    not is_cn
-                    and st_match["stat_cn"]
-                    and rv is not None
-                    and "#" in st_match["stat_cn"]
-                    and st_match["stat_cn"].count("#") == 1
-                )
-                else zh_line
-            )
+            if not is_cn and st_match["stat_cn"]:
+                _scn = st_match["stat_cn"].replace("\n", " · ")
+                if rv is not None and "#" in _scn and _scn.count("#") == 1:
+                    disp_zh = _scn.replace("#", rv_str)
+                elif "#" not in _scn and re.search(r"[\u4e00-\u9fff]", _scn):
+                    disp_zh = _scn
+                else:
+                    disp_zh = zh_line
+            else:
+                disp_zh = zh_line
             if not affix and tag in ("explicit", "fractured"):
                 affix = _infer_affix_type(disp_zh, clean_ln, trade2_category)
             if re.search(r"[\u4e00-\u9fff]", disp_zh):
