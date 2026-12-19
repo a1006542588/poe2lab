@@ -15,7 +15,7 @@ from server.atlas import get_atlas_db
 from server.auth import get_current_user
 from server.database import get_db
 from server.models import SharedBuild, User
-from server.routers.wishlist_routes import BADGE_CATALOG
+from server.routers.wishlist_routes import BADGE_CATALOG, badge_icon
 
 router = APIRouter(tags=["tools-and-shares"])
 
@@ -145,6 +145,7 @@ def _serialize_share(s: SharedBuild, include_body: bool = False, author_badge: s
         "author_name": s.author_name,
         "author_badge": clean_badge,
         "author_badge_label": BADGE_CATALOG.get(clean_badge, ""),
+        "author_badge_icon": badge_icon(clean_badge),
         "title": s.title,
         "question": s.question[:200] if not include_body else s.question,
         "class_name": s.class_name,

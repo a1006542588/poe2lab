@@ -345,3 +345,97 @@ def send_wish_milestone_email(
 </html>"""
     send_email_raw(cfg, addr, subject, html_body, text_body)
     return True
+
+
+def send_admin_reward_email(
+    cfg: dict[str, Any],
+    to_email: str,
+    *,
+    username: str,
+    title: str,
+    reason: str = "",
+    reward_summary: str = "",
+    badge_labels: list[str] | None = None,
+    site_url: str = "https://poe2lab.cc",
+    site_name: str | None = None,
+) -> bool:
+    """发送管理员手动发放奖励与共创徽章的暗金致谢邮件；SMTP 未配置时静默跳过。"""
+    addr = (to_email or "").strip()
+    if not addr or not is_smtp_configured(cfg):
+        return False
+
+    brand = (site_name or cfg.get("smtp_from_name") or settings.site_name or "流放实验室").strip()
+    subject_title = (title or "你收到一份专属共创致谢奖励").strip()
+    subject = f"【{brand}】{subject_title}"
+
+    badges_clean = [str(b).strip() for b in (badge_labels or []) if str(b).strip()]
+    safe_brand = html.escape(brand)
+    safe_user = html.escape((username or "流放者").strip())
+    safe_title = html.escape(subject_title)
+    safe_reason = html.escape((reason or "").strip()).replace("\n", "<br/>")
+    safe_reward = html.escape((reward_summary or "").strip())
+    safe_badges = " · ".join(html.escape(b) for b in badges_clean)
+    safe_site_url = html.escape((site_url or "https://poe2lab.cc").strip(), quote=True)
+
+    text_lines = [
+        f"{brand} · 荣誉共创致谢",
+        "",
+        f"流放者 {username}，你好！",
+        subject_title,
+    ]
+    if reason.strip():
+        text_lines += ["", f"站长寄语：{reason.strip()}"]
+    if reward_summary.strip():
+        text_lines += ["", f"已发放永不过期加油包：{reward_summary.strip()}"]
+    if badges_clean:
+        text_lines += ["", f"已授予荣誉徽章：{' · '.join(badges_clean)}"]
+    text_lines += ["", f"登录查看与佩戴：{site_url}"]
+    text_body = "\n".join(text_lines)
+
+    reason_block = (
+        f"""<div style="margin:16px 0;padding:14px 16px;background:#0D0B10;border-left:3px solid #D8A85A;border-radius:8px;">
+        <div style="font-size:11px;letter-spacing:0.14em;color:#C89B54;margin-bottom:6px;">站长寄语</div>
+        <div style="font-size:13px;line-height:1.7;color:#E4DEC8;">{safe_reason}</div>
+      </div>"""
+        if safe_reason
+        else ""
+    )
+    reward_parts_html = []
+    if safe_reward:
+        reward_parts_html.append(f"<div style='font-size:15px;font-weight:700;color:#F5D492;'>{safe_reward}</div>")
+    if safe_badges:
+        reward_parts_html.append(f"<div style='margin-top:8px;font-size:13px;color:#E8C37D;'>荣誉徽章已解锁：{safe_badges}</div>")
+    reward_block = (
+        f"""<div style="margin:18px 0;padding:16px;background:linear-gradient(135deg,rgba(216,168,90,0.16),rgba(13,11,16,0.92));border:1px solid rgba(216,168,90,0.5);border-radius:10px;text-align:center;">
+        <div style="font-size:11px;letter-spacing:0.18em;color:#C89B54;margin-bottom:8px;">专属奖励已到账 · 永不过期</div>
+        {''.join(reward_parts_html)}
+      </div>"""
+        if reward_parts_html
+        else ""
+    )
+
+    html_body = f"""<!doctype html>
+<html lang="zh-CN">
+<body style="margin:0;padding:24px;background:#0A080C;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#E8E2D6;">
+  <div style="max-width:560px;margin:0 auto;background:#141118;border:1px solid rgba(216,168,90,0.42);border-radius:12px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,0.55);">
+    <div style="padding:20px 26px;background:linear-gradient(180deg,#1F1925 0%,#141118 100%);border-bottom:1px solid rgba(216,168,90,0.28);text-align:center;">
+      <div style="font-size:11px;letter-spacing:0.24em;color:#C89B54;margin-bottom:6px;">瓦尔克拉斯圣殿 · 荣誉共创致谢</div>
+      <div style="font-size:20px;font-weight:700;letter-spacing:0.08em;color:#F2D296;">{safe_brand}</div>
+    </div>
+    <div style="padding:26px 28px;">
+      <p style="margin:0 0 12px;font-size:14px;line-height:1.7;color:#D8D1C4;">流放者 <strong style="color:#F2D296;">{safe_user}</strong>，感谢你对流放实验室的共创与支持！</p>
+      <div style="font-size:16px;font-weight:700;color:#F6EFE0;margin-bottom:10px;">{safe_title}</div>
+      {reason_block}
+      {reward_block}
+      <div style="margin:22px 0 8px;text-align:center;">
+        <a href="{safe_site_url}" style="display:inline-block;padding:11px 26px;background:linear-gradient(180deg,#E5BE75 0%,#B8863B 100%);color:#120E14;text-decoration:none;font-weight:700;font-size:14px;border-radius:8px;letter-spacing:0.06em;">前往流放实验室查看与佩戴</a>
+      </div>
+    </div>
+    <div style="padding:14px 24px;background:#0F0C13;border-top:1px solid rgba(255,255,255,0.06);text-align:center;font-size:11px;color:#746C60;">
+      由 {safe_brand} 荣誉激励系统自动发出 · 请勿直接回复
+    </div>
+  </div>
+</body>
+</html>"""
+    send_email_raw(cfg, addr, subject, html_body, text_body)
+    return True

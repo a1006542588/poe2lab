@@ -70,6 +70,21 @@ function renderAuthUI() {
   }
   guest.style.display = "none";
   logged.style.display = "flex";
+  const badgeIconEl = document.getElementById("acct-badge-icon");
+  if (badgeIconEl) {
+    const eqCode = String(CURRENT_USER.equipped_badge || "").trim();
+    const eqIcon = CURRENT_USER.equipped_badge_icon || (window.PoE2Badges ? window.PoE2Badges.iconUrl(eqCode) : "");
+    const eqLbl = CURRENT_USER.equipped_badge_label || (window.PoE2Badges ? window.PoE2Badges.labelOf(eqCode) : "");
+    if (eqCode && eqIcon) {
+      badgeIconEl.src = eqIcon;
+      badgeIconEl.alt = eqLbl || eqCode;
+      badgeIconEl.title = `当前全站佩戴勋章：${eqLbl || eqCode}（点击查看勋章墙）`;
+      badgeIconEl.style.display = "inline-block";
+    } else {
+      badgeIconEl.style.display = "none";
+      badgeIconEl.removeAttribute("src");
+    }
+  }
   document.getElementById("acct-username").textContent = CURRENT_USER.username + (CURRENT_USER.role === "admin" ? " [管理员]" : "");
   const balEl = document.getElementById("acct-balance");
   const bonusRem = Math.max(0, Number(q.bonus_remaining ?? CURRENT_USER.bonus_text_quota ?? 0));
@@ -103,6 +118,9 @@ function renderAuthUI() {
 async function refreshAccountStatus() {
   try {
     const authData = await fetch("/api/auth/me").then(r => r.json());
+    if (authData && authData.badge_catalog && window.PoE2Badges) {
+      window.PoE2Badges.syncCatalog(authData.badge_catalog);
+    }
     if (authData && authData.authenticated && authData.user) {
       CURRENT_USER = { ...(CURRENT_USER || {}), ...authData.user };
     }
@@ -389,6 +407,9 @@ async function loadWalletData() {
       fetch("/api/user/wallet"),
       fetch("/api/auth/me").then(r => r.json()).catch(() => null),
     ]);
+    if (authData && authData.badge_catalog && window.PoE2Badges) {
+      window.PoE2Badges.syncCatalog(authData.badge_catalog);
+    }
     if (authData && authData.authenticated && authData.user) {
       CURRENT_USER = { ...(CURRENT_USER || {}), ...authData.user };
       if (window.PoE2Wishlist?.syncNotificationsFromAuth) {
@@ -532,11 +553,61 @@ async function submitChangePassword() {
 }
 
 const KNOWN_USER_BADGES = [
-  { code: "pioneer", label: "先驱建言人", hint: "首次许愿被官方采纳排期即可解锁" },
-  { code: "cocreator", label: "流放共创者", hint: "提出的功能建议成功实装上线即可解锁" },
-  { code: "bug_hunter", label: "Bug 猎手", hint: "提交有效 Bug 报错并确认修复即可解锁" },
-  { code: "catalyst", label: "热心助力官", hint: "为其他玩家的高票许愿助力并成功上线即可解锁" },
+  { code: "pioneer", label: "先驱建言人", hint: "首次许愿或功能建议被官方采纳排期即可解锁", icon: "/static/badges/pioneer.png", tone: "emerald" },
+  { code: "cocreator", label: "流放共创者", hint: "提出的功能建议或共创方案正式实装上线即可解锁", icon: "/static/badges/cocreator.png", tone: "gold" },
+  { code: "bug_hunter", label: "Bug 猎手", hint: "提交关键 Bug 报错或兼容问题并协助确认修复即可解锁", icon: "/static/badges/bug_hunter.png", tone: "crimson" },
+  { code: "catalyst", label: "热心助力官", hint: "积极为社区高票许愿助力或深度参与交流共建即可解锁", icon: "/static/badges/catalyst.png", tone: "teal" },
+  { code: "patch_partner", label: "补丁共建者", hint: "贡献物价数据、汉化校对或客户端功能补丁由站长授予", icon: "/static/badges/patch_partner.png", tone: "sapphire" },
+  { code: "founder", label: "创世元老", hint: "流放实验室早期核心共建者与先锋成员专属荣誉", icon: "/static/badges/founder.png", tone: "amethyst" },
+  { code: "patron", label: "星火赞助人", hint: "支持服务器运维与流放实验室持续迭代的赞助者专属", icon: "/static/badges/patron.png", tone: "amber" },
+  { code: "guide_master", label: "构筑宗师", hint: "分享优质 PoE2 1.0 开荒/终局构筑或做装攻略解锁", icon: "/static/badges/guide_master.png", tone: "cobalt" },
 ];
+
+window.PoE2Badges = (function () {
+  let _catalog = KNOWN_USER_BADGES.map(x => ({ ...x }));
+  const _byCode = () => Object.fromEntries(_catalog.map(x => [x.code, x]));
+
+  function syncCatalog(list) {
+    if (!Array.isArray(list) || !list.length) return;
+    const map = _byCode();
+    const next = [];
+    list.forEach(item => {
+      const code = String(item?.code || "").trim();
+      if (!code) return;
+      const prev = map[code] || {};
+      next.push({
+        code,
+        label: String(item.label || prev.label || code),
+        hint: String(item.desc || item.hint || prev.hint || "荣誉共创勋章"),
+        icon: String(item.icon || prev.icon || `/static/badges/${code}.png`),
+        tone: String(item.tone || prev.tone || "gold"),
+      });
+    });
+    if (next.length) _catalog = next;
+  }
+
+  function list() {
+    return _catalog.slice();
+  }
+
+  function getMeta(code) {
+    const c = String(code || "").trim();
+    if (!c) return null;
+    return _byCode()[c] || null;
+  }
+
+  function labelOf(code) {
+    const m = getMeta(code);
+    return m ? m.label : "";
+  }
+
+  function iconUrl(code) {
+    const m = getMeta(code);
+    return m ? m.icon : "";
+  }
+
+  return { syncCatalog, list, getMeta, labelOf, iconUrl };
+})();
 
 function renderWalletBonusAndBadges() {
   const sec = document.getElementById("w-bonus-badge-section");
@@ -560,40 +631,43 @@ function renderWalletBonusAndBadges() {
   );
   const equipped = String(CURRENT_USER.equipped_badge || "");
 
-  const catalog = [...KNOWN_USER_BADGES];
+  const catalog = window.PoE2Badges ? window.PoE2Badges.list() : [...KNOWN_USER_BADGES];
   rawBadges.forEach(b => {
     const code = typeof b === "string" ? b : (b?.code || b?.badge_code || "");
     const label = typeof b === "string" ? code : (b?.label || b?.badge_label || code);
     if (code && !catalog.some(x => x.code === code)) {
-      catalog.push({ code, label, hint: "已解锁的共创荣誉勋章" });
+      catalog.push({ code, label, hint: "已解锁的共创荣誉勋章", icon: `/static/badges/${code}.png`, tone: "gold" });
     }
   });
 
-  const checkSvg = '<svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
-  const lockSvg = '<svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  const lockSvg = '<svg class="w-badge-lock-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
   const chipsHtml = catalog.map(b => {
     const isOwned = ownedSet.has(b.code);
     const isEq = isOwned && equipped === b.code;
     const tip = isEq
-      ? `${b.label}（当前全站佩戴中）`
-      : (isOwned ? `点击全站佩戴「${b.label}」勋章` : `未解锁：${b.hint}`);
+      ? `${b.label}（当前全站佩戴中）· ${b.hint}`
+      : (isOwned ? `点击全站佩戴「${b.label}」勋章 · ${b.hint}` : `未解锁：${b.hint}`);
+    const statusTxt = isEq ? "佩戴中" : (isOwned ? "点击佩戴" : "未解锁");
     return `
       <button type="button"
-        class="w-badge-chip ${isOwned ? "earned" : ""} ${isEq ? "equipped" : ""}"
+        class="w-badge-card tone-${escAttr(b.tone || "gold")} ${isOwned ? "earned" : "locked"} ${isEq ? "equipped" : ""}"
         title="${escAttr(tip)}"
         ${isOwned ? `onclick="equipUserBadge('${escAttr(b.code)}')"` : "disabled"}>
-        ${isOwned ? checkSvg : lockSvg}
-        <span>${escHtml(b.label)}</span>
-        ${isEq ? '<span>· 佩戴中</span>' : ""}
+        <span class="w-badge-art-wrap">
+          <img class="w-badge-art" src="${escAttr(b.icon || `/static/badges/${b.code}.png`)}" alt="${escAttr(b.label)}" loading="lazy" />
+          ${isOwned ? "" : lockSvg}
+        </span>
+        <span class="w-badge-name">${escHtml(b.label)}</span>
+        <span class="w-badge-state">${statusTxt}</span>
       </button>`;
   }).join("");
 
   const unequipHtml = equipped
-    ? `<button type="button" class="w-badge-unequip" onclick="equipUserBadge('')">取消佩戴</button>`
+    ? `<div class="w-badge-footer"><button type="button" class="w-badge-unequip" onclick="equipUserBadge('')">取消当前佩戴</button></div>`
     : "";
 
-  listEl.innerHTML = chipsHtml + unequipHtml;
+  listEl.innerHTML = `<div class="w-badges-grid">${chipsHtml}</div>${unequipHtml}`;
 }
 
 async function equipUserBadge(badgeCode) {
@@ -619,7 +693,9 @@ async function equipUserBadge(badgeCode) {
     if (CURRENT_USER) {
       CURRENT_USER.equipped_badge = data.equipped_badge || "";
       CURRENT_USER.equipped_badge_label = data.equipped_badge_label || "";
+      CURRENT_USER.equipped_badge_icon = data.equipped_badge_icon || (window.PoE2Badges ? window.PoE2Badges.iconUrl(data.equipped_badge) : "");
     }
+    renderAuthUI();
     renderWalletBonusAndBadges();
     const afterMsg = document.getElementById("w-badges-msg");
     if (afterMsg) {

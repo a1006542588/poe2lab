@@ -444,3 +444,22 @@ class UserNotification(Base):
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     popup_shown: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+
+
+class AdminRewardLog(Base):
+    """站长手动发放永不过期 AI 加油包与共创荣誉徽章的审计流水。"""
+    __tablename__ = "admin_reward_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    recipient_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    operator_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    operator_name: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    delta_text_quota: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    delta_vision_quota: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    granted_badges_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    revoked_badges_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    equipped_badge_after: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    reason: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    emailed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)

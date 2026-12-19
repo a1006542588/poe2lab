@@ -64,6 +64,21 @@
     cocreator: "流放共创者",
     bug_hunter: "Bug 猎手",
     catalyst: "热心助力官",
+    patch_partner: "补丁共建者",
+    founder: "创世元老",
+    patron: "星火赞助人",
+    guide_master: "构筑宗师",
+  };
+
+  const BADGE_ICON_MAP = {
+    pioneer: "/static/badges/pioneer.png",
+    cocreator: "/static/badges/cocreator.png",
+    bug_hunter: "/static/badges/bug_hunter.png",
+    catalyst: "/static/badges/catalyst.png",
+    patch_partner: "/static/badges/patch_partner.png",
+    founder: "/static/badges/founder.png",
+    patron: "/static/badges/patron.png",
+    guide_master: "/static/badges/guide_master.png",
   };
 
   const SVG = {
@@ -230,13 +245,34 @@
     return String(iso).slice(0, 10);
   }
 
+  function badgeCodeOf(obj) {
+    if (!obj) return "";
+    return String(obj.author_badge || obj.badge_code || obj.equipped_badge || "").trim();
+  }
+
   function badgeLabelOf(obj) {
     if (!obj) return "";
     if (obj.author_badge_label) return String(obj.author_badge_label);
     if (obj.badge_label) return String(obj.badge_label);
     if (obj.equipped_badge_label) return String(obj.equipped_badge_label);
-    const code = obj.author_badge || obj.badge_code || obj.equipped_badge || "";
-    return BADGE_LABEL_MAP[code] || "";
+    const code = badgeCodeOf(obj);
+    return (global.PoE2Badges && global.PoE2Badges.labelOf(code)) || BADGE_LABEL_MAP[code] || "";
+  }
+
+  function badgeIconOf(obj) {
+    if (!obj) return "";
+    const direct = obj.author_badge_icon || obj.badge_icon || obj.equipped_badge_icon || "";
+    if (direct) return String(direct).trim();
+    const code = badgeCodeOf(obj);
+    return (global.PoE2Badges && global.PoE2Badges.iconUrl(code)) || BADGE_ICON_MAP[code] || "";
+  }
+
+  function renderAuthorBadgePill(obj) {
+    const lbl = badgeLabelOf(obj);
+    if (!lbl) return "";
+    const icon = badgeIconOf(obj);
+    const icHtml = icon ? `<img class="badge-inline-ic" src="${eAttr(icon)}" alt="" loading="lazy" />` : "";
+    return `<span class="wl-author-badge" title="${eAttr("流放实验室荣誉勋章：" + lbl)}">${icHtml}<span>${eHtml(lbl)}</span></span>`;
   }
 
   function authorNameOf(obj) {
@@ -264,12 +300,28 @@
     return String(n?.version || m.version || m.shipped_version || "").trim();
   }
 
-  function notifBadgeLabel(n) {
+  function notifBadgeList(n) {
     const m = notifMeta(n);
-    const lbl = String(n?.badge_label || m.badge_label || "").trim();
-    if (lbl) return lbl;
+    if (Array.isArray(m.badges) && m.badges.length) {
+      return m.badges
+        .map(b => {
+          const code = String(b?.code || "").trim();
+          const label = String(b?.label || (global.PoE2Badges && global.PoE2Badges.labelOf(code)) || BADGE_LABEL_MAP[code] || "").trim();
+          const icon = String(b?.icon || (global.PoE2Badges && global.PoE2Badges.iconUrl(code)) || BADGE_ICON_MAP[code] || "").trim();
+          return label ? { code, label, icon } : null;
+        })
+        .filter(Boolean);
+    }
     const code = String(n?.badge_code || m.badge_code || "").trim();
-    return BADGE_LABEL_MAP[code] || "";
+    const lbl = String(n?.badge_label || m.badge_label || (global.PoE2Badges && global.PoE2Badges.labelOf(code)) || BADGE_LABEL_MAP[code] || "").trim();
+    if (!lbl) return [];
+    const icon = String(n?.badge_icon || m.badge_icon || (global.PoE2Badges && global.PoE2Badges.iconUrl(code)) || BADGE_ICON_MAP[code] || "").trim();
+    return [{ code, label: lbl, icon }];
+  }
+
+  function notifBadgeLabel(n) {
+    const list = notifBadgeList(n);
+    return list.length ? list.map(x => x.label).join(" · ") : "";
   }
 
   function notifRewardText(n) {
@@ -561,10 +613,17 @@
       const unread = !n.is_read && !n.read_at;
       const rewardTxt = notifRewardText(n);
       const verTxt = notifVersion(n);
+      const badges = notifBadgeList(n);
+      const primaryIcon = badges.length && badges[0].icon ? badges[0].icon : "";
       const reward = rewardTxt ? `<span class="notif-item-reward">${eHtml(rewardTxt)}</span>` : "";
+      const badgeChip = badges.length
+        ? `<span class="notif-item-badge">${eHtml(badges.map(b => b.label).join(" · "))}</span>`
+        : "";
       return `
         <button type="button" class="notif-item ${unread ? "is-unread" : ""}" role="menuitem" onclick="PoE2Wishlist.onClickNotification(${id})">
-          <span class="notif-item-dot" aria-hidden="true"></span>
+          ${primaryIcon
+            ? `<img class="notif-item-emblem" src="${eAttr(primaryIcon)}" alt="" loading="lazy" />`
+            : `<span class="notif-item-dot" aria-hidden="true"></span>`}
           <span class="notif-item-main">
             <span class="notif-item-title">${eHtml(n.title || "站内通知")}</span>
             ${n.body ? `<span class="notif-item-body">${eHtml(n.body)}</span>` : ""}
@@ -572,6 +631,7 @@
               <span>${eHtml(formatRelativeTime(n.created_at))}</span>
               ${verTxt ? `<span class="mono-num">${eHtml(verTxt)}</span>` : ""}
               ${reward}
+              ${badgeChip}
             </span>
           </span>
         </button>`;
@@ -605,6 +665,8 @@
     if (wishId > 0) {
       if (typeof global.switchWorkspace === "function") global.switchWorkspace("wishes");
       setTimeout(() => openWishDetail(wishId), 80);
+    } else if (item.kind === "admin_reward" || String(item.link || "").includes("wallet=1")) {
+      if (typeof global.openWalletModal === "function") global.openWalletModal(true);
     } else if (typeof global.switchWorkspace === "function") {
       global.switchWorkspace("wishes");
     }
@@ -637,34 +699,41 @@
 
     const rewardRows = [];
     const rwdTxt = notifRewardText(celeb);
-    const badgeLbl = notifBadgeLabel(celeb);
+    const badgeList = notifBadgeList(celeb);
     const verTxt = notifVersion(celeb);
     if (rwdTxt) {
       rewardRows.push(`<div class="wl-celeb-reward-row"><span class="wl-celeb-reward-k">永不过期奖励</span><span class="wl-celeb-reward-v">${eHtml(rwdTxt)}</span></div>`);
     }
-    if (badgeLbl) {
-      rewardRows.push(`<div class="wl-celeb-reward-row"><span class="wl-celeb-reward-k">解锁共创勋章</span><span class="wl-author-badge">${eHtml(badgeLbl)}</span></div>`);
+    if (badgeList.length) {
+      const pills = badgeList
+        .map(b => `<span class="wl-author-badge">${b.icon ? `<img class="badge-inline-ic" src="${eAttr(b.icon)}" alt="" />` : ""}<span>${eHtml(b.label)}</span></span>`)
+        .join(" ");
+      rewardRows.push(`<div class="wl-celeb-reward-row"><span class="wl-celeb-reward-k">解锁荣誉勋章</span><span class="wl-celeb-badge-group">${pills}</span></div>`);
     }
     if (verTxt) {
       rewardRows.push(`<div class="wl-celeb-reward-row"><span class="wl-celeb-reward-k">兑现版本</span><span class="wl-ver-pill mono-num">${eHtml(verTxt)}</span></div>`);
     }
 
     const wishId = Number(celeb.wish_id || 0);
-    box.innerHTML = `
-      <div class="wl-celeb-crest" aria-hidden="true">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    const heroIcon = badgeList.length && badgeList[0].icon ? badgeList[0].icon : "";
+    const crestInner = heroIcon
+      ? `<img class="wl-celeb-emblem" src="${eAttr(heroIcon)}" alt="${eAttr(badgeList[0].label)}" />`
+      : `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
           <path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
           <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
           <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
-        </svg>
-      </div>
+        </svg>`;
+    const isManualReward = celeb.kind === "admin_reward" || wishId <= 0;
+    box.innerHTML = `
+      <div class="wl-celeb-crest ${heroIcon ? "has-emblem" : ""}" aria-hidden="true">${crestInner}</div>
       <h2 class="wl-celeb-title">${eHtml(celeb.title || "你的许愿已进入兑现阶段")}</h2>
       <p class="wl-celeb-desc">${eHtml(celeb.body || "感谢你与流放实验室共创，奖励已自动发放到你的账户中。")}</p>
       ${rewardRows.length ? `<div class="wl-celeb-rewards">${rewardRows.join("")}</div>` : ""}
       <div class="wl-celeb-actions">
         ${wishId > 0 ? `<button type="button" class="btn btn-primary" onclick="PoE2Wishlist.celebrationOpenWish(${wishId})">查看我的许愿</button>` : ""}
-        <button type="button" class="btn btn-gold-outline" onclick="PoE2Wishlist.celebrationGeneratePoster()">生成愿望成真纪念图</button>
+        ${wishId > 0 ? `<button type="button" class="btn btn-gold-outline" onclick="PoE2Wishlist.celebrationGeneratePoster()">生成愿望成真纪念图</button>` : ""}
+        ${isManualReward ? `<button type="button" class="btn btn-primary" onclick="PoE2Wishlist.celebrationOpenWallet()">打开我的勋章墙</button>` : ""}
         <button type="button" class="btn" onclick="PoE2Wishlist.closeCelebrationModal()">收下奖励</button>
       </div>`;
 
@@ -696,6 +765,15 @@
     if (bg) bg.classList.remove("open");
     if (typeof global.switchWorkspace === "function") global.switchWorkspace("wishes");
     if (wishId > 0) setTimeout(() => openWishDetail(wishId), 80);
+  }
+
+  function celebrationOpenWallet() {
+    ackCelebrationPopup();
+    const bg = document.getElementById("wish-celebration-modal");
+    if (bg) bg.classList.remove("open");
+    if (typeof global.openWalletModal === "function") {
+      global.openWalletModal(true);
+    }
   }
 
   async function celebrationGeneratePoster() {
@@ -1085,7 +1163,7 @@
             <div class="wl-card-foot">
               <div class="wl-card-foot-left">
                 <span class="wl-card-author">@${eHtml(authorNameOf(w))}</span>
-                ${badgeLbl ? `<span class="wl-author-badge">${eHtml(badgeLbl)}</span>` : ""}
+                ${renderAuthorBadgePill(w)}
                 <span>${eHtml(formatRelativeTime(w.created_at))}</span>
                 <span class="wl-foot-stat mono-num" title="评论数">${SVG.comment}<span>${commentCnt}</span></span>
                 ${attList.length ? `<span class="wl-foot-stat mono-num" title="附带截图">${SVG.image}<span>${attList.length}</span></span>` : ""}
@@ -1199,7 +1277,7 @@
                     </div>
                     <div class="wl-kb-card-title">${eHtml(w.title || "")}</div>
                     <div class="wl-kb-card-foot">
-                      <span>@${eHtml(authorNameOf(w))}${badgeLbl ? ` <span class="wl-author-badge">${eHtml(badgeLbl)}</span>` : ""}</span>
+                      <span>@${eHtml(authorNameOf(w))}${badgeLbl ? " " + renderAuthorBadgePill(w) : ""}</span>
                       <span class="mono-num" style="color:var(--gold-strong);font-weight:700;display:inline-flex;align-items:center;gap:2px">${SVG.upArrow}${Number(w.vote_count || 0)}</span>
                     </div>
                   </button>`;
@@ -1232,7 +1310,7 @@
                 <div class="wl-hof-row">
                   <span class="wl-hof-rank mono-num ${idx < 3 ? "top-3" : ""}">#${idx + 1}</span>
                   <div class="wl-hof-info">
-                    <div class="wl-hof-name">@${eHtml(u.username || u.author_name || "流放者")} ${bLbl ? `<span class="wl-author-badge">${eHtml(bLbl)}</span>` : ""}</div>
+                    <div class="wl-hof-name">@${eHtml(u.username || u.author_name || "流放者")} ${renderAuthorBadgePill(u)}</div>
                     <div class="wl-hof-sub mono-num">已上线 ${shippedCnt} 项${adoptedCnt ? ` · 采纳 ${adoptedCnt}` : ""}</div>
                   </div>
                 </div>`;
@@ -1267,7 +1345,7 @@
                       </span>
                       <span class="wl-cl-row-credit">
                         <span>提案人 @${eHtml(authorNameOf(w))}</span>
-                        ${bLbl ? `<span class="wl-author-badge">${eHtml(bLbl)}</span>` : ""}
+                        ${renderAuthorBadgePill(w)}
                         <span class="mono-num" style="color:var(--gold-strong);display:inline-flex;align-items:center;gap:2px">${SVG.upArrow}${Number(w.vote_count || 0)}</span>
                       </span>
                     </button>`;
@@ -1848,7 +1926,7 @@
             <span class="wl-comment-user">
               <strong style="color:var(--text)">@${eHtml(authorNameOf(c))}</strong>
               ${isAdmin ? '<span class="wl-admin-chip">官方</span>' : ""}
-              ${cBadge ? `<span class="wl-author-badge">${eHtml(cBadge)}</span>` : ""}
+              ${renderAuthorBadgePill(c)}
               ${intentLbl ? `<span class="wl-intent-tag">${eHtml(intentLbl)}</span>` : ""}
             </span>
             <span>${eHtml(formatRelativeTime(c.created_at))}</span>
@@ -1864,7 +1942,7 @@
         <h2 class="wl-detail-title">${eHtml(w.title || "")}</h2>
         <div class="wl-detail-meta">
           <span class="wl-card-author">@${eHtml(authorNameOf(w))}</span>
-          ${badgeLbl ? `<span class="wl-author-badge">${eHtml(badgeLbl)}</span>` : ""}
+          ${renderAuthorBadgePill(w)}
           <span>${eHtml(formatRelativeTime(w.created_at))}</span>
           <span class="wl-realm-pill">${eHtml(clientLabel)} · ${eHtml(realmLabel)}</span>
         </div>
@@ -2372,6 +2450,7 @@
     showCelebrationModal,
     closeCelebrationModal,
     celebrationOpenWish,
+    celebrationOpenWallet,
     celebrationGeneratePoster,
     BADGE_LABEL_MAP,
   };

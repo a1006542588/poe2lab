@@ -46,9 +46,12 @@ function togglePlazaFav(shareId, btn) {
 }
 
 function plazaAuthorBadgeHtml(s) {
-  const lbl = String(s?.author_badge_label || "").trim();
+  const code = String(s?.author_badge || "").trim();
+  const lbl = String(s?.author_badge_label || (window.PoE2Badges ? window.PoE2Badges.labelOf(code) : "") || "").trim();
   if (!lbl) return "";
-  return `<span class="plaza-author-badge" title="流放实验室共创勋章">${escHtml(lbl)}</span>`;
+  const icon = String(s?.author_badge_icon || (window.PoE2Badges ? window.PoE2Badges.iconUrl(code) : "") || "").trim();
+  const icHtml = icon ? `<img class="badge-inline-ic" src="${escHtml(icon)}" alt="" loading="lazy" />` : "";
+  return `<span class="plaza-author-badge" title="流放实验室共创勋章：${escHtml(lbl)}">${icHtml}<span>${escHtml(lbl)}</span></span>`;
 }
 
 function plazaBadges(s) {

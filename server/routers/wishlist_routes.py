@@ -46,12 +46,76 @@ admin_router = APIRouter(prefix="/api/admin/wishes", tags=["admin-wishlist"])
 # ---------------------------------------------------------------------------
 # 常量字典与防刷参数（模块级常量便于测试覆盖与运维微调）
 # ---------------------------------------------------------------------------
-BADGE_CATALOG: dict[str, str] = {
-    "pioneer": "先驱建言人",
-    "cocreator": "流放共创者",
-    "bug_hunter": "Bug 猎手",
-    "catalyst": "热心助力官",
-}
+BADGE_META: list[dict[str, str]] = [
+    {
+        "code": "pioneer",
+        "label": "先驱建言人",
+        "desc": "首次许愿或功能建议被官方采纳排期解锁",
+        "icon": "/static/badges/pioneer.png",
+        "tone": "emerald",
+        "category": "wishlist",
+    },
+    {
+        "code": "cocreator",
+        "label": "流放共创者",
+        "desc": "提出的功能建议或共创方案正式实装上线",
+        "icon": "/static/badges/cocreator.png",
+        "tone": "gold",
+        "category": "wishlist",
+    },
+    {
+        "code": "bug_hunter",
+        "label": "Bug 猎手",
+        "desc": "提交关键 Bug 报错或兼容问题并协助确认修复",
+        "icon": "/static/badges/bug_hunter.png",
+        "tone": "crimson",
+        "category": "wishlist",
+    },
+    {
+        "code": "catalyst",
+        "label": "热心助力官",
+        "desc": "积极为社区高票许愿助力或深度参与交流共建",
+        "icon": "/static/badges/catalyst.png",
+        "tone": "teal",
+        "category": "community",
+    },
+    {
+        "code": "patch_partner",
+        "label": "补丁共建者",
+        "desc": "贡献物价数据、汉化校对或客户端功能补丁",
+        "icon": "/static/badges/patch_partner.png",
+        "tone": "sapphire",
+        "category": "contributor",
+    },
+    {
+        "code": "founder",
+        "label": "创世元老",
+        "desc": "流放实验室早期核心共建者与先锋成员",
+        "icon": "/static/badges/founder.png",
+        "tone": "amethyst",
+        "category": "honor",
+    },
+    {
+        "code": "patron",
+        "label": "星火赞助人",
+        "desc": "支持服务器运维与流放实验室持续迭代的赞助者",
+        "icon": "/static/badges/patron.png",
+        "tone": "amber",
+        "category": "honor",
+    },
+    {
+        "code": "guide_master",
+        "label": "构筑宗师",
+        "desc": "分享优质 PoE2 1.0 开荒/终局构筑或做装攻略",
+        "icon": "/static/badges/guide_master.png",
+        "tone": "cobalt",
+        "category": "community",
+    },
+]
+
+BADGE_META_MAP: dict[str, dict[str, str]] = {item["code"]: item for item in BADGE_META}
+
+BADGE_CATALOG: dict[str, str] = {item["code"]: item["label"] for item in BADGE_META}
 
 WISH_CATEGORIES: dict[str, str] = {
     "desktop_overlay": "桌面悬浮窗",
@@ -77,7 +141,7 @@ USER_COMMENT_INTENT_TAGS = {"scenario", "endorse", "verified"}
 ALL_COMMENT_INTENT_TAGS = {"scenario", "endorse", "verified", "official", "system"}
 INTERNAL_PRIORITIES = {"", "P0", "P1", "P2", "P3"}
 INTERNAL_EFFORTS = {"", "S", "M", "L"}
-CELEBRATION_KINDS = ("wish_adopted", "wish_shipped", "wish_reward", "wish_voted_shipped")
+CELEBRATION_KINDS = ("wish_adopted", "wish_shipped", "wish_reward", "wish_voted_shipped", "admin_reward")
 
 WISH_USER_DAILY_LIMIT = 3
 WISH_USER_COOLDOWN_SEC = 60
@@ -137,6 +201,11 @@ def parse_user_badges(raw: str | None) -> list[str]:
 
 def badge_label(code: str | None) -> str:
     return BADGE_CATALOG.get((code or "").strip(), "")
+
+
+def badge_icon(code: str | None) -> str:
+    meta = BADGE_META_MAP.get((code or "").strip())
+    return meta["icon"] if meta else ""
 
 
 def _safe_json_list(raw: str | None) -> list[Any]:
@@ -440,6 +509,7 @@ def _serialize_public_wish(
         "author_name": w.author_name,
         "author_badge": badge,
         "author_badge_label": badge_label(badge),
+        "author_badge_icon": badge_icon(badge),
         "author_adopted_count": author_adopted.get(w.user_id, 0) if w.user_id is not None else 0,
         "is_author": is_author,
         "can_delete": can_delete,
@@ -469,6 +539,7 @@ def _serialize_public_wish(
         "reward_vision_bonus": int(w.reward_vision_bonus or 0),
         "reward_badge": w.reward_badge or "",
         "reward_badge_label": badge_label(w.reward_badge),
+        "reward_badge_icon": badge_icon(w.reward_badge),
         "reward_granted_at": _iso_utc(w.reward_granted_at),
         "created_at": _iso_utc(w.created_at),
         "updated_at": _iso_utc(w.updated_at),
@@ -532,6 +603,7 @@ def _serialize_comment(c: WishComment, author_badges: dict[int, str], *, include
         "author_name": c.author_name,
         "author_badge": badge,
         "author_badge_label": badge_label(badge),
+        "author_badge_icon": badge_icon(badge),
         "is_official": bool(c.is_official),
         "is_system_event": bool(c.is_system_event),
         "intent_tag": c.intent_tag,
@@ -868,6 +940,7 @@ def api_wishes_summary(
                 "total_votes": int(v_sum or 0),
                 "equipped_badge": eq_b,
                 "equipped_badge_label": badge_label(eq_b),
+                "equipped_badge_icon": badge_icon(eq_b),
                 "badges": parse_user_badges(u.badges_json),
             }
         )
@@ -894,6 +967,7 @@ def api_wishes_summary(
         "hall_of_fame": hall_of_fame,
         "categories": [{"id": k, "label": v} for k, v in WISH_CATEGORIES.items()],
         "badge_catalog": BADGE_CATALOG,
+        "badge_meta": BADGE_META,
     }
 
 
@@ -1610,6 +1684,7 @@ def api_equip_user_badge(
         "ok": True,
         "equipped_badge": code,
         "equipped_badge_label": badge_label(code),
+        "equipped_badge_icon": badge_icon(code),
         "badges": unlocked,
     }
 

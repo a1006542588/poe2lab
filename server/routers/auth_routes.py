@@ -40,6 +40,8 @@ from server.models import (
 )
 from server.routers.wishlist_routes import (
     BADGE_CATALOG,
+    BADGE_META,
+    badge_icon,
     get_user_notification_summary,
     parse_user_badges,
 )
@@ -94,6 +96,7 @@ def serialize_user(user: User) -> dict:
         "badges": parse_user_badges(getattr(user, "badges_json", "[]")),
         "equipped_badge": eq_badge,
         "equipped_badge_label": BADGE_CATALOG.get(eq_badge, ""),
+        "equipped_badge_icon": badge_icon(eq_badge),
         "email_notify_wish": bool(getattr(user, "email_notify_wish", True)),
         "created_at": user.created_at.isoformat() if user.created_at else "",
     }
@@ -415,6 +418,7 @@ def me(request: Request, user: User | None = Depends(get_optional_user), db: Ses
         "user": serialize_user(user) if user else None,
         "quota": quota,
         "notifications": notifications,
+        "badge_catalog": BADGE_META,
         "site": {
             "name": settings.site_name,
             "free_beta_mode": bool(policy["free_beta_mode"]),

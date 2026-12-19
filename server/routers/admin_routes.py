@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
@@ -23,8 +24,33 @@ from server.billing import (
 from server.atlas import reload_atlas_db
 from server.auth import require_admin
 from server.database import get_db
-from server.mailer import get_email_config, save_email_config, send_verification_code_email
-from server.models import AiFeedback, EmailVerificationCode, GuestUsageLog, LLMModel, RedeemCode, UsageLog, User, Wish
+from server.mailer import (
+    get_email_config,
+    is_smtp_configured,
+    save_email_config,
+    send_admin_reward_email,
+    send_verification_code_email,
+)
+from server.models import (
+    AdminRewardLog,
+    AiFeedback,
+    EmailVerificationCode,
+    GuestUsageLog,
+    LLMModel,
+    RedeemCode,
+    UsageLog,
+    User,
+    UserNotification,
+    Wish,
+)
+from server.routers.wishlist_routes import (
+    BADGE_CATALOG,
+    BADGE_META,
+    badge_icon,
+    parse_user_badges,
+)
+
+logger = logging.getLogger("poe2lab.admin")
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -92,6 +118,31 @@ class UpdateUserReq(BaseModel):
     role: str | None = None
 
 
+class GrantRewardReq(BaseModel):
+    delta_text_quota: int = Field(default=0, ge=-1000, le=5000)
+    delta_vision_quota: int = Field(default=0, ge=-1000, le=5000)
+    grant_badges: list[str] = Field(default_factory=list)
+    revoke_badges: list[str] = Field(default_factory=list)
+    equip_badge: str | None = Field(default=None, max_length=32)
+    auto_equip: bool = True
+    title: str = Field(default="", max_length=120)
+    reason: str = Field(default="", max_length=300)
+    send_notification: bool = True
+    send_email: bool = False
+
+
+def _send_admin_reward_email_safe(cfg: dict, to_email: str, **kwargs) -> None:
+    try:
+        send_admin_reward_email(cfg, to_email, **kwargs)
+    except Exception as exc:
+        logger.warning("Failed to send admin reward email to %s: %s", to_email, exc)
+
+
+@router.get("/badges")
+def admin_list_badges(_admin: User = Depends(require_admin)):
+    return {"ok": True, "badges": BADGE_META}
+
+
 @router.get("/users")
 def admin_list_users(q: str = "", _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     stmt = select(User).order_by(desc(User.id)).limit(200)
@@ -99,7 +150,10 @@ def admin_list_users(q: str = "", _admin: User = Depends(require_admin), db: Ses
         like = f"%{q.strip()}%"
         stmt = select(User).where((User.username.ilike(like)) | (User.email.ilike(like))).order_by(desc(User.id)).limit(200)
     users = db.execute(stmt).scalars().all()
+    email_cfg = get_email_config(db)
     return {
+        "badge_catalog": BADGE_META,
+        "smtp_configured": is_smtp_configured(email_cfg),
         "users": [
             {
                 "id": u.id,
@@ -110,12 +164,285 @@ def admin_list_users(q: str = "", _admin: User = Depends(require_admin), db: Ses
                 "balance_cny": micro_to_cny(u.balance_micro_cny),
                 "total_spent_cny": micro_to_cny(u.total_spent_micro_cny),
                 "total_requests": u.total_requests,
+                "bonus_text_quota": int(getattr(u, "bonus_text_quota", 0) or 0),
+                "bonus_vision_quota": int(getattr(u, "bonus_vision_quota", 0) or 0),
+                "badges": parse_user_badges(getattr(u, "badges_json", "[]")),
+                "equipped_badge": (getattr(u, "equipped_badge", "") or "").strip(),
+                "equipped_badge_label": BADGE_CATALOG.get((getattr(u, "equipped_badge", "") or "").strip(), ""),
+                "equipped_badge_icon": badge_icon(getattr(u, "equipped_badge", "")),
                 "register_ip": u.register_ip,
                 "created_at": u.created_at.isoformat() if u.created_at else "",
                 "last_login_at": u.last_login_at.isoformat() if u.last_login_at else "",
             }
             for u in users
-        ]
+        ],
+    }
+
+
+@router.post("/users/{user_id}/grant_reward")
+def admin_grant_user_reward(
+    user_id: int,
+    req: GrantRewardReq,
+    bg: BackgroundTasks,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    target = db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="用户不存在")
+
+    grant_codes: list[str] = []
+    for raw_c in req.grant_badges or []:
+        c = str(raw_c or "").strip()
+        if not c:
+            continue
+        if c not in BADGE_CATALOG:
+            raise HTTPException(status_code=400, detail=f"未知荣誉徽章编码：{c}")
+        if c not in grant_codes:
+            grant_codes.append(c)
+
+    revoke_codes: list[str] = []
+    for raw_c in req.revoke_badges or []:
+        c = str(raw_c or "").strip()
+        if not c:
+            continue
+        if c not in BADGE_CATALOG:
+            raise HTTPException(status_code=400, detail=f"未知荣誉徽章编码：{c}")
+        if c not in revoke_codes and c not in grant_codes:
+            revoke_codes.append(c)
+
+    equip_req = req.equip_badge.strip() if isinstance(req.equip_badge, str) else None
+    if equip_req and equip_req not in BADGE_CATALOG:
+        raise HTTPException(status_code=400, detail=f"未知佩戴徽章编码：{equip_req}")
+
+    old_text = max(0, int(getattr(target, "bonus_text_quota", 0) or 0))
+    old_vision = max(0, int(getattr(target, "bonus_vision_quota", 0) or 0))
+    new_text = max(0, old_text + int(req.delta_text_quota or 0))
+    new_vision = max(0, old_vision + int(req.delta_vision_quota or 0))
+    actual_dt = new_text - old_text
+    actual_dv = new_vision - old_vision
+
+    current_badges = parse_user_badges(getattr(target, "badges_json", "[]"))
+    newly_granted: list[str] = []
+    for c in grant_codes:
+        if c not in current_badges:
+            current_badges.append(c)
+            newly_granted.append(c)
+
+    actually_revoked: list[str] = []
+    if revoke_codes:
+        revoke_set = set(revoke_codes)
+        kept: list[str] = []
+        for c in current_badges:
+            if c in revoke_set:
+                actually_revoked.append(c)
+            else:
+                kept.append(c)
+        current_badges = kept
+
+    old_equipped = (getattr(target, "equipped_badge", "") or "").strip()
+    new_equipped = old_equipped
+    if new_equipped and new_equipped not in current_badges:
+        new_equipped = ""
+
+    if equip_req is not None:
+        if equip_req == "":
+            new_equipped = ""
+        else:
+            if equip_req not in current_badges:
+                raise HTTPException(status_code=400, detail=f"无法佩戴未拥有的徽章：{BADGE_CATALOG.get(equip_req, equip_req)}")
+            new_equipped = equip_req
+    elif req.auto_equip and newly_granted and not new_equipped:
+        new_equipped = newly_granted[0]
+
+    has_change = bool(
+        actual_dt != 0
+        or actual_dv != 0
+        or newly_granted
+        or actually_revoked
+        or new_equipped != old_equipped
+    )
+    if not has_change:
+        raise HTTPException(status_code=400, detail="未检测到任何实际变更（用户可能已拥有所选徽章或额度变动为 0）")
+
+    target.bonus_text_quota = new_text
+    target.bonus_vision_quota = new_vision
+    target.badges_json = json.dumps(current_badges, ensure_ascii=False)
+    target.equipped_badge = new_equipped
+
+    reason_text = (req.reason or "").strip() or "感谢你对流放实验室的共创与支持！"
+    has_positive_award = bool(actual_dt > 0 or actual_dv > 0 or newly_granted)
+
+    reward_parts: list[str] = []
+    if actual_dt > 0:
+        reward_parts.append(f"+{actual_dt} 次 AI 对话")
+    if actual_dv > 0:
+        reward_parts.append(f"+{actual_dv} 次 AI 视觉识图")
+    reward_summary = " · ".join(reward_parts)
+    badge_labels = [BADGE_CATALOG.get(c, c) for c in newly_granted]
+    primary_badge = newly_granted[0] if newly_granted else ""
+
+    notif_title = (req.title or "").strip()
+    if not notif_title:
+        if newly_granted and reward_parts:
+            notif_title = f"荣获「{badge_labels[0]}」勋章与专属共创奖励"
+        elif newly_granted:
+            notif_title = f"恭喜解锁荣誉勋章「{' · '.join(badge_labels)}」"
+        else:
+            notif_title = "收到流放实验室专属 AI 加油包奖励"
+
+    notif_body = reason_text
+    notified = False
+    if req.send_notification and has_positive_award:
+        meta = {
+            "reward_text": max(0, actual_dt),
+            "reward_vision": max(0, actual_dv),
+            "badge_code": primary_badge,
+            "badge_label": BADGE_CATALOG.get(primary_badge, ""),
+            "badge_icon": badge_icon(primary_badge),
+            "badges": [
+                {
+                    "code": c,
+                    "label": BADGE_CATALOG.get(c, c),
+                    "icon": badge_icon(c),
+                }
+                for c in newly_granted
+            ],
+            "reason": reason_text,
+            "operator_name": admin.username,
+        }
+        db.add(
+            UserNotification(
+                user_id=target.id,
+                kind="admin_reward",
+                title=notif_title[:160],
+                body=notif_body[:800],
+                link="/?wallet=1",
+                wish_id=None,
+                ref_id="",
+                meta_json=json.dumps(meta, ensure_ascii=False),
+                is_read=False,
+                popup_shown=False,
+            )
+        )
+        notified = True
+
+    email_queued = False
+    email_cfg = get_email_config(db) if req.send_email else None
+    if req.send_email and has_positive_award and (target.email or "").strip() and is_smtp_configured(email_cfg):
+        bg.add_task(
+            _send_admin_reward_email_safe,
+            email_cfg,
+            target.email.strip(),
+            username=target.username,
+            title=notif_title,
+            reason=reason_text,
+            reward_summary=reward_summary,
+            badge_labels=badge_labels,
+        )
+        email_queued = True
+
+    log_row = AdminRewardLog(
+        recipient_user_id=target.id,
+        operator_id=admin.id,
+        operator_name=admin.username,
+        delta_text_quota=actual_dt,
+        delta_vision_quota=actual_dv,
+        granted_badges_json=json.dumps(newly_granted, ensure_ascii=False),
+        revoked_badges_json=json.dumps(actually_revoked, ensure_ascii=False),
+        equipped_badge_after=new_equipped,
+        reason=reason_text[:300],
+        notified=notified,
+        emailed=email_queued,
+    )
+    db.add(log_row)
+    db.commit()
+    db.refresh(log_row)
+
+    return {
+        "ok": True,
+        "log_id": log_row.id,
+        "user": {
+            "id": target.id,
+            "username": target.username,
+            "bonus_text_quota": target.bonus_text_quota,
+            "bonus_vision_quota": target.bonus_vision_quota,
+            "badges": current_badges,
+            "equipped_badge": new_equipped,
+            "equipped_badge_label": BADGE_CATALOG.get(new_equipped, ""),
+            "equipped_badge_icon": badge_icon(new_equipped),
+        },
+        "applied": {
+            "delta_text_quota": actual_dt,
+            "delta_vision_quota": actual_dv,
+            "newly_granted": newly_granted,
+            "actually_revoked": actually_revoked,
+            "notified": notified,
+            "email_queued": email_queued,
+        },
+    }
+
+
+@router.get("/reward_logs")
+def admin_list_reward_logs(
+    user_id: int | None = None,
+    limit: int = 50,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    lim = max(1, min(200, int(limit or 50)))
+    stmt = select(AdminRewardLog).order_by(desc(AdminRewardLog.id)).limit(lim)
+    if user_id is not None:
+        stmt = stmt.where(AdminRewardLog.recipient_user_id == int(user_id))
+    rows = db.execute(stmt).scalars().all()
+    uids = sorted({r.recipient_user_id for r in rows})
+    uname_map: dict[int, str] = {}
+    if uids:
+        for uid, uname in db.execute(select(User.id, User.username).where(User.id.in_(uids))).all():
+            uname_map[int(uid)] = uname
+
+    def _load_codes(raw: str) -> list[dict[str, str]]:
+        try:
+            arr = json.loads(raw or "[]")
+            if not isinstance(arr, list):
+                return []
+            return [
+                {
+                    "code": str(c),
+                    "label": BADGE_CATALOG.get(str(c), str(c)),
+                    "icon": badge_icon(str(c)),
+                }
+                for c in arr
+                if str(c).strip()
+            ]
+        except Exception:
+            return []
+
+    return {
+        "ok": True,
+        "logs": [
+            {
+                "id": r.id,
+                "recipient_user_id": r.recipient_user_id,
+                "recipient_username": uname_map.get(r.recipient_user_id, f"#{r.recipient_user_id}"),
+                "operator_name": r.operator_name,
+                "delta_text_quota": r.delta_text_quota,
+                "delta_vision_quota": r.delta_vision_quota,
+                "granted_badges": _load_codes(r.granted_badges_json),
+                "revoked_badges": _load_codes(r.revoked_badges_json),
+                "equipped_badge_after": r.equipped_badge_after,
+                "reason": r.reason,
+                "notified": bool(r.notified),
+                "emailed": bool(r.emailed),
+                "created_at": r.created_at.isoformat() if r.created_at else "",
+            }
+            for r in rows
+        ],
     }
 
 

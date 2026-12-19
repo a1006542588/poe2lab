@@ -5,6 +5,9 @@ async function init() {
     fetch("/api/hover_data?scope=keywords").then(r => r.json()).catch(() => ({})),
   ]);
 
+  if (authData.badge_catalog && window.PoE2Badges) {
+    window.PoE2Badges.syncCatalog(authData.badge_catalog);
+  }
   CURRENT_USER = authData.authenticated ? authData.user : null;
   CURRENT_QUOTA = authData.quota || null;
   adoptOldBuilds();
@@ -14,6 +17,12 @@ async function init() {
   if (window.PoE2Wishlist && typeof window.PoE2Wishlist.initFromBoot === "function") {
     window.PoE2Wishlist.initFromBoot(authData);
   }
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("wallet") === "1" && CURRENT_USER && typeof openWalletModal === "function") {
+      setTimeout(() => openWalletModal(true), 220);
+    }
+  } catch (_) {}
 
   HOVER_KEYWORDS = hoverData.keywords || {};
 
