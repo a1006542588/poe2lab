@@ -6230,6 +6230,23 @@
     await apiCall("market_open", prefillParams || null, Boolean(autoSearch));
   }
 
+  function openDropAtlas(opts) {
+    if (!window.PoE2DropAtlas) {
+      toast("掉落百科模块未加载");
+      return;
+    }
+    window.PoE2DropAtlas.openModal(Object.assign({
+      onSearchMarket(it) {
+        const isUnique = it.cat === "unique";
+        openMarketOverlay({
+          item_name: isUnique ? it.en : "",
+          item_type: isUnique ? (it.base || "") : it.en,
+          item_label: isUnique && it.base ? `${it.cn} · ${it.base}` : (it.cn || it.en),
+        }, true);
+      },
+    }, opts || {}));
+  }
+
   function openAffinityDict() {
     if (!window.PoE2Affinity) {
       toast("亲和词典模块未加载");
@@ -6573,6 +6590,7 @@
     },
     openBagOverlay,
     openMarketOverlay,
+    openDropAtlas,
     openAffinityDict,
     onRealmChanged,
     calibrateBagGrid,

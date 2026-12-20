@@ -66,5 +66,27 @@ updated: 2026-12-20
 
 ## 四、限定掉落与遗产暗金避坑铁律 (`poe2wiki` Cargo 数据库联动)
 
-1. **查暗金获取来源切勿瞎猜「世界掉落」**：本库已在 `output/rag_docs/09_poe2wiki_pinnacle_bosses_trials_and_drops.md` 沉淀来自 `poe2wiki.net` Cargo 的 **1,500+ 条限定掉落项** 与 **361 条合成/获取配方**。当玩家问「XX 暗金/血脉辅助在哪刷」时，优先检索引证其精确 Boss/区域出处。
+1. **查暗金获取来源切勿瞎猜「世界掉落」**：本库已在 `output/rag_docs/09_poe2wiki_pinnacle_bosses_trials_and_drops.md` 与 `output/rag_docs/12_poe2wiki_complete_drop_levels_and_boss_pools.md` 沉淀来自 `poe2wiki.net` Cargo 的 **1,221 件物品精确掉落出处（Boss 限定池 + 最低掉落怪物等级）** 与 **361 条获取配方**。当玩家问「XX 暗金/血脉辅助在哪刷、什么通货几级图掉」时，优先检索引证其精确 Boss/区域出处或怪物等级门槛。
 2. **识别老版本攻略/遗产数值**：本库已在 `output/rag_docs/11_poe2wiki_legacy_variants_and_patch_history.md` 收录 **551 条遗产暗金数值变动**（涵盖 `0.1.0 → 1.0.0` 全 68 个版本）。遇到玩家贴出旧版数值（例如 `Ab Aeterno` 0.4/0.5 旧词缀 vs 1.0 重做后 `Overencumbrance + Sprint 无视减速`）时，需主动提示版本迭代差异。
+
+---
+
+## 五、PoE2 1.0 通货 / 熔炉印记 / 预兆 最低掉落怪物等级 (`drop_level`) 里程碑速查
+
+> **数据来源**：`poe2wiki.net` 官方 Cargo `items` 表全量精确 `drop_level`（对应怪物/区域等级，非角色等级）。完整 1,221 项明细见 `output/rag_docs/12_poe2wiki_complete_drop_levels_and_boss_pools.md`。
+
+| 最低怪物/区域等级 | 对应进度 / 异界图阶 | 解锁的关键高价值通货 / 印记 / 预兆 / 宝石 |
+| :---: | :---: | :--- |
+| **Lv 5+** | 第一章开荒 | 崇高石 (`Exalted Orb`)、瓦尔宝珠 (`Vaal Orb`)、工匠石/磨刀石、次级符文 |
+| **Lv 12–16+** | 第一～二章 | 混沌石 (`Chaos Orb`)、机会石 (`Orb of Chance`)、机会碎片 |
+| **Lv 25+** | 第二章后期 | 低阶工匠石 (`Lesser Jeweller's Orb`)、低阶点金/增幅 |
+| **Lv 35+** | 第三章中期 | **神圣石 (`Divine Orb`)**、**卡兰德魔镜 (`Mirror of Kalandra`)**、剥离石 (`Orb of Annulment`)、普通灵核 |
+| **Lv 45–46+** | 第三～四章 | **高阶工匠石 (`Greater Jeweller's Orb`)**、**欣妮库拉发丝 (`Hinekora's Lock` Lv 46+)**、低阶熔炉印记 |
+| **Lv 65+** | **T1 异界起步** | **完美工匠石 (`Perfect Jeweller's Orb`)**、高阶混沌/增幅/蜕变、各类机制碑牌 (`Tablets`)、深渊凝视符文、低阶血瓶 |
+| **Lv 72+** | **T8+ 异界** | **高阶崇高石 (`Greater Exalted Orb`)**、高阶点金石、高阶精华 |
+| **Lv 75+** | **T11+ 异界** | **1.0 三大完美熔炉印记 (`Undying Hide` 不朽之皮 / `Sovereign Iron` 君王之铁 / `Eternal Gold` 永恒之金)**、**赛薇拉之血瓶 (`Bloodvial of Sevira`)** 及征服者三大城堡宝库产出、4 层丝克玛试炼 (`Lv 75+`) |
+| **Lv 78+** | **T14+ 异界** | **航海/维金残片高阶预兆 (`Saga Omens`)**、高阶探险日志 |
+| **Lv 79+** | **T15+ 异界** | **完美崇高石 (`Perfect Exalted Orb`)**、**完美混沌石 (`Perfect Chaos Orb`)**、**破裂宝珠 (`Fracturing Orb` · 须点出 Hidden Scars 击杀净化图怪物)** |
+| **Lv 80+** | **T16 / 照射+腐化图** | **20 级未切割技能宝石 (`Uncut Skill Gem Lv20`)**、**20 级未切割精魂宝石 (`Uncut Spirit Gem Lv20`)**（81–82 级图掉率更高）；80+ 级丝克玛可带 `The Last Flame` 保底刷 **`Temporalis`** |
+
+> **暗金装备最低掉落等级规律**：非 Boss 限定的「世界掉落暗金」直接继承其基底装备 (`Base Type`) 的 `drop_level`（例如基底 `drop_level = 65` 的终局底材暗金必须刷 `Lv 65+` 异界区域，无法在低级剧情掉落；而 `Headhunter` 猎首等特殊基底需对应区域等级或机会石博弈）。具体单件暗金可随时通过全站顶部「🎯 掉落百科」或 RAG 反查。

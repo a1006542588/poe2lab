@@ -1657,9 +1657,14 @@
             `${weightPillHtml}` +
           `</div>` +
           (state.bilingual && enFull ? `<div class="mkt-item-en-sub">${escHtml(enFull)}</div>` : "") +
-          ((statsHtml || propsHtml || openSlotsHtml || flagsHtml)
-            ? `<div class="mkt-badges-row">${statsHtml}${openSlotsHtml}${propsHtml}${flagsHtml}</div>`
-            : "") +
+          (() => {
+            const dropBadgeHtml = window.PoE2DropAtlas
+              ? window.PoE2DropAtlas.renderBadgeHtml(it.name_en || it.type_en, titleCn)
+              : "";
+            return (statsHtml || propsHtml || openSlotsHtml || flagsHtml || dropBadgeHtml)
+              ? `<div class="mkt-badges-row">${statsHtml}${openSlotsHtml}${propsHtml}${flagsHtml}${dropBadgeHtml}</div>`
+              : "";
+          })() +
           (modsHtml ? `<div class="mkt-mods-list">${modsHtml}</div>` : "") +
         `</div>` +
         `<div class="mkt-card-trade">` +
@@ -2464,7 +2469,33 @@
     });
   }
 
+  function openDropAtlas(opts) {
+    if (!window.PoE2DropAtlas) return;
+    closeDrawers();
+    window.PoE2DropAtlas.openModal(Object.assign({
+      onSearchMarket(it) {
+        const isUnique = it.cat === "unique";
+        selectItem({
+          g: isUnique ? "unique" : (it.cat || ""),
+          name: isUnique ? it.en : "",
+          type: isUnique ? (it.base || "") : it.en,
+          cn: isUnique && it.base ? `${it.cn} · ${it.base}` : (it.cn || it.en),
+          unique: isUnique,
+          en: isUnique && it.base ? `${it.en} ${it.base}` : it.en,
+        });
+        const tab = activeTab();
+        if (tab) {
+          tab.title = String(it.cn || it.en).slice(0, 14);
+          renderTabBar();
+        }
+        showToast(`已填入「${it.cn || it.en}」，正在检索…`);
+        runSearch();
+      },
+    }, opts || {}));
+  }
+
   window.PoE2MarketUI = {
+    openDropAtlas,
     openAffinityDict,
     toggleRealm,
     onRealmChanged,
@@ -2511,6 +2542,11 @@
     initResizeHandles();
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
+        const dropModal = document.getElementById("poe2-drop-atlas-modal");
+        if (dropModal && !dropModal.hidden) {
+          window.PoE2DropAtlas && window.PoE2DropAtlas.closeModal();
+          return;
+        }
         const affDict = document.getElementById("poe2-affinity-dict-modal");
         if (affDict && !affDict.hidden) {
           window.PoE2Affinity && window.PoE2Affinity.closeDictionaryModal();

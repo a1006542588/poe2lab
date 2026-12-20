@@ -29,12 +29,14 @@ function renderCrafting() {
     const sumHtml = c.summary_effect && !detailLines.join("").includes(c.summary_effect)
       ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:3px">${escHtml(c.summary_effect)}</div>`
       : "";
+    const dropBadge = window.PoE2DropAtlas ? window.PoE2DropAtlas.renderBadgeHtml(c.name_en, c.name) : "";
     return `<tr>
       <td>
         <div style="display:flex;align-items:center;gap:9px">
           ${imgHtml}
           <div style="min-width:0">
             <strong style="color:var(--gold-strong)">${escHtml(c.name)}</strong>
+            ${dropBadge ? `<div style="margin-top:3px">${dropBadge}</div>` : ""}
           </div>
         </div>
       </td>

@@ -1,0 +1,1588 @@
+---
+title: PoE2 1.0 全物品最低掉落怪物等级 & Boss 限定掉落池权威速查大全 (poe2wiki.net Cargo 全量同步)
+tags: [drop-level, boss-drops, currency-drop-level, unique-drops, poe2wiki, 掉落等级, Boss掉落, 暗金出处, 通货掉落等级]
+updated: 2026-12-20 14:05
+---
+
+# PoE2 1.0 全暗金 Boss 掉落池 & 通货/预兆/符文最低掉落怪物等级权威大全
+
+> 数据来源：`poe2wiki.net` Cargo `items` 全量同步（共 **1221** 件物品，覆盖暗金、通货、预兆、熔炉印记、血瓶、符文/灵魂核心、石板与圣物）。
+
+## 一、核心通货 / 印记 / 预兆 / 宝石「最低掉落怪物等级」里程碑总表
+
+| 最低怪物/区域等级 | 对应进度 / 异界阶位 | 新解锁核心高价值通货、预兆、印记与宝石 |
+| :---: | :--- | :--- |
+| **Lv 5+** | Act 1 | 崇高石 (`Exalted Orb`) |
+| **Lv 12+** | Act 1 后期 | 混沌石 (`Chaos Orb`)、机会石 (`Orb of Chance`)、瓦尔宝珠 |
+| **Lv 25+** | Act 2 | 低阶工匠石 (`Lesser Jeweller's Orb`) |
+| **Lv 35+** | Act 3 起 | **神圣石 (`Divine Orb`)、卡兰德的魔镜 (`Mirror of Kalandra`)、剥离石 (`Orb of Annulment`)**（升级印记 Sanguar Resin/Thread/Oil 仅限物等 ≤35） |
+| **Lv 45–46+** | Act 3–4 | 高阶工匠石 (`Greater Jeweller's Orb`, Lv45)、**希内库拉的发丝 (`Hinekora's Lock`, Lv46)** |
+| **Lv 65+** | **异界 T1 起** | **完美工匠石 (`Perfect Jeweller's Orb`)**、各类先驱石板、高阶深渊凝视符文 (`Amanamu's/Kurgal's/Tecrod's Gaze`) |
+| **Lv 72+** | **异界 T8 起** | **高阶崇高石 (`Greater Exalted Orb`)**、高阶混沌/富豪分级通货 |
+| **Lv 75+** | **异界 T11 起** | **完美熔炉印记 (`Undying Hide` 不朽之皮 / `Sovereign Iron` 君王之铁 / `Eternal Gold` 永恒之金)** 与 **领主血瓶 (`Bloodvial of Sevira/Eldra/Komaki/Rithva`)**（征服者城堡宝库/赛薇拉）、4 层丝克玛 |
+| **Lv 78+** | **异界 T14 起** | **航海传说预兆 (`Aldur's / Olroth's / Medved's Saga`)**（维金残片产出）、高阶圣物 |
+| **Lv 79+** | **异界 T15 起** | **完美崇高石 (`Perfect Exalted Orb`)、完美混沌石 (`Perfect Chaos Orb`)、破裂宝珠 (`Fracturing Orb`, 净化图 + Hidden Scars)** |
+| **Lv 80–82+** | **异界 T16 / 辐照腐化图** | **20 级未切割技能/精魂宝石**、全装备 T1 终局高物等底材（ilvl 81–82） |
+
+## 二、按 Boss / 机制分类的全部限定掉落清单（含掉率与出处）
+
+### 赛薇拉 (1.0 征服者巅峰) (`Sevira, Sovereign of Silas` · 8 项)
+- **入场/触发条件**：3 枚 Signet Keys → The Sanguar Sanctuary
+- **贝尔蒙德之灾 (Belmund's Bane)** [unique · 限定 · 掉率 4% (必出池)] — 1.0 巅峰首领「赛薇拉」限定掉落（掉率 4% (必出池)）
+- **苍白王谕 (Pale Sovereign's Demand)** [unique · Lv20+ · 掉率 14% (必出池)] — 1.0 巅峰首领「赛薇拉」限定掉落（掉率 14% (必出池)）
+- **鲜血摇篮 (Cradle of Blood)** [unique · Lv60+ · 掉率 14% (必出池)] — 1.0 巅峰首领「赛薇拉」限定掉落（掉率 14% (必出池)）
+- **漆黑之刃 (Sable Edge)** [unique · Lv65+ · 掉率 14% (必出池)] — 1.0 巅峰首领「赛薇拉」限定掉落（掉率 14% (必出池)）
+- **赛薇拉血瓶 (Bloodvial of Sevira)** [currency · Lv75+ · 掉率 100% (赛薇拉圣物室)] — 1.0 巅峰首领「赛薇拉」限定掉落（掉率 100% (赛薇拉圣物室)）
+- **赎罪 (Penance)** [unique · Lv65+ · 掉率 4% (必出池)] — 1.0 巅峰首领「赛薇拉」限定掉落（掉率 4% (必出池)）
+- **君主之缰 (Reins of the Lord)** [unique · Lv60+ · 掉率 25% (必出池)] — 1.0 巅峰首领「赛薇拉」限定掉落（掉率 25% (必出池)）
+- **贝尔蒙德的弹袋 (Belmund's Bandolier)** [unique · Lv60+ · 掉率 25% (必出池)] — 1.0 巅峰首领「赛薇拉」限定掉落（掉率 25% (必出池)）
+
+### 1.0 征服者城堡与三大军阀 (`Conquerors of Wraeclast Castles` · 18 项)
+- **入场/触发条件**：Laukoto / Eldra / Rithva 要塞宝库 (Lv 75+)
+- **不朽之皮 (Undying Hide)** [currency · Lv75+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **君王之铁 (Sovereign Iron)** [currency · Lv75+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **永恒之金 (Eternal Gold)** [currency · Lv75+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **纯黄之金 (Auric Gold)** [currency · Lv65+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **科马基血瓶 (Bloodvial of Komaki)** [currency · Lv75+] — 击败拉科托 (Laukoto) 后于 Morukoa 城堡宝库获取
+- **血色之铁 (Sanguine Iron)** [currency · Lv65+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **不治之皮 (Incurable Hide)** [currency · Lv65+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **艾德拉血瓶 (Bloodvial of Eldra)** [currency · Lv75+] — 击败艾德拉 (Eldra) 后于 Rathmire 城堡宝库获取
+- **原始血石 (Raw Bloodstone)** [currency · Lv65+] — 1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **里斯瓦血瓶 (Bloodvial of Rithva)** [currency · Lv75+] — 击败里斯瓦 (Rithva) 后于 Lazarin 城堡宝库获取
+- **血族油膏 (Sanguar Oil)** [currency · Lv9+] — 1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **朱砂之金 (Vermilion Gold)** [currency · Lv30+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **血族树脂 (Sanguar Resin)** [currency · Lv9+] — 1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **血族丝线 (Sanguar Thread)** [currency · Lv9+] — 1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **猩红之皮 (Scarlet Hide)** [currency · Lv30+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **赤红之铁 (Crimson Iron)** [currency · Lv30+] — 1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **秽恶圣餐 (Vile Communion)** [unique · Lv53+] — 1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **Mark of Silas** [currency · Lv65+] — 1.0《瓦尔克拉斯征服者》赛季遭遇产出
+
+### 神圣仲裁者 (起源高塔) (`The Arbiter of Divinity` · 6 项)
+- **入场/触发条件**：Origin Core → The Origin Tower
+- **完美信条 (Immaculate Adherence)** [unique · Lv30+ · 掉率 3% (必出池)] — 掉落自 神圣仲裁者 (起源高塔)（掉率 3% (必出池)）
+- **敏锐法令 (Decree of Acuity)** [unique · Lv65+ · 掉率 26.4% (必出池)] — 掉落自 神圣仲裁者 (起源高塔)（掉率 26.4% (必出池)）
+- **飞行法令 (Decree of Flight)** [unique · Lv65+ · 掉率 17.3% (必出池)] — 掉落自 神圣仲裁者 (起源高塔)（掉率 17.3% (必出池)）
+- **天选之人 (The Ordained)** [unique · Lv79+ · 掉率 6% (必出池)] — 掉落自 神圣仲裁者 (起源高塔)（掉率 6% (必出池)）
+- **机遇 (Opportunity)** [unique · Lv60+ · 掉率 17.3% (必出池)] — 掉落自 神圣仲裁者 (起源高塔)（掉率 17.3% (必出池)）
+- **忠诚法令 (Decree of Loyalty)** [unique · Lv70+ · 掉率 30% (必出池)] — 掉落自 神圣仲裁者 (起源高塔)（掉率 30% (必出池)）
+
+### 灰烬仲裁者 (燃烧独石) (`The Arbiter of Ash` · 6 项)
+- **入场/触发条件**：3 块 Crisis Fragments → The Burning Monolith
+- **公理不存 (Sine Aequo)** [unique · Lv65+] — 掉落自 灰烬仲裁者 (燃烧独石)
+- **无生之辱 (Morior Invictus)** [unique · Lv65+] — 掉落自 灰烬仲裁者 (燃烧独石)
+- **神圣之火 (Sacred Flame)** [unique · Lv25+] — 掉落自 灰烬仲裁者 (燃烧独石)
+- **无始之时 (Ab Aeterno)** [unique · Lv65+] — 掉落自 灰烬仲裁者 (燃烧独石)
+- **形单影只 (Solus Ipse)** [unique · Lv65+] — 掉落自 灰烬仲裁者 (燃烧独石)
+- **信念棱镜 (Prism of Belief)** [unique · Lv20+] — 掉落自 灰烬仲裁者 (燃烧独石)
+
+### 红皇后·阿兹里 (瓦尔神庙) (`Atziri, the Red Queen` · 20 项)
+- **入场/触发条件**：瓦尔神庙 Royal Access → Atziri's Chamber
+- **瓦尔催化注能装置 (Vaal Catalysing Infuser)** [currency · Lv1+] — 瓦尔神庙 3 阶以上黄金锻造房直接取走，亦可掉落自 Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **萃取石 (Orb of Extraction)** [currency · Lv1+] — Can be taken instead of using the crafting bench in an Extraction Chamber room in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **瓦尔培育宝珠 (Vaal Cultivation Orb)** [currency · Lv1+] — Can be taken instead of using the crafting bench in a Tier 3+ Sacrificial Chamber room (Apex of Oblation) in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **结晶腐化 (Crystallised Corruption)** [currency · Lv1+] — Can be taken instead of using the crafting bench in a Tier 3 Thaumaturge room (Thaumaturge's Cathedral) in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **建筑师宝珠 (Architect's Orb)** [currency · Lv1+] — Can be taken instead of using the crafting bench in a Tier 3 Corruption Chamber room (Locus of Corruption) in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **瓦尔铁匠注能装置 (Vaal Blacksmith's Infuser)** [currency · Lv1+] — 瓦尔神庙 3 阶以上黄金锻造房直接取走，亦可掉落自 Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **卡马萨之献祭宝珠 (Kamasa's Orb of Sacrifice)** [currency · Lv1+] — 击败红皇后阿兹里后，于瓦尔神庙皇家宝库掉落
+- **核心失稳装置 (Core Destabiliser)** [currency · Lv1+] — Can be taken instead of using the crafting bench in a Tier 3 Alchemy Lab room (Grand Phylactery) in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **血肉玄炉 (Flesh Crucible)** [unique · Lv20+] — 掉落自 击败红皇后阿兹里后于瓦尔神庙宝库掉落
+- **瓦尔护甲师注能装置 (Vaal Armourer's Infuser)** [currency · Lv1+] — 瓦尔神庙 3 阶以上黄金锻造房直接取走，亦可掉落自 Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **科佩克之献祭宝珠 (Kopec's Orb of Sacrifice)** [currency · Lv1+] — 击败红皇后阿兹里后，于瓦尔神庙皇家宝库掉落
+- **远古注能装置 (Ancient Infuser)** [currency · Lv1+] — Can be taken instead of using the crafting bench in a Tablets Vault (Tablet Research Vault) room in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **阿兹里的威权 (Atziri's Splendour)** [unique · Lv65+] — 掉落自 击败红皇后阿兹里后于瓦尔神庙宝库掉落
+- **阿兹里的金履 (Atziri's Step)** [unique · Lv65+] — 掉落自 红皇后·阿兹里
+- **阿兹里的蔑视 (Atziri's Contempt)** [unique · Lv72+] — 掉落自 击败红皇后阿兹里后于瓦尔神庙宝库掉落
+- **约马克之献祭宝珠 (Yaomac's Orb of Sacrifice)** [currency · Lv1+] — 击败红皇后阿兹里后，于瓦尔神庙皇家宝库掉落
+- **穿心 (Drillneck)** [unique · Lv54+] — 掉落自 击败红皇后阿兹里后于瓦尔神庙宝库掉落
+- **尤格尔之献祭宝珠 (Yugul's Orb of Sacrifice)** [currency · Lv1+] — 击败红皇后阿兹里后，于瓦尔神庙皇家宝库掉落
+- **阿兹里的统治 (Atziri's Rule)** [unique · Lv70+] — 掉落自 击败红皇后阿兹里后于瓦尔神庙宝库掉落
+- **瓦尔秘术师注能装置 (Vaal Arcanist's Infuser)** [currency · Lv1+] — 瓦尔神庙 3 阶以上黄金锻造房直接取走，亦可掉落自 Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+
+### 时间之主·扎罗克 (丝克玛试炼) (`Zarokh, the Temporal / Sekhemas` · 31 项)
+- **入场/触发条件**：4 层巨灵之币 (Lv 75+)
+- **时序之甲 (Temporalis)** [unique · Lv22+] — 携带暗金圣物 The Last Flame 通关 80+ 级丝克玛试炼击败扎罗克保底掉落
+- **埃斯特拉的道路 (Eshtera's Path)** [unique · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层) 通关时携带 The Burden of Leadership
+- **萨芙琳的决心 (Safrin's Resolve)** [unique · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层) 通关时携带 The Burden of Leadership
+- **诚 (Makoto)** [unique · Lv65+] — 献祭指定暗金获得： Hiltless on a secret crafting bench in Hushed Sanctuary found by attacking a certain statue with the sword
+- **禁域面容 (Sandstorm Visage)** [unique · Lv26+] — 掉落自 时间之主·扎罗克 (丝克玛4层) when completing a 丝克玛试炼 run using The Changing Seasons
+- **对抗黑暗 (Against the Darkness)** [unique · Lv20+ · 掉率 100% (放 Desperate Alliance 圣物)] — 掉落自 时间之主·扎罗克 (丝克玛4层) 通关时携带 Desperate Alliance 暗金圣物（掉率 100% (放 Desperate Alliance 圣物)）
+- **寨达的长寿 (Zaida's Longevity)** [unique · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层) 通关时携带 The Burden of Leadership
+- **聚光之石 (Grand Spectrum)** [unique · Lv20+] — 获取途径： a "Gold Spectrum Cache" chest in the 丝克玛试炼
+- **Bronze Key** [currency · Lv1+] — 丝克玛试炼特定房间奖励、神圣水转换或怪物稀有掉落 or chests in Trial areas
+- **Gold Key** [currency · Lv1+] — Obtained after completing certain rooms in the 丝克玛试炼 or by converting Sacred Water
+- **Silver Key** [currency · Lv1+] — 丝克玛试炼特定房间奖励、神圣水转换或怪物稀有掉落 or chests in Trial areas
+- **土罐遗物 (Amphora Relic)** [relic · Lv1+] — 丝克玛试炼怪物掉落或使用神圣水向商人购买
+- **匣柜遗物 (Coffer Relic)** [relic · Lv78+] — 丝克玛试炼怪物掉落或使用神圣水向商人购买
+- **熏香遗物 (Incense Relic)** [relic · Lv65+] — 丝克玛试炼怪物掉落或使用神圣水向商人购买
+- **封印遗物 (Seal Relic)** [relic · Lv1+] — 丝克玛试炼怪物掉落或使用神圣水向商人购买
+- **挂毯遗物 (Tapestry Relic)** [relic · Lv1+] — 丝克玛试炼怪物掉落或使用神圣水向商人购买
+- **领袖的重负 (The Burden of Leadership)** [relic · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **季节变迁 (The Changing Seasons)** [relic · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **绝境同盟 (The Desperate Alliance)** [relic · Lv65+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **终末之火 (The Last Flame)** [relic · Lv65+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **求和者的饮剂 (The Peacemaker's Draught)** [relic · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **被铭记的故事 (The Remembered Tales)** [relic · Lv78+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **壶瓮遗物 (Urn Relic)** [relic · Lv1+] — 丝克玛试炼怪物掉落或使用神圣水向商人购买
+- **花瓶遗物 (Vase Relic)** [relic · Lv65+] — 丝克玛试炼怪物掉落或使用神圣水向商人购买
+- **祝福之绊 (Blessed Bonds)** [unique · Lv16+] — 掉落自 时间之主·扎罗克 (丝克玛4层) 通关时携带 The Remembered Tales
+- **领袖的重负 (The Burden of Leadership)** [unique · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **季节变迁 (The Changing Seasons)** [unique · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **绝境同盟 (The Desperate Alliance)** [unique · Lv65+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **终末之火 (The Last Flame)** [unique · Lv65+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **求和者的饮剂 (The Peacemaker's Draught)** [unique · Lv1+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+- **被铭记的故事 (The Remembered Tales)** [unique · Lv78+] — 掉落自 时间之主·扎罗克 (丝克玛4层)
+
+### 试炼大师 (混沌试炼) (`The Trialmaster / Trial of Chaos` · 55 项)
+- **入场/触发条件**：10 房混沌试炼 + 3 块命运碎片
+- **佳华尼的辐照灵核 (Jiquani's Soul Core of Radiance)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **欧佩罗蒂的突袭灵核 (Opiloti's Soul Core of Assault)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的切断灵核 (Jiquani's Soul Core of Severing)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **提扎墨脱的狂暴灵核 (Tzamoto's Soul Core of Ferocity)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的震颤灵核 (Jiquani's Soul Core of Quaking)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **阿兹卡帕的灵核 (Soul Core of Azcapa)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **华饰 (The Adorned)** [unique · Lv20+] — 掉落自 试炼大师 (混沌试炼)
+- **佳华尼的诅咒灵核 (Jiquani's Soul Core of Malediction)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的灵核 (Soul Core of Jiquani)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **奎波拉特尔的灵核 (Soul Core of Quipolatl)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **佳华尼的丰饶灵核 (Jiquani's Soul Core of Abundance)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **肖佩克的力量灵核 (Xopec's Soul Core of Power)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **塔卡提的灵核 (Soul Core of Tacati)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **仇恨熔炉 (Hateforge)** [unique · Lv33+] — 掉落自 试炼大师 (混沌试炼)
+- **奎波拉特尔的波流灵核 (Quipolatl's Soul Core of Flow)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的暴风灵核 (Jiquani's Soul Core of Squalls)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **阿兹里的活力灵核 (Atziri's Soul Core of Vitality)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **普华特的灵核 (Soul Core of Puhuarte)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **阿兹里的奉献灵核 (Atziri's Soul Core of Devotion)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **瓜铁雷兹的耐力灵核 (Guatelitzi's Soul Core of Endurance)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **奇塔夸雷特的灵核 (Soul Core of Citaqualotl)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **阿兹里的敏捷灵核 (Atziri's Soul Core of Alacrity)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **埃斯塔祖提的康复灵核 (Estazunti's Soul Core of Convalescence)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **阿特莫瓦的灵核 (Soul Core of Atmohua)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **武罗摩提的弱化灵核 (Uromoti's Soul Core of Attenuation)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的涟漪灵核 (Jiquani's Soul Core of Rippling)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的雷鸣灵核 (Jiquani's Soul Core of Thundering)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **奇塔夸雷特的腐秽灵核 (Citaqualotl's Soul Core of Foulness)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **阿兹里的免疫灵核 (Atziri's Soul Core of Inoculation)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **赞提佩的灵核 (Soul Core of Zantipi)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **扎拉迪的灵核 (Soul Core of Zalatl)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **提卡巴的灵核 (Soul Core of Ticaba)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **佳华尼的弹药灵核 (Jiquani's Soul Core of Munitions)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **托钵塔特的灵核 (Soul Core of Topotante)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **欧佩罗蒂的灵核 (Soul Core of Opiloti)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **佳华尼的陷阱灵核 (Jiquani's Soul Core of Snares)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **查罗特的灵核 (Soul Core of Cholotl)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **塔卡提的折磨灵核 (Tacati's Soul Core of Affliction)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **提扎墨脱的灵核 (Soul Core of Tzamoto)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **肖佩克的灵核 (Soul Core of Xopec)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **托钵塔特的抑制灵核 (Topotante's Soul Core of Dampening)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **海幽夏的耐热灵核 (Hayoxi's Soul Core of Heatproofing)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的集结灵核 (Jiquani's Soul Core of Rallying)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **扎拉迪的绝缘灵核 (Zalatl's Soul Core of Insulation)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的瞄准灵核 (Jiquani's Soul Core of Targeting)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **阿特莫瓦的退却灵核 (Atmohua's Soul Core of Retreat)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **瓦尔宝珠 (Vaal Orb)** [currency · Lv35+] — Can also be obtained as a possible reward in the 混沌试炼, and has a high chance to drop from 混沌试炼 bosses
+- **夏波卡多的统御灵核 (Xipocado's Soul Core of Dominion)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **佳华尼的自动灵核 (Jiquani's Soul Core of Automation)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **查罗特的战争灵核 (Cholotl's Soul Core of War)** [augment · Lv65+] — 混沌试炼房间奖励池产出
+- **混沌一瞥 (Glimpse of Chaos)** [unique · Lv33+] — 掉落自 试炼大师 (混沌试炼)
+- **马赫索托之诈 (Mahuxotl's Machination)** [unique · Lv36+] — 掉落自 试炼大师 (混沌试炼)
+- **泽佛伊的本源 (Zerphi's Genesis)** [unique · Lv50+] — 掉落自 试炼大师 (混沌试炼)
+- **威索玛灵魂核心 (Soul Core of Vizoma)** [augment · Lv35+] — 混沌试炼房间奖励池产出
+- **狂舞德尔维希 (The Dancing Dervish)** [unique · Lv16+] — 混沌试炼奖励产出
+
+### 裂隙之主·泽什特 (裂隙) (`Xesht, We That Are One / Breach` · 37 项)
+- **入场/触发条件**：裂隙石 → Twisted Domain / 起源之树
+- **索伏之血 (Xoph's Blood)** [unique · Lv8+] — 掉落自 裂隙之主·泽什特
+- **可控蜕变 (Controlled Metamorphosis)** [unique · Lv20+] — 掉落自 裂隙之主·泽什特
+- **变形锁骨 (Altered Collarbone)** [currency · Lv1+] — 获取途径： the 裂隙起源之树 using a Lavish Wombgift while Curse of the 深渊 is allocated
+- **袭击催化剂 (Reaver Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **裂隙碑牌 (Breach Tablet)** [tablet · Lv65+] — Drop from 裂隙 monsters in 裂隙 encounters
+- **精炼袭击催化剂 (Refined Reaver Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **裂隙精华 (Essence of the Breach)** [currency · Lv1+] — Has a chance to appear in Essence monsters spawned near Unstable 裂隙es and areas with a 裂隙 Hive if Essence Transference is allocated. Can also be created by the 裂隙起源之树 using an Orna
+- **精炼腐化催化剂 (Refined Necrotic Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼索伏催化剂 (Refined Xoph's Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼托沃催化剂 (Refined Tul's Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **嘶语催化剂 (Sibilant Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **精炼艾许催化剂 (Refined Esh's Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **智行之手 (Hand of Wisdom and Action)** [unique · Lv33+] — 掉落自 裂隙之主·泽什特
+- **忠诚之肤 (Skin of the Loyal)** [unique · Lv1+] — 掉落自 裂隙之主·泽什特
+- **精炼夏乌拉催化剂 (Refined Chayula's Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **索伏催化剂 (Xoph's Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **飞掠催化剂 (Skittering Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **暴风之语 (Choir of the Storm)** [unique · Lv8+] — 掉落自 裂隙之主·泽什特
+- **群魔殿 (The Pandemonius)** [unique · Lv8+] — 掉落自 裂隙之主·泽什特
+- **精炼甲壳催化剂 (Refined Carapace Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **艾许催化剂 (Esh's Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **托沃催化剂 (Tul's Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **夏乌拉催化剂 (Chayula's Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **精炼嘶语催化剂 (Refined Sibilant Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼飞掠催化剂 (Refined Skittering Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **腐化催化剂 (Necrotic Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **乌尔尼多催化剂 (Uul-Netol's Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **血肉催化剂 (Flesh Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **精炼血肉催化剂 (Refined Flesh Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼乌尔尼多催化剂 (Refined Uul-Netol's Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **应变催化剂 (Adaptive Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **神经催化剂 (Neural Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **精炼神经催化剂 (Refined Neural Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **甲壳催化剂 (Carapace Catalyst)** [currency · Lv30+] — 裂隙起源之树培育丰饶胎礼获取
+- **精炼应变催化剂 (Refined Adaptive Catalyst)** [currency · Lv50+] — 点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **望而不及 (Beyond Reach)** [unique · Lv61+] — 掉落自 裂隙之主·泽什特
+- **裂隙碎片 (Breach Splinter)** [currency · Lv1+] — Drop from Hiveborn monsters in 裂隙 encounters. Can also be birthed from a Lavish Wombgift with the 裂隙起源之树 with certain passives enabled
+
+### 渡鸦诡诈者 / 迷雾幻象 (`The Raven Trickster / Simulacrum` · 42 项)
+- **入场/触发条件**：Raven's Reflection / 迷雾幻象 Simulacrum
+- **天神之音 (Voices)** [unique · Lv20+] — 产出地： 迷雾幻象
+- **渡鸦之触碎片 (Raven-Touched Shard)** [augment · Lv65+ · 掉率 ~2.5% (额外)] — 掉落自 渡鸦诡诈者 (迷雾)（掉率 ~2.5% (额外)）
+- **浓缩的液化孤独 (Concentrated Liquid Isolation)** [currency · Lv77+] — 迷雾怪物掉落
+- **浓缩的液化痛苦 (Concentrated Liquid Suffering)** [currency · Lv73+] — 迷雾怪物掉落
+- **妄想症 (Megalomaniac)** [unique · Lv20+] — 产出地： 迷雾幻象
+- **强效的液化凶残 (Potent Liquid Ferocity)** [currency · Lv65+] — Has a chance to drop from Beast unique monsters in 迷雾 encounters after You can't scare me anymore! has been allocated
+- **浓缩的液化恐惧 (Concentrated Liquid Fear)** [currency · Lv69+] — 迷雾怪物掉落
+- **迷雾碑牌 (Delirium Tablet)** [tablet · Lv65+] — 迷雾怪物掉落 in maps
+- **消融漩涡 (Melting Maelstrom)** [unique · Lv60+] — 产出地： 迷雾幻象
+- **远古强效的液化凶残 (Ancient Potent Liquid Ferocity)** [currency · Lv65+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古浓缩的液化孤独 (Ancient Concentrated Liquid Isolation)** [currency · Lv77+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **液化绝望 (Liquid Despair)** [currency · Lv1+] — 迷雾怪物掉落
+- **恐惧之翼 (Horror's Flight)** [unique · Lv61+ · 掉率 10% (必出池)] — 掉落自 渡鸦诡诈者 (迷雾)（掉率 10% (必出池)）
+- **强效的液化轻蔑 (Potent Liquid Contempt)** [currency · Lv65+] — Has a chance to drop from Construct unique monsters in 迷雾 encounters after You can't scare me anymore! has been allocated
+- **远古浓缩的液化痛苦 (Ancient Concentrated Liquid Suffering)** [currency · Lv73+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **强效的液化悲哀 (Potent Liquid Melancholy)** [currency · Lv65+] — Has a chance to drop from Humanoid unique monsters in 迷雾 encounters after You can't scare me anymore! has been allocated
+- **液化憎恶 (Liquid Disgust)** [currency · Lv1+] — 迷雾怪物掉落
+- **背信弃义 (Perfidy)** [unique · Lv45+] — 产出地： 迷雾幻象
+- **渡鸦之群 (The Raven's Flock)** [unique · Lv65+ · 掉率 5% (必出池)] — 掉落自 渡鸦诡诈者 (迷雾)（掉率 5% (必出池)）
+- **远古强效的液化轻蔑 (Ancient Potent Liquid Contempt)** [currency · Lv65+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古浓缩的液化恐惧 (Ancient Concentrated Liquid Fear)** [currency · Lv69+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **千里狙敌 (Assailum)** [unique · Lv45+] — 产出地： 迷雾幻象
+- **崩塌视界 (Collapsing Horizon)** [unique · Lv61+] — 产出地： 迷雾幻象
+- **施虐者的慈悲 (Sadist's Mercy)** [unique · Lv67+ · 掉率 30% (必出池)] — 掉落自 渡鸦诡诈者 (迷雾)（掉率 30% (必出池)）
+- **困苦尖啸 (Strugglescream)** [unique · Lv22+] — 产出地： 迷雾幻象
+- **远古液化绝望 (Ancient Liquid Despair)** [currency · Lv1+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **液化偏执 (Liquid Paranoia)** [currency · Lv1+] — 迷雾怪物掉落
+- **液化嫉妒 (Liquid Envy)** [currency · Lv1+] — 迷雾怪物掉落
+- **梦魇拟像裂片 (Simulacrum Splinter)** [currency · Lv1+] — 迷雾怪物掉落 in Level 75+ areas after allocating Is this about me... or you?
+- **远古强效的液化悲哀 (Ancient Potent Liquid Melancholy)** [currency · Lv65+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古液化憎恶 (Ancient Liquid Disgust)** [currency · Lv1+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古液化偏执 (Ancient Liquid Paranoia)** [currency · Lv1+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **稀释的液化贪婪 (Diluted Liquid Greed)** [currency · Lv1+] — 迷雾怪物掉落
+- **占星师 (The Auspex)** [unique · Lv61+ · 掉率 17% (必出池)] — 掉落自 渡鸦诡诈者 (迷雾)（掉率 17% (必出池)）
+- **破幕者 (Veilpiercer)** [unique · Lv20+ · 掉率 35% (必出池)] — 掉落自 渡鸦诡诈者 (迷雾)（掉率 35% (必出池)）
+- **远古稀释的液化贪婪 (Ancient Diluted Liquid Greed)** [currency · Lv1+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **稀释的液化内疚 (Diluted Liquid Guilt)** [currency · Lv1+] — 迷雾怪物掉落
+- **远古液化嫉妒 (Ancient Liquid Envy)** [currency · Lv1+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古稀释的液化内疚 (Ancient Diluted Liquid Guilt)** [currency · Lv1+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **稀释的液化愤怒 (Diluted Liquid Ire)** [currency · Lv1+] — 迷雾怪物掉落
+- **远古稀释的液化愤怒 (Ancient Diluted Liquid Ire)** [currency · Lv1+] — 点出迷雾异界天赋后于迷雾遭遇掉落
+- **人格分裂 (Split Personality)** [unique · Lv20+ · 掉率 ~3% (必出池)] — 掉落自 渡鸦诡诈者 (迷雾)（掉率 ~3% (必出池)）
+
+### 畸变体 / 奥罗什 (探险维金) (`The Aberration / Olroth / Verisium` · 133 项)
+- **入场/触发条件**：The Triskelion Reforged / 维金残片 / 探险日志
+- **奥杜尔的遗产 (Aldur's Legacy)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **新生活力 (Emergent Vigour)** [augment · Lv65+] — 掉落自 畸变体 (探险/维金巅峰)
+- **完美溶剂 (Perfect Flux)** [currency · Lv75+] — 完成维金残片特定符文石组合获取
+- **新生可能 (Emergent Possibility)** [augment · Lv65+] — 掉落自 畸变体 (探险/维金巅峰)
+- **阿斯特丽德的创造 (Astrid's Creativity)** [augment · Lv65+] — 维金残片特定符文之语专属获取
+- **新生防护 (Emergent Protection)** [augment · Lv65+] — 掉落自 畸变体 (探险/维金巅峰)
+- **斯瓦林 (Svalinn)** [unique · Lv45+] — 掉落自 奥罗什 (探险首领)
+- **乌崔德之传说 (Uhtred's Saga)** [omen · Lv78+] — 完成维金残片特定符文石组合获取
+- **瑟尔的凯旋 (Serle's Triumph)** [augment · Lv65+] — 维金残片特定符文之语专属获取
+- **大师符文 (Masterwork Rune)** [augment · Lv37+] — 完成维金残片特定符文石组合获取
+- **天界合金 (Celestial Alloy)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **扭曲天穹 (Twisted Empyrean)** [unique · Lv70+ · 掉率 3% (必出池)] — 掉落自 畸变体 (探险/维金巅峰)（掉率 3% (必出池)）
+- **克尔的狩猎 (Kolr's Hunt)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **卡塔拉的阴霾 (Katla's Gloom)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **英雄悲剧 (Heroic Tragedy)** [unique · Lv20+] — 掉落自 奥罗什 (探险首领)
+- **卡迪甘的顿悟 (Cadigan's Epiphany)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **符文之父的合金 (The Runefather's Alloy)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **欧罗什之传说 (Olroth's Saga)** [omen · Lv78+] — 完成维金残片特定符文石组合获取
+- **乌崔德的星辰 (Uhtred's Sidereus)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **君王合金 (Sovereign Alloy)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **新生本能 (Emergent Instinct)** [augment · Lv65+] — 掉落自 畸变体 (探险/维金巅峰)
+- **秘术溶剂（等级20） (Thaumaturgic Flux (Level 20))** [currency · Lv62+] — 完成维金残片特定符文石组合获取
+- **超凡合金 (Transcendent Alloy)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **沃拉娜之传说 (Vorana's Saga)** [omen · Lv78+] — 完成维金残片特定符文石组合获取
+- **梅德维德之传说 (Medved's Saga)** [omen · Lv78+] — 完成维金残片特定符文石组合获取
+- **根基符文 (Rune of Foundations)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **声望符文 (Rune of Renown)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **虚空溶剂 (Void Flux)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **沃拉娜的屠戮 (Vorana's Carnage)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **冰寒溶剂 (Chilling Flux)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **欧罗什的决心 (Olroth's Resolve)** [unique · Lv60+] — 掉落自 奥罗什 (探险首领)
+- **炽焰溶剂 (Blazing Flux)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **雷霆溶剂 (Crackling Flux)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **延伸符文 (Rune of Reach)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **液态维金 (Liquid Verisium)** [currency · Lv1+] — Can be purchased from Farrow for 600x Verisium after allocating "Feeling Lucky?" in the 先祖探险 Atlas Tree
+- **符文缚者的合金 (The Runebinder's Alloy)** [currency · Lv65+] — 完成维金残片特定符文石组合获取
+- **真实星辉矿石 (Veridical Starlit Ore)** [currency · Lv1+] — 掉落自 畸变体 (探险/维金巅峰)
+- **梅德维德的照料 (Medved's Tending)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **解放符文 (Rune of Liberation)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **探险碑牌 (Expedition Tablet)** [tablet · Lv65+] — Drop from 先祖探险 monsters in 先祖探险 encounters
+- **黄昏花瓣 (Eventide Petals)** [unique · Lv52+ · 掉率 15% (星光矿)] — 维金铁砧符文锻造星光矿获得： Veridical Starlit Ore（掉率 15% (星光矿)）
+- **欧罗什的太阳徽记 (Olroth's Crest of the Sun)** [currency · Lv65+] — 掉落自 monsters empowered by 维金残片s and 先祖探险 bosses
+- **守护星辉矿石 (Warding Starlit Ore)** [currency · Lv1+] — 掉落自 畸变体 (探险/维金巅峰)
+- **斯鲁德的神力 (Thrud's Might)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **积累符文 (Rune of Accumulation)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **秘术溶剂（等级15） (Thaumaturgic Flux (Level 15))** [currency · Lv62+] — 完成维金残片特定符文石组合获取
+- **绽放符文 (Rune of the Blossom)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **活力符文 (Rune of Vitality)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **报复之远古符文 (Ancient Rune of Retaliation)** [augment · Lv12+] — 完成维金残片特定符文石组合获取
+- **滋养之结界符文 (Warding Rune of Nourishment)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **破碎三曲腿 (Shattered Triskelion)** [currency · Lv1+] — 掉落自 奥罗什 (探险首领)
+- **操控之远古符文 (Ancient Rune of Control)** [augment · Lv12+] — 完成维金残片特定符文石组合获取
+- **奥杜尔之背叛 (Betrayal of Aldur)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **部落之远古符文 (Ancient Rune of the Horde)** [augment · Lv12+] — 完成维金残片特定符文石组合获取
+- **巩固之结界符文 (Warding Rune of Reinforcement)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **狩猎符文 (Rune of the Hunt)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **奥杜尔之热情 (Passion of Aldur)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **心脏之结界符文 (Warding Rune of Heart)** [augment · Lv30+] — 完成维金残片特定符文石组合获取
+- **尊崇星辉矿石 (Revered Starlit Ore)** [currency · Lv1+] — 掉落自 畸变体 (探险/维金巅峰)
+- **瓦解之结界符文 (Warding Rune of Disintegration)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **秘术溶剂（等级13） (Thaumaturgic Flux (Level 13))** [currency · Lv53+] — 完成维金残片特定符文石组合获取
+- **神秘合金 (Mystic Alloy)** [currency · Lv45+] — 完成维金残片特定符文石组合获取
+- **防护合金 (Protective Alloy)** [currency · Lv23+] — 完成维金残片特定符文石组合获取
+- **高级结界符文 (Greater Ward Rune)** [augment · Lv52+] — 完成维金残片特定符文石组合或额外奖励获取
+- **引爆之远古符文 (Ancient Rune of Detonation)** [augment · Lv12+] — 完成维金残片特定符文石组合获取
+- **适性合金 (Adaptive Alloy)** [currency · Lv23+] — 完成维金残片特定符文石组合获取
+- **迅捷合金 (Swift Alloy)** [currency · Lv45+] — 完成维金残片特定符文石组合获取
+- **护卫之结界符文 (Warding Rune of Bodyguards)** [augment · Lv45+] — 完成维金残片特定符文石组合获取
+- **湮灭之结界符文 (Warding Rune of Annihilation)** [augment · Lv30+] — 完成维金残片特定符文石组合获取
+- **棱镜合金 (Prismatic Alloy)** [currency · Lv45+] — 完成维金残片特定符文石组合获取
+- **结界符文 (Ward Rune)** [augment · Lv31+] — 完成维金残片特定符文石组合或额外奖励获取
+- **碎片之远古符文 (Ancient Rune of Splinters)** [augment · Lv12+] — 完成维金残片特定符文石组合获取
+- **分点之结界符文 (Warding Rune of Equinox)** [augment · Lv45+] — 完成维金残片特定符文石组合获取
+- **次级结界符文 (Lesser Ward Rune)** [augment · Lv5+] — 完成维金残片特定符文石组合或额外奖励获取
+- **扩展合金 (Expansive Alloy)** [currency · Lv23+] — 完成维金残片特定符文石组合获取
+- **决斗之远古符文 (Ancient Rune of Dueling)** [augment · Lv12+] — 完成维金残片特定符文石组合获取
+- **棱镜符文 (Rune of the Prism)** [augment · Lv15+] — 完成维金残片特定符文石组合获取
+- **碎离之远古符文 (Ancient Rune of Shattering)** [augment · Lv12+] — 完成维金残片特定符文石组合获取
+- **奥杜尔之忿怒 (Ire of Aldur)** [augment · Lv65+] — 完成维金残片特定符文石组合获取
+- **巫术之远古符文 (Ancient Rune of Witchcraft)** [augment · Lv12+] — 完成维金残片特定符文石组合获取
+
+### 博达赫 / 仪式祭坛 (`The Bodach / Ritual` · 45 项)
+- **入场/触发条件**：5× Call of the Shadows → Caer Tarth / 仪式祭坛
+- **独断专行 (Pragmatism)** [unique · Lv65+] — 迷雾之王 (虚无交界) 限定掉落
+- **雕琢威严 (Carved Majesty)** [augment · Lv65+] — 掉落自 博达赫 (仪式巅峰)
+- **机遇预兆 (Omen of Chance)** [omen · Lv75+] — 仪式祭坛奖励池产出
+- **右旋剥离预兆 (Omen of Dextral Annulment)** [omen · Lv80+] — 仪式祭坛奖励池产出
+- **右旋抹除预兆 (Omen of Dextral Erasure)** [omen · Lv80+] — 仪式祭坛奖励池产出
+- **左旋抹除预兆 (Omen of Sinistral Erasure)** [omen · Lv80+] — 仪式祭坛奖励池产出
+- **边缘 (Periphery)** [unique · Lv67+] — 掉落自 博达赫 (仪式巅峰)
+- **左旋剥离预兆 (Omen of Sinistral Annulment)** [omen · Lv80+] — 仪式祭坛奖励池产出
+- **消减预兆 (Omen of Whittling)** [omen · Lv75+] — 仪式祭坛奖励池产出
+- **雕琢诡诈 (Carved Cunning)** [augment · Lv65+] — 掉落自 博达赫 (仪式巅峰)
+- **圣化预兆 (Omen of Sanctification)** [omen · Lv80+] — 仪式祭坛奖励池产出
+- **雕琢坚韧 (Carved Tenacity)** [augment · Lv65+] — 掉落自 博达赫 (仪式巅峰)
+- **祭祀碑牌 (Ritual Tablet)** [tablet · Lv65+] — 掉落自 Wildwood monsters spawned near 仪式 in maps
+- **右旋结晶预兆 (Omen of Dextral Crystallisation)** [omen · Lv75+] — 仪式祭坛奖励池产出
+- **雕琢祸心 (Carved Mischief)** [augment · Lv65+] — 掉落自 博达赫 (仪式巅峰)
+- **左旋结晶预兆 (Omen of Sinistral Crystallisation)** [omen · Lv75+] — 仪式祭坛奖励池产出
+- **祝福预兆 (Omen of the Blessed)** [omen · Lv80+] — 仪式祭坛奖励池产出
+- **进步预兆 (Omen of Amelioration)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **森林灵像 (Sylvan's Effigy)** [unique · Lv6+] — 掉落自 博达赫 (仪式巅峰)
+- **催化崇高预兆 (Omen of Catalysing Exaltation)** [omen · Lv75+] — 仪式祭坛奖励池产出
+- **谄媚者之雕像 (Idol of the Sycophant)** [augment · Lv65+] — 点出异界天赋 Mysterious Rites 后，于女王仪式祭坛奖励中出现
+- **无中生有 (From Nothing)** [unique · Lv20+] — 迷雾之王 (虚无交界) 限定掉落
+- **独创 (Ingenuity)** [unique · Lv55+] — 迷雾之王 (虚无交界) 限定掉落
+- **阈限螺旋 (Liminal Coil)** [unique · Lv65+] — 掉落自 博达赫 (仪式巅峰)
+- **右旋崇高预兆 (Omen of Dextral Exaltation)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **遗忘守卫 (Forgotten Warden)** [unique · Lv70+] — 掉落自 博达赫 (仪式巅峰)
+- **远古预兆 (Omen of the Ancients)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **左旋崇高预兆 (Omen of Sinistral Exaltation)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **殉道者之雕像 (Idol of the Martyr)** [augment · Lv65+] — 点出异界天赋 Mysterious Rites 后，于女王仪式祭坛奖励中出现
+- **互换预兆 (Omen of Bartering)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **强效崇高预兆 (Omen of Greater Exaltation)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **复苏预兆 (Omen of Resurgence)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **法利赛之雕像 (Idol of the Pharisee)** [augment · Lv65+] — 点出异界天赋 Mysterious Rites 后，于女王仪式祭坛奖励中出现
+- **黑暗残迹 (Vestige of Darkness)** [unique · Lv65+] — 掉落自 博达赫 (仪式巅峰)
+- **暗影的重负 (The Burden of Shadows)** [unique · Lv25+] — 迷雾之王 (虚无交界) 限定掉落
+- **强运预兆 (Omen of Gambling)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **恢复预兆 (Omen of Refreshment)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **请愿碎片 (Petition Splinter)** [currency · Lv1+] — Can be obtained as a favour reward from 仪式
+- **腐化预兆 (Omen of Corruption)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **右旋炼金预兆 (Omen of Dextral Alchemy)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **右旋加冕预兆 (Omen of Dextral Coronation)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **强效剥离预兆 (Omen of Greater Annulment)** [omen · Lv75+] — 仪式祭坛奖励池产出
+- **重组之兆 (Omen of Recombination)** [omen · Lv75+] — 仪式祭坛奖励池产出
+- **左旋炼金预兆 (Omen of Sinistral Alchemy)** [omen · Lv1+] — 仪式祭坛奖励池产出
+- **左旋加冕预兆 (Omen of Sinistral Coronation)** [omen · Lv1+] — 仪式祭坛奖励池产出
+
+### 库勒马克容器 / 深渊净化 (`Vessel of Kulemak / Abyss / Cleansed` · 35 项)
+- **入场/触发条件**：Kulemak's Invitation / 深渊深处 / 净化图
+- **狂獠饰带 (The Gnashing Sash)** [unique · 限定] — 腐化枢纽 · 噬肉者限定掉落
+- **特克罗的凝视 (Tecrod's Gaze)** [augment · Lv65+] — 奖励产出： 深渊深处
+- **主宰之握 (The Master's Reach)** [unique · Lv65+] — 满强度库勒马克容器 (深渊巅峰) 限定掉落
+- **光明预兆 (Omen of Light)** [omen · Lv1+] — 掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **埃曼纳姆的凝视 (Amanamu's Gaze)** [augment · Lv65+] — 奖励产出： 深渊深处
+- **腐朽迸发 (Bursting Decay)** [unique · Lv44+] — 腐化枢纽 · 苍白天使限定掉落
+- **远古颚骨 (Ancient Jawbone)** [currency · Lv75+] — 深渊遭遇产出
+- **乌拉曼的凝视 (Ulaman's Gaze)** [augment · Lv65+] — 奖励产出： 深渊深处
+- **深渊回响预兆 (Omen of Abyssal Echoes)** [omen · Lv1+] — 掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **死神铰链 (Death Articulated)** [unique · Lv61+] — 腐化枢纽 · 潜行心魔限定掉落
+- **破裂宝珠 (Fracturing Orb)** [currency · Lv79+] — 掉落自 点出 Hidden Scars 后击杀净化图怪物 (区域等级 75+ 以上)
+- **远古锁骨 (Ancient Collarbone)** [currency · Lv75+] — 深渊遭遇产出
+- **远古肋骨 (Ancient Rib)** [currency · Lv75+] — 深渊遭遇产出
+- **古加尔的凝视 (Kurgal's Gaze)** [augment · Lv65+] — 奖励产出： 深渊深处
+- **不朽仇恨 (Undying Hate)** [unique · Lv20+] — 掉落自 库勒马克容器 (深渊巅峰)
+- **泉井之心 (Heart of the Well)** [unique · Lv20+] — 深渊遭遇中的巫妖流放者掉落
+- **深渊碑牌 (Abyss Tablet)** [tablet · Lv65+] — Drop from 深渊 monsters in 深渊 encounters
+- **左旋死灵预兆 (Omen of Sinistral Necromancy)** [omen · Lv1+] — 掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **遗存锁骨 (Preserved Collarbone)** [currency · Lv61+] — 深渊遭遇产出
+- **遗存头骨 (Preserved Cranium)** [currency · Lv65+] — 获取途径： chests in 深渊深处
+- **腐烂预兆 (Omen of Putrefaction)** [omen · Lv1+] — 掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **右旋死灵预兆 (Omen of Dextral Necromancy)** [omen · Lv1+] — 掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **啃噬锁骨 (Gnawed Collarbone)** [currency · Lv25+] — 深渊遭遇产出
+- **黑暗中的看守者 (The Watcher in the Dark)** [unique · Lv65+] — 掉落自 库勒马克容器 (深渊巅峰)
+- **遗存肋骨 (Preserved Rib)** [currency · Lv61+] — 深渊遭遇产出
+- **黑血预兆 (Omen of the Blackblooded)** [omen · Lv1+] — 掉落自 rare 深渊al monsters with the "Kurgal's Final Gasp" Lichborn modifier
+- **深渊精华 (Essence of the Abyss)** [currency · Lv1+] — Can sometimes be found from monsters frozen in essences near 深渊es
+- **啃噬肋骨 (Gnawed Rib)** [currency · Lv25+] — 深渊遭遇产出
+- **啃噬颚骨 (Gnawed Jawbone)** [currency · Lv25+] — 深渊遭遇产出
+- **遗存颚骨 (Preserved Jawbone)** [currency · Lv61+] — 深渊遭遇产出
+- **夜临 (Darkness Enthroned)** [unique · Lv62+] — 掉落自 库勒马克容器 (深渊巅峰)
+- **库勒马克之握 (Grip of Kulemak)** [unique · Lv40+] — 掉落自 库勒马克容器 (深渊巅峰)
+- **未生巫妖 (The Unborn Lich)** [unique · Lv65+] — 掉落自 库勒马克容器 (深渊巅峰)
+- **领主预兆 (Omen of the Liege)** [omen · Lv1+] — 掉落自 rare 深渊al monsters with the "Amanamu's Void" Lichborn modifier. Notably, only drops if the monster is killed within the cloud created by the modifier
+- **至高预兆 (Omen of the Sovereign)** [omen · Lv1+] — 掉落自 rare 深渊al monsters with the "Ulaman's Legion" Lichborn modifier
+
+### 其他机制 / 专属地图限定 (`Other Mechanic / Map Exclusive` · 298 项)
+- **入场/触发条件**：特定传奇地图、先祖神殿或特殊机制
+- **符文猎手的呼唤 (Runeseeker's Call)** [unique · Lv65+] — 获取途径： Farrow after giving him the Infused Mana Rune
+- **仪式通道 (Rite of Passage)** [unique · Lv50+] — 阿兹莫里精魂附身怪物掉落（精魂种类不影响变体） of this item dropped
+- **佳华尼的圣典 (Jiquani's Thesis)** [augment · Lv65+] — 使用核心失稳器改造灵核概率获得
+- **瓜铁雷兹的圣典 (Guatelitzi's Thesis)** [augment · Lv65+] — 使用核心失稳器改造灵核概率获得
+- **混沌数量预兆 (Omen of Chaotic Quantity)** [omen · Lv1+] — 其他机制 / 专属地图限定 限定掉落
+- **混沌稀有预兆 (Omen of Chaotic Rarity)** [omen · Lv1+] — 其他机制 / 专属地图限定 限定掉落
+- **奎波拉特尔的圣典 (Quipolatl's Thesis)** [augment · Lv65+] — 使用核心失稳器改造灵核概率获得
+- **西里乌斯之雕像 (Idol of Sirrius)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **高级迅捷符文 (Greater Rune of Alacrity)** [augment · Lv65+] — 艾兹麦巨石阵专属奖励
+- **阿格纳尔 (Agnar)** [unique · Lv9+] — 其他机制 / 专属地图限定 限定掉落
+- **混沌效能预兆 (Omen of Chaotic Effectiveness)** [omen · Lv1+] — 其他机制 / 专属地图限定 限定掉落
+- **元素之章 (The Taming)** [unique · Lv35+] — 献祭指定暗金获得： Berek's Pass, Berek's Grip, and Berek's Respite to an altar in a hidden cave in the Azmerian Ranges map
+- **完美行家符文 (Perfect Adept Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Adept Rune （配合大师符文升级）
+- **完美结界符文 (Perfect Ward Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Ward Rune （配合大师符文升级）
+- **完美重生符文 (Perfect Rebirth Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Rebirth Rune （配合大师符文升级）
+- **完美启迪符文 (Perfect Inspiration Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Inspiration Rune （配合大师符文升级）
+- **混沌怪物预兆 (Omen of Chaotic Monsters)** [omen · Lv1+] — 其他机制 / 专属地图限定 限定掉落
+- **高级领袖符文 (Greater Rune of Leadership)** [augment · Lv65+] — 艾兹麦巨石阵专属奖励
+- **拉克斯之雕像 (Idol of Ralakesh)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **盟誓之迹 (Seven-League Step)** [unique · Lv1+] — 其他机制 / 专属地图限定 限定掉落
+- **完美坚毅符文 (Perfect Resolve Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Resolve Rune （配合大师符文升级）
+- **完美健壮符文 (Perfect Robust Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Robust Rune （配合大师符文升级）
+- **完美身躯符文 (Perfect Body Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Body Rune （配合大师符文升级）
+- **完美风暴符文 (Perfect Storm Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Storm Rune （配合大师符文升级）
+- **完美心灵符文 (Perfect Mind Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Mind Rune （配合大师符文升级）
+- **完美沙漠符文 (Perfect Desert Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Desert Rune （配合大师符文升级）
+- **完美磐石符文 (Perfect Stone Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Stone Rune （配合大师符文升级）
+- **完美充能符文 (Perfect Charging Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Charging Rune （配合大师符文升级）
+- **完美冰川符文 (Perfect Glacial Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Glacial Rune （配合大师符文升级）
+- **满溢之甲 (Loreweave)** [unique · Lv43+] — 向丹尼格提交 60 枚暗金戒指兑换获得. The big range version requires at least one Ventor's Gamble to be used
+- **完美钢铁符文 (Perfect Iron Rune)** [augment · Lv65+] — 使用大师符文 (Masterwork Rune) 升级获得： Greater Iron Rune （配合大师符文升级）
+- **狡兔雕像 (Rabbit Idol)** [augment · Lv65+] — 掉落自 Azmeri spirit-possessed monsters that are Hunted by the Spring Hare
+- **浮夸精华 (Essence of Hysteria)** [currency · Lv1+] — 瓦尔腐化完美精华随机产出
+- **受祈圣君 (The Hallowed Monarch)** [unique · Lv54+] — 其他机制 / 专属地图限定 限定掉落
+- **埃什塔之雕像 (Idol of Eeshta)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **奇塔夸雷特的圣典 (Citaqualotl's Thesis)** [augment · Lv65+] — 使用核心失稳器改造灵核概率获得
+- **神秘钥匙 (Cryptic Key)** [currency · Lv1+] — Has a chance to drop while Mysterious Gifts from Jado's Spycraft is active
+- **高级尊贵符文 (Greater Rune of Nobility)** [augment · Lv65+] — 艾兹麦巨石阵专属奖励
+- **极恐精华 (Essence of Horror)** [currency · Lv1+] — 瓦尔腐化完美精华随机产出
+- **希望之火 (The Flame of Hope)** [unique · Lv50+] — 其他机制 / 专属地图限定 限定掉落
+- **辐照碑牌 (Irradiated Tablet)** [tablet · Lv65+] — Drops in maps after allocating Eons of Contamination (区域等级 70+ 需求)
+- **乌崔德圣杯 (Uhtred's Chalice)** [unique · Lv50+] — 星饮者·乌特雷德限定掉落
+- **完美激战精华 (Perfect Essence of Battle)** [currency · Lv72+] — 击杀异界精华冰封怪物掉落
+- **玛萨留斯之雕像 (Idol of Maxarius)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **强效丰裕精华 (Greater Essence of Opulence)** [currency · Lv1+] — 击杀异界精华冰封怪物掉落
+- **高级奉纳符文 (Greater Rune of Tithing)** [augment · Lv65+] — 艾兹麦巨石阵专属奖励
+- **舒尔达纳之雕像 (Idol of Thruldana)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **艾格林之雕像 (Idol of Egrin)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **翔鹰魔偶 (Hawk Idol)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **狂猿雕像 (Primate Idol)** [augment · Lv35+] — 掉落自 Azmeri spirit-possessed monsters that are Hunted by the Howling Ape
+- **丰裕精华 (Essence of Opulence)** [currency · Lv1+] — 击杀异界精华冰封怪物掉落
+- **夜临 (Nightfall)** [unique · Lv70+] — 托尔与艾许合体首领 (裂隙) 限定掉落
+- **裂风 (Windripper)** [unique · Lv58+] — 其他机制 / 专属地图限定 限定掉落
+- **磨蚀精华 (Essence of Abrasion)** [currency · Lv40+] — 击杀异界精华冰封怪物掉落
+- **克雷顿之雕像 (Idol of Kraityn)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **公牛雕像 (Ox Idol)** [augment · Lv35+] — 掉落自 Azmeri spirit-possessed monsters that are Hunted by the Raging Ox
+- **错乱精华 (Essence of Insanity)** [currency · Lv1+] — 瓦尔腐化完美精华随机产出
+- **费德里奥 (Fidelio)** [unique · Lv54+] — 其他机制 / 专属地图限定 限定掉落
+- **霸主碑牌 (Overseer Tablet)** [tablet · Lv65+] — 掉落自 map bosses after allocating Eons of Domination (区域等级 70+ 需求)
+- **神庙碑牌 (Temple Tablet)** [tablet · Lv65+] — 掉落自 Ancient Beacon encounters
+- **碎浪 (Riptide)** [unique · Lv51+] — 其他机制 / 专属地图限定 限定掉落
+- **毒蛇之誓 (Viper's Pledge)** [unique · Lv39+] — 其他机制 / 专属地图限定 限定掉落
+- **次级磨蚀精华 (Lesser Essence of Abrasion)** [currency · Lv25+] — 击杀异界精华冰封怪物掉落
+- **阿莉亚之雕像 (Idol of Alira)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **古斯特之雕像 (Idol of Greust)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **强效急速精华 (Greater Essence of Haste)** [currency · Lv60+] — 击杀异界精华冰封怪物掉落
+- **花豹魔偶 (Panther Idol)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **谵妄精华 (Essence of Delirium)** [currency · Lv1+] — 瓦尔腐化完美精华随机产出
+- **急速精华 (Essence of Haste)** [currency · Lv40+] — 击杀异界精华冰封怪物掉落
+- **强效摧灭精华 (Greater Essence of Ruin)** [currency · Lv60+] — 击杀异界精华冰封怪物掉落
+- **完美急速精华 (Perfect Essence of Haste)** [currency · Lv72+] — 击杀异界精华冰封怪物掉落
+- **欧克之雕像 (Idol of Oak)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **身躯精华 (Essence of the Body)** [currency · Lv40+] — 击杀异界精华冰封怪物掉落
+- **格罗尔德之雕像 (Idol of Grold)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+- **次级丰裕精华 (Lesser Essence of Opulence)** [currency · Lv1+] — 击杀异界精华冰封怪物掉落
+- **邪掠 (Fellflight)** [unique · Lv22+] — 其他机制 / 专属地图限定 限定掉落
+- **命令精华 (Essence of Command)** [currency · Lv1+] — 击杀异界精华冰封怪物掉落
+- **巨熊雕像 (Bear Idol)** [augment · Lv35+] — 掉落自 Azmeri spirit-possessed monsters that are Hunted by the Great Bear
+- **次级急速精华 (Lesser Essence of Haste)** [currency · Lv25+] — 击杀异界精华冰封怪物掉落
+- **流丝之雕像 (Idol of Silk)** [augment · Lv65+] — 掉落自 any Azmeri spirit-possessed monsters
+
+## 三、全量通货、预兆、熔炉印记与增幅器精确最低掉落等级表 (`drop_level`)
+
+### 通货 / 精华 / 熔炉印记 / 血瓶（共 294 项含精确掉落等级）
+- **20 级未切割技能宝石 (Uncut Skill Gem (Level 20))**：最低掉落等级 **Lv 80+**｜高阶异界地图怪物/首领掉落（怪物等级 Lv 80+，T16/Lv81–82 产出率更高）
+- **20 级未切割精魂宝石 (Uncut Spirit Gem (Level 20))**：最低掉落等级 **Lv 80+**｜高阶异界地图怪物/首领掉落（怪物等级 Lv 80+，T16/Lv81–82 产出率更高）
+- **破裂宝珠 (Fracturing Orb)**：最低掉落等级 **Lv 79+**｜掉落自 点出 Hidden Scars 后击杀净化图怪物 (区域等级 75+ 以上)
+- **完美混沌石 (Perfect Chaos Orb)**：最低掉落等级 **Lv 79+**｜世界掉落（怪物/区域等级 Lv 79+）
+- **完美崇高石 (Perfect Exalted Orb)**：最低掉落等级 **Lv 79+**｜世界掉落（怪物/区域等级 Lv 79+）
+- **完美富豪石 (Perfect Regal Orb)**：最低掉落等级 **Lv 79+**｜世界掉落（怪物/区域等级 Lv 79+）
+- **远古浓缩的液化孤独 (Ancient Concentrated Liquid Isolation)**：最低掉落等级 **Lv 77+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **浓缩的液化孤独 (Concentrated Liquid Isolation)**：最低掉落等级 **Lv 77+**｜迷雾怪物掉落
+- **远古锁骨 (Ancient Collarbone)**：最低掉落等级 **Lv 75+**｜深渊遭遇产出
+- **远古颚骨 (Ancient Jawbone)**：最低掉落等级 **Lv 75+**｜深渊遭遇产出
+- **远古肋骨 (Ancient Rib)**：最低掉落等级 **Lv 75+**｜深渊遭遇产出
+- **Bloodstone of Sevira**：最低掉落等级 **Lv 75+**｜其他机制 / 专属地图限定 限定掉落
+- **艾德拉血瓶 (Bloodvial of Eldra)**：最低掉落等级 **Lv 75+**｜击败艾德拉 (Eldra) 后于 Rathmire 城堡宝库获取
+- **科马基血瓶 (Bloodvial of Komaki)**：最低掉落等级 **Lv 75+**｜击败拉科托 (Laukoto) 后于 Morukoa 城堡宝库获取
+- **里斯瓦血瓶 (Bloodvial of Rithva)**：最低掉落等级 **Lv 75+**｜击败里斯瓦 (Rithva) 后于 Lazarin 城堡宝库获取
+- **赛薇拉血瓶 (Bloodvial of Sevira)**：最低掉落等级 **Lv 75+**｜1.0 巅峰首领「赛薇拉」限定掉落（掉率 100% (赛薇拉圣物室)）
+- **永恒之金 (Eternal Gold)**：最低掉落等级 **Lv 75+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **完美溶剂 (Perfect Flux)**：最低掉落等级 **Lv 75+**｜完成维金残片特定符文石组合获取
+- **君王之铁 (Sovereign Iron)**：最低掉落等级 **Lv 75+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **不朽之皮 (Undying Hide)**：最低掉落等级 **Lv 75+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **远古浓缩的液化痛苦 (Ancient Concentrated Liquid Suffering)**：最低掉落等级 **Lv 73+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **浓缩的液化痛苦 (Concentrated Liquid Suffering)**：最低掉落等级 **Lv 73+**｜迷雾怪物掉落
+- **高阶混沌石 (Greater Chaos Orb)**：最低掉落等级 **Lv 72+**｜世界掉落（怪物/区域等级 Lv 72+）
+- **高阶崇高石 (Greater Exalted Orb)**：最低掉落等级 **Lv 72+**｜世界掉落（怪物/区域等级 Lv 72+）
+- **高阶富豪石 (Greater Regal Orb)**：最低掉落等级 **Lv 72+**｜世界掉落（怪物/区域等级 Lv 72+）
+- **完美磨蚀精华 (Perfect Essence of Abrasion)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美激战精华 (Perfect Essence of Battle)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美电光精华 (Perfect Essence of Electricity)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美强化精华 (Perfect Essence of Enhancement)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美烈焰精华 (Perfect Essence of Flames)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美急速精华 (Perfect Essence of Haste)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美冰霜精华 (Perfect Essence of Ice)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美摧灭精华 (Perfect Essence of Ruin)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美寻觅精华 (Perfect Essence of Seeking)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美魔法精华 (Perfect Essence of Sorcery)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美身躯精华 (Perfect Essence of the Body)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美永恒精华 (Perfect Essence of the Infinite)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美心灵精华 (Perfect Essence of the Mind)**：最低掉落等级 **Lv 72+**｜击杀异界精华冰封怪物掉落
+- **完美增幅石 (Perfect Orb of Augmentation)**：最低掉落等级 **Lv 72+**｜世界掉落（怪物/区域等级 Lv 72+）
+- **完美蜕变石 (Perfect Orb of Transmutation)**：最低掉落等级 **Lv 72+**｜世界掉落（怪物/区域等级 Lv 72+）
+- **远古浓缩的液化恐惧 (Ancient Concentrated Liquid Fear)**：最低掉落等级 **Lv 69+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **浓缩的液化恐惧 (Concentrated Liquid Fear)**：最低掉落等级 **Lv 69+**｜迷雾怪物掉落
+- **远古强效的液化轻蔑 (Ancient Potent Liquid Contempt)**：最低掉落等级 **Lv 65+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古强效的液化凶残 (Ancient Potent Liquid Ferocity)**：最低掉落等级 **Lv 65+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古强效的液化悲哀 (Ancient Potent Liquid Melancholy)**：最低掉落等级 **Lv 65+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **纯黄之金 (Auric Gold)**：最低掉落等级 **Lv 65+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **炽焰溶剂 (Blazing Flux)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **天界合金 (Celestial Alloy)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **冰寒溶剂 (Chilling Flux)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **Corrupted Verisium**：最低掉落等级 **Lv 65+**｜其他机制 / 专属地图限定 限定掉落
+- **雷霆溶剂 (Crackling Flux)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **卓越维金 (Exceptional Verisium)**：最低掉落等级 **Lv 65+**｜掉落自 monsters empowered by 维金残片s and 先祖探险 bosses
+- **Founders Verisium**：最低掉落等级 **Lv 65+**｜其他机制 / 专属地图限定 限定掉落
+- **不治之皮 (Incurable Hide)**：最低掉落等级 **Lv 65+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **Mark of Silas**：最低掉落等级 **Lv 65+**｜1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **Mutated Verisium**：最低掉落等级 **Lv 65+**｜其他机制 / 专属地图限定 限定掉落
+- **欧罗什的太阳徽记 (Olroth's Crest of the Sun)**：最低掉落等级 **Lv 65+**｜掉落自 monsters empowered by 维金残片s and 先祖探险 bosses
+- **完美工匠石 (Perfect Jeweller's Orb)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **强效的液化轻蔑 (Potent Liquid Contempt)**：最低掉落等级 **Lv 65+**｜Has a chance to drop from Construct unique monsters in 迷雾 encounters after You can't scare me anymore! has been allocated
+- **强效的液化凶残 (Potent Liquid Ferocity)**：最低掉落等级 **Lv 65+**｜Has a chance to drop from Beast unique monsters in 迷雾 encounters after You can't scare me anymore! has been allocated
+- **强效的液化悲哀 (Potent Liquid Melancholy)**：最低掉落等级 **Lv 65+**｜Has a chance to drop from Humanoid unique monsters in 迷雾 encounters after You can't scare me anymore! has been allocated
+- **遗存头骨 (Preserved Cranium)**：最低掉落等级 **Lv 65+**｜获取途径： chests in 深渊深处
+- **遗存椎骨 (Preserved Vertebrae)**：最低掉落等级 **Lv 65+**｜其他机制 / 专属地图限定 限定掉落
+- **原始血石 (Raw Bloodstone)**：最低掉落等级 **Lv 65+**｜1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **血色之铁 (Sanguine Iron)**：最低掉落等级 **Lv 65+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **君王合金 (Sovereign Alloy)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **符文缚者的合金 (The Runebinder's Alloy)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **符文之父的合金 (The Runefather's Alloy)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **超凡合金 (Transcendent Alloy)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **虚空溶剂 (Void Flux)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **秘术溶剂（等级15） (Thaumaturgic Flux (Level 15))**：最低掉落等级 **Lv 62+**｜完成维金残片特定符文石组合获取
+- **秘术溶剂（等级16） (Thaumaturgic Flux (Level 16))**：最低掉落等级 **Lv 62+**｜完成维金残片特定符文石组合获取
+- **秘术溶剂（等级17） (Thaumaturgic Flux (Level 17))**：最低掉落等级 **Lv 62+**｜完成维金残片特定符文石组合获取
+- **秘术溶剂（等级18） (Thaumaturgic Flux (Level 18))**：最低掉落等级 **Lv 62+**｜完成维金残片特定符文石组合获取
+- **秘术溶剂（等级19） (Thaumaturgic Flux (Level 19))**：最低掉落等级 **Lv 62+**｜完成维金残片特定符文石组合获取
+- **秘术溶剂（等级20） (Thaumaturgic Flux (Level 20))**：最低掉落等级 **Lv 62+**｜完成维金残片特定符文石组合获取
+- **遗存锁骨 (Preserved Collarbone)**：最低掉落等级 **Lv 61+**｜深渊遭遇产出
+- **遗存颚骨 (Preserved Jawbone)**：最低掉落等级 **Lv 61+**｜深渊遭遇产出
+- **遗存肋骨 (Preserved Rib)**：最低掉落等级 **Lv 61+**｜深渊遭遇产出
+- **强效磨蚀精华 (Greater Essence of Abrasion)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效激战精华 (Greater Essence of Battle)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效电光精华 (Greater Essence of Electricity)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效强化精华 (Greater Essence of Enhancement)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效烈焰精华 (Greater Essence of Flames)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效急速精华 (Greater Essence of Haste)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效冰霜精华 (Greater Essence of Ice)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效摧灭精华 (Greater Essence of Ruin)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效寻觅精华 (Greater Essence of Seeking)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效魔法精华 (Greater Essence of Sorcery)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效身躯精华 (Greater Essence of the Body)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效永恒精华 (Greater Essence of the Infinite)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **强效心灵精华 (Greater Essence of the Mind)**：最低掉落等级 **Lv 60+**｜击杀异界精华冰封怪物掉落
+- **秘术溶剂（等级14） (Thaumaturgic Flux (Level 14))**：最低掉落等级 **Lv 59+**｜完成维金残片特定符文石组合获取
+- **秘术溶剂（等级13） (Thaumaturgic Flux (Level 13))**：最低掉落等级 **Lv 53+**｜完成维金残片特定符文石组合获取
+- **精炼应变催化剂 (Refined Adaptive Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼甲壳催化剂 (Refined Carapace Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼夏乌拉催化剂 (Refined Chayula's Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼艾许催化剂 (Refined Esh's Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼血肉催化剂 (Refined Flesh Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼腐化催化剂 (Refined Necrotic Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼神经催化剂 (Refined Neural Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼袭击催化剂 (Refined Reaver Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼嘶语催化剂 (Refined Sibilant Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼飞掠催化剂 (Refined Skittering Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼托沃催化剂 (Refined Tul's Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼乌尔尼多催化剂 (Refined Uul-Netol's Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **精炼索伏催化剂 (Refined Xoph's Catalyst)**：最低掉落等级 **Lv 50+**｜点出强化创造/珠宝催化剂天赋后，于裂隙起源之树使用丰饶胎礼获取
+- **秘术溶剂（等级12） (Thaumaturgic Flux (Level 12))**：最低掉落等级 **Lv 47+**｜完成维金残片特定符文石组合获取
+- **高阶增幅石 (Greater Orb of Augmentation)**：最低掉落等级 **Lv 46+**｜世界掉落（怪物/区域等级 Lv 46+）
+- **高阶蜕变石 (Greater Orb of Transmutation)**：最低掉落等级 **Lv 46+**｜世界掉落（怪物/区域等级 Lv 46+）
+- **希内库拉的发丝 (Hinekora's Lock)**：最低掉落等级 **Lv 46+**｜世界掉落（怪物/区域等级 Lv 46+）
+- **飓风合金 (Cyclonic Alloy)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **高阶工匠石 (Greater Jeweller's Orb)**：最低掉落等级 **Lv 45+**｜世界掉落（怪物/区域等级 Lv 45+）
+- **神秘合金 (Mystic Alloy)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **棱镜合金 (Prismatic Alloy)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **迅捷合金 (Swift Alloy)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **秘术溶剂（等级11） (Thaumaturgic Flux (Level 11))**：最低掉落等级 **Lv 42+**｜完成维金残片特定符文石组合获取
+- **磨蚀精华 (Essence of Abrasion)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **激战精华 (Essence of Battle)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **电光精华 (Essence of Electricity)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **强化精华 (Essence of Enhancement)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **烈焰精华 (Essence of Flames)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **急速精华 (Essence of Haste)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **冰霜精华 (Essence of Ice)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **摧灭精华 (Essence of Ruin)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **寻觅精华 (Essence of Seeking)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **魔法精华 (Essence of Sorcery)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **身躯精华 (Essence of the Body)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **永恒精华 (Essence of the Infinite)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **心灵精华 (Essence of the Mind)**：最低掉落等级 **Lv 40+**｜击杀异界精华冰封怪物掉落
+- **乌崔德的圣杯徽记 (Uhtred's Crest of the Chalice)**：最低掉落等级 **Lv 38+**｜掉落自 monsters empowered by 维金残片s and 先祖探险 bosses
+- **秘术溶剂（等级10） (Thaumaturgic Flux (Level 10))**：最低掉落等级 **Lv 37+**｜完成维金残片特定符文石组合获取
+- **神圣石 (Divine Orb)**：最低掉落等级 **Lv 35+**｜世界掉落（怪物/区域等级 Lv 35+）
+- **卡兰德的魔镜 (Mirror of Kalandra)**：最低掉落等级 **Lv 35+**｜世界掉落（怪物/区域等级 Lv 35+）
+- **剥离石 (Orb of Annulment)**：最低掉落等级 **Lv 35+**｜世界掉落（怪物/区域等级 Lv 35+）
+- **瓦尔宝珠 (Vaal Orb)**：最低掉落等级 **Lv 35+**｜Can also be obtained as a possible reward in the 混沌试炼, and has a high chance to drop from 混沌试炼 bosses
+- **秘术溶剂（等级9） (Thaumaturgic Flux (Level 9))**：最低掉落等级 **Lv 32+**｜完成维金残片特定符文石组合获取
+- **应变催化剂 (Adaptive Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **甲壳催化剂 (Carapace Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **夏乌拉催化剂 (Chayula's Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **赤红之铁 (Crimson Iron)**：最低掉落等级 **Lv 30+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **艾许催化剂 (Esh's Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **血肉催化剂 (Flesh Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **腐化催化剂 (Necrotic Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **神经催化剂 (Neural Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **袭击催化剂 (Reaver Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **猩红之皮 (Scarlet Hide)**：最低掉落等级 **Lv 30+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **嘶语催化剂 (Sibilant Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **飞掠催化剂 (Skittering Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **托沃催化剂 (Tul's Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **乌尔尼多催化剂 (Uul-Netol's Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **朱砂之金 (Vermilion Gold)**：最低掉落等级 **Lv 30+**｜1.0《瓦尔克拉斯征服者》城堡宝库房间产出
+- **索伏催化剂 (Xoph's Catalyst)**：最低掉落等级 **Lv 30+**｜裂隙起源之树培育丰饶胎礼获取
+- **秘术溶剂（等级8） (Thaumaturgic Flux (Level 8))**：最低掉落等级 **Lv 27+**｜完成维金残片特定符文石组合获取
+- **啃噬锁骨 (Gnawed Collarbone)**：最低掉落等级 **Lv 25+**｜深渊遭遇产出
+- **啃噬颚骨 (Gnawed Jawbone)**：最低掉落等级 **Lv 25+**｜深渊遭遇产出
+- **啃噬肋骨 (Gnawed Rib)**：最低掉落等级 **Lv 25+**｜深渊遭遇产出
+- **次级磨蚀精华 (Lesser Essence of Abrasion)**：最低掉落等级 **Lv 25+**｜击杀异界精华冰封怪物掉落
+- **次级电光精华 (Lesser Essence of Electricity)**：最低掉落等级 **Lv 25+**｜击杀异界精华冰封怪物掉落
+- **次级烈焰精华 (Lesser Essence of Flames)**：最低掉落等级 **Lv 25+**｜击杀异界精华冰封怪物掉落
+- **次级急速精华 (Lesser Essence of Haste)**：最低掉落等级 **Lv 25+**｜击杀异界精华冰封怪物掉落
+- **次级冰霜精华 (Lesser Essence of Ice)**：最低掉落等级 **Lv 25+**｜击杀异界精华冰封怪物掉落
+- **次级摧灭精华 (Lesser Essence of Ruin)**：最低掉落等级 **Lv 25+**｜击杀异界精华冰封怪物掉落
+- **次级身躯精华 (Lesser Essence of the Body)**：最低掉落等级 **Lv 25+**｜击杀异界精华冰封怪物掉落
+- **次级心灵精华 (Lesser Essence of the Mind)**：最低掉落等级 **Lv 25+**｜击杀异界精华冰封怪物掉落
+- **低阶工匠石 (Lesser Jeweller's Orb)**：最低掉落等级 **Lv 25+**｜世界掉落（怪物/区域等级 Lv 25+）
+- **适性合金 (Adaptive Alloy)**：最低掉落等级 **Lv 23+**｜完成维金残片特定符文石组合获取
+- **扩展合金 (Expansive Alloy)**：最低掉落等级 **Lv 23+**｜完成维金残片特定符文石组合获取
+- **防护合金 (Protective Alloy)**：最低掉落等级 **Lv 23+**｜完成维金残片特定符文石组合获取
+- **Thaumaturgic Flux (Level 7)**：最低掉落等级 **Lv 23+**｜当前版本因符文石等级限制暂不可常规掉落
+- **沃拉娜的镰刀徽记 (Vorana's Crest of the Scythe)**：最低掉落等级 **Lv 23+**｜掉落自 monsters empowered by 维金残片s and 先祖探险 bosses
+- **次级激战精华 (Lesser Essence of Battle)**：最低掉落等级 **Lv 20+**｜击杀异界精华冰封怪物掉落
+- **次级强化精华 (Lesser Essence of Enhancement)**：最低掉落等级 **Lv 20+**｜击杀异界精华冰封怪物掉落
+- **次级寻觅精华 (Lesser Essence of Seeking)**：最低掉落等级 **Lv 20+**｜击杀异界精华冰封怪物掉落
+- **次级魔法精华 (Lesser Essence of Sorcery)**：最低掉落等级 **Lv 20+**｜击杀异界精华冰封怪物掉落
+- **次级永恒精华 (Lesser Essence of the Infinite)**：最低掉落等级 **Lv 20+**｜击杀异界精华冰封怪物掉落
+- **Thaumaturgic Flux (Level 6)**：最低掉落等级 **Lv 19+**｜当前版本因符文石等级限制暂不可常规掉落
+- **Thaumaturgic Flux (Level 5)**：最低掉落等级 **Lv 15+**｜当前版本因符文石等级限制暂不可常规掉落
+- **梅德维德的圆环徽记 (Medved's Crest of the Circle)**：最低掉落等级 **Lv 13+**｜掉落自 monsters empowered by 维金残片s and 先祖探险 bosses
+- **符文合金 (Runic Alloy)**：最低掉落等级 **Lv 13+**｜完成维金残片特定符文石组合获取
+- **维金 (Verisium)**：最低掉落等级 **Lv 13+**｜掉落自 monsters empowered by 维金残片s and 先祖探险 bosses
+- **混沌石 (Chaos Orb)**：最低掉落等级 **Lv 12+**｜世界掉落（怪物/区域等级 Lv 12+）
+- **宝石匠的棱镜 (Gemcutter's Prism)**：最低掉落等级 **Lv 12+**｜世界掉落（怪物/区域等级 Lv 12+）
+- **玻璃弹珠 (Glassblower's Bauble)**：最低掉落等级 **Lv 12+**｜世界掉落（怪物/区域等级 Lv 12+）
+- **机会石 (Orb of Chance)**：最低掉落等级 **Lv 12+**｜世界掉落（怪物/区域等级 Lv 12+）
+- **Thaumaturgic Flux (Level 4)**：最低掉落等级 **Lv 11+**｜当前版本因符文石等级限制暂不可常规掉落
+- **血族油膏 (Sanguar Oil)**：最低掉落等级 **Lv 9+**｜1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **血族树脂 (Sanguar Resin)**：最低掉落等级 **Lv 9+**｜1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **血族丝线 (Sanguar Thread)**：最低掉落等级 **Lv 9+**｜1.0《瓦尔克拉斯征服者》赛季遭遇产出
+- **Thaumaturgic Flux (Level 3)**：最低掉落等级 **Lv 7+**｜当前版本因符文石等级限制暂不可常规掉落
+- **奥术师的铭刻 (Arcanist's Etcher)**：最低掉落等级 **Lv 5+**｜Obtained by salvaging wands, staves, or sceptres with quality
+- **护甲片 (Armourer's Scrap)**：最低掉落等级 **Lv 5+**｜Obtained by salvaging armour with quality
+- **巧匠石 (Artificer's Orb)**：最低掉落等级 **Lv 5+**｜世界掉落（怪物/区域等级 Lv 5+）
+- **巧匠石碎片 (Artificer's Shard)**：最低掉落等级 **Lv 5+**｜Obtained by salvaging martial weapons with sockets
+- **磨刀石 (Blacksmith's Whetstone)**：最低掉落等级 **Lv 5+**｜Obtained by salvaging martial weapons with quality
+- **崇高石 (Exalted Orb)**：最低掉落等级 **Lv 5+**｜世界掉落（怪物/区域等级 Lv 5+）
+- **点金石 (Orb of Alchemy)**：最低掉落等级 **Lv 5+**｜世界掉落（怪物/区域等级 Lv 5+）
+- **富豪石 (Regal Orb)**：最低掉落等级 **Lv 5+**｜世界掉落（怪物/区域等级 Lv 5+）
+- **富豪石碎片 (Regal Shard)**：最低掉落等级 **Lv 5+**｜Can also be 获取途径： disenchanting rare items
+- **Thaumaturgic Flux (Level 2)**：最低掉落等级 **Lv 4+**｜当前版本因符文石等级限制暂不可常规掉落
+- **白化的羽毛 (Albino Rhoa Feather)**：最低掉落等级 **Lv 1+**｜Guaranteed to drop from Albino Rhoa
+- **变形锁骨 (Altered Collarbone)**：最低掉落等级 **Lv 1+**｜获取途径： the 裂隙起源之树 using a Lavish Wombgift while Curse of the 深渊 is allocated
+- **远古稀释的液化贪婪 (Ancient Diluted Liquid Greed)**：最低掉落等级 **Lv 1+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古稀释的液化内疚 (Ancient Diluted Liquid Guilt)**：最低掉落等级 **Lv 1+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古稀释的液化愤怒 (Ancient Diluted Liquid Ire)**：最低掉落等级 **Lv 1+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古注能装置 (Ancient Infuser)**：最低掉落等级 **Lv 1+**｜Can be taken instead of using the crafting bench in a Tablets Vault (Tablet Research Vault) room in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **远古液化绝望 (Ancient Liquid Despair)**：最低掉落等级 **Lv 1+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古液化憎恶 (Ancient Liquid Disgust)**：最低掉落等级 **Lv 1+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古液化嫉妒 (Ancient Liquid Envy)**：最低掉落等级 **Lv 1+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **远古液化偏执 (Ancient Liquid Paranoia)**：最低掉落等级 **Lv 1+**｜点出迷雾异界天赋后于迷雾遭遇掉落
+- **建筑师宝珠 (Architect's Orb)**：最低掉落等级 **Lv 1+**｜Can be taken instead of using the crafting bench in a Tier 3 Corruption Chamber room (Locus of Corruption) in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **黑暗血镰文物 (Black Scythe Artifact)**：最低掉落等级 **Lv 1+**｜获取途径： Runic monsters and Excavated Chests during Tujen 先祖探险 encounters.Can also be exchanged with Dannig for Sun Artifact
+- **裂隙碎片 (Breach Splinter)**：最低掉落等级 **Lv 1+**｜Drop from Hiveborn monsters in 裂隙 encounters. Can also be birthed from a Lavish Wombgift with the 裂隙起源之树 with certain passives enabled
+- **破碎之环文物 (Broken Circle Artifact)**：最低掉落等级 **Lv 1+**｜获取途径： Runic monsters and Excavated Chests during Gwennen 先祖探险 encounters.Can also be exchanged with Dannig for Sun Artifact
+- **Bronze Key**：最低掉落等级 **Lv 1+**｜丝克玛试炼特定房间奖励、神圣水转换或怪物稀有掉落 or chests in Trial areas
+- **Brutal Orb of Sacrifice**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **机会石碎片 (Chance Shard)**：最低掉落等级 **Lv 1+**｜Can also be 获取途径： disenchanting unique items
+- **Coalesced Essence**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **Convention Treasure**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **核心失稳装置 (Core Destabiliser)**：最低掉落等级 **Lv 1+**｜Can be taken instead of using the crafting bench in a Tier 3 Alchemy Lab room (Grand Phylactery) in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **神秘钥匙 (Cryptic Key)**：最低掉落等级 **Lv 1+**｜Has a chance to drop while Mysterious Gifts from Jado's Spycraft is active
+- **结晶腐化 (Crystallised Corruption)**：最低掉落等级 **Lv 1+**｜Can be taken instead of using the crafting bench in a Tier 3 Thaumaturge room (Thaumaturge's Cathedral) in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **稀释的液化贪婪 (Diluted Liquid Greed)**：最低掉落等级 **Lv 1+**｜迷雾怪物掉落
+- **稀释的液化内疚 (Diluted Liquid Guilt)**：最低掉落等级 **Lv 1+**｜迷雾怪物掉落
+- **稀释的液化愤怒 (Diluted Liquid Ire)**：最低掉落等级 **Lv 1+**｜迷雾怪物掉落
+- **迅捷精华 (Essence of Alacrity)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **命令精华 (Essence of Command)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **谵妄精华 (Essence of Delirium)**：最低掉落等级 **Lv 1+**｜瓦尔腐化完美精华随机产出
+- **接地精华 (Essence of Grounding)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **极恐精华 (Essence of Horror)**：最低掉落等级 **Lv 1+**｜瓦尔腐化完美精华随机产出
+- **浮夸精华 (Essence of Hysteria)**：最低掉落等级 **Lv 1+**｜瓦尔腐化完美精华随机产出
+- **错乱精华 (Essence of Insanity)**：最低掉落等级 **Lv 1+**｜瓦尔腐化完美精华随机产出
+- **绝缘精华 (Essence of Insulation)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **丰裕精华 (Essence of Opulence)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **熔解精华 (Essence of Thawing)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **深渊精华 (Essence of the Abyss)**：最低掉落等级 **Lv 1+**｜Can sometimes be found from monsters frozen in essences near 深渊es
+- **裂隙精华 (Essence of the Breach)**：最低掉落等级 **Lv 1+**｜Has a chance to appear in Essence monsters spawned near Unstable 裂隙es and areas with a 裂隙 Hive if Essence Transference is allocated. Can also be created by the 裂隙起源之树 using an Orna
+- **异域币铸 (Exotic Coinage)**：最低掉落等级 **Lv 1+**｜掉落自 Runic monsters or chests, or purchased from Dannig
+- **Fortified Orb of Sacrifice**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **Gold**：最低掉落等级 **Lv 1+**｜世界掉落（怪物/区域等级 Lv 1+）
+- **Gold Key**：最低掉落等级 **Lv 1+**｜Obtained after completing certain rooms in the 丝克玛试炼 or by converting Sacred Water
+- **强效迅捷精华 (Greater Essence of Alacrity)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **强效命令精华 (Greater Essence of Command)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **强效接地精华 (Greater Essence of Grounding)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **强效绝缘精华 (Greater Essence of Insulation)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **强效丰裕精华 (Greater Essence of Opulence)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **强效熔解精华 (Greater Essence of Thawing)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **卡马萨之献祭宝珠 (Kamasa's Orb of Sacrifice)**：最低掉落等级 **Lv 1+**｜击败红皇后阿兹里后，于瓦尔神庙皇家宝库掉落
+- **科佩克之献祭宝珠 (Kopec's Orb of Sacrifice)**：最低掉落等级 **Lv 1+**｜击败红皇后阿兹里后，于瓦尔神庙皇家宝库掉落
+- **次级迅捷精华 (Lesser Essence of Alacrity)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **次级命令精华 (Lesser Essence of Command)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **次级接地精华 (Lesser Essence of Grounding)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **次级绝缘精华 (Lesser Essence of Insulation)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **次级丰裕精华 (Lesser Essence of Opulence)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **次级熔解精华 (Lesser Essence of Thawing)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **液化绝望 (Liquid Despair)**：最低掉落等级 **Lv 1+**｜迷雾怪物掉落
+- **液化憎恶 (Liquid Disgust)**：最低掉落等级 **Lv 1+**｜迷雾怪物掉落
+- **液化嫉妒 (Liquid Envy)**：最低掉落等级 **Lv 1+**｜迷雾怪物掉落
+- **液化偏执 (Liquid Paranoia)**：最低掉落等级 **Lv 1+**｜迷雾怪物掉落
+- **液态维金 (Liquid Verisium)**：最低掉落等级 **Lv 1+**｜Can be purchased from Farrow for 600x Verisium after allocating "Feeling Lucky?" in the 先祖探险 Atlas Tree
+- **增幅石 (Orb of Augmentation)**：最低掉落等级 **Lv 1+**｜世界掉落（怪物/区域等级 Lv 1+）
+- **萃取石 (Orb of Extraction)**：最低掉落等级 **Lv 1+**｜Can be taken instead of using the crafting bench in an Extraction Chamber room in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **蜕变石 (Orb of Transmutation)**：最低掉落等级 **Lv 1+**｜世界掉落（怪物/区域等级 Lv 1+）
+- **秩序文物 (Order Artifact)**：最低掉落等级 **Lv 1+**｜获取途径： Runic monsters and Excavated Chests during Rog 先祖探险 encounters.Can also be exchanged with Dannig for Sun Artifact
+- **完美迅捷精华 (Perfect Essence of Alacrity)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **完美命令精华 (Perfect Essence of Command)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **完美接地精华 (Perfect Essence of Grounding)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **完美绝缘精华 (Perfect Essence of Insulation)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **完美丰裕精华 (Perfect Essence of Opulence)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **完美熔解精华 (Perfect Essence of Thawing)**：最低掉落等级 **Lv 1+**｜击杀异界精华冰封怪物掉落
+- **请愿碎片 (Petition Splinter)**：最低掉落等级 **Lv 1+**｜Can be obtained as a favour reward from 仪式
+- **Profane Orb of Sacrifice**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **Red Packet**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **尊崇星辉矿石 (Revered Starlit Ore)**：最低掉落等级 **Lv 1+**｜掉落自 畸变体 (探险/维金巅峰)
+- **Royal Orb of Sacrifice**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **符文碎片 (Runic Splinter)**：最低掉落等级 **Lv 1+**｜获取途径： 先祖探险 encounters and Logbooks
+- **知识卷轴 (Scroll of Wisdom)**：最低掉落等级 **Lv 1+**｜世界掉落（怪物/区域等级 Lv 1+）
+- **破碎三曲腿 (Shattered Triskelion)**：最低掉落等级 **Lv 1+**｜掉落自 奥罗什 (探险首领)
+- **Silver Key**：最低掉落等级 **Lv 1+**｜丝克玛试炼特定房间奖励、神圣水转换或怪物稀有掉落 or chests in Trial areas
+- **梦魇拟像裂片 (Simulacrum Splinter)**：最低掉落等级 **Lv 1+**｜迷雾怪物掉落 in Level 75+ areas after allocating Is this about me... or you?
+- **Starlit Ore**：最低掉落等级 **Lv 1+**｜掉落自 ? (先祖探险 related)
+- **艳阳文物 (Sun Artifact)**：最低掉落等级 **Lv 1+**｜获取途径： Runic monsters and Excavated Chests during Dannig 先祖探险 encounters
+- **Thaumaturgic Flux (Level 1)**：最低掉落等级 **Lv 1+**｜当前版本因符文石等级限制暂不可常规掉落
+- **蜕变石碎片 (Transmutation Shard)**：最低掉落等级 **Lv 1+**｜Obtained by disenchanting magic items
+- **瓦尔秘术师注能装置 (Vaal Arcanist's Infuser)**：最低掉落等级 **Lv 1+**｜瓦尔神庙 3 阶以上黄金锻造房直接取走，亦可掉落自 Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **瓦尔护甲师注能装置 (Vaal Armourer's Infuser)**：最低掉落等级 **Lv 1+**｜瓦尔神庙 3 阶以上黄金锻造房直接取走，亦可掉落自 Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **瓦尔铁匠注能装置 (Vaal Blacksmith's Infuser)**：最低掉落等级 **Lv 1+**｜瓦尔神庙 3 阶以上黄金锻造房直接取走，亦可掉落自 Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **瓦尔催化注能装置 (Vaal Catalysing Infuser)**：最低掉落等级 **Lv 1+**｜瓦尔神庙 3 阶以上黄金锻造房直接取走，亦可掉落自 Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **瓦尔培育宝珠 (Vaal Cultivation Orb)**：最低掉落等级 **Lv 1+**｜Can be taken instead of using the crafting bench in a Tier 3+ Sacrificial Chamber room (Apex of Oblation) in 瓦尔神庙. Can also drop from Royal Trove in 瓦尔神庙 after defeating 红皇后·阿兹里
+- **庄严星辉矿石 (Venerable Starlit Ore)**：最低掉落等级 **Lv 1+**｜掉落自 畸变体 (探险/维金巅峰)
+- **真实星辉矿石 (Veridical Starlit Ore)**：最低掉落等级 **Lv 1+**｜掉落自 畸变体 (探险/维金巅峰)
+- **守护星辉矿石 (Warding Starlit Ore)**：最低掉落等级 **Lv 1+**｜掉落自 畸变体 (探险/维金巅峰)
+- **约马克之献祭宝珠 (Yaomac's Orb of Sacrifice)**：最低掉落等级 **Lv 1+**｜击败红皇后阿兹里后，于瓦尔神庙皇家宝库掉落
+- **尤格尔之献祭宝珠 (Yugul's Orb of Sacrifice)**：最低掉落等级 **Lv 1+**｜击败红皇后阿兹里后，于瓦尔神庙皇家宝库掉落
+
+### 预兆 (Omens)（共 50 项含精确掉落等级）
+- **右旋剥离预兆 (Omen of Dextral Annulment)**：最低掉落等级 **Lv 80+**｜仪式祭坛奖励池产出
+- **右旋抹除预兆 (Omen of Dextral Erasure)**：最低掉落等级 **Lv 80+**｜仪式祭坛奖励池产出
+- **圣化预兆 (Omen of Sanctification)**：最低掉落等级 **Lv 80+**｜仪式祭坛奖励池产出
+- **左旋剥离预兆 (Omen of Sinistral Annulment)**：最低掉落等级 **Lv 80+**｜仪式祭坛奖励池产出
+- **左旋抹除预兆 (Omen of Sinistral Erasure)**：最低掉落等级 **Lv 80+**｜仪式祭坛奖励池产出
+- **祝福预兆 (Omen of the Blessed)**：最低掉落等级 **Lv 80+**｜仪式祭坛奖励池产出
+- **奥杜尔之传说 (Aldur's Saga)**：最低掉落等级 **Lv 78+**｜完成维金残片特定符文石组合获取
+- **梅德维德之传说 (Medved's Saga)**：最低掉落等级 **Lv 78+**｜完成维金残片特定符文石组合获取
+- **欧罗什之传说 (Olroth's Saga)**：最低掉落等级 **Lv 78+**｜完成维金残片特定符文石组合获取
+- **乌崔德之传说 (Uhtred's Saga)**：最低掉落等级 **Lv 78+**｜完成维金残片特定符文石组合获取
+- **沃拉娜之传说 (Vorana's Saga)**：最低掉落等级 **Lv 78+**｜完成维金残片特定符文石组合获取
+- **催化崇高预兆 (Omen of Catalysing Exaltation)**：最低掉落等级 **Lv 75+**｜仪式祭坛奖励池产出
+- **机遇预兆 (Omen of Chance)**：最低掉落等级 **Lv 75+**｜仪式祭坛奖励池产出
+- **右旋结晶预兆 (Omen of Dextral Crystallisation)**：最低掉落等级 **Lv 75+**｜仪式祭坛奖励池产出
+- **强效剥离预兆 (Omen of Greater Annulment)**：最低掉落等级 **Lv 75+**｜仪式祭坛奖励池产出
+- **同质化加冕预兆 (Omen of Homogenising Coronation)**：最低掉落等级 **Lv 75+**｜其他机制 / 专属地图限定 限定掉落
+- **同质化崇高预兆 (Omen of Homogenising Exaltation)**：最低掉落等级 **Lv 75+**｜其他机制 / 专属地图限定 限定掉落
+- **重组之兆 (Omen of Recombination)**：最低掉落等级 **Lv 75+**｜仪式祭坛奖励池产出
+- **左旋结晶预兆 (Omen of Sinistral Crystallisation)**：最低掉落等级 **Lv 75+**｜仪式祭坛奖励池产出
+- **消减预兆 (Omen of Whittling)**：最低掉落等级 **Lv 75+**｜仪式祭坛奖励池产出
+- **深渊回响预兆 (Omen of Abyssal Echoes)**：最低掉落等级 **Lv 1+**｜掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **进步预兆 (Omen of Amelioration)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **有求必应预兆 (Omen of Answered Prayers)**：最低掉落等级 **Lv 1+**｜翠绿荒林预兆祭坛专属掉落
+- **互换预兆 (Omen of Bartering)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **混沌效能预兆 (Omen of Chaotic Effectiveness)**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **混沌怪物预兆 (Omen of Chaotic Monsters)**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **混沌数量预兆 (Omen of Chaotic Quantity)**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **混沌稀有预兆 (Omen of Chaotic Rarity)**：最低掉落等级 **Lv 1+**｜其他机制 / 专属地图限定 限定掉落
+- **腐化预兆 (Omen of Corruption)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **右旋炼金预兆 (Omen of Dextral Alchemy)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **右旋加冕预兆 (Omen of Dextral Coronation)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **右旋崇高预兆 (Omen of Dextral Exaltation)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **右旋死灵预兆 (Omen of Dextral Necromancy)**：最低掉落等级 **Lv 1+**｜掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **强运预兆 (Omen of Gambling)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **强效崇高预兆 (Omen of Greater Exaltation)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **光明预兆 (Omen of Light)**：最低掉落等级 **Lv 1+**｜掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **腐烂预兆 (Omen of Putrefaction)**：最低掉落等级 **Lv 1+**｜掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **恢复预兆 (Omen of Refreshment)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **增援预兆 (Omen of Reinforcements)**：最低掉落等级 **Lv 1+**｜翠绿荒林预兆祭坛专属掉落
+- **复苏预兆 (Omen of Resurgence)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **秘密暗格预兆 (Omen of Secret Compartments)**：最低掉落等级 **Lv 1+**｜翠绿荒林预兆祭坛专属掉落
+- **左旋炼金预兆 (Omen of Sinistral Alchemy)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **左旋加冕预兆 (Omen of Sinistral Coronation)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **左旋崇高预兆 (Omen of Sinistral Exaltation)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **左旋死灵预兆 (Omen of Sinistral Necromancy)**：最低掉落等级 **Lv 1+**｜掉落自 rare 深渊al monsters with the "Amanamu's Void", "Kurgal's Final Gasp", or "Ulaman's Legion" Lichborn modifiers. For Amanamu's Void, only drops if the monster is outside of the cl
+- **远古预兆 (Omen of the Ancients)**：最低掉落等级 **Lv 1+**｜仪式祭坛奖励池产出
+- **黑血预兆 (Omen of the Blackblooded)**：最低掉落等级 **Lv 1+**｜掉落自 rare 深渊al monsters with the "Kurgal's Final Gasp" Lichborn modifier
+- **狩猎预兆 (Omen of the Hunt)**：最低掉落等级 **Lv 1+**｜翠绿荒林预兆祭坛专属掉落
+- **领主预兆 (Omen of the Liege)**：最低掉落等级 **Lv 1+**｜掉落自 rare 深渊al monsters with the "Amanamu's Void" Lichborn modifier. Notably, only drops if the monster is killed within the cloud created by the modifier
+- **至高预兆 (Omen of the Sovereign)**：最低掉落等级 **Lv 1+**｜掉落自 rare 深渊al monsters with the "Ulaman's Legion" Lichborn modifier
+
+### 符文 / 灵魂核心 / 魔符 (Augments)（共 317 项含精确掉落等级）
+- **奥杜尔的遗产 (Aldur's Legacy)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **埃曼纳姆的凝视 (Amanamu's Gaze)**：最低掉落等级 **Lv 65+**｜奖励产出： 深渊深处
+- **阿斯特丽德的创造 (Astrid's Creativity)**：最低掉落等级 **Lv 65+**｜维金残片特定符文之语专属获取
+- **阿特莫瓦的退却灵核 (Atmohua's Soul Core of Retreat)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **阿兹里的敏捷灵核 (Atziri's Soul Core of Alacrity)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **阿兹里的奉献灵核 (Atziri's Soul Core of Devotion)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **阿兹里的免疫灵核 (Atziri's Soul Core of Inoculation)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **阿兹里的活力灵核 (Atziri's Soul Core of Vitality)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **Bat Idol**：最低掉落等级 **Lv 65+**｜掉落自 monsters affected by a Bloodbound Feeder in maps affected by the "Bloodbound Feeder" Hunting Grounds map modifier
+- **奥杜尔之背叛 (Betrayal of Aldur)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **奥杜尔之呼吸 (Breath of Aldur)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **卡迪甘的顿悟 (Cadigan's Epiphany)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **雕琢诡诈 (Carved Cunning)**：最低掉落等级 **Lv 65+**｜掉落自 博达赫 (仪式巅峰)
+- **雕琢威严 (Carved Majesty)**：最低掉落等级 **Lv 65+**｜掉落自 博达赫 (仪式巅峰)
+- **雕琢祸心 (Carved Mischief)**：最低掉落等级 **Lv 65+**｜掉落自 博达赫 (仪式巅峰)
+- **雕琢坚韧 (Carved Tenacity)**：最低掉落等级 **Lv 65+**｜掉落自 博达赫 (仪式巅峰)
+- **查罗特的战争灵核 (Cholotl's Soul Core of War)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **奇塔夸雷特的腐秽灵核 (Citaqualotl's Soul Core of Foulness)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **奇塔夸雷特的圣典 (Citaqualotl's Thesis)**：最低掉落等级 **Lv 65+**｜使用核心失稳器改造灵核概率获得
+- **塞丝克伯爵夫人的箭术符文 (Countess Seske's Rune of Archery)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **交际花曼南的残酷符文 (Courtesan Mannan's Rune of Cruelty)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **克林斯昂的回复符文 (Craiceann's Rune of Recovery)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **克林斯昂的守护符文 (Craiceann's Rune of Warding)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **新生本能 (Emergent Instinct)**：最低掉落等级 **Lv 65+**｜掉落自 畸变体 (探险/维金巅峰)
+- **新生可能 (Emergent Possibility)**：最低掉落等级 **Lv 65+**｜掉落自 畸变体 (探险/维金巅峰)
+- **新生防护 (Emergent Protection)**：最低掉落等级 **Lv 65+**｜掉落自 畸变体 (探险/维金巅峰)
+- **新生活力 (Emergent Vigour)**：最低掉落等级 **Lv 65+**｜掉落自 畸变体 (探险/维金巅峰)
+- **埃斯塔祖提的康复灵核 (Estazunti's Soul Core of Convalescence)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **法瑞尔的优雅符文 (Farrul's Rune of Grace)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **法瑞尔的追逐符文 (Farrul's Rune of the Chase)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **法瑞尔的狩猎符文 (Farrul's Rune of the Hunt)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **费努姆斯的痛苦符文 (Fenumus' Rune of Agony)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **费努姆斯的流失符文 (Fenumus' Rune of Draining)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **费努姆斯的飞旋符文 (Fenumus' Rune of Spinning)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **狐狸雕像 (Fox Idol)**：最低掉落等级 **Lv 65+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Cunning Fox
+- **高级迅捷符文 (Greater Rune of Alacrity)**：最低掉落等级 **Lv 65+**｜艾兹麦巨石阵专属奖励
+- **高级领袖符文 (Greater Rune of Leadership)**：最低掉落等级 **Lv 65+**｜艾兹麦巨石阵专属奖励
+- **高级尊贵符文 (Greater Rune of Nobility)**：最低掉落等级 **Lv 65+**｜艾兹麦巨石阵专属奖励
+- **高级奉纳符文 (Greater Rune of Tithing)**：最低掉落等级 **Lv 65+**｜艾兹麦巨石阵专属奖励
+- **瓜铁雷兹的耐力灵核 (Guatelitzi's Soul Core of Endurance)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **瓜铁雷兹的圣典 (Guatelitzi's Thesis)**：最低掉落等级 **Lv 65+**｜使用核心失稳器改造灵核概率获得
+- **翔鹰魔偶 (Hawk Idol)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **海幽夏的耐热灵核 (Hayoxi's Soul Core of Heatproofing)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **女巫阿桑德拉的智慧符文 (Hedgewitch Assandra's Rune of Wisdom)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **阿莉亚之雕像 (Idol of Alira)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **埃什塔之雕像 (Idol of Eeshta)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **艾格林之雕像 (Idol of Egrin)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **艾米尔之雕像 (Idol of Eramir)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **古斯特之雕像 (Idol of Greust)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **格罗尔德之雕像 (Idol of Grold)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **克雷顿之雕像 (Idol of Kraityn)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **玛萨留斯之雕像 (Idol of Maxarius)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **欧克之雕像 (Idol of Oak)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **拉克斯之雕像 (Idol of Ralakesh)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **流丝之雕像 (Idol of Silk)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **西里乌斯之雕像 (Idol of Sirrius)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **舒尔达纳之雕像 (Idol of Thruldana)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **伊娜之雕像 (Idol of Yeena)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **殉道者之雕像 (Idol of the Martyr)**：最低掉落等级 **Lv 65+**｜点出异界天赋 Mysterious Rites 后，于女王仪式祭坛奖励中出现
+- **法利赛之雕像 (Idol of the Pharisee)**：最低掉落等级 **Lv 65+**｜点出异界天赋 Mysterious Rites 后，于女王仪式祭坛奖励中出现
+- **谄媚者之雕像 (Idol of the Sycophant)**：最低掉落等级 **Lv 65+**｜点出异界天赋 Mysterious Rites 后，于女王仪式祭坛奖励中出现
+- **奥杜尔之忿怒 (Ire of Aldur)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **佳华尼的丰饶灵核 (Jiquani's Soul Core of Abundance)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的自动灵核 (Jiquani's Soul Core of Automation)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的诅咒灵核 (Jiquani's Soul Core of Malediction)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的弹药灵核 (Jiquani's Soul Core of Munitions)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的震颤灵核 (Jiquani's Soul Core of Quaking)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的辐照灵核 (Jiquani's Soul Core of Radiance)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的集结灵核 (Jiquani's Soul Core of Rallying)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的涟漪灵核 (Jiquani's Soul Core of Rippling)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的切断灵核 (Jiquani's Soul Core of Severing)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的陷阱灵核 (Jiquani's Soul Core of Snares)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的暴风灵核 (Jiquani's Soul Core of Squalls)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的瞄准灵核 (Jiquani's Soul Core of Targeting)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的雷鸣灵核 (Jiquani's Soul Core of Thundering)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **佳华尼的圣典 (Jiquani's Thesis)**：最低掉落等级 **Lv 65+**｜使用核心失稳器改造灵核概率获得
+- **卡塔拉的阴霾 (Katla's Gloom)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **克尔的狩猎 (Kolr's Hunt)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **古加尔的凝视 (Kurgal's Gaze)**：最低掉落等级 **Lv 65+**｜奖励产出： 深渊深处
+- **赫丝特拉女士的寒冬符文 (Lady Hestra's Rune of Winter)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **传承．艾多尼亚的自负 (Legacy of Adonia's Ego)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Adonia's Ego
+- **传承．幻芒圣盾 (Legacy of Aegis Aurora)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Aegis Aurora
+- **传承．神谕 (Legacy of Alkem Eira)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Alkem Eira
+- **传承．阿莫尔．曼德拉戈拉 (Legacy of Amor Mandragora)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Amor Mandragora
+- **传承．拂烬 (Legacy of Ashrend)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Ashrend
+- **传承．黑辫 (Legacy of Blackbraid)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Blackbraid
+- **传承．蓝舌 (Legacy of Bluetongue)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Bluetongue
+- **传承．脑乱者 (Legacy of Brain Rattler)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Brain Rattler
+- **传承．刺棘宝甲 (Legacy of Bramblejack)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Bramblejack
+- **传承．蔷薇眼罩 (Legacy of Briarpatch)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Briarpatch
+- **传承．荒途 (Legacy of Briskwrap)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Briskwrap
+- **传承．鬃猪 (Legacy of Bristleboar)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Bristleboar
+- **传承．布林汉的印记 (Legacy of Brynhand's Mark)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Brynhand's Mark
+- **传承．突袭 (Legacy of Bushwhack)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Bushwhack
+- **传承．制烛者 (Legacy of Candlemaker)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Candlemaker
+- **传承．五芒屏障 (Legacy of Chernobog's Pillar)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Chernobog's Pillar
+- **传承．刺棘之冠 (Legacy of Crown of Thorns)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Crown of Thorns
+- **传承．咒刻者 (Legacy of Cursecarver)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Cursecarver
+- **传承．致命一击 (Legacy of Deathblow)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Deathblow
+- **传承．丧钟 (Legacy of Deidbell)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Deidbell
+- **传承．捍卫者 (Legacy of Dionadair)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Dionadair
+- **传承．二元性 (Legacy of Duality)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Duality
+- **传承．唐克哈特 (Legacy of Dunkelhalt)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Dunkelhalt
+- **传承．暗暮守夜 (Legacy of Dusk Vigil)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Dusk Vigil
+- **Legacy of Edyrns Tusks**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Edyrn's Tusks
+- **传承．爱勒弗 (Legacy of Elevore)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Elevore
+- **传承．埃里安的鹅卵石 (Legacy of Erian's Cobble)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Erian's Cobble
+- **传承．厄维格之杖 (Legacy of Ervig's Cane)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Ervig's Cane
+- **传承．符文之父的视界 (Legacy of Eyes of the Runefather)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Eyes of the Runefather
+- **传承．艾兹麦的荣光 (Legacy of Ezomyte Peak)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Ezomyte Peak
+- **传承．毁面者 (Legacy of Facebreaker)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Facebreaker
+- **传承．狐毛铠 (Legacy of Foxshade)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Foxshade
+- **传承．破门者 (Legacy of Gatecrasher)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Gatecrasher
+- **传承．绿獠牙 (Legacy of Greentusk)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Greentusk
+- **传承．灰制 (Legacy of Greymake)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Greymake
+- **传承．猎猪 (Legacy of Hoghunt)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Hoghunt
+- **传承．宾登之角 (Legacy of Horns of Brynden)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Horns of Bynden
+- **传承．雷姆诺的夺命乐具 (Legacy of Hrimnor's Hymn)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Hrimnor's Hymn
+- **传承．铁缚者 (Legacy of Ironbound)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Ironbound
+- **传承．弧之守护者 (Legacy of Keeper of the Arc)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Keeper of the Arc
+- **传承．皇家卫甲 (Legacy of Kingsguard)**：最低掉落等级 **Lv 65+**｜Was 将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Kingsguard
+- **传承．帝国之靴 (Legacy of Legionstride)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Legionstride
+- **传承．生机之记 (Legacy of Lifesprig)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Lifesprig
+- **传承．沉默之雷 (Legacy of Mjölner)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Mjölner
+- **传承．北方之爪 (Legacy of Northpaw)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Northpaw
+- **传承．橡誓者 (Legacy of Oaksworn)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Oaksworn
+- **传承．欧伯恩的壁垒 (Legacy of Obern's Bastion)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Obern's Bastion
+- **传承．欧洛瓦沙拉 (Legacy of Olrovasara)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Olrovasara
+- **传承．骤雨之弦 (Legacy of Quill Rain)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Quill Rain
+- **传承．赤红短刃 (Legacy of Redbeak)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Redbeak
+- **传承．隆德尔．德．艾佐 (Legacy of Rondel de Ezo)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Rondel de Ezo
+- **传承．符文探求者之唤 (Legacy of Runeseeker's Call)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Runeseeker's Call
+- **传承．瑟雷之握 (Legacy of Serle's Grit)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Serle's Grit
+- **传承．瑟丝可的汤匙 (Legacy of Seske's Spoon)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Seske's Spoon
+- **传承．寒光剑 (Legacy of Shiversting)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Shiversting
+- **传承．怨毒花蕊 (Legacy of Spiteful Floret)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Spiteful Floret
+- **传承．斯塔空加之首 (Legacy of Starkonja's Head)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Starkonja's Head
+- **传承．史瓦林 (Legacy of Svalinn)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Svalinn
+- **传承．血棘 (Legacy of The Blood Thorn)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： The Blood Thorn
+- **传承．殒落之形 (Legacy of The Fallen Formation)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： The Fallen Formation
+- **传承．漂泊骑士 (Legacy of The Knight-errant)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： The Knight-errant
+- **传承．哨兵 (Legacy of The Sentry)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： The Sentry
+- **传承．微笑骑士 (Legacy of The Smiling Knight)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： The Smiling Knight
+- **传承．束缚 (Legacy of The Unleashed)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： The Unleashed
+- **传承．恶劣骑士 (Legacy of The Vile Knight)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： The Vile Knight
+- **传承．践踏之鞋 (Legacy of Trampletoe)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Trampletoe
+- **传承．壕沟之音 (Legacy of Trenchtimbre)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Trenchtimbre
+- **传承．畸变星穹 (Legacy of Twisted Empyrean)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Twisted Empyrean
+- **传承．暴政之握 (Legacy of Tyranny's Grip)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Tyranny's Grip
+- **传承．苦行之履 (Legacy of Wanderlust)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Wanderlust
+- **传承．凯林之翼 (Legacy of Wings of Caelyn)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Wings of Caelyn
+- **传承．寒冬啮蚀 (Legacy of Winter's Bite)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Winter's Bite
+- **传承．狼之祸 (Legacy of Wulfsbane)**：最低掉落等级 **Lv 65+**｜将「奥杜尔的遗产」镶嵌至暗金装备转化获得： Wulfsbane
+- **梅德维德的照料 (Medved's Tending)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **欧佩罗蒂的突袭灵核 (Opiloti's Soul Core of Assault)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **花豹魔偶 (Panther Idol)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **奥杜尔之热情 (Passion of Aldur)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **完美行家符文 (Perfect Adept Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Adept Rune （配合大师符文升级）
+- **完美身躯符文 (Perfect Body Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Body Rune （配合大师符文升级）
+- **完美充能符文 (Perfect Charging Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Charging Rune （配合大师符文升级）
+- **完美沙漠符文 (Perfect Desert Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Desert Rune （配合大师符文升级）
+- **完美冰川符文 (Perfect Glacial Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Glacial Rune （配合大师符文升级）
+- **完美启迪符文 (Perfect Inspiration Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Inspiration Rune （配合大师符文升级）
+- **完美钢铁符文 (Perfect Iron Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Iron Rune （配合大师符文升级）
+- **完美心灵符文 (Perfect Mind Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Mind Rune （配合大师符文升级）
+- **完美重生符文 (Perfect Rebirth Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Rebirth Rune （配合大师符文升级）
+- **完美坚毅符文 (Perfect Resolve Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Resolve Rune （配合大师符文升级）
+- **完美健壮符文 (Perfect Robust Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Robust Rune （配合大师符文升级）
+- **完美磐石符文 (Perfect Stone Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Stone Rune （配合大师符文升级）
+- **完美风暴符文 (Perfect Storm Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Storm Rune （配合大师符文升级）
+- **完美幻象符文 (Perfect Vision Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Vision Rune （配合大师符文升级）
+- **完美结界符文 (Perfect Ward Rune)**：最低掉落等级 **Lv 65+**｜使用大师符文 (Masterwork Rune) 升级获得： Greater Ward Rune （配合大师符文升级）
+- **奎波拉特尔的波流灵核 (Quipolatl's Soul Core of Flow)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **奎波拉特尔的圣典 (Quipolatl's Thesis)**：最低掉落等级 **Lv 65+**｜使用核心失稳器改造灵核概率获得
+- **狡兔雕像 (Rabbit Idol)**：最低掉落等级 **Lv 65+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Spring Hare
+- **渡鸦之触碎片 (Raven-Touched Shard)**：最低掉落等级 **Lv 65+**｜掉落自 渡鸦诡诈者 (迷雾)（掉率 ~2.5% (额外)）
+- **萨奇沃的碎砾符文 (Saqawal's Rune of Erosion)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **萨奇沃的回忆符文 (Saqawal's Rune of Memory)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **萨奇沃的苍空符文 (Saqawal's Rune of the Sky)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **瑟尔的凯旋 (Serle's Triumph)**：最低掉落等级 **Lv 65+**｜维金残片特定符文之语专属获取
+- **白鼬魔偶 (Stoat Idol)**：最低掉落等级 **Lv 65+**｜掉落自 any Azmeri spirit-possessed monsters
+- **塔卡提的折磨灵核 (Tacati's Soul Core of Affliction)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **特克罗的凝视 (Tecrod's Gaze)**：最低掉落等级 **Lv 65+**｜奖励产出： 深渊深处
+- **吉尔特领主的荒野符文 (Thane Girt's Rune of Wildness)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **格兰内尔领主的掌控符文 (Thane Grannell's Rune of Mastery)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **雷尔德领主的春光符文 (Thane Leld's Rune of Spring)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **默克领主的仲夏符文 (Thane Myrk's Rune of Summer)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **巨狼之利爪符文 (The Greatwolf's Rune of Claws)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **巨狼之意志符文 (The Greatwolf's Rune of Willpower)**：最低掉落等级 **Lv 65+**｜世界掉落（怪物/区域等级 Lv 65+）
+- **斯鲁德的神力 (Thrud's Might)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **托钵塔特的抑制灵核 (Topotante's Soul Core of Dampening)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **提扎墨脱的狂暴灵核 (Tzamoto's Soul Core of Ferocity)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **乌崔德的星辰 (Uhtred's Sidereus)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **乌拉曼的凝视 (Ulaman's Gaze)**：最低掉落等级 **Lv 65+**｜奖励产出： 深渊深处
+- **武罗摩提的弱化灵核 (Uromoti's Soul Core of Attenuation)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **沃拉娜的屠戮 (Vorana's Carnage)**：最低掉落等级 **Lv 65+**｜完成维金残片特定符文石组合获取
+- **Warding Rune of Bravado**：最低掉落等级 **Lv 65+**｜其他机制 / 专属地图限定 限定掉落
+- **夏波卡多的统御灵核 (Xipocado's Soul Core of Dominion)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **肖佩克的力量灵核 (Xopec's Soul Core of Power)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **扎拉迪的绝缘灵核 (Zalatl's Soul Core of Insulation)**：最低掉落等级 **Lv 65+**｜混沌试炼房间奖励池产出
+- **高级启迪符文 (Greater Inspiration Rune)**：最低掉落等级 **Lv 62+**｜世界掉落（怪物/区域等级 Lv 62+）
+- **高级重生符文 (Greater Rebirth Rune)**：最低掉落等级 **Lv 62+**｜世界掉落（怪物/区域等级 Lv 62+）
+- **高级磐石符文 (Greater Stone Rune)**：最低掉落等级 **Lv 59+**｜世界掉落（怪物/区域等级 Lv 59+）
+- **高级幻象符文 (Greater Vision Rune)**：最低掉落等级 **Lv 59+**｜其他机制 / 专属地图限定 限定掉落
+- **高级身躯符文 (Greater Body Rune)**：最低掉落等级 **Lv 57+**｜世界掉落（怪物/区域等级 Lv 57+）
+- **高级心灵符文 (Greater Mind Rune)**：最低掉落等级 **Lv 57+**｜世界掉落（怪物/区域等级 Lv 57+）
+- **高级行家符文 (Greater Adept Rune)**：最低掉落等级 **Lv 52+**｜世界掉落（怪物/区域等级 Lv 52+）
+- **高级充能符文 (Greater Charging Rune)**：最低掉落等级 **Lv 52+**｜完成维金残片特定符文石组合或额外奖励获取
+- **高级沙漠符文 (Greater Desert Rune)**：最低掉落等级 **Lv 52+**｜世界掉落（怪物/区域等级 Lv 52+）
+- **高级冰川符文 (Greater Glacial Rune)**：最低掉落等级 **Lv 52+**｜世界掉落（怪物/区域等级 Lv 52+）
+- **高级钢铁符文 (Greater Iron Rune)**：最低掉落等级 **Lv 52+**｜世界掉落（怪物/区域等级 Lv 52+）
+- **高级坚毅符文 (Greater Resolve Rune)**：最低掉落等级 **Lv 52+**｜世界掉落（怪物/区域等级 Lv 52+）
+- **高级健壮符文 (Greater Robust Rune)**：最低掉落等级 **Lv 52+**｜世界掉落（怪物/区域等级 Lv 52+）
+- **高级风暴符文 (Greater Storm Rune)**：最低掉落等级 **Lv 52+**｜世界掉落（怪物/区域等级 Lv 52+）
+- **高级结界符文 (Greater Ward Rune)**：最低掉落等级 **Lv 52+**｜完成维金残片特定符文石组合或额外奖励获取
+- **启迪符文 (Inspiration Rune)**：最低掉落等级 **Lv 45–52**｜世界掉落（怪物/区域等级 Lv 45–52）
+- **重生符文 (Rebirth Rune)**：最低掉落等级 **Lv 45–52**｜世界掉落（怪物/区域等级 Lv 45–52）
+- **电枢之结界符文 (Warding Rune of Armature)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **护卫之结界符文 (Warding Rune of Bodyguards)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **分点之结界符文 (Warding Rune of Equinox)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **虚化之结界符文 (Warding Rune of Hollowing)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **痴迷之结界符文 (Warding Rune of Obsession)**：最低掉落等级 **Lv 45+**｜完成维金残片特定符文石组合获取
+- **磐石符文 (Stone Rune)**：最低掉落等级 **Lv 41–52**｜世界掉落（怪物/区域等级 Lv 41–52）
+- **幻象符文 (Vision Rune)**：最低掉落等级 **Lv 41–52**｜其他机制 / 专属地图限定 限定掉落
+- **身躯符文 (Body Rune)**：最低掉落等级 **Lv 37–52**｜世界掉落（怪物/区域等级 Lv 37–52）
+- **大师符文 (Masterwork Rune)**：最低掉落等级 **Lv 37+**｜完成维金残片特定符文石组合获取
+- **心灵符文 (Mind Rune)**：最低掉落等级 **Lv 37–52**｜世界掉落（怪物/区域等级 Lv 37–52）
+- **巨熊雕像 (Bear Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Great Bear
+- **野猪雕像 (Boar Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Frenzied Boar
+- **灵猫雕像 (Cat Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Wild Cat
+- **猫头鹰雕像 (Owl Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Winter Owl
+- **公牛雕像 (Ox Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Raging Ox
+- **狂猿雕像 (Primate Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Howling Ape
+- **毒蛇雕像 (Snake Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Ancient Serpent
+- **阿特莫瓦的灵核 (Soul Core of Atmohua)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **阿兹卡帕的灵核 (Soul Core of Azcapa)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **查罗特的灵核 (Soul Core of Cholotl)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **奇塔夸雷特的灵核 (Soul Core of Citaqualotl)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **佳华尼的灵核 (Soul Core of Jiquani)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **欧佩罗蒂的灵核 (Soul Core of Opiloti)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **普华特的灵核 (Soul Core of Puhuarte)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **奎波拉特尔的灵核 (Soul Core of Quipolatl)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **塔卡提的灵核 (Soul Core of Tacati)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **提卡巴的灵核 (Soul Core of Ticaba)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **托钵塔特的灵核 (Soul Core of Topotante)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **提扎墨脱的灵核 (Soul Core of Tzamoto)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **威索玛灵魂核心 (Soul Core of Vizoma)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **肖佩克的灵核 (Soul Core of Xopec)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **扎拉迪的灵核 (Soul Core of Zalatl)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **赞提佩的灵核 (Soul Core of Zantipi)**：最低掉落等级 **Lv 35+**｜混沌试炼房间奖励池产出
+- **雄鹿雕像 (Stag Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Fabled Stag
+- **恶狼雕像 (Wolf Idol)**：最低掉落等级 **Lv 35+**｜掉落自 Azmeri spirit-possessed monsters that are Hunted by the Noble Wolf
+- **行家符文 (Adept Rune)**：最低掉落等级 **Lv 31–52**｜世界掉落（怪物/区域等级 Lv 31–52）
+- **充能符文 (Charging Rune)**：最低掉落等级 **Lv 31–52**｜完成维金残片特定符文石组合或额外奖励获取
+- **沙漠符文 (Desert Rune)**：最低掉落等级 **Lv 31–52**｜世界掉落（怪物/区域等级 Lv 31–52）
+- **冰川符文 (Glacial Rune)**：最低掉落等级 **Lv 31–52**｜世界掉落（怪物/区域等级 Lv 31–52）
+- **钢铁符文 (Iron Rune)**：最低掉落等级 **Lv 31–52**｜世界掉落（怪物/区域等级 Lv 31–52）
+- **坚毅符文 (Resolve Rune)**：最低掉落等级 **Lv 31–52**｜世界掉落（怪物/区域等级 Lv 31–52）
+- **健壮符文 (Robust Rune)**：最低掉落等级 **Lv 31–52**｜世界掉落（怪物/区域等级 Lv 31–52）
+- **风暴符文 (Storm Rune)**：最低掉落等级 **Lv 31–52**｜世界掉落（怪物/区域等级 Lv 31–52）
+- **结界符文 (Ward Rune)**：最低掉落等级 **Lv 31–52**｜完成维金残片特定符文石组合或额外奖励获取
+- **湮灭之结界符文 (Warding Rune of Annihilation)**：最低掉落等级 **Lv 30+**｜完成维金残片特定符文石组合获取
+- **瞥视之结界符文 (Warding Rune of Glancing)**：最低掉落等级 **Lv 30+**｜完成维金残片特定符文石组合获取
+- **心脏之结界符文 (Warding Rune of Heart)**：最低掉落等级 **Lv 30+**｜完成维金残片特定符文石组合获取
+- **回收之结界符文 (Warding Rune of Salvaging)**：最低掉落等级 **Lv 30+**｜完成维金残片特定符文石组合获取
+- **稳定之结界符文 (Warding Rune of Stability)**：最低掉落等级 **Lv 30+**｜完成维金残片特定符文石组合获取
+- **共生之结界符文 (Warding Rune of Symbiosis)**：最低掉落等级 **Lv 30+**｜完成维金残片特定符文石组合获取
+- **次级启迪符文 (Lesser Inspiration Rune)**：最低掉落等级 **Lv 21–31**｜世界掉落（怪物/区域等级 Lv 21–31）
+- **次级重生符文 (Lesser Rebirth Rune)**：最低掉落等级 **Lv 21–31**｜世界掉落（怪物/区域等级 Lv 21–31）
+- **次级磐石符文 (Lesser Stone Rune)**：最低掉落等级 **Lv 16–31**｜世界掉落（怪物/区域等级 Lv 16–31）
+- **次级幻象符文 (Lesser Vision Rune)**：最低掉落等级 **Lv 16–31**｜其他机制 / 专属地图限定 限定掉落
+- **积累符文 (Rune of Accumulation)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **冲突符文 (Rune of Confrontation)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **连贯符文 (Rune of Consistency)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **巅峰符文 (Rune of Culmination)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **根基符文 (Rune of Foundations)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **解放符文 (Rune of Liberation)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **延伸符文 (Rune of Reach)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **声望符文 (Rune of Renown)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **命焰符文 (Rune of Vital Flame)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **活力符文 (Rune of Vitality)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **绽放符文 (Rune of the Blossom)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **狩猎符文 (Rune of the Hunt)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **棱镜符文 (Rune of the Prism)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **勇气之结界符文 (Warding Rune of Courage)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **绝望之结界符文 (Warding Rune of Desperation)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **瓦解之结界符文 (Warding Rune of Disintegration)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **滋养之结界符文 (Warding Rune of Nourishment)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **保护之结界符文 (Warding Rune of Protection)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **巩固之结界符文 (Warding Rune of Reinforcement)**：最低掉落等级 **Lv 15+**｜完成维金残片特定符文石组合获取
+- **憎恨之远古符文 (Ancient Rune of Animosity)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **利刃之远古符文 (Ancient Rune of Blades)**：最低掉落等级 **Lv 12+**｜世界掉落（怪物/区域等级 Lv 12+）
+- **操控之远古符文 (Ancient Rune of Control)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **腐朽之远古符文 (Ancient Rune of Decay)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **引爆之远古符文 (Ancient Rune of Detonation)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **披露之远古符文 (Ancient Rune of Discovery)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **决斗之远古符文 (Ancient Rune of Dueling)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **提取之远古符文 (Ancient Rune of Extraction)**：最低掉落等级 **Lv 12+**｜世界掉落（怪物/区域等级 Lv 12+）
+- **机关之远古符文 (Ancient Rune of Mechanism)**：最低掉落等级 **Lv 12+**｜世界掉落（怪物/区域等级 Lv 12+）
+- **英勇之远古符文 (Ancient Rune of Prowess)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **报复之远古符文 (Ancient Rune of Retaliation)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **碎离之远古符文 (Ancient Rune of Shattering)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **碎片之远古符文 (Ancient Rune of Splinters)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **巫术之远古符文 (Ancient Rune of Witchcraft)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **部落之远古符文 (Ancient Rune of the Horde)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **泰坦之远古符文 (Ancient Rune of the Titan)**：最低掉落等级 **Lv 12+**｜完成维金残片特定符文石组合获取
+- **次级身躯符文 (Lesser Body Rune)**：最低掉落等级 **Lv 11–31**｜世界掉落（怪物/区域等级 Lv 11–31）
+- **次级心灵符文 (Lesser Mind Rune)**：最低掉落等级 **Lv 11–31**｜世界掉落（怪物/区域等级 Lv 11–31）
+- **次级行家符文 (Lesser Adept Rune)**：最低掉落等级 **Lv 5–31**｜世界掉落（怪物/区域等级 Lv 5–31）
+- **Lesser Charging Rune**：最低掉落等级 **Lv 5+**｜完成维金残片特定符文石组合或额外奖励获取
+- **次级沙漠符文 (Lesser Desert Rune)**：最低掉落等级 **Lv 5–31**｜世界掉落（怪物/区域等级 Lv 5–31）
+- **次级冰川符文 (Lesser Glacial Rune)**：最低掉落等级 **Lv 5–31**｜世界掉落（怪物/区域等级 Lv 5–31）
+- **次级钢铁符文 (Lesser Iron Rune)**：最低掉落等级 **Lv 5–31**｜世界掉落（怪物/区域等级 Lv 5–31）
+- **次级坚毅符文 (Lesser Resolve Rune)**：最低掉落等级 **Lv 5–31**｜世界掉落（怪物/区域等级 Lv 5–31）
+- **次级健壮符文 (Lesser Robust Rune)**：最低掉落等级 **Lv 5–31**｜世界掉落（怪物/区域等级 Lv 5–31）
+- **次级风暴符文 (Lesser Storm Rune)**：最低掉落等级 **Lv 5–31**｜世界掉落（怪物/区域等级 Lv 5–31）
+- **次级结界符文 (Lesser Ward Rune)**：最低掉落等级 **Lv 5–31**｜完成维金残片特定符文石组合或额外奖励获取
+
+## 四、世界掉落暗金装备最低掉落等级速查（共 387 件，按底材 `drop_level` 计算）
+
+- **魔暴之痕 (Voltaxic Rift)**（底材：狂热之弓）— **Lv 79+**
+- **末后哀歌 (The Last Lament)**（底材：苍凉战弩）— **Lv 77+**
+- **献祭之心 (Rathpith Globe)**（底材：圣洁法器）— **Lv 75+**
+- **降伏 (The Surrender)**（底材：瓦尔塔盾）— **Lv 75+**
+- **冰点低语 (The Whispering Ice)**（底材：永霜法杖）— **Lv 74+**
+- **卡斯普里意志 (Cospri's Will)**（底材：刺客束衣）— **Lv 73+**
+- **西里的战衣 (Hyrri's Ire)**（底材：饰装大衣）— **Lv 73+**
+- **君王之怒 (Fury of the King)**（底材：灰烬树皮魔符）— **Lv 72+**
+- **冈姆的壮志 (Kaom's Heart)**（底材：霸王战铠）— **Lv 68+**
+- **奉圣庇护所 (Sacrosanctum)**（底材：灵鸦斗篷）— **Lv 67+**
+- **敬奉之绸 (Silks of Veneration)**（底材：秘法之衣）— **Lv 67+**
+- **阿多尼娅的自我 (Adonia's Ego)**（底材：虹吸法杖）— **Lv 65+**
+- **凯尔格拉的弧光 (Calgyra's Arc)**（底材：华丽轻盾）— **Lv 65+**
+- **万里晴空 (Clear Skies)**（底材：迷雾碑牌）— **Lv 65+**
+- **残酷霸权 (Cruel Hegemony)**（底材：霸主碑牌）— **Lv 65+**
+- **信念的自由 (Freedom of Faith)**（底材：祭祀碑牌）— **Lv 65+**
+- **眼目之指引之掌 (Guiding Palm of the Eye)**（底材：圣地权杖）— **Lv 65+**
+- **心脏之指引之掌 (Guiding Palm of the Heart)**（底材：圣地权杖）— **Lv 65+**
+- **意念之指引之掌 (Guiding Palm of the Mind)**（底材：圣地权杖）— **Lv 65+**
+- **疆域主宰 (Mastered Domain)**（底材：辐照碑牌）— **Lv 65+**
+- **元素的庇护 (Prism Guardian)**（底材：精巧纹章盾）— **Lv 65+**
+- **救赎 (Redemption)**（底材：特拉珊火炮）— **Lv 65+**
+- **狩猎时节 (Season of the Hunt)**（底材：霸主碑牌）— **Lv 65+**
+- **宏伟计划 (The Grand Project)**（底材：辐照碑牌）— **Lv 65+**
+- **无常因果 (Unforeseen Consequences)**（底材：深渊碑牌）— **Lv 65+**
+- **乐园幻象 (Visions of Paradise)**（底材：辐照碑牌）— **Lv 65+**
+- **围困瓦尔克拉斯 (Wraeclast Besieged)**（底材：裂隙碑牌）— **Lv 65+**
+- **薛朗的背包 (Shavronne's Satchel)**（底材：精致腰带）— **Lv 62+**
+- **幻芒圣盾 (Aegis Aurora)**（底材：神尊纹章盾）— **Lv 61+**
+- **极地之眼 (Alpha's Howl)**（底材：羽毛便帽）— **Lv 61+**
+- **五芒屏障 (Chernobog's Pillar)**（底材：黑钢塔盾）— **Lv 61+**
+- **卫道之袍 (Cloak of Defiance)**（底材：劫难之衣）— **Lv 61+**
+- **日落破灭 (Duskblight)**（底材：光鲜战靴）— **Lv 61+**
+- **吉尔菲的圣殿 (Geofri's Sanctuary)**（底材：崇礼长衣）— **Lv 61+**
+- **靛蓝之冠 (Indigon)**（底材：术士冠冕）— **Lv 61+**
+- **狮眼的战弓 (Lioneye's Glare)**（底材：重装强弓）— **Lv 61+**
+- **智者之秘 (Mind of the Council)**（底材：死神之面）— **Lv 61+**
+- **沉默之雷 (Mjölner)**（底材：劫难战棒）— **Lv 61+**
+- **怨怒塔矛 (Spire of Ire)**（底材：螺旋长矛）— **Lv 61+**
+- **众星援护 (The Celestial Brace)**（底材：残毁手套）— **Lv 61+**
+- **灵魂甲胄 (The Coming Calamity)**（底材：英武护甲）— **Lv 61+**
+- **信仰之锤 (The Hammer of Faith)**（底材：伟岸巨锤）— **Lv 61+**
+- **雷拳 (Thunderfist)**（底材：万用裹手）— **Lv 61+**
+- **泽佛伊的毛披肩 (Zerphi's Serape)**（底材：制裁者外衣）— **Lv 61+**
+- **烈阳残片 (Sunsplinter)**（底材：阵列轻盾）— **Lv 59+**
+- **福尔的战铠 (Voll's Protector)**（底材：嵌板长衣）— **Lv 59+**
+- **深渊之唤 (Abyssus)**（底材：歌利亚巨盔）— **Lv 58+**
+- **巨铜之顶 (The Brass Dome)**（底材：冠军胸甲）— **Lv 58+**
+- **时间之砂 (The Sands of Time)**（底材：时序权杖）— **Lv 58+**
+- **奇术凝矢 (The Thaumic Draw)**（底材：飞矢箭袋）— **Lv 58+**
+- **兀鸣 (Vis Mortis)**（底材：学士法衣）— **Lv 58+**
+- **迈里斯之妇 (Myris Uxor)**（底材：匿踪兜帽）— **Lv 57+**
+- **尼布洛克 (Nebuloch)**（底材：秽咒之锤）— **Lv 57+**
+- **九尾灵猫 (Cat O' Nine Tails)**（底材：万用腰带）— **Lv 55+**
+- **法师之血 (Mageblood)**（底材：万用腰带）— **Lv 55+**
+- **仁 (Benevolence)**（底材：统帅利剑）— **Lv 54+**
+- **赤红礼装 (Couture of Crimson)**（底材：鎏金长衣）— **Lv 54+**
+- **帝国之掌 (Empire's Grasp)**（底材：泰坦护手）— **Lv 54+**
+- **精华收割器 (Essentia Sanguis)**（底材：鬼祟裹手）— **Lv 54+**
+- **寒焰 (Heatshiver)**（底材：丝绒帽）— **Lv 54+**
+- **冈姆的稳重之靴 (Kaom's Roots)**（底材：典范胫甲）— **Lv 54+**
+- **利奥波德的赞许 (Leopold's Applause)**（底材：刺绣手套）— **Lv 54+**
+- **欧罗的贡品 (Oro's Sacrifice)**（底材：暮光长剑）— **Lv 54+**
+- **赦免宣言 (Pledge of Absolution)**（底材：冷芒手甲）— **Lv 54+**
+- **迷星之锤 (Seeing Stars)**（底材：行军之锤）— **Lv 54+**
+- **祭礼之雨 (The Bringer of Rain)**（底材：华饰之盔）— **Lv 54+**
+- **溃灭之阵 (The Fallen Formation)**（底材：层叠锁甲）— **Lv 54+**
+- **雷霆步伐 (Thunderstep)**（底材：镶钉长靴）— **Lv 54+**
+- **伊瑞的精通 (Yriel's Fostering)**（底材：疾行者背心）— **Lv 54+**
+- **奔涌潮汐 (Surge of the Tide)**（底材：蹒跚魔符）— **Lv 52+**
+- **血债 (Blood Price)**（底材：刚烈巨盔）— **Lv 51+**
+- **卡迪罗的赌局 (Cadiro's Gambit)**（底材：精工箭袋）— **Lv 51+**
+- **森林之后 (Queen of the Forest)**（底材：走私者外套）— **Lv 51+**
+- **哀伤幽影 (Sorrowshroud)**（底材：苦修束衣）— **Lv 51+**
+- **塑成惊涛 (Waveshaper)**（底材：潮贤斗篷）— **Lv 51+**
+- **猎首 (Headhunter)**（底材：重革腰带）— **Lv 50+**
+- **雷语 (Lightning Coil)**（底材：先祖锁甲）— **Lv 50+**
+- **尔奇的巨灵之锤 (Marohi Erqi)**（底材：图腾巨棍）— **Lv 50+**
+- **禁语 (Scold's Bridle)**（底材：翠玉冠冕）— **Lv 50+**
+- **斯塔空加之首 (Starkonja's Head)**（底材：皮缚兜帽）— **Lv 50+**
+- **利维坦 (The Leviathan)**（底材：酋长胸甲）— **Lv 50+**
+- **腰际之门 (Waistgate)**（底材：重革腰带）— **Lv 50+**
+- **捕啸者 (Screamcatcher)**（底材：咆哮长杖）— **Lv 49+**
+- **灰烬行者 (Ashcaller)**（底材：炽炎法杖）— **Lv 45+**
+- **布鲁特斯的刑具 (Brutus' Lead Sprinkler)**（底材：流星锤）— **Lv 45+**
+- **邪眼之冠 (Crown of Eyes)**（底材：朱砂头冠）— **Lv 45+**
+- **费尔的诅咒 (Fairgraves' Curse)**（底材：轰击弓）— **Lv 45+**
+- **薄暮罩袍 (Gloamgown)**（底材：元素使长袍）— **Lv 45+**
+- **铁腕 (Irongrasp)**（底材：骑士护甲）— **Lv 45+**
+- **败兴灾星 (Killjoy)**（底材：扣带裹手）— **Lv 45+**
+- **马雷格罗的玫红手套 (Maligaro's Virtuosity)**（底材：精工护腕）— **Lv 45+**
+- **夜鳞 (Nightscale)**（底材：海灵鳞缀手套）— **Lv 45+**
+- **藏锋 (Shankgonne)**（底材：掩护战靴）— **Lv 45+**
+- **破碎之月 (Shattered Moon)**（底材：严寒法杖）— **Lv 45+**
+- **坚毅颂歌 (Stalwart Ode)**（底材：合板轻盾）— **Lv 45+**
+- **黑盗勋章 (The Black Insignia)**（底材：海贼帽）— **Lv 45+**
+- **光荣死者 (The Honoured Dead)**（底材：封闭之盔）— **Lv 45+**
+- **易变星辰 (The Mutable Star)**（底材：圣徒长衣）— **Lv 45+**
+- **囚徒的镣铐 (The Prisoner's Manacles)**（底材：卡古兰袖带）— **Lv 45+**
+- **沉没之舟 (The Sunken Vessel)**（底材：骑士护甲）— **Lv 45+**
+- **三龙战纪 (The Three Dragons)**（底材：坚固之面）— **Lv 45+**
+- **局势逆转者 (Tidebreaker)**（底材：钉头巨锤）— **Lv 45+**
+- **火柳之步 (Torchoak Step)**（底材：卷钢胫甲）— **Lv 45+**
+- **瓦拉库的离奇 (Valako's Vice)**（底材：铁板护手）— **Lv 45+**
+- **寡妇的统治 (Widow's Reign)**（底材：骑士护甲）— **Lv 45+**
+- **珠宝承载者 (Bijouborne)**（底材：双重腰带）— **Lv 44+**
+- **贪欲之记 (Andvarius)**（底材：金光戒指）— **Lv 40+**
+- **阿兹里的蔑视 (Atziri's Disdain)**（底材：烁金头冠）— **Lv 40+**
+- **战士之血 (Blood of the Warrior)**（底材：恢弘生命药剂）— **Lv 40+**
+- **懦夫之遗 (Coward's Legacy)**（底材：环锁腰带）— **Lv 40+**
+- **遗弃手镯 (Forsaken Bangle)**（底材：紫晶咒符）— **Lv 40+**
+- **拉维安加之灵 (Lavianga's Spirits)**（底材：恢弘魔力药剂）— **Lv 40+**
+- **普兰德斯的印章 (Perandus Seal)**（底材：金光戒指）— **Lv 40+**
+- **血誓 (The Covenant)**（底材：祭坛长袍）— **Lv 40+**
+- **血肉傀儡 (The Flesh Poppet)**（底材：凶恶魔符）— **Lv 40+**
+- **赌神芬多 (Ventor's Gamble)**（底材：金光戒指）— **Lv 40+**
+- **沉郁之棍 (Murkshaft)**（底材：淬毒箭袋）— **Lv 39+**
+- **收缩指令 (Constricting Command)**（底材：毒蝰帽）— **Lv 38+**
+- **重击之锤 (Quecholli)**（底材：摧枯巨锤）— **Lv 38+**
+- **多里亚尼的试作甲 (Doryani's Prototype)**（底材：嵌鳞锁甲）— **Lv 37+**
+- **贪婪之拥 (Greed's Embrace)**（底材：瓦尔胸甲）— **Lv 37+**
+- **赤红艳阳之冠 (Corona of the Red Sun)**（底材：战士巨盔）— **Lv 36+**
+- **死神之手 (Death's Hand)**（底材：握扣权杖）— **Lv 36+**
+- **羽蛇之带 (Quatl's Molt)**（底材：蛇鳞外套）— **Lv 36+**
+- **烈炎之翼 (Rise of the Phoenix)**（底材：噩兆纹章盾）— **Lv 36+**
+- **祖灵之约 (Soul Mantle)**（底材：献祭斗篷）— **Lv 36+**
+- **贝雷克的冰与雷之曲 (Berek's Grip)**（底材：双玉戒指）— **Lv 35+**
+- **贝雷克的冰与火之歌 (Berek's Pass)**（底材：双玉戒指）— **Lv 35+**
+- **贝雷克的火与雷之乐 (Berek's Respite)**（底材：双玉戒指）— **Lv 35+**
+- **寻宝者的心眼 (Eye of Chayula)**（底材：帝金项链）— **Lv 35+**
+- **神赐 (Gifts from Above)**（底材：三相戒指）— **Lv 35+**
+- **毒蛇之卵 (Serpent's Egg)**（底材：帝金项链）— **Lv 35+**
+- **艾普的霸权 (Apep's Supremacy)**（底材：巫毒法器）— **Lv 33+**
+- **阿兹里的捷思 (Atziri's Acuity)**（底材：铸锻护手）— **Lv 33+**
+- **兽腹 (Belly of the Beast)**（底材：探索者护甲）— **Lv 33+**
+- **怒火降生 (Birth of Fury)**（底材：坚石胫甲）— **Lv 33+**
+- **蓝焰护腕 (Blueflame Bracers)**（底材：金索袖带）— **Lv 33+**
+- **踏林长靴 (Bushwhack)**（底材：蜥鳞靴）— **Lv 33+**
+- **忠诚之锤 (Chober Chaber)**（底材：灌铅大锤）— **Lv 33+**
+- **锋锥之帽 (Cornathaum)**（底材：沉重王冠）— **Lv 33+**
+- **刻咒 (Cursecarver)**（底材：刻薄法杖）— **Lv 33+**
+- **死神的袭击 (Deathblow)**（底材：合钢手甲）— **Lv 33+**
+- **丧钟 (Deidbell)**（底材：精锐巨盔）— **Lv 33+**
+- **恶魔缝补者 (Demon Stitcher)**（底材：精致手套）— **Lv 33+**
+- **艾尔弗雷 (Elevore)**（底材：猎者兜帽）— **Lv 33+**
+- **缝合恶魔面罩 (Mask of the Stitched Demon)**（底材：羽饰冠冕）— **Lv 33+**
+- **欧本的壁垒 (Obern's Bastion)**（底材：层钢战靴）— **Lv 33+**
+- **神力靴 (Powertread)**（底材：狩猎便鞋）— **Lv 33+**
+- **寒锋之卫 (Rearguard)**（底材：钝矢箭袋）— **Lv 33+**
+- **红刃旗帜 (Redblade Banner)**（底材：徽纹塔盾）— **Lv 33+**
+- **赫耀导体 (Redflare Conduit)**（底材：隐士束衣）— **Lv 33+**
+- **赛萨之矛 (Saitha's Spear)**（底材：倒刺长矛）— **Lv 33+**
+- **蝮吻 (Snakebite)**（底材：精纺护腕）— **Lv 33+**
+- **特兹拉波卡尔的欲望 (Tetzlapokal's Desire)**（底材：奉愿之衣）— **Lv 33+**
+- **噬咬狂风 (The Biting Gale)**（底材：连身铠甲）— **Lv 33+**
+- **疫鼠囚笼 (The Rat Cage)**（底材：斥侯背心）— **Lv 33+**
+- **谜容 (The Vertex)**（底材：部族之面）— **Lv 33+**
+- **厄难骑士 (The Vile Knight)**（底材：卫护之盔）— **Lv 33+**
+- **恶风足迹 (Windscream)**（底材：羽饰鞋履）— **Lv 33+**
+- **贝拉的苦楚 (Beira's Anguish)**（底材：浸润咒符）— **Lv 32+**
+- **永恒紧缩之戒 (Evergrasping Ring)**（底材：珠玉戒指）— **Lv 32+**
+- **结魂之环 (Heartbound Loop)**（底材：珠玉戒指）— **Lv 32+**
+- **蛇穴 (Snakepit)**（底材：珠玉戒指）— **Lv 32+**
+- **黑猫 (The Black Cat)**（底材：根基咒符）— **Lv 32+**
+- **瑞斯拉萨的线圈 (Ryslatha's Coil)**（底材：华丽腰带）— **Lv 31+**
+- **突围者 (Siegebreaker)**（底材：华丽腰带）— **Lv 31+**
+- **阿吉斯的道标 (Beacon of Azis)**（底材：日曜项链）— **Lv 30+**
+- **烈火繁花 (Fireflower)**（底材：日曜项链）— **Lv 30+**
+- **阿萨克的凝视 (Atsak's Sight)**（底材：蒙纱之面）— **Lv 28+**
+- **阿杜拉荣徽 (Crest of Ardura)**（底材：铃鸣纹章盾）— **Lv 28+**
+- **冥使之琴 (Death's Harp)**（底材：双弦弓）— **Lv 28+**
+- **光阴虚度 (Idle Hands)**（底材：截片护腕）— **Lv 28+**
+- **狼蛛 (Lycosidae)**（底材：壁垒塔盾）— **Lv 28+**
+- **纳吉尔的审判 (Nazir's Judgement)**（底材：钢缘节杖）— **Lv 28+**
+- **祈雨祷告 (Prayers for Rain)**（底材：克斯之衣）— **Lv 28+**
+- **幻梦曲 (Reverie)**（底材：萨满斗篷）— **Lv 28+**
+- **席亚巴 (Shyaba)**（底材：神殿巨锤）— **Lv 28+**
+- **夜幕 (Veil of the Night)**（底材：英烈之冠）— **Lv 28+**
+- **恐惧之拳 (Dreadfist)**（底材：增固护手）— **Lv 27+**
+- **惊险刺激 (Thrillsteel)**（底材：螺旋巨盔）— **Lv 27+**
+- **踏趾靴 (Trampletoe)**（底材：镶边胫甲）— **Lv 27+**
+- **流浪圣柜 (Wandering Reliquary)**（底材：冷钢之铠）— **Lv 27+**
+- **回光之迹 (Wondertrap)**（底材：丝绸便鞋）— **Lv 27+**
+- **亡者呼唤 (Death Rush)**（底材：翡翠戒指）— **Lv 26+**
+- **尘绽 (Dustbloom)**（底材：嵌饰背心）— **Lv 26+**
+- **乱羽金城 (Feathered Fortress)**（底材：新月圆盾）— **Lv 26+**
+- **奇托克的洪流 (Kitoko's Current)**（底材：宝石手套）— **Lv 26+**
+- **贱民之拥 (Pariah's Embrace)**（底材：披风锁甲）— **Lv 26+**
+- **银芒荆棘 (Silverthorne)**（底材：尖刺轻盾）— **Lv 26+**
+- **纠缠之舌 (Tangletongue)**（底材：分叉长矛）— **Lv 26+**
+- **永恒火花 (The Eternal Spark)**（底材：水晶法器）— **Lv 26+**
+- **笑面骑士 (The Smiling Knight)**（底材：掩面之盔）— **Lv 26+**
+- **窃罪 (Thief's Torment)**（底材：翡翠戒指）— **Lv 26+**
+- **警戒凝视 (Vigilant View)**（底材：翡翠戒指）— **Lv 26+**
+- **残血束腰 (Goregirdle)**（底材：嵌板腰带）— **Lv 25+**
+- **不死之握 (Grasp of Undeath)**（底材：电流法杖）— **Lv 25+**
+- **熔火信条 (Molten Tenet)**（底材：嵌板腰带）— **Lv 25+**
+- **破碎传承者 (Sire of Shards)**（底材：鸣谐长杖）— **Lv 25+**
+- **索拉莱的辉耀 (Solerai's Radiance)**（底材：嵌板腰带）— **Lv 25+**
+- **阿拉卡力的礼物 (Arakaali's Gift)**（底材：抗毒咒符）— **Lv 24+**
+- **辛格拉的凝视 (Hinekora's Sight)**（底材：星辉项链）— **Lv 24+**
+- **百属链 (Astramentis)**（底材：星辉项链）— **Lv 22+**
+- **荒途 (Briskwrap)**（底材：恐喙鸟皮外套）— **Lv 22+**
+- **烈炎之袍 (Cloak of Flame)**（底材：丝质之袍）— **Lv 22+**
+- **灭世 (Doomfletch)**（底材：复合弓）— **Lv 22+**
+- **伊克斯的专注 (Fixation of Yix)**（底材：星辉项链）— **Lv 22+**
+- **悉妮蔻拉之志 (Hinekora's Will)**（底材：星辉项链）— **Lv 22+**
+- **冰霜之镜 (Kaltenhalt)**（底材：凸脊轻盾）— **Lv 22+**
+- **雕琢的苦难 (Sculpted Suffering)**（底材：战镐）— **Lv 22+**
+- **毒蛇的训诫 (Serpent's Lesson)**（底材：音调法器）— **Lv 22+**
+- **空荡怒吼 (The Empty Roar)**（底材：教徒大锤）— **Lv 22+**
+- **戴瓦塔的幻风 (Daevata's Wind)**（底材：历战长矛）— **Lv 21+**
+- **黑焰 (Blackflame)**（底材：紫晶戒指）— **Lv 20+**
+- **双生视界 (Double Vision)**（底材：双联战弩）— **Lv 20+**
+- **摩蹉 (Matsya)**（底材：月牙节杖）— **Lv 20+**
+- **明恩的慧心 (Ming's Heart)**（底材：紫晶戒指）— **Lv 20+**
+- **原初之罪 (Original Sin)**（底材：紫晶戒指）— **Lv 20+**
+- **灵魂羁绊 (Soul Tether)**（底材：加长腰带）— **Lv 20+**
+- **巨人灾星甲胄 (Titanrot Cataphract)**（底材：马拉克斯胸甲）— **Lv 20+**
+- **英雄血液 (Sanguis Heroum)**（底材：止血咒符）— **Lv 18+**
+- **信念之砧 (The Anvil)**（底材：血岩项链）— **Lv 18+**
+- **苦难羁绊 (Yoke of Suffering)**（底材：血岩项链）— **Lv 18+**
+- **富贵之运 (Aurseize)**（底材：垫层护手）— **Lv 16+**
+- **甲虫之口 (Beetlebite)**（底材：线缝便鞋）— **Lv 16+**
+- **血垒障壁 (Bloodbarrier)**（底材：锻铁轻盾）— **Lv 16+**
+- **灵骸之履 (Bones of Ullr)**（底材：硬框鞋履）— **Lv 16+**
+- **脑乱者 (Brain Rattler)**（底材：镶钉巨棍）— **Lv 16+**
+- **意志呼唤 (Call of the Brotherhood)**（底材：黄玉戒指）— **Lv 16+**
+- **不洁召唤 (Carrion Call)**（底材：铭刻法器）— **Lv 16+**
+- **殒皇之冠 (Crown of the Pale King)**（底材：密教头冠）— **Lv 16+**
+- **暗雷 (Darkray Vectors)**（底材：加固战靴）— **Lv 16+**
+- **德瑞的精神手套 (Doedre's Tenure)**（底材：缝合手套）— **Lv 16+**
+- **恩纳尊的职责 (Enezun's Charge)**（底材：易变法杖）— **Lv 16+**
+- **力量的源泉 (Font of Power)**（底材：预兆权杖）— **Lv 16+**
+- **博运步伐 (Gamblesprint)**（底材：浮雕靴）— **Lv 16+**
+- **鬼行 (Ghostmarch)**（底材：线缝便鞋）— **Lv 16+**
+- **西赛格之爪 (Hysseg's Claw)**（底材：血亲魔符）— **Lv 16+**
+- **冰息 (Icetomb)**（底材：锁子长衣）— **Lv 16+**
+- **铁驭 (Ironride)**（底材：护面之盔）— **Lv 16+**
+- **共鸣之面 (Leer Cast)**（底材：兜帽之面）— **Lv 16+**
+- **电光之石 (Levinstone)**（底材：黄玉戒指）— **Lv 16+**
+- **意识之缘 (Lochtonial Caress)**（底材：淬炼护手）— **Lv 16+**
+- **通灵披风 (Necromantle)**（底材：坠饰之衣）— **Lv 16+**
+- **辉煌遗恨 (Radiant Grief)**（底材：花边兜帽）— **Lv 16+**
+- **萨费尔的智慧 (Saffell's Frame)**（底材：圣徽纹章盾）— **Lv 16+**
+- **流丝之沙 (Sands of Silk)**（底材：蔽影背心）— **Lv 16+**
+- **悲运之缚 (Shackles of the Wretched)**（底材：风霜袖带）— **Lv 16+**
+- **山岭的传承 (Sierran Inheritance)**（底材：遁世束衣）— **Lv 16+**
+- **裂心之弦 (Splinterheart)**（底材：反曲弓）— **Lv 16+**
+- **挖掘者 (The Burrower)**（底材：黄玉戒指）— **Lv 16+**
+- **无尽之距 (The Infinite Pursuit)**（底材：青铜胫甲）— **Lv 16+**
+- **攫命 (The Lethal Draw)**（底材：圣骨箭袋）— **Lv 16+**
+- **炽炎之使 (The Searing Touch)**（底材：耐火长杖）— **Lv 16+**
+- **战壕砥柱 (Trenchtimbre)**（底材：钝钉木棒）— **Lv 16+**
+- **阿雅的面目 (Visage of Ayah)**（底材：珠饰头冠）— **Lv 16+**
+- **覆灭之兆 (Wake of Destruction)**（底材：牢靠绑腿）— **Lv 16+**
+- **乐土之窗 (Window to Paradise)**（底材：障壁塔盾）— **Lv 16+**
+- **脆弱的诗文 (Rondel of Fragility)**（底材：月影项链）— **Lv 14+**
+- **塑烛者 (Candlemaker)**（底材：肃穆手套）— **Lv 12+**
+- **毁灭雄关 (Doomgate)**（底材：加固塔盾）— **Lv 12+**
+- **梦语之痕 (Dream Fragments)**（底材：蓝玉戒指）— **Lv 12+**
+- **艾兹麦的荣光 (Ezomyte Peak)**（底材：兵卒巨盔）— **Lv 12+**
+- **新生希望 (Nascent Hope)**（底材：融冰咒符）— **Lv 12+**
+- **极圈 (Polcirkeln)**（底材：蓝玉戒指）— **Lv 12+**
+- **兄弟会的耳语 (Whisper of the Brotherhood)**（底材：蓝玉戒指）— **Lv 12+**
+- **拂烬 (Ashrend)**（底材：寻路者外套）— **Lv 11+**
+- **荆皮护靴 (Briarpatch)**（底材：花边靴）— **Lv 11+**
+- **涉灵 (Corpsewade)**（底材：铁锻胫甲）— **Lv 11+**
+- **艾丁的獠牙 (Edyrn's Tusks)**（底材：铁锻胸甲）— **Lv 11+**
+- **阿里安的拼凑 (Erian's Cobble)**（底材：守护之盔）— **Lv 11+**
+- **幽邃之躯 (Gloomform)**（底材：防水外衣）— **Lv 11+**
+- **凛冬之握 (Grip of Winter)**（底材：牢固护腕）— **Lv 11+**
+- **铁箍战弓 (Ironbound)**（底材：监守弓）— **Lv 11+**
+- **艾佐的诗篇 (Rondel de Ezo)**（底材：嵌板轻盾）— **Lv 11+**
+- **荒坟寄主 (The Barrow Dweller)**（底材：盗贼护甲）— **Lv 11+**
+- **疑心暗惑 (The Black Doubt)**（底材：咒术师长袍）— **Lv 11+**
+- **哨望 (The Sentry)**（底材：哥特节杖）— **Lv 11+**
+- **树之指 (Treefingers)**（底材：铆接护手）— **Lv 11+**
+- **穿洞奇械 (Trephina)**（底材：锻炉巨锤）— **Lv 11+**
+- **青铜须髯 (Bronzebeard)**（底材：犄角王冠）— **Lv 10+**
+- **缚链之针 (Chainsting)**（底材：狩猎长矛）— **Lv 10+**
+- **残酷雕塑 (Effigy of Cruelty)**（底材：鹿角法器）— **Lv 10+**
+- **霜息 (Frostbreath)**（底材：细柄钉锤）— **Lv 10+**
+- **金缕帽 (Goldrim)**（底材：毛毡帽）— **Lv 10+**
+- **绿獠牙 (Greentusk)**（底材：圣域之剑）— **Lv 10+**
+- **血咒师面罩 (Mask of the Sanguimancer)**（底材：覆颜面具）— **Lv 10+**
+- **落刃时刻 (The Fall of the Axe)**（底材：真银咒符）— **Lv 10+**
+- **黑炎之芒 (Blackgleam)**（底材：火灵箭袋）— **Lv 8+**
+- **沸腾桎梏 (Blistering Bond)**（底材：红玉戒指）— **Lv 8+**
+- **屠戮之心 (Carnage Heart)**（底材：琥珀项链）— **Lv 8+**
+- **爆裂蔓延 (Cracklecreep)**（底材：红玉戒指）— **Lv 8+**
+- **命运之抗争 (Defiance of Destiny)**（底材：翠玉项链）— **Lv 8+**
+- **为了乌托邦 (For Utopia)**（底材：磐石咒符）— **Lv 8+**
+- **猞利子护符 (Ligurium Talisman)**（底材：海玉项链）— **Lv 8+**
+- **神圣树脂 (Revered Resin)**（底材：琥珀项链）— **Lv 8+**
+- **拉兹瓦的灵石 (Stone of Lazhwar)**（底材：海玉项链）— **Lv 8+**
+- **稳步法印 (Surefooted Sigil)**（底材：翠玉项链）— **Lv 8+**
+- **橡木盟誓 (Oaksworn)**（底材：魔印纹章盾）— **Lv 7+**
+- **金石手甲 (Jarngreipr)**（底材：环锁手甲）— **Lv 6+**
+- **豪侠骑士 (The Knight-errant)**（底材：锁链战靴）— **Lv 6+**
+- **伍夫之难 (Wulfsbane)**（底材：彩绘塔盾）— **Lv 6+**
+- **苦涩之花 (Bitterbloom)**（底材：羽饰长袍）— **Lv 5+**
+- **群山之息 (Breath of the Mountains)**（底材：蓝玉咒符）— **Lv 5+**
+- **胜者桂冠 (Crown of the Victor)**（底材：铁锻王冠）— **Lv 5+**
+- **坟场之链 (Gravebind)**（底材：绳索袖带）— **Lv 5+**
+- **苍髯皓首 (Greymake)**（底材：宽沿之盔）— **Lv 5+**
+- **努葛玛呼的亲选 (Ngamahu's Chosen)**（底材：红玉咒符）— **Lv 5+**
+- **夜行者 (Nightwalker)**（底材：磨损便鞋）— **Lv 5+**
+- **骤雨之弦 (Quill Rain)**（底材：短弓）— **Lv 5+**
+- **要塞的猛禽 (Rampart Raptor)**（底材：紧弦战弩）— **Lv 5+**
+- **寒光剑 (Shiversting)**（底材：半手剑）— **Lv 5+**
+- **怨毒之花 (Spiteful Floret)**（底材：荨麻魔符）— **Lv 5+**
+- **空洞面罩 (The Hollow Mask)**（底材：凿制之面）— **Lv 5+**
+- **暴政之握 (Tyranny's Grip)**（底材：铁头长矛）— **Lv 5+**
+- **瓦拉克怒吼 (Valako's Roar)**（底材：黄玉咒符）— **Lv 5+**
+- **黑髻 (Blackbraid)**（底材：覆皮之铠）— **Lv 4+**
+- **狐毛铠 (Foxshade)**（底材：菱纹背心）— **Lv 4+**
+- **雷姆诺的夺命凶器 (Hrimnor's Hymn)**（底材：橡木大锤）— **Lv 4+**
+- **囚神杵 (Pillar of the Caged God)**（底材：长柄节杖）— **Lv 4+**
+- **毒疫之指 (Plaguefinger)**（底材：薄纱裹手）— **Lv 4+**
+- **地缚杖 (Earthbound)**（底材：雷霆长杖）— **Lv 2+**
+- **生机之记 (Lifesprig)**（底材：调谐法杖）— **Lv 2+**
+- **赤红占卜师 (Sanguine Diviner)**（底材：钙石法杖）— **Lv 2+**
+- **塔林的颤栗之语 (Taryn's Shiver)**（底材：冰寒长杖）— **Lv 2+**
+- **神谕 (Alkem Eira)**（底材：饰印纹章盾）— **Lv 1+**
+- **爱神曼陀罗 (Amor Mandragora)**（底材：易形魔符）— **Lv 1+**
+- **艾米兰的兜裙 (Apron of Emiran)**（底材：隐士束衣）— **Lv 1+**
+- **阿维尔之轮 (Arvil's Wheel)**（底材：硬木圆盾）— **Lv 1+**
+- **冰灵之吼 (Asphyxia's Wrath)**（底材：宽矢箭袋）— **Lv 1+**
+- **幽暗之语 (Blackheart)**（底材：锻铁戒指）— **Lv 1+**
+- **蓝舌 (Bluetongue)**（底材：短剑）— **Lv 1+**
+- **刺棘宝甲 (Bramblejack)**（底材：锈蚀胸甲）— **Lv 1+**
+- **棘体猪肤 (Bristleboar)**（底材：皮革背心）— **Lv 1+**
+- **赤红外套 (Coat of Red)**（底材：环锁甲）— **Lv 1+**
+- **刺棘之冠 (Crown of Thorns)**（底材：细枝头冠）— **Lv 1+**
+- **逝亡呢喃 (Deathrattle)**（底材：枝条法器）— **Lv 1+**
+- **御身守卫 (Dionadair)**（底材：朽木塔盾）— **Lv 1+**
+- **德瑞的魔具 (Doedre's Damning)**（底材：青金戒指）— **Lv 1+**
+- **黑暗止步 (Dunkelhalt)**（底材：皮制轻盾）— **Lv 1+**
+- **暮色守望 (Dusk Vigil)**（底材：枯灰长杖）— **Lv 1+**
+- **遍洒晨辉 (Enfolding Dawn)**（底材：朝圣者长衣）— **Lv 1+**
+- **毁面者 (Facebreaker)**（底材：敦实护手）— **Lv 1+**
+- **代笔人 (Ghostwrithe)**（底材：破烂长袍）— **Lv 1+**
+- **微光虫 (Glowswarm)**（底材：青金戒指）— **Lv 1+**
+- **潸黯之手 (Hand of Weeping Black)**（底材：罪孽权杖）— **Lv 1+**
+- **猎猪大棒 (Hoghunt)**（底材：伐采巨棍）— **Lv 1+**
+- **宾登之角 (Horns of Brynden)**（底材：锈蚀巨盔）— **Lv 1+**
+- **冰牙指环 (Icefang Orbit)**（底材：锻铁戒指）— **Lv 1+**
+- **乌尔顿的雕像 (Idol of Uldurn)**（底材：赤红项链）— **Lv 1+**
+- **燃印 (Igniferis)**（底材：赤红项链）— **Lv 1+**
+- **印斯茅斯 (Innsmouth)**（底材：破旧兜帽）— **Lv 1+**
+- **卡兰德之触 (Kalandra's Touch)**（底材：戒指）— **Lv 1+**
+- **罪罚拖绳 (Keelhaul)**（底材：亚麻腰带）— **Lv 1+**
+- **军团的进击 (Legionstride)**（底材：粗制胫甲）— **Lv 1+**
+- **流光步履 (Luminous Pace)**（底材：稻草鞋履）— **Lv 1+**
+- **梅吉诺德的力量泉源 (Meginord's Girdle)**（底材：生皮腰带）— **Lv 1+**
+- **午夜穗带 (Midnight Braid)**（底材：亚麻腰带）— **Lv 1+**
+- **迷雾低语者 (Mist Whisper)**（底材：拼凑战弩）— **Lv 1+**
+- **北境凶爪 (Northpaw)**（底材：绒皮护腕）— **Lv 1+**
+- **画师之侍 (Painter's Servant)**（底材：破碎手套）— **Lv 1+**
+- **珍藏的痛苦 (Prized Pain)**（底材：锻铁戒指）— **Lv 1+**
+- **赤红短刃 (Redbeak)**（底材：短剑）— **Lv 1+**
+- **灾变的种子 (Seed of Cataclysm)**（底材：青金戒指）— **Lv 1+**
+- **罗瑞塔的破片 (Splinter of Lorrata)**（底材：硬木长矛）— **Lv 1+**
+- **无尽之衣 (Tabula Rasa)**（底材：华服装束）— **Lv 1+**
+- **黑暗渎神 (The Dark Defiler)**（底材：罪孽权杖）— **Lv 1+**
+- **永恒凝望 (The Everlasting Gaze)**（底材：碧蓝项链）— **Lv 1+**
+- **流浪者 (The Wanderer)**（底材：皮革背心）— **Lv 1+**
+- **邪恶之翎 (The Wicked Quill)**（底材：凋零法杖）— **Lv 1+**
+- **不朽系命 (Umbilicus Immortalis)**（底材：生皮腰带）— **Lv 1+**
+- **恩吉尔的和谐 (Ungil's Harmony)**（底材：碧蓝项链）— **Lv 1+**
+- **静脉穿刺 (Venopuncture)**（底材：锻铁戒指）— **Lv 1+**
+- **遗孀之雹 (Widowhail)**（底材：粗制弓）— **Lv 1+**
+- **凯琳飞翼 (Wings of Caelyn)**（底材：锈蚀巨盔）— **Lv 1+**
+- **寒冬啮蚀 (Winter's Bite)**（底材：玻璃利片）— **Lv 1+**
+- **天赋扣带 (Birthright Buckle)**（底材：宽大腰带）— **全等级世界掉落**
+- **黑阳之冠 (Black Sun Crest)**（底材：裹布巨盔）— **全等级世界掉落**
+- **布琳翰德印记 (Brynhand's Mark)**（底材：木棒）— **全等级世界掉落**
+- **伯纳巴斯 (Byrnabas)**（底材：宽大腰带）— **全等级世界掉落**
+- **夜曲 (Nocturne)**（底材：木制轻盾）— **全等级世界掉落**
+- **苍穹裂片 (Skysliver)**（底材：飞翼长矛）— **全等级世界掉落**
+- **白银之舌 (Slivertongue)**（底材：狂热弓）— **全等级世界掉落**
+- **血棘 (The Blood Thorn)**（底材：裹布节杖）— **全等级世界掉落**
+- **吞噬者王冠 (The Devouring Diadem)**（底材：柳枝冠冕）— **全等级世界掉落**
+- **明光丝缕 (Threaded Light)**（底材：织造法器）— **全等级世界掉落**
+- **纳欧玛之誓 (Vow of Naoma)**（底材：远行者外衣）— **全等级世界掉落**
+- **苦行之履 (Wanderlust)**（底材：裹布鞋履）— **全等级世界掉落**

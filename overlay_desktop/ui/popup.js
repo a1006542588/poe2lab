@@ -395,6 +395,13 @@
     if (p.quality > 0) metaPills.push(`<span class="meta-pill">品 ${p.quality}%</span>`);
     if (p.unidentified) metaPills.push(`<span class="meta-pill red">未鉴定</span>`);
     if (p.corrupted) metaPills.push(`<span class="meta-pill red">已腐化</span>`);
+    if (window.PoE2DropAtlas) {
+      const dropBadge = window.PoE2DropAtlas.renderBadgeHtml(
+        (mq && mq.name_en) || p.name_en || p.name || p.base_type,
+        p.name || p.base_type
+      );
+      if (dropBadge) metaPills.push(dropBadge);
+    }
 
     const headerHtml = `
       <section class="item-head">
@@ -1373,6 +1380,12 @@
   // Esc 关闭回游戏；Ctrl+Enter 立即重查
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      const dropModal = document.getElementById("poe2-drop-atlas-modal");
+      if (dropModal && !dropModal.hidden) {
+        e.preventDefault();
+        window.PoE2DropAtlas && window.PoE2DropAtlas.closeModal();
+        return;
+      }
       e.preventDefault();
       close(true);
     } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {

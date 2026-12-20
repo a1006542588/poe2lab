@@ -205,6 +205,15 @@ async function openUniqueDetail(slug) {
   document.getElementById("uniques-detail-mode").style.display = "flex";
 
   const props = (u.detailed_properties && u.detailed_properties.length) ? u.detailed_properties : (u.properties || []);
+  const dropInfo = window.PoE2DropAtlas ? window.PoE2DropAtlas.lookup(u.english_name, u.name) : null;
+  const dropCardHtml = dropInfo ? `
+    <div class="detail-tags-card" style="border-color:${dropInfo.boss_id !== 'world' ? 'rgba(232,118,56,0.52)' : 'rgba(92,199,191,0.44)'};background:rgba(20,25,34,0.88)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <strong style="font-size:12.5px;color:${dropInfo.boss_id !== 'world' ? '#FFD7A8' : '#9BF4EC'}">🎯 获取与掉落出处${dropInfo.drop_level > 0 ? ` · 最低怪物 Lv ${dropInfo.drop_level}+` : ''}</strong>
+        <button type="button" class="btn" style="padding:2px 9px;font-size:11px" onclick="window.PoE2DropAtlas && PoE2DropAtlas.openModal(${dropInfo.boss_id !== 'world' ? `{tab:'boss',bossId:'${escAttr(dropInfo.boss_id)}'}` : `{tab:'search',query:'${escAttr(dropInfo.cn || dropInfo.en)}'}`})">查看同池掉落 ↗</button>
+      </div>
+      <div style="font-size:12.5px;color:#E6DFCF;line-height:1.5;margin-top:4px">${escHtml(dropInfo.source_cn)}</div>
+    </div>` : "";
   const container = document.getElementById("unique-detail-container");
   container.innerHTML = `
     <div class="poe-card">
@@ -223,6 +232,7 @@ async function openUniqueDetail(slug) {
         ${u.flavour_text ? `<div class="poe-sep"></div><div class="poe-flavour">${escHtml(u.flavour_text).replace(/\n/g, "<br/>")}</div>` : ""}
       </div>
     </div>
+    ${dropCardHtml}
 
     <div class="detail-tags-card">
       <div style="display:flex;justify-content:space-between;align-items:center">
@@ -292,16 +302,19 @@ async function runUniqueSearch() {
   document.getElementById("u-meta").textContent =
     `共 ${data.matched_count} 件暗金` + (data.truncated ? "（显示前 60 件，点击卡片看详情）" : "（点击卡片看游戏内详情与悬停技能）");
 
-  document.getElementById("u-grid").innerHTML = data.items.map(u => `
+  document.getElementById("u-grid").innerHTML = data.items.map(u => {
+    const dropBadge = window.PoE2DropAtlas ? window.PoE2DropAtlas.renderBadgeHtml(u.english_name, u.name) : "";
+    return `
     <div class="u-list-card" onclick="openUniqueDetail('${escAttr(u.slug)}')">
       ${u.image_web_path ? `<img class="u-list-img" src="${escAttr(u.image_web_path)}" loading="lazy" />` : ""}
       <div style="min-width:0;flex:1">
-        <div class="u-list-name">${escHtml(u.name)}</div>
+        <div class="u-list-name" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span>${escHtml(u.name)}</span>${dropBadge}</div>
         <div class="u-list-sub">${escHtml(u.base_type || u.item_class)} · ${escHtml(u.item_class)}</div>
         <div class="u-list-preview">${(u.explicit_mods || []).slice(0, 3).map(m => escHtml(m)).join("<br/>")}</div>
         ${(u.custom_tags || []).length ? `<div style="margin-top:4px">${u.custom_tags.map(t => `<span class="tag-pill" style="color:var(--gold);border-color:var(--gold)">${escHtml(t)}</span>`).join("")}</div>` : ""}
       </div>
-    </div>`).join("");
+    </div>`;
+  }).join("");
 }
 document.getElementById("u-kw").addEventListener("keydown", e => { if (e.key === "Enter") runUniqueSearch(); });
 

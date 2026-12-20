@@ -1008,3 +1008,91 @@ def api_workshop_vision_scan(
         raise HTTPException(status_code=500, detail=f"AI 视觉识图失败：{exc}") from exc
     finally:
         guard.release(guard_key)
+
+
+_DROP_SOURCES_CACHE: dict[str, Any] = {"mtime": -1.0, "data": None}
+
+
+def _load_drop_sources_data() -> dict[str, Any]:
+    import json as _json
+    from pathlib import Path as _Path
+    p = _Path(__file__).resolve().parent.parent / "drop_sources.json"
+    if not p.is_file():
+        return {"version": "1.0", "bosses": [], "items": [], "count": 0}
+    try:
+        mt = p.stat().st_mtime
+        if _DROP_SOURCES_CACHE["data"] is not None and _DROP_SOURCES_CACHE["mtime"] == mt:
+            return _DROP_SOURCES_CACHE["data"]
+        data = _json.loads(p.read_text(encoding="utf-8"))
+        _DROP_SOURCES_CACHE["mtime"] = mt
+        _DROP_SOURCES_CACHE["data"] = data
+        return data
+    except Exception:
+        return {"version": "1.0", "bosses": [], "items": [], "count": 0}
+
+
+@router.get("/drop_sources")
+def api_workshop_drop_sources(
+    prices_only: int = 0,
+    boss: str = "",
+    q: str = "",
+    monster_level: int = 0,
+):
+    """返回 PoE2 1.0 全物品 Boss 掉落池 + 最低掉落怪物等级数据，并叠加最新 30 分钟实时市价。"""
+    base = _load_drop_sources_data()
+    _, snap = _load_market_snap()
+    price_map: dict[str, dict[str, float]] = {}
+    for row in (snap.get("items") or []):
+        if not isinstance(row, dict):
+            continue
+        en = str(row.get("name_en") or "").strip().lower()
+        if not en:
+            continue
+        d = round(float(row.get("divine") or row.get("divine_value") or 0), 2)
+        e = round(float(row.get("exalted") or row.get("exalted_value") or 0), 1)
+        prev = price_map.get(en)
+        if not prev or d > prev["d"] or (d == prev["d"] and e > prev["e"]):
+            price_map[en] = {"d": d, "e": e}
+
+    if prices_only:
+        return {
+            "ok": True,
+            "league": snap.get("league") or "",
+            "updated_at": snap.get("updated_at_iso") or "",
+            "prices": price_map,
+        }
+
+    boss_f = boss.strip().lower()
+    q_words = [w for w in q.strip().lower().split() if w]
+    mlvl = int(monster_level or 0)
+    out_items: list[dict[str, Any]] = []
+    for raw in (base.get("items") or []):
+        en_low = str(raw.get("en") or "").lower()
+        if boss_f and str(raw.get("boss_id") or "").lower() != boss_f:
+            continue
+        if mlvl > 0:
+            dl = int(raw.get("drop_level") or 0)
+            dm = int(raw.get("drop_level_max") or 0)
+            if dl <= 0 or dl > mlvl or (dm > 0 and mlvl > dm):
+                continue
+        if q_words:
+            hay = f"{raw.get('en','')} {raw.get('cn','')} {raw.get('base','')} {raw.get('source_cn','')}".lower()
+            if not all(w in hay for w in q_words):
+                continue
+        item = dict(raw)
+        pm = price_map.get(en_low)
+        if pm:
+            item["d"] = pm["d"]
+            item["e"] = pm["e"]
+        out_items.append(item)
+
+    out_items.sort(key=lambda x: (-float(x.get("d") or 0), -float(x.get("e") or 0), str(x.get("en") or "")))
+    return {
+        "ok": True,
+        "version": base.get("version") or "1.0",
+        "league": snap.get("league") or "",
+        "updated_at": snap.get("updated_at_iso") or base.get("updated_at") or "",
+        "bosses": base.get("bosses") or [],
+        "count": len(out_items),
+        "items": out_items,
+    }

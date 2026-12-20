@@ -80,6 +80,9 @@
       <button type="button" class="realm-seg-btn cn" data-realm="cn" aria-pressed="false" onclick="window.PoE2Realm && PoE2Realm.set('cn')">国服</button>
     </div>
     <div class="topbar-fx-grp">
+      <button class="fx-mini-btn" onclick="window.PoE2DropAtlas && PoE2DropAtlas.openModal({tab:'boss'})" title="PoE2 1.0 掉落百科：11 大巅峰 Boss 限定掉落池、掉率、通货最低怪物掉落等级与实时市价" style="border-color:rgba(232,148,74,0.52);color:#FFE0A8">
+        🎯 掉落百科
+      </button>
       <button class="fx-mini-btn fx-shrine-btn" onclick="PoE2FX.openShrineModal(true)" title="瓦尔命途神龛：模拟神圣石/魔镜掉宝光柱与今日刷图运势占卜">
         <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="12 2 19 9 12 22 5 9 12 2"/></svg>
         命运神龛
@@ -342,11 +345,14 @@
           </div>
           <button class="btn btn-primary" style="height:33px" onclick="runUniqueSearch()">搜索</button>
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);gap:8px;flex-wrap:wrap">
           <span id="u-meta">加载中…</span>
-          <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer">
-            <input id="u-cult" type="checkbox" style="width:auto" onchange="runUniqueSearch()" /> 仅培养变异
-          </label>
+          <div style="display:flex;align-items:center;gap:10px">
+            <button type="button" class="btn" style="padding:3px 10px;font-size:11.5px;border-color:rgba(232,148,74,0.48);color:#FFE0A8" onclick="window.PoE2DropAtlas && PoE2DropAtlas.openModal({tab:'boss'})">🎯 按 Boss 查限定暗金池</button>
+            <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer">
+              <input id="u-cult" type="checkbox" style="width:auto" onchange="runUniqueSearch()" /> 仅培养变异
+            </label>
+          </div>
         </div>
         <div class="results-wrap">
           <div class="unique-grid" id="u-grid">
@@ -518,7 +524,10 @@
           </div>
           <button class="btn btn-primary" style="height:33px" onclick="renderCrafting()">筛选</button>
         </div>
-        <div style="font-size:12px;color:var(--muted)" id="cr-meta">加载常规工艺物品中…</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);gap:8px;flex-wrap:wrap">
+          <span id="cr-meta">加载常规工艺物品中…</span>
+          <button type="button" class="btn" style="padding:3px 10px;font-size:11.5px;border-color:rgba(92,199,191,0.52);color:#9BF4EC" onclick="window.PoE2DropAtlas && PoE2DropAtlas.openModal({tab:'level',monsterLevel:79})">📍 按怪物等级查通货/印记解锁</button>
+        </div>
         <div class="results-wrap">
           <table class="results-table">
             <thead>
@@ -2098,11 +2107,11 @@
 <script src="/static/app/settings.js"></script>
 <script src="/static/app/workspace.js?v=2"></script>
 <script src="/static/app/wishlist.js?v=2"></script>
-<script src="/static/app/crafting.js"></script>
+<script src="/static/app/crafting.js?v=2"></script>
 <script src="/static/app/bootstrap.js?v=9"></script>
 <script src="/static/app/updates.js"></script>
 <script src="/static/app/bases.js"></script>
-<script src="/static/app/conversations.js?v=2"></script>
+<script src="/static/app/conversations.js?v=3"></script>
 <script src="/static/app/market.js?v=5"></script>
 <script src="/static/bd_viewer.js?v=4"></script>
 <script src="/static/app/builds.js?v=11"></script>
@@ -2114,6 +2123,7 @@
 <script src="/static/forge.js?v=16"></script>
 <script src="/static/app/player_hub.js?v=1"></script>
 <script src="/static/app/affinity_hover.js?v=1"></script>
+<script src="/static/app/drop_atlas.js?v=2"></script>
 <script src="/static/app/filter_pro.js?v=6"></script>
 <script src="/static/app/workshop.js?v=22"></script>
 </body>

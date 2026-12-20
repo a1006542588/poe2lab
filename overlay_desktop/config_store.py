@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.2"
-HOTFIX_VERSION = "2.10.2.5"
+HOTFIX_VERSION = "2.10.2.6"
 PATCH_ENGINE_VERSION = "2.10.2.2"
 PATCH_ENGINE_SUMMARY = "① 补全 1.0 瓦尔克拉斯征服者全新「熔炉/血契印记（Forgemarks，含不朽之皮 Undying Hide 等全 17 项）」+ 8 大先驱碑牌实时底价 + 全 7 类 450+ 传奇暗金实时物价；② 国服通货/印记/石板/暗金无官方通货接口时全链路自动参考国际服 30 分钟实时行情与实时汇率（告别 180E 旧兜底与国服查通货报错）。"
 APP_NAME = "PoE2LabOverlay"
