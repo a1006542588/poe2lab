@@ -258,8 +258,58 @@ _STAT_COLLISIONS: dict[tuple[str, str], list[dict[str, Any]]] = {}
 _STAT_SCOPED_INDEX: dict[tuple[str, str, str], dict[str, Any]] = {}
 _STAT_ANY_INDEX: dict[str, dict[str, Any]] = {}
 _STAT_LOOSE_INDEX: dict[str, dict[str, Any]] = {}
+_STAT_TABLET_LOOSE_INDEX: dict[str, dict[str, Any]] = {}
 _STAT_ID_TO_CN: dict[str, str] = {}
 _MULTILINE_PREFIX_SKS: set[str] = set()
+
+# PoE2 1.0 8 大先驱碑牌官方底材规范表（EN/CN 官盘精确底材 + 0.1~1.0 全别名）
+_CANONICAL_TABLET_EN_TO_CN: dict[str, str] = {
+    "Breach Tablet": "裂隙碑牌",
+    "Ritual Tablet": "祭祀碑牌",
+    "Delirium Tablet": "迷雾碑牌",
+    "Expedition Tablet": "探险碑牌",
+    "Overseer Tablet": "霸主碑牌",
+    "Irradiated Tablet": "辐照碑牌",
+    "Abyss Tablet": "深渊碑牌",
+    "Temple Tablet": "神庙碑牌",
+}
+_CANONICAL_TABLET_EN_LOW: frozenset[str] = frozenset(k.lower() for k in _CANONICAL_TABLET_EN_TO_CN)
+_CANONICAL_TABLET_CN_SET: frozenset[str] = frozenset(_CANONICAL_TABLET_EN_TO_CN.values())
+_EN_TABLET_ALIASES: dict[str, str] = {
+    "breach precursor tablet": "Breach Tablet",
+    "breach tablet": "Breach Tablet",
+    "ritual precursor tablet": "Ritual Tablet",
+    "ritual tablet": "Ritual Tablet",
+    "delirium precursor tablet": "Delirium Tablet",
+    "delirium tablet": "Delirium Tablet",
+    "expedition precursor tablet": "Expedition Tablet",
+    "expedition tablet": "Expedition Tablet",
+    "overseer precursor tablet": "Overseer Tablet",
+    "overseer tablet": "Overseer Tablet",
+    "irradiated precursor tablet": "Irradiated Tablet",
+    "irradiated tablet": "Irradiated Tablet",
+    "abyss precursor tablet": "Abyss Tablet",
+    "abyssal precursor tablet": "Abyss Tablet",
+    "abyss tablet": "Abyss Tablet",
+    "abyssal tablet": "Abyss Tablet",
+    "temple precursor tablet": "Temple Tablet",
+    "vaal temple precursor tablet": "Temple Tablet",
+    "vaal precursor tablet": "Temple Tablet",
+    "vaal temple tablet": "Temple Tablet",
+    "temple tablet": "Temple Tablet",
+    "precursor tablet": "Irradiated Tablet",
+}
+_TABLET_IMPLICIT_STAT_TO_BASE: dict[str, tuple[str, str]] = {
+    "implicit.stat_2219129443": ("Breach Tablet", "裂隙碑牌"),
+    "implicit.stat_3166002380": ("Ritual Tablet", "祭祀碑牌"),
+    "implicit.stat_3879011313": ("Delirium Tablet", "迷雾碑牌"),
+    "implicit.stat_1714888636": ("Expedition Tablet", "探险碑牌"),
+    "implicit.stat_3376302538": ("Overseer Tablet", "霸主碑牌"),
+    "implicit.stat_4041853756": ("Irradiated Tablet", "辐照碑牌"),
+    "implicit.stat_2369421690": ("Abyss Tablet", "深渊碑牌"),
+    "implicit.stat_3035440454": ("Temple Tablet", "神庙碑牌"),
+}
+_TABLET_ZH_BASE_KEYS: tuple[str, ...] = ()
 _ITEM_MAP_LOADED = False
 _ZH_TO_EN: dict[str, str] = {}
 _ZH_TO_EN_COMPACT: dict[str, str] = {}
@@ -390,7 +440,7 @@ def _ensure_item_map() -> None:
     global _ITEM_MAP_LOADED, _ZH_TO_EN, _ZH_TO_EN_COMPACT, _EN_TO_CN, _CN_KNOWN_VALUES
     global _BASE_ZH_TO_EN, _BASE_ZH_TO_EN_COMPACT, _BASE_EN_TO_CN, _BASE_EN_GROUP
     global _UNIQUE_BY_PAIR, _UNIQUE_BY_ZH, _UNIQUE_BY_EN, _UNIQUE_EN_TO_CN, _UNIQUE_AMBIGUOUS_ZH
-    global _T2S_TABLE, _GLOSSARY_PHRASES
+    global _T2S_TABLE, _GLOSSARY_PHRASES, _TABLET_ZH_BASE_KEYS
     if _ITEM_MAP_LOADED:
         return
     _ITEM_MAP_LOADED = True
@@ -596,53 +646,94 @@ def _ensure_item_map() -> None:
 
     # 国服 8 大碑牌官名 + 繁中 + 民间石板名 + 常见官译别名
     tw_sc_base_aliases: list[tuple[str, str, str]] = [
-        # 8 大碑牌
+        # 8 大碑牌（完整覆盖 0.1~1.0 国服官译 / 台服繁中 / zh_cn_full 石板译名）
         ("裂隙碑牌", "Breach Tablet", "map"),
         ("裂痕碑牌", "Breach Tablet", "map"),
         ("裂隙先驱碑牌", "Breach Tablet", "map"),
         ("裂隙先驱石板", "Breach Tablet", "map"),
+        ("裂痕先驱碑牌", "Breach Tablet", "map"),
+        ("裂痕先驱石板", "Breach Tablet", "map"),
         ("裂隙石板", "Breach Tablet", "map"),
+        ("裂痕石板", "Breach Tablet", "map"),
         ("祭祀碑牌", "Ritual Tablet", "map"),
         ("儀式碑牌", "Ritual Tablet", "map"),
         ("仪式碑牌", "Ritual Tablet", "map"),
         ("祭祀先驱碑牌", "Ritual Tablet", "map"),
+        ("祭祀先驱石板", "Ritual Tablet", "map"),
+        ("祭祀石板", "Ritual Tablet", "map"),
+        ("仪式先驱碑牌", "Ritual Tablet", "map"),
+        ("仪式先驱石板", "Ritual Tablet", "map"),
         ("仪式石板", "Ritual Tablet", "map"),
         ("驱灵仪式石板", "Ritual Tablet", "map"),
+        ("驱灵仪式碑牌", "Ritual Tablet", "map"),
+        ("驱灵仪式先驱碑牌", "Ritual Tablet", "map"),
+        ("驱灵先驱碑牌", "Ritual Tablet", "map"),
+        ("驱灵碑牌", "Ritual Tablet", "map"),
+        ("驱灵石板", "Ritual Tablet", "map"),
         ("迷雾碑牌", "Delirium Tablet", "map"),
         ("迷霧碑牌", "Delirium Tablet", "map"),
         ("譫妄碑牌", "Delirium Tablet", "map"),
         ("谵妄碑牌", "Delirium Tablet", "map"),
+        ("谵妄先驱碑牌", "Delirium Tablet", "map"),
+        ("谵妄先驱石板", "Delirium Tablet", "map"),
+        ("谵妄石板", "Delirium Tablet", "map"),
+        ("迷雾先驱碑牌", "Delirium Tablet", "map"),
+        ("迷雾先驱石板", "Delirium Tablet", "map"),
         ("惊悸先驱碑牌", "Delirium Tablet", "map"),
+        ("惊悸碑牌", "Delirium Tablet", "map"),
         ("惊悸石板", "Delirium Tablet", "map"),
         ("迷雾石板", "Delirium Tablet", "map"),
         ("惊悸迷雾石板", "Delirium Tablet", "map"),
+        ("惊悸迷雾碑牌", "Delirium Tablet", "map"),
+        ("惊悸迷雾先驱碑牌", "Delirium Tablet", "map"),
         ("探险碑牌", "Expedition Tablet", "map"),
         ("探險碑牌", "Expedition Tablet", "map"),
         ("探险先驱碑牌", "Expedition Tablet", "map"),
+        ("探险先驱石板", "Expedition Tablet", "map"),
         ("探险石板", "Expedition Tablet", "map"),
         ("先祖石板", "Expedition Tablet", "map"),
+        ("先祖碑牌", "Expedition Tablet", "map"),
+        ("先祖先驱碑牌", "Expedition Tablet", "map"),
         ("先祖秘藏石板", "Expedition Tablet", "map"),
+        ("先祖秘藏碑牌", "Expedition Tablet", "map"),
+        ("先祖秘藏先驱碑牌", "Expedition Tablet", "map"),
         ("霸主碑牌", "Overseer Tablet", "map"),
+        ("霸主先驱碑牌", "Overseer Tablet", "map"),
+        ("霸主先驱石板", "Overseer Tablet", "map"),
         ("總督碑牌", "Overseer Tablet", "map"),
         ("总督碑牌", "Overseer Tablet", "map"),
         ("总督先驱碑牌", "Overseer Tablet", "map"),
+        ("总督先驱石板", "Overseer Tablet", "map"),
+        ("总督石板", "Overseer Tablet", "map"),
         ("首领石板", "Overseer Tablet", "map"),
+        ("首领碑牌", "Overseer Tablet", "map"),
+        ("首领先驱碑牌", "Overseer Tablet", "map"),
         ("霸主石板", "Overseer Tablet", "map"),
         ("辐照碑牌", "Irradiated Tablet", "map"),
         ("輻照碑牌", "Irradiated Tablet", "map"),
+        ("辐照先驱碑牌", "Irradiated Tablet", "map"),
+        ("辐照先驱石板", "Irradiated Tablet", "map"),
         ("辐照石板", "Irradiated Tablet", "map"),
         ("先驱石板", "Irradiated Tablet", "map"),
         ("先驱碑牌", "Irradiated Tablet", "map"),
         ("先驅碑牌", "Irradiated Tablet", "map"),
         ("能量辐照石板", "Irradiated Tablet", "map"),
+        ("能量辐照碑牌", "Irradiated Tablet", "map"),
+        ("能量辐照先驱碑牌", "Irradiated Tablet", "map"),
         ("深渊碑牌", "Abyss Tablet", "map"),
         ("深淵碑牌", "Abyss Tablet", "map"),
         ("深渊先驱碑牌", "Abyss Tablet", "map"),
+        ("深渊先驱石板", "Abyss Tablet", "map"),
         ("深渊石板", "Abyss Tablet", "map"),
         ("神庙碑牌", "Temple Tablet", "map"),
         ("神廟碑牌", "Temple Tablet", "map"),
         ("神庙先驱碑牌", "Temple Tablet", "map"),
+        ("神庙先驱石板", "Temple Tablet", "map"),
         ("瓦尔神庙石板", "Temple Tablet", "map"),
+        ("瓦尔神庙碑牌", "Temple Tablet", "map"),
+        ("瓦尔神庙先驱碑牌", "Temple Tablet", "map"),
+        ("瓦尔碑牌", "Temple Tablet", "map"),
+        ("瓦尔石板", "Temple Tablet", "map"),
         ("神庙石板", "Temple Tablet", "map"),
         # 未切割宝石 & 秘术溶剂（严禁复数 Gems！）
         ("未切割的技能宝石", "Uncut Skill Gem", "gem"),
@@ -683,6 +774,20 @@ def _ensure_item_map() -> None:
     ]
     for z_a, e_a, g_a in tw_sc_base_aliases:
         _reg_base(z_a, e_a, g_a, overwrite=False)
+
+    # 预构建按长度降序排列的中文碑牌底材键（优先匹配具体碑牌，最后才匹配泛称 先驱碑牌/先驱石板）
+    _tab_zh_set: set[str] = set()
+    for z_a, e_a, _ in tw_sc_base_aliases:
+        if e_a in _CANONICAL_TABLET_EN_TO_CN:
+            sc_a = z_a.translate(_T2S_TABLE) if _T2S_TABLE else z_a
+            if sc_a and sc_a not in _GENERIC_ITEM_CLASSES_ZH:
+                _tab_zh_set.add(sc_a)
+    _TABLET_ZH_BASE_KEYS = tuple(
+        sorted(
+            _tab_zh_set,
+            key=lambda x: (x in ("先驱碑牌", "先驱石板"), -len(x), x),
+        )
+    )
 
     for t_num in range(1, 17):
         en_ws = f"Waystone (Tier {t_num})"
@@ -940,8 +1045,11 @@ def translate_item_text_for_realm(
         return "", False
     has_zh = bool(re.search(r"[\u4e00-\u9fff]", s))
     if target_realm != "cn":
-        # 国际服 pathofexile.com 必须传英文
+        # 国际服 pathofexile.com 必须传英文（同时将 0.1~0.2 的 `<X> Precursor Tablet` 规范为 1.0 官方 `<X> Tablet`）
         if not has_zh:
+            canon_tab = _EN_TABLET_ALIASES.get(s.lower())
+            if canon_tab:
+                return canon_tab, (canon_tab != s)
             return s, False
         sc = _to_sc(s)
         en = _lookup_base_zh_to_en(s) if base_only else _lookup_zh_to_en(s)
@@ -954,7 +1062,8 @@ def translate_item_text_for_realm(
                     if en:
                         break
         if en:
-            return en, True
+            canon_tab = _EN_TABLET_ALIASES.get(en.lower())
+            return (canon_tab or en), True
         return "", False
     else:
         # 腾讯国服 poe.game.qq.com 必须传简体中文
@@ -970,9 +1079,14 @@ def translate_item_text_for_realm(
                 if cn_official:
                     return cn_official, (cn_official != s)
             return sc, False
-        cn = (_BASE_EN_TO_CN.get(s.lower()) if base_only else _EN_TO_CN.get(s.lower())) or _EN_TO_CN.get(s.lower())
+        canon_tab_en = _EN_TABLET_ALIASES.get(s.lower()) or s
+        cn = (
+            (_BASE_EN_TO_CN.get(canon_tab_en.lower()) if base_only else _EN_TO_CN.get(canon_tab_en.lower()))
+            or _EN_TO_CN.get(canon_tab_en.lower())
+            or _CANONICAL_TABLET_EN_TO_CN.get(canon_tab_en)
+        )
         if not cn and market_items:
-            sl = s.lower()
+            sl = canon_tab_en.lower()
             for it in market_items:
                 if str(it.get("name_en") or "").strip().lower() == sl:
                     cn = str(it.get("name_cn") or "").strip()
@@ -1380,16 +1494,21 @@ _HIGH_PRIORITY_MOD_HINTS = (
     "resistance", "抗性", "attack speed", "攻击速度", "cast speed", "施法速度",
     "critical", "暴击", "physical damage", "物理伤害", "spell damage", "法术伤害",
     "additional arrow", "额外发射", "rarity", "稀有度",
-    "quantity of items", "物品数量", "pack size", "怪物群规模", "additional essence", "额外的精华",
-    "irradiated", "能量辐照", "additional shrine", "额外的神龛", "breach", "裂隙", "ritual", "仪式", "tribute", "贡品",
+    "quantity of items", "物品数量", "pack size", "怪物群规模", "怪物群落规模", "怪物群大小",
+    "additional essence", "额外的精华", "irradiated", "能量辐照", "additional shrine", "额外的神龛",
+    "breach", "裂隙", "裂痕", "ritual", "仪式", "驱灵", "祭祀", "tribute", "贡品",
+    "omen", "预兆", "twice as many times", "reroll", "abyss", "深渊",
+    "wombgift", "孕育赠礼", "hiveblood", "虫巢之血", "mirror shard", "破溃之镜碎片", "裂镜碎片",
+    "desecrated currency", "渎灵通货", "亵渎通货", "logbook", "日志", "vaal beacon", "瓦尔灯塔",
+    "rare monsters", "稀有怪物", "map bosses", "地图首领", "simulacrum", "拟像", "runic monster", "符文怪物",
 )
 
 _SCOPE_QUALIFIER_RE = re.compile(
-    r"\s*[\(（](local|global|tablets|weapons|armour|jewel|jewellery|区域|部分|全域|石板|碑牌|武器|护甲|珠宝|首饰)[\)）]\s*",
+    r"\s*[\(（](local|global|tablets|weapons|armour|jewel|jewellery|gold\s+piles|区域|部分|全域|石板|碑牌|武器|护甲|珠宝|首饰|金币堆|金幣堆)[\)）]\s*",
     re.I,
 )
 _EN_PLURAL_NOUN_RE = re.compile(
-    r"#\s*(uses|seconds|metres|meters|slots|charges|times|arrows|stacks|projectiles|breaches|shrines|essences|strongboxes|chests|altars|monsters|modifiers)\b",
+    r"#\s*(uses|seconds|metres|meters|slots|charges|times|arrows|stacks|projectiles|breaches|shrines|essences|strongboxes|chests|altars|monsters|modifiers|abysses|exiles|spirits|remnants|markers|packs|beacons|pits|splinters|shards|wombgifts|crystals|hands|waves)\b",
     re.I,
 )
 _EN_PLURAL_TO_SING = {
@@ -1398,6 +1517,10 @@ _EN_PLURAL_TO_SING = {
     "stacks": "stack", "projectiles": "projectile", "breaches": "breach",
     "shrines": "shrine", "essences": "essence", "strongboxes": "strongbox",
     "chests": "chest", "altars": "altar", "monsters": "monster", "modifiers": "modifier",
+    "abysses": "abyss", "exiles": "exile", "spirits": "spirit", "remnants": "remnant",
+    "markers": "marker", "packs": "pack", "beacons": "beacon", "pits": "pit",
+    "splinters": "splinter", "shards": "shard", "wombgifts": "wombgift",
+    "crystals": "crystal", "hands": "hand", "waves": "wave",
 }
 _SHIELD_LOCAL_CATS = (
     "armour.shield", "armour.buckler", "armour.towershield", "armour.targe", "armour.crestshield",
@@ -1408,9 +1531,9 @@ _ARMOUR_LOCAL_CATS = (
 _TABLET_USES_ONLY_RE = re.compile(
     r"^(?:"
     r"(?:剩余使用次数|剩餘使用次數|剩余次数|剩餘次數)\s*[:：]?\s*(\d+)"
-    r"|(?:剩餘|剩余)\s*(\d+)\s*次(?:使用)?"
+    r"|(?:剩餘|剩余)\s*(\d+)\s*次(?:使用(?:次数|次數)?)?"
     r"|uses?\s+remaining\s*[:：]?\s*(\d+)"
-    r"|(\d+)\s*uses?\s+remaining"
+    r"|(\d+)\s*(?:uses?\s+remaining|maps?\s+in\s+range)"
     r")$",
     re.I,
 )
@@ -1439,7 +1562,7 @@ def _classify_local_domain(text: str) -> str:
 
 
 def _extract_scope_and_strip(text: str) -> tuple[str, str]:
-    """识别并剥离 Trade2 词条中的 (Local)/(区域)/(部分)/(Global)/(Tablets) 等作用域括号。"""
+    """识别并剥离 Trade2 词条中的 (Local)/(区域)/(部分)/(Global)/(Tablets)/(Gold Piles) 等作用域括号。"""
     scope = "any"
     def _sub(m: re.Match[str]) -> str:
         nonlocal scope
@@ -1448,7 +1571,7 @@ def _extract_scope_and_strip(text: str) -> tuple[str, str]:
             scope = "local"
         elif tok in ("global", "全域"):
             scope = "global"
-        elif tok in ("tablets", "石板", "碑牌"):
+        elif tok in ("tablets", "石板", "碑牌", "gold piles", "金币堆", "金幣堆"):
             scope = "tablet"
         return " "
     cleaned = _SCOPE_QUALIFIER_RE.sub(_sub, text or "")
@@ -1467,10 +1590,17 @@ def _norm_stat_skeleton(text: str) -> str:
     s = s.lower()
     # 英文单复数、地图/碑牌句式与 GGG 官方拼写归一化
     s = s.replace("otherworldy", "otherworldly")
-    s = re.sub(r"\bin\s+this\s+map\b", "in map", s)
-    s = re.sub(r"\bin\s+your\s+maps?\b", "in map", s)
-    s = re.sub(r"\bin\s+this\s+area\b", "in area", s)
-    s = re.sub(r"\ban\s+additional\b", "# additional", s)
+    s = re.sub(r"\bin\s+(?:your|this|affected)\s+maps?\b", "in map", s)
+    s = re.sub(r"\bin\s+maps\b", "in map", s)
+    s = re.sub(r"\bin\s+(?:your|this|affected)\s+areas?\b", "in area", s)
+    s = re.sub(r"\bin\s+areas\b", "in area", s)
+    s = re.sub(r"\b(?:your|this|affected)\s+maps?\s+have\b", "map has", s)
+    s = re.sub(r"\bmaps\s+have\b", "map has", s)
+    s = re.sub(r"\b(?:your|this|affected)\s+maps?\s+contain\b", "map contains", s)
+    s = re.sub(r"\bmaps\s+contain\b", "map contains", s)
+    s = re.sub(r"\bareas?\s+have\b", "area has", s)
+    s = re.sub(r"\bareas?\s+contain\b", "area contains", s)
+    s = re.sub(r"\ban?\s+additional\b", "# additional", s)
     s = _EN_PLURAL_NOUN_RE.sub(lambda m: "#" + _EN_PLURAL_TO_SING.get(m.group(1).lower(), m.group(1).lower()), s)
     # 统一简中 / 繁中 / 国际服 zh_cn_full 常见同义写法（含地图/碑牌词缀归一化）
     s = (
@@ -1489,9 +1619,20 @@ def _norm_stat_skeleton(text: str) -> str:
         .replace("照耀区域", "能量辐照")
         .replace("神殿", "神龛")
         .replace("神庙", "神龛")
+        .replace("受影响的地图", "地图")
+        .replace("你的地图", "地图")
+        .replace("你地图", "地图")
+        .replace("掉落的物品数量", "物品数量")
         .replace("获取物品的数量", "物品数量")
+        .replace("找到的物品数量", "物品数量")
+        .replace("掉落的物品稀有度", "物品稀有度")
         .replace("获取物品的稀有度", "物品稀有度")
         .replace("找到的物品稀有度", "物品稀有度")
+        .replace("地图头目", "地图首领")
+        .replace("有+有#", "有#")
+        .replace("满溢几率", "溢出几率")
+        .replace("迷雾迷雾", "惊悸迷雾")
+        .replace("的几率", "几率")
         .replace("怪物的效能", "怪物效能")
         .replace("玩家的最大抗性", "玩家的抗性上限")
         .replace("玩家最大抗性", "玩家的抗性上限")
@@ -1511,13 +1652,43 @@ def _loose_stat_skeleton(sk: str) -> str:
         return ""
     out = sk
     for tok in (
-        "你地图中的", "你地图中", "地图内的", "地图内", "区域内的", "区域内", "地图中的", "地图中",
-        "地图具有", "地图有", "你地图",
-        "inyourmaps", "inyourmap", "inthismap", "inthisarea", "inarea", "inmaps", "inmap",
-        "mapshave", "maphas", "areascontain", "areahas",
+        "你的地图中的", "你的地图中", "你的地图内的", "你的地图内",
+        "你地图中的", "你地图中", "受影响的地图内的", "受影响的地图内",
+        "地图内的", "地图内", "区域内的", "区域内", "本区域中", "本区域内",
+        "地图中的", "地图中", "区域中的", "区域中",
+        "地图具有", "地图有", "地图包含", "你地图",
+        "inyourmaps", "inyourmap", "inthismap", "inthisarea", "inaffectedmap",
+        "inyourareas", "inareas", "inarea", "inmaps", "inmap",
+        "yourmapshave", "yourmaphas", "mapshave", "maphas",
+        "mapscontain", "mapcontains", "areascontain", "areacontains", "areashave", "areahas",
     ):
         out = out.replace(tok, "")
     return out if len(out) >= 6 and out != sk else ""
+
+
+_TABLET_STAT_EXCLUDED_HINTS = (
+    "abyssal wasting", "glorifying the defilement", "allocates ", "profane ritual",
+    "ritual cadence", "runic ward", "runic plate", "runic binding", "runic influx",
+    "深渊损耗", "深渊耗散", "赞颂以", "配置 ", "不敬之礼", "仪式节律", "符文结界", "符文护板", "符文咒缚", "符文涌流",
+)
+_TABLET_STAT_POSITIVE_HINTS = (
+    "in map", "in your map", "in this map", "in area", "in affected map",
+    "map has", "maps have", "map contains", "area contains", "area has", "areas which contain",
+    "map bosses", "map boss", "uses remaining", "(tablets)", "vaal beacon",
+    "wombgift", "hiveblood", "desecrated currency", "mirror shard", "simulacrum splinter",
+    "breach splinter", "expedition logbook", "runic monster", "ritual altar", "ritual favours",
+    "abyss pit", "abyssal depths", "overrun by the abyssal", "irradiated",
+    "地图内", "地图中", "地图有", "地图包含", "地图首领", "地图头目", "地图额外", "地图被",
+    "区域内", "区域中", "区域有", "碑牌", "石板", "瓦尔灯塔", "瓦爾烽塔", "孕育赠礼", "胎贈",
+    "虫巢之血", "巢裔之血", "渎灵通货", "褻瀆通貨", "破溃之镜碎片", "裂鏡碎片",
+)
+
+
+def _is_tablet_or_map_stat(raw_txt: str, row: dict[str, Any]) -> bool:
+    blob = f"{raw_txt} {row.get('en') or ''} {row.get('cn') or ''}".lower()
+    if any(bad in blob for bad in _TABLET_STAT_EXCLUDED_HINTS):
+        return False
+    return any(k in blob for k in _TABLET_STAT_POSITIVE_HINTS)
 
 
 def _extract_val_for_template(clean_raw: str, template_txt: str) -> tuple[float | None, bool]:
@@ -1591,10 +1762,15 @@ def _ensure_stat_index() -> None:
             return
         # 统一 rune 与 augment 类型索引，消除 trade2_stats_map.json (t="augment", id="rune.stat_*") 错位！
         stypes_to_reg = ("augment", "rune") if (stype in ("augment", "rune") or str(row.get("id") or "").startswith("rune.")) else (stype,)
+        is_tab_stat = (scope == "tablet") or _is_tablet_or_map_stat(raw_txt, row)
         for st in stypes_to_reg:
             skey = (st, scope, sk)
             if skey not in _STAT_SCOPED_INDEX:
                 _STAT_SCOPED_INDEX[skey] = row
+            if is_tab_stat:
+                tkey = (st, "tablet", sk)
+                if tkey not in _STAT_SCOPED_INDEX:
+                    _STAT_SCOPED_INDEX[tkey] = row
             # 无 scope 索引优先写入非 local（避免全局词缀误命中 local，local 由 scoped 索引按物品部位精准优先匹配）
             key = (st, sk)
             if key not in _STAT_INDEX:
@@ -1621,12 +1797,19 @@ def _ensure_stat_index() -> None:
             prev_l = _STAT_LOOSE_INDEX.get(lsk)
             if prev_l is None or priority.get(stype, 0) > priority.get(str(prev_l.get("t") or ""), 0):
                 _STAT_LOOSE_INDEX[lsk] = row
+            if is_tab_stat:
+                prev_tl = _STAT_TABLET_LOOSE_INDEX.get(lsk)
+                if prev_tl is None or priority.get(stype, 0) > priority.get(str(prev_tl.get("t") or ""), 0):
+                    _STAT_TABLET_LOOSE_INDEX[lsk] = row
         # 记录多行官方词缀的首行骨架（用于无高级说明头时也能自动合并双行碑牌基底等 116 条多行词缀！）
         if "\n" in raw_txt:
             first_ln = raw_txt.split("\n", 1)[0].strip()
             fsk = _norm_stat_skeleton(first_ln)
             if fsk:
                 _MULTILINE_PREFIX_SKS.add(fsk)
+                # 8 大碑牌单行基底（如独立出现 `Adds an Otherworldy Breach to a Map (implicit)`）同步索引至 tablet implicit
+                if stype == "implicit" and sid_full in _TABLET_IMPLICIT_STAT_TO_BASE:
+                    _STAT_SCOPED_INDEX.setdefault(("implicit", "tablet", fsk), row)
 
     # 0) 加载苍白王谕（玉珀）97 条亲和官方中文表，保证热更新客户端也能精准翻译和查价
     aff_by_sid: dict[str, dict[str, Any]] = {}
@@ -1731,6 +1914,169 @@ def _disambiguate_collision(key: tuple[str, str], cand_text: str, default_hit: d
     return best_row
 
 
+def _is_tablet_stat_text(text: str) -> bool:
+    low = (text or "").lower()
+    return any(
+        k in low
+        for k in (
+            "in your map", "in map", "in area", "in areas", "your maps", "map has", "map contains",
+            "ritual altar", "ritual favour", "breach", "delirium", "expedition", "abyss", "vaal beacon",
+            "wombgift", "hiveblood", "mirror shard", "desecrated currency", "map boss", "runic monster",
+            "地图", "区域", "裂隙", "裂痕", "祭祀", "驱灵", "谵妄", "惊悸", "深渊", "瓦尔灯塔", "瓦爾烽塔",
+            "孕育赠礼", "虫巢之血", "渎灵通货", "亵渎通货", "破溃之镜", "先祖秘藏", "探险日志",
+        )
+    )
+
+
+def _build_tablet_stat_variants(cand: str, *, is_tablet_cat: bool = False) -> list[str]:
+    """为 PoE2 1.0 先驱碑牌词缀生成 EN/CN/TW 规范同义变体（仅在 map.tablet 或碑牌/地图文本时调用）。"""
+    s0 = _strip_roll_ranges(cand or "")
+    if not s0:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(v: str) -> None:
+        v_s = re.sub(r"\s{2,}", " ", (v or "").strip())
+        if v_s and v_s not in seen:
+            seen.add(v_s)
+            out.append(v_s)
+
+    _add(cand)
+    if s0 != cand:
+        _add(s0)
+
+    has_zh = bool(re.search(r"[\u4e00-\u9fff]", s0))
+    if not has_zh:
+        # EN 规范化：in your maps <-> in map <-> in area <-> in areas 及常见碑牌句式互换
+        s_map = re.sub(r"\bin\s+(?:your|this|affected)\s+maps?\b", "in Map", s0, flags=re.I)
+        s_map = re.sub(r"\bin\s+(?:your|this|affected)\s+areas?\b", "in Map", s_map, flags=re.I)
+        s_map = re.sub(r"\bin\s+areas?\b", "in Map", s_map, flags=re.I)
+        s_map = re.sub(r"\bin\s+maps\b", "in Map", s_map, flags=re.I)
+        s_map = re.sub(r"\b(?:your|this|affected)\s+maps?\s+have\b", "Map has", s_map, flags=re.I)
+        s_map = re.sub(r"\bareas?\s+have\b", "Map has", s_map, flags=re.I)
+        s_map = re.sub(r"\b(?:your|this|affected)\s+maps?\s+contain\b", "Map contains", s_map, flags=re.I)
+        s_map = re.sub(r"\bareas?\s+contain\b", "Map contains", s_map, flags=re.I)
+        _add(s_map)
+
+        s_area = re.sub(r"\bin\s+(?:your|this|affected)\s+maps?\b", "in Area", s0, flags=re.I)
+        s_area = re.sub(r"\bin\s+maps?\b", "in Area", s_area, flags=re.I)
+        s_area = re.sub(r"\bin\s+areas\b", "in Area", s_area, flags=re.I)
+        s_area = re.sub(r"\b(?:your|this|affected)\s+maps?\s+have\b", "Area has", s_area, flags=re.I)
+        s_area = re.sub(r"\bmap\s+has\b", "Area has", s_area, flags=re.I)
+        s_area = re.sub(r"\b(?:your|this|affected)\s+maps?\s+contain\b", "Area contains", s_area, flags=re.I)
+        s_area = re.sub(r"\bmap\s+contains\b", "Area contains", s_area, flags=re.I)
+        _add(s_area)
+
+        s_ym = re.sub(r"\bin\s+(?:map|area|areas)\b", "in your Maps", s0, flags=re.I)
+        _add(s_ym)
+
+        # 去掉句尾多余 in Map / in Area（例如 Map Bosses / Breaches open and close / Artifacts 等官条省略后缀）
+        for base_v in (s_map, s_area):
+            stripped_loc = re.sub(r"\s+in\s+(?:your\s+maps?|map|areas?)\b", "", base_v, flags=re.I).strip()
+            if stripped_loc != base_v:
+                _add(stripped_loc)
+            # Breaches monster density <-> Pack Size
+            if re.search(r"monster\s+density", base_v, re.I):
+                _add(re.sub(r"monster\s+density", "Pack Size", base_v, flags=re.I))
+            if re.search(r"pack\s+size", base_v, re.I) and "breach" in base_v.lower():
+                _add(re.sub(r"pack\s+size", "Monster density", base_v, flags=re.I))
+            # Artifacts <-> Expedition Artifacts；Remnants <-> Expedition Remnants
+            if re.search(r"quantity\s+of\s+artifacts\b", base_v, re.I):
+                _add(re.sub(r"quantity\s+of\s+artifacts\b", "quantity of Expedition Artifacts", base_v, flags=re.I))
+            if re.search(r"effect\s+of\s+remnants\b", base_v, re.I):
+                _add(re.sub(r"effect\s+of\s+remnants\b", "Effect of Expedition Remnants", base_v, flags=re.I))
+            # "25% increased number of Rare/Magic Monsters in Map" -> "Map has 25% increased number of Rare/Magic Monsters"
+            m_rm = re.match(r"^(\d+(?:\.\d+)?%?\s+increased\s+(?:number\s+of\s+)?(?:rare|magic)\s+monsters)(?:\s+in\s+(?:your\s+maps?|map|areas?))?$", base_v, re.I)
+            if m_rm:
+                _add(f"Map has {m_rm.group(1)}")
+        if is_tablet_cat and not re.search(r"\bin\s+(?:your\s+maps?|map|areas?)\b", s0, re.I):
+            _add(f"{s0} in Map")
+    else:
+        sc = _to_sc(s0)
+        gl = _apply_glossary_t2s(s0)
+        seeds = [sc]
+        if gl and gl != sc:
+            seeds.append(gl)
+        for seed in seeds:
+            # 1) 统一机制术语（裂痕<->裂隙，祭祀<->驱灵，谵妄<->惊悸，探险<->先祖秘藏，神殿<->神龛，精髓<->精华）
+            c = (
+                seed.replace("裂痕", "裂隙")
+                .replace("祭祀神坛", "驱灵祭坛")
+                .replace("祭祀祭坛", "驱灵祭坛")
+                .replace("驱灵神坛", "驱灵祭坛")
+                .replace("祭祀恩典", "驱灵恩典")
+                .replace("祭祀", "驱灵")
+                .replace("重骰", "重置")
+                .replace("延后", "延时")
+                .replace("延迟", "延时")
+                .replace("贡礼", "贡品")
+                .replace("恩赐之物", "恩典")
+                .replace("恩惠之物", "恩典")
+                .replace("恩惠", "恩典")
+                .replace("谵妄迷雾", "惊悸迷雾")
+                .replace("谵妄", "惊悸")
+                .replace("裂镜碎片", "破溃之镜碎片")
+                .replace("瓦尔烽塔", "瓦尔灯塔")
+                .replace("深渊坑洞", "深渊巨坑")
+                .replace("亵渎通货", "渎灵通货")
+                .replace("胎赠", "孕育赠礼")
+                .replace("巢裔之血", "虫巢之血")
+                .replace("精髓", "精华")
+                .replace("神殿", "神龛")
+                .replace("探险日志", "先祖秘藏日志")
+                .replace("符文怪物印记", "符文怪物标记")
+                .replace("掉落的物品数量", "获取物品的数量")
+                .replace("掉落的物品稀有度", "获取物品的稀有度")
+                .replace("掉落的金币数量", "找到的金币数量")
+                .replace("找到的物品数量", "获取物品的数量")
+                .replace("找到的物品稀有度", "获取物品的稀有度")
+                .replace("预兆出现几率", "驱灵恩典为预兆的几率")
+                .replace("出现预兆的几率", "驱灵恩典为预兆的几率")
+            )
+            # 清理「你的地图中/地图中/区域中/区域内」前缀变体，生成 地图内 / 地图中 / 区域内 互换版本
+            c_no_poss = re.sub(r"(?:你的|你)(?:地图|区域)", "地图", c)
+            c_in_map = re.sub(r"(?:地图中|区域中|区域内)", "地图内", c_no_poss)
+            c_mid_map = re.sub(r"(?:地图内|区域中|区域内)", "地图中", c_no_poss)
+            c_in_area = re.sub(r"(?:地图内|地图中|区域中)", "区域内", c_no_poss)
+            for v in (c, c_no_poss, c_in_map, c_mid_map, c_in_area):
+                _add(v)
+                # 去掉多余“的”：地图内的 -> 地图内，地图中的 -> 地图内
+                v_compact = v.replace("地图内的", "地图内").replace("地图中的", "地图内").replace("区域内的", "区域内")
+                _add(v_compact)
+                # 稀有怪物数量 <-> 稀有怪物；魔法怪物数量 <-> 魔法怪物
+                if "稀有怪物" in v and "稀有怪物数量" not in v:
+                    _add(v.replace("稀有怪物", "稀有怪物数量"))
+                    _add(v_compact.replace("稀有怪物", "稀有怪物数量"))
+                elif "稀有怪物数量" in v:
+                    _add(v.replace("稀有怪物数量", "稀有怪物"))
+                if "魔法怪物" in v and "魔法怪物数量" not in v:
+                    _add(v.replace("魔法怪物", "魔法怪物数量"))
+                    _add(v_compact.replace("魔法怪物", "魔法怪物数量"))
+                elif "魔法怪物数量" in v:
+                    _add(v.replace("魔法怪物数量", "魔法怪物"))
+                # 地图内物品数量提高 -> 地图内获取物品的数量提高；物品稀有度同理
+                if "物品数量" in v_compact and "获取物品的数量" not in v_compact and "首领" not in v_compact:
+                    _add(v_compact.replace("物品数量", "获取物品的数量"))
+                if "物品稀有度" in v_compact and "获取物品的稀有度" not in v_compact and "首领" not in v_compact:
+                    _add(v_compact.replace("物品稀有度", "获取物品的稀有度"))
+                # 简化「地图中的预兆...」->「地图内驱灵恩典为预兆的几率提高」
+                if "驱灵恩典为预兆" in v_compact:
+                    _add(re.sub(r"^.*?驱灵恩典为预兆", "地图内驱灵恩典为预兆", v_compact))
+            # 无前缀简写（仅 map.tablet 下启用）：如 "物品数量提高 8%" / "物品稀有度提高 18%" / "怪物群规模提高 12%" / "稀有怪物数量提高 25%"
+            if is_tablet_cat and not any(k in c_in_map for k in ("地图", "区域")):
+                _add(f"地图内{c_in_map}")
+                if "物品数量" in c_in_map and "首领" not in c_in_map:
+                    _add(f"地图内{c_in_map.replace('物品数量', '获取物品的数量')}")
+                if "物品稀有度" in c_in_map and "首领" not in c_in_map:
+                    _add(f"地图内{c_in_map.replace('物品稀有度', '获取物品的稀有度')}")
+                if "稀有怪物" in c_in_map and "稀有怪物数量" not in c_in_map:
+                    _add(f"地图内{c_in_map.replace('稀有怪物', '稀有怪物数量')}")
+                if "魔法怪物" in c_in_map and "魔法怪物数量" not in c_in_map:
+                    _add(f"地图内{c_in_map.replace('魔法怪物', '魔法怪物数量')}")
+    return out
+
+
 def _lookup_stat_row(cand_text: str, kind: str, preferred_scopes: tuple[str, ...] | str) -> dict[str, Any] | None:
     sk = _norm_stat_skeleton(cand_text)
     if not sk:
@@ -1742,6 +2088,7 @@ def _lookup_stat_row(cand_text: str, kind: str, preferred_scopes: tuple[str, ...
         cands_sk.append("#" + sk[:-1])
 
     scopes = (preferred_scopes,) if isinstance(preferred_scopes, str) and preferred_scopes else (tuple(preferred_scopes) if preferred_scopes else ())
+    prefer_tablet = "tablet" in scopes
 
     if kind == "rune":
         kind_order = ["rune", "augment", "explicit"]
@@ -1779,8 +2126,14 @@ def _lookup_stat_row(cand_text: str, kind: str, preferred_scopes: tuple[str, ...
         if hit:
             return _disambiguate_collision((str(hit.get("t") or "explicit"), k_sk), cand_text, hit)
 
-    # 3) 兜底弱化地图/区域前缀差异（双向兼容：输入含前缀找无前缀官条，或输入无前缀找带 inmap/地图内 官条！）
+    # 3) 兜底弱化地图/区域前缀差异（碑牌优先查 tablet 专属松弛索引，严防落回装备 IIR/XP 词缀！）
     lsk = _loose_stat_skeleton(sk)
+    if prefer_tablet:
+        for t_sk in (lsk, sk):
+            if t_sk:
+                hit_t = _STAT_TABLET_LOOSE_INDEX.get(t_sk)
+                if hit_t:
+                    return hit_t
     if lsk:
         hit = _STAT_LOOSE_INDEX.get(lsk) or _STAT_ANY_INDEX.get(lsk)
         if hit:
@@ -1797,10 +2150,11 @@ def match_mod_to_trade2_stat(
     kind: str = "explicit",
     trade2_category: str = "",
 ) -> dict[str, Any]:
-    """将游戏内粘贴的单条/多行英文/中文词缀精准映射到官方 GGG/腾讯 Trade2 Stat ID 与默认 85% 阈值。"""
+    """将游戏内粘贴的单条/多行英文/中文词缀精准映射到官方 GGG/腾讯 Trade2 Stat ID 与默认阈值。"""
     _ensure_stat_index()
     clean_raw = _strip_roll_ranges(raw_line or "")
     cat_low = (trade2_category or "").lower()
+    is_tablet_cat = cat_low == "map.tablet"
     # P1-2: 本地词缀作用域严格三分类 —— Weapon-Local / Armour-Local / Shield-Local
     if cat_low.startswith("weapon."):
         preferred_scopes: tuple[str, ...] = ("local_weapon",)
@@ -1808,7 +2162,7 @@ def match_mod_to_trade2_stat(
         preferred_scopes = ("local_shield", "local_armour")
     elif cat_low in _ARMOUR_LOCAL_CATS:
         preferred_scopes = ("local_armour",)
-    elif cat_low == "map.tablet":
+    elif is_tablet_cat:
         preferred_scopes = ("tablet",)
     elif cat_low.startswith(("accessory.", "jewel", "flask.", "armour.quiver")):
         preferred_scopes = ("global",)
@@ -1818,7 +2172,7 @@ def match_mod_to_trade2_stat(
     hit: dict[str, Any] | None = None
     inverted = False
 
-    # 0) 兜底处理单行碑牌剩余次数（如未与首行合并时仍可独立勾选筛选）
+    # 0) 兜底处理单行碑牌剩余次数（如直接单行调用 match_mod_to_trade2_stat）
     m_uses = _TABLET_USES_ONLY_RE.match(clean_raw)
     if m_uses:
         u_num = next((int(g) for g in m_uses.groups() if g), None)
@@ -1826,32 +2180,73 @@ def match_mod_to_trade2_stat(
             "id": "pseudo.pseudo_number_of_uses_remaining",
             "t": "pseudo",
             "en": "# uses remaining (Tablets)",
-            "cn": "使用剩余 # 次（石板）",
+            "cn": "碑牌剩余使用次数 #",
         }
         return {
             "stat_id": str(pseudo_row.get("id") or "pseudo.pseudo_number_of_uses_remaining"),
-            "stat_cn": str(pseudo_row.get("cn") or "使用剩余 # 次（石板）"),
+            "stat_cn": str(pseudo_row.get("cn") or "碑牌剩余使用次数 #"),
             "roll_val": float(u_num) if u_num is not None else None,
-            "min_val": max(1, u_num - 2) if (u_num is not None and u_num >= 12) else u_num,
+            "min_val": max(1, u_num - 2) if (u_num is not None and u_num >= 8) else (max(3, u_num - 1) if (u_num is not None and u_num >= 4) else u_num),
             "max_val": None,
             "inverted": False,
             "default_checked": False,
         }
 
-    # 1) 正常正向匹配（同时尝试原文、glossary 短语转简中、快捷译文）
-    cands_in = [raw_line]
+    # 1) 正常正向匹配（同时尝试原文、glossary 短语转简中、快捷译文；碑牌/地图文本启用规范同义变体）
+    cands_in: list[str] = [raw_line]
     gl_raw = _apply_glossary_t2s(raw_line or "")
     if gl_raw and gl_raw != raw_line:
         cands_in.append(gl_raw)
     if zh_line and zh_line != raw_line:
         cands_in.append(zh_line)
 
-    for cand in cands_in:
-        if not cand:
-            continue
-        hit = _lookup_stat_row(cand, kind, preferred_scopes)
-        if hit:
-            break
+    use_tablet_variants = is_tablet_cat or _is_tablet_stat_text(clean_raw) or _is_tablet_stat_text(zh_line)
+    if use_tablet_variants:
+        expanded: list[str] = []
+        seen_c: set[str] = set()
+        for base_c in cands_in:
+            if not base_c:
+                continue
+            for v in _build_tablet_stat_variants(base_c, is_tablet_cat=is_tablet_cat):
+                if v not in seen_c:
+                    seen_c.add(v)
+                    expanded.append(v)
+        cands_in = expanded
+        if not preferred_scopes and is_tablet_cat:
+            preferred_scopes = ("tablet",)
+
+    if is_tablet_cat:
+        # 碑牌优先遍历全部变体命中 tablet 专属作用域（严防 "物品稀有度提高 18%" 误撞装备词缀 explicit.stat_3917489142！）
+        t_kind_order = ["explicit"] if kind == "explicit" else [kind, "explicit"]
+        for cand in cands_in:
+            if not cand:
+                continue
+            sk_t = _norm_stat_skeleton(cand)
+            if not sk_t:
+                continue
+            cands_sk_t = [sk_t]
+            if sk_t.startswith("#") and sk_t.count("#") == 1:
+                cands_sk_t.append(sk_t[1:] + "#")
+            elif sk_t.endswith("#") and sk_t.count("#") == 1:
+                cands_sk_t.append("#" + sk_t[:-1])
+            for k_sk_t in cands_sk_t:
+                for st_t in t_kind_order:
+                    h_tab = _STAT_SCOPED_INDEX.get((st_t, "tablet", k_sk_t))
+                    if h_tab:
+                        hit = h_tab
+                        break
+                if hit:
+                    break
+            if hit:
+                break
+
+    if hit is None:
+        for cand in cands_in:
+            if not cand:
+                continue
+            hit = _lookup_stat_row(cand, kind, preferred_scopes)
+            if hit:
+                break
 
     # 2) 反向极性兜底（例如祭祀碑牌「消耗的贡品降低 20%」/ 引路石「冷却回复速度总降 35%」/ 装备「属性需求降低 15%」）
     if hit is None:
@@ -1880,7 +2275,18 @@ def match_mod_to_trade2_stat(
     min_val: float | None = None
     max_val: float | None = None
     if roll_val is not None:
-        if inverted:
+        if is_tablet_cat:
+            pos_v = abs(float(roll_val))
+            if float(pos_v).is_integer():
+                iv = int(pos_v)
+                t_bound: int | float = iv if iv <= 3 else (max(1, iv - 1) if iv <= 15 else int(math.floor(iv * 0.88)))
+            else:
+                t_bound = round(pos_v, 2) if pos_v <= 3 else (round(max(0.5, pos_v - 1.0), 1) if pos_v <= 15 else int(math.floor(pos_v * 0.88)))
+            if inverted or roll_val < 0:
+                max_val = -t_bound
+            else:
+                min_val = t_bound
+        elif inverted:
             pos_v = abs(float(roll_val))
             if pos_v <= 6 and float(pos_v).is_integer():
                 max_val = -int(pos_v)
@@ -2073,6 +2479,48 @@ def translate_mod_quick(line: str) -> str:
     return out
 
 
+_EN_TABLET_EXTRACT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bbreach\s+(?:precursor\s+)?tablet\b", re.I), "Breach Tablet"),
+    (re.compile(r"\britual\s+(?:precursor\s+)?tablet\b", re.I), "Ritual Tablet"),
+    (re.compile(r"\bdelirium\s+(?:precursor\s+)?tablet\b", re.I), "Delirium Tablet"),
+    (re.compile(r"\bexpedition\s+(?:precursor\s+)?tablet\b", re.I), "Expedition Tablet"),
+    (re.compile(r"\boverseer\s+(?:precursor\s+)?tablet\b", re.I), "Overseer Tablet"),
+    (re.compile(r"\birradiated\s+(?:precursor\s+)?tablet\b", re.I), "Irradiated Tablet"),
+    (re.compile(r"\babyss(?:al)?\s+(?:precursor\s+)?tablet\b", re.I), "Abyss Tablet"),
+    (re.compile(r"\b(?:vaal\s+)?temple\s+(?:precursor\s+)?tablet\b", re.I), "Temple Tablet"),
+    (re.compile(r"\bvaal\s+precursor\s+tablet\b", re.I), "Temple Tablet"),
+    (re.compile(r"\bprecursor\s+tablet\b", re.I), "Precursor Tablet"),
+)
+
+
+def _infer_tablet_base_from_implicits(implicits: list[dict[str, Any]]) -> tuple[str, str] | None:
+    """根据先驱碑牌的基底词缀（stat_id 或中英关键词）精确推断 8 大碑牌官方底材 (en_base, cn_base)。"""
+    for imp in (implicits or []):
+        sid = str(imp.get("stat_id") or "").strip()
+        if sid in _TABLET_IMPLICIT_STAT_TO_BASE:
+            return _TABLET_IMPLICIT_STAT_TO_BASE[sid]
+    blob = _to_sc(" ".join(f"{m.get('raw') or ''} {m.get('zh') or ''}" for m in (implicits or []))).lower()
+    if not blob.strip():
+        return None
+    if any(k in blob for k in ("breach", "裂隙", "裂痕")):
+        return ("Breach Tablet", "裂隙碑牌")
+    if any(k in blob for k in ("ritual", "驱灵", "祭祀", "仪式")):
+        return ("Ritual Tablet", "祭祀碑牌")
+    if any(k in blob for k in ("delirium", "惊悸", "迷雾", "谵妄")):
+        return ("Delirium Tablet", "迷雾碑牌")
+    if any(k in blob for k in ("expedition", "kalguur", "先祖秘藏", "探险", "卡尔葛")):
+        return ("Expedition Tablet", "探险碑牌")
+    if any(k in blob for k in ("map boss", "overseer", "地图首领", "地图头目", "霸主", "总督")):
+        return ("Overseer Tablet", "霸主碑牌")
+    if any(k in blob for k in ("abyss", "深渊")):
+        return ("Abyss Tablet", "深渊碑牌")
+    if any(k in blob for k in ("vaal beacon", "temple", "瓦尔灯塔", "瓦尔烽塔", "神庙")):
+        return ("Temple Tablet", "神庙碑牌")
+    if any(k in blob for k in ("irradiated", "能量辐照", "照耀区域")):
+        return ("Irradiated Tablet", "辐照碑牌")
+    return None
+
+
 def _extract_clean_base_type(name: str, rarity_zh: str) -> tuple[str, bool]:
     """从普通/魔法装备标题中剥离「精良的/前缀的 后缀之/of ...」，还原官方可识别的真实底材名。
     注意：通货严禁剥离 Exceptional / Superior（保护 Exceptional Verisium 等 1.0 高价变体！）。
@@ -2091,6 +2539,11 @@ def _extract_clean_base_type(name: str, rarity_zh: str) -> tuple[str, bool]:
     has_zh = bool(re.search(r"[\u4e00-\u9fff]", s_clean))
     if has_zh:
         sc = _to_sc(s_clean)
+        # 优先精确提取 8 大先驱碑牌/石板中文魔法/普通底材（绝不被魔法前后缀干扰！）
+        if "碑牌" in sc or "石板" in sc:
+            for tk in _TABLET_ZH_BASE_KEYS:
+                if tk in sc:
+                    return tk, True
         if s_clean in _BASE_ZH_TO_EN or sc in _BASE_ZH_TO_EN or _compact_zh_key(sc) in _BASE_ZH_TO_EN_COMPACT:
             return sc, True
         # 魔法装如「强固的 符锻束带外套 之火焰」「丰饶的 霸主碑牌」：优先在权威底材表中取最长匹配（排除泛物品类别名与暗金名）
@@ -2121,6 +2574,12 @@ def _extract_clean_base_type(name: str, rarity_zh: str) -> tuple[str, bool]:
         return sc, False
     else:
         low = s_clean.lower()
+        # 优先精确提取 EN 魔法/普通先驱碑牌（兼容 0.1~0.2 `Breach Precursor Tablet` 与 1.0 `Breach Tablet`！）
+        if "tablet" in low:
+            no_of_tab = re.sub(r"\s+of\s+.+$", "", s_clean, flags=re.I).strip()
+            for pat_t, canon_t in _EN_TABLET_EXTRACT_PATTERNS:
+                if pat_t.search(no_of_tab) or pat_t.search(s_clean):
+                    return canon_t, True
         if low in _BASE_EN_TO_CN or low in _BASE_EN_GROUP:
             return s_clean, True
         # 英文魔法装如 "Gleaming Dualstring Bow of the Tempest" / "Plentiful Waystone (Tier 15) of Monsters"
@@ -2443,6 +2902,15 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
             i_bm += 1
 
         for raw_m, disp_m, hdr in merged_mods:
+            # 独立成行的碑牌剩余使用次数（未合并入双行基底）严禁塞进 explicits 抢占核心词缀槽位！
+            m_standalone_uses = _TABLET_USES_ONLY_RE.match(_strip_roll_ranges(raw_m))
+            if m_standalone_uses:
+                u_val = next((int(g) for g in m_standalone_uses.groups() if g), 0)
+                if u_val > 0:
+                    tablet_uses = max(tablet_uses, u_val)
+                meta_lines.append(raw_m)
+                continue
+
             tag = (hdr or {}).get("kind") or "explicit"
             affix = (hdr or {}).get("affix") or ""
             tier = (hdr or {}).get("tier")
@@ -2504,6 +2972,7 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 "max_val": st_match.get("max_val"),
                 "inverted": bool(st_match.get("inverted", False)),
                 "default_checked": st_match["default_checked"],
+                "is_tablet_mod": trade2_category == "map.tablet",
             }
             if tag in ("implicit", "enchant", "rune"):
                 implicits.append(entry)
@@ -2511,6 +2980,29 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
                 explicits.append(entry)
 
     _sort_parsed_explicits(explicits)
+
+    # 先驱碑牌底材规范化：
+    # 1) 稀有/普通 EN 旧名 `Breach Precursor Tablet` -> 1.0 官方 `Breach Tablet`
+    # 2) 泛称 `Precursor Tablet` / `先驱碑牌` / `先驱石板` / `碑牌` / `石板` 结合基底词缀精准还原所属 8 大碑牌类型！
+    if trade2_category == "map.tablet":
+        bt_sc_low = _to_sc(base_type).strip().lower()
+        if bt_sc_low in ("precursor tablet", "tablet", "tablets", "先驱碑牌", "先驱石板", "碑牌", "石板"):
+            inferred_pair = _infer_tablet_base_from_implicits(implicits)
+            if inferred_pair:
+                en_tab, cn_tab = inferred_pair
+                base_type = cn_tab if is_cn else en_tab
+                base_type_verified = True
+            elif bt_sc_low == "precursor tablet":
+                base_type = "Irradiated Tablet"
+                base_type_verified = True
+        elif bt_sc_low in _EN_TABLET_ALIASES:
+            base_type = _EN_TABLET_ALIASES[bt_sc_low]
+            base_type_verified = True
+        elif not base_type_verified:
+            cleaned_tab, tab_ok = _extract_clean_base_type(base_type or name, rarity_zh)
+            if tab_ok and cleaned_tab:
+                base_type = cleaned_tab
+                base_type_verified = True
 
     local_stats = _extract_local_stats(meta_lines)
 
@@ -2563,7 +3055,13 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
             t_num = m.get("tier")
             if isinstance(t_num, int) and t_num > 0:
                 score += max(0, (10 - t_num) * 4)
-            if any(k in blob for k in ("技能等级", "level of all", "精魂", "spirit", "移动速度", "movement speed", "额外发射", "additional arrow", "物品数量", "quantity", "怪物群规模", "pack size")):
+            if any(k in blob for k in (
+                "技能等级", "level of all", "精魂", "spirit", "移动速度", "movement speed",
+                "额外发射", "additional arrow", "物品数量", "quantity", "怪物群规模", "怪物群落规模", "pack size",
+                "预兆", "omen", "twice as many times", "次数变为两倍", "additional breach", "额外的裂隙",
+                "稀有怪物", "rare monsters", "logbook", "探险日志", "先祖秘藏日志", "wombgift", "孕育赠礼",
+                "desecrated currency", "渎灵通货", "mirror shard", "破溃之镜碎片", "hiveblood", "虫巢之血",
+            )):
                 score += 35
             all_mods_for_pick.append((score, m))
         all_mods_for_pick.sort(key=lambda x: x[0], reverse=True)
@@ -3519,13 +4017,39 @@ class TradeClient:
                 })
                 seen_stat_ids.add("enchant.stat_1715784068")
 
-        if cat_opt == "map.tablet" and tablet_uses >= 12:
-            if "pseudo.pseudo_number_of_uses_remaining" not in seen_stat_ids:
+        applied_tablet_uses_min: int | None = None
+        if cat_opt == "map.tablet" and "pseudo.pseudo_number_of_uses_remaining" not in seen_stat_ids:
+            has_uses_opt = "tablet_uses_min" in qopts
+            raw_uses_opt = qopts.get("tablet_uses_min") if has_uses_opt else None
+            uses_disabled = has_uses_opt and (
+                raw_uses_opt is False
+                or raw_uses_opt == 0
+                or (
+                    raw_uses_opt is not None
+                    and str(raw_uses_opt).strip().lower() in ("0", "off", "false", "none")
+                )
+            )
+            eff_uses_min = 0
+            if not uses_disabled:
+                if has_uses_opt and raw_uses_opt not in (None, ""):
+                    try:
+                        eff_uses_min = max(0, int(float(raw_uses_opt)))
+                    except Exception:
+                        eff_uses_min = 0
+                elif tablet_uses >= 4:
+                    if tablet_uses >= 14:
+                        eff_uses_min = tablet_uses - 2
+                    elif tablet_uses >= 8:
+                        eff_uses_min = tablet_uses - 2
+                    else:
+                        eff_uses_min = max(3, tablet_uses - 1)
+            if eff_uses_min > 0:
                 stat_filters.append({
                     "id": "pseudo.pseudo_number_of_uses_remaining",
-                    "value": {"min": max(1, tablet_uses - 2)},
+                    "value": {"min": eff_uses_min},
                 })
                 seen_stat_ids.add("pseudo.pseudo_number_of_uses_remaining")
+                applied_tablet_uses_min = eff_uses_min
 
         req_status = str(qopts.get("buyout_mode") or "").strip().lower()
         if req_status in ("securable", "available", "online", "any"):
@@ -3547,9 +4071,27 @@ class TradeClient:
         if cur_opt in ("exalted", "chaos", "divine"):
             trade_f["price"] = {"option": cur_opt}
 
+        # 兜底识别魔法碑牌底材：即使调用方传入未清洗的魔法碑牌名，也绝不让 looks_like_magic_affix_name 丢弃 query_obj["type"]！
+        is_recognized_tablet_base = False
+        if cat_opt == "map.tablet":
+            if (
+                q_base.lower() in _CANONICAL_TABLET_EN_LOW
+                or q_base in _CANONICAL_TABLET_CN_SET
+                or _lookup_base_zh_to_en(q_base).lower() in _CANONICAL_TABLET_EN_LOW
+            ):
+                is_recognized_tablet_base = True
+            else:
+                ext_tb, ext_ok = _extract_clean_base_type(raw_base or raw_name, rarity)
+                if ext_ok and ext_tb:
+                    q_tb, _ = translate_item_text_for_realm(ext_tb, realm, mkt_items, base_only=True)
+                    if q_tb:
+                        q_base = q_tb
+                        is_recognized_tablet_base = True
+
         looks_like_magic_affix_name = bool(
             rarity == "魔法"
             and not parsed.get("base_type_verified", False)
+            and not is_recognized_tablet_base
             and (" " in q_base or "的" in q_base or "之" in q_base or " of " in q_base.lower())
         )
 
@@ -3714,6 +4256,7 @@ class TradeClient:
                 "league": league,
                 "applied_mods_count": len(stat_filters),
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
+                "applied_tablet_uses_min": applied_tablet_uses_min,
                 "category": cat_opt,
                 "message": "腾讯国服官方集市需要本机 POESESSID 才能直拉精确挂单（仅存本机，在「设置」页 30 秒填入即可）。点「官盘集市 ↗」已自动带入同部位词缀条件！",
                 "listings": [],
@@ -3819,6 +4362,7 @@ class TradeClient:
                     "portal_url": result_url,
                     "applied_mods_count": len(stat_filters),
                     "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
+                    "applied_tablet_uses_min": applied_tablet_uses_min,
                     "applied_status": status_opt,
                     "category": cat_opt,
                     "listings": [],
@@ -3924,6 +4468,7 @@ class TradeClient:
                 "portal_url": result_url,
                 "applied_mods_count": len(stat_filters),
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
+                "applied_tablet_uses_min": applied_tablet_uses_min,
                 "applied_status": status_opt,
                 "category": cat_opt,
                 "summary": summary,
@@ -4065,13 +4610,17 @@ class TradeClient:
                 "volume_div": float(mkt_hit.get("volume_div") or 0),
             }
 
-        # 2) 为稀有装备准备多档词缀组合方案（先本地毫秒级打分）
+        # 2) 为稀有装备与魔法先驱碑牌准备多档词缀组合方案（先本地毫秒级打分）
         score_item_mods(parsed)
-        brackets = build_tier_brackets(parsed) if (parsed.get("rarity") == "稀有" and bool(self.cfg.get("auto_multi_tier", True))) else []
-        use_multi_tier = bool(fetch_live_trade and parsed.get("rarity") == "稀有" and len(brackets) >= 2)
+        t2_cat = str(parsed.get("trade2_category") or "").lower()
+        is_multi_tier_eligible = bool(
+            parsed.get("rarity") == "稀有"
+            or (parsed.get("rarity") == "魔法" and t2_cat == "map.tablet")
+        )
+        brackets = build_tier_brackets(parsed) if (is_multi_tier_eligible and bool(self.cfg.get("auto_multi_tier", True))) else []
+        use_multi_tier = bool(fetch_live_trade and is_multi_tier_eligible and len(brackets) >= 2)
 
         # 构造稀有装备（及魔法碑牌/珠宝）单档回退筛选条件
-        t2_cat = str(parsed.get("trade2_category") or "").lower()
         auto_filter_eligible = (
             parsed.get("rarity") == "稀有"
             or (parsed.get("rarity") == "魔法" and t2_cat in ("map.tablet", "jewel"))
@@ -4244,6 +4793,15 @@ class TradeClient:
             return single, [], ""
 
         # 仅在首个自动推荐档位查价（单次请求 ~0.6s 极速出价！）；仅当首档 0~1 件挂单时才自动放宽补查次级档位，其余档位点击即查
+        base_qopts = dict(parsed.get("_query_opts")) if isinstance(parsed.get("_query_opts"), dict) else {}
+
+        def _bracket_qopts(br: dict[str, Any]) -> dict[str, Any] | None:
+            if br.get("same_base"):
+                qo = dict(base_qopts)
+                qo["same_base"] = True
+                return qo
+            return base_qopts or None
+
         results_by_key: dict[str, dict[str, Any]] = {}
         first_b = br_list[0]
         first_tr = self.query_official_trade2(
@@ -4252,6 +4810,7 @@ class TradeClient:
             custom_filters=first_b["filters"],
             dps_min=first_b["dps_min"],
             equip_filters=first_b.get("equip_filters") if "equip_filters" in first_b else None,
+            query_opts=_bracket_qopts(first_b),
         )
         results_by_key[first_b["key"]] = first_tr
 
@@ -4269,6 +4828,7 @@ class TradeClient:
                 custom_filters=second_b["filters"],
                 dps_min=second_b["dps_min"],
                 equip_filters=second_b.get("equip_filters") if "equip_filters" in second_b else None,
+                query_opts=_bracket_qopts(second_b),
             )
             results_by_key[second_b["key"]] = second_tr
             if (
@@ -4284,6 +4844,7 @@ class TradeClient:
                     custom_filters=third_b["filters"],
                     dps_min=third_b["dps_min"],
                     equip_filters=third_b.get("equip_filters") if "equip_filters" in third_b else None,
+                    query_opts=_bracket_qopts(third_b),
                 )
 
         matrix: list[dict[str, Any]] = []
@@ -4688,7 +5249,12 @@ class TradeClient:
             return parsed
         realm, realm_notice = self._resolve_effective_realm(parsed)
         score_item_mods(parsed)
-        brackets = build_tier_brackets(parsed) if (parsed.get("rarity") == "稀有" and bool(self.cfg.get("auto_multi_tier", True))) else []
+        t2_cat_pv = str(parsed.get("trade2_category") or "").lower()
+        is_mt_pv = bool(
+            parsed.get("rarity") == "稀有"
+            or (parsed.get("rarity") == "魔法" and t2_cat_pv == "map.tablet")
+        )
+        brackets = build_tier_brackets(parsed) if (is_mt_pv and bool(self.cfg.get("auto_multi_tier", True))) else []
         mkt_hit = self._find_market_item(
             parsed.get("name") or "",
             parsed.get("base_type") or "",

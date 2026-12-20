@@ -44,117 +44,143 @@ GRID_MODES: dict[str, tuple[int, int, str]] = {
     "stash24": (24, 24, "大仓 24×24"),
 }
 
-# PoE2 1.0 官方 8 大先驱碑牌（石板）基础行情与权重配置（单位：崇高石 E，按 1D=180E 基准动态缩放）
+# PoE2 1.0 官方 8 大先驱碑牌（石板）基础行情与权重配置（优先拉取 market_snap / poe.ninja 实时底价，离线时按 base_ex 动态缩放）
 TABLET_TYPES: dict[str, dict[str, Any]] = {
     "breach": {
         "name_cn": "裂隙石板",
         "short": "裂隙",
-        "keywords": ("裂隙石板", "裂隙碑牌", "裂痕碑牌", "裂隙先驱碑牌", "裂隙先驱石板", "breach precursor tablet", "breach tablet"),
-        "base_ex": 6.0,
+        "market_names": ("Breach Tablet", "Breach Precursor Tablet", "裂隙碑牌", "裂隙石板"),
+        "keywords": ("裂隙石板", "裂隙碑牌", "裂痕碑牌", "裂痕石板", "裂隙先驱碑牌", "裂隙先驱石板", "裂痕先驱碑牌", "breach precursor tablet", "breach tablet"),
+        "base_ex": 20.0,
         "core_mods": [
-            ("额外裂隙几率", r"(?:额外.*裂隙|additional\s+breach)", 1.35, "T0 裂隙神词"),
-            ("裂隙怪物密度", r"(?:裂隙.*(?:怪物密度|群落规模|monster\s+density|pack\s+size))", 0.95, "高产裂隙密度"),
-            ("裂隙碎片数量", r"(?:裂隙.*(?:裂片|碎片|splinter))", 0.70, "裂片加成"),
+            ("额外裂隙几率", r"(?:额外.*(?:裂隙|裂痕)|(?:three\s+)?additional\s+breach(?:es)?)", 1.35, "T0 裂隙神词"),
+            ("孕育赠礼数量", r"(?:孕育赠礼|胎贈|胎赠|wombgifts?)", 1.45, "1.0 T0 孕育赠礼"),
+            ("虫巢之血数量", r"(?:虫巢之血|巢裔之血|hiveblood)", 1.25, "1.0 T1 虫巢之血"),
+            ("裂隙怪物密度", r"(?:(?:裂隙|裂痕).*(?:怪物密度|群落规模|怪物群大小|monster\s+density|pack\s+size)|breaches?.*(?:monster\s+density|pack\s+size))", 1.05, "高产裂隙密度"),
+            ("裂隙巢穴/紧握之手", r"(?:裂隙巢穴|裂痕巢穴|紧握之手|抑制之手|不稳定裂隙|不穩定裂痕|breach\s+hives?|clasped\s+hand|unstable\s+breach|vruun)", 1.10, "1.0 裂隙增益"),
+            ("裂隙碎片数量", r"(?:(?:裂隙|裂痕).*(?:裂片|碎片)|breach\s+splinters?)", 0.75, "裂片加成"),
         ],
-        "craft_tip": "裂隙石板 T0 目标：【物品数量% (Quant)】+【额外裂隙几率% / 裂隙怪群密度%】+【稀有怪数量%】。剩余次数 ≥12 才值得洗，双金词直接挂 0.8D–3D！",
+        "craft_tip": "裂隙石板 T0 目标：【物品数量% (Quant)】+【孕育赠礼% / 虫巢之血% / 额外裂隙几率% / 裂隙怪群密度%】+【稀有怪数量%】。剩余次数 ≥10 才值得洗，双金词建议 Ctrl+D 实盘核价！",
     },
     "ritual": {
         "name_cn": "驱灵仪式石板",
         "short": "仪式",
-        "keywords": ("驱灵仪式石板", "仪式石板", "仪式碑牌", "祭祀碑牌", "儀式碑牌", "祭祀先驱碑牌", "ritual precursor tablet", "ritual tablet"),
-        "base_ex": 7.0,
+        "market_names": ("Ritual Tablet", "Ritual Precursor Tablet", "祭祀碑牌", "驱灵仪式石板"),
+        "keywords": ("驱灵仪式石板", "驱灵仪式碑牌", "驱灵碑牌", "驱灵石板", "仪式石板", "仪式碑牌", "祭祀碑牌", "祭祀石板", "儀式碑牌", "祭祀先驱碑牌", "ritual precursor tablet", "ritual tablet"),
+        "base_ex": 28.0,
         "core_mods": [
-            ("额外驱灵祭坛", r"(?:额外.*(?:驱灵|祭坛)|additional\s+ritual)", 1.40, "T0 额外祭坛"),
-            ("重骰费用/次数", r"(?:重骰|reroll|刷新.*(?:费用|次数))", 1.15, "T0 免费/减费重骰"),
-            ("延后费用降低", r"(?:延后|defer)", 0.85, "延后减费"),
-            ("预兆出现几率", r"(?:预兆|omen)", 1.45, "T0 预兆几率"),
+            ("预兆出现几率", r"(?:预兆|預兆|omens?)", 1.55, "T0 预兆几率"),
+            ("重骰次数翻倍", r"(?:twice\s+as\s+many\s+times|次数变为两倍|次數變為雙倍|reroll.*additional\s+time|额外重置恩典一次|額外重骰一次)", 2.20, "1.0 T0 双倍/额外重骰"),
+            ("免费/减费重骰", r"(?:cost\s+no\s+tribute|不消耗贡品|不消耗貢禮|rerolling\s+favours|重骰|重置恩典|刷新.*(?:费用|次数))", 1.25, "T0 免费/减费重骰"),
+            ("额外驱灵祭坛", r"(?:额外.*(?:驱灵|祭坛|神壇)|additional\s+ritual)", 1.40, "T0 额外祭坛"),
+            ("延时费用/重现", r"(?:defer|延后|延时|延遲)", 0.90, "延时减费"),
         ],
-        "craft_tip": "仪式石板 T0 目标：【预兆出现几率%】+【免费/减费重骰】+【物品数量% / 延后减费】。双机制词可直接卖 1D–4D，专为刷消减/左旋/右旋预兆！",
+        "craft_tip": "仪式石板 T0 目标：【预兆出现几率%】+【重骰次数翻倍 / 免费重骰】+【物品数量% / 延时减费】。双机制词价值极高，务必 Ctrl+D 实盘核价！",
     },
     "delirium": {
         "name_cn": "惊悸迷雾石板",
         "short": "惊悸",
-        "keywords": ("惊悸迷雾石板", "惊悸石板", "迷雾石板", "迷雾碑牌", "迷霧碑牌", "譫妄碑牌", "谵妄碑牌", "惊悸先驱碑牌", "delirium precursor tablet", "delirium tablet"),
-        "base_ex": 5.0,
+        "market_names": ("Delirium Tablet", "Delirium Precursor Tablet", "迷雾碑牌", "惊悸迷雾石板"),
+        "keywords": ("惊悸迷雾石板", "惊悸迷雾碑牌", "惊悸石板", "惊悸碑牌", "迷雾石板", "迷雾碑牌", "迷霧碑牌", "譫妄碑牌", "谵妄碑牌", "谵妄石板", "惊悸先驱碑牌", "delirium precursor tablet", "delirium tablet"),
+        "base_ex": 35.0,
         "core_mods": [
-            ("破溃之镜碎片", r"(?:破溃之镜碎片|拟像碎片|simulacrum\s+splinter)", 1.05, "碎片增产"),
-            ("亢奋度/奖励进度", r"(?:亢奋|奖励|delirious|reward)", 0.95, "惊悸奖励提速"),
-            ("惊悸怪群规模", r"(?:惊悸.*怪(?:物)?群|delirium.*pack)", 0.85, "惊悸怪群"),
+            ("破溃之镜碎片", r"(?:mirror\s+shards?|破溃之镜碎片|裂鏡碎片|裂镜碎片)", 1.40, "1.0 T0 魔镜碎片"),
+            ("迷雾永不消散", r"(?:never\s+dissipates|永不消散)", 2.00, "1.0 T0 永不消散"),
+            ("拟像裂片数量", r"(?:拟像(?:碎片|裂片)|幻像斷片|simulacrum\s+splinters?)", 1.15, "碎片增产"),
+            ("亢奋度/奖励进度", r"(?:亢奋|亢奮|奖励进度|额外奖励|破溃之镜|破碎之鏡|delirious|reward\s+progress|additional\s+reward|fracturing\s+mirrors?)", 1.00, "惊悸奖励提速"),
+            ("惊悸怪群规模", r"(?:(?:惊悸|譫妄|谵妄).*怪(?:物)?群|delirium.*pack)", 0.90, "惊悸怪群"),
         ],
-        "craft_tip": "惊悸石板主打【物品数量%】+【破溃之镜碎片% / 惊悸怪群规模%】，搭配涂油 T15 稳定刷拟像门票与液化情感。",
+        "craft_tip": "惊悸石板 1.0 底价极高，主打【物品数量%】+【破溃之镜碎片% / 迷雾永不消散 / 拟像裂片%】，高价牌务必 Ctrl+D 实盘核价！",
     },
     "expedition": {
         "name_cn": "先祖秘藏石板",
         "short": "先祖",
-        "keywords": ("先祖秘藏石板", "先祖石板", "探险石板", "探险碑牌", "探險碑牌", "探险先驱碑牌", "expedition precursor tablet", "expedition tablet"),
-        "base_ex": 5.0,
+        "market_names": ("Expedition Tablet", "Expedition Precursor Tablet", "探险碑牌", "先祖秘藏石板"),
+        "keywords": ("先祖秘藏石板", "先祖秘藏碑牌", "先祖石板", "先祖碑牌", "探险石板", "探险碑牌", "探險碑牌", "探险先驱碑牌", "expedition precursor tablet", "expedition tablet"),
+        "base_ex": 10.0,
         "core_mods": [
-            ("探险日志掉率", r"(?:日志|logbook)", 1.35, "T0 日志掉率"),
-            ("先祖神器数量", r"(?:神器|artifact)", 0.95, "神器增产"),
-            ("炸药范围/数量", r"(?:炸药|explosive)", 0.80, "炸药扩容"),
-            ("符文怪物数量", r"(?:符文怪物|runic\s+monster)", 1.15, "T1 符文怪加成"),
+            ("探险日志掉率", r"(?:日志|日誌|logbooks?)", 1.40, "T0 日志掉率"),
+            ("符文怪物复制/数量", r"(?:符文怪物|runic\s+monsters?)", 1.25, "T1 符文怪加成"),
+            ("维金残片/哨兵", r"(?:维金|維里西姆|verisium)", 1.10, "1.0 维金加成"),
+            ("先祖神器数量", r"(?:神器|文物|artifacts?)", 0.95, "神器增产"),
+            ("炸药范围/数量", r"(?:炸药|爆破物|explosives?)", 0.80, "炸药扩容"),
         ],
-        "craft_tip": "先祖石板 T0 目标：【探险日志掉率%】+【符文怪物数量%】+【物品数量%】，日志单本高价，双核心极易卖出高价。",
+        "craft_tip": "先祖石板 T0 目标：【探险日志掉率%】+【符文怪物复制/数量%】+【物品数量%】，日志单本高价，双核心极易卖出高价。",
     },
     "overseer": {
         "name_cn": "霸主石板",
         "short": "霸主",
-        "keywords": ("霸主石板", "霸主碑牌", "首领石板", "总督碑牌", "總督碑牌", "总督先驱碑牌", "overseer precursor tablet", "overseer tablet"),
-        "base_ex": 8.0,
+        "market_names": ("Overseer Tablet", "Overseer Precursor Tablet", "霸主碑牌", "霸主石板"),
+        "keywords": ("霸主石板", "霸主碑牌", "霸主先驱碑牌", "首领石板", "首领碑牌", "总督碑牌", "總督碑牌", "总督石板", "总督先驱碑牌", "overseer precursor tablet", "overseer tablet"),
+        "base_ex": 12.0,
         "core_mods": [
-            ("首领物品数量", r"(?:首领.*物品数量|boss.*quantity)", 1.40, "T0 首领数量"),
-            ("首领物品稀有度", r"(?:首领.*物品稀有度|boss.*rarity)", 1.00, "首领稀有度"),
-            ("首领掉落引路石", r"(?:首领.*引路石|boss.*waystone)", 0.85, "首领补图"),
+            ("首领物品数量", r"(?:(?:首领|頭目).*物品数量|quantity\s+of\s+items\s+dropped\s+by\s+map\s+boss|boss.*quantity)", 1.45, "T0 首领数量"),
+            ("首领物品稀有度", r"(?:(?:首领|頭目).*物品稀有度|rarity\s+of\s+items\s+dropped\s+by\s+map\s+boss|boss.*rarity)", 1.05, "首领稀有度"),
+            ("首领掉落引路石", r"(?:(?:首领|頭目).*(?:引路石|換界石)|waystones?.*map\s+boss|boss.*waystone)", 0.90, "首领补图"),
+            ("首领阿兹莫里/词缀", r"(?:(?:首领|頭目).*(?:阿兹莫里|额外.*词缀)|map\s+boss.*(?:azmeri|additional\s+modifier))", 1.10, "1.0 首领增产"),
         ],
-        "craft_tip": "霸主石板专攻首领速刷与高阶引路石续航，核心词：【首领物品数量%】+【全局物品数量%】+【稀有怪%】，14 次以上满词极值钱！",
-    },
-    "irradiated": {
-        "name_cn": "能量辐照石板",
-        "short": "辐照",
-        "keywords": ("能量辐照石板", "辐照石板", "辐照碑牌", "輻照碑牌", "先驱石板", "先驱碑牌", "先驅碑牌", "irradiated precursor tablet", "irradiated tablet", "precursor tablet"),
-        "base_ex": 5.0,
-        "core_mods": [
-            ("区域等级+1", r"(?:区域等级|怪物等级|area\s+level)", 1.10, "Lv+1 高物等"),
-            ("神殿/保险箱", r"(?:神殿|宝箱|保险箱|shrine|strongbox)", 0.80, "额外机制"),
-        ],
-        "craft_tip": "能量辐照石板（通用先驱碑牌）用来给全图+1 区域等级（刷 82 物等底材必备）并叠【物品数量% + 稀有怪%】，单出 T1 数量即可卖 30E–1.5D！",
+        "craft_tip": "霸主石板专攻首领速刷与高阶引路石续航，核心词：【首领物品数量%】+【全局物品数量%】+【稀有怪%】，高次数满词极值钱！",
     },
     "abyss": {
         "name_cn": "深渊石板",
         "short": "深渊",
-        "keywords": ("深渊石板", "深渊碑牌", "深淵碑牌", "深渊先驱碑牌", "abyss precursor tablet", "abyss tablet"),
-        "base_ex": 6.5,
+        "market_names": ("Abyss Tablet", "Abyss Precursor Tablet", "深渊碑牌", "深渊石板"),
+        "keywords": ("深渊石板", "深渊碑牌", "深淵碑牌", "深渊先驱碑牌", "深渊先驱石板", "abyss precursor tablet", "abyssal precursor tablet", "abyss tablet"),
+        "base_ex": 28.0,
         "core_mods": [
-            ("深渊骨头/宝箱", r"(?:深渊.*(?:宝箱|骨|裂隙|trove|hoard|bone))", 1.20, "深渊骨头增产"),
-            ("深渊怪物数量", r"(?:深渊.*怪物|abyss.*monster)", 0.90, "深渊怪群"),
+            ("深渊巨坑双倍奖励", r"(?:abyss\s+pits?.*twice\s+as\s+likely|深渊巨坑.*双倍|深淵坑洞.*兩倍)", 2.20, "1.0 T0 巨坑双倍奖励"),
+            ("渎灵通货掉率", r"(?:desecrated\s+currency|渎灵通货|亵渎通货|褻瀆通貨)", 1.50, "1.0 T0 渎灵通货"),
+            ("深渊侵占/额外深渊", r"(?:overrun\s+by\s+the\s+abyssal|被深渊侵占|被深淵佔據|(?:additional|four\s+additional)\s+abyss(?:es)?|额外.*深渊|額外.*深淵)", 1.65, "1.0 T0 深渊侵占"),
+            ("绝望深渊/深渊首领", r"(?:abyssal\s+(?:depths|boss)|绝望深渊|無盡深淵|深渊首领|深淵頭目)", 1.35, "1.0 深渊首领/绝望深渊"),
+            ("深渊宝箱/怪物", r"(?:abyss(?:es|al)?.*(?:trove|hoard|bone|monsters?|rare|modifiers?)|深渊.*(?:宝箱|骨|怪物|稀有|词缀))", 1.10, "深渊怪群/增产"),
         ],
-        "craft_tip": "深渊石板专刷亵渎骨头（遗存/远古颚骨/肋骨/锁骨）与深渊暗金，优先保留【物品数量% + 深渊怪物/宝箱 + 稀有怪%】。",
+        "craft_tip": "深渊石板 1.0 底价高企，T0 目标：【深渊巨坑双倍奖励】+【渎灵通货掉率%】+【物品数量% / 额外深渊】，高价牌务必 Ctrl+D 实盘核价！",
     },
     "temple": {
         "name_cn": "神庙石板",
         "short": "神庙",
-        "keywords": ("神庙石板", "神庙碑牌", "神廟碑牌", "瓦尔神庙石板", "神庙先驱碑牌", "temple precursor tablet", "temple tablet"),
-        "base_ex": 6.0,
+        "market_names": ("Temple Tablet", "Temple Precursor Tablet", "神庙碑牌", "神庙石板"),
+        "keywords": ("神庙石板", "神庙碑牌", "神廟碑牌", "瓦尔神庙石板", "瓦尔神庙碑牌", "神庙先驱碑牌", "神庙先驱石板", "temple precursor tablet", "vaal temple tablet", "temple tablet"),
+        "base_ex": 12.0,
         "core_mods": [
-            ("神庙房间/建筑", r"(?:神庙|瓦尔|temple|vaal)", 1.05, "神庙收益"),
+            ("瓦尔灯塔怪群/召唤", r"(?:(?:pack\s+size|extra\s+packs?).*vaal\s+beacons?|vaal\s+beacons?.*(?:pack\s+size|summon|extra\s+pack|additional\s+monsters?)|(?:瓦尔灯塔|瓦爾烽塔).*(?:怪物群|召唤|額外|额外))", 1.25, "1.0 瓦尔灯塔怪群"),
+            ("瓦尔灯塔水晶/宝箱/传奇", r"(?:(?:additional\s+crystal|chests?|unique).*vaal\s+beacons?|vaal\s+beacons?.*(?:crystal|chests?|unique)|(?:瓦尔灯塔|瓦爾烽塔).*(?:水晶|宝箱|寶箱|传奇|傳奇))", 1.20, "1.0 瓦尔灯塔奖励"),
+            ("神庙/瓦尔收益", r"(?:vaal\s+beacons?|瓦尔灯塔|瓦爾烽塔|神庙|temple)", 1.00, "神庙收益"),
         ],
-        "craft_tip": "神庙石板配【物品数量% + 稀有怪物% + 稀有度%】收益最佳，单废词建议 3 合 1 重铸台洗新牌。",
+        "craft_tip": "神庙石板配【物品数量% + 瓦尔灯塔怪群/宝箱 + 稀有怪物%】收益最佳，单废词建议 3 合 1 重铸台洗新牌。",
+    },
+    "irradiated": {
+        "name_cn": "能量辐照石板",
+        "short": "辐照",
+        "market_names": ("Irradiated Tablet", "Irradiated Precursor Tablet", "Precursor Tablet", "辐照碑牌", "能量辐照石板"),
+        "keywords": ("能量辐照石板", "能量辐照碑牌", "辐照石板", "辐照碑牌", "輻照碑牌", "辐照先驱碑牌", "irradiated precursor tablet", "irradiated tablet"),
+        "base_ex": 22.0,
+        "core_mods": [
+            ("区域等级+1 / 光耀", r"(?:area\s+level|monster\s+level|radiant|irradiation|区域等级|區域等級|怪物等级|光耀|能量辐照)", 1.45, "1.0 Lv+1 / 光耀高物等"),
+            ("神龛/保险箱/精华", r"(?:神殿|神龛|宝箱|保险箱|精华|精髓|shrines?|strongbox(?:es)?|essences?)", 1.00, "额外机制"),
+        ],
+        "craft_tip": "能量辐照石板（通用先驱碑牌）用来给全图+1 区域等级（刷 82 物等底材必备）并叠【物品数量% + 稀有怪%】，单出 T1 数量建议 Ctrl+D 实盘核价！",
     },
 }
 
-# 通用碑牌 T0/T1 溢价词缀（适用全部 8 种石板）
+# 通用碑牌 T0/T1 溢价词缀（适用全部 8 种石板，完整覆盖 PoE2 1.0 EN `in Map` / `in Area` / `in your Maps` + CN + TW）
 UNIVERSAL_TABLET_MODS: list[tuple[str, str, float, str]] = [
-    ("quant", r"(?:物品数量提高|quantity\s+of\s+items\s+found\s+in\s+your\s+maps\s+is\s+increased\s+by|increased\s+quantity\s+of\s+items)", 18.0, "物品数量"),
-    ("rare_mon", r"(?:稀有怪物(?:数量)?提高|increased\s+number\s+of\s+rare\s+monsters|rare\s+monsters\s+in\s+your\s+maps)", 2.2, "稀有怪物"),
-    ("iir", r"(?:物品稀有度提高|increased\s+rarity\s+of\s+items)", 1.35, "物品稀有度"),
-    ("pack_size", r"(?:怪物群(?:落)?规模提高|increased\s+pack\s+size)", 3.5, "怪群规模"),
-    ("waystone_qty", r"(?:引路石(?:数量|掉落).*提高|waystones?\s+found.*increased)", 0.75, "引路石掉率"),
-    ("magic_mon", r"(?:魔法怪物(?:数量)?提高|magic\s+monsters)", 0.55, "魔法怪物"),
-    ("xp_gain", r"(?:经验值?提高|increased\s+experience)", 0.90, "经验加成"),
-    ("essence", r"(?:精华|essence)", 1.4, "额外精华"),
-    ("strongbox", r"(?:保险箱|稀有宝箱|strongbox)", 1.5, "额外保险箱"),
-    ("shrine", r"(?:神殿|shrine)", 1.2, "额外神殿"),
-    ("gold", r"(?:金币|gold\s+found)", 0.65, "金币加成"),
+    ("quant", r"(?:(?:获取|掉落的|找到的)?物品的?数量(?:提高|增加)|增加\s*\d+%?\s*[^\n]*物品(?:的)?数量|quantity\s+of\s+items\s+found(?:\s+in\s+(?:your\s+maps?|map|areas?))?)", 18.0, "物品数量"),
+    ("rare_mon", r"(?:稀有怪物(?:数量)?(?:提高|增加)|增加\s*\d+%?\s*[^\n]*稀有怪物|increased\s+number\s+of\s+rare\s+monsters|rare\s+monsters\s+in\s+(?:your\s+maps?|map|areas?))", 2.2, "稀有怪物"),
+    ("rare_extra_mod", r"(?:surpassing\s+chance\s+to\s+have\s+an\s+additional\s+modifier|稀有怪物.*(?:满溢|溢出|滿溢).*额外词缀|rare\s+monsters\s+have\s+\d+\s+additional\s+modifier)", 1.35, "稀有怪额外词缀"),
+    ("wombgift", r"(?:wombgifts?|孕育赠礼|胎贈|胎赠)", 1.45, "孕育赠礼"),
+    ("hiveblood", r"(?:hiveblood|虫巢之血|巢裔之血)", 1.25, "虫巢之血"),
+    ("iir", r"(?:(?:获取|掉落的|找到的)?物品的?稀有度(?:提高|增加)|增加\s*\d+%?\s*[^\n]*物品(?:的)?稀有度|increased\s+rarity\s+of\s+items(?:\s+found)?(?:\s+in\s+(?:your\s+maps?|map|areas?))?)", 1.35, "物品稀有度"),
+    ("pack_size", r"(?:怪物群(?:落)?(?:规模|大小)(?:提高|增加)|增加\s*\d+%?\s*[^\n]*怪物群(?:落)?(?:规模|大小)|increased\s+pack\s+size(?:\s+in\s+(?:your\s+maps?|map|areas?))?)", 3.5, "怪群规模"),
+    ("waystone_qty", r"(?:(?:引路石|換界石|换界石)(?:数量|數量|掉落).*(?:提高|增加)|增加\s*\d+%?\s*[^\n]*(?:引路石|換界石)|waystones?\s+found.*increased|quantity\s+of\s+waystones?\s+found)", 0.75, "引路石掉率"),
+    ("magic_mon", r"(?:魔法怪物(?:数量)?(?:提高|增加)|增加\s*\d+%?\s*[^\n]*魔法怪物|magic\s+monsters)", 0.55, "魔法怪物"),
+    ("xp_gain", r"(?:经验值?(?:获取)?(?:提高|增加)|增加\s*\d+%?\s*[^\n]*經驗|increased\s+experience(?:\s+gain)?)", 0.90, "经验加成"),
+    ("essence", r"(?:精华|精髓|essences?)", 1.4, "额外精华"),
+    ("strongbox", r"(?:保险箱|保險箱|稀有宝箱|strongbox(?:es)?|rare\s+chest)", 1.5, "额外保险箱"),
+    ("shrine", r"(?:神殿|神龛|shrines?)", 1.2, "额外神龛"),
+    ("azmeri", r"(?:azmeri|阿兹莫里|阿茲莫里)", 1.3, "阿兹莫里之灵"),
+    ("rogue_exile", r"(?:rogue\s+exiles?|盗贼流放者|盜賊流亡者)", 1.2, "盗贼流放者"),
+    ("gold", r"(?:金币|金幣|gold\s+found)", 0.65, "金币加成"),
 ]
 
 # 引路石高危词缀识别（自动警示玩家避免暴毙）
@@ -171,18 +197,121 @@ WAYSTONE_HAZARDS: list[tuple[str, str]] = [
 ]
 
 _NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
+_TABLET_USES_LINE_RE = re.compile(
+    r"^(?:(?:剩余使用次数|剩餘使用次數|剩余次数|剩餘次數|uses?\s+remaining)\s*[:：]?\s*\d+|\d+\s*(?:uses?\s+remaining|maps?\s+in\s+range)|(?:剩余|剩餘)\s*\d+\s*次(?:使用(?:次数|次數)?)?)$",
+    re.I,
+)
+_TABLET_IMPLICIT_MECH_RE = re.compile(
+    r"(?:adds\s+(?:an\s+otherworldy?\s+breach|ritual\s+altars|a\s+mirror\s+of\s+delirium|a\s+kalguuran\s+expedition|abysses|vaal\s+beacons|irradiated)\s+to\s+a\s+map"
+    r"|empowers\s+the\s+map\s+boss\s+of\s+a\s+map"
+    r"|为一张地图增加|强化一张地图中的地图首领|在地圖內加入|強化帶有頭目的地圖)",
+    re.I,
+)
+_DISK_MARKET_SNAP_CACHE: tuple[float, dict[str, Any]] | None = None
 
 
-def detect_tablet_type(header_blob: str, item_class: str = "") -> str | None:
-    """仅基于物品类别与头部名称识别 8 大先驱碑牌（石板），绝不因普通装备词缀误触发。"""
-    low = (header_blob or "").lower()
-    cls_low = (item_class or "").lower()
+def _load_fallback_market_snap() -> dict[str, Any] | None:
+    """当调用方未显式传入 market_snap 时，惰性读取本机最新 market_cache.json 获取 1.0 实时碑牌底价。"""
+    global _DISK_MARKET_SNAP_CACHE
+    try:
+        from config_store import MARKET_CACHE_PATH
+        if not MARKET_CACHE_PATH.is_file():
+            return None
+        mt = float(MARKET_CACHE_PATH.stat().st_mtime)
+        if _DISK_MARKET_SNAP_CACHE and _DISK_MARKET_SNAP_CACHE[0] == mt:
+            return _DISK_MARKET_SNAP_CACHE[1]
+        data = json.loads(MARKET_CACHE_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("items"):
+            _DISK_MARKET_SNAP_CACHE = (mt, data)
+            return data
+    except Exception:
+        pass
+    return None
+
+
+def _lookup_live_tablet_floor_ex(
+    t_key: str,
+    market_snap: dict[str, Any] | None,
+    d2e: float,
+    realm: str = "global",
+) -> float:
+    """从实时 market_snap (poe.ninja PrecursorTablets / cn_live) 查询指定碑牌的实时崇高石底价。"""
+    tcfg = TABLET_TYPES.get(t_key)
+    if not tcfg:
+        return 0.0
+    snap = market_snap if market_snap is not None else _load_fallback_market_snap()
+    if not isinstance(snap, dict):
+        return 0.0
+    d2e_safe = max(20.0, float(d2e or 180.0))
+    names_raw = tuple(tcfg.get("market_names") or ())
+    names_low = {str(n).strip().lower() for n in names_raw if n}
+    names_sc = {_to_sc(str(n)).strip().lower() for n in names_raw if n}
+    targets = names_low | names_sc
+
+    # 1) 国服实盘优先查 cn_live.prices_map
+    if str(realm or "global").strip().lower() == "cn":
+        cn_live = snap.get("cn_live")
+        if isinstance(cn_live, dict) and isinstance(cn_live.get("prices_map"), dict):
+            pmap = cn_live["prices_map"]
+            for nm in names_raw:
+                rec = pmap.get(nm) or pmap.get(nm.lower()) or pmap.get(_to_sc(nm))
+                if isinstance(rec, dict):
+                    ex_v = float(rec.get("exalted") or 0.0)
+                    div_v = float(rec.get("divine") or 0.0)
+                    if ex_v > 0:
+                        return ex_v
+                    if div_v > 0:
+                        return div_v * d2e_safe
+
+    # 2) 查 poe.ninja / market_snap["items"]（严格排除传奇碑牌 UniqueTablets！）
+    for it in (snap.get("items") or []):
+        if not isinstance(it, dict):
+            continue
+        api_t = str(it.get("api_type") or "")
+        cat_s = str(it.get("category") or "")
+        if api_t.startswith("Unique") or cat_s.startswith("传奇"):
+            continue
+        en_n = str(it.get("name_en") or it.get("name") or "").strip().lower()
+        cn_n = _to_sc(str(it.get("name_cn") or "")).strip().lower()
+        if (en_n and en_n in targets) or (cn_n and cn_n in targets):
+            div_v = float(it.get("divine") or 0.0)
+            ex_v = float(it.get("exalted") or 0.0)
+            if div_v > 0:
+                return round(div_v * d2e_safe, 2)
+            if ex_v > 0:
+                return ex_v
+    return 0.0
+
+
+def detect_tablet_type(header_blob: str, item_class: str = "", full_blob: str = "") -> str | None:
+    """仅基于物品类别与头部名称识别 8 大先驱碑牌（石板），泛称先驱碑牌结合基底推断真实类型，绝不因普通装备词缀误触发。"""
+    low = _to_sc(header_blob or "").lower()
+    cls_low = _to_sc(item_class or "").lower()
+    # 先按 8 大具体石板匹配（此时 irradiated 不含泛称先驱碑牌，绝不会误吞深渊/神庙！）
     for tkey, cfg in TABLET_TYPES.items():
         if any(k in low for k in cfg["keywords"]):
             return tkey
-    if any(k in cls_low for k in ("碑牌", "石板", "tablet", "precursor")):
-        return "irradiated"
-    if any(k in low for k in ("先驱石板", "precursor tablet", "碑牌")):
+    is_generic_tablet = (
+        any(k in cls_low for k in ("碑牌", "石板", "tablet", "precursor"))
+        or any(k in low for k in ("先驱石板", "先驱碑牌", "precursor tablet", "碑牌", "石板", "tablet"))
+    )
+    if is_generic_tablet:
+        body_low = _to_sc(full_blob or "").lower()
+        if body_low:
+            if any(k in body_low for k in ("otherworldy breach", "otherworldly breach", "异界裂隙", "一個裂痕", "一个裂痕")):
+                return "breach"
+            if any(k in body_low for k in ("adds ritual altars", "驱灵祭坛", "祭祀神壇", "祭祀神坛")):
+                return "ritual"
+            if any(k in body_low for k in ("mirror of delirium", "惊悸迷雾之镜", "譫妄之鏡", "谵妄之镜")):
+                return "delirium"
+            if any(k in body_low for k in ("kalguuran expedition", "卡古兰先祖秘藏", "卡爾葛探險", "卡尔葛探险")):
+                return "expedition"
+            if any(k in body_low for k in ("empowers the map boss", "强化一张地图中的地图首领", "強化帶有頭目的地圖", "强化带有头目的地图")):
+                return "overseer"
+            if any(k in body_low for k in ("adds abysses to a map", "增加深渊", "加入一個深淵", "加入一个深渊")):
+                return "abyss"
+            if any(k in body_low for k in ("adds vaal beacons", "增加瓦尔灯塔", "加入瓦爾烽塔", "加入瓦尔烽塔")):
+                return "temple"
         return "irradiated"
     return None
 
@@ -269,10 +398,12 @@ def appraise_tablet_or_waystone(
     raw_text: str = "",
     *,
     item_obj: dict[str, Any] | None = None,
+    market_snap: dict[str, Any] | None = None,
     d2e: float = 180.0,
     d2c: float = 60.0,
+    realm: str = "global",
 ) -> dict[str, Any]:
-    """精准解析与估价单件 PoE2 1.0 碑牌（石板）或引路石，返回透明网格价签 + 核心词缀 + 做装建议。"""
+    """精准解析与估价单件 PoE2 1.0 碑牌（石板）或引路石，支持 market_snap 1.0 实时底价 + 核心词缀溢价估值 + 做装建议。"""
     item_class = ""
     if item_obj and not raw_text:
         # 兼容官方 get-items 返回的 JSON 结构
@@ -337,7 +468,7 @@ def appraise_tablet_or_waystone(
 
     scale = max(0.5, float(d2e or 180.0) / 180.0)
     header_blob = f"{name}\n{tline}"
-    t_key = detect_tablet_type(header_blob, item_class=item_class)
+    t_key = detect_tablet_type(header_blob, item_class=item_class, full_blob=blob)
     ws_tier = detect_waystone_tier(blob)
 
     # ==================== 分支 A：先驱碑牌（石板） ====================
@@ -348,7 +479,7 @@ def appraise_tablet_or_waystone(
         m_uses = re.search(
             r"(?:剩余使用次数|剩餘使用次數|剩余次数|剩餘次數|Uses?\s+Remaining)\s*[:：]?\s*(\d+)"
             r"|(\d+)\s+(?:Uses?\s+Remaining|Maps?\s+in\s+Range)"
-            r"|(?:剩余|剩餘)\s*(\d+)\s*次(?:使用)?",
+            r"|(?:剩余|剩餘)\s*(\d+)\s*次(?:使用(?:次数|次數)?)?",
             blob,
             re.I,
         )
@@ -356,22 +487,39 @@ def appraise_tablet_or_waystone(
             u_str = m_uses.group(1) or m_uses.group(2) or m_uses.group(3) or "10"
             uses = max(1, min(30, int(u_str)))
 
-        ex_val = float(tcfg["base_ex"]) * scale
+        # 优先使用 market_snap / poe.ninja 实时底价，避免旧版 5~8E 写死底价严重低估！
+        live_base_ex = _lookup_live_tablet_floor_ex(t_key, market_snap=market_snap, d2e=d2e, realm=realm)
+        base_floor_ex = live_base_ex if live_base_ex > 0 else (float(tcfg["base_ex"]) * scale)
+        ex_val = base_floor_ex
         highlights: list[str] = [f"剩余 {uses} 次"]
         quant_val = 0.0
         rare_mon_val = 0.0
         spec_hits = 0
         gold_mod_count = 0
+        explicit_mod_lines: list[str] = []
 
         for ln in all_mods:
-            low_ln = ln.lower()
-            val = _extract_first_num(ln, 1.0)
+            clean_ln = re.sub(r"\s*[\(（](?:implicit|基底|固定)[\)）]\s*$", "", ln or "", flags=re.I).strip()
+            if not clean_ln:
+                continue
+            if _TABLET_USES_LINE_RE.match(clean_ln) or _TABLET_IMPLICIT_MECH_RE.search(clean_ln):
+                continue
+            explicit_mod_lines.append(ln)
+            low_ln = _to_sc(clean_ln).lower()
+            has_num = bool(_NUM_RE.search(clean_ln))
+            val = _extract_first_num(clean_ln, 1.0)
             matched_spec = False
             for label, pat, weight, tag_note in tcfg["core_mods"]:
                 if re.search(pat, low_ln, re.I):
-                    bonus = max(4.0, val * weight) * scale
+                    if not has_num:
+                        # 布尔 T0 词缀（如重骰次数翻倍 / 深渊巨坑双倍奖励 / 迷雾永不消散 / 深渊侵占）
+                        bonus = max(18.0, 14.0 * weight) * scale
+                        highlights.append(label)
+                    else:
+                        bonus = max(6.0, val * weight) * scale
+                        suffix = "%" if "%" in clean_ln else ""
+                        highlights.append(f"{label} +{int(val) if val.is_integer() else val}{suffix}")
                     ex_val += bonus
-                    highlights.append(f"{label} +{int(val) if val.is_integer() else val}")
                     spec_hits += 1
                     gold_mod_count += 1
                     matched_spec = True
@@ -394,39 +542,48 @@ def appraise_tablet_or_waystone(
                         if val >= 18:
                             gold_mod_count += 1
                     else:
-                        ex_val += val * w_per_unit * scale
-                        if mkey in ("iir", "pack_size", "waystone_qty", "essence", "strongbox"):
-                            highlights.append(f"{label} +{int(val)}%")
+                        ex_val += (max(8.0, w_per_unit * 6.0) if not has_num else val * w_per_unit) * scale
+                        if mkey in ("iir", "pack_size", "waystone_qty", "essence", "strongbox", "shrine", "wombgift", "hiveblood", "rare_extra_mod", "azmeri", "rogue_exile"):
+                            if has_num:
+                                suffix = "%" if "%" in clean_ln else ""
+                                highlights.append(f"{label} +{int(val) if val.is_integer() else val}{suffix}")
+                            else:
+                                highlights.append(label)
+                        if mkey in ("wombgift", "hiveblood", "pack_size") and val >= 10:
+                            gold_mod_count += 1
                     break
 
-        # 双金词协同溢价（例如 Quant + 稀有怪 / Quant + 额外裂隙 = 价格翻倍！）
+        # 双金词协同溢价（例如 Quant + 稀有怪 / Quant + 额外裂隙 = 词缀溢价放大！）
         if quant_val >= 6 and (rare_mon_val >= 18 or spec_hits >= 1):
-            ex_val *= 1.85
+            ex_val = base_floor_ex + (ex_val - base_floor_ex) * 1.85 + base_floor_ex * 0.35
         elif gold_mod_count >= 2:
-            ex_val *= 1.45
+            ex_val = base_floor_ex + (ex_val - base_floor_ex) * 1.45 + base_floor_ex * 0.15
 
-        # 剩余使用次数乘数（15 次以上溢价明显，低于 6 次折价）
-        uses_mult = max(0.45, min(1.55, uses / 11.0))
+        # 剩余使用次数乘数（以 10 次为 1.0x 基准，15 次以上溢价明显，低次数残牌折价）
+        uses_mult = max(0.45, min(1.55, uses / 10.0))
         ex_val = round(ex_val * uses_mult, 1)
         price_label, price_div = _fmt_price_label(ex_val, d2e, d2c)
 
         if price_div >= 0.45:
             action_tag = "爆"
-            advice = f"极品神牌（预估 {price_label}）！核心词条已成，建议直接上架市集或留作满油 T16 核心，切忌乱瓦！"
+            advice = f"高价先驱碑牌（预估 {price_label}）！核心词条已成，强烈建议按 Ctrl+D 实盘核价后挂单，切忌乱瓦！"
         elif ex_val >= 12.0 * scale:
             action_tag = "卖"
             advice = tcfg["craft_tip"]
-        elif rarity_zh == "普通" or len(all_mods) <= 1:
+        elif rarity_zh == "普通" or len(explicit_mod_lines) <= 1:
             action_tag = "洗"
-            advice = "胚子词缀未满：若剩余次数 ≥12 可上蜕变+增幅赌「物品数量% / 稀有怪%」；低次数直接 3 合 1 重铸。"
+            advice = "胚子词缀未满：若剩余次数 ≥10 可上蜕变+增幅赌「物品数量% / 稀有怪%」；低次数直接 3 合 1 重铸。"
         else:
             action_tag = "卖" if ex_val >= 5.0 * scale else "洗"
-            advice = "普通过渡碑牌：可直接 3–8E 快速出货，或凑 3 块废牌进重铸台 3 合 1 洗新胚子。"
+            advice = "普通过渡碑牌：可按实时底价出货，或凑 3 块废牌进重铸台 3 合 1 洗新胚子。"
 
         return {
             "ok": True,
             "kind": "tablet",
             "tablet_type": t_key,
+            "price_source": "1.0 实时底价+词缀估值（建议高价牌 Ctrl+D 实盘核价）",
+            "base_price_live": bool(live_base_ex > 0),
+            "base_floor_ex": round(base_floor_ex, 1),
             "title_cn": f"{tcfg['name_cn']} ({uses}次)",
             "base_cn": tcfg["name_cn"],
             "short_badge": tcfg["short"],
@@ -444,7 +601,7 @@ def appraise_tablet_or_waystone(
             "is_jackpot": price_div >= 0.45,
             "highlight_tags": highlights[:5],
             "hazards": [],
-            "mods": all_mods[:8],
+            "mods": (explicit_mod_lines or all_mods)[:8],
             "craft_advice": advice,
             "per_map_cost_ex": round(ex_val / max(1, uses), 2),
         }
@@ -588,7 +745,14 @@ def appraise_bag_or_stash_item(
     active_realm = "cn" if str(realm or "global").strip().lower() == "cn" else "global"
     # P0-1: 复用统一补丁清洗器，剥离神圣石=248E / ◆混沌石=12E / [12E] / 【2.5D】 等补丁标
     clean_raw = strip_all_patch_tags(raw_text or "")
-    tw = appraise_tablet_or_waystone(clean_raw, item_obj=item_obj, d2e=d2e, d2c=d2c)
+    tw = appraise_tablet_or_waystone(
+        clean_raw,
+        item_obj=item_obj,
+        market_snap=market_snap,
+        d2e=d2e,
+        d2c=d2c,
+        realm=active_realm,
+    )
     if tw.get("ok"):
         tw["realm"] = active_realm
         return tw

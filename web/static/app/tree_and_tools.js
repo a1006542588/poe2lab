@@ -103,6 +103,9 @@ async function ensureTreeLoaded() {
     renderTreeSide();
     updateTreeStatusBar();
     requestTreeRender();
+    if (window.PoE2TreeFormula && typeof window.PoE2TreeFormula.onTreeUpdated === "function") {
+      window.PoE2TreeFormula.onTreeUpdated({ recordDelta: false });
+    }
   } catch (err) {
     TREE.loading = false;
     if (bar) bar.innerHTML = `<span style="color:var(--danger)">天赋树加载失败：${escHtml(err && err.message ? err.message : String(err))}</span>`;
@@ -567,6 +570,9 @@ function treeOnBuildChanged(immediateCalc = false) {
   requestTreeRender();
   if (typeof renderPobWorkbenchSidebar === "function") renderPobWorkbenchSidebar();
   if (typeof schedulePobLiveCalc === "function") schedulePobLiveCalc(immediateCalc);
+  if (window.PoE2TreeFormula && typeof window.PoE2TreeFormula.onTreeUpdated === "function") {
+    window.PoE2TreeFormula.onTreeUpdated({ recordDelta: true });
+  }
 }
 
 /* ---------- 视图变换 ---------- */
@@ -1360,7 +1366,7 @@ function treeKindCounts() {
     .map(([t, c]) => `<span class="tree-kind">${escHtml(t)} <b>${c}</b></span>`).join("");
 }
 
-function treeSummarize() {
+function treeSummarize(limit = 120) {
   const map = new Map();
   const addLines = (lines) => {
     for (const rawLine of lines || []) {
@@ -1391,12 +1397,16 @@ function treeSummarize() {
   for (const id of TREE.ascAlloc) add(id);
   if (TREE.anointId) add(TREE.anointId);
   const fmt = (v) => String(Math.round(v * 100) / 100);
-  return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 120).map(entry => {
+  return [...map.values()].sort((a, b) => b.count - a.count).slice(0, limit).map(entry => {
     let i = 0;
+    const roundedNums = entry.nums.map(v => Math.round(v * 100) / 100);
     const text = entry.key.replace(/#/g, () => fmt(entry.nums[i++] || 0));
-    return { text, count: entry.count };
+    const value = roundedNums.length ? roundedNums[0] : 0;
+    const unit = entry.key.includes("%") ? "%" : "";
+    return { key: entry.key, text, value, nums: roundedNums, unit, count: entry.count };
   });
 }
+window.getTreeSummarizedStats = () => treeSummarize(999);
 
 function toggleTreeAnoint(id) {
   const n = TREE.nodes[id];
@@ -1494,9 +1504,19 @@ function renderTreeSide() {
 
   html += `<div><div class="tree-sec-title">已加点构成</div><div class="tree-kind-row">${treeKindCounts() || '<span class="tree-empty">还没加点</span>'}</div></div>`;
 
-  html += `<div><div class="tree-sec-title">已激活加成 <em>${summary.length} 条词条${TREE.anointId ? " · 含涂油" : ""}</em></div>` +
+  html += `<div><div class="tree-sec-title">已激活加成 <em>${summary.length} 条词条${TREE.anointId ? " · 含涂油" : ""} · 可拖拽进公式</em></div>` +
     (summary.length
-      ? summary.map(row => `<div class="tree-stat-line"><span>${escHtml(row.text)}</span><em>×${row.count}</em></div>`).join("")
+      ? summary.map(row => {
+          const isLinked = !!(window.PoE2TreeFormula && typeof window.PoE2TreeFormula.isStatLinked === "function" && window.PoE2TreeFormula.isStatLinked(row.key));
+          return `<div class="tree-stat-line is-draggable${isLinked ? " is-formula-linked" : ""}" draggable="true"` +
+            ` data-stat-key="${escAttr(row.key)}" data-stat-val="${escAttr(row.value)}" data-stat-unit="${escAttr(row.unit)}" data-stat-label="${escAttr(row.text)}"` +
+            ` ondragstart="window.PoE2TreeFormula && PoE2TreeFormula.onStatDragStart(event)"` +
+            ` title="拖拽此词条到「伤害公式」乘区桶，或点击右侧 +公式 一键加入">` +
+            `<span>${escHtml(row.text)}</span>` +
+            `<em>×${row.count}</em>` +
+            `<button type="button" class="tree-stat-add-btn${isLinked ? " is-linked" : ""}" onclick="event.stopPropagation();window.PoE2TreeFormula && PoE2TreeFormula.quickAddStat(this)" title="一键添加到伤害公式当前激活乘区桶">${isLinked ? "已链+" : "+公式"}</button>` +
+            `</div>`;
+        }).join("")
       : `<div class="tree-empty">点天赋后，这里会实时汇总所有已加点提供的属性与词条（数字按同类词条合并）。</div>`) +
     `</div>`;
 
@@ -2050,6 +2070,9 @@ function renderPobLiveCalc(cur, prev) {
       <span class="tree-calc-item">有效生命 <strong class="teal">${(def.ehp || 0).toLocaleString()}</strong>${_fmtDeltaBadge(def.ehp, pDef?.ehp)}</span>
       <span class="tree-calc-item">火/冰/电/混 <strong>${def.fire_res}/${def.cold_res}/${def.light_res}/${def.chaos_res === 100 ? "免" : def.chaos_res}%</strong></span>
       <span class="tree-calc-item">力/敏/智 <strong>${attr.str}/${attr.dex}/${attr.int}</strong></span>`;
+  }
+  if (window.PoE2TreeFormula && typeof window.PoE2TreeFormula.onLiveCalcUpdated === "function") {
+    window.PoE2TreeFormula.onLiveCalcUpdated(cur);
   }
 }
 
@@ -2748,5 +2771,34 @@ function renderAnoints() {
       <td style="color:var(--mod-blue)">${(a.stats || []).map(s => escHtml(s)).join("<br/>")}</td>
     </tr>`).join("");
 }
+
+/* ---------- 伤害公式与 AI 对话上下文联动 ---------- */
+(function hookFormulaIntoTreeAI() {
+  if (typeof window.collectTreeContextForAI === "function") {
+    const _origCollect = window.collectTreeContextForAI;
+    window.collectTreeContextForAI = function () {
+      const ctx = _origCollect.apply(this, arguments);
+      if (!ctx) return ctx;
+      if (window.PoE2TreeFormula && typeof window.PoE2TreeFormula.getAiContextPayload === "function") {
+        const fm = window.PoE2TreeFormula.getAiContextPayload();
+        if (fm) ctx.custom_formula = fm;
+      }
+      return ctx;
+    };
+  }
+  if (typeof window.sendTreeToAIChat === "function") {
+    const _origSend = window.sendTreeToAIChat;
+    window.sendTreeToAIChat = function () {
+      _origSend.apply(this, arguments);
+      if (window.PoE2TreeFormula && typeof window.PoE2TreeFormula.getAiPromptBlock === "function") {
+        const block = window.PoE2TreeFormula.getAiPromptBlock();
+        const inp = document.getElementById("chat-input");
+        if (block && inp && !inp.value.includes("【当前自定义伤害公式】")) {
+          inp.value = (inp.value ? inp.value.trimEnd() + "\n\n" : "") + block;
+        }
+      }
+    };
+  }
+})();
 
 init();

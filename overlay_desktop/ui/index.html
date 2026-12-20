@@ -253,6 +253,9 @@
               <button type="button" class="btn" onclick="PoE2OverlayUI.pasteScreenshotAppraise(true)" title="用 AI 识别剪贴板中的装备截图 (Ctrl+V)">粘贴截图识装</button>
               <button type="button" class="btn" onclick="PoE2OverlayUI.triggerGroundScanNow()" title="AI 扫描当前画面地面掉落并估价 (Alt+G)">地面估价 (Alt+G)</button>
               <button type="button" class="btn" onclick="PoE2OverlayUI.openBagOverlay()" title="打开游戏内 12×5 背包引路石/碑牌批量估价覆盖层与 F2 上架引导 (Alt+B)">12×5 背包碑牌 (Alt+B)</button>
+              <button type="button" class="btn" id="btn-open-ws-grid" data-ws-grid-btn="1" style="border-color:rgba(255,84,214,0.48);color:#FFB6F0" onclick="PoE2OverlayUI.openWaystoneModOverlay()" title="国际服官方接口直读仓库/背包引路石：在图标上直接叠加超大 8词/9词 数字与致命高危警示（支持 12×12 / 24×24 四倍大仓，仅国际服支持）">
+                🗺️ 引路石词缀数直显 <span class="pill pill-cyan" data-ws-realm-badge="1" style="font-size:10px;padding:0 5px;margin-left:2px">国际服</span>
+              </button>
               <button type="button" class="btn btn-ghost" onclick="document.getElementById('item-img-file').click()">传图识装</button>
               <input type="file" id="item-img-file" accept="image/png,image/jpeg,image/webp" hidden onchange="PoE2OverlayUI.onUploadScreenshot(this)" />
               <button type="button" class="btn btn-ghost" onclick="PoE2OverlayUI.checkClipboard()">读剪贴板</button>
@@ -367,7 +370,10 @@
                       <span class="pill pill-cyan" style="margin-right:6px">自动识别进图词缀与成本</span>
                       <span id="map-auto-ctx-text" class="muted" style="font-size:12px">进图前悬停引路石/碑牌按 Ctrl+C 自动挂钩词缀与单图成本（不按也会按 Lv.79/T15 自动估价，全程 0 手写）</span>
                     </div>
-                    <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.appraiseTabletFromClip(true)">读取剪贴板引路石</button>
+                    <div class="row" style="gap:6px;flex-shrink:0">
+                      <button type="button" class="btn btn-sm" data-ws-grid-btn="1" style="border-color:rgba(255,84,214,0.45);color:#FFB6F0" onclick="PoE2OverlayUI.openWaystoneModOverlay()" title="国际服官方接口直读仓库/背包引路石，在图标上直显 8词/9词 数量与高危标（仅国际服支持）">🗺️ 引路石词缀数直显 <span class="pill pill-cyan" data-ws-realm-badge="1" style="font-size:10px;padding:0 4px">国际服</span></button>
+                      <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.appraiseTabletFromClip(true)">读取剪贴板引路石</button>
+                    </div>
                   </div>
                 </div>
 
@@ -539,6 +545,7 @@
                       <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.jumpToPricePatch()">安装游戏内原生物价补丁 ↗</button>
                       <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.openBagOverlay('bag')">12×5 背包镂空 (Alt+B)</button>
                       <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.openBagOverlay('stash12')">12×12 仓库镂空</button>
+                      <button type="button" class="btn btn-sm" data-ws-grid-btn="1" style="border-color:rgba(255,84,214,0.45);color:#FFB6F0" onclick="PoE2OverlayUI.openWaystoneModOverlay()">🗺️ 引路石8/9词直显 <span class="pill pill-cyan" data-ws-realm-badge="1" style="font-size:10px;padding:0 4px">国际服</span></button>
                       <button type="button" class="btn btn-sm" onclick="PoE2OverlayUI.stepBagF2()">按 F2 下一件</button>
                       <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.loadBagDemo()">演示预览</button>
                     </div>
@@ -1412,7 +1419,11 @@
                   <button type="button" class="btn btn-sm" id="rx-lang-en" onclick="PoE2OverlayUI.setRegexLang('en')">国际服英文</button>
                 </div>
               </div>
-              <div class="muted" style="font-size:12px;margin-bottom:10px">红框排除致命词缀，绿框筛高收益词缀；严格限制在 250 字符内：</div>
+              <div class="muted" style="font-size:12px;margin-bottom:8px">红框排除致命词缀，绿框筛高收益词缀；严格限制在 250 字符内：</div>
+              <div class="row" style="gap:6px;margin-bottom:9px;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm" id="btn-rx-ws-high-safe" style="border-color:rgba(255,84,214,0.52);color:#FFB6F0" onclick="PoE2OverlayUI.applyWaystoneHighModRegex('high_mod_safe')" title="一键套用并复制 PoE2 仓库筛选正则：已腐化 + 0复活/高数量/高稀有度/300%+掉率 + 排除无法回复/降抗上限/穿透">🔥 8词/9词高词缀引路石 (含避坑)</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-rx-ws-high-raw" onclick="PoE2OverlayUI.applyWaystoneHighModRegex('high_mod_raw')" title="一键套用并复制：仅筛已腐化 + 0复活/高数量/高稀有度/300%+掉率（不排除危险词）">⚡ 8词/9词纯高词缀</button>
+              </div>
               <div id="regex-options-grid" class="grid-equal" style="gap:7px;margin-bottom:12px"></div>
               <div class="row-between" style="margin-bottom:6px">
                 <span class="mono" id="regex-len-lbl" style="font-size:12px">0 / 250 字符</span>

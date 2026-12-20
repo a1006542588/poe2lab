@@ -61,6 +61,7 @@ DOC_TYPE_LABELS: dict[str, str] = {
     "anoint": "液化情感涂油",
     "vaal_enchant": "瓦尔腐化附魔",
     "market": "双服实时市价",
+    "formula": "伤害乘区公式库",
 }
 
 DOC_TYPE_COLORS: dict[str, str] = {
@@ -78,6 +79,7 @@ DOC_TYPE_COLORS: dict[str, str] = {
     "anoint": "#A78BFA",
     "vaal_enchant": "#F43F5E",
     "market": "#34D399",
+    "formula": "#FBBF24",
 }
 
 # 各数据源权威先验权重（防止海量同质 mod_group/anoint 在宽泛问题中淹没核心规则与 BD）
@@ -96,6 +98,7 @@ DOC_TYPE_AUTHORITY: dict[str, float] = {
     "base_item": 0.90,
     "anoint": 0.88,
     "vaal_enchant": 0.88,
+    "formula": 1.10,
 }
 
 # PoE2 高精度双语与黑话查询扩展表
@@ -1019,6 +1022,78 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
                     + cn_line
                 ),
             })
+    except Exception:
+        pass
+
+    # 15. 社区与已核验自定义伤害乘区公式库（DamageFormula：赋能 AI 记住玩家实测乘区与联动公式）
+    try:
+        from sqlalchemy import select
+        from server.database import SessionLocal
+        from server.models import DamageFormula
+
+        mode_names = {
+            "inc_pool": "加算池(1+Σ%)",
+            "more_each": "独立总增∏(1+%)",
+            "factor_mul": "直接倍率×",
+            "crit_bucket": "暴击期望",
+        }
+        with SessionLocal() as sess:
+            pub_formulas = sess.execute(
+                select(DamageFormula)
+                .where(DamageFormula.is_public.is_(True))
+                .order_by(DamageFormula.upvotes.desc(), DamageFormula.updated_at.desc())
+                .limit(200)
+            ).scalars().all()
+            for fm in pub_formulas:
+                f_title = (fm.title or "").strip()
+                if not f_title:
+                    continue
+                try:
+                    buckets = json.loads(fm.buckets_json or "[]")
+                    if not isinstance(buckets, list):
+                        buckets = []
+                except Exception:
+                    buckets = []
+                bucket_lines: list[str] = []
+                for bk in buckets[:12]:
+                    if not isinstance(bk, dict) or bk.get("enabled") is False:
+                        continue
+                    bname = str(bk.get("name") or "乘区").strip()
+                    bmode = mode_names.get(str(bk.get("mode") or "inc_pool"), str(bk.get("mode") or ""))
+                    terms = []
+                    for tm in (bk.get("terms") or [])[:16]:
+                        if not isinstance(tm, dict) or tm.get("enabled") is False:
+                            continue
+                        lbl = str(tm.get("label") or tm.get("stat_key") or "").strip()
+                        if not lbl:
+                            continue
+                        if tm.get("kind") == "tree" and tm.get("stat_key"):
+                            terms.append(f"{lbl}[天赋:{tm['stat_key']}]")
+                        else:
+                            val = tm.get("value", 0)
+                            unit = tm.get("unit") or ("×" if bk.get("mode") == "factor_mul" else "%")
+                            terms.append(f"{lbl}={val}{unit}")
+                    if terms:
+                        bucket_lines.append(f"- {bname}（{bmode}）：{' + '.join(terms)}")
+                content_parts = [
+                    f"【PoE2 伤害乘区公式 · {f_title}】",
+                    f"适用技能：{fm.skill_name or '通用'} ｜ 伤害类型：{fm.damage_type or '自定义'} ｜ 基础值：{fm.base_value:g} ｜ 社区赞：{fm.upvotes or 0} ｜ 作者：{fm.author_name or '流放者'}",
+                ]
+                if fm.formula_expr:
+                    content_parts.append(f"完整乘区公式：{fm.formula_expr}")
+                if bucket_lines:
+                    content_parts.append("乘区桶拆解：\n" + "\n".join(bucket_lines))
+                if fm.notes:
+                    content_parts.append(f"机制与增伤说明：{fm.notes.strip()}")
+                chunks.append({
+                    "doc_type": "formula",
+                    "title": f_title,
+                    "title_en": "",
+                    "section": f"{fm.skill_name or '通用'} · {fm.damage_type or '乘区公式'}",
+                    "source_ref": f"formula/{fm.id}",
+                    "tags": f"伤害公式 乘区计算 {f_title} {fm.skill_name or ''} {fm.damage_type or ''} {fm.formula_expr or ''}",
+                    "content": "\n".join(content_parts)[:2600],
+                })
     except Exception:
         pass
 

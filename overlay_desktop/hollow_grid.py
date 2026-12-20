@@ -197,7 +197,9 @@ def _load_font(kind: str, size: int) -> ImageFont.FreeTypeFont | ImageFont.Image
     key = (kind, sz)
     if key in _FONT_CACHE:
         return _FONT_CACHE[key]
-    if kind == "mono":
+    if kind == "num":
+        cands = ("arialbd.ttf", "seguisb.ttf", "bahnschrift.ttf", "consolab.ttf", "msyhbd.ttc")
+    elif kind == "mono":
         cands = ("consolab.ttf", "seguisb.ttf", "msyhbd.ttc", "msyh.ttc")
     else:
         cands = ("msyhbd.ttc", "msyh.ttc", "simhei.ttf", "seguisb.ttf")
@@ -230,6 +232,212 @@ def _text_center(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], text
         draw.text((x1 + 2, y1 + 1), text, font=font, fill=fill)
 
 
+def _text_center_outlined(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[int, int, int, int],
+    text: str,
+    font: Any,
+    fill: tuple[int, int, int, int],
+    stroke_fill: tuple[int, int, int, int] = (8, 8, 12, 255),
+    stroke_width: int = 2,
+) -> None:
+    if not text:
+        return
+    x1, y1, x2, y2 = box
+    sw = max(0, int(stroke_width))
+    try:
+        bb = draw.textbbox((0, 0), text, font=font, stroke_width=sw)
+        tw = bb[2] - bb[0]
+        th = bb[3] - bb[1]
+        tx = x1 + (x2 - x1 - tw) // 2 - bb[0]
+        ty = y1 + (y2 - y1 - th) // 2 - bb[1]
+        draw.text((tx, ty), text, font=font, fill=fill, stroke_width=sw, stroke_fill=stroke_fill)
+    except Exception:
+        _text_center(draw, box, text, font, fill)
+
+
+def _render_waystone_mods_cells(
+    draw: ImageDraw.ImageDraw,
+    *,
+    c_cnt: int,
+    r_cnt: int,
+    cw: float,
+    ch: float,
+    data: dict[str, dict[str, Any]],
+    is_demo: bool,
+    ws_filter_active: bool,
+) -> None:
+    """引路石词缀数直显渲染器：9词紫金 / 8词鎏金 / 6-7词青绿 / 低词灰蓝，支持高危红标与非命中压暗。"""
+    cell_min = min(cw, ch)
+    show_tier_badge = cell_min >= 28.0
+    show_corr_dot = cell_min >= 34.0
+    compact_quad = cell_min < 28.0
+
+    # 超大居中粗体数字（占格高约 55%）
+    num_sz = max(12, min(36, int(round(cell_min * 0.56))))
+    num_2digit_sz = max(10, min(28, int(round(cell_min * 0.44))))
+    f_num = _load_font("num", num_sz)
+    f_num_2d = _load_font("num", num_2digit_sz)
+    f_tier = _load_font("mono", max(8, min(11, int(round(cell_min * 0.19)))))
+    f_bang = _load_font("num", max(9, min(13, int(round(cell_min * 0.24)))))
+    f_dim = _load_font("num", max(10, min(16, int(round(cell_min * 0.34)))))
+
+    inferred_filter = ws_filter_active or any(
+        (it.get("matched") is False) or bool(it.get("dimmed"))
+        for it in data.values()
+        if isinstance(it, dict)
+    )
+
+    for _key, it in data.items():
+        if not isinstance(it, dict):
+            continue
+        try:
+            c = int(it.get("col", 0))
+            r = int(it.get("row", 0))
+        except Exception:
+            continue
+        if not (0 <= c < c_cnt and 0 <= r < r_cnt):
+            continue
+
+        pad = 1 if not compact_quad else 0
+        x1 = int(round(c * cw)) + pad
+        y1 = int(round(r * ch)) + pad
+        x2 = int(round((c + 1) * cw)) - pad - 1
+        y2 = int(round((r + 1) * ch)) - pad - 1
+        bw = x2 - x1
+        bh = y2 - y1
+        if bw < 10 or bh < 10:
+            continue
+
+        mod_count = max(0, int(it.get("mod_count") or 0))
+        tier = int(it.get("tier") or 0)
+        is_dangerous = bool(it.get("is_dangerous"))
+        corrupted = bool(it.get("corrupted"))
+        matched = bool(it.get("matched", True))
+        dimmed = bool(it.get("dimmed", False)) or (inferred_filter and not matched)
+
+        # 演示预览背景：模拟游戏暗色格底 + 隐约引路石菱形轮廓（真实游戏下为全透明镂空）
+        if is_demo:
+            draw.rounded_rectangle([x1, y1, x2, y2], radius=3, fill=(18, 16, 26, 210), outline=(54, 48, 66, 160), width=1)
+            if not dimmed and bw >= 26:
+                cx = (x1 + x2) // 2
+                cy = (y1 + y2) // 2
+                rx = max(5, int(bw * 0.28))
+                ry = max(6, int(bh * 0.34))
+                stone_col = (56, 36, 62, 130) if corrupted else (42, 48, 60, 120)
+                draw.polygon([(cx, cy - ry), (cx + rx, cy), (cx, cy + ry), (cx - rx, cy)], fill=stone_col)
+
+        # ==================== 1) 筛选未命中：暗色压暗遮罩（只让目标 8/9 词发亮） ====================
+        if dimmed:
+            draw.rounded_rectangle(
+                [x1, y1, x2, y2],
+                radius=3,
+                fill=(8, 10, 14, 155),
+                outline=(42, 46, 56, 105),
+                width=1,
+            )
+            if show_tier_badge:
+                _text_center(draw, (x1, y1, x2, y2), str(mod_count), f_dim, (130, 138, 154, 88))
+            continue
+
+        # ==================== 2) 命中引路石：按词缀数分级高亮灯塔 ====================
+        if mod_count >= 9:
+            outer_col = (255, 84, 214, 255)      # #FF54D6 霓虹品红
+            inner_col = (255, 216, 107, 235)     # #FFD86B 鎏金内框
+            pill_bg = (30, 8, 36, 206)
+            pill_rim = (255, 84, 214, 155)
+            num_col = (255, 134, 238, 255)       # 明亮品红霓虹数字（与 8 词金一眼区分）
+            stroke_col = (18, 4, 24, 255)
+            border_w = 3 if not compact_quad else 2
+        elif mod_count == 8:
+            outer_col = (245, 196, 81, 255)      # #F5C451 暖鎏金
+            inner_col = (255, 234, 160, 160)
+            pill_bg = (28, 20, 6, 202)
+            pill_rim = (245, 196, 81, 145)
+            num_col = (255, 226, 126, 255)       # 璀璨金数字
+            stroke_col = (18, 12, 4, 255)
+            border_w = 2
+        elif mod_count >= 6:
+            outer_col = (79, 209, 197, 245)      # #4FD1C5 奥术青绿
+            inner_col = None
+            pill_bg = (8, 24, 26, 186)
+            pill_rim = (79, 209, 197, 115)
+            num_col = (128, 244, 232, 255)       # 亮青数字
+            stroke_col = (6, 16, 18, 255)
+            border_w = 2 if not compact_quad else 1
+        else:
+            outer_col = (124, 134, 152, 120)     # 柔和石板灰蓝（低视觉干扰）
+            inner_col = None
+            pill_bg = (12, 14, 20, 142)
+            pill_rim = (110, 120, 138, 70)
+            num_col = (176, 186, 204, 215)
+            stroke_col = (8, 10, 14, 225)
+            border_w = 1
+
+        # 居中半透圆角胶囊/圆形衬底（占中心 ~64%，边缘仍透出游戏真实引路石图标！）
+        ny_shift = 2 if show_tier_badge else 0
+        cx = (x1 + x2) / 2.0
+        cy = (y1 + y2) / 2.0 + ny_shift
+        pr_x = max(7, int(round(bw * (0.33 if mod_count >= 8 else 0.29))))
+        pr_y = max(7, int(round(bh * (0.31 if mod_count >= 8 else 0.28))))
+        px1 = int(round(cx - pr_x))
+        py1 = int(round(cy - pr_y))
+        px2 = int(round(cx + pr_x))
+        py2 = int(round(cy + pr_y))
+        pill_rad = max(4, min(pr_x, pr_y))
+        draw.rounded_rectangle([px1, py1, px2, py2], radius=pill_rad, fill=pill_bg, outline=pill_rim, width=1)
+
+        # 超大加粗居中词缀数
+        num_txt = str(mod_count)
+        use_font = f_num_2d if len(num_txt) >= 2 else f_num
+        sw = 2 if not compact_quad else 1
+        _text_center_outlined(
+            draw,
+            (x1 + 1, y1 + ny_shift * 2, x2 - 1, y2),
+            num_txt,
+            use_font,
+            num_col,
+            stroke_fill=stroke_col,
+            stroke_width=sw,
+        )
+
+        # 外框描边（9词双层霓虹紫+金内框 / 8词鎏金框 / 6-7词青框 / 低词淡灰框）
+        rad = 4 if not compact_quad else 2
+        draw.rounded_rectangle([x1, y1, x2, y2], radius=rad, outline=outer_col, width=border_w)
+        if inner_col and not compact_quad and mod_count >= 9 and bw >= 26:
+            draw.rounded_rectangle([x1 + 2, y1 + 2, x2 - 2, y2 - 2], radius=max(2, rad - 1), outline=inner_col, width=1)
+
+        # 左上角阶位微标（T15 / T16，仅格宽 ≥ 28px 时绘制，保证 24×24 大仓极净不糊）
+        if show_tier_badge and tier > 0:
+            t_txt = f"T{tier}"
+            tw_b = 21 if tier >= 10 else 16
+            th_b = 12
+            t_col = (255, 224, 148, 255) if tier >= 16 else ((218, 232, 245, 245) if tier >= 15 else (164, 174, 190, 225))
+            draw.rounded_rectangle([x1 + 2, y1 + 2, x1 + 2 + tw_b, y1 + 2 + th_b], radius=3, fill=(10, 9, 16, 222))
+            _text_center(draw, (x1 + 2, y1 + 2, x1 + 2 + tw_b, y1 + 2 + th_b), t_txt, f_tier, t_col)
+
+        # 左下角极简腐化小红点（仅大格显示，零遮挡）
+        if show_corr_dot and corrupted:
+            draw.ellipse([x1 + 3, y2 - 8, x1 + 8, y2 - 3], fill=(224, 62, 82, 235), outline=(255, 210, 215, 200), width=1)
+
+        # 右上角致命高危警示（猩红「!」徽章 + 顶部红斜角线，确保绝不误入废图）
+        if is_dangerous:
+            if not compact_quad:
+                slash_len = min(14, bw // 3)
+                draw.polygon(
+                    [(x2 - slash_len, y1 + 1), (x2 - 1, y1 + 1), (x2 - 1, y1 + slash_len)],
+                    fill=(220, 32, 52, 205),
+                )
+                bx1, by1, bx2, by2 = x2 - 15, y1 + 2, x2 - 2, y1 + 15
+                draw.rounded_rectangle([bx1, by1, bx2, by2], radius=3, fill=(214, 30, 48, 248), outline=(255, 224, 228, 245), width=1)
+                _text_center(draw, (bx1, by1, bx2, by2), "!", f_bang, (255, 250, 250, 255))
+            else:
+                # 24×24 超密格：紧凑右上猩红「!」点标
+                bx1, by1, bx2, by2 = x2 - 9, y1 + 1, x2 - 1, y1 + 9
+                draw.rounded_rectangle([bx1, by1, bx2, by2], radius=2, fill=(222, 32, 52, 248))
+                _text_center(draw, (bx1, by1, bx2, by2), "!", _load_font("num", 8), (255, 252, 252, 255))
+
+
 def render_grid_image(
     width: int,
     height: int,
@@ -242,6 +450,8 @@ def render_grid_image(
     calibrating: bool = False,
     is_demo: bool = False,
     mode_label: str = "背包 12×5",
+    display_mode: str = "valuation",
+    ws_filter_active: bool = False,
 ) -> Image.Image:
     """渲染 32 位 RGBA 真镂空透明网格图像（空白格中心完全透明 Alpha=0，直接透出游戏图标）。"""
     w = max(200, int(width))
@@ -301,6 +511,19 @@ def render_grid_image(
 
     data = cells or {}
     if not data:
+        return img
+
+    if str(display_mode or "valuation") == "waystone_mods":
+        _render_waystone_mods_cells(
+            draw,
+            c_cnt=c_cnt,
+            r_cnt=r_cnt,
+            cw=cw,
+            ch=ch,
+            data=data,
+            is_demo=is_demo,
+            ws_filter_active=ws_filter_active,
+        )
         return img
 
     price_font_sz = 10 if dense else max(11, min(14, int(ch * 0.25)))
@@ -418,6 +641,8 @@ class HollowGridOverlay:
         self._scan_mode_active: bool = False
         self._is_demo: bool = False
         self._mode_label: str = "背包 12×5"
+        self._display_mode: str = "valuation"
+        self._ws_filter_active: bool = False
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -460,6 +685,8 @@ class HollowGridOverlay:
         scan_mode_active: bool | None = None,
         is_demo: bool | None = None,
         mode_label: str | None = None,
+        display_mode: str | None = None,
+        ws_filter_active: bool | None = None,
     ) -> None:
         with self._lock:
             if visible is not None:
@@ -482,6 +709,10 @@ class HollowGridOverlay:
                 self._is_demo = bool(is_demo)
             if mode_label is not None:
                 self._mode_label = str(mode_label)
+            if display_mode is not None:
+                self._display_mode = str(display_mode or "valuation")
+            if ws_filter_active is not None:
+                self._ws_filter_active = bool(ws_filter_active)
         self._post_sync()
 
     def _post_sync(self) -> None:
@@ -661,6 +892,8 @@ class HollowGridOverlay:
             cal = self._calibrating
             is_demo = self._is_demo
             mode_label = self._mode_label
+            display_mode = self._display_mode
+            ws_filter_active = self._ws_filter_active
 
         img = render_grid_image(
             w,
@@ -673,6 +906,8 @@ class HollowGridOverlay:
             calibrating=cal,
             is_demo=is_demo,
             mode_label=mode_label,
+            display_mode=display_mode,
+            ws_filter_active=ws_filter_active,
         )
         # C 级零循环预乘 Alpha（PIL RGBa -> BGRa，重绘耗时 < 1ms！）
         premul = img.convert("RGBa")

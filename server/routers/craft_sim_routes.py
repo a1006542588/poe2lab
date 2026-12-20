@@ -320,6 +320,8 @@ def _parse_text_to_sim_item(raw_text: str) -> dict:
     prefixes = []
     suffixes = []
     unique_mods = []
+    matched_mods: list[dict] = []
+    fallback_mods: list[dict] = []
     for entry in (parsed.get("mod_slot_analysis") or []):
         line_txt = (entry.get("line") or "").strip()
         if not line_txt:
@@ -329,10 +331,11 @@ def _parse_text_to_sim_item(raw_text: str) -> dict:
             continue
         is_frac = bool(entry.get("fractured")) or "(fractured)" in line_txt.lower() or "破裂" in line_txt
         is_des = bool(entry.get("desecrated")) or "(desecrated)" in line_txt.lower() or "渎灵" in line_txt
-        af_hint = entry.get("affix_hint") or entry.get("affix_type") or ""
+        explicit_af_hint = entry.get("affix_hint") or ""
+        af_hint = explicit_af_hint or entry.get("affix_type") or ""
         tier_hint = int(entry.get("tier_hint") or 0)
-        cls = intel.classify_mod_line(cat, line_txt, ilvl_hint=ilvl_eff, affix_hint=af_hint)
-        af = af_hint if af_hint in ("前缀", "后缀") else cls["affix_type"]
+        cls = intel.classify_mod_line(cat, line_txt, ilvl_hint=ilvl_eff, affix_hint=explicit_af_hint)
+        af = explicit_af_hint if explicit_af_hint in ("前缀", "后缀") else (cls["affix_type"] if cls.get("matched") else (af_hint if af_hint in ("前缀", "后缀") else cls["affix_type"]))
         tier_val = int(cls["tier"] or 0) if cls.get("matched") else (tier_hint or int(cls["tier"] or 0))
         mod_obj = {
             "affix_type": af,
@@ -349,14 +352,23 @@ def _parse_text_to_sim_item(raw_text: str) -> dict:
             "fractured": is_frac,
             "desecrated": is_des or ("渎灵" in (cls["source"] or "")),
         }
+        if cls.get("matched") or explicit_af_hint in ("前缀", "后缀"):
+            matched_mods.append(mod_obj)
+        else:
+            fallback_mods.append(mod_obj)
+
+    for mod_obj in matched_mods + fallback_mods:
+        af = mod_obj["affix_type"]
         if af == "前缀" and len(prefixes) < 3:
             prefixes.append(mod_obj)
-        elif len(suffixes) < 3:
-            mod_obj["affix_type"] = "后缀"
+        elif af == "后缀" and len(suffixes) < 3:
             suffixes.append(mod_obj)
         elif len(prefixes) < 3:
             mod_obj["affix_type"] = "前缀"
             prefixes.append(mod_obj)
+        elif len(suffixes) < 3:
+            mod_obj["affix_type"] = "后缀"
+            suffixes.append(mod_obj)
 
     matched_base = parsed.get("matched_base") or {}
     img_web = ""
@@ -419,6 +431,8 @@ def _enrich_mod_list(atlas, category: str, raw_mods: list[dict], ilvl: int) -> t
     intel = get_mod_intel(atlas)
     prefixes: list[dict] = []
     suffixes: list[dict] = []
+    matched_mods: list[dict] = []
+    fallback_mods: list[dict] = []
 
     for entry in raw_mods:
         txt = (entry.get("text") or entry.get("rolled_text") or "").strip()
@@ -444,14 +458,23 @@ def _enrich_mod_list(atlas, category: str, raw_mods: list[dict], ilvl: int) -> t
             "fractured": is_frac,
             "desecrated": is_des or ("渎灵" in (cls["source"] or "")),
         }
+        if cls.get("matched") or af_hint in ("前缀", "后缀"):
+            matched_mods.append(mod_obj)
+        else:
+            fallback_mods.append(mod_obj)
+
+    for mod_obj in matched_mods + fallback_mods:
+        af = mod_obj["affix_type"]
         if af == "前缀" and len(prefixes) < 3:
             prefixes.append(mod_obj)
-        elif len(suffixes) < 3:
-            mod_obj["affix_type"] = "后缀"
+        elif af == "后缀" and len(suffixes) < 3:
             suffixes.append(mod_obj)
         elif len(prefixes) < 3:
             mod_obj["affix_type"] = "前缀"
             prefixes.append(mod_obj)
+        elif len(suffixes) < 3:
+            mod_obj["affix_type"] = "后缀"
+            suffixes.append(mod_obj)
     return prefixes, suffixes
 
 
@@ -593,7 +616,7 @@ def craft_import_image(
         "}\n"
         "```\n"
         f"可选本地分类：{cats_preview}\n"
-        "注意：金黄色锁定词缀标记 fractured=true；深渊绿字渎灵词缀标记 desecrated=true；如果图中无法区分前后缀，请严格按 PoE2 规则（伤害/生命/法伤/护盾/护甲/闪避/移速/精魂/命中多为前缀；所有单条+技能等级、抗性、攻速、施法、暴击、属性、再生、偷取多为后缀）归类。"
+        "注意：金黄色锁定词缀标记 fractured=true；深渊绿字渎灵词缀标记 desecrated=true；如果图中无法区分前后缀，请严格按 PoE2 1.0.0 规则（1.0 法杖/长杖/法器的 +法术技能等级 与 法术伤害总增(More)、伤害/生命/护盾/护甲/闪避/移速/精魂/命中多为前缀；攻击武器/权杖/项链/头/手/箭袋的 +技能等级、抗性、攻速、施法、暴击、属性、再生、偷取多为后缀）归类。"
     )
 
     if not guard.acquire(guard_key):
@@ -817,7 +840,7 @@ def _repair_blueprint_if_needed(
         from engine.agent import call_chat_api
 
         valid_actions = ", ".join([c["id"] for c in CRAFT_CURRENCIES] + ["essence", "rune"])
-        valid_omens = ", ".join(o["id"] for o in CRAFT_OMENS)
+        valid_omens = ", ".join(o["id"] for o in CRAFT_OMENS if o["id"] not in ("homogen_exalt", "homogen_regal"))
         repair_msgs = [
             {
                 "role": "system",
@@ -851,6 +874,44 @@ def _repair_blueprint_if_needed(
     except Exception:
         pass
     return bp
+
+
+_TARGET_INTENT_KEYWORDS: tuple[str, ...] = (
+    "目标", "怎么做", "怎么制作", "双工艺", "反推", "制作", "做装", "成品", "攻略", "路线", "流程", "步骤",
+)
+
+
+def _explicit_mod_count(item: dict | None) -> int:
+    if not isinstance(item, dict):
+        return 0
+    return len(item.get("prefixes") or []) + len(item.get("suffixes") or [])
+
+
+def _resolve_blueprint_mode_and_item(
+    req_mode: str,
+    req_item: dict | None,
+    parsed_item: dict | None,
+    goal_text: str = "",
+) -> tuple[str, dict | None, str]:
+    """统一裁决蓝图模式与有效装备对象，杜绝 5-6 词成品装备被误当半成品或被左侧残留仿真台底材覆盖。"""
+    mode = req_mode if req_mode in ("reverse_finished", "continue_base", "from_scratch") else "continue_base"
+    auto_mode_note = ""
+    goal_clean = (goal_text or "").strip()
+
+    if mode == "continue_base" and parsed_item is not None:
+        mod_cnt = _explicit_mod_count(parsed_item)
+        is_target_intent = (not goal_clean) or any(kw in goal_clean for kw in _TARGET_INTENT_KEYWORDS)
+        if mod_cnt >= 5 and is_target_intent:
+            mode = "reverse_finished"
+            auto_mode_note = f"检测到您贴入的是 {mod_cnt} 词成品装备，已自动切换为「成品反推做装路线」模式"
+            return mode, parsed_item, auto_mode_note
+        # 半成品续做且用户贴入了真实装备文本时，始终优先使用 parsed_item，绝不被左侧残留画布底材覆盖
+        return mode, parsed_item, auto_mode_note
+
+    if mode == "reverse_finished":
+        return mode, (parsed_item or req_item), auto_mode_note
+
+    return mode, (parsed_item or req_item), auto_mode_note
 
 
 @router.post("/ai_blueprint")
@@ -894,7 +955,9 @@ def craft_ai_blueprint(
         except HTTPException:
             parsed_item = None
 
-    working_item = parsed_item if (parsed_item and mode == "continue_base" and not req.item) else req.item
+    mode, working_item, auto_mode_note = _resolve_blueprint_mode_and_item(
+        req.mode, req.item, parsed_item, req.goal_text
+    )
     item_cat = (working_item or parsed_item or {}).get("category") or ""
     atlas = get_atlas_db()
     prompt_text = build_blueprint_prompt(
@@ -995,6 +1058,7 @@ def craft_ai_blueprint(
     return {
         "ok": True,
         "mode": mode,
+        "auto_mode_note": auto_mode_note,
         "blueprint": blueprint,
         "raw_reply": raw_reply,
         "parsed_item": parsed_item,
@@ -1049,7 +1113,9 @@ async def craft_ai_blueprint_stream(
         except HTTPException:
             parsed_item = None
 
-    working_item = parsed_item if (parsed_item and mode == "continue_base" and not req.item) else req.item
+    mode, working_item, auto_mode_note = _resolve_blueprint_mode_and_item(
+        req.mode, req.item, parsed_item, req.goal_text
+    )
     item_cat = (working_item or parsed_item or {}).get("category") or ""
     atlas = get_atlas_db()
     prompt_text = build_blueprint_prompt(
@@ -1092,6 +1158,8 @@ async def craft_ai_blueprint_stream(
 
     def _worker():
         try:
+            if auto_mode_note:
+                _emit("progress", {"text": f"[自动识别] {auto_mode_note}"})
             _emit("progress", {"text": f"[01] 已预计算「{cat_label}」本地前/后缀权重池、精华与亵渎骨头快照"})
             _emit("progress", {"text": f"[02] 正在连接 {model_display} 推演分步做装蓝图…"})
             res, usage_summary, elapsed = execute_agent_chat(
@@ -1180,6 +1248,7 @@ async def craft_ai_blueprint_stream(
             _emit("done", {
                 "ok": True,
                 "mode": mode,
+                "auto_mode_note": auto_mode_note,
                 "blueprint": blueprint,
                 "raw_reply": raw_reply,
                 "parsed_item": parsed_item,
@@ -1198,7 +1267,7 @@ async def craft_ai_blueprint_stream(
     threading.Thread(target=_worker, daemon=True).start()
 
     async def _gen():
-        yield f"event: meta\ndata: {json.dumps({'request_id': request_id, 'model_name': model_display}, ensure_ascii=False)}\n\n"
+        yield f"event: meta\ndata: {json.dumps({'request_id': request_id, 'model_name': model_display, 'mode': mode, 'auto_mode_note': auto_mode_note}, ensure_ascii=False)}\n\n"
         try:
             while True:
                 try:

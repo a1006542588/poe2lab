@@ -43,6 +43,71 @@ _LOW_VALUE_PATTERNS: tuple[str, ...] = (
     "药剂充能", "flask charges", "格挡恢复", "block recovery",
 )
 
+# PoE2 1.0 先驱碑牌（石板）专属高价值词缀评分表（中/英/繁三语，按真实市集溢价分级）
+_TABLET_HIGH_VALUE_PATTERNS: list[tuple[int, tuple[str, ...]]] = [
+    (95, (
+        "quantity of items found", "获取物品的数量", "掉落的物品数量", "找到的物品数量",
+        "物品数量提高", "物品數量提高",
+    )),
+    (85, (
+        "chance to be omens", "预兆", "預兆",
+        "twice as many times", "次数变为两倍", "次數變為雙倍",
+        "cost no tribute", "不消耗贡品", "不消耗貢禮",
+        "rerolling favours an additional time", "额外重置恩典一次", "額外重骰一次",
+        "additional breach", "three additional breaches", "额外的裂隙", "額外的裂痕", "三个额外的裂隙", "額外三個裂痕",
+        "area level", "monster level", "区域等级", "區域等級", "怪物等级", "怪物等級",
+        "radiant", "adds irradiation", "增加能量辐照",
+        "never dissipates", "永不消散",
+        "additional abyss", "four additional abysses", "额外的深渊", "额外包含一个深渊", "额外包含四个深渊",
+        "額外一道深淵", "額外四道深淵", "額外4道深淵",
+    )),
+    (75, (
+        "number of rare monsters", "rare monsters", "稀有怪物",
+        "surpassing chance to have an additional modifier", "满溢几率获得一条额外词缀", "滿溢機率獲得一條額外詞綴",
+        "logbook", "探险日志", "先祖秘藏日志", "探險日誌",
+        "quantity of items dropped by map bosses", "地图首领掉落的物品数量", "地圖頭目的掉落物品數量",
+        "abyss pits", "twice as likely to have rewards", "深渊巨坑", "深淵坑洞",
+        "overrun by the abyssal", "被深渊侵占", "被深淵佔據", "abyssal depths", "绝望深渊", "無盡深淵",
+        "wombgift", "孕育赠礼", "胎贈",
+        "runic monster", "符文怪物",
+        "increased monster density", "裂隙中的怪物群落规模", "裂痕的怪物群大小",
+    )),
+    (70, (
+        "pack size", "怪物群规模", "怪物群落规模", "怪物群大小",
+        "desecrated currency", "渎灵通货", "亵渎通货", "褻瀆通貨",
+        "mirror shard", "破溃之镜碎片", "裂鏡碎片", "裂镜碎片",
+        "simulacrum splinter", "梦魇拟像裂片", "拟像碎片", "幻像斷片",
+        "breach splinter", "裂隙碎片", "裂痕裂片",
+        "hiveblood", "虫巢之血", "巢裔之血",
+        "rerolling favours", "deferring favours", "重置恩典", "延时恩典", "重骰", "延遲的恩惠",
+    )),
+    (55, (
+        "rarity of items", "物品稀有度",
+        "shrine", "神龛", "神殿",
+        "strongbox", "保险箱", "保險箱", "rare chest", "稀有宝箱",
+        "vaal beacon", "瓦尔灯塔", "瓦爾烽塔",
+        "essence", "精华", "精髓",
+        "azmeri", "阿兹莫里",
+        "rogue exile", "盗贼流放者", "盜賊流亡者",
+        "artifact", "先祖秘藏神器", "文物",
+        "abysses", "abyssal", "深渊", "深淵",
+        "delirium", "delirious", "惊悸迷雾", "譫妄",
+        "clasped hand", "紧握之手", "breach hive", "裂隙巢穴",
+    )),
+    (30, (
+        "waystone", "引路石", "換界石", "magic monster", "魔法怪物",
+        "gold found", "金币", "金幣", "experience", "经验", "經驗",
+        "explosive", "炸药", "remnant", "残骸", "维金", "verisium",
+    )),
+]
+
+_TABLET_SUB_QTY_HINTS: tuple[str, ...] = (
+    "map boss", "首领", "頭目", "waystone", "引路石", "換界石",
+    "splinter", "裂片", "碎片", "artifact", "神器", "文物",
+    "wombgift", "孕育赠礼", "胎贈", "hiveblood", "虫巢之血", "巢裔之血",
+    "logbook", "日志", "日誌", "gold", "金币", "金幣",
+)
+
 # 异界引路石 / 石板危险词缀 & 高收益词缀规则
 _MAP_HAZARD_RULES: list[tuple[str, str, tuple[str, ...]]] = [
     ("danger", "无法回复生命/魔力", ("cannot regenerate", "无法回复", "无法再生", "不能回复")),
@@ -143,6 +208,7 @@ def _mod_short_label(m: dict[str, Any]) -> str:
 def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
     """为装备每条显性词缀打价值分 (0~150) 与等级 (S/A/B/C)，并原位写回 parsed['explicits']。"""
     cat = str(parsed.get("trade2_category") or "").lower()
+    is_tablet = cat == "map.tablet"
     is_boots = "boots" in cat
     is_amulet = "amulet" in cat
     is_attack_wep = cat in ATTACK_WEAPON_CATS
@@ -157,6 +223,44 @@ def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
     for m in (parsed.get("explicits") or []):
         blob = f"{m.get('raw') or ''} {m.get('zh') or ''}".lower()
         score = 18
+
+        if is_tablet:
+            m["is_tablet_mod"] = True
+            if m.get("stat_id") == "pseudo.pseudo_number_of_uses_remaining":
+                m["value_score"] = 0
+                m["value_grade"] = "C"
+                m["is_wep_local_dmg"] = False
+                m["is_panel_covered"] = False
+                scored.append(m)
+                continue
+            is_sub_qty = any(k in blob for k in _TABLET_SUB_QTY_HINTS)
+            kw_best = 0
+            for pts, kws in _TABLET_HIGH_VALUE_PATTERNS:
+                if pts == 95 and is_sub_qty:
+                    continue
+                if any(k in blob for k in kws):
+                    kw_best = max(kw_best, pts)
+            score += kw_best
+            kind = str(m.get("kind") or "explicit")
+            if kind == "fractured":
+                score += 20
+            elif kind == "desecrated":
+                score += 8
+            score = max(0, min(150, int(score)))
+            if score >= 85:
+                grade = "S"
+            elif score >= 58:
+                grade = "A"
+            elif score >= 34:
+                grade = "B"
+            else:
+                grade = "C"
+            m["value_score"] = score
+            m["value_grade"] = grade
+            m["is_wep_local_dmg"] = False
+            m["is_panel_covered"] = False
+            scored.append(m)
+            continue
 
         # 1) 关键词部位加权
         kw_best = 0
@@ -234,8 +338,39 @@ def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
     return scored
 
 
-def _to_stat_filter(m: dict[str, Any], roll_ratio: float = 0.85) -> dict[str, Any]:
+def _tablet_bound_value(pos_v: float) -> int | float:
+    """PoE2 1.0 碑牌词缀窄公差下限：<=3 精确、4..15 减 1（7%数量->6%而非5%）、>15 按 88%。"""
+    if float(pos_v).is_integer():
+        iv = int(pos_v)
+        if iv <= 3:
+            return iv
+        if iv <= 15:
+            return max(1, iv - 1)
+        return int(math.floor(iv * 0.88))
+    if pos_v <= 3:
+        return round(pos_v, 2)
+    if pos_v <= 15:
+        return round(max(0.5, pos_v - 1.0), 1)
+    return int(math.floor(pos_v * 0.88))
+
+
+def _to_stat_filter(m: dict[str, Any], roll_ratio: float = 0.85, *, cat: str = "") -> dict[str, Any]:
     out: dict[str, Any] = {"stat_id": m["stat_id"]}
+    is_tablet = (str(cat or "").lower() == "map.tablet") or bool(m.get("is_tablet_mod"))
+    rv = m.get("roll_val")
+    if is_tablet and rv is not None:
+        try:
+            v = float(rv)
+            if m.get("inverted"):
+                out["max"] = -_tablet_bound_value(abs(v))
+                return out
+            if v < 0:
+                out["max"] = -_tablet_bound_value(abs(v))
+                return out
+            out["min"] = _tablet_bound_value(v)
+            return out
+        except Exception:
+            pass
     if m.get("max_val") is not None:
         try:
             mv = float(m["max_val"])
@@ -243,7 +378,6 @@ def _to_stat_filter(m: dict[str, Any], roll_ratio: float = 0.85) -> dict[str, An
             return out
         except Exception:
             pass
-    rv = m.get("roll_val")
     if rv is not None:
         try:
             v = float(rv)
@@ -268,17 +402,28 @@ def _to_stat_filter(m: dict[str, Any], roll_ratio: float = 0.85) -> dict[str, An
 
 
 def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
-    """自动拆出 3 档由严到宽的词缀组合（精准全核态 / 核心双轴价 / 单核胚子保底），支持武器 DPS 及高防防具/高精魂权杖面板筛选，自动去重。"""
-    if not parsed or parsed.get("rarity") != "稀有":
+    """自动拆出 2~3 档由严到宽的词缀组合（精准全核态 / 核心双轴价 / 单核胚子保底），支持武器 DPS、防具/权杖面板、以及稀有与魔法先驱碑牌多档查价。"""
+    if not parsed:
+        return []
+    cat = str(parsed.get("trade2_category") or "").lower()
+    rarity = str(parsed.get("rarity") or "")
+    is_tablet = cat == "map.tablet"
+    if rarity != "稀有" and not (is_tablet and rarity == "魔法"):
         return []
 
     scored = score_item_mods(parsed)
-    filterable = [m for m in scored if m.get("stat_id") and not m.get("is_wep_local_dmg")]
-    all_filterable = [m for m in scored if m.get("stat_id")]
-    if not filterable:
-        filterable = all_filterable
+    if is_tablet:
+        filterable = [
+            m for m in scored
+            if m.get("stat_id") and m.get("stat_id") != "pseudo.pseudo_number_of_uses_remaining"
+        ]
+        all_filterable = list(filterable)
+    else:
+        filterable = [m for m in scored if m.get("stat_id") and not m.get("is_wep_local_dmg")]
+        all_filterable = [m for m in scored if m.get("stat_id")]
+        if not filterable:
+            filterable = all_filterable
 
-    cat = str(parsed.get("trade2_category") or "").lower()
     ls = parsed.get("local_stats") or {}
     total_dps = float(ls.get("total_dps") or 0)
     is_attack_wep = cat in ATTACK_WEAPON_CATS and total_dps >= 60
@@ -290,7 +435,7 @@ def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
     sp_v = float(ls.get("spirit") or 0)
     equip_f_85: dict[str, int] = {}
     equip_f_80: dict[str, int] = {}
-    if not is_attack_wep:
+    if not is_attack_wep and not is_tablet:
         if cat.startswith("armour.") and cat != "armour.quiver":
             if es_v >= 250:
                 equip_f_85["es"] = int(math.floor(es_v * 0.85))
@@ -323,15 +468,16 @@ def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
         dps_min: float | None,
         priority: int,
         equip_filters: dict[str, int] | None = None,
+        same_base: bool = False,
     ) -> None:
-        filters = [_to_stat_filter(m) for m in mods if m.get("stat_id")]
+        filters = [_to_stat_filter(m, cat=cat) for m in mods if m.get("stat_id")]
         eqf = {k: int(v) for k, v in (equip_filters or {}).items() if v}
         eq_sig = ",".join(f"{k}:{v}" for k, v in sorted(eqf.items()))
         sig = f"{round(dps_min or 0)}|{eq_sig}|" + ",".join(sorted(f["stat_id"] for f in filters))
         if (not filters and not dps_min and not eqf) or sig in seen_sigs:
             return
         seen_sigs.add(sig)
-        brackets.append({
+        br_item: dict[str, Any] = {
             "key": key,
             "title": title,
             "subtitle": subtitle,
@@ -340,9 +486,53 @@ def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
             "equip_filters": eqf,
             "mod_labels": ([f"秒伤≥{int(round(dps_min))}"] if dps_min else []) + _fmt_eq_labels(eqf) + [_mod_short_label(m) for m in mods],
             "priority": priority,  # 1=默认并发查, 2=兜底按需补查
-        })
+        }
+        if same_base:
+            br_item["same_base"] = True
+        brackets.append(br_item)
 
-    if is_attack_wep:
+    if is_tablet:
+        if rarity == "魔法":
+            if len(filterable) >= 2:
+                _add_bracket(
+                    "strict",
+                    "双词同款 (2词)",
+                    f"{_mod_short_label(filterable[0])} + {_mod_short_label(filterable[1])}",
+                    filterable[:2],
+                    None,
+                    priority=1,
+                    same_base=True,
+                )
+                _add_bracket(
+                    "core",
+                    "单核底价参考",
+                    f"单查最贵核心词 ({_mod_short_label(filterable[0])})",
+                    filterable[:1],
+                    None,
+                    priority=1,
+                    same_base=True,
+                )
+            elif len(filterable) == 1:
+                _add_bracket(
+                    "core",
+                    "单核同款",
+                    f"同款碑牌核心词 ({_mod_short_label(filterable[0])})",
+                    filterable[:1],
+                    None,
+                    priority=1,
+                    same_base=True,
+                )
+        else:
+            hi_mods = [m for m in filterable if (m.get("value_score") or 0) >= 58][:4]
+            if len(hi_mods) >= 3:
+                _add_bracket("strict", f"精准全核 ({len(hi_mods)}词)", "同碑牌全部核心收益词缀", hi_mods, None, priority=1, same_base=True)
+            elif len(filterable) >= 3:
+                _add_bracket("strict", "精准全核 (3词)", "同碑牌前 3 条核心词缀", filterable[:3], None, priority=1, same_base=True)
+            if len(filterable) >= 2:
+                _add_bracket("core", "核心双轴 (2词)", f"{_mod_short_label(filterable[0])} + {_mod_short_label(filterable[1])}", filterable[:2], None, priority=1, same_base=True)
+            if filterable:
+                _add_bracket("floor", "单核底价参考", f"单查最贵核心词 ({_mod_short_label(filterable[0])})", filterable[:1], None, priority=2, same_base=True)
+    elif is_attack_wep:
         dps85 = round(total_dps * 0.85, 1)
         dps80 = round(total_dps * 0.80, 1)
         # 档位 1：总 DPS + 前 2 核心副词缀

@@ -66,6 +66,7 @@ from price_patch_engine import PATCH_PRESETS, PricePatchEngine
 from stash_ledger import FarmingLedger, StashValuationEngine
 from tablet_engine import BagValuationManager, appraise_bag_or_stash_item, appraise_tablet_or_waystone, get_tablet_crafting_guide
 from trade_client import SAMPLE_ITEMS, TradeClient
+from waystone_grid import CN_UNSUPPORTED_MSG, WaystoneGridManager
 from vision_ocr import (
     analyze_item_screenshot,
     capture_screen_region_png,
@@ -140,6 +141,10 @@ SWP_NOACTIVATE = 0x0010
 # 确保 ConfigStore.update() 原生支持持久化窗口尺寸与 v2.6/v2.7 补丁选项
 DEFAULT_CONFIG.setdefault("window_width", DEFAULT_WIN_W)
 DEFAULT_CONFIG.setdefault("window_height", DEFAULT_WIN_H)
+DEFAULT_CONFIG.setdefault("ws_last_tab_index", -1)
+DEFAULT_CONFIG.setdefault("ws_min_mods", 0)
+DEFAULT_CONFIG.setdefault("ws_safe_only", False)
+DEFAULT_CONFIG.setdefault("ws_corrupted_only", False)
 if isinstance(DEFAULT_CONFIG.get("price_patch_options"), dict):
     DEFAULT_CONFIG["price_patch_options"].setdefault("include_arabic_numerals", True)
     DEFAULT_CONFIG["price_patch_options"].setdefault("auto_sync_enabled", True)
@@ -1755,7 +1760,159 @@ class OverlayBridgeAPI:
     def bag_get_snapshot(self) -> dict[str, Any]:
         snap = self._app.bag.get_snapshot(d2e=self._app._get_current_d2e(), d2c=self._app._get_current_d2c())
         snap["calibrating"] = self._app.hollow_grid.is_calibrating
+        snap["panel_mode"] = self._app.bag_overlay_panel
+        snap["realm"] = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
         return snap
+
+    def bag_set_panel_mode(self, panel_mode: str = "valuation") -> dict[str, Any]:
+        pm = "waystone_mods" if str(panel_mode or "").strip().lower() == "waystone_mods" else "valuation"
+        self._app.bag_overlay_panel = pm
+        if pm == "waystone_mods" and self._app.bag.scan_mode_active:
+            self._app.bag.scan_mode_active = False
+        if self._app.bag_visible:
+            self._app._sync_bag_positions_and_grid()
+        bag_snap = self.bag_get_snapshot()
+        ws_snap = self.ws_get_snapshot()
+        self._app._push_bag_js("onPanelModeChanged", {"panel_mode": pm, "bag": bag_snap, "waystone": ws_snap})
+        return {"ok": True, "panel_mode": pm, "bag_snapshot": bag_snap, "ws_snapshot": ws_snap}
+
+    # ---------- v2.10.2.7 国际服官方接口 · 引路石图标直显词缀数量（一眼挑 8词 / 9词图） ----------
+    def ws_get_snapshot(self) -> dict[str, Any]:
+        snap = self._app.waystone_grid.get_snapshot()
+        snap["calibrating"] = self._app.hollow_grid.is_calibrating
+        snap["auto_hide_outside_game"] = bool(self._app.cfg.get("bag_auto_hide_outside_game", True))
+        snap["panel_mode"] = self._app.bag_overlay_panel
+        snap["has_poesessid"] = bool(str(self._app.cfg.get("global_poesessid") or "").strip())
+        return snap
+
+    def ws_list_tabs(self) -> dict[str, Any]:
+        realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        if realm == "cn":
+            snap = self.ws_get_snapshot()
+            self._app.push_waystone_update(snap)
+            return {"ok": False, "cn_unsupported": True, "error": CN_UNSUPPORTED_MSG, "tabs": [], "snapshot": snap}
+        ck = str(self._app.cfg.get("global_poesessid") or "").strip()
+        league = str(self._app.cfg.get("global_league") or "Conquerors of Wraeclast").strip()
+        acct = str(self._app.cfg.get("account_name_global") or "").strip()
+        res = self._app.waystone_grid.list_stash_tabs(ck, league, account_name=acct, realm=realm)
+        if res.get("ok") and res.get("account") and not acct:
+            self._app.cfg.update({"account_name_global": str(res["account"])})
+        snap = self.ws_get_snapshot()
+        res["snapshot"] = snap
+        self._app.push_waystone_update(snap)
+        return res
+
+    def ws_sync_tab(
+        self,
+        tab_index: int = -1,
+        min_mods: Any = None,
+        safe_only: Any = None,
+        corrupted_only: Any = None,
+    ) -> dict[str, Any]:
+        realm = "cn" if str(self._app.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        if realm == "cn":
+            snap = self.ws_get_snapshot()
+            self._app.push_waystone_update(snap)
+            return {"ok": False, "cn_unsupported": True, "error": CN_UNSUPPORTED_MSG, "snapshot": snap}
+        self._app.bag_overlay_panel = "waystone_mods"
+        if self._app.bag.scan_mode_active:
+            self._app.bag.scan_mode_active = False
+        if min_mods is not None or safe_only is not None or corrupted_only is not None:
+            self._app.waystone_grid.set_filter(
+                min_mods=int(min_mods) if min_mods is not None else None,
+                safe_only=bool(safe_only) if safe_only is not None else None,
+                corrupted_only=bool(corrupted_only) if corrupted_only is not None else None,
+            )
+        ck = str(self._app.cfg.get("global_poesessid") or "").strip()
+        league = str(self._app.cfg.get("global_league") or "Conquerors of Wraeclast").strip()
+        acct = str(self._app.cfg.get("account_name_global") or "").strip()
+        char = str(self._app.cfg.get("bag_character_name") or "").strip()
+        det = str((self._app.watcher.get_snapshot() or {}).get("detected_character") or "")
+        t_idx = int(tab_index if tab_index is not None else -1)
+        res = self._app.waystone_grid.sync_waystone_tab(
+            ck,
+            league,
+            tab_index=t_idx,
+            mode="auto",
+            account_name=acct,
+            char_name=char,
+            detected_char=det,
+            realm=realm,
+        )
+        if res.get("ok"):
+            self._app.cfg.update({"ws_last_tab_index": t_idx})
+            if res.get("account") and not acct:
+                self._app.cfg.update({"account_name_global": str(res["account"])})
+        snap = self.ws_get_snapshot()
+        res["snapshot"] = snap
+        self._app.push_waystone_update(snap)
+        return res
+
+    def ws_set_filter(self, min_mods: int = 0, safe_only: bool = False, corrupted_only: bool = False) -> dict[str, Any]:
+        self._app.waystone_grid.set_filter(
+            min_mods=int(min_mods or 0),
+            safe_only=bool(safe_only),
+            corrupted_only=bool(corrupted_only),
+        )
+        snap = self.ws_get_snapshot()
+        self._app.push_waystone_update(snap)
+        return {"ok": True, "snapshot": snap}
+
+    def ws_load_demo(self, grid_mode: str = "stash12") -> dict[str, Any]:
+        self._app.bag_overlay_panel = "waystone_mods"
+        if self._app.bag.scan_mode_active:
+            self._app.bag.scan_mode_active = False
+        self._app.waystone_grid.load_demo_waystones(mode=str(grid_mode or "stash12"))
+        snap = self.ws_get_snapshot()
+        if not self._app.bag_visible:
+            self._app.set_bag_visible(True)
+        else:
+            self._app.push_waystone_update(snap)
+        return {"ok": True, "snapshot": snap}
+
+    def ws_clear(self) -> dict[str, Any]:
+        self._app.waystone_grid.clear()
+        snap = self.ws_get_snapshot()
+        self._app.push_waystone_update(snap)
+        return {"ok": True, "snapshot": snap}
+
+    def ws_show_overlay(self, auto_demo: bool = False) -> dict[str, Any]:
+        self._app.bag_overlay_panel = "waystone_mods"
+        if self._app.bag.scan_mode_active:
+            self._app.bag.scan_mode_active = False
+        if auto_demo and not self._app.waystone_grid.all_cells:
+            self._app.waystone_grid.load_demo_waystones(mode="stash12")
+        self._app.set_bag_visible(True)
+        snap = self.ws_get_snapshot()
+        self._app._push_bag_js("onPanelModeChanged", {"panel_mode": "waystone_mods", "bag": self.bag_get_snapshot(), "waystone": snap})
+        return {"ok": True, "visible": True, "snapshot": snap}
+
+    def ws_hide_overlay(self) -> dict[str, Any]:
+        self._app.set_bag_visible(False)
+        return {"ok": True, "visible": False}
+
+    def ws_toggle_calibrate(self) -> dict[str, Any]:
+        next_cal = not self._app.hollow_grid.is_calibrating
+        self._app.set_bag_calibrating(next_cal)
+        snap = self.ws_get_snapshot()
+        self._app.push_waystone_update(snap)
+        return {"ok": True, "calibrating": self._app.hollow_grid.is_calibrating, "snapshot": snap}
+
+    def ws_reset_rect(self) -> dict[str, Any]:
+        _, _, mw, mh = get_window_monitor_rect(self._app.last_game_hwnd)
+        cur_mode = self._app.waystone_grid.grid_mode if self._app.bag_overlay_panel == "waystone_mods" else self._app.bag.mode
+        cfg_key = "bag_grid_rect" if cur_mode == "bag" else "stash_grid_rect"
+        self._app.cfg.update({cfg_key: []})
+        self._app.bag.get_rect(mw, mh, mode=cur_mode)
+        if self._app.bag_visible:
+            self._app._sync_bag_positions_and_grid()
+        snap = self.ws_get_snapshot()
+        self._app.push_waystone_update(snap)
+        return {"ok": True, "snapshot": snap}
+
+    def ws_open_settings(self) -> dict[str, Any]:
+        self._app.show_window("settings")
+        return {"ok": True}
 
     def bag_set_visible(self, visible: bool) -> dict[str, Any]:
         self._app.set_bag_visible(bool(visible))
@@ -1774,11 +1931,15 @@ class OverlayBridgeAPI:
         return {"ok": True, "scan_mode_active": self._app.bag.scan_mode_active, "snapshot": snap}
 
     def bag_set_mode(self, mode: str) -> dict[str, Any]:
+        prev_panel = self._app.bag_overlay_panel
+        self._app.bag_overlay_panel = "valuation"
         self._app.bag.set_mode(str(mode or "bag"))
         if self._app.bag_visible:
             self._app._sync_bag_positions_and_grid()
         snap = self.bag_get_snapshot()
         self._app.push_bag_update(snap)
+        if prev_panel != "valuation":
+            self._app._push_bag_js("onPanelModeChanged", {"panel_mode": "valuation", "bag": snap, "waystone": self.ws_get_snapshot()})
         return {"ok": True, "mode": self._app.bag.mode, "snapshot": snap}
 
     def bag_set_calibrating(self, enabled: bool) -> dict[str, Any]:
@@ -1798,9 +1959,12 @@ class OverlayBridgeAPI:
 
     def bag_set_auto_hide(self, enabled: bool) -> dict[str, Any]:
         self._app.cfg.update({"bag_auto_hide_outside_game": bool(enabled)})
-        self._app.bag.status_hint = "已开启切出游戏自动隐藏浮层（切回 PoE2 秒显）。" if enabled else "已关闭切屏自动隐藏（浮层常驻屏幕最前）。"
+        hint = "已开启切出游戏自动隐藏浮层（切回 PoE2 秒显）。" if enabled else "已关闭切屏自动隐藏（浮层常驻屏幕最前）。"
+        self._app.bag.status_hint = hint
+        self._app.waystone_grid.status_hint = hint
         snap = self.bag_get_snapshot()
         self._app.push_bag_update(snap)
+        self._app.push_waystone_update()
         return {"ok": True, "snapshot": snap}
 
     def bag_list_characters(self) -> dict[str, Any]:
@@ -2008,6 +2172,8 @@ class PoE2LabOverlayApp:
         self.farming = FarmingLedger(self.cfg)
         self.stash = StashValuationEngine(cfg=self.cfg)
         self.bag = BagValuationManager(self.cfg)
+        self.waystone_grid = WaystoneGridManager(self.cfg)
+        self.bag_overlay_panel: str = "valuation"  # "valuation" | "waystone_mods"
         self.hollow_grid = HollowGridOverlay(
             on_rect_changed=self._on_hollow_rect_changed,
             on_calibration_done=self._on_hollow_calibration_done,
@@ -2200,6 +2366,9 @@ class PoE2LabOverlayApp:
         self.push_hud_update()
         if self.bag_visible:
             self.push_bag_update()
+            self.push_waystone_update()
+        elif self.bag_window and self._bag_ready.is_set():
+            self._push_bag_js("onWaystoneUpdate", self._build_ws_snapshot_for_ui())
         self._push_market_js("onRealmChanged", {
             "realm": target_r,
             "league": realm_payload["league"],
@@ -2400,24 +2569,49 @@ class PoE2LabOverlayApp:
         self.cfg.update({"market_width": int(nw), "market_height": int(nh)})
         return {"ok": True, "w": int(nw), "h": int(nh)}
 
+    def _push_bag_js(self, fn_name: str, payload: Any) -> None:
+        if not self.bag_window or not self._bag_ready.is_set():
+            return
+        try:
+            data = json.dumps(payload, ensure_ascii=False)
+            self.bag_window.evaluate_js(f"window.PoE2BagOverlay && window.PoE2BagOverlay.{fn_name}({data});")
+        except Exception:
+            pass
+
+    def _build_ws_snapshot_for_ui(self) -> dict[str, Any]:
+        snap = self.waystone_grid.get_snapshot()
+        snap["calibrating"] = self.hollow_grid.is_calibrating
+        snap["auto_hide_outside_game"] = bool(self.cfg.get("bag_auto_hide_outside_game", True))
+        snap["panel_mode"] = self.bag_overlay_panel
+        snap["has_poesessid"] = bool(str(self.cfg.get("global_poesessid") or "").strip())
+        return snap
+
     def _on_hollow_rect_changed(self, new_rect: list[int]) -> None:
         ml, mt, _, _ = get_window_monitor_rect(self.last_game_hwnd)
         rel = [new_rect[0] - ml, new_rect[1] - mt, new_rect[2], new_rect[3]]
-        self.bag.set_rect(rel)
+        active_grid_mode = self.waystone_grid.grid_mode if self.bag_overlay_panel == "waystone_mods" else self.bag.mode
+        self.bag.set_rect(rel, mode=active_grid_mode)
         self._position_bag_bar_above_grid(new_rect)
-        self.push_bag_update()
+        if self.bag_overlay_panel == "waystone_mods":
+            self.push_waystone_update()
+        else:
+            self.push_bag_update()
 
     def _on_hollow_calibration_done(self) -> None:
-        self.bag.status_hint = "框位校准已保存并恢复硬件点击穿透！"
-        self.push_bag_update()
+        if self.bag_overlay_panel == "waystone_mods":
+            self.waystone_grid.status_hint = "框位校准已保存并恢复硬件点击穿透！"
+            self.push_waystone_update()
+        else:
+            self.bag.status_hint = "框位校准已保存并恢复硬件点击穿透！"
+            self.push_bag_update()
 
     def _position_bag_bar_above_grid(self, abs_grid_rect: list[int]) -> None:
         bhwnd = self._get_bag_hwnd()
         if not bhwnd:
             return
         ml, mt, mw, mh = get_monitor_full_rect(abs_grid_rect[0] + abs_grid_rect[2] // 2, abs_grid_rect[1] + abs_grid_rect[3] // 2)
-        bar_w = max(648, min(mw - 16, abs_grid_rect[2] + 8))
-        bar_h = 122
+        bar_w = max(696, min(mw - 16, abs_grid_rect[2] + 8))
+        bar_h = 156
         bx = max(ml + 8, min(ml + mw - bar_w - 8, abs_grid_rect[0] + (abs_grid_rect[2] - bar_w) // 2))
         by = abs_grid_rect[1] - bar_h - 6
         if by < mt + 6:
@@ -2425,11 +2619,34 @@ class PoE2LabOverlayApp:
         position_floating_window(bhwnd, bx, by, bar_w, bar_h, opacity=0.95, clickthrough=False, activate=False)
 
     def _sync_bag_positions_and_grid(self, snap: dict[str, Any] | None = None) -> None:
-        s = snap or self.bag.get_snapshot(d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
         ml, mt, mw, mh = get_window_monitor_rect(self.last_game_hwnd)
+        show_now = bool(self.bag_visible and not self._bag_auto_hidden)
+
+        if self.bag_overlay_panel == "waystone_mods":
+            ws = snap if (isinstance(snap, dict) and snap.get("panel_mode") == "waystone_mods") else self.waystone_grid.get_snapshot()
+            ws_mode = str(ws.get("grid_mode") or "stash12")
+            rx, ry, rw, rh = self.bag.get_rect(mw, mh, mode=ws_mode)
+            abs_rect = [ml + rx, mt + ry, rw, rh]
+            self.hollow_grid.update_state(
+                visible=show_now,
+                rect=abs_rect,
+                cols=int(ws.get("cols") or 12),
+                rows=int(ws.get("rows") or 12),
+                cells=ws.get("cells") or {},
+                active_key="",
+                scan_mode_active=False,
+                is_demo=bool(ws.get("is_demo")),
+                mode_label=str(ws.get("mode_label") or "引路石仓库 12×12"),
+                display_mode="waystone_mods",
+                ws_filter_active=bool(ws.get("filter_active")),
+            )
+            if show_now:
+                self._position_bag_bar_above_grid(abs_rect)
+            return
+
+        s = snap if (isinstance(snap, dict) and snap.get("panel_mode") != "waystone_mods") else self.bag.get_snapshot(d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
         rx, ry, rw, rh = self.bag.get_rect(mw, mh)
         abs_rect = [ml + rx, mt + ry, rw, rh]
-        show_now = bool(self.bag_visible and not self._bag_auto_hidden)
         self.hollow_grid.update_state(
             visible=show_now,
             rect=abs_rect,
@@ -2440,6 +2657,8 @@ class PoE2LabOverlayApp:
             scan_mode_active=bool(s.get("scan_mode_active")),
             is_demo=bool(s.get("is_demo")),
             mode_label=str(s.get("mode_label") or "背包 12×5"),
+            display_mode="valuation",
+            ws_filter_active=False,
         )
         if show_now:
             self._position_bag_bar_above_grid(abs_rect)
@@ -2449,19 +2668,28 @@ class PoE2LabOverlayApp:
             self.set_bag_visible(True)
         self._bag_auto_hidden = False
         self.hollow_grid.update_state(calibrating=bool(enabled))
-        self.push_bag_update()
+        if self.bag_overlay_panel == "waystone_mods":
+            self.push_waystone_update()
+        else:
+            self.push_bag_update()
+
+    def push_waystone_update(self, ws_snap: dict[str, Any] | None = None) -> None:
+        ws = ws_snap or self._build_ws_snapshot_for_ui()
+        ws["calibrating"] = self.hollow_grid.is_calibrating
+        ws["panel_mode"] = self.bag_overlay_panel
+        if self.bag_overlay_panel == "waystone_mods":
+            self._sync_bag_positions_and_grid(ws)
+        self._push_bag_js("onWaystoneUpdate", ws)
 
     def push_bag_update(self, snap: dict[str, Any] | None = None) -> None:
         s = snap or self.bag.get_snapshot(d2e=self._get_current_d2e(), d2c=self._get_current_d2c())
         s["calibrating"] = self.hollow_grid.is_calibrating
+        s["panel_mode"] = self.bag_overlay_panel
+        s["realm"] = "cn" if str(self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
         self._push_js("onBagUpdated", s)
-        self._sync_bag_positions_and_grid(s)
-        if self.bag_window and self._bag_ready.is_set():
-            try:
-                data = json.dumps(s, ensure_ascii=False)
-                self.bag_window.evaluate_js(f"window.PoE2BagOverlay && window.PoE2BagOverlay.onBagUpdate({data});")
-            except Exception:
-                pass
+        if self.bag_overlay_panel == "valuation":
+            self._sync_bag_positions_and_grid(s)
+        self._push_bag_js("onBagUpdate", s)
 
     def set_bag_visible(self, visible: bool) -> None:
         self.bag_visible = bool(visible)
@@ -2487,7 +2715,12 @@ class PoE2LabOverlayApp:
                 if self._get_bag_hwnd():
                     break
                 time.sleep(0.04)
-            self.push_bag_update()
+            if self.bag_overlay_panel == "waystone_mods":
+                self.push_waystone_update()
+                self._push_bag_js("onPanelModeChanged", {"panel_mode": "waystone_mods", "waystone": self._build_ws_snapshot_for_ui()})
+            else:
+                self.push_bag_update()
+                self._push_bag_js("onWaystoneUpdate", self._build_ws_snapshot_for_ui())
         except Exception:
             pass
 
@@ -2506,7 +2739,8 @@ class PoE2LabOverlayApp:
                         self._sync_bag_positions_and_grid()
                     continue
                 # 校准模式或演示预览时不自动隐藏，方便在桌面调校
-                if self.hollow_grid.is_calibrating or self.bag.is_demo:
+                in_demo_now = self.waystone_grid.is_demo if self.bag_overlay_panel == "waystone_mods" else self.bag.is_demo
+                if self.hollow_grid.is_calibrating or in_demo_now:
                     continue
                 fg_hwnd, fg_title = get_foreground_window_info()
                 in_poe2 = is_poe2_window(fg_hwnd)
@@ -3749,16 +3983,16 @@ class PoE2LabOverlayApp:
             )
             self.drop_window.events.loaded += self._on_drop_loaded
 
-        # 预热游戏内镂空网格的紧凑交互控制顶条 (Alt+B / F2 上架引导；实际网格由 Win32 HollowGridOverlay 真镂空渲染)
+        # 预热游戏内镂空网格的紧凑交互控制顶条 (Alt+B / F2 上架引导 / 国际服引路石词缀数直显)
         ui_bag = ui_root / "bag_overlay.html"
         if ui_bag.is_file():
             self.bag_window = webview.create_window(
                 title=BAG_WINDOW_TITLE,
                 url=str(ui_bag),
                 js_api=api,
-                width=656,
-                height=122,
-                min_size=(580, 110),
+                width=696,
+                height=156,
+                min_size=(620, 148),
                 frameless=True,
                 easy_drag=False,
                 on_top=True,

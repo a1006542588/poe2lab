@@ -43,7 +43,24 @@
     { id: "want_pack", kind: "want", label: "高怪物群规模 / 稀有怪", cn: "怪物群|稀有怪物", en: "pack size|rare monsters" },
     { id: "want_breach", kind: "want", label: "含裂隙 / 仪式 / 惊悸", cn: "裂隙|仪式|惊悸|亢奋", en: "breach|ritual|delirious" },
     { id: "want_waystone", kind: "want", label: "高引路石掉落几率", cn: "引路石", en: "waystone" },
+    { id: "want_corrupted", kind: "want", label: "已腐化 (瓦尔 8词/9词常见)", cn: "已腐化", en: "corrupted" },
+    { id: "want_zero_revive", kind: "want", label: "0 复活 (高词缀满词图)", cn: "复活.*0", en: "revives.*0" },
   ];
+
+  const WAYSTONE_REGEX_QUICK_PRESETS = {
+    high_mod_safe: {
+      label: "8词/9词高词缀引路石 (含避坑)",
+      en: '"corrupted" "revives.*0|quantity|rarity.*([89]\\d|\\d{3})|drop.*[3-9]\\d\\d" "!cannot reg|maximum player res|penetrates"',
+      cn: '"已腐化" "复活.*0|数量|稀有度.*([89]\\d|\\d{3})|引路石.*[3-9]\\d\\d" "!无法(回复|再生)|抗性上限|穿透"',
+      selectedIds: ["want_corrupted", "want_zero_revive", "want_quant", "no_regen", "minus_max", "elem_pen"],
+    },
+    high_mod_raw: {
+      label: "8词/9词纯高词缀引路石",
+      en: '"corrupted" "revives.*0|quantity|rarity.*([89]\\d|\\d{3})|drop.*[3-9]\\d\\d"',
+      cn: '"已腐化" "复活.*0|数量|稀有度.*([89]\\d|\\d{3})|引路石.*[3-9]\\d\\d"',
+      selectedIds: ["want_corrupted", "want_zero_revive", "want_quant"],
+    },
+  };
 
   const CAMPAIGN_10 = [
     { id: "a1_beira", act: "第一章", zone: "清风原野", boss: "腐烂群落的贝拉", reward: "永久 +10% 冰霜抗性", pts: 0, spirit: 0 },
@@ -136,6 +153,7 @@
     activeWhisper: null,
     regexLang: "cn",
     regexSelected: new Set(["no_regen", "minus_max"]),
+    regexQuickPreset: null,
     campFilter: "all",
   };
 
@@ -331,6 +349,18 @@
       cBadge.textContent = isCn ? "当前激活服区" : "备用服区 · 点击展开";
       cBadge.className = "pill realm-block-badge" + (isCn ? " pill-crimson" : "");
     }
+
+    // Waystone Mod-Count Overlay entry buttons: clearly gated/tagged in CN realm
+    document.querySelectorAll('[data-ws-grid-btn="1"]').forEach((btn) => {
+      btn.style.opacity = isCn ? "0.68" : "1";
+      btn.title = isCn
+        ? "引路石仓库词缀数直显仅国际服官方接口支持（腾讯国服暂未开放 PoE2 仓库 API；点击可预览演示或切换国际服使用）"
+        : "国际服官方接口直读仓库/背包引路石：在图标上直接叠加超大 8词/9词 数字与致命高危警示（支持 12×12 / 24×24 四倍大仓）";
+    });
+    document.querySelectorAll('[data-ws-realm-badge="1"]').forEach((badge) => {
+      badge.textContent = isCn ? "仅国际服" : "国际服";
+      badge.className = "pill " + (isCn ? "pill-crimson" : "pill-cyan");
+    });
   }
 
   function renderRealmAndTelemetry() {
@@ -3582,14 +3612,27 @@
   }
 
   function toggleRegexOpt(id) {
+    STATE.regexQuickPreset = null;
     if (STATE.regexSelected.has(id)) STATE.regexSelected.delete(id);
     else STATE.regexSelected.add(id);
     renderRegexBuilder();
   }
 
   function clearRegex() {
+    STATE.regexQuickPreset = null;
     STATE.regexSelected.clear();
     renderRegexBuilder();
+  }
+
+  async function applyWaystoneHighModRegex(presetKey) {
+    const preset = WAYSTONE_REGEX_QUICK_PRESETS[presetKey] || WAYSTONE_REGEX_QUICK_PRESETS.high_mod_safe;
+    STATE.regexQuickPreset = presetKey in WAYSTONE_REGEX_QUICK_PRESETS ? presetKey : "high_mod_safe";
+    STATE.regexSelected = new Set(preset.selectedIds || []);
+    renderRegexBuilder();
+    const val = document.getElementById("regex-output")?.value || "";
+    if (val) {
+      await copyRaw(val, preset.label);
+    }
   }
 
   function renderRegexBuilder() {
@@ -3600,6 +3643,11 @@
     const bEn = document.getElementById("rx-lang-en");
     if (bCn) bCn.className = "btn btn-sm " + (STATE.regexLang === "cn" ? "btn-primary" : "btn-ghost");
     if (bEn) bEn.className = "btn btn-sm " + (STATE.regexLang === "en" ? "btn-primary" : "btn-ghost");
+
+    const bQuickSafe = document.getElementById("btn-rx-ws-high-safe");
+    const bQuickRaw = document.getElementById("btn-rx-ws-high-raw");
+    if (bQuickSafe) bQuickSafe.className = "btn btn-sm" + (STATE.regexQuickPreset === "high_mod_safe" ? " btn-primary" : "");
+    if (bQuickRaw) bQuickRaw.className = "btn btn-sm " + (STATE.regexQuickPreset === "high_mod_raw" ? "btn-primary" : "btn-ghost");
 
     if (grid) {
       grid.innerHTML = REGEX_PRESETS.map((p) => {
@@ -3613,18 +3661,24 @@
       }).join("");
     }
 
-    const avoids = [];
-    const wants = [];
-    REGEX_PRESETS.forEach((p) => {
-      if (!STATE.regexSelected.has(p.id)) return;
-      const tok = STATE.regexLang === "en" ? p.en : p.cn;
-      if (p.kind === "avoid") avoids.push(tok);
-      else wants.push(tok);
-    });
-    const parts = [];
-    if (avoids.length) parts.push(`"!${avoids.join("|")}"`);
-    if (wants.length) parts.push(`"${wants.join("|")}"`);
-    const regexStr = parts.join(" ");
+    let regexStr = "";
+    if (STATE.regexQuickPreset && WAYSTONE_REGEX_QUICK_PRESETS[STATE.regexQuickPreset]) {
+      const qp = WAYSTONE_REGEX_QUICK_PRESETS[STATE.regexQuickPreset];
+      regexStr = STATE.regexLang === "en" ? qp.en : qp.cn;
+    } else {
+      const avoids = [];
+      const wants = [];
+      REGEX_PRESETS.forEach((p) => {
+        if (!STATE.regexSelected.has(p.id)) return;
+        const tok = STATE.regexLang === "en" ? p.en : p.cn;
+        if (p.kind === "avoid") avoids.push(tok);
+        else wants.push(tok);
+      });
+      const parts = [];
+      if (avoids.length) parts.push(`"!${avoids.join("|")}"`);
+      if (wants.length) parts.push(`"${wants.join("|")}"`);
+      regexStr = parts.join(" ");
+    }
     if (out) out.value = regexStr;
     if (lenLbl) {
       lenLbl.textContent = `${regexStr.length} / 250 字符`;
@@ -6221,9 +6275,20 @@
 
   async function openBagOverlay(mode) {
     if (mode) await apiCall("bag_set_mode", mode);
+    else await apiCall("bag_set_panel_mode", "valuation");
     await apiCall("bag_set_visible", true);
     const lbl = mode === "stash12" ? "12×12 仓库" : (mode === "stash24" ? "24×24 大仓" : "12×5 背包");
     toast(`已呼出游戏内真镂空穿透 ${lbl} 浮层：点「校准框位」贴合游戏格子，再开「扫包」悬停按 Ctrl+C 静默贴价！`);
+  }
+
+  async function openWaystoneModOverlay() {
+    const isCn = STATE.config.realm === "cn";
+    await apiCall("ws_show_overlay", false);
+    if (isCn) {
+      toast("引路石仓库词缀数直显仅国际服官方接口支持（已打开浮层，可切回国际服直读或点「演示」预览效果）");
+    } else {
+      toast("已呼出「引路石词缀数直显」浮层：点击「拉取仓库页列表」→「一键直读词缀数」，一眼挑 8词/9词 图！");
+    }
   }
 
   async function openMarketOverlay(prefillParams, autoSearch) {
@@ -6482,6 +6547,7 @@
     setRegexLang,
     toggleRegexOpt,
     clearRegex,
+    applyWaystoneHighModRegex,
     copyRegex,
     toggleCamp,
     switchCampChar,
@@ -6589,6 +6655,7 @@
       }
     },
     openBagOverlay,
+    openWaystoneModOverlay,
     openMarketOverlay,
     openDropAtlas,
     openAffinityDict,

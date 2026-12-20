@@ -50,6 +50,8 @@ CRAFT_CURRENCIES: list[dict[str, Any]] = [
     {"id": "quality", "name": "品质强化 +20%", "group": "基底/终极", "icon": "Currency_CurrencyUpgradeToMagic.webp", "desc": "磨刀石/护甲片/蚀刻器：直接拉满底材品质至 +20%", "min_mod_lvl": 0},
     {"id": "socket", "name": "工匠石 +1孔", "group": "基底/终极", "icon": "Currency_CurrencyAddModToMagic.webp", "desc": "为装备打 1 个符文/灵魂核心插槽（常规上限 2 孔）", "min_mod_lvl": 0},
     {"id": "divine", "name": "神圣石", "group": "基底/终极", "icon": "Currency_CurrencyRerollRare.webp", "desc": "重 Roll 所有显性词缀区间数值", "min_mod_lvl": 0},
+    {"id": "astrid_dual_craft", "name": "阿斯特丽德的创造(双工艺)", "group": "基底/终极", "icon": "Currency_CurrencyAddModToMagic.webp", "desc": "元做装绑定符文（Astrid's Creativity，未腐化/圣化前镶嵌进空孔）：解锁 +1 工艺词缀上限（共 2 条工艺槽，支持双精华或精华+合金双工艺制作）", "min_mod_lvl": 0},
+    {"id": "forgemark", "name": "1.0 熔炉印记 / 血瓶", "group": "基底/终极", "icon": "Currency_CurrencyUpgradeToUnique.webp", "desc": "1.0 征服者重铸台印记（Sanguar Resin 升阶印记 / 高阶·完美熔炉印记 / 领主血瓶）：将指定词缀升阶或定向转为破裂词缀，并重置已亵渎标记允许二次深渊亵渎", "min_mod_lvl": 0},
     {"id": "vaal", "name": "瓦尔宝珠", "group": "基底/终极", "icon": "Currency_Omens_OmenOnAbyssVeilAllAndCorrupt.webp", "desc": "腐化锁定（概率出瓦尔附魔 / +1 额外孔 / 词缀变异）", "min_mod_lvl": 0},
     # --- 亵渎骨头（全部 11 种，真实官方门槛：啃噬≤64 / 遗存无下限 / 远古≥40 / 异变锁骨专属异界池） ---
     {"id": "bone_jaw_gnawed", "name": "啃噬颚骨", "group": "亵渎", "bone_scope": "weapon", "icon": "Currency_Abyss_GnawedJawbone.webp", "desc": "物等 ≤64 稀有武器/箭袋：附加 1 条渎灵词缀", "min_mod_lvl": 0, "max_item_lvl": 64},
@@ -295,7 +297,14 @@ def get_essences_for_category(db: ModDatabase, category: str) -> list[dict]:
             continue
         if m.get("affix_type") not in ("前缀", "后缀"):
             continue
-        is_perfect = "Perfect" in src or "完美" in (m.get("name") or "")
+        is_perfect = (
+            ("Perfect" in src)
+            or ("完美" in src)
+            or ("合金" in src)
+            or ("Alloy" in src)
+            or ("完美" in (m.get("name") or ""))
+            or ("合金" in (m.get("name") or ""))
+        )
         out.append({
             "name": m.get("name") or m.get("text", "")[:16],
             "source": src or "精华",
@@ -485,6 +494,12 @@ def apply_craft_action(
         )
         if not chosen:
             return {"ok": False, "item": st, "error": "未选择该部位有效的符文或灵魂核心"}
+        is_bound_rune = any(
+            k in (chosen.get("name") or "")
+            for k in ("阿斯特丽德", "Astrid", "瑟尔", "Serle", "奥杜尔的遗产", "Aldur", "渡鸦之触", "Raven-Touched")
+        )
+        if is_bound_rune and (st.get("corrupted") or st.get("sanctified")):
+            return {"ok": False, "item": st, "error": f"0.5.4+ 绑定符文【{chosen['name']}】禁止插入已腐化或已圣化的装备！"}
         if len(st["runes"]) >= int(st["sockets"]):
             # PoE2 0.2+ 允许新符文覆盖最早一颗符文
             replaced = st["runes"].pop(0)
@@ -519,17 +534,28 @@ def apply_craft_action(
         if any(str(f) in occ for f in ess["mod_family"]):
             return {"ok": False, "item": st, "error": f"已存在互斥词缀族，无法再次附加「{ess['name']}」"}
 
-        # 0.5.0 单工艺词缀硬上限校验（所有精华与 13 种合金共享 1 槽；除非先移除或镶嵌 Astrid's Creativity）
-        has_crafted = any(
-            m.get("crafted") or "精华" in (m.get("source") or "") or "Alloy" in (m.get("source") or "")
+        # 0.5.0–1.0.0 工艺词缀上限校验（默认 1 条；镶嵌阿斯特丽德的创造后解锁双工艺上限 2 条）
+        crafted_count = sum(
+            1
             for m in (st["prefixes"] + st["suffixes"])
+            if m.get("crafted")
+            or "精华" in (m.get("source") or "")
+            or "Alloy" in (m.get("source") or "")
+            or "合金" in (m.get("source") or "")
         )
         has_astrid = any("Astrid" in (r.get("name") or "") or "阿斯特丽德" in (r.get("name") or "") for r in (st.get("runes") or []))
-        if has_crafted and not has_astrid:
+        max_crafted = 2 if has_astrid else 1
+        if crafted_count >= max_crafted:
+            if not has_astrid:
+                return {
+                    "ok": False,
+                    "item": st,
+                    "error": "PoE2 0.5.0+ 默认每件装备同时仅限 1 条工艺词缀（精华与 13 种合金共享槽位，渎灵独立计算）；请先空孔镶嵌「阿斯特丽德的创造 (Astrid's Creativity)」解锁双工艺上限（2 槽），或先剥离/洗掉原工艺词缀",
+                }
             return {
                 "ok": False,
                 "item": st,
-                "error": "PoE2 0.5.0+ 每件装备同时仅限 1 条工艺词缀（精华与 13 种合金共享槽位，渎灵独立计算），请先剥离/洗掉原工艺词缀",
+                "error": "当前装备已达「阿斯特丽德的创造」双工艺词缀上限（2/2 条），请先洗掉 1 条工艺词缀后再替换",
             }
 
         # 完美精华 / 13 种合金：仅可用于稀有装备，先移除 1 条非破裂词缀（支持左旋/右旋结晶预兆）再附加确定性词缀
@@ -616,6 +642,72 @@ def apply_craft_action(
         st["quality"] = 20
         _spend(curr["name"])
         return {"ok": True, "item": st, "log": "已将底材品质强化至 +20%", "consumed_omens": []}
+
+    # --- 阿斯特丽德的创造（元做装双工艺绑定符文：解锁 +1 工艺词缀上限） ---
+    if action == "astrid_dual_craft":
+        if st.get("corrupted") or st.get("sanctified"):
+            return {"ok": False, "item": st, "error": "0.5.4+ 绑定符文【阿斯特丽德的创造】禁止插入已腐化或已圣化的装备"}
+        cur_sock = int(st.get("sockets") or 0)
+        if cur_sock <= 0:
+            return {"ok": False, "item": st, "error": "装备尚未打孔，请先使用【工匠石 +1孔】再镶嵌「阿斯特丽德的创造」"}
+        has_astrid = any("Astrid" in (r.get("name") or "") or "阿斯特丽德" in (r.get("name") or "") for r in (st.get("runes") or []))
+        if has_astrid:
+            return {"ok": False, "item": st, "error": "装备已镶嵌「阿斯特丽德的创造」，当前已处于双工艺上限（最多 2 条工艺词缀）"}
+        if len(st["runes"]) >= cur_sock:
+            return {"ok": False, "item": st, "error": "当前插槽已满，请先留出 1 个空插槽以镶嵌绑定符文「阿斯特丽德的创造」"}
+        st["runes"].append({"name": "阿斯特丽德的创造", "text": "可以有1 个额外工艺词缀"})
+        _spend("阿斯特丽德的创造")
+        return {
+            "ok": True,
+            "item": st,
+            "log": f"镶嵌元做装绑定符文【阿斯特丽德的创造】（{len(st['runes'])}/{cur_sock} 孔）：已解锁双工艺上限（最多 2 条工艺词缀，支持双精华或精华+合金组合）！",
+            "consumed_omens": [],
+        }
+
+    # --- 1.0 熔炉印记 / 血瓶（Forgemarks / Sanguar Resin / Bloodvials，重铸台转化破裂并重置已亵渎状态） ---
+    if action == "forgemark":
+        if st["rarity"] not in ("magic", "rare") or (not st["prefixes"] and not st["suffixes"]):
+            return {"ok": False, "item": st, "error": "1.0 熔炉印记 / 血瓶需作用于至少含 1 条显式词缀的魔法或稀有装备"}
+        ilvl_cur = int(st.get("item_level") or 82)
+        if ilvl_cur <= 35:
+            # Sanguar Resin / Thread / Oil 升级印记：前/后缀皆可升 +1 阶并转为破裂
+            cands = _removable_candidates(st, None)
+            if not cands:
+                return {"ok": False, "item": st, "error": "没有可被熔炉印记处理的非破裂词缀"}
+            b, idx = random.choice(cands)
+            target = st[b][idx]
+            target["fractured"] = True
+            if int(target.get("tier") or 0) > 1:
+                target["tier"] = int(target["tier"]) - 1
+            st["conqueror_reforged"] = True
+            _spend(curr["name"])
+            return {
+                "ok": True,
+                "item": st,
+                "log": f"使用【1.0 升级熔炉印记 (Sanguar Resin/Thread)】重铸台结算：将 [{target['affix_type']}]{target['rolled_text']} 升阶并转为破裂锁定！",
+                "consumed_omens": [],
+            }
+        # 终局 iLvl 65+ 高阶/完美熔炉印记或领主血瓶：仅替换后缀，保底生成高阶破裂后缀并重置已亵渎标记
+        suf_cands = _removable_candidates(st, "suffixes")
+        if not suf_cands:
+            return {"ok": False, "item": st, "error": "终局高阶/完美熔炉印记与领主血瓶仅可标记非破裂「后缀」进行重铸转化"}
+        b, idx = random.choice(suf_cands)
+        removed = st[b].pop(idx)
+        pool = query_available_pool(db, st, affix_filter="后缀", min_mod_lvl=50)
+        picked = _weighted_pick(pool)
+        if not picked:
+            st[b].insert(idx, removed)
+            return {"ok": False, "item": item, "error": "当前后缀池无可用高阶熔炉印记替换词缀"}
+        added = _append_mod(st, picked)
+        added["fractured"] = True
+        st["conqueror_reforged"] = True
+        _spend(curr["name"])
+        return {
+            "ok": True,
+            "item": st,
+            "log": f"使用【1.0 熔炉印记 / 领主血瓶】重铸台结算：移除后缀 {removed['rolled_text']} → 生成破裂后缀 [{added['affix_type']}]{added['rolled_text']}（并覆盖重置已亵渎标记，允许二次深渊亵渎！）",
+            "consumed_omens": [],
+        }
 
     # --- 工匠石打孔 ---
     if action == "socket":
@@ -936,8 +1028,12 @@ def apply_craft_action(
         max_ilvl_cap = int(curr.get("max_item_lvl") or 0)
         if max_ilvl_cap and int(st.get("item_level") or 82) > max_ilvl_cap:
             return {"ok": False, "item": st, "error": f"{curr['name']}仅限物品等级 ≤ {max_ilvl_cap} 的装备（当前 iLvl {st.get('item_level')}，请改用遗存或远古骨头）"}
-        if "abyss_rot" not in omen_set and any(m.get("desecrated") for m in (st["prefixes"] + st["suffixes"])):
-            return {"ok": False, "item": st, "error": "装备已拥有 1 条渎灵词缀（上限 1 条；请先用「光明预兆 + 剥离石」移除后再重新亵渎）"}
+        if (
+            "abyss_rot" not in omen_set
+            and not st.get("conqueror_reforged")
+            and any(m.get("desecrated") for m in (st["prefixes"] + st["suffixes"]))
+        ):
+            return {"ok": False, "item": st, "error": "装备已拥有 1 条渎灵词缀（上限 1 条；请先用「光明预兆 + 剥离石」移除，或经 1.0 熔炉印记重铸台重置已亵渎状态后再重新亵渎）"}
         item_scope = _category_bone_scope(st.get("category") or "")
         bone_scope = curr.get("bone_scope")
         if bone_scope and bone_scope != item_scope:
@@ -998,6 +1094,8 @@ def apply_craft_action(
             if picked2 and int(picked2.get("level") or 0) > int(picked.get("level") or 0):
                 picked = picked2
         added = _append_mod(st, picked, desecrated=True)
+        if st.get("conqueror_reforged"):
+            st["conqueror_reforged"] = False
         _spend(curr["name"])
         omen_txt = f"（触发 {'+'.join(_OMEN_BY_ID[o]['name'] for o in consumed)}）" if consumed else ""
         return {
@@ -1037,16 +1135,22 @@ def apply_craft_action(
     return {"ok": False, "item": st, "error": "不支持的动作"}
 
 
-def format_sim_item_for_ai(item: dict, goal_text: str = "") -> str:
-    """将仿真做装台的当前装备状态序列化为结构化中文提示词，交给 AI 做装军师分析。"""
+def format_sim_item_for_ai(item: dict, goal_text: str = "", *, as_target: bool = False) -> str:
+    """将仿真做装台的当前装备状态（或反推目标成品规格）序列化为结构化中文提示词。"""
     rarity_zh = {"normal": "普通（白装）", "magic": "魔法（蓝装）", "rare": "稀有（黄装）", "unique": "传奇（暗金）"}.get(item.get("rarity", "rare"), "稀有")
+    has_astrid = any("Astrid" in (r.get("name") or "") or "阿斯特丽德" in (r.get("name") or "") for r in (item.get("runes") or []))
+    if as_target:
+        header = "以下是用户希望逆向制作的目标成品装备规格（⚠️ 这是最终目标成品，绝非手上待改半成品！请严格从纯净白底或预破裂底材起步反推全流程做装方案）："
+    else:
+        header = "我正在 PoE2 仿真做装台制作一件装备，请以资深做装专家身份诊断当前胚子，并结合本地词缀权重、29 种预兆（Omen）、普通/强效/完美精华与 13 种合金（0.5/1.0 默认单工艺上限，镶嵌阿斯特丽德的创造解锁双工艺 2 槽）、破裂宝珠、1.0 熔炉印记/血瓶、11 种亵渎骨头与符文机制，给出**下一步最优操作、目标词缀精确概率与止损建议**："
     lines = [
-        "我正在 PoE2 仿真做装台制作一件装备，请以资深做装专家身份诊断当前胚子，并结合本地词缀权重、29 种预兆（Omen）、普通/强效/完美精华与 13 种合金（0.5 单工艺上限）、破裂宝珠、11 种亵渎骨头与符文机制，给出**下一步最优操作、目标词缀精确概率与止损建议**：",
+        header,
         "",
         f"- 部位分类：{item.get('category', '')} ｜ 底材：{item.get('base_name', '')} ｜ 物等：iLvl {item.get('item_level', 82)} ｜ 品质：+{item.get('quality', 0)}% ｜ 插槽：{item.get('sockets', 0)} 孔",
         f"- 稀有度：{rarity_zh}"
         + (" ｜ 已腐化锁定" if item.get("corrupted") else "")
-        + (" ｜ 已圣化锁定" if item.get("sanctified") else ""),
+        + (" ｜ 已圣化锁定" if item.get("sanctified") else "")
+        + (" ｜ 已镶嵌「阿斯特丽德的创造」（双工艺上限 2 槽）" if has_astrid else ""),
     ]
     if item.get("implicits"):
         lines.append("- 基底固有词缀：" + "；".join(item["implicits"]))
@@ -1071,21 +1175,25 @@ def format_sim_item_for_ai(item: dict, goal_text: str = "") -> str:
         flag_str = f"[{' · '.join(flags)}] " if flags else ""
         return f"{flag_str}{m['rolled_text']} (iLvl {m.get('level','?')}, 族:{','.join(m.get('mod_family') or [])})"
 
-    lines.append(f"- 当前【前缀】（{len(pre)}/3，严禁把下方前缀说成后缀）：" + ("；".join(_fmt_mod(m) for m in pre) if pre else "空"))
-    lines.append(f"- 当前【后缀】（{len(suf)}/3，严禁把下方后缀说成前缀）：" + ("；".join(_fmt_mod(m) for m in suf) if suf else "空"))
-    spent = item.get("spent") or {}
-    if spent:
-        lines.append("- 本次模拟已消耗通货：" + "，".join(f"{k}×{v}" for k, v in spent.items()))
+    slot_prefix_lbl = "目标【前缀】" if as_target else "当前【前缀】"
+    slot_suffix_lbl = "目标【后缀】" if as_target else "当前【后缀】"
+    lines.append(f"- {slot_prefix_lbl}（{len(pre)}/3，严禁把下方前缀说成后缀）：" + ("；".join(_fmt_mod(m) for m in pre) if pre else "空"))
+    lines.append(f"- {slot_suffix_lbl}（{len(suf)}/3，严禁把下方后缀说成前缀）：" + ("；".join(_fmt_mod(m) for m in suf) if suf else "空"))
+    if not as_target:
+        spent = item.get("spent") or {}
+        if spent:
+            lines.append("- 本次模拟已消耗通货：" + "，".join(f"{k}×{v}" for k, v in spent.items()))
     if goal_text.strip():
         lines.append(f"- 理想毕业目标词缀：{goal_text.strip()}")
-    lines.append("")
-    lines.append("请先调用 `calc_mod_probability` 或 `search_crafting` 查证精确权重和可用预兆，然后给出：1）当前胚子价值评估；2）下一步最推荐的具体通货+预兆组合及概率；3）备选低成本方案与止损线。")
+    if not as_target:
+        lines.append("")
+        lines.append("请先调用 `calc_mod_probability` 或 `search_crafting` 查证精确权重和可用预兆，然后给出：1）当前胚子价值评估；2）下一步最推荐的具体通货+预兆组合及概率；3）备选低成本方案与止损线。")
     return "\n".join(lines)
 
 
-CRAFT_BLUEPRINT_SYSTEM_PROMPT = """你是《流放之路 2》（PoE2）顶级商业级做装大师与数学概率专家，专精 PoE2 真实通货、29 种工艺预兆（Omen）、11 种深渊亵渎骨头、普通/强效/完美精华与 13 种合金（0.5 单工艺词缀上限）、破裂宝珠、符文镶嵌与 poe.ninja 实时市价期望成本核算。
+CRAFT_BLUEPRINT_SYSTEM_PROMPT = """你是《流放之路 2》（PoE2 Patch 1.0.0《瓦尔克拉斯征服者》）顶级商业级做装大师与数学概率专家，专精 PoE2 真实通货、29 种工艺预兆（Omen）、11 种深渊亵渎骨头、普通/强效/完美精华与 13 种合金、双工艺元符文（`阿斯特丽德的创造` / `Astrid's Creativity`）、1.0 熔炉印记/领主血瓶（`Forgemarks` / `Sanguar Resin` / `Bloodvials`）、破裂宝珠与 poe.ninja 实时市价期望成本核算。
 
-【PoE2 做装绝对红线（严禁违背或机翻！）】
+【PoE2 1.0.0 做装绝对红线（严禁违背或机翻！）】
 1. **官方中文术语红线（严禁编造山寨译名！）**：
    - `alchemy` 必须叫 **点金石**（❌严禁叫「炼金石」！）
    - `transmute` 必须叫 **蜕变石**（高阶/完美蜕变石，❌严禁叫「转化石/变形石」）
@@ -1093,21 +1201,35 @@ CRAFT_BLUEPRINT_SYSTEM_PROMPT = """你是《流放之路 2》（PoE2）顶级商
    - `regal` 必须叫 **富豪石**（高阶/完美富豪石，❌严禁叫「王者石/皇家石」）
    - `exalt` 必须叫 **崇高石**（高阶/完美崇高石）；`chaos` 必须叫 **混沌石**；`annul` 必须叫 **剥离石**；`fracture` 必须叫 **破裂宝珠**（❌非分裂石）；`divine` 必须叫 **神圣石**；`vaal` 必须叫 **瓦尔宝珠**（❌非瓦尔石）；`chance` 必须叫 **机会石**；`whittling` 必须叫 **消减预兆**（❌非雕削预兆）。
    - 预兆方向口诀：**左旋（Sinistral）= 前缀；右旋（Dextral）= 后缀**！注意 `左旋/右旋炼金预兆` 是预兆名，其搭配通货依然叫 **点金石**！
-2. **前后缀零错判铁律**：100% 严格遵守「当前仿真台装备状态」与「本地词缀权重快照」中已核验的【前缀】【后缀】与【T 级】！绝不能把后缀说成前缀。牢记：PoE2 全部单条 `+X 所有...技能等级` **100% 都是后缀**；纯固定命中值/生命上限/魔力上限/ES/护甲/闪避/移速/精魂/法伤/物伤/点伤/额外元素伤是前缀；施法/攻速/暴击/抗性/属性/魔力再生/偷取/吸纳是后缀。
-3. **高物等白底装备正统起手法（严禁无脑拍点金石！）**：
-   - 当目标是中高端/毕业词缀（如 +5 技能等级、T1 法伤/物伤、35% 移速、双 T1 ES 等）且从白装起步（`from_scratch` / `reverse_finished`）时：**绝对禁止第 1 步无脑推荐拍「点金石」随机赌 4 词缀**（点金石无词缀等级保底，点出一堆 T8 垃圾且 PoE2 无重铸石会直接污染高价底材）！
-   - 必须优先推荐 PoE2 终局正统起手：① **高阶/完美蜕变石 + 高阶/完美增幅石**（锁定高词缀等级下限）筛选出 1~2 条核心 T1/T2 词缀的魔法蓝底 → ② **核心精华（Essence）或高阶/完美富豪石**升为 3 词缀稀有黄装 → ③ 视预算接 **崇高石 + 左/右旋崇高预兆**、**完美精华 + 左/右旋结晶预兆**、**深渊亵渎骨头 + 光明预兆循环** 或 **破裂宝珠（需满 4 词缀）**。仅当用户明确要求极低预算过渡装且底材廉价时，才用点金石。
-4. **版本机制与预兆铁律（0.5.x–1.0.0 精确事实）**：
+2. **Patch 1.0.0 前后缀零错判铁律（严禁沿用 0.5 过时旧规！）**：
+   - 100% 严格遵守「装备状态」与「本地词缀权重快照」中已核验的【前缀】【后缀】与【T 级】！绝不能把前缀说成后缀，或把后缀说成前缀。
+   - **【Patch 1.0.0 施法武器 / 法器重大改版】**：**法杖（`+3全/+4单`）、长杖（`+4全/+5单`）、法器（`+1全`）的 `+法术技能等级` 已全部在「前缀」**，且法杖/长杖/法器的法伤前缀已升级为独立 **`总增 (More)`** 乘区（例如法器前缀 `法术伤害总增 19%`、`所有法术技能等级 +1`）；而**攻击武器（弓/战弩/节杖/锤/战矛/剑/匕首）、权杖（`+4召唤`）、项链（`+3`）、头盔（`+2`）、手套（`+2`）、箭袋（`+1`）的 `+技能等级` 依然在「后缀」**！
+   - **严正警告**：绝不可称 `法器 +1 所有法术技能等级` 或 `法术伤害总增 X%` 是错误/不存在词缀，也绝不可将其错判为后缀！常规其余归属：纯固定命中/生命/魔力/ES/护甲/闪避/移速/精魂/物伤/点伤/法杖额外元素伤为前缀；施法/攻速/暴击率/暴击伤害/抗性/属性/魔力再生/偷取/吸纳/法器超凡合金额外冰伤为后缀。
+3. **PoE2 1.0「双工艺 (Dual-Crafted)」与「1.0 熔炉印记 (`Forgemarks` / `Sanguar Resin` / `Bloodvials`)」终局核心策略**：
+   - **双工艺路线（Dual-Crafted Endgame Method）**：默认 0.5/1.0 每件装备受单工艺词缀硬上限约束（所有精华与 13 种合金共享 1 条工艺槽），但在未腐化/圣化前于**空插槽镶嵌元做装绑定符文 `阿斯特丽德的创造` (`Astrid's Creativity`, action_id=`astrid_dual_craft` 或 `rune`)**，即可解锁 **`+1 工艺词缀上限`（共 2 条工艺词缀槽）**！
+   - **法器 / 法杖 6 词毕业实战铁律（如 塔萨里奥法器 `高 ES% + 法术伤害总增 + +1全法术等级 + 双暴 + 额外元素伤`）**：**严禁盲目推荐连砸 10–15× 右旋崇高石纯赌！** 面对高要求 5–6 词毕业法系装备，必须优先评估并推荐 **双工艺高确定性路线**：
+     ① 先通过 `高阶/完美蜕变石 + 增幅石` 筛选蓝底（或直购已破裂核心底材）锁定 1–2 条高价值原生核心词缀（如 T1 `能量护盾提高` / 前缀 `+1 所有法术技能等级` / T1 `法术暴击伤害`）；
+     ② 工匠石打孔并在空孔镶嵌 **`阿斯特丽德的创造 (Astrid's Creativity)`** 解锁双工艺位（共 2 工艺槽）；
+     ③ 搭配 **`左/右旋结晶预兆` + 完美精华 / 强效精华 / 13 种合金**（双工艺定点灌注 2 条核心词缀，如法器前缀 `强效魔法精华` 法术伤害总增 + 后缀 `强效寻觅精华` 法术暴击率或 `超凡合金` 施法+额外冰伤）+ 独立的 **深渊亵渎骨头槽（法器用 `远古肋骨` + `深渊回响预兆`）**；
+     ④ 必要时搭配 **1.0 熔炉印记（`Forgemarks` / 升级印记 `Sanguar Resin` 限 ≤iLvl 35 升 +1 阶 / 高阶·完美熔炉印记保底 ≥Lv 30/50 破裂后缀 / 领主血瓶 `Bloodvials`，action_id=`forgemark`）** 在重铸台将指定词缀升阶或定向转为**破裂词缀**（重铸台转化后还会重置已亵渎状态，允许二次深渊亵渎！）。
+4. **满槽 / 满品质 / 成品反推 防幻觉硬红线（违反即严重事故！）**：
+   - **满槽红线**：在 `continue_base` 模式下，若装备当前前缀已满 `3/3`，**严禁**推荐任何崇高石或 `左旋崇高预兆`（必须先剥离/混沌/结晶预兆腾槽）；若后缀已满 `3/3`，**严禁**推荐任何崇高石或 `右旋崇高预兆`！
+   - **满品质红线**：若装备品质已达 `+20%`，**严禁**推荐常规补品质（`quality`）！
+   - **成品反推红线（`reverse_finished`）**：处于 `reverse_finished` 模式时，用户贴入的是想要做出的**目标成品**！**严禁说「当前胚子值得续做」「保留已有词缀」「在当前装备上直接拍崇高」**！必须从纯净 `iLvl 82+` 普通白装底材（或市集已破裂核心底材）起步规划全流程，且必须明确对比 **双工艺路线（镶嵌 `阿斯特丽德的创造`）** 与 **单工艺 + 深渊亵渎 + 破裂路线** 哪条更省钱且确定性更高！
+5. **高物等白底装备正统起手法（严禁无脑拍点金石！）**：
+   - 从白装起步（`from_scratch` / `reverse_finished`）冲中高端/毕业词缀时，**绝对禁止第 1 步无脑推荐拍「点金石」随机赌 4 词缀**（点金石无词缀等级保底，会直接污染高价底材）！
+   - 正统起手：① **高阶/完美蜕变石 + 高阶/完美增幅石**（下限 ≥44 / ≥70）筛选出 1–2 条核心 T1/T2 蓝底 → ② **核心强效精华（仅限蓝→黄）或高阶/完美富豪石**升为稀有黄装 → ③ 评估 **双工艺（`阿斯特丽德的创造` + 结晶预兆 + 完美精华/合金）**、**定向崇高/混沌**、**深渊亵渎骨头（法器用肋骨、武器用颚骨、饰品用锁骨 + 深渊回响）** 或 **破裂宝珠（≥4 条可破裂非渎灵词）/ 1.0 熔炉印记**。仅廉价过渡装才用点金石。
+6. **版本机制与预兆铁律（0.5.x–1.0.0 精确事实）**：
    - PoE2 无改造石、无重铸石、无工艺台锁前后缀；**同质化崇高/加冕预兆（homogen_exalt / homogen_regal）已于 0.4.0 移除**、**远征重组器（Recombinator）已于 0.5.0 禁用**，严禁推荐！
-   - **精华 0.3.0+ 铁律**：次级/普通/强效精华**仅可用于「魔法蓝装 → 稀有黄装」**（不可直接拍普通白装！）；完美精华与 **13 种合金（Alloys）**仅可用于稀有装（移 1 增 1，配左/右旋结晶预兆定向移前/移后）。**0.5.0+ 单工艺词缀硬上限**：精华与 13 种合金共享 **1 条工艺词缀槽**（不可叠加，除非镶嵌 `Astrid's Creativity`）；渎灵词缀解耦为独立 1 槽！
+   - **精华 0.3.0+ 铁律**：次级/普通/强效精华**仅可用于「魔法蓝装 → 稀有黄装」**（不可直接拍普通白装！）；完美精华与 **13 种合金（Alloys）**仅可用于稀有装（移 1 增 1，配左/右旋结晶预兆定向移前/移后）；渎灵词缀独立 1 槽！
    - **分级通货真实下限**：高阶蜕变/增幅 ≥44（0.5.0 下调）、完美蜕变/增幅 ≥70；高阶富豪/崇高/混沌 ≥35、完美 ≥50；点金石支持普通白装或魔法蓝装（0.3.1+）。
    - **亵渎骨头真实门槛**：啃噬（最高 iLvl 64）、遗存（无下限 0）、远古（最低词缀等级 40，非 65！）、异变锁骨（36 条专属「异界的」饰品池）；深渊揭晓必配深渊回响预兆（0.16D）。
-   - 混沌石是「移 1 增 1」，配消减预兆移**内部词缀等级（mod level）最低**那条（务必小心箭袋 +1 等级 Lv 5、弓/弩 T1 攻速 Lv 37、头/手/法器 +2 Lv 41、项链 T1 精魂 Lv 54 等低物等陷阱！）。
+   - 混沌石是「移 1 增 1」，配消减预兆移**内部词缀等级（mod level）最低**那条（小心箭袋 +1 Lv 5、法器 +1 全法术 Lv 33、弓/弩 T1 攻速 Lv 37、头/手 +2 Lv 41、项链 T1 精魂 Lv 54 等低物等陷阱！）。
    - 破裂宝珠（1.0.0+）需稀有装 **≥4 条可破裂的非渎灵词缀**随机锁 1/4（亵渎词缀不可破裂，1/3 未揭晓漏洞已修复）；饰品定向崇高用 **催化崇高预兆（catalysing_exalt）+ 40% 裂隙戒指/催化剂**；终局收尾可用 **圣化预兆（sanctification）+ 神圣石**（80–120% 永久锁定）或瓦尔腐化 + 献祭宝珠（0.5.4）。
-   - 瓦尔腐化后仍可镶嵌/覆盖**普通符文与灵魂核心**，但 **0.5.4 起 6 种远征绑定符文（Socket-Bound Runes）禁止插入已腐化/圣化装**。
+   - 瓦尔腐化后仍可镶嵌/覆盖**普通符文与灵魂核心**，但 **0.5.4 起绑定符文（含 `阿斯特丽德的创造` 及 6 大派系符文）严禁插入已腐化/圣化装**！
    - 如果是「半成品续做（continue_base）」且当前已是稀有黄装，第 1 步绝对禁止推荐 transmute / augment / alchemy / regal！
-5. **市价驱动精准核算（严禁说「报价未给」！）**：下方已提供全部通货、预兆、骨头及本部位精华的 `poe.ninja` 实时 D/E 报价，请直接据此估算每步与整套总期望成本，若成本高于成品市价务必在 `worth_crafting` 和 `stop_loss_tip` 中诚实劝退或给出止损线！
-6. 精炼高密输出：开篇核心结论控制在 2 句以内（≤80字），随后立刻输出紧凑标准的 JSON 蓝图（4~5 步，每个字段 15~45 字），保证响应迅速、结论专业可执行。"""
+7. **市价驱动精准核算（严禁说「报价未给」！）**：下方已提供全部通货、预兆、骨头及本部位精华的 `poe.ninja` 实时 D/E 报价，请直接据此估算每步与整套总期望成本，若成本高于成品市价务必在 `worth_crafting` 和 `stop_loss_tip` 中诚实劝退或给出止损线！
+8. 精炼高密输出：开篇核心结论控制在 2 句以内（≤80字），随后立刻输出紧凑标准的 JSON 蓝图（4~5 步，每个字段 15~45 字），保证响应迅速、结论专业可执行。"""
 
 
 def _extract_target_clauses(goal_text: str, raw_item_text: str = "") -> list[list[str]]:
@@ -1166,10 +1288,15 @@ def _extract_target_clauses(goal_text: str, raw_item_text: str = "") -> list[lis
     ]
 
     blob = f"{goal_text or ''}\n{raw_item_text or ''}"
+    has_specific_skill = False
     for key_phrase, kws in alias_map:
+        if key_phrase == "技能等级" and has_specific_skill:
+            continue
         if key_phrase in blob:
             _add(kws)
-            if len(clauses) >= 6:
+            if "技能等级" in kws and len(kws) >= 2:
+                has_specific_skill = True
+            if len(clauses) >= 8:
                 break
     return clauses
 
@@ -1193,20 +1320,55 @@ def build_blueprint_prompt(
     )
 
     mode_desc = {
-        "reverse_finished": "【模式 A：成品装备反推做装路线】用户给出了一件成品神装（或理想成品），请从「纯净普通白装底材（normal）」起步，逆向拆解如何最省通货地做出这件装备（第 1 步必须对 normal 白装合法）。",
-        "continue_base": "【模式 B：半成品胚子诊断与续做】用户当前手上已经有一件半成品底子装，请先评估当前词缀值不值得继续做（或是否直接止损换底材），再从「当前装备的真实稀有度与已有前后缀」出发规划后续合法操作步骤。",
-        "from_scratch": "【模式 C：白底规划定制做装】用户打算从「纯净普通白装底材（normal）」起步，请结合下方逐项真实概率与精华/预兆，给出从白底起手到毕业成品的完整分步方案（第 1 步必须对 normal 白装合法）。",
+        "reverse_finished": (
+            "【模式 A：成品装备反推做装路线】用户给出了一件最终目标成品装备（非手上待改胚子！），"
+            "请从「纯净普通白装底材（normal）」或「市集已破裂核心底材」起步，逆向拆解如何最省通货且高确定性地做出这件装备"
+            "（严禁说「当前胚子值得续做」或「保留已有词缀」；必须重点评估「双工艺：镶嵌阿斯特丽德的创造解锁 2 工艺槽 + 结晶预兆 + 完美精华/合金 + 独立亵渎槽 / 1.0 熔炉印记」与「单工艺 + 亵渎 + 破裂」的成本与确定性对比！）。"
+        ),
+        "continue_base": "【模式 B：半成品胚子诊断与续做】用户当前手上已经有一件半成品底子装，请先评估当前词缀值不值得继续做（或是否直接止损换底材），再从「当前装备的真实稀有度、已有前后缀槽位与品质」出发规划后续合法操作步骤。",
+        "from_scratch": "【模式 C：白底规划定制做装】用户打算从「纯净普通白装底材（normal）」起步，请结合下方逐项真实概率、双工艺（阿斯特丽德的创造）、1.0 熔炉印记与精华/预兆，给出从白底起手到毕业成品的完整分步方案（第 1 步必须对 normal 白装合法）。",
     }.get(mode, "请规划完整的 PoE2 分步做装路线。")
 
     sections = [mode_desc]
     if item:
-        sections.append("\n### 当前仿真台装备状态\n" + format_sim_item_for_ai(item, goal_text))
+        if mode == "reverse_finished":
+            ilvl_disp = int(item.get("item_level") or 82)
+            sections.append(
+                "\n### 目标成品装备规格（⚠️ 非手上胚子！请从纯净白底/破裂底材逆向规划到此成品）\n"
+                + format_sim_item_for_ai(item, goal_text, as_target=True)
+                + f"\n\n【成品反推硬性约束】上方为目标成品规格，严禁输出「当前胚子值得续做」「保留当前已有词缀」等半成品续做话术！请从纯净 iLvl {ilvl_disp}+ 普通白装底材（或预破裂底材）起步，完整规划至该目标 6 词成品，并明确对比「双工艺（空孔镶嵌 `阿斯特丽德的创造` / `Astrid's Creativity` 解锁 2 工艺槽）+ 结晶预兆 + 精华/合金 + 独立深渊亵渎槽 + 1.0 熔炉印记 (`Forgemarks` / `Sanguar Resin` / `Bloodvials`)」与「单工艺 + 亵渎 + 破裂」的最优路线！"
+            )
+        else:
+            sections.append("\n### 当前仿真台装备状态\n" + format_sim_item_for_ai(item, goal_text, as_target=False))
+            if mode == "continue_base":
+                pre_cnt = len(item.get("prefixes") or [])
+                suf_cnt = len(item.get("suffixes") or [])
+                qual_val = int(item.get("quality") or 0)
+                guards: list[str] = []
+                if pre_cnt >= 3:
+                    guards.append("【警告：当前前缀已满 3/3，严禁推荐左旋崇高！】")
+                if suf_cnt >= 3:
+                    guards.append("【警告：当前后缀已满 3/3，严禁推荐右旋崇高！】")
+                if pre_cnt >= 3 and suf_cnt >= 3:
+                    guards.append("【警告：当前 6 词缀全满（3前3后），任何崇高石均不可使用！必须先通过剥离石、混沌石、左/右旋结晶预兆+完美精华/合金（或双工艺阿斯特丽德的创造）、或 1.0 熔炉印记/血瓶腾出槽位或定向替换！】")
+                if qual_val >= 20:
+                    guards.append("【当前品质已满 +20%，严禁推荐补品质！】")
+                if guards:
+                    sections.append("\n### 当前胚子槽位与品质硬性警报（绝对禁止违背）\n" + "\n".join(guards))
     if raw_item_text.strip():
         sections.append("\n### 用户贴入的装备文本（Ctrl+C）\n```text\n" + raw_item_text.strip()[:3500] + "\n```")
     if goal_text.strip():
         sections.append(f"\n### 用户目标要求\n{goal_text.strip()}")
     if budget_text.strip():
         sections.append(f"\n### 预算约束\n{budget_text.strip()}")
+
+    # 显式注入 1.0 施法武器/法器前缀改版 + 双工艺 + 1.0 熔炉印记规则锚点（确保模型永不幻觉回退 0.5 旧规）
+    sections.append(
+        "\n### PoE2 1.0.0 核心做装规则锚点（必须严格遵守）\n"
+        "- 【1.0.0 前后缀改版】法杖（+3全/+4单）、长杖（+4全/+5单）、法器（+1全，如 `所有法术技能等级 +1`）的 `+法术技能等级` 及 `法术伤害总增 X%`（More）均在**前缀**；攻击武器、权杖、项链、头盔、手套、箭袋的 `+技能等级` 仍在**后缀**。\n"
+        "- 【1.0 双工艺路线（Dual-Crafted）】默认精华与 13 种合金共享 1 工艺词缀槽；在未腐化/圣化前于空孔镶嵌 **`阿斯特丽德的创造` (`Astrid's Creativity`, action_id=`astrid_dual_craft` 或 `rune`)** 即可解锁 **`+1 工艺词缀上限`（共 2 工艺槽）**，配合左/右旋结晶预兆 + 完美精华/合金定点替换 2 条核心词缀 + 独立深渊亵渎槽（远古骨头+深渊回响），大幅减少随机崇高赌博成本。\n"
+        "- 【1.0 熔炉印记（Forgemarks / Sanguar Resin / Bloodvials, action_id=`forgemark`）】1.0 重铸台可将标记词缀升阶（Sanguar Resin 限 ≤iLvl 35）或定向转化为破裂后缀（高阶/完美熔炉印记、领主血瓶 Bloodvials），并覆盖重置已亵渎标记以解锁二次深渊亵渎。"
+    )
 
     # 预注入本地真实前/后缀权重池、逐项目标词缀精确命中率、精华与适用亵渎骨头
     if db is not None and item and item.get("category"):
@@ -1253,17 +1415,23 @@ def build_blueprint_prompt(
 
         ess_list = get_essences_for_category(db, cat)
         if ess_list:
-            perf = [e for e in ess_list if e.get("is_perfect")][:10]
-            norm_e = [e for e in ess_list if not e.get("is_perfect")][:10]
-            pool_lines.append("- 可用完美精华（稀有装移1增1）：" + ("；".join(f"{e['name']}[{e['affix_type']}:{e['text']}]" for e in perf) if perf else "无"))
-            pool_lines.append("- 代表普通/强效精华（白→蓝/蓝→黄，请填准确中文名）：" + ("；".join(f"{e['name']}[{e['affix_type']}:{e['text']}]" for e in norm_e) if norm_e else "无"))
+            perf = [e for e in ess_list if e.get("is_perfect")][:12]
+            norm_e = [e for e in ess_list if not e.get("is_perfect")][:14]
+            pool_lines.append("- 可用完美精华 / 13合金（稀有装移1增1，配左/右旋结晶预兆）：" + ("；".join(f"{e['name']}[{e['affix_type']}:{e['text']}]" for e in perf) if perf else "无"))
+            pool_lines.append("- 代表普通/强效精华（0.3+ 仅限蓝→黄，请填准确中文名）：" + ("；".join(f"{e['name']}[{e['affix_type']}:{e['text']}]" for e in norm_e) if norm_e else "无"))
         scope = _category_bone_scope(cat)
         match_bones = [f"{c['id']}({c['name']})" for c in CRAFT_CURRENCIES if c.get("bone_scope") == scope]
         if match_bones:
             pool_lines.append("- 本部位合法亵渎骨头（只能选这里面的 bone_* ID）：" + " / ".join(match_bones))
-        runes_sample = get_runes_for_category(db, cat)[:6]
+        all_runes_cat = get_runes_for_category(db, cat)
+        astrid_rune = next((r for r in all_runes_cat if "阿斯特丽德" in (r.get("name") or "") or "Astrid" in (r.get("name") or "")), None)
+        runes_sample = all_runes_cat[:6]
+        if astrid_rune and astrid_rune not in runes_sample:
+            runes_sample = [astrid_rune] + runes_sample[:5]
         if runes_sample:
             pool_lines.append("- 本部位代表符文/灵魂核心：" + "；".join(f"{r['name']}({r['text']})" for r in runes_sample))
+        if astrid_rune:
+            pool_lines.append("- 双工艺解锁元符文：阿斯特丽德的创造 (Astrid's Creativity，空孔镶嵌解锁 +1 工艺词缀上限，共 2 工艺槽，未腐化/圣化前使用)")
         sections.append("\n".join(pool_lines))
     else:
         ess_list = []
@@ -1274,6 +1442,14 @@ def build_blueprint_prompt(
         cat_for_wiki = (item.get("category") or "") if item else ""
         wiki_digest = get_crafting_wiki_snippet(category=cat_for_wiki, mode=mode)
         if wiki_digest:
+            # 兜底同步 Patch 1.0.0 施法武器/法器前缀改版（防止旧版汇总句与 1.0 规则冲突）
+            wiki_digest = wiki_digest.replace(
+                "全库单属性 +X 技能等级 100% 为后缀（唯一例外：法杖/长杖 天界合金 前缀 +魔力/+1法术）",
+                "1.0.0 改版：法杖(+3全/+4单)、长杖(+4全/+5单)、法器(+1全)的 +法术技能等级与法伤总增(More)在前缀；攻击武器/权杖/项链/头/手/箭袋的 +技能等级在后缀",
+            ).replace(
+                "法杖/长杖 iLvl 81+（+5/+7单系后缀）",
+                "法杖/长杖 iLvl 81+（1.0 前缀+3/+4与+4/+5单系法术及More法伤）",
+            )
             sections.append("\n### 本地权威 PoE2 LLM-Wiki 做装圣经要点（严格遵守）\n" + wiki_digest)
     except Exception:
         pass
@@ -1380,7 +1556,17 @@ def extract_blueprint_json(raw_reply: str, category: str = "") -> dict[str, Any]
             "parsed_ok": False,
         }
 
-    valid_actions = set(_CURR_BY_ID.keys()) | {"essence", "rune", "desecrate"}
+    valid_actions = set(_CURR_BY_ID.keys()) | {"essence", "rune", "desecrate", "forgemark", "astrid_dual_craft"}
+    _ACTION_ALIASES = {
+        "forgemarks": "forgemark",
+        "bloodvial": "forgemark",
+        "bloodvials": "forgemark",
+        "bloodmark": "forgemark",
+        "sanguar_resin": "forgemark",
+        "astrid": "astrid_dual_craft",
+        "astrids_creativity": "astrid_dual_craft",
+        "dual_craft": "astrid_dual_craft",
+    }
     item_scope = _category_bone_scope(category) if category else ""
     scope_default_bone = {
         "weapon": "bone_jaw_ancient",
@@ -1394,6 +1580,8 @@ def extract_blueprint_json(raw_reply: str, category: str = "") -> dict[str, Any]
         if not isinstance(st, dict):
             continue
         act_id = str(st.get("action_id") or "").strip()
+        if act_id.lower() in _ACTION_ALIASES:
+            act_id = _ACTION_ALIASES[act_id.lower()]
         # 自动修正通用 desecrate 或选错部位的亵渎骨头
         if act_id == "desecrate" and item_scope:
             act_id = scope_default_bone.get(item_scope, "bone_jaw_ancient")

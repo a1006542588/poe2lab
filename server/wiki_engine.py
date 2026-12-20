@@ -1223,7 +1223,7 @@ def get_crafting_wiki_snippet(category: str = "", mode: str = "from_scratch") ->
     if not has_alch_rule:
         alch_line = "• 通货译名红线：alchemy = 点金石（绝非炼金石）；whittling = 消减预兆；chaos = 移1增1混沌石。"
     parts.append(alch_line)
-    parts.append("• 左右旋与前后缀铁律：左旋 (Sinistral) = 前缀，右旋 (Dextral) = 后缀；全库单属性 +X 技能等级 100% 为后缀（唯一例外：法杖/长杖 天界合金 前缀 +魔力/+1法术）。")
+    parts.append("• 左右旋与 1.0 前后缀铁律：左旋 (Sinistral) = 前缀，右旋 (Dextral) = 后缀；Patch 1.0.0 起法杖(+3全/+4单)、长杖(+4全/+5单)、法器(+1全) 的 +法术技能等级与法伤总增(More) 在前缀，其余部位（弓/弩/近战/权杖/项链/头/手/箭袋）+技能等级在后缀；高阶双工艺需空孔镶嵌「阿斯特丽德的创造」解锁 2 条工艺槽，可配合 1.0 熔炉印记。")
     parts.append("• 禁用/移除禁区：同质化预兆 (0.4.0 移除)、远征重组器 (0.5.0 禁用)、PoE2 无改造石/重铸石/工艺台锁前后缀，严禁推荐。")
 
     snippet = "\n".join(parts).strip()

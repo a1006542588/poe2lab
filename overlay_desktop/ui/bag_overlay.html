@@ -7,8 +7,11 @@
     :root {
       --gold: #D8A85A;
       --gold-hi: #FFE094;
+      --magenta: #FF54D6;
+      --magenta-hi: #FF94EA;
       --cyan: #5CC7BF;
       --emerald: #65CA8A;
+      --crimson: #E04F5F;
       --text: #F2ECE2;
       --muted: #B6AAA0;
       --dim: #9A8F84;
@@ -26,26 +29,76 @@
     }
     .bar-shell {
       width: 100%; height: 100%;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 5px;
-      padding: 6px 7px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
+      padding: 5px 7px;
       border: 1px solid rgba(216, 168, 90, 0.48);
       border-radius: 9px;
-      background: linear-gradient(180deg, rgba(18, 15, 25, 0.96), rgba(11, 9, 16, 0.96));
+      background: linear-gradient(180deg, rgba(18, 15, 25, 0.97), rgba(11, 9, 16, 0.97));
     }
+    .bar-shell.ws-mode {
+      border-color: rgba(255, 84, 214, 0.46);
+    }
+
+    /* Top Mode Switcher Strip */
+    .top-switcher {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      min-height: 24px; flex-shrink: 0;
+    }
+    .panel-pills {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px; border-radius: 7px;
+      background: rgba(12, 10, 18, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+    .panel-pill {
+      appearance: none; border: 1px solid transparent; background: transparent;
+      color: var(--muted); border-radius: 5px; padding: 2px 9px;
+      font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap;
+      font-family: inherit; line-height: 1.35;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .panel-pill:hover { color: var(--text); }
+    .panel-pill.on-val {
+      background: rgba(216, 168, 90, 0.24);
+      border-color: rgba(255, 224, 148, 0.55);
+      color: var(--gold-hi);
+    }
+    .panel-pill.on-ws {
+      background: linear-gradient(90deg, rgba(255, 84, 214, 0.24), rgba(245, 196, 81, 0.22));
+      border-color: rgba(255, 134, 238, 0.62);
+      color: #FFD2F6;
+    }
+    .top-right-tools {
+      display: flex; align-items: center; gap: 5px; flex-shrink: 0;
+    }
+    .realm-tag {
+      font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 99px;
+      border: 1px solid rgba(92, 199, 191, 0.42);
+      background: rgba(92, 199, 191, 0.12);
+      color: #8DEAE2; white-space: nowrap;
+    }
+    .realm-tag.cn {
+      border-color: rgba(224, 79, 95, 0.55);
+      background: rgba(224, 79, 95, 0.16);
+      color: #FFA3AC;
+    }
+
+    /* Mode 1: Valuation Pane */
     .bar-main {
       display: flex; align-items: stretch; justify-content: space-between; gap: 7px;
       flex: 1; min-height: 0;
     }
+    .bar-main[hidden], .ws-pane[hidden] { display: none !important; }
     .col-left {
       display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
-      min-width: 174px; flex-shrink: 0;
+      min-width: 170px; flex-shrink: 0;
     }
     .f2-pill {
       display: flex; align-items: center; gap: 6px;
-      padding: 6px 9px; border-radius: 7px;
+      padding: 5px 8px; border-radius: 7px;
       background: rgba(16, 30, 22, 0.95);
       border: 1px solid rgba(101, 202, 138, 0.45);
-      color: #C7F5D6; font-size: 11.5px; font-weight: 700;
+      color: #C7F5D6; font-size: 11px; font-weight: 700;
       cursor: pointer; white-space: nowrap;
       font-family: inherit;
     }
@@ -53,11 +106,11 @@
     .f2-kbd {
       padding: 1px 5px; border-radius: 4px;
       background: rgba(101, 202, 138, 0.22); border: 1px solid rgba(101, 202, 138, 0.55);
-      font-family: var(--font-mono); font-size: 10.5px; color: #E8FFED;
+      font-family: var(--font-mono); font-size: 10px; color: #E8FFED;
     }
     .summary-card {
       flex: 1; min-width: 0;
-      padding: 6px 10px; border-radius: 7px;
+      padding: 5px 9px; border-radius: 7px;
       background: rgba(22, 18, 30, 0.96);
       border: 1px solid rgba(216, 168, 90, 0.34);
       display: flex; flex-direction: column; justify-content: space-between; gap: 3px;
@@ -66,10 +119,10 @@
       display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
     }
     .sum-val {
-      font-family: var(--font-mono); font-size: 19px; font-weight: 800; color: var(--gold-hi);
+      font-family: var(--font-mono); font-size: 18px; font-weight: 800; color: var(--gold-hi);
       letter-spacing: -0.02em; line-height: 1;
     }
-    .sum-sub { font-size: 11px; color: var(--muted); }
+    .sum-sub { font-size: 10.5px; color: var(--muted); }
     .sum-bar {
       width: 100%; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.09); overflow: hidden;
     }
@@ -79,10 +132,10 @@
     }
     .sum-row2 {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      font-size: 11px; color: var(--muted);
+      font-size: 10.5px; color: var(--muted);
     }
     .jp-line {
-      font-size: 11px; color: var(--gold-hi); font-weight: 600;
+      font-size: 10.5px; color: var(--gold-hi); font-weight: 600;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56%;
     }
     .col-right {
@@ -95,9 +148,21 @@
       color: var(--text); border-radius: 6px; padding: 4px 7px; font-size: 11px; font-weight: 600;
       cursor: pointer; white-space: nowrap; font-family: inherit; line-height: 1.2;
     }
-    .mini-btn:hover { border-color: var(--gold); color: var(--gold-hi); }
+    .mini-btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold-hi); }
+    .mini-btn:disabled {
+      opacity: 0.42; cursor: not-allowed; filter: grayscale(0.35);
+    }
     .mini-btn.active { border-color: var(--cyan); color: #8BE8E1; background: rgba(92,199,191,0.18); }
     .mini-btn.gold-on { border-color: var(--gold-hi); color: #FFF0BE; background: rgba(216,168,90,0.26); }
+    .mini-btn.ws-primary {
+      border-color: rgba(255, 134, 238, 0.65);
+      background: linear-gradient(90deg, rgba(255, 84, 214, 0.28), rgba(245, 196, 81, 0.24));
+      color: #FFF0B8;
+    }
+    .mini-btn.ws-primary:hover:not(:disabled) {
+      border-color: var(--gold-hi);
+      background: linear-gradient(90deg, rgba(255, 84, 214, 0.42), rgba(245, 196, 81, 0.36));
+    }
     .mini-btn.danger:hover { border-color: #D64550; color: #FFA1A8; }
     .mode-seg {
       display: inline-flex; border-radius: 6px; overflow: hidden;
@@ -110,12 +175,71 @@
     .mode-btn:hover { color: var(--text); }
     .mode-btn.on { background: rgba(216,168,90,0.24); color: var(--gold-hi); }
 
-    .ticker {
+    /* Mode 2: Waystone Mod-Count Pane */
+    .ws-pane {
+      display: flex; flex-direction: column; justify-content: space-between; gap: 5px;
+      flex: 1; min-height: 0;
+    }
+    .ws-cn-guard {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 3px 8px; border-radius: 6px;
+      background: rgba(224, 79, 95, 0.16);
+      border: 1px solid rgba(224, 79, 95, 0.52);
+      color: #FFB4BC; font-size: 11px; font-weight: 600;
+    }
+    .ws-cn-guard[hidden] { display: none !important; }
+    .ws-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 5px;
+    }
+    .ws-select {
+      flex: 1; min-width: 148px; max-width: 240px;
+      height: 25px; padding: 0 7px; border-radius: 6px;
+      background: rgba(18, 15, 28, 0.96);
+      border: 1px solid rgba(216, 168, 90, 0.36);
+      color: var(--text); font-size: 11px; font-family: inherit;
+      outline: none;
+    }
+    .ws-select:focus { border-color: var(--magenta-hi); }
+    .ws-select:disabled { opacity: 0.45; cursor: not-allowed; }
+    .ws-filter-seg {
+      display: inline-flex; border-radius: 6px; overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(14, 11, 20, 0.92);
+    }
+    .ws-fbtn {
+      appearance: none; border: none; background: transparent; color: var(--muted);
+      padding: 3px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+      white-space: nowrap; font-family: inherit;
+    }
+    .ws-fbtn:hover { color: var(--text); }
+    .ws-fbtn.on { background: rgba(92, 199, 191, 0.22); color: #9CF2EA; }
+    .ws-fbtn.on-8 { background: rgba(245, 196, 81, 0.28); color: #FFE58A; }
+    .ws-fbtn.on-9 { background: rgba(255, 84, 214, 0.30); color: #FFA8F0; }
+    .ws-chk {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 11px; color: var(--text); cursor: pointer; white-space: nowrap;
+      padding: 2px 6px; border-radius: 5px;
+      background: rgba(24, 20, 34, 0.85); border: 1px solid rgba(255,255,255,0.10);
+    }
+    .ws-chk input { margin: 0; accent-color: var(--magenta); cursor: pointer; }
+    .ws-stats {
+      display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+      font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+      padding: 2px 7px; border-radius: 6px;
+      background: rgba(18, 15, 26, 0.94); border: 1px solid rgba(255,255,255,0.08);
+    }
+    .ws-s9 { color: #FF8CEB; font-weight: 800; }
+    .ws-s8 { color: #FFE282; font-weight: 800; }
+    .ws-s6 { color: #7AF2E7; font-weight: 700; }
+    .ws-sd { color: #FF8794; font-weight: 700; }
+
+    /* Shared Bottom Ticker */
+    .ticker {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 2px 8px; border-radius: 6px;
       background: rgba(15, 12, 22, 0.94);
       border: 1px solid rgba(255,255,255,0.07);
-      min-height: 24px; flex-shrink: 0;
+      min-height: 22px; flex-shrink: 0;
     }
     .ticker-text {
       flex: 1; min-width: 0; font-size: 11px; color: var(--muted);
@@ -130,11 +254,25 @@
     }
     .micro-link:hover { border-color: var(--gold); color: var(--gold-hi); }
     .micro-link.on { border-color: rgba(92,199,191,0.5); color: #8BE8E1; }
+    .micro-link.warn { border-color: rgba(255,196,92,0.55); color: #FFE094; }
   </style>
 </head>
 <body>
-  <div class="bar-shell">
-    <div class="bar-main pywebview-drag-region">
+  <div class="bar-shell" id="bar-shell">
+    <!-- Top Mode Switcher Bar -->
+    <div class="top-switcher pywebview-drag-region">
+      <div class="panel-pills" role="tablist" aria-label="浮层功能切换">
+        <button type="button" class="panel-pill on-val" id="panel-pill-valuation" role="tab" aria-selected="true" onclick="BagOverlay.switchPanel('valuation')">💰 碑牌/背包估价</button>
+        <button type="button" class="panel-pill" id="panel-pill-waystone" role="tab" aria-selected="false" onclick="BagOverlay.switchPanel('waystone_mods')">🗺️ 引路石词缀数直显 (国际服)</button>
+      </div>
+      <div class="top-right-tools">
+        <span class="realm-tag" id="top-realm-tag">国际服 Global</span>
+        <button type="button" class="mini-btn danger" style="padding:2px 7px" onclick="BagOverlay.hideMe()" title="隐藏浮层并自动关闭扫包 (Alt+B)">✕</button>
+      </div>
+    </div>
+
+    <!-- ==================== MODE 1: 碑牌/背包估价 ==================== -->
+    <div class="bar-main pywebview-drag-region" id="pane-valuation">
       <div class="col-left">
         <button type="button" class="f2-pill" id="btn-f2-step" onclick="BagOverlay.stepF2()" title="合规上架引导：每按一次 F2 绿框高亮下一件并复制推荐标价数字">
           <span class="f2-kbd">F2</span>
@@ -173,7 +311,6 @@
             <button type="button" class="mode-btn" id="mode-stash12" onclick="BagOverlay.setMode('stash12')">12×12仓</button>
             <button type="button" class="mode-btn" id="mode-stash24" onclick="BagOverlay.setMode('stash24')">24×24仓</button>
           </div>
-          <button type="button" class="mini-btn danger" onclick="BagOverlay.hideMe()" title="隐藏浮层并自动关闭扫包 (Alt+B)">✕</button>
         </div>
         <div class="btn-row" style="justify-content:flex-end">
           <button type="button" class="mini-btn" onclick="BagOverlay.aiScanRegion()" title="一键 AI 视觉截框估价（免 POESESSID，直接扫描下方校准框内的游戏背包/仓库）">AI截框</button>
@@ -185,9 +322,66 @@
       </div>
     </div>
 
+    <!-- ==================== MODE 2: 引路石词缀数直显 (仅国际服) ==================== -->
+    <div class="ws-pane pywebview-drag-region" id="pane-waystone" hidden>
+      <!-- CN Realm Strict Guard Banner -->
+      <div class="ws-cn-guard" id="ws-cn-guard" hidden>
+        <span>⚠️ 仅国际服官方接口支持 — 腾讯国服暂未开放 PoE2 仓库/背包 API（切回顶栏「国际服」可直读，或点「演示」预览效果）</span>
+      </div>
+
+      <!-- Row 1: Stash Tab Picker & Live Sync -->
+      <div class="ws-row">
+        <div class="btn-row" style="flex:1;min-width:0">
+          <select class="ws-select" id="ws-tab-sel" title="选择要读取的国际服角色背包 (12×5) 或仓库页 (自动识别 12×12 / 24×24)">
+            <option value="-1">🎒 当前角色背包 (12×5)</option>
+          </select>
+          <button type="button" class="mini-btn" id="btn-ws-list-tabs" onclick="BagOverlay.wsListTabs()" title="通过国际服官方接口拉取全部仓库页列表（自动区分 12×12 与 24×24 四倍大仓）">🔄 拉取仓库页列表</button>
+          <button type="button" class="mini-btn ws-primary" id="btn-ws-sync" onclick="BagOverlay.wsSyncTab()" title="一键拉取所选背包/仓库页的全部引路石，在图标上直接叠加 8词/9词 超大数字">⚡ 一键直读词缀数</button>
+        </div>
+        <div class="btn-row" style="flex-shrink:0">
+          <button type="button" class="mini-btn" id="btn-ws-calibrate" onclick="BagOverlay.wsToggleCalibrate()" title="拖动/缩放下方琥珀网格严丝合缝覆盖游戏仓库或背包格子">校准框位</button>
+          <button type="button" class="mini-btn" onclick="BagOverlay.wsLoadDemo('stash12')" title="离线预览 12×12 仓库页 9词/8词/高危直显效果">👀 演示12</button>
+          <button type="button" class="mini-btn" onclick="BagOverlay.wsLoadDemo('stash24')" title="离线预览 24×24 四倍大仓超密直显效果">24大仓</button>
+          <button type="button" class="mini-btn" onclick="BagOverlay.wsClear()">清空</button>
+        </div>
+      </div>
+
+      <!-- Row 2: Instant Zero-API Filter Pills + Live Summary Counters -->
+      <div class="ws-row">
+        <div class="btn-row" style="gap:5px;flex-wrap:nowrap">
+          <div class="ws-filter-seg" role="group" aria-label="按词缀数即时筛选">
+            <button type="button" class="ws-fbtn on" id="ws-f-0" onclick="BagOverlay.wsSetMinMods(0)">全部</button>
+            <button type="button" class="ws-fbtn" id="ws-f-6" onclick="BagOverlay.wsSetMinMods(6)">6词+</button>
+            <button type="button" class="ws-fbtn" id="ws-f-8" onclick="BagOverlay.wsSetMinMods(8)">8词+ (金)</button>
+            <button type="button" class="ws-fbtn" id="ws-f-9" onclick="BagOverlay.wsSetMinMods(9)">9词+ (紫)</button>
+          </div>
+          <label class="ws-chk" title="隐藏含无法回复/降抗上限/穿透/暴击/危险地面等致命词缀的引路石">
+            <input type="checkbox" id="ws-safe-only" onchange="BagOverlay.wsApplyFilter()" />
+            <span>屏蔽致命高危词</span>
+          </label>
+          <label class="ws-chk" title="仅高亮已腐化的引路石">
+            <input type="checkbox" id="ws-corr-only" onchange="BagOverlay.wsApplyFilter()" />
+            <span>仅腐化</span>
+          </label>
+        </div>
+
+        <div class="ws-stats" title="当前页引路石词缀数实时统计（不重拉接口）">
+          <span>9词:<span class="ws-s9" id="ws-cnt-9">0</span></span>
+          <span>·</span>
+          <span>8词:<span class="ws-s8" id="ws-cnt-8">0</span></span>
+          <span>·</span>
+          <span>6-7词:<span class="ws-s6" id="ws-cnt-67">0</span></span>
+          <span>·</span>
+          <span>含危:<span class="ws-sd" id="ws-cnt-danger">0</span></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shared Bottom Status Ticker -->
     <div class="ticker">
       <div class="ticker-text" id="inspect-text">真镂空透明点击穿透已就绪：点击「校准框位」拖动下方网格对齐背包/仓库，再点「扫包：开」悬停按 Ctrl+C 秒贴价！</div>
       <div class="btn-row" style="flex-shrink:0">
+        <button type="button" class="micro-link warn" id="btn-ws-cookie-hint" hidden onclick="BagOverlay.wsOpenSettings()" title="前往主控台设置页填入国际服 POESESSID（仅存本机）">去填国际服Cookie</button>
         <button type="button" class="micro-link on" id="btn-autohide" onclick="BagOverlay.toggleAutoHide()" title="切出游戏到浏览器/桌面时自动隐藏镂空浮层，切回 PoE2 秒显">切屏隐:开</button>
         <button type="button" class="micro-link" onclick="BagOverlay.resetRect()" title="恢复当前显示器 16:9 标准默认坐标">重置框位</button>
       </div>
@@ -197,8 +391,15 @@
   <script>
     const BagOverlay = (() => {
       let SNAP = null;
+      let WS_SNAP = null;
+      let PANEL_MODE = "valuation"; // "valuation" | "waystone_mods"
       let CALIBRATING = false;
-      const api = (fn, ...args) => (window.pywebview && window.pywebview.api && window.pywebview.api[fn]) ? window.pywebview.api[fn](...args) : Promise.resolve({ ok: false });
+      let WS_MIN_MODS = 0;
+
+      const api = (fn, ...args) =>
+        (window.pywebview && window.pywebview.api && window.pywebview.api[fn])
+          ? window.pywebview.api[fn](...args)
+          : Promise.resolve({ ok: false });
 
       function setTicker(msg, tone = "") {
         const el = document.getElementById("inspect-text");
@@ -207,9 +408,48 @@
         el.className = "ticker-text" + (tone ? " " + tone : "");
       }
 
+      function applyPanelModeUI(mode) {
+        PANEL_MODE = mode === "waystone_mods" ? "waystone_mods" : "valuation";
+        const isWs = PANEL_MODE === "waystone_mods";
+        const shell = document.getElementById("bar-shell");
+        if (shell) shell.classList.toggle("ws-mode", isWs);
+
+        const pVal = document.getElementById("pane-valuation");
+        const pWs = document.getElementById("pane-waystone");
+        if (pVal) pVal.hidden = isWs;
+        if (pWs) pWs.hidden = !isWs;
+
+        const bVal = document.getElementById("panel-pill-valuation");
+        const bWs = document.getElementById("panel-pill-waystone");
+        if (bVal) {
+          bVal.className = "panel-pill" + (!isWs ? " on-val" : "");
+          bVal.setAttribute("aria-selected", !isWs ? "true" : "false");
+        }
+        if (bWs) {
+          bWs.className = "panel-pill" + (isWs ? " on-ws" : "");
+          bWs.setAttribute("aria-selected", isWs ? "true" : "false");
+        }
+
+        const ckBtn = document.getElementById("btn-ws-cookie-hint");
+        if (ckBtn) {
+          const showCk = isWs && WS_SNAP && !WS_SNAP.is_cn_realm && !WS_SNAP.has_poesessid;
+          ckBtn.hidden = !showCk;
+        }
+      }
+
+      function updateRealmBadge(realm) {
+        const isCn = String(realm || "").toLowerCase() === "cn";
+        const tag = document.getElementById("top-realm-tag");
+        if (tag) {
+          tag.textContent = isCn ? "国服 CN · 词缀直显仅国际服" : "国际服 Global";
+          tag.className = "realm-tag" + (isCn ? " cn" : "");
+        }
+      }
+
       function render(snap) {
         if (!snap) return;
         SNAP = snap;
+        if (snap.realm) updateRealmBadge(snap.realm);
         const mode = snap.mode || "bag";
         const totalSlots = Number(snap.total_slots || 60);
         const priced = Number(snap.priced_count || 0);
@@ -236,12 +476,9 @@
           scanBtn.textContent = snap.scan_mode_active ? "扫包：开" : "扫包：关";
           scanBtn.classList.toggle("active", Boolean(snap.scan_mode_active));
         }
-        const calBtn = document.getElementById("btn-calibrate");
-        if (calBtn) {
-          CALIBRATING = Boolean(snap.calibrating);
-          calBtn.textContent = CALIBRATING ? "✓ 完成校准" : "校准框位";
-          calBtn.classList.toggle("gold-on", CALIBRATING);
-        }
+        CALIBRATING = Boolean(snap.calibrating);
+        syncCalibrateButtons();
+
         const ahBtn = document.getElementById("btn-autohide");
         if (ahBtn) {
           const on = snap.auto_hide_outside_game !== false;
@@ -252,11 +489,108 @@
           const b = document.getElementById("mode-" + m);
           if (b) b.classList.toggle("on", m === mode);
         });
-        if (snap.status_hint) {
+        if (PANEL_MODE === "valuation" && snap.status_hint) {
           setTicker(snap.status_hint);
         }
       }
 
+      function syncCalibrateButtons() {
+        ["btn-calibrate", "btn-ws-calibrate"].forEach((id) => {
+          const b = document.getElementById(id);
+          if (!b) return;
+          b.textContent = CALIBRATING ? "✓ 完成校准" : "校准框位";
+          b.classList.toggle("gold-on", CALIBRATING);
+        });
+      }
+
+      function renderWaystone(ws) {
+        if (!ws) return;
+        WS_SNAP = ws;
+        const isCn = Boolean(ws.is_cn_realm);
+        updateRealmBadge(isCn ? "cn" : "global");
+
+        const cnGuard = document.getElementById("ws-cn-guard");
+        if (cnGuard) cnGuard.hidden = !isCn;
+
+        const tabSel = document.getElementById("ws-tab-sel");
+        const btnList = document.getElementById("btn-ws-list-tabs");
+        const btnSync = document.getElementById("btn-ws-sync");
+        if (btnList) btnList.disabled = isCn;
+        if (btnSync) btnSync.disabled = isCn;
+        if (tabSel) tabSel.disabled = isCn;
+
+        // 重建仓库页下拉选项（保留当前选中值）
+        if (tabSel) {
+          const curVal = String(tabSel.value || (ws.selected_tab_index !== undefined ? ws.selected_tab_index : -1));
+          const tabs = Array.isArray(ws.tabs) ? ws.tabs : [];
+          const opts = ['<option value="-1">🎒 当前角色背包 (12×5)</option>'];
+          tabs.forEach((t) => {
+            const dimTag = t.is_quad ? "24×24大仓" : "12×12仓";
+            const safeName = String(t.name || `Tab #${t.index}`)
+              .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+            opts.push(`<option value="${Number(t.index)}">📦 ${safeName} (${dimTag})</option>`);
+          });
+          tabSel.innerHTML = opts.join("");
+          const targetVal = tabs.some((t) => String(t.index) === curVal) || curVal === "-1"
+            ? curVal
+            : String(ws.selected_tab_index !== undefined ? ws.selected_tab_index : -1);
+          tabSel.value = targetVal;
+        }
+
+        // 同步筛选按钮状态
+        WS_MIN_MODS = Number(ws.min_mods || 0);
+        [0, 6, 8, 9].forEach((m) => {
+          const el = document.getElementById("ws-f-" + m);
+          if (!el) return;
+          el.className = "ws-fbtn";
+          if (WS_MIN_MODS === m) {
+            el.classList.add(m === 9 ? "on-9" : (m === 8 ? "on-8" : "on"));
+          }
+        });
+        const safeChk = document.getElementById("ws-safe-only");
+        if (safeChk) safeChk.checked = Boolean(ws.safe_only);
+        const corrChk = document.getElementById("ws-corr-only");
+        if (corrChk) corrChk.checked = Boolean(ws.corrupted_only);
+
+        // 同步统计角标
+        const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = String(v); };
+        setTxt("ws-cnt-9", Number(ws.count_9plus || 0));
+        setTxt("ws-cnt-8", Number(ws.count_8 || 0));
+        setTxt("ws-cnt-67", Number(ws.count_6_7 || 0));
+        setTxt("ws-cnt-danger", Number(ws.count_dangerous || 0));
+
+        CALIBRATING = Boolean(ws.calibrating);
+        syncCalibrateButtons();
+
+        const ahBtn = document.getElementById("btn-autohide");
+        if (ahBtn) {
+          const on = ws.auto_hide_outside_game !== false;
+          ahBtn.textContent = on ? "切屏隐:开" : "切屏隐:关";
+          ahBtn.classList.toggle("on", on);
+        }
+
+        const ckBtn = document.getElementById("btn-ws-cookie-hint");
+        if (ckBtn) {
+          ckBtn.hidden = !(PANEL_MODE === "waystone_mods" && !isCn && !ws.has_poesessid);
+        }
+
+        if (PANEL_MODE === "waystone_mods") {
+          if (isCn) {
+            setTicker("仅国际服官方接口支持实时拉取引路石仓库页；可点击「演示12 / 24大仓」体验 8词/9词 直显效果。", "warn");
+          } else if (ws.status_hint) {
+            setTicker(ws.status_hint);
+          }
+        }
+      }
+
+      async function switchPanel(mode) {
+        applyPanelModeUI(mode);
+        const res = await api("bag_set_panel_mode", PANEL_MODE);
+        if (res && res.bag_snapshot) render(res.bag_snapshot);
+        if (res && res.ws_snapshot) renderWaystone(res.ws_snapshot);
+      }
+
+      /* ---------- Valuation Mode Actions ---------- */
       async function stepF2() {
         const res = await api("bag_step_f2");
         if (res && res.ok) {
@@ -294,13 +628,19 @@
       }
 
       async function resetRect() {
-        const res = await api("bag_reset_rect");
-        if (res && res.snapshot) render(res.snapshot);
+        if (PANEL_MODE === "waystone_mods") {
+          const res = await api("ws_reset_rect");
+          if (res && res.snapshot) renderWaystone(res.snapshot);
+        } else {
+          const res = await api("bag_reset_rect");
+          if (res && res.snapshot) render(res.snapshot);
+        }
         setTicker("已按当前屏幕分辨率恢复默认对齐框位，可点「校准框位」微调。", "ok");
       }
 
       async function toggleAutoHide() {
-        const cur = !(SNAP && SNAP.auto_hide_outside_game === false);
+        const curSnap = PANEL_MODE === "waystone_mods" ? WS_SNAP : SNAP;
+        const cur = !(curSnap && curSnap.auto_hide_outside_game === false);
         const res = await api("bag_set_auto_hide", !cur);
         if (res && res.snapshot) render(res.snapshot);
       }
@@ -341,8 +681,109 @@
         await api("bag_open_guide");
       }
 
+      /* ---------- Waystone Mod-Count Mode Actions (Global-Only) ---------- */
+      async function wsListTabs() {
+        if (WS_SNAP && WS_SNAP.is_cn_realm) {
+          setTicker("仅国际服官方接口支持拉取仓库页列表。", "warn");
+          return;
+        }
+        const btn = document.getElementById("btn-ws-list-tabs");
+        if (btn) { btn.disabled = true; btn.textContent = "拉取中…"; }
+        setTicker("正在通过国际服官方接口拉取 PoE2 仓库页列表…");
+        try {
+          const res = await api("ws_list_tabs");
+          if (res && res.snapshot) renderWaystone(res.snapshot);
+          if (res && res.ok) {
+            setTicker(`已拉取 ${res.tab_count || 0} 个国际服仓库页（自动识别 12×12 / 24×24），请选择仓库页并点「一键直读词缀数」！`, "ok");
+          } else {
+            setTicker((res && res.error) || "拉取仓库页失败", "warn");
+          }
+        } finally {
+          if (btn) {
+            btn.disabled = Boolean(WS_SNAP && WS_SNAP.is_cn_realm);
+            btn.textContent = "🔄 拉取仓库页列表";
+          }
+        }
+      }
+
+      async function wsSyncTab() {
+        if (WS_SNAP && WS_SNAP.is_cn_realm) {
+          setTicker("仅国际服官方接口支持直读仓库引路石。", "warn");
+          return;
+        }
+        const tabSel = document.getElementById("ws-tab-sel");
+        const tabIndex = tabSel ? Number(tabSel.value) : -1;
+        const safeOnly = Boolean(document.getElementById("ws-safe-only")?.checked);
+        const corrOnly = Boolean(document.getElementById("ws-corr-only")?.checked);
+        const btn = document.getElementById("btn-ws-sync");
+        if (btn) { btn.disabled = true; btn.textContent = "直读中…"; }
+        setTicker("正在通过国际服官方接口读取全部引路石并精确统计词缀条数…");
+        try {
+          const res = await api("ws_sync_tab", tabIndex, WS_MIN_MODS, safeOnly, corrOnly);
+          if (res && res.snapshot) renderWaystone(res.snapshot);
+          if (res && res.ok) {
+            const s = res.snapshot || {};
+            setTicker(
+              `直读完成「${res.tab_name || ""}」：共 ${s.total_waystones || 0} 张引路石（9词+ ${s.count_9plus || 0} · 8词 ${s.count_8 || 0} · 安全8+ ${s.count_safe_8plus || 0}）`,
+              "ok"
+            );
+          } else {
+            setTicker((res && res.error) || "直读引路石失败", "warn");
+          }
+        } finally {
+          if (btn) {
+            btn.disabled = Boolean(WS_SNAP && WS_SNAP.is_cn_realm);
+            btn.textContent = "⚡ 一键直读词缀数";
+          }
+        }
+      }
+
+      async function wsSetMinMods(minMods) {
+        WS_MIN_MODS = Number(minMods || 0);
+        await wsApplyFilter();
+      }
+
+      async function wsApplyFilter() {
+        const safeOnly = Boolean(document.getElementById("ws-safe-only")?.checked);
+        const corrOnly = Boolean(document.getElementById("ws-corr-only")?.checked);
+        const res = await api("ws_set_filter", WS_MIN_MODS, safeOnly, corrOnly);
+        if (res && res.snapshot) renderWaystone(res.snapshot);
+      }
+
+      async function wsLoadDemo(gridMode) {
+        const res = await api("ws_load_demo", gridMode || "stash12");
+        if (res && res.snapshot) renderWaystone(res.snapshot);
+      }
+
+      async function wsClear() {
+        const res = await api("ws_clear");
+        if (res && res.snapshot) renderWaystone(res.snapshot);
+        setTicker("已清空引路石词缀数覆盖层。");
+      }
+
+      async function wsToggleCalibrate() {
+        const res = await api("ws_toggle_calibrate");
+        if (res && res.snapshot) renderWaystone(res.snapshot);
+        if (res && res.calibrating) {
+          setTicker("校准中：拖动下方琥珀网格严丝合缝贴合游戏仓库页/背包，双击网格或点「✓ 完成校准」恢复点击穿透！", "warn");
+        } else {
+          setTicker("框位校准已保存并恢复点击穿透！鼠标可直接点击仓库内的 8词/9词 引路石。", "ok");
+        }
+      }
+
+      async function wsOpenSettings() {
+        await api("ws_open_settings");
+      }
+
       window.PoE2BagOverlay = {
         onBagUpdate: render,
+        onWaystoneUpdate: renderWaystone,
+        onPanelModeChanged: (payload) => {
+          if (!payload) return;
+          if (payload.panel_mode) applyPanelModeUI(payload.panel_mode);
+          if (payload.bag) render(payload.bag);
+          if (payload.waystone) renderWaystone(payload.waystone);
+        },
         onF2Step: (res) => {
           if (res && res.message) setTicker(res.message, "ok");
           if (res && res.snapshot) render(res.snapshot);
@@ -353,13 +794,18 @@
       };
 
       window.addEventListener("pywebviewready", async () => {
-        const snap = await api("bag_get_snapshot");
-        if (snap) render(snap);
+        const [bagSnap, wsSnap] = await Promise.all([api("bag_get_snapshot"), api("ws_get_snapshot")]);
+        const initMode = (bagSnap && bagSnap.panel_mode) || (wsSnap && wsSnap.panel_mode) || "valuation";
+        applyPanelModeUI(initMode);
+        if (bagSnap) render(bagSnap);
+        if (wsSnap) renderWaystone(wsSnap);
       });
 
       return {
-        render, stepF2, toggleScanMode, toggleCalibrate, setMode, resetRect,
+        render, renderWaystone, switchPanel,
+        stepF2, toggleScanMode, toggleCalibrate, setMode, resetRect,
         toggleAutoHide, syncApi, aiScanRegion, loadDemo, clearBag, hideMe, openGuide,
+        wsListTabs, wsSyncTab, wsSetMinMods, wsApplyFilter, wsLoadDemo, wsClear, wsToggleCalibrate, wsOpenSettings,
       };
     })();
   </script>

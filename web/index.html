@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/static/styles/filter_pro.css?v=4">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 <link rel="stylesheet" href="/static/styles/wishlist.css?v=2">
+<link rel="stylesheet" href="/static/styles/tree_formula.css?v=1">
 </head>
 <body data-ws="chat">
 
@@ -702,6 +703,7 @@
                 <button class="btn" onclick="resetTreeView()" title="缩放到整棵主天赋树">重置视角</button>
                 <button class="btn" onclick="focusTreeClass()" title="聚焦当前职业起点">回到起点</button>
                 <button class="btn" id="tree-focus-asc-btn" onclick="focusTreeAscendancy()" title="快速聚焦当前升华天赋树（不清空已加点）" disabled>聚焦升华</button>
+                <button class="btn btn-gold-outline tree-formula-toggle-btn" id="tree-formula-toggle-btn" onclick="window.PoE2TreeFormula && PoE2TreeFormula.toggleOpen()" title="悬浮自定义伤害乘区公式计算器：支持拖拽天赋词条、AI 推断乘区、云端社区库与实时点天赋增伤对比">🧮 伤害公式</button>
               </div>
               <div class="tree-status-bar" id="tree-status-bar"></div>
               <div class="tree-calc-strip" id="tree-calc-strip">
@@ -2117,7 +2119,8 @@
 <script src="/static/app/builds.js?v=11"></script>
 <script src="/static/md_reader.js?v=1"></script>
 <script src="/static/app/chat.js?v=4"></script>
-<script src="/static/app/tree_and_tools.js?v=6"></script>
+<script src="/static/app/tree_and_tools.js?v=7"></script>
+<script src="/static/app/tree_formula.js?v=1"></script>
 <script src="/static/poe2_fx.js?v=2"></script>
 <script src="/static/rag3d.js"></script>
 <script src="/static/forge.js?v=16"></script>

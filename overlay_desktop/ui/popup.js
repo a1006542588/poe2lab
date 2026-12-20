@@ -16,6 +16,8 @@
       same_base: false,
       ilvl_on: false,
       ilvl_min: 0,
+      tablet_uses_on: false,
+      tablet_uses_min: 0,
       quality_on: false,
       quality_min: 0,
       sockets_on: false,
@@ -142,11 +144,20 @@
       || (!isRare && p.rarity !== "传奇" && p.base_type_verified)
     );
 
+    const tabUses = Number(p.tablet_uses || 0);
+    const isTablet = cat === "map.tablet";
+    const defaultTabletUsesOn = Boolean(isTablet && tabUses >= 4);
+    const defaultTabletUsesMin = isTablet && tabUses >= 4
+      ? (tabUses >= 8 ? Math.max(4, tabUses - 2) : Math.max(3, tabUses - 1))
+      : (isTablet && tabUses > 0 ? tabUses : 0);
+
     STATE.rollScale = 0.85;
     STATE.qopts = {
       same_base: defaultSameBase,
       ilvl_on: Boolean(p.rarity === "普通" && p.ilvl >= 78),
       ilvl_min: p.ilvl || 0,
+      tablet_uses_on: defaultTabletUsesOn,
+      tablet_uses_min: defaultTabletUsesMin,
       quality_on: Boolean(p.rarity === "宝石" && p.quality >= 15),
       quality_min: p.quality || 0,
       sockets_on: Boolean(p.rarity === "宝石" && p.sockets >= 3),
@@ -382,6 +393,7 @@
     const metaPills = [];
     metaPills.push(`<span class="meta-pill">${esc(p.rarity || "稀有")}</span>`);
     if (p.ilvl) metaPills.push(`<span class="meta-pill gold">iLvl ${p.ilvl}</span>`);
+    if (p.tablet_uses > 0) metaPills.push(`<span class="meta-pill cyan">剩余 ${p.tablet_uses} 次</span>`);
     if (p.stack_size > 1) metaPills.push(`<span class="meta-pill cyan">×${p.stack_size}</span>`);
     if (ls.total_dps > 0) {
       const subDps = ls.pdps > 0 && ls.edps > 0 ? ` (${Math.round(ls.pdps)}物/${Math.round(ls.edps)}元)` : "";
@@ -458,6 +470,16 @@
         <button type="button" class="qchip ${q.same_base ? "active" : ""}" onclick="PoE2PopupHUD.toggleChip('same_base')" title="开启 = 严格同底材「${esc(p.base_type)}」；关闭 = 同部位类别">
           <span>${q.same_base ? `底材: ${esc(p.base_type.slice(0, 8))}` : "同部位"}</span>
         </button>`);
+    }
+
+    // 先驱碑牌剩余次数芯片（点击切换开关 + 滚轮微调 + 自动重查）
+    const chipCat = String(p.trade2_category || "").toLowerCase();
+    if (chipCat === "map.tablet" && Number(p.tablet_uses || 0) > 0) {
+      chips.push(`
+        <span class="qchip ${q.tablet_uses_on ? "active" : ""}">
+          <span class="qchip-lbl" onclick="PoE2PopupHUD.toggleChip('tablet_uses_on')" title="按先驱碑牌剩余使用次数下限筛选（关闭可查全次数；滚轮调节数值）">次数 ≥</span>
+          <input type="number" class="qchip-num" style="width:34px" min="1" max="30" value="${q.tablet_uses_min || p.tablet_uses}" oninput="PoE2PopupHUD.setChipNum('tablet_uses', this.value)" onwheel="PoE2PopupHUD.wheelNum(event, this, 'tablet_uses')" />
+        </span>`);
     }
 
     // 物品等级
@@ -825,6 +847,10 @@
 
   function toggleChip(key) {
     STATE.qopts[key] = !STATE.qopts[key];
+    if (key === "tablet_uses_on" && STATE.qopts.tablet_uses_on && !(Number(STATE.qopts.tablet_uses_min || 0) > 0)) {
+      const tu = Number(STATE.lastRes?.parsed?.tablet_uses || 0);
+      STATE.qopts.tablet_uses_min = tu >= 8 ? Math.max(4, tu - 2) : (tu >= 4 ? Math.max(3, tu - 1) : Math.max(1, tu));
+    }
     refreshChipsDom();
     scheduleAutoQuery();
   }
@@ -832,6 +858,11 @@
   function setChipNum(kind, rawVal) {
     const v = Number(rawVal || 0);
     if (kind === "ilvl") { STATE.qopts.ilvl_min = v; STATE.qopts.ilvl_on = v > 0; }
+    else if (kind === "tablet_uses") {
+      const clamped = Math.max(0, Math.min(30, Math.round(v)));
+      STATE.qopts.tablet_uses_min = clamped;
+      STATE.qopts.tablet_uses_on = clamped > 0;
+    }
     else if (kind === "sockets") { STATE.qopts.sockets_min = v; STATE.qopts.sockets_on = v > 0; }
     else if (kind === "quality") { STATE.qopts.quality_min = v; STATE.qopts.quality_on = v > 0; }
     scheduleAutoQuery();
@@ -876,8 +907,11 @@
     ev.preventDefault();
     const step = ev.shiftKey ? 5 : 1;
     const delta = ev.deltaY < 0 ? step : -step;
-    const next = Math.max(0, Math.round((Number(inp.value || 0) + delta) * 10) / 10);
+    let next = Math.max(0, Math.round((Number(inp.value || 0) + delta) * 10) / 10);
+    if (key === "tablet_uses") next = Math.min(30, Math.round(next));
     inp.value = String(next);
+    const chipEl = inp.closest ? inp.closest(".qchip") : null;
+    if (chipEl) chipEl.classList.toggle("active", next > 0);
     if (key.startsWith("eq:")) setEquipNum(key.slice(3), next);
     else setChipNum(key, next);
   }
@@ -987,6 +1021,7 @@
     for (const [ek, on] of Object.entries(q.equip_on || {})) {
       if (on && Number(q.equip_val[ek] || 0) > 0) equipFilters[ek] = Number(q.equip_val[ek]);
     }
+    const parsedCat = String(STATE.lastRes?.parsed?.trade2_category || "").toLowerCase();
     const qoptsOut = {
       same_base: Boolean(q.same_base),
       ilvl_min: q.ilvl_on ? Number(q.ilvl_min || 0) : 0,
@@ -998,6 +1033,9 @@
       equip_filters: equipFilters,
       collapse: true,
     };
+    if (parsedCat === "map.tablet") {
+      qoptsOut.tablet_uses_min = q.tablet_uses_on ? Math.max(1, Number(q.tablet_uses_min || 0)) : 0;
+    }
     const dpsMin = equipFilters.dps || null;
     return { filters, dpsMin, qoptsOut };
   }

@@ -17,6 +17,8 @@
     aiBusy: false,
     bpBusy: false,
     bpMode: "continue_base", // reverse_finished | continue_base | from_scratch
+    bpAutoModeNote: "",
+    bpManualContinueOverride: false,
     blueprint: null,
     blueprintRaw: "",
     benchTab: "curr", // curr | omens | bones | extra
@@ -313,14 +315,14 @@
         const lbl = isNaN(Number(m[2])) ? m[2] : m[1];
         g.skillLevels.push({ label: lbl, val: lvl });
       }
-      if ((m = line.match(/法术伤害提高\s*(\d+(?:\.\d+)?)%/))) g.spellDmgPct += Number(m[1]);
+      if ((m = line.match(/法术伤害(?:提高|总增)\s*(\d+(?:\.\d+)?)%/))) g.spellDmgPct += Number(m[1]);
       if ((m = line.match(/(?:火焰|冰霜|闪电|元素|混沌)伤害提高\s*(\d+(?:\.\d+)?)%/))) g.eleDmgPct += Number(m[1]);
       if ((isCasterWeapon || !isWeapon) && (m = line.match(/物理伤害提高\s*(\d+(?:\.\d+)?)%/))) g.physDmgGlobalPct += Number(m[1]);
-      if ((m = line.match(/获得相当于伤害\s*(\d+(?:\.\d+)?)%\s*的额外/))) g.gainExtraPct += Number(m[1]);
+      if ((m = line.match(/获得(?:相当于|等同于)(?:元素)?伤害\s*(\d+(?:\.\d+)?)%\s*的额外/))) g.gainExtraPct += Number(m[1]);
       if ((m = line.match(/施法速度提高\s*(\d+(?:\.\d+)?)%/))) g.castSpeedPct += Number(m[1]);
       if ((!isWeapon || isCasterWeapon) && (m = line.match(/攻击速度提高\s*(\d+(?:\.\d+)?)%/))) g.atkSpeedPct += Number(m[1]);
       if ((m = line.match(/(?:法术)?暴击率提高\s*(\d+(?:\.\d+)?)%/))) g.critChancePct += Number(m[1]);
-      if ((m = line.match(/暴击伤害加成提高\s*(\d+(?:\.\d+)?)%/))) g.critBonusPct += Number(m[1]);
+      if ((m = line.match(/(?:法术)?暴击伤害(?:加成)?提高\s*(\d+(?:\.\d+)?)%/))) g.critBonusPct += Number(m[1]);
       if ((m = line.match(/\+(\d+(?:\.\d+)?)\s*最大生命/))) g.lifeFlat += Number(m[1]);
       if ((m = line.match(/\+(\d+(?:\.\d+)?)\s*最大魔力/))) g.manaFlat += Number(m[1]);
       if ((m = line.match(/\+(\d+(?:\.\d+)?)\s*精魂/))) g.spiritFlat += Number(m[1]);
@@ -828,6 +830,7 @@
         await loadEssencesAndRunes(initialCat);
         buildFreshItem();
         setBlueprintMode("continue_base");
+        _bindBpRawAutoDetect();
         STATE.inited = true;
         addLog(`仿真做装台就绪：${fmtCatCn(initialCat)}（含全 55 工艺 / 29 预兆 / 11 亵渎骨头 / 破裂 / 符文）`);
       } catch (e) {
@@ -1253,10 +1256,83 @@
   }
 
   /* ==================== AI 引导式分步做装蓝图 ==================== */
-  function setBlueprintMode(mode) {
+  const _BP_TARGET_INTENT_RE = /(目标|怎么做|怎么制作|双工艺|反推|制作|做装|成品|攻略|路线|流程|步骤)/;
+  let _bpRawEventsBound = false;
+
+  function _estimateExplicitModCount(rawText) {
+    const txt = String(rawText || "").trim();
+    if (!txt) return 0;
+    const blocks = txt.split(/\r?\n-{4,}\r?\n/).map(b => b.trim()).filter(Boolean);
+    const isMetaOrStatus = (ln) => {
+      if (!ln) return true;
+      if (ln.startsWith("{") || ln.startsWith("---")) return true;
+      if (/^(已腐化|已圣化|未鉴定|已镜像|Corrupted|Sanctified|Unidentified|Mirrored|Split)$/i.test(ln)) return true;
+      if (/\((implicit|enchant|rune|scourge)\)/i.test(ln)) return true;
+      if (/[:：]/.test(ln)) return true;
+      return false;
+    };
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      if (blocks.length > 1 && i === 0) continue;
+      const lines = blocks[i].split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const mods = lines.filter(ln => !isMetaOrStatus(ln));
+      if (mods.length > 0) return mods.length;
+    }
+    return txt.split(/\r?\n/).map(s => s.trim()).filter(ln => !isMetaOrStatus(ln)).length;
+  }
+
+  function _renderBpAutoHint(msg) {
+    const wrap = document.getElementById("fg-bp-raw-wrap");
+    if (!wrap) return;
+    let hintEl = document.getElementById("fg-bp-auto-hint");
+    if (!msg) {
+      if (hintEl) hintEl.style.display = "none";
+      return;
+    }
+    if (!hintEl) {
+      hintEl = document.createElement("div");
+      hintEl.id = "fg-bp-auto-hint";
+      hintEl.style.cssText = "margin-top:6px;padding:6px 9px;border-radius:6px;background:rgba(216,168,90,.12);border:1px solid rgba(216,168,90,.42);color:#F3D18E;font-size:11.5px;line-height:1.45";
+      wrap.appendChild(hintEl);
+    }
+    hintEl.textContent = msg;
+    hintEl.style.display = "block";
+  }
+
+  function _bindBpRawAutoDetect() {
+    if (_bpRawEventsBound) return;
+    const rawInp = document.getElementById("fg-bp-raw");
+    if (!rawInp) return;
+    _bpRawEventsBound = true;
+    const onRawChange = () => {
+      const val = (rawInp.value || "").trim();
+      if (!val) {
+        STATE.bpManualContinueOverride = false;
+        _renderBpAutoHint("");
+        return;
+      }
+      const modCnt = _estimateExplicitModCount(val);
+      if (STATE.bpMode === "continue_base" && modCnt >= 5 && !STATE.bpManualContinueOverride) {
+        setBlueprintMode("reverse_finished", { auto: true });
+        _renderBpAutoHint(`✨ 检测到您贴入的是 ${modCnt} 词成品装备，已自动切换为「成品反推做法」模式（如确需当作半成品继续改造，可点回「半成品底子续做」）`);
+      } else if (modCnt < 5) {
+        _renderBpAutoHint("");
+      }
+    };
+    rawInp.addEventListener("input", onRawChange);
+    rawInp.addEventListener("paste", () => {
+      STATE.bpManualContinueOverride = false;
+      setTimeout(onRawChange, 0);
+    });
+  }
+
+  function setBlueprintMode(mode, opts = {}) {
     STATE.bpMode = mode;
+    if (!opts.auto) {
+      STATE.bpManualContinueOverride = mode === "continue_base";
+      if (mode !== "reverse_finished") _renderBpAutoHint("");
+    }
     ["reverse_finished", "continue_base", "from_scratch"].forEach(m => {
-      document.getElementById("fg-bpm-" + m)?.classList.toggle("active", m === m && m === mode);
+      document.getElementById("fg-bpm-" + m)?.classList.toggle("active", m === mode);
     });
     const rawWrap = document.getElementById("fg-bp-raw-wrap");
     const rawInp = document.getElementById("fg-bp-raw");
@@ -1267,11 +1343,11 @@
     if (rawInp) {
       rawInp.placeholder = mode === "reverse_finished"
         ? "粘贴你在市集/视频看到的【成品神装】装备文本，智能助手将反推从白底开始最省通货的做法…"
-        : "可选：粘贴你手上的【半成品底子装】装备文本（留空则直接分析中间仿真台当前装备）…";
+        : "可选：粘贴你手上的【半成品底子装】装备文本（留空则直接分析中间仿真台当前装备；贴入 5–6 词成品将自动切为成品反推）…";
     }
     if (goalInp) {
       goalInp.placeholder = mode === "reverse_finished"
-        ? "可选补充：如「只要核心 4 词缀即可，预算 20 崇高以内」"
+        ? "可选补充：如「目标装备使用双工艺方式制作」或「只要核心 4 词缀即可」"
         : "描述想做成什么样的成品，如：+4 闪电法术等级 + 高法伤 + 施法速度 + 暴击率";
     }
   }
@@ -1287,7 +1363,11 @@
 
     const verdictCls = bp.worth_crafting ? "ok" : "warn";
     const verdictTxt = bp.worth_crafting ? "值得制作" : "建议止损 / 换底材";
+    const autoNoteHtml = STATE.bpAutoModeNote
+      ? `<div style="margin-bottom:8px;padding:7px 10px;border-radius:7px;background:rgba(216,168,90,.12);border:1px solid rgba(216,168,90,.42);color:#F3D18E;font-size:12px;line-height:1.45">✨ ${esc(STATE.bpAutoModeNote)}</div>`
+      : "";
     let html = `
+      ${autoNoteHtml}
       <div class="bp-verdict-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
           <span class="bp-badge ${verdictCls}">${verdictTxt}</span>
@@ -1362,10 +1442,20 @@
       if (typeof openAuthModal === "function") openAuthModal("login");
       return;
     }
-    const mode = overrideMode || STATE.bpMode;
+    let mode = overrideMode || STATE.bpMode;
     const rawText = (document.getElementById("fg-bp-raw")?.value || "").trim();
     const goalText = (document.getElementById("fg-bp-goal")?.value || document.getElementById("fg-goal")?.value || "").trim();
     const budgetText = (document.getElementById("fg-bp-budget")?.value || "").trim();
+    STATE.bpAutoModeNote = "";
+
+    const estMods = rawText ? _estimateExplicitModCount(rawText) : 0;
+    const isTargetIntent = !goalText || _BP_TARGET_INTENT_RE.test(goalText);
+    if (!overrideMode && mode === "continue_base" && rawText && estMods >= 5 && isTargetIntent) {
+      mode = "reverse_finished";
+      STATE.bpAutoModeNote = `检测到您贴入的是 ${estMods} 词成品装备，已自动切换为「成品反推做装路线」模式`;
+      setBlueprintMode("reverse_finished", { auto: true });
+      _renderBpAutoHint(`✨ ${STATE.bpAutoModeNote}`);
+    }
 
     const hasLiveMods = STATE.item && ((STATE.item.prefixes || []).length + (STATE.item.suffixes || []).length + (STATE.item.unique_mods || []).length) > 0;
     if (mode === "reverse_finished" && !rawText && !hasLiveMods) {
@@ -1466,8 +1556,15 @@
         if (!ds.length) return;
         let obj = null;
         try { obj = JSON.parse(ds.join("\n")); } catch (_) { return; }
-        if (ev === "meta" && obj.request_id) {
-          BP_ACTIVE_REQ_ID = obj.request_id;
+        if (ev === "meta") {
+          if (obj.request_id) BP_ACTIVE_REQ_ID = obj.request_id;
+          if (obj.auto_mode_note) {
+            STATE.bpAutoModeNote = obj.auto_mode_note;
+            _renderBpAutoHint(`✨ ${obj.auto_mode_note}`);
+          }
+          if (obj.mode && obj.mode !== STATE.bpMode) {
+            setBlueprintMode(obj.mode, { auto: true });
+          }
         } else if (ev === "progress" && obj.text) {
           stepsLog.push(obj.text);
           renderLiveProgress();
@@ -1498,6 +1595,14 @@
         return;
       }
       if (doneData) {
+        const effectiveMode = doneData.mode || mode;
+        if (doneData.auto_mode_note) {
+          STATE.bpAutoModeNote = doneData.auto_mode_note;
+          _renderBpAutoHint(`✨ ${doneData.auto_mode_note}`);
+        }
+        if (effectiveMode !== STATE.bpMode) {
+          setBlueprintMode(effectiveMode, { auto: true });
+        }
         STATE.blueprint = doneData.blueprint;
         STATE.blueprintRaw = doneData.raw_reply || "";
         renderBlueprint();
@@ -1516,9 +1621,17 @@
             : (b.cost_cny != null ? `耗时 ${doneData.elapsed_sec || 0}秒 · 令牌 ${b.prompt_tokens || 0}+${b.completion_tokens || 0} · 本次消费 ¥${Number(b.cost_cny).toFixed(4)}` : "");
         }
         if (box && typeof window.buildAiFeedbackWidget === "function") {
+          const fbQuestion = buildCraftFeedbackQuestion({
+            mode: effectiveMode,
+            requestedMode: mode,
+            autoModeNote: STATE.bpAutoModeNote,
+            goalText,
+            rawText,
+            item: STATE.item,
+          });
           const fb = window.buildAiFeedbackWidget({
             scene: "craft",
-            question: goalText || rawText || (STATE.item ? STATE.item.base_name : ""),
+            question: fbQuestion,
             answer: STATE.blueprintRaw || JSON.stringify(STATE.blueprint || {}),
             toolTrace: doneData.tool_trace || [],
             modelSlug: typeof ACTIVE_MODEL_SLUG !== "undefined" ? ACTIVE_MODEL_SLUG : "",
@@ -1547,6 +1660,55 @@
     }
   }
 
+  function buildCraftFeedbackQuestion({ mode = "", requestedMode = "", autoModeNote = "", goalText = "", rawText = "", item = null } = {}) {
+    const parts = [`[mode=${mode || STATE.bpMode || "continue_base"}]`];
+    if (requestedMode && requestedMode !== mode) {
+      parts.push(`[requested_mode=${requestedMode}]`);
+    }
+    if (autoModeNote) {
+      parts.push(`[auto_note=${autoModeNote}]`);
+    }
+    if (goalText) {
+      parts.push(`目标要求: ${goalText}`);
+    }
+    if (rawText) {
+      parts.push(`粘贴装备文本:\n${rawText}`);
+    } else if (item) {
+      const mods = [...(item.prefixes || []), ...(item.suffixes || [])]
+        .map(m => `[${m.affix_type || "?"}] ${m.rolled_text || m.template_text || ""}`)
+        .join("；");
+      parts.push(`仿真台装备: ${item.base_name || item.category || ""} (iLvl ${item.item_level || 82}, +${item.quality || 0}%) ${mods}`);
+    }
+    return parts.join("\n").slice(0, 4000);
+  }
+
+  async function submitCraftFeedback({ rating = -1, category = "craft_logic", comment = "" } = {}) {
+    const rawText = (document.getElementById("fg-bp-raw")?.value || "").trim();
+    const goalText = (document.getElementById("fg-bp-goal")?.value || document.getElementById("fg-goal")?.value || "").trim();
+    const question = buildCraftFeedbackQuestion({
+      mode: STATE.bpMode,
+      autoModeNote: STATE.bpAutoModeNote,
+      goalText,
+      rawText,
+      item: STATE.item,
+    });
+    const resp = await fetch("/api/ai/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scene: "craft",
+        rating,
+        category,
+        comment,
+        question,
+        answer: String(STATE.blueprintRaw || JSON.stringify(STATE.blueprint || {})).slice(0, 8000),
+        tool_trace: [],
+        model_slug: typeof ACTIVE_MODEL_SLUG !== "undefined" ? ACTIVE_MODEL_SLUG : "",
+      }),
+    });
+    return resp.json().catch(() => ({ ok: resp.ok }));
+  }
+
   async function executeBlueprintStep(idx) {
     const steps = STATE.blueprint?.steps || [];
     const st = steps[idx];
@@ -1560,7 +1722,7 @@
     let runeCode = "";
     if (st.action_id === "essence") {
       const want = (st.essence_name || "").trim();
-      const wantPerf = want.includes("完美");
+      const wantPerf = want.includes("完美") || want.includes("合金") || ["深渊精华", "浮夸精华", "极恐精华", "谵妄精华", "错乱精华", "裂隙精华"].some(k => want.includes(k));
       const found =
         STATE.essences.find(e => want && e.name === want) ||
         STATE.essences.find(e => want && (Boolean(e.is_perfect) === wantPerf) && (e.name.includes(want) || want.includes(e.name))) ||
@@ -2241,6 +2403,7 @@
     stopBlueprint,
     executeBlueprintStep,
     replanAfterBrick,
+    submitCraftFeedback,
     refreshPool,
     renderPoolList,
     askAdvisor,

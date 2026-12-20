@@ -463,3 +463,23 @@ class AdminRewardLog(Base):
     notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     emailed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+
+
+class DamageFormula(Base):
+    """玩家与社区共建的 PoE2 自定义伤害乘区公式（支持天赋树词条实时联动、社区点赞分享与 RAG 知识库沉淀）。"""
+    __tablename__ = "damage_formulas"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    author_name: Mapped[str] = mapped_column(String(48), default="匿名流放者", nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    skill_name: Mapped[str] = mapped_column(String(80), index=True, default="", nullable=False)
+    damage_type: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    base_value: Mapped[float] = mapped_column(Float, default=100.0, nullable=False)
+    buckets_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    formula_expr: Mapped[str] = mapped_column(String(600), default="", nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True, index=True, nullable=False)
+    upvotes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
