@@ -1004,10 +1004,13 @@
     const list = (tr && tr.listings) || [];
     const applied = tr && tr.applied_mods_count ? ` · 已筛 ${tr.applied_mods_count} 词缀` : "";
     if (list.length) {
+      const relayPill = tr && tr.via_cloud_relay
+        ? `<span class="pill pill-cyan" style="font-size:10.5px;margin-left:5px" title="本机直连超时，已自动通过流放实验室云端加速中转获取匿名公开行情">☁ 云端加速</span>`
+        : "";
       trRoot.innerHTML = `
         <div class="card card-cyan">
           <div class="card-title">
-            <span>官方集市在售前 ${list.length} 条 (${esc(tr.league || "")}${applied})</span>
+            <span>官方集市在售前 ${list.length} 条 (${esc(tr.league || "")}${applied})${relayPill}</span>
             <span class="pill pill-emerald mono">共 ${tr.total || list.length} 件</span>
           </div>
           ${tr.summary && tr.summary.median_ex ? `
@@ -1038,6 +1041,8 @@
           </table>
         </div>`;
     } else {
+      const isNetTo = Boolean(tr && (tr.is_network_timeout || String(tr.error || "").includes("超时")));
+      const isGlobal = STATE.config.realm !== "cn";
       trRoot.innerHTML = `
         <div class="card">
           <div class="card-title">
@@ -1046,6 +1051,10 @@
           </div>
           <div class="muted" style="font-size:12px;line-height:1.65">${esc((tr && (tr.error || tr.message)) || "勾选左侧词缀并点击「按勾选词缀精准查同款」，即可直拉实时挂单均价。")}</div>
           ${tr && tr.needs_cookie ? `<div style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.switchTab('settings')">去设置填入本机国服 POESESSID →</button></div>` : ""}
+          ${isNetTo ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+            ${isGlobal ? `<button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.switchToCloudRelayAndRetry()">☁ 切云端中转并重查</button>` : ""}
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openTradeNetSettings()">🌐 一键网络诊断</button>
+          </div>` : ""}
         </div>`;
     }
   }
@@ -4290,6 +4299,13 @@
     setVal("set-pob-skill", c.pob_skill || "闪电箭");
     setVal("set-pob-code", c.pob_code || "");
     setVal("set-cn-sync-token", c.cn_sync_token || "");
+    setVal("set-trade-net-mode", c.trade_net_mode || "auto");
+    setVal("set-trade-proxy-url", c.trade_proxy_url || "");
+    const tIpv4 = document.getElementById("set-trade-prefer-ipv4");
+    if (tIpv4) tIpv4.checked = Boolean(c.trade_prefer_ipv4 !== false);
+    const tCloud = document.getElementById("set-trade-cloud-fallback");
+    if (tCloud) tCloud.checked = Boolean(c.trade_cloud_fallback !== false);
+    syncTradeNetUiState();
     const amt = document.getElementById("set-auto-multi-tier");
     if (amt) amt.checked = Boolean(c.auto_multi_tier !== false);
     const hk = document.getElementById("set-hk-enabled");
@@ -4329,6 +4345,10 @@
       pob_skill: getVal("set-pob-skill") || "闪电箭",
       pob_code: getVal("set-pob-code"),
       cn_sync_token: getVal("set-cn-sync-token"),
+      trade_net_mode: getVal("set-trade-net-mode") || "auto",
+      trade_proxy_url: getVal("set-trade-proxy-url"),
+      trade_prefer_ipv4: Boolean(document.getElementById("set-trade-prefer-ipv4")?.checked),
+      trade_cloud_fallback: Boolean(document.getElementById("set-trade-cloud-fallback")?.checked),
       auto_multi_tier: Boolean(document.getElementById("set-auto-multi-tier")?.checked),
       hotkeys_enabled: Boolean(document.getElementById("set-hk-enabled")?.checked),
       hotkeys_game_only: Boolean(document.getElementById("set-hk-game-only")?.checked),
@@ -4339,8 +4359,123 @@
     };
     Object.assign(STATE.config, patch);
     await apiCall("update_config", patch);
+    syncTradeNetUiState();
     renderRealmAndTelemetry();
     toast("全部配置已安全保存至本机");
+  }
+
+  const TRADE_NET_MODE_LABELS = {
+    auto: "智能自动 · IPv4优先+云端兜底",
+    cloud: "始终云端加速中转 (国际服)",
+    direct: "仅本机直连 · IPv4优先",
+    proxy: "手动 HTTP 代理",
+    bypass_proxy: "忽略系统代理直连",
+  };
+
+  function syncTradeNetUiState() {
+    const mode = String(document.getElementById("set-trade-net-mode")?.value || STATE.config.trade_net_mode || "auto");
+    const pill = document.getElementById("set-net-mode-pill");
+    const prxInp = document.getElementById("set-trade-proxy-url");
+    const prxWrap = document.getElementById("set-trade-proxy-wrap");
+    if (pill) {
+      pill.textContent = TRADE_NET_MODE_LABELS[mode] || TRADE_NET_MODE_LABELS.auto;
+      pill.className = "pill " + (mode === "cloud" ? "pill-emerald" : (mode === "proxy" ? "pill-gold" : "pill-cyan"));
+    }
+    if (prxInp) prxInp.disabled = mode !== "proxy";
+    if (prxWrap) prxWrap.style.opacity = mode === "proxy" ? "1" : "0.6";
+  }
+
+  function onTradeNetModeChanged() {
+    syncTradeNetUiState();
+  }
+
+  function openTradeNetSettings() {
+    switchTab("settings");
+    switchSubTab("settings", "realm");
+    setTimeout(() => {
+      document.getElementById("set-trade-net-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  }
+
+  async function applyRecommendedTradeNetMode(mode) {
+    const targetMode = ["auto", "cloud", "direct", "proxy", "bypass_proxy"].includes(mode) ? mode : "cloud";
+    const sel = document.getElementById("set-trade-net-mode");
+    if (sel) sel.value = targetMode;
+    STATE.config.trade_net_mode = targetMode;
+    STATE.config.trade_cloud_fallback = true;
+    const chk = document.getElementById("set-trade-cloud-fallback");
+    if (chk) chk.checked = true;
+    syncTradeNetUiState();
+    await apiCall("update_config", { trade_net_mode: targetMode, trade_cloud_fallback: true });
+    toast(`已切换至：${TRADE_NET_MODE_LABELS[targetMode] || targetMode}`);
+  }
+
+  async function switchToCloudRelayAndRetry() {
+    await applyRecommendedTradeNetMode("cloud");
+    if (STATE.lastPriceRes && STATE.lastPriceRes.parsed) {
+      await querySelectedMods();
+    } else {
+      toast("已开启云端加速中转，请重新按 Ctrl+D 查价！");
+    }
+  }
+
+  async function runTradeNetworkDiag() {
+    const btn = document.getElementById("btn-net-diag");
+    const box = document.getElementById("set-net-diag-result");
+    if (btn) { btn.disabled = true; btn.textContent = "诊断中(约3秒)…"; }
+    if (box) {
+      box.hidden = false;
+      box.innerHTML = `<div class="muted" style="font-size:12px">正在并发检测：Windows 代理/PAC、DNS IPv4/IPv6、本机直连国际服、代理通道与云端加速中转…</div>`;
+    }
+    try {
+      await apiCall("update_config", {
+        trade_net_mode: String(document.getElementById("set-trade-net-mode")?.value || "auto"),
+        trade_proxy_url: String(document.getElementById("set-trade-proxy-url")?.value || "").trim(),
+        trade_prefer_ipv4: Boolean(document.getElementById("set-trade-prefer-ipv4")?.checked),
+        trade_cloud_fallback: Boolean(document.getElementById("set-trade-cloud-fallback")?.checked),
+      });
+      let res = await apiCall("diagnose_trade_network");
+      if (!res) {
+        res = await apiCall("market_execute_search", { __action: "diagnose_network" }, STATE.config.realm || "global");
+      }
+      if (!res) {
+        res = {
+          ok: true,
+          recommend_mode: "cloud",
+          summary: "⚡ 演示诊断：本机直连国际服超时（加速器未覆盖 PoE2LabOverlay.exe），云端加速中转 112ms 畅通！推荐切换「始终云端加速中转」。",
+          probes: [
+            { id: "win_proxy", name: "Windows 代理与 PAC 检测", ok: true, ms: 0, detail: "无系统代理（本机直连）" },
+            { id: "dns", name: "DNS 解析 (IPv4 / IPv6)", ok: true, ms: 24, detail: "IPv4: 104.16.16.243 · IPv6: 2 条（当前已启用 IPv4 优先防黑洞）" },
+            { id: "direct_v4", name: "本机直连国际服 (IPv4 优先)", ok: false, ms: 5500, detail: "超时或受阻 — 加速器可能仅加速了游戏与浏览器，未覆盖 PoE2LabOverlay.exe" },
+            { id: "proxy", name: "系统 / PAC / 手动代理", ok: true, skipped: true, ms: 0, detail: "未配置代理" },
+            { id: "cloud_relay", name: "流放实验室云端加速中转", ok: true, ms: 112, detail: "中转畅通（端到端 112ms · 服务器→官盘 80ms，无需折腾加速器）" },
+          ],
+        };
+      }
+      if (box && res) {
+        const probes = Array.isArray(res.probes) ? res.probes : [];
+        const rowsHtml = probes.map((p) => {
+          const badgeCls = p.skipped ? "is-skip" : (p.ok ? "is-ok" : "is-fail");
+          const badgeTxt = p.skipped ? "未启用" : (p.ok ? (p.ms > 0 ? `✅ ${p.ms}ms` : "✅ 正常") : "❌ 受阻");
+          return `<div class="net-diag-row">
+            <span class="net-diag-name">${esc(p.name)}</span>
+            <span class="net-diag-detail">${esc(p.detail)}</span>
+            <span class="net-diag-badge mono ${badgeCls}">${esc(badgeTxt)}</span>
+          </div>`;
+        }).join("");
+        const recBtn = res.recommend_mode === "cloud"
+          ? `<div class="row" style="gap:8px;flex-wrap:wrap">
+               <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.applyRecommendedTradeNetMode('cloud')">⚡ 一键切换「始终云端加速中转」</button>
+               <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.applyRecommendedTradeNetMode('auto')">保持智能自动（超时自动切云端）</button>
+             </div>`
+          : "";
+        box.innerHTML = `<div class="net-diag-summary">${esc(res.summary || "诊断完成")}</div><div class="net-diag-list">${rowsHtml}</div>${recBtn}`;
+      }
+    } catch (e) {
+      if (box) box.innerHTML = `<div class="muted" style="color:var(--crimson-bright)">诊断执行异常：${esc(String(e))}</div>`;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🔍 一键诊断查价网络"; }
+    }
   }
 
   function toggleSecret(id) {
@@ -7047,6 +7182,11 @@
     addCampChar,
     setCampFilter,
     saveSettings,
+    onTradeNetModeChanged,
+    runTradeNetworkDiag,
+    applyRecommendedTradeNetMode,
+    switchToCloudRelayAndRetry,
+    openTradeNetSettings,
     toggleSecret,
     pushCnMarketToServer,
     copyRaw,

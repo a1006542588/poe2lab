@@ -676,3 +676,263 @@ def api_desktop_share_card(
         "url": f"https://poe2lab.cc/s/{sid}",
         "message": "在线鉴宝/战报短链已生成并复制！",
     }
+
+
+# =========================================================================
+# 5. 国际服 Trade2 应急云端中转（仅当玩家本机因加速器进程白名单/IPv6 超时时自动兜底）
+#    - 严格白名单：仅允许 www.pathofexile.com/api/trade2/(search|fetch)
+#    - 零隐私风险：仅匿名公开查询，绝不接收或转发任何 Cookie / POESESSID
+#    - 抗 429 保护：全服共享 90s/180s 响应缓存 + 单用户/IP 滑动窗口限频 + 全局 GGG 冷却感知
+# =========================================================================
+
+import hashlib
+import re as _re
+import ssl as _ssl
+import threading as _threading
+import time as _time
+import urllib.error as _urlerr
+import urllib.parse as _urlparse
+import urllib.request as _urlreq
+from collections import deque as _deque
+
+_RELAY_LOCK = _threading.Lock()
+_RELAY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_RELAY_CACHE_MAX = 500
+_RELAY_PING_CACHE: tuple[float, dict[str, Any]] | None = None
+_RELAY_USER_HITS: dict[str, _deque[float]] = {}
+_RELAY_USER_LIMIT_PER_MIN = 18
+_RELAY_UPSTREAM_COOLDOWN_UNTIL = 0.0
+_RELAY_ITEM_ID_RE = _re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+_RELAY_QID_RE = _re.compile(r"^[A-Za-z0-9_+=/%-]{4,4096}$")
+_RELAY_LEAGUE_RE = _re.compile(r"^[A-Za-z0-9 _'()-]{2,80}$")
+_RELAY_UA = "PoE2LabRelay/2.10.3 (contact: poe2lab.cc)"
+
+
+class Trade2RelayReq(BaseModel):
+    action: str = Field(..., min_length=5, max_length=12)  # search | fetch
+    league: str = Field(default="", max_length=80)
+    body: dict[str, Any] | None = None
+    ids: list[str] | None = None
+    query_id: str = Field(default="", max_length=4096)
+
+
+def _relay_prune_cache(now: float) -> None:
+    if len(_RELAY_CACHE) <= _RELAY_CACHE_MAX:
+        return
+    expired = [k for k, (exp, _) in _RELAY_CACHE.items() if exp <= now]
+    for k in expired:
+        _RELAY_CACHE.pop(k, None)
+    if len(_RELAY_CACHE) > _RELAY_CACHE_MAX:
+        oldest = sorted(_RELAY_CACHE.items(), key=lambda kv: kv[1][0])[: len(_RELAY_CACHE) - _RELAY_CACHE_MAX + 50]
+        for k, _ in oldest:
+            _RELAY_CACHE.pop(k, None)
+
+
+def _relay_check_caller_quota(caller_key: str, now: float) -> int:
+    """检查单用户/IP 60s 内上游透传次数（命中缓存不计配额）；超限时返回需等待秒数。"""
+    with _RELAY_LOCK:
+        dq = _RELAY_USER_HITS.get(caller_key)
+        if dq is None:
+            dq = _deque()
+            _RELAY_USER_HITS[caller_key] = dq
+        cutoff = now - 60.0
+        while dq and dq[0] <= cutoff:
+            dq.popleft()
+        if len(dq) >= _RELAY_USER_LIMIT_PER_MIN:
+            return max(1, int(60.0 - (now - dq[0]) + 1))
+        dq.append(now)
+        if len(_RELAY_USER_HITS) > 2000:
+            stale = [k for k, v in _RELAY_USER_HITS.items() if not v or v[-1] <= cutoff]
+            for k in stale[:500]:
+                _RELAY_USER_HITS.pop(k, None)
+        return 0
+
+
+def _relay_upstream_request(
+    url: str,
+    *,
+    method: str = "GET",
+    body_bytes: bytes | None = None,
+    timeout: float = 10.0,
+) -> tuple[int, dict[str, Any], dict[str, str], int]:
+    t0 = _time.perf_counter()
+    hdrs = {
+        "User-Agent": _RELAY_UA,
+        "Accept": "application/json",
+        "Origin": "https://www.pathofexile.com",
+        "Referer": "https://www.pathofexile.com/trade2/search/poe2",
+    }
+    if body_bytes is not None:
+        hdrs["Content-Type"] = "application/json"
+    req = _urlreq.Request(url, data=body_bytes, headers=hdrs, method=method)
+    ctx = _ssl.create_default_context()
+    try:
+        with _urlreq.urlopen(req, timeout=timeout, context=ctx) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            parsed = json.loads(raw) if raw.strip() else {}
+            out_h = {
+                k.lower(): str(v)
+                for k, v in resp.headers.items()
+                if k.lower() in ("retry-after", "x-rate-limit-ip", "x-rate-limit-ip-state", "x-rate-limit-policy")
+            }
+            return int(resp.status), parsed, out_h, int((_time.perf_counter() - t0) * 1000)
+    except _urlerr.HTTPError as he:
+        raw_e = ""
+        try:
+            raw_e = he.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        try:
+            parsed_e = json.loads(raw_e) if raw_e.strip() else {}
+        except Exception:
+            parsed_e = {"error": {"message": raw_e[:200]}}
+        out_h = {
+            k.lower(): str(v)
+            for k, v in (he.headers.items() if he.headers else [])
+            if k.lower() in ("retry-after", "x-rate-limit-ip", "x-rate-limit-ip-state", "x-rate-limit-policy")
+        }
+        return int(he.code), parsed_e, out_h, int((_time.perf_counter() - t0) * 1000)
+
+
+@router.get("/trade2_relay/ping")
+def api_desktop_trade2_relay_ping():
+    """桌面端「一键网络诊断」专用：快速验证客户端 -> poe2lab.cc -> 国际服官盘中转链路是否畅通（60s 缓存防打扰官盘）。"""
+    global _RELAY_PING_CACHE
+    now = _time.time()
+    with _RELAY_LOCK:
+        if _RELAY_PING_CACHE and _RELAY_PING_CACHE[0] > now:
+            cached = dict(_RELAY_PING_CACHE[1])
+            cached["cooldown_remaining_s"] = max(0, int(_RELAY_UPSTREAM_COOLDOWN_UNTIL - now))
+            return cached
+    try:
+        code, data, _, ms = _relay_upstream_request(
+            "https://www.pathofexile.com/api/trade2/data/leagues",
+            method="GET",
+            timeout=8.0,
+        )
+        leagues = data.get("result") if isinstance(data, dict) else []
+        res = {
+            "ok": True,
+            "upstream_ok": code == 200,
+            "upstream_status": code,
+            "upstream_ms": ms,
+            "leagues_count": len(leagues) if isinstance(leagues, list) else 0,
+            "cooldown_remaining_s": max(0, int(_RELAY_UPSTREAM_COOLDOWN_UNTIL - _time.time())),
+        }
+        with _RELAY_LOCK:
+            _RELAY_PING_CACHE = (_time.time() + 60.0, res)
+        return res
+    except Exception as exc:
+        return {
+            "ok": True,
+            "upstream_ok": False,
+            "upstream_status": 0,
+            "upstream_ms": 0,
+            "error": str(exc)[:140],
+            "cooldown_remaining_s": max(0, int(_RELAY_UPSTREAM_COOLDOWN_UNTIL - _time.time())),
+        }
+
+
+@router.post("/trade2_relay")
+def api_desktop_trade2_relay(
+    req: Trade2RelayReq,
+    request: Request,
+    user: User | None = Depends(get_optional_user),
+):
+    """国际服官方 Trade2 应急云端中转（仅匿名公开查询，自动防 429 与结果缓存）。"""
+    global _RELAY_UPSTREAM_COOLDOWN_UNTIL
+    act = str(req.action or "").strip().lower()
+    if act not in ("search", "fetch"):
+        raise HTTPException(status_code=400, detail="Unsupported trade2 relay action")
+
+    now = _time.time()
+    body_bytes: bytes | None = None
+    if act == "search":
+        league = (req.league or "").strip()
+        if not league or not _RELAY_LEAGUE_RE.match(league):
+            raise HTTPException(status_code=400, detail="Invalid league name")
+        if not isinstance(req.body, dict) or not isinstance(req.body.get("query"), dict):
+            raise HTTPException(status_code=400, detail="Missing trade2 query payload")
+        canonical = json.dumps(req.body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if len(canonical.encode("utf-8")) > 24576:
+            raise HTTPException(status_code=400, detail="Query payload too large")
+        body_bytes = canonical.encode("utf-8")
+        target_url = f"https://www.pathofexile.com/api/trade2/search/poe2/{_urlparse.quote(league)}"
+        cache_key = "s:" + hashlib.sha256(f"{league}|{canonical}".encode("utf-8")).hexdigest()
+        cache_ttl = 90.0
+        method = "POST"
+    else:
+        qid = (req.query_id or "").strip()
+        raw_ids = [str(x).strip() for x in (req.ids or []) if str(x).strip()][:10]
+        if not qid or not _RELAY_QID_RE.match(qid) or not raw_ids or any(not _RELAY_ITEM_ID_RE.match(x) for x in raw_ids):
+            raise HTTPException(status_code=400, detail="Invalid fetch query_id or item ids")
+        target_url = f"https://www.pathofexile.com/api/trade2/fetch/{','.join(raw_ids)}?query={_urlparse.quote(qid)}&realm=poe2"
+        cache_key = "f:" + hashlib.sha256(f"{qid}|{','.join(raw_ids)}".encode("utf-8")).hexdigest()
+        cache_ttl = 180.0
+        method = "GET"
+
+    # 1) 命中共享缓存直接毫秒返回（不消耗 GGG 频控）
+    with _RELAY_LOCK:
+        hit = _RELAY_CACHE.get(cache_key)
+        if hit and hit[0] > now:
+            out_cached = dict(hit[1])
+            out_cached["cached"] = True
+            return out_cached
+
+    # 2) 全局 GGG 429 冷却保护
+    if _RELAY_UPSTREAM_COOLDOWN_UNTIL > now:
+        wait_s = max(1, int(_RELAY_UPSTREAM_COOLDOWN_UNTIL - now))
+        return {
+            "ok": False,
+            "status": 429,
+            "data": {"error": {"code": 3, "message": f"云端应急中转短暂限流冷却中（剩余 {wait_s} 秒），建议在加速器添加 PoE2LabOverlay.exe 走直连"}},
+            "headers": {"retry-after": str(wait_s)},
+            "cached": False,
+            "elapsed_ms": 0,
+        }
+
+    # 3) 单用户/IP 滑动窗口防刷
+    caller_key = f"u:{user.id}" if user is not None else f"ip:{get_client_ip(request)}"
+    wait_user = _relay_check_caller_quota(caller_key, now)
+    if wait_user > 0:
+        return {
+            "ok": False,
+            "status": 429,
+            "data": {"error": {"code": 3, "message": f"云端应急中转每分钟限 18 次查询（请等待 {wait_user} 秒，或在加速器添加 PoE2LabOverlay.exe 享无限制本机直连）"}},
+            "headers": {"retry-after": str(wait_user)},
+            "cached": False,
+            "elapsed_ms": 0,
+        }
+
+    # 4) 请求国际服官盘
+    try:
+        code, data, hdrs, ms = _relay_upstream_request(target_url, method=method, body_bytes=body_bytes, timeout=14.0)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": 502,
+            "data": {"error": {"message": f"云端中转连接官盘异常：{str(exc)[:120]}"}},
+            "headers": {},
+            "cached": False,
+            "elapsed_ms": 0,
+        }
+
+    if code == 429:
+        ra = hdrs.get("retry-after", "")
+        cd = min(90, max(10, int(ra))) if ra.isdigit() else 25
+        with _RELAY_LOCK:
+            _RELAY_UPSTREAM_COOLDOWN_UNTIL = max(_RELAY_UPSTREAM_COOLDOWN_UNTIL, _time.time() + cd)
+
+    resp_obj = {
+        "ok": code == 200,
+        "status": code,
+        "data": data,
+        "headers": hdrs,
+        "cached": False,
+        "elapsed_ms": ms,
+    }
+    if code == 200:
+        with _RELAY_LOCK:
+            _RELAY_CACHE[cache_key] = (_time.time() + cache_ttl, resp_obj)
+            _relay_prune_cache(_time.time())
+    return resp_obj

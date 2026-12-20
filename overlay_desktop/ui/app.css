@@ -2438,6 +2438,67 @@ table.data-table td.mono { white-space: nowrap; }
   line-height: 1.6;
 }
 
+/* v2.10.3.2 Trade Network & Accelerator Compatibility Card */
+.net-diag-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(92, 199, 191, 0.30);
+  background: linear-gradient(180deg, rgba(16, 26, 33, 0.72), rgba(14, 15, 23, 0.85));
+}
+.net-diag-result {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.net-diag-summary {
+  font-size: 12.2px;
+  line-height: 1.55;
+  color: var(--text-main);
+  font-weight: 600;
+}
+.net-diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.net-diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 11.8px;
+  flex-wrap: wrap;
+}
+.net-diag-name {
+  font-weight: 700;
+  color: var(--text-main);
+  min-width: 158px;
+}
+.net-diag-detail {
+  color: var(--text-muted);
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.net-diag-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.net-diag-badge.is-ok { background: rgba(74, 230, 118, 0.14); border: 1px solid rgba(74, 230, 118, 0.42); color: #74EE90; }
+.net-diag-badge.is-fail { background: rgba(235, 76, 86, 0.15); border: 1px solid rgba(235, 76, 86, 0.45); color: #FF8890; }
+.net-diag-badge.is-skip { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); color: var(--text-dim); }
+
 /* Sub-Tab 2: Customizable Currency Units & Tier Ladder Studio (v2.10.3.1) */
 .pp-curr-studio {
   margin-bottom: 16px;

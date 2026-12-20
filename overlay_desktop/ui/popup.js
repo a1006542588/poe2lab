@@ -771,7 +771,7 @@
             <div class="stat-cell">
               <div class="stat-lbl">${hasStackTotal ? `整组 ×${stackN}` : "在线同款"}</div>
               <div class="stat-val">${hasStackTotal ? `${Number(sum.stack_total_div) >= 0.5 ? `${Number(sum.stack_total_div).toFixed(2)} D` : `${Number(sum.stack_total_ex).toFixed(0)} E`}` : (tr.total || list.length)}</div>
-              <div class="stat-sub">${esc(tr.applied_status === "securable" ? "仅秒传一口价" : "全部在线")}</div>
+              <div class="stat-sub">${esc(tr.applied_status === "securable" ? "仅秒传一口价" : "全部在线")}${tr.via_cloud_relay ? " · ☁云端加速" : ""}</div>
             </div>
             ${histHtml}
           </div>
@@ -785,6 +785,8 @@
     }
 
     // D) 0 挂单或错误提示
+    const isNetTimeout = Boolean(tr && (tr.is_network_timeout || String(tr.error || "").includes("超时")));
+    const isGlobalNow = (STATE.lastRes && STATE.lastRes.realm) !== "cn";
     return `
       <div class="trade-panel">
         ${loadBar}
@@ -794,8 +796,12 @@
           <div style="margin-top:7px;display:flex;gap:6px;flex-wrap:wrap">
             ${tr?.needs_cookie
               ? `<button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.openSettings()">去设置填本机 POESESSID</button>`
-              : `<button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.applyRollRatio(0)">清空数值放宽重查</button>
-                 <button type="button" class="hud-btn" onclick="PoE2PopupHUD.requeryMods()">重试查询</button>`}
+              : (isNetTimeout
+                ? `${isGlobalNow ? `<button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.switchCloudRelayAndRetry()">☁ 切云端中转重试</button>` : ""}
+                   <button type="button" class="hud-btn" onclick="PoE2PopupHUD.requeryMods()">重试查询</button>
+                   <button type="button" class="hud-btn" onclick="PoE2PopupHUD.openSettings()">🌐 网络诊断</button>`
+                : `<button type="button" class="hud-btn hud-btn-gold" onclick="PoE2PopupHUD.applyRollRatio(0)">清空数值放宽重查</button>
+                   <button type="button" class="hud-btn" onclick="PoE2PopupHUD.requeryMods()">重试查询</button>`)}
           </div>
         </div>
       </div>`;
@@ -1450,10 +1456,17 @@
     }
   }
 
+  async function switchCloudRelayAndRetry() {
+    showToast("正在切换为云端加速中转并重查…");
+    await apiCall("update_config", { trade_net_mode: "cloud", trade_cloud_fallback: true });
+    await requeryMods();
+  }
+
   window.PoE2PopupHUD = {
     onPopupLoading,
     onPopupResult,
     requeryMods,
+    switchCloudRelayAndRetry,
     togglePin,
     close,
     expandToMain,

@@ -1689,6 +1689,55 @@
                   </details>
                 </div>
 
+                <!-- v2.10.3.2 Trade Network, Accelerator Compatibility, Proxy & 1-Click Diagnostics -->
+                <div class="net-diag-card" id="set-trade-net-card">
+                  <div class="row-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+                    <div class="row" style="gap:7px;flex-wrap:wrap">
+                      <span style="font-size:13px;font-weight:700;color:var(--gold-bright)">🌐 查价网络与加速器兼容</span>
+                      <span class="pill pill-cyan" id="set-net-mode-pill" style="font-size:11px">智能自动 · IPv4优先+云端兜底</span>
+                    </div>
+                    <button type="button" class="btn btn-cyan btn-sm" id="btn-net-diag" onclick="PoE2OverlayUI.runTradeNetworkDiag()">🔍 一键诊断查价网络</button>
+                  </div>
+                  <div class="muted" style="font-size:11.8px;line-height:1.5;margin-bottom:10px">
+                    解决「浏览器能开网页市集，但工具查价报超时」：自动启用 IPv4 优先防黑洞、读取 Windows PAC 并旁路僵尸代理；若加速器未覆盖本程序，国际服自动无缝切换流放实验室云端中转（零隐私上传，绝不发 POESESSID）。
+                  </div>
+                  <div class="grid-equal" style="gap:10px;margin-bottom:9px">
+                    <div>
+                      <label class="field-label" for="set-trade-net-mode">查价网络模式</label>
+                      <select id="set-trade-net-mode" onchange="PoE2OverlayUI.onTradeNetModeChanged()">
+                        <option value="auto" selected>智能自动（IPv4 优先 + 超时自动切云端中转 · 推荐）</option>
+                        <option value="cloud">始终云端加速中转（加速器不加速工具时最省心 · 国际服）</option>
+                        <option value="direct">仅本机直连（IPv4 优先 + 自动读系统/PAC 代理）</option>
+                        <option value="proxy">手动指定 HTTP 代理（Clash / v2rayN / 加速器本地端口）</option>
+                        <option value="bypass_proxy">强制忽略系统代理直连（排查残留僵尸代理）</option>
+                      </select>
+                    </div>
+                    <div id="set-trade-proxy-wrap">
+                      <label class="field-label" for="set-trade-proxy-url">手动 HTTP 代理地址（选「手动代理」时生效）</label>
+                      <input type="text" id="set-trade-proxy-url" class="mono" placeholder="如：http://127.0.0.1:7890" />
+                    </div>
+                  </div>
+                  <div class="row" style="gap:16px;flex-wrap:wrap;margin-bottom:6px">
+                    <label class="row" style="gap:7px;cursor:pointer;font-size:12px">
+                      <input type="checkbox" id="set-trade-prefer-ipv4" checked style="width:auto;accent-color:#D8A85A" onchange="PoE2OverlayUI.onTradeNetModeChanged()" />
+                      <span>优先 IPv4 建连（防止加速器只接管 IPv4 导致卡死在 IPv6 黑洞）</span>
+                    </label>
+                    <label class="row" style="gap:7px;cursor:pointer;font-size:12px">
+                      <input type="checkbox" id="set-trade-cloud-fallback" checked style="width:auto;accent-color:#D8A85A" onchange="PoE2OverlayUI.onTradeNetModeChanged()" />
+                      <span>国际服直连超时自动切换云端应急中转</span>
+                    </label>
+                  </div>
+                  <div id="set-net-diag-result" class="net-diag-result" hidden></div>
+                  <details class="clean-fold" style="margin-top:8px">
+                    <summary><span>加速器（UU / 雷神 / 奇游 / 迅游）如何直连加速本工具？</span><span class="dim">展开查看</span></summary>
+                    <ol class="muted" style="margin:6px 0 0;padding-left:18px;font-size:11.8px;line-height:1.7">
+                      <li>最省心：保持上方 <strong>「智能自动」</strong> 或选 <strong>「始终云端加速中转」</strong>，无需改任何加速器设置即可查价。</li>
+                      <li>若想走加速器本机直连：在加速器的「加速模式」里切为 <strong>虚拟网卡 / 路由 / 全局模式（模式一/四）</strong>，或在「自定义进程加速」里添加 <code>PoE2LabOverlay.exe</code> 后重启助手。</li>
+                      <li>若用 Clash / v2rayN：确保开启 TUN 模式或在上方切「手动指定 HTTP 代理」填入本地 HTTP 端口（如 <code>127.0.0.1:7890</code>）。</li>
+                    </ol>
+                  </details>
+                </div>
+
                 <div class="stack" style="gap:8px;padding-top:10px;border-top:1px solid var(--border-subtle)">
                   <label class="row" style="gap:8px;cursor:pointer;font-size:12.5px">
                     <input type="checkbox" id="set-auto-multi-tier" checked style="width:auto;accent-color:#D8A85A" />

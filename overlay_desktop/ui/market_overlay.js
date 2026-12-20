@@ -1715,12 +1715,16 @@
       if (loadMoreWrap) loadMoreWrap.hidden = true;
       renderPriceStatsBar(0);
       if (metaEl) metaEl.innerHTML = `<span class="mkt-meta-main" style="color:var(--crimson)">检索未完成</span>`;
+      const isNetTo = Boolean(tab.isNetworkTimeout || String(tab.errorText || "").includes("超时"));
       listEl.innerHTML =
         `<div class="mkt-error-box">` +
           `<div class="mkt-error-title">无法获取官方市集挂单</div>` +
           `<div style="font-size:12.5px;line-height:1.65">${escHtml(tab.errorText)}</div>` +
           `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">` +
-            `<button type="button" class="mkt-btn mkt-btn-primary" onclick="PoE2MarketUI.runSearch()">🔄 立即重试</button>` +
+            (isNetTo && state.realm !== "cn"
+              ? `<button type="button" class="mkt-btn mkt-btn-primary" onclick="PoE2MarketUI.switchCloudRelayAndRetry()">☁ 切云端中转重试</button>`
+              : `<button type="button" class="mkt-btn mkt-btn-primary" onclick="PoE2MarketUI.runSearch()">🔄 立即重试</button>`) +
+            (isNetTo ? `<button type="button" class="mkt-btn" onclick="PoE2MarketUI.openNetworkSettings()">🌐 网络诊断</button>` : "") +
             (tab.activePortalUrl ? `<button type="button" class="mkt-btn" onclick="PoE2MarketUI.openPortal()">在浏览器打开官方市集 ↗</button>` : "") +
           `</div>` +
         `</div>`;
@@ -1985,6 +1989,8 @@
     tab.lastSearchParams = JSON.parse(JSON.stringify(params));
     tab.isSearching = true;
     tab.errorText = "";
+    tab.isNetworkTimeout = false;
+    tab.viaCloudRelay = false;
     tab.liveNewIds = new Set();
 
     const goBtn = document.getElementById("btn-search-go");
@@ -1996,10 +2002,12 @@
       tab.activePortalUrl = (res && res.portal_url) || "";
       if (!res || !res.ok) {
         tab.errorText = (res && res.error) || "查询失败，请稍后重试";
+        tab.isNetworkTimeout = Boolean(res && res.is_network_timeout);
         tab.hasSearched = true;
         return;
       }
       tab.hasSearched = true;
+      tab.viaCloudRelay = Boolean(res.via_cloud_relay);
       tab.activeQueryId = res.query_id || "";
       tab.fetchedItems = Array.isArray(res.items) ? res.items : [];
       tab.fetchedCursor = Number(res.fetched_count ?? tab.fetchedItems.length);
@@ -2494,9 +2502,29 @@
     }, opts || {}));
   }
 
+  async function switchCloudRelayAndRetry() {
+    const a = api();
+    if (a && typeof a.update_config === "function") {
+      await a.update_config({ trade_net_mode: "cloud", trade_cloud_fallback: true });
+    }
+    showToast("已切换至云端加速中转，正在重新搜索…");
+    await runSearch();
+  }
+
+  async function openNetworkSettings() {
+    const a = api();
+    if (a && typeof a.open_main_tab === "function") {
+      await a.open_main_tab("settings");
+    } else {
+      await expandToMain();
+    }
+  }
+
   window.PoE2MarketUI = {
     openDropAtlas,
     openAffinityDict,
+    switchCloudRelayAndRetry,
+    openNetworkSettings,
     toggleRealm,
     onRealmChanged,
     setBilingual,

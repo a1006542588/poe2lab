@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.3"
-HOTFIX_VERSION = "2.10.3.1"
+HOTFIX_VERSION = "2.10.3.2"
 PATCH_ENGINE_VERSION = "2.10.3.1"
 PATCH_ENGINE_SUMMARY = "① 新增物价补丁「通货单位与多币阶梯自定义」：自由开关神圣石(D)/混沌石(C)/崇高石(E)、按通货面值自定义阶梯切换门槛与中英文单位字，实时查看当前 D:E / D:C / C:E 汇率与名牌效果预览；② 完整覆盖 1.0 熔炉印记/先驱碑牌/传奇暗金/引路石与图标底价。"
 APP_NAME = "PoE2LabOverlay"
@@ -52,6 +52,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "account_name_cn": "",
     "cn_de_rate": 0,  # 0 = 自动参考国际服实时 D:E 汇率（手动填写 >10 时覆盖）
     "cn_mult": 1.0,
+    "trade_net_mode": "auto",        # auto | cloud | direct | proxy | bypass_proxy
+    "trade_proxy_url": "",           # 手动 HTTP 代理地址，如 http://127.0.0.1:7890
+    "trade_prefer_ipv4": True,       # IPv4 优先建连，防加速器只接管 IPv4 导致 IPv6 黑洞超时
+    "trade_cloud_fallback": True,    # 国际服本机直连超时时自动切换 poe2lab.cc 云端应急中转
     "client_txt_path": "",
     "client_txt_path_global": "",
     "client_txt_path_cn": "",

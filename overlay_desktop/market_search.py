@@ -27,8 +27,10 @@ from trade_client import (
     _TRADE_CUR_SHORT,
     _http_json_with_headers,
     build_trade2_stat_filter,
+    format_trade_network_error,
     parse_item_clipboard,
     resolve_unique_for_realm,
+    sync_trade_net_config_from_store,
     translate_item_text_for_realm,
 )
 
@@ -2174,6 +2176,7 @@ class MarketSearchEngine:
             self.trade._rate_limiter.wait_slot(host_key)
             search_res, s_hdrs = _http_json_with_headers(search_url, method="POST", body=body, headers=hdrs, timeout=12.0)
             self.trade._rate_limiter.observe_headers(host_key, s_hdrs)
+            self._last_via_cloud_relay = bool(s_hdrs and str(s_hdrs.get("X-PoE2Lab-Via") or "").lower() == "cloud_relay")
             return search_res, False, ""
         except urllib.error.HTTPError as he:
             err_code, err_msg, raw_body = self._parse_http_error_body(he)
@@ -2225,6 +2228,9 @@ class MarketSearchEngine:
 
     def execute_search(self, params: dict[str, Any], realm: str = "") -> dict[str, Any]:
         """执行官方 Trade2 搜索并拉取首页前 10 条结果（全中文卡片转译 + 去噪统计 + 游客加权兜底）。"""
+        if isinstance(params, dict) and params.get("__action") == "diagnose_network":
+            return self.trade.diagnose_trade_network()
+        sync_trade_net_config_from_store(self.cfg)
         self._ensure_loaded()
         eff_realm, is_cn, host, league, cookie_val, host_key = self._resolve_realm_ctx(realm)
 
@@ -2318,6 +2324,7 @@ class MarketSearchEngine:
                 "has_more": len(all_ids) > fetched_cursor,
                 "portal_url": result_url,
                 "resolved_note": resolved_note,
+                "via_cloud_relay": bool(getattr(self, "_last_via_cloud_relay", False)),
                 "guest_weight_fallback": used_guest_fb,
                 "price_stats": price_stats,
                 "items": items,
@@ -2326,12 +2333,14 @@ class MarketSearchEngine:
         except urllib.error.HTTPError as he:
             return self._format_http_error(he, host_key, eff_realm, league, portal_url)
         except Exception as exc:
+            err_msg, is_net_to = format_trade_network_error(exc, host_key, net_mode=str(self.cfg.get("trade_net_mode") or "auto"))
             return {
                 "ok": False,
                 "realm": eff_realm,
                 "league": league,
                 "portal_url": portal_url,
-                "error": f"直连官方市集超时或受限：{str(exc)[:140]}",
+                "is_network_timeout": is_net_to,
+                "error": err_msg,
                 "items": [],
             }
 
@@ -2593,6 +2602,7 @@ class MarketSearchEngine:
         realm: str = "",
     ) -> dict[str, Any]:
         """安全轮询实时盯盘：遵守官方限流令牌桶，最多仅拉取 5 条真正新上架的挂单。"""
+        sync_trade_net_config_from_store(self.cfg)
         self._ensure_loaded()
         eff_realm, is_cn, host, league, cookie_val, host_key = self._resolve_realm_ctx(realm)
         body, meta = self.build_trade2_payload(params or {}, eff_realm)
@@ -2674,12 +2684,14 @@ class MarketSearchEngine:
             err_res.update({"rate_limited": False, "retry_after": 0, "new_items": []})
             return err_res
         except Exception as exc:
+            err_msg, is_net_to = format_trade_network_error(exc, host_key, net_mode=str(self.cfg.get("trade_net_mode") or "auto"))
             return {
                 "ok": False,
                 "rate_limited": False,
                 "retry_after": 0,
+                "is_network_timeout": is_net_to,
                 "new_items": [],
-                "error": f"实时盯盘轮询异常：{str(exc)[:120]}",
+                "error": err_msg,
             }
 
     def _fetch_batch(
@@ -2695,6 +2707,8 @@ class MarketSearchEngine:
         self.trade._rate_limiter.wait_slot(host_key)
         fetch_res, f_hdrs = _http_json_with_headers(fetch_url, method="GET", headers=hdrs, timeout=12.0)
         self.trade._rate_limiter.observe_headers(host_key, f_hdrs)
+        if f_hdrs and str(f_hdrs.get("X-PoE2Lab-Via") or "").lower() == "cloud_relay":
+            self._last_via_cloud_relay = True
         d2e, d2c = self._get_rates(is_cn)
         items: list[dict[str, Any]] = []
         for entry in (fetch_res.get("result") or []):

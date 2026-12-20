@@ -712,6 +712,12 @@ class OverlayBridgeAPI:
                 raw_patch.setdefault(f"client_txt_path_{old_realm}", str(raw_patch.get("client_txt_path") or "").strip())
 
         updated = self._app.cfg.update(raw_patch) if raw_patch else self._app.cfg.get_all()
+        if any(k in raw_patch for k in ("trade_net_mode", "trade_proxy_url", "trade_prefer_ipv4", "trade_cloud_fallback", "server_url")):
+            try:
+                from trade_client import sync_trade_net_config_from_store
+                sync_trade_net_config_from_store(self._app.cfg)
+            except Exception:
+                pass
         if "hotkeys_enabled" in raw_patch and self._app.hotkeys:
             self._app.hotkeys.set_enabled(bool(updated.get("hotkeys_enabled", True)))
         if "hotkeys_game_only" in raw_patch and self._app.hotkeys:
@@ -760,6 +766,9 @@ class OverlayBridgeAPI:
 
     def sync_market(self, force: bool = True) -> dict[str, Any]:
         return self._app.trade.sync_market(force=bool(force))
+
+    def diagnose_trade_network(self) -> dict[str, Any]:
+        return self._app.trade.diagnose_trade_network()
 
     def price_check_text(self, raw_text: str, fetch_live: bool = True) -> dict[str, Any]:
         return self._app.trade.price_check_item(raw_text, fetch_live_trade=bool(fetch_live))

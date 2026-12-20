@@ -9,12 +9,20 @@
 from __future__ import annotations
 
 import concurrent.futures
+import ctypes
+from ctypes import wintypes
+import email.message
+import fnmatch
+import http.client
+import io
 import json
 import math
 import re
+import socket
 import ssl
 import statistics
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -22,7 +30,13 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from config_store import APP_VERSION, ConfigStore, MARKET_CACHE_PATH
+from config_store import APP_VERSION, DEFAULT_CONFIG, ConfigStore, MARKET_CACHE_PATH
+
+# 确保热更新后老底座 ConfigStore.update() 原生支持持久化查价网络与代理配置
+DEFAULT_CONFIG.setdefault("trade_net_mode", "auto")
+DEFAULT_CONFIG.setdefault("trade_proxy_url", "")
+DEFAULT_CONFIG.setdefault("trade_prefer_ipv4", True)
+DEFAULT_CONFIG.setdefault("trade_cloud_fallback", True)
 from price_engine import (
     TradeRateLimiter,
     analyze_craft_potential,
@@ -3121,6 +3135,509 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
 
 _TRANSIENT_HTTP_CODES = {502, 503, 504, 520, 521, 522, 523, 524, 525}
 
+# =========================================================================
+# 智能抗超时网络传输引擎 (v2.10.3.2)
+# 1. IPv4 优先建连：根治国内加速器只接管 IPv4 路由、Python urllib 死磕 Cloudflare IPv6 黑洞超时
+# 2. Windows 原生 PAC (WinHttpGetProxyForUrl) 解析 + 残留僵尸本地代理自动旁路
+# 3. 国际服官盘直连超时自动切换 poe2lab.cc 云端应急中转（10 分钟粘性记忆，仅匿名公开查询）
+# =========================================================================
+
+_TRADE_NET_LOCK = threading.Lock()
+_TRADE_NET_RUNTIME: dict[str, Any] = {
+    "mode": "auto",           # auto | cloud | direct | proxy | bypass_proxy
+    "proxy_url": "",
+    "prefer_ipv4": True,
+    "cloud_fallback": True,
+    "server_url": "https://poe2lab.cc",
+    "auth_token": "",
+}
+_RELAY_STICKY_UNTIL: float = 0.0
+_PAC_CACHE: dict[str, tuple[float, str]] = {}
+_VALID_TRADE_NET_MODES = frozenset({"auto", "cloud", "direct", "proxy", "bypass_proxy"})
+
+
+def sync_trade_net_config_from_store(cfg: Any) -> dict[str, Any]:
+    """从 ConfigStore 同步最新查价网络策略（当模式或代理变动时立即清除云端粘性记忆）。"""
+    global _RELAY_STICKY_UNTIL
+    if cfg is None:
+        return dict(_TRADE_NET_RUNTIME)
+    try:
+        mode_raw = str(cfg.get("trade_net_mode") or "auto").strip().lower()
+        mode = mode_raw if mode_raw in _VALID_TRADE_NET_MODES else "auto"
+        proxy_url = str(cfg.get("trade_proxy_url") or "").strip()
+        prefer_ipv4 = bool(cfg.get("trade_prefer_ipv4", True))
+        cloud_fallback = bool(cfg.get("trade_cloud_fallback", True))
+        server_url = str(cfg.get("server_url") or "https://poe2lab.cc").strip().rstrip("/") or "https://poe2lab.cc"
+        auth_token = str(cfg.get("auth_token") or "").strip()
+    except Exception:
+        return dict(_TRADE_NET_RUNTIME)
+
+    with _TRADE_NET_LOCK:
+        changed = (
+            mode != _TRADE_NET_RUNTIME["mode"]
+            or proxy_url != _TRADE_NET_RUNTIME["proxy_url"]
+            or prefer_ipv4 != _TRADE_NET_RUNTIME["prefer_ipv4"]
+        )
+        _TRADE_NET_RUNTIME.update({
+            "mode": mode,
+            "proxy_url": proxy_url,
+            "prefer_ipv4": prefer_ipv4,
+            "cloud_fallback": cloud_fallback,
+            "server_url": server_url,
+            "auth_token": auth_token,
+        })
+        if changed:
+            _RELAY_STICKY_UNTIL = 0.0
+        return dict(_TRADE_NET_RUNTIME)
+
+
+def _get_trade_net_runtime() -> dict[str, Any]:
+    with _TRADE_NET_LOCK:
+        return dict(_TRADE_NET_RUNTIME)
+
+
+def _create_connection_ipv4_first(
+    address: tuple[str, int],
+    timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,
+    source_address: tuple[str, int] | None = None,
+) -> socket.socket:
+    """IPv4 优先的 TCP 建连函数（严格保留 IPv6 兜底与每地址分片超时，避免单个 IPv6 黑洞吞掉整次超时）。"""
+    host, port = address
+    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    if not infos:
+        raise OSError(f"getaddrinfo returned empty list for {host}:{port}")
+    # AF_INET (IPv4) 排前，AF_INET6 (IPv6) 排后，同族保持原顺序
+    ordered = sorted(infos, key=lambda x: 0 if x[0] == socket.AF_INET else (1 if x[0] == socket.AF_INET6 else 2))
+    total_t = None if (timeout is socket._GLOBAL_DEFAULT_TIMEOUT or timeout is None) else max(0.5, float(timeout))
+    # 建连阶段上限 4.5s（一旦握手成功再恢复完整读取超时，既能 4.5s 秒判加速器拦截/黑洞，又不误杀晚高峰 6~8s 官盘慢响应！）
+    conn_budget = min(total_t, 4.5) if total_t is not None else 4.5
+    deadline = time.monotonic() + conn_budget
+    last_err: Exception | None = None
+
+    for idx, (af, socktype, proto, _, sa) in enumerate(ordered):
+        sock = None
+        try:
+            sock = socket.socket(af, socktype, proto)
+            rem = deadline - time.monotonic()
+            if rem <= 0.15:
+                sock.close()
+                raise TimeoutError("timed out")
+            per_t = min(rem, 3.2) if (idx + 1 < len(ordered) and rem > 3.2) else rem
+            sock.settimeout(max(0.3, per_t))
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sa)
+            if total_t is not None:
+                sock.settimeout(total_t)
+            return sock
+        except Exception as exc:
+            last_err = exc
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+    if last_err is not None:
+        raise last_err
+    raise OSError("failed to connect")
+
+
+class _IPv4FirstHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _create_connection_ipv4_first
+
+
+class _IPv4FirstHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _create_connection_ipv4_first
+
+
+class _IPv4FirstHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(_IPv4FirstHTTPConnection, req)
+
+
+class _IPv4FirstHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(_IPv4FirstHTTPSConnection, req, context=self._context)
+
+
+def _normalize_proxy_url(raw: str) -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    if "://" not in s:
+        s = "http://" + s
+    p = urllib.parse.urlparse(s)
+    if p.scheme.lower() not in ("http", "https") or not p.hostname:
+        return ""
+    return s
+
+
+def _is_local_port_open(host: str, port: int, timeout: float = 0.2) -> bool:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.settimeout(timeout)
+        return s.connect_ex((host, int(port))) == 0
+    except Exception:
+        return False
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
+def _host_matches_proxy_override(host: str, override_str: str) -> bool:
+    h = (host or "").strip().lower()
+    if not h or not override_str:
+        return False
+    for raw_pat in re.split(r"[;,\s]+", override_str):
+        pat = raw_pat.strip().lower()
+        if not pat:
+            continue
+        if pat == "<local>" and "." not in h:
+            return True
+        if fnmatch.fnmatch(h, pat):
+            return True
+    return False
+
+
+def _resolve_windows_pac_proxy(target_url: str, auto_config_url: str) -> str:
+    """调用 Windows 原生 WinHttpGetProxyForUrl 解析加速器/代理写入的 PAC 脚本（零额外依赖，60s 缓存）。"""
+    if sys.platform != "win32" or not auto_config_url:
+        return ""
+    parsed = urllib.parse.urlparse(target_url)
+    ck = f"{auto_config_url}|{parsed.scheme}://{parsed.netloc}"
+    now = time.time()
+    cached = _PAC_CACHE.get(ck)
+    if cached and cached[0] > now:
+        return cached[1]
+
+    class _WINHTTP_AUTOPROXY_OPTIONS(ctypes.Structure):
+        _fields_ = [
+            ("dwFlags", wintypes.DWORD),
+            ("dwAutoDetectFlags", wintypes.DWORD),
+            ("lpszAutoConfigUrl", wintypes.LPCWSTR),
+            ("lpvReserved", ctypes.c_void_p),
+            ("dwReserved", wintypes.DWORD),
+            ("fAutoLogonIfChallenged", wintypes.BOOL),
+        ]
+
+    class _WINHTTP_PROXY_INFO(ctypes.Structure):
+        _fields_ = [
+            ("dwAccessType", wintypes.DWORD),
+            ("lpszProxy", wintypes.LPWSTR),
+            ("lpszProxyBypass", wintypes.LPWSTR),
+        ]
+
+    result_proxy = ""
+    h_sess = None
+    try:
+        winhttp = ctypes.windll.winhttp
+        kernel32 = ctypes.windll.kernel32
+        winhttp.WinHttpOpen.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
+        winhttp.WinHttpOpen.restype = ctypes.c_void_p
+        winhttp.WinHttpGetProxyForUrl.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(_WINHTTP_AUTOPROXY_OPTIONS), ctypes.POINTER(_WINHTTP_PROXY_INFO)]
+        winhttp.WinHttpGetProxyForUrl.restype = wintypes.BOOL
+        winhttp.WinHttpCloseHandle.argtypes = [ctypes.c_void_p]
+        winhttp.WinHttpCloseHandle.restype = wintypes.BOOL
+        kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalFree.restype = ctypes.c_void_p
+
+        h_sess = winhttp.WinHttpOpen("PoE2LabOverlay/2.10", 1, None, None, 0)
+        if h_sess:
+            opts = _WINHTTP_AUTOPROXY_OPTIONS()
+            opts.dwFlags = 0x00000002  # WINHTTP_AUTOPROXY_CONFIG_URL
+            opts.lpszAutoConfigUrl = auto_config_url
+            opts.fAutoLogonIfChallenged = True
+            info = _WINHTTP_PROXY_INFO()
+            if winhttp.WinHttpGetProxyForUrl(h_sess, target_url, ctypes.byref(opts), ctypes.byref(info)):
+                raw_p = str(info.lpszProxy or "").strip()
+                if raw_p:
+                    # 格式可能为 "PROXY 127.0.0.1:7890; DIRECT" 或 "127.0.0.1:7890"
+                    for seg in re.split(r"[;]+", raw_p):
+                        seg_c = seg.strip()
+                        if not seg_c or seg_c.upper().startswith("DIRECT"):
+                            continue
+                        if seg_c.upper().startswith("PROXY "):
+                            seg_c = seg_c[6:].strip()
+                        if seg_c.upper().startswith("SOCKS"):
+                            continue
+                        norm = _normalize_proxy_url(seg_c)
+                        if norm:
+                            result_proxy = norm
+                            break
+                # 释放 WinHTTP 分配的堆内存
+                for ptr_val in (
+                    ctypes.c_void_p.from_buffer(info, _WINHTTP_PROXY_INFO.lpszProxy.offset).value,
+                    ctypes.c_void_p.from_buffer(info, _WINHTTP_PROXY_INFO.lpszProxyBypass.offset).value,
+                ):
+                    if ptr_val:
+                        kernel32.GlobalFree(ptr_val)
+    except Exception:
+        result_proxy = ""
+    finally:
+        if h_sess:
+            try:
+                ctypes.windll.winhttp.WinHttpCloseHandle(h_sess)
+            except Exception:
+                pass
+    _PAC_CACHE[ck] = (now + 60.0, result_proxy)
+    return result_proxy
+
+
+def _inspect_windows_proxy(target_url: str) -> dict[str, Any]:
+    """检查 Windows 系统代理与 PAC 配置，并探测本地端口存活状态（自动识别并旁路僵尸代理）。"""
+    info: dict[str, Any] = {
+        "proxy_enable": False,
+        "proxy_server_raw": "",
+        "proxy_override": "",
+        "auto_config_url": "",
+        "effective_proxy": "",
+        "source": "direct",
+        "dead_local_proxy": False,
+        "unsupported_socks": False,
+        "note": "无系统代理（本机直连）",
+    }
+    if sys.platform != "win32":
+        return info
+
+    parsed_target = urllib.parse.urlparse(target_url)
+    target_host = (parsed_target.hostname or "").lower()
+    target_scheme = (parsed_target.scheme or "https").lower()
+
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as k:
+            def _q(name: str, default: Any = "") -> Any:
+                try:
+                    return winreg.QueryValueEx(k, name)[0]
+                except Exception:
+                    return default
+            info["proxy_enable"] = bool(int(_q("ProxyEnable", 0) or 0))
+            info["proxy_server_raw"] = str(_q("ProxyServer", "") or "").strip()
+            info["proxy_override"] = str(_q("ProxyOverride", "") or "").strip()
+            info["auto_config_url"] = str(_q("AutoConfigURL", "") or "").strip()
+    except Exception:
+        return info
+
+    # 1) 系统手动代理已开启
+    if info["proxy_enable"] and info["proxy_server_raw"]:
+        if _host_matches_proxy_override(target_host, info["proxy_override"]):
+            info["source"] = "override_direct"
+            info["note"] = f"命中系统代理白名单直连 ({target_host})"
+            return info
+        raw = info["proxy_server_raw"]
+        chosen = ""
+        if "=" in raw:
+            kv_map: dict[str, str] = {}
+            for seg in raw.split(";"):
+                if "=" in seg:
+                    sk, sv = seg.split("=", 1)
+                    kv_map[sk.strip().lower()] = sv.strip()
+            chosen = kv_map.get(target_scheme) or kv_map.get("http") or ""
+            if not chosen and ("socks" in kv_map or "socks5" in kv_map):
+                info["unsupported_socks"] = True
+                info["note"] = f"系统代理仅配置了 SOCKS ({raw})，标准 HTTP 客户端不支持，将走直连/云端中转"
+                return info
+        else:
+            if raw.lower().startswith("socks"):
+                info["unsupported_socks"] = True
+                info["note"] = f"系统代理为 SOCKS ({raw})，将走直连/云端中转"
+                return info
+            chosen = raw
+        norm = _normalize_proxy_url(chosen)
+        if norm:
+            pp = urllib.parse.urlparse(norm)
+            phost = (pp.hostname or "").lower()
+            pport = pp.port or (443 if pp.scheme == "https" else 80)
+            if phost in ("127.0.0.1", "localhost", "::1"):
+                if not _is_local_port_open("127.0.0.1", pport, timeout=0.18):
+                    info["dead_local_proxy"] = True
+                    info["source"] = "dead_proxy_bypassed"
+                    info["note"] = f"检测到残留失效系统代理 ({phost}:{pport} 未监听)，已自动旁路直连"
+                    return info
+            info["effective_proxy"] = norm
+            info["source"] = "system_proxy"
+            info["note"] = f"已使用系统代理 {phost}:{pport}"
+            return info
+
+    # 2) 自动代理 PAC 脚本 (AutoConfigURL)
+    if info["auto_config_url"]:
+        pac_p = _resolve_windows_pac_proxy(target_url, info["auto_config_url"])
+        if pac_p:
+            pp = urllib.parse.urlparse(pac_p)
+            phost = (pp.hostname or "").lower()
+            pport = pp.port or 80
+            if phost in ("127.0.0.1", "localhost", "::1") and not _is_local_port_open("127.0.0.1", pport, timeout=0.18):
+                info["dead_local_proxy"] = True
+                info["source"] = "dead_pac_bypassed"
+                info["note"] = f"PAC 指向的本地代理 ({phost}:{pport}) 未监听，已自动旁路直连"
+                return info
+            info["effective_proxy"] = pac_p
+            info["source"] = "pac_proxy"
+            info["note"] = f"已解析 Windows PAC 代理 {phost}:{pport}"
+            return info
+        info["note"] = f"PAC 脚本 ({info['auto_config_url'][:48]}) 返回直连"
+    return info
+
+
+def _build_smart_opener(
+    url: str,
+    *,
+    mode: str,
+    proxy_url: str,
+    prefer_ipv4: bool,
+    ctx: ssl.SSLContext,
+) -> tuple[urllib.request.OpenerDirector, str]:
+    """根据当前网络模式构造安全、抗 IPv6 黑洞与抗僵尸代理的 Opener。"""
+    proxies: dict[str, str] = {}
+    route_desc = "direct"
+
+    if mode == "proxy":
+        norm = _normalize_proxy_url(proxy_url)
+        if norm:
+            proxies = {"http": norm, "https": norm}
+            route_desc = f"manual_proxy:{norm}"
+        else:
+            proxies = {}
+            route_desc = "direct_no_proxy"
+    elif mode == "bypass_proxy":
+        proxies = {}
+        route_desc = "bypass_proxy"
+    else:
+        win_p = _inspect_windows_proxy(url)
+        if win_p.get("effective_proxy"):
+            ep = str(win_p["effective_proxy"])
+            proxies = {"http": ep, "https": ep}
+            route_desc = f"{win_p.get('source', 'proxy')}:{ep}"
+        else:
+            proxies = {}
+            route_desc = str(win_p.get("source") or "direct")
+
+    handlers: list[Any] = [urllib.request.ProxyHandler(proxies)]
+    if prefer_ipv4:
+        handlers.append(_IPv4FirstHTTPHandler())
+        handlers.append(_IPv4FirstHTTPSHandler(context=ctx))
+    else:
+        handlers.append(urllib.request.HTTPHandler())
+        handlers.append(urllib.request.HTTPSHandler(context=ctx))
+    return urllib.request.build_opener(*handlers), route_desc
+
+
+def _parse_trade2_relay_target(
+    url: str,
+    method: str,
+    body: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """识别可走国际服云端应急中转的匿名官方 Trade2 请求（绝不涵盖国服或非 Trade2 请求）。"""
+    p = urllib.parse.urlparse(url)
+    if (p.hostname or "").lower() not in ("www.pathofexile.com", "pathofexile.com"):
+        return None
+    m_search = re.match(r"^/api/trade2/search/poe2/([^/]+)$", p.path)
+    if m_search and method.upper() == "POST" and isinstance(body, dict):
+        return {
+            "action": "search",
+            "league": urllib.parse.unquote(m_search.group(1)),
+            "body": body,
+        }
+    m_fetch = re.match(r"^/api/trade2/fetch/([^/]+)$", p.path)
+    if m_fetch and method.upper() == "GET":
+        qs = urllib.parse.parse_qs(p.query)
+        qid = (qs.get("query") or [""])[0]
+        ids = [x for x in m_fetch.group(1).split(",") if x][:10]
+        if qid and ids:
+            return {
+                "action": "fetch",
+                "query_id": qid,
+                "ids": ids,
+            }
+    return None
+
+
+def _is_timeout_or_conn_error(exc: Exception) -> bool:
+    if isinstance(exc, (TimeoutError, socket.timeout, ConnectionError, OSError)):
+        return True
+    if isinstance(exc, urllib.error.URLError):
+        return True
+    s = str(exc).lower()
+    return any(k in s for k in ("timed out", "timeout", "10060", "10061", "10054", "reset", "refused", "unreachable", "getaddrinfo"))
+
+
+def format_trade_network_error(exc: Exception, host_key: str = "global", *, net_mode: str = "") -> tuple[str, bool]:
+    """将底层 urllib/socket 超时错误转为清晰中文诊断引导，返回 (文案, is_network_timeout)。"""
+    raw = str(exc or "")[:140]
+    is_net = _is_timeout_or_conn_error(exc)
+    if not is_net:
+        return f"直连官方市集异常：{raw}", False
+    if host_key == "cn":
+        return (
+            f"直连腾讯国服市集超时（{raw}）：请检查本机网络或关闭干扰国服的代理，可在「设置 → 查价网络」选择「忽略系统代理直连」或点击「一键诊断」。",
+            True,
+        )
+    if net_mode == "proxy":
+        return (
+            f"通过自定义代理连接国际服市集超时（{raw}）：请检查「设置 → 查价网络」中代理地址/端口是否正确监听，或切换为「智能自动 / 云端加速中转」。",
+            True,
+        )
+    return (
+        "直连国际服官方市集超时：常见原因是加速器仅加速了游戏与浏览器，未覆盖 PoE2LabOverlay.exe（或 IPv6/系统代理阻塞）。"
+        "点下方「☁ 切云端中转重试」即可 1 秒出价，或在加速器中添加 PoE2LabOverlay.exe。",
+        True,
+    )
+
+
+def _call_cloud_trade2_relay(
+    relay_spec: dict[str, Any],
+    *,
+    server_url: str,
+    auth_token: str = "",
+    prefer_ipv4: bool = True,
+    timeout: float = 12.0,
+) -> tuple[dict[str, Any], Any]:
+    """调用 poe2lab.cc/api/desktop/trade2_relay 匿名应急中转，完全兼容现有 400/429 处理逻辑。"""
+    relay_url = f"{server_url.rstrip('/')}/api/desktop/trade2_relay"
+    payload_bytes = json.dumps(relay_spec, ensure_ascii=False).encode("utf-8")
+    hdrs: dict[str, str] = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    if auth_token:
+        hdrs["Authorization"] = f"Bearer {auth_token}"
+    ctx = ssl.create_default_context()
+    # 访问自家国内可直连的 poe2lab.cc 时自动检查系统代理并旁路死代理
+    opener, _ = _build_smart_opener(relay_url, mode="auto", proxy_url="", prefer_ipv4=prefer_ipv4, ctx=ctx)
+    req = urllib.request.Request(relay_url, data=payload_bytes, headers=hdrs, method="POST")
+    with opener.open(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+        wrapped = json.loads(raw) if raw.strip() else {}
+
+    status = int(wrapped.get("status") or (200 if wrapped.get("ok") else 502))
+    data = wrapped.get("data") if isinstance(wrapped.get("data"), dict) else {}
+    up_hdrs = wrapped.get("headers") if isinstance(wrapped.get("headers"), dict) else {}
+
+    msg_hdrs = email.message.Message()
+    for hk, hv in up_hdrs.items():
+        msg_hdrs[str(hk)] = str(hv)
+    msg_hdrs["X-PoE2Lab-Via"] = "cloud_relay"
+    if wrapped.get("cached"):
+        msg_hdrs["X-PoE2Lab-Relay-Cached"] = "1"
+
+    if status != 200:
+        err_bytes = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        raise urllib.error.HTTPError(
+            url=relay_url,
+            code=status,
+            msg=str((data.get("error") or {}).get("message") or f"Relay HTTP {status}"),
+            hdrs=msg_hdrs,
+            fp=io.BytesIO(err_bytes),
+        )
+    return data, msg_hdrs
+
 
 def _http_json_with_headers(
     url: str,
@@ -3130,7 +3647,9 @@ def _http_json_with_headers(
     headers: dict[str, str] | None = None,
     timeout: float = 12.0,
     max_retries: int = 2,
+    allow_cloud_relay: bool = True,
 ) -> tuple[dict[str, Any], Any]:
+    global _RELAY_STICKY_UNTIL
     hdrs = {
         "User-Agent": USER_AGENT,
         "Accept": "application/json",
@@ -3141,12 +3660,53 @@ def _http_json_with_headers(
         hdrs["Content-Type"] = "application/json"
     if headers:
         hdrs.update(headers)
+
+    net = _get_trade_net_runtime()
+    mode = str(net.get("mode") or "auto")
+    proxy_url = str(net.get("proxy_url") or "")
+    prefer_ipv4 = bool(net.get("prefer_ipv4", True))
+    cloud_fb = bool(net.get("cloud_fallback", True))
+    server_url = str(net.get("server_url") or "https://poe2lab.cc")
+    auth_token = str(net.get("auth_token") or "")
+
+    relay_spec = _parse_trade2_relay_target(url, method, body) if allow_cloud_relay else None
+    can_relay = bool(relay_spec is not None and (mode == "cloud" or (mode == "auto" and cloud_fb)))
+
+    # 1) 用户强制「云端加速中转」或处于直连超时后的 10 分钟粘性期 → 直走云端中转（免等 6 秒超时）
+    if can_relay and (mode == "cloud" or time.time() < _RELAY_STICKY_UNTIL):
+        try:
+            return _call_cloud_trade2_relay(
+                relay_spec,  # type: ignore[arg-type]
+                server_url=server_url,
+                auth_token=auth_token,
+                prefer_ipv4=prefer_ipv4,
+                timeout=max(16.0, float(timeout)),
+            )
+        except urllib.error.HTTPError:
+            raise
+        except Exception:
+            # 云端中转偶发不可达时，仅在 auto 模式下清粘性并回退本机直连
+            if mode == "cloud":
+                raise
+            with _TRADE_NET_LOCK:
+                _RELAY_STICKY_UNTIL = 0.0
+
+    # 2) 本机连接（IPv4 优先 + Windows PAC/系统代理 + 自动旁路僵尸本地代理）
     ctx = ssl.create_default_context()
+    # 针对 poe2lab.cc 自身接口，不使用为国际服配置的手动/强制云端模式
+    is_own_server = urllib.parse.urlparse(url).hostname == urllib.parse.urlparse(server_url).hostname
+    eff_mode = "auto" if (is_own_server and mode == "cloud") else mode
+    opener, _ = _build_smart_opener(url, mode=eff_mode, proxy_url=proxy_url, prefer_ipv4=prefer_ipv4, ctx=ctx)
+
+    # 建连阶段已严格限 4.5s（被加速器漏加速会 4.5s 内秒切云端中转），读取阶段保留 >=10s 容忍 GGG 晚高峰慢响应
+    eff_timeout = max(10.0, float(timeout)) if can_relay else float(timeout)
     attempts = max(1, int(max_retries) + 1)
+    last_exc: Exception | None = None
+
     for attempt in range(attempts):
         req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            with opener.open(req, timeout=eff_timeout) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
                 parsed = json.loads(raw) if raw.strip() else {}
                 return parsed, resp.headers
@@ -3156,14 +3716,45 @@ def _http_json_with_headers(
                     he.close()
                 except Exception:
                     pass
-                time.sleep(0.85 * (attempt + 1))
+                time.sleep(0.75 * (attempt + 1))
+                continue
+            if he.code in _TRANSIENT_HTTP_CODES and can_relay:
+                last_exc = he
+                break
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionResetError, BrokenPipeError, OSError) as exc:
+            last_exc = exc
+            # 超时/连接失败且具备云端中转兜底时，直接切云端中转，不再白等第 2、3 轮超时！
+            if can_relay:
+                break
+            # 即使无云端兜底，超时最多重试 1 次（总等待 <= 2 轮而非 3 轮 32 秒）
+            if attempt + 1 < min(attempts, 2):
+                time.sleep(0.65 * (attempt + 1))
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError, ConnectionResetError, BrokenPipeError):
-            if attempt + 1 < attempts:
-                time.sleep(0.85 * (attempt + 1))
-                continue
+
+    # 3) 本机直连超时/被加速器漏加速 → 无缝切入 poe2lab.cc 云端应急中转！
+    if can_relay and relay_spec is not None:
+        try:
+            data_r, hdrs_r = _call_cloud_trade2_relay(
+                relay_spec,
+                server_url=server_url,
+                auth_token=auth_token,
+                prefer_ipv4=prefer_ipv4,
+                timeout=max(16.0, float(timeout)),
+            )
+            with _TRADE_NET_LOCK:
+                _RELAY_STICKY_UNTIL = time.time() + 600.0
+            return data_r, hdrs_r
+        except urllib.error.HTTPError:
             raise
+        except Exception:
+            if last_exc is not None:
+                raise last_exc
+            raise
+
+    if last_exc is not None:
+        raise last_exc
     raise RuntimeError("HTTP request failed after retries")
 
 
@@ -3287,8 +3878,165 @@ class TradeClient:
         self._cur_ex_map: dict[str, float] = {}
         self._rate_limiter = TradeRateLimiter(min_interval=0.55)
         self._last_travel_ts: float = 0.0
+        sync_trade_net_config_from_store(self.cfg)
         self._migrate_legacy_cn_rate()
         self._load_disk_cache()
+
+    def diagnose_trade_network(self) -> dict[str, Any]:
+        """一键 5 项并发诊断查价网络：系统代理/PAC、DNS IPv4/IPv6、本机直连、代理通道、poe2lab.cc 云端中转。"""
+        global _RELAY_STICKY_UNTIL
+        net = sync_trade_net_config_from_store(self.cfg)
+        server_url = str(net.get("server_url") or "https://poe2lab.cc").rstrip("/")
+        poe_url = "https://www.pathofexile.com/api/trade2/data/leagues"
+        relay_ping_url = f"{server_url}/api/desktop/trade2_relay/ping"
+        ctx = ssl.create_default_context()
+
+        win_proxy = _inspect_windows_proxy(poe_url)
+
+        def _probe_dns() -> dict[str, Any]:
+            t0 = time.perf_counter()
+            v4: list[str] = []
+            v6: list[str] = []
+            try:
+                for af, _, _, _, sa in socket.getaddrinfo("www.pathofexile.com", 443, 0, socket.SOCK_STREAM):
+                    ip = str(sa[0])
+                    if af == socket.AF_INET and ip not in v4:
+                        v4.append(ip)
+                    elif af == socket.AF_INET6 and ip not in v6:
+                        v6.append(ip)
+                ms = int((time.perf_counter() - t0) * 1000)
+                return {
+                    "id": "dns",
+                    "name": "DNS 解析 (IPv4 / IPv6)",
+                    "ok": bool(v4 or v6),
+                    "ms": ms,
+                    "detail": f"IPv4: {', '.join(v4[:2]) or '无'} · IPv6: {len(v6)} 条（当前已启用 IPv4 优先防黑洞）",
+                }
+            except Exception as exc:
+                return {"id": "dns", "name": "DNS 解析", "ok": False, "ms": 0, "detail": f"解析失败：{str(exc)[:80]}"}
+
+        def _probe_direct_ipv4() -> dict[str, Any]:
+            t0 = time.perf_counter()
+            try:
+                opener, _ = _build_smart_opener(poe_url, mode="bypass_proxy", proxy_url="", prefer_ipv4=True, ctx=ctx)
+                req = urllib.request.Request(poe_url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+                with opener.open(req, timeout=5.5) as resp:
+                    _ = resp.read(256)
+                    ms = int((time.perf_counter() - t0) * 1000)
+                    with _TRADE_NET_LOCK:
+                        _RELAY_STICKY_UNTIL = 0.0
+                    return {"id": "direct_v4", "name": "本机直连国际服 (IPv4 优先)", "ok": True, "ms": ms, "detail": f"直连畅通（HTTP {resp.status} · {ms}ms）"}
+            except Exception as exc:
+                ms = int((time.perf_counter() - t0) * 1000)
+                return {
+                    "id": "direct_v4",
+                    "name": "本机直连国际服 (IPv4 优先)",
+                    "ok": False,
+                    "ms": ms,
+                    "detail": f"超时或受阻（{str(exc)[:70]}）— 加速器可能仅加速了游戏与浏览器，未覆盖 PoE2LabOverlay.exe",
+                }
+
+        def _probe_proxy_route() -> dict[str, Any]:
+            manual_p = _normalize_proxy_url(str(net.get("proxy_url") or ""))
+            test_p = manual_p if (net.get("mode") == "proxy" and manual_p) else str(win_proxy.get("effective_proxy") or "")
+            if not test_p:
+                return {
+                    "id": "proxy",
+                    "name": "系统 / PAC / 手动代理",
+                    "ok": not bool(win_proxy.get("dead_local_proxy")),
+                    "skipped": True,
+                    "ms": 0,
+                    "detail": str(win_proxy.get("note") or "未配置代理"),
+                }
+            t0 = time.perf_counter()
+            try:
+                opener, _ = _build_smart_opener(poe_url, mode="proxy", proxy_url=test_p, prefer_ipv4=True, ctx=ctx)
+                req = urllib.request.Request(poe_url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+                with opener.open(req, timeout=5.5) as resp:
+                    _ = resp.read(256)
+                    ms = int((time.perf_counter() - t0) * 1000)
+                    return {"id": "proxy", "name": "代理通道连接国际服", "ok": True, "ms": ms, "detail": f"代理 {test_p} 畅通（{ms}ms）"}
+            except Exception as exc:
+                ms = int((time.perf_counter() - t0) * 1000)
+                return {"id": "proxy", "name": "代理通道连接国际服", "ok": False, "ms": ms, "detail": f"代理 {test_p} 不可用：{str(exc)[:75]}"}
+
+        def _probe_cloud_relay() -> dict[str, Any]:
+            t0 = time.perf_counter()
+            try:
+                opener, _ = _build_smart_opener(relay_ping_url, mode="auto", proxy_url="", prefer_ipv4=True, ctx=ctx)
+                req = urllib.request.Request(relay_ping_url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+                with opener.open(req, timeout=8.0) as resp:
+                    raw = resp.read().decode("utf-8", errors="replace")
+                    data = json.loads(raw) if raw.strip() else {}
+                    total_ms = int((time.perf_counter() - t0) * 1000)
+                    up_ok = bool(data.get("upstream_ok"))
+                    up_ms = int(data.get("upstream_ms") or 0)
+                    if up_ok:
+                        return {
+                            "id": "cloud_relay",
+                            "name": "流放实验室云端加速中转",
+                            "ok": True,
+                            "ms": total_ms,
+                            "detail": f"中转畅通（端到端 {total_ms}ms · 服务器→官盘 {up_ms}ms，无需折腾加速器）",
+                        }
+                    return {
+                        "id": "cloud_relay",
+                        "name": "流放实验室云端加速中转",
+                        "ok": False,
+                        "ms": total_ms,
+                        "detail": f"服务端暂未连通官盘（HTTP {data.get('upstream_status', 0)}）",
+                    }
+            except Exception as exc:
+                ms = int((time.perf_counter() - t0) * 1000)
+                return {"id": "cloud_relay", "name": "流放实验室云端加速中转", "ok": False, "ms": ms, "detail": f"连接 poe2lab.cc 失败：{str(exc)[:75]}"}
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            f_dns = ex.submit(_probe_dns)
+            f_dir = ex.submit(_probe_direct_ipv4)
+            f_prx = ex.submit(_probe_proxy_route)
+            f_cld = ex.submit(_probe_cloud_relay)
+            p_dns = f_dns.result()
+            p_dir = f_dir.result()
+            p_prx = f_prx.result()
+            p_cld = f_cld.result()
+
+        probes = [
+            {
+                "id": "win_proxy",
+                "name": "Windows 代理与 PAC 检测",
+                "ok": not bool(win_proxy.get("dead_local_proxy") or win_proxy.get("unsupported_socks")),
+                "ms": 0,
+                "detail": str(win_proxy.get("note") or "无系统代理"),
+            },
+            p_dns,
+            p_dir,
+            p_prx,
+            p_cld,
+        ]
+
+        recommend_mode = "auto"
+        if p_dir["ok"]:
+            summary = f"✅ 本机直连国际服畅通（{p_dir['ms']}ms），保持「智能自动（IPv4 优先）」即可享受最快直连！"
+        elif p_prx["ok"] and not p_prx.get("skipped"):
+            summary = f"✅ 检测到代理通道畅通（{p_prx['ms']}ms），本工具已自动走该代理连接国际服！"
+        elif p_cld["ok"]:
+            recommend_mode = "cloud"
+            summary = (
+                f"⚡ 诊断定位：本机直连国际服超时（大概率加速器仅加速了游戏与浏览器，未覆盖 PoE2LabOverlay.exe），"
+                f"但云端中转仅 {p_cld['ms']}ms 畅通！点「一键切云端加速中转」即可零配置秒出价（也可在加速器添加 PoE2LabOverlay.exe）。"
+            )
+        else:
+            summary = "⚠️ 本机直连与云端中转均未连通，请检查本机网络或关闭冲突的代理/防火墙后重试。"
+
+        return {
+            "ok": True,
+            "mode": net.get("mode"),
+            "recommend_mode": recommend_mode,
+            "summary": summary,
+            "probes": probes,
+            "win_proxy": win_proxy,
+            "relay_sticky_active": time.time() < _RELAY_STICKY_UNTIL,
+        }
 
     def _migrate_legacy_cn_rate(self) -> None:
         """热更新兼容：将老版本默认写死的 cn_de_rate=180 一次性迁移为 0（自动参考国际服实时汇率）。"""
@@ -3951,6 +4699,7 @@ class TradeClient:
         query_opts: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """直接请求官方 Trade2 搜索 API（国际服 pathofexile.com / 腾讯国服 poe.game.qq.com），支持 EE2 全快捷芯片、汉化国际服中英映射、暗金安全消歧、富挂单详情与按卖家去重防压价。"""
+        sync_trade_net_config_from_store(self.cfg)
         qopts: dict[str, Any] = dict(query_opts) if isinstance(query_opts, dict) else (
             dict(parsed.get("_query_opts")) if isinstance(parsed.get("_query_opts"), dict) else {}
         )
@@ -4349,6 +5098,7 @@ class TradeClient:
                 else:
                     raise
             self._rate_limiter.observe_headers(host_key, s_hdrs)
+            via_cloud_relay = bool(s_hdrs and str(s_hdrs.get("X-PoE2Lab-Via") or "").lower() == "cloud_relay")
             qid = search_res.get("id") or ""
             # 单次拉取前 10 条实盘挂单（1 次 fetch 替代 2 次，查询延迟与限流消耗直接减半！）
             ids = (search_res.get("result") or [])[:10]
@@ -4360,6 +5110,7 @@ class TradeClient:
                     "total": total,
                     "league": league,
                     "portal_url": result_url,
+                    "via_cloud_relay": via_cloud_relay,
                     "applied_mods_count": len(stat_filters),
                     "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
                     "applied_tablet_uses_min": applied_tablet_uses_min,
@@ -4378,6 +5129,8 @@ class TradeClient:
             self._rate_limiter.wait_slot(host_key)
             fetch_res, f_hdrs = _http_json_with_headers(fetch_url, method="GET", headers=hdrs, timeout=10.0)
             self._rate_limiter.observe_headers(host_key, f_hdrs)
+            if f_hdrs and str(f_hdrs.get("X-PoE2Lab-Via") or "").lower() == "cloud_relay":
+                via_cloud_relay = True
             fetched_entries.extend(fetch_res.get("result") or [])
 
             listings: list[dict[str, Any]] = []
@@ -4466,6 +5219,7 @@ class TradeClient:
                 "total": total,
                 "league": league,
                 "portal_url": result_url,
+                "via_cloud_relay": via_cloud_relay,
                 "applied_mods_count": len(stat_filters),
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
                 "applied_tablet_uses_min": applied_tablet_uses_min,
@@ -4506,7 +5260,16 @@ class TradeClient:
                 hint = f"官方集市接口返回 HTTP {code}{detail_tail}"
             return {"queried": False, "portal_url": portal_url, "league": league, "applied_mods_count": len(stat_filters), "error": hint, "listings": []}
         except Exception as exc:
-            return {"queried": False, "portal_url": portal_url, "league": league, "applied_mods_count": len(stat_filters), "error": f"直连集市超时或受限：{str(exc)[:120]}", "listings": []}
+            err_msg, is_net_to = format_trade_network_error(exc, host_key, net_mode=str(self.cfg.get("trade_net_mode") or "auto"))
+            return {
+                "queried": False,
+                "portal_url": portal_url,
+                "league": league,
+                "applied_mods_count": len(stat_filters),
+                "is_network_timeout": is_net_to,
+                "error": err_msg,
+                "listings": [],
+            }
 
     def _ensure_pob_profile(self) -> dict[str, Any]:
         code = (self.cfg.get("pob_code") or "").strip()
