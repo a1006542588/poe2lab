@@ -54,10 +54,15 @@ updated: 2026-12-14
 | | 阿扎克泥沼 (`Azak Bog`) — 伊格纳杜克 (`Ignagduk`) | **`+30` 最大精魂 (`Spirit`)** | **绝对必做！** 累计 60 精魂解锁完整早期光环组 |
 | | **剧毒墓穴 (`Venom Crypts`) — 滑行亡者 (`Slithering Dead`)** | **【永久不可更改三选一！】** `+25% 晕眩阈值` **OR** `+30% 元素异常阈值` **OR** `+25% 魔力再生率` | **全剧情唯一不可后悔抉择！** 选前务必按终局规划决定：ES/CI/近战多选 **晕眩阈值**；低抗/怕冰冻感电选 **元素异常阈值**；大法师/MoM/高蓝耗选 **魔力再生率**！ |
 | | 吉卡尼的机械室 (`Jiquani's Machinarium`) — 黑颚 (`Blackjaw`) | **`+10%` 火焰抗性** | 拿齐 Act 1–3 三系各 +10% 永久基础元素抗 |
-| **Act 4** *(纳玛卡努伊 8 岛)* | 希内库拉之眼 (`Eye of Hinekora`) — 静谧大厅 (`Silent Hall`) | **`+5%` 最大魔力** | 所有蓝耗与 MoM 构筑必拿 |
+| | 阿戈拉特 (`Aggorat`) — 献祭之心 (`Sacrificial Heart`) | **`+2` 武器套天赋点** | 击杀小怪掉落献祭之心并放上祭坛领取 |
+| **Act 4** *(纳玛卡努伊 8 岛)* | 旅程终点 (`Journey's End`) — 哈特林船长 (`Captain Hartlin`) | **`+2` 武器套天赋点** | 击杀船长并解救 `Freya Hartlin` 领取 |
+| | 瓦卡帕努岛 (`Whakapanu Island`) — 大白鲨 (`Great White One` 鱼鳍交 Kaimana) | **二选一防御增益**：`+30% 全局护甲/闪避/护盾` **OR** `15% 护甲作用于元素 + 12% 闪避转偏转 + 12% 护盾提前充能` | 按流派防御形态挑选，偏转/混防流极推第二项 |
+| | 希内库拉之眼 (`Eye of Hinekora`) — 静谧大厅 (`Navali's Rest`) | **`+5%` 最大魔力** | 所有蓝耗与 MoM 构筑必拿 |
 | | **亡者大厅 (`Halls of the Dead`) — 卡鲁先祖试炼纹身 (`Karui Ancestral Tests`)** | 三系试炼各可选属性或元素抗纹身：**`Tawhoa` (`+5 敏捷` / `+5% 电抗`)**、**`Tasalio` (`+5 智慧` / `+5% 冰抗`)**、**`Ngamahu` (`+5 力量` / `+5% 火抗`)** | 缺属性补装需求时选属性，缺终局抗性选抗性 |
-| | 白牙玛 (`Yama the White`) | **`+2` 武器套天赋点** | Act 4 支线必拿天赋点 |
-| **Acts 5–6** *(1.0.0，继承自 0.3–0.5 幕间)* | 后期主线/支线（原 Interlude 3 莉莎拉 `Lythara` 等对应任务） | **终极 `+40` 最大精魂**（补齐 `+100` 满额）、**`+5%` 最大生命**、以及**剩余全部武器套天赋点**（凑齐 `+24` 点） | 进异界前务必把 5–6 章所有支线 Skull / 宝箱图标清干净！ |
+| | 亡者大厅 — 白牙玛 (`Yama the White`) | **`+2` 武器套天赋点** | Act 4 支线必拿天赋点 |
+| | 废弃监狱 (`Abandoned Prison`) — 正义女神 (`Goddess of Justice`) | **二选一药剂增益**：`+30% 生命药剂回复` **OR** `+30% 魔力药剂回复` | 血瓶流选生命回复，蓝耗/MoM 流选魔力回复 |
+| **Act 5** *(1.0.0 重返奥瑞亚 `Lv 54–60`)* | 主线《奥瑞亚围城 (`The Siege of Oriath`)》：奥瑞亚港口 (`Odyg`) → 藏身窟 (`The Hideaway` 城镇) → 贫民窟 (`Ursea`) → 蓄水池 (`Vermin Lord`) → 赞助者广场 (`Profane Colossus`) / 大竞技场 (`Thrax`) → 永恒万神殿 (`Phanos`) → 圣墓 / 枯萎墓穴 (`Heart of the Blight`) → 塞西莉亚花园 → 堕落庄园 / 享乐巢穴 (`Armando`) → 大圣堂庄园 (`Siro`) → 九人摇篮 (`Paulius`) → 游行大厅 (`Nero`) → 贵族露台 (`Magnus`) → 救世主广场（**关底 Boss：救世主卢梅里乌斯 `Lumerius, the Saviour`, Lv 60**） | 承接后期永久成长与支线（`Restoring the Supply` / `Dear Veronica` / `The Blighted` / `The Rat Eater` / `Pleasure and Pain` 及 3 个征服者支线） | 1.0 全新主线章节，注意在藏身窟与水井互动自动接取 `Restoring the Supply` |
+| **Act 6** *(1.0.0 终章 `Lv 61–64`)* | 废墟城镇 `All That Remains` → 腐化旷野 (`Corrupted Expanse`, Lv 64) → 依次攻略四大梦境 Boss：**`Asala's Dream` (`Asala, the Divine Sekhema`)**、**`Doryani's Dream` (`Doryani, the Prodigium`)**、**`Tavakai's Dream` (`Tavakai, the Ngakuramakoi`)**、**`Oriana's Dream` (`Oriana, the Fractured`)** → 巨兽领地 (`Domain of the Beast`) → 噩梦核心（**终章最终 Boss：`The Beast`, Lv 64**）→ 通关进入 **`The Ziggurat Refuge`** 终局！ | 补齐终极 **`+40` 最大精魂**（满额 `+100`）、**`+5%` 最大生命** 与 **剩余全部武器套天赋点**（满额 `+24` 点；历史 0.3–0.5 过渡间章 `Interludes` 对应 `Wolvenhold` / `Khari Crossing` / `Qimah 七选一石柱` / `Kriar Village Lythara +40 精魂` / `Howling Caves` 等奖励已整合至完整 6 章终盘） | 进异界前务必敲 `/passives` 与核对空装 `100` 精魂！ |
 
 ### 2.2 终局自检命令 (`/passives`)
 - 进入终局异界后，立刻在游戏聊天框输入 **`/passives`**，逐条核对是否已拿满 **24 点任务武器套天赋**；同时在角色面板确认空装裸体状态下是否拥有 **100 基础精魂** 与 **三系永久基础抗性**，漏掉哪一章直接传送回去补杀只需 2 分钟！
