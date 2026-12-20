@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.3"
-HOTFIX_VERSION = "2.10.3.0"
-PATCH_ENGINE_VERSION = "2.10.2.2"
-PATCH_ENGINE_SUMMARY = "① 补全 1.0 瓦尔克拉斯征服者全新「熔炉/血契印记（Forgemarks，含不朽之皮 Undying Hide 等全 17 项）」+ 8 大先驱碑牌实时底价 + 全 7 类 450+ 传奇暗金实时物价；② 国服通货/印记/石板/暗金无官方通货接口时全链路自动参考国际服 30 分钟实时行情与实时汇率（告别 180E 旧兜底与国服查通货报错）。"
+HOTFIX_VERSION = "2.10.3.1"
+PATCH_ENGINE_VERSION = "2.10.3.1"
+PATCH_ENGINE_SUMMARY = "① 新增物价补丁「通货单位与多币阶梯自定义」：自由开关神圣石(D)/混沌石(C)/崇高石(E)、按通货面值自定义阶梯切换门槛与中英文单位字，实时查看当前 D:E / D:C / C:E 汇率与名牌效果预览；② 完整覆盖 1.0 熔炉印记/先驱碑牌/传奇暗金/引路石与图标底价。"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -144,6 +144,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "min_exalted": 1.0,
         "style": "prefix",                   # "prefix" | "equals_suffix" | "suffix"
         "target_lang": "auto",
+        "price_currency_cfg": {
+            "preset": "dce",
+            "enable_d": True,
+            "enable_c": True,
+            "enable_e": True,
+            "d_min_d": 1.0,
+            "c_min_c": 3.0,
+            "label_style": "en",
+            "label_d": "D",
+            "label_c": "C",
+            "label_e": "E",
+            "divine_show_in": "auto",
+        },
         "custom_rules": {
             "enabled": True,
             "build_preset": "default",
@@ -207,6 +220,10 @@ class ConfigStore:
                     if isinstance(ppo.get("custom_rules"), dict):
                         cr.update(ppo["custom_rules"])
                     ppo["custom_rules"] = cr
+                    pcc = dict(DEFAULT_CONFIG["price_patch_options"]["price_currency_cfg"])
+                    if isinstance(ppo.get("price_currency_cfg"), dict):
+                        pcc.update(ppo["price_currency_cfg"])
+                    ppo["price_currency_cfg"] = pcc
                     merged["price_patch_options"] = ppo
                     if not isinstance(merged.get("campaign_chars"), dict) or not merged["campaign_chars"]:
                         merged["campaign_chars"] = {"1.0 主号": {}}

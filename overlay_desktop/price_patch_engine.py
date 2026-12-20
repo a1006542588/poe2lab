@@ -34,13 +34,12 @@ from typing import Any, Callable
 
 from config_store import APP_VERSION, PATCH_ENGINE_SUMMARY as _CFG_PATCH_SUMMARY, PATCH_ENGINE_VERSION as _CFG_PATCH_VER, get_data_dir
 
-# 热更新可独立升级补丁引擎版本号（确保热更新用户收到 1.0 熔炉印记/碑牌/传奇暗金新物价补丁提醒）
-PATCH_ENGINE_VERSION = "2.10.2.2" if tuple(int(x) for x in "2.10.2.2".split(".")) >= tuple(int(x) for x in str(_CFG_PATCH_VER or "0").split(".") if x.isdigit()) else _CFG_PATCH_VER
+# 热更新可独立升级补丁引擎版本号（确保热更新用户收到补丁新功能提醒）
+PATCH_ENGINE_VERSION = "2.10.3.1" if tuple(int(x) for x in "2.10.3.1".split(".")) >= tuple(int(x) for x in str(_CFG_PATCH_VER or "0").split(".") if x.isdigit()) else _CFG_PATCH_VER
 PATCH_ENGINE_SUMMARY = (
-    "① 新增 1.0 瓦尔克拉斯征服者「熔炉/血契印记（Forgemarks，含不朽之皮 Undying Hide 等全 17 项）」"
-    "+ 8 大先驱碑牌实时底价 + 全 7 类 450+ 传奇暗金实时物价；"
-    "② 国服通货/印记/石板/暗金无官方通货接口时全链路自动参考国际服 30 分钟实时行情与实时汇率。"
-) if PATCH_ENGINE_VERSION == "2.10.2.2" else _CFG_PATCH_SUMMARY
+    "① 新增物价补丁「通货单位与多币阶梯自定义」：自由开关神圣石(D)/混沌石(C)/崇高石(E)、以通货面值自定义 D/C/E 阶梯切换阈值与中英文单位字，实时查看当前 D:E / D:C / C:E 汇率与效果预览；"
+    "② 完整覆盖 1.0 熔炉印记/先驱碑牌/传奇暗金/16阶引路石与图标底价胶囊。"
+) if PATCH_ENGINE_VERSION == "2.10.3.1" else _CFG_PATCH_SUMMARY
 from icon_patcher import (
     TABLET_DDS_SPECS,
     UNCUT_GEM_DDS_SPECS,
@@ -1058,6 +1057,128 @@ _ROMAN_TIER_SET = {
     "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
 }
 
+DEFAULT_PRICE_CURRENCY_CFG: dict[str, Any] = {
+    "preset": "dce",          # "dce" | "de" | "dc" | "ce" | "d_only" | "c_only" | "e_only" | "custom"
+    "enable_d": True,         # 启用神圣石 (Divine) 计价档
+    "enable_c": True,         # 启用混沌石 (Chaos) 计价档
+    "enable_e": True,         # 启用崇高石 (Exalted) 计价档
+    "d_min_d": 1.0,           # 价值 >= d_min_d 个神圣石时，以 D 显示
+    "c_min_c": 3.0,           # 价值 < D 档且 >= c_min_c 个混沌石时，以 C 显示
+    "label_style": "en",      # "en" (D/C/E) | "zh" (神/混/崇) | "custom"
+    "label_d": "D",
+    "label_c": "C",
+    "label_e": "E",
+    "divine_show_in": "auto",  # "auto" (优先按启用的 E->C->D 显示汇率) | "e" | "c" | "d"
+}
+
+PRICE_CURRENCY_PRESETS: dict[str, dict[str, Any]] = {
+    "dce": {"enable_d": True, "enable_c": True, "enable_e": True, "d_min_d": 1.0, "c_min_c": 3.0},
+    "de": {"enable_d": True, "enable_c": False, "enable_e": True, "d_min_d": 1.0, "c_min_c": 3.0},
+    "dc": {"enable_d": True, "enable_c": True, "enable_e": False, "d_min_d": 1.0, "c_min_c": 1.0},
+    "ce": {"enable_d": False, "enable_c": True, "enable_e": True, "d_min_d": 1.0, "c_min_c": 3.0},
+    "d_only": {"enable_d": True, "enable_c": False, "enable_e": False, "d_min_d": 0.01, "c_min_c": 1.0},
+    "c_only": {"enable_d": False, "enable_c": True, "enable_e": False, "d_min_d": 1.0, "c_min_c": 0.1},
+    "e_only": {"enable_d": False, "enable_c": False, "enable_e": True, "d_min_d": 1.0, "c_min_c": 1.0},
+}
+
+
+def _clean_currency_label(val: Any, fallback: str) -> str:
+    s = re.sub(r"[\[\]|=<>\r\n\t\s]+", "", str(val or "")).strip()
+    if not s:
+        return fallback
+    return s[:2]
+
+
+def sanitize_price_currency_cfg(raw: Any) -> dict[str, Any]:
+    """校验并归一化用户自定义的 D/C/E 多币计价与阶梯分档配置，保证向后兼容与零非法输入。"""
+    src = raw if isinstance(raw, dict) else {}
+    enable_d = bool(src.get("enable_d", DEFAULT_PRICE_CURRENCY_CFG["enable_d"]))
+    enable_c = bool(src.get("enable_c", DEFAULT_PRICE_CURRENCY_CFG["enable_c"]))
+    enable_e = bool(src.get("enable_e", DEFAULT_PRICE_CURRENCY_CFG["enable_e"]))
+    if not (enable_d or enable_c or enable_e):
+        enable_e = True
+
+    def _safe_float(v: Any, default: float, lo: float, hi: float) -> float:
+        try:
+            n = float(v)
+            if not (n == n):  # NaN check
+                return default
+            return round(max(lo, min(hi, n)), 3)
+        except Exception:
+            return default
+
+    d_min_d = _safe_float(src.get("d_min_d", DEFAULT_PRICE_CURRENCY_CFG["d_min_d"]), 1.0, 0.01, 1000.0)
+    c_min_c = _safe_float(src.get("c_min_c", DEFAULT_PRICE_CURRENCY_CFG["c_min_c"]), 3.0, 0.1, 10000.0)
+
+    label_style = str(src.get("label_style") or "en").strip().lower()
+    if label_style not in ("en", "zh", "custom"):
+        label_style = "en"
+    if label_style == "zh":
+        label_d, label_c, label_e = "神", "混", "崇"
+    elif label_style == "en":
+        label_d, label_c, label_e = "D", "C", "E"
+    else:
+        label_d = _clean_currency_label(src.get("label_d"), "D")
+        label_c = _clean_currency_label(src.get("label_c"), "C")
+        label_e = _clean_currency_label(src.get("label_e"), "E")
+
+    divine_show_in = str(src.get("divine_show_in") or "auto").strip().lower()
+    if divine_show_in not in ("auto", "e", "c", "d"):
+        divine_show_in = "auto"
+
+    preset = "custom"
+    for pkey, pdef in PRICE_CURRENCY_PRESETS.items():
+        if (
+            enable_d == pdef["enable_d"]
+            and enable_c == pdef["enable_c"]
+            and enable_e == pdef["enable_e"]
+            and (not enable_d or abs(d_min_d - pdef["d_min_d"]) < 1e-6 or pkey == "d_only")
+            and (not enable_c or abs(c_min_c - pdef["c_min_c"]) < 1e-6 or pkey in ("c_only", "dc"))
+        ):
+            preset = pkey
+            break
+
+    return {
+        "preset": preset,
+        "enable_d": enable_d,
+        "enable_c": enable_c,
+        "enable_e": enable_e,
+        "d_min_d": d_min_d,
+        "c_min_c": c_min_c,
+        "label_style": label_style,
+        "label_d": label_d,
+        "label_c": label_c,
+        "label_e": label_e,
+        "divine_show_in": divine_show_in,
+    }
+
+
+def describe_price_currency_cfg(cfg: dict[str, Any] | None) -> str:
+    """生成简明中文摘要（用于元信息、总览卡与日志）。"""
+    c = sanitize_price_currency_cfg(cfg)
+    parts: list[str] = []
+    if c["enable_d"]:
+        if c["enable_c"] or c["enable_e"]:
+            d_s = f"{int(c['d_min_d'])}" if abs(c["d_min_d"] - int(c["d_min_d"])) < 1e-6 else f"{c['d_min_d']:g}"
+            parts.append(f"≥{d_s}{c['label_d']}→{c['label_d']}")
+        else:
+            parts.append(f"纯{c['label_d']}")
+    if c["enable_c"]:
+        if c["enable_e"]:
+            c_s = f"{int(c['c_min_c'])}" if abs(c["c_min_c"] - int(c["c_min_c"])) < 1e-6 else f"{c['c_min_c']:g}"
+            parts.append(f"≥{c_s}{c['label_c']}→{c['label_c']}")
+        elif not c["enable_d"]:
+            parts.append(f"纯{c['label_c']}")
+        else:
+            parts.append(f"其余→{c['label_c']}")
+    if c["enable_e"]:
+        if not c["enable_d"] and not c["enable_c"]:
+            parts.append(f"纯{c['label_e']}")
+        else:
+            parts.append(f"其余→{c['label_e']}")
+    return " · ".join(parts) or "D/C/E"
+
+
 DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "include_global_zh": False,
     "global_zh_mode": "zh_cn_full",      # "zh_cn_full" | "zh_tw_official"
@@ -1089,6 +1210,7 @@ DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "target_lang": "auto",
     "auto_sync_enabled": True,
     "auto_sync_interval_hours": 6,  # 0=每次退出游戏, 6/12/24=定时间隔(小时), -1=仅手动
+    "price_currency_cfg": dict(DEFAULT_PRICE_CURRENCY_CFG),
 }
 
 # 3 套一键客户端功能补丁预设方案（严格不包含 include_global_zh/global_zh_*，切换功能预设绝不意外关闭国际服汉化！）
@@ -1760,6 +1882,40 @@ def _norm_key(name: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
+def _format_unit_amount(val: float, unit: str, *, is_divine: bool = False) -> str:
+    """将某通货面值格式化为紧凑易读标签（采用标准四舍五入，与前端 JS 预览器 100% 逐字节一致）。"""
+    v = float(val or 0.0)
+    if v <= 0.0:
+        return ""
+    if is_divine:
+        if v >= 10.0:
+            return f"{int(v + 0.5 + 1e-9)}{unit}"
+        if v >= 1.0:
+            r1 = int(v * 10.0 + 0.5 + 1e-9) / 10.0
+            return f"{int(r1)}{unit}" if abs(r1 - int(r1)) < 1e-6 else f"{r1:.1f}{unit}"
+        if v >= 0.095:
+            r2 = int(v * 100.0 + 0.5 + 1e-9) / 100.0
+            if r2 >= 1.0:
+                return f"1{unit}"
+            s = f"{r2:.2f}".rstrip("0").rstrip(".")
+            return f"{s}{unit}"
+        if v >= 0.01:
+            return f"{v:.2f}{unit}"
+        return f"<0.01{unit}"
+    # C / E 通货格式
+    if v >= 2.0:
+        return f"{int(v + 0.5 + 1e-9)}{unit}"
+    if v >= 1.0:
+        r1 = int(v * 10.0 + 0.5 + 1e-9) / 10.0
+        return f"{int(r1)}{unit}" if abs(r1 - int(r1)) < 1e-6 else f"{r1:.1f}{unit}"
+    if v >= 0.05:
+        r1 = int(v * 10.0 + 0.5 + 1e-9) / 10.0
+        return f"1{unit}" if r1 >= 1.0 else f"{r1:.1f}{unit}"
+    if v >= 0.01:
+        return f"{v:.2f}{unit}"
+    return f"<0.1{unit}"
+
+
 def format_inline_price(
     ex_val: float,
     *,
@@ -1767,6 +1923,7 @@ def format_inline_price(
     d2c: float = 60.0,
     min_exalted: float = 1.0,
     use_chaos_tier: bool = True,
+    currency_cfg: dict[str, Any] | None = None,
 ) -> str:
     ex = float(ex_val or 0.0)
     min_thr = max(0.0, float(min_exalted if min_exalted is not None else 0.0))
@@ -1776,24 +1933,70 @@ def format_inline_price(
     d2c_safe = max(1.0, float(d2c or 60.0))
     e_per_c = d2e_safe / d2c_safe
     div_v = ex / d2e_safe
+    chaos_v = ex / e_per_c
 
-    if div_v >= 0.95:
-        if div_v >= 10.0:
-            return f"{int(div_v)}D"
-        trunc = int(div_v * 10.0) / 10.0
-        return f"{int(trunc)}D" if abs(trunc - int(trunc)) < 1e-6 else f"{trunc:.1f}D"
-    if use_chaos_tier and ex >= max(10.0, e_per_c * 3.0):
-        c_v = max(1, int(ex / e_per_c))
-        return f"{c_v}C"
-    if ex < 1.0:
-        if ex >= 0.05:
-            v = round(ex, 1)
-            return "1E" if v >= 1.0 else f"{v:.1f}E"
-        return f"{ex:.2f}E" if ex >= 0.01 else "<0.1E"
-    if ex < 2.0:
-        v = round(ex, 1)
-        return f"{int(v)}E" if abs(v - int(v)) < 1e-6 else f"{v:.1f}E"
-    return f"{int(round(ex))}E"
+    if currency_cfg is not None:
+        cfg = sanitize_price_currency_cfg(currency_cfg)
+    else:
+        cfg = sanitize_price_currency_cfg({
+            **DEFAULT_PRICE_CURRENCY_CFG,
+            "enable_c": bool(use_chaos_tier),
+        })
+
+    en_d = cfg["enable_d"]
+    en_c = cfg["enable_c"]
+    en_e = cfg["enable_e"]
+    d_min = cfg["d_min_d"]
+    c_min = cfg["c_min_c"]
+
+    # 严格按「神圣石 D → 混沌石 C → 崇高石 E」面值阶梯判定；若低阶单位关闭则自动兜底至最低启用单位
+    if en_d and (div_v >= d_min or (not en_c and not en_e)):
+        return _format_unit_amount(div_v, cfg["label_d"], is_divine=True)
+    if en_c and (chaos_v >= c_min or (not en_e)):
+        return _format_unit_amount(chaos_v, cfg["label_c"], is_divine=False)
+    if en_e:
+        return _format_unit_amount(ex, cfg["label_e"], is_divine=False)
+    # 理论不可达（sanitize 保证至少启用 1 个通货）
+    return _format_unit_amount(ex, cfg["label_e"], is_divine=False)
+
+
+def format_divine_self_label(
+    *,
+    d2e: float = 180.0,
+    d2c: float = 60.0,
+    currency_cfg: dict[str, Any] | None = None,
+) -> str:
+    """为神圣石本身生成今日实时汇率名牌（如 302E / 58C / 1D），方便玩家在游戏内一眼确认当前比价。"""
+    cfg = sanitize_price_currency_cfg(currency_cfg)
+    d2e_safe = max(20.0, float(d2e or 180.0))
+    d2c_safe = max(1.0, float(d2c or 60.0))
+    mode = cfg["divine_show_in"]
+    if mode == "d":
+        return f"1{cfg['label_d']}"
+    if mode == "c" or (mode == "auto" and (not cfg["enable_e"]) and cfg["enable_c"]):
+        return f"{int(round(d2c_safe))}{cfg['label_c']}"
+    if mode == "e" or (mode == "auto" and cfg["enable_e"]):
+        return f"{int(round(d2e_safe))}{cfg['label_e']}"
+    return f"1{cfg['label_d']}"
+
+
+def format_below_min_icon_label(
+    *,
+    d2e: float = 180.0,
+    d2c: float = 60.0,
+    currency_cfg: dict[str, Any] | None = None,
+) -> str:
+    """低阶引路石 (<1E) 图标左下角底价标签，跟随用户启用的最低计价单位。"""
+    cfg = sanitize_price_currency_cfg(currency_cfg)
+    if cfg["enable_e"]:
+        return f"<1{cfg['label_e']}"
+    if cfg["enable_c"]:
+        d2e_safe = max(20.0, float(d2e or 180.0))
+        d2c_safe = max(1.0, float(d2c or 60.0))
+        e_per_c = d2e_safe / d2c_safe
+        c_v = 1.0 / max(0.1, e_per_c)
+        return f"<1{cfg['label_c']}" if c_v >= 0.3 else f"<.3{cfg['label_c']}"
+    return f"<.1{cfg['label_d']}"
 
 
 def apply_name_tag(orig_name: str, tag_text: str, style: str = "prefix") -> str:
@@ -1986,7 +2189,9 @@ def build_price_catalog(
     include_waystones: bool = True,
     include_item_purposes: bool = True,
     include_craft_bases: bool = True,
+    currency_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    cur_cfg = sanitize_price_currency_cfg(currency_cfg)
     is_cn_realm = str(realm or "").strip().lower() == "cn"
     # 国服暂无完整通货官盘接口，全链路统一参考国际服 30 分钟实时行情（仅当 cn_live 含完整 ≥50 项实盘才启用覆盖）
     raw_cn_live = (market_snap or {}).get("cn_live") if (is_cn_realm and isinstance(market_snap, dict)) else {}
@@ -2090,7 +2295,7 @@ def build_price_catalog(
         nk = _norm_key(raw_name)
         if not nk:
             return
-        lbl = format_inline_price(ex_v, d2e=d2e_safe, d2c=d2c_safe, min_exalted=min_exalted)
+        lbl = format_inline_price(ex_v, d2e=d2e_safe, d2c=d2c_safe, min_exalted=min_exalted, currency_cfg=cur_cfg)
         if lbl:
             target[nk] = lbl
         elif clear_below_min:
@@ -2104,6 +2309,7 @@ def build_price_catalog(
             d2e=d2e_safe,
             d2c=d2c_safe,
             min_exalted=min_exalted if force_min is None else force_min,
+            currency_cfg=cur_cfg,
         )
         if lbl:
             base_prices_by_id[rid] = lbl
@@ -2283,32 +2489,33 @@ def build_price_catalog(
     if include_waystones:
         for rid, (tier_num, fallback_ex) in _WAYSTONE_BY_ID.items():
             live_ex = waystone_live_ex.get(tier_num, fallback_ex * scale if fallback_ex > 0 else 0.0)
-            p_lbl = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0) if live_ex >= 1.5 else ""
+            p_lbl = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0, currency_cfg=cur_cfg) if live_ex >= 1.5 else ""
             waystone_tags_by_id[rid] = f"T{tier_num}·{p_lbl}" if p_lbl else f"T{tier_num}"
 
     if include_currency:
-        div_lbl = f"{int(round(d2e_safe))}E"
+        div_lbl = format_divine_self_label(d2e=d2e_safe, d2c=d2c_safe, currency_cfg=cur_cfg)
         for nm in ("神圣石", "神聖石", "Divine Orb"):
             base_prices_by_name[_norm_key(nm)] = div_lbl
         base_prices_by_en_name[_norm_key("Divine Orb")] = div_lbl
         base_prices_by_id["Metadata/Items/Currency/CurrencyModValues"] = div_lbl
 
-    # 为 8 大碑牌与 16 阶引路石生成图标顶部实时底价短标（同步今日汇率）
+    # 为 8 大碑牌与 16 阶引路石生成图标顶部实时底价短标（同步今日汇率与自定义通货阶梯）
     icon_price_by_dds: dict[str, str] = {}
     for vp_tab, tspec in TABLET_DDS_SPECS.items():
         mid = str(tspec.get("meta_id") or "")
         p_lbl = base_prices_by_id.get(mid) or ""
         if not p_lbl and mid in _TABLET_BASE_BY_ID:
-            p_lbl = format_inline_price(_TABLET_BASE_BY_ID[mid][0] * scale, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0)
+            p_lbl = format_inline_price(_TABLET_BASE_BY_ID[mid][0] * scale, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0, currency_cfg=cur_cfg)
         if p_lbl:
             icon_price_by_dds[vp_tab] = p_lbl
+    below_min_ws_lbl = format_below_min_icon_label(d2e=d2e_safe, d2c=d2c_safe, currency_cfg=cur_cfg)
     for tier_num, vp_ws in WAYSTONE_DDS_PATHS.items():
         fb_ex = 22.0 if tier_num == 16 else (4.0 if tier_num == 15 else (2.0 if tier_num == 14 else (1.0 if tier_num >= 11 else 0.0)))
         live_ex = waystone_live_ex.get(tier_num, fb_ex * scale if fb_ex > 0 else 0.0)
         if live_ex >= 1.0:
-            icon_price_by_dds[vp_ws] = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0)
+            icon_price_by_dds[vp_ws] = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0, currency_cfg=cur_cfg)
         else:
-            icon_price_by_dds[vp_ws] = "<1E"
+            icon_price_by_dds[vp_ws] = below_min_ws_lbl
 
     return {
         "base_prices_by_name": base_prices_by_name,
@@ -2323,6 +2530,7 @@ def build_price_catalog(
         "d2e": d2e_safe,
         "d2c": d2c_safe,
         "scale": scale,
+        "currency_cfg": cur_cfg,
     }
 
 
@@ -3086,18 +3294,24 @@ def patch_csd_advanced(
     return (b"\xff\xfe" + encoded) if has_bom else encoded, total_hits, samples
 
 
-def build_tablet_csd_rules(*, d2e: float = 180.0, d2c: float = 60.0) -> tuple[
+def build_tablet_csd_rules(
+    *,
+    d2e: float = 180.0,
+    d2c: float = 60.0,
+    currency_cfg: dict[str, Any] | None = None,
+) -> tuple[
     dict[str, tuple[str, str, str, str]],
     dict[str, tuple[str, list[tuple[str, str, str]]]],
 ]:
-    """根据当前实时汇率动态生成 86 条碑牌词缀的彩色规则 + 高 Roll 分段规则。"""
+    """根据当前实时汇率与用户自定义通货阶梯动态生成 86 条碑牌词缀的彩色规则 + 高 Roll 分段规则。"""
     scale = max(0.5, float(d2e or 180.0) / 180.0)
+    cur_cfg = sanitize_price_currency_cfg(currency_cfg)
     simple: dict[str, tuple[str, str, str, str]] = {}
     splits: dict[str, tuple[str, list[tuple[str, str, str]]]] = {}
 
     for sid, (tier_code, clr, label, lo_ex, hi_ex, pol) in _TABLET_STAT_META.items():
-        lo_lbl = format_inline_price(lo_ex * scale, d2e=d2e, d2c=d2c, min_exalted=1.0)
-        hi_lbl = format_inline_price(hi_ex * scale, d2e=d2e, d2c=d2c, min_exalted=1.0)
+        lo_lbl = format_inline_price(lo_ex * scale, d2e=d2e, d2c=d2c, min_exalted=1.0, currency_cfg=cur_cfg)
+        hi_lbl = format_inline_price(hi_ex * scale, d2e=d2e, d2c=d2c, min_exalted=1.0, currency_cfg=cur_cfg)
         price_span = f"{lo_lbl}~{hi_lbl}" if (lo_lbl and hi_lbl and lo_lbl != hi_lbl) else (lo_lbl or "高价")
         simple[sid] = (clr, f"{label}·{price_span}", pol, "")
 
@@ -3443,6 +3657,7 @@ class PricePatchEngine:
         min_ex = max(0.0, float(1.0 if (_raw_min_ex is None or _raw_min_ex == "") else _raw_min_ex))
         _raw_style = str(opts.get("style") or "prefix").strip().lower()
         style = _raw_style if _raw_style in ("prefix", "suffix", "equals_suffix") else "prefix"
+        currency_cfg = sanitize_price_currency_cfg(opts.get("price_currency_cfg"))
         target_lang = str(opts.get("target_lang") or "auto").strip().lower()
         custom_rules = sanitize_custom_rules(opts.get("custom_rules"))
         custom_active = (not price_only) and bool(
@@ -3997,8 +4212,9 @@ class PricePatchEngine:
                 include_waystones=inc_ws,
                 include_item_purposes=inc_purp,
                 include_craft_bases=inc_craft,
+                currency_cfg=currency_cfg,
             )
-            tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=d2e, d2c=d2c) if use_tablet_csd else ({}, {})
+            tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=d2e, d2c=d2c, currency_cfg=currency_cfg) if use_tablet_csd else ({}, {})
             main_simple: dict[str, tuple[str, str, str, str]] = {}
             if not price_only:
                 if inc_haz:
@@ -4708,6 +4924,8 @@ class PricePatchEngine:
                     "d2c": round(d2c, 1),
                     "min_exalted": min_ex,
                     "style": style,
+                    "price_currency_cfg": currency_cfg,
+                    "price_currency_summary": describe_price_currency_cfg(currency_cfg),
                     "preserve_base_names": preserve_base_names,
                     "csd_mode": csd_mode,
                     "icon_style": icon_style,

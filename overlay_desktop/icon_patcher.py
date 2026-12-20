@@ -267,6 +267,16 @@ def fit_price_font(
     lo = max(8, min(hi, int(min_size)))
     w_lim = max(8, int(max_w))
     h_lim = int(max_h) if max_h is not None else None
+    has_non_ascii = any(ord(ch) > 127 for ch in (text or ""))
+
+    if has_non_ascii:
+        for sz in range(hi, lo - 1, -1):
+            f = _get_cached_font("cjk", sz, None)
+            bb = draw.textbbox((0, 0), text, font=f)
+            tw, th = bb[2] - bb[0], bb[3] - bb[1]
+            if tw <= w_lim and (h_lim is None or th <= h_lim):
+                return f
+        return _get_cached_font("cjk", lo, None)
 
     if _bahnschrift_variation_supported():
         for sz in range(hi, lo - 1, -1):
@@ -371,10 +381,11 @@ def _build_mip_chain_bytes(im: Image.Image, width: int, height: int, mip_count: 
 
 
 def _price_text_color(price_label: str) -> tuple[int, int, int]:
-    s = (price_label or "").upper()
-    if "D" in s:
+    raw = price_label or ""
+    s = raw.upper()
+    if "D" in s or "神" in raw:
         return (255, 134, 252)  # 耀粉紫（神圣级高价）
-    if "C" in s:
+    if "C" in s or "混" in raw:
         return (102, 240, 255)  # 亮青（混沌级中高价）
     if "<" in s:
         return (202, 224, 242)  # 柔和银蓝（低阶 <1E）
@@ -386,10 +397,11 @@ def _price_pill_colors(
     *,
     tier: int = 0,
 ) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
-    s = (price_label or "").upper()
-    if "D" in s or tier >= 16:
+    raw = price_label or ""
+    s = raw.upper()
+    if "D" in s or "神" in raw or tier >= 16:
         return (36, 8, 34, 248), (255, 108, 244, 255)
-    if "C" in s:
+    if "C" in s or "混" in raw:
         return (8, 30, 42, 248), (92, 228, 255, 255)
     if "<" in s:
         return (14, 20, 30, 244), (144, 180, 214, 255)
@@ -430,7 +442,7 @@ def _compose_tablet_image(
     accent = spec["accent"]
     bg_rgb = spec["bg"]
     label = spec["label"]
-    p_txt = (price_label or "").strip()[:5] if show_price else ""
+    p_txt = (price_label or "").strip()[:6] if show_price else ""
 
     canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     if use_banana:
@@ -541,7 +553,7 @@ def _compose_waystone_image(
     else:
         base_asset, num_col, glow_col = "waystone_t16.png", (255, 138, 248), (255, 42, 148)
 
-    p_txt = (price_label or "").strip()[:5] if show_price else ""
+    p_txt = (price_label or "").strip()[:6] if show_price else ""
     asset_p = _icons_dir() / base_asset
     use_banana = icon_style == "banana_art" and asset_p.is_file()
     if use_banana:

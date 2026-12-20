@@ -156,6 +156,19 @@ if isinstance(DEFAULT_CONFIG.get("price_patch_options"), dict):
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_subtitles", True)
     DEFAULT_CONFIG["price_patch_options"].setdefault("preserve_base_names", False)
     DEFAULT_CONFIG["price_patch_options"].setdefault("include_ocean_rumours", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("price_currency_cfg", {
+        "preset": "dce",
+        "enable_d": True,
+        "enable_c": True,
+        "enable_e": True,
+        "d_min_d": 1.0,
+        "c_min_c": 3.0,
+        "label_style": "en",
+        "label_d": "D",
+        "label_c": "C",
+        "label_e": "E",
+        "divine_show_in": "auto",
+    })
 
 
 def _apply_price_patch_option_defaults(opts: dict[str, Any]) -> dict[str, Any]:
@@ -181,6 +194,11 @@ def _apply_price_patch_option_defaults(opts: dict[str, Any]) -> dict[str, Any]:
         opts["global_zh_font"] = "cn_serif"
     opts["global_zh_subtitles"] = bool(opts.get("global_zh_subtitles", True))
     opts["custom_rules"] = sanitize_custom_rules(opts.get("custom_rules"))
+    try:
+        from price_patch_engine import sanitize_price_currency_cfg
+        opts["price_currency_cfg"] = sanitize_price_currency_cfg(opts.get("price_currency_cfg"))
+    except Exception:
+        pass
     return opts
 
 try:

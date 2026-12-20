@@ -417,6 +417,9 @@
     syncCnGuideUi();
     renderTopMarket();
     updateConverter();
+    if (typeof renderPriceCurrencyStudio === "function") {
+      renderPriceCurrencyStudio();
+    }
   }
 
   function _applyRealmSyncPayload(targetRealm, payload, opts = {}) {
@@ -1600,6 +1603,485 @@
     vanilla_tc: "原版 Noto CJK TC",
   };
 
+  /* ==================== Customizable Currency Units & Multi-Tier Ladder (v2.10.3.1) ==================== */
+  const DEFAULT_PRICE_CURRENCY_CFG = {
+    preset: "dce",
+    enable_d: true,
+    enable_c: true,
+    enable_e: true,
+    d_min_d: 1.0,
+    c_min_c: 3.0,
+    label_style: "en",
+    label_d: "D",
+    label_c: "C",
+    label_e: "E",
+    divine_show_in: "auto",
+  };
+
+  const PRICE_CURRENCY_PRESETS_JS = {
+    dce: { enable_d: true, enable_c: true, enable_e: true, d_min_d: 1.0, c_min_c: 3.0 },
+    de: { enable_d: true, enable_c: false, enable_e: true, d_min_d: 1.0, c_min_c: 3.0 },
+    dc: { enable_d: true, enable_c: true, enable_e: false, d_min_d: 1.0, c_min_c: 1.0 },
+    ce: { enable_d: false, enable_c: true, enable_e: true, d_min_d: 1.0, c_min_c: 3.0 },
+    d_only: { enable_d: true, enable_c: false, enable_e: false, d_min_d: 0.01, c_min_c: 1.0 },
+    c_only: { enable_d: false, enable_c: true, enable_e: false, d_min_d: 1.0, c_min_c: 0.1 },
+    e_only: { enable_d: false, enable_c: false, enable_e: true, d_min_d: 1.0, c_min_c: 1.0 },
+  };
+
+  let _ppCurrencyCfg = Object.assign({}, DEFAULT_PRICE_CURRENCY_CFG);
+
+  function _cleanCurrLabelJS(val, fallback) {
+    const s = String(val ?? "").replace(/[\[\]|=<>\r\n\t\s]+/g, "").trim();
+    return s ? s.slice(0, 2) : fallback;
+  }
+
+  function _sanitizePriceCurrencyCfgJS(raw) {
+    const src = (raw && typeof raw === "object") ? raw : {};
+    let enable_d = src.enable_d !== undefined ? Boolean(src.enable_d) : DEFAULT_PRICE_CURRENCY_CFG.enable_d;
+    let enable_c = src.enable_c !== undefined ? Boolean(src.enable_c) : DEFAULT_PRICE_CURRENCY_CFG.enable_c;
+    let enable_e = src.enable_e !== undefined ? Boolean(src.enable_e) : DEFAULT_PRICE_CURRENCY_CFG.enable_e;
+    if (!enable_d && !enable_c && !enable_e) enable_e = true;
+
+    const clampNum = (v, def, lo, hi) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.round(Math.max(lo, Math.min(hi, n)) * 1000) / 1000;
+    };
+    const d_min_d = clampNum(src.d_min_d ?? DEFAULT_PRICE_CURRENCY_CFG.d_min_d, 1.0, 0.01, 1000.0);
+    const c_min_c = clampNum(src.c_min_c ?? DEFAULT_PRICE_CURRENCY_CFG.c_min_c, 3.0, 0.1, 10000.0);
+
+    let label_style = String(src.label_style || "en").trim().toLowerCase();
+    if (!["en", "zh", "custom"].includes(label_style)) label_style = "en";
+    let label_d = "D", label_c = "C", label_e = "E";
+    if (label_style === "zh") {
+      label_d = "神"; label_c = "混"; label_e = "崇";
+    } else if (label_style === "custom") {
+      label_d = _cleanCurrLabelJS(src.label_d, "D");
+      label_c = _cleanCurrLabelJS(src.label_c, "C");
+      label_e = _cleanCurrLabelJS(src.label_e, "E");
+    }
+
+    let divine_show_in = String(src.divine_show_in || "auto").trim().toLowerCase();
+    if (!["auto", "e", "c", "d"].includes(divine_show_in)) divine_show_in = "auto";
+
+    let preset = "custom";
+    for (const [pk, pd] of Object.entries(PRICE_CURRENCY_PRESETS_JS)) {
+      if (
+        enable_d === pd.enable_d
+        && enable_c === pd.enable_c
+        && enable_e === pd.enable_e
+        && (!enable_d || Math.abs(d_min_d - pd.d_min_d) < 1e-6 || pk === "d_only")
+        && (!enable_c || Math.abs(c_min_c - pd.c_min_c) < 1e-6 || pk === "c_only" || pk === "dc")
+      ) {
+        preset = pk;
+        break;
+      }
+    }
+    return {
+      preset,
+      enable_d,
+      enable_c,
+      enable_e,
+      d_min_d,
+      c_min_c,
+      label_style,
+      label_d,
+      label_c,
+      label_e,
+      divine_show_in,
+    };
+  }
+
+  function _getLivePatchRates() {
+    const isCn = STATE.config.realm === "cn";
+    const m = STATE.market || {};
+    const rt = m.rates || {};
+    const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
+    const intlDe = Math.max(20, Number(rt.divine_to_exalted || 180));
+    const intlDc = Math.max(1, Number(rt.divine_to_chaos || 60));
+    const d2e = isCn ? (cfgCnDe > 10 ? cfgCnDe : intlDe) : intlDe;
+    const d2c = intlDc;
+    const ePerC = d2e / d2c;
+    return { d2e, d2c, ePerC, isCn, updatedAt: m.updated_at || "—" };
+  }
+
+  function _fmtCompactNum(n, maxDec = 1) {
+    if (!Number.isFinite(n)) return "0";
+    if (Math.abs(n) >= 100) return String(Math.round(n));
+    const p = Math.pow(10, maxDec);
+    const r = Math.round(n * p) / p;
+    return String(r);
+  }
+
+  function _formatUnitAmountJS(val, unit, isDivine) {
+    const v = Number(val || 0);
+    if (!(v > 0)) return "";
+    if (isDivine) {
+      if (v >= 10.0) return `${Math.round(v)}${unit}`;
+      if (v >= 1.0) {
+        const r1 = Math.round(v * 10) / 10;
+        return Math.abs(r1 - Math.trunc(r1)) < 1e-6 ? `${Math.trunc(r1)}${unit}` : `${r1.toFixed(1)}${unit}`;
+      }
+      if (v >= 0.095) {
+        const r2 = Math.round(v * 100) / 100;
+        if (r2 >= 1.0) return `1${unit}`;
+        const s = r2.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+        return `${s}${unit}`;
+      }
+      if (v >= 0.01) return `${v.toFixed(2)}${unit}`;
+      return `<0.01${unit}`;
+    }
+    if (v >= 2.0) return `${Math.round(v)}${unit}`;
+    if (v >= 1.0) {
+      const r1 = Math.round(v * 10) / 10;
+      return Math.abs(r1 - Math.trunc(r1)) < 1e-6 ? `${Math.trunc(r1)}${unit}` : `${r1.toFixed(1)}${unit}`;
+    }
+    if (v >= 0.05) {
+      const r1 = Math.round(v * 10) / 10;
+      return r1 >= 1.0 ? `1${unit}` : `${r1.toFixed(1)}${unit}`;
+    }
+    if (v >= 0.01) return `${v.toFixed(2)}${unit}`;
+    return `<0.1${unit}`;
+  }
+
+  function formatInlinePriceWithTierJS(exVal, d2e, d2c, minEx, rawCfg) {
+    const ex = Number(exVal || 0);
+    const minThr = Math.max(0, Number(minEx ?? 0));
+    if (!(ex > 0) || ex < minThr) return { text: "", tier: "hidden" };
+    const cfg = _sanitizePriceCurrencyCfgJS(rawCfg);
+    const d2eSafe = Math.max(20, Number(d2e || 180));
+    const d2cSafe = Math.max(1, Number(d2c || 60));
+    const ePerC = d2eSafe / d2cSafe;
+    const divV = ex / d2eSafe;
+    const chaosV = ex / ePerC;
+    if (cfg.enable_d && (divV >= cfg.d_min_d || (!cfg.enable_c && !cfg.enable_e))) {
+      return { text: _formatUnitAmountJS(divV, cfg.label_d, true), tier: "d" };
+    }
+    if (cfg.enable_c && (chaosV >= cfg.c_min_c || !cfg.enable_e)) {
+      return { text: _formatUnitAmountJS(chaosV, cfg.label_c, false), tier: "c" };
+    }
+    return { text: _formatUnitAmountJS(ex, cfg.label_e, false), tier: "e" };
+  }
+
+  function _formatDivineSelfJS(d2e, d2c, rawCfg) {
+    const cfg = _sanitizePriceCurrencyCfgJS(rawCfg);
+    const mode = cfg.divine_show_in;
+    if (mode === "d") return { text: `1${cfg.label_d}`, tier: "d" };
+    if (mode === "c" || (mode === "auto" && !cfg.enable_e && cfg.enable_c)) {
+      return { text: `${Math.round(d2c)}${cfg.label_c}`, tier: "c" };
+    }
+    if (mode === "e" || (mode === "auto" && cfg.enable_e)) {
+      return { text: `${Math.round(d2e)}${cfg.label_e}`, tier: "e" };
+    }
+    return { text: `1${cfg.label_d}`, tier: "d" };
+  }
+
+  function _describePriceCurrencyCfgJS(rawCfg) {
+    const c = _sanitizePriceCurrencyCfgJS(rawCfg);
+    const parts = [];
+    if (c.enable_d) {
+      parts.push((c.enable_c || c.enable_e) ? `≥${_fmtCompactNum(c.d_min_d, 2)}${c.label_d}→${c.label_d}` : `纯${c.label_d}`);
+    }
+    if (c.enable_c) {
+      if (c.enable_e) parts.push(`≥${_fmtCompactNum(c.c_min_c, 1)}${c.label_c}→${c.label_c}`);
+      else if (!c.enable_d) parts.push(`纯${c.label_c}`);
+      else parts.push(`其余→${c.label_c}`);
+    }
+    if (c.enable_e) {
+      parts.push((!c.enable_d && !c.enable_c) ? `纯${c.label_e}` : `其余→${c.label_e}`);
+    }
+    return parts.join(" · ") || "D/C/E";
+  }
+
+  function _readPriceCurrencyFormCfg() {
+    const enD = document.getElementById("pp-curr-en-d");
+    if (!enD) return _sanitizePriceCurrencyCfgJS(_ppCurrencyCfg);
+    const dMinEl = document.getElementById("pp-curr-d-min");
+    const cMinEl = document.getElementById("pp-curr-c-min");
+    const lblD = document.getElementById("pp-curr-lbl-d");
+    const lblC = document.getElementById("pp-curr-lbl-c");
+    const lblE = document.getElementById("pp-curr-lbl-e");
+    const divSelf = document.getElementById("pp-curr-divine-self");
+    const dVal = (dMinEl && dMinEl.value !== "") ? Number(dMinEl.value) : _ppCurrencyCfg.d_min_d;
+    const cVal = (cMinEl && cMinEl.value !== "") ? Number(cMinEl.value) : _ppCurrencyCfg.c_min_c;
+    return _sanitizePriceCurrencyCfgJS({
+      enable_d: Boolean(enD.checked),
+      enable_c: Boolean(document.getElementById("pp-curr-en-c")?.checked),
+      enable_e: Boolean(document.getElementById("pp-curr-en-e")?.checked),
+      d_min_d: Number.isFinite(dVal) ? dVal : _ppCurrencyCfg.d_min_d,
+      c_min_c: Number.isFinite(cVal) ? cVal : _ppCurrencyCfg.c_min_c,
+      label_style: _ppCurrencyCfg.label_style || "en",
+      label_d: lblD ? lblD.value : _ppCurrencyCfg.label_d,
+      label_c: lblC ? lblC.value : _ppCurrencyCfg.label_c,
+      label_e: lblE ? lblE.value : _ppCurrencyCfg.label_e,
+      divine_show_in: divSelf ? divSelf.value : _ppCurrencyCfg.divine_show_in,
+    });
+  }
+
+  function _applyPriceCurrencyFormCfg(rawCfg) {
+    const cfg = _sanitizePriceCurrencyCfgJS(rawCfg);
+    _ppCurrencyCfg = Object.assign({}, cfg);
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = String(v); };
+    setChk("pp-curr-en-d", cfg.enable_d);
+    setChk("pp-curr-en-c", cfg.enable_c);
+    setChk("pp-curr-en-e", cfg.enable_e);
+    setVal("pp-curr-d-min", cfg.d_min_d);
+    setVal("pp-curr-c-min", cfg.c_min_c);
+    setVal("pp-curr-lbl-d", cfg.label_d);
+    setVal("pp-curr-lbl-c", cfg.label_c);
+    setVal("pp-curr-lbl-e", cfg.label_e);
+    setVal("pp-curr-divine-self", cfg.divine_show_in);
+    renderPriceCurrencyStudio();
+  }
+
+  function renderPriceCurrencyStudio() {
+    const cfg = _sanitizePriceCurrencyCfgJS(_ppCurrencyCfg);
+    const { d2e, d2c, ePerC, isCn, updatedAt } = _getLivePatchRates();
+    const minExRaw = document.getElementById("pp-min-ex")?.value;
+    const minEx = (minExRaw !== undefined && minExRaw !== "") ? Math.max(0, Number(minExRaw)) : 1;
+    const style = String(document.getElementById("pp-style")?.value || "prefix");
+
+    // 1) Overview summary chip
+    const ovPill = document.getElementById("pp-curr-overview-pill");
+    if (ovPill) ovPill.textContent = _describePriceCurrencyCfgJS(cfg);
+
+    // 2) Live exchange rate bar
+    const realmNote = document.getElementById("pp-curr-realm-note");
+    if (realmNote) {
+      realmNote.textContent = isCn ? "国服 · 国际服实时汇率参考" : "国际服 30m 实时汇率";
+    }
+    const rD2E = document.getElementById("pp-curr-rate-d2e");
+    const rD2C = document.getElementById("pp-curr-rate-d2c");
+    const rC2E = document.getElementById("pp-curr-rate-c2e");
+    const rUpd = document.getElementById("pp-curr-rate-updated");
+    if (rD2E) rD2E.textContent = `1 ${cfg.label_d} ≈ ${Math.round(d2e)} ${cfg.label_e}`;
+    if (rD2C) rD2C.textContent = `1 ${cfg.label_d} ≈ ${_fmtCompactNum(d2c, 1)} ${cfg.label_c}`;
+    if (rC2E) rC2E.textContent = `1 ${cfg.label_c} ≈ ${_fmtCompactNum(ePerC, 1)} ${cfg.label_e}`;
+    if (rUpd) rUpd.textContent = `行情同步：${updatedAt}`;
+
+    // 3) Preset & label-style active states
+    document.querySelectorAll(".pp-curr-preset-btn[data-curr-preset]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.currPreset === cfg.preset);
+    });
+    document.querySelectorAll(".pp-curr-lblstyle-btn[data-curr-lblstyle]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.currLblstyle === cfg.label_style);
+    });
+
+    // 4) Sync row enabled/disabled visuals, dynamic rule copy & live converted equivalents
+    const rowD = document.getElementById("pp-curr-row-d");
+    const rowC = document.getElementById("pp-curr-row-c");
+    const rowE = document.getElementById("pp-curr-row-e");
+    const inpDMin = document.getElementById("pp-curr-d-min");
+    const inpCMin = document.getElementById("pp-curr-c-min");
+    const inpLblD = document.getElementById("pp-curr-lbl-d");
+    const inpLblC = document.getElementById("pp-curr-lbl-c");
+    const inpLblE = document.getElementById("pp-curr-lbl-e");
+    const isCustomLbl = cfg.label_style === "custom";
+
+    if (rowD) rowD.classList.toggle("is-disabled", !cfg.enable_d);
+    if (rowC) rowC.classList.toggle("is-disabled", !cfg.enable_c);
+    if (rowE) rowE.classList.toggle("is-disabled", !cfg.enable_e);
+    if (inpDMin) inpDMin.disabled = !cfg.enable_d || (!cfg.enable_c && !cfg.enable_e);
+    if (inpCMin) inpCMin.disabled = !cfg.enable_c || !cfg.enable_e;
+    if (inpLblD) { inpLblD.disabled = !cfg.enable_d; if (document.activeElement !== inpLblD) inpLblD.value = cfg.label_d; }
+    if (inpLblC) { inpLblC.disabled = !cfg.enable_c; if (document.activeElement !== inpLblC) inpLblC.value = cfg.label_c; }
+    if (inpLblE) { inpLblE.disabled = !cfg.enable_e; if (document.activeElement !== inpLblE) inpLblE.value = cfg.label_e; }
+
+    // Update Divine Orb self-display option hints with live rates
+    const divSelfEl = document.getElementById("pp-curr-divine-self");
+    if (divSelfEl && divSelfEl.options && divSelfEl.options.length >= 4) {
+      const autoRes = _formatDivineSelfJS(d2e, d2c, Object.assign({}, cfg, { divine_show_in: "auto" }));
+      divSelfEl.options[0].textContent = `自动显示当前汇率（优先 E→C→D，当前 ${autoRes.text}）`;
+      divSelfEl.options[1].textContent = `恒显崇高汇率（当前 ${Math.round(d2e)}${cfg.label_e}）`;
+      divSelfEl.options[2].textContent = `恒显混沌汇率（当前 ${Math.round(d2c)}${cfg.label_c}）`;
+      divSelfEl.options[3].textContent = `按自身面值显示（1${cfg.label_d}）`;
+    }
+
+    const dRuleTxt = document.getElementById("pp-curr-d-rule-text");
+    const cRuleTxt = document.getElementById("pp-curr-c-rule-text");
+    const cTailTxt = document.getElementById("pp-curr-c-tail-text");
+    const eRuleTxt = document.getElementById("pp-curr-e-rule-text");
+    if (dRuleTxt) dRuleTxt.textContent = (!cfg.enable_c && !cfg.enable_e) ? "全部物品统一用 D 计价，门槛 ≥" : "价值 ≥";
+    if (cRuleTxt) {
+      if (!cfg.enable_d && !cfg.enable_e) cRuleTxt.textContent = "全部物品统一用 C 计价，门槛 ≥";
+      else if (cfg.enable_d && !cfg.enable_e) cRuleTxt.textContent = "低于 D 档全部兜底（含 <";
+      else if (!cfg.enable_d) cRuleTxt.textContent = "价值 ≥";
+      else cRuleTxt.textContent = "低于 D 档且 ≥";
+    }
+    if (cTailTxt) {
+      cTailTxt.textContent = (cfg.enable_d && !cfg.enable_e) ? "C 也标为" : "混沌石，标为";
+    }
+    if (eRuleTxt) {
+      if (!cfg.enable_d && !cfg.enable_c) eRuleTxt.textContent = `全部物品（≥ ${minEx}E 门槛）统一标为`;
+      else if (cfg.enable_c) eRuleTxt.textContent = `低于 C 档且 ≥ ${minEx}E 标为`;
+      else eRuleTxt.textContent = `低于 D 档且 ≥ ${minEx}E 标为`;
+    }
+
+    const dEqEx = cfg.d_min_d * d2e;
+    const dEqC = cfg.d_min_d * d2c;
+    const cEqEx = cfg.c_min_c * ePerC;
+    const cEqD = cfg.c_min_c / d2c;
+    const elDEq = document.getElementById("pp-curr-d-eq");
+    const elCEq = document.getElementById("pp-curr-c-eq");
+    const elEEq = document.getElementById("pp-curr-e-eq");
+    if (elDEq) {
+      elDEq.textContent = cfg.enable_d
+        ? `≈ ${_fmtCompactNum(dEqC, 1)}C / ${Math.round(dEqEx)}E`
+        : "已停用";
+    }
+    if (elCEq) {
+      elCEq.textContent = cfg.enable_c
+        ? (cfg.enable_e ? `≈ ${_fmtCompactNum(cEqEx, 1)}E (${_fmtCompactNum(cEqD, 2)}D)` : "低价兜底档")
+        : "已停用";
+    }
+    if (elEEq) {
+      elEEq.textContent = cfg.enable_e
+        ? `1E ≈ ${_fmtCompactNum(1 / ePerC, 2)}C`
+        : "已停用";
+    }
+
+    // 5) Conflict / sanity warning
+    const warnEl = document.getElementById("pp-curr-warn");
+    if (warnEl) {
+      if (cfg.enable_d && cfg.enable_c && cfg.enable_e && cEqEx >= dEqEx - 1e-6) {
+        warnEl.hidden = false;
+        warnEl.textContent = `⚠️ 当前混沌档门槛（${_fmtCompactNum(cfg.c_min_c, 1)}C ≈ ${Math.round(cEqEx)}E）已高于或等于神圣档门槛（${_fmtCompactNum(cfg.d_min_d, 2)}D ≈ ${Math.round(dEqEx)}E），中间混沌档将被跳过；建议将 C 档调低至 < ${_fmtCompactNum(dEqC, 1)} C。`;
+      } else if (cfg.enable_d && cfg.enable_e && !cfg.enable_c && dEqEx < minEx) {
+        warnEl.hidden = false;
+        warnEl.textContent = `ℹ️ 当前 D 档门槛（≈ ${Math.round(dEqEx)}E）低于下方最低显价门槛（${minEx}E），低于 ${minEx}E 的物品会被隐藏。`;
+      } else {
+        warnEl.hidden = true;
+        warnEl.textContent = "";
+      }
+    }
+
+    // 6) Visual 3-tier boundary ladder
+    const ladderEl = document.getElementById("pp-curr-ladder");
+    if (ladderEl) {
+      const rows = [];
+      if (cfg.enable_d) {
+        const rangeTxt = (cfg.enable_c || cfg.enable_e)
+          ? `价值 ≥ ${_fmtCompactNum(cfg.d_min_d, 2)} D → 标「${cfg.label_d}」`
+          : `全部达标物品 → 统一标「${cfg.label_d}」`;
+        const eqTxt = (cfg.enable_c || cfg.enable_e)
+          ? `折合 ≥ ${_fmtCompactNum(dEqC, 1)}C / ≥ ${Math.round(dEqEx)}E`
+          : `1D ≈ ${Math.round(d2e)}E`;
+        rows.push(`<div class="pp-curr-ladder-item tier-d"><span class="pp-curr-ladder-range">神圣档 · ${esc(rangeTxt)}</span><span class="pp-curr-ladder-eq mono">${esc(eqTxt)}</span></div>`);
+      }
+      if (cfg.enable_c) {
+        let rangeTxt = "";
+        let eqTxt = "";
+        if (!cfg.enable_d && !cfg.enable_e) {
+          rangeTxt = `全部达标物品 → 统一标「${cfg.label_c}」`;
+          eqTxt = `1C ≈ ${_fmtCompactNum(ePerC, 1)}E`;
+        } else if (cfg.enable_d && !cfg.enable_e) {
+          rangeTxt = `< ${_fmtCompactNum(cfg.d_min_d, 2)} D → 标「${cfg.label_c}」`;
+          eqTxt = `${minEx}E ~ ${Math.round(dEqEx)}E`;
+        } else if (!cfg.enable_d && cfg.enable_e) {
+          rangeTxt = `≥ ${_fmtCompactNum(cfg.c_min_c, 1)} C → 标「${cfg.label_c}」`;
+          eqTxt = `折合 ≥ ${_fmtCompactNum(cEqEx, 1)}E`;
+        } else {
+          rangeTxt = `${_fmtCompactNum(cfg.c_min_c, 1)} C ~ ${_fmtCompactNum(cfg.d_min_d, 2)} D → 标「${cfg.label_c}」`;
+          eqTxt = `折合 ${_fmtCompactNum(cEqEx, 1)}E ~ ${Math.round(dEqEx)}E`;
+        }
+        rows.push(`<div class="pp-curr-ladder-item tier-c"><span class="pp-curr-ladder-range">混沌档 · ${esc(rangeTxt)}</span><span class="pp-curr-ladder-eq mono">${esc(eqTxt)}</span></div>`);
+      }
+      if (cfg.enable_e) {
+        let rangeTxt = "";
+        let eqTxt = "";
+        if (!cfg.enable_d && !cfg.enable_c) {
+          rangeTxt = `全部 ≥ ${minEx} E 物品 → 统一标「${cfg.label_e}」`;
+          eqTxt = `最低显价 ≥ ${minEx}E`;
+        } else if (cfg.enable_c) {
+          rangeTxt = `< ${_fmtCompactNum(cfg.c_min_c, 1)} C → 标「${cfg.label_e}」`;
+          eqTxt = `${minEx}E ~ ${_fmtCompactNum(cEqEx, 1)}E`;
+        } else {
+          rangeTxt = `< ${_fmtCompactNum(cfg.d_min_d, 2)} D → 标「${cfg.label_e}」`;
+          eqTxt = `${minEx}E ~ ${Math.round(dEqEx)}E`;
+        }
+        rows.push(`<div class="pp-curr-ladder-item tier-e"><span class="pp-curr-ladder-range">崇高档 · ${esc(rangeTxt)}</span><span class="pp-curr-ladder-eq mono">${esc(eqTxt)}</span></div>`);
+      }
+      ladderEl.innerHTML = rows.join("");
+    }
+
+    // 7) Live 6-item real PoE2 name-tag preview (respecting pp-style & pp-min-ex)
+    const chipsEl = document.getElementById("pp-curr-preview-chips");
+    if (chipsEl) {
+      const fmtNameTag = (name, tag) => {
+        if (!tag) return `${name} (低于门槛不标)`;
+        if (style === "equals_suffix") return `${name}=${tag}`;
+        if (style === "suffix") return `${name} [${tag}]`;
+        return `[${tag}] ${name}`;
+      };
+      const samples = [
+        { name: "苍白王谕", ex: d2e * 14.5 },
+        { name: "完美崇高石", ex: d2e * 1.8 },
+        { name: "神圣石", isDivineSelf: true, ex: d2e },
+        { name: "破裂宝珠", ex: d2e * 0.45 },
+        { name: "裂隙碑牌", ex: Math.max(8, ePerC * 3.5) },
+        { name: "点金石", ex: 2.0 },
+      ];
+      chipsEl.innerHTML = samples.map((sp) => {
+        const res = sp.isDivineSelf
+          ? _formatDivineSelfJS(d2e, d2c, cfg)
+          : formatInlinePriceWithTierJS(sp.ex, d2e, d2c, minEx, cfg);
+        const cls = res.text ? `tier-${res.tier}` : "tier-hidden";
+        return `<span class="pp-curr-sample ${cls}">${esc(fmtNameTag(sp.name, res.text))}</span>`;
+      }).join("");
+    }
+  }
+
+  function applyPriceCurrencyPreset(presetKey) {
+    const pdef = PRICE_CURRENCY_PRESETS_JS[presetKey];
+    if (!pdef) return;
+    _ppCurrencyCfg = _sanitizePriceCurrencyCfgJS(Object.assign({}, _ppCurrencyCfg, pdef));
+    _applyPriceCurrencyFormCfg(_ppCurrencyCfg);
+    onPatchOptionChanged();
+  }
+
+  function setPriceCurrencyLabelStyle(styleKey) {
+    const sk = ["en", "zh", "custom"].includes(styleKey) ? styleKey : "en";
+    _ppCurrencyCfg = _sanitizePriceCurrencyCfgJS(Object.assign({}, _ppCurrencyCfg, { label_style: sk }));
+    _applyPriceCurrencyFormCfg(_ppCurrencyCfg);
+    onPatchOptionChanged();
+  }
+
+  function onPriceCurrencyChanged(source) {
+    if (source === "d" || source === "c" || source === "e") {
+      const enD = Boolean(document.getElementById("pp-curr-en-d")?.checked);
+      const enC = Boolean(document.getElementById("pp-curr-en-c")?.checked);
+      const enE = Boolean(document.getElementById("pp-curr-en-e")?.checked);
+      if (!enD && !enC && !enE) {
+        const el = document.getElementById(`pp-curr-en-${source}`);
+        if (el) el.checked = true;
+        toast("至少保留 1 种计价通货（D / C / E）");
+        return;
+      }
+    }
+    if (source === "label") {
+      _ppCurrencyCfg.label_style = "custom";
+    }
+    _ppCurrencyCfg = _readPriceCurrencyFormCfg();
+    renderPriceCurrencyStudio();
+    onPatchOptionChanged();
+  }
+
+  function resetPriceCurrencyCfg() {
+    _ppCurrencyCfg = Object.assign({}, DEFAULT_PRICE_CURRENCY_CFG);
+    _applyPriceCurrencyFormCfg(_ppCurrencyCfg);
+    onPatchOptionChanged();
+    toast("已恢复默认三币阶梯（≥1D→D · ≥3C→C · 其余→E）");
+  }
+
+  function jumpToCurrencySettings() {
+    switchSubTab("patches", "visuals");
+    renderPriceCurrencyStudio();
+    setTimeout(() => {
+      document.getElementById("pp-currency-studio")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  }
+
   function _readPricePatchFormOpts() {
     const mapIcons = Boolean(document.getElementById("pp-inc-map-icons")?.checked);
     const tabIcons = Boolean(document.getElementById("pp-inc-tablet-icons")?.checked);
@@ -1653,6 +2135,7 @@
       min_exalted: Number.isFinite(minExNum) ? minExNum : 1,
       style: ["prefix", "suffix", "equals_suffix"].includes(styleRaw) ? styleRaw : "prefix",
       target_lang: String(document.getElementById("pp-lang")?.value || "auto"),
+      price_currency_cfg: _readPriceCurrencyFormCfg(),
       custom_rules: _cloneCustomRules(PP_CUSTOM.rules),
     };
   }
@@ -1887,6 +2370,7 @@
 
   function onPatchOptionChanged() {
     _syncLegacyAndMirrors();
+    renderPriceCurrencyStudio();
     renderCustomLivePreview();
     updatePatchDirtyState();
     _scheduleSavePatchOptions();
@@ -1943,6 +2427,12 @@
     if (opts.min_exalted !== undefined) setVal("pp-min-ex", String(opts.min_exalted));
     setVal("pp-style", opts.style);
     setVal("pp-lang", opts.target_lang);
+
+    if (opts.price_currency_cfg && typeof opts.price_currency_cfg === "object") {
+      _applyPriceCurrencyFormCfg(opts.price_currency_cfg);
+    } else {
+      renderPriceCurrencyStudio();
+    }
 
     if (opts.custom_rules && typeof opts.custom_rules === "object") {
       PP_CUSTOM.rules = _cloneCustomRules(opts.custom_rules);
@@ -2092,8 +2582,11 @@
     const ratePart = (!isPureZh && meta.d2e !== undefined && meta.d2e !== null && Number(meta.d2e) > 0)
       ? ` · 1D=${esc(meta.d2e)}E`
       : "";
+    const curPart = (!isPureZh && meta.price_currency_summary)
+      ? ` · 单位[${esc(meta.price_currency_summary)}]`
+      : "";
     const verPart = meta.patch_engine_version ? ` · 引擎 v${esc(meta.patch_engine_version)}` : "";
-    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)}${ratePart}${verPart} · 共写入 ${esc(meta.files_patched || zhCnt || 0)} 项资源（${esc(parts.join(" · "))}）</div>`;
+    return `<div class="dim" style="margin-top:4px">更新：${esc(meta.updated_at)}${ratePart}${curPart}${verPart} · 共写入 ${esc(meta.files_patched || zhCnt || 0)} 项资源（${esc(parts.join(" · "))}）</div>`;
   }
 
   function _renderSubTab5ZhLog(res) {
@@ -6684,6 +7177,12 @@
     setPreviewZoom,
     openPreviewStudioZoom,
     jumpToAutoSyncSettings,
+    jumpToCurrencySettings,
+    applyPriceCurrencyPreset,
+    setPriceCurrencyLabelStyle,
+    onPriceCurrencyChanged,
+    resetPriceCurrencyCfg,
+    renderPriceCurrencyStudio,
     onAutoSyncSettingChanged,
     jumpToPricePatch,
     scrollToPatchCustomizer,

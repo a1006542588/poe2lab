@@ -645,7 +645,7 @@
             <!-- Row 2: 5 Focused Single-Row Sub-Tabs -->
             <div class="pp-subtabs" role="tablist" aria-label="客户端补丁工坊模块切换" id="pp-workshop-tablist">
               <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="price_patch" aria-selected="true" onclick="PoE2OverlayUI.switchSubTab('patches','price_patch')">总览与一键写入</button>
-              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="visuals" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','visuals')">图标与显示风格</button>
+              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="visuals" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','visuals')">物价单位 · 图标与风格</button>
               <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="custom" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','custom')">
                 <span>BD高危与词缀定制</span>
                 <span class="pp-tab-count mono" id="pp-custom-tab-badge">0</span>
@@ -865,9 +865,10 @@
                         <span>19-20 级宝石</span>
                       </label>
                     </div>
-                    <div class="pp-mod-foot">
-                      <button type="button" class="pp-mod-link" onclick="PoE2OverlayUI.jumpToAutoSyncSettings()">
-                        <span>调价门槛与自动刷价</span>
+                    <div class="pp-mod-foot" style="justify-content:space-between;gap:8px">
+                      <span class="pill pill-cyan mono" id="pp-curr-overview-pill" style="font-size:11px;padding:2px 8px" title="当前生效的物价补丁通货单位与阶梯分档规则">≥1D→D · ≥3C→C · 其余→E</span>
+                      <button type="button" class="pp-mod-link" onclick="PoE2OverlayUI.jumpToCurrencySettings()">
+                        <span>自定义 D/C/E 单位与刷价</span>
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                       </button>
                     </div>
@@ -989,8 +990,125 @@
             </div>
           </div>
 
-          <!-- ==================== SUB-TAB 2: 图标与显示风格 ==================== -->
+          <!-- ==================== SUB-TAB 2: 物价单位 · 图标与显示风格 ==================== -->
           <div class="sub-pane" data-sub-pane="patches:visuals">
+            <!-- Flagship Card: Customizable Currency Units (D/C/E) & Face-Value Tier Thresholds with Live Exchange Rates -->
+            <section class="card pp-curr-studio" id="pp-currency-studio" aria-label="物价通货单位与多币阶梯自定义">
+              <div class="pp-curr-head">
+                <div class="pp-curr-title-wrap">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--gold-bright)" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/>
+                  </svg>
+                  <span class="pp-curr-title">物价通货单位与多币阶梯自定义</span>
+                  <span class="pp-new-tag">NEW</span>
+                  <span class="pill pill-gold" id="pp-curr-realm-note" style="font-size:11px">国际服实时汇率</span>
+                </div>
+                <div class="pp-curr-rates-bar" aria-label="当前通货实时比例">
+                  <span class="pp-curr-rate-chip is-d mono" id="pp-curr-rate-d2e">1 D ≈ 158 E</span>
+                  <span class="pp-curr-rate-chip is-c mono" id="pp-curr-rate-d2c">1 D ≈ 62 C</span>
+                  <span class="pp-curr-rate-chip is-e mono" id="pp-curr-rate-c2e">1 C ≈ 2.5 E</span>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.syncMarketNow()" title="立即拉取最新实时通货比例">刷新汇率</button>
+                </div>
+              </div>
+
+              <div class="pp-curr-toolbar">
+                <div class="pp-curr-presets" role="group" aria-label="通货阶梯快捷方案">
+                  <button type="button" class="pp-curr-preset-btn active" data-curr-preset="dce" onclick="PoE2OverlayUI.applyPriceCurrencyPreset('dce')">三币阶梯 D→C→E (推荐)</button>
+                  <button type="button" class="pp-curr-preset-btn" data-curr-preset="de" onclick="PoE2OverlayUI.applyPriceCurrencyPreset('de')">经典双币 D→E</button>
+                  <button type="button" class="pp-curr-preset-btn" data-curr-preset="dc" onclick="PoE2OverlayUI.applyPriceCurrencyPreset('dc')">高价双币 D→C</button>
+                  <button type="button" class="pp-curr-preset-btn" data-curr-preset="ce" onclick="PoE2OverlayUI.applyPriceCurrencyPreset('ce')">中低双币 C→E</button>
+                  <button type="button" class="pp-curr-preset-btn" data-curr-preset="d_only" onclick="PoE2OverlayUI.applyPriceCurrencyPreset('d_only')">纯神圣 D</button>
+                  <button type="button" class="pp-curr-preset-btn" data-curr-preset="c_only" onclick="PoE2OverlayUI.applyPriceCurrencyPreset('c_only')">纯混沌 C</button>
+                  <button type="button" class="pp-curr-preset-btn" data-curr-preset="e_only" onclick="PoE2OverlayUI.applyPriceCurrencyPreset('e_only')">纯崇高 E</button>
+                </div>
+                <div class="pp-curr-lbl-tools">
+                  <div class="pp-zoom-seg" role="group" aria-label="单位显示文字风格">
+                    <button type="button" class="pp-zoom-btn pp-curr-lblstyle-btn active" data-curr-lblstyle="en" onclick="PoE2OverlayUI.setPriceCurrencyLabelStyle('en')">D / C / E</button>
+                    <button type="button" class="pp-zoom-btn pp-curr-lblstyle-btn" data-curr-lblstyle="zh" onclick="PoE2OverlayUI.setPriceCurrencyLabelStyle('zh')">神 / 混 / 崇</button>
+                    <button type="button" class="pp-zoom-btn pp-curr-lblstyle-btn" data-curr-lblstyle="custom" onclick="PoE2OverlayUI.setPriceCurrencyLabelStyle('custom')">自定义</button>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetPriceCurrencyCfg()">恢复默认</button>
+                </div>
+              </div>
+
+              <div class="pp-curr-body">
+                <!-- Left: 3 Currency Tier Rows -->
+                <div class="pp-curr-tiers">
+                  <!-- Tier 1: Divine Orb (D) -->
+                  <div class="pp-curr-row is-d" id="pp-curr-row-d">
+                    <label class="pp-curr-check">
+                      <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-curr-en-d" checked onchange="PoE2OverlayUI.onPriceCurrencyChanged('d')" />
+                      <span class="pp-curr-orb-badge orb-d">D</span>
+                      <span class="pp-curr-orb-name">神圣石</span>
+                    </label>
+                    <div class="pp-curr-rule">
+                      <span class="pp-curr-rule-txt" id="pp-curr-d-rule-text">价值 ≥</span>
+                      <input type="number" id="pp-curr-d-min" class="pp-curr-num mono" min="0.01" max="1000" step="0.1" value="1" oninput="PoE2OverlayUI.onPriceCurrencyChanged('d_min')" />
+                      <span class="pp-curr-rule-txt">神圣石，标为</span>
+                      <input type="text" id="pp-curr-lbl-d" class="pp-curr-unit mono" maxlength="2" value="D" aria-label="神圣石单位简写" oninput="PoE2OverlayUI.onPriceCurrencyChanged('label')" />
+                    </div>
+                    <span class="pp-curr-eq mono" id="pp-curr-d-eq">≈ 62C / 158E</span>
+                  </div>
+
+                  <!-- Tier 2: Chaos Orb (C) -->
+                  <div class="pp-curr-row is-c" id="pp-curr-row-c">
+                    <label class="pp-curr-check">
+                      <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-curr-en-c" checked onchange="PoE2OverlayUI.onPriceCurrencyChanged('c')" />
+                      <span class="pp-curr-orb-badge orb-c">C</span>
+                      <span class="pp-curr-orb-name">混沌石</span>
+                    </label>
+                    <div class="pp-curr-rule">
+                      <span class="pp-curr-rule-txt" id="pp-curr-c-rule-text">低于 D 档且 ≥</span>
+                      <input type="number" id="pp-curr-c-min" class="pp-curr-num mono" min="0.1" max="10000" step="1" value="3" oninput="PoE2OverlayUI.onPriceCurrencyChanged('c_min')" />
+                      <span class="pp-curr-rule-txt" id="pp-curr-c-tail-text">混沌石，标为</span>
+                      <input type="text" id="pp-curr-lbl-c" class="pp-curr-unit mono" maxlength="2" value="C" aria-label="混沌石单位简写" oninput="PoE2OverlayUI.onPriceCurrencyChanged('label')" />
+                    </div>
+                    <span class="pp-curr-eq mono" id="pp-curr-c-eq">≈ 7.6E</span>
+                  </div>
+
+                  <!-- Tier 3: Exalted Orb (E) -->
+                  <div class="pp-curr-row is-e" id="pp-curr-row-e">
+                    <label class="pp-curr-check">
+                      <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-curr-en-e" checked onchange="PoE2OverlayUI.onPriceCurrencyChanged('e')" />
+                      <span class="pp-curr-orb-badge orb-e">E</span>
+                      <span class="pp-curr-orb-name">崇高石</span>
+                    </label>
+                    <div class="pp-curr-rule">
+                      <span class="pp-curr-rule-txt" id="pp-curr-e-rule-text">更小价值（≥ 最低门槛）标为</span>
+                      <input type="text" id="pp-curr-lbl-e" class="pp-curr-unit mono" maxlength="2" value="E" aria-label="崇高石单位简写" oninput="PoE2OverlayUI.onPriceCurrencyChanged('label')" />
+                    </div>
+                    <span class="pp-curr-eq mono" id="pp-curr-e-eq">1E ≈ 0.39C</span>
+                  </div>
+
+                  <div class="pp-curr-self-row">
+                    <label class="pp-curr-rule-txt" for="pp-curr-divine-self">神圣石自身名牌：</label>
+                    <select id="pp-curr-divine-self" class="pp-curr-self-sel" onchange="PoE2OverlayUI.onPriceCurrencyChanged('divine_self')">
+                      <option value="auto" selected>自动显示当前汇率（优先 E → C → D）</option>
+                      <option value="e">恒显崇高汇率（如 158E）</option>
+                      <option value="c">恒显混沌汇率（如 62C）</option>
+                      <option value="d">按自身面值显示（1D）</option>
+                    </select>
+                    <span class="dim" style="font-size:11.5px;margin-left:auto" id="pp-curr-rate-updated">同步：—</span>
+                  </div>
+
+                  <div class="pp-curr-warn" id="pp-curr-warn" hidden></div>
+                </div>
+
+                <!-- Right: Live Tier Boundary Ladder + 6 Real Item Preview Chips -->
+                <div class="pp-curr-preview-box">
+                  <div class="pp-curr-preview-hdr">
+                    <span>当前面值阶梯与游戏内实机名牌预览</span>
+                    <span class="dim" style="font-size:11.5px">随汇率/格式实时联动</span>
+                  </div>
+                  <div class="pp-curr-ladder" id="pp-curr-ladder"></div>
+                  <div class="pp-curr-chips" id="pp-curr-preview-chips"></div>
+                  <div class="dim" style="font-size:11.5px;line-height:1.45">
+                    同步生效于：地面/背包通货、暗金、预兆、熔炉印记、碑牌词缀区间价，以及引路石/碑牌左下角重绘图标底价。修改后点顶栏「仅刷市价」2 秒即生效。
+                  </div>
+                </div>
+              </div>
+            </section>
+
             <div class="pp-visuals-grid">
               <!-- Left: Large Interactive Preview Studio + PoE2 6-Color Legend & Live Samples -->
               <div class="stack" style="gap:16px">
