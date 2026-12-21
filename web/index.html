@@ -10,102 +10,150 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
 <link rel="preconnect" href="https://fonts.loli.net" />
 <link href="https://fonts.loli.net/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/static/styles/workbench.css?v=10">
+<link rel="stylesheet" href="/static/styles/workbench.css?v=11">
 <link rel="stylesheet" href="/static/styles/md_reader.css?v=1">
 <link rel="stylesheet" href="/static/styles/workshop.css?v=7">
 <link rel="stylesheet" href="/static/styles/filter_pro.css?v=4">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
-<link rel="stylesheet" href="/static/styles/wishlist.css?v=2">
+<link rel="stylesheet" href="/static/styles/wishlist.css?v=3">
 <link rel="stylesheet" href="/static/styles/tree_formula.css?v=1">
 </head>
 <body data-ws="chat">
 
-<!-- ================= GLOBAL TOPBAR (52px Spacious Workspace Navigation) ================= -->
-<header class="app-topbar">
-  <div class="topbar-left">
-    <div class="brand-mini" style="cursor:pointer" onclick="switchWorkspace('chat')">
-      <img class="brand-badge" src="/static/p2l-logo.png?v=2" alt="流放实验室" />
+<!-- ================= GLOBAL TOPBAR (54px Wraeclast Sanctum · Quiet Precision) ================= -->
+<header class="app-topbar" id="app-topbar">
+  <div class="topbar-left" id="topbar-left">
+    <button type="button" class="brand-mini" onclick="switchWorkspace('chat')" title="返回智能构筑师首页">
+      <img class="brand-badge" src="/static/p2l-logo.png?v=2" alt="" />
       <span>流放实验室</span>
-    </div>
+    </button>
     <button type="button" class="topbar-desktop-btn" id="topbar-desktop-btn" onclick="openDesktopHelper()" title="流放实验室桌面悬浮助手 v2.10（国际服+腾讯国服二合一：Ctrl+D多档查价 / 一键传送藏身处 / AI截图地面仓库估值 / 透明刷图HUD）">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      <span class="tdb-full">桌面悬浮助手</span>
+      <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span class="tdb-full">桌面助手</span>
       <span class="tdb-short">桌面端</span>
       <span class="tdb-ver mono-num">v2.10</span>
     </button>
   </div>
 
-  <nav class="ws-nav" aria-label="主工作区导航">
-    <button class="ws-tab active" id="wstab-chat" onclick="switchWorkspace('chat')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-      智能构筑师
-    </button>
-    <button class="ws-tab" id="wstab-intel" onclick="switchWorkspace('intel')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-      智库星图
-    </button>
-    <button class="ws-tab" id="wstab-tree" onclick="switchWorkspace('tree')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><line x1="11" y1="7.2" x2="7.2" y2="15.8"/><line x1="13" y1="7.2" x2="16.8" y2="15.8"/></svg>
-      天赋构筑台
-    </button>
-    <button class="ws-tab" id="wstab-forge" onclick="switchWorkspace('forge')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-      仿真做装台
-    </button>
-    <button class="ws-tab" id="wstab-market" onclick="switchWorkspace('market')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
-      实时市价
-    </button>
-    <button class="ws-tab" id="wstab-atlas" onclick="switchWorkspace('atlas')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-      数据图鉴
-    </button>
-    <button class="ws-tab" id="wstab-plaza" onclick="switchWorkspace('plaza')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-      构筑广场
-    </button>
-    <button class="ws-tab" id="wstab-workshop" onclick="switchWorkspace('workshop')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-      实用工坊
-    </button>
-    <button class="ws-tab" id="wstab-wishes" onclick="switchWorkspace('wishes')">
-      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 3l2.2 5.4L20 10.6l-5.8 2.2L12 18.2l-2.2-5.4L4 10.6l5.8-2.2L12 3z"/><path d="M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>
-      <span>许愿池</span>
-      <span class="wstab-dot" id="wstab-wishes-dot" aria-hidden="true"></span>
-    </button>
-  </nav>
+  <span class="topbar-sep" aria-hidden="true"></span>
 
-  <div class="topbar-right">
+  <div class="topbar-nav-zone" id="topbar-nav-zone">
+    <nav class="ws-nav" id="ws-nav" aria-label="主工作区导航">
+      <button type="button" class="ws-tab active" id="wstab-chat" data-ws="chat" aria-current="page" onclick="switchWorkspace('chat')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="ws-tab-lbl">智能构筑师</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-intel" data-ws="intel" onclick="switchWorkspace('intel')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span class="ws-tab-lbl">智库星图</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-tree" data-ws="tree" onclick="switchWorkspace('tree')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><line x1="11" y1="7.2" x2="7.2" y2="15.8"/><line x1="13" y1="7.2" x2="16.8" y2="15.8"/></svg>
+        <span class="ws-tab-lbl">天赋构筑台</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-forge" data-ws="forge" onclick="switchWorkspace('forge')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        <span class="ws-tab-lbl">仿真做装台</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-market" data-ws="market" onclick="switchWorkspace('market')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+        <span class="ws-tab-lbl">实时市价</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-atlas" data-ws="atlas" onclick="switchWorkspace('atlas')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+        <span class="ws-tab-lbl">数据图鉴</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-plaza" data-ws="plaza" onclick="switchWorkspace('plaza')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        <span class="ws-tab-lbl">构筑广场</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-workshop" data-ws="workshop" onclick="switchWorkspace('workshop')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+        <span class="ws-tab-lbl">实用工坊</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-wishes" data-ws="wishes" onclick="switchWorkspace('wishes')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.4L20 10.6l-5.8 2.2L12 18.2l-2.2-5.4L4 10.6l5.8-2.2L12 3z"/><path d="M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>
+        <span class="ws-tab-lbl">许愿池</span>
+        <span class="wstab-dot" id="wstab-wishes-dot" aria-hidden="true"></span>
+      </button>
+    </nav>
+    <button type="button" class="ws-more-btn" id="ws-more-btn" popovertarget="ws-more-menu" aria-haspopup="menu" aria-label="更多工作区" hidden>
+      <span id="ws-more-lbl">更多</span>
+      <span class="wstab-dot" id="ws-more-dot" aria-hidden="true"></span>
+      <svg class="ic ic-xs tp-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="tp-popover tp-menu tp-more-menu" id="ws-more-menu" popover="auto" role="menu" aria-label="更多工作区"></div>
+  </div>
+
+  <span class="topbar-sep" aria-hidden="true"></span>
+
+  <div class="topbar-right" id="topbar-right">
     <div class="topbar-realm-seg" id="topbar-realm-seg" role="group" aria-label="全站区服切换" title="全站记忆区服切换：实时市价、过滤工坊物价口径、异界石正则与桌面端指引全站联动">
       <button type="button" class="realm-seg-btn active" data-realm="global" aria-pressed="true" onclick="window.PoE2Realm && PoE2Realm.set('global')">国际服</button>
       <button type="button" class="realm-seg-btn cn" data-realm="cn" aria-pressed="false" onclick="window.PoE2Realm && PoE2Realm.set('cn')">国服</button>
     </div>
-    <div class="topbar-fx-grp">
-      <button class="fx-mini-btn" onclick="window.PoE2DropAtlas && PoE2DropAtlas.openModal({tab:'boss'})" title="PoE2 1.0 掉落百科：11 大巅峰 Boss 限定掉落池、掉率、通货最低怪物掉落等级与实时市价" style="border-color:rgba(232,148,74,0.52);color:#FFE0A8">
-        🎯 掉落百科
+
+    <button type="button" class="tp-ghost-btn tp-tools-btn" id="topbar-tools-btn" popovertarget="topbar-tools-menu" aria-haspopup="menu" title="掉落百科、命运神龛、界面氛围与个人参数">
+      <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span class="tp-tools-lbl">百宝箱</span>
+      <svg class="ic ic-xs tp-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+
+    <div class="tp-popover tp-menu tp-tools-menu" id="topbar-tools-menu" popover="auto" role="menu" aria-label="百宝箱与界面设置">
+      <div class="tp-menu-sec">探索与占卜</div>
+      <button type="button" class="tp-menu-item tp-item-atlas" role="menuitem" data-tp-close onclick="window.PoE2DropAtlas && PoE2DropAtlas.openModal({tab:'boss'})">
+        <span class="tp-mi-ic tp-mi-ic-gold" aria-hidden="true">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <span class="tp-mi-body">
+          <span class="tp-mi-title">掉落百科</span>
+          <span class="tp-mi-sub">11 大巅峰 Boss 限定池与通货等级</span>
+        </span>
       </button>
-      <button class="fx-mini-btn fx-shrine-btn" onclick="PoE2FX.openShrineModal(true)" title="瓦尔命途神龛：模拟神圣石/魔镜掉宝光柱与今日刷图运势占卜">
-        <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="12 2 19 9 12 22 5 9 12 2"/></svg>
-        命运神龛
+      <button type="button" class="tp-menu-item fx-shrine-btn" role="menuitem" data-tp-close onclick="PoE2FX.openShrineModal(true)">
+        <span class="tp-mi-ic tp-mi-ic-crimson" aria-hidden="true">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="12 2 19 9 12 22 5 9 12 2"/></svg>
+        </span>
+        <span class="tp-mi-body">
+          <span class="tp-mi-title">命运神龛</span>
+          <span class="tp-mi-sub">瓦尔掉宝光柱模拟与今日运势</span>
+        </span>
       </button>
-      <button class="fx-mini-btn active" id="topbar-fx-btn" onclick="PoE2FX.toggleEmbers()" title="切换浮动余烬动效">
-        <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2c2.5 3.6 6 6.2 6 10.5a6 6 0 0 1-12 0C6 9.5 8 7.4 9.2 6c.4 1.6 1.5 2.4 2.5 2.4C11 6.3 11.4 3.8 12 2z"/></svg>
-        余烬
+      <hr class="tp-menu-sep" aria-hidden="true" />
+      <div class="tp-menu-sec">界面氛围</div>
+      <button type="button" class="tp-menu-item tp-toggle-row active" id="topbar-fx-btn" role="menuitemcheckbox" aria-checked="true" onclick="PoE2FX.toggleEmbers()">
+        <span class="tp-mi-ic" aria-hidden="true">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2c2.5 3.6 6 6.2 6 10.5a6 6 0 0 1-12 0C6 9.5 8 7.4 9.2 6c.4 1.6 1.5 2.4 2.5 2.4C11 6.3 11.4 3.8 12 2z"/></svg>
+        </span>
+        <span class="tp-mi-title">浮动余烬动效</span>
+        <span class="tp-switch" aria-hidden="true"></span>
       </button>
-      <button class="fx-mini-btn" id="topbar-sfx-btn" onclick="PoE2FX.toggleSfx()" title="开启/静音锻造与掉宝音效（默认静音）">
-        <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-        音效
+      <button type="button" class="tp-menu-item tp-toggle-row" id="topbar-sfx-btn" role="menuitemcheckbox" aria-checked="false" onclick="PoE2FX.toggleSfx()">
+        <span class="tp-mi-ic" aria-hidden="true">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </span>
+        <span class="tp-mi-title">锻造与掉宝音效</span>
+        <span class="tp-switch" aria-hidden="true"></span>
+      </button>
+      <hr class="tp-menu-sep" aria-hidden="true" />
+      <button type="button" class="tp-menu-item" role="menuitem" data-tp-close onclick="openSettings(true)">
+        <span class="tp-mi-ic" aria-hidden="true">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </span>
+        <span class="tp-mi-title">个人参数与模型定价</span>
       </button>
     </div>
-    <div id="acct-guest" style="display:flex;align-items:center;gap:6px">
-      <span class="guest-quota-pill" id="guest-quota-pill" onclick="openAuthModal('register')" title="1.0 公测免登录试问次数，点击免费注册享每日 20 次">公测试问 3/3</span>
-      <button class="btn" onclick="openAuthModal('login')">登录</button>
-      <button class="btn btn-primary" id="guest-reg-btn" onclick="openAuthModal('register')" title="免费注册即享每日 20 次公测 AI 额度">免费注册 · 20次/天</button>
+
+    <div id="acct-guest" class="topbar-acct-guest">
+      <button type="button" class="guest-quota-pill" id="guest-quota-pill" onclick="openAuthModal('register')" title="1.0 公测免登录试问次数，点击免费注册享每日 20 次">试问 3/3</button>
+      <button type="button" class="tp-ghost-btn" onclick="openAuthModal('login')">登录</button>
+      <button type="button" class="btn btn-primary tp-reg-btn" id="guest-reg-btn" onclick="openAuthModal('register')" title="免费注册即享每日 20 次公测 AI 额度">免费注册</button>
     </div>
-    <div id="acct-logged" style="display:none;align-items:center;gap:6px">
+
+    <div id="acct-logged" class="topbar-acct-logged" style="display:none">
       <div class="notif-bell-wrap" id="notif-bell-wrap">
-        <button type="button" class="btn btn-icon notif-bell-btn" id="notif-bell-btn" aria-label="站内通知" aria-haspopup="true" aria-expanded="false" title="许愿进度与奖励通知" onclick="PoE2Wishlist.toggleNotifDropdown(event)">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <button type="button" class="tp-ghost-icon notif-bell-btn" id="notif-bell-btn" aria-label="站内通知" aria-haspopup="true" aria-expanded="false" title="许愿进度与奖励通知" onclick="PoE2Wishlist.toggleNotifDropdown(event)">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span class="notif-badge mono-num" id="notif-unread-badge" hidden>0</span>
         </button>
         <div class="notif-dropdown" id="notif-dropdown" role="menu" hidden>
@@ -118,17 +166,52 @@
           </div>
         </div>
       </div>
-      <div class="topbar-user-pill">
-        <img id="acct-badge-icon" class="acct-badge-ic" src="" alt="" style="display:none;cursor:pointer" onclick="openWalletModal(true)" />
-        <span class="acct-name" id="acct-username" style="max-width:110px">—</span>
-        <span class="acct-bal" id="acct-balance" title="点击查看今日公测免费次数与调用记录" style="cursor:pointer" onclick="openWalletModal(true)">今日 20/20 次</span>
+
+      <button type="button" class="topbar-user-pill" id="topbar-acct-btn" popovertarget="topbar-acct-menu" aria-haspopup="menu" title="账号、额度、共创勋章与系统设置">
+        <img id="acct-badge-icon" class="acct-badge-ic" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="" style="display:none" />
+        <span class="acct-name" id="acct-username">—</span>
+        <span class="acct-role-dot" id="acct-admin-dot" title="管理员" hidden aria-hidden="true"></span>
+        <span class="acct-bal" id="acct-balance">20/20</span>
+        <svg class="ic ic-xs tp-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <div class="tp-popover tp-menu tp-acct-menu" id="topbar-acct-menu" popover="auto" role="menu" aria-label="账号菜单">
+        <div class="tp-acct-hdr">
+          <div class="tp-acct-hdr-row">
+            <img id="acct-menu-badge" class="acct-badge-ic" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="" style="display:none" />
+            <span class="tp-acct-hdr-name" id="acct-menu-name">—</span>
+            <span class="tp-acct-hdr-role" id="acct-menu-role">公测会员</span>
+          </div>
+          <div class="tp-acct-hdr-quota" id="acct-menu-quota">今日免费额度 20/20 次</div>
+        </div>
+        <button type="button" class="tp-menu-item" role="menuitem" data-tp-close onclick="openWalletModal(true)">
+          <span class="tp-mi-ic tp-mi-ic-gold" aria-hidden="true">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 2l3 6 6.5.9-4.7 4.6 1.1 6.5L12 17l-5.9 3 1.1-6.5L2.5 8.9 9 8l3-6z"/></svg>
+          </span>
+          <span class="tp-mi-title">额度账单与共创勋章</span>
+        </button>
+        <button type="button" class="tp-menu-item" role="menuitem" data-tp-close onclick="openSettings(true)">
+          <span class="tp-mi-ic" aria-hidden="true">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </span>
+          <span class="tp-mi-title">个人参数与模型定价</span>
+        </button>
+        <a class="tp-menu-item tp-item-admin" id="acct-admin-link" role="menuitem" href="/admin" target="_blank" rel="noopener" data-tp-close style="display:none">
+          <span class="tp-mi-ic tp-mi-ic-teal" aria-hidden="true">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </span>
+          <span class="tp-mi-title">管理后台</span>
+          <svg class="ic ic-xs tp-mi-ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        </a>
+        <hr class="tp-menu-sep" aria-hidden="true" />
+        <button type="button" class="tp-menu-item tp-item-danger" role="menuitem" data-tp-close onclick="doLogout()">
+          <span class="tp-mi-ic" aria-hidden="true">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </span>
+          <span class="tp-mi-title">退出登录</span>
+        </button>
       </div>
-      <a class="btn" id="acct-admin-link" href="/admin" target="_blank" style="display:none;text-decoration:none">后台</a>
-      <button class="btn" onclick="doLogout()" title="退出登录">退出</button>
     </div>
-    <button class="btn btn-icon" onclick="openSettings(true)" title="个人参数与模型定价">
-      <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    </button>
   </div>
 </header>
 
@@ -2105,9 +2188,9 @@
 <script src="/static/local_profile.js"></script>
 <script src="/static/app/core.js?v=8"></script>
 <script src="/static/app/plaza.js?v=5"></script>
-<script src="/static/app/account.js?v=6"></script>
+<script src="/static/app/account.js?v=7"></script>
 <script src="/static/app/settings.js"></script>
-<script src="/static/app/workspace.js?v=2"></script>
+<script src="/static/app/workspace.js?v=3"></script>
 <script src="/static/app/wishlist.js?v=2"></script>
 <script src="/static/app/crafting.js?v=2"></script>
 <script src="/static/app/bootstrap.js?v=9"></script>

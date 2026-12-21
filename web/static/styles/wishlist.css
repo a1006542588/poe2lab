@@ -4,7 +4,7 @@
    + 秘术青 (#5CC7BF) + 翠玉 (#65CA8A) + JetBrains Mono 等宽数字
    ========================================================================== */
 
-/* ---------- 顶栏 9 项工作区自适应（1366px–1920px 稳定单行不换行） ---------- */
+/* ---------- 顶栏许愿池微标红点（顶栏响应式与溢出由 workbench.css + workspace.js 统一接管） ---------- */
 .wstab-dot {
   display: none;
   width: 5px;
@@ -18,47 +18,6 @@
   display: inline-block;
 }
 
-@media (max-width: 1780px) and (min-width: 1621px) {
-  .ws-tab {
-    padding: 5px 8px;
-    font-size: 12.5px;
-    gap: 4px;
-  }
-}
-
-@media (max-width: 1520px) and (min-width: 761px) {
-  .app-topbar {
-    padding: 0 8px;
-    gap: 5px;
-  }
-  .ws-tab {
-    padding: 5px 5.5px;
-    font-size: 12px;
-  }
-  .topbar-fx-grp {
-    gap: 1px;
-  }
-  .fx-mini-btn {
-    padding: 3px 5px;
-    font-size: 11.5px;
-  }
-  .topbar-user-pill {
-    padding: 3px 8px;
-    gap: 5px;
-    font-size: 11.5px;
-  }
-  .acct-bal {
-    font-size: 11.5px;
-    padding: 2px 6px;
-  }
-}
-
-@media (max-width: 1410px) and (min-width: 761px) {
-  .topbar-fx-grp {
-    display: none;
-  }
-}
-
 /* ---------- 顶栏站内通知铃铛与浮层 ---------- */
 .notif-bell-wrap {
   position: relative;
@@ -68,8 +27,8 @@
 
 .notif-bell-btn {
   position: relative;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -77,8 +36,8 @@
 }
 
 .notif-bell-btn.has-unread {
-  border-color: var(--gold-border);
   color: var(--gold-strong);
+  background: rgba(216, 168, 90, 0.10);
 }
 
 .notif-badge {

@@ -48,7 +48,7 @@ function renderAuthUI() {
       if (guestPill) {
         if (q.daily_limit > 0) {
           guestPill.style.display = "inline-flex";
-          guestPill.textContent = `公测试问 ${q.remaining_today}/${q.daily_limit}`;
+          guestPill.textContent = `试问 ${q.remaining_today}/${q.daily_limit}`;
           guestPill.classList.toggle("low", q.remaining_today <= 0);
           guestPill.title = `1.0 公测免登录体验：今日剩余 ${q.remaining_today}/${q.daily_limit} 次（免费注册即享每日 ${memberLim} 次）`;
         } else {
@@ -56,7 +56,7 @@ function renderAuthUI() {
         }
       }
       if (regBtn) {
-        regBtn.textContent = `免费注册 · ${memberLim}次/天`;
+        regBtn.textContent = "免费注册";
         regBtn.title = `1.0 公测免费注册即享每日 ${memberLim} 次 AI 额度`;
       }
       if (lifeBtn) lifeBtn.title = `公测免登录试问：今日剩余 ${q.remaining_today}/${q.daily_limit} 次（点击免费注册解锁每日 ${memberLim} 次）`;
@@ -66,36 +66,57 @@ function renderAuthUI() {
       if (regBtn) regBtn.textContent = `注册领 ¥${Number(SITE_INFO.new_user_quota_cny || 5).toFixed(0)}`;
       if (window.PoE2FX) window.PoE2FX.updateOrbs({ balanceCny: SITE_INFO.new_user_quota_cny || 5 });
     }
+    if (window.PoE2Topbar) window.PoE2Topbar.relayout();
     return;
   }
   guest.style.display = "none";
   logged.style.display = "flex";
   const badgeIconEl = document.getElementById("acct-badge-icon");
-  if (badgeIconEl) {
-    const eqCode = String(CURRENT_USER.equipped_badge || "").trim();
-    const eqIcon = CURRENT_USER.equipped_badge_icon || (window.PoE2Badges ? window.PoE2Badges.iconUrl(eqCode) : "");
-    const eqLbl = CURRENT_USER.equipped_badge_label || (window.PoE2Badges ? window.PoE2Badges.labelOf(eqCode) : "");
+  const menuBadgeEl = document.getElementById("acct-menu-badge");
+  const eqCode = String(CURRENT_USER.equipped_badge || "").trim();
+  const eqIcon = CURRENT_USER.equipped_badge_icon || (window.PoE2Badges ? window.PoE2Badges.iconUrl(eqCode) : "");
+  const eqLbl = CURRENT_USER.equipped_badge_label || (window.PoE2Badges ? window.PoE2Badges.labelOf(eqCode) : "");
+  const BLANK_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E";
+  [badgeIconEl, menuBadgeEl].forEach(el => {
+    if (!el) return;
     if (eqCode && eqIcon) {
-      badgeIconEl.src = eqIcon;
-      badgeIconEl.alt = eqLbl || eqCode;
-      badgeIconEl.title = `当前全站佩戴勋章：${eqLbl || eqCode}（点击查看勋章墙）`;
-      badgeIconEl.style.display = "inline-block";
+      el.src = eqIcon;
+      el.alt = eqLbl || eqCode;
+      el.title = `当前全站佩戴勋章：${eqLbl || eqCode}`;
+      el.style.display = "inline-block";
     } else {
-      badgeIconEl.style.display = "none";
-      badgeIconEl.removeAttribute("src");
+      el.style.display = "none";
+      el.src = BLANK_IMG;
     }
-  }
-  document.getElementById("acct-username").textContent = CURRENT_USER.username + (CURRENT_USER.role === "admin" ? " [管理员]" : "");
+  });
+  const isAdmin = CURRENT_USER.role === "admin";
+  const nameEl = document.getElementById("acct-username");
+  if (nameEl) nameEl.textContent = CURRENT_USER.username;
+  const adminDot = document.getElementById("acct-admin-dot");
+  if (adminDot) adminDot.hidden = !isAdmin;
+  const menuNameEl = document.getElementById("acct-menu-name");
+  if (menuNameEl) menuNameEl.textContent = CURRENT_USER.username;
+  const menuRoleEl = document.getElementById("acct-menu-role");
+  if (menuRoleEl) menuRoleEl.textContent = isAdmin ? "管理员" : "公测会员";
+
   const balEl = document.getElementById("acct-balance");
+  const menuQuotaEl = document.getElementById("acct-menu-quota");
   const bonusRem = Math.max(0, Number(q.bonus_remaining ?? CURRENT_USER.bonus_text_quota ?? 0));
   const totalAvail = Number(q.total_available ?? (Number(q.remaining_today || 0) + bonusRem));
   if (freeBeta) {
     balEl.textContent = bonusRem > 0
-      ? `今日 ${q.remaining_today}/${q.daily_limit} (+${bonusRem}加油包)`
-      : `今日 ${q.remaining_today}/${q.daily_limit} 次`;
-    balEl.title = bonusRem > 0
-      ? `1.0 公测免费中 · 今日剩余 ${q.remaining_today}/${q.daily_limit} 次 + 永不过期加油包 ${bonusRem} 次（总可用 ${totalAvail} 次，点击查看记录与勋章）`
-      : `1.0 公测免费中 · 今日剩余 ${q.remaining_today}/${q.daily_limit} 次（明日 00:00 自动刷新，点击查看记录与勋章）`;
+      ? `${q.remaining_today}/${q.daily_limit} +${bonusRem}`
+      : `${q.remaining_today}/${q.daily_limit}`;
+    const fullQuotaText = bonusRem > 0
+      ? `今日 ${q.remaining_today}/${q.daily_limit} 次 · 加油包 +${bonusRem} 次`
+      : `今日公测免费额度 ${q.remaining_today}/${q.daily_limit} 次`;
+    if (menuQuotaEl) menuQuotaEl.textContent = fullQuotaText;
+    const acctTrigger = document.getElementById("topbar-acct-btn");
+    const quotaTip = bonusRem > 0
+      ? `1.0 公测免费中 · 今日剩余 ${q.remaining_today}/${q.daily_limit} 次 + 永不过期加油包 ${bonusRem} 次（总可用 ${totalAvail} 次）`
+      : `1.0 公测免费中 · 今日剩余 ${q.remaining_today}/${q.daily_limit} 次（明日 00:00 自动刷新）`;
+    balEl.title = quotaTip;
+    if (acctTrigger) acctTrigger.title = `${CURRENT_USER.username}${isAdmin ? " [管理员]" : ""} · ${quotaTip}`;
     balEl.classList.toggle("low", totalAvail <= 3);
     if (lifeBtn) {
       lifeBtn.title = bonusRem > 0
@@ -104,15 +125,18 @@ function renderAuthUI() {
     }
     if (window.PoE2FX) window.PoE2FX.updateOrbs({ freeBetaMode: true, dailyRemaining: q.remaining_today, dailyLimit: q.daily_limit });
   } else {
-    balEl.textContent = formatCny(CURRENT_USER.balance_cny, 2);
-    balEl.title = `精确余额：${formatCny(CURRENT_USER.balance_cny, 4)}（点击打开钱包与账单）`;
+    const cnyShort = formatCny(CURRENT_USER.balance_cny, 2);
+    balEl.textContent = cnyShort;
+    if (menuQuotaEl) menuQuotaEl.textContent = `账户余额 ${formatCny(CURRENT_USER.balance_cny, 4)}`;
+    balEl.title = `精确余额：${formatCny(CURRENT_USER.balance_cny, 4)}`;
     balEl.classList.toggle("low", Number(CURRENT_USER.balance_cny || 0) < 0.2);
     if (window.PoE2FX) window.PoE2FX.updateOrbs({ balanceCny: CURRENT_USER.balance_cny });
   }
   const adm = document.getElementById("acct-admin-link");
-  if (adm) adm.style.display = CURRENT_USER.role === "admin" ? "inline-flex" : "none";
+  if (adm) adm.style.display = isAdmin ? "flex" : "none";
   const ragAdm = document.getElementById("rag-admin-panel");
-  if (ragAdm) ragAdm.style.display = CURRENT_USER.role === "admin" ? "block" : "none";
+  if (ragAdm) ragAdm.style.display = isAdmin ? "block" : "none";
+  if (window.PoE2Topbar) window.PoE2Topbar.relayout();
 }
 
 async function refreshAccountStatus() {
