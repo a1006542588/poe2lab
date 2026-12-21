@@ -1254,7 +1254,7 @@
                 <!-- Auto Price-Sync Daemon Config -->
                 <div class="pp-autosync-panel" id="pp-autosync-section">
                   <label class="pp-toggle-row">
-                    <input type="checkbox" role="switch" class="pp-switch" id="pp-auto-sync-enabled" checked onchange="PoE2OverlayUI.onAutoSyncSettingChanged()" />
+                    <input type="checkbox" role="switch" class="pp-switch" id="pp-auto-sync-enabled" checked onchange="PoE2OverlayUI.onAutoSyncSettingChanged('switch')" />
                     <div class="pp-toggle-copy">
                       <div class="pp-toggle-title">后台自动静默刷新补丁市价</div>
                       <div class="pp-toggle-desc">仅在游戏未运行时 2 秒增量更新底价，保留全部 BD 定制</div>
@@ -1262,7 +1262,7 @@
                   </label>
                   <div>
                     <label class="field-label" for="pp-auto-sync-interval">自动刷价触发周期</label>
-                    <select id="pp-auto-sync-interval" onchange="PoE2OverlayUI.onAutoSyncSettingChanged()">
+                    <select id="pp-auto-sync-interval" onchange="PoE2OverlayUI.onAutoSyncSettingChanged('interval')">
                       <option value="0">每次关闭游戏后自动刷新</option>
                       <option value="6" selected>每 6 小时自动刷新（推荐）</option>
                       <option value="12">每 12 小时自动刷新</option>

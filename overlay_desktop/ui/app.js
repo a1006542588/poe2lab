@@ -131,6 +131,7 @@
     pricePatchAutoSync: {
       enabled: true,
       interval_hours: 6,
+      last_active_interval_hours: 6,
       pending_after_exit: false,
       running: false,
       last_auto_sync_at: "",
@@ -2490,8 +2491,12 @@
     if (!st || typeof st !== "object") return;
     STATE.pricePatchAutoSync = Object.assign({}, STATE.pricePatchAutoSync, st);
     const s = STATE.pricePatchAutoSync;
-    const iv = Number(s.interval_hours ?? 6);
+    const rawIv = Number(s.interval_hours ?? 6);
+    const iv = Number.isFinite(rawIv) ? rawIv : 6;
     const en = Boolean(s.enabled) && iv >= 0;
+    if (en && iv >= 0) {
+      s.last_active_interval_hours = iv;
+    }
 
     const pill = document.getElementById("pp-autosync-pill");
     const sumEl = document.getElementById("pp-autosync-summary");
@@ -2501,11 +2506,11 @@
 
     if (swEl) swEl.checked = en;
     if (selEl) {
-      const targetVal = en ? String(iv) : (iv < 0 ? "-1" : String(iv));
+      const targetVal = en ? String(iv) : "-1";
       if (Array.from(selEl.options).some((o) => o.value === targetVal)) {
         selEl.value = targetVal;
       }
-      selEl.disabled = !en && iv >= 0;
+      selEl.disabled = false;
     }
 
     if (pill) {
@@ -2545,24 +2550,53 @@
     }
   }
 
-  async function onAutoSyncSettingChanged() {
+  async function onAutoSyncSettingChanged(source) {
     const swEl = document.getElementById("pp-auto-sync-enabled");
     const selEl = document.getElementById("pp-auto-sync-interval");
-    let iv = Number(selEl?.value ?? 6);
+    const prev = STATE.pricePatchAutoSync || {};
+    const prevIv = Number(prev.interval_hours ?? 6);
+    const prevEn = Boolean(prev.enabled) && prevIv >= 0;
+    const savedActiveIv = Number(prev.last_active_interval_hours);
+    const fallbackActiveIv = Number.isFinite(savedActiveIv) && savedActiveIv >= 0 ? savedActiveIv : 6;
+
+    const rawIv = Number(selEl?.value ?? 6);
+    let iv = Number.isFinite(rawIv) ? rawIv : 6;
     let en = Boolean(swEl?.checked);
-    if (iv < 0) {
-      en = false;
-      if (swEl) swEl.checked = false;
-    } else if (en && iv < 0) {
-      iv = 6;
-      if (selEl) selEl.value = "6";
+
+    // 区分触发来源，彻底消除「关闭后开关点不开、选 6 小时跳回仅手动」的双向死锁
+    const src = source === "switch" || source === "interval"
+      ? source
+      : (en !== prevEn ? "switch" : "interval");
+
+    if (src === "switch") {
+      if (en) {
+        if (iv < 0) iv = fallbackActiveIv;
+        if (selEl) selEl.value = String(iv);
+        STATE.pricePatchAutoSync.last_active_interval_hours = iv;
+      } else {
+        if (prevIv >= 0) STATE.pricePatchAutoSync.last_active_interval_hours = prevIv;
+        iv = -1;
+        if (selEl) selEl.value = "-1";
+      }
+    } else {
+      if (iv < 0) {
+        if (prevIv >= 0) STATE.pricePatchAutoSync.last_active_interval_hours = prevIv;
+        en = false;
+        if (swEl) swEl.checked = false;
+      } else {
+        en = true;
+        if (swEl) swEl.checked = true;
+        STATE.pricePatchAutoSync.last_active_interval_hours = iv;
+      }
     }
-    if (selEl) selEl.disabled = !en && iv >= 0;
-    const res = await apiCall("set_price_patch_auto_sync", en, en ? iv : -1);
+
+    if (selEl) selEl.disabled = false;
+    const payloadIv = en ? iv : -1;
+    const res = await apiCall("set_price_patch_auto_sync", en, payloadIv);
     if (res?.auto_sync) {
       renderAutoSyncState(res.auto_sync);
     } else {
-      renderAutoSyncState({ enabled: en, interval_hours: en ? iv : -1, pending_after_exit: false });
+      renderAutoSyncState({ enabled: en, interval_hours: payloadIv, pending_after_exit: false });
     }
     toast(en ? (iv === 0 ? "已开启：每次关闭游戏后自动刷价" : `已开启：每 ${iv} 小时后台自动刷价`) : "已切换为仅手动刷新市价");
   }

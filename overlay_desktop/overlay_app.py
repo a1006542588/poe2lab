@@ -1294,10 +1294,12 @@ class OverlayBridgeAPI:
             iv = -1
         elif iv > 168:
             iv = 168
+        if bool(enabled) and iv < 0:
+            iv = 6
         en = bool(enabled) and iv >= 0
         opts = dict(self._app.cfg.get("price_patch_options") or {})
         opts["auto_sync_enabled"] = en
-        opts["auto_sync_interval_hours"] = iv
+        opts["auto_sync_interval_hours"] = iv if en else -1
         self._app.cfg.update({
             "price_patch_options": opts,
             "price_patch_options_updated_at": time.time(),
