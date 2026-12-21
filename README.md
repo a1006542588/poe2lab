@@ -14,8 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="#本地启动">本地启动</a> · <a href="docs/TUTORIAL.md">图文教程</a> · <a href="deploy/README.md">部署指南</a> · <a href="docs/CHANGELOG.md">更新记录</a>
+  <a href="#本地启动">本地启动</a> · <a href="#交流与反馈">QQ 交流群：1132340079</a> · <a href="docs/TUTORIAL.md">图文教程</a> · <a href="deploy/README.md">部署指南</a> · <a href="docs/CHANGELOG.md">更新记录</a>
 </p>
+
+## 交流与反馈
+
+> **流放实验室 · 官方玩家交流 QQ 群：`1132340079`**
+>
+> 桌面悬浮助手（`Ctrl+D` 悬浮查价 / `Alt+S` 游戏内中文市集 / 客户端物价与汉化补丁 / 护眼掉落过滤 / 1.0 掉落百科）及网页工作台的更新通知、问题反馈、功能许愿与构筑讨论，均在群内同步交流。欢迎加群一起共建！
 
 ## 战术家 · 换匣追雷
 
