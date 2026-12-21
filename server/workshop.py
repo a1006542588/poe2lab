@@ -1193,22 +1193,263 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
     }
 
 
-def _emit_style_lines(st: dict[str, Any], custom_sound: str = "", sound_volume: int = 260) -> list[str]:
+FONT_SIZE_PRESETS: dict[str, dict[str, Any]] = {
+    "standard": {
+        "preset": "standard",
+        "label": "标准原尺寸",
+        "offset": 0,
+        "min_show_size": 26,
+        "high_min_size": 40,
+    },
+    "comfort": {
+        "preset": "comfort",
+        "label": "舒适加大",
+        "offset": 4,
+        "min_show_size": 36,
+        "high_min_size": 43,
+    },
+    "elder": {
+        "preset": "elder",
+        "label": "老人护眼超大框",
+        "offset": 8,
+        "min_show_size": 42,
+        "high_min_size": 45,
+    },
+}
+
+_HIGH_TIER_STYLE_KEYS: frozenset[str] = frozenset({
+    "t00", "t0", "t1", "unique_hi", "waystone_hi", "gem", "unid_hi", "build_base",
+})
+
+
+def _normalize_font_size_cfg(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """规整掉落框体字号缩放配置（兼容顶层 font_size_cfg 与 unid_tier_rules._font_size_cfg）。"""
+    raw: dict[str, Any] | None = None
+    if isinstance(cfg, dict):
+        if isinstance(cfg.get("font_size_cfg"), dict):
+            raw = cfg["font_size_cfg"]
+        elif isinstance(cfg.get("unid_tier_rules"), dict) and isinstance(cfg["unid_tier_rules"].get("_font_size_cfg"), dict):
+            raw = cfg["unid_tier_rules"]["_font_size_cfg"]
+        elif any(k in cfg for k in ("preset", "offset", "min_show_size", "high_min_size")):
+            raw = cfg
+
+    std = FONT_SIZE_PRESETS["standard"]
+    if not isinstance(raw, dict) or not raw:
+        return {
+            "preset": "standard",
+            "label": std["label"],
+            "offset": std["offset"],
+            "min_show_size": std["min_show_size"],
+            "high_min_size": std["high_min_size"],
+            "active": False,
+        }
+
+    preset_raw = str(raw.get("preset") or "standard").strip().lower()
+    base_preset = FONT_SIZE_PRESETS.get(preset_raw, std)
+
+    def _clamp_int(val: Any, default_v: int, lo: int, hi: int) -> int:
+        if val is None or val == "":
+            return default_v
+        try:
+            return max(lo, min(hi, int(round(float(val)))))
+        except Exception:
+            return default_v
+
+    offset = _clamp_int(raw.get("offset"), int(base_preset["offset"]), -6, 12)
+    min_show = _clamp_int(raw.get("min_show_size"), int(base_preset["min_show_size"]), 18, 45)
+    high_min = _clamp_int(raw.get("high_min_size"), int(base_preset["high_min_size"]), 34, 45)
+
+    is_std_vals = (offset == std["offset"] and min_show == std["min_show_size"] and high_min == std["high_min_size"])
+    if is_std_vals:
+        preset = "standard"
+        label = std["label"]
+        active = False
+    elif (
+        offset == FONT_SIZE_PRESETS["comfort"]["offset"]
+        and min_show == FONT_SIZE_PRESETS["comfort"]["min_show_size"]
+        and high_min == FONT_SIZE_PRESETS["comfort"]["high_min_size"]
+    ):
+        preset = "comfort"
+        label = FONT_SIZE_PRESETS["comfort"]["label"]
+        active = True
+    elif (
+        offset == FONT_SIZE_PRESETS["elder"]["offset"]
+        and min_show == FONT_SIZE_PRESETS["elder"]["min_show_size"]
+        and high_min == FONT_SIZE_PRESETS["elder"]["high_min_size"]
+    ):
+        preset = "elder"
+        label = FONT_SIZE_PRESETS["elder"]["label"]
+        active = True
+    else:
+        preset = "custom"
+        label = "自定义尺寸"
+        active = True
+
+    return {
+        "preset": preset,
+        "label": label,
+        "offset": offset,
+        "min_show_size": min_show,
+        "high_min_size": high_min,
+        "active": active,
+    }
+
+
+def _format_font_size_summary(fs_cfg: dict[str, Any]) -> str:
+    if not isinstance(fs_cfg, dict) or not fs_cfg.get("active"):
+        return "标准原尺寸（默认）"
+    off = int(fs_cfg.get("offset") or 0)
+    off_s = f"+{off}" if off > 0 else str(off)
+    lbl = str(fs_cfg.get("label") or "自定义尺寸")
+    return f"{lbl}（偏移 {off_s} · 小件保底 {int(fs_cfg['min_show_size'])} · 大货保底 {int(fs_cfg['high_min_size'])}）"
+
+
+def _apply_font_size_scale(
+    style: dict[str, Any] | None,
+    *,
+    action: str = "Show",
+    high_tier: bool = False,
+    fs_cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """按用户自定义框体大小配置缩放 Show/Minimal 块的 SetFontSize（绝不放大 Hide 块，严格钳制在 18..45）。"""
+    out = dict(style or {})
+    if action not in ("Show", "Minimal"):
+        return out
+    if not isinstance(fs_cfg, dict) or not fs_cfg.get("active"):
+        return out
+    raw_sz = out.get("size")
+    try:
+        base_sz = int(raw_sz) if raw_sz not in (None, "") else 32
+    except Exception:
+        base_sz = 32
+    offset = int(fs_cfg.get("offset") or 0)
+    min_show = int(fs_cfg.get("min_show_size") or 26)
+    high_min = int(fs_cfg.get("high_min_size") or 40)
+    scaled = base_sz + offset
+    floor_sz = max(min_show, high_min) if high_tier else min_show
+    out["size"] = max(18, min(45, max(scaled, floor_sz)))
+    return out
+
+
+def apply_font_size_scale_to_filter_text(
+    raw_text: str,
+    font_size_cfg: dict[str, Any] | None,
+) -> tuple[str, int]:
+    """将自定义掉落框体大小安全应用到任意外部/本地 .filter 文本（仅调整 Show/Minimal 块，绝不放大 Hide 块）。"""
+    fs_cfg = _normalize_font_size_cfg(font_size_cfg)
+    if not fs_cfg.get("active"):
+        return raw_text, 0
+    lines = (raw_text or "").replace("\r\n", "\n").split("\n")
+    out_lines: list[str] = []
+    block_buf: list[str] = []
+    block_action = ""
+    modified_blocks = 0
+
+    def _flush_block():
+        nonlocal block_buf, block_action, modified_blocks
+        if not block_buf:
+            return
+        if block_action not in ("Show", "Minimal"):
+            out_lines.extend(block_buf)
+            block_buf = []
+            block_action = ""
+            return
+        font_line_idx = -1
+        cur_size = 32
+        high_tier = False
+        continue_idx = -1
+        last_code_idx = 0
+        for i, ln in enumerate(block_buf):
+            code_part = ln.split("#", 1)[0].strip()
+            if not code_part:
+                continue
+            if i > 0:
+                last_code_idx = i
+            parts = code_part.split(None, 1)
+            head = parts[0]
+            rest = parts[1].strip() if len(parts) > 1 else ""
+            if head == "SetFontSize":
+                toks = rest.split()
+                if toks and toks[0].lstrip("-").isdigit():
+                    cur_size = int(toks[0])
+                    font_line_idx = i
+                    if cur_size >= 40:
+                        high_tier = True
+            elif head == "MinimapIcon" and rest.startswith("0 "):
+                high_tier = True
+            elif head == "PlayEffect" and rest.split()[:1] in (["Red"], ["Yellow"], ["Pink"]):
+                high_tier = True
+            elif head in ("PlayAlertSound", "PlayAlertSoundPositional") and rest.split()[:1] in (["6"], ["1"]):
+                high_tier = True
+            elif head == "Continue":
+                continue_idx = i
+
+        target_sz = _apply_font_size_scale(
+            {"size": cur_size},
+            action=block_action,
+            high_tier=high_tier,
+            fs_cfg=fs_cfg,
+        )["size"]
+        if font_line_idx >= 0:
+            orig_ln = block_buf[font_line_idx]
+            code_p, sep, cmt_p = orig_ln.partition("#")
+            indent = orig_ln[: len(orig_ln) - len(orig_ln.lstrip())] or "    "
+            tail = f"  #{cmt_p}" if sep else ""
+            if target_sz != cur_size:
+                block_buf[font_line_idx] = f"{indent}SetFontSize {target_sz}{tail}"
+                modified_blocks += 1
+        elif last_code_idx > 0:
+            ins_at = continue_idx if continue_idx > 0 else (last_code_idx + 1)
+            block_buf.insert(ins_at, f"    SetFontSize {target_sz}")
+            modified_blocks += 1
+        out_lines.extend(block_buf)
+        block_buf = []
+        block_action = ""
+
+    for ln in lines:
+        code_part = ln.split("#", 1)[0].strip()
+        head = code_part.split(None, 1)[0] if code_part else ""
+        if head in ("Show", "Hide", "Minimal"):
+            _flush_block()
+            block_action = head
+            block_buf = [ln]
+        elif block_action:
+            if not ln.strip():
+                _flush_block()
+                out_lines.append(ln)
+            else:
+                block_buf.append(ln)
+        else:
+            out_lines.append(ln)
+    _flush_block()
+    return "\n".join(out_lines), modified_blocks
+
+
+def _emit_style_lines(
+    st: dict[str, Any],
+    custom_sound: str = "",
+    sound_volume: int = 260,
+    *,
+    action: str = "Show",
+    high_tier: bool = False,
+    fs_cfg: dict[str, Any] | None = None,
+) -> list[str]:
+    eff_st = _apply_font_size_scale(st, action=action, high_tier=high_tier, fs_cfg=fs_cfg)
     lines: list[str] = []
-    if st.get("size"):
-        lines.append(f"    SetFontSize {max(18, min(45, int(st['size'])))}")
-    if st.get("text"):
-        lines.append(f"    SetTextColor {st['text']}")
-    if st.get("border"):
-        lines.append(f"    SetBorderColor {st['border']}")
-    if st.get("bg"):
-        lines.append(f"    SetBackgroundColor {st['bg']}")
-    if st.get("beam"):
-        lines.append(f"    PlayEffect {st['beam']}")
-    if st.get("icon"):
-        lines.append(f"    MinimapIcon {st['icon']}")
+    if eff_st.get("size") is not None and str(eff_st.get("size")).strip() != "":
+        lines.append(f"    SetFontSize {max(18, min(45, int(eff_st['size'])))}")
+    if eff_st.get("text"):
+        lines.append(f"    SetTextColor {eff_st['text']}")
+    if eff_st.get("border"):
+        lines.append(f"    SetBorderColor {eff_st['border']}")
+    if eff_st.get("bg"):
+        lines.append(f"    SetBackgroundColor {eff_st['bg']}")
+    if eff_st.get("beam"):
+        lines.append(f"    PlayEffect {eff_st['beam']}")
+    if eff_st.get("icon"):
+        lines.append(f"    MinimapIcon {eff_st['icon']}")
     vol = max(0, min(300, int(sound_volume)))
-    scaled_builtin = scale_alert_sound_spec(str(st.get("sound") or ""), vol)
+    scaled_builtin = scale_alert_sound_spec(str(eff_st.get("sound") or ""), vol)
     safe_custom = migrate_audio_path(custom_sound) if custom_sound else ""
     if safe_custom:
         # 双保险：先输出 PlayAlertSound 兜底，再输出 CustomAlertSoundOptional（音频有效时自动覆盖不重叠，缺失时无缝回退内置音永不静音！）
@@ -1228,12 +1469,21 @@ def _format_rule_block(
     custom_sound: str = "",
     sound_volume: int = 260,
     continue_flow: bool = False,
+    fs_cfg: dict[str, Any] | None = None,
+    high_tier: bool = False,
 ) -> str:
     out = [f"# {comment}"] if comment else []
     out.append(action)
     for c in conditions:
         out.append(f"    {c}")
-    out.extend(_emit_style_lines(style, custom_sound=custom_sound, sound_volume=sound_volume))
+    out.extend(_emit_style_lines(
+        style,
+        custom_sound=custom_sound,
+        sound_volume=sound_volume,
+        action=action,
+        high_tier=high_tier,
+        fs_cfg=fs_cfg,
+    ))
     if continue_flow:
         out.append("    Continue")
     return "\n".join(out)
@@ -1255,6 +1505,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     show_rare_jewelry = bool(cfg.get("show_rare_jewelry", strictness <= 3))
     enable_price_voice = bool(cfg.get("enable_price_voice", False))
     unid_cfg = cfg.get("unid_tier_rules") or {}
+    font_size_cfg = _normalize_font_size_cfg(cfg)
     # 显价补丁防冲突开关：国服默认开启，国际服也可由用户/桌面端主动开启
     if "compat_price_patch" in cfg and cfg["compat_price_patch"] is not None:
         compat_price_patch = bool(cfg["compat_price_patch"])
@@ -1455,6 +1706,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         f"# 生成时间：{now_iso} | 版本：1.0 瓦尔克拉斯征服者",
         f"# 语言模式：{'国服简体中文' if lang == 'cn_zh' else '国际服英文'} | 严格度：{STRICTNESS_PRESETS[strictness]['name']} | 配色主题：{theme['name']}",
         f"# 实时市价分档：{market_basis_desc} | 显价补丁兼容：{'已开启（最长优先包含匹配）' if compat_price_patch else '精确匹配'}",
+        f"# 掉落框体大小：{_format_font_size_summary(font_size_cfg)}",
         "# 安装路径：%USERPROFILE%\\Documents\\My Games\\Path of Exile 2\\",
         "# 在线定制与更新：https://poe2lab.cc/",
         "# ============================================================================",
@@ -1484,6 +1736,10 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             elif c_snd.startswith("poe2lab_v_") and v_txt:
                 voice_manifest_map[c_snd] = v_txt
             r_vol = int(r["sound_volume"]) if r.get("sound_volume") is not None else sound_vol
+            try:
+                r_is_high = int(r_style.get("size") or 0) >= 40
+            except Exception:
+                r_is_high = False
             blocks.append(_format_rule_block(
                 act,
                 r.get("comment") or f"自定义规则 #{idx}",
@@ -1492,6 +1748,8 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 custom_sound=c_snd,
                 sound_volume=r_vol,
                 continue_flow=bool(r.get("continue_flow")),
+                fs_cfg=font_size_cfg,
+                high_tier=r_is_high,
             ))
             blocks.append("")
 
@@ -1509,6 +1767,8 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 st("t00" if dv >= 5.0 else "t0"),
                 custom_sound=wav_rel,
                 sound_volume=sound_vol,
+                fs_cfg=font_size_cfg,
+                high_tier=True,
             ))
             blocks.append("")
 
@@ -1541,6 +1801,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 "Hide", "显价兼容优先屏蔽：名称更长的已屏蔽碎片 / 通货（防被短名高档通货误匹配）",
                 [_basetype_cond(shadow_hide, True)],
                 {"size": 22},
+                fs_cfg=font_size_cfg,
             ))
             blocks.append("")
         if shadow_t3:
@@ -1549,6 +1810,8 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 "显价兼容优先分级：名称更长的低阶碎片 / 通货（防被短名主力通货误匹配）",
                 [_basetype_cond(shadow_t3, True)],
                 {"size": 24} if hide_t3 else st("t3"),
+                fs_cfg=font_size_cfg,
+                high_tier=False,
             ))
             blocks.append("")
         if shadow_t2:
@@ -1556,6 +1819,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 "Show", "显价兼容优先分级：名称更长的常用做装通货",
                 [_basetype_cond(shadow_t2, True)],
                 st("t2"), custom_sound=_pick_custom_sound("t2"), sound_volume=sound_vol,
+                fs_cfg=font_size_cfg, high_tier=False,
             ))
             blocks.append("")
         if shadow_t1:
@@ -1563,6 +1827,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 "Show", "显价兼容优先分级：名称更长的高价通货 / 预兆",
                 [_basetype_cond(shadow_t1, True)],
                 st("t1"), custom_sound=_pick_custom_sound("t1"), sound_volume=sound_vol,
+                fs_cfg=font_size_cfg, high_tier=True,
             ))
             blocks.append("")
         if shadow_t0:
@@ -1570,6 +1835,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 "Show", "显价兼容优先分级：名称更长的神圣级大货",
                 [_basetype_cond(shadow_t0, True)],
                 st("t0"), custom_sound=_pick_custom_sound("t0"), sound_volume=sound_vol,
+                fs_cfg=font_size_cfg, high_tier=True,
             ))
             blocks.append("")
 
@@ -1578,6 +1844,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "巅峰级超级大货（5 神圣及以上）",
             [_basetype_cond(t00_emit, compat_price_patch)],
             st("t00"), custom_sound=_pick_custom_sound("t00", "t0"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
     if t0_emit:
@@ -1585,6 +1852,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "神圣级高价值掉落（1 至 5 神圣）",
             [_basetype_cond(t0_emit, compat_price_patch)],
             st("t0"), custom_sound=_pick_custom_sound("t0"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
     if t1_emit:
@@ -1592,6 +1860,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "高价通货 / 顶级预兆 / 极品门票（0.2 至 1 神圣）",
             [_basetype_cond(t1_emit, compat_price_patch)],
             st("t1"), custom_sound=_pick_custom_sound("t1"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
     if t2_emit:
@@ -1599,6 +1868,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "常用做装与主力通货（10 崇高以上或崇高/点金/富豪/瓦尔）",
             [_basetype_cond(t2_emit, compat_price_patch)],
             st("t2"), custom_sound=_pick_custom_sound("t2"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=False,
         ))
         blocks.append("")
 
@@ -1609,6 +1879,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         "鉴定卷轴（开荒与常规显示，后期隐藏）",
         [_basetype_cond([scroll_name], compat_price_patch)],
         st("t3") if show_scrolls else {"size": 24},
+        fs_cfg=font_size_cfg, high_tier=False,
     ))
     blocks.append("")
 
@@ -1617,6 +1888,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Hide", "在市价分档看板中主动屏蔽隐藏的通货 / 碎片",
             [_basetype_cond(hide_emit, compat_price_patch)],
             {"size": 22},
+            fs_cfg=font_size_cfg,
         ))
         blocks.append("")
 
@@ -1626,6 +1898,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "低阶消耗通货 / 碎片（极严以上自动隐藏）",
             [_basetype_cond(t3_emit, compat_price_patch)],
             {"size": 24} if hide_t3 else st("t3"),
+            fs_cfg=font_size_cfg, high_tier=False,
         ))
         blocks.append("")
 
@@ -1636,17 +1909,20 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", f"大额金币堆（数量 ≥ {min_gold}）",
             [_basetype_cond([gold_name], compat_price_patch), f"StackSize >= {min_gold}"],
             {"text": "242 206 132 255", "bg": "20 16 10 215", "border": "165 130 62 180", "size": 34},
+            fs_cfg=font_size_cfg, high_tier=False,
         ))
         blocks.append(_format_rule_block(
             "Hide", f"小额金币（数量 < {min_gold}）隐藏保持屏幕整洁",
             [_basetype_cond([gold_name], compat_price_patch)],
             {"size": 24},
+            fs_cfg=font_size_cfg,
         ))
     else:
         blocks.append(_format_rule_block(
             "Show", "全部金币显示",
             [_basetype_cond([gold_name], compat_price_patch)],
             {"text": "235 200 120 255", "bg": "18 14 10 205", "border": "135 105 50 160", "size": 32},
+            fs_cfg=font_size_cfg, high_tier=False,
         ))
     blocks.append("")
 
@@ -1663,12 +1939,14 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "高价值底子传奇（猎首/独创/星芒等热门传奇底材）",
             ["Rarity Unique", _basetype_cond(chase_uniques, compat_price_patch)],
             st("unique_hi"), custom_sound=_pick_custom_sound("unique_hi", "unique"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
     blocks.append(_format_rule_block(
         "Show", "其他全部传奇装备",
         ["Rarity Unique"],
         st("unique_std"), sound_volume=sound_vol,
+        fs_cfg=font_size_cfg, high_tier=False,
     ))
     blocks.append("")
 
@@ -1678,12 +1956,14 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         "Show", "15–16 阶高阶引路石（顶级终局地图）",
         [_class_cond(["Waystones"], lang, strict=True), "WaystoneTier >= 15"],
         st("waystone_hi"), custom_sound=_pick_custom_sound("waystone_hi", "waystone"), sound_volume=sound_vol,
+        fs_cfg=font_size_cfg, high_tier=True,
     ))
     blocks.append("")
     blocks.append(_format_rule_block(
         "Show", f"目标阶位引路石（{min_waystone_tier}–14 阶）",
         [_class_cond(["Waystones"], lang, strict=True), f"WaystoneTier >= {min_waystone_tier}"],
         st("waystone_mid"), sound_volume=sound_vol,
+        fs_cfg=font_size_cfg, high_tier=False,
     ))
     blocks.append("")
     if min_waystone_tier > 1:
@@ -1691,6 +1971,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Hide", f"低于 {min_waystone_tier} 阶的低阶引路石",
             [_class_cond(["Waystones"], lang, strict=True), f"WaystoneTier < {min_waystone_tier}"],
             {"size": 24},
+            fs_cfg=font_size_cfg,
         ))
         blocks.append("")
     if lang == "cn_zh":
@@ -1698,6 +1979,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "异界石板 / 巅峰钥匙 / 地图碎片（国服官方核验类别）",
             [_class_cond(["Tablet", "Pinnacle Keys", "Map Fragments"], lang, strict=True)],
             st("waystone_hi"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
         cn_endgame_bases = _filter_valid_basetypes(
@@ -1710,6 +1992,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 "Show", "圣物厅宝库钥匙 / 先祖秘藏日志 / 丝克玛巨灵币与试炼硬币",
                 [f"BaseType {_quote_list(cn_endgame_bases, longest_first=True)}"],
                 st("waystone_hi"), sound_volume=sound_vol,
+                fs_cfg=font_size_cfg, high_tier=True,
             ))
             blocks.append("")
     else:
@@ -1717,12 +2000,14 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "巅峰钥匙 / 宝库钥匙 / 试炼硬币 / 先祖秘藏日志",
             [_class_cond(["Pinnacle Keys", "Vault Keys", "Coin", "Expedition Logbook"], lang, strict=True)],
             st("waystone_hi"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
         blocks.append(_format_rule_block(
             "Show", "异界石板与地图碎片",
             [_class_cond(["Tablet", "Map Fragments"], lang, strict=False)],
             st("waystone_hi"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
 
@@ -1737,6 +2022,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "丝克玛试炼遗物",
             [_basetype_cond(relic_bases, compat_price_patch)],
             st("waystone_mid"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=False,
         ))
         blocks.append("")
 
@@ -1753,6 +2039,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "满级 20 级极品未切割技能 / 精魂宝石",
             [_basetype_cond(uncut_lv20, compat_price_patch)],
             st("t0"), custom_sound=_pick_custom_sound("gem", "t0"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
 
@@ -1771,6 +2058,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", f"目标等级以上未切割宝石（{min_skill_gem_lvl} 级及以上及高阶辅助宝石）",
             [_basetype_cond(uncut_hi, compat_price_patch)],
             st("gem"), custom_sound=_pick_custom_sound("gem"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=True,
         ))
         blocks.append("")
 
@@ -1790,6 +2078,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 "Hide", f"低于 {min_skill_gem_lvl} 级的低级未切割宝石",
                 [_basetype_cond(uncut_lo, compat_price_patch)],
                 {"size": 24},
+                fs_cfg=font_size_cfg,
             ))
             blocks.append("")
 
@@ -1797,6 +2086,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         "Show", "辅助宝石 / 血脉辅助宝石（防漏高价血脉辅助）",
         [_class_cond(["Support Gems"], lang, strict=True)],
         st("gem"), custom_sound=_pick_custom_sound("gem"), sound_volume=sound_vol,
+        fs_cfg=font_size_cfg, high_tier=True,
     ))
     blocks.append("")
 
@@ -1814,12 +2104,15 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             st("unid_hi"),
             custom_sound=_pick_custom_sound("unid_hi"),
             sound_volume=sound_vol,
+            fs_cfg=font_size_cfg,
+            high_tier=True,
         ))
         blocks.append("")
     blocks.append(_format_rule_block(
         "Show", "全部珠宝（高价值词缀 / 腐化潜力）",
         [_class_cond(["Jewels"], lang, strict=True)],
         st("gem"), sound_volume=sound_vol,
+        fs_cfg=font_size_cfg, high_tier=True,
     ))
     blocks.append("")
 
@@ -1842,6 +2135,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
                 f"当前流派 / 手工勾选专属做装底材（共 {len(base_names)} 种，物品等级 ≥ {min_base_ilvl}）",
                 ["Rarity <= Rare", f"ItemLevel >= {min_base_ilvl}", _basetype_cond(base_names, compat_price_patch)],
                 st("build_base"), custom_sound=_pick_custom_sound("build_base"), sound_volume=sound_vol,
+                fs_cfg=font_size_cfg, high_tier=True,
             ))
             blocks.append("")
 
@@ -1852,12 +2146,14 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "带插槽装备（拆解获取巧匠石碎片）",
             ["Sockets >= 1", "Rarity <= Rare"],
             st("salvage"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=False,
         ))
         blocks.append("")
         blocks.append(_format_rule_block(
             "Show", "带品质装备（品质 ≥ 10%，拆解获取磨刀石/护甲片/秘法蚀刻师）",
             ["Quality >= 10", "Rarity <= Rare"],
             st("salvage"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=False,
         ))
         blocks.append("")
 
@@ -1866,6 +2162,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             "Show", "稀有首饰（项链 / 戒指 / 腰带）",
             ["Rarity Rare", _class_cond(["Amulets", "Rings", "Belts"], lang, strict=True)],
             st("rare_hi"), sound_volume=sound_vol,
+            fs_cfg=font_size_cfg, high_tier=False,
         ))
         blocks.append("")
 
@@ -1874,34 +2171,58 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         "Show", "其余未列出的通货 / 预兆 / 符文 / 灵魂核心（安全兜底防漏新通货）",
         [_class_cond(["Stackable Currency", "Omen", "Augment"], lang, strict=True)],
         st("t2"), sound_volume=sound_vol,
+        fs_cfg=font_size_cfg, high_tier=False,
     ))
     blocks.append("")
 
     # 7) 兜底隐藏低价值蓝白/普通稀有装备
     blocks.append("# ======================== [7] 装备兜底显示与屏蔽 ========================")
     if strictness <= 1:
-        blocks.append(_format_rule_block("Show", "开荒与常规模式保留全部稀有装备", ["Rarity Rare"], st("rare_hi")))
+        blocks.append(_format_rule_block(
+            "Show", "开荒与常规模式保留全部稀有装备", ["Rarity Rare"], st("rare_hi"),
+            fs_cfg=font_size_cfg, high_tier=False,
+        ))
         blocks.append("")
         if strictness == 0:
-            blocks.append(_format_rule_block("Show", "开荒模式保留魔法装备", ["Rarity Magic"], {"text": "140 175 255 255", "bg": "14 18 28 210", "size": 30}))
+            blocks.append(_format_rule_block(
+                "Show", "开荒模式保留魔法装备", ["Rarity Magic"],
+                {"text": "140 175 255 255", "bg": "14 18 28 210", "size": 30},
+                fs_cfg=font_size_cfg, high_tier=False,
+            ))
         else:
-            blocks.append(_format_rule_block("Hide", "常规模式隐藏普通白装与魔法装（按住 Alt 键随时查看）", ["Rarity <= Magic", "AreaLevel >= 65"], {"size": 24}))
+            blocks.append(_format_rule_block(
+                "Hide", "常规模式隐藏普通白装与魔法装（按住 Alt 键随时查看）",
+                ["Rarity <= Magic", "AreaLevel >= 65"], {"size": 24},
+                fs_cfg=font_size_cfg,
+            ))
     else:
-        blocks.append(_format_rule_block("Hide", "进阶及以上隐藏未命中的低阶稀有/魔法/普通装备（高价值与专属底材已由上方规则保留）", ["Rarity <= Rare", "AreaLevel >= 65"], {"size": 24}))
+        blocks.append(_format_rule_block(
+            "Hide", "进阶及以上隐藏未命中的低阶稀有/魔法/普通装备（高价值与专属底材已由上方规则保留）",
+            ["Rarity <= Rare", "AreaLevel >= 65"], {"size": 24},
+            fs_cfg=font_size_cfg,
+        ))
     blocks.append("")
 
     filter_text = "\n".join(blocks)
 
+    def _scaled_preview(key: str) -> dict[str, Any]:
+        return _apply_font_size_scale(
+            st(key),
+            action="Show",
+            high_tier=(key in _HIGH_TIER_STYLE_KEYS),
+            fs_cfg=font_size_cfg,
+        )
+
     # 构造地面掉落实时可视化预览样本（100% 纯简体中文展示！）
     preview_drops = [
-        {"tier": "t0", "label": "神圣石", "sub": "神圣级大货 · 光柱与星标", "style": st("t0"), "visible": True},
-        {"tier": "t1", "label": "混沌石", "sub": "高价级通货 · 菱形图标", "style": st("t1"), "visible": True},
-        {"tier": "t2", "label": "崇高石", "sub": "常用级做装通货", "style": st("t2"), "visible": True},
-        {"tier": "unique_hi", "label": "重革腰带（传奇）", "sub": "热门传奇底材", "style": st("unique_hi"), "visible": True},
-        {"tier": "waystone_hi", "label": "引路石（15 阶）", "sub": "终局高阶地图", "style": st("waystone_hi"), "visible": True},
-        {"tier": "gem", "label": f"未切割的技能宝石（{min_skill_gem_lvl} 级）", "sub": "目标等级宝石", "style": st("gem"), "visible": True},
-        {"tier": "build_base", "label": (build_bases[0]["name_cn"] if build_bases else "双弦弓"), "sub": f"流派专属底材（物等 {min_base_ilvl}+）", "style": st("build_base"), "visible": bool(build_bases)},
-        {"tier": "t3", "label": "增幅石", "sub": "低阶级通货" + ("（当前严格度已隐藏）" if strictness >= 4 else ""), "style": st("t3"), "visible": strictness < 4},
+        {"tier": "t0", "label": "神圣石", "sub": "神圣级大货 · 光柱与星标", "style": _scaled_preview("t0"), "visible": True},
+        {"tier": "t1", "label": "混沌石", "sub": "高价级通货 · 菱形图标", "style": _scaled_preview("t1"), "visible": True},
+        {"tier": "t2", "label": "崇高石", "sub": "常用级做装通货", "style": _scaled_preview("t2"), "visible": True},
+        {"tier": "unique_hi", "label": "重革腰带（传奇）", "sub": "热门传奇底材", "style": _scaled_preview("unique_hi"), "visible": True},
+        {"tier": "waystone_hi", "label": "引路石（15 阶）", "sub": "终局高阶地图", "style": _scaled_preview("waystone_hi"), "visible": True},
+        {"tier": "gem", "label": f"未切割的技能宝石（{min_skill_gem_lvl} 级）", "sub": "目标等级宝石", "style": _scaled_preview("gem"), "visible": True},
+        {"tier": "build_base", "label": (build_bases[0]["name_cn"] if build_bases else "双弦弓"), "sub": f"流派专属底材（物等 {min_base_ilvl}+）", "style": _scaled_preview("build_base"), "visible": bool(build_bases)},
+        {"tier": "t3", "label": "增幅石", "sub": "低阶级通货" + ("（当前严格度已隐藏）" if strictness >= 4 else ""), "style": _scaled_preview("t3"), "visible": strictness < 4},
     ]
 
     from server.filter_studio import lint_and_fix_filter_text, simulate_filter_drops
@@ -1917,6 +2238,12 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         "filter_text": filter_text,
         "line_count": filter_text.count("\n") + 1,
         "compat_price_patch": compat_price_patch,
+        "font_size_cfg": {
+            "preset": font_size_cfg["preset"],
+            "offset": font_size_cfg["offset"],
+            "min_show_size": font_size_cfg["min_show_size"],
+            "high_min_size": font_size_cfg["high_min_size"],
+        },
         "voice_manifest": voice_manifest,
         "build_bases": build_bases,
         "market_summary": {

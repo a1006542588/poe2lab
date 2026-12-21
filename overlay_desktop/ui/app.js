@@ -155,6 +155,11 @@
     regexLang: "cn",
     regexSelected: new Set(["no_regen", "minus_max"]),
     regexQuickPreset: null,
+    regexCustomText: "",
+    regexPresets: [],
+    regexActivePresetId: "",
+    regexUpdatedAt: 0,
+    regexHydrated: false,
     campFilter: "all",
   };
 
@@ -4135,39 +4140,461 @@
       ` &nbsp;≈&nbsp; <strong>${(div * d2e).toFixed(1)} 崇高(E)</strong>`;
   }
 
+  const WAYSTONE_REGEX_STORAGE_KEY = "poe2lab_waystone_regex_v1";
+  const MAX_WAYSTONE_REGEX_PRESETS = 16;
+  const REGEX_OPT_BY_ID = Object.fromEntries(REGEX_PRESETS.map((p) => [p.id, p]));
+  let _regexPersistTimer = null;
+
+  function _computeWaystoneRegexFromSelection(lang, selectedSet, quickPreset) {
+    const useLang = lang === "en" ? "en" : "cn";
+    if (quickPreset && WAYSTONE_REGEX_QUICK_PRESETS[quickPreset]) {
+      const qp = WAYSTONE_REGEX_QUICK_PRESETS[quickPreset];
+      return useLang === "en" ? qp.en : qp.cn;
+    }
+    const avoids = [];
+    const wants = [];
+    REGEX_PRESETS.forEach((p) => {
+      if (!selectedSet.has(p.id)) return;
+      const tok = useLang === "en" ? p.en : p.cn;
+      if (p.kind === "avoid") avoids.push(tok);
+      else wants.push(tok);
+    });
+    const parts = [];
+    if (avoids.length) parts.push(`"!${avoids.join("|")}"`);
+    if (wants.length) parts.push(`"${wants.join("|")}"`);
+    return parts.join(" ");
+  }
+
+  function _normalizeWaystoneRegexPayload(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const lang = raw.lang === "en" ? "en" : (raw.lang === "cn" ? "cn" : "");
+    const avoid = Array.isArray(raw.avoid)
+      ? [...new Set(raw.avoid.filter((id) => REGEX_OPT_BY_ID[id]?.kind === "avoid"))]
+      : [];
+    const want = Array.isArray(raw.want)
+      ? [...new Set(raw.want.filter((id) => REGEX_OPT_BY_ID[id]?.kind === "want"))]
+      : [];
+    const quickPreset = typeof raw.quick_preset === "string" && raw.quick_preset in WAYSTONE_REGEX_QUICK_PRESETS
+      ? raw.quick_preset
+      : "";
+    const customText = typeof raw.custom_text === "string" ? raw.custom_text : "";
+    const rawPresets = Array.isArray(raw.presets) ? raw.presets : [];
+    const seenIds = new Set();
+    const presets = [];
+    for (let i = 0; i < rawPresets.length && presets.length < MAX_WAYSTONE_REGEX_PRESETS; i++) {
+      const it = rawPresets[i];
+      if (!it || typeof it !== "object") continue;
+      const name = String(it.name || "").trim().slice(0, 24);
+      if (!name) continue;
+      let id = String(it.id || `rx_${i}_${Date.now().toString(36)}`).trim();
+      if (!id || seenIds.has(id)) id = `rx_${i}_${Math.random().toString(36).slice(2, 7)}`;
+      seenIds.add(id);
+      const pLang = it.lang === "en" ? "en" : "cn";
+      const pAvoid = Array.isArray(it.avoid)
+        ? [...new Set(it.avoid.filter((x) => REGEX_OPT_BY_ID[x]?.kind === "avoid"))]
+        : [];
+      const pWant = Array.isArray(it.want)
+        ? [...new Set(it.want.filter((x) => REGEX_OPT_BY_ID[x]?.kind === "want"))]
+        : [];
+      const pQuick = typeof it.quick_preset === "string" && it.quick_preset in WAYSTONE_REGEX_QUICK_PRESETS
+        ? it.quick_preset
+        : "";
+      const pCustom = typeof it.custom_text === "string" ? it.custom_text : "";
+      const pText = typeof it.text === "string" && it.text.trim()
+        ? it.text
+        : (pCustom || _computeWaystoneRegexFromSelection(pLang, new Set([...pAvoid, ...pWant]), pQuick || null));
+      if (!pText.trim()) continue;
+      presets.push({
+        id,
+        name,
+        lang: pLang,
+        avoid: pAvoid,
+        want: pWant,
+        quick_preset: pQuick,
+        custom_text: pCustom,
+        text: pText,
+        updated_at: Number(it.updated_at) || 0,
+      });
+    }
+    const rawActive = typeof raw.active_preset_id === "string" ? raw.active_preset_id : "";
+    const activePresetId = presets.some((p) => p.id === rawActive) ? rawActive : "";
+    const updatedAt = Number(raw.updated_at) || 0;
+    return {
+      lang,
+      avoid,
+      want,
+      quick_preset: quickPreset,
+      custom_text: customText,
+      presets,
+      active_preset_id: activePresetId,
+      updated_at: updatedAt,
+    };
+  }
+
+  function _isNonEmptyRegexPayload(p) {
+    if (!p) return false;
+    return Boolean(
+      p.updated_at > 0
+      || p.presets.length > 0
+      || p.avoid.length > 0
+      || p.want.length > 0
+      || p.custom_text.length > 0
+      || p.quick_preset
+    );
+  }
+
+  function _buildWaystoneRegexPayload(ts) {
+    const avoid = [];
+    const want = [];
+    REGEX_PRESETS.forEach((p) => {
+      if (!STATE.regexSelected.has(p.id)) return;
+      if (p.kind === "avoid") avoid.push(p.id);
+      else want.push(p.id);
+    });
+    const updatedAt = Number(ts) || Date.now();
+    return {
+      lang: STATE.regexLang === "en" ? "en" : "cn",
+      avoid,
+      want,
+      quick_preset: STATE.regexQuickPreset || "",
+      custom_text: String(STATE.regexCustomText || ""),
+      presets: (STATE.regexPresets || []).slice(0, MAX_WAYSTONE_REGEX_PRESETS).map((pr) => ({
+        id: String(pr.id || ""),
+        name: String(pr.name || "").slice(0, 24),
+        lang: pr.lang === "en" ? "en" : "cn",
+        avoid: Array.isArray(pr.avoid) ? pr.avoid.slice() : [],
+        want: Array.isArray(pr.want) ? pr.want.slice() : [],
+        quick_preset: pr.quick_preset || "",
+        custom_text: String(pr.custom_text || ""),
+        text: String(pr.text || ""),
+        updated_at: Number(pr.updated_at) || updatedAt,
+      })),
+      active_preset_id: String(STATE.regexActivePresetId || ""),
+      updated_at: updatedAt,
+    };
+  }
+
+  function _writeWaystoneRegexToConfig(payload) {
+    const prevStudio = (STATE.config && typeof STATE.config.filter_studio_state === "object" && STATE.config.filter_studio_state)
+      ? STATE.config.filter_studio_state
+      : {};
+    const nextStudio = Object.assign({}, prevStudio, { waystone_regex: payload });
+    STATE.config.filter_studio_state = nextStudio;
+    if (hasBridge()) {
+      apiCall("update_config", { filter_studio_state: nextStudio }).catch(() => {});
+    }
+  }
+
+  function persistWaystoneRegex(immediate = false) {
+    const now = Date.now();
+    STATE.regexUpdatedAt = now;
+    const payload = _buildWaystoneRegexPayload(now);
+    try {
+      localStorage.setItem(WAYSTONE_REGEX_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+    const prevStudio = (STATE.config && typeof STATE.config.filter_studio_state === "object" && STATE.config.filter_studio_state)
+      ? STATE.config.filter_studio_state
+      : {};
+    STATE.config.filter_studio_state = Object.assign({}, prevStudio, { waystone_regex: payload });
+    clearTimeout(_regexPersistTimer);
+    if (immediate) {
+      _writeWaystoneRegexToConfig(payload);
+    } else {
+      _regexPersistTimer = setTimeout(() => {
+        _writeWaystoneRegexToConfig(payload);
+      }, 360);
+    }
+  }
+
+  function hydrateWaystoneRegexState(force = false) {
+    let localRaw = null;
+    try {
+      const s = localStorage.getItem(WAYSTONE_REGEX_STORAGE_KEY);
+      if (s) localRaw = JSON.parse(s);
+    } catch (_) {}
+    const cfgRaw = STATE.config?.filter_studio_state?.waystone_regex || null;
+    const localNorm = _normalizeWaystoneRegexPayload(localRaw);
+    const cfgNorm = _normalizeWaystoneRegexPayload(cfgRaw);
+    const localOk = _isNonEmptyRegexPayload(localNorm);
+    const cfgOk = _isNonEmptyRegexPayload(cfgNorm);
+
+    let winner = null;
+    let source = "";
+    if (localOk && cfgOk) {
+      if (localNorm.updated_at > cfgNorm.updated_at) {
+        winner = localNorm;
+        source = "local";
+      } else if (cfgNorm.updated_at > localNorm.updated_at) {
+        winner = cfgNorm;
+        source = "config";
+      } else if (localNorm.presets.length > cfgNorm.presets.length) {
+        winner = localNorm;
+        source = "local";
+      } else {
+        winner = cfgNorm;
+        source = "config";
+      }
+    } else if (cfgOk) {
+      winner = cfgNorm;
+      source = "config";
+    } else if (localOk) {
+      winner = localNorm;
+      source = "local";
+    }
+
+    if (!winner) {
+      STATE.regexHydrated = true;
+      return;
+    }
+    if (!force && STATE.regexHydrated && winner.updated_at > 0 && winner.updated_at <= STATE.regexUpdatedAt) {
+      return;
+    }
+
+    STATE.regexLang = winner.lang || (STATE.config.realm === "cn" ? "cn" : "en");
+    STATE.regexSelected = new Set([...winner.avoid, ...winner.want]);
+    STATE.regexQuickPreset = winner.quick_preset || null;
+    STATE.regexCustomText = winner.custom_text || "";
+    STATE.regexPresets = winner.presets;
+    STATE.regexActivePresetId = winner.active_preset_id || "";
+    STATE.regexUpdatedAt = winner.updated_at || Date.now();
+    STATE.regexHydrated = true;
+
+    // Cross-sync newer store into the other store so localStorage & config.json stay aligned
+    if (source === "local" && (!cfgOk || localNorm.updated_at > (cfgNorm?.updated_at || 0))) {
+      _writeWaystoneRegexToConfig(winner);
+    } else if (source === "config" && (!localOk || cfgNorm.updated_at > (localNorm?.updated_at || 0))) {
+      try {
+        localStorage.setItem(WAYSTONE_REGEX_STORAGE_KEY, JSON.stringify(winner));
+      } catch (_) {}
+    }
+  }
+
+  function _updateRegexLenLabel(regexStr) {
+    const lenLbl = document.getElementById("regex-len-lbl");
+    if (!lenLbl) return;
+    const n = String(regexStr || "").length;
+    lenLbl.textContent = `${n} / 250 字符`;
+    lenLbl.style.color = n > 250 ? "var(--crimson-bright)" : "var(--emerald)";
+  }
+
   function setRegexLang(lang) {
     STATE.regexLang = lang === "en" ? "en" : "cn";
+    if (STATE.regexSelected.size > 0 || STATE.regexQuickPreset) {
+      STATE.regexCustomText = "";
+    }
+    STATE.regexActivePresetId = "";
     renderRegexBuilder();
+    persistWaystoneRegex(true);
   }
 
   function toggleRegexOpt(id) {
     STATE.regexQuickPreset = null;
+    STATE.regexCustomText = "";
+    STATE.regexActivePresetId = "";
     if (STATE.regexSelected.has(id)) STATE.regexSelected.delete(id);
     else STATE.regexSelected.add(id);
     renderRegexBuilder();
+    persistWaystoneRegex(true);
   }
 
   function clearRegex() {
     STATE.regexQuickPreset = null;
+    STATE.regexCustomText = "";
+    STATE.regexActivePresetId = "";
     STATE.regexSelected.clear();
     renderRegexBuilder();
+    persistWaystoneRegex(true);
   }
 
   async function applyWaystoneHighModRegex(presetKey) {
     const preset = WAYSTONE_REGEX_QUICK_PRESETS[presetKey] || WAYSTONE_REGEX_QUICK_PRESETS.high_mod_safe;
     STATE.regexQuickPreset = presetKey in WAYSTONE_REGEX_QUICK_PRESETS ? presetKey : "high_mod_safe";
+    STATE.regexCustomText = "";
+    STATE.regexActivePresetId = "";
     STATE.regexSelected = new Set(preset.selectedIds || []);
     renderRegexBuilder();
+    persistWaystoneRegex(true);
     const val = document.getElementById("regex-output")?.value || "";
     if (val) {
       await copyRaw(val, preset.label);
     }
   }
 
+  function onRegexOutputInput(val) {
+    const raw = String(val ?? "");
+    STATE.regexQuickPreset = null;
+    STATE.regexActivePresetId = "";
+    const generated = _computeWaystoneRegexFromSelection(STATE.regexLang, STATE.regexSelected, null);
+    STATE.regexCustomText = raw === generated ? "" : raw;
+    _updateRegexLenLabel(raw);
+    const bQuickSafe = document.getElementById("btn-rx-ws-high-safe");
+    const bQuickRaw = document.getElementById("btn-rx-ws-high-raw");
+    if (bQuickSafe) bQuickSafe.className = "btn btn-sm";
+    if (bQuickRaw) bQuickRaw.className = "btn btn-sm btn-ghost";
+    document.querySelectorAll("#regex-saved-list .regex-save-item.is-active").forEach((el) => el.classList.remove("is-active"));
+    persistWaystoneRegex(false);
+  }
+
+  function saveRegexPreset() {
+    const out = document.getElementById("regex-output");
+    const nameInp = document.getElementById("regex-preset-name");
+    const currentText = String(out ? out.value : (STATE.regexCustomText || _computeWaystoneRegexFromSelection(STATE.regexLang, STATE.regexSelected, STATE.regexQuickPreset))).trim();
+    if (!currentText) {
+      toast("请先勾选词缀或输入自定义正则后再保存");
+      return;
+    }
+
+    const avoid = [];
+    const want = [];
+    REGEX_PRESETS.forEach((p) => {
+      if (!STATE.regexSelected.has(p.id)) return;
+      if (p.kind === "avoid") avoid.push(p.id);
+      else want.push(p.id);
+    });
+
+    let name = String(nameInp?.value || "").trim().slice(0, 24);
+    if (!name) {
+      const activeExist = (STATE.regexPresets || []).find((p) => p.id === STATE.regexActivePresetId);
+      if (activeExist) {
+        name = activeExist.name;
+      } else {
+        const prefix = avoid.length && want.length ? "避坑收益" : (avoid.length ? "避坑方案" : (want.length ? "高收益方案" : "正则方案"));
+        let idx = (STATE.regexPresets || []).length + 1;
+        while ((STATE.regexPresets || []).some((p) => p.name === `${prefix} ${idx}`)) idx += 1;
+        name = `${prefix} ${idx}`;
+      }
+    }
+
+    const generated = _computeWaystoneRegexFromSelection(STATE.regexLang, STATE.regexSelected, STATE.regexQuickPreset);
+    const customText = currentText === generated ? "" : currentText;
+    const now = Date.now();
+    const list = Array.isArray(STATE.regexPresets) ? STATE.regexPresets : [];
+    const existingIdx = list.findIndex((p) => p.name.toLowerCase() === name.toLowerCase());
+
+    if (existingIdx >= 0) {
+      const updated = {
+        ...list[existingIdx],
+        name,
+        lang: STATE.regexLang === "en" ? "en" : "cn",
+        avoid,
+        want,
+        quick_preset: STATE.regexQuickPreset || "",
+        custom_text: customText,
+        text: currentText,
+        updated_at: now,
+      };
+      list[existingIdx] = updated;
+      STATE.regexPresets = list;
+      STATE.regexActivePresetId = updated.id;
+      if (nameInp) nameInp.value = name;
+      persistWaystoneRegex(true);
+      renderRegexSavedList();
+      toast(`已更新正则方案「${name}」`);
+      return;
+    }
+
+    if (list.length >= MAX_WAYSTONE_REGEX_PRESETS) {
+      toast(`最多保存 ${MAX_WAYSTONE_REGEX_PRESETS} 个方案，请先删除旧方案或用同名覆盖`);
+      return;
+    }
+
+    const created = {
+      id: `rx_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      lang: STATE.regexLang === "en" ? "en" : "cn",
+      avoid,
+      want,
+      quick_preset: STATE.regexQuickPreset || "",
+      custom_text: customText,
+      text: currentText,
+      updated_at: now,
+    };
+    STATE.regexPresets = [created, ...list];
+    STATE.regexActivePresetId = created.id;
+    if (nameInp) nameInp.value = name;
+    persistWaystoneRegex(true);
+    renderRegexSavedList();
+    toast(`已保存正则方案「${name}」（重启不丢失）`);
+  }
+
+  function loadRegexPreset(id) {
+    const preset = (STATE.regexPresets || []).find((p) => p.id === id);
+    if (!preset) return;
+    STATE.regexLang = preset.lang === "en" ? "en" : "cn";
+    STATE.regexSelected = new Set([...(preset.avoid || []), ...(preset.want || [])].filter((k) => Boolean(REGEX_OPT_BY_ID[k])));
+    STATE.regexQuickPreset = (preset.quick_preset && preset.quick_preset in WAYSTONE_REGEX_QUICK_PRESETS)
+      ? preset.quick_preset
+      : null;
+    const generated = _computeWaystoneRegexFromSelection(STATE.regexLang, STATE.regexSelected, STATE.regexQuickPreset);
+    const savedText = String(preset.text || preset.custom_text || "");
+    STATE.regexCustomText = savedText && savedText !== generated ? savedText : "";
+    STATE.regexActivePresetId = preset.id;
+    const nameInp = document.getElementById("regex-preset-name");
+    if (nameInp) nameInp.value = preset.name;
+    renderRegexBuilder();
+    persistWaystoneRegex(true);
+    toast(`已载入方案「${preset.name}」`);
+  }
+
+  async function copyRegexPreset(id) {
+    const preset = (STATE.regexPresets || []).find((p) => p.id === id);
+    if (!preset) return;
+    const txt = String(preset.text || preset.custom_text || "").trim();
+    if (!txt) {
+      toast("该方案正则为空");
+      return;
+    }
+    await copyRaw(txt, `正则方案：${preset.name}`);
+  }
+
+  function deleteRegexPreset(id) {
+    const list = Array.isArray(STATE.regexPresets) ? STATE.regexPresets : [];
+    const target = list.find((p) => p.id === id);
+    if (!target) return;
+    STATE.regexPresets = list.filter((p) => p.id !== id);
+    if (STATE.regexActivePresetId === id) {
+      STATE.regexActivePresetId = "";
+    }
+    persistWaystoneRegex(true);
+    renderRegexSavedList();
+    toast(`已删除方案「${target.name}」`);
+  }
+
+  function renderRegexSavedList() {
+    const listEl = document.getElementById("regex-saved-list");
+    const cntEl = document.getElementById("regex-saved-count");
+    const list = Array.isArray(STATE.regexPresets) ? STATE.regexPresets : [];
+    if (cntEl) {
+      cntEl.textContent = `已保存方案 (${list.length}/${MAX_WAYSTONE_REGEX_PRESETS})`;
+    }
+    if (!listEl) return;
+    if (!list.length) {
+      listEl.innerHTML = `<div class="regex-save-empty">勾选词缀或微调后点「保存正则」，重启软件也不会丢失</div>`;
+      return;
+    }
+    listEl.innerHTML = list.map((pr) => {
+      const isActive = pr.id === STATE.regexActivePresetId;
+      const charLen = String(pr.text || "").length;
+      const isEn = pr.lang === "en";
+      return `
+        <div class="regex-save-item ${isActive ? "is-active" : ""}" data-preset-id="${esc(pr.id)}">
+          <button type="button" class="regex-save-load" onclick="PoE2OverlayUI.loadRegexPreset('${esc(pr.id)}')" title="${esc(pr.text)}">
+            <span class="regex-save-name">${esc(pr.name)}</span>
+            <span class="regex-save-badge ${isEn ? "is-en" : "is-cn"}">${isEn ? "EN" : "简中"}</span>
+            <span class="regex-save-len mono ${charLen > 250 ? "is-over" : ""}">${charLen}字</span>
+          </button>
+          <button type="button" class="regex-save-act" onclick="PoE2OverlayUI.copyRegexPreset('${esc(pr.id)}')" title="直接复制该方案正则">复制</button>
+          <button type="button" class="regex-save-del" onclick="PoE2OverlayUI.deleteRegexPreset('${esc(pr.id)}')" title="删除该方案" aria-label="删除方案 ${esc(pr.name)}">×</button>
+        </div>`;
+    }).join("");
+  }
+
   function renderRegexBuilder() {
+    if (!STATE.regexHydrated) {
+      hydrateWaystoneRegexState(false);
+    }
     const grid = document.getElementById("regex-options-grid");
     const out = document.getElementById("regex-output");
-    const lenLbl = document.getElementById("regex-len-lbl");
     const bCn = document.getElementById("rx-lang-cn");
     const bEn = document.getElementById("rx-lang-en");
     if (bCn) bCn.className = "btn btn-sm " + (STATE.regexLang === "cn" ? "btn-primary" : "btn-ghost");
@@ -4190,34 +4617,20 @@
       }).join("");
     }
 
-    let regexStr = "";
-    if (STATE.regexQuickPreset && WAYSTONE_REGEX_QUICK_PRESETS[STATE.regexQuickPreset]) {
-      const qp = WAYSTONE_REGEX_QUICK_PRESETS[STATE.regexQuickPreset];
-      regexStr = STATE.regexLang === "en" ? qp.en : qp.cn;
-    } else {
-      const avoids = [];
-      const wants = [];
-      REGEX_PRESETS.forEach((p) => {
-        if (!STATE.regexSelected.has(p.id)) return;
-        const tok = STATE.regexLang === "en" ? p.en : p.cn;
-        if (p.kind === "avoid") avoids.push(tok);
-        else wants.push(tok);
-      });
-      const parts = [];
-      if (avoids.length) parts.push(`"!${avoids.join("|")}"`);
-      if (wants.length) parts.push(`"${wants.join("|")}"`);
-      regexStr = parts.join(" ");
+    const generated = _computeWaystoneRegexFromSelection(STATE.regexLang, STATE.regexSelected, STATE.regexQuickPreset);
+    const regexStr = STATE.regexCustomText ? STATE.regexCustomText : generated;
+    if (out && document.activeElement !== out) {
+      out.value = regexStr;
+    } else if (out && !STATE.regexCustomText) {
+      out.value = regexStr;
     }
-    if (out) out.value = regexStr;
-    if (lenLbl) {
-      lenLbl.textContent = `${regexStr.length} / 250 字符`;
-      lenLbl.style.color = regexStr.length > 250 ? "var(--crimson-bright)" : "var(--emerald)";
-    }
+    _updateRegexLenLabel(out ? out.value : regexStr);
+    renderRegexSavedList();
   }
 
   async function copyRegex() {
-    const val = document.getElementById("regex-output")?.value || "";
-    if (!val) { toast("请先勾选至少一个词缀条件"); return; }
+    const val = (document.getElementById("regex-output")?.value || "").trim();
+    if (!val) { toast("请先勾选至少一个词缀条件或输入正则"); return; }
     await copyRaw(val, "异界正则");
   }
 
@@ -6409,6 +6822,8 @@
     if (res.farming) renderFarmingAndHud(res.farming, null);
     if (res.vision_quota) STATE.visionQuota = res.vision_quota;
     renderCampaign();
+    hydrateWaystoneRegexState(false);
+    renderRegexBuilder();
     renderPriceAlerts();
     renderAccountUI();
     refreshStrategyBoard();
@@ -6860,6 +7275,7 @@
     } else {
       _hydrateStandalonePreviewMock();
     }
+    hydrateWaystoneRegexState(true);
     const csdSel = document.getElementById("pp-csd-mode");
     if (csdSel && !csdSel.dataset.previewBound) {
       csdSel.dataset.previewBound = "1";
@@ -7197,6 +7613,11 @@
     toggleRegexOpt,
     clearRegex,
     applyWaystoneHighModRegex,
+    onRegexOutputInput,
+    saveRegexPreset,
+    loadRegexPreset,
+    copyRegexPreset,
+    deleteRegexPreset,
     copyRegex,
     toggleCamp,
     switchCampChar,

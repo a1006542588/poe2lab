@@ -402,12 +402,137 @@ def _to_stat_filter(m: dict[str, Any], roll_ratio: float = 0.85, *, cat: str = "
 
 
 def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
-    """自动拆出 2~3 档由严到宽的词缀组合（精准全核态 / 核心双轴价 / 单核胚子保底），支持武器 DPS、防具/权杖面板、以及稀有与魔法先驱碑牌多档查价。"""
+    """自动拆出 2~3 档由严到宽的词缀组合（精准全核态 / 核心双轴价 / 单核胚子保底），支持武器 DPS、防具/权杖面板、引路石 4 维收益、以及稀有与魔法先驱碑牌多档查价。"""
     if not parsed:
         return []
     cat = str(parsed.get("trade2_category") or "").lower()
     rarity = str(parsed.get("rarity") or "")
     is_tablet = cat == "map.tablet"
+    is_waystone = cat == "map.waystone"
+    if is_waystone:
+        ws = parsed.get("waystone_stats") or {}
+        ws_tier = int(parsed.get("waystone_tier") or 0)
+        auto_ws_raw = parsed.get("auto_waystone_filters")
+        if isinstance(auto_ws_raw, dict):
+            auto_ws: dict[str, int] = {k: int(v) for k, v in auto_ws_raw.items() if v and int(v) > 0}
+        else:
+            auto_ws = {}
+            w_iir = int(ws.get("iir") or 0)
+            w_pack = int(ws.get("packsize") or 0)
+            w_rare = int(ws.get("rare_monsters") or 0)
+            w_drop = int(ws.get("drop_chance") or 0)
+            if w_iir >= 20:
+                auto_ws["map_iir"] = max(15, int(math.floor(w_iir * 0.85)))
+            if w_pack >= 15:
+                auto_ws["map_packsize"] = max(10, int(math.floor(w_pack * 0.85)))
+            if w_rare >= 15:
+                auto_ws["map_rare_monsters"] = max(10, int(math.floor(w_rare * 0.85)))
+            if w_drop >= 150 or (not auto_ws and w_drop >= 80):
+                auto_ws["map_bonus"] = int(math.floor(w_drop * 0.85))
+
+        if not auto_ws:
+            return []
+
+        ws_label_names = {
+            "map_iir": "稀有度",
+            "map_packsize": "群规模",
+            "map_rare_monsters": "怪稀有",
+            "map_bonus": "掉率",
+            "map_magic_monsters": "效能",
+            "map_revives": "复活",
+        }
+        ws_prio = ("map_iir", "map_rare_monsters", "map_packsize", "map_bonus", "map_magic_monsters", "map_revives")
+        ws_raw_map = {
+            "map_iir": int(ws.get("iir") or 0),
+            "map_rare_monsters": int(ws.get("rare_monsters") or 0),
+            "map_packsize": int(ws.get("packsize") or 0),
+            "map_bonus": int(ws.get("drop_chance") or 0),
+            "map_magic_monsters": int(ws.get("magic_monsters") or 0),
+            "map_revives": int(ws.get("revives") or 0),
+        }
+
+        def _fmt_ws_labels(wsf: dict[str, int]) -> list[str]:
+            out_lbl: list[str] = []
+            for k in ws_prio:
+                v = wsf.get(k)
+                if v and int(v) > 0:
+                    suf = "" if k == "map_revives" else "%"
+                    out_lbl.append(f"{ws_label_names.get(k, k)}≥{int(v)}{suf}")
+            return out_lbl
+
+        tier_prefix = [f"T{ws_tier}"] if ws_tier > 0 else []
+        ws_brackets: list[dict[str, Any]] = []
+
+        # Bracket 1: 同收益精查（全部核心收益指标 ~85%，绝不带随机显性文字词缀）
+        exact_lbls = _fmt_ws_labels(auto_ws)
+        ws_brackets.append({
+            "key": "ws_exact",
+            "title": "同收益精查",
+            "subtitle": " · ".join(exact_lbls),
+            "filters": [],
+            "dps_min": None,
+            "equip_filters": {},
+            "waystone_filters": dict(auto_ws),
+            "same_base": False,
+            "mod_labels": tier_prefix + exact_lbls,
+            "priority": 1,
+        })
+
+        # Bracket 2: 核心双维 / 核心收益（放宽至最高优先级 1~2 项指标 ~80%，或单项指标放宽至 ~75%）
+        active_ordered = [k for k in ("map_iir", "map_rare_monsters", "map_packsize", "map_bonus") if k in auto_ws]
+        core_ws: dict[str, int] = {}
+        core_title = "核心双维"
+        if len(active_ordered) >= 3:
+            for k in active_ordered[:2]:
+                rv = ws_raw_map.get(k) or int(round(auto_ws[k] / 0.85))
+                floor_min = 10 if k != "map_bonus" else 1
+                core_ws[k] = max(floor_min, int(math.floor(rv * 0.80)))
+            core_title = "核心双维"
+        elif len(active_ordered) == 2:
+            k0 = active_ordered[0]
+            rv = ws_raw_map.get(k0) or int(round(auto_ws[k0] / 0.85))
+            floor_min = 10 if k0 != "map_bonus" else 1
+            core_ws[k0] = max(floor_min, int(math.floor(rv * 0.80)))
+            core_title = "核心收益"
+        elif len(active_ordered) == 1:
+            k0 = active_ordered[0]
+            rv = ws_raw_map.get(k0) or int(round(auto_ws[k0] / 0.85))
+            relaxed = max(5 if k0 != "map_bonus" else 10, int(math.floor(rv * 0.75)))
+            if relaxed >= auto_ws[k0]:
+                relaxed = max(1, auto_ws[k0] - 2)
+            core_ws[k0] = relaxed
+            core_title = "核心收益"
+
+        if core_ws and core_ws != auto_ws:
+            core_lbls = _fmt_ws_labels(core_ws)
+            ws_brackets.append({
+                "key": "ws_core",
+                "title": core_title,
+                "subtitle": "放宽至 " + " · ".join(core_lbls),
+                "filters": [],
+                "dps_min": None,
+                "equip_filters": {},
+                "waystone_filters": core_ws,
+                "same_base": False,
+                "mod_labels": tier_prefix + core_lbls,
+                "priority": 1,
+            })
+
+        # Bracket 3: 同阶底价（纯 map_tier 精确底价，无任何收益词缀）
+        ws_brackets.append({
+            "key": "ws_floor",
+            "title": "同阶底价",
+            "subtitle": f"T{ws_tier} 引路石不限收益底价参考" if ws_tier > 0 else "引路石不限收益底价参考",
+            "filters": [],
+            "dps_min": None,
+            "equip_filters": {},
+            "waystone_filters": {},
+            "same_base": False,
+            "mod_labels": [f"T{ws_tier} 底价"] if ws_tier > 0 else ["同阶底价"],
+            "priority": 2,
+        })
+        return ws_brackets
+
     if rarity != "稀有" and not (is_tablet and rarity == "魔法"):
         return []
 
@@ -964,6 +1089,18 @@ def analyze_map_hazards(parsed: dict[str, Any]) -> dict[str, Any]:
     for label, kws in _MAP_JUICE_RULES:
         if any(k in blob for k in kws):
             juices.append(label)
+
+    # 结合引路石头部 4 维收益指标补充高收益标签（避免遗漏仅在头部展示的增幅收益）
+    ws = parsed.get("waystone_stats") or {}
+    if ws:
+        if int(ws.get("iir") or 0) >= 20 and "高物品稀有度" not in juices:
+            juices.append("高物品稀有度")
+        if int(ws.get("packsize") or 0) >= 15 and "高怪物群规模" not in juices:
+            juices.append("高怪物群规模")
+        if int(ws.get("rare_monsters") or 0) >= 15 and "高稀有怪物群" not in juices:
+            juices.append("高稀有怪物群")
+        if int(ws.get("drop_chance") or 0) >= 150 and "高引路石掉落率" not in juices:
+            juices.append("高引路石掉落率")
 
     severity = "safe"
     if any(h["severity"] == "danger" for h in hazards):

@@ -25,6 +25,77 @@
   const ACTION_CN = { Show: "显示", Hide: "隐藏", Minimal: "极简" };
   const RARITY_CN = { Normal: "普通", Magic: "魔法", Rare: "稀有", Unique: "传奇" };
 
+  const FONT_SIZE_PRESETS = {
+    standard: { preset: "standard", label: "标准原尺寸", offset: 0, min_show_size: 26, high_min_size: 40 },
+    comfort: { preset: "comfort", label: "舒适加大", offset: 4, min_show_size: 36, high_min_size: 43 },
+    elder: { preset: "elder", label: "老人护眼超大框", offset: 8, min_show_size: 42, high_min_size: 45 },
+  };
+
+  function normalizeFontSizeCfg(raw) {
+    const std = FONT_SIZE_PRESETS.standard;
+    if (!raw || typeof raw !== "object") {
+      return Object.assign({}, std, { active: false });
+    }
+    const presetRaw = String(raw.preset || "standard").trim().toLowerCase();
+    const basePreset = FONT_SIZE_PRESETS[presetRaw] || std;
+    const clampInt = (v, defV, lo, hi) => {
+      if (v === undefined || v === null || v === "") return defV;
+      const n = Number(v);
+      if (!Number.isFinite(n)) return defV;
+      return Math.max(lo, Math.min(hi, Math.round(n)));
+    };
+    const offset = clampInt(raw.offset, basePreset.offset, -6, 12);
+    const minShow = clampInt(raw.min_show_size, basePreset.min_show_size, 18, 45);
+    const highMin = clampInt(raw.high_min_size, basePreset.high_min_size, 34, 45);
+    const isStd = offset === std.offset && minShow === std.min_show_size && highMin === std.high_min_size;
+    let preset = "custom";
+    let label = "自定义尺寸";
+    let active = true;
+    if (isStd) {
+      preset = "standard";
+      label = std.label;
+      active = false;
+    } else if (
+      offset === FONT_SIZE_PRESETS.comfort.offset &&
+      minShow === FONT_SIZE_PRESETS.comfort.min_show_size &&
+      highMin === FONT_SIZE_PRESETS.comfort.high_min_size
+    ) {
+      preset = "comfort";
+      label = FONT_SIZE_PRESETS.comfort.label;
+    } else if (
+      offset === FONT_SIZE_PRESETS.elder.offset &&
+      minShow === FONT_SIZE_PRESETS.elder.min_show_size &&
+      highMin === FONT_SIZE_PRESETS.elder.high_min_size
+    ) {
+      preset = "elder";
+      label = FONT_SIZE_PRESETS.elder.label;
+    }
+    return {
+      preset,
+      label,
+      offset,
+      min_show_size: minShow,
+      high_min_size: highMin,
+      active,
+    };
+  }
+
+  function computeScaledFontSize(baseSize, highTier, fsCfg) {
+    const cfg = normalizeFontSizeCfg(fsCfg);
+    const base = Math.max(18, Math.min(45, Math.round(Number(baseSize) || 32)));
+    if (!cfg.active) return base;
+    const scaled = base + cfg.offset;
+    const floorSz = highTier ? Math.max(cfg.min_show_size, cfg.high_min_size) : cfg.min_show_size;
+    return Math.max(18, Math.min(45, Math.max(scaled, floorSz)));
+  }
+
+  function formatFontSizeStatusText(fsCfg) {
+    const cfg = normalizeFontSizeCfg(fsCfg);
+    if (!cfg.active) return "标准原尺寸 · 保持主题原字号";
+    const offStr = cfg.offset > 0 ? `+${cfg.offset}` : `${cfg.offset}`;
+    return `${cfg.label} · 偏移 ${offStr} · 小件≥${cfg.min_show_size} · 大货≥${cfg.high_min_size}`;
+  }
+
   const SCENE_PRESETS = [
     {
       id: "campaign",
@@ -889,6 +960,17 @@
       f.compat_price_patch = (f.server_lang === "cn_zh");
     }
     f.unid_tier_rules._compat_price_patch = Boolean(f.compat_price_patch);
+    const rawFs = (f.font_size_cfg && typeof f.font_size_cfg === "object")
+      ? f.font_size_cfg
+      : (f.unid_tier_rules && typeof f.unid_tier_rules._font_size_cfg === "object" ? f.unid_tier_rules._font_size_cfg : null);
+    const normFs = normalizeFontSizeCfg(rawFs);
+    f.font_size_cfg = {
+      preset: normFs.preset,
+      offset: normFs.offset,
+      min_show_size: normFs.min_show_size,
+      high_min_size: normFs.high_min_size,
+    };
+    f.unid_tier_rules._font_size_cfg = structuredClone(f.font_size_cfg);
     if (!f.voice_lines || typeof f.voice_lines !== "object") f.voice_lines = {};
     if (!f.custom_sounds || typeof f.custom_sounds !== "object") f.custom_sounds = {};
     // 自动迁移旧版子目录 / 非 ASCII 音频路径
@@ -947,6 +1029,7 @@
     const copy = structuredClone(ensureProDefaults(f));
     copy.unid_tier_rules = Object.assign({}, copy.unid_tier_rules || {}, {
       _compat_price_patch: Boolean(copy.compat_price_patch),
+      _font_size_cfg: structuredClone(copy.font_size_cfg),
     });
     if (!includeAudioBytes) {
       copy.uploaded_sounds = [];
@@ -1071,14 +1154,214 @@
     if (!sc) return;
     const f = getFilter();
     const keepCompat = Boolean(f.compat_price_patch);
+    const keepFontSize = structuredClone(f.font_size_cfg || {
+      preset: FONT_SIZE_PRESETS.standard.preset,
+      offset: FONT_SIZE_PRESETS.standard.offset,
+      min_show_size: FONT_SIZE_PRESETS.standard.min_show_size,
+      high_min_size: FONT_SIZE_PRESETS.standard.high_min_size,
+    });
     Object.assign(f, structuredClone(sc.patch));
     f.compat_price_patch = keepCompat;
+    f.font_size_cfg = keepFontSize;
     f.unid_tier_rules._compat_price_patch = keepCompat;
+    f.unid_tier_rules._font_size_cfg = structuredClone(keepFontSize);
     UI.activeScene = sceneId;
     CTX.saveState();
     renderRoot();
     CTX.refreshNow();
     CTX.toast(`已一键切换至「${sc.title}」场景方案！`);
+  }
+
+  function applyFontSizePreset(presetId) {
+    const p = FONT_SIZE_PRESETS[presetId];
+    if (!p) return;
+    const f = getFilter();
+    f.font_size_cfg = {
+      preset: p.preset,
+      offset: p.offset,
+      min_show_size: p.min_show_size,
+      high_min_size: p.high_min_size,
+    };
+    f.unid_tier_rules._font_size_cfg = structuredClone(f.font_size_cfg);
+    const rOff = document.getElementById("fp-fs-rng-offset");
+    const rMin = document.getElementById("fp-fs-rng-min");
+    const rHigh = document.getElementById("fp-fs-rng-high");
+    if (rOff) rOff.value = String(p.offset);
+    if (rMin) rMin.value = String(p.min_show_size);
+    if (rHigh) rHigh.value = String(p.high_min_size);
+    refreshFontSizeCardLive();
+    CTX.saveState();
+    CTX.refreshNow();
+    CTX.toast(`🔍 掉落框体大小已切至「${p.label}」`);
+  }
+
+  function setFontSizeField(field, val) {
+    if (!["offset", "min_show_size", "high_min_size"].includes(field)) return;
+    const f = getFilter();
+    const nextRaw = Object.assign({}, f.font_size_cfg, { preset: "custom", [field]: Number(val) });
+    const norm = normalizeFontSizeCfg(nextRaw);
+    f.font_size_cfg = {
+      preset: norm.preset,
+      offset: norm.offset,
+      min_show_size: norm.min_show_size,
+      high_min_size: norm.high_min_size,
+    };
+    f.unid_tier_rules._font_size_cfg = structuredClone(f.font_size_cfg);
+    refreshFontSizeCardLive();
+    CTX.saveState();
+    CTX.scheduleRefresh();
+  }
+
+  function resetFontSizeCfg() {
+    applyFontSizePreset("standard");
+  }
+
+  function buildFontSizePreviewHtml(f) {
+    const cat = CTX?.getCatalog() || {};
+    const themeObj = (cat.themes && (cat.themes[f.theme] || cat.themes.sanctum_gold)) || {};
+    const pal = themeObj.palette || {};
+    const t0St = pal.t0 || { text: "255 245 220 255", bg: "175 24 38 255", border: "255 215 110 255", size: 45, beam: "Red", icon: "0 Red Star" };
+    const t2St = pal.t2 || { text: "242 206 132 255", bg: "26 20 14 240", border: "216 168 90 255", size: 38, beam: "White Temp", icon: "1 Yellow Circle" };
+    const t3St = pal.t3 || { text: "210 185 140 255", bg: "18 15 20 218", border: "125 98 58 220", size: 32, beam: "", icon: "" };
+    const lowBaseSize = Math.max(26, Math.min(30, (Number(t3St.size) || 32) - 2));
+
+    const samples = [
+      { key: "t0", name: "神圣石", tierHint: "T0 大货", highTier: true, st: t0St, baseSize: Number(t0St.size) || 45 },
+      { key: "t2", name: "崇高石", tierHint: "T2 常用", highTier: false, st: t2St, baseSize: Number(t2St.size) || 38 },
+      { key: "low", name: "普通底材 / 时尚小垃圾", tierHint: "低阶显示物", highTier: false, st: t3St, baseSize: lowBaseSize },
+    ];
+
+    return samples.map(sp => {
+      const effSz = computeScaledFontSize(sp.baseSize, sp.highTier, f.font_size_cfg);
+      const ratio = (effSz - 18) / (45 - 18);
+      const fontPx = Math.round(10.5 + ratio * 12.5);
+      const padY = Math.round(2 + ratio * 7);
+      const padX = Math.round(7 + ratio * 11);
+      const beamCol = String(sp.st.beam || "").split(/\s+/)[0];
+      const beamHex = BEAM_HEX[beamCol] || "";
+      const iconParts = String(sp.st.icon || "").trim().split(/\s+/);
+      const iconGlyph = iconParts.length >= 3 ? (ICON_GLYPH[iconParts[2]] || "◆") : "";
+      const iconColor = iconParts.length >= 2 ? (BEAM_HEX[iconParts[1]] || "#f2ce84") : "#f2ce84";
+      const delta = effSz - sp.baseSize;
+      const deltaTag = delta > 0
+        ? `<span class="fp-fs-delta up">+${delta}</span>`
+        : (delta < 0 ? `<span class="fp-fs-delta down">${delta}</span>` : "");
+      const glow = beamHex ? `0 0 14px ${beamHex}40, 0 -6px 16px ${beamHex}26` : "0 3px 10px rgba(0,0,0,0.55)";
+      return `
+        <div class="fp-fs-preview-item">
+          <div class="fp-fs-plate" style="color:${rgbaToCss(sp.st.text)};background:${rgbaToCss(sp.st.bg)};border:2px solid ${rgbaToCss(sp.st.border, "rgba(216,168,90,0.45)")};font-size:${fontPx}px;padding:${padY}px ${padX}px;box-shadow:${glow}">
+            ${beamHex ? `<span class="fp-beam-bar" style="background:${beamHex};color:${beamHex};height:${Math.max(12, Math.round(fontPx * 0.85))}px"></span>` : ""}
+            ${iconGlyph ? `<span class="fp-icon-glyph" style="color:${iconColor};font-size:${Math.max(10, Math.round(fontPx * 0.65))}px">${iconGlyph}</span>` : ""}
+            <span>${esc(sp.name)}</span>
+          </div>
+          <div class="fp-fs-plate-meta">
+            <span>${esc(sp.tierHint)}</span>
+            <span class="mono-num">SetFontSize <strong>${effSz}</strong></span>
+            ${deltaTag}
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function refreshFontSizeCardLive() {
+    const f = getFilter();
+    const norm = normalizeFontSizeCfg(f.font_size_cfg);
+    const offStr = norm.offset > 0 ? `+${norm.offset}` : `${norm.offset}`;
+    const lblOff = document.getElementById("fp-fs-lbl-offset");
+    const lblMin = document.getElementById("fp-fs-lbl-min");
+    const lblHigh = document.getElementById("fp-fs-lbl-high");
+    const statusEl = document.getElementById("fp-fs-status-tag");
+    const cardEl = document.getElementById("fp-fontsize-card");
+    const prevEl = document.getElementById("fp-fs-preview-list");
+    if (lblOff) lblOff.textContent = offStr;
+    if (lblMin) lblMin.textContent = `${norm.min_show_size}`;
+    if (lblHigh) lblHigh.textContent = `${norm.high_min_size}`;
+    if (statusEl) {
+      statusEl.textContent = formatFontSizeStatusText(norm);
+      statusEl.className = `wk-tag ${norm.active ? "wk-tag-safe" : ""}`;
+    }
+    if (cardEl) cardEl.classList.toggle("is-scaled", norm.active);
+    document.querySelectorAll(".fp-fs-preset-btn[data-fs-preset]").forEach(btn => {
+      const active = btn.dataset.fsPreset === norm.preset;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    if (prevEl) prevEl.innerHTML = buildFontSizePreviewHtml(f);
+  }
+
+  function renderFontSizeCard() {
+    const f = getFilter();
+    const norm = normalizeFontSizeCfg(f.font_size_cfg);
+    const offStr = norm.offset > 0 ? `+${norm.offset}` : `${norm.offset}`;
+    return `
+      <div id="fp-fontsize-card" class="wk-card fp-fontsize-card ${norm.active ? "is-scaled" : ""}">
+        <div class="fp-fs-hdr">
+          <div class="fp-fs-title-wrap">
+            <span class="wk-card-title">🔍 自定义掉落物框框大小（护眼 / 防点不到小垃圾）</span>
+            <span id="fp-fs-status-tag" class="wk-tag ${norm.active ? "wk-tag-safe" : ""}">${esc(formatFontSizeStatusText(norm))}</span>
+          </div>
+          <div class="fp-fs-presets" role="group" aria-label="掉落框体大小一键预设">
+            <button type="button" class="fp-fs-preset-btn ${norm.preset === "standard" ? "active" : ""}" data-fs-preset="standard" aria-pressed="${norm.preset === "standard"}" onclick="PoE2FilterPro.applyFontSizePreset('standard')">
+              标准原尺寸
+            </button>
+            <button type="button" class="fp-fs-preset-btn ${norm.preset === "comfort" ? "active" : ""}" data-fs-preset="comfort" aria-pressed="${norm.preset === "comfort"}" onclick="PoE2FilterPro.applyFontSizePreset('comfort')">
+              舒适加大 (+4 · 小件≥36)
+            </button>
+            <button type="button" class="fp-fs-preset-btn fp-fs-elder ${norm.preset === "elder" ? "active" : ""}" data-fs-preset="elder" aria-pressed="${norm.preset === "elder"}" onclick="PoE2FilterPro.applyFontSizePreset('elder')">
+              👴 老人护眼超大框 (小件≥42 · 大货45)
+            </button>
+          </div>
+        </div>
+
+        <div class="fp-fs-body">
+          <div class="fp-fs-sliders">
+            <div class="fp-fs-slider-row">
+              <div class="fp-fs-slider-hdr">
+                <span>全局字号增减 <small class="fp-fs-range-note">(-6 ~ +12)</small></span>
+                <span class="fp-fs-val mono-num" id="fp-fs-lbl-offset">${esc(offStr)}</span>
+              </div>
+              <input id="fp-fs-rng-offset" class="fp-fs-range" type="range" min="-6" max="12" step="1" value="${norm.offset}"
+                     aria-label="全局字号增减"
+                     oninput="PoE2FilterPro.setFontSizeField('offset', Number(this.value))">
+              <div class="fp-fs-hint">对全部显示的掉落框整体放大或缩小（绝不放大已隐藏的垃圾块，严格限制在 PoE2 合法值 18–45）。</div>
+            </div>
+
+            <div class="fp-fs-slider-row">
+              <div class="fp-fs-slider-hdr">
+                <span>小垃圾/低阶掉落最小保底 <small class="fp-fs-range-note">(18 ~ 45)</small></span>
+                <span class="fp-fs-val mono-num" id="fp-fs-lbl-min">${norm.min_show_size}</span>
+              </div>
+              <input id="fp-fs-rng-min" class="fp-fs-range" type="range" min="18" max="45" step="1" value="${norm.min_show_size}"
+                     aria-label="小垃圾与低阶掉落最小字号保底"
+                     oninput="PoE2FilterPro.setFontSizeField('min_show_size', Number(this.value))">
+              <div class="fp-fs-hint">把小底材/普通通货/拆解装的地面框强制拉大，再也不用眯眼猛点！</div>
+            </div>
+
+            <div class="fp-fs-slider-row">
+              <div class="fp-fs-slider-hdr">
+                <span>高价大货最小保底 <small class="fp-fs-range-note">(34 ~ 45)</small></span>
+                <span class="fp-fs-val mono-num" id="fp-fs-lbl-high">${norm.high_min_size}</span>
+              </div>
+              <input id="fp-fs-rng-high" class="fp-fs-range" type="range" min="34" max="45" step="1" value="${norm.high_min_size}"
+                     aria-label="高价大货最小字号保底"
+                     oninput="PoE2FilterPro.setFontSizeField('high_min_size', Number(this.value))">
+              <div class="fp-fs-hint">神圣/魔镜/高价通货、热门传奇、高阶引路石与宝石保底字号（引擎最大 45）。</div>
+            </div>
+          </div>
+
+          <div class="fp-fs-preview-box">
+            <div class="fp-fs-preview-hdr">
+              <span>🎯 实时地面框体大小预览</span>
+              <span class="fp-fs-preview-sub">拖动左侧滑块即刻看放大效果</span>
+            </div>
+            <div class="fp-fs-preview-arena" id="fp-fs-preview-list">
+              ${buildFontSizePreviewHtml(f)}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function toggleCompatPricePatch(checked) {
@@ -1187,6 +1470,7 @@
       </div>
       ${sceneStrip}
       ${compatBar}
+      ${renderFontSizeCard()}
     `;
   }
 
@@ -3660,7 +3944,7 @@
             </div>
           </div>
           <div style="font-size:11px;color:var(--dim);margin-top:3px">
-            稀有度：${esc(rarCn)} · 物等 ${selDrop.ilvl}${selDrop.unid_tier ? ` · 未鉴定 ${selDrop.unid_tier} 阶` : ""}${selDrop.waystone_tier ? ` · 引路石 ${selDrop.waystone_tier} 阶` : ""}${selDrop.custom_sound ? ` · 🔊 自定义音频：${esc(selDrop.custom_sound)}` : ""}
+            稀有度：${esc(rarCn)} · 物等 ${selDrop.ilvl} · 框体字号 ${Number(selDrop.style?.size || 32)}${selDrop.unid_tier ? ` · 未鉴定 ${selDrop.unid_tier} 阶` : ""}${selDrop.waystone_tier ? ` · 引路石 ${selDrop.waystone_tier} 阶` : ""}${selDrop.custom_sound ? ` · 🔊 自定义音频：${esc(selDrop.custom_sound)}` : ""}
           </div>
           ${chain.length ? chain.map((step, sIdx) => `
             <div class="fp-trace-step ${step.continue_flow ? "is-continue" : ""} ${step.action === "Hide" ? "is-hide" : ""}">
@@ -4065,7 +4349,11 @@
     if (!found || !found.config) return;
     UI.activePresetId = pid;
     const st = CTX.getState();
-    st.filter = ensureProDefaults(Object.assign(structuredClone(st.filter), structuredClone(found.config)));
+    const nextCfg = Object.assign(structuredClone(st.filter), structuredClone(found.config));
+    if (!found.config.font_size_cfg && found.config.unid_tier_rules?._font_size_cfg) {
+      nextCfg.font_size_cfg = structuredClone(found.config.unid_tier_rules._font_size_cfg);
+    }
+    st.filter = ensureProDefaults(nextCfg);
     UI.codeDirty = false;
     UI.lintRes = null;
     CTX.saveState();
@@ -4160,7 +4448,11 @@
         return;
       }
       const st = CTX.getState();
-      st.filter = ensureProDefaults(Object.assign(structuredClone(st.filter), data.filter_config));
+      const nextCfg = Object.assign(structuredClone(st.filter), data.filter_config);
+      if (!data.filter_config.font_size_cfg && data.filter_config.unid_tier_rules?._font_size_cfg) {
+        nextCfg.font_size_cfg = structuredClone(data.filter_config.unid_tier_rules._font_size_cfg);
+      }
+      st.filter = ensureProDefaults(nextCfg);
       UI.mode = "pro";
       UI.proTab = "rules";
       UI.codeDirty = false;
@@ -4233,7 +4525,14 @@
       style_overrides: {},
       item_tier_overrides: {},
       tier_thresholds: { t00_div: 5.0, t0_div: 0.95, t1_div: 0.2, t2_ex: 10.0, hide_below_ex: 0.0 },
-      unid_tier_rules: { enabled: true, min_tier: 4, classes: [] },
+      font_size_cfg: { preset: "standard", offset: 0, min_show_size: 26, high_min_size: 40 },
+      unid_tier_rules: {
+        enabled: true,
+        min_tier: 4,
+        classes: [],
+        _compat_price_patch: false,
+        _font_size_cfg: { preset: "standard", offset: 0, min_show_size: 26, high_min_size: 40 },
+      },
       sandbox_area_level: 79,
       raw_override_text: "",
       custom_rules: [],
@@ -4340,6 +4639,9 @@
     updateFilterField,
     updateStrictness,
     applyScenePreset,
+    applyFontSizePreset,
+    setFontSizeField,
+    resetFontSizeCfg,
     toggleCompatPricePatch,
     applyEnvRecommendation,
     setThreshold,

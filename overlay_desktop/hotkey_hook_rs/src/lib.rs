@@ -388,7 +388,14 @@ fn is_known_non_game_class(cls: &str) -> bool {
             | "Shell_SecondaryTrayWnd"
             | "Chrome_WidgetWin_1"
             | "Chrome_WidgetWin_0"
+            | "Chrome_WidgetWin_2"
             | "MozillaWindowClass"
+            | "360se6_Frame"
+            | "SeChrome_WidgetWin_1"
+            | "QQBrowser_WidgetWin_1"
+            | "SE_SogouExplorerFrame"
+            | "IEFrame"
+            | "OperaWindowClass"
             | "TXGuiFoundation"
             | "WeChatMainWndForPC"
             | "ChatWnd"
@@ -402,19 +409,77 @@ fn is_known_non_game_class(cls: &str) -> bool {
 }
 
 #[inline]
-fn title_has_poe2_hint(low: &str) -> bool {
+fn title_has_non_game_keyword(low: &str) -> bool {
     if low.is_empty() {
         return false;
     }
-    if low.contains("poe2 lab")
+    low.contains("poe2 lab")
         || low.contains("poe2lab")
         || low.contains("流放实验室")
-        || low.contains("chrome")
+        || low.contains("市集")
+        || low.contains("交易")
+        || low.contains("trade")
+        || low.contains("pathofexile.com")
+        || low.contains("poe.game.qq.com")
         || low.contains("edge")
+        || low.contains("chrome")
         || low.contains("firefox")
+        || low.contains("浏览器")
+        || low.contains("browser")
+        || low.contains("brave")
+        || low.contains("opera")
+        || low.contains("vivaldi")
+        || low.contains("quark")
+        || low.contains("夸克")
+        || low.contains("sogou")
+        || low.contains("搜狗")
+        || low.contains("waterfox")
         || low.contains("visual studio")
         || low.contains("bilibili")
-    {
+}
+
+#[inline]
+fn is_excluded_non_game_exe(exe: &str) -> bool {
+    exe.contains("poe2lab")
+        || exe.contains("patcher")
+        || exe.contains("launcher")
+        || exe.contains("wegame")
+        || exe.contains("browser")
+        || exe.contains("cefclient")
+        || exe.contains("webview")
+        || matches!(
+            exe,
+            "explorer.exe"
+                | "chrome.exe"
+                | "msedge.exe"
+                | "msedgewebview2.exe"
+                | "firefox.exe"
+                | "brave.exe"
+                | "opera.exe"
+                | "vivaldi.exe"
+                | "qqbrowser.exe"
+                | "360se.exe"
+                | "360chrome.exe"
+                | "360chromex.exe"
+                | "quark.exe"
+                | "sogouexplorer.exe"
+                | "2345explorer.exe"
+                | "ucbrowser.exe"
+                | "liebao.exe"
+                | "centbrowser.exe"
+                | "arc.exe"
+                | "waterfox.exe"
+                | "qq.exe"
+                | "wechat.exe"
+                | "weixin.exe"
+                | "code.exe"
+                | "notepad.exe"
+        )
+}
+
+#[inline]
+fn title_has_poe2_hint(low: &str) -> bool {
+    if low.is_empty() || title_has_non_game_keyword(low) {
         return false;
     }
     low.contains("path of exile 2")
@@ -505,8 +570,8 @@ unsafe fn classify_hwnd_internal(hwnd_raw: usize, allow_open_process: bool) -> u
         return CTX_GAME;
     }
 
-    // Fast reject common shell / browser / chat classes
-    if is_known_non_game_class(&cls) {
+    // Fast reject common shell / browser / chat classes and web-market / browser titles
+    if is_known_non_game_class(&cls) || title_has_non_game_keyword(&title_low) {
         return CTX_NONE;
     }
 
@@ -518,22 +583,7 @@ unsafe fn classify_hwnd_internal(hwnd_raw: usize, allow_open_process: bool) -> u
                 .next()
                 .unwrap_or("")
                 .to_string();
-            if exe.contains("poe2lab")
-                || exe.contains("patcher")
-                || exe.contains("launcher")
-                || exe.contains("wegame")
-                || exe.contains("browser")
-                || exe.contains("cefclient")
-                || exe == "explorer.exe"
-                || exe == "chrome.exe"
-                || exe == "msedge.exe"
-                || exe == "firefox.exe"
-                || exe == "qq.exe"
-                || exe == "wechat.exe"
-                || exe == "weixin.exe"
-                || exe == "code.exe"
-                || exe == "notepad.exe"
-            {
+            if is_excluded_non_game_exe(&exe) {
                 return CTX_NONE;
             }
             if exe.contains("pathofexile") || exe.starts_with("poe2") {
@@ -579,6 +629,7 @@ fn match_hotkey_slot(ctx: u32, mods: u32, vk: u32) -> u32 {
     }
 
     // Pass 2: allow holding Alt (inspecting item tiers in PoE2) while pressing Ctrl+D
+    // Strictly require MOD_CONTROL on the target hotkey so Alt+<single key> (e.g. Alt+C) can NEVER match!
     if (mods & MOD_ALT) != 0 {
         let mods_no_alt = mods & !MOD_ALT;
         for i in 0..cnt {
@@ -586,6 +637,7 @@ fn match_hotkey_slot(ctx: u32, mods: u32, vk: u32) -> u32 {
                 unpack_slot(HOTKEY_SLOTS[i].load(Ordering::Relaxed));
             if hk_id != 0
                 && (flags & FLAG_ALLOW_EXTRA_ALT) != 0
+                && (smods & MOD_CONTROL) != 0
                 && svk == vk
                 && smods == mods_no_alt
                 && (scope & eff_ctx) != 0
@@ -1095,4 +1147,82 @@ pub unsafe extern "C" fn poe2hk_debug_classify_hwnd(hwnd: usize) -> u32 {
 #[no_mangle]
 pub extern "C" fn poe2hk_debug_simulate_match(ctx: u32, mods: u32, vk: u32) -> i32 {
     match_hotkey_slot(ctx, mods, vk) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_web_market_and_browser_titles() {
+        assert!(!title_has_poe2_hint("trade - path of exile 2 - google chrome"));
+        assert!(!title_has_poe2_hint("流放之路2 市集 - quark"));
+        assert!(!title_has_poe2_hint("交易 - 流放之路：降临 - 360安全浏览器"));
+        assert!(!title_has_poe2_hint("path of exile 2 - pathofexile.com/trade2"));
+        assert!(!title_has_poe2_hint("流放之路2 - poe.game.qq.com"));
+        assert!(title_has_poe2_hint("path of exile 2"));
+        assert!(title_has_poe2_hint("流放之路：降临"));
+    }
+
+    #[test]
+    fn excludes_all_browsers() {
+        for exe in [
+            "chrome.exe",
+            "msedge.exe",
+            "firefox.exe",
+            "brave.exe",
+            "opera.exe",
+            "vivaldi.exe",
+            "qqbrowser.exe",
+            "360se.exe",
+            "360chrome.exe",
+            "360chromex.exe",
+            "quark.exe",
+            "sogouexplorer.exe",
+            "2345explorer.exe",
+            "ucbrowser.exe",
+            "liebao.exe",
+            "centbrowser.exe",
+            "arc.exe",
+            "waterfox.exe",
+        ] {
+            assert!(is_excluded_non_game_exe(exe), "expected excluded: {exe}");
+        }
+        assert!(!is_excluded_non_game_exe("pathofexile_x64.exe"));
+        assert!(!is_excluded_non_game_exe("pathofexilesteam.exe"));
+    }
+
+    #[test]
+    fn alt_c_never_triggers_price_check_or_overlay_campaign() {
+        let entries = [
+            HotkeyEntryC {
+                hk_id: 1001,
+                mods: MOD_CONTROL,
+                vk: 0x44, // D
+                scope_mask: CTX_GAME | CTX_FLOATING_TOOL,
+                flags: FLAG_ALLOW_EXTRA_ALT,
+            },
+            HotkeyEntryC {
+                hk_id: 1004,
+                mods: MOD_ALT,
+                vk: 0x43, // C
+                scope_mask: CTX_GAME | CTX_FLOATING_TOOL,
+                flags: 0,
+            },
+        ];
+        unsafe {
+            poe2hk_set_hotkeys(entries.as_ptr(), entries.len() as u32);
+        }
+        ENABLED.store(true, Ordering::Release);
+        GAME_ONLY.store(true, Ordering::Release);
+        // Alt+C inside game triggers campaign (1004), NEVER price check (1001)
+        assert_eq!(match_hotkey_slot(CTX_GAME, MOD_ALT, 0x43), 1004);
+        // Alt+C inside Alt+S market overlay / Main UI (CTX_OVERLAY_UI) passes through (0)
+        assert_eq!(match_hotkey_slot(CTX_OVERLAY_UI, MOD_ALT, 0x43), 0);
+        // Ctrl+D and Ctrl+Alt+D inside game trigger price check (1001)
+        assert_eq!(match_hotkey_slot(CTX_GAME, MOD_CONTROL, 0x44), 1001);
+        assert_eq!(match_hotkey_slot(CTX_GAME, MOD_CONTROL | MOD_ALT, 0x44), 1001);
+        // Alt+D alone never triggers price check
+        assert_eq!(match_hotkey_slot(CTX_GAME, MOD_ALT, 0x44), 0);
+    }
 }

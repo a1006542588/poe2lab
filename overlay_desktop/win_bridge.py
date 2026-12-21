@@ -137,7 +137,7 @@ HOTKEY_META: list[dict[str, Any]] = [
     {"id": HK_STASH_SCAN, "key": "stash_scan", "label": "仓库页快照估值", "default": "Alt+V", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
     {"id": HK_HUD_LOCK, "key": "hud_lock", "label": "刷图 HUD 穿透锁/解锁", "default": "Alt+L", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
     {"id": HK_MAP_HUD, "key": "map_hud", "label": "呼出/隐藏刷图 HUD", "default": "Alt+M", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
-    {"id": HK_CAMPAIGN, "key": "campaign", "label": "1.0 开荒清单", "default": "Alt+C", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
+    {"id": HK_CAMPAIGN, "key": "campaign", "label": "1.0 开荒清单", "default": "Alt+C", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
     {"id": HK_HIDEOUT, "key": "hideout", "label": "一键回藏身处", "default": "F5", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
     {"id": HK_RELOAD_FILTER, "key": "reload_filter", "label": "重载掉落过滤", "default": "F6", "scope": CTX_GAME | CTX_FLOATING_TOOL, "flags": 0},
     {"id": HK_TOGGLE_SHOW, "key": "toggle_show", "label": "显隐主控台", "default": "F9", "scope": CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, "flags": 0},
@@ -153,7 +153,6 @@ POE2_WINDOW_HINTS = (
     "流放之路降临",
     "流放之路2",
     "流放之路 2",
-    "poe2",
 )
 
 # 虚拟键名映射（供自定义快捷键解析）
@@ -542,7 +541,14 @@ _NON_GAME_CLASSES = frozenset({
     "Shell_SecondaryTrayWnd",
     "Chrome_WidgetWin_1",
     "Chrome_WidgetWin_0",
+    "Chrome_WidgetWin_2",
     "MozillaWindowClass",
+    "360se6_Frame",
+    "SeChrome_WidgetWin_1",
+    "QQBrowser_WidgetWin_1",
+    "SE_SogouExplorerFrame",
+    "IEFrame",
+    "OperaWindowClass",
     "TXGuiFoundation",
     "WeChatMainWndForPC",
     "ChatWnd",
@@ -558,7 +564,23 @@ _NON_GAME_EXES = frozenset({
     "explorer.exe",
     "chrome.exe",
     "msedge.exe",
+    "msedgewebview2.exe",
     "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "vivaldi.exe",
+    "qqbrowser.exe",
+    "360se.exe",
+    "360chrome.exe",
+    "360chromex.exe",
+    "quark.exe",
+    "sogouexplorer.exe",
+    "2345explorer.exe",
+    "ucbrowser.exe",
+    "liebao.exe",
+    "centbrowser.exe",
+    "arc.exe",
+    "waterfox.exe",
     "qq.exe",
     "wechat.exe",
     "weixin.exe",
@@ -566,14 +588,41 @@ _NON_GAME_EXES = frozenset({
     "notepad.exe",
 })
 
+_NON_GAME_TITLE_KEYWORDS = (
+    "poe2 lab",
+    "poe2lab",
+    "流放实验室",
+    "市集",
+    "交易",
+    "trade",
+    "pathofexile.com",
+    "poe.game.qq.com",
+    "edge",
+    "chrome",
+    "firefox",
+    "浏览器",
+    "browser",
+    "brave",
+    "opera",
+    "vivaldi",
+    "quark",
+    "夸克",
+    "sogou",
+    "搜狗",
+    "waterfox",
+    "visual studio",
+    "bilibili",
+)
 
-def is_poe2_window(hwnd: int) -> bool:
+
+def is_poe2_window(hwnd: int, *, allow_open_process: bool = True) -> bool:
     """窗口类名(POEWindowClass) + 进程路径 + 标题三维度判定《流放之路 2》窗口。
 
     关键加固：
     1. 优先识别官方 `POEWindowClass`（国际服与腾讯国服 WeGame 实测共用），100% 免疫腾讯 ACE 拦截 OpenProcess！
     2. 严格排除 PoE1（标题精确为 Path of Exile / 流放之路，或路径含 (511) / \\流放之路\\）。
-    3. 严格排除资源管理器文件夹、浏览器、QQ/微信、WeGame 启动器/内嵌浏览器，绝不在游戏外误判！
+    3. 严格排除资源管理器文件夹、各类主流与国产浏览器（Chrome/Edge/Firefox/Brave/Quark/360/QQBrowser 等）、
+       网页市集/交易页面（标题含 市集/交易/trade/pathofexile.com/poe.game.qq.com 等）、QQ/微信、WeGame 启动器。
     """
     if not hwnd:
         return False
@@ -589,38 +638,41 @@ def is_poe2_window(hwnd: int) -> bool:
     if cls == "POEWindowClass":
         if low in ("path of exile", "流放之路"):
             return False
-        _, proc_path = _get_hwnd_process_info(root)
-        if proc_path and ("(511)" in proc_path or "\\流放之路\\" in proc_path):
-            return False
+        if allow_open_process:
+            _, proc_path = _get_hwnd_process_info(root)
+            if proc_path and ("(511)" in proc_path or "\\流放之路\\" in proc_path):
+                return False
         return True
 
-    # 快速排除系统外壳/浏览器/聊天软件（防止打开含“流放之路：降临”名字的文件夹或群聊被误认！）
+    # 快速排除系统外壳/浏览器/网页市集/聊天软件（非 POEWindowClass 绝不允许网页市集与浏览器误判为游戏！）
     if cls in _NON_GAME_CLASSES:
         return False
-    if any(b in low for b in ("chrome", "edge", "firefox", "visual studio", "bilibili", "poe2lab")):
+    if any(b in low for b in _NON_GAME_TITLE_KEYWORDS):
         return False
 
-    _, proc_path = _get_hwnd_process_info(root)
-    exe_name = os.path.basename(proc_path) if proc_path else ""
-    if exe_name:
-        if (
-            exe_name in _NON_GAME_EXES
-            or "poe2lab" in exe_name
-            or "patcher" in exe_name
-            or "launcher" in exe_name
-            or "wegame" in exe_name
-            or "browser" in exe_name
-            or "cefclient" in exe_name
-        ):
-            return False
-        if "pathofexile" in exe_name or exe_name.startswith("poe2"):
-            if "(511)" in proc_path or "\\流放之路\\" in proc_path:
+    if allow_open_process:
+        _, proc_path = _get_hwnd_process_info(root)
+        exe_name = os.path.basename(proc_path) if proc_path else ""
+        if exe_name:
+            if (
+                exe_name in _NON_GAME_EXES
+                or "poe2lab" in exe_name
+                or "patcher" in exe_name
+                or "launcher" in exe_name
+                or "wegame" in exe_name
+                or "browser" in exe_name
+                or "cefclient" in exe_name
+                or "webview" in exe_name
+            ):
                 return False
-            return True
-        return False
+            if "pathofexile" in exe_name or exe_name.startswith("poe2"):
+                if "(511)" in proc_path or "\\流放之路\\" in proc_path:
+                    return False
+                return True
+            return False
 
-    # 仅在内核反作弊拒绝 OpenProcess（exe_name 为空）且类名非系统外壳/浏览器时按标题兜底
-    return any(h in low for h in POE2_WINDOW_HINTS)
+    # 仅在内核反作弊拒绝 OpenProcess（exe_name 为空）且类名与标题均非系统外壳/浏览器/网页市集时按标题兜底
+    return low == "poe2" or any(h in low for h in POE2_WINDOW_HINTS)
 
 
 def is_poe2_foreground() -> bool:
@@ -1082,6 +1134,10 @@ def _send_single_scancode(vk: int, is_up: bool) -> int:
 
 def _is_vk_down(vk: int) -> bool:
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def _is_alt_held() -> bool:
+    return _is_vk_down(VK_LMENU) or _is_vk_down(VK_RMENU) or _is_vk_down(VK_MENU)
 
 
 def _wait_trigger_keys_released(vks: list[int], max_wait: float = 0.24) -> None:
@@ -1568,8 +1624,10 @@ class HotkeyManager:
         self._game_only = bool(game_only)
         self._ready_evt = threading.Event()
         self._id_to_vk: dict[int, int] = {}
+        self._id_to_scope: dict[int, int] = {int(m["id"]): int(m.get("scope", CTX_GAME)) for m in HOTKEY_META}
         self._own_floating_hwnds: set[int] = set()
         self._own_ui_hwnds: set[int] = set()
+        self._last_campaign_ts: float = 0.0
 
         self._native_dll: Any | None = None
         self._native_dll_path: str = ""
@@ -1903,13 +1961,73 @@ class HotkeyManager:
                 "engine": "native_ll_hook",
                 "at": time.strftime("%H:%M:%S"),
             }
+            self._record_hotkey_fired(hk_id)
             threading.Thread(
                 target=self._dispatch_safe,
                 args=(hk_id, fg_hwnd, vk),
                 daemon=True,
             ).start()
 
-    def _classify_hwnd_py(self, hwnd: int) -> int:
+    def _record_hotkey_fired(self, hk_id: int) -> None:
+        if hk_id == HK_CAMPAIGN:
+            self._last_campaign_ts = time.monotonic()
+            suppress_clipboard_watcher(1.6)
+
+    def _is_bag_overlay_visible(self) -> bool:
+        """仅当本助手的「12×5 背包碑牌估价」浮层处于可见状态时，才允许剪贴板监听辅助扫包。"""
+        for h in tuple(self._own_floating_hwnds):
+            if not h:
+                continue
+            try:
+                if user32.IsWindow(h) and user32.IsWindowVisible(h):
+                    title = get_window_title(h)
+                    if "背包碑牌" in title or "扫包" in title:
+                        return True
+            except Exception:
+                pass
+        return False
+
+    def _is_market_overlay_visible(self) -> bool:
+        """检测本助手的「中文市集」浮窗 (Alt+S) 是否正在显示。"""
+        for h in tuple(self._own_ui_hwnds):
+            if not h:
+                continue
+            try:
+                if user32.IsWindow(h) and user32.IsWindowVisible(h):
+                    title = get_window_title(h)
+                    if "中文市集" in title or "市集" in title:
+                        return True
+            except Exception:
+                pass
+        return False
+
+    def _should_allow_clip_price_check(self, fg_hwnd: int, fg_title: str, now: float | None = None) -> bool:
+        """剪贴板自动查价/扫包安全门禁：严禁在正常游玩、游戏内网页市集或按 Alt+C 时被动弹出 Ctrl+D！
+
+        说明：`overlay_app.py` 的 12×5 背包碑牌扫包模式依赖 `_clip_watch_loop` 下发 `(HK_PRICE_CHECK, fg_hwnd, -1)`
+        静默贴价签（见 `overlay_app.py` `_on_hotkey`）；在未打开背包碑牌浮层时绝不能被动触发 `HK_PRICE_CHECK`。
+        """
+        if not self._enabled:
+            return False
+        cur_ts = time.monotonic() if now is None else float(now)
+        with _CLIP_LOCK:
+            if cur_ts < _SUPPRESS_CLIP_UNTIL:
+                return False
+        if self._last_campaign_ts > 0.0 and (cur_ts - self._last_campaign_ts) < 1.5:
+            return False
+        if _is_alt_held():
+            return False
+        if _is_own_overlay_title(fg_title):
+            return False
+        if self._is_market_overlay_visible():
+            return False
+        if not is_poe2_window(fg_hwnd):
+            return False
+        if not self._is_bag_overlay_visible():
+            return False
+        return True
+
+    def _classify_hwnd_py(self, hwnd: int, *, allow_open_process: bool = True) -> int:
         if not hwnd:
             return CTX_NONE
         root = int(user32.GetAncestor(hwnd, GA_ROOT) or hwnd)
@@ -1917,7 +2035,7 @@ class HotkeyManager:
             return CTX_FLOATING_TOOL
         if hwnd in self._own_ui_hwnds or root in self._own_ui_hwnds:
             return CTX_OVERLAY_UI
-        if is_poe2_window(root):
+        if is_poe2_window(root, allow_open_process=allow_open_process):
             return CTX_GAME
         return CTX_NONE
 
@@ -1958,6 +2076,12 @@ class HotkeyManager:
                         if vk in self._py_swallowed:
                             return 1
                         if self._enabled:
+                            fg_now = int(user32.GetForegroundWindow() or 0)
+                            if fg_now != self._py_fg_hwnd:
+                                self._py_fg_hwnd = fg_now
+                                self._py_ctx = self._classify_hwnd_py(fg_now, allow_open_process=False)
+                                if self._py_ctx == CTX_NONE:
+                                    self._py_swallowed.clear()
                             ctx = self._py_ctx
                             if ctx == CTX_GAME:
                                 self._py_game_events_seen += 1
@@ -1973,12 +2097,19 @@ class HotkeyManager:
                                     if not matched_id and (mods & MOD_ALT):
                                         no_alt = mods & ~MOD_ALT
                                         for hk_id, smods, svk, scope, fl in self._py_entries:
-                                            if (fl & FLAG_ALLOW_EXTRA_ALT) and svk == vk and smods == no_alt and (scope & eff_ctx):
+                                            if (
+                                                (fl & FLAG_ALLOW_EXTRA_ALT)
+                                                and (smods & MOD_CONTROL)
+                                                and svk == vk
+                                                and smods == no_alt
+                                                and (scope & eff_ctx)
+                                            ):
                                                 matched_id = hk_id
                                                 break
                                     if matched_id:
                                         self._py_swallowed.add(vk)
                                         self._py_intercepted += 1
+                                        self._record_hotkey_fired(matched_id)
                                         fg = self._py_fg_hwnd
                                         self.last_event = {
                                             "hk_id": matched_id,
@@ -2057,12 +2188,19 @@ class HotkeyManager:
             self._py_hook_alive = False
 
     def _clip_watch_loop(self) -> None:
-        """零锁轻量化原生 Ctrl+C / Ctrl+Alt+C 剪贴板监听（100% 绕过腾讯 ACE/TP 反作弊对模拟按键的拦截）。
+        """12×5 背包碑牌扫包专用原生 Ctrl+C 剪贴板监听（严格隔离：正常游玩 / 网页市集 / Alt+C 期间绝不被动弹 Ctrl+D！）。
 
-        严格防误触与防连扫：
-        1. 仅当《流放之路 2》游戏窗口位于前台时响应原生 Ctrl+C，绝不在浏览器/微信/桌面复制文本时误扫！
-        2. 同文本 3.0s 去重 + 忽略内部写入与 sentinel，杜绝剪贴板工具回写引发连扫循环！
-        3. 受 self._stop_evt 严格管控并在 stop() 中回收，彻底杜绝 rebind 泄露重复监听线程！
+        背景：
+        - `overlay_app.py` 的 12×5 背包碑牌扫包模式没有独立剪贴板线程，依靠本循环下发 `(HK_PRICE_CHECK, fg_hwnd, -1)`
+          在鼠标格子静默贴价签（`overlay_app.py` 检测到 `bag.scan_mode_active and bag_visible` 后早退不弹查价窗）。
+        - 严禁在未开启背包碑牌浮层时被动触发 `HK_PRICE_CHECK`：否则在 PoE2 内置 `/` 网页市集点击复制物品或按 `Alt+C`
+          时会导致剪贴板变化并意外弹出 `Ctrl+D` 查价窗！
+
+        严格四重门禁（见 `_should_allow_clip_price_check`）：
+        1. 本助手「12×5 背包碑牌估价」浮层必须实际可见；
+        2. 物理 `Alt` 键未按下，且距离上次触发 `Alt+C` (`HK_CAMPAIGN`) 已超过 1.5s；
+        3. 本助手「中文市集」(`Alt+S`) 浮窗未显示且未处于前台；
+        4. 前台窗口必须是真正的《流放之路 2》游戏窗口（排除所有浏览器与网页市集标题），且同文本 3.0s 去重。
         """
         global _PRECAPTURED_ITEM_TEXT
         last_seq = int(user32.GetClipboardSequenceNumber() or 0)
@@ -2077,13 +2215,9 @@ class HotkeyManager:
                 if not self._enabled:
                     continue
                 with _CLIP_LOCK:
-                    if time.monotonic() < _SUPPRESS_CLIP_UNTIL:
-                        continue
                     internal_clip = _LAST_INTERNAL_CLIP
                 fg_hwnd, fg_title = get_foreground_window_info()
-                if _is_own_overlay_title(fg_title):
-                    continue
-                if not is_poe2_window(fg_hwnd):
+                if not self._should_allow_clip_price_check(fg_hwnd, fg_title):
                     continue
                 txt = ""
                 for wait_s in (0.04, 0.045, 0.065):
@@ -2094,6 +2228,10 @@ class HotkeyManager:
                         txt = cand
                         break
                 if not txt:
+                    continue
+                # 二次复核门禁，消除剪贴板读取等待期间按下 Alt+C 或打开市集/关闭背包浮层的竞态窗口
+                fg_hwnd2, fg_title2 = get_foreground_window_info()
+                if not self._should_allow_clip_price_check(fg_hwnd2, fg_title2):
                     continue
                 last_seq = int(user32.GetClipboardSequenceNumber() or last_seq)
                 now = time.monotonic()
@@ -2106,7 +2244,7 @@ class HotkeyManager:
                 self.last_event = {
                     "hk_id": HK_PRICE_CHECK,
                     "key": "native_ctrl_c",
-                    "fg_title": fg_title[:60],
+                    "fg_title": fg_title2[:60],
                     "is_poe2_fg": True,
                     "ctx": CTX_GAME,
                     "engine": "native_clipboard",
@@ -2114,7 +2252,7 @@ class HotkeyManager:
                 }
                 threading.Thread(
                     target=self._dispatch_safe,
-                    args=(HK_PRICE_CHECK, fg_hwnd, -1),
+                    args=(HK_PRICE_CHECK, fg_hwnd2, -1),
                     daemon=True,
                 ).start()
             except Exception:
@@ -2182,6 +2320,11 @@ class HotkeyManager:
                     ctx = self._classify_hwnd_py(fg_hwnd)
                     if self._game_only and ctx == CTX_NONE:
                         continue
+                    eff_ctx = ctx if self._game_only else CTX_GAME
+                    scope = self._id_to_scope.get(hk_id, CTX_GAME)
+                    if not (scope & eff_ctx):
+                        continue
+                    self._record_hotkey_fired(hk_id)
                     vk = self._id_to_vk.get(hk_id, 0)
                     self.last_event = {
                         "hk_id": hk_id,
@@ -2205,6 +2348,7 @@ class HotkeyManager:
                     pass
 
     def _dispatch_safe(self, hk_id: int, fg_hwnd: int, vk: int) -> None:
+        self._record_hotkey_fired(hk_id)
         try:
             self.on_hotkey(hk_id, fg_hwnd, vk)
         except Exception as exc:

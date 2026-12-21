@@ -236,6 +236,106 @@ button:focus-visible, input:focus-visible {
 .meta-pill.cyan { background: rgba(92, 199, 191, 0.14); color: var(--cyan-bright); }
 .meta-pill.red { background: rgba(248, 113, 113, 0.16); color: #fca5a5; }
 .meta-pill.green { background: rgba(74, 222, 128, 0.14); color: #86efac; }
+.meta-pill.violet { background: rgba(192, 132, 252, 0.16); color: #e9d5ff; }
+
+/* Prominent & clickable Item Quality header badge */
+.meta-pill.quality-pill {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-weight: 700;
+  font-family: var(--mono);
+  cursor: pointer;
+  padding: 1px 7px;
+  transition: background 130ms ease, border-color 130ms ease, transform 100ms ease;
+}
+.meta-pill.quality-pill:hover {
+  border-color: var(--border-gold);
+  filter: brightness(1.12);
+}
+.meta-pill.quality-pill.q-max {
+  background: linear-gradient(135deg, rgba(216, 168, 90, 0.28), rgba(251, 191, 36, 0.18));
+  border-color: rgba(245, 214, 150, 0.62);
+  color: var(--gold-bright);
+  box-shadow: 0 0 8px rgba(216, 168, 90, 0.18);
+}
+.meta-pill.quality-pill.q-pos {
+  background: rgba(92, 199, 191, 0.18);
+  border-color: rgba(92, 199, 191, 0.5);
+  color: var(--cyan-bright);
+}
+.meta-pill.quality-pill.q-zero {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: var(--text-sec);
+}
+.meta-pill.quality-pill.q-edited {
+  background: rgba(92, 199, 191, 0.24);
+  border-color: rgba(140, 235, 227, 0.7);
+  color: #cffafe;
+}
+
+/* Waystone grade pill & 4-Metric Header Bar */
+.meta-pill.ws-grade {
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.meta-pill.ws-grade.ws-grade-top {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(216, 168, 90, 0.22));
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}
+.meta-pill.ws-grade.ws-grade-hi {
+  background: rgba(74, 222, 128, 0.18);
+  border-color: rgba(74, 222, 128, 0.48);
+  color: #bbf7d0;
+}
+.meta-pill.ws-grade.ws-grade-sustain {
+  background: rgba(92, 199, 191, 0.18);
+  border-color: rgba(92, 199, 191, 0.48);
+  color: var(--cyan-bright);
+}
+.meta-pill.ws-grade.ws-grade-std {
+  background: rgba(255, 255, 255, 0.065);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--text-sec);
+}
+.ws-metrics-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ws-metric-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  color: var(--text-sec);
+}
+.ws-metric-pill .ws-mk { color: var(--dim); font-size: 10px; }
+.ws-metric-pill strong { color: var(--text); font-weight: 700; }
+.ws-metric-pill.hi-core {
+  background: rgba(216, 168, 90, 0.14);
+  border-color: rgba(216, 168, 90, 0.42);
+}
+.ws-metric-pill.hi-core strong { color: var(--gold-bright); }
+.ws-metric-pill.hi-sub {
+  background: rgba(92, 199, 191, 0.13);
+  border-color: rgba(92, 199, 191, 0.38);
+}
+.ws-metric-pill.hi-sub strong { color: var(--cyan-bright); }
+.ws-juice-note {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--text-sec);
+  line-height: 1.35;
+}
 
 /* Inline compact alerts (hazards / realm note) */
 .alert-strip {
@@ -340,6 +440,46 @@ button:focus-visible, input:focus-visible {
 }
 .qchip-num::-webkit-inner-spin-button,
 .qchip-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.qchip-unit {
+  font-size: 10px;
+  color: var(--dim);
+  margin-left: -2px;
+}
+.qchip.active .qchip-unit { color: var(--gold-bright); }
+.qchip-quality {
+  border-color: rgba(216, 168, 90, 0.32);
+  background: rgba(216, 168, 90, 0.06);
+  color: var(--text-sec);
+}
+.qchip-quality.active {
+  border-color: rgba(245, 214, 150, 0.65);
+  background: rgba(216, 168, 90, 0.18);
+  color: var(--gold-bright);
+}
+.qchip-preset {
+  height: 17px;
+  padding: 0 5px;
+  margin-left: 1px;
+  border-radius: 3px;
+  border: 1px solid rgba(216, 168, 90, 0.38);
+  background: rgba(216, 168, 90, 0.12);
+  color: var(--gold-bright);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.qchip-preset:hover {
+  background: rgba(216, 168, 90, 0.26);
+  border-color: var(--gold-bright);
+}
+.qchip-preset.on {
+  background: var(--gold);
+  border-color: var(--gold-bright);
+  color: #141008;
+}
 
 /* 3) Mod Checklist Section (EE2 style: toolbar + full-row toggle + min/max) */
 .mods-panel {
@@ -708,6 +848,25 @@ button:focus-visible, input:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 .l-specs .corr-dot { color: var(--crimson); font-weight: 700; }
+.l-specs .l-qual {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(92, 199, 191, 0.16);
+  color: var(--cyan-bright);
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 10px;
+}
+.l-specs .l-qual.q-max {
+  background: rgba(216, 168, 90, 0.22);
+  color: var(--gold-bright);
+}
+.l-specs .l-ws-stat {
+  color: var(--gold-bright);
+  font-family: var(--mono);
+  font-weight: 600;
+}
 .l-age {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
@@ -905,6 +1064,15 @@ button:focus-visible, input:focus-visible {
   color: var(--dim);
 }
 .hc-dot { opacity: 0.45; }
+.hc-qual {
+  color: var(--gold-bright);
+  font-family: var(--mono);
+  font-weight: 700;
+  background: rgba(216, 168, 90, 0.14);
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(216, 168, 90, 0.34);
+}
 .hc-affix-tag {
   color: #7EE6DD;
   background: rgba(92, 199, 191, 0.11);

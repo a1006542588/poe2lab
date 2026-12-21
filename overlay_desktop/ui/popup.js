@@ -27,9 +27,25 @@
       currency_filter: "", // "" | exalted | chaos | divine
       equip_on: {}, // { dps: bool, es: bool, ev: bool, ar: bool, spirit: bool }
       equip_val: {}, // { dps: num, ... }
+      ws_on: {}, // { map_iir: bool, map_packsize: bool, map_rare_monsters: bool, map_bonus: bool, map_magic_monsters: bool, map_revives: bool }
+      ws_val: {}, // { map_iir: num, ... }
     },
     modsModel: [], // unified [{ uid, isPseudo, sec, stat_id, zh, raw, tier_badge, kind, roll_val, min_val, max_val, inverted, checked }]
   };
+
+  const NON_QUALITY_CATS = new Set([
+    "map.waystone", "map.tablet", "map.logbook", "map.barya", "map.ultimatum", "sanctum.relic",
+  ]);
+
+  function isQualityEligible(p) {
+    if (!p) return false;
+    if (p.rarity === "通货") return false;
+    const cat = String(p.trade2_category || "").toLowerCase();
+    if (cat.startsWith("currency.")) return false;
+    if (NON_QUALITY_CATS.has(cat)) return false;
+    if (p.is_uncut_gem || p.is_flux) return false;
+    return true;
+  }
 
   function hasBridge() {
     return Boolean(window.pywebview && window.pywebview.api);
@@ -140,9 +156,34 @@
     const defaultSameBase = Boolean(
       p.rarity === "普通"
       || cat === "map.tablet"
-      || cat === "map.waystone"
-      || (!isRare && p.rarity !== "传奇" && p.base_type_verified)
+      || (!isRare && p.rarity !== "传奇" && cat !== "map.waystone" && p.base_type_verified)
     );
+
+    const isWaystone = cat === "map.waystone";
+    const wsStats = p.waystone_stats || {};
+    const autoWs = p.auto_waystone_filters || {};
+    const wsOn = {};
+    const wsVal = {};
+    if (isWaystone) {
+      const wsInitDefs = [
+        ["map_iir", Number(wsStats.iir || 0)],
+        ["map_packsize", Number(wsStats.packsize || 0)],
+        ["map_rare_monsters", Number(wsStats.rare_monsters || 0)],
+        ["map_bonus", Number(wsStats.drop_chance || 0)],
+      ];
+      for (const [wk, rawV] of wsInitDefs) {
+        wsVal[wk] = autoWs[wk] !== undefined ? Number(autoWs[wk]) : (rawV > 0 ? Math.floor(rawV * 0.85) : 0);
+        wsOn[wk] = Boolean(Number(autoWs[wk] || 0) > 0);
+      }
+      if (Number(wsStats.magic_monsters || 0) > 0) {
+        wsVal.map_magic_monsters = Math.floor(Number(wsStats.magic_monsters) * 0.85);
+        wsOn.map_magic_monsters = false;
+      }
+      if (wsStats.revives !== null && wsStats.revives !== undefined && Number(wsStats.revives) > 0) {
+        wsVal.map_revives = Number(wsStats.revives);
+        wsOn.map_revives = false;
+      }
+    }
 
     const tabUses = Number(p.tablet_uses || 0);
     const isTablet = cat === "map.tablet";
@@ -159,7 +200,7 @@
       tablet_uses_on: defaultTabletUsesOn,
       tablet_uses_min: defaultTabletUsesMin,
       quality_on: Boolean(p.rarity === "宝石" && p.quality >= 15),
-      quality_min: p.quality || 0,
+      quality_min: Number(p.quality || 0),
       sockets_on: Boolean(p.rarity === "宝石" && p.sockets >= 3),
       sockets_min: p.sockets || 0,
       corrupted: p.corrupted ? "true" : "any",
@@ -167,6 +208,8 @@
       currency_filter: "",
       equip_on: equipOn,
       equip_val: equipVal,
+      ws_on: wsOn,
+      ws_val: wsVal,
     };
 
     const models = [];
@@ -262,6 +305,20 @@
           if (row.equip_filters[ek]) STATE.qopts.equip_val[ek] = row.equip_filters[ek];
         }
       }
+    }
+    if (row.waystone_filters && typeof row.waystone_filters === "object") {
+      for (const wk of ["map_iir", "map_packsize", "map_rare_monsters", "map_bonus", "map_magic_monsters", "map_revives"]) {
+        const wv = row.waystone_filters[wk];
+        if (wv !== undefined && Number(wv) > 0) {
+          STATE.qopts.ws_on[wk] = true;
+          STATE.qopts.ws_val[wk] = Number(wv);
+        } else if (wk in STATE.qopts.ws_on) {
+          STATE.qopts.ws_on[wk] = false;
+        }
+      }
+    }
+    if (typeof row.same_base === "boolean") {
+      STATE.qopts.same_base = row.same_base;
     }
   }
 
@@ -380,6 +437,64 @@
       </div>`;
   }
 
+  function buildQualityHeaderBadgeHtml(p) {
+    if (!isQualityEligible(p)) return "";
+    const qCur = Math.max(0, Math.round(Number(p.quality || 0)));
+    const qOn = Boolean(STATE.qopts.quality_on);
+    const qMin = Math.max(0, Math.round(Number(STATE.qopts.quality_min || 0)));
+    const isModified = qOn && qMin > 0 && qMin !== qCur;
+    const isUnrestrictedHigh = !qOn && qCur >= 15;
+
+    let cls = "meta-pill quality-pill ";
+    if (isModified) cls += "q-edited";
+    else if (qCur >= 20) cls += "q-max";
+    else if (qCur > 0) cls += "q-pos";
+    else cls += "q-zero";
+
+    let label = qCur > 0 ? `品质 +${qCur}%` : "品质 0%";
+    if (isModified) {
+      label = `品质 ${qCur > 0 ? `+${qCur}%` : "0%"} → 查≥${qMin}%`;
+    } else if (qOn && qMin > 0) {
+      label = `品质 +${qCur}% · 查≥${qMin}%`;
+    } else if (isUnrestrictedHigh) {
+      label = `品质 +${qCur}% (不限)`;
+    }
+    return `<button type="button" id="hud-quality-badge" class="${cls}" onclick="PoE2PopupHUD.focusQualityInput()" title="点击直接修改查价品质下限（支持直接输入、滚轮或一键查 20% 品质）">${esc(label)}</button>`;
+  }
+
+  function refreshQualityBadgeDom() {
+    const el = document.getElementById("hud-quality-badge");
+    const p = STATE.lastRes?.parsed;
+    if (el && p) el.outerHTML = buildQualityHeaderBadgeHtml(p);
+  }
+
+  function buildWaystoneHeaderBarHtml(p) {
+    const cat = String(p.trade2_category || "").toLowerCase();
+    if (cat !== "map.waystone") return "";
+    const ws = p.waystone_stats || {};
+    const cells = [
+      { lbl: "物品稀有度", val: ws.iir > 0 ? `+${ws.iir}%` : "0%", hi: Number(ws.iir || 0) >= 20, core: true },
+      { lbl: "怪物群规模", val: ws.packsize > 0 ? `+${ws.packsize}%` : "0%", hi: Number(ws.packsize || 0) >= 15, core: true },
+      { lbl: "怪物稀有度", val: ws.rare_monsters > 0 ? `+${ws.rare_monsters}%` : "0%", hi: Number(ws.rare_monsters || 0) >= 15, core: true },
+      { lbl: "引路石掉率", val: ws.drop_chance > 0 ? `+${ws.drop_chance}%` : "0%", hi: Number(ws.drop_chance || 0) >= 150, core: false },
+    ];
+    if (Number(ws.magic_monsters || 0) > 0) {
+      cells.push({ lbl: "怪物效能", val: `+${ws.magic_monsters}%`, hi: false, core: false });
+    }
+    if (ws.revives !== null && ws.revives !== undefined) {
+      cells.push({ lbl: "复活", val: `${ws.revives}次`, hi: Number(ws.revives) >= 1, core: false });
+    }
+    const itemsHtml = cells.map((c) => `
+      <span class="ws-metric-pill ${c.hi ? (c.core ? "hi-core" : "hi-sub") : ""}">
+        <span class="ws-mk">${esc(c.lbl)}</span>
+        <strong class="mono">${esc(c.val)}</strong>
+      </span>`).join("");
+    const sumHtml = ws.juice_summary
+      ? `<div class="ws-juice-note">${esc(ws.juice_summary)}</div>`
+      : "";
+    return `<div class="ws-metrics-bar">${itemsHtml}</div>${sumHtml}`;
+  }
+
   function renderFullHud(res) {
     const body = document.getElementById("hud-body");
     if (!body) return;
@@ -388,10 +503,27 @@
     const tr = res.trade || {};
     const ls = p.local_stats || {};
     const isCurrency = p.rarity === "通货";
+    const cat = String(p.trade2_category || "").toLowerCase();
+    const isWaystone = cat === "map.waystone";
+    const ws = p.waystone_stats || {};
 
     // 1) Item identity header
     const metaPills = [];
     metaPills.push(`<span class="meta-pill">${esc(p.rarity || "稀有")}</span>`);
+    if (isWaystone && p.waystone_tier > 0) {
+      metaPills.push(`<span class="meta-pill gold">T${p.waystone_tier} 引路石</span>`);
+    }
+    if (isWaystone && ws.juice_grade) {
+      const gCls = ws.juice_grade === "顶配打宝图"
+        ? "ws-grade-top"
+        : (ws.juice_grade === "高收益打宝图"
+          ? "ws-grade-hi"
+          : (ws.juice_grade === "高续航掉图" ? "ws-grade-sustain" : "ws-grade-std"));
+      metaPills.push(`<span class="meta-pill ws-grade ${gCls}" title="${esc(ws.juice_summary || "")}">${esc(ws.juice_grade)}</span>`);
+    }
+    if (isWaystone && p.delirious_pct > 0) {
+      metaPills.push(`<span class="meta-pill violet">惊悸 ${p.delirious_pct}%</span>`);
+    }
     if (p.ilvl) metaPills.push(`<span class="meta-pill gold">iLvl ${p.ilvl}</span>`);
     if (p.tablet_uses > 0) metaPills.push(`<span class="meta-pill cyan">剩余 ${p.tablet_uses} 次</span>`);
     if (p.stack_size > 1) metaPills.push(`<span class="meta-pill cyan">×${p.stack_size}</span>`);
@@ -404,7 +536,8 @@
     if (ls.armour > 0) metaPills.push(`<span class="meta-pill cyan">甲 ${ls.armour}</span>`);
     if (ls.spirit >= 40) metaPills.push(`<span class="meta-pill gold">精魂 ${ls.spirit}</span>`);
     if (p.sockets > 0) metaPills.push(`<span class="meta-pill">${p.sockets}孔</span>`);
-    if (p.quality > 0) metaPills.push(`<span class="meta-pill">品 ${p.quality}%</span>`);
+    const qualityBadge = buildQualityHeaderBadgeHtml(p);
+    if (qualityBadge) metaPills.push(qualityBadge);
     if (p.unidentified) metaPills.push(`<span class="meta-pill red">未鉴定</span>`);
     if (p.corrupted) metaPills.push(`<span class="meta-pill red">已腐化</span>`);
     if (window.PoE2DropAtlas) {
@@ -424,6 +557,7 @@
           </div>
         </div>
         <div class="item-meta-pills">${metaPills.join("")}</div>
+        ${buildWaystoneHeaderBarHtml(p)}
       </section>`;
 
     // Compact inline alerts (only if present)
@@ -472,8 +606,32 @@
         </button>`);
     }
 
-    // 先驱碑牌剩余次数芯片（点击切换开关 + 滚轮微调 + 自动重查）
+    // 引路石（Waystone）4 维收益 + 怪物效能 + 复活次数交互筛选芯片
     const chipCat = String(p.trade2_category || "").toLowerCase();
+    if (chipCat === "map.waystone") {
+      const wsChipDefs = [
+        ["map_iir", "稀有度≥", "%", "物品稀有度下限（核心打宝乘区，滚轮 ±1% / Shift ±5%）", true],
+        ["map_packsize", "群规模≥", "%", "怪物群规模下限（核心打宝乘区，滚轮 ±1% / Shift ±5%）", true],
+        ["map_rare_monsters", "怪稀有≥", "%", "怪物稀有度下限（核心打宝乘区，滚轮 ±1% / Shift ±5%）", true],
+        ["map_bonus", "掉率≥", "%", "引路石掉落几率下限（高掉率保图/堡垒续航）", true],
+        ["map_magic_monsters", "效能≥", "%", "怪物效能/魔法怪物下限", false],
+        ["map_revives", "复活≥", "", "可用复活次数下限", false],
+      ];
+      for (const [wk, lbl, unit, tip, alwaysShow] of wsChipDefs) {
+        if (!alwaysShow && !(wk in (q.ws_val || {}))) continue;
+        const wv = Math.max(0, Math.round(Number((q.ws_val || {})[wk] ?? 0)));
+        const isOn = Boolean((q.ws_on || {})[wk]);
+        const inpW = wk === "map_revives" ? "30px" : "38px";
+        chips.push(`
+          <span class="qchip qchip-ws ${isOn ? "active" : ""}">
+            <span class="qchip-lbl" onclick="PoE2PopupHUD.toggleWsChip('${wk}')" title="${esc(tip)}">${lbl}</span>
+            <input type="number" class="qchip-num" style="width:${inpW}" min="0" max="999" value="${wv}" oninput="PoE2PopupHUD.setWsNum('${wk}', this.value, this)" onwheel="PoE2PopupHUD.wheelNum(event, this, 'ws:${wk}')" />
+            ${unit ? `<span class="qchip-unit">${unit}</span>` : ""}
+          </span>`);
+      }
+    }
+
+    // 先驱碑牌剩余次数芯片（点击切换开关 + 滚轮微调 + 自动重查）
     if (chipCat === "map.tablet" && Number(p.tablet_uses || 0) > 0) {
       chips.push(`
         <span class="qchip ${q.tablet_uses_on ? "active" : ""}">
@@ -483,7 +641,7 @@
     }
 
     // 物品等级
-    if (p.ilvl > 0) {
+    if (p.ilvl > 0 && chipCat !== "map.waystone") {
       chips.push(`
         <span class="qchip ${q.ilvl_on ? "active" : ""}">
           <span class="qchip-lbl" onclick="PoE2PopupHUD.toggleChip('ilvl_on')" title="按物品等级下限筛选">物等≥</span>
@@ -510,7 +668,7 @@
       }
     }
 
-    // 插槽与品质
+    // 插槽与品质（所有支持品质的装备/武器/防具/饰品/药剂/宝石/珠宝常驻显示可编辑品质芯片，哪怕当前品质 0% 也能随时改 20% 查价！）
     if (p.sockets > 0) {
       chips.push(`
         <span class="qchip ${q.sockets_on ? "active" : ""}">
@@ -518,11 +676,15 @@
           <input type="number" class="qchip-num" style="width:32px" value="${q.sockets_min || p.sockets}" oninput="PoE2PopupHUD.setChipNum('sockets', this.value)" onwheel="PoE2PopupHUD.wheelNum(event, this, 'sockets')" />
         </span>`);
     }
-    if (p.quality > 0) {
+    if (isQualityEligible(p)) {
+      const qVal = Math.max(0, Math.min(30, Math.round(Number(q.quality_min || 0))));
+      const isAt20 = Boolean(q.quality_on && qVal >= 20);
       chips.push(`
-        <span class="qchip ${q.quality_on ? "active" : ""}">
-          <span class="qchip-lbl" onclick="PoE2PopupHUD.toggleChip('quality_on')">品质≥</span>
-          <input type="number" class="qchip-num" style="width:34px" value="${q.quality_min || p.quality}" oninput="PoE2PopupHUD.setChipNum('quality', this.value)" onwheel="PoE2PopupHUD.wheelNum(event, this, 'quality')" />
+        <span class="qchip qchip-quality ${q.quality_on ? "active" : ""}">
+          <span class="qchip-lbl" onclick="PoE2PopupHUD.toggleChip('quality_on')" title="点击开关品质筛选；支持直接输入数值或滚轮微调（±1% / Shift ±5%）">品质≥</span>
+          <input type="number" id="hud-quality-inp" class="qchip-num" style="width:36px" min="0" max="30" value="${qVal}" oninput="PoE2PopupHUD.setChipNum('quality', this.value, this)" onwheel="PoE2PopupHUD.wheelNum(event, this, 'quality')" />
+          <span class="qchip-unit">%</span>
+          <button type="button" id="hud-quality-20-btn" class="qchip-preset ${isAt20 ? "on" : ""}" onclick="PoE2PopupHUD.quickToggleQuality20()" title="${isAt20 ? "当前已查 ≥20%，点击重置为 0%（不限品质）" : "一键查 ≥20% 满品质同款行情"}">20%</button>
         </span>`);
     }
 
@@ -728,13 +890,19 @@
           </div>
         </div>` : "";
 
+      const isWaystoneItem = String(p?.trade2_category || "").toLowerCase() === "map.waystone";
       const rowsHtml = list.slice(0, 10).map((l, idx) => {
         const specBits = [];
-        if (l.ilvl) specBits.push(`i${l.ilvl}`);
-        if (l.sockets > 0) specBits.push(`${l.sockets}孔`);
-        if (l.quality > 0) specBits.push(`q${l.quality}`);
-        if (Array.isArray(l.stats_brief) && l.stats_brief.length) specBits.push(...l.stats_brief.slice(0, 2));
-        if (l.corrupted) specBits.push(`<span class="corr-dot">腐</span>`);
+        if (isWaystoneItem && Array.isArray(l.stats_brief) && l.stats_brief.length) {
+          specBits.push(...l.stats_brief.slice(0, 4).map((s) => `<span class="l-ws-stat">${esc(s)}</span>`));
+          if (l.corrupted) specBits.push(`<span class="corr-dot">腐</span>`);
+        } else {
+          if (l.ilvl) specBits.push(`i${l.ilvl}`);
+          if (l.sockets > 0) specBits.push(`${l.sockets}孔`);
+          if (l.quality > 0) specBits.push(`<span class="l-qual ${l.quality >= 20 ? "q-max" : ""}">品+${l.quality}%</span>`);
+          if (Array.isArray(l.stats_brief) && l.stats_brief.length) specBits.push(...l.stats_brief.slice(0, 2).map((s) => esc(s)));
+          if (l.corrupted) specBits.push(`<span class="corr-dot">腐</span>`);
+        }
         const specsStr = specBits.length ? specBits.join("·") : esc(l.item_base || "—");
         const ageStr = l.age_text || "—";
         const aCls = ageCls(l.age_hours);
@@ -857,11 +1025,18 @@
       const tu = Number(STATE.lastRes?.parsed?.tablet_uses || 0);
       STATE.qopts.tablet_uses_min = tu >= 8 ? Math.max(4, tu - 2) : (tu >= 4 ? Math.max(3, tu - 1) : Math.max(1, tu));
     }
+    if (key === "quality_on") {
+      if (STATE.qopts.quality_on && !(Number(STATE.qopts.quality_min || 0) > 0)) {
+        const rawQ = Number(STATE.lastRes?.parsed?.quality || 0);
+        STATE.qopts.quality_min = rawQ > 0 ? rawQ : 20;
+      }
+      refreshQualityBadgeDom();
+    }
     refreshChipsDom();
     scheduleAutoQuery();
   }
 
-  function setChipNum(kind, rawVal) {
+  function setChipNum(kind, rawVal, inpEl = null) {
     const v = Number(rawVal || 0);
     if (kind === "ilvl") { STATE.qopts.ilvl_min = v; STATE.qopts.ilvl_on = v > 0; }
     else if (kind === "tablet_uses") {
@@ -870,7 +1045,69 @@
       STATE.qopts.tablet_uses_on = clamped > 0;
     }
     else if (kind === "sockets") { STATE.qopts.sockets_min = v; STATE.qopts.sockets_on = v > 0; }
-    else if (kind === "quality") { STATE.qopts.quality_min = v; STATE.qopts.quality_on = v > 0; }
+    else if (kind === "quality") {
+      const clamped = Math.max(0, Math.min(30, Math.round(Number.isFinite(v) ? v : 0)));
+      STATE.qopts.quality_min = clamped;
+      STATE.qopts.quality_on = clamped > 0;
+      const qInp = inpEl || document.getElementById("hud-quality-inp");
+      const chipEl = qInp && qInp.closest ? qInp.closest(".qchip") : null;
+      if (chipEl) chipEl.classList.toggle("active", STATE.qopts.quality_on);
+      const q20Btn = document.getElementById("hud-quality-20-btn");
+      if (q20Btn) q20Btn.classList.toggle("on", STATE.qopts.quality_on && clamped >= 20);
+      refreshQualityBadgeDom();
+    }
+    scheduleAutoQuery();
+  }
+
+  function quickToggleQuality20() {
+    const isAt20 = Boolean(STATE.qopts.quality_on && Number(STATE.qopts.quality_min || 0) >= 20);
+    if (isAt20) {
+      STATE.qopts.quality_min = 0;
+      STATE.qopts.quality_on = false;
+    } else {
+      STATE.qopts.quality_min = 20;
+      STATE.qopts.quality_on = true;
+    }
+    refreshChipsDom();
+    refreshQualityBadgeDom();
+    scheduleAutoQuery();
+  }
+
+  function focusQualityInput() {
+    const inp = document.getElementById("hud-quality-inp");
+    if (!inp) return;
+    inp.focus();
+    try { inp.select(); } catch {}
+  }
+
+  function toggleWsChip(wk) {
+    const nextOn = !Boolean(STATE.qopts.ws_on[wk]);
+    STATE.qopts.ws_on[wk] = nextOn;
+    if (nextOn && !(Number(STATE.qopts.ws_val[wk] || 0) > 0)) {
+      const ws = STATE.lastRes?.parsed?.waystone_stats || {};
+      const rawMap = {
+        map_iir: ws.iir,
+        map_packsize: ws.packsize,
+        map_rare_monsters: ws.rare_monsters,
+        map_bonus: ws.drop_chance,
+        map_magic_monsters: ws.magic_monsters,
+        map_revives: ws.revives,
+      };
+      const rawV = Number(rawMap[wk] || 0);
+      STATE.qopts.ws_val[wk] = wk === "map_revives"
+        ? Math.max(1, rawV)
+        : (rawV > 0 ? Math.max(5, Math.floor(rawV * 0.85)) : 15);
+    }
+    refreshChipsDom();
+    scheduleAutoQuery();
+  }
+
+  function setWsNum(wk, rawVal, inpEl = null) {
+    const v = Math.max(0, Math.min(999, Math.round(Number(rawVal || 0))));
+    STATE.qopts.ws_val[wk] = v;
+    STATE.qopts.ws_on[wk] = v > 0;
+    const chipEl = inpEl && inpEl.closest ? inpEl.closest(".qchip") : null;
+    if (chipEl) chipEl.classList.toggle("active", v > 0);
     scheduleAutoQuery();
   }
 
@@ -914,12 +1151,14 @@
     const step = ev.shiftKey ? 5 : 1;
     const delta = ev.deltaY < 0 ? step : -step;
     let next = Math.max(0, Math.round((Number(inp.value || 0) + delta) * 10) / 10);
-    if (key === "tablet_uses") next = Math.min(30, Math.round(next));
+    if (key === "tablet_uses" || key === "quality") next = Math.min(30, Math.round(next));
+    else if (key.startsWith("ws:")) next = Math.min(999, Math.round(next));
     inp.value = String(next);
     const chipEl = inp.closest ? inp.closest(".qchip") : null;
     if (chipEl) chipEl.classList.toggle("active", next > 0);
     if (key.startsWith("eq:")) setEquipNum(key.slice(3), next);
-    else setChipNum(key, next);
+    else if (key.startsWith("ws:")) setWsNum(key.slice(3), next, inp);
+    else setChipNum(key, next, inp);
   }
 
   function onModRowClick(ev, uid) {
@@ -985,17 +1224,39 @@
       if (minEl) minEl.value = m.min_val ?? "";
       if (maxEl) maxEl.value = m.max_val ?? "";
     }
-    // 同步缩放面板防御/DPS 芯片数值
+    // 同步缩放面板防御/DPS 与引路石 4 维收益芯片数值
     const ls = STATE.lastRes?.parsed?.local_stats || {};
     const scaleMap = { dps: ls.total_dps, pdps: ls.pdps, es: ls.energy_shield, ev: ls.evasion, ar: ls.armour, spirit: ls.spirit };
+    const ws = STATE.lastRes?.parsed?.waystone_stats || {};
+    const wsScaleMap = {
+      map_iir: ws.iir,
+      map_packsize: ws.packsize,
+      map_rare_monsters: ws.rare_monsters,
+      map_bonus: ws.drop_chance,
+      map_magic_monsters: ws.magic_monsters,
+    };
+    let chipsChanged = false;
     if (ratio > 0) {
       for (const [k, rawV] of Object.entries(scaleMap)) {
         if (k in STATE.qopts.equip_val && rawV > 0) {
           STATE.qopts.equip_val[k] = Math.floor(rawV * ratio);
+          chipsChanged = true;
         }
       }
-      refreshChipsDom();
+      for (const [wk, rawV] of Object.entries(wsScaleMap)) {
+        if (wk in (STATE.qopts.ws_val || {}) && Number(rawV || 0) > 0) {
+          STATE.qopts.ws_val[wk] = Math.floor(Number(rawV) * ratio);
+          chipsChanged = true;
+        }
+      }
+    } else if (String(STATE.lastRes?.parsed?.trade2_category || "").toLowerCase() === "map.waystone") {
+      for (const wk of Object.keys(STATE.qopts.ws_on || {})) {
+        STATE.qopts.ws_on[wk] = false;
+        STATE.qopts.ws_val[wk] = 0;
+        chipsChanged = true;
+      }
     }
+    if (chipsChanged) refreshChipsDom();
     const panel = document.getElementById("hud-mods-panel");
     if (panel && STATE.lastRes) {
       panel.outerHTML = buildModsPanelHtml(STATE.lastRes);
@@ -1041,6 +1302,15 @@
     };
     if (parsedCat === "map.tablet") {
       qoptsOut.tablet_uses_min = q.tablet_uses_on ? Math.max(1, Number(q.tablet_uses_min || 0)) : 0;
+    }
+    if (parsedCat === "map.waystone") {
+      const wsFilters = {};
+      for (const [wk, on] of Object.entries(q.ws_on || {})) {
+        const wv = Math.round(Number((q.ws_val || {})[wk] || 0));
+        if (on && wv > 0) wsFilters[wk] = wv;
+      }
+      qoptsOut.waystone_filters = wsFilters;
+      qoptsOut.waystone_filters_explicit = true;
     }
     const dpsMin = equipFilters.dps || null;
     return { filters, dpsMin, qoptsOut };
@@ -1105,10 +1375,18 @@
     const slot = document.getElementById("hud-trade-slot");
     if (slot) slot.innerHTML = buildTradePanelHtml(res.market_quote, res.trade, res.parsed, true);
 
+    const tierQopts = Object.assign({}, buildOutboundQueryPayload().qoptsOut, {
+      equip_filters: row.equip_filters || {},
+    });
+    if (row.waystone_filters && typeof row.waystone_filters === "object") {
+      tierQopts.waystone_filters = Object.assign({}, row.waystone_filters);
+      tierQopts.waystone_filters_explicit = true;
+    }
+    if (typeof row.same_base === "boolean") {
+      tierQopts.same_base = row.same_base;
+    }
     const parsedWithOpts = Object.assign({}, res.parsed, {
-      _query_opts: Object.assign({}, buildOutboundQueryPayload().qoptsOut, {
-        equip_filters: row.equip_filters || {},
-      }),
+      _query_opts: tierQopts,
     });
     const resp = await apiCall("popup_query_mods", parsedWithOpts, row.filters || [], row.dps_min ?? null);
     if (seq !== STATE.querySeq) return;
@@ -1221,7 +1499,7 @@
     const metaBits = [];
     if (l.ilvl) metaBits.push(`物等 ${l.ilvl}`);
     if (l.sockets > 0) metaBits.push(`${l.sockets} 孔`);
-    if (l.quality > 0) metaBits.push(`品质 +${l.quality}%`);
+    if (l.quality > 0) metaBits.push(`<span class="hc-qual">品质 +${l.quality}%</span>`);
     if (ic && ic.affix_summary) metaBits.push(`<span class="hc-affix-tag">${esc(ic.affix_summary)}</span>`);
     if (l.corrupted) metaBits.push(`<span style="color:var(--crimson);font-weight:700">已腐化</span>`);
     if (l.age_text) metaBits.push(`上架 ${esc(l.age_text)}`);
@@ -1485,6 +1763,10 @@
     // EE2 interactive filter controls
     toggleChip,
     setChipNum,
+    quickToggleQuality20,
+    focusQualityInput,
+    toggleWsChip,
+    setWsNum,
     toggleEquipChip,
     setEquipNum,
     cycleCorrupted,

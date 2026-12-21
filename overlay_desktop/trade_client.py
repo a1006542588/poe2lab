@@ -380,12 +380,14 @@ _PROP_LINE_RE = re.compile(
     r"physical damage|elemental damage|lightning damage|fire damage|cold damage|chaos damage|"
     r"critical hit chance|attacks per second|reload time|weapon range|"
     r"armour|evasion rating|energy shield|block chance|spirit|charm slots|"
-    r"waystone tier|waystone drop chance|monster level|area level|grants skill|note|"
+    r"waystone tier|waystone drop chance|item rarity|monster pack size|pack size|monster rarity|rare monsters|monster effectiveness|magic monsters|revives available|available revives|monster level|area level|grants skill|note|"
     r"需求|需要|等级|等級|技能宝石等级|技能寶石等級|精魂宝石等级|辅助宝石等级|力量|敏捷|智慧|智能|插槽|物品等级|物品等級|堆叠数量|堆疊數量|品质|品質|"
     r"物理伤害|物理傷害|元素伤害|元素傷害|闪电伤害|閃電傷害|火焰伤害|火焰傷害|冰霜伤害|冰冷伤害|冰冷傷害|混沌伤害|混沌傷害|"
     r"暴击率|暴擊率|暴击几率|暴擊機率|基础暴击率|基礎暴擊率|攻击速度|攻擊速度|每秒攻击次数|每秒攻擊次數|装填时间|裝填時間|武器范围|武器範圍|射程|"
     r"护甲|護甲|闪避值|閃避值|闪避|閃避|能量护盾|能量護盾|格挡几率|格擋機率|精魂|护符栏位|護符欄位|魔力消耗|充能|持续时间|持續時間|恢复|恢復|"
-    r"引路石阶数|換界石階級|换界石阶级|引路石掉落几率|換界石掉落機率|怪物等级|怪物等級|区域等级|區域等級|赋予技能|給予技能|备注|備註"
+    r"引路石阶数|換界石階級|换界石阶级|引路石掉落几率|引路石掉落機率|引路石掉落率|换界石掉落几率|换界石掉落機率|換界石掉落几率|換界石掉落機率|換界石掉落率|"
+    r"物品稀有度|怪物群规模|怪物群規模|怪物群落规模|怪物群落規模|怪物群大小|怪物稀有度|稀有怪物|怪物效能|魔法怪物|复活次数|復活次數|可用复活次数|可用復活次數|"
+    r"怪物等级|怪物等級|区域等级|區域等級|赋予技能|給予技能|备注|備註"
     r")\s*(?:[:：]|$)"
     r")",
     re.I,
@@ -1300,6 +1302,7 @@ def _extract_listing_item_card(item_obj: dict[str, Any], *, is_cn: bool = False)
 
     it_qual = 0
     it_spirit = 0
+    waystone_props: dict[str, int] = {}
     prop_extras: list[str] = []
     for prop in (item_obj.get("properties") or []):
         pname = _clean_poe_markup(str(prop.get("name") or "")).strip()
@@ -1308,6 +1311,7 @@ def _extract_listing_item_card(item_obj: dict[str, Any], *, is_cn: bool = False)
         if not pval:
             continue
         pl = pname.lower()
+        ptype = prop.get("type")
         nums_p = _NUM_RE.findall(pval)
         if "quality" in pl or "品质" in pl or "品質" in pl:
             if nums_p:
@@ -1316,12 +1320,39 @@ def _extract_listing_item_card(item_obj: dict[str, Any], *, is_cn: bool = False)
             if nums_p:
                 it_spirit = int(abs(float(nums_p[0])))
             props_summary.append({"k": "精魂", "v": pval})
+        elif "item rarity" in pl or "物品稀有度" in pl or ptype == 3:
+            if nums_p:
+                waystone_props["iir"] = int(abs(float(nums_p[0])))
+            props_summary.append({"k": "稀有度", "v": pval})
+        elif "pack size" in pl or "怪物群规模" in pl or "怪物群規模" in pl or "怪物群落规模" in pl or "怪物群大小" in pl or ptype == 4:
+            if nums_p:
+                waystone_props["packsize"] = int(abs(float(nums_p[0])))
+            props_summary.append({"k": "群规模", "v": pval})
+        elif "monster rarity" in pl or "rare monsters" in pl or "怪物稀有度" in pl or "稀有怪物" in pl or ptype == 103:
+            if nums_p:
+                waystone_props["rare_monsters"] = int(abs(float(nums_p[0])))
+            props_summary.append({"k": "怪稀有", "v": pval})
+        elif "waystone drop chance" in pl or "引路石掉落" in pl or "换界石掉落" in pl or "換界石掉落" in pl or ptype == 66:
+            if nums_p:
+                waystone_props["drop_chance"] = int(abs(float(nums_p[0])))
+            props_summary.append({"k": "掉率", "v": pval})
+        elif "monster effectiveness" in pl or "magic monsters" in pl or "怪物效能" in pl or "魔法怪物" in pl:
+            if nums_p:
+                waystone_props["magic_monsters"] = int(abs(float(nums_p[0])))
+            props_summary.append({"k": "效能", "v": pval})
+        elif "revives" in pl or "复活次数" in pl or "復活次數" in pl or ptype == 98:
+            if nums_p:
+                rv_i = int(abs(float(nums_p[0])))
+                waystone_props["revives"] = rv_i
+                prop_extras.append(f"复活 {rv_i}次")
         elif "attacks per second" in pl or "每秒攻击" in pl:
             prop_extras.append(f"攻速 {pval}")
         elif "critical" in pl or "暴击几率" in pl:
             prop_extras.append(f"暴击 {pval}")
-        elif "waystone tier" in pl or "引路石" in pl:
+        elif "waystone tier" in pl or "引路石阶数" in pl or "换界石阶级" in pl or "換界石階級" in pl:
             prop_extras.append(f"T{pval}")
+        elif "monster level" in pl or "怪物等级" in pl or "怪物等級" in pl:
+            prop_extras.append(f"怪Lv.{pval}")
         elif "level" in pl and frame_type == 4:
             prop_extras.append(f"Lv.{pval}")
 
@@ -1462,7 +1493,8 @@ def _extract_listing_item_card(item_obj: dict[str, Any], *, is_cn: bool = False)
         "rarity": rarity_cls,
         "quality": it_qual,
         "spirit": it_spirit,
-        "props_summary": props_summary[:5],
+        "waystone_props": waystone_props,
+        "props_summary": props_summary[:6],
         "prop_extras": prop_extras[:3],
         "affix_summary": affix_summary,
         "groups": {
@@ -2480,6 +2512,24 @@ While this item is active in your inventory your next Chaos Orb will remove the 
 堆叠数量: 5/20
 --------
 重置一件物品上随机词缀的数值""",
+    "cn_waystone": """物品类别: 引路石
+稀 有 度: 稀有
+无尽迷途
+引路石 (15 阶)
+--------
+引路石阶数: 15
+复活次数: 1
+物品稀有度: +24% (augmented)
+怪物群规模: +20% (augmented)
+怪物稀有度: +18% (augmented)
+引路石掉落几率: +90% (augmented)
+--------
+物品等级: 81
+--------
+怪物伤害提高 25%
+怪物攻击和施法速度提高 18%
+怪物造成的物理伤害有 28% 额外作为闪电伤害
+区域内有更多稀有怪物""",
 }
 
 
@@ -2756,6 +2806,12 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     gem_level = 0
     sockets = 0
     waystone_tier = 0
+    ws_iir = 0
+    ws_packsize = 0
+    ws_rare_monsters = 0
+    ws_drop_chance = 0
+    ws_magic_monsters = 0
+    ws_revives: int | None = None
     tablet_uses = 0
     area_level = 0
     delirious_pct = 0
@@ -2826,6 +2882,64 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
             m_wst = re.match(r"^(?:waystone tier|引路石阶数|換界石階級|换界石阶级)\s*[:：]\s*(\d+)", ln, re.I)
             if m_wst:
                 waystone_tier = max(waystone_tier, int(m_wst.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            # 引路石核心 4 维收益 + 怪物效能 + 复活次数（必须在 _PROP_LINE_RE 与冒号过滤前优先提取，支持中简/繁/英及 (augmented)/(增幅)）
+            ln_ws_clean = _strip_roll_ranges(ln)
+            m_ws_iir = re.match(r"^(?:item rarity|物品稀有度)\s*[:：]\s*\+?(\d+)\s*%?", ln_ws_clean, re.I)
+            if m_ws_iir:
+                ws_iir = max(ws_iir, int(m_ws_iir.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            m_ws_pack = re.match(
+                r"^(?:monster pack size|pack size|怪物群规模|怪物群規模|怪物群落规模|怪物群落規模|怪物群大小)\s*[:：]\s*\+?(\d+)\s*%?",
+                ln_ws_clean,
+                re.I,
+            )
+            if m_ws_pack:
+                ws_packsize = max(ws_packsize, int(m_ws_pack.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            m_ws_rare = re.match(
+                r"^(?:monster rarity|rare monsters|怪物稀有度|稀有怪物)\s*[:：]\s*\+?(\d+)\s*%?",
+                ln_ws_clean,
+                re.I,
+            )
+            if m_ws_rare:
+                ws_rare_monsters = max(ws_rare_monsters, int(m_ws_rare.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            m_ws_drop = re.match(
+                r"^(?:waystone drop chance|引路石掉落几率|引路石掉落機率|引路石掉落率|换界石掉落几率|换界石掉落機率|換界石掉落几率|換界石掉落機率|換界石掉落率)\s*[:：]\s*\+?(\d+)\s*%?",
+                ln_ws_clean,
+                re.I,
+            )
+            if m_ws_drop:
+                ws_drop_chance = max(ws_drop_chance, int(m_ws_drop.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            m_ws_eff = re.match(
+                r"^(?:monster effectiveness|magic monsters|怪物效能|魔法怪物)\s*[:：]\s*\+?(\d+)\s*%?",
+                ln_ws_clean,
+                re.I,
+            )
+            if m_ws_eff:
+                ws_magic_monsters = max(ws_magic_monsters, int(m_ws_eff.group(1)))
+                meta_lines.append(ln)
+                is_meta_blk = True
+                continue
+            m_ws_rev = re.match(
+                r"^(?:revives available|available revives|revives|复活次数|復活次數|可用复活次数|可用復活次數)\s*[:：]\s*\+?(\d+)",
+                ln_ws_clean,
+                re.I,
+            )
+            if m_ws_rev:
+                ws_revives = int(m_ws_rev.group(1))
                 meta_lines.append(ln)
                 is_meta_blk = True
                 continue
@@ -3041,9 +3155,75 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         elif trade2_category == "weapon.sceptre" and local_stats["spirit"] >= 120:
             auto_equip_filters["spirit"] = int(math.floor(local_stats["spirit"] * 0.85))
 
-    # P2-2: auto_checked 1:1 严格同步 auto_filter_eligible（仅稀有装备 + 魔法碑牌/珠宝自动预选！）
+    # 若剪贴板已识别出引路石阶数或掉率，但 item_class 缺失，补全 trade2_category = "map.waystone"
+    if not trade2_category and (waystone_tier > 0 or ws_drop_chance > 0):
+        trade2_category = "map.waystone"
+    if trade2_category == "map.waystone" and waystone_tier == 0 and 65 <= area_level <= 80:
+        waystone_tier = area_level - 64
+
+    # 引路石（Waystone）4 维打宝收益评估与 auto_waystone_filters（温柔 ~85% 下限防 0 挂单）
+    waystone_stats: dict[str, Any] = {}
+    auto_waystone_filters: dict[str, int] = {}
+    if trade2_category == "map.waystone":
+        if ws_iir >= 20:
+            auto_waystone_filters["map_iir"] = max(15, int(math.floor(ws_iir * 0.85)))
+        if ws_packsize >= 15:
+            auto_waystone_filters["map_packsize"] = max(10, int(math.floor(ws_packsize * 0.85)))
+        if ws_rare_monsters >= 15:
+            auto_waystone_filters["map_rare_monsters"] = max(10, int(math.floor(ws_rare_monsters * 0.85)))
+        if ws_drop_chance >= 150 or (not auto_waystone_filters and ws_drop_chance >= 80):
+            auto_waystone_filters["map_bonus"] = int(math.floor(ws_drop_chance * 0.85))
+
+        hi_core_cnt = int(ws_iir >= 20) + int(ws_packsize >= 15) + int(ws_rare_monsters >= 15)
+        very_hi_cnt = int(ws_iir >= 40) + int(ws_packsize >= 25) + int(ws_rare_monsters >= 25)
+        juice_score = min(
+            100,
+            int(
+                round(
+                    ws_iir * 1.15
+                    + ws_rare_monsters * 1.10
+                    + ws_packsize * 1.05
+                    + min(30.0, ws_drop_chance * 0.12)
+                    + delirious_pct * 0.40
+                )
+            ),
+        )
+        if (
+            very_hi_cnt >= 2
+            or (ws_iir >= 50 and (ws_packsize >= 18 or ws_rare_monsters >= 18))
+            or (hi_core_cnt >= 3 and juice_score >= 82)
+        ):
+            juice_grade = "顶配打宝图"
+            juice_summary = "物品稀有度/群规模/怪物稀有度三重高乘区，通货与暗金掉落溢价极高，优先按同收益多维精查"
+        elif hi_core_cnt >= 2 or ws_iir >= 35:
+            juice_grade = "高收益打宝图"
+            juice_summary = "核心打宝乘区（物品稀有度/群规模/怪物稀有度）突出，市价明显高于同阶普通底图"
+        elif ws_drop_chance >= 180:
+            juice_grade = "高续航掉图"
+            juice_summary = f"引路石掉落几率高达 +{ws_drop_chance}%，适合堡垒/保图续航，按高掉率溢价查价"
+        elif hi_core_cnt >= 1 or ws_drop_chance >= 100:
+            juice_grade = "常规刷图"
+            juice_summary = "具备基础掉宝或续航加成，价格接近同阶均价，可对比同阶底价快速定价"
+        else:
+            juice_grade = "普通底图"
+            juice_summary = "打宝乘区较低，主要按同阶引路石底价交易"
+
+        waystone_stats = {
+            "iir": ws_iir,
+            "packsize": ws_packsize,
+            "rare_monsters": ws_rare_monsters,
+            "drop_chance": ws_drop_chance,
+            "magic_monsters": ws_magic_monsters,
+            "revives": ws_revives,
+            "mod_count": len(explicits),
+            "juice_score": juice_score,
+            "juice_grade": juice_grade,
+            "juice_summary": juice_summary,
+        }
+
+    # P2-2: auto_checked 1:1 严格同步 auto_filter_eligible（仅稀有装备 + 魔法碑牌/珠宝自动预选；引路石由 4 维 map_filters 驱动，严禁自动勾随机显性文字词缀！）
     auto_filter_eligible = (
-        rarity_zh == "稀有"
+        (rarity_zh == "稀有" and trade2_category != "map.waystone")
         or (rarity_zh == "魔法" and trade2_category in ("map.tablet", "jewel"))
     )
     is_attack_wep = trade2_category in _ATTACK_WEAPON_CATS
@@ -3104,6 +3284,8 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         "gem_level": gem_level,
         "sockets": sockets,
         "waystone_tier": waystone_tier,
+        "waystone_stats": waystone_stats,
+        "auto_waystone_filters": auto_waystone_filters,
         "tablet_uses": tablet_uses,
         "area_level": area_level,
         "delirious_pct": delirious_pct,
@@ -4843,6 +5025,7 @@ class TradeClient:
             and not is_recognized_tablet_base
             and (" " in q_base or "的" in q_base or "之" in q_base or " of " in q_base.lower())
         )
+        eff_ws_filters: dict[str, int] = {}
 
         if rarity == "传奇":
             type_f["rarity"] = {"option": "unique"}
@@ -4906,17 +5089,63 @@ class TradeClient:
             if dps_min and dps_min > 0 and "dps" not in equip_f:
                 equip_f["dps"] = {"min": round(float(dps_min), 1)}
 
-            has_smart_filter = bool(stat_filters or equip_f)
+            # 引路石（Waystone）4 维收益 + 怪物效能 + 复活次数 map_filters 精确装配
+            _ws_filter_keys = ("map_iir", "map_packsize", "map_rare_monsters", "map_bonus", "map_magic_monsters", "map_revives")
+            has_flat_ws = any(f"{wk}_min" in qopts for wk in _ws_filter_keys)
+            has_nested_ws = isinstance(qopts.get("waystone_filters"), dict)
+            ws_filters_explicit = bool(qopts.get("waystone_filters_explicit")) or has_flat_ws or has_nested_ws
+            if cat_opt == "map.waystone" or waystone_tier > 0:
+                if ws_filters_explicit:
+                    if has_nested_ws:
+                        for wk in _ws_filter_keys:
+                            rv_w = qopts["waystone_filters"].get(wk)
+                            if rv_w not in (None, "", False):
+                                try:
+                                    iv_w = int(float(rv_w))
+                                    if iv_w > 0:
+                                        eff_ws_filters[wk] = iv_w
+                                except Exception:
+                                    pass
+                    for wk in _ws_filter_keys:
+                        fk = f"{wk}_min"
+                        if fk in qopts:
+                            rv_w = qopts.get(fk)
+                            if rv_w in (None, "", False, 0, "0"):
+                                eff_ws_filters.pop(wk, None)
+                            else:
+                                try:
+                                    iv_w = int(float(rv_w))
+                                    if iv_w > 0:
+                                        eff_ws_filters[wk] = iv_w
+                                    else:
+                                        eff_ws_filters.pop(wk, None)
+                                except Exception:
+                                    pass
+                else:
+                    for wk, rv_w in (parsed.get("auto_waystone_filters") or {}).items():
+                        if wk in _ws_filter_keys and rv_w not in (None, "", False):
+                            try:
+                                iv_w = int(float(rv_w))
+                                if iv_w > 0:
+                                    eff_ws_filters[wk] = iv_w
+                            except Exception:
+                                pass
+                for wk, iv_w in eff_ws_filters.items():
+                    map_f[wk] = {"min": iv_w}
+
+            has_smart_filter = bool(stat_filters or equip_f or eff_ws_filters)
             is_generic_cls = q_base.lower() in _GENERIC_ITEM_CLASSES_EN or q_base in _GENERIC_ITEM_CLASSES_ZH
             force_same_base = qopts.get("same_base")
-            if force_same_base is True and q_base and not is_generic_cls and not looks_like_magic_affix_name:
+            if cat_opt == "map.waystone" and force_same_base is not True:
+                type_f["category"] = {"option": "map.waystone"}
+            elif force_same_base is True and q_base and not is_generic_cls and not looks_like_magic_affix_name:
                 query_obj["type"] = q_base
             elif force_same_base is False and cat_opt:
                 type_f["category"] = {"option": cat_opt}
             elif has_smart_filter:
                 if cat_opt:
                     type_f["category"] = {"option": cat_opt}
-                if cat_opt in ("map.tablet", "map.waystone") and q_base and not is_generic_cls and not looks_like_magic_affix_name:
+                if cat_opt == "map.tablet" and q_base and not is_generic_cls and not looks_like_magic_affix_name:
                     query_obj["type"] = q_base
                 elif not cat_opt and q_base and not is_generic_cls and not looks_like_magic_affix_name:
                     query_obj["type"] = q_base
@@ -4938,23 +5167,36 @@ class TradeClient:
                     type_f["ilvl"] = {"min": iv}
             except Exception:
                 pass
-        if qopts.get("quality_min") not in (None, "", 0):
-            try:
-                qv = int(float(qopts["quality_min"]))
-                if qv > 0:
-                    type_f["quality"] = {"min": qv}
-            except Exception:
-                pass
-        if qopts.get("sockets_min") not in (None, "", 0):
-            try:
-                sv = int(float(qopts["sockets_min"]))
-                if sv > 0:
-                    if rarity == "宝石":
-                        misc_f["gem_sockets"] = {"min": sv}
+        if "quality_min" in qopts:
+            raw_q = qopts.get("quality_min")
+            if raw_q in (None, "", False, 0, "0"):
+                type_f.pop("quality", None)
+            else:
+                try:
+                    qv = int(float(raw_q))
+                    if qv > 0:
+                        type_f["quality"] = {"min": qv}
                     else:
-                        equip_f["rune_sockets"] = {"min": sv}
-            except Exception:
-                pass
+                        type_f.pop("quality", None)
+                except Exception:
+                    pass
+        if "sockets_min" in qopts:
+            raw_s = qopts.get("sockets_min")
+            if raw_s in (None, "", False, 0, "0"):
+                if rarity == "宝石":
+                    misc_f.pop("gem_sockets", None)
+                else:
+                    equip_f.pop("rune_sockets", None)
+            else:
+                try:
+                    sv = int(float(raw_s))
+                    if sv > 0:
+                        if rarity == "宝石":
+                            misc_f["gem_sockets"] = {"min": sv}
+                        else:
+                            equip_f["rune_sockets"] = {"min": sv}
+                except Exception:
+                    pass
         corr_opt = str(qopts.get("corrupted") or "").strip().lower()
         if corr_opt in ("true", "false"):
             misc_f["corrupted"] = {"option": corr_opt}
@@ -4964,7 +5206,7 @@ class TradeClient:
         if cat_opt == "map.waystone" or waystone_tier > 0:
             if waystone_tier > 0:
                 map_f["map_tier"] = {"min": waystone_tier, "max": waystone_tier}
-            if corrupted:
+            if corrupted and corr_opt not in ("any", "false", "true"):
                 misc_f["corrupted"] = {"option": "true"}
 
         if area_level > 0 and (
@@ -5006,6 +5248,7 @@ class TradeClient:
                 "applied_mods_count": len(stat_filters),
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
                 "applied_tablet_uses_min": applied_tablet_uses_min,
+                "applied_waystone_filters": eff_ws_filters,
                 "category": cat_opt,
                 "message": "腾讯国服官方集市需要本机 POESESSID 才能直拉精确挂单（仅存本机，在「设置」页 30 秒填入即可）。点「官盘集市 ↗」已自动带入同部位词缀条件！",
                 "listings": [],
@@ -5114,6 +5357,7 @@ class TradeClient:
                     "applied_mods_count": len(stat_filters),
                     "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
                     "applied_tablet_uses_min": applied_tablet_uses_min,
+                    "applied_waystone_filters": eff_ws_filters,
                     "applied_status": status_opt,
                     "category": cat_opt,
                     "listings": [],
@@ -5161,7 +5405,17 @@ class TradeClient:
                 it_socks = len(item_obj.get("sockets") or [])
                 it_qual = int(card_info.get("quality") or 0)
                 it_spirit = int(card_info.get("spirit") or 0)
+                ws_props = card_info.get("waystone_props") or {}
                 stats_brief: list[str] = []
+                if ws_props:
+                    if int(ws_props.get("iir") or 0) > 0:
+                        stats_brief.append(f"稀+{int(ws_props['iir'])}%")
+                    if int(ws_props.get("packsize") or 0) > 0:
+                        stats_brief.append(f"群+{int(ws_props['packsize'])}%")
+                    if int(ws_props.get("rare_monsters") or 0) > 0:
+                        stats_brief.append(f"怪+{int(ws_props['rare_monsters'])}%")
+                    if int(ws_props.get("drop_chance") or 0) > 0:
+                        stats_brief.append(f"掉+{int(ws_props['drop_chance'])}%")
                 if float(ext_obj.get("dps") or 0) >= 30:
                     stats_brief.append(f"{int(round(float(ext_obj['dps'])))}DPS")
                 if int(ext_obj.get("es") or 0) >= 50:
@@ -5196,7 +5450,8 @@ class TradeClient:
                     "corrupted": bool(item_obj.get("corrupted")),
                     "quality": it_qual,
                     "sockets": it_socks,
-                    "stats_brief": stats_brief[:3],
+                    "waystone_props": ws_props,
+                    "stats_brief": stats_brief[:4],
                     "item_card": {
                         "rarity": card_info["rarity"],
                         "props_summary": card_info["props_summary"],
@@ -5223,6 +5478,7 @@ class TradeClient:
                 "applied_mods_count": len(stat_filters),
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
                 "applied_tablet_uses_min": applied_tablet_uses_min,
+                "applied_waystone_filters": eff_ws_filters,
                 "applied_status": status_opt,
                 "category": cat_opt,
                 "summary": summary,
@@ -5373,19 +5629,20 @@ class TradeClient:
                 "volume_div": float(mkt_hit.get("volume_div") or 0),
             }
 
-        # 2) 为稀有装备与魔法先驱碑牌准备多档词缀组合方案（先本地毫秒级打分）
+        # 2) 为稀有装备、引路石与魔法先驱碑牌准备多档词缀/收益组合方案（先本地毫秒级打分）
         score_item_mods(parsed)
         t2_cat = str(parsed.get("trade2_category") or "").lower()
         is_multi_tier_eligible = bool(
             parsed.get("rarity") == "稀有"
-            or (parsed.get("rarity") == "魔法" and t2_cat == "map.tablet")
+            or (parsed.get("rarity") == "魔法" and t2_cat in ("map.tablet", "map.waystone"))
+            or (t2_cat == "map.waystone" and bool(parsed.get("auto_waystone_filters")))
         )
         brackets = build_tier_brackets(parsed) if (is_multi_tier_eligible and bool(self.cfg.get("auto_multi_tier", True))) else []
         use_multi_tier = bool(fetch_live_trade and is_multi_tier_eligible and len(brackets) >= 2)
 
-        # 构造稀有装备（及魔法碑牌/珠宝）单档回退筛选条件
+        # 构造稀有装备（及魔法碑牌/珠宝）单档回退筛选条件（引路石由 4 维 map_filters 驱动，不带随机文字词缀）
         auto_filter_eligible = (
-            parsed.get("rarity") == "稀有"
+            (parsed.get("rarity") == "稀有" and t2_cat != "map.waystone")
             or (parsed.get("rarity") == "魔法" and t2_cat in ("map.tablet", "jewel"))
         )
         auto_filters: list[dict[str, Any]] = []
@@ -5439,6 +5696,13 @@ class TradeClient:
                         "mod_labels": b["mod_labels"],
                         "filters": b["filters"],
                         "dps_min": b["dps_min"],
+                        "equip_filters": b.get("equip_filters") or {},
+                        **(
+                            {"waystone_filters": dict(b.get("waystone_filters") or {})}
+                            if "waystone_filters" in b
+                            else {}
+                        ),
+                        **({"same_base": bool(b["same_base"])} if "same_base" in b else {}),
                         "queried": False,
                         "total": 0,
                         "summary": {},
@@ -5559,11 +5823,16 @@ class TradeClient:
         base_qopts = dict(parsed.get("_query_opts")) if isinstance(parsed.get("_query_opts"), dict) else {}
 
         def _bracket_qopts(br: dict[str, Any]) -> dict[str, Any] | None:
-            if br.get("same_base"):
-                qo = dict(base_qopts)
-                qo["same_base"] = True
-                return qo
-            return base_qopts or None
+            qo = dict(base_qopts)
+            changed = False
+            if "same_base" in br:
+                qo["same_base"] = bool(br["same_base"])
+                changed = True
+            if "waystone_filters" in br:
+                qo["waystone_filters"] = dict(br.get("waystone_filters") or {})
+                qo["waystone_filters_explicit"] = True
+                changed = True
+            return qo if (qo or changed) else None
 
         results_by_key: dict[str, dict[str, Any]] = {}
         first_b = br_list[0]
@@ -5626,6 +5895,12 @@ class TradeClient:
                     "filters": b["filters"],
                     "dps_min": b["dps_min"],
                     "equip_filters": b.get("equip_filters") or {},
+                    **(
+                        {"waystone_filters": dict(b.get("waystone_filters") or {})}
+                        if "waystone_filters" in b
+                        else {}
+                    ),
+                    **({"same_base": bool(b["same_base"])} if "same_base" in b else {}),
                     "queried": False,
                     "total": 0,
                     "summary": {},
@@ -5656,6 +5931,12 @@ class TradeClient:
                 "filters": b["filters"],
                 "dps_min": b["dps_min"],
                 "equip_filters": b.get("equip_filters") or {},
+                **(
+                    {"waystone_filters": dict(b.get("waystone_filters") or {})}
+                    if "waystone_filters" in b
+                    else {}
+                ),
+                **({"same_base": bool(b["same_base"])} if "same_base" in b else {}),
                 "queried": bool(tr.get("queried")),
                 "total": tot,
                 "summary": sm,
@@ -5696,6 +5977,18 @@ class TradeClient:
             ce = float((core_row.get("summary") or {}).get("fair_median_ex") or 0)
             base_str = f"{cd:.2f} D" if cd >= 0.2 else f"{ce:.0f} E"
             premium_note = f"👑 全核组合当前市场 0 挂单（孤品/极品），建议以「核心双轴 {base_str}」为底价上浮 30%–100% 挂售！"
+        else:
+            ws_exact_row = next((r for r in matrix if r["key"] == "ws_exact" and r.get("listings")), None)
+            ws_floor_row = next((r for r in matrix if r["key"] == "ws_floor" and r.get("listings")), None)
+            if ws_exact_row and ws_floor_row:
+                we = float((ws_exact_row.get("summary") or {}).get("fair_median_ex") or 0)
+                fe = float((ws_floor_row.get("summary") or {}).get("fair_median_ex") or 0)
+                wd = float((ws_exact_row.get("summary") or {}).get("fair_median_div") or 0)
+                fd = float((ws_floor_row.get("summary") or {}).get("fair_median_div") or 0)
+                if we > fe * 1.35 and (we - fe) >= 2.0:
+                    w_str = f"{wd:.2f} D" if wd >= 0.2 else f"{we:.0f} E"
+                    f_str = f"{fd:.2f} D" if fd >= 0.2 else f"{fe:.0f} E"
+                    premium_note = f"🗺️ 引路石打宝溢价：同收益均价 {w_str}，较同阶底价 ({f_str}) 明显溢价，切勿按底图价格甩卖！"
 
         return primary_trade, matrix, premium_note
 
@@ -6015,7 +6308,8 @@ class TradeClient:
         t2_cat_pv = str(parsed.get("trade2_category") or "").lower()
         is_mt_pv = bool(
             parsed.get("rarity") == "稀有"
-            or (parsed.get("rarity") == "魔法" and t2_cat_pv == "map.tablet")
+            or (parsed.get("rarity") == "魔法" and t2_cat_pv in ("map.tablet", "map.waystone"))
+            or (t2_cat_pv == "map.waystone" and bool(parsed.get("auto_waystone_filters")))
         )
         brackets = build_tier_brackets(parsed) if (is_mt_pv and bool(self.cfg.get("auto_multi_tier", True))) else []
         mkt_hit = self._find_market_item(
@@ -6074,6 +6368,12 @@ class TradeClient:
                 "filters": b["filters"],
                 "dps_min": b["dps_min"],
                 "equip_filters": b.get("equip_filters") or {},
+                **(
+                    {"waystone_filters": dict(b.get("waystone_filters") or {})}
+                    if "waystone_filters" in b
+                    else {}
+                ),
+                **({"same_base": bool(b["same_base"])} if "same_base" in b else {}),
                 "queried": False,
                 "total": 0,
                 "summary": {},

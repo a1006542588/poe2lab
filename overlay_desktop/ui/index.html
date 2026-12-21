@@ -1550,7 +1550,18 @@
                   <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.copyRegex()">复制正则</button>
                 </div>
               </div>
-              <input type="text" id="regex-output" class="mono selectable" readonly placeholder="勾选上方词缀自动生成游戏搜索框正则…" />
+              <input type="text" id="regex-output" class="mono selectable" placeholder="勾选上方词缀自动生成，或直接粘贴/微调游戏搜索框正则…" oninput="PoE2OverlayUI.onRegexOutputInput(this.value)" />
+              <div class="regex-save-bar">
+                <input type="text" id="regex-preset-name" maxlength="24" placeholder="给当前正则起个名（如：锐眼避坑 / 9词高收益）" onkeydown="if(event.key==='Enter'){event.preventDefault();PoE2OverlayUI.saveRegexPreset();}" />
+                <button type="button" class="btn btn-sm regex-save-btn" id="btn-regex-save" onclick="PoE2OverlayUI.saveRegexPreset()">💾 保存正则</button>
+              </div>
+              <div class="regex-save-section">
+                <div class="regex-save-head">
+                  <span id="regex-saved-count">已保存方案 (0/16)</span>
+                  <span class="muted regex-save-sync-hint">自动保存 · 重启不丢失</span>
+                </div>
+                <div id="regex-saved-list" class="regex-save-list"></div>
+              </div>
             </div>
           </div>
         </section>
