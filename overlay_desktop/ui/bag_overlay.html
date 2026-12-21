@@ -19,6 +19,7 @@
       --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
       background: #0B0910;
@@ -263,7 +264,7 @@
     <div class="top-switcher pywebview-drag-region">
       <div class="panel-pills" role="tablist" aria-label="浮层功能切换">
         <button type="button" class="panel-pill on-val" id="panel-pill-valuation" role="tab" aria-selected="true" onclick="BagOverlay.switchPanel('valuation')">💰 碑牌/背包估价</button>
-        <button type="button" class="panel-pill" id="panel-pill-waystone" role="tab" aria-selected="false" onclick="BagOverlay.switchPanel('waystone_mods')">🗺️ 引路石词缀数直显 (国际服)</button>
+        <button type="button" class="panel-pill" id="panel-pill-waystone" role="tab" aria-selected="false" hidden onclick="BagOverlay.switchPanel('waystone_mods')">🗺️ 引路石词缀数直显 (国际服)</button>
       </div>
       <div class="top-right-tools">
         <span class="realm-tag" id="top-realm-tag">国际服 Global</span>
@@ -314,7 +315,7 @@
         </div>
         <div class="btn-row" style="justify-content:flex-end">
           <button type="button" class="mini-btn" onclick="BagOverlay.aiScanRegion()" title="一键 AI 视觉截框估价（免 POESESSID，直接扫描下方校准框内的游戏背包/仓库）">AI截框</button>
-          <button type="button" class="mini-btn" onclick="BagOverlay.syncApi()" title="国际服 PoE2 角色背包 API 同步（自动拦截 1 代旧角色）">API</button>
+          <button type="button" class="mini-btn" id="btn-bag-sync-api" hidden onclick="BagOverlay.syncApi()" title="国际服 PoE2 角色背包 API 同步（待官方 OAuth 审核后重新开放）">API</button>
           <button type="button" class="mini-btn" onclick="BagOverlay.loadDemo()">演示</button>
           <button type="button" class="mini-btn" onclick="BagOverlay.clearBag()">清空</button>
           <button type="button" class="mini-btn" onclick="BagOverlay.openGuide()" title="打开 1.0 全8大碑牌洗词缀/做装指南">攻略</button>
@@ -409,39 +410,38 @@
       }
 
       function applyPanelModeUI(mode) {
-        PANEL_MODE = mode === "waystone_mods" ? "waystone_mods" : "valuation";
-        const isWs = PANEL_MODE === "waystone_mods";
+        // 国际服引路石 API 直读暂已隐藏，待 GGG 官方 OAuth API 审批通过后重新开放
+        PANEL_MODE = "valuation";
+        const isWs = false;
         const shell = document.getElementById("bar-shell");
         if (shell) shell.classList.toggle("ws-mode", isWs);
 
         const pVal = document.getElementById("pane-valuation");
         const pWs = document.getElementById("pane-waystone");
-        if (pVal) pVal.hidden = isWs;
-        if (pWs) pWs.hidden = !isWs;
+        if (pVal) pVal.hidden = false;
+        if (pWs) pWs.hidden = true;
 
         const bVal = document.getElementById("panel-pill-valuation");
         const bWs = document.getElementById("panel-pill-waystone");
         if (bVal) {
-          bVal.className = "panel-pill" + (!isWs ? " on-val" : "");
-          bVal.setAttribute("aria-selected", !isWs ? "true" : "false");
+          bVal.className = "panel-pill on-val";
+          bVal.setAttribute("aria-selected", "true");
         }
         if (bWs) {
-          bWs.className = "panel-pill" + (isWs ? " on-ws" : "");
-          bWs.setAttribute("aria-selected", isWs ? "true" : "false");
+          bWs.hidden = true;
+          bWs.className = "panel-pill";
+          bWs.setAttribute("aria-selected", "false");
         }
 
         const ckBtn = document.getElementById("btn-ws-cookie-hint");
-        if (ckBtn) {
-          const showCk = isWs && WS_SNAP && !WS_SNAP.is_cn_realm && !WS_SNAP.has_poesessid;
-          ckBtn.hidden = !showCk;
-        }
+        if (ckBtn) ckBtn.hidden = true;
       }
 
       function updateRealmBadge(realm) {
         const isCn = String(realm || "").toLowerCase() === "cn";
         const tag = document.getElementById("top-realm-tag");
         if (tag) {
-          tag.textContent = isCn ? "国服 CN · 词缀直显仅国际服" : "国际服 Global";
+          tag.textContent = isCn ? "国服 CN" : "国际服 Global";
           tag.className = "realm-tag" + (isCn ? " cn" : "");
         }
       }

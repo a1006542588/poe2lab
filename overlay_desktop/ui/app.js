@@ -351,16 +351,9 @@
       cBadge.className = "pill realm-block-badge" + (isCn ? " pill-crimson" : "");
     }
 
-    // Waystone Mod-Count Overlay entry buttons: clearly gated/tagged in CN realm
+    // Waystone Mod-Count Overlay entry buttons: hidden until GGG official OAuth API is approved
     document.querySelectorAll('[data-ws-grid-btn="1"]').forEach((btn) => {
-      btn.style.opacity = isCn ? "0.68" : "1";
-      btn.title = isCn
-        ? "引路石仓库词缀数直显仅国际服官方接口支持（腾讯国服暂未开放 PoE2 仓库 API；点击可预览演示或切换国际服使用）"
-        : "国际服官方接口直读仓库/背包引路石：在图标上直接叠加超大 8词/9词 数字与致命高危警示（支持 12×12 / 24×24 四倍大仓）";
-    });
-    document.querySelectorAll('[data-ws-realm-badge="1"]').forEach((badge) => {
-      badge.textContent = isCn ? "仅国际服" : "国际服";
-      badge.className = "pill " + (isCn ? "pill-crimson" : "pill-cyan");
+      btn.hidden = true;
     });
   }
 
@@ -6944,13 +6937,7 @@
   }
 
   async function openWaystoneModOverlay() {
-    const isCn = STATE.config.realm === "cn";
-    await apiCall("ws_show_overlay", false);
-    if (isCn) {
-      toast("引路石仓库词缀数直显仅国际服官方接口支持（已打开浮层，可切回国际服直读或点「演示」预览效果）");
-    } else {
-      toast("已呼出「引路石词缀数直显」浮层：点击「拉取仓库页列表」→「一键直读词缀数」，一眼挑 8词/9词 图！");
-    }
+    toast("引路石官方接口直读暂已隐藏，待 GGG 官方 OAuth API 审批通过后重新开放。");
   }
 
   async function openMarketOverlay(prefillParams, autoSearch) {

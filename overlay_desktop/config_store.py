@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.3"
-HOTFIX_VERSION = "2.10.3.3"
+HOTFIX_VERSION = "2.10.3.4"
 PATCH_ENGINE_VERSION = "2.10.3.1"
 PATCH_ENGINE_SUMMARY = "① 新增物价补丁「通货单位与多币阶梯自定义」：自由开关神圣石(D)/混沌石(C)/崇高石(E)、按通货面值自定义阶梯切换门槛与中英文单位字，实时查看当前 D:E / D:C / C:E 汇率与名牌效果预览；② 完整覆盖 1.0 熔炉印记/先驱碑牌/传奇暗金/引路石与图标底价。"
 APP_NAME = "PoE2LabOverlay"

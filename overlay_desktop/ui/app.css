@@ -45,6 +45,8 @@
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
 }
 
+[hidden] { display: none !important; }
+
 *,
 *::before,
 *::after {
