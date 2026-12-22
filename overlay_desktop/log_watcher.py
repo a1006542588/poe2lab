@@ -1475,6 +1475,9 @@ _CN_DISK_ENTRIES = (
     "GameBabyConfig64.dat",
     "rail_game_identify.json",
     "tgp_game_info.ini",
+    "Tenio",
+    "ACE-BASE",
+    "PathOfExile_x64_KG.exe",
 )
 
 # 国际服客户端磁盘专属文件指纹（腾讯 WeGame 国服绝不会存在）
@@ -1516,17 +1519,24 @@ def classify_poe2_dir_realm(game_dir: str) -> str:
                     return "cn"
             has_bundles = (p / "Bundles2" / "_.index.bin").is_file() or (p / "Bundles2").is_dir()
             if has_bundles:
+                for cn_b2_sub in ("HighQ", "Tencent", "WeGame", "Simplified Chinese"):
+                    if (p / "Bundles2" / cn_b2_sub).exists():
+                        return "cn"
                 try:
                     for ch in p.iterdir():
                         cn_nm = ch.name.lower()
-                        if any(tok in cn_nm for tok in ("rail_user_data", "rail_api", "wegame", "tgp_game", "tenprotect", "anticheatexpert")):
+                        if any(tok in cn_nm for tok in ("rail_user_data", "rail_api", "wegame", "tgp_game", "tenprotect", "anticheatexpert", "tenio")):
                             return "cn"
                 except Exception:
                     pass
             for gfile in _GLOBAL_DISK_FILES:
                 if (p / gfile).is_file():
                     return "global"
-            # 真实存在的 PoE2 Bundles2 目录且完全不含上述 20+ 项腾讯国服必备组件 -> 必为国际服（Steam/Epic/自定义目录）
+            # 若目录位于明确腾讯平台路径（WeGameApps / rail_apps / tgp / 2002052 / 2002320 / 腾讯游戏）且不含国际服文件指纹，则判为国服！
+            low_existing = raw.replace("/", "\\").lower()
+            if any(k in low_existing for k in ("wegame", "rail_apps", "\\tgp\\", "2002052", "2002320", "腾讯游戏")):
+                return "cn"
+            # 真实存在的 PoE2 Bundles2 目录且完全不含上述 20+ 项腾讯国服必备组件及平台路径 -> 必为国际服（Steam/Epic/自定义中文目录）
             if (p / "Bundles2" / "_.index.bin").is_file():
                 return "global"
     except Exception:
@@ -1536,7 +1546,7 @@ def classify_poe2_dir_realm(game_dir: str) -> str:
     low = raw.replace("/", "\\").lower()
     if any(k in low for k in ("steamapps", "\\steam\\", "epic games", "grinding gear games")):
         return "global"
-    if any(k in low for k in ("wegame", "rail_apps", "tgp", "2002052", "腾讯游戏", "client_cn.txt")):
+    if any(k in low for k in ("wegame", "rail_apps", "tgp", "2002052", "2002320", "腾讯游戏", "client_cn.txt")):
         return "cn"
     if "steam" in low or "epic" in low:
         return "global"

@@ -239,33 +239,58 @@ _FONTIN_NORM_W: dict[str, float] = {
 }
 
 
-def _icons_dir() -> Path:
+def _icon_asset_dirs() -> list[Path]:
+    """返回图标资产候选目录列表（按热更新优先、源码次之、冻结底座 _MEIPASS 兜底去重排列）。"""
     here = Path(__file__).resolve().parent
-    # Priority 1: hotfix layer (%APPDATA%/PoE2LabOverlay/hotfix/py -> ../assets/icons)
-    for cand in (
+    meipass = Path(getattr(sys, "_MEIPASS", here))
+    exe_internal = Path(sys.executable).resolve().parent / "_internal" / "assets" / "icons"
+    raw = (
         here.parent / "assets" / "icons",
         here / "assets" / "icons",
-        Path(getattr(sys, "_MEIPASS", here)) / "assets" / "icons",
-    ):
-        if cand.is_dir():
-            return cand
-    return here / "assets" / "icons"
+        meipass / "assets" / "icons",
+        exe_internal,
+    )
+    out: list[Path] = []
+    seen: set[str] = set()
+    for d in raw:
+        k = str(d).lower()
+        if k not in seen and d.is_dir():
+            seen.add(k)
+            out.append(d)
+    return out
+
+
+def _locate_icon_asset(filename: str) -> Path | None:
+    """按文件逐层定位图标 PNG（彻底解决热更新目录仅含新增合图时屏蔽底座 15 张 Banana 图标的 Bug）。"""
+    fn = str(filename or "").strip()
+    if not fn:
+        return None
+    for d in _icon_asset_dirs():
+        p = d / fn
+        if p.is_file():
+            return p
+    return None
+
+
+def _icons_dir() -> Path:
+    dirs = _icon_asset_dirs()
+    for d in dirs:
+        if (d / "waystone_red.png").is_file() or (d / "tablet_breach.png").is_file():
+            return d
+    if dirs:
+        return dirs[0]
+    return Path(__file__).resolve().parent / "assets" / "icons"
 
 
 @lru_cache(maxsize=2)
 def _load_expedition_banana_atlas() -> Image.Image | None:
     """加载 Nano Banana 33 航海符文透明精绘合图（9x4 网格，每格 96x96 或 128x128）。"""
-    here = Path(__file__).resolve().parent
-    for cand in (
-        here.parent / "assets" / "icons" / "expedition_runes_banana.png",
-        here / "assets" / "icons" / "expedition_runes_banana.png",
-        Path(getattr(sys, "_MEIPASS", here)) / "assets" / "icons" / "expedition_runes_banana.png",
-    ):
-        if cand.is_file():
-            try:
-                return Image.open(cand).convert("RGBA")
-            except Exception:
-                continue
+    cand = _locate_icon_asset("expedition_runes_banana.png")
+    if cand and cand.is_file():
+        try:
+            return Image.open(cand).convert("RGBA")
+        except Exception:
+            return None
     return None
 
 
@@ -630,8 +655,8 @@ def _compose_tablet_image(
     def ry(v: float) -> int:
         return int(round(v * sy))
 
-    asset_p = _icons_dir() / spec["asset"]
-    use_banana = icon_style == "banana_art" and asset_p.is_file()
+    asset_p = _locate_icon_asset(spec["asset"])
+    use_banana = icon_style == "banana_art" and asset_p is not None and asset_p.is_file()
     if use_banana:
         raw_art = Image.open(asset_p).convert("RGBA")
     elif orig_im is not None:
@@ -754,8 +779,8 @@ def _compose_waystone_image(
         base_asset, num_col, glow_col = "waystone_t16.png", (255, 138, 248), (255, 42, 148)
 
     p_txt = (price_label or "").strip()[:6] if show_price else ""
-    asset_p = _icons_dir() / base_asset
-    use_banana = icon_style == "banana_art" and asset_p.is_file()
+    asset_p = _locate_icon_asset(base_asset)
+    use_banana = icon_style == "banana_art" and asset_p is not None and asset_p.is_file()
     if use_banana:
         raw_art = Image.open(asset_p).convert("RGBA")
     elif orig_im is not None:
@@ -879,8 +904,8 @@ def _compose_uncut_gem_image(
     def ry(v: float) -> int:
         return int(round(v * sy))
 
-    asset_p = _icons_dir() / spec["asset"]
-    use_banana = icon_style == "banana_art" and asset_p.is_file()
+    asset_p = _locate_icon_asset(spec["asset"])
+    use_banana = icon_style == "banana_art" and asset_p is not None and asset_p.is_file()
     if use_banana:
         raw_art = Image.open(asset_p).convert("RGBA")
     elif orig_im is not None:

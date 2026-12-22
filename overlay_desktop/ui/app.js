@@ -2874,6 +2874,40 @@
     if (typeof res.poe2_running === "boolean") {
       _updateProcAndWarnBanner(res.poe2_running, res.poe2_procs || []);
     }
+    if (res.realm_dir_mismatch !== undefined) {
+      const mismatchBar = document.getElementById("pp-realm-mismatch-bar");
+      const mismatchTxt = document.getElementById("pp-realm-mismatch-text");
+      const switchMatchBtn = document.getElementById("btn-pp-switch-match-dir");
+      if (mismatchBar) {
+        const isMismatch = res.realm_dir_mismatch === true;
+        mismatchBar.hidden = !isMismatch;
+        if (isMismatch) {
+          const isCn = (res.realm || STATE.config.realm) === "cn";
+          if (mismatchTxt) {
+            mismatchTxt.textContent = String(
+              res.error || res.realm_dir_mismatch_msg || (isCn
+                ? "当前处于「腾讯国服」，但绑定目录为「国际服」客户端！请先切换至本机国服目录。"
+                : "当前处于「国际服」，但绑定目录为「腾讯国服」客户端！请先切换至本机国际服目录。")
+            );
+          }
+          const matchDir = String(res.realm_matching_dir || "").trim();
+          if (switchMatchBtn) {
+            if (matchDir) {
+              switchMatchBtn.hidden = false;
+              switchMatchBtn.textContent = isCn ? "⚡ 一键切到本机国服目录" : "⚡ 一键切到本机国际服目录";
+              switchMatchBtn.title = matchDir;
+              switchMatchBtn.onclick = () => saveGameDir(matchDir);
+            } else {
+              switchMatchBtn.hidden = true;
+              switchMatchBtn.onclick = null;
+            }
+          }
+        }
+      }
+    }
+    if (res.state === "missing_dir") {
+      togglePatchDirDrawer(true);
+    }
 
     const pill = document.getElementById("pp-state-pill");
     const info = document.getElementById("pp-client-info");
@@ -6386,9 +6420,12 @@
     if (b) b.hidden = true;
   }
 
-  function quickUpdatePatchFromBanner() {
+  async function quickUpdatePatchFromBanner() {
     jumpToPricePatch();
-    setTimeout(() => applyPricePatchNow(), 180);
+    try {
+      await refreshPatches();
+    } catch {}
+    setTimeout(() => applyPricePatchNow(), 120);
   }
 
   function openUpdateModal() {

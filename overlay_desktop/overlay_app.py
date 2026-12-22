@@ -1200,6 +1200,8 @@ class OverlayBridgeAPI:
                 "include_tablets": False,
                 "include_affix_tiers": False,
                 "include_expedition_trials": False,
+                "include_ocean_rumours": False,
+                "include_expedition_runes": False,
                 "include_minimap_boost": False,
                 "include_item_purposes": False,
                 "include_craft_bases": False,
@@ -1525,6 +1527,14 @@ class OverlayBridgeAPI:
             res["auto_sync"] = self._app.get_auto_sync_state()
             self._app._push_js("onPricePatchAutoSyncState", res["auto_sync"])
             return res
+        except Exception as exc:
+            err_msg = f"写入补丁时发生意外异常：{str(exc)[:180]}"
+            _push_progress(100, "写入异常", err_msg, "error")
+            return {
+                "ok": False,
+                "error": err_msg,
+                "auto_sync": self._app.get_auto_sync_state(),
+            }
         finally:
             self._app._patch_op_lock.release()
 

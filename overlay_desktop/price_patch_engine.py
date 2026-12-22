@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 from typing import Any, Callable
 
@@ -2991,6 +2992,73 @@ _OCEAN_SHOWCASE_WA_IDS: tuple[str, ...] = (
 )
 
 
+def _is_clean_ocean_clue_text(s: str | None) -> bool:
+    """校验一段 UTF-16LE 字符串是否为合法可读传闻文本（排除错位半字、代理项与控制字符）。"""
+    if not s:
+        return False
+    st = s.strip()
+    if len(st) < 2 or len(st) > 160:
+        return False
+    zero_lo = 0
+    for ch in st:
+        o = ord(ch)
+        if o < 32 and ch not in "\r\n\t":
+            return False
+        if 0xD800 <= o <= 0xDFFF or o == 0xFFFD:
+            return False
+        if o > 0x0100 and (o & 0xFF) == 0:
+            zero_lo += 1
+    if zero_lo >= max(2, len(st) // 3):
+        return False
+    return True
+
+
+def _detect_ocean_clue_column(em_tbl: Datc64Table, ocean_rows: list[int]) -> int:
+    """结构化精准定位 EndgameMaps.datc64 海洋传闻字符串列（完全免疫国服/国际服译文差异与版本偏移）。"""
+    if not ocean_rows or em_tbl.row_len < 8:
+        return -1
+    ocean_set = set(ocean_rows)
+    non_ocean_rows = [r for r in range(em_tbl.row_count) if r not in ocean_set]
+    min_ocean_ok = max(8, len(ocean_rows) // 2)
+    max_non_ocean_ok = max(6, len(non_ocean_rows) // 16)
+
+    def _column_profile(off: int) -> tuple[int, int]:
+        if off < 0 or off + 8 > em_tbl.row_len:
+            return 0, len(non_ocean_rows)
+        o_ok = sum(1 for r in ocean_rows if _is_clean_ocean_clue_text(em_tbl.read_string(r, off)))
+        no_cnt = sum(1 for r in non_ocean_rows if (em_tbl.read_string(r, off) or "").strip())
+        return o_ok, no_cnt
+
+    # 1) 优先直检 PoE2 1.0 实机校准偏移 off=227（20 张海洋传闻全非空且其余 218 张全空，零语言依赖！）
+    if 227 + 8 <= em_tbl.row_len:
+        o_ok, no_cnt = _column_profile(227)
+        if o_ok >= min_ocean_ok and no_cnt <= max_non_ocean_ok:
+            return 227
+
+    # 2) 次优：在低非海洋密度候选列中用中/繁/英锚点精准匹配（彻底杜绝误命中普通全非空列如 off=218）
+    anchors = _get_ocean_clue_anchors()
+    best_anc_off, best_anc_hits = -1, 0
+    best_struct_off, best_struct_score = -1, -1
+    for off in range(0, em_tbl.row_len - 7):
+        o_ok, no_cnt = _column_profile(off)
+        if o_ok < min_ocean_ok or no_cnt > max_non_ocean_ok:
+            continue
+        anc_hits = sum(
+            1
+            for r in ocean_rows
+            if (s := em_tbl.read_string(r, off)) and _norm_key(s) in anchors
+        )
+        if anc_hits > best_anc_hits:
+            best_anc_hits, best_anc_off = anc_hits, off
+        struct_score = o_ok * 10 - no_cnt
+        if struct_score > best_struct_score:
+            best_struct_score, best_struct_off = struct_score, off
+
+    if best_anc_off >= 0 and best_anc_hits >= 2:
+        return best_anc_off
+    return best_struct_off
+
+
 def patch_endgame_maps_datc64(
     raw_bytes: bytes,
     world_areas_bytes: bytes,
@@ -3000,7 +3068,7 @@ def patch_endgame_maps_datc64(
     """安全改写 EndgameMaps.datc64 col[25]（海洋传闻 / Ocean Clues）为精准直显副本类型与挖坟高亮。
 
     通过只读基准表 `WorldAreas.datc64` (off=0 Id 列) 建立 `wa_row_idx -> WorldAreas.Id` 映射，
-    使用 `detect_string_column(227, anchors, step=1)` 动态定位传闻字符串列（兼容未来版本偏移变化），
+    结合 20 张已知海洋岛屿行的稀疏结构指纹与多语锚点自动定位传闻列（彻底免疫国服简中译文差异与未来偏移变化），
     仅改写命中 20 张海洋传闻岛屿行，其余全部行与字段 100% 逐字节保持原样。
     """
     if not raw_bytes or not world_areas_bytes:
@@ -3019,7 +3087,18 @@ def patch_endgame_maps_datc64(
     if em_tbl.row_count == 0 or em_tbl.row_len < 16:
         return raw_bytes, 0, []
 
-    clue_off = em_tbl.detect_string_column(227, _get_ocean_clue_anchors(), step=1)
+    ocean_rows = [
+        r
+        for r in range(em_tbl.row_count)
+        if 0 <= (widx := em_tbl.get_i64(r, 0)) < wa_tbl.row_count
+        and wa_id_by_row.get(widx) in OCEAN_RUMOUR_BY_WORLD_AREA_ID
+    ]
+    if not ocean_rows:
+        return raw_bytes, 0, []
+
+    clue_off = _detect_ocean_clue_column(em_tbl, ocean_rows)
+    if clue_off < 0:
+        return raw_bytes, 0, []
 
     lang_norm = str(lang or "zh_cn").strip().lower()
     if lang_norm in ("zh_tw", "traditional chinese", "tc", "tw"):
@@ -3615,6 +3694,26 @@ class PricePatchEngine:
             return "底层引擎发生内部异常 (Rust panic 101)，详情已写入日志 logs/patch_tool.log。"
         return f"退出码 {rc} (0x{u32:08X})"
 
+    @staticmethod
+    def _friendly_tool_error(raw_err: str) -> str:
+        txt = str(raw_err or "").strip()
+        if not txt:
+            return ""
+        low = txt.lower()
+        if "os error 5" in low or "access is denied" in low or "拒绝访问" in txt or "permission denied" in low:
+            return (
+                "权限不足（拒绝访问游戏目录文件）：由于游戏安装在系统受保护目录（如 C:\\Program Files）或受 WeGame/安全软件保护，"
+                f"请右键点击「流放实验室桌面助手」选择「以管理员身份运行」后再点击写入补丁！（底层原因：{txt[:140]}）"
+            )
+        if "os error 32" in low or "used by another process" in low or "另一个程序正在使用" in txt or "sharing violation" in low:
+            return (
+                "游戏文件正被其他程序占用：请先完全退出《流放之路 2》客户端、Steam / WeGame 更新下载进程或杀毒软件实时扫描后重试！"
+                f"（底层原因：{txt[:140]}）"
+            )
+        if "os error 112" in low or "not enough space" in low or "disk full" in low or "空间不足" in txt:
+            return f"磁盘剩余空间不足，请清理游戏盘或系统盘至少 1 GB 可用空间后重试！（底层原因：{txt[:140]}）"
+        return txt
+
     def _run_tool(self, args: list[str], timeout: int = 150) -> dict[str, Any]:
         exe = get_bundle_tool_exe()
         if not exe.is_file():
@@ -3636,18 +3735,21 @@ class PricePatchEngine:
                 try:
                     parsed = json.loads(last_line)
                     if isinstance(parsed, dict) and not parsed.get("ok"):
-                        self._append_tool_log(args, proc.returncode, out, stderr_txt, str(parsed.get("error") or ""))
+                        raw_e = str(parsed.get("error") or "")
+                        self._append_tool_log(args, proc.returncode, out, stderr_txt, raw_e)
+                        parsed["raw_error"] = raw_e
+                        parsed["error"] = self._friendly_tool_error(raw_e)
                     return parsed
                 except Exception:
                     pass
             if stderr_txt:
-                err_msg = f"{stderr_txt[:220]}（退出码 {proc.returncode}）"
+                err_msg = self._friendly_tool_error(f"{stderr_txt[:220]}（退出码 {proc.returncode}）")
             elif out:
-                err_msg = f"{out[:220]}（退出码 {proc.returncode}）"
+                err_msg = self._friendly_tool_error(f"{out[:220]}（退出码 {proc.returncode}）")
             else:
                 err_msg = self._explain_exit_code(proc.returncode)
             self._append_tool_log(args, proc.returncode, out, stderr_txt, err_msg)
-            return {"ok": False, "error": err_msg[:320], "exit_code": proc.returncode}
+            return {"ok": False, "error": err_msg[:360], "exit_code": proc.returncode}
         except subprocess.TimeoutExpired:
             err_msg = "处理游戏大索引文件超时，请确保硬盘空闲且游戏已完全退出后重试。"
             self._append_tool_log(args, -1, "", "", err_msg)
@@ -3857,11 +3959,39 @@ class PricePatchEngine:
         inc_craft = bool(opts.get("include_craft_bases", True))
         inc_ocean = bool(opts.get("include_ocean_rumours", True))
         inc_exp_runes = bool(opts.get("include_expedition_runes", True))
+        # 兼容 v2.10.3 底座 EXE 的「仅安装纯净汉化 (apply_pure_zh)」：旧底座未显式关闭新增的两项航海开关，
+        # 若检测到国际服汉化开启且所有旧功能模块均被显式置 False、未传入 include_expedition_runes，则保持纯净汉化模式！
+        if (
+            inc_global_zh
+            and ("include_expedition_runes" not in opts)
+            and (not inc_any_map_or_tab_icon)
+            and (not inc_uncut_gems)
+            and (not inc_arabic)
+            and (not inc_cur)
+            and (not inc_gems)
+            and (not inc_uniq)
+            and (not inc_tab)
+            and (not inc_ws)
+            and (not inc_haz)
+            and (not inc_tiers)
+            and (not inc_exp)
+            and (not inc_mini)
+            and (not inc_purp)
+            and (not inc_craft)
+            and isinstance(opts.get("custom_rules"), dict)
+            and opts["custom_rules"].get("enabled") is False
+        ):
+            inc_ocean = False
+            inc_exp_runes = False
         exp_rune_style = "classic_overlay" if str(opts.get("expedition_rune_style") or "banana_art").strip().lower() == "classic_overlay" else "banana_art"
         preserve_base_names = bool(opts.get("preserve_base_names", False))
         csd_mode = "color_only" if str(opts.get("csd_mode") or "color_and_tag") == "color_only" else "color_and_tag"
         _raw_min_ex = opts.get("min_exalted", DEFAULT_PRICE_PATCH_OPTIONS["min_exalted"])
-        min_ex = max(0.0, float(1.0 if (_raw_min_ex is None or _raw_min_ex == "") else _raw_min_ex))
+        try:
+            _min_ex_val = float(1.0 if (_raw_min_ex is None or _raw_min_ex == "") else _raw_min_ex)
+            min_ex = max(0.0, _min_ex_val) if (_min_ex_val == _min_ex_val) else 1.0
+        except Exception:
+            min_ex = 1.0
         _raw_style = str(opts.get("style") or "prefix").strip().lower()
         style = _raw_style if _raw_style in ("prefix", "suffix", "equals_suffix") else "prefix"
         currency_cfg = sanitize_price_currency_cfg(opts.get("price_currency_cfg"))
@@ -4404,11 +4534,14 @@ class PricePatchEngine:
 
             # 1.0 航海炸坟全 33 枚符文图标重绘（remnant + remnant/4k + tome + tome/4k，直接提交给 extract 跳过 avail_set 以 100% 兼容旧底座 EXE！）
             exp_rune_dds_list: list[str] = []
+            exp_rune_hdr_set: set[str] = set()
             if (not price_only) and inc_exp_runes and render_expedition_rune_rgba is not None:
                 for vp in all_expedition_rune_paths(include_tome=True):
                     extract_paths.append(vp)
                     if vp.endswith(".dds"):
                         exp_rune_dds_list.append(vp)
+                    elif vp.endswith(".dds.header"):
+                        exp_rune_hdr_set.add(vp)
 
             extract_paths = sorted(set(extract_paths))
             if not extract_paths:
@@ -4589,14 +4722,37 @@ class PricePatchEngine:
                             "--out", str(ext_dir),
                             "--paths-file", str(paths_file),
                         ],
-                        timeout=150,
+                        timeout=240,
                     )
                     if not ext_res.get("ok"):
-                        err_txt = str(ext_res.get("error") or "")
+                        err_txt = str(ext_res.get("raw_error") or ext_res.get("error") or "")
                         err_low = err_txt.lower()
-                        # 若极少数精简测试固件缺少 Tiny.V* 或 uiimages 分包，允许对可选附加资产降级，但核心数据表仍强校验！
-                        optional_paths = icon_hdr_set | set(bookmark_dds_list) | bookmark_hdr_set | ({WAYSTONE_SUBGROUPS_PATH} if use_waystone_subgroups else set())
-                        if optional_paths and any(tok in err_low for tok in ("tiny.", "uiimages")):
+                        # 允许可选附加纹理/非核心资产（航海 33 符文标清/4K、宝石书签、伴生缩略图、引路石仓页、海洋传闻等）在缺失 HighQ/4K 分包的精简或国服客户端上优雅降级，核心物价与词缀数据表仍严格强校验！
+                        optional_paths = (
+                            icon_hdr_set
+                            | set(bookmark_dds_list)
+                            | bookmark_hdr_set
+                            | set(exp_rune_dds_list)
+                            | exp_rune_hdr_set
+                            | ({WAYSTONE_SUBGROUPS_PATH} if use_waystone_subgroups else set())
+                            | set(ocean_map_lang_by_path.keys())
+                            | ({EN_WORLD_AREAS_REF_VPATH} if ocean_map_lang_by_path else set())
+                        )
+                        is_missing_bundle_err = any(
+                            tok in err_low
+                            for tok in (
+                                "tiny.",
+                                "uiimages",
+                                "streaming/",
+                                "highq",
+                                "not found",
+                                "failed reading bundle",
+                                "cannot find the file",
+                                "os error 2",
+                                "os error 3",
+                            )
+                        )
+                        if optional_paths and is_missing_bundle_err and "[third_party_bundle_missing]" not in err_low:
                             fb_res = self._run_tool(
                                 [
                                     "extract",
@@ -4606,7 +4762,7 @@ class PricePatchEngine:
                                     "--paths-file", str(paths_file),
                                     "--skip-missing-bundles",
                                 ],
-                                timeout=150,
+                                timeout=240,
                             )
                             if fb_res.get("ok"):
                                 missing_bp = set(str(x).lower() for x in (fb_res.get("missing_bundle_paths") or []))
@@ -4729,14 +4885,18 @@ class PricePatchEngine:
                     lp_hdr = extracted_map.get(vp_dds + ".header")
                     orig_dds = lp_dds.read_bytes()
                     orig_hdr = lp_hdr.read_bytes() if lp_hdr else None
-                    new_dds, new_hdr, ok_ic = patch_icon_dds_and_header(
-                        vp_dds,
-                        orig_dds,
-                        orig_hdr,
-                        icon_style=icon_style,
-                        price_label=icon_prices.get(vp_dds, ""),
-                        show_price=icon_show_price,
-                    )
+                    try:
+                        new_dds, new_hdr, ok_ic = patch_icon_dds_and_header(
+                            vp_dds,
+                            orig_dds,
+                            orig_hdr,
+                            icon_style=icon_style,
+                            price_label=icon_prices.get(vp_dds, ""),
+                            show_price=icon_show_price,
+                        )
+                    except Exception as ic_exc:
+                        self._append_tool_log(["icon_patch", vp_dds], -3, "", "", str(ic_exc))
+                        continue
                     if ok_ic and new_dds != orig_dds:
                         _stage(vp_dds, new_dds)
                         stats["icons_patched"] += 1
@@ -4797,7 +4957,11 @@ class PricePatchEngine:
                         if w_bm <= 0 or h_bm <= 0 or not dec_rgba_p.is_file():
                             continue
                         orig_rgba = dec_rgba_p.read_bytes()
-                        new_rgba = bm_renderer(tier, w_bm, h_bm, orig_rgba=orig_rgba)
+                        try:
+                            new_rgba = bm_renderer(tier, w_bm, h_bm, orig_rgba=orig_rgba)
+                        except Exception as bm_exc:
+                            self._append_tool_log(["bookmark_render", vp_bm], -3, "", "", str(bm_exc))
+                            continue
                         if len(new_rgba) != w_bm * h_bm * 4:
                             continue
                         rnd_rgba_p = bm_rnd_dir / f"bm_{idx_bm}.rgba"
@@ -4894,14 +5058,18 @@ class PricePatchEngine:
                             continue
                     if w_er <= 0 or h_er <= 0:
                         continue
-                    new_rgba = render_expedition_rune_rgba(
-                        rkey,
-                        w_er,
-                        h_er,
-                        orig_rgba=orig_bytes_er,
-                        style=exp_rune_style,
-                        lang=er_lang,
-                    )
+                    try:
+                        new_rgba = render_expedition_rune_rgba(
+                            rkey,
+                            w_er,
+                            h_er,
+                            orig_rgba=orig_bytes_er,
+                            style=exp_rune_style,
+                            lang=er_lang,
+                        )
+                    except Exception as er_exc:
+                        self._append_tool_log(["expedition_rune_render", vp_er], -3, "", "", str(er_exc))
+                        continue
                     if len(new_rgba) != w_er * h_er * 4:
                         continue
                     rnd_p = er_rnd_dir / f"er_{idx_er}.rgba"
@@ -4930,7 +5098,7 @@ class PricePatchEngine:
                 if er_enc_manifest:
                     er_enc_mf_path = work_dir / "er_encode_manifest.json"
                     er_enc_mf_path.write_text(json.dumps(er_enc_manifest), encoding="utf-8")
-                    er_enc_res = self._run_tool(["encode-bc7-batch", "--manifest", str(er_enc_mf_path)], timeout=180)
+                    er_enc_res = self._run_tool(["encode-bc7-batch", "--manifest", str(er_enc_mf_path)], timeout=240)
                     if er_enc_res.get("ok"):
                         for vp_er, vp_hdr in er_enc_targets:
                             if (stg_dir / Path(*vp_er.split("/"))).is_file():
@@ -4976,6 +5144,7 @@ class PricePatchEngine:
                 f"正在处理 {len(ordered_paths)} 个数据表与词缀描述文件…",
             )
 
+            table_warnings: list[str] = []
             for tb_idx, vpath in enumerate(ordered_paths, start=1):
                 raw = extracted_map[vpath].read_bytes()
                 new_bytes = raw
@@ -4988,88 +5157,94 @@ class PricePatchEngine:
                     f"正在处理 ({tb_idx}/{total_tbls})：{fname_short}",
                 )
 
-                if vpath in base_paths:
-                    new_bytes, cdict, smps = patch_base_item_types_datc64(
-                        raw,
-                        catalog,
-                        style=style,
-                        en_ref_bytes=(None if vpath == EN_BASE_REF_VPATH else en_base_ref_bytes),
-                    )
-                    hits = cdict["total"]
-                    stats["base_items_patched"] += cdict["total"]
-                    stats["currency_patched"] += cdict["currency"]
-                    stats["tablets_patched"] += cdict["tablets"]
-                    stats["waystones_patched"] += cdict["waystones"]
-                    stats["purposes_patched"] += cdict["purposes"]
-                    stats["craft_bases_patched"] += cdict["craft_bases"]
-                    _add_samples(smps[:8])
-                elif vpath in word_paths:
-                    new_bytes, hits, smps = patch_words_datc64(
-                        raw,
-                        catalog["uniques"],
-                        style=style,
-                        en_ref_bytes=(None if vpath == EN_WORDS_REF_VPATH else en_words_ref_bytes),
-                        unique_prices_by_en_name=catalog.get("unique_prices_by_en_name"),
-                    )
-                    stats["uniques_patched"] += hits
-                    _add_samples(smps[:2])
-                elif vpath == WAYSTONE_SUBGROUPS_PATH and use_waystone_subgroups:
-                    new_bytes, hits = patch_waystone_stash_tab_subgroups_datc64(raw)
-                    stats["waystone_subgroups_patched"] += hits
-                elif vpath in cstr_paths:
-                    new_bytes, hits = patch_client_strings_datc64(raw)
-                    stats["client_strings_patched"] += hits
-                elif vpath in mini_paths:
-                    new_bytes, hits = patch_minimap_icons_datc64(raw)
-                    stats["minimap_icons_patched"] += hits
-                elif vpath in ocean_map_lang_by_path and world_areas_ref_bytes:
-                    new_bytes, hits, smps = patch_endgame_maps_datc64(
-                        raw,
-                        world_areas_ref_bytes,
-                        lang=ocean_map_lang_by_path[vpath],
-                    )
-                    stats["ocean_rumours"] += hits
-                    stats["ocean_rumours_patched"] += hits
-                    _add_samples(smps[:4])
-                elif vpath == tablet_csd and (tablet_simple or tablet_splits):
-                    new_bytes, hits, smps = patch_csd_advanced(
-                        raw, simple_rules=tablet_simple, split_rules=tablet_splits, csd_mode=csd_mode
-                    )
-                    stats["tablet_mods_patched"] += hits
-                    _add_samples(smps[:2])
-                elif vpath == map_csd and use_map_csd:
-                    map_base_rules = _WAYSTONE_YIELD_CSD_RULES if (inc_ws or inc_haz) else {}
-                    new_bytes, hits, smps = patch_csd_advanced(
-                        raw,
-                        simple_rules=map_base_rules,
-                        keyword_rules=map_kw_rules,
-                        is_map_file=True,
-                        csd_mode=csd_mode,
-                    )
-                    stats["waystone_yield_patched"] += hits
-                    _add_samples(smps[:2])
-                elif vpath == main_csd and (main_simple or main_splits or main_dynamic_min or main_kw_rules):
-                    new_bytes, hits, smps = patch_csd_advanced(
-                        raw,
-                        simple_rules=main_simple,
-                        split_rules=main_splits,
-                        dynamic_min_rules=main_dynamic_min,
-                        keyword_rules=main_kw_rules,
-                        is_map_file=False,
-                        csd_mode=csd_mode,
-                    )
-                    stats["hazards_and_affixes_patched"] += hits
-                    _add_samples(smps[:6])
-                elif vpath == exp_csd and use_exp_csd and exp_simple:
-                    new_bytes, hits, smps = patch_csd_advanced(
-                        raw, simple_rules=exp_simple, csd_mode=csd_mode
-                    )
-                    stats["expedition_chest_patched"] += hits
-                elif vpath == chest_csd and use_chest_csd:
-                    new_bytes, hits, smps = patch_csd_advanced(
-                        raw, simple_rules=_CHEST_CSD_RULES, csd_mode=csd_mode
-                    )
-                    stats["expedition_chest_patched"] += hits
+                try:
+                    if vpath in base_paths:
+                        new_bytes, cdict, smps = patch_base_item_types_datc64(
+                            raw,
+                            catalog,
+                            style=style,
+                            en_ref_bytes=(None if vpath == EN_BASE_REF_VPATH else en_base_ref_bytes),
+                        )
+                        hits = cdict["total"]
+                        stats["base_items_patched"] += cdict["total"]
+                        stats["currency_patched"] += cdict["currency"]
+                        stats["tablets_patched"] += cdict["tablets"]
+                        stats["waystones_patched"] += cdict["waystones"]
+                        stats["purposes_patched"] += cdict["purposes"]
+                        stats["craft_bases_patched"] += cdict["craft_bases"]
+                        _add_samples(smps[:8])
+                    elif vpath in word_paths:
+                        new_bytes, hits, smps = patch_words_datc64(
+                            raw,
+                            catalog["uniques"],
+                            style=style,
+                            en_ref_bytes=(None if vpath == EN_WORDS_REF_VPATH else en_words_ref_bytes),
+                            unique_prices_by_en_name=catalog.get("unique_prices_by_en_name"),
+                        )
+                        stats["uniques_patched"] += hits
+                        _add_samples(smps[:2])
+                    elif vpath == WAYSTONE_SUBGROUPS_PATH and use_waystone_subgroups:
+                        new_bytes, hits = patch_waystone_stash_tab_subgroups_datc64(raw)
+                        stats["waystone_subgroups_patched"] += hits
+                    elif vpath in cstr_paths:
+                        new_bytes, hits = patch_client_strings_datc64(raw)
+                        stats["client_strings_patched"] += hits
+                    elif vpath in mini_paths:
+                        new_bytes, hits = patch_minimap_icons_datc64(raw)
+                        stats["minimap_icons_patched"] += hits
+                    elif vpath in ocean_map_lang_by_path and world_areas_ref_bytes:
+                        new_bytes, hits, smps = patch_endgame_maps_datc64(
+                            raw,
+                            world_areas_ref_bytes,
+                            lang=ocean_map_lang_by_path[vpath],
+                        )
+                        stats["ocean_rumours"] += hits
+                        stats["ocean_rumours_patched"] += hits
+                        _add_samples(smps[:4])
+                    elif vpath == tablet_csd and (tablet_simple or tablet_splits):
+                        new_bytes, hits, smps = patch_csd_advanced(
+                            raw, simple_rules=tablet_simple, split_rules=tablet_splits, csd_mode=csd_mode
+                        )
+                        stats["tablet_mods_patched"] += hits
+                        _add_samples(smps[:2])
+                    elif vpath == map_csd and use_map_csd:
+                        map_base_rules = _WAYSTONE_YIELD_CSD_RULES if (inc_ws or inc_haz) else {}
+                        new_bytes, hits, smps = patch_csd_advanced(
+                            raw,
+                            simple_rules=map_base_rules,
+                            keyword_rules=map_kw_rules,
+                            is_map_file=True,
+                            csd_mode=csd_mode,
+                        )
+                        stats["waystone_yield_patched"] += hits
+                        _add_samples(smps[:2])
+                    elif vpath == main_csd and (main_simple or main_splits or main_dynamic_min or main_kw_rules):
+                        new_bytes, hits, smps = patch_csd_advanced(
+                            raw,
+                            simple_rules=main_simple,
+                            split_rules=main_splits,
+                            dynamic_min_rules=main_dynamic_min,
+                            keyword_rules=main_kw_rules,
+                            is_map_file=False,
+                            csd_mode=csd_mode,
+                        )
+                        stats["hazards_and_affixes_patched"] += hits
+                        _add_samples(smps[:6])
+                    elif vpath == exp_csd and use_exp_csd and exp_simple:
+                        new_bytes, hits, smps = patch_csd_advanced(
+                            raw, simple_rules=exp_simple, csd_mode=csd_mode
+                        )
+                        stats["expedition_chest_patched"] += hits
+                    elif vpath == chest_csd and use_chest_csd:
+                        new_bytes, hits, smps = patch_csd_advanced(
+                            raw, simple_rules=_CHEST_CSD_RULES, csd_mode=csd_mode
+                        )
+                        stats["expedition_chest_patched"] += hits
+                except Exception as tb_exc:
+                    tb_msg = f"{fname_short} 跳过（{type(tb_exc).__name__}: {str(tb_exc)[:90]}）"
+                    table_warnings.append(tb_msg)
+                    self._append_tool_log(["patch_table", vpath], -4, "", traceback.format_exc()[-600:], tb_msg)
+                    continue
 
                 if hits > 0 and new_bytes != raw:
                     _stage(vpath, new_bytes)
@@ -5362,11 +5537,19 @@ class PricePatchEngine:
                 "ini_language_old_values": list(ini_lang_res.get("old_values") or []),
                 "meta": meta,
                 "stats": dict(stats),
+                "warnings": list(table_warnings),
                 "summary": done_msg,
                 "sync_meta": sync_meta,
                 **sync_meta,
                 "message": done_msg,
             }
+        except Exception as exc:
+            err_msg = self._friendly_tool_error(f"写入补丁内部异常（{type(exc).__name__}）：{str(exc)[:180]}")
+            log_p = self._append_tool_log(["apply_patch"], -9, "", traceback.format_exc()[-1000:], err_msg)
+            if log_p:
+                err_msg = f"{err_msg}（详细日志已保存至 logs/patch_tool.log）"
+            _emit(100, "写入异常（已保护原文件）", err_msg, "error")
+            return {"ok": False, "error": err_msg}
         finally:
             try:
                 shutil.rmtree(work_dir, ignore_errors=True)
