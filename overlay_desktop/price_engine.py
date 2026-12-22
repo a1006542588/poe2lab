@@ -23,18 +23,61 @@ ATTACK_WEAPON_CATS = frozenset({
     "weapon.twomace",
 })
 
-# 高价值关键词加权表（中/英双语，匹配 PoE2 1.0 真实经济）
+# 顶级技能等级 Stat ID 后缀白名单（跨简中/繁中/英文与补丁措辞，100% 免疫文案差异）
+_S_TIER_SKILL_STAT_SUFFIXES = frozenset({
+    "stat_9187492",     # +Level of all Melee Skills
+    "stat_1202301673",  # +Level of all Projectile Skills
+    "stat_124131830",   # +Level of all Spell Skills
+    "stat_2162097452",  # +Level of all Minion Skills
+    "stat_3035140377",  # +Level of all Attack Skills
+    "stat_4283407333",  # +Level of all Skills
+    "stat_2901213448",  # +Level of all Elemental Skills
+    "stat_599749213",   # +Level of all Fire Skills
+    "stat_1078455967",  # +Level of all Cold Skills
+    "stat_1147690586",  # +Level of all Lightning Skills
+    "stat_591105508",   # +Level of all Fire Spell Skills
+    "stat_2254480358",  # +Level of all Cold Spell Skills
+    "stat_1545858329",  # +Level of all Lightning Spell Skills
+    "stat_4226189338",  # +Level of all Chaos Spell Skills
+    "stat_1600707273",  # +Level of all Physical Spell Skills
+    "stat_493812998",   # +Level of all Skills with an Intelligence requirement
+    "stat_146924886",   # +Level of all Skills with a Dexterity requirement
+    "stat_2339012908",  # +Level of all Skills with a Strength requirement
+})
+_FLAT_ATTACK_STAT_SUFFIXES = frozenset({
+    "stat_3032590688",  # Adds # to # Physical Damage to Attacks
+    "stat_1573130764",  # Adds # to # Fire Damage to Attacks
+    "stat_4067062424",  # Adds # to # Cold Damage to Attacks
+    "stat_1754445556",  # Adds # to # Lightning Damage to Attacks
+    "stat_674553446",   # Adds # to # Chaos Damage to Attacks
+})
+_CHARM_SLOT_STAT_SUFFIXES = frozenset({
+    "stat_2582079000",  # Has # Charm Slot
+    "stat_1416292992",  # Has # Charm Slot
+    "stat_554899692",   # # Charm Slot (Global)
+})
+
+# 高价值关键词加权表（简中/繁中/英文三语，匹配 PoE2 1.0 真实经济）
 _HIGH_VALUE_PATTERNS: list[tuple[int, tuple[str, ...]]] = [
-    (48, ("所有技能", "all skill", "投射物技能等级", "projectile skills", "法术技能等级", "spell skills", "近战技能等级", "melee skills", "召唤物技能等级", "minion skills", "技能等级 +", "level of all")),
-    (42, ("移动速度", "movement speed")),
-    (40, ("额外发射", "additional arrow", "additional projectile", "精魂", "spirit")),
-    (32, ("攻击速度", "attack speed", "施法速度", "cast speed", "暴击几率", "暴击率", "critical hit chance", "暴击伤害", "critical damage bonus")),
-    (28, ("所有元素抗性", "all elemental resistances", "混沌抗性", "chaos resistance")),
-    (26, ("最大生命", "maximum life", "最大能量护盾", "maximum energy shield", "能量护盾提高", "increased energy shield")),
+    (72, (
+        "所有技能", "全部技能", "all skill", "技能等级", "技能的等级", "技能宝石等级",
+        "投射物技能", "projectile skills", "法术技能", "spell skills",
+        "近战技能", "melee skills", "召唤物技能", "召唤生物技能", "minion skills",
+        "攻击技能", "attack skills", "元素技能", "elemental skills", "level of all",
+    )),
+    (46, ("移动速度", "movement speed")),
+    (44, ("额外发射", "additional arrow", "additional projectile", "精魂", "spirit", "咒符栏", "护符栏", "charm slot")),
+    (38, (
+        "攻击速度", "attack speed", "施法速度", "cast speed",
+        "暴击几率", "暴击率", "critical hit chance", "暴击伤害", "critical damage bonus",
+        "攻击附加", "damage to attacks", "额外伤害为", "as extra", "获得相当于",
+    )),
+    (30, ("所有元素抗性", "全元素抗性", "all elemental resistances", "混沌抗性", "chaos resistance")),
+    (26, ("最大生命", "生命上限", "maximum life", "最大能量护盾", "能量护盾上限", "maximum energy shield", "能量护盾提高", "increased energy shield")),
     (24, ("法术伤害", "spell damage", "元素伤害", "elemental damage with attacks", "物理伤害提高", "increased physical damage", "物品稀有度", "rarity of items")),
-    (22, ("allies in your presence", "在场的友军", "存在范围中的友方", "召唤物伤害", "minion damage")),
-    (20, ("火焰抗性", "fire resistance", "冰霜抗性", "cold resistance", "闪电抗性", "lightning resistance", "魔力回复", "mana regeneration", "最大魔力", "maximum mana")),
-    (16, ("闪避值", "evasion rating", "护甲", "armour", "力量", "strength", "敏捷", "dexterity", "智慧", "intelligence", "所有属性", "all attributes")),
+    (22, ("allies in your presence", "在场的友军", "存在范围中的友方", "召唤物伤害", "召唤生物伤害", "minion damage")),
+    (20, ("火焰抗性", "fire resistance", "冰霜抗性", "冰冷抗性", "cold resistance", "闪电抗性", "lightning resistance", "魔力回复", "mana regeneration", "最大魔力", "魔力上限", "maximum mana")),
+    (16, ("闪避值", "evasion rating", "护甲", "armour", "力量", "strength", "敏捷", "dexterity", "智慧", "intelligence", "所有属性", "全属性", "all attributes", "偏转", "deflect")),
 ]
 
 _LOW_VALUE_PATTERNS: tuple[str, ...] = (
@@ -205,12 +248,43 @@ def _mod_short_label(m: dict[str, Any]) -> str:
     return f"{badge}{txt}" if badge else txt
 
 
+def _stat_id_suffix(stat_id: Any) -> str:
+    s = str(stat_id or "").strip().lower()
+    if "." in s:
+        s = s.split(".", 1)[1]
+    if "|" in s:
+        s = s.split("|", 1)[0]
+    return s
+
+
+def _is_skill_level_mod(m: dict[str, Any], blob: str) -> bool:
+    suf = _stat_id_suffix(m.get("stat_id"))
+    if suf in _S_TIER_SKILL_STAT_SUFFIXES or suf == "stat_448592698":
+        return True
+    return any(
+        k in blob
+        for k in (
+            "技能等级", "技能的等级", "技能宝石等级", "level of all",
+            "melee skills", "projectile skills", "spell skills",
+            "minion skills", "attack skills", "elemental skills",
+        )
+    )
+
+
 def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
     """为装备每条显性词缀打价值分 (0~150) 与等级 (S/A/B/C)，并原位写回 parsed['explicits']。"""
     cat = str(parsed.get("trade2_category") or "").lower()
     is_tablet = cat == "map.tablet"
     is_boots = "boots" in cat
+    is_gloves = "gloves" in cat
+    is_helmet = "helmet" in cat
+    is_chest = "chest" in cat
     is_amulet = "amulet" in cat
+    is_ring = "ring" in cat
+    is_belt = "belt" in cat
+    is_quiver = "quiver" in cat
+    is_focus = "focus" in cat
+    is_weapon_or_focus = cat.startswith("weapon.") or is_focus or is_quiver
     is_attack_wep = cat in ATTACK_WEAPON_CATS
     local_stats = parsed.get("local_stats") or {}
     has_wep_dps = bool(is_attack_wep and float(local_stats.get("total_dps") or 0) >= 60)
@@ -262,18 +336,66 @@ def score_item_mods(parsed: dict[str, Any]) -> list[dict[str, Any]]:
             scored.append(m)
             continue
 
-        # 1) 关键词部位加权
+        # 1) 关键词 + 规范 Stat ID 价值加权
+        suf = _stat_id_suffix(m.get("stat_id"))
+        is_skill_lvl = _is_skill_level_mod(m, blob)
+        is_flat_atk = (suf in _FLAT_ATTACK_STAT_SUFFIXES) or any(
+            k in blob for k in ("攻击附加", "damage to attacks", "物理攻击伤害", "火焰攻击伤害", "冰霜攻击伤害", "闪电攻击伤害", "混沌攻击伤害")
+        )
+        is_charm_slot = (suf in _CHARM_SLOT_STAT_SUFFIXES) or any(k in blob for k in ("咒符栏", "护符栏", "charm slot"))
+
         kw_best = 0
         for pts, kws in _HIGH_VALUE_PATTERNS:
             if any(k in blob for k in kws):
                 kw_best = max(kw_best, pts)
+        if is_skill_lvl:
+            kw_best = max(kw_best, 72)
+        if is_flat_atk:
+            kw_best = max(kw_best, 38)
+        if is_charm_slot:
+            kw_best = max(kw_best, 44)
         score += kw_best
 
-        # 部位专属加权
+        # 部位专属加权（PoE2 1.0 各部位核心溢价词条稳居 S 级第一顺位）
         if is_boots and any(k in blob for k in ("移动速度", "movement speed")):
-            score += 22
-        if is_amulet and any(k in blob for k in ("技能等级", "level of all", "精魂", "spirit")):
-            score += 18
+            score += 28
+        if is_gloves:
+            if is_skill_lvl:
+                score += 26
+            elif is_flat_atk or any(k in blob for k in ("攻击速度", "attack speed", "暴击伤害", "critical damage bonus", "额外伤害为", "as extra")):
+                score += 14
+        if is_amulet:
+            if is_skill_lvl:
+                score += 26
+            elif any(k in blob for k in ("精魂", "spirit")):
+                score += 22
+            elif any(k in blob for k in ("物品稀有度", "rarity of items", "暴击", "critical")):
+                score += 10
+        if is_helmet:
+            if is_skill_lvl:
+                score += 26
+            elif any(k in blob for k in ("精魂", "spirit")):
+                score += 18
+            elif any(k in blob for k in ("物品稀有度", "rarity of items")):
+                score += 14
+        if is_weapon_or_focus:
+            if is_skill_lvl:
+                score += 26
+            elif any(k in blob for k in ("额外发射", "additional arrow", "additional projectile")):
+                score += 24
+            elif is_quiver and is_flat_atk:
+                score += 14
+        if is_ring:
+            if is_flat_atk:
+                score += 16
+            elif any(k in blob for k in ("物品稀有度", "rarity of items")):
+                score += 14
+            elif any(k in blob for k in ("攻击速度", "attack speed", "施法速度", "cast speed", "所有元素抗性", "全元素抗性", "all elemental resistances", "混沌抗性", "chaos resistance")):
+                score += 10
+        if is_belt and is_charm_slot:
+            score += 28
+        if is_chest and any(k in blob for k in ("精魂", "spirit")):
+            score += 24
         if any(k in blob for k in _LOW_VALUE_PATTERNS):
             score -= 26
 
@@ -386,9 +508,9 @@ def _to_stat_filter(m: dict[str, Any], roll_ratio: float = 0.85, *, cat: str = "
                 adj = pos_v * roll_ratio
                 out["max"] = -(int(math.floor(adj)) if pos_v >= 10 else round(adj, 1))
                 return out
-            # 技能等级 (+1/+2/+3) 或极小整数保持原值，不乘 0.85 向下变松导致失真
+            # 技能等级 (+1/+2/+3) 或护符栏/额外箭矢等极小整数保持原值，不乘 0.85 向下变松导致失真
             blob = f"{m.get('raw') or ''} {m.get('zh') or ''}".lower()
-            if any(k in blob for k in ("技能等级", "level of all", "额外发射", "additional arrow")) or (0 < v <= 4 and float(v).is_integer()):
+            if _is_skill_level_mod(m, blob) or any(k in blob for k in ("额外发射", "additional arrow", "咒符栏", "护符栏", "charm slot")) or (0 < v <= 4 and float(v).is_integer()):
                 out["min"] = int(v) if float(v).is_integer() else round(v, 1)
             else:
                 adj = v * roll_ratio
@@ -689,6 +811,8 @@ def build_tier_brackets(parsed: dict[str, Any]) -> list[dict[str, Any]]:
         frac_mods = [m for m in all_filterable if m.get("kind") == "fractured"]
         if frac_mods:
             _add_bracket("floor", "破碎胚子保底", f"破碎词缀参考 ({_mod_short_label(frac_mods[0])})", frac_mods[:1], None, priority=2)
+        elif top2 and (top2[0].get("value_score") or 0) >= 95:
+            _add_bracket("floor", "单核底价参考", f"单查顶级核心词 ({_mod_short_label(top2[0])})", top2[:1], None, priority=2)
         else:
             _add_bracket("floor", "面板防御保底", f"纯按 {eq_desc_80} 面板保底参考", [], None, priority=2, equip_filters=equip_f_80)
     else:

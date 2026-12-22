@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.3"
-HOTFIX_VERSION = "2.10.5.1"
+HOTFIX_VERSION = "2.10.5.2"
 PATCH_ENGINE_VERSION = "2.10.5.0"
 PATCH_ENGINE_SUMMARY = "① 新增「航海炸坟 33 枚符文图标 Banana 精致重绘 + 2 字分色中文直显」（石碑条+配方书标清/4K 共 132 张，双服通用）；② 新增「自由功能模块中心」自由开关词缀价值拆解、祭祀/探险扫价、灵魂之井选词、开荒跟图 HUD 与合规密语交易管家。"
 APP_NAME = "PoE2LabOverlay"

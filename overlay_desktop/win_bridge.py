@@ -937,24 +937,46 @@ def position_floating_window(
         return False
 
 
+def _get_window_dpi_scale(hwnd: int) -> float:
+    """获取窗口所在显示器的 DPI 缩放倍率（1.0 / 1.25 / 1.5 / 1.75 / 2.0），用于防止高 DPI 下查价窗超屏裁底。"""
+    try:
+        fn = getattr(user32, "GetDpiForWindow", None)
+        if fn and hwnd and user32.IsWindow(hwnd):
+            dpi = int(fn(hwnd) or 96)
+            if 72 <= dpi <= 384:
+                return max(1.0, min(2.0, dpi / 96.0))
+    except Exception:
+        pass
+    return 1.0
+
+
 def compute_cursor_popup_pos(mx: int, my: int, width: int, height: int) -> tuple[int, int]:
-    """根据鼠标位置与当前屏幕工作区智能计算悬浮查价窗左上角坐标（右偏防遮挡，触边自动翻转左/上）。"""
+    """根据鼠标位置与当前屏幕工作区智能计算悬浮查价窗左上角坐标：
+    水平方向贴物品旁（防遮挡背包/装备提示），垂直方向稳定锚定在屏幕上中偏上黄金视线带，
+    绝不随底部背包/仓库物品沉到屏幕最下方导致价格区不可见或被裁切。
+    """
     left, top, right, bottom = get_monitor_work_area(mx, my)
-    margin = 10
-    # 优先贴鼠标右侧弹出（不挡住鼠标正下方装备说明），若右侧空间不足则自动翻到鼠标左侧
+    work_h = max(300, bottom - top)
+    margin = 12
+    top_pad = 16
+    bottom_pad = max(28, int(work_h * 0.05))
+
+    # 水平方向优先贴鼠标右侧弹出，若右侧空间不足（如右侧背包区）则自动翻到鼠标左侧
     if mx + 24 + width <= right - margin:
         px = mx + 24
-    elif mx - 20 - width >= left + margin:
-        px = mx - 20 - width
+    elif mx - 24 - width >= left + margin:
+        px = mx - 24 - width
     else:
         px = max(left + margin, right - width - margin)
 
-    # 垂直方向优先略高于鼠标 48px，若超底边则向上收紧
-    py = my - 48
-    if py + height > bottom - margin:
-        py = bottom - height - margin
-    if py < top + margin:
-        py = top + margin
+    # 垂直方向稳定停靠在黄金视线带（顶边最多位于工作区顶部 ~18% 或垂直略偏上居中处），不随底部物品下坠
+    comfort_y = top + max(top_pad, min(int((work_h - height) * 0.28), int(work_h * 0.18)))
+    py = min(max(top + top_pad, my - 120), comfort_y)
+    max_py = bottom - height - bottom_pad
+    if max_py < top + top_pad:
+        py = top + top_pad
+    else:
+        py = max(top + top_pad, min(py, max_py))
     return int(px), int(py)
 
 
@@ -967,25 +989,31 @@ def show_popup_near_cursor(
     width: int = 0,
     height: int = 0,
 ) -> tuple[int, int]:
-    """将悬浮查价窗移动到鼠标旁边、套用半透明并强制置顶于无边框游戏之上。"""
+    """将悬浮查价窗自适应 DPI 缩放至安全工作区尺寸、锚定在视线舒适高度并强制置顶于无边框游戏之上。"""
     if not hwnd or not user32.IsWindow(hwnd):
         return 0, 0
     try:
-        cur_w, cur_h = get_window_size(hwnd, width or 540, height or 670)
-        # 兼容旧版 455x610 底座自动升级至 540x670 宽屏 EE2 专业查价布局（自动适配屏幕可用高度）
-        _, _, work_w, work_h = get_monitor_work_area(mx, my)
-        target_min_w = min(540, max(420, work_w - 40))
-        target_min_h = min(710, max(500, work_h - 48))
-        need_resize = False
+        wl, wt, wr, wb = get_monitor_work_area(mx, my)
+        work_w = max(640, wr - wl)
+        work_h = max(480, wb - wt)
+        dpi_scale = _get_window_dpi_scale(hwnd)
+        # 无论 100%/125%/150%/175% DPI，窗口高度硬上限不超过可用工作区的 84%，根治底部价格不可见
+        max_w = max(420, min(int(work_w * 0.48), work_w - 32))
+        max_h = max(460, min(int(work_h * 0.84), work_h - 44))
+        ideal_w = min(max_w, max(460, int(round(540 * dpi_scale))))
+        ideal_h = min(max_h, max(520, int(round(680 * dpi_scale))))
+        cur_w, cur_h = get_window_size(hwnd, width or ideal_w, height or ideal_h)
+
         if width > 120 and height > 120:
-            use_w, use_h = width, height
-            need_resize = True
-        elif cur_w < target_min_w - 10 or cur_h < target_min_h - 10:
-            use_w = max(cur_w, target_min_w)
-            use_h = max(cur_h, target_min_h)
-            need_resize = True
+            use_w = min(max_w, max(420, int(width)))
+            use_h = min(max_h, max(440, int(height)))
         else:
-            use_w, use_h = cur_w, cur_h
+            use_w = max(cur_w, ideal_w) if cur_w < ideal_w - 10 else cur_w
+            use_h = max(cur_h, ideal_h) if cur_h < ideal_h - 10 else cur_h
+            use_w = min(use_w, max_w)
+            use_h = min(use_h, max_h)
+
+        need_resize = (abs(use_w - cur_w) > 4) or (abs(use_h - cur_h) > 4) or (width > 120 and height > 120)
         px, py = compute_cursor_popup_pos(mx, my, use_w, use_h)
         set_window_opacity(hwnd, opacity=opacity, tool_window=True)
         flags = SWP_SHOWWINDOW | (0 if need_resize else SWP_NOSIZE)

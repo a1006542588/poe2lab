@@ -1250,8 +1250,8 @@ def _infer_affix_type(zh: str, raw: str, trade2_category: str = "") -> str:
     # 明确前缀
     if any(k in blob for k in (
         "附加", "adds ", "物理伤害提高", "increased physical damage", "法术伤害", "spell damage",
-        "攻击元素伤害", "elemental damage with attacks", "最大生命", "maximum life",
-        "最大魔力", "maximum mana", "最大能量护盾", "maximum energy shield", "能量护盾提高",
+        "攻击元素伤害", "elemental damage with attacks", "最大生命", "生命上限", "maximum life",
+        "最大魔力", "魔力上限", "maximum mana", "最大能量护盾", "能量护盾上限", "maximum energy shield", "能量护盾提高",
         "increased energy shield", "护甲提高", "increased armour", "闪避值提高", "increased evasion",
         "移动速度", "movement speed", "精魂", "spirit", "照亮范围", "light radius",
         "护甲值", "闪避值", "增益效果", "获得额外", "as extra",
@@ -1261,15 +1261,17 @@ def _infer_affix_type(zh: str, raw: str, trade2_category: str = "") -> str:
     if any(k in blob for k in (
         "攻击速度", "attack speed", "施法速度", "cast speed",
         "暴击几率", "暴击率", "critical hit chance", "暴击伤害", "critical damage",
-        "元素抗性", "火焰抗性", "冰霜抗性", "闪电抗性", "混沌抗性", "resistance",
-        "力量", "敏捷", "智慧", "所有属性", "strength", "dexterity", "intelligence", "all attributes",
+        "元素抗性", "火焰抗性", "冰霜抗性", "冰冷抗性", "闪电抗性", "混沌抗性", "resistance",
+        "力量", "敏捷", "智慧", "所有属性", "全属性", "strength", "dexterity", "intelligence", "all attributes",
         "命中值", "accuracy", "回复速率", "每秒回复", "regeneration", "regenerate",
         "眩晕门槛", "stun threshold", "击杀", "on kill", "药剂充能", "flask charges",
-        "额外发射", "additional arrow", "additional projectile",
+        "额外发射", "additional arrow", "additional projectile", "咒符栏", "护符栏", "charm slot",
     )):
         return "后"
-    if "技能等级" in blob or "level of all" in blob:
-        return "后" if (cat.startswith("weapon.") or cat in ("armour.focus", "armour.quiver")) else "前"
+    if any(k in blob for k in ("技能等级", "技能的等级", "技能宝石等级", "level of all")):
+        if any(k in blob for k in ("法术", "spell")) and cat in ("weapon.wand", "weapon.staff", "armour.focus"):
+            return "前"
+        return "后" if (cat.startswith("weapon.") or cat in ("armour.gloves", "armour.focus", "armour.quiver", "accessory.amulet")) else "前"
     return ""
 
 
@@ -1562,10 +1564,13 @@ def _build_tier_badge(kind: str, affix: str, tier: int | None) -> str:
     return affix or ""
 
 _HIGH_PRIORITY_MOD_HINTS = (
-    "skill", "技能等级", "spirit", "精魂", "movement speed", "移动速度",
+    "skill", "技能等级", "技能的等级", "技能宝石等级", "level of all",
+    "spirit", "精魂", "movement speed", "移动速度",
     "maximum life", "最大生命", "生命上限", "energy shield", "能量护盾",
     "resistance", "抗性", "attack speed", "攻击速度", "cast speed", "施法速度",
     "critical", "暴击", "physical damage", "物理伤害", "spell damage", "法术伤害",
+    "攻击附加", "damage to attacks", "物理攻击伤害", "火焰攻击伤害", "冰霜攻击伤害", "闪电攻击伤害", "混沌攻击伤害",
+    "咒符栏", "护符栏", "charm slot", "偏转", "deflect", "额外伤害为", "as extra",
     "additional arrow", "额外发射", "rarity", "稀有度",
     "quantity of items", "物品数量", "pack size", "怪物群规模", "怪物群落规模", "怪物群大小",
     "additional essence", "额外的精华", "irradiated", "能量辐照", "additional shrine", "额外的神龛",
@@ -1712,7 +1717,33 @@ def _norm_stat_skeleton(text: str) -> str:
         .replace("玩家抗性上限", "玩家的抗性上限")
         .replace("怪物群落规模", "怪物群规模")
         .replace("怪物群大小", "怪物群规模")
+        .replace("全元素抗性", "所有元素抗性")
+        .replace("近战攻击技能", "近战技能")
+        .replace("召唤物技能", "召唤生物技能")
         .replace("一个", "#个")
+    )
+    # 统一简中/繁中/补丁技能等级词缀（如「全部近战技能的等级 +2」「所有近战技能的等级 +2」「+2 近战技能等级」→「所有近战技能等级#」）
+    s = re.sub(
+        r"(?:至\s*)?(?:全部|所有)\s*([\u4e00-\u9fff]{0,10}技能(?:宝石)?)\s*的?\s*等级(?:\s*提高)?",
+        r"所有\1等级",
+        s,
+    )
+    s = re.sub(
+        r"(?:^|(?<=#)\s*)(近战|投射物|法术|攻击|元素|召唤生物|火焰|冰霜|闪电|混沌|物理|火焰法术|冰霜法术|闪电法术|混沌法术|物理法术)技能(?:的)?等级",
+        r"所有\1技能等级",
+        s,
+    )
+    s = s.replace("所有技能宝石等级", "所有技能等级")
+    # 统一手套/戒指/箭袋攻击点伤的多种中/繁/补丁句式 -> 攻击附加 ## X伤害（_NUM_RE 会将 14-26 转为 ##）
+    s = re.sub(
+        r"(?:为攻击)?附加\s*#(?:\s*-\s*)?#\s*(?:点|基础)?(物理|火焰|冰霜|闪电|混沌)攻击伤害",
+        r"攻击附加##\1伤害",
+        s,
+    )
+    s = re.sub(
+        r"为攻击附加\s*#(?:\s*-\s*)?#\s*(?:点|基础)?(物理|火焰|冰霜|闪电|混沌)伤害",
+        r"攻击附加##\1伤害",
+        s,
     )
     s = re.sub(r"(?:基础|点)(物理|火焰|冰霜|闪电|混沌)伤害", r"\1伤害", s)
     s = re.sub(r"[\+\-%\s,:：·，。、；~–—\(\)（）\[\]【】\"'“”‘’「」『』]+", "", s)
@@ -2378,7 +2409,9 @@ def match_mod_to_trade2_stat(
             else:
                 min_val = int(math.floor(roll_val * 0.85))
 
-    blob = f"{raw_line} {zh_line}".lower()
+    hit_cn = str(hit.get("cn") or "") if hit else ""
+    hit_en = str(hit.get("en") or "") if hit else ""
+    blob = _to_sc(f"{raw_line} {zh_line} {hit_cn} {hit_en}").lower()
     is_hi = any(h in blob for h in _HIGH_PRIORITY_MOD_HINTS)
     return {
         "stat_id": str(hit.get("id") or "") if hit else "",
@@ -2418,6 +2451,11 @@ EN_MOD_GLOSSARY: list[tuple[str, str]] = [
     ("increased Armour", "提高护甲"),
     ("increased Evasion Rating", "提高闪避值"),
     ("increased Physical Damage", "提高物理伤害"),
+    ("Physical Damage to Attacks", "物理攻击伤害"),
+    ("Lightning Damage to Attacks", "闪电攻击伤害"),
+    ("Fire Damage to Attacks", "火焰攻击伤害"),
+    ("Cold Damage to Attacks", "冰霜攻击伤害"),
+    ("Chaos Damage to Attacks", "混沌攻击伤害"),
     ("Adds ", "附加 "),
     ("Physical Damage", "物理伤害"),
     ("Lightning Damage", "闪电伤害"),
@@ -2428,10 +2466,15 @@ EN_MOD_GLOSSARY: list[tuple[str, str]] = [
     ("to Level of all Lightning Spell Skills", "所有闪电法术技能等级"),
     ("to Level of all Cold Spell Skills", "所有冰霜法术技能等级"),
     ("to Level of all Fire Spell Skills", "所有火焰法术技能等级"),
+    ("to Level of all Chaos Spell Skills", "所有混沌法术技能等级"),
+    ("to Level of all Physical Spell Skills", "所有物理法术技能等级"),
     ("to Level of all Spell Skills", "所有法术技能等级"),
     ("to Level of all Melee Skills", "所有近战技能等级"),
+    ("to Level of all Attack Skills", "所有攻击技能等级"),
+    ("to Level of all Elemental Skills", "所有元素技能等级"),
     ("to Level of all Minion Skills", "所有召唤生物技能等级"),
     ("to Level of all Skill Gems", "所有技能宝石等级"),
+    ("to Level of all Skills", "所有技能等级"),
     ("increased Attack Speed", "提高攻击速度"),
     ("increased Cast Speed", "提高施法速度"),
     ("increased Movement Speed", "提高移动速度"),
@@ -3262,49 +3305,9 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
             "juice_summary": juice_summary,
         }
 
-    # P2-2: auto_checked 1:1 严格同步 auto_filter_eligible（仅稀有装备 + 魔法碑牌/珠宝自动预选；引路石由 4 维 map_filters 驱动，严禁自动勾随机显性文字词缀！）
-    auto_filter_eligible = (
-        (rarity_zh == "稀有" and trade2_category != "map.waystone")
-        or (rarity_zh == "魔法" and trade2_category in ("map.tablet", "jewel"))
-    )
+    # P2-2: 统一复用 price_engine.score_item_mods() 计算词缀价值分并同步 auto_checked（杜绝两套打分逻辑分叉导致手套近战+2等顶级词条漏选！）
     is_attack_wep = trade2_category in _ATTACK_WEAPON_CATS
     auto_dps_min = round(local_stats["total_dps"] * 0.85, 1) if (rarity_zh == "稀有" and is_attack_wep and local_stats["total_dps"] >= 60) else None
-    picked_ids: set[int] = set()
-    if auto_filter_eligible:
-        all_mods_for_pick: list[tuple[int, dict[str, Any]]] = []
-        for m in explicits:
-            if not m.get("stat_id"):
-                continue
-            blob = f"{m.get('raw', '')} {m.get('zh', '')}".lower()
-            # 攻击武器已启用总秒伤 DPS 筛选时，跳过纯本地点伤/物理%以免与 DPS 重复叠加导致 0 挂单
-            if auto_dps_min and any(k in blob for k in ("附加", "adds ", "物理伤害提高", "increased physical damage", "命中值", "accuracy")):
-                continue
-            # 碑牌剩余次数不抢占核心词缀名额（高次数由 query_official_trade2 自动带入）
-            if m.get("stat_id") == "pseudo.pseudo_number_of_uses_remaining":
-                continue
-            score = 10
-            if m.get("default_checked"):
-                score += 50
-            if m.get("kind") == "fractured":
-                score += 20
-            t_num = m.get("tier")
-            if isinstance(t_num, int) and t_num > 0:
-                score += max(0, (10 - t_num) * 4)
-            if any(k in blob for k in (
-                "技能等级", "level of all", "精魂", "spirit", "移动速度", "movement speed",
-                "额外发射", "additional arrow", "物品数量", "quantity", "怪物群规模", "怪物群落规模", "pack size",
-                "预兆", "omen", "twice as many times", "次数变为两倍", "additional breach", "额外的裂隙",
-                "稀有怪物", "rare monsters", "logbook", "探险日志", "先祖秘藏日志", "wombgift", "孕育赠礼",
-                "desecrated currency", "渎灵通货", "mirror shard", "破溃之镜碎片", "hiveblood", "虫巢之血",
-            )):
-                score += 35
-            all_mods_for_pick.append((score, m))
-        all_mods_for_pick.sort(key=lambda x: x[0], reverse=True)
-        max_auto = 1 if auto_dps_min else 2
-        picked_ids = {id(m) for _, m in all_mods_for_pick[:max_auto]}
-    for m in implicits + explicits:
-        m["auto_checked"] = id(m) in picked_ids
-
     parsed_out = {
         "ok": True,
         "raw_text": text,
@@ -3332,7 +3335,7 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         "delirious_pct": delirious_pct,
         "is_uncut_gem": is_uncut_gem,
         "is_flux": is_flux,
-        "auto_filter_eligible": auto_filter_eligible,
+        "auto_filter_eligible": False,
         "auto_equip_filters": auto_equip_filters,
         "local_stats": local_stats,
         "auto_dps_min": auto_dps_min,
@@ -3340,6 +3343,40 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         "implicits": implicits,
         "explicits": explicits,
     }
+    scored_mods = score_item_mods(parsed_out)
+    # 稀有装备、魔法碑牌/珠宝，以及携带顶级 S 级高价值词条（如近战技能+2、30%+移速、+3技能等，value_score >= 95）的魔法做装胚子均自动预选高价值词条！
+    magic_has_stier = bool(
+        rarity_zh == "魔法"
+        and trade2_category not in ("map.waystone", "map.tablet", "jewel")
+        and any(
+            m.get("stat_id") and int(m.get("value_score") or 0) >= 95
+            for m in scored_mods
+        )
+    )
+    auto_filter_eligible = (
+        (rarity_zh == "稀有" and trade2_category != "map.waystone")
+        or (rarity_zh == "魔法" and trade2_category in ("map.tablet", "jewel"))
+        or magic_has_stier
+    )
+    parsed_out["auto_filter_eligible"] = auto_filter_eligible
+    picked_ids: set[int] = set()
+    if auto_filter_eligible:
+        cand_mods: list[dict[str, Any]] = []
+        for m in scored_mods:
+            if not m.get("stat_id"):
+                continue
+            if m.get("stat_id") == "pseudo.pseudo_number_of_uses_remaining":
+                continue
+            if auto_dps_min and m.get("is_wep_local_dmg"):
+                continue
+            if magic_has_stier and trade2_category not in ("map.tablet", "jewel"):
+                if int(m.get("value_score") or 0) < 95:
+                    continue
+            cand_mods.append(m)
+        max_auto = 1 if (auto_dps_min or magic_has_stier) else 2
+        picked_ids = {id(m) for m in cand_mods[:max_auto]}
+    for m in implicits + explicits:
+        m["auto_checked"] = id(m) in picked_ids
     parsed_out["pseudos"] = compute_pseudo_stats(parsed_out)
     # 若装备有多条独立元素抗性且已生成「总元素抗性」伪词缀，避免同时自动勾 2 条单抗导致 0 挂单
     ele_pseudo = next((ps for ps in parsed_out["pseudos"] if ps.get("stat_id") == "pseudo.pseudo_total_elemental_resistance" and ps.get("auto_checked")), None)
@@ -5283,8 +5320,18 @@ class TradeClient:
             and (" " in q_base or "的" in q_base or "之" in q_base or " of " in q_base.lower())
         )
         eff_ws_filters: dict[str, int] = {}
+        _valid_rarity_opts = ("normal", "magic", "rare", "nonunique", "unique")
+        _non_base_ilvl_cats = ("map.waystone", "map.tablet", "map.logbook", "map.barya", "map.ultimatum", "sanctum.relic")
+        has_explicit_rarity = "rarity_filter" in qopts
+        raw_rar_opt = str(qopts.get("rarity_filter") or "").strip().lower()
+        # 若原本是传奇暗金但用户在浮窗切换成「普通/魔法/稀有/非传奇/不限」，则改按同底材搜装，不强锁暗金名！
+        unique_overridden_to_base = bool(
+            rarity == "传奇"
+            and has_explicit_rarity
+            and raw_rar_opt != "unique"
+        )
 
-        if rarity == "传奇":
+        if rarity == "传奇" and not unique_overridden_to_base:
             type_f["rarity"] = {"option": "unique"}
             if unidentified:
                 if q_base:
@@ -5413,17 +5460,50 @@ class TradeClient:
                     type_f["category"] = {"option": cat_opt}
                 elif q_base and not is_generic_cls:
                     query_obj["type"] = q_base
-                if ilvl >= 70 and "ilvl_min" not in qopts and cat_opt not in ("map.waystone", "map.tablet", "map.logbook", "map.barya", "map.ultimatum"):
-                    type_f["ilvl"] = {"min": max(1, ilvl - 2)}
 
-        # 应用 EE2 快捷芯片覆盖项（物等 / 品质 / 插槽 / 腐化状态）
-        if qopts.get("ilvl_min") not in (None, "", 0):
-            try:
-                iv = int(float(qopts["ilvl_min"]))
-                if iv > 0:
-                    type_f["ilvl"] = {"min": iv}
-            except Exception:
-                pass
+            # 底材自动带精确物品等级（普通白底材全等级自动带精确 ilvl；魔法做装底材无词缀或 ilvl>=75 自动带精确 ilvl，不再 -2 失真！）
+            is_crafting_base_auto_ilvl = bool(
+                ilvl > 0
+                and cat_opt not in _non_base_ilvl_cats
+                and (
+                    rarity == "普通"
+                    or (rarity == "魔法" and (not stat_filters or ilvl >= 75))
+                )
+            )
+            if "ilvl_min" not in qopts:
+                if is_crafting_base_auto_ilvl:
+                    type_f["ilvl"] = {"min": ilvl}
+                elif not has_smart_filter and ilvl >= 70 and cat_opt not in _non_base_ilvl_cats:
+                    type_f["ilvl"] = {"min": ilvl}
+
+            # 稀有度默认策略（未显式覆盖时：白底材锁普通、纯蓝底材锁魔法、稀有/带词魔法锁非传奇、引路石不限）
+            if not has_explicit_rarity and cat_opt != "map.waystone":
+                if rarity == "普通" and cat_opt not in _non_base_ilvl_cats:
+                    type_f["rarity"] = {"option": "normal"}
+                elif rarity == "魔法" and cat_opt not in ("map.waystone", "map.logbook", "map.barya", "map.ultimatum", "sanctum.relic"):
+                    type_f["rarity"] = {"option": "nonunique" if stat_filters else "magic"}
+                elif rarity == "稀有":
+                    type_f["rarity"] = {"option": "nonunique"}
+
+        # 应用 EE2 快捷芯片覆盖项（稀有度 / 物等 / 品质 / 插槽 / 腐化状态）
+        if has_explicit_rarity:
+            if raw_rar_opt in _valid_rarity_opts:
+                type_f["rarity"] = {"option": raw_rar_opt}
+            else:
+                type_f.pop("rarity", None)
+        if "ilvl_min" in qopts:
+            raw_il = qopts.get("ilvl_min")
+            if raw_il in (None, "", False, 0, "0"):
+                type_f.pop("ilvl", None)
+            else:
+                try:
+                    iv = int(float(raw_il))
+                    if iv > 0:
+                        type_f["ilvl"] = {"min": iv}
+                    else:
+                        type_f.pop("ilvl", None)
+                except Exception:
+                    pass
         if "quality_min" in qopts:
             raw_q = qopts.get("quality_min")
             if raw_q in (None, "", False, 0, "0"):
@@ -5506,6 +5586,8 @@ class TradeClient:
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
                 "applied_tablet_uses_min": applied_tablet_uses_min,
                 "applied_waystone_filters": eff_ws_filters,
+                "applied_rarity": str((type_f.get("rarity") or {}).get("option") or ""),
+                "applied_ilvl_min": int((type_f.get("ilvl") or {}).get("min") or 0),
                 "category": cat_opt,
                 "message": "腾讯国服官方集市需要本机 POESESSID 才能直拉精确挂单（仅存本机，在「设置」页 30 秒填入即可）。点「官盘集市 ↗」已自动带入同部位词缀条件！",
                 "listings": [],
@@ -5736,6 +5818,8 @@ class TradeClient:
                 "applied_dps_min": round(float(dps_min), 1) if (dps_min and dps_min > 0) else None,
                 "applied_tablet_uses_min": applied_tablet_uses_min,
                 "applied_waystone_filters": eff_ws_filters,
+                "applied_rarity": str((type_f.get("rarity") or {}).get("option") or ""),
+                "applied_ilvl_min": int((type_f.get("ilvl") or {}).get("min") or 0),
                 "applied_status": status_opt,
                 "category": cat_opt,
                 "summary": summary,
@@ -6016,11 +6100,8 @@ class TradeClient:
         brackets = build_tier_brackets(parsed) if (is_multi_tier_eligible and bool(self.cfg.get("auto_multi_tier", True))) else []
         use_multi_tier = bool(fetch_live_trade and is_multi_tier_eligible and len(brackets) >= 2)
 
-        # 构造稀有装备（及魔法碑牌/珠宝）单档回退筛选条件（引路石由 4 维 map_filters 驱动，不带随机文字词缀）
-        auto_filter_eligible = (
-            (parsed.get("rarity") == "稀有" and t2_cat != "map.waystone")
-            or (parsed.get("rarity") == "魔法" and t2_cat in ("map.tablet", "jewel"))
-        )
+        # 构造稀有装备（及魔法碑牌/珠宝/含顶级S级词条的魔法做装胚子）单档回退筛选条件（引路石由 4 维 map_filters 驱动，不带随机文字词缀）
+        auto_filter_eligible = bool(parsed.get("auto_filter_eligible"))
         auto_filters: list[dict[str, Any]] = []
         auto_dps_min: float | None = None
         if auto_filter_eligible:
@@ -6101,12 +6182,17 @@ class TradeClient:
             if is_exchange_quote:
                 if realm == "cn":
                     cn_lg = (self.cfg.get("cn_league") or "瓦尔克拉斯征服者").strip()
+                    cn_msg = (
+                        "已直接命中每 30 分钟自动同步的国服实盘行情（无需消耗官方集市频控）。"
+                        if bool((market_quote or {}).get("is_cn_live"))
+                        else "当前项暂未覆盖国服通货实盘，已自动参考国际服 30 分钟实时行情（装备/暗金/词缀物品仍直查国服官盘）。"
+                    )
                     return (
                         {
                             "queried": False,
                             "portal_url": f"https://poe.game.qq.com/trade2/search/poe2/{urllib.parse.quote(cn_lg)}",
                             "league": cn_lg,
-                            "message": "国服暂无官方通货批量接口，已自动参考国际服 30 分钟实时行情（装备/暗金/词缀物品仍直查国服官盘）。",
+                            "message": cn_msg,
                             "listings": [],
                         },
                         [],

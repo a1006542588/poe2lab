@@ -513,7 +513,7 @@ def _classify_single_mod(
             recognized = True
 
     # === 3. 顶级 S 阶核心加价词缀 ===
-    elif any(k in blob for k in ("技能等级", "level of all", "level of socketed")):
+    elif any(k in blob for k in ("技能等级", "技能的等级", "技能宝石等级", "level of all", "level of socketed")):
         recognized = True
         sk_kind = "全技能"
         if any(k in blob for k in ("投射物", "projectile")):
@@ -522,8 +522,12 @@ def _classify_single_mod(
             sk_kind = "法术技能"
         elif any(k in blob for k in ("近战", "melee")):
             sk_kind = "近战技能"
-        elif any(k in blob for k in ("召唤物", "minion")):
+        elif any(k in blob for k in ("召唤物", "召唤生物", "minion")):
             sk_kind = "召唤技能"
+        elif any(k in blob for k in ("攻击技能", "attack skills")):
+            sk_kind = "攻击技能"
+        elif any(k in blob for k in ("元素技能", "elemental skills")):
+            sk_kind = "元素技能"
         elif any(k in blob for k in ("闪电", "lightning")):
             sk_kind = "闪电技能"
         elif any(k in blob for k in ("冰霜", "冰冷", "cold")):
@@ -1705,7 +1709,7 @@ def evaluate_well_of_souls_choices(
         # 亵渎专属高溢价词微调（猛攻/顺风/额外伤害/全技能/双抗/高穿透）
         if any(k in blob for k in ("猛攻", "onslaught", "顺风", "tailwind", "所有技能", "all skills")):
             market_score = max(market_score, 86)
-        elif any(k in blob for k in ("技能等级", "level of all")):
+        elif any(k in blob for k in ("技能等级", "技能的等级", "技能宝石等级", "level of all")):
             market_score = max(market_score, 84)
         elif any(k in blob for k in ("额外发射", "additional arrow", "additional projectile")):
             market_score = max(market_score, 88)

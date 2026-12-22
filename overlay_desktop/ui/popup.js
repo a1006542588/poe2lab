@@ -14,6 +14,7 @@
     rollScale: 0.85,
     qopts: {
       same_base: false,
+      rarity_filter: "", // "" (不限) | normal | magic | rare | nonunique | unique
       ilvl_on: false,
       ilvl_min: 0,
       tablet_uses_on: false,
@@ -32,7 +33,7 @@
     },
     modsModel: [], // unified [{ uid, isPseudo, sec, stat_id, zh, raw, tier_badge, kind, roll_val, min_val, max_val, inverted, checked }]
     quickEditOpen: false,
-    affixValOpen: true,
+    affixValOpen: false,
     cachedRates: { d2e: 270, d2c: 20 },
   };
 
@@ -542,10 +543,43 @@
       ? (tabUses >= 8 ? Math.max(4, tabUses - 2) : Math.max(3, tabUses - 1))
       : (isTablet && tabUses > 0 ? tabUses : 0);
 
+    const isNonBaseCat = ["map.waystone", "map.tablet", "map.logbook", "map.barya", "map.ultimatum", "sanctum.relic"].includes(cat);
+    const hasAutoCheckedStat = Boolean(
+      (p.explicits || []).some((m) => m.auto_checked && m.stat_id)
+      || (p.implicits || []).some((m) => m.auto_checked && m.stat_id)
+    );
+    const isCraftingBaseAutoIlvl = Boolean(
+      Number(p.ilvl || 0) > 0
+      && !isNonBaseCat
+      && p.rarity !== "通货"
+      && p.rarity !== "宝石"
+      && p.rarity !== "传奇"
+      && (
+        p.rarity === "普通"
+        || (p.rarity === "魔法" && (!hasAutoCheckedStat || Number(p.ilvl || 0) >= 75))
+      )
+    );
+
+    let defaultRarityFilter = "";
+    if (res.trade && typeof res.trade.applied_rarity === "string" && res.trade.applied_rarity) {
+      defaultRarityFilter = res.trade.applied_rarity;
+    } else if (p.rarity === "传奇") {
+      defaultRarityFilter = "unique";
+    } else if (p.rarity === "通货" || p.rarity === "宝石" || isWaystone) {
+      defaultRarityFilter = "";
+    } else if (p.rarity === "普通" && !isNonBaseCat) {
+      defaultRarityFilter = "normal";
+    } else if (p.rarity === "魔法" && !["map.waystone", "map.logbook", "map.barya", "map.ultimatum", "sanctum.relic"].includes(cat)) {
+      defaultRarityFilter = hasAutoCheckedStat ? "nonunique" : "magic";
+    } else if (p.rarity === "稀有") {
+      defaultRarityFilter = "nonunique";
+    }
+
     STATE.rollScale = 0.85;
     STATE.qopts = {
       same_base: defaultSameBase,
-      ilvl_on: Boolean(p.rarity === "普通" && p.ilvl >= 78),
+      rarity_filter: defaultRarityFilter,
+      ilvl_on: isCraftingBaseAutoIlvl,
       ilvl_min: p.ilvl || 0,
       tablet_uses_on: defaultTabletUsesOn,
       tablet_uses_min: defaultTabletUsesMin,
@@ -951,8 +985,8 @@
       ${alertsHtml}
       ${chipsHtml}
       ${modsHtml}
-      ${affixValHtml}
       ${tradeHtml}
+      ${affixValHtml}
       <div id="hud-ai-craft-slot"></div>
       ${extrasHtml}`;
   }
@@ -967,6 +1001,31 @@
         <button type="button" class="qchip ${q.same_base ? "active" : ""}" onclick="PoE2PopupHUD.toggleChip('same_base')" title="开启 = 严格同底材「${esc(p.base_type)}」；关闭 = 同部位类别">
           <span>${q.same_base ? `底材: ${esc(p.base_type.slice(0, 8))}` : "同部位"}</span>
         </button>`);
+    }
+
+    // 稀有度筛选（支持普通白底材 / 魔法 / 稀有 / 非传奇 / 传奇 / 不限 一键直选）
+    if (p.rarity !== "通货" && p.rarity !== "宝石") {
+      const rarOpt = String(q.rarity_filter || "");
+      const rarClsMap = {
+        normal: "qchip-rar-normal",
+        magic: "qchip-rar-magic",
+        rare: "qchip-rar-rare",
+        nonunique: "qchip-rar-nonunique",
+        unique: "qchip-rar-unique",
+      };
+      const rarCls = rarClsMap[rarOpt] || "";
+      chips.push(`
+        <label class="qchip qchip-rarity ${rarCls}" title="按物品稀有度搜索同款（支持查白底材 / 魔法 / 稀有 / 非传奇 / 传奇 / 不限）">
+          <span class="qchip-lbl">稀有度</span>
+          <select id="hud-rarity-select" class="qchip-select" onchange="PoE2PopupHUD.setRarityFilter(this.value)">
+            <option value=""${rarOpt === "" ? " selected" : ""}>不限</option>
+            <option value="normal"${rarOpt === "normal" ? " selected" : ""}>普通</option>
+            <option value="magic"${rarOpt === "magic" ? " selected" : ""}>魔法</option>
+            <option value="rare"${rarOpt === "rare" ? " selected" : ""}>稀有</option>
+            <option value="nonunique"${rarOpt === "nonunique" ? " selected" : ""}>非传奇</option>
+            <option value="unique"${rarOpt === "unique" ? " selected" : ""}>传奇</option>
+          </select>
+        </label>`);
     }
 
     // 引路石（Waystone）4 维收益 + 怪物效能 + 复活次数交互筛选芯片
@@ -1430,6 +1489,9 @@
 
   function toggleChip(key) {
     STATE.qopts[key] = !STATE.qopts[key];
+    if (key === "ilvl_on" && STATE.qopts.ilvl_on && !(Number(STATE.qopts.ilvl_min || 0) > 0)) {
+      STATE.qopts.ilvl_min = Number(STATE.lastRes?.parsed?.ilvl || 0);
+    }
     if (key === "tablet_uses_on" && STATE.qopts.tablet_uses_on && !(Number(STATE.qopts.tablet_uses_min || 0) > 0)) {
       const tu = Number(STATE.lastRes?.parsed?.tablet_uses || 0);
       STATE.qopts.tablet_uses_min = tu >= 8 ? Math.max(4, tu - 2) : (tu >= 4 ? Math.max(3, tu - 1) : Math.max(1, tu));
@@ -1531,6 +1593,15 @@
     STATE.qopts.equip_val[ek] = v;
     STATE.qopts.equip_on[ek] = v > 0;
     scheduleAutoQuery();
+  }
+
+  function setRarityFilter(val) {
+    const clean = ["", "normal", "magic", "rare", "nonunique", "unique"].includes(String(val || ""))
+      ? String(val || "")
+      : "";
+    STATE.qopts.rarity_filter = clean;
+    refreshChipsDom();
+    scheduleAutoQuery(true);
   }
 
   function cycleCorrupted() {
@@ -1700,6 +1771,7 @@
     const parsedCat = String(STATE.lastRes?.parsed?.trade2_category || "").toLowerCase();
     const qoptsOut = {
       same_base: Boolean(q.same_base),
+      rarity_filter: q.rarity_filter ? String(q.rarity_filter) : "any",
       ilvl_min: q.ilvl_on ? Number(q.ilvl_min || 0) : 0,
       quality_min: q.quality_on ? Number(q.quality_min || 0) : 0,
       sockets_min: q.sockets_on ? Number(q.sockets_min || 0) : 0,
@@ -2095,11 +2167,12 @@
     }
     const { filters, dpsMin } = buildOutboundQueryPayload();
     const p = res.parsed;
+    const rarFallbackMap = { "普通": "normal", "魔法": "magic", "稀有": "rare", "传奇": "unique" };
     const prefill = {
-      name: p.rarity === "传奇" ? (p.name || "") : "",
+      name: (p.rarity === "传奇" && (!STATE.qopts.rarity_filter || STATE.qopts.rarity_filter === "unique")) ? (p.name || "") : "",
       type: p.base_type || p.name || "",
       category: p.trade2_category || "",
-      rarity: p.rarity || "",
+      rarity: STATE.qopts.rarity_filter || rarFallbackMap[p.rarity] || "",
       dps_min: dpsMin || "",
       stats: filters,
       auto_search: true,
@@ -2184,6 +2257,7 @@
     // EE2 interactive filter controls
     toggleChip,
     setChipNum,
+    setRarityFilter,
     quickToggleQuality20,
     focusQualityInput,
     toggleWsChip,

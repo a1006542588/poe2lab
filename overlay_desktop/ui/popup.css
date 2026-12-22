@@ -48,12 +48,12 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
-button, input {
+button, input, select {
   font-family: inherit;
   color: inherit;
 }
 
-button:focus-visible, input:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: -2px;
 }
@@ -416,6 +416,60 @@ button:focus-visible, input:focus-visible {
   cursor: pointer;
   white-space: nowrap;
 }
+.qchip-rarity {
+  padding-right: 4px;
+}
+.qchip-select {
+  height: 18px;
+  padding: 0 2px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(9, 8, 14, 0.86);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+.qchip-select option {
+  background: #14121c;
+  color: #f2ede6;
+}
+.qchip-rar-normal {
+  border-color: rgba(226, 232, 240, 0.48);
+  background: rgba(226, 232, 240, 0.11);
+  color: #f1f5f9;
+  font-weight: 600;
+}
+.qchip-rar-normal .qchip-select { color: #f8fafc; border-color: rgba(226, 232, 240, 0.35); }
+.qchip-rar-magic {
+  border-color: rgba(114, 164, 255, 0.55);
+  background: rgba(114, 164, 255, 0.14);
+  color: #93c5fd;
+  font-weight: 600;
+}
+.qchip-rar-magic .qchip-select { color: #bfdbfe; border-color: rgba(114, 164, 255, 0.42); }
+.qchip-rar-rare {
+  border-color: var(--border-gold);
+  background: var(--bg-active);
+  color: var(--gold-bright);
+  font-weight: 600;
+}
+.qchip-rar-rare .qchip-select { color: var(--gold-bright); border-color: rgba(216, 168, 90, 0.48); }
+.qchip-rar-nonunique {
+  border-color: rgba(92, 199, 191, 0.48);
+  background: rgba(92, 199, 191, 0.13);
+  color: var(--cyan-bright);
+  font-weight: 600;
+}
+.qchip-rar-nonunique .qchip-select { color: var(--cyan-bright); border-color: rgba(92, 199, 191, 0.42); }
+.qchip-rar-unique {
+  border-color: rgba(245, 158, 11, 0.62);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fdba74;
+  font-weight: 600;
+}
+.qchip-rar-unique .qchip-select { color: #fed7aa; border-color: rgba(245, 158, 11, 0.48); }
 .qchip-num {
   width: 44px;
   height: 18px;
@@ -543,7 +597,7 @@ button:focus-visible, input:focus-visible {
 .mods-list {
   display: flex;
   flex-direction: column;
-  max-height: 215px;
+  max-height: 158px;
   overflow-y: auto;
 }
 .mods-list::-webkit-scrollbar { width: 4px; }
