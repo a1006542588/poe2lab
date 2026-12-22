@@ -5,10 +5,10 @@
   2. Sparse Sublinear TF-IDF（Word + CJK Char 2-4gram 稀疏余弦相似度，锁死精确词缀/数值/专有名词）
   3. Dense 256-dim TruncatedSVD/LSA 语义向量（基于全量 PoE2 语料训练的 L2 归一化稠密向量，毫秒级捕捉语义关联）
 
-覆盖全量 14 类 PoE2 权威数据源（~14,000+ 高密度语义块）：
-  wiki / rag_doc / meta_build / skill / unique / ascendancy / passive /
-  keyword / mod_group(18,137词缀完整T1..Tn分档) / crafting / base_item /
-  anoint / vaal_enchant / market(poe.ninja实时市价)
+覆盖全量 15 类 PoE2 权威数据源（~15,000+ 高密度语义块）：
+  wiki(含已复盘AI错题本校正) / rag_doc(含社区广场工具分享) / meta_build(含构筑广场实测) /
+  skill / unique / ascendancy / passive / keyword / mod_group(词缀完整T1..Tn分档) /
+  crafting / base_item / anoint / vaal_enchant / market(国际服poe.ninja+腾讯国服实盘) / formula
 """
 from __future__ import annotations
 
@@ -144,7 +144,7 @@ _QUERY_EXPANSIONS: tuple[tuple[str, ...], ...] = (
     ("过滤器", "掉落过滤", "loot filter", "Pro Filter", "专业编辑器", ".filter", "WaystoneTier", "UnidentifiedItemTier", "CustomAlertSoundOptional", "中文语音包", "掉落沙盒", "Invalid BaseType", "reloaditemfilter"),
     ("正则", "regex", "引路石避坑", "250字符", "250 字符", "商人淘金"),
     ("稳帧", "掉帧", "卡顿", "poe2_production_Config.ini", "channel_count", "DirectX12", "Vulkan"),
-    ("腾讯国服", "国服", "流放之路：降临", "降临", "poe.game.qq.com", "POESESSID", "官盘汇率", "WeGame", "HighQ", "官方AI助手"),
+    ("腾讯国服", "国服", "腾讯国服实盘", "国服实盘", "国服市价", "买一", "卖一", "流放之路：降临", "降临", "POESESSID", "官盘汇率", "WeGame", "HighQ", "官方AI助手"),
     ("桌面悬浮助手", "悬浮查价", "PoE2LabOverlay", "无边框窗口化", "Windowed Fullscreen", "Client.txt", "流放之路(511)", "Alt+D", "Alt+X", "Alt+B", "镂空网格", "反压价", "藏身处"),
     ("蒙特卡洛", "期望成本", "P50", "P90", "非酋保底", "止损线", "换装对比"),
     ("国际服汉化", "全简中", "官方繁中", "双包隔离", "zh_patch", "油猴", "Tampermonkey", "oo2core_9_win64.dll", "Bundles2", "Content.ggpk"),
@@ -152,6 +152,11 @@ _QUERY_EXPANSIONS: tuple[tuple[str, ...], ...] = (
     ("AI识图", "视觉识图", "截图识装", "地面扫价", "仓库估价", "战报图", "鉴宝图", "云端漫游", "热更新"),
     ("许愿池", "Wishlist", "需求反馈", "加油包", "永不过期", "共创勋章", "免费额度"),
     ("瓦尔克拉斯征服者", "Conquerors of Wraeclast", "卡鲁群岛", "间章", "100 精魂", "24 点天赋"),
+    ("苍白王谕", "玉珀", "pale sovereign", "亲和", "affinity", "赛薇拉", "sevira"),
+    ("熔炉印记", "forgemark", "血瓶", "bloodvial", "重铸台", "锻造台", "forgemaster"),
+    ("决斗者", "duelist", "万兵之主", "断罪骁骑", "暗影", "shadow", "暗影大师", "潜伏者"),
+    ("社区广场", "抄作业", "构筑广场", "分享码", "P2L-"),
+    ("错题本", "纠错", "防幻觉", "复盘校正"),
 )
 
 _EXP_MAP: dict[str, set[str]] = {}
@@ -523,7 +528,7 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
                 "content": "\n".join(g_lines),
             })
 
-    # 3b. 社区构筑分享广场公开实测攻略（SharedBuild，含 1.0 锐眼全阶段实测等精品长文）
+    # 3b. 社区构筑分享广场公开实测攻略（SharedBuild：支持 guide_json 多阶段实测蓝图 + answer_md 攻略）
     try:
         from sqlalchemy import select
         from server.database import SessionLocal
@@ -531,45 +536,362 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
 
         with SessionLocal() as sess:
             pub_builds = sess.execute(
-                select(SharedBuild).where(SharedBuild.is_public.is_(True)).limit(60)
+                select(SharedBuild)
+                .where(SharedBuild.is_public.is_(True))
+                .order_by(SharedBuild.likes.desc(), SharedBuild.views.desc(), SharedBuild.id.desc())
+                .limit(60)
             ).scalars().all()
             for sb in pub_builds:
-                sb_title = (sb.title or "").strip()
-                if not sb_title:
-                    continue
-                payload = {}
                 try:
-                    payload = json.loads(sb.payload_json or "{}") if isinstance(sb.payload_json, str) else {}
+                    sb_title = (sb.title or "").strip()
+                    if not sb_title:
+                        continue
+                    try:
+                        raw_tags = json.loads(sb.tags_json or "[]") if isinstance(sb.tags_json, str) else []
+                        tag_list = [str(t).strip() for t in raw_tags if str(t).strip()] if isinstance(raw_tags, list) else []
+                    except Exception:
+                        tag_list = []
+
+                    guide: dict[str, Any] = {}
+                    raw_g_str = (sb.guide_json or "").strip()
+                    if raw_g_str:
+                        try:
+                            parsed_g = json.loads(raw_g_str)
+                            if isinstance(parsed_g, dict):
+                                if isinstance(parsed_g.get("guide"), dict):
+                                    guide = parsed_g["guide"]
+                                else:
+                                    guide = parsed_g
+                        except Exception:
+                            guide = {}
+
+                    stages = guide.get("stages") if isinstance(guide.get("stages"), list) else []
+                    guide_summary = str(guide.get("summary") or "").strip()
+                    verified_badge = str(guide.get("verified_badge") or "").strip()
+                    guide_ver = str(guide.get("version") or "").strip()
+
+                    budgets = [
+                        str(st.get("budget") or "").split("（")[0].strip()
+                        for st in stages
+                        if isinstance(st, dict) and str(st.get("budget") or "").strip()
+                    ]
+                    budget_range = (
+                        f"{budgets[0]} → {budgets[-1]}"
+                        if len(budgets) >= 2 and budgets[0] != budgets[-1]
+                        else (budgets[0] if budgets else "")
+                    )
+
+                    extracted_skills: list[str] = []
+                    stage_lines: list[str] = []
+                    for st in stages[:6]:
+                        if not isinstance(st, dict):
+                            continue
+                        st_title = str(st.get("title") or st.get("name") or f"阶段 {st.get('stage', '')}").strip()
+                        st_lv = f"Lv.{st['level']}" if st.get("level") else ""
+                        st_bgt = str(st.get("budget") or "").strip()
+                        st_goal = str(
+                            st.get("subtitle")
+                            or st.get("what_to_do")
+                            or st.get("summary")
+                            or st.get("goal")
+                            or ""
+                        ).strip()
+
+                        # 兼容 plaza_seed_guides.py (`items` + `skill_groups`), poe2lab-guide-1 (`items` + `steps`) 及旧版 (`gear` + `skills`)
+                        gears: list[str] = []
+                        for g in (st.get("items") or st.get("gear") or [])[:10]:
+                            if not isinstance(g, dict):
+                                continue
+                            g_slot = str(g.get("slot") or "").strip()
+                            g_nm = str(g.get("name") or g.get("base") or "").strip()
+                            g_base = str(g.get("base") or "").strip()
+                            if g_nm and g_base and g_base not in g_nm:
+                                g_lbl = f"{g_nm}({g_base})"
+                            else:
+                                g_lbl = g_nm or g_base
+                            if g_lbl:
+                                entry = f"{g_slot}:{g_lbl}" if g_slot else g_lbl
+                                if entry not in gears:
+                                    gears.append(entry)
+
+                        sk_descs: list[str] = []
+                        sg_pool = st.get("skill_groups") or st.get("skills") or []
+                        if not sg_pool and isinstance(st.get("steps"), list) and st["steps"]:
+                            step_idx = st.get("step", 0)
+                            cur_step = (
+                                st["steps"][step_idx]
+                                if isinstance(step_idx, int) and 0 <= step_idx < len(st["steps"])
+                                else st["steps"][0]
+                            )
+                            if isinstance(cur_step, dict):
+                                sg_pool = cur_step.get("groups") or []
+                        for sg in sg_pool[:6]:
+                            if not isinstance(sg, dict):
+                                continue
+                            gems = sg.get("gems") if isinstance(sg.get("gems"), list) else []
+                            if gems:
+                                gem_names = [str(gm.get("name") or "").strip() for gm in gems if isinstance(gm, dict) and str(gm.get("name") or "").strip()]
+                                if gem_names:
+                                    if gem_names[0] not in extracted_skills:
+                                        extracted_skills.append(gem_names[0])
+                                    sk_descs.append("+".join(gem_names[:5]))
+                            else:
+                                main_nm = str(sg.get("label") or sg.get("name") or sg.get("main") or "").strip()
+                                if main_nm:
+                                    if main_nm not in extracted_skills:
+                                        extracted_skills.append(main_nm)
+                                    sk_descs.append(main_nm)
+
+                        calc = st.get("calc") if isinstance(st.get("calc"), dict) else {}
+                        calc_bits: list[str] = []
+                        if calc.get("single_dps"):
+                            calc_bits.append(f"单伤DPS≈{int(float(calc['single_dps'])):,}")
+                        if calc.get("boss_burst_dps"):
+                            calc_bits.append(f"Boss爆发≈{int(float(calc['boss_burst_dps'])):,}")
+                        if calc.get("life") or calc.get("es"):
+                            calc_bits.append(f"血+盾={int(float(calc.get('life') or 0))}+{int(float(calc.get('es') or 0))}")
+                        if calc.get("deflection_chance_pct"):
+                            calc_bits.append(f"偏转={calc['deflection_chance_pct']}%")
+                        if calc.get("ehp"):
+                            calc_bits.append(f"EHP≈{int(float(calc['ehp'])):,}")
+
+                        hdr_bits = [x for x in (st_title, st_lv, st_bgt) if x]
+                        line = f"- {' / '.join(hdr_bits)}"
+                        if st_goal:
+                            line += f"：{st_goal[:140]}"
+                        if calc_bits:
+                            line += f" ｜ 实测面板：{'，'.join(calc_bits)}"
+                        if st.get("ascendancy_names"):
+                            line += f" ｜ 升华：{'→'.join(str(x) for x in st['ascendancy_names'] if x)}"
+                        if st.get("anoint_text"):
+                            line += f" ｜ 涂油：{str(st['anoint_text'])[:60]}"
+                        if gears:
+                            line += f" ｜ 关键装备：{'、'.join(gears[:7])}"
+                        if sk_descs:
+                            line += f" ｜ 技能连法：{'；'.join(sk_descs[:5])}"
+                        stage_lines.append(line)
+
+                    parts = [
+                        f"【构筑广场实测 BD · {sb_title}】",
+                        (
+                            f"职业/升华：{sb.class_name or '通用'} / {sb.ascendancy_name or '通用'}"
+                            + (f" ｜ 版本：{guide_ver}" if guide_ver else "")
+                            + (f" ｜ 预算：{budget_range}" if budget_range else "")
+                            + (f" ｜ 主技能：{'、'.join(extracted_skills[:4])}" if extracted_skills else "")
+                            + f" ｜ 作者：{sb.author_name or '流放者'} ｜ 赞/阅：{int(sb.likes or 0)}/{int(sb.views or 0)}"
+                        ),
+                    ]
+                    if tag_list:
+                        parts.append(f"标签：{' / '.join(tag_list)}")
+                    if verified_badge:
+                        parts.append(f"校验徽章：{verified_badge}")
+                    if guide_summary:
+                        parts.append(f"核心概要：{guide_summary}")
+                    elif sb.question:
+                        parts.append(f"构筑目标：{(sb.question or '').strip()[:260]}")
+                    if stage_lines:
+                        parts.append("全阶段实测路线：\n" + "\n".join(stage_lines))
+                    pitfalls = guide.get("pitfalls") if isinstance(guide.get("pitfalls"), list) else []
+                    if pitfalls:
+                        pf_lines = [f"- {str(p).strip()}" for p in pitfalls[:6] if str(p).strip()]
+                        if pf_lines:
+                            parts.append("关键避坑与防卡点：\n" + "\n".join(pf_lines))
+                    ans_md = (sb.answer_md or "").strip()
+                    if ans_md:
+                        if not stage_lines:
+                            parts.append(f"攻略正文：\n{ans_md[:2200]}")
+                        else:
+                            parts.append(f"补充实测说明：\n{ans_md[:650]}")
+
+                    sb_doc_type = "rag_doc" if (sb.class_name or "").strip() == "掉落过滤" else "meta_build"
+                    sb_tags = " ".join(
+                        x
+                        for x in [
+                            sb_title,
+                            sb.class_name or "",
+                            sb.ascendancy_name or "",
+                            sb.author_name or "",
+                            *tag_list,
+                            *extracted_skills[:6],
+                            "构筑广场",
+                            "实测攻略",
+                        ]
+                        if x
+                    )
+                    chunks.append({
+                        "doc_type": sb_doc_type,
+                        "title": sb_title,
+                        "title_en": "",
+                        "section": "构筑广场实测全阶段蓝图" if stage_lines else "构筑广场公开分享攻略",
+                        "source_ref": f"plaza/{sb.share_id}",
+                        "tags": sb_tags,
+                        "content": "\n".join(parts)[:3600],
+                    })
                 except Exception:
-                    payload = {}
-                guide = payload.get("guide") if isinstance(payload, dict) else None
-                sb_tags = f"{sb_title} {sb.class_name or ''} {sb.ascendancy_name or ''} {sb.main_skill or ''} 构筑广场 实测攻略"
-                parts = [
-                    f"【构筑广场实测 BD · {sb_title}】",
-                    f"职业/升华：{sb.class_name or ''} / {sb.ascendancy_name or ''} ｜ 主技能：{sb.main_skill or ''} ｜ 预算：{sb.budget_tier or ''}",
-                ]
-                if sb.summary:
-                    parts.append(f"简介：{sb.summary}")
-                if isinstance(guide, dict):
-                    for st in (guide.get("stages") or [])[:6]:
-                        st_title = st.get("title") or st.get("name") or ""
-                        st_goal = st.get("summary") or st.get("goal") or ""
-                        gears = [g.get("name") or g.get("slot") or "" for g in (st.get("gear") or [])[:6] if isinstance(g, dict)]
-                        skills = [sk.get("name") or sk.get("main") or "" for sk in (st.get("skills") or [])[:5] if isinstance(sk, dict)]
-                        parts.append(
-                            f"- {st_title}：{st_goal}"
-                            + (f" ｜ 关键装备：{'、'.join(x for x in gears if x)}" if gears else "")
-                            + (f" ｜ 技能连法：{'、'.join(x for x in skills if x)}" if skills else "")
-                        )
-                chunks.append({
-                    "doc_type": "meta_build",
-                    "title": sb_title,
-                    "title_en": "",
-                    "section": "构筑广场实测全阶段蓝图",
-                    "source_ref": f"plaza/{sb.share_id}",
-                    "tags": sb_tags,
-                    "content": "\n".join(parts)[:3200],
-                })
+                    continue
+    except Exception:
+        pass
+
+    # 3c. 社区共建分享广场高质公开方案（CommunityShare：BD / 引路石正则 / 伤害公式 / 掉落过滤 / 补丁配置）
+    try:
+        from sqlalchemy import select
+        from server.database import SessionLocal
+        from server.models import CommunityShare
+
+        _cs_cat_labels = {
+            "build": "BD 构筑",
+            "waystone_regex": "引路石正则",
+            "regex": "引路石正则",
+            "damage_formula": "伤害公式",
+            "formula": "伤害公式",
+            "loot_filter": "掉落过滤",
+            "filter": "掉落过滤",
+            "patch_config": "补丁配置",
+            "patch": "补丁配置",
+        }
+        _cs_realm_labels = {"cn": "腾讯国服", "global": "国际服", "both": "双服通用"}
+        _cs_allowed_cats = tuple(_cs_cat_labels.keys())
+
+        with SessionLocal() as sess:
+            cs_rows = sess.execute(
+                select(CommunityShare)
+                .where(
+                    CommunityShare.status == "active",
+                    CommunityShare.report_count < 3,
+                    CommunityShare.category.in_(_cs_allowed_cats),
+                )
+                .order_by(
+                    CommunityShare.is_featured.desc(),
+                    CommunityShare.likes_count.desc(),
+                    CommunityShare.imports_count.desc(),
+                    CommunityShare.id.desc(),
+                )
+                .limit(80)
+            ).scalars().all()
+            for cs in cs_rows:
+                try:
+                    cs_title = (cs.title or "").strip()
+                    if not cs_title:
+                        continue
+                    cat_key = (cs.category or "").strip().lower()
+                    cat_lbl = _cs_cat_labels.get(cat_key, cat_key)
+                    realm_lbl = _cs_realm_labels.get((cs.realm or "").strip().lower(), cs.realm or "双服通用")
+                    try:
+                        raw_tags = json.loads(cs.tags_json or "[]")
+                        cs_tags_list = [str(t).strip() for t in raw_tags if str(t).strip()] if isinstance(raw_tags, list) else []
+                    except Exception:
+                        cs_tags_list = []
+                    try:
+                        cs_meta = json.loads(cs.meta_json or "{}")
+                        if not isinstance(cs_meta, dict):
+                            cs_meta = {}
+                    except Exception:
+                        cs_meta = {}
+                    try:
+                        cs_payload = json.loads(cs.payload_json or "{}")
+                        if not isinstance(cs_payload, dict):
+                            cs_payload = {}
+                    except Exception:
+                        cs_payload = {}
+
+                    cs_parts = [
+                        f"【社区广场精选 · {cat_lbl} · {cs_title}】",
+                        (
+                            f"分享码：{cs.share_code} ｜ 版本：{cs.game_version or '1.0'} ｜ 区服：{realm_lbl}"
+                            f" ｜ 作者：{cs.author_name or '流放者'} ｜ 点赞：{int(cs.likes_count or 0)} ｜ 导入：{int(cs.imports_count or 0)}"
+                            + (" ｜ 官方精选" if cs.is_featured else "")
+                        ),
+                    ]
+                    if cs_tags_list:
+                        cs_parts.append(f"标签：{' / '.join(cs_tags_list)}")
+                    if (cs.summary or "").strip():
+                        cs_parts.append(f"方案简介：{cs.summary.strip()}")
+
+                    extra_tags: list[str] = []
+                    if cat_key == "build":
+                        cls_nm = str(cs_meta.get("class_name") or cs_payload.get("class_name") or cs_payload.get("pob_class") or "").strip()
+                        asc_nm = str(cs_meta.get("ascendancy_name") or cs_payload.get("ascendancy_name") or "").strip()
+                        sk_nm = str(cs_meta.get("main_skill") or cs_payload.get("main_skill") or cs_payload.get("pob_skill") or "").strip()
+                        meta_bits = [x for x in (f"职业:{cls_nm}" if cls_nm else "", f"升华:{asc_nm}" if asc_nm else "", f"主技能:{sk_nm}" if sk_nm else "") if x]
+                        if meta_bits:
+                            cs_parts.append("构筑要点：" + " ｜ ".join(meta_bits))
+                        extra_tags.extend(x for x in (cls_nm, asc_nm, sk_nm) if x)
+                        for note_k in ("notes", "guide_md", "description", "answer_md"):
+                            nt = str(cs_payload.get(note_k) or "").strip()
+                            if nt:
+                                cs_parts.append(f"攻略说明：{nt[:1100]}")
+                                break
+                    elif cat_key in ("waystone_regex", "regex"):
+                        rx = str(cs_payload.get("regex") or "").strip()
+                        if rx:
+                            cs_parts.append(f"正则串：{rx[:360]}")
+                        for list_k, lbl in (("avoid_ids", "避坑词缀"), ("want_ids", "优选词缀"), ("gear_ids", "筛选词缀")):
+                            vals = cs_payload.get(list_k)
+                            if isinstance(vals, list) and vals:
+                                cs_parts.append(f"{lbl}：{'、'.join(str(x) for x in vals[:16])}")
+                        if cs_meta.get("lang"):
+                            cs_parts.append(f"适用语言：{cs_meta['lang']}")
+                    elif cat_key in ("damage_formula", "formula"):
+                        sk_nm = str(cs_meta.get("skill_name") or cs_payload.get("skill_name") or "").strip()
+                        dmg_t = str(cs_meta.get("damage_type") or cs_payload.get("damage_type") or "").strip()
+                        expr = str(cs_payload.get("formula_expr") or "").strip()
+                        nt = str(cs_payload.get("notes") or "").strip()
+                        if sk_nm or dmg_t:
+                            cs_parts.append(f"适用技能：{sk_nm or '通用'} ｜ 伤害类型：{dmg_t or '自定义'}")
+                            extra_tags.extend(x for x in (sk_nm, dmg_t) if x)
+                        if expr:
+                            cs_parts.append(f"乘区公式：{expr[:480]}")
+                        if nt:
+                            cs_parts.append(f"机制说明：{nt[:800]}")
+                    elif cat_key in ("loot_filter", "filter"):
+                        f_bits = []
+                        if cs_meta.get("strictness") is not None:
+                            f_bits.append(f"严格度={cs_meta['strictness']}")
+                        if cs_meta.get("theme"):
+                            f_bits.append(f"配色={cs_meta['theme']}")
+                        if cs_meta.get("server_lang"):
+                            f_bits.append(f"语种={cs_meta['server_lang']}")
+                        if cs_meta.get("custom_rule_count"):
+                            f_bits.append(f"自定义规则={cs_meta['custom_rule_count']}条")
+                        if f_bits:
+                            cs_parts.append("过滤参数：" + " ｜ ".join(f_bits))
+                    elif cat_key in ("patch_config", "patch"):
+                        p_bits = []
+                        if cs_meta.get("currency_preset"):
+                            p_bits.append(f"显价币种={cs_meta['currency_preset']}")
+                        if cs_meta.get("icon_style"):
+                            p_bits.append(f"图标样式={cs_meta['icon_style']}")
+                        if cs_meta.get("csd_mode"):
+                            p_bits.append(f"模式={cs_meta['csd_mode']}")
+                        if p_bits:
+                            cs_parts.append("补丁参数：" + " ｜ ".join(p_bits))
+
+                    cs_doc_type = "meta_build" if cat_key == "build" else "rag_doc"
+                    chunks.append({
+                        "doc_type": cs_doc_type,
+                        "title": f"社区精选 · {cs_title}",
+                        "title_en": "",
+                        "section": f"社区广场 · {cat_lbl} ({realm_lbl})",
+                        "source_ref": f"community/{cs.share_code}",
+                        "tags": " ".join(
+                            x
+                            for x in [
+                                "社区广场",
+                                "抄作业",
+                                cs.share_code,
+                                cat_lbl,
+                                realm_lbl,
+                                cs_title,
+                                cs.author_name or "",
+                                *cs_tags_list,
+                                *extra_tags,
+                            ]
+                            if x
+                        ),
+                        "content": "\n".join(cs_parts)[:2200],
+                    })
+                except Exception:
+                    continue
     except Exception:
         pass
 
@@ -938,9 +1260,10 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
                 "content": "\n".join(vlines),
             })
 
-    # 14. 全量国际服 poe.ninja + 腾讯国服官盘双区服实时市价
+    # 14. 全量国际服 poe.ninja + 腾讯国服实盘双区服实时市价
     try:
-        from server.poe_ninja import load_cn_market_cache, load_poe_ninja_cache, translate_league_cn
+        from server.poe_ninja import _norm_en_key, load_cn_market_cache, load_poe_ninja_cache, translate_league_cn
+
         snap = load_poe_ninja_cache(db, auto_refresh=False)
         cn_snap = load_cn_market_cache()
         league = snap.get("league") or "Current"
@@ -948,75 +1271,143 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
         updated = snap.get("updated_at_iso") or ""
         intl_rates = snap.get("rates") or {}
         cn_rates = cn_snap.get("rates") or {}
+        cn_items = cn_snap.get("items") or []
+        cn_count = int(cn_snap.get("item_count") or len(cn_items))
         has_cn = bool(cn_snap.get("available") and cn_rates.get("divine_to_exalted"))
+        is_cn_live = (str(cn_snap.get("provider") or "").strip() == "cn_live_api") or (cn_count >= 50)
+        cn_realm_label = "腾讯国服实盘" if is_cn_live else "腾讯国服官盘"
 
-        # 14a. 双服实时官盘汇率对照总览块（高优先级锚定国服 vs 国际服汇差）
+        _unit_lbl_map = {"d": "D", "div": "D", "divine": "D", "e": "E", "exalted": "E", "c": "C", "chaos": "C"}
+
+        def _cn_extra_bits(ci_row: dict[str, Any]) -> list[str]:
+            bits: list[str] = []
+            u_lbl = _unit_lbl_map.get(str(ci_row.get("currency_unit") or "").strip().lower(), "")
+            try:
+                b1 = float(ci_row.get("buy1") or 0)
+            except Exception:
+                b1 = 0.0
+            try:
+                s1 = float(ci_row.get("sell1") or 0)
+            except Exception:
+                s1 = 0.0
+            if b1 > 0 or s1 > 0:
+                b1_s = f"{b1:g}{u_lbl}" if b1 > 0 else "—"
+                s1_s = f"{s1:g}{u_lbl}" if s1 > 0 else "—"
+                bits.append(f"买一/卖一：{b1_s} / {s1_s}")
+            if ci_row.get("change_pct") is not None:
+                try:
+                    chg_v = float(ci_row["change_pct"])
+                    bits.append(f"涨跌：{chg_v:+.2f}%")
+                except Exception:
+                    pass
+            if (not is_cn_live) and int(ci_row.get("listings") or 0) > 0:
+                bits.append(f"参考在售：{int(ci_row['listings'])}")
+            return bits
+
+        # 14a. 双服实时汇率对照总览块（高优先级锚定国服 vs 国际服汇差）
         summary_lines = [
             f"【双区服实时汇率总览 · 1.0 {league_cn} ({league})】",
             f"- 国际服 (poe.ninja · {updated})：1 神圣石(D) ≈ {intl_rates.get('divine_to_exalted', '—')} 崇高石(E) ≈ {intl_rates.get('divine_to_chaos', '—')} 混沌石(C)",
         ]
         if has_cn:
+            cn_c2e = cn_rates.get("chaos_to_exalted")
+            cn_meta_tail = f"{cn_snap.get('league') or league_cn} · 覆盖 {cn_count} 项 · {cn_snap.get('updated_at_iso') or ''}"
             summary_lines.append(
-                f"- 腾讯国服官盘 (poe.game.qq.com · {cn_snap.get('league') or league_cn} · {cn_snap.get('updated_at_iso') or ''})："
+                f"- {cn_realm_label} ({cn_meta_tail})："
                 f"1 神圣石(D) = {cn_rates.get('divine_to_exalted', '—')} 崇高石(E) ≈ {cn_rates.get('divine_to_chaos', '—')} 混沌石(C)"
+                + (f"（1 混沌石 ≈ {cn_c2e} 崇高石）" if cn_c2e else "")
             )
             summary_lines.append(
-                "注：腾讯国服与国际服存在显著混沌石汇差，做装与市集估价时务必按玩家所在区服分别套用对应实时汇率。"
+                "注：腾讯国服与国际服在崇高石/通货/预兆上存在显著汇差与独立物价，做装与市集估价时务必按玩家所在区服分别套用对应实盘报价。"
             )
         chunks.append({
             "doc_type": "market",
-            "title": f"双服实时汇率总览（国际服 vs 腾讯国服 · {league_cn}）",
+            "title": f"双服实时汇率总览（国际服 vs {cn_realm_label} · {league_cn}）",
             "title_en": f"Global vs CN Live Exchange Rates ({league})",
-            "section": "国际服 & 腾讯国服实时汇率总览",
+            "section": f"国际服 & {cn_realm_label}汇率总览",
             "source_ref": "market/dual_realm_rates",
-            "tags": f"实时汇率 国际服 腾讯国服 降临 官盘 神圣石 崇高石 混沌石 {league} {league_cn}",
+            "tags": f"实时汇率 国际服 腾讯国服 {cn_realm_label} 国服实盘 降临 神圣石 崇高石 混沌石 {league} {league_cn}",
             "content": "\n".join(summary_lines),
         })
 
-        # 14b. 腾讯国服官盘实测单品块
+        # 14b. 腾讯国服实盘单品块（同时建立 O(1) 映射表供 14c 精准交叉对照，杜绝国际服/国服块互相矛盾）
+        cn_by_en: dict[str, dict[str, Any]] = {}
+        cn_by_norm: dict[str, dict[str, Any]] = {}
+        cn_by_cn: dict[str, dict[str, Any]] = {}
         if has_cn:
             cn_lg = cn_snap.get("league") or league_cn
             cn_upd = cn_snap.get("updated_at_iso") or ""
-            for ci in (cn_snap.get("items") or []):
-                cn_nm = ci.get("name_cn") or ci.get("name_en") or ""
-                cn_en = ci.get("name_en") or ""
-                cn_cat = ci.get("category") or "通货"
+            for ci in cn_items:
+                if not isinstance(ci, dict):
+                    continue
+                cn_nm = (ci.get("name_cn") or ci.get("name_en") or "").strip()
+                cn_en = (ci.get("name_en") or "").strip()
+                cn_cat = (ci.get("category") or "通货").strip()
                 if not cn_nm:
                     continue
+                if cn_en:
+                    en_low = cn_en.lower()
+                    cn_by_en.setdefault(en_low, ci)
+                    cn_by_norm.setdefault(_norm_en_key(en_low), ci)
+                cn_by_cn.setdefault(cn_nm, ci)
+
+                extra_bits = _cn_extra_bits(ci)
+                ts_str = str(ci.get("latest_datetime") or cn_upd).strip()
+                name_hdr = f"{cn_nm} ({cn_en})" if (cn_en and cn_en != cn_nm) else cn_nm
                 chunks.append({
                     "doc_type": "market",
-                    "title": f"腾讯国服官盘：{cn_nm}" + (f" ({cn_en})" if cn_en and cn_en != cn_nm else ""),
+                    "title": f"{cn_realm_label}：{name_hdr}",
                     "title_en": cn_en,
-                    "section": f"腾讯国服官盘 {cn_lg} · {cn_cat}",
+                    "section": f"{cn_realm_label} {cn_lg} · {cn_cat}",
                     "source_ref": f"market/cn/{cn_en or cn_nm}",
-                    "tags": f"腾讯国服 国服 官盘 降临 {cn_nm} {cn_en} {cn_cat} 市价 价格 poe.game.qq.com",
+                    "tags": f"腾讯国服 国服 {cn_realm_label} 国服实盘 降临 {cn_nm} {cn_en} {cn_cat} 市价 价格 买一 卖一",
                     "content": (
-                        f"【腾讯国服官盘实价 · {cn_lg} ({cn_upd})】{cn_nm} ({cn_en})｜分类：{cn_cat}\n"
-                        f"国服官盘报价：{ci.get('divine', '暂无')} 神圣石(D) ｜ {ci.get('exalted', '暂无')} 崇高石(E) ｜ "
-                        f"{ci.get('chaos', '暂无')} 混沌石(C) ｜ 参考在售：{ci.get('listings', 0)}"
+                        f"【{cn_realm_label} · {cn_lg}" + (f" · {ts_str}" if ts_str else "") + f"】{name_hdr}｜分类：{cn_cat}\n"
+                        f"报价：{ci.get('divine', '暂无')} 神圣石(D) ｜ {ci.get('exalted', '暂无')} 崇高石(E) ｜ "
+                        f"{ci.get('chaos', '暂无')} 混沌石(C)"
+                        + (" ｜ " + " ｜ ".join(extra_bits) if extra_bits else "")
                     ),
                 })
 
-        # 14c. 全量国际服 poe.ninja 市价块（附国服官盘汇率折算参考）
+        # 14c. 全量国际服 poe.ninja 市价块（命中实盘时优先直接交叉引用真实国服实盘价，未命中时再标明汇率折算参考）
         cn_d2e = float(cn_rates.get("divine_to_exalted") or 0)
         cn_d2c = float(cn_rates.get("divine_to_chaos") or 0)
         for it in (snap.get("items") or []):
-            nm = it.get("name_cn") or it.get("name") or it.get("name_en") or ""
-            en = it.get("name_en") or ""
-            cat = it.get("category") or ""
+            nm = (it.get("name_cn") or it.get("name") or it.get("name_en") or "").strip()
+            en = (it.get("name_en") or "").strip()
+            cat = (it.get("category") or "").strip()
             div_v = float(it.get("divine") or 0)
+            cn_hit = None
+            if has_cn:
+                if en:
+                    en_low = en.lower()
+                    cn_hit = cn_by_en.get(en_low) or cn_by_norm.get(_norm_en_key(en_low))
+                if cn_hit is None and nm:
+                    cn_hit = cn_by_cn.get(nm)
+
             cn_line = ""
-            if has_cn and div_v > 0 and cn_d2e > 0:
-                cn_line = f"\n腾讯国服按官盘汇率折算参考：≈ {div_v * cn_d2e:.1f} 崇高石(E) ｜ ≈ {div_v * cn_d2c:.1f} 混沌石(C)"
+            if cn_hit is not None:
+                cn_bits = _cn_extra_bits(cn_hit)
+                cn_line = (
+                    f"\n{cn_realm_label}直报：{cn_hit.get('divine', '暂无')} 神圣石(D) ｜ "
+                    f"{cn_hit.get('exalted', '暂无')} 崇高石(E) ｜ {cn_hit.get('chaos', '暂无')} 混沌石(C)"
+                    + (f"（{' ｜ '.join(cn_bits)}）" if cn_bits else "")
+                )
+            elif has_cn and div_v > 0 and cn_d2e > 0:
+                cn_line = (
+                    f"\n腾讯国服暂无直接实盘报价，按实时汇率折算参考：≈ {div_v * cn_d2e:.1f} 崇高石(E)"
+                    + (f" ｜ ≈ {div_v * cn_d2c:.1f} 混沌石(C)" if cn_d2c > 0 else "")
+                )
+            name_hdr = f"{nm} ({en})" if (en and en != nm) else nm
             chunks.append({
                 "doc_type": "market",
-                "title": f"{nm} ({en})" if (en and en != nm) else nm,
+                "title": name_hdr,
                 "title_en": en,
                 "section": f"国际服 {league_cn} · {cat}",
                 "source_ref": f"market/{en or nm}",
-                "tags": f"{nm} {en} {cat} 市价 价格 国际服 国服 {league_cn} poe.ninja",
+                "tags": f"{nm} {en} {cat} 市价 价格 国际服 国服 {cn_realm_label} {league_cn} poe.ninja",
                 "content": (
-                    f"【国际服实时市价 · {league_cn} ({updated})】{nm} ({en})｜分类：{cat}\n"
+                    f"【国际服实时市价 · {league_cn} ({updated})】{name_hdr}｜分类：{cat}\n"
                     f"国际服报价：{it.get('divine', '暂无')} 神圣石(D) ｜ {it.get('exalted', '暂无')} 崇高石(E) ｜ "
                     f"{it.get('chaos', '暂无')} 混沌石(C) ｜ 7日涨跌：{it.get('change_7d_pct', '暂无')}%"
                     + cn_line
@@ -1045,55 +1436,109 @@ def collect_all_rag_chunks(db=None) -> list[dict[str, Any]]:
                 .limit(200)
             ).scalars().all()
             for fm in pub_formulas:
-                f_title = (fm.title or "").strip()
-                if not f_title:
-                    continue
                 try:
-                    buckets = json.loads(fm.buckets_json or "[]")
-                    if not isinstance(buckets, list):
-                        buckets = []
-                except Exception:
-                    buckets = []
-                bucket_lines: list[str] = []
-                for bk in buckets[:12]:
-                    if not isinstance(bk, dict) or bk.get("enabled") is False:
+                    f_title = (fm.title or "").strip()
+                    if not f_title:
                         continue
-                    bname = str(bk.get("name") or "乘区").strip()
-                    bmode = mode_names.get(str(bk.get("mode") or "inc_pool"), str(bk.get("mode") or ""))
-                    terms = []
-                    for tm in (bk.get("terms") or [])[:16]:
-                        if not isinstance(tm, dict) or tm.get("enabled") is False:
+                    try:
+                        buckets = json.loads(fm.buckets_json or "[]")
+                        if not isinstance(buckets, list):
+                            buckets = []
+                    except Exception:
+                        buckets = []
+                    bucket_lines: list[str] = []
+                    for bk in buckets[:12]:
+                        if not isinstance(bk, dict) or bk.get("enabled") is False:
                             continue
-                        lbl = str(tm.get("label") or tm.get("stat_key") or "").strip()
-                        if not lbl:
-                            continue
-                        if tm.get("kind") == "tree" and tm.get("stat_key"):
-                            terms.append(f"{lbl}[天赋:{tm['stat_key']}]")
-                        else:
-                            val = tm.get("value", 0)
-                            unit = tm.get("unit") or ("×" if bk.get("mode") == "factor_mul" else "%")
-                            terms.append(f"{lbl}={val}{unit}")
-                    if terms:
-                        bucket_lines.append(f"- {bname}（{bmode}）：{' + '.join(terms)}")
-                content_parts = [
-                    f"【PoE2 伤害乘区公式 · {f_title}】",
-                    f"适用技能：{fm.skill_name or '通用'} ｜ 伤害类型：{fm.damage_type or '自定义'} ｜ 基础值：{fm.base_value:g} ｜ 社区赞：{fm.upvotes or 0} ｜ 作者：{fm.author_name or '流放者'}",
-                ]
-                if fm.formula_expr:
-                    content_parts.append(f"完整乘区公式：{fm.formula_expr}")
-                if bucket_lines:
-                    content_parts.append("乘区桶拆解：\n" + "\n".join(bucket_lines))
-                if fm.notes:
-                    content_parts.append(f"机制与增伤说明：{fm.notes.strip()}")
-                chunks.append({
-                    "doc_type": "formula",
-                    "title": f_title,
-                    "title_en": "",
-                    "section": f"{fm.skill_name or '通用'} · {fm.damage_type or '乘区公式'}",
-                    "source_ref": f"formula/{fm.id}",
-                    "tags": f"伤害公式 乘区计算 {f_title} {fm.skill_name or ''} {fm.damage_type or ''} {fm.formula_expr or ''}",
-                    "content": "\n".join(content_parts)[:2600],
-                })
+                        bname = str(bk.get("name") or "乘区").strip()
+                        bmode = mode_names.get(str(bk.get("mode") or "inc_pool"), str(bk.get("mode") or ""))
+                        terms = []
+                        for tm in (bk.get("terms") or [])[:16]:
+                            if not isinstance(tm, dict) or tm.get("enabled") is False:
+                                continue
+                            lbl = str(tm.get("label") or tm.get("stat_key") or "").strip()
+                            if not lbl:
+                                continue
+                            if tm.get("kind") == "tree" and tm.get("stat_key"):
+                                terms.append(f"{lbl}[天赋:{tm['stat_key']}]")
+                            else:
+                                val = tm.get("value", 0)
+                                unit = tm.get("unit") or ("×" if bk.get("mode") == "factor_mul" else "%")
+                                terms.append(f"{lbl}={val}{unit}")
+                        if terms:
+                            bucket_lines.append(f"- {bname}（{bmode}）：{' + '.join(terms)}")
+                    base_val = float(fm.base_value or 0.0)
+                    content_parts = [
+                        f"【PoE2 伤害乘区公式 · {f_title}】",
+                        f"适用技能：{fm.skill_name or '通用'} ｜ 伤害类型：{fm.damage_type or '自定义'} ｜ 基础值：{base_val:g} ｜ 社区赞：{fm.upvotes or 0} ｜ 作者：{fm.author_name or '流放者'}",
+                    ]
+                    if fm.formula_expr:
+                        content_parts.append(f"完整乘区公式：{fm.formula_expr}")
+                    if bucket_lines:
+                        content_parts.append("乘区桶拆解：\n" + "\n".join(bucket_lines))
+                    if fm.notes:
+                        content_parts.append(f"机制与增伤说明：{fm.notes.strip()}")
+                    chunks.append({
+                        "doc_type": "formula",
+                        "title": f_title,
+                        "title_en": "",
+                        "section": f"{fm.skill_name or '通用'} · {fm.damage_type or '乘区公式'}",
+                        "source_ref": f"formula/{fm.id}",
+                        "tags": f"伤害公式 乘区计算 {f_title} {fm.skill_name or ''} {fm.damage_type or ''} {fm.formula_expr or ''}",
+                        "content": "\n".join(content_parts)[:2600],
+                    })
+                except Exception:
+                    continue
+    except Exception:
+        pass
+
+    # 16. 已复盘解决的 AI 错题本防幻觉校正规则（AiFeedback：高权威沉淀，严禁复述旧错答）
+    try:
+        from sqlalchemy import select
+        from server.database import SessionLocal
+        from server.models import AiFeedback
+
+        _fb_scene_labels = {"chat": "通用问答", "craft": "做装规划", "diagnose": "构筑体检"}
+        with SessionLocal() as sess:
+            resolved_fbs = sess.execute(
+                select(AiFeedback)
+                .where(
+                    AiFeedback.rating == "down",
+                    AiFeedback.status == "resolved",
+                    AiFeedback.admin_note != "",
+                )
+                .order_by(AiFeedback.id.desc())
+                .limit(100)
+            ).scalars().all()
+            for fb in resolved_fbs:
+                try:
+                    note = (fb.admin_note or "").strip()
+                    if not note:
+                        continue
+                    q_txt = (fb.question or "").strip()
+                    u_comment = (fb.comment or "").strip()
+                    cat_txt = (fb.category or "").strip()
+                    scene_lbl = _fb_scene_labels.get((fb.scene or "").strip(), fb.scene or "通用问答")
+                    fb_lines = [
+                        f"【AI 错题本复盘校正 #{fb.id} · {scene_lbl}" + (f" · {cat_txt}" if cat_txt else "") + "】",
+                    ]
+                    if q_txt:
+                        fb_lines.append(f"原用户问题：{q_txt[:420]}")
+                    if u_comment:
+                        fb_lines.append(f"玩家指正要点：{u_comment[:320]}")
+                    fb_lines.append(f"权威校正结论（回答同类问题时必须严格遵守）：{note}")
+                    title_suffix = f"：{q_txt[:36]}" if q_txt else ""
+                    chunks.append({
+                        "doc_type": "wiki",
+                        "title": f"【AI 错题本复盘校正】#{fb.id}" + (f" {cat_txt}" if cat_txt else "") + title_suffix,
+                        "title_en": "",
+                        "section": f"AI 错题本复盘校正 · {scene_lbl}" + (f" · {cat_txt}" if cat_txt else ""),
+                        "source_ref": f"feedback/{fb.id}",
+                        "tags": f"AI错题本 复盘校正 防幻觉 纠错 {scene_lbl} {cat_txt} {q_txt[:100]} {note[:100]}",
+                        "content": "\n".join(fb_lines)[:1800],
+                    })
+                except Exception:
+                    continue
     except Exception:
         pass
 

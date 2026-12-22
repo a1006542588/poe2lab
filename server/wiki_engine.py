@@ -21,7 +21,8 @@ from typing import Any
 
 WIKI_DIR = Path(__file__).resolve().parent.parent / "output" / "wiki"
 
-_NUMBERED_MD_RE = re.compile(r"^\d+.*\.md$", re.IGNORECASE)
+_NUMBERED_MD_RE = re.compile(r"^(\d+).*\.md$", re.IGNORECASE)
+_CHAPTER_NUM_RE = re.compile(r"^(?:ch|chapter|第)?(\d+)(?:章)?$", re.IGNORECASE)
 _FRONTMATTER_RE = re.compile(r"\A---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|$)", re.DOTALL)
 _HEADING_RE = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
 _TOKEN_RE = re.compile(r"[+\-]?\d+(?:\.\d+)?%?(?:\*[a-z]+)?|[a-z][a-z0-9_\-']*[\+]?", re.IGNORECASE)
@@ -126,13 +127,17 @@ _SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("filter", "loot filter", "过滤器", "掉落过滤", "pro filter", "pro编辑器", "waystonetier", "unidentifieditemtier", "customalertsoundoptional", "中文语音包", "掉落沙盒", "invalid basetype", "reloaditemfilter", "光柱"),
     ("regex", "正则", "避坑正则", "250字符", "商人淘金"),
     ("ini", "稳帧", "掉帧", "卡顿", "channel_count", "poe2_production_config.ini", "vulkan", "directx12"),
-    ("cn_server", "腾讯国服", "国服", "降临", "poesessid", "官盘汇率", "poe.game.qq.com", "wegame", "highq", "官方ai助手"),
+    ("cn_server", "腾讯国服", "国服", "腾讯国服实盘", "国服实盘", "国服市价", "双服市价", "降临", "poesessid", "官盘汇率", "wegame", "highq", "官方ai助手"),
     ("overlay", "桌面悬浮助手", "悬浮查价", "无边框窗口化", "windowed fullscreen", "client.txt", "流放之路(511)", "alt+d", "alt+x", "alt+b", "镂空网格", "反压价", "一键藏身处"),
     ("monte carlo", "蒙特卡洛", "期望成本", "p50", "p90", "非酋保底", "止损线", "换装对比"),
     ("localization", "汉化", "国际服汉化", "全简中", "官方繁中", "双包隔离", "zh_patch", "油猴", "tampermonkey", "oo2core_9_win64.dll", "bundles2", "content.ggpk"),
     ("client_patch", "功能补丁", "补丁工坊", "游戏内显价", "碑牌图标", "未切割宝石", "阿拉伯数字", "仅刷市价", "兼容更新", "彻底覆盖", "第三方补丁", "3221226505", "0xc0000409", "无损还原"),
     ("ai_vision", "ai识图", "视觉识图", "截图识装", "地面扫价", "仓库估价", "战报图", "鉴宝图", "云端漫游", "自动更新", "热更新"),
     ("wishlist", "许愿池", "需求反馈", "加油包", "永不过期", "助力", "共创勋章", "免费额度"),
+    ("pale sovereign", "pale sovereign's demand", "苍白王谕", "玉珀", "亲和", "affinity", "赛薇拉", "sevira"),
+    ("forgemark", "熔炉印记", "血瓶", "bloodvial", "重铸台", "reforging bench", "锻造台", "forgemaster"),
+    ("duelist", "决斗者", "万兵之主", "断罪骁骑", "shadow", "暗影", "暗影大师", "潜伏者"),
+    ("community_share", "社区广场", "抄作业", "构筑广场", "分享码"),
 )
 
 _SYNONYM_MAP: dict[str, set[str]] = {}
@@ -311,6 +316,24 @@ _SLUG_ALIASES: dict[str, str] = {
     "坦克拆解": "17_deep_bd_analysis_tanks_minions_totems",
     "召唤拆解": "17_deep_bd_analysis_tanks_minions_totems",
     "图腾拆解": "17_deep_bd_analysis_tanks_minions_totems",
+    "forgemark": "20_conquerors_1_0_forgemarks_and_affinities",
+    "forgemarks": "20_conquerors_1_0_forgemarks_and_affinities",
+    "bloodvial": "20_conquerors_1_0_forgemarks_and_affinities",
+    "affinity": "20_conquerors_1_0_forgemarks_and_affinities",
+    "affinities": "20_conquerors_1_0_forgemarks_and_affinities",
+    "pale_sovereign": "20_conquerors_1_0_forgemarks_and_affinities",
+    "熔炉印记": "20_conquerors_1_0_forgemarks_and_affinities",
+    "血瓶": "20_conquerors_1_0_forgemarks_and_affinities",
+    "苍白王谕": "20_conquerors_1_0_forgemarks_and_affinities",
+    "玉珀": "20_conquerors_1_0_forgemarks_and_affinities",
+    "亲和": "20_conquerors_1_0_forgemarks_and_affinities",
+    "drop_sources": "21_pinnacle_bosses_trials_and_drop_sources",
+    "unique_jewels": "21_pinnacle_bosses_trials_and_drop_sources",
+    "sevira": "21_pinnacle_bosses_trials_and_drop_sources",
+    "限定掉落": "21_pinnacle_bosses_trials_and_drop_sources",
+    "掉落来源": "21_pinnacle_bosses_trials_and_drop_sources",
+    "暗金珠宝": "21_pinnacle_bosses_trials_and_drop_sources",
+    "赛薇拉": "21_pinnacle_bosses_trials_and_drop_sources",
 }
 
 _CJK_STOP_CHARS = set("的了吗呢吧啊呀在是和与或及跟把被让对将就也都还要能会可这那之为什么如何怎么请问一下")
@@ -546,9 +569,16 @@ def _ensure_loaded() -> list[WikiPage]:
             return _PAGES_CACHE
         pages: list[WikiPage] = []
         if WIKI_DIR.exists():
+            def _chapter_sort_key(path: Path) -> tuple[int, str]:
+                m = _NUMBERED_MD_RE.match(path.name)
+                return (int(m.group(1)) if m else 9999, path.name.lower())
+
             md_files = sorted(
-                p for p in WIKI_DIR.iterdir()
-                if p.is_file() and not p.name.startswith("_") and _NUMBERED_MD_RE.match(p.name)
+                (
+                    p for p in WIKI_DIR.iterdir()
+                    if p.is_file() and not p.name.startswith("_") and _NUMBERED_MD_RE.match(p.name)
+                ),
+                key=_chapter_sort_key,
             )
             for p in md_files:
                 try:
@@ -591,27 +621,29 @@ def list_wiki_pages() -> list[dict[str, Any]]:
 
 
 def get_wiki_toc_compact() -> str:
-    """生成紧凑中文知识库目录（动态覆盖全部专题页），供直接注入 AI 系统提示词。"""
+    """生成紧凑中文知识库目录（动态覆盖全部编号专题页，含 22/23 及未来新增章节），供直接注入 AI 系统提示词。"""
     pages = _ensure_loaded()
     if not pages:
         return "【PoE2 Wiki 知识库】当前无已加载知识页。"
 
     header = f"【PoE2 本地权威 Wiki 共 {len(pages)} 篇（调用 search_wiki / read_wiki_page 查证，严禁凭旧记忆瞎猜）】"
     lines = [header]
-    max_budget = 2350
-    per_page_budget = max(72, (max_budget - len(header) - len(pages) * 2) // max(1, len(pages)))
+    max_budget = 3200
+    per_page_budget = max(64, (max_budget - len(header) - len(pages) * 2) // max(1, len(pages)))
 
     for p in pages:
         short_title = re.sub(r"\s*\([^)]*\)\s*", "", p.title).strip()
         short_sum = p.summary.replace("\n", " ").strip()
-        line = f"- `{p.slug}`：{short_title}｜{short_sum}"
+        line = f"- `{p.slug}`：{short_title}｜{short_sum}" if short_sum else f"- `{p.slug}`：{short_title}"
         if len(line) > per_page_budget:
             line = line[: per_page_budget - 1].rstrip("，、；|｜ ") + "…"
         lines.append(line)
 
     toc = "\n".join(lines)
-    if len(toc) > 2400:
-        toc = toc[:2399] + "…"
+    # 动态上限：确保尾部章节（如 22/23+）绝不会被硬截断丢失
+    hard_cap = max(max_budget + 120, len(header) + len(pages) * (per_page_budget + 2))
+    if len(toc) > hard_cap:
+        toc = toc[: hard_cap - 1] + "…"
     return toc
 
 
@@ -771,6 +803,7 @@ def search_wiki(query: str, top_k: int = 6) -> dict[str, Any]:
 
     for pg in pages:
         page_title_low = pg.title.lower()
+        pg_tag_set = {str(t).strip().lower() for t in pg.tags if str(t).strip()}
         for sec in pg.search_chunks:
             score = 0.0
             matched_units = 0
@@ -782,7 +815,7 @@ def search_wiki(query: str, top_k: int = 6) -> dict[str, Any]:
                 elif q_low in sec.content_lower:
                     score += 24.0
 
-            # 2) 核心词元精确打分（标题 3x + 页面标题/标签 1.2x + 正文对数 TF）
+            # 2) 核心词元精确打分（标题 3x + 页面标题/标签加权 + 正文对数 TF）
             for term in coverage_units:
                 if not term:
                     continue
@@ -790,7 +823,13 @@ def search_wiki(query: str, top_k: int = 6) -> dict[str, Any]:
                 if term in sec.heading_lower:
                     score += 14.0 if len(term) >= 2 else 8.0
                     hit = True
-                if term in page_title_low or term in sec.tags_lower:
+                if term in pg_tag_set:
+                    score += 6.5
+                    hit = True
+                elif term in page_title_low:
+                    score += 5.5
+                    hit = True
+                elif term in sec.tags_lower:
                     score += 4.5
                 cnt = sec.content_lower.count(term)
                 if cnt > 0:
@@ -874,14 +913,15 @@ def _resolve_page(slug: str) -> WikiPage | None:
     if low in _SLUG_ALIASES and _SLUG_ALIASES[low] in _PAGES_BY_SLUG:
         return _PAGES_BY_SLUG[_SLUG_ALIASES[low]]
 
-    # 3) 数字编号前缀命中（"2" 或 "02" -> "02_..."）
-    if low.isdigit():
-        pref = f"{int(low):02d}_"
+    # 3) 数字编号前缀命中（支持 "2"、"02"、"22"、"23"、"ch22"、"chapter23"、"第22章" -> "22_..."）
+    ch_m = _CHAPTER_NUM_RE.match(low)
+    if ch_m:
+        pref = f"{int(ch_m.group(1)):02d}_"
         for pg in pages:
             if pg.slug.startswith(pref):
                 return pg
 
-    # 4) 模糊子串 / 词元 / 标题 / 标签打分匹配
+    # 4) 模糊子串 / 词元 / 标题 / 标签打分匹配（自动兼容 22/23 及未来新增章节的 frontmatter tags）
     best_pg: WikiPage | None = None
     best_score = 0.0
     q_parts = [p for p in re.split(r"[\s_\-/]+", low) if p]
@@ -889,7 +929,10 @@ def _resolve_page(slug: str) -> WikiPage | None:
         sc = 0.0
         slug_low = pg.slug.lower()
         title_low = pg.title.lower()
-        tags_blob = " ".join(pg.tags).lower()
+        tag_set = {str(t).strip().lower() for t in pg.tags if str(t).strip()}
+        tags_blob = " ".join(tag_set)
+        if low in tag_set:
+            sc += 55.0
         if low in slug_low:
             sc += 50.0
         if low in title_low:
@@ -899,6 +942,8 @@ def _resolve_page(slug: str) -> WikiPage | None:
         for part in q_parts:
             if part in _SLUG_ALIASES and _SLUG_ALIASES[part] == pg.slug:
                 sc += 30.0
+            if part in tag_set:
+                sc += 24.0
             if part in slug_low:
                 sc += 18.0
             if part in title_low:

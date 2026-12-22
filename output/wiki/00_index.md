@@ -1,18 +1,18 @@
 ---
 title: 流放实验室权威知识库总索引与十六大铁律
 slug: 00_index
-summary: PoE2 0.1.0–1.0.0 全版本时间线、AI 绝对禁止触犯的十六大核心机制与做装铁律，以及 00–21 全二十二页商业级专题知识库（含 poe2wiki.net 官方 1.0 同步数据、熔炉印记与苍白王谕 97 亲和、11 大巅峰 Boss 与 1,500+ 限定掉落来源、PoB2 算法、全 60 套深度构筑、Pro 过滤排障与桌面助手 v2.10.2.5/Alt+S 中文市集/Rust 热键/共创勋章指南）导航地图。
-tags: [index, iron-laws, poe2-vs-poe1, patch-timeline, navigation, 1.0.0, runes-of-aldur, conquerors-of-wraeclast, poe2wiki, forgemark, pale-sovereign, desktop-v2.10.2.5, wishlist]
-updated: 2026-12-20
+summary: PoE2 0.1.0–1.0.0 全版本时间线、AI 绝对禁止触犯的十六大核心机制与做装铁律，以及 00–23 全二十四页商业级专题知识库（含 poe2wiki.net 官方 1.0 同步数据、国际服 1,194 项 × 腾讯国服 577 项双服实盘经济对照、17 项熔炉印记/4 血瓶决策树与阿斯特丽德双工艺、苍白王谕 97 亲和、13 大巅峰 Boss 与 1,221+ 限定掉落来源、1.0 异界天赋/碑牌/航海 33 符文专精、1.0 天梯 11.4 万角色 Meta 构筑深析、PoB2 算法、Pro 过滤排障与桌面助手 v2.10.5.1/自由功能模块/自定义国服物价工坊/社区分享广场指南）导航地图。
+tags: [index, iron-laws, poe2-vs-poe1, patch-timeline, navigation, 1.0.0, runes-of-aldur, conquerors-of-wraeclast, poe2wiki, forgemark, pale-sovereign, cn-577-live, sailing-runes, meta-builds-1.0, desktop-v2.10.5.1, wishlist]
+updated: 2026-12-22
 ---
 
 # PoE2 Lab · 流放实验室 权威知识库总索引与十六大铁律 (Master Wiki Index)
 
-> **权威数据基线（截至 2026-12-20）**：本知识库遵循 Karpathy LLM-Wiki 范式构建，全二十二页内容均已交叉校验自：
+> **权威数据基线（截至 2026-12-22）**：本知识库遵循 Karpathy LLM-Wiki 范式构建，全二十四页（`00`–`23`）内容均已交叉校验自：
 > 1. 本地 PoE2DB 1.0 全量离线数据快照（`poe2_mods.jsonl` 19,940 条词缀、`poe2_bases.jsonl` 1,829 条基底、`poe2_skills.jsonl` 1,182 条技能、`poe2_uniques.jsonl` 456 件传奇、`poe2_ascendancies.jsonl` 27 个升华、`poe2_passives.jsonl` 全量天赋节点、`poe2_keywords.jsonl` 词条、`poe2_crafting.jsonl` 基础通货与预兆）；
-> 2. 本地实时经济快照：`output/wiki/poe_ninja_economy.json`（国际服 *Conquerors of Wraeclast / 瓦尔克拉斯征服者* 1,194 件全量市价每 30 分钟自动同步；国服通货/补丁/过滤统一参考国际服实时行情并明示标注）；
-> 3. **GGG 官方社区 PoE2 百科（`poe2wiki.net` MediaWiki + Cargo SQL API 增量同步，严隔 PoE1 `poewiki.net`）**：涵盖 1.0 征服者赛季全机制与熔炉印记/血瓶、第 5–6 章奥瑞亚/终章区域与任务、11 大巅峰 Boss 掉率与丝克玛/混沌试炼详文、1,500+ 限定掉落项、361 条合成获取配方、17 颗核心暗金珠宝及 551 条历史遗产暗金数值变更；
-> 4. 官方 97 条「苍白王谕（玉珀）」亲和词典、PoE2 `0.1.0–1.0.0` 全版本日志与流放实验室 `v2.10.2.5` 工具排障标准。
+> 2. **双服实时经济快照（服务端每 30 分钟自动同步）**：`output/wiki/cn_market_economy.json`（**腾讯国服 577 项实盘行情**，`1D ≈ 481E ≈ 18.86C`，`1C ≈ 25.5E`）与 `output/wiki/poe_ninja_economy.json`（国际服 *Conquerors of Wraeclast / 瓦尔克拉斯征服者* 1,194 项实时市价，执行 `自定义国服物价 > 国服 577 项实盘 > 国际服实时参考` 三层清晰口径）；
+> 3. **1.0 实测天梯与 GGG 官方社区 PoE2 百科（`poe2wiki.net` MediaWiki + Cargo SQL API 增量同步，严隔 PoE1 `poewiki.net`）**：涵盖 1.0 天梯 `114,381` 角色实录（`poe_ninja_meta_builds.json` 共 93 套构筑含 33 套 1.0 实时与开荒蓝图）、征服者全机制与 17 项熔炉印记/4 大领主血瓶、第 5–6 章奥瑞亚/终章区域与任务、13 大巅峰 Boss/机制掉率与丝克玛/混沌试炼详文、1,500+ 限定掉落项、361 条合成获取配方、17 颗核心暗金珠宝及 551 条历史遗产暗金数值变更；
+> 4. 官方 97 条「苍白王谕（玉珀）」亲和词典、航海先祖 33 枚符文与 20 海洋传闻清单、PoE2 `0.1.0–1.0.0` 全版本日志与流放实验室 `v2.10.5.1` 工具排障标准。
 
 ---
 
@@ -29,7 +29,7 @@ AI 在查阅攻略、诊断 PoB2 或输出做装路线前，**必须按版本时
 | **0.4.0** | **《瓦尔命途》**（版本《最后的德鲁伊》 / *Fate of the Vaal*） | 2025-12 | 新增德鲁伊（萨满/神谕者）与双手变形武器**动物魔符 (`Animal Talismans`)**；深渊核心化；阿兹里瓦尔神庙上线（建筑师西波卡多、**红皇后阿兹里 Atziri**）与全套**瓦尔通货**（建筑师宝珠、瓦尔培育宝珠、结晶腐化、萃取宝珠、瓦尔品质灌注器）；**永久移除同质化/均质崇高与加冕预兆 (`Omen of Homogenising`)**。 |
 | **0.5.0** | **《奥杜尔秘符》**（*Runes of Aldur* / *Return of the Ancients*） | 2026-05 | **异界大重构 (`Origins of Divinity`)**：3 堡垒扩至 **5 堡垒**、新增巅峰首领**神圣仲裁者 (`Arbiter of Divinity`)**、新增**异界大师 (`Hilda / Doryani / Jado`)**、允许**同类型石板叠加**；裂隙**起源之树 (`Genesis Tree`)** 与**精炼催化剂 (`Refined Catalysts`)**；迷雾双涂油与液化情感洗珠宝；新增武圣 (`Martial Artist`) 与灵魂行者 (`Spirit Walker`)；**符文结界 (`Runic Ward`)** 与维金符文锻造；**13 种合金 (`Alloys`)**、**6 大卡古兰绑定符文 (`Socket-Bound Runes`)**；**硬性「1 条工艺词缀上限」**（精华与合金共享 1 槽，渎灵独立 1 槽）；**探险重组器禁用**且删除重组预兆；**高阶蜕变/增幅下限由 55 降至 44**；**幽冥盛宴重做为召唤物复活技能**。 |
 | **0.5.4 – 0.5.5** | **《禁忌仪式》活动联盟** (*Forbidden Rites* & *Orbs of Sacrifice*) | 2026-09 | **0.5.4** 新增红皇后掉落的 **4 种献祭宝珠 (`Orbs of Sacrifice`)**，并**禁止将绑定符文 (`Socket-Bound Runes`) 镶嵌到已腐化或已圣化装备**；**0.5.5《禁忌仪式》** 活动赛季将 *奥杜尔秘符* 核心化并入异界（poe.ninja 1.0 前最新已实测天梯赛季，12.4 万角色）。 |
-| **1.0.0** | **《瓦尔克拉斯征服者》** (*Conquerors of Wraeclast* · 免费正式版) | **2026-12-12 12:00 (UTC+8 开服)** | **免费公测正式版（本地离线词缀/底材/技能/27 升华/天赋树已同步 1.0 解包数据，开服前暂无 1.0 天梯实测 BD）**：完整开放**第 5–6 章**（移除临时过渡间章）；新增**决斗者 (`Duelist`: 万兵之主 / 断罪骁骑)** 与**暗影 (`Shadow`: 暗影大师 / 潜伏者)**（10 职业 / 27 升华）、单/双手剑、匕首、陷阱与暴击体系重构；法杖 `+1..+4` 法术技能等级改版为前缀（物等 75）；征服者要塞与指挥官自动刷图、**核心异界天赋树精简至 75 节点**；**破裂宝珠 (`Fracturing Orb`) 改版为必须拥有 ≥4 条「可破裂」词缀且渎灵词缀明确不可破裂**；**裂隙精华 (`Essence of the Breach`) 改为直接赋予破裂版 `+20% 品质上限`**；新增锻造台 (`Forgemaster's Bench`) 的 **锻造印记 (`Forgemarks`) 与血瓶 (`Bloodvials`)**。 |
+| **1.0.0** | **《瓦尔克拉斯征服者》** (*Conquerors of Wraeclast* · 免费正式版) | **2026-12-12 12:00 (UTC+8 开服)** | **免费公测正式版（已同步全量 1.0 解包数据、11.4 万角色实测天梯与国服 577 项实盘行情）**：完整开放**第 5–6 章**（移除临时过渡间章）；新增**决斗者 (`Duelist`: 万兵之主 18% / 断罪骁骑)** 与**暗影 (`Shadow`: 潜伏者 13% / 暗影大师)**（10 职业 / 27 升华）、单/双手剑、匕首、陷阱与暴击体系重构；法杖/长杖/法器 `+法术技能等级` 改版为前缀且法伤改为独立 `More` 总增；征服者要塞与指挥官自动刷图、**核心异界天赋树精简至 75 节点**；航海未知水域 20 张海洋传闻与 33 枚先祖符文；**破裂宝珠 (`Fracturing Orb`) 改版为必须拥有 ≥4 条「可破裂」词缀且渎灵词缀不可破裂**；**裂隙精华 (`Essence of the Breach`) 直接赋予破裂版 `+20% 品质上限`**；Act 1 **重铸台 (`Reforging Bench`)** 新增 5 阶共 17 项 **熔炉印记 (`Forgemarks`) 与 4 大领主血瓶 (`Bloodvials`)**（转破裂并覆盖重置 `Desecrated` 解锁二次亵渎）及巅峰首领赛薇拉与「苍白王谕 / 玉珀」97 亲和珠宝。 |
 
 ---
 
@@ -108,19 +108,19 @@ AI 在查阅攻略、诊断 PoB2 或输出做装路线前，**必须按版本时
 
 ---
 
-## 三、PoE2 Lab · 流放实验室 全二十二页知识库导航地图 (Master Navigation Map: `00`–`21`)
+## 三、PoE2 Lab · 流放实验室 全二十四页知识库导航地图 (Master Navigation Map: `00`–`23`)
 
 AI 处理用户咨询时，请按问题域调用 `read_wiki_page(slug)` 精读对应章节，或使用 `search_wiki(query)` 双语检索：
 
 | 编号 | 页面 Slug | 文件名 | 核心涵盖主题 | 适用场景 |
 | :-: | :--- | :--- | :--- | :--- |
-| **00** | `00_index` | `00_index.md` | 0.1–1.0 全版本时间线、十六大铁律、全十页总索引 | 版本边界自检、快速核查 PoE2 与 PoE1/旧版差异 |
+| **00** | `00_index` | `00_index.md` | 0.1–1.0 全版本时间线、十六大铁律、全二十四页总索引 | 版本边界自检、快速核查 PoE2 与 PoE1/旧版差异 |
 | **01** | `01_core_mechanics_poe2` | `01_core_mechanics_poe2.md` | 翻滚/轻重晕/架盾/招架、护甲/闪避/偏转/ES/符文结界/50%格挡、两步转化、全异常与易燃/诅咒/曝露/穿透、Meta 能量公式、24 点武器套、I–IV 阶与 77 血脉辅助、全珠宝一览 | 机制深度问答、技能链与触发能量排错、控场与防御原理 |
-| **02** | `02_crafting_bible_poe2` | `02_crafting_bible_poe2.md` | 18 部位精确 T1 物等与前后缀断点表、分级通货下限、0.5 单工艺词缀上限与 13 合金、深渊骨头与异变锁骨、瓦尔通货与 4 献祭宝珠、6 绑定符文、1.0 破裂改版、白底起手矩阵与 8 大毕业做装蓝图 | 一切做装指导、底材物等验收、前后缀判定、防坑预警 |
+| **02** | `02_crafting_bible_poe2` | `02_crafting_bible_poe2.md` | 18 部位精确 T1 物等与前后缀断点表（含 1.0 法杖/长杖/法器前缀改版防错）、分级通货下限、0.5 单工艺上限与 1.0 双工艺（阿斯特丽德的创造）+ 17 项熔炉印记/4 血瓶决策树、6 词成品反推红线、13 合金、深渊骨头、瓦尔/献祭宝珠、绑定符文与 9 大毕业蓝图 | 一切做装指导、底材物等验收、前后缀判定、双工艺与熔炉印记规划 |
 | **03** | `03_meta_builds_and_creators` | `03_meta_builds_and_creators.md` | 全部 10 职业 27 升华（含 1.0 决斗者/暗影 + 0.5 武圣/灵魂行者/隐藏深渊巫妖/瓦拉煞/德鲁伊）、顶尖构建师哲学、38 基石陷阱矩阵（含 1.0 拥抱黑夜/凋零衰解/苦痛灵曲重做）与核心暗金 | 流派推荐、升华选型、PoB2 构筑体检、核心暗金联动 |
 | **04** | `04_damage_and_defense_math` | `04_damage_and_defense_math.md` | DPS 独立乘区与转化/穿透反协同算例、护甲 `10*DMG` 与抗性前元素护甲算例、偏转 28,800 上限算例、50% 格挡、混沌 2× 伤 ES 算例、符文结界防死数学、T15/巅峰/HC 生存达标表 | 伤害稀释计算、暴毙复盘、精准 EHP 与防御配装 |
-| **05** | `05_economy_and_craft_vs_buy` | `05_economy_and_craft_vs_buy.md` | 安吉通货交易所与异步商铺、Weighted Sum 捡漏筛选、poe.ninja 实时价位锚点、破裂与光明预兆 EV 数学、四档预算止损与刷图经济闭环 | 装备估值、做装 vs 直购决策、赛季打金路线 |
-| **06** | `06_official_glossary_and_anti_hallucination` | `06_official_glossary_and_anti_hallucination.md` | 全通货/瓦尔通货/4 献祭宝珠/29+ 预兆/13 合金/25 精华/6 绑定符文官方中英对照表、白底起手红黑榜、AI 防幻觉 Top 16 红线 | 严格校验官方中文译名、排查术语机翻与高发幻觉 |
+| **05** | `05_economy_and_craft_vs_buy` | `05_economy_and_craft_vs_buy.md` | 安吉通货交易所与异步商铺、Weighted Sum 捡漏筛选、**1.0 国际服 vs 腾讯国服 577 项实盘双服汇差与核心价位对照**（1D≈481E vs ~271–320E）、双服差异化做装 vs 直购止损框架、蒙特卡洛 P50/P90 数学与刷图经济闭环 | 装备估值、国服/国际服做装 vs 直购决策、赛季打金路线 |
+| **06** | `06_official_glossary_and_anti_hallucination` | `06_official_glossary_and_anti_hallucination.md` | 全通货/瓦尔通货/4 献祭宝珠/29+ 预兆/13 合金/25 精华/6 绑定符文 + **1.0 核心术语总表**（航海先祖秘藏/海洋传闻/奥杜尔之传说/33 符文/先驱碑牌/17 熔炉印记/阿斯特丽德/苍白王谕亲和/万兵之主/潜伏者/偏转与双服官译对照）、白底起手红黑榜与 **AI 防幻觉 Top 20 红线** | 严格校验官方中文译名、排查术语机翻与高发幻觉 |
 | **07** | `07_campaign_trials_and_progression` | `07_campaign_trials_and_progression.md` | 1–70 级 6 幕剧情路线、-60% 元素抗性惩罚、全永久 `/passives` 与 +100 精魂清单、丝克玛/混沌试炼全部 8 点升华攻略与 4 阶段换装优先级 | 开荒冲级、补漏永久奖励、升华试炼通关与开荒转异界 |
 | **08** | `08_endgame_atlas_and_pinnacle_bosses` | `08_endgame_atlas_and_pinnacle_bosses.md` | T1–T16 换界石、地图装置石板叠层、1.0 精简 75 点异界树、三大异界大师（Hilda/Doryani/Jado）及全部 7 大赛季机制与巅峰首领攻略 | 异界策略规划、石板与大师搭配、巅峰 Boss 攻坚与掉落查证 |
 | **09** | `09_runes_of_aldur_and_latest_mechanics` | `09_runes_of_aldur_and_latest_mechanics.md` | 0.5.x *Runes of Aldur*（符文结界、维金锻造、6 绑定符文、萨满绑定词缀、起源之树、献祭宝珠）与 1.0.0 *Conquerors of Wraeclast*（要塞攻城、锻造台、新职业）深度专题 | 快速吃透最新版本专属机制与 0.5→1.0 核心迭代 |
@@ -133,6 +133,8 @@ AI 处理用户咨询时，请按问题域调用 `read_wiki_page(slug)` 精读�
 | **16** | `16_deep_bd_analysis_ranged_monk_agility` | `16_deep_bd_analysis_ranged_monk_agility.md` | **全 60 套深度拆解（中 · 24 套）**：弓手（锐眼狙击/电箭/冰箭、追猎 40 层毒）、女猎手战矛（亚马逊溢出命中暴击/流血、仪祭师三戒日耀）、战弩（战术家半价光环/猎巫人）与武圣/祈求者/夏乌拉/古灵节杖逐套深析 | 弓、战矛、战弩、武僧节杖与闪避/偏转体系深度拆解与换装指南 |
 | **17** | `17_deep_bd_analysis_tanks_minions_totems` | `17_deep_bd_analysis_tanks_minions_totems.md` | **全 60 套深度拆解（下 · 17 套）**：重装战士猛击与不死铁龟（泰坦巨人神力/巨人之血、奇塔弗 90% 白甲、战争使者 75% 灵龟格挡）、图腾炮台阵（火力弩炮/震波图腾）与魔侍大军/驯服野兽纯伙伴逐套深析 | 战士猛击、硬核坦克、召唤军团与图腾炮台搭配与避坑精解 |
 | **18** | `18_tools_filter_regex_ini_and_troubleshooting` | `18_tools_filter_regex_ini_and_troubleshooting.md` | **PoE2 1.0 实用工具、Pro 过滤与排障圣经**：Pro 掉落过滤专业编辑器（6 档市价看板/AI 写规则/中文语音包 `CustomAlertSoundOptional`/双向纠错/掉落沙盒/`UnidentifiedItemTier`）、双语避坑正则 (`≤250` 字符)、`poe2_production_Config.ini` 稳帧、国际服双包汉化及官方 AI 助手冲突/`3221226505`/`Bundles2/HighQ` 全排障清单 | 过滤器编写与报错修复、异界正则、掉帧稳帧优化、官方 AI 助手热键冲突与补丁/查价排障 |
-| **19** | `19_desktop_patch_workshop_ai_vision_and_wishlist` | `19_desktop_patch_workshop_ai_vision_and_wishlist.md` | **桌面悬浮助手 `v2.10.2.5`、Alt+S 游戏内中文市集、Rust 热键、苍白王谕 97 亲和悬停卡与原生补丁权威指南**：Alt+S 全 6 运算符中文市集、Ctrl+D EE2 级悬浮查价与原生对比卡、苍白王谕 97 亲和悬停卡片与一键反搜词典、自研 Rust 零失灵热键与国服 2 步醒目指引、1.0 全 14 类显价/航海挖坟直显 × 国际服双包汉化、双服彻底隔离与 8 枚荣誉共创勋章 | 桌面端安装更新、热键/国服指引、Alt+S 市集与亲和词典、客户端显价/汉化补丁、AI 识图、许愿池与勋章 |
-| **20** | `20_conquerors_1_0_forgemarks_and_affinities` | `20_conquerors_1_0_forgemarks_and_affinities.md` | **PoE2 1.0《瓦尔克拉斯征服者》全机制、熔炉印记/血瓶做装与苍白王谕 97 亲和圣经 (`poe2wiki.net` 同步)**：战争补给/征兵/攻城与城堡离线指挥官、四大领主与赛薇拉 (`Sevira`)、5 阶熔炉印记/血契通货/4 大血瓶精准规则、重铸台「覆盖渎灵再亵渎」终局神技、3 合 1 锻造台特殊交互与「苍白王谕 / 玉珀」全 97 条亲和配装推荐 | 1.0 赛季玩法、熔炉印记与血瓶做装、重铸台/锻造台规则、苍白王谕亲和挑选与计件答疑 |
+| **19** | `19_desktop_patch_workshop_ai_vision_and_wishlist` | `19_desktop_patch_workshop_ai_vision_and_wishlist.md` | **桌面悬浮助手 `v2.10.5.1` 全功能与排障权威指南**：国服 577 项实盘三层口径直通、航海 33 符文 132 张 BC7 精绘补丁与 20 岛直显、5 大自由功能模块开关中心、自定义国服物价工坊与社区分享广场、加速器超时 4 层根治、多币阶梯名牌、老人护眼掉落框与 16 套正则、碑牌/引路石精查、掉落百科、`Alt+S` 市集、苍白王谕 97 亲和与 Rust 热键 | 桌面端安装更新、查价超时排障、自定义国服物价、社区广场、航海补丁、5 大模块、热键与勋章 |
+| **20** | `20_conquerors_1_0_forgemarks_and_affinities` | `20_conquerors_1_0_forgemarks_and_affinities.md` | **PoE2 1.0《瓦尔克拉斯征服者》全机制、17 项熔炉印记/4 血瓶决策树、双工艺协同与苍白王谕 97 亲和圣经 (`poe2wiki.net` 同步)**：战争补给/征兵/攻城与城堡离线指挥官、四大领主与赛薇拉 (`Sevira`)、全 17 项熔炉印记与 4 血瓶实盘价与五步做装决策树、重铸台「覆盖渎灵再亵渎」神技、1.0 双工艺「阿斯特丽德的创造」防错铁律、3 合 1 锻造台与 97 条亲和配装推荐 | 1.0 赛季玩法、熔炉印记与血瓶做装、双工艺与重铸台规则、苍白王谕亲和挑选与计件答疑 |
 | **21** | `21_pinnacle_bosses_trials_and_drop_sources` | `21_pinnacle_bosses_trials_and_drop_sources.md` | **PoE2 1.0 十一大巅峰首领、升华双试炼、1,500+ 限定掉落来源与 17 颗核心暗金珠宝指南 (`poe2wiki.net` 同步)**：11 位巅峰 Boss 入场门票/阶段机制/精准掉率、丝克玛与混沌试炼高阶技巧、全 17 颗核心暗金珠宝机制出处，以及联动 1,500+ Cargo 限定掉落/361 合成配方/551 遗产暗金对照防幻觉 | Boss 攻略与门票查证、某暗金/血脉辅助在哪刷/谁掉的、丝克玛/混沌试炼进阶与 17 颗追梦珠宝选型 |
+| **22** | `22_endgame_atlas_passives_tablets_and_sailing_runes` | `22_endgame_atlas_passives_tablets_and_sailing_runes.md` | **PoE2 1.0 终局异界天赋树、8 大先驱碑牌词缀池与航海炸坟 33 符文/20 海洋传闻深研指南**：1.0 精简 75 点核心异界天赋与机制专精路线、8 大先驱碑牌高价值 T0–T2 词缀与叠层策略、未知水域 20 张海洋传闻分类（11 挖坟/4 Boss/5 城塞）及 33 枚先祖符文（10 稀有+23 普通）爆破排坑与收益最大化攻略 | 1.0 异界天赋加点、碑牌词缀挑拣与定价、航海炸坟符文识别与未知水域刷图策略 |
+| **23** | `23_conquerors_1_0_meta_builds_deep_analysis` | `23_conquerors_1_0_meta_builds_deep_analysis.md` | **PoE2 1.0《瓦尔克拉斯征服者》实时天梯 11.4 万角色 Meta 构筑深度剖析**：基于 1.0 实时天梯实装（万兵之主 18% 充能斩/浴血之刃/旋风斩、潜伏者 13% 幽影/飞镖与破片陷阱、夏乌拉追随者 10%、驱炎使、暗影大师夜刃、锐眼冰箭/狙击/龙卷等头部流派），完整拆解新职业决斗者/暗影终局配装、技能连线、1.0 新机制耦合与分阶段开荒转终局路线 | 1.0 最新版本强力 BD 选型、决斗者/暗影终局抄作业、1.0 开荒转毕业平滑升级 |

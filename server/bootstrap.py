@@ -55,6 +55,7 @@ def init_db_and_seed(target_engine=None, session_factory=None) -> None:
             apply_catalog(model)
         db.commit()
         _ensure_seed_plaza_guides(db)
+        _ensure_seed_damage_formulas(db)
 
 
 def _ensure_seed_plaza_guides(db: Session) -> None:
@@ -64,6 +65,14 @@ def _ensure_seed_plaza_guides(db: Session) -> None:
         return
     try:
         ensure_official_plaza_guides(db)
+    except Exception:
+        pass
+
+
+def _ensure_seed_damage_formulas(db: Session) -> None:
+    try:
+        from server.seed_formulas import seed_default_damage_formulas
+        seed_default_damage_formulas(db)
     except Exception:
         pass
 
