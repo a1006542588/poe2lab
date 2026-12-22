@@ -444,6 +444,7 @@ def api_market_prices(
             cn_by_name[str(ci["name_en"]).strip().lower()] = ci
     res["cn_live"] = {
         "available": bool(cn_snap.get("available")),
+        "provider": cn_snap.get("provider") or "",
         "source": cn_snap.get("source") or "poe.game.qq.com",
         "league": cn_snap.get("league") or "",
         "updated_at": cn_snap.get("updated_at_iso") or "",
@@ -453,7 +454,8 @@ def api_market_prices(
         "items": cn_snap.get("items") or [],
         "auto_refresh": {
             "enabled": bool(cn_auto_state.get("enabled")),
-            "interval_min": max(1, int(round(float(cn_auto_state.get("interval_sec") or 3600) / 60))),
+            "provider": str(cn_auto_state.get("provider") or cn_snap.get("provider") or ""),
+            "interval_min": max(1, int(round(float(cn_auto_state.get("interval_sec") or 1800) / 60))),
             "cookie_expired": bool(cn_auto_state.get("cookie_expired")),
             "last_error": str(cn_auto_state.get("last_error") or ""),
         },

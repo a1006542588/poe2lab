@@ -1567,6 +1567,42 @@
         <p id="ai-budget-detail" style="font-size:13px;line-height:1.8;color:var(--muted)"></p>
         <div id="ai-budget-modes" class="mono" style="font-size:12px"></div>
       </div>
+
+      <div class="card" id="cn-market-admin-card" aria-live="polite">
+        <div class="card-hdr">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h2>国服实盘物价源（服务端托管）</h2>
+            <span id="cnm-status-pill" class="pill">检测中…</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn" style="padding:5px 11px;font-size:12px" onclick="loadCnMarketAdmin(true)">校验 Key</button>
+            <button class="btn btn-primary" id="cnm-sync-btn" style="padding:5px 12px;font-size:12px" onclick="refreshCnMarketNow()">立即同步国服实盘</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">
+          <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.025);border:1px solid var(--border)">
+            <div style="font-size:11.5px;color:var(--muted)">实时国服汇率</div>
+            <div id="cnm-rates" class="mono" style="font-size:14px;font-weight:700;color:var(--gold-strong);margin-top:4px">—</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.025);border:1px solid var(--border)">
+            <div style="font-size:11.5px;color:var(--muted)">实盘收录与刷新</div>
+            <div id="cnm-count" class="mono" style="font-size:14px;font-weight:700;color:var(--text);margin-top:4px">—</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.025);border:1px solid var(--border)">
+            <div style="font-size:11.5px;color:var(--muted)">API Key 有效期</div>
+            <div id="cnm-expiry" class="mono" style="font-size:13px;font-weight:600;color:var(--text);margin-top:4px">—</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.025);border:1px solid var(--border)">
+            <div style="font-size:11.5px;color:var(--muted)">当前托管 Key（仅服务端）</div>
+            <div id="cnm-masked" class="mono" style="font-size:13px;color:var(--muted);margin-top:4px">未配置</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input id="cnm-token-input" type="password" autocomplete="off" placeholder="粘贴新的国服实盘 API Key（保存时自动验证并同步，绝不暴露给前端）" style="flex:1;min-width:260px;padding:8px 11px;border-radius:8px;border:1px solid var(--border);background:rgba(9,10,14,.75);color:var(--text);font-size:12.5px" />
+          <button class="btn btn-gold-outline" id="cnm-save-btn" style="padding:7px 14px;font-size:12.5px" onclick="saveCnMarketToken()">保存并同步</button>
+        </div>
+        <div id="cnm-hint" style="margin-top:7px;font-size:12px;color:var(--muted)">每 30 分钟后台自动拉取 21 类国服实盘行情；玩家自定义物价仍保持最高优先级，未覆盖的暗金/碑牌自动回落国际服参考。</div>
+      </div>
       <div class="split-grid">
         <div class="card">
           <div class="card-hdr">
@@ -2789,7 +2825,7 @@ async function boot() {
     document.getElementById("gate-view").style.display = "none";
     document.getElementById("app-view").style.display = "block";
     if (window.PoE2FX) requestAnimationFrame(() => window.PoE2FX.syncAllNavGlides());
-    await Promise.all([loadOverview(), loadOverviewCharts(), loadModels(), loadEmailSettings(), loadQuotaSettings()]);
+    await Promise.all([loadOverview(), loadOverviewCharts(), loadCnMarketAdmin(false), loadModels(), loadEmailSettings(), loadQuotaSettings()]);
   } catch (_) {
     document.getElementById("gate-view").style.display = "block";
   }
@@ -3728,6 +3764,132 @@ async function loadQuotaSettings() {
     const ov = await api("/api/admin/overview").catch(() => null);
     if (ov) updateNavBadges(ov);
   } catch (_) {}
+}
+
+function renderCnMarketAdmin(data) {
+  const pill = document.getElementById("cnm-status-pill");
+  const ratesEl = document.getElementById("cnm-rates");
+  const countEl = document.getElementById("cnm-count");
+  const expEl = document.getElementById("cnm-expiry");
+  const maskEl = document.getElementById("cnm-masked");
+  const hintEl = document.getElementById("cnm-hint");
+  if (!pill) return;
+
+  const ts = data.token_status || {};
+  const cache = data.cache || {};
+  const auto = data.auto_refresh || {};
+  const rt = cache.rates || {};
+  const d2e = Number(rt.divine_to_exalted || 0);
+  const d2c = Number(rt.divine_to_chaos || 0);
+  const c2e = Number(rt.chaos_to_exalted || (d2e > 0 && d2c > 0 ? d2e / d2c : 0));
+
+  if (!data.configured) {
+    pill.textContent = "未配置 Key";
+    pill.className = "pill bad";
+  } else if (ts.valid) {
+    if (ts.expiring_soon) {
+      pill.textContent = `⚠ 即将到期 · 剩 ${ts.days_left} 天`;
+      pill.className = "pill";
+      pill.style.borderColor = "rgba(245,158,11,.55)";
+      pill.style.color = "#FCD34D";
+    } else {
+      pill.textContent = `已接入 · ${cache.item_count || 0} 项国服实盘`;
+      pill.className = "pill ok";
+      pill.style.borderColor = "";
+      pill.style.color = "";
+    }
+  } else {
+    pill.textContent = "Key 异常 / 已过期";
+    pill.className = "pill bad";
+  }
+
+  if (ratesEl) {
+    ratesEl.textContent = d2e > 0
+      ? `1D ≈ ${Math.round(d2e)}E ≈ ${d2c.toFixed(1)}C${c2e > 0 ? ` (1C≈${c2e.toFixed(1)}E)` : ""}`
+      : "待同步";
+  }
+  if (countEl) {
+    countEl.textContent = cache.available
+      ? `${cache.item_count || 0} 项 · ${cache.updated_at || "刚同步"}`
+      : "暂无实盘缓存";
+  }
+  if (expEl) {
+    if (!data.configured) {
+      expEl.textContent = "未绑定";
+      expEl.style.color = "var(--muted)";
+    } else if (ts.expires_at) {
+      const dl = ts.days_left != null ? `（剩 ${ts.days_left} 天）` : "";
+      expEl.textContent = `${ts.expires_at.slice(0, 10)} ${dl}`;
+      expEl.style.color = ts.expiring_soon ? "#FCD34D" : "#7CE3A1";
+    } else {
+      expEl.textContent = ts.error || "校验异常";
+      expEl.style.color = "#FCA5A5";
+    }
+  }
+  if (maskEl) {
+    maskEl.textContent = data.configured
+      ? `${data.masked_token}${ts.username ? ` · ${ts.username}` : ""}`
+      : "未配置（当前回落国际服参考）";
+  }
+  if (hintEl) {
+    const errText = data.sync_error || auto.last_error || (!ts.valid && data.configured ? ts.error : "");
+    if (errText) {
+      hintEl.innerHTML = `<span style="color:#FCA5A5">⚠ ${esc(errText)}</span>`;
+    } else {
+      hintEl.textContent = `后台每 ${auto.interval_min || 30} 分钟自动同步国服 21 类实盘行情；玩家自定义物价仍保持最高优先级，暗金/碑牌自动回落国际服参考。`;
+    }
+  }
+}
+
+async function loadCnMarketAdmin(verify = false) {
+  try {
+    const data = await api(`/api/admin/cn_market/config${verify ? "?verify=true" : ""}`);
+    renderCnMarketAdmin(data);
+    if (verify && data.token_status) {
+      showToast(data.token_status.valid
+        ? `Key 有效（到期 ${data.token_status.expires_at}，剩 ${data.token_status.days_left} 天）`
+        : `Key 校验失败：${data.token_status.error || "无效"}`);
+    }
+  } catch (e) {
+    const pill = document.getElementById("cnm-status-pill");
+    if (pill) { pill.textContent = "读取失败"; pill.className = "pill bad"; }
+  }
+}
+
+async function saveCnMarketToken() {
+  const inp = document.getElementById("cnm-token-input");
+  const btn = document.getElementById("cnm-save-btn");
+  const token = (inp?.value || "").trim();
+  if (!token) { showToast("请先输入国服实盘 API Key"); return; }
+  if (btn) { btn.disabled = true; btn.textContent = "验证并同步中…"; }
+  try {
+    const data = await api("/api/admin/cn_market/config", {
+      method: "POST",
+      body: JSON.stringify({ api_token: token, sync_now: true }),
+    });
+    if (inp) inp.value = "";
+    renderCnMarketAdmin(data);
+    showToast(`✓ Key 已保存并同步 ${(data.cache || {}).item_count || 0} 项国服实盘`);
+  } catch (e) {
+    showToast(e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "保存并同步"; }
+  }
+}
+
+async function refreshCnMarketNow() {
+  const btn = document.getElementById("cnm-sync-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "同步中…"; }
+  try {
+    const data = await api("/api/admin/cn_market/refresh", { method: "POST" });
+    renderCnMarketAdmin(data);
+    const rt = (data.cache || {}).rates || {};
+    showToast(`✓ 国服实盘已更新：${(data.cache || {}).item_count || 0} 项（1D≈${Math.round(rt.divine_to_exalted || 0)}E）`);
+  } catch (e) {
+    showToast(e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "立即同步国服实盘"; }
+  }
 }
 
 async function saveQuotaSettings() {

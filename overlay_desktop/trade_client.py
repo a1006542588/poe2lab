@@ -4624,28 +4624,174 @@ class TradeClient:
         intl_dc = max(1.0, float(rates.get("divine_to_chaos") or 60.0))
         return intl_de, intl_dc
 
+    @staticmethod
+    def _norm_cn_live_key(s: str) -> str:
+        t = str(s or "").strip().lower()
+        return re.sub(r"[\s'’`\-·•_()（）\[\]【】]+", "", t)
+
+    def _get_cn_live_context(self) -> dict[str, Any]:
+        """读取 >=50 项完整国服实盘行情，构建缓存索引与真实国服汇率。"""
+        cn_live = (self.market_snap or {}).get("cn_live")
+        if not isinstance(cn_live, dict) or not cn_live.get("available"):
+            return {"active": False, "item_count": 0, "d2e": 0.0, "d2c": 0.0, "by_norm": {}, "items": [], "provider": "", "source": "", "updated_at": ""}
+        items = cn_live.get("items") if isinstance(cn_live.get("items"), list) else []
+        pmap = cn_live.get("prices_map") if isinstance(cn_live.get("prices_map"), dict) else {}
+        cnt = int(cn_live.get("item_count") or len(items) or 0)
+        rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
+        d2e = float(rates.get("divine_to_exalted") or 0.0)
+        d2c = float(rates.get("divine_to_chaos") or 0.0)
+        if cnt < 50 or d2e <= 10.0:
+            return {"active": False, "item_count": cnt, "d2e": 0.0, "d2c": 0.0, "by_norm": {}, "items": [], "provider": "", "source": "", "updated_at": ""}
+
+        sig = (id(cn_live), cnt, str(cn_live.get("updated_at") or ""), round(d2e, 2))
+        if getattr(self, "_cn_live_cache_sig", None) == sig and getattr(self, "_cn_live_cache_ctx", None):
+            return self._cn_live_cache_ctx
+
+        by_norm: dict[str, dict[str, Any]] = {}
+        alias_pairs = (
+            ("阿曼娜姆的凝视", "埃曼纳姆的凝视", "amanamu's gaze"),
+            ("泰克罗德的凝视", "特克罗的凝视", "tecrod's gaze"),
+            ("古加尔的凝视", "kurgal's gaze"),
+            ("神圣石", "divine orb"),
+            ("崇高石", "exalted orb"),
+            ("混沌石", "chaos orb"),
+            ("剥离石", "orb of annulment"),
+            ("卡兰德的魔镜", "mirror of kalandra"),
+        )
+        alias_expand: dict[str, tuple[str, ...]] = {}
+        for grp in alias_pairs:
+            for g in grp:
+                alias_expand[self._norm_cn_live_key(g)] = grp
+
+        def _reg(rec: dict[str, Any], extra: str = ""):
+            for cand in (extra, str(rec.get("name_en") or ""), str(rec.get("name_cn") or "")):
+                nk = self._norm_cn_live_key(cand)
+                if not nk:
+                    continue
+                by_norm.setdefault(nk, rec)
+                for al in alias_expand.get(nk, ()):
+                    by_norm.setdefault(self._norm_cn_live_key(al), rec)
+
+        for ci in items:
+            if isinstance(ci, dict):
+                _reg(ci)
+        for k_raw, v_rec in pmap.items():
+            if isinstance(v_rec, dict):
+                _reg(v_rec, str(k_raw or ""))
+
+        if d2c <= 0.5:
+            ch_rec = by_norm.get(self._norm_cn_live_key("Chaos Orb"))
+            if isinstance(ch_rec, dict):
+                ch_ex = float(ch_rec.get("exalted") or 0.0)
+                if ch_ex > 0.2:
+                    d2c = d2e / ch_ex
+        if d2c <= 0.5:
+            _, intl_dc = self._get_raw_intl_rates()
+            d2c = intl_dc
+
+        ctx = {
+            "active": True,
+            "item_count": cnt,
+            "d2e": round(d2e, 2),
+            "d2c": round(d2c, 2),
+            "by_norm": by_norm,
+            "items": items,
+            "provider": str(cn_live.get("provider") or ""),
+            "source": str(cn_live.get("source") or "国服实盘行情"),
+            "updated_at": str(cn_live.get("updated_at") or ""),
+        }
+        self._cn_live_cache_sig = sig
+        self._cn_live_cache_ctx = ctx
+        return ctx
+
+    def _lookup_cn_live_item(self, *names: str) -> dict[str, Any] | None:
+        ctx = self._get_cn_live_context()
+        if not ctx["active"]:
+            return None
+        by_norm = ctx["by_norm"]
+        for nm in names:
+            nk = self._norm_cn_live_key(nm)
+            if nk and nk in by_norm:
+                return by_norm[nk]
+        return None
+
     def get_market_summary(self) -> dict[str, Any]:
         snap = self.market_snap or {}
         rates = snap.get("rates") or {}
         cn_live = snap.get("cn_live") or {}
+        cn_ctx = self._get_cn_live_context()
         snap_items = snap.get("items") or []
         intl_de, intl_dc = self._get_raw_intl_rates()
+        cn_base_de = cn_ctx["d2e"] if cn_ctx["active"] else intl_de
+        cn_base_dc = cn_ctx["d2c"] if cn_ctx["active"] else intl_dc
         cn_cp = get_realm_custom_prices(self.cfg, "cn")
         legacy_cn_de = float(self.cfg.get("cn_de_rate") or 0.0)
         eff_cn_de, eff_cn_dc, eff_cn_custom = resolve_effective_custom_rates(
-            intl_de, intl_dc, cn_cp, legacy_cn_de=legacy_cn_de
+            cn_base_de, cn_base_dc, cn_cp, legacy_cn_de=legacy_cn_de
         )
-        all_items_compact = [
-            {
-                "en": str(it.get("name_en") or ""),
-                "cn": str(it.get("name_cn") or ""),
+
+        cn_by_norm = cn_ctx["by_norm"] if cn_ctx["active"] else {}
+        seen_cn_norm: set[str] = set()
+        all_items_compact: list[dict[str, Any]] = []
+        for it in snap_items:
+            if not isinstance(it, dict):
+                continue
+            en_nm = str(it.get("name_en") or "")
+            cn_nm = str(it.get("name_cn") or "")
+            rec: dict[str, Any] = {
+                "en": en_nm,
+                "cn": cn_nm,
                 "cat": str(it.get("category") or ""),
                 "d": round(float(it.get("divine") or 0.0), 4),
                 "e": round(float(it.get("exalted") or 0.0), 2),
             }
-            for it in snap_items
-            if isinstance(it, dict)
-        ]
+            if cn_by_norm:
+                hit = cn_by_norm.get(self._norm_cn_live_key(en_nm)) or cn_by_norm.get(self._norm_cn_live_key(cn_nm))
+                if hit:
+                    rec["cn_d"] = round(float(hit.get("divine") or 0.0), 4)
+                    rec["cn_e"] = round(float(hit.get("exalted") or 0.0), 2)
+                    rec["cn_live"] = True
+                    seen_cn_norm.add(self._norm_cn_live_key(str(hit.get("name_en") or hit.get("name_cn") or "")))
+            all_items_compact.append(rec)
+
+        # 补充仅在国服 577 项实盘中出现、国际服列表未收录的条目（确保自定义物价工坊可搜到全部国服实盘）
+        if cn_ctx["active"]:
+            for ci in cn_ctx["items"]:
+                if not isinstance(ci, dict):
+                    continue
+                en_nm = str(ci.get("name_en") or "")
+                cn_nm = str(ci.get("name_cn") or "")
+                nk = self._norm_cn_live_key(en_nm or cn_nm)
+                if not nk or nk in seen_cn_norm:
+                    continue
+                seen_cn_norm.add(nk)
+                all_items_compact.append({
+                    "en": en_nm,
+                    "cn": cn_nm,
+                    "cat": str(ci.get("category") or "通货"),
+                    "d": round(float(ci.get("divine") or 0.0), 4),
+                    "e": round(float(ci.get("exalted") or 0.0), 2),
+                    "cn_d": round(float(ci.get("divine") or 0.0), 4),
+                    "cn_e": round(float(ci.get("exalted") or 0.0), 2),
+                    "cn_live": True,
+                })
+
+        top_items_out: list[dict[str, Any]] = []
+        for it in snap_items[:120]:
+            if not isinstance(it, dict):
+                continue
+            row = dict(it)
+            if cn_by_norm:
+                hit = cn_by_norm.get(self._norm_cn_live_key(str(it.get("name_en") or ""))) or cn_by_norm.get(self._norm_cn_live_key(str(it.get("name_cn") or "")))
+                if hit:
+                    row["cn_divine"] = round(float(hit.get("divine") or 0.0), 4)
+                    row["cn_exalted"] = round(float(hit.get("exalted") or 0.0), 2)
+                    row["cn_chaos"] = round(float(hit.get("chaos") or 0.0), 2)
+                    row["cn_live"] = True
+                    if hit.get("change_pct") is not None:
+                        row["cn_change_pct"] = hit.get("change_pct")
+            top_items_out.append(row)
+
         return {
             "ok": bool(snap_items),
             "league": snap.get("league") or self.cfg.get("global_league") or "Conquerors of Wraeclast",
@@ -4661,27 +4807,36 @@ class TradeClient:
                 "divine_to_exalted": round(eff_cn_de, 2),
                 "divine_to_chaos": round(eff_cn_dc, 2),
                 "is_custom": bool(eff_cn_custom),
+                "is_cn_live": bool(cn_ctx["active"] and not eff_cn_custom),
             },
             "item_count": len(snap_items),
             "auto_refresh": snap.get("auto_refresh") or {"interval_min": 30},
             "cn_live": {
                 "available": bool(cn_live.get("available")),
+                "full": bool(cn_ctx["active"]),
+                "provider": cn_ctx["provider"] or str(cn_live.get("provider") or ""),
+                "source": cn_ctx["source"] or str(cn_live.get("source") or ""),
                 "item_count": int(cn_live.get("item_count") or 0),
                 "updated_at": cn_live.get("updated_at") or "",
                 "rates": cn_live.get("rates") or {},
             },
-            "top_items": snap_items[:120],
+            "top_items": top_items_out,
             "all_items_compact": all_items_compact,
             "top25_en": list(TOP25_CN_HOT_ITEMS_EN),
         }
 
     def get_effective_rates(self, is_cn: bool = False) -> tuple[float, float]:
-        """获取当前区服实时 (divine_to_exalted, divine_to_chaos)；按自定义物价引擎优先解析手动汇率与神圣/混沌覆写。"""
+        """获取当前区服实时 (divine_to_exalted, divine_to_chaos)；优先级：用户自定义 > 国服实盘 > 国际服参考。"""
         intl_de, intl_dc = self._get_raw_intl_rates()
+        base_de, base_dc = intl_de, intl_dc
+        if is_cn:
+            cn_ctx = self._get_cn_live_context()
+            if cn_ctx["active"]:
+                base_de, base_dc = cn_ctx["d2e"], cn_ctx["d2c"]
         realm_cp = get_realm_custom_prices(self.cfg, "cn" if is_cn else "global")
         legacy_cn_de = float(self.cfg.get("cn_de_rate") or 0.0) if is_cn else 0.0
         d2e, d2c, _ = resolve_effective_custom_rates(
-            intl_de, intl_dc, realm_cp, legacy_cn_de=legacy_cn_de
+            base_de, base_dc, realm_cp, legacy_cn_de=legacy_cn_de
         )
         return d2e, d2c
 
@@ -4748,6 +4903,10 @@ class TradeClient:
         }
 
         intl_de, intl_dc = self._get_raw_intl_rates()
+        cn_ctx = self._get_cn_live_context() if is_cn else {"active": False, "by_norm": {}}
+        base_de = cn_ctx["d2e"] if cn_ctx["active"] else intl_de
+        base_dc = cn_ctx["d2c"] if cn_ctx["active"] else intl_dc
+        cn_by_norm = cn_ctx["by_norm"] if cn_ctx["active"] else {}
 
         for it in items:
             if not isinstance(it, dict):
@@ -4758,14 +4917,21 @@ class TradeClient:
                 continue
             iid = str(it.get("id") or "").strip().lower()
             en_slug = re.sub(r"[^a-z0-9]+", "-", str(it.get("name_en") or "").strip().lower().replace("'", "")).strip("-")
+            raw_div = it.get("divine")
+            raw_ex = it.get("exalted")
+            if cn_by_norm:
+                cn_h = cn_by_norm.get(self._norm_cn_live_key(str(it.get("name_en") or ""))) or cn_by_norm.get(self._norm_cn_live_key(str(it.get("name_cn") or "")))
+                if cn_h:
+                    raw_div = cn_h.get("divine")
+                    raw_ex = cn_h.get("exalted")
             res_p = resolve_item_price_with_custom(
                 it.get("name_en"),
                 it.get("name_cn"),
                 cat,
-                it.get("divine"),
-                it.get("exalted"),
-                intl_de=intl_de,
-                intl_dc=intl_dc,
+                raw_div,
+                raw_ex,
+                intl_de=base_de,
+                intl_dc=base_dc,
                 realm_cp=realm_cp,
                 legacy_cn_de=legacy_cn_de,
                 legacy_cn_mult=legacy_cn_mult,
@@ -5699,6 +5865,26 @@ class TradeClient:
                     "volume_div": 0.0,
                 }
 
+        if eff_hit is None and is_cn:
+            # 若国际服列表未收录（如部分 1.0 新通货/符文/凝视），直接查国服 577 项实盘
+            rarity_str = str(parsed.get("rarity") or "")
+            if rarity_str not in ("稀有", "魔法"):
+                cn_direct = self._lookup_cn_live_item(
+                    str(parsed.get("name") or ""),
+                    str(parsed.get("base_type") or ""),
+                )
+                if cn_direct:
+                    eff_hit = {
+                        "name_cn": cn_direct.get("name_cn") or parsed.get("name"),
+                        "name_en": cn_direct.get("name_en") or "",
+                        "category": cn_direct.get("category") or "通货",
+                        "api_type": "CNLive",
+                        "divine": float(cn_direct.get("divine") or 0.0),
+                        "exalted": float(cn_direct.get("exalted") or 0.0),
+                        "change_7d_pct": float(cn_direct.get("change_pct") or 0.0),
+                        "volume_div": 0.0,
+                    }
+
         if eff_hit is None:
             return None, None
 
@@ -5711,20 +5897,41 @@ class TradeClient:
         if not item_en and not item_cn:
             item_cn = str(parsed.get("name") or "")
 
+        cn_ctx = self._get_cn_live_context() if is_cn else {"active": False}
+        cn_live_hit = (
+            self._lookup_cn_live_item(item_en, item_cn, str(parsed.get("name") or ""))
+            if (is_cn and cn_ctx["active"])
+            else None
+        )
+        base_de_in = cn_ctx["d2e"] if (is_cn and cn_ctx["active"]) else intl_de
+        base_dc_in = cn_ctx["d2c"] if (is_cn and cn_ctx["active"]) else intl_dc
+        if cn_live_hit is not None:
+            base_div_in = float(cn_live_hit.get("divine") or 0.0)
+            base_ex_in = float(cn_live_hit.get("exalted") or 0.0)
+        else:
+            base_div_in = float(eff_hit.get("divine") or 0.0)
+            base_ex_in = float(eff_hit.get("exalted") or 0.0)
+            if is_cn and cn_ctx["active"]:
+                if base_div_in <= 0 and base_ex_in > 0 and intl_de > 10:
+                    base_div_in = base_ex_in / intl_de
+                if base_div_in > 0:
+                    base_ex_in = base_div_in * base_de_in
+
         res = resolve_item_price_with_custom(
             item_en,
             item_cn,
             str(eff_hit.get("category") or ""),
-            float(eff_hit.get("divine") or 0.0),
-            float(eff_hit.get("exalted") or 0.0),
-            intl_de=intl_de,
-            intl_dc=intl_dc,
+            base_div_in,
+            base_ex_in,
+            intl_de=base_de_in,
+            intl_dc=base_dc_in,
             realm_cp=realm_cp,
             legacy_cn_de=legacy_cn_de,
             legacy_cn_mult=legacy_cn_mult,
         )
         d2e = float(res["d2e"])
         src = str(res["source"])
+        used_cn_live = bool(is_cn and cn_live_hit is not None and not bool(res["is_custom"]))
         if src == "custom_item":
             source_tag = "国服自定义价" if is_cn else "国际服自定义价"
         elif src in ("custom_category", "custom_rate"):
@@ -5733,23 +5940,35 @@ class TradeClient:
                 if is_cn
                 else f"国际服自定义汇率/倍率 (1D={int(round(d2e))}E)"
             )
+        elif used_cn_live:
+            source_tag = f"国服实盘 (1D≈{int(round(d2e))}E)"
         else:
             source_tag = (
-                f"国际服实时物价参考 (1D≈{int(round(d2e))}E)"
-                if is_cn
-                else "国际服 · 30分钟实时同步"
+                f"国际服参考 · 国服汇率 (1D≈{int(round(d2e))}E)"
+                if (is_cn and cn_ctx["active"])
+                else (
+                    f"国际服实时物价参考 (1D≈{int(round(d2e))}E)"
+                    if is_cn
+                    else "国际服 · 30分钟实时同步"
+                )
             )
 
         unit_d = float(res["divine"])
         unit_c = float(res["chaos"])
         unit_e = float(res["exalted"])
         stack = int(parsed.get("stack_size") or 1)
+        ch_pct = float(
+            cn_live_hit.get("change_pct")
+            if (used_cn_live and cn_live_hit and cn_live_hit.get("change_pct") is not None)
+            else (eff_hit.get("change_7d_pct") or 0)
+        )
         quote = {
             "name_cn": eff_hit.get("name_cn") or parsed.get("name"),
             "name_en": eff_hit.get("name_en") or "",
             "category": eff_hit.get("category") or "",
             "source_tag": source_tag,
-            "is_global_ref": (is_cn and not bool(res["is_custom"])),
+            "is_cn_live": used_cn_live,
+            "is_global_ref": (is_cn and not bool(res["is_custom"]) and not used_cn_live),
             "is_custom": bool(res["is_custom"]),
             "custom_source": src,
             "suppressed": bool(res["suppressed"]),
@@ -5759,7 +5978,7 @@ class TradeClient:
             "stack_size": stack,
             "total_divine": round(unit_d * stack, 3),
             "total_exalted": round(unit_e * stack, 1),
-            "change_7d_pct": float(eff_hit.get("change_7d_pct") or 0),
+            "change_7d_pct": ch_pct,
             "volume_div": float(eff_hit.get("volume_div") or 0),
         }
         return quote, eff_hit

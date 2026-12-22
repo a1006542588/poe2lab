@@ -887,6 +887,8 @@ def _build_cn_market_context(ninja_snap: dict[str, Any] | None) -> dict[str, Any
             "divine_to_exalted": round(cn_d2e, 2),
             "divine_to_chaos": round(cn_d2c, 2),
             "available": cn_available,
+            "live_count": int(cn_live.get("item_count") or len(cn_live.get("items") or [])),
+            "provider": str(cn_live.get("provider") or ""),
             "updated_at": cn_updated_at,
         },
         "custom_prices_active": False,

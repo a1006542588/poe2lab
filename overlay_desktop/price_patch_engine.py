@@ -2242,15 +2242,18 @@ def build_price_catalog(
     intl_rates_obj = ((market_snap or {}).get("rates") or {}) if isinstance(market_snap, dict) else {}
     intl_d2e_snap = float(intl_rates_obj.get("divine_to_exalted") or 0.0)
     intl_d2c_snap = float(intl_rates_obj.get("divine_to_chaos") or 0.0)
+    cn_d2e_live = float(cn_live_rates.get("divine_to_exalted") or 0.0) if (is_cn_realm and cn_live_full) else 0.0
+    cn_d2c_live = float(cn_live_rates.get("divine_to_chaos") or 0.0) if (is_cn_realm and cn_live_full) else 0.0
     d2e_in = float(d2e or 0.0)
-    if d2e_in <= 10.0 and intl_d2e_snap > 10.0:
+    if is_cn_realm and cn_live_full and cn_d2e_live > 10.0:
+        d2e_in = cn_d2e_live
+    elif d2e_in <= 10.0 and intl_d2e_snap > 10.0:
         d2e_in = intl_d2e_snap
     d2e_safe = max(20.0, d2e_in or 180.0)
     d2c_raw = float(d2c or 60.0)
     if is_cn_realm:
-        cn_d2c = float(cn_live_rates.get("divine_to_chaos") or 0.0)
-        if cn_d2c > 0:
-            d2c_raw = cn_d2c
+        if cn_d2c_live > 0:
+            d2c_raw = cn_d2c_live
         else:
             cn_chaos_rec = cn_prices_map.get("混沌石") or cn_prices_map.get("chaos orb")
             if isinstance(cn_chaos_rec, dict):
@@ -2265,18 +2268,18 @@ def build_price_catalog(
         if custom_prices is not None
         else None
     )
-    intl_d2e_base = intl_d2e_snap if intl_d2e_snap > 10.0 else d2e_safe
-    intl_d2c_base = intl_d2c_snap if intl_d2c_snap > 1.0 else d2c_safe
+    rate_d2e_base = cn_d2e_live if (is_cn_realm and cn_live_full and cn_d2e_live > 10.0) else (intl_d2e_snap if intl_d2e_snap > 10.0 else d2e_safe)
+    rate_d2c_base = cn_d2c_live if (is_cn_realm and cn_live_full and cn_d2c_live > 1.0) else (intl_d2c_snap if intl_d2c_snap > 1.0 else d2c_safe)
     eff_legacy_de = float(legacy_cn_de or 0.0) if is_cn_realm else 0.0
     eff_legacy_mult = float(legacy_cn_mult or 1.0) if is_cn_realm else 1.0
     _, _, is_custom_rate = resolve_effective_custom_rates(
-        intl_d2e_base, intl_d2c_base, realm_cp, legacy_cn_de=eff_legacy_de
+        rate_d2e_base, rate_d2c_base, realm_cp, legacy_cn_de=eff_legacy_de
     )
     raw_items = (market_snap or {}).get("items") or []
     eff_items, ws_overrides, eff_de, eff_dc = build_effective_market_items(
         raw_items,
-        intl_de=intl_d2e_base,
-        intl_dc=intl_d2c_base,
+        intl_de=rate_d2e_base,
+        intl_dc=rate_d2c_base,
         realm_cp=realm_cp,
         legacy_cn_de=eff_legacy_de,
         legacy_cn_mult=eff_legacy_mult,

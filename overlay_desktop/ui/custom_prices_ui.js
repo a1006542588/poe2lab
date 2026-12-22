@@ -365,14 +365,27 @@
     };
   }
 
+  function getCnLiveRates() {
+    const cnLive = getHostState()?.market?.cn_live || {};
+    const cnt = Number(cnLive.item_count || 0);
+    const rt = cnLive.rates || {};
+    const d2e = Number(rt.divine_to_exalted || 0);
+    const d2c = Number(rt.divine_to_chaos || 0);
+    const active = Boolean((cnLive.full || (cnLive.available && cnt >= 50)) && d2e > 10);
+    return { active, d2e, d2c, itemCount: cnt, updatedAt: cnLive.updated_at || "" };
+  }
+
   function getEffectiveRates(slotKey) {
     const key = slotKey === "global" ? "global" : "cn";
     const slot = DATA[key] || makeDefaultSlot(false);
     const intl = getIntlRates();
+    const cnLive = key === "cn" ? getCnLiveRates() : { active: false, d2e: 0, d2c: 0 };
+    const baseDe = cnLive.active ? cnLive.d2e : intl.d2e;
+    const baseDc = (cnLive.active && cnLive.d2c > 0.5) ? cnLive.d2c : intl.d2c;
     if (!slot.enabled) {
-      return { d2e: intl.d2e, d2c: intl.d2c, isCustomDe: false, isCustomDc: false };
+      return { d2e: baseDe, d2c: baseDc, isCustomDe: false, isCustomDc: false, isCnLive: cnLive.active };
     }
-    let d2e = intl.d2e;
+    let d2e = baseDe;
     let isCustomDe = false;
     if (slot.de_rate > 0) {
       d2e = slot.de_rate;
@@ -385,7 +398,7 @@
       }
     }
 
-    let d2c = intl.d2c;
+    let d2c = baseDc;
     let isCustomDc = false;
     if (slot.dc_rate > 0) {
       d2c = slot.dc_rate;
@@ -397,7 +410,7 @@
         isCustomDc = true;
       }
     }
-    return { d2e, d2c, isCustomDe, isCustomDc };
+    return { d2e, d2c, isCustomDe, isCustomDc, isCnLive: cnLive.active && !isCustomDe };
   }
 
   function findEntryKeyInSlot(slot, nameEn, nameCn) {
@@ -506,11 +519,12 @@
       }
     }
 
-    // 基础国际服折算 + 全局/品类倍率
-    const baseD = Number(item?.divine || 0);
-    const baseE = Number(item?.exalted || (item?.fallback_ex || 0));
-    const rawD = baseD > 0 ? baseD : (baseE > 0 ? baseE / intl.d2e : 0);
-
+    // 国服 577 项实盘优先于国际服折算（仍低于玩家自定义覆写）
+    const hasItemCnLive = Boolean(
+      slotKey === "cn" && item && typeof item === "object"
+      && (item.cn_live || item.is_cn_live)
+      && (Number(item.cn_divine ?? item.cn_d ?? 0) > 0 || Number(item.cn_exalted ?? item.cn_e ?? 0) > 0)
+    );
     const mult = slot.enabled
       ? (Number(slot.global_mult || 1.0) * Number((slot.category_mults || {})[cat] || 1.0))
       : 1.0;
@@ -521,11 +535,36 @@
         exalted: rates.d2e,
         chaos: rates.d2c,
         isCustom: false,
+        isCnLive: Boolean(rates.isCnLive),
         isHidden: false,
         isScaled: rates.isCustomDe || rates.isCustomDc,
         rates,
       };
     }
+
+    if (hasItemCnLive) {
+      const cnD = Number(item.cn_divine ?? item.cn_d ?? 0);
+      const cnE = Number(item.cn_exalted ?? item.cn_e ?? 0);
+      const baseD = cnD > 0 ? cnD : (cnE > 0 ? cnE / rates.d2e : 0);
+      const effD = baseD * mult;
+      const effE = (cnE > 0 && !rates.isCustomDe && Math.abs(mult - 1.0) < 0.005) ? cnE : (effD * rates.d2e);
+      const effC = effD * rates.d2c;
+      return {
+        divine: effD,
+        exalted: effE,
+        chaos: effC,
+        isCustom: false,
+        isCnLive: true,
+        isHidden: false,
+        isScaled: slot.enabled && (Math.abs(mult - 1.0) >= 0.005 || rates.isCustomDe || rates.isCustomDc),
+        rates,
+      };
+    }
+
+    // 基础国际服折算 + 全局/品类倍率
+    const baseD = Number(item?.divine || 0);
+    const baseE = Number(item?.exalted || (item?.fallback_ex || 0));
+    const rawD = baseD > 0 ? baseD : (baseE > 0 ? baseE / intl.d2e : 0);
 
     const effD = rawD * mult;
     const effE = effD * rates.d2e;
@@ -535,6 +574,7 @@
       exalted: effE,
       chaos: effC,
       isCustom: false,
+      isCnLive: false,
       isHidden: false,
       isScaled: slot.enabled && (Math.abs(mult - 1.0) >= 0.005 || rates.isCustomDe || rates.isCustomDc),
       rates,
@@ -558,6 +598,11 @@
         if (!prev.divine && it.divine) prev.divine = Number(it.divine);
         if (!prev.exalted && it.exalted) prev.exalted = Number(it.exalted);
         if (!prev.chaos && it.chaos) prev.chaos = Number(it.chaos);
+        if (!prev.cn_live && (it.cn_live || it.is_cn_live)) {
+          prev.cn_live = true;
+          prev.cn_divine = Number(it.cn_divine ?? it.cn_d ?? 0);
+          prev.cn_exalted = Number(it.cn_exalted ?? it.cn_e ?? 0);
+        }
         if (!prev.volume_div && it.volume_div) prev.volume_div = Number(it.volume_div);
         if (!prev.category && it.category) prev.category = String(it.category);
         if (prev.name_cn === prev.name_en && cn !== en) prev.name_cn = cn;
@@ -571,6 +616,9 @@
         divine: Number(it.divine || 0),
         chaos: Number(it.chaos || 0),
         exalted: Number(it.exalted || it.fallback_ex || 0),
+        cn_live: Boolean(it.cn_live || it.is_cn_live),
+        cn_divine: Number(it.cn_divine ?? it.cn_d ?? 0),
+        cn_exalted: Number(it.cn_exalted ?? it.cn_e ?? 0),
         volume_div: Number(it.volume_div || 0),
         change_7d_pct: Number(it.change_7d_pct || 0),
         custom: Boolean(it.custom),
@@ -581,7 +629,7 @@
 
     // 1) 优先写入全量市价条目
     (Array.isArray(rawItems) ? rawItems : []).forEach(pushItem);
-    // 1b) 合并本地离线 1,194+ 全量精简市价（trade_client.get_market_summary 返回的 all_items_compact，0ms 离线立即可搜）
+    // 1b) 合并本地离线 1,194+ 全量精简市价（trade_client.get_market_summary 返回的 all_items_compact，含 577 项国服实盘）
     const compactAll = getHostState()?.market?.all_items_compact || [];
     if (Array.isArray(compactAll) && compactAll.length) {
       compactAll.forEach((c) => {
@@ -592,6 +640,9 @@
           category: c.cat || c.category || "",
           divine: Number(c.d ?? c.divine ?? 0),
           exalted: Number(c.e ?? c.exalted ?? 0),
+          cn_live: Boolean(c.cn_live),
+          cn_divine: Number(c.cn_d ?? 0),
+          cn_exalted: Number(c.cn_e ?? 0),
         });
       });
       if (compactAll.length >= 200) FULL_CATALOG_LOADED = true;
@@ -1017,15 +1068,19 @@
       if (isCustom) customFastCnt += 1;
 
       const resolved = resolveItemPrice(catItem, ACTIVE_SLOT);
+      const useCnBase = ACTIVE_SLOT === "cn" && Boolean(catItem.cn_live);
+      const refBaseD = useCnBase ? Number(catItem.cn_divine || 0) : Number(catItem.divine || 0);
+      const refBaseE = useCnBase ? Number(catItem.cn_exalted || 0) : Number(catItem.exalted || def.fallback_ex || 0);
       const refDce = convertToDCE(
-        catItem.divine > 0 ? catItem.divine : (catItem.exalted || def.fallback_ex || 0),
-        catItem.divine > 0 ? "D" : "E",
+        refBaseD > 0 ? refBaseD : refBaseE,
+        refBaseD > 0 ? "D" : "E",
         rates,
         def.key === "Divine Orb",
       );
+      const refPrefix = useCnBase ? "实盘 " : "参考 ";
       const refPlaceholder = def.key === "Divine Orb"
-        ? `参考 ${Math.round(rates.d2e)}E`
-        : (refDce.divine >= 0.9 ? `参考 ${fmtNum(refDce.divine)}D` : `参考 ${fmtNum(refDce.exalted)}E`);
+        ? `${rates.isCnLive ? "实盘 " : "参考 "}${Math.round(rates.d2e)}E`
+        : (refDce.divine >= 0.9 ? `${refPrefix}${fmtNum(refDce.divine)}D` : `${refPrefix}${fmtNum(refDce.exalted)}E`);
       const inputVal = isCustom
         ? (isHidden ? "0" : `${fmtNum(entry.value)}${entry.unit}`)
         : "";
@@ -1045,7 +1100,7 @@
             <div class="cp-fast-badges">
               ${isCustom
                 ? `<span class="cp-tag ${isHidden ? "is-hide" : "is-gold"}">${isHidden ? "隐藏" : "已自定"}</span>
-                   <button type="button" class="cp-mini-reset" title="恢复自动跟随国际服参考" onclick="PoE2CustomPrices.clearItemOverride(this.closest('[data-cp-key]').dataset.cpKey)">↺</button>`
+                   <button type="button" class="cp-mini-reset" title="恢复自动跟随（国服实盘/参考）" onclick="PoE2CustomPrices.clearItemOverride(this.closest('[data-cp-key]').dataset.cpKey)">↺</button>`
                 : `<span class="cp-fast-ref mono">${esc(effText)}</span>`}
             </div>
           </div>

@@ -576,9 +576,10 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
     rates_in = payload.get("rates") or {}
     d2e = float(rates_in.get("divine_to_exalted") or 0)
     d2c = float(rates_in.get("divine_to_chaos") or 0)
+    c2e = float(rates_in.get("chaos_to_exalted") or (d2e / d2c if d2e > 0 and d2c > 0 else 0))
 
     cleaned: list[dict[str, Any]] = []
-    for it in raw_items[:2000]:
+    for it in raw_items[:2500]:
         if not isinstance(it, dict):
             continue
         name_cn = str(it.get("name_cn") or "").strip()
@@ -590,7 +591,7 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
         ch_val = float(it.get("chaos") or (div_val * d2c if d2c > 0 else 0.0))
         if div_val <= 0 and ex_val > 0 and d2e > 0:
             div_val = ex_val / d2e
-        cleaned.append({
+        entry: dict[str, Any] = {
             "name_cn": name_cn or name_en,
             "name_en": name_en,
             "category": str(it.get("category") or "通货").strip(),
@@ -598,12 +599,27 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
             "chaos": round(ch_val, 2),
             "exalted": round(ex_val, 2),
             "listings": int(it.get("listings") or 0),
-        })
+        }
+        if it.get("buy1") is not None:
+            entry["buy1"] = round(float(it.get("buy1") or 0.0), 4)
+        if it.get("sell1") is not None:
+            entry["sell1"] = round(float(it.get("sell1") or 0.0), 4)
+        if it.get("change_pct") is not None:
+            try:
+                entry["change_pct"] = round(float(it.get("change_pct")), 2)
+            except Exception:
+                pass
+        if it.get("currency_unit"):
+            entry["currency_unit"] = str(it.get("currency_unit")).strip().lower()
+        if it.get("latest_datetime"):
+            entry["latest_datetime"] = str(it.get("latest_datetime")).strip()
+        cleaned.append(entry)
     if not cleaned:
         raise ValueError("没有有效的国服价格条目")
 
     now = int(time.time())
     snap = {
+        "provider": str(payload.get("provider") or "qq_trade").strip(),
         "source": str(payload.get("source") or "poe.game.qq.com (国服实盘同步)").strip(),
         "league": str(payload.get("league") or "瓦尔克拉斯征服者").strip(),
         "updated_at": now,
@@ -611,6 +627,7 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
         "rates": {
             "divine_to_exalted": round(d2e, 2),
             "divine_to_chaos": round(d2c, 2),
+            "chaos_to_exalted": round(c2e, 2),
         },
         "item_count": len(cleaned),
         "items": cleaned,

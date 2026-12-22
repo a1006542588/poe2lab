@@ -292,8 +292,12 @@
     const slot = cpRoot[slotKey];
     const nowSec = Math.floor(Date.now() / 1000);
 
-    const intlDe = Number(bootState?.market?.rates?.divine_to_exalted || STATE.cachedRates.d2e || 270);
-    const intlDc = Number(bootState?.market?.rates?.divine_to_chaos || STATE.cachedRates.d2c || 20);
+    const cnLive = bootState?.market?.cn_live || {};
+    const cnLiveDe = Number(cnLive?.rates?.divine_to_exalted || 0);
+    const cnLiveDc = Number(cnLive?.rates?.divine_to_chaos || 0);
+    const hasCnLive = Boolean(slotKey === "cn" && (cnLive.full || (cnLive.available && Number(cnLive.item_count || 0) >= 50)) && cnLiveDe > 10);
+    const intlDe = Number((hasCnLive ? cnLiveDe : 0) || bootState?.market?.rates?.divine_to_exalted || STATE.cachedRates.d2e || 270);
+    const intlDc = Number((hasCnLive && cnLiveDc > 0.5 ? cnLiveDc : 0) || bootState?.market?.rates?.divine_to_chaos || STATE.cachedRates.d2c || 20);
     STATE.cachedRates = { d2e: intlDe, d2c: intlDc };
 
     if (parsed.clear) {
@@ -303,11 +307,13 @@
       await apiCall("save_price_patch_options", { custom_prices: cpRoot });
       if (STATE.lastRes?.market_quote) {
         STATE.lastRes.market_quote.is_custom = false;
-        STATE.lastRes.market_quote.source_tag = slotKey === "cn" ? "国际服实时物价参考" : "国际服 · 30分钟实时同步";
+        STATE.lastRes.market_quote.source_tag = slotKey === "cn"
+          ? (hasCnLive ? `国服实盘 (1D≈${Math.round(intlDe)}E)` : "国际服实时物价参考")
+          : "国际服 · 30分钟实时同步";
       }
       STATE.quickEditOpen = false;
       _rerenderTradeSlot();
-      showToast("已恢复为自动实时参考价");
+      showToast(hasCnLive ? "已恢复为国服实盘价（重查生效）" : "已恢复为自动实时参考价");
       return;
     }
 

@@ -1004,3 +1004,172 @@ def admin_update_feedback(
     row.admin_note = (req.admin_note or "").strip()[:500]
     db.commit()
     return {"ok": True, "id": row.id, "status": row.status, "admin_note": row.admin_note}
+
+
+# ---------------------------------------------------------------------------
+# 国服实盘物价源（服务端托管）密钥管理与一键同步
+# ---------------------------------------------------------------------------
+class CnMarketConfigReq(BaseModel):
+    api_token: str = Field(default="", max_length=256)
+    api_base: str = Field(default="", max_length=256)
+    clear: bool = False
+    sync_now: bool = True
+
+
+def _build_cn_market_admin_payload(db: Session, *, force_verify: bool = False) -> dict:
+    from server.cn_market import (
+        check_cn_market_api_token,
+        get_cn_market_api_base,
+        get_cn_market_api_token,
+        mask_cn_market_token,
+    )
+    from server.poe_ninja import load_cn_market_cache
+
+    tok = get_cn_market_api_token(db)
+    base = get_cn_market_api_base(db)
+    token_status = check_cn_market_api_token(tok, base_url=base, db=db, force=force_verify) if (tok and base) else {
+        "configured": bool(tok),
+        "valid": False,
+        "username": "",
+        "expires_at": "",
+        "days_left": None,
+        "expiring_soon": False,
+        "error": "" if not tok else "未配置国服实盘接口地址",
+    }
+    snap = load_cn_market_cache()
+    try:
+        from server.main import CN_MARKET_AUTO_STATE
+        auto_state = dict(CN_MARKET_AUTO_STATE)
+    except Exception:
+        auto_state = {"enabled": bool(tok and base), "interval_sec": 1800, "last_error": "", "provider": ""}
+    return {
+        "ok": True,
+        "configured": bool(tok and base),
+        "masked_token": mask_cn_market_token(tok),
+        "token_status": token_status,
+        "cache": {
+            "available": bool(snap.get("available")),
+            "provider": str(snap.get("provider") or ""),
+            "source": str(snap.get("source") or ""),
+            "league": str(snap.get("league") or ""),
+            "item_count": int(snap.get("item_count") or 0),
+            "updated_at": str(snap.get("updated_at_iso") or ""),
+            "rates": snap.get("rates") or {},
+        },
+        "auto_refresh": {
+            "enabled": bool(auto_state.get("enabled") or (tok and base)),
+            "provider": str(auto_state.get("provider") or snap.get("provider") or ""),
+            "interval_min": max(1, int(round(float(auto_state.get("interval_sec") or 1800) / 60))),
+            "last_error": str(auto_state.get("last_error") or ""),
+        },
+    }
+
+
+@router.get("/cn_market/config")
+def admin_get_cn_market_config(
+    verify: bool = False,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _build_cn_market_admin_payload(db, force_verify=verify)
+
+
+@router.post("/cn_market/config")
+def admin_save_cn_market_config(
+    req: CnMarketConfigReq,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from server.cn_market import (
+        CNAuthExpiredError,
+        check_cn_market_api_token,
+        get_cn_market_api_base,
+        refresh_cn_market_from_live_api,
+        save_cn_market_api_base,
+        save_cn_market_api_token,
+    )
+
+    if req.clear:
+        save_cn_market_api_token(db, "")
+        try:
+            from server.main import CN_MARKET_AUTO_STATE
+            CN_MARKET_AUTO_STATE["enabled"] = False
+            CN_MARKET_AUTO_STATE["provider"] = ""
+            CN_MARKET_AUTO_STATE["last_error"] = ""
+        except Exception:
+            pass
+        return _build_cn_market_admin_payload(db, force_verify=False)
+
+    tok = (req.api_token or "").strip()
+    if not tok:
+        raise HTTPException(status_code=400, detail="请填写有效的国服实盘 API Key")
+
+    eff_base = (req.api_base or "").strip().rstrip("/") or get_cn_market_api_base(db)
+    if not eff_base:
+        raise HTTPException(status_code=400, detail="请先配置国服实盘行情接口地址")
+
+    status = check_cn_market_api_token(tok, base_url=eff_base, db=db, force=True)
+    if not status.get("valid"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"API Key 校验未通过：{status.get('error') or 'Token 无效或已过期'}",
+        )
+
+    if req.api_base.strip():
+        save_cn_market_api_base(db, eff_base)
+    save_cn_market_api_token(db, tok)
+    sync_error = ""
+    if req.sync_now:
+        try:
+            refreshed = refresh_cn_market_from_live_api(token=tok, base_url=eff_base, db=db)
+            try:
+                from server.main import CN_MARKET_AUTO_STATE
+                CN_MARKET_AUTO_STATE["enabled"] = True
+                CN_MARKET_AUTO_STATE["provider"] = "cn_live_api"
+                CN_MARKET_AUTO_STATE["last_auto_ok_ts"] = float(refreshed.get("updated_at") or 0)
+                CN_MARKET_AUTO_STATE["cookie_expired"] = False
+                CN_MARKET_AUTO_STATE["token_expires_at"] = str(status.get("expires_at") or "")
+                CN_MARKET_AUTO_STATE["last_error"] = ""
+            except Exception:
+                pass
+        except CNAuthExpiredError as ae:
+            raise HTTPException(status_code=400, detail=str(ae))
+        except Exception as exc:
+            sync_error = str(exc)[:200]
+
+    payload = _build_cn_market_admin_payload(db, force_verify=False)
+    if sync_error:
+        payload["sync_error"] = sync_error
+    return payload
+
+
+@router.post("/cn_market/refresh")
+def admin_refresh_cn_market(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from server.cn_market import CNAuthExpiredError, refresh_cn_market_cache
+
+    try:
+        refreshed = refresh_cn_market_cache(db=db)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except CNAuthExpiredError as ae:
+        raise HTTPException(status_code=401, detail=str(ae))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"同步国服实盘失败：{exc}")
+
+    try:
+        from server.main import CN_MARKET_AUTO_STATE
+        CN_MARKET_AUTO_STATE["enabled"] = True
+        CN_MARKET_AUTO_STATE["provider"] = str(refreshed.get("provider") or "")
+        CN_MARKET_AUTO_STATE["last_auto_ok_ts"] = float(refreshed.get("updated_at") or 0)
+        CN_MARKET_AUTO_STATE["cookie_expired"] = False
+        CN_MARKET_AUTO_STATE["last_error"] = ""
+    except Exception:
+        pass
+
+    return {
+        **_build_cn_market_admin_payload(db, force_verify=False),
+        "refreshed": True,
+    }

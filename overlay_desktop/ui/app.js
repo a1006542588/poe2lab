@@ -413,8 +413,15 @@
     const cpCnCnt = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getCustomizedCount === "function"
       ? window.PoE2CustomPrices.getCustomizedCount("cn")
       : 0;
-    const d2e = cpRates && cpRates.isCustomDe ? cpRates.d2e : (isCn ? (cfgCnDe > 10 ? cfgCnDe : intlDe) : intlDe);
-    const d2c = cpRates && cpRates.isCustomDc ? cpRates.d2c : intlDc;
+    const cnLive = m.cn_live || {};
+    const cnLiveCnt = Number(cnLive.item_count || 0);
+    const cnLiveDe = Number((cnLive.rates || {}).divine_to_exalted || 0);
+    const cnLiveDc = Number((cnLive.rates || {}).divine_to_chaos || 0);
+    const hasCnLive = Boolean(isCn && (cnLive.full || (cnLive.available && cnLiveCnt >= 50)) && cnLiveDe > 10);
+    const baseCnDe = hasCnLive ? cnLiveDe : (cfgCnDe > 10 ? cfgCnDe : intlDe);
+    const baseCnDc = (hasCnLive && cnLiveDc > 0.5) ? cnLiveDc : intlDc;
+    const d2e = cpRates && cpRates.isCustomDe ? cpRates.d2e : (isCn ? baseCnDe : intlDe);
+    const d2c = cpRates && cpRates.isCustomDc ? cpRates.d2c : (isCn ? baseCnDc : intlDc);
     const hasCnCustom = isCn && (Boolean(cpRates && (cpRates.isCustomDe || cpRates.isCustomDc)) || cpCnCnt > 0);
 
     const telRealm = document.getElementById("tel-realm-text");
@@ -424,10 +431,14 @@
     if (telRealm) {
       if (isCn) {
         const hasCookie = Boolean((STATE.config.cn_poesessid || "").trim());
-        telRealm.textContent = hasCnCustom ? `腾讯国服 · 自定 ${cpCnCnt} 项` : "腾讯国服 · 国际服物价参考";
-        telRealm.title = hasCookie
-          ? `腾讯国服：装备/暗金直连国服官盘 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})；可在「补丁工坊 → 自定义物价」自由改价或社区抄作业`
-          : `可在「补丁工坊 → 自定义物价」一键自由覆盖国服通货/暗金/引路石价格，或从社区分享直接抄作业`;
+        telRealm.textContent = hasCnCustom
+          ? (hasCnLive ? `腾讯国服 · 实盘 + 自定 ${cpCnCnt} 项` : `腾讯国服 · 自定 ${cpCnCnt} 项`)
+          : (hasCnLive ? `腾讯国服 · ${cnLiveCnt} 项实盘` : "腾讯国服 · 国际服物价参考");
+        telRealm.title = hasCnLive
+          ? `腾讯国服已接入 ${cnLiveCnt} 项实时校验行情（每 30 分钟自动刷新）；玩家在「自定义物价」设置的单品/汇率仍保持最高优先级`
+          : (hasCookie
+            ? `腾讯国服：装备/暗金直连国服官盘 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})；可在「补丁工坊 → 自定义物价」自由改价或社区抄作业`
+            : `可在「补丁工坊 → 自定义物价」一键自由覆盖国服通货/暗金/引路石价格，或从社区分享直接抄作业`);
         if (telDot) telDot.className = "status-dot";
       } else {
         const mins = Number((m.auto_refresh || {}).interval_min || 30);
@@ -437,12 +448,35 @@
       }
     }
     if (telRate) telRate.textContent = isCn
-      ? `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C（${hasCnCustom ? "国服自定" : "国际服参考"}）`
-      : `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C`;
-    if (telTime) telTime.textContent = `同步：${m.updated_at || "—"}`;
+      ? `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(1)}C（${hasCnCustom ? "国服自定" : (hasCnLive ? "国服实盘" : "国际服参考")}）`
+      : `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(1)}C`;
+    if (telTime) telTime.textContent = `同步：${(isCn && hasCnLive && cnLive.updated_at) ? cnLive.updated_at : (m.updated_at || "—")}`;
 
     const convTag = document.getElementById("conv-realm-tag");
-    if (convTag) convTag.textContent = isCn ? `国际服物价参考 1D≈${d2e.toFixed(0)}E` : `国际服实时 1D≈${d2e.toFixed(0)}E`;
+    if (convTag) convTag.textContent = isCn
+      ? (hasCnCustom ? `国服自定汇率 1D≈${d2e.toFixed(0)}E` : (hasCnLive ? `国服实盘 1D≈${d2e.toFixed(0)}E` : `国际服物价参考 1D≈${d2e.toFixed(0)}E`))
+      : `国际服实时 1D≈${d2e.toFixed(0)}E`;
+    const cnBannerPriceChip = document.getElementById("cn-banner-price-chip");
+    if (cnBannerPriceChip) {
+      cnBannerPriceChip.textContent = hasCnLive
+        ? `③ 窗口化全屏 · 国服实盘已接入（${cnLiveCnt} 项 · 1D≈${d2e.toFixed(0)}E）`
+        : "③ 窗口化全屏 · 通货/补丁采用国际服实时物价参考";
+    }
+    const ppPriceCnBadge = document.getElementById("pp-price-cn-badge");
+    if (ppPriceCnBadge) {
+      ppPriceCnBadge.textContent = hasCnLive ? `国服实盘 (${cnLiveCnt}项)` : "国际服实时物价参考";
+    }
+    const cnGuideTitle = document.getElementById("cn-guide-price-title");
+    const cnGuideDesc = document.getElementById("cn-guide-price-desc");
+    if (cnGuideTitle && cnGuideDesc) {
+      if (hasCnLive) {
+        cnGuideTitle.textContent = `国服物价口径说明（已接入 ${cnLiveCnt} 项国服实盘）`;
+        cnGuideDesc.innerHTML = `已自动接入 <strong>${cnLiveCnt} 项</strong>国服每小时校验行情（覆盖全部通货、熔炉印记、预兆、精华、符文、灵核、血脉辅助与雕像，当前 <strong>1D ≈ ${d2e.toFixed(0)}E</strong>）；你在「自定义物价工坊」设定的单品/汇率仍保持最高优先级，未覆盖的传奇暗金与先驱碑牌自动参考国际服实时行情。`;
+      } else {
+        cnGuideTitle.textContent = "国服物价口径说明（国际服实时物价参考）";
+        cnGuideDesc.innerHTML = "当国服实盘源暂未同步时，通货/印记/石板/补丁/过滤/仓库估值自动参考<strong>国际服 30 分钟实时行情</strong>；装备与暗金单件查价及 <kbd>Alt+S</kbd> 市集搜索直连国服官方集市。";
+      }
+    }
     syncCnGuideUi();
     renderTopMarket();
     updateConverter();
@@ -1307,7 +1341,11 @@
     const cpRates = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getEffectiveRates === "function"
       ? window.PoE2CustomPrices.getEffectiveRates(isCn ? "cn" : "global")
       : null;
-    const cnDe = cpRates && cpRates.isCustomDe ? cpRates.d2e : (cfgCnDe > 10 ? cfgCnDe : intlDe);
+    const cnLive = STATE.market?.cn_live || {};
+    const cnLiveCnt = Number(cnLive.item_count || 0);
+    const cnLiveDe = Number((cnLive.rates || {}).divine_to_exalted || 0);
+    const hasCnLive = Boolean(isCn && (cnLive.full || (cnLive.available && cnLiveCnt >= 50)) && cnLiveDe > 10);
+    const cnDe = cpRates && cpRates.isCustomDe ? cpRates.d2e : (hasCnLive ? cnLiveDe : (cfgCnDe > 10 ? cfgCnDe : intlDe));
     const cnMult = Number(STATE.config.cn_mult || 1.0);
     const items = (STATE.market?.top_items || []).filter((it) => {
       if (!q) return true;
@@ -1321,15 +1359,22 @@
     const cnCustomCnt = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getCustomizedCount === "function"
       ? window.PoE2CustomPrices.getCustomizedCount("cn")
       : 0;
+    const cnRefText = cnCustomCnt > 0
+      ? (hasCnLive
+        ? `国服实盘 (${cnLiveCnt}项) + 自定 ${cnCustomCnt} 项（1D ≈ ${cnDe.toFixed(0)}E）`
+        : `国服自定义物价已生效（${cnCustomCnt} 项 · 1D ≈ ${cnDe.toFixed(0)}E）`)
+      : (hasCnLive
+        ? `国服实盘已接入（${cnLiveCnt} 项 · 1D ≈ ${cnDe.toFixed(0)}E）· 点 ✏️ 可覆盖`
+        : `国际服实时物价参考（1D ≈ ${cnDe.toFixed(0)}E）· 点行尾 ✏️ 可秒改国服价`);
     const cnRefBar = isCn
-      ? `<div style="padding:5px 8px;margin-bottom:6px;border-radius:6px;background:rgba(216,168,90,0.09);border:1px solid rgba(216,168,90,0.28);font-size:11px;color:#F3D99B;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-          <span>${cnCustomCnt > 0 ? `国服自定义物价已生效（${cnCustomCnt} 项 · 1D ≈ ${cnDe.toFixed(0)}E）` : `国际服实时物价参考（1D ≈ ${cnDe.toFixed(0)}E）· 点行尾 ✏️ 可秒改国服价`}</span>
+      ? `<div style="padding:5px 8px;margin-bottom:6px;border-radius:6px;background:${hasCnLive ? "rgba(101,202,138,0.09)" : "rgba(216,168,90,0.09)"};border:1px solid ${hasCnLive ? "rgba(101,202,138,0.32)" : "rgba(216,168,90,0.28)"};font-size:11px;color:${hasCnLive ? "#9DEBB8" : "#F3D99B"};display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+          <span>${cnRefText}</span>
           <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 7px;font-size:10.5px" onclick="PoE2OverlayUI.switchTab('patches');PoE2OverlayUI.switchSubTab('patches','custom_prices')">自定义物价工坊 →</button>
         </div>`
       : "";
     box.innerHTML = `${cnRefBar}
       <table class="data-table">
-        <thead><tr><th>名称</th><th>神圣价</th><th>崇高价</th><th>7日</th><th style="width:30px"></th></tr></thead>
+        <thead><tr><th>名称</th><th>神圣价</th><th>崇高价</th><th>涨跌</th><th style="width:30px"></th></tr></thead>
         <tbody>
           ${items.map((it, idx) => {
             const resolved = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.resolveItemPrice === "function"
@@ -1338,13 +1383,14 @@
             const d = resolved ? Number(resolved.divine || 0) : (Number(it.divine || 0) * (isCn ? cnMult : 1.0));
             const e = resolved ? Number(resolved.exalted || 0) : (isCn ? d * cnDe : Number(it.exalted || 0));
             const isCustom = Boolean(resolved && resolved.isCustom);
+            const isCnLiveRow = Boolean(isCn && !isCustom && resolved && resolved.isCnLive);
             const isHidden = Boolean(resolved && resolved.isHidden);
-            const ch = Number(it.change_7d_pct || 0);
+            const ch = (isCnLiveRow && it.cn_change_pct != null) ? Number(it.cn_change_pct) : Number(it.change_7d_pct || 0);
             return `
               <tr>
                 <td>
                   <strong>${esc(it.name_cn || it.name_en)}</strong>
-                  ${isCustom ? `<span class="cp-tag ${isHidden ? "is-hide" : "is-gold"}" style="margin-left:4px">${isHidden ? "隐藏" : "自定"}</span>` : ""}
+                  ${isCustom ? `<span class="cp-tag ${isHidden ? "is-hide" : "is-gold"}" style="margin-left:4px">${isHidden ? "隐藏" : "自定"}</span>` : (isCnLiveRow ? `<span class="cp-tag" style="margin-left:4px;border-color:rgba(101,202,138,.45);color:#7CE3A1">实盘</span>` : "")}
                 </td>
                 <td class="mono" style="color:var(--gold-bright)">${isHidden ? "0" : `${d.toFixed(d >= 1 ? 2 : 3)} D`}</td>
                 <td class="mono">${isHidden ? "隐藏" : `${e.toFixed(1)} E`}</td>
@@ -1773,13 +1819,31 @@
     const isCn = STATE.config.realm === "cn";
     const m = STATE.market || {};
     const rt = m.rates || {};
+    const cnLive = m.cn_live || {};
+    const cnLiveCnt = Number(cnLive.item_count || 0);
+    const cnLiveDe = Number((cnLive.rates || {}).divine_to_exalted || 0);
+    const cnLiveDc = Number((cnLive.rates || {}).divine_to_chaos || 0);
+    const hasCnLive = Boolean(isCn && (cnLive.full || (cnLive.available && cnLiveCnt >= 50)) && cnLiveDe > 10);
     const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
     const intlDe = Math.max(20, Number(rt.divine_to_exalted || 180));
     const intlDc = Math.max(1, Number(rt.divine_to_chaos || 60));
-    const d2e = isCn ? (cfgCnDe > 10 ? cfgCnDe : intlDe) : intlDe;
-    const d2c = intlDc;
+    const cpRates = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getEffectiveRates === "function"
+      ? window.PoE2CustomPrices.getEffectiveRates(isCn ? "cn" : "global")
+      : null;
+    const baseDe = isCn ? (hasCnLive ? cnLiveDe : (cfgCnDe > 10 ? cfgCnDe : intlDe)) : intlDe;
+    const baseDc = isCn ? ((hasCnLive && cnLiveDc > 0.5) ? cnLiveDc : intlDc) : intlDc;
+    const d2e = (cpRates && cpRates.isCustomDe) ? cpRates.d2e : baseDe;
+    const d2c = (cpRates && cpRates.isCustomDc) ? cpRates.d2c : baseDc;
     const ePerC = d2e / d2c;
-    return { d2e, d2c, ePerC, isCn, updatedAt: m.updated_at || "—" };
+    return {
+      d2e,
+      d2c,
+      ePerC,
+      isCn,
+      hasCnLive,
+      isCustomRate: Boolean(cpRates && (cpRates.isCustomDe || cpRates.isCustomDc)),
+      updatedAt: (hasCnLive && cnLive.updated_at) ? cnLive.updated_at : (m.updated_at || "—"),
+    };
   }
 
   function _fmtCompactNum(n, maxDec = 1) {
@@ -1914,7 +1978,7 @@
 
   function renderPriceCurrencyStudio() {
     const cfg = _sanitizePriceCurrencyCfgJS(_ppCurrencyCfg);
-    const { d2e, d2c, ePerC, isCn, updatedAt } = _getLivePatchRates();
+    const { d2e, d2c, ePerC, isCn, hasCnLive, isCustomRate, updatedAt } = _getLivePatchRates();
     const minExRaw = document.getElementById("pp-min-ex")?.value;
     const minEx = (minExRaw !== undefined && minExRaw !== "") ? Math.max(0, Number(minExRaw)) : 1;
     const style = String(document.getElementById("pp-style")?.value || "prefix");
@@ -1926,7 +1990,9 @@
     // 2) Live exchange rate bar
     const realmNote = document.getElementById("pp-curr-realm-note");
     if (realmNote) {
-      realmNote.textContent = isCn ? "国服 · 国际服实时汇率参考" : "国际服 30m 实时汇率";
+      realmNote.textContent = isCn
+        ? (isCustomRate ? "国服 · 自定义汇率" : (hasCnLive ? "国服实盘汇率（每 30m 同步）" : "国服 · 国际服实时汇率参考"))
+        : "国际服 30m 实时汇率";
     }
     const rD2E = document.getElementById("pp-curr-rate-d2e");
     const rD2C = document.getElementById("pp-curr-rate-d2c");
@@ -4210,12 +4276,7 @@
     if (!out) return;
     const amt = Math.max(0, Number(document.getElementById("conv-amt")?.value || 0));
     const unit = document.getElementById("conv-unit")?.value || "divine";
-    const rt = STATE.market?.rates || {};
-    const isCn = STATE.config.realm === "cn";
-    const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
-    const intlDe = Number(rt.divine_to_exalted || 180);
-    const d2e = Math.max(1, isCn ? (cfgCnDe > 10 ? cfgCnDe : intlDe) : intlDe);
-    const d2c = Math.max(1, Number(rt.divine_to_chaos || 60));
+    const { d2e, d2c } = _getLivePatchRates();
 
     let div = amt;
     if (unit === "chaos") div = amt / d2c;

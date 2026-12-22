@@ -108,7 +108,10 @@ function renderMarketTable(res) {
   const autoInfo = res.auto_refresh || {};
   const cnLive = res.cn_live || {};
   const cnMap = cnLive.prices_map || {};
-  const hasCnLive = Boolean(cnLive.available && cnLive.item_count > 0);
+  const cnItemCount = Number(cnLive.item_count || 0);
+  const hasCnLive = Boolean(cnLive.available && cnItemCount > 0);
+  const isFullCnLive = Boolean(hasCnLive && cnItemCount >= 50);
+  const isCnLiveApi = String(cnLive.provider || "") === "cn_live_api" || isFullCnLive;
   const intlDE = Number(rt.divine_to_exalted || 150);
   const intlDC = Number(rt.divine_to_chaos || 60);
   const cnLiveDE = Number((cnLive.rates || {}).divine_to_exalted || 0);
@@ -128,21 +131,28 @@ function renderMarketTable(res) {
   const badge = document.getElementById("mkt-realm-badge");
   if (badge && isCn && hasCnLive) {
     badge.className = "mkt-server-badge cn";
-    badge.textContent = `当前区服：腾讯国服（${cnLive.league || "瓦尔克拉斯征服者"} · 官盘实时同步）`;
+    badge.textContent = isFullCnLive
+      ? `当前区服：腾讯国服（${cnLive.league || "瓦尔克拉斯征服者"} · ${cnItemCount} 项实盘）`
+      : `当前区服：腾讯国服（${cnLive.league || "瓦尔克拉斯征服者"} · 官盘实时同步）`;
   }
   const cnDesc = document.getElementById("mkt-cn-desc");
   if (cnDesc && isCn && hasCnLive) {
-    cnDesc.innerHTML = `<strong style="color:var(--gold-strong)">腾讯国服（${escHtml(cnLive.league || "瓦尔克拉斯征服者")} · 官盘已接入）：</strong>已从腾讯官方集市自动测得实时官盘汇率（<strong>1 神圣 = ${cnLiveDE.toFixed(0)} 崇高 ≈ ${cnLiveDC.toFixed(1)} 混沌</strong>）及 ${cnLive.item_count} 项核心硬通货/终局物品实盘价（每 60 分钟自动刷新）；其余通货交易所物品按该官盘实时汇率精准换算。如需游戏内按 <code>Ctrl+D</code> 悬浮直查单件装备挂单，可下载「<a href="javascript:void(0)" onclick="switchWorkspace('workshop');setTimeout(()=>{if(window.PoE2Workshop)PoE2Workshop.switchTab('desktop');},160)" style="color:var(--gold-strong);text-decoration:underline">流放实验室桌面悬浮版</a>」。`;
+    const cnMins = Number((cnLive.auto_refresh || {}).interval_min || 30);
+    cnDesc.innerHTML = isFullCnLive
+      ? `<strong style="color:var(--gold-strong)">腾讯国服（${escHtml(cnLive.league || "瓦尔克拉斯征服者")} · 国服实盘已接入）：</strong>已接入 <strong>${cnItemCount} 项</strong>国服实时校验行情（<strong>1 神圣 ≈ ${cnLiveDE.toFixed(0)} 崇高 ≈ ${cnLiveDC.toFixed(1)} 混沌</strong>，每 ${cnMins} 分钟自动同步），涵盖通货、预兆、熔炉印记、精华、符文、灵核、血脉辅助、雕像与先祖圣典；未收录的传奇暗金/先驱碑牌按国服实时汇率参考国际服。如需游戏内 <code>Ctrl+D</code> 悬浮查价与自由微调单品国服价，可下载「<a href="javascript:void(0)" onclick="switchWorkspace('workshop');setTimeout(()=>{if(window.PoE2Workshop)PoE2Workshop.switchTab('desktop');},160)" style="color:var(--gold-strong);text-decoration:underline">流放实验室桌面悬浮版</a>」。`
+      : `<strong style="color:var(--gold-strong)">腾讯国服（${escHtml(cnLive.league || "瓦尔克拉斯征服者")} · 官盘已接入）：</strong>已测得实时汇率（<strong>1 神圣 = ${cnLiveDE.toFixed(0)} 崇高 ≈ ${cnLiveDC.toFixed(1)} 混沌</strong>）及 ${cnItemCount} 项核心硬通货实盘价；其余物品按该汇率精准换算。`;
   }
 
   const autoPill = document.getElementById("mkt-auto-pill");
   if (autoPill) {
     const mins = Number(autoInfo.interval_min || 30);
-    const cnMins = Number((cnLive.auto_refresh || {}).interval_min || 60);
+    const cnMins = Number((cnLive.auto_refresh || {}).interval_min || 30);
     if (isCn && hasCnLive) {
-      autoPill.textContent = `腾讯国服官盘每 ${cnMins} 分钟自动同步 · ${cnLive.updated_at || "刚同步"}`;
-      autoPill.style.borderColor = "rgba(216,168,90,.48)";
-      autoPill.style.color = "var(--gold-strong)";
+      autoPill.textContent = isCnLiveApi
+        ? `国服实盘 (${cnItemCount} 项) 每 ${cnMins} 分钟自动同步 · ${cnLive.updated_at || "刚同步"}`
+        : `腾讯国服官盘每 ${cnMins} 分钟自动同步 · ${cnLive.updated_at || "刚同步"}`;
+      autoPill.style.borderColor = "rgba(101,202,138,.48)";
+      autoPill.style.color = "#7CE3A1";
     } else {
       autoPill.textContent = `国际服后台每 ${mins} 分钟自动同步 · 页面免刷自动更新`;
       autoPill.style.borderColor = "rgba(101,202,138,.42)";
@@ -154,7 +164,7 @@ function renderMarketTable(res) {
   if (rateEl) {
     if (isCn) {
       rateEl.textContent = hasCnLive && cnLiveDE > 0
-        ? `腾讯国服官盘：1神圣 ≈ ${cnLiveDE.toFixed(0)}崇高 ≈ ${cnLiveDC.toFixed(1)}混沌`
+        ? `国服实盘：1神圣 ≈ ${cnLiveDE.toFixed(0)}崇高 ≈ ${cnLiveDC.toFixed(1)}混沌`
         : `国服通货参考国际服：1神圣 ≈ ${cnDE}崇高 ≈ ${cnDC.toFixed(1)}混沌（倍率 ${cnMult.toFixed(2)}×）`;
     } else {
       rateEl.textContent = rt.divine_to_exalted
@@ -167,8 +177,8 @@ function renderMarketTable(res) {
   if (metaEl) {
     metaEl.textContent = isCn
       ? (hasCnLive
-        ? `区服：腾讯国服（${cnLive.league || leagueDisp} · 官盘 ${cnLive.item_count} 项 + 官盘汇率折算）｜ 最近同步：${cnLive.updated_at || "—"} ｜ 共 ${res.total_matched || 0} 条`
-        : `区服：腾讯国服（暂无官方通货接口 · 参考国际服实时行情）｜ 基准赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条`)
+        ? `区服：腾讯国服（${cnLive.league || leagueDisp} · 国服实盘 ${cnItemCount} 项 + 暗金国际服参考）｜ 最近同步：${cnLive.updated_at || "—"} ｜ 共 ${res.total_matched || 0} 条`
+        : `区服：腾讯国服（暂无国服实盘源 · 参考国际服实时行情）｜ 基准赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条`)
       : `区服：国际服（30分钟自动同步）｜ 赛季：${leagueDisp} ｜ 共 ${res.total_matched || 0} 条 ｜ 最近同步：${res.updated_at || "—"}`;
   }
   const thD = document.getElementById("mkt-th-d");
@@ -185,19 +195,19 @@ function renderMarketTable(res) {
     return;
   }
   tbody.innerHTML = items.map(it => {
-    const ch = Number(it.change_7d_pct || 0);
+    const cnHit = isCn ? (cnMap[it.name_cn || ""] || cnMap[(it.name_en || "").toLowerCase()] || null) : null;
+    const ch = (cnHit && cnHit.change_pct != null) ? Number(cnHit.change_pct) : Number(it.change_7d_pct || 0);
     const chCls = ch > 0 ? "trend-up" : (ch < 0 ? "trend-down" : "");
     const chTxt = ch > 0 ? `+${ch.toFixed(1)}%` : `${ch.toFixed(1)}%`;
-    const cnHit = isCn ? (cnMap[it.name_cn || ""] || cnMap[(it.name_en || "").toLowerCase()] || null) : null;
     const rawD = Number(it.divine || 0);
     const dispD = cnHit ? Number(cnHit.divine || 0) : (isCn ? rawD * cnMult : rawD);
     const dispE = cnHit ? Number(cnHit.exalted || 0) : (isCn ? dispD * cnDE : Number(it.exalted || 0));
     const dispC = cnHit ? Number(cnHit.chaos || 0) : (isCn ? dispD * cnDC : Number(it.chaos || 0));
     const realmTag = isCn
       ? (cnHit
-        ? '<span class="tag-pill" style="border-color:rgba(216,168,90,.55);color:var(--gold-strong);white-space:nowrap">腾讯国服·官盘</span>'
+        ? '<span class="tag-pill" style="border-color:rgba(101,202,138,.55);color:#7CE3A1;background:rgba(101,202,138,.10);white-space:nowrap">国服·实盘</span>'
         : (hasCnLive
-          ? '<span class="tag-pill" style="border-color:rgba(214,69,80,.42);color:#FFB4BA;white-space:nowrap">国服·官盘汇率</span>'
+          ? '<span class="tag-pill" style="border-color:rgba(216,168,90,.42);color:var(--gold-strong);white-space:nowrap">国际服参考</span>'
           : '<span class="tag-pill" style="border-color:rgba(214,69,80,.42);color:#FFB4BA;white-space:nowrap">腾讯国服·估</span>'))
       : '<span class="tag-pill" style="border-color:rgba(92,199,191,.36);color:var(--gem-teal);white-space:nowrap">国际服·实时</span>';
     const tradeBtnTxt = isCn ? "复制+国服集市 ↗" : "复制+国际集市 ↗";
@@ -316,7 +326,10 @@ function updateMarketConverter() {
   else {
     const pool = MARKET_ALL_ITEMS.length ? MARKET_ALL_ITEMS : (MARKET_LAST_RES.items || []);
     const found = pool.find(x => (x.name_en || x.name_cn) === key);
-    if (found) unitDiv = Number(found.divine || 0) * (isCn ? cnMult : 1.0);
+    const cnMap = (cnLive.prices_map) || {};
+    const cnHit = isCn && found ? (cnMap[found.name_cn || ""] || cnMap[(found.name_en || "").toLowerCase()] || null) : null;
+    if (cnHit && Number(cnHit.divine || 0) > 0) unitDiv = Number(cnHit.divine);
+    else if (found) unitDiv = Number(found.divine || 0) * (isCn ? cnMult : 1.0);
   }
   const totalD = amt * unitDiv;
   const totalC = totalD * effDC;

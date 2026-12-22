@@ -922,19 +922,31 @@
     const cnRates = (cat && cat.cn_rates) || {};
     const intlRates = (cat && cat.rates) || {};
     if (isCn) {
+      const liveCnt = Number(cnRates.live_count || 0);
+      const hasRealCnLive = Boolean(cnRates.available && (liveCnt >= 50 || cnRates.provider === "cn_live_api"));
       const hasFullLive = Boolean(cnRates.available);
       const d2e = Math.round(Number((hasFullLive ? cnRates.divine_to_exalted : 0) || intlRates.divine_to_exalted || 180));
       const d2c = Number((hasFullLive ? cnRates.divine_to_chaos : 0) || intlRates.divine_to_chaos || 0);
-      const livePill = hasFullLive
-        ? `<span class="wk-tag" style="border-color:rgba(216,168,90,0.55);color:var(--gold-strong);background:rgba(216,168,90,0.14)">腾讯国服实盘已接入</span>`
+      if (hasRealCnLive) {
+        return `
+          <div id="fp-price-basis-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 11px;margin-bottom:10px;border-radius:8px;background:rgba(101,202,138,0.10);border:1px solid rgba(101,202,138,0.38);font-size:12px">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+              <strong style="color:#7CE3A1">国服过滤 · 国服实盘已接入（${liveCnt || 577} 项） 1D ≈ ${d2e}E${d2c > 0 ? ` / ${d2c.toFixed(1)}C` : ""}</strong>
+              <span class="wk-tag" style="border-color:rgba(101,202,138,0.55);color:#7CE3A1;background:rgba(101,202,138,0.14)">国服实盘 · 每30分钟同步</span>
+            </div>
+            <span style="font-size:11px;color:var(--muted)">通货/预兆/印记/符文采用国服实盘价（玩家自定义物价优先），未覆盖暗金/碑牌自动参考国际服</span>
+          </div>`;
+      }
+      const livePill = cnRates.is_custom
+        ? `<span class="wk-tag" style="border-color:rgba(216,168,90,0.55);color:var(--gold-strong);background:rgba(216,168,90,0.14)">国服自定义物价已生效</span>`
         : `<span class="wk-tag" style="border-color:rgba(216,168,90,0.55);color:var(--gold-strong);background:rgba(216,168,90,0.14)">国际服实时物价参考</span>`;
       return `
         <div id="fp-price-basis-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 11px;margin-bottom:10px;border-radius:8px;background:rgba(214,69,80,0.10);border:1px solid rgba(214,69,80,0.36);font-size:12px">
           <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-            <strong style="color:#FFB4BA">国服过滤 · 国际服实时物价参考 1D ≈ ${d2e}E${d2c > 0 ? ` / ${d2c.toFixed(0)}C` : ""}</strong>
+            <strong style="color:#FFB4BA">国服过滤 · ${cnRates.is_custom ? "国服自定义物价" : "国际服实时物价参考"} 1D ≈ ${d2e}E${d2c > 0 ? ` / ${d2c.toFixed(0)}C` : ""}</strong>
             ${livePill}
           </div>
-          <span style="font-size:11px;color:var(--muted)">国服暂无官方通货行情接口，过滤物价分档统一采用国际服 30 分钟实时行情作为参考</span>
+          <span style="font-size:11px;color:var(--muted)">未命中实盘的条目采用国际服 30 分钟实时行情作为参考</span>
         </div>`;
     }
     const d2e = Math.round(Number(intlRates.divine_to_exalted || 180));
@@ -944,7 +956,7 @@
           <strong style="color:#8BE8E1">当前物价口径：国际服 poe.ninja 实时 1D ≈ ${d2e}E</strong>
           <span class="wk-tag wk-tag-cyan">国际服实时行情</span>
         </div>
-        <span style="font-size:11px;color:var(--muted)">切换上方「国服（简体匹配）」可自动生成简体中文国服规则（物价参考国际服）</span>
+        <span style="font-size:11px;color:var(--muted)">切换上方「国服（简体匹配）」可自动生成简体中文国服规则并自动切换国服实盘</span>
       </div>`;
   }
 

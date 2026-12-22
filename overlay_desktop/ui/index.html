@@ -154,7 +154,7 @@
             <span class="cn-guide-badge">国服必看</span>
             <span class="cn-step-chip warn" id="cn-banner-admin-chip">① 请以管理员身份运行（WeGame 提权游戏否则会拦截 Ctrl+D）</span>
             <span class="cn-step-chip">② 请关闭游戏内 / WeGame 自带的「官方 AI 助手」防抢热键</span>
-            <span class="cn-step-chip muted">③ 窗口化全屏 · 通货/补丁采用国际服实时物价参考</span>
+            <span class="cn-step-chip muted" id="cn-banner-price-chip">③ 窗口化全屏 · 国服实盘已接入（自动同步）</span>
           </div>
         </div>
         <div class="row" style="gap:6px;flex-shrink:0;flex-wrap:wrap">
@@ -890,7 +890,7 @@
                   <article class="pp-mod-card">
                     <div class="pp-mod-head">
                       <div class="pp-mod-title-row">
-                        <h2 class="pp-mod-title">实时物价名牌 <span class="pill pill-gold" data-realm-only="cn" style="font-size:10.5px;margin-left:4px">国际服实时物价参考</span></h2>
+                        <h2 class="pp-mod-title">实时物价名牌 <span class="pill pill-gold" id="pp-price-cn-badge" data-realm-only="cn" style="font-size:10.5px;margin-left:4px">国服实盘同步</span></h2>
                         <span class="pp-mod-count mono" id="pp-grp-count-prices">4/4</span>
                       </div>
                       <input type="checkbox" role="switch" class="pp-switch" data-pp-group="prices" checked aria-label="开关全部实时物价名牌模块" onchange="PoE2OverlayUI.togglePatchModuleGroup('prices', this.checked)" />
@@ -2343,9 +2343,9 @@
         <div class="cn-guide-step is-info">
           <div class="cn-guide-step-hdr">
             <span class="cn-step-num">3</span>
-            <strong>国服物价口径说明（国际服实时物价参考）</strong>
+            <strong id="cn-guide-price-title">国服物价口径说明（国服实盘自动同步）</strong>
           </div>
-          <p class="cn-guide-step-desc">因腾讯国服暂无官方通货批量行情接口，当前国服模式下的<strong>通货/印记/石板/客户端物价补丁/掉落过滤分档/仓库估值</strong>均采用<strong>国际服 30 分钟实时行情作为参考</strong>；装备与暗金单件查价及 <kbd>Alt+S</kbd> 市集搜索仍直连国服官方集市。</p>
+          <p class="cn-guide-step-desc" id="cn-guide-price-desc">国服模式已接入 <strong>577 项国服实时校验行情</strong>（覆盖通货、熔炉印记、预兆、精华、符文、灵核、血脉辅助与雕像）；你在「自定义物价工坊」设定的单品/汇率仍保持最高优先级，未覆盖的传奇暗金与先驱碑牌自动参考国际服实时行情。</p>
         </div>
 
         <div class="row-between" style="padding-top:4px">

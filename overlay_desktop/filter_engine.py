@@ -1136,6 +1136,8 @@ class OfflineFilterEngine:
                 "divine_to_exalted": round(cn_d2e, 2),
                 "divine_to_chaos": round(cn_d2c, 2),
                 "available": cn_available,
+                "live_count": int(cn_live.get("item_count") or len(cn_live.get("items") or [])) if cn_live_full else 0,
+                "provider": str(cn_live.get("provider") or "") if cn_live_full else "",
                 "is_custom": has_custom_any,
                 "updated_at": cn_updated_at,
             },

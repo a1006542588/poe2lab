@@ -565,14 +565,44 @@ class StashValuationEngine:
             if cp_hit is None:
                 return out
 
+        # 国服实盘优先：当 snap['cn_live'] 包含 >=50 项完整实盘时，作为自定义覆写之下的国服实盘基价
+        eff_base_de, eff_base_dc = intl_de, intl_dc
+        eff_base_div, eff_base_ex = base_u_div, base_u_ex
+        used_cn_live = False
+        if is_cn and isinstance(snap, dict):
+            raw_cn_live = snap.get("cn_live")
+            if isinstance(raw_cn_live, dict) and int(raw_cn_live.get("item_count") or len(raw_cn_live.get("items") or [])) >= 50:
+                cn_rates = raw_cn_live.get("rates") if isinstance(raw_cn_live.get("rates"), dict) else {}
+                c_de = float(cn_rates.get("divine_to_exalted") or 0.0)
+                c_dc = float(cn_rates.get("divine_to_chaos") or 0.0)
+                if c_de > 10.0:
+                    eff_base_de = c_de
+                    if c_dc > 0.5:
+                        eff_base_dc = c_dc
+                cn_pmap = raw_cn_live.get("prices_map") if isinstance(raw_cn_live.get("prices_map"), dict) else {}
+                cn_hit = (
+                    cn_pmap.get(item_cn)
+                    or cn_pmap.get(item_en.lower())
+                    or cn_pmap.get(item_en)
+                )
+                if isinstance(cn_hit, dict) and base_source != "我的标价":
+                    eff_base_div = float(cn_hit.get("divine") or 0.0)
+                    eff_base_ex = float(cn_hit.get("exalted") or 0.0)
+                    used_cn_live = True
+                elif base_source != "我的标价" and eff_base_de != intl_de:
+                    if eff_base_div <= 0 and eff_base_ex > 0 and intl_de > 10:
+                        eff_base_div = eff_base_ex / intl_de
+                    if eff_base_div > 0:
+                        eff_base_ex = eff_base_div * eff_base_de
+
         res = resolve_item_price_with_custom(
             item_en,
             item_cn,
             category,
-            base_u_div,
-            base_u_ex,
-            intl_de=intl_de,
-            intl_dc=intl_dc,
+            eff_base_div,
+            eff_base_ex,
+            intl_de=eff_base_de,
+            intl_dc=eff_base_dc,
             realm_cp=realm_cp,
             legacy_cn_de=legacy_cn_de,
             legacy_cn_mult=legacy_cn_mult,
@@ -588,6 +618,8 @@ class StashValuationEngine:
         out["suppressed"] = bool(res["suppressed"])
         if res["is_custom"]:
             out["source"] = "自定义物价 (0)" if res["suppressed"] else "自定义物价"
+        elif used_cn_live:
+            out["source"] = "国服实盘"
         elif base_source:
             out["source"] = base_source
         return out

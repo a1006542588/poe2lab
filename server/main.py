@@ -36,53 +36,82 @@ MARKET_AUTO_STATE: dict[str, float | str] = {
     "last_error": "",
 }
 
-CN_MARKET_REFRESH_INTERVAL_SEC = max(900, int(os.environ.get("CN_MARKET_REFRESH_INTERVAL_SEC", "3600")))
+CN_MARKET_REFRESH_INTERVAL_SEC = max(600, int(os.environ.get("CN_MARKET_REFRESH_INTERVAL_SEC", "1800")))
 CN_MARKET_AUTO_STATE: dict[str, float | str | bool] = {
-    "enabled": bool((os.environ.get("CN_POESESSID") or "").strip()),
+    "enabled": bool(
+        (os.environ.get("CN_MARKET_API_TOKEN") or "").strip()
+        or (os.environ.get("CN_POESESSID") or "").strip()
+    ),
+    "provider": "",
     "interval_sec": CN_MARKET_REFRESH_INTERVAL_SEC,
     "last_auto_ok_ts": 0.0,
     "next_refresh_ts": 0.0,
     "cookie_expired": False,
+    "token_expires_at": "",
     "last_error": "",
 }
 
 
 async def _cn_market_auto_refresh_loop():
-    """后台定时自动同步腾讯国服（poe.game.qq.com）官盘实时汇率与实盘均价（默认每 60 分钟）。"""
-    from server.cn_market import CNAuthExpiredError, refresh_cn_market_cache
+    """后台定时自动同步腾讯国服实盘行情（优先国服 577 项实盘接口，每 30 分钟自动刷新）。"""
+    from server.cn_market import (
+        CNAuthExpiredError,
+        get_cn_market_api_base,
+        get_cn_market_api_token,
+        refresh_cn_market_cache,
+    )
     from server.poe_ninja import load_cn_market_cache
 
     log = logging.getLogger(__name__)
-    await asyncio.sleep(16)
+    await asyncio.sleep(10)
     while True:
+        api_tok = ""
+        api_base = ""
+        try:
+            api_tok = await asyncio.to_thread(get_cn_market_api_token)
+            api_base = await asyncio.to_thread(get_cn_market_api_base)
+        except Exception:
+            api_tok = (os.environ.get("CN_MARKET_API_TOKEN") or "").strip()
+            api_base = (os.environ.get("CN_MARKET_API_BASE") or "").strip()
         sid = (os.environ.get("CN_POESESSID") or "").strip()
-        CN_MARKET_AUTO_STATE["enabled"] = bool(sid)
-        if not sid:
-            await asyncio.sleep(300)
+        has_api = bool(api_tok and api_base)
+        has_source = bool(has_api or sid)
+        CN_MARKET_AUTO_STATE["enabled"] = has_source
+        CN_MARKET_AUTO_STATE["provider"] = "cn_live_api" if has_api else ("qq_trade" if sid else "")
+        if not has_source:
+            await asyncio.sleep(120)
             continue
         try:
             snap = load_cn_market_cache()
             age = time.time() - float(snap.get("updated_at") or 0)
-            if (not snap.get("available")) or age >= CN_MARKET_REFRESH_INTERVAL_SEC - 120:
-                refreshed = await asyncio.to_thread(refresh_cn_market_cache, sid)
+            stale_provider = bool(has_api and snap.get("provider") != "cn_live_api")
+            if (not snap.get("available")) or stale_provider or age >= CN_MARKET_REFRESH_INTERVAL_SEC - 90:
+                refreshed = await asyncio.to_thread(
+                    refresh_cn_market_cache,
+                    poesessid=sid,
+                    cn_api_token=api_tok if has_api else "",
+                )
                 CN_MARKET_AUTO_STATE["last_auto_ok_ts"] = float(refreshed.get("updated_at") or time.time())
+                CN_MARKET_AUTO_STATE["provider"] = str(refreshed.get("provider") or CN_MARKET_AUTO_STATE["provider"])
                 CN_MARKET_AUTO_STATE["cookie_expired"] = False
                 CN_MARKET_AUTO_STATE["last_error"] = ""
                 log.info(
-                    "腾讯国服官盘实时行情自动同步完成：%s（1D=%sE, %d 项实盘）",
+                    "腾讯国服实盘行情自动同步完成 [%s]：%s（1D=%sE, %d 项实盘）",
+                    refreshed.get("provider") or "cn",
                     refreshed.get("league"),
                     (refreshed.get("rates") or {}).get("divine_to_exalted"),
                     refreshed.get("item_count", 0),
                 )
             else:
                 CN_MARKET_AUTO_STATE["last_auto_ok_ts"] = float(snap.get("updated_at") or time.time())
+                CN_MARKET_AUTO_STATE["provider"] = str(snap.get("provider") or CN_MARKET_AUTO_STATE["provider"])
                 CN_MARKET_AUTO_STATE["cookie_expired"] = False
         except asyncio.CancelledError:
             break
         except CNAuthExpiredError as ae:
             CN_MARKET_AUTO_STATE["cookie_expired"] = True
             CN_MARKET_AUTO_STATE["last_error"] = str(ae)[:200]
-            log.warning("腾讯国服 POESESSID 已失效，保留旧缓存等待更新：%s", ae)
+            log.warning("国服物价源凭证已失效，保留旧缓存等待更新：%s", ae)
         except Exception as exc:
             CN_MARKET_AUTO_STATE["last_error"] = str(exc)[:200]
             log.warning("腾讯国服行情后台自动刷新失败（已保留旧缓存）：%s", exc)
