@@ -922,12 +922,835 @@ def api_workshop_diagnose(
     return out
 
 
+VALID_VISION_MODES: tuple[str, ...] = (
+    "item",
+    "ground",
+    "stash",
+    "ritual",
+    "expedition",
+    "well_of_souls",
+    "auto_scene",
+)
+
+_VISION_SCENE_EXTRA_ALIASES: tuple[tuple[str, ...], ...] = (
+    ("Omen of Whittling", "消减预兆", "削减预兆", "削薄预兆"),
+    ("Omen of Sinistral Erasure", "左侧抹除预兆", "左抹除预兆"),
+    ("Omen of Dextral Erasure", "右侧抹除预兆", "右抹除预兆"),
+    ("Omen of Light", "光明预兆", "光辉预兆"),
+    ("Omen of Amelioration", "改善预兆", "改良预兆"),
+    ("Omen of Sinistral Annulment", "左侧剥离预兆", "左侧无效预兆"),
+    ("Omen of Dextral Annulment", "右侧剥离预兆", "右侧无效预兆"),
+    ("Omen of Sinistral Exaltation", "左侧崇高预兆"),
+    ("Omen of Dextral Exaltation", "右侧崇高预兆"),
+    ("Omen of Greater Exaltation", "高阶崇高预兆", "强效崇高预兆"),
+    ("Omen of Greater Annulment", "高阶剥离预兆", "强效剥离预兆"),
+    ("Omen of Corruption", "腐化预兆"),
+    ("Omen of Resurgence", "复苏预兆"),
+    ("Omen of Refreshment", "刷新预兆"),
+    ("Audience with the King", "觐见国王", "国王觐见", "觐见仪式"),
+    ("Expedition Logbook", "远征日志", "探险日志", "先祖日志"),
+    ("Exotic Coinage", "异域硬币", "奇异硬币"),
+    ("Ritual Tablet", "仪式先驱碑牌", "祭祀先驱碑牌", "仪式碑牌", "祭祀碑牌", "仪式石板"),
+    ("Expedition Tablet", "远征先驱碑牌", "探险先驱碑牌", "远征碑牌", "先祖秘藏碑牌"),
+    ("Breach Tablet", "裂隙先驱碑牌", "裂隙碑牌", "裂隙石板"),
+    ("Delirium Tablet", "惊悸先驱碑牌", "惊悸碑牌", "谵妄碑牌", "谵妄石板"),
+)
+
+
+def _compute_vision_priority_tag(total_divine: float, total_exalted: float, tier: str = "") -> str:
+    if total_divine >= 1.0 or tier in ("t00", "t0"):
+        return "必买/必延后"
+    if total_exalted >= 20.0:
+        return "高价值"
+    return "普通"
+
+
+def _build_vision_custom_price_helper(
+    user_custom_prices: dict[str, Any] | None,
+    base_d2e: float,
+    base_d2c: float,
+) -> dict[str, Any]:
+    """解析用户国服自定义物价（单品 > 分类倍率 > 汇率/全局倍率），供视觉扫价接口统一覆写。"""
+    from server.vision_verifier import _norm_key
+
+    empty = {
+        "active": False,
+        "d2e": max(1.0, float(base_d2e or 180.0)),
+        "d2c": max(1.0, float(base_d2c or 60.0)),
+        "rate_overridden": False,
+        "global_mult": 1.0,
+        "cat_mults": {},
+        "items_by_norm": {},
+        "custom_catalog": [],
+    }
+    if not isinstance(user_custom_prices, dict) or not user_custom_prices:
+        return empty
+
+    cp = user_custom_prices
+    if isinstance(cp.get("cn"), dict) and not any(
+        k in cp for k in ("enabled", "de_rate", "dc_rate", "global_mult", "category_mults", "items")
+    ):
+        cp = cp["cn"]
+    if cp.get("enabled") is False:
+        return empty
+
+    d2e = max(1.0, float(base_d2e or 180.0))
+    d2c = max(1.0, float(base_d2c or 60.0))
+    rate_overridden = False
+    try:
+        raw_de = float(cp.get("de_rate") or 0.0)
+        if raw_de > 1.0:
+            d2e = min(100_000.0, raw_de)
+            rate_overridden = True
+    except Exception:
+        pass
+    try:
+        raw_dc = float(cp.get("dc_rate") or 0.0)
+        if raw_dc > 1.0:
+            d2c = min(100_000.0, raw_dc)
+            rate_overridden = True
+    except Exception:
+        pass
+
+    global_mult = 1.0
+    try:
+        gm = float(cp.get("global_mult") if cp.get("global_mult") is not None else 1.0)
+        if gm > 0:
+            global_mult = max(0.05, min(20.0, gm))
+    except Exception:
+        global_mult = 1.0
+
+    cat_mults: dict[str, float] = {}
+    if isinstance(cp.get("category_mults"), dict):
+        for ck, cv in cp["category_mults"].items():
+            cks = _norm_key(str(ck or ""))
+            if not cks:
+                continue
+            try:
+                mv = float(cv)
+            except Exception:
+                continue
+            if mv > 0:
+                cat_mults[cks] = max(0.05, min(20.0, mv))
+
+    alias_map: dict[str, tuple[str, ...]] = {}
+    for grp in _VISION_SCENE_EXTRA_ALIASES:
+        for nm in grp:
+            alias_map[_norm_key(nm)] = grp
+
+    raw_items = cp.get("items") if isinstance(cp.get("items"), dict) else {}
+    # 若自定义单品覆盖了 Divine Orb / Chaos Orb，优先同步汇率
+    for ik, iv in raw_items.items():
+        if not isinstance(iv, dict):
+            continue
+        nk_chk = _norm_key(str(ik or "") or str(iv.get("name_en") or "") or str(iv.get("name_cn") or ""))
+        u_raw = str(iv.get("unit") or "E").strip().upper()
+        try:
+            v_num = float(iv.get("value") or 0.0)
+        except Exception:
+            v_num = 0.0
+        if nk_chk in (_norm_key("Divine Orb"), _norm_key("神圣石")) and u_raw in ("E", "EX", "EXALTED") and v_num > 1.0:
+            d2e = min(100_000.0, v_num)
+            rate_overridden = True
+        elif nk_chk in (_norm_key("Divine Orb"), _norm_key("神圣石")) and u_raw in ("C", "CHAOS") and v_num > 1.0:
+            d2c = min(100_000.0, v_num)
+            rate_overridden = True
+
+    items_by_norm: dict[str, dict[str, Any]] = {}
+    custom_catalog: list[tuple[str, dict[str, Any]]] = []
+    for ik, iv in raw_items.items():
+        if not isinstance(iv, dict):
+            continue
+        raw_val = iv.get("value")
+        if raw_val is None or raw_val == "":
+            continue
+        try:
+            val_f = float(raw_val)
+        except Exception:
+            continue
+        if val_f < 0:
+            continue
+        u = str(iv.get("unit") or "E").strip().upper()
+        if val_f <= 0:
+            div_v, ex_v, suppressed = 0.0, 0.0, True
+        elif u in ("D", "DIV", "DIVINE", "神圣", "神圣石"):
+            div_v = val_f
+            ex_v = div_v * d2e
+            suppressed = False
+        elif u in ("C", "CHAOS", "混沌", "混沌石"):
+            div_v = val_f / max(1.0, d2c)
+            ex_v = div_v * d2e
+            suppressed = False
+        else:
+            ex_v = val_f
+            div_v = ex_v / max(1.0, d2e)
+            suppressed = False
+
+        name_cn = str(iv.get("name_cn") or "").strip()
+        name_en = str(iv.get("name_en") or "").strip()
+        if not name_cn and not name_en:
+            if str(ik).isascii():
+                name_en = str(ik).strip()
+            else:
+                name_cn = str(ik).strip()
+        rec = {
+            "name_cn": name_cn or name_en or str(ik),
+            "name_en": name_en,
+            "category": str(iv.get("category") or "自定义物价"),
+            "divine": round(div_v, 4),
+            "exalted": round(ex_v, 2),
+            "suppressed": suppressed,
+        }
+        for ck_raw in (str(ik), name_cn, name_en):
+            nk = _norm_key(ck_raw)
+            if not nk:
+                continue
+            items_by_norm[nk] = rec
+            custom_catalog.append((nk, rec))
+            for al in alias_map.get(nk, ()):
+                ank = _norm_key(al)
+                if ank:
+                    items_by_norm.setdefault(ank, rec)
+                    custom_catalog.append((ank, rec))
+
+    custom_catalog.sort(key=lambda x: len(x[0]), reverse=True)
+    active = bool(rate_overridden or abs(global_mult - 1.0) > 1e-6 or cat_mults or items_by_norm)
+    return {
+        "active": active,
+        "d2e": round(d2e, 2),
+        "d2c": round(d2c, 2),
+        "rate_overridden": rate_overridden,
+        "global_mult": round(global_mult, 4),
+        "cat_mults": cat_mults,
+        "items_by_norm": items_by_norm,
+        "custom_catalog": custom_catalog,
+    }
+
+
+def _resolve_vision_item_with_custom(
+    name_en: str,
+    name_cn: str,
+    category: str,
+    raw_div: float,
+    raw_ex: float,
+    cp_helper: dict[str, Any],
+) -> tuple[float, float, bool, str, bool]:
+    """返回 `(unit_divine, unit_exalted, is_custom, price_source, suppressed)`。"""
+    from server.vision_verifier import _norm_key
+
+    if not cp_helper.get("active"):
+        return raw_div, raw_ex, False, "", False
+
+    items_by_norm = cp_helper.get("items_by_norm") or {}
+    for nm in (name_en, name_cn):
+        nk = _norm_key(nm)
+        if nk and nk in items_by_norm:
+            rec = items_by_norm[nk]
+            return float(rec["divine"]), float(rec["exalted"]), True, "cn_custom_item", bool(rec.get("suppressed"))
+
+    d2e = float(cp_helper.get("d2e") or 180.0)
+    gm = float(cp_helper.get("global_mult") or 1.0)
+    cat_mults = cp_helper.get("cat_mults") or {}
+    cat_nk = _norm_key(category)
+    if cat_nk and cat_nk in cat_mults and abs(cat_mults[cat_nk] - 1.0) > 1e-6:
+        eff_d = round(raw_div * cat_mults[cat_nk] * gm, 4)
+        return eff_d, round(eff_d * d2e, 2), True, "cn_custom_category", False
+
+    if cp_helper.get("rate_overridden") or abs(gm - 1.0) > 1e-6:
+        nk_en = _norm_key(name_en)
+        nk_cn = _norm_key(name_cn)
+        if nk_en == _norm_key("Divine Orb") or nk_cn == _norm_key("神圣石"):
+            return 1.0, round(d2e, 2), True, "cn_custom_rate", False
+        if nk_en == _norm_key("Exalted Orb") or nk_cn == _norm_key("崇高石"):
+            return round(1.0 / max(1.0, d2e), 4), 1.0, True, "cn_custom_rate", False
+        eff_d = round(raw_div * gm, 4)
+        return eff_d, round(eff_d * d2e, 2), True, "cn_custom_rate", False
+
+    return raw_div, raw_ex, False, "", False
+
+
+def _build_ritual_vision_prompt(snap: dict[str, Any] | None) -> str:
+    items = (snap or {}).get("items") or []
+    omens = [
+        f"{it.get('name_cn')}/{it.get('name_en')}"
+        for it in items
+        if ("omen" in str(it.get("name_en") or "").lower() or "预兆" in str(it.get("name_cn") or ""))
+        and it.get("name_cn")
+        and it.get("name_en")
+    ][:18]
+    top_cur = [
+        f"{it.get('name_cn')}/{it.get('name_en')}"
+        for it in items[:24]
+        if it.get("name_cn") and it.get("name_en")
+    ][:18]
+    ref_hint = "、".join(omens + top_cur[:12])
+    return (
+        "你是《流放之路 2（PoE2 1.0）》祭祀祭坛（Ritual Altar / 仪式贡品商店）整页扫价视觉专家。\n"
+        "请仔细扫描截图中**祭祀贡品商店面板内的每一个奖品格子**，忽略血球、蓝球、技能栏、聊天窗、小地图与右侧玩家背包：\n"
+        "1. 精准辨认每件贡品的完整名称（中文或英文），特别注意各类预兆（Omen，如消减预兆 Omen of Whittling、左右抹除预兆、光明预兆、改善预兆等）、"
+        "通货（神圣石/混沌石/崇高石/魔镜/发辫/剥离石/破溃宝珠/完美工匠石/熔炉印记）、觐见国王（Audience with the King）、暗金装备、裂隙/仪式碎片、珠宝、先驱碑牌与引路石；\n"
+        "2. 读取物品堆叠数量 stack（单个未标数字填 1）；\n"
+        "3. 若格子下方或附近显示了**所需贡品点数**（如 4,850 / 2450），请填入整数 tribute_cost（看不到则填 null）；若顶部显示当前拥有贡品总点数，填入 current_tribute；\n"
+        "4. 若该物品带有延后购买标记（黄色/紫色边框或延后图标），标 deferred=true。\n"
+        "只返回一个标准 JSON（用 ```json ... ``` 包裹），绝不编造图中不存在的物品：\n"
+        "```json\n"
+        "{\n"
+        '  "scene": "ritual",\n'
+        '  "current_tribute": 3250,\n'
+        '  "items": [\n'
+        '    {"name": "消减预兆", "name_en": "Omen of Whittling", "stack": 1, "tribute_cost": 4850, "deferred": false, "category_hint": "omen"}\n'
+        "  ]\n"
+        "}\n"
+        "```\n"
+        f"PoE2 1.0 祭祀高频高价参考：{ref_hint}"
+    )
+
+
+def _build_expedition_vision_prompt(snap: dict[str, Any] | None) -> str:
+    items = (snap or {}).get("items") or []
+    ref_hint = "、".join(
+        f"{it.get('name_cn')}/{it.get('name_en')}"
+        for it in items[:28]
+        if it.get("name_cn") and it.get("name_en")
+    )
+    return (
+        "你是《流放之路 2（PoE2 1.0）》先祖秘藏（Expedition 远征商人 Tujen/Rog/Gwennen/Dannig 及远征日志奖励）整页扫价视觉专家。\n"
+        "请仔细扫描截图中**远征商人商品栏或远征日志/宝箱奖励面板内的所有可见物品**，忽略血球、技能栏、聊天框、小地图与常规 UI：\n"
+        "1. 精准辨认通货、远征日志（Expedition Logbook）、异域硬币（Exotic Coinage）、各类文物（Artifacts）、符文/灵魂核心、预兆（Omen）、熔炉印记、暗金、先驱碑牌、引路石；\n"
+        "2. 读取整数堆叠数量 stack（默认 1）；若标有兑换文物数量或价格文本，填入 tribute_cost（纯整数或 null）和 cost_text；\n"
+        "3. 识别出当前商人名称或场景（如 Tujen / Rog / Gwennen / Dannig / Logbook）填入 vendor_name。\n"
+        "只返回一个标准 JSON（用 ```json ... ``` 包裹），绝不编造：\n"
+        "```json\n"
+        "{\n"
+        '  "scene": "expedition",\n'
+        '  "vendor_name": "Tujen",\n'
+        '  "items": [\n'
+        '    {"name": "远征日志", "name_en": "Expedition Logbook", "stack": 1, "tribute_cost": null, "cost_text": "", "category_hint": "logbook"}\n'
+        "  ]\n"
+        "}\n"
+        "```\n"
+        f"PoE2 1.0 高频市价物品参考：{ref_hint}"
+    )
+
+
+def _build_well_of_souls_vision_prompt(atlas) -> str:
+    cats_preview = "、".join((getattr(atlas, "categories", None) or [])[:30])
+    return (
+        "你是《流放之路 2（PoE2 1.0）》灵魂之井（Well of Souls）渎灵词缀三选一视觉提取专家。\n"
+        "请仔细观察截图中灵魂之井的**渎灵揭露三选一面板**，忽略血球、技能栏与聊天框：\n"
+        "1. 提取目标装备名称 item_name（如可见）与底材/装备类型 item_base / item_category（如双弦弓 Dualstring Bow、法杖 Wand、戒指 Ring 等，看不到则留空串）；\n"
+        "2. 按面板展示顺序（从上到下或从左到右，index 依次为 0, 1, 2）精准抄录**全部 3 条候选渎灵词缀的完整原文**（中文或英文原样保留精确数字、正负号与百分号；若单条选项含双行复合词缀请用 `; ` 拼接在同一条 text 内）；\n"
+        "3. 若选项旁标注了阶位或前后缀提示（如 T1 / 等阶 1 / 前缀 / 后缀），填入 tier_hint 与 affix_type（prefix/suffix/unknown）。\n"
+        "只返回一个标准 JSON（用 ```json ... ``` 包裹），绝不编造或改写数值：\n"
+        "```json\n"
+        "{\n"
+        '  "scene": "well_of_souls",\n'
+        '  "item_name": "",\n'
+        '  "item_base": "Dualstring Bow",\n'
+        '  "item_category": "弓",\n'
+        '  "choices": [\n'
+        '    {"index": 0, "text": "所有投射物技能等级 +2", "tier_hint": "T1", "affix_type": "prefix"},\n'
+        '    {"index": 1, "text": "攻击附加 24 - 42 点闪电伤害", "tier_hint": "T2", "affix_type": "prefix"},\n'
+        '    {"index": 2, "text": "+28% 火焰抗性", "tier_hint": "T3", "affix_type": "suffix"}\n'
+        "  ]\n"
+        "}\n"
+        "```\n"
+        f"常见装备分类参考：{cats_preview}"
+    )
+
+
+def _build_auto_scene_vision_prompt(
+    atlas,
+    snap: dict[str, Any] | None,
+    allow_scenes: list[str] | None = None,
+) -> str:
+    allowed = [s for s in (allow_scenes or ["ritual", "expedition", "well_of_souls", "ground"]) if s in ("ritual", "expedition", "well_of_souls", "ground")]
+    if not allowed:
+        allowed = ["ground"]
+    if "ground" not in allowed:
+        allowed.append("ground")
+    items = (snap or {}).get("items") or []
+    ref_hint = "、".join(
+        f"{it.get('name_cn')}/{it.get('name_en')}"
+        for it in items[:26]
+        if it.get("name_cn") and it.get("name_en")
+    )
+    scene_rules = []
+    if "ritual" in allowed:
+        scene_rules.append('- "ritual"：画面打开了祭祀祭坛/仪式贡品商店（Ritual Altar / Favour / Tribute 贡品网格与延后按钮）')
+    if "expedition" in allowed:
+        scene_rules.append('- "expedition"：画面打开了先祖秘藏/远征商人（Tujen/Rog/Gwennen/Dannig）或远征日志/文物奖励面板')
+    if "well_of_souls" in allowed:
+        scene_rules.append('- "well_of_souls"：画面打开了灵魂之井（Well of Souls）渎灵词缀三选一揭露窗口')
+    scene_rules.append('- "ground"：普通刷图界面，显示地面物品掉落标签（或未打开上述面板时的默认兜底）')
+    return (
+        "你是《流放之路 2（PoE2 1.0）》智能多场景视觉识图专家。请先判断这张游戏截图属于哪个场景，然后一次性提取该场景的全部核心结构化数据：\n"
+        "可选 detected_scene（仅限以下值）：\n"
+        + "\n".join(scene_rules)
+        + "\n\n输出要求（只返回一个 ```json ... ``` 包裹的 JSON 对象）：\n"
+        "- 若 detected_scene 为 ritual / expedition：填写 `items` 数组（每项含 name, name_en, stack, tribute_cost, deferred, category_hint），ritual 尽量填 `current_tribute`，expedition 尽量填 `vendor_name`；\n"
+        "- 若 detected_scene 为 well_of_souls：填写 `item_name`, `item_base`, `item_category` 及 3 条 `choices`（每项含 index: 0..2, text, tier_hint, affix_type）；\n"
+        "- 若 detected_scene 为 ground：填写 `drops` 数组（每项含 name, name_en, stack, x_pct, y_pct）。\n"
+        "```json\n"
+        "{\n"
+        '  "detected_scene": "ritual | expedition | well_of_souls | ground",\n'
+        '  "current_tribute": null,\n'
+        '  "vendor_name": "",\n'
+        '  "item_name": "",\n'
+        '  "item_base": "",\n'
+        '  "item_category": "",\n'
+        '  "items": [],\n'
+        '  "drops": [],\n'
+        '  "choices": []\n'
+        "}\n"
+        "```\n"
+        f"PoE2 1.0 常见高价物品参考：{ref_hint}\n"
+        "严禁编造画面中不存在的物品或词缀！"
+    )
+
+
+def _verify_vision_ritual_or_expedition(
+    parsed_obj: dict[str, Any],
+    atlas,
+    snap: dict[str, Any] | None,
+    *,
+    scene: str,
+    realm: str = "global",
+    user_custom_prices: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """核验祭祀祭坛 (ritual) 或先祖秘藏 (expedition) 视觉扫描结果：交叉核对 AtlasDB + 1.0 市价库 + 国服用户自定义物价。"""
+    import time as _time
+    from server.vision_verifier import (
+        _build_cn_vision_context,
+        _build_market_index,
+        _match_market_item,
+        _norm_key,
+        _resolve_unit_price,
+        _safe_int,
+    )
+
+    rates_base = (snap or {}).get("rates") or {}
+    intl_d2e = float(rates_base.get("divine_to_exalted") or 180.0)
+    intl_d2c = float(rates_base.get("divine_to_chaos") or 60.0)
+    cn_ctx = _build_cn_vision_context(snap, intl_d2e, intl_d2c) if realm == "cn" else None
+    exact_mkt, ord_mkt, d2e, d2c = _build_market_index(snap, cn_ctx=cn_ctx)
+    if realm == "cn" and cn_ctx is not None:
+        d2e = float(cn_ctx.get("cn_d2e") or d2e)
+        d2c = float(cn_ctx.get("cn_d2c") or d2c)
+
+    # 展开仪式/远征专属别名进入市价检索表
+    for grp in _VISION_SCENE_EXTRA_ALIASES:
+        matched_it = None
+        for gnm in grp:
+            gnk = _norm_key(gnm)
+            if gnk in exact_mkt:
+                matched_it = exact_mkt[gnk]
+                break
+        if matched_it is not None:
+            for gnm in grp:
+                gnk = _norm_key(gnm)
+                if len(gnk) >= 2 and gnk not in exact_mkt:
+                    exact_mkt[gnk] = matched_it
+                    ord_mkt.append((gnk, matched_it))
+    ord_mkt.sort(key=lambda x: len(x[0]), reverse=True)
+
+    cp_helper = _build_vision_custom_price_helper(user_custom_prices if realm == "cn" else None, d2e, d2c)
+    if realm == "cn" and cp_helper.get("rate_overridden"):
+        d2e = float(cp_helper["d2e"])
+        d2c = float(cp_helper["d2c"])
+
+    pob_i18n = None
+    try:
+        from server.pob_i18n import get_pob_i18n
+        pob_i18n = get_pob_i18n(atlas)
+    except Exception:
+        pob_i18n = None
+
+    raw_rows = parsed_obj.get("items") or parsed_obj.get("drops") or []
+    drops_out: list[dict[str, Any]] = []
+    unmatched: list[str] = []
+    tot_d = 0.0
+    tot_e = 0.0
+    custom_applied_any = False
+
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        nm = str(row.get("name") or row.get("name_cn") or "").strip()
+        nm_en = str(row.get("name_en") or "").strip()
+        stack = max(1, min(50000, _safe_int(row.get("stack"), 1)))
+        if not nm and not nm_en:
+            continue
+
+        raw_trib = row.get("tribute_cost")
+        tribute_cost = _safe_int(raw_trib, 0) if raw_trib not in (None, "", False) else None
+        if tribute_cost is not None and tribute_cost <= 0:
+            tribute_cost = None
+        cost_text = str(row.get("cost_text") or "").strip()
+        deferred = bool(row.get("deferred", False))
+        cat_hint = str(row.get("category_hint") or "").strip()
+
+        cands = [nm, nm_en]
+        # 若为暗金，尝试通过 AtlasDB 校准官方中英文名后再查市价库
+        atlas_unique_name = ""
+        if pob_i18n is not None:
+            for c_nm in (nm, nm_en):
+                if not c_nm:
+                    continue
+                try:
+                    u_obj = pob_i18n.lookup_unique(c_nm)
+                    if isinstance(u_obj, dict):
+                        u_cn = str(u_obj.get("name") or "").strip()
+                        u_en = str(u_obj.get("name_en") or "").strip()
+                        if u_cn and u_cn not in cands:
+                            cands.append(u_cn)
+                            atlas_unique_name = u_cn
+                        if u_en and u_en not in cands:
+                            cands.append(u_en)
+                        break
+                except Exception:
+                    pass
+
+        hit = _match_market_item(cands, exact_mkt, ord_mkt)
+
+        # 检查是否命中用户自定义国服单品（允许未收录冷门物品！）
+        custom_only_rec = None
+        if hit is None and cp_helper.get("active"):
+            items_by_norm = cp_helper.get("items_by_norm") or {}
+            for c_nm in cands:
+                nk = _norm_key(c_nm)
+                if nk and nk in items_by_norm:
+                    custom_only_rec = items_by_norm[nk]
+                    break
+            if custom_only_rec is None:
+                for c_nm in cands:
+                    nk = _norm_key(c_nm)
+                    if len(nk) < 3:
+                        continue
+                    for ck, crec in cp_helper.get("custom_catalog") or []:
+                        if len(ck) >= 3 and (ck == nk or ck in nk or nk in ck):
+                            custom_only_rec = crec
+                            break
+                    if custom_only_rec is not None:
+                        break
+
+        if hit is None and custom_only_rec is None:
+            unmatched.append(nm or nm_en)
+            continue
+
+        if hit is not None:
+            item_cn = str(hit.get("name_cn") or atlas_unique_name or nm or nm_en)
+            item_en = str(hit.get("name_en") or nm_en)
+            item_cat = str(hit.get("category") or cat_hint or "")
+            ud, ue = _resolve_unit_price(hit, snap, realm, d2e, cn_ctx=cn_ctx)
+            is_cn_live = bool(
+                realm == "cn"
+                and cn_ctx
+                and (
+                    (cn_ctx.get("cn_by_norm") or {}).get(_norm_key(item_cn))
+                    or (cn_ctx.get("cn_by_norm") or {}).get(_norm_key(item_en))
+                )
+            )
+            p_source = ("cn_live" if is_cn_live else "cn_scaled") if realm == "cn" else "global"
+            is_custom = False
+            suppressed = False
+            if realm == "cn" and cp_helper.get("active"):
+                c_ud, c_ue, c_is, c_src, c_sup = _resolve_vision_item_with_custom(
+                    item_en, item_cn, item_cat, ud, ue, cp_helper
+                )
+                if c_is:
+                    ud, ue, is_custom, p_source, suppressed = c_ud, c_ue, True, c_src, c_sup
+                    custom_applied_any = True
+        else:
+            item_cn = str(custom_only_rec.get("name_cn") or nm or nm_en)
+            item_en = str(custom_only_rec.get("name_en") or nm_en)
+            item_cat = str(custom_only_rec.get("category") or cat_hint or "自定义物价")
+            ud = float(custom_only_rec.get("divine") or 0.0)
+            ue = float(custom_only_rec.get("exalted") or 0.0)
+            is_custom = True
+            p_source = "cn_custom_item"
+            suppressed = bool(custom_only_rec.get("suppressed"))
+            custom_applied_any = True
+
+        if suppressed:
+            continue
+
+        line_d = ud * stack
+        line_e = ue * stack
+        tier = "t00" if line_d >= 5.0 else ("t0" if line_d >= 1.0 else ("t1" if line_d >= 0.2 else ("t2" if line_e >= 10 else "t3")))
+        priority_tag = _compute_vision_priority_tag(line_d, line_e, tier)
+        badge = f"{line_d:.2f} D" if line_d >= 0.2 else f"{line_e:.0f} E"
+        val_per_1k = round((line_d / (tribute_cost / 1000.0)), 3) if (tribute_cost and tribute_cost > 0) else None
+
+        drops_out.append({
+            "name_cn": item_cn,
+            "name_en": item_en,
+            "category": item_cat,
+            "matched_text": nm or nm_en,
+            "stack": stack,
+            "unit_divine": round(ud, 4),
+            "unit_exalted": round(ue, 2),
+            "total_divine": round(line_d, 3),
+            "total_exalted": round(line_e, 1),
+            "price_badge": badge,
+            "price_source": p_source,
+            "is_custom_price": is_custom,
+            "tier": tier,
+            "priority_tag": priority_tag,
+            "tribute_cost": tribute_cost,
+            "cost_text": cost_text,
+            "deferred": deferred,
+            "value_per_1k_tribute": val_per_1k,
+            "db_verified": True,
+        })
+        tot_d += line_d
+        tot_e += line_e
+
+    drops_out.sort(key=lambda x: (x["total_divine"], x["total_exalted"]), reverse=True)
+    realm_lbl = f"腾讯国服 1D≈{int(round(d2e))}E" if realm == "cn" else f"国际服 1D≈{int(round(d2e))}E"
+    scene_title = "🔥 祭祀祭坛贡品扫价" if scene == "ritual" else "⚓ 先祖秘藏奖励扫价"
+    cp_note = " · 已套用云端国服自定价" if custom_applied_any else ""
+    cur_trib_raw = parsed_obj.get("current_tribute")
+    cur_trib = _safe_int(cur_trib_raw, 0) if cur_trib_raw not in (None, "", False) else None
+    if cur_trib is not None and cur_trib <= 0:
+        cur_trib = None
+
+    return {
+        "ok": True,
+        "mode": scene,
+        "scene": scene,
+        "detected_scene": scene,
+        "realm": realm,
+        "rate_d2e": round(d2e, 2),
+        "source": "ai_vision_db",
+        "source_label": f"{scene_title} · 1.0 市价库核验（{realm_lbl}{cp_note} · 命中 {len(drops_out)} 项）",
+        "current_tribute": cur_trib,
+        "vendor_name": str(parsed_obj.get("vendor_name") or "").strip(),
+        "custom_prices_applied": custom_applied_any,
+        "count": len(drops_out),
+        "total_divine": round(tot_d, 2),
+        "total_exalted": round(tot_e, 1),
+        "drops": drops_out[:40],
+        "unmatched": unmatched[:12],
+        "scanned_at": _time.strftime("%H:%M:%S"),
+    }
+
+
+def _verify_vision_well_of_souls(
+    parsed_obj: dict[str, Any],
+    atlas,
+    *,
+    build_class: str = "",
+    build_skill: str = "",
+) -> dict[str, Any]:
+    """核验灵魂之井（Well of Souls）渎灵词缀三选一提取结果。"""
+    import time as _time
+    from server.routers.craft_sim_routes import _match_category_for_base
+
+    item_name = str(parsed_obj.get("item_name") or "").strip()
+    raw_base = str(parsed_obj.get("item_base") or "").strip()
+    raw_cat = str(parsed_obj.get("item_category") or "").strip()
+    canon_cat, matched_base = ("", None)
+    if raw_base or raw_cat:
+        try:
+            canon_cat, matched_base = _match_category_for_base(atlas, raw_base, raw_cat)
+        except Exception:
+            canon_cat, matched_base = raw_cat, None
+    item_base = (matched_base.get("name") if isinstance(matched_base, dict) and matched_base.get("name") else raw_base) or ""
+    item_category = canon_cat or raw_cat
+
+    raw_choices = parsed_obj.get("choices") or []
+    clean_choices: list[dict[str, Any]] = []
+    for idx, ch in enumerate(raw_choices[:6]):
+        if isinstance(ch, str):
+            txt = ch.strip()
+            if not txt:
+                continue
+            clean_choices.append({
+                "index": len(clean_choices),
+                "text": txt,
+                "tier_hint": "",
+                "affix_type": "unknown",
+            })
+        elif isinstance(ch, dict):
+            txt = str(ch.get("text") or ch.get("mod_text") or ch.get("label") or "").strip()
+            if not txt:
+                continue
+            c_idx = ch.get("index")
+            try:
+                norm_idx = int(c_idx) if c_idx is not None else len(clean_choices)
+            except Exception:
+                norm_idx = len(clean_choices)
+            af = str(ch.get("affix_type") or "unknown").strip().lower()
+            if af not in ("prefix", "suffix", "unknown"):
+                af = "unknown"
+            clean_choices.append({
+                "index": norm_idx,
+                "text": txt,
+                "tier_hint": str(ch.get("tier_hint") or ch.get("tier") or "").strip(),
+                "affix_type": af,
+            })
+
+    # 保证索引连续规范为 0, 1, 2...
+    for i, ch in enumerate(clean_choices):
+        ch["index"] = i
+
+    return {
+        "ok": True,
+        "mode": "well_of_souls",
+        "scene": "well_of_souls",
+        "detected_scene": "well_of_souls",
+        "source": "ai_vision_db",
+        "source_label": f"🕯️ 灵魂之井渎灵三选一 AI 识别（提取 {len(clean_choices)} 条候选词缀）",
+        "item_name": item_name,
+        "item_base": item_base,
+        "item_category": item_category,
+        "build_class": build_class,
+        "build_skill": build_skill,
+        "choices": clean_choices,
+        "count": len(clean_choices),
+        "drops": [],
+        "total_divine": 0.0,
+        "total_exalted": 0.0,
+        "scanned_at": _time.strftime("%H:%M:%S"),
+    }
+
+
+def _apply_custom_prices_to_ground_verified(
+    verified: dict[str, Any],
+    snap: dict[str, Any] | None,
+    user_custom_prices: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """在国服地面掉落扫描结果上叠加云端用户自定义物价，并补充 priority_tag 与 scene 字段。"""
+    rates_base = (snap or {}).get("rates") or {}
+    d2e = float(verified.get("rate_d2e") or rates_base.get("divine_to_exalted") or 180.0)
+    d2c = float(rates_base.get("divine_to_chaos") or 60.0)
+    cp_helper = _build_vision_custom_price_helper(user_custom_prices, d2e, d2c)
+    drops = list(verified.get("drops") or [])
+    out_drops: list[dict[str, Any]] = []
+    custom_any = False
+    tot_d = 0.0
+    tot_e = 0.0
+
+    for d in drops:
+        if not isinstance(d, dict):
+            continue
+        item = dict(d)
+        stack = max(1, int(item.get("stack") or 1))
+        ud = float(item.get("unit_divine") or 0.0)
+        ue = float(item.get("unit_exalted") or 0.0)
+        if cp_helper.get("active"):
+            c_ud, c_ue, c_is, c_src, c_sup = _resolve_vision_item_with_custom(
+                str(item.get("name_en") or ""),
+                str(item.get("name_cn") or ""),
+                str(item.get("category") or ""),
+                ud,
+                ue,
+                cp_helper,
+            )
+            if c_is:
+                if c_sup:
+                    continue
+                ud, ue = c_ud, c_ue
+                item["unit_divine"] = round(ud, 4)
+                item["unit_exalted"] = round(ue, 2)
+                item["price_source"] = c_src
+                item["is_custom_price"] = True
+                custom_any = True
+        line_d = ud * stack
+        line_e = ue * stack
+        tier = "t00" if line_d >= 5.0 else ("t0" if line_d >= 1.0 else ("t1" if line_d >= 0.2 else ("t2" if line_e >= 10 else "t3")))
+        item["total_divine"] = round(line_d, 3)
+        item["total_exalted"] = round(line_e, 1)
+        item["tier"] = tier
+        item["price_badge"] = f"{line_d:.2f} D" if line_d >= 0.2 else f"{line_e:.0f} E"
+        item["priority_tag"] = _compute_vision_priority_tag(line_d, line_e, tier)
+        item.setdefault("is_custom_price", False)
+        out_drops.append(item)
+        tot_d += line_d
+        tot_e += line_e
+
+    out_drops.sort(key=lambda x: (x["total_divine"], x["total_exalted"]), reverse=True)
+    verified["drops"] = out_drops[:40]
+    verified["count"] = len(out_drops)
+    verified["total_divine"] = round(tot_d, 2)
+    verified["total_exalted"] = round(tot_e, 1)
+    verified["scene"] = "ground"
+    verified["detected_scene"] = "ground"
+    verified["custom_prices_applied"] = custom_any
+    if custom_any and cp_helper.get("rate_overridden"):
+        verified["rate_d2e"] = round(float(cp_helper["d2e"]), 2)
+    return verified
+
+
+def _verify_vision_auto_scene(
+    parsed_obj: dict[str, Any],
+    atlas,
+    snap: dict[str, Any] | None,
+    *,
+    realm: str = "global",
+    user_custom_prices: dict[str, Any] | None = None,
+    allow_scenes: list[str] | None = None,
+    build_class: str = "",
+    build_skill: str = "",
+) -> dict[str, Any]:
+    """智能场景路由：按 AI 分类的 detected_scene 分发至 ritual / expedition / well_of_souls / ground 核验器。"""
+    from server.vision_verifier import verify_vision_ground_drops
+
+    det = str(parsed_obj.get("detected_scene") or parsed_obj.get("scene") or "").strip().lower()
+    if det not in ("ritual", "expedition", "well_of_souls", "ground"):
+        if parsed_obj.get("choices"):
+            det = "well_of_souls"
+        elif parsed_obj.get("current_tribute") is not None:
+            det = "ritual"
+        elif str(parsed_obj.get("vendor_name") or "").strip():
+            det = "expedition"
+        else:
+            det = "ground"
+
+    if allow_scenes is not None:
+        allowed_set = {s for s in allow_scenes if s in ("ritual", "expedition", "well_of_souls", "ground")}
+        if allowed_set and det not in allowed_set:
+            det = "ground"
+
+    if det in ("ritual", "expedition"):
+        res = _verify_vision_ritual_or_expedition(
+            parsed_obj,
+            atlas,
+            snap,
+            scene=det,
+            realm=realm,
+            user_custom_prices=user_custom_prices,
+        )
+    elif det == "well_of_souls":
+        res = _verify_vision_well_of_souls(
+            parsed_obj,
+            atlas,
+            build_class=build_class,
+            build_skill=build_skill,
+        )
+    else:
+        ground_obj = parsed_obj
+        if not ground_obj.get("drops") and ground_obj.get("items"):
+            ground_obj = {**parsed_obj, "drops": parsed_obj.get("items")}
+        res = verify_vision_ground_drops(ground_obj, snap, realm=realm)
+        res = _apply_custom_prices_to_ground_verified(res, snap, user_custom_prices if realm == "cn" else None)
+
+    res["mode"] = "auto_scene"
+    res["scene"] = det
+    res["detected_scene"] = det
+    return res
+
+
 class VisionScanReq(BaseModel):
-    mode: str = Field(default="item")  # item | ground | stash
+    mode: str = Field(default="item")  # item | ground | stash | ritual | expedition | well_of_souls | auto_scene
     image_data_url: str = Field(default="", max_length=6_000_000)
     realm: str = Field(default="global")  # global | cn
     tab_name: str = Field(default="", max_length=64)
     model_slug: str = Field(default="")
+    build_class: str = Field(default="", max_length=64)
+    build_skill: str = Field(default="", max_length=64)
+    allow_scenes: list[str] | None = Field(default=None)
 
 
 @router.post("/vision/scan")
@@ -937,7 +1760,7 @@ def api_workshop_vision_scan(
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """统一多模态视觉 AI 识图 + 1.0 AtlasDB / 592 实时市价数据库核对接口（装备 / 地面掉落 / 私人仓库图标）。"""
+    """统一多模态视觉 AI 识图 + 1.0 AtlasDB / 实时市价数据库核对接口（装备 / 地面掉落 / 私人仓库 / 祭祀祭坛 / 先祖秘藏 / 灵魂之井 / 智能场景）。"""
     import re as _re
     from engine.agent import call_chat_api
     from server.request_context import scoped_request_context
@@ -956,8 +1779,11 @@ def api_workshop_vision_scan(
         raise HTTPException(status_code=400, detail="请提供有效的 PNG / JPG / WEBP 截图数据")
 
     mode = (req.mode or "item").strip().lower()
-    if mode not in ("item", "ground", "stash"):
-        raise HTTPException(status_code=400, detail="不支持的视觉模式，仅支持 item / ground / stash")
+    if mode not in VALID_VISION_MODES:
+        raise HTTPException(
+            status_code=400,
+            detail="不支持的视觉模式，仅支持 item / ground / stash / ritual / expedition / well_of_souls / auto_scene",
+        )
     realm = "cn" if req.realm == "cn" else "global"
 
     guest_ip = get_client_ip(request)
@@ -988,12 +1814,21 @@ def api_workshop_vision_scan(
         raise HTTPException(status_code=503, detail="未配置可用的视觉 AI 模型")
 
     atlas, snap = _load_market_snap()
+    user_cp_cn = _load_user_custom_prices_cn(db, user) if realm == "cn" else None
     if mode == "item":
         prompt_txt = build_item_vision_prompt(atlas)
     elif mode == "ground":
         prompt_txt = build_ground_vision_prompt(snap)
-    else:
+    elif mode == "stash":
         prompt_txt = build_stash_vision_prompt(snap)
+    elif mode == "ritual":
+        prompt_txt = _build_ritual_vision_prompt(snap)
+    elif mode == "expedition":
+        prompt_txt = _build_expedition_vision_prompt(snap)
+    elif mode == "well_of_souls":
+        prompt_txt = _build_well_of_souls_vision_prompt(atlas)
+    else:
+        prompt_txt = _build_auto_scene_vision_prompt(atlas, snap, allow_scenes=req.allow_scenes)
 
     if not guard.acquire(guard_key):
         raise HTTPException(status_code=429, detail="当前已有一条视觉 AI 请求正在处理中，请稍候")
@@ -1040,8 +1875,36 @@ def api_workshop_vision_scan(
             verified = verify_vision_item(parsed_obj, atlas, snap)
         elif mode == "ground":
             verified = verify_vision_ground_drops(parsed_obj, snap, realm=realm)
-        else:
+            verified = _apply_custom_prices_to_ground_verified(verified, snap, user_cp_cn)
+        elif mode == "stash":
             verified = verify_vision_stash(parsed_obj, snap, realm=realm, tab_name=req.tab_name)
+        elif mode in ("ritual", "expedition"):
+            verified = _verify_vision_ritual_or_expedition(
+                parsed_obj,
+                atlas,
+                snap,
+                scene=mode,
+                realm=realm,
+                user_custom_prices=user_cp_cn,
+            )
+        elif mode == "well_of_souls":
+            verified = _verify_vision_well_of_souls(
+                parsed_obj,
+                atlas,
+                build_class=req.build_class,
+                build_skill=req.build_skill,
+            )
+        else:
+            verified = _verify_vision_auto_scene(
+                parsed_obj,
+                atlas,
+                snap,
+                realm=realm,
+                user_custom_prices=user_cp_cn,
+                allow_scenes=req.allow_scenes,
+                build_class=req.build_class,
+                build_skill=req.build_skill,
+            )
 
         usage_summary = budget.summary()
         if user is not None:

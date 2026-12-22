@@ -32,6 +32,7 @@
     },
     modsModel: [], // unified [{ uid, isPseudo, sec, stat_id, zh, raw, tier_badge, kind, roll_val, min_val, max_val, inverted, checked }]
     quickEditOpen: false,
+    affixValOpen: true,
     cachedRates: { d2e: 270, d2c: 20 },
   };
 
@@ -739,6 +740,12 @@
 
     // 如果是同一件装备从 <10ms 预览升级为实盘结果：如果用户还没动手改条件则刷新全量，否则只无闪烁替换价格区！
     if (isSameItemUpdate && STATE.querySeq > 0) {
+      const avSlot = document.getElementById("hud-affix-val-slot");
+      if (avSlot) {
+        const avHtml = buildAffixValuationHtml(res);
+        avSlot.innerHTML = avHtml;
+        avSlot.hidden = !avHtml;
+      }
       const slot = document.getElementById("hud-trade-slot");
       if (slot) slot.innerHTML = buildTradePanelHtml(res.market_quote, tr, p, false);
       return;
@@ -923,6 +930,10 @@
     // 3) Interactive Mod Checklist + Toolbar
     const modsHtml = isCurrency ? "" : buildModsPanelHtml(res);
 
+    // 3.5) Instant Local Affix Valuation Breakdown (zero rate-limit, auto-hidden when disabled/unsupported)
+    const affixValInner = buildAffixValuationHtml(res);
+    const affixValHtml = `<section id="hud-affix-val-slot"${affixValInner ? "" : " hidden"}>${affixValInner}</section>`;
+
     // 4) Live Price Results + Rich Listings Table
     const tradeHtml = `<section id="hud-trade-slot">${buildTradePanelHtml(mq, tr, p, Boolean(res.is_preview || tr.loading))}</section>`;
 
@@ -934,6 +945,7 @@
       ${alertsHtml}
       ${chipsHtml}
       ${modsHtml}
+      ${affixValHtml}
       ${tradeHtml}
       <div id="hud-ai-craft-slot"></div>
       ${extrasHtml}`;
@@ -1142,6 +1154,60 @@
         </div>
         <div class="mods-list" id="hud-mods-list">${rowsHtml}</div>
       </section>`;
+  }
+
+  function buildAffixValuationHtml(res) {
+    const av = res && res.affix_valuation;
+    if (!av || !av.ok) return "";
+    const rng = av.estimated_range || {};
+    const rangeLabel = String(rng.label || "").trim();
+    const conf = String(av.confidence || "中");
+    const confCls = conf === "高" ? "conf-hi" : (conf === "中" ? "conf-mid" : "conf-lo");
+    const confReason = String(av.confidence_reason || "");
+    const rawAttrs = Array.isArray(av.mod_attributions) ? av.mod_attributions : [];
+
+    // 取前 5 条最有影响力的词缀芯片；若存在被挤出前 5 的负向拖累词，替换第 5 槽位以保持正负归因透明
+    let topAttrs = rawAttrs.slice(0, 5);
+    if (rawAttrs.length > 5 && !topAttrs.some((a) => a.grade === "drag")) {
+      const firstDrag = rawAttrs.find((a) => a.grade === "drag");
+      if (firstDrag) topAttrs = [...topAttrs.slice(0, 4), firstDrag];
+    }
+
+    const chipsHtml = topAttrs.map((a) => {
+      const g = a.grade === "boost" ? "boost" : (a.grade === "drag" ? "drag" : "neutral");
+      const isTopBoost = g === "boost" && Number(a.score || 0) >= 65;
+      const glyph = g === "boost" ? "▲" : (g === "drag" ? "▼" : "•");
+      const wPct = Number(a.weight_pct || 0);
+      const pctTxt = wPct > 0 ? `+${wPct}%` : (wPct < 0 ? `${wPct}%` : "");
+      const tLbl = a.tier_label ? `<span class="av-ctier">${esc(a.tier_label)}</span>` : "";
+      const tip = [a.text, a.reason].filter(Boolean).join(" — ");
+      return `
+        <span class="av-chip av-${g}${isTopBoost ? " av-top" : ""}" title="${esc(tip)}">
+          <span class="av-glyph" aria-hidden="true">${glyph}</span>
+          ${tLbl}
+          <span class="av-ctxt">${esc(a.short_text || a.text || "")}</span>
+          ${pctTxt ? `<span class="av-cpct mono">${esc(pctTxt)}</span>` : ""}
+        </span>`;
+    }).join("");
+
+    const craftHtml = av.crafting_note
+      ? `<div class="av-craft-line">⚒ ${esc(av.crafting_note)}</div>`
+      : "";
+
+    return `
+      <details class="av-panel" id="hud-av-details"${STATE.affixValOpen ? " open" : ""}>
+        <summary class="av-summary" title="${esc(confReason || "纯本地毫秒级词缀归因与参考估价，零网络请求不触发限流")}">
+          <span class="av-title">本地词缀价值拆解 · 零限流</span>
+          <span class="av-badges">
+            ${rangeLabel ? `<span class="av-range mono">本地参考 ${esc(rangeLabel)}</span>` : ""}
+            <span class="av-conf ${confCls}">可信度·${esc(conf)}</span>
+          </span>
+        </summary>
+        <div class="av-body">
+          ${chipsHtml ? `<div class="av-chips">${chipsHtml}</div>` : ""}
+          ${craftHtml}
+        </div>
+      </details>`;
   }
 
   function buildTradePanelHtml(mq, tr, p, isLoading) {
@@ -2066,6 +2132,13 @@
   });
 
   document.getElementById("hud-body")?.addEventListener("scroll", hideHovercard, { passive: true });
+
+  document.addEventListener("toggle", (ev) => {
+    const el = ev.target;
+    if (el && el.id === "hud-av-details") {
+      STATE.affixValOpen = Boolean(el.open);
+    }
+  }, { capture: true });
 
   async function bootPopup() {
     const init = await apiCall("get_popup_state");

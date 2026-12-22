@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+import hashlib
 import os
 import re
 import threading
@@ -23,9 +24,101 @@ DEATH_RE = re.compile(r"(has been slain|已被击杀|被击杀了|被殺死了|�
 CHAR_SELF_EN_RE = re.compile(r":\s*([^\s:：<>]{2,32})\s+(?:has been slain|is now level\s+\d+)", re.I)
 CHAR_SELF_CN_RE = re.compile(r"[:：]\s*([^\s:：<>]{2,32})\s*(?:已被击杀|被击杀了|被殺死了|现在达到了\s*\d+\s*级|已达到\s*\d+\s*级)")
 WHISPER_RE = re.compile(
-    r"@(From|来自|來自)\s+(?:<[^>]+>\s*)?([^:：]+)[:：]\s*(.+)$",
+    r"@(From|To|来自|來自|发给|發給|发送给|發送給|给|給|向)\s+(?:<[^>]+>\s*)?([^:：]+)[:：]\s*(.+)$",
     re.IGNORECASE,
 )
+_OUTGOING_WHISPER_TAGS = {"to", "发给", "發給", "发送给", "發送給", "给", "給", "向"}
+
+TRADE_WHISPER_EN_LISTED_IN_RE = re.compile(
+    r"I(?:'d|\s+would)\s+like\s+to\s+buy\s+your\s+(.+?)\s+listed\s+for\s+([\d.,]+)\s+([A-Za-z][A-Za-z'\s]{0,30}?)\s+in\s+([^(]+?)(?:\s*\(([^)]+)\))?(?:\s+.*)?$",
+    re.IGNORECASE,
+)
+TRADE_WHISPER_EN_LISTED_SIMPLE_RE = re.compile(
+    r"I(?:'d|\s+would)\s+like\s+to\s+buy\s+your\s+(.+?)\s+listed\s+for\s+([\d.,]+)\s+([A-Za-z][A-Za-z' ]{0,24})",
+    re.IGNORECASE,
+)
+TRADE_WHISPER_EN_BULK_RE = re.compile(
+    r"I(?:'d|\s+would)\s+like\s+to\s+buy\s+your\s+(.+?)\s+for\s+my\s+([\d.,]+)\s+([A-Za-z][A-Za-z'\s]{0,30}?)(?:\s+in\s+|$)",
+    re.IGNORECASE,
+)
+TRADE_WHISPER_CN_LISTED_RE = re.compile(
+    r"(?:想购买|想購買|想买|想買|要买|要買)你在.+?(?:标价|標價|定价|定價)\s*([\d.,]+)\s*((?:卡兰德的魔镜|卡蘭德的魔鏡|[A-Za-z\u4e00-\u9fff]+?))\s*的\s*([^(\n（]+?)(?:\s*[（(]([^）)]+)[）)])?\s*$"
+)
+TRADE_WHISPER_CN_ALT_RE = re.compile(
+    r"(?:想购买|想購買|想买|想買|购买|購買)(?:你的|您的)?\s*(.+?)\s*(?:标价|標價|出价|出價|价格|價格)\s*[:：]?\s*([\d.,]+)\s*([A-Za-z\u4e00-\u9fff]+)(?:\s*[（(]([^）)]+)[）)])?"
+)
+TRADE_WHISPER_CN_BULK_RE = re.compile(
+    r"(?:想用我的|用我的)\s*([\d.,]+)\s*([A-Za-z\u4e00-\u9fff]+)\s*(?:购买|購買|换|換)(?:你的|您的)?\s*([^(\n（]+)"
+)
+MERCHANT_TRADE_EN_RE = re.compile(
+    r"(?:Merchant|Async\s+Trade|Instant\s+Buyout|Your)\s+(.+?)\s+(?:has\s+been\s+sold|was\s+sold|sold)\s+for\s+([\d.,]+)\s+([A-Za-z][A-Za-z' ]{0,24})",
+    re.IGNORECASE,
+)
+MERCHANT_TRADE_CN_RE = re.compile(
+    r"(?:你上架的|你的|商人页|商人頁|异步交易|異步交易)\s*(.+?)\s*(?:已售出|已被购买|已被購買)[^0-9]*([\d.,]+)\s*([A-Za-z\u4e00-\u9fff]+)"
+)
+_STASH_TAB_RE = re.compile(r'(?:stash\s+tab|仓库页|倉庫頁)\s*["“”\'「『]?([^"“”\'」』;,；，]+)["“”\'」』]?', re.I)
+_STASH_POS_RE = re.compile(r"(?:left|左)\s*(\d+)\s*[,，;；]?\s*(?:top|上)\s*(\d+)", re.I)
+
+_CURRENCY_META: dict[str, tuple[str, str, float]] = {
+    "divine": ("divine", "神圣石", 180.0),
+    "div": ("divine", "神圣石", 180.0),
+    "divine orb": ("divine", "神圣石", 180.0),
+    "divine orbs": ("divine", "神圣石", 180.0),
+    "d": ("divine", "神圣石", 180.0),
+    "神圣": ("divine", "神圣石", 180.0),
+    "神圣石": ("divine", "神圣石", 180.0),
+    "神聖": ("divine", "神圣石", 180.0),
+    "神聖石": ("divine", "神圣石", 180.0),
+    "exalted": ("exalted", "崇高石", 1.0),
+    "ex": ("exalted", "崇高石", 1.0),
+    "exa": ("exalted", "崇高石", 1.0),
+    "exalt": ("exalted", "崇高石", 1.0),
+    "exalted orb": ("exalted", "崇高石", 1.0),
+    "exalted orbs": ("exalted", "崇高石", 1.0),
+    "e": ("exalted", "崇高石", 1.0),
+    "崇高": ("exalted", "崇高石", 1.0),
+    "崇高石": ("exalted", "崇高石", 1.0),
+    "chaos": ("chaos", "混沌石", 3.0),
+    "c": ("chaos", "混沌石", 3.0),
+    "chaos orb": ("chaos", "混沌石", 3.0),
+    "chaos orbs": ("chaos", "混沌石", 3.0),
+    "混沌": ("chaos", "混沌石", 3.0),
+    "混沌石": ("chaos", "混沌石", 3.0),
+    "mirror": ("mirror", "魔镜", 180000.0),
+    "mirror of kalandra": ("mirror", "魔镜", 180000.0),
+    "魔镜": ("mirror", "魔镜", 180000.0),
+    "魔鏡": ("mirror", "魔镜", 180000.0),
+    "卡兰德的魔镜": ("mirror", "魔镜", 180000.0),
+    "卡蘭德的魔鏡": ("mirror", "魔镜", 180000.0),
+    "annul": ("annul", "剥离石", 15.0),
+    "orb of annulment": ("annul", "剥离石", 15.0),
+    "剥离": ("annul", "剥离石", 15.0),
+    "剥离石": ("annul", "剥离石", 15.0),
+    "剝離石": ("annul", "剥离石", 15.0),
+    "chance": ("chance", "机会石", 8.0),
+    "orb of chance": ("chance", "机会石", 8.0),
+    "机会石": ("chance", "机会石", 8.0),
+    "機會石": ("chance", "机会石", 8.0),
+    "vaal": ("vaal", "瓦尔宝珠", 2.0),
+    "vaal orb": ("vaal", "瓦尔宝珠", 2.0),
+    "瓦尔": ("vaal", "瓦尔宝珠", 2.0),
+    "瓦尔宝珠": ("vaal", "瓦尔宝珠", 2.0),
+    "瓦爾寶珠": ("vaal", "瓦尔宝珠", 2.0),
+    "regal": ("regal", "富豪石", 0.5),
+    "regal orb": ("regal", "富豪石", 0.5),
+    "富豪": ("regal", "富豪石", 0.5),
+    "富豪石": ("regal", "富豪石", 0.5),
+    "alchemy": ("alchemy", "点金石", 0.5),
+    "alch": ("alchemy", "点金石", 0.5),
+    "orb of alchemy": ("alchemy", "点金石", 0.5),
+    "点金": ("alchemy", "点金石", 0.5),
+    "点金石": ("alchemy", "点金石", 0.5),
+    "點金石": ("alchemy", "点金石", 0.5),
+    "gold": ("gold", "金币", 0.0),
+    "金币": ("gold", "金币", 0.0),
+    "金幣": ("gold", "金币", 0.0),
+}
 
 NON_MAP_HINTS = (
     "hideout", "藏身处", "藏身處", "clearfell encampment", "清风营地", "清風營地",
@@ -212,12 +305,829 @@ MAP_EN_TO_CN: dict[str, str] = {
     "the black chambers": "漆黑密室",
 }
 
+# PoE2 1.0 开荒剧情自动跟图数据库（奖励 ID 与主控台 CAMPAIGN_10 100% 同步）
+CAMPAIGN_ZONES_DB: list[dict[str, Any]] = [
+    # ---- Act 1 ----
+    {
+        "zone_key": "a1_clearfell_encampment",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "清风营地",
+        "is_town": True,
+        "en_names": ["Clearfell Encampment"],
+        "cn_names": ["清风营地", "皆伐营地"],
+        "tw_names": ["清風營地", "皆伐營地"],
+        "area_codes": ["G1_town"],
+        "route_tip": "第一章主城：交任务买移速鞋与药水，出门进清风原野先拿冰抗",
+        "rewards": [],
+        "next_zone": "清风原野 (Clearfell)",
+    },
+    {
+        "zone_key": "a1_clearfell",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "清风原野",
+        "is_town": False,
+        "en_names": ["Clearfell"],
+        "cn_names": ["清风原野", "清风旷野", "皆伐"],
+        "tw_names": ["清風原野", "清風曠野", "皆伐"],
+        "area_codes": ["G1_2"],
+        "route_tip": "沿边缘找营地BOSS贝拉，击杀后拿+10%冰抗再进泥潭巢穴/格雷林",
+        "rewards": [{"id": "a1_beira", "boss": "腐烂群落的贝拉", "label": "永久 +10% 冰霜抗性"}],
+        "next_zone": "泥潭巢穴 → 格雷林",
+    },
+    {
+        "zone_key": "a1_mud_burrow",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "泥潭巢穴",
+        "is_town": False,
+        "en_names": ["Mud Burrow"],
+        "cn_names": ["泥潭巢穴", "泥沼巢穴"],
+        "tw_names": ["泥潭巢穴", "泥沼巢穴"],
+        "area_codes": ["G1_3"],
+        "route_tip": "沿墙速找吞噬者击杀拿技能宝石，打完直接回城交任务再去格雷林",
+        "rewards": [],
+        "next_zone": "格雷林 (The Grelwood)",
+    },
+    {
+        "zone_key": "a1_grelwood",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "格雷林",
+        "is_town": False,
+        "en_names": ["The Grelwood", "Grelwood"],
+        "cn_names": ["格雷林", "格雷伍德"],
+        "tw_names": ["格雷林", "格雷伍德"],
+        "area_codes": ["G1_4"],
+        "route_tip": "先踩中央大树传送点对话，再进赤红山谷拿3枚符文回来解封进阴森荆棘",
+        "rewards": [],
+        "next_zone": "赤红山谷 → 阴森荆棘",
+    },
+    {
+        "zone_key": "a1_red_vale",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "赤红山谷",
+        "is_town": False,
+        "en_names": ["The Red Vale", "Red Vale"],
+        "cn_names": ["赤红山谷"],
+        "tw_names": ["赤紅山谷"],
+        "area_codes": ["G1_5"],
+        "route_tip": "绕外圈找3座铁锈方尖碑击杀守卫集齐3枚符文，回城附魔后传回格雷林",
+        "rewards": [],
+        "next_zone": "格雷林 → 阴森荆棘",
+    },
+    {
+        "zone_key": "a1_grim_tangle",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "阴森荆棘",
+        "is_town": False,
+        "en_names": ["The Grim Tangle", "Grim Tangle"],
+        "cn_names": ["阴森荆棘"],
+        "tw_names": ["陰森荊棘"],
+        "area_codes": ["G1_6"],
+        "route_tip": "顺通道直穿寻找出口，小怪可跳过，速进永恒墓地",
+        "rewards": [],
+        "next_zone": "永恒墓地 (Cemetery of the Eternals)",
+    },
+    {
+        "zone_key": "a1_cemetery",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "永恒墓地",
+        "is_town": False,
+        "en_names": ["Cemetery of the Eternals", "Mausoleum of the Praetor", "Tomb of the Consort"],
+        "cn_names": ["永恒墓地", "执政官陵墓", "王妃古墓"],
+        "tw_names": ["永恆墓地", "執政官陵墓", "王妃古墓"],
+        "area_codes": ["G1_7", "G1_7_1", "G1_7_2"],
+        "route_tip": "清东西两座古墓拿双钥匙，开主墓大门击杀拉克兰进入猎场",
+        "rewards": [],
+        "next_zone": "猎场 (Hunting Grounds)",
+    },
+    {
+        "zone_key": "a1_hunting_grounds",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "猎场",
+        "is_town": False,
+        "en_names": ["Hunting Grounds", "The Hunting Grounds"],
+        "cn_names": ["猎场", "狩猎场"],
+        "tw_names": ["獵場", "狩獵場"],
+        "area_codes": ["G1_8"],
+        "route_tip": "沿高墙找钟楼BOSS鸦铃拿+2天赋点，顺路进弗雷索恩拿+30精魂后再去农田",
+        "rewards": [{"id": "a1_crowbell", "boss": "鸦铃", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "弗雷索恩 → 奥格姆农田",
+    },
+    {
+        "zone_key": "a1_freythorn",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "弗雷索恩",
+        "is_town": False,
+        "en_names": ["Freythorn"],
+        "cn_names": ["弗雷索恩", "弗雷荆棘"],
+        "tw_names": ["弗雷索恩", "弗雷荊棘"],
+        "area_codes": ["G1_9"],
+        "route_tip": "激活3座仪式祭坛触发终战，击杀迷雾之王拿永久+30精魂（必做！）",
+        "rewards": [{"id": "a1_mistking", "boss": "迷雾之王", "label": "永久 +30 精魂"}],
+        "next_zone": "奥格姆农田 (Ogham Farmlands)",
+    },
+    {
+        "zone_key": "a1_ogham_farmlands",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "奥格姆农田",
+        "is_town": False,
+        "en_names": ["Ogham Farmlands", "Ogham Farmland"],
+        "cn_names": ["奥格姆农田"],
+        "tw_names": ["奧格姆農田"],
+        "area_codes": ["G1_10"],
+        "route_tip": "贴边缘找破败小屋捡尤娜的鲁特琴回城换+2天赋点，再进奥格姆村庄",
+        "rewards": [{"id": "a1_una", "boss": "尤娜的鲁特琴", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "奥格姆村庄 (Ogham Village)",
+    },
+    {
+        "zone_key": "a1_ogham_village",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "奥格姆村庄",
+        "is_town": False,
+        "en_names": ["Ogham Village", "The Manor Ramparts", "Manor Ramparts"],
+        "cn_names": ["奥格姆村庄", "庄园壁垒"],
+        "tw_names": ["奧格姆村莊", "莊園壁壘"],
+        "area_codes": ["G1_11", "G1_12"],
+        "route_tip": "顺坡向上击杀行刑官救蕾莉亚，沿庄园壁垒直通奥格姆庄园",
+        "rewards": [],
+        "next_zone": "奥格姆庄园 (Ogham Manor)",
+    },
+    {
+        "zone_key": "a1_ogham_manor",
+        "act": "Act 1",
+        "act_cn": "第一章",
+        "name_cn": "奥格姆庄园",
+        "is_town": False,
+        "en_names": ["Ogham Manor"],
+        "cn_names": ["奥格姆庄园"],
+        "tw_names": ["奧格姆莊園"],
+        "area_codes": ["G1_13"],
+        "route_tip": "一层先杀活体仪祭烛台拿+20最大生命，再下潜击杀吉奥诺伯爵进第二章",
+        "rewards": [{"id": "a1_candlemass", "boss": "活体仪祭烛台", "label": "永久 +20 最大生命"}],
+        "next_zone": "第二章 · 瓦斯提里郊区",
+    },
+    # ---- Act 2 ----
+    {
+        "zone_key": "a2_vastiri_outskirts",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "瓦斯提里郊区",
+        "is_town": False,
+        "en_names": ["Vastiri Outskirts"],
+        "cn_names": ["瓦斯提里郊区"],
+        "tw_names": ["瓦斯提里郊區"],
+        "area_codes": ["G2_1"],
+        "route_tip": "沿主道速找拉斯布雷克击杀，解锁阿杜拉商队移动主城",
+        "rewards": [],
+        "next_zone": "阿杜拉商队 (Ardura Caravan)",
+    },
+    {
+        "zone_key": "a2_ardura_caravan",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "阿杜拉商队",
+        "is_town": True,
+        "en_names": ["The Ardura Caravan", "Ardura Caravan"],
+        "cn_names": ["阿杜拉商队"],
+        "tw_names": ["阿杜拉商隊"],
+        "area_codes": ["G2_town"],
+        "route_tip": "第二章沙漠商队：用沙漠地图台选目的地（采石场→叛徒通道→凯斯/石谷/戴斯哈）",
+        "rewards": [],
+        "next_zone": "莫顿采石场 / 叛徒通道",
+    },
+    {
+        "zone_key": "a2_mawdun",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "莫顿采石场",
+        "is_town": False,
+        "en_names": ["Mawdun Quarry", "Mawduun Quarry", "Mawdun Mine"],
+        "cn_names": ["莫顿采石场", "莫顿矿坑"],
+        "tw_names": ["莫頓採石場", "莫頓礦坑"],
+        "area_codes": ["G2_2", "G2_2_1"],
+        "route_tip": "直穿采石场进莫顿矿坑解救NPC，随后走叛徒通道开一升华试炼",
+        "rewards": [],
+        "next_zone": "叛徒通道 (Traitor's Passage)",
+    },
+    {
+        "zone_key": "a2_traitors_passage",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "叛徒通道",
+        "is_town": False,
+        "en_names": ["Traitor's Passage"],
+        "cn_names": ["叛徒通道"],
+        "tw_names": ["叛徒通道"],
+        "area_codes": ["G2_3"],
+        "route_tip": "找封印房间击杀巴尔巴拉拿试炼币解锁丝克玛试炼，再出口进哈拉尼之门",
+        "rewards": [],
+        "next_zone": "丝克玛试炼 / 哈拉尼之门",
+    },
+    {
+        "zone_key": "a2_trial_sekhemas",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "丝克玛试炼",
+        "is_town": False,
+        "en_names": ["Trial of the Sekhemas"],
+        "cn_names": ["丝克玛试炼"],
+        "tw_names": ["絲克瑪試煉"],
+        "area_codes": ["Sanctum", "G2_Sanctum"],
+        "route_tip": "通关1层丝克玛试炼拿第1次升华(+2升华点)，优先选荣誉回复与水泉房",
+        "rewards": [{"id": "a2_trial", "boss": "巴尔巴拉试炼币", "label": "第 1 次升华 (+2 升华点)"}],
+        "next_zone": "哈拉尼之门 / 凯斯",
+    },
+    {
+        "zone_key": "a2_halani_gates",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "哈拉尼之门",
+        "is_town": False,
+        "en_names": ["The Halani Gates", "Halani Gates"],
+        "cn_names": ["哈拉尼之门"],
+        "tw_names": ["哈拉尼之門"],
+        "area_codes": ["G2_4"],
+        "route_tip": "沿城门推进击退贾曼拉，回商队解锁凯斯/泰坦石谷/戴斯哈三线",
+        "rewards": [],
+        "next_zone": "凯斯 (Keth)",
+    },
+    {
+        "zone_key": "a2_keth",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "凯斯",
+        "is_town": False,
+        "en_names": ["Keth", "The Lost City", "Lost City", "Buried Shrines"],
+        "cn_names": ["凯斯", "失落之城", "埋葬神殿"],
+        "tw_names": ["凱斯", "失落之城", "埋葬神殿"],
+        "area_codes": ["G2_5", "G2_6"],
+        "route_tip": "找蛇坑杀卡巴拉拿+2天赋点，刷毒蛇怪拿圣物后再进失落之城取太阳本质",
+        "rewards": [{"id": "a2_kabala", "boss": "纠缠之蛇卡巴拉", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "泰坦石谷 (Valley of the Titans)",
+    },
+    {
+        "zone_key": "a2_valley_of_titans",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "泰坦石谷",
+        "is_town": False,
+        "en_names": ["Valley of the Titans", "The Titan Grotto", "Titan Grotto", "Mastodon Badlands"],
+        "cn_names": ["泰坦石谷", "泰坦之谷", "泰坦石窟", "乳齿象荒原"],
+        "tw_names": ["泰坦石谷", "泰坦之谷", "泰坦石窟", "乳齒象荒原"],
+        "area_codes": ["G2_7", "G2_8", "G2_9"],
+        "route_tip": "点亮3座封印石碑进石窟，并把两枚圣物镶嵌到石谷祭坛领永久护符/药剂增益",
+        "rewards": [{"id": "a2_relic", "boss": "双圣物祭坛", "label": "永久护符充能 / 魔力药剂二选一"}],
+        "next_zone": "戴斯哈 (Deshar)",
+    },
+    {
+        "zone_key": "a2_deshar",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "戴斯哈",
+        "is_town": False,
+        "en_names": ["Deshar", "Path of Mourning"],
+        "cn_names": ["戴斯哈", "德沙尔", "哀悼之路"],
+        "tw_names": ["戴斯哈", "德沙爾", "哀悼之路"],
+        "area_codes": ["G2_10", "G2_11"],
+        "route_tip": "沿街搜寻倒地尸体拿遗落的信回商队换+2天赋点，随后进哀悼之路→戴斯哈尖塔",
+        "rewards": [{"id": "a2_letter", "boss": "终末之书 (遗落的信)", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "戴斯哈尖塔 (Spires of Deshar)",
+    },
+    {
+        "zone_key": "a2_spires_of_deshar",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "戴斯哈尖塔",
+        "is_town": False,
+        "en_names": ["The Spires of Deshar", "Spires of Deshar"],
+        "cn_names": ["戴斯哈尖塔", "德沙尔尖塔"],
+        "tw_names": ["戴斯哈尖塔", "德沙爾尖塔"],
+        "area_codes": ["G2_12"],
+        "route_tip": "先贴边找加鲁坎姐妹神殿拿永久+10%电抗，再找信标回商队吹号角开无畏舰",
+        "rewards": [{"id": "a2_sisters", "boss": "加鲁坎姐妹神殿", "label": "永久 +10% 闪电抗性"}],
+        "next_zone": "无畏舰 (The Dreadnought)",
+    },
+    {
+        "zone_key": "a2_dreadnought",
+        "act": "Act 2",
+        "act_cn": "第二章",
+        "name_cn": "无畏舰",
+        "is_town": False,
+        "en_names": ["The Dreadnought", "Dreadnought", "Dreadnought Vanguard"],
+        "cn_names": ["无畏舰", "无畏舰先锋"],
+        "tw_names": ["無畏艦", "無畏艦先鋒"],
+        "area_codes": ["G2_13", "G2_14"],
+        "route_tip": "堆高闪电抗性沿甲板直推舰首击杀贾曼拉，二阶段躲沙尘暴进盾，通往第三章",
+        "rewards": [],
+        "next_zone": "第三章 · 风沙沼泽",
+    },
+    # ---- Act 3 ----
+    {
+        "zone_key": "a3_sandswept_marsh",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "风沙沼泽",
+        "is_town": False,
+        "en_names": ["Sandswept Marsh"],
+        "cn_names": ["风沙沼泽"],
+        "tw_names": ["風沙沼澤"],
+        "area_codes": ["G3_1"],
+        "route_tip": "沿左上方向直穿进入金字塔营地，顺路清理门口稀有怪拿补给",
+        "rewards": [],
+        "next_zone": "金字塔营地 (Ziggurat Encampment)",
+    },
+    {
+        "zone_key": "a3_ziggurat_encampment",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "金字塔营地",
+        "is_town": True,
+        "en_names": ["Ziggurat Encampment"],
+        "cn_names": ["金字塔营地"],
+        "tw_names": ["金字塔營地"],
+        "area_codes": ["G3_town"],
+        "route_tip": "第三章主城：依次清丛林遗迹(+2点)、毒液地穴(永久药剂)、阿扎克泥沼(+30精魂)",
+        "rewards": [],
+        "next_zone": "丛林遗迹 (Jungle Ruins)",
+    },
+    {
+        "zone_key": "a3_jungle_ruins",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "丛林遗迹",
+        "is_town": False,
+        "en_names": ["Jungle Ruins"],
+        "cn_names": ["丛林遗迹"],
+        "tw_names": ["叢林遺跡"],
+        "area_codes": ["G3_2"],
+        "route_tip": "找巨拳银背猩猩击杀拿+2天赋点（躲开柱子砸地），顺路进毒液地穴再通虫害荒地",
+        "rewards": [{"id": "a3_mighty", "boss": "巨拳银背猩猩", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "毒液地穴 → 虫害荒地",
+    },
+    {
+        "zone_key": "a3_venom_crypts",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "毒液地穴",
+        "is_town": False,
+        "en_names": ["The Venom Crypts", "Venom Crypts"],
+        "cn_names": ["毒液地穴"],
+        "tw_names": ["毒液地穴"],
+        "area_codes": ["G3_3"],
+        "route_tip": "沿墙搜寻尸体捡毒液瓶，回营地交塞尔维领永久三选一（晕眩/异常/回魔）",
+        "rewards": [{"id": "a3_venom", "boss": "塞尔维的毒液药剂", "label": "永久三选一 (晕眩/异常/回魔)"}],
+        "next_zone": "虫害荒地 (Infested Barrens)",
+    },
+    {
+        "zone_key": "a3_infested_barrens",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "虫害荒地",
+        "is_town": False,
+        "en_names": ["Infested Barrens"],
+        "cn_names": ["虫害荒地"],
+        "tw_names": ["蟲害荒地"],
+        "area_codes": ["G3_4"],
+        "route_tip": "先踩传送点，优先进阿扎克泥沼拿+30精魂，再走奇美拉湿地拿灵魂核心排水",
+        "rewards": [],
+        "next_zone": "阿扎克泥沼 → 奇美拉湿地",
+    },
+    {
+        "zone_key": "a3_azak_bog",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "阿扎克泥沼",
+        "is_town": False,
+        "en_names": ["The Azak Bog", "Azak Bog"],
+        "cn_names": ["阿扎克泥沼"],
+        "tw_names": ["阿扎克泥沼"],
+        "area_codes": ["G3_5"],
+        "route_tip": "往高台方向直奔女巫祭坛，击杀伊格纳杜克拿永久+30精魂（备点火抗）",
+        "rewards": [{"id": "a3_ignagduk", "boss": "泥沼女巫伊格纳杜克", "label": "永久 +30 精魂"}],
+        "next_zone": "奇美拉湿地 (Chimeral Wetlands)",
+    },
+    {
+        "zone_key": "a3_chimeral_wetlands",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "奇美拉湿地",
+        "is_town": False,
+        "en_names": ["Chimeral Wetlands"],
+        "cn_names": ["奇美拉湿地"],
+        "tw_names": ["奇美拉濕地"],
+        "area_codes": ["G3_6"],
+        "route_tip": "击杀奇美拉拿最后通牒解锁混沌试炼，随后进入吉卡尼机械所",
+        "rewards": [],
+        "next_zone": "混沌试炼 / 吉卡尼机械所",
+    },
+    {
+        "zone_key": "a3_temple_of_chaos",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "混沌试炼",
+        "is_town": False,
+        "en_names": ["The Temple of Chaos", "Temple of Chaos", "The Trial of Chaos", "Trial of Chaos"],
+        "cn_names": ["混沌神殿", "混沌试炼"],
+        "tw_names": ["混沌神殿", "混沌試煉"],
+        "area_codes": ["Ultimatum", "G3_Ultimatum"],
+        "route_tip": "通过4轮试炼击败守卫拿第2次升华(+2升华点)，避开石化/减回复词缀",
+        "rewards": [{"id": "a3_chaos", "boss": "奇美拉最后通牒", "label": "第 2 次升华 (+2 升华点)"}],
+        "next_zone": "吉卡尼机械所 (Jiquani's Machinarium)",
+    },
+    {
+        "zone_key": "a3_jiquani_machinarium",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "吉卡尼机械所",
+        "is_town": False,
+        "en_names": ["Jiquani's Machinarium", "Jiquani's Sanctum"],
+        "cn_names": ["吉卡尼机械所", "吉卡尼圣所"],
+        "tw_names": ["吉卡尼機械所", "吉卡尼聖所"],
+        "area_codes": ["G3_7", "G3_8"],
+        "route_tip": "多拿1颗灵魂核心开支线门杀黑颚拿+10%火抗，再到圣所启双发电机拿中型核心",
+        "rewards": [{"id": "a3_blackjaw", "boss": "残存者黑颚", "label": "永久 +10% 火焰抗性"}],
+        "next_zone": "马特兰水道 → 沉没之城",
+    },
+    {
+        "zone_key": "a3_drowned_city",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "沉没之城",
+        "is_town": False,
+        "en_names": ["The Matlan Waterways", "Matlan Waterways", "The Drowned City", "Drowned City", "The Molten Vault", "The Apex of Filth", "Apex of Filth"],
+        "cn_names": ["马特兰水道", "沉没之城", "熔融宝库", "污秽巅峰"],
+        "tw_names": ["馬特蘭水道", "沉沒之城", "熔融寶庫", "汙穢巔峰"],
+        "area_codes": ["G3_9", "G3_10", "G3_11"],
+        "route_tip": "水道拉总闸排水后进沉没之城→污秽巅峰杀女王拿钥匙，回营地进传送门去乌扎尔",
+        "rewards": [],
+        "next_zone": "乌扎尔 (Utzaal)",
+    },
+    {
+        "zone_key": "a3_utzaal",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "乌扎尔",
+        "is_town": False,
+        "en_names": ["Utzaal"],
+        "cn_names": ["乌扎尔"],
+        "tw_names": ["烏扎爾"],
+        "area_codes": ["G3_12"],
+        "route_tip": "沿主道清到蛇女纳普阿兹（注意长矛收缩圈），击杀后直接进阿戈拉特",
+        "rewards": [],
+        "next_zone": "阿戈拉特 (Aggorat)",
+    },
+    {
+        "zone_key": "a3_aggorat",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "阿戈拉特",
+        "is_town": False,
+        "en_names": ["Aggorat"],
+        "cn_names": ["阿戈拉特"],
+        "tw_names": ["阿戈拉特"],
+        "area_codes": ["G3_13"],
+        "route_tip": "打怪掉献祭之心后在血祭坛刺杀拿+2天赋点（必拿！），再进漆黑密室",
+        "rewards": [{"id": "a3_heart", "boss": "献祭之心祭坛", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "漆黑密室 (The Black Chambers)",
+    },
+    {
+        "zone_key": "a3_black_chambers",
+        "act": "Act 3",
+        "act_cn": "第三章",
+        "name_cn": "漆黑密室",
+        "is_town": False,
+        "en_names": ["The Black Chambers", "Black Chambers"],
+        "cn_names": ["漆黑密室"],
+        "tw_names": ["漆黑密室"],
+        "area_codes": ["G3_14"],
+        "route_tip": "沿路直冲多里亚尼机甲战（躲激光与冰火圈），击杀开启第四章卡鲁群岛",
+        "rewards": [],
+        "next_zone": "第四章 · 金司马区 (Kingsmarch)",
+    },
+    # ---- Act 4 (Karui Archipelago / Kingsmarch) ----
+    {
+        "zone_key": "a4_kingsmarch",
+        "act": "Act 4",
+        "act_cn": "第四章",
+        "name_cn": "金司马区",
+        "is_town": True,
+        "en_names": ["Kingsmarch", "Act 4 Kingsmarch", "Karui Archipelago"],
+        "cn_names": ["金司马区", "金斯马奇", "卡鲁群岛"],
+        "tw_names": ["金司馬區", "金斯馬奇", "卡魯群島"],
+        "area_codes": ["G4_town", "Kingsmarch"],
+        "route_tip": "第四章港口主城：找码头出海探索卡鲁群岛，优先拿齐岛屿天赋点与抗性纹身",
+        "rewards": [],
+        "next_zone": "鲸骨岛 / 希内克拉之眼",
+    },
+    {
+        "zone_key": "a4_karui_isles",
+        "act": "Act 4",
+        "act_cn": "第四章",
+        "name_cn": "卡鲁群岛 · 鲸骨岛",
+        "is_town": False,
+        "en_names": ["Whakapanu Island", "Isle of Kin", "Kedge Bay", "Singing Caverns", "Abandoned Prison"],
+        "cn_names": ["鲸骨岛", "瓦卡帕努岛", "血亲之岛", "锚湾", "歌咏洞窟", "废弃监狱"],
+        "tw_names": ["鯨骨島", "瓦卡帕努島", "血親之島", "錨灣", "歌詠洞窟", "廢棄監獄"],
+        "area_codes": ["G4_1", "G4_2", "G4_3"],
+        "route_tip": "沿群岛海岸绕圈清支线首领拿永久+2天赋点，顺路收集先祖武器碎片",
+        "rewards": [{"id": "a4_isle1", "boss": "群岛支线首领", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "希内克拉之眼 / 亡者大厅",
+    },
+    {
+        "zone_key": "a4_hinekora",
+        "act": "Act 4",
+        "act_cn": "第四章",
+        "name_cn": "卡鲁群岛 · 元素祭坛",
+        "is_town": False,
+        "en_names": ["Eye of Hinekora", "Halls of the Dead", "Shrike Island", "Arastas"],
+        "cn_names": ["希内克拉之眼", "亡者大厅", "伯劳岛", "阿拉斯塔斯", "元素祭坛"],
+        "tw_names": ["希內克拉之眼", "亡者大廳", "伯勞島", "阿拉斯塔斯", "元素祭壇"],
+        "area_codes": ["G4_4", "G4_5"],
+        "route_tip": "完成亡者试炼与元素祭坛交互，领取永久元素/混沌抗性纹身加成",
+        "rewards": [{"id": "a4_isle2", "boss": "群岛抗性纹身试炼", "label": "永久元素/混沌抗性纹身"}],
+        "next_zone": "部落之心 / 恩加卡努",
+    },
+    {
+        "zone_key": "a4_heart_of_tribe",
+        "act": "Act 4",
+        "act_cn": "第四章",
+        "name_cn": "卡鲁群岛 · 终章前要塞",
+        "is_town": False,
+        "en_names": ["Heart of the Tribe", "Ngakanu", "Solitary Confinement", "The Excavation"],
+        "cn_names": ["部落之心", "恩加卡努", "孤岛监牢", "挖掘遗址", "终章前要塞"],
+        "tw_names": ["部落之心", "恩加卡努", "孤島監牢", "挖掘遺址", "終章前要塞"],
+        "area_codes": ["G4_6", "G4_7", "G4_8"],
+        "route_tip": "推进部落要塞击杀第四章终战守卫拿+2天赋点，随后进入间章/第五章",
+        "rewards": [{"id": "a4_main", "boss": "主线高阶守卫", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "第五章 / 间章一",
+    },
+    # ---- Act 5 / Interlude ----
+    {
+        "zone_key": "a5_interlude_1",
+        "act": "Act 5",
+        "act_cn": "间章一",
+        "name_cn": "霍尔滕 / 灰烬森林",
+        "is_town": False,
+        "en_names": ["The Refuge", "Holten", "Ashen Forest", "Wolvenhold", "Scorched Farmlands", "Stones of Serle", "Holten Estate"],
+        "cn_names": ["霍尔滕", "灰烬森林", "狼堡", "焦灼农田", "塞尔之石", "间章一"],
+        "tw_names": ["霍爾滕", "灰燼森林", "狼堡", "焦灼農田", "塞爾之石", "間章一"],
+        "area_codes": ["G5_1", "Int1_"],
+        "route_tip": "间章一速通：清支线首领拿永久+2天赋技能书，直推庄园进入间章二",
+        "rewards": [{"id": "int_sk1", "boss": "间章技能书 1", "label": "永久 +2 天赋技能点"}],
+        "next_zone": "间章二 · 卡里集市",
+    },
+    {
+        "zone_key": "a5_interlude_2",
+        "act": "Act 5",
+        "act_cn": "间章二",
+        "name_cn": "卡里集市 / 奇玛",
+        "is_town": False,
+        "en_names": ["The Khari Bazaar", "Khari Bazaar", "The Khari Crossing", "Qimah", "Qimah Reservoir", "Sel Khari Sanctuary", "Galai Gates"],
+        "cn_names": ["卡里集市", "卡里路口", "奇玛", "奇玛蓄水池", "间章二"],
+        "tw_names": ["卡里市集", "卡里路口", "奇瑪", "奇瑪蓄水池", "間章二"],
+        "area_codes": ["G5_2", "Int2_"],
+        "route_tip": "间章二：击杀隐藏灵体首领拿永久+40精魂(满100基础)并拿技能书+2天赋点",
+        "rewards": [
+            {"id": "int_spirit40", "boss": "间章隐藏灵体首领", "label": "永久 +40 精魂 (满 100 基础)"},
+            {"id": "int_sk2", "boss": "间章技能书 2", "label": "永久 +2 天赋技能点"},
+        ],
+        "next_zone": "间章三 · 克里亚村",
+    },
+    {
+        "zone_key": "a5_interlude_3",
+        "act": "Act 5",
+        "act_cn": "间章三",
+        "name_cn": "克里亚村 / 冰川潭",
+        "is_town": False,
+        "en_names": ["Kriar Village", "Glacial Tarn", "Howling Caves", "Etched Ravine", "The Cuachic Vault", "Kriar Peaks"],
+        "cn_names": ["克里亚村", "冰川潭", "嚎叫洞穴", "蚀刻峡谷", "间章三"],
+        "tw_names": ["克里亞村", "冰川潭", "嚎叫洞穴", "蝕刻峽谷", "間章三"],
+        "area_codes": ["G5_3", "Int3_"],
+        "route_tip": "间章三：扫清支线拿最后两本技能书(+4天赋点)，出图直通异界避难所开启终局刷图",
+        "rewards": [
+            {"id": "int_sk3", "boss": "间章技能书 3 & 4", "label": "永久 +4 天赋技能点"},
+            {"id": "int_spirit40", "boss": "间章隐藏灵体首领", "label": "永久 +40 精魂 (满 100 基础)"},
+        ],
+        "next_zone": "异界避难所 · 终局刷图",
+    },
+]
+
+
+def _norm_zone_key(s: str) -> str:
+    txt = (s or "").strip().lower()
+    txt = txt.replace("’", "'").replace("`", "'")
+    txt = re.sub(r"\s+", " ", txt).strip(" .。:：")
+    return txt
+
+
+def _build_campaign_index() -> tuple[dict[str, dict[str, Any]], list[tuple[str, dict[str, Any]]]]:
+    exact: dict[str, dict[str, Any]] = {}
+    code_prefixes: list[tuple[str, dict[str, Any]]] = []
+    for entry in CAMPAIGN_ZONES_DB:
+        for nm in (
+            [entry["name_cn"]]
+            + list(entry.get("en_names") or [])
+            + list(entry.get("cn_names") or [])
+            + list(entry.get("tw_names") or [])
+        ):
+            nk = _norm_zone_key(nm)
+            if nk:
+                exact[nk] = entry
+                if nk.startswith("the "):
+                    exact[nk[4:].strip()] = entry
+        for code in entry.get("area_codes") or []:
+            ck = str(code or "").strip().lower()
+            if ck:
+                exact[ck] = entry
+                if ck.endswith("_"):
+                    code_prefixes.append((ck, entry))
+    return exact, code_prefixes
+
+
+_CAMPAIGN_EXACT_IDX, _CAMPAIGN_CODE_PREFIXES = _build_campaign_index()
+
+
+def match_campaign_zone(raw_zone: str, area_code: str = "", area_lvl: int = 0) -> dict[str, Any] | None:
+    """将客户端日志中的区域名/内部代码匹配为 PoE2 1.0 剧情开荒区域元数据；进入异界终局(Lv.65+)自动返回 None。"""
+    lv = int(area_lvl or 0)
+    cands: list[str] = []
+    for raw in (raw_zone, area_code):
+        nk = _norm_zone_key(raw)
+        if not nk:
+            continue
+        cands.append(nk)
+        if nk.startswith("the "):
+            cands.append(nk[4:].strip())
+        no_act = re.sub(r"^act\s*\d+\s*[-:·/ ]*", "", nk).strip()
+        if no_act and no_act != nk:
+            cands.append(no_act)
+        # 兼容 CamelCase 代码（如 G1_Clearfell / ClearfellEncampment）
+        camel = re.sub(r"([a-z])([A-Z])", r"\1 \2", str(raw or "").strip()).lower().replace("_", " ").strip()
+        if camel and camel not in cands:
+            cands.append(camel)
+
+    hit: dict[str, Any] | None = None
+    for c in cands:
+        if c in _CAMPAIGN_EXACT_IDX:
+            hit = _CAMPAIGN_EXACT_IDX[c]
+            break
+    if hit is None and area_code:
+        ac_low = str(area_code).strip().lower()
+        for pref, ent in _CAMPAIGN_CODE_PREFIXES:
+            if ac_low.startswith(pref):
+                hit = ent
+                break
+    if hit is None:
+        return None
+    # 异界地图 (Lv.65+) 非剧情城镇区不触发开荒跟图，避免与终局试炼/异界冲突
+    if lv >= 65 and not hit.get("is_town"):
+        return None
+    return {
+        "zone_key": hit["zone_key"],
+        "act": hit["act"],
+        "act_cn": hit.get("act_cn") or hit["act"],
+        "name_cn": hit["name_cn"],
+        "name_en": (hit.get("en_names") or [""])[0],
+        "is_town": bool(hit.get("is_town")),
+        "route_tip": hit["route_tip"],
+        "rewards": [dict(r) for r in (hit.get("rewards") or [])],
+        "next_zone": hit["next_zone"],
+        "area_level": lv,
+    }
+
+
+def _normalize_currency_token(raw_cur: str) -> tuple[str, str, float]:
+    tok = re.sub(r"\s+", " ", (raw_cur or "").strip()).strip(".,;:!?)）]】").lower()
+    if tok in _CURRENCY_META:
+        return _CURRENCY_META[tok]
+    for k, meta in _CURRENCY_META.items():
+        if len(k) >= 2 and (tok.startswith(k) or k in tok):
+            return meta
+    clean_disp = (raw_cur or "").strip()[:16]
+    return clean_disp.lower() or "exalted", clean_disp or "E", 1.0
+
+
+def _format_stash_hint(raw_stash: str) -> str:
+    s = (raw_stash or "").strip()
+    if not s:
+        return ""
+    tm = _STASH_TAB_RE.search(s)
+    pm = _STASH_POS_RE.search(s)
+    tab = tm.group(1).strip() if tm else ""
+    pos = f"L{pm.group(1)}, T{pm.group(2)}" if pm else ""
+    if tab and pos:
+        return f"{tab} ({pos})"
+    return tab or pos or s[:36]
+
+
+def parse_trade_whisper_message(
+    direction: str,
+    player: str,
+    body: str,
+    ts: float,
+    ts_str: str,
+) -> dict[str, Any] | None:
+    """被动解析 PoE2 中/英文交易密语（买单/卖单）或商人直购提示，输出结构化交易单。"""
+    text = (body or "").strip()
+    if not text:
+        return None
+    item = ""
+    amount_str = ""
+    raw_cur = ""
+    stash_raw = ""
+
+    m_en1 = TRADE_WHISPER_EN_LISTED_IN_RE.search(text)
+    if m_en1:
+        item, amount_str, raw_cur, stash_raw = m_en1.group(1), m_en1.group(2), m_en1.group(3), m_en1.group(5) or ""
+    else:
+        m_en2 = TRADE_WHISPER_EN_LISTED_SIMPLE_RE.search(text)
+        if m_en2:
+            item, amount_str, raw_cur = m_en2.group(1), m_en2.group(2), m_en2.group(3)
+        else:
+            m_en3 = TRADE_WHISPER_EN_BULK_RE.search(text)
+            if m_en3:
+                item, amount_str, raw_cur = m_en3.group(1), m_en3.group(2), m_en3.group(3)
+            else:
+                m_cn1 = TRADE_WHISPER_CN_LISTED_RE.search(text)
+                if m_cn1:
+                    amount_str, raw_cur, item, stash_raw = m_cn1.group(1), m_cn1.group(2), m_cn1.group(3), m_cn1.group(4) or ""
+                else:
+                    m_cn2 = TRADE_WHISPER_CN_ALT_RE.search(text)
+                    if m_cn2:
+                        item, amount_str, raw_cur, stash_raw = m_cn2.group(1), m_cn2.group(2), m_cn2.group(3), m_cn2.group(4) or ""
+                    else:
+                        m_cn3 = TRADE_WHISPER_CN_BULK_RE.search(text)
+                        if m_cn3:
+                            amount_str, raw_cur, item = m_cn3.group(1), m_cn3.group(2), m_cn3.group(3)
+
+    if not item:
+        low = text.lower()
+        is_generic_trade = any(
+            k in low
+            for k in (
+                "hi, i would like to buy",
+                "hi, i'd like to buy",
+                "wtb ",
+                "listed for",
+                "我想买",
+                "我想购买",
+                "我想購買",
+                "标价",
+                "標價",
+            )
+        )
+        if not is_generic_trade:
+            return None
+        item = text[:42]
+
+    try:
+        price_amount = float(str(amount_str or "0").replace(",", "")) if amount_str else 0.0
+    except Exception:
+        price_amount = 0.0
+    cur_key, cur_cn, ex_mult = _normalize_currency_token(raw_cur) if raw_cur else ("exalted", "E", 1.0)
+    price_ex_est = round(price_amount * ex_mult, 1) if price_amount > 0 else 0.0
+
+    dir_norm = "buy" if direction == "buy" else "sell"
+    who = (player or "").strip()[:48]
+    clean_item = re.sub(r"\s+", " ", item).strip(" .。\"'“”")[:72]
+    sig_src = f"{int(ts)}|{dir_norm}|{who}|{text[:160]}"
+    tid = "tr_" + hashlib.sha1(sig_src.encode("utf-8", errors="ignore")).hexdigest()[:12]
+
+    return {
+        "id": tid,
+        "direction": dir_norm,
+        "player": who,
+        "item": clean_item,
+        "price_amount": round(price_amount, 3) if price_amount % 1 else (int(price_amount) if price_amount else 0),
+        "price_currency": cur_key,
+        "price_currency_cn": cur_cn,
+        "price_exalted_est": price_ex_est,
+        "stash": _format_stash_hint(stash_raw),
+        "ts": ts,
+        "time": ts_str[-8:],
+        "raw_text": text[:240],
+        "dismissed": False,
+    }
+
 
 def translate_zone_to_cn(raw_zone: str) -> str:
     """将英文地图名或 PoE2 引擎内部代码（如 MapSwampTower / Blooming Field）自动转为流畅中文地图名。"""
     s = (raw_zone or "").strip()
     if not s or re.search(r"[\u4e00-\u9fff]", s):
         return s
+    camp_hit = match_campaign_zone(s)
+    if camp_hit and camp_hit.get("name_cn"):
+        return str(camp_hit["name_cn"])
     # 先处理 CamelCase 内部代码（例如 MapBloomingField -> Blooming Field）
     cleaned = re.sub(r"^(?:Map|Endgame|Tower|Atlas|G\d+_\d+_?)", "", s)
     cleaned = re.sub(r"_+", " ", cleaned)
@@ -777,14 +1687,17 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
     now = now_ts or time.time()
     runs: list[dict[str, Any]] = []
     whispers: list[dict[str, Any]] = []
+    pending_trades: list[dict[str, Any]] = []
     cur_zone = ""
     cur_zone_start = 0.0
     cur_map: dict[str, Any] | None = None
+    cur_campaign_zone: dict[str, Any] | None = None
     hideout_sec = 0.0
     total_deaths = 0
     detected_char = ""
     matched_log_lines = 0
     pending_area_lvl = 0
+    pending_area_code = ""
     pending_area_ts = 0.0
     last_chat_enter_ts = -1.0
 
@@ -798,12 +1711,19 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
             runs.append(cur_map)
         cur_map = None
 
-    def _record_zone_enter(zone: str, ts: float, ts_str: str, area_lvl: int = 0) -> None:
-        nonlocal cur_zone, cur_zone_start, cur_map, hideout_sec
+    def _record_zone_enter(zone: str, ts: float, ts_str: str, area_lvl: int = 0, area_code: str = "") -> None:
+        nonlocal cur_zone, cur_zone_start, cur_map, hideout_sec, cur_campaign_zone
         if cur_zone and cur_zone_start > 0 and is_hideout_or_town(cur_zone):
             gap = max(0.0, ts - cur_zone_start)
             if gap <= 1800:
                 hideout_sec += gap
+
+        camp_match = match_campaign_zone(zone, area_code=area_code, area_lvl=area_lvl)
+        if camp_match is not None:
+            cur_campaign_zone = camp_match
+        else:
+            # 进入异界地图、藏身处或终局避难所时退出开荒自动跟图状态
+            cur_campaign_zone = None
 
         if is_hideout_or_town(zone):
             if cur_map and (ts - cur_map["last_ts"]) > 600:
@@ -862,32 +1782,77 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
         gm = GEN_AREA_RE.search(msg)
         if gm:
             pending_area_lvl = int(gm.group(1) or 0)
+            pending_area_code = gm.group(2).strip()
             pending_area_ts = ts
             if not has_chat_enter:
-                area_code = gm.group(2).strip()
-                if _AREA_CODE_TOWN_RE.search(area_code):
-                    _record_zone_enter("藏身处 / 城镇", ts, ts_str, 0)
+                area_code = pending_area_code
+                camp_by_code = match_campaign_zone(area_code, area_code=area_code, area_lvl=pending_area_lvl)
+                if camp_by_code:
+                    _record_zone_enter(camp_by_code["name_cn"], ts, ts_str, pending_area_lvl, area_code=area_code)
+                elif _AREA_CODE_TOWN_RE.search(area_code):
+                    _record_zone_enter("藏身处 / 城镇", ts, ts_str, 0, area_code=area_code)
                 else:
                     clean_code = re.sub(r"^Map", "", area_code)
                     clean_code = re.sub(r"([a-z])([A-Z])", r"\1 \2", clean_code).strip() or area_code
-                    _record_zone_enter(clean_code, ts, ts_str, pending_area_lvl)
+                    _record_zone_enter(clean_code, ts, ts_str, pending_area_lvl, area_code=area_code)
             continue
 
-        # 密语
+        # 密语（兼容 @From/@来自 卖单 与 @To/@发给 买单）
         wm = WHISPER_RE.search(msg)
         if wm:
+            tag_low = (wm.group(1) or "").strip().lower()
+            direction = "buy" if tag_low in _OUTGOING_WHISPER_TAGS else "sell"
             sender = wm.group(2).strip()
             body = wm.group(3).strip()
-            is_trade = any(k in body.lower() for k in ("hi, i would like to buy", "你好", "我想买", "购买", "wtb", "listed for", "神圣", "崇高", "混沌", "divine", "exalted", "chaos"))
-            whispers.append({
-                "time": ts_str[-8:],
+            parsed_trade = parse_trade_whisper_message(direction, sender, body, ts, ts_str)
+            is_trade = bool(parsed_trade) or any(
+                k in body.lower()
+                for k in ("hi, i would like to buy", "你好", "我想买", "购买", "wtb", "listed for", "神圣", "崇高", "混沌", "divine", "exalted", "chaos")
+            )
+            if parsed_trade:
+                pending_trades.append(parsed_trade)
+            if direction == "sell":
+                whispers.append({
+                    "time": ts_str[-8:],
+                    "ts": ts,
+                    "sender": sender,
+                    "message": body[:180],
+                    "is_trade": is_trade,
+                    "direction": direction,
+                })
+                if cur_map and is_trade:
+                    cur_map["whispers"] += 1
+            continue
+
+        # PoE2 1.0 异步商人直购成交日志（若客户端输出则被动记录）
+        mm_en = MERCHANT_TRADE_EN_RE.search(msg)
+        mm_cn = MERCHANT_TRADE_CN_RE.search(msg) if not mm_en else None
+        if mm_en or mm_cn:
+            mm = mm_en or mm_cn
+            m_item = (mm.group(1) or "").strip()[:72]
+            m_amt_s = (mm.group(2) or "0").replace(",", "")
+            m_cur_raw = (mm.group(3) or "").strip()
+            try:
+                m_amt = float(m_amt_s)
+            except Exception:
+                m_amt = 0.0
+            cur_k, cur_cn, ex_mult = _normalize_currency_token(m_cur_raw)
+            sig_m = f"{int(ts)}|merchant|{m_item}|{m_amt}|{cur_k}"
+            pending_trades.append({
+                "id": "tr_" + hashlib.sha1(sig_m.encode("utf-8", errors="ignore")).hexdigest()[:12],
+                "direction": "sell",
+                "player": "商人页直购",
+                "item": m_item,
+                "price_amount": round(m_amt, 3) if m_amt % 1 else (int(m_amt) if m_amt else 0),
+                "price_currency": cur_k,
+                "price_currency_cn": cur_cn,
+                "price_exalted_est": round(m_amt * ex_mult, 1) if m_amt > 0 else 0.0,
+                "stash": "Merchant",
                 "ts": ts,
-                "sender": sender,
-                "message": body[:180],
-                "is_trade": is_trade,
+                "time": ts_str[-8:],
+                "raw_text": msg.strip()[:240],
+                "dismissed": False,
             })
-            if cur_map and is_trade:
-                cur_map["whispers"] += 1
             continue
 
         # 提取当前正在游玩的 PoE2 角色名（升级/死亡等系统日志会自动带角色名）
@@ -908,9 +1873,11 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
         em = ENTERED_EN_RE.search(msg) or ENTERED_CN_RE.search(msg)
         if em:
             zone = em.group(1).strip().lstrip(":： ").rstrip(".。")
-            lvl_use = pending_area_lvl if (abs(ts - pending_area_ts) <= 25) else 0
+            near_gen = abs(ts - pending_area_ts) <= 25
+            lvl_use = pending_area_lvl if near_gen else 0
+            code_use = pending_area_code if near_gen else ""
             last_chat_enter_ts = ts
-            _record_zone_enter(zone, ts, ts_str, lvl_use)
+            _record_zone_enter(zone, ts, ts_str, lvl_use, area_code=code_use)
 
     # 当前进行中的地图状态
     active_run = None
@@ -933,11 +1900,14 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
     total_active = total_map_sec + hideout_sec
     hide_pct = int(round((hideout_sec / total_active) * 100)) if total_active > 0 else 0
     maps_per_hour = round((len(runs) / (total_active / 3600.0)), 1) if total_active >= 60 else (float(len(runs)) if runs else 0.0)
+    recent_pending_trades = list(reversed(pending_trades[-8:]))
 
     return {
         "current_zone": cur_zone or "等待进入游戏区域",
         "in_map": bool(active_run),
         "active_run": active_run,
+        "campaign_zone": cur_campaign_zone,
+        "is_campaign": bool(cur_campaign_zone),
         "run_count": len(runs),
         "avg_sec": avg_sec,
         "fast_sec": fast_sec,
@@ -949,6 +1919,7 @@ def parse_log_lines(lines: list[str], now_ts: float | None = None) -> dict[str, 
         "trade_whisper_count": sum(1 for w in whispers if w["is_trade"]),
         "recent_runs": list(reversed(runs[-40:])),
         "recent_whispers": list(reversed(whispers[-20:])),
+        "pending_trades": recent_pending_trades,
     }
 
 
@@ -988,12 +1959,15 @@ class ClientLogWatcher:
         self._active_tablets: list[dict[str, Any]] = []
         self._run_meta_by_key: dict[str, dict[str, Any]] = {}
         self._prefer_realm: str = ""
+        self.current_campaign_zone: dict[str, Any] | None = None
+        self.pending_trades: list[dict[str, Any]] = []
+        init_parsed = parse_log_lines([])
         self.snapshot: dict[str, Any] = {
             "watching": False,
             "path": "",
             "detected_paths": detect_client_txt_paths(),
             "pending_map_context": {},
-            **parse_log_lines([]),
+            **init_parsed,
         }
 
     def attach_map_context(self, appraisal: dict[str, Any]) -> dict[str, Any]:
@@ -1065,6 +2039,8 @@ class ClientLogWatcher:
 
     def load_demo(self) -> dict[str, Any]:
         parsed = parse_log_lines(DEMO_CLIENT_LOG.splitlines())
+        self.current_campaign_zone = parsed.get("campaign_zone")
+        self.pending_trades = list(parsed.get("pending_trades") or [])
         self.snapshot = {
             "watching": False,
             "demo": True,
@@ -1095,6 +2071,9 @@ class ClientLogWatcher:
 
     def get_snapshot(self) -> dict[str, Any]:
         snap = dict(self.snapshot)
+        snap["campaign_zone"] = self.current_campaign_zone
+        snap["is_campaign"] = bool(self.current_campaign_zone)
+        snap["pending_trades"] = [dict(t) for t in (self.pending_trades or [])]
         # 实时刷新当前图读秒
         if snap.get("active_run") and snap["active_run"].get("start_ts"):
             ar = dict(snap["active_run"])
@@ -1105,13 +2084,16 @@ class ClientLogWatcher:
     def _read_now(self) -> None:
         p = Path(self.path) if self.path else None
         if not p or not p.exists() or not p.is_file():
+            empty_parsed = parse_log_lines([])
+            self.current_campaign_zone = None
+            self.pending_trades = []
             self.snapshot = {
                 "watching": False,
                 "demo": False,
                 "path": self.path,
                 "detected_paths": self.snapshot.get("detected_paths") or detect_client_txt_paths(prefer_realm=self._prefer_realm),
                 "pending_map_context": self.get_pending_context(),
-                **parse_log_lines([]),
+                **empty_parsed,
             }
             return
         try:
@@ -1138,6 +2120,8 @@ class ClientLogWatcher:
                         parsed = parsed_gb
                 except Exception:
                     pass
+            self.current_campaign_zone = parsed.get("campaign_zone")
+            self.pending_trades = list(parsed.get("pending_trades") or [])
             self.snapshot = {
                 "watching": True,
                 "demo": False,

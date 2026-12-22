@@ -638,6 +638,190 @@ button:focus-visible, input:focus-visible {
 .bound-inp::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .bound-sep { color: var(--dim); font-size: 10px; }
 
+/* 3.5) Instant Local Affix Valuation Bar (Zero Rate-Limit) */
+.av-panel {
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(24, 21, 34, 0.96) 0%, rgba(18, 16, 26, 0.96) 100%);
+  border: 1px solid rgba(216, 168, 90, 0.28);
+  overflow: hidden;
+}
+.av-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+  user-select: none;
+  background: rgba(216, 168, 90, 0.055);
+  transition: background 120ms ease;
+}
+.av-summary::-webkit-details-marker { display: none; }
+.av-summary:hover { background: rgba(216, 168, 90, 0.1); }
+.av-panel[open] > .av-summary {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+}
+.av-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-sec);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.av-title::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--gold);
+  flex-shrink: 0;
+  rotate: -90deg;
+}
+.av-panel[open] > .av-summary .av-title::before {
+  rotate: 0deg;
+}
+.av-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.av-range {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(216, 168, 90, 0.44);
+  background: rgba(216, 168, 90, 0.14);
+  color: var(--gold-bright);
+  white-space: nowrap;
+}
+.av-conf {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.av-conf.conf-hi {
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.4);
+  color: #86efac;
+}
+.av-conf.conf-mid {
+  background: rgba(251, 191, 36, 0.13);
+  border-color: rgba(251, 191, 36, 0.36);
+  color: #fde68a;
+}
+.av-conf.conf-lo {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--dim);
+}
+.av-body {
+  padding: 5px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.av-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.av-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-sec);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.av-chip.av-boost {
+  background: rgba(74, 222, 128, 0.1);
+  border-color: rgba(74, 222, 128, 0.32);
+  color: #bbf7d0;
+}
+.av-chip.av-boost.av-top {
+  background: linear-gradient(135deg, rgba(216, 168, 90, 0.18), rgba(74, 222, 128, 0.12));
+  border-color: rgba(245, 214, 150, 0.48);
+  color: var(--gold-bright);
+}
+.av-chip.av-drag {
+  background: rgba(248, 113, 113, 0.1);
+  border-color: rgba(248, 113, 113, 0.32);
+  color: #fca5a5;
+}
+.av-glyph {
+  font-size: 8.5px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.av-chip.av-boost .av-glyph { color: var(--emerald); }
+.av-chip.av-boost.av-top .av-glyph { color: var(--gold-bright); }
+.av-chip.av-drag .av-glyph { color: var(--crimson); }
+.av-ctier {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(9, 8, 14, 0.55);
+  color: inherit;
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+.av-ctxt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 145px;
+}
+.av-cpct {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.92;
+  flex-shrink: 0;
+}
+.av-craft-line {
+  font-size: 10.5px;
+  color: var(--cyan-bright);
+  line-height: 1.35;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.07);
+}
+.av-panel::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.av-panel:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .av-title::before {
+    transition: rotate 160ms ease;
+  }
+  .av-panel::details-content {
+    transition: block-size 180ms ease, content-visibility 180ms ease;
+    transition-behavior: allow-discrete;
+  }
+}
+
 /* 4) Trade Results Panel (Price Summary + Histogram + Dense Listings Table) */
 .trade-panel {
   border-radius: 7px;

@@ -12,6 +12,7 @@
       --cyan: #7EE6DD;
       --emerald: #4ADE80;
       --crimson: #FB7185;
+      --amber: #FBBF24;
       --text: #F5EFE6;
       --muted: #A69D90;
     }
@@ -36,82 +37,240 @@
     .hud-wrap.locked {
       border-color: rgba(126, 230, 221, 0.42);
     }
+    .hud-wrap.mode-campaign {
+      border-color: rgba(126, 230, 221, 0.56);
+    }
 
     /* Top drag handle bar */
     .hud-hdr {
       display: flex; align-items: center; justify-content: space-between;
-      gap: 6px; padding: 4px 8px;
+      gap: 6px; padding: 3px 8px;
       background: rgba(216, 168, 90, 0.12);
       border-bottom: 1px solid rgba(216, 168, 90, 0.24);
       cursor: move;
-      min-height: 26px;
+      min-height: 24px;
+      flex-shrink: 0;
+    }
+    .hud-wrap.mode-campaign .hud-hdr {
+      background: rgba(126, 230, 221, 0.11);
+      border-bottom-color: rgba(126, 230, 221, 0.25);
     }
     .hud-hdr-left {
-      display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden;
+      display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden;
     }
     .dot {
       width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
       background: var(--gold);
     }
     .dot.inmap { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+    .dot.campaign { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
     .zone-txt {
       font-size: 11.5px; font-weight: 700; color: var(--gold);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    .hud-wrap.mode-campaign .zone-txt { color: var(--cyan); }
     .strat-pill {
-      font-size: 10px; padding: 1px 6px; border-radius: 999px;
+      font-size: 9.5px; padding: 1px 6px; border-radius: 999px;
       background: rgba(126, 230, 221, 0.14); border: 1px solid rgba(126, 230, 221, 0.35);
       color: var(--cyan); white-space: nowrap; flex-shrink: 0;
+      max-width: 145px; overflow: hidden; text-overflow: ellipsis;
     }
     .hdr-btns { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
     .hbtn {
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.06);
       color: var(--text); border-radius: 5px;
-      font-size: 10.5px; padding: 1px 5px; cursor: pointer; line-height: 1.45;
+      font-size: 10px; padding: 1px 5px; cursor: pointer; line-height: 1.4;
+      white-space: nowrap;
     }
     .hbtn:hover { background: rgba(216, 168, 90, 0.25); border-color: var(--border); }
     .hbtn.gold { color: var(--gold); border-color: rgba(216, 168, 90, 0.45); }
+    .hbtn.cyan { color: var(--cyan); border-color: rgba(126, 230, 221, 0.45); }
+    .hbtn.mode-on { background: rgba(126, 230, 221, 0.2); color: var(--cyan); border-color: rgba(126, 230, 221, 0.65); }
     .hbtn.lock-on { background: rgba(126, 230, 221, 0.22); color: var(--cyan); border-color: rgba(126, 230, 221, 0.6); }
 
-    /* Horizontal metrics row */
+    /* Horizontal metrics row (Endgame Farming HUD) */
     .metrics {
-      flex: 1;
+      flex: 1; min-height: 0;
       display: flex; align-items: center; flex-wrap: nowrap;
-      gap: 6px; padding: 6px 8px;
+      gap: 5px; padding: 5px 8px;
       overflow: hidden;
+    }
+    .hud-wrap.has-trade:not(.vertical) .metrics {
+      padding: 2px 7px; gap: 4px;
     }
     .hud-wrap.vertical .metrics {
       flex-direction: column; align-items: stretch; gap: 5px; padding: 7px 9px;
+      overflow-y: auto;
     }
     .m-cell {
       display: flex; flex-direction: column; justify-content: center;
-      padding: 3px 7px; border-radius: 6px;
+      padding: 3px 6px; border-radius: 6px;
       background: rgba(255, 255, 255, 0.035);
       border: 1px solid rgba(255, 255, 255, 0.06);
-      min-width: 60px; flex: 1 1 auto;
+      min-width: 56px; flex: 1 1 auto;
+    }
+    .hud-wrap.has-trade:not(.vertical) .m-cell {
+      padding: 1px 5px;
     }
     .hud-wrap.vertical .m-cell {
       flex-direction: row; justify-content: space-between; align-items: center;
       padding: 4px 8px; flex: 0 0 auto;
     }
-    .m-lbl { font-size: 9.5px; color: var(--muted); line-height: 1.2; white-space: nowrap; }
-    .m-val { font-size: 13px; font-weight: 800; line-height: 1.25; white-space: nowrap; }
+    .m-lbl { font-size: 9px; color: var(--muted); line-height: 1.15; white-space: nowrap; }
+    .m-val { font-size: 12.5px; font-weight: 800; line-height: 1.2; white-space: nowrap; }
+    .hud-wrap.has-trade:not(.vertical) .m-val { font-size: 11.5px; }
     .c-gold { color: var(--gold); }
     .c-cyan { color: var(--cyan); }
     .c-em { color: var(--emerald); }
     .c-red { color: var(--crimson); }
 
+    /* Campaign Auto-Follow View (开荒跟图视图) */
+    .campaign-view {
+      flex: 1; min-height: 0;
+      display: flex; flex-direction: column; justify-content: center;
+      gap: 3px; padding: 4px 8px;
+      overflow: hidden;
+    }
+    .hud-wrap.has-trade:not(.vertical) .campaign-view {
+      padding: 2px 8px; gap: 2px;
+    }
+    .hud-wrap.vertical .campaign-view {
+      justify-content: flex-start; gap: 7px; padding: 8px 9px;
+      overflow-y: auto;
+    }
+    .camp-tip-row {
+      display: flex; align-items: center; gap: 5px;
+      font-size: 11px; line-height: 1.3; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .hud-wrap.vertical .camp-tip-row {
+      white-space: normal; align-items: flex-start; line-height: 1.45;
+      padding: 5px 7px; border-radius: 6px;
+      background: rgba(126, 230, 221, 0.08);
+      border: 1px solid rgba(126, 230, 221, 0.22);
+    }
+    .camp-tip-txt {
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .hud-wrap.vertical .camp-tip-txt { overflow: visible; }
+    .camp-meta-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; min-width: 0;
+    }
+    .hud-wrap.vertical .camp-meta-row {
+      flex-direction: column; align-items: stretch; gap: 6px;
+    }
+    .camp-rewards {
+      display: flex; align-items: center; gap: 5px; min-width: 0;
+      overflow: hidden; flex-wrap: nowrap;
+    }
+    .hud-wrap.vertical .camp-rewards {
+      flex-direction: column; align-items: stretch; gap: 5px; overflow: visible;
+    }
+    .camp-rew-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 1px 6px; border-radius: 5px; cursor: pointer;
+      font-size: 10px; font-weight: 600;
+      background: rgba(243, 206, 132, 0.12);
+      border: 1px solid rgba(243, 206, 132, 0.36);
+      color: var(--gold);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      max-width: 340px;
+    }
+    .camp-rew-chip:hover {
+      background: rgba(243, 206, 132, 0.22);
+    }
+    .camp-rew-chip.is-done {
+      background: rgba(74, 222, 128, 0.14);
+      border-color: rgba(74, 222, 128, 0.42);
+      color: var(--emerald);
+      text-decoration: line-through;
+      opacity: 0.85;
+    }
+    .camp-rew-chip input {
+      accent-color: #4ADE80; width: 11px; height: 11px; cursor: pointer; flex-shrink: 0;
+    }
+    .hud-wrap.vertical .camp-rew-chip {
+      max-width: none; white-space: normal; padding: 5px 7px;
+    }
+    .camp-no-rew {
+      font-size: 10px; color: var(--muted); white-space: nowrap;
+    }
+    .camp-next {
+      font-size: 10px; color: var(--cyan); white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 190px;
+    }
+    .hud-wrap.vertical .camp-next {
+      max-width: none; white-space: normal; padding: 4px 7px; border-radius: 5px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    /* Compliant Single-Action Whisper Trade Strip */
+    .hud-trade-strip {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; padding: 2px 7px; min-height: 22px; flex-shrink: 0;
+      background: linear-gradient(90deg, rgba(243, 206, 132, 0.14), rgba(126, 230, 221, 0.08));
+      border-top: 1px solid rgba(243, 206, 132, 0.34);
+    }
+    .hud-wrap.vertical .hud-trade-strip {
+      flex-direction: column; align-items: stretch; gap: 4px; padding: 5px 8px;
+    }
+    .tr-info {
+      display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1;
+      overflow: hidden;
+    }
+    .tr-dir {
+      font-size: 9px; font-weight: 800; padding: 0 4px; border-radius: 3px;
+      flex-shrink: 0; line-height: 1.5;
+    }
+    .tr-dir.is-sell {
+      background: rgba(74, 222, 128, 0.18); border: 1px solid rgba(74, 222, 128, 0.45);
+      color: var(--emerald);
+    }
+    .tr-dir.is-buy {
+      background: rgba(126, 230, 221, 0.18); border: 1px solid rgba(126, 230, 221, 0.45);
+      color: var(--cyan);
+    }
+    .tr-text {
+      font-size: 10.5px; color: var(--gold); font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .tr-acts {
+      display: flex; align-items: center; gap: 3px; flex-shrink: 0; flex-wrap: nowrap;
+    }
+    .hud-wrap.vertical .tr-acts { flex-wrap: wrap; }
+    .tr-btn {
+      border: 1px solid rgba(243, 206, 132, 0.36);
+      background: rgba(243, 206, 132, 0.12);
+      color: var(--text); border-radius: 4px;
+      font-size: 9.5px; padding: 0 5px; height: 18px; line-height: 16px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .tr-btn:hover { background: rgba(243, 206, 132, 0.28); color: #fff; }
+    .tr-btn.is-log {
+      border-color: rgba(74, 222, 128, 0.45);
+      background: rgba(74, 222, 128, 0.15);
+      color: var(--emerald); font-weight: 700;
+    }
+    .tr-btn.is-log.is-done { opacity: 0.65; }
+    .tr-btn.is-close {
+      border-color: rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted); padding: 0 4px;
+    }
+
     /* Whisper / Locked subtle footer */
     .hud-foot {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 3px 8px; font-size: 10px; color: var(--muted);
+      padding: 2px 8px; font-size: 10px; color: var(--muted); min-height: 21px;
       border-top: 1px solid rgba(255, 255, 255, 0.06);
-      background: rgba(0, 0, 0, 0.25);
+      background: rgba(0, 0, 0, 0.28);
+      flex-shrink: 0;
     }
-    .quick-loot { display: flex; align-items: center; gap: 4px; }
+    .quick-loot { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .ql-btn {
-      font-size: 10px; padding: 1px 6px; border-radius: 4px; cursor: pointer;
+      font-size: 9.5px; padding: 1px 5px; border-radius: 4px; cursor: pointer;
       background: rgba(74, 222, 128, 0.14); border: 1px solid rgba(74, 222, 128, 0.4);
       color: var(--emerald); font-weight: 700;
     }
@@ -129,6 +288,7 @@
         <span class="strat-pill" id="hud-strat">裂隙满油</span>
       </div>
       <div class="hdr-btns" id="hdr-btns">
+        <button type="button" class="hbtn cyan" id="btn-mode-toggle" title="手动切换开荒跟图视图 / 异界刷图视图（进异界图自动切回刷图）" onclick="PoE2MapHUD.toggleViewMode()">开荒</button>
         <button type="button" class="hbtn" title="切换横向/竖向布局" onclick="PoE2MapHUD.toggleLayout()">横/竖</button>
         <button type="button" class="hbtn gold" id="btn-lock" title="开启鼠标穿透锁定（锁定后点击直接穿透进游戏，按 Alt+L 解锁）" onclick="PoE2MapHUD.toggleLock()">🔒穿透</button>
         <button type="button" class="hbtn" title="打开刷图配置与账本" onclick="PoE2MapHUD.openMainMaps()">⚙</button>
@@ -137,6 +297,9 @@
     </header>
 
     <div class="metrics" id="hud-metrics"></div>
+    <div class="campaign-view" id="hud-campaign" hidden></div>
+
+    <section class="hud-trade-strip" id="hud-trade-strip" aria-label="交易密语单动作伴侣" hidden></section>
 
     <footer class="hud-foot" id="hud-foot">
       <div class="quick-loot" id="quick-loot">
@@ -144,7 +307,7 @@
         <button type="button" class="ql-btn" onclick="PoE2MapHUD.quickLoot('大货通货', 50, 0)">+50E</button>
         <button type="button" class="hbtn" title="地面掉落 OCR 估价 (Alt+G)" onclick="PoE2MapHUD.triggerGroundScan()">📷扫地</button>
       </div>
-      <span id="hud-whisper" class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">拖动顶部可任意摆位</span>
+      <span id="hud-whisper" class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">拖动顶栏任意摆位</span>
       <span id="hud-lock-hint" class="lock-hint" hidden>🔒已穿透 · Alt+L解锁</span>
     </footer>
   </div>
@@ -152,12 +315,32 @@
   <script>
     (() => {
       "use strict";
+
+      const CAMPAIGN_PREVIEW_FALLBACK = {
+        zone_key: "a1_clearfell",
+        act: "Act 1",
+        act_cn: "第一章",
+        name_cn: "清风原野",
+        route_tip: "沿边缘找营地BOSS贝拉，击杀后拿+10%冰抗再进泥潭巢穴/格雷林",
+        rewards: [{ id: "a1_beira", boss: "腐烂群落的贝拉", label: "永久 +10% 冰霜抗性" }],
+        next_zone: "泥潭巢穴 → 格雷林",
+      };
+
       const S = {
         maps: null,
         ledger: null,
+        config: null,
         fields: { zone: true, timer: true, runs: true, avg: true, mph: true, cost: true, profit: true, div_hr: true, deaths: true, whisper: true },
         layout: "horizontal",
         locked: false,
+        modeOverride: null, // null (auto) | "campaign" | "farming"
+        lastZoneSig: "",
+        campaignActiveChar: "1.0 主号",
+        campaignChars: { "1.0 主号": {} },
+        dismissedTradeIds: new Set(),
+        loggedTradeIds: new Set(),
+        flashText: "",
+        flashUntil: 0,
       };
 
       function api(method, ...args) {
@@ -167,79 +350,162 @@
         return Promise.resolve(null);
       }
 
+      function escHtml(s) {
+        return String(s == null ? "" : s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
       function fmtDur(sec) {
         const s = Math.max(0, Math.floor(Number(sec) || 0));
         return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
       }
 
-      function render() {
-        const wrap = document.getElementById("hud-wrap");
-        if (wrap) {
-          wrap.classList.toggle("vertical", S.layout === "vertical");
-          wrap.classList.toggle("locked", Boolean(S.locked));
+      function getFeatureModules() {
+        if (S.ledger && S.ledger.feature_modules && typeof S.ledger.feature_modules === "object") {
+          return S.ledger.feature_modules;
         }
+        const cfg = S.config || {};
+        return cfg.feature_modules || (cfg.price_patch_options && cfg.price_patch_options.feature_modules) || {};
+      }
+
+      function isCampaignHudEnabled() {
+        const fm = getFeatureModules();
+        return fm.mod_campaign_hud !== false;
+      }
+
+      function isTradeCompanionEnabled() {
+        const fm = getFeatureModules();
+        return fm.mod_trade_companion !== false;
+      }
+
+      function getActiveRealm() {
+        if (S.ledger && S.ledger.realm) return S.ledger.realm;
+        if (S.config && S.config.realm) return S.config.realm;
+        return "global";
+      }
+
+      function getActiveCampaignCheckedMap() {
+        const chars = S.campaignChars && typeof S.campaignChars === "object" ? S.campaignChars : { "1.0 主号": {} };
+        const act = chars[S.campaignActiveChar] ? S.campaignActiveChar : (Object.keys(chars)[0] || "1.0 主号");
+        S.campaignActiveChar = act;
+        if (!chars[act] || typeof chars[act] !== "object") chars[act] = {};
+        S.campaignChars = chars;
+        return chars[act];
+      }
+
+      function getActivePendingTrade() {
+        if (!isTradeCompanionEnabled()) return null;
         const m = S.maps || {};
-        const l = S.ledger || {};
+        const list = Array.isArray(m.pending_trades) ? m.pending_trades : [];
+        for (const t of list) {
+          if (!t || !t.id || t.dismissed || S.dismissedTradeIds.has(t.id)) continue;
+          return t;
+        }
+        return null;
+      }
+
+      function isCampaignModeActive() {
+        if (!isCampaignHudEnabled()) return false;
+        const m = S.maps || {};
+        if (S.modeOverride === "campaign") return true;
+        if (S.modeOverride === "farming") return false;
+        return Boolean(m.is_campaign && m.campaign_zone);
+      }
+
+      function flashFooter(msg, ms = 2600) {
+        S.flashText = String(msg || "");
+        S.flashUntil = Date.now() + ms;
+        renderFooterOnly();
+      }
+
+      function fmtTradePrice(t) {
+        const amt = Number(t.price_amount || 0);
+        if (!amt) return "面议";
+        const c = String(t.price_currency || "").toLowerCase();
+        const shortMap = { divine: "D", exalted: "E", chaos: "C", mirror: "魔镜", annul: "剥离", vaal: "瓦尔", regal: "富豪", alchemy: "点金", gold: "金" };
+        const unit = shortMap[c] || t.price_currency_cn || c || "";
+        return `${amt}${unit}`;
+      }
+
+      function renderCampaignPanel(cz) {
+        const box = document.getElementById("hud-campaign");
+        if (!box) return;
+        const checkedMap = getActiveCampaignCheckedMap();
+        const rewards = Array.isArray(cz.rewards) ? cz.rewards : [];
+        const rewHtml = rewards.length
+          ? rewards.map((r) => {
+              const done = Boolean(checkedMap[r.id]);
+              return (
+                `<label class="camp-rew-chip${done ? " is-done" : ""}" title="${escHtml(`${r.boss || ""} · ${r.label || ""}`)}">` +
+                  `<input type="checkbox" ${done ? "checked" : ""} onchange="PoE2MapHUD.toggleCampaignReward('${escHtml(r.id)}', this.checked)" />` +
+                  `<span>${escHtml(r.label || r.boss || r.id)}</span>` +
+                `</label>`
+              );
+            }).join("")
+          : `<span class="camp-no-rew">本区无永久奖励 · 速通推进</span>`;
+
+        const nextTxt = cz.next_zone ? `下一站 → ${cz.next_zone}` : "";
+        box.innerHTML =
+          `<div class="camp-tip-row" title="${escHtml(cz.route_tip || "")}">` +
+            `<span>🧭</span>` +
+            `<span class="camp-tip-txt">${escHtml(cz.route_tip || "按主线方向快速推进")}</span>` +
+          `</div>` +
+          `<div class="camp-meta-row">` +
+            `<div class="camp-rewards">${rewHtml}</div>` +
+            (nextTxt ? `<span class="camp-next" title="${escHtml(nextTxt)}">${escHtml(nextTxt)}</span>` : "") +
+          `</div>`;
+      }
+
+      function renderTradeStrip(t) {
+        const strip = document.getElementById("hud-trade-strip");
+        if (!strip) return;
+        if (!t) {
+          strip.hidden = true;
+          strip.innerHTML = "";
+          return;
+        }
+        strip.hidden = false;
+        const isBuy = t.direction === "buy";
+        const dirCls = isBuy ? "is-buy" : "is-sell";
+        const dirLbl = isBuy ? "买单" : "卖单";
+        const priceTxt = fmtTradePrice(t);
+        const stashBit = t.stash ? ` · ${t.stash}` : "";
+        const summary = `${t.player || "玩家"} · ${t.item || "物品"} · ${priceTxt}${stashBit}`;
+        const logged = S.loggedTradeIds.has(t.id);
+        const tidAttr = escHtml(t.id);
+
+        strip.innerHTML =
+          `<div class="tr-info" title="${escHtml(t.raw_text || summary)}">` +
+            `<span class="tr-dir ${dirCls}">${dirLbl}</span>` +
+            `<span class="tr-text">${escHtml(summary)}</span>` +
+          `</div>` +
+          `<div class="tr-acts"${S.locked ? " hidden" : ""}>` +
+            `<button type="button" class="tr-btn" title="单动作：发送 /invite ${escHtml(t.player || "")}" onclick="PoE2MapHUD.tradeAction('invite','${tidAttr}')">邀请</button>` +
+            `<button type="button" class="tr-btn" title="单动作：发送 /tradewith ${escHtml(t.player || "")}" onclick="PoE2MapHUD.tradeAction('trade','${tidAttr}')">交易</button>` +
+            `<button type="button" class="tr-btn" title="单动作：回复稍等 1 分钟" onclick="PoE2MapHUD.tradeAction('wait','${tidAttr}')">稍等</button>` +
+            `<button type="button" class="tr-btn" title="单动作：发送感谢密语" onclick="PoE2MapHUD.tradeAction('thanks','${tidAttr}')">感谢</button>` +
+            `<button type="button" class="tr-btn is-log${logged ? " is-done" : ""}" title="${isBuy ? "记入交易买入支出" : "记入交易卖出收益"}" onclick="PoE2MapHUD.logTrade('${tidAttr}')">${logged ? "✓已记" : "+记账"}</button>` +
+            `<button type="button" class="tr-btn is-close" title="忽略此交易单" onclick="PoE2MapHUD.dismissTrade('${tidAttr}')">✕</button>` +
+          `</div>`;
+      }
+
+      function renderFooterOnly() {
+        const m = S.maps || {};
         const f = S.fields || {};
-
-        const dot = document.getElementById("hud-dot");
-        if (dot) dot.classList.toggle("inmap", Boolean(m.in_map));
-
-        const zEl = document.getElementById("hud-zone");
-        if (zEl) {
-          zEl.hidden = f.zone === false;
-          zEl.textContent = m.active_run ? m.active_run.zone : (m.current_zone || "等待进图…");
-        }
-        const stEl = document.getElementById("hud-strat");
-        if (stEl && l.active_strategy) {
-          stEl.textContent = `${l.active_strategy.name} (${l.cost_per_map_ex || 0}E/图)`;
-        }
-
-        const cells = [];
-        if (f.timer !== false) {
-          const elap = m.active_run ? (m.active_run.start_ts ? Math.max(0, Math.floor(Date.now() / 1000 - m.active_run.start_ts)) : (m.active_run.elapsed_sec || 0)) : 0;
-          cells.push(`<div class="m-cell"><span class="m-lbl">当前耗时</span><span class="m-val mono c-gold" id="live-sw">${fmtDur(elap)}</span></div>`);
-        }
-        if (f.runs !== false) {
-          cells.push(`<div class="m-cell"><span class="m-lbl">本轮图数</span><span class="m-val mono">${l.session_runs ?? m.run_count ?? 0}</span></div>`);
-        }
-        if (f.avg !== false) {
-          cells.push(`<div class="m-cell"><span class="m-lbl">均耗</span><span class="m-val mono c-cyan">${fmtDur(m.avg_sec || 0)}</span></div>`);
-        }
-        if (f.mph !== false) {
-          cells.push(`<div class="m-cell"><span class="m-lbl">效率</span><span class="m-val mono">${Number(m.maps_per_hour || 0).toFixed(1)}/h</span></div>`);
-        }
-        if (f.cost !== false) {
-          cells.push(`<div class="m-cell"><span class="m-lbl">总消耗</span><span class="m-val mono c-red">-${Number(l.total_cost_div || 0).toFixed(2)}D</span></div>`);
-        }
-        if (f.profit !== false) {
-          const nd = Number(l.net_div || 0);
-          cells.push(`<div class="m-cell"><span class="m-lbl">净收益</span><span class="m-val mono ${nd >= 0 ? "c-em" : "c-red"}">${nd >= 0 ? "+" : ""}${nd.toFixed(2)}D</span></div>`);
-        }
-        if (f.div_hr !== false) {
-          const dhr = Number(l.div_per_hour || 0);
-          cells.push(`<div class="m-cell"><span class="m-lbl">实时时薪</span><span class="m-val mono c-gold">${dhr >= 0 ? "+" : ""}${dhr.toFixed(2)} D/h</span></div>`);
-        }
-        if (f.deaths !== false) {
-          const dead = Number(m.total_deaths || 0);
-          cells.push(`<div class="m-cell"><span class="m-lbl">阵亡</span><span class="m-val mono ${dead > 0 ? "c-red" : "c-em"}">${dead}</span></div>`);
-        }
-
-        const box = document.getElementById("hud-metrics");
-        if (box) box.innerHTML = cells.join("") || `<div class="m-cell"><span class="m-lbl">请在设置勾选显示项</span></div>`;
-
-        const lockBtn = document.getElementById("btn-lock");
-        if (lockBtn) {
-          lockBtn.classList.toggle("lock-on", S.locked);
-          lockBtn.textContent = S.locked ? "🔓已穿透" : "🔒穿透";
-        }
         const ql = document.getElementById("quick-loot");
         const lhint = document.getElementById("hud-lock-hint");
         const wh = document.getElementById("hud-whisper");
         if (ql) ql.hidden = S.locked;
         if (lhint) lhint.hidden = !S.locked;
         if (wh) {
-          if (f.whisper !== false && m.recent_whispers && m.recent_whispers.length && m.recent_whispers[0].is_trade) {
+          if (S.flashText && Date.now() < S.flashUntil) {
+            wh.textContent = S.flashText;
+            wh.style.color = "#4ADE80";
+          } else if (f.whisper !== false && m.recent_whispers && m.recent_whispers.length && m.recent_whispers[0].is_trade) {
             wh.textContent = `💬 @${m.recent_whispers[0].sender}`;
             wh.style.color = "#F3CE84";
           } else {
@@ -249,14 +515,153 @@
         }
       }
 
+      function render() {
+        const wrap = document.getElementById("hud-wrap");
+        const m = S.maps || {};
+        const l = S.ledger || {};
+        const f = S.fields || {};
+        const campEnabled = isCampaignHudEnabled();
+        const campMode = isCampaignModeActive();
+        const activeTrade = getActivePendingTrade();
+
+        if (wrap) {
+          wrap.classList.toggle("vertical", S.layout === "vertical");
+          wrap.classList.toggle("locked", Boolean(S.locked));
+          wrap.classList.toggle("mode-campaign", campMode);
+          wrap.classList.toggle("has-trade", Boolean(activeTrade));
+        }
+
+        const modeBtn = document.getElementById("btn-mode-toggle");
+        if (modeBtn) {
+          modeBtn.hidden = !campEnabled;
+          modeBtn.classList.toggle("mode-on", campMode);
+          modeBtn.textContent = campMode ? "刷图" : "开荒";
+          modeBtn.title = campMode ? "切回异界刷图收益视图" : "预览/切换 1.0 开荒跟图视图";
+        }
+
+        const dot = document.getElementById("hud-dot");
+        if (dot) {
+          dot.classList.toggle("inmap", !campMode && Boolean(m.in_map));
+          dot.classList.toggle("campaign", campMode);
+        }
+
+        const zEl = document.getElementById("hud-zone");
+        const stEl = document.getElementById("hud-strat");
+        const metricsBox = document.getElementById("hud-metrics");
+        const campBox = document.getElementById("hud-campaign");
+
+        if (campMode) {
+          const cz = (m.campaign_zone && typeof m.campaign_zone === "object") ? m.campaign_zone : CAMPAIGN_PREVIEW_FALLBACK;
+          if (zEl) {
+            zEl.hidden = f.zone === false;
+            zEl.textContent = `${cz.act || "Act 1"} · ${cz.name_cn || "开荒区域"}`;
+          }
+          if (stEl) {
+            const isPreview = !(m.is_campaign && m.campaign_zone);
+            stEl.textContent = isPreview ? "开荒预览" : `${S.campaignActiveChar}`;
+          }
+          if (metricsBox) metricsBox.hidden = true;
+          if (campBox) campBox.hidden = false;
+          renderCampaignPanel(cz);
+        } else {
+          if (zEl) {
+            zEl.hidden = f.zone === false;
+            zEl.textContent = m.active_run ? m.active_run.zone : (m.current_zone || "等待进图…");
+          }
+          if (stEl && l.active_strategy) {
+            stEl.textContent = `${l.active_strategy.name} (${l.cost_per_map_ex || 0}E/图)`;
+          }
+          if (campBox) campBox.hidden = true;
+          if (metricsBox) metricsBox.hidden = false;
+
+          const cells = [];
+          if (f.timer !== false) {
+            const elap = m.active_run ? (m.active_run.start_ts ? Math.max(0, Math.floor(Date.now() / 1000 - m.active_run.start_ts)) : (m.active_run.elapsed_sec || 0)) : 0;
+            cells.push(`<div class="m-cell"><span class="m-lbl">当前耗时</span><span class="m-val mono c-gold" id="live-sw">${fmtDur(elap)}</span></div>`);
+          }
+          if (f.runs !== false) {
+            cells.push(`<div class="m-cell"><span class="m-lbl">本轮图数</span><span class="m-val mono">${l.session_runs ?? m.run_count ?? 0}</span></div>`);
+          }
+          if (f.avg !== false) {
+            cells.push(`<div class="m-cell"><span class="m-lbl">均耗</span><span class="m-val mono c-cyan">${fmtDur(m.avg_sec || 0)}</span></div>`);
+          }
+          if (f.mph !== false) {
+            cells.push(`<div class="m-cell"><span class="m-lbl">效率</span><span class="m-val mono">${Number(m.maps_per_hour || 0).toFixed(1)}/h</span></div>`);
+          }
+          if (f.cost !== false) {
+            cells.push(`<div class="m-cell"><span class="m-lbl">总消耗</span><span class="m-val mono c-red">-${Number(l.total_cost_div || 0).toFixed(2)}D</span></div>`);
+          }
+          if (f.profit !== false) {
+            const nd = Number(l.net_div || 0);
+            const ts = l.trade_summary || {};
+            const tip = (ts.sell_count || ts.buy_count)
+              ? `刷图 ${Number(ts.farm_net_div || 0).toFixed(2)}D · 交易卖 +${Number(ts.sell_div || 0).toFixed(2)}D / 买 -${Number(ts.buy_div || 0).toFixed(2)}D`
+              : "净收益";
+            cells.push(`<div class="m-cell" title="${escHtml(tip)}"><span class="m-lbl">净收益</span><span class="m-val mono ${nd >= 0 ? "c-em" : "c-red"}">${nd >= 0 ? "+" : ""}${nd.toFixed(2)}D</span></div>`);
+          }
+          if (f.div_hr !== false) {
+            const dhr = Number(l.div_per_hour || 0);
+            cells.push(`<div class="m-cell"><span class="m-lbl">实时时薪</span><span class="m-val mono c-gold">${dhr >= 0 ? "+" : ""}${dhr.toFixed(2)} D/h</span></div>`);
+          }
+          if (f.deaths !== false) {
+            const dead = Number(m.total_deaths || 0);
+            cells.push(`<div class="m-cell"><span class="m-lbl">阵亡</span><span class="m-val mono ${dead > 0 ? "c-red" : "c-em"}">${dead}</span></div>`);
+          }
+          if (metricsBox) {
+            metricsBox.innerHTML = cells.join("") || `<div class="m-cell"><span class="m-lbl">请在设置勾选显示项</span></div>`;
+          }
+        }
+
+        renderTradeStrip(activeTrade);
+
+        const lockBtn = document.getElementById("btn-lock");
+        if (lockBtn) {
+          lockBtn.classList.toggle("lock-on", S.locked);
+          lockBtn.textContent = S.locked ? "🔓已穿透" : "🔒穿透";
+        }
+        renderFooterOnly();
+      }
+
+      function syncCampaignStateFromPayload(payload) {
+        const cs = payload && payload.ledger && payload.ledger.campaign_state;
+        if (cs && typeof cs === "object") {
+          if (cs.chars && typeof cs.chars === "object") {
+            S.campaignChars = JSON.parse(JSON.stringify(cs.chars));
+          }
+          if (cs.active_char) {
+            S.campaignActiveChar = String(cs.active_char);
+          }
+        }
+      }
+
       function onHudUpdate(payload) {
         if (!payload) return;
-        if (payload.maps) S.maps = payload.maps;
-        if (payload.ledger) S.ledger = payload.ledger;
+        if (payload.maps) {
+          S.maps = payload.maps;
+          const m = payload.maps;
+          const zoneSig = `${Boolean(m.is_campaign)}|${(m.campaign_zone && m.campaign_zone.zone_key) || ""}|${Boolean(m.in_map)}|${m.current_zone || ""}`;
+          // 进入异界刷图或切换至新剧情区域时自动解除手动覆盖，回归自动跟图
+          if (m.in_map && !m.is_campaign) {
+            S.modeOverride = null;
+          } else if (S.lastZoneSig && zoneSig !== S.lastZoneSig) {
+            S.modeOverride = null;
+          }
+          S.lastZoneSig = zoneSig;
+        }
+        if (payload.ledger) {
+          S.ledger = payload.ledger;
+          syncCampaignStateFromPayload(payload);
+        }
+        if (payload.config) S.config = payload.config;
         if (payload.fields) S.fields = payload.fields;
         if (payload.layout) S.layout = payload.layout;
         if (typeof payload.locked === "boolean") S.locked = payload.locked;
         render();
+      }
+
+      function findPendingTradeById(tid) {
+        const list = (S.maps && Array.isArray(S.maps.pending_trades)) ? S.maps.pending_trades : [];
+        return list.find((x) => x && x.id === tid) || getActivePendingTrade();
       }
 
       // 鼠标松开后通知后端保存最新窗口坐标（实现游戏内随意摆位持久化）
@@ -270,15 +675,105 @@
         if (sw && m && m.active_run && m.active_run.start_ts) {
           sw.textContent = fmtDur(Math.max(0, Math.floor(Date.now() / 1000 - m.active_run.start_ts)));
         }
+        if (S.flashText && Date.now() >= S.flashUntil) {
+          S.flashText = "";
+          renderFooterOnly();
+        }
       }, 1000);
 
       async function boot() {
         const st = await api("get_hud_state");
         if (st) onHudUpdate(st);
+        try {
+          const b = await api("get_boot_state");
+          if (b && b.config) {
+            S.config = b.config;
+            if (b.config.campaign_chars && typeof b.config.campaign_chars === "object") {
+              S.campaignChars = JSON.parse(JSON.stringify(b.config.campaign_chars));
+            }
+            if (b.config.campaign_active_char) {
+              S.campaignActiveChar = String(b.config.campaign_active_char);
+            }
+            render();
+          }
+        } catch (_) {}
       }
 
       window.PoE2MapHUD = {
         onHudUpdate,
+        toggleViewMode: () => {
+          if (!isCampaignHudEnabled()) return;
+          const currentlyCamp = isCampaignModeActive();
+          S.modeOverride = currentlyCamp ? "farming" : "campaign";
+          render();
+        },
+        toggleCampaignReward: async (rewardId, done) => {
+          if (!rewardId) return;
+          const checkedMap = getActiveCampaignCheckedMap();
+          checkedMap[rewardId] = Boolean(done);
+          render();
+          const res = await api("update_config", { campaign_chars: S.campaignChars });
+          if (res && res.config) {
+            S.config = res.config;
+          }
+          flashFooter(done ? "✓ 开荒奖励已同步保存" : "已取消勾选该奖励");
+        },
+        tradeAction: async (action, tid) => {
+          const t = findPendingTradeById(tid);
+          if (!t || !t.player) return;
+          const realm = getActiveRealm();
+          const fallbackCmdMap = {
+            invite: `/invite ${t.player}`,
+            trade: `/tradewith ${t.player}`,
+            wait: `@${t.player} ${realm === "cn" ? "稍等1分钟，刷完图就回藏身处" : "1 min, in map"}`,
+            thanks: `@${t.player} ${realm === "cn" ? "谢谢老板，祝出魔镜！" : "ty, gl!"}`,
+          };
+          const hasBridge = window.pywebview && window.pywebview.api && typeof window.pywebview.api.send_trade_action === "function";
+          if (hasBridge) {
+            const res = await api("send_trade_action", action, t.player, realm);
+            if (res && res.message) {
+              flashFooter(res.message);
+            } else {
+              flashFooter(`✓ 已执行 ${action} → @${t.player}`);
+            }
+          } else {
+            const cmd = fallbackCmdMap[action] || "";
+            if (cmd) await api("copy_text", cmd);
+            flashFooter(`📋 已复制: ${cmd}`);
+          }
+        },
+        logTrade: async (tid) => {
+          const t = findPendingTradeById(tid);
+          if (!t) return;
+          if (S.loggedTradeIds.has(t.id)) {
+            flashFooter("该笔交易已记过账");
+            return;
+          }
+          const isBuy = t.direction === "buy";
+          const src = isBuy ? "trade_buy" : "trade_sell";
+          const lbl = `${isBuy ? "[买]" : "[卖]"} ${t.item || "交易物品"}${t.player ? ` (${t.player})` : ""}`.slice(0, 64);
+          const cur = String(t.price_currency || "").toLowerCase();
+          const amt = Number(t.price_amount || 0);
+          let exVal = 0;
+          let divVal = 0;
+          if (cur === "divine" && amt > 0) {
+            divVal = amt;
+          } else if (cur === "exalted" && amt > 0) {
+            exVal = amt;
+          } else {
+            exVal = Number(t.price_exalted_est || 0);
+          }
+          S.loggedTradeIds.add(t.id);
+          const res = await api("farming_add_loot", lbl, exVal, divVal, src);
+          if (res) onHudUpdate(res);
+          else render();
+          flashFooter(`✓ 已记账 ${isBuy ? "-" : "+"}${fmtTradePrice(t)}`);
+        },
+        dismissTrade: (tid) => {
+          const t = findPendingTradeById(tid);
+          if (t && t.id) S.dismissedTradeIds.add(t.id);
+          render();
+        },
         toggleLock: async () => {
           const res = await api("set_hud_locked", !S.locked);
           if (res) onHudUpdate(res);

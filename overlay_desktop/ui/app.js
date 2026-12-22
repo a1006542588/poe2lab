@@ -3,14 +3,15 @@
    ========================================================================== */
 
 (function () {
-  const TABS = ["price", "maps", "stash", "patches", "community", "macros", "campaign", "settings", "manual"];
+  const TABS = ["price", "maps", "stash", "patches", "community", "modules", "macros", "campaign", "settings", "manual"];
 
   const VIEW_META = {
-    price: ["查价与 AI 识装", "Ctrl+D 多档查价 · Alt+X 截图识装 · Alt+G 地面估价"],
-    maps: ["刷图 HUD 与收益榜", "Client.txt 实时计时 · 透明穿透 HUD · 1.0 全服搬砖榜"],
+    price: ["查价与 AI 识装", "Ctrl+D 多档查价 · 词缀价值拆解 · Alt+X 截图识装 · Alt+G 祭祀/地面估价"],
+    maps: ["刷图 HUD 与收益榜", "Client.txt 实时计时 · 透明穿透 HUD · 开荒跟图与交易账本"],
     stash: ["仓库估值与盯盘", "公开仓直拉 · Alt+V AI 扫私人仓 · 通货/暗金价格提醒"],
-    patches: ["客户端补丁工坊", "国际服完整汉化 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 航海挖坟直显 · 自动刷价"],
+    patches: ["客户端补丁工坊", "国际服完整汉化 · 航海33符文Banana图标 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 自动刷价"],
     community: ["社区分享中心", "玩家共建 · 国服物价表 · 补丁配置 · 掉落过滤 · BD 构筑 · 引路石正则 · 伤害公式"],
+    modules: ["自由功能模块中心", "开源社区按需启停 · 词缀拆解 · 祭祀/探险扫价 · 灵魂之井选词 · 开荒跟图 HUD · 密语交易管家"],
     macros: ["指令 · 正则 · 换汇", "单键单动作指令 · 引路石双语避坑正则 · 实时汇率换算"],
     campaign: ["1.0 开荒奖励清单", "Alt+C 随时呼出核对永久天赋点、精魂与元素抗性"],
     settings: ["双服 · 热键 · 构筑", "国际服/国服配置 · 全局热键诊断 · PoB2 换装算伤"],
@@ -289,6 +290,9 @@
     }
     if (t === "community") {
       window.PoE2DesktopCommunity && window.PoE2DesktopCommunity.onTabActivated();
+    }
+    if (t === "modules") {
+      window.PoE2FeatureModules && window.PoE2FeatureModules.onTabActivated();
     }
     if (t === "settings") refreshHotkeys();
   }
@@ -1572,10 +1576,11 @@
 
   /* ==================== v2.6.0 Native In-Game Full Functional Patch Suite ==================== */
   const PP_MODULE_GROUPS = {
+    sailing: ["pp-inc-expedition-runes", "pp-inc-ocean-rumours"],
     visuals: ["pp-inc-map-icons", "pp-inc-tablet-icons", "pp-inc-uncut-gems", "pp-inc-arabic-numerals"],
     prices: ["pp-inc-uniques", "pp-inc-currency", "pp-inc-tablets", "pp-inc-gems"],
     affixes: ["pp-inc-affix", "pp-inc-map-danger", "pp-inc-expedition"],
-    qol: ["pp-inc-ocean-rumours", "pp-inc-minimap", "pp-inc-mechanics", "pp-inc-qol"],
+    qol: ["pp-inc-minimap", "pp-inc-mechanics", "pp-inc-qol"],
   };
 
   const PRICE_PATCH_PRESETS = {
@@ -1597,6 +1602,8 @@
       include_affix_tiers: true,
       include_expedition_trials: true,
       include_ocean_rumours: true,
+      include_expedition_runes: true,
+      expedition_rune_style: "banana_art",
       include_minimap_boost: true,
       include_item_purposes: true,
       include_craft_bases: true,
@@ -1622,6 +1629,8 @@
       include_affix_tiers: true,
       include_expedition_trials: true,
       include_ocean_rumours: true,
+      include_expedition_runes: true,
+      expedition_rune_style: "banana_art",
       include_minimap_boost: true,
       include_item_purposes: false,
       include_craft_bases: false,
@@ -1647,6 +1656,8 @@
       include_affix_tiers: false,
       include_expedition_trials: false,
       include_ocean_rumours: true,
+      include_expedition_runes: true,
+      expedition_rune_style: "banana_art",
       include_minimap_boost: false,
       include_item_purposes: false,
       include_craft_bases: false,
@@ -2160,6 +2171,9 @@
     const expOn = Boolean(document.getElementById("pp-inc-expedition")?.checked);
     const oceanEl = document.getElementById("pp-inc-ocean-rumours");
     const oceanOn = oceanEl ? Boolean(oceanEl.checked) : true;
+    const expRunesEl = document.getElementById("pp-inc-expedition-runes");
+    const expRunesOn = expRunesEl ? Boolean(expRunesEl.checked) : true;
+    const expRuneStyleRaw = String(document.getElementById("pp-exp-rune-style")?.value || "banana_art");
     const miniOn = Boolean(document.getElementById("pp-inc-minimap")?.checked);
     const mechOn = Boolean(document.getElementById("pp-inc-mechanics")?.checked);
     const qolOn = Boolean(document.getElementById("pp-inc-qol")?.checked);
@@ -2188,6 +2202,8 @@
       include_affix_tiers: affixOn,
       include_expedition_trials: expOn,
       include_ocean_rumours: oceanOn,
+      include_expedition_runes: expRunesOn,
+      expedition_rune_style: expRuneStyleRaw === "classic_overlay" ? "classic_overlay" : "banana_art",
       include_minimap_boost: miniOn,
       include_item_purposes: mechOn,
       include_craft_bases: qolOn,
@@ -2206,6 +2222,10 @@
       custom_prices: (window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getCustomPricesConfig === "function")
         ? window.PoE2CustomPrices.getCustomPricesConfig()
         : (STATE.config?.price_patch_options?.custom_prices || undefined),
+      feature_modules: (window.PoE2FeatureModules && typeof window.PoE2FeatureModules.getModulesState === "function")
+        ? window.PoE2FeatureModules.getModulesState()
+        : (STATE.config?.price_patch_options?.feature_modules || STATE.config?.feature_modules || undefined),
+      scan_scene_mode: STATE.config?.price_patch_options?.scan_scene_mode || STATE.config?.scan_scene_mode || undefined,
     };
   }
 
@@ -2360,7 +2380,7 @@
     const matchKeys = [
       "include_map_icons", "include_tablet_icons", "include_uncut_gems", "include_arabic_numerals",
       "icon_show_price", "include_currency", "include_uniques", "include_tablets", "include_gems",
-      "include_map_hazards", "include_affix_tiers", "include_expedition_trials", "include_ocean_rumours",
+      "include_map_hazards", "include_affix_tiers", "include_expedition_trials", "include_ocean_rumours", "include_expedition_runes",
       "include_minimap_boost", "include_item_purposes", "include_craft_bases", "csd_mode",
     ];
     let activePreset = "";
@@ -2379,6 +2399,8 @@
     try {
       const opts = Object.assign({}, _readPricePatchFormOpts());
       delete opts.custom_prices;
+      delete opts.feature_modules;
+      delete opts.scan_scene_mode;
       return JSON.stringify(opts);
     } catch {
       return "";
@@ -2485,6 +2507,8 @@
     setChk("pp-inc-affix", opts.include_affix_tiers);
     setChk("pp-inc-expedition", opts.include_expedition_trials);
     setChk("pp-inc-ocean-rumours", opts.include_ocean_rumours !== undefined ? opts.include_ocean_rumours : true);
+    setChk("pp-inc-expedition-runes", opts.include_expedition_runes !== undefined ? opts.include_expedition_runes : true);
+    setVal("pp-exp-rune-style", opts.expedition_rune_style || "banana_art");
     setChk("pp-inc-minimap", opts.include_minimap_boost);
     setChk("pp-inc-mechanics", opts.include_item_purposes);
     setChk("pp-inc-qol", opts.include_craft_bases);
@@ -8017,7 +8041,15 @@
       switchSubTab("stash", "bag");
       ensureTabletGuideRendered(payload?.guide);
     },
-    onMapSnapshot: (snap) => renderMaps(snap),
+    onMapSnapshot: (snap) => {
+      STATE.maps = snap;
+      renderMaps(snap);
+      if (STATE.activeTab === "modules" && window.PoE2FeatureModules) {
+        window.PoE2FeatureModules.onTabActivated();
+      }
+    },
+    getState: () => STATE,
+    toast,
     onTradeWhisper: (w) => {
       showTradeWhisperBar(w);
       toast(`收到交易密语 @${w.sender}`);

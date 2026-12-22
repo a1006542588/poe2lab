@@ -49,6 +49,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span class="nav-tab-label">社区分享</span>
           </button>
+          <button type="button" class="nav-tab" id="tab-modules" role="tab" aria-selected="false" aria-controls="panel-modules" tabindex="-1" data-tab="modules" title="自由功能模块开关 · 词缀拆解 · 祭祀扫价 · 灵魂之井选词 · 开荒跟图 HUD · 密语交易管家">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span class="nav-tab-label">自由功能模块</span>
+          </button>
           <button type="button" class="nav-tab" id="tab-macros" role="tab" aria-selected="false" aria-controls="panel-macros" tabindex="-1" data-tab="macros" title="快捷指令与正则">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             <span class="nav-tab-label">指令 · 正则 · 换汇</span>
@@ -799,6 +803,47 @@
                   </div>
                 </article>
 
+                <!-- Featured Card: Sailing & Grand Expedition 33-Rune Banana Overhaul -->
+                <article class="pp-sailing-card" id="pp-sailing-card">
+                  <div class="pp-mod-head">
+                    <div class="pp-mod-title-row">
+                      <span style="font-size:15px" aria-hidden="true">⚓</span>
+                      <h2 class="pp-mod-title">航海炸坟专精 · 33 符文图标 + 20 岛直显</h2>
+                      <span class="pill pill-gold" style="font-size:10.5px">Banana 精绘重绘</span>
+                      <span class="pp-mod-count mono" id="pp-grp-count-sailing">2/2</span>
+                    </div>
+                    <input type="checkbox" role="switch" class="pp-switch" data-pp-group="sailing" checked aria-label="开关全部航海炸坟专精补丁" onchange="PoE2OverlayUI.togglePatchModuleGroup('sailing', this.checked)" />
+                  </div>
+                  <p class="pp-mod-sub">石碑底部符文条 &amp; 符文配方书全 33 枚图标（标清 + 4K 共 132 张）叠加分色 2 字大字，排炸药免悬停一眼秒认；海图日志直显 20 岛挖坟 / BOSS / 商人类型（双服通用）</p>
+                  <button type="button" class="pp-sailing-preview-btn" onclick="window.PoE2FeatureModules && PoE2FeatureModules.openExpedition33RuneModal()" title="点击查看全部 33 枚航海符文对照表">
+                    <img src="expedition_runes_preview.png" alt="航海炸坟 33 符文 Banana 重绘实机效果预览：护盾、破防、腐血、护甲、合怪、结界、掉宝、强化" />
+                  </button>
+                  <div class="pp-sailing-controls">
+                    <div class="pp-chip-group" style="margin:0">
+                      <label class="pp-mod-chip" title="重绘全 33 枚先祖秘藏符文图标（10 稀有大符文 + 23 普通符文，覆盖石碑条与配方书标清/4K 共 132 张）">
+                        <input type="checkbox" id="pp-inc-expedition-runes" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>33 符文图标中文直显</span>
+                      </label>
+                      <label class="pp-mod-chip" title="未知水域全 20 张海洋岛屿传闻直显副本类型（11 挖坟 / 4 BOSS / 5 传奇商人），换日志秒数挖坟配奥杜尔之传说">
+                        <input type="checkbox" id="pp-inc-ocean-rumours" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>20 岛传闻直显挖坟</span>
+                      </label>
+                    </div>
+                    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+                      <select id="pp-exp-rune-style" style="width:auto;min-width:168px;padding:4px 8px;font-size:11.5px" onchange="PoE2OverlayUI.onPatchOptionChanged()" title="选择航海 33 枚符文图标美术风格">
+                        <option value="banana_art" selected>Banana 精绘徽记 + 中文（推荐）</option>
+                        <option value="classic_overlay">原版卢恩符号 + 2 字中文</option>
+                      </select>
+                      <button type="button" class="pp-mod-link" onclick="window.PoE2FeatureModules && PoE2FeatureModules.openExpedition33RuneModal()">
+                        <span>全 33 符文对照表</span>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+
                 <!-- 2x2 Module Cards -->
                 <div class="pp-module-grid">
                   <!-- Module 1: Visual Icons & Arabic Numerals -->
@@ -922,17 +967,12 @@
                     <div class="pp-mod-head">
                       <div class="pp-mod-title-row">
                         <h2 class="pp-mod-title">小地图与效率百科</h2>
-                        <span class="pp-mod-count mono" id="pp-grp-count-qol">4/4</span>
+                        <span class="pp-mod-count mono" id="pp-grp-count-qol">3/3</span>
                       </div>
                       <input type="checkbox" role="switch" class="pp-switch" data-pp-group="qol" checked aria-label="开关全部小地图与效率百科模块" onchange="PoE2OverlayUI.togglePatchModuleGroup('qol', this.checked)" />
                     </div>
-                    <p class="pp-mod-sub">航海挖坟直显 · 图标放大 · 预兆百科与毕业底材</p>
+                    <p class="pp-mod-sub">图标放大 · 预兆百科与毕业做装底材高亮</p>
                     <div class="pp-chip-group">
-                      <label class="pp-mod-chip" title="未知水域全 20 张海洋岛屿传闻直显副本类型（11 挖坟 / 4 BOSS / 5 传奇商人），换日志秒数挖坟配奥杜尔之传说">
-                        <input type="checkbox" id="pp-inc-ocean-rumours" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
-                        <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-                        <span>航海挖坟直显</span>
-                      </label>
                       <label class="pp-mod-chip" title="无损放大稀有怪、首领、裂隙、祭祀、精髓与保险箱图标">
                         <input type="checkbox" id="pp-inc-minimap" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
                         <svg class="pp-chip-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
@@ -1864,6 +1904,11 @@
           </div>
         </section>
 
+        <!-- ==================== PANEL: 自由功能模块中心 ==================== -->
+        <section class="tab-panel" id="panel-modules" role="tabpanel" aria-labelledby="tab-modules">
+          <div id="panel-modules-body" class="stack" style="gap:14px"></div>
+        </section>
+
         <!-- ==================== PANEL 8: 使用说明与排障 ==================== -->
         <section class="tab-panel" id="panel-manual" role="tabpanel" aria-labelledby="tab-manual">
           <div class="grid-2">
@@ -2317,6 +2362,7 @@
   <script src="filter_pro.js"></script>
   <script src="custom_prices_ui.js"></script>
   <script src="community_desktop.js"></script>
+  <script src="feature_modules_ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

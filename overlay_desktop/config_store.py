@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.3"
-HOTFIX_VERSION = "2.10.4.0"
-PATCH_ENGINE_VERSION = "2.10.3.1"
-PATCH_ENGINE_SUMMARY = "① 新增物价补丁「通货单位与多币阶梯自定义」：自由开关神圣石(D)/混沌石(C)/崇高石(E)、按通货面值自定义阶梯切换门槛与中英文单位字，实时查看当前 D:E / D:C / C:E 汇率与名牌效果预览；② 完整覆盖 1.0 熔炉印记/先驱碑牌/传奇暗金/引路石与图标底价。"
+HOTFIX_VERSION = "2.10.5.0"
+PATCH_ENGINE_VERSION = "2.10.5.0"
+PATCH_ENGINE_SUMMARY = "① 新增「航海炸坟 33 枚符文图标 Banana 精致重绘 + 2 字分色中文直显」（石碑条+配方书标清/4K 共 132 张，双服通用）；② 新增「自由功能模块中心」自由开关词缀价值拆解、祭祀/探险扫价、灵魂之井选词、开荒跟图 HUD 与合规密语交易管家。"
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -138,6 +138,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "include_affix_tiers": True,
         "include_expedition_trials": True,
         "include_ocean_rumours": True,
+        "include_expedition_runes": True,
+        "expedition_rune_style": "banana_art",
+        "feature_modules": {
+            "mod_affix_valuation": True,
+            "mod_ritual_expedition_scan": True,
+            "mod_well_of_souls": True,
+            "mod_campaign_hud": True,
+            "mod_trade_companion": True,
+        },
         "include_minimap_boost": True,
         "include_item_purposes": True,
         "include_craft_bases": True,

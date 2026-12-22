@@ -2,9 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <title>流放实验室 · 地面掉落实时估价</title>
+  <title>流放实验室 · 多场景实时扫价与决策 (Alt+G)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    input, textarea { user-select: text; }
     html, body {
       width: 100%; height: 100%; overflow: hidden;
       background: #0B0910;
@@ -14,70 +15,289 @@
     .mono { font-family: "Cascadia Mono", Consolas, monospace; }
     .shell {
       width: 100%; height: 100%;
-      background: linear-gradient(180deg, rgba(20, 17, 29, 0.96), rgba(11, 9, 16, 0.98));
+      background: linear-gradient(180deg, rgba(22, 18, 32, 0.97), rgba(10, 8, 15, 0.99));
       border: 1.5px solid rgba(226, 178, 94, 0.65);
       border-radius: 12px;
       display: flex; flex-direction: column; overflow: hidden;
     }
     .bar {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 8px 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 7px 10px;
       background: rgba(216, 168, 90, 0.14);
       border-bottom: 1px solid rgba(216, 168, 90, 0.28);
       cursor: move;
+      flex-shrink: 0;
     }
-    .title { font-size: 13px; font-weight: 800; color: #F7D896; }
+    .title {
+      font-size: 12.5px; font-weight: 800; color: #F7D896;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
     .total-badge {
-      padding: 2px 9px; border-radius: 999px;
+      padding: 2px 8px; border-radius: 999px;
       background: rgba(74, 222, 128, 0.16); border: 1px solid rgba(74, 222, 128, 0.5);
-      color: #4ADE80; font-size: 12px; font-weight: 800;
+      color: #4ADE80; font-size: 11px; font-weight: 800;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .total-badge.wos {
+      background: rgba(167, 139, 250, 0.18); border-color: rgba(167, 139, 250, 0.55);
+      color: #DDD6FE;
+    }
+    .mode-bar {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+      padding: 5px 8px;
+      background: rgba(0, 0, 0, 0.34);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+    }
+    .mode-pill {
+      padding: 4px 2px; border-radius: 6px;
+      font-size: 11px; font-weight: 700; text-align: center;
+      color: #B7AFA2; background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      cursor: pointer; transition: all 0.14s ease;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .mode-pill:hover {
+      color: #FAF4E8; background: rgba(226, 178, 94, 0.14);
+      border-color: rgba(226, 178, 94, 0.36);
+    }
+    .mode-pill.active {
+      color: #1A1308;
+      background: linear-gradient(180deg, #F0C978, #C7923E);
+      border-color: #FADFA0;
+      box-shadow: 0 0 10px rgba(226, 178, 94, 0.35);
+    }
+    .mode-pill.disabled-mod {
+      opacity: 0.38; cursor: not-allowed;
+    }
+    .scene-strip {
+      display: none; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 5px 10px;
+      background: rgba(92, 199, 191, 0.08);
+      border-bottom: 1px solid rgba(92, 199, 191, 0.22);
+      flex-shrink: 0; flex-wrap: wrap;
+    }
+    .scene-strip.ritual {
+      background: linear-gradient(90deg, rgba(244, 63, 94, 0.14), rgba(226, 178, 94, 0.10));
+      border-bottom-color: rgba(251, 113, 133, 0.34);
+    }
+    .scene-strip.expedition {
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.14), rgba(226, 178, 94, 0.08));
+      border-bottom-color: rgba(56, 189, 248, 0.34);
+    }
+    .scene-strip.well_of_souls {
+      background: linear-gradient(90deg, rgba(168, 85, 247, 0.16), rgba(45, 212, 191, 0.10));
+      border-bottom-color: rgba(168, 85, 247, 0.36);
+    }
+    .scene-tags { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+    .scene-badge {
+      font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.10); color: #FDE68A;
+      border: 1px solid rgba(253, 230, 138, 0.35);
+    }
+    .scene-strip.ritual .scene-badge { color: #FECDD3; border-color: rgba(251, 113, 133, 0.55); background: rgba(244, 63, 94, 0.20); }
+    .scene-strip.expedition .scene-badge { color: #BAE6FD; border-color: rgba(56, 189, 248, 0.50); background: rgba(56, 189, 248, 0.18); }
+    .scene-strip.well_of_souls .scene-badge { color: #E9D5FF; border-color: rgba(192, 132, 252, 0.55); background: rgba(147, 51, 234, 0.22); }
+    .cp-badge {
+      font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+      background: rgba(250, 204, 21, 0.16); color: #FDE047;
+      border: 1px solid rgba(250, 204, 21, 0.45);
+    }
+    .source-sub {
+      width: 100%; font-size: 10.5px; color: #8DE7DF;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .list {
-      flex: 1; overflow-y: auto; padding: 8px 10px;
+      flex: 1; overflow-y: auto; padding: 7px 9px;
       display: flex; flex-direction: column; gap: 6px;
     }
+    .list::-webkit-scrollbar { width: 5px; }
+    .list::-webkit-scrollbar-thumb { background: rgba(226, 178, 94, 0.32); border-radius: 4px; }
+    .list::-webkit-scrollbar-track { background: transparent; }
+
+    /* Drop / Ritual / Expedition item rows */
     .row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 7px 10px; border-radius: 8px;
+      padding: 7px 9px; border-radius: 8px;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
-    .row.t00, .row.t0 { border-color: rgba(251, 113, 133, 0.65); background: rgba(251, 113, 133, 0.10); }
+    .row.t00, .row.t0 {
+      border-color: rgba(251, 113, 133, 0.72);
+      background: linear-gradient(90deg, rgba(244, 63, 94, 0.14), rgba(226, 178, 94, 0.09));
+      box-shadow: 0 0 12px rgba(244, 63, 94, 0.14);
+    }
     .row.t1 { border-color: rgba(243, 206, 132, 0.55); background: rgba(243, 206, 132, 0.08); }
     .row.t2 { border-color: rgba(126, 230, 221, 0.45); background: rgba(126, 230, 221, 0.06); }
+    .row-main { min-width: 0; flex: 1; }
+    .nm-line { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
     .nm { font-size: 12.5px; font-weight: 700; color: #FAF4E8; }
-    .sub { font-size: 10.5px; color: #A69D90; }
+    .prio-tag {
+      font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px;
+      white-space: nowrap;
+    }
+    .prio-must {
+      background: linear-gradient(135deg, rgba(244, 63, 94, 0.34), rgba(234, 179, 8, 0.28));
+      border: 1px solid #FB7185; color: #FEF08A;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+    }
+    .prio-high {
+      background: rgba(243, 206, 132, 0.18);
+      border: 1px solid rgba(243, 206, 132, 0.58); color: #F7D896;
+    }
+    .prio-norm {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14); color: #A69D90;
+    }
+    .item-cp-tag {
+      font-size: 9.5px; font-weight: 700; padding: 0px 5px; border-radius: 4px;
+      background: rgba(250, 204, 21, 0.16); color: #FDE047;
+      border: 1px solid rgba(250, 204, 21, 0.42);
+    }
+    .defer-tag {
+      font-size: 9.5px; font-weight: 700; padding: 0px 5px; border-radius: 4px;
+      background: rgba(192, 132, 252, 0.2); color: #E9D5FF;
+      border: 1px solid rgba(192, 132, 252, 0.45);
+    }
+    .sub { font-size: 10.5px; color: #A69D90; margin-top: 2px; line-height: 1.35; }
+    .price-col { text-align: right; flex-shrink: 0; }
     .price { font-size: 14px; font-weight: 800; color: #F7D896; white-space: nowrap; }
     .row.t00 .price, .row.t0 .price { color: #FDA4AF; }
+    .trib-mini { font-size: 10px; color: #C4B5FD; margin-top: 2px; }
+
+    /* Well of Souls 3-choice deck */
+    .wos-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 4px 2px 2px;
+    }
+    .wos-meta { font-size: 11px; color: #CFC6B8; }
+    .wos-toggle-btn {
+      padding: 3px 8px; border-radius: 6px; font-size: 10.5px; font-weight: 700;
+      cursor: pointer; border: 1px solid rgba(192, 132, 252, 0.45);
+      background: rgba(147, 51, 234, 0.18); color: #E9D5FF;
+      white-space: nowrap;
+    }
+    .wos-toggle-btn:hover { background: rgba(147, 51, 234, 0.30); }
+    .wos-manual-box {
+      display: none; flex-direction: column; gap: 6px;
+      padding: 8px; border-radius: 8px;
+      background: rgba(18, 14, 28, 0.92);
+      border: 1px solid rgba(192, 132, 252, 0.42);
+    }
+    .wos-manual-box.open { display: flex; }
+    .wos-textarea {
+      width: 100%; min-height: 76px; resize: vertical;
+      background: rgba(0, 0, 0, 0.45); color: #FAF4E8;
+      border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px;
+      padding: 6px 8px; font-size: 11.5px; line-height: 1.45;
+      font-family: "Microsoft YaHei UI", Consolas, sans-serif;
+      outline: none;
+    }
+    .wos-textarea:focus { border-color: #C084FC; }
+    .wos-manual-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .wos-card {
+      padding: 8px 10px; border-radius: 9px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .wos-card.win-both {
+      border-color: rgba(250, 204, 21, 0.85);
+      background: linear-gradient(135deg, rgba(234, 179, 8, 0.14), rgba(45, 212, 191, 0.10));
+      box-shadow: 0 0 12px rgba(234, 179, 8, 0.16);
+    }
+    .wos-card.win-market {
+      border-color: rgba(243, 206, 132, 0.72);
+      background: rgba(243, 206, 132, 0.09);
+    }
+    .wos-card.win-build {
+      border-color: rgba(94, 234, 212, 0.65);
+      background: rgba(45, 212, 191, 0.08);
+    }
+    .wos-card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap;
+    }
+    .wos-idx {
+      font-size: 10.5px; font-weight: 800; color: #C4B5FD;
+      padding: 1px 6px; border-radius: 5px; background: rgba(167, 139, 250, 0.16);
+    }
+    .wos-win-badges { display: flex; gap: 4px; flex-wrap: wrap; }
+    .wos-badge-mkt {
+      font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(234, 179, 8, 0.34), rgba(245, 158, 11, 0.24));
+      border: 1px solid #FACC15; color: #FEF08A;
+    }
+    .wos-badge-bd {
+      font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 999px;
+      background: rgba(45, 212, 191, 0.20);
+      border: 1px solid #5EEAD4; color: #CCFBF1;
+    }
+    .wos-mod-text {
+      font-size: 12.5px; font-weight: 700; color: #FAF4E8; line-height: 1.4;
+    }
+    .wos-scores {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    }
+    .wos-score-item { display: flex; flex-direction: column; gap: 2px; }
+    .wos-score-lbl {
+      display: flex; justify-content: space-between; font-size: 10px; color: #B8B0A4;
+    }
+    .wos-bar-track {
+      height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.09); overflow: hidden;
+    }
+    .wos-bar-fill-mkt { height: 100%; background: linear-gradient(90deg, #D97706, #FACC15); border-radius: 999px; }
+    .wos-bar-fill-bd { height: 100%; background: linear-gradient(90deg, #0D9488, #5EEAD4); border-radius: 999px; }
+    .wos-reason {
+      font-size: 10.5px; color: #C9C0B3; line-height: 1.38;
+      border-left: 2px solid rgba(226, 178, 94, 0.45); padding-left: 6px;
+    }
+
     .foot {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 8px 10px;
+      padding: 7px 9px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(0, 0, 0, 0.25);
+      background: rgba(0, 0, 0, 0.28);
+      flex-shrink: 0;
     }
     .btn {
-      padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 700;
+      padding: 5px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 700;
       cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.16);
       background: rgba(255, 255, 255, 0.07); color: #F6F0E6;
     }
     .btn:hover { background: rgba(216, 168, 90, 0.22); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn-gold {
       background: linear-gradient(180deg, #E2B45E, #B78434);
       border-color: #F4D28A; color: #16110B;
     }
-    .empty { text-align: center; padding: 36px 14px; color: #A69D90; font-size: 12.5px; line-height: 1.65; }
+    .btn-gold:hover { filter: brightness(1.06); }
+    .empty { text-align: center; padding: 26px 12px; color: #A69D90; font-size: 12px; line-height: 1.65; }
   </style>
 </head>
 <body>
   <div class="shell">
     <header class="bar pywebview-drag-region">
-      <span class="title">🤖 AI 地面掉落实时估价 (Alt+G)</span>
+      <span class="title" id="drop-title">🤖 多场景实时扫价 (Alt+G)</span>
       <span class="total-badge mono" id="drop-total">0.00 D</span>
     </header>
-    <div id="drop-source-bar" style="display:none;padding:4px 12px;font-size:11px;color:#7EE6DD;background:rgba(92,199,191,0.08);border-bottom:1px solid rgba(92,199,191,0.22)"></div>
-    <div class="list" id="drop-list">
-      <div class="empty">正在调用多模态 AI 识别地面掉落并核对 1.0 实时市价库…</div>
+
+    <nav class="mode-bar" id="mode-bar" aria-label="扫描场景切换">
+      <button type="button" class="mode-pill active" data-mode="auto_scene" onclick="PoE2DropUI.setMode('auto_scene')">智能识别</button>
+      <button type="button" class="mode-pill" data-mode="ground" onclick="PoE2DropUI.setMode('ground')">地面</button>
+      <button type="button" class="mode-pill" data-mode="ritual" onclick="PoE2DropUI.setMode('ritual')">祭祀贡品</button>
+      <button type="button" class="mode-pill" data-mode="expedition" onclick="PoE2DropUI.setMode('expedition')">探险奖励</button>
+      <button type="button" class="mode-pill" data-mode="well_of_souls" onclick="PoE2DropUI.setMode('well_of_souls')">灵魂之井</button>
+    </nav>
+
+    <div id="scene-strip" class="scene-strip">
+      <div class="scene-tags" id="scene-tags"></div>
+      <div class="source-sub" id="drop-source-bar"></div>
     </div>
+
+    <div class="list" id="drop-list">
+      <div class="empty">正在调用多模态 AI 识别当前画面并核对 1.0 实时市价库…</div>
+    </div>
+
     <footer class="foot">
       <div style="display:flex;gap:6px">
         <button type="button" class="btn btn-gold" id="btn-add-loot" onclick="PoE2DropUI.recordToMap()">+ 计入本图收益</button>
@@ -91,60 +311,452 @@
     (() => {
       "use strict";
       let lastRes = null;
+      let currentMode = "auto_scene";
+      let pobClass = "";
+      let pobSkill = "";
+      let featureModules = { mod_ritual_expedition_scan: true, mod_well_of_souls: true };
+      let manualWosOpen = false;
+      let manualWosDraft = "";
+
+      const MODE_TITLES = {
+        auto_scene: "🤖 智能场景扫价 (Alt+G)",
+        ground: "💎 地面掉落实时估价 (Alt+G)",
+        ritual: "🔥 祭祀祭坛整页扫价 (Alt+G)",
+        expedition: "⚓ 先祖秘藏奖励扫价 (Alt+G)",
+        well_of_souls: "🕯️ 灵魂之井三选一 (Alt+G)",
+      };
+
       function api(m, ...args) {
         if (window.pywebview && window.pywebview.api && typeof window.pywebview.api[m] === "function") {
-          return window.pywebview.api[m](...args);
+          try {
+            return Promise.resolve(window.pywebview.api[m](...args));
+          } catch (_) {
+            return Promise.resolve(null);
+          }
         }
         return Promise.resolve(null);
       }
-      function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+      function esc(s) {
+        return String(s ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function syncModeBarUI() {
+        const pills = document.querySelectorAll("#mode-bar .mode-pill");
+        pills.forEach((el) => {
+          const m = el.getAttribute("data-mode");
+          el.classList.toggle("active", m === currentMode);
+          const disabledRitExp = (m === "ritual" || m === "expedition") && !featureModules.mod_ritual_expedition_scan;
+          const disabledWos = m === "well_of_souls" && !featureModules.mod_well_of_souls;
+          el.classList.toggle("disabled-mod", Boolean(disabledRitExp || disabledWos));
+          if (disabledRitExp || disabledWos) {
+            el.title = "已在主控台设置中关闭该功能模块";
+          } else {
+            el.title = "";
+          }
+        });
+      }
+
+      // 与 vision_ocr.py 保持一致的离线灵魂之井三选一打分器（支持断网/免识图粘贴即评）
+      const WOS_MARKET_RULES = [
+        { re: /(?:\+\d+|等级\s*\+\d+).*(?:all|所有).*(?:skill|技能)|(?:level of all|所有.*技能等级)/i, sc: 92, tag: "技能等级", reason: "全技能等级是 1.0 最顶级硬通货词缀，市价溢价极高" },
+        { re: /(?:to spirit|最大精魂|精魂\s*\+|\+\d+\s*精魂|\bspirit\b)/i, sc: 88, tag: "精魂", reason: "精魂全流派刚需稀缺属性，极易出高价" },
+        { re: /(?:movement speed|移动速度)/i, sc: 87, tag: "移速", reason: "高档移速是跑图核心刚需，流通性极强" },
+        { re: /(?:gain\s+\d+%.*as\s+extra|获得相当于.*额外.*伤害|额外.*伤害)/i, sc: 86, tag: "额外伤", reason: "额外伤害属于独立增伤乘区，市价抢手" },
+        { re: /(?:critical.*damage|critical.*multiplier|暴击伤害|爆伤)/i, sc: 84, tag: "暴伤", reason: "暴击伤害是中后期双暴 BD 毕业词缀，交易需求旺盛" },
+        { re: /(?:critical.*chance|暴击几率|暴击率)/i, sc: 83, tag: "暴率", reason: "高档暴击几率大幅放大输出上限，极具溢价" },
+        { re: /(?:attack speed|攻击速度)/i, sc: 82, tag: "攻速", reason: "攻速兼具手感与总伤乘区，攻击流派核心词缀" },
+        { re: /(?:cast speed|施法速度)/i, sc: 82, tag: "施速", reason: "施法速度是法术 BD 核心乘区，极为值钱" },
+        { re: /(?:increased physical damage|物理伤害提高|物理伤害增加)/i, sc: 84, tag: "高物伤", reason: "高百分比物伤是物理/转伤武器最值钱的前缀之一" },
+        { re: /(?:elemental damage with attacks|攻击.*元素伤害|spell damage|法术伤害)/i, sc: 80, tag: "增伤", reason: "核心百分比增伤词缀，通用度高且市价稳健" },
+        { re: /(?:adds\s+\d+\s+to\s+\d+.*damage|附加\s*\d+\s*[-~至到]\s*\d+.*伤害)/i, sc: 79, tag: "点伤", reason: "高档附加点伤是主力输出词缀，买卖需求大" },
+        { re: /(?:rarity of items|物品稀有度)/i, sc: 81, tag: "稀有度", reason: "PoE2 1.0 打宝收益显著，高稀有度市价溢价明显" },
+        { re: /(?:maximum energy shield|最大能量护盾|能量护盾提高|energy shield)/i, sc: 79, tag: "护盾", reason: "ES 护盾在 1.0 终局防御体系极强势，溢价高" },
+        { re: /(?:maximum life|最大生命)/i, sc: 76, tag: "生命", reason: "高档最大生命全流派通吃，刚需保底词缀" },
+        { re: /(?:all elemental resistances|所有元素抗性)/i, sc: 78, tag: "全抗", reason: "全抗单条省孔位，市价显著高于单抗" },
+        { re: /(?:chaos resistance|混沌抗性)/i, sc: 77, tag: "混抗", reason: "混沌抗性终局稀缺，后缀价值高于单抗" },
+        { re: /(?:all attributes|所有属性)/i, sc: 75, tag: "全属性", reason: "全属性缓解技能与装备门槛，实用度高" },
+        { re: /(?:fire resistance|cold resistance|lightning resistance|火焰抗性|冰霜抗性|冰冷抗性|闪电抗性)/i, sc: 62, tag: "单抗", reason: "常规单元素抗性，实用补抗但溢价一般" },
+        { re: /(?:maximum mana|最大魔力|mana regeneration|魔力回复)/i, sc: 64, tag: "魔力", reason: "魔力/回蓝适合法系与 MOM 流派，泛用溢价中等" },
+        { re: /(?:strength|dexterity|intelligence|力量|敏捷|智慧)/i, sc: 60, tag: "单属性", reason: "单属性适合凑门槛或堆叠流派，常规溢价中等" },
+        { re: /(?:armour|evasion|护甲|闪避)/i, sc: 63, tag: "基础防御", reason: "基础护甲/闪避需高数值才具溢价" },
+        { re: /(?:life regeneration|生命回复|stun|眩晕|light radius|光照|thorns|荆棘|reduced attribute|需求降低)/i, sc: 32, tag: "弱词缀", reason: "边缘词缀，市场几乎无溢价，不推荐选" },
+      ];
+
+      const WOS_PROFILES = [
+        { triggers: ["锐眼", "deadeye", "游侠", "ranger", "闪电箭", "lightning arrow", "弓", "bow", "弩", "crossbow", "亚马逊", "amazon"], pos: ["投射", "projectile", "弓", "bow", "闪电", "lightning", "攻击", "attack", "元素", "elemental", "暴击", "crit", "攻速", "attack speed", "移速", "movement", "闪避", "evasion", "物理", "physical", "精魂", "spirit"], neg: ["法术", "spell", "召唤", "minion", "施法", "cast speed"], label: "投射/弓箭攻击流" },
+        { triggers: ["风暴编织", "stormweaver", "电球", "spark", "法术", "spell", "大法师", "archmage", "时空", "chronomancer"], pos: ["法术", "spell", "施法", "cast speed", "魔力", "mana", "闪电", "lightning", "冰霜", "cold", "火焰", "fire", "能量护盾", "energy shield", "技能等级", "level of", "暴击", "crit", "精魂", "spirit", "额外", "extra"], neg: ["攻击", "attack", "近战", "melee", "物理伤害", "physical damage", "护甲", "armour"], label: "法术/魔力护盾流" },
+        { triggers: ["祈求者", "invoker", "武僧", "monk", "细杖", "quarterstaff", "冰击", "风暴钟"], pos: ["近战", "melee", "攻击", "attack", "暴击", "crit", "攻速", "attack speed", "闪电", "lightning", "冰霜", "cold", "物理", "physical", "能量护盾", "energy shield", "闪避", "evasion", "精魂", "spirit"], neg: ["法术", "spell", "召唤", "minion", "施法", "cast speed"], label: "细杖双暴元素流" },
+        { triggers: ["炼狱师", "infernalist", "召唤", "minion", "巫妖", "lich", "血法师", "blood mage"], pos: ["召唤", "minion", "精魂", "spirit", "技能等级", "level of", "能量护盾", "energy shield", "最大生命", "maximum life", "火焰", "fire", "混沌", "chaos", "法术", "spell"], neg: ["近战", "melee", "弓", "bow", "命中", "accuracy"], label: "精魂召唤/法术流" },
+        { triggers: ["泰坦", "titan", "战争使者", "warbringer", "战士", "warrior", "铁匠", "smith", "重击", "slam"], pos: ["近战", "melee", "物理", "physical", "最大生命", "maximum life", "护甲", "armour", "力量", "strength", "攻击", "attack", "技能等级", "level of", "攻速", "attack speed"], neg: ["法术", "spell", "施法", "cast speed", "能量护盾", "energy shield", "魔力", "mana"], label: "近战物理/重甲生命流" },
+        { triggers: ["猎巫人", "witchhunter", "宝石", "gemling", "佣兵", "mercenary", "战术家", "tactician", "手雷"], pos: ["投射", "projectile", "物理", "physical", "元素", "elemental", "攻击", "attack", "攻速", "attack speed", "暴击", "crit", "技能等级", "level of", "生命", "life", "精魂", "spirit"], neg: ["召唤", "minion", "施法", "cast speed"], label: "战弩/全能佣兵流" },
+        { triggers: ["追猎者", "pathfinder", "毒", "poison", "混沌", "chaos", "仪式师", "ritualist"], pos: ["混沌", "chaos", "毒", "poison", "投射", "projectile", "攻速", "attack speed", "闪避", "evasion", "移速", "movement", "精魂", "spirit", "生命", "life"], neg: ["法术", "spell", "护甲", "armour"], label: "混沌毒伤/高机动流" },
+      ];
+
+      function evaluateManualWosLocal(rawText) {
+        const lines = String(rawText || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+        const bdQuery = `${pobClass} ${pobSkill}`.trim().toLowerCase();
+        const prof = WOS_PROFILES.find((p) => p.triggers.some((t) => bdQuery.includes(t))) || null;
+
+        const choices = lines.map((txt, idx) => {
+          const low = txt.toLowerCase();
+          let mScore = 48;
+          let tag = "常规词缀";
+          let mReason = "通用常规属性，建议结合装备现有词缀空位决策";
+          for (const rule of WOS_MARKET_RULES) {
+            if (rule.re.test(low) && rule.sc > mScore) {
+              mScore = rule.sc;
+              tag = rule.tag;
+              mReason = rule.reason;
+            }
+          }
+          const nums = (txt.match(/[+-]?\d+(?:\.\d+)?/g) || []).map((n) => Math.abs(parseFloat(n)));
+          const maxNum = nums.length ? Math.max(...nums) : 0;
+          if (tag === "技能等级") mScore = maxNum >= 4 ? Math.min(99, mScore + 6) : (maxNum >= 2 ? Math.min(97, mScore + 3) : Math.max(72, mScore - 12));
+          else if (tag === "精魂" && maxNum >= 30) mScore = Math.min(98, mScore + (maxNum >= 45 ? 6 : 3));
+          else if (tag === "移速") mScore = maxNum >= 30 ? Math.min(96, mScore + 6) : (maxNum <= 15 ? Math.max(62, mScore - 14) : mScore);
+          else if ((tag === "高物伤" || tag === "增伤" || tag === "护盾") && maxNum >= 60) mScore = Math.min(96, mScore + (maxNum >= 100 ? 6 : 3));
+
+          let bScore = Math.round(mScore * 0.78);
+          let bReason = "未指定具体 BD 时按通用强力词缀评估";
+          if (prof) {
+            const posHits = prof.pos.filter((k) => low.includes(k));
+            const negHits = prof.neg.filter((k) => low.includes(k));
+            const bdLabel = pobClass ? `${pobClass}${pobSkill ? "·" + pobSkill : ""}` : prof.label;
+            if (posHits.length && !negHits.length) {
+              bScore = Math.min(99, Math.max(mScore, bScore) + Math.min(24, 12 + posHits.length * 4));
+              bReason = `高度契合当前「${bdLabel}」核心乘区`;
+            } else if (negHits.length && !posHits.length) {
+              bScore = Math.max(18, bScore - 28);
+              bReason = `偏向非当前「${bdLabel}」体系，自用收益较低`;
+            } else {
+              bScore = Math.min(92, Math.max(35, bScore + 6));
+              bReason = `对当前「${bdLabel}」提供通用生存或功能补强`;
+            }
+          } else {
+            bScore = mScore;
+          }
+          return {
+            index: idx,
+            text: txt,
+            tier_hint: "",
+            tag,
+            market_score: Math.max(1, Math.min(99, mScore)),
+            build_score: Math.max(1, Math.min(99, bScore)),
+            reason: `${mReason}；${bReason}`,
+          };
+        });
+
+        let bestMarketIdx = -1;
+        let bestBuildIdx = -1;
+        if (choices.length) {
+          bestMarketIdx = choices.reduce((best, c, i) => (c.market_score > choices[best].market_score ? i : best), 0);
+          bestBuildIdx = choices.reduce((best, c, i) => (c.build_score > choices[best].build_score ? i : best), 0);
+        }
+        return {
+          ok: true,
+          scene: "well_of_souls",
+          detected_scene: "well_of_souls",
+          selected_mode: "well_of_souls",
+          source: "manual_offline",
+          source_label: `🕯️ 离线手动输入三选一评分（零配额消耗 · ${pobClass || "通用"}${pobSkill ? "·" + pobSkill : ""}）`,
+          pob_class: pobClass,
+          pob_skill: pobSkill,
+          item_base: "",
+          choices,
+          best_market_idx: bestMarketIdx,
+          best_build_idx: bestBuildIdx,
+          drops: [],
+          total_divine: 0,
+          total_exalted: 0,
+        };
+      }
+
+      function renderWellOfSouls(res) {
+        const listEl = document.getElementById("drop-list");
+        const totEl = document.getElementById("drop-total");
+        const btnAdd = document.getElementById("btn-add-loot");
+        if (btnAdd) btnAdd.disabled = true;
+
+        const choices = Array.isArray(res.choices) ? res.choices : [];
+        const bm = Number.isInteger(res.best_market_idx) ? res.best_market_idx : -1;
+        const bb = Number.isInteger(res.best_build_idx) ? res.best_build_idx : -1;
+        const cls = res.pob_class || pobClass || "通用";
+        const skl = res.pob_skill || pobSkill || "";
+        const bdTxt = skl ? `${cls} · ${skl}` : cls;
+        const baseTxt = res.item_base || res.item_category || "";
+
+        totEl.classList.add("wos");
+        if (choices.length && bm >= 0) {
+          totEl.textContent = bm === bb ? `首选 #${bm + 1}` : `值钱 #${bm + 1} · BD #${bb + 1}`;
+        } else {
+          totEl.textContent = "三选一待输入";
+        }
+
+        const shouldOpenManual = manualWosOpen || !choices.length;
+        const toolbarHtml = `
+          <div class="wos-toolbar">
+            <div class="wos-meta">当前 BD：<b style="color:#7EE6DD">${esc(bdTxt)}</b>${baseTxt ? ` · 底材：<b>${esc(baseTxt)}</b>` : ""}</div>
+            <button type="button" class="wos-toggle-btn" onclick="PoE2DropUI.toggleManualWos()">
+              ${shouldOpenManual ? "收起手动输入" : "📝 手动粘贴/输入三选一（离线免识图）"}
+            </button>
+          </div>
+          <div class="wos-manual-box ${shouldOpenManual ? "open" : ""}" id="wos-manual-box">
+            <textarea id="wos-manual-input" class="wos-textarea" placeholder="每行粘贴或输入 1 条灵魂之井渎灵词缀（共 3 行），例如：&#10;所有投射物技能等级 +2&#10;攻击附加 24 - 42 点闪电伤害&#10;+28% 火焰抗性">${esc(manualWosDraft)}</textarea>
+            <div class="wos-manual-actions">
+              <span style="font-size:10px;color:#A69D90">支持中英文词缀，纯本机秒出推荐</span>
+              <button type="button" class="btn btn-gold" style="padding:4px 10px;font-size:11px" onclick="PoE2DropUI.scoreManualWos()">⚡ 立即离线评分</button>
+            </div>
+          </div>
+        `;
+
+        if (!choices.length) {
+          listEl.innerHTML = toolbarHtml + `<div class="empty" style="padding:18px 10px">画面中未提取到灵魂之井 3 条候选词缀。<br/>请打开灵魂之井三选一界面后按 Alt+G，或直接在上方粘贴 3 行词缀离线秒评！</div>`;
+          return;
+        }
+
+        const cardsHtml = choices.map((c, idx) => {
+          const isMkt = idx === bm;
+          const isBd = idx === bb;
+          const winCls = (isMkt && isBd) ? "win-both" : (isMkt ? "win-market" : (isBd ? "win-build" : ""));
+          const badges = [];
+          if (isMkt) badges.push(`<span class="wos-badge-mkt">💰 最值钱推荐</span>`);
+          if (isBd) badges.push(`<span class="wos-badge-bd">⚔ 最配当前BD</span>`);
+          const ms = Math.max(1, Math.min(99, Number(c.market_score || 50)));
+          const bs = Math.max(1, Math.min(99, Number(c.build_score || ms)));
+          const tierChip = c.tier_hint ? `<span class="prio-tag prio-norm mono">${esc(c.tier_hint)}</span>` : "";
+          const tagChip = c.tag ? `<span class="prio-tag prio-norm">${esc(c.tag)}</span>` : "";
+          return `
+            <div class="wos-card ${winCls}">
+              <div class="wos-card-head">
+                <div style="display:flex;align-items:center;gap:5px">
+                  <span class="wos-idx mono">选项 #${idx + 1}</span>
+                  ${tierChip}${tagChip}
+                </div>
+                <div class="wos-win-badges">${badges.join("")}</div>
+              </div>
+              <div class="wos-mod-text">${esc(c.text)}</div>
+              <div class="wos-scores">
+                <div class="wos-score-item">
+                  <div class="wos-score-lbl"><span>💰 市价价值</span><b class="mono" style="color:#FDE047">${ms}</b></div>
+                  <div class="wos-bar-track"><div class="wos-bar-fill-mkt" style="width:${ms}%"></div></div>
+                </div>
+                <div class="wos-score-item">
+                  <div class="wos-score-lbl"><span>⚔ BD 契合</span><b class="mono" style="color:#5EEAD4">${bs}</b></div>
+                  <div class="wos-bar-track"><div class="wos-bar-fill-bd" style="width:${bs}%"></div></div>
+                </div>
+              </div>
+              <div class="wos-reason">${esc(c.reason || c.market_reason || "建议结合装备现有前后缀空位选择")}</div>
+            </div>
+          `;
+        }).join("");
+
+        listEl.innerHTML = toolbarHtml + cardsHtml;
+      }
+
+      function renderDropList(res, scene) {
+        const totEl = document.getElementById("drop-total");
+        const listEl = document.getElementById("drop-list");
+        const btnAdd = document.getElementById("btn-add-loot");
+
+        totEl.classList.remove("wos");
+        const drops = Array.isArray(res.drops) ? res.drops : [];
+        totEl.textContent = `共 ${drops.length} 件 · ${Number(res.total_divine || 0).toFixed(2)} D (${Math.round(res.total_exalted || 0)}E)`;
+        if (btnAdd) btnAdd.disabled = !drops.length;
+
+        if (!drops.length) {
+          const hint = scene === "ritual"
+            ? "未识别到祭祀贡品商店中的高价值物品。<br/>请确认祭祀贡品面板已完整打开，再点「重新扫屏」或按 Alt+G。"
+            : (scene === "expedition"
+              ? "未识别到先祖秘藏商人/日志中的高价值奖励。<br/>请确认远征商店面板完整可见后再按 Alt+G。"
+              : "当前画面未检测到高价值掉落标签。<br/>提示：确保地面物品标签已按 Alt 显示，或拉近镜头后再按 Alt+G。");
+          listEl.innerHTML = `<div class="empty">${hint}</div>`;
+          return;
+        }
+
+        const isShopScene = scene === "ritual" || scene === "expedition";
+        listEl.innerHTML = drops.map((d) => {
+          const ptag = String(d.priority_tag || "");
+          let prioHtml = "";
+          if (ptag === "必买/必延后") {
+            prioHtml = `<span class="prio-tag prio-must">🔥 必买/必延后</span>`;
+          } else if (ptag === "高价值" && isShopScene) {
+            prioHtml = `<span class="prio-tag prio-high">⭐ 高价值</span>`;
+          } else if (ptag === "普通" && isShopScene) {
+            prioHtml = `<span class="prio-tag prio-norm">普通</span>`;
+          }
+          const cpItemHtml = d.is_custom_price ? `<span class="item-cp-tag">国服自定价</span>` : "";
+          const deferHtml = d.deferred ? `<span class="defer-tag">已延后</span>` : "";
+          const stackHtml = Number(d.stack || 1) > 1 ? ` <span class="mono" style="color:#7EE6DD">×${Number(d.stack)}</span>` : "";
+          const tribHtml = (d.tribute_cost && Number(d.tribute_cost) > 0)
+            ? `<div class="trib-mini mono">贡品 ${Number(d.tribute_cost).toLocaleString()}${d.value_per_1k_tribute ? ` · ${d.value_per_1k_tribute}D/k` : ""}</div>`
+            : (d.cost_text ? `<div class="trib-mini">${esc(d.cost_text)}</div>` : "");
+          return `
+            <div class="row ${esc(d.tier || "t3")}">
+              <div class="row-main">
+                <div class="nm-line">
+                  ${prioHtml}
+                  <span class="nm">${esc(d.name_cn || d.name_en)}${stackHtml}</span>
+                  ${cpItemHtml}${deferHtml}
+                </div>
+                <div class="sub mono">${esc(d.name_en || d.matched_text || "")} · 折合 ${d.total_exalted} E</div>
+              </div>
+              <div class="price-col">
+                <div class="price mono">${esc(d.price_badge)}</div>
+                ${tribHtml}
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      function renderSceneStrip(res, scene) {
+        const strip = document.getElementById("scene-strip");
+        const tagsEl = document.getElementById("scene-tags");
+        const sb = document.getElementById("drop-source-bar");
+        strip.className = `scene-strip ${scene}`;
+
+        const badgeMap = {
+          ritual: "🔥 祭祀祭坛整页扫价",
+          expedition: "⚓ 先祖秘藏奖励扫价",
+          well_of_souls: "🕯️ 灵魂之井三选一决策",
+          ground: "💎 地面掉落估价",
+        };
+        const tags = [`<span class="scene-badge">${badgeMap[scene] || "🤖 智能扫价"}</span>`];
+        if (scene === "ritual" && res.current_tribute) {
+          tags.push(`<span class="prio-tag prio-norm mono">当前贡品 ${Number(res.current_tribute).toLocaleString()}</span>`);
+        }
+        if (scene === "expedition" && res.vendor_name) {
+          tags.push(`<span class="prio-tag prio-norm">商人：${esc(res.vendor_name)}</span>`);
+        }
+        if (res.custom_prices_applied) {
+          tags.push(`<span class="cp-badge">🏷️ 已套用国服自定物价</span>`);
+        }
+        tagsEl.innerHTML = tags.join("");
+        sb.textContent = res.source_label || "";
+        strip.style.display = "flex";
+      }
+
+      async function hydrateFromBootState() {
+        const boot = await api("get_boot_state");
+        const cfg = boot && boot.config ? boot.config : null;
+        if (!cfg) return;
+        pobClass = String(cfg.pob_class || "");
+        pobSkill = String(cfg.pob_skill || "");
+        const ppo = cfg.price_patch_options || {};
+        const fm = Object.assign({}, ppo.feature_modules || {}, cfg.feature_modules || {});
+        if ("mod_ritual_expedition_scan" in fm) featureModules.mod_ritual_expedition_scan = Boolean(fm.mod_ritual_expedition_scan);
+        if ("mod_well_of_souls" in fm) featureModules.mod_well_of_souls = Boolean(fm.mod_well_of_souls);
+        const savedMode = String(ppo.scan_scene_mode || cfg.scan_scene_mode || "auto_scene");
+        if (MODE_TITLES[savedMode]) currentMode = savedMode;
+        syncModeBarUI();
+      }
 
       window.PoE2DropUI = {
-        onLoading() {
-          document.getElementById("drop-total").textContent = "AI 识图中…";
-          const sb = document.getElementById("drop-source-bar");
-          if (sb) sb.style.display = "none";
-          document.getElementById("drop-list").innerHTML = `<div class="empty">正在调用多模态视觉 AI 识别地面掉落标签，并与 1.0 实时市价库逐条核对…</div>`;
+        async setMode(mode) {
+          if (!MODE_TITLES[mode]) return;
+          if ((mode === "ritual" || mode === "expedition") && !featureModules.mod_ritual_expedition_scan) return;
+          if (mode === "well_of_souls" && !featureModules.mod_well_of_souls) return;
+          currentMode = mode;
+          syncModeBarUI();
+          document.getElementById("drop-title").textContent = MODE_TITLES[mode];
+          // 同时写入热更新安全通道 (save_price_patch_options) 与顶层 update_config，100% 兼容 v2.10.3 底座
+          await Promise.all([
+            api("save_price_patch_options", { scan_scene_mode: mode }),
+            api("update_config", { scan_scene_mode: mode }),
+          ]);
+          api("trigger_ground_scan");
         },
+
+        toggleManualWos() {
+          const inp = document.getElementById("wos-manual-input");
+          if (inp) manualWosDraft = inp.value;
+          manualWosOpen = !manualWosOpen;
+          if (lastRes && (lastRes.scene === "well_of_souls" || currentMode === "well_of_souls")) {
+            renderWellOfSouls(lastRes);
+          } else {
+            const box = document.getElementById("wos-manual-box");
+            if (box) box.classList.toggle("open", manualWosOpen);
+          }
+        },
+
+        scoreManualWos() {
+          const inp = document.getElementById("wos-manual-input");
+          const raw = inp ? inp.value : manualWosDraft;
+          manualWosDraft = raw || "";
+          if (!manualWosDraft.trim()) return;
+          manualWosOpen = false;
+          const res = evaluateManualWosLocal(manualWosDraft);
+          this.onResult(res);
+        },
+
+        onLoading() {
+          const totEl = document.getElementById("drop-total");
+          totEl.classList.remove("wos");
+          totEl.textContent = "AI 识图中…";
+          document.getElementById("drop-title").textContent = MODE_TITLES[currentMode] || "🤖 多场景实时扫价 (Alt+G)";
+          const strip = document.getElementById("scene-strip");
+          if (strip) strip.style.display = "none";
+          const loadHintMap = {
+            ritual: "正在扫描祭祀贡品商店全部物品并核对实时市价与国服自定价…",
+            expedition: "正在扫描先祖秘藏商人/日志奖励并按总价从高到低排序…",
+            well_of_souls: "正在提取灵魂之井 3 条渎灵词缀并按市价与当前 BD 评分…",
+            ground: "正在调用多模态视觉 AI 识别地面掉落标签，并与 1.0 实时市价库逐条核对…",
+            auto_scene: "正在智能识别画面场景（地面 / 祭祀 / 探险 / 灵魂之井）并核对 1.0 市价库…",
+          };
+          document.getElementById("drop-list").innerHTML = `<div class="empty">${esc(loadHintMap[currentMode] || loadHintMap.auto_scene)}</div>`;
+        },
+
         onResult(res) {
           lastRes = res;
           const totEl = document.getElementById("drop-total");
           const listEl = document.getElementById("drop-list");
-          const sb = document.getElementById("drop-source-bar");
+          const strip = document.getElementById("scene-strip");
           const btnAdd = document.getElementById("btn-add-loot");
+
+          if (res && res.feature_modules && typeof res.feature_modules === "object") {
+            featureModules = Object.assign(featureModules, res.feature_modules);
+          }
+          if (res && res.selected_mode && MODE_TITLES[res.selected_mode]) {
+            currentMode = res.selected_mode;
+          }
+          if (res && res.pob_class) pobClass = String(res.pob_class);
+          if (res && res.pob_skill) pobSkill = String(res.pob_skill);
+          syncModeBarUI();
+
           if (!res || !res.ok) {
+            totEl.classList.remove("wos");
             totEl.textContent = "未识别";
-            if (sb) sb.style.display = "none";
-            listEl.innerHTML = `<div class="empty">${esc(res?.error || "扫描失败，请确认游戏为无边框窗口化且地面掉落标签可见")}</div>`;
+            if (strip) strip.style.display = "none";
+            listEl.innerHTML = `<div class="empty">${esc(res?.error || "扫描失败，请确认游戏为无边框窗口化且目标画面清晰可见")}</div>`;
             if (btnAdd) btnAdd.disabled = true;
             return;
           }
-          if (sb && res.source_label) {
-            sb.textContent = res.source_label;
-            sb.style.display = "block";
+
+          const scene = String(res.scene || res.detected_scene || "ground");
+          document.getElementById("drop-title").textContent = MODE_TITLES[scene] || MODE_TITLES[currentMode];
+          renderSceneStrip(res, scene);
+
+          if (scene === "well_of_souls") {
+            renderWellOfSouls(res);
+          } else {
+            renderDropList(res, scene);
           }
-          const drops = res.drops || [];
-          totEl.textContent = `共 ${drops.length} 件 · ${Number(res.total_divine || 0).toFixed(2)} D (${Math.round(res.total_exalted || 0)}E)`;
-          if (btnAdd) btnAdd.disabled = !drops.length;
-          if (!drops.length) {
-            listEl.innerHTML = `<div class="empty">当前画面未检测到高价值掉落标签。<br/>提示：确保地面物品标签已按 Alt 显示，或拉近镜头后再按 Alt+G。</div>`;
-            return;
-          }
-          listEl.innerHTML = drops.map((d) => `
-            <div class="row ${esc(d.tier || "t3")}">
-              <div style="min-width:0">
-                <div class="nm">${esc(d.name_cn)}${d.stack > 1 ? ` <span class="mono" style="color:#7EE6DD">×${d.stack}</span>` : ""}</div>
-                <div class="sub mono">${esc(d.name_en || d.matched_text)} · 折合 ${d.total_exalted} E</div>
-              </div>
-              <div class="price mono">${esc(d.price_badge)}</div>
-            </div>`).join("");
         },
+
         async recordToMap() {
           if (!lastRes || !lastRes.ok || !(lastRes.drops || []).length) return;
-          const topNames = lastRes.drops.slice(0, 2).map((x) => x.name_cn).join("+");
-          await api("farming_add_loot", `扫地: ${topNames}`, lastRes.total_exalted || 0, lastRes.total_divine || 0, "ground_ocr");
+          const scene = String(lastRes.scene || "ground");
+          const prefixMap = { ritual: "祭祀", expedition: "探险", ground: "扫地" };
+          const topNames = lastRes.drops.slice(0, 2).map((x) => x.name_cn || x.name_en).join("+");
+          await api("farming_add_loot", `${prefixMap[scene] || "扫地"}: ${topNames}`, lastRes.total_exalted || 0, lastRes.total_divine || 0, `${scene}_ocr`);
           api("hide_drop_overlay");
         },
+
         rescan() { api("trigger_ground_scan"); },
         close() { api("hide_drop_overlay"); },
       };
@@ -152,6 +764,13 @@
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") api("hide_drop_overlay");
       });
+
+      window.addEventListener("pywebviewready", hydrateFromBootState);
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => setTimeout(hydrateFromBootState, 60));
+      } else {
+        setTimeout(hydrateFromBootState, 60);
+      }
     })();
   </script>
 </body>

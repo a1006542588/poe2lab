@@ -32,11 +32,12 @@ from typing import Any
 
 from config_store import APP_VERSION, DEFAULT_CONFIG, ConfigStore, MARKET_CACHE_PATH
 
-# 确保热更新后老底座 ConfigStore.update() 原生支持持久化查价网络与代理配置
+# 确保热更新后老底座 ConfigStore.update() 原生支持持久化查价网络、代理与功能模块配置
 DEFAULT_CONFIG.setdefault("trade_net_mode", "auto")
 DEFAULT_CONFIG.setdefault("trade_proxy_url", "")
 DEFAULT_CONFIG.setdefault("trade_prefer_ipv4", True)
 DEFAULT_CONFIG.setdefault("trade_cloud_fallback", True)
+DEFAULT_CONFIG.setdefault("feature_modules", {})
 from price_engine import (
     TradeRateLimiter,
     analyze_craft_potential,
@@ -46,6 +47,16 @@ from price_engine import (
     denoise_trade_listings,
     score_item_mods,
 )
+try:
+    from affix_valuation import (
+        estimate_item_affix_valuation,
+        is_feature_module_enabled,
+    )
+except ImportError:
+    from overlay_desktop.affix_valuation import (
+        estimate_item_affix_valuation,
+        is_feature_module_enabled,
+    )
 try:
     from custom_price_engine import (
         TOP25_CN_HOT_ITEMS_EN,
@@ -2770,6 +2781,9 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
     if not text:
         return {"ok": False, "error": "剪贴板为空，请将鼠标悬停在游戏装备上按 Ctrl+D"}
 
+    # 兼容聊天频道链接/外站复制装备：统一 Unicode 分隔线与尾随空格
+    text = re.sub(r"(?m)^\s*[-–—─━]{4,}\s*$", "--------", text)
+
     blocks = [
         [ln.strip() for ln in blk.splitlines() if ln.strip()]
         for blk in re.split(r"\n-{4,}\n", text)
@@ -2779,6 +2793,17 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         return {"ok": False, "error": "未识别到有效的装备区块"}
 
     header = blocks[0]
+    # 若聊天链接复制误带 1–2 行前缀聊天消息，自动对齐到 Item Class / Rarity 首行
+    for h_idx, h_ln in enumerate(header[:3]):
+        h_low = h_ln.lower()
+        if (
+            h_low.startswith(("item class:", "rarity:"))
+            or h_ln.startswith(("物品类别:", "物品类别：", "物品分类:", "物品分类：", "物品種類:", "物品種類：", "物品种类:", "物品种类：", "稀 有 度:", "稀 有 度：", "稀有度:", "稀有度："))
+        ):
+            if h_idx > 0:
+                header = header[h_idx:]
+            break
+
     item_class = ""
     rarity_raw = ""
     name_lines: list[str] = []
@@ -2800,7 +2825,7 @@ def parse_item_clipboard(raw_text: str) -> dict[str, Any]:
         base_type = cleaned_base or name
 
     # 提前推导 trade2_category，供词缀匹配精准区分 Weapon/Armour/Shield Local vs Global 与碑牌！
-    trade2_category = _infer_trade2_category(item_class, base_type)
+    trade2_category = _infer_trade2_category(item_class, base_type) or _infer_trade2_category("", name)
 
     hdr_check_blob = _to_sc(f"{item_class} {name} {base_type}").lower()
     is_uncut_gem = any(
@@ -5923,8 +5948,9 @@ class TradeClient:
 
         craft_potential = analyze_craft_potential(parsed, market_quote=market_quote)
         map_hazards = analyze_map_hazards(parsed)
+        affix_val = self._build_affix_valuation(parsed, realm)
 
-        return {
+        result: dict[str, Any] = {
             "ok": True,
             "realm": realm,
             "realm_notice": realm_notice,
@@ -5938,6 +5964,21 @@ class TradeClient:
             "map_hazards": map_hazards,
             "checked_at": time.strftime("%H:%M:%S"),
         }
+        if affix_val is not None:
+            result["affix_valuation"] = affix_val
+        return result
+
+    def _build_affix_valuation(self, parsed: dict[str, Any], realm: str) -> dict[str, Any] | None:
+        """按 feature_modules.mod_affix_valuation 开关安全产出纯本地零限流词缀价值拆解。"""
+        if not is_feature_module_enabled(self.cfg, "mod_affix_valuation", default=True):
+            return None
+        try:
+            d2e, d2c = self.get_effective_rates(is_cn=(realm == "cn"))
+            eff_rates = {"divine_to_exalted": d2e, "divine_to_chaos": d2c}
+            val = estimate_item_affix_valuation(parsed, rates=eff_rates, realm=realm)
+            return val if isinstance(val, dict) else None
+        except Exception:
+            return None
 
     def multi_tier_price_check(
         self,
@@ -6539,7 +6580,8 @@ class TradeClient:
             }
             for i, b in enumerate(brackets)
         ]
-        return {
+        affix_val = self._build_affix_valuation(parsed, realm)
+        out: dict[str, Any] = {
             "ok": True,
             "is_preview": True,
             "realm": realm,
@@ -6553,6 +6595,9 @@ class TradeClient:
             "craft_potential": analyze_craft_potential(parsed, market_quote=market_quote),
             "map_hazards": analyze_map_hazards(parsed),
         }
+        if affix_val is not None:
+            out["affix_valuation"] = affix_val
+        return out
 
     def price_check_filtered_mods(
         self,

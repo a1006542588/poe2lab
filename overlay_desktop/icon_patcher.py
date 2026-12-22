@@ -151,6 +151,80 @@ GEM_BOOKMARK_DDS_PATHS: dict[str, int] = {
     },
 }
 
+# 5) PoE2 1.0 航海炸坟（先祖秘藏符文石碑 & 符文配方书）全 33 枚符文精确规格（10 稀有大符文 + 23 普通符文）
+# 逐条核验自 Content.ggpk `expedition2runes.datc64` + `keywordpopups.datc64` (rows 1032–1064)
+EXPEDITION_RUNE_LIST: tuple[dict[str, Any], ...] = (
+    # --- 10 枚稀有大符文 (Rare Runes) ---
+    {"key": "death",         "is_rare": True,  "zh": "合怪", "tw": "合怪", "en": "Mrg", "color": (255, 86, 102),  "desc": "击杀怪物汇聚成更强怪物"},
+    {"key": "power",         "is_rare": True,  "zh": "强化", "tw": "強化", "en": "Pwr", "color": (255, 110, 74),  "desc": "强化遗物上所有其他符文"},
+    {"key": "bond",          "is_rare": True,  "zh": "词缀", "tw": "詞綴", "en": "Bnd", "color": (248, 124, 212), "desc": "稀有怪群+多词缀+转移词缀"},
+    {"key": "time",          "is_rare": True,  "zh": "升稀", "tw": "升稀", "en": "Tim", "color": (253, 224, 71),  "desc": "怪物以更高稀有度重生"},
+    {"key": "soul",          "is_rare": True,  "zh": "聚魂", "tw": "聚魂", "en": "Sol", "color": (255, 102, 138), "desc": "聚魂（吞噬灵魂强化）"},
+    {"key": "life",          "is_rare": True,  "zh": "共血", "tw": "共血", "en": "Lif", "color": (216, 140, 255), "desc": "怪物共享生命"},
+    {"key": "oath",          "is_rare": True,  "zh": "召友", "tw": "召友", "en": "Oth", "color": (252, 200, 76),  "desc": "怪物召唤友方增援"},
+    {"key": "ward",          "is_rare": True,  "zh": "结界", "tw": "結界", "en": "Wrd", "color": (110, 186, 255), "desc": "怪物拥有符文保护结界"},
+    {"key": "sky",           "is_rare": True,  "zh": "风柱", "tw": "風柱", "en": "Sky", "color": (252, 184, 62),  "desc": "遗物引导元素龙卷风"},
+    {"key": "earth",         "is_rare": True,  "zh": "尖塔", "tw": "尖塔", "en": "Eth", "color": (250, 178, 66),  "desc": "遗物引导大地尖塔"},
+    # --- 23 枚普通符文 (Normal Runes) ---
+    {"key": "opulent",       "is_rare": False, "zh": "掉宝", "tw": "掉寶", "en": "Opl", "color": (255, 226, 72),  "desc": "增加怪物稀有度（核心掉宝）"},
+    {"key": "wisdom",        "is_rare": False, "zh": "经验", "tw": "經驗", "en": "Exp", "color": (94, 240, 152),  "desc": "增加经验值"},
+    {"key": "rebirth",       "is_rare": False, "zh": "重生", "tw": "重生", "en": "Rbt", "color": (94, 240, 152),  "desc": "死亡几率重生（双倍怪）"},
+    {"key": "protective",    "is_rare": False, "zh": "护盾", "tw": "護盾", "en": "Shd", "color": (116, 194, 255), "desc": "间歇获得维里西姆防护罩"},
+    {"key": "stone",         "is_rare": False, "zh": "护甲", "tw": "護甲", "en": "Arm", "color": (152, 206, 255), "desc": "护甲+晕眩门槛+大地牢狱"},
+    {"key": "arcane",        "is_rare": False, "zh": "能盾", "tw": "能盾", "en": "ES",  "color": (114, 240, 252), "desc": "额外能盾+破盾晕眩新星"},
+    {"key": "adaptive",      "is_rare": False, "zh": "适应", "tw": "適應", "en": "Adp", "color": (158, 214, 255), "desc": "获得伤害适应减伤"},
+    {"key": "bloodletting",  "is_rare": False, "zh": "腐血", "tw": "腐血", "en": "Bld", "color": (255, 96, 106),  "desc": "吸血+禁偷取+腐化之血"},
+    {"key": "cyclonic",      "is_rare": False, "zh": "破防", "tw": "破防", "en": "Cyc", "color": (254, 204, 72),  "desc": "击中曝晒+破甲+凋零"},
+    {"key": "toxic",         "is_rare": False, "zh": "剧毒", "tw": "劇毒", "en": "Tox", "color": (128, 248, 156), "desc": "全伤中毒+死亡毒爆"},
+    {"key": "enrage",        "is_rare": False, "zh": "激怒", "tw": "激怒", "en": "Rag", "color": (255, 136, 72),  "desc": "周期性激怒"},
+    {"key": "fire",          "is_rare": False, "zh": "火伤", "tw": "火傷", "en": "Fir", "color": (255, 148, 76),  "desc": "额外火焰伤害"},
+    {"key": "cold",          "is_rare": False, "zh": "冰伤", "tw": "冰傷", "en": "Cld", "color": (102, 208, 255), "desc": "额外冰霜伤害"},
+    {"key": "lightning",     "is_rare": False, "zh": "电伤", "tw": "電傷", "en": "Ltg", "color": (255, 232, 86),  "desc": "额外闪电伤害"},
+    {"key": "tempest",       "is_rare": False, "zh": "风暴", "tw": "風暴", "en": "Tmp", "color": (104, 216, 255), "desc": "免感电冰缓+全伤感电冰缓"},
+    {"key": "electrocuting", "is_rare": False, "zh": "触电", "tw": "觸電", "en": "Elc", "color": (255, 218, 76),  "desc": "闪电触电+感电地面"},
+    {"key": "gasp",          "is_rare": False, "zh": "燃地", "tw": "燃地", "en": "Vol", "color": (255, 134, 72),  "desc": "额外火伤+点燃+燃烧地面"},
+    {"key": "prismatic",     "is_rare": False, "zh": "三相", "tw": "三相", "en": "Prs", "color": (222, 166, 255), "desc": "全伤三异常+全元素抗性"},
+    {"key": "celestial",     "is_rare": False, "zh": "死爆", "tw": "死爆", "en": "Nov", "color": (255, 92, 104),  "desc": "死亡几率火/冰/电爆炸"},
+    {"key": "momentum",      "is_rare": False, "zh": "加速", "tw": "加速", "en": "Hst", "color": (254, 206, 82),  "desc": "加速+无法减速至基础以下"},
+    {"key": "vision",        "is_rare": False, "zh": "反诅", "tw": "反詛", "en": "Ref", "color": (255, 122, 160), "desc": "反射诅咒+反射感电冰缓"},
+    {"key": "tidal",         "is_rare": False, "zh": "浪潮", "tw": "浪潮", "en": "Tid", "color": (98, 206, 255),  "desc": "遗物引导浪潮"},
+    {"key": "moon",          "is_rare": False, "zh": "月光", "tw": "月光", "en": "Mon", "color": (188, 230, 255), "desc": "遗物引导映月光束"},
+)
+
+EXPEDITION_RUNE_SPECS: dict[str, dict[str, Any]] = {
+    item["key"]: {**item, "atlas_idx": idx}
+    for idx, item in enumerate(EXPEDITION_RUNE_LIST)
+}
+
+
+def _build_expedition_rune_dds_paths() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in EXPEDITION_RUNE_LIST:
+        rk = item["key"]
+        mid = "rarerune" if item["is_rare"] else "rune"
+        for base_dir, pref in (
+            ("art/textures/interface/2d/2dart/uiimages/ingame/expedition/remnant", "remnant"),
+            ("art/textures/interface/2d/2dart/uiimages/ingame/expedition/remnant/4k", "remnant"),
+            ("art/textures/interface/2d/2dart/uiimages/ingame/expedition/tome", "tome"),
+            ("art/textures/interface/2d/2dart/uiimages/ingame/expedition/tome/4k", "tome"),
+        ):
+            out[f"{base_dir}/{pref}{mid}{rk}.dds"] = rk
+    return out
+
+
+EXPEDITION_RUNE_DDS_PATHS: dict[str, str] = _build_expedition_rune_dds_paths()
+
+
+def all_expedition_rune_paths(include_tome: bool = True) -> list[str]:
+    """返回全部 33 枚航海符文 .dds 及其伴生 .dds.header 路径（含标清 + 4K，共 132+ 项）。"""
+    out: list[str] = []
+    for vp in EXPEDITION_RUNE_DDS_PATHS:
+        if (not include_tome) and "/tome/" in vp:
+            continue
+        out.append(vp)
+        out.append(vp + ".header")
+    return out
+
 _BAHNSCHRIFT_PATH = r"C:\Windows\Fonts\bahnschrift.ttf"
 _ROMAN_NUMERALS: dict[int, str] = {
     1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII",
@@ -166,11 +240,137 @@ _FONTIN_NORM_W: dict[str, float] = {
 
 
 def _icons_dir() -> Path:
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    cand = base / "assets" / "icons"
-    if cand.is_dir():
-        return cand
-    return Path(__file__).resolve().parent / "assets" / "icons"
+    here = Path(__file__).resolve().parent
+    # Priority 1: hotfix layer (%APPDATA%/PoE2LabOverlay/hotfix/py -> ../assets/icons)
+    for cand in (
+        here.parent / "assets" / "icons",
+        here / "assets" / "icons",
+        Path(getattr(sys, "_MEIPASS", here)) / "assets" / "icons",
+    ):
+        if cand.is_dir():
+            return cand
+    return here / "assets" / "icons"
+
+
+@lru_cache(maxsize=2)
+def _load_expedition_banana_atlas() -> Image.Image | None:
+    """加载 Nano Banana 33 航海符文透明精绘合图（9x4 网格，每格 96x96 或 128x128）。"""
+    here = Path(__file__).resolve().parent
+    for cand in (
+        here.parent / "assets" / "icons" / "expedition_runes_banana.png",
+        here / "assets" / "icons" / "expedition_runes_banana.png",
+        Path(getattr(sys, "_MEIPASS", here)) / "assets" / "icons" / "expedition_runes_banana.png",
+    ):
+        if cand.is_file():
+            try:
+                return Image.open(cand).convert("RGBA")
+            except Exception:
+                continue
+    return None
+
+
+@lru_cache(maxsize=64)
+def _get_expedition_banana_tile(rkey: str) -> Image.Image | None:
+    spec = EXPEDITION_RUNE_SPECS.get(rkey)
+    atlas = _load_expedition_banana_atlas()
+    if not spec or atlas is None:
+        return None
+    idx = int(spec["atlas_idx"])
+    cols = 9
+    tile = atlas.width // cols
+    if tile < 32:
+        return None
+    c = idx % cols
+    r = idx // cols
+    return atlas.crop((c * tile, r * tile, (c + 1) * tile, (r + 1) * tile))
+
+
+def render_expedition_rune_rgba(
+    rkey: str,
+    width: int,
+    height: int,
+    *,
+    orig_rgba: bytes | None = None,
+    style: str = "banana_art",
+    lang: str = "zh_cn",
+) -> bytes:
+    """渲染单枚航海炸坟符文图标（支持 Banana 精致重绘或原版卢恩叠加 + 底部高对比 2 字分色中文直显）。"""
+    w = max(32, int(width))
+    h = max(32, int(height))
+    spec = EXPEDITION_RUNE_SPECS.get(rkey)
+    if not spec:
+        return orig_rgba if (orig_rgba and len(orig_rgba) == w * h * 4) else bytes(w * h * 4)
+
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    use_banana = (str(style or "banana_art").strip().lower() != "classic_overlay")
+    tile = _get_expedition_banana_tile(rkey) if use_banana else None
+
+    if tile is not None:
+        # Banana 精绘徽记稍向上微移，为底部 2 字大标签留出清晰呼吸空间
+        art_w = max(24, int(round(w * 0.84)))
+        art_h = max(24, int(round(h * 0.84)))
+        art = tile.resize((art_w, art_h), Image.Resampling.LANCZOS)
+        ax = (w - art_w) // 2
+        ay = max(0, int(round(h * 0.01)))
+        out.alpha_composite(art, (ax, ay))
+    elif orig_rgba and len(orig_rgba) == w * h * 4:
+        orig_im = Image.frombytes("RGBA", (w, h), orig_rgba)
+        # 原版卢恩保留发光主体并略微上移，避免与底字黏连
+        art_w = max(24, int(round(w * 0.88)))
+        art_h = max(24, int(round(h * 0.88)))
+        art = orig_im.resize((art_w, art_h), Image.Resampling.LANCZOS)
+        out.alpha_composite(art, ((w - art_w) // 2, 0))
+
+    # 底部柔和圆形/胶囊托底（严格约束在圆框与文字区域内，绝不溢出四角方边！）
+    scrim = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(scrim)
+    scrim_h = max(16, int(round(h * 0.38)))
+    y_start = h - scrim_h
+    sd.rounded_rectangle(
+        [2, y_start + 2, w - 3, h - 2],
+        radius=max(6, int(round(min(w, h) * 0.14))),
+        fill=(6, 5, 10, 178),
+    )
+    scrim = scrim.filter(ImageFilter.GaussianBlur(radius=max(1.2, min(w, h) * 0.025)))
+    out.alpha_composite(scrim)
+
+    # 2 字分色粗体中文直显标签
+    lg = str(lang or "zh_cn").lower()
+    label = spec["tw"] if lg == "zh_tw" else (spec["en"] if lg == "en" else spec["zh"])
+    col_rgb = spec["color"]
+
+    font_sz = max(16, int(round(min(w, h) * 0.39)))
+    stroke_w = max(2, int(round(min(w, h) * 0.036)))
+    draw = ImageDraw.Draw(out)
+    font = _get_cached_font("cjk", font_sz, None)
+    while font_sz > 12:
+        bb = draw.textbbox((0, 0), label, font=font, stroke_width=stroke_w)
+        if (bb[2] - bb[0]) <= w - 2:
+            break
+        font_sz -= 1
+        font = _get_cached_font("cjk", font_sz, None)
+    bb = draw.textbbox((0, 0), label, font=font, stroke_width=stroke_w)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    tx = (w - tw) // 2 - bb[0]
+    ty = h - th - max(1, int(round(h * 0.025))) - bb[1]
+
+    draw.text(
+        (tx, ty + 1),
+        label,
+        font=font,
+        fill=(0, 0, 0, 232),
+        stroke_width=stroke_w + 1,
+        stroke_fill=(0, 0, 0, 238),
+    )
+    draw.text(
+        (tx, ty),
+        label,
+        font=font,
+        fill=(*col_rgb, 255),
+        stroke_width=stroke_w,
+        stroke_fill=(8, 6, 12, 255),
+    )
+    return out.tobytes("raw", "RGBA")
 
 
 @lru_cache(maxsize=1)

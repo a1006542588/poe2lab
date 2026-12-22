@@ -35,11 +35,11 @@ from typing import Any, Callable
 from config_store import APP_VERSION, PATCH_ENGINE_SUMMARY as _CFG_PATCH_SUMMARY, PATCH_ENGINE_VERSION as _CFG_PATCH_VER, get_data_dir
 
 # 热更新可独立升级补丁引擎版本号（确保热更新用户收到补丁新功能提醒）
-PATCH_ENGINE_VERSION = "2.10.3.1" if tuple(int(x) for x in "2.10.3.1".split(".")) >= tuple(int(x) for x in str(_CFG_PATCH_VER or "0").split(".") if x.isdigit()) else _CFG_PATCH_VER
+PATCH_ENGINE_VERSION = "2.10.5.0" if tuple(int(x) for x in "2.10.5.0".split(".")) >= tuple(int(x) for x in str(_CFG_PATCH_VER or "0").split(".") if x.isdigit()) else _CFG_PATCH_VER
 PATCH_ENGINE_SUMMARY = (
-    "① 新增物价补丁「通货单位与多币阶梯自定义」：自由开关神圣石(D)/混沌石(C)/崇高石(E)、以通货面值自定义 D/C/E 阶梯切换阈值与中英文单位字，实时查看当前 D:E / D:C / C:E 汇率与效果预览；"
-    "② 完整覆盖 1.0 熔炉印记/先驱碑牌/传奇暗金/16阶引路石与图标底价胶囊。"
-) if PATCH_ENGINE_VERSION == "2.10.3.1" else _CFG_PATCH_SUMMARY
+    "① 全新「航海炸坟 33 枚符文图标 Banana 重绘 + 2 字分色中文直显」：全量覆盖石碑底部符文条与符文之语配方书（10 稀有大符文 + 23 普通符文，标清+4K 共 132 张 BC7 无损重绘，护盾/破防/腐血/护甲/合怪/结界/掉宝/强化一眼秒认，双服通用）；"
+    "② 桌面端新增「自由功能模块中心」，5 大全新模块化工具（词缀价值拆解/祭祀探险整屏扫价/灵魂之井三选一选词/开荒自动跟图HUD/合规密语交易管家）均可按需一键开关！"
+) if PATCH_ENGINE_VERSION == "2.10.5.0" else _CFG_PATCH_SUMMARY
 from icon_patcher import (
     TABLET_DDS_SPECS,
     UNCUT_GEM_DDS_SPECS,
@@ -50,11 +50,20 @@ from icon_patcher import (
 )
 try:
     from icon_patcher import (
+        EXPEDITION_RUNE_DDS_PATHS,
         GEM_BOOKMARK_DDS_PATHS,
+        all_expedition_rune_paths,
         all_gem_bookmark_paths,
+        render_expedition_rune_rgba,
         render_gem_bookmark_rgba,
     )
 except Exception:  # pragma: no cover - defensive fallback during parallel edits
+    EXPEDITION_RUNE_DDS_PATHS: dict[str, str] = {}
+
+    def all_expedition_rune_paths(include_tome: bool = True) -> list[str]:
+        return []
+
+    render_expedition_rune_rgba = None  # type: ignore[assignment]
     GEM_BOOKMARK_DDS_PATHS: dict[str, int] = {
         **{
             f"art/textures/interface/2d/2dart/uiimages/ingame/gemcuttingnew/bookmarktier{t}.dds": t
@@ -1217,6 +1226,8 @@ DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "include_item_purposes": True,
     "include_craft_bases": True,
     "include_ocean_rumours": True,
+    "include_expedition_runes": True,
+    "expedition_rune_style": "banana_art",  # "banana_art" | "classic_overlay"
     "preserve_base_names": False,        # True = 跳过修改 BaseItemTypes.datc64 名称，100% 严格 BaseType == 过滤兼容
     "csd_mode": "color_and_tag",
     "min_exalted": 1.0,
@@ -1248,6 +1259,8 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_item_purposes": True,
         "include_craft_bases": True,
         "include_ocean_rumours": True,
+        "include_expedition_runes": True,
+        "expedition_rune_style": "banana_art",
         "csd_mode": "color_and_tag",
         "min_exalted": 1.0,
         "style": "prefix",
@@ -1270,6 +1283,8 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_item_purposes": False,
         "include_craft_bases": False,
         "include_ocean_rumours": True,
+        "include_expedition_runes": True,
+        "expedition_rune_style": "banana_art",
         "csd_mode": "color_only",
         "min_exalted": 1.0,
         "style": "prefix",
@@ -1292,6 +1307,8 @@ PATCH_PRESETS: dict[str, dict[str, Any]] = {
         "include_item_purposes": False,
         "include_craft_bases": False,
         "include_ocean_rumours": True,
+        "include_expedition_runes": True,
+        "expedition_rune_style": "banana_art",
         "csd_mode": "color_and_tag",
         "min_exalted": 1.0,
         "style": "prefix",
@@ -3836,6 +3853,8 @@ class PricePatchEngine:
         inc_purp = bool(opts.get("include_item_purposes", True))
         inc_craft = bool(opts.get("include_craft_bases", True))
         inc_ocean = bool(opts.get("include_ocean_rumours", True))
+        inc_exp_runes = bool(opts.get("include_expedition_runes", True))
+        exp_rune_style = "classic_overlay" if str(opts.get("expedition_rune_style") or "banana_art").strip().lower() == "classic_overlay" else "banana_art"
         preserve_base_names = bool(opts.get("preserve_base_names", False))
         csd_mode = "color_only" if str(opts.get("csd_mode") or "color_and_tag") == "color_only" else "color_and_tag"
         _raw_min_ex = opts.get("min_exalted", DEFAULT_PRICE_PATCH_OPTIONS["min_exalted"])
@@ -3870,7 +3889,7 @@ class PricePatchEngine:
         has_any_functional = bool(
             inc_any_map_or_tab_icon or inc_uncut_gems or inc_arabic or inc_cur or inc_gems or inc_uniq
             or inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp
-            or inc_mini or inc_purp or inc_craft or inc_ocean or custom_active
+            or inc_mini or inc_purp or inc_craft or inc_ocean or inc_exp_runes or custom_active
         )
 
         bak_dir = _game_backup_dir(gp)
@@ -4224,7 +4243,7 @@ class PricePatchEngine:
             )
 
             has_lang_independent_modules = bool(
-                inc_any_map_or_tab_icon or inc_uncut_gems or inc_arabic
+                inc_any_map_or_tab_icon or inc_uncut_gems or inc_arabic or inc_exp_runes
                 or ((not price_only) and (inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp or inc_ocean or custom_active))
             )
             if not chosen_langs and not has_lang_independent_modules:
@@ -4379,6 +4398,14 @@ class PricePatchEngine:
                             bookmark_dds_list.append(vp)
                         elif vp.endswith(".dds.header"):
                             bookmark_hdr_set.add(vp)
+
+            # 1.0 航海炸坟全 33 枚符文图标重绘（remnant + remnant/4k + tome + tome/4k，直接提交给 extract 跳过 avail_set 以 100% 兼容旧底座 EXE！）
+            exp_rune_dds_list: list[str] = []
+            if (not price_only) and inc_exp_runes and render_expedition_rune_rgba is not None:
+                for vp in all_expedition_rune_paths(include_tome=True):
+                    extract_paths.append(vp)
+                    if vp.endswith(".dds"):
+                        exp_rune_dds_list.append(vp)
 
             extract_paths = sorted(set(extract_paths))
             if not extract_paths:
@@ -4665,6 +4692,8 @@ class PricePatchEngine:
                 "minimap_icons_patched": 0,
                 "ocean_rumours": 0,
                 "ocean_rumours_patched": 0,
+                "expedition_runes_patched": 0,
+                "expedition_rune_headers_patched": 0,
             }
             staged_count = 0
             samples: list[str] = []
@@ -4805,6 +4834,111 @@ class PricePatchEngine:
                                     stats["arabic_bookmark_headers_patched"] += 1
                         else:
                             bookmark_warning = f"BC7书签编码降级跳过：{str(enc_res.get('error') or '未知错误')[:120]}"
+
+            # 1c) 1.0 航海炸坟全 33 枚符文图标重绘（Banana 精致徽记 / 原版卢恩 + 2 字分色中文直显，全 132 张 BC7_UNORM）
+            extracted_exp_rune_dds = [vp for vp in exp_rune_dds_list if vp in extracted_map]
+            if (not price_only) and inc_exp_runes and extracted_exp_rune_dds and render_expedition_rune_rgba is not None:
+                _emit(
+                    58,
+                    "步骤 4/6 · 重绘航海炸坟 33 枚符文图标 (BC7)",
+                    f"正在渲染 {len(extracted_exp_rune_dds)} 张航海符文图标（石碑条 + 配方书 · 标清与 4K）…",
+                )
+                er_dec_dir = work_dir / "er_decoded"
+                er_rnd_dir = work_dir / "er_rendered"
+                er_dec_dir.mkdir(parents=True, exist_ok=True)
+                er_rnd_dir.mkdir(parents=True, exist_ok=True)
+
+                orig_rgba_by_vp: dict[str, tuple[int, int, bytes]] = {}
+                if exp_rune_style == "classic_overlay":
+                    er_dec_manifest: list[dict[str, Any]] = []
+                    for idx_er, vp_er in enumerate(extracted_exp_rune_dds):
+                        er_dec_manifest.append({
+                            "in_dds": str(extracted_map[vp_er]),
+                            "out_rgba": str(er_dec_dir / f"er_{idx_er}.rgba"),
+                            "straight": True,
+                            "mip": 0,
+                        })
+                    er_dec_mf_path = work_dir / "er_decode_manifest.json"
+                    er_dec_mf_path.write_text(json.dumps(er_dec_manifest), encoding="utf-8")
+                    er_dec_res = self._run_tool(["decode-bc7-batch", "--manifest", str(er_dec_mf_path)], timeout=120)
+                    if er_dec_res.get("ok"):
+                        for vp_er, d_item in zip(extracted_exp_rune_dds, er_dec_res.get("items") or []):
+                            w_er = int(d_item.get("width") or 0)
+                            h_er = int(d_item.get("height") or 0)
+                            dec_p = Path(str(d_item.get("out_rgba") or ""))
+                            if w_er > 0 and h_er > 0 and dec_p.is_file():
+                                orig_rgba_by_vp[vp_er] = (w_er, h_er, dec_p.read_bytes())
+
+                er_lang = "zh_tw" if (global_zh_active and global_zh_mode == "zh_tw_official") else "zh_cn"
+                er_enc_manifest: list[dict[str, Any]] = []
+                er_enc_targets: list[tuple[str, str | None]] = []
+                for idx_er, vp_er in enumerate(extracted_exp_rune_dds):
+                    rkey = EXPEDITION_RUNE_DDS_PATHS.get(vp_er)
+                    if not rkey:
+                        continue
+                    dds_lp = extracted_map[vp_er]
+                    orig_bytes_er: bytes | None = None
+                    if vp_er in orig_rgba_by_vp:
+                        w_er, h_er, orig_bytes_er = orig_rgba_by_vp[vp_er]
+                    else:
+                        # 直接读取 DDS 头宽/高（零解码耗时）
+                        try:
+                            hdr_b = dds_lp.read_bytes()[:24]
+                            if len(hdr_b) < 20 or hdr_b[:4] != b"DDS ":
+                                continue
+                            h_er, w_er = struct.unpack_from("<II", hdr_b, 12)
+                        except Exception:
+                            continue
+                    if w_er <= 0 or h_er <= 0:
+                        continue
+                    new_rgba = render_expedition_rune_rgba(
+                        rkey,
+                        w_er,
+                        h_er,
+                        orig_rgba=orig_bytes_er,
+                        style=exp_rune_style,
+                        lang=er_lang,
+                    )
+                    if len(new_rgba) != w_er * h_er * 4:
+                        continue
+                    rnd_p = er_rnd_dir / f"er_{idx_er}.rgba"
+                    rnd_p.write_bytes(new_rgba)
+
+                    out_dds_p = stg_dir / Path(*vp_er.split("/"))
+                    out_dds_p.parent.mkdir(parents=True, exist_ok=True)
+                    vp_hdr = vp_er + ".header"
+                    lp_hdr = extracted_map.get(vp_hdr)
+                    out_hdr_p = (stg_dir / Path(*vp_hdr.split("/"))) if lp_hdr else None
+                    if out_hdr_p is not None:
+                        out_hdr_p.parent.mkdir(parents=True, exist_ok=True)
+
+                    er_enc_manifest.append({
+                        "orig_dds": str(dds_lp),
+                        "orig_hdr": str(lp_hdr) if lp_hdr else None,
+                        "rgba_path": str(rnd_p),
+                        "width": w_er,
+                        "height": h_er,
+                        "out_dds": str(out_dds_p),
+                        "out_hdr": str(out_hdr_p) if out_hdr_p else None,
+                        "premultiply": True,
+                    })
+                    er_enc_targets.append((vp_er, vp_hdr if lp_hdr else None))
+
+                if er_enc_manifest:
+                    er_enc_mf_path = work_dir / "er_encode_manifest.json"
+                    er_enc_mf_path.write_text(json.dumps(er_enc_manifest), encoding="utf-8")
+                    er_enc_res = self._run_tool(["encode-bc7-batch", "--manifest", str(er_enc_mf_path)], timeout=180)
+                    if er_enc_res.get("ok"):
+                        for vp_er, vp_hdr in er_enc_targets:
+                            if (stg_dir / Path(*vp_er.split("/"))).is_file():
+                                staged_count += 1
+                                stats["expedition_runes_patched"] += 1
+                            if vp_hdr and (stg_dir / Path(*vp_hdr.split("/"))).is_file():
+                                staged_count += 1
+                                stats["expedition_rune_headers_patched"] += 1
+                    else:
+                        er_warn = f"航海符文图标BC7编码跳过：{str(er_enc_res.get('error') or '未知错误')[:120]}"
+                        bookmark_warning = (bookmark_warning + "；" + er_warn) if bookmark_warning else er_warn
 
             # 2) 读取只读英文基准表（绝不加入修改队列）并按中文优先顺序处理 `.datc64` 与 `.csd`
             en_base_ref_bytes: bytes | None = None
@@ -5087,6 +5221,7 @@ class PricePatchEngine:
                         (inc_exp, "探险免疫/保险箱红绿"),
                         (inc_mini, "小地图图标放大"),
                         (inc_ocean, "航海传闻直显副本"),
+                        (inc_exp_runes, "航海33符文Banana图标直显" if exp_rune_style == "banana_art" else "航海33符文中文直显"),
                         (inc_purp and not preserve_base_names, "预兆核心简称"),
                         (inc_craft and not preserve_base_names, "50毕业底材"),
                         (preserve_base_names, "保留原版底材名(过滤安全)"),
@@ -5161,6 +5296,10 @@ class PricePatchEngine:
                 ocean_txt = (
                     f" · 航海传闻 {stats['ocean_rumours']} 处"
                     if stats["ocean_rumours"]
+                    else ""
+                ) + (
+                    f" · 航海符文图标 {stats['expedition_runes_patched']} 张"
+                    if stats["expedition_runes_patched"]
                     else ""
                 )
                 zh_txt = (

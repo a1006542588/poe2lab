@@ -175,26 +175,68 @@ class FarmingLedger:
         eff_de, _, _ = resolve_effective_custom_rates(base_de, 60.0, realm_cp, legacy_cn_de=legacy_cn_de)
         return max(1.0, float(eff_de))
 
-    def add_loot(self, label: str, exalted: float = 0.0, divine: float = 0.0, d2e: float = 180.0, source: str = "manual") -> dict[str, Any]:
+    def add_loot(
+        self,
+        label: str,
+        exalted: float = 0.0,
+        divine: float = 0.0,
+        d2e: float = 180.0,
+        source: str = "manual",
+        *,
+        player: str = "",
+        note: str = "",
+    ) -> dict[str, Any]:
         rate = self._effective_d2e(d2e)
-        ex_val = float(exalted or 0.0)
-        div_val = float(divine or 0.0)
+        src = str(source or "manual").strip() or "manual"
+        ex_val = abs(float(exalted or 0.0))
+        div_val = abs(float(divine or 0.0))
         if div_val > 0 and ex_val <= 0:
             ex_val = div_val * rate
         elif ex_val > 0 and div_val <= 0:
             div_val = ex_val / rate
-        evt = {
+        default_lbl = "交易卖出" if src == "trade_sell" else ("交易买入" if src == "trade_buy" else "掉落收益")
+        evt: dict[str, Any] = {
             "ts": time.time(),
             "time": time.strftime("%H:%M:%S"),
-            "label": (label or "掉落收益").strip()[:48],
+            "label": (label or default_lbl).strip()[:64],
             "exalted": round(ex_val, 1),
             "divine": round(div_val, 3),
-            "source": source,
+            "source": src,
         }
+        if player:
+            evt["player"] = str(player).strip()[:48]
+        if note:
+            evt["note"] = str(note).strip()[:96]
         self.data["loot_events"].append(evt)
         self.data["loot_events"] = self.data["loot_events"][-150:]
         self._save()
         return evt
+
+    def record_trade(
+        self,
+        direction: str,
+        item: str,
+        amount_ex: float = 0.0,
+        amount_div: float = 0.0,
+        player: str = "",
+        note: str = "",
+        d2e: float = 180.0,
+    ) -> dict[str, Any]:
+        """记录单笔合规交易收支（卖单 trade_sell / 买单 trade_buy），自动持久化到 farming_ledger.json。"""
+        d = "buy" if str(direction or "").strip().lower() in ("buy", "trade_buy", "expense") else "sell"
+        src = "trade_buy" if d == "buy" else "trade_sell"
+        prefix = "[买] " if d == "buy" else "[卖] "
+        clean_item = (item or ("买入装备" if d == "buy" else "卖出物品")).strip()
+        lbl = clean_item if clean_item.startswith(("[买]", "[卖]")) else f"{prefix}{clean_item}"
+        return self.add_loot(
+            lbl,
+            exalted=amount_ex,
+            divine=amount_div,
+            d2e=d2e,
+            source=src,
+            player=player,
+            note=note,
+        )
 
     def add_extra_cost(self, exalted: float) -> float:
         self.data["extra_cost_ex"] = round(max(0.0, float(self.data.get("extra_cost_ex") or 0.0) + float(exalted or 0.0)), 1)
@@ -238,8 +280,42 @@ class FarmingLedger:
         self.data["loot_events"] = []
         self._save()
 
+    def _read_hud_config_meta(self) -> tuple[dict[str, bool], dict[str, Any]]:
+        cfg_dict: dict[str, Any] = {}
+        if self.cfg is not None:
+            try:
+                cfg_dict = self.cfg.get_all() if hasattr(self.cfg, "get_all") else {}
+            except Exception:
+                cfg_dict = {}
+        fm_raw = (
+            cfg_dict.get("feature_modules")
+            or (cfg_dict.get("price_patch_options") or {}).get("feature_modules")
+            or {}
+        )
+        if not isinstance(fm_raw, dict):
+            fm_raw = {}
+        feature_modules = {
+            "mod_campaign_hud": fm_raw.get("mod_campaign_hud", True) is not False,
+            "mod_trade_companion": fm_raw.get("mod_trade_companion", True) is not False,
+        }
+        camp_chars = cfg_dict.get("campaign_chars")
+        if not isinstance(camp_chars, dict) or not camp_chars:
+            camp_chars = {"1.0 主号": {}}
+        camp_active = str(cfg_dict.get("campaign_active_char") or "")
+        if camp_active not in camp_chars:
+            camp_active = next(iter(camp_chars.keys()), "1.0 主号")
+        campaign_state = {
+            "active_char": camp_active,
+            "chars": camp_chars,
+        }
+        return feature_modules, campaign_state
+
+    def get_summary(self, map_snap: dict[str, Any] | None = None, d2e: float = 180.0) -> dict[str, Any]:
+        """返回完整刷图 + 交易联合收益汇总（包含 trade_summary）。"""
+        return self.build_hud_summary(map_snap or {}, d2e=d2e)
+
     def build_hud_summary(self, map_snap: dict[str, Any], d2e: float = 180.0) -> dict[str, Any]:
-        """融合 Client.txt 刷图快照与本轮策略成本/产出，返回透明 HUD 与主控台共用的实时收益统计。"""
+        """融合 Client.txt 刷图快照与本轮策略成本/产出/交易账本，返回透明 HUD 与主控台共用的实时收益统计。"""
         rate = self._effective_d2e(d2e)
         strat = self.get_active_strategy()
         raw_runs = int((map_snap or {}).get("run_count") or 0)
@@ -255,11 +331,76 @@ class FarmingLedger:
         total_cost_div = round(total_cost_ex / rate, 2)
 
         loot_events = list(self.data.get("loot_events") or [])
-        gross_ex = round(sum(float(x.get("exalted") or 0.0) for x in loot_events), 1)
+        farm_gross_ex = 0.0
+        sell_ex = 0.0
+        buy_ex = 0.0
+        sell_count = 0
+        buy_count = 0
+        trade_events: list[dict[str, Any]] = []
+
+        for x in loot_events:
+            src = str(x.get("source") or "manual")
+            ex_v = abs(float(x.get("exalted") or 0.0))
+            if src == "trade_sell":
+                sell_count += 1
+                sell_ex += ex_v
+                trade_events.append({
+                    "ts": x.get("ts") or 0.0,
+                    "time": x.get("time") or "",
+                    "direction": "sell",
+                    "label": x.get("label") or "",
+                    "exalted": round(ex_v, 1),
+                    "divine": round(float(x.get("divine") or (ex_v / rate)), 3),
+                    "player": x.get("player") or "",
+                    "note": x.get("note") or "",
+                    "source": src,
+                })
+            elif src == "trade_buy":
+                buy_count += 1
+                buy_ex += ex_v
+                trade_events.append({
+                    "ts": x.get("ts") or 0.0,
+                    "time": x.get("time") or "",
+                    "direction": "buy",
+                    "label": x.get("label") or "",
+                    "exalted": round(ex_v, 1),
+                    "divine": round(float(x.get("divine") or (ex_v / rate)), 3),
+                    "player": x.get("player") or "",
+                    "note": x.get("note") or "",
+                    "source": src,
+                })
+            else:
+                farm_gross_ex += float(x.get("exalted") or 0.0)
+
+        # 总产出包含刷图掉落与卖单收入；净收益扣除刷图成本与买单支出
+        gross_ex = round(farm_gross_ex + sell_ex, 1)
         gross_div = round(gross_ex / rate, 2)
 
-        net_ex = round(gross_ex - total_cost_ex, 1)
+        sell_div = round(sell_ex / rate, 2)
+        buy_div = round(buy_ex / rate, 2)
+        net_trade_ex = round(sell_ex - buy_ex, 1)
+        net_trade_div = round(net_trade_ex / rate, 2)
+        farm_net_ex = round(farm_gross_ex - total_cost_ex, 1)
+        farm_net_div = round(farm_net_ex / rate, 2)
+
+        net_ex = round(farm_net_ex + net_trade_ex, 1)
         net_div = round(net_ex / rate, 2)
+
+        trade_summary = {
+            "sell_count": sell_count,
+            "buy_count": buy_count,
+            "sell_ex": round(sell_ex, 1),
+            "buy_ex": round(buy_ex, 1),
+            "sell_div": sell_div,
+            "buy_div": buy_div,
+            "trade_income_div": sell_div,
+            "trade_spend_div": buy_div,
+            "net_trade_ex": net_trade_ex,
+            "net_trade_div": net_trade_div,
+            "farm_net_div": farm_net_div,
+            "combined_net_div": net_div,
+            "recent_trades": list(reversed(trade_events[-12:])),
+        }
 
         # 用本轮有效刷图时长计算真实 D/小时时薪
         active_sec = 0
@@ -271,6 +412,7 @@ class FarmingLedger:
         eff_sec = max(60, active_sec if active_sec >= 60 else min(session_wall_sec, max(60, cost_runs * 180)))
         div_per_hour = round(net_div / (eff_sec / 3600.0), 2) if (cost_runs > 0 or loot_events) else 0.0
         profit_per_map_ex = round(net_ex / max(1, cost_runs), 1) if cost_runs > 0 else 0.0
+        feature_modules, campaign_state = self._read_hud_config_meta()
 
         return {
             "realm": self.realm,
@@ -290,6 +432,9 @@ class FarmingLedger:
             "d2e": rate,
             "recent_loot": list(reversed(loot_events[-12:])),
             "dump_baseline": self.data.get("dump_baseline"),
+            "trade_summary": trade_summary,
+            "feature_modules": feature_modules,
+            "campaign_state": campaign_state,
         }
 
 

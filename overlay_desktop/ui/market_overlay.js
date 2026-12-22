@@ -7,6 +7,9 @@
 
   const OPACITY_STEPS = [0.96, 0.86, 0.76];
   const MAX_TABS = 6;
+  const ACTION_COOLDOWN_SEC = 5;
+  const LIVE_STALE_THRESHOLD_MS = 10 * 60 * 1000;
+  const STALE_ERR_RE = /(404|gone|expired|item not found|not found|已过期|已售出|刚售出|已下架|不存在)/i;
 
   const STAT_GROUP_OPERATORS = [
     { id: "and", label: "与（全部满足）", hint: "组内已勾选词缀必须全部满足" },
@@ -251,6 +254,12 @@
       liveNewIds: new Set(),
       unreadNewCount: 0,
       lastSearchParams: null,
+      lastSearchAt: 0,
+      livePollCount: 0,
+      // Trade Companion: expired/stale listing auto-collapse
+      staleListingMap: {},
+      staleExpanded: false,
+      staleThresholdMs: LIVE_STALE_THRESHOLD_MS,
       // Inline AI verdicts keyed by listing id
       aiVerdicts: {},
     };
@@ -268,6 +277,11 @@
     blacklist: [],
     tabs: [],
     activeTabId: "",
+    featureModules: { mod_trade_companion: true },
+    bootConfigSynced: false,
+    // Per-listing whisper/teleport cooldown timestamps: { [id]: { ts, kind } }
+    actionCooldowns: {},
+    cooldownTicker: null,
     // Autocomplete transient state
     itemSuggestTimer: null,
     itemSuggestHits: [],
@@ -287,6 +301,149 @@
 
   function api() {
     return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
+  }
+
+  function extractFeatureModulesFromConfig(cfg) {
+    if (!cfg || typeof cfg !== "object") return null;
+    const fm = cfg.feature_modules || (cfg.price_patch_options && cfg.price_patch_options.feature_modules);
+    return (fm && typeof fm === "object") ? fm : null;
+  }
+
+  function isTradeCompanionEnabled() {
+    const extCfg = (window.STATE && window.STATE.boot && window.STATE.boot.config) || null;
+    const extFm = extractFeatureModulesFromConfig(extCfg);
+    if (extFm && Object.prototype.hasOwnProperty.call(extFm, "mod_trade_companion")) {
+      return extFm.mod_trade_companion !== false;
+    }
+    const localFm = state.featureModules || {};
+    return localFm.mod_trade_companion !== false;
+  }
+
+  function ensureTradeCompanionStyles() {
+    if (document.getElementById("mkt-trade-companion-css")) return;
+    const st = document.createElement("style");
+    st.id = "mkt-trade-companion-css";
+    st.textContent = [
+      ".mkt-stale-collapse-wrap{margin-top:10px;border:1px dashed rgba(245,158,11,.36);border-radius:10px;background:rgba(20,16,30,.72);padding:6px 8px}",
+      ".mkt-stale-pill{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;border-radius:8px;border:1px solid rgba(245,158,11,.34);background:rgba(245,158,11,.10);color:#fcd34d;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s ease}",
+      ".mkt-stale-pill:hover{background:rgba(245,158,11,.20)}",
+      ".mkt-stale-toggle-txt{font-size:11px;color:#d6d0e0;font-weight:500}",
+      ".mkt-stale-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}",
+      ".mkt-card.is-stale{opacity:.58;filter:saturate(.65);border-style:dashed}",
+      ".mkt-stale-badge{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(248,113,113,.16);border:1px solid rgba(248,113,113,.42);color:#fca5a5;font-weight:600}",
+      ".mkt-stale-restore{margin-left:4px;font-size:10.5px;padding:1px 6px;border-radius:6px;border:1px solid rgba(126,230,221,.35);background:rgba(126,230,221,.10);color:#7ee6dd;cursor:pointer}",
+      ".mkt-stale-restore:hover{background:rgba(126,230,221,.22)}",
+      ".mkt-cd-badge{margin-top:5px;padding:2px 6px;border-radius:6px;font-size:11px;font-weight:600;text-align:center;line-height:1.35;white-space:nowrap}",
+      ".mkt-cd-badge.is-cooling{background:rgba(245,158,11,.18);border:1px solid rgba(245,158,11,.52);color:#fde68a}",
+      ".mkt-cd-badge.is-sent{background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.36);color:#86efac}",
+      ".mkt-act-primary.is-cooling,.mkt-act-sub.is-cooling{opacity:.58;cursor:not-allowed}",
+    ].join("");
+    document.head.appendChild(st);
+  }
+
+  function getListingStaleReason(it, tab) {
+    if (!it || !isTradeCompanionEnabled()) return "";
+    if (it.id && tab && tab.staleListingMap && tab.staleListingMap[it.id]) {
+      return tab.staleListingMap[it.id].reason || "已售/过期";
+    }
+    if (it.gone === true || it.sold === true || it.expired === true || it.stale === true || Number(it.http_status) === 404) {
+      return it.stale_reason || "已售/404";
+    }
+    const st = String(it.status || "").trim().toLowerCase();
+    if (st === "gone" || st === "expired" || st === "sold") {
+      return "已售/过期";
+    }
+    return "";
+  }
+
+  function markListingStale(tab, itemId, reason) {
+    if (!tab || !itemId || !isTradeCompanionEnabled()) return false;
+    if (!tab.staleListingMap) tab.staleListingMap = {};
+    const existed = Boolean(tab.staleListingMap[itemId]);
+    tab.staleListingMap[itemId] = { reason: reason || "已售/过期", at: Date.now() };
+    return !existed;
+  }
+
+  function formatCooldownBadge(itemId) {
+    if (!itemId || !isTradeCompanionEnabled()) return null;
+    const rec = state.actionCooldowns[itemId];
+    if (!rec || !rec.ts) return null;
+    const elapsed = Math.max(0, Math.floor((Date.now() - rec.ts) / 1000));
+    if (elapsed < ACTION_COOLDOWN_SEC) {
+      const rem = ACTION_COOLDOWN_SEC - elapsed;
+      return {
+        cooling: true,
+        remaining: rem,
+        cls: "is-cooling",
+        text: `⏳ 冷却 ${rem}s`,
+      };
+    }
+    const age = elapsed < 60 ? `${elapsed}s前` : `${Math.floor(elapsed / 60)}m前`;
+    return {
+      cooling: false,
+      remaining: 0,
+      cls: "is-sent",
+      text: rec.kind === "teleport" ? `⚡ 已传送 ${age}` : `💬 已私聊 ${age}`,
+    };
+  }
+
+  function getActiveCooldownRemaining(itemId) {
+    const cd = formatCooldownBadge(itemId);
+    return cd && cd.cooling ? cd.remaining : 0;
+  }
+
+  function refreshCooldownBadgesInDom() {
+    const enabled = isTradeCompanionEnabled();
+    const els = document.querySelectorAll("[data-cd-item-id]");
+    let hasAnyTracked = false;
+    els.forEach((el) => {
+      const iid = el.getAttribute("data-cd-item-id") || "";
+      const cd = enabled ? formatCooldownBadge(iid) : null;
+      const card = el.closest(".mkt-card");
+      if (!cd) {
+        el.hidden = true;
+        el.textContent = "";
+        el.classList.remove("is-cooling", "is-sent");
+        if (card) {
+          card.querySelectorAll("[data-act-buy],[data-act-whisper]").forEach((b) => b.classList.remove("is-cooling"));
+        }
+        return;
+      }
+      hasAnyTracked = true;
+      el.hidden = false;
+      el.textContent = cd.text;
+      el.classList.toggle("is-cooling", cd.cooling);
+      el.classList.toggle("is-sent", !cd.cooling);
+      if (card) {
+        card.querySelectorAll("[data-act-buy],[data-act-whisper]").forEach((b) => b.classList.toggle("is-cooling", cd.cooling));
+      }
+    });
+    if (!hasAnyTracked && !Object.keys(state.actionCooldowns).length && state.cooldownTicker) {
+      clearInterval(state.cooldownTicker);
+      state.cooldownTicker = null;
+    }
+  }
+
+  function ensureCooldownTicker() {
+    if (state.cooldownTicker) return;
+    state.cooldownTicker = setInterval(() => {
+      refreshCooldownBadgesInDom();
+    }, 1000);
+  }
+
+  function recordListingActionCooldown(itemId, kind) {
+    if (!itemId || !isTradeCompanionEnabled()) return;
+    state.actionCooldowns[itemId] = { ts: Date.now(), kind: kind === "teleport" ? "teleport" : "whisper" };
+    // 控制内存体积，仅保留最近 200 条记录
+    const keys = Object.keys(state.actionCooldowns);
+    if (keys.length > 200) {
+      keys
+        .sort((a, b) => (state.actionCooldowns[a].ts || 0) - (state.actionCooldowns[b].ts || 0))
+        .slice(0, keys.length - 160)
+        .forEach((k) => delete state.actionCooldowns[k]);
+    }
+    refreshCooldownBadgesInDom();
+    ensureCooldownTicker();
   }
 
   function escHtml(s) {
@@ -1560,6 +1717,10 @@
 
     const isNew = tab && tab.liveNewIds && tab.liveNewIds.has(it.id);
     const isSuspect = Boolean(it.suspect);
+    const staleReason = getListingStaleReason(it, tab);
+    const isStale = Boolean(staleReason);
+    const cdInfo = formatCooldownBadge(it.id);
+    const isCooling = Boolean(cdInfo && cdInfo.cooling);
 
     const statsHtml = (it.stats_summary || []).map((s) =>
       `<span class="mkt-stat-pill mono">${escHtml(s.k)} ${escHtml(s.v)}</span>`
@@ -1641,7 +1802,7 @@
     const aiHtml = (tab && tab.aiVerdicts && tab.aiVerdicts[it.id]) ? tab.aiVerdicts[it.id] : "";
 
     return (
-      `<article class="mkt-card rarity-${escHtml(it.rarity || "normal")}${isSuspect ? " is-suspect" : ""}${isNew ? " is-live-new" : ""}" data-item-id="${escHtml(it.id)}">` +
+      `<article class="mkt-card rarity-${escHtml(it.rarity || "normal")}${isSuspect ? " is-suspect" : ""}${isNew ? " is-live-new" : ""}${isStale ? " is-stale" : ""}" data-item-id="${escHtml(it.id)}">` +
         `<div class="mkt-card-visual">` +
           `<div class="mkt-icon-box">${it.icon ? `<img src="${escHtml(it.icon)}" alt="" loading="lazy" />` : "◆"}</div>` +
           (it.ilvl > 0 ? `<span class="mkt-ilvl-pill mono">iLvl ${it.ilvl}</span>` : "") +
@@ -1649,7 +1810,8 @@
         `</div>` +
         `<div class="mkt-card-info">` +
           `<div class="mkt-card-title-row">` +
-            (isNew ? `<span class="mkt-new-pill">NEW</span>` : "") +
+            (isNew && !isStale ? `<span class="mkt-new-pill">NEW</span>` : "") +
+            (isStale ? `<span class="mkt-stale-badge">已售/过期 · ${escHtml(staleReason)}</span><button type="button" class="mkt-stale-restore" data-act-restore-stale="${escHtml(it.id)}" title="取消折叠并放回主列表">恢复</button>` : "") +
             `<span class="mkt-item-name">${escHtml(titleCn)}</span>` +
             (baseCn ? `<span class="mkt-item-base">${escHtml(baseCn)}</span>` : "") +
             (it.stack_size > 1 ? `<span class="mkt-prop-pill mono">×${it.stack_size}</span>` : "") +
@@ -1681,12 +1843,13 @@
             (it.indexed_rel ? `<span class="mkt-listed-time">${escHtml(it.indexed_rel)}</span>` : "") +
           `</div>` +
           `<div class="mkt-trade-btns">` +
-            `<button type="button" class="mkt-act-primary${it.is_instant_buyout ? " is-instant" : ""}" data-act-buy="${idx}">${primaryLabel}</button>` +
+            `<button type="button" class="mkt-act-primary${it.is_instant_buyout ? " is-instant" : ""}${isCooling ? " is-cooling" : ""}" data-act-buy="${idx}">${primaryLabel}</button>` +
             `<div class="mkt-act-subrow-3">` +
-              `<button type="button" class="mkt-act-sub" data-act-whisper="${idx}" title="复制官方交易密语到剪贴板">💬 密语</button>` +
+              `<button type="button" class="mkt-act-sub${isCooling ? " is-cooling" : ""}" data-act-whisper="${idx}" title="复制官方交易密语到剪贴板">💬 密语</button>` +
               `<button type="button" class="mkt-act-sub is-ai" data-act-ai="${idx}" title="让 AI 评估是否捡漏与做装潜力">🤖 AI评值</button>` +
               `<button type="button" class="mkt-act-sub" data-act-portal="${idx}" title="在浏览器打开官盘市集">↗ 官盘</button>` +
             `</div>` +
+            `<div class="mkt-cd-badge mono${cdInfo ? ` ${cdInfo.cls}` : ""}" data-cd-item-id="${escHtml(it.id || "")}"${cdInfo ? "" : " hidden"}>${cdInfo ? escHtml(cdInfo.text) : ""}</div>` +
           `</div>` +
         `</div>` +
         `${aiHtml}` +
@@ -1757,7 +1920,8 @@
     if (welcome) welcome.hidden = true;
 
     let blHidden = 0;
-    const visiblePairs = [];
+    const activePairs = [];
+    const stalePairs = [];
     for (let idx = 0; idx < tab.fetchedItems.length; idx++) {
       const it = tab.fetchedItems[idx];
       if (isSellerBlacklisted(it.account || it.ign)) {
@@ -1767,17 +1931,23 @@
       if (tab.hideSuspects && it.suspect) {
         continue;
       }
-      visiblePairs.push([it, idx]);
+      if (getListingStaleReason(it, tab)) {
+        stalePairs.push([it, idx]);
+      } else {
+        activePairs.push([it, idx]);
+      }
     }
 
+    const totalVisible = activePairs.length + stalePairs.length;
     if (metaEl) {
+      const staleMeta = stalePairs.length ? ` · <span style="color:#fcd34d">已折叠 ${stalePairs.length} 条过期/已售</span>` : "";
       metaEl.innerHTML =
-        `<span class="mkt-meta-main">共找到 <strong class="mono" style="color:var(--gold-bright)">${tab.totalResults.toLocaleString()}</strong> 条 · 已展示 <strong class="mono">${visiblePairs.length}</strong>/${tab.fetchedItems.length} 条</span>` +
+        `<span class="mkt-meta-main">共找到 <strong class="mono" style="color:var(--gold-bright)">${tab.totalResults.toLocaleString()}</strong> 条 · 已展示 <strong class="mono">${activePairs.length}</strong>/${tab.fetchedItems.length} 条${staleMeta}</span>` +
         (tab.resolvedNote ? `<span class="mkt-meta-note">${escHtml(tab.resolvedNote)}</span>` : "");
     }
     renderPriceStatsBar(blHidden);
 
-    if (!visiblePairs.length) {
+    if (!totalVisible) {
       listEl.innerHTML =
         `<div class="mkt-empty-state">` +
           `<div class="mkt-empty-icon">🔍</div>` +
@@ -1788,7 +1958,23 @@
       return;
     }
 
-    listEl.innerHTML = visiblePairs.map(([it, origIdx]) => renderCardHtml(it, origIdx, tab)).join("");
+    const staleCollapseHtml = stalePairs.length
+      ? (
+        `<div class="mkt-stale-collapse-wrap">` +
+          `<button type="button" class="mkt-stale-pill" data-act-toggle-stale="1">` +
+            `<span>🧹 已自动折叠 <strong class="mono">${stalePairs.length}</strong> 条过期/已售挂单</span>` +
+            `<span class="mkt-stale-toggle-txt">${tab.staleExpanded ? "收起 ▲" : "展开查看 ▼"}</span>` +
+          `</button>` +
+          (tab.staleExpanded
+            ? `<div class="mkt-stale-list">${stalePairs.map(([it, origIdx]) => renderCardHtml(it, origIdx, tab)).join("")}</div>`
+            : "") +
+        `</div>`
+      )
+      : "";
+
+    listEl.innerHTML =
+      activePairs.map(([it, origIdx]) => renderCardHtml(it, origIdx, tab)).join("") +
+      staleCollapseHtml;
     bindResultCardButtons(listEl);
     if (loadMoreWrap) loadMoreWrap.hidden = !tab.hasMore;
   }
@@ -1809,6 +1995,30 @@
     });
     container.querySelectorAll("[data-act-ai]").forEach((btn) => {
       btn.addEventListener("click", () => handleCardAiEvaluate(Number(btn.getAttribute("data-act-ai")), btn));
+    });
+    container.querySelectorAll("[data-act-toggle-stale]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!tab) return;
+        tab.staleExpanded = !tab.staleExpanded;
+        renderResults();
+      });
+    });
+    container.querySelectorAll("[data-act-restore-stale]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const iid = btn.getAttribute("data-act-restore-stale");
+        if (tab && tab.staleListingMap && iid) {
+          delete tab.staleListingMap[iid];
+          const hit = (tab.fetchedItems || []).find((x) => x && x.id === iid);
+          if (hit) {
+            hit.gone = false;
+            hit.sold = false;
+            hit.expired = false;
+            hit.stale = false;
+            hit._fetchedAt = Date.now();
+          }
+          renderResults();
+        }
+      });
     });
     container.querySelectorAll("[data-ai-close]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1932,7 +2142,13 @@
     const a = api();
     if (!it || !a) return;
     if (it.is_instant_buyout) {
+      const rem = getActiveCooldownRemaining(it.id);
+      if (rem > 0) {
+        showToast(`⏳ 冷却中（剩余 ${rem}s），防止重复触发藏身处传送`, 2000);
+        return;
+      }
       if (state.hasCookie && it.hideout_token) {
+        recordListingActionCooldown(it.id, "teleport");
         showToast("正在请求传送至卖家藏身处…");
         const r = await a.travel_to_hideout(
           state.realm,
@@ -1945,9 +2161,17 @@
           showToast(r.message || "已发送传送指令，请切回游戏查看！");
           if (r.mode === "hideout_travel" || r.mode === "teleported") close(true);
         } else {
-          showToast((r && r.error) || "传送失败，可点「↗ 官盘」前往购买", 3500);
+          const errTxt = String((r && r.error) || "");
+          if (isTradeCompanionEnabled() && !(r && r.needs_cookie) && STALE_ERR_RE.test(errTxt)) {
+            markListingStale(tab, it.id, "已售/404");
+            renderResults();
+            showToast("该挂单已售出或失效，已自动折叠至底部过期栏", 3200);
+          } else {
+            showToast(errTxt || "传送失败，可点「↗ 官盘」前往购买", 3500);
+          }
         }
       } else {
+        recordListingActionCooldown(it.id, "teleport");
         openPortal();
         showToast("已打开官方市集页面，点「Travel to Hideout」秒传（绑定 POESESSID 后支持浮窗内直传）", 3800);
       }
@@ -1961,18 +2185,33 @@
     const it = tab && tab.fetchedItems ? tab.fetchedItems[idx] : null;
     const a = api();
     if (!it || !a) return;
+    const rem = getActiveCooldownRemaining(it.id);
+    if (rem > 0) {
+      showToast(`⏳ 冷却中（剩余 ${rem}s），防止重复私聊或触发官方频控`, 2000);
+      return;
+    }
     if (it.whisper) {
+      recordListingActionCooldown(it.id, "whisper");
       await a.copy_text(it.whisper);
       showToast(`已复制交易密语（${it.ign || it.account}），切回游戏按 Enter + Ctrl+V 发送`);
       return;
     }
     if (state.hasCookie && it.whisper_token) {
+      recordListingActionCooldown(it.id, "whisper");
       const r = await a.travel_to_hideout(state.realm, "", it.whisper_token, "", tab.activePortalUrl || "");
       if (r && r.ok) {
         showToast(r.message || "已发送官方交易密语！");
         return;
       }
+      const errTxt = String((r && r.error) || "");
+      if (isTradeCompanionEnabled() && !(r && r.needs_cookie) && STALE_ERR_RE.test(errTxt)) {
+        markListingStale(tab, it.id, "已售/404");
+        renderResults();
+        showToast("该挂单已售出或失效，已自动折叠至底部过期栏", 3200);
+        return;
+      }
     }
+    recordListingActionCooldown(it.id, "whisper");
     openPortal();
     showToast("该挂单为异步直购，已打开官方市集页面");
   }
@@ -2009,7 +2248,12 @@
       tab.hasSearched = true;
       tab.viaCloudRelay = Boolean(res.via_cloud_relay);
       tab.activeQueryId = res.query_id || "";
-      tab.fetchedItems = Array.isArray(res.items) ? res.items : [];
+      const nowMs = Date.now();
+      tab.lastSearchAt = nowMs;
+      tab.livePollCount = 0;
+      tab.staleListingMap = {};
+      tab.staleExpanded = false;
+      tab.fetchedItems = (Array.isArray(res.items) ? res.items : []).map((it) => Object.assign({}, it, { _fetchedAt: nowMs }));
       tab.fetchedCursor = Number(res.fetched_count ?? tab.fetchedItems.length);
       tab.totalResults = Number(res.total || 0);
       tab.hasMore = Boolean(res.has_more);
@@ -2057,9 +2301,10 @@
       }
       const more = Array.isArray(res.items) ? res.items : [];
       const seen = new Set(tab.fetchedItems.map((x) => x.id).filter(Boolean));
+      const nowMore = Date.now();
       for (const it of more) {
         if (!it.id || !seen.has(it.id)) {
-          tab.fetchedItems.push(it);
+          tab.fetchedItems.push(Object.assign({}, it, { _fetchedAt: nowMore }));
           if (it.id) {
             seen.add(it.id);
             tab.liveSeenIds.push(it.id);
@@ -2114,11 +2359,41 @@
         return;
       }
       if (res && res.ok) {
+        const nowPoll = Date.now();
+        tab.livePollCount = (tab.livePollCount || 0) + 1;
         if (res.portal_url) tab.activePortalUrl = res.portal_url;
         if (typeof res.total === "number") tab.totalResults = res.total;
-        const fresh = (Array.isArray(res.new_items) ? res.new_items : []).filter(
-          (it) => it && it.id && !tab.liveSeenIds.includes(it.id)
-        );
+
+        // Trade Companion: 实时盯盘刷新时自动检测并折叠已售/404/过期挂单
+        let newlyStaled = 0;
+        if (isTradeCompanionEnabled()) {
+          const explicitGone = []
+            .concat(Array.isArray(res.gone_ids) ? res.gone_ids : [])
+            .concat(Array.isArray(res.expired_ids) ? res.expired_ids : []);
+          for (const gid of explicitGone) {
+            if (gid && markListingStale(tab, String(gid), "已下架")) newlyStaled++;
+          }
+          if (Array.isArray(res.active_ids) && res.active_ids.length) {
+            const activeSet = new Set(res.active_ids.map(String));
+            for (const oldIt of tab.fetchedItems || []) {
+              if (oldIt && oldIt.id && !activeSet.has(String(oldIt.id))) {
+                if (markListingStale(tab, oldIt.id, "已售出")) newlyStaled++;
+              }
+            }
+          }
+          const staleMs = Number(tab.staleThresholdMs || LIVE_STALE_THRESHOLD_MS);
+          for (const oldIt of tab.fetchedItems || []) {
+            if (!oldIt || !oldIt.id) continue;
+            const ageMs = nowPoll - Number(oldIt._fetchedAt || tab.lastSearchAt || nowPoll);
+            if (ageMs >= staleMs) {
+              if (markListingStale(tab, oldIt.id, "盯盘已过期")) newlyStaled++;
+            }
+          }
+        }
+
+        const fresh = (Array.isArray(res.new_items) ? res.new_items : [])
+          .filter((it) => it && it.id && !tab.liveSeenIds.includes(it.id))
+          .map((it) => Object.assign({}, it, { _fetchedAt: nowPoll }));
         if (fresh.length) {
           for (const it of fresh) {
             tab.liveSeenIds.unshift(it.id);
@@ -2138,7 +2413,11 @@
               renderTabBar();
               showToast(`🚨 标签页「${tab.title}」发现 ${visibleFresh.length} 条新挂单！`, 3200);
             }
+          } else if (newlyStaled > 0 && tab.id === state.activeTabId) {
+            renderResults();
           }
+        } else if (newlyStaled > 0 && tab.id === state.activeTabId) {
+          renderResults();
         }
       }
     } catch (_) {}
@@ -2325,6 +2604,20 @@
     state.hasCookie = Boolean(m.has_cookie);
     state.bilingual = Boolean(m.bilingual);
     state.blacklist = Array.isArray(m.blacklist) ? m.blacklist : [];
+    if (m.feature_modules && typeof m.feature_modules === "object") {
+      state.featureModules = Object.assign({}, state.featureModules, m.feature_modules);
+    }
+    if (!state.bootConfigSynced && typeof a.get_boot_state === "function") {
+      state.bootConfigSynced = true;
+      a.get_boot_state().then((b) => {
+        const fm = extractFeatureModulesFromConfig(b && b.config);
+        if (fm) {
+          state.featureModules = Object.assign({}, state.featureModules, fm);
+          const t0 = activeTab();
+          if (t0 && t0.hasSearched) renderResults();
+        }
+      }).catch(() => {});
+    }
     renderTopMeta();
     fillSelect("f-category", m.categories, true);
     fillSelect("f-rarity", m.rarities, false);
@@ -2359,6 +2652,10 @@
     state.realm = rawRealm;
     const isCn = state.realm === "cn";
     const cfg = payload.config && typeof payload.config === "object" ? payload.config : null;
+    const cfgFm = extractFeatureModulesFromConfig(cfg);
+    if (cfgFm) {
+      state.featureModules = Object.assign({}, state.featureModules, cfgFm);
+    }
 
     if (payload.league) {
       state.league = String(payload.league);
@@ -2563,6 +2860,7 @@
   }
 
   function boot() {
+    ensureTradeCompanionStyles();
     bindItemAutocomplete();
     renderTabBar();
     renderStatGroups();
