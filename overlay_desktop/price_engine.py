@@ -93,6 +93,8 @@ _TABLET_HIGH_VALUE_PATTERNS: list[tuple[int, tuple[str, ...]]] = [
         "物品数量提高", "物品數量提高",
     )),
     (85, (
+        "logbook", "探险日志", "先祖秘藏日志", "探險日誌",
+        "runic monsters are duplicated", "runic monsters in your maps are duplicated", "符文怪物被复制", "符文怪物被複製",
         "chance to be omens", "预兆", "預兆",
         "twice as many times", "次数变为两倍", "次數變為雙倍",
         "cost no tribute", "不消耗贡品", "不消耗貢禮",
@@ -104,14 +106,17 @@ _TABLET_HIGH_VALUE_PATTERNS: list[tuple[int, tuple[str, ...]]] = [
         "additional abyss", "four additional abysses", "额外的深渊", "额外包含一个深渊", "额外包含四个深渊",
         "額外一道深淵", "額外四道深淵", "額外4道深淵",
     )),
-    (75, (
+    (78, (
+        "boss encased in ice", "bosses encased in ice", "被坚冰包裹的首领", "冰封首领", "被堅冰包裹的頭目",
         "number of rare monsters", "rare monsters", "稀有怪物",
         "surpassing chance to have an additional modifier", "满溢几率获得一条额外词缀", "滿溢機率獲得一條額外詞綴",
-        "logbook", "探险日志", "先祖秘藏日志", "探險日誌",
         "quantity of items dropped by map bosses", "地图首领掉落的物品数量", "地圖頭目的掉落物品數量",
         "abyss pits", "twice as likely to have rewards", "深渊巨坑", "深淵坑洞",
         "overrun by the abyssal", "被深渊侵占", "被深淵佔據", "abyssal depths", "绝望深渊", "無盡深淵",
         "wombgift", "孕育赠礼", "胎贈",
+        "vaal relic", "瓦尔遗物", "瓦爾遺物",
+        "buried strongbox", "埋藏的保险箱", "埋藏的保險箱",
+        "verisium sentry", "verisium sentries", "维金哨兵", "維金哨兵",
         "runic monster", "符文怪物",
         "increased monster density", "裂隙中的怪物群落规模", "裂痕的怪物群大小",
     )),

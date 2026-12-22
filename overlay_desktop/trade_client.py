@@ -381,7 +381,12 @@ _GENERIC_ITEM_CLASSES_ZH: set[str] = {
     "胸甲", "盾牌", "法器", "箭袋", "圣物", "通货",
 }
 _NUM_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
+_INVISIBLE_AND_PUA_RE = re.compile(
+    r"[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad"
+    r"\u200b-\u200f\u2028-\u202f\u2060-\u206f\ue000-\uf8ff\ufe00-\ufe0f\ufeff\ufffc]+"
+)
 _MARKUP_UNWRAP_RE = re.compile(r"<[a-zA-Z0-9_:(),\-\s]+>\{\{?(.*?)\}?\}")
+_UNPAIRED_ANGLE_TAG_RE = re.compile(r"<[a-zA-Z][a-zA-Z0-9_:(),\-\s/\.]{0,60}>")
 _UNSCALABLE_SUFFIX_RE = re.compile(
     r"\s*[-–—]\s*(?:数值不可调整|數值不可調整|不可缩放|不可縮放|unscalable(?:\s+value)?)\s*$",
     re.I,
@@ -428,7 +433,7 @@ _NON_MOD_SENTENCE_RE = re.compile(
     r"travel\s+to\s+this\s+map\b|hold\s+(?:ctrl|alt|shift)\b|"
     r"lasts\s+\d|consumes\s+\d|currently\s+has\s+\d|recovers\s+\d|"
     r"~(?:b/o|price)\b|"
-    r"可以在|可於|可于|放入|放置於|放置于|可镶嵌|可鑲嵌|右键点击|右鍵點擊|按住|"
+    r"可以在|可於|可于|可以使用于|可使用于|可以使用於|可使用於|放入|放置於|放置于|可镶嵌|可鑲嵌|右键点击|右鍵點擊|按住|"
     r"制造一个.*宝石|製造一個.*寶石|刻印.*宝石|刻印.*寶石|"
     r"持续\s*\d|持續\s*\d|使用时消耗|使用時消耗|当前拥有|當前擁有|回复\s*\d+[\s\d]*(?:点)?(?:生命|魔力)"
     r")",
@@ -442,12 +447,13 @@ _NON_MOD_STATE_RE = re.compile(
 
 
 def _locate_data_file(filename: str) -> Path | None:
-    """优先从当前模块目录（支持 hotfix/py/ 热更新覆盖！）查找数据文件，再回退到 assets/ 与 PyInstaller _MEIPASS。"""
+    """优先从当前模块目录及同级 hotfix/assets/（支持热更新覆盖全量官方词典！）查找数据文件，再回退到 PyInstaller _MEIPASS。"""
     mod_dir = Path(__file__).resolve().parent
     meipass = Path(getattr(sys, "_MEIPASS", mod_dir))
     cands: list[Path] = [
         mod_dir / filename,
         mod_dir / "assets" / filename,
+        mod_dir.parent / "assets" / filename,
         meipass / "assets" / filename,
         meipass / filename,
     ]
@@ -1141,8 +1147,10 @@ def translate_item_text_for_realm(
 
 
 def _strip_roll_ranges(text: str) -> str:
-    """剔除 PoE2 高级说明里的区间括号 (15-19)、`— 数值不可调整`、补丁标与尾部标签，还原简洁干净的单条词缀文本。"""
-    s = _MARKUP_UNWRAP_RE.sub(r"\1", text or "")
+    """剔除 PoE2 高级说明里的区间括号 (15-19)、`— 数值不可调整`、行内图标隐藏字符/超链接标签与补丁标，还原简洁干净的单条词缀文本。"""
+    s = _INVISIBLE_AND_PUA_RE.sub("", text or "")
+    s = _MARKUP_UNWRAP_RE.sub(r"\1", s)
+    s = _UNPAIRED_ANGLE_TAG_RE.sub(" ", s)
     s = _UNSCALABLE_SUFFIX_RE.sub("", s)
     s = _ROLL_RANGE_RE.sub("", s)
     s = _MOD_TAG_RE.sub(" ", s)
@@ -1152,6 +1160,7 @@ def _strip_roll_ranges(text: str) -> str:
         if s2 == s:
             break
         s = s2
+    s = _BRACKET_PIPE_RE.sub(r"\1", s)
     s = _UNSCALABLE_SUFFIX_RE.sub("", s)
     s = re.sub(r"\s*%", "%", s)
     s = re.sub(r"\s{2,}", " ", s).strip()
@@ -1680,6 +1689,33 @@ def _norm_stat_skeleton(text: str) -> str:
     s = re.sub(r"\bareas?\s+contain\b", "area contains", s)
     s = re.sub(r"\ban?\s+additional\b", "# additional", s)
     s = _EN_PLURAL_NOUN_RE.sub(lambda m: "#" + _EN_PLURAL_TO_SING.get(m.group(1).lower(), m.group(1).lower()), s)
+    # 英文复合短语单复数归一化（解决 PoE2 碑牌/地图 N>=2 复数形态无法命中官盘单数模板的问题）
+    for _pl, _sg in (
+        ("clasped hands", "clasped hand"),
+        ("rogue exiles", "rogue exile"),
+        ("azmeri spirits", "azmeri spirit"),
+        ("random modifiers", "random modifier"),
+        ("summoning circles", "summoning circle"),
+        ("buried strongboxes", "buried strongbox"),
+        ("additional bosses", "additional boss"),
+        ("vaal relics", "vaal relic"),
+        ("verisium sentries", "verisium sentry"),
+        ("rare chests", "rare chest"),
+        ("rare monsters", "rare monster"),
+        ("extra packs", "extra pack"),
+        ("additional waves", "additional wave"),
+        ("additional times", "additional time"),
+        ("additional seconds", "additional second"),
+        ("additional essences", "additional essence"),
+        ("additional shrines", "additional shrine"),
+        ("additional strongboxes", "additional strongbox"),
+        ("additional breaches", "additional breach"),
+        ("additional abysses", "additional abyss"),
+        ("unearthed runic monsters", "unearthed runic monster"),
+    ):
+        if _pl in s:
+            s = s.replace(_pl, _sg)
+    s = re.sub(r"\bthe\s+first\s+#\s+unearthed\s+runic\s+monster\s+will\s+be\s+rare\s+monster\b", "the first unearthed runic monster will be a rare monster", s)
     # 统一简中 / 繁中 / 国际服 zh_cn_full 常见同义写法（含地图/碑牌词缀归一化）
     s = (
         s.replace("最大生命", "生命上限")
@@ -1721,6 +1757,10 @@ def _norm_stat_skeleton(text: str) -> str:
         .replace("近战攻击技能", "近战技能")
         .replace("召唤物技能", "召唤生物技能")
         .replace("一个", "#个")
+        .replace("一次", "#次")
+        .replace("一秒", "#秒")
+        .replace("一道", "#道")
+        .replace("一名", "#名")
     )
     # 统一简中/繁中/补丁技能等级词缀（如「全部近战技能的等级 +2」「所有近战技能的等级 +2」「+2 近战技能等级」→「所有近战技能等级#」）
     s = re.sub(
@@ -1746,7 +1786,8 @@ def _norm_stat_skeleton(text: str) -> str:
         s,
     )
     s = re.sub(r"(?:基础|点)(物理|火焰|冰霜|闪电|混沌)伤害", r"\1伤害", s)
-    s = re.sub(r"[\+\-%\s,:：·，。、；~–—\(\)（）\[\]【】\"'“”‘’「」『』]+", "", s)
+    # 仅保留字母/数字/#/汉字，彻底免疫行内图标 PUA 字符、零宽空格、孤立右括号 `]` 等任意非语义字符！
+    s = re.sub(r"[^a-z0-9#\u3400-\u9fff]+", "", s)
     return s
 
 
@@ -1952,7 +1993,7 @@ def _ensure_stat_index() -> None:
                         row = dict(row)
                         row["cn"] = f"获得 {_aff_m['cn']}"
                     id_to_row[sid] = row
-                    for raw_txt in (row.get("en") or "", row.get("cn") or ""):
+                    for raw_txt in (row.get("en") or "", row.get("cn") or "", row.get("cn_alt") or ""):
                         _index_entry(stype, raw_txt, row)
         except Exception:
             pass
@@ -1987,13 +2028,17 @@ def _ensure_stat_index() -> None:
 _INVERT_SWAPS: list[tuple[str, str]] = [
     ("reduced", "increased"),
     ("less", "more"),
+    ("slower", "faster"),
     ("降低", "提高"),
     ("减少", "提高"),
     ("減少", "提高"),
     ("降低", "增加"),
     ("减少", "增加"),
+    ("减慢", "加快"),
+    ("減慢", "加快"),
     ("总降", "总增"),
     ("總降", "總增"),
+    ("更少", "更多"),
 ]
 
 
@@ -2096,6 +2141,14 @@ def _build_tablet_stat_variants(cand: str, *, is_tablet_cat: bool = False) -> li
                 _add(f"Map has {m_rm.group(1)}")
         if is_tablet_cat and not re.search(r"\bin\s+(?:your\s+maps?|map|areas?)\b", s0, re.I):
             _add(f"{s0} in Map")
+        # PoE2 1.0 满概率(100%)碑牌直述句映射回官盘 #% chance 模板
+        s0_low = s0.lower()
+        if "contains an additional breach" in s0_low and "chance" not in s0_low:
+            _add("Map has 100% chance to contain an additional Breach")
+        elif "contains three additional breaches" in s0_low and "chance" not in s0_low:
+            _add("Map has 100% chance to contain three additional Breaches")
+        elif "contains four additional abysses" in s0_low and "chance" not in s0_low:
+            _add("Map has 100% chance to contain four additional Abysses")
     else:
         sc = _to_sc(s0)
         gl = _apply_glossary_t2s(s0)
@@ -2138,6 +2191,22 @@ def _build_tablet_stat_variants(cand: str, *, is_tablet_cat: bool = False) -> li
                 .replace("预兆出现几率", "驱灵恩典为预兆的几率")
                 .replace("出现预兆的几率", "驱灵恩典为预兆的几率")
             )
+            # 满概率(100%)碑牌直述句映射回官盘 #% 几率模板
+            if ("额外" in c and "裂隙" in c and "几率" not in c):
+                if "三个" in c or "3个" in c or "3道" in c:
+                    _add("地图有 100% 的几率包含三个额外的裂隙")
+                elif "一个" in c or "额外的裂隙" in c:
+                    _add("地图有 100% 的几率包含一个额外的裂隙")
+            if ("四个深渊" in c or "4道额外深渊" in c or "4个深渊" in c) and "几率" not in c:
+                _add("地图有 100% 的几率额外包含四个深渊")
+            if "最先被开掘的" in c and "符文怪物" in c:
+                _add("地图内最先被开掘的符文怪物将为稀有怪物")
+            if "出土的符文怪物" in c and "稀有怪物" in c:
+                _add("地图内最先被开掘的符文怪物将为稀有怪物")
+            if "可以额外重置" in c and "驱灵祭坛" in c:
+                _add("地图内的驱灵祭坛可以额外重置恩典一次")
+            if "不稳定裂隙" in c and "稀有怪物" in c and "稳定" in c:
+                _add("地图中的不稳定裂隙在稳定时会生成一个额外的稀有怪物")
             # 清理「你的地图中/地图中/区域中/区域内」前缀变体，生成 地图内 / 地图中 / 区域内 互换版本
             c_no_poss = re.sub(r"(?:你的|你)(?:地图|区域)", "地图", c)
             c_in_map = re.sub(r"(?:地图中|区域中|区域内)", "地图内", c_no_poss)
@@ -2770,7 +2839,9 @@ def strip_all_patch_tags(text: str) -> str:
     for ln in (text or "").replace("\r\n", "\n").split("\n"):
         if re.match(r"^-{4,}$", ln.strip()):
             in_header = False
-        s = _MARKUP_UNWRAP_RE.sub(r"\1", ln)
+        s = _INVISIBLE_AND_PUA_RE.sub("", ln)
+        s = _MARKUP_UNWRAP_RE.sub(r"\1", s)
+        s = _UNPAIRED_ANGLE_TAG_RE.sub(" ", s)
         if in_header and not (":" in s or "：" in s):
             s = s.strip()
             for _ in range(3):
@@ -2793,6 +2864,7 @@ def strip_all_patch_tags(text: str) -> str:
                 if s2 == s:
                     break
                 s = s2
+            s = _BRACKET_PIPE_RE.sub(r"\1", s)
         s = re.sub(r"\s{2,}", " ", s).rstrip()
         out_lines.append(s)
     return "\n".join(out_lines).strip()

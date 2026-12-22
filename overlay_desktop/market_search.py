@@ -39,17 +39,20 @@ DEFAULT_CONFIG.setdefault("market_blacklist", [])
 
 
 def _resource_path(rel: str) -> Path:
-    candidates: list[Path] = []
+    mod_dir = Path(__file__).resolve().parent
+    candidates: list[Path] = [
+        mod_dir / rel,
+        mod_dir.parent / rel,
+    ]
     if getattr(sys, "frozen", False):
         meipass = getattr(sys, "_MEIPASS", "")
         if meipass:
             candidates.append(Path(meipass) / rel)
         candidates.append(Path(sys.executable).resolve().parent / rel)
-    candidates.append(Path(__file__).resolve().parent / rel)
     for p in candidates:
         if p.exists():
             return p
-    return candidates[-1]
+    return candidates[0]
 
 
 # ---------------------------------------------------------------------------
