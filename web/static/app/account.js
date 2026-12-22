@@ -246,8 +246,13 @@ function switchAuthMode(mode) {
       }
       if (regSubmit) regSubmit.textContent = "注册并领取体验额度";
     }
+    const invWrap = document.getElementById("reg-invite-wrap");
     const invLbl = document.getElementById("reg-invite-label");
-    if (invLbl) invLbl.textContent = SITE_INFO.require_invite_code ? "邀请码（必填）" : "邀请码（选填）";
+    const invInp = document.getElementById("reg-invite");
+    const showInvite = Boolean(SITE_INFO.require_invite_code || SITE_INFO.has_active_invite_codes);
+    if (invWrap) invWrap.style.display = showInvite ? "block" : "none";
+    if (invLbl) invLbl.textContent = SITE_INFO.require_invite_code ? "邀请码（必填）" : "邀请码（选填，无码请留空）";
+    if (invInp && !showInvite) invInp.value = "";
     const needEmail = !!SITE_INFO.require_email_verification;
     const emailLbl = document.getElementById("reg-email-label");
     const emailInp = document.getElementById("reg-email");
@@ -336,6 +341,17 @@ async function refreshCaptcha() {
     if (typeof res.require_email_verification === "boolean") {
       SITE_INFO.require_email_verification = res.require_email_verification;
     }
+    if (typeof res.require_invite_code === "boolean") {
+      SITE_INFO.require_invite_code = res.require_invite_code;
+    }
+    if (typeof res.has_active_invite_codes === "boolean") {
+      SITE_INFO.has_active_invite_codes = res.has_active_invite_codes;
+    }
+    const invWrap = document.getElementById("reg-invite-wrap");
+    const invInp = document.getElementById("reg-invite");
+    const showInvite = Boolean(SITE_INFO.require_invite_code || SITE_INFO.has_active_invite_codes);
+    if (invWrap) invWrap.style.display = showInvite ? "block" : "none";
+    if (invInp && !showInvite) invInp.value = "";
     const box = document.getElementById("reg-captcha-svg");
     if (box) box.innerHTML = res.svg || "";
   } catch (_) {}
@@ -371,7 +387,9 @@ async function submitRegister() {
   const email = document.getElementById("reg-email").value.trim();
   const email_code = (document.getElementById("reg-email-code")?.value || "").trim();
   const password = document.getElementById("reg-password").value;
-  const invite_code = document.getElementById("reg-invite").value.trim();
+  const invWrapEl = document.getElementById("reg-invite-wrap");
+  const invVisible = invWrapEl && invWrapEl.style.display !== "none";
+  const invite_code = invVisible ? (document.getElementById("reg-invite")?.value || "").trim() : "";
   const captcha_answer = document.getElementById("reg-captcha-ans").value.trim();
   if (!username || !password) { errEl.textContent = "请填写用户名和密码"; return; }
   if (SITE_INFO.require_email_verification) {

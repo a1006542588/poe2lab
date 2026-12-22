@@ -114,6 +114,24 @@ def _set_auth_cookie(response: Response, token: str) -> None:
     )
 
 
+def _has_active_invite_codes(db: Session) -> bool:
+    now = datetime.now(timezone.utc)
+    rows = db.execute(
+        select(RedeemCode).where(
+            RedeemCode.is_active.is_(True),
+            RedeemCode.code_type.in_(("invite", "both")),
+            RedeemCode.used_count < RedeemCode.max_uses,
+        )
+    ).scalars().all()
+    for rc in rows:
+        if rc.expires_at:
+            exp = rc.expires_at if rc.expires_at.tzinfo else rc.expires_at.replace(tzinfo=timezone.utc)
+            if exp <= now:
+                continue
+        return True
+    return False
+
+
 @router.get("/captcha")
 def get_captcha(db: Session = Depends(get_db)):
     cid, svg = captcha_store.create()
@@ -121,6 +139,7 @@ def get_captcha(db: Session = Depends(get_db)):
     return {
         "enabled": settings.enable_captcha,
         "require_invite_code": settings.require_invite_code,
+        "has_active_invite_codes": _has_active_invite_codes(db),
         "require_email_verification": bool(email_cfg["require_email_verification"]),
         "email_code_cooldown_seconds": settings.email_code_cooldown_seconds,
         "allow_registration": settings.allow_registration,
@@ -309,13 +328,21 @@ def register(req: RegisterReq, request: Request, response: Response, db: Session
     if invite_str:
         invite_rc = db.execute(select(RedeemCode).where(RedeemCode.code == invite_str)).scalar_one_or_none()
         if not invite_rc or not invite_rc.is_active or invite_rc.code_type not in ("invite", "both"):
-            raise HTTPException(status_code=400, detail="邀请码无效或已停用")
-        if invite_rc.expires_at:
-            exp = invite_rc.expires_at if invite_rc.expires_at.tzinfo else invite_rc.expires_at.replace(tzinfo=timezone.utc)
-            if exp <= datetime.now(timezone.utc):
-                raise HTTPException(status_code=400, detail="邀请码已过期")
-        if invite_rc.used_count >= invite_rc.max_uses:
-            raise HTTPException(status_code=400, detail="邀请码已达到使用次数上限")
+            if not settings.require_invite_code and not _has_active_invite_codes(db):
+                # 当前免费公测未开启强制邀请码且无可用邀请码：忽略浏览器自动填充或误填内容，避免拦截正常注册
+                invite_rc = None
+            else:
+                hint = "（当前公测无需邀请码，无码请留空直接注册）" if not settings.require_invite_code else ""
+                raise HTTPException(status_code=400, detail=f"邀请码无效或已停用{hint}")
+        if invite_rc:
+            if invite_rc.expires_at:
+                exp = invite_rc.expires_at if invite_rc.expires_at.tzinfo else invite_rc.expires_at.replace(tzinfo=timezone.utc)
+                if exp <= datetime.now(timezone.utc):
+                    hint = "（当前公测无需邀请码，可留空直接注册）" if not settings.require_invite_code else ""
+                    raise HTTPException(status_code=400, detail=f"邀请码已过期{hint}")
+            if invite_rc.used_count >= invite_rc.max_uses:
+                hint = "（当前公测无需邀请码，可留空直接注册）" if not settings.require_invite_code else ""
+                raise HTTPException(status_code=400, detail=f"邀请码已达到使用次数上限{hint}")
 
     bonus_micro = cny_to_micro(settings.new_user_quota_cny)
     extra_micro = invite_rc.amount_micro_cny if (invite_rc and invite_rc.code_type == "both") else 0
@@ -428,6 +455,7 @@ def me(request: Request, user: User | None = Depends(get_optional_user), db: Ses
             "min_balance_to_chat_cny": settings.min_balance_to_chat_cny,
             "allow_registration": settings.allow_registration,
             "require_invite_code": settings.require_invite_code,
+            "has_active_invite_codes": _has_active_invite_codes(db),
             "require_email_verification": bool(email_cfg["require_email_verification"]),
             "email_code_cooldown_seconds": settings.email_code_cooldown_seconds,
             "enable_captcha": settings.enable_captcha,
