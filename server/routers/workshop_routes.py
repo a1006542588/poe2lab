@@ -19,7 +19,7 @@ from server.billing import concurrency_guard, guest_concurrency_guard, micro_to_
 from server.chat_service import execute_agent_chat
 from server.database import get_db
 from server.model_display import mask_public_model_label
-from server.models import LLMModel, User
+from server.models import LLMModel, User, UserCloudVault
 from server.poe_ninja import load_poe_ninja_cache
 from server.scope_guard import POE2_SCOPE_SYSTEM_GUARD, check_poe2_scope
 from server.workshop import (
@@ -87,10 +87,45 @@ def _load_market_snap():
     return atlas, snap
 
 
+def _load_user_custom_prices_cn(db: Session | None, user: User | None) -> dict[str, Any] | None:
+    """从已登录用户的云端漫游保险库读取国服自定义物价配置（overlay_prefs.price_patch_options.custom_prices.cn）。"""
+    if db is None or user is None:
+        return None
+    try:
+        import json as _json
+
+        v = db.scalar(select(UserCloudVault).where(UserCloudVault.user_id == user.id))
+        if v is None or not (v.overlay_prefs_json or "").strip():
+            return None
+        prefs = _json.loads(v.overlay_prefs_json)
+        if not isinstance(prefs, dict):
+            return None
+        ppo = prefs.get("price_patch_options")
+        if isinstance(ppo, dict):
+            cp = ppo.get("custom_prices")
+            if isinstance(cp, dict):
+                cn_cp = cp.get("cn") if isinstance(cp.get("cn"), dict) else cp
+                if isinstance(cn_cp, dict) and cn_cp:
+                    return cn_cp
+        cp_top = prefs.get("custom_prices")
+        if isinstance(cp_top, dict):
+            cn_cp = cp_top.get("cn") if isinstance(cp_top.get("cn"), dict) else cp_top
+            if isinstance(cn_cp, dict) and cn_cp:
+                return cn_cp
+    except Exception:
+        return None
+    return None
+
+
 @router.get("/catalog")
-def api_workshop_catalog(realm: str = ""):
+def api_workshop_catalog(
+    realm: str = "",
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     atlas, snap = _load_market_snap()
-    res = get_workshop_catalog(atlas, snap)
+    user_cp = _load_user_custom_prices_cn(db, user)
+    res = get_workshop_catalog(atlas, snap, user_custom_prices=user_cp)
     if realm:
         res["active_realm"] = "cn" if str(realm).strip().lower() in ("cn", "cn_zh") else "global"
     return res
@@ -256,6 +291,7 @@ class FilterConfigReq(BaseModel):
     sandbox_area_level: int = Field(default=79, ge=1, le=84)
     custom_rules: list[dict[str, Any]] = Field(default_factory=list)
     raw_override_text: str = Field(default="", max_length=2_000_000)
+    user_custom_prices: dict[str, Any] | None = None
     format: str = "filter"  # filter | zip
 
 
@@ -293,9 +329,18 @@ class FilterShareReq(BaseModel):
 
 
 @router.post("/filter/preview")
-def api_filter_preview(req: FilterConfigReq):
+def api_filter_preview(
+    req: FilterConfigReq,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     atlas, snap = _load_market_snap()
-    return build_loot_filter(atlas, snap, req.model_dump())
+    cfg = req.model_dump()
+    if cfg.get("user_custom_prices") is None:
+        user_cp = _load_user_custom_prices_cn(db, user)
+        if user_cp:
+            cfg["user_custom_prices"] = user_cp
+    return build_loot_filter(atlas, snap, cfg)
 
 
 @router.post("/filter/parse")
@@ -516,9 +561,18 @@ def api_filter_share_load(share_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/filter/export")
-def api_filter_export(req: FilterConfigReq):
+def api_filter_export(
+    req: FilterConfigReq,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     atlas, snap = _load_market_snap()
-    res = build_loot_filter(atlas, snap, req.model_dump())
+    cfg = req.model_dump()
+    if cfg.get("user_custom_prices") is None:
+        user_cp = _load_user_custom_prices_cn(db, user)
+        if user_cp:
+            cfg["user_custom_prices"] = user_cp
+    res = build_loot_filter(atlas, snap, cfg)
     final_text = req.raw_override_text.strip() if (req.raw_override_text or "").strip() else res["filter_text"]
     if req.format == "zip":
         data = package_filter_zip(
@@ -650,15 +704,33 @@ class PatchBundleReq(BaseModel):
 
 
 @router.post("/patch/bundle/preview")
-def api_patch_bundle_preview(req: PatchBundleReq):
+def api_patch_bundle_preview(
+    req: PatchBundleReq,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     atlas, snap = _load_market_snap()
-    return build_utility_patch_bundle(atlas, snap, req.model_dump())
+    cfg = req.model_dump()
+    if cfg.get("realm") == "cn":
+        user_cp = _load_user_custom_prices_cn(db, user)
+        if user_cp:
+            cfg["user_custom_prices"] = user_cp
+    return build_utility_patch_bundle(atlas, snap, cfg)
 
 
 @router.post("/patch/bundle/export")
-def api_patch_bundle_export(req: PatchBundleReq):
+def api_patch_bundle_export(
+    req: PatchBundleReq,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     atlas, snap = _load_market_snap()
-    bundle = build_utility_patch_bundle(atlas, snap, req.model_dump())
+    cfg = req.model_dump()
+    if cfg.get("realm") == "cn":
+        user_cp = _load_user_custom_prices_cn(db, user)
+        if user_cp:
+            cfg["user_custom_prices"] = user_cp
+    bundle = build_utility_patch_bundle(atlas, snap, cfg)
     ini_res = build_ini_config({"preset": req.ini_preset, "realm": req.realm, "values": req.ini_values}) if req.include_ini else None
     regex_res = build_regex_string(req.regex_cfg) if req.regex_cfg else None
     data = package_utility_patch_zip(bundle, ini_res=ini_res, regex_res=regex_res)

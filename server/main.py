@@ -8,6 +8,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,7 +17,7 @@ from engine.agent import ROOT
 from server.atlas import get_atlas_db
 from server.bootstrap import init_db_and_seed
 from server.config import settings
-from server.routers import admin_routes, atlas_routes, auth_routes, chat_routes, craft_sim_routes, desktop_sync_routes, player_tools_routes, pob2_routes, rag_routes, tools_share_routes, user_routes, wishlist_routes, workshop_routes
+from server.routers import admin_routes, atlas_routes, auth_routes, chat_routes, community_routes, craft_sim_routes, desktop_sync_routes, player_tools_routes, pob2_routes, rag_routes, tools_share_routes, user_routes, wishlist_routes, workshop_routes
 
 WEB_DIR = ROOT / "web"
 STATIC_DIR = WEB_DIR / "static"
@@ -155,6 +156,13 @@ app = FastAPI(
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.mount("/downloads", StaticFiles(directory=str(DOWNLOADS_DIR)), name="downloads")
 
@@ -171,6 +179,8 @@ app.include_router(workshop_routes.router)
 app.include_router(desktop_sync_routes.router)
 app.include_router(wishlist_routes.router)
 app.include_router(wishlist_routes.admin_router)
+app.include_router(community_routes.router)
+app.include_router(community_routes.admin_router)
 app.include_router(admin_routes.router)
 
 

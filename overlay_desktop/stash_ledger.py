@@ -14,7 +14,23 @@ import time
 from pathlib import Path
 from typing import Any
 
-from config_store import ConfigStore, get_data_dir
+from config_store import ConfigStore, MARKET_CACHE_PATH, get_data_dir
+try:
+    from custom_price_engine import (
+        find_custom_item_override,
+        get_realm_custom_prices,
+        normalize_price_item_key,
+        resolve_effective_custom_rates,
+        resolve_item_price_with_custom,
+    )
+except ImportError:
+    from overlay_desktop.custom_price_engine import (
+        find_custom_item_override,
+        get_realm_custom_prices,
+        normalize_price_item_key,
+        resolve_effective_custom_rates,
+        resolve_item_price_with_custom,
+    )
 
 FARMING_LEDGER_PATH = get_data_dir() / "farming_ledger.json"
 FARMING_LEDGER_CN_PATH = get_data_dir() / "farming_ledger_cn.json"
@@ -150,8 +166,17 @@ class FarmingLedger:
         self._save()
         return self.get_active_strategy()
 
+    def _effective_d2e(self, d2e: float = 180.0) -> float:
+        base_de = max(1.0, float(d2e or 180.0))
+        if self.cfg is None:
+            return base_de
+        realm_cp = get_realm_custom_prices(self.cfg, self.realm)
+        legacy_cn_de = float(self.cfg.get("cn_de_rate") or 0.0) if self.realm == "cn" else 0.0
+        eff_de, _, _ = resolve_effective_custom_rates(base_de, 60.0, realm_cp, legacy_cn_de=legacy_cn_de)
+        return max(1.0, float(eff_de))
+
     def add_loot(self, label: str, exalted: float = 0.0, divine: float = 0.0, d2e: float = 180.0, source: str = "manual") -> dict[str, Any]:
-        rate = max(1.0, float(d2e or 180.0))
+        rate = self._effective_d2e(d2e)
         ex_val = float(exalted or 0.0)
         div_val = float(divine or 0.0)
         if div_val > 0 and ex_val <= 0:
@@ -215,7 +240,7 @@ class FarmingLedger:
 
     def build_hud_summary(self, map_snap: dict[str, Any], d2e: float = 180.0) -> dict[str, Any]:
         """融合 Client.txt 刷图快照与本轮策略成本/产出，返回透明 HUD 与主控台共用的实时收益统计。"""
-        rate = max(1.0, float(d2e or 180.0))
+        rate = self._effective_d2e(d2e)
         strat = self.get_active_strategy()
         raw_runs = int((map_snap or {}).get("run_count") or 0)
         base_runs = int(self.data.get("baseline_run_count") or 0)
@@ -287,7 +312,165 @@ class StashValuationEngine:
         self.realm = _normalize_realm(init_realm)
         self.path = _resolve_realm_ledger_path(self._base_path, "stash_ledger", self.realm)
         self.data: dict[str, Any] = self._default_data()
+        self._mkt_cache_mtime: float = -1.0
+        self._mkt_cache_snap: dict[str, Any] = {}
+        self._mkt_idx_key: tuple[int, int] = (0, 0)
+        self._mkt_by_norm: dict[str, dict[str, Any]] = {}
         self._load()
+
+    def _get_cached_market_snap(self, market_snap: dict[str, Any] | None = None) -> dict[str, Any]:
+        if isinstance(market_snap, dict) and (market_snap.get("items") or market_snap.get("rates")):
+            return market_snap
+        try:
+            if MARKET_CACHE_PATH.is_file():
+                mt = MARKET_CACHE_PATH.stat().st_mtime
+                if mt != self._mkt_cache_mtime:
+                    loaded = json.loads(MARKET_CACHE_PATH.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        self._mkt_cache_snap = loaded
+                    self._mkt_cache_mtime = mt
+                return self._mkt_cache_snap
+        except Exception:
+            pass
+        return {}
+
+    def _lookup_market_meta(self, item: dict[str, Any], snap: dict[str, Any]) -> dict[str, Any] | None:
+        items = snap.get("items") or []
+        if not items:
+            return None
+        key = (id(items), len(items))
+        if self._mkt_idx_key != key:
+            by_norm: dict[str, dict[str, Any]] = {}
+            for mi in items:
+                if not isinstance(mi, dict):
+                    continue
+                for cand in (mi.get("name_en"), mi.get("name_cn"), mi.get("name")):
+                    nk = normalize_price_item_key(str(cand or ""))
+                    if nk:
+                        by_norm.setdefault(nk, mi)
+            self._mkt_idx_key = key
+            self._mkt_by_norm = by_norm
+        for cand in (item.get("name_en"), item.get("name_cn"), item.get("name")):
+            nk = normalize_price_item_key(str(cand or ""))
+            if nk and nk in self._mkt_by_norm:
+                return self._mkt_by_norm[nk]
+        return None
+
+    def valuate_item(
+        self,
+        item: dict[str, Any],
+        *,
+        market_snap: dict[str, Any] | None = None,
+        d2e: float | None = None,
+        d2c: float | None = None,
+    ) -> dict[str, Any]:
+        """将单件仓库/背包物品按当前服区自定义物价（单品 > 品类倍率 > 汇率/全局倍率 > 国际服参考）重新估值，绝不重复叠乘倍率。"""
+        out = dict(item)
+        snap = self._get_cached_market_snap(market_snap)
+        snap_rates = (snap.get("rates") or {}) if isinstance(snap, dict) else {}
+        intl_de = max(1.0, float(snap_rates.get("divine_to_exalted") or d2e or 180.0))
+        intl_dc = max(1.0, float(snap_rates.get("divine_to_chaos") or d2c or 60.0))
+
+        is_cn = self.realm == "cn"
+        realm_cp = get_realm_custom_prices(self.cfg, self.realm) if self.cfg is not None else None
+        legacy_cn_de = float(self.cfg.get("cn_de_rate") or 0.0) if (self.cfg is not None and is_cn) else 0.0
+        legacy_cn_mult = max(0.05, float(self.cfg.get("cn_mult") or 1.0)) if (self.cfg is not None and is_cn) else 1.0
+
+        stack = max(1, int(out.get("stack") or out.get("quantity") or out.get("count") or 1))
+        meta = self._lookup_market_meta(out, snap)
+
+        item_en = str(out.get("name_en") or (meta.get("name_en") if meta else "") or "").strip()
+        item_cn = str(out.get("name_cn") or out.get("name") or (meta.get("name_cn") if meta else "") or "").strip()
+        category = str(out.get("category") or (meta.get("category") if meta else "") or "").strip()
+        if item_en and not out.get("name_en"):
+            out["name_en"] = item_en
+        if category and not out.get("category"):
+            out["category"] = category
+
+        # 保留原始基准单价与来源，避免多次估值重复叠乘倍率
+        base_source = str(out.get("_base_source") or out.get("source") or "")
+        out["_base_source"] = base_source
+
+        if "_base_unit_divine" in out and "_base_unit_exalted" in out:
+            base_u_div = float(out.get("_base_unit_divine") or 0.0)
+            base_u_ex = float(out.get("_base_unit_exalted") or 0.0)
+        else:
+            if meta is not None and base_source != "我的标价":
+                base_u_div = float(meta.get("divine") or 0.0)
+                base_u_ex = float(meta.get("exalted") or 0.0)
+            else:
+                cur_u_div = float(out.get("unit_divine") or 0.0)
+                if cur_u_div <= 0.0 and float(out.get("total_divine") or 0.0) > 0.0:
+                    cur_u_div = float(out["total_divine"]) / stack
+                cur_u_ex = float(out.get("unit_exalted") or 0.0)
+                if cur_u_ex <= 0.0 and float(out.get("total_exalted") or 0.0) > 0.0:
+                    cur_u_ex = float(out["total_exalted"]) / stack
+                base_u_div = cur_u_div
+                base_u_ex = cur_u_ex
+            out["_base_unit_divine"] = round(base_u_div, 4)
+            out["_base_unit_exalted"] = round(base_u_ex, 2)
+
+        # 玩家自标价稀有装备：仅当命中显式单品覆盖时覆写，否则保持标价原值
+        if base_source in ("我的标价", "未定价"):
+            cp_hit = (
+                find_custom_item_override(realm_cp, item_en, item_cn, str(out.get("name") or ""))
+                if realm_cp is not None
+                else None
+            )
+            if cp_hit is None:
+                return out
+
+        res = resolve_item_price_with_custom(
+            item_en,
+            item_cn,
+            category,
+            base_u_div,
+            base_u_ex,
+            intl_de=intl_de,
+            intl_dc=intl_dc,
+            realm_cp=realm_cp,
+            legacy_cn_de=legacy_cn_de,
+            legacy_cn_mult=legacy_cn_mult,
+        )
+        u_div = float(res["divine"])
+        u_ex = float(res["exalted"])
+        out["unit_divine"] = round(u_div, 4)
+        out["unit_exalted"] = round(u_ex, 2)
+        out["total_divine"] = round(u_div * stack, 3)
+        out["total_exalted"] = round(u_ex * stack, 1)
+        out["is_custom"] = bool(res["is_custom"])
+        out["custom_source"] = str(res["source"])
+        out["suppressed"] = bool(res["suppressed"])
+        if res["is_custom"]:
+            out["source"] = "自定义物价 (0)" if res["suppressed"] else "自定义物价"
+        elif base_source:
+            out["source"] = base_source
+        return out
+
+    def revalue_tab_dict(
+        self,
+        tab: dict[str, Any],
+        *,
+        market_snap: dict[str, Any] | None = None,
+        d2e: float | None = None,
+        d2c: float | None = None,
+    ) -> dict[str, Any]:
+        """按当前自定义物价重算单个仓库页的物品明细与页汇总净值。"""
+        tb = dict(tab)
+        raw_items = list(tb.get("items") or [])
+        if not raw_items:
+            return tb
+        new_items = [
+            self.valuate_item(it, market_snap=market_snap, d2e=d2e, d2c=d2c)
+            for it in raw_items
+            if isinstance(it, dict)
+        ]
+        new_items.sort(key=lambda x: float(x.get("total_divine") or 0.0), reverse=True)
+        tb["items"] = new_items
+        tb["item_count"] = len(new_items)
+        tb["total_divine"] = round(sum(float(x.get("total_divine") or 0.0) for x in new_items), 2)
+        tb["total_exalted"] = round(sum(float(x.get("total_exalted") or 0.0) for x in new_items), 1)
+        return tb
 
     def _default_data(self) -> dict[str, Any]:
         return {
@@ -360,23 +543,34 @@ class StashValuationEngine:
             hist.append(pt)
         self.data["history"] = hist[-30:]
 
-    def ingest_public_stash(self, res: dict[str, Any]) -> dict[str, Any]:
+    def ingest_public_stash(self, res: dict[str, Any], market_snap: dict[str, Any] | None = None) -> dict[str, Any]:
         """替换所有旧的 public_trade2 仓库页，保留用户视觉扫描的私人仓库页。"""
         keep = {k: v for k, v in self.data["tabs"].items() if v.get("source") != "public_trade2"}
+        d2e_in = float(res.get("d2e") or 180.0)
         for tb in res.get("tabs") or []:
             key = f"pub::{tb['tab_name']}"
-            keep[key] = {**tb, "tab_key": key, "synced_at": res.get("synced_at") or time.strftime("%Y-%m-%d %H:%M")}
+            revalued = self.revalue_tab_dict(
+                {**tb, "tab_key": key, "synced_at": res.get("synced_at") or time.strftime("%Y-%m-%d %H:%M")},
+                market_snap=market_snap,
+                d2e=d2e_in,
+            )
+            keep[key] = revalued
         self.data["tabs"] = keep
         self.data["alerts"] = list(res.get("alerts") or [])[:30]
         self.data["last_public_sync"] = res.get("synced_at") or time.strftime("%Y-%m-%d %H:%M")
-        self._record_history_point(float(res.get("d2e") or 180.0))
+        self._record_history_point(d2e_in)
         self._save()
-        return self.get_overview()
+        return self.get_overview(market_snap=market_snap)
 
-    def ingest_visual_tab(self, tab_res: dict[str, Any], d2e: float = 180.0) -> dict[str, Any]:
+    def ingest_visual_tab(
+        self,
+        tab_res: dict[str, Any],
+        d2e: float = 180.0,
+        market_snap: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         tname = str(tab_res.get("tab_name") or "AI 视觉扫描仓库页").strip()
         key = f"vis::{tname}"
-        self.data["tabs"][key] = {
+        tab_obj = {
             "tab_key": key,
             "tab_name": tname,
             "source": str(tab_res.get("source") or "ai_vision_db"),
@@ -387,10 +581,17 @@ class StashValuationEngine:
             "items": list(tab_res.get("items") or []),
             "synced_at": tab_res.get("scanned_at") or time.strftime("%Y-%m-%d %H:%M"),
         }
+        revalued = self.revalue_tab_dict(tab_obj, market_snap=market_snap, d2e=d2e)
+        self.data["tabs"][key] = revalued
+        # 同步回写至调用方的扫描结果对象，确保背包镂空网格与提示文案立即反映自定义物价
+        if isinstance(tab_res, dict) and revalued.get("items"):
+            tab_res["items"] = list(revalued["items"])
+            tab_res["total_divine"] = revalued["total_divine"]
+            tab_res["total_exalted"] = revalued["total_exalted"]
         self.data["last_visual_scan"] = tab_res.get("scanned_at") or time.strftime("%Y-%m-%d %H:%M")
         self._record_history_point(d2e)
         self._save()
-        return self.get_overview()
+        return self.get_overview(market_snap=market_snap)
 
     def delete_tab(self, tab_key: str) -> dict[str, Any]:
         if tab_key in self.data["tabs"]:
@@ -399,9 +600,12 @@ class StashValuationEngine:
             self._save()
         return self.get_overview()
 
-    def get_overview(self) -> dict[str, Any]:
-        tabs = sorted(
-            self.data["tabs"].values(),
+    def get_overview(self, market_snap: dict[str, Any] | None = None) -> dict[str, Any]:
+        tabs = [
+            self.revalue_tab_dict(tb, market_snap=market_snap)
+            for tb in self.data["tabs"].values()
+        ]
+        tabs.sort(
             key=lambda x: float(x.get("total_divine") or 0),
             reverse=True,
         )

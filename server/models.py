@@ -483,3 +483,63 @@ class DamageFormula(Base):
     upvotes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class CommunityShare(Base):
+    """社区玩家自由分享广场：国服物价表 / 补丁配置 / 掉落过滤 / BD 构筑 / 引路石正则 / 伤害公式。"""
+    __tablename__ = "community_shares"
+    __table_args__ = (
+        Index("ix_community_shares_public_hot", "status", "is_pinned", "is_featured", "likes_count"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    share_code: Mapped[str] = mapped_column(String(20), unique=True, index=True, nullable=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    author_name: Mapped[str] = mapped_column(String(48), nullable=False)
+    category: Mapped[str] = mapped_column(String(24), index=True, nullable=False)
+    realm: Mapped[str] = mapped_column(String(16), index=True, default="cn", nullable=False)
+    game_version: Mapped[str] = mapped_column(String(24), default="1.0", nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    summary: Mapped[str] = mapped_column(String(600), default="", nullable=False)
+    tags_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    meta_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    likes_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    imports_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    views_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    report_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), index=True, default="active", nullable=False)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_featured: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    takedown_reason: Mapped[str] = mapped_column(String(400), default="", nullable=False)
+    moderated_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    client_ip: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class CommunityShareLike(Base):
+    """社区分享点赞记录（单用户对单分享幂等切换）。"""
+    __tablename__ = "community_share_likes"
+    __table_args__ = (UniqueConstraint("share_id", "user_id", name="uq_community_share_like_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    share_id: Mapped[int] = mapped_column(ForeignKey("community_shares.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CommunityShareReport(Base):
+    """社区分享纠错/异常反馈记录（累计 3 条自动进入待核查预警状态，供站长后台快速处理）。"""
+    __tablename__ = "community_share_reports"
+    __table_args__ = (UniqueConstraint("share_id", "user_id", name="uq_community_share_report_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    share_id: Mapped[int] = mapped_column(ForeignKey("community_shares.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    reporter_name: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    reason_code: Mapped[str] = mapped_column(String(32), default="other", nullable=False)
+    detail: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), index=True, default="open", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, default=utcnow, nullable=False)

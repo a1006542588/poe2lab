@@ -1388,6 +1388,95 @@
     text-decoration: line-through;
   }
   .rwd-log-chip img { width: 15px; height: 15px; object-fit: contain; }
+
+  /* =====================================================================
+     Community Moderation Workbench (#tab-community)
+     ===================================================================== */
+  .comm-report-snippets {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 5px;
+    max-width: 340px;
+  }
+  .comm-report-snip {
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(245, 196, 105, 0.08);
+    border: 1px solid rgba(245, 196, 105, 0.24);
+    font-size: 11.5px;
+    color: #E8D5B0;
+    line-height: 1.45;
+  }
+  .comm-report-snip strong { color: #F5C469; }
+  .comm-takedown-note {
+    margin-top: 5px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: rgba(201, 59, 71, 0.12);
+    border: 1px solid rgba(201, 59, 71, 0.36);
+    font-size: 11.5px;
+    color: #F7B4BA;
+    line-height: 1.45;
+  }
+  .comm-act-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    max-width: 290px;
+  }
+  .comm-act-grid .btn {
+    padding: 3px 8px;
+    font-size: 11.5px;
+  }
+  .comm-rep-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 54dvh;
+    overflow-y: auto;
+  }
+  .comm-rep-card {
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .comm-rep-card-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .comm-rep-card-detail {
+    font-size: 12.5px;
+    color: var(--text);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .comm-preset-btn {
+    text-align: left;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-deep);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+  }
+  .comm-preset-btn:hover {
+    border-color: var(--gold-border);
+    background: var(--gold-tint);
+    color: var(--gold-strong);
+  }
 </style>
 </head>
 <body>
@@ -1422,6 +1511,7 @@
       <button class="adm-nav-btn" id="nav-rag" onclick="switchTab('rag')">语义与知识库</button>
       <button class="adm-nav-btn" id="nav-feedback" onclick="switchTab('feedback')">AI 错题本 <span id="nav-fb-badge" style="display:none;margin-left:4px;padding:1px 6px;border-radius:99px;background:var(--danger);color:#fff;font-size:11px">0</span></button>
       <button class="adm-nav-btn" id="nav-wishes" onclick="switchTab('wishes')">许愿池管理 <span id="nav-wishes-badge" class="nav-badge-amber" style="display:none">待审 0</span></button>
+      <button class="adm-nav-btn" id="nav-community" onclick="switchTab('community')">社区审核 <span id="nav-comm-badge" class="nav-badge-amber" style="display:none">举报 0</span></button>
       <button class="adm-nav-btn" id="nav-logs" onclick="switchTab('logs')">全站流水</button>
     </nav>
     <div class="top-actions">
@@ -1907,7 +1997,93 @@
       </div>
     </section>
 
-    <!-- Tab 6: 消费流水 -->
+    <!-- Tab 7: 社区分享审核与举报治理工作台 -->
+    <section class="tab-pane" id="tab-community">
+      <!-- 5-KPI Stats Strip -->
+      <div class="wish-kpi-grid" aria-label="社区分享审核核心指标">
+        <button type="button" class="kpi wish-kpi" id="cm-kpi-all" onclick="setCommStatusFilter('all')">
+          <div class="kpi-label"><span>全部分享</span></div>
+          <div class="kpi-val mono" id="cm-stat-total">0</div>
+          <div class="kpi-sub">社区累计公开方案</div>
+        </button>
+
+        <button type="button" class="kpi wish-kpi" id="cm-kpi-active" onclick="setCommStatusFilter('active')">
+          <div class="kpi-label"><span>正常运行</span></div>
+          <div class="kpi-val mono" id="cm-stat-active" style="color:var(--ok)">0</div>
+          <div class="kpi-sub">正常展示与可导入</div>
+        </button>
+
+        <button type="button" class="kpi wish-kpi" id="cm-kpi-warning" onclick="setCommStatusFilter('warning')">
+          <div class="kpi-label"><span>异常预警 (≥3举报)</span></div>
+          <div class="kpi-val mono" id="cm-stat-warning" style="color:#F5C469">0</div>
+          <div class="kpi-sub">前台已展示核对提示</div>
+        </button>
+
+        <button type="button" class="kpi wish-kpi" id="cm-kpi-taken_down" onclick="setCommStatusFilter('taken_down')">
+          <div class="kpi-label"><span>已下线</span></div>
+          <div class="kpi-val mono" id="cm-stat-takedown" style="color:#F5A3AA">0</div>
+          <div class="kpi-sub">已通知作者修正重发</div>
+        </button>
+
+        <button type="button" class="kpi wish-kpi is-filter-active" id="cm-kpi-reported" onclick="setCommStatusFilter('reported')">
+          <div class="kpi-label"><span>待处理举报条数</span></div>
+          <div class="kpi-val mono" id="cm-stat-reports" style="color:var(--gold-strong)">0</div>
+          <div class="kpi-sub">玩家纠错反馈待核查</div>
+        </button>
+      </div>
+
+      <div class="card">
+        <div class="wish-status-bar">
+          <div class="wish-status-tabs" id="comm-status-tabs" role="tablist" aria-label="社区分享审核状态">
+            <button type="button" class="wish-stab active" data-st="reported" role="tab" aria-selected="true" onclick="setCommStatusFilter('reported')">待处理举报优先</button>
+            <button type="button" class="wish-stab" data-st="warning" role="tab" aria-selected="false" onclick="setCommStatusFilter('warning')">仅异常预警</button>
+            <button type="button" class="wish-stab" data-st="taken_down" role="tab" aria-selected="false" onclick="setCommStatusFilter('taken_down')">已下线</button>
+            <button type="button" class="wish-stab" data-st="active" role="tab" aria-selected="false" onclick="setCommStatusFilter('active')">正常运行</button>
+            <button type="button" class="wish-stab" data-st="all" role="tab" aria-selected="false" onclick="setCommStatusFilter('all')">全部</button>
+          </div>
+          <div class="wish-actions-bar">
+            <button type="button" class="btn btn-gold-outline" onclick="loadCommunityAdmin()">刷新审核列表</button>
+          </div>
+        </div>
+
+        <div class="wish-toolbar">
+          <select id="cmf-category" aria-label="按分类筛选" onchange="loadCommunityAdmin()">
+            <option value="">全部分类</option>
+            <option value="cn_prices">💱 国服物价表</option>
+            <option value="patch_config">🎨 补丁配置</option>
+            <option value="loot_filter">🎯 掉落过滤</option>
+            <option value="build">⚔️ BD 构筑</option>
+            <option value="waystone_regex">🔍 引路石正则</option>
+            <option value="damage_formula">🧮 伤害公式</option>
+          </select>
+          <div class="wish-search-wrap" style="max-width:340px">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="cmf-q" type="search" placeholder="搜索分享码 P2L- / 标题 / 作者…" oninput="onCommSearchInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();loadCommunityAdmin();}" />
+          </div>
+          <span class="mono" id="cm-list-count" style="font-size:12px;color:var(--muted);margin-left:auto">共 0 条结果</span>
+        </div>
+
+        <div class="wish-table-wrap" role="region" aria-label="社区分享审核列表">
+          <table class="wish-table">
+            <thead>
+              <tr>
+                <th>分享码 / 状态</th>
+                <th>标题 · 分类 · 摘要</th>
+                <th>作者 / 时间</th>
+                <th style="text-align:right">赞 / 导入</th>
+                <th>待处理举报与反馈摘要</th>
+                <th>审核操作</th>
+              </tr>
+            </thead>
+            <tbody id="comm-tbody">
+              <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:26px">点击「社区审核」加载列表…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 8: 消费流水 -->
     <section class="tab-pane" id="tab-logs">
       <div class="card">
         <div class="card-hdr">
@@ -2446,6 +2622,54 @@
   </div>
 </dialog>
 
+<!-- Community Share Reports Viewer Dialog -->
+<dialog id="comm-reports-modal" class="adm-dialog adm-dialog-wide" closedby="any" aria-labelledby="cmr-title">
+  <div class="modal-hdr">
+    <h1 id="cmr-title" style="font-family:var(--font-display);font-size:15px;color:var(--gold-strong)">纠错举报详情</h1>
+    <button type="button" class="wish-icon-btn" onclick="closeCommReportsModal()" aria-label="关闭窗口">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <div id="cmr-header-meta" class="wm-source-strip">加载举报记录中…</div>
+    <div id="cmr-list" class="comm-rep-list"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px">
+      <div style="display:flex;gap:7px;flex-wrap:wrap" id="cmr-quick-actions"></div>
+      <button type="button" class="btn" onclick="closeCommReportsModal()">关闭</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Community Share Takedown Reason Dialog -->
+<dialog id="comm-takedown-modal" class="adm-dialog" closedby="any" aria-labelledby="cmtd-title">
+  <div class="modal-hdr">
+    <h1 id="cmtd-title" style="font-family:var(--font-display);font-size:15px;color:var(--gold-strong)">暂时下线社区分享</h1>
+    <button type="button" class="wish-icon-btn" onclick="closeCommTakedownModal()" aria-label="关闭窗口">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <input type="hidden" id="cmtd-share-id" />
+    <div id="cmtd-target-info" class="wm-source-strip"></div>
+    <div>
+      <label>快捷温和下线说明（点击填入）</label>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button type="button" class="comm-preset-btn" onclick="applyCommTakedownPreset('物价数据已过时，请更新后重新分享')">1. 物价数据已过时，请更新后重新分享</button>
+        <button type="button" class="comm-preset-btn" onclick="applyCommTakedownPreset('配置存在报错或兼容问题，请自测修正后重发')">2. 配置存在报错或兼容问题，请自测修正后重发</button>
+        <button type="button" class="comm-preset-btn" onclick="applyCommTakedownPreset('内容存在明显误导或违规')">3. 内容存在明显误导或违规</button>
+      </div>
+    </div>
+    <div>
+      <label for="cmtd-reason">发送给作者的下线说明（将写入站内通知并展示在作者「我的分享」中）</label>
+      <textarea id="cmtd-reason" rows="3" maxlength="400" placeholder="填写清晰温和的处理原因，方便作者修正后重新发布…"></textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+      <button type="button" class="btn" onclick="closeCommTakedownModal()">取消</button>
+      <button type="button" class="btn btn-danger" id="cmtd-submit-btn" onclick="submitCommTakedown()">确认下线并通知作者</button>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast"></div>
 
 <script src="/static/poe2_fx.js"></script>
@@ -2526,7 +2750,7 @@ async function api(path, opts = {}) {
 }
 
 function switchTab(name) {
-  ["overview", "models", "users", "codes", "rag", "feedback", "wishes", "logs"].forEach(t => {
+  ["overview", "models", "users", "codes", "rag", "feedback", "wishes", "community", "logs"].forEach(t => {
     document.getElementById("nav-" + t)?.classList.toggle("active", t === name);
     document.getElementById("tab-" + t)?.classList.toggle("active", t === name);
   });
@@ -2541,6 +2765,7 @@ function switchTab(name) {
   if (name === "rag") loadRagAdminPanel();
   if (name === "feedback") loadFeedbackList();
   if (name === "wishes") loadWishesWorkbench();
+  if (name === "community") loadCommunityAdmin();
   if (name === "logs") loadLogs();
 }
 
@@ -2593,11 +2818,13 @@ async function adminLogin() {
 }
 
 async function loadOverview() {
-  const [d, rag] = await Promise.all([
+  const [d, rag, commRes] = await Promise.all([
     api("/api/admin/overview"),
     api("/api/rag/stats").catch(() => null),
+    api("/api/admin/community/shares?status=reported").catch(() => null),
   ]);
   updateNavBadges(d);
+  if (commRes && commRes.stats) updateCommunityNavBadge(commRes.stats.pending_reports);
   const budget = d.ai_budget;
   if (budget) {
     const used = document.getElementById("ai-budget-used");
@@ -5043,6 +5270,335 @@ async function copyWishExportText() {
     });
   }
 })();
+
+/* =====================================================================
+   Community Sharing Moderation Workbench (#tab-community)
+   ===================================================================== */
+const COMM_STATE = {
+  status: "reported",
+  category: "",
+  q: "",
+  items: [],
+  stats: { total: 0, active: 0, warning: 0, taken_down: 0, pending_reports: 0 },
+  searchTimer: null,
+};
+
+const COMM_CAT_LABELS = {
+  cn_prices: "💱 国服物价表",
+  patch_config: "🎨 补丁配置",
+  loot_filter: "🎯 掉落过滤",
+  build: "⚔️ BD 构筑",
+  waystone_regex: "🔍 引路石正则",
+  damage_formula: "🧮 伤害公式",
+};
+
+const COMM_REALM_LABELS = {
+  cn: "国服 CN",
+  global: "国际服",
+  both: "双服通用",
+};
+
+const COMM_STATUS_META = {
+  active: { label: "正常运行", cls: "ok" },
+  warning: { label: "异常预警", cls: "amber" },
+  taken_down: { label: "已下线", cls: "bad" },
+};
+
+const COMM_REASON_LABELS = {
+  outdated_price: "物价过期 / 偏差较大",
+  broken_config: "配置报错 / 失效",
+  misleading_build: "构筑/公式存在误导",
+  spam_abuse: "广告灌水 / 违规",
+  other: "其他问题",
+};
+
+function updateCommunityNavBadge(pendingReports) {
+  const cnt = Math.max(0, Number(pendingReports || 0));
+  const badge = document.getElementById("nav-comm-badge");
+  if (badge) {
+    badge.textContent = `举报 ${cnt}`;
+    badge.style.display = cnt > 0 ? "inline-block" : "none";
+  }
+  if (window.PoE2FX) requestAnimationFrame(() => window.PoE2FX.syncAllNavGlides());
+}
+
+function setCommStatusFilter(st) {
+  COMM_STATE.status = st || "all";
+  document.querySelectorAll("#comm-status-tabs .wish-stab").forEach(btn => {
+    const act = btn.dataset.st === COMM_STATE.status;
+    btn.classList.toggle("active", act);
+    btn.setAttribute("aria-selected", act ? "true" : "false");
+  });
+  ["all", "active", "warning", "taken_down", "reported"].forEach(k => {
+    document.getElementById("cm-kpi-" + k)?.classList.toggle("is-filter-active", k === COMM_STATE.status);
+  });
+  loadCommunityAdmin();
+}
+
+function onCommSearchInput() {
+  clearTimeout(COMM_STATE.searchTimer);
+  COMM_STATE.searchTimer = setTimeout(() => loadCommunityAdmin(), 260);
+}
+
+async function loadCommunityAdmin() {
+  const tbody = document.getElementById("comm-tbody");
+  const cat = document.getElementById("cmf-category")?.value || "";
+  const q = (document.getElementById("cmf-q")?.value || "").trim();
+  COMM_STATE.category = cat;
+  COMM_STATE.q = q;
+
+  if (tbody && !COMM_STATE.items.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">正在加载社区分享审核队列…</td></tr>`;
+  }
+
+  try {
+    const params = new URLSearchParams({
+      status: COMM_STATE.status,
+      category: cat,
+      q,
+    });
+    const res = await api("/api/admin/community/shares?" + params.toString());
+    COMM_STATE.items = Array.isArray(res.items) ? res.items : [];
+    COMM_STATE.stats = res.stats || COMM_STATE.stats;
+    renderCommunityStats(COMM_STATE.stats);
+    renderCommunityTable(COMM_STATE.items);
+  } catch (e) {
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#F5A3AA;padding:24px">加载失败：${esc(e.message)}</td></tr>`;
+    }
+    showToast("加载社区审核队列失败：" + e.message);
+  }
+}
+
+function renderCommunityStats(st) {
+  const s = st || {};
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(Number(v || 0)); };
+  setTxt("cm-stat-total", s.total);
+  setTxt("cm-stat-active", s.active);
+  setTxt("cm-stat-warning", s.warning);
+  setTxt("cm-stat-takedown", s.taken_down);
+  setTxt("cm-stat-reports", s.pending_reports);
+  updateCommunityNavBadge(s.pending_reports);
+}
+
+function renderCommunityTable(items) {
+  const tbody = document.getElementById("comm-tbody");
+  const cntEl = document.getElementById("cm-list-count");
+  if (cntEl) cntEl.textContent = `共 ${items.length} 条结果`;
+  if (!tbody) return;
+
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:28px">当前筛选条件下暂无社区分享记录。</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = items.map(s => {
+    const sid = Number(s.id);
+    const code = String(s.share_code || "");
+    const stMeta = COMM_STATUS_META[s.status] || { label: s.status || "未知", cls: "muted" };
+    const catLbl = COMM_CAT_LABELS[s.category] || s.category_label || s.category || "分享";
+    const realmLbl = COMM_REALM_LABELS[s.realm] || s.realm || "双服通用";
+    const repCnt = Number(s.report_count ?? 0);
+    const previews = Array.isArray(s.open_reports_preview) ? s.open_reports_preview : [];
+    const safeUrl = "/?community=" + encodeURIComponent(code);
+
+    const snippetsHtml = previews.length
+      ? `<div class="comm-report-snippets">${previews.slice(0, 2).map(r => `
+          <div class="comm-report-snip">
+            <strong>${esc(r.reason_label || COMM_REASON_LABELS[r.reason_code] || r.reason_code)}</strong>
+            · ${esc(r.reporter_name || "玩家")}${r.detail ? `：${esc(String(r.detail).slice(0, 68))}${String(r.detail).length > 68 ? "…" : ""}` : ""}
+          </div>`).join("")}</div>`
+      : "";
+
+    return `
+      <tr>
+        <td style="white-space:nowrap">
+          <div class="mono" style="font-weight:700;color:var(--gold-strong)">${esc(code)}</div>
+          <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
+            <span class="pill xs ${stMeta.cls}">${esc(stMeta.label)}</span>
+            ${s.is_pinned ? `<span class="pill xs gold">📌 置顶</span>` : ""}
+            ${s.is_featured ? `<span class="pill xs amber">⭐ 精选</span>` : ""}
+          </div>
+        </td>
+        <td style="min-width:240px;max-width:380px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px">
+            <span class="pill xs teal">${esc(catLbl)}</span>
+            <span class="pill xs">${esc(realmLbl)}</span>
+            ${s.game_version ? `<span class="pill xs mono">v${esc(s.game_version)}</span>` : ""}
+          </div>
+          <a href="${esc(safeUrl)}" target="_blank" rel="noopener" style="color:var(--text);font-weight:650;text-decoration:none;display:inline-block;line-height:1.4" title="新窗口打开前台分享详情">
+            ${esc(s.title || "未命名分享")} ↗
+          </a>
+          ${s.summary ? `<div style="font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.45">${esc(String(s.summary).slice(0, 96))}${String(s.summary).length > 96 ? "…" : ""}</div>` : ""}
+          ${s.status === "taken_down" && s.takedown_reason ? `<div class="comm-takedown-note">下线说明：${esc(s.takedown_reason)}</div>` : ""}
+        </td>
+        <td style="white-space:nowrap">
+          <div style="font-weight:600;color:var(--text)">${esc(s.author_name || "—")}</div>
+          <div class="mono" style="font-size:11px;color:var(--dim);margin-top:2px">${esc(fmtShortTime(s.created_at))}</div>
+        </td>
+        <td class="mono" style="text-align:right;white-space:nowrap">
+          <div style="color:var(--gold-strong)">👍 ${Number(s.likes_count || 0)}</div>
+          <div style="color:var(--muted);font-size:11.5px">📥 ${Number(s.imports_count || 0)}</div>
+        </td>
+        <td style="min-width:190px">
+          ${repCnt > 0
+            ? `<span class="pill xs ${repCnt >= 3 ? "bad" : "amber"} mono">待处理举报 ${repCnt} 条</span>`
+            : `<span class="pill xs muted">0 条未处理</span>`}
+          ${snippetsHtml}
+        </td>
+        <td>
+          <div class="comm-act-grid">
+            <button type="button" class="btn ${repCnt > 0 ? "btn-gold-outline" : ""}" onclick="openCommReportsModal(${sid})">
+              查看举报 (${repCnt})
+            </button>
+            ${s.status === "taken_down"
+              ? `<button type="button" class="btn btn-primary" onclick="moderateCommShare(${sid}, 'restore')">恢复上线</button>`
+              : `<button type="button" class="btn btn-danger" onclick="openCommTakedownModal(${sid})">下线分享</button>`}
+            <button type="button" class="btn" onclick="moderateCommShare(${sid}, '${s.is_featured ? "unfeature" : "feature"}')">
+              ${s.is_featured ? "取消精选" : "精选"}
+            </button>
+            <button type="button" class="btn" onclick="moderateCommShare(${sid}, '${s.is_pinned ? "unpin" : "pin"}')">
+              ${s.is_pinned ? "取消置顶" : "置顶"}
+            </button>
+            ${(repCnt > 0 || s.status === "warning")
+              ? `<button type="button" class="btn" onclick="moderateCommShare(${sid}, 'dismiss_reports')">忽略举报</button>`
+              : ""}
+            <button type="button" class="btn btn-danger" onclick="deleteCommShare(${sid}, '${esc(code)}')">删除</button>
+          </div>
+        </td>
+      </tr>`;
+  }).join("");
+}
+
+async function openCommReportsModal(shareId) {
+  const dlg = document.getElementById("comm-reports-modal");
+  const metaEl = document.getElementById("cmr-header-meta");
+  const listEl = document.getElementById("cmr-list");
+  const actsEl = document.getElementById("cmr-quick-actions");
+  if (!dlg) return;
+
+  metaEl.textContent = "正在加载举报明细…";
+  listEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--muted)">加载中…</div>`;
+  actsEl.innerHTML = "";
+  if (!dlg.open) dlg.showModal();
+
+  try {
+    const res = await api(`/api/admin/community/shares/${Number(shareId)}/reports`);
+    const reports = Array.isArray(res.reports) ? res.reports : [];
+    const stMeta = COMM_STATUS_META[res.status] || { label: res.status || "", cls: "muted" };
+    metaEl.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div>
+          <span class="mono" style="color:var(--gold-strong);font-weight:700">${esc(res.share_code || ("#" + shareId))}</span>
+          <strong style="margin-left:6px;color:var(--text)">${esc(res.title || "")}</strong>
+        </div>
+        <span class="pill xs ${stMeta.cls}">${esc(stMeta.label)} · 共 ${reports.length} 条举报</span>
+      </div>`;
+
+    if (!reports.length) {
+      listEl.innerHTML = `<div style="padding:20px;text-align:center;color:var(--muted)">暂无举报记录。</div>`;
+    } else {
+      listEl.innerHTML = reports.map(r => {
+        const stCls = r.status === "open" ? "amber" : (r.status === "resolved" ? "ok" : "muted");
+        const stLbl = r.status === "open" ? "待处理" : (r.status === "resolved" ? "已处理" : "已忽略");
+        return `
+          <div class="comm-rep-card">
+            <div class="comm-rep-card-hdr">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="pill xs amber">${esc(r.reason_label || COMM_REASON_LABELS[r.reason_code] || r.reason_code)}</span>
+                <span style="font-weight:600;color:var(--text)">${esc(r.reporter_name || "匿名玩家")}</span>
+                <span class="pill xs ${stCls}">${stLbl}</span>
+              </div>
+              <span class="mono" style="font-size:11.5px;color:var(--dim)">${esc(fmtFullTime(r.created_at))}</span>
+            </div>
+            <div class="comm-rep-card-detail">${esc(r.detail || "（举报人未填写额外文字说明）")}</div>
+          </div>`;
+      }).join("");
+    }
+
+    actsEl.innerHTML = `
+      <button type="button" class="btn" onclick="moderateCommShare(${Number(shareId)}, 'dismiss_reports').then(() => closeCommReportsModal())">忽略全部举报</button>
+      ${res.status !== "taken_down"
+        ? `<button type="button" class="btn btn-danger" onclick="closeCommReportsModal();openCommTakedownModal(${Number(shareId)})">下线此分享</button>`
+        : `<button type="button" class="btn btn-primary" onclick="moderateCommShare(${Number(shareId)}, 'restore').then(() => closeCommReportsModal())">恢复上线</button>`}
+    `;
+  } catch (e) {
+    listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#F5A3AA">加载举报详情失败：${esc(e.message)}</div>`;
+  }
+}
+
+function closeCommReportsModal() {
+  const dlg = document.getElementById("comm-reports-modal");
+  if (dlg && dlg.open) dlg.close();
+}
+
+function openCommTakedownModal(shareId) {
+  const item = COMM_STATE.items.find(x => Number(x.id) === Number(shareId));
+  document.getElementById("cmtd-share-id").value = String(shareId);
+  document.getElementById("cmtd-target-info").innerHTML = item
+    ? `<span class="mono" style="color:var(--gold-strong);font-weight:700">${esc(item.share_code)}</span> · <strong>${esc(item.title)}</strong>（作者：${esc(item.author_name || "—")}）`
+    : `目标分享 #${Number(shareId)}`;
+  document.getElementById("cmtd-reason").value = "物价数据已过时，请更新后重新分享";
+  const dlg = document.getElementById("comm-takedown-modal");
+  if (dlg && !dlg.open) dlg.showModal();
+  document.getElementById("cmtd-reason").focus();
+}
+
+function closeCommTakedownModal() {
+  const dlg = document.getElementById("comm-takedown-modal");
+  if (dlg && dlg.open) dlg.close();
+}
+
+function applyCommTakedownPreset(text) {
+  const ta = document.getElementById("cmtd-reason");
+  if (ta) {
+    ta.value = text;
+    ta.focus();
+  }
+}
+
+async function submitCommTakedown() {
+  const shareId = Number(document.getElementById("cmtd-share-id")?.value || 0);
+  const reason = (document.getElementById("cmtd-reason")?.value || "").trim();
+  if (!shareId) return;
+  const btn = document.getElementById("cmtd-submit-btn");
+  if (btn) btn.disabled = true;
+  try {
+    await moderateCommShare(shareId, "takedown", reason);
+    closeCommTakedownModal();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function moderateCommShare(shareId, action, reason = "") {
+  try {
+    await api(`/api/admin/community/shares/${Number(shareId)}/moderate`, {
+      method: "POST",
+      body: JSON.stringify({ action, reason }),
+    });
+    const labels = {
+      takedown: "已下线该分享并发送站内通知给作者",
+      restore: "已恢复该分享上线",
+      feature: "已设为精选分享",
+      unfeature: "已取消精选",
+      pin: "已置顶分享",
+      unpin: "已取消置顶",
+      dismiss_reports: "已忽略举报并恢复正常状态",
+      delete: "已永久删除该分享",
+    };
+    showToast(labels[action] || "操作已生效");
+    if (window.PoE2FX) window.PoE2FX.playSound("tink");
+    await loadCommunityAdmin();
+  } catch (e) {
+    showToast("审核操作失败：" + e.message);
+  }
+}
+
+async function deleteCommShare(shareId, code) {
+  if (!confirm(`确定永久删除社区分享 ${code || ("#" + shareId)} 吗？该操作不可恢复。`)) return;
+  await moderateCommShare(shareId, "delete");
+}
 
 boot();
 </script>

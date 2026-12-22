@@ -31,7 +31,350 @@
       ws_val: {}, // { map_iir: num, ... }
     },
     modsModel: [], // unified [{ uid, isPseudo, sec, stat_id, zh, raw, tier_badge, kind, roll_val, min_val, max_val, inverted, checked }]
+    quickEditOpen: false,
+    cachedRates: { d2e: 270, d2c: 20 },
   };
+
+  const CP_LS_KEY = "poe2lab_custom_prices_v1";
+
+  function _qeParsePrice(rawStr, fallbackUnit) {
+    const raw = String(rawStr ?? "").trim();
+    if (!raw) return { clear: true };
+    if (raw === "0" || /^0+(\.0+)?\s*[dce神混崇]?$/i.test(raw) || raw === "隐藏") {
+      return { value: 0, unit: "E", isHide: true };
+    }
+    const m = raw.match(/^([0-9]+(?:\.[0-9]+)?)\s*(d|div|divine|神圣石|神圣|神|c|chaos|混沌石|混沌|混|e|ex|exa|exalted|崇高石|崇高|崇)?$/i);
+    if (!m) return null;
+    const val = Number(m[1]);
+    if (!Number.isFinite(val) || val < 0) return null;
+    const uTok = (m[2] || "").trim().toLowerCase();
+    let unit = (fallbackUnit || "E").toUpperCase();
+    if (uTok) {
+      if (uTok.startsWith("d") || uTok.startsWith("神")) unit = "D";
+      else if (uTok.startsWith("c") || uTok.startsWith("混")) unit = "C";
+      else if (uTok.startsWith("e") || uTok.startsWith("崇")) unit = "E";
+    }
+    return { value: Math.round(val * 1000) / 1000, unit, isHide: val === 0 };
+  }
+
+  function _qeEnsureRoot(raw) {
+    const defSlot = (en) => ({
+      enabled: Boolean(en),
+      de_rate: 0,
+      dc_rate: 0,
+      global_mult: 1.0,
+      category_mults: {},
+      items: {},
+      updated_at: 0,
+    });
+    if (!raw || typeof raw !== "object") return { cn: defSlot(true), global: defSlot(false) };
+    return {
+      cn: Object.assign(defSlot(true), raw.cn || {}, { items: Object.assign({}, raw.cn?.items || {}) }),
+      global: Object.assign(defSlot(false), raw.global || {}, { items: Object.assign({}, raw.global?.items || {}) }),
+    };
+  }
+
+  function _qeItemMetaFromState() {
+    const res = STATE.lastRes || {};
+    const mq = res.market_quote || null;
+    const p = res.parsed || {};
+    const realm = res.realm === "cn" ? "cn" : "global";
+    const nameEn = String(mq?.name_en || p.name_en || (p.name && /^[\x20-\x7e]+$/.test(p.name) ? p.name : "") || p.base_type || p.name || "").trim();
+    const nameCn = String(mq?.name_cn || p.name || p.base_type || nameEn).trim();
+    const itemKey = nameEn || nameCn;
+    return { realm, itemKey, nameEn, nameCn, mq, p };
+  }
+
+  function _qePrefillValue(mq) {
+    if (!mq) return "";
+    if (mq.is_custom && Number(mq.unit_exalted || 0) <= 0 && Number(mq.unit_divine || 0) <= 0) return "0";
+    if (mq.custom_unit && mq.custom_value !== undefined) {
+      return `${mq.custom_value}${mq.custom_unit}`;
+    }
+    const isDivOrb = String(mq.name_en || "").toLowerCase() === "divine orb" || mq.name_cn === "神圣石";
+    if (isDivOrb) return `${Math.round(Number(mq.unit_exalted || 0))}E`;
+    const d = Number(mq.unit_divine || 0);
+    if (d >= 0.9) return `${Number(d.toFixed(2))}D`;
+    return `${Number(Number(mq.unit_exalted || 0).toFixed(1))}E`;
+  }
+
+  function _qeApplyCachedCustomOverlay(res) {
+    if (!res || !res.parsed) return;
+    if (res.market_quote && res.market_quote.is_custom) return;
+    let lsRaw = null;
+    try {
+      const s = localStorage.getItem(CP_LS_KEY);
+      if (s) lsRaw = JSON.parse(s);
+    } catch {}
+    if (!lsRaw) return;
+    const cp = _qeEnsureRoot(lsRaw);
+    const slotKey = res.realm === "cn" ? "cn" : "global";
+    const slot = cp[slotKey];
+    if (!slot || !slot.enabled || !slot.items) return;
+
+    const p = res.parsed;
+    const mq = res.market_quote;
+    const cands = [
+      mq?.name_en, mq?.name_cn, p.name_en, p.name, p.base_type,
+    ].map((x) => String(x || "").trim()).filter(Boolean);
+    if (!cands.length) return;
+
+    let hitEntry = null;
+    for (const c of cands) {
+      if (slot.items[c]) { hitEntry = slot.items[c]; break; }
+      const cl = c.toLowerCase();
+      for (const [k, v] of Object.entries(slot.items)) {
+        if (k.toLowerCase() === cl || String(v.name_en || "").toLowerCase() === cl || String(v.name_cn || "").toLowerCase() === cl) {
+          hitEntry = v;
+          break;
+        }
+      }
+      if (hitEntry) break;
+    }
+    if (!hitEntry) return;
+
+    const isDivOrb = cands.some((c) => c.toLowerCase() === "divine orb" || c === "神圣石");
+    const effDe = (slot.de_rate > 0 ? slot.de_rate : (isDivOrb && hitEntry.unit === "E" && hitEntry.value >= 10 ? hitEntry.value : STATE.cachedRates.d2e)) || 270;
+    const effDc = (slot.dc_rate > 0 ? slot.dc_rate : (isDivOrb && hitEntry.unit === "C" && hitEntry.value >= 1 ? hitEntry.value : STATE.cachedRates.d2c)) || 20;
+    let uD = 0, uE = 0, uC = 0;
+    if (hitEntry.value > 0) {
+      if (isDivOrb) {
+        uD = hitEntry.unit === "D" ? hitEntry.value : 1;
+        uE = hitEntry.unit === "E" ? hitEntry.value : uD * effDe;
+        uC = hitEntry.unit === "C" ? hitEntry.value : uD * effDc;
+      } else if (hitEntry.unit === "D") {
+        uD = hitEntry.value; uE = uD * effDe; uC = uD * effDc;
+      } else if (hitEntry.unit === "C") {
+        uC = hitEntry.value; uD = uC / effDc; uE = uD * effDe;
+      } else {
+        uE = hitEntry.value; uD = uE / effDe; uC = uD * effDc;
+      }
+    }
+    const stack = Math.max(1, Number(mq?.stack_size || p.stack_size || 1));
+    res.market_quote = Object.assign({}, mq || {}, {
+      name_cn: hitEntry.name_cn || mq?.name_cn || p.name || p.base_type,
+      name_en: hitEntry.name_en || mq?.name_en || p.name_en || "",
+      source_tag: slotKey === "cn" ? "国服自定义价" : "自定义参考价",
+      is_custom: true,
+      custom_value: hitEntry.value,
+      custom_unit: hitEntry.unit,
+      unit_divine: Number(uD.toFixed(4)),
+      unit_exalted: Number(uE.toFixed(2)),
+      unit_chaos: Number(uC.toFixed(2)),
+      stack_size: stack,
+      total_divine: Number((uD * stack).toFixed(3)),
+      total_exalted: Number((uE * stack).toFixed(1)),
+      change_7d_pct: Number(mq?.change_7d_pct || 0),
+    });
+  }
+
+  function buildRefQuoteLineHtml(mq, p, showRightPrice = false) {
+    const realm = STATE.lastRes?.realm === "cn" ? "cn" : "global";
+    const isCn = realm === "cn";
+    const hasName = Boolean(p && (p.name || p.base_type));
+    const canQuickEdit = Boolean(mq || (isCn && hasName));
+    if (!mq && !canQuickEdit) return "";
+
+    if (STATE.quickEditOpen) {
+      const prefill = _qePrefillValue(mq);
+      return `
+        <div class="ref-quote-line is-editing">
+          <div class="qe-inline-form">
+            <span class="qe-lbl">${isCn ? "改国服价" : "改自定价"}</span>
+            <input type="text" id="hud-qe-input" class="qe-inp mono" value="${esc(prefill)}" placeholder="如 1.5D / 25E / 0隐藏" onkeydown="PoE2PopupHUD.onQuickEditKeydown(event)" />
+            <button type="button" class="qe-save-btn" onclick="PoE2PopupHUD.saveQuickCustomPrice()">保存</button>
+            <button type="button" class="qe-cancel-btn" onclick="PoE2PopupHUD.cancelQuickCustomPrice()">取消</button>
+          </div>
+        </div>`;
+    }
+
+    if (!mq) {
+      return `
+        <div class="ref-quote-line is-cn-add">
+          <span class="qe-left-wrap">
+            <span>腾讯国服 · 暂无单品参考价</span>
+            <button type="button" class="qe-trigger-btn" onclick="PoE2PopupHUD.openQuickCustomPrice()" title="为该物品设置国服自定义价，联动补丁、过滤与查价">✏️ 改国服价</button>
+          </span>
+        </div>`;
+    }
+
+    const isCustom = Boolean(mq.is_custom);
+    const isHidden = isCustom && Number(mq.unit_exalted || 0) <= 0 && Number(mq.unit_divine || 0) <= 0;
+    const customBadge = isCustom
+      ? `<span class="qe-custom-tag">${isCn ? "国服自定" : "已自定"}</span>`
+      : "";
+    const rightPriceHtml = showRightPrice
+      ? `<strong class="mono">${isHidden ? "0 (隐藏)" : (Number(mq.unit_divine) >= 0.5 ? `${Number(mq.unit_divine).toFixed(2)} D (${Math.round(mq.unit_exalted)}E)` : `${Number(mq.unit_exalted).toFixed(1)} E`)}</strong>`
+      : "";
+
+    return `
+      <div class="ref-quote-line ${isCustom ? "is-custom" : ""}">
+        <span class="qe-left-wrap">
+          ${customBadge}
+          <span class="qe-src-text">${esc(mq.source_tag)} · ${esc(mq.name_cn)}</span>
+          <button type="button" class="qe-trigger-btn" onclick="PoE2PopupHUD.openQuickCustomPrice()" title="点击直接内联修改该物品价格（回车保存，联动补丁/过滤/查价）">✏️ ${isCn ? "改国服价" : "改自定价"}</button>
+        </span>
+        ${rightPriceHtml}
+      </div>`;
+  }
+
+  function _rerenderTradeSlot() {
+    const slot = document.getElementById("hud-trade-slot");
+    const res = STATE.lastRes;
+    if (slot && res) {
+      slot.innerHTML = buildTradePanelHtml(res.market_quote, res.trade, res.parsed, Boolean(res.is_preview || res.trade?.loading));
+    }
+  }
+
+  function openQuickCustomPrice() {
+    STATE.quickEditOpen = true;
+    _rerenderTradeSlot();
+    setTimeout(() => {
+      const inp = document.getElementById("hud-qe-input");
+      if (inp) {
+        inp.focus();
+        try { inp.select(); } catch {}
+      }
+    }, 15);
+  }
+
+  function cancelQuickCustomPrice() {
+    STATE.quickEditOpen = false;
+    _rerenderTradeSlot();
+  }
+
+  function onQuickEditKeydown(ev) {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      saveQuickCustomPrice();
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cancelQuickCustomPrice();
+    }
+  }
+
+  async function saveQuickCustomPrice() {
+    const inp = document.getElementById("hud-qe-input");
+    if (!inp) return;
+    const raw = String(inp.value || "").trim();
+    const meta = _qeItemMetaFromState();
+    if (!meta.itemKey) {
+      showToast("无法识别当前物品名称");
+      return;
+    }
+
+    const fallbackUnit = String(meta.nameEn || "").toLowerCase() === "divine orb"
+      ? "E"
+      : (Number(meta.mq?.unit_divine || 0) >= 0.9 ? "D" : "E");
+    const parsed = _qeParsePrice(raw, fallbackUnit);
+    if (!parsed) {
+      showToast("格式无效，请输入如 1.5D / 25E / 10C / 0");
+      inp.focus();
+      return;
+    }
+
+    let bootState = null;
+    try {
+      bootState = await apiCall("get_boot_state");
+    } catch {}
+
+    let lsRaw = null;
+    try {
+      const s = localStorage.getItem(CP_LS_KEY);
+      if (s) lsRaw = JSON.parse(s);
+    } catch {}
+
+    const cpRoot = _qeEnsureRoot(bootState?.config?.price_patch_options?.custom_prices || lsRaw);
+    const slotKey = meta.realm === "cn" ? "cn" : "global";
+    const slot = cpRoot[slotKey];
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const intlDe = Number(bootState?.market?.rates?.divine_to_exalted || STATE.cachedRates.d2e || 270);
+    const intlDc = Number(bootState?.market?.rates?.divine_to_chaos || STATE.cachedRates.d2c || 20);
+    STATE.cachedRates = { d2e: intlDe, d2c: intlDc };
+
+    if (parsed.clear) {
+      delete slot.items[meta.itemKey];
+      slot.updated_at = nowSec;
+      try { localStorage.setItem(CP_LS_KEY, JSON.stringify(cpRoot)); } catch {}
+      await apiCall("save_price_patch_options", { custom_prices: cpRoot });
+      if (STATE.lastRes?.market_quote) {
+        STATE.lastRes.market_quote.is_custom = false;
+        STATE.lastRes.market_quote.source_tag = slotKey === "cn" ? "国际服实时物价参考" : "国际服 · 30分钟实时同步";
+      }
+      STATE.quickEditOpen = false;
+      _rerenderTradeSlot();
+      showToast("已恢复为自动实时参考价");
+      return;
+    }
+
+    slot.enabled = true;
+    slot.items[meta.itemKey] = {
+      value: parsed.value,
+      unit: parsed.unit,
+      name_cn: meta.nameCn || meta.itemKey,
+      name_en: meta.nameEn || meta.itemKey,
+      custom: !meta.mq,
+      updated_at: nowSec,
+    };
+    slot.updated_at = nowSec;
+
+    try { localStorage.setItem(CP_LS_KEY, JSON.stringify(cpRoot)); } catch {}
+    await apiCall("save_price_patch_options", { custom_prices: cpRoot });
+
+    // 立即按当前有效汇率更新浮窗展示的单价与整组总价
+    const isDivOrb = meta.nameEn.toLowerCase() === "divine orb" || meta.nameCn === "神圣石";
+    const effDe = (slot.de_rate > 0 ? slot.de_rate : (isDivOrb && parsed.unit === "E" && parsed.value >= 10 ? parsed.value : intlDe)) || 270;
+    const effDc = (slot.dc_rate > 0 ? slot.dc_rate : (isDivOrb && parsed.unit === "C" && parsed.value >= 1 ? parsed.value : intlDc)) || 20;
+
+    let unitD = 0;
+    let unitE = 0;
+    let unitC = 0;
+    if (parsed.value > 0) {
+      if (isDivOrb) {
+        unitD = parsed.unit === "D" ? parsed.value : 1;
+        unitE = parsed.unit === "E" ? parsed.value : unitD * effDe;
+        unitC = parsed.unit === "C" ? parsed.value : unitD * effDc;
+      } else if (parsed.unit === "D") {
+        unitD = parsed.value;
+        unitE = unitD * effDe;
+        unitC = unitD * effDc;
+      } else if (parsed.unit === "C") {
+        unitC = parsed.value;
+        unitD = unitC / effDc;
+        unitE = unitD * effDe;
+      } else {
+        unitE = parsed.value;
+        unitD = unitE / effDe;
+        unitC = unitD * effDc;
+      }
+    }
+
+    const stack = Math.max(1, Number(meta.mq?.stack_size || meta.p?.stack_size || 1));
+    STATE.lastRes.market_quote = Object.assign({}, meta.mq || {}, {
+      name_cn: meta.nameCn || meta.itemKey,
+      name_en: meta.nameEn || meta.itemKey,
+      source_tag: slotKey === "cn" ? "国服自定义价" : "自定义参考价",
+      is_custom: true,
+      custom_value: parsed.value,
+      custom_unit: parsed.unit,
+      unit_divine: Number(unitD.toFixed(4)),
+      unit_exalted: Number(unitE.toFixed(2)),
+      unit_chaos: Number(unitC.toFixed(2)),
+      stack_size: stack,
+      total_divine: Number((unitD * stack).toFixed(3)),
+      total_exalted: Number((unitE * stack).toFixed(1)),
+      change_7d_pct: Number(meta.mq?.change_7d_pct || 0),
+    });
+
+    STATE.quickEditOpen = false;
+    _rerenderTradeSlot();
+    showToast(slotKey === "cn"
+      ? "已更新国服自定义价（补丁/过滤/查价已联动）"
+      : "已更新自定义价（补丁/过滤/查价已联动）");
+  }
 
   const NON_QUALITY_CATS = new Set([
     "map.waystone", "map.tablet", "map.logbook", "map.barya", "map.ultimatum", "sanctum.relic",
@@ -349,6 +692,7 @@
 
   function onPopupResult(res) {
     hideHovercard();
+    STATE.quickEditOpen = false;
     STATE.shownAt = Date.now();
     if (typeof res?._auto_hide === "boolean") STATE.autoHide = res._auto_hide;
 
@@ -361,6 +705,7 @@
       && prevRaw === nextRaw
     );
     STATE.lastRes = res;
+    _qeApplyCachedCustomOverlay(res);
 
     const shell = document.getElementById("hud-shell");
     const body = document.getElementById("hud-body");
@@ -828,18 +1173,14 @@
               ${mq.stack_size > 1 ? `<div class="stat-sub">${Number(mq.total_exalted).toFixed(0)} E</div>` : ""}
             </div>
           </div>
-          <div class="ref-quote-line">
-            <span>${esc(mq.source_tag)} · ${esc(mq.name_cn)}</span>
-          </div>
+          ${buildRefQuoteLineHtml(mq, p, false)}
           ${tr?.message ? `<div class="trade-msg">${esc(tr.message)}</div>` : ""}
         </div>`;
     }
 
     // B) 正在加载骨架（保留上方参考价条）
     if (isLoading && !hasLiveListings) {
-      const refLine = mq
-        ? `<div class="ref-quote-line"><span>${esc(mq.source_tag)} · ${esc(mq.name_cn)}</span><strong class="mono">${Number(mq.unit_divine) >= 0.5 ? `${Number(mq.unit_divine).toFixed(2)} D` : `${Number(mq.unit_exalted).toFixed(1)} E`}</strong></div>`
-        : "";
+      const refLine = buildRefQuoteLineHtml(mq, p, true);
       return `
         <div class="trade-panel">
           ${loadBar}
@@ -875,11 +1216,7 @@
             </div>`).join("")}
         </div>` : "";
 
-      const refLine = mq ? `
-        <div class="ref-quote-line">
-          <span>${esc(mq.source_tag)} · ${esc(mq.name_cn)} 均价参考</span>
-          <strong class="mono">${Number(mq.unit_divine) >= 0.5 ? `${Number(mq.unit_divine).toFixed(2)} D (${Math.round(mq.unit_exalted)}E)` : `${Number(mq.unit_exalted).toFixed(1)} E`}</strong>
-        </div>` : "";
+      const refLine = buildRefQuoteLineHtml(mq, p, true);
 
       const sellHtml = adv ? `
         <div class="sell-strip">
@@ -958,7 +1295,7 @@
     return `
       <div class="trade-panel">
         ${loadBar}
-        ${mq ? `<div class="ref-quote-line"><span>${esc(mq.source_tag)} · ${esc(mq.name_cn)}</span><strong class="mono">${Number(mq.unit_divine) >= 0.5 ? `${Number(mq.unit_divine).toFixed(2)} D` : `${Number(mq.unit_exalted).toFixed(1)} E`}</strong></div>` : ""}
+        ${buildRefQuoteLineHtml(mq, p, true)}
         <div class="trade-msg ${tr?.error ? "warn" : ""}">
           <div>${esc(tr?.error || tr?.message || "当前条件 0 件挂单，请取消次要词缀或点上方「80% / 清空值」放宽条件。")}</div>
           <div style="margin-top:7px;display:flex;gap:6px;flex-wrap:wrap">
@@ -1702,6 +2039,11 @@
   // Esc 关闭回游戏；Ctrl+Enter 立即重查
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (STATE.quickEditOpen) {
+        e.preventDefault();
+        cancelQuickCustomPrice();
+        return;
+      }
       const dropModal = document.getElementById("poe2-drop-atlas-modal");
       if (dropModal && !dropModal.hidden) {
         e.preventDefault();
@@ -1718,7 +2060,7 @@
 
   window.addEventListener("blur", () => {
     hideHovercard();
-    if (STATE.pinned || !STATE.autoHide) return;
+    if (STATE.pinned || !STATE.autoHide || STATE.quickEditOpen) return;
     if (Date.now() - STATE.shownAt < 650) return;
     close(false);
   });
@@ -1781,6 +2123,10 @@
     toggleAutoQuery,
     showListingHover,
     hideHovercard,
+    openQuickCustomPrice,
+    cancelQuickCustomPrice,
+    onQuickEditKeydown,
+    saveQuickCustomPrice,
   };
 
   bootPopup();

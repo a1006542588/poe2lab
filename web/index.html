@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 <link rel="stylesheet" href="/static/styles/wishlist.css?v=3">
 <link rel="stylesheet" href="/static/styles/tree_formula.css?v=1">
+<link rel="stylesheet" href="/static/styles/community.css?v=1">
 </head>
 <body data-ws="chat">
 
@@ -66,6 +67,10 @@
       <button type="button" class="ws-tab" id="wstab-plaza" data-ws="plaza" onclick="switchWorkspace('plaza')">
         <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
         <span class="ws-tab-lbl">构筑广场</span>
+      </button>
+      <button type="button" class="ws-tab" id="wstab-community" data-ws="community" onclick="switchWorkspace('community')">
+        <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        <span class="ws-tab-lbl">社区分享</span>
       </button>
       <button type="button" class="ws-tab" id="wstab-workshop" data-ws="workshop" onclick="switchWorkspace('workshop')">
         <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
@@ -1428,6 +1433,9 @@
 <!-- ================= WORKSPACE 7: 玩家许愿池（功能投票 / 路线图 / 更新致谢） ================= -->
 <section class="ws-page" id="ws-wishes" aria-label="流放实验室许愿池"></section>
 
+<!-- ================= WORKSPACE 8: 社区分享广场（物价表 / 补丁配置 / 掉落过滤 / BD / 正则 / 公式） ================= -->
+<section id="ws-community" class="ws-page ws-panel" style="display:none" aria-label="社区分享广场"></section>
+
 <!-- ================= WORKSPACE 5: 独立全宽 BD 分享广场 ================= -->
 <section class="ws-page" id="ws-plaza">
   <div class="plaza-page-inner" style="max-width:1280px">
@@ -2186,7 +2194,7 @@
 <div id="hover-tooltip"></div>
 
 <script src="/static/local_profile.js"></script>
-<script src="/static/app/core.js?v=8"></script>
+<script src="/static/app/core.js?v=9"></script>
 <script src="/static/app/plaza.js?v=5"></script>
 <script src="/static/app/account.js?v=8"></script>
 <script src="/static/app/settings.js"></script>
@@ -2212,5 +2220,6 @@
 <script src="/static/app/drop_atlas.js?v=2"></script>
 <script src="/static/app/filter_pro.js?v=7"></script>
 <script src="/static/app/workshop.js?v=22"></script>
+<script src="/static/app/community.js?v=2"></script>
 </body>
 </html>

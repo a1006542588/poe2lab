@@ -19,6 +19,22 @@ from typing import Any
 
 from config_store import APP_VERSION, DEFAULT_CONFIG, HOTFIX_VERSION, ConfigStore
 from patch_custom_catalog import sanitize_custom_rules
+try:
+    from custom_price_engine import (
+        find_custom_item_override,
+        get_realm_custom_prices,
+        resolve_effective_custom_rates,
+        resolve_item_price_with_custom,
+        sanitize_custom_prices_cfg,
+    )
+except ImportError:
+    from overlay_desktop.custom_price_engine import (
+        find_custom_item_override,
+        get_realm_custom_prices,
+        resolve_effective_custom_rates,
+        resolve_item_price_with_custom,
+        sanitize_custom_prices_cfg,
+    )
 
 _MAX_WISH_IMAGE_BYTES = 2 * 1024 * 1024
 _SAFE_WISH_META_KEYS = frozenset({
@@ -156,22 +172,50 @@ class CloudSyncClient:
             should_apply_cloud_patch = bool(
                 force_patch_override or local_ts <= 0.0 or (cloud_ts > 0.0 and cloud_ts > local_ts)
             )
+            local_ppo = self.cfg.get("price_patch_options") if isinstance(self.cfg.get("price_patch_options"), dict) else {}
+            local_cp_raw = local_ppo.get("custom_prices") if isinstance(local_ppo, dict) else None
+            cloud_cp_raw = (
+                cloud_ppo.get("custom_prices")
+                if isinstance(cloud_ppo, dict) and isinstance(cloud_ppo.get("custom_prices"), dict)
+                else (prefs.get("price_patch_custom_prices") if isinstance(prefs.get("price_patch_custom_prices"), dict) else None)
+            )
             if should_apply_cloud_patch and isinstance(cloud_ppo, dict) and cloud_ppo:
                 merged_ppo = dict(DEFAULT_CONFIG.get("price_patch_options") or {})
-                merged_ppo.update(self.cfg.get("price_patch_options") or {})
+                merged_ppo.update(local_ppo)
                 merged_ppo.update(cloud_ppo)
                 merged_ppo["custom_rules"] = sanitize_custom_rules(
                     cloud_ppo.get("custom_rules") if isinstance(cloud_ppo.get("custom_rules"), dict) else cloud_custom
                 )
+                if isinstance(cloud_cp_raw, dict) and cloud_cp_raw:
+                    clean_cp = sanitize_custom_prices_cfg(cloud_cp_raw)
+                    if isinstance(local_cp_raw, dict) and local_cp_raw:
+                        clean_local_cp = sanitize_custom_prices_cfg(local_cp_raw)
+                        for r_slot in ("cn", "global"):
+                            if r_slot not in cloud_cp_raw and r_slot in local_cp_raw:
+                                clean_cp[r_slot] = clean_local_cp[r_slot]
+                    merged_ppo["custom_prices"] = clean_cp
+                elif isinstance(local_cp_raw, dict) and local_cp_raw:
+                    merged_ppo["custom_prices"] = sanitize_custom_prices_cfg(local_cp_raw)
+                else:
+                    merged_ppo["custom_prices"] = sanitize_custom_prices_cfg(None)
                 cfg_patch["price_patch_options"] = merged_ppo
                 cfg_patch["price_patch_options_updated_at"] = max(local_ts, cloud_ts, time.time() if force_patch_override else 0.0)
                 patch_options_restored = True
             elif should_apply_cloud_patch and isinstance(cloud_custom, dict) and cloud_custom:
                 merged_ppo = dict(DEFAULT_CONFIG.get("price_patch_options") or {})
-                merged_ppo.update(self.cfg.get("price_patch_options") or {})
+                merged_ppo.update(local_ppo)
                 merged_ppo["custom_rules"] = sanitize_custom_rules(cloud_custom)
+                merged_ppo["custom_prices"] = sanitize_custom_prices_cfg(
+                    cloud_cp_raw if isinstance(cloud_cp_raw, dict) and cloud_cp_raw else local_cp_raw
+                )
                 cfg_patch["price_patch_options"] = merged_ppo
                 cfg_patch["price_patch_options_updated_at"] = max(local_ts, cloud_ts)
+                patch_options_restored = True
+            elif local_cp_raw is None and isinstance(cloud_cp_raw, dict) and cloud_cp_raw:
+                merged_ppo = dict(DEFAULT_CONFIG.get("price_patch_options") or {})
+                merged_ppo.update(local_ppo)
+                merged_ppo["custom_prices"] = sanitize_custom_prices_cfg(cloud_cp_raw)
+                cfg_patch["price_patch_options"] = merged_ppo
                 patch_options_restored = True
 
         self.cfg.update(cfg_patch)
@@ -241,6 +285,7 @@ class CloudSyncClient:
                     **(DEFAULT_CONFIG.get("price_patch_options") or {}),
                     **(self.cfg.get("price_patch_options") or {}),
                     "custom_rules": sanitize_custom_rules((self.cfg.get("price_patch_options") or {}).get("custom_rules")),
+                    "custom_prices": sanitize_custom_prices_cfg((self.cfg.get("price_patch_options") or {}).get("custom_prices")),
                 },
                 "price_patch_options_updated_at": float(self.cfg.get("price_patch_options_updated_at") or time.time()),
                 "price_patch_custom": sanitize_custom_rules((self.cfg.get("price_patch_options") or {}).get("custom_rules")),
@@ -505,18 +550,29 @@ class CloudSyncClient:
         cn_rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
         rates = snap.get("rates") if isinstance(snap.get("rates"), dict) else {}
 
-        if not rules or (not items and not (active_realm == "cn" and cn_prices_map)):
+        realm_cp = get_realm_custom_prices(self.cfg, active_realm)
+        has_custom_items = bool(realm_cp.get("enabled") and realm_cp.get("items"))
+        if not rules or (not items and not (active_realm == "cn" and cn_prices_map) and not has_custom_items):
             return []
 
+        intl_de = max(1.0, float(rates.get("divine_to_exalted") or (180.0 if active_realm == "cn" else 150.0)))
+        intl_dc = max(1.0, float(rates.get("divine_to_chaos") or 60.0))
+        legacy_cn_de = float(self.cfg.get("cn_de_rate") or 0.0) if active_realm == "cn" else 0.0
+        legacy_cn_mult = max(0.05, float(self.cfg.get("cn_mult") or 1.0)) if active_realm == "cn" else 1.0
+        eff_de, eff_dc, is_custom_rate = resolve_effective_custom_rates(
+            intl_de, intl_dc, realm_cp, legacy_cn_de=legacy_cn_de
+        )
+
         if active_realm == "cn":
-            live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
-            cfg_de = float(self.cfg.get("cn_de_rate") or 0.0)
-            d2e = live_de if live_de > 10 else (cfg_de if cfg_de > 10 else float(rates.get("divine_to_exalted") or 180.0))
-            live_dc = float(cn_rates.get("divine_to_chaos") or 0.0)
-            d2c = live_dc if live_dc > 1 else float(rates.get("divine_to_chaos") or 60.0)
+            if is_custom_rate:
+                d2e, d2c = eff_de, eff_dc
+            else:
+                live_de = float(cn_rates.get("divine_to_exalted") or 0.0)
+                d2e = live_de if live_de > 10 else eff_de
+                live_dc = float(cn_rates.get("divine_to_chaos") or 0.0)
+                d2c = live_dc if live_dc > 1 else eff_dc
         else:
-            d2e = float(rates.get("divine_to_exalted") or 150.0)
-            d2c = float(rates.get("divine_to_chaos") or 60.0)
+            d2e, d2c = eff_de, eff_dc
         d2e = max(1.0, d2e)
         e_per_c = d2e / max(1.0, d2c)
 
@@ -600,7 +656,50 @@ class CloudSyncClient:
             disp_name = str(rule.get("query") or "")
             price_source = "global_market"
 
-            if active_realm == "cn":
+            # 优先检查当前服区自定义单品/倍率/汇率
+            cp_unlisted_hit = (
+                find_custom_item_override(realm_cp, str(rule.get("query") or ""))
+                if (hit is None and has_custom_items)
+                else None
+            )
+            cp_res = None
+            if hit is not None or cp_unlisted_hit is not None:
+                c_en = (str(hit.get("name_en") or "") if isinstance(hit, dict) else "") or (
+                    cp_unlisted_hit[1].get("name_en") or (cp_unlisted_hit[0] if cp_unlisted_hit[0].isascii() else "")
+                    if cp_unlisted_hit
+                    else ""
+                )
+                c_cn = (str(hit.get("name_cn") or "") if isinstance(hit, dict) else "") or (
+                    cp_unlisted_hit[1].get("name_cn") or cp_unlisted_hit[0]
+                    if cp_unlisted_hit
+                    else str(rule.get("query") or "")
+                )
+                c_cat = str(hit.get("category") or "") if isinstance(hit, dict) else str((cp_unlisted_hit[1] if cp_unlisted_hit else {}).get("category") or "")
+                cp_res = resolve_item_price_with_custom(
+                    c_en,
+                    c_cn,
+                    c_cat,
+                    float(hit.get("divine") or 0.0) if isinstance(hit, dict) else 0.0,
+                    float(hit.get("exalted") or 0.0) if isinstance(hit, dict) else 0.0,
+                    intl_de=intl_de,
+                    intl_dc=intl_dc,
+                    realm_cp=realm_cp,
+                    legacy_cn_de=legacy_cn_de,
+                    legacy_cn_mult=legacy_cn_mult,
+                )
+
+            if cp_res is not None and cp_res.get("is_custom"):
+                if cp_res.get("suppressed"):
+                    continue
+                cur_d = float(cp_res["divine"])
+                cur_e = float(cp_res["exalted"])
+                disp_name = (
+                    (str(hit.get("name_cn") or hit.get("name_en") or "") if isinstance(hit, dict) else "")
+                    or (str(cp_unlisted_hit[1].get("name_cn") or cp_unlisted_hit[0]) if cp_unlisted_hit else "")
+                    or str(rule.get("query") or "")
+                )
+                price_source = str(cp_res["source"])
+            elif active_realm == "cn":
                 cn_match: tuple[str, dict[str, Any]] | None = None
                 if cn_exact or cn_norm:
                     cn_match = cn_exact.get(q) or (cn_norm.get(q_nk) if q_nk else None)

@@ -45,6 +45,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             <span class="nav-tab-label">客户端补丁工坊</span>
           </button>
+          <button type="button" class="nav-tab" id="tab-community" role="tab" aria-selected="false" aria-controls="panel-community" tabindex="-1" data-tab="community" title="社区分享 · 国服物价表 · 补丁配置 · 掉落过滤 · BD · 引路石正则">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="nav-tab-label">社区分享</span>
+          </button>
           <button type="button" class="nav-tab" id="tab-macros" role="tab" aria-selected="false" aria-controls="panel-macros" tabindex="-1" data-tab="macros" title="快捷指令与正则">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             <span class="nav-tab-label">指令 · 正则 · 换汇</span>
@@ -642,10 +646,14 @@
               </div>
             </div>
 
-            <!-- Row 2: 5 Focused Single-Row Sub-Tabs -->
+            <!-- Row 2: 6 Focused Single-Row Sub-Tabs -->
             <div class="pp-subtabs" role="tablist" aria-label="客户端补丁工坊模块切换" id="pp-workshop-tablist">
               <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="price_patch" aria-selected="true" onclick="PoE2OverlayUI.switchSubTab('patches','price_patch')">总览与一键写入</button>
               <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="visuals" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','visuals')">物价单位 · 图标与风格</button>
+              <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="custom_prices" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','custom_prices')">
+                <span>自定义物价</span>
+                <span class="pp-tab-count mono" id="pp-custom-prices-tab-badge">国服自定 0</span>
+              </button>
               <button type="button" class="sub-seg-btn pp-subtab-btn" role="tab" data-sub-group="patches" data-sub="custom" aria-selected="false" onclick="PoE2OverlayUI.switchSubTab('patches','custom')">
                 <span>BD高危与词缀定制</span>
                 <span class="pp-tab-count mono" id="pp-custom-tab-badge">0</span>
@@ -1276,6 +1284,11 @@
             </div>
           </div>
 
+          <!-- ==================== SUB-TAB 2.5: 自定义物价（国服/国际服双槽位全量自由改价） ==================== -->
+          <div class="sub-pane" data-sub-pane="patches:custom_prices">
+            <div id="custom-prices-mount"></div>
+          </div>
+
           <!-- ==================== SUB-TAB 3: BD高危与词缀定制 ==================== -->
           <div class="sub-pane" data-sub-pane="patches:custom">
             <section class="stack pp-custom-studio" id="pp-custom-studio" aria-label="BD 高危与词缀定制工坊">
@@ -1496,6 +1509,11 @@
               </div>
             </div>
           </div>
+        </section>
+
+        <!-- ==================== PANEL 4.5: 社区分享中心 ==================== -->
+        <section class="tab-panel" id="panel-community" role="tabpanel" aria-labelledby="tab-community">
+          <div id="community-desktop-mount"></div>
         </section>
 
         <!-- ==================== PANEL 5: 指令 · 正则 · 换汇 ==================== -->
@@ -2297,6 +2315,8 @@
   <script src="affinity_hover.js"></script>
   <script src="drop_lookup.js"></script>
   <script src="filter_pro.js"></script>
+  <script src="custom_prices_ui.js"></script>
+  <script src="community_desktop.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

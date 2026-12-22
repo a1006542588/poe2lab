@@ -464,8 +464,22 @@ let LAST_ATLAS_TAB = "uniques";
 const INTEL_TABS = ["rag", "wiki", "builds", "logic"];
 const ATLAS_DB_TABS = ["uniques", "mods", "bases", "craft", "skills", "asc", "anoint"];
 
+const WORKSPACE_LABELS = {
+  chat: "智能构筑师",
+  intel: "智库星图",
+  tree: "天赋构筑台",
+  forge: "仿真做装台",
+  market: "实时市价",
+  atlas: "数据图鉴",
+  plaza: "构筑广场",
+  community: "社区分享",
+  workshop: "实用工坊",
+  wishes: "许愿池",
+};
+window.WORKSPACE_LABELS = WORKSPACE_LABELS;
+
 function switchWorkspace(ws, subTab, opts) {
-  const valid = ["chat", "intel", "forge", "market", "atlas", "tree", "plaza", "workshop"];
+  const valid = ["chat", "intel", "forge", "market", "atlas", "tree", "plaza", "community", "workshop", "wishes"];
   const target = valid.includes(ws) ? ws : "chat";
   const instant = Boolean(opts && opts.instant);
   const apply = () => {
@@ -473,13 +487,19 @@ function switchWorkspace(ws, subTab, opts) {
     if (target !== "chat") document.body.classList.remove("drawer-open");
     valid.forEach(w => {
       const btn = document.getElementById("wstab-" + w);
-      if (btn) btn.classList.toggle("active", w === target);
+      if (btn) {
+        const isCur = w === target;
+        btn.classList.toggle("active", isCur);
+        if (isCur) btn.setAttribute("aria-current", "page");
+        else btn.removeAttribute("aria-current");
+      }
     });
     const dBtn = document.getElementById("topbar-desktop-btn");
     if (dBtn) {
       const isDesk = target === "workshop" && (subTab === "desktop" || (!subTab && window.PoE2Workshop?.getTab?.() === "desktop"));
       dBtn.classList.toggle("active", Boolean(isDesk));
     }
+    if (window.PoE2Topbar) window.PoE2Topbar.syncActiveState(target);
     if (window.PoE2FX) requestAnimationFrame(() => window.PoE2FX.syncAllNavGlides());
   };
   if (!instant && window.PoE2FX) window.PoE2FX.playSound("tab");
@@ -515,9 +535,27 @@ function switchWorkspace(ws, subTab, opts) {
     }, 60);
   } else if (target === "plaza") {
     loadPlaza();
+  } else if (target === "community" && window.PoE2Community && typeof window.PoE2Community.onEnter === "function") {
+    window.PoE2Community.onEnter(subTab || null);
   } else if (target === "workshop" && window.PoE2Workshop) {
     PoE2Workshop.ensureInit(subTab || null);
+  } else if (target === "wishes" && window.PoE2Wishlist?.onEnterWorkspace) {
+    window.PoE2Wishlist.onEnterWorkspace(subTab || null);
   }
+}
+
+function openCommunityFromUrlIfNeeded() {
+  try {
+    const qs = new URLSearchParams(location.search);
+    const code = (qs.get("community") || "").trim();
+    const hashMatch = /^#community(?:[/:]([A-Za-z0-9_-]+))?$/i.exec(location.hash || "");
+    const targetCode = code || (hashMatch && hashMatch[1]) || "";
+    if (code || qs.get("ws") === "community" || hashMatch) {
+      switchWorkspace("community", targetCode ? targetCode.toUpperCase() : null, { instant: true });
+      return true;
+    }
+  } catch (_) {}
+  return false;
 }
 
 function openDesktopHelper(opts) {

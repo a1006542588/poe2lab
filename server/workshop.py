@@ -889,7 +889,247 @@ def _build_cn_market_context(ninja_snap: dict[str, Any] | None) -> dict[str, Any
             "available": cn_available,
             "updated_at": cn_updated_at,
         },
+        "custom_prices_active": False,
+        "custom_global_mult": 1.0,
+        "custom_rate_overridden": False,
+        "custom_dc_overridden": False,
+        "custom_cat_mults": {},
+        "custom_items_map": {},
+        "custom_items_norm": {},
+        "custom_items_raw": {},
     }
+
+
+_CN_CUSTOM_CAT_ALIASES: dict[str, tuple[str, ...]] = {
+    "currency": ("currency", "通货", "核心通货"),
+    "forgemarks": ("forgemarks", "forgemark", "熔炉/血契印记", "熔炉印记", "血契印记"),
+    "ritual": ("ritual", "omen", "omens", "预兆/仪式", "预兆", "仪式"),
+    "essences": ("essences", "essence", "精华", "精髓"),
+    "abyss": ("abyss", "亵渎骨头", "深渊", "骨头"),
+    "soulcores": ("soulcores", "soul_cores", "soul_core", "灵魂核心", "魂核"),
+    "runes": ("runes", "rune", "符文"),
+    "delirium": ("delirium", "液化情感", "涂油", "迷雾"),
+    "breach": ("breach", "裂隙催化剂", "裂隙", "催化剂"),
+    "fragments": ("fragments", "fragment", "门票/碎片", "门票", "碎片"),
+    "uncutgems": ("uncutgems", "uncut_gems", "gem", "gems", "未雕刻宝石", "未切割宝石", "宝石"),
+    "lineagesupportgems": ("lineagesupportgems", "lineage", "血脉辅助", "辅助宝石"),
+    "expedition": ("expedition", "先祖探险", "先祖秘藏", "探险"),
+    "idols": ("idols", "idol", "雕像"),
+    "verisium": ("verisium", "维金/符文合金", "维金", "符文合金"),
+    "tablets": ("tablets", "tablet", "precursortablets", "先驱碑牌", "碑牌", "石板"),
+    "uniques": (
+        "uniques", "unique", "传奇", "暗金",
+        "传奇武器", "传奇护甲", "传奇饰品", "传奇珠宝", "传奇药剂", "传奇碑牌", "传奇护符",
+    ),
+    "waystones": ("waystones", "waystone", "引路石", "换界石"),
+}
+
+_CN_CUSTOM_CAT_LOOKUP: dict[str, str] = {
+    alias.strip().lower(): canon
+    for canon, aliases in _CN_CUSTOM_CAT_ALIASES.items()
+    for alias in aliases
+}
+
+
+def _parse_custom_price_entry(raw_val: Any, cn_d2e: float, cn_d2c: float) -> tuple[float, float] | None:
+    """将单品自定义物价项（{value, unit} / {divine/exalted/chaos} / '5D' / 数值）解析为 (divine, exalted)。"""
+    val: float | None = None
+    unit = "e"
+
+    if isinstance(raw_val, dict):
+        if raw_val.get("value") is not None and raw_val.get("value") != "":
+            try:
+                val = float(raw_val["value"])
+                unit = str(raw_val.get("unit") or "E").strip().lower()
+            except Exception:
+                return None
+        elif raw_val.get("price") is not None and raw_val.get("price") != "":
+            try:
+                val = float(raw_val["price"])
+                unit = str(raw_val.get("unit") or "E").strip().lower()
+            except Exception:
+                return None
+        elif raw_val.get("divine") is not None and raw_val.get("divine") != "":
+            try:
+                val = float(raw_val["divine"])
+                unit = "d"
+            except Exception:
+                return None
+        elif raw_val.get("exalted") is not None and raw_val.get("exalted") != "":
+            try:
+                val = float(raw_val["exalted"])
+                unit = "e"
+            except Exception:
+                return None
+        elif raw_val.get("chaos") is not None and raw_val.get("chaos") != "":
+            try:
+                val = float(raw_val["chaos"])
+                unit = "c"
+            except Exception:
+                return None
+    elif isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+        val = float(raw_val)
+        unit = "e"
+    elif isinstance(raw_val, str):
+        m = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(d|div|divine|c|chaos|e|ex|exalted|神圣|混沌|崇高)?\s*$", raw_val, re.I)
+        if m:
+            val = float(m.group(1))
+            unit = (m.group(2) or "e").strip().lower()
+
+    if val is None or val < 0 or val != val:
+        return None
+
+    if unit in ("d", "div", "divine", "神圣", "神圣石"):
+        div_v = val
+        ex_v = val * cn_d2e
+    elif unit in ("c", "chaos", "混沌", "混沌石"):
+        div_v = val / max(1.0, cn_d2c)
+        ex_v = div_v * cn_d2e
+    else:
+        ex_v = val
+        div_v = val / max(1.0, cn_d2e)
+    return round(div_v, 4), round(ex_v, 2)
+
+
+def _apply_user_custom_prices_to_cn_ctx(
+    cn_ctx: dict[str, Any],
+    custom_prices_cn: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """将用户自定义国服 4 层物价配置安全叠加到 cn_ctx（单品 items > 分类 category_mults > 汇率/全局倍率 > 默认）。"""
+    if not isinstance(cn_ctx, dict) or not isinstance(custom_prices_cn, dict) or not custom_prices_cn:
+        return cn_ctx
+
+    cp = custom_prices_cn
+    if isinstance(cp.get("cn"), dict) and not any(k in cp for k in ("enabled", "de_rate", "dc_rate", "global_mult", "category_mults", "items")):
+        cp = cp["cn"]
+
+    if cp.get("enabled") is False:
+        return cn_ctx
+
+    out = dict(cn_ctx)
+    out_rates = dict(cn_ctx.get("cn_rates") or {})
+
+    cn_d2e = max(1.0, float(cn_ctx.get("cn_d2e") or 180.0))
+    cn_d2c = max(1.0, float(cn_ctx.get("cn_d2c") or 60.0))
+    rate_overridden = False
+    dc_overridden = False
+
+    try:
+        raw_de = float(cp.get("de_rate") or 0.0)
+        if raw_de > 0:
+            cn_d2e = max(1.0, min(100_000.0, raw_de))
+            rate_overridden = True
+    except Exception:
+        pass
+
+    try:
+        raw_dc = float(cp.get("dc_rate") or 0.0)
+        if raw_dc > 0:
+            cn_d2c = max(1.0, min(100_000.0, raw_dc))
+            dc_overridden = True
+            rate_overridden = True
+    except Exception:
+        pass
+
+    global_mult = 1.0
+    try:
+        gm = float(cp.get("global_mult") if cp.get("global_mult") is not None else 1.0)
+        if gm > 0:
+            global_mult = max(0.05, min(50.0, gm))
+    except Exception:
+        global_mult = 1.0
+
+    cat_mults: dict[str, float] = {}
+    raw_cm = cp.get("category_mults")
+    if isinstance(raw_cm, dict):
+        for ck, cv in raw_cm.items():
+            cks = str(ck or "").strip().lower()
+            if not cks:
+                continue
+            try:
+                mv = float(cv)
+            except Exception:
+                continue
+            if mv <= 0 or mv != mv:
+                continue
+            mv_clamped = max(0.05, min(50.0, mv))
+            cat_mults[cks] = mv_clamped
+            canon = _CN_CUSTOM_CAT_LOOKUP.get(cks)
+            if canon:
+                cat_mults[canon] = mv_clamped
+
+    alias_expand: dict[str, tuple[str, ...]] = {}
+    for grp in _CN_LIVE_ALIAS_GROUPS:
+        for gname in grp:
+            alias_expand[_cn_norm_key(gname)] = grp
+
+    custom_items_map: dict[str, tuple[float, float]] = {}
+    custom_items_norm: dict[str, tuple[float, float]] = {}
+    custom_items_raw: dict[str, tuple[float, float]] = {}
+    raw_items = cp.get("items")
+    if isinstance(raw_items, dict):
+        for ik, iv in raw_items.items():
+            iks = str(ik or "").strip()
+            if not iks:
+                continue
+            parsed = _parse_custom_price_entry(iv, cn_d2e, cn_d2c)
+            if parsed is None:
+                continue
+            cand_keys = [iks]
+            if isinstance(iv, dict):
+                for ek in ("name_cn", "name_en"):
+                    ev = str(iv.get(ek) or "").strip()
+                    if ev and ev not in cand_keys:
+                        cand_keys.append(ev)
+            custom_items_raw[iks] = parsed
+            for ck_item in cand_keys:
+                custom_items_map[ck_item] = parsed
+                custom_items_map[ck_item.lower()] = parsed
+                nk = _cn_norm_key(ck_item)
+                if nk:
+                    custom_items_norm[nk] = parsed
+                    for al in alias_expand.get(nk, ()):
+                        custom_items_map.setdefault(al, parsed)
+                        custom_items_map.setdefault(al.lower(), parsed)
+                        custom_items_norm.setdefault(_cn_norm_key(al), parsed)
+
+    active = bool(rate_overridden or global_mult != 1.0 or cat_mults or custom_items_raw)
+    out["cn_d2e"] = round(cn_d2e, 2)
+    out["cn_d2c"] = round(cn_d2c, 2)
+    out["custom_prices_active"] = active
+    out["custom_global_mult"] = round(global_mult, 4)
+    out["custom_rate_overridden"] = rate_overridden
+    out["custom_dc_overridden"] = dc_overridden
+    out["custom_cat_mults"] = cat_mults
+    out["custom_items_map"] = custom_items_map
+    out["custom_items_norm"] = custom_items_norm
+    out["custom_items_raw"] = custom_items_raw
+    out_rates["divine_to_exalted"] = round(cn_d2e, 2)
+    out_rates["divine_to_chaos"] = round(cn_d2c, 2)
+    out_rates["custom_prices_active"] = active
+    if active:
+        out_rates["custom_item_count"] = len(custom_items_raw)
+        out_rates["custom_global_mult"] = round(global_mult, 4)
+    out["cn_rates"] = out_rates
+    return out
+
+
+def _lookup_custom_cat_mult(cat_mults: dict[str, float], category: str, api_type: str) -> float | None:
+    if not cat_mults:
+        return None
+    for raw in (category, api_type):
+        s = str(raw or "").strip().lower()
+        if not s:
+            continue
+        if s in cat_mults:
+            return cat_mults[s]
+        canon = _CN_CUSTOM_CAT_LOOKUP.get(s)
+        if canon and canon in cat_mults:
+            return cat_mults[canon]
+        if s.startswith("unique") or s.startswith("传奇"):
+            if "uniques" in cat_mults:
+                return cat_mults["uniques"]
+    return None
 
 
 def _resolve_cn_item_price(
@@ -898,13 +1138,39 @@ def _resolve_cn_item_price(
     raw_div: float,
     raw_ex: float,
     cn_ctx: dict[str, Any],
+    *,
+    category: str = "",
+    api_type: str = "",
 ) -> tuple[float, float, str]:
-    """计算单件物品的国服 (divine_cn, exalted_cn, cn_price_source)。"""
+    """计算单件物品的国服 (divine_cn, exalted_cn, cn_price_source)，支持 4 层自定义物价优先覆写。"""
     cn_d2e = max(1.0, float(cn_ctx.get("cn_d2e") or 180.0))
     cn_d2c = max(1.0, float(cn_ctx.get("cn_d2c") or 60.0))
     intl_d2e = max(1.0, float(cn_ctx.get("intl_d2e") or 180.0))
     cn_prices_map = cn_ctx.get("cn_prices_map") or {}
     cn_by_norm = cn_ctx.get("cn_by_norm") or {}
+
+    # Layer 1 (最高优先级): 用户单品自定义价格覆写 (items)
+    custom_items_map = cn_ctx.get("custom_items_map") or {}
+    custom_items_norm = cn_ctx.get("custom_items_norm") or {}
+    if custom_items_map or custom_items_norm:
+        for nm in (cn_name, en_name):
+            s = str(nm or "").strip()
+            if not s:
+                continue
+            ov = custom_items_map.get(s) or custom_items_map.get(s.lower()) or custom_items_norm.get(_cn_norm_key(s))
+            if isinstance(ov, tuple) and len(ov) == 2:
+                return round(float(ov[0]), 4), round(float(ov[1]), 2), "user_custom_item"
+
+    rate_overridden = bool(cn_ctx.get("custom_rate_overridden"))
+    dc_overridden = bool(cn_ctx.get("custom_dc_overridden"))
+
+    # 基准锚点通货（若未在 Layer 1 显式改价，保持 1D=cn_d2e E / 1E=1E）
+    if en_name == "Divine Orb":
+        return 1.0, round(cn_d2e, 2), ("user_custom_rate" if rate_overridden else ("cn_live" if cn_ctx.get("available") else "cn_scaled"))
+    if en_name == "Exalted Orb":
+        return round(1.0 / cn_d2e, 4), 1.0, ("user_custom_rate" if rate_overridden else ("cn_live" if cn_ctx.get("available") else "cn_scaled"))
+    if en_name == "Chaos Orb" and dc_overridden:
+        return round(1.0 / cn_d2c, 4), round(cn_d2e / cn_d2c, 2), "user_custom_rate"
 
     hit = None
     for nm in (cn_name, en_name):
@@ -923,31 +1189,31 @@ def _resolve_cn_item_price(
             live_d = live_e / cn_d2e
         elif live_d <= 0 and live_c > 0:
             live_d = live_c / cn_d2c
-        if live_e <= 0 and live_d > 0:
+        if rate_overridden and live_d > 0:
+            live_e = live_d * cn_d2e
+        elif live_e <= 0 and live_d > 0:
             live_e = live_d * cn_d2e
         elif live_e <= 0 and live_c > 0:
             live_e = live_c * (cn_d2e / cn_d2c)
-        if en_name == "Divine Orb":
-            live_d = 1.0
-            if live_e <= 0:
-                live_e = cn_d2e
-        elif en_name == "Exalted Orb":
-            live_e = 1.0
-            if live_d <= 0:
-                live_d = 1.0 / cn_d2e
-        return round(live_d, 4), round(live_e, 2), "cn_live"
+        base_d, base_e, base_src = live_d, live_e, "cn_live"
+    else:
+        d_val = float(raw_div or 0.0)
+        e_val = float(raw_ex or 0.0)
+        if d_val <= 0 and e_val > 0:
+            d_val = e_val / intl_d2e
+        cn_e = d_val * cn_d2e if d_val > 0 else e_val * (cn_d2e / intl_d2e)
+        base_d, base_e, base_src = d_val, cn_e, ("user_custom_rate" if rate_overridden else "cn_scaled")
 
-    if en_name == "Divine Orb":
-        return 1.0, round(cn_d2e, 2), "cn_scaled"
-    if en_name == "Exalted Orb":
-        return round(1.0 / cn_d2e, 4), 1.0, "cn_scaled"
+    # Layer 2 (分类倍率 category_mults) > Layer 3 (全局倍率 global_mult)
+    cat_mult = _lookup_custom_cat_mult(cn_ctx.get("custom_cat_mults") or {}, category, api_type)
+    if cat_mult is not None:
+        return round(base_d * cat_mult, 4), round(base_e * cat_mult, 2), "user_custom_cat"
 
-    d_val = float(raw_div or 0.0)
-    e_val = float(raw_ex or 0.0)
-    if d_val <= 0 and e_val > 0:
-        d_val = e_val / intl_d2e
-    cn_e = d_val * cn_d2e if d_val > 0 else e_val * (cn_d2e / intl_d2e)
-    return round(d_val, 4), round(cn_e, 2), "cn_scaled"
+    global_mult = float(cn_ctx.get("custom_global_mult") or 1.0)
+    if global_mult != 1.0:
+        return round(base_d * global_mult, 4), round(base_e * global_mult, 2), "user_custom_mult"
+
+    return round(base_d, 4), round(base_e, 2), base_src
 
 
 def _base_attr_bucket(base: dict[str, Any]) -> str:
@@ -1040,12 +1306,19 @@ def resolve_build_bases(atlas, archetype_id: str = "", class_name: str = "", cus
     return results
 
 
-def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_workshop_catalog(
+    atlas,
+    ninja_snap: dict[str, Any] | None = None,
+    user_custom_prices: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """返回实用工坊前端所需的全量元数据、预设、实时市价分档预览和精选 1.0 底材池。"""
     snap = ninja_snap or {}
     items = snap.get("items") or []
     rates = snap.get("rates") or {"divine_to_exalted": 150.0, "divine_to_chaos": 5.0}
     cn_ctx = _build_cn_market_context(snap)
+    eff_cp = user_custom_prices if isinstance(user_custom_prices, dict) else snap.get("user_custom_prices")
+    if isinstance(eff_cp, dict) and eff_cp:
+        cn_ctx = _apply_user_custom_prices_to_cn_ctx(cn_ctx, eff_cp)
 
     # 构建国际服实时索引，确保保底核心通货在 market_all 中也能同步最新国际服价格
     live_intl_by_en: dict[str, dict[str, Any]] = {}
@@ -1072,7 +1345,9 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
         div_v = float(it.get("divine") or 0.0)
         ex_v = float(it.get("exalted") or 0.0)
         cn_nm = str(it.get("name_cn") or "")
-        div_cn, ex_cn, cn_src = _resolve_cn_item_price(en_nm, cn_nm, div_v, ex_v, cn_ctx)
+        div_cn, ex_cn, cn_src = _resolve_cn_item_price(
+            en_nm, cn_nm, div_v, ex_v, cn_ctx, category=cat_s, api_type=api_t
+        )
         row = {
             "name_en": en_nm,
             "name_cn": cn_nm,
@@ -1147,6 +1422,8 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
             float(row.get("divine") or 0.0),
             float(row.get("exalted") or 0.0),
             cn_ctx,
+            category=str(row.get("category") or ""),
+            api_type=str((live_it or {}).get("api_type") or ""),
         )
         row["divine_cn"] = div_cn
         row["exalted_cn"] = ex_cn
@@ -1160,6 +1437,7 @@ def get_workshop_catalog(atlas, ninja_snap: dict[str, Any] | None = None) -> dic
         "market_updated_at": snap.get("updated_at_iso", ""),
         "rates": rates,
         "cn_rates": cn_ctx["cn_rates"],
+        "user_custom_prices_active": bool(cn_ctx.get("custom_prices_active")),
         "market_tiers": {
             "t0_count": len(t0),
             "t1_count": len(t1),
@@ -1588,6 +1866,10 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     snap = ninja_snap or {}
     market_items = snap.get("items") or []
     cn_ctx = _build_cn_market_context(snap) if lang == "cn_zh" else None
+    if lang == "cn_zh" and cn_ctx is not None:
+        user_cp = cfg.get("user_custom_prices") or snap.get("user_custom_prices")
+        if isinstance(user_cp, dict) and user_cp:
+            cn_ctx = _apply_user_custom_prices_to_cn_ctx(cn_ctx, user_cp)
     t00_names, t0_names, t1_names, t2_names, t3_names, hide_econ_names = [], [], [], [], [], []
     voice_item_rules: list[tuple[str, str, str, float]] = []  # (valid_basetype, wav_rel, spoken_text, divine_val)
 
@@ -1637,7 +1919,15 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             div_v = float(it.get("divine") or 0.0)
             ex_v = float(it.get("exalted") or 0.0)
             if lang == "cn_zh" and cn_ctx is not None:
-                div_v, ex_v, _ = _resolve_cn_item_price(en, str(it.get("name_cn") or nm), div_v, ex_v, cn_ctx)
+                div_v, ex_v, _ = _resolve_cn_item_price(
+                    en,
+                    str(it.get("name_cn") or nm),
+                    div_v,
+                    ex_v,
+                    cn_ctx,
+                    category=cat_s,
+                    api_type=api_t,
+                )
             ov_t = str(item_tier_overrides.get(en) or item_tier_overrides.get(nm) or "").lower()
             if ov_t in ("t00", "t0", "t1", "t2", "t3", "hide"):
                 _bucket_append(ov_t, nm)
@@ -1678,8 +1968,57 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
             for en_nm in en_l:
                 resolved = _resolve_basetype_for_filter(en_nm, lang)
                 if resolved:
-                    ov_t = str(item_tier_overrides.get(en_nm) or item_tier_overrides.get(resolved) or def_t).lower()
-                    _bucket_append(ov_t, resolved)
+                    ov_t = str(item_tier_overrides.get(en_nm) or item_tier_overrides.get(resolved) or "").lower()
+                    if ov_t in ("t00", "t0", "t1", "t2", "t3", "hide"):
+                        _bucket_append(ov_t, resolved)
+                    elif lang == "cn_zh" and cn_ctx is not None and cn_ctx.get("custom_prices_active"):
+                        c_div, c_ex, c_src = _resolve_cn_item_price(en_nm, resolved, 0.0, 0.0, cn_ctx, category="通货", api_type="Currency")
+                        if c_src == "user_custom_item":
+                            if c_div >= th_t00_div:
+                                t00_names.append(resolved)
+                            elif c_div >= th_t0_div:
+                                t0_names.append(resolved)
+                            elif c_div >= th_t1_div:
+                                t1_names.append(resolved)
+                            elif c_ex >= th_t2_ex:
+                                t2_names.append(resolved)
+                            elif th_hide_ex > 0 and c_ex < th_hide_ex and c_div < 0.05:
+                                hide_econ_names.append(resolved)
+                            else:
+                                t3_names.append(resolved)
+                        else:
+                            _bucket_append(def_t, resolved)
+                    else:
+                        _bucket_append(def_t, resolved)
+
+    # 补充处理仅出现在用户自定义国服单品表、但未在 market_items 中遍历到的合法白名单底材
+    if lang == "cn_zh" and cn_ctx is not None and cn_ctx.get("custom_items_raw"):
+        wl_cn_set = _get_filter_whitelist()["cn_qq"]
+        seen_all = set(t00_names) | set(t0_names) | set(t1_names) | set(t2_names) | set(t3_names) | set(hide_econ_names)
+        for raw_k, (c_div, c_ex) in (cn_ctx.get("custom_items_raw") or {}).items():
+            cand_cn = _resolve_basetype_for_filter(raw_k, "cn_zh")
+            if not cand_cn and raw_k in wl_cn_set:
+                cand_cn = raw_k
+            if not cand_cn and raw_k in BAD_CN_BASETYPE_AUTOFIX and BAD_CN_BASETYPE_AUTOFIX[raw_k] in wl_cn_set:
+                cand_cn = BAD_CN_BASETYPE_AUTOFIX[raw_k]
+            if not cand_cn or cand_cn in seen_all:
+                continue
+            ov_t = str(item_tier_overrides.get(raw_k) or item_tier_overrides.get(cand_cn) or "").lower()
+            if ov_t in ("t00", "t0", "t1", "t2", "t3", "hide"):
+                _bucket_append(ov_t, cand_cn)
+            elif c_div >= th_t00_div:
+                t00_names.append(cand_cn)
+            elif c_div >= th_t0_div:
+                t0_names.append(cand_cn)
+            elif c_div >= th_t1_div:
+                t1_names.append(cand_cn)
+            elif c_ex >= th_t2_ex:
+                t2_names.append(cand_cn)
+            elif th_hide_ex > 0 and c_ex < th_hide_ex and c_div < 0.05:
+                hide_econ_names.append(cand_cn)
+            else:
+                t3_names.append(cand_cn)
+            seen_all.add(cand_cn)
 
     # 二次强白名单兜底：确保全部 6 档中 0 个非法或跨语种 BaseType，且按优先级去重（高档位/显式覆写优先）
     hide_econ_names = _filter_valid_basetypes(hide_econ_names, lang, exact_only=True)
@@ -1695,8 +2034,9 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
     t3_names = [x for x in _filter_valid_basetypes(t3_names, lang, exact_only=True) if x not in used_econ]
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    cn_custom_note = " · 含个人自定义国服物价" if (cn_ctx is not None and cn_ctx.get("custom_prices_active")) else ""
     market_basis_desc = (
-        f"已开启（腾讯国服口径 1D≈{int(round(cn_ctx['cn_d2e']))}E · 接入 {len(market_items)} 项物价）"
+        f"已开启（腾讯国服口径 1D≈{int(round(cn_ctx['cn_d2e']))}E · 接入 {len(market_items)} 项物价{cn_custom_note}）"
         if (use_live_market and lang == "cn_zh" and cn_ctx is not None)
         else (f"已开启（已接入 {len(market_items)} 项实时物价）" if use_live_market else "静态默认分档")
     )
@@ -2238,6 +2578,7 @@ def build_loot_filter(atlas, ninja_snap: dict[str, Any] | None, cfg: dict[str, A
         "filter_text": filter_text,
         "line_count": filter_text.count("\n") + 1,
         "compat_price_patch": compat_price_patch,
+        "custom_prices_active": bool(cn_ctx is not None and cn_ctx.get("custom_prices_active")),
         "font_size_cfg": {
             "preset": font_size_cfg["preset"],
             "offset": font_size_cfg["offset"],
@@ -3244,9 +3585,22 @@ def build_utility_patch_bundle(atlas, ninja_snap: dict[str, Any] | None, cfg: di
 
     price_tags = []
     if enable_price_tags:
+        cn_ctx = _build_cn_market_context(ninja_snap) if realm == "cn" else None
+        if realm == "cn" and cn_ctx is not None and isinstance(cfg.get("user_custom_prices"), dict):
+            cn_ctx = _apply_user_custom_prices_to_cn_ctx(cn_ctx, cfg.get("user_custom_prices"))
         for it in (ninja_snap or {}).get("items") or []:
             ex_v = float(it.get("exalted") or 0.0)
             div_v = float(it.get("divine") or 0.0)
+            if realm == "cn" and cn_ctx is not None and cn_ctx.get("custom_prices_active"):
+                div_v, ex_v, _ = _resolve_cn_item_price(
+                    str(it.get("name_en") or ""),
+                    str(it.get("name_cn") or ""),
+                    div_v,
+                    ex_v,
+                    cn_ctx,
+                    category=str(it.get("category") or ""),
+                    api_type=str(it.get("api_type") or ""),
+                )
             if ex_v < min_price_ex:
                 continue
             tag = f"{div_v:.2f}D" if (price_unit == "divine" or div_v >= 1.0) else f"{round(ex_v)}E"

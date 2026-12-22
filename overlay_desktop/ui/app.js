@@ -3,13 +3,14 @@
    ========================================================================== */
 
 (function () {
-  const TABS = ["price", "maps", "stash", "patches", "macros", "campaign", "settings", "manual"];
+  const TABS = ["price", "maps", "stash", "patches", "community", "macros", "campaign", "settings", "manual"];
 
   const VIEW_META = {
     price: ["查价与 AI 识装", "Ctrl+D 多档查价 · Alt+X 截图识装 · Alt+G 地面估价"],
     maps: ["刷图 HUD 与收益榜", "Client.txt 实时计时 · 透明穿透 HUD · 1.0 全服搬砖榜"],
     stash: ["仓库估值与盯盘", "公开仓直拉 · Alt+V AI 扫私人仓 · 通货/暗金价格提醒"],
     patches: ["客户端补丁工坊", "国际服完整汉化 · 图标重绘 · 1-20 阿拉伯数字 · 词缀真彩 · 航海挖坟直显 · 自动刷价"],
+    community: ["社区分享中心", "玩家共建 · 国服物价表 · 补丁配置 · 掉落过滤 · BD 构筑 · 引路石正则 · 伤害公式"],
     macros: ["指令 · 正则 · 换汇", "单键单动作指令 · 引路石双语避坑正则 · 实时汇率换算"],
     campaign: ["1.0 开荒奖励清单", "Alt+C 随时呼出核对永久天赋点、精魂与元素抗性"],
     settings: ["双服 · 热键 · 构筑", "国际服/国服配置 · 全局热键诊断 · PoB2 换装算伤"],
@@ -230,6 +231,19 @@
           cancelPatchConflict();
           return;
         }
+        const mCpBulk = document.getElementById("modal-cp-bulk");
+        if (mCpBulk && !mCpBulk.hidden) {
+          window.PoE2CustomPrices && window.PoE2CustomPrices.closeBulkModal();
+          return;
+        }
+        const mCommOpen = ["modal-comm-detail", "modal-comm-publish", "modal-comm-report"].some((id) => {
+          const el = document.getElementById(id);
+          return el && !el.hidden;
+        });
+        if (mCommOpen) {
+          window.PoE2DesktopCommunity && window.PoE2DesktopCommunity.closeModals();
+          return;
+        }
         const mAcc = document.getElementById("modal-account");
         const mUpd = document.getElementById("modal-update");
         const mWish = document.getElementById("modal-wish-quick");
@@ -273,6 +287,9 @@
       refreshPatches();
       checkPricePatchStatus();
     }
+    if (t === "community") {
+      window.PoE2DesktopCommunity && window.PoE2DesktopCommunity.onTabActivated();
+    }
     if (t === "settings") refreshHotkeys();
   }
 
@@ -297,6 +314,9 @@
     if (group === "stash" && targetSub === "bag") ensureTabletGuideRendered();
     if (group === "patches" && targetSub === "filter") {
       ensureDesktopFilterProMounted();
+    }
+    if (group === "patches" && targetSub === "custom_prices") {
+      window.PoE2CustomPrices && window.PoE2CustomPrices.mount();
     }
     if (group === "patches" && targetSub === "custom") {
       if (!PP_CUSTOM.catalog) {
@@ -383,9 +403,15 @@
     const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
     const intlDe = Number(rt.divine_to_exalted || 180);
     const intlDc = Number(rt.divine_to_chaos || 60);
-    // 国服暂无官方通货行情接口，默认统一采用国际服 30 分钟实时行情作为参考（仅手动填写 >10 时覆盖 D:E）
-    const d2e = isCn ? (cfgCnDe > 10 ? cfgCnDe : intlDe) : intlDe;
-    const d2c = intlDc;
+    const cpRates = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getEffectiveRates === "function"
+      ? window.PoE2CustomPrices.getEffectiveRates(isCn ? "cn" : "global")
+      : null;
+    const cpCnCnt = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getCustomizedCount === "function"
+      ? window.PoE2CustomPrices.getCustomizedCount("cn")
+      : 0;
+    const d2e = cpRates && cpRates.isCustomDe ? cpRates.d2e : (isCn ? (cfgCnDe > 10 ? cfgCnDe : intlDe) : intlDe);
+    const d2c = cpRates && cpRates.isCustomDc ? cpRates.d2c : intlDc;
+    const hasCnCustom = isCn && (Boolean(cpRates && (cpRates.isCustomDe || cpRates.isCustomDc)) || cpCnCnt > 0);
 
     const telRealm = document.getElementById("tel-realm-text");
     const telRate = document.getElementById("tel-rate");
@@ -394,10 +420,10 @@
     if (telRealm) {
       if (isCn) {
         const hasCookie = Boolean((STATE.config.cn_poesessid || "").trim());
-        telRealm.textContent = "腾讯国服 · 国际服物价参考";
+        telRealm.textContent = hasCnCustom ? `腾讯国服 · 自定 ${cpCnCnt} 项` : "腾讯国服 · 国际服物价参考";
         telRealm.title = hasCookie
-          ? `腾讯国服：装备/暗金直连国服官盘 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})；因国服暂无官方通货批量接口，通货/印记/石板/补丁/过滤/仓库均采用国际服 30m 实时物价参考`
-          : `因腾讯国服暂无官方通货批量接口，当前通货/印记/石板/补丁/过滤/仓库均采用国际服 30m 实时物价参考；装备/暗金查价与 Alt+S 市集直连国服官盘`;
+          ? `腾讯国服：装备/暗金直连国服官盘 (${STATE.config.cn_league || "瓦尔克拉斯征服者"})；可在「补丁工坊 → 自定义物价」自由改价或社区抄作业`
+          : `可在「补丁工坊 → 自定义物价」一键自由覆盖国服通货/暗金/引路石价格，或从社区分享直接抄作业`;
         if (telDot) telDot.className = "status-dot";
       } else {
         const mins = Number((m.auto_refresh || {}).interval_min || 30);
@@ -407,7 +433,7 @@
       }
     }
     if (telRate) telRate.textContent = isCn
-      ? `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C（国际服参考）`
+      ? `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C（${hasCnCustom ? "国服自定" : "国际服参考"}）`
       : `1D ≈ ${d2e.toFixed(0)}E ≈ ${d2c.toFixed(0)}C`;
     if (telTime) telTime.textContent = `同步：${m.updated_at || "—"}`;
 
@@ -481,6 +507,9 @@
       } catch (e) {
         console.warn("[PoE2OverlayUI] FilterPro.syncRealm failed:", e);
       }
+    }
+    if (window.PoE2CustomPrices && typeof window.PoE2CustomPrices.onRealmChanged === "function") {
+      window.PoE2CustomPrices.onRealmChanged(next);
     }
   }
 
@@ -1271,7 +1300,10 @@
     const rt = STATE.market?.rates || {};
     const cfgCnDe = Number(STATE.config.cn_de_rate || 0);
     const intlDe = Number(rt.divine_to_exalted || 180);
-    const cnDe = cfgCnDe > 10 ? cfgCnDe : intlDe;
+    const cpRates = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getEffectiveRates === "function"
+      ? window.PoE2CustomPrices.getEffectiveRates(isCn ? "cn" : "global")
+      : null;
+    const cnDe = cpRates && cpRates.isCustomDe ? cpRates.d2e : (cfgCnDe > 10 ? cfgCnDe : intlDe);
     const cnMult = Number(STATE.config.cn_mult || 1.0);
     const items = (STATE.market?.top_items || []).filter((it) => {
       if (!q) return true;
@@ -1282,27 +1314,53 @@
       box.innerHTML = `<div class="dim" style="padding:10px;text-align:center">暂无匹配通货</div>`;
       return;
     }
+    const cnCustomCnt = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getCustomizedCount === "function"
+      ? window.PoE2CustomPrices.getCustomizedCount("cn")
+      : 0;
     const cnRefBar = isCn
-      ? `<div style="padding:5px 8px;margin-bottom:6px;border-radius:6px;background:rgba(216,168,90,0.09);border:1px solid rgba(216,168,90,0.28);font-size:11px;color:#F3D99B">国服暂无通货行情接口，以下均价为 <strong>国际服实时物价参考</strong>（1D ≈ ${cnDe.toFixed(0)}E）</div>`
+      ? `<div style="padding:5px 8px;margin-bottom:6px;border-radius:6px;background:rgba(216,168,90,0.09);border:1px solid rgba(216,168,90,0.28);font-size:11px;color:#F3D99B;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+          <span>${cnCustomCnt > 0 ? `国服自定义物价已生效（${cnCustomCnt} 项 · 1D ≈ ${cnDe.toFixed(0)}E）` : `国际服实时物价参考（1D ≈ ${cnDe.toFixed(0)}E）· 点行尾 ✏️ 可秒改国服价`}</span>
+          <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 7px;font-size:10.5px" onclick="PoE2OverlayUI.switchTab('patches');PoE2OverlayUI.switchSubTab('patches','custom_prices')">自定义物价工坊 →</button>
+        </div>`
       : "";
     box.innerHTML = `${cnRefBar}
       <table class="data-table">
-        <thead><tr><th>名称</th><th>神圣价</th><th>崇高价</th><th>7日</th></tr></thead>
+        <thead><tr><th>名称</th><th>神圣价</th><th>崇高价</th><th>7日</th><th style="width:30px"></th></tr></thead>
         <tbody>
-          ${items.map((it) => {
-            const d = Number(it.divine || 0) * (isCn ? cnMult : 1.0);
-            const e = isCn ? d * cnDe : Number(it.exalted || 0);
+          ${items.map((it, idx) => {
+            const resolved = window.PoE2CustomPrices && typeof window.PoE2CustomPrices.resolveItemPrice === "function"
+              ? window.PoE2CustomPrices.resolveItemPrice(it, isCn ? "cn" : "global")
+              : null;
+            const d = resolved ? Number(resolved.divine || 0) : (Number(it.divine || 0) * (isCn ? cnMult : 1.0));
+            const e = resolved ? Number(resolved.exalted || 0) : (isCn ? d * cnDe : Number(it.exalted || 0));
+            const isCustom = Boolean(resolved && resolved.isCustom);
+            const isHidden = Boolean(resolved && resolved.isHidden);
             const ch = Number(it.change_7d_pct || 0);
             return `
               <tr>
-                <td><strong>${esc(it.name_cn || it.name_en)}</strong></td>
-                <td class="mono" style="color:var(--gold-bright)">${d.toFixed(d >= 1 ? 2 : 3)} D</td>
-                <td class="mono">${e.toFixed(1)} E</td>
+                <td>
+                  <strong>${esc(it.name_cn || it.name_en)}</strong>
+                  ${isCustom ? `<span class="cp-tag ${isHidden ? "is-hide" : "is-gold"}" style="margin-left:4px">${isHidden ? "隐藏" : "自定"}</span>` : ""}
+                </td>
+                <td class="mono" style="color:var(--gold-bright)">${isHidden ? "0" : `${d.toFixed(d >= 1 ? 2 : 3)} D`}</td>
+                <td class="mono">${isHidden ? "隐藏" : `${e.toFixed(1)} E`}</td>
                 <td class="mono" style="color:${ch >= 0 ? "var(--emerald)" : "var(--crimson-bright)"}">${ch >= 0 ? "+" : ""}${ch.toFixed(0)}%</td>
+                <td style="text-align:right;padding-right:4px">
+                  <button type="button" class="mkt-quick-edit-btn" title="快速自定义「${esc(it.name_cn || it.name_en)}」价格" onclick="PoE2OverlayUI.quickEditMarketRow(${idx})">✏️</button>
+                </td>
               </tr>`;
           }).join("")}
         </tbody>
       </table>`;
+    STATE._lastRenderedTopItems = items;
+  }
+
+  function quickEditMarketRow(idx) {
+    const it = Array.isArray(STATE._lastRenderedTopItems) ? STATE._lastRenderedTopItems[idx] : null;
+    if (!it) return;
+    if (window.PoE2CustomPrices && typeof window.PoE2CustomPrices.openQuickEditForItem === "function") {
+      window.PoE2CustomPrices.openQuickEditForItem(it);
+    }
   }
 
   async function sendCurrentToWebAI() {
@@ -2145,6 +2203,9 @@
       target_lang: String(document.getElementById("pp-lang")?.value || "auto"),
       price_currency_cfg: _readPriceCurrencyFormCfg(),
       custom_rules: _cloneCustomRules(PP_CUSTOM.rules),
+      custom_prices: (window.PoE2CustomPrices && typeof window.PoE2CustomPrices.getCustomPricesConfig === "function")
+        ? window.PoE2CustomPrices.getCustomPricesConfig()
+        : (STATE.config?.price_patch_options?.custom_prices || undefined),
     };
   }
 
@@ -2316,7 +2377,9 @@
 
   function _computePatchBaselineJson() {
     try {
-      return JSON.stringify(_readPricePatchFormOpts());
+      const opts = Object.assign({}, _readPricePatchFormOpts());
+      delete opts.custom_prices;
+      return JSON.stringify(opts);
     } catch {
       return "";
     }
@@ -5469,8 +5532,13 @@
       if (res && res.ok) {
         STATE.account = res.account || { authenticated: true, user: { username } };
         if (passInp) passInp.value = "";
+        try {
+          const freshBoot = await apiCall("get_boot_state");
+          if (freshBoot?.config?.auth_token) STATE.config.auth_token = freshBoot.config.auth_token;
+        } catch {}
         renderAccountUI();
         refreshStrategyBoard();
+        window.PoE2DesktopCommunity && window.PoE2DesktopCommunity.syncFromHost();
         if (WISH_STATE.reopenAfterLogin && WISH_STATE.pendingDraft) {
           WISH_STATE.reopenAfterLogin = false;
           const hint = document.getElementById("acc-wish-draft-hint");
@@ -6102,8 +6170,10 @@
     const res = await apiCall("account_logout");
     STATE.account = res?.account || { authenticated: false, user: null, quota: null };
     STATE.config.auth_username = "";
+    STATE.config.auth_token = "";
     renderAccountUI();
     refreshStrategyBoard();
+    window.PoE2DesktopCommunity && window.PoE2DesktopCommunity.syncFromHost();
     toast("已退出登录");
   }
 
@@ -6827,6 +6897,8 @@
     renderPriceAlerts();
     renderAccountUI();
     refreshStrategyBoard();
+    window.PoE2CustomPrices && window.PoE2CustomPrices.syncFromHost();
+    window.PoE2DesktopCommunity && window.PoE2DesktopCommunity.syncFromHost();
   }
 
   async function syncCloudFilterNow() {
@@ -7276,6 +7348,157 @@
       _hydrateStandalonePreviewMock();
     }
     hydrateWaystoneRegexState(true);
+    const _customCommunityHostCtx = {
+      getState: () => STATE,
+      apiCall,
+      toast,
+      esc,
+      copyRaw,
+      switchTab,
+      switchSubTab,
+      openAccountModal,
+      refreshPricePatchNow: syncPricePatchPricesOnly,
+      onCustomPricesChanged: () => {
+        renderRealmAndTelemetry();
+        renderPriceCurrencyStudio();
+      },
+      exportSanitizedPatchConfig: () => {
+        const raw = _readPricePatchFormOpts();
+        const copy = JSON.parse(JSON.stringify(raw || {}));
+        delete copy.custom_prices;
+        return copy;
+      },
+      applyImportedPatchConfig: async (payload) => {
+        const src = (payload && typeof payload.price_patch_options === "object" && payload.price_patch_options)
+          ? payload.price_patch_options
+          : (payload && typeof payload === "object" ? payload : {});
+        const allowedKeys = [
+          "include_icon_overhaul", "include_map_icons", "include_tablet_icons", "include_uncut_gems",
+          "include_arabic_numerals", "icon_show_price", "icon_style", "include_currency", "include_uniques",
+          "include_waystones", "include_gems", "include_map_hazards", "include_tablets", "include_affix_tiers",
+          "include_expedition_trials", "include_ocean_rumours", "include_minimap_boost", "include_item_purposes",
+          "include_craft_bases", "preserve_base_names", "csd_mode", "min_exalted", "style", "target_lang",
+          "price_currency_cfg", "custom_rules",
+        ];
+        const clean = {};
+        allowedKeys.forEach((k) => {
+          if (src[k] !== undefined) clean[k] = src[k];
+        });
+        _applyPricePatchFormOpts(clean, false);
+        STATE.config.price_patch_options = Object.assign({}, STATE.config.price_patch_options || {}, clean);
+        await apiCall("save_price_patch_options", clean);
+        renderPatchCustomizer();
+        renderPriceCurrencyStudio();
+      },
+      exportWaystoneRegexBundle: () => {
+        const p = _buildWaystoneRegexPayload(Date.now());
+        const outEl = document.getElementById("regex-output");
+        const activeRegex = String(outEl?.value || STATE.regexCustomText || _computeWaystoneRegexFromSelection(STATE.regexLang, STATE.regexSelected, STATE.regexQuickPreset)).trim();
+        return {
+          lang: p.lang,
+          regex: activeRegex,
+          presets: p.presets || [],
+          active_preset_id: p.active_preset_id || "",
+        };
+      },
+      importWaystoneRegexBundle: async (payload, fallbackTitle) => {
+        const rawPresets = Array.isArray(payload?.presets) ? payload.presets : [];
+        const singleRegex = String(payload?.regex || payload?.text || "").trim();
+        const lang = payload?.lang === "en" ? "en" : "cn";
+        const now = Date.now();
+        const toAdd = [];
+        if (rawPresets.length) {
+          rawPresets.forEach((pr, i) => {
+            const txt = String(pr?.text || pr?.custom_text || "").trim();
+            if (!txt) return;
+            toAdd.push({
+              id: `rx_imp_${now.toString(36)}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+              name: String(pr.name || `${fallbackTitle || "社区正则"} ${i + 1}`).slice(0, 24),
+              lang: pr.lang === "en" ? "en" : "cn",
+              avoid: Array.isArray(pr.avoid) ? pr.avoid.filter((k) => Boolean(REGEX_OPT_BY_ID[k])) : [],
+              want: Array.isArray(pr.want) ? pr.want.filter((k) => Boolean(REGEX_OPT_BY_ID[k])) : [],
+              quick_preset: (pr.quick_preset && pr.quick_preset in WAYSTONE_REGEX_QUICK_PRESETS) ? pr.quick_preset : "",
+              custom_text: String(pr.custom_text || txt),
+              text: txt,
+              updated_at: now,
+            });
+          });
+        } else if (singleRegex) {
+          toAdd.push({
+            id: `rx_imp_${now.toString(36)}_0`,
+            name: String(fallbackTitle || "社区引路石正则").slice(0, 24),
+            lang,
+            avoid: [],
+            want: [],
+            quick_preset: "",
+            custom_text: singleRegex,
+            text: singleRegex,
+            updated_at: now,
+          });
+        }
+        const curList = Array.isArray(STATE.regexPresets) ? STATE.regexPresets.slice() : [];
+        let added = 0;
+        toAdd.forEach((pr) => {
+          const exIdx = curList.findIndex((x) => x.name.toLowerCase() === pr.name.toLowerCase());
+          if (exIdx >= 0) curList[exIdx] = pr;
+          else curList.unshift(pr);
+          added += 1;
+        });
+        STATE.regexPresets = curList.slice(0, MAX_WAYSTONE_REGEX_PRESETS);
+        if (toAdd.length) {
+          const first = toAdd[0];
+          STATE.regexLang = first.lang;
+          STATE.regexSelected = new Set([...(first.avoid || []), ...(first.want || [])]);
+          STATE.regexQuickPreset = first.quick_preset || null;
+          STATE.regexCustomText = first.text;
+          STATE.regexActivePresetId = first.id;
+        }
+        renderRegexBuilder();
+        persistWaystoneRegex(true);
+        const copyVal = (toAdd[0] && toAdd[0].text) || singleRegex;
+        if (copyVal) await copyRaw(copyVal, "社区引路石正则");
+        return { ok: true, added };
+      },
+      getFilterProConfig: () => {
+        try {
+          const raw = localStorage.getItem("poe2lab_desktop_filter_pro_v1");
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== "object") return null;
+          const clean = JSON.parse(JSON.stringify(parsed));
+          clean.uploaded_sounds = [];
+          return clean;
+        } catch {
+          return null;
+        }
+      },
+      applyImportedFilterConfig: async (payload, shareTitle) => {
+        const cfg = (payload && typeof payload.filter_config === "object" && payload.filter_config)
+          ? payload.filter_config
+          : (payload && typeof payload === "object" ? payload : null);
+        if (!cfg) return { ok: false, error: "过滤方案数据为空" };
+        try {
+          const clean = JSON.parse(JSON.stringify(cfg));
+          clean.uploaded_sounds = [];
+          localStorage.setItem("poe2lab_desktop_filter_pro_v1", JSON.stringify(clean));
+          _desktopFilterProMounted = false;
+          if (hasBridge()) {
+            const inst = await apiCall("filter_install_and_reload", clean, true);
+            return {
+              ok: Boolean(inst && inst.ok),
+              installed: Boolean(inst && inst.ok),
+              message: inst?.message || `已导入并安装过滤方案「${shareTitle || "社区过滤"}」`,
+              error: inst?.error || "",
+            };
+          }
+          return { ok: true, installed: false, message: `已载入过滤方案「${shareTitle || "社区过滤"}」到过滤工坊` };
+        } catch (err) {
+          return { ok: false, error: String(err?.message || err) };
+        }
+      },
+    };
+    window.PoE2CustomPrices && window.PoE2CustomPrices.init(_customCommunityHostCtx);
+    window.PoE2DesktopCommunity && window.PoE2DesktopCommunity.init(_customCommunityHostCtx);
     const csdSel = document.getElementById("pp-csd-mode");
     if (csdSel && !csdSel.dataset.previewBound) {
       csdSel.dataset.previewBound = "1";
@@ -7727,6 +7950,7 @@
       if (mkt && mkt.item_count) {
         STATE.market = mkt;
         renderRealmAndTelemetry();
+        window.PoE2CustomPrices && window.PoE2CustomPrices.onMarketUpdated(mkt);
       }
     },
     openBagOverlay,
@@ -7744,6 +7968,8 @@
     applyPricePatchNow,
     restorePricePatchNow,
     syncPricePatchPricesOnly,
+    refreshPricePatchNow: syncPricePatchPricesOnly,
+    quickEditMarketRow,
     applyPricePatchPreset,
     onPricePatchProgress,
     onPricePatchAutoSyncState: (st) => renderAutoSyncState(st),

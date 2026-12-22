@@ -239,7 +239,7 @@ def api_put_cloud_vault(
     if req.filter_preset is not None:
         v.filter_preset_json = _dump_cap(req.filter_preset, 80_000)
     if req.overlay_prefs is not None:
-        v.overlay_prefs_json = _dump_cap(req.overlay_prefs, 30_000)
+        v.overlay_prefs_json = _dump_cap(req.overlay_prefs, 120_000)
 
     v.updated_at = utcnow()
     db.commit()

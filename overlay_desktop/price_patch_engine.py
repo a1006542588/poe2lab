@@ -84,6 +84,20 @@ from patch_custom_catalog import (
     get_custom_catalog_payload,
     sanitize_custom_rules,
 )
+try:
+    from custom_price_engine import (
+        DEFAULT_CUSTOM_PRICES_CFG,
+        build_effective_market_items,
+        get_realm_custom_prices,
+        resolve_effective_custom_rates,
+    )
+except ImportError:
+    from overlay_desktop.custom_price_engine import (
+        DEFAULT_CUSTOM_PRICES_CFG,
+        build_effective_market_items,
+        get_realm_custom_prices,
+        resolve_effective_custom_rates,
+    )
 
 CREATE_NO_WINDOW = 0x08000000
 DATC64_MAGIC = b"\xBB" * 8
@@ -1211,6 +1225,7 @@ DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "auto_sync_enabled": True,
     "auto_sync_interval_hours": 6,  # 0=每次退出游戏, 6/12/24=定时间隔(小时), -1=仅手动
     "price_currency_cfg": dict(DEFAULT_PRICE_CURRENCY_CFG),
+    "custom_prices": DEFAULT_CUSTOM_PRICES_CFG(),
 }
 
 # 3 套一键客户端功能补丁预设方案（严格不包含 include_global_zh/global_zh_*，切换功能预设绝不意外关闭国际服汉化！）
@@ -2190,6 +2205,9 @@ def build_price_catalog(
     include_item_purposes: bool = True,
     include_craft_bases: bool = True,
     currency_cfg: dict[str, Any] | None = None,
+    custom_prices: Any = None,
+    legacy_cn_de: float = 0.0,
+    legacy_cn_mult: float = 1.0,
 ) -> dict[str, Any]:
     cur_cfg = sanitize_price_currency_cfg(currency_cfg)
     is_cn_realm = str(realm or "").strip().lower() == "cn"
@@ -2206,6 +2224,7 @@ def build_price_catalog(
 
     intl_rates_obj = ((market_snap or {}).get("rates") or {}) if isinstance(market_snap, dict) else {}
     intl_d2e_snap = float(intl_rates_obj.get("divine_to_exalted") or 0.0)
+    intl_d2c_snap = float(intl_rates_obj.get("divine_to_chaos") or 0.0)
     d2e_in = float(d2e or 0.0)
     if d2e_in <= 10.0 and intl_d2e_snap > 10.0:
         d2e_in = intl_d2e_snap
@@ -2222,16 +2241,45 @@ def build_price_catalog(
                 if ch_ex > 0:
                     d2c_raw = d2e_safe / ch_ex
     d2c_safe = max(1.0, d2c_raw)
+
+    # 统一接入自定义物价引擎（按当前服区提取：单品覆盖 / 零值屏蔽 / 品类倍率 / 自定义汇率 / 手动冷门单品 / 引路石阶数底价）
+    realm_cp = (
+        get_realm_custom_prices(custom_prices, "cn" if is_cn_realm else "global")
+        if custom_prices is not None
+        else None
+    )
+    intl_d2e_base = intl_d2e_snap if intl_d2e_snap > 10.0 else d2e_safe
+    intl_d2c_base = intl_d2c_snap if intl_d2c_snap > 1.0 else d2c_safe
+    eff_legacy_de = float(legacy_cn_de or 0.0) if is_cn_realm else 0.0
+    eff_legacy_mult = float(legacy_cn_mult or 1.0) if is_cn_realm else 1.0
+    _, _, is_custom_rate = resolve_effective_custom_rates(
+        intl_d2e_base, intl_d2c_base, realm_cp, legacy_cn_de=eff_legacy_de
+    )
+    raw_items = (market_snap or {}).get("items") or []
+    eff_items, ws_overrides, eff_de, eff_dc = build_effective_market_items(
+        raw_items,
+        intl_de=intl_d2e_base,
+        intl_dc=intl_d2c_base,
+        realm_cp=realm_cp,
+        legacy_cn_de=eff_legacy_de,
+        legacy_cn_mult=eff_legacy_mult,
+    )
+    if is_custom_rate:
+        d2e_safe = max(1.0, float(eff_de))
+        d2c_safe = max(1.0, float(eff_dc))
+
     e_per_c = d2e_safe / d2c_safe
     scale = max(0.5, d2e_safe / 180.0)
+
+    # 别名展开表（同步保护自定义覆盖、屏蔽项与国服实盘）
+    alias_expand: dict[str, tuple[str, ...]] = {}
+    for grp in _CN_LIVE_ALIAS_GROUPS:
+        for gname in grp:
+            alias_expand[_norm_key(gname)] = grp
 
     # 构建国服实盘价格索引（兼容原始键、小写英文键、繁简归一化键与社区常用别名）
     cn_live_by_norm: dict[str, dict[str, Any]] = {}
     if is_cn_realm:
-        alias_expand: dict[str, tuple[str, ...]] = {}
-        for grp in _CN_LIVE_ALIAS_GROUPS:
-            for gname in grp:
-                alias_expand[_norm_key(gname)] = grp
         for k_raw, v_rec in cn_prices_map.items():
             if not isinstance(v_rec, dict):
                 continue
@@ -2289,20 +2337,38 @@ def build_price_catalog(
     unique_prices: dict[str, str] = {}
     unique_prices_by_en_name: dict[str, str] = {}
 
-    def _put_name(target: dict[str, str], raw_name: str, ex_v: float, *, clear_below_min: bool = False) -> None:
+    suppressed_names: set[str] = set()
+    suppressed_ids: set[str] = set()
+    custom_locked_names: set[str] = set()
+    divine_suppressed = False
+
+    def _put_name(
+        target: dict[str, str],
+        raw_name: str,
+        ex_v: float,
+        *,
+        clear_below_min: bool = False,
+        force_min: float | None = None,
+    ) -> None:
         if not raw_name or ex_v <= 0:
             return
         nk = _norm_key(raw_name)
-        if not nk:
+        if not nk or nk in suppressed_names:
             return
-        lbl = format_inline_price(ex_v, d2e=d2e_safe, d2c=d2c_safe, min_exalted=min_exalted, currency_cfg=cur_cfg)
+        lbl = format_inline_price(
+            ex_v,
+            d2e=d2e_safe,
+            d2c=d2c_safe,
+            min_exalted=min_exalted if force_min is None else force_min,
+            currency_cfg=cur_cfg,
+        )
         if lbl:
             target[nk] = lbl
         elif clear_below_min:
             target.pop(nk, None)
 
     def _put_id(rid: str, ex_v: float, *, force_min: float | None = None) -> None:
-        if not rid or ex_v <= 0:
+        if not rid or ex_v <= 0 or rid in suppressed_ids:
             return
         lbl = format_inline_price(
             ex_v,
@@ -2314,18 +2380,49 @@ def build_price_catalog(
         if lbl:
             base_prices_by_id[rid] = lbl
 
-    def _sync_core_currency_id(names_list: list[str], en_nm_s: str, ex_v: float) -> None:
+    def _sync_core_currency_id(names_list: list[str], en_nm_s: str, ex_v: float, *, force_min: float | None = None) -> None:
         if not include_currency or ex_v <= 0:
             return
         cand_en = _norm_key(en_nm_s) if en_nm_s else ""
         if cand_en in _CORE_CURRENCY_EN_TO_ID:
-            _put_id(_CORE_CURRENCY_EN_TO_ID[cand_en], ex_v)
+            _put_id(_CORE_CURRENCY_EN_TO_ID[cand_en], ex_v, force_min=force_min)
             return
         for nm in names_list:
             nk = _norm_key(nm)
             if nk in _CORE_CURRENCY_EN_TO_ID:
-                _put_id(_CORE_CURRENCY_EN_TO_ID[nk], ex_v)
+                _put_id(_CORE_CURRENCY_EN_TO_ID[nk], ex_v, force_min=force_min)
                 return
+
+    def _suppress_names_and_ids(names_list: list[str], en_nm_s: str) -> None:
+        nonlocal divine_suppressed
+        expanded_nks: set[str] = set()
+        for nm in list(names_list) + ([en_nm_s] if en_nm_s else []):
+            nk = _norm_key(nm)
+            if not nk:
+                continue
+            expanded_nks.add(nk)
+            for al in alias_expand.get(nk, ()):
+                al_nk = _norm_key(al)
+                if al_nk:
+                    expanded_nks.add(al_nk)
+        for nk in expanded_nks:
+            suppressed_names.add(nk)
+            base_prices_by_name.pop(nk, None)
+            base_prices_by_en_name.pop(nk, None)
+            unique_prices.pop(nk, None)
+            unique_prices_by_en_name.pop(nk, None)
+            if nk in _CORE_CURRENCY_EN_TO_ID:
+                cid = _CORE_CURRENCY_EN_TO_ID[nk]
+                suppressed_ids.add(cid)
+                base_prices_by_id.pop(cid, None)
+            if nk in (_norm_key("Divine Orb"), _norm_key("神圣石"), _norm_key("神聖石")):
+                divine_suppressed = True
+                suppressed_ids.add("Metadata/Items/Currency/CurrencyModValues")
+                base_prices_by_id.pop("Metadata/Items/Currency/CurrencyModValues", None)
+            for tid, (_, aliases) in _TABLET_BASE_BY_ID.items():
+                if any(_norm_key(a) == nk for a in aliases):
+                    suppressed_ids.add(tid)
+                    base_prices_by_id.pop(tid, None)
 
     if include_currency:
         core_currency_names = [
@@ -2357,20 +2454,49 @@ def build_price_catalog(
                     _put_name(base_prices_by_en_name, nm, val)
 
     waystone_live_ex: dict[int, float] = {}
-    items = (market_snap or {}).get("items") or []
-    for it in items:
+    custom_waystone_tiers: set[int] = set()
+    suppressed_waystone_tiers: set[int] = set()
+    custom_prices_applied = bool(is_custom_rate or ws_overrides)
+
+    for it in eff_items:
         if not isinstance(it, dict):
             continue
         cat = str(it.get("category") or it.get("group") or "").lower()
         api_type = str(it.get("api_type") or "").lower()
         en_nm = str(it.get("name_en") or "").strip()
         raw_n = str(it.get("name") or "").strip()
+        custom_k = str(it.get("custom_key") or "").strip()
         if not en_nm and raw_n and raw_n.isascii():
             en_nm = raw_n
-        names = [str(it.get("name_cn") or "").strip(), en_nm, raw_n]
-        names = [n for n in names if n]
+        names = [str(it.get("name_cn") or "").strip(), en_nm, raw_n, custom_k]
+        names = list(dict.fromkeys(n for n in names if n))
 
-        if is_cn_realm:
+        is_suppressed = bool(it.get("suppressed"))
+        is_custom_it = bool(it.get("is_custom"))
+        is_exact_custom = str(it.get("price_source") or "") == "custom_item"
+        is_unlisted_custom = bool(it.get("custom")) or api_type == "customitem"
+
+        if is_custom_it:
+            custom_prices_applied = True
+            for nm in names:
+                nk = _norm_key(nm)
+                if nk:
+                    custom_locked_names.add(nk)
+                    for al in alias_expand.get(nk, ()):
+                        al_nk = _norm_key(al)
+                        if al_nk:
+                            custom_locked_names.add(al_nk)
+
+        if is_suppressed:
+            custom_prices_applied = True
+            _suppress_names_and_ids(names, en_nm)
+            continue
+
+        if is_custom_it:
+            ex_v = float(it.get("exalted") or 0.0)
+            if ex_v <= 0 and float(it.get("divine") or 0.0) > 0:
+                ex_v = float(it.get("divine")) * d2e_safe
+        elif is_cn_realm:
             cn_hit = _lookup_cn_live(names)
             if cn_hit is not None:
                 ex_v = _cn_rec_to_ex(cn_hit)
@@ -2390,6 +2516,8 @@ def build_price_catalog(
         if ex_v <= 0:
             continue
 
+        eff_min = 0.0 if is_exact_custom else None
+
         for nm in names:
             wm = re.search(r"(?:waystone.*tier\s*(\d{1,2})|(?:引路石|換界石)[^\d]{0,4}(\d{1,2}))", nm, re.I)
             if wm:
@@ -2402,7 +2530,33 @@ def build_price_catalog(
                 glv = int(gm.group(2) or gm.group(4) or 0)
                 if glv in (19, 20):
                     gid = f"Metadata/Items/Gems/{'ReservationGemUncut' if kind in ('spirit', '精魂', '精靈') else 'SkillGemUncut'}{glv}"
-                    _put_id(gid, ex_v, force_min=1.0)
+                    _put_id(gid, ex_v, force_min=0.0 if is_exact_custom else 1.0)
+
+        if is_unlisted_custom:
+            # 用户手动新增的未收录冷门物品同时注入基础物价表与传奇词表，确保任意物品名均可游戏内显价
+            expanded_names = list(names)
+            for nm in names:
+                for al in alias_expand.get(_norm_key(nm), ()):
+                    if al not in expanded_names:
+                        expanded_names.append(al)
+            if include_currency:
+                for nm in expanded_names:
+                    _put_name(base_prices_by_name, nm, ex_v, force_min=0.0)
+                    if nm.isascii():
+                        _put_name(base_prices_by_en_name, nm, ex_v, force_min=0.0)
+                _sync_core_currency_id(expanded_names, en_nm, ex_v, force_min=0.0)
+            if include_tablets:
+                for nm in expanded_names:
+                    nk = _norm_key(nm)
+                    for tid, (_, aliases) in _TABLET_BASE_BY_ID.items():
+                        if any(_norm_key(a) == nk for a in aliases):
+                            _put_id(tid, ex_v, force_min=0.0)
+            if include_uniques:
+                for nm in expanded_names:
+                    _put_name(unique_prices, nm, ex_v, force_min=0.0)
+                    if nm.isascii():
+                        _put_name(unique_prices_by_en_name, nm, ex_v, force_min=0.0)
+            continue
 
         is_unique = api_type.startswith("unique") or any(k in cat for k in ("unique", "传奇", "暗金", "weapon", "armour", "accessory", "jewel", "flask"))
         is_tablet = (not is_unique) and (api_type == "precursortablets" or "tablet" in cat or "石板" in cat or "碑牌" in cat)
@@ -2410,40 +2564,36 @@ def build_price_catalog(
         if is_unique:
             if include_uniques:
                 for nm in names:
-                    _put_name(unique_prices, nm, ex_v, clear_below_min=True)
+                    _put_name(unique_prices, nm, ex_v, clear_below_min=True, force_min=eff_min)
                 if en_nm:
-                    _put_name(unique_prices_by_en_name, en_nm, ex_v, clear_below_min=True)
+                    _put_name(unique_prices_by_en_name, en_nm, ex_v, clear_below_min=True, force_min=eff_min)
         elif is_tablet:
             if include_tablets:
                 for nm in names:
-                    _put_name(base_prices_by_name, nm, ex_v)
+                    _put_name(base_prices_by_name, nm, ex_v, force_min=eff_min)
                     nk = _norm_key(nm)
                     for tid, (_, aliases) in _TABLET_BASE_BY_ID.items():
                         if any(_norm_key(a) == nk for a in aliases):
-                            _put_id(tid, ex_v, force_min=1.0)
+                            _put_id(tid, ex_v, force_min=0.0 if is_exact_custom else 1.0)
                 if en_nm:
-                    _put_name(base_prices_by_en_name, en_nm, ex_v)
+                    _put_name(base_prices_by_en_name, en_nm, ex_v, force_min=eff_min)
         elif is_uncut_gem:
             if include_gems:
                 for nm in names:
-                    _put_name(base_prices_by_name, nm, ex_v, clear_below_min=True)
+                    _put_name(base_prices_by_name, nm, ex_v, clear_below_min=True, force_min=eff_min)
                 if en_nm:
-                    _put_name(base_prices_by_en_name, en_nm, ex_v, clear_below_min=True)
+                    _put_name(base_prices_by_en_name, en_nm, ex_v, clear_below_min=True, force_min=eff_min)
         else:
             if include_currency:
                 for nm in names:
-                    _put_name(base_prices_by_name, nm, ex_v, clear_below_min=True)
+                    _put_name(base_prices_by_name, nm, ex_v, clear_below_min=True, force_min=eff_min)
                 if en_nm:
-                    _put_name(base_prices_by_en_name, en_nm, ex_v, clear_below_min=True)
-                _sync_core_currency_id(names, en_nm, ex_v)
+                    _put_name(base_prices_by_en_name, en_nm, ex_v, clear_below_min=True, force_min=eff_min)
+                _sync_core_currency_id(names, en_nm, ex_v, force_min=eff_min)
 
-    # 国服实盘 prices_map 兜底直写：确保即使 market_snap["items"] 缺失或别名不同，国服实盘价仍 100% 生效
+    # 国服实盘 prices_map 兜底直写：确保即使 market_snap["items"] 缺失或别名不同，国服实盘价仍生效（绝不覆盖用户自定义单品与屏蔽项）
     if is_cn_realm and cn_prices_map:
         seen_recs: set[int] = set()
-        alias_by_norm: dict[str, tuple[str, ...]] = {}
-        for grp in _CN_LIVE_ALIAS_GROUPS:
-            for gname in grp:
-                alias_by_norm[_norm_key(gname)] = grp
         for k_raw, rec in cn_prices_map.items():
             if not isinstance(rec, dict):
                 continue
@@ -2462,11 +2612,13 @@ def build_price_catalog(
             cands = [n for n in (cn_nm, en_nm, raw_k) if n]
             expanded: list[str] = list(cands)
             for nm in cands:
-                for al in alias_by_norm.get(_norm_key(nm), ()):
+                for al in alias_expand.get(_norm_key(nm), ()):
                     if al not in expanded:
                         expanded.append(al)
                         if not en_nm and al.isascii():
                             en_nm = al
+            if any(_norm_key(nm) in custom_locked_names or _norm_key(nm) in suppressed_names for nm in expanded):
+                continue
             cat = str(rec.get("category") or rec.get("group") or "").lower()
             is_uniq_rec = any(k in cat for k in ("unique", "传奇", "暗金", "weapon", "armour", "accessory", "jewel", "flask")) or any(
                 _norm_key(nm) in unique_prices or _norm_key(nm) in unique_prices_by_en_name or _norm_key(nm) in _UNIQUE_WORD_ANCHORS
@@ -2486,23 +2638,50 @@ def build_price_catalog(
                             _put_name(base_prices_by_en_name, nm, ex_v, clear_below_min=True)
                     _sync_core_currency_id(expanded, en_nm, ex_v)
 
+    # 覆盖 T1–T16 引路石自定义底价（同步作用于引路石文字名牌 + 引路石图标底价胶囊）
+    for ws_t, ws_ex in ws_overrides.items():
+        if ws_ex <= 0.0:
+            suppressed_waystone_tiers.add(ws_t)
+            waystone_live_ex.pop(ws_t, None)
+        else:
+            suppressed_waystone_tiers.discard(ws_t)
+            custom_waystone_tiers.add(ws_t)
+            waystone_live_ex[ws_t] = ws_ex
+
     if include_waystones:
         for rid, (tier_num, fallback_ex) in _WAYSTONE_BY_ID.items():
+            if tier_num in suppressed_waystone_tiers:
+                waystone_tags_by_id[rid] = f"T{tier_num}"
+                continue
             live_ex = waystone_live_ex.get(tier_num, fallback_ex * scale if fallback_ex > 0 else 0.0)
-            p_lbl = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0, currency_cfg=cur_cfg) if live_ex >= 1.5 else ""
+            if tier_num in custom_waystone_tiers and live_ex > 0.0:
+                p_lbl = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=0.0, currency_cfg=cur_cfg)
+            else:
+                p_lbl = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0, currency_cfg=cur_cfg) if live_ex >= 1.5 else ""
             waystone_tags_by_id[rid] = f"T{tier_num}·{p_lbl}" if p_lbl else f"T{tier_num}"
 
-    if include_currency:
+    if include_currency and not divine_suppressed:
         div_lbl = format_divine_self_label(d2e=d2e_safe, d2c=d2c_safe, currency_cfg=cur_cfg)
         for nm in ("神圣石", "神聖石", "Divine Orb"):
             base_prices_by_name[_norm_key(nm)] = div_lbl
         base_prices_by_en_name[_norm_key("Divine Orb")] = div_lbl
         base_prices_by_id["Metadata/Items/Currency/CurrencyModValues"] = div_lbl
 
-    # 为 8 大碑牌与 16 阶引路石生成图标顶部实时底价短标（同步今日汇率与自定义通货阶梯）
+    # 终极清理：确保所有 value==0 屏蔽项不会因任何兜底分支回流显价
+    for nk in suppressed_names:
+        base_prices_by_name.pop(nk, None)
+        base_prices_by_en_name.pop(nk, None)
+        unique_prices.pop(nk, None)
+        unique_prices_by_en_name.pop(nk, None)
+    for sid in suppressed_ids:
+        base_prices_by_id.pop(sid, None)
+
+    # 为 8 大碑牌与 16 阶引路石生成图标顶部实时底价短标（同步今日汇率、自定义引路石底价与自定义通货阶梯）
     icon_price_by_dds: dict[str, str] = {}
     for vp_tab, tspec in TABLET_DDS_SPECS.items():
         mid = str(tspec.get("meta_id") or "")
+        if mid in suppressed_ids:
+            continue
         p_lbl = base_prices_by_id.get(mid) or ""
         if not p_lbl and mid in _TABLET_BASE_BY_ID:
             p_lbl = format_inline_price(_TABLET_BASE_BY_ID[mid][0] * scale, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0, currency_cfg=cur_cfg)
@@ -2510,9 +2689,13 @@ def build_price_catalog(
             icon_price_by_dds[vp_tab] = p_lbl
     below_min_ws_lbl = format_below_min_icon_label(d2e=d2e_safe, d2c=d2c_safe, currency_cfg=cur_cfg)
     for tier_num, vp_ws in WAYSTONE_DDS_PATHS.items():
+        if tier_num in suppressed_waystone_tiers:
+            continue
         fb_ex = 22.0 if tier_num == 16 else (4.0 if tier_num == 15 else (2.0 if tier_num == 14 else (1.0 if tier_num >= 11 else 0.0)))
         live_ex = waystone_live_ex.get(tier_num, fb_ex * scale if fb_ex > 0 else 0.0)
-        if live_ex >= 1.0:
+        if tier_num in custom_waystone_tiers and live_ex > 0.0:
+            icon_price_by_dds[vp_ws] = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=0.0, currency_cfg=cur_cfg)
+        elif live_ex >= 1.0:
             icon_price_by_dds[vp_ws] = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0, currency_cfg=cur_cfg)
         else:
             icon_price_by_dds[vp_ws] = below_min_ws_lbl
@@ -2531,6 +2714,8 @@ def build_price_catalog(
         "d2c": d2c_safe,
         "scale": scale,
         "currency_cfg": cur_cfg,
+        "waystone_tier_overrides": dict(ws_overrides),
+        "custom_prices_applied": custom_prices_applied,
     }
 
 
@@ -4199,9 +4384,17 @@ class PricePatchEngine:
             if not extract_paths:
                 return {"ok": False, "error": "当前勾选项没有匹配到可写入的游戏数据表，请至少勾选一个功能模块。"}
 
+            _opt_realm = str(opts.get("_realm") or "").strip().lower()
+            if _opt_realm in ("cn", "global"):
+                eff_realm = _opt_realm
+            elif str(realm or "").strip().lower() in ("cn", "global"):
+                eff_realm = str(realm).strip().lower()
+            else:
+                eff_realm = "cn" if is_cn_native_client else "global"
+
             catalog = build_price_catalog(
                 market_snap,
-                realm=realm,
+                realm=eff_realm,
                 d2e=d2e,
                 d2c=d2c,
                 min_exalted=min_ex,
@@ -4213,8 +4406,9 @@ class PricePatchEngine:
                 include_item_purposes=inc_purp,
                 include_craft_bases=inc_craft,
                 currency_cfg=currency_cfg,
+                custom_prices=opts.get("custom_prices"),
             )
-            tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=d2e, d2c=d2c, currency_cfg=currency_cfg) if use_tablet_csd else ({}, {})
+            tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=catalog["d2e"], d2c=catalog["d2c"], currency_cfg=currency_cfg) if use_tablet_csd else ({}, {})
             main_simple: dict[str, tuple[str, str, str, str]] = {}
             if not price_only:
                 if inc_haz:

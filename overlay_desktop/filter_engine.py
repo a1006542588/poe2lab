@@ -25,6 +25,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+try:
+    from custom_price_engine import (
+        DEFAULT_REALM_CUSTOM_PRICES,
+        build_effective_market_items,
+        get_realm_custom_prices,
+        resolve_effective_custom_rates,
+        resolve_item_price_with_custom,
+    )
+except ImportError:
+    from overlay_desktop.custom_price_engine import (
+        DEFAULT_REALM_CUSTOM_PRICES,
+        build_effective_market_items,
+        get_realm_custom_prices,
+        resolve_effective_custom_rates,
+        resolve_item_price_with_custom,
+    )
+
 CREATE_NO_WINDOW = 0x08000000
 
 RARITY_RANK: dict[str, int] = {
@@ -932,8 +949,77 @@ class OfflineFilterEngine:
                         })
         return results
 
-    def _build_cn_price_context(self, snap: dict[str, Any] | None) -> dict[str, Any]:
-        """从国际服实时行情与可选自定义汇率构造国服物价上下文（国服暂无官方通货接口，统一参考国际服 30 分钟实时行情）。"""
+    def _resolve_realm_custom_prices(
+        self,
+        filter_cfg: dict[str, Any] | None = None,
+        realm: str = "cn",
+        custom_prices_raw: Any = None,
+    ) -> tuple[dict[str, Any], float, float]:
+        r = "cn" if str(realm or "cn").strip().lower() in ("cn", "cn_zh") else "global"
+        raw_cp = custom_prices_raw
+        if raw_cp is None and isinstance(filter_cfg, dict):
+            if filter_cfg.get("user_custom_prices") is not None:
+                raw_cp = filter_cfg.get("user_custom_prices")
+            elif filter_cfg.get("custom_prices") is not None:
+                raw_cp = filter_cfg.get("custom_prices")
+        if raw_cp is not None:
+            realm_cp = get_realm_custom_prices(raw_cp, r)
+        elif self.cfg is not None:
+            realm_cp = get_realm_custom_prices(self.cfg, r)
+        else:
+            realm_cp = DEFAULT_REALM_CUSTOM_PRICES(enabled=(r == "cn"))
+
+        legacy_cn_de = 0.0
+        legacy_cn_mult = 1.0
+        if r == "cn" and self.cfg is not None:
+            try:
+                legacy_cn_de = float(self.cfg.get("cn_de_rate") or 0.0)
+            except Exception:
+                legacy_cn_de = 0.0
+            try:
+                legacy_cn_mult = max(0.05, float(self.cfg.get("cn_mult") or 1.0))
+            except Exception:
+                legacy_cn_mult = 1.0
+        return realm_cp, legacy_cn_de, legacy_cn_mult
+
+    def _resolve_custom_item_basetype(
+        self,
+        en_name: str,
+        cn_name: str,
+        lang: str,
+        cat: dict[str, Any],
+    ) -> str:
+        """解析用户自定义单品对应的合法游戏 BaseType（支持英文/简体/别名自动映射，严禁输出非法基底破坏游戏过滤加载）。"""
+        en_s = str(en_name or "").strip()
+        cn_s = str(cn_name or "").strip()
+        if en_s:
+            nm = _resolve_basetype(en_s, lang, cat)
+            if nm:
+                return nm
+        if cn_s:
+            fixed_cn = cat["bad_cn_autofix"].get(cn_s, cn_s)
+            if lang == "cn_zh":
+                if not cat["cn_qq"] or fixed_cn in cat["cn_qq"]:
+                    return fixed_cn
+                en_g = cat["cn_to_en_qq"].get(fixed_cn, "")
+                if en_g:
+                    nm = _resolve_basetype(en_g, lang, cat)
+                    if nm:
+                        return nm
+            else:
+                en_g = cat["cn_to_en_qq"].get(fixed_cn, fixed_cn)
+                nm = _resolve_basetype(en_g, lang, cat)
+                if nm:
+                    return nm
+        return ""
+
+    def _build_cn_price_context(
+        self,
+        snap: dict[str, Any] | None,
+        *,
+        custom_prices_raw: Any = None,
+    ) -> dict[str, Any]:
+        """从国际服实时行情与自定义物价/汇率构造国服物价上下文（国服暂无官方通货接口，统一参考国际服 30 分钟实时行情并优先应用用户自定义）。"""
         s = snap or {}
         rates = s.get("rates") or {}
         intl_d2e = max(1.0, float(rates.get("divine_to_exalted") or 180.0))
@@ -941,6 +1027,10 @@ class OfflineFilterEngine:
         raw_cn_live = s.get("cn_live") if isinstance(s.get("cn_live"), dict) else {}
         cn_live_full = int(raw_cn_live.get("item_count") or len(raw_cn_live.get("items") or [])) >= 50
         cn_live = raw_cn_live if cn_live_full else {}
+
+        realm_cp, legacy_cn_de, legacy_cn_mult = self._resolve_realm_custom_prices(
+            None, "cn", custom_prices_raw=custom_prices_raw
+        )
 
         alias_expand: dict[str, tuple[str, ...]] = {}
         for grp in _CN_LIVE_ALIAS_GROUPS:
@@ -980,38 +1070,52 @@ class OfflineFilterEngine:
             if isinstance(ci, dict):
                 _register_cn_rec(ci)
 
+        eff_d2e, eff_d2c, is_custom_rate = resolve_effective_custom_rates(
+            intl_d2e, intl_d2c, realm_cp, legacy_cn_de=legacy_cn_de
+        )
+
         cn_live_rates = cn_live.get("rates") if isinstance(cn_live.get("rates"), dict) else {}
-        cn_d2e = float(cn_live_rates.get("divine_to_exalted") or 0.0)
-        if cn_d2e <= 0:
-            div_rec = cn_by_norm.get(_cn_norm_key("Divine Orb"))
-            if isinstance(div_rec, dict) and float(div_rec.get("exalted") or 0.0) > 0:
-                cn_d2e = float(div_rec["exalted"])
-        if cn_d2e <= 0 and self.cfg is not None:
-            try:
-                cfg_de = float(self.cfg.get("cn_de_rate") or 0.0)
-                if cfg_de > 10:
-                    cn_d2e = cfg_de
-            except Exception:
-                pass
-        if cn_d2e <= 0:
-            cn_d2e = intl_d2e
-        cn_d2e = max(1.0, cn_d2e)
+        if is_custom_rate:
+            cn_d2e = max(1.0, float(eff_d2e))
+            cn_d2c = max(1.0, float(eff_d2c))
+        else:
+            cn_d2e = float(cn_live_rates.get("divine_to_exalted") or 0.0)
+            if cn_d2e <= 0:
+                div_rec = cn_by_norm.get(_cn_norm_key("Divine Orb"))
+                if isinstance(div_rec, dict) and float(div_rec.get("exalted") or 0.0) > 0:
+                    cn_d2e = float(div_rec["exalted"])
+            if cn_d2e <= 0:
+                cn_d2e = intl_d2e
+            cn_d2e = max(1.0, cn_d2e)
 
-        cn_d2c = float(cn_live_rates.get("divine_to_chaos") or 0.0)
-        if cn_d2c <= 0:
-            ch_rec = cn_by_norm.get(_cn_norm_key("Chaos Orb"))
-            if isinstance(ch_rec, dict):
-                ch_ex = float(ch_rec.get("exalted") or 0.0)
-                ch_div = float(ch_rec.get("divine") or 0.0)
-                if ch_ex > 0:
-                    cn_d2c = cn_d2e / ch_ex
-                elif ch_div > 0:
-                    cn_d2c = 1.0 / ch_div
-        if cn_d2c <= 0:
-            cn_d2c = intl_d2c
-        cn_d2c = max(1.0, cn_d2c)
+            cn_d2c = float(cn_live_rates.get("divine_to_chaos") or 0.0)
+            if cn_d2c <= 0:
+                ch_rec = cn_by_norm.get(_cn_norm_key("Chaos Orb"))
+                if isinstance(ch_rec, dict):
+                    ch_ex = float(ch_rec.get("exalted") or 0.0)
+                    ch_div = float(ch_rec.get("divine") or 0.0)
+                    if ch_ex > 0:
+                        cn_d2c = cn_d2e / ch_ex
+                    elif ch_div > 0:
+                        cn_d2c = 1.0 / ch_div
+            if cn_d2c <= 0:
+                cn_d2c = intl_d2c
+            cn_d2c = max(1.0, cn_d2c)
 
-        cn_available = bool(cn_live.get("available") or cn_prices_map)
+        has_custom_any = bool(
+            is_custom_rate
+            or (
+                realm_cp.get("enabled")
+                and (
+                    realm_cp.get("items")
+                    or realm_cp.get("category_mults")
+                    or abs(float(realm_cp.get("global_mult", 1.0)) - 1.0) > 1e-6
+                )
+            )
+            or abs(legacy_cn_mult - 1.0) > 1e-6
+        )
+
+        cn_available = bool(cn_live.get("available") or cn_prices_map or has_custom_any)
         cn_updated_at = str(cn_live.get("updated_at") or cn_live.get("updated_at_iso") or "")
 
         return {
@@ -1023,10 +1127,16 @@ class OfflineFilterEngine:
             "updated_at": cn_updated_at,
             "cn_prices_map": cn_prices_map,
             "cn_by_norm": cn_by_norm,
+            "realm_cp": realm_cp,
+            "legacy_cn_de": legacy_cn_de,
+            "legacy_cn_mult": legacy_cn_mult,
+            "is_custom_rate": is_custom_rate,
+            "has_custom": has_custom_any,
             "cn_rates": {
                 "divine_to_exalted": round(cn_d2e, 2),
                 "divine_to_chaos": round(cn_d2c, 2),
                 "available": cn_available,
+                "is_custom": has_custom_any,
                 "updated_at": cn_updated_at,
             },
         }
@@ -1038,10 +1148,31 @@ class OfflineFilterEngine:
         raw_div: float,
         raw_ex: float,
         cn_ctx: dict[str, Any],
+        category: str = "",
     ) -> tuple[float, float, str]:
         cn_d2e = max(1.0, float(cn_ctx.get("cn_d2e") or 180.0))
         cn_d2c = max(1.0, float(cn_ctx.get("cn_d2c") or 60.0))
         intl_d2e = max(1.0, float(cn_ctx.get("intl_d2e") or 180.0))
+        intl_d2c = max(1.0, float(cn_ctx.get("intl_d2c") or 60.0))
+        realm_cp = cn_ctx.get("realm_cp")
+        if isinstance(realm_cp, dict):
+            cp_res = resolve_item_price_with_custom(
+                en_name,
+                cn_name,
+                category,
+                raw_div,
+                raw_ex,
+                intl_de=intl_d2e,
+                intl_dc=intl_d2c,
+                realm_cp=realm_cp,
+                legacy_cn_de=float(cn_ctx.get("legacy_cn_de") or 0.0),
+                legacy_cn_mult=float(cn_ctx.get("legacy_cn_mult") or 1.0),
+            )
+            if cp_res.get("is_custom"):
+                if cp_res.get("suppressed"):
+                    return 0.0, 0.0, "custom_suppressed"
+                return round(float(cp_res["divine"]), 4), round(float(cp_res["exalted"]), 2), str(cp_res["source"])
+
         cn_prices_map = cn_ctx.get("cn_prices_map") or {}
         cn_by_norm = cn_ctx.get("cn_by_norm") or {}
 
@@ -1095,6 +1226,9 @@ class OfflineFilterEngine:
         items = snap.get("items") or []
         rates = snap.get("rates") or {"divine_to_exalted": 180.0, "divine_to_chaos": 60.0}
         cn_ctx = self._build_cn_price_context(snap)
+        global_cp, _, _ = self._resolve_realm_custom_prices(None, "global")
+        intl_d2e_cat = max(1.0, float(rates.get("divine_to_exalted") or 180.0))
+        intl_d2c_cat = max(1.0, float(rates.get("divine_to_chaos") or 60.0))
         is_cn_req = str(realm or "").strip().lower() in ("cn", "cn_zh")
 
         seen_en: set[str] = set()
@@ -1108,10 +1242,23 @@ class OfflineFilterEngine:
             seen_en.add(en_ok)
             cn_ok = _resolve_basetype(en_ok, "cn_zh", cat)
             cn_disp = cn_ok or (cn_raw or en_ok).strip()
-            div_cn, ex_cn, cn_src = self._resolve_cn_item_price(en_ok, cn_disp, div_v, ex_v, cn_ctx)
-            eff_d = div_cn if is_cn_req else div_v
-            eff_e = ex_cn if is_cn_req else ex_v
-            if eff_d >= 5.0 or en_ok in ("Mirror of Kalandra", "Hinekora's Lock"):
+            div_cn, ex_cn, cn_src = self._resolve_cn_item_price(en_ok, cn_disp, div_v, ex_v, cn_ctx, category=icat)
+            div_gl, ex_gl = float(div_v), float(ex_v)
+            gl_suppressed = False
+            if global_cp.get("enabled"):
+                gl_res = resolve_item_price_with_custom(
+                    en_ok, cn_disp, icat, div_v, ex_v,
+                    intl_de=intl_d2e_cat, intl_dc=intl_d2c_cat, realm_cp=global_cp,
+                )
+                div_gl = float(gl_res["divine"])
+                ex_gl = float(gl_res["exalted"])
+                gl_suppressed = bool(gl_res["suppressed"])
+            eff_d = div_cn if is_cn_req else div_gl
+            eff_e = ex_cn if is_cn_req else ex_gl
+            eff_suppressed = (cn_src == "custom_suppressed") if is_cn_req else gl_suppressed
+            if eff_suppressed:
+                tier = "t3"
+            elif eff_d >= 5.0 or en_ok in ("Mirror of Kalandra", "Hinekora's Lock"):
                 tier = "t00"
             elif eff_d >= 0.95 or en_ok in ("Divine Orb", "Perfect Jeweller's Orb"):
                 tier = "t0"
@@ -1126,8 +1273,8 @@ class OfflineFilterEngine:
                 "name_cn": cn_disp,
                 "cn_valid": bool(cn_ok),
                 "category": icat or "通货",
-                "divine": round(float(div_v), 4),
-                "exalted": round(float(ex_v), 2),
+                "divine": round(float(div_gl), 4),
+                "exalted": round(float(ex_gl), 2),
                 "divine_cn": div_cn,
                 "exalted_cn": ex_cn,
                 "cn_price_source": cn_src,
@@ -1164,6 +1311,18 @@ class OfflineFilterEngine:
                 float(it.get("divine") or 0.0),
                 float(it.get("exalted") or 0.0),
             )
+
+        # 补齐用户自定义物价中的未收录合法基底单品
+        active_cat_cp = cn_ctx.get("realm_cp") if is_cn_req else global_cp
+        if isinstance(active_cat_cp, dict) and active_cat_cp.get("enabled") and active_cat_cp.get("items"):
+            for k_raw, entry in (active_cat_cp.get("items") or {}).items():
+                if not isinstance(entry, dict):
+                    continue
+                en_c = str(entry.get("name_en") or "").strip()
+                cn_c = str(entry.get("name_cn") or "").strip()
+                en_resolved = self._resolve_custom_item_basetype(en_c, cn_c or str(k_raw), "global_en", cat)
+                if en_resolved:
+                    _add_item(en_resolved, cn_c or en_resolved, str(entry.get("category") or "自定义物价"), 0.0, 0.0)
 
         # 保底核心高价通货（仅补齐快照中缺失项，确保断网冷启动看板也完整丰富）
         d2e_fb = float(rates.get("divine_to_exalted") or 180.0)
@@ -1431,7 +1590,35 @@ class OfflineFilterEngine:
 
         snap = self._get_market_snap(market_snap)
         market_items = snap.get("items") or []
-        cn_ctx = self._build_cn_price_context(snap) if lang == "cn_zh" else None
+        snap_rates = snap.get("rates") or {}
+        intl_d2e_cf = max(1.0, float(snap_rates.get("divine_to_exalted") or 180.0))
+        intl_d2c_cf = max(1.0, float(snap_rates.get("divine_to_chaos") or 60.0))
+        raw_cp_override = (
+            cfg.get("user_custom_prices")
+            if cfg.get("user_custom_prices") is not None
+            else cfg.get("custom_prices")
+        )
+        cn_ctx = self._build_cn_price_context(snap, custom_prices_raw=raw_cp_override) if lang == "cn_zh" else None
+        active_realm = "cn" if lang == "cn_zh" else "global"
+        active_realm_cp, active_leg_de, active_leg_mult = (
+            (cn_ctx["realm_cp"], cn_ctx["legacy_cn_de"], cn_ctx["legacy_cn_mult"])
+            if cn_ctx is not None
+            else self._resolve_realm_custom_prices(cfg, "global", custom_prices_raw=raw_cp_override)
+        )
+        has_active_custom = bool(
+            (cn_ctx is not None and cn_ctx.get("has_custom"))
+            or (
+                active_realm == "global"
+                and active_realm_cp.get("enabled")
+                and (
+                    active_realm_cp.get("items")
+                    or active_realm_cp.get("category_mults")
+                    or float(active_realm_cp.get("de_rate") or 0) > 1
+                    or float(active_realm_cp.get("dc_rate") or 0) > 1
+                    or abs(float(active_realm_cp.get("global_mult", 1.0)) - 1.0) > 1e-6
+                )
+            )
+        )
         t00_names, t0_names, t1_names, t2_names, t3_names, hide_econ_names = [], [], [], [], [], []
         voice_item_rules: list[tuple[str, str, str, float]] = []
 
@@ -1449,7 +1636,16 @@ class OfflineFilterEngine:
             elif tier_key == "hide":
                 hide_econ_names.append(nm_val)
 
-        if use_live_market and market_items:
+        if use_live_market and (market_items or (active_realm_cp.get("enabled") and active_realm_cp.get("items"))):
+            eff_items_cf, _, _, _ = build_effective_market_items(
+                market_items,
+                intl_de=intl_d2e_cf,
+                intl_dc=intl_d2c_cf,
+                realm_cp=active_realm_cp,
+                legacy_cn_de=active_leg_de,
+                legacy_cn_mult=active_leg_mult,
+            )
+
             for must_en, def_t in (
                 ("Mirror of Kalandra", "t00"),
                 ("Hinekora's Lock", "t00"),
@@ -1458,32 +1654,55 @@ class OfflineFilterEngine:
             ):
                 resolved_m = _resolve_basetype(must_en, lang, cat)
                 if resolved_m:
+                    chk_sup = resolve_item_price_with_custom(
+                        must_en, resolved_m, "通货", 1.0, intl_d2e_cf,
+                        intl_de=intl_d2e_cf, intl_dc=intl_d2c_cf,
+                        realm_cp=active_realm_cp,
+                        legacy_cn_de=active_leg_de,
+                        legacy_cn_mult=active_leg_mult,
+                    )
+                    if chk_sup.get("suppressed") and not (item_tier_overrides.get(must_en) or item_tier_overrides.get(resolved_m)):
+                        continue
                     ov_t = str(item_tier_overrides.get(must_en) or item_tier_overrides.get(resolved_m) or def_t).lower()
                     _bucket_append(ov_t, resolved_m)
 
-            for it in market_items:
+            for it in eff_items_cf:
                 en = str(it.get("name_en") or "").strip()
+                cn_raw = str(it.get("name_cn") or "").strip()
                 api_t = str(it.get("api_type") or "")
                 cat_s = str(it.get("category") or "")
+                is_unlisted_cp = bool(it.get("custom")) or api_t == "CustomItem"
                 if (
-                    not en
+                    (not en and not is_unlisted_cp)
                     or api_t.startswith("Unique")
                     or cat_s.startswith("传奇")
                     or cat_s == "未雕刻宝石"
-                    or "(" in en
-                    or "（" in str(it.get("name_cn") or "")
+                    or (not is_unlisted_cp and ("(" in en or "（" in cn_raw))
                 ):
                     continue
-                nm = _resolve_basetype(en, lang, cat)
+                nm = (
+                    self._resolve_custom_item_basetype(en, cn_raw or str(it.get("custom_key") or ""), lang, cat)
+                    if is_unlisted_cp
+                    else _resolve_basetype(en, lang, cat)
+                )
                 if not nm:
                     continue
-                div_v = float(it.get("divine") or 0.0)
-                ex_v = float(it.get("exalted") or 0.0)
-                if lang == "cn_zh" and cn_ctx is not None:
-                    div_v, ex_v, _ = self._resolve_cn_item_price(en, str(it.get("name_cn") or nm), div_v, ex_v, cn_ctx)
+                is_suppressed = bool(it.get("suppressed"))
+                if lang == "cn_zh" and cn_ctx is not None and not it.get("is_custom"):
+                    div_v, ex_v, cn_src = self._resolve_cn_item_price(
+                        en, cn_raw or nm, float(it.get("divine") or 0.0), float(it.get("exalted") or 0.0), cn_ctx, category=cat_s
+                    )
+                    if cn_src == "custom_suppressed":
+                        is_suppressed = True
+                else:
+                    div_v = float(it.get("divine") or 0.0)
+                    ex_v = float(it.get("exalted") or 0.0)
+
                 ov_t = str(item_tier_overrides.get(en) or item_tier_overrides.get(nm) or "").lower()
                 if ov_t in ("t00", "t0", "t1", "t2", "t3", "hide"):
                     _bucket_append(ov_t, nm)
+                elif is_suppressed:
+                    _bucket_append("hide" if th_hide_ex > 0 else "t3", nm)
                 elif div_v >= th_t00_div or en in ("Mirror of Kalandra", "Hinekora's Lock"):
                     t00_names.append(nm)
                 elif div_v >= th_t0_div or en in ("Divine Orb", "Perfect Jeweller's Orb"):
@@ -1496,11 +1715,11 @@ class OfflineFilterEngine:
                     hide_econ_names.append(nm)
                 else:
                     t3_names.append(nm)
-                if enable_price_voice and div_v >= 0.95 and ov_t != "hide" and len(voice_item_rules) < 12:
+                if enable_price_voice and (not is_suppressed) and div_v >= 0.95 and ov_t != "hide" and len(voice_item_rules) < 12:
                     valid_single = _filter_valid_basetypes([nm], lang, cat, exact_only=True)
                     if valid_single:
-                        slug = re.sub(r"[^a-z0-9]+", "_", en.lower()).strip("_")[:28]
-                        cn_lbl = str(it.get("name_cn") or en).strip()
+                        slug = re.sub(r"[^a-z0-9]+", "_", (en or nm).lower()).strip("_")[:28] or "custom_item"
+                        cn_lbl = (cn_raw or en or nm).strip()
                         spoken_d = f"{div_v:.1f}" if div_v < 20 else f"{int(round(div_v))}"
                         voice_item_rules.append((
                             valid_single[0],
@@ -1537,10 +1756,15 @@ class OfflineFilterEngine:
         t3_names = [x for x in _filter_valid_basetypes(t3_names, lang, cat, exact_only=True) if x not in used_econ]
 
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        custom_suffix = " · 含自定义物价" if has_active_custom else ""
         market_basis_desc = (
-            f"已开启（腾讯国服口径 1D≈{int(round(cn_ctx['cn_d2e']))}E · 接入 {len(market_items)} 项物价）"
-            if (use_live_market and market_items and lang == "cn_zh" and cn_ctx is not None)
-            else (f"已开启（已接入 {len(market_items)} 项实时物价）" if (use_live_market and market_items) else "静态默认分档")
+            f"已开启（腾讯国服口径 1D≈{int(round(cn_ctx['cn_d2e']))}E · 接入 {len(market_items)} 项物价{custom_suffix}）"
+            if (use_live_market and (market_items or has_active_custom) and lang == "cn_zh" and cn_ctx is not None)
+            else (
+                f"已开启（已接入 {len(market_items)} 项实时物价{custom_suffix}）"
+                if (use_live_market and (market_items or has_active_custom))
+                else "静态默认分档"
+            )
         )
         blocks: list[str] = [
             "# ============================================================================",
