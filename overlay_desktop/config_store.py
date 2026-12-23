@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.3"
-HOTFIX_VERSION = "2.10.6.0"
+HOTFIX_VERSION = "2.10.6.1"
 PATCH_ENGINE_VERSION = "2.10.6.0"
 PATCH_ENGINE_SUMMARY = (
     "① 底层补丁引擎全面进化：体检改用纯 64 位哈希直查（100% 免疫第三方魔改索引坏块崩溃）、新增目标目录精准防误判进程守卫、写入前索引防竞态锁与「逻辑卸载物价层（保留后装第三方补丁）」；"

@@ -33,6 +33,15 @@ except ImportError:
     from overlay_desktop.config_store import APP_VERSION, ConfigStore, get_data_dir
 
 try:
+    from ssl_helper import create_ssl_context
+except Exception:
+    try:
+        from overlay_desktop.ssl_helper import create_ssl_context
+    except Exception:
+        def create_ssl_context(*, force_rebuild: bool = False) -> ssl.SSLContext:  # type: ignore[misc]
+            return ssl.create_default_context()
+
+try:
     from custom_price_engine import (
         build_effective_market_items as _cpe_build_effective_items,
         get_realm_custom_prices as _cpe_get_realm_cp,
@@ -643,7 +652,7 @@ def _call_server_vision_scan(
                 payload[k] = v
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
-    ctx = ssl.create_default_context()
+    ctx = create_ssl_context()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             return json.loads(resp.read().decode("utf-8"))
@@ -674,7 +683,7 @@ def _call_cloud_vision_ocr(image_data_url: str, cfg: ConfigStore) -> dict[str, A
         hdrs["Authorization"] = f"Bearer {tok}"
     body = json.dumps({"image_data_url": image_data_url}, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
-    ctx = ssl.create_default_context()
+    ctx = create_ssl_context()
     with urllib.request.urlopen(req, timeout=45.0, context=ctx) as resp:
         return json.loads(resp.read().decode("utf-8"))
 

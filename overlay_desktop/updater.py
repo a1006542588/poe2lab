@@ -29,6 +29,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 from config_store import APP_VERSION, HOTFIX_VERSION, ConfigStore, get_data_dir
+try:
+    from ssl_helper import create_ssl_context, format_ssl_network_error
+except Exception:
+    def create_ssl_context(*, force_rebuild: bool = False) -> ssl.SSLContext:  # type: ignore[misc]
+        return ssl.create_default_context()
+
+    def format_ssl_network_error(exc: Any, prefix: str = "暂无法连接更新服务器") -> str:  # type: ignore[misc]
+        return f"{prefix}：{str(exc)[:100]}"
 
 def _vbs_escape(s: str) -> str:
     return str(s or "").replace('"', '""')
@@ -319,7 +327,7 @@ class DesktopUpdater:
         manifest = self._last_manifest
         try:
             req = urllib.request.Request(url, headers=headers, method="GET")
-            ctx = ssl.create_default_context()
+            ctx = create_ssl_context()
             with urllib.request.urlopen(req, timeout=12.0, context=ctx) as resp:
                 raw = resp.read().decode("utf-8")
                 manifest = json.loads(raw)
@@ -342,7 +350,7 @@ class DesktopUpdater:
                 **self._last_check,
                 "ok": False,
                 "status": "error",
-                "error": f"暂无法连接更新服务器：{str(exc)[:100]}",
+                "error": format_ssl_network_error(exc, "暂无法连接更新服务器"),
             }
 
         if not isinstance(manifest, dict):
@@ -406,7 +414,7 @@ class DesktopUpdater:
     ) -> tuple[bool, str]:
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         last_err = "下载地址为空"
-        ctx = ssl.create_default_context()
+        ctx = create_ssl_context()
         for idx, url in enumerate(urls):
             tmp_path = dest_path.with_suffix(dest_path.suffix + ".part")
             try:

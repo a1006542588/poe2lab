@@ -31,6 +31,11 @@ from pathlib import Path
 from typing import Any
 
 from config_store import APP_VERSION, DEFAULT_CONFIG, ConfigStore, MARKET_CACHE_PATH
+try:
+    from ssl_helper import create_ssl_context
+except Exception:
+    def create_ssl_context(*, force_rebuild: bool = False) -> ssl.SSLContext:  # type: ignore[misc]
+        return ssl.create_default_context()
 
 # 确保热更新后老底座 ConfigStore.update() 原生支持持久化查价网络、代理与功能模块配置
 DEFAULT_CONFIG.setdefault("trade_net_mode", "auto")
@@ -3940,7 +3945,7 @@ def _call_cloud_trade2_relay(
     }
     if auth_token:
         hdrs["Authorization"] = f"Bearer {auth_token}"
-    ctx = ssl.create_default_context()
+    ctx = create_ssl_context()
     # 访问自家国内可直连的 poe2lab.cc 时自动检查系统代理并旁路死代理
     opener, _ = _build_smart_opener(relay_url, mode="auto", proxy_url="", prefer_ipv4=prefer_ipv4, ctx=ctx)
     req = urllib.request.Request(relay_url, data=payload_bytes, headers=hdrs, method="POST")
@@ -4024,7 +4029,7 @@ def _http_json_with_headers(
                 _RELAY_STICKY_UNTIL = 0.0
 
     # 2) 本机连接（IPv4 优先 + Windows PAC/系统代理 + 自动旁路僵尸本地代理）
-    ctx = ssl.create_default_context()
+    ctx = create_ssl_context()
     # 针对 poe2lab.cc 自身接口，不使用为国际服配置的手动/强制云端模式
     is_own_server = urllib.parse.urlparse(url).hostname == urllib.parse.urlparse(server_url).hostname
     eff_mode = "auto" if (is_own_server and mode == "cloud") else mode
@@ -4221,7 +4226,7 @@ class TradeClient:
         server_url = str(net.get("server_url") or "https://poe2lab.cc").rstrip("/")
         poe_url = "https://www.pathofexile.com/api/trade2/data/leagues"
         relay_ping_url = f"{server_url}/api/desktop/trade2_relay/ping"
-        ctx = ssl.create_default_context()
+        ctx = create_ssl_context()
 
         win_proxy = _inspect_windows_proxy(poe_url)
 

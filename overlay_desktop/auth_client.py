@@ -14,6 +14,14 @@ import urllib.request
 from typing import Any
 
 from config_store import APP_VERSION, ConfigStore
+try:
+    from ssl_helper import create_ssl_context, format_ssl_network_error
+except Exception:
+    def create_ssl_context(*, force_rebuild: bool = False) -> ssl.SSLContext:  # type: ignore[misc]
+        return ssl.create_default_context()
+
+    def format_ssl_network_error(exc: Any, prefix: str = "网络连接失败") -> str:  # type: ignore[misc]
+        return f"{prefix}：{str(exc)[:120]}"
 
 
 class AuthClient:
@@ -160,7 +168,7 @@ class AuthClient:
             headers["Content-Type"] = "application/json"
             data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        ctx = ssl.create_default_context()
+        ctx = create_ssl_context()
         try:
             with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
@@ -175,7 +183,7 @@ class AuthClient:
             detail = str(parsed.get("detail") or parsed.get("error") or f"HTTP {he.code}")
             return he.code, parsed, detail
         except Exception as exc:
-            return 0, {}, f"网络连接失败：{str(exc)[:120]}"
+            return 0, {}, format_ssl_network_error(exc, "网络连接失败")
 
     def get_cached_state(self) -> dict[str, Any]:
         return dict(self._state)

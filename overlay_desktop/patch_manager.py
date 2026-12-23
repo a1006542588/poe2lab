@@ -29,7 +29,12 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from config_store import APP_VERSION, ConfigStore, get_data_dir
+from config_store import APP_VERSION, ConfigStore
+try:
+    from ssl_helper import create_ssl_context
+except Exception:
+    def create_ssl_context(*, force_rebuild: bool = False) -> ssl.SSLContext:  # type: ignore[misc]
+        return ssl.create_default_context(), get_data_dir
 from log_watcher import (
     _detect_running_poe2_dirs,
     _is_poe2_game_dir,
@@ -1448,7 +1453,7 @@ class PatchManager:
                     headers={"Content-Type": "application/json", "User-Agent": f"PoE2LabOverlay/{APP_VERSION}"},
                     method="POST",
                 )
-                ctx = ssl.create_default_context()
+                ctx = create_ssl_context()
                 with urllib.request.urlopen(req, timeout=16.0, context=ctx) as resp:
                     filter_text = resp.read().decode("utf-8")
             except Exception:
@@ -1756,7 +1761,7 @@ class PatchManager:
                 headers={"Content-Type": "application/json", "User-Agent": f"PoE2LabOverlay/{APP_VERSION}"},
                 method="POST",
             )
-            ctx = ssl.create_default_context()
+            ctx = create_ssl_context()
             with urllib.request.urlopen(req, timeout=20.0, context=ctx) as resp:
                 js_bytes = resp.read()
         except Exception as exc:
