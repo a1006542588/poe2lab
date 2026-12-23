@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.0.1"
+APP_VERSION = "3.0.2"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.0.1 紧急修复 v3.0.0 打包漏启 Tauri `custom-protocol` 特性导致启动界面报「localhost 拒绝连接 (ERR_CONNECTION_REFUSED)」的问题：现已完整内嵌编译后的前端资源至原生 EXE（零依赖本地端口，离线秒开），并在发布自检中强制校验 `embedded_frontend_custom_protocol` 杜绝复发！"
+    "v3.0.2 彻底修复 Windows WebView2 子窗口死锁导致「一键获取国际服/国服 POESESSID 登录窗」及部分游戏内悬浮窗弹出空白页的问题：① 将全部创建原生 WebView2 子窗口的 Tauri 命令（一键登录窗 + 6 大游戏内浮窗）升级为异步线程调度，彻底消除 Windows 主线程 COM 回调死锁；② 加固 POESESSID 自动提取守卫：严防误抓未登录前的游客临时 Cookie，支持微信/QQ 扫码与 Steam/GGG 登录后精准校验官方 `/my-account` 登录态并自动保存关闭！"
 )
 
 

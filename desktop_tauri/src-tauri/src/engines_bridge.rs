@@ -2484,7 +2484,7 @@ pub fn expedition_get_catalogs() -> Value {
 }
 
 #[tauri::command]
-pub fn expedition_analyze_board(
+pub async fn expedition_analyze_board(
     app: AppHandle,
     state: State<'_, AppState>,
     request: ExpeditionBoardRequest,

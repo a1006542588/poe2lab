@@ -14,5 +14,5 @@ authors = ["PoE2 Lab <support@poe2lab.cc>"]
 [profile.release]
 opt-level = 3
 lto = "thin"
-codegen-units = 1
+codegen-units = 16
 strip = true

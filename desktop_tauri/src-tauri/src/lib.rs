@@ -41,7 +41,7 @@ fn get_config(state: State<'_, AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-fn update_config(
+async fn update_config(
     app: AppHandle,
     state: State<'_, AppState>,
     patch: Value,
@@ -275,17 +275,17 @@ async fn check_desktop_manifest(state: State<'_, AppState>) -> Result<ManifestCh
 }
 
 #[tauri::command]
-fn open_poesessid_login_window(
+async fn open_poesessid_login_window(
     app: AppHandle,
     state: State<'_, AppState>,
     realm: String,
 ) -> Result<Value, String> {
-    state.auth.open_poesessid_login_window(&app, &realm)
+    state.auth.open_poesessid_login_window(&app, &realm).await
 }
 
 #[tauri::command]
-fn cancel_poesessid_login(app: AppHandle, state: State<'_, AppState>) -> bool {
-    state.auth.cancel_poesessid_login(&app)
+async fn cancel_poesessid_login(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(state.auth.cancel_poesessid_login(&app))
 }
 
 #[tauri::command]
@@ -327,7 +327,7 @@ fn reanchor_hotkey_hook(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-fn show_overlay_window(
+async fn show_overlay_window(
     app: AppHandle,
     state: State<'_, AppState>,
     label: String,
@@ -337,7 +337,7 @@ fn show_overlay_window(
 }
 
 #[tauri::command]
-fn hide_overlay_window(
+async fn hide_overlay_window(
     app: AppHandle,
     state: State<'_, AppState>,
     label: String,
@@ -346,7 +346,7 @@ fn hide_overlay_window(
 }
 
 #[tauri::command]
-fn toggle_overlay_window(
+async fn toggle_overlay_window(
     app: AppHandle,
     state: State<'_, AppState>,
     label: String,
@@ -355,7 +355,7 @@ fn toggle_overlay_window(
 }
 
 #[tauri::command]
-fn set_overlay_click_through(
+async fn set_overlay_click_through(
     app: AppHandle,
     state: State<'_, AppState>,
     label: String,
@@ -368,7 +368,7 @@ fn set_overlay_click_through(
 }
 
 #[tauri::command]
-fn position_overlay_window(
+async fn position_overlay_window(
     app: AppHandle,
     state: State<'_, AppState>,
     label: String,
@@ -390,7 +390,7 @@ fn get_last_price_check(state: State<'_, AppState>) -> Option<hotkeys_overlay::P
 }
 
 #[tauri::command]
-fn show_price_popup_near_cursor(
+async fn show_price_popup_near_cursor(
     app: AppHandle,
     state: State<'_, AppState>,
     cursor_x: Option<i32>,
@@ -402,7 +402,7 @@ fn show_price_popup_near_cursor(
 }
 
 #[tauri::command]
-fn sync_ticker_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+async fn sync_ticker_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
     state.hotkeys.sync_ticker_from_config(&app)
 }
 

@@ -2760,7 +2760,7 @@ dependencies = [
 
 [[package]]
 name = "poe2lab-desktop"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "arboard",
  "base64 0.22.1",

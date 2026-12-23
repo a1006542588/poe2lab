@@ -16,8 +16,12 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use url::Url;
 
+pub const GLOBAL_LOGIN_URL: &str = "https://www.pathofexile.com/login?redir=%2Ftrade2";
 pub const GLOBAL_TRADE_URL: &str = "https://www.pathofexile.com/trade2";
+pub const CN_LOGIN_URL: &str = "https://poe.game.qq.com/trade2";
 pub const CN_TRADE_URL: &str = "https://poe.game.qq.com/trade2";
+
+static COOKIE_WIN_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Build a pure-Rust TLS HTTP client (`rustls` + `webpki-roots`), immune to Windows root cert expiry.
 pub fn build_rustls_client(timeout_secs: u64) -> reqwest::Client {
@@ -72,6 +76,7 @@ pub struct AuthCloudService {
     auth_state: Arc<RwLock<AuthState>>,
     manifest_etag: Arc<RwLock<Option<String>>>,
     cookie_login_cancel: Arc<RwLock<Option<Arc<AtomicBool>>>>,
+    active_cookie_window_label: Arc<RwLock<Option<String>>>,
 }
 
 impl AuthCloudService {
@@ -85,6 +90,7 @@ impl AuthCloudService {
             })),
             manifest_etag: Arc::new(RwLock::new(None)),
             cookie_login_cancel: Arc::new(RwLock::new(None)),
+            active_cookie_window_label: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -717,47 +723,61 @@ impl AuthCloudService {
         }
         let is_cn = realm.eq_ignore_ascii_case("cn");
         let verify_url = if is_cn {
-            "https://poe.game.qq.com/api/trade2/data/leagues"
+            "https://poe.game.qq.com/my-account"
         } else {
-            "https://www.pathofexile.com/api/trade2/data/leagues"
+            "https://www.pathofexile.com/my-account"
         };
         let mut headers = HeaderMap::new();
-        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(ACCEPT, HeaderValue::from_static("text/html,application/json;q=0.9,*/*;q=0.8"));
         headers.insert(
             USER_AGENT,
-            HeaderValue::from_static("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36"),
+            HeaderValue::from_static("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 Edg/134.0.0.0"),
         );
         if let Ok(ck) = HeaderValue::from_str(&format!("POESESSID={clean}")) {
             headers.insert(COOKIE, ck);
         }
 
-        match self
-            .http
-            .get(verify_url)
-            .headers(headers)
+        // Disable auto-redirect so unauthenticated 302 -> /login is cleanly detected!
+        let no_redir_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(10))
-            .send()
-            .await
-        {
+            .connect_timeout(Duration::from_secs(8))
+            .build()
+            .unwrap_or_else(|_| self.http.clone());
+
+        match no_redir_client.get(verify_url).headers(headers).send().await {
             Ok(resp) => {
                 let status = resp.status().as_u16();
-                let txt = resp.text().await.unwrap_or_default();
                 if status == 200 {
-                    if let Ok(v) = serde_json::from_str::<Value>(&txt) {
-                        if let Some(arr) = v.get("result").and_then(|r| r.as_array()) {
-                            return (
-                                true,
-                                arr.len(),
-                                format!("验证通过（检测到 {} 个官方赛区）", arr.len()),
-                            );
-                        }
-                    }
+                    return (true, 1, "官方账号登录态校验通过".to_string());
                 }
-                (false, 0, format!("Cookie 尚未生效或已过期 (HTTP {status})"))
+                if status == 401 || (300..400).contains(&status) {
+                    let loc = resp
+                        .headers()
+                        .get("location")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    if !is_cn && (loc.contains("/account/view-profile") || loc.contains("/my-account")) {
+                        return (true, 1, "官方账号登录态校验通过".to_string());
+                    }
+                    return (false, 0, format!("尚未登录或 Cookie 已过期 (HTTP {status})"));
+                }
+                if status == 403 && !is_cn {
+                    // Cloudflare challenge on direct HTTP client — accept valid-length cookie from live WebView2
+                    return (
+                        true,
+                        0,
+                        "已本地保存（Cloudflare 防护跳过直验，将在查价时生效）".to_string(),
+                    );
+                }
+                (false, 0, format!("Cookie 校验异常 (HTTP {status})"))
             }
             Err(e) => {
-                // If user has no VPN for global verify call right this second, still accept non-empty WebView2 cookie
-                (true, 0, format!("已提取本地 Cookie（网络校验跳过：{e}）"))
+                if !is_cn {
+                    (true, 0, format!("已本地保存（国际服直验跳过：{e}）"))
+                } else {
+                    (false, 0, format!("无法连接国服校验接口：{e}"))
+                }
             }
         }
     }
@@ -766,6 +786,17 @@ impl AuthCloudService {
         if let Some(flag) = self.cookie_login_cancel.write().unwrap_or_else(|e| e.into_inner()).take() {
             flag.store(true, Ordering::Release);
         }
+        let prev_label = self
+            .active_cookie_window_label
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(lbl) = prev_label {
+            if let Some(win) = app.get_webview_window(&lbl) {
+                let _ = win.close();
+                return true;
+            }
+        }
         if let Some(win) = app.get_webview_window("cookie_login") {
             let _ = win.close();
             return true;
@@ -773,30 +804,39 @@ impl AuthCloudService {
         false
     }
 
-    /// Opens a native WebView2 window (`cookie_login`) pointed at the official Trade2 portal
-    /// (Global or CN with WeChat/QQ QR scan), polls `ICoreWebView2_2::CookieManager()::GetCookies`
-    /// every 1.2s (extracting even `HttpOnly` cookies!), verifies `POESESSID`, saves strictly locally
-    /// to `config.json`, emits `"poesessid-captured"`, and auto-closes the login window.
-    pub fn open_poesessid_login_window(&self, app: &AppHandle, realm: &str) -> Result<Value, String> {
+    /// Opens a native WebView2 window pointed at the official Trade2 login portal
+    /// (Global GGG/Steam or CN WeChat/QQ QR scan).
+    /// MUST be called from an `async` Tauri command so Windows WebView2 COM creation never deadlocks!
+    /// Polls `ICoreWebView2_2::CookieManager()::GetCookies` + checks real post-login navigation URL
+    /// and `/my-account` auth status (avoiding premature capture of logged-out guest POESESSID cookies!).
+    pub async fn open_poesessid_login_window(&self, app: &AppHandle, realm: &str) -> Result<Value, String> {
         let norm_realm = if realm.eq_ignore_ascii_case("cn") { "cn" } else { "global" }.to_string();
-        let target_url = if norm_realm == "cn" { CN_TRADE_URL } else { GLOBAL_TRADE_URL };
+        let target_url = if norm_realm == "cn" { CN_LOGIN_URL } else { GLOBAL_LOGIN_URL };
+        let cookie_root_url = if norm_realm == "cn" {
+            "https://poe.game.qq.com/"
+        } else {
+            "https://www.pathofexile.com/"
+        };
         let parsed_url = Url::parse(target_url).map_err(|e| format!("invalid trade url: {e}"))?;
 
-        // Cancel any previous login session cleanly
+        // Cancel any previous login session cleanly & use a fresh unique window label to prevent HWND race
         self.cancel_poesessid_login(app);
+        let seq = COOKIE_WIN_SEQ.fetch_add(1, Ordering::Relaxed);
+        let win_label = format!("cookie_login_{seq}");
 
         let cancel_flag = Arc::new(AtomicBool::new(false));
         *self.cookie_login_cancel.write().unwrap_or_else(|e| e.into_inner()) = Some(cancel_flag.clone());
+        *self.active_cookie_window_label.write().unwrap_or_else(|e| e.into_inner()) = Some(win_label.clone());
 
         let title = if norm_realm == "cn" {
             "腾讯国服官方市集登录（支持微信/QQ扫码 · 登录后自动获取 POESESSID）"
         } else {
-            "国际服官方市集登录（登录成功后自动提取 POESESSID 并关闭）"
+            "国际服官方市集登录（支持 Steam/GGG 登录 · 成功后自动提取 POESESSID 并关闭）"
         };
 
-        let win = WebviewWindowBuilder::new(app, "cookie_login", WebviewUrl::External(parsed_url))
+        let win = WebviewWindowBuilder::new(app, &win_label, WebviewUrl::External(parsed_url))
             .title(title)
-            .inner_size(1060.0, 760.0)
+            .inner_size(1080.0, 780.0)
             .center()
             .resizable(true)
             .focused(true)
@@ -823,15 +863,18 @@ impl AuthCloudService {
             });
         }
 
-        // Record existing cookie so we notice fresh login even if re-logging in
+        // Record existing cookie so we distinguish a fresh login from a stale pre-existing cookie
         let prev_cookie = self.cfg.get_poesessid(&norm_realm);
         let svc = self.clone();
         let app_handle = app.clone();
-        let poll_url = target_url.to_string();
+        let poll_cookie_url = cookie_root_url.to_string();
         let poll_realm = norm_realm.clone();
+        let poll_label = win_label.clone();
 
         tauri::async_runtime::spawn(async move {
             let mut ticks: u32 = 0;
+            let mut saw_login_or_external_page = false;
+
             // Poll every 1.2s up to 10 minutes while window remains open
             while !cancel_flag.load(Ordering::Acquire) && ticks < 500 {
                 tokio::time::sleep(Duration::from_millis(1200)).await;
@@ -839,16 +882,55 @@ impl AuthCloudService {
                 if cancel_flag.load(Ordering::Acquire) {
                     break;
                 }
-                let Some(login_win) = app_handle.get_webview_window("cookie_login") else {
+                let Some(login_win) = app_handle.get_webview_window(&poll_label) else {
                     break;
                 };
 
-                if let Some(found) = extract_poesessid_from_webview(&login_win, &poll_url).await {
-                    // Require a non-trivial cookie; if identical to an old expired cookie, wait at least 3 ticks before re-accepting
+                // Inspect current navigated URL so we NEVER capture an unauthenticated guest cookie on /login!
+                let cur_url_str = login_win.url().map(|u| u.to_string()).unwrap_or_default();
+                let cur_low = cur_url_str.to_ascii_lowercase();
+                if cur_low.is_empty() || cur_low == "about:blank" {
+                    continue;
+                }
+
+                let is_on_login_or_oauth = cur_low.contains("/login")
+                    || cur_low.contains("/oauth")
+                    || cur_low.contains("steamcommunity.com")
+                    || cur_low.contains("ptlogin2.qq.com")
+                    || cur_low.contains("open.weixin.qq.com")
+                    || cur_low.contains("challenges.cloudflare.com")
+                    || cur_low.contains("graph.qq.com");
+                if is_on_login_or_oauth {
+                    saw_login_or_external_page = true;
+                    continue;
+                }
+
+                let on_target_host = if poll_realm == "cn" {
+                    cur_low.contains("poe.game.qq.com")
+                } else {
+                    cur_low.contains("pathofexile.com")
+                };
+                if !on_target_host {
+                    continue;
+                }
+
+                let on_post_login_path = cur_low.contains("/trade2")
+                    || cur_low.contains("/my-account")
+                    || cur_low.contains("/account/");
+                if !on_post_login_path {
+                    continue;
+                }
+
+                if let Some(found) = extract_poesessid_from_webview(&login_win, &poll_cookie_url).await {
                     let trimmed = found.trim().to_string();
-                    if trimmed.len() >= 16 && (trimmed != prev_cookie || ticks >= 3) {
+                    if trimmed.len() >= 16 {
+                        // On CN: /my-account strictly returns 200 ONLY when truly logged in (401 on guest cookie!)
+                        // On Global: verify /my-account OR confirm user returned from /login to /trade2 with fresh cookie
                         let (valid, leagues_count, msg) = svc.verify_poesessid(&poll_realm, &trimmed).await;
-                        if valid {
+                        let is_fresh_global = poll_realm == "global"
+                            && saw_login_or_external_page
+                            && (trimmed != prev_cookie || ticks >= 2);
+                        if valid && (poll_realm == "cn" || saw_login_or_external_page || trimmed != prev_cookie || ticks >= 3) {
                             let _ = svc.cfg.set_poesessid(&poll_realm, &trimmed);
                             completed_flag.store(true, Ordering::Release);
                             cancel_flag.store(true, Ordering::Release);
@@ -866,6 +948,24 @@ impl AuthCloudService {
                             );
                             let _ = login_win.close();
                             break;
+                        } else if is_fresh_global {
+                            // Even if global verify hit network/VPN timeout, WebView2 completed /login -> /trade2
+                            let _ = svc.cfg.set_poesessid(&poll_realm, &trimmed);
+                            completed_flag.store(true, Ordering::Release);
+                            cancel_flag.store(true, Ordering::Release);
+                            let masked = mask_cookie(&trimmed);
+                            let _ = app_handle.emit(
+                                "poesessid-captured",
+                                PoesessidCapturedEvent {
+                                    realm: poll_realm.clone(),
+                                    masked,
+                                    valid: true,
+                                    leagues_count: 0,
+                                    message: "已完成官方登录并自动本地保存 POESESSID！".to_string(),
+                                },
+                            );
+                            let _ = login_win.close();
+                            break;
                         }
                     }
                 }
@@ -876,6 +976,7 @@ impl AuthCloudService {
             "ok": true,
             "realm": norm_realm,
             "url": target_url,
+            "window_label": win_label,
             "message": "已打开官方市集登录窗口，请完成登录后将自动提取 POESESSID。"
         }))
     }
