@@ -1,0 +1,967 @@
+//! PoE2 Lab Overlay v3 — Pure Rust Tauri v2 Core Runtime & IPC Command Surface.
+
+pub mod config;
+pub mod cookie_auth;
+pub mod engines_bridge;
+pub mod game_detect;
+pub mod hotkeys_overlay;
+pub mod market_client;
+
+use config::{AppConfig, ConfigStore, APP_VERSION};
+use cookie_auth::{AuthCloudService, AuthState, ManifestCheckResult};
+use game_detect::{
+    classify_poe2_dir_realm, detect_client_txt_paths, detect_poe2_installations, is_poe2_running,
+    read_cn_client_version, ClientLogWatcher, GameInstallation, LogSnapshot, ProcessGuardStatus,
+};
+use hotkeys_overlay::HotkeyOverlayManager;
+use market_client::{
+    parse_item_clipboard, CustomPriceItemEntry, MarketService, MarketUpdatedPayload,
+    ParsedClipboardItem, RealmCustomPrices,
+};
+use serde_json::{json, Value};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+pub struct AppState {
+    pub cfg: ConfigStore,
+    pub auth: AuthCloudService,
+    pub market: MarketService,
+    pub log_watcher: ClientLogWatcher,
+    pub hotkeys: HotkeyOverlayManager,
+}
+
+// ============================================================================
+// Tauri IPC Commands — Config
+// ============================================================================
+
+#[tauri::command]
+fn get_config(state: State<'_, AppState>) -> AppConfig {
+    state.cfg.get()
+}
+
+#[tauri::command]
+fn update_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    patch: Value,
+) -> Result<AppConfig, String> {
+    let touches_hotkeys = patch.get("hotkeys").is_some()
+        || patch.get("hotkeys_enabled").is_some()
+        || patch.get("hotkeys_game_only").is_some();
+    let touches_ticker = patch.get("live_price_ticker").is_some();
+    let touches_realm_or_watchlist = patch.get("realm").is_some()
+        || patch.get("live_price_watchlist").is_some()
+        || patch.get("cn_de_rate").is_some()
+        || patch.get("cn_mult").is_some()
+        || patch.get("price_patch_options").is_some();
+
+    let updated = state.cfg.update_patch(patch)?;
+    if touches_hotkeys {
+        let _ = state.hotkeys.reload_hotkeys();
+    }
+    if touches_ticker {
+        let _ = state.hotkeys.sync_ticker_from_config(&app);
+    }
+    if touches_realm_or_watchlist {
+        state.market.push_market_event(&app);
+    }
+    let _ = app.emit("config-updated", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+fn get_app_info() -> Value {
+    json!({
+        "version": APP_VERSION,
+        "runtime": "tauri-v2-rust",
+        "tls": "rustls-webpki-roots",
+        "config_path": config::get_config_path(),
+    })
+}
+
+// ============================================================================
+// Tauri IPC Commands — Game Detection & Client.txt Tailer
+// ============================================================================
+
+#[tauri::command]
+fn classify_game_dir(path: String) -> Value {
+    let realm = classify_poe2_dir_realm(&path);
+    let cn_version = if realm == "cn" {
+        read_cn_client_version(&path)
+    } else {
+        None
+    };
+    json!({
+        "path": path,
+        "realm": realm,
+        "cn_version": cn_version
+    })
+}
+
+#[tauri::command]
+fn detect_game_installations(state: State<'_, AppState>) -> Vec<GameInstallation> {
+    let c = state.cfg.get();
+    let extras: Vec<String> = [c.poe2_game_dir, c.poe2_game_dir_global, c.poe2_game_dir_cn]
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    detect_poe2_installations(&extras)
+}
+
+#[tauri::command]
+fn detect_client_logs(state: State<'_, AppState>, prefer_realm: Option<String>) -> Vec<String> {
+    let c = state.cfg.get();
+    let extras: Vec<String> = [c.poe2_game_dir, c.poe2_game_dir_global, c.poe2_game_dir_cn]
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    let pref = prefer_realm.unwrap_or(c.realm);
+    detect_client_txt_paths(&extras, Some(&pref))
+}
+
+#[tauri::command]
+fn check_poe2_running(target_dir: Option<String>) -> ProcessGuardStatus {
+    is_poe2_running(target_dir.as_deref())
+}
+
+#[tauri::command]
+fn read_cn_version(game_dir: String) -> Option<String> {
+    read_cn_client_version(&game_dir)
+}
+
+#[tauri::command]
+fn get_log_snapshot(state: State<'_, AppState>) -> LogSnapshot {
+    state.log_watcher.get_snapshot()
+}
+
+#[tauri::command]
+fn set_client_txt_path(state: State<'_, AppState>, path: String) -> LogSnapshot {
+    let _ = state.cfg.update_fn(|c| {
+        if c.realm == "cn" {
+            c.client_txt_path_cn = path.clone();
+        } else {
+            c.client_txt_path_global = path.clone();
+        }
+        c.client_txt_path = path.clone();
+    });
+    state.log_watcher.set_path(path)
+}
+
+// ============================================================================
+// Tauri IPC Commands — Auth, Cloud Vault, Community Hub, Wishes, 1-Click POESESSID
+// ============================================================================
+
+#[tauri::command]
+async fn auth_login(
+    state: State<'_, AppState>,
+    username: String,
+    password: String,
+) -> Result<Value, String> {
+    state.auth.login(&username, &password).await
+}
+
+#[tauri::command]
+async fn auth_refresh_me(state: State<'_, AppState>) -> Result<AuthState, String> {
+    Ok(state.auth.refresh_me().await)
+}
+
+#[tauri::command]
+fn auth_get_cached(state: State<'_, AppState>) -> AuthState {
+    state.auth.get_cached_auth()
+}
+
+#[tauri::command]
+async fn auth_logout(state: State<'_, AppState>) -> Result<Value, String> {
+    Ok(state.auth.logout().await)
+}
+
+#[tauri::command]
+async fn cloud_vault_pull(state: State<'_, AppState>) -> Result<Value, String> {
+    state.auth.pull_cloud_vault().await
+}
+
+#[tauri::command]
+async fn cloud_vault_push(
+    state: State<'_, AppState>,
+    extra: Option<Value>,
+) -> Result<Value, String> {
+    state.auth.push_cloud_vault(extra).await
+}
+
+#[tauri::command]
+async fn community_list_shares(
+    state: State<'_, AppState>,
+    category: Option<String>,
+    realm: Option<String>,
+    sort: Option<String>,
+    q: Option<String>,
+    page: Option<u32>,
+    limit: Option<u32>,
+) -> Result<Value, String> {
+    state
+        .auth
+        .community_list_shares(
+            category.as_deref(),
+            realm.as_deref(),
+            sort.as_deref(),
+            q.as_deref(),
+            page,
+            limit,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn community_get_share(
+    state: State<'_, AppState>,
+    share_code: String,
+) -> Result<Value, String> {
+    state.auth.community_get_share(&share_code).await
+}
+
+#[tauri::command]
+async fn community_publish_share(
+    state: State<'_, AppState>,
+    payload: Value,
+) -> Result<Value, String> {
+    state.auth.community_publish_share(payload).await
+}
+
+#[tauri::command]
+async fn community_share_action(
+    state: State<'_, AppState>,
+    share_code: String,
+    action: String,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    state.auth.community_action(&share_code, &action, body).await
+}
+
+#[tauri::command]
+async fn wishes_find_similar(
+    state: State<'_, AppState>,
+    q: String,
+    category: Option<String>,
+) -> Result<Value, String> {
+    state.auth.wishes_find_similar(&q, category.as_deref()).await
+}
+
+#[tauri::command]
+async fn wishes_submit(state: State<'_, AppState>, payload: Value) -> Result<Value, String> {
+    state.auth.wishes_submit(payload).await
+}
+
+#[tauri::command]
+async fn wishes_vote(state: State<'_, AppState>, wish_id: i64) -> Result<Value, String> {
+    state.auth.wishes_vote(wish_id).await
+}
+
+#[tauri::command]
+async fn notifications_list(
+    state: State<'_, AppState>,
+    only_unread: Option<bool>,
+    limit: Option<u32>,
+) -> Result<Value, String> {
+    state
+        .auth
+        .notifications_list(only_unread.unwrap_or(false), limit.unwrap_or(15))
+        .await
+}
+
+#[tauri::command]
+async fn check_desktop_manifest(state: State<'_, AppState>) -> Result<ManifestCheckResult, String> {
+    Ok(state.auth.check_desktop_manifest().await)
+}
+
+#[tauri::command]
+fn open_poesessid_login_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    realm: String,
+) -> Result<Value, String> {
+    state.auth.open_poesessid_login_window(&app, &realm)
+}
+
+#[tauri::command]
+fn cancel_poesessid_login(app: AppHandle, state: State<'_, AppState>) -> bool {
+    state.auth.cancel_poesessid_login(&app)
+}
+
+#[tauri::command]
+async fn verify_and_save_poesessid(
+    state: State<'_, AppState>,
+    realm: String,
+    cookie_value: String,
+) -> Result<Value, String> {
+    let (valid, leagues, message) = state.auth.verify_poesessid(&realm, &cookie_value).await;
+    if valid {
+        state.cfg.set_poesessid(&realm, &cookie_value)?;
+    }
+    Ok(json!({
+        "ok": valid,
+        "realm": realm,
+        "leagues_count": leagues,
+        "masked": cookie_auth::mask_cookie(&cookie_value),
+        "message": message
+    }))
+}
+
+// ============================================================================
+// Tauri IPC Commands — Hotkeys, 6 Native Overlays & Game Commands
+// ============================================================================
+
+#[tauri::command]
+fn get_hotkey_stats(state: State<'_, AppState>) -> Value {
+    state.hotkeys.get_hook_stats()
+}
+
+#[tauri::command]
+fn reload_hotkeys(state: State<'_, AppState>) -> Value {
+    state.hotkeys.reload_hotkeys()
+}
+
+#[tauri::command]
+fn reanchor_hotkey_hook(state: State<'_, AppState>) -> bool {
+    state.hotkeys.reanchor_hook()
+}
+
+#[tauri::command]
+fn show_overlay_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    label: String,
+    focus: Option<bool>,
+) -> Result<Value, String> {
+    state.hotkeys.show_overlay(&app, &label, focus.unwrap_or(false))
+}
+
+#[tauri::command]
+fn hide_overlay_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    label: String,
+) -> Result<Value, String> {
+    state.hotkeys.hide_overlay(&app, &label)
+}
+
+#[tauri::command]
+fn toggle_overlay_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    label: String,
+) -> Result<Value, String> {
+    state.hotkeys.toggle_overlay(&app, &label)
+}
+
+#[tauri::command]
+fn set_overlay_click_through(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    label: String,
+    click_through: bool,
+    opacity: Option<f64>,
+) -> Result<Value, String> {
+    state
+        .hotkeys
+        .set_overlay_click_through(&app, &label, click_through, opacity)
+}
+
+#[tauri::command]
+fn position_overlay_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    label: String,
+    x: i32,
+    y: i32,
+    width: Option<i32>,
+    height: Option<i32>,
+    opacity: Option<f64>,
+    click_through: Option<bool>,
+) -> Result<Value, String> {
+    state
+        .hotkeys
+        .position_overlay(&app, &label, x, y, width, height, opacity, click_through)
+}
+
+#[tauri::command]
+fn get_last_price_check(state: State<'_, AppState>) -> Option<hotkeys_overlay::PriceCheckRequestPayload> {
+    state.hotkeys.get_last_price_check()
+}
+
+#[tauri::command]
+fn show_price_popup_near_cursor(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cursor_x: Option<i32>,
+    cursor_y: Option<i32>,
+) -> Result<Value, String> {
+    state
+        .hotkeys
+        .show_price_popup_near_cursor(&app, cursor_x, cursor_y)
+}
+
+#[tauri::command]
+fn sync_ticker_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    state.hotkeys.sync_ticker_from_config(&app)
+}
+
+#[tauri::command]
+fn send_game_command(state: State<'_, AppState>, command: String) -> Result<Value, String> {
+    state.hotkeys.send_game_command(&command)
+}
+
+// ============================================================================
+// Tauri IPC Commands — Market, Custom CN Pricing, Item Parser & Trade2 Search
+// ============================================================================
+
+#[tauri::command]
+fn get_market_snapshot(
+    state: State<'_, AppState>,
+    realm: Option<String>,
+) -> MarketUpdatedPayload {
+    state.market.build_effective_snapshot(realm.as_deref())
+}
+
+#[tauri::command]
+async fn sync_market_now(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manual: Option<bool>,
+) -> Result<Value, String> {
+    state
+        .market
+        .sync_market(Some(&app), manual.unwrap_or(true))
+        .await
+}
+
+#[tauri::command]
+fn get_tablet_prices(state: State<'_, AppState>) -> Value {
+    state.market.get_tablet_prices()
+}
+
+#[tauri::command]
+fn update_custom_price(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    realm: String,
+    key: String,
+    entry: Option<CustomPriceItemEntry>,
+) -> Result<MarketUpdatedPayload, String> {
+    state.market.set_custom_item_price(&app, &realm, &key, entry)
+}
+
+#[tauri::command]
+fn update_custom_prices_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    realm: String,
+    config: RealmCustomPrices,
+) -> Result<MarketUpdatedPayload, String> {
+    state.market.set_custom_prices_config(&app, &realm, config)
+}
+
+#[tauri::command]
+fn parse_clipboard_item(raw_text: String) -> ParsedClipboardItem {
+    parse_item_clipboard(&raw_text)
+}
+
+#[tauri::command]
+fn market_suggest_items(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+    category_group: Option<String>,
+) -> Vec<Value> {
+    state
+        .market
+        .index()
+        .suggest_items(&query, limit.unwrap_or(18), category_group.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
+fn market_suggest_stats(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+    stat_type: Option<String>,
+) -> Vec<Value> {
+    state
+        .market
+        .index()
+        .suggest_stats(&query, limit.unwrap_or(24), stat_type.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
+async fn execute_market_search(
+    state: State<'_, AppState>,
+    params: Value,
+) -> Result<Value, String> {
+    state.market.execute_trade2_search(params).await
+}
+
+// ============================================================================
+// Wave 2 Domain Engine Bridge (`engines_bridge.rs` -> `crates/poe2lab_engines`)
+// ============================================================================
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show_i = MenuItem::with_id(app, "tray_show_main", "显示/隐藏主控台 (F9)", true, None::<&str>)?;
+    let ticker_i = MenuItem::with_id(app, "tray_toggle_ticker", "常驻透明物价条", true, None::<&str>)?;
+    let watch_i = MenuItem::with_id(app, "tray_toggle_watchlist", "多物品行情看板 (Alt+M)", true, None::<&str>)?;
+    let market_i = MenuItem::with_id(app, "tray_toggle_market", "游戏内中文市集 (Alt+S)", true, None::<&str>)?;
+    let hud_i = MenuItem::with_id(app, "tray_toggle_hud", "刷图效率 HUD (Alt+H)", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit_i = MenuItem::with_id(app, "tray_quit", "安全退出流放实验室", true, None::<&str>)?;
+
+    let menu = Menu::with_items(
+        app,
+        &[&show_i, &ticker_i, &watch_i, &market_i, &hud_i, &sep, &quit_i],
+    )?;
+
+    let mut builder = TrayIconBuilder::with_id("poe2lab-tray")
+        .menu(&menu)
+        .tooltip("PoE2 Lab · 流放实验室 3.0")
+        .on_menu_event(|app, event| {
+            let st = app.state::<AppState>();
+            match event.id.as_ref() {
+                "tray_show_main" => {
+                    if let Some(w) = app.get_webview_window("main") {
+                        if w.is_visible().unwrap_or(false) {
+                            let _ = w.hide();
+                        } else {
+                            let _ = w.unminimize();
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                }
+                "tray_toggle_ticker" => {
+                    let next = !st.cfg.get().live_price_ticker.enabled;
+                    let _ = st.cfg.update_fn(|c| c.live_price_ticker.enabled = next);
+                    let _ = st.hotkeys.sync_ticker_from_config(app);
+                }
+                "tray_toggle_watchlist" => {
+                    let _ = st.hotkeys.toggle_overlay(app, "watchlist_overlay");
+                }
+                "tray_toggle_market" => {
+                    let _ = st.hotkeys.toggle_overlay(app, "market_overlay");
+                }
+                "tray_toggle_hud" => {
+                    let _ = st.hotkeys.toggle_overlay(app, "hud_overlay");
+                }
+                "tray_quit" => {
+                    st.hotkeys.stop();
+                    st.log_watcher.stop();
+                    app.exit(0);
+                }
+                _ => {}
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    let _tray = builder.build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let cfg = ConfigStore::new_default();
+    let auth = AuthCloudService::new(cfg.clone());
+    let market = MarketService::new(cfg.clone());
+    let log_watcher = ClientLogWatcher::new();
+    let hotkeys = HotkeyOverlayManager::new(cfg.clone());
+
+    let state = AppState {
+        cfg,
+        auth,
+        market,
+        log_watcher,
+        hotkeys,
+    };
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(state)
+        .setup(|app| {
+            let _ = build_tray(app);
+            let app_handle = app.handle().clone();
+            let st = app.state::<AppState>();
+
+            // 1) Start native zero-GIL hotkey engine + foreground ticker guard
+            st.hotkeys.start(app_handle.clone());
+
+            // 2) Start live market background refresh scheduler
+            st.market.start_refresh_scheduler(app_handle.clone());
+
+            // 3) Auto-attach & tail Client.txt
+            let c = st.cfg.get();
+            let initial_log = if c.realm == "cn" && !c.client_txt_path_cn.is_empty() {
+                c.client_txt_path_cn.clone()
+            } else if c.realm == "global" && !c.client_txt_path_global.is_empty() {
+                c.client_txt_path_global.clone()
+            } else if !c.client_txt_path.is_empty() {
+                c.client_txt_path.clone()
+            } else {
+                detect_client_txt_paths(&[], Some(&c.realm))
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default()
+            };
+            let app_log = app_handle.clone();
+            let app_trade = app_handle.clone();
+            st.log_watcher.start_background(
+                initial_log,
+                move |snap| {
+                    let _ = app_log.emit("log-snapshot", &snap);
+                },
+                move |whisper| {
+                    let _ = app_trade.emit("trade-whisper", &whisper);
+                },
+            );
+
+            // 4) Restore ticker_overlay immediately if enabled (and not only_in_game)
+            if c.live_price_ticker.enabled && !c.live_price_ticker.only_in_game {
+                let _ = st.hotkeys.sync_ticker_from_config(&app_handle);
+            }
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            // Config
+            get_config,
+            update_config,
+            get_app_info,
+            // Game detection & Client.txt
+            classify_game_dir,
+            detect_game_installations,
+            detect_client_logs,
+            check_poe2_running,
+            read_cn_version,
+            get_log_snapshot,
+            set_client_txt_path,
+            // Auth, Cloud Vault, Community Hub, Wishes & 1-Click POESESSID
+            auth_login,
+            auth_refresh_me,
+            auth_get_cached,
+            auth_logout,
+            cloud_vault_pull,
+            cloud_vault_push,
+            community_list_shares,
+            community_get_share,
+            community_publish_share,
+            community_share_action,
+            wishes_find_similar,
+            wishes_submit,
+            wishes_vote,
+            notifications_list,
+            check_desktop_manifest,
+            open_poesessid_login_window,
+            cancel_poesessid_login,
+            verify_and_save_poesessid,
+            // Hotkeys, 6 Overlays & Game Commands
+            get_hotkey_stats,
+            reload_hotkeys,
+            reanchor_hotkey_hook,
+            show_overlay_window,
+            hide_overlay_window,
+            toggle_overlay_window,
+            set_overlay_click_through,
+            position_overlay_window,
+            get_last_price_check,
+            show_price_popup_near_cursor,
+            sync_ticker_overlay,
+            send_game_command,
+            // Market, 4-Layer CN Pricing, Clipboard Parser & Trade2 Search
+            get_market_snapshot,
+            sync_market_now,
+            get_tablet_prices,
+            update_custom_price,
+            update_custom_prices_config,
+            parse_clipboard_item,
+            market_suggest_items,
+            market_suggest_stats,
+            execute_market_search,
+            // Group A: Loot Filter Studio & 5 Female Voice Packs (10 commands)
+            engines_bridge::filter_get_metadata,
+            engines_bridge::filter_compile_preview,
+            engines_bridge::filter_install_to_game,
+            engines_bridge::filter_import_external,
+            engines_bridge::filter_save_imported,
+            engines_bridge::filter_lint_text,
+            engines_bridge::filter_simulate_drop,
+            engines_bridge::filter_audition_voice_cue,
+            engines_bridge::filter_detect_cn_env,
+            engines_bridge::filter_migrate_wegame_trap,
+            // Group B: Custom Font, INI Performance & PoE2 1.0 VFX (8 commands)
+            engines_bridge::font_list_options,
+            engines_bridge::font_inspect_file,
+            engines_bridge::ini_get_status,
+            engines_bridge::ini_apply_perf,
+            engines_bridge::ini_restore_backup,
+            engines_bridge::vfx_get_presets,
+            engines_bridge::vfx_apply_patch,
+            engines_bridge::vfx_restore_only,
+            // Group C: Client Patch Workshop (8 commands)
+            engines_bridge::patch_inspect_game,
+            engines_bridge::patch_get_presets,
+            engines_bridge::patch_apply_bundle,
+            engines_bridge::patch_sync_prices_only,
+            engines_bridge::patch_restore_game,
+            engines_bridge::patch_reset_game_language,
+            engines_bridge::patch_list_backups,
+            engines_bridge::patch_delete_backup,
+            // Group D: Expedition (炸坟) Optimal Detonation & 33-Rune Optimizer (4 commands)
+            engines_bridge::expedition_get_catalogs,
+            engines_bridge::expedition_analyze_board,
+            engines_bridge::expedition_optimize_runes,
+            engines_bridge::expedition_scan_screen,
+            // Group E: PoE2 1.0 Offline Affix Encyclopedia (Ctrl+K) (4 commands)
+            engines_bridge::affix_get_metadata,
+            engines_bridge::affix_query,
+            engines_bridge::affix_export_market,
+            engines_bridge::affix_export_color,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running PoE2 Lab Overlay v3");
+}
+
+/// Headless CI/release self-test verifying all bundled Pure-Rust resources, engines, and zero regressions.
+pub fn run_self_test(out_path: Option<&str>) -> i32 {
+    use poe2lab_engines::expedition_advisor::{
+        analyze_expedition_board, optimize_expedition_runes, DetectedRemnantCard,
+        ExpeditionBoardRequest, ExpeditionPriorityMode, RuneAdvisorRequest,
+    };
+    use poe2lab_engines::filter_engine::{
+        compile_official_filter, lint_filter, FilterAppearanceConfig, FilterCatalog,
+        FilterCompileRequest, FilterPresetId, FilterThemeId, MarketRates,
+    };
+    use poe2lab_engines::font_vfx_engine::{
+        builtin_poe2_t2s_char_map, parse_font_info, remap_ttf_traditional_to_simplified,
+        verify_sfnt_checksums,
+    };
+
+    let mut checks: Vec<Value> = Vec::new();
+    let mut all_ok = true;
+
+    let mut push_check = |name: &str, ok: bool, detail: String| {
+        if !ok {
+            all_ok = false;
+        }
+        checks.push(json!({ "name": name, "ok": ok, "detail": detail }));
+    };
+
+    // 1. Verify bundled core files exist via find_resource_file
+    let required_files = [
+        "poe2lab_bundle_tool.exe",
+        "poe2lab_hotkey.dll",
+        "filter_catalog.json",
+        "poe2_affix_catalog.json",
+        "trade2_items_map.json",
+        "trade2_stats_map.json",
+        "affinity_data.json",
+        "poe2_t2s_glossary.json",
+        "fonts/ChillRoundM.ttf",
+        "voice_packs/voice_packs_manifest.json",
+    ];
+    let mut missing: Vec<&str> = Vec::new();
+    for rf in required_files {
+        if config::find_resource_file(rf).is_none() {
+            missing.push(rf);
+        }
+    }
+    push_check(
+        "bundled_core_resources",
+        missing.is_empty(),
+        if missing.is_empty() {
+            format!("All {} core resource files resolved", required_files.len())
+        } else {
+            format!("Missing: {:?}", missing)
+        },
+    );
+
+    // 2. Verify all 5 female voice packs (560 MP3s)
+    let mut mp3_count = 0usize;
+    if let Some(vp_dir) = engines_bridge::find_resource_dir("voice_packs") {
+        for pack in [
+            "xinglan_sweet",
+            "feiyue_mature",
+            "shuangyu_anchor",
+            "nuomi_cute",
+            "beibei_dongbei",
+        ] {
+            let pdir = vp_dir.join(pack);
+            if let Ok(rd) = std::fs::read_dir(&pdir) {
+                for ent in rd.flatten() {
+                    if ent.path().extension().and_then(|s| s.to_str()) == Some("mp3")
+                        && ent.metadata().map(|m| m.len() > 1500).unwrap_or(false)
+                    {
+                        mp3_count += 1;
+                    }
+                }
+            }
+        }
+    }
+    push_check(
+        "five_female_voice_packs",
+        mp3_count >= 560,
+        format!("Verified {mp3_count} valid mastered MP3 files across 5 packs"),
+    );
+
+    // 3. Compile & lint official 1.0 filter with loaded 70-class filter_catalog.json
+    let cat = config::find_resource_file("filter_catalog.json")
+        .and_then(|p| FilterCatalog::load_from_json_path(&p).ok())
+        .unwrap_or_else(FilterCatalog::builtin);
+    let mut appearance = FilterAppearanceConfig::from_theme(FilterThemeId::ObsidianGold);
+    appearance.voice_pack_id = "xinglan_sweet".to_string();
+    let req = FilterCompileRequest {
+        preset: FilterPresetId::EndgameMf5e,
+        appearance,
+        rates: MarketRates {
+            divine_to_exalted: 517.0,
+            divine_to_chaos: 18.46,
+            item_exalted_prices: std::collections::HashMap::new(),
+        },
+        custom_rules: Vec::new(),
+    };
+    let compiled = compile_official_filter(&req);
+    let lint = lint_filter(&compiled.filter_text, &cat, None);
+    push_check(
+        "filter_compile_and_lint",
+        lint.valid && lint.error_count == 0 && compiled.rule_count >= 20,
+        format!(
+            "rules={} errors={} warns={}",
+            compiled.rule_count,
+            lint.error_count,
+            lint.warning_count
+        ),
+    );
+
+    // 4. Verify OFL font ChillRoundM.ttf SFNT + dynamic cmap T->S remap
+    if let Some(font_p) = config::find_resource_file("fonts/ChillRoundM.ttf") {
+        match std::fs::read(&font_p) {
+            Ok(bytes) => {
+                let info_ok = parse_font_info(&bytes).map(|i| i.cjk_glyph_count > 5000).unwrap_or(false);
+                let map = builtin_poe2_t2s_char_map();
+                let remap_ok = remap_ttf_traditional_to_simplified(&bytes, &map)
+                    .map(|(out, rep)| {
+                        rep.remapped_count > 100 && verify_sfnt_checksums(&out).unwrap_or(false)
+                    })
+                    .unwrap_or(false);
+                push_check(
+                    "custom_font_and_dynamic_cmap",
+                    info_ok && remap_ok,
+                    format!("info_ok={info_ok} remap_ok={remap_ok}"),
+                );
+            }
+            Err(e) => push_check("custom_font_and_dynamic_cmap", false, format!("read err: {e}")),
+        }
+    } else {
+        push_check("custom_font_and_dynamic_cmap", false, "ChillRoundM.ttf missing".to_string());
+    }
+
+    // 5. Verify Expedition Advisor + 33-Rune Optimizer
+    let board = analyze_expedition_board(&ExpeditionBoardRequest {
+        remnants: vec![
+            DetectedRemnantCard {
+                id: "c1".to_string(),
+                x: 100,
+                y: 100,
+                w: 200,
+                h: 90,
+                lines: vec!["Monsters are Immune to Lightning Damage".to_string()],
+            },
+            DetectedRemnantCard {
+                id: "c2".to_string(),
+                x: 340,
+                y: 100,
+                w: 200,
+                h: 90,
+                lines: vec![
+                    "40% increased Quantity of Items Dropped by Excavated Chests".to_string(),
+                    "Number of Runic Monsters is Doubled".to_string(),
+                ],
+            },
+        ],
+        bd_avoid_tags: vec!["lightning".to_string()],
+        priority_mode: ExpeditionPriorityMode::MaxLoot,
+    });
+    let runes = optimize_expedition_runes(&RuneAdvisorRequest {
+        runes: vec![
+            "power".to_string(),
+            "opulent".to_string(),
+            "time".to_string(),
+        ],
+        logbook_dig_sites: Some(5),
+        island_id: Some("ExpeditionLogBook_Heath".to_string()),
+    });
+    let aldur_ok = runes
+        .aldur_saga_advice
+        .as_ref()
+        .map(|a| a.should_invest)
+        .unwrap_or(false);
+    let exp_ok = board.forbidden_card_ids.len() == 1
+        && board.safe_detonation_order.first().map(|s| s.as_str()) == Some("c2")
+        && aldur_ok;
+    push_check(
+        "expedition_and_33_rune_advisor",
+        exp_ok,
+        format!(
+            "forbidden={} order={:?} aldur={}",
+            board.forbidden_card_ids.len(),
+            board.safe_detonation_order,
+            aldur_ok
+        ),
+    );
+
+    // 6. Verify 19,940-mod Affix Encyclopedia JSON loads cleanly
+    let affix_meta = engines_bridge::affix_get_metadata();
+    let affix_total = affix_meta.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
+    push_check(
+        "affix_encyclopedia_19940",
+        affix_total >= 15000,
+        format!("loaded total_mods={affix_total}"),
+    );
+
+    // 7. Verify native poe2lab_hotkey.dll exists & loads cleanly
+    let hk_ok = config::find_resource_file("poe2lab_hotkey.dll")
+        .map(|p| unsafe { libloading::Library::new(&p).is_ok() })
+        .unwrap_or(false);
+    push_check(
+        "native_hotkey_dll_load",
+        hk_ok,
+        format!("loaded={hk_ok}"),
+    );
+
+    let report = json!({
+        "ok": all_ok,
+        "version": env!("CARGO_PKG_VERSION"),
+        "runtime": "Pure Rust · Tauri v2",
+        "checks": checks
+    });
+    let pretty = serde_json::to_string_pretty(&report).unwrap_or_default();
+    if let Some(p) = out_path {
+        let _ = std::fs::write(p, &pretty);
+    } else {
+        println!("{pretty}");
+    }
+    if all_ok { 0 } else { 1 }
+}

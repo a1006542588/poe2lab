@@ -1,0 +1,2810 @@
+//! Dual-Realm Live Market Fetcher (ETag + Configurable Refresh Timer + Instant Push),
+//! Full 4-Layer Custom CN Pricing Engine,
+//! Complete PoE2 1.0 Clipboard Item Parser (CN & EN + Waystone 4 Core Stats + Tablet + 97 Pale Sovereign Affinities),
+//! Trade2 Live Price Checker (Official API + Cloud Relay Fallback + 5-Bar Denoised Histogram + Seller Deduplication),
+//! and Offline Chinese Market Search Engine (4,381 items + 9,456 stats + ALL 6 operators AND/NOT/IF/COUNT/WEIGHT/WEIGHT2).
+
+use crate::config::{find_resource_file, get_market_cache_path, ConfigStore, APP_VERSION};
+use crate::cookie_auth::build_rustls_client;
+use once_cell::sync::Lazy;
+use regex::Regex;
+use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, COOKIE, IF_NONE_MATCH};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
+
+// ============================================================================
+// 1. 4-Layer Custom CN Pricing Engine
+// ============================================================================
+
+const MIN_MULT: f64 = 0.05;
+const MAX_MULT: f64 = 20.0;
+const MAX_ITEM_VALUE: f64 = 1_000_000.0;
+const MAX_RATE_VALUE: f64 = 100_000.0;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CustomPriceItemEntry {
+    pub value: f64,
+    pub unit: String, // "D" | "C" | "E"
+    pub name_cn: String,
+    pub name_en: String,
+    pub category: String,
+    pub custom: bool,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RealmCustomPrices {
+    pub enabled: bool,
+    pub de_rate: f64,
+    pub dc_rate: f64,
+    pub global_mult: f64,
+    pub category_mults: HashMap<String, f64>,
+    pub items: HashMap<String, CustomPriceItemEntry>,
+    pub updated_at: i64,
+}
+
+impl Default for RealmCustomPrices {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            de_rate: 0.0,
+            dc_rate: 0.0,
+            global_mult: 1.0,
+            category_mults: HashMap::new(),
+            items: HashMap::new(),
+            updated_at: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedItemPrice {
+    pub divine: f64,
+    pub chaos: f64,
+    pub exalted: f64,
+    /// "custom_item" | "custom_category" | "custom_rate" | "global_ref"
+    pub source: String,
+    pub is_custom: bool,
+    pub suppressed: bool,
+    pub is_zero_override: bool,
+    pub d2e: f64,
+    pub d2c: f64,
+}
+
+fn tc_to_sc_char(ch: char) -> char {
+    match ch {
+        '聖' => '圣', '寶' => '宝', '鏡' => '镜', '階' => '阶', '換' => '换',
+        '獵' => '猎', '師' => '师', '靈' => '灵', '儀' => '仪', '預' => '预',
+        '鑄' => '铸', '爐' => '炉', '銘' => '铭', '記' => '记', '鎖' => '锁',
+        '髮' => '发', '辮' => '辫', '機' => '机', '會' => '会', '爾' => '尔',
+        '剝' => '剥', '離' => '离', '無' => '无', '潰' => '溃', '稜' => '棱',
+        '鐵' => '铁', '黃' => '黄', '恆' => '恒', '遺' => '遗', '跡' => '迹',
+        '驚' => '惊', '險' => '险', '點' => '点', '幣' => '币', '藝' => '艺',
+        '飾' => '饰', '鍊' => '链', '環' => '环', '鎧' => '铠', '護' => '护',
+        '頭' => '头', '雙' => '双', '單' => '单', '傳' => '传', '異' => '异',
+        '國' => '国', '級' => '级', '類' => '类', '種' => '种', '質' => '质',
+        _ => ch,
+    }
+}
+
+pub fn normalize_price_item_key(name: &str) -> String {
+    static STRIP_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r#"[\s\(\)（）\[\]【】\{\}<>·•\.\-_'’"`~,，:：;/\\]+"#).unwrap());
+    let sc: String = name.trim().chars().map(tc_to_sc_char).collect();
+    STRIP_RE.replace_all(&sc.to_lowercase(), "").to_string()
+}
+
+pub fn parse_waystone_tier(name: &str) -> Option<u32> {
+    static PATS: Lazy<Vec<Regex>> = Lazy::new(|| {
+        vec![
+            Regex::new(r"(?i)waystone\s*(?:\(\s*)?tier\s*(\d{1,2})\s*\)?").unwrap(),
+            Regex::new(r"(?i)(?:引路石|换界石|換界石)\s*(?:[\(（]\s*)?(?:第?\s*)?(?:阶级|階級)?\s*(\d{1,2})\s*[阶階]?\s*[\)）]?").unwrap(),
+            Regex::new(r"(\d{1,2})\s*[阶階]\s*(?:引路石|换界石|換界石)").unwrap(),
+            Regex::new(r"(?i)^t\s*(\d{1,2})$").unwrap(),
+        ]
+    });
+    let s = name.trim();
+    if s.is_empty() {
+        return None;
+    }
+    for pat in PATS.iter() {
+        if let Some(c) = pat.captures(s) {
+            if let Some(n) = c.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) {
+                if (1..=16).contains(&n) {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn normalize_unit(raw: &str) -> &'static str {
+    match raw.trim().to_uppercase().as_str() {
+        "D" | "DIV" | "DIVINE" | "神圣" | "神聖" | "神圣石" | "神聖石" => "D",
+        "C" | "CH" | "CHAOS" | "混沌" | "混沌石" => "C",
+        _ => "E",
+    }
+}
+
+static CORE_ALIAS_MAP: Lazy<HashMap<String, Vec<String>>> = Lazy::new(|| {
+    let groups: &[&[&str]] = &[
+        &["Divine Orb", "神圣石", "神聖石"],
+        &["Chaos Orb", "混沌石"],
+        &["Exalted Orb", "崇高石"],
+        &["Mirror of Kalandra", "卡兰德的魔镜", "卡蘭德的魔鏡"],
+        &["Hinekora's Lock", "辛格拉的发辫", "辛格拉的髮辮", "希涅科拉的发辫"],
+        &["Orb of Annulment", "剥离石", "剝離石", "无效石"],
+        &["Fracturing Orb", "破溃宝珠", "破裂宝珠", "破裂寶珠"],
+        &["Perfect Jeweller's Orb", "完美工匠石"],
+        &["Greater Jeweller's Orb", "高等工匠石", "高阶工匠石"],
+        &["Vaal Orb", "瓦尔宝珠", "瓦爾寶珠", "瓦尔石"],
+        &["Orb of Alchemy", "点金石", "點金石"],
+        &["Regal Orb", "富豪石"],
+        &["Gemcutter's Prism", "宝石匠的棱镜", "寶石匠的稜鏡"],
+        &["Breach Tablet", "裂隙先驱碑牌", "裂隙碑牌", "裂隙石板"],
+        &["Ritual Tablet", "仪式先驱碑牌", "仪式碑牌", "祭祀碑牌", "祭祀先驱碑牌"],
+        &["Delirium Tablet", "惊悸先驱碑牌", "迷雾碑牌", "谵妄碑牌", "惊悸碑牌"],
+    ];
+    let mut map = HashMap::new();
+    for grp in groups {
+        let norms: Vec<String> = grp.iter().map(|x| normalize_price_item_key(x)).collect();
+        for nk in &norms {
+            map.insert(nk.clone(), norms.clone());
+        }
+    }
+    map
+});
+
+fn is_core_currency_key(nk: &str, canonical_en: &str) -> bool {
+    let base_nk = normalize_price_item_key(canonical_en);
+    if nk == base_nk {
+        return true;
+    }
+    CORE_ALIAS_MAP
+        .get(&base_nk)
+        .map(|als| als.iter().any(|a| a == nk))
+        .unwrap_or(false)
+}
+
+pub struct CustomItemsIndex<'a> {
+    exact: HashMap<String, (&'a str, &'a CustomPriceItemEntry)>,
+    lower: HashMap<String, (&'a str, &'a CustomPriceItemEntry)>,
+    norm: HashMap<String, (&'a str, &'a CustomPriceItemEntry)>,
+    waystone_tier: HashMap<u32, (&'a str, &'a CustomPriceItemEntry)>,
+}
+
+impl<'a> CustomItemsIndex<'a> {
+    pub fn build(items: &'a HashMap<String, CustomPriceItemEntry>) -> Self {
+        let mut exact = HashMap::new();
+        let mut lower = HashMap::new();
+        let mut norm = HashMap::new();
+        let mut waystone_tier = HashMap::new();
+
+        for (k, entry) in items {
+            let pair = (k.as_str(), entry);
+            exact.entry(k.clone()).or_insert(pair);
+            for cand in [k.as_str(), entry.name_en.as_str(), entry.name_cn.as_str()] {
+                let c = cand.trim();
+                if c.is_empty() {
+                    continue;
+                }
+                lower.entry(c.to_lowercase()).or_insert(pair);
+                let nk = normalize_price_item_key(c);
+                if !nk.is_empty() {
+                    norm.entry(nk.clone()).or_insert(pair);
+                    if let Some(als) = CORE_ALIAS_MAP.get(&nk) {
+                        for al in als {
+                            norm.entry(al.clone()).or_insert(pair);
+                        }
+                    }
+                }
+                if let Some(t) = parse_waystone_tier(c) {
+                    waystone_tier.entry(t).or_insert(pair);
+                }
+            }
+        }
+        Self { exact, lower, norm, waystone_tier }
+    }
+
+    pub fn lookup(&self, names: &[&str]) -> Option<(&'a str, &'a CustomPriceItemEntry)> {
+        let clean: Vec<&str> = names.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+        for &nm in &clean {
+            if let Some(&hit) = self.exact.get(nm) {
+                return Some(hit);
+            }
+        }
+        for &nm in &clean {
+            if let Some(&hit) = self.lower.get(&nm.to_lowercase()) {
+                return Some(hit);
+            }
+        }
+        for &nm in &clean {
+            let nk = normalize_price_item_key(nm);
+            if nk.is_empty() {
+                continue;
+            }
+            if let Some(&hit) = self.norm.get(&nk) {
+                return Some(hit);
+            }
+            if let Some(als) = CORE_ALIAS_MAP.get(&nk) {
+                for al in als {
+                    if let Some(&hit) = self.norm.get(al) {
+                        return Some(hit);
+                    }
+                }
+            }
+        }
+        for &nm in &clean {
+            if let Some(tier) = parse_waystone_tier(nm) {
+                if let Some(&hit) = self.waystone_tier.get(&tier) {
+                    return Some(hit);
+                }
+            }
+        }
+        None
+    }
+}
+
+fn round_dp(v: f64, dp: i32) -> f64 {
+    let f = 10_f64.powi(dp);
+    (v * f).round() / f
+}
+
+fn entry_to_prices(entry: &CustomPriceItemEntry, d2e: f64, d2c: f64) -> (f64, f64, f64, bool) {
+    let val = entry.value.clamp(0.0, MAX_ITEM_VALUE);
+    if val <= 0.0 {
+        return (0.0, 0.0, 0.0, true);
+    }
+    let d2e_s = d2e.max(1e-6);
+    let d2c_s = d2c.max(1e-6);
+    let (div_v, ch_v, ex_v) = match normalize_unit(&entry.unit) {
+        "D" => (val, val * d2c_s, val * d2e_s),
+        "C" => {
+            let dv = val / d2c_s;
+            (dv, val, dv * d2e_s)
+        }
+        _ => {
+            let dv = val / d2e_s;
+            (dv, dv * d2c_s, val)
+        }
+    };
+    (round_dp(div_v, 4), round_dp(ch_v, 2), round_dp(ex_v, 2), false)
+}
+
+pub fn resolve_effective_custom_rates(
+    intl_de: f64,
+    intl_dc: f64,
+    cp: &RealmCustomPrices,
+    legacy_cn_de: f64,
+) -> (f64, f64, bool) {
+    let base_de = if intl_de > 1.0 { intl_de } else { 180.0 };
+    let base_dc = if intl_dc > 1.0 { intl_dc } else { 60.0 };
+
+    if !cp.enabled {
+        return (round_dp(base_de, 4), round_dp(base_dc, 4), false);
+    }
+
+    let idx = CustomItemsIndex::build(&cp.items);
+    let div_hit = idx.lookup(&["Divine Orb", "神圣石"]);
+    let chaos_hit = idx.lookup(&["Chaos Orb", "混沌石"]);
+
+    // d2e priority: items["Divine Orb"](E) > de_rate > legacy_cn_de > intl_de
+    let mut d2e = base_de;
+    let mut custom_de = false;
+    if let Some((_, de)) = div_hit {
+        if normalize_unit(&de.unit) == "E" && de.value > 1.0 {
+            d2e = de.value.min(MAX_RATE_VALUE);
+            custom_de = true;
+        }
+    }
+    if !custom_de && cp.de_rate > 1.0 {
+        d2e = cp.de_rate.min(MAX_RATE_VALUE);
+        custom_de = true;
+    }
+    if !custom_de && legacy_cn_de > 10.0 {
+        d2e = legacy_cn_de.min(MAX_RATE_VALUE);
+        custom_de = true;
+    }
+
+    // d2c priority: dc_rate > items["Chaos Orb"] derived > items["Divine Orb"](C) > intl_dc
+    let mut d2c = base_dc;
+    let mut custom_dc = false;
+    if cp.dc_rate > 1.0 {
+        d2c = cp.dc_rate.min(MAX_RATE_VALUE);
+        custom_dc = true;
+    } else if let Some((_, ch)) = chaos_hit {
+        if ch.value > 0.0 {
+            match normalize_unit(&ch.unit) {
+                "E" => {
+                    let derived = d2e / ch.value;
+                    if derived > 0.01 {
+                        d2c = derived.min(MAX_RATE_VALUE);
+                        custom_dc = true;
+                    }
+                }
+                "D" => {
+                    let derived = 1.0 / ch.value;
+                    if derived > 0.01 {
+                        d2c = derived.min(MAX_RATE_VALUE);
+                        custom_dc = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if !custom_dc {
+        if let Some((_, de)) = div_hit {
+            if normalize_unit(&de.unit) == "C" && de.value > 1.0 {
+                d2c = de.value.min(MAX_RATE_VALUE);
+                custom_dc = true;
+            }
+        }
+    }
+
+    (round_dp(d2e, 4), round_dp(d2c, 4), custom_de || custom_dc)
+}
+
+/// 4-Layer CN/Global Custom Pricing Resolution:
+/// 1. `custom_item` (per-item fixed override; 0 = suppressed)
+/// 2. `custom_category` (`category_mults[cat] * global_mult`)
+/// 3. `custom_rate` (`de_rate` / `dc_rate` / `global_mult`)
+/// 4. `global_ref` (live server reference price)
+pub fn resolve_item_price_with_custom(
+    item_en: &str,
+    item_cn: &str,
+    category: &str,
+    raw_div: f64,
+    raw_ex: f64,
+    intl_de: f64,
+    intl_dc: f64,
+    cp: &RealmCustomPrices,
+    legacy_cn_de: f64,
+    legacy_cn_mult: f64,
+) -> ResolvedItemPrice {
+    let base_de = if intl_de > 1.0 { intl_de } else { 180.0 };
+    let base_dc = if intl_dc > 1.0 { intl_dc } else { 60.0 };
+    let rd = if raw_div > 0.0 {
+        raw_div
+    } else if raw_ex > 0.0 {
+        raw_ex / base_de
+    } else {
+        0.0
+    };
+
+    if !cp.enabled {
+        let eff_ex = if raw_ex > 0.0 { raw_ex } else { rd * base_de };
+        return ResolvedItemPrice {
+            divine: round_dp(rd, 4),
+            chaos: round_dp(rd * base_dc, 2),
+            exalted: round_dp(eff_ex, 2),
+            source: "global_ref".to_string(),
+            is_custom: false,
+            suppressed: false,
+            is_zero_override: false,
+            d2e: round_dp(base_de, 4),
+            d2c: round_dp(base_dc, 4),
+        };
+    }
+
+    let idx = CustomItemsIndex::build(&cp.items);
+    let (d2e, d2c, is_custom_rate) = resolve_effective_custom_rates(base_de, base_dc, cp, legacy_cn_de);
+
+    // Layer 1: Per-item fixed override
+    if let Some((_, entry)) = idx.lookup(&[item_en, item_cn]) {
+        let (dv, cv, ev, suppressed) = entry_to_prices(entry, d2e, d2c);
+        return ResolvedItemPrice {
+            divine: dv,
+            chaos: cv,
+            exalted: ev,
+            source: "custom_item".to_string(),
+            is_custom: true,
+            suppressed,
+            is_zero_override: suppressed,
+            d2e,
+            d2c,
+        };
+    }
+
+    let mut g_mult = if cp.global_mult > 0.0 {
+        cp.global_mult.clamp(MIN_MULT, MAX_MULT)
+    } else {
+        1.0
+    };
+    if (g_mult - 1.0).abs() <= 1e-6 && (legacy_cn_mult - 1.0).abs() > 1e-6 && legacy_cn_mult > 0.0 {
+        g_mult = legacy_cn_mult.clamp(MIN_MULT, MAX_MULT);
+    }
+
+    let nk_en = normalize_price_item_key(item_en);
+    let nk_cn = normalize_price_item_key(item_cn);
+    let is_div = is_core_currency_key(&nk_en, "Divine Orb") || is_core_currency_key(&nk_cn, "Divine Orb");
+    let is_ch = is_core_currency_key(&nk_en, "Chaos Orb") || is_core_currency_key(&nk_cn, "Chaos Orb");
+    let is_ex = is_core_currency_key(&nk_en, "Exalted Orb") || is_core_currency_key(&nk_cn, "Exalted Orb");
+
+    // Layer 2: Category multiplier
+    if !category.trim().is_empty() && !(is_div || is_ch || is_ex) {
+        let cat_nk = normalize_price_item_key(category);
+        let cat_mult = cp.category_mults.get(category).copied().or_else(|| {
+            cp.category_mults
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(category) || normalize_price_item_key(k) == cat_nk)
+                .map(|(_, &v)| v)
+        });
+        if let Some(cm) = cat_mult {
+            let cm_c = cm.clamp(MIN_MULT, MAX_MULT);
+            if (cm_c - 1.0).abs() > 1e-6 {
+                let eff_div = rd * cm_c * g_mult;
+                return ResolvedItemPrice {
+                    divine: round_dp(eff_div, 4),
+                    chaos: round_dp(eff_div * d2c, 2),
+                    exalted: round_dp(eff_div * d2e, 2),
+                    source: "custom_category".to_string(),
+                    is_custom: true,
+                    suppressed: false,
+                    is_zero_override: false,
+                    d2e,
+                    d2c,
+                };
+            }
+        }
+    }
+
+    // Layer 3: Custom D:E / D:C rate or global multiplier
+    if is_custom_rate || (g_mult - 1.0).abs() > 1e-6 {
+        let (eff_div, eff_ch, eff_ex) = if is_div {
+            (1.0, d2c, d2e)
+        } else if is_ch {
+            (1.0 / d2c.max(1e-6), 1.0, d2e / d2c.max(1e-6))
+        } else if is_ex {
+            (1.0 / d2e.max(1e-6), d2c / d2e.max(1e-6), 1.0)
+        } else {
+            let d = rd * g_mult;
+            (d, d * d2c, d * d2e)
+        };
+        return ResolvedItemPrice {
+            divine: round_dp(eff_div, 4),
+            chaos: round_dp(eff_ch, 2),
+            exalted: round_dp(eff_ex, 2),
+            source: "custom_rate".to_string(),
+            is_custom: true,
+            suppressed: false,
+            is_zero_override: false,
+            d2e,
+            d2c,
+        };
+    }
+
+    // Layer 4: Live server reference
+    let eff_ex = if raw_ex > 0.0 { raw_ex } else { rd * d2e };
+    ResolvedItemPrice {
+        divine: round_dp(rd, 4),
+        chaos: round_dp(rd * d2c, 2),
+        exalted: round_dp(eff_ex, 2),
+        source: "global_ref".to_string(),
+        is_custom: false,
+        suppressed: false,
+        is_zero_override: false,
+        d2e,
+        d2c,
+    }
+}
+
+pub fn extract_realm_custom_prices(cfg_ppo: &Value, realm: &str) -> RealmCustomPrices {
+    let slot = if realm.eq_ignore_ascii_case("cn") { "cn" } else { "global" };
+    let default_en = slot == "cn";
+    let mut cp = cfg_ppo
+        .get("custom_prices")
+        .and_then(|v| v.get(slot))
+        .and_then(|v| serde_json::from_value::<RealmCustomPrices>(v.clone()).ok())
+        .unwrap_or_else(|| RealmCustomPrices {
+            enabled: default_en,
+            ..Default::default()
+        });
+    if cp.global_mult <= 0.0 {
+        cp.global_mult = 1.0;
+    }
+    cp
+}
+
+// ============================================================================
+// 2. PoE2 1.0 Clipboard Item Parser (CN & EN) + 97 Pale Sovereign Affinities
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AffinityEntry {
+    pub en: String,
+    pub cn: String,
+    pub tier: String,
+    pub tag: String,
+    pub steps: Vec<String>,
+    pub stat_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct LocalItemStats {
+    pub pdps: f64,
+    pub edps: f64,
+    pub cdps: f64,
+    pub total_dps: f64,
+    pub aps: f64,
+    pub reload_time: f64,
+    pub crit: f64,
+    pub armour: i32,
+    pub evasion: i32,
+    pub energy_shield: i32,
+    pub block: f64,
+    pub spirit: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct WaystoneStats {
+    pub iir: i32,
+    pub packsize: i32,
+    pub rare_monsters: i32,
+    pub drop_chance: i32,
+    pub magic_monsters: i32,
+    pub revives: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedModLine {
+    pub raw: String,
+    pub clean: String,
+    /// "implicit" | "explicit" | "fractured" | "enchant" | "desecrated" | "rune"
+    pub kind: String,
+    pub affix: Option<String>, // "prefix" | "suffix"
+    pub tier: Option<u32>,
+    pub roll_val: Option<f64>,
+    pub value_grade: String, // "S" | "A" | "B" | "C"
+    pub stat_id: Option<String>,
+    pub affinity: Option<AffinityEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ParsedClipboardItem {
+    pub ok: bool,
+    pub error: Option<String>,
+    pub raw_cleaned: String,
+    pub item_class: String,
+    pub rarity: String, // "普通" | "魔法" | "稀有" | "传奇" | "通货" | "宝石"
+    pub name: String,
+    pub base_type: String,
+    pub trade2_category: String,
+    pub is_cn: bool,
+    pub ilvl: u32,
+    pub quality: u32,
+    pub stack_size: u32,
+    pub stack_max: u32,
+    pub sockets: u32,
+    pub corrupted: bool,
+    pub unidentified: bool,
+    pub gem_level: u32,
+    pub area_level: u32,
+    pub local_stats: LocalItemStats,
+    pub waystone_tier: u32,
+    pub waystone_stats: WaystoneStats,
+    pub tablet_uses: u32,
+    pub tablet_canonical_en: Option<String>,
+    pub tablet_canonical_cn: Option<String>,
+    pub implicits: Vec<ParsedModLine>,
+    pub explicits: Vec<ParsedModLine>,
+    pub fractured: Vec<ParsedModLine>,
+    pub enchants: Vec<ParsedModLine>,
+    pub affinities: Vec<AffinityEntry>,
+}
+
+static AFFINITY_DB: Lazy<Vec<AffinityEntry>> = Lazy::new(|| {
+    if let Some(p) = find_resource_file("affinity_data.json") {
+        if let Ok(raw) = fs::read_to_string(p) {
+            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                if let Some(arr) = v.get("entries").and_then(|e| e.as_array()) {
+                    return arr
+                        .iter()
+                        .filter_map(|e| serde_json::from_value::<AffinityEntry>(e.clone()).ok())
+                        .collect();
+                }
+            }
+        }
+    }
+    Vec::new()
+});
+
+pub fn lookup_pale_sovereign_affinity(line: &str) -> Option<AffinityEntry> {
+    let low = line.trim().to_lowercase();
+    if low.is_empty() {
+        return None;
+    }
+    for entry in AFFINITY_DB.iter() {
+        let en_low = entry.en.to_lowercase();
+        let cn_low = entry.cn.to_lowercase();
+        if (!en_low.is_empty() && low.contains(&en_low))
+            || (!cn_low.is_empty() && low.contains(&cn_low))
+        {
+            return Some(entry.clone());
+        }
+    }
+    None
+}
+
+/// Strips patch price tags (`=1.0D`, `◆`, `[L1]`, `[3.5D]`, `【...】`, `(10E)`, CSD badges, `<markup>{...}`)
+/// while strictly preserving `(Tier 15)`, `（15 阶）`, `(Level 20)`.
+pub fn strip_all_patch_tags(text: &str) -> String {
+    static INVISIBLE_RE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"[\u{0000}-\u{0008}\u{000b}\u{000c}\u{000e}-\u{001f}\u{007f}-\u{009f}\u{00ad}\u{200b}-\u{200f}\u{2028}-\u{202f}\u{2060}-\u{206f}\u{e000}-\u{f8ff}\u{fe00}-\u{fe0f}\u{feff}\u{fffc}]+").unwrap()
+    });
+    static MARKUP_UNWRAP_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"<[a-zA-Z0-9_:(),\-\s]+>\{\{?(.*?)\}?\}").unwrap());
+    static UNPAIRED_ANGLE_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"<[a-zA-Z][a-zA-Z0-9_:(),\-\s/\.]{0,60}>").unwrap());
+    static LEAD_DECOR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[◆★✦●▪▫•♦❖◈]+\s*").unwrap());
+    static HDR_TP_PREF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^【[^】]{1,24}】\s*").unwrap());
+    static HDR_BRACKET_PREF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\[[^\[\]|]{1,40}\]\s*").unwrap());
+    static HDR_EQUALS_SUFF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*=[^=\[\]|]{1,40}$").unwrap());
+    static HDR_BRACKET_SUFF_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*\[[^\[\]|]{1,40}\]$").unwrap());
+    static HDR_TP_SUFF_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?i)(?:\s*[\(（]\s*<?\d+(?:\.\d+)?[DCE]\s*[\)）]|\s*【[^】]{1,24}】)$").unwrap());
+    static CSD_BADGE_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心|自定|BD)[^\[\]|]{1,40}\]").unwrap());
+    static MOD_TRAIL_BRACKET_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"\s*\[[^\[\]|]{1,40}\]\s*$").unwrap());
+    static BRACKET_PIPE_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"\[[^|\]]+\|([^\]]+)\]").unwrap());
+    static SEP_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[-–—─━]{4,}$").unwrap());
+    static MULTI_SPACE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s{2,}").unwrap());
+
+    let mut out_lines = Vec::new();
+    let mut in_header = true;
+    for ln in text.replace("\r\n", "\n").split('\n') {
+        if SEP_RE.is_match(ln.trim()) {
+            in_header = false;
+            out_lines.push("--------".to_string());
+            continue;
+        }
+        let s = INVISIBLE_RE.replace_all(ln, "");
+        let s = MARKUP_UNWRAP_RE.replace_all(&s, "$1");
+        let mut s = UNPAIRED_ANGLE_RE.replace_all(&s, " ").to_string();
+
+        if in_header && !s.contains(':') && !s.contains('：') {
+            s = s.trim().to_string();
+            for _ in 0..3 {
+                let prev = s.clone();
+                s = LEAD_DECOR_RE.replace(&s, "").to_string();
+                s = HDR_TP_PREF_RE.replace(&s, "").to_string();
+                s = HDR_BRACKET_PREF_RE.replace(&s, "").to_string();
+                s = HDR_EQUALS_SUFF_RE.replace(&s, "").to_string();
+                s = HDR_BRACKET_SUFF_RE.replace(&s, "").to_string();
+                s = HDR_TP_SUFF_RE.replace(&s, "").to_string();
+                s = s.trim().to_string();
+                if s == prev {
+                    break;
+                }
+            }
+        } else {
+            s = CSD_BADGE_RE.replace_all(&s, " ").to_string();
+            for _ in 0..2 {
+                let s2 = MOD_TRAIL_BRACKET_RE.replace(&s, "").to_string();
+                if s2 == s {
+                    break;
+                }
+                s = s2;
+            }
+            s = BRACKET_PIPE_RE.replace_all(&s, "$1").to_string();
+        }
+        s = MULTI_SPACE_RE.replace_all(&s, " ").trim_end().to_string();
+        out_lines.push(s);
+    }
+    out_lines.join("\n").trim().to_string()
+}
+
+fn infer_trade2_category(item_class: &str, base_type: &str) -> String {
+    let ic = item_class.trim().to_lowercase();
+    let exact: &[(&str, &str)] = &[
+        ("bows", "weapon.bow"), ("弓", "weapon.bow"), ("弓类", "weapon.bow"), ("弓類", "weapon.bow"),
+        ("crossbows", "weapon.crossbow"), ("战弩", "weapon.crossbow"), ("十字弓", "weapon.crossbow"),
+        ("wands", "weapon.wand"), ("法杖", "weapon.wand"),
+        ("staves", "weapon.staff"), ("长杖", "weapon.staff"),
+        ("quarterstaves", "weapon.warstaff"), ("细杖", "weapon.warstaff"), ("节杖", "weapon.warstaff"),
+        ("sceptres", "weapon.sceptre"), ("权杖", "weapon.sceptre"), ("短杖", "weapon.sceptre"),
+        ("spears", "weapon.spear"), ("战矛", "weapon.spear"), ("长锋", "weapon.spear"),
+        ("one hand maces", "weapon.onemace"), ("单手锤", "weapon.onemace"),
+        ("two hand maces", "weapon.twomace"), ("双手锤", "weapon.twomace"),
+        ("one hand swords", "weapon.onesword"), ("单手剑", "weapon.onesword"),
+        ("two hand swords", "weapon.twosword"), ("双手剑", "weapon.twosword"),
+        ("one hand axes", "weapon.oneaxe"), ("单手斧", "weapon.oneaxe"),
+        ("two hand axes", "weapon.twoaxe"), ("双手斧", "weapon.twoaxe"),
+        ("claws", "weapon.claw"), ("爪", "weapon.claw"),
+        ("daggers", "weapon.dagger"), ("匕首", "weapon.dagger"),
+        ("flails", "weapon.flail"), ("连枷", "weapon.flail"),
+        ("talismans", "weapon.talisman"), ("魔符", "weapon.talisman"),
+        ("helmets", "armour.helmet"), ("头盔", "armour.helmet"),
+        ("body armours", "armour.chest"), ("胸甲", "armour.chest"),
+        ("gloves", "armour.gloves"), ("手套", "armour.gloves"),
+        ("boots", "armour.boots"), ("鞋子", "armour.boots"),
+        ("quivers", "armour.quiver"), ("箭袋", "armour.quiver"),
+        ("shields", "armour.shield"), ("盾牌", "armour.shield"), ("塔盾", "armour.shield"),
+        ("foci", "armour.focus"), ("法器", "armour.focus"),
+        ("bucklers", "armour.buckler"), ("轻盾", "armour.buckler"),
+        ("amulets", "accessory.amulet"), ("项链", "accessory.amulet"), ("护身符", "accessory.amulet"),
+        ("rings", "accessory.ring"), ("戒指", "accessory.ring"),
+        ("belts", "accessory.belt"), ("腰带", "accessory.belt"),
+        ("jewels", "jewel"), ("珠宝", "jewel"), ("珠寶", "jewel"),
+        ("life flasks", "flask.life"), ("生命药剂", "flask.life"),
+        ("mana flasks", "flask.mana"), ("魔力药剂", "flask.mana"),
+        ("charms", "flask.charm"), ("咒符", "flask.charm"), ("护符", "flask.charm"),
+        ("waystones", "map.waystone"), ("引路石", "map.waystone"), ("换界石", "map.waystone"), ("換界石", "map.waystone"),
+        ("tablet", "map.tablet"), ("tablets", "map.tablet"), ("碑牌", "map.tablet"), ("石板", "map.tablet"), ("先驱碑牌", "map.tablet"),
+        ("expedition logbooks", "map.logbook"), ("探险日志", "map.logbook"),
+        ("trial coins", "map.barya"), ("试炼币", "map.barya"),
+        ("inscribed ultimatum", "map.ultimatum"), ("最后通牒雕刻", "map.ultimatum"),
+        ("omens", "currency.omen"), ("预兆", "currency.omen"),
+        ("stackable currency", "currency"), ("可堆叠通货", "currency"), ("通货", "currency"),
+        ("skill gems", "gem.activegem"), ("技能宝石", "gem.activegem"),
+        ("support gems", "gem.supportgem"), ("辅助宝石", "gem.supportgem"),
+        ("spirit gems", "gem.metagem"), ("精魂宝石", "gem.metagem"),
+    ];
+    for &(k, v) in exact {
+        if ic == k || (!ic.is_empty() && ic.contains(k)) {
+            return v.to_string();
+        }
+    }
+    let bt = base_type.to_lowercase();
+    if bt.contains("waystone") || bt.contains("引路石") || bt.contains("换界石") || bt.contains("換界石") {
+        return "map.waystone".to_string();
+    }
+    if bt.contains("tablet") || bt.contains("碑牌") || bt.contains("石板") {
+        return "map.tablet".to_string();
+    }
+    if bt.contains("crossbow") || bt.contains("战弩") || bt.contains("十字弓") {
+        return "weapon.crossbow".to_string();
+    }
+    if bt.contains("bow") || bt.contains("弓") {
+        return "weapon.bow".to_string();
+    }
+    if bt.contains("wand") || bt.contains("法杖") {
+        return "weapon.wand".to_string();
+    }
+    if bt.contains("amulet") || bt.contains("项链") || bt.contains("护身符") {
+        return "accessory.amulet".to_string();
+    }
+    if bt.contains("ring") || bt.contains("戒指") {
+        return "accessory.ring".to_string();
+    }
+    if bt.contains("belt") || bt.contains("腰带") {
+        return "accessory.belt".to_string();
+    }
+    if bt.contains("boots") || bt.contains("靴") || bt.contains("鞋") {
+        return "armour.boots".to_string();
+    }
+    if bt.contains("diamond") || bt.contains("宝钻") || bt.contains("jewel") || bt.contains("珠宝") {
+        return "jewel".to_string();
+    }
+    String::new()
+}
+
+fn detect_canonical_tablet(name: &str, base: &str) -> Option<(&'static str, &'static str)> {
+    let blob = format!("{name} {base}").to_lowercase();
+    let table: &[(&[&str], &str, &str)] = &[
+        (&["breach", "裂隙", "裂痕"], "Breach Tablet", "裂隙碑牌"),
+        (&["ritual", "祭祀", "仪式", "儀式", "驱灵"], "Ritual Tablet", "祭祀碑牌"),
+        (&["delirium", "迷雾", "迷霧", "谵妄", "譫妄", "惊悸"], "Delirium Tablet", "迷雾碑牌"),
+        (&["expedition", "探险", "探險", "先祖"], "Expedition Tablet", "探险碑牌"),
+        (&["overseer", "霸主", "总督", "總督", "首领"], "Overseer Tablet", "霸主碑牌"),
+        (&["irradiated", "辐照", "輻照"], "Irradiated Tablet", "辐照碑牌"),
+        (&["abyss", "深渊", "深淵"], "Abyss Tablet", "深渊碑牌"),
+        (&["temple", "神庙", "神廟", "瓦尔"], "Temple Tablet", "神庙碑牌"),
+    ];
+    for &(kws, en, cn) in table {
+        if kws.iter().any(|k| blob.contains(k)) {
+            return Some((en, cn));
+        }
+    }
+    if blob.contains("tablet") || blob.contains("碑牌") || blob.contains("石板") {
+        return Some(("Irradiated Tablet", "辐照碑牌"));
+    }
+    None
+}
+
+fn grade_mod_line(clean: &str, tier: Option<u32>, kind: &str) -> String {
+    let low = clean.to_lowercase();
+    let mut score: i32 = 20;
+    if low.contains("level of all")
+        || low.contains("技能等级")
+        || low.contains("所有技能")
+        || low.contains("quantity of items found")
+        || low.contains("物品数量")
+        || low.contains("movement speed")
+        || low.contains("移动速度")
+        || low.contains("additional arrow")
+        || low.contains("additional projectile")
+        || low.contains("额外发射")
+        || low.contains("spirit")
+        || low.contains("精魂")
+    {
+        score += 65;
+    } else if low.contains("critical")
+        || low.contains("暴击")
+        || low.contains("attack speed")
+        || low.contains("攻击速度")
+        || low.contains("cast speed")
+        || low.contains("施法速度")
+        || low.contains("maximum life")
+        || low.contains("最大生命")
+        || low.contains("生命上限")
+        || low.contains("all elemental resistances")
+        || low.contains("所有元素抗性")
+        || low.contains("chaos resistance")
+        || low.contains("混沌抗性")
+        || low.contains("rarity of items")
+        || low.contains("物品稀有度")
+    {
+        score += 40;
+    }
+    if let Some(t) = tier {
+        score += match t {
+            1 => 35,
+            2 => 25,
+            3 => 15,
+            _ => 0,
+        };
+    }
+    if kind == "fractured" {
+        score += 25;
+    }
+    if score >= 85 {
+        "S".to_string()
+    } else if score >= 58 {
+        "A".to_string()
+    } else if score >= 34 {
+        "B".to_string()
+    } else {
+        "C".to_string()
+    }
+}
+
+pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
+    let cleaned = strip_all_patch_tags(raw_text);
+    if cleaned.is_empty() {
+        return ParsedClipboardItem {
+            ok: false,
+            error: Some("剪贴板为空，请将鼠标悬停在游戏装备上按 Ctrl+D".to_string()),
+            ..Default::default()
+        };
+    }
+
+    let blocks: Vec<Vec<String>> = cleaned
+        .split("\n--------\n")
+        .map(|blk| {
+            blk.lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|b| !b.is_empty())
+        .collect();
+
+    if blocks.is_empty() {
+        return ParsedClipboardItem {
+            ok: false,
+            error: Some("未识别到有效的装备区块".to_string()),
+            ..Default::default()
+        };
+    }
+
+    let mut out = ParsedClipboardItem {
+        ok: true,
+        raw_cleaned: cleaned.clone(),
+        stack_size: 1,
+        stack_max: 1,
+        is_cn: cleaned.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+        ..Default::default()
+    };
+
+    // Parse header block
+    let mut name_lines: Vec<String> = Vec::new();
+    let mut rarity_raw = String::new();
+    for ln in &blocks[0] {
+        let low = ln.to_lowercase();
+        if low.starts_with("item class:")
+            || ln.starts_with("物品类别:")
+            || ln.starts_with("物品类别：")
+            || ln.starts_with("物品分类:")
+            || ln.starts_with("物品分类：")
+            || ln.starts_with("物品种类:")
+            || ln.starts_with("物品种类：")
+            || ln.starts_with("物品種類:")
+            || ln.starts_with("物品種類：")
+        {
+            if let Some((_, rhs)) = ln.split_once([':', '：']) {
+                out.item_class = rhs.trim().to_string();
+            }
+        } else if low.starts_with("rarity:")
+            || ln.starts_with("稀 有 度:")
+            || ln.starts_with("稀 有 度：")
+            || ln.starts_with("稀有度:")
+            || ln.starts_with("稀有度：")
+        {
+            if let Some((_, rhs)) = ln.split_once([':', '：']) {
+                rarity_raw = rhs.trim().to_string();
+            }
+        } else {
+            name_lines.push(ln.clone());
+        }
+    }
+
+    out.rarity = match rarity_raw.to_lowercase().as_str() {
+        "normal" | "普通" => "普通",
+        "magic" | "魔法" => "魔法",
+        "rare" | "稀有" => "稀有",
+        "unique" | "unique (foil)" | "传奇" | "傳奇" | "暗金" => "传奇",
+        "currency" | "通货" | "通貨" => "通货",
+        "gem" | "宝石" | "寶石" => "宝石",
+        _ => if rarity_raw.is_empty() { "稀有" } else { "稀有" },
+    }
+    .to_string();
+
+    out.name = name_lines.first().cloned().unwrap_or_default();
+    out.base_type = name_lines
+        .get(1)
+        .cloned()
+        .unwrap_or_else(|| out.name.clone());
+    out.trade2_category = infer_trade2_category(&out.item_class, &out.base_type);
+    if out.trade2_category.is_empty() {
+        out.trade2_category = infer_trade2_category("", &out.name);
+    }
+
+    // Header tier/tablet inference
+    if let Some(t) = parse_waystone_tier(&format!("{} {}", out.name, out.base_type)) {
+        out.waystone_tier = t;
+    }
+    if out.trade2_category == "map.tablet" {
+        if let Some((en, cn)) = detect_canonical_tablet(&out.name, &out.base_type) {
+            out.tablet_canonical_en = Some(en.to_string());
+            out.tablet_canonical_cn = Some(cn.to_string());
+        }
+    }
+
+    static ROLL_RANGE_RE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"\s*[\(（]\s*[+-]?\d+(?:\.\d+)?\s*[-–—~至到]\s*[+-]?\d+(?:\.\d+)?\s*[\)）]").unwrap()
+    });
+    static RNG_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(\d+(?:\.\d+)?)\s*[-–—~]\s*(\d+(?:\.\d+)?)").unwrap());
+    static NUM_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"[+-]?\d+(?:\.\d+)?").unwrap());
+    static ILVL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:item level|物品等级|物品等級)\s*[:：]\s*(\d+)").unwrap());
+    static QUAL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:quality|品质|品質)\s*[:：]\s*\+?(\d+)%").unwrap());
+    static STACK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:stack size|堆叠数量|堆疊數量)\s*[:：]\s*([\d,]+)(?:\s*/\s*([\d,]+))?").unwrap());
+    static SOCK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:sockets|插槽)\s*[:：]\s*(.+)$").unwrap());
+    static WST_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:waystone tier|引路石阶数|换界石阶级|換界石階級)\s*[:：]\s*(\d+)").unwrap());
+    static WS_IIR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:item rarity|物品稀有度)\s*[:：]\s*\+?(\d+)\s*%?").unwrap());
+    static WS_PACK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:monster pack size|pack size|怪物群规模|怪物群規模|怪物群落规模|怪物群大小)\s*[:：]\s*\+?(\d+)\s*%?").unwrap());
+    static WS_RARE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:monster rarity|rare monsters|怪物稀有度|稀有怪物)\s*[:：]\s*\+?(\d+)\s*%?").unwrap());
+    static WS_DROP_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:waystone drop chance|引路石掉落几率|引路石掉落率|换界石掉落几率|換界石掉落率)\s*[:：]\s*\+?(\d+)\s*%?").unwrap());
+    static WS_MAGIC_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:monster effectiveness|magic monsters|怪物效能|魔法怪物)\s*[:：]\s*\+?(\d+)\s*%?").unwrap());
+    static WS_REV_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:revives available|available revives|revives|复活次数|可用复活次数)\s*[:：]\s*\+?(\d+)").unwrap());
+    static TAB_USES_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:uses remaining|剩余使用次数|剩餘使用次數|剩余次数|剩餘次數)\s*[:：]\s*(\d+)").unwrap());
+    static AREA_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:area level|monster level|区域等级|怪物等级)\s*[:：]\s*(\d+)").unwrap());
+    static MOD_HDR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^\{\s*(prefix|suffix|前缀|后缀|前綴|後綴).*?(?:tier|等阶|等階|阶层|階層)\s*[:：]?\s*(\d+)").unwrap());
+    static PHYS_DMG_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:physical damage|物理伤害|物理傷害)\s*[:：]").unwrap());
+    static ELE_DMG_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:elemental damage|fire damage|cold damage|lightning damage|元素伤害|火焰伤害|冰霜伤害|冰冷伤害|闪电伤害)\s*[:：]").unwrap());
+    static CHAOS_DMG_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:chaos damage|混沌伤害|混沌傷害)\s*[:：]").unwrap());
+    static APS_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:attacks per second|每秒攻击次数|每秒攻擊次數|攻击速度)\s*[:：]").unwrap());
+    static CRIT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:critical hit chance|暴击率|暴击几率|基础暴击率)\s*[:：]").unwrap());
+    static RELOAD_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:reload time|装填时间|裝填時間)\s*[:：]").unwrap());
+    static AR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:armour|护甲|護甲)\s*[:：]").unwrap());
+    static EV_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:evasion rating|evasion|闪避值?|閃避值?)\s*[:：]").unwrap());
+    static ES_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:energy shield|能量护盾|能量護盾)\s*[:：]").unwrap());
+    static BLK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:block chance|格挡几率|格擋機率)\s*[:：]").unwrap());
+    static SPI_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:spirit|精魂)\s*[:：]").unwrap());
+    static SKIP_META_RE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"(?i)^(?:requirements|requires|demand|需求|需要|level|等级|等級|str|dex|int|力量|敏捷|智慧|right click|shift click|place into|can be used|右键点击|按住|放入|可以在|note:|备注:|grants skill:|赋予技能:)").unwrap()
+    });
+
+    let mut phys_avg = 0.0_f64;
+    let mut ele_avg = 0.0_f64;
+    let mut chaos_avg = 0.0_f64;
+
+    for blk in &blocks[1..] {
+        let mut cur_affix: Option<String> = None;
+        let mut cur_tier: Option<u32> = None;
+
+        for ln in blk {
+            let no_rng = ROLL_RANGE_RE.replace_all(ln, "").trim().to_string();
+            let low = no_rng.to_lowercase();
+
+            if let Some(c) = ILVL_RE.captures(&no_rng) {
+                out.ilvl = c[1].parse().unwrap_or(out.ilvl);
+                continue;
+            }
+            if let Some(c) = QUAL_RE.captures(&no_rng) {
+                out.quality = c[1].parse().unwrap_or(out.quality);
+                continue;
+            }
+            if let Some(c) = STACK_RE.captures(&no_rng) {
+                out.stack_size = c[1].replace(',', "").parse().unwrap_or(1).max(1);
+                if let Some(m2) = c.get(2) {
+                    out.stack_max = m2.as_str().replace(',', "").parse().unwrap_or(1).max(1);
+                }
+                continue;
+            }
+            if let Some(c) = SOCK_RE.captures(&no_rng) {
+                let cnt = c[1].split(|ch: char| ch.is_whitespace() || ch == '-').filter(|s| !s.is_empty()).count() as u32;
+                out.sockets = out.sockets.max(cnt);
+                continue;
+            }
+            if let Some(c) = WST_RE.captures(&no_rng) {
+                out.waystone_tier = out.waystone_tier.max(c[1].parse().unwrap_or(0));
+                continue;
+            }
+            if let Some(c) = WS_IIR_RE.captures(&no_rng) {
+                out.waystone_stats.iir = out.waystone_stats.iir.max(c[1].parse().unwrap_or(0));
+                continue;
+            }
+            if let Some(c) = WS_PACK_RE.captures(&no_rng) {
+                out.waystone_stats.packsize = out.waystone_stats.packsize.max(c[1].parse().unwrap_or(0));
+                continue;
+            }
+            if let Some(c) = WS_RARE_RE.captures(&no_rng) {
+                out.waystone_stats.rare_monsters = out.waystone_stats.rare_monsters.max(c[1].parse().unwrap_or(0));
+                continue;
+            }
+            if let Some(c) = WS_DROP_RE.captures(&no_rng) {
+                out.waystone_stats.drop_chance = out.waystone_stats.drop_chance.max(c[1].parse().unwrap_or(0));
+                continue;
+            }
+            if let Some(c) = WS_MAGIC_RE.captures(&no_rng) {
+                out.waystone_stats.magic_monsters = out.waystone_stats.magic_monsters.max(c[1].parse().unwrap_or(0));
+                continue;
+            }
+            if let Some(c) = WS_REV_RE.captures(&no_rng) {
+                out.waystone_stats.revives = c[1].parse().ok();
+                continue;
+            }
+            if let Some(c) = TAB_USES_RE.captures(&no_rng) {
+                out.tablet_uses = out.tablet_uses.max(c[1].parse().unwrap_or(0));
+                continue;
+            }
+            if let Some(c) = AREA_RE.captures(&no_rng) {
+                out.area_level = out.area_level.max(c[1].parse().unwrap_or(0));
+                continue;
+            }
+            if matches!(low.as_str(), "corrupted" | "已腐化" | "已污染" | "已汙染") {
+                out.corrupted = true;
+                continue;
+            }
+            if matches!(low.as_str(), "unidentified" | "未鉴定" | "未鑑定") {
+                out.unidentified = true;
+                continue;
+            }
+
+            // Local weapon / defense stats
+            if PHYS_DMG_RE.is_match(&no_rng) {
+                for rc in RNG_RE.captures_iter(&no_rng) {
+                    let a: f64 = rc[1].parse().unwrap_or(0.0);
+                    let b: f64 = rc[2].parse().unwrap_or(0.0);
+                    phys_avg += (a + b) / 2.0;
+                }
+                continue;
+            }
+            if ELE_DMG_RE.is_match(&no_rng) {
+                for rc in RNG_RE.captures_iter(&no_rng) {
+                    let a: f64 = rc[1].parse().unwrap_or(0.0);
+                    let b: f64 = rc[2].parse().unwrap_or(0.0);
+                    ele_avg += (a + b) / 2.0;
+                }
+                continue;
+            }
+            if CHAOS_DMG_RE.is_match(&no_rng) {
+                for rc in RNG_RE.captures_iter(&no_rng) {
+                    let a: f64 = rc[1].parse().unwrap_or(0.0);
+                    let b: f64 = rc[2].parse().unwrap_or(0.0);
+                    chaos_avg += (a + b) / 2.0;
+                }
+                continue;
+            }
+            let first_num = || NUM_RE.find(&no_rng).and_then(|m| m.as_str().parse::<f64>().ok()).unwrap_or(0.0);
+            if APS_RE.is_match(&no_rng) {
+                out.local_stats.aps = out.local_stats.aps.max(first_num());
+                continue;
+            }
+            if CRIT_RE.is_match(&no_rng) {
+                out.local_stats.crit = out.local_stats.crit.max(first_num());
+                continue;
+            }
+            if RELOAD_RE.is_match(&no_rng) {
+                out.local_stats.reload_time = out.local_stats.reload_time.max(first_num());
+                continue;
+            }
+            if AR_RE.is_match(&no_rng) {
+                out.local_stats.armour = out.local_stats.armour.max(first_num().round() as i32);
+                continue;
+            }
+            if EV_RE.is_match(&no_rng) {
+                out.local_stats.evasion = out.local_stats.evasion.max(first_num().round() as i32);
+                continue;
+            }
+            if ES_RE.is_match(&no_rng) {
+                out.local_stats.energy_shield = out.local_stats.energy_shield.max(first_num().round() as i32);
+                continue;
+            }
+            if BLK_RE.is_match(&no_rng) {
+                out.local_stats.block = out.local_stats.block.max(first_num());
+                continue;
+            }
+            if SPI_RE.is_match(&no_rng) {
+                out.local_stats.spirit = out.local_stats.spirit.max(first_num().round() as i32);
+                continue;
+            }
+
+            // PoE2 advanced mod header `{ Prefix Modifier "..." (Tier: 1) }`
+            if let Some(hc) = MOD_HDR_RE.captures(ln) {
+                let kind_tok = hc[1].to_lowercase();
+                cur_affix = Some(if kind_tok.starts_with('p') || kind_tok.starts_with('前') {
+                    "prefix".to_string()
+                } else {
+                    "suffix".to_string()
+                });
+                cur_tier = hc[2].parse::<u32>().ok();
+                continue;
+            }
+
+            if SKIP_META_RE.is_match(&no_rng) || out.rarity == "通货" {
+                continue;
+            }
+            // Skip flavor text quotes
+            if (no_rng.starts_with('"') && no_rng.ends_with('"'))
+                || (no_rng.starts_with('“') && no_rng.ends_with('”'))
+            {
+                continue;
+            }
+
+            let kind = if low.contains("(implicit)") || no_rng.contains("（基底）") || no_rng.contains("(基底)") {
+                "implicit"
+            } else if low.contains("(fractured)") || no_rng.contains("（破裂）") || no_rng.contains("(破裂)") || no_rng.contains("（破碎）") {
+                "fractured"
+            } else if low.contains("(enchant)") || no_rng.contains("（附魔）") || no_rng.contains("(附魔)") {
+                "enchant"
+            } else if low.contains("(desecrated)") || no_rng.contains("（亵渎）") || no_rng.contains("(亵渎)") {
+                "desecrated"
+            } else if low.contains("(rune)") || no_rng.contains("（符文）") {
+                "rune"
+            } else {
+                "explicit"
+            };
+
+            static TAG_STRIP_RE: Lazy<Regex> = Lazy::new(|| {
+                Regex::new(r"(?i)\s*[\(（](?:implicit|fractured|enchant|desecrated|rune|crafted|augmented|基底|破裂|破碎|附魔|亵渎|符文|工艺)[\)）]\s*").unwrap()
+            });
+            let clean_mod = TAG_STRIP_RE.replace_all(&no_rng, "").trim().to_string();
+            if clean_mod.is_empty() {
+                continue;
+            }
+
+            let roll_val = {
+                let nums: Vec<f64> = NUM_RE
+                    .find_iter(&clean_mod)
+                    .filter_map(|m| m.as_str().parse::<f64>().ok())
+                    .collect();
+                if nums.len() >= 2 && RNG_RE.is_match(&clean_mod) {
+                    Some(round_dp((nums[0].abs() + nums[1].abs()) / 2.0, 2))
+                } else {
+                    nums.first().copied()
+                }
+            };
+
+            let affinity = lookup_pale_sovereign_affinity(&clean_mod);
+            let stat_id = affinity.as_ref().map(|a| a.stat_id.clone());
+            if let Some(ref aff) = affinity {
+                if !out.affinities.iter().any(|x| x.stat_id == aff.stat_id) {
+                    out.affinities.push(aff.clone());
+                }
+            }
+
+            let parsed_mod = ParsedModLine {
+                raw: ln.clone(),
+                clean: clean_mod.clone(),
+                kind: kind.to_string(),
+                affix: cur_affix.clone(),
+                tier: cur_tier,
+                roll_val,
+                value_grade: grade_mod_line(&clean_mod, cur_tier, kind),
+                stat_id,
+                affinity,
+            };
+
+            match kind {
+                "implicit" => out.implicits.push(parsed_mod),
+                "fractured" => {
+                    out.fractured.push(parsed_mod.clone());
+                    out.explicits.push(parsed_mod);
+                }
+                "enchant" => out.enchants.push(parsed_mod),
+                _ => out.explicits.push(parsed_mod),
+            }
+        }
+    }
+
+    // Finalize DPS calculation
+    let eff_aps = if out.local_stats.aps > 0.0 {
+        out.local_stats.aps
+    } else if out.local_stats.reload_time > 0.0 {
+        1.0 / out.local_stats.reload_time.max(0.35)
+    } else {
+        0.0
+    };
+    if eff_aps > 0.0 {
+        out.local_stats.pdps = round_dp(phys_avg * eff_aps, 1);
+        out.local_stats.edps = round_dp(ele_avg * eff_aps, 1);
+        out.local_stats.cdps = round_dp(chaos_avg * eff_aps, 1);
+        out.local_stats.total_dps =
+            round_dp(out.local_stats.pdps + out.local_stats.edps + out.local_stats.cdps, 1);
+    }
+
+    out
+}
+
+// ============================================================================
+// 3. Denoised Price Histogram + Seller Deduplication
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TradeListingRow {
+    pub id: String,
+    pub account: String,
+    pub price_amount: f64,
+    pub price_currency: String,
+    pub exalted_eq: f64,
+    pub divine_eq: f64,
+    pub indexed: String,
+    pub is_instant: bool,
+    pub suspect: bool,
+    pub suspect_reason: String,
+    pub item_name_cn: String,
+    pub item_type_cn: String,
+    pub item_name_en: String,
+    pub item_type_en: String,
+    pub whisper: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistogramBar {
+    pub label: String,
+    pub count: usize,
+    pub pct: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SellTierAdvice {
+    pub label: String,
+    pub price: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DenoisedPriceSummary {
+    pub total_listings: usize,
+    pub unique_sellers: usize,
+    pub suspect_count: usize,
+    pub min_ex: f64,
+    pub median_ex: f64,
+    pub fair_min_ex: f64,
+    pub fair_median_ex: f64,
+    pub fair_min_div: f64,
+    pub fair_median_div: f64,
+    pub denoise_warning: String,
+    pub histogram: Vec<HistogramBar>,
+    pub sell_fast: Option<SellTierAdvice>,
+    pub sell_normal: Option<SellTierAdvice>,
+    pub sell_patient: Option<SellTierAdvice>,
+}
+
+fn format_price_label(ex_val: f64, d2e: f64) -> (String, String) {
+    let div_v = ex_val / d2e.max(1.0);
+    if div_v >= 0.85 {
+        let r = if div_v >= 2.0 {
+            (div_v * 10.0).round() / 10.0
+        } else {
+            round_dp(div_v, 2)
+        };
+        let s = if (r - r.round()).abs() < 1e-6 {
+            format!("{}", r.round() as i64)
+        } else if div_v >= 2.0 {
+            format!("{r:.1}")
+        } else {
+            format!("{r:.2}")
+        };
+        (format!("{s} D"), format!("~b/o {s} divine"))
+    } else {
+        let ex_r = ex_val.round().max(1.0) as i64;
+        (format!("{ex_r} E"), format!("~b/o {ex_r} exalted"))
+    }
+}
+
+fn median(sorted: &[f64]) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let mid = sorted.len() / 2;
+    if sorted.len() % 2 == 0 {
+        (sorted[mid - 1] + sorted[mid]) / 2.0
+    } else {
+        sorted[mid]
+    }
+}
+
+/// Deduplicates multiple underpriced listings by the same seller, rejects price-fix outliers
+/// using a P60 anchor, and computes a 5-bar denoised histogram + 3-tier sell advice.
+pub fn denoise_and_build_histogram(listings: &mut [TradeListingRow], d2e: f64) -> DenoisedPriceSummary {
+    let mut prices: Vec<f64> = listings
+        .iter()
+        .map(|r| r.exalted_eq)
+        .filter(|&p| p > 0.0)
+        .collect();
+    if prices.is_empty() {
+        return DenoisedPriceSummary::default();
+    }
+    prices.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let raw_min = prices[0];
+    let raw_med = median(&prices);
+    let p60_idx = ((prices.len() as f64 * 0.60).floor() as usize).min(prices.len() - 1);
+    let anchor_p60 = prices[p60_idx];
+
+    // Count low listings per seller account
+    let mut acct_low_counts: HashMap<String, usize> = HashMap::new();
+    let mut unique_sellers_set: HashSet<String> = HashSet::new();
+    for row in listings.iter() {
+        let acct = row.account.trim().to_lowercase();
+        if !acct.is_empty() {
+            unique_sellers_set.insert(acct.clone());
+            if row.exalted_eq > 0.0 && row.exalted_eq < anchor_p60 * 0.72 {
+                *acct_low_counts.entry(acct).or_insert(0) += 1;
+            }
+        }
+    }
+
+    // Seller deduplication: only keep the first clean listing per seller in the fair price pool
+    let mut seen_seller_in_clean: HashSet<String> = HashSet::new();
+    let mut clean_prices: Vec<f64> = Vec::new();
+    let mut suspect_cnt = 0usize;
+
+    for row in listings.iter_mut() {
+        let p = row.exalted_eq;
+        let acct = row.account.trim().to_lowercase();
+        let mut reason = String::new();
+        if prices.len() >= 3 && p > 0.0 {
+            if p < anchor_p60 * 0.35 {
+                reason = "离群疑似钓鱼低价".to_string();
+            } else if prices.len() >= 4 {
+                if !acct.is_empty()
+                    && acct_low_counts.get(&acct).copied().unwrap_or(0) >= 2
+                    && p < anchor_p60 * 0.72
+                {
+                    reason = "同卖家多条压价".to_string();
+                } else if p < raw_med * 0.45 {
+                    reason = "离群疑似钓鱼低价".to_string();
+                }
+            }
+        }
+        if !reason.is_empty() {
+            row.suspect = true;
+            row.suspect_reason = reason;
+            suspect_cnt += 1;
+        } else if p > 0.0 {
+            row.suspect = false;
+            row.suspect_reason.clear();
+            if acct.is_empty() || seen_seller_in_clean.insert(acct) {
+                clean_prices.push(p);
+            }
+        }
+    }
+
+    let mut use_prices = if clean_prices.len() >= 2 { clean_prices } else { prices.clone() };
+    use_prices.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let fair_min = use_prices[0];
+    let fair_med = median(&use_prices);
+    let p75_idx = (((use_prices.len().saturating_sub(1)) as f64) * 0.75).round() as usize;
+    let fair_p75 = use_prices[p75_idx.min(use_prices.len() - 1)];
+
+    let (fast_p, fast_n) = format_price_label(fair_min * 0.92, d2e);
+    let (norm_p, norm_n) = format_price_label(fair_med, d2e);
+    let (high_p, high_n) = format_price_label(fair_p75.max(fair_med * 1.15), d2e);
+
+    // Build 5-bar denoised histogram
+    let mut histogram: Vec<HistogramBar> = Vec::new();
+    let lo_p = use_prices[0];
+    let hi_p = *use_prices.last().unwrap_or(&lo_p);
+    if hi_p <= lo_p * 1.05 {
+        let (lbl, _) = format_price_label(lo_p, d2e);
+        histogram.push(HistogramBar {
+            label: lbl,
+            count: use_prices.len(),
+            pct: 100,
+        });
+    } else {
+        let bins = 5usize;
+        let step = (hi_p - lo_p) / bins as f64;
+        let mut counts = vec![0usize; bins];
+        for &pv in &use_prices {
+            let bi = (((pv - lo_p) / step.max(1e-6)) as usize).min(bins - 1);
+            counts[bi] += 1;
+        }
+        let max_c = counts.iter().copied().max().unwrap_or(1).max(1);
+        for (i, &c) in counts.iter().enumerate() {
+            let mid = lo_p + step * (i as f64 + 0.5);
+            let (lbl, _) = format_price_label(mid, d2e);
+            let pct = if c > 0 {
+                (((c as f64 / max_c as f64) * 100.0).round() as u32).max(14)
+            } else {
+                0
+            };
+            histogram.push(HistogramBar { label: lbl, count: c, pct });
+        }
+    }
+
+    let warn = if suspect_cnt > 0 {
+        format!("已自动剔除 {suspect_cnt} 条疑似压价钓鱼单，真实成交参考约 {norm_p}")
+    } else {
+        String::new()
+    };
+
+    DenoisedPriceSummary {
+        total_listings: listings.len(),
+        unique_sellers: unique_sellers_set.len(),
+        suspect_count: suspect_cnt,
+        min_ex: round_dp(raw_min, 1),
+        median_ex: round_dp(raw_med, 1),
+        fair_min_ex: round_dp(fair_min, 1),
+        fair_median_ex: round_dp(fair_med, 1),
+        fair_min_div: round_dp(fair_min / d2e.max(1.0), 2),
+        fair_median_div: round_dp(fair_med / d2e.max(1.0), 2),
+        denoise_warning: warn,
+        histogram,
+        sell_fast: Some(SellTierAdvice { label: "秒出价".to_string(), price: fast_p, note: fast_n }),
+        sell_normal: Some(SellTierAdvice { label: "均价".to_string(), price: norm_p, note: norm_n }),
+        sell_patient: Some(SellTierAdvice { label: "高挂".to_string(), price: high_p, note: high_n }),
+    }
+}
+
+// ============================================================================
+// 4. Offline Chinese Market Search Engine (ALL 6 Operators: AND/NOT/IF/COUNT/WEIGHT/WEIGHT2)
+// ============================================================================
+
+fn deserialize_bool_or_int<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Value::deserialize(deserializer)?;
+    Ok(match v {
+        Value::Bool(b) => b,
+        Value::Number(n) => n.as_i64().unwrap_or(0) != 0,
+        Value::String(s) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes"),
+        _ => false,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketDictItem {
+    #[serde(default)]
+    pub g: String,
+    #[serde(default)]
+    pub n: String,
+    #[serde(default)]
+    pub t: String,
+    #[serde(default)]
+    pub cn: String,
+    #[serde(default)]
+    pub nc: String,
+    #[serde(default)]
+    pub tc: String,
+    #[serde(default, deserialize_with = "deserialize_bool_or_int")]
+    pub u: bool,
+    #[serde(default)]
+    pub d: String,
+    #[serde(default)]
+    pub a: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketDictStat {
+    pub id: String,
+    #[serde(default)]
+    pub t: String,
+    #[serde(default)]
+    pub en: String,
+    #[serde(default)]
+    pub cn: String,
+    #[serde(default)]
+    pub cn_alt: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatFilterSpec {
+    pub id: String,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub weight: Option<f64>,
+    #[serde(default)]
+    pub disabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatGroupSpec {
+    /// All 6 official Trade2 operators: "and" | "not" | "if" | "count" | "weight" | "weight2"
+    #[serde(rename = "type", default = "default_and")]
+    pub group_type: String,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub filters: Vec<StatFilterSpec>,
+}
+
+fn default_and() -> String { "and".to_string() }
+
+pub struct OfflineMarketIndex {
+    pub items: Vec<MarketDictItem>,
+    pub stats: Vec<MarketDictStat>,
+    pub en_to_cn_item: HashMap<String, String>,
+    pub stats_by_id: HashMap<String, MarketDictStat>,
+}
+
+impl OfflineMarketIndex {
+    pub fn load() -> Self {
+        let mut items: Vec<MarketDictItem> = Vec::new();
+        let mut stats: Vec<MarketDictStat> = Vec::new();
+        let mut en_to_cn_item: HashMap<String, String> = HashMap::new();
+        let mut stats_by_id: HashMap<String, MarketDictStat> = HashMap::new();
+
+        if let Some(p) = find_resource_file("trade2_items_map.json") {
+            if let Ok(raw) = fs::read_to_string(p) {
+                if let Ok(parsed) = serde_json::from_str::<Vec<MarketDictItem>>(&raw) {
+                    for it in parsed {
+                        if !it.n.is_empty() && (!it.nc.is_empty() || !it.cn.is_empty()) {
+                            let val = if !it.nc.is_empty() { it.nc.clone() } else { it.cn.clone() };
+                            en_to_cn_item.entry(it.n.to_lowercase()).or_insert(val);
+                        }
+                        if !it.t.is_empty() && (!it.tc.is_empty() || !it.cn.is_empty()) {
+                            let val = if !it.tc.is_empty() { it.tc.clone() } else { it.cn.clone() };
+                            en_to_cn_item.entry(it.t.to_lowercase()).or_insert(val);
+                        }
+                        items.push(it);
+                    }
+                }
+            }
+        }
+
+        if let Some(p) = find_resource_file("trade2_stats_map.json") {
+            if let Ok(raw) = fs::read_to_string(p) {
+                if let Ok(parsed) = serde_json::from_str::<Vec<MarketDictStat>>(&raw) {
+                    for st in parsed {
+                        if !st.id.is_empty() {
+                            stats_by_id.insert(st.id.clone(), st.clone());
+                            stats.push(st);
+                        }
+                    }
+                }
+            }
+        }
+
+        Self {
+            items,
+            stats,
+            en_to_cn_item,
+            stats_by_id,
+        }
+    }
+
+    pub fn translate_item(&self, en: &str) -> String {
+        let s = en.trim();
+        if s.is_empty() || s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)) {
+            return s.to_string();
+        }
+        self.en_to_cn_item
+            .get(&s.to_lowercase())
+            .cloned()
+            .unwrap_or_else(|| s.to_string())
+    }
+
+    pub fn suggest_items(&self, query: &str, limit: usize, category_group: &str) -> Vec<Value> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let tokens: Vec<String> = q
+            .split(|c: char| c.is_whitespace() || c == '·' || c == ',' || c == '/')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.replace("换界石", "引路石").replace("石板", "碑牌"))
+            .collect();
+        let cg = category_group.split('.').next().unwrap_or("").to_lowercase();
+
+        let mut scored: Vec<(i32, &MarketDictItem)> = Vec::new();
+        for it in &self.items {
+            if !cg.is_empty() && it.g.to_lowercase() != cg {
+                continue;
+            }
+            let hay = format!("{} {} {} {} {} {}", it.cn, it.nc, it.tc, it.a, it.n, it.t).to_lowercase();
+            if !tokens.iter().all(|tok| hay.contains(tok)) {
+                continue;
+            }
+            let mut sc = 200;
+            let cn_l = it.cn.to_lowercase();
+            let n_l = it.n.to_lowercase();
+            let t_l = it.t.to_lowercase();
+            if cn_l == q || n_l == q || t_l == q {
+                sc += 1000;
+            } else if cn_l.starts_with(&q) || n_l.starts_with(&q) || t_l.starts_with(&q) {
+                sc += 600;
+            }
+            if it.u {
+                sc += 80;
+            }
+            sc -= (it.cn.chars().count() as i32 * 2).min(120);
+            scored.push((sc, it));
+        }
+
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cn.len().cmp(&b.1.cn.len())));
+        scored
+            .into_iter()
+            .take(limit.clamp(1, 40))
+            .map(|(_, it)| {
+                json!({
+                    "g": it.g,
+                    "name": it.n,
+                    "type": it.t,
+                    "cn": it.cn,
+                    "unique": it.u,
+                    "disc": it.d,
+                    "en": if it.n.is_empty() { it.t.clone() } else { format!("{} {}", it.n, it.t) }
+                })
+            })
+            .collect()
+    }
+
+    pub fn suggest_stats(&self, query: &str, limit: usize, stat_type: &str) -> Vec<Value> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        const SYNONYMS: &[(&str, &str)] = &[
+            ("移速", "移动速度"), ("攻速", "攻击速度"), ("施速", "施法速度"),
+            ("爆率", "暴击几率"), ("暴率", "暴击几率"), ("爆伤", "暴击伤害"),
+            ("血量", "生命上限"), ("最大生命", "生命上限"), ("蓝量", "魔力上限"),
+            ("火抗", "火焰抗性"), ("冰抗", "冰霜抗性"), ("电抗", "闪电抗性"),
+            ("混抗", "混沌抗性"), ("全抗", "所有元素抗性"), ("总抗", "总元素抗性"),
+            ("护盾", "能量护盾"), ("es", "能量护盾"), ("精神", "精魂"),
+            ("渎灵", "亵渎"), ("破裂", "分裂"), ("换界石", "引路石"),
+        ];
+        let raw_tokens: Vec<&str> = q.split(|c: char| c.is_whitespace() || c == ',' || c == '/').filter(|s| !s.is_empty()).collect();
+        let expanded: Vec<Vec<String>> = raw_tokens
+            .iter()
+            .map(|&tok| {
+                let mut alts = vec![tok.to_string()];
+                for &(a, b) in SYNONYMS {
+                    if tok == a || tok.contains(a) {
+                        alts.push(tok.replace(a, b));
+                    }
+                }
+                alts
+            })
+            .collect();
+
+        let want_t = stat_type.trim().to_lowercase();
+        let mut scored: Vec<(i32, &MarketDictStat)> = Vec::new();
+        for st in &self.stats {
+            if st.en.to_uppercase().starts_with("DNT") || st.en.to_uppercase().contains("[DNT") {
+                continue;
+            }
+            if !want_t.is_empty() && st.t.to_lowercase() != want_t {
+                continue;
+            }
+            let cn_l = format!("{} {}", st.cn, st.cn_alt).to_lowercase();
+            let en_l = st.en.to_lowercase();
+            let ok = expanded
+                .iter()
+                .all(|alts| alts.iter().any(|a| cn_l.contains(a) || en_l.contains(a)));
+            if !ok {
+                continue;
+            }
+            let mut sc = match st.t.as_str() {
+                "pseudo" => 120,
+                "explicit" => 110,
+                "implicit" => 95,
+                "enchant" => 85,
+                _ => 60,
+            };
+            if cn_l.contains(&q) {
+                sc += 180;
+            } else if en_l.contains(&q) {
+                sc += 140;
+            }
+            sc -= (st.cn.chars().count() as i32 * 3).min(130);
+            scored.push((sc, st));
+        }
+
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cn.len().cmp(&b.1.cn.len())));
+        scored
+            .into_iter()
+            .take(limit.clamp(1, 40))
+            .map(|(_, st)| {
+                json!({
+                    "id": st.id,
+                    "t": st.t,
+                    "cn": st.cn,
+                    "en": st.en
+                })
+            })
+            .collect()
+    }
+}
+
+/// Builds a 100% official GGG/Tencent PoE2 Trade2 search JSON payload supporting ALL 6 stat operators:
+/// `and`, `not`, `if`, `count`, `weight`, `weight2`.
+pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMarketIndex) -> Value {
+    let is_cn = realm.eq_ignore_ascii_case("cn");
+    let status = if is_cn {
+        "securable"
+    } else {
+        match params.get("status").and_then(|v| v.as_str()).unwrap_or("available") {
+            s @ ("available" | "securable" | "onlineleague" | "online" | "any") => s,
+            _ => "available",
+        }
+    };
+
+    let mut query = serde_json::Map::new();
+    query.insert("status".to_string(), json!({ "option": status }));
+
+    let mut item_name = params.get("item_name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let mut item_type = params.get("item_type").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let term = params.get("term").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+
+    if item_name.is_empty() && item_type.is_empty() && !term.is_empty() {
+        let sugs = idx.suggest_items(&term, 1, "");
+        if let Some(top) = sugs.first() {
+            item_name = top.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            item_type = top.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        } else {
+            query.insert("term".to_string(), json!(term));
+        }
+    }
+    if is_cn {
+        if !item_name.is_empty() {
+            item_name = idx.translate_item(&item_name);
+        }
+        if !item_type.is_empty() {
+            item_type = idx.translate_item(&item_type);
+        }
+    }
+    if !item_name.is_empty() {
+        query.insert("name".to_string(), json!(item_name));
+    }
+    if !item_type.is_empty() {
+        query.insert("type".to_string(), json!(item_type));
+    }
+
+    // Build stat groups supporting ALL 6 operators: and / not / if / count / weight / weight2
+    let mut stats_arr: Vec<Value> = Vec::new();
+    if let Some(groups) = params.get("stat_groups").and_then(|v| v.as_array()) {
+        for g_val in groups {
+            let Ok(grp) = serde_json::from_value::<StatGroupSpec>(g_val.clone()) else {
+                continue;
+            };
+            if grp.disabled {
+                continue;
+            }
+            let gtype = match grp.group_type.to_lowercase().as_str() {
+                t @ ("and" | "not" | "if" | "count" | "weight" | "weight2") => t.to_string(),
+                _ => "and".to_string(),
+            };
+            let is_weighted = gtype == "weight" || gtype == "weight2";
+            let mut filters_out: Vec<Value> = Vec::new();
+            for f in grp.filters {
+                if f.disabled || f.id.trim().is_empty() {
+                    continue;
+                }
+                let (sid, opt_val) = match f.id.split_once('|') {
+                    Some((id_part, opt_part)) => (id_part.trim(), Some(opt_part.trim())),
+                    None => (f.id.trim(), None),
+                };
+                let mut val_obj = serde_json::Map::new();
+                if let Some(opt_s) = opt_val {
+                    if let Ok(opt_n) = opt_s.parse::<i64>() {
+                        val_obj.insert("option".to_string(), json!(opt_n));
+                    } else {
+                        val_obj.insert("option".to_string(), json!(opt_s));
+                    }
+                }
+                if let Some(mn) = f.min {
+                    val_obj.insert("min".to_string(), json!(mn));
+                }
+                if let Some(mx) = f.max {
+                    val_obj.insert("max".to_string(), json!(mx));
+                }
+                if is_weighted {
+                    val_obj.insert("weight".to_string(), json!(f.weight.unwrap_or(1.0)));
+                }
+                let mut f_obj = serde_json::Map::new();
+                f_obj.insert("id".to_string(), json!(sid));
+                if !val_obj.is_empty() {
+                    f_obj.insert("value".to_string(), Value::Object(val_obj));
+                }
+                filters_out.push(Value::Object(f_obj));
+            }
+            if !filters_out.is_empty() {
+                let mut g_obj = serde_json::Map::new();
+                g_obj.insert("type".to_string(), json!(gtype));
+                g_obj.insert("filters".to_string(), Value::Array(filters_out));
+                if matches!(gtype.as_str(), "count" | "weight" | "weight2") {
+                    let mut gv = serde_json::Map::new();
+                    if let Some(mn) = grp.min {
+                        gv.insert("min".to_string(), json!(mn));
+                    }
+                    if let Some(mx) = grp.max {
+                        gv.insert("max".to_string(), json!(mx));
+                    }
+                    if !gv.is_empty() {
+                        g_obj.insert("value".to_string(), Value::Object(gv));
+                    }
+                }
+                stats_arr.push(Value::Object(g_obj));
+            }
+        }
+    }
+    if stats_arr.is_empty() {
+        stats_arr.push(json!({ "type": "and", "filters": [] }));
+    }
+    query.insert("stats".to_string(), Value::Array(stats_arr));
+
+    // Filters (type, equipment, map, misc, trade)
+    let mut filters = serde_json::Map::new();
+    let range_of = |mn_k: &str, mx_k: &str| -> Option<Value> {
+        let mut m = serde_json::Map::new();
+        if let Some(v) = params.get(mn_k).and_then(|x| x.as_f64()) {
+            m.insert("min".to_string(), json!(v));
+        }
+        if let Some(v) = params.get(mx_k).and_then(|x| x.as_f64()) {
+            m.insert("max".to_string(), json!(v));
+        }
+        if m.is_empty() { None } else { Some(Value::Object(m)) }
+    };
+
+    let mut tf = serde_json::Map::new();
+    if let Some(cat) = params.get("category").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        tf.insert("category".to_string(), json!({ "option": cat.trim() }));
+    }
+    if let Some(rar) = params.get("rarity").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        tf.insert("rarity".to_string(), json!({ "option": rar.trim() }));
+    }
+    if let Some(r) = range_of("ilvl_min", "ilvl_max") { tf.insert("ilvl".to_string(), r); }
+    if let Some(r) = range_of("quality_min", "quality_max") { tf.insert("quality".to_string(), r); }
+    if !tf.is_empty() {
+        filters.insert("type_filters".to_string(), json!({ "filters": tf }));
+    }
+
+    let mut ef = serde_json::Map::new();
+    for fk in ["dps", "pdps", "edps", "aps", "crit", "ar", "ev", "es", "ward", "block", "spirit", "rune_sockets"] {
+        if let Some(r) = range_of(&format!("{fk}_min"), &format!("{fk}_max")) {
+            ef.insert(fk.to_string(), r);
+        }
+    }
+    if !ef.is_empty() {
+        filters.insert("equipment_filters".to_string(), json!({ "filters": ef }));
+    }
+
+    let mut mf = serde_json::Map::new();
+    for fk in ["map_tier", "map_iir", "map_packsize", "map_rare_monsters", "map_bonus", "map_revives"] {
+        if let Some(r) = range_of(&format!("{fk}_min"), &format!("{fk}_max")) {
+            mf.insert(fk.to_string(), r);
+        }
+    }
+    if !mf.is_empty() {
+        filters.insert("map_filters".to_string(), json!({ "filters": mf }));
+    }
+
+    let mut trf = serde_json::Map::new();
+    let mut price_m = serde_json::Map::new();
+    if let Some(pc) = params.get("price_currency").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        price_m.insert("option".to_string(), json!(pc.trim()));
+    }
+    if let Some(v) = params.get("price_min").and_then(|x| x.as_f64()) { price_m.insert("min".to_string(), json!(v)); }
+    if let Some(v) = params.get("price_max").and_then(|x| x.as_f64()) { price_m.insert("max".to_string(), json!(v)); }
+    if !price_m.is_empty() {
+        trf.insert("price".to_string(), Value::Object(price_m));
+    }
+    if !trf.is_empty() {
+        filters.insert("trade_filters".to_string(), json!({ "filters": trf }));
+    }
+
+    if !filters.is_empty() {
+        query.insert("filters".to_string(), Value::Object(filters));
+    }
+
+    let sort_obj = match params.get("sort").and_then(|v| v.as_str()).unwrap_or("price_asc") {
+        "price_desc" => json!({ "price": "desc" }),
+        "indexed_desc" => json!({ "indexed": "desc" }),
+        "dps_desc" => json!({ "dps": "desc" }),
+        "pdps_desc" => json!({ "pdps": "desc" }),
+        "edps_desc" => json!({ "edps": "desc" }),
+        "es_desc" => json!({ "es": "desc" }),
+        "statgroup_0_desc" => json!({ "statgroup.0": "desc" }),
+        _ => json!({ "price": "asc" }),
+    };
+
+    json!({ "query": query, "sort": sort_obj })
+}
+
+// ============================================================================
+// 5. Dual-Realm Live Market Service (ETag + Timer + Push + Trade2 Live Check)
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketUpdatedPayload {
+    pub realm: String,
+    pub league: String,
+    pub updated_at: String,
+    pub d2e: f64,
+    pub d2c: f64,
+    pub is_custom_rate: bool,
+    pub item_count: usize,
+    pub items: Vec<Value>,
+    pub ticker_items: Vec<Value>,
+    pub watchlist_items: Vec<Value>,
+}
+
+#[derive(Clone)]
+pub struct MarketService {
+    http: reqwest::Client,
+    cfg: ConfigStore,
+    raw_market: Arc<RwLock<Value>>,
+    tablet_prices: Arc<RwLock<Value>>,
+    market_etag: Arc<RwLock<Option<String>>>,
+    tablet_etag: Arc<RwLock<Option<String>>>,
+    last_manual_refresh_ts: Arc<RwLock<u64>>,
+    offline_index: Arc<OnceCellIndex>,
+    scheduler_started: Arc<AtomicBool>,
+}
+
+struct OnceCellIndex(once_cell::sync::OnceCell<OfflineMarketIndex>);
+
+impl OnceCellIndex {
+    fn new() -> Self {
+        Self(once_cell::sync::OnceCell::new())
+    }
+    fn get(&self) -> &OfflineMarketIndex {
+        self.0.get_or_init(OfflineMarketIndex::load)
+    }
+}
+
+impl MarketService {
+    pub fn new(cfg: ConfigStore) -> Self {
+        let initial_cache = fs::read_to_string(get_market_cache_path())
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or_else(|| json!({ "items": [], "rates": { "divine_to_exalted": 180.0, "divine_to_chaos": 60.0 } }));
+
+        Self {
+            http: build_rustls_client(16),
+            cfg,
+            raw_market: Arc::new(RwLock::new(initial_cache)),
+            tablet_prices: Arc::new(RwLock::new(json!({}))),
+            market_etag: Arc::new(RwLock::new(None)),
+            tablet_etag: Arc::new(RwLock::new(None)),
+            last_manual_refresh_ts: Arc::new(RwLock::new(0)),
+            offline_index: Arc::new(OnceCellIndex::new()),
+            scheduler_started: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn index(&self) -> &OfflineMarketIndex {
+        self.offline_index.get()
+    }
+
+    fn now_secs() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+
+    fn raw_intl_rates(&self) -> (f64, f64) {
+        let snap = self.raw_market.read().unwrap_or_else(|e| e.into_inner());
+        let rates = snap.get("rates");
+        let de = rates
+            .and_then(|r| r.get("divine_to_exalted"))
+            .and_then(|v| v.as_f64())
+            .filter(|&v| v > 1.0)
+            .unwrap_or(180.0);
+        let dc = rates
+            .and_then(|r| r.get("divine_to_chaos"))
+            .and_then(|v| v.as_f64())
+            .filter(|&v| v > 1.0)
+            .unwrap_or(60.0);
+        (de, dc)
+    }
+
+    /// Computes effective market snapshot with 4-layer custom pricing applied for the active realm.
+    pub fn build_effective_snapshot(&self, realm_override: Option<&str>) -> MarketUpdatedPayload {
+        let c = self.cfg.get();
+        let realm = realm_override
+            .map(|r| if r.eq_ignore_ascii_case("cn") { "cn" } else { "global" })
+            .unwrap_or(&c.realm)
+            .to_string();
+        let cp = extract_realm_custom_prices(&c.price_patch_options, &realm);
+        let (intl_de, intl_dc) = self.raw_intl_rates();
+        let legacy_de = if realm == "cn" { c.cn_de_rate } else { 0.0 };
+        let legacy_mult = if realm == "cn" { c.cn_mult } else { 1.0 };
+        let (d2e, d2c, is_custom_rate) = resolve_effective_custom_rates(intl_de, intl_dc, &cp, legacy_de);
+
+        let raw_snap = self.raw_market.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let raw_items = raw_snap
+            .get("items")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let mut eff_items: Vec<Value> = Vec::with_capacity(raw_items.len() + cp.items.len());
+        let mut matched_custom_keys: HashSet<String> = HashSet::new();
+        let cp_idx = CustomItemsIndex::build(&cp.items);
+
+        for mut it in raw_items {
+            let en = it.get("name_en").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let cn = it.get("name_cn").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let cat = it
+                .get("category")
+                .or_else(|| it.get("group"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let raw_div = it.get("divine").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let raw_ex = it.get("exalted").and_then(|v| v.as_f64()).unwrap_or(0.0);
+
+            if cp.enabled {
+                if let Some((ck, _)) = cp_idx.lookup(&[&en, &cn]) {
+                    matched_custom_keys.insert(ck.to_string());
+                }
+            }
+
+            let res = resolve_item_price_with_custom(
+                &en, &cn, &cat, raw_div, raw_ex, intl_de, intl_dc, &cp, legacy_de, legacy_mult,
+            );
+            if let Some(obj) = it.as_object_mut() {
+                obj.insert("divine".to_string(), json!(res.divine));
+                obj.insert("chaos".to_string(), json!(res.chaos));
+                obj.insert("exalted".to_string(), json!(res.exalted));
+                obj.insert("price_source".to_string(), json!(res.source));
+                obj.insert("is_custom".to_string(), json!(res.is_custom));
+                obj.insert("suppressed".to_string(), json!(res.suppressed));
+            }
+            eff_items.push(it);
+        }
+
+        // Append user-added custom items not present in live feed
+        if cp.enabled {
+            for (k, entry) in &cp.items {
+                if matched_custom_keys.contains(k) {
+                    continue;
+                }
+                let (dv, cv, ev, sup) = entry_to_prices(entry, d2e, d2c);
+                eff_items.push(json!({
+                    "id": format!("custom::{}", normalize_price_item_key(k)),
+                    "name_en": if entry.name_en.is_empty() && k.is_ascii() { k.clone() } else { entry.name_en.clone() },
+                    "name_cn": if entry.name_cn.is_empty() { k.clone() } else { entry.name_cn.clone() },
+                    "category": if entry.category.is_empty() { "自定义物价".to_string() } else { entry.category.clone() },
+                    "divine": dv,
+                    "chaos": cv,
+                    "exalted": ev,
+                    "price_source": "custom_item",
+                    "is_custom": true,
+                    "suppressed": sup
+                }));
+            }
+        }
+
+        let pick_by_names = |wanted: &[String]| -> Vec<Value> {
+            let mut out = Vec::new();
+            for q in wanted {
+                let q_nk = normalize_price_item_key(q);
+                if let Some(hit) = eff_items.iter().find(|it| {
+                    let en = it.get("name_en").and_then(|v| v.as_str()).unwrap_or("");
+                    let cn = it.get("name_cn").and_then(|v| v.as_str()).unwrap_or("");
+                    normalize_price_item_key(en) == q_nk || normalize_price_item_key(cn) == q_nk
+                }) {
+                    out.push(hit.clone());
+                }
+            }
+            out
+        };
+
+        let ticker_items = pick_by_names(&c.live_price_ticker.pinned_items);
+        let watchlist_items = pick_by_names(&c.live_price_watchlist.pinned_items);
+
+        let updated_at = raw_snap
+            .get("updated_at")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+
+        MarketUpdatedPayload {
+            realm: realm.clone(),
+            league: c.active_league(Some(&realm)),
+            updated_at,
+            d2e,
+            d2c,
+            is_custom_rate,
+            item_count: eff_items.len(),
+            items: eff_items,
+            ticker_items,
+            watchlist_items,
+        }
+    }
+
+    /// Emits `"market-updated"` immediately to `main`, `ticker_overlay`, and `watchlist_overlay` (0ms push!).
+    pub fn push_market_event(&self, app: &AppHandle) -> MarketUpdatedPayload {
+        let payload = self.build_effective_snapshot(None);
+        for target in ["main", "ticker_overlay", "watchlist_overlay"] {
+            let _ = app.emit_to(target, "market-updated", &payload);
+        }
+        payload
+    }
+
+    /// Fetch live prices from `poe2lab.cc/api/market/prices` + `/api/workshop/tablet_prices` with ETag.
+    /// Enforces a 60-second cooldown for manual user refreshes.
+    pub async fn sync_market(
+        &self,
+        app: Option<&AppHandle>,
+        manual: bool,
+    ) -> Result<Value, String> {
+        let now = Self::now_secs();
+        if manual {
+            let last = *self.last_manual_refresh_ts.read().unwrap_or_else(|e| e.into_inner());
+            if now.saturating_sub(last) < 60 {
+                let rem = 60 - now.saturating_sub(last);
+                return Ok(json!({
+                    "ok": false,
+                    "cooldown": true,
+                    "cooldown_remaining_sec": rem,
+                    "error": format!("手动刷新冷却中，请 {rem} 秒后再试")
+                }));
+            }
+            *self.last_manual_refresh_ts.write().unwrap_or_else(|e| e.into_inner()) = now;
+        }
+
+        let base = self.cfg.get().server_url.trim_end_matches('/').to_string();
+        let url = format!("{base}/api/market/prices?limit=2000");
+
+        let mut req = self.http.get(&url).header(ACCEPT, "application/json");
+        if let Some(etag) = self.market_etag.read().unwrap_or_else(|e| e.into_inner()).clone() {
+            if let Ok(hv) = HeaderValue::from_str(&etag) {
+                req = req.header(IF_NONE_MATCH, hv);
+            }
+        }
+
+        let mut not_modified = false;
+        match req.send().await {
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                if status == 304 {
+                    not_modified = true;
+                } else if status == 200 {
+                    if let Some(et) = resp.headers().get("etag").and_then(|v| v.to_str().ok()) {
+                        *self.market_etag.write().unwrap_or_else(|e| e.into_inner()) = Some(et.to_string());
+                    }
+                    let txt = resp.text().await.unwrap_or_default();
+                    if let Ok(parsed) = serde_json::from_str::<Value>(&txt) {
+                        if parsed.get("items").and_then(|v| v.as_array()).is_some() {
+                            *self.raw_market.write().unwrap_or_else(|e| e.into_inner()) = parsed.clone();
+                            let cache_p = get_market_cache_path();
+                            if let Some(p) = cache_p.parent() {
+                                let _ = fs::create_dir_all(p);
+                            }
+                            let _ = fs::write(cache_p, txt);
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                if manual {
+                    return Ok(json!({ "ok": false, "error": format!("拉取行情失败：{e}") }));
+                }
+            }
+        }
+
+        // Also refresh `/api/workshop/tablet_prices` with ETag
+        let tab_url = format!("{base}/api/workshop/tablet_prices");
+        let mut tab_req = self.http.get(&tab_url).header(ACCEPT, "application/json");
+        if let Some(etag) = self.tablet_etag.read().unwrap_or_else(|e| e.into_inner()).clone() {
+            if let Ok(hv) = HeaderValue::from_str(&etag) {
+                tab_req = tab_req.header(IF_NONE_MATCH, hv);
+            }
+        }
+        if let Ok(resp) = tab_req.send().await {
+            if resp.status().as_u16() == 200 {
+                if let Some(et) = resp.headers().get("etag").and_then(|v| v.to_str().ok()) {
+                    *self.tablet_etag.write().unwrap_or_else(|e| e.into_inner()) = Some(et.to_string());
+                }
+                if let Ok(v) = resp.json::<Value>().await {
+                    *self.tablet_prices.write().unwrap_or_else(|e| e.into_inner()) = v;
+                }
+            }
+        }
+
+        let payload = if let Some(a) = app {
+            self.push_market_event(a)
+        } else {
+            self.build_effective_snapshot(None)
+        };
+
+        Ok(json!({
+            "ok": true,
+            "not_modified": not_modified,
+            "snapshot": payload
+        }))
+    }
+
+    pub fn get_tablet_prices(&self) -> Value {
+        self.tablet_prices.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Updates a single custom item price (or removes it when `value` is None) and pushes `"market-updated"` in 0ms!
+    pub fn set_custom_item_price(
+        &self,
+        app: &AppHandle,
+        realm: &str,
+        key: &str,
+        entry: Option<CustomPriceItemEntry>,
+    ) -> Result<MarketUpdatedPayload, String> {
+        let slot = if realm.eq_ignore_ascii_case("cn") { "cn" } else { "global" };
+        self.cfg.update_fn(|c| {
+            let mut cp = extract_realm_custom_prices(&c.price_patch_options, slot);
+            match entry {
+                Some(mut e) => {
+                    e.unit = normalize_unit(&e.unit).to_string();
+                    e.updated_at = Self::now_secs() as i64;
+                    cp.items.insert(key.trim().to_string(), e);
+                }
+                None => {
+                    cp.items.remove(key.trim());
+                }
+            }
+            cp.updated_at = Self::now_secs() as i64;
+            if let Some(ppo) = c.price_patch_options.as_object_mut() {
+                let cp_root = ppo
+                    .entry("custom_prices")
+                    .or_insert_with(|| json!({}));
+                if let Some(map) = cp_root.as_object_mut() {
+                    map.insert(slot.to_string(), serde_json::to_value(&cp).unwrap_or_else(|_| json!({})));
+                }
+            }
+        })?;
+        Ok(self.push_market_event(app))
+    }
+
+    pub fn set_custom_prices_config(
+        &self,
+        app: &AppHandle,
+        realm: &str,
+        mut cp: RealmCustomPrices,
+    ) -> Result<MarketUpdatedPayload, String> {
+        let slot = if realm.eq_ignore_ascii_case("cn") { "cn" } else { "global" };
+        cp.updated_at = Self::now_secs() as i64;
+        self.cfg.update_fn(|c| {
+            if let Some(ppo) = c.price_patch_options.as_object_mut() {
+                let cp_root = ppo.entry("custom_prices").or_insert_with(|| json!({}));
+                if let Some(map) = cp_root.as_object_mut() {
+                    map.insert(slot.to_string(), serde_json::to_value(&cp).unwrap_or_else(|_| json!({})));
+                }
+            }
+        })?;
+        Ok(self.push_market_event(app))
+    }
+
+    /// Starts the configurable background market refresh timer (Global: 5/15/30/60m, CN: 15/30/60m).
+    pub fn start_refresh_scheduler(&self, app: AppHandle) {
+        if self.scheduler_started.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let svc = self.clone();
+        tauri::async_runtime::spawn(async move {
+            // Initial startup sync
+            let _ = svc.sync_market(Some(&app), false).await;
+            loop {
+                let c = svc.cfg.get();
+                let mins = if c.realm == "cn" {
+                    c.live_price_watchlist.refresh_minutes_cn.max(15)
+                } else {
+                    c.live_price_watchlist.refresh_minutes_global.max(5)
+                };
+                tokio::time::sleep(Duration::from_secs(mins as u64 * 60)).await;
+                let _ = svc.sync_market(Some(&app), false).await;
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------------
+    // Trade2 Live API + Cloud Relay Fallback (`/api/desktop/trade2_relay`)
+    // ------------------------------------------------------------------------
+
+    fn currency_to_exalted(&self, cur: &str, amount: f64, d2e: f64, d2c: f64) -> f64 {
+        let e_per_c = d2e / d2c.max(1.0);
+        match cur.trim().to_lowercase().as_str() {
+            "divine" | "div" => amount * d2e,
+            "exalted" | "ex" => amount,
+            "chaos" | "c" => amount * e_per_c,
+            "mirror" => amount * d2e * 1000.0,
+            "annul" => amount * e_per_c * 3.0,
+            "vaal" | "regal" | "alch" => amount * 0.5,
+            _ => amount,
+        }
+    }
+
+    async fn call_trade2_relay(&self, relay_spec: Value) -> Result<Value, String> {
+        let c = self.cfg.get();
+        let url = format!("{}/api/desktop/trade2_relay", c.server_url.trim_end_matches('/'));
+        let mut req = self.http.post(&url).json(&relay_spec);
+        if !c.auth_token.trim().is_empty() {
+            req = req.header(AUTHORIZATION, format!("Bearer {}", c.auth_token.trim()));
+        }
+        let resp = req
+            .timeout(Duration::from_secs(14))
+            .send()
+            .await
+            .map_err(|e| format!("云端应急中转失败：{e}"))?;
+        let wrapped = resp.json::<Value>().await.map_err(|e| format!("解析中转响应失败：{e}"))?;
+        let status = wrapped.get("status").and_then(|v| v.as_u64()).unwrap_or(502);
+        if status == 200 {
+            Ok(wrapped.get("data").cloned().unwrap_or_else(|| json!({})))
+        } else {
+            Err(format!("云端中转上游返回 HTTP {status}"))
+        }
+    }
+
+    pub async fn execute_trade2_search(&self, params: Value) -> Result<Value, String> {
+        let c = self.cfg.get();
+        let realm = params
+            .get("realm")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&c.realm)
+            .to_string();
+        let is_cn = realm == "cn";
+        let league = params
+            .get("league")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| c.active_league(Some(&realm)));
+        let cookie = c.active_poesessid(Some(&realm));
+        let host = if is_cn {
+            "https://poe.game.qq.com"
+        } else {
+            "https://www.pathofexile.com"
+        };
+
+        let idx = self.index();
+        let body = build_trade2_search_payload(&params, &realm, idx);
+        let search_url = format!("{host}/api/trade2/search/poe2/{}", urlencoding::encode(&league));
+
+        let mut headers = HeaderMap::new();
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(
+            reqwest::header::USER_AGENT,
+            HeaderValue::from_str(&format!("PoE2LabOverlay/{APP_VERSION}")).unwrap_or_else(|_| HeaderValue::from_static("PoE2LabOverlay/3.0")),
+        );
+        if !cookie.is_empty() {
+            if let Ok(hv) = HeaderValue::from_str(&format!("POESESSID={cookie}")) {
+                headers.insert(COOKIE, hv);
+            }
+        }
+
+        let mut via_relay = false;
+        let search_data = match self
+            .http
+            .post(&search_url)
+            .headers(headers.clone())
+            .json(&body)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => {
+                resp.json::<Value>().await.map_err(|e| format!("解析搜索结果失败：{e}"))?
+            }
+            Ok(resp) if !is_cn && c.trade_cloud_fallback => {
+                let _ = resp.status();
+                via_relay = true;
+                self.call_trade2_relay(json!({
+                    "action": "search",
+                    "league": league,
+                    "body": body
+                }))
+                .await?
+            }
+            Err(_) if !is_cn && c.trade_cloud_fallback => {
+                via_relay = true;
+                self.call_trade2_relay(json!({
+                    "action": "search",
+                    "league": league,
+                    "body": body
+                }))
+                .await?
+            }
+            Ok(resp) => {
+                return Ok(json!({
+                    "ok": false,
+                    "error": format!("官方市集返回 HTTP {}（国服请先一键登录提取 POESESSID）", resp.status().as_u16())
+                }));
+            }
+            Err(e) => {
+                return Ok(json!({ "ok": false, "error": format!("连接官方市集失败：{e}") }));
+            }
+        };
+
+        let qid = search_data.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let total = search_data.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
+        let ids: Vec<String> = search_data
+            .get("result")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .take(10)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if qid.is_empty() || ids.is_empty() {
+            return Ok(json!({
+                "ok": true,
+                "realm": realm,
+                "league": league,
+                "query_id": qid,
+                "total": total,
+                "via_relay": via_relay,
+                "listings": [],
+                "summary": DenoisedPriceSummary::default()
+            }));
+        }
+
+        let fetch_data = if via_relay {
+            self.call_trade2_relay(json!({
+                "action": "fetch",
+                "query_id": qid,
+                "ids": ids
+            }))
+            .await?
+        } else {
+            let fetch_url = format!("{host}/api/trade2/fetch/{}?query={}", ids.join(","), urlencoding::encode(&qid));
+            match self.http.get(&fetch_url).headers(headers).timeout(Duration::from_secs(10)).send().await {
+                Ok(r) if r.status().is_success() => r.json::<Value>().await.unwrap_or_else(|_| json!({})),
+                _ if !is_cn && c.trade_cloud_fallback => {
+                    via_relay = true;
+                    self.call_trade2_relay(json!({
+                        "action": "fetch",
+                        "query_id": qid,
+                        "ids": ids
+                    }))
+                    .await?
+                }
+                _ => json!({ "result": [] }),
+            }
+        };
+
+        let eff = self.build_effective_snapshot(Some(&realm));
+        let mut rows: Vec<TradeListingRow> = Vec::new();
+        if let Some(entries) = fetch_data.get("result").and_then(|v| v.as_array()) {
+            for ent in entries {
+                let lst = ent.get("listing").unwrap_or(&Value::Null);
+                let item = ent.get("item").unwrap_or(&Value::Null);
+                let price = lst.get("price").unwrap_or(&Value::Null);
+                let amt = price.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let cur = price.get("currency").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let ex_eq = self.currency_to_exalted(&cur, amt, eff.d2e, eff.d2c);
+                let div_eq = round_dp(ex_eq / eff.d2e.max(1.0), 2);
+                let name_en = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let type_en = item
+                    .get("baseType")
+                    .or_else(|| item.get("typeLine"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let account = lst
+                    .get("account")
+                    .and_then(|a| a.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                rows.push(TradeListingRow {
+                    id: ent.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    account,
+                    price_amount: amt,
+                    price_currency: cur,
+                    exalted_eq: round_dp(ex_eq, 1),
+                    divine_eq: div_eq,
+                    indexed: lst.get("indexed").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    is_instant: lst.get("hideout_token").is_some()
+                        || lst.get("fee").and_then(|v| v.as_u64()).unwrap_or(0) > 0,
+                    suspect: false,
+                    suspect_reason: String::new(),
+                    item_name_cn: idx.translate_item(&name_en),
+                    item_type_cn: idx.translate_item(&type_en),
+                    item_name_en: name_en,
+                    item_type_en: type_en,
+                    whisper: lst.get("whisper").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                });
+            }
+        }
+
+        let summary = denoise_and_build_histogram(&mut rows, eff.d2e);
+        let portal_url = format!("{host}/trade2/search/poe2/{}/{}", urlencoding::encode(&league), qid);
+
+        Ok(json!({
+            "ok": true,
+            "realm": realm,
+            "league": league,
+            "query_id": qid,
+            "portal_url": portal_url,
+            "total": total,
+            "via_relay": via_relay,
+            "d2e": eff.d2e,
+            "d2c": eff.d2c,
+            "listings": rows,
+            "summary": summary
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_4_layer_cn_pricing_priority() {
+        let mut cp = RealmCustomPrices {
+            enabled: true,
+            de_rate: 220.0,
+            dc_rate: 70.0,
+            global_mult: 1.1,
+            ..Default::default()
+        };
+        cp.category_mults.insert("Omen".to_string(), 1.5);
+        cp.items.insert(
+            "Omen of Whittling".to_string(),
+            CustomPriceItemEntry {
+                value: 3.5,
+                unit: "D".to_string(),
+                name_cn: "消减预兆".to_string(),
+                name_en: "Omen of Whittling".to_string(),
+                ..Default::default()
+            },
+        );
+        cp.items.insert(
+            "Scroll of Wisdom".to_string(),
+            CustomPriceItemEntry {
+                value: 0.0,
+                unit: "E".to_string(),
+                name_cn: "知识卷轴".to_string(),
+                name_en: "Scroll of Wisdom".to_string(),
+                ..Default::default()
+            },
+        );
+
+        // Layer 1: fixed item override (matches even by Chinese name!)
+        let r1 = resolve_item_price_with_custom("Omen of Whittling", "消减预兆", "Omen", 2.0, 360.0, 180.0, 60.0, &cp, 0.0, 1.0);
+        assert_eq!(r1.source, "custom_item");
+        assert!((r1.divine - 3.5).abs() < 1e-4);
+        assert!((r1.exalted - 770.0).abs() < 0.1);
+
+        // Layer 1: zero value = suppressed
+        let r0 = resolve_item_price_with_custom("Scroll of Wisdom", "知识卷轴", "Currency", 0.01, 1.0, 180.0, 60.0, &cp, 0.0, 1.0);
+        assert!(r0.suppressed && r0.is_zero_override);
+
+        // Layer 2: category multiplier (1.5 * global 1.1 = 1.65x of 2.0D = 3.3D)
+        let r2 = resolve_item_price_with_custom("Omen of Light", "光明预兆", "Omen", 2.0, 360.0, 180.0, 60.0, &cp, 0.0, 1.0);
+        assert_eq!(r2.source, "custom_category");
+        assert!((r2.divine - 3.3).abs() < 1e-4);
+
+        // Layer 3: custom rate + global multiplier (1.1x of 1.0D = 1.1D at 220 E/D = 242 E)
+        let r3 = resolve_item_price_with_custom("Fracturing Orb", "破裂宝珠", "Currency", 1.0, 180.0, 180.0, 60.0, &cp, 0.0, 1.0);
+        assert_eq!(r3.source, "custom_rate");
+        assert!((r3.divine - 1.1).abs() < 1e-4);
+        assert!((r3.exalted - 242.0).abs() < 0.1);
+
+        // Layer 4: disabled custom pricing falls back to live server reference
+        let off = RealmCustomPrices { enabled: false, ..Default::default() };
+        let r4 = resolve_item_price_with_custom("Fracturing Orb", "破裂宝珠", "Currency", 1.0, 180.0, 180.0, 60.0, &off, 0.0, 1.0);
+        assert_eq!(r4.source, "global_ref");
+        assert!(!r4.is_custom);
+        assert!((r4.exalted - 180.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn item_parser_handles_patch_tags_en_weapon_waystone_tablet_and_affinity() {
+        // 1) EN Weapon with patch tags `◆`, `[L1]`, `=1.5D`
+        let bow = r#"Item Class: Bows
+Rarity: Rare
+◆ [L1] Gale Needle =1.5D
+[3.2D] Dualstring Bow
+--------
+Quality: +20% (augmented)
+Physical Damage: 120-240 (augmented)
+Elemental Damage: 40-80 (augmented)
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.50 (augmented)
+--------
+Sockets: S S
+--------
+Item Level: 82
+--------
+Bow Attacks fire an additional Arrow (implicit)
+--------
+{ Prefix Modifier "Merciless" (Tier: 1) }
+175% increased Physical Damage (fractured)
++4 to Level of all Projectile Skills [T1·核心]
+--------
+Corrupted"#;
+
+        let p_bow = parse_item_clipboard(bow);
+        assert!(p_bow.ok);
+        assert_eq!(p_bow.name, "Gale Needle");
+        assert_eq!(p_bow.base_type, "Dualstring Bow");
+        assert_eq!(p_bow.trade2_category, "weapon.bow");
+        assert_eq!(p_bow.ilvl, 82);
+        assert_eq!(p_bow.quality, 20);
+        assert_eq!(p_bow.sockets, 2);
+        assert!(p_bow.corrupted);
+        assert!((p_bow.local_stats.pdps - 270.0).abs() < 0.2);
+        assert!((p_bow.local_stats.edps - 90.0).abs() < 0.2);
+        assert!((p_bow.local_stats.total_dps - 360.0).abs() < 0.2);
+        assert_eq!(p_bow.implicits.len(), 1);
+        assert_eq!(p_bow.fractured.len(), 1);
+        assert_eq!(p_bow.explicits.len(), 2);
+        assert_eq!(p_bow.explicits[1].clean, "+4 to Level of all Projectile Skills");
+
+        // 2) CN Waystone with 4 core stats + preserved `(15 阶)`
+        let ws = r#"物品类别: 引路石
+稀 有 度: 稀有
+◆ 绝望疆域 =8E
+引路石（15 阶）
+--------
+引路石阶数: 15
+物品稀有度: +84% (augmented)
+怪物群规模: +36% (augmented)
+稀有怪物: +42% (augmented)
+引路石掉落几率: +245% (augmented)
+复活次数: 3
+--------
+物品等级: 80"#;
+
+        let p_ws = parse_item_clipboard(ws);
+        assert!(p_ws.ok);
+        assert_eq!(p_ws.trade2_category, "map.waystone");
+        assert_eq!(p_ws.waystone_tier, 15);
+        assert_eq!(p_ws.waystone_stats.iir, 84);
+        assert_eq!(p_ws.waystone_stats.packsize, 36);
+        assert_eq!(p_ws.waystone_stats.rare_monsters, 42);
+        assert_eq!(p_ws.waystone_stats.drop_chance, 245);
+        assert_eq!(p_ws.waystone_stats.revives, Some(3));
+
+        // 3) Tablet with Uses Remaining + canonical detection
+        let tab = r#"Item Class: Tablets
+Rarity: Magic
+[15E] Abundant Breach Tablet of the Crowd =15E
+--------
+Uses Remaining: 10
+--------
+7% increased Quantity of Items found in your Maps"#;
+
+        let p_tab = parse_item_clipboard(tab);
+        assert!(p_tab.ok);
+        assert_eq!(p_tab.trade2_category, "map.tablet");
+        assert_eq!(p_tab.tablet_uses, 10);
+        assert_eq!(p_tab.tablet_canonical_en.as_deref(), Some("Breach Tablet"));
+        assert_eq!(p_tab.tablet_canonical_cn.as_deref(), Some("裂隙碑牌"));
+
+        // 4) 97 Pale Sovereign Affinity lookup
+        let aff = r#"Item Class: Jewels
+Rarity: Unique
+Pale Sovereign's Demand
+Diamond
+--------
+Grants Lesser Molten Affinity"#;
+        let p_aff = parse_item_clipboard(aff);
+        assert!(p_aff.ok);
+        assert!(!AFFINITY_DB.is_empty(), "affinity_data.json should load 97 entries");
+        assert_eq!(AFFINITY_DB.len(), 97);
+        assert_eq!(p_aff.affinities.len(), 1);
+        assert_eq!(p_aff.affinities[0].stat_id, "explicit.stat_1867001943|1");
+    }
+
+    #[test]
+    fn offline_market_search_supports_all_six_operators_and_cn_autocomplete() {
+        let idx = OfflineMarketIndex::load();
+        assert!(idx.items.len() > 1000, "trade2_items_map.json should load");
+        assert!(idx.stats.len() > 1000, "trade2_stats_map.json should load");
+
+        let item_hits = idx.suggest_items("猎首", 5, "");
+        assert!(!item_hits.is_empty());
+        assert_eq!(item_hits[0]["name"], "Headhunter");
+
+        let stat_hits = idx.suggest_stats("移速", 5, "");
+        assert!(!stat_hits.is_empty());
+
+        let payload = build_trade2_search_payload(
+            &json!({
+                "category": "armour.boots",
+                "rarity": "rare",
+                "sort": "statgroup_0_desc",
+                "stat_groups": [
+                    { "type": "and", "filters": [{ "id": "explicit.stat_2250533757", "min": 35 }] },
+                    { "type": "not", "filters": [{ "id": "explicit.stat_1000000001" }] },
+                    { "type": "if", "filters": [{ "id": "explicit.stat_1000000002", "min": 10 }] },
+                    { "type": "count", "min": 2, "filters": [
+                        { "id": "explicit.stat_1", "min": 30 },
+                        { "id": "explicit.stat_2", "min": 30 }
+                    ] },
+                    { "type": "weight", "min": 100, "filters": [
+                        { "id": "pseudo.pseudo_total_life", "weight": 1.5 }
+                    ] },
+                    { "type": "weight2", "min": 80, "filters": [
+                        { "id": "pseudo.pseudo_total_elemental_resistance", "weight": 2.0 }
+                    ] }
+                ]
+            }),
+            "global",
+            &idx,
+        );
+
+        let groups = payload["query"]["stats"].as_array().unwrap();
+        let types: Vec<&str> = groups.iter().map(|g| g["type"].as_str().unwrap()).collect();
+        assert_eq!(types, vec!["and", "not", "if", "count", "weight", "weight2"]);
+        assert_eq!(groups[4]["filters"][0]["value"]["weight"], 1.5);
+        assert_eq!(groups[5]["filters"][0]["value"]["weight"], 2.0);
+        assert_eq!(payload["sort"]["statgroup.0"], "desc");
+    }
+
+    #[test]
+    fn denoise_rejects_price_fixers_and_builds_5_bar_histogram() {
+        let mut rows: Vec<TradeListingRow> = vec![
+            // Price fixer with 2 underpriced listings
+            ("fixer", 20.0), ("fixer", 25.0),
+            // Real market cluster around 180-260 E
+            ("s1", 180.0), ("s2", 190.0), ("s3", 200.0),
+            ("s4", 210.0), ("s5", 220.0), ("s6", 240.0), ("s7", 260.0),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (acct, ex))| TradeListingRow {
+            id: format!("id_{i}"),
+            account: acct.to_string(),
+            price_amount: ex,
+            price_currency: "exalted".to_string(),
+            exalted_eq: ex,
+            divine_eq: ex / 180.0,
+            indexed: String::new(),
+            is_instant: true,
+            suspect: false,
+            suspect_reason: String::new(),
+            item_name_cn: String::new(),
+            item_type_cn: String::new(),
+            item_name_en: String::new(),
+            item_type_en: String::new(),
+            whisper: String::new(),
+        })
+        .collect();
+
+        let summary = denoise_and_build_histogram(&mut rows, 180.0);
+        assert_eq!(summary.suspect_count, 2);
+        assert!(rows[0].suspect && rows[1].suspect);
+        assert_eq!(summary.histogram.len(), 5);
+        assert!(summary.fair_min_ex >= 180.0);
+        assert!(summary.sell_fast.is_some());
+        assert!(summary.sell_normal.is_some());
+        assert!(summary.sell_patient.is_some());
+    }
+}

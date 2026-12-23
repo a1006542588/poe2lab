@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "src-tauri",
+    "crates/*",
+]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2021"
+license = "MIT"
+authors = ["PoE2 Lab <support@poe2lab.cc>"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,59 @@
+[package]
+name = "poe2lab-desktop"
+version = "3.0.0"
+description = "PoE2 Lab Desktop Overlay v3 — Pure Rust Tauri v2 Runtime"
+authors = ["PoE2 Lab"]
+edition = "2021"
+
+[lib]
+name = "poe2lab_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "PoE2LabOverlay"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-opener = "2"
+
+# Pure Rust TLS (rustls + webpki-roots): 100% immune to Windows expired root SSL certs
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "gzip", "brotli"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+regex = "1"
+libloading = "0.8"
+arboard = "3"
+once_cell = "1"
+url = "2"
+urlencoding = "2"
+base64 = "0.22"
+poe2lab_engines = { path = "../crates/poe2lab_engines" }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+webview2-com = "0.39"
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,10 @@
+# Build artifacts & dependencies
+node_modules/
+dist/
+target/
+src-tauri/target/
+release_stage/
+release_out/
+*.log
+.DS_Store
+Thumbs.db

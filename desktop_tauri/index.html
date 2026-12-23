@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PoE2 Lab · 流放实验室 3.0</title>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var win = params.get('window');
+        if (win && win !== 'main') {
+          document.documentElement.setAttribute('data-window', win);
+          if (win !== 'market_overlay') {
+            document.documentElement.classList.add('is-transparent-overlay');
+          }
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
