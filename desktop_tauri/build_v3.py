@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.0.2"
+APP_VERSION = "3.0.3"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.0.2 彻底修复 Windows WebView2 子窗口死锁导致「一键获取国际服/国服 POESESSID 登录窗」及部分游戏内悬浮窗弹出空白页的问题：① 将全部创建原生 WebView2 子窗口的 Tauri 命令（一键登录窗 + 6 大游戏内浮窗）升级为异步线程调度，彻底消除 Windows 主线程 COM 回调死锁；② 加固 POESESSID 自动提取守卫：严防误抓未登录前的游客临时 Cookie，支持微信/QQ 扫码与 Steam/GGG 登录后精准校验官方 `/my-account` 登录态并自动保存关闭！"
+    "v3.0.3 彻底根治新手向导「一键应用并进入流放实验室」卡死 (未响应) 与桌面端多处加载卡顿：① 全量后台异步化：将掉落过滤安装（112 条女声音效部署）、字体扫描、19,940 条词缀检索、游戏目录扫描、物价/市集联想等全部重 I/O 命令迁至后台线程池，主 UI 线程零阻塞，且相同语音包支持智能秒跳不重复拷盘；② 彻底修复双线程并发创建「常驻透明物价条」与跨线程 Win32 SetWindowPos/SetWindowLongPtr 死锁、托盘菜单主线程建窗死锁及 bundle_tool 管道缓冲死锁；③ 启动提速 & 丝滑加载：首屏各模块独立并行水合、大型词缀/市集/字体索引后台无感预热，新增新手向导 Step 3 实时部署进度条与词缀百科分批渲染、修复 Alt+S 中文市集物品与词缀联想词条显示！"
 )
 
 

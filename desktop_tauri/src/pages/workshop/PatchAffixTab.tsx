@@ -63,6 +63,8 @@ export function PatchAffixTab() {
     try {
       const res = await api.patchApplyBundle(activeGameDir, 'custom', ppo);
       pushToast(res?.message || '自定义补丁方案已编译写入！', res?.ok === false ? 'err' : 'ok');
+    } catch (err: any) {
+      pushToast(`自定义补丁应用失败：${String(err)}`, 'err');
     } finally {
       setApplying(false);
     }

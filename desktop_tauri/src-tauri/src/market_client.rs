@@ -1660,6 +1660,7 @@ impl OfflineMarketIndex {
                     "name": it.n,
                     "type": it.t,
                     "cn": it.cn,
+                    "name_cn": it.cn,
                     "unique": it.u,
                     "disc": it.d,
                     "en": if it.n.is_empty() { it.t.clone() } else { format!("{} {}", it.n, it.t) }
@@ -1738,6 +1739,7 @@ impl OfflineMarketIndex {
                     "id": st.id,
                     "t": st.t,
                     "cn": st.cn,
+                    "text": st.cn,
                     "en": st.en
                 })
             })

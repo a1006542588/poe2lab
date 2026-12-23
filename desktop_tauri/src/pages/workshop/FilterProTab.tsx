@@ -105,6 +105,8 @@ export function FilterProTab() {
         installVoicePack: true,
       });
       pushToast(res?.message || 'Pro 定制过滤与音效已成功安装！', res?.ok === false ? 'err' : 'ok');
+    } catch (err: any) {
+      pushToast(`安装过滤失败：${String(err)}`, 'err');
     } finally {
       setBusy(false);
     }

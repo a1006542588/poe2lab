@@ -14,6 +14,7 @@ export function OnboardingWizard() {
   const {
     config,
     auth,
+    patchProgress,
     onboardingOpen,
     setOnboardingOpen,
     poesessidWaitingRealm,
@@ -45,6 +46,7 @@ export function OnboardingWizard() {
   const [voicePack, setVoicePack] = useState('xinglan_sweet');
   const [enableTicker, setEnableTicker] = useState(true);
   const [applying, setApplying] = useState(false);
+  const [deployStage, setDeployStage] = useState('');
 
   useEffect(() => {
     if (!onboardingOpen || !config) return;
@@ -125,19 +127,52 @@ export function OnboardingWizard() {
   async function finishWizard() {
     setApplying(true);
     try {
-      await patchConfig({
+      // Step A: Save base realm & filter preferences first (without spawning overlay mid-deploy)
+      setDeployStage('1/3 正在保存基础配置与区服目录...');
+      const basePatch: Record<string, any> = {
         realm,
-        onboarding_completed: true,
         filter_preset_id: filterPreset,
         filter_voice_pack: voicePack,
-        live_price_ticker: {
-          ...(config?.live_price_ticker || {}),
-          enabled: enableTicker,
-        },
-      });
-      if (installPatch && gameDir.trim()) {
-        await api.patchApplyBundle(gameDir.trim(), patchPreset, config?.price_patch_options || {});
+      };
+      if (gameDir.trim()) {
+        basePatch.poe2_game_dir = gameDir.trim();
+        if (realm === 'cn') basePatch.poe2_game_dir_cn = gameDir.trim();
+        else basePatch.poe2_game_dir_global = gameDir.trim();
       }
+      await patchConfig(basePatch);
+
+      // Step B: Optionally install client patch bundle with game-running safety guard
+      if (installPatch) {
+        if (gameDir.trim()) {
+          setDeployStage('2/3 正在检查游戏进程并编译客户端补丁...');
+          const running = await api.checkPoe2Running(gameDir.trim());
+          if (running?.running) {
+            pushToast(
+              `检测到游戏正在运行 (${running.matched_processes.join(', ')})，请先关闭游戏，或取消勾选「同时安装客户端补丁套餐」后再继续。`,
+              'err',
+            );
+            return;
+          }
+          const patchRes = await api.patchApplyBundle(
+            gameDir.trim(),
+            patchPreset,
+            config?.price_patch_options || {},
+          );
+          if (patchRes?.ok === false) {
+            pushToast(patchRes.error || patchRes.message || '客户端补丁安装未完成，请检查游戏目录。', 'err');
+            return;
+          }
+        } else {
+          pushToast('未填写游戏目录，已跳过客户端补丁并继续安装掉落过滤与女声音效。', 'info');
+        }
+      }
+
+      // Step C: Compile & install official filter + 112 female voice MP3s (runs off UI thread)
+      setDeployStage(
+        installPatch
+          ? '3/3 正在安装掉落过滤规则与女声音效包...'
+          : '2/3 正在安装掉落过滤规则与女声音效包...',
+      );
       await api.filterInstallToGame({
         request: {
           preset: filterPreset,
@@ -157,15 +192,23 @@ export function OnboardingWizard() {
         filename: `PoE2Lab_${filterPreset}.filter`,
         installVoicePack: true,
       });
-      if (enableTicker) {
-        await api.syncTickerOverlay();
-      }
+
+      // Step D: Mark onboarding completed & enable live price ticker cleanly at the very end
+      setDeployStage('即将完成，正在同步物价浮窗...');
+      await patchConfig({
+        onboarding_completed: true,
+        live_price_ticker: {
+          ...(config?.live_price_ticker || {}),
+          enabled: enableTicker,
+        },
+      });
       pushToast('全部配置已就绪，祝刷图爆神圣与魔镜！', 'ok');
       setOnboardingOpen(false);
     } catch (err: any) {
       pushToast(`应用过程中出现提示：${String(err)}`, 'err');
     } finally {
       setApplying(false);
+      setDeployStage('');
     }
   }
 
@@ -478,8 +521,44 @@ export function OnboardingWizard() {
               hint="刷图时屏幕边缘实时展示神圣石、混沌石、预兆与大货行情"
             />
 
+            {applying && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-gold)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
+                  <span style={{ color: 'var(--gold)', fontWeight: 600 }}>
+                    {deployStage || '正在后台部署配置...'}
+                  </span>
+                  {patchProgress && installPatch && (
+                    <span class="tabular" style={{ color: 'var(--text-2)' }}>
+                      {patchProgress.percent}%
+                    </span>
+                  )}
+                </div>
+                {patchProgress && installPatch && patchProgress.message && (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{patchProgress.message}</div>
+                )}
+                <div class="progress-track">
+                  <div
+                    class="progress-fill"
+                    style={{
+                      width: `${installPatch && patchProgress ? Math.max(8, patchProgress.percent) : 65}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 6 }}>
-              <button type="button" class="btn" onClick={() => setStep(2)}>
+              <button type="button" class="btn" onClick={() => setStep(2)} disabled={applying}>
                 返回上一步
               </button>
               <button type="button" class="btn btn-primary btn-lg" onClick={finishWizard} disabled={applying}>

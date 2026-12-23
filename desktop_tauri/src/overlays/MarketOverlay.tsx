@@ -66,19 +66,41 @@ export function MarketOverlay() {
   }, []);
 
   useEffect(() => {
-    if (!itemQuery.trim()) {
+    const q = itemQuery.trim();
+    if (!q) {
       setItemSuggestions([]);
       return;
     }
-    api.marketSuggestItems(itemQuery.trim(), 10).then(setItemSuggestions).catch(() => {});
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      api
+        .marketSuggestItems(q, 10)
+        .then((res) => !cancelled && setItemSuggestions(res))
+        .catch(() => {});
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
   }, [itemQuery]);
 
   useEffect(() => {
-    if (!statQuery.trim()) {
+    const q = statQuery.trim();
+    if (!q) {
       setStatSuggestions([]);
       return;
     }
-    api.marketSuggestStats(statQuery.trim(), 12).then(setStatSuggestions).catch(() => {});
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      api
+        .marketSuggestStats(q, 12)
+        .then((res) => !cancelled && setStatSuggestions(res))
+        .catch(() => {});
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
   }, [statQuery]);
 
   function addStatToActiveGroup(st: any) {
@@ -87,7 +109,10 @@ export function MarketOverlay() {
         g.id === activeGroupId
           ? {
               ...g,
-              filters: [...g.filters, { id: st.id, text: st.text || st.en, min: '', max: '', weight: '1' }],
+              filters: [
+                ...g.filters,
+                { id: st.id, text: st.cn || st.text || st.en, min: '', max: '', weight: '1' },
+              ],
             }
           : g,
       ),
@@ -163,22 +188,26 @@ export function MarketOverlay() {
                   gap: 2,
                 }}
               >
-                {itemSuggestions.map((it, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    class="btn btn-ghost btn-sm"
-                    style={{ justifyContent: 'space-between' }}
-                    onClick={() => {
-                      setSelectedItem({ name: it.name || '', type: it.type || it.name || '' });
-                      setItemQuery(it.name_cn || it.name);
-                      setItemSuggestions([]);
-                    }}
-                  >
-                    <span>{it.name_cn || it.name}</span>
-                    <span style={{ color: 'var(--text-3)' }}>{it.name}</span>
-                  </button>
-                ))}
+                {itemSuggestions.map((it, idx) => {
+                  const displayCn = it.cn || it.name_cn || it.type || it.name || '';
+                  const displayEn = it.en || it.type || it.name || '';
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      style={{ justifyContent: 'space-between' }}
+                      onClick={() => {
+                        setSelectedItem({ name: it.name || '', type: it.type || it.name || '' });
+                        setItemQuery(displayCn);
+                        setItemSuggestions([]);
+                      }}
+                    >
+                      <span>{displayCn}</span>
+                      <span style={{ color: 'var(--text-3)' }}>{displayEn}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -240,7 +269,7 @@ export function MarketOverlay() {
                     style={{ justifyContent: 'flex-start', textAlign: 'left' }}
                     onClick={() => addStatToActiveGroup(st)}
                   >
-                    {st.text || st.en}
+                    {st.cn || st.text || st.en}
                   </button>
                 ))}
               </div>

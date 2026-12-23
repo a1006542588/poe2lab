@@ -9,6 +9,7 @@ export function FontScaleTab() {
 
   const [presets, setPresets] = useState<any[]>([]);
   const [sysFonts, setSysFonts] = useState<SystemFontEntry[]>([]);
+  const [loadingFonts, setLoadingFonts] = useState(true);
   const [fontSearch, setFontSearch] = useState('');
   const [metrics, setMetrics] = useState<FontMetricsInfo | null>(null);
   const fontCfg = config?.custom_font || {
@@ -25,10 +26,20 @@ export function FontScaleTab() {
   const quadScale = (fontCfg as any).quad_stash_scale ?? 1.0;
 
   useEffect(() => {
-    api.fontListOptions().then((res) => {
-      setPresets(res.presets || []);
-      setSysFonts(res.system_fonts || []);
-    });
+    let mounted = true;
+    setLoadingFonts(true);
+    api
+      .fontListOptions()
+      .then((res) => {
+        if (!mounted) return;
+        setPresets(res.presets || []);
+        setSysFonts(res.system_fonts || []);
+      })
+      .catch(() => {})
+      .finally(() => mounted && setLoadingFonts(false));
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const updateFont = (partial: Record<string, any>) =>
@@ -97,7 +108,9 @@ export function FontScaleTab() {
 
         <div class="grid-2" style={{ gap: 14 }}>
           <div class="field">
-            <label class="field-label">搜索 Windows 本机已安装字体 ({sysFonts.length} 个)</label>
+            <label class="field-label">
+              {loadingFonts ? '正在扫描 Windows 本机字体...' : `搜索 Windows 本机已安装字体 (${sysFonts.length} 个)`}
+            </label>
             <input
               class="input"
               placeholder="输入字体名筛选，如 微软雅黑 / HarmonyOS / 黑体..."

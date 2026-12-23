@@ -155,25 +155,22 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
 
   useEffect(() => {
     let mounted = true;
-    (async () => {
-      const [cfg, mkt, cachedAuth, logs, hk] = await Promise.all([
-        api.getConfig(),
-        api.getMarketSnapshot(),
-        api.authGetCached(),
-        api.getLogSnapshot(),
-        api.getHotkeyStats(),
-      ]);
-      if (!mounted) return;
-      setConfig(cfg);
-      setMarket(mkt);
-      setAuth(cachedAuth);
-      setLogSnapshot(logs);
-      setHotkeyStats(hk);
-      if (cfg && !cfg.onboarding_completed) {
-        setOnboardingOpen(true);
-      }
-      api.authRefreshMe().then((st) => mounted && setAuth(st)).catch(() => {});
-    })();
+    // Hydrate each startup IPC independently so no single slow I/O blocks initial UI paint!
+    api
+      .getConfig()
+      .then((cfg) => {
+        if (!mounted) return;
+        setConfig(cfg);
+        if (cfg && !cfg.onboarding_completed) {
+          setOnboardingOpen(true);
+        }
+      })
+      .catch(() => {});
+    api.getMarketSnapshot().then((mkt) => mounted && setMarket(mkt)).catch(() => {});
+    api.authGetCached().then((cachedAuth) => mounted && setAuth(cachedAuth)).catch(() => {});
+    api.getLogSnapshot().then((logs) => mounted && setLogSnapshot(logs)).catch(() => {});
+    api.getHotkeyStats().then((hk) => mounted && setHotkeyStats(hk)).catch(() => {});
+    api.authRefreshMe().then((st) => mounted && setAuth(st)).catch(() => {});
 
     const unlisteners: Array<() => void> = [];
     const bind = async <T,>(evt: string, fn: (p: T) => void) => {

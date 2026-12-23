@@ -77,22 +77,38 @@ export function AffixEncyclopediaTab() {
     sort_by: 'weight_share_desc',
   });
   const [resp, setResp] = useState<AffixQueryResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [visibleLimit, setVisibleLimit] = useState(120);
+  const [searchDraft, setSearchDraft] = useState('');
   const [selectedFamily, setSelectedFamily] = useState<AffixFamilySummary | null>(null);
   const [exportColor, setExportColor] = useState('#E6B86A');
 
   useEffect(() => {
+    const t = window.setTimeout(() => {
+      setQuery((q) => (q.search_text === searchDraft ? q : { ...q, search_text: searchDraft }));
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [searchDraft]);
+
+  useEffect(() => {
     let active = true;
-    api.affixQuery(query).then((res) => {
-      if (!active) return;
-      setResp(res);
-      if (res.families.length > 0) {
-        setSelectedFamily((prev) =>
-          prev && res.families.some((f) => f.family_id === prev.family_id) ? prev : res.families[0],
-        );
-      } else {
-        setSelectedFamily(null);
-      }
-    });
+    setLoading(true);
+    setVisibleLimit(120);
+    api
+      .affixQuery(query)
+      .then((res) => {
+        if (!active) return;
+        setResp(res);
+        if (res.families.length > 0) {
+          setSelectedFamily((prev) =>
+            prev && res.families.some((f) => f.family_id === prev.family_id) ? prev : res.families[0],
+          );
+        } else {
+          setSelectedFamily(null);
+        }
+      })
+      .catch(() => {})
+      .finally(() => active && setLoading(false));
     return () => {
       active = false;
     };
@@ -125,8 +141,8 @@ export function AffixEncyclopediaTab() {
             class="input"
             style={{ flex: 1, minWidth: 220 }}
             placeholder="搜索 PoE2 1.0 词缀文本或家族名（如 移动速度 / 投射物 / 最大生命 / 精魂）..."
-            value={query.search_text || ''}
-            onInput={(e) => setQuery((q) => ({ ...q, search_text: (e.target as HTMLInputElement).value }))}
+            value={searchDraft}
+            onInput={(e) => setSearchDraft((e.target as HTMLInputElement).value)}
           />
           <select
             class="select"
@@ -242,11 +258,15 @@ export function AffixEncyclopediaTab() {
       <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: 16, alignItems: 'start' }}>
         <section class="panel" style={{ padding: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--text-2)' }}>
-            <span>命中 {resp?.total_matching_families ?? 0} 个词缀家族 · {resp?.total_matching_tiers ?? 0} 个阶级</span>
+            <span>
+              {loading
+                ? '正在检索 PoE2 1.0 离线词缀库...'
+                : `命中 ${resp?.total_matching_families ?? 0} 个词缀家族 · ${resp?.total_matching_tiers ?? 0} 个阶级`}
+            </span>
             <span class="tabular">词缀池总权重 {(resp?.pool_total_weight ?? 0).toLocaleString()}</span>
           </div>
           <div style={{ maxHeight: 420, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {(resp?.families || []).map((fam) => {
+            {(resp?.families || []).slice(0, visibleLimit).map((fam) => {
               const active = selectedFamily?.family_id === fam.family_id;
               return (
                 <button
@@ -271,6 +291,16 @@ export function AffixEncyclopediaTab() {
                 </button>
               );
             })}
+            {(resp?.families?.length || 0) > visibleLimit && (
+              <button
+                type="button"
+                class="btn btn-sm"
+                style={{ alignSelf: 'center', marginTop: 4 }}
+                onClick={() => setVisibleLimit((n) => n + 150)}
+              >
+                加载更多（剩余 {(resp?.families?.length || 0) - visibleLimit} 个词缀家族）
+              </button>
+            )}
           </div>
         </section>
 

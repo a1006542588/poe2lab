@@ -423,8 +423,8 @@ pub mod win32 {
         GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
         GetWindowLongPtrW, GetWindowTextW, SetLayeredWindowAttributes, SetWindowLongPtrW,
         SetWindowPos, GA_ROOT, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SM_CXSCREEN, SM_CYSCREEN,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
     pub fn window_hwnd_usize(win: &WebviewWindow) -> Option<usize> {
@@ -501,7 +501,8 @@ pub mod win32 {
             return;
         }
         let hwnd = HWND(hwnd_raw as *mut _);
-        let mut flags = SWP_SHOWWINDOW;
+        // SWP_ASYNCWINDOWPOS prevents cross-thread Win32 SendMessage deadlocks if called off the UI thread.
+        let mut flags = SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS;
         if !activate {
             flags |= SWP_NOACTIVATE;
         }
@@ -530,7 +531,7 @@ pub mod win32 {
                 0,
                 0,
                 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
             );
         }
     }
@@ -806,6 +807,11 @@ pub struct HotkeyOverlayManager {
     running: Arc<AtomicBool>,
     click_through_state: Arc<Mutex<HashMap<String, bool>>>,
     last_price_check: Arc<Mutex<Option<PriceCheckRequestPayload>>>,
+    /// Serializes overlay creation/positioning across Tokio commands & background guards
+    /// so two threads can never race creating the same WebView2 overlay window.
+    overlay_op_lock: Arc<Mutex<()>>,
+    /// Cached list of own window HWNDs so `is_own_window_foreground` does ZERO main-thread IPC.
+    own_hwnds: Arc<RwLock<Vec<usize>>>,
 }
 
 impl HotkeyOverlayManager {
@@ -817,7 +823,24 @@ impl HotkeyOverlayManager {
             running: Arc::new(AtomicBool::new(false)),
             click_through_state: Arc::new(Mutex::new(HashMap::new())),
             last_price_check: Arc::new(Mutex::new(None)),
+            overlay_op_lock: Arc::new(Mutex::new(())),
+            own_hwnds: Arc::new(RwLock::new(Vec::new())),
         }
+    }
+
+    fn apply_exstyle_async(
+        app: &AppHandle,
+        hwnd: usize,
+        click_through: bool,
+        opacity: Option<f64>,
+        no_activate: bool,
+    ) {
+        if hwnd == 0 {
+            return;
+        }
+        let _ = app.run_on_main_thread(move || {
+            win32::apply_overlay_exstyle(hwnd, click_through, opacity, no_activate);
+        });
     }
 
     pub fn get_last_price_check(&self) -> Option<PriceCheckRequestPayload> {
@@ -869,6 +892,8 @@ impl HotkeyOverlayManager {
                 })
                 .ok();
         }
+        // Always cache main/overlay HWNDs even if DLL wasn't present
+        self.sync_own_windows(&app);
 
         // Start lightweight foreground monitor for `ticker_overlay` only-in-game visibility
         let mgr_fg = self.clone();
@@ -966,20 +991,20 @@ impl HotkeyOverlayManager {
     /// Registers all active Tauri window HWNDs with `poe2lab_hotkey.dll` so the LL hook distinguishes
     /// floating tool overlays (`CTX_FLOATING_TOOL`) from main/market UI windows (`CTX_OVERLAY_UI`).
     pub fn sync_own_windows(&self, app: &AppHandle) {
-        let Some(dll) = self.dll.read().unwrap_or_else(|e| e.into_inner()).clone() else {
-            return;
-        };
         let mut floating: Vec<usize> = Vec::new();
         let mut ui: Vec<usize> = Vec::new();
+        let mut all_hwnds: Vec<usize> = Vec::new();
 
         if let Some(main_win) = app.get_webview_window("main") {
             if let Some(h) = win32::window_hwnd_usize(&main_win) {
                 ui.push(h);
+                all_hwnds.push(h);
             }
         }
         for &lbl in OVERLAY_LABELS {
             if let Some(win) = app.get_webview_window(lbl) {
                 if let Some(h) = win32::window_hwnd_usize(&win) {
+                    all_hwnds.push(h);
                     let is_float = get_overlay_spec(lbl).map(|s| s.is_floating_tool).unwrap_or(true);
                     if is_float {
                         floating.push(h);
@@ -989,29 +1014,29 @@ impl HotkeyOverlayManager {
                 }
             }
         }
-        unsafe {
-            (dll.set_own_windows)(
-                floating.as_ptr(),
-                floating.len() as u32,
-                ui.as_ptr(),
-                ui.len() as u32,
-            );
+        *self.own_hwnds.write().unwrap_or_else(|e| e.into_inner()) = all_hwnds;
+
+        if let Some(dll) = self.dll.read().unwrap_or_else(|e| e.into_inner()).clone() {
+            unsafe {
+                (dll.set_own_windows)(
+                    floating.as_ptr(),
+                    floating.len() as u32,
+                    ui.as_ptr(),
+                    ui.len() as u32,
+                );
+            }
         }
     }
 
-    fn is_own_window_foreground(&self, app: &AppHandle) -> bool {
+    fn is_own_window_foreground(&self, _app: &AppHandle) -> bool {
         let fg = win32::get_foreground_hwnd_usize();
         if fg == 0 {
             return false;
         }
-        for lbl in std::iter::once("main").chain(OVERLAY_LABELS.iter().copied()) {
-            if let Some(w) = app.get_webview_window(lbl) {
-                if win32::window_hwnd_usize(&w) == Some(fg) {
-                    return true;
-                }
-            }
-        }
-        false
+        self.own_hwnds
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&fg)
     }
 
     fn handle_hotkey_event(&self, app: &AppHandle, evt: HotkeyEventC) {
@@ -1100,6 +1125,10 @@ impl HotkeyOverlayManager {
     // ------------------------------------------------------------------------
 
     pub fn ensure_overlay_window(&self, app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+        let _guard = self
+            .overlay_op_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = app.get_webview_window(label) {
             return Ok(existing);
         }
@@ -1120,7 +1149,8 @@ impl HotkeyOverlayManager {
             .map_err(|e| format!("create overlay `{label}` failed: {e}"))?;
 
         if let Some(hwnd) = win32::window_hwnd_usize(&win) {
-            win32::apply_overlay_exstyle(
+            Self::apply_exstyle_async(
+                app,
                 hwnd,
                 spec.default_click_through,
                 Some(spec.default_opacity),
@@ -1176,7 +1206,7 @@ impl HotkeyOverlayManager {
         let win = self.ensure_overlay_window(app, label)?;
         let _ = win.set_ignore_cursor_events(click_through);
         if let Some(hwnd) = win32::window_hwnd_usize(&win) {
-            win32::apply_overlay_exstyle(hwnd, click_through, opacity, click_through);
+            Self::apply_exstyle_async(app, hwnd, click_through, opacity, click_through);
         }
         self.click_through_state
             .lock()
@@ -1218,8 +1248,10 @@ impl HotkeyOverlayManager {
                     .get(label)
                     .unwrap_or(&false)
             });
-            win32::apply_overlay_exstyle(hwnd, ct, opacity, ct);
-            win32::position_topmost(hwnd, x, y, width, height, !ct);
+            let _ = app.run_on_main_thread(move || {
+                win32::apply_overlay_exstyle(hwnd, ct, opacity, ct);
+                win32::position_topmost(hwnd, x, y, width, height, !ct);
+            });
         }
         let _ = win.show();
         Ok(json!({ "ok": true, "label": label, "x": x, "y": y }))
@@ -1256,6 +1288,11 @@ impl HotkeyOverlayManager {
     pub fn sync_ticker_from_config(&self, app: &AppHandle) -> Result<Value, String> {
         let t = self.cfg.get().live_price_ticker;
         if !t.enabled {
+            return self.hide_overlay(app, "ticker_overlay");
+        }
+        // Respect `only_in_game`: if neither PoE2 nor our own window is foreground, keep hidden
+        // instead of creating/flashing a WebView2 overlay in the background.
+        if t.only_in_game && !win32::is_poe2_foreground() && !self.is_own_window_foreground(app) {
             return self.hide_overlay(app, "ticker_overlay");
         }
         let (base_w, base_h) = if t.orientation == "vertical" {

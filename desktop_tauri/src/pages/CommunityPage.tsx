@@ -44,6 +44,8 @@ export function CommunityPage() {
         q: query.trim() || undefined,
       });
       setItems(res?.items || []);
+    } catch (err: any) {
+      pushToast(`加载社区广场失败：${String(err)}`, 'err');
     } finally {
       setLoading(false);
     }

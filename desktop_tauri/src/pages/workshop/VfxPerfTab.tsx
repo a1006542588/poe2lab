@@ -57,6 +57,8 @@ export function VfxPerfTab() {
         },
       });
       pushToast(res?.message || '技能特效安全精简已完成！', res?.ok === false ? 'err' : 'ok');
+    } catch (err: any) {
+      pushToast(`特效优化失败：${String(err)}`, 'err');
     } finally {
       setBusy(false);
     }
@@ -68,6 +70,8 @@ export function VfxPerfTab() {
     try {
       const res = await api.vfxRestoreOnly(activeGameDir);
       pushToast(res?.message || '已独立卸载技能特效层！', 'ok');
+    } catch (err: any) {
+      pushToast(`卸载特效层失败：${String(err)}`, 'err');
     } finally {
       setBusy(false);
     }

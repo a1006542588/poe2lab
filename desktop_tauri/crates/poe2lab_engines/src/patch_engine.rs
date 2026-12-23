@@ -119,6 +119,17 @@ impl BundleToolClient {
             .spawn()
             .map_err(|e| format!("Failed spawning poe2lab_bundle_tool: {}", e))?;
 
+        // Drain stdout concurrently on a dedicated thread so a >4 KB JSON response
+        // on stdout can NEVER fill the Windows OS pipe buffer and deadlock while reading stderr.
+        let stdout_handle = child.stdout.take().map(|mut stdout| {
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut buf = String::new();
+                let _ = stdout.read_to_string(&mut buf);
+                buf
+            })
+        });
+
         let mut stderr_lines = Vec::new();
         if let Some(stderr) = child.stderr.take() {
             let reader = BufReader::new(stderr);
@@ -134,11 +145,9 @@ impl BundleToolClient {
             }
         }
 
-        let mut stdout_str = String::new();
-        if let Some(mut stdout) = child.stdout.take() {
-            use std::io::Read;
-            let _ = stdout.read_to_string(&mut stdout_str);
-        }
+        let stdout_str = stdout_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
 
         let status = child
             .wait()

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   api,
   buildDefaultTiersForTheme,
@@ -122,9 +122,19 @@ export function OneClickCenterPage() {
     expedition_overlay: false,
   });
 
+  const hydratedRef = useRef(false);
+
   useEffect(() => {
     setPatchPreset(realm === 'cn' ? 'cn_zero_rename_v3' : 'standard_full');
   }, [realm]);
+
+  useEffect(() => {
+    if (!config || hydratedRef.current) return;
+    hydratedRef.current = true;
+    if (config.filter_preset_id) setFilterPreset(config.filter_preset_id as FilterPresetId);
+    if (config.filter_theme_id) setFilterTheme(config.filter_theme_id as FilterThemeId);
+    if (config.filter_voice_pack) setVoicePack(config.filter_voice_pack);
+  }, [config]);
 
   const previewTiers = buildDefaultTiersForTheme(filterTheme);
 
@@ -158,6 +168,8 @@ export function OneClickCenterPage() {
     try {
       const res = await api.patchSyncPricesOnly(activeGameDir);
       pushToast(res?.message || '2 秒极速刷新客户端市价完成！', res?.ok === false ? 'err' : 'ok');
+    } catch (err: any) {
+      pushToast(`刷价失败：${String(err)}`, 'err');
     } finally {
       setPatchBusy(false);
     }
@@ -191,6 +203,8 @@ export function OneClickCenterPage() {
     try {
       const res = await api.patchRestoreGame(activeGameDir, false);
       pushToast(res?.message || '已无损还原官方原版客户端！', res?.ok === false ? 'err' : 'ok');
+    } catch (err: any) {
+      pushToast(`还原失败：${String(err)}`, 'err');
     } finally {
       setPatchBusy(false);
     }
@@ -242,6 +256,8 @@ export function OneClickCenterPage() {
     try {
       const res = await api.iniApplyPerf(makeIniPreset(iniPreset));
       pushToast(res?.message || '已应用 PoE2 1.0 真键名团战稳帧配置！', res?.ok === false ? 'err' : 'ok');
+    } catch (err: any) {
+      pushToast(`应用稳帧配置失败：${String(err)}`, 'err');
     } finally {
       setIniBusy(false);
     }
@@ -252,6 +268,8 @@ export function OneClickCenterPage() {
     try {
       const res = await api.iniRestoreBackup();
       pushToast(res?.message || '已还原原始 INI 配置。', 'ok');
+    } catch (err: any) {
+      pushToast(`还原 INI 失败：${String(err)}`, 'err');
     } finally {
       setIniBusy(false);
     }

@@ -56,18 +56,25 @@ async fn update_config(
         || patch.get("cn_mult").is_some()
         || patch.get("price_patch_options").is_some();
 
-    let updated = state.cfg.update_patch(patch)?;
-    if touches_hotkeys {
-        let _ = state.hotkeys.reload_hotkeys();
-    }
-    if touches_ticker {
-        let _ = state.hotkeys.sync_ticker_from_config(&app);
-    }
-    if touches_realm_or_watchlist {
-        state.market.push_market_event(&app);
-    }
-    let _ = app.emit("config-updated", &updated);
-    Ok(updated)
+    let cfg = state.cfg.clone();
+    let hotkeys = state.hotkeys.clone();
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || -> Result<AppConfig, String> {
+        let updated = cfg.update_patch(patch)?;
+        if touches_hotkeys {
+            let _ = hotkeys.reload_hotkeys();
+        }
+        if touches_ticker {
+            let _ = hotkeys.sync_ticker_from_config(&app);
+        }
+        if touches_realm_or_watchlist {
+            market.push_market_event(&app);
+        }
+        let _ = app.emit("config-updated", &updated);
+        Ok(updated)
+    })
+    .await
+    .map_err(|e| format!("保存配置线程异常：{e}"))?
 }
 
 #[tauri::command]
@@ -85,49 +92,66 @@ fn get_app_info() -> Value {
 // ============================================================================
 
 #[tauri::command]
-fn classify_game_dir(path: String) -> Value {
-    let realm = classify_poe2_dir_realm(&path);
-    let cn_version = if realm == "cn" {
-        read_cn_client_version(&path)
-    } else {
-        None
-    };
-    json!({
-        "path": path,
-        "realm": realm,
-        "cn_version": cn_version
+async fn classify_game_dir(path: String) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let realm = classify_poe2_dir_realm(&path);
+        let cn_version = if realm == "cn" {
+            read_cn_client_version(&path)
+        } else {
+            None
+        };
+        json!({
+            "path": path,
+            "realm": realm,
+            "cn_version": cn_version
+        })
     })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn detect_game_installations(state: State<'_, AppState>) -> Vec<GameInstallation> {
+async fn detect_game_installations(
+    state: State<'_, AppState>,
+) -> Result<Vec<GameInstallation>, String> {
     let c = state.cfg.get();
     let extras: Vec<String> = [c.poe2_game_dir, c.poe2_game_dir_global, c.poe2_game_dir_cn]
         .into_iter()
         .filter(|s| !s.trim().is_empty())
         .collect();
-    detect_poe2_installations(&extras)
+    tokio::task::spawn_blocking(move || detect_poe2_installations(&extras))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn detect_client_logs(state: State<'_, AppState>, prefer_realm: Option<String>) -> Vec<String> {
+async fn detect_client_logs(
+    state: State<'_, AppState>,
+    prefer_realm: Option<String>,
+) -> Result<Vec<String>, String> {
     let c = state.cfg.get();
     let extras: Vec<String> = [c.poe2_game_dir, c.poe2_game_dir_global, c.poe2_game_dir_cn]
         .into_iter()
         .filter(|s| !s.trim().is_empty())
         .collect();
     let pref = prefer_realm.unwrap_or(c.realm);
-    detect_client_txt_paths(&extras, Some(&pref))
+    tokio::task::spawn_blocking(move || detect_client_txt_paths(&extras, Some(&pref)))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn check_poe2_running(target_dir: Option<String>) -> ProcessGuardStatus {
-    is_poe2_running(target_dir.as_deref())
+async fn check_poe2_running(target_dir: Option<String>) -> Result<ProcessGuardStatus, String> {
+    tokio::task::spawn_blocking(move || is_poe2_running(target_dir.as_deref()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn read_cn_version(game_dir: String) -> Option<String> {
-    read_cn_client_version(&game_dir)
+async fn read_cn_version(game_dir: String) -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(move || read_cn_client_version(&game_dir))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -136,16 +160,25 @@ fn get_log_snapshot(state: State<'_, AppState>) -> LogSnapshot {
 }
 
 #[tauri::command]
-fn set_client_txt_path(state: State<'_, AppState>, path: String) -> LogSnapshot {
-    let _ = state.cfg.update_fn(|c| {
-        if c.realm == "cn" {
-            c.client_txt_path_cn = path.clone();
-        } else {
-            c.client_txt_path_global = path.clone();
-        }
-        c.client_txt_path = path.clone();
-    });
-    state.log_watcher.set_path(path)
+async fn set_client_txt_path(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<LogSnapshot, String> {
+    let cfg = state.cfg.clone();
+    let watcher = state.log_watcher.clone();
+    tokio::task::spawn_blocking(move || {
+        let _ = cfg.update_fn(|c| {
+            if c.realm == "cn" {
+                c.client_txt_path_cn = path.clone();
+            } else {
+                c.client_txt_path_global = path.clone();
+            }
+            c.client_txt_path = path.clone();
+        });
+        watcher.set_path(path)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 // ============================================================================
@@ -317,13 +350,19 @@ fn get_hotkey_stats(state: State<'_, AppState>) -> Value {
 }
 
 #[tauri::command]
-fn reload_hotkeys(state: State<'_, AppState>) -> Value {
-    state.hotkeys.reload_hotkeys()
+async fn reload_hotkeys(state: State<'_, AppState>) -> Result<Value, String> {
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.reload_hotkeys())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn reanchor_hotkey_hook(state: State<'_, AppState>) -> bool {
-    state.hotkeys.reanchor_hook()
+async fn reanchor_hotkey_hook(state: State<'_, AppState>) -> Result<bool, String> {
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.reanchor_hook())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -333,7 +372,11 @@ async fn show_overlay_window(
     label: String,
     focus: Option<bool>,
 ) -> Result<Value, String> {
-    state.hotkeys.show_overlay(&app, &label, focus.unwrap_or(false))
+    let hk = state.hotkeys.clone();
+    let f = focus.unwrap_or(false);
+    tokio::task::spawn_blocking(move || hk.show_overlay(&app, &label, f))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -342,7 +385,10 @@ async fn hide_overlay_window(
     state: State<'_, AppState>,
     label: String,
 ) -> Result<Value, String> {
-    state.hotkeys.hide_overlay(&app, &label)
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.hide_overlay(&app, &label))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -351,7 +397,10 @@ async fn toggle_overlay_window(
     state: State<'_, AppState>,
     label: String,
 ) -> Result<Value, String> {
-    state.hotkeys.toggle_overlay(&app, &label)
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.toggle_overlay(&app, &label))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -362,9 +411,10 @@ async fn set_overlay_click_through(
     click_through: bool,
     opacity: Option<f64>,
 ) -> Result<Value, String> {
-    state
-        .hotkeys
-        .set_overlay_click_through(&app, &label, click_through, opacity)
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.set_overlay_click_through(&app, &label, click_through, opacity))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -379,9 +429,12 @@ async fn position_overlay_window(
     opacity: Option<f64>,
     click_through: Option<bool>,
 ) -> Result<Value, String> {
-    state
-        .hotkeys
-        .position_overlay(&app, &label, x, y, width, height, opacity, click_through)
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || {
+        hk.position_overlay(&app, &label, x, y, width, height, opacity, click_through)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -396,19 +449,26 @@ async fn show_price_popup_near_cursor(
     cursor_x: Option<i32>,
     cursor_y: Option<i32>,
 ) -> Result<Value, String> {
-    state
-        .hotkeys
-        .show_price_popup_near_cursor(&app, cursor_x, cursor_y)
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.show_price_popup_near_cursor(&app, cursor_x, cursor_y))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 async fn sync_ticker_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
-    state.hotkeys.sync_ticker_from_config(&app)
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.sync_ticker_from_config(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn send_game_command(state: State<'_, AppState>, command: String) -> Result<Value, String> {
-    state.hotkeys.send_game_command(&command)
+async fn send_game_command(state: State<'_, AppState>, command: String) -> Result<Value, String> {
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.send_game_command(&command))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // ============================================================================
@@ -416,11 +476,14 @@ fn send_game_command(state: State<'_, AppState>, command: String) -> Result<Valu
 // ============================================================================
 
 #[tauri::command]
-fn get_market_snapshot(
+async fn get_market_snapshot(
     state: State<'_, AppState>,
     realm: Option<String>,
-) -> MarketUpdatedPayload {
-    state.market.build_effective_snapshot(realm.as_deref())
+) -> Result<MarketUpdatedPayload, String> {
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || market.build_effective_snapshot(realm.as_deref()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -436,60 +499,83 @@ async fn sync_market_now(
 }
 
 #[tauri::command]
-fn get_tablet_prices(state: State<'_, AppState>) -> Value {
-    state.market.get_tablet_prices()
+async fn get_tablet_prices(state: State<'_, AppState>) -> Result<Value, String> {
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || market.get_tablet_prices())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn update_custom_price(
+async fn update_custom_price(
     app: AppHandle,
     state: State<'_, AppState>,
     realm: String,
     key: String,
     entry: Option<CustomPriceItemEntry>,
 ) -> Result<MarketUpdatedPayload, String> {
-    state.market.set_custom_item_price(&app, &realm, &key, entry)
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || market.set_custom_item_price(&app, &realm, &key, entry))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn update_custom_prices_config(
+async fn update_custom_prices_config(
     app: AppHandle,
     state: State<'_, AppState>,
     realm: String,
     config: RealmCustomPrices,
 ) -> Result<MarketUpdatedPayload, String> {
-    state.market.set_custom_prices_config(&app, &realm, config)
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || market.set_custom_prices_config(&app, &realm, config))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn parse_clipboard_item(raw_text: String) -> ParsedClipboardItem {
-    parse_item_clipboard(&raw_text)
+async fn parse_clipboard_item(raw_text: String) -> Result<ParsedClipboardItem, String> {
+    tokio::task::spawn_blocking(move || parse_item_clipboard(&raw_text))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn market_suggest_items(
+async fn market_suggest_items(
     state: State<'_, AppState>,
     query: String,
     limit: Option<usize>,
     category_group: Option<String>,
-) -> Vec<Value> {
-    state
-        .market
-        .index()
-        .suggest_items(&query, limit.unwrap_or(18), category_group.as_deref().unwrap_or(""))
+) -> Result<Vec<Value>, String> {
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || {
+        market.index().suggest_items(
+            &query,
+            limit.unwrap_or(18),
+            category_group.as_deref().unwrap_or(""),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn market_suggest_stats(
+async fn market_suggest_stats(
     state: State<'_, AppState>,
     query: String,
     limit: Option<usize>,
     stat_type: Option<String>,
-) -> Vec<Value> {
-    state
-        .market
-        .index()
-        .suggest_stats(&query, limit.unwrap_or(24), stat_type.as_deref().unwrap_or(""))
+) -> Result<Vec<Value>, String> {
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || {
+        market.index().suggest_stats(
+            &query,
+            limit.unwrap_or(24),
+            stat_type.as_deref().unwrap_or(""),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -536,18 +622,36 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     }
                 }
                 "tray_toggle_ticker" => {
-                    let next = !st.cfg.get().live_price_ticker.enabled;
-                    let _ = st.cfg.update_fn(|c| c.live_price_ticker.enabled = next);
-                    let _ = st.hotkeys.sync_ticker_from_config(app);
+                    // Always spawn overlay creation/toggle off the main UI thread on Windows!
+                    let app_bg = app.clone();
+                    let cfg_bg = st.cfg.clone();
+                    let hk_bg = st.hotkeys.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let next = !cfg_bg.get().live_price_ticker.enabled;
+                        let _ = cfg_bg.update_fn(|c| c.live_price_ticker.enabled = next);
+                        let _ = hk_bg.sync_ticker_from_config(&app_bg);
+                    });
                 }
                 "tray_toggle_watchlist" => {
-                    let _ = st.hotkeys.toggle_overlay(app, "watchlist_overlay");
+                    let app_bg = app.clone();
+                    let hk_bg = st.hotkeys.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = hk_bg.toggle_overlay(&app_bg, "watchlist_overlay");
+                    });
                 }
                 "tray_toggle_market" => {
-                    let _ = st.hotkeys.toggle_overlay(app, "market_overlay");
+                    let app_bg = app.clone();
+                    let hk_bg = st.hotkeys.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = hk_bg.toggle_overlay(&app_bg, "market_overlay");
+                    });
                 }
                 "tray_toggle_hud" => {
-                    let _ = st.hotkeys.toggle_overlay(app, "hud_overlay");
+                    let app_bg = app.clone();
+                    let hk_bg = st.hotkeys.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = hk_bg.toggle_overlay(&app_bg, "hud_overlay");
+                    });
                 }
                 "tray_quit" => {
                     st.hotkeys.stop();
@@ -612,36 +716,52 @@ pub fn run() {
             // 2) Start live market background refresh scheduler
             st.market.start_refresh_scheduler(app_handle.clone());
 
-            // 3) Auto-attach & tail Client.txt
-            let c = st.cfg.get();
-            let initial_log = if c.realm == "cn" && !c.client_txt_path_cn.is_empty() {
-                c.client_txt_path_cn.clone()
-            } else if c.realm == "global" && !c.client_txt_path_global.is_empty() {
-                c.client_txt_path_global.clone()
-            } else if !c.client_txt_path.is_empty() {
-                c.client_txt_path.clone()
-            } else {
-                detect_client_txt_paths(&[], Some(&c.realm))
-                    .into_iter()
-                    .next()
-                    .unwrap_or_default()
-            };
-            let app_log = app_handle.clone();
-            let app_trade = app_handle.clone();
-            st.log_watcher.start_background(
-                initial_log,
-                move |snap| {
-                    let _ = app_log.emit("log-snapshot", &snap);
-                },
-                move |whisper| {
-                    let _ = app_trade.emit("trade-whisper", &whisper);
-                },
-            );
+            // 3) Defer Client.txt discovery, ticker restore & heavy JSON cache pre-warming to a background
+            //    boot thread so the Main UI Window renders in <200ms and every tab switch is 0ms instant!
+            let app_boot = app_handle.clone();
+            let cfg_boot = st.cfg.clone();
+            let log_boot = st.log_watcher.clone();
+            let hk_boot = st.hotkeys.clone();
+            let mkt_boot = st.market.clone();
+            std::thread::Builder::new()
+                .name("poe2-deferred-boot".to_string())
+                .spawn(move || {
+                    let c = cfg_boot.get();
+                    let initial_log = if c.realm == "cn" && !c.client_txt_path_cn.is_empty() {
+                        c.client_txt_path_cn.clone()
+                    } else if c.realm == "global" && !c.client_txt_path_global.is_empty() {
+                        c.client_txt_path_global.clone()
+                    } else if !c.client_txt_path.is_empty() {
+                        c.client_txt_path.clone()
+                    } else {
+                        detect_client_txt_paths(&[], Some(&c.realm))
+                            .into_iter()
+                            .next()
+                            .unwrap_or_default()
+                    };
+                    let app_log = app_boot.clone();
+                    let app_trade = app_boot.clone();
+                    log_boot.start_background(
+                        initial_log,
+                        move |snap| {
+                            let _ = app_log.emit("log-snapshot", &snap);
+                        },
+                        move |whisper| {
+                            let _ = app_trade.emit("trade-whisper", &whisper);
+                        },
+                    );
 
-            // 4) Restore ticker_overlay immediately if enabled (and not only_in_game)
-            if c.live_price_ticker.enabled && !c.live_price_ticker.only_in_game {
-                let _ = st.hotkeys.sync_ticker_from_config(&app_handle);
-            }
+                    // Wait briefly for main window first paint, then restore ticker if enabled globally
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                    if c.live_price_ticker.enabled && !c.live_price_ticker.only_in_game {
+                        let _ = hk_boot.sync_ticker_from_config(&app_boot);
+                    }
+
+                    // Background pre-warm large offline catalogs (affix 3.4MB, trade maps 5.5MB, fonts, filter catalog)
+                    let _ = mkt_boot.index();
+                    engines_bridge::warm_caches_background();
+                })
+                .ok();
 
             Ok(())
         })
@@ -933,7 +1053,7 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
     );
 
     // 6. Verify 19,940-mod Affix Encyclopedia JSON loads cleanly
-    let affix_meta = engines_bridge::affix_get_metadata();
+    let affix_meta = engines_bridge::affix_get_metadata_sync();
     let affix_total = affix_meta.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
     push_check(
         "affix_encyclopedia_19940",

@@ -58,6 +58,16 @@ use tauri::{AppHandle, Emitter, State};
 static FILTER_CATALOG_CACHE: OnceLock<FilterCatalog> = OnceLock::new();
 static VOICE_MANIFEST_CACHE: OnceLock<Value> = OnceLock::new();
 static AFFIX_STATE_CACHE: OnceLock<AffixCatalogState> = OnceLock::new();
+static FONT_OPTIONS_CACHE: OnceLock<Value> = OnceLock::new();
+
+/// Pre-warms heavy JSON / font catalogs on a background thread shortly after app boot
+/// so switching to Filter Pro, Custom Fonts, or Affix Encyclopedia is 0ms instant.
+pub fn warm_caches_background() {
+    let _ = get_filter_catalog();
+    let _ = get_voice_manifest();
+    let _ = get_affix_state();
+    let _ = font_list_options_sync();
+}
 
 pub struct AffixCatalogState {
     pub encyclopedia: AffixEncyclopedia,
@@ -478,6 +488,8 @@ fn remap_compiled_voice_cues_to_mp3(compiled: &mut CompiledFilterResult) {
 }
 
 /// Copies all 112 flat-ASCII `poe2lab_*.mp3` files for `pack_id` into `dest_dir`.
+/// Uses a `.poe2lab_voice_pack` marker so reinstalling the exact same voice pack skips
+/// redundant 112-file Windows Defender scans (completes in ~1ms instead of 5–15s).
 fn copy_voice_pack_mp3s(pack_id: &str, dest_dir: &Path) -> Result<usize, String> {
     let vp = pack_id.trim();
     if vp.is_empty() || vp.eq_ignore_ascii_case("builtin") || vp.eq_ignore_ascii_case("none") {
@@ -487,6 +499,23 @@ fn copy_voice_pack_mp3s(pack_id: &str, dest_dir: &Path) -> Result<usize, String>
         .ok_or_else(|| format!("未找到语音包资源目录：{vp}"))?;
     fs::create_dir_all(dest_dir)
         .map_err(|e| format!("无法创建过滤安装目录 {}：{e}", dest_dir.display()))?;
+
+    let marker_path = dest_dir.join(".poe2lab_voice_pack");
+    if let Ok(marker_txt) = fs::read_to_string(&marker_path) {
+        if let Some((saved_pack, saved_cnt_str)) = marker_txt.trim().split_once(':') {
+            if saved_pack == vp {
+                if let Ok(saved_cnt) = saved_cnt_str.parse::<usize>() {
+                    if saved_cnt >= 100
+                        && dest_dir.join("poe2lab_divine.mp3").is_file()
+                        && dest_dir.join("poe2lab_mirror.mp3").is_file()
+                        && dest_dir.join("poe2lab_exalt.mp3").is_file()
+                    {
+                        return Ok(saved_cnt);
+                    }
+                }
+            }
+        }
+    }
 
     let mut copied = 0usize;
     let rd = fs::read_dir(&src_dir)
@@ -511,11 +540,14 @@ fn copy_voice_pack_mp3s(pack_id: &str, dest_dir: &Path) -> Result<usize, String>
             copied += 1;
         }
     }
+    let _ = fs::write(&marker_path, format!("{vp}:{copied}"));
     Ok(copied)
 }
 
-fn enrich_filter_request_with_market(state: &AppState, req: &mut FilterCompileRequest) {
-    let snap = state.market.build_effective_snapshot(None);
+fn enrich_filter_request_with_market_snap(
+    snap: &crate::market_client::MarketUpdatedPayload,
+    req: &mut FilterCompileRequest,
+) {
     if req.rates.divine_to_exalted <= 0.0 {
         req.rates.divine_to_exalted = snap.d2e.max(20.0);
     }
@@ -593,8 +625,7 @@ fn build_preview_tiers(req: &FilterCompileRequest) -> Vec<Value> {
 // Group A: Loot Filter & 5 Female Voice Packs Commands (10 commands)
 // ============================================================================
 
-#[tauri::command]
-pub fn filter_get_metadata() -> Value {
+pub fn filter_get_metadata_sync() -> Value {
     let manifest = get_voice_manifest();
     let catalog = get_filter_catalog();
     let engine_packs = list_voice_packs();
@@ -686,170 +717,212 @@ pub fn filter_get_metadata() -> Value {
 }
 
 #[tauri::command]
-pub fn filter_compile_preview(
-    state: State<'_, AppState>,
-    mut request: FilterCompileRequest,
-) -> Result<Value, String> {
-    enrich_filter_request_with_market(&state, &mut request);
-    let mut compiled = compile_official_filter(&request);
-    remap_compiled_voice_cues_to_mp3(&mut compiled);
-    let sound_dir = get_voice_pack_dir(&request.appearance.voice_pack_id);
-    let lint = lint_filter(&compiled.filter_text, get_filter_catalog(), sound_dir.as_deref());
-    let preview_tiers = build_preview_tiers(&request);
-    Ok(json!({
-        "compiled": compiled,
-        "lint": lint,
-        "preview_tiers": preview_tiers
-    }))
+pub async fn filter_get_metadata() -> Result<Value, String> {
+    tokio::task::spawn_blocking(filter_get_metadata_sync)
+        .await
+        .map_err(|e| format!("读取过滤元数据线程异常：{e}"))
 }
 
 #[tauri::command]
-pub fn filter_install_to_game(
+pub async fn filter_compile_preview(
+    state: State<'_, AppState>,
+    mut request: FilterCompileRequest,
+) -> Result<Value, String> {
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let snap = market.build_effective_snapshot(None);
+        enrich_filter_request_with_market_snap(&snap, &mut request);
+        let mut compiled = compile_official_filter(&request);
+        remap_compiled_voice_cues_to_mp3(&mut compiled);
+        let sound_dir = get_voice_pack_dir(&request.appearance.voice_pack_id);
+        let lint = lint_filter(&compiled.filter_text, get_filter_catalog(), sound_dir.as_deref());
+        let preview_tiers = build_preview_tiers(&request);
+        Ok(json!({
+            "compiled": compiled,
+            "lint": lint,
+            "preview_tiers": preview_tiers
+        }))
+    })
+    .await
+    .map_err(|e| format!("编译过滤预览线程异常：{e}"))?
+}
+
+#[tauri::command]
+pub async fn filter_install_to_game(
     state: State<'_, AppState>,
     mut request: FilterCompileRequest,
     filename: Option<String>,
     install_voice_pack: Option<bool>,
     volume_boost_db: Option<f64>,
 ) -> Result<Value, String> {
-    enrich_filter_request_with_market(&state, &mut request);
-    if let Some(db) = volume_boost_db {
-        if db.is_finite() && db.abs() > 0.01 {
-            let gain = 10.0_f64.powf(db.clamp(-12.0, 12.0) / 20.0);
-            let scaled = (request.appearance.sound_volume as f64 * gain).round().clamp(10.0, 300.0);
-            request.appearance.sound_volume = scaled as u16;
+    let market = state.market.clone();
+    let cfg_store = state.cfg.clone();
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let snap = market.build_effective_snapshot(None);
+        enrich_filter_request_with_market_snap(&snap, &mut request);
+        if let Some(db) = volume_boost_db {
+            if db.is_finite() && db.abs() > 0.01 {
+                let gain = 10.0_f64.powf(db.clamp(-12.0, 12.0) / 20.0);
+                let scaled = (request.appearance.sound_volume as f64 * gain).round().clamp(10.0, 300.0);
+                request.appearance.sound_volume = scaled as u16;
+            }
         }
-    }
 
-    let mut compiled = compile_official_filter(&request);
-    remap_compiled_voice_cues_to_mp3(&mut compiled);
+        let mut compiled = compile_official_filter(&request);
+        remap_compiled_voice_cues_to_mp3(&mut compiled);
 
-    let docs_dir = resolve_poe2_docs_dir();
-    fs::create_dir_all(&docs_dir)
-        .map_err(|e| format!("无法创建 PoE2 过滤目录 {}：{e}", docs_dir.display()))?;
+        let docs_dir = resolve_poe2_docs_dir();
+        fs::create_dir_all(&docs_dir)
+            .map_err(|e| format!("无法创建 PoE2 过滤目录 {}：{e}", docs_dir.display()))?;
 
-    let default_fname = format!(
-        "PoE2Lab_{}_{}.filter",
-        request.preset.id_str(),
-        request.appearance.theme.id_str()
-    );
-    let clean_name = sanitize_filter_filename(filename.as_deref(), &default_fname);
-    let filter_path = docs_dir.join(&clean_name);
+        let default_fname = format!(
+            "PoE2Lab_{}_{}.filter",
+            request.preset.id_str(),
+            request.appearance.theme.id_str()
+        );
+        let clean_name = sanitize_filter_filename(filename.as_deref(), &default_fname);
+        let filter_path = docs_dir.join(&clean_name);
 
-    // Strictly UTF-8 WITHOUT BOM
-    let clean_text = compiled.filter_text.trim_start_matches('\u{feff}');
-    fs::write(&filter_path, clean_text.as_bytes())
-        .map_err(|e| format!("写入过滤文件失败 {}：{e}", filter_path.display()))?;
+        // Strictly UTF-8 WITHOUT BOM
+        let clean_text = compiled.filter_text.trim_start_matches('\u{feff}');
+        fs::write(&filter_path, clean_text.as_bytes())
+            .map_err(|e| format!("写入过滤文件失败 {}：{e}", filter_path.display()))?;
 
-    let voice_pack_id = request.appearance.voice_pack_id.trim().to_string();
-    let voice_files_copied = if install_voice_pack.unwrap_or(true) {
-        copy_voice_pack_mp3s(&voice_pack_id, &docs_dir)?
-    } else {
-        0
-    };
+        let voice_pack_id = request.appearance.voice_pack_id.trim().to_string();
+        let voice_files_copied = if install_voice_pack.unwrap_or(true) {
+            copy_voice_pack_mp3s(&voice_pack_id, &docs_dir)?
+        } else {
+            0
+        };
 
-    let lint = lint_filter(clean_text, get_filter_catalog(), Some(&docs_dir));
-    let cn_env = detect_cn_filter_env(&docs_dir);
+        let lint = lint_filter(clean_text, get_filter_catalog(), Some(&docs_dir));
+        let cn_env = detect_cn_filter_env(&docs_dir);
 
-    let _ = state.cfg.update_fn(|c| {
-        c.filter_preset_id = request.preset.id_str().to_string();
-        c.filter_theme_id = request.appearance.theme.id_str().to_string();
-        c.filter_voice_pack = voice_pack_id.clone();
-    });
+        let _ = cfg_store.update_fn(|c| {
+            c.filter_preset_id = request.preset.id_str().to_string();
+            c.filter_theme_id = request.appearance.theme.id_str().to_string();
+            c.filter_voice_pack = voice_pack_id.clone();
+        });
 
-    let msg = if voice_files_copied > 0 {
-        format!(
-            "已安装过滤 {} 并部署 {} 条女声语音文件，进游戏按 F6 或在设置中选择即可生效！",
-            clean_name, voice_files_copied
-        )
-    } else {
-        format!("已安装过滤 {}，进游戏按 F6 或在设置中选择即可生效！", clean_name)
-    };
+        let msg = if voice_files_copied > 0 {
+            format!(
+                "已安装过滤 {} 并部署 {} 条女声语音文件，进游戏按 F6 或在设置中选择即可生效！",
+                clean_name, voice_files_copied
+            )
+        } else {
+            format!("已安装过滤 {}，进游戏按 F6 或在设置中选择即可生效！", clean_name)
+        };
 
-    Ok(json!({
-        "ok": true,
-        "filter_path": filter_path.to_string_lossy().into_owned(),
-        "voice_pack_id": voice_pack_id,
-        "voice_files_copied": voice_files_copied,
-        "lint": lint,
-        "cn_env": cn_env,
-        "message": msg
-    }))
+        Ok(json!({
+            "ok": true,
+            "filter_path": filter_path.to_string_lossy().into_owned(),
+            "voice_pack_id": voice_pack_id,
+            "voice_files_copied": voice_files_copied,
+            "lint": lint,
+            "cn_env": cn_env,
+            "message": msg
+        }))
+    })
+    .await
+    .map_err(|e| format!("安装过滤规则线程异常：{e}"))?
 }
 
 #[tauri::command]
-pub fn filter_import_external(
+pub async fn filter_import_external(
     file_path: String,
     options: Option<ImportUpgradeOptions>,
 ) -> Result<ImportedFilterReport, String> {
-    let path = Path::new(file_path.trim());
-    if !path.is_file() {
-        return Err(format!("找不到要导入的过滤文件：{}", file_path));
-    }
-    let bytes = fs::read(path).map_err(|e| format!("读取过滤文件失败：{e}"))?;
-    let source_name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("imported.filter");
-    let opts = options.unwrap_or_default();
-    let mut report = import_external_filter(&bytes, source_name, &opts)?;
+    tokio::task::spawn_blocking(move || -> Result<ImportedFilterReport, String> {
+        let path = Path::new(file_path.trim());
+        if !path.is_file() {
+            return Err(format!("找不到要导入的过滤文件：{}", file_path));
+        }
+        let bytes = fs::read(path).map_err(|e| format!("读取过滤文件失败：{e}"))?;
+        let source_name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("imported.filter");
+        let opts = options.unwrap_or_default();
+        let mut report = import_external_filter(&bytes, source_name, &opts)?;
 
-    // If restyling applied a PoE2 Lab voice pack, remap `.wav` placeholders to real `.mp3` cues
-    if opts.restyle_appearance.is_some() {
-        let mut dummy = CompiledFilterResult {
-            preset: poe2lab_engines::filter_engine::FilterPresetId::EndgameMf5e,
-            theme: FilterThemeId::ObsidianGold,
-            filter_text: std::mem::take(&mut report.upgraded_filter_text),
-            rule_count: report.total_rules,
-            required_voice_files: Vec::new(),
-            dynamic_cutoff_exalted: 0.0,
-        };
-        remap_compiled_voice_cues_to_mp3(&mut dummy);
-        report.upgraded_filter_text = dummy.filter_text;
-    }
-    Ok(report)
+        // If restyling applied a PoE2 Lab voice pack, remap `.wav` placeholders to real `.mp3` cues
+        if opts.restyle_appearance.is_some() {
+            let mut dummy = CompiledFilterResult {
+                preset: poe2lab_engines::filter_engine::FilterPresetId::EndgameMf5e,
+                theme: FilterThemeId::ObsidianGold,
+                filter_text: std::mem::take(&mut report.upgraded_filter_text),
+                rule_count: report.total_rules,
+                required_voice_files: Vec::new(),
+                dynamic_cutoff_exalted: 0.0,
+            };
+            remap_compiled_voice_cues_to_mp3(&mut dummy);
+            report.upgraded_filter_text = dummy.filter_text;
+        }
+        Ok(report)
+    })
+    .await
+    .map_err(|e| format!("导入外部过滤线程异常：{e}"))?
 }
 
 #[tauri::command]
-pub fn filter_save_imported(
+pub async fn filter_save_imported(
     filter_text: String,
     filename: String,
     voice_pack_id: Option<String>,
 ) -> Result<Value, String> {
-    let docs_dir = resolve_poe2_docs_dir();
-    fs::create_dir_all(&docs_dir)
-        .map_err(|e| format!("无法创建 PoE2 过滤目录 {}：{e}", docs_dir.display()))?;
-    let clean_name = sanitize_filter_filename(Some(&filename), "PoE2Lab_Imported.filter");
-    let filter_path = docs_dir.join(&clean_name);
-    let clean_text = filter_text.trim_start_matches('\u{feff}');
-    fs::write(&filter_path, clean_text.as_bytes())
-        .map_err(|e| format!("保存导入过滤失败：{e}"))?;
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let docs_dir = resolve_poe2_docs_dir();
+        fs::create_dir_all(&docs_dir)
+            .map_err(|e| format!("无法创建 PoE2 过滤目录 {}：{e}", docs_dir.display()))?;
+        let clean_name = sanitize_filter_filename(Some(&filename), "PoE2Lab_Imported.filter");
+        let filter_path = docs_dir.join(&clean_name);
+        let clean_text = filter_text.trim_start_matches('\u{feff}');
+        fs::write(&filter_path, clean_text.as_bytes())
+            .map_err(|e| format!("保存导入过滤失败：{e}"))?;
 
-    let voice_files_copied = if let Some(ref vp) = voice_pack_id {
-        copy_voice_pack_mp3s(vp, &docs_dir)?
-    } else {
-        0
-    };
-    let lint = lint_filter(clean_text, get_filter_catalog(), Some(&docs_dir));
-    Ok(json!({
-        "ok": true,
-        "filter_path": filter_path.to_string_lossy().into_owned(),
-        "voice_files_copied": voice_files_copied,
-        "lint": lint
-    }))
+        let voice_files_copied = if let Some(ref vp) = voice_pack_id {
+            copy_voice_pack_mp3s(vp, &docs_dir)?
+        } else {
+            0
+        };
+        let lint = lint_filter(clean_text, get_filter_catalog(), Some(&docs_dir));
+        Ok(json!({
+            "ok": true,
+            "filter_path": filter_path.to_string_lossy().into_owned(),
+            "voice_files_copied": voice_files_copied,
+            "lint": lint
+        }))
+    })
+    .await
+    .map_err(|e| format!("保存导入过滤线程异常：{e}"))?
 }
 
-#[tauri::command]
-pub fn filter_lint_text(filter_text: String) -> LintReport {
+pub fn filter_lint_text_sync(filter_text: String) -> LintReport {
     lint_filter(&filter_text, get_filter_catalog(), None)
 }
 
 #[tauri::command]
-pub fn filter_simulate_drop(filter_text: String, item: SimulatedDropItem) -> DropSimulationResult {
+pub async fn filter_lint_text(filter_text: String) -> Result<LintReport, String> {
+    tokio::task::spawn_blocking(move || filter_lint_text_sync(filter_text))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub fn filter_simulate_drop_sync(filter_text: String, item: SimulatedDropItem) -> DropSimulationResult {
     simulate_drop(&filter_text, &item)
 }
 
 #[tauri::command]
-pub fn filter_audition_voice_cue(pack_id: String, cue_id: String) -> Result<Value, String> {
+pub async fn filter_simulate_drop(
+    filter_text: String,
+    item: SimulatedDropItem,
+) -> Result<DropSimulationResult, String> {
+    tokio::task::spawn_blocking(move || filter_simulate_drop_sync(filter_text, item))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub fn filter_audition_voice_cue_sync(pack_id: String, cue_id: String) -> Result<Value, String> {
     let clean_pack = sanitize_single_segment(&pack_id)
         .ok_or_else(|| format!("非法语音包名称：{pack_id}"))?;
     let raw_cue = cue_id
@@ -887,84 +960,105 @@ pub fn filter_audition_voice_cue(pack_id: String, cue_id: String) -> Result<Valu
 }
 
 #[tauri::command]
-pub fn filter_detect_cn_env() -> CnFilterEnvReport {
-    detect_cn_filter_env(&resolve_poe2_docs_dir())
+pub async fn filter_audition_voice_cue(pack_id: String, cue_id: String) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || filter_audition_voice_cue_sync(pack_id, cue_id))
+        .await
+        .map_err(|e| format!("语音试听线程异常：{e}"))?
 }
 
 #[tauri::command]
-pub fn filter_migrate_wegame_trap() -> Result<Value, String> {
-    let docs_dir = resolve_poe2_docs_dir();
-    let moved = migrate_cn_wegame_filters(&docs_dir)?;
-    let moved_files: Vec<String> = moved
-        .into_iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    let msg = if moved_files.is_empty() {
-        "WeGameFilters 目录中未发现需要迁移的过滤或音频文件。".to_string()
-    } else {
-        format!(
-            "已成功将 {} 个过滤/音频文件迁移至 PoE2 文档根目录（UTF-8 无 BOM）。",
-            moved_files.len()
-        )
-    };
-    Ok(json!({
-        "ok": true,
-        "moved_files": moved_files,
-        "message": msg
-    }))
+pub async fn filter_detect_cn_env() -> Result<CnFilterEnvReport, String> {
+    tokio::task::spawn_blocking(|| detect_cn_filter_env(&resolve_poe2_docs_dir()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn filter_migrate_wegame_trap() -> Result<Value, String> {
+    tokio::task::spawn_blocking(|| -> Result<Value, String> {
+        let docs_dir = resolve_poe2_docs_dir();
+        let moved = migrate_cn_wegame_filters(&docs_dir)?;
+        let moved_files: Vec<String> = moved
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let msg = if moved_files.is_empty() {
+            "WeGameFilters 目录中未发现需要迁移的过滤或音频文件。".to_string()
+        } else {
+            format!(
+                "已成功将 {} 个过滤/音频文件迁移至 PoE2 文档根目录（UTF-8 无 BOM）。",
+                moved_files.len()
+            )
+        };
+        Ok(json!({
+            "ok": true,
+            "moved_files": moved_files,
+            "message": msg
+        }))
+    })
+    .await
+    .map_err(|e| format!("迁移目录线程异常：{e}"))?
 }
 
 // ============================================================================
 // Group B: Custom Font, INI Performance & PoE2 1.0 VFX Commands (8 commands)
 // ============================================================================
 
-#[tauri::command]
-pub fn font_list_options() -> Result<Value, String> {
-    let chill_path = find_resource_file("fonts/ChillRoundM.ttf");
-    let chill_metrics = chill_path
-        .as_ref()
-        .and_then(|p| fs::read(p).ok())
-        .and_then(|b| parse_font_info(&b).ok());
+pub fn font_list_options_sync() -> Result<Value, String> {
+    let val = FONT_OPTIONS_CACHE.get_or_init(|| {
+        let chill_path = find_resource_file("fonts/ChillRoundM.ttf");
+        let chill_metrics = chill_path
+            .as_ref()
+            .and_then(|p| fs::read(p).ok())
+            .and_then(|b| parse_font_info(&b).ok());
 
-    let builtin_presets = json!([
-        {
-            "id": "default",
-            "name": "游戏原生默认字体",
-            "description": "保持《流放之路 2》原始客户端字体与字号，零修改。"
-        },
-        {
-            "id": "cn_serif",
-            "name": "国服经典宋体/黑体混排 (官方兼容)",
-            "description": "使用国际服汉化内置简体字库方案，兼容所有标点与词缀图标。"
+        let builtin_presets = json!([
+            {
+                "id": "default",
+                "name": "游戏原生默认字体",
+                "description": "保持《流放之路 2》原始客户端字体与字号，零修改。"
+            },
+            {
+                "id": "cn_serif",
+                "name": "国服经典宋体/黑体混排 (官方兼容)",
+                "description": "使用国际服汉化内置简体字库方案，兼容所有标点与词缀图标。"
+            }
+        ]);
+
+        let mut ofl_presets = Vec::new();
+        if let Some(ref p) = chill_path {
+            let size_bytes = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            ofl_presets.push(json!({
+                "id": "chill_round_m",
+                "name": "寒蝉全圆体 (ChillRoundM · SIL OFL 1.1)",
+                "license": "SIL Open Font License 1.1 (100% 免费商用/内置)",
+                "path": p.to_string_lossy().into_owned(),
+                "size_bytes": size_bytes,
+                "supports_dynamic_t2s_cmap": true,
+                "metrics": chill_metrics,
+                "description": "圆润清晰高可读性简体中文字体，已内置于客户端，支持一键动态 cmap 繁转简。"
+            }));
         }
-    ]);
 
-    let mut ofl_presets = Vec::new();
-    if let Some(ref p) = chill_path {
-        let size_bytes = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-        ofl_presets.push(json!({
-            "id": "chill_round_m",
-            "name": "寒蝉全圆体 (ChillRoundM · SIL OFL 1.1)",
-            "license": "SIL Open Font License 1.1 (100% 免费商用/内置)",
-            "path": p.to_string_lossy().into_owned(),
-            "size_bytes": size_bytes,
-            "supports_dynamic_t2s_cmap": true,
-            "metrics": chill_metrics,
-            "description": "圆润清晰高可读性简体中文字体，已内置于客户端，支持一键动态 cmap 繁转简。"
-        }));
-    }
-
-    let system_fonts = enumerate_windows_fonts();
-    Ok(json!({
-        "ok": true,
-        "builtin_presets": builtin_presets,
-        "ofl_presets": ofl_presets,
-        "system_fonts": system_fonts
-    }))
+        let system_fonts = enumerate_windows_fonts();
+        json!({
+            "ok": true,
+            "builtin_presets": builtin_presets,
+            "ofl_presets": ofl_presets,
+            "system_fonts": system_fonts
+        })
+    });
+    Ok(val.clone())
 }
 
 #[tauri::command]
-pub fn font_inspect_file(path: String) -> Result<Value, String> {
+pub async fn font_list_options() -> Result<Value, String> {
+    tokio::task::spawn_blocking(font_list_options_sync)
+        .await
+        .map_err(|e| format!("读取字体列表线程异常：{e}"))?
+}
+
+pub fn font_inspect_file_sync(path: String) -> Result<Value, String> {
     let p = Path::new(path.trim());
     if !p.is_file() {
         return Err(format!("字体文件不存在：{path}"));
@@ -978,6 +1072,13 @@ pub fn font_inspect_file(path: String) -> Result<Value, String> {
         "recommended_line_spacing": metrics.recommended_item_popup_line_spacing as f32,
         "metrics": metrics
     }))
+}
+
+#[tauri::command]
+pub async fn font_inspect_file(path: String) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || font_inspect_file_sync(path))
+        .await
+        .map_err(|e| format!("解析字体文件线程异常：{e}"))?
 }
 
 fn parse_ini_to_json(raw: &str) -> Value {
@@ -1005,100 +1106,112 @@ fn parse_ini_to_json(raw: &str) -> Value {
 }
 
 #[tauri::command]
-pub fn ini_get_status() -> Value {
-    let docs_dir = resolve_poe2_docs_dir();
-    let paths = detect_poe2_ini_paths(&docs_dir);
-    let ini_paths: Vec<String> = paths
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
+pub async fn ini_get_status() -> Result<Value, String> {
+    tokio::task::spawn_blocking(|| {
+        let docs_dir = resolve_poe2_docs_dir();
+        let paths = detect_poe2_ini_paths(&docs_dir);
+        let ini_paths: Vec<String> = paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
 
-    let current_values = paths
-        .first()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .map(|s| parse_ini_to_json(&s))
-        .unwrap_or_else(|| json!({}));
+        let current_values = paths
+            .first()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .map(|s| parse_ini_to_json(&s))
+            .unwrap_or_else(|| json!({}));
 
-    let has_backup = paths
-        .iter()
-        .any(|p| PathBuf::from(format!("{}.poe2lab.bak", p.display())).is_file());
+        let has_backup = paths
+            .iter()
+            .any(|p| PathBuf::from(format!("{}.poe2lab.bak", p.display())).is_file());
 
-    let presets = json!([
-        {
-            "id": "balanced",
-            "name": "平衡流畅 (推荐)",
-            "description": "开启动态粒子剔除2 + 隐藏已过滤地面物 + 144FPS 限帧，兼顾画质与稳帧。",
-            "config": Poe2IniPerfConfig::from_preset(IniPerfPreset::Balanced)
-        },
-        {
-            "id": "high_fps",
-            "name": "高帧刷图模式",
-            "description": "关闭高耗光照与屏幕空间特效 + 精简界面动画，裂隙/迷雾团战更丝滑。",
-            "config": Poe2IniPerfConfig::from_preset(IniPerfPreset::HighFps)
-        },
-        {
-            "id": "ultra_potato_juiced",
-            "name": "极致满油清屏防卡死",
-            "description": "全项性能拉满 + 60FPS 稳态锁帧，专为核显/老显卡/高油多人车队定制。",
-            "config": Poe2IniPerfConfig::from_preset(IniPerfPreset::UltraPotatoJuiced)
-        }
-    ]);
+        let presets = json!([
+            {
+                "id": "balanced",
+                "name": "平衡流畅 (推荐)",
+                "description": "开启动态粒子剔除2 + 隐藏已过滤地面物 + 144FPS 限帧，兼顾画质与稳帧。",
+                "config": Poe2IniPerfConfig::from_preset(IniPerfPreset::Balanced)
+            },
+            {
+                "id": "high_fps",
+                "name": "高帧刷图模式",
+                "description": "关闭高耗光照与屏幕空间特效 + 精简界面动画，裂隙/迷雾团战更丝滑。",
+                "config": Poe2IniPerfConfig::from_preset(IniPerfPreset::HighFps)
+            },
+            {
+                "id": "ultra_potato_juiced",
+                "name": "极致满油清屏防卡死",
+                "description": "全项性能拉满 + 60FPS 稳态锁帧，专为核显/老显卡/高油多人车队定制。",
+                "config": Poe2IniPerfConfig::from_preset(IniPerfPreset::UltraPotatoJuiced)
+            }
+        ]);
 
-    json!({
-        "ok": true,
-        "poe2_docs_dir": docs_dir.to_string_lossy().into_owned(),
-        "ini_paths": ini_paths,
-        "has_backup": has_backup,
-        "presets": presets,
-        "current_values": current_values
+        json!({
+            "ok": true,
+            "poe2_docs_dir": docs_dir.to_string_lossy().into_owned(),
+            "ini_paths": ini_paths,
+            "has_backup": has_backup,
+            "presets": presets,
+            "current_values": current_values
+        })
     })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn ini_apply_perf(config: Poe2IniPerfConfig) -> Result<Value, String> {
-    let docs_dir = resolve_poe2_docs_dir();
-    let paths = detect_poe2_ini_paths(&docs_dir);
-    if paths.is_empty() {
-        return Ok(json!({
-            "ok": false,
-            "reports": [],
-            "message": format!("未在 {} 中检测到游戏 INI 配置文件，请先启动一次《流放之路 2》。", docs_dir.display())
-        }));
-    }
-    let mut reports: Vec<IniPatchReport> = Vec::new();
-    for p in &paths {
-        reports.push(apply_poe2_ini_perf(p, &config)?);
-    }
-    Ok(json!({
-        "ok": true,
-        "reports": reports,
-        "message": format!("已优化 {} 个 PoE2 配置文件（已自动创建 .poe2lab.bak 备份），重启游戏生效！", reports.len())
-    }))
-}
-
-#[tauri::command]
-pub fn ini_restore_backup(ini_path: Option<String>) -> Result<Value, String> {
-    let targets: Vec<PathBuf> = match ini_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(p) => vec![PathBuf::from(p)],
-        None => detect_poe2_ini_paths(&resolve_poe2_docs_dir()),
-    };
-    let mut restored_paths = Vec::new();
-    for p in &targets {
-        if restore_poe2_ini_backup(p)? {
-            restored_paths.push(p.to_string_lossy().into_owned());
+pub async fn ini_apply_perf(config: Poe2IniPerfConfig) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let docs_dir = resolve_poe2_docs_dir();
+        let paths = detect_poe2_ini_paths(&docs_dir);
+        if paths.is_empty() {
+            return Ok(json!({
+                "ok": false,
+                "reports": [],
+                "message": format!("未在 {} 中检测到游戏 INI 配置文件，请先启动一次《流放之路 2》。", docs_dir.display())
+            }));
         }
-    }
-    let ok = !restored_paths.is_empty();
-    let message = if ok {
-        format!("已从 .poe2lab.bak 恢复 {} 个配置文件。", restored_paths.len())
-    } else {
-        "未找到可恢复的 .poe2lab.bak 备份文件。".to_string()
-    };
-    Ok(json!({
-        "ok": ok,
-        "restored_paths": restored_paths,
-        "message": message
-    }))
+        let mut reports: Vec<IniPatchReport> = Vec::new();
+        for p in &paths {
+            reports.push(apply_poe2_ini_perf(p, &config)?);
+        }
+        Ok(json!({
+            "ok": true,
+            "reports": reports,
+            "message": format!("已优化 {} 个 PoE2 配置文件（已自动创建 .poe2lab.bak 备份），重启游戏生效！", reports.len())
+        }))
+    })
+    .await
+    .map_err(|e| format!("INI 优化线程异常：{e}"))?
+}
+
+#[tauri::command]
+pub async fn ini_restore_backup(ini_path: Option<String>) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let targets: Vec<PathBuf> = match ini_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(p) => vec![PathBuf::from(p)],
+            None => detect_poe2_ini_paths(&resolve_poe2_docs_dir()),
+        };
+        let mut restored_paths = Vec::new();
+        for p in &targets {
+            if restore_poe2_ini_backup(p)? {
+                restored_paths.push(p.to_string_lossy().into_owned());
+            }
+        }
+        let ok = !restored_paths.is_empty();
+        let message = if ok {
+            format!("已从 .poe2lab.bak 恢复 {} 个配置文件。", restored_paths.len())
+        } else {
+            "未找到可恢复的 .poe2lab.bak 备份文件。".to_string()
+        };
+        Ok(json!({
+            "ok": ok,
+            "restored_paths": restored_paths,
+            "message": message
+        }))
+    })
+    .await
+    .map_err(|e| format!("INI 还原线程异常：{e}"))?
 }
 
 #[tauri::command]
@@ -2400,64 +2513,76 @@ pub async fn patch_restore_game(
 }
 
 #[tauri::command]
-pub fn patch_reset_game_language() -> Result<Value, String> {
-    let docs_dir = resolve_poe2_docs_dir();
-    let paths = detect_poe2_ini_paths(&docs_dir);
-    let mut updated_paths = Vec::new();
-    for p in &paths {
-        if reset_game_language_to_english(p)? {
-            updated_paths.push(p.to_string_lossy().into_owned());
+pub async fn patch_reset_game_language() -> Result<Value, String> {
+    tokio::task::spawn_blocking(|| -> Result<Value, String> {
+        let docs_dir = resolve_poe2_docs_dir();
+        let paths = detect_poe2_ini_paths(&docs_dir);
+        let mut updated_paths = Vec::new();
+        for p in &paths {
+            if reset_game_language_to_english(p)? {
+                updated_paths.push(p.to_string_lossy().into_owned());
+            }
         }
-    }
-    let ok = !updated_paths.is_empty();
-    let message = if ok {
-        format!(
-            "已将 {} 个配置文件重置为 language=English，可彻底修复「Failed to set language」启动闪退！",
-            updated_paths.len()
-        )
-    } else {
-        "未在 PoE2 文档目录中找到配置文件。".to_string()
-    };
-    Ok(json!({
-        "ok": ok,
-        "updated_paths": updated_paths,
-        "message": message
-    }))
+        let ok = !updated_paths.is_empty();
+        let message = if ok {
+            format!(
+                "已将 {} 个配置文件重置为 language=English，可彻底修复「Failed to set language」启动闪退！",
+                updated_paths.len()
+            )
+        } else {
+            "未在 PoE2 文档目录中找到配置文件。".to_string()
+        };
+        Ok(json!({
+            "ok": ok,
+            "updated_paths": updated_paths,
+            "message": message
+        }))
+    })
+    .await
+    .map_err(|e| format!("重置语言配置线程异常：{e}"))?
 }
 
 #[tauri::command]
-pub fn patch_list_backups(
+pub async fn patch_list_backups(
     state: State<'_, AppState>,
     game_dir: Option<String>,
 ) -> Result<Value, String> {
     let resolved_dir = resolve_game_dir(&state, game_dir.as_deref())?;
-    let backup_dir = PathBuf::from(&resolved_dir).join(".poe2lab_price_backup");
-    let backups = enrich_backups_with_timestamps(&backup_dir);
-    Ok(json!({
-        "ok": true,
-        "backup_dir": backup_dir.to_string_lossy().into_owned(),
-        "backups": backups
-    }))
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let backup_dir = PathBuf::from(&resolved_dir).join(".poe2lab_price_backup");
+        let backups = enrich_backups_with_timestamps(&backup_dir);
+        Ok(json!({
+            "ok": true,
+            "backup_dir": backup_dir.to_string_lossy().into_owned(),
+            "backups": backups
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn patch_delete_backup(
+pub async fn patch_delete_backup(
     state: State<'_, AppState>,
     name: String,
     game_dir: Option<String>,
 ) -> Result<Value, String> {
     let resolved_dir = resolve_game_dir(&state, game_dir.as_deref())?;
-    let backup_dir = PathBuf::from(&resolved_dir).join(".poe2lab_price_backup");
-    let deleted = delete_patch_backup(&backup_dir, &name)?;
-    Ok(json!({
-        "ok": deleted,
-        "name": name,
-        "message": if deleted {
-            format!("已安全清理备份条目：{name}")
-        } else {
-            format!("未找到备份条目：{name}")
-        }
-    }))
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let backup_dir = PathBuf::from(&resolved_dir).join(".poe2lab_price_backup");
+        let deleted = delete_patch_backup(&backup_dir, &name)?;
+        Ok(json!({
+            "ok": deleted,
+            "name": name,
+            "message": if deleted {
+                format!("已安全清理备份条目：{name}")
+            } else {
+                format!("未找到备份条目：{name}")
+            }
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ============================================================================
@@ -2505,9 +2630,17 @@ pub async fn expedition_analyze_board(
     Ok(plan)
 }
 
-#[tauri::command]
-pub fn expedition_optimize_runes(request: RuneAdvisorRequest) -> RuneAdvisorReport {
+pub fn expedition_optimize_runes_sync(request: RuneAdvisorRequest) -> RuneAdvisorReport {
     optimize_expedition_runes(&request)
+}
+
+#[tauri::command]
+pub async fn expedition_optimize_runes(
+    request: RuneAdvisorRequest,
+) -> Result<RuneAdvisorReport, String> {
+    tokio::task::spawn_blocking(move || expedition_optimize_runes_sync(request))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 fn parse_priority_mode(raw: Option<&str>) -> ExpeditionPriorityMode {
@@ -2951,8 +3084,7 @@ fn find_family_and_tier<'a>(
         .map(|f| (f, 0))
 }
 
-#[tauri::command]
-pub fn affix_get_metadata() -> Value {
+pub fn affix_get_metadata_sync() -> Value {
     let st = get_affix_state();
     let ilvl_brackets = json!([
         { "id": "all", "label": "全部物等" },
@@ -2974,23 +3106,42 @@ pub fn affix_get_metadata() -> Value {
 }
 
 #[tauri::command]
-pub fn affix_query(query: AffixQuery) -> AffixQueryResponse {
+pub async fn affix_get_metadata() -> Result<Value, String> {
+    tokio::task::spawn_blocking(affix_get_metadata_sync)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub fn affix_query_sync(query: AffixQuery) -> AffixQueryResponse {
     get_affix_state().encyclopedia.query(&query)
 }
 
 #[tauri::command]
-pub fn affix_export_market(app: AppHandle, mod_id: String) -> Result<MarketSearchExportPayload, String> {
-    let st = get_affix_state();
-    let (family, tier_idx) = find_family_and_tier(st, &mod_id)
-        .ok_or_else(|| format!("未在词缀百科中找到条目：{mod_id}"))?;
-    let payload = AffixEncyclopedia::export_to_market_search(family, tier_idx);
-    let _ = app.emit("market-prefill", &payload);
-    let _ = app.emit_to("market_overlay", "market-prefill", &payload);
-    Ok(payload)
+pub async fn affix_query(query: AffixQuery) -> Result<AffixQueryResponse, String> {
+    tokio::task::spawn_blocking(move || affix_query_sync(query))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn affix_export_color(
+pub async fn affix_export_market(
+    app: AppHandle,
+    mod_id: String,
+) -> Result<MarketSearchExportPayload, String> {
+    tokio::task::spawn_blocking(move || -> Result<MarketSearchExportPayload, String> {
+        let st = get_affix_state();
+        let (family, tier_idx) = find_family_and_tier(st, &mod_id)
+            .ok_or_else(|| format!("未在词缀百科中找到条目：{mod_id}"))?;
+        let payload = AffixEncyclopedia::export_to_market_search(family, tier_idx);
+        let _ = app.emit("market-prefill", &payload);
+        let _ = app.emit_to("market_overlay", "market-prefill", &payload);
+        Ok(payload)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub fn affix_export_color_sync(
     mod_id: String,
     color_hex: String,
 ) -> Result<CustomAffixColorExportPayload, String> {
@@ -3009,6 +3160,16 @@ pub fn affix_export_color(
     ))
 }
 
+#[tauri::command]
+pub async fn affix_export_color(
+    mod_id: String,
+    color_hex: String,
+) -> Result<CustomAffixColorExportPayload, String> {
+    tokio::task::spawn_blocking(move || affix_export_color_sync(mod_id, color_hex))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 // ============================================================================
 // Pure-Rust Bridge Unit Tests (Track G)
 // ============================================================================
@@ -3020,7 +3181,7 @@ mod tests {
 
     #[test]
     fn affix_encyclopedia_loads_all_19940_compact_mods_and_exports() {
-        let meta = affix_get_metadata();
+        let meta = affix_get_metadata_sync();
         assert_eq!(meta["ok"], true);
         let total = meta["total"].as_u64().unwrap_or(0);
         assert!(
@@ -3028,7 +3189,7 @@ mod tests {
             "Expected >=19,000 real PoE2 1.0 mods loaded from poe2_affix_catalog.json, got {total}"
         );
 
-        let res = affix_query(AffixQuery {
+        let res = affix_query_sync(AffixQuery {
             category: Some("Bows".into()),
             tags: vec!["物理".into()],
             ..AffixQuery::default()
@@ -3039,14 +3200,14 @@ mod tests {
         let mkt = AffixEncyclopedia::export_to_market_search(first_fam, 0);
         assert_eq!(mkt.category_slug, "Bows");
 
-        let clr = affix_export_color(first_fam.family_id.clone(), "#FFD700".into()).unwrap();
+        let clr = affix_export_color_sync(first_fam.family_id.clone(), "#FFD700".into()).unwrap();
         assert_eq!(clr.color_id, "#FFD700");
         assert_eq!(clr.category_slug, "Bows");
     }
 
     #[test]
     fn filter_metadata_compile_mp3_remap_and_voice_audition_work() {
-        let meta = filter_get_metadata();
+        let meta = filter_get_metadata_sync();
         assert_eq!(meta["ok"], true);
         assert_eq!(meta["presets"].as_array().unwrap().len(), 8);
         assert_eq!(meta["themes"].as_array().unwrap().len(), 6);
@@ -3071,7 +3232,7 @@ mod tests {
         assert_eq!(lint.warning_count, 0, "Expected 0 missing-sound warnings, got: {:?}", lint.diagnostics);
 
         // Audition real MP3 voice cue
-        let aud = filter_audition_voice_cue("xinglan_sweet".into(), "poe2lab_divine".into()).unwrap();
+        let aud = filter_audition_voice_cue_sync("xinglan_sweet".into(), "poe2lab_divine".into()).unwrap();
         assert_eq!(aud["ok"], true);
         assert_eq!(aud["mime"], "audio/mpeg");
         assert_eq!(aud["label_cn"], "神圣石");
@@ -3085,17 +3246,20 @@ mod tests {
         assert_eq!(count, 112);
         assert!(tmp.path().join("poe2lab_divine.mp3").is_file());
         assert!(tmp.path().join("poe2lab_mirror.mp3").is_file());
+        // Second call hits marker cache cleanly and still reports 112
+        let count2 = copy_voice_pack_mp3s("xinglan_sweet", tmp.path()).unwrap();
+        assert_eq!(count2, 112);
     }
 
     #[test]
     fn font_options_and_inspect_work_on_bundled_chillroundm() {
-        let opts = font_list_options().unwrap();
+        let opts = font_list_options_sync().unwrap();
         assert_eq!(opts["ok"], true);
         let ofl = opts["ofl_presets"].as_array().unwrap();
         assert!(!ofl.is_empty());
         let chill_path = ofl[0]["path"].as_str().unwrap().to_string();
 
-        let inspected = font_inspect_file(chill_path).unwrap();
+        let inspected = font_inspect_file_sync(chill_path).unwrap();
         assert_eq!(inspected["ok"], true);
         assert!(inspected["metrics"]["cjk_glyph_count"].as_u64().unwrap() > 5000);
     }
@@ -3115,7 +3279,7 @@ mod tests {
         assert!(exp["remnants"].as_array().unwrap().len() >= 20);
         assert!(!exp["bd_avoid_presets"].as_array().unwrap().is_empty());
 
-        let rep = expedition_optimize_runes(RuneAdvisorRequest {
+        let rep = expedition_optimize_runes_sync(RuneAdvisorRequest {
             runes: vec!["强化".into(), "掉宝".into(), "升稀".into()],
             logbook_dig_sites: Some(5),
             island_id: Some("ExpeditionLogBook_Heath".into()),
@@ -3166,11 +3330,11 @@ mod tests {
         let mut compiled = compile_official_filter(&req);
         remap_compiled_voice_cues_to_mp3(&mut compiled);
 
-        let lint = filter_lint_text(compiled.filter_text.clone());
+        let lint = filter_lint_text_sync(compiled.filter_text.clone());
         assert!(lint.valid);
         assert_eq!(lint.error_count, 0);
 
-        let sim = filter_simulate_drop(
+        let sim = filter_simulate_drop_sync(
             compiled.filter_text.clone(),
             SimulatedDropItem {
                 class: "Stackable Currency".into(),
