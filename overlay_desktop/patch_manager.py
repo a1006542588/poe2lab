@@ -50,24 +50,28 @@ CSIDL_PERSONAL = 5  # My Documents (handles OneDrive redirection accurately)
 INI_PRESETS: dict[str, dict[str, Any]] = {
     "fps_turbo": {
         "label": "团战极致稳帧（中低配 / 裂隙迷雾满油推荐）",
-        "desc": "开启 DirectX12 + 动态分辨率(60FPS) + 动态剔除 + 低阴影 + 关闭音频混响，大幅缓解裂隙/深渊掉帧。",
+        "desc": "开启 DirectX12 + 动态分辨率(60FPS) + 粒子动态剔除 + 隐藏被过滤地面物品 + 低光影/屏幕空间特效 + 精简界面动画与小血条，大幅缓解裂隙/深渊掉帧。",
         "sections": {
             "DISPLAY": {
                 "renderer_type": "DirectX12",
                 "use_dynamic_resolution": "true",
                 "dynamic_resolution_fps": "60",
-                "dynamic_culling": "true",
+                "use_dynamic_particle_culling2": "true",
                 "shadow_type": "Low",
                 "global_illumination_detail": "0",
+                "light_quality": "0",
+                "screenspace_effects": "0",
+                "screenspace_effects_resolution": "0",
                 "water_detail": "0",
                 "texture_filtering": "1",
                 "bloom_strength": "0.25",
                 "vsync": "Off",
-                "frame_cap_enabled": "true",
-                "frame_cap": "144",
-                "background_frame_cap_enabled": "true",
-                "background_frame_cap": "30",
+                "framerate_limit_enabled": "true",
+                "framerate_limit": "144",
+                "background_framerate_limit_enabled": "true",
+                "background_framerate_limit": "30",
                 "screen_shake_v2": "false",
+                "time_manipulation_effects": "false",
             },
             "SOUND": {
                 "reverb_enabled2": "false",
@@ -78,30 +82,40 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
                 "networking_type": "lockstep",
             },
             "GENERAL": {
-                "use_engine_multithreading": "true",
+                "engine_multithreading_mode": "enabled",
+            },
+            "UI": {
+                "hide_all_filtered_ground_items": "true",
+                "reduce_user_interface_animations": "true",
+                "show_enemy_mini_life_bars": "false",
+                "show_ally_mini_life_bars": "false",
             },
         },
     },
     "balanced": {
         "label": "画质帧率均衡（主流独显日常推荐）",
-        "desc": "保留清晰暗黑质感与基础光影，同时启用 DX12 多核优化与动态防卡顿机制，兼顾流畅度与画面表现。",
+        "desc": "保留清晰暗黑质感与基础光影，同时启用 DX12 多核线程、粒子动态剔除与隐藏被过滤地面物品，兼顾流畅度与画面表现。",
         "sections": {
             "DISPLAY": {
                 "renderer_type": "DirectX12",
                 "use_dynamic_resolution": "true",
                 "dynamic_resolution_fps": "60",
-                "dynamic_culling": "true",
+                "use_dynamic_particle_culling2": "true",
                 "shadow_type": "Low",
                 "global_illumination_detail": "1",
+                "light_quality": "1",
+                "screenspace_effects": "1",
+                "screenspace_effects_resolution": "1",
                 "water_detail": "1",
                 "texture_filtering": "4",
                 "bloom_strength": "0.5",
                 "vsync": "Off",
-                "frame_cap_enabled": "true",
-                "frame_cap": "165",
-                "background_frame_cap_enabled": "true",
-                "background_frame_cap": "30",
+                "framerate_limit_enabled": "true",
+                "framerate_limit": "165",
+                "background_framerate_limit_enabled": "true",
+                "background_framerate_limit": "30",
                 "screen_shake_v2": "false",
+                "time_manipulation_effects": "false",
             },
             "SOUND": {
                 "reverb_enabled2": "false",
@@ -112,30 +126,39 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
                 "networking_type": "lockstep",
             },
             "GENERAL": {
-                "use_engine_multithreading": "true",
+                "engine_multithreading_mode": "enabled",
+            },
+            "UI": {
+                "hide_all_filtered_ground_items": "true",
+                "reduce_user_interface_animations": "true",
+                "show_ally_mini_life_bars": "false",
             },
         },
     },
     "high_refresh": {
         "label": "高刷高清流畅（高端显卡 144Hz+ 推荐）",
-        "desc": "关闭动态降分辨率保持原生锐利画质，开启 DX12 多核线程与高阴影，保障高刷稳定输出。",
+        "desc": "关闭动态降分辨率保持原生锐利画质，开启 DX12 多核线程、高阴影与隐藏被过滤地面物品，保障高刷稳定输出。",
         "sections": {
             "DISPLAY": {
                 "renderer_type": "DirectX12",
                 "use_dynamic_resolution": "false",
                 "dynamic_resolution_fps": "60",
-                "dynamic_culling": "true",
+                "use_dynamic_particle_culling2": "true",
                 "shadow_type": "High",
                 "global_illumination_detail": "2",
+                "light_quality": "2",
+                "screenspace_effects": "2",
+                "screenspace_effects_resolution": "1",
                 "water_detail": "1",
                 "texture_filtering": "8",
                 "bloom_strength": "0.65",
                 "vsync": "Off",
-                "frame_cap_enabled": "true",
-                "frame_cap": "144",
-                "background_frame_cap_enabled": "true",
-                "background_frame_cap": "30",
+                "framerate_limit_enabled": "true",
+                "framerate_limit": "144",
+                "background_framerate_limit_enabled": "true",
+                "background_framerate_limit": "30",
                 "screen_shake_v2": "false",
+                "time_manipulation_effects": "true",
             },
             "SOUND": {
                 "reverb_enabled2": "true",
@@ -146,7 +169,10 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
                 "networking_type": "lockstep",
             },
             "GENERAL": {
-                "use_engine_multithreading": "true",
+                "engine_multithreading_mode": "enabled",
+            },
+            "UI": {
+                "hide_all_filtered_ground_items": "true",
             },
         },
     },
@@ -595,7 +621,11 @@ def detect_poe2_installations() -> list[dict[str, Any]]:
         r"Program Files\Grinding Gear Games\Path of Exile 2",
         r"Grinding Gear Games\Path of Exile 2",
         r"Program Files\Epic Games\Path of Exile 2",
+        r"Program Files\Epic Games\PathOfExile2",
+        r"Program Files (x86)\Epic Games\Path of Exile 2",
+        r"Program Files (x86)\Epic Games\PathOfExile2",
         r"Epic Games\Path of Exile 2",
+        r"Epic Games\PathOfExile2",
         r"WeGameApps\rail_apps\流放之路：降临",
         r"WeGameApps\rail_apps\流放之路降临",
         r"WeGameApps\rail_apps\流放之路2",
@@ -619,6 +649,9 @@ def detect_poe2_installations() -> list[dict[str, Any]]:
         for rel in rel_dirs:
             candidates.append(Path(drv) / rel)
         for prel in (
+            r"Program Files\Epic Games",
+            r"Program Files (x86)\Epic Games",
+            r"Epic Games",
             r"WeGameApps\rail_apps",
             r"Program Files (x86)\WeGameApps\rail_apps",
             r"Program Files\WeGameApps\rail_apps",
@@ -640,6 +673,9 @@ def detect_poe2_installations() -> list[dict[str, Any]]:
         try:
             if not (d.exists() and d.is_dir()):
                 continue
+            # 若为 Epic 包装目录，自动下探至 PathOfExile2\Bundles2
+            if not (d / "Bundles2" / "_.index.bin").is_file() and (d / "PathOfExile2" / "Bundles2" / "_.index.bin").is_file():
+                d = d / "PathOfExile2"
             s = str(d.resolve())
             if is_likely_poe1_path(s) or s.lower() in seen:
                 continue
@@ -1645,13 +1681,43 @@ class PatchManager:
             return {"ok": False, "error": str(exc)[:120]}
 
     # ------------------------------------------------------------------
-    # C. 性能稳帧配置补丁（poe2_production_Config.ini 安全合并 + 备份还原）
+    # C. 性能稳帧配置补丁（poe2_production_Config.ini / poe2_production1_tc_Config.ini 安全合并 + 备份还原）
     # ------------------------------------------------------------------
+    def _discover_config_inis(self, docs: Path | None = None) -> dict[str, Path]:
+        d = docs if docs is not None else get_poe2_documents_dir()
+        return {
+            "production": d / "poe2_production_Config.ini",
+            "tc": d / "poe2_production1_tc_Config.ini",
+            "wegame_filter": d / "wegame_filter_Config.ini",
+        }
+
+    def _select_primary_ini(self, docs: Path | None = None, explicit_path: str = "") -> Path:
+        if (explicit_path or "").strip():
+            return Path(explicit_path.strip())
+        inis = self._discover_config_inis(docs)
+        realm = "cn" if str(self.cfg.get("realm") or "global").strip().lower() == "cn" else "global"
+        if realm == "cn" and inis["tc"].is_file():
+            return inis["tc"]
+        if inis["production"].is_file():
+            return inis["production"]
+        if inis["tc"].is_file():
+            return inis["tc"]
+        return inis["tc"] if realm == "cn" else inis["production"]
+
     def get_ini_status(self) -> dict[str, Any]:
         docs = get_poe2_documents_dir()
-        ini_path = docs / "poe2_production_Config.ini"
-        orig_bak = self.backups_dir / "poe2_production_Config.ini.orig.bak"
-        latest_bak = self.backups_dir / "poe2_production_Config.ini.latest.bak"
+        inis = self._discover_config_inis(docs)
+        ini_path = self._select_primary_ini(docs)
+        orig_bak = self.backups_dir / f"{ini_path.name}.orig.bak"
+        latest_bak = self.backups_dir / f"{ini_path.name}.latest.bak"
+        if not orig_bak.exists():
+            fallback_orig = self.backups_dir / "poe2_production_Config.ini.orig.bak"
+            if fallback_orig.exists():
+                orig_bak = fallback_orig
+        if not latest_bak.exists():
+            fallback_latest = self.backups_dir / "poe2_production_Config.ini.latest.bak"
+            if fallback_latest.exists():
+                latest_bak = fallback_latest
         cur_renderer = ""
         cur_subtitles = ""
         if ini_path.is_file():
@@ -1666,9 +1732,19 @@ class PatchManager:
             except Exception:
                 pass
         bak_used = orig_bak if orig_bak.exists() else (latest_bak if latest_bak.exists() else None)
+        detected_inis = [
+            {"key": k, "name": p.name, "path": str(p), "exists": p.is_file()}
+            for k, p in inis.items()
+        ]
         return {
             "path": str(ini_path),
+            "name": ini_path.name,
             "exists": ini_path.is_file(),
+            "tc_ini_exists": inis["tc"].is_file(),
+            "tc_ini_path": str(inis["tc"]),
+            "wegame_filter_config_exists": inis["wegame_filter"].is_file(),
+            "wegame_filter_config_path": str(inis["wegame_filter"]),
+            "detected_inis": detected_inis,
             "renderer": cur_renderer or "未读取",
             "subtitles": cur_subtitles or "默认",
             "has_backup": bak_used is not None,
@@ -1689,7 +1765,7 @@ class PatchManager:
             sec: dict(kv) for sec, kv in preset["sections"].items()
         }
 
-        # 应用用户在桌面端勾选的精细覆写项
+        # 应用用户在桌面端勾选的精细覆写项（全部使用 PoE2 1.0 真实有效键名）
         renderer = str(opts.get("renderer_type") or "").strip()
         if renderer in ("DirectX12", "Vulkan", "DirectX11"):
             updates.setdefault("DISPLAY", {})["renderer_type"] = renderer
@@ -1700,17 +1776,37 @@ class PatchManager:
             updates.setdefault("GENERAL", {})["enable_subtitles"] = "true"
         if opts.get("disable_reverb") is True:
             updates.setdefault("SOUND", {})["reverb_enabled2"] = "false"
+        if opts.get("hide_all_filtered_ground_items") is not None:
+            updates.setdefault("UI", {})["hide_all_filtered_ground_items"] = "true" if opts["hide_all_filtered_ground_items"] else "false"
+        if opts.get("reduce_user_interface_animations") is not None:
+            updates.setdefault("UI", {})["reduce_user_interface_animations"] = "true" if opts["reduce_user_interface_animations"] else "false"
+        if opts.get("show_enemy_mini_life_bars") is not None:
+            updates.setdefault("UI", {})["show_enemy_mini_life_bars"] = "true" if opts["show_enemy_mini_life_bars"] else "false"
+        if opts.get("show_ally_mini_life_bars") is not None:
+            updates.setdefault("UI", {})["show_ally_mini_life_bars"] = "true" if opts["show_ally_mini_life_bars"] else "false"
+        if opts.get("time_manipulation_effects") is not None:
+            updates.setdefault("DISPLAY", {})["time_manipulation_effects"] = "true" if opts["time_manipulation_effects"] else "false"
+        if opts.get("light_quality") is not None:
+            updates.setdefault("DISPLAY", {})["light_quality"] = str(max(0, min(2, int(opts["light_quality"]))))
+        if opts.get("screenspace_effects") is not None:
+            updates.setdefault("DISPLAY", {})["screenspace_effects"] = str(max(0, min(2, int(opts["screenspace_effects"]))))
+        if opts.get("screenspace_effects_resolution") is not None:
+            updates.setdefault("DISPLAY", {})["screenspace_effects_resolution"] = str(max(0, min(2, int(opts["screenspace_effects_resolution"]))))
+        if opts.get("framerate_limit") is not None:
+            updates.setdefault("DISPLAY", {})["framerate_limit"] = str(max(30, min(360, int(opts["framerate_limit"]))))
+        if opts.get("background_framerate_limit") is not None:
+            updates.setdefault("DISPLAY", {})["background_framerate_limit"] = str(max(10, min(144, int(opts["background_framerate_limit"]))))
 
         docs = get_poe2_documents_dir()
         docs.mkdir(parents=True, exist_ok=True)
-        ini_path = docs / "poe2_production_Config.ini"
+        ini_path = self._select_primary_ini(docs, explicit_path=str(opts.get("ini_path") or ""))
         orig_text = ""
         if ini_path.is_file():
             orig_text = ini_path.read_text(encoding="utf-8", errors="ignore")
-            orig_bak = self.backups_dir / "poe2_production_Config.ini.orig.bak"
+            orig_bak = self.backups_dir / f"{ini_path.name}.orig.bak"
             if not orig_bak.exists():
                 shutil.copy2(ini_path, orig_bak)
-            shutil.copy2(ini_path, self.backups_dir / "poe2_production_Config.ini.latest.bak")
+            shutil.copy2(ini_path, self.backups_dir / f"{ini_path.name}.latest.bak")
 
         merged = _merge_ini_text(orig_text, updates)
         tmp_ini = ini_path.with_name(f".{ini_path.name}.poe2lab.tmp")
@@ -1721,25 +1817,30 @@ class PatchManager:
             "path": str(ini_path),
             "preset": preset_key,
             "ini": self.get_ini_status(),
-            "message": f"已安全合并写入「{preset['label'].split('（')[0]}」配置（原键位/登录项 100% 保留，原版已自动备份）！",
+            "message": f"已安全合并写入「{preset['label'].split('（')[0]}」配置至 {ini_path.name}（原键位/登录项 100% 保留，原版已自动备份）！",
         }
 
     def restore_ini_backup(self) -> dict[str, Any]:
         running, procs = is_poe2_running()
         if running:
             return {"ok": False, "error": f"请先完全退出游戏 ({', '.join(procs)}) 后再还原配置文件。"}
-        orig_bak = self.backups_dir / "poe2_production_Config.ini.orig.bak"
-        latest_bak = self.backups_dir / "poe2_production_Config.ini.latest.bak"
+        docs = get_poe2_documents_dir()
+        ini_path = self._select_primary_ini(docs)
+        orig_bak = self.backups_dir / f"{ini_path.name}.orig.bak"
+        latest_bak = self.backups_dir / f"{ini_path.name}.latest.bak"
+        if not orig_bak.exists():
+            orig_bak = self.backups_dir / "poe2_production_Config.ini.orig.bak"
+        if not latest_bak.exists():
+            latest_bak = self.backups_dir / "poe2_production_Config.ini.latest.bak"
         src = orig_bak if orig_bak.exists() else (latest_bak if latest_bak.exists() else None)
         if not src:
             return {"ok": False, "error": "暂未找到可还原的配置文件备份。"}
-        ini_path = get_poe2_documents_dir() / "poe2_production_Config.ini"
         ini_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, ini_path)
         return {
             "ok": True,
             "ini": self.get_ini_status(),
-            "message": "已将 poe2_production_Config.ini 无损恢复为备份原版！",
+            "message": f"已将 {ini_path.name} 无损恢复为备份原版！",
         }
 
     # ------------------------------------------------------------------

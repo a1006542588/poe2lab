@@ -18,75 +18,112 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-# PoE2 1.0 经 NeverSink 官方 1.0 过滤实测核验的全部 48 个合法英文 Class 名（严禁使用不存在的旧名！）
+# PoE2 1.0.0c 经官方 ItemClasses.datc64 核验的全部 70 个合法英文 Class 名（与 official_filter_whitelist.json 100% 同步）
 VALID_POE2_CLASSES_EN: frozenset[str] = frozenset({
-    "Amulets", "Augment", "Belts", "Body Armours", "Boots", "Bows", "Bucklers",
-    "Charms", "Coin", "Crest Shields", "Crossbows", "Daggers", "Expedition Logbook",
-    "Fishing Rods", "Foci", "Gloves", "Helmets", "Incubators", "Instance Local Items",
-    "Jewels", "Life Flasks", "Mana Flasks", "Map Fragments", "Omen",
-    "One Hand Maces", "One Hand Swords", "Pinnacle Keys", "Quarterstaves",
-    "Quest Items", "Quivers", "Rings", "Sceptres", "Skill Gems", "Spears",
-    "Stackable Currency", "Staves", "Support Gems", "Tablet", "Talismans",
-    "Targes", "Tower Shields", "Traps", "Two Hand Maces", "Two Hand Swords",
+    "Amulets", "Atlas Upgrade Items", "Augment", "Belts", "Body Armours", "Boots", "Bows",
+    "Breachstones", "Bucklers", "Charms", "Claws", "Coin", "Crest Shields", "Crossbows",
+    "Currency", "Daggers", "Delve Socketable Currency", "Divination Cards",
+    "Expedition Logbook", "Expedition Logbooks", "Fishing Rods", "Flails", "Foci",
+    "Gloves", "Helmets", "Incubators", "Instance Local Items", "Jewels",
+    "Life Flasks", "Mana Flasks", "Map Fragments", "Misc Map Items", "Omen",
+    "One Hand Axes", "One Hand Maces", "One Hand Swords", "Pieces", "Pinnacle Keys",
+    "Quarterstaves", "Quest Items", "Quivers", "Relics", "Rings", "Sceptres",
+    "Skill Gems", "Spears", "Stackable Currency", "Staves", "Support Gems", "Tablet",
+    "Talismans", "Targes", "Tower Shields", "Transcendent Arm", "Transcendent Leg",
+    "Traps", "Trial Coins", "Two Hand Axes", "Two Hand Maces", "Two Hand Swords",
+    "Uncut Skill Gems", "Uncut Spirit Gems", "Uncut Support Gems",
+    "UncutReservationGem_OLD", "UncutSkillGem_OLD", "UncutSupportGem_OLD",
     "Vault Keys", "Wands", "Waystones", "Wombgifts",
 })
 
-# PoE2 1.0 腾讯国服实测合法的官方简体中文 ItemClass（与 VALID_POE2_CLASSES_EN 全部 48 类严格一一对应！）
+# PoE2 1.0.0c 腾讯国服实测合法的官方简体中文 ItemClass（覆盖全部 70 类）
 POE2_CLASS_EN_TO_CN: dict[str, str] = {
-    "Stackable Currency": "可堆叠通货",
-    "Waystones": "引路石",
-    "Tablet": "石板",
-    "Map Fragments": "地图碎片",
-    "Pinnacle Keys": "巅峰钥匙",
-    "Vault Keys": "宝库钥匙",
-    "Coin": "硬币",
-    "Expedition Logbook": "先祖秘藏日志",
-    "Omen": "预兆",
-    "Augment": "增幅器",
-    "Skill Gems": "技能宝石",
-    "Support Gems": "辅助宝石",
-    "Jewels": "珠宝",
     "Amulets": "项链",
-    "Rings": "戒指",
+    "Atlas Upgrade Items": "异界升级物品",
+    "Augment": "增幅器",
     "Belts": "腰带",
-    "Charms": "咒符",
-    "Life Flasks": "生命药剂",
-    "Mana Flasks": "魔力药剂",
     "Body Armours": "护甲",
-    "Helmets": "头盔",
-    "Gloves": "手套",
     "Boots": "鞋子",
-    "Tower Shields": "塔盾",
-    "Crest Shields": "纹章盾",
-    "Targes": "圆盾",
-    "Bucklers": "轻盾",
-    "Foci": "法器",
-    "Quivers": "箭袋",
     "Bows": "弓类",
+    "Breachstones": "裂隙石",
+    "Bucklers": "轻盾",
+    "Charms": "咒符",
+    "Claws": "爪类",
+    "Coin": "硬币",
+    "Crest Shields": "纹章盾",
     "Crossbows": "战弩",
-    "Wands": "法杖",
-    "Staves": "长杖",
-    "Quarterstaves": "节杖",
-    "Sceptres": "权杖",
+    "Currency": "通货",
     "Daggers": "匕首",
-    "One Hand Swords": "单手剑",
-    "Two Hand Swords": "双手剑",
-    "One Hand Maces": "单手锤",
-    "Two Hand Maces": "双手锤",
-    "Spears": "战矛",
-    "Traps": "陷阱",
-    "Talismans": "魔符",
+    "Delve Socketable Currency": "地心探索：可镶嵌的通货",
+    "Divination Cards": "命运卡",
+    "Expedition Logbook": "先祖秘藏日志",
+    "Expedition Logbooks": "先祖秘藏日志",
     "Fishing Rods": "钓鱼竿",
+    "Flails": "连枷",
+    "Foci": "法器",
+    "Gloves": "手套",
+    "Helmets": "头盔",
     "Incubators": "孕育石",
     "Instance Local Items": "副本限定物品",
+    "Jewels": "珠宝",
+    "Life Flasks": "生命药剂",
+    "Mana Flasks": "魔力药剂",
+    "Map Fragments": "地图碎片",
+    "Misc Map Items": "裂隙之石",
+    "Omen": "预兆",
+    "One Hand Axes": "单手斧",
+    "One Hand Maces": "单手锤",
+    "One Hand Swords": "单手剑",
+    "Pieces": "片段",
+    "Pinnacle Keys": "巅峰钥匙",
+    "Quarterstaves": "节杖",
     "Quest Items": "任务物品",
+    "Quivers": "箭袋",
+    "Relics": "遗物",
+    "Rings": "戒指",
+    "Sceptres": "权杖",
+    "Skill Gems": "技能宝石",
+    "Spears": "战矛",
+    "Stackable Currency": "可堆叠通货",
+    "Staves": "长杖",
+    "Support Gems": "辅助宝石",
+    "Tablet": "石板",
+    "Talismans": "魔符",
+    "Targes": "圆盾",
+    "Tower Shields": "塔盾",
+    "Transcendent Arm": "超凡之臂",
+    "Transcendent Leg": "超凡之腿",
+    "Traps": "陷阱",
+    "Trial Coins": "试炼硬币",
+    "Two Hand Axes": "双手斧",
+    "Two Hand Maces": "双手锤",
+    "Two Hand Swords": "双手剑",
+    "Uncut Skill Gems": "未切割的技能宝石",
+    "Uncut Spirit Gems": "未切割的精魂宝石",
+    "Uncut Support Gems": "未切割的辅助宝石",
+    "UncutReservationGem_OLD": "未切割的精魂宝石",
+    "UncutSkillGem_OLD": "未切割的技能宝石",
+    "UncutSupportGem_OLD": "未切割的辅助宝石",
+    "Vault Keys": "宝库钥匙",
+    "Wands": "法杖",
+    "Waystones": "引路石",
     "Wombgifts": "母胎赠礼",
 }
 
-VALID_POE2_CLASSES_CN: frozenset[str] = frozenset(POE2_CLASS_EN_TO_CN.values())
+VALID_POE2_CLASSES_CN: frozenset[str] = frozenset(set(POE2_CLASS_EN_TO_CN.values()) | {"穿越物品"})
 
-# 社区/旧版误译 -> 腾讯国服 1.0 实机 BaseItemTypes 自动纠错表（供校验器一键修复用）
+# 1.0.0c 英文更名底材自动迁移表
+BAD_EN_BASETYPE_AUTOFIX: dict[str, str] = {
+    "Crimson Silver": "Sanguar Oil",
+    "Crimson Copper": "Sanguar Resin",
+    "Crimson Leather": "Sanguar Thread",
+}
+
+# 社区/旧版误译 -> 腾讯国服 1.0.0c 实机 BaseItemTypes 自动纠错表（供校验器一键修复用）
 BAD_CN_BASETYPE_AUTOFIX: dict[str, str] = {
+    "赤红之银": "血兽油脂",
+    "赤红之铜": "血兽树脂",
+    "赤红之革": "血兽丝线",
     "希内库拉的发丝": "辛格拉的发辫",
     "破裂宝珠": "破溃宝珠",
     "完美工匠宝珠": "完美工匠石",
@@ -141,6 +178,8 @@ def _get_filter_whitelist() -> dict[str, Any]:
     _WHITELIST_CACHE = {
         "en_dat": frozenset(en_dat),
         "cn_qq": frozenset(cn_qq),
+        "en_dat_low": frozenset(x.lower() for x in en_dat),
+        "cn_qq_low": frozenset(x.lower() for x in cn_qq),
         "en_to_cn_qq": en_to_cn_qq,
         "en_norm_map": en_norm_map,
     }
@@ -456,80 +495,103 @@ REGEX_PRESETS: dict[str, list[dict[str, Any]]] = {
 INI_PRESETS: dict[str, dict[str, Any]] = {
     "fps_turbo": {
         "name": "团战极速稳帧（推荐中低配 / 刷裂隙迷雾）",
-        "desc": "开启 DX12 + 动态剔除 + 动态分辨率 60FPS + 低阴影光照 + 关闭环境音与混响防音频线程掉帧",
+        "desc": "开启 DX12 + 动态粒子剔除 + 动态分辨率 60FPS + 隐藏被过滤地面物品 + 低光影/屏幕空间特效 + 精简界面动画与小血条，大幅缓解掉帧",
         "values": {
             "renderer_type": "DirectX12",
-            "dynamic_culling": "true",
+            "use_dynamic_particle_culling2": "true",
             "use_dynamic_resolution": "true",
             "dynamic_resolution_fps": "60",
             "shadow_type": "Low",
             "global_illumination_detail": "0",
+            "light_quality": "0",
+            "screenspace_effects": "0",
+            "screenspace_effects_resolution": "0",
             "water_detail": "0",
             "texture_filtering": "1",
             "bloom_strength": "0.25",
             "vsync": "Off",
-            "frame_cap_enabled": "true",
-            "frame_cap": "144",
-            "background_frame_cap_enabled": "true",
-            "background_frame_cap": "30",
+            "framerate_limit_enabled": "true",
+            "framerate_limit": "144",
+            "background_framerate_limit_enabled": "true",
+            "background_framerate_limit": "30",
             "screen_shake_v2": "false",
+            "time_manipulation_effects": "false",
             "channel_count": "low",
             "ambient_sound_volume2": "0",
             "reverb_enabled2": "false",
             "networking_type": "lockstep",
-            "use_engine_multithreading": "true",
+            "engine_multithreading_mode": "enabled",
+            "hide_all_filtered_ground_items": "true",
+            "reduce_user_interface_animations": "true",
+            "show_enemy_mini_life_bars": "false",
+            "show_ally_mini_life_bars": "false",
         },
     },
     "balanced": {
         "name": "均衡清晰（主流独显日常推荐）",
-        "desc": "DX12 + 适中阴影与纹理过滤 + 关闭屏幕震动 + 中等音效通道",
+        "desc": "DX12 + 适中阴影与纹理过滤 + 隐藏被过滤地面物品 + 关闭屏幕震动 + 中等音效通道",
         "values": {
             "renderer_type": "DirectX12",
-            "dynamic_culling": "true",
+            "use_dynamic_particle_culling2": "true",
             "use_dynamic_resolution": "true",
             "dynamic_resolution_fps": "60",
             "shadow_type": "Low",
             "global_illumination_detail": "1",
+            "light_quality": "1",
+            "screenspace_effects": "1",
+            "screenspace_effects_resolution": "1",
             "water_detail": "1",
             "texture_filtering": "4",
             "bloom_strength": "0.5",
             "vsync": "Off",
-            "frame_cap_enabled": "true",
-            "frame_cap": "165",
-            "background_frame_cap_enabled": "true",
-            "background_frame_cap": "30",
+            "framerate_limit_enabled": "true",
+            "framerate_limit": "165",
+            "background_framerate_limit_enabled": "true",
+            "background_framerate_limit": "30",
             "screen_shake_v2": "false",
+            "time_manipulation_effects": "false",
             "channel_count": "medium",
             "ambient_sound_volume2": "35",
             "reverb_enabled2": "false",
             "networking_type": "lockstep",
-            "use_engine_multithreading": "true",
+            "engine_multithreading_mode": "enabled",
+            "hide_all_filtered_ground_items": "true",
+            "reduce_user_interface_animations": "true",
+            "show_ally_mini_life_bars": "false",
         },
     },
     "laptop_cool": {
         "name": "笔记本降温省电（防过热降频卡顿）",
-        "desc": "锁定前台 75FPS / 后台 20FPS + 动态分辨率 55FPS + 精简光影与音频",
+        "desc": "锁定前台 75FPS / 后台 20FPS + 动态分辨率 55FPS + 隐藏被过滤地面物品 + 精简光影与音频",
         "values": {
             "renderer_type": "Vulkan",
-            "dynamic_culling": "true",
+            "use_dynamic_particle_culling2": "true",
             "use_dynamic_resolution": "true",
             "dynamic_resolution_fps": "55",
             "shadow_type": "Low",
             "global_illumination_detail": "0",
+            "light_quality": "0",
+            "screenspace_effects": "0",
+            "screenspace_effects_resolution": "0",
             "water_detail": "0",
             "texture_filtering": "1",
             "bloom_strength": "0.25",
             "vsync": "Off",
-            "frame_cap_enabled": "true",
-            "frame_cap": "75",
-            "background_frame_cap_enabled": "true",
-            "background_frame_cap": "20",
+            "framerate_limit_enabled": "true",
+            "framerate_limit": "75",
+            "background_framerate_limit_enabled": "true",
+            "background_framerate_limit": "20",
             "screen_shake_v2": "false",
+            "time_manipulation_effects": "false",
             "channel_count": "low",
             "ambient_sound_volume2": "0",
             "reverb_enabled2": "false",
             "networking_type": "auto",
-            "use_engine_multithreading": "true",
+            "engine_multithreading_mode": "enabled",
+            "hide_all_filtered_ground_items": "true",
+            "reduce_user_interface_animations": "true",
+            "show_enemy_mini_life_bars": "false",
+            "show_ally_mini_life_bars": "false",
         },
     },
     "stream_hq": {
@@ -537,50 +599,63 @@ INI_PRESETS: dict[str, dict[str, Any]] = {
         "desc": "保留高阴影与全局光照，稳定 120FPS 锁帧并关闭震屏",
         "values": {
             "renderer_type": "DirectX12",
-            "dynamic_culling": "false",
+            "use_dynamic_particle_culling2": "false",
             "use_dynamic_resolution": "false",
             "dynamic_resolution_fps": "60",
             "shadow_type": "High",
             "global_illumination_detail": "2",
+            "light_quality": "2",
+            "screenspace_effects": "2",
+            "screenspace_effects_resolution": "1",
             "water_detail": "1",
             "texture_filtering": "8",
             "bloom_strength": "0.65",
             "vsync": "Off",
-            "frame_cap_enabled": "true",
-            "frame_cap": "120",
-            "background_frame_cap_enabled": "true",
-            "background_frame_cap": "30",
+            "framerate_limit_enabled": "true",
+            "framerate_limit": "120",
+            "background_framerate_limit_enabled": "true",
+            "background_framerate_limit": "30",
             "screen_shake_v2": "false",
+            "time_manipulation_effects": "true",
             "channel_count": "high",
             "ambient_sound_volume2": "50",
             "reverb_enabled2": "true",
             "networking_type": "lockstep",
-            "use_engine_multithreading": "true",
+            "engine_multithreading_mode": "enabled",
+            "hide_all_filtered_ground_items": "true",
         },
     },
 }
 
 INI_KEY_SECTION: dict[str, str] = {
     "renderer_type": "DISPLAY",
-    "dynamic_culling": "DISPLAY",
+    "use_dynamic_particle_culling2": "DISPLAY",
     "use_dynamic_resolution": "DISPLAY",
     "dynamic_resolution_fps": "DISPLAY",
     "shadow_type": "DISPLAY",
     "global_illumination_detail": "DISPLAY",
+    "light_quality": "DISPLAY",
+    "screenspace_effects": "DISPLAY",
+    "screenspace_effects_resolution": "DISPLAY",
     "water_detail": "DISPLAY",
     "texture_filtering": "DISPLAY",
     "bloom_strength": "DISPLAY",
     "vsync": "DISPLAY",
-    "frame_cap_enabled": "DISPLAY",
-    "frame_cap": "DISPLAY",
-    "background_frame_cap_enabled": "DISPLAY",
-    "background_frame_cap": "DISPLAY",
+    "framerate_limit_enabled": "DISPLAY",
+    "framerate_limit": "DISPLAY",
+    "background_framerate_limit_enabled": "DISPLAY",
+    "background_framerate_limit": "DISPLAY",
     "screen_shake_v2": "DISPLAY",
+    "time_manipulation_effects": "DISPLAY",
     "channel_count": "SOUND",
     "ambient_sound_volume2": "SOUND",
     "reverb_enabled2": "SOUND",
     "networking_type": "NETWORKING",
-    "use_engine_multithreading": "GENERAL",
+    "engine_multithreading_mode": "GENERAL",
+    "hide_all_filtered_ground_items": "UI",
+    "reduce_user_interface_animations": "UI",
+    "show_enemy_mini_life_bars": "UI",
+    "show_ally_mini_life_bars": "UI",
 }
 
 
@@ -650,13 +725,14 @@ def is_auto_price_voice_path(path: str) -> bool:
 
 
 def migrate_audio_path(raw_path: str) -> str:
-    """自动迁移旧版子目录/中文音频路径为 PoE2 根目录纯 ASCII 扁平文件名。"""
-    s = str(raw_path or "").strip().replace('"', "").replace("\\", "/")
-    if not s:
+    """自动迁移旧版 poe2lab_voice/、poe2lab_sounds/ 路径为 PoE2 根目录扁平文件名；保留第三方相对音频路径绝不覆盖！"""
+    raw = str(raw_path or "").strip().replace('"', "")
+    if not raw:
         return ""
-    low = s.lower()
+    norm = raw.replace("\\", "/")
+    low = norm.lower()
     if low.startswith("poe2lab_voice/"):
-        tail = s.split("/", 1)[1]
+        tail = norm.split("/", 1)[1]
         if tail.lower().endswith(".wav"):
             stem = tail[:-4]
             if stem.lower().startswith("custom_"):
@@ -669,17 +745,13 @@ def migrate_audio_path(raw_path: str) -> str:
                 return make_voice_filename("rule", stem[5:])
             return make_voice_filename("custom", stem)
     if low.startswith("poe2lab_sounds/"):
-        tail = s.split("/", 1)[1]
+        tail = norm.split("/", 1)[1]
         return make_safe_uploaded_sound_filename(tail) or tail
-    base = s.rsplit("/", 1)[-1]
+    base = norm.rsplit("/", 1)[-1]
     if _FLAT_VOICE_SOUND_RE.match(base) or _FLAT_UPLOAD_SOUND_RE.match(base):
         return base
-    has_sub = "/" in s
-    has_non_ascii = any(ord(ch) >= 128 for ch in base)
-    if has_sub or has_non_ascii:
-        return make_safe_uploaded_sound_filename(base) or base
-    # 允许玩家手填根目录纯 ASCII 音频文件名（如 divine.wav）
-    return re.sub(r"[^A-Za-z0-9._\-]+", "_", base)[:48]
+    # 第三方过滤器自带相对音频路径（如 "音效\\..." / "剑心音效/..." / "sound.wav"）：原样保留！
+    return raw
 
 
 def scale_alert_sound_spec(sound_spec: str, sound_volume: int = 260) -> str:
@@ -1718,6 +1790,7 @@ def _emit_style_lines(
     action: str = "Show",
     high_tier: bool = False,
     fs_cfg: dict[str, Any] | None = None,
+    disable_drop_sound: bool = True,
 ) -> list[str]:
     eff_st = _apply_font_size_scale(st, action=action, high_tier=high_tier, fs_cfg=fs_cfg)
     lines: list[str] = []
@@ -1737,7 +1810,9 @@ def _emit_style_lines(
     scaled_builtin = scale_alert_sound_spec(str(eff_st.get("sound") or ""), vol)
     safe_custom = migrate_audio_path(custom_sound) if custom_sound else ""
     if safe_custom:
-        # 双保险：先输出 PlayAlertSound 兜底，再输出 CustomAlertSoundOptional（音频有效时自动覆盖不重叠，缺失时无缝回退内置音永不静音！）
+        # 自定义音频默认禁用游戏原版掉落声防重叠 + 双保险内置音兜底
+        if disable_drop_sound:
+            lines.append("    DisableDropSound")
         fallback_builtin = scaled_builtin or f"1 {vol}"
         lines.append(f"    PlayAlertSound {fallback_builtin}")
         lines.append(f'    CustomAlertSoundOptional "{safe_custom}" {vol}')
@@ -2738,8 +2813,8 @@ def parse_loot_filter(raw_text: str) -> dict[str, Any]:
             else:
                 current["conditions"].append(code)
         elif head == "HasExplicitMod":
-            _, vals = _parse_tokens(rest)
-            if vals:
+            op, vals = _parse_tokens(rest)
+            if vals and not op and not vals[0].isdigit():
                 current["builder"]["explicit_mods"] = vals
             else:
                 current["conditions"].append(code)
@@ -2750,8 +2825,8 @@ def parse_loot_filter(raw_text: str) -> dict[str, Any]:
     return {
         "ok": True,
         "rule_count": len(rules),
-        "rules": rules[:160],
-        "truncated": len(rules) > 160,
+        "rules": rules[:2500],
+        "truncated": len(rules) > 2500,
     }
 
 
@@ -3690,7 +3765,7 @@ VALID_POE2_FILTER_KEYWORDS: frozenset[str] = frozenset({
     "AnyEnchantment", "AreaLevel", "BaseArmour", "BaseEnergyShield", "BaseEvasion",
     "BaseType", "Class", "Corrupted", "CustomAlertSound", "CustomAlertSoundOptional",
     "DisableDropSound", "DisableDropSoundIfAlertSound", "EnableDropSound",
-    "EnableDropSoundIfAlertSound", "HasExplicitMod", "HasImplicitMod",
+    "EnableDropSoundIfAlertSound", "GemLevel", "HasExplicitMod", "HasImplicitMod",
     "HasVaalUniqueMod", "Height", "Identified", "IsVaalUnique", "ItemLevel",
     "MinimapIcon", "Mirrored", "PlayAlertSound", "PlayAlertSoundPositional",
     "PlayEffect", "Quality", "Rarity", "SetBackgroundColor", "SetBorderColor",
@@ -3702,7 +3777,6 @@ POE1_ONLY_KEYWORDS: dict[str, str] = {
     "LinkedSockets": "流放之路 2 已取消装备插槽连线机制，请删除该行或改用插槽数量（Sockets >= N）",
     "SocketGroup": "流放之路 2 无红绿蓝孔色连线机制，请删除该行",
     "MapTier": "流放之路 2 中地图已改为引路石，请把 MapTier 替换为 WaystoneTier",
-    "GemLevel": "流放之路 2 (1.0) 未切割宝石使用物品等级（ItemLevel）或直接按带等级底材名过滤，请将 GemLevel 替换为 ItemLevel",
     "ShaperItem": "流放之路 2 暂无塑界者势力底材，请删除该行",
     "ElderItem": "流放之路 2 暂无裂界者势力底材，请删除该行",
     "SynthesisedItem": "流放之路 2 暂无忆境合成词缀条件，请删除该行",
@@ -3715,12 +3789,8 @@ POE1_ONLY_KEYWORDS: dict[str, str] = {
 
 BAD_CLASS_AUTOFIX: dict[str, str] = {
     "Tablets": "Tablet",
-    "Expedition Logbooks": "Expedition Logbook",
-    "Trial Coins": "Coin",
-    "Currency": "Stackable Currency",
     "Socketable": "Augment",
     "Socketables": "Augment",
-    "Shields": 'Tower Shields" "Crest Shields" "Targes" "Bucklers',
     "Maps": "Waystones",
 }
 
@@ -3735,16 +3805,39 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
     clean = raw_text.lstrip("\ufeff").replace("\r\n", "\n")
     if has_bom:
         issues.append({
-            "line": 1, "severity": "error", "code": "UTF8_BOM",
-            "message": "文件开头包含 UTF-8 BOM 隐藏字符 (\\ufeff)，PoE2 读取时可能在第 1 行直接报错！",
+            "line": 1, "severity": "warn", "code": "UTF8_BOM",
+            "message": "文件开头包含 UTF-8 BOM 隐藏字符 (\\ufeff)，建议另存为「无 BOM 的 UTF-8」以确保最大兼容性。",
             "fix": "请以「无 BOM 的 UTF-8」重新保存，或点击下方一键自动修复。",
         })
 
     lines = clean.split("\n")
     fixed_lines = list(lines)
     in_block = False
-    block_is_uncut = False
     auto_fixed_count = 1 if has_bom else 0
+    valid_cls_en_low = frozenset(c.lower() for c in VALID_POE2_CLASSES_EN)
+    valid_cls_cn_low = frozenset(c.lower() for c in VALID_POE2_CLASSES_CN)
+    bad_en_autofix_low = {k.lower(): v for k, v in BAD_EN_BASETYPE_AUTOFIX.items()}
+
+    block_is_uncut_arr: list[bool] = [False] * len(lines)
+    b_start = -1
+    b_uncut = False
+    for bi, braw in enumerate(lines):
+        bc = braw.split("#", 1)[0].strip()
+        if not bc:
+            continue
+        bh = bc.split(None, 1)[0]
+        if bh in ("Show", "Hide", "Minimal"):
+            if b_start >= 0 and b_uncut:
+                for bj in range(b_start, bi):
+                    block_is_uncut_arr[bj] = True
+            b_start = bi
+            b_uncut = False
+        elif b_start >= 0 and bh in ("Class", "BaseType"):
+            if "uncut" in bc.lower() or "未切割" in bc or "未雕刻" in bc:
+                b_uncut = True
+    if b_start >= 0 and b_uncut:
+        for bj in range(b_start, len(lines)):
+            block_is_uncut_arr[bj] = True
 
     for idx, raw in enumerate(lines):
         lineno = idx + 1
@@ -3768,7 +3861,6 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
 
         if head in ("Show", "Hide", "Minimal"):
             in_block = True
-            block_is_uncut = False
             continue
         if not in_block:
             issues.append({
@@ -3776,6 +3868,15 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
                 "message": f"第 {lineno} 行条件 `{head}` 不在任何 Show/Hide 规则块内。",
                 "fix": "在此行上方补充 Show 或 Hide 开头行。",
             })
+
+        if head == "GemLevel":
+            if block_is_uncut_arr[idx]:
+                issues.append({
+                    "line": lineno, "severity": "warn", "code": "UNCUT_GEMLEVEL",
+                    "message": f"第 {lineno} 行在未切割宝石规则中使用了 `GemLevel`，PoE2 1.0 未切割宝石建议使用 ItemLevel 或带等级底材名。",
+                    "fix": "改为 ItemLevel 或完整未切割宝石底材名。",
+                })
+            continue
 
         # 2) 检查 PoE1 遗留失效关键词
         if head in POE1_ONLY_KEYWORDS:
@@ -3786,9 +3887,6 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
             })
             if head == "MapTier":
                 fixed_lines[idx] = raw.replace("MapTier", "WaystoneTier", 1)
-                auto_fixed_count += 1
-            elif head == "GemLevel":
-                fixed_lines[idx] = raw.replace("GemLevel", "ItemLevel", 1)
                 auto_fixed_count += 1
             else:
                 fixed_lines[idx] = "# [流放实验室自动注释旧版失效行] " + raw
@@ -3803,9 +3901,10 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
             })
             continue
 
-        # 3) 校验 Class 类名（含混写语种检测 + 英文 48 合法类名 + 腾讯国服实机中文类名）
+        # 3) 校验 Class 类名（含混写语种检测 + 英文 70 合法类名大小写不敏感子串/精确校验 + 腾讯国服实机中文类名）
         if head == "Class":
             quoted = re.findall(r'"([^"]+)"', rest)
+            is_exact_cls = rest.startswith("==")
             has_en_c = any(re.search(r"[A-Za-z]", q) for q in quoted)
             has_cn_c = any(re.search(r"[\u4e00-\u9fa5]", q) for q in quoted)
             if has_en_c and has_cn_c:
@@ -3815,7 +3914,8 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
                     "fix": "国际服（含繁中汉化）仅保留英文 Class，腾讯国服仅保留官方简体中文 Class。",
                 })
             for q in quoted:
-                if q in BAD_CLASS_AUTOFIX:
+                ql = q.lower()
+                if q in BAD_CLASS_AUTOFIX and is_exact_cls:
                     repl = BAD_CLASS_AUTOFIX[q]
                     issues.append({
                         "line": lineno, "severity": "error", "code": "INVALID_CLASS",
@@ -3824,26 +3924,28 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
                     })
                     fixed_lines[idx] = fixed_lines[idx].replace(f'"{q}"', f'"{repl}"')
                     auto_fixed_count += 1
-                elif re.search(r"[A-Za-z]", q) and q not in VALID_POE2_CLASSES_EN:
-                    issues.append({
-                        "line": lineno, "severity": "error" if rest.startswith("==") else "warn", "code": "UNVERIFIED_CLASS",
-                        "message": f'第 {lineno} 行英文类名 `"{q}"` 不在 PoE2 1.0 核验的 48 个标准英文类名表中。',
-                        "fix": "请核对 PoE2 1.0 合法类名修正。",
-                    })
-                elif re.search(r"[\u4e00-\u9fa5]", q) and q not in VALID_POE2_CLASSES_CN:
-                    issues.append({
-                        "line": lineno, "severity": "error" if rest.startswith("==") else "warn", "code": "UNVERIFIED_CN_CLASS",
-                        "message": f'第 {lineno} 行中文类名 `"{q}"` 不在腾讯国服 PoE2 1.0 合法类名表中（例如石板不是碑牌、增幅器不是镶嵌物、护甲不是胸甲）。',
-                        "fix": "请改为腾讯国服 1.0 官方类别名。",
-                    })
+                elif re.search(r"[A-Za-z]", q):
+                    hit_en = (ql in valid_cls_en_low) if is_exact_cls else any(ql in c for c in valid_cls_en_low)
+                    if not hit_en:
+                        issues.append({
+                            "line": lineno, "severity": "error" if is_exact_cls else "warn", "code": "UNVERIFIED_CLASS",
+                            "message": f'第 {lineno} 行英文类名 `"{q}"` 未命中 PoE2 1.0 官方 70 类标准类名表。',
+                            "fix": "请核对 PoE2 1.0 合法类名修正。",
+                        })
+                elif re.search(r"[\u4e00-\u9fa5]", q):
+                    hit_cn = (ql in valid_cls_cn_low) if is_exact_cls else any(ql in c for c in valid_cls_cn_low)
+                    if not hit_cn:
+                        issues.append({
+                            "line": lineno, "severity": "error" if is_exact_cls else "warn", "code": "UNVERIFIED_CN_CLASS",
+                            "message": f'第 {lineno} 行中文类名 `"{q}"` 未命中腾讯国服 PoE2 1.0 官方类名表。',
+                            "fix": "请改为腾讯国服 1.0 官方类别名。",
+                        })
 
-        # 4) 核验 BaseType 白名单与常见国服误译 + 兼容 PoE2 1.0.0.1 可堆叠未切割宝石
+        # 4) 核验 BaseType 白名单（大小写不敏感 + 1.0.0c 更名自动迁移）
         if head == "BaseType":
-            if "Uncut" in rest or "未雕刻" in rest or "未切割" in rest:
-                block_is_uncut = True
             wl = _get_filter_whitelist()
-            en_dat_set: frozenset[str] = wl["en_dat"]
-            cn_qq_set: frozenset[str] = wl["cn_qq"]
+            en_dat_low: frozenset[str] = wl["en_dat_low"]
+            cn_qq_low: frozenset[str] = wl["cn_qq_low"]
             is_exact_bt = rest.startswith("==")
             bt_tokens = re.findall(r'"([^"]+)"', rest)
             has_en_tok = any(re.search(r"[A-Za-z]", t) for t in bt_tokens)
@@ -3855,26 +3957,37 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
                     "fix": "国际服（含繁中汉化）仅保留英文 BaseType，腾讯国服仅保留官方简体中文 BaseType。",
                 })
             for tok in bt_tokens:
+                tok_low = tok.lower()
+                if tok_low in bad_en_autofix_low:
+                    repl = bad_en_autofix_low[tok_low]
+                    issues.append({
+                        "line": lineno, "severity": "error", "code": "RENAMED_100C_BASETYPE",
+                        "message": f'第 {lineno} 行英文底材名 `"{tok}"` 在 1.0.0c 中已更名为 `"{repl}"`！',
+                        "fix": f'自动迁移为 `"{repl}"`。',
+                    })
+                    fixed_lines[idx] = fixed_lines[idx].replace(f'"{tok}"', f'"{repl}"')
+                    auto_fixed_count += 1
+                    continue
                 if tok in BAD_CN_BASETYPE_AUTOFIX:
                     repl = BAD_CN_BASETYPE_AUTOFIX[tok]
                     issues.append({
                         "line": lineno, "severity": "error", "code": "BAD_CN_BASETYPE",
-                        "message": f'第 {lineno} 行国服底材名 `"{tok}"` 在腾讯国服 1.0 客户端中不存在（官方名为 `"{repl}"`）！',
+                        "message": f'第 {lineno} 行国服底材名 `"{tok}"` 在腾讯国服 1.0.0c 客户端中已更名或不存在（官方名为 `"{repl}"`）！',
                         "fix": f'自动替换为腾讯国服实机底材名 `"{repl}"`。',
                     })
                     fixed_lines[idx] = fixed_lines[idx].replace(f'"{tok}"', f'"{repl}"')
                     auto_fixed_count += 1
                     continue
-                if re.search(r"[\u4e00-\u9fa5]", tok) and cn_qq_set:
-                    ok_cn = (tok in cn_qq_set) if is_exact_bt else (tok in cn_qq_set or any(tok in v for v in cn_qq_set))
+                if re.search(r"[\u4e00-\u9fa5]", tok) and cn_qq_low:
+                    ok_cn = (tok_low in cn_qq_low) if is_exact_bt else (tok_low in cn_qq_low or any(tok_low in v for v in cn_qq_low))
                     if not ok_cn:
                         issues.append({
                             "line": lineno, "severity": "error", "code": "INVALID_CN_BASETYPE",
-                            "message": f'第 {lineno} 行国服 BaseType `"{tok}"` 未在腾讯国服 PoE2 1.0 实机基础类型库中命中，将导致游戏读取过滤失败！',
+                            "message": f'第 {lineno} 行国服 BaseType `"{tok}"` 未在腾讯国服 PoE2 1.0.0c 实机基础类型库中命中，将导致游戏读取过滤失败！',
                             "fix": "删除该词条或核对腾讯国服游戏内实际物品名（注意国际服/台服与国服译名差异）。",
                         })
-                elif re.search(r"[A-Za-z]", tok) and en_dat_set:
-                    ok_en = (tok in en_dat_set) if is_exact_bt else (tok in en_dat_set or any(tok in v for v in en_dat_set))
+                elif re.search(r"[A-Za-z]", tok) and en_dat_low:
+                    ok_en = (tok_low in en_dat_low) if is_exact_bt else (tok_low in en_dat_low or any(tok_low in v for v in en_dat_low))
                     if not ok_en:
                         issues.append({
                             "line": lineno, "severity": "error", "code": "INVALID_EN_BASETYPE",
@@ -3888,9 +4001,9 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
                 sz = int(rest.split()[0])
                 if not 18 <= sz <= 45:
                     issues.append({
-                        "line": lineno, "severity": "error", "code": "FONT_SIZE_RANGE",
-                        "message": f"第 {lineno} 行字号 `SetFontSize {sz}` 超出 PoE2 合法范围 (18–45)。",
-                        "fix": f"将字号调整到 18–45 之间（自动钳制为 {max(18, min(45, sz))}）。",
+                        "line": lineno, "severity": "info", "code": "FONT_SIZE_RANGE",
+                        "message": f"第 {lineno} 行字号 `SetFontSize {sz}` 超出 18–45 建议范围（PoE2 客户端会自动钳制，不会导致加载失败）。",
+                        "fix": f"建议将字号调整到 18–45 之间（如 {max(18, min(45, sz))}）。",
                     })
                     fixed_lines[idx] = f"    SetFontSize {max(18, min(45, sz))}"
                     auto_fixed_count += 1
@@ -3992,13 +4105,14 @@ def validate_loot_filter_text(raw_text: str) -> dict[str, Any]:
                     "message": f"第 {lineno} 行使用了强依赖 `CustomAlertSound`，缺失音频文件时会导致整份过滤器加载失败。",
                     "fix": "改为容错写法 `CustomAlertSoundOptional`。",
                 })
-            if fn_raw and ("/" in fn_raw or "\\" in fn_raw or any(ord(ch) >= 128 for ch in fn_raw)):
+            norm_fn = fn_raw.replace("\\", "/").lower()
+            if norm_fn.startswith(("poe2lab_voice/", "poe2lab_sounds/")):
                 fixed_fn = migrate_audio_path(fn_raw)
                 need_fix = True
                 issues.append({
                     "line": lineno, "severity": "warn", "code": "UNSAFE_AUDIO_PATH",
-                    "message": f'第 {lineno} 行自定义音频路径 `"{fn_raw}"` 包含子目录或非 ASCII 中文字符，在 PoE2 客户端中极易找不到或静音！',
-                    "fix": f'改为扁平根目录纯 ASCII 文件名 `"{fixed_fn}"`。',
+                    "message": f'第 {lineno} 行旧版子目录音频路径 `"{fn_raw}"` 建议迁移为根目录扁平文件名！',
+                    "fix": f'改为扁平根目录文件名 `"{fixed_fn}"`。',
                 })
             if fixed_vol:
                 try:

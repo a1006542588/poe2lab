@@ -20,6 +20,7 @@ from typing import Any
 
 from server.workshop import (
     BAD_CN_BASETYPE_AUTOFIX,
+    BAD_EN_BASETYPE_AUTOFIX,
     POE1_SOUND_AUTOFIX,
     POE2_CLASS_EN_TO_CN,
     VALID_POE2_CLASSES_CN,
@@ -33,6 +34,11 @@ from server.workshop import (
 )
 
 POE2_CLASS_CN_TO_EN: dict[str, str] = {cn: en for en, cn in POE2_CLASS_EN_TO_CN.items()}
+_POE2_CLASS_EN_TO_CN_LOW: dict[str, str] = {en.lower(): cn for en, cn in POE2_CLASS_EN_TO_CN.items()}
+_POE2_CLASS_CN_TO_EN_LOW: dict[str, str] = {cn.lower(): en for en, cn in POE2_CLASS_EN_TO_CN.items()}
+_VALID_CLS_EN_LOW: frozenset[str] = frozenset(c.lower() for c in VALID_POE2_CLASSES_EN)
+_VALID_CLS_CN_LOW: frozenset[str] = frozenset(c.lower() for c in VALID_POE2_CLASSES_CN)
+_BAD_EN_BASETYPE_AUTOFIX_LOW: dict[str, str] = {k.lower(): v for k, v in BAD_EN_BASETYPE_AUTOFIX.items()}
 
 POE2_BUILTIN_SOUNDS: list[dict[str, Any]] = [
     {"id": "1", "label": "1 · 经典神圣清脆钟声"},
@@ -60,7 +66,6 @@ POE1_OBSOLETE_KEYWORDS: dict[str, str] = {
     "ElderItem": "旧版裂界者势力已移除，请删除此行",
     "HasInfluence": "当前版本暂无此势力语法，请删除此行",
     "MapTier": "异界地图已更名为引路石，请改用引路石阶位（WaystoneTier）",
-    "GemLevel": "流放之路 2 (1.0) 未切割宝石使用物品等级（ItemLevel）或直接按带等级底材名过滤，请改用 ItemLevel",
     "SynthesisedItem": "旧版追忆机制已移除，请删除此行",
     "Replica": "旧版仿品机制已移除，请删除此行",
 }
@@ -285,11 +290,11 @@ _QUOTED_OR_WORD_RE = re.compile(r'"([^"]+)"|(\S+)')
 
 
 def _parse_tokens(rest: str) -> tuple[str, list[str]]:
-    """解析条件右半部分，返回 (op, values)。例如 '== \"Divine Orb\" \"Chaos Orb\"' -> ('==', ['Divine Orb', 'Chaos Orb'])。"""
+    """解析条件右半部分，返回 (op, values)。例如 '== \"Divine Orb\" \"Chaos Orb\"' -> ('==', ['Divine Orb', 'Chaos Orb'])，兼容 >=8 无空格写法。"""
     s = (rest or "").strip()
     op = ""
     for cand in ("==", ">=", "<=", "!=", "=", ">", "<"):
-        if s.startswith(cand) and (len(s) == len(cand) or s[len(cand)] in (' ', '"')):
+        if s.startswith(cand) and (len(s) == len(cand) or s[len(cand)] in (' ', '"') or s[len(cand)].isdigit()):
             op = cand
             s = s[len(cand):].strip()
             break
@@ -414,6 +419,7 @@ def _rule_matches_drop(rule: dict[str, Any], drop: dict[str, Any], area_level: i
     unid_tier = int(drop.get("unid_tier") or 0)
     sockets = int(drop.get("sockets") or 0)
     quality = int(drop.get("quality") or 0)
+    gem_level = int(drop.get("gem_level") or 0)
     corrupted = bool(drop.get("corrupted", False))
     mods = [str(m).lower() for m in (drop.get("explicit_mods") or [])]
 
@@ -452,13 +458,45 @@ def _rule_matches_drop(rule: dict[str, Any], drop: dict[str, Any], area_level: i
         elif head == "Quality":
             if not vals or not vals[0].isdigit() or not _cmp_num(quality, op, int(vals[0])):
                 return False
+        elif head == "GemLevel":
+            if not vals or not vals[0].isdigit() or not _cmp_num(gem_level, op, int(vals[0])):
+                return False
         elif head == "Corrupted":
             want = bool(vals and vals[0].lower() == "true")
             if corrupted != want:
                 return False
         elif head == "HasExplicitMod":
-            if not vals or not any(any(t.lower() in m for m in mods) for t in vals):
+            if not vals:
                 return False
+            if vals[0].isdigit():
+                target_cnt = int(vals[0])
+                patterns = vals[1:]
+                cnt_op = op or ">="
+                exact_mod = False
+                if patterns and patterns[0] in ("==", "="):
+                    exact_mod = patterns[0] == "=="
+                    patterns = patterns[1:]
+                if not patterns:
+                    matched_cnt = len(mods)
+                else:
+                    pats_low = [t.lower() for t in patterns if t]
+                    if exact_mod:
+                        matched_cnt = sum(1 for m in mods if any(m == p for p in pats_low))
+                    else:
+                        matched_cnt = sum(1 for m in mods if any(p in m for p in pats_low))
+                if not _cmp_num(matched_cnt, cnt_op, target_cnt):
+                    return False
+            else:
+                pats_low = [t.lower() for t in vals if t]
+                if op == "==":
+                    if not any(any(m == p for p in pats_low) for m in mods):
+                        return False
+                elif op == "!=":
+                    if any(any(p in m for p in pats_low) for m in mods):
+                        return False
+                else:
+                    if not any(any(p in m for p in pats_low) for m in mods):
+                        return False
     return True
 
 
@@ -656,14 +694,49 @@ def parse_pasted_drop_for_sandbox(atlas, raw_text: str, lang: str = "global_en")
 # =========================================================================
 
 def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str, Any]:
-    """逐行检查 `.filter` 源码的 PoE2 1.0 语法、PoE1 废弃关键字、以及国际服/腾讯国服官方白名单合法性，并生成一键修复版源码。"""
+    """逐行检查 `.filter` 源码的 PoE2 1.0.0c 语法、PoE1 废弃关键字、以及国际服/腾讯国服官方 70 类白名单合法性，并生成一键修复版源码。"""
     wl = _get_filter_whitelist()
     valid_bt = wl["cn_qq"] if lang == "cn_zh" else wl["en_dat"]
-    valid_cls = VALID_POE2_CLASSES_CN if lang == "cn_zh" else VALID_POE2_CLASSES_EN
+    valid_bt_low = wl.get("cn_qq_low" if lang == "cn_zh" else "en_dat_low") or frozenset(x.lower() for x in valid_bt)
+    valid_cls_low = _VALID_CLS_CN_LOW if lang == "cn_zh" else _VALID_CLS_EN_LOW
 
-    lines = (raw_text or "").replace("\r\n", "\n").split("\n")
+    has_bom = (raw_text or "").startswith("\ufeff")
+    clean_raw = (raw_text or "").lstrip("\ufeff").replace("\r\n", "\n")
+    lines = clean_raw.split("\n")
     issues: list[dict[str, Any]] = []
     fixed_lines: list[str] = []
+
+    if has_bom:
+        issues.append({
+            "line": 1,
+            "severity": "warn",
+            "token": "UTF-8 BOM",
+            "message": "文件开头包含 UTF-8 BOM 字节头，建议另存为无 BOM UTF-8 以确保最大兼容性",
+            "suggestion": "移除文件开头 BOM 字符",
+        })
+
+    # 预扫描每个规则块是否为未切割宝石上下文（用于 GemLevel 判断）
+    block_is_uncut: list[bool] = [False] * len(lines)
+    blk_start = -1
+    blk_uncut = False
+    for i, raw_ln in enumerate(lines):
+        c_part = raw_ln.split("#", 1)[0].strip()
+        if not c_part:
+            continue
+        h_tok = c_part.split(None, 1)[0]
+        if h_tok in ("Show", "Hide", "Minimal"):
+            if blk_start >= 0 and blk_uncut:
+                for j in range(blk_start, i):
+                    block_is_uncut[j] = True
+            blk_start = i
+            blk_uncut = False
+        elif blk_start >= 0 and h_tok in ("Class", "BaseType"):
+            low_c = c_part.lower()
+            if "uncut" in low_c or "未切割" in c_part or "未雕刻" in c_part:
+                blk_uncut = True
+    if blk_start >= 0 and blk_uncut:
+        for j in range(blk_start, len(lines)):
+            block_is_uncut[j] = True
 
     for lineno, orig in enumerate(lines, 1):
         s = orig.strip()
@@ -679,12 +752,23 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
         rest = parts[1].strip() if len(parts) > 1 else ""
         indent = orig[: len(orig) - len(orig.lstrip())]
 
+        if head == "GemLevel":
+            if block_is_uncut[lineno - 1]:
+                issues.append({
+                    "line": lineno,
+                    "severity": "warn",
+                    "token": head,
+                    "message": "未切割宝石在 PoE2 1.0 中建议使用 ItemLevel 或带等级的完整 BaseType 过滤，GemLevel 仅适用于已切割宝石",
+                    "suggestion": "改用 ItemLevel 或完整未切割宝石底材名",
+                })
+            fixed_lines.append(orig)
+            continue
+
         # 1) 检查旧版废弃语法
         if head in POE1_OBSOLETE_KEYWORDS:
             sugg = (
                 "改为引路石阶位（WaystoneTier）" if head == "MapTier"
-                else ("改为插槽数量（Sockets）" if head == "LinkedSockets"
-                      else ("改为物品等级（ItemLevel）" if head == "GemLevel" else "删除该行"))
+                else ("改为插槽数量（Sockets）" if head == "LinkedSockets" else "删除该行")
             )
             issues.append({
                 "line": lineno,
@@ -697,24 +781,24 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                 fixed_lines.append(f"{indent}WaystoneTier {rest}")
             elif head == "LinkedSockets":
                 fixed_lines.append(f"{indent}Sockets {rest}")
-            elif head == "GemLevel":
-                fixed_lines.append(f"{indent}ItemLevel {rest}")
             else:
                 fixed_lines.append(f"{indent}# [流放实验室自动注释旧版废弃项] {code}")
             continue
 
-        # 2) 检查物品类别是否在官方 48 类白名单内
+        # 2) 检查物品类别是否在官方 70 类白名单内（大小写不敏感，非 == 支持子串匹配）
         if head == "Class":
             op, vals = _parse_tokens(rest)
+            exact = op == "=="
             good_vals: list[str] = []
             changed = False
             for v in vals:
-                if v in valid_cls:
+                v_low = v.lower()
+                hit = (v_low in valid_cls_low) if exact else any(v_low in c for c in valid_cls_low)
+                if hit:
                     good_vals.append(v)
                 else:
-                    # 尝试跨语种自动修复
-                    alt = POE2_CLASS_EN_TO_CN.get(v) if lang == "cn_zh" else POE2_CLASS_CN_TO_EN.get(v)
-                    if alt and alt in valid_cls:
+                    alt = _POE2_CLASS_EN_TO_CN_LOW.get(v_low) if lang == "cn_zh" else _POE2_CLASS_CN_TO_EN_LOW.get(v_low)
+                    if alt and alt.lower() in valid_cls_low:
                         issues.append({
                             "line": lineno,
                             "severity": "error",
@@ -724,15 +808,24 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                         })
                         good_vals.append(alt)
                         changed = True
-                    else:
+                    elif exact:
                         issues.append({
                             "line": lineno,
                             "severity": "error",
                             "token": v,
-                            "message": f"流放之路 2 客户端不存在物品类别「{v}」，进游戏会导致读取过滤失败",
-                            "suggestion": "移除无效类别",
+                            "message": f"流放之路 2 客户端不存在精确物品类别「{v}」，Class == 严格匹配会导致读取过滤失败",
+                            "suggestion": "移除无效类别或改用非严格 Class",
                         })
                         changed = True
+                    else:
+                        issues.append({
+                            "line": lineno,
+                            "severity": "warn",
+                            "token": v,
+                            "message": f"物品类别子串「{v}」未命中已知 70 类官方类别（PoE2 非严格 Class 不会报错，但可能不触发）",
+                            "suggestion": "核对物品类别名称",
+                        })
+                        good_vals.append(v)
             if changed:
                 if good_vals:
                     fixed_lines.append(f"{indent}Class {op + ' ' if op else ''}{_quote_list(good_vals)}")
@@ -740,22 +833,44 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                     fixed_lines.append(f"{indent}# [流放实验室移除无效物品类别] {code}")
                 continue
 
-        # 3) 检查底材名称是否在官方/国服白名单内
+        # 3) 检查底材名称是否在官方/国服白名单内（大小写不敏感 + 1.0.0c 更名自动迁移）
         if head == "BaseType" and valid_bt:
             op, vals = _parse_tokens(rest)
             exact = op == "=="
             good_bt: list[str] = []
             changed = False
             for v in vals:
-                hit = (v in valid_bt) if exact else any(v in item for item in valid_bt)
+                v_low = v.lower()
+                migrated_en = _BAD_EN_BASETYPE_AUTOFIX_LOW.get(v_low, "") if lang != "cn_zh" else ""
+                if migrated_en:
+                    issues.append({
+                        "line": lineno,
+                        "severity": "error",
+                        "token": v,
+                        "message": f"1.0.0c 已将底材「{v}」更名为「{migrated_en}」",
+                        "suggestion": f"自动迁移为「{migrated_en}」",
+                    })
+                    good_bt.append(migrated_en)
+                    changed = True
+                    continue
+                migrated_cn = BAD_CN_BASETYPE_AUTOFIX.get(v, "") if lang == "cn_zh" else ""
+                if migrated_cn and migrated_cn.lower() in valid_bt_low:
+                    issues.append({
+                        "line": lineno,
+                        "severity": "error",
+                        "token": v,
+                        "message": f"国服底材名「{v}」已更名或需规整为「{migrated_cn}」",
+                        "suggestion": f"替换为「{migrated_cn}」",
+                    })
+                    good_bt.append(migrated_cn)
+                    changed = True
+                    continue
+                hit = (v_low in valid_bt_low) if exact else (v_low in valid_bt_low or any(v_low in item for item in valid_bt_low))
                 if hit:
                     good_bt.append(v)
                 else:
-                    # 尝试纠错表或跨语种白名单自动修复
-                    auto_v = BAD_CN_BASETYPE_AUTOFIX.get(v, "")
-                    if not auto_v:
-                        auto_v = _resolve_basetype_for_filter(v, lang)
-                    if auto_v and auto_v in valid_bt:
+                    auto_v = BAD_CN_BASETYPE_AUTOFIX.get(v, "") or _resolve_basetype_for_filter(v, lang)
+                    if auto_v and auto_v.lower() in valid_bt_low:
                         issues.append({
                             "line": lineno,
                             "severity": "error",
@@ -838,7 +953,7 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                 fixed_lines.append(f"{indent}{head} {new_sid} {new_vol}")
                 continue
 
-        # 5) 检查自定义音频语法、子目录路径与非 ASCII 中文文件名风险
+        # 5) 检查自定义音频语法（仅迁移 poe2lab_voice/ 与 poe2lab_sounds/，绝不破坏第三方相对音频路径！）
         if head in ("CustomAlertSound", "CustomAlertSoundOptional"):
             m_fn = re.match(r'"([^"]+)"(?:\s+(\S+))?', rest)
             fn_raw = m_fn.group(1) if m_fn else (rest.split()[0].strip('"') if rest else "")
@@ -855,15 +970,16 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                     "message": "使用强依赖音频语法（CustomAlertSound）在缺少音频文件时会导致整份过滤器加载失败，建议改用容错音频语法（CustomAlertSoundOptional）",
                     "suggestion": "改为容错音频（CustomAlertSoundOptional）",
                 })
-            if fn_raw and ("/" in fn_raw or "\\" in fn_raw or any(ord(ch) >= 128 for ch in fn_raw)):
+            norm_fn = fn_raw.replace("\\", "/").lower()
+            if norm_fn.startswith(("poe2lab_voice/", "poe2lab_sounds/")):
                 fixed_fn = migrate_audio_path(fn_raw)
                 changed = True
                 issues.append({
                     "line": lineno,
                     "severity": "warn",
                     "token": fn_raw,
-                    "message": f"自定义音频路径「{fn_raw}」含子目录或中文/非 ASCII 字符，PoE2 客户端极易无法读取而静音",
-                    "suggestion": f"改为扁平根目录纯 ASCII 文件名「{fixed_fn}」",
+                    "message": f"旧版子目录音频路径「{fn_raw}」建议迁移为根目录扁平文件名",
+                    "suggestion": f"改为扁平根目录文件名「{fixed_fn}」",
                 })
             if fixed_vol:
                 try:
@@ -888,7 +1004,7 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                     fixed_lines.append(f"{indent}CustomAlertSoundOptional {rest}")
                 continue
 
-        # 5) 检查字体大小合法范围 (18-45)
+        # 6) 检查字体大小建议范围 (18-45；超界由游戏自动钳制，绝不标为致命错误)
         if head == "SetFontSize":
             try:
                 sz = int(rest.split()[0])
@@ -896,10 +1012,10 @@ def lint_and_fix_filter_text(raw_text: str, lang: str = "global_en") -> dict[str
                     clamped = max(18, min(45, sz))
                     issues.append({
                         "line": lineno,
-                        "severity": "error",
+                        "severity": "info",
                         "token": f"SetFontSize {sz}",
-                        "message": f"字体大小必须在 18 至 45 之间（当前 {sz} 会导致游戏读取失败）",
-                        "suggestion": f"调整为 {clamped}",
+                        "message": f"字体大小 {sz} 超出 18–45 建议范围（PoE2 客户端会自动钳制，不会导致加载失败）",
+                        "suggestion": f"建议调整为 {clamped}",
                     })
                     fixed_lines.append(f"{indent}SetFontSize {clamped}")
                     continue

@@ -14,7 +14,7 @@ CUSTOM_COLOR_PALETTE: list[dict[str, str]] = [
     {"id": "cyan", "tag": "divination", "hex": "#0EBAFF", "name": "亮青", "hint": "清晰高亮"},
     {"id": "green", "tag": "questitem", "hex": "#4AE63A", "name": "翠绿", "hint": "收益/安全"},
     {"id": "pink", "tag": "itemprefix", "hex": "#EC7676", "name": "粉红", "hint": "醒目关注"},
-    {"id": "orange", "tag": "craftaffectremove", "hex": "#FE9900", "name": "醒目橙", "hint": "注意警示"},
+    {"id": "orange", "tag": "rgb(254,153,0)", "hex": "#FE9900", "name": "醒目橙", "hint": "注意警示"},
     {"id": "red", "tag": "brequelwarning", "hex": "#FF3737", "name": "鲜红", "hint": "致命/必避"},
 ]
 

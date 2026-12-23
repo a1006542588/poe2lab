@@ -71,9 +71,14 @@ POE1_OBSOLETE_KEYWORDS: dict[str, str] = {
     "ElderItem": "旧版裂界者势力已移除，请删除此行",
     "HasInfluence": "当前版本暂无此势力语法，请删除此行",
     "MapTier": "异界地图已更名为引路石，请改用引路石阶位（WaystoneTier）",
-    "GemLevel": "流放之路 2 (1.0) 未切割宝石使用物品等级（ItemLevel）或直接按带等级底材名过滤，请改用 ItemLevel",
     "SynthesisedItem": "旧版追忆机制已移除，请删除此行",
     "Replica": "旧版仿品机制已移除，请删除此行",
+}
+
+BAD_EN_BASETYPE_AUTOFIX: dict[str, str] = {
+    "Crimson Silver": "Sanguar Oil",
+    "Crimson Copper": "Sanguar Resin",
+    "Crimson Leather": "Sanguar Thread",
 }
 
 _QUOTED_OR_WORD_RE = re.compile(r'"([^"]+)"|(\S+)')
@@ -143,13 +148,14 @@ def is_auto_price_voice_path(path: str) -> bool:
 
 
 def migrate_audio_path(raw_path: str) -> str:
-    """自动迁移旧版 poe2lab_voice/、poe2lab_sounds/ 与含中文路径为 PoE2 根目录纯 ASCII 扁平文件名。"""
-    s = str(raw_path or "").strip().replace('"', "").replace("\\", "/")
-    if not s:
+    """自动迁移旧版 poe2lab_voice/、poe2lab_sounds/ 路径为 PoE2 根目录扁平文件名；保留第三方相对音频路径绝不覆盖！"""
+    raw = str(raw_path or "").strip().replace('"', "")
+    if not raw:
         return ""
-    low = s.lower()
+    norm = raw.replace("\\", "/")
+    low = norm.lower()
     if low.startswith("poe2lab_voice/"):
-        tail = s.split("/", 1)[1]
+        tail = norm.split("/", 1)[1]
         if tail.lower().endswith(".wav"):
             stem = tail[:-4]
             if stem.lower().startswith("custom_"):
@@ -162,14 +168,13 @@ def migrate_audio_path(raw_path: str) -> str:
                 return make_voice_filename("rule", stem[5:])
             return make_voice_filename("custom", stem)
     if low.startswith("poe2lab_sounds/"):
-        tail = s.split("/", 1)[1]
+        tail = norm.split("/", 1)[1]
         return make_safe_uploaded_sound_filename(tail) or tail
-    base = s.rsplit("/", 1)[-1]
+    base = norm.rsplit("/", 1)[-1]
     if _FLAT_VOICE_SOUND_RE.match(base) or _FLAT_UPLOAD_SOUND_RE.match(base):
         return base
-    if "/" in s or any(ord(ch) >= 128 for ch in base):
-        return make_safe_uploaded_sound_filename(base) or base
-    return re.sub(r"[^A-Za-z0-9._\-]+", "_", base)[:48]
+    # 第三方过滤器自带的相对音频路径（如 "音效\\神圣.mp3" / "剑心音效/剥离石.mp3" / "sound.wav"）：原样保留！
+    return raw
 
 
 def scale_alert_sound_spec(sound_spec: str, sound_volume: int = 260) -> str:
@@ -341,7 +346,7 @@ def _cn_norm_key(s: str) -> str:
 
 
 def load_filter_catalog() -> dict[str, Any]:
-    """懒加载静态离线词库 assets/filter_catalog.json（含 48 官方双语类别、1829 底材与双语白名单）。"""
+    """懒加载静态离线词库 assets/filter_catalog.json（含 70 官方双语类别、3170+ 底材与双语白名单）。"""
     global _CATALOG_CACHE
     if _CATALOG_CACHE is not None:
         return _CATALOG_CACHE
@@ -351,30 +356,52 @@ def load_filter_catalog() -> dict[str, Any]:
     classes_list = list(raw.get("classes") or [])
     en_to_cn_cls = {c["en"]: c["cn"] for c in classes_list if c.get("en") and c.get("cn")}
     cn_to_en_cls = {c["cn"]: c["en"] for c in classes_list if c.get("en") and c.get("cn")}
-    valid_cls_en = frozenset(en_to_cn_cls.keys())
-    valid_cls_cn = frozenset(en_to_cn_cls.values())
+    valid_cls_en = frozenset(set(en_to_cn_cls.keys()) | set(raw.get("en_valid_classes") or []))
+    valid_cls_cn = frozenset(set(en_to_cn_cls.values()) | set(raw.get("cn_valid_classes") or []))
+    valid_cls_en_low = frozenset(c.lower() for c in valid_cls_en)
+    valid_cls_cn_low = frozenset(c.lower() for c in valid_cls_cn)
+    en_to_cn_cls_low = {k.lower(): v for k, v in en_to_cn_cls.items()}
+    cn_to_en_cls_low = {k.lower(): v for k, v in cn_to_en_cls.items()}
 
     en_dat = frozenset(raw.get("en_dat_basetypes") or [])
     cn_qq = frozenset(raw.get("cn_qq_basetypes") or [])
+    en_dat_low = frozenset(x.lower() for x in en_dat)
+    cn_qq_low = frozenset(x.lower() for x in cn_qq)
     en_to_cn_qq = dict(raw.get("en_to_cn_qq") or {})
     cn_to_en_qq = {v: k for k, v in en_to_cn_qq.items() if v}
     en_norm_map: dict[str, str] = {}
     for e in en_dat:
         en_norm_map.setdefault(_norm_en_key(e), e)
 
+    bad_en_autofix = dict(BAD_EN_BASETYPE_AUTOFIX)
+    bad_en_autofix.update(dict(raw.get("bad_en_autofix") or {}))
+    bad_en_autofix_low = {k.lower(): v for k, v in bad_en_autofix.items()}
+    bad_cn_autofix = dict(raw.get("bad_cn_autofix") or {})
+    bad_cn_autofix.setdefault("赤红之银", "血兽油脂")
+    bad_cn_autofix.setdefault("赤红之铜", "血兽树脂")
+    bad_cn_autofix.setdefault("赤红之革", "血兽丝线")
+
     _CATALOG_CACHE = {
-        "version": str(raw.get("version") or "1.0.0.1"),
+        "version": str(raw.get("version") or "1.0.0c"),
         "classes": classes_list,
         "en_to_cn_cls": en_to_cn_cls,
         "cn_to_en_cls": cn_to_en_cls,
+        "en_to_cn_cls_low": en_to_cn_cls_low,
+        "cn_to_en_cls_low": cn_to_en_cls_low,
         "valid_cls_en": valid_cls_en,
         "valid_cls_cn": valid_cls_cn,
+        "valid_cls_en_low": valid_cls_en_low,
+        "valid_cls_cn_low": valid_cls_cn_low,
         "en_dat": en_dat,
         "cn_qq": cn_qq,
+        "en_dat_low": en_dat_low,
+        "cn_qq_low": cn_qq_low,
         "en_to_cn_qq": en_to_cn_qq,
         "cn_to_en_qq": cn_to_en_qq,
         "en_norm_map": en_norm_map,
-        "bad_cn_autofix": dict(raw.get("bad_cn_autofix") or {}),
+        "bad_cn_autofix": bad_cn_autofix,
+        "bad_en_autofix": bad_en_autofix,
+        "bad_en_autofix_low": bad_en_autofix_low,
         "bases": list(raw.get("bases") or []),
         "default_sandbox_drops": list(raw.get("default_sandbox_drops") or []),
         "themes": dict(raw.get("themes") or {}),
@@ -711,6 +738,7 @@ def _emit_style_lines(
     action: str = "Show",
     high_tier: bool = False,
     fs_cfg: dict[str, Any] | None = None,
+    disable_drop_sound: bool = True,
 ) -> list[str]:
     eff_st = _apply_font_size_scale(st, action=action, high_tier=high_tier, fs_cfg=fs_cfg)
     lines: list[str] = []
@@ -730,6 +758,8 @@ def _emit_style_lines(
     scaled_builtin = scale_alert_sound_spec(str(eff_st.get("sound") or ""), vol)
     safe_custom = migrate_audio_path(custom_sound) if custom_sound else ""
     if safe_custom:
+        if disable_drop_sound:
+            lines.append("    DisableDropSound")
         fallback_builtin = scaled_builtin or f"1 {vol}"
         lines.append(f"    PlayAlertSound {fallback_builtin}")
         lines.append(f'    CustomAlertSoundOptional "{safe_custom}" {vol}')
@@ -770,7 +800,7 @@ def _parse_tokens(rest: str) -> tuple[str, list[str]]:
     s = (rest or "").strip()
     op = ""
     for cand in ("==", ">=", "<=", "!=", "=", ">", "<"):
-        if s.startswith(cand) and (len(s) == len(cand) or s[len(cand)] in (" ", '"')):
+        if s.startswith(cand) and (len(s) == len(cand) or s[len(cand)] in (" ", '"') or s[len(cand)].isdigit()):
             op = cand
             s = s[len(cand):].strip()
             break
@@ -2376,6 +2406,7 @@ class OfflineFilterEngine:
         unid_tier = int(drop.get("unid_tier") or 0)
         sockets = int(drop.get("sockets") or 0)
         quality = int(drop.get("quality") or 0)
+        gem_level = int(drop.get("gem_level") or 0)
         corrupted = bool(drop.get("corrupted", False))
         mods = [str(m).lower() for m in (drop.get("explicit_mods") or [])]
 
@@ -2414,13 +2445,45 @@ class OfflineFilterEngine:
             elif head == "Quality":
                 if not vals or not vals[0].isdigit() or not _cmp_num(quality, op, int(vals[0])):
                     return False
+            elif head == "GemLevel":
+                if not vals or not vals[0].isdigit() or not _cmp_num(gem_level, op, int(vals[0])):
+                    return False
             elif head == "Corrupted":
                 want = bool(vals and vals[0].lower() == "true")
                 if corrupted != want:
                     return False
             elif head == "HasExplicitMod":
-                if not vals or not any(any(t.lower() in m for m in mods) for t in vals):
+                if not vals:
                     return False
+                if vals[0].isdigit():
+                    target_cnt = int(vals[0])
+                    patterns = vals[1:]
+                    cnt_op = op or ">="
+                    exact_mod = False
+                    if patterns and patterns[0] in ("==", "="):
+                        exact_mod = patterns[0] == "=="
+                        patterns = patterns[1:]
+                    if not patterns:
+                        matched_cnt = len(mods)
+                    else:
+                        pats_low = [t.lower() for t in patterns if t]
+                        if exact_mod:
+                            matched_cnt = sum(1 for m in mods if any(m == p for p in pats_low))
+                        else:
+                            matched_cnt = sum(1 for m in mods if any(p in m for p in pats_low))
+                    if not _cmp_num(matched_cnt, cnt_op, target_cnt):
+                        return False
+                else:
+                    pats_low = [t.lower() for t in vals if t]
+                    if op == "==":
+                        if not any(any(m == p for p in pats_low) for m in mods):
+                            return False
+                    elif op == "!=":
+                        if any(any(p in m for p in pats_low) for m in mods):
+                            return False
+                    else:
+                        if not any(any(p in m for p in pats_low) for m in mods):
+                            return False
         return True
 
     def simulate_drops(
@@ -2534,8 +2597,10 @@ class OfflineFilterEngine:
         cat = self.cat
         lang = "cn_zh" if server_lang == "cn_zh" else "global_en"
         valid_bt = cat["cn_qq"] if lang == "cn_zh" else cat["en_dat"]
-        valid_cls = cat["valid_cls_cn"] if lang == "cn_zh" else cat["valid_cls_en"]
+        valid_bt_low = cat["cn_qq_low"] if lang == "cn_zh" else cat["en_dat_low"]
+        valid_cls_low = cat["valid_cls_cn_low"] if lang == "cn_zh" else cat["valid_cls_en_low"]
         autofix = cat["bad_cn_autofix"]
+        bad_en_autofix_low = cat["bad_en_autofix_low"]
 
         has_bom = (raw_text or "").startswith("\ufeff")
         clean_raw = (raw_text or "").lstrip("\ufeff").replace("\r\n", "\n")
@@ -2546,11 +2611,34 @@ class OfflineFilterEngine:
         if has_bom:
             issues.append({
                 "line": 1,
-                "severity": "error",
+                "severity": "warn",
                 "token": "UTF-8 BOM",
-                "message": "文件开头包含不可见 BOM 字节头，进游戏第 1 行会直接读取失败",
+                "message": "文件开头包含 UTF-8 BOM 字节头，建议另存为无 BOM UTF-8 以确保最大兼容性",
                 "suggestion": "移除文件开头 BOM 字符",
             })
+
+        # 预扫描每个 Show/Hide/Minimal 规则块是否涉及未切割宝石（用于 GemLevel 语境判断）
+        block_is_uncut: list[bool] = [False] * len(lines)
+        blk_start = -1
+        blk_uncut = False
+        for i, raw_ln in enumerate(lines):
+            c_part = raw_ln.split("#", 1)[0].strip()
+            if not c_part:
+                continue
+            h_tok = c_part.split(None, 1)[0]
+            if h_tok in ("Show", "Hide", "Minimal"):
+                if blk_start >= 0 and blk_uncut:
+                    for j in range(blk_start, i):
+                        block_is_uncut[j] = True
+                blk_start = i
+                blk_uncut = False
+            elif blk_start >= 0 and h_tok in ("Class", "BaseType"):
+                low_c = c_part.lower()
+                if "uncut" in low_c or "未切割" in c_part or "未雕刻" in c_part:
+                    blk_uncut = True
+        if blk_start >= 0 and blk_uncut:
+            for j in range(blk_start, len(lines)):
+                block_is_uncut[j] = True
 
         for lineno, orig in enumerate(lines, 1):
             s = orig.strip()
@@ -2566,11 +2654,22 @@ class OfflineFilterEngine:
             rest = parts[1].strip() if len(parts) > 1 else ""
             indent = orig[: len(orig) - len(orig.lstrip())]
 
+            if head == "GemLevel":
+                if block_is_uncut[lineno - 1]:
+                    issues.append({
+                        "line": lineno,
+                        "severity": "warn",
+                        "token": head,
+                        "message": "未切割宝石在 PoE2 1.0 中建议使用 ItemLevel 或带等级的完整 BaseType 过滤，GemLevel 仅适用于已切割宝石",
+                        "suggestion": "改用 ItemLevel 或完整未切割宝石底材名",
+                    })
+                fixed_lines.append(orig)
+                continue
+
             if head in POE1_OBSOLETE_KEYWORDS:
                 sugg = (
                     "改为引路石阶位（WaystoneTier）" if head == "MapTier"
-                    else ("改为插槽数量（Sockets）" if head == "LinkedSockets"
-                          else ("改为物品等级（ItemLevel）" if head == "GemLevel" else "删除该行"))
+                    else ("改为插槽数量（Sockets）" if head == "LinkedSockets" else "删除该行")
                 )
                 issues.append({
                     "line": lineno,
@@ -2583,22 +2682,27 @@ class OfflineFilterEngine:
                     fixed_lines.append(f"{indent}WaystoneTier {rest}")
                 elif head == "LinkedSockets":
                     fixed_lines.append(f"{indent}Sockets {rest}")
-                elif head == "GemLevel":
-                    fixed_lines.append(f"{indent}ItemLevel {rest}")
                 else:
                     fixed_lines.append(f"{indent}# [流放实验室自动注释旧版废弃项] {code}")
                 continue
 
             if head == "Class":
                 op, vals = _parse_tokens(rest)
+                exact = op == "=="
                 good_vals: list[str] = []
                 changed = False
                 for v in vals:
-                    if v in valid_cls:
+                    v_low = v.lower()
+                    hit = (v_low in valid_cls_low) if exact else any(v_low in c for c in valid_cls_low)
+                    if hit:
                         good_vals.append(v)
                     else:
-                        alt = cat["en_to_cn_cls"].get(v) if lang == "cn_zh" else cat["cn_to_en_cls"].get(v)
-                        if alt and alt in valid_cls:
+                        alt = (
+                            cat["en_to_cn_cls_low"].get(v_low)
+                            if lang == "cn_zh"
+                            else cat["cn_to_en_cls_low"].get(v_low)
+                        )
+                        if alt and alt.lower() in valid_cls_low:
                             issues.append({
                                 "line": lineno,
                                 "severity": "error",
@@ -2608,15 +2712,24 @@ class OfflineFilterEngine:
                             })
                             good_vals.append(alt)
                             changed = True
-                        else:
+                        elif exact:
                             issues.append({
                                 "line": lineno,
                                 "severity": "error",
                                 "token": v,
-                                "message": f"流放之路 2 客户端不存在物品类别「{v}」，进游戏会导致读取过滤失败",
-                                "suggestion": "移除无效类别",
+                                "message": f"流放之路 2 客户端不存在精确物品类别「{v}」，Class == 严格匹配会导致读取过滤失败",
+                                "suggestion": "移除无效类别或改用非严格 Class",
                             })
                             changed = True
+                        else:
+                            issues.append({
+                                "line": lineno,
+                                "severity": "warn",
+                                "token": v,
+                                "message": f"物品类别子串「{v}」未命中已知 70 类官方类别（PoE2 非严格 Class 不会报错，但可能不触发）",
+                                "suggestion": "核对物品类别名称",
+                            })
+                            good_vals.append(v)
                 if changed:
                     if good_vals:
                         fixed_lines.append(f"{indent}Class {op + ' ' if op else ''}{_quote_list(good_vals)}")
@@ -2630,14 +2743,37 @@ class OfflineFilterEngine:
                 good_bt: list[str] = []
                 changed = False
                 for v in vals:
-                    hit = (v in valid_bt) if exact else any(v in item for item in valid_bt)
+                    v_low = v.lower()
+                    migrated_en = bad_en_autofix_low.get(v_low, "") if lang != "cn_zh" else ""
+                    if migrated_en:
+                        issues.append({
+                            "line": lineno,
+                            "severity": "error",
+                            "token": v,
+                            "message": f"1.0.0c 已将底材「{v}」更名为「{migrated_en}」",
+                            "suggestion": f"自动迁移为「{migrated_en}」",
+                        })
+                        good_bt.append(migrated_en)
+                        changed = True
+                        continue
+                    migrated_cn = autofix.get(v, "") if lang == "cn_zh" else ""
+                    if migrated_cn and migrated_cn.lower() in valid_bt_low:
+                        issues.append({
+                            "line": lineno,
+                            "severity": "error",
+                            "token": v,
+                            "message": f"国服底材名「{v}」已更名或需规整为「{migrated_cn}」",
+                            "suggestion": f"替换为「{migrated_cn}」",
+                        })
+                        good_bt.append(migrated_cn)
+                        changed = True
+                        continue
+                    hit = (v_low in valid_bt_low) if exact else (v_low in valid_bt_low or any(v_low in item for item in valid_bt_low))
                     if hit:
                         good_bt.append(v)
                     else:
-                        auto_v = autofix.get(v, "")
-                        if not auto_v:
-                            auto_v = _resolve_basetype(v, lang, cat)
-                        if auto_v and auto_v in valid_bt:
+                        auto_v = autofix.get(v, "") or _resolve_basetype(v, lang, cat)
+                        if auto_v and auto_v.lower() in valid_bt_low:
                             issues.append({
                                 "line": lineno,
                                 "severity": "error",
@@ -2735,15 +2871,16 @@ class OfflineFilterEngine:
                         "message": "使用强依赖音频语法（CustomAlertSound）在缺少音频文件时会导致整份过滤器加载失败，建议改用容错音频语法（CustomAlertSoundOptional）",
                         "suggestion": "改为容错音频（CustomAlertSoundOptional）",
                     })
-                if fn_raw and ("/" in fn_raw or "\\" in fn_raw or any(ord(ch) >= 128 for ch in fn_raw)):
+                norm_fn = fn_raw.replace("\\", "/").lower()
+                if norm_fn.startswith(("poe2lab_voice/", "poe2lab_sounds/")):
                     fixed_fn = migrate_audio_path(fn_raw)
                     changed = True
                     issues.append({
                         "line": lineno,
                         "severity": "warn",
                         "token": fn_raw,
-                        "message": f"自定义音频路径「{fn_raw}」含子目录或中文/非 ASCII 字符，PoE2 客户端极易无法读取而静音",
-                        "suggestion": f"改为扁平根目录纯 ASCII 文件名「{fixed_fn}」",
+                        "message": f"旧版子目录音频路径「{fn_raw}」建议迁移为根目录扁平文件名",
+                        "suggestion": f"改为扁平根目录文件名「{fixed_fn}」",
                     })
                 if fixed_vol:
                     try:
@@ -2775,10 +2912,10 @@ class OfflineFilterEngine:
                         clamped = max(18, min(45, sz))
                         issues.append({
                             "line": lineno,
-                            "severity": "error",
+                            "severity": "info",
                             "token": f"SetFontSize {sz}",
-                            "message": f"字体大小必须在 18 至 45 之间（当前 {sz} 会导致游戏读取失败）",
-                            "suggestion": f"调整为 {clamped}",
+                            "message": f"字体大小 {sz} 超出 18–45 建议范围（PoE2 客户端会自动钳制，不会导致加载失败）",
+                            "suggestion": f"建议调整为 {clamped}",
                         })
                         fixed_lines.append(f"{indent}SetFontSize {clamped}")
                         continue
@@ -2920,8 +3057,8 @@ class OfflineFilterEngine:
                 else:
                     current["conditions"].append(code)
             elif head == "HasExplicitMod":
-                _, vals = _parse_tokens(rest)
-                if vals:
+                op, vals = _parse_tokens(rest)
+                if vals and not op and not vals[0].isdigit():
                     current["builder"]["explicit_mods"] = vals
                 else:
                     current["conditions"].append(code)
@@ -2932,8 +3069,8 @@ class OfflineFilterEngine:
         return {
             "ok": True,
             "rule_count": len(rules),
-            "rules": rules[:160],
-            "truncated": len(rules) > 160,
+            "rules": rules[:2500],
+            "truncated": len(rules) > 2500,
         }
 
     # =========================================================================
@@ -3067,17 +3204,22 @@ class OfflineFilterEngine:
     # 客户端语言与显价补丁环境自动探测
     # =========================================================================
     def detect_client_filter_env(self, game_dir: str = "") -> dict[str, Any]:
-        """读取游戏目录 patch_state.json / 补丁同步元数据 与 poe2_production_Config.ini，精准推荐过滤语言与显价兼容模式。"""
+        """读取游戏目录 patch_state.json / 补丁同步元数据 与 poe2_production_Config.ini / poe2_production1_tc_Config.ini / WeGameFilters 陷阱，精准推荐过滤语言与显价兼容模式。"""
         from config_store import get_data_dir
         from patch_manager import detect_poe2_installations, get_poe2_documents_dir
 
         docs_dir = get_poe2_documents_dir()
         ini_path = docs_dir / "poe2_production_Config.ini"
-        ini_language = ""
-        if ini_path.is_file():
+        tc_ini_path = docs_dir / "poe2_production1_tc_Config.ini"
+        wegame_filter_cfg_path = docs_dir / "wegame_filter_Config.ini"
+        wegame_filters_dir = docs_dir / "WeGameFilters"
+
+        def _read_ini_lang(p_ini: Path) -> str:
+            if not p_ini.is_file():
+                return ""
             try:
                 cur_sec = ""
-                for ln in ini_path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").split("\n"):
+                for ln in p_ini.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").split("\n"):
                     s = ln.strip()
                     if not s or s.startswith(("#", ";")):
                         continue
@@ -3087,10 +3229,25 @@ class OfflineFilterEngine:
                     if cur_sec in ("", "LANGUAGE") and "=" in s:
                         k, v = s.split("=", 1)
                         if k.strip().lower() == "language":
-                            ini_language = v.strip().strip('"').strip("'")
-                            break
+                            return v.strip().strip('"').strip("'")
             except Exception:
                 pass
+            return ""
+
+        tc_ini_exists = tc_ini_path.is_file()
+        wegame_filter_cfg_exists = wegame_filter_cfg_path.is_file()
+        wegame_filters_trap = wegame_filters_dir.is_dir()
+        wegame_filters_files: list[str] = []
+        if wegame_filters_trap:
+            try:
+                wegame_filters_files = sorted(f.name for f in wegame_filters_dir.glob("*.filter") if f.is_file())
+            except Exception:
+                wegame_filters_files = []
+
+        ini_language = _read_ini_lang(ini_path)
+        tc_ini_language = _read_ini_lang(tc_ini_path)
+        if not ini_language and tc_ini_language:
+            ini_language = tc_ini_language
 
         # 确定游戏安装目录与客户端类型
         saved_dir = str(game_dir or (self.cfg.get("poe2_game_dir") if self.cfg else "") or "").strip()
@@ -3113,6 +3270,11 @@ class OfflineFilterEngine:
                 client_kind = "steam_bundles2"
         elif self.cfg and self.cfg.get("realm") == "cn":
             client_kind = "tencent_cn"
+        elif tc_ini_exists and not ini_path.is_file():
+            client_kind = "tencent_cn"
+
+        if client_kind == "tencent_cn" and tc_ini_language:
+            ini_language = tc_ini_language
 
         # 检查 patch_state.json 与 price_patch_backups/<key>/poe2lab_sync_meta.json 及 cfg.price_patch_last_meta
         patch_state: dict[str, Any] = {}
@@ -3177,6 +3339,20 @@ class OfflineFilterEngine:
             else "当前为原生英文环境，可直接按精确底材名匹配；如后续开启地面显价补丁，勾选上方防冲突开关即可无缝兼容。"
         )
 
+        wegame_filters_warning = ""
+        if wegame_filters_trap or wegame_filter_cfg_exists:
+            trapped_note = (
+                f"（内含 {len(wegame_filters_files)} 份 .filter：{', '.join(wegame_filters_files[:3])}）"
+                if wegame_filters_files
+                else ""
+            )
+            wegame_filters_warning = (
+                f"检测到 WeGame 过滤子目录 WeGameFilters\\{trapped_note} 或 wegame_filter_Config.ini："
+                "PoE2 过滤器与自定义音频必须直接放在 Documents\\My Games\\Path of Exile 2\\ 根目录，"
+                "误放入 WeGameFilters\\ 或开启 WeGame 云过滤接管会导致自定义过滤器/语音失效！"
+            )
+            advice_text = advice_text + " " + wegame_filters_warning
+
         return {
             "ok": True,
             "game_dir": saved_dir,
@@ -3184,6 +3360,14 @@ class OfflineFilterEngine:
             "client_kind": client_kind,
             "client_label": client_lbl,
             "ini_language": ini_language or "默认",
+            "tc_ini_exists": tc_ini_exists,
+            "tc_ini_path": str(tc_ini_path),
+            "wegame_filter_config_exists": wegame_filter_cfg_exists,
+            "wegame_filter_config_path": str(wegame_filter_cfg_path),
+            "wegame_filters_trap": wegame_filters_trap,
+            "wegame_filters_dir": str(wegame_filters_dir),
+            "wegame_filters_files": wegame_filters_files,
+            "wegame_filters_warning": wegame_filters_warning,
             "price_patch_active": price_patch_active,
             "zh_patch_active": zh_patch_active,
             "zh_mode": zh_mode,

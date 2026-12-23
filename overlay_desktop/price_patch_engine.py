@@ -195,7 +195,7 @@ EN_ENDGAME_MAPS_VPATH = "data/balance/endgamemaps.datc64"
 
 # 经实机 1.0.0.4.3 metadata/ui/uisettings.xml `<Props id="MarkupColours">` 逐条核验的原生配色标签
 CLR_LETHAL = "brequelwarning"            # #FF3737 鲜红（致命红危 / 免疫红警）
-CLR_CAUTION = "craftaffectremove"        # #FE9900 醒目橙（注意橙危）
+CLR_CAUTION = "rgb(254,153,0)"           # #FE9900 醒目橙（内联真彩色，免疫第三方 uisettings.xml 劫持 craftaffectremove 变暗红）
 CLR_PROFIT = "questitem"                 # #4AE63A 翠绿（高收益安全绿）
 CLR_SAFE = "talismanmod"                 # #8DF14F 嫩绿（安全机制）
 CLR_T0_GOLD = "nemesismod"               # #FFC800 耀金（T0神词 / 装备T1顶Roll / Alt等阶）

@@ -33,3 +33,10 @@ downloads/
 
 # Local build guides and previews
 drafts/
+
+# Rust & PyInstaller build intermediates
+overlay_desktop/build/
+overlay_desktop/bundle_tool_rs/target/
+overlay_desktop/hotkey_hook_rs/target/
+output/wiki/cn_market_economy.json
+

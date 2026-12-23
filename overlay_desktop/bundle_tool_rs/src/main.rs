@@ -20,6 +20,9 @@ const LEGACY_CUSTOM_BUNDLE_REL_GGPK: &str = "poe2lab_price";
 const ZH_BUNDLE_REL_BUNDLES2: &str = "poe2lab/zh_patch";
 const ZH_BUNDLE_REL_GGPK: &str = "Content/poe2lab_zh";
 const LEGACY_ZH_BUNDLE_REL_GGPK: &str = "poe2lab_zh";
+const VFX_BUNDLE_REL_BUNDLES2: &str = "poe2lab/vfx_patch";
+const VFX_BUNDLE_REL_GGPK: &str = "Content/poe2lab_vfx";
+const LEGACY_VFX_BUNDLE_REL_GGPK: &str = "poe2lab_vfx";
 
 const DUMP_BASE_PATHS: [&str; 10] = [
     "data/balance/traditional chinese/baseitemtypes.datc64",
@@ -49,8 +52,15 @@ fn is_zh_bundle(name: &str) -> bool {
 }
 
 #[inline]
+fn is_vfx_bundle(name: &str) -> bool {
+    name == VFX_BUNDLE_REL_BUNDLES2
+        || name == VFX_BUNDLE_REL_GGPK
+        || name == LEGACY_VFX_BUNDLE_REL_GGPK
+}
+
+#[inline]
 fn is_any_custom_bundle(name: &str) -> bool {
-    is_price_bundle(name) || is_zh_bundle(name)
+    is_price_bundle(name) || is_zh_bundle(name) || is_vfx_bundle(name)
 }
 
 /// Returns true if `name` follows official GGG / Tencent PoE2 bundle naming conventions.
@@ -673,6 +683,94 @@ fn hash_vpath_with_algo(virtual_path: &str, use_murmur: bool) -> u64 {
 }
 
 /// Decompress `_.index.bin` (dropping the compressed input immediately) and scan the 4.9M file table
+/// in-place for only the requested 64-bit path hashes — cuts peak RAM from ~430 MB to ~195 MB!
+fn scan_index_for_hashes_owned(
+    index_bundle_bytes: Vec<u8>,
+    wanted_hashes: &HashSet<u64>,
+) -> Result<IndexScanResult, String> {
+    let raw = decompress_bundle_all_owned(index_bundle_bytes)?;
+    let mut pos = 0usize;
+
+    let bundle_count = read_u32_le(&raw, pos)? as usize;
+    pos += 4;
+    let mut bundles = Vec::with_capacity(bundle_count);
+    for _ in 0..bundle_count {
+        let name_len = read_u32_le(&raw, pos)? as usize;
+        pos += 4;
+        if pos + name_len + 4 > raw.len() {
+            return Err("Truncated bundle record in _.index.bin".into());
+        }
+        let name = String::from_utf8_lossy(&raw[pos..pos + name_len]).into_owned();
+        pos += name_len;
+        let uncompressed_size = read_u32_le(&raw, pos)?;
+        pos += 4;
+        bundles.push(BundleRec {
+            name,
+            uncompressed_size,
+        });
+    }
+
+    let file_count = read_u32_le(&raw, pos)? as usize;
+    pos += 4;
+    let files_start = pos;
+    let files_bytes_end = files_start
+        .checked_add(file_count.checked_mul(20).ok_or("file_count overflow in _.index.bin")?)
+        .ok_or("files_bytes_end overflow in _.index.bin")?;
+    if files_bytes_end > raw.len() {
+        return Err("Truncated file record in _.index.bin".into());
+    }
+    pos = files_bytes_end;
+
+    let dir_count = read_u32_le(&raw, pos)? as usize;
+    pos += 4;
+    let dirs_bytes_end = pos
+        .checked_add(dir_count.checked_mul(20).ok_or("dir_count overflow in _.index.bin")?)
+        .ok_or("dirs_bytes_end overflow in _.index.bin")?;
+    if dirs_bytes_end > raw.len() {
+        return Err("Truncated dir record in _.index.bin".into());
+    }
+    let first_dir_hash = if dir_count > 0 {
+        Some(read_u64_le(&raw, pos)?)
+    } else {
+        None
+    };
+    let use_murmur = first_dir_hash.map(|h| h == MURMUR_EMPTY_HASH).unwrap_or(true);
+    if let Some(h0) = first_dir_hash {
+        if h0 != MURMUR_EMPTY_HASH && h0 != FNV_EMPTY_HASH {
+            return Err(format!("Unsupported index hash algorithm: 0x{:016x}", h0));
+        }
+    }
+
+    let mut matched: HashMap<u64, FileRec> = HashMap::with_capacity(wanted_hashes.len());
+    if !wanted_hashes.is_empty() {
+        for chunk in raw[files_start..files_bytes_end].chunks_exact(20) {
+            let ph = u64::from_le_bytes(chunk[0..8].try_into().unwrap());
+            if wanted_hashes.contains(&ph) && !matched.contains_key(&ph) {
+                matched.insert(
+                    ph,
+                    FileRec {
+                        path_hash: ph,
+                        bundle_index: u32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                        offset: u32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+                        size: u32::from_le_bytes(chunk[16..20].try_into().unwrap()),
+                    },
+                );
+                if matched.len() == wanted_hashes.len() {
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(IndexScanResult {
+        bundles,
+        file_count,
+        use_murmur,
+        matched,
+    })
+}
+
+/// Decompress `_.index.bin` (dropping the compressed input immediately) and scan the 4.9M file table
 /// in-place for only the requested virtual paths — cuts peak RAM from ~430 MB to ~195 MB!
 fn scan_index_for_paths(index_bundle_bytes: Vec<u8>, wanted_paths: &[String]) -> Result<IndexScanResult, String> {
     let raw = decompress_bundle_all_owned(index_bundle_bytes)?;
@@ -816,6 +914,75 @@ impl BundleIndex {
     #[allow(dead_code)]
     fn parse_light(index_bundle_bytes: &[u8]) -> Result<Self, String> {
         Self::parse_opts(index_bundle_bytes, false)
+    }
+
+    /// Low-memory parser for read-only path discovery (`list-paths`): drops compressed input immediately
+    /// and skips allocating the 118 MB Vec<FileRec>, keeping only `dirs` and `dir_bundle_raw`.
+    fn parse_dirs_only(index_bundle_bytes: Vec<u8>) -> Result<Self, String> {
+        let raw = decompress_bundle_all_owned(index_bundle_bytes)?;
+        let mut pos = 0usize;
+
+        let bundle_count = read_u32_le(&raw, pos)? as usize;
+        pos += 4;
+        for _ in 0..bundle_count {
+            let name_len = read_u32_le(&raw, pos)? as usize;
+            pos += 4;
+            if pos + name_len + 4 > raw.len() {
+                return Err("Truncated bundle record in _.index.bin".into());
+            }
+            pos += name_len + 4;
+        }
+
+        let file_count = read_u32_le(&raw, pos)? as usize;
+        pos += 4;
+        let files_bytes_end = pos
+            .checked_add(file_count.checked_mul(20).ok_or("file_count overflow in _.index.bin")?)
+            .ok_or("files_bytes_end overflow in _.index.bin")?;
+        if files_bytes_end > raw.len() {
+            return Err("Truncated file record in _.index.bin".into());
+        }
+        pos = files_bytes_end;
+
+        let dir_count = read_u32_le(&raw, pos)? as usize;
+        pos += 4;
+        let dirs_bytes_end = pos
+            .checked_add(dir_count.checked_mul(20).ok_or("dir_count overflow in _.index.bin")?)
+            .ok_or("dirs_bytes_end overflow in _.index.bin")?;
+        if dirs_bytes_end > raw.len() {
+            return Err("Truncated dir record in _.index.bin".into());
+        }
+        let first_dir_hash = if dir_count > 0 {
+            Some(read_u64_le(&raw, pos)?)
+        } else {
+            None
+        };
+        let use_murmur = first_dir_hash
+            .map(|h| h == MURMUR_EMPTY_HASH)
+            .unwrap_or(true);
+        if let Some(h0) = first_dir_hash {
+            if h0 != MURMUR_EMPTY_HASH && h0 != FNV_EMPTY_HASH {
+                return Err(format!("Unsupported index hash algorithm: 0x{:016x}", h0));
+            }
+        }
+
+        let mut dirs = Vec::with_capacity(dir_count);
+        for chunk in raw[pos..dirs_bytes_end].chunks_exact(20) {
+            dirs.push(DirRec {
+                path_hash: u64::from_le_bytes(chunk[0..8].try_into().unwrap()),
+                offset: u32::from_le_bytes(chunk[8..12].try_into().unwrap()),
+                size: u32::from_le_bytes(chunk[12..16].try_into().unwrap()),
+                recursive_size: u32::from_le_bytes(chunk[16..20].try_into().unwrap()),
+            });
+        }
+        let dir_bundle_raw = raw[dirs_bytes_end..].to_vec();
+
+        Ok(BundleIndex {
+            bundles: Vec::new(),
+            files: Vec::new(),
+            dirs,
+            dir_bundle_raw,
+            use_murmur,
+        })
     }
 
     fn parse_opts(index_bundle_bytes: &[u8], keep_dir_bundle: bool) -> Result<Self, String> {
@@ -973,13 +1140,54 @@ impl BundleIndex {
     }
 
     /// Parse embedded directory path specifications to list all virtual paths matching a predicate.
-    /// Chunk-resilient: if a third-party patcher left opaque/unreadable path chunks (e.g., CN V8.4 chunk 51),
-    /// skips only unreadable directory slices instead of aborting the whole operation.
+    /// Chunk-resilient & chunk-cached: if a third-party patcher left opaque/unreadable path chunks
+    /// (e.g., CN V8.4 chunk 51), decodes every healthy chunk ONCE and skips only unreadable slices.
     fn list_matching_paths<F: Fn(&str) -> bool>(&self, predicate: F) -> Result<Vec<String>, String> {
         let mut results = Vec::new();
         let mut extractor = new_boxed_extractor();
         let full_opt = decompress_bundle_all(&self.dir_bundle_raw).ok();
         let mut skipped_corrupt = 0usize;
+        let mut decoded_dirs = 0usize;
+
+        // If full decompression failed (corrupt third-party chunk), decode each individual chunk at most once!
+        let chunk_cache: Option<(usize, Vec<Option<Vec<u8>>>)> = if full_opt.is_none() {
+            if let Ok(hdr) = parse_bundle_header(&self.dir_bundle_raw) {
+                let total_uncomp = if hdr.uncompressed_size_long > 0 {
+                    usize::try_from(hdr.uncompressed_size_long).unwrap_or(0)
+                } else {
+                    hdr.uncompressed_size as usize
+                };
+                let csize = (hdr.chunk_size as usize).max(1);
+                let mut chunks: Vec<Option<Vec<u8>>> = Vec::with_capacity(hdr.chunk_sizes.len());
+                for ci in 0..hdr.chunk_sizes.len() {
+                    let c_start = ci.saturating_mul(csize);
+                    if c_start >= total_uncomp {
+                        chunks.push(None);
+                        continue;
+                    }
+                    let c_len = if ci + 1 == hdr.chunk_sizes.len() {
+                        total_uncomp - c_start
+                    } else {
+                        csize.min(total_uncomp - c_start)
+                    };
+                    match decompress_bundle_range_with(
+                        &mut extractor,
+                        &self.dir_bundle_raw,
+                        c_start,
+                        c_len,
+                        "dir_path_chunk",
+                    ) {
+                        Ok(buf) => chunks.push(Some(buf)),
+                        Err(_) => chunks.push(None),
+                    }
+                }
+                Some((csize, chunks))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
 
         for d in &self.dirs {
             let start = d.offset as usize;
@@ -994,18 +1202,54 @@ impl BundleIndex {
                     _ => continue,
                 };
                 &dir_data[start..end]
-            } else {
-                match decompress_bundle_range_with(&mut extractor, &self.dir_bundle_raw, start, len, "dir_path_slice") {
-                    Ok(buf) => {
-                        owned_slice = buf;
-                        &owned_slice
-                    }
-                    Err(_) => {
+            } else if let Some((csize, ref chunks)) = chunk_cache {
+                let Some(end) = start.checked_add(len) else {
+                    skipped_corrupt += 1;
+                    continue;
+                };
+                let start_ci = start / csize;
+                let end_ci = (end - 1) / csize;
+                if start_ci == end_ci {
+                    let Some(Some(ref cb)) = chunks.get(start_ci) else {
+                        skipped_corrupt += 1;
+                        continue;
+                    };
+                    let rel_s = start - start_ci * csize;
+                    let rel_e = end - start_ci * csize;
+                    if rel_e > cb.len() {
                         skipped_corrupt += 1;
                         continue;
                     }
+                    &cb[rel_s..rel_e]
+                } else {
+                    let mut assembled = Vec::with_capacity(len);
+                    let mut ok = true;
+                    for ci in start_ci..=end_ci {
+                        let Some(Some(ref cb)) = chunks.get(ci) else {
+                            ok = false;
+                            break;
+                        };
+                        let cg = ci * csize;
+                        let rel_s = start.saturating_sub(cg);
+                        let rel_e = (end - cg).min(cb.len());
+                        if rel_s > rel_e || rel_e > cb.len() {
+                            ok = false;
+                            break;
+                        }
+                        assembled.extend_from_slice(&cb[rel_s..rel_e]);
+                    }
+                    if !ok || assembled.len() != len {
+                        skipped_corrupt += 1;
+                        continue;
+                    }
+                    owned_slice = assembled;
+                    &owned_slice
                 }
+            } else {
+                skipped_corrupt += 1;
+                continue;
             };
+            decoded_dirs += 1;
             let mut pos = 0usize;
             let mut is_base = false;
             let mut bases: Vec<Vec<u8>> = Vec::new();
@@ -1044,7 +1288,7 @@ impl BundleIndex {
                 }
             }
         }
-        if skipped_corrupt > 0 && results.is_empty() && !self.dirs.is_empty() {
+        if skipped_corrupt > 0 && decoded_dirs == 0 && !self.dirs.is_empty() {
             return Err(format!(
                 "Unable to decode any path directory slices ({} skipped)",
                 skipped_corrupt
@@ -1055,8 +1299,88 @@ impl BundleIndex {
         Ok(results)
     }
 
-    /// Safely append whitelisted new virtual paths (e.g., per-tablet private `.it`/`.csd`)
-    /// into `dir_bundle_raw` and `dirs` WITHOUT decompressing opaque/unreadable third-party path chunks!
+    /// Remove a single custom bundle slot (matching `pred`) from `self`, restoring all FileRecs
+    /// pointing into that bundle back to their original pointers in `orig_index_bytes` (or dropping
+    /// whitelisted new virtual paths that did not exist in `orig_index_bytes`).
+    /// Adjusts all `bundle_index > removed_bidx` down by 1 so every other orthogonal slot stays 100% intact!
+    fn strip_bundle_slot_to_orig<F: Fn(&str) -> bool>(
+        &mut self,
+        orig_index_bytes: Vec<u8>,
+        pred: F,
+    ) -> Result<usize, String> {
+        let Some(slot_bidx) = self.bundles.iter().position(|b| pred(&b.name)) else {
+            return Ok(0);
+        };
+        let slot_u32 = slot_bidx as u32;
+        let mut affected_indices: Vec<usize> = Vec::new();
+        let mut affected_hashes: HashSet<u64> = HashSet::new();
+        for (i, f) in self.files.iter().enumerate() {
+            if f.bundle_index == slot_u32 {
+                affected_indices.push(i);
+                affected_hashes.insert(f.path_hash);
+            }
+        }
+
+        let mut restored_count = 0usize;
+        if !affected_hashes.is_empty() {
+            let orig_scan = scan_index_for_hashes_owned(orig_index_bytes, &affected_hashes)?;
+            let live_bundle_idx_by_name: HashMap<String, u32> = self
+                .bundles
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (b.name.to_ascii_lowercase(), i as u32))
+                .collect();
+
+            for i in affected_indices {
+                let h = self.files[i].path_hash;
+                if let Some(orig_fr) = orig_scan.matched.get(&h) {
+                    let orig_b = orig_scan
+                        .bundles
+                        .get(orig_fr.bundle_index as usize)
+                        .ok_or_else(|| {
+                            format!(
+                                "Original bundle index {} out of bounds while restoring slot",
+                                orig_fr.bundle_index
+                            )
+                        })?;
+                    let mapped_bidx = *live_bundle_idx_by_name
+                        .get(&orig_b.name.to_ascii_lowercase())
+                        .ok_or_else(|| {
+                            format!(
+                                "Original bundle '{}' missing in live index while restoring slot",
+                                orig_b.name
+                            )
+                        })?;
+                    if mapped_bidx == slot_u32 {
+                        return Err(format!(
+                            "Original bundle '{}' unexpectedly aliases removed custom slot",
+                            orig_b.name
+                        ));
+                    }
+                    self.files[i].bundle_index = mapped_bidx;
+                    self.files[i].offset = orig_fr.offset;
+                    self.files[i].size = orig_fr.size;
+                    restored_count += 1;
+                }
+            }
+        }
+
+        // Drop any FileRecs still pointing to slot_u32 (whitelisted new virtual paths absent from orig_index.bin)
+        self.files.retain(|f| f.bundle_index != slot_u32);
+        // Remove the custom bundle entry and shift higher bundle indices down by 1
+        self.bundles.remove(slot_bidx);
+        for f in &mut self.files {
+            if f.bundle_index > slot_u32 {
+                f.bundle_index -= 1;
+            }
+        }
+        Ok(restored_count)
+    }
+
+    /// Safely append whitelisted new virtual paths (e.g., per-tablet private `.it`/`.csd` or
+    /// `art/2dart/fonts/poe2lab_*.ttf`) into `dir_bundle_raw` and `dirs` WITHOUT decompressing
+    /// opaque/unreadable third-party path chunks! Supports BOTH brand-new directories AND
+    /// existing official PoE2 prefix-compressed directories (such as `art/2dart/fonts`).
     fn append_whitelisted_new_paths(&mut self, new_paths: &[String]) -> Result<(), String> {
         if new_paths.is_empty() {
             return Ok(());
@@ -1113,7 +1437,7 @@ impl BundleIndex {
             .checked_mul(chunk_size)
             .ok_or_else(|| "dir_bundle_raw aligned_len overflow".to_string())?;
 
-        // Build uncompressed path-entry payload for our own directories
+        // Build uncompressed path-entry payload for target directories
         let mut addition: Vec<u8> = Vec::new();
         let mut new_dirs: Vec<DirRec> = Vec::new();
         let mut replaced_dirs: Vec<(usize, u32, u32)> = Vec::new();
@@ -1121,11 +1445,9 @@ impl BundleIndex {
 
         for (dir_key, paths_in_dir) in &by_dir {
             let dir_hash = self.hash_path(dir_key);
-            let begin = aligned_len
-                .checked_add(addition.len())
-                .ok_or_else(|| "Appended dir offset overflow".to_string())?;
             let mut existing_idx: Option<usize> = None;
-            let mut existing_paths: HashSet<String> = HashSet::new();
+            let mut prev_bytes: Vec<u8> = Vec::new();
+            let mut slice_state = DirSliceState::default();
 
             for (di, drec) in self.dirs.iter().enumerate() {
                 if drec.path_hash == dir_hash {
@@ -1134,28 +1456,77 @@ impl BundleIndex {
                     }
                     existing_idx = Some(di);
                     if drec.size > 0 {
-                        let prev_bytes = decompress_bundle_range_with(
+                        prev_bytes = decompress_bundle_range_with(
                             &mut extractor,
                             &self.dir_bundle_raw,
                             drec.offset as usize,
                             drec.size as usize,
-                            "own_tablet_dir",
+                            "whitelisted_dir_slice",
                         )?;
-                        let parsed = parse_own_dir_entries(&prev_bytes, dir_key)?;
-                        for ep in parsed {
-                            existing_paths.insert(ep);
-                        }
-                        addition.extend_from_slice(&prev_bytes);
+                        slice_state = parse_dir_slice_state(&prev_bytes)?;
                     }
                 }
             }
 
+            let mut to_append: Vec<&String> = Vec::new();
+            let mut seen_append: HashSet<&str> = HashSet::new();
             for vp in paths_in_dir {
-                if !existing_paths.contains(vp) {
+                if !slice_state.existing_paths.contains(vp) && seen_append.insert(vp.as_str()) {
+                    to_append.push(vp);
+                }
+            }
+            if to_append.is_empty() && existing_idx.is_some() {
+                continue;
+            }
+
+            let begin = aligned_len
+                .checked_add(addition.len())
+                .ok_or_else(|| "Appended dir offset overflow".to_string())?;
+            if !prev_bytes.is_empty() {
+                addition.extend_from_slice(&prev_bytes);
+            }
+
+            // If existing dir already has an active base prefix matching `dir_key/` (with is_base=false),
+            // emit compact native prefix-compressed entries; otherwise reset base state to empty and emit full paths.
+            let dir_prefix = if dir_key.is_empty() {
+                String::new()
+            } else {
+                format!("{}/", dir_key)
+            };
+            let matching_base_cmd: Option<u32> = if !slice_state.end_is_base && !dir_prefix.is_empty() {
+                slice_state
+                    .end_bases
+                    .iter()
+                    .position(|b| normalize_vpath(b) == dir_prefix)
+                    .map(|idx| (idx + 1) as u32)
+            } else {
+                None
+            };
+
+            if let Some(base_cmd) = matching_base_cmd {
+                for vp in to_append {
+                    let leaf = vp.strip_prefix(&dir_prefix).unwrap_or(vp.as_str());
+                    addition.extend_from_slice(&base_cmd.to_le_bytes());
+                    addition.extend_from_slice(leaf.as_bytes());
+                    addition.push(0u8);
+                }
+            } else {
+                if slice_state.end_is_base {
+                    // Close base mode; if bases non-empty, toggle enter+leave to clear bases cleanly
+                    addition.extend_from_slice(&0u32.to_le_bytes());
+                    if !slice_state.end_bases.is_empty() {
+                        addition.extend_from_slice(&0u32.to_le_bytes());
+                        addition.extend_from_slice(&0u32.to_le_bytes());
+                    }
+                } else if !slice_state.end_bases.is_empty() {
+                    // Enter base mode (clears bases) then immediately leave base mode (is_base=false, bases=[])
+                    addition.extend_from_slice(&0u32.to_le_bytes());
+                    addition.extend_from_slice(&0u32.to_le_bytes());
+                }
+                for vp in to_append {
                     addition.extend_from_slice(&1u32.to_le_bytes());
                     addition.extend_from_slice(vp.as_bytes());
                     addition.push(0u8);
-                    existing_paths.insert(vp.clone());
                 }
             }
 
@@ -1304,8 +1675,7 @@ const TABLET_KINDS: [&str; 8] = [
     "temple",
 ];
 
-fn is_allowed_new_vpath(vpath: &str) -> bool {
-    let low = normalize_vpath(vpath);
+fn is_allowed_tablet_vpath(low: &str) -> bool {
     for kind in TABLET_KINDS {
         if low == format!("metadata/items/toweraugments/poe2lab/{}.it", kind)
             || low == format!("data/statdescriptions/poe2lab/{}_tablet_stat_descriptions.csd", kind)
@@ -1314,6 +1684,23 @@ fn is_allowed_new_vpath(vpath: &str) -> bool {
         }
     }
     false
+}
+
+fn is_allowed_font_vpath(low: &str) -> bool {
+    if let Some(rest) = low.strip_prefix("art/2dart/fonts/poe2lab_") {
+        if let Some(stem) = rest.strip_suffix(".ttf") {
+            return !stem.is_empty()
+                && !stem.contains('/')
+                && !stem.contains('\\')
+                && !stem.contains("..");
+        }
+    }
+    false
+}
+
+fn is_allowed_new_vpath(vpath: &str) -> bool {
+    let low = normalize_vpath(vpath);
+    is_allowed_tablet_vpath(&low) || is_allowed_font_vpath(&low)
 }
 
 fn encode_uncompressed_chunk_for_compressor(raw_chunk: &[u8], compressor: i32) -> Result<Vec<u8>, String> {
@@ -1377,33 +1764,60 @@ fn encode_uncompressed_chunk_for_compressor(raw_chunk: &[u8], compressor: i32) -
     }
 }
 
-fn parse_own_dir_entries(slice: &[u8], dir_key: &str) -> Result<Vec<String>, String> {
+#[derive(Default)]
+struct DirSliceState {
+    existing_paths: HashSet<String>,
+    end_is_base: bool,
+    end_bases: Vec<String>,
+}
+
+fn parse_dir_slice_state(slice: &[u8]) -> Result<DirSliceState, String> {
     let mut pos = 0usize;
-    let mut out = Vec::new();
-    let expected_prefix = format!("{}/", dir_key);
-    while pos < slice.len() {
-        if slice.len() - pos < 5 {
-            return Err("Truncated own tablet directory entry".into());
-        }
-        let cmd = u32::from_le_bytes(slice[pos..pos + 4].try_into().unwrap());
-        if cmd != 1 {
-            return Err(format!("Unsupported own tablet directory command {}", cmd));
-        }
+    let mut is_base = false;
+    let mut bases: Vec<Vec<u8>> = Vec::new();
+    let mut existing_paths: HashSet<String> = HashSet::new();
+    while pos + 4 <= slice.len() {
+        let cmd = u32::from_le_bytes(slice[pos..pos + 4].try_into().unwrap()) as usize;
         pos += 4;
+        if cmd == 0 {
+            is_base = !is_base;
+            if is_base {
+                bases.clear();
+            }
+            continue;
+        }
         let nul_rel = slice[pos..]
             .iter()
             .position(|&b| b == 0)
-            .ok_or_else(|| "Unterminated own tablet directory path".to_string())?;
-        let s = std::str::from_utf8(&slice[pos..pos + nul_rel])
-            .map_err(|_| "Invalid UTF-8 in own tablet directory path".to_string())?;
-        let norm = normalize_vpath(s);
-        if !norm.starts_with(&expected_prefix) || !is_allowed_new_vpath(&norm) {
-            return Err(format!("Unexpected path in own tablet directory: {}", s));
-        }
-        out.push(norm);
+            .ok_or_else(|| "Unterminated path entry in directory slice".to_string())?;
+        let seg = &slice[pos..pos + nul_rel];
         pos += nul_rel + 1;
+        let full_bytes: Vec<u8> = if cmd <= bases.len() {
+            let mut v = Vec::with_capacity(bases[cmd - 1].len() + seg.len());
+            v.extend_from_slice(&bases[cmd - 1]);
+            v.extend_from_slice(seg);
+            v
+        } else {
+            seg.to_vec()
+        };
+        if is_base {
+            bases.push(full_bytes);
+        } else {
+            let s = String::from_utf8_lossy(&full_bytes);
+            existing_paths.insert(normalize_vpath(&s));
+        }
     }
-    Ok(out)
+    if pos != slice.len() {
+        return Err("Trailing truncated bytes in directory slice".into());
+    }
+    Ok(DirSliceState {
+        existing_paths,
+        end_is_base: is_base,
+        end_bases: bases
+            .into_iter()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .collect(),
+    })
 }
 
 // =========================================================================
@@ -2001,6 +2415,75 @@ impl GgpkArchive {
         Ok(new_root_off)
     }
 
+    /// Remove a single custom bundle (e.g. `Content/poe2lab_vfx`) and update `Bundles2/_.index.bin`
+    /// while leaving all other sibling custom bundles inside `Bundles2/Content` untouched and
+    /// preserving all 4 official GGPK v3 header hashes!
+    fn remove_bundle_and_update_index(
+        &mut self,
+        bundle_rel_no_ext: &str,
+        legacy_top_fname: &str,
+        new_idx_bytes: &[u8],
+        preserve: &GgpkOrigHashes,
+    ) -> Result<u64, String> {
+        let root_dir = self.read_dir(self.root_dir_offset)?;
+        let Some((b2_entry_idx, b2_tag, b2_off)) = self.find_child_in_dir(&root_dir, "Bundles2")? else {
+            return Err("Bundles2 directory not found in Content.ggpk".into());
+        };
+        if &b2_tag != b"PDIR" {
+            return Err("Bundles2 is not a PDIR in Content.ggpk".into());
+        }
+        let mut b2_dir = self.read_dir(b2_off)?;
+
+        let (sub_dir_opt, leaf_fname) = if let Some((sd, leaf)) = bundle_rel_no_ext.split_once('/') {
+            (Some(sd), format!("{}.bundle.bin", leaf))
+        } else {
+            (None, format!("{}.bundle.bin", bundle_rel_no_ext))
+        };
+
+        let (idx_off, _) =
+            self.append_file_record_with_hash("_.index.bin", new_idx_bytes, Some(preserve.idx_hash))?;
+
+        if let Some(sub_dir_name) = sub_dir_opt {
+            if let Some((sd_entry_idx, sd_tag, sd_off)) = self.find_child_in_dir(&b2_dir, sub_dir_name)? {
+                if &sd_tag == b"PDIR" {
+                    let mut sub_dir = self.read_dir(sd_off)?;
+                    if let Some((ci, _, _)) = self.find_child_in_dir(&sub_dir, &leaf_fname)? {
+                        sub_dir.entries.remove(ci);
+                        let sub_hash = preserve.content_hash.unwrap_or(sub_dir.hash);
+                        let (new_sub_off, _) = self.append_dir_record_with_hash(
+                            &sub_dir.name,
+                            &sub_dir.entries,
+                            Some(sub_hash),
+                        )?;
+                        b2_dir.entries[sd_entry_idx].offset = new_sub_off;
+                    }
+                }
+            }
+            if !legacy_top_fname.is_empty() {
+                if let Some((li, _, _)) = self.find_child_in_dir(&b2_dir, legacy_top_fname)? {
+                    b2_dir.entries.remove(li);
+                }
+            }
+        } else if let Some((ci, _, _)) = self.find_child_in_dir(&b2_dir, &leaf_fname)? {
+            b2_dir.entries.remove(ci);
+        }
+
+        if let Some((ii, _, _)) = self.find_child_in_dir(&b2_dir, "_.index.bin")? {
+            b2_dir.entries[ii].offset = idx_off;
+        } else {
+            return Err("_.index.bin entry missing in Content.ggpk/Bundles2".into());
+        }
+
+        let (new_b2_off, _) =
+            self.append_dir_record_with_hash(&b2_dir.name, &b2_dir.entries, Some(preserve.b2_hash))?;
+        let mut new_root_entries = root_dir.entries.clone();
+        new_root_entries[b2_entry_idx].offset = new_b2_off;
+        let (new_root_off, _) =
+            self.append_dir_record_with_hash(&root_dir.name, &new_root_entries, Some(preserve.root_hash))?;
+        self.update_root_pointer(new_root_off)?;
+        Ok(new_root_off)
+    }
+
     fn update_root_pointer(&mut self, new_root_offset: u64) -> Result<(), String> {
         self.file
             .seek(SeekFrom::Start(self.root_entry_ptr_offset))
@@ -2036,6 +2519,11 @@ struct BackupManifest {
     zh_slot: String,
     #[serde(default)]
     zh_font: String,
+    #[serde(default)]
+    zh_keep_en_item_names: bool,
+    // Third orthogonal VFX / Performance Optimization slot (100% backwards-compatible)
+    #[serde(default)]
+    vfx_patched_files: Vec<String>,
     // Standalone Content.ggpk post-ZH base snapshot (prevents tail bloat on repeated --merge / --preserve-zh)
     #[serde(default)]
     ggpk_zh_base_root_offset: u64,
@@ -2466,6 +2954,7 @@ fn cmd_inspect(
     let file_count = scan.file_count;
     let has_price_bundle = scan.bundles.iter().any(|b| is_price_bundle(&b.name));
     let has_zh_bundle = scan.bundles.iter().any(|b| is_zh_bundle(&b.name));
+    let has_vfx_bundle = scan.bundles.iter().any(|b| is_vfx_bundle(&b.name));
     let (tp_bundles, tp_backups) = detect_third_party_artifacts(game_dir, &scan.bundles);
 
     let mut langs = Vec::new();
@@ -2482,7 +2971,7 @@ fn cmd_inspect(
     for p in &probe_paths {
         let h = hash_vpath_with_algo(p, use_murmur);
         if let Some(fr) = scan.matched.get(&h) {
-            if is_allowed_new_vpath(p) {
+            if is_allowed_tablet_vpath(p) {
                 has_tablet_isolation = true;
             }
             if !fast_mode {
@@ -2493,7 +2982,7 @@ fn cmd_inspect(
             }
         }
     }
-    let has_custom_bundle = has_price_bundle || has_zh_bundle;
+    let has_custom_bundle = has_price_bundle || has_zh_bundle || has_vfx_bundle;
 
     let manifest = load_manifest(backup_dir);
     let backup_exists = backup_dir.join("orig_index.bin").is_file();
@@ -2532,6 +3021,17 @@ fn cmd_inspect(
     } else {
         0
     };
+    let zh_keep_en_item_names = if has_zh_bundle {
+        manifest.as_ref().map(|m| m.zh_keep_en_item_names).unwrap_or(false)
+    } else {
+        false
+    };
+    let vfx_patched_files_out = if has_vfx_bundle {
+        manifest.as_ref().map(|m| m.vfx_patched_files.clone()).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let vfx_patched_count = vfx_patched_files_out.len();
     let has_legacy_zhtw_backup = tp_backups.iter().any(|x| x == ".poe2-zhtw-backups");
     let third_party_detected = !tp_bundles.is_empty() || !tp_backups.is_empty() || external_modified_after_patch;
     let patch_engine_version = if has_custom_bundle {
@@ -2567,9 +3067,13 @@ fn cmd_inspect(
         "is_patched": has_custom_bundle,
         "is_price_patched": has_price_bundle,
         "is_zh_patched": has_zh_bundle,
+        "is_vfx_patched": has_vfx_bundle,
+        "vfx_patched_count": vfx_patched_count,
+        "vfx_patched_files": vfx_patched_files_out,
         "zh_mode": zh_mode,
         "zh_slot": zh_slot,
         "zh_font": zh_font,
+        "zh_keep_en_item_names": zh_keep_en_item_names,
         "zh_patched_count": zh_patched_count,
         "patch_engine_version": patch_engine_version,
         "app_version": app_version,
@@ -2767,6 +3271,7 @@ fn force_rollback_to_original(
             }
             remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
             remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
+            remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
         }
         ClientKind::Ggpk(ggpk_path) => {
             let _ = reset_ggpk_to_original(ggpk_path, ggpk_orig_root_offset, ggpk_orig_file_size);
@@ -2779,6 +3284,8 @@ fn force_rollback_to_original(
         m.zh_mode.clear();
         m.zh_slot.clear();
         m.zh_font.clear();
+        m.zh_keep_en_item_names = false;
+        m.vfx_patched_files.clear();
         m.ggpk_zh_base_root_offset = 0;
         m.ggpk_zh_base_file_size = 0;
         m.ggpk_orig_root_hash.clear();
@@ -2819,7 +3326,8 @@ fn cmd_apply(
     let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
     let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
     let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
-    let cur_is_patched = cur_has_price || cur_has_zh;
+    let cur_has_vfx = cur_idx.bundles.iter().any(|b| is_vfx_bundle(&b.name));
+    let cur_is_patched = cur_has_price || cur_has_zh || cur_has_vfx;
     let (tp_bundles_found, _) = detect_third_party_artifacts(game_dir, &cur_idx.bundles);
 
     let custom_name = match client {
@@ -2836,9 +3344,11 @@ fn cmd_apply(
 
     // Resolve target BundleIndex without redundant 178MB Oodle decompressions or double RAM!
     // Safety invariant: NEVER overwrite orig_index.bin with an already-patched index; commit new orig_index.bin atomically right before live write!
-    let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_zh_manifest, has_pending_backup): (
+    // Always preserve existing `vfx_patch` bundle entries across `apply` (except explicit `--conflict-mode overwrite`).
+    let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_zh_manifest, keep_vfx_manifest, has_pending_backup): (
         BundleIndex,
         String,
+        bool,
         bool,
         bool,
         bool,
@@ -2868,10 +3378,10 @@ fn cmd_apply(
             if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
                 return Err("orig_index.bin 备份本身含自定义补丁包，请验证游戏文件完整性。".into());
             }
-            (orig_parsed, orig_h, true, true, false, false)
+            (orig_parsed, orig_h, true, true, false, false, false)
         } else if sha_changed_ext && cmode == "update" {
             // Compatible update mode: preserve third-party non-conflicting entries on top of cur_idx without touching orig_index.bin!
-            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, preserve_zh && cur_has_zh, false)
+            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, preserve_zh && cur_has_zh, cur_has_vfx, false)
         } else if merge_mode {
             if !cur_has_price {
                 return Err("Incremental --merge requires an active price bundle in the current client index.".into());
@@ -2880,48 +3390,84 @@ fn cmd_apply(
             if bak_len < BUNDLE_HEADER_SIZE as u64 {
                 return Err("Refusing to proceed: orig_index.bin backup is missing or empty.".into());
             }
-            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, cur_has_zh, false)
-        } else if preserve_zh && cur_has_zh {
+            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, cur_has_zh, cur_has_vfx, false)
+        } else if (preserve_zh && cur_has_zh) || cur_has_vfx {
             let bak_len = fs::metadata(&bak_idx_path).map(|m| m.len()).unwrap_or(0);
             if bak_len < BUNDLE_HEADER_SIZE as u64 {
                 return Err("Refusing to proceed: orig_index.bin backup is missing or empty.".into());
             }
+            let keeping_zh = preserve_zh && cur_has_zh;
+            // If ZH exists but caller did NOT pass --preserve-zh, strip ZH cleanly while preserving VFX!
+            if cur_has_zh && !keeping_zh {
+                let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+                if sha256_hex(&orig_bytes) != existing_m.orig_index_sha256 {
+                    return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
+                }
+                cur_idx.strip_bundle_slot_to_orig(orig_bytes, is_zh_bundle)?;
+            }
             if cur_has_price {
                 // Check if any previously price-patched file is being dropped
                 let staged_set: HashSet<&str> = staged.iter().map(|(p, _)| p.as_str()).collect();
-                let zh_set: HashSet<String> = existing_m
-                    .zh_patched_files
-                    .iter()
-                    .map(|p| normalize_vpath(p))
-                    .collect();
-                let mut dropped_non_zh: Vec<String> = Vec::new();
+                let zh_set: HashSet<String> = if keeping_zh {
+                    existing_m
+                        .zh_patched_files
+                        .iter()
+                        .map(|p| normalize_vpath(p))
+                        .collect()
+                } else {
+                    HashSet::new()
+                };
+                let mut dropped_vanilla: Vec<String> = Vec::new();
+                let mut dropped_new_hashes: HashSet<u64> = HashSet::new();
                 for prev in &existing_m.patched_files {
                     let norm = normalize_vpath(prev);
                     if !staged_set.contains(norm.as_str()) {
                         if zh_set.contains(&norm) {
                             return Err("Client already has both ZH and Price bundles active and a previously overridden ZH file would be dropped; run apply-global-zh first before apply --preserve-zh, or use apply --merge.".into());
                         }
-                        dropped_non_zh.push(norm);
+                        if is_allowed_new_vpath(&norm) {
+                            dropped_new_hashes.insert(cur_idx.hash_path(&norm));
+                        } else {
+                            dropped_vanilla.push(norm);
+                        }
                     }
                 }
-                if !dropped_non_zh.is_empty() {
+                if !dropped_new_hashes.is_empty() {
+                    if let Some(pb) = cur_idx.bundles.iter().position(|b| is_price_bundle(&b.name)) {
+                        let pb_u32 = pb as u32;
+                        cur_idx
+                            .files
+                            .retain(|f| !(f.bundle_index == pb_u32 && dropped_new_hashes.contains(&f.path_hash)));
+                    }
+                }
+                if !dropped_vanilla.is_empty() {
                     let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
                     if sha256_hex(&orig_bytes) != existing_m.orig_index_sha256 {
                         return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
                     }
-                    let orig_scan = scan_index_for_paths(orig_bytes, &dropped_non_zh)?;
-                    let drop_hashes: Vec<u64> = dropped_non_zh.iter().map(|p| cur_idx.hash_path(p)).collect();
+                    let orig_scan = scan_index_for_paths(orig_bytes, &dropped_vanilla)?;
+                    let live_bmap: HashMap<String, u32> = cur_idx
+                        .bundles
+                        .iter()
+                        .enumerate()
+                        .map(|(i, b)| (b.name.to_ascii_lowercase(), i as u32))
+                        .collect();
+                    let drop_hashes: Vec<u64> = dropped_vanilla.iter().map(|p| cur_idx.hash_path(p)).collect();
                     let cur_pos = cur_idx.find_file_indices_batch(&drop_hashes);
                     for h in drop_hashes {
                         if let (Some(&ci), Some(orig_fr)) = (cur_pos.get(&h), orig_scan.matched.get(&h)) {
-                            cur_idx.files[ci].bundle_index = orig_fr.bundle_index;
-                            cur_idx.files[ci].offset = orig_fr.offset;
-                            cur_idx.files[ci].size = orig_fr.size;
+                            if let Some(ob) = orig_scan.bundles.get(orig_fr.bundle_index as usize) {
+                                if let Some(&mapped_bi) = live_bmap.get(&ob.name.to_ascii_lowercase()) {
+                                    cur_idx.files[ci].bundle_index = mapped_bi;
+                                    cur_idx.files[ci].offset = orig_fr.offset;
+                                    cur_idx.files[ci].size = orig_fr.size;
+                                }
+                            }
                         }
                     }
                 }
             }
-            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, true, false)
+            (cur_idx, existing_m.orig_index_sha256.clone(), true, false, keeping_zh, cur_has_vfx, false)
         } else {
             drop(cur_idx);
             let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
@@ -2934,7 +3480,7 @@ fn cmd_apply(
             if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
                 return Err("Refusing to proceed: orig_index.bin backup itself contains custom bundle.".into());
             }
-            (orig_parsed, orig_h, true, true, false, false)
+            (orig_parsed, orig_h, true, true, false, false, false)
         }
     } else {
         if merge_mode {
@@ -2943,7 +3489,7 @@ fn cmd_apply(
         // Stage orig_index.bin.pending now so we free 142 MB RAM immediately, and commit atomically right before live write!
         atomic_write_file(&pending_bak_path, &cur_idx_bytes)?;
         drop(cur_idx_bytes);
-        (cur_idx, cur_idx_sha.clone(), false, false, false, true)
+        (cur_idx, cur_idx_sha.clone(), false, false, false, false, true)
     };
 
     // Build final file map: in --merge mode, carry over all untouched files ONLY from price bundle!
@@ -3102,8 +3648,12 @@ fn cmd_apply(
         manifest.zh_mode.clear();
         manifest.zh_slot.clear();
         manifest.zh_font.clear();
+        manifest.zh_keep_en_item_names = false;
         manifest.ggpk_zh_base_root_offset = 0;
         manifest.ggpk_zh_base_file_size = 0;
+    }
+    if !keep_vfx_manifest {
+        manifest.vfx_patched_files.clear();
     }
 
     // Commit staged orig_index.bin.pending -> orig_index.bin atomically right before mutating live game files!
@@ -3136,16 +3686,23 @@ fn cmd_apply(
                 let zh_disk_path = b2_dir.join(format!("{}.bundle.bin", ZH_BUNDLE_REL_BUNDLES2).replace('/', std::path::MAIN_SEPARATOR_STR));
                 let _ = fs::remove_file(&zh_disk_path);
             }
+            if !keep_vfx_manifest {
+                let vfx_disk_path = b2_dir.join(format!("{}.bundle.bin", VFX_BUNDLE_REL_BUNDLES2).replace('/', std::path::MAIN_SEPARATOR_STR));
+                let _ = fs::remove_file(&vfx_disk_path);
+            }
         }
         ClientKind::Ggpk(ggpk_path) => {
             manifest.client_kind = "ggpk".into();
             // Prevent Content.ggpk tail bloat on repeated writes / --merge / --preserve-zh!
-            if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
-                reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
-            } else if merge_mode && !keep_zh_manifest && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
-                reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
-            } else if keep_zh_manifest && manifest.ggpk_zh_base_root_offset > 0 && manifest.ggpk_zh_base_file_size > 0 {
-                reset_ggpk_to_original(ggpk_path, manifest.ggpk_zh_base_root_offset, manifest.ggpk_zh_base_file_size)?;
+            // NEVER rewind/truncate Content.ggpk when `keep_vfx_manifest` is true so `Content/poe2lab_vfx` stays intact!
+            if !keep_vfx_manifest {
+                if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
+                    reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
+                } else if merge_mode && !keep_zh_manifest && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
+                    reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
+                } else if keep_zh_manifest && manifest.ggpk_zh_base_root_offset > 0 && manifest.ggpk_zh_base_file_size > 0 {
+                    reset_ggpk_to_original(ggpk_path, manifest.ggpk_zh_base_root_offset, manifest.ggpk_zh_base_file_size)?;
+                }
             }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
             let preserve_hashes = if !used_backup || manifest.ggpk_orig_root_offset == 0 {
@@ -3226,6 +3783,7 @@ fn cmd_apply(
         "client_kind": manifest.client_kind,
         "merged": merge_mode,
         "preserved_zh": keep_zh_manifest,
+        "preserved_vfx": keep_vfx_manifest,
         "updated_count": updated_count,
         "preserved_count": preserved_count,
         "patched_count": placements.len(),
@@ -3253,6 +3811,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
         if let ClientKind::Bundles2(ref b2_dir) = client {
             remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
             remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
+            remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
         }
         let _ = fs::remove_file(&bak_idx_path);
         let _ = fs::remove_file(backup_dir.join("orig_index.bin.pending"));
@@ -3262,8 +3821,10 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
             m.patched_files.clear();
             m.zh_patched_files.clear();
             m.zh_mode.clear();
-        m.zh_slot.clear();
+            m.zh_slot.clear();
             m.zh_font.clear();
+            m.zh_keep_en_item_names = false;
+            m.vfx_patched_files.clear();
             m.patch_engine_version.clear();
             m.app_version.clear();
             m.glossary_sha256.clear();
@@ -3305,6 +3866,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
             atomic_write_file(&b2_dir.join("_.index.bin"), &orig_bytes)?;
             remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
             remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
+            remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
         }
         ClientKind::Ggpk(ggpk_path) => {
             let m = manifest.as_ref().ok_or_else(|| "Missing GGPK backup manifest".to_string())?;
@@ -3335,6 +3897,8 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
         m.zh_mode.clear();
         m.zh_slot.clear();
         m.zh_font.clear();
+        m.zh_keep_en_item_names = false;
+        m.vfx_patched_files.clear();
         m.patch_engine_version.clear();
         m.app_version.clear();
         m.glossary_sha256.clear();
@@ -3484,19 +4048,30 @@ fn cmd_logical_restore(
         }
     }
 
-    // Drop orphan private tablet FileRec entries pointing to our removed price bundle
+    // Drop orphan private tablet & custom font FileRec entries pointing to our price bundle
     if let Some(pb) = price_bidx_opt {
-        if encoded_clean_bundle.is_none() {
-            let mut private_hashes: HashSet<u64> = HashSet::new();
-            for kind in TABLET_KINDS {
-                private_hashes.insert(cur_idx.hash_path(&format!("metadata/items/toweraugments/poe2lab/{}.it", kind)));
-                private_hashes.insert(cur_idx.hash_path(&format!(
-                    "data/statdescriptions/poe2lab/{}_tablet_stat_descriptions.csd",
-                    kind
-                )));
-            }
-            cur_idx.files.retain(|f| !(f.bundle_index == pb && private_hashes.contains(&f.path_hash)));
+        let mut private_hashes: HashSet<u64> = HashSet::new();
+        for kind in TABLET_KINDS {
+            private_hashes.insert(cur_idx.hash_path(&format!("metadata/items/toweraugments/poe2lab/{}.it", kind)));
+            private_hashes.insert(cur_idx.hash_path(&format!(
+                "data/statdescriptions/poe2lab/{}_tablet_stat_descriptions.csd",
+                kind
+            )));
         }
+        if let Some(ref m) = manifest {
+            for p in &m.patched_files {
+                let norm = normalize_vpath(p);
+                if is_allowed_new_vpath(&norm) {
+                    private_hashes.insert(cur_idx.hash_path(&norm));
+                }
+            }
+        }
+        let cleaned_hash_set: HashSet<u64> = cleaned_placements.iter().map(|x| x.1).collect();
+        cur_idx.files.retain(|f| {
+            !(f.bundle_index == pb
+                && private_hashes.contains(&f.path_hash)
+                && !cleaned_hash_set.contains(&f.path_hash))
+        });
     }
 
     let still_uses_price_bundle = price_bidx_opt
@@ -3504,6 +4079,19 @@ fn cmd_logical_restore(
         .unwrap_or(false)
         || encoded_clean_bundle.is_some();
 
+    // If no FileRec references price_patch anymore, remove the empty bundle slot & shift higher indices down by 1
+    if !still_uses_price_bundle {
+        if let Some(pb) = price_bidx_opt {
+            cur_idx.bundles.remove(pb as usize);
+            for f in &mut cur_idx.files {
+                if f.bundle_index > pb {
+                    f.bundle_index -= 1;
+                }
+            }
+        }
+    }
+
+    let remaining_custom_slots = cur_idx.bundles.iter().any(|b| is_any_custom_bundle(&b.name));
     let new_idx_bytes = cur_idx.serialize()?;
     drop(cur_idx);
     let new_sha = sha256_hex(&new_idx_bytes);
@@ -3525,16 +4113,25 @@ fn cmd_logical_restore(
                 .as_ref()
                 .and_then(GgpkOrigHashes::from_manifest)
                 .unwrap_or(g.read_tree_hashes_at(g.root_dir_offset)?);
-            let dummy = encode_bundle_uncompressed_kraken(&[])?;
-            let bundle_bytes = encoded_clean_bundle.as_deref().unwrap_or(&dummy);
             let legacy_fname = format!("{}.bundle.bin", LEGACY_CUSTOM_BUNDLE_REL_GGPK);
-            g.patch_bundle_and_index(
-                custom_name,
-                &legacy_fname,
-                bundle_bytes,
-                &new_idx_bytes,
-                &preserve_hashes,
-            )?;
+            if still_uses_price_bundle {
+                let dummy = encode_bundle_uncompressed_kraken(&[])?;
+                let bundle_bytes = encoded_clean_bundle.as_deref().unwrap_or(&dummy);
+                g.patch_bundle_and_index(
+                    custom_name,
+                    &legacy_fname,
+                    bundle_bytes,
+                    &new_idx_bytes,
+                    &preserve_hashes,
+                )?;
+            } else {
+                g.remove_bundle_and_update_index(
+                    custom_name,
+                    &legacy_fname,
+                    &new_idx_bytes,
+                    &preserve_hashes,
+                )?;
+            }
         }
     }
 
@@ -3560,7 +4157,7 @@ fn cmd_logical_restore(
 
     if let Some(mut m) = manifest {
         m.patched_files.clear();
-        m.patched_index_sha256 = if still_uses_price_bundle { new_sha.clone() } else { String::new() };
+        m.patched_index_sha256 = if remaining_custom_slots { new_sha.clone() } else { String::new() };
         let _ = save_manifest(backup_dir, &m);
     }
 
@@ -3575,6 +4172,722 @@ fn cmd_logical_restore(
             "逻辑还原完成！已无损卸载流放实验室物价层（还原原包引用 {} 项 · 清理数据表 {} 项），并完整保留了 {} 项第三方补丁修改。",
             restored_via_orig_ptr, restored_via_cleaned_bytes, preserved_third_party
         ),
+    }))
+}
+
+// =========================================================================
+// Third Orthogonal Bundle Slot: VFX / Performance Patch (`poe2lab/vfx_patch`)
+// + Read-Only Path Discovery (`list-paths`)
+// =========================================================================
+
+fn load_vfx_manifest_paths(manifest_path: Option<&Path>) -> Vec<String> {
+    let Some(p) = manifest_path else {
+        return Vec::new();
+    };
+    let Ok(raw) = fs::read_to_string(p) else {
+        return Vec::new();
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for key in ["vfx_patched_files", "patched_files", "files"] {
+        if let Some(arr) = val.get(key).and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    let norm = normalize_vpath(s);
+                    if !norm.is_empty() {
+                        out.push(norm);
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn cmd_apply_vfx(
+    game_dir: &Path,
+    stage_dir: &Path,
+    backup_dir: &Path,
+    vfx_manifest_path: Option<&Path>,
+    merge_mode: bool,
+    meta_args: &PatchMetaArgs,
+) -> Result<serde_json::Value, String> {
+    let client = detect_client(game_dir)?;
+    let mut staged = Vec::new();
+    collect_staged_files(stage_dir, stage_dir, &mut staged)?;
+    if staged.is_empty() {
+        return Err("No staged VFX files found to apply".into());
+    }
+    staged.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let cur_idx_bytes = read_current_index_bytes(&client)?;
+    let cur_idx_sha = sha256_hex(&cur_idx_bytes);
+    if !meta_args.expected_index_sha.is_empty()
+        && !cur_idx_sha.eq_ignore_ascii_case(&meta_args.expected_index_sha)
+    {
+        return Err(format!(
+            "[index_changed_after_extract] 检测到准备写入期间游戏索引 _.index.bin 已发生变化（{} -> {}），已安全中止 VFX 写入，请重试。",
+            &meta_args.expected_index_sha[..meta_args.expected_index_sha.len().min(12)],
+            &cur_idx_sha[..cur_idx_sha.len().min(12)]
+        ));
+    }
+
+    let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
+    let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
+    let cur_has_vfx = cur_idx.bundles.iter().any(|b| is_vfx_bundle(&b.name));
+    let cur_is_patched = cur_has_price || cur_has_zh || cur_has_vfx;
+    let (tp_bundles_found, _) = detect_third_party_artifacts(game_dir, &cur_idx.bundles);
+
+    let vfx_name = match client {
+        ClientKind::Bundles2(_) => VFX_BUNDLE_REL_BUNDLES2,
+        ClientKind::Ggpk(_) => VFX_BUNDLE_REL_GGPK,
+    };
+
+    fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
+    let bak_idx_path = backup_dir.join("orig_index.bin");
+    let pending_bak_path = backup_dir.join("orig_index.bin.pending");
+    let _ = fs::remove_file(&pending_bak_path);
+
+    let cmode = meta_args.conflict_mode.as_str();
+
+    let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_price, keep_zh, has_pending_backup): (
+        BundleIndex,
+        String,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+    ) = if cur_is_patched {
+        drop(cur_idx_bytes);
+        let existing_m = load_manifest(backup_dir).ok_or_else(|| {
+            "检测到客户端含已有补丁但缺少 patch_state.json 备份元数据，请在 Steam/启动器验证游戏文件完整性后重试。".to_string()
+        })?;
+        let sha_changed_ext = !existing_m.patched_index_sha256.is_empty()
+            && cur_idx_sha != existing_m.patched_index_sha256;
+        if !bak_idx_path.is_file() {
+            return Err("检测到客户端已打补丁但缺少 orig_index.bin 原版备份，请先验证游戏文件完整性。".into());
+        }
+        if sha_changed_ext && cmode != "overwrite" && cmode != "update" {
+            return Err("检测到安装补丁后游戏索引被其他程序修改，请在冲突提醒弹窗中选择「兼容更新」或「彻底覆盖」。".into());
+        }
+        if sha_changed_ext && cmode == "overwrite" {
+            drop(cur_idx);
+            let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+            let orig_h = sha256_hex(&orig_bytes);
+            if orig_h != existing_m.orig_index_sha256 {
+                return Err("原版备份 orig_index.bin SHA-256 校验不一致，已中止覆盖保护游戏文件。".into());
+            }
+            let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+            drop(orig_bytes);
+            if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
+                return Err("orig_index.bin 备份本身含自定义补丁包，请验证游戏文件完整性。".into());
+            }
+            (orig_parsed, orig_h, true, true, false, false, false)
+        } else {
+            // Preserve price_patch and zh_patch 100% untouched!
+            if !merge_mode && cur_has_vfx {
+                // Non-merge VFX replace: revert any previously VFX-patched files cleanly back to orig_index.bin first!
+                let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+                if sha256_hex(&orig_bytes) != existing_m.orig_index_sha256 {
+                    return Err("Refusing to proceed: orig_index.bin backup SHA-256 mismatch.".into());
+                }
+                cur_idx.strip_bundle_slot_to_orig(orig_bytes, is_vfx_bundle)?;
+            }
+            let can_reset_ggpk = !cur_has_price && !cur_has_zh && !sha_changed_ext;
+            (
+                cur_idx,
+                existing_m.orig_index_sha256.clone(),
+                true,
+                can_reset_ggpk,
+                cur_has_price,
+                cur_has_zh,
+                false,
+            )
+        }
+    } else {
+        atomic_write_file(&pending_bak_path, &cur_idx_bytes)?;
+        drop(cur_idx_bytes);
+        (cur_idx, cur_idx_sha.clone(), false, false, false, false, true)
+    };
+
+    // Build final VFX file map: in --merge mode, carry over untouched files ONLY from active vfx_patch!
+    let mut final_files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut preserved_count = 0usize;
+    if merge_mode {
+        if let Some(cur_vfx_bidx_usize) = idx.bundles.iter().position(|b| is_vfx_bundle(&b.name)) {
+            let cur_vfx_bidx = cur_vfx_bidx_usize as u32;
+            let cur_vfx_bname = idx.bundles[cur_vfx_bidx_usize].name.clone();
+            let cur_vfx_bundle_bytes = read_bundle_bytes(&client, &cur_vfx_bname)?;
+            let cur_vfx_raw = decompress_bundle_all_owned(cur_vfx_bundle_bytes)?;
+
+            let mut prev_norms: Vec<String> = load_manifest(backup_dir)
+                .map(|m| m.vfx_patched_files.into_iter().map(|p| normalize_vpath(&p)).collect())
+                .unwrap_or_default();
+            prev_norms.extend(load_vfx_manifest_paths(vfx_manifest_path));
+            prev_norms.sort();
+            prev_norms.dedup();
+
+            let prev_hashes: Vec<u64> = prev_norms.iter().map(|p| idx.hash_path(p)).collect();
+            let prev_pos = idx.find_file_indices_batch(&prev_hashes);
+            for (norm, h) in prev_norms.into_iter().zip(prev_hashes.into_iter()) {
+                if let Some(&fidx) = prev_pos.get(&h) {
+                    let fr = &idx.files[fidx];
+                    if fr.bundle_index == cur_vfx_bidx {
+                        let s = fr.offset as usize;
+                        let e = s + (fr.size as usize);
+                        if e <= cur_vfx_raw.len() {
+                            final_files.insert(norm, cur_vfx_raw[s..e].to_vec());
+                            preserved_count += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let updated_count = staged.len();
+    for (vpath, data) in staged {
+        if final_files.contains_key(&vpath) {
+            preserved_count = preserved_count.saturating_sub(1);
+        }
+        final_files.insert(vpath, data);
+    }
+
+    let final_hashes: Vec<u64> = final_files.keys().map(|vp| idx.hash_path(vp)).collect();
+    let final_pos_map = idx.find_file_indices_batch(&final_hashes);
+
+    let mut raw_bundle_payload: Vec<u8> = Vec::new();
+    let mut placements: Vec<(String, u64, u32, u32, String)> = Vec::with_capacity(final_files.len());
+    for ((vpath, data), h) in final_files.iter().zip(final_hashes.iter()) {
+        if !final_pos_map.contains_key(h) {
+            return Err(format!(
+                "Staged VFX virtual path '{}' does not exist in game _.index.bin",
+                vpath
+            ));
+        }
+        let off = raw_bundle_payload.len() as u32;
+        let sz = data.len() as u32;
+        raw_bundle_payload.extend_from_slice(data);
+        placements.push((vpath.clone(), *h, off, sz, sha256_hex(data)));
+    }
+    let encoded_vfx_bundle = encode_bundle_uncompressed_kraken(&raw_bundle_payload)?;
+
+    // Self-check VFX bundle decompresses bit-for-bit BEFORE touching game dir
+    let verify_raw = decompress_bundle_all(&encoded_vfx_bundle)?;
+    if verify_raw != raw_bundle_payload {
+        return Err("Internal error: VFX bundle round-trip verification failed".into());
+    }
+    drop(verify_raw);
+    let vfx_uncomp_len = raw_bundle_payload.len() as u32;
+    drop(raw_bundle_payload);
+
+    // Add or reuse vfx_patch bundle entry in BundleIndex
+    let vfx_bidx = if let Some(pos) = idx.bundles.iter().position(|b| is_vfx_bundle(&b.name)) {
+        idx.bundles[pos].name = vfx_name.to_string();
+        idx.bundles[pos].uncompressed_size = vfx_uncomp_len;
+        pos as u32
+    } else {
+        let pos = idx.bundles.len() as u32;
+        idx.bundles.push(BundleRec {
+            name: vfx_name.to_string(),
+            uncompressed_size: vfx_uncomp_len,
+        });
+        pos
+    };
+
+    for (vpath, h, off, sz, _) in &placements {
+        let fidx = *final_pos_map
+            .get(h)
+            .ok_or_else(|| format!("File hash disappeared for {}", vpath))?;
+        idx.files[fidx].bundle_index = vfx_bidx;
+        idx.files[fidx].offset = *off;
+        idx.files[fidx].size = *sz;
+    }
+
+    let new_idx_bytes = idx.serialize()?;
+    drop(idx);
+    let patched_sha = sha256_hex(&new_idx_bytes);
+
+    // Pre-commit race guard: confirm live _.index.bin did not change since cmd_apply_vfx started!
+    {
+        let live_now_bytes = read_current_index_bytes(&client)?;
+        let live_now_sha = sha256_hex(&live_now_bytes);
+        if live_now_sha != cur_idx_sha {
+            return Err(format!(
+                "[index_changed_after_extract] 写入前二次校验发现游戏索引已变化（{} -> {}），已安全中止未写入任何文件。",
+                &cur_idx_sha[..12],
+                &live_now_sha[..12]
+            ));
+        }
+    }
+
+    let mut manifest = load_manifest(backup_dir).unwrap_or_default();
+    if !used_backup || manifest.orig_index_sha256.is_empty() {
+        manifest.orig_index_sha256 = orig_sha.clone();
+        manifest.third_party_base = !tp_bundles_found.is_empty();
+    }
+    manifest.patched_index_sha256 = patched_sha.clone();
+    manifest.vfx_patched_files = placements.iter().map(|p| p.0.clone()).collect();
+    if !meta_args.patch_engine_version.is_empty() {
+        manifest.patch_engine_version = meta_args.patch_engine_version.clone();
+    }
+    if !meta_args.app_version.is_empty() {
+        manifest.app_version = meta_args.app_version.clone();
+    }
+    if !keep_price {
+        manifest.patched_files.clear();
+    }
+    if !keep_zh {
+        manifest.zh_patched_files.clear();
+        manifest.zh_mode.clear();
+        manifest.zh_slot.clear();
+        manifest.zh_font.clear();
+        manifest.zh_keep_en_item_names = false;
+        manifest.ggpk_zh_base_root_offset = 0;
+        manifest.ggpk_zh_base_file_size = 0;
+    }
+
+    // Commit staged orig_index.bin.pending -> orig_index.bin atomically right before mutating live game files!
+    if has_pending_backup && pending_bak_path.is_file() {
+        let mut moved = false;
+        for attempt in 0..8 {
+            if fs::rename(&pending_bak_path, &bak_idx_path).is_ok() {
+                moved = true;
+                break;
+            }
+            if attempt < 7 {
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+        if !moved {
+            fs::copy(&pending_bak_path, &bak_idx_path)
+                .map_err(|e| format!("Failed committing orig_index.bin backup: {}", e))?;
+            let _ = fs::remove_file(&pending_bak_path);
+        }
+    }
+
+    match &client {
+        ClientKind::Bundles2(b2_dir) => {
+            manifest.client_kind = "bundles2".into();
+            let vfx_disk_path = b2_dir
+                .join(format!("{}.bundle.bin", vfx_name).replace('/', std::path::MAIN_SEPARATOR_STR));
+            atomic_write_file(&vfx_disk_path, &encoded_vfx_bundle)?;
+            let live_idx_path = b2_dir.join("_.index.bin");
+            atomic_write_file(&live_idx_path, &new_idx_bytes)?;
+            if !keep_price {
+                remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
+            }
+            if !keep_zh {
+                remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
+            }
+        }
+        ClientKind::Ggpk(ggpk_path) => {
+            manifest.client_kind = "ggpk".into();
+            if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
+                reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
+            }
+            let mut g = GgpkArchive::open(ggpk_path, true)?;
+            let preserve_hashes = if !used_backup || manifest.ggpk_orig_root_offset == 0 {
+                manifest.ggpk_orig_root_offset = g.root_dir_offset;
+                manifest.ggpk_orig_file_size = fs::metadata(ggpk_path).map_err(|e| e.to_string())?.len();
+                let h = g.read_tree_hashes_at(g.root_dir_offset)?;
+                h.save_to_manifest(&mut manifest);
+                h
+            } else if let Some(h) = GgpkOrigHashes::from_manifest(&manifest) {
+                h
+            } else {
+                let anchor_off = if manifest.ggpk_orig_root_offset > 0 {
+                    manifest.ggpk_orig_root_offset
+                } else {
+                    g.root_dir_offset
+                };
+                let h = g.read_tree_hashes_at(anchor_off)?;
+                h.save_to_manifest(&mut manifest);
+                h
+            };
+            let legacy_fname = format!("{}.bundle.bin", LEGACY_VFX_BUNDLE_REL_GGPK);
+            g.patch_bundle_and_index(
+                vfx_name,
+                &legacy_fname,
+                &encoded_vfx_bundle,
+                &new_idx_bytes,
+                &preserve_hashes,
+            )?;
+        }
+    }
+    let vfx_bundle_bytes_len = encoded_vfx_bundle.len();
+    drop(encoded_vfx_bundle);
+    drop(new_idx_bytes);
+
+    // Post-write full SHA-256 readback self-verification with auto-rollback!
+    let verify_res: Result<(), String> = (|| {
+        let verify_idx_bytes = read_current_index_bytes(&client)?;
+        if sha256_hex(&verify_idx_bytes) != patched_sha {
+            return Err("Post-write verify _.index.bin SHA-256 mismatch".into());
+        }
+        let verify_paths: Vec<String> = placements.iter().map(|p| p.0.clone()).collect();
+        let verify_scan = scan_index_for_paths(verify_idx_bytes, &verify_paths)?;
+        let verify_bidx = verify_scan
+            .bundles
+            .iter()
+            .position(|b| b.name == vfx_name)
+            .ok_or_else(|| "Post-write verify missing VFX bundle in index".to_string())? as u32;
+        if keep_price && !verify_scan.bundles.iter().any(|b| is_price_bundle(&b.name)) {
+            return Err("Post-write verify detected price bundle unexpectedly dropped".into());
+        }
+        if keep_zh && !verify_scan.bundles.iter().any(|b| is_zh_bundle(&b.name)) {
+            return Err("Post-write verify detected ZH bundle unexpectedly dropped".into());
+        }
+        let verify_bundle_bytes = read_bundle_bytes(&client, vfx_name)?;
+        let verify_bundle_raw = decompress_bundle_all_owned(verify_bundle_bytes)?;
+        for (vpath, h, _, _, expected_sha) in &placements {
+            let fr = verify_scan
+                .matched
+                .get(h)
+                .ok_or_else(|| format!("Post-write verify missing {}", vpath))?;
+            let s = fr.offset as usize;
+            let e = s + (fr.size as usize);
+            if fr.bundle_index != verify_bidx
+                || e > verify_bundle_raw.len()
+                || sha256_hex(&verify_bundle_raw[s..e]) != *expected_sha
+            {
+                return Err(format!("Post-write SHA-256 verification failed for {}", vpath));
+            }
+        }
+        Ok(())
+    })();
+    if let Err(verr) = verify_res {
+        force_rollback_to_original(
+            &client,
+            backup_dir,
+            &manifest.orig_index_sha256,
+            manifest.ggpk_orig_root_offset,
+            manifest.ggpk_orig_file_size,
+        );
+        return Err(format!("{}; auto-rolled back! [rolled_back_to_original]", verr));
+    }
+
+    save_manifest(backup_dir, &manifest)?;
+
+    // Also write optional external --manifest JSON if requested (and distinct from patch_state.json)
+    if let Some(mp) = vfx_manifest_path {
+        let state_p = backup_dir.join("patch_state.json");
+        if mp != state_p {
+            let vfx_doc = serde_json::json!({
+                "client_kind": manifest.client_kind,
+                "vfx_bundle": vfx_name,
+                "vfx_patched_count": manifest.vfx_patched_files.len(),
+                "vfx_patched_files": manifest.vfx_patched_files,
+                "orig_index_sha256": manifest.orig_index_sha256,
+                "patched_index_sha256": patched_sha,
+            });
+            let txt = serde_json::to_string_pretty(&vfx_doc).map_err(|e| e.to_string())?;
+            atomic_write_file(mp, txt.as_bytes())?;
+        }
+    }
+
+    Ok(serde_json::json!({
+        "ok": true,
+        "client_kind": manifest.client_kind,
+        "merged": merge_mode,
+        "preserved_price": keep_price,
+        "preserved_zh": keep_zh,
+        "updated_count": updated_count,
+        "preserved_count": preserved_count,
+        "vfx_patched_count": placements.len(),
+        "vfx_patched_files": manifest.vfx_patched_files,
+        "vfx_bundle_bytes": vfx_bundle_bytes_len,
+        "orig_index_sha256": manifest.orig_index_sha256,
+        "patched_index_sha256": patched_sha,
+        "verified_readback": true,
+    }))
+}
+
+fn cmd_restore_vfx(
+    game_dir: &Path,
+    backup_dir: &Path,
+    vfx_manifest_path: Option<&Path>,
+) -> Result<serde_json::Value, String> {
+    let client = detect_client(game_dir)?;
+    let bak_idx_path = backup_dir.join("orig_index.bin");
+    let cur_idx_bytes = read_current_index_bytes(&client)?;
+    let cur_sha = sha256_hex(&cur_idx_bytes);
+    let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    drop(cur_idx_bytes);
+
+    let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
+    let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
+    let vfx_bidx_opt = cur_idx.bundles.iter().position(|b| is_vfx_bundle(&b.name));
+    let manifest = load_manifest(backup_dir);
+
+    let clear_external_vfx_manifest = |mp_opt: Option<&Path>| {
+        if let Some(mp) = mp_opt {
+            let state_p = backup_dir.join("patch_state.json");
+            if mp != state_p && mp.is_file() {
+                let doc = serde_json::json!({
+                    "vfx_patched_count": 0,
+                    "vfx_patched_files": [],
+                    "restored": true,
+                });
+                if let Ok(txt) = serde_json::to_string_pretty(&doc) {
+                    let _ = atomic_write_file(mp, txt.as_bytes());
+                }
+            }
+        }
+    };
+
+    let Some(vfx_bidx) = vfx_bidx_opt else {
+        if let ClientKind::Bundles2(ref b2_dir) = client {
+            remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
+        }
+        if let Some(mut m) = manifest {
+            if !m.vfx_patched_files.is_empty() {
+                m.vfx_patched_files.clear();
+                let _ = save_manifest(backup_dir, &m);
+            }
+        }
+        clear_external_vfx_manifest(vfx_manifest_path);
+        return Ok(serde_json::json!({
+            "ok": true,
+            "already_clean": true,
+            "restored": false,
+            "restored_vfx_count": 0,
+            "preserved_price": cur_has_price,
+            "preserved_zh": cur_has_zh,
+            "index_sha256": cur_sha,
+            "message": "当前未检测到 VFX 性能优化补丁，无需还原。",
+        }));
+    };
+
+    if !bak_idx_path.is_file() {
+        return Err("未找到原始 _.index.bin 备份，无法还原 VFX 补丁（请在 Steam/WeGame 中验证游戏文件完整性）。".into());
+    }
+    let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+    let orig_sha = sha256_hex(&orig_bytes);
+    if let Some(ref m) = manifest {
+        if !m.orig_index_sha256.is_empty() && orig_sha != m.orig_index_sha256 {
+            return Err("原始备份文件 orig_index.bin SHA-256 校验不一致，已中止还原保护游戏文件。".into());
+        }
+    }
+
+    let external_modified = manifest
+        .as_ref()
+        .map(|m| !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256)
+        .unwrap_or(false);
+
+    // Fast-path clean vanilla restore when VFX was the ONLY active custom slot and no external edits occurred!
+    if !cur_has_price && !cur_has_zh && !external_modified {
+        let restored_vfx_count = cur_idx
+            .files
+            .iter()
+            .filter(|f| f.bundle_index == vfx_bidx as u32)
+            .count();
+        drop(cur_idx);
+
+        match &client {
+            ClientKind::Bundles2(b2_dir) => {
+                atomic_write_file(&b2_dir.join("_.index.bin"), &orig_bytes)?;
+                remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
+            }
+            ClientKind::Ggpk(ggpk_path) => {
+                let m = manifest.as_ref().ok_or_else(|| "Missing GGPK backup manifest".to_string())?;
+                if m.ggpk_orig_root_offset == 0 {
+                    return Err("GGPK restore offset missing in manifest".into());
+                }
+                reset_ggpk_to_original(ggpk_path, m.ggpk_orig_root_offset, m.ggpk_orig_file_size)?;
+            }
+        }
+        let check_bytes = read_current_index_bytes(&client)?;
+        if sha256_hex(&check_bytes) != orig_sha {
+            return Err("VFX 还原后索引 SHA-256 校验不一致".into());
+        }
+        if let Some(mut m) = manifest {
+            m.patched_index_sha256.clear();
+            m.vfx_patched_files.clear();
+            m.ggpk_orig_root_hash.clear();
+            m.ggpk_orig_b2_hash.clear();
+            m.ggpk_orig_content_hash.clear();
+            m.ggpk_orig_idx_hash.clear();
+            let _ = save_manifest(backup_dir, &m);
+        }
+        clear_external_vfx_manifest(vfx_manifest_path);
+        return Ok(serde_json::json!({
+            "ok": true,
+            "restored": true,
+            "restored_vfx_count": restored_vfx_count,
+            "preserved_price": false,
+            "preserved_zh": false,
+            "index_sha256": orig_sha,
+            "verified_readback": true,
+            "message": format!("已无损卸载 VFX 补丁（恢复 {} 项资源至原版）！", restored_vfx_count),
+        }));
+    }
+
+    // Surgical orthogonal restore: strip ONLY vfx_patch while leaving price_patch & zh_patch 100% untouched!
+    let restored_vfx_count = cur_idx.strip_bundle_slot_to_orig(orig_bytes, is_vfx_bundle)?;
+    let new_idx_bytes = cur_idx.serialize()?;
+    drop(cur_idx);
+    let new_sha = sha256_hex(&new_idx_bytes);
+
+    // Pre-commit race guard
+    {
+        let live_now = read_current_index_bytes(&client)?;
+        let live_now_sha = sha256_hex(&live_now);
+        if live_now_sha != cur_sha {
+            return Err(format!(
+                "[index_changed_after_extract] 还原 VFX 前发现游戏索引已变化（{} -> {}），已安全中止。",
+                &cur_sha[..12],
+                &live_now_sha[..12]
+            ));
+        }
+    }
+
+    match &client {
+        ClientKind::Bundles2(b2_dir) => {
+            atomic_write_file(&b2_dir.join("_.index.bin"), &new_idx_bytes)?;
+            remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
+        }
+        ClientKind::Ggpk(ggpk_path) => {
+            let mut g = GgpkArchive::open(ggpk_path, true)?;
+            let preserve_hashes = manifest
+                .as_ref()
+                .and_then(GgpkOrigHashes::from_manifest)
+                .unwrap_or(g.read_tree_hashes_at(g.root_dir_offset)?);
+            let legacy_fname = format!("{}.bundle.bin", LEGACY_VFX_BUNDLE_REL_GGPK);
+            g.remove_bundle_and_update_index(
+                VFX_BUNDLE_REL_GGPK,
+                &legacy_fname,
+                &new_idx_bytes,
+                &preserve_hashes,
+            )?;
+        }
+    }
+    drop(new_idx_bytes);
+
+    // Post-write readback verification
+    let verify_idx_bytes = read_current_index_bytes(&client)?;
+    if sha256_hex(&verify_idx_bytes) != new_sha {
+        return Err("VFX 还原后读取索引 SHA-256 校验不一致".into());
+    }
+    let verify_scan = scan_index_for_paths(verify_idx_bytes, &[])?;
+    if verify_scan.bundles.iter().any(|b| is_vfx_bundle(&b.name)) {
+        return Err("VFX 还原后索引中仍存在 vfx_patch 条目".into());
+    }
+    if cur_has_price && !verify_scan.bundles.iter().any(|b| is_price_bundle(&b.name)) {
+        return Err("VFX 还原校验发现物价补丁包丢失".into());
+    }
+    if cur_has_zh && !verify_scan.bundles.iter().any(|b| is_zh_bundle(&b.name)) {
+        return Err("VFX 还原校验发现汉化补丁包丢失".into());
+    }
+
+    if let Some(mut m) = manifest {
+        m.vfx_patched_files.clear();
+        m.patched_index_sha256 = if cur_has_price || cur_has_zh {
+            new_sha.clone()
+        } else {
+            String::new()
+        };
+        let _ = save_manifest(backup_dir, &m);
+    }
+    clear_external_vfx_manifest(vfx_manifest_path);
+
+    Ok(serde_json::json!({
+        "ok": true,
+        "restored": true,
+        "restored_vfx_count": restored_vfx_count,
+        "preserved_price": cur_has_price,
+        "preserved_zh": cur_has_zh,
+        "index_sha256": new_sha,
+        "verified_readback": true,
+        "message": format!(
+            "已无损卸载 VFX 补丁（恢复 {} 项资源原指针），其他补丁层完整保留！",
+            restored_vfx_count
+        ),
+    }))
+}
+
+fn cmd_list_paths(
+    game_dir: &Path,
+    backup_dir: &Path,
+    prefixes_csv: &str,
+    exts_csv: &str,
+    limit: Option<usize>,
+    from_live: bool,
+) -> Result<serde_json::Value, String> {
+    let client = detect_client(game_dir)?;
+    let bak_path = backup_dir.join("orig_index.bin");
+
+    let (idx_bytes, from_backup) = if !from_live && bak_path.is_file() {
+        match fs::read(&bak_path) {
+            Ok(b) if b.len() >= BUNDLE_HEADER_SIZE => (b, true),
+            _ => (read_current_index_bytes(&client)?, false),
+        }
+    } else {
+        (read_current_index_bytes(&client)?, false)
+    };
+
+    let idx = match BundleIndex::parse_dirs_only(idx_bytes) {
+        Ok(parsed) => parsed,
+        Err(e) if from_backup => {
+            // If backup was unreadable, fall back cleanly to live _.index.bin (read-only!)
+            let live_bytes = read_current_index_bytes(&client)?;
+            BundleIndex::parse_dirs_only(live_bytes)
+                .map_err(|e2| format!("Failed parsing orig_index.bin ({}) and live index ({})", e, e2))?
+        }
+        Err(e) => return Err(e),
+    };
+
+    let prefixes: Vec<String> = prefixes_csv
+        .split(',')
+        .map(|s| normalize_vpath(s.trim()))
+        .filter(|s| !s.is_empty())
+        .collect();
+    let exts: Vec<String> = exts_csv
+        .split(',')
+        .map(|s| {
+            let t = s.trim().to_ascii_lowercase();
+            if t.is_empty() || t.starts_with('.') {
+                t
+            } else {
+                format!(".{}", t)
+            }
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut paths = idx.list_matching_paths(|p| {
+        let norm = normalize_vpath(p);
+        if !prefixes.is_empty() && !prefixes.iter().any(|pre| norm.starts_with(pre.as_str())) {
+            return false;
+        }
+        if !exts.is_empty() && !exts.iter().any(|ext| norm.ends_with(ext.as_str())) {
+            return false;
+        }
+        true
+    })?;
+
+    let total_matched = paths.len();
+    let mut truncated = false;
+    if let Some(lim) = limit {
+        if lim > 0 && paths.len() > lim {
+            paths.truncate(lim);
+            truncated = true;
+        }
+    }
+
+    Ok(serde_json::json!({
+        "ok": true,
+        "count": paths.len(),
+        "total_matched": total_matched,
+        "truncated": truncated,
+        "from_pristine_backup": from_backup,
+        "paths": paths,
     }))
 }
 
@@ -4171,6 +5484,90 @@ fn patch_uisettings_tc_xml(raw: &[u8], font: &str) -> Result<Vec<u8>, String> {
     }
     if !inserted {
         return Err("uisettings.traditional chinese.xml missing <Props id=\"PathOfExile\">".into());
+    }
+    let joined = out_lines.join(eol);
+    Ok(encode_text_with_encoding(&joined, enc))
+}
+
+/// 3b) Console / Gamepad / Steam Deck font preset patcher for `metadata/ui/uisettings.console.xml`
+/// Replaces `Fontin` / `Fontin Smallcaps` / `Noto Sans CJK TC` overrides and injects CJK InstalledFont +
+/// FallbackFont definitions so controller & Steam Deck UI never renders missing-glyph boxes.
+fn patch_uisettings_console_xml(raw: &[u8], font: &str) -> Result<Vec<u8>, String> {
+    let (text, enc) = detect_and_decode_text(raw)?;
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+
+    let insert_lines: Vec<(&str, &str)> = match font {
+        "cn_serif" => vec![
+            ("id=\"FZFWD\"", "\t<InstalledFont id=\"FZFWD\" typeface=\"FZFWZhuZiAOldMinchoD_POE2 D\" quality=\"ClearTypeNatural\" value=\"Art/2DArt/Fonts/FZFWZhuZiAOldMincho-D.ttf\"/>"),
+            ("id=\"FZFWE\"", "\t<InstalledFont id=\"FZFWE\" typeface=\"FZFWZhuZiAOldMinchoE_POE2 E\" quality=\"ClearTypeNatural\" value=\"Art/2DArt/Fonts/FZFWZhuZiAOldMincho-E.ttf\"/>"),
+            ("id=\"SYHT\"", "\t<InstalledFont id=\"SYHT\" typeface=\"Noto Sans SC\" value=\"Art/2DArt/Fonts/NotoSansSC-Regular.ttf\"/>"),
+            ("id=\"SYHTB\"", "\t<InstalledFont id=\"SYHTB\" typeface=\"Noto Sans SC SemiBold\" value=\"Art/2DArt/Fonts/NotoSansSC-SemiBold.ttf\"/>"),
+            ("id=\"CJK\"", "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"FZFWZhuZiAOldMinchoD_POE2 D,FZFWZhuZiAOldMinchoE_POE2 E,Noto Sans SC,Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>"),
+        ],
+        "noto_sc" => vec![
+            ("id=\"SYHT\"", "\t<InstalledFont id=\"SYHT\" typeface=\"Noto Sans SC\" value=\"Art/2DArt/Fonts/NotoSansSC-Regular.ttf\"/>"),
+            ("id=\"SYHTB\"", "\t<InstalledFont id=\"SYHTB\" typeface=\"Noto Sans SC SemiBold\" value=\"Art/2DArt/Fonts/NotoSansSC-SemiBold.ttf\"/>"),
+            ("id=\"CJK\"", "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"Noto Sans SC,Noto Sans SC SemiBold,Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>"),
+        ],
+        "vanilla_tc" => vec![
+            ("id=\"CJK\"", "\t<FallbackFont id=\"CJK\" ranges=\"CJK\" fonts=\"Noto Sans CJK TC,Fontin Smallcaps,Microsoft YaHei,Simsun,PMinglu,Gulim,MS UI Gothic\"/>"),
+        ],
+        _ => return Ok(raw.to_vec()),
+    };
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut inserted = false;
+    for raw_line in text.split('\n') {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if insert_lines.iter().any(|(id_tok, _)| line.contains(id_tok)) {
+            continue;
+        }
+        let mut modified = line.to_string();
+        let is_font_tag = modified.contains("<Font ");
+        if is_font_tag
+            && (modified.contains("typeface=\"Noto Sans CJK TC\"")
+                || modified.contains("typeface=\"Fontin Smallcaps\"")
+                || modified.contains("typeface=\"Fontin\""))
+        {
+            let replacement = match font {
+                "cn_serif" => {
+                    if modified.contains("weight=\"700\"")
+                        || modified.contains("id=\"Large\"")
+                        || modified.contains("id=\"LargeNormal\"")
+                        || modified.contains("id=\"LargeSC\"")
+                        || modified.contains("id=\"LargeNormalSC\"")
+                        || modified.contains("id=\"Title\"")
+                    {
+                        "typeface=\"FZFWZhuZiAOldMinchoE_POE2 E\""
+                    } else {
+                        "typeface=\"FZFWZhuZiAOldMinchoD_POE2 D\""
+                    }
+                }
+                "noto_sc" => {
+                    if modified.contains("weight=\"700\"") || modified.contains("id=\"Title\"") {
+                        "typeface=\"Noto Sans SC SemiBold\""
+                    } else {
+                        "typeface=\"Noto Sans SC\""
+                    }
+                }
+                "vanilla_tc" => "typeface=\"Noto Sans CJK TC\"",
+                _ => "typeface=\"Noto Sans CJK TC\"",
+            };
+            modified = modified
+                .replace("typeface=\"Noto Sans CJK TC\"", replacement)
+                .replace("typeface=\"Fontin Smallcaps\"", replacement)
+                .replace("typeface=\"Fontin\"", replacement);
+        }
+        out_lines.push(modified);
+        if !inserted && line.contains("<Props id=\"PathOfExile\"") {
+            for (_, ins) in &insert_lines {
+                out_lines.push((*ins).to_string());
+            }
+            inserted = true;
+        }
+    }
+    if !inserted {
+        return Err("uisettings.console.xml missing <Props id=\"PathOfExile\">".into());
     }
     let joined = out_lines.join(eol);
     Ok(encode_text_with_encoding(&joined, enc))
@@ -5053,6 +6450,7 @@ fn cmd_apply_global_zh(
     dump_base_dir: Option<&Path>,
     clear_price: bool,
     skip_missing_bundles: bool,
+    keep_en_item_names: bool,
     meta_args: &PatchMetaArgs,
 ) -> Result<serde_json::Value, String> {
     if mode != "zh_cn_full" && mode != "zh_tw_official" {
@@ -5108,9 +6506,10 @@ fn cmd_apply_global_zh(
 
     // Safety invariant: NEVER overwrite orig_index.bin if cur_idx already has any custom bundle;
     // stage orig_index.bin.pending when unpatched and commit atomically right before mutating live files!
-    let (mut orig_idx, orig_sha, used_backup, should_reset_ggpk, existing_manifest, has_pending_backup): (
+    let (mut orig_idx, orig_sha, used_backup, should_reset_ggpk, keep_vfx_manifest, existing_manifest, has_pending_backup): (
         BundleIndex,
         String,
+        bool,
         bool,
         bool,
         Option<BackupManifest>,
@@ -5130,7 +6529,37 @@ fn cmd_apply_global_zh(
             // Compatible update: build on current index preserving non-conflicting third-party entries, without overwriting orig_index.bin!
             let cur_parsed = BundleIndex::parse(&cur_idx_bytes)?;
             drop(cur_idx_bytes);
-            (cur_parsed, existing_m.orig_index_sha256.clone(), true, false, Some(existing_m), false)
+            let has_vfx = cur_parsed.bundles.iter().any(|b| is_vfx_bundle(&b.name));
+            (cur_parsed, existing_m.orig_index_sha256.clone(), true, false, has_vfx, Some(existing_m), false)
+        } else if cmode != "overwrite" {
+            let mut cur_parsed = BundleIndex::parse(&cur_idx_bytes)?;
+            drop(cur_idx_bytes);
+            let has_vfx = cur_parsed.bundles.iter().any(|b| is_vfx_bundle(&b.name));
+            let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+            let orig_h = sha256_hex(&orig_bytes);
+            if orig_h != existing_m.orig_index_sha256 {
+                return Err("orig_index.bin 原版备份 SHA-256 校验不一致。".into());
+            }
+            if has_vfx {
+                // Preserve existing vfx_patch while cleanly stripping old price_patch & zh_patch back to vanilla!
+                if cur_parsed.bundles.iter().any(|b| is_price_bundle(&b.name)) {
+                    cur_parsed.strip_bundle_slot_to_orig(orig_bytes.clone(), is_price_bundle)?;
+                }
+                if cur_parsed.bundles.iter().any(|b| is_zh_bundle(&b.name)) {
+                    cur_parsed.strip_bundle_slot_to_orig(orig_bytes, is_zh_bundle)?;
+                } else {
+                    drop(orig_bytes);
+                }
+                (cur_parsed, orig_h, true, false, true, Some(existing_m), false)
+            } else {
+                drop(cur_parsed);
+                let orig_parsed = BundleIndex::parse(&orig_bytes)?;
+                drop(orig_bytes);
+                if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
+                    return Err("orig_index.bin 备份本身含自定义补丁包，请验证游戏文件完整性。".into());
+                }
+                (orig_parsed, orig_h, true, true, false, Some(existing_m), false)
+            }
         } else {
             drop(cur_idx_bytes);
             let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
@@ -5143,20 +6572,26 @@ fn cmd_apply_global_zh(
             if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
                 return Err("orig_index.bin 备份本身含自定义补丁包，请验证游戏文件完整性。".into());
             }
-            (orig_parsed, orig_h, true, true, Some(existing_m), false)
+            (orig_parsed, orig_h, true, true, false, Some(existing_m), false)
         }
     } else {
         atomic_write_file(&pending_bak_path, &cur_idx_bytes)?;
         let orig_parsed = BundleIndex::parse(&cur_idx_bytes)?;
         drop(cur_idx_bytes);
-        (orig_parsed, cur_idx_sha.clone(), false, false, existing_manifest_opt, true)
+        (orig_parsed, cur_idx_sha.clone(), false, false, false, existing_manifest_opt, true)
     };
     let (tp_bundles_found, _) = detect_third_party_artifacts(game_dir, &orig_idx.bundles);
 
     const LANG_DAT_PATH: &str = "data/balance/languages.dat";
     const UIIMAGES_PATH: &str = "art/uiimages1.txt";
     const UISETTINGS_TC_PATH: &str = "metadata/ui/uisettings.traditional chinese.xml";
+    const UISETTINGS_CONSOLE_PATH: &str = "metadata/ui/uisettings.console.xml";
     const TC_DAT_PREFIX: &str = "data/balance/traditional chinese/";
+    const KEEP_EN_ITEM_TABLES: [&str; 3] = [
+        "baseitemtypes.datc64",
+        "words.datc64",
+        "mods.datc64",
+    ];
 
     let dump_set: HashSet<&str> = if dump_base_dir.is_some() {
         DUMP_BASE_PATHS.iter().copied().collect()
@@ -5168,8 +6603,36 @@ fn cmd_apply_global_zh(
     let mut wanted_set: HashSet<String> = HashSet::new();
     wanted_set.insert(LANG_DAT_PATH.to_string());
     wanted_set.insert(UIIMAGES_PATH.to_string());
-    if mode == "zh_cn_full" && font != "vanilla_tc" {
-        wanted_set.insert(UISETTINGS_TC_PATH.to_string());
+    if mode == "zh_cn_full" {
+        if font != "vanilla_tc" {
+            wanted_set.insert(UISETTINGS_TC_PATH.to_string());
+        }
+        // Also patch gamepad / Steam Deck console UI settings if present in game index!
+        wanted_set.insert(UISETTINGS_CONSOLE_PATH.to_string());
+    }
+
+    // Geek English-Item-Name mode: map vanilla EN tables -> active Chinese slot (`data/balance/traditional chinese/`)
+    // (Note: both `native_zhtw` and `ja_jp` point their active Chinese languages.dat folder key to `Traditional Chinese`!)
+    let mut en_item_copy_map: HashMap<String, String> = HashMap::new();
+    let mut en_item_tc_targets: HashSet<String> = HashSet::new();
+    if keep_en_item_names {
+        let candidate_tcs: Vec<String> = KEEP_EN_ITEM_TABLES
+            .iter()
+            .map(|f| format!("{}{}", TC_DAT_PREFIX, f))
+            .collect();
+        let cand_hashes: Vec<u64> = candidate_tcs.iter().map(|p| orig_idx.hash_path(p)).collect();
+        let cand_pos = orig_idx.find_file_indices_batch(&cand_hashes);
+        for (&fname, (tc_p, h)) in KEEP_EN_ITEM_TABLES
+            .iter()
+            .zip(candidate_tcs.into_iter().zip(cand_hashes.into_iter()))
+        {
+            if cand_pos.contains_key(&h) {
+                let en_p = format!("data/balance/{}", fname);
+                wanted_set.insert(en_p.clone());
+                en_item_tc_targets.insert(tc_p.clone());
+                en_item_copy_map.insert(en_p, tc_p);
+            }
+        }
     }
 
     let mut tc_to_en: HashMap<String, String> = HashMap::new();
@@ -5183,6 +6646,10 @@ fn cmd_apply_global_zh(
         for raw_p in all_loc_paths {
             let norm = normalize_vpath(&raw_p);
             if norm.starts_with(TC_DAT_PREFIX) && norm.ends_with(".datc64") {
+                // Skip translating tables that are being replaced verbatim with vanilla English!
+                if en_item_tc_targets.contains(&norm) {
+                    continue;
+                }
                 let fname = &norm[TC_DAT_PREFIX.len()..];
                 if !fname.contains('/') {
                     let en_p = format!("data/balance/{}", fname);
@@ -5198,7 +6665,9 @@ fn cmd_apply_global_zh(
     }
     if dump_base_dir.is_some() {
         for &dp in &DUMP_BASE_PATHS {
-            wanted_set.insert(dp.to_string());
+            if !en_item_tc_targets.contains(dp) {
+                wanted_set.insert(dp.to_string());
+            }
         }
     }
 
@@ -5236,6 +6705,8 @@ fn cmd_apply_global_zh(
     let mut uiimages_patched = false;
     let mut uiimages_swaps = 0usize;
     let mut uisettings_patched = false;
+    let mut uisettings_console_patched = false;
+    let mut en_item_tables_copied: Vec<String> = Vec::new();
     let mut csd_files_scanned = 0usize;
     let mut csd_files_patched = 0usize;
     let mut csd_blocks_copied_sc = 0usize;
@@ -5310,6 +6781,18 @@ fn cmd_apply_global_zh(
                 let mod_xml = patch_uisettings_tc_xml(&content, font)?;
                 patched_files.insert(vpath, mod_xml);
                 uisettings_patched = true;
+                continue;
+            }
+            if vpath == UISETTINGS_CONSOLE_PATH && mode == "zh_cn_full" {
+                let mod_xml = patch_uisettings_console_xml(&content, font)?;
+                patched_files.insert(vpath, mod_xml);
+                uisettings_console_patched = true;
+                continue;
+            }
+            if let Some(tc_target) = en_item_copy_map.get(&vpath) {
+                maybe_dump(tc_target, &content)?;
+                patched_files.insert(tc_target.clone(), content);
+                en_item_tables_copied.push(tc_target.clone());
                 continue;
             }
 
@@ -5481,6 +6964,19 @@ fn cmd_apply_global_zh(
     drop(orig_idx);
     let patched_sha = sha256_hex(&new_idx_bytes);
 
+    // Pre-commit race guard: confirm live _.index.bin has not changed since cmd_apply_global_zh started!
+    {
+        let live_now_bytes = read_current_index_bytes(&client)?;
+        let live_now_sha = sha256_hex(&live_now_bytes);
+        if live_now_sha != cur_idx_sha {
+            return Err(format!(
+                "[index_changed_after_extract] 写入前二次校验发现游戏索引已变化（{} -> {}），已安全中止未写入任何文件。",
+                &cur_idx_sha[..12],
+                &live_now_sha[..12]
+            ));
+        }
+    }
+
     let mut manifest = existing_manifest.unwrap_or_default();
     if !used_backup || manifest.orig_index_sha256.is_empty() {
         manifest.orig_index_sha256 = orig_sha.clone();
@@ -5492,6 +6988,10 @@ fn cmd_apply_global_zh(
     manifest.zh_mode = mode.to_string();
     manifest.zh_slot = slot.to_string();
     manifest.zh_font = font.to_string();
+    manifest.zh_keep_en_item_names = keep_en_item_names;
+    if !keep_vfx_manifest {
+        manifest.vfx_patched_files.clear();
+    }
     if !meta_args.patch_engine_version.is_empty() {
         manifest.patch_engine_version = meta_args.patch_engine_version.clone();
     }
@@ -5539,11 +7039,14 @@ fn cmd_apply_global_zh(
                 );
                 let _ = fs::remove_file(&price_disk_path);
             }
+            if !keep_vfx_manifest {
+                remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
+            }
         }
         ClientKind::Ggpk(ggpk_path) => {
             manifest.client_kind = "ggpk".into();
             // Reset & truncate Content.ggpk to pristine size BEFORE appending fresh ZH bundle so GGPK never bloats!
-            if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
+            if should_reset_ggpk && !keep_vfx_manifest && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
                 reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
             }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
@@ -5627,6 +7130,8 @@ fn cmd_apply_global_zh(
     dumped_base_files.dedup();
     missing_bundles.sort();
     missing_bundles.dedup();
+    en_item_tables_copied.sort();
+    en_item_tables_copied.dedup();
 
     Ok(serde_json::json!({
         "ok": true,
@@ -5635,11 +7140,15 @@ fn cmd_apply_global_zh(
         "slot": slot,
         "zh_slot": slot,
         "font": font,
+        "keep_en_item_names": keep_en_item_names,
+        "en_item_tables_copied": en_item_tables_copied,
+        "preserved_vfx": keep_vfx_manifest,
         "zh_patched_count": placements.len(),
         "languages_patched": languages_patched,
         "uiimages_patched": uiimages_patched,
         "uiimages_swaps": uiimages_swaps,
         "uisettings_patched": uisettings_patched,
+        "uisettings_console_patched": uisettings_console_patched,
         "csd_files_scanned": csd_files_scanned,
         "csd_files_patched": csd_files_patched,
         "csd_blocks_copied_sc": csd_blocks_copied_sc,
@@ -6982,7 +8491,7 @@ fn has_flag(args: &[String], flag: &str) -> bool {
 fn run() -> Result<serde_json::Value, String> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        return Err("Usage: poe2lab_bundle_tool <inspect|extract|apply|apply-global-zh|restore|decode-bc7-dds|decode-bc7-batch|encode-bc7-batch> ...".into());
+        return Err("Usage: poe2lab_bundle_tool <inspect|extract|list-paths|apply|apply-vfx|restore-vfx|apply-global-zh|restore|decode-bc7-dds|decode-bc7-batch|encode-bc7-batch> ...".into());
     }
     let cmd = args[1].as_str();
 
@@ -7097,6 +8606,7 @@ fn run() -> Result<serde_json::Value, String> {
             let dump_base_dir = parse_arg(&args, "--dump-base-dir").map(PathBuf::from);
             let clear_price = has_flag(&args, "--clear-price");
             let skip_missing = has_flag(&args, "--skip-missing-bundles");
+            let keep_en_item_names = has_flag(&args, "--keep-en-item-names");
             let meta_args = PatchMetaArgs {
                 conflict_mode: parse_arg(&args, "--conflict-mode").unwrap_or_default(),
                 patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
@@ -7114,8 +8624,86 @@ fn run() -> Result<serde_json::Value, String> {
                 dump_base_dir.as_deref(),
                 clear_price,
                 skip_missing,
+                keep_en_item_names,
                 &meta_args,
             )
+        }
+        "apply-vfx" => {
+            let stage_dir = PathBuf::from(
+                parse_arg(&args, "--staging")
+                    .or_else(|| parse_arg(&args, "--stage-dir"))
+                    .ok_or("Missing --staging <dir>")?,
+            );
+            let manifest_arg = parse_arg(&args, "--manifest").map(PathBuf::from);
+            let eff_backup_dir = if parse_arg(&args, "--backup-dir").is_none() {
+                if let Some(ref mp) = manifest_arg {
+                    if mp
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .map(|n| n.eq_ignore_ascii_case("patch_state.json"))
+                        .unwrap_or(false)
+                    {
+                        mp.parent().map(|p| p.to_path_buf()).unwrap_or(backup_dir.clone())
+                    } else {
+                        backup_dir.clone()
+                    }
+                } else {
+                    backup_dir.clone()
+                }
+            } else {
+                backup_dir.clone()
+            };
+            let merge_mode = has_flag(&args, "--merge");
+            let meta_args = PatchMetaArgs {
+                conflict_mode: parse_arg(&args, "--conflict-mode").unwrap_or_default(),
+                patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
+                app_version: parse_arg(&args, "--app-version").unwrap_or_default(),
+                glossary_sha256: String::new(),
+                expected_index_sha: parse_arg(&args, "--expected-index-sha").unwrap_or_default(),
+            };
+            cmd_apply_vfx(
+                &game_dir,
+                &stage_dir,
+                &eff_backup_dir,
+                manifest_arg.as_deref(),
+                merge_mode,
+                &meta_args,
+            )
+        }
+        "restore-vfx" => {
+            let manifest_arg = parse_arg(&args, "--manifest").map(PathBuf::from);
+            let eff_backup_dir = if parse_arg(&args, "--backup-dir").is_none() {
+                if let Some(ref mp) = manifest_arg {
+                    if mp
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .map(|n| n.eq_ignore_ascii_case("patch_state.json"))
+                        .unwrap_or(false)
+                    {
+                        mp.parent().map(|p| p.to_path_buf()).unwrap_or(backup_dir.clone())
+                    } else {
+                        backup_dir.clone()
+                    }
+                } else {
+                    backup_dir.clone()
+                }
+            } else {
+                backup_dir.clone()
+            };
+            cmd_restore_vfx(&game_dir, &eff_backup_dir, manifest_arg.as_deref())
+        }
+        "list-paths" => {
+            let prefix = parse_arg(&args, "--prefix").unwrap_or_default();
+            let ext = parse_arg(&args, "--ext").unwrap_or_default();
+            let limit: Option<usize> = match parse_arg(&args, "--limit") {
+                Some(s) => Some(
+                    s.parse::<usize>()
+                        .map_err(|_| format!("Invalid --limit value '{}'", s))?,
+                ),
+                None => None,
+            };
+            let from_live = has_flag(&args, "--from-live");
+            cmd_list_paths(&game_dir, &backup_dir, &prefix, &ext, limit, from_live)
         }
         "restore" => {
             if has_flag(&args, "--logical") {
@@ -8055,6 +9643,858 @@ mod tests {
         assert_eq!(ext_live["ok"], true);
         assert_eq!(fs::read(out_check.join(p_bit)).unwrap(), b"CLEANED_BIT_NO_PRICE");
         assert_eq!(fs::read(out_check.join(p_words)).unwrap(), tp_words);
+
+        let _ = fs::remove_dir_all(&base_tmp);
+    }
+
+    /// Helper to construct a minimal PoE2 `.datc64` table with 1 localized scalar string column (col 0).
+    fn make_test_datc64(rows: &[&str]) -> Vec<u8> {
+        let mut var: Vec<u8> = vec![0xBB; 8];
+        let mut fixed: Vec<u8> = Vec::new();
+        for s in rows {
+            let off = var.len() as u64;
+            for u in s.encode_utf16() {
+                var.extend_from_slice(&u.to_le_bytes());
+            }
+            var.extend_from_slice(&[0u8, 0u8, 0u8, 0u8]);
+            fixed.extend_from_slice(&off.to_le_bytes());
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+        out.extend_from_slice(&fixed);
+        out.extend_from_slice(&var);
+        out
+    }
+
+    /// Helper to encode a directory slice using native PoE2 base-prefix compression (`cmd=0` base toggle).
+    fn encode_prefixed_dir_slice(prefix_with_slash: &str, leaves: &[&str]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&0u32.to_le_bytes()); // enter base mode
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(prefix_with_slash.as_bytes());
+        out.push(0u8);
+        out.extend_from_slice(&0u32.to_le_bytes()); // leave base mode; bases = [prefix_with_slash]
+        for leaf in leaves {
+            out.extend_from_slice(&1u32.to_le_bytes()); // cmd=1 -> bases[0] + leaf
+            out.extend_from_slice(leaf.as_bytes());
+            out.push(0u8);
+        }
+        out
+    }
+
+    /// Helper to build a synthetic GGPK v3 matching PoE2 1.0 layout (`ROOT/Bundles2/{Content/{base.bundle.bin,ggdh}, _.index.bin, ggdh}`).
+    fn write_synthetic_ggpk_v3(
+        ggpk_path: &Path,
+        base_bundle_bytes: &[u8],
+        orig_idx_bytes: &[u8],
+    ) -> GgpkOrigHashes {
+        {
+            let mut f = File::create(ggpk_path).unwrap();
+            f.write_all(&28u32.to_le_bytes()).unwrap();
+            f.write_all(b"GGPK").unwrap();
+            f.write_all(&3u32.to_le_bytes()).unwrap();
+            f.write_all(&0u64.to_le_bytes()).unwrap();
+            f.write_all(&0u64.to_le_bytes()).unwrap();
+            f.sync_all().unwrap();
+        }
+        let f = OpenOptions::new().read(true).write(true).open(ggpk_path).unwrap();
+        let mut g = GgpkArchive {
+            file: f,
+            version: 3,
+            root_dir_offset: 0,
+            root_entry_ptr_offset: 12,
+        };
+        let (base_off, _) = g.append_file_record("base.bundle.bin", base_bundle_bytes).unwrap();
+        let (c_ggdh_off, _) = g.append_file_record("ggdh", b"444912475748c0604ed4a45d58710511").unwrap();
+        let content_entries = vec![
+            GgpkDirEntry {
+                name_hash: murmur2_ggpk_name("base.bundle.bin", 3),
+                offset: base_off,
+            },
+            GgpkDirEntry {
+                name_hash: murmur2_ggpk_name("ggdh", 3),
+                offset: c_ggdh_off,
+            },
+        ];
+        let (content_off, content_hash) = g.append_dir_record("Content", &content_entries).unwrap();
+        let (idx_off, idx_hash) = g.append_file_record("_.index.bin", orig_idx_bytes).unwrap();
+        let (b2_ggdh_off, _) = g.append_file_record("ggdh", b"2b45b3a17bd0df0f2fd7fc8ae94ee70b").unwrap();
+        let b2_entries = vec![
+            GgpkDirEntry {
+                name_hash: murmur2_ggpk_name("Content", 3),
+                offset: content_off,
+            },
+            GgpkDirEntry {
+                name_hash: murmur2_ggpk_name("_.index.bin", 3),
+                offset: idx_off,
+            },
+            GgpkDirEntry {
+                name_hash: murmur2_ggpk_name("ggdh", 3),
+                offset: b2_ggdh_off,
+            },
+        ];
+        let (b2_off, b2_hash) = g.append_dir_record("Bundles2", &b2_entries).unwrap();
+        let root_entries = vec![GgpkDirEntry {
+            name_hash: murmur2_ggpk_name("Bundles2", 3),
+            offset: b2_off,
+        }];
+        let (root_off, root_hash) = g.append_dir_record("", &root_entries).unwrap();
+        g.update_root_pointer(root_off).unwrap();
+        GgpkOrigHashes {
+            root_hash,
+            b2_hash,
+            content_hash: Some(content_hash),
+            idx_hash,
+        }
+    }
+
+    #[test]
+    fn test_custom_font_vpath_whitelist_and_existing_dir_apply_restore_both_clients() {
+        // 1) Whitelist unit assertions
+        assert!(is_allowed_new_vpath("art/2dart/fonts/poe2lab_custom.ttf"));
+        assert!(is_allowed_new_vpath("art/2dart/fonts/poe2lab_custom_bold.ttf"));
+        assert!(is_allowed_new_vpath("Art/2DArt/Fonts/PoE2Lab_PseudoSC.TTF"));
+        assert!(is_allowed_new_vpath("/art\\2dart\\fonts\\poe2lab_mono.ttf"));
+        assert!(!is_allowed_new_vpath("art/2dart/fonts/arial.ttf"));
+        assert!(!is_allowed_new_vpath("art/2dart/fonts/fontin-regular.ttf"));
+        assert!(!is_allowed_new_vpath("art/2dart/fonts/poe2lab_.ttf"));
+        assert!(!is_allowed_new_vpath("art/2dart/fonts/poe2lab_custom.otf"));
+        assert!(!is_allowed_new_vpath("art/2dart/fonts/poe2lab_sub/font.ttf"));
+        assert!(!is_allowed_new_vpath("art/2dart/fonts/poe2lab_../evil.ttf"));
+        assert!(!is_allowed_new_vpath("other/poe2lab_custom.ttf"));
+
+        // 2) Full end-to-end apply + existing prefix-compressed dir append + logical restore on BOTH Bundles2 & GGPK!
+        for use_ggpk in [false, true] {
+            let base_tmp = env::temp_dir().join(format!(
+                "poe2lab_font_test_{}_{}_{}",
+                if use_ggpk { "ggpk" } else { "b2" },
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            let game_dir = base_tmp.join("game");
+            let bak_dir = base_tmp.join("bak");
+            let stage_dir = base_tmp.join("stage");
+            let out_dir = base_tmp.join("out");
+            fs::create_dir_all(&game_dir).unwrap();
+            fs::create_dir_all(&bak_dir).unwrap();
+
+            let official_font = "art/2dart/fonts/fontin-regular.ttf";
+            let orig_bit = "data/balance/baseitemtypes.datc64";
+            let b1 = b"OFFICIAL_FONTIN_TTF_BYTES";
+            let b2 = b"ORIG_BIT_BYTES";
+            let mut base_raw = Vec::new();
+            base_raw.extend_from_slice(b1);
+            base_raw.extend_from_slice(b2);
+            let encoded_base = encode_bundle_uncompressed_kraken(&base_raw).unwrap();
+
+            // Official `art/2dart/fonts` directory ALREADY exists with native base-prefix compression!
+            let fonts_dir_slice = encode_prefixed_dir_slice("art/2dart/fonts/", &["fontin-regular.ttf"]);
+            let dir_bundle_raw = encode_bundle_uncompressed_kraken(&fonts_dir_slice).unwrap();
+
+            let idx = BundleIndex {
+                bundles: vec![BundleRec {
+                    name: "Content/base".into(),
+                    uncompressed_size: base_raw.len() as u32,
+                }],
+                files: vec![
+                    FileRec {
+                        path_hash: murmur_hash_64a(official_font),
+                        bundle_index: 0,
+                        offset: 0,
+                        size: b1.len() as u32,
+                    },
+                    FileRec {
+                        path_hash: murmur_hash_64a(orig_bit),
+                        bundle_index: 0,
+                        offset: b1.len() as u32,
+                        size: b2.len() as u32,
+                    },
+                ],
+                dirs: vec![
+                    DirRec {
+                        path_hash: MURMUR_EMPTY_HASH,
+                        offset: 0,
+                        size: 0,
+                        recursive_size: 0,
+                    },
+                    DirRec {
+                        path_hash: murmur_hash_64a("art/2dart/fonts"),
+                        offset: 0,
+                        size: fonts_dir_slice.len() as u32,
+                        recursive_size: fonts_dir_slice.len() as u32,
+                    },
+                ],
+                dir_bundle_raw,
+                use_murmur: true,
+            };
+            let orig_idx_bytes = idx.serialize().unwrap();
+
+            let orig_hashes_opt = if use_ggpk {
+                Some(write_synthetic_ggpk_v3(
+                    &game_dir.join("Content.ggpk"),
+                    &encoded_base,
+                    &orig_idx_bytes,
+                ))
+            } else {
+                let b2_dir = game_dir.join("Bundles2");
+                fs::create_dir_all(b2_dir.join("Content")).unwrap();
+                fs::write(b2_dir.join("Content").join("base.bundle.bin"), &encoded_base).unwrap();
+                fs::write(b2_dir.join("_.index.bin"), &orig_idx_bytes).unwrap();
+                None
+            };
+
+            let custom_ttf = "art/2dart/fonts/poe2lab_custom.ttf";
+            let custom_bold_ttf = "art/2dart/fonts/poe2lab_custom_bold.ttf";
+            fs::create_dir_all(stage_dir.join("art/2dart/fonts")).unwrap();
+            fs::create_dir_all(stage_dir.join("data/balance")).unwrap();
+            fs::write(stage_dir.join(custom_ttf), b"CUSTOM_TTF_PAYLOAD_V1").unwrap();
+            fs::write(stage_dir.join(custom_bold_ttf), b"CUSTOM_BOLD_TTF_PAYLOAD_V1").unwrap();
+            fs::write(stage_dir.join(orig_bit), b"PATCHED_BIT_V1").unwrap();
+
+            let res = cmd_apply(&game_dir, &stage_dir, &bak_dir, false, false, &PatchMetaArgs::default()).unwrap();
+            assert_eq!(res["ok"], true);
+            assert_eq!(res["new_paths_added"], 2);
+
+            // Inspect: custom fonts must NOT falsely trigger has_tablet_isolation
+            let insp = cmd_inspect(&game_dir, &bak_dir, false, &[custom_ttf.to_string()]).unwrap();
+            assert_eq!(insp["is_price_patched"], true);
+            assert_eq!(insp["has_tablet_isolation"], false);
+
+            // list-paths --from-live must cleanly decode BOTH official font AND new custom fonts (no prefix doubling!)
+            let lp = cmd_list_paths(&game_dir, &bak_dir, "art/2dart/fonts/", ".ttf", None, true).unwrap();
+            assert_eq!(lp["count"], 3);
+            assert_eq!(
+                lp["paths"],
+                serde_json::json!([
+                    "art/2dart/fonts/fontin-regular.ttf",
+                    "art/2dart/fonts/poe2lab_custom.ttf",
+                    "art/2dart/fonts/poe2lab_custom_bold.ttf"
+                ])
+            );
+
+            // Extract live custom font bytes and verify exact content
+            let ext = cmd_extract(
+                &game_dir,
+                &bak_dir,
+                &out_dir,
+                &[custom_ttf.to_string(), custom_bold_ttf.to_string()],
+                false,
+                true,
+            )
+            .unwrap();
+            assert_eq!(ext["ok"], true);
+            assert_eq!(fs::read(out_dir.join(custom_ttf)).unwrap(), b"CUSTOM_TTF_PAYLOAD_V1");
+            assert_eq!(fs::read(out_dir.join(custom_bold_ttf)).unwrap(), b"CUSTOM_BOLD_TTF_PAYLOAD_V1");
+
+            // GGPK v3 4-hash preservation check
+            if let Some(orig_h) = orig_hashes_opt {
+                let mut g = GgpkArchive::open(&game_dir.join("Content.ggpk"), false).unwrap();
+                let cur_h = g.read_tree_hashes_at(g.root_dir_offset).unwrap();
+                assert_eq!(cur_h.root_hash, orig_h.root_hash);
+                assert_eq!(cur_h.b2_hash, orig_h.b2_hash);
+                assert_eq!(cur_h.content_hash, orig_h.content_hash);
+                assert_eq!(cur_h.idx_hash, orig_h.idx_hash);
+            }
+
+            // Logical restore must drop custom font FileRecs & remove empty price_patch cleanly!
+            let lr = cmd_logical_restore(&game_dir, &bak_dir, None).unwrap();
+            assert_eq!(lr["ok"], true);
+            assert_eq!(lr["restored_via_orig_ptr"], 1);
+            let insp_after = cmd_inspect(&game_dir, &bak_dir, false, &[custom_ttf.to_string()]).unwrap();
+            assert_eq!(insp_after["is_price_patched"], false);
+            assert_eq!(insp_after["is_patched"], false);
+
+            let _ = fs::remove_dir_all(&base_tmp);
+        }
+    }
+
+    #[test]
+    fn test_three_slot_orthogonality_zh_price_vfx_and_restore_vfx() {
+        let write_u16z = |out: &mut Vec<u8>, s: &str| {
+            for u in s.encode_utf16() {
+                out.extend_from_slice(&u.to_le_bytes());
+            }
+            out.extend_from_slice(&0u16.to_le_bytes());
+        };
+        let mut lang_dat = Vec::new();
+        lang_dat.extend_from_slice(&4u32.to_le_bytes());
+        for (id, s1, s2, s3) in [
+            (0u32, "English", "English", "en"),
+            (6u32, "Traditional Chinese", "繁體中文", "zh-TW"),
+            (7u32, "Simplified Chinese", "简体中文", "zh-CN"),
+            (10u32, "Japanese", "日本語", "ja-JP"),
+        ] {
+            lang_dat.extend_from_slice(&id.to_le_bytes());
+            write_u16z(&mut lang_dat, s1);
+            write_u16z(&mut lang_dat, s2);
+            write_u16z(&mut lang_dat, s3);
+            write_u16z(&mut lang_dat, "");
+            lang_dat.extend_from_slice(&[0u8; 12]);
+        }
+        let ui_txt = encode_text_with_encoding(
+            concat!(
+                "\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhCN\" \"Art/Textures/FlagIcons/4K/zhCN.dds\" 0 0 64 42\r\n",
+                "\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhTW\" \"Art/Textures/FlagIcons/4K/zhTW.dds\" 0 0 64 42\r\n",
+            ),
+            TextEncoding::Utf16LeNoBom,
+        );
+        let tc_cs = make_test_datc64(&["額外傷害"]);
+        let en_cs = make_test_datc64(&["Extra Damage"]);
+        let tc_bit = make_test_datc64(&["混沌石"]);
+        let en_bit = make_test_datc64(&["Chaos Orb"]);
+        let vfx_epk_orig = b"ORIG_FIREBALL_EPK_DATA".to_vec();
+        let vfx_pet_orig = b"ORIG_RAIN_PET_DATA".to_vec();
+        let vfx_mat_orig = b"ORIG_BLOOD_MAT_DATA".to_vec();
+
+        let files_spec: Vec<(&str, Vec<u8>)> = vec![
+            ("data/balance/languages.dat", lang_dat),
+            ("art/uiimages1.txt", ui_txt),
+            ("data/balance/clientstrings.datc64", en_cs),
+            ("data/balance/traditional chinese/clientstrings.datc64", tc_cs),
+            ("data/balance/baseitemtypes.datc64", en_bit),
+            ("data/balance/traditional chinese/baseitemtypes.datc64", tc_bit),
+            ("metadata/effects/spells/fireball.epk", vfx_epk_orig.clone()),
+            ("metadata/effects/environment/rain.pet", vfx_pet_orig.clone()),
+            ("art/particles/blood_splat.mat", vfx_mat_orig.clone()),
+        ];
+
+        for use_ggpk in [false, true] {
+            let base_tmp = env::temp_dir().join(format!(
+                "poe2lab_3slot_test_{}_{}_{}",
+                if use_ggpk { "ggpk" } else { "b2" },
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            let game_dir = base_tmp.join("game");
+            let bak_dir = base_tmp.join("bak");
+            let price_stage = base_tmp.join("price_stage");
+            let vfx_stage1 = base_tmp.join("vfx_stage1");
+            let vfx_stage2 = base_tmp.join("vfx_stage2");
+            let out_dir = base_tmp.join("out");
+            let vfx_manifest = bak_dir.join("vfx_manifest.json");
+            let gl_path = base_tmp.join("gl.json");
+            fs::create_dir_all(&game_dir).unwrap();
+            fs::create_dir_all(&bak_dir).unwrap();
+            fs::write(&gl_path, r#"{"char_map":{"傷":"伤","額":"额"},"var_len_phrases":{},"equal_len_phrases":{}}"#).unwrap();
+
+            let mut base_raw = Vec::new();
+            let mut file_recs = Vec::new();
+            let mut dir_slice = Vec::new();
+            for (vp, data) in &files_spec {
+                let off = base_raw.len() as u32;
+                let sz = data.len() as u32;
+                base_raw.extend_from_slice(data);
+                file_recs.push(FileRec {
+                    path_hash: murmur_hash_64a(vp),
+                    bundle_index: 0,
+                    offset: off,
+                    size: sz,
+                });
+                dir_slice.extend_from_slice(&1u32.to_le_bytes());
+                dir_slice.extend_from_slice(vp.as_bytes());
+                dir_slice.push(0u8);
+            }
+            let encoded_base = encode_bundle_uncompressed_kraken(&base_raw).unwrap();
+            let dir_bundle_raw = encode_bundle_uncompressed_kraken(&dir_slice).unwrap();
+            let idx = BundleIndex {
+                bundles: vec![BundleRec {
+                    name: "Content/base".into(),
+                    uncompressed_size: base_raw.len() as u32,
+                }],
+                files: file_recs,
+                dirs: vec![DirRec {
+                    path_hash: MURMUR_EMPTY_HASH,
+                    offset: 0,
+                    size: dir_slice.len() as u32,
+                    recursive_size: dir_slice.len() as u32,
+                }],
+                dir_bundle_raw,
+                use_murmur: true,
+            };
+            let orig_idx_bytes = idx.serialize().unwrap();
+            let orig_idx_sha = sha256_hex(&orig_idx_bytes);
+
+            let (orig_hashes_opt, orig_ggpk_sha) = if use_ggpk {
+                let gp = game_dir.join("Content.ggpk");
+                let h = write_synthetic_ggpk_v3(&gp, &encoded_base, &orig_idx_bytes);
+                let sha = sha256_hex(&fs::read(&gp).unwrap());
+                (Some(h), Some(sha))
+            } else {
+                let b2_dir = game_dir.join("Bundles2");
+                fs::create_dir_all(b2_dir.join("Content")).unwrap();
+                fs::write(b2_dir.join("Content").join("base.bundle.bin"), &encoded_base).unwrap();
+                fs::write(b2_dir.join("_.index.bin"), &orig_idx_bytes).unwrap();
+                (None, None)
+            };
+
+            // 1) Apply Global ZH (`zh_patch`)
+            let r_zh = cmd_apply_global_zh(
+                &game_dir,
+                &bak_dir,
+                "zh_cn_full",
+                "native_zhtw",
+                "vanilla_tc",
+                Some(&gl_path),
+                None,
+                false,
+                false,
+                false,
+                &PatchMetaArgs::default(),
+            )
+            .unwrap();
+            assert_eq!(r_zh["ok"], true);
+
+            // 2) Apply Price (`price_patch`) with `--preserve-zh`
+            let p_tc_bit = "data/balance/traditional chinese/baseitemtypes.datc64";
+            fs::create_dir_all(price_stage.join("data/balance/traditional chinese")).unwrap();
+            fs::write(price_stage.join(p_tc_bit), b"PRICE_PATCHED_BIT_V1").unwrap();
+            let r_price = cmd_apply(&game_dir, &price_stage, &bak_dir, false, true, &PatchMetaArgs::default()).unwrap();
+            assert_eq!(r_price["ok"], true);
+            assert_eq!(r_price["preserved_zh"], true);
+
+            // 3) Apply VFX (`vfx_patch`) — MUST preserve BOTH `zh_patch` AND `price_patch`!
+            fs::create_dir_all(vfx_stage1.join("metadata/effects/spells")).unwrap();
+            fs::create_dir_all(vfx_stage1.join("metadata/effects/environment")).unwrap();
+            fs::write(vfx_stage1.join("metadata/effects/spells/fireball.epk"), b"NO_FX_EPK").unwrap();
+            fs::write(vfx_stage1.join("metadata/effects/environment/rain.pet"), b"NO_FX_PET").unwrap();
+            let r_vfx1 = cmd_apply_vfx(
+                &game_dir,
+                &vfx_stage1,
+                &bak_dir,
+                Some(&vfx_manifest),
+                false,
+                &PatchMetaArgs::default(),
+            )
+            .unwrap();
+            assert_eq!(r_vfx1["ok"], true);
+            assert_eq!(r_vfx1["preserved_price"], true);
+            assert_eq!(r_vfx1["preserved_zh"], true);
+            assert_eq!(r_vfx1["vfx_patched_count"], 2);
+            assert!(vfx_manifest.is_file());
+
+            // 4) Incremental `apply-vfx --merge` adds 3rd VFX file while keeping previous 2 + price + ZH!
+            fs::create_dir_all(vfx_stage2.join("art/particles")).unwrap();
+            fs::write(vfx_stage2.join("art/particles/blood_splat.mat"), b"NO_BLOOD_MAT").unwrap();
+            let r_vfx2 = cmd_apply_vfx(
+                &game_dir,
+                &vfx_stage2,
+                &bak_dir,
+                Some(&vfx_manifest),
+                true,
+                &PatchMetaArgs::default(),
+            )
+            .unwrap();
+            assert_eq!(r_vfx2["ok"], true);
+            assert_eq!(r_vfx2["merged"], true);
+            assert_eq!(r_vfx2["preserved_count"], 2);
+            assert_eq!(r_vfx2["vfx_patched_count"], 3);
+
+            // 5) Inspect reports ALL 3 slots active simultaneously!
+            let insp = cmd_inspect(&game_dir, &bak_dir, true, &[]).unwrap();
+            assert_eq!(insp["is_patched"], true);
+            assert_eq!(insp["is_zh_patched"], true);
+            assert_eq!(insp["is_price_patched"], true);
+            assert_eq!(insp["is_vfx_patched"], true);
+            assert_eq!(insp["vfx_patched_count"], 3);
+
+            // 6) Re-applying `cmd_apply --preserve-zh` MUST preserve `vfx_patch` too!
+            fs::write(price_stage.join(p_tc_bit), b"PRICE_PATCHED_BIT_V2").unwrap();
+            let r_price2 = cmd_apply(&game_dir, &price_stage, &bak_dir, false, true, &PatchMetaArgs::default()).unwrap();
+            assert_eq!(r_price2["ok"], true);
+            assert_eq!(r_price2["preserved_zh"], true);
+            assert_eq!(r_price2["preserved_vfx"], true);
+
+            // 7) `restore-vfx` removes ONLY `vfx_patch`, leaving `price_patch` & `zh_patch` 100% intact!
+            let r_rvfx = cmd_restore_vfx(&game_dir, &bak_dir, Some(&vfx_manifest)).unwrap();
+            assert_eq!(r_rvfx["ok"], true);
+            assert_eq!(r_rvfx["restored"], true);
+            assert_eq!(r_rvfx["restored_vfx_count"], 3);
+            assert_eq!(r_rvfx["preserved_price"], true);
+            assert_eq!(r_rvfx["preserved_zh"], true);
+
+            let insp_after_rvfx = cmd_inspect(&game_dir, &bak_dir, true, &[]).unwrap();
+            assert_eq!(insp_after_rvfx["is_vfx_patched"], false);
+            assert_eq!(insp_after_rvfx["vfx_patched_count"], 0);
+            assert_eq!(insp_after_rvfx["is_price_patched"], true);
+            assert_eq!(insp_after_rvfx["is_zh_patched"], true);
+
+            // Verify live readback: VFX files are back to vanilla, price & ZH files are STILL patched!
+            let ext = cmd_extract(
+                &game_dir,
+                &bak_dir,
+                &out_dir,
+                &[
+                    "metadata/effects/spells/fireball.epk".into(),
+                    "metadata/effects/environment/rain.pet".into(),
+                    "art/particles/blood_splat.mat".into(),
+                    p_tc_bit.into(),
+                    "data/balance/traditional chinese/clientstrings.datc64".into(),
+                ],
+                false,
+                true,
+            )
+            .unwrap();
+            assert_eq!(ext["ok"], true);
+            assert_eq!(fs::read(out_dir.join("metadata/effects/spells/fireball.epk")).unwrap(), vfx_epk_orig);
+            assert_eq!(fs::read(out_dir.join("metadata/effects/environment/rain.pet")).unwrap(), vfx_pet_orig);
+            assert_eq!(fs::read(out_dir.join("art/particles/blood_splat.mat")).unwrap(), vfx_mat_orig);
+            assert_eq!(fs::read(out_dir.join(p_tc_bit)).unwrap(), b"PRICE_PATCHED_BIT_V2");
+            let cs_live = fs::read(out_dir.join("data/balance/traditional chinese/clientstrings.datc64")).unwrap();
+            let cs_tbl = Datc64Table::parse(&cs_live).unwrap();
+            assert_eq!(read_dat_utf16_str(cs_tbl.var_data, cs_tbl.read_u64_cell(0, 0)).unwrap(), "额外伤害");
+
+            // Check GGPK v3 4 official hashes still preserved!
+            if let Some(orig_h) = orig_hashes_opt {
+                let mut g = GgpkArchive::open(&game_dir.join("Content.ggpk"), false).unwrap();
+                let cur_h = g.read_tree_hashes_at(g.root_dir_offset).unwrap();
+                assert_eq!(cur_h.root_hash, orig_h.root_hash);
+                assert_eq!(cur_h.b2_hash, orig_h.b2_hash);
+                assert_eq!(cur_h.content_hash, orig_h.content_hash);
+                assert_eq!(cur_h.idx_hash, orig_h.idx_hash);
+            }
+
+            // 8) Re-apply VFX, then full `cmd_restore` clears ALL 3 slots bit-for-bit!
+            cmd_apply_vfx(&game_dir, &vfx_stage1, &bak_dir, None, false, &PatchMetaArgs::default()).unwrap();
+            let r_full = cmd_restore(&game_dir, &bak_dir, false).unwrap();
+            assert_eq!(r_full["ok"], true);
+            assert_eq!(r_full["orig_index_sha256"], orig_idx_sha);
+            if let Some(expected_ggpk_sha) = orig_ggpk_sha {
+                assert_eq!(sha256_hex(&fs::read(game_dir.join("Content.ggpk")).unwrap()), expected_ggpk_sha);
+            } else {
+                assert!(!game_dir.join("Bundles2/poe2lab/vfx_patch.bundle.bin").exists());
+                assert!(!game_dir.join("Bundles2/poe2lab/price_patch.bundle.bin").exists());
+                assert!(!game_dir.join("Bundles2/poe2lab/zh_patch.bundle.bin").exists());
+            }
+
+            let _ = fs::remove_dir_all(&base_tmp);
+        }
+    }
+
+    #[test]
+    fn test_list_paths_prefix_ext_limit_and_corrupt_chunk_resilience() {
+        let base_tmp = env::temp_dir().join(format!(
+            "poe2lab_list_paths_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let game_dir = base_tmp.join("game");
+        let b2_dir = game_dir.join("Bundles2");
+        let bak_dir = base_tmp.join("bak");
+        fs::create_dir_all(&b2_dir).unwrap();
+        fs::create_dir_all(&bak_dir).unwrap();
+
+        // Chunk 0 (healthy, 256 KB padded): contains valid VFX & font paths
+        let sample_paths = [
+            "metadata/effects/spells/fireball.epk",
+            "metadata/effects/spells/ice_nova.epk",
+            "metadata/effects/environment/rain.pet",
+            "art/particles/blood_splat.mat",
+            "art/2dart/fonts/fontin-regular.ttf",
+            "data/balance/baseitemtypes.datc64",
+        ];
+        let mut dir0 = Vec::new();
+        for p in sample_paths {
+            dir0.extend_from_slice(&1u32.to_le_bytes());
+            dir0.extend_from_slice(p.as_bytes());
+            dir0.push(0u8);
+        }
+        let dir0_len = dir0.len() as u32;
+        let mut chunk0_raw = dir0;
+        chunk0_raw.resize(CHUNK_SIZE, 0u8);
+        let chunk0_enc = encode_uncompressed_chunk_for_compressor(&chunk0_raw, COMPRESSOR_KRAKEN).unwrap();
+
+        // Chunk 1 (corrupt third-party chunk, simulating CN V8.4 chunk 51!)
+        let chunk1_bad = vec![0x8Cu8, 0x06, 0xDE, 0xAD, 0xBE, 0xEF, 0x11, 0x22];
+        let total_uncomp = CHUNK_SIZE + 64;
+        let total_comp = chunk0_enc.len() + chunk1_bad.len();
+        let mut dir_bundle_raw = Vec::new();
+        dir_bundle_raw.extend_from_slice(&(total_uncomp as u32).to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&(total_comp as u32).to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&(48u32 + 8u32).to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&COMPRESSOR_KRAKEN.to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&1u32.to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&(total_uncomp as u64).to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&(total_comp as u64).to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&2u32.to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&(CHUNK_SIZE as u32).to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&[0u8; 16]);
+        dir_bundle_raw.extend_from_slice(&(chunk0_enc.len() as u32).to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&(chunk1_bad.len() as u32).to_le_bytes());
+        dir_bundle_raw.extend_from_slice(&chunk0_enc);
+        dir_bundle_raw.extend_from_slice(&chunk1_bad);
+
+        let idx = BundleIndex {
+            bundles: vec![BundleRec {
+                name: "Content/base".into(),
+                uncompressed_size: 16,
+            }],
+            files: vec![],
+            dirs: vec![
+                DirRec {
+                    path_hash: MURMUR_EMPTY_HASH,
+                    offset: 0,
+                    size: dir0_len,
+                    recursive_size: dir0_len,
+                },
+                DirRec {
+                    path_hash: murmur_hash_64a("corrupt_tp_dir"),
+                    offset: CHUNK_SIZE as u32,
+                    size: 32,
+                    recursive_size: 32,
+                },
+            ],
+            dir_bundle_raw,
+            use_murmur: true,
+        };
+        let idx_bytes = idx.serialize().unwrap();
+        fs::write(b2_dir.join("_.index.bin"), &idx_bytes).unwrap();
+
+        // 1) Multi-prefix + multi-ext (with and without leading dot) must skip corrupt chunk cleanly!
+        let r1 = cmd_list_paths(
+            &game_dir,
+            &bak_dir,
+            "metadata/effects/,art/particles/",
+            "epk,.mat",
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(r1["ok"], true);
+        assert_eq!(r1["count"], 3);
+        assert_eq!(r1["from_pristine_backup"], false);
+        assert_eq!(
+            r1["paths"],
+            serde_json::json!([
+                "art/particles/blood_splat.mat",
+                "metadata/effects/spells/fireball.epk",
+                "metadata/effects/spells/ice_nova.epk"
+            ])
+        );
+
+        // 2) --limit truncation
+        let r2 = cmd_list_paths(&game_dir, &bak_dir, "metadata/effects/", "", Some(2), false).unwrap();
+        assert_eq!(r2["count"], 2);
+        assert_eq!(r2["total_matched"], 3);
+        assert_eq!(r2["truncated"], true);
+
+        // 3) Unmatched prefix returns empty Ok (not Err!) even with corrupt chunk present
+        let r3 = cmd_list_paths(&game_dir, &bak_dir, "nonexistent/prefix/", ".epk", None, false).unwrap();
+        assert_eq!(r3["ok"], true);
+        assert_eq!(r3["count"], 0);
+
+        // 4) Prefers orig_index.bin when present!
+        fs::write(bak_dir.join("orig_index.bin"), &idx_bytes).unwrap();
+        let r4 = cmd_list_paths(&game_dir, &bak_dir, "art/2dart/fonts/", ".ttf", None, false).unwrap();
+        assert_eq!(r4["from_pristine_backup"], true);
+        assert_eq!(r4["paths"], serde_json::json!(["art/2dart/fonts/fontin-regular.ttf"]));
+
+        let _ = fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn test_console_xml_patch_and_keep_en_item_names() {
+        // 1) Console XML patching across all 3 font presets (UTF-16LE BOM + idempotency!)
+        let sample_console_xml = concat!(
+            "<?xml version=\"1.0\"?>\r\n",
+            "<Props id=\"PathOfExile\" inherits=\"Metadata/UI/UISettings.xml\">\r\n",
+            "\t<Font id=\"VerySmall\"     typeface=\"Fontin\"           size=\"24\"/>\r\n",
+            "\t<Font id=\"VerySmallSC\"   typeface=\"Fontin Smallcaps\" size=\"24\"/>\r\n",
+            "\t<Font id=\"NormalSC\"      typeface=\"Fontin Smallcaps\" size=\"33\"/>\r\n",
+            "</Props>\r\n",
+        );
+        let raw_console = encode_text_with_encoding(sample_console_xml, TextEncoding::Utf16LeBom);
+        for font in ["cn_serif", "noto_sc", "vanilla_tc"] {
+            let patched = patch_uisettings_console_xml(&raw_console, font).unwrap();
+            let patched_twice = patch_uisettings_console_xml(&patched, font).unwrap();
+            assert_eq!(patched, patched_twice, "console XML patch must be idempotent for {}", font);
+            let (txt, enc) = detect_and_decode_text(&patched).unwrap();
+            assert_eq!(enc, TextEncoding::Utf16LeBom);
+            assert!(!txt.contains("typeface=\"Fontin\""));
+            assert!(!txt.contains("typeface=\"Fontin Smallcaps\""));
+            assert!(txt.contains("<FallbackFont id=\"CJK\""));
+            if font == "cn_serif" {
+                assert!(txt.contains("FZFWZhuZiAOldMinchoD_POE2 D"));
+            } else if font == "noto_sc" {
+                assert!(txt.contains("typeface=\"Noto Sans SC\""));
+            } else {
+                assert!(txt.contains("typeface=\"Noto Sans CJK TC\""));
+            }
+        }
+
+        // 2) Full `apply-global-zh --keep-en-item-names` copies vanilla EN baseitemtypes/words/mods
+        //    directly into `data/balance/traditional chinese/` while still translating clientstrings & patching console XML!
+        let base_tmp = env::temp_dir().join(format!(
+            "poe2lab_keep_en_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let game_dir = base_tmp.join("game");
+        let b2_dir = game_dir.join("Bundles2");
+        let bak_dir = base_tmp.join("bak");
+        let dump_dir = base_tmp.join("dump");
+        let out_dir = base_tmp.join("out");
+        let gl_path = base_tmp.join("gl.json");
+        fs::create_dir_all(b2_dir.join("Content")).unwrap();
+        fs::create_dir_all(&bak_dir).unwrap();
+        fs::write(&gl_path, r#"{"char_map":{"傷":"伤","額":"额","體":"体"},"var_len_phrases":{},"equal_len_phrases":{}}"#).unwrap();
+
+        let write_u16z = |out: &mut Vec<u8>, s: &str| {
+            for u in s.encode_utf16() {
+                out.extend_from_slice(&u.to_le_bytes());
+            }
+            out.extend_from_slice(&0u16.to_le_bytes());
+        };
+        let mut lang_dat = Vec::new();
+        lang_dat.extend_from_slice(&4u32.to_le_bytes());
+        for (id, s1, s2, s3) in [
+            (0u32, "English", "English", "en"),
+            (6u32, "Traditional Chinese", "繁體中文", "zh-TW"),
+            (7u32, "Simplified Chinese", "简体中文", "zh-CN"),
+            (10u32, "Japanese", "日本語", "ja-JP"),
+        ] {
+            lang_dat.extend_from_slice(&id.to_le_bytes());
+            write_u16z(&mut lang_dat, s1);
+            write_u16z(&mut lang_dat, s2);
+            write_u16z(&mut lang_dat, s3);
+            write_u16z(&mut lang_dat, "");
+            lang_dat.extend_from_slice(&[0u8; 12]);
+        }
+        let ui_txt = encode_text_with_encoding(
+            concat!(
+                "\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhCN\" \"Art/Textures/FlagIcons/4K/zhCN.dds\" 0 0 64 42\r\n",
+                "\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhTW\" \"Art/Textures/FlagIcons/4K/zhTW.dds\" 0 0 64 42\r\n",
+            ),
+            TextEncoding::Utf16LeNoBom,
+        );
+        let tc_xml = encode_text_with_encoding(
+            "<?xml version=\"1.0\"?>\r\n<Props id=\"PathOfExile\" inherits=\"Metadata/UI/UISettings.xml\">\r\n\t<Font id=\"Normal\" typeface=\"Noto Sans CJK TC\" size=\"38\"/>\r\n</Props>\r\n",
+            TextEncoding::Utf16LeBom,
+        );
+        let en_bit = make_test_datc64(&["Mirror of Kalandra"]);
+        let tc_bit = make_test_datc64(&["卡蘭德的魔鏡"]);
+        let en_words = make_test_datc64(&["Headhunter"]);
+        let tc_words = make_test_datc64(&["獵首"]);
+        let en_mods = make_test_datc64(&["Tyrannical"]);
+        let tc_mods = make_test_datc64(&["暴虐的"]);
+        let en_cs = make_test_datc64(&["Extra Damage"]);
+        let tc_cs = make_test_datc64(&["額外傷害"]);
+
+        let files_spec: Vec<(&str, Vec<u8>)> = vec![
+            ("data/balance/languages.dat", lang_dat),
+            ("art/uiimages1.txt", ui_txt),
+            ("metadata/ui/uisettings.traditional chinese.xml", tc_xml),
+            ("metadata/ui/uisettings.console.xml", raw_console),
+            ("data/balance/baseitemtypes.datc64", en_bit.clone()),
+            ("data/balance/traditional chinese/baseitemtypes.datc64", tc_bit),
+            ("data/balance/words.datc64", en_words.clone()),
+            ("data/balance/traditional chinese/words.datc64", tc_words),
+            ("data/balance/mods.datc64", en_mods.clone()),
+            ("data/balance/traditional chinese/mods.datc64", tc_mods),
+            ("data/balance/clientstrings.datc64", en_cs),
+            ("data/balance/traditional chinese/clientstrings.datc64", tc_cs),
+        ];
+
+        let mut base_raw = Vec::new();
+        let mut file_recs = Vec::new();
+        let mut dir_slice = Vec::new();
+        for (vp, data) in &files_spec {
+            let off = base_raw.len() as u32;
+            let sz = data.len() as u32;
+            base_raw.extend_from_slice(data);
+            file_recs.push(FileRec {
+                path_hash: murmur_hash_64a(vp),
+                bundle_index: 0,
+                offset: off,
+                size: sz,
+            });
+            dir_slice.extend_from_slice(&1u32.to_le_bytes());
+            dir_slice.extend_from_slice(vp.as_bytes());
+            dir_slice.push(0u8);
+        }
+        fs::write(
+            b2_dir.join("Content").join("base.bundle.bin"),
+            encode_bundle_uncompressed_kraken(&base_raw).unwrap(),
+        )
+        .unwrap();
+        let idx = BundleIndex {
+            bundles: vec![BundleRec {
+                name: "Content/base".into(),
+                uncompressed_size: base_raw.len() as u32,
+            }],
+            files: file_recs,
+            dirs: vec![DirRec {
+                path_hash: MURMUR_EMPTY_HASH,
+                offset: 0,
+                size: dir_slice.len() as u32,
+                recursive_size: dir_slice.len() as u32,
+            }],
+            dir_bundle_raw: encode_bundle_uncompressed_kraken(&dir_slice).unwrap(),
+            use_murmur: true,
+        };
+        fs::write(b2_dir.join("_.index.bin"), idx.serialize().unwrap()).unwrap();
+
+        let res = cmd_apply_global_zh(
+            &game_dir,
+            &bak_dir,
+            "zh_cn_full",
+            "native_zhtw",
+            "cn_serif",
+            Some(&gl_path),
+            Some(&dump_dir),
+            false,
+            false,
+            true, // --keep-en-item-names!
+            &PatchMetaArgs::default(),
+        )
+        .unwrap();
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["keep_en_item_names"], true);
+        assert_eq!(res["uisettings_patched"], true);
+        assert_eq!(res["uisettings_console_patched"], true);
+        assert_eq!(res["en_item_tables_copied"].as_array().unwrap().len(), 3);
+
+        // Verify live extracted files: item/word/mod tables are exact EN bytes; clientstrings is SC; console XML is cn_serif!
+        cmd_extract(
+            &game_dir,
+            &bak_dir,
+            &out_dir,
+            &[
+                "data/balance/traditional chinese/baseitemtypes.datc64".into(),
+                "data/balance/traditional chinese/words.datc64".into(),
+                "data/balance/traditional chinese/mods.datc64".into(),
+                "data/balance/traditional chinese/clientstrings.datc64".into(),
+                "metadata/ui/uisettings.console.xml".into(),
+            ],
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(fs::read(out_dir.join("data/balance/traditional chinese/baseitemtypes.datc64")).unwrap(), en_bit);
+        assert_eq!(fs::read(out_dir.join("data/balance/traditional chinese/words.datc64")).unwrap(), en_words);
+        assert_eq!(fs::read(out_dir.join("data/balance/traditional chinese/mods.datc64")).unwrap(), en_mods);
+        // Dump dir must ALSO hold the exact EN baseitemtypes & words!
+        assert_eq!(fs::read(dump_dir.join("data/balance/traditional chinese/baseitemtypes.datc64")).unwrap(), en_bit);
+        assert_eq!(fs::read(dump_dir.join("data/balance/traditional chinese/words.datc64")).unwrap(), en_words);
+        // Clientstrings translated to SC!
+        let cs_bytes = fs::read(out_dir.join("data/balance/traditional chinese/clientstrings.datc64")).unwrap();
+        let cs_tbl = Datc64Table::parse(&cs_bytes).unwrap();
+        assert_eq!(read_dat_utf16_str(cs_tbl.var_data, cs_tbl.read_u64_cell(0, 0)).unwrap(), "额外伤害");
+        // Console XML patched with cn_serif!
+        let (cxml, _) = detect_and_decode_text(&fs::read(out_dir.join("metadata/ui/uisettings.console.xml")).unwrap()).unwrap();
+        assert!(cxml.contains("FZFWZhuZiAOldMinchoD_POE2 D"));
+        assert!(!cxml.contains("typeface=\"Fontin\""));
 
         let _ = fs::remove_dir_all(&base_tmp);
     }

@@ -138,6 +138,9 @@ MAP_EN_TO_CN: dict[str, str] = {
     "shrine hideout": "神殿藏身处",
     "felled hideout": "伐木藏身处",
     "dreadnought hideout": "无畏舰藏身处",
+    "estate hideout": "庄园藏身处",
+    "farmlands hideout": "农田藏身处",
+    "prison hideout": "监狱藏身处",
     "ziggurat refuge": "金字塔避难所",
     "ziggurat encampment": "金字塔营地",
     "clearfell encampment": "清风营地",
@@ -208,16 +211,20 @@ MAP_EN_TO_CN: dict[str, str] = {
     "bastille": "堡垒",
     "beach": "海滩",
     "burial bog": "葬泥沼泽",
+    "cabaret": "歌舞厅",
     "canyon": "大峡谷",
     "caverns": "幽暗洞穴",
     "cenotes": "天然井",
     "cliffside": "崖壁",
+    "cloister": "修道院",
+    "colony": "殖民地",
     "colosseum": "竞技场",
     "conduit": "魔力导管",
     "crater": "陨石坑",
     "creekside": "溪畔",
     "deserted": "荒芜之地",
     "derelict mansion": "废弃庄园",
+    "domicile": "居所",
     "dunes": "沙丘",
     "estuary": "河口",
     "excavation": "挖掘场",
@@ -227,6 +234,7 @@ MAP_EN_TO_CN: dict[str, str] = {
     "fractured lake": "破裂之湖",
     "fungal hollow": "菌丝洞穴",
     "gardens": "花园",
+    "ghetto": "贫民窟",
     "glacier": "冰川",
     "graveyard": "墓地",
     "grimhaven": "阴森避风港",
@@ -240,6 +248,7 @@ MAP_EN_TO_CN: dict[str, str] = {
     "lair": "兽穴",
     "marsh": "湿地",
     "mausoleum": "陵墓",
+    "mezzanine": "夹层",
     "mineshaft": "矿道",
     "molten vault": "熔岩宝库",
     "necropolis": "冥城",
@@ -248,6 +257,7 @@ MAP_EN_TO_CN: dict[str, str] = {
     "overgrown": "蔓生遗迹",
     "peninsula": "半岛",
     "plateau": "高原",
+    "plaza": "广场",
     "promenade": "林荫道",
     "quarry": "采石场",
     "ramparts": "城墙",
@@ -255,6 +265,7 @@ MAP_EN_TO_CN: dict[str, str] = {
     "ruins": "废墟",
     "sanctuary": "圣殿",
     "scrublands": "灌木荒原",
+    "septic": "污浊池",
     "sewers": "下水道",
     "shore": "海岸",
     "shrine": "神祠",
@@ -275,6 +286,7 @@ MAP_EN_TO_CN: dict[str, str] = {
     "wasteland": "荒原",
     "waterways": "水路",
     "wetlands": "湿地荒原",
+    "wharf": "码头",
     "woodland": "林地",
     # 剧情常见区
     "clearfell": "清风旷野",
@@ -1376,6 +1388,26 @@ def _registry_poe2_roots() -> list[Path]:
                         continue
         except Exception:
             pass
+
+    # 扫描 Epic Games Launcher 清单，覆盖自定义盘符的 Epic PathOfExile2 安装目录
+    try:
+        epic_manifests = Path(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests")
+        if epic_manifests.is_dir():
+            import json as _json
+            for item_f in epic_manifests.glob("*.item"):
+                try:
+                    meta = _json.loads(item_f.read_text(encoding="utf-8", errors="ignore"))
+                    dn = str(meta.get("DisplayName") or meta.get("AppName") or "").lower()
+                    loc = str(meta.get("InstallLocation") or "").strip()
+                    if loc and ("path of exile 2" in dn or "pathofexile2" in dn):
+                        lp = Path(loc)
+                        if (lp / "PathOfExile2" / "Bundles2").is_dir() and not (lp / "Bundles2").is_dir():
+                            _add(lp / "PathOfExile2")
+                        _add(lp)
+                except Exception:
+                    continue
+    except Exception:
+        pass
     return roots
 
 
@@ -1435,13 +1467,15 @@ def _steam_library_roots() -> list[Path]:
 
 
 def _candidate_log_files_in_dir(game_dir: Path) -> list[Path]:
-    """在给定游戏目录下检查所有常见 PoE2 日志子路径（含国际服/WeGame/韩服/子目录）。"""
+    """在给定游戏目录下检查所有常见 PoE2 日志子路径（含国际服/Epic/WeGame/韩服/子目录）。"""
     out: list[Path] = []
     for rel in (
         Path("logs") / "Client.txt",
         Path("Logs") / "Client.txt",
         Path("logs") / "KakaoClient.txt",
         Path("logs") / "Client_CN.txt",
+        Path("PathOfExile2") / "logs" / "Client.txt",
+        Path("PathOfExile2") / "Logs" / "Client.txt",
         Path("Client") / "logs" / "Client.txt",
         Path("x64") / "logs" / "Client.txt",
         Path("Client.txt"),
@@ -1486,32 +1520,95 @@ _GLOBAL_DISK_FILES = (
     "steam_api64.dll",
     "PathOfExileSteam.exe",
     "PathOfExile_x64Steam.exe",
+    "PathOfExileEGS.exe",
     "PathOfExileEpic.exe",
     "PathOfExile_x64Epic.exe",
     "EOSSDK-Win64-Shipping.dll",
     "PackCheck.exe",
-    "Client.exe",
     "PathOfExile.exe",
 )
+
+
+def read_cn_client_version(game_dir: str | Path) -> str:
+    """读取腾讯国服客户端 `TCLS\\mmog_data.xml` 中的 `<Version>` 版本号；缺失或非国服目录返回空串。"""
+    raw = str(game_dir or "").strip()
+    if not raw:
+        return ""
+    try:
+        root = Path(raw)
+        if not root.is_dir():
+            return ""
+        xml_path = root / "TCLS" / "mmog_data.xml"
+        if not xml_path.is_file():
+            # 兼容大小写或嵌套子目录
+            tcls_dir = next((ch for ch in root.iterdir() if ch.is_dir() and ch.name.lower() == "tcls"), None)
+            if tcls_dir is not None:
+                xml_path = next(
+                    (f for f in tcls_dir.iterdir() if f.is_file() and f.name.lower() == "mmog_data.xml"),
+                    xml_path,
+                )
+        if not xml_path.is_file():
+            return ""
+        raw_bytes = xml_path.read_bytes()
+        text = ""
+        if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = raw_bytes.decode("utf-16", errors="ignore")
+        else:
+            for enc in ("utf-8-sig", "gb18030", "latin-1"):
+                try:
+                    text = raw_bytes.decode(enc)
+                    break
+                except Exception:
+                    continue
+        if not text:
+            return ""
+        try:
+            import xml.etree.ElementTree as ET
+
+            root_el = ET.fromstring(text.strip())
+            for el in root_el.iter():
+                tag_name = str(el.tag or "").rsplit("}", 1)[-1].strip().lower()
+                if tag_name == "version" and (el.text or "").strip():
+                    return (el.text or "").strip()
+                if tag_name in ("versioninfo", "mmog_data", "root"):
+                    attr_v = el.attrib.get("Version") or el.attrib.get("version") or ""
+                    if attr_v.strip():
+                        return attr_v.strip()
+        except Exception:
+            pass
+        m = re.search(r"<\s*Version\s*>\s*([^<\r\n]+?)\s*<\s*/\s*Version\s*>", text, re.I)
+        if m:
+            return m.group(1).strip()
+        m_attr = re.search(r'\bVersion\s*=\s*["\']([^"\']+)["\']', text, re.I)
+        if m_attr:
+            return m_attr.group(1).strip()
+    except Exception:
+        pass
+    return ""
 
 
 def classify_poe2_dir_realm(game_dir: str) -> str:
     """磁盘真实指纹优先的《流放之路 2》目录服区识别：返回 'cn' / 'global' / 'unknown'。
 
-    修复国际服放在中文路径（如 D:\\流放之路2\\、E:\\游戏\\流放之路降临国际服）被误判为国服的问题：
-    1. 目录在磁盘存在时，严格以客户端真实文件指纹为唯一依据（腾讯 ACE/WeGame/TCLS/rail_api64.dll 等 vs
-       国际服 Content.ggpk/steam_api64.dll/PathOfExileSteam.exe/PathOfExile.exe 或无腾讯特征的 Bundles2）；
-    2. 仅当路径不在本机磁盘存在时才回退路径关键词，且只认平台特征（wegame/rail_apps/tgp/2002052/腾讯游戏 vs
-       steamapps/epic games/grinding gear games），绝不因路径含「流放之路」「降临」等中文名误判为国服！
+    修复国际服（Steam/Epic，含带 `Bundles2/HighQ` 或中文路径）被误判为国服的问题：
+    (a) 优先检查 100% 明确的国服独有指纹（Client_CN.txt / _CN_DISK_ENTRIES / Bundles2/{Tencent,WeGame,Simplified Chinese} / rail_api/wegame/tgp_game/tenprotect/anticheatexpert/tenio）-> 'cn'；
+        绝不把 `Bundles2/HighQ` 当作国服指纹（Steam 国际服同样含 Bundles2/HighQ！）；
+    (b) 再检查 100% 明确的国际服独有指纹（steam_api64.dll / PathOfExileSteam.exe / PathOfExileEGS.exe / EOSSDK-Win64-Shipping.dll / Content.ggpk / PackCheck.exe / PathOfExile_x64Epic.exe / PathOfExile.exe）-> 'global'；
+    (c) 其次回退平台路径或无国服指纹的 Bundles2/_.index.bin。
     """
     raw = str(game_dir or "").strip()
     if not raw:
         return "unknown"
 
-    # 第一优先级：磁盘真实客户端文件指纹（100% 免疫中文文件夹路径误判）
+    # 第一优先级：磁盘真实客户端文件指纹（100% 免疫中文文件夹路径与 Bundles2/HighQ 误判）
     try:
         p = Path(raw)
         if p.is_dir():
+            # 支持 Epic 包装目录自动下探至 PathOfExile2\Bundles2
+            if not (p / "Bundles2").is_dir() and (p / "PathOfExile2" / "Bundles2").is_dir():
+                p = p / "PathOfExile2"
+
+            # (a) 明确国服独有指纹 -> 'cn'
             if (p / "logs" / "Client_CN.txt").is_file():
                 return "cn"
             for marker in _CN_DISK_ENTRIES:
@@ -1519,24 +1616,27 @@ def classify_poe2_dir_realm(game_dir: str) -> str:
                     return "cn"
             has_bundles = (p / "Bundles2" / "_.index.bin").is_file() or (p / "Bundles2").is_dir()
             if has_bundles:
-                for cn_b2_sub in ("HighQ", "Tencent", "WeGame", "Simplified Chinese"):
+                for cn_b2_sub in ("Tencent", "WeGame", "Simplified Chinese"):
                     if (p / "Bundles2" / cn_b2_sub).exists():
                         return "cn"
-                try:
-                    for ch in p.iterdir():
-                        cn_nm = ch.name.lower()
-                        if any(tok in cn_nm for tok in ("rail_user_data", "rail_api", "wegame", "tgp_game", "tenprotect", "anticheatexpert", "tenio")):
-                            return "cn"
-                except Exception:
-                    pass
+            try:
+                for ch in p.iterdir():
+                    cn_nm = ch.name.lower()
+                    if any(tok in cn_nm for tok in ("rail_user_data", "rail_api", "wegame", "tgp_game", "tenprotect", "anticheatexpert", "tenio")):
+                        return "cn"
+            except Exception:
+                pass
+
+            # (b) 明确国际服独有指纹 -> 'global'
             for gfile in _GLOBAL_DISK_FILES:
                 if (p / gfile).is_file():
                     return "global"
-            # 若目录位于明确腾讯平台路径（WeGameApps / rail_apps / tgp / 2002052 / 2002320 / 腾讯游戏）且不含国际服文件指纹，则判为国服！
+
+            # (c) 若目录位于明确腾讯平台路径且不含国际服文件指纹，则判为国服
             low_existing = raw.replace("/", "\\").lower()
             if any(k in low_existing for k in ("wegame", "rail_apps", "\\tgp\\", "2002052", "2002320", "腾讯游戏")):
                 return "cn"
-            # 真实存在的 PoE2 Bundles2 目录且完全不含上述 20+ 项腾讯国服必备组件及平台路径 -> 必为国际服（Steam/Epic/自定义中文目录）
+            # 真实存在的 PoE2 Bundles2 目录且完全不含上述腾讯国服组件及平台路径 -> 必为国际服（Steam/Epic/自定义中文目录）
             if (p / "Bundles2" / "_.index.bin").is_file():
                 return "global"
     except Exception:
@@ -1595,7 +1695,11 @@ def detect_client_txt_paths(
         r"Program Files\Grinding Gear Games\Path of Exile 2\logs\Client.txt",
         r"Grinding Gear Games\Path of Exile 2\logs\Client.txt",
         r"Program Files\Epic Games\Path of Exile 2\logs\Client.txt",
+        r"Program Files\Epic Games\PathOfExile2\logs\Client.txt",
+        r"Program Files (x86)\Epic Games\Path of Exile 2\logs\Client.txt",
+        r"Program Files (x86)\Epic Games\PathOfExile2\logs\Client.txt",
         r"Epic Games\Path of Exile 2\logs\Client.txt",
+        r"Epic Games\PathOfExile2\logs\Client.txt",
         r"WeGameApps\rail_apps\流放之路：降临\logs\Client.txt",
         r"WeGameApps\rail_apps\流放之路降临\logs\Client.txt",
         r"WeGameApps\rail_apps\流放之路2\logs\Client.txt",
@@ -1648,6 +1752,9 @@ def detect_client_txt_paths(
 
     # 3) 全盘常见安装目录与 WeGame rail_apps 动态子目录扫描
     scan_parent_rels = (
+        r"Program Files\Epic Games",
+        r"Program Files (x86)\Epic Games",
+        r"Epic Games",
         r"WeGameApps\rail_apps",
         r"WeGame\rail_apps",
         r"TGP\rail_apps",
