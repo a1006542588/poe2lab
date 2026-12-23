@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
 import { SegmentedControl } from './UiKit';
@@ -12,7 +13,26 @@ import {
   IconSearch,
   IconUser,
 } from './Icons';
-import type { Realm } from '../types/ipc';
+import type { OverlayLabel, Realm } from '../types/ipc';
+
+const QUICK_HOTKEYS: Array<{
+  key: string;
+  fallback: string;
+  label: string;
+  desc: string;
+  overlay?: OverlayLabel;
+  cmd?: string;
+}> = [
+  { key: 'price_check', fallback: 'Ctrl+D', label: '悬停极速查价', desc: '鼠标指装备按快捷键，秒查实时行情与均价', overlay: 'price_popup' },
+  { key: 'market_search', fallback: 'Alt+S', label: '游戏内中文市集', desc: '零注入直连官方市集，纯中文筛选词缀', overlay: 'market_overlay' },
+  { key: 'watchlist_toggle', fallback: 'Alt+M', label: '多物品行情看板', desc: '实时追踪通货、预兆、碑牌涨跌与改价', overlay: 'watchlist_overlay' },
+  { key: 'map_hud', fallback: 'Alt+H', label: '透明刷图计时 HUD', desc: '实时显示单图计时、场均速度与收益', overlay: 'hud_overlay' },
+  { key: 'expedition_overlay', fallback: 'Alt+F', label: '炸坟最优引爆助手', desc: '自动识别并标出 ①②③ 最优顺序与红牌避雷', overlay: 'expedition_overlay' },
+  { key: 'hud_lock', fallback: 'Alt+L', label: '锁定/解锁穿透', desc: '切换透明浮窗鼠标穿透，防止刷图误触' },
+  { key: 'hideout', fallback: 'F5', label: '一键回藏身处', desc: '游戏内自动发送 /hideout', cmd: '/hideout' },
+  { key: 'reload_filter', fallback: 'F6', label: '一键重载过滤', desc: '游戏内自动发送 /reloaditemfilter', cmd: '/reloaditemfilter' },
+  { key: 'toggle_show', fallback: 'F9', label: '隐藏/呼出主窗口', desc: '随时收起到托盘或切回主控台' },
+];
 
 export function TopBar() {
   const {
@@ -20,11 +40,13 @@ export function TopBar() {
     config,
     market,
     auth,
+    hotkeyStats,
     updateInfo,
     checkingUpdate,
     poesessidWaitingRealm,
     startOneClickPoesessid,
     patchConfig,
+    setActiveNav,
     setOnboardingOpen,
     setLoginModalOpen,
     setUpdateModalOpen,
@@ -33,9 +55,24 @@ export function TopBar() {
     pushToast,
   } = useAppStore();
 
+  const [hkOpen, setHkOpen] = useState(false);
+  const hkWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!hkOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (hkWrapRef.current && !hkWrapRef.current.contains(e.target as Node)) {
+        setHkOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [hkOpen]);
+
   const realm: Realm = (config?.realm === 'cn' ? 'cn' : 'global');
   const activeCookie = realm === 'cn' ? config?.cn_poesessid : config?.global_poesessid;
   const hasCookie = Boolean(activeCookie && activeCookie.trim().length >= 16);
+  const hookAlive = Boolean(hotkeyStats?.dll_loaded && (hotkeyStats?.stats?.hook_alive ?? 1) !== 0);
 
   const d2e = market?.d2e ?? (realm === 'cn' ? 210 : 186);
   const d2c = market?.d2c ?? (realm === 'cn' ? 70 : 62);
@@ -118,6 +155,126 @@ export function TopBar() {
       </div>
 
       <div class="topbar-right">
+        {/* Prominent Interactive Global Hotkeys Cheat-Sheet Pill */}
+        <div ref={hkWrapRef} style={{ position: 'relative' }}>
+          <button
+            type="button"
+            class={`top-pill ${hkOpen ? 'gold' : ''}`}
+            style={{
+              borderColor: hkOpen ? 'var(--gold)' : 'rgba(230, 184, 106, 0.35)',
+              color: 'var(--gold)',
+              fontWeight: 600,
+            }}
+            onClick={() => setHkOpen((v) => !v)}
+            title="查看全部游戏内全局快捷键，支持一键测试呼出浮窗"
+          >
+            <span class={`dot ${hookAlive ? 'dot-ok' : 'dot-warn'}`} />
+            <span>⌨ 快捷键 ({config?.hotkeys?.price_check || 'Ctrl+D'})</span>
+          </button>
+
+          {hkOpen && (
+            <div
+              style={{
+                position: 'absolute',
+                right: 0,
+                top: 'calc(100% + 8px)',
+                width: 410,
+                background: 'rgba(13, 16, 23, 0.98)',
+                border: '1px solid rgba(230, 184, 106, 0.45)',
+                borderRadius: 12,
+                boxShadow: '0 18px 46px rgba(0, 0, 0, 0.65)',
+                padding: 14,
+                zIndex: 9999,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--gold)' }}>
+                    游戏内全局快捷键速查
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+                    {hookAlive ? '✅ 原生 Rust 底层钩子已激活（仅游戏内生效）' : '⚠ 热键钩子未就绪，建议以管理员运行'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => {
+                    setHkOpen(false);
+                    setActiveNav('settings');
+                  }}
+                >
+                  自定义键位 →
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {QUICK_HOTKEYS.map((item) => {
+                  const combo = config?.hotkeys?.[item.key] || item.fallback;
+                  return (
+                    <div
+                      key={item.key}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '6px 9px',
+                        borderRadius: 7,
+                        background: 'rgba(255,255,255,0.03)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-1)' }}>{item.label}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{item.desc}</div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <kbd
+                          class="mono"
+                          style={{
+                            padding: '2px 7px',
+                            borderRadius: 5,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            background: 'rgba(230, 184, 106, 0.14)',
+                            color: 'var(--gold)',
+                            border: '1px solid rgba(230, 184, 106, 0.35)',
+                          }}
+                        >
+                          {combo}
+                        </kbd>
+                        {item.overlay && (
+                          <button
+                            type="button"
+                            class="btn btn-sm btn-ghost"
+                            style={{ padding: '2px 6px', fontSize: 11 }}
+                            onClick={() => {
+                              api.toggleOverlayWindow(item.overlay!);
+                              setHkOpen(false);
+                            }}
+                          >
+                            呼出
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {realm === 'cn' && (
+                <div class="notice notice-warn" style={{ fontSize: 11.5, padding: '7px 10px' }}>
+                  腾讯国服请以<strong>管理员身份运行</strong>并关闭 WeGame 官方 AI 助手热键冲突。
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           class="top-pill"

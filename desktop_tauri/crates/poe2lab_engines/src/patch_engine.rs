@@ -219,6 +219,20 @@ impl BundleToolClient {
     where
         F: FnMut(PatchProgressEvent),
     {
+        self.apply_with_conflict(stage_dir, merge, preserve_zh, None, on_progress)
+    }
+
+    pub fn apply_with_conflict<F>(
+        &self,
+        stage_dir: &Path,
+        merge: bool,
+        preserve_zh: bool,
+        conflict_mode: Option<&str>,
+        on_progress: F,
+    ) -> Result<BundleToolResult, String>
+    where
+        F: FnMut(PatchProgressEvent),
+    {
         let mut args = vec![
             "--stage-dir".into(),
             stage_dir.to_string_lossy().into_owned(),
@@ -228,6 +242,10 @@ impl BundleToolClient {
         }
         if preserve_zh {
             args.push("--preserve-zh".into());
+        }
+        if let Some(cm) = conflict_mode.map(str::trim).filter(|s| !s.is_empty()) {
+            args.push("--conflict-mode".into());
+            args.push(cm.to_string());
         }
         self.run_subcommand("apply", &args, on_progress)
     }

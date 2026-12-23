@@ -23,9 +23,12 @@ function initMarketRealmUI() {
   if (calib) calib.classList.toggle("show", isCn);
   const portal = document.getElementById("mkt-trade-portal");
   if (portal) {
+    const activeLg = isCn
+      ? (MARKET_LAST_RES?.cn_live?.league || "瓦尔克拉斯征服者")
+      : (MARKET_LAST_RES?.league || "Conquerors of Wraeclast");
     portal.href = isCn
-      ? "https://poe.game.qq.com/trade2/search/poe2/"
-      : "https://www.pathofexile.com/trade2/search/poe2/";
+      ? `https://poe.game.qq.com/trade2/search/poe2/${encodeURIComponent(activeLg)}`
+      : `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(activeLg)}`;
     portal.textContent = isCn ? "腾讯国服官方集市 ↗" : "国际服官方集市 ↗";
   }
   const savedDe = localStorage.getItem("poe2_cn_de_rate");
@@ -73,16 +76,34 @@ function onCnCalibChange() {
   if (MARKET_LAST_RES) renderMarketTable(MARKET_LAST_RES);
 }
 
-function openTradeSearch(nameCn, nameEn) {
+function openTradeSearch(nameCn, nameEn, category = "") {
   const isCn = MARKET_REALM === "cn";
   const copyTxt = isCn ? (nameCn || nameEn) : (nameEn || nameCn);
   if (copyTxt && navigator.clipboard) {
     navigator.clipboard.writeText(copyTxt).catch(() => {});
   }
-  const url = isCn
-    ? "https://poe.game.qq.com/trade2/search/poe2/"
-    : "https://www.pathofexile.com/trade2/search/poe2/";
-  window.open(url, "_blank", "noopener");
+  const activeLg = isCn
+    ? (MARKET_LAST_RES?.cn_live?.league || "瓦尔克拉斯征服者")
+    : (MARKET_LAST_RES?.league || "Conquerors of Wraeclast");
+  const baseHost = isCn
+    ? "https://poe.game.qq.com/trade2/search/poe2"
+    : "https://www.pathofexile.com/trade2/search/poe2";
+  const qName = (copyTxt || "").trim();
+  if (!qName) {
+    window.open(`${baseHost}/${encodeURIComponent(activeLg)}`, "_blank", "noopener");
+    return;
+  }
+  const catLow = String(category || "").toLowerCase();
+  const isUnique = catLow.includes("unique") || catLow.includes("传奇") || catLow.includes("暗金");
+  const queryObj = {
+    query: {
+      status: { option: isCn ? "securable" : "available" },
+      ...(isUnique ? { name: qName } : { type: qName }),
+    },
+    sort: { price: "asc" },
+  };
+  const qParam = encodeURIComponent(JSON.stringify(queryObj));
+  window.open(`${baseHost}/${encodeURIComponent(activeLg)}?q=${qParam}`, "_blank", "noopener");
 }
 
 async function ensureMarketLoaded() {
@@ -185,6 +206,15 @@ function renderMarketTable(res) {
   const thE = document.getElementById("mkt-th-e");
   if (thD) thD.textContent = isCn ? (hasCnLive ? "国服神圣" : "参考神圣") : "神圣价";
   if (thE) thE.textContent = isCn ? (hasCnLive ? "国服崇高" : "参考崇高") : "崇高价";
+  const portal = document.getElementById("mkt-trade-portal");
+  if (portal) {
+    const activeLg = isCn
+      ? (cnLive.league || "瓦尔克拉斯征服者")
+      : (res.league || "Conquerors of Wraeclast");
+    portal.href = isCn
+      ? `https://poe.game.qq.com/trade2/search/poe2/${encodeURIComponent(activeLg)}`
+      : `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(activeLg)}`;
+  }
 
   if (!tbody) return;
   const items = res.items || [];
@@ -222,7 +252,7 @@ function renderMarketTable(res) {
         <td class="mono-num" style="white-space:nowrap">${dispC.toFixed(1)} 混沌</td>
         <td class="mono-num" style="white-space:nowrap">${dispE.toFixed(1)} 崇高</td>
         <td class="${chCls}" style="white-space:nowrap">${chTxt}</td>
-        <td style="white-space:nowrap"><button class="btn" style="padding:3px 8px;font-size:11.5px;white-space:nowrap" onclick="openTradeSearch('${escAttr(it.name_cn || "")}','${escAttr(it.name_en || "")}')">${tradeBtnTxt}</button></td>
+        <td style="white-space:nowrap"><button class="btn" style="padding:3px 8px;font-size:11.5px;white-space:nowrap" onclick="openTradeSearch('${escAttr(it.name_cn || "")}','${escAttr(it.name_en || "")}','${escAttr(it.category || "")}')">${tradeBtnTxt}</button></td>
       </tr>`;
   }).join("");
 }

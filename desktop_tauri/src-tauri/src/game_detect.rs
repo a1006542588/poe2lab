@@ -6,7 +6,7 @@
 //!   Global Steam/Epic/Standalone clients also contain `Bundles2/HighQ`.
 //! - Uses unambiguous CN markers vs unambiguous Global markers.
 
-use chrono::NaiveDateTime;
+use chrono::{Local, NaiveDateTime, TimeZone};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -52,10 +52,13 @@ const CN_UNAMBIGUOUS_ENTRIES: &[&str] = &[
 ];
 
 /// Unambiguous CN Bundles2 subdirectories (explicitly EXCLUDES `HighQ`!).
-const CN_BUNDLES2_SUBDIRS: &[&str] = &["Tencent", "WeGame", "Simplified Chinese"];
+/// Note: `Simplified Chinese` is checked ONLY AFTER strict Global launcher files
+/// (`steam_api64.dll`, `EOSSDK-Win64-Shipping.dll`, `Content.ggpk`, etc.) so a Global
+/// client with a third-party Chinese translation patch is NEVER misclassified as CN!
+const CN_STRICT_BUNDLES2_SUBDIRS: &[&str] = &["Tencent", "WeGame"];
 
-/// Unambiguous Global client files (Steam / Epic / GGG Standalone).
-const GLOBAL_UNAMBIGUOUS_FILES: &[&str] = &[
+/// Strict Global platform launcher files (NEVER present in Tencent WeGame CN installs).
+const GLOBAL_STRICT_PLATFORM_FILES: &[&str] = &[
     "steam_api64.dll",
     "PathOfExileSteam.exe",
     "PathOfExile_x64Steam.exe",
@@ -65,14 +68,32 @@ const GLOBAL_UNAMBIGUOUS_FILES: &[&str] = &[
     "EOSSDK-Win64-Shipping.dll",
     "Content.ggpk",
     "PackCheck.exe",
+];
+
+/// Fallback Global exe files (also present on CN, so checked only after CN checks).
+const GLOBAL_FALLBACK_FILES: &[&str] = &[
     "PathOfExile.exe",
     "PathOfExile_x64.exe",
 ];
+
+/// Detailed client classification result distinguishing Official Standalone (GGG),
+/// Steam, Epic, and Tencent CN WeGame cleanly.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClientDirClassification {
+    pub path: String,
+    pub realm: String,          // "global" | "cn" | "unknown"
+    pub client_type: String,    // "official" | "steam" | "epic" | "wegame" | "unknown"
+    pub launcher: String,       // "官方客户端 (GGG)" | "Steam" | "Epic" | "WeGame" | "Unknown"
+    pub launcher_label: String, // e.g. "国际服 · 官方独立端 (GGG)" / "国际服 · Steam" / "国际服 · Epic" / "腾讯国服 · WeGame"
+    pub storage_mode: String,   // "ggpk" | "bundles2" | "unknown"
+    pub cn_version: Option<String>,
+}
 
 /// Returns `"cn"`, `"global"`, or `"unknown"` for a PoE2 installation directory.
 ///
 /// Guarantees:
 /// - Never misclassifies Global Steam/Epic/Standalone installs that contain `Bundles2/HighQ`.
+/// - Never misclassifies Global Steam/Epic/Standalone installs that contain a 3rd-party `Bundles2/Simplified Chinese` folder.
 /// - Never misclassifies Global installs located under Chinese folder names (e.g. `D:\流放之路2\`).
 pub fn classify_poe2_dir_realm(game_dir: &str) -> &'static str {
     let raw = game_dir.trim();
@@ -83,6 +104,7 @@ pub fn classify_poe2_dir_realm(game_dir: &str) -> &'static str {
 
     // Priority 1: Real on-disk file fingerprints
     if p.is_dir() {
+        // 1A: Unambiguous Tencent WeGame CN client files/directories (NEVER on Global)
         if p.join("logs").join("Client_CN.txt").is_file() {
             return "cn";
         }
@@ -93,7 +115,7 @@ pub fn classify_poe2_dir_realm(game_dir: &str) -> &'static str {
         }
         let b2 = p.join("Bundles2");
         if b2.is_dir() {
-            for cn_sub in CN_BUNDLES2_SUBDIRS {
+            for cn_sub in CN_STRICT_BUNDLES2_SUBDIRS {
                 if b2.join(cn_sub).exists() {
                     return "cn";
                 }
@@ -115,12 +137,18 @@ pub fn classify_poe2_dir_realm(game_dir: &str) -> &'static str {
             }
         }
 
-        for gfile in GLOBAL_UNAMBIGUOUS_FILES {
+        // 1B: Strict Global platform markers (Steam / Epic / GGG Standalone Content.ggpk + PackCheck)
+        // Checked BEFORE `Bundles2/Simplified Chinese` so 3rd-party zh patches on Steam/Epic NEVER flip realm to CN!
+        if p.join(".egstore").is_dir() {
+            return "global";
+        }
+        for gfile in GLOBAL_STRICT_PLATFORM_FILES {
             if p.join(gfile).is_file() {
                 return "global";
             }
         }
 
+        // 1C: Path-based WeGame markers or Bundles2/Simplified Chinese (only if NOT Steam/Epic/GGPK)
         let low_existing = raw.replace('/', "\\").to_lowercase();
         if low_existing.contains("wegame")
             || low_existing.contains("rail_apps")
@@ -131,7 +159,16 @@ pub fn classify_poe2_dir_realm(game_dir: &str) -> &'static str {
         {
             return "cn";
         }
+        if b2.join("Simplified Chinese").exists() {
+            return "cn";
+        }
 
+        // 1D: Fallback Global executables / loose Bundles2
+        for gfile in GLOBAL_FALLBACK_FILES {
+            if p.join(gfile).is_file() {
+                return "global";
+            }
+        }
         if b2.join("_.index.bin").is_file() {
             return "global";
         }
@@ -160,6 +197,33 @@ pub fn classify_poe2_dir_realm(game_dir: &str) -> &'static str {
         return "global";
     }
     "unknown"
+}
+
+pub fn classify_poe2_dir_detail(game_dir: &str) -> ClientDirClassification {
+    let realm = classify_poe2_dir_realm(game_dir).to_string();
+    let p = Path::new(game_dir.trim());
+    let (client_type, launcher, launcher_label) = infer_launcher_details(p, &realm);
+    let storage_mode = if p.join("Content.ggpk").is_file() {
+        "ggpk".to_string()
+    } else if p.join("Bundles2").join("_.index.bin").is_file() || p.join("Bundles2").is_dir() {
+        "bundles2".to_string()
+    } else {
+        "unknown".to_string()
+    };
+    let cn_version = if realm == "cn" {
+        read_cn_client_version(game_dir)
+    } else {
+        None
+    };
+    ClientDirClassification {
+        path: game_dir.trim().to_string(),
+        realm,
+        client_type,
+        launcher,
+        launcher_label,
+        storage_mode,
+        cn_version,
+    }
 }
 
 pub fn classify_client_txt_realm(path_str: &str) -> &'static str {
@@ -436,10 +500,13 @@ fn detect_running_poe2_dirs() -> Vec<PathBuf> {
 pub struct GameInstallation {
     pub path: String,
     pub realm: String,
+    pub client_type: String,
+    pub launcher: String,
+    pub launcher_label: String,
+    pub storage_mode: String,
     pub client_txt: Option<String>,
     pub cn_version: Option<String>,
     pub has_bundles2: bool,
-    pub launcher: String,
 }
 
 fn is_valid_poe2_game_dir(dir: &Path) -> bool {
@@ -489,28 +556,98 @@ fn find_client_txt_in_dir(dir: &Path) -> Option<PathBuf> {
     None
 }
 
-fn infer_launcher(dir: &Path, realm: &str) -> String {
+fn infer_launcher_details(dir: &Path, realm: &str) -> (String, String, String) {
     if realm == "cn" {
-        return "WeGame".to_string();
+        return (
+            "wegame".to_string(),
+            "WeGame".to_string(),
+            "腾讯国服 · WeGame".to_string(),
+        );
     }
-    if dir.join("steam_api64.dll").is_file() || dir.join("PathOfExileSteam.exe").is_file() {
-        return "Steam".to_string();
+    if dir.join("steam_api64.dll").is_file()
+        || dir.join("PathOfExileSteam.exe").is_file()
+        || dir.join("PathOfExile_x64Steam.exe").is_file()
+    {
+        return (
+            "steam".to_string(),
+            "Steam".to_string(),
+            "国际服 · Steam".to_string(),
+        );
     }
     if dir.join("EOSSDK-Win64-Shipping.dll").is_file()
         || dir.join("PathOfExileEGS.exe").is_file()
         || dir.join("PathOfExileEpic.exe").is_file()
         || dir.join("PathOfExile_x64Epic.exe").is_file()
+        || dir.join(".egstore").is_dir()
     {
-        return "Epic".to_string();
+        return (
+            "epic".to_string(),
+            "Epic".to_string(),
+            "国际服 · Epic".to_string(),
+        );
+    }
+    if dir.join("Content.ggpk").is_file() || dir.join("PackCheck.exe").is_file() {
+        return (
+            "official".to_string(),
+            "官方独立端 (GGG)".to_string(),
+            "国际服 · 官方独立端 (GGG)".to_string(),
+        );
     }
     let low = dir.to_string_lossy().to_lowercase();
     if low.contains("steam") {
-        "Steam".to_string()
-    } else if low.contains("epic") {
-        "Epic".to_string()
+        (
+            "steam".to_string(),
+            "Steam".to_string(),
+            "国际服 · Steam".to_string(),
+        )
+    } else if low.contains("epic") || low.contains("egs") {
+        (
+            "epic".to_string(),
+            "Epic".to_string(),
+            "国际服 · Epic".to_string(),
+        )
+    } else if realm == "global" {
+        (
+            "official".to_string(),
+            "官方独立端 (GGG)".to_string(),
+            "国际服 · 官方独立端 (GGG)".to_string(),
+        )
     } else {
-        "Standalone".to_string()
+        (
+            "unknown".to_string(),
+            "未知客户端".to_string(),
+            "未识别客户端类型".to_string(),
+        )
     }
+}
+
+fn scan_epic_manifests() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let base = PathBuf::from(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests");
+    if let Ok(rd) = fs::read_dir(&base) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("item")).unwrap_or(false) {
+                if let Ok(raw) = fs::read_to_string(&p) {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        let dn = v.get("DisplayName").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+                        let app = v.get("AppName").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+                        let loc = v.get("InstallLocation").and_then(|x| x.as_str()).unwrap_or("").trim();
+                        if !loc.is_empty()
+                            && (dn.contains("path of exile 2")
+                                || dn.contains("pathofexile2")
+                                || app.contains("poe2")
+                                || loc.to_lowercase().contains("pathofexile2")
+                                || loc.to_lowercase().contains("path of exile 2"))
+                        {
+                            out.push(PathBuf::from(loc));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(windows)]
@@ -643,8 +780,9 @@ pub fn detect_poe2_installations(extra_dirs: &[String]) -> Vec<GameInstallation>
     }
     candidate_dirs.extend(detect_running_poe2_dirs());
 
-    // 2) Registry & Steam VDF
+    // 2) Registry, Epic Launcher Manifests & Steam VDF
     let (reg_roots, mut vdfs) = registry_poe2_roots();
+    candidate_dirs.extend(scan_epic_manifests());
     vdfs.push(PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf"));
     vdfs.push(PathBuf::from(r"C:\Program Files\Steam\steamapps\libraryfolders.vdf"));
 
@@ -693,6 +831,11 @@ pub fn detect_poe2_installations(extra_dirs: &[String]) -> Vec<GameInstallation>
         r"流放之路：降临",
     ];
     let scan_parents = [
+        r"Program Files (x86)\Grinding Gear Games",
+        r"Program Files\Grinding Gear Games",
+        r"Grinding Gear Games",
+        r"Program Files\Epic Games",
+        r"Program Files (x86)\Epic Games",
         r"WeGameApps\rail_apps",
         r"WeGame\rail_apps",
         r"TGP\rail_apps",
@@ -778,15 +921,25 @@ pub fn detect_poe2_installations(extra_dirs: &[String]) -> Vec<GameInstallation>
         };
         let has_bundles2 = Path::new(&canon).join("Bundles2").join("_.index.bin").is_file()
             || Path::new(&canon).join("Bundles2").is_dir();
-        let launcher = infer_launcher(Path::new(&canon), &realm);
+        let storage_mode = if Path::new(&canon).join("Content.ggpk").is_file() {
+            "ggpk".to_string()
+        } else if has_bundles2 {
+            "bundles2".to_string()
+        } else {
+            "unknown".to_string()
+        };
+        let (client_type, launcher, launcher_label) = infer_launcher_details(Path::new(&canon), &realm);
 
         results.push(GameInstallation {
             path: canon,
             realm,
+            client_type,
+            launcher,
+            launcher_label,
+            storage_mode,
             client_txt,
             cn_version,
             has_bundles2,
-            launcher,
         });
     }
 
@@ -1012,6 +1165,20 @@ static MAP_EN_TO_CN: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|| {
         ("waterways", "水路"),
         ("wetlands", "湿地荒原"),
         ("woodland", "林地"),
+        // Campaign towns & internal PoE2 area codes
+        ("g1_town", "清风营地"),
+        ("g1 town", "清风营地"),
+        ("g2_town", "阿杜拉商队"),
+        ("g2 town", "阿杜拉商队"),
+        ("g3_town", "金字塔营地"),
+        ("g3 town", "金字塔营地"),
+        ("g4_town", "金司马区"),
+        ("g4 town", "金司马区"),
+        ("g5_town", "奥瑞亚港口"),
+        ("g5 town", "奥瑞亚港口"),
+        ("endgame_town", "异界庇护所"),
+        ("endgame town", "异界庇护所"),
+        ("g1_1", "河岸"),
         // Campaign zones (Act 1-5)
         ("clearfell", "清风旷野"),
         ("mud burrow", "泥潭巢穴"),
@@ -1143,9 +1310,11 @@ pub struct LogSnapshot {
     pub path: String,
     pub detected_paths: Vec<String>,
     pub current_zone: String,
+    pub zone_start_ts: f64,
     pub in_map: bool,
     pub active_run: Option<ActiveMapRun>,
     pub run_count: usize,
+    pub total_map_sec: u64,
     pub avg_sec: u64,
     pub fast_sec: u64,
     pub maps_per_hour: f64,
@@ -1322,7 +1491,14 @@ pub fn parse_log_lines(
         let Ok(dt) = NaiveDateTime::parse_from_str(ts_str, "%Y/%m/%d %H:%M:%S") else {
             continue;
         };
-        let ts = dt.and_utc().timestamp() as f64;
+        // CRITICAL FIX: Client.txt timestamps are written in LOCAL system time (e.g. UTC+8),
+        // NOT UTC! Using `and_utc()` shifted `start_ts` +8h into the future, causing elapsed_sec = 0 always!
+        let ts = Local
+            .from_local_datetime(&dt)
+            .earliest()
+            .or_else(|| Local.from_local_datetime(&dt).latest())
+            .map(|ldt| ldt.timestamp() as f64)
+            .unwrap_or_else(|| dt.and_utc().timestamp() as f64);
 
         if let Some(gc) = GEN_AREA_RE.captures(msg) {
             pending_area_lvl = gc.get(1).and_then(|m| m.as_str().parse().ok()).unwrap_or(0);
@@ -1465,9 +1641,11 @@ pub fn parse_log_lines(
         path: String::new(),
         detected_paths: Vec::new(),
         current_zone: if cur_zone.is_empty() { "等待进入游戏区域".to_string() } else { cur_zone },
+        zone_start_ts: cur_zone_start,
         in_map: active_run.is_some(),
         active_run,
         run_count,
+        total_map_sec,
         avg_sec,
         fast_sec,
         maps_per_hour,
@@ -1694,6 +1872,28 @@ mod tests {
     }
 
     #[test]
+    fn classify_global_with_third_party_simplified_chinese_is_still_global() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("Path of Exile 2 Steam");
+        fs::create_dir_all(root.join("Bundles2").join("Simplified Chinese")).unwrap();
+        fs::write(root.join("Bundles2").join("_.index.bin"), b"idx").unwrap();
+        fs::write(root.join("steam_api64.dll"), b"dll").unwrap();
+        let detail = classify_poe2_dir_detail(&root.to_string_lossy());
+        assert_eq!(detail.realm, "global");
+        assert_eq!(detail.client_type, "steam");
+
+        let dir_ggg = tempdir().unwrap();
+        let root_ggg = dir_ggg.path().join("官方客户端");
+        fs::create_dir_all(&root_ggg).unwrap();
+        fs::write(root_ggg.join("Content.ggpk"), b"ggpk").unwrap();
+        fs::write(root_ggg.join("PackCheck.exe"), b"exe").unwrap();
+        let d_ggg = classify_poe2_dir_detail(&root_ggg.to_string_lossy());
+        assert_eq!(d_ggg.realm, "global");
+        assert_eq!(d_ggg.client_type, "official");
+        assert_eq!(d_ggg.storage_mode, "ggpk");
+    }
+
+    #[test]
     fn parse_log_lines_handles_act5_maps_hideouts_deaths_whispers() {
         let sample = vec![
             r#"2026/12/20 20:00:00 100 1a [INFO Client 1] : You have entered Oriath Hideout."#,
@@ -1706,15 +1906,35 @@ mod tests {
             r#"2026/12/20 20:07:30 550 1a [INFO Client 1] : You have entered Karui Shores Hideout."#,
         ];
 
-        let snap = parse_log_lines(&sample, Some(1797797300.0), 180.0, 5.0, 35.0);
+        let end_local = Local
+            .from_local_datetime(&NaiveDateTime::parse_from_str("2026/12/20 20:08:20", "%Y/%m/%d %H:%M:%S").unwrap())
+            .earliest()
+            .unwrap()
+            .timestamp() as f64;
+        let snap = parse_log_lines(&sample, Some(end_local), 180.0, 5.0, 35.0);
         assert_eq!(snap.current_zone, "卡鲁海岸藏身处");
         assert!(!snap.in_map);
         assert_eq!(snap.total_deaths, 1);
         assert_eq!(snap.detected_character, "ExileAlpha");
         assert_eq!(snap.trade_whisper_count, 1);
         assert_eq!(snap.run_count, 2);
+        assert!(snap.total_map_sec > 200);
         assert_eq!(snap.recent_runs[1].zone_cn, "奥瑞亚广场");
         assert_eq!(snap.recent_runs[1].tier, 15);
         assert!(snap.net_div > 0.0);
+
+        // Verify live in-map elapsed_sec ticks properly in local timezone!
+        let active_sample = vec![
+            r#"2026/12/20 20:00:00 100 1a [INFO Client 1] Generating level 79 area "MapOriathSquare""#,
+            r#"2026/12/20 20:00:02 102 1a [INFO Client 1] : You have entered Oriath Square."#,
+        ];
+        let after_95s = Local
+            .from_local_datetime(&NaiveDateTime::parse_from_str("2026/12/20 20:01:37", "%Y/%m/%d %H:%M:%S").unwrap())
+            .earliest()
+            .unwrap()
+            .timestamp() as f64;
+        let snap_live = parse_log_lines(&active_sample, Some(after_95s), 180.0, 5.0, 35.0);
+        assert!(snap_live.in_map);
+        assert_eq!(snap_live.active_run.as_ref().unwrap().elapsed_sec, 95);
     }
 }

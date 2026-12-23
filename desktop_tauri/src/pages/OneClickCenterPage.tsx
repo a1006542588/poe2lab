@@ -84,7 +84,7 @@ function makeIniPreset(preset: 'balanced' | 'high_fps' | 'ultra_potato_juiced'):
 }
 
 export function OneClickCenterPage() {
-  const { config, market, patchProgress, patchConfig, pushToast, setActiveNav, setWorkshopTab } = useAppStore();
+  const { config, market, hotkeyStats, patchProgress, patchConfig, pushToast, setActiveNav, setWorkshopTab } = useAppStore();
 
   const realm = config?.realm === 'cn' ? 'cn' : 'global';
   const activeGameDir =
@@ -98,6 +98,15 @@ export function OneClickCenterPage() {
   );
   const [patchBusy, setPatchBusy] = useState(false);
   const [inspectMsg, setInspectMsg] = useState('');
+  const [patchAlert, setPatchAlert] = useState<{
+    kind: 'ok' | 'warn' | 'err';
+    title: string;
+    detail: string;
+    suggestion?: string;
+    conflictRequired?: boolean;
+    thirdPartyBundles?: string[];
+  } | null>(null);
+  const [detectedClientLabel, setDetectedClientLabel] = useState('');
 
   // Card 2: Filter & 5 Female Voices state
   const [filterPreset, setFilterPreset] = useState<FilterPresetId>(
@@ -129,6 +138,22 @@ export function OneClickCenterPage() {
   }, [realm]);
 
   useEffect(() => {
+    if (!activeGameDir.trim()) {
+      setDetectedClientLabel('');
+      return;
+    }
+    api
+      .classifyGameDir(activeGameDir)
+      .then((cls: any) => {
+        if (cls?.launcher_label) {
+          const st = cls.storage_mode === 'ggpk' ? 'Content.ggpk' : cls.storage_mode === 'bundles2' ? 'Bundles2' : '';
+          setDetectedClientLabel(st ? `${cls.launcher_label} (${st})` : cls.launcher_label);
+        }
+      })
+      .catch(() => {});
+  }, [activeGameDir]);
+
+  useEffect(() => {
     if (!config || hydratedRef.current) return;
     hydratedRef.current = true;
     if (config.filter_preset_id) setFilterPreset(config.filter_preset_id as FilterPresetId);
@@ -138,22 +163,49 @@ export function OneClickCenterPage() {
 
   const previewTiers = buildDefaultTiersForTheme(filterTheme);
 
-  async function handleInstallPatch() {
+  async function handleInstallPatch(conflictMode?: 'update' | 'overwrite') {
     if (!activeGameDir.trim()) {
       pushToast('请先在顶部「新手引导」或「设置」中选择游戏安装根目录。', 'err');
       return;
     }
     setPatchBusy(true);
+    setPatchAlert(null);
     try {
       const running = await api.checkPoe2Running(activeGameDir);
       if (running?.running) {
-        pushToast(`检测到游戏进程正在运行 (${running.matched_processes.join(', ')})，请先关闭游戏再安装补丁。`, 'err');
+        const msg = `检测到游戏进程正在运行 (${running.matched_processes.join(', ')})，请先完全关闭游戏再安装补丁。`;
+        setPatchAlert({ kind: 'err', title: '请先退出游戏进程', detail: msg });
+        pushToast(msg, 'err');
         return;
       }
-      const res = await api.patchApplyBundle(activeGameDir, patchPreset, config?.price_patch_options || {});
-      pushToast(res?.message || '客户端补丁一键安装完成！', res?.ok === false ? 'err' : 'ok');
+      const opts = {
+        ...(config?.price_patch_options || {}),
+        ...(conflictMode ? { conflict_mode: conflictMode } : {}),
+      };
+      const res: any = await api.patchApplyBundle(activeGameDir, patchPreset, opts);
+      if (res?.ok === false) {
+        const isConflict = Boolean(res?.conflict_required || res?.error_code === 'third_party_conflict');
+        setPatchAlert({
+          kind: isConflict ? 'warn' : 'err',
+          title: isConflict ? '检测到其他第三方补丁冲突' : '补丁安装未成功（详细原因如下）',
+          detail: res?.error || res?.message || '补丁写入失败',
+          suggestion: res?.suggestion,
+          conflictRequired: isConflict,
+          thirdPartyBundles: res?.third_party_bundles || [],
+        });
+        pushToast(res?.error || res?.message || '补丁写入失败', 'err');
+      } else {
+        setPatchAlert({
+          kind: 'ok',
+          title: '补丁安装完成',
+          detail: res?.message || '客户端补丁一键安装完成！',
+        });
+        pushToast(res?.message || '客户端补丁一键安装完成！', 'ok');
+      }
     } catch (err: any) {
-      pushToast(`安装失败：${String(err)}`, 'err');
+      const msg = String(err);
+      setPatchAlert({ kind: 'err', title: '补丁安装异常', detail: msg });
+      pushToast(`安装失败：${msg}`, 'err');
     } finally {
       setPatchBusy(false);
     }
@@ -165,10 +217,20 @@ export function OneClickCenterPage() {
       return;
     }
     setPatchBusy(true);
+    setPatchAlert(null);
     try {
-      const res = await api.patchSyncPricesOnly(activeGameDir);
+      const res: any = await api.patchSyncPricesOnly(activeGameDir);
+      if (res?.ok === false) {
+        setPatchAlert({
+          kind: 'err',
+          title: '2 秒极速刷价失败',
+          detail: res?.error || res?.message || '刷价失败',
+          suggestion: res?.suggestion,
+        });
+      }
       pushToast(res?.message || '2 秒极速刷新客户端市价完成！', res?.ok === false ? 'err' : 'ok');
     } catch (err: any) {
+      setPatchAlert({ kind: 'err', title: '刷价失败', detail: String(err) });
       pushToast(`刷价失败：${String(err)}`, 'err');
     } finally {
       setPatchBusy(false);
@@ -181,14 +243,14 @@ export function OneClickCenterPage() {
       return;
     }
     try {
-      const res = await api.patchInspectGame(activeGameDir);
+      const res: any = await api.patchInspectGame(activeGameDir);
       if (res?.message) {
         setInspectMsg(res.message);
       } else if (res?.ok) {
-        const realmText = res.realm === 'cn' ? '腾讯国服' : '国际服';
+        const label = res.launcher_label || (res.realm === 'cn' ? '腾讯国服 · WeGame' : '国际服');
         const runText = res.poe2_running ? '（⚠ 游戏正在运行，请先关闭后再安装补丁）' : '（进程未运行，可安全写入）';
         const bakCount = Array.isArray(res.backups) ? res.backups.length : 0;
-        setInspectMsg(`✅ ${realmText}客户端体检通过${runText} · 历史备份 ${bakCount} 份`);
+        setInspectMsg(`✅ ${label} 体检通过${runText} · 历史备份 ${bakCount} 份`);
       } else {
         setInspectMsg(res?.error || '未检测到有效 Bundles2 / Content.ggpk 客户端结构，请检查目录。');
       }
@@ -299,6 +361,65 @@ export function OneClickCenterPage() {
         description="面向日常玩家的一站式开玩台：选好补丁、过滤女声、团战稳帧和游戏内浮窗，全部一键部署即可进图。"
       />
 
+      {/* PROMINENT IN-GAME HOTKEYS QUICK CHEAT-SHEET STRIP */}
+      <section
+        class="panel"
+        style={{
+          padding: '10px 14px',
+          background: 'linear-gradient(90deg, rgba(230, 184, 106, 0.08), rgba(56, 189, 248, 0.06))',
+          borderColor: 'rgba(230, 184, 106, 0.35)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span
+              class={`dot ${hotkeyStats?.dll_loaded ? 'dot-ok' : 'dot-warn'}`}
+              title={hotkeyStats?.dll_loaded ? '原生 Rust 热键钩子运行中' : '热键钩子未就绪'}
+            />
+            <strong style={{ fontSize: 13, color: 'var(--gold)' }}>游戏内快捷键速查</strong>
+            <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+              {realm === 'cn' ? '（国服建议右键管理员运行 + 关 WeGame AI 助手热键）' : '（仅在 PoE2 游戏前台生效，可点击直接呼出）'}
+            </span>
+          </div>
+          <button type="button" class="btn btn-sm btn-ghost" onClick={() => setActiveNav('settings')}>
+            修改热键 →
+          </button>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+          {[
+            { k: config?.hotkeys?.price_check || 'Ctrl+D', label: '悬停查价', overlay: 'price_popup' as OverlayLabel },
+            { k: config?.hotkeys?.market_search || 'Alt+S', label: '中文市集', overlay: 'market_overlay' as OverlayLabel },
+            { k: config?.hotkeys?.watchlist_toggle || 'Alt+M', label: '行情看板', overlay: 'watchlist_overlay' as OverlayLabel },
+            { k: config?.hotkeys?.map_hud || 'Alt+H', label: '刷图计时HUD', overlay: 'hud_overlay' as OverlayLabel },
+            { k: config?.hotkeys?.expedition_overlay || 'Alt+F', label: '炸坟助手', overlay: 'expedition_overlay' as OverlayLabel },
+            { k: config?.hotkeys?.hideout || 'F5', label: '回藏身处' },
+            { k: config?.hotkeys?.reload_filter || 'F6', label: '重载过滤' },
+            { k: config?.hotkeys?.toggle_show || 'F9', label: '隐藏/呼出' },
+          ].map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              class="chip"
+              style={{
+                padding: '4px 9px',
+                fontSize: 12,
+                borderColor: 'rgba(230, 184, 106, 0.28)',
+                background: 'rgba(13, 16, 23, 0.65)',
+              }}
+              onClick={() => {
+                if (item.overlay) api.toggleOverlayWindow(item.overlay);
+                else pushToast(`游戏内按 ${item.k} 即可触发「${item.label}」`, 'info');
+              }}
+            >
+              <kbd class="mono" style={{ color: 'var(--gold)', fontWeight: 700, marginRight: 5 }}>
+                {item.k}
+              </kbd>
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       {/* CARD 1: Client Patch One-Click Install */}
       <section class="panel panel-gold">
         <div class="panel-head">
@@ -368,7 +489,7 @@ export function OneClickCenterPage() {
           <button
             type="button"
             class="btn btn-primary btn-lg"
-            onClick={handleInstallPatch}
+            onClick={() => handleInstallPatch()}
             disabled={patchBusy}
           >
             <IconRocket size={16} />
@@ -383,9 +504,16 @@ export function OneClickCenterPage() {
             <IconZap size={15} />
             2 秒仅刷市价
           </button>
-          <span class="mono" style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 'auto' }}>
-            目标目录：{activeGameDir || '未设置游戏目录'}
-          </span>
+          <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+            {detectedClientLabel && (
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--emerald)' }}>
+                已识别：{detectedClientLabel}
+              </span>
+            )}
+            <span class="mono" style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+              目标目录：{activeGameDir || '未设置游戏目录'}
+            </span>
+          </div>
         </div>
 
         {patchProgress && (
@@ -400,7 +528,57 @@ export function OneClickCenterPage() {
           </div>
         )}
 
-        {inspectMsg && <div class="notice notice-ok">{inspectMsg}</div>}
+        {patchAlert && (
+          <div
+            class={`notice ${
+              patchAlert.kind === 'ok'
+                ? 'notice-ok'
+                : patchAlert.kind === 'warn'
+                ? 'notice-warn'
+                : 'notice-danger'
+            }`}
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <div>
+              <strong>{patchAlert.title}：</strong>
+              <span>{patchAlert.detail}</span>
+            </div>
+            {patchAlert.suggestion && (
+              <div style={{ fontSize: 12, opacity: 0.92 }}>处理建议：{patchAlert.suggestion}</div>
+            )}
+            {patchAlert.thirdPartyBundles && patchAlert.thirdPartyBundles.length > 0 && (
+              <div class="mono" style={{ fontSize: 11.5, opacity: 0.85 }}>
+                检测到的第三方资源包：{patchAlert.thirdPartyBundles.slice(0, 6).join(', ')}
+              </div>
+            )}
+            {patchAlert.conflictRequired && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-primary"
+                  disabled={patchBusy}
+                  onClick={() => handleInstallPatch('update')}
+                >
+                  兼容叠加安装（保留原第三方补丁）
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-danger"
+                  disabled={patchBusy}
+                  onClick={() => handleInstallPatch('overwrite')}
+                >
+                  纯净覆盖重建（剥离第三方冲突）
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {inspectMsg && (
+          <div class={`notice ${inspectMsg.startsWith('⚠') ? 'notice-warn' : inspectMsg.startsWith('✅') ? 'notice-ok' : 'notice-danger'}`}>
+            {inspectMsg}
+          </div>
+        )}
       </section>
 
       {/* CARD 2: Official Loot Filter & 5 Original Female Voice Packs */}

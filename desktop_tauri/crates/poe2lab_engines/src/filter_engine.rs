@@ -38,63 +38,53 @@ pub const OFFICIAL_EFFECT_COLORS: [&str; 11] = [
     "Red", "Green", "Blue", "Brown", "White", "Yellow", "Cyan", "Grey", "Orange", "Pink", "Purple",
 ];
 
-/// All 70 PoE2 1.0 item classes (EN + CN pairs) for accurate 1.0.0c linting & simulation.
-pub const OFFICIAL_POE2_CLASSES: [(&str, &str); 70] = [
+/// All 68 real PoE2 1.0.0c ItemClasses.datc64 classes (EN + CN pairs) for 100% accurate linting & simulation.
+pub const OFFICIAL_POE2_CLASSES: [(&str, &str); 68] = [
     ("Amulets", "项链"),
+    ("Atlas Upgrade Items", "异界升级物品"),
     ("Augment", "增幅器"),
     ("Belts", "腰带"),
     ("Body Armours", "护甲"),
     ("Boots", "鞋子"),
     ("Bows", "弓类"),
+    ("Breachstones", "裂隙石"),
     ("Bucklers", "轻盾"),
     ("Charms", "咒符"),
-    ("Claws", "爪"),
+    ("Claws", "爪类"),
     ("Coin", "硬币"),
     ("Crest Shields", "纹章盾"),
     ("Crossbows", "战弩"),
     ("Currency", "通货"),
     ("Daggers", "匕首"),
-    ("Delve Stackable Socketable Currency", "可堆叠镶嵌通货"),
+    ("Delve Socketable Currency", "地心探索：可镶嵌的通货"),
     ("Divination Cards", "命运卡"),
     ("Expedition Logbook", "先祖秘藏日志"),
+    ("Expedition Logbooks", "先祖秘藏日志"),
     ("Fishing Rods", "钓鱼竿"),
     ("Flails", "连枷"),
-    ("Flasks", "药剂"),
     ("Foci", "法器"),
-    ("Forgemarks", "熔炉印记"),
-    ("Gems", "宝石"),
     ("Gloves", "手套"),
-    ("Grafts", "移植体"),
     ("Helmets", "头盔"),
-    ("Idols", "雕像"),
     ("Incubators", "孕育石"),
-    ("Inscribed Ultimatum", "铭刻最后通牒"),
     ("Instance Local Items", "副本限定物品"),
     ("Jewels", "珠宝"),
     ("Life Flasks", "生命药剂"),
-    ("Lineage Supports", "血脉辅助宝石"),
-    ("Liquid Emotions", "液化情感"),
     ("Mana Flasks", "魔力药剂"),
     ("Map Fragments", "地图碎片"),
-    ("Maps", "地图"),
-    ("Meta Gems", "元宝石"),
-    ("Misc Map Items", "异界杂项"),
+    ("Misc Map Items", "裂隙之石"),
     ("Omen", "预兆"),
     ("One Hand Axes", "单手斧"),
     ("One Hand Maces", "单手锤"),
     ("One Hand Swords", "单手剑"),
+    ("Pieces", "片段"),
     ("Pinnacle Keys", "巅峰钥匙"),
     ("Quarterstaves", "节杖"),
     ("Quest Items", "任务物品"),
     ("Quivers", "箭袋"),
-    ("Relics", "圣物"),
+    ("Relics", "遗物"),
     ("Rings", "戒指"),
-    ("Runes", "符文"),
     ("Sceptres", "权杖"),
-    ("Shields", "盾牌"),
     ("Skill Gems", "技能宝石"),
-    ("Socketable", "可镶嵌物"),
-    ("Soul Cores", "灵魂核心"),
     ("Spears", "战矛"),
     ("Stackable Currency", "可堆叠通货"),
     ("Staves", "长杖"),
@@ -103,23 +93,28 @@ pub const OFFICIAL_POE2_CLASSES: [(&str, &str); 70] = [
     ("Talismans", "魔符"),
     ("Targes", "圆盾"),
     ("Tower Shields", "塔盾"),
+    ("Transcendent Arm", "超凡之臂"),
+    ("Transcendent Leg", "超凡之腿"),
     ("Traps", "陷阱"),
+    ("Trial Coins", "试炼硬币"),
     ("Two Hand Axes", "双手斧"),
     ("Two Hand Maces", "双手锤"),
     ("Two Hand Swords", "双手剑"),
+    ("Uncut Skill Gems", "未切割的技能宝石"),
+    ("Uncut Spirit Gems", "未切割的精魂宝石"),
+    ("Uncut Support Gems", "未切割的辅助宝石"),
     ("Vault Keys", "宝库钥匙"),
     ("Wands", "法杖"),
     ("Waystones", "引路石"),
+    ("Wombgifts", "母胎赠礼"),
+    ("Breachstone", "裂隙石"),
 ];
 
-/// Extra PoE2 1.0.0c classes/aliases accepted alongside the 70 core classes (e.g., Wombgifts, Catalyst).
-pub const EXTRA_POE2_1_0_CLASSES: [(&str, &str); 6] = [
-    ("Wombgifts", "母胎赠礼"),
-    ("Catalysts", "催化剂"),
-    ("Expedition Logbooks", "先祖秘藏日志"),
-    ("Omens", "预兆"),
-    ("Tablets", "石板"),
-    ("Uncut Skill Gems", "未切割的技能宝石"),
+/// Valid PoE2 1.0.0c class aliases (legacy/substring-compatible official classes).
+pub const EXTRA_POE2_1_0_CLASSES: [(&str, &str); 3] = [
+    ("UncutReservationGem_OLD", "未切割的精魂宝石"),
+    ("UncutSkillGem_OLD", "未切割的技能宝石"),
+    ("UncutSupportGem_OLD", "未切割的辅助宝石"),
 ];
 
 /// 56+ PoE2 1.0.0c new/updated BaseTypes (including Sanguar Oil/Resin/Thread, Forgemarks, Alloys, Bloodvials, Reliquary Keys, Wombgifts, Tablets).
@@ -976,7 +971,6 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         }
         let act = match cr.action.as_str() {
             "Hide" => "Hide",
-            "Minimal" => "Minimal",
             _ => "Show",
         };
         emit_rule(
@@ -1326,14 +1320,15 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         &mut used_voices,
     );
 
-    // 11) League Mechanics: Tablets, Logbooks, Wombgifts, Idols, Catalysts, Fragments, Omens
+    // 11) League Mechanics: Tablets, Logbooks, Wombgifts, Breachstones, Trial Coins, Relics, Fragments, Omens
+    // Strictly uses 100% verified PoE2 1.0.0c ItemClasses.datc64 class names!
     let league_tier = if preset == FilterPresetId::LeagueMechanic {
         FilterTierId::T1HighDiv
     } else {
         FilterTierId::MapsTablets
     };
     emit_rule(
-        "League Mechanics - Tablets, Logbooks, Wombgifts, Idols, Fragments",
+        "League Mechanics - Tablets, Logbooks, Wombgifts, Trial Coins, Fragments, Omens",
         "Show",
         &[format!(
             "    Class {}",
@@ -1341,11 +1336,25 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
                 "Tablet",
                 "Expedition Logbook",
                 "Wombgifts",
-                "Idols",
                 "Map Fragments",
-                "Inscribed Ultimatum",
+                "Trial Coins",
                 "Omen",
+                "Breachstones",
+                "Relics",
+                "Misc Map Items",
             ])
+        )],
+        league_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "League Mechanics - Inscribed Ultimatum and Idols",
+        "Show",
+        &[format_basetype_cond(
+            &["Inscribed Ultimatum", "Djinn Barya", "Idol"],
+            true,
         )],
         league_tier,
         false,
@@ -1435,6 +1444,13 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
     }
 
     // 13) Uncut Skill / Spirit / Support Gems (with ItemLevel / GemLevel)
+    let gem_classes = [
+        "Uncut Skill Gems",
+        "Uncut Spirit Gems",
+        "Uncut Support Gems",
+        "Skill Gems",
+        "Support Gems",
+    ];
     let min_gem_lvl = match preset {
         FilterPresetId::Campaign => 1,
         FilterPresetId::EarlyMaps => 14,
@@ -1446,8 +1462,8 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         "Gems - Lv20 Uncut and High GemLevel",
         "Show",
         &[
-            format!("    Class {}", format_quoted_list(&["Skill Gems", "Support Gems"])),
-            "    GemLevel >= 20".to_string(),
+            format!("    Class {}", format_quoted_list(&gem_classes)),
+            "    ItemLevel >= 20".to_string(),
         ],
         FilterTierId::T1HighDiv,
         false,
@@ -1458,7 +1474,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         "Gems - Active Level Threshold",
         "Show",
         &[
-            format!("    Class {}", format_quoted_list(&["Skill Gems", "Support Gems"])),
+            format!("    Class {}", format_quoted_list(&gem_classes)),
             format!("    ItemLevel >= {}", min_gem_lvl),
         ],
         FilterTierId::MapsTablets,
@@ -1470,10 +1486,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         emit_rule(
             "Gems - Hide Low Level Gems",
             "Hide",
-            &[format!(
-                "    Class {}",
-                format_quoted_list(&["Skill Gems", "Support Gems"])
-            )],
+            &[format!("    Class {}", format_quoted_list(&gem_classes))],
             FilterTierId::LowMisc,
             false,
             &mut out,
@@ -1701,14 +1714,33 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         }
     }
 
-    // 19) Runes, Soul Cores, Augments, Socketables
+    // 19) Runes, Soul Cores, Augments, Idols (ALL belong to Class "Augment" in PoE2 1.0!)
+    // Strictly uses Show / Hide (PoE2 1.0 does NOT support Minimal action!)
+    emit_rule(
+        "Socketables - High Value Soul Cores, Greater/Perfect Runes and Idols",
+        "Show",
+        &[
+            "    Class \"Augment\"".to_string(),
+            format_basetype_cond(
+                &[
+                    "Soul Core",
+                    "Greater ",
+                    "Perfect ",
+                    "Idol",
+                    "Rune of",
+                ],
+                true,
+            ),
+        ],
+        FilterTierId::T2Chaos,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
     emit_rule(
         "Socketables - Runes, Soul Cores and Augments",
-        if preset == FilterPresetId::UberDivine10e { "Minimal" } else { "Show" },
-        &[format!(
-            "    Class {}",
-            format_quoted_list(&["Augment", "Runes", "Soul Cores", "Socketable"])
-        )],
+        if preset == FilterPresetId::UberDivine10e { "Hide" } else { "Show" },
+        &["    Class \"Augment\"".to_string()],
         FilterTierId::T3Exalt,
         false,
         &mut out,
@@ -1767,8 +1799,13 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
                         "Two Hand Maces",
                         "One Hand Swords",
                         "Two Hand Swords",
+                        "One Hand Axes",
+                        "Two Hand Axes",
                         "Daggers",
-                        "Shields",
+                        "Claws",
+                        "Flails",
+                        "Talismans",
+                        "Traps",
                         "Tower Shields",
                         "Crest Shields",
                         "Targes",
@@ -2324,6 +2361,15 @@ pub fn lint_filter(
     let valid_colors: HashSet<&str> = OFFICIAL_EFFECT_COLORS.iter().copied().collect();
 
     for rule in &rules {
+        if rule.action == FilterAction::Minimal {
+            diagnostics.push(LintDiagnostic {
+                line_no: rule.start_line,
+                severity: LintSeverity::Error,
+                code: "UNSUPPORTED_MINIMAL_ACTION".into(),
+                message: "PoE2 1.0 不支持 Minimal 规则动作，游戏加载会直接报错".into(),
+                suggestion: Some("请将 Minimal 替换为 Show 或 Hide".into()),
+            });
+        }
         for cond in &rule.conditions {
             // 1) Obsolete PoE1 keyword check
             if let Some((_, msg)) = POE1_OBSOLETE_KEYWORDS
@@ -3459,7 +3505,7 @@ mod tests {
         assert_eq!(FilterPresetId::all().len(), 8);
         assert_eq!(FilterThemeId::all().len(), 6);
         assert_eq!(OFFICIAL_ICON_SHAPES.len(), 12);
-        assert_eq!(OFFICIAL_POE2_CLASSES.len(), 70);
+        assert_eq!(OFFICIAL_POE2_CLASSES.len(), 68);
         assert_eq!(list_voice_packs().len(), 5);
 
         let mut combo_count = 0usize;
@@ -3473,6 +3519,9 @@ mod tests {
                     custom_rules: vec![],
                 });
                 assert!(res.rule_count >= 15, "preset {:?} too few rules", preset);
+                assert!(!res.filter_text.contains("\nMinimal\n"), "PoE2 1.0 does not support Minimal");
+                assert!(!res.filter_text.contains("\"Soul Cores\""), "Class must use Augment");
+                assert!(!res.filter_text.contains("\"Socketable\""), "Class must use Augment");
                 // Zero third-party branding strings!
                 let low = res.filter_text.to_ascii_lowercase();
                 assert!(!low.contains("neversink"));

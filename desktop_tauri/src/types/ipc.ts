@@ -127,10 +127,13 @@ export interface AppConfig {
 export interface GameInstallation {
   path: string;
   realm: string;
+  client_type?: 'official' | 'steam' | 'epic' | 'wegame' | 'unknown' | string;
+  launcher: string;
+  launcher_label?: string;
+  storage_mode?: 'ggpk' | 'bundles2' | 'unknown' | string;
   client_txt?: string | null;
   cn_version?: string | null;
   has_bundles2: boolean;
-  launcher: string;
 }
 
 export interface ProcessGuardStatus {
@@ -179,9 +182,11 @@ export interface LogSnapshot {
   path: string;
   detected_paths: string[];
   current_zone: string;
+  zone_start_ts?: number;
   in_map: boolean;
   active_run?: ActiveMapRun | null;
   run_count: number;
+  total_map_sec?: number;
   avg_sec: number;
   fast_sec: number;
   maps_per_hour: number;
@@ -269,13 +274,29 @@ export interface AffinityEntry {
 export interface ParsedModLine {
   raw: string;
   clean: string;
+  display_cn?: string;
   kind: string;
   affix?: string | null;
   tier?: number | null;
   roll_val?: number | null;
   value_grade: 'S' | 'A' | 'B' | 'C' | string;
   stat_id?: string | null;
+  stat_text_cn?: string | null;
+  stat_inverted?: boolean;
   affinity?: AffinityEntry | null;
+}
+
+export interface InstantMarketEstimate {
+  name_cn: string;
+  name_en: string;
+  unit_divine: number;
+  unit_chaos: number;
+  unit_exalted: number;
+  total_divine: number;
+  total_chaos: number;
+  total_exalted: number;
+  stack_size: number;
+  price_source: string;
 }
 
 export interface ParsedClipboardItem {
@@ -285,7 +306,11 @@ export interface ParsedClipboardItem {
   item_class: string;
   rarity: string;
   name: string;
+  name_en?: string;
+  name_cn?: string;
   base_type: string;
+  base_type_en?: string;
+  base_type_cn?: string;
   trade2_category: string;
   is_cn: boolean;
   ilvl: number;
@@ -297,6 +322,7 @@ export interface ParsedClipboardItem {
   unidentified: boolean;
   gem_level: number;
   area_level: number;
+  instant_price?: InstantMarketEstimate | null;
   local_stats: {
     pdps: number;
     edps: number;

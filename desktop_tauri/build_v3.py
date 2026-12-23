@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.0.4"
+APP_VERSION = "3.0.5"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.0.4 紧急修复打补丁后进游戏报错「Error: Version 2 type files are no longer supported!」+ 全面升级应用内一键自动更新：① 8 大先驱碑牌独立底材 `.it` 模板彻底升级为直接克隆原版客户端 PoE2 1.0 `version 3` 模板，并安全扁平化碑牌 CSD 内嵌词条括号，彻底杜绝进游戏报错闪退（此前已报错的玩家升级后点一次「一键安装补丁」即可自动覆盖修复）；② 彻底修复检查更新因 ETag 304 缓存导致旧版误报「当前已是最新版本」的缺陷，新增纯 Rust 流式下载 + SHA-256 校验 + 静默原地升级并自动重启能力；③ 将一键更新入口置顶至顶栏与左侧底栏，启动自动检测新版并同步升级官网至 v3.0 展示！"
+    "v3.0.5 四大高频问题彻底根治：① 国际服三大客户端精准区分（官方独立端 GGG Content.ggpk / Steam / Epic）彻底告别误判国服；补丁注入前自动体检第三方补丁与权限，发现冲突给出明确报错原因并支持「兼容叠加安装」或「纯净覆盖重建」，同时修复 PoE2 1.0 过滤器非法 Class 与 Minimal 导致游戏加载失败的问题并加入写入前语法强校验；② 顶栏与一键安装中心新增高可见「全局快捷键速查条/弹窗」，所有热键一目了然且可一键呼出；③ 彻底修复 Client.txt 本地时区 +8 小时偏移导致刷图计时恒为 00:00 的缺陷，新增 1 秒实时跳动本图计时、累计刷图时长与手动秒表计圈；④ 重构 Ctrl+D 极速查价与 Alt+S 游戏内中文市集（完整接入 9,538 条官方词缀 Stat ID 精准映射、双服中英底材自动互译、EE2 级快捷筛选/滚轮调值/通货秒估与卖家中文装备卡），并同步升级网页版市集直达预填查询！"
 )
 
 

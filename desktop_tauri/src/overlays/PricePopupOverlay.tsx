@@ -1,287 +1,1159 @@
-import { useEffect, useState } from 'preact/hooks';
-import { api, isTauriRuntime, listenEvent } from '../api/tauri';
-import { IconClose, IconCopy, IconSearch } from '../components/Icons';
-import type { ParsedClipboardItem, TradeListingRow, TradeSearchResult } from '../types/ipc';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { api, listenEvent } from '../api/tauri';
+import { IconClose, IconGlobe, IconRefresh, IconSearch } from '../components/Icons';
+import type { ParsedClipboardItem, ParsedModLine, Realm } from '../types/ipc';
 
-const GRADE_ORDER: Record<string, number> = { S: 0, A: 1, B: 2, C: 3 };
-const GRADE_COLOR: Record<string, string> = {
-  S: '#f4d392',
-  A: '#38bdf8',
-  B: '#a5aec0',
-  C: '#6e778b',
+interface ModState {
+  selected: boolean;
+  min: string;
+  max: string;
+}
+
+const RARITY_COLORS: Record<string, string> = {
+  传奇: '#AF6025',
+  稀有: '#E6B86A',
+  魔法: '#60A5FA',
+  通货: '#5EEAD4',
+  宝石: '#38BDF8',
+  普通: '#E2E8F0',
 };
 
-export function PricePopupOverlay() {
-  const [parsed, setParsed] = useState<ParsedClipboardItem | null>(null);
-  const [selectedModIdx, setSelectedModIdx] = useState<Record<number, boolean>>({});
-  const [minValues, setMinValues] = useState<Record<number, string>>({});
-  const [result, setResult] = useState<TradeSearchResult | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [hoveredSeller, setHoveredSeller] = useState<TradeListingRow | null>(null);
-  const [hoveredAffinityIdx, setHoveredAffinityIdx] = useState<number | null>(null);
+const RARITY_OPTIONS: Array<{ val: string; label: string }> = [
+  { val: '', label: '不限稀有度' },
+  { val: 'unique', label: '传奇暗金' },
+  { val: 'rare', label: '稀有黄装' },
+  { val: 'magic', label: '魔法蓝装' },
+  { val: 'normal', label: '普通白装' },
+  { val: 'nonunique', label: '非传奇' },
+];
 
-  async function runParseAndCheck(rawText: string) {
-    const item = await api.parseClipboardItem(rawText);
-    setParsed(item);
-    const defaultSel: Record<number, boolean> = {};
-    const defaultMins: Record<number, string> = {};
-    item.explicits.forEach((m, idx) => {
-      const pick = m.value_grade === 'S' || m.value_grade === 'A';
-      defaultSel[idx] = pick;
-      if (m.roll_val !== null && m.roll_val !== undefined) {
-        defaultMins[idx] = String(Math.floor(m.roll_val * 0.85));
+function rarityCnToTrade(r: string): string {
+  switch (r) {
+    case '传奇':
+      return 'unique';
+    case '稀有':
+      return 'rare';
+    case '魔法':
+      return 'magic';
+    case '普通':
+      return 'normal';
+    default:
+      return '';
+  }
+}
+
+function formatExOrDiv(ex: number, d2e: number): string {
+  if (!Number.isFinite(ex) || ex <= 0) return '--';
+  const div = ex / Math.max(1, d2e || 180);
+  if (div >= 0.9) return `${div >= 10 ? div.toFixed(1) : div.toFixed(2)} D`;
+  return `${Math.round(ex)} E`;
+}
+
+function wheelAdjust(cur: string, deltaY: number, shift: boolean, fallback = 0): string {
+  const n = cur.trim() === '' ? fallback : Number(cur);
+  if (!Number.isFinite(n)) return cur;
+  const step = shift ? 5 : 1;
+  const next = deltaY < 0 ? n + step : n - step;
+  return String(Math.round(next * 10) / 10);
+}
+
+export function PricePopupOverlay() {
+  const [realm, setRealm] = useState<Realm>('global');
+  const [statusOpt, setStatusOpt] = useState<'available' | 'securable' | 'online' | 'any'>('available');
+  const [rawText, setRawText] = useState('');
+  const [parsed, setParsed] = useState<ParsedClipboardItem | null>(null);
+  const [modStates, setModStates] = useState<Record<number, ModState>>({});
+
+  // Editable core item filter chips
+  const [useBase, setUseBase] = useState(true);
+  const [rarityFilter, setRarityFilter] = useState('');
+  const [useIlvl, setUseIlvl] = useState(false);
+  const [ilvlMin, setIlvlMin] = useState('');
+  const [useQuality, setUseQuality] = useState(false);
+  const [qualityMin, setQualityMin] = useState('');
+  const [corruptedOpt, setCorruptedOpt] = useState<'any' | 'false' | 'true'>('any');
+  const [useDps, setUseDps] = useState(false);
+  const [dpsMin, setDpsMin] = useState('');
+  const [useEs, setUseEs] = useState(false);
+  const [esMin, setEsMin] = useState('');
+  const [useSpirit, setUseSpirit] = useState(false);
+  const [spiritMin, setSpiritMin] = useState('');
+
+  // Waystone 4-core stats
+  const [wsTierMin, setWsTierMin] = useState('');
+  const [wsIirMin, setWsIirMin] = useState('');
+  const [wsPackMin, setWsPackMin] = useState('');
+  const [wsRareMin, setWsRareMin] = useState('');
+  const [wsDropMin, setWsDropMin] = useState('');
+
+  const [searching, setSearching] = useState(false);
+  const [result, setResult] = useState<any>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [copiedId, setCopiedId] = useState('');
+  const [hoveredRow, setHoveredRow] = useState<any>(null);
+  const [manualInput, setManualInput] = useState('');
+  const [showPasteBox, setShowPasteBox] = useState(false);
+
+  const realmRef = useRef<Realm>('global');
+  const statusRef = useRef<'available' | 'securable' | 'online' | 'any'>('available');
+
+  useEffect(() => {
+    realmRef.current = realm;
+  }, [realm]);
+  useEffect(() => {
+    statusRef.current = statusOpt;
+  }, [statusOpt]);
+
+  const allMods: ParsedModLine[] = useMemo(() => {
+    if (!parsed) return [];
+    const seen = new Set<string>();
+    const combined: ParsedModLine[] = [];
+    for (const m of [...(parsed.enchants || []), ...(parsed.implicits || []), ...(parsed.explicits || [])]) {
+      const k = `${m.kind}|${m.clean}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        combined.push(m);
       }
+    }
+    return combined;
+  }, [parsed]);
+
+  function initItemState(item: ParsedClipboardItem, activeRealm: Realm) {
+    setParsed(item);
+    setResult(null);
+    setErrorMsg('');
+    setHoveredRow(null);
+
+    const isUnique = item.rarity === '传奇';
+    const isCurrency = item.rarity === '通货' || item.trade2_category === 'currency' || item.trade2_category === 'currency.omen';
+    const isWaystone = item.trade2_category === 'map.waystone';
+    const isTablet = item.trade2_category === 'map.tablet';
+    const isCraftBase = (item.rarity === '普通' || item.rarity === '魔法') && item.ilvl >= 80 && !isWaystone && !isTablet && !isCurrency;
+
+    setUseBase(isUnique || isCurrency || isTablet || isCraftBase || !item.trade2_category);
+    setRarityFilter(isUnique ? 'unique' : isCraftBase ? '' : rarityCnToTrade(item.rarity));
+    setUseIlvl(isCraftBase);
+    setIlvlMin(item.ilvl >= 75 ? String(item.ilvl) : '');
+    setUseQuality(item.quality >= 15);
+    setQualityMin(item.quality > 0 ? String(item.quality) : '');
+    setCorruptedOpt(item.corrupted ? 'true' : 'any');
+
+    const dpsVal = item.local_stats?.total_dps || 0;
+    setUseDps(dpsVal >= 220 && !isUnique);
+    setDpsMin(dpsVal > 0 ? String(Math.floor(dpsVal * 0.88)) : '');
+    const esVal = item.local_stats?.energy_shield || 0;
+    setUseEs(esVal >= 250 && !isUnique);
+    setEsMin(esVal > 0 ? String(Math.floor(esVal * 0.88)) : '');
+    const spiVal = item.local_stats?.spirit || 0;
+    setUseSpirit(spiVal >= 35 && !isUnique);
+    setSpiritMin(spiVal > 0 ? String(Math.floor(spiVal * 0.9)) : '');
+
+    setWsTierMin(isWaystone && item.waystone_tier > 0 ? String(item.waystone_tier) : '');
+    setWsIirMin(isWaystone && item.waystone_stats?.iir >= 20 ? String(Math.floor(item.waystone_stats.iir * 0.85)) : '');
+    setWsPackMin(isWaystone && item.waystone_stats?.packsize >= 15 ? String(Math.floor(item.waystone_stats.packsize * 0.85)) : '');
+    setWsRareMin(isWaystone && item.waystone_stats?.rare_monsters >= 15 ? String(Math.floor(item.waystone_stats.rare_monsters * 0.85)) : '');
+    setWsDropMin(isWaystone && item.waystone_stats?.drop_chance >= 60 ? String(Math.floor(item.waystone_stats.drop_chance * 0.85)) : '');
+
+    // Build initial mod selections (only select mods that have a real Trade2 stat_id!)
+    const seen = new Set<string>();
+    const flatMods: ParsedModLine[] = [];
+    for (const m of [...(item.enchants || []), ...(item.implicits || []), ...(item.explicits || [])]) {
+      const k = `${m.kind}|${m.clean}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        flatMods.push(m);
+      }
+    }
+
+    const nextStates: Record<number, ModState> = {};
+    let autoChecked = 0;
+    flatMods.forEach((m, idx) => {
+      const hasStat = Boolean(m.stat_id);
+      const isAffinity = Boolean(m.affinity);
+      const highValue = m.value_grade === 'S' || m.value_grade === 'A' || m.kind === 'fractured';
+      const shouldSelect =
+        hasStat &&
+        !isCurrency &&
+        !isWaystone &&
+        (isAffinity || (!isUnique && highValue && autoChecked < 3) || (isTablet && autoChecked < 2));
+      if (shouldSelect) autoChecked += 1;
+      const defaultMin =
+        m.roll_val != null && !isAffinity
+          ? String(m.roll_val > 0 ? Math.max(1, Math.floor(m.roll_val * 0.85)) : Math.ceil(m.roll_val * 1.15))
+          : '';
+      nextStates[idx] = {
+        selected: shouldSelect,
+        min: defaultMin,
+        max: '',
+      };
     });
-    setSelectedModIdx(defaultSel);
-    setMinValues(defaultMins);
-    await executeSearch(item, defaultSel, defaultMins);
+    setModStates(nextStates);
+
+    // Auto-run live Trade2 search immediately (skip for pure stackable currency that already has 0ms instant price unless user clicks search)
+    if (!isCurrency || !item.instant_price) {
+      void runSearchWith(item, nextStates, {
+        realm: activeRealm,
+        status: activeRealm === 'cn' ? 'securable' : 'available',
+        useBase: isUnique || isCurrency || isTablet || isCraftBase || !item.trade2_category,
+        rarityFilter: isUnique ? 'unique' : isCraftBase ? '' : rarityCnToTrade(item.rarity),
+        useIlvl: isCraftBase,
+        ilvlMin: item.ilvl >= 75 ? String(item.ilvl) : '',
+        useQuality: item.quality >= 15,
+        qualityMin: item.quality > 0 ? String(item.quality) : '',
+        corruptedOpt: item.corrupted ? 'true' : 'any',
+        useDps: dpsVal >= 220 && !isUnique,
+        dpsMin: dpsVal > 0 ? String(Math.floor(dpsVal * 0.88)) : '',
+        useEs: esVal >= 250 && !isUnique,
+        esMin: esVal > 0 ? String(Math.floor(esVal * 0.88)) : '',
+        useSpirit: spiVal >= 35 && !isUnique,
+        spiritMin: spiVal > 0 ? String(Math.floor(spiVal * 0.9)) : '',
+        wsTierMin: isWaystone && item.waystone_tier > 0 ? String(item.waystone_tier) : '',
+        wsIirMin: isWaystone && item.waystone_stats?.iir >= 20 ? String(Math.floor(item.waystone_stats.iir * 0.85)) : '',
+        wsPackMin: isWaystone && item.waystone_stats?.packsize >= 15 ? String(Math.floor(item.waystone_stats.packsize * 0.85)) : '',
+        wsRareMin: isWaystone && item.waystone_stats?.rare_monsters >= 15 ? String(Math.floor(item.waystone_stats.rare_monsters * 0.85)) : '',
+        wsDropMin: isWaystone && item.waystone_stats?.drop_chance >= 60 ? String(Math.floor(item.waystone_stats.drop_chance * 0.85)) : '',
+      }, flatMods);
+    }
   }
 
-  async function executeSearch(
-    item: ParsedClipboardItem,
-    sel: Record<number, boolean>,
-    mins: Record<number, string>,
-  ) {
-    setSearching(true);
+  async function handleClipboardText(txt: string, activeRealm?: Realm) {
+    if (!txt.trim()) return;
+    setRawText(txt);
+    setErrorMsg('');
     try {
-      const filters = item.explicits
-        .map((m, i) => ({ m, i }))
-        .filter(({ m, i }) => sel[i] && m.stat_id)
-        .map(({ m, i }) => ({
-          id: m.stat_id,
-          min: mins[i] ? Number(mins[i]) : undefined,
-        }));
-      const res = await api.executeMarketSearch({
-        category: item.trade2_category || undefined,
-        type: item.base_type || undefined,
-        name: item.rarity === '传奇' ? item.name : undefined,
-        ilvl_min: item.ilvl >= 80 ? item.ilvl : undefined,
-        stat_groups: filters.length ? [{ type: 'and', filters }] : [],
-      });
-      setResult(res);
-    } finally {
-      setSearching(false);
+      const p = await api.parseClipboardItem(txt);
+      if (p?.ok) {
+        initItemState(p, activeRealm || realmRef.current);
+      } else {
+        setParsed(null);
+        setErrorMsg(p?.error || '未识别到有效的《流放之路 2》物品文本');
+      }
+    } catch (err: any) {
+      setErrorMsg(`解析装备文本失败：${String(err)}`);
     }
   }
 
   useEffect(() => {
-    if (isTauriRuntime()) {
-      api
-        .getLastPriceCheck()
-        .then((last) => {
-          if (last?.raw_text) runParseAndCheck(last.raw_text);
-        })
-        .catch(() => {});
-    } else {
-      runParseAndCheck('Item Class: Bows\nRarity: Rare\n暴风尖刺\n双弦弓');
-    }
-
-    const unsubPromise = listenEvent<{ raw_text: string }>('price-check-request', (ev) => {
-      if (ev?.raw_text) runParseAndCheck(ev.raw_text);
+    let activeRealm: Realm = 'global';
+    api.getConfig().then((c) => {
+      activeRealm = c.realm === 'cn' ? 'cn' : 'global';
+      setRealm(activeRealm);
+      setStatusOpt(activeRealm === 'cn' ? 'securable' : 'available');
+      api.getLastPriceCheck().then((last) => {
+        if (last?.raw_text) {
+          void handleClipboardText(last.raw_text, activeRealm);
+        }
+      });
     });
+
+    const unsubs: Array<() => void> = [];
+    listenEvent<{ raw_text: string }>('price-check-request', (req) => {
+      if (req?.raw_text) void handleClipboardText(req.raw_text);
+    }).then((u) => unsubs.push(u));
+    listenEvent<any>('config-updated', (c) => {
+      if (c?.realm === 'cn' || c?.realm === 'global') {
+        setRealm(c.realm);
+      }
+    }).then((u) => unsubs.push(u));
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') api.hideOverlayWindow('price_popup');
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      unsubPromise.then((u) => u());
+      unsubs.forEach((u) => u());
     };
   }, []);
 
-  const sortedMods = (parsed?.explicits || [])
-    .map((m, idx) => ({ m, idx }))
-    .sort((a, b) => (GRADE_ORDER[a.m.value_grade] ?? 9) - (GRADE_ORDER[b.m.value_grade] ?? 9));
+  async function runSearchWith(
+    item: ParsedClipboardItem,
+    mStates: Record<number, ModState>,
+    opts: {
+      realm: Realm;
+      status: string;
+      useBase: boolean;
+      rarityFilter: string;
+      useIlvl: boolean;
+      ilvlMin: string;
+      useQuality: boolean;
+      qualityMin: string;
+      corruptedOpt: 'any' | 'false' | 'true';
+      useDps: boolean;
+      dpsMin: string;
+      useEs: boolean;
+      esMin: string;
+      useSpirit: boolean;
+      spiritMin: string;
+      wsTierMin: string;
+      wsIirMin: string;
+      wsPackMin: string;
+      wsRareMin: string;
+      wsDropMin: string;
+    },
+    modsOverride?: ParsedModLine[],
+  ) {
+    const mods = modsOverride || allMods;
+    const filters = mods
+      .map((m, i) => ({ m, st: mStates[i] }))
+      .filter(({ m, st }) => st?.selected && m.stat_id)
+      .map(({ m, st }) => ({
+        id: m.stat_id!,
+        min: st.min.trim() !== '' && Number.isFinite(Number(st.min)) ? Number(st.min) : undefined,
+        max: st.max.trim() !== '' && Number.isFinite(Number(st.max)) ? Number(st.max) : undefined,
+      }));
 
-  const maxHist = Math.max(1, ...(result?.summary?.histogram || []).map((h) => h.count));
+    const isUnique = item.rarity === '传奇';
+    const isCn = opts.realm === 'cn';
+    const queryName = isUnique ? (isCn ? item.name_cn || item.name : item.name_en || item.name) : undefined;
+    const queryType = opts.useBase
+      ? item.trade2_category === 'map.tablet'
+        ? isCn
+          ? item.tablet_canonical_cn || item.base_type_cn || item.base_type
+          : item.tablet_canonical_en || item.base_type_en || item.base_type
+        : isCn
+        ? item.base_type_cn || item.base_type
+        : item.base_type_en || item.base_type
+      : undefined;
+
+    const params: Record<string, any> = {
+      realm: opts.realm,
+      status: opts.status,
+      item_name: queryName,
+      item_type: queryType,
+      category: !opts.useBase && item.trade2_category ? item.trade2_category : undefined,
+      rarity: opts.rarityFilter || undefined,
+      ilvl_min: opts.useIlvl && opts.ilvlMin ? Number(opts.ilvlMin) : undefined,
+      quality_min: opts.useQuality && opts.qualityMin ? Number(opts.qualityMin) : undefined,
+      corrupted: opts.corruptedOpt !== 'any' ? opts.corruptedOpt : undefined,
+      dps_min: opts.useDps && opts.dpsMin ? Number(opts.dpsMin) : undefined,
+      es_min: opts.useEs && opts.esMin ? Number(opts.esMin) : undefined,
+      spirit_min: opts.useSpirit && opts.spiritMin ? Number(opts.spiritMin) : undefined,
+      map_tier_min: opts.wsTierMin ? Number(opts.wsTierMin) : undefined,
+      map_iir_min: opts.wsIirMin ? Number(opts.wsIirMin) : undefined,
+      map_packsize_min: opts.wsPackMin ? Number(opts.wsPackMin) : undefined,
+      map_rare_monsters_min: opts.wsRareMin ? Number(opts.wsRareMin) : undefined,
+      map_bonus_min: opts.wsDropMin ? Number(opts.wsDropMin) : undefined,
+      stat_groups: filters.length ? [{ type: 'and', filters }] : [],
+    };
+
+    setSearching(true);
+    setErrorMsg('');
+    try {
+      const res = await api.executeMarketSearch(params);
+      if (res?.ok === false) {
+        setErrorMsg(res.error || '官方市集查询返回错误');
+        setResult(null);
+      } else {
+        setResult(res);
+      }
+    } catch (err: any) {
+      setErrorMsg(`查价请求失败：${String(err)}`);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function triggerSearch(overrideRealm?: Realm, overrideStatus?: string) {
+    if (!parsed) return;
+    void runSearchWith(parsed, modStates, {
+      realm: overrideRealm || realm,
+      status: overrideStatus || statusOpt,
+      useBase,
+      rarityFilter,
+      useIlvl,
+      ilvlMin,
+      useQuality,
+      qualityMin,
+      corruptedOpt,
+      useDps,
+      dpsMin,
+      useEs,
+      esMin,
+      useSpirit,
+      spiritMin,
+      wsTierMin,
+      wsIirMin,
+      wsPackMin,
+      wsRareMin,
+      wsDropMin,
+    });
+  }
+
+  function applyQuickTier(mode: 'strict' | 'core2' | 'core1' | 'clear') {
+    const next: Record<number, ModState> = {};
+    let picked = 0;
+    const scale = mode === 'strict' ? 0.9 : mode === 'core2' ? 0.85 : 0.8;
+    const cap = mode === 'strict' ? 6 : mode === 'core2' ? 2 : mode === 'core1' ? 1 : 0;
+    allMods.forEach((m, i) => {
+      const canSelect = Boolean(m.stat_id);
+      const eligible = canSelect && (mode === 'strict' ? m.value_grade !== 'C' : m.value_grade === 'S' || m.value_grade === 'A' || m.kind === 'fractured' || Boolean(m.affinity));
+      const sel = cap > 0 && eligible && picked < cap;
+      if (sel) picked += 1;
+      const mv =
+        m.roll_val != null && !m.affinity
+          ? String(m.roll_val > 0 ? Math.max(1, Math.floor(m.roll_val * scale)) : Math.ceil(m.roll_val * (2 - scale)))
+          : '';
+      next[i] = { selected: sel, min: mv, max: '' };
+    });
+    setModStates(next);
+    if (parsed && mode !== 'clear') {
+      void runSearchWith(parsed, next, {
+        realm,
+        status: statusOpt,
+        useBase,
+        rarityFilter,
+        useIlvl,
+        ilvlMin,
+        useQuality,
+        qualityMin,
+        corruptedOpt,
+        useDps,
+        dpsMin,
+        useEs,
+        esMin,
+        useSpirit,
+        spiritMin,
+        wsTierMin,
+        wsIirMin,
+        wsPackMin,
+        wsRareMin,
+        wsDropMin,
+      });
+    }
+  }
+
+  function scaleAllSelectedMods(factor: number | null) {
+    setModStates((prev) => {
+      const next: Record<number, ModState> = { ...prev };
+      allMods.forEach((m, i) => {
+        const cur = next[i] || { selected: false, min: '', max: '' };
+        if (factor === null) {
+          next[i] = { ...cur, min: '', max: '' };
+        } else if (m.roll_val != null && !m.affinity) {
+          const v = m.roll_val > 0 ? Math.max(1, Math.floor(m.roll_val * factor)) : Math.ceil(m.roll_val * (2 - factor));
+          next[i] = { ...cur, min: String(v) };
+        }
+      });
+      return next;
+    });
+  }
+
+  async function copyWhisper(row: any) {
+    const text = row.whisper || `@${row.account} Hi, I would like to buy your ${row.item_name_en || row.item_type_en}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(row.id);
+      setTimeout(() => setCopiedId(''), 1500);
+    } catch {
+      // ignore
+    }
+  }
+
+  const rarityColor = RARITY_COLORS[parsed?.rarity || '稀有'] || '#E6B86A';
+  const summary = result?.summary;
+  const listings: any[] = result?.listings || [];
+  const d2e = result?.d2e || 180;
+  const matchedModCount = allMods.filter((m) => Boolean(m.stat_id)).length;
 
   return (
-    <div class="overlay-surface">
+    <div class="overlay-shell" style={{ borderColor: `${rarityColor}66`, fontSize: 12.5 }}>
+      {/* Header */}
       <div class="overlay-header" data-tauri-drag-region>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 700, color: 'var(--gold-bright)', fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {parsed?.name || parsed?.base_type || '悬停物品按 Ctrl+D 极速查价'}
-          </div>
-          {parsed && (
-            <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
-              {parsed.base_type} · {parsed.rarity} · iLvl {parsed.ilvl}
-              {parsed.local_stats.total_dps > 0 && ` · 总DPS ${Math.round(parsed.local_stats.total_dps)} (物 ${Math.round(parsed.local_stats.pdps)})`}
-              {parsed.waystone_tier > 0 && ` · T${parsed.waystone_tier} 稀有度+${parsed.waystone_stats.iir}% 怪群+${parsed.waystone_stats.packsize}%`}
-            </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              background: rarityColor,
+              boxShadow: `0 0 8px ${rarityColor}`,
+              flexShrink: 0,
+            }}
+          />
+          <strong style={{ color: rarityColor, fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {parsed ? (parsed.name_cn || parsed.name || parsed.base_type_cn || parsed.base_type) : 'PoE2 Lab 极速查价 (Ctrl+D)'}
+          </strong>
+          {parsed && parsed.base_type && parsed.base_type !== parsed.name && (
+            <span style={{ fontSize: 11.5, color: 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {parsed.base_type_cn || parsed.base_type}
+            </span>
           )}
         </div>
-        <button type="button" class="win-ctrl-btn" onClick={() => api.hideOverlayWindow('price_popup')}>
-          <IconClose size={14} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+          <button
+            type="button"
+            class="btn btn-sm"
+            style={{
+              padding: '2px 7px',
+              fontSize: 11,
+              borderColor: realm === 'cn' ? 'rgba(16,185,129,0.5)' : 'rgba(56,189,248,0.5)',
+              color: realm === 'cn' ? 'var(--emerald)' : 'var(--cyan)',
+            }}
+            onClick={() => {
+              const nr: Realm = realm === 'cn' ? 'global' : 'cn';
+              const ns = nr === 'cn' ? 'securable' : 'available';
+              setRealm(nr);
+              setStatusOpt(ns);
+              if (parsed) triggerSearch(nr, ns);
+            }}
+            title="点击切换国际服 / 腾讯国服查价"
+          >
+            {realm === 'cn' ? '腾讯国服' : '国际服'}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            style={{ padding: '2px 6px', fontSize: 11 }}
+            onClick={() => setShowPasteBox((v) => !v)}
+            title="手动粘贴 Ctrl+C 装备文本测试查价"
+          >
+            粘贴
+          </button>
+          <button type="button" class="win-ctrl-btn" onClick={() => api.hideOverlayWindow('price_popup')} title="关闭 (ESC)">
+            <IconClose size={14} />
+          </button>
+        </div>
       </div>
 
-      <div class="overlay-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {/* 97 Pale Sovereign Affinity Card */}
-        {parsed && parsed.affinities.length > 0 && (
-          <div class="notice notice-cyan">
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>苍白君王亲和识别（97 亲和离线库）</div>
-            <div class="chip-row">
-              {parsed.affinities.map((aff, i) => (
-                <span
-                  key={aff.stat_id}
-                  class="chip active"
-                  onMouseEnter={() => setHoveredAffinityIdx(i)}
-                  onMouseLeave={() => setHoveredAffinityIdx(null)}
-                >
-                  [{aff.tier}] {aff.cn} · {aff.tag}
-                </span>
-              ))}
-            </div>
-            {hoveredAffinityIdx !== null && parsed.affinities[hoveredAffinityIdx] && (
-              <div style={{ marginTop: 6, fontSize: 11.5 }}>
-                阶梯效果：{parsed.affinities[hoveredAffinityIdx].steps.join(' → ')}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* EE2 Filter Chips & T-Tier Grouped Mods */}
-        {parsed && sortedMods.length > 0 && (
+      {/* Body */}
+      <div style={{ flex: 1, overflowY: 'auto', padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {showPasteBox && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-2)' }}>
-              <span>词缀筛选（按 S/A/B/C 价值分层排序）</span>
+            <textarea
+              class="textarea mono"
+              rows={3}
+              placeholder="在此粘贴游戏内 Ctrl+C 复制的装备/通货/碑牌/引路石文本..."
+              value={manualInput}
+              onInput={(e) => setManualInput((e.target as HTMLTextAreaElement).value)}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
               <button
                 type="button"
                 class="btn btn-sm btn-primary"
-                disabled={searching}
-                onClick={() => executeSearch(parsed, selectedModIdx, minValues)}
-              >
-                <IconSearch size={12} /> {searching ? '查询中...' : '按已选条件重查'}
-              </button>
-            </div>
-            {sortedMods.map(({ m, idx }) => (
-              <div
-                key={idx}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 8px',
-                  borderRadius: 6,
-                  background: selectedModIdx[idx] ? 'rgba(230,184,106,0.1)' : 'var(--bg-input)',
-                  border: `1px solid ${selectedModIdx[idx] ? 'var(--border-gold)' : 'var(--border-subtle)'}`,
-                  fontSize: 12,
+                onClick={() => {
+                  if (manualInput.trim()) {
+                    setShowPasteBox(false);
+                    void handleClipboardText(manualInput);
+                  }
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={Boolean(selectedModIdx[idx])}
-                  onChange={(e) =>
-                    setSelectedModIdx((p) => ({ ...p, [idx]: (e.target as HTMLInputElement).checked }))
-                  }
-                />
-                <span class="mono" style={{ fontWeight: 700, color: GRADE_COLOR[m.value_grade] || '#a5aec0', width: 18 }}>
-                  {m.value_grade}
+                解析并查价
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!parsed ? (
+          <div style={{ padding: '30px 16px', textAlign: 'center', color: 'var(--text-3)', display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
+            <div>将鼠标悬停在游戏内任意装备 / 通货 / 碑牌 / 引路石上，按下 <kbd class="mono" style={{ color: 'var(--gold)' }}>Ctrl+D</kbd> 即可秒速查价。</div>
+            {errorMsg && <div class="notice notice-danger">{errorMsg}</div>}
+            <button type="button" class="btn btn-sm" onClick={() => setShowPasteBox(true)}>
+              手动粘贴装备文本查价
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* 0ms Instant Valuation Banner for Currency / Omens / Uniques / Tablets / Waystones */}
+            {parsed.instant_price && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'linear-gradient(90deg, rgba(230,184,106,0.14), rgba(16,185,129,0.1))',
+                  border: '1px solid rgba(230,184,106,0.45)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-2)' }}>
+                    实时行情秒估 · {parsed.instant_price.name_cn}
+                    {parsed.instant_price.stack_size > 1 ? ` ×${parsed.instant_price.stack_size}` : ''}
+                  </div>
+                  <div class="tabular" style={{ fontSize: 15, fontWeight: 700, color: 'var(--gold)' }}>
+                    {parsed.instant_price.total_divine >= 0.5
+                      ? `${parsed.instant_price.total_divine.toFixed(2)} D`
+                      : `${parsed.instant_price.total_exalted.toFixed(1)} E`}
+                    <span style={{ fontSize: 12, color: 'var(--cyan)', marginLeft: 8 }}>
+                      ≈ {parsed.instant_price.total_chaos.toFixed(1)} C
+                    </span>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-2)', marginLeft: 8 }}>
+                      ({parsed.instant_price.total_exalted.toFixed(1)} E)
+                    </span>
+                  </div>
+                </div>
+                <span class="chip" style={{ fontSize: 10.5, borderColor: 'rgba(16,185,129,0.45)', color: 'var(--emerald)' }}>
+                  {parsed.instant_price.price_source === 'custom_item'
+                    ? '自定义价'
+                    : realm === 'cn'
+                    ? '国服参考'
+                    : '国际服实时'}
                 </span>
-                <span style={{ flex: 1 }}>{m.clean}</span>
-                {m.tier && <span class="mono" style={{ fontSize: 11, color: 'var(--text-3)' }}>T{m.tier}</span>}
+              </div>
+            )}
+
+            {/* Core Property Filter Chips (with mouse-wheel support!) */}
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                type="button"
+                class={`chip ${useBase ? 'active' : ''}`}
+                style={{ fontSize: 11.5, padding: '2px 7px' }}
+                onClick={() => setUseBase((v) => !v)}
+              >
+                底材: {parsed.base_type_cn || parsed.base_type}
+              </button>
+
+              <select
+                class="select"
+                style={{ width: 92, padding: '2px 5px', fontSize: 11.5 }}
+                value={rarityFilter}
+                onChange={(e) => setRarityFilter((e.target as HTMLSelectElement).value)}
+              >
+                {RARITY_OPTIONS.map((o) => (
+                  <option key={o.val} value={o.val}>{o.label}</option>
+                ))}
+              </select>
+
+              {parsed.ilvl > 0 && (
+                <label class={`chip ${useIlvl ? 'active' : ''}`} style={{ fontSize: 11.5, padding: '2px 6px', gap: 4 }}>
+                  <input type="checkbox" checked={useIlvl} onChange={(e) => setUseIlvl((e.target as HTMLInputElement).checked)} />
+                  <span>物等≥</span>
+                  <input
+                    class="input mono"
+                    style={{ width: 34, padding: '1px 3px', fontSize: 11, textAlign: 'center' }}
+                    value={ilvlMin}
+                    onInput={(e) => setIlvlMin((e.target as HTMLInputElement).value)}
+                    onWheel={(e) => {
+                      e.preventDefault();
+                      setIlvlMin((v) => wheelAdjust(v, e.deltaY, e.shiftKey, parsed.ilvl));
+                    }}
+                  />
+                </label>
+              )}
+
+              <label class={`chip ${useQuality ? 'active' : ''}`} style={{ fontSize: 11.5, padding: '2px 6px', gap: 4 }}>
+                <input type="checkbox" checked={useQuality} onChange={(e) => setUseQuality((e.target as HTMLInputElement).checked)} />
+                <span>品质≥</span>
                 <input
                   class="input mono"
-                  style={{ width: 54, padding: '2px 5px', fontSize: 11.5 }}
-                  placeholder="下限"
-                  value={minValues[idx] || ''}
-                  onInput={(e) => setMinValues((p) => ({ ...p, [idx]: (e.target as HTMLInputElement).value }))}
+                  style={{ width: 32, padding: '1px 3px', fontSize: 11, textAlign: 'center' }}
+                  value={qualityMin}
+                  placeholder={String(parsed.quality || 0)}
+                  onInput={(e) => setQualityMin((e.target as HTMLInputElement).value)}
+                  onWheel={(e) => {
+                    e.preventDefault();
+                    setQualityMin((v) => wheelAdjust(v, e.deltaY, e.shiftKey, parsed.quality));
+                  }}
                 />
-              </div>
-            ))}
-          </div>
-        )}
+              </label>
 
-        {/* 5-Bar Denoised Price Histogram + Recommended Prices */}
-        {result?.summary && (
-          <div class="panel" style={{ padding: 11, gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-              <span style={{ fontWeight: 700, color: 'var(--gold)' }}>
-                去噪 5 档价格分布（样本 {result.summary.clean_count} · 剔除压价 {result.summary.suspect_count}）
-              </span>
-              <span class="tabular" style={{ color: 'var(--text-3)' }}>总挂单 {result.total ?? 0}</span>
+              <button
+                type="button"
+                class={`chip ${corruptedOpt !== 'any' ? 'active' : ''}`}
+                style={{ fontSize: 11.5, padding: '2px 7px' }}
+                onClick={() => setCorruptedOpt((c) => (c === 'any' ? 'false' : c === 'false' ? 'true' : 'any'))}
+              >
+                {corruptedOpt === 'any' ? '腐化不限' : corruptedOpt === 'true' ? '已腐化' : '未腐化'}
+              </button>
+
+              {parsed.local_stats.total_dps > 0 && (
+                <label class={`chip ${useDps ? 'active' : ''}`} style={{ fontSize: 11.5, padding: '2px 6px', gap: 4 }}>
+                  <input type="checkbox" checked={useDps} onChange={(e) => setUseDps((e.target as HTMLInputElement).checked)} />
+                  <span>DPS≥</span>
+                  <input
+                    class="input mono"
+                    style={{ width: 42, padding: '1px 3px', fontSize: 11, textAlign: 'center' }}
+                    value={dpsMin}
+                    onInput={(e) => setDpsMin((e.target as HTMLInputElement).value)}
+                    onWheel={(e) => {
+                      e.preventDefault();
+                      setDpsMin((v) => wheelAdjust(v, e.deltaY, e.shiftKey, Math.floor(parsed.local_stats.total_dps)));
+                    }}
+                  />
+                </label>
+              )}
+
+              {parsed.local_stats.energy_shield > 0 && (
+                <label class={`chip ${useEs ? 'active' : ''}`} style={{ fontSize: 11.5, padding: '2px 6px', gap: 4 }}>
+                  <input type="checkbox" checked={useEs} onChange={(e) => setUseEs((e.target as HTMLInputElement).checked)} />
+                  <span>护盾≥</span>
+                  <input
+                    class="input mono"
+                    style={{ width: 38, padding: '1px 3px', fontSize: 11, textAlign: 'center' }}
+                    value={esMin}
+                    onInput={(e) => setEsMin((e.target as HTMLInputElement).value)}
+                    onWheel={(e) => {
+                      e.preventDefault();
+                      setEsMin((v) => wheelAdjust(v, e.deltaY, e.shiftKey, parsed.local_stats.energy_shield));
+                    }}
+                  />
+                </label>
+              )}
+
+              {parsed.local_stats.spirit > 0 && (
+                <label class={`chip ${useSpirit ? 'active' : ''}`} style={{ fontSize: 11.5, padding: '2px 6px', gap: 4 }}>
+                  <input type="checkbox" checked={useSpirit} onChange={(e) => setUseSpirit((e.target as HTMLInputElement).checked)} />
+                  <span>精魂≥</span>
+                  <input
+                    class="input mono"
+                    style={{ width: 34, padding: '1px 3px', fontSize: 11, textAlign: 'center' }}
+                    value={spiritMin}
+                    onInput={(e) => setSpiritMin((e.target as HTMLInputElement).value)}
+                    onWheel={(e) => {
+                      e.preventDefault();
+                      setSpiritMin((v) => wheelAdjust(v, e.deltaY, e.shiftKey, parsed.local_stats.spirit));
+                    }}
+                  />
+                </label>
+              )}
+
+              <select
+                class="select"
+                style={{ width: 88, padding: '2px 5px', fontSize: 11.5 }}
+                value={statusOpt}
+                onChange={(e) => setStatusOpt((e.target as HTMLSelectElement).value as any)}
+              >
+                <option value="available">全部在售</option>
+                <option value="securable">异步秒买</option>
+                <option value="online">仅在线</option>
+                <option value="any">含离线</option>
+              </select>
             </div>
 
-            <div class="histogram-bars">
-              {result.summary.histogram.map((b) => (
-                <div key={b.label} class="histogram-col">
-                  <span class="tabular" style={{ fontSize: 10.5, color: 'var(--text-3)' }}>{b.count}</span>
-                  <div class="histogram-bar" style={{ height: `${Math.max(8, (b.count / maxHist) * 44)}px` }} />
-                  <span class="tabular" style={{ fontSize: 10.5, color: 'var(--text-2)' }}>{b.label}</span>
+            {/* Waystone 4-Core Stats Row */}
+            {parsed.trade2_category === 'map.waystone' && (
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', padding: '5px 8px', borderRadius: 6, background: 'rgba(139,92,246,0.1)', border: '1px solid rgba(139,92,246,0.3)' }}>
+                {[
+                  { label: '阶数T≥', val: wsTierMin, set: setWsTierMin, fb: parsed.waystone_tier },
+                  { label: '稀有度≥', val: wsIirMin, set: setWsIirMin, fb: parsed.waystone_stats.iir },
+                  { label: '群规模≥', val: wsPackMin, set: setWsPackMin, fb: parsed.waystone_stats.packsize },
+                  { label: '稀有怪≥', val: wsRareMin, set: setWsRareMin, fb: parsed.waystone_stats.rare_monsters },
+                  { label: '掉率≥', val: wsDropMin, set: setWsDropMin, fb: parsed.waystone_stats.drop_chance },
+                ].map((f) => (
+                  <label key={f.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11.5 }}>
+                    <span style={{ color: 'var(--text-2)' }}>{f.label}</span>
+                    <input
+                      class="input mono"
+                      style={{ width: 40, padding: '1px 4px', fontSize: 11, textAlign: 'center' }}
+                      value={f.val}
+                      onInput={(e) => f.set((e.target as HTMLInputElement).value)}
+                      onWheel={(e) => {
+                        e.preventDefault();
+                        f.set((v) => wheelAdjust(v, e.deltaY, e.shiftKey, f.fb));
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {/* EE2 Quick Presets & Roll Scaling Bar */}
+            {allMods.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  <button type="button" class="btn btn-sm" style={{ padding: '2px 7px', fontSize: 11 }} onClick={() => applyQuickTier('strict')}>
+                    精准全核
+                  </button>
+                  <button type="button" class="btn btn-sm" style={{ padding: '2px 7px', fontSize: 11 }} onClick={() => applyQuickTier('core2')}>
+                    核心双轴
+                  </button>
+                  <button type="button" class="btn btn-sm" style={{ padding: '2px 7px', fontSize: 11 }} onClick={() => applyQuickTier('core1')}>
+                    单核保底
+                  </button>
+                  <button type="button" class="btn btn-sm btn-ghost" style={{ padding: '2px 6px', fontSize: 11 }} onClick={() => applyQuickTier('clear')}>
+                    全不选
+                  </button>
                 </div>
-              ))}
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <span style={{ fontSize: 10.5, color: 'var(--text-3)' }}>滚轮调值:</span>
+                  <button type="button" class="btn btn-sm btn-ghost" style={{ padding: '1px 5px', fontSize: 10.5 }} onClick={() => scaleAllSelectedMods(0.8)}>
+                    80%
+                  </button>
+                  <button type="button" class="btn btn-sm btn-ghost" style={{ padding: '1px 5px', fontSize: 10.5 }} onClick={() => scaleAllSelectedMods(0.9)}>
+                    90%
+                  </button>
+                  <button type="button" class="btn btn-sm btn-ghost" style={{ padding: '1px 5px', fontSize: 10.5 }} onClick={() => scaleAllSelectedMods(1.0)}>
+                    原值
+                  </button>
+                  <button type="button" class="btn btn-sm btn-ghost" style={{ padding: '1px 5px', fontSize: 10.5 }} onClick={() => scaleAllSelectedMods(null)}>
+                    清空
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Grouped Mod Checklist */}
+            {allMods.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-3)', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>词缀筛选（按前后缀与 T 级排序 · 已匹配官方词缀 {matchedModCount}/{allMods.length}）</span>
+                </div>
+                {allMods.map((m, idx) => {
+                  const st = modStates[idx] || { selected: false, min: '', max: '' };
+                  const canMatch = Boolean(m.stat_id);
+                  const badge =
+                    m.kind === 'fractured'
+                      ? `碎${m.tier ? `T${m.tier}` : ''}`
+                      : m.kind === 'implicit'
+                      ? '基底'
+                      : m.kind === 'enchant'
+                      ? '附魔'
+                      : m.affix === 'prefix'
+                      ? `前${m.tier ? `T${m.tier}` : ''}`
+                      : m.affix === 'suffix'
+                      ? `后${m.tier ? `T${m.tier}` : ''}`
+                      : m.tier
+                      ? `T${m.tier}`
+                      : '显';
+                  const badgeColor =
+                    m.kind === 'fractured'
+                      ? '#E6B86A'
+                      : m.kind === 'implicit' || m.kind === 'enchant'
+                      ? '#38BDF8'
+                      : m.affix === 'prefix'
+                      ? '#F59E0B'
+                      : m.affix === 'suffix'
+                      ? '#A78BFA'
+                      : 'var(--text-3)';
+                  return (
+                    <div
+                      key={`${idx}_${m.clean}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '4px 7px',
+                        borderRadius: 6,
+                        background: st.selected ? 'rgba(230, 184, 106, 0.12)' : 'rgba(255,255,255,0.025)',
+                        border: `1px solid ${st.selected ? 'rgba(230, 184, 106, 0.45)' : 'var(--border-subtle)'}`,
+                        opacity: canMatch ? 1 : 0.55,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={!canMatch}
+                        checked={st.selected}
+                        onChange={(e) =>
+                          setModStates((prev) => ({
+                            ...prev,
+                            [idx]: { ...st, selected: (e.target as HTMLInputElement).checked },
+                          }))
+                        }
+                      />
+                      <span
+                        class="mono"
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          color: badgeColor,
+                          minWidth: 28,
+                          textAlign: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {badge}
+                      </span>
+                      <span
+                        style={{
+                          flex: 1,
+                          fontSize: 12,
+                          color: m.value_grade === 'S' ? 'var(--gold)' : m.value_grade === 'A' ? 'var(--cyan)' : 'var(--text-1)',
+                          lineHeight: 1.3,
+                        }}
+                        title={m.stat_id ? `${m.stat_id} | ${m.clean}` : `未映射官方词缀：${m.clean}`}
+                      >
+                        {m.display_cn || m.clean}
+                      </span>
+                      {canMatch ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+                          <input
+                            class="input mono"
+                            style={{ width: 42, padding: '2px 4px', fontSize: 11, textAlign: 'center' }}
+                            placeholder="下限"
+                            value={st.min}
+                            onInput={(e) =>
+                              setModStates((prev) => ({
+                                ...prev,
+                                [idx]: { ...st, min: (e.target as HTMLInputElement).value },
+                              }))
+                            }
+                            onWheel={(e) => {
+                              e.preventDefault();
+                              setModStates((prev) => ({
+                                ...prev,
+                                [idx]: { ...st, min: wheelAdjust(st.min, e.deltaY, e.shiftKey, m.roll_val ?? 0) },
+                              }));
+                            }}
+                          />
+                          <span style={{ color: 'var(--text-3)', fontSize: 10 }}>-</span>
+                          <input
+                            class="input mono"
+                            style={{ width: 40, padding: '2px 4px', fontSize: 11, textAlign: 'center' }}
+                            placeholder="上限"
+                            value={st.max}
+                            onInput={(e) =>
+                              setModStates((prev) => ({
+                                ...prev,
+                                [idx]: { ...st, max: (e.target as HTMLInputElement).value },
+                              }))
+                            }
+                            onWheel={(e) => {
+                              e.preventDefault();
+                              setModStates((prev) => ({
+                                ...prev,
+                                [idx]: { ...st, max: wheelAdjust(st.max, e.deltaY, e.shiftKey, m.roll_val ?? 0) },
+                              }));
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: 10, color: 'var(--text-3)' }}>未映射</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Primary Search Action Row */}
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                class="btn btn-primary"
+                style={{ flex: 1, padding: '7px 10px' }}
+                onClick={() => triggerSearch()}
+                disabled={searching}
+              >
+                {searching ? <IconRefresh size={14} /> : <IconSearch size={14} />}
+                <span>{searching ? '正在查询官方实时市集...' : '查询官方实时市集'}</span>
+              </button>
+              {result?.portal_url && (
+                <button
+                  type="button"
+                  class="btn"
+                  style={{ padding: '7px 10px' }}
+                  onClick={() => api.openExternalUrl(result.portal_url)}
+                  title="在浏览器中打开此官方市集检索页"
+                >
+                  <IconGlobe size={14} /> 官盘
+                </button>
+              )}
             </div>
 
-            <div class="grid-3" style={{ gap: 6, textAlign: 'center', fontSize: 12 }}>
-              <div style={{ padding: 6, borderRadius: 6, background: 'var(--bg-input)' }}>
-                <div style={{ color: 'var(--text-3)', fontSize: 11 }}>极速秒出</div>
-                <strong class="tabular" style={{ color: 'var(--emerald)' }}>{result.summary.sell_fast || '--'}</strong>
-              </div>
-              <div style={{ padding: 6, borderRadius: 6, background: 'var(--bg-input)', border: '1px solid var(--border-gold)' }}>
-                <div style={{ color: 'var(--text-3)', fontSize: 11 }}>公允中位价</div>
-                <strong class="tabular" style={{ color: 'var(--gold-bright)' }}>{result.summary.sell_normal || '--'}</strong>
-              </div>
-              <div style={{ padding: 6, borderRadius: 6, background: 'var(--bg-input)' }}>
-                <div style={{ color: 'var(--text-3)', fontSize: 11 }}>耐心高挂</div>
-                <strong class="tabular" style={{ color: 'var(--cyan)' }}>{result.summary.sell_patient || '--'}</strong>
-              </div>
-            </div>
-          </div>
-        )}
+            {errorMsg && <div class="notice notice-danger">{errorMsg}</div>}
 
-        {/* Seller Listings + Hover Comparison Card */}
-        {result?.listings && result.listings.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <table class="data-table" style={{ fontSize: 12 }}>
-              <thead>
-                <tr>
-                  <th>标价</th>
-                  <th>卖家 / 方式</th>
-                  <th>上架</th>
-                  <th style={{ textAlign: 'right' }}>密语</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.listings.map((row) => (
-                  <tr
-                    key={row.id}
-                    onMouseEnter={() => setHoveredSeller(row)}
-                    onMouseLeave={() => setHoveredSeller(null)}
-                    style={{ opacity: row.suspect ? 0.55 : 1 }}
-                  >
-                    <td class="tabular" style={{ fontWeight: 700, color: row.suspect ? 'var(--crimson)' : 'var(--gold)' }}>
-                      {row.price_amount} {row.price_currency}
-                    </td>
-                    <td>
-                      <div>{row.account}</div>
-                      <div style={{ fontSize: 10.5, color: row.suspect ? 'var(--crimson)' : row.is_instant ? 'var(--emerald)' : 'var(--text-3)' }}>
-                        {row.suspect ? row.suspect_reason : row.is_instant ? '瞬买直购' : '普通私聊'}
+            {/* Denoised 3-Tier Summary + 5-Bar Histogram */}
+            {summary && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(255,255,255,0.03)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', gap: 14 }}>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-3)' }}>去噪最低</div>
+                      <div class="tabular" style={{ fontSize: 15, fontWeight: 700, color: 'var(--emerald)' }}>
+                        {formatExOrDiv(summary.fair_min_ex, d2e)}
                       </div>
-                    </td>
-                    <td style={{ color: 'var(--text-3)' }}>{row.indexed}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-3)' }}>去噪中位</div>
+                      <div class="tabular" style={{ fontSize: 15, fontWeight: 700, color: 'var(--gold)' }}>
+                        {formatExOrDiv(summary.fair_median_ex, d2e)}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-3)' }}>匹配在售</div>
+                      <div class="tabular" style={{ fontSize: 15, fontWeight: 700, color: 'var(--cyan)' }}>
+                        {result?.total ?? summary.total_listings ?? 0}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-3)', textAlign: 'right' }}>
+                    <div>独立卖家 {summary.unique_sellers ?? 0} 人</div>
+                    {result?.via_relay && <div style={{ color: 'var(--cyan)' }}>云端中转加速</div>}
+                  </div>
+                </div>
+
+                {/* 5-Bar Histogram */}
+                {Array.isArray(summary.histogram) && summary.histogram.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 34, paddingTop: 4 }}>
+                    {summary.histogram.map((b: any, bi: number) => (
+                      <div key={bi} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                        <div
+                          style={{
+                            width: '100%',
+                            height: `${Math.max(4, Math.round(((b.pct || 0) / 100) * 20))}px`,
+                            borderRadius: '3px 3px 0 0',
+                            background: bi === 1 || bi === 2 ? 'var(--gold)' : 'rgba(56,189,248,0.55)',
+                          }}
+                          title={`${b.label}: ${b.count} 条`}
+                        />
+                        <span class="mono" style={{ fontSize: 9.5, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>
+                          {b.label}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 3-Tier Sell Advice */}
+                {(summary.sell_fast || summary.sell_normal || summary.sell_patient) && (
+                  <div class="grid-3" style={{ gap: 5 }}>
+                    {[
+                      { item: summary.sell_fast, color: 'var(--emerald)' },
+                      { item: summary.sell_normal, color: 'var(--gold)' },
+                      { item: summary.sell_patient, color: 'var(--cyan)' },
+                    ]
+                      .filter((x) => x.item)
+                      .map((x, xi) => (
+                        <div
+                          key={xi}
+                          style={{
+                            padding: '4px 6px',
+                            borderRadius: 6,
+                            background: 'rgba(0,0,0,0.28)',
+                            border: '1px solid var(--border-subtle)',
+                            textAlign: 'center',
+                          }}
+                        >
+                          <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{x.item.label}</div>
+                          <div class="tabular" style={{ fontSize: 12.5, fontWeight: 700, color: x.color }}>
+                            {x.item.price}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                {summary.denoise_warning && (
+                  <div style={{ fontSize: 11, color: 'var(--amber)' }}>⚠ {summary.denoise_warning}</div>
+                )}
+              </div>
+            )}
+
+            {/* Hovered Seller Native Chinese Item Card */}
+            {hoveredRow?.item_card && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(10, 12, 18, 0.96)',
+                  border: '1px solid rgba(230, 184, 106, 0.5)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong style={{ color: 'var(--gold)', fontSize: 12.5 }}>
+                    {hoveredRow.item_name_cn || hoveredRow.item_type_cn}
+                  </strong>
+                  <span class="mono" style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                    iLvl {hoveredRow.item_card.ilvl || '--'}
+                    {hoveredRow.item_card.quality ? ` · Q+${hoveredRow.item_card.quality}%` : ''}
+                    {hoveredRow.item_card.corrupted ? ' · 已腐化' : ''}
+                  </span>
+                </div>
+                {hoveredRow.item_card.props?.length > 0 && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11, color: 'var(--cyan)' }}>
+                    {hoveredRow.item_card.props.map((p: string, pi: number) => (
+                      <span key={pi}>{p}</span>
+                    ))}
+                  </div>
+                )}
+                {hoveredRow.item_card.implicits?.map((m: string, mi: number) => (
+                  <div key={`imp_${mi}`} style={{ fontSize: 11.5, color: '#93C5FD' }}>
+                    [基底] {m}
+                  </div>
+                ))}
+                {hoveredRow.item_card.fractured?.map((m: string, mi: number) => (
+                  <div key={`fr_${mi}`} style={{ fontSize: 11.5, color: '#FBBF24' }}>
+                    [破裂] {m}
+                  </div>
+                ))}
+                {hoveredRow.item_card.explicits?.slice(0, 6).map((m: string, mi: number) => (
+                  <div key={`ex_${mi}`} style={{ fontSize: 11.5, color: 'var(--text-1)' }}>
+                    {m}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Listings Table */}
+            {result && listings.length === 0 && !searching && (
+              <div class="notice" style={{ textAlign: 'center', fontSize: 12 }}>
+                当前筛选条件下暂无在售挂单，可点「核心双轴」/「单核保底」或降低下限数值后重试。
+              </div>
+            )}
+
+            {listings.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ fontSize: 10.5, color: 'var(--text-3)' }}>
+                  悬停任意挂单可预览卖家中文装备卡 · 点击右侧复制私聊
+                </div>
+                {listings.map((row) => (
+                  <div
+                    key={row.id}
+                    onMouseEnter={() => setHoveredRow(row)}
+                    onMouseLeave={() => setHoveredRow((cur: any) => (cur?.id === row.id ? null : cur))}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '5px 8px',
+                      borderRadius: 6,
+                      background: row.suspect ? 'rgba(239,68,68,0.08)' : 'rgba(255,255,255,0.03)',
+                      border: `1px solid ${hoveredRow?.id === row.id ? 'rgba(230,184,106,0.5)' : 'var(--border-subtle)'}`,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <strong class="tabular" style={{ color: row.suspect ? 'var(--crimson)' : 'var(--gold)', minWidth: 66 }}>
+                        {row.price_amount} {row.price_currency}
+                      </strong>
+                      {row.is_instant && (
+                        <span style={{ fontSize: 10, padding: '1px 4px', borderRadius: 4, background: 'rgba(16,185,129,0.2)', color: 'var(--emerald)' }}>
+                          秒买
+                        </span>
+                      )}
+                      {row.suspect && (
+                        <span style={{ fontSize: 10, color: 'var(--crimson)' }} title={row.suspect_reason}>
+                          疑压价
+                        </span>
+                      )}
+                      <span style={{ fontSize: 11.5, color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {row.account || '匿名卖家'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      <span class="tabular" style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                        ≈{formatExOrDiv(row.exalted_eq, d2e)}
+                      </span>
                       <button
                         type="button"
                         class="btn btn-sm"
-                        onClick={() => navigator.clipboard?.writeText(row.whisper)}
-                        title="复制购买密语"
+                        style={{ padding: '2px 7px', fontSize: 11 }}
+                        onClick={() => copyWhisper(row)}
                       >
-                        <IconCopy size={11} />
+                        {copiedId === row.id ? '已复制' : '私聊'}
                       </button>
-                    </td>
-                  </tr>
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-
-            {hoveredSeller && (
-              <div class="notice notice-cyan" style={{ fontSize: 11.5 }}>
-                <strong>悬停对比：</strong>
-                {hoveredSeller.item_name_cn || hoveredSeller.item_name_en} ({hoveredSeller.item_type_cn || hoveredSeller.item_type_en}) · 折合{' '}
-                <strong class="tabular">{hoveredSeller.divine_eq} D / {hoveredSeller.exalted_eq} E</strong>
               </div>
             )}
-          </div>
+          </>
         )}
       </div>
     </div>

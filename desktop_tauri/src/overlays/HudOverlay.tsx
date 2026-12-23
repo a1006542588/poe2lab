@@ -36,8 +36,11 @@ export function HudOverlay() {
 
   const fields = config?.hud_fields || {};
   const show = (k: string) => fields[k] !== false;
+  const nowSec = Math.floor(Date.now() / 1000);
   const elapsed = snap?.active_run
-    ? Math.max(snap.active_run.elapsed_sec, Math.floor(Date.now() / 1000 - snap.active_run.start_ts))
+    ? Math.max(0, nowSec - Math.floor(snap.active_run.start_ts))
+    : snap?.zone_start_ts && snap.zone_start_ts > 0
+    ? Math.max(0, nowSec - Math.floor(snap.zone_start_ts))
     : 0;
   void tick;
 
@@ -65,8 +68,8 @@ export function HudOverlay() {
         )}
 
         {show('timer') && (
-          <span class="tabular" style={{ color: snap?.in_map ? 'var(--cyan)' : 'var(--text-3)', fontWeight: 700 }}>
-            {snap?.in_map ? formatDuration(elapsed) : '--:--'}
+          <span class="tabular" style={{ color: snap?.in_map ? 'var(--cyan)' : 'var(--gold)', fontWeight: 700 }}>
+            {elapsed > 0 && elapsed < 86400 ? formatDuration(elapsed) : '00:00'}
           </span>
         )}
 

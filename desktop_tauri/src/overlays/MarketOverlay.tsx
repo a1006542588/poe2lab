@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, listenEvent } from '../api/tauri';
 import { IconClose, IconCopy, IconSearch } from '../components/Icons';
-import type { TradeSearchResult } from '../types/ipc';
+import type { Realm, TradeSearchResult } from '../types/ipc';
 
 type StatOp = 'and' | 'not' | 'if' | 'count' | 'weight' | 'weight2';
 
@@ -32,12 +32,16 @@ const STAT_OPS: Array<{ value: StatOp; label: string }> = [
 let grpSeq = 1;
 
 export function MarketOverlay() {
+  const [realm, setRealm] = useState<Realm>('global');
+  const [statusOpt, setStatusOpt] = useState<'available' | 'securable' | 'online' | 'any'>('available');
   const [itemQuery, setItemQuery] = useState('');
   const [itemSuggestions, setItemSuggestions] = useState<any[]>([]);
   const [selectedItem, setSelectedItem] = useState<{ name: string; type: string } | null>(null);
   const [category, setCategory] = useState('');
   const [rarity, setRarity] = useState('');
+  const [corruptedOpt, setCorruptedOpt] = useState<'any' | 'false' | 'true'>('any');
   const [minIlvl, setMinIlvl] = useState('');
+  const [minQuality, setMinQuality] = useState('');
   const [statQuery, setStatQuery] = useState('');
   const [statSuggestions, setStatSuggestions] = useState<any[]>([]);
   const [groups, setGroups] = useState<StatGroupDraft[]>([{ id: grpSeq++, type: 'and', filters: [] }]);
@@ -47,21 +51,32 @@ export function MarketOverlay() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
+    api.getConfig().then((c) => {
+      const r: Realm = c.realm === 'cn' ? 'cn' : 'global';
+      setRealm(r);
+      setStatusOpt(r === 'cn' ? 'securable' : 'available');
+    });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') api.hideOverlayWindow('market_overlay');
     };
     window.addEventListener('keydown', onKey);
-    const unsubPromise = listenEvent<any>('market-prefill', (ev) => {
+    const unsubs: Array<() => void> = [];
+    listenEvent<any>('market-prefill', (ev) => {
       if (ev?.stat_text) {
         setStatQuery(String(ev.stat_text));
       }
       if (ev?.min_ilvl && Number(ev.min_ilvl) > 1) {
         setMinIlvl(String(ev.min_ilvl));
       }
-    });
+    }).then((u) => unsubs.push(u));
+    listenEvent<any>('config-updated', (c) => {
+      if (c?.realm === 'cn' || c?.realm === 'global') {
+        setRealm(c.realm);
+      }
+    }).then((u) => unsubs.push(u));
     return () => {
       window.removeEventListener('keydown', onKey);
-      unsubPromise.then((u) => u());
+      unsubs.forEach((u) => u());
     };
   }, []);
 
@@ -121,15 +136,21 @@ export function MarketOverlay() {
     setStatSuggestions([]);
   }
 
-  async function runSearch() {
+  async function runSearch(overrideItem?: { name: string; type: string } | null) {
     setSearching(true);
     try {
+      const target = overrideItem !== undefined ? overrideItem : selectedItem;
       const payload = {
-        name: selectedItem?.name || undefined,
-        type: selectedItem?.type || (!selectedItem && itemQuery.trim() ? itemQuery.trim() : undefined),
+        realm,
+        status: statusOpt,
+        item_name: target?.name || undefined,
+        item_type: target?.type || undefined,
+        term: !target && itemQuery.trim() ? itemQuery.trim() : undefined,
         category: category || undefined,
         rarity: rarity || undefined,
+        corrupted: corruptedOpt !== 'any' ? corruptedOpt : undefined,
         ilvl_min: minIlvl ? Number(minIlvl) : undefined,
+        quality_min: minQuality ? Number(minQuality) : undefined,
         stat_groups: groups
           .filter((g) => g.filters.length > 0)
           .map((g) => ({
@@ -157,9 +178,37 @@ export function MarketOverlay() {
           <strong style={{ color: 'var(--gold)', fontSize: 14 }}>PoE2 Lab · 游戏内中文市集 (Alt+S)</strong>
           <span style={{ fontSize: 12, color: 'var(--text-2)' }}>离线 4,381 物品 + 9,538 词缀联想 · 全 6 运算符直连官方市集</span>
         </div>
-        <button type="button" class="win-ctrl-btn" onClick={() => api.hideOverlayWindow('market_overlay')}>
-          <IconClose size={15} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            class="btn btn-sm"
+            style={{
+              borderColor: realm === 'cn' ? 'rgba(16,185,129,0.5)' : 'rgba(56,189,248,0.5)',
+              color: realm === 'cn' ? 'var(--emerald)' : 'var(--cyan)',
+            }}
+            onClick={() => {
+              const nr: Realm = realm === 'cn' ? 'global' : 'cn';
+              setRealm(nr);
+              setStatusOpt(nr === 'cn' ? 'securable' : 'available');
+            }}
+          >
+            {realm === 'cn' ? '腾讯国服 CN' : '国际服 Global'}
+          </button>
+          <select
+            class="select"
+            style={{ width: 92, padding: '3px 6px', fontSize: 12 }}
+            value={statusOpt}
+            onChange={(e) => setStatusOpt((e.target as HTMLSelectElement).value as any)}
+          >
+            <option value="available">全部在售</option>
+            <option value="securable">异步秒买</option>
+            <option value="online">仅在线</option>
+            <option value="any">含离线</option>
+          </select>
+          <button type="button" class="win-ctrl-btn" onClick={() => api.hideOverlayWindow('market_overlay')}>
+            <IconClose size={15} />
+          </button>
+        </div>
       </div>
 
       <div class="overlay-body" style={{ display: 'grid', gridTemplateColumns: '380px 1fr', gap: 14 }}>
@@ -212,15 +261,50 @@ export function MarketOverlay() {
             )}
           </div>
 
+          {/* Quick Hot Search Chips */}
+          <div class="chip-row" style={{ gap: 5 }}>
+            {[
+              { label: '猎首', name: 'Headhunter', type: 'Heavy Belt' },
+              { label: '独创腰带', name: 'Ingenuity', type: 'Utility Belt' },
+              { label: '裂隙碑牌', name: '', type: 'Breach Tablet' },
+              { label: '消减预兆', name: '', type: 'Omen of Whittling' },
+            ].map((hot) => (
+              <button
+                key={hot.label}
+                type="button"
+                class="chip"
+                style={{ fontSize: 11, padding: '2px 7px' }}
+                onClick={() => {
+                  const sel = { name: hot.name, type: hot.type };
+                  setSelectedItem(sel);
+                  setItemQuery(hot.label);
+                  setItemSuggestions([]);
+                  void runSearch(sel);
+                }}
+              >
+                🔥 {hot.label}
+              </button>
+            ))}
+          </div>
+
           <div class="grid-3" style={{ gap: 6 }}>
             <select class="select" value={category} onChange={(e) => setCategory((e.target as HTMLSelectElement).value)}>
               <option value="">全分类</option>
               <option value="weapon.bow">弓类</option>
+              <option value="weapon.crossbow">战弩</option>
               <option value="weapon.wand">法杖</option>
-              <option value="armour.boots">鞋子</option>
+              <option value="weapon.warstaff">细杖/节杖</option>
+              <option value="weapon.spear">战矛</option>
+              <option value="armour.helmet">头盔</option>
               <option value="armour.chest">胸甲</option>
+              <option value="armour.gloves">手套</option>
+              <option value="armour.boots">鞋子</option>
+              <option value="armour.focus">法器</option>
+              <option value="armour.shield">盾牌</option>
               <option value="accessory.ring">戒指</option>
               <option value="accessory.amulet">项链</option>
+              <option value="accessory.belt">腰带</option>
+              <option value="jewel">珠宝</option>
               <option value="map.waystone">引路石</option>
               <option value="map.tablet">碑牌</option>
             </select>
@@ -229,12 +313,27 @@ export function MarketOverlay() {
               <option value="unique">传奇</option>
               <option value="rare">稀有</option>
               <option value="magic">魔法</option>
+              <option value="normal">普通</option>
             </select>
+            <select class="select" value={corruptedOpt} onChange={(e) => setCorruptedOpt((e.target as HTMLSelectElement).value as any)}>
+              <option value="any">腐化不限</option>
+              <option value="false">仅未腐化</option>
+              <option value="true">仅已腐化</option>
+            </select>
+          </div>
+
+          <div class="grid-2" style={{ gap: 6 }}>
             <input
               class="input mono"
-              placeholder="最低物等"
+              placeholder="最低物等 iLvl"
               value={minIlvl}
               onInput={(e) => setMinIlvl((e.target as HTMLInputElement).value)}
+            />
+            <input
+              class="input mono"
+              placeholder="最低品质 Quality%"
+              value={minQuality}
+              onInput={(e) => setMinQuality((e.target as HTMLInputElement).value)}
             />
           </div>
 
@@ -387,7 +486,7 @@ export function MarketOverlay() {
             >
               + 新增运算符条件组
             </button>
-            <button type="button" class="btn btn-primary" style={{ flex: 1 }} onClick={runSearch} disabled={searching}>
+            <button type="button" class="btn btn-primary" style={{ flex: 1 }} onClick={() => runSearch()} disabled={searching}>
               <IconSearch size={14} /> {searching ? '检索官方市集中...' : '立即搜索市集'}
             </button>
           </div>
@@ -419,13 +518,13 @@ export function MarketOverlay() {
               </div>
 
               <div class="grid-2" style={{ gap: 10 }}>
-                {(result.listings || []).map((row) => (
+                {(result.listings || []).map((row: any) => (
                   <div
                     key={row.id}
                     class="panel"
                     style={{
                       padding: 12,
-                      gap: 8,
+                      gap: 6,
                       borderColor: row.suspect ? 'rgba(248,113,113,0.4)' : 'var(--border-subtle)',
                     }}
                   >
@@ -437,10 +536,44 @@ export function MarketOverlay() {
                         {row.price_amount} {row.price_currency}
                       </strong>
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-2)' }}>
-                      {row.item_type_cn || row.item_type_en} · 卖家 {row.account} · {row.indexed}
-                      {row.is_instant && <span style={{ color: 'var(--emerald)', marginLeft: 6 }}>瞬买</span>}
+                    <div style={{ fontSize: 11.5, color: 'var(--text-2)', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      <span>{row.item_type_cn || row.item_type_en}</span>
+                      {row.item_card?.ilvl > 0 && <span class="mono">iLvl {row.item_card.ilvl}</span>}
+                      {row.item_card?.quality > 0 && <span class="mono">Q+{row.item_card.quality}%</span>}
+                      {row.item_card?.corrupted && <span style={{ color: 'var(--crimson)' }}>已腐化</span>}
+                      {row.is_instant && <span style={{ color: 'var(--emerald)' }}>瞬买</span>}
+                      <span style={{ color: 'var(--text-3)' }}>· {row.account}</span>
                     </div>
+                    {row.item_card?.props?.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11.5, color: 'var(--cyan)' }}>
+                        {row.item_card.props.map((p: string, pi: number) => (
+                          <span key={pi}>{p}</span>
+                        ))}
+                      </div>
+                    )}
+                    {(row.item_card?.implicits?.length > 0 || row.item_card?.fractured?.length > 0 || row.item_card?.explicits?.length > 0) && (
+                      <div
+                        style={{
+                          padding: '6px 8px',
+                          borderRadius: 6,
+                          background: 'rgba(0,0,0,0.26)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 2,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        {row.item_card.implicits?.map((m: string, mi: number) => (
+                          <div key={`i_${mi}`} style={{ color: '#93C5FD' }}>[基底] {m}</div>
+                        ))}
+                        {row.item_card.fractured?.map((m: string, mi: number) => (
+                          <div key={`f_${mi}`} style={{ color: '#FBBF24' }}>[破裂] {m}</div>
+                        ))}
+                        {row.item_card.explicits?.slice(0, 6).map((m: string, mi: number) => (
+                          <div key={`e_${mi}`} style={{ color: 'var(--text-1)' }}>{m}</div>
+                        ))}
+                      </div>
+                    )}
                     <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
                       <button
                         type="button"

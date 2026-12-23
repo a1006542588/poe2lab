@@ -36,6 +36,71 @@ export function AssistantHubPage() {
   const [runeReport, setRuneReport] = useState<RuneAdvisorReport | null>(null);
   const [scanningExp, setScanningExp] = useState(false);
 
+  // Live 1-second clock + Manual Mapping Stopwatch (ticks live even between Client.txt events!)
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [swRunning, setSwRunning] = useState(false);
+  const [swStartMs, setSwStartMs] = useState<number | null>(null);
+  const [swBaseSec, setSwBaseSec] = useState(0);
+  const [swLaps, setSwLaps] = useState<Array<{ idx: number; sec: number; at: string }>>([]);
+
+  useEffect(() => {
+    const t = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const swElapsedSec = swRunning && swStartMs ? swBaseSec + Math.max(0, Math.floor((Date.now() - swStartMs) / 1000)) : swBaseSec;
+  const liveActiveMapSec =
+    logSnapshot?.in_map && logSnapshot?.active_run?.start_ts
+      ? Math.max(0, nowSec - Math.floor(logSnapshot.active_run.start_ts))
+      : 0;
+  const liveZoneStaySec =
+    logSnapshot?.zone_start_ts && logSnapshot.zone_start_ts > 0
+      ? Math.max(0, nowSec - Math.floor(logSnapshot.zone_start_ts))
+      : 0;
+  const liveTotalMapSec = (logSnapshot?.total_map_sec || 0) + liveActiveMapSec;
+
+  function formatHms(sec: number): string {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+  }
+
+  function toggleStopwatch() {
+    if (swRunning) {
+      setSwBaseSec(swElapsedSec);
+      setSwStartMs(null);
+      setSwRunning(false);
+    } else {
+      setSwStartMs(Date.now());
+      setSwRunning(true);
+    }
+  }
+
+  function recordStopwatchLap() {
+    if (swElapsedSec <= 0) return;
+    const nowStr = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    setSwLaps((prev) => [{ idx: prev.length + 1, sec: swElapsedSec, at: nowStr }, ...prev].slice(0, 10));
+    setSwBaseSec(0);
+    setSwStartMs(swRunning ? Date.now() : null);
+  }
+
+  function resetStopwatch() {
+    setSwRunning(false);
+    setSwStartMs(null);
+    setSwBaseSec(0);
+    setSwLaps([]);
+  }
+
+  async function pickClientTxt() {
+    const p = await api.pickFile('手动选择《流放之路 2》logs\\Client.txt', ['txt']);
+    if (!p) return;
+    await api.setClientTxtPath(p);
+    pushToast(`已绑定日志文件：${p}`, 'ok');
+  }
+
   const ticker = config?.live_price_ticker;
   const watchlist = config?.live_price_watchlist;
   const bdAvoid = config?.expedition_bd_avoid || [];
@@ -592,17 +657,25 @@ export function AssistantHubPage() {
         </div>
       </section>
 
-      {/* SECTION 3: Live Mapping Profit & Compliant Single-Action Buttons */}
+      {/* SECTION 3: Live Mapping Profit, Real-Time Stopwatch & Compliant Single-Action Buttons */}
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h3 class="panel-title">刷图实时收益面板（Client.txt 零侵入监控）</h3>
+            <h3 class="panel-title">刷图实时计时与收益统计（Client.txt 零侵入监控 + 实时秒表）</h3>
             <p class="panel-sub">
               当前区域：<strong>{logSnapshot?.current_zone || '等待进入游戏'}</strong>
+              {liveZoneStaySec > 0 && liveZoneStaySec < 86400 ? ` · 停留 ${formatHms(liveZoneStaySec)}` : ''}
               {logSnapshot?.detected_character ? ` · 角色 ${logSnapshot.detected_character}` : ''}
+              {logSnapshot?.path ? '' : ' · 尚未检测到 Client.txt，可点击右侧手动选择'}
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" class="btn btn-sm btn-cyan" onClick={() => api.toggleOverlayWindow('hud_overlay')}>
+              唤出 HUD (Alt+H)
+            </button>
+            <button type="button" class="btn btn-sm" onClick={pickClientTxt}>
+              选择 Client.txt
+            </button>
             <button type="button" class="btn btn-sm" onClick={() => sendCmd('/hideout')}>
               <IconZap size={13} /> 回藏身处 (F5)
             </button>
@@ -612,52 +685,86 @@ export function AssistantHubPage() {
             <button type="button" class="btn btn-sm" onClick={() => sendCmd('/remaining')}>
               查剩余怪
             </button>
-            <button type="button" class="btn btn-sm" onClick={() => sendCmd('/deaths')}>
-              查死亡数
-            </button>
           </div>
         </div>
 
+        {/* Live Stopwatch + Real-Time Map Duration Row */}
         <div class="grid-4">
-          <div class="panel" style={{ padding: 12, background: 'var(--bg-input)' }}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)' }}>本图耗时 / 场均</div>
-            <div class="tabular" style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-1)' }}>
-              {logSnapshot?.active_run ? formatDuration(logSnapshot.active_run.elapsed_sec) : '--:--'}
-              <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 6 }}>
-                均 {formatDuration(logSnapshot?.avg_sec || 0)}
-              </span>
+          <div class="panel" style={{ padding: 12, background: 'var(--bg-input)', borderColor: logSnapshot?.in_map ? 'rgba(56, 189, 248, 0.45)' : undefined }}>
+            <div style={{ fontSize: 12, color: 'var(--text-2)', display: 'flex', justifyContent: 'space-between' }}>
+              <span>{logSnapshot?.in_map ? '🟢 本图实时计时' : '当前区域停留'}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-3)' }}>均 {formatDuration(logSnapshot?.avg_sec || 0)}</span>
+            </div>
+            <div class="tabular mono" style={{ fontSize: 22, fontWeight: 700, color: logSnapshot?.in_map ? 'var(--cyan)' : 'var(--text-1)', marginTop: 2 }}>
+              {logSnapshot?.in_map
+                ? formatHms(liveActiveMapSec)
+                : liveZoneStaySec > 0 && liveZoneStaySec < 86400
+                ? formatHms(liveZoneStaySec)
+                : '00:00'}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
+              最快 {formatDuration(logSnapshot?.fast_sec || 0)} · 藏身处占比 {logSnapshot?.hideout_pct ?? 0}%
             </div>
           </div>
+
           <div class="panel" style={{ padding: 12, background: 'var(--bg-input)' }}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)' }}>已完成图数 / 图每小时</div>
-            <div class="tabular" style={{ fontSize: 20, fontWeight: 700, color: 'var(--cyan)' }}>
-              {logSnapshot?.run_count ?? 0} 图
-              <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 6 }}>
-                {logSnapshot?.maps_per_hour ?? 0} /h
-              </span>
+            <div style={{ fontSize: 12, color: 'var(--text-2)', display: 'flex', justifyContent: 'space-between' }}>
+              <span>累计刷图时长 / 图数</span>
+              <span style={{ fontSize: 11, color: 'var(--cyan)' }}>{logSnapshot?.maps_per_hour ?? 0} 图/h</span>
+            </div>
+            <div class="tabular mono" style={{ fontSize: 22, fontWeight: 700, color: 'var(--gold)', marginTop: 2 }}>
+              {formatHms(liveTotalMapSec)}
+              <span style={{ fontSize: 12.5, color: 'var(--text-2)', marginLeft: 8 }}>{logSnapshot?.run_count ?? 0} 图</span>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
+              藏身处累计 {formatHms(logSnapshot?.hideout_sec || 0)}
             </div>
           </div>
+
           <div class="panel" style={{ padding: 12, background: 'var(--bg-input)' }}>
             <div style={{ fontSize: 12, color: 'var(--text-2)' }}>预估每小时收益 / 净赚</div>
-            <div class="tabular" style={{ fontSize: 20, fontWeight: 700, color: 'var(--emerald)' }}>
+            <div class="tabular" style={{ fontSize: 22, fontWeight: 700, color: 'var(--emerald)', marginTop: 2 }}>
               {(logSnapshot?.div_per_hour ?? 0).toFixed(2)} D/h
-              <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 6 }}>
-                总 {(logSnapshot?.net_div ?? 0).toFixed(2)} D
-              </span>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
+              本轮净赚 {(logSnapshot?.net_div ?? 0).toFixed(2)} D · 死亡 {logSnapshot?.total_deaths ?? 0} 次 · 密语 {logSnapshot?.trade_whisper_count ?? 0}
             </div>
           </div>
-          <div class="panel" style={{ padding: 12, background: 'var(--bg-input)' }}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)' }}>死亡次数 / 交易密语</div>
-            <div class="tabular" style={{ fontSize: 20, fontWeight: 700, color: 'var(--gold)' }}>
-              <span style={{ color: (logSnapshot?.total_deaths ?? 0) > 0 ? 'var(--crimson)' : 'var(--text-1)' }}>
-                {logSnapshot?.total_deaths ?? 0} 死
+
+          <div class="panel" style={{ padding: 12, background: 'var(--bg-input)', borderColor: swRunning ? 'rgba(230, 184, 106, 0.48)' : undefined }}>
+            <div style={{ fontSize: 12, color: 'var(--text-2)', display: 'flex', justifyContent: 'space-between' }}>
+              <span>手动刷图秒表</span>
+              <span style={{ fontSize: 11, color: swRunning ? 'var(--emerald)' : 'var(--text-3)' }}>
+                {swRunning ? '计时中' : '就绪'}
               </span>
-              <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 8 }}>
-                {logSnapshot?.trade_whisper_count ?? 0} 条交易密语
-              </span>
+            </div>
+            <div class="tabular mono" style={{ fontSize: 22, fontWeight: 700, color: swRunning ? 'var(--gold)' : 'var(--text-1)', marginTop: 2 }}>
+              {formatHms(swElapsedSec)}
+            </div>
+            <div style={{ display: 'flex', gap: 5, marginTop: 4 }}>
+              <button type="button" class={`btn btn-sm ${swRunning ? 'btn-danger' : 'btn-primary'}`} style={{ padding: '2px 8px', fontSize: 11 }} onClick={toggleStopwatch}>
+                {swRunning ? '暂停' : '开始'}
+              </button>
+              <button type="button" class="btn btn-sm" style={{ padding: '2px 7px', fontSize: 11 }} onClick={recordStopwatchLap} disabled={swElapsedSec <= 0}>
+                记一圈
+              </button>
+              <button type="button" class="btn btn-sm btn-ghost" style={{ padding: '2px 6px', fontSize: 11 }} onClick={resetStopwatch}>
+                清零
+              </button>
             </div>
           </div>
         </div>
+
+        {swLaps.length > 0 && (
+          <div class="chip-row" style={{ marginTop: 2 }}>
+            <span style={{ fontSize: 11.5, color: 'var(--text-3)', alignSelf: 'center' }}>手动计圈：</span>
+            {swLaps.map((lp) => (
+              <span key={lp.idx} class="chip mono" style={{ fontSize: 11.5 }}>
+                #{lp.idx} {formatHms(lp.sec)} ({lp.at})
+              </span>
+            ))}
+          </div>
+        )}
 
         {logSnapshot && logSnapshot.recent_runs.length > 0 && (
           <table class="data-table">

@@ -35,6 +35,12 @@ const ICON_MATRIX_CATEGORIES = [
 export function PatchAffixTab() {
   const { config, patchConfig, pushToast } = useAppStore();
   const [applying, setApplying] = useState(false);
+  const [patchAlert, setPatchAlert] = useState<{
+    kind: 'ok' | 'warn' | 'err';
+    detail: string;
+    suggestion?: string;
+    conflictRequired?: boolean;
+  } | null>(null);
 
   const ppo = config?.price_patch_options || {};
   const palette = ppo.price_palette || {};
@@ -54,16 +60,33 @@ export function PatchAffixTab() {
   const toggleQol = (qolKey: string, val: boolean) =>
     updatePpo({ qol_pack: { ...qolPack, [qolKey]: val } });
 
-  async function applyCustomBundle() {
+  async function applyCustomBundle(conflictMode?: 'update' | 'overwrite') {
     if (!activeGameDir.trim()) {
       pushToast('请先在设置中配置游戏目录。', 'err');
       return;
     }
     setApplying(true);
+    setPatchAlert(null);
     try {
-      const res = await api.patchApplyBundle(activeGameDir, 'custom', ppo);
-      pushToast(res?.message || '自定义补丁方案已编译写入！', res?.ok === false ? 'err' : 'ok');
+      const res: any = await api.patchApplyBundle(activeGameDir, 'custom', {
+        ...ppo,
+        ...(conflictMode ? { conflict_mode: conflictMode } : {}),
+      });
+      if (res?.ok === false) {
+        const isConflict = Boolean(res?.conflict_required || res?.error_code === 'third_party_conflict');
+        setPatchAlert({
+          kind: isConflict ? 'warn' : 'err',
+          detail: res?.error || res?.message || '自定义补丁应用失败',
+          suggestion: res?.suggestion,
+          conflictRequired: isConflict,
+        });
+        pushToast(res?.error || res?.message || '自定义补丁应用失败', 'err');
+      } else {
+        setPatchAlert({ kind: 'ok', detail: res?.message || '自定义补丁方案已编译写入！' });
+        pushToast(res?.message || '自定义补丁方案已编译写入！', 'ok');
+      }
     } catch (err: any) {
+      setPatchAlert({ kind: 'err', detail: String(err) });
       pushToast(`自定义补丁应用失败：${String(err)}`, 'err');
     } finally {
       setApplying(false);
@@ -194,10 +217,30 @@ export function PatchAffixTab() {
             <h3 class="panel-title">9 大终局玩法 QOL 独立开关</h3>
             <p class="panel-sub">所有玩法增强均可独立勾选，按你的刷图习惯精准注入。</p>
           </div>
-          <button type="button" class="btn btn-primary" onClick={applyCustomBundle} disabled={applying}>
+          <button type="button" class="btn btn-primary" onClick={() => applyCustomBundle()} disabled={applying}>
             {applying ? '正在编译写入...' : '保存并应用自定义补丁'}
           </button>
         </div>
+
+        {patchAlert && (
+          <div
+            class={`notice ${patchAlert.kind === 'ok' ? 'notice-ok' : patchAlert.kind === 'warn' ? 'notice-warn' : 'notice-danger'}`}
+            style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
+            <div>{patchAlert.detail}</div>
+            {patchAlert.suggestion && <div style={{ fontSize: 12, opacity: 0.9 }}>建议：{patchAlert.suggestion}</div>}
+            {patchAlert.conflictRequired && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" class="btn btn-sm btn-primary" disabled={applying} onClick={() => applyCustomBundle('update')}>
+                  兼容叠加写入（保留其他补丁）
+                </button>
+                <button type="button" class="btn btn-sm btn-danger" disabled={applying} onClick={() => applyCustomBundle('overwrite')}>
+                  纯净覆盖重建
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div class="grid-3" style={{ gap: 10 }}>
           {QOL_NINE_ITEMS.map((q) => (

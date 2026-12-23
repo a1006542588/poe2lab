@@ -30,6 +30,9 @@ export function OnboardingWizard() {
   const [installs, setInstalls] = useState<GameInstallation[]>([]);
   const [gameDir, setGameDir] = useState('');
   const [dirRealmHint, setDirRealmHint] = useState('');
+  const [dirLauncherLabel, setDirLauncherLabel] = useState('');
+  const [dirStorageMode, setDirStorageMode] = useState('');
+  const [globalPlatformFilter, setGlobalPlatformFilter] = useState<'all' | 'official' | 'steam' | 'epic'>('all');
   const [scanning, setScanning] = useState(false);
 
   // Step 2: Account & POESESSID
@@ -71,6 +74,8 @@ export function OnboardingWizard() {
       if (preferred && !gameDir) {
         setGameDir(preferred.path);
         setDirRealmHint(preferred.realm);
+        setDirLauncherLabel(preferred.launcher_label || preferred.launcher || '');
+        setDirStorageMode(preferred.storage_mode || '');
       }
     } finally {
       setScanning(false);
@@ -81,8 +86,13 @@ export function OnboardingWizard() {
     const dir = await api.pickDirectory('选择《流放之路 2》游戏根目录');
     if (!dir) return;
     setGameDir(dir);
-    const cls = await api.classifyGameDir(dir);
-    setDirRealmHint(cls.realm);
+    const cls: any = await api.classifyGameDir(dir);
+    setDirRealmHint(cls.realm || 'unknown');
+    setDirLauncherLabel(cls.launcher_label || cls.launcher || '');
+    setDirStorageMode(cls.storage_mode || '');
+    if (cls.realm === 'global' || cls.realm === 'cn') {
+      setRealm(cls.realm);
+    }
   }
 
   async function saveStep1AndNext() {
@@ -265,14 +275,45 @@ export function OnboardingWizard() {
                   if (hit) {
                     setGameDir(hit.path);
                     setDirRealmHint(hit.realm);
+                    setDirLauncherLabel(hit.launcher_label || hit.launcher || '');
+                    setDirStorageMode(hit.storage_mode || '');
                   }
                 }}
                 options={[
-                  { value: 'global', label: '国际服 Global (Steam / Epic / GGG)' },
-                  { value: 'cn', label: '腾讯国服 CN (WeGame 降临)' },
+                  { value: 'global', label: '国际服 Global（官方 / Steam / Epic）' },
+                  { value: 'cn', label: '腾讯国服 CN（WeGame 降临）' },
                 ]}
               />
             </div>
+
+            {realm === 'global' && (
+              <div class="field">
+                <div class="field-label">
+                  <span>国际服三大客户端区分（自动按磁盘特征识别，不再误判国服）</span>
+                </div>
+                <SegmentedControl<'all' | 'official' | 'steam' | 'epic'>
+                  value={globalPlatformFilter}
+                  onChange={(pf) => {
+                    setGlobalPlatformFilter(pf);
+                    const hit = installs.find(
+                      (i) => i.realm === 'global' && (pf === 'all' || i.client_type === pf),
+                    );
+                    if (hit) {
+                      setGameDir(hit.path);
+                      setDirRealmHint(hit.realm);
+                      setDirLauncherLabel(hit.launcher_label || hit.launcher || '');
+                      setDirStorageMode(hit.storage_mode || '');
+                    }
+                  }}
+                  options={[
+                    { value: 'all', label: '全部国际服端' },
+                    { value: 'official', label: '官方独立端 (GGG · GGPK)' },
+                    { value: 'steam', label: 'Steam 端 (Bundles2)' },
+                    { value: 'epic', label: 'Epic 端 (Bundles2)' },
+                  ]}
+                />
+              </div>
+            )}
 
             {realm === 'cn' && (
               <div class="notice notice-warn">
@@ -291,7 +332,11 @@ export function OnboardingWizard() {
                 <input
                   class="input mono"
                   value={gameDir}
-                  placeholder="例如 D:\SteamLibrary\steamapps\common\Path of Exile 2"
+                  placeholder={
+                    realm === 'cn'
+                      ? '例如 D:\\WeGameApps\\rail_apps\\流放之路：降临(2002052)'
+                      : '例如 D:\\SteamLibrary\\steamapps\\common\\Path of Exile 2 或 GGG / Epic 安装目录'
+                  }
                   onInput={(e) => setGameDir((e.target as HTMLInputElement).value)}
                 />
                 <button type="button" class="btn" onClick={pickGameFolder}>
@@ -299,32 +344,84 @@ export function OnboardingWizard() {
                 </button>
               </div>
               {dirRealmHint && (
-                <div style={{ fontSize: 12, color: 'var(--emerald)' }}>
-                  已校验目录类型：{dirRealmHint === 'cn' ? '腾讯国服客户端' : '国际服客户端'}
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: dirRealmHint === 'unknown' ? 'var(--amber)' : 'var(--emerald)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span>
+                    已校验客户端：
+                    <strong>
+                      {dirLauncherLabel ||
+                        (dirRealmHint === 'cn' ? '腾讯国服 · WeGame' : dirRealmHint === 'global' ? '国际服客户端' : '未识别（请检查是否选对了游戏根目录）')}
+                    </strong>
+                  </span>
+                  {dirStorageMode && dirStorageMode !== 'unknown' && (
+                    <span class="mono" style={{ fontSize: 11, opacity: 0.85 }}>
+                      [{dirStorageMode === 'ggpk' ? 'Content.ggpk 独立包' : 'Bundles2 松散包'}]
+                    </span>
+                  )}
                 </div>
               )}
             </div>
 
             {installs.length > 0 && (
               <div class="choice-grid">
-                {installs.map((ins) => (
-                  <button
-                    key={ins.path}
-                    type="button"
-                    class={`choice-tile ${gameDir === ins.path ? 'selected' : ''}`}
-                    onClick={() => {
-                      setGameDir(ins.path);
-                      setDirRealmHint(ins.realm);
-                      if (ins.realm === 'cn' || ins.realm === 'global') setRealm(ins.realm);
-                    }}
-                  >
-                    <div class="choice-title">
-                      <span>{ins.launcher} · {ins.realm === 'cn' ? '腾讯国服' : '国际服'}</span>
-                      {ins.cn_version && <span class="mono" style={{ fontSize: 12, color: 'var(--gold)' }}>v{ins.cn_version}</span>}
-                    </div>
-                    <div class="choice-desc mono">{ins.path}</div>
-                  </button>
-                ))}
+                {installs
+                  .filter(
+                    (ins) =>
+                      realm === 'cn'
+                        ? ins.realm === 'cn'
+                        : ins.realm !== 'cn' &&
+                          (globalPlatformFilter === 'all' || ins.client_type === globalPlatformFilter),
+                  )
+                  .concat(
+                    installs.filter((ins) => (realm === 'cn' ? ins.realm !== 'cn' : ins.realm === 'cn')),
+                  )
+                  .map((ins) => {
+                    const isCnIns = ins.realm === 'cn';
+                    const badgeColor =
+                      ins.client_type === 'steam'
+                        ? 'var(--cyan)'
+                        : ins.client_type === 'epic'
+                        ? '#C084FC'
+                        : ins.client_type === 'official'
+                        ? 'var(--gold)'
+                        : 'var(--emerald)';
+                    return (
+                      <button
+                        key={ins.path}
+                        type="button"
+                        class={`choice-tile ${gameDir === ins.path ? 'selected' : ''}`}
+                        onClick={() => {
+                          setGameDir(ins.path);
+                          setDirRealmHint(ins.realm);
+                          setDirLauncherLabel(ins.launcher_label || ins.launcher || '');
+                          setDirStorageMode(ins.storage_mode || '');
+                          if (ins.realm === 'cn' || ins.realm === 'global') setRealm(ins.realm);
+                        }}
+                      >
+                        <div class="choice-title">
+                          <span style={{ color: badgeColor }}>
+                            {ins.launcher_label || `${ins.launcher} · ${isCnIns ? '腾讯国服' : '国际服'}`}
+                          </span>
+                          <span class="mono" style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                            {ins.cn_version
+                              ? `v${ins.cn_version}`
+                              : ins.storage_mode === 'ggpk'
+                              ? 'Content.ggpk'
+                              : 'Bundles2'}
+                          </span>
+                        </div>
+                        <div class="choice-desc mono">{ins.path}</div>
+                      </button>
+                    );
+                  })}
               </div>
             )}
 

@@ -65,11 +65,22 @@ export function SettingsPage() {
   }
 
   async function browseDir(realm: Realm) {
-    const p = await api.pickDirectory(`选择${realm === 'cn' ? '腾讯国服' : '国际服'}游戏目录`);
+    const p = await api.pickDirectory(
+      `选择${realm === 'cn' ? '腾讯国服 (WeGame)' : '国际服 (官方独立端 / Steam / Epic)'}游戏目录`,
+    );
     if (!p) return;
+    const cls: any = await api.classifyGameDir(p);
     if (realm === 'cn') await patchConfig({ poe2_game_dir_cn: p, poe2_game_dir: p });
     else await patchConfig({ poe2_game_dir_global: p, poe2_game_dir: p });
-    pushToast('游戏目录已保存！', 'ok');
+    const label = cls?.launcher_label || cls?.launcher || '';
+    if (cls?.realm && cls.realm !== 'unknown' && cls.realm !== realm) {
+      pushToast(
+        `注意：所选目录实际识别为「${label}」，与当前槽位（${realm === 'cn' ? '国服' : '国际服'}）不一致，请确认目录是否正确！`,
+        'err',
+      );
+    } else {
+      pushToast(`游戏目录已保存（识别为 ${label || 'PoE2 客户端'}）！`, 'ok');
+    }
   }
 
   async function updateHotkey(k: string, val: string) {
@@ -241,7 +252,7 @@ export function SettingsPage() {
           </div>
 
           <div class="field">
-            <label class="field-label">国际服目录 (Global)</label>
+            <label class="field-label">国际服目录 (Global · 官方独立端 GGG / Steam / Epic)</label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
                 class="input mono"
@@ -253,7 +264,7 @@ export function SettingsPage() {
           </div>
 
           <div class="field">
-            <label class="field-label">腾讯国服目录 (CN)</label>
+            <label class="field-label">腾讯国服目录 (CN · WeGame)</label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
                 class="input mono"
@@ -271,15 +282,18 @@ export function SettingsPage() {
                   key={ins.path}
                   type="button"
                   class="chip"
-                  onClick={() =>
+                  title={ins.path}
+                  onClick={() => {
                     patchConfig(
                       ins.realm === 'cn'
-                        ? { poe2_game_dir_cn: ins.path, poe2_game_dir: ins.path }
-                        : { poe2_game_dir_global: ins.path, poe2_game_dir: ins.path },
-                    )
-                  }
+                        ? { poe2_game_dir_cn: ins.path, poe2_game_dir: ins.path, realm: 'cn' }
+                        : { poe2_game_dir_global: ins.path, poe2_game_dir: ins.path, realm: 'global' },
+                    );
+                    pushToast(`已切换并填入：${ins.launcher_label || ins.launcher}`, 'ok');
+                  }}
                 >
-                  <IconCheck size={12} /> 填入 {ins.launcher} ({ins.realm.toUpperCase()})
+                  <IconCheck size={12} /> 填入 {ins.launcher_label || `${ins.launcher} (${ins.realm.toUpperCase()})`}
+                  {ins.storage_mode === 'ggpk' ? ' [GGPK]' : ins.storage_mode === 'bundles2' ? ' [Bundles2]' : ''}
                 </button>
               ))}
             </div>

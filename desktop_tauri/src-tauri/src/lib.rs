@@ -10,7 +10,7 @@ pub mod market_client;
 use config::{AppConfig, ConfigStore, APP_VERSION};
 use cookie_auth::{AuthCloudService, AuthState, ManifestCheckResult};
 use game_detect::{
-    classify_poe2_dir_realm, detect_client_txt_paths, detect_poe2_installations, is_poe2_running,
+    classify_poe2_dir_detail, detect_client_txt_paths, detect_poe2_installations, is_poe2_running,
     read_cn_client_version, ClientLogWatcher, GameInstallation, LogSnapshot, ProcessGuardStatus,
 };
 use hotkeys_overlay::HotkeyOverlayManager;
@@ -94,17 +94,8 @@ fn get_app_info() -> Value {
 #[tauri::command]
 async fn classify_game_dir(path: String) -> Result<Value, String> {
     tokio::task::spawn_blocking(move || {
-        let realm = classify_poe2_dir_realm(&path);
-        let cn_version = if realm == "cn" {
-            read_cn_client_version(&path)
-        } else {
-            None
-        };
-        json!({
-            "path": path,
-            "realm": realm,
-            "cn_version": cn_version
-        })
+        let d = classify_poe2_dir_detail(&path);
+        serde_json::to_value(&d).unwrap_or_else(|_| json!({ "path": path, "realm": "unknown" }))
     })
     .await
     .map_err(|e| e.to_string())
@@ -560,10 +551,18 @@ async fn update_custom_prices_config(
 }
 
 #[tauri::command]
-async fn parse_clipboard_item(raw_text: String) -> Result<ParsedClipboardItem, String> {
-    tokio::task::spawn_blocking(move || parse_item_clipboard(&raw_text))
-        .await
-        .map_err(|e| e.to_string())
+async fn parse_clipboard_item(
+    state: State<'_, AppState>,
+    raw_text: String,
+) -> Result<ParsedClipboardItem, String> {
+    let market = state.market.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut parsed = parse_item_clipboard(&raw_text);
+        market.enrich_parsed_item(&mut parsed);
+        parsed
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

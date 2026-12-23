@@ -3,7 +3,9 @@
 //! over clean camelCase Tauri IPC commands with streaming `"patch-progress"` & `"expedition-result"` events.
 
 use crate::config::{find_resource_file, APP_NAME};
-use crate::game_detect::{classify_poe2_dir_realm, detect_poe2_installations, is_poe2_running};
+use crate::game_detect::{
+    classify_poe2_dir_detail, classify_poe2_dir_realm, detect_poe2_installations, is_poe2_running,
+};
 use crate::AppState;
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
@@ -771,6 +773,24 @@ pub async fn filter_install_to_game(
         let mut compiled = compile_official_filter(&request);
         remap_compiled_voice_cues_to_mp3(&mut compiled);
 
+        let clean_text = compiled.filter_text.trim_start_matches('\u{feff}');
+        let pre_lint = lint_filter(clean_text, get_filter_catalog(), None);
+        if pre_lint.error_count > 0 {
+            let err_summary: Vec<String> = pre_lint
+                .diagnostics
+                .iter()
+                .filter(|d| matches!(d.severity, poe2lab_engines::filter_engine::LintSeverity::Error))
+                .take(3)
+                .map(|d| format!("第 {} 行: {}", d.line_no, d.message))
+                .collect();
+            return Ok(json!({
+                "ok": false,
+                "lint": pre_lint,
+                "error": format!("过滤语法自检未通过（已拦截写入防游戏报错）：{}", err_summary.join("；")),
+                "message": format!("过滤语法自检发现 {} 处错误，已中止写入：{}", pre_lint.error_count, err_summary.join("；"))
+            }));
+        }
+
         let docs_dir = resolve_poe2_docs_dir();
         fs::create_dir_all(&docs_dir)
             .map_err(|e| format!("无法创建 PoE2 过滤目录 {}：{e}", docs_dir.display()))?;
@@ -784,7 +804,6 @@ pub async fn filter_install_to_game(
         let filter_path = docs_dir.join(&clean_name);
 
         // Strictly UTF-8 WITHOUT BOM
-        let clean_text = compiled.filter_text.trim_start_matches('\u{feff}');
         fs::write(&filter_path, clean_text.as_bytes())
             .map_err(|e| format!("写入过滤文件失败 {}：{e}", filter_path.display()))?;
 
@@ -1460,6 +1479,73 @@ fn enrich_backups_with_timestamps(backup_dir: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// Extracts actionable Chinese diagnostics (error_code, human message, recovery suggestion)
+/// from a failed `poe2lab_bundle_tool.exe` invocation.
+fn diagnose_bundle_tool_failure(
+    res: &poe2lab_engines::patch_engine::BundleToolResult,
+    stage_label: &str,
+) -> (String, String, String) {
+    let raw_err = res
+        .parsed_json
+        .as_ref()
+        .and_then(|v| v.get("error").and_then(|e| e.as_str()))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| {
+            let sd = res.stderr.trim();
+            if !sd.is_empty() {
+                Some(sd.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | "))
+            } else {
+                let so = res.stdout.trim();
+                if !so.is_empty() { Some(so.chars().take(260).collect()) } else { None }
+            }
+        })
+        .unwrap_or_else(|| format!("exit={}", res.exit_code));
+
+    let low = raw_err.to_lowercase();
+    if low.contains("os error 5") || low.contains("access is denied") || low.contains("拒绝访问") || low.contains("permission denied") {
+        return (
+            "permission_denied".to_string(),
+            format!("{stage_label}失败：游戏目录权限不足（{raw_err}）。"),
+            "游戏安装在系统保护目录（如 C:\\Program Files），请右键「以管理员身份运行」PoE2 Lab 后重试。".to_string(),
+        );
+    }
+    if low.contains("被其他程序修改") || low.contains("冲突提醒") || low.contains("第三方") || low.contains("external_modified") {
+        return (
+            "third_party_conflict".to_string(),
+            format!("{stage_label}被安全拦截：检测到客户端已安装其他第三方补丁或索引被外部修改（{raw_err}）。"),
+            "可选择「兼容叠加安装」（保留其他补丁非冲突项）或「彻底覆盖重建」（先还原原版再纯净安装）；若无原版备份请先验证游戏文件完整性。".to_string(),
+        );
+    }
+    if low.contains("orig_index.bin") || low.contains("patch_state.json") || low.contains("原版备份") {
+        return (
+            "missing_backup_or_dirty_client".to_string(),
+            format!("{stage_label}中止：检测到客户端残留历史补丁或第三方修改，且缺少干净的原版索引备份（{raw_err}）。"),
+            "请先在 Steam / Epic / 官方启动器 / WeGame 中点击「验证游戏文件完整性」恢复原版客户端，再重新一键安装本补丁。".to_string(),
+        );
+    }
+    if low.contains("no bundles2") || low.contains("content.ggpk") && low.contains("not found") || low.contains("neither bundles2") {
+        return (
+            "invalid_game_dir".to_string(),
+            format!("{stage_label}失败：当前目录未找到 Bundles2/_.index.bin 或 Content.ggpk（{raw_err}）。"),
+            "请确认选择的是《流放之路 2》实际游戏根目录（Steam / Epic / 官方 GGG / 腾讯 WeGame），不要错选外层文件夹或一代目录。".to_string(),
+        );
+    }
+    if low.contains("oodle") || low.contains("truncated") || low.contains("decompress") || low.contains("corrupt") {
+        return (
+            "corrupt_or_third_party_bundle".to_string(),
+            format!("{stage_label}失败：解包客户端资源异常，通常由第三方补丁损坏了部分资源包导致（{raw_err}）。"),
+            "建议先在启动器中「验证游戏文件完整性」清理异常第三方补丁后再重新安装。".to_string(),
+        );
+    }
+    (
+        "bundle_tool_error".to_string(),
+        format!("{stage_label}失败：{raw_err}"),
+        "请确认已完全关闭游戏；若曾安装其他第三方补丁，建议先执行「无损还原」或在启动器验证完整性后重试。".to_string(),
+    )
+}
+
 #[tauri::command]
 pub async fn patch_inspect_game(
     state: State<'_, AppState>,
@@ -1469,17 +1555,89 @@ pub async fn patch_inspect_game(
     let exe_path = get_bundle_tool_exe()?;
 
     tokio::task::spawn_blocking(move || -> Result<Value, String> {
-        let realm = classify_poe2_dir_realm(&resolved_dir).to_string();
+        let cls = classify_poe2_dir_detail(&resolved_dir);
         let proc_guard = is_poe2_running(Some(&resolved_dir));
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
         let res = client.inspect(true, |_| {})?;
         let backups = enrich_backups_with_timestamps(&client.backup_dir);
+        let ins = res.parsed_json.as_ref();
+        let tp_detected = ins.and_then(|v| v.get("third_party_detected")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let ext_mod = ins.and_then(|v| v.get("external_modified_after_patch")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let game_upd = ins.and_then(|v| v.get("game_updated_since_patch")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let tp_bundles: Vec<String> = ins
+            .and_then(|v| v.get("third_party_bundles"))
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        let tp_backups: Vec<String> = ins
+            .and_then(|v| v.get("third_party_backups"))
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+
+        let (error_code, error_msg, suggestion) = if res.exit_code != 0 {
+            let (c, e, s) = diagnose_bundle_tool_failure(&res, "客户端体检");
+            (Some(c), Some(e), Some(s))
+        } else {
+            (None, None, None)
+        };
+
+        let storage_cn = if cls.storage_mode == "ggpk" { "Content.ggpk" } else { "Bundles2" };
+        let summary_msg = if let Some(ref e) = error_msg {
+            e.clone()
+        } else if tp_detected || ext_mod {
+            let mut details = Vec::new();
+            if !tp_bundles.is_empty() {
+                details.push(format!("第三方资源包: {}", tp_bundles.iter().take(4).cloned().collect::<Vec<_>>().join(", ")));
+            }
+            if !tp_backups.is_empty() {
+                details.push(format!("第三方备份: {}", tp_backups.iter().take(3).cloned().collect::<Vec<_>>().join(", ")));
+            }
+            if ext_mod {
+                details.push("索引在安装本补丁后被外部修改".to_string());
+            }
+            format!(
+                "⚠ {} ({}) 检测到第三方补丁（{}）。安装时支持选择「兼容叠加」或「纯净覆盖」。",
+                cls.launcher_label,
+                storage_cn,
+                if details.is_empty() { "外部修改".to_string() } else { details.join(" · ") }
+            )
+        } else if game_upd {
+            format!("✅ {} ({}) 体检通过（检测到游戏已更新，建议重新一键安装同步补丁）。", cls.launcher_label, storage_cn)
+        } else {
+            let run_text = if proc_guard.running {
+                "⚠ 游戏正在运行，请先关闭后再安装补丁"
+            } else {
+                "进程未运行，可安全写入"
+            };
+            format!(
+                "✅ {} ({}) 体检通过（{} · 备份 {} 份）",
+                cls.launcher_label,
+                storage_cn,
+                run_text,
+                backups.len()
+            )
+        };
+
         Ok(json!({
             "ok": res.exit_code == 0,
             "game_dir": resolved_dir,
-            "realm": realm,
+            "realm": cls.realm,
+            "client_type": cls.client_type,
+            "launcher": cls.launcher,
+            "launcher_label": cls.launcher_label,
+            "storage_mode": cls.storage_mode,
             "poe2_running": proc_guard.running,
             "running_processes": proc_guard.matched_processes,
+            "third_party_detected": tp_detected,
+            "external_modified_after_patch": ext_mod,
+            "third_party_bundles": tp_bundles,
+            "third_party_backups": tp_backups,
+            "game_updated_since_patch": game_upd,
+            "error_code": error_code,
+            "error": error_msg,
+            "suggestion": suggestion,
+            "message": summary_msg,
             "inspect": res.parsed_json,
             "backups": backups
         }))
@@ -1613,8 +1771,51 @@ fn build_price_lookup_from_snapshot(
 }
 
 /// Parses `/api/workshop/tablet_prices` JSON into `per_tablet_stat_prices[canonical][stat_id] = ex_val`.
+/// Supports BOTH legacy `{ tablets / by_tablet / data: { tablet: { stat_id: ex } } }` AND live 1.0 `{ affix_prices: { stat_id: { ex / exalted / tablets } } }`!
 fn parse_tablet_prices_map(val: &Value) -> HashMap<String, HashMap<String, f64>> {
     let mut out: HashMap<String, HashMap<String, f64>> = HashMap::new();
+    let canonical_tablets = [
+        "Breach Tablet",
+        "Ritual Tablet",
+        "Delirium Tablet",
+        "Expedition Tablet",
+        "Overseer Tablet",
+        "Irradiated Tablet",
+        "Abyss Tablet",
+        "Temple Tablet",
+    ];
+    if let Some(aff_obj) = val.get("affix_prices").and_then(|v| v.as_object()) {
+        for (stat_id, info) in aff_obj {
+            let ex = info
+                .as_f64()
+                .or_else(|| info.get("exalted").and_then(|x| x.as_f64()))
+                .or_else(|| info.get("ex").and_then(|x| x.as_f64()))
+                .or_else(|| info.get("price_ex").and_then(|x| x.as_f64()))
+                .unwrap_or(0.0);
+            if ex <= 0.0 || !ex.is_finite() {
+                continue;
+            }
+            if let Some(per_tab) = info.get("by_tablet").and_then(|x| x.as_object()) {
+                for (tab_k, tv) in per_tab {
+                    let tex = tv.as_f64().or_else(|| tv.get("ex").and_then(|x| x.as_f64())).unwrap_or(ex);
+                    if tex > 0.0 && tex.is_finite() {
+                        out.entry(tab_k.clone()).or_default().insert(stat_id.clone(), tex);
+                    }
+                }
+            } else if let Some(tab_arr) = info.get("tablets").and_then(|x| x.as_array()) {
+                for t in tab_arr.iter().filter_map(|x| x.as_str()) {
+                    out.entry(t.to_string()).or_default().insert(stat_id.clone(), ex);
+                }
+            } else {
+                for t in canonical_tablets {
+                    out.entry(t.to_string()).or_default().insert(stat_id.clone(), ex);
+                }
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+    }
     let src = val
         .get("tablets")
         .or_else(|| val.get("by_tablet"))
@@ -1744,8 +1945,15 @@ pub async fn patch_apply_bundle(
             ));
         }
 
-        let realm = classify_poe2_dir_realm(&resolved_dir).to_string();
+        let cls = classify_poe2_dir_detail(&resolved_dir);
+        let realm = cls.realm.clone();
         let mut bundle_cfg: PatchBundleConfig = get_patch_preset_config(preset_enum);
+        let conflict_mode = opts
+            .get("conflict_mode")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| matches!(*s, "update" | "overwrite"))
+            .map(String::from);
 
         // Apply caller JSON overrides onto PatchBundleConfig (supports both canonical & frontend UI keys)
         if let Some(v) = opts
@@ -1805,6 +2013,72 @@ pub async fn patch_apply_bundle(
         }
 
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
+
+        // ------------------------------------------------------------------
+        // Step 0: Fast pre-flight inspect (catches 3rd-party patches, bad paths & missing backups cleanly!)
+        // ------------------------------------------------------------------
+        emit_patch_progress(&app_bg, 4, "inspect", "正在预检游戏目录结构与第三方补丁状态...", "running");
+        let pre_ins = client.inspect(true, |_| {})?;
+        if pre_ins.exit_code != 0 {
+            let (code, err_msg, sug) = diagnose_bundle_tool_failure(&pre_ins, "游戏目录预检");
+            emit_patch_progress(&app_bg, 100, "error", &err_msg, "error");
+            return Ok(json!({
+                "ok": false,
+                "realm": realm,
+                "launcher_label": cls.launcher_label,
+                "error_code": code,
+                "error": err_msg,
+                "suggestion": sug,
+                "message": format!("{err_msg} {sug}")
+            }));
+        }
+        let ins_json = pre_ins.parsed_json.as_ref();
+        let pre_tp_detected = ins_json.and_then(|v| v.get("third_party_detected")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let pre_ext_mod = ins_json.and_then(|v| v.get("external_modified_after_patch")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let pre_tp_bundles: Vec<String> = ins_json
+            .and_then(|v| v.get("third_party_bundles"))
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        let pre_tp_backups: Vec<String> = ins_json
+            .and_then(|v| v.get("third_party_backups"))
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+
+        if pre_ext_mod && conflict_mode.is_none() {
+            let mut detail_parts = Vec::new();
+            if !pre_tp_bundles.is_empty() {
+                detail_parts.push(format!("第三方包: {}", pre_tp_bundles.iter().take(4).cloned().collect::<Vec<_>>().join(", ")));
+            }
+            if !pre_tp_backups.is_empty() {
+                detail_parts.push(format!("外部备份: {}", pre_tp_backups.iter().take(3).cloned().collect::<Vec<_>>().join(", ")));
+            }
+            let detail_s = if detail_parts.is_empty() {
+                "检测到客户端索引被其他补丁工具修改".to_string()
+            } else {
+                detail_parts.join(" · ")
+            };
+            let msg = format!(
+                "检测到已安装其他第三方补丁（{detail_s}）！请选择「兼容叠加安装」保留原有第三方补丁，或选择「纯净覆盖安装」重建干净索引。"
+            );
+            emit_patch_progress(&app_bg, 100, "conflict", &msg, "error");
+            return Ok(json!({
+                "ok": false,
+                "conflict_required": true,
+                "third_party_detected": true,
+                "external_modified_after_patch": true,
+                "third_party_bundles": pre_tp_bundles,
+                "third_party_backups": pre_tp_backups,
+                "realm": realm,
+                "launcher_label": cls.launcher_label,
+                "error_code": "third_party_conflict",
+                "error": msg,
+                "suggestion": "点击「兼容叠加安装」可尝试与第三方补丁共存；如仍报错请点击「纯净覆盖安装」或在启动器验证文件完整性。",
+                "message": msg
+            }));
+        }
+
         let mut zh_result: Option<Value> = None;
 
         // ------------------------------------------------------------------
@@ -1839,6 +2113,10 @@ pub async fn patch_apply_bundle(
                 zh_font.to_string(),
                 "--skip-missing-bundles".to_string(),
             ];
+            if let Some(ref cm) = conflict_mode {
+                zh_args.push("--conflict-mode".to_string());
+                zh_args.push(cm.clone());
+            }
             if let Some(glossary) = find_resource_file("poe2_t2s_glossary.json") {
                 zh_args.push("--glossary".to_string());
                 zh_args.push(glossary.to_string_lossy().into_owned());
@@ -1854,12 +2132,19 @@ pub async fn patch_apply_bundle(
             let ok = res.exit_code == 0;
             zh_result = Some(serde_json::to_value(&res).unwrap_or_else(|_| json!({})));
             if !ok {
-                emit_patch_progress(&app_bg, 100, "error", "国际服汉化注入失败，已中止后续步骤。", "error");
+                let (code, err_msg, sug) = diagnose_bundle_tool_failure(&res, "国际服汉化注入");
+                emit_patch_progress(&app_bg, 100, "error", &err_msg, "error");
                 return Ok(json!({
                     "ok": false,
                     "realm": realm,
+                    "launcher_label": cls.launcher_label,
+                    "third_party_detected": pre_tp_detected,
+                    "third_party_bundles": pre_tp_bundles,
                     "zh_result": zh_result,
-                    "error": format!("汉化注入失败 (exit={}): {}", res.exit_code, res.stderr)
+                    "error_code": code,
+                    "error": err_msg,
+                    "suggestion": sug,
+                    "message": format!("{err_msg} {sug}")
                 }));
             }
         }
@@ -1987,12 +2272,28 @@ pub async fn patch_apply_bundle(
             &format!("正在从客户端提取 {} 个基准数据文件...", req_vpaths.len()),
             "running",
         );
-        // Extract from live when zh translation was just applied so we layer on top of zh!
-        let from_live = bundle_cfg.apply_zh_translation;
-        let _ext = client.extract(&extract_dir, &req_vpaths, from_live, |ev| {
+        // Extract from live when zh translation was just applied OR in compatible update mode so we layer on top!
+        let from_live = bundle_cfg.apply_zh_translation || conflict_mode.as_deref() == Some("update");
+        let ext_res = client.extract(&extract_dir, &req_vpaths, from_live, |ev| {
             let pct = 38 + ((ev.percent as u16) * 18 / 100) as u8;
             emit_patch_progress(&app_bg, pct, "extract", &ev.message, "running");
         })?;
+        if ext_res.exit_code != 0 {
+            let _ = fs::remove_dir_all(&work_dir);
+            let (code, err_msg, sug) = diagnose_bundle_tool_failure(&ext_res, "提取客户端原始数据");
+            emit_patch_progress(&app_bg, 100, "error", &err_msg, "error");
+            return Ok(json!({
+                "ok": false,
+                "realm": realm,
+                "launcher_label": cls.launcher_label,
+                "third_party_detected": pre_tp_detected,
+                "third_party_bundles": pre_tp_bundles,
+                "error_code": code,
+                "error": err_msg,
+                "suggestion": sug,
+                "message": format!("{err_msg} {sug}")
+            }));
+        }
 
         let read_extracted = |vp: &str| -> Option<Vec<u8>> {
             let p = extract_dir.join(vp.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -2281,6 +2582,9 @@ pub async fn patch_apply_bundle(
         // ------------------------------------------------------------------
         let mut apply_result: Option<Value> = None;
         let mut final_ok = true;
+        let mut fail_code: Option<String> = None;
+        let mut fail_error: Option<String> = None;
+        let mut fail_suggestion: Option<String> = None;
         if staged_count > 0 {
             emit_patch_progress(
                 &app_bg,
@@ -2289,11 +2593,23 @@ pub async fn patch_apply_bundle(
                 &format!("正在向游戏写入 {} 个补丁文件（独立 poe2lab 槽位）...", staged_count),
                 "running",
             );
-            let res = client.apply(&stage_dir, false, true, |ev| {
-                let pct = 75 + ((ev.percent as u16) * 23 / 100) as u8;
-                emit_patch_progress(&app_bg, pct, "apply", &ev.message, "running");
-            })?;
+            let res = client.apply_with_conflict(
+                &stage_dir,
+                false,
+                true,
+                conflict_mode.as_deref(),
+                |ev| {
+                    let pct = 75 + ((ev.percent as u16) * 23 / 100) as u8;
+                    emit_patch_progress(&app_bg, pct, "apply", &ev.message, "running");
+                },
+            )?;
             final_ok = res.exit_code == 0;
+            if !final_ok {
+                let (c, e, s) = diagnose_bundle_tool_failure(&res, "写入客户端补丁");
+                fail_code = Some(c);
+                fail_error = Some(e);
+                fail_suggestion = Some(s);
+            }
             apply_result = Some(serde_json::to_value(&res).unwrap_or_else(|_| json!({})));
         }
 
@@ -2314,16 +2630,35 @@ pub async fn patch_apply_bundle(
             c.price_patch_last_meta = json!({
                 "updated_at": Utc::now().to_rfc3339(),
                 "realm": realm,
+                "launcher_label": cls.launcher_label,
                 "preset": format!("{:?}", preset_enum),
                 "stats": stats
             });
         });
 
+        let tp_note = if pre_tp_detected {
+            "（已自动兼容检测到的第三方补丁，如进游戏有异常可点「无损还原原版」）"
+        } else {
+            ""
+        };
+        let final_msg = if final_ok {
+            format!(
+                "{}补丁安装成功（物价 {} 条 · 碑牌 {} 文件 · QOL {} 条 · 词缀 {} 行）。{}",
+                cls.launcher_label, items_priced, tablet_files_built, qol_rows_total, csd_lines_total, tp_note
+            )
+        } else {
+            format!(
+                "{} {}",
+                fail_error.as_deref().unwrap_or("补丁写入失败"),
+                fail_suggestion.as_deref().unwrap_or("")
+            )
+        };
+
         emit_patch_progress(
             &app_bg,
             100,
             "done",
-            if final_ok { "客户端补丁全部安装完成！" } else { "补丁写入遇到错误，请查看详情。" },
+            &final_msg,
             if final_ok { "done" } else { "error" },
         );
 
@@ -2331,14 +2666,17 @@ pub async fn patch_apply_bundle(
             "ok": final_ok,
             "preset": format!("{:?}", preset_enum),
             "realm": realm,
+            "launcher_label": cls.launcher_label,
+            "third_party_detected": pre_tp_detected,
+            "third_party_bundles": pre_tp_bundles,
+            "third_party_backups": pre_tp_backups,
             "zh_result": zh_result,
             "apply_result": apply_result,
             "stats": stats,
-            "message": if final_ok {
-                format!("补丁安装成功（物价 {} 条 · 碑牌 {} 文件 · QOL {} 条 · 词缀 {} 行）。", items_priced, tablet_files_built, qol_rows_total, csd_lines_total)
-            } else {
-                "补丁写入失败，请检查日志或先执行一键还原。".to_string()
-            }
+            "error_code": fail_code,
+            "error": fail_error,
+            "suggestion": fail_suggestion,
+            "message": final_msg
         }))
     })
     .await
@@ -2387,12 +2725,24 @@ pub async fn patch_sync_prices_only(
         fs::create_dir_all(&stage_dir).map_err(|e| e.to_string())?;
 
         emit_patch_progress(&app_bg, 30, "extract", "极速提取物价基准表与碑牌描述...", "running");
-        let _ = client.extract(
+        let ext_res = client.extract(
             &extract_dir,
             &[loc_vp.clone(), en_vp.clone(), tab_vp.clone(), tab_it_vp.clone()],
             true,
             |_| {},
         )?;
+        if ext_res.exit_code != 0 {
+            let _ = fs::remove_dir_all(&work_dir);
+            let (code, err_msg, sug) = diagnose_bundle_tool_failure(&ext_res, "极速刷价提取");
+            emit_patch_progress(&app_bg, 100, "error", &err_msg, "error");
+            return Ok(json!({
+                "ok": false,
+                "error_code": code,
+                "error": err_msg,
+                "suggestion": sug,
+                "message": format!("{err_msg} {sug}")
+            }));
+        }
 
         let (price_map, exalted_vals) = build_price_lookup_from_snapshot(&market_snap.items);
         let thresholds = compute_price_color_thresholds(
@@ -2455,11 +2805,26 @@ pub async fn patch_sync_prices_only(
         let _ = fs::remove_dir_all(&work_dir);
 
         let ok = res.exit_code == 0;
+        let (fail_code, fail_error, fail_suggestion) = if ok {
+            (None, None, None)
+        } else {
+            let (c, e, s) = diagnose_bundle_tool_failure(&res, "极速刷价写入");
+            (Some(c), Some(e), Some(s))
+        };
+        let final_msg = if ok {
+            format!("极速增量刷价完成：已同步 {} 条最新物价与 {} 份碑牌描述！", items_priced, tablets_built)
+        } else {
+            format!(
+                "{} {}",
+                fail_error.as_deref().unwrap_or("极速刷价失败（若尚未安装过完整补丁，请先点击「一键安装补丁」）"),
+                fail_suggestion.as_deref().unwrap_or("")
+            )
+        };
         emit_patch_progress(
             &app_bg,
             100,
             "done",
-            if ok { "极速刷价完成！" } else { "极速刷价失败" },
+            &final_msg,
             if ok { "done" } else { "error" },
         );
 
@@ -2468,7 +2833,10 @@ pub async fn patch_sync_prices_only(
             "items_priced": items_priced,
             "tablets_built": tablets_built,
             "bundle_result": res,
-            "message": format!("极速增量刷价完成：已同步 {} 条最新物价与 {} 份碑牌描述！", items_priced, tablets_built)
+            "error_code": fail_code,
+            "error": fail_error,
+            "suggestion": fail_suggestion,
+            "message": final_msg
         }))
     })
     .await
