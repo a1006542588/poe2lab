@@ -853,6 +853,8 @@ fn grade_mod_line(clean: &str, tier: Option<u32>, kind: &str) -> String {
     let mut score: i32 = 20;
     if low.contains("level of all")
         || low.contains("技能等级")
+        || low.contains("技能的等级")
+        || low.contains("技能宝石等级")
         || low.contains("所有技能")
         || low.contains("quantity of items found")
         || low.contains("物品数量")
@@ -1916,6 +1918,7 @@ impl OfflineMarketIndex {
         let mut stats_by_id: HashMap<String, MarketDictStat> = HashMap::new();
         let mut stat_scoped: HashMap<(String, String, String), String> = HashMap::new();
         let mut stat_typed: HashMap<(String, String), String> = HashMap::new();
+        let mut stat_typed_local: HashMap<(String, String), bool> = HashMap::new();
         let mut stat_any: HashMap<String, (u8, bool, String)> = HashMap::new();
         let mut stat_loose: HashMap<String, (u8, String)> = HashMap::new();
         let mut stat_tablet_loose: HashMap<String, (u8, String)> = HashMap::new();
@@ -2035,14 +2038,28 @@ impl OfflineMarketIndex {
                 stat_scoped
                     .entry((st.to_string(), scope.to_string(), sk.clone()))
                     .or_insert_with(|| sid.to_string());
+                if scope == "any" && !is_tab {
+                    stat_scoped
+                        .entry((st.to_string(), "global".to_string(), sk.clone()))
+                        .or_insert_with(|| sid.to_string());
+                }
                 if is_tab {
                     stat_scoped
                         .entry((st.to_string(), "tablet".to_string(), sk.clone()))
                         .or_insert_with(|| sid.to_string());
                 }
                 let tkey = (st.to_string(), sk.clone());
-                if !stat_typed.contains_key(&tkey) || !is_local {
-                    stat_typed.entry(tkey).or_insert_with(|| sid.to_string());
+                match stat_typed_local.get(&tkey).copied() {
+                    None => {
+                        stat_typed.insert(tkey.clone(), sid.to_string());
+                        stat_typed_local.insert(tkey, is_local);
+                    }
+                    Some(true) if !is_local => {
+                        // Prefer global over local in unscoped stat_typed!
+                        stat_typed.insert(tkey.clone(), sid.to_string());
+                        stat_typed_local.insert(tkey, false);
+                    }
+                    _ => {}
                 }
             }
             match stat_any.get(&sk) {
@@ -2247,17 +2264,17 @@ impl OfflineMarketIndex {
     ) -> Option<(String, Option<String>, bool)> {
         let cat = trade2_category.to_lowercase();
         let scopes: Vec<&str> = if cat.starts_with("weapon.") {
-            vec!["local_weapon"]
+            vec!["local_weapon", "global"]
         } else if matches!(cat.as_str(), "armour.shield" | "armour.buckler") {
-            vec!["local_shield", "local_armour"]
+            vec!["local_shield", "local_armour", "global"]
         } else if matches!(cat.as_str(), "armour.helmet" | "armour.chest" | "armour.gloves" | "armour.boots" | "armour.focus") {
-            vec!["local_armour"]
+            vec!["local_armour", "global"]
         } else if cat == "map.tablet" {
             vec!["tablet"]
         } else if cat.starts_with("accessory.") || cat.starts_with("jewel") || cat.starts_with("flask.") || cat == "armour.quiver" {
             vec!["global"]
         } else {
-            vec![]
+            vec!["global"]
         };
 
         let sk = norm_stat_skeleton(clean_mod, &self.t2s_map);
@@ -3786,5 +3803,33 @@ Grants Lesser Molten Affinity"#;
         assert!(summary.sell_fast.is_some());
         assert!(summary.sell_normal.is_some());
         assert!(summary.sell_patient.is_some());
+    }
+
+    #[test]
+    fn gloves_global_vs_weapon_local_stat_id_and_skill_grade() {
+        let gloves = parse_item_clipboard(
+            "物品类别: 手套\n稀 有 度: 稀有\n血脉之握\n精铸护手\n--------\n物品等级: 82\n--------\n所有近战技能的等级 +2\n攻击速度提高 16%\n+88 最大生命",
+        );
+        assert!(gloves.ok);
+        let melee = gloves.explicits.iter().find(|m| m.clean.contains("近战技能")).unwrap();
+        assert_eq!(melee.value_grade, "S", "melee skill level +2 must be grade S");
+        assert!(melee.stat_id.is_some());
+
+        let as_glove = gloves.explicits.iter().find(|m| m.clean.contains("攻击速度")).unwrap();
+        assert_eq!(
+            as_glove.stat_id.as_deref(),
+            Some("explicit.stat_681332047"),
+            "gloves attack speed must map to GLOBAL stat_681332047, not weapon local stat_210067635"
+        );
+
+        let bow = parse_item_clipboard(
+            "Item Class: Bows\nRarity: Rare\nStorm Fletcher\nGemini Bow\n--------\nItem Level: 82\n--------\n18% increased Attack Speed",
+        );
+        let as_bow = bow.explicits.iter().find(|m| m.clean.contains("Attack Speed")).unwrap();
+        assert_eq!(
+            as_bow.stat_id.as_deref(),
+            Some("explicit.stat_210067635"),
+            "bow attack speed must map to LOCAL WEAPON stat_210067635"
+        );
     }
 }

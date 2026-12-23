@@ -57,6 +57,24 @@ function wheelAdjust(cur: string, deltaY: number, shift: boolean, fallback = 0):
   return String(Math.round(next * 10) / 10);
 }
 
+function scaleModMin(rollVal: number | null | undefined, factor: number, isAffinity?: boolean): string {
+  if (rollVal == null || isAffinity) return '';
+  if (Number.isInteger(rollVal) && Math.abs(rollVal) <= 6 && factor >= 0.75) {
+    return String(rollVal);
+  }
+  const v = rollVal > 0 ? Math.max(1, Math.floor(rollVal * factor)) : Math.ceil(rollVal * (2 - factor));
+  return String(v);
+}
+
+function modSelectPriority(m: ParsedModLine): number {
+  if (m.affinity) return 0;
+  if (m.kind === 'fractured') return 1;
+  if (m.value_grade === 'S') return 2;
+  if (m.value_grade === 'A') return 3;
+  if (m.value_grade === 'B') return 4;
+  return 5;
+}
+
 export function PricePopupOverlay() {
   const [realm, setRealm] = useState<Realm>('global');
   const [statusOpt, setStatusOpt] = useState<'available' | 'securable' | 'online' | 'any'>('available');
@@ -130,11 +148,12 @@ export function PricePopupOverlay() {
     const isTablet = item.trade2_category === 'map.tablet';
     const isCraftBase = (item.rarity === '普通' || item.rarity === '魔法') && item.ilvl >= 80 && !isWaystone && !isTablet && !isCurrency;
 
+    const autoQuality = (item.rarity === '宝石' && item.quality >= 15) || item.quality > 20;
     setUseBase(isUnique || isCurrency || isTablet || isCraftBase || !item.trade2_category);
     setRarityFilter(isUnique ? 'unique' : isCraftBase ? '' : rarityCnToTrade(item.rarity));
     setUseIlvl(isCraftBase);
     setIlvlMin(item.ilvl >= 75 ? String(item.ilvl) : '');
-    setUseQuality(item.quality >= 15);
+    setUseQuality(autoQuality);
     setQualityMin(item.quality > 0 ? String(item.quality) : '');
     setCorruptedOpt(item.corrupted ? 'true' : 'any');
 
@@ -166,21 +185,21 @@ export function PricePopupOverlay() {
     }
 
     const nextStates: Record<number, ModState> = {};
-    let autoChecked = 0;
+    const maxAuto = isTablet ? 2 : 3;
+    const rankedIdx = flatMods
+      .map((m, idx) => ({ m, idx }))
+      .filter(({ m }) => {
+        if (!m.stat_id || isCurrency || isWaystone) return false;
+        if (m.affinity) return true;
+        if (isTablet) return true;
+        return !isUnique && (m.value_grade === 'S' || m.value_grade === 'A' || m.kind === 'fractured');
+      })
+      .sort((a, b) => modSelectPriority(a.m) - modSelectPriority(b.m) || a.idx - b.idx);
+    const autoPickSet = new Set<number>(rankedIdx.slice(0, maxAuto).map((x) => x.idx));
     flatMods.forEach((m, idx) => {
-      const hasStat = Boolean(m.stat_id);
       const isAffinity = Boolean(m.affinity);
-      const highValue = m.value_grade === 'S' || m.value_grade === 'A' || m.kind === 'fractured';
-      const shouldSelect =
-        hasStat &&
-        !isCurrency &&
-        !isWaystone &&
-        (isAffinity || (!isUnique && highValue && autoChecked < 3) || (isTablet && autoChecked < 2));
-      if (shouldSelect) autoChecked += 1;
-      const defaultMin =
-        m.roll_val != null && !isAffinity
-          ? String(m.roll_val > 0 ? Math.max(1, Math.floor(m.roll_val * 0.85)) : Math.ceil(m.roll_val * 1.15))
-          : '';
+      const shouldSelect = autoPickSet.has(idx);
+      const defaultMin = scaleModMin(m.roll_val, 0.85, isAffinity);
       nextStates[idx] = {
         selected: shouldSelect,
         min: defaultMin,
@@ -198,7 +217,7 @@ export function PricePopupOverlay() {
         rarityFilter: isUnique ? 'unique' : isCraftBase ? '' : rarityCnToTrade(item.rarity),
         useIlvl: isCraftBase,
         ilvlMin: item.ilvl >= 75 ? String(item.ilvl) : '',
-        useQuality: item.quality >= 15,
+        useQuality: autoQuality,
         qualityMin: item.quality > 0 ? String(item.quality) : '',
         corruptedOpt: item.corrupted ? 'true' : 'any',
         useDps: dpsVal >= 220 && !isUnique,
@@ -382,18 +401,19 @@ export function PricePopupOverlay() {
 
   function applyQuickTier(mode: 'strict' | 'core2' | 'core1' | 'clear') {
     const next: Record<number, ModState> = {};
-    let picked = 0;
     const scale = mode === 'strict' ? 0.9 : mode === 'core2' ? 0.85 : 0.8;
     const cap = mode === 'strict' ? 6 : mode === 'core2' ? 2 : mode === 'core1' ? 1 : 0;
+    const ranked = allMods
+      .map((m, i) => ({ m, i }))
+      .filter(({ m }) => {
+        if (!m.stat_id) return false;
+        return mode === 'strict' ? m.value_grade !== 'C' : m.value_grade === 'S' || m.value_grade === 'A' || m.kind === 'fractured' || Boolean(m.affinity);
+      })
+      .sort((a, b) => modSelectPriority(a.m) - modSelectPriority(b.m) || a.i - b.i);
+    const pickedSet = new Set<number>(cap > 0 ? ranked.slice(0, cap).map((x) => x.i) : []);
     allMods.forEach((m, i) => {
-      const canSelect = Boolean(m.stat_id);
-      const eligible = canSelect && (mode === 'strict' ? m.value_grade !== 'C' : m.value_grade === 'S' || m.value_grade === 'A' || m.kind === 'fractured' || Boolean(m.affinity));
-      const sel = cap > 0 && eligible && picked < cap;
-      if (sel) picked += 1;
-      const mv =
-        m.roll_val != null && !m.affinity
-          ? String(m.roll_val > 0 ? Math.max(1, Math.floor(m.roll_val * scale)) : Math.ceil(m.roll_val * (2 - scale)))
-          : '';
+      const sel = pickedSet.has(i);
+      const mv = scaleModMin(m.roll_val, scale, Boolean(m.affinity));
       next[i] = { selected: sel, min: mv, max: '' };
     });
     setModStates(next);
@@ -431,8 +451,7 @@ export function PricePopupOverlay() {
         if (factor === null) {
           next[i] = { ...cur, min: '', max: '' };
         } else if (m.roll_val != null && !m.affinity) {
-          const v = m.roll_val > 0 ? Math.max(1, Math.floor(m.roll_val * factor)) : Math.ceil(m.roll_val * (2 - factor));
-          next[i] = { ...cur, min: String(v) };
+          next[i] = { ...cur, min: scaleModMin(m.roll_val, factor, Boolean(m.affinity)) };
         }
       });
       return next;
@@ -457,7 +476,7 @@ export function PricePopupOverlay() {
   const matchedModCount = allMods.filter((m) => Boolean(m.stat_id)).length;
 
   return (
-    <div class="overlay-shell" style={{ borderColor: `${rarityColor}66`, fontSize: 12.5 }}>
+    <div class="overlay-surface" style={{ borderColor: `${rarityColor}88`, fontSize: 12.5 }}>
       {/* Header */}
       <div class="overlay-header" data-tauri-drag-region>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>

@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.0.5"
+APP_VERSION = "3.0.6"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.0.5 四大高频问题彻底根治：① 国际服三大客户端精准区分（官方独立端 GGG Content.ggpk / Steam / Epic）彻底告别误判国服；补丁注入前自动体检第三方补丁与权限，发现冲突给出明确报错原因并支持「兼容叠加安装」或「纯净覆盖重建」，同时修复 PoE2 1.0 过滤器非法 Class 与 Minimal 导致游戏加载失败的问题并加入写入前语法强校验；② 顶栏与一键安装中心新增高可见「全局快捷键速查条/弹窗」，所有热键一目了然且可一键呼出；③ 彻底修复 Client.txt 本地时区 +8 小时偏移导致刷图计时恒为 00:00 的缺陷，新增 1 秒实时跳动本图计时、累计刷图时长与手动秒表计圈；④ 重构 Ctrl+D 极速查价与 Alt+S 游戏内中文市集（完整接入 9,538 条官方词缀 Stat ID 精准映射、双服中英底材自动互译、EE2 级快捷筛选/滚轮调值/通货秒估与卖家中文装备卡），并同步升级网页版市集直达预填查询！"
+    "v3.0.6 极速查价浮窗视觉与精度热修：① 修复 Ctrl+D 查价浮窗透明底色误显白底的问题，全面恢复暗黑曜石金高对比度界面；② 修复手套/护甲/饰品上的攻速等词缀被误匹配为武器局部词缀导致在售数为 0 的深层 Bug（精确区分武器局部 vs 全域 Stat ID）；③ 修复「所有近战/投射物/法术技能的等级 +2」未被默认勾选及 +2 被折算成 +1 的问题，高价值小整数词缀按原值精准锁选；④ 稀有装备默认不再强制勾选「品质≥20%」以免过滤掉绝大多数未打磨在售挂单。"
 )
 
 
