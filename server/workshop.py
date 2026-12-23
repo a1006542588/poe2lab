@@ -778,6 +778,9 @@ _CN_LIVE_ALIAS_GROUPS: tuple[tuple[str, ...], ...] = (
     ("巧匠石", "工匠石", "Artificer's Orb"),
     ("宝石匠的棱镜", "寶石匠的稜鏡", "Gemcutter's Prism"),
     ("猎首", "獵首", "Headhunter"),
+    ("血兽树脂", "赤红之铜", "Sanguar Resin", "Crimson Copper"),
+    ("血兽丝线", "赤红之革", "Sanguar Thread", "Crimson Leather"),
+    ("血兽油脂", "赤红之银", "Sanguar Oil", "Crimson Silver"),
 )
 
 _CN_TW_TO_SC = str.maketrans(
@@ -824,6 +827,8 @@ def _build_cn_market_context(ninja_snap: dict[str, Any] | None) -> dict[str, Any
             str(rec.get("name_en") or ""),
             str(rec.get("name") or ""),
         ]
+        if isinstance(rec.get("aliases"), (list, tuple)):
+            cand_keys.extend(str(a or "") for a in rec["aliases"])
         for ck in cand_keys:
             cks = ck.strip()
             if not cks:

@@ -356,8 +356,172 @@ def get_poe2_documents_dir() -> Path:
     return primary
 
 
-def is_poe2_running() -> tuple[bool, list[str]]:
-    """检测《流放之路 2》游戏进程是否在运行（写补丁与 INI 前强制防损保护）。"""
+def get_long_path_name(path_str: str) -> str:
+    """将 Windows 8.3 短路径（如 C:\\Users\\XXXX~1\\...）规范化为真实 Win32 长路径，彻底杜绝短路径报错。"""
+    s = str(path_str or "").strip()
+    if not s or os.name != "nt":
+        return s
+    try:
+        k32 = ctypes.windll.kernel32
+        buf_len = k32.GetLongPathNameW(s, None, 0)
+        if buf_len > 0:
+            buf = ctypes.create_unicode_buffer(buf_len + 2)
+            out_len = k32.GetLongPathNameW(s, buf, buf_len + 2)
+            if out_len > 0:
+                return buf.value
+    except Exception:
+        pass
+    return s
+
+
+def safe_rmtree(path: Path | str) -> None:
+    """安全删除目录（支持 Win32 `\\\\?\\` 超 260 字符长路径、自动清除只读属性、绝不跟随目录联接）。"""
+    p_str = str(path or "").strip()
+    if not p_str:
+        return
+    p = Path(get_long_path_name(p_str))
+    if not p.exists():
+        return
+
+    def _on_rm_error(func: Any, fpath: str, _exc_info: Any) -> None:
+        try:
+            os.chmod(fpath, stat.S_IWRITE | stat.S_IREAD)
+            func(fpath)
+        except Exception:
+            pass
+
+    target = str(p.resolve())
+    if os.name == "nt" and not target.startswith("\\\\?\\") and len(target) >= 200:
+        target = ("\\\\?\\UNC\\" + target[2:]) if target.startswith("\\\\") else ("\\\\?\\" + target)
+    try:
+        shutil.rmtree(target, onerror=_on_rm_error)
+    except Exception:
+        try:
+            shutil.rmtree(str(p), ignore_errors=True)
+        except Exception:
+            pass
+
+
+def _is_poe2_running_win32(target_game_dir: str = "") -> tuple[bool, list[str]] | None:
+    """使用 Win32 Toolhelp32 + QueryFullProcessImageNameW + GetExitCodeProcess 精准检测目标目录的游戏/启动器进程。
+
+    相比 tasklist：
+    - 排除已确认退出但被其他程序持有句柄的僵尸残留进程 (`exit_code != STILL_ACTIVE`)；
+    - 指定 `target_game_dir` 时，不再误把 PoE1 或另一盘符的客户端当成当前目标目录；
+    - 仅当 `Client.exe` 位于当前目标游戏目录内时拦截（覆盖国服 WeGame 启动器，绝不误拦其他软件的 Client.exe）；
+    - 若 PathOfExile* 进程仍在运行且路径不可读（如腾讯 ACE 保护），安全按运行中处理以防写损文件。
+    """
+    if os.name != "nt":
+        return None
+    try:
+        from ctypes import wintypes
+
+        TH32CS_SNAPPROCESS = 0x00000002
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.POINTER(wintypes.ULONG)),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", wintypes.LONG),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", wintypes.WCHAR * 260),
+            ]
+
+        k32 = ctypes.windll.kernel32
+        k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+        k32.Process32FirstW.restype = wintypes.BOOL
+        k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+        k32.Process32NextW.restype = wintypes.BOOL
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k32.GetExitCodeProcess.restype = wintypes.BOOL
+        k32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+
+        target_norm = ""
+        if (target_game_dir or "").strip():
+            try:
+                target_norm = os.path.normcase(
+                    os.path.abspath(get_long_path_name(target_game_dir.strip()))
+                ).rstrip("\\/") + os.sep
+            except Exception:
+                target_norm = ""
+
+        snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == INVALID_HANDLE_VALUE:
+            return None
+        hits: list[str] = []
+        try:
+            pe = PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            ok = k32.Process32FirstW(snap, ctypes.byref(pe))
+            while ok:
+                name = str(pe.szExeFile or "").strip()
+                low = name.lower()
+                if low and ("poe2lab" not in low) and ("poe2_zh_patcher" not in low) and ("poe2_price" not in low):
+                    is_dedicated = ("pathofexile" in low) or low.startswith(("poe2client", "poe2.exe", "poe2-"))
+                    is_client = low == "client.exe"
+                    if is_dedicated or (is_client and bool(target_norm)):
+                        pid = int(pe.th32ProcessID)
+                        hproc = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+                        still_alive = True
+                        img_path = ""
+                        if hproc:
+                            try:
+                                exit_code = wintypes.DWORD(STILL_ACTIVE)
+                                if k32.GetExitCodeProcess(hproc, ctypes.byref(exit_code)):
+                                    if int(exit_code.value) != STILL_ACTIVE:
+                                        still_alive = False
+                                if still_alive:
+                                    sz = wintypes.DWORD(1024)
+                                    buf = ctypes.create_unicode_buffer(1024)
+                                    if k32.QueryFullProcessImageNameW(hproc, 0, buf, ctypes.byref(sz)):
+                                        img_path = os.path.normcase(
+                                            os.path.abspath(get_long_path_name(buf.value))
+                                        )
+                            finally:
+                                k32.CloseHandle(hproc)
+                        if still_alive:
+                            if target_norm:
+                                if img_path:
+                                    if img_path.startswith(target_norm):
+                                        hits.append(name)
+                                elif is_dedicated:
+                                    # ACE 等保护导致无法读镜像路径的 PathOfExile* 进程：保守视为运行中防写坏文件
+                                    hits.append(name)
+                            elif is_dedicated:
+                                hits.append(name)
+                ok = k32.Process32NextW(snap, ctypes.byref(pe))
+        finally:
+            k32.CloseHandle(snap)
+        return (len(hits) > 0, sorted(set(hits)))
+    except Exception:
+        return None
+
+
+def is_poe2_running(target_game_dir: str = "") -> tuple[bool, list[str]]:
+    """检测《流放之路 2》游戏进程是否在运行（支持按目标游戏目录精准隔离 + 排除僵尸残留 + 拦截目标目录 Client.exe）。"""
+    win32_res = _is_poe2_running_win32(target_game_dir=target_game_dir)
+    if win32_res is not None:
+        return win32_res
     try:
         proc = subprocess.run(
             ["tasklist", "/FO", "CSV", "/NH"],
@@ -375,9 +539,9 @@ def is_poe2_running() -> tuple[bool, list[str]]:
                 continue
             name = parts[0].strip()
             low = name.lower()
-            if "poe2lab" in low or "poe2_zh_patcher" in low:
+            if "poe2lab" in low or "poe2_zh_patcher" in low or "poe2_price" in low:
                 continue
-            if "pathofexile" in low or low.startswith(("poe2client", "poe2_", "poe2.exe", "poe2-")):
+            if "pathofexile" in low or low.startswith(("poe2client", "poe2.exe", "poe2-")):
                 hits.append(name)
         return (len(hits) > 0, sorted(set(hits)))
     except Exception:

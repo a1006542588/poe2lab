@@ -442,6 +442,12 @@ def api_market_prices(
             cn_by_name[str(ci["name_cn"]).strip()] = ci
         if ci.get("name_en"):
             cn_by_name[str(ci["name_en"]).strip().lower()] = ci
+        if isinstance(ci.get("aliases"), (list, tuple)):
+            for al in ci["aliases"]:
+                als = str(al or "").strip()
+                if als:
+                    cn_by_name.setdefault(als, ci)
+                    cn_by_name.setdefault(als.lower(), ci)
     res["cn_live"] = {
         "available": bool(cn_snap.get("available")),
         "provider": cn_snap.get("provider") or "",
@@ -450,6 +456,7 @@ def api_market_prices(
         "updated_at": cn_snap.get("updated_at_iso") or "",
         "rates": cn_snap.get("rates") or {},
         "item_count": int(cn_snap.get("item_count") or 0),
+        "quarantined_count": int(cn_snap.get("quarantined_count") or 0),
         "prices_map": cn_by_name,
         "items": cn_snap.get("items") or [],
         "auto_refresh": {
@@ -460,6 +467,22 @@ def api_market_prices(
             "last_error": str(cn_auto_state.get("last_error") or ""),
         },
     }
+    try:
+        from server.tablet_market import get_tablet_market_snapshot
+
+        tm_global = get_tablet_market_snapshot("global", db=atlas)
+        tm_cn = get_tablet_market_snapshot("cn", db=atlas)
+        res["tablet_market"] = {
+            "endpoint": "/api/workshop/tablet_prices",
+            "updated_at": tm_global.get("updated_at") or "",
+            "affix_count": int(tm_global.get("affix_count") or 0),
+            "base_prices": tm_global.get("base_prices") or {},
+            "unique_tablets": tm_global.get("unique_tablets") or {},
+            "global": tm_global,
+            "cn": tm_cn,
+        }
+    except Exception:
+        pass
     return {"ok": True, **res}
 
 

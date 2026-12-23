@@ -156,6 +156,20 @@ if isinstance(DEFAULT_CONFIG.get("price_patch_options"), dict):
     DEFAULT_CONFIG["price_patch_options"].setdefault("global_zh_subtitles", True)
     DEFAULT_CONFIG["price_patch_options"].setdefault("preserve_base_names", False)
     DEFAULT_CONFIG["price_patch_options"].setdefault("include_ocean_rumours", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("include_tablet_base_prices", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("include_tablet_affix_prices", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("tablet_isolated_mode", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("colorize_price_names", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("colorize_tablet_affixes", True)
+    DEFAULT_CONFIG["price_patch_options"].setdefault("price_palette", {
+        "low": "auto",
+        "chaos": "auto",
+        "high_chaos": "auto",
+        "divine": "auto",
+        "top_divine": "auto",
+    })
+    DEFAULT_CONFIG["price_patch_options"].setdefault("unique_label_mode", "follow_style")
+    DEFAULT_CONFIG["price_patch_options"].setdefault("hide_chaos_self", False)
     DEFAULT_CONFIG["price_patch_options"].setdefault("price_currency_cfg", {
         "preset": "dce",
         "enable_d": True,
@@ -183,9 +197,29 @@ def _apply_price_patch_option_defaults(opts: dict[str, Any]) -> dict[str, Any]:
     opts.setdefault("global_zh_font", "cn_serif")
     opts.setdefault("global_zh_subtitles", True)
     opts.setdefault("preserve_base_names", False)
+    opts.setdefault("include_tablet_base_prices", bool(opts.get("include_tablets", True)))
+    opts.setdefault("include_tablet_affix_prices", bool(opts.get("include_tablets", True)))
+    opts.setdefault("tablet_isolated_mode", True)
+    opts.setdefault("colorize_price_names", True)
+    opts.setdefault("colorize_tablet_affixes", True)
+    opts.setdefault("unique_label_mode", "follow_style")
+    opts.setdefault("hide_chaos_self", False)
     opts["include_ocean_rumours"] = bool(opts.get("include_ocean_rumours", True))
     opts["include_global_zh"] = bool(opts.get("include_global_zh", False))
     opts["preserve_base_names"] = bool(opts.get("preserve_base_names", False))
+    opts["include_tablet_base_prices"] = bool(opts.get("include_tablet_base_prices", True))
+    opts["include_tablet_affix_prices"] = bool(opts.get("include_tablet_affix_prices", True))
+    opts["tablet_isolated_mode"] = bool(opts.get("tablet_isolated_mode", True))
+    opts["colorize_price_names"] = bool(opts.get("colorize_price_names", True))
+    opts["colorize_tablet_affixes"] = bool(opts.get("colorize_tablet_affixes", True))
+    opts["hide_chaos_self"] = bool(opts.get("hide_chaos_self", False))
+    if opts.get("unique_label_mode") not in ("follow_style", "markup"):
+        opts["unique_label_mode"] = "follow_style"
+    try:
+        from tablet_patch_builder import sanitize_price_palette
+        opts["price_palette"] = sanitize_price_palette(opts.get("price_palette"))
+    except Exception:
+        pass
     if opts.get("global_zh_mode") not in ("zh_cn_full", "zh_tw_official"):
         opts["global_zh_mode"] = "zh_cn_full"
     if opts.get("global_zh_slot") not in ("native_zhtw", "ja_jp"):
@@ -1212,7 +1246,8 @@ class OverlayBridgeAPI:
 
     # ---------- v2.2.0~v2.7.0 游戏内客户端全功能补丁与国际服完整汉化融合套件 ----------
     def get_price_patch_status(self, game_dir: str = "") -> dict[str, Any]:
-        running, procs = is_poe2_running()
+        eff_dir_pre = str(game_dir or self._app.cfg.get("poe2_game_dir") or "").strip()
+        running, procs = is_poe2_running(target_game_dir=eff_dir_pre)
         res = self._app.price_patch.get_status(game_dir=game_dir, poe2_running=running)
         res["poe2_procs"] = procs
         res["patched"] = bool(
@@ -1355,7 +1390,7 @@ class OverlayBridgeAPI:
                     "error": f"防错服保护已拦截：当前顶栏为【{realm_lbl}】，但绑定目录属于【{dir_lbl}】！{hint}",
                     "auto_sync": self._app.get_auto_sync_state(),
                 }
-            running, procs = is_poe2_running()
+            running, procs = is_poe2_running(target_game_dir=eff_dir)
             _push_progress(8, "步骤 1/3 · 拉取最新 1.0 实时市价", "正在刷新通货、暗金、碑牌与宝石实时行情…")
             summary = self._app.trade.sync_market(force=True)
             if summary and summary.get("item_count"):
@@ -1417,7 +1452,8 @@ class OverlayBridgeAPI:
                 "auto_sync": self._app.get_auto_sync_state(),
             }
         try:
-            running, procs = is_poe2_running()
+            eff_dir_chk = str(game_dir or self._app.cfg.get("poe2_game_dir") or "").strip()
+            running, procs = is_poe2_running(target_game_dir=eff_dir_chk)
             saved_opts = _apply_price_patch_option_defaults(dict(self._app.cfg.get("price_patch_options") or {}))
             if isinstance(opts, dict):
                 merged = dict(saved_opts)
@@ -1538,7 +1574,7 @@ class OverlayBridgeAPI:
         finally:
             self._app._patch_op_lock.release()
 
-    def restore_price_patch(self, game_dir: str = "") -> dict[str, Any]:
+    def restore_price_patch(self, game_dir: str = "", mode: str = "auto") -> dict[str, Any]:
         def _push_progress(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
             self._app._push_js("onPricePatchProgress", {
                 "action": "restore",
@@ -1555,12 +1591,14 @@ class OverlayBridgeAPI:
                 "auto_sync": self._app.get_auto_sync_state(),
             }
         try:
-            running, procs = is_poe2_running()
+            eff_dir_chk = str(game_dir or self._app.cfg.get("poe2_game_dir") or "").strip()
+            running, procs = is_poe2_running(target_game_dir=eff_dir_chk)
             res = self._app.price_patch.restore_patch(
                 game_dir=game_dir,
                 poe2_running=running,
                 running_procs=procs,
                 on_progress=_push_progress,
+                mode=str(mode or "auto"),
             )
             if res.get("ok"):
                 self._app._auto_sync_pending_after_exit = False

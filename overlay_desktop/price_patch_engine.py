@@ -30,17 +30,25 @@ import sys
 import tempfile
 import time
 import traceback
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
 from config_store import APP_VERSION, PATCH_ENGINE_SUMMARY as _CFG_PATCH_SUMMARY, PATCH_ENGINE_VERSION as _CFG_PATCH_VER, get_data_dir
 
 # 热更新可独立升级补丁引擎版本号（确保热更新用户收到补丁新功能提醒）
-PATCH_ENGINE_VERSION = "2.10.5.0" if tuple(int(x) for x in "2.10.5.0".split(".")) >= tuple(int(x) for x in str(_CFG_PATCH_VER or "0").split(".") if x.isdigit()) else _CFG_PATCH_VER
+_TARGET_ENGINE_VER = "2.10.6.0"
+PATCH_ENGINE_VERSION = (
+    _TARGET_ENGINE_VER
+    if tuple(int(x) for x in _TARGET_ENGINE_VER.split(".")) >= tuple(int(x) for x in str(_CFG_PATCH_VER or "0").split(".") if x.isdigit())
+    else _CFG_PATCH_VER
+)
 PATCH_ENGINE_SUMMARY = (
-    "① 全新「航海炸坟 33 枚符文图标 Banana 重绘 + 2 字分色中文直显」：全量覆盖石碑底部符文条与符文之语配方书（10 稀有大符文 + 23 普通符文，标清+4K 共 132 张 BC7 无损重绘，护盾/破防/腐血/护甲/合怪/结界/掉宝/强化一眼秒认，双服通用）；"
-    "② 桌面端新增「自由功能模块中心」，5 大全新模块化工具（词缀价值拆解/祭祀探险整屏扫价/灵魂之井三选一选词/开荒自动跟图HUD/合规密语交易管家）均可按需一键开关！"
-) if PATCH_ENGINE_VERSION == "2.10.5.0" else _CFG_PATCH_SUMMARY
+    "① 补丁引擎底层大升级：体检改用纯 64 位哈希直查（100% 免疫第三方魔改索引坏块崩溃）、新增目标目录精准防误判进程守卫、写入前索引防竞态锁与「逻辑卸载物价层（保留后装第三方补丁）」；"
+    "② 动态 5 档真彩色物价（支持 5 档自定义 HEX 颜色、顶价红金渐变 `<fire>{<gradient:rare>}`、暗金 `[价|名]` 紧凑格式、隐藏混沌石 `=1C` 及精准不伤第三方 `[L1]`/`◆` 标签剥离）；"
+    "③ 8 大先驱碑牌独立 `.it` 模板 + 私有 `.csd` 隔离：共享词缀按 8 种底材独立显实盘价且不改公共词缀表、不碰英文原名，叠加 20 岛航海 S/A/B/C 评级与自动简繁英识别！"
+) if PATCH_ENGINE_VERSION == _TARGET_ENGINE_VER else _CFG_PATCH_SUMMARY
 from icon_patcher import (
     TABLET_DDS_SPECS,
     UNCUT_GEM_DDS_SPECS,
@@ -108,9 +116,68 @@ except ImportError:
         get_realm_custom_prices,
         resolve_effective_custom_rates,
     )
+try:
+    from tablet_patch_builder import (
+        DEFAULT_PRICE_PALETTE,
+        PRICE_TIERS,
+        PriceColorThresholds,
+        TABLET_META_SPECS,
+        assert_english_baseitems_names_unchanged,
+        build_isolated_tablet_resources,
+        build_per_tablet_affix_quotes,
+        classify_price_tier,
+        clean_tablet_inherits_in_baseitems,
+        compute_price_color_thresholds,
+        extract_spawnable_tablet_stats,
+        format_unique_link_name,
+        infer_tier_from_label,
+        redirect_tablet_inherits_in_baseitems,
+        sanitize_price_palette,
+        strip_price_tags_surgically,
+        style_price_text,
+    )
+except ImportError:
+    from overlay_desktop.tablet_patch_builder import (
+        DEFAULT_PRICE_PALETTE,
+        PRICE_TIERS,
+        PriceColorThresholds,
+        TABLET_META_SPECS,
+        assert_english_baseitems_names_unchanged,
+        build_isolated_tablet_resources,
+        build_per_tablet_affix_quotes,
+        classify_price_tier,
+        clean_tablet_inherits_in_baseitems,
+        compute_price_color_thresholds,
+        extract_spawnable_tablet_stats,
+        format_unique_link_name,
+        infer_tier_from_label,
+        redirect_tablet_inherits_in_baseitems,
+        sanitize_price_palette,
+        strip_price_tags_surgically,
+        style_price_text,
+    )
+try:
+    from patch_manager import get_long_path_name, is_poe2_running, safe_rmtree
+except Exception:
+    try:
+        from overlay_desktop.patch_manager import get_long_path_name, is_poe2_running, safe_rmtree
+    except Exception:
+        def get_long_path_name(path_str: str) -> str:
+            return path_str
+
+        def safe_rmtree(path: Any) -> None:
+            shutil.rmtree(path, ignore_errors=True)
+
+        def is_poe2_running(target_game_dir: str = "") -> tuple[bool, list[str]]:
+            return False, []
 
 CREATE_NO_WINDOW = 0x08000000
 DATC64_MAGIC = b"\xBB" * 8
+
+TABLET_TEMPLATE_IT_VPATH = "metadata/items/toweraugments/toweraugment.it"
+EN_MODS_REF_VPATH = "data/balance/mods.datc64"
+EN_STATS_REF_VPATH = "data/balance/stats.datc64"
+EN_TAGS_REF_VPATH = "data/balance/tags.datc64"
 
 # 绝不在 [...] 内使用竖线 `|`，彻底避开 PoE2 1.0 原生 `[KeywordId|DisplayText]` 词条超链接解析器！
 _PREFIX_TAG_RE = re.compile(r"^(?:\[[^\[\]|]{1,32}\]\s*)")
@@ -155,82 +222,82 @@ _UNIQUE_WORD_ANCHORS = {
 # 严格禁止在 [...] 内含竖线 `|`，100% 避开 PoE2 原生 [KeywordId|DisplayText] 超链接解析器！
 # =========================================================================
 OCEAN_RUMOUR_BY_WORLD_AREA_ID: dict[str, dict[str, str]] = {
-    # --- 11 张宏大先祖秘藏（吃「奥杜尔之传说 / Aldur's Saga」强化）---
+    # --- 11 张宏大先祖秘藏（吃「奥杜尔之传说 / Aldur's Saga」强化，融合社区 S/A/B 收益评级）---
     "ExpeditionLogBook_Heath": {
-        "zh_cn": "★【挖坟·必掉奥杜尔】天陨荒原·符文加槽",
-        "zh_tw": "★【挖墳·必掉阿德爾】殞空荒原·符文加槽",
-        "en": "★[Dig·Aldur Saga] Moor of Fallen Skies",
+        "zh_cn": "★【S级·挖坟·必掉奥杜尔】天陨荒原·符文加槽",
+        "zh_tw": "★【S級·挖墳·必掉阿德爾】殞空荒原·符文加槽",
+        "en": "★[S·Dig·Aldur Saga] Moor of Fallen Skies",
     },
     "ExpeditionLogBook_Tundra": {
-        "zh_cn": "◆【挖坟·瓦尔遗物】凛风悬崖",
-        "zh_tw": "◆【挖墳·瓦爾遺物】寒風峭壁",
-        "en": "◆[Dig·Vaal Relics] Frigid Bluffs",
+        "zh_cn": "◆【A级·挖坟·瓦尔遗物】凛风悬崖",
+        "zh_tw": "◆【A級·挖墳·瓦爾遺物】寒風峭壁",
+        "en": "◆[A·Dig·Vaal Relics] Frigid Bluffs",
     },
     "ExpeditionLogBook_Basin": {
-        "zh_cn": "◆【挖坟·油井大爆】死水盆地",
-        "zh_tw": "◆【挖墳·油井大爆】靜滯盆地",
-        "en": "◆[Dig·Oil Derricks] Stagnant Basin",
-    },
-    "ExpeditionLogBook_Digsite": {
-        "zh_cn": "◆【挖坟·照亮海域】掘尸遗迹",
-        "zh_tw": "◆【挖墳·照亮海域】廢棄挖掘場",
-        "en": "◆[Dig·Reveal Ocean] Exhumed Ruins",
-    },
-    "ExpeditionLogBook_Atoll": {
-        "zh_cn": "◆【挖坟·多保险箱】贫瘠环礁",
-        "zh_tw": "◆【挖墳·多保險箱】貧瘠環礁",
-        "en": "◆[Dig·Strongboxes] Barren Atoll",
+        "zh_cn": "◆【A级·挖坟·油井大爆】死水盆地",
+        "zh_tw": "◆【A級·挖墳·油井大爆】靜滯盆地",
+        "en": "◆[A·Dig·Oil Derricks] Stagnant Basin",
     },
     "ExpeditionLogBook_Peninsula": {
-        "zh_cn": "◆【挖坟·高稀流亡】乱石半岛",
-        "zh_tw": "◆【挖墳·高稀流亡】崎嶇半島",
-        "en": "◆[Dig·Rogue Exiles] Craggy Peninsula",
-    },
-    "ExpeditionLogBook_Wastes": {
-        "zh_cn": "◆【挖坟·硫酸冈姆】焦灼小岛",
-        "zh_tw": "◆【挖墳·硫酸岡姆】焦灼孤島",
-        "en": "◆[Dig·Sulphite] Scorched Cay",
-    },
-    "ExpeditionLogBook_Prairie": {
-        "zh_cn": "◆【挖坟·阿兹鬼灵】牧野荒原",
-        "zh_tw": "◆【挖墳·阿茲鬼靈】闊牧遼原",
-        "en": "◆[Dig·Azmeri Wisps] Grazed Prairie",
+        "zh_cn": "◆【A级·挖坟·高稀流亡】乱石半岛",
+        "zh_tw": "◆【A級·挖墳·高稀流亡】崎嶇半島",
+        "en": "◆[A·Dig·Rogue Exiles] Craggy Peninsula",
     },
     "ExpeditionLogBook_Tropical": {
-        "zh_cn": "◆【挖坟·卡鲁雕塑】笼葱海岛",
-        "zh_tw": "◆【挖墳·卡魯雕塑】蓊鬱群島",
-        "en": "◆[Dig·Karui Totems] Lush Isle",
+        "zh_cn": "◆【A级·挖坟·卡鲁雕塑】笼葱海岛",
+        "zh_tw": "◆【A級·挖墳·卡魯雕塑】蓊鬱群島",
+        "en": "◆[A·Dig·Karui Totems] Lush Isle",
+    },
+    "ExpeditionLogBook_Digsite": {
+        "zh_cn": "◆【B级·挖坟·照亮海域】掘尸遗迹",
+        "zh_tw": "◆【B級·挖墳·照亮海域】廢棄挖掘場",
+        "en": "◆[B·Dig·Reveal Ocean] Exhumed Ruins",
+    },
+    "ExpeditionLogBook_Atoll": {
+        "zh_cn": "◆【B级·挖坟·多保险箱】贫瘠环礁",
+        "zh_tw": "◆【B級·挖墳·多保險箱】貧瘠環礁",
+        "en": "◆[B·Dig·Strongboxes] Barren Atoll",
+    },
+    "ExpeditionLogBook_Wastes": {
+        "zh_cn": "◆【B级·挖坟·硫酸冈姆】焦灼小岛",
+        "zh_tw": "◆【B級·挖墳·硫酸岡姆】焦灼孤島",
+        "en": "◆[B·Dig·Sulphite] Scorched Cay",
+    },
+    "ExpeditionLogBook_Prairie": {
+        "zh_cn": "◆【B级·挖坟·阿兹鬼灵】牧野荒原",
+        "zh_tw": "◆【B級·挖墳·阿茲鬼靈】闊牧遼原",
+        "en": "◆[B·Dig·Azmeri Wisps] Grazed Prairie",
     },
     "ExpeditionLogBook_Reef": {
-        "zh_cn": "◆【挖坟·蛤蜊宝箱】褪色浅滩",
-        "zh_tw": "◆【挖墳·蛤蜊寶箱】白化淺灘",
-        "en": "◆[Dig·Clam Chests] Bleached Shoals",
+        "zh_cn": "◆【B级·挖坟·蛤蜊宝箱】褪色浅滩",
+        "zh_tw": "◆【B級·挖墳·蛤蜊寶箱】白化淺灘",
+        "en": "◆[B·Dig·Clam Chests] Bleached Shoals",
     },
     "ExpeditionLogBook_Gully": {
-        "zh_cn": "◆【挖坟·效能掘虫】脱落沟壑",
-        "zh_tw": "◆【挖墳·效能掘蟲】滑塌溪谷",
-        "en": "◆[Dig·Burrowers] Sloughed Gully",
+        "zh_cn": "◆【B级·挖坟·效能掘虫】脱落沟壑",
+        "zh_tw": "◆【B級·挖墳·效能掘蟲】滑塌溪谷",
+        "en": "◆[B·Dig·Burrowers] Sloughed Gully",
     },
-    # --- 4 张先祖 BOSS 岛（不吃奥杜尔，占岛位）---
+    # --- 4 张先祖 BOSS 岛（C 级，不吃奥杜尔，占岛位）---
     "ExpeditionSubArea_OlrothBoss": {
-        "zh_cn": "☠【BOSS·欧罗什】无名之岛",
-        "zh_tw": "☠【BOSS·奧爾羅斯】幽隱島嶼",
-        "en": "☠[BOSS·Olroth] Obscure Island",
+        "zh_cn": "☠【C级·BOSS·欧罗什】无名之岛",
+        "zh_tw": "☠【C級·BOSS·奧爾羅斯】幽隱島嶼",
+        "en": "☠[C·BOSS·Olroth] Obscure Island",
     },
     "ExpeditionSubArea_UhtredBoss": {
-        "zh_cn": "☠【BOSS·乌崔德】静谧神庙",
-        "zh_tw": "☠【BOSS·烏特雷】隱密神廟",
-        "en": "☠[BOSS·Uhtred] Secluded Temple",
+        "zh_cn": "☠【C级·BOSS·乌崔德】静谧神庙",
+        "zh_tw": "☠【C級·BOSS·烏特雷】隱密神廟",
+        "en": "☠[C·BOSS·Uhtred] Secluded Temple",
     },
     "ExpeditionSubArea_VoranaBoss": {
-        "zh_cn": "☠【BOSS·沃拉娜】恸哭悬崖",
-        "zh_tw": "☠【BOSS·沃拉娜】哀泣崖壁",
-        "en": "☠[BOSS·Vorana] Mournful Cliffside",
+        "zh_cn": "☠【C级·BOSS·沃拉娜】恸哭悬崖",
+        "zh_tw": "☠【C級·BOSS·沃拉娜】哀泣崖壁",
+        "en": "☠[C·BOSS·Vorana] Mournful Cliffside",
     },
     "ExpeditionSubArea_MedvedBoss": {
-        "zh_cn": "☠【BOSS·梅德维德】蔓生丛林",
-        "zh_tw": "☠【BOSS·梅德偉】蔓延叢林",
-        "en": "☠[BOSS·Medved] Sprawling Jungle",
+        "zh_cn": "☠【C级·BOSS·梅德维德】蔓生丛林",
+        "zh_tw": "☠【C級·BOSS·梅德偉】蔓延叢林",
+        "en": "☠[C·BOSS·Medved] Sprawling Jungle",
     },
     # --- 5 张传奇 / 商人 / 城塞岛（非挖坟）---
     "MapUniqueUntaintedParadise": {
@@ -254,9 +321,9 @@ OCEAN_RUMOUR_BY_WORLD_AREA_ID: dict[str, dict[str, str]] = {
         "en": "✦[Merchant·Free Unique] Moment of Zen",
     },
     "MapUberBoss_JadeCitadel": {
-        "zh_cn": "☠【城塞BOSS】青玉群岛",
-        "zh_tw": "☠【城塞BOSS】翠玉群島",
-        "en": "☠[Citadel BOSS] The Jade Isles",
+        "zh_cn": "☠【C级·城塞BOSS】青玉群岛",
+        "zh_tw": "☠【C級·城塞BOSS】翠玉群島",
+        "en": "☠[C·Citadel BOSS] The Jade Isles",
     },
 }
 
@@ -1221,6 +1288,14 @@ DEFAULT_PRICE_PATCH_OPTIONS: dict[str, Any] = {
     "include_waystones": True,
     "include_map_hazards": True,
     "include_tablets": True,
+    "include_tablet_base_prices": True,
+    "include_tablet_affix_prices": True,
+    "tablet_isolated_mode": True,
+    "colorize_price_names": True,
+    "colorize_tablet_affixes": True,
+    "price_palette": dict(DEFAULT_PRICE_PALETTE),
+    "unique_label_mode": "follow_style",  # "follow_style" | "markup" ([<color>{price}|原名])
+    "hide_chaos_self": False,
     "include_affix_tiers": True,
     "include_expedition_trials": True,
     "include_minimap_boost": True,
@@ -1323,21 +1398,35 @@ def _resource_path(rel: str) -> Path:
 
 
 def _locate_asset(rel_name: str) -> Path | None:
-    """定位内置或热更新覆盖的资产文件（优先模块所在目录/hotfix，再回退 assets/ 与 _MEIPASS）。"""
+    """定位内置或热更新覆盖的资产文件（开发态优先工作区目录；冻结态优先已激活热更新 hotfix/assets，再回退 _MEIPASS）。"""
     rel = str(rel_name or "").replace("\\", "/").lstrip("/")
     if not rel:
         return None
     mod_dir = Path(__file__).resolve().parent
     meipass = Path(getattr(sys, "_MEIPASS", mod_dir))
     fname = Path(rel).name
-    candidates: list[Path] = [
+    candidates: list[Path] = []
+    # 当模块从 %APPDATA%\PoE2LabOverlay\hotfix\py\ 加载时，热更新资产位于同级 ../assets/
+    if mod_dir.name.lower() == "py" and (mod_dir.parent / "hotfix_meta.json").is_file():
+        candidates.extend([
+            mod_dir.parent / rel,
+            mod_dir.parent / "assets" / fname,
+        ])
+    elif getattr(sys, "frozen", False):
+        hf_dir = get_data_dir() / "hotfix"
+        if (hf_dir / "hotfix_meta.json").is_file():
+            candidates.extend([
+                hf_dir / rel,
+                hf_dir / "assets" / fname,
+            ])
+    candidates.extend([
         mod_dir / rel,
         mod_dir / "assets" / fname,
         mod_dir / fname,
         _resource_path(rel),
         meipass / "assets" / fname,
         meipass / fname,
-    ]
+    ])
     seen: set[str] = set()
     for cand in candidates:
         key = str(cand).lower()
@@ -1881,26 +1970,26 @@ def split_decor(text: str) -> tuple[str, str]:
     return decor, core
 
 
+_KNOWN_PURPOSE_AND_CRAFT_TAGS: set[str] = (
+    set(_ITEM_PURPOSE_BY_ID.values()) | set(_CRAFT_BASE_BY_ID.values())
+)
+
+
 def strip_existing_price_tag(text: str) -> str:
-    """幂等剥离所有历史物价/功能标（`[tag] Name` / `Name [tag]` / `Name=tag`），同时完整保留前导装饰符（如 `◆`）。"""
-    s = (text or "").strip()
-    if not s:
+    """精准幂等剥离所有历史物价/功能标（含单/多层真彩色标、`[价|名]`、`=价`、`[价] 名`），100% 保留第三方装饰符 (`◆`/`★`)、方括号 (`[L1]`/`[丰富宝箱]`) 与尾部换行！"""
+    if not text:
         return ""
-    # 若已有 `[tag] ◆名称` 形式，先剥离最外层前置括号标再拆装饰符
-    for _ in range(3):
-        s_next = _PREFIX_TAG_RE.sub("", s)
-        if s_next == s:
-            break
-        s = s_next.strip()
-    decor, core = split_decor(s)
-    for _ in range(3):
-        prev = core
-        core = _PREFIX_TAG_RE.sub("", core).strip()
-        core = _SUFFIX_TAG_RE.sub("", core).strip()
-        core = _EQUALS_SUFFIX_TAG_RE.sub("", core).strip()
-        if core == prev:
-            break
-    return f"{decor}{core}".strip() if core else s
+    stripped = strip_price_tags_surgically(text, known_purpose_tags=_KNOWN_PURPOSE_AND_CRAFT_TAGS)
+    # 兼容极少数 `[价格] ◆名称` 形式：若前置剥离后仍有装饰符内部紧跟的纯价格标，再做一次内层精准剥离
+    core_end = len(stripped.rstrip(" \t\r\n"))
+    trailing_ws = stripped[core_end:]
+    body = stripped[:core_end]
+    decor, core = split_decor(body)
+    if decor and core:
+        core_clean = strip_price_tags_surgically(core, known_purpose_tags=_KNOWN_PURPOSE_AND_CRAFT_TAGS).strip()
+        if core_clean != core:
+            return f"{decor}{core_clean}{trailing_ws}"
+    return stripped
 
 
 def _norm_key(name: str) -> str:
@@ -2032,17 +2121,29 @@ def format_below_min_icon_label(
     return f"<.1{cfg['label_d']}"
 
 
-def apply_name_tag(orig_name: str, tag_text: str, style: str = "prefix") -> str:
+def apply_name_tag(
+    orig_name: str,
+    tag_text: str,
+    style: str = "prefix",
+    *,
+    styled_tag: str = "",
+    unique_markup: bool = False,
+) -> str:
     clean = strip_existing_price_tag(orig_name)
-    decor, core = split_decor(clean)
-    safe_tag = (tag_text or "").replace("|", "·").strip()
-    if not core or not safe_tag:
+    core_end = len(clean.rstrip(" \t\r\n"))
+    trailing_ws = clean[core_end:]
+    body = clean[:core_end]
+    decor, core = split_decor(body)
+    eff_tag = (styled_tag or tag_text or "").replace("|", "·").strip()
+    if not core or not eff_tag:
         return clean
+    if unique_markup:
+        return format_unique_link_name(f"{decor}{core}{trailing_ws}", eff_tag)
     if style == "equals_suffix":
-        return f"{decor}{core}={safe_tag}"
+        return f"{decor}{core}={eff_tag}{trailing_ws}"
     if style == "suffix":
-        return f"{decor}{core} [{safe_tag}]"
-    return f"{decor}[{safe_tag}] {core}"
+        return f"{decor}{core} [{eff_tag}]{trailing_ws}"
+    return f"{decor}[{eff_tag}] {core}{trailing_ws}"
 
 
 # =========================================================================
@@ -2194,9 +2295,16 @@ _CORE_CURRENCY_EN_TO_ID: dict[str, str] = {
     "orb of annulment": "Metadata/Items/Currency/CurrencyRemoveMod",
     "vaal orb": "Metadata/Items/Currency/CurrencyCorrupt",
     "fracturing orb": "Metadata/Items/Currency/CurrencyFracture",
+    # CN 1.0.0.137 征服者印记更名双向精准 ID 对齐
+    "sanguar resin": "Metadata/Items/Currency/ConquerorsReforgeWeaponModTier",
+    "crimson copper": "Metadata/Items/Currency/ConquerorsReforgeWeaponModTier",
+    "sanguar thread": "Metadata/Items/Currency/ConquerorsReforgeArmourModTier",
+    "crimson leather": "Metadata/Items/Currency/ConquerorsReforgeArmourModTier",
+    "sanguar oil": "Metadata/Items/Currency/ConquerorsReforgeJewelleryModTier",
+    "crimson silver": "Metadata/Items/Currency/ConquerorsReforgeJewelleryModTier",
 }
 
-# 国服常见社区别名 <-> 官方译名 / 英文名双向映射（如国服常称「无效石」为「剥离石」）
+# 国服常见社区别名 <-> 官方译名 / 英文名双向映射（含 CN 1.0.0.137 征服者通货更名与社区俗称）
 _CN_LIVE_ALIAS_GROUPS: tuple[tuple[str, ...], ...] = (
     ("混沌石", "Chaos Orb"),
     ("无效石", "無效石", "剥离石", "剝離石", "Orb of Annulment"),
@@ -2205,6 +2313,9 @@ _CN_LIVE_ALIAS_GROUPS: tuple[tuple[str, ...], ...] = (
     ("卡兰德的魔镜", "卡蘭德的魔鏡", "Mirror of Kalandra"),
     ("破溃宝珠", "破裂寶珠", "Fracturing Orb"),
     ("猎首", "獵首", "Headhunter"),
+    ("血兽树脂", "血獸樹脂", "赤红之铜", "赤紅之銅", "Sanguar Resin", "Crimson Copper"),
+    ("血兽丝线", "血獸絲線", "赤红之革", "赤紅之革", "Sanguar Thread", "Crimson Leather"),
+    ("血兽油脂", "血獸油脂", "赤红之银", "赤紅之銀", "Sanguar Oil", "Crimson Silver"),
 )
 
 
@@ -2219,6 +2330,7 @@ def build_price_catalog(
     include_gems: bool = True,
     include_uniques: bool = True,
     include_tablets: bool = True,
+    include_tablet_base_prices: bool | None = None,
     include_waystones: bool = True,
     include_item_purposes: bool = True,
     include_craft_bases: bool = True,
@@ -2226,8 +2338,12 @@ def build_price_catalog(
     custom_prices: Any = None,
     legacy_cn_de: float = 0.0,
     legacy_cn_mult: float = 1.0,
+    colorize_price_names: bool = True,
+    price_palette: dict[str, str] | None = None,
+    hide_chaos_self: bool = False,
 ) -> dict[str, Any]:
     cur_cfg = sanitize_price_currency_cfg(currency_cfg)
+    eff_inc_tablet_base = include_tablets if include_tablet_base_prices is None else bool(include_tablet_base_prices)
     is_cn_realm = str(realm or "").strip().lower() == "cn"
     # 国服暂无完整通货官盘接口，全链路统一参考国际服 30 分钟实时行情（仅当 cn_live 含完整 ≥50 项实盘才启用覆盖）
     raw_cn_live = (market_snap or {}).get("cn_live") if (is_cn_realm and isinstance(market_snap, dict)) else {}
@@ -2352,16 +2468,34 @@ def build_price_catalog(
     base_prices_by_name: dict[str, str] = {}
     base_prices_by_en_name: dict[str, str] = {}
     base_prices_by_id: dict[str, str] = {}
+    base_ex_by_name: dict[str, float] = {}
+    base_ex_by_en_name: dict[str, float] = {}
+    base_ex_by_id: dict[str, float] = {}
     waystone_tags_by_id: dict[str, str] = {}
+    waystone_ex_by_id: dict[str, float] = {}
     purpose_by_id: dict[str, str] = dict(_ITEM_PURPOSE_BY_ID) if include_item_purposes else {}
     craft_base_by_id: dict[str, str] = dict(_CRAFT_BASE_BY_ID) if include_craft_bases else {}
     unique_prices: dict[str, str] = {}
     unique_prices_by_en_name: dict[str, str] = {}
+    unique_ex_by_name: dict[str, float] = {}
+    unique_ex_by_en_name: dict[str, float] = {}
 
     suppressed_names: set[str] = set()
     suppressed_ids: set[str] = set()
     custom_locked_names: set[str] = set()
     divine_suppressed = False
+    _ex_dist_samples: list[float] = []
+
+    def _ex_map_for(target: dict[str, str]) -> dict[str, float] | None:
+        if target is base_prices_by_name:
+            return base_ex_by_name
+        if target is base_prices_by_en_name:
+            return base_ex_by_en_name
+        if target is unique_prices:
+            return unique_ex_by_name
+        if target is unique_prices_by_en_name:
+            return unique_ex_by_en_name
+        return None
 
     def _put_name(
         target: dict[str, str],
@@ -2376,6 +2510,7 @@ def build_price_catalog(
         nk = _norm_key(raw_name)
         if not nk or nk in suppressed_names:
             return
+        ex_m = _ex_map_for(target)
         lbl = format_inline_price(
             ex_v,
             d2e=d2e_safe,
@@ -2385,8 +2520,12 @@ def build_price_catalog(
         )
         if lbl:
             target[nk] = lbl
+            if ex_m is not None:
+                ex_m[nk] = float(ex_v)
         elif clear_below_min:
             target.pop(nk, None)
+            if ex_m is not None:
+                ex_m.pop(nk, None)
 
     def _put_id(rid: str, ex_v: float, *, force_min: float | None = None) -> None:
         if not rid or ex_v <= 0 or rid in suppressed_ids:
@@ -2400,6 +2539,7 @@ def build_price_catalog(
         )
         if lbl:
             base_prices_by_id[rid] = lbl
+            base_ex_by_id[rid] = float(ex_v)
 
     def _sync_core_currency_id(names_list: list[str], en_nm_s: str, ex_v: float, *, force_min: float | None = None) -> None:
         if not include_currency or ex_v <= 0:
@@ -2465,7 +2605,7 @@ def build_price_catalog(
             ex_v = d2e_safe * mult if mode == "div" else (e_per_c * mult if mode == "chaos" else mult * scale)
             _put_id(rid, ex_v)
 
-    if include_tablets:
+    if eff_inc_tablet_base:
         for rid, (base_ex, names) in _TABLET_BASE_BY_ID.items():
             val = round(base_ex * scale, 1)
             _put_id(rid, val, force_min=1.0)
@@ -2536,6 +2676,7 @@ def build_price_catalog(
                 ex_v = float(it.get("divine")) * d2e_safe
         if ex_v <= 0:
             continue
+        _ex_dist_samples.append(float(ex_v))
 
         eff_min = 0.0 if is_exact_custom else None
 
@@ -2589,7 +2730,7 @@ def build_price_catalog(
                 if en_nm:
                     _put_name(unique_prices_by_en_name, en_nm, ex_v, clear_below_min=True, force_min=eff_min)
         elif is_tablet:
-            if include_tablets:
+            if eff_inc_tablet_base:
                 for nm in names:
                     _put_name(base_prices_by_name, nm, ex_v, force_min=eff_min)
                     nk = _norm_key(nm)
@@ -2680,22 +2821,53 @@ def build_price_catalog(
             else:
                 p_lbl = format_inline_price(live_ex, d2e=d2e_safe, d2c=d2c_safe, min_exalted=1.0, currency_cfg=cur_cfg) if live_ex >= 1.5 else ""
             waystone_tags_by_id[rid] = f"T{tier_num}·{p_lbl}" if p_lbl else f"T{tier_num}"
+            if live_ex > 0.0:
+                waystone_ex_by_id[rid] = float(live_ex)
 
     if include_currency and not divine_suppressed:
         div_lbl = format_divine_self_label(d2e=d2e_safe, d2c=d2c_safe, currency_cfg=cur_cfg)
         for nm in ("神圣石", "神聖石", "Divine Orb"):
-            base_prices_by_name[_norm_key(nm)] = div_lbl
-        base_prices_by_en_name[_norm_key("Divine Orb")] = div_lbl
+            nk_d = _norm_key(nm)
+            base_prices_by_name[nk_d] = div_lbl
+            base_ex_by_name[nk_d] = float(d2e_safe)
+        nk_den = _norm_key("Divine Orb")
+        base_prices_by_en_name[nk_den] = div_lbl
+        base_ex_by_en_name[nk_den] = float(d2e_safe)
         base_prices_by_id["Metadata/Items/Currency/CurrencyModValues"] = div_lbl
+        base_ex_by_id["Metadata/Items/Currency/CurrencyModValues"] = float(d2e_safe)
+
+    # 可选隐藏普通混沌石自身标价（仅隐藏普通混沌石本身，高阶/完美混沌石及用户显式自定义价完整保留）
+    if hide_chaos_self:
+        chaos_nks = {_norm_key("Chaos Orb"), _norm_key("混沌石")}
+        if not any(nk in custom_locked_names for nk in chaos_nks):
+            base_prices_by_id.pop("Metadata/Items/Currency/CurrencyRerollRare", None)
+            base_ex_by_id.pop("Metadata/Items/Currency/CurrencyRerollRare", None)
+            for nk_ch in chaos_nks:
+                base_prices_by_name.pop(nk_ch, None)
+                base_ex_by_name.pop(nk_ch, None)
+                base_prices_by_en_name.pop(nk_ch, None)
+                base_ex_by_en_name.pop(nk_ch, None)
 
     # 终极清理：确保所有 value==0 屏蔽项不会因任何兜底分支回流显价
     for nk in suppressed_names:
         base_prices_by_name.pop(nk, None)
         base_prices_by_en_name.pop(nk, None)
+        base_ex_by_name.pop(nk, None)
+        base_ex_by_en_name.pop(nk, None)
         unique_prices.pop(nk, None)
         unique_prices_by_en_name.pop(nk, None)
+        unique_ex_by_name.pop(nk, None)
+        unique_ex_by_en_name.pop(nk, None)
     for sid in suppressed_ids:
         base_prices_by_id.pop(sid, None)
+        base_ex_by_id.pop(sid, None)
+
+    color_thresholds = compute_price_color_thresholds(
+        _ex_dist_samples,
+        d2e=d2e_safe,
+        d2c=d2c_safe,
+        palette=price_palette,
+    )
 
     # 为 8 大碑牌与 16 阶引路石生成图标顶部实时底价短标（同步今日汇率、自定义引路石底价与自定义通货阶梯）
     icon_price_by_dds: dict[str, str] = {}
@@ -2725,16 +2897,24 @@ def build_price_catalog(
         "base_prices_by_name": base_prices_by_name,
         "base_prices_by_en_name": base_prices_by_en_name,
         "base_prices_by_id": base_prices_by_id,
+        "base_ex_by_name": base_ex_by_name,
+        "base_ex_by_en_name": base_ex_by_en_name,
+        "base_ex_by_id": base_ex_by_id,
         "waystone_tags_by_id": waystone_tags_by_id,
+        "waystone_ex_by_id": waystone_ex_by_id,
         "icon_price_by_dds": icon_price_by_dds,
         "purpose_by_id": purpose_by_id,
         "craft_base_by_id": craft_base_by_id,
         "uniques": unique_prices,
         "unique_prices_by_en_name": unique_prices_by_en_name,
+        "unique_ex_by_name": unique_ex_by_name,
+        "unique_ex_by_en_name": unique_ex_by_en_name,
         "d2e": d2e_safe,
         "d2c": d2c_safe,
         "scale": scale,
         "currency_cfg": cur_cfg,
+        "color_thresholds": color_thresholds,
+        "colorize_price_names": bool(colorize_price_names),
         "waystone_tier_overrides": dict(ws_overrides),
         "custom_prices_applied": custom_prices_applied,
     }
@@ -2746,8 +2926,9 @@ def patch_base_item_types_datc64(
     *,
     style: str = "prefix",
     en_ref_bytes: bytes | None = None,
+    colorize: bool | None = None,
 ) -> tuple[bytes, dict[str, int], list[str]]:
-    """安全改写 BaseItemTypes.datc64（保持纯文本无 <tag>，支持只读英文基准表按行号 100% 精确对齐）。"""
+    """安全改写 BaseItemTypes.datc64（支持动态 5 档原生真彩色与只读英文基准表按行号 100% 精确对齐）。"""
     tbl = Datc64Table(raw_bytes)
     name_off = tbl.detect_string_column(32, _BASE_ITEM_ANCHORS)
     id_is_meta = sum(1 for r in range(min(80, tbl.row_count)) if (tbl.read_string(r, 0) or "").startswith("Metadata/")) >= 10
@@ -2766,9 +2947,32 @@ def patch_base_item_types_datc64(
     prices_by_en_name: dict[str, str] = catalog.get("base_prices_by_en_name") or {}
     prices_by_id: dict[str, str] = catalog.get("base_prices_by_id") or {}
     prices_by_name: dict[str, str] = catalog.get("base_prices_by_name") or {}
+    ex_by_en_name: dict[str, float] = catalog.get("base_ex_by_en_name") or {}
+    ex_by_id: dict[str, float] = catalog.get("base_ex_by_id") or {}
+    ex_by_name: dict[str, float] = catalog.get("base_ex_by_name") or {}
     waystone_tags: dict[str, str] = catalog.get("waystone_tags_by_id") or {}
+    waystone_ex: dict[str, float] = catalog.get("waystone_ex_by_id") or {}
     purpose_by_id: dict[str, str] = catalog.get("purpose_by_id") or {}
     craft_by_id: dict[str, str] = catalog.get("craft_base_by_id") or {}
+    color_thresholds: PriceColorThresholds | None = catalog.get("color_thresholds")
+    colorize_on = bool(catalog.get("colorize_price_names", False)) if colorize is None else bool(colorize)
+    cur_cfg = sanitize_price_currency_cfg(catalog.get("currency_cfg"))
+
+    def _color_price_atom(plain_p: str, ex_val: float = 0.0) -> str:
+        if not colorize_on or not plain_p or color_thresholds is None:
+            return plain_p
+        tier = (
+            classify_price_tier(ex_val, color_thresholds)
+            if ex_val > 0.0
+            else infer_tier_from_label(
+                plain_p,
+                color_thresholds,
+                label_d=cur_cfg["label_d"],
+                label_c=cur_cfg["label_c"],
+                label_e=cur_cfg["label_e"],
+            )
+        )
+        return style_price_text(plain_p, tier, color_thresholds, csd=False)
 
     counts = {"total": 0, "currency": 0, "tablets": 0, "waystones": 0, "purposes": 0, "craft_bases": 0}
     bucket_samples: dict[str, list[str]] = {k: [] for k in ("currency", "waystones", "tablets", "purposes", "craft_bases")}
@@ -2800,49 +3004,71 @@ def patch_base_item_types_datc64(
             en_orig = en_tbl.read_string(r, en_name_off)
             if en_orig:
                 en_k = _norm_key(en_orig)
-        tag, bucket = "", ""
+        plain_tag, styled_tag, bucket = "", "", ""
 
         if rid and rid in waystone_tags:
-            tag, bucket = waystone_tags[rid], "waystones"
+            plain_tag, bucket = waystone_tags[rid], "waystones"
+            if "·" in plain_tag:
+                t_part, p_part = plain_tag.split("·", 1)
+                styled_tag = f"{t_part}·{_color_price_atom(p_part, waystone_ex.get(rid, 0.0))}"
+            else:
+                styled_tag = plain_tag
         elif rid and rid in _TABLET_BASE_BY_ID and (
             (en_k and en_k in prices_by_en_name) or rid in prices_by_id or nk in prices_by_name
         ):
             p_lbl = (prices_by_en_name.get(en_k) if en_k else None) or prices_by_id.get(rid) or prices_by_name.get(nk) or ""
+            p_ex = (ex_by_en_name.get(en_k) if en_k else 0.0) or ex_by_id.get(rid, 0.0) or ex_by_name.get(nk, 0.0)
             if p_lbl:
-                tag, bucket = f"碑牌·{p_lbl}", "tablets"
+                plain_tag = f"碑牌·{p_lbl}"
+                styled_tag = f"碑牌·{_color_price_atom(p_lbl, p_ex)}"
+                bucket = "tablets"
         else:
-            p_lbl = (
-                (prices_by_en_name.get(en_k) if en_k else None)
-                or prices_by_en_name.get(nk)
-                or (prices_by_id.get(rid) if rid else None)
-                or prices_by_name.get(nk)
-                or ""
-            )
+            p_lbl = ""
+            p_ex = 0.0
+            if en_k and en_k in prices_by_en_name:
+                p_lbl = prices_by_en_name[en_k]
+                p_ex = ex_by_en_name.get(en_k, 0.0)
+            elif nk in prices_by_en_name:
+                p_lbl = prices_by_en_name[nk]
+                p_ex = ex_by_en_name.get(nk, 0.0)
+            elif rid and rid in prices_by_id:
+                p_lbl = prices_by_id[rid]
+                p_ex = ex_by_id.get(rid, 0.0)
+            elif nk in prices_by_name:
+                p_lbl = prices_by_name[nk]
+                p_ex = ex_by_name.get(nk, 0.0)
             purp = purpose_by_id.get(rid, "") if rid else ""
             cbase = craft_by_id.get(rid, "") if rid else ""
             if p_lbl and purp:
-                tag, bucket = f"{p_lbl}·{purp}", "purposes"
+                plain_tag = f"{p_lbl}·{purp}"
+                styled_tag = f"{_color_price_atom(p_lbl, p_ex)}·{purp}"
+                bucket = "purposes"
                 counts["currency"] += 1
             elif p_lbl:
-                tag, bucket = p_lbl, "currency"
+                plain_tag = p_lbl
+                styled_tag = _color_price_atom(p_lbl, p_ex)
+                bucket = "currency"
             elif purp:
-                tag, bucket = purp, "purposes"
+                plain_tag = styled_tag = purp
+                bucket = "purposes"
             elif cbase:
-                tag, bucket = cbase, "craft_bases"
+                plain_tag = styled_tag = cbase
+                bucket = "craft_bases"
 
-        if not tag:
+        if not plain_tag:
             continue
-        new_name = apply_name_tag(orig, tag, style=style)
+        new_name = apply_name_tag(orig, plain_tag, style=style, styled_tag=styled_tag)
+        sample_name = apply_name_tag(orig, plain_tag, style=style)
         if new_name != orig:
             tbl.write_string(r, name_off, new_name)
             counts["total"] += 1
             if bucket:
                 counts[bucket] += 1
                 if rid in showcase_ids:
-                    bucket_samples[bucket].insert(0, new_name)
+                    bucket_samples[bucket].insert(0, sample_name)
                     del bucket_samples[bucket][3:]
                 elif len(bucket_samples[bucket]) < 3:
-                    bucket_samples[bucket].append(new_name)
+                    bucket_samples[bucket].append(sample_name)
 
     samples: list[str] = []
     for bk in ("currency", "waystones", "tablets", "purposes", "craft_bases"):
@@ -2859,6 +3085,12 @@ def patch_words_datc64(
     style: str = "prefix",
     en_ref_bytes: bytes | None = None,
     unique_prices_by_en_name: dict[str, str] | None = None,
+    unique_label_mode: str = "follow_style",
+    colorize: bool = False,
+    color_thresholds: PriceColorThresholds | None = None,
+    unique_ex_map: dict[str, float] | None = None,
+    unique_ex_by_en_name: dict[str, float] | None = None,
+    currency_cfg: dict[str, Any] | None = None,
 ) -> tuple[bytes, int, list[str]]:
     tbl = Datc64Table(raw_bytes)
     # PoE2 1.0 Words.datc64 (row_len=64): col 4 为内部英文键 Text，col 48 为实际游戏内本地化显示名 Text2！
@@ -2876,6 +3108,10 @@ def patch_words_datc64(
         except Exception:
             en_tbl = None
     en_price_map = unique_prices_by_en_name if unique_prices_by_en_name is not None else unique_price_map
+    ex_map_local = unique_ex_map or {}
+    ex_map_en = unique_ex_by_en_name if unique_ex_by_en_name is not None else ex_map_local
+    cur_cfg = sanitize_price_currency_cfg(currency_cfg)
+    use_markup = str(unique_label_mode or "follow_style").strip().lower() == "markup"
 
     patched = 0
     samples: list[str] = []
@@ -2886,24 +3122,49 @@ def patch_words_datc64(
         if not orig or len(orig) > 80:
             continue
         lbl = None
+        ex_v = 0.0
         if en_tbl is not None:
             en_orig = en_tbl.read_string(r, en_text_off)
             if en_orig:
-                lbl = en_price_map.get(_norm_key(en_orig))
+                k_en = _norm_key(en_orig)
+                lbl = en_price_map.get(k_en)
+                if lbl:
+                    ex_v = ex_map_en.get(k_en, 0.0)
             if not lbl and en_text_off != 4 and en_tbl.row_len >= 12:
                 en_key = en_tbl.read_string(r, 4)
                 if en_key:
-                    lbl = en_price_map.get(_norm_key(en_key))
+                    k_en2 = _norm_key(en_key)
+                    lbl = en_price_map.get(k_en2)
+                    if lbl:
+                        ex_v = ex_map_en.get(k_en2, 0.0)
         if not lbl:
-            lbl = unique_price_map.get(_norm_key(orig))
+            k_loc = _norm_key(orig)
+            lbl = unique_price_map.get(k_loc)
+            if lbl:
+                ex_v = ex_map_local.get(k_loc, 0.0)
         if not lbl:
             continue
-        new_name = apply_name_tag(orig, lbl, style=style)
+        styled_lbl = lbl
+        if colorize and color_thresholds is not None:
+            tier = (
+                classify_price_tier(ex_v, color_thresholds)
+                if ex_v > 0.0
+                else infer_tier_from_label(
+                    lbl,
+                    color_thresholds,
+                    label_d=cur_cfg["label_d"],
+                    label_c=cur_cfg["label_c"],
+                    label_e=cur_cfg["label_e"],
+                )
+            )
+            styled_lbl = style_price_text(lbl, tier, color_thresholds, csd=False)
+        new_name = apply_name_tag(orig, lbl, style=style, styled_tag=styled_lbl, unique_markup=use_markup)
+        sample_name = apply_name_tag(orig, lbl, style=style, unique_markup=use_markup)
         if new_name != orig:
             tbl.write_string(r, text_off, new_name)
             patched += 1
             if len(samples) < 4:
-                samples.append(new_name)
+                samples.append(sample_name)
     return tbl.to_bytes(), patched, samples
 
 
@@ -3100,9 +3361,25 @@ def patch_endgame_maps_datc64(
     if clue_off < 0:
         return raw_bytes, 0, []
 
-    lang_norm = str(lang or "zh_cn").strip().lower()
-    if lang_norm in ("zh_tw", "traditional chinese", "tc", "tw"):
-        lang_key = "zh_tw"
+    lang_norm = str(lang or "auto").strip().lower()
+    if lang_norm in ("auto", ""):
+        # 自动检测表中当前传闻的实际文字体系（兼容第三方 SHSS / A大把 Traditional Chinese 转简中的情况！）
+        sample_joined = "".join((em_tbl.read_string(r, clue_off) or "") for r in ocean_rows)
+        sc_hits = sum(sample_joined.count(ch) for ch in "闪疯废悬坠荒级遗坟传净泽尽无东温")
+        tc_hits = sum(sample_joined.count(ch) for ch in "閃瘋廢懸墜殞級遺墳傳淨澤盡無東溫")
+        cjk_hits = sum(1 for ch in sample_joined if "\u4e00" <= ch <= "\u9fff")
+        if cjk_hits < 6:
+            lang_key = "en"
+        elif tc_hits > sc_hits:
+            lang_key = "zh_tw"
+        else:
+            lang_key = "zh_cn"
+    elif lang_norm in ("zh_tw", "traditional chinese", "tc", "tw"):
+        # 若繁中目录已被第三方补丁转为简中（如 SHSS/A大 简中），自动切简中保持风格统一！
+        sample_joined = "".join((em_tbl.read_string(r, clue_off) or "") for r in ocean_rows)
+        sc_hits = sum(sample_joined.count(ch) for ch in "闪疯废悬坠荒级遗坟传净泽尽无东温")
+        tc_hits = sum(sample_joined.count(ch) for ch in "閃瘋廢懸墜殞級遺墳傳淨澤盡無東溫")
+        lang_key = "zh_cn" if (sc_hits >= 3 and sc_hits > tc_hits * 2) else "zh_tw"
     elif lang_norm in ("en", "english"):
         lang_key = "en"
     else:
@@ -3772,6 +4049,80 @@ class PricePatchEngine:
             return None, f"该目录下未找到 Bundles2\\_.index.bin 或 Content.ggpk：{p_str}"
         return gp, ""
 
+    def _check_target_running(
+        self,
+        gp: Path,
+        caller_running: bool,
+        caller_procs: list[str] | None,
+    ) -> tuple[bool, list[str]]:
+        """精准目标目录进程守卫：
+        - 屏蔽已退出残留僵尸句柄、跨目录双客户端误拦截；
+        - 即使在冻结的 v2.10.3 旧底座 EXE 上（调用方传 0 参 is_poe2_running()），依然精准捕获目标目录内的 Client.exe！
+        - 同时 100% 兼容单元测试显式传入 poe2_running=True 的模拟场景。
+        """
+        target_running, target_procs = is_poe2_running(target_game_dir=str(gp))
+        if target_running:
+            return True, target_procs
+        if caller_running:
+            any_running, _ = is_poe2_running()
+            if not any_running:
+                # 当前本机并无真实 PoE2 进程，说明调用方显式模拟了运行中状态（例如单元测试）
+                return True, list(caller_procs or ["PathOfExile"])
+            # 另一目录的 PoE2 在运行，目标目录安全空闲 -> 放行！
+            return False, []
+        return False, []
+
+    def _resolve_tablet_market(
+        self,
+        market_snap: dict[str, Any] | None,
+        realm: str,
+    ) -> dict[str, Any]:
+        """解析 8 大先驱碑牌分底材词缀行情（优先读 market_snap 嵌套，次选在线 /api/workshop/tablet_prices，最后回退本地缓存）。"""
+        r = "cn" if str(realm or "").strip().lower() == "cn" else "global"
+        # 1) 检查 market_snap 是否已内嵌 tablet_market
+        if isinstance(market_snap, dict):
+            tm = market_snap.get("tablet_market")
+            if isinstance(tm, dict):
+                if isinstance(tm.get("affix_prices"), dict) and tm["affix_prices"]:
+                    return tm
+                sub = tm.get(r)
+                if isinstance(sub, dict) and isinstance(sub.get("affix_prices"), dict) and sub["affix_prices"]:
+                    return sub
+
+        cache_path = get_data_dir() / f"tablet_market_{r}.json"
+        # 2) 在线轻拉 /api/workshop/tablet_prices?realm={r}（4s 超时，绝不阻塞主流程）
+        server_url = str((self.cfg.get("server_url") if self.cfg else "") or "https://poe2lab.cc").strip().rstrip("/")
+        if server_url.startswith(("http://", "https://")):
+            url = f"{server_url}/api/workshop/tablet_prices?realm={r}"
+            try:
+                req = urllib.request.Request(
+                    url,
+                    headers={"User-Agent": f"PoE2LabOverlay/{APP_VERSION}", "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=4.0) as resp:
+                    if getattr(resp, "status", 200) == 200:
+                        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                        if isinstance(data, dict) and isinstance(data.get("affix_prices"), dict) and data["affix_prices"]:
+                            try:
+                                tmp_p = cache_path.with_suffix(".json.tmp")
+                                tmp_p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                                tmp_p.replace(cache_path)
+                            except Exception:
+                                pass
+                            return data
+            except Exception:
+                pass
+
+        # 3) 离线缓存回退
+        if cache_path.is_file():
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached, dict) and isinstance(cached.get("affix_prices"), dict):
+                    return cached
+            except Exception:
+                pass
+        return {}
+
     def get_status(self, game_dir: str = "", poe2_running: bool = False) -> dict[str, Any]:
         gp, err = self._validate_game_dir(game_dir)
         tool_ready = get_bundle_tool_exe().is_file()
@@ -3798,7 +4149,9 @@ class PricePatchEngine:
                 "zh_patched_count": 0,
                 "has_legacy_zhtw_backup": False,
                 "is_cn_native_client": False,
+                "has_tablet_isolation": False,
             }
+        poe2_running, _ = self._check_target_running(gp, poe2_running, None)
         bak_dir = _game_backup_dir(gp)
         sync_meta = _load_sync_meta(bak_dir)
         legacy_zhtw = (gp / ".poe2-zhtw-backups").exists()
@@ -3875,6 +4228,7 @@ class PricePatchEngine:
         res["external_modified_after_patch"] = ext_mod_after
         res["third_party_base"] = bool(res.get("third_party_base", False))
         res["has_legacy_zhtw_backup"] = bool(res.get("has_legacy_zhtw_backup", legacy_zhtw))
+        res["has_tablet_isolation"] = bool(res.get("has_tablet_isolation", False))
         res["is_cn_native_client"] = is_cn_native_client
         ini_lang_chk = _detect_broken_global_ini_language(is_cn_native_client=is_cn_native_client)
         res["broken_global_ini_lang"] = bool(ini_lang_chk.get("broken"))
@@ -3918,15 +4272,21 @@ class PricePatchEngine:
 
         mode_label = "极速物价同步" if price_only else "写入补丁"
         _emit(4, f"步骤 1/6 · 安全环境校验（{mode_label}）", "正在校验游戏未运行与目录合法性…")
-        if poe2_running:
-            procs_txt = ", ".join(running_procs or ["PathOfExile"])
-            err_msg = f"检测到游戏正在运行 ({procs_txt})！为 100% 保护游戏文件，请先完全退出《流放之路 2》与启动器后再点击{mode_label}。"
-            _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
-            return {"ok": False, "state": "game_running", "error": err_msg}
         gp, err = self._validate_game_dir(game_dir)
         if not gp:
+            if poe2_running:
+                procs_txt = ", ".join(running_procs or ["PathOfExile"])
+                err_msg = f"检测到游戏正在运行 ({procs_txt})！为 100% 保护游戏文件，请先完全退出《流放之路 2》与启动器后再点击{mode_label}。"
+                _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
+                return {"ok": False, "state": "game_running", "error": err_msg}
             _emit(100, "目录未就绪", err, "error")
             return {"ok": False, "state": "missing_dir", "error": err}
+        eff_running, eff_procs = self._check_target_running(gp, poe2_running, running_procs)
+        if eff_running:
+            procs_txt = ", ".join(eff_procs or ["PathOfExile"])
+            err_msg = f"检测到目标游戏目录正在运行 ({procs_txt})！为 100% 保护游戏文件，请先完全退出《流放之路 2》与启动器后再点击{mode_label}。"
+            _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
+            return {"ok": False, "state": "game_running", "error": err_msg}
 
         opts = options or {}
         inc_global_zh = bool(opts.get("include_global_zh", False))
@@ -3950,6 +4310,14 @@ class PricePatchEngine:
         inc_gems = bool(opts.get("include_gems", inc_cur)) if "include_gems" in opts else inc_cur
         inc_uniq = bool(opts.get("include_uniques", True))
         inc_tab = bool(opts.get("include_tablets", True))
+        inc_tab_base = bool(opts.get("include_tablet_base_prices", inc_tab)) if "include_tablet_base_prices" in opts else inc_tab
+        inc_tab_affix = bool(opts.get("include_tablet_affix_prices", inc_tab)) if "include_tablet_affix_prices" in opts else inc_tab
+        tablet_isolated_mode = bool(opts.get("tablet_isolated_mode", True))
+        colorize_price_names = bool(opts.get("colorize_price_names", True))
+        colorize_tablet_affixes = bool(opts.get("colorize_tablet_affixes", True))
+        price_palette = sanitize_price_palette(opts.get("price_palette"))
+        unique_label_mode = "markup" if str(opts.get("unique_label_mode") or "follow_style").strip().lower() == "markup" else "follow_style"
+        hide_chaos_self = bool(opts.get("hide_chaos_self", False))
         inc_ws = bool(opts.get("include_waystones", True))
         inc_haz = bool(opts.get("include_map_hazards", True))
         inc_tiers = bool(opts.get("include_affix_tiers", True))
@@ -4021,7 +4389,7 @@ class PricePatchEngine:
 
         has_any_functional = bool(
             inc_any_map_or_tab_icon or inc_uncut_gems or inc_arabic or inc_cur or inc_gems or inc_uniq
-            or inc_tab or inc_ws or inc_haz or inc_tiers or inc_exp
+            or inc_tab or inc_tab_base or inc_tab_affix or inc_ws or inc_haz or inc_tiers or inc_exp
             or inc_mini or inc_purp or inc_craft or inc_ocean or inc_exp_runes or custom_active
         )
 
@@ -4073,6 +4441,7 @@ class PricePatchEngine:
                 return {"ok": False, "error": err_msg}
 
         orig_idx_sha = _read_backup_orig_sha(bak_dir, insp)
+        expected_idx_sha = str(insp.get("index_sha256") or "").strip()
         cmode = str(conflict_mode or "").strip().lower()
         if cmode not in ("", "update", "overwrite"):
             cmode = ""
@@ -4125,7 +4494,7 @@ class PricePatchEngine:
         if cmode:
             meta_cli_flags.extend(["--conflict-mode", cmode])
 
-        work_dir = Path(tempfile.mkdtemp(prefix="poe2lab_pp_"))
+        work_dir = Path(get_long_path_name(tempfile.mkdtemp(prefix="poe2lab_pp_")))
         try:
             zh_res: dict[str, Any] = {}
             zh_base_dump_map: dict[str, Path] = {}
@@ -4174,6 +4543,7 @@ class PricePatchEngine:
                     is_zh_installed = bool(insp.get("is_zh_patched", False))
                     is_price_installed = bool(insp.get("is_price_patched", bool(insp.get("is_patched")) and not is_zh_installed))
                     orig_idx_sha = _read_backup_orig_sha(bak_dir, insp)
+                    expected_idx_sha = str(insp.get("index_sha256") or "").strip()
 
                 if global_zh_active:
                     glossary_path = _locate_asset("assets/poe2_t2s_glossary.json")
@@ -4198,6 +4568,8 @@ class PricePatchEngine:
                         "--dump-base-dir", str(zh_dump_dir),
                         *meta_cli_flags,
                     ]
+                    if expected_idx_sha:
+                        zh_cmd.extend(["--expected-index-sha", expected_idx_sha])
                     if not has_any_functional:
                         zh_cmd.append("--clear-price")
                     if allow_partial_zh:
@@ -4220,6 +4592,8 @@ class PricePatchEngine:
                         return {"ok": False, "error": err_msg}
 
                     orig_idx_sha = _read_backup_orig_sha(bak_dir, insp, zh_res)
+                    if zh_res.get("patched_index_sha256"):
+                        expected_idx_sha = str(zh_res.get("patched_index_sha256") or "").strip()
 
                     # 收集 Rust apply-global-zh 导出的 9 个已本地化底表（供功能层直接叠加，绝不退回繁中！）
                     for p_dump in zh_dump_dir.rglob("*"):
@@ -4481,9 +4855,25 @@ class PricePatchEngine:
             exp_csd = "data/statdescriptions/expedition_relic_stat_descriptions.csd"
             chest_csd = "data/statdescriptions/chest_stat_descriptions.csd"
 
-            use_tablet_csd = (not price_only) and inc_tab and (tablet_csd in avail_set)
+            want_tablet_isolation = (not price_only) and inc_tab_affix and tablet_isolated_mode
+            keep_tablet_isolation_on_merge = (
+                price_only
+                and inc_tab_affix
+                and tablet_isolated_mode
+                and (
+                    bool(insp.get("has_tablet_isolation"))
+                    or bool((self.cfg.get("price_patch_last_meta") or {}).get("tablet_isolated"))
+                )
+            )
+            need_clean_tablet_inherits = (
+                (not price_only)
+                and (not want_tablet_isolation)
+                and bool(insp.get("has_tablet_isolation"))
+            )
+
+            use_tablet_csd = (not price_only) and inc_tab_affix and (tablet_csd in avail_set)
             use_map_csd = (not price_only) and (inc_ws or inc_haz or has_custom_map_kw) and (map_csd in avail_set)
-            use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab or inc_ocean or has_custom_main) and (main_csd in avail_set)
+            use_main_csd = (not price_only) and (inc_haz or inc_tiers or inc_tab_affix or inc_ocean or has_custom_main) and (main_csd in avail_set)
             use_exp_csd = (not price_only) and (inc_exp or has_custom_exp) and (exp_csd in avail_set)
             use_chest_csd = (not price_only) and inc_exp and (chest_csd in avail_set)
 
@@ -4496,6 +4886,28 @@ class PricePatchEngine:
             ):
                 if flag:
                     extract_paths.append(vp)
+
+            tablet_iso_optional_paths: set[str] = set()
+            if want_tablet_isolation:
+                for vp_iso in (
+                    TABLET_TEMPLATE_IT_VPATH,
+                    EN_MODS_REF_VPATH,
+                    EN_STATS_REF_VPATH,
+                    EN_TAGS_REF_VPATH,
+                ):
+                    extract_paths.append(vp_iso)
+                    tablet_iso_optional_paths.add(vp_iso)
+                if EN_BASE_REF_VPATH not in extract_paths and (EN_BASE_REF_VPATH in avail_set or not avail_set):
+                    extract_paths.append(EN_BASE_REF_VPATH)
+                if tablet_csd not in extract_paths:
+                    extract_paths.append(tablet_csd)
+                    tablet_iso_optional_paths.add(tablet_csd)
+                for vp_sup in (map_csd, main_csd):
+                    if vp_sup in avail_set and vp_sup not in extract_paths:
+                        extract_paths.append(vp_sup)
+                        tablet_iso_optional_paths.add(vp_sup)
+            elif need_clean_tablet_inherits and EN_BASE_REF_VPATH not in extract_paths and EN_BASE_REF_VPATH in avail_set:
+                extract_paths.append(EN_BASE_REF_VPATH)
 
             # 16 阶引路石 + 8 大碑牌（支持独立勾选！）+ 非 price_only 时 3 类未切割宝石 `.dds` 与伴生 `.dds.header`
             icon_dds_list: list[str] = []
@@ -4565,12 +4977,17 @@ class PricePatchEngine:
                 include_gems=inc_gems,
                 include_uniques=inc_uniq,
                 include_tablets=inc_tab,
+                include_tablet_base_prices=inc_tab_base,
                 include_waystones=inc_ws,
                 include_item_purposes=inc_purp,
                 include_craft_bases=inc_craft,
                 currency_cfg=currency_cfg,
                 custom_prices=opts.get("custom_prices"),
+                colorize_price_names=colorize_price_names,
+                price_palette=price_palette,
+                hide_chaos_self=hide_chaos_self,
             )
+            tablet_market_data = self._resolve_tablet_market(market_snap, eff_realm) if (want_tablet_isolation and not price_only) else {}
             tablet_simple, tablet_splits = build_tablet_csd_rules(d2e=catalog["d2e"], d2c=catalog["d2c"], currency_cfg=currency_cfg) if use_tablet_csd else ({}, {})
             main_simple: dict[str, tuple[str, str, str, str]] = {}
             if not price_only:
@@ -4734,6 +5151,7 @@ class PricePatchEngine:
                             | bookmark_hdr_set
                             | set(exp_rune_dds_list)
                             | exp_rune_hdr_set
+                            | tablet_iso_optional_paths
                             | ({WAYSTONE_SUBGROUPS_PATH} if use_waystone_subgroups else set())
                             | set(ocean_map_lang_by_path.keys())
                             | ({EN_WORLD_AREAS_REF_VPATH} if ocean_map_lang_by_path else set())
@@ -4844,6 +5262,7 @@ class PricePatchEngine:
                 "craft_bases_patched": 0,
                 "uniques_patched": 0,
                 "tablet_mods_patched": 0,
+                "tablet_isolated_count": 0,
                 "waystone_yield_patched": 0,
                 "hazards_and_affixes_patched": 0,
                 "expedition_chest_patched": 0,
@@ -5125,7 +5544,94 @@ class PricePatchEngine:
                 vp for vp in (EN_BASE_REF_VPATH, EN_WORDS_REF_VPATH)
                 if vp not in base_paths and vp not in word_paths
             }
-            en_ref_only_set.add(EN_WORLD_AREAS_REF_VPATH)
+            en_ref_only_set.update({
+                EN_WORLD_AREAS_REF_VPATH,
+                TABLET_TEMPLATE_IT_VPATH,
+                EN_MODS_REF_VPATH,
+                EN_STATS_REF_VPATH,
+                EN_TAGS_REF_VPATH,
+            })
+
+            # 2a) 8 大先驱碑牌独立 .it 模板 + 私有 .csd 隔离构建（绝不改公共 tablet_stat_descriptions.csd，不碰英文 Name！）
+            tablet_isolated_active = False
+            active_tablet_kinds: set[str] = set()
+            tablet_per_kind_edits: dict[str, int] = {}
+            table_warnings: list[str] = []
+
+            if (
+                want_tablet_isolation
+                and TABLET_TEMPLATE_IT_VPATH in extracted_map
+                and tablet_csd in extracted_map
+                and extracted_map[TABLET_TEMPLATE_IT_VPATH].is_file()
+                and extracted_map[tablet_csd].is_file()
+            ):
+                try:
+                    spawnable_stats: dict[str, dict[str, list[tuple[int, int]]]] = {}
+                    if (
+                        en_base_ref_bytes
+                        and EN_MODS_REF_VPATH in extracted_map
+                        and EN_STATS_REF_VPATH in extracted_map
+                        and EN_TAGS_REF_VPATH in extracted_map
+                    ):
+                        spawnable_stats = extract_spawnable_tablet_stats(
+                            baseitems_bytes=en_base_ref_bytes,
+                            mods_bytes=extracted_map[EN_MODS_REF_VPATH].read_bytes(),
+                            stats_bytes=extracted_map[EN_STATS_REF_VPATH].read_bytes(),
+                            tags_bytes=extracted_map[EN_TAGS_REF_VPATH].read_bytes(),
+                            dat_cls=Datc64Table,
+                        )
+                    per_tablet_quotes = build_per_tablet_affix_quotes(
+                        tablet_market=tablet_market_data,
+                        fallback_stat_meta=_TABLET_STAT_META,
+                        d2e=catalog["d2e"],
+                        d2c=catalog["d2c"],
+                        format_price_fn=format_inline_price,
+                        thresholds=catalog["color_thresholds"],
+                        currency_cfg=currency_cfg,
+                    )
+                    iso_files, iso_kinds, iso_edits = build_isolated_tablet_resources(
+                        template_it_bytes=extracted_map[TABLET_TEMPLATE_IT_VPATH].read_bytes(),
+                        template_csd_bytes=extracted_map[tablet_csd].read_bytes(),
+                        map_csd_bytes=extracted_map[map_csd].read_bytes() if map_csd in extracted_map else None,
+                        global_csd_bytes=extracted_map[main_csd].read_bytes() if main_csd in extracted_map else None,
+                        per_tablet_quotes=per_tablet_quotes,
+                        spawnable_stats=spawnable_stats,
+                        thresholds=catalog["color_thresholds"],
+                        colorize_affixes=colorize_tablet_affixes,
+                        csd_mode=csd_mode,
+                        apply_english=("english" in chosen_langs or not chosen_langs),
+                    )
+                    if iso_files and iso_kinds:
+                        for iso_vp, iso_bytes in iso_files.items():
+                            _stage(iso_vp, iso_bytes)
+                        tablet_isolated_active = True
+                        active_tablet_kinds = set(iso_kinds)
+                        tablet_per_kind_edits = dict(iso_edits)
+                        stats["tablet_isolated_count"] = len(active_tablet_kinds)
+                        stats["tablet_mods_patched"] += sum(iso_edits.values())
+                        # 同步改写英文根表 BaseItemTypes.datc64 8 行 InheritsFrom (+40)，严格断言英文 Name 列 0 改动！
+                        if EN_BASE_REF_VPATH not in base_paths and en_base_ref_bytes:
+                            en_redir_bytes, n_en_redir = redirect_tablet_inherits_in_baseitems(
+                                en_base_ref_bytes, active_tablet_kinds, Datc64Table
+                            )
+                            assert_english_baseitems_names_unchanged(en_base_ref_bytes, en_redir_bytes, Datc64Table)
+                            if n_en_redir > 0 and en_redir_bytes != en_base_ref_bytes:
+                                _stage(EN_BASE_REF_VPATH, en_redir_bytes)
+                except Exception as iso_exc:
+                    iso_warn = f"8碑牌独立隔离模板降级至公共表（{type(iso_exc).__name__}: {str(iso_exc)[:90]}）"
+                    table_warnings.append(iso_warn)
+                    self._append_tool_log(["tablet_isolation"], -4, "", traceback.format_exc()[-600:], iso_warn)
+                    tablet_isolated_active = False
+                    active_tablet_kinds = set()
+
+            if (not tablet_isolated_active) and need_clean_tablet_inherits and EN_BASE_REF_VPATH not in base_paths and en_base_ref_bytes:
+                try:
+                    en_clean_bytes, n_en_cln = clean_tablet_inherits_in_baseitems(en_base_ref_bytes, Datc64Table)
+                    assert_english_baseitems_names_unchanged(en_base_ref_bytes, en_clean_bytes, Datc64Table)
+                    if n_en_cln > 0 and en_clean_bytes != en_base_ref_bytes:
+                        _stage(EN_BASE_REF_VPATH, en_clean_bytes)
+                except Exception as cln_exc:
+                    self._append_tool_log(["clean_tablet_inherits"], -4, "", str(cln_exc), "clean_en_base")
 
             ordered_paths = sorted(
                 [
@@ -5144,7 +5650,6 @@ class PricePatchEngine:
                 f"正在处理 {len(ordered_paths)} 个数据表与词缀描述文件…",
             )
 
-            table_warnings: list[str] = []
             for tb_idx, vpath in enumerate(ordered_paths, start=1):
                 raw = extracted_map[vpath].read_bytes()
                 new_bytes = raw
@@ -5164,8 +5669,23 @@ class PricePatchEngine:
                             catalog,
                             style=style,
                             en_ref_bytes=(None if vpath == EN_BASE_REF_VPATH else en_base_ref_bytes),
+                            colorize=colorize_price_names,
                         )
                         hits = cdict["total"]
+                        if tablet_isolated_active and active_tablet_kinds:
+                            new_bytes, n_redir = redirect_tablet_inherits_in_baseitems(
+                                new_bytes, active_tablet_kinds, Datc64Table
+                            )
+                            hits = max(hits, n_redir)
+                        elif keep_tablet_isolation_on_merge:
+                            all_iso_kinds = {kind for _canon, kind in TABLET_META_SPECS.values()}
+                            new_bytes, n_redir = redirect_tablet_inherits_in_baseitems(
+                                new_bytes, all_iso_kinds, Datc64Table
+                            )
+                            hits = max(hits, n_redir)
+                        else:
+                            new_bytes, n_cln = clean_tablet_inherits_in_baseitems(new_bytes, Datc64Table)
+                            hits = max(hits, n_cln)
                         stats["base_items_patched"] += cdict["total"]
                         stats["currency_patched"] += cdict["currency"]
                         stats["tablets_patched"] += cdict["tablets"]
@@ -5180,6 +5700,12 @@ class PricePatchEngine:
                             style=style,
                             en_ref_bytes=(None if vpath == EN_WORDS_REF_VPATH else en_words_ref_bytes),
                             unique_prices_by_en_name=catalog.get("unique_prices_by_en_name"),
+                            unique_label_mode=unique_label_mode,
+                            colorize=colorize_price_names,
+                            color_thresholds=catalog.get("color_thresholds"),
+                            unique_ex_map=catalog.get("unique_ex_by_name"),
+                            unique_ex_by_en_name=catalog.get("unique_ex_by_en_name"),
+                            currency_cfg=currency_cfg,
                         )
                         stats["uniques_patched"] += hits
                         _add_samples(smps[:2])
@@ -5201,7 +5727,7 @@ class PricePatchEngine:
                         stats["ocean_rumours"] += hits
                         stats["ocean_rumours_patched"] += hits
                         _add_samples(smps[:4])
-                    elif vpath == tablet_csd and (tablet_simple or tablet_splits):
+                    elif vpath == tablet_csd and (not tablet_isolated_active) and (tablet_simple or tablet_splits):
                         new_bytes, hits, smps = patch_csd_advanced(
                             raw, simple_rules=tablet_simple, split_rules=tablet_splits, csd_mode=csd_mode
                         )
@@ -5279,6 +5805,8 @@ class PricePatchEngine:
                 "--backup-dir", str(bak_dir),
                 *meta_cli_flags,
             ]
+            if expected_idx_sha:
+                apply_cmd.extend(["--expected-index-sha", expected_idx_sha])
             if price_only:
                 apply_cmd.append("--merge")
             elif global_zh_active:
@@ -5394,7 +5922,9 @@ class PricePatchEngine:
                         (inc_uniq, "暗金显价"),
                         (inc_ws, "16阶引路石+收益绿"),
                         (inc_haz, "54组引路石4色危安"),
-                        (inc_tab, "86条碑牌T0~T2彩价"),
+                        (inc_tab_affix and tablet_isolated_active, f"8碑牌独立隔离({len(active_tablet_kinds)}底材分价)"),
+                        (inc_tab_affix and not tablet_isolated_active, "86条碑牌T0~T2彩价"),
+                        (colorize_price_names, "5档动态真彩色物价"),
                         (inc_tiers, "装备T级彩段+Alt染色"),
                         (inc_exp, "探险免疫/保险箱红绿"),
                         (inc_mini, "小地图图标放大"),
@@ -5433,6 +5963,15 @@ class PricePatchEngine:
                     "style": style,
                     "price_currency_cfg": currency_cfg,
                     "price_currency_summary": describe_price_currency_cfg(currency_cfg),
+                    "colorize_price_names": colorize_price_names,
+                    "colorize_tablet_affixes": colorize_tablet_affixes,
+                    "price_palette": price_palette,
+                    "unique_label_mode": unique_label_mode,
+                    "hide_chaos_self": hide_chaos_self,
+                    "tablet_isolated": tablet_isolated_active,
+                    "tablet_isolated_kinds": sorted(active_tablet_kinds),
+                    "tablet_per_kind_edits": tablet_per_kind_edits,
+                    "color_thresholds": catalog["color_thresholds"].to_report_dict() if catalog.get("color_thresholds") else {},
                     "preserve_base_names": preserve_base_names,
                     "csd_mode": csd_mode,
                     "icon_style": icon_style,
@@ -5551,10 +6090,157 @@ class PricePatchEngine:
             _emit(100, "写入异常（已保护原文件）", err_msg, "error")
             return {"ok": False, "error": err_msg}
         finally:
-            try:
-                shutil.rmtree(work_dir, ignore_errors=True)
-            except Exception:
-                pass
+            safe_rmtree(work_dir)
+
+    def _run_logical_restore(
+        self,
+        gp: Path,
+        bak_dir: Path,
+        on_progress: Callable[[int, str, str, str], None] | None = None,
+    ) -> dict[str, Any]:
+        """逻辑逐表卸载：仅精准剥离流放实验室物价名牌与 8 碑牌私有模板指针，完整保留用户之后安装的其他第三方补丁！"""
+        def _emit(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
+            if on_progress:
+                try:
+                    on_progress(max(0, min(100, int(pct))), stage, detail, status)
+                except Exception:
+                    pass
+
+        work_dir = Path(get_long_path_name(tempfile.mkdtemp(prefix="poe2lab_lrest_")))
+        try:
+            ext_dir = work_dir / "live_ext"
+            stg_dir = work_dir / "clean_stage"
+            stg_dir.mkdir(parents=True, exist_ok=True)
+
+            live_targets = [
+                EN_BASE_REF_VPATH,
+                "data/balance/simplified chinese/baseitemtypes.datc64",
+                "data/balance/traditional chinese/baseitemtypes.datc64",
+                EN_WORDS_REF_VPATH,
+                "data/balance/simplified chinese/words.datc64",
+                "data/balance/traditional chinese/words.datc64",
+            ]
+            paths_file = work_dir / "logical_paths.json"
+            paths_file.write_text(json.dumps(live_targets, ensure_ascii=False), encoding="utf-8")
+
+            _emit(30, "步骤 2/4 · 读取当前实机数据表（保留后装补丁）", "正在从实时索引读取需要剥离物价标签的数据表…")
+            ext_res = self._run_tool(
+                [
+                    "extract",
+                    "--game", str(gp),
+                    "--backup-dir", str(bak_dir),
+                    "--out", str(ext_dir),
+                    "--paths-file", str(paths_file),
+                    "--from-live",
+                    "--skip-missing-bundles",
+                ],
+                timeout=90,
+            )
+            if not ext_res.get("ok"):
+                return {"ok": False, "error": f"逻辑卸载解包实时表失败：{ext_res.get('error')}"}
+
+            cleaned_tables = 0
+            cleaned_rows = 0
+            _emit(56, "步骤 3/4 · 精准剥离物价标签与碑牌私有指针", "完整保留第三方补丁的装饰符、方括号注释及译文…")
+
+            for item in (ext_res.get("extracted") or []):
+                vp = str(item.get("virtual_path") or "").lower()
+                lp = Path(str(item.get("local_path") or ""))
+                if not vp or not lp.is_file():
+                    continue
+                raw = lp.read_bytes()
+                changed = False
+
+                if vp.endswith("/baseitemtypes.datc64"):
+                    cur_bytes = raw
+                    # 1) 还原 8 大碑牌 InheritsFrom (+40) 至官方默认 TowerAugment
+                    cur_bytes, n_inh = clean_tablet_inherits_in_baseitems(cur_bytes, Datc64Table)
+                    if n_inh > 0:
+                        changed = True
+                        cleaned_rows += n_inh
+                    # 2) 非英文根表精准剥离价格标签（英文根表 Name 列从不改动，100% 跳过 Name 列！）
+                    if vp != EN_BASE_REF_VPATH:
+                        try:
+                            tbl = Datc64Table(cur_bytes)
+                            name_off = tbl.detect_string_column(32, _BASE_ITEM_ANCHORS)
+                            row_hits = 0
+                            for r in range(tbl.row_count):
+                                orig = tbl.read_string(r, name_off)
+                                if not orig:
+                                    continue
+                                stripped = strip_existing_price_tag(orig)
+                                if stripped != orig:
+                                    tbl.write_string(r, name_off, stripped)
+                                    row_hits += 1
+                            if row_hits > 0:
+                                cur_bytes = tbl.to_bytes()
+                                changed = True
+                                cleaned_rows += row_hits
+                        except Exception:
+                            pass
+                    if changed and cur_bytes != raw:
+                        out_f = stg_dir / Path(*vp.split("/"))
+                        out_f.parent.mkdir(parents=True, exist_ok=True)
+                        out_f.write_bytes(cur_bytes)
+                        cleaned_tables += 1
+
+                elif vp.endswith("/words.datc64"):
+                    try:
+                        tbl = Datc64Table(raw)
+                        text_off = tbl.detect_string_column(48 if tbl.row_len >= 56 else 4, _UNIQUE_WORD_ANCHORS)
+                        has_wl6 = sum(1 for r in range(min(tbl.row_count, 4000)) if tbl.get_u32(r, 0) == 6) >= 20
+                        row_hits = 0
+                        for r in range(tbl.row_count):
+                            if has_wl6 and tbl.get_u32(r, 0) != 6:
+                                continue
+                            orig = tbl.read_string(r, text_off)
+                            if not orig:
+                                continue
+                            stripped = strip_existing_price_tag(orig)
+                            if stripped != orig:
+                                tbl.write_string(r, text_off, stripped)
+                                row_hits += 1
+                        if row_hits > 0:
+                            out_f = stg_dir / Path(*vp.split("/"))
+                            out_f.parent.mkdir(parents=True, exist_ok=True)
+                            out_f.write_bytes(tbl.to_bytes())
+                            cleaned_tables += 1
+                            cleaned_rows += row_hits
+                    except Exception:
+                        pass
+
+            _emit(78, "步骤 4/4 · 提交逻辑卸载并清理私有碑牌模板", "正在移除流放实验室私有补丁层并保留您的后装第三方补丁…")
+            cmd = [
+                "restore",
+                "--game", str(gp),
+                "--backup-dir", str(bak_dir),
+                "--logical",
+            ]
+            if cleaned_tables > 0:
+                cmd.extend(["--stage-dir", str(stg_dir)])
+            res = self._run_tool(cmd, timeout=90)
+            if res.get("ok"):
+                srt_rest = _restore_cutscene_subtitles(gp, bak_dir)
+                _clear_sync_meta(bak_dir)
+                _clear_price_base_cache(bak_dir)
+                self.cfg.update({"price_patch_last_meta": {}})
+                res["state"] = "original"
+                res["logical_restore"] = True
+                res["cleaned_tables"] = cleaned_tables
+                res["cleaned_rows"] = cleaned_rows
+                res["subtitles_restored"] = int(srt_rest.get("restored") or 0)
+                res["subtitles_removed"] = int(srt_rest.get("removed") or 0)
+                msg = (
+                    f"已完成逻辑卸载：精准清理 {cleaned_tables} 份数据表（{cleaned_rows} 处价签/碑牌指针）并移除私有补丁层，"
+                    "您后续安装的第三方补丁已完整保留！"
+                )
+                res["message"] = msg
+                _emit(100, "逻辑卸载完成 · 已保留后装第三方补丁", msg, "done")
+            else:
+                _emit(100, "逻辑卸载未完成", str(res.get("error") or "逻辑卸载失败"), "error")
+            return res
+        finally:
+            safe_rmtree(work_dir)
 
     def restore_patch(
         self,
@@ -5563,6 +6249,7 @@ class PricePatchEngine:
         poe2_running: bool = False,
         running_procs: list[str] | None = None,
         on_progress: Callable[[int, str, str, str], None] | None = None,
+        mode: str = "auto",
     ) -> dict[str, Any]:
         def _emit(pct: int, stage: str, detail: str = "", status: str = "running") -> None:
             if on_progress:
@@ -5571,19 +6258,45 @@ class PricePatchEngine:
                 except Exception:
                     pass
 
+        # 兼容 v2.10.3 冻结底座 EXE：从 price_patch_options 读取一次性 _pending_restore_mode 桥接参数并立即清除
+        eff_mode = str(mode or "auto").strip().lower()
+        if eff_mode == "auto" and self.cfg:
+            try:
+                cur_ppo = dict(self.cfg.get("price_patch_options") or {})
+                pend = str(cur_ppo.pop("_pending_restore_mode", "") or "").strip().lower()
+                if pend in ("logical", "force_physical", "physical"):
+                    eff_mode = pend
+                    self.cfg.update({"price_patch_options": cur_ppo})
+            except Exception:
+                pass
+
         _emit(12, "步骤 1/3 · 安全检查", "正在校验游戏未运行与备份完整性…")
-        if poe2_running:
-            procs_txt = ", ".join(running_procs or ["PathOfExile"])
-            err_msg = f"检测到游戏正在运行 ({procs_txt})！请先完全退出游戏后再点一键还原。"
-            _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
-            return {"ok": False, "state": "game_running", "error": err_msg}
         gp, err = self._validate_game_dir(game_dir)
         if not gp:
+            if poe2_running:
+                procs_txt = ", ".join(running_procs or ["PathOfExile"])
+                err_msg = f"检测到游戏正在运行 ({procs_txt})！请先完全退出游戏后再点一键还原。"
+                _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
+                return {"ok": False, "state": "game_running", "error": err_msg}
             _emit(100, "目录未就绪", err, "error")
             return {"ok": False, "state": "missing_dir", "error": err}
+
+        eff_running, eff_procs = self._check_target_running(gp, poe2_running, running_procs)
+        if eff_running:
+            procs_txt = ", ".join(eff_procs or ["PathOfExile"])
+            err_msg = f"检测到目标游戏目录正在运行 ({procs_txt})！请先完全退出游戏后再点一键还原。"
+            _emit(100, "已拦截 · 游戏运行中", err_msg, "error")
+            return {"ok": False, "state": "game_running", "error": err_msg}
+
         bak_dir = _game_backup_dir(gp)
+        if eff_mode == "logical":
+            return self._run_logical_restore(gp, bak_dir, on_progress=on_progress)
+
         _emit(45, "步骤 2/3 · 还原原始索引并清理补丁包", "正在用 SHA-256 校验过的原版 _.index.bin 原子覆写…")
-        res = self._run_tool(["restore", "--game", str(gp), "--backup-dir", str(bak_dir)], timeout=60)
+        restore_cmd = ["restore", "--game", str(gp), "--backup-dir", str(bak_dir)]
+        if eff_mode == "force_physical":
+            restore_cmd.append("--force")
+        res = self._run_tool(restore_cmd, timeout=60)
         if res.get("ok"):
             _emit(80, "步骤 3/3 · 还原过场字幕与清理缓存", "正在恢复原版 Act 1–5 过场字幕并清理临时缓存…")
             srt_rest = _restore_cutscene_subtitles(gp, bak_dir)
@@ -5613,5 +6326,17 @@ class PricePatchEngine:
             res["message"] = full_msg
             _emit(100, "还原完成 · 100% 逐字节恢复原版", full_msg, "done")
         else:
-            _emit(100, "还原未完成", str(res.get("error") or "还原失败"), "error")
+            err_s = str(res.get("error") or "还原失败")
+            if "外部程序或官方更新修改" in err_s:
+                res["code"] = "restore_external_modified"
+                res["state"] = "restore_external_modified"
+                res["can_logical_restore"] = True
+                _emit(
+                    100,
+                    "检测到安装后索引被其他补丁修改 · 请选择还原方式",
+                    "可选择「仅卸载物价层（保留后装第三方补丁）」或「强制恢复原版备份（清除全部补丁）」。",
+                    "conflict",
+                )
+            else:
+                _emit(100, "还原未完成", err_s, "error")
         return res

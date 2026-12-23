@@ -490,14 +490,17 @@ _EXTRA_EN_TO_CN.update({
     "sanguine iron": "血色之铁",
     "sovereign iron": "君王之铁",
     "sanguar resin": "血兽树脂",
+    "crimson copper": "血兽树脂",
     "scarlet hide": "猩红之皮",
     "incurable hide": "无愈之皮",
     "undying hide": "不朽之皮",
     "sanguar thread": "血兽丝线",
+    "crimson leather": "血兽丝线",
     "vermilion gold": "赤红之金",
     "auric gold": "纯黄之金",
     "eternal gold": "永恒之金",
     "sanguar oil": "血兽油脂",
+    "crimson silver": "血兽油脂",
     "raw bloodstone": "原生血石",
     "bloodvial of komaki": "科马基血瓶",
     "bloodvial of eldra": "艾德拉血瓶",
@@ -613,12 +616,16 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
             entry["currency_unit"] = str(it.get("currency_unit")).strip().lower()
         if it.get("latest_datetime"):
             entry["latest_datetime"] = str(it.get("latest_datetime")).strip()
+        if isinstance(it.get("aliases"), (list, tuple)):
+            clean_aliases = [str(a).strip() for a in it["aliases"] if str(a or "").strip()]
+            if clean_aliases:
+                entry["aliases"] = clean_aliases
         cleaned.append(entry)
     if not cleaned:
         raise ValueError("没有有效的国服价格条目")
 
     now = int(time.time())
-    snap = {
+    snap: dict[str, Any] = {
         "provider": str(payload.get("provider") or "qq_trade").strip(),
         "source": str(payload.get("source") or "poe.game.qq.com (国服实盘同步)").strip(),
         "league": str(payload.get("league") or "瓦尔克拉斯征服者").strip(),
@@ -632,6 +639,11 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
         "item_count": len(cleaned),
         "items": cleaned,
     }
+    if payload.get("quarantined_count") is not None:
+        try:
+            snap["quarantined_count"] = max(0, int(payload.get("quarantined_count") or 0))
+        except Exception:
+            snap["quarantined_count"] = 0
     CN_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     CN_CACHE_PATH.write_text(json.dumps(snap, ensure_ascii=False, indent=2), encoding="utf-8")
     _CN_MEM_CACHE = snap
@@ -806,6 +818,242 @@ def _pick_stash_representative(api_type: str, group: list[dict[str, Any]]) -> di
     )
 
 
+_POE2SCOUT_BASE = "https://api.poe2scout.com"
+_POE2SCOUT_DEFAULT_CURRENCY_CATS: tuple[str, ...] = (
+    "currency", "fragments", "runes", "essences", "ultimatum", "expedition",
+    "ritual", "breach", "abyss", "uncutgems", "lineagesupportgems",
+    "delirium", "idol", "verisium",
+)
+_POE2SCOUT_DEFAULT_UNIQUE_CATS: tuple[str, ...] = (
+    "accessory", "armour", "flask", "jewel", "map", "weapon", "sanctum",
+)
+_POE2SCOUT_CAT_ZH: dict[str, tuple[str, str]] = {
+    "currency": ("Currency", "通货"),
+    "fragments": ("Fragments", "门票/碎片"),
+    "runes": ("Runes", "符文"),
+    "essences": ("Essences", "精华"),
+    "ultimatum": ("SoulCores", "灵魂核心"),
+    "expedition": ("Expedition", "先祖探险"),
+    "ritual": ("Ritual", "预兆/仪式"),
+    "breach": ("Breach", "裂隙催化剂"),
+    "abyss": ("Abyss", "亵渎骨头"),
+    "uncutgems": ("UncutGems", "未雕刻宝石"),
+    "lineagesupportgems": ("LineageSupportGems", "血脉辅助"),
+    "delirium": ("Delirium", "液化情感"),
+    "idol": ("Idols", "雕像"),
+    "verisium": ("Verisium", "维金/符文合金"),
+    "accessory": ("UniqueAccessories", "传奇饰品"),
+    "armour": ("UniqueArmours", "传奇护甲"),
+    "flask": ("UniqueFlasks", "传奇药剂"),
+    "jewel": ("UniqueJewels", "传奇珠宝"),
+    "map": ("UniqueTablets", "传奇碑牌"),
+    "weapon": ("UniqueWeapons", "传奇武器"),
+    "sanctum": ("UniqueCharms", "传奇护符"),
+}
+
+
+def _extract_poe2scout_cat_ids(raw: Any, defaults: tuple[str, ...]) -> list[str]:
+    cats: list[str] = []
+    seq = raw if isinstance(raw, list) else (
+        raw.get("categories") or raw.get("items") or []
+        if isinstance(raw, dict)
+        else []
+    )
+    if isinstance(seq, list):
+        for entry in seq:
+            if isinstance(entry, str) and entry.strip():
+                cid = entry.strip()
+            elif isinstance(entry, dict):
+                cid = str(entry.get("apiId") or entry.get("id") or entry.get("name") or "").strip()
+            else:
+                cid = ""
+            if cid and cid not in cats:
+                cats.append(cid)
+    return cats or list(defaults)
+
+
+def _fetch_poe2scout_fallback_items(
+    target_league: str,
+    rates: dict[str, float],
+    en_to_cn: dict[str, str],
+    existing_en_lower: set[str],
+    timeout: float = 10.0,
+) -> list[dict[str, Any]]:
+    """同赛季按需从 poe2scout 补缺 poe.ninja 尚未收录的物品（总耗时严格上限 12s，绝不混赛季、绝不覆盖 poe.ninja）。"""
+    target_norm = (target_league or "").strip().lower()
+    if not target_norm:
+        return []
+
+    max_wall_sec = 12.0
+    t_start = time.monotonic()
+    deadline = t_start + max_wall_sec
+    req_timeout = max(1.5, min(float(timeout or 10.0), max_wall_sec))
+
+    def _remaining() -> float:
+        return deadline - time.monotonic()
+
+    def _scout_get(path: str) -> Any:
+        rem = _remaining()
+        if rem <= 0.3:
+            raise TimeoutError("poe2scout wall-time budget exhausted")
+        return _http_get_json(f"{_POE2SCOUT_BASE}{path}", timeout=min(req_timeout, rem))
+
+    # 1) 严格校验同赛季精确匹配（大小写不敏感，绝不跨赛季混价！）
+    try:
+        leagues_raw = _scout_get("/api/leagues")
+    except Exception:
+        return []
+
+    leagues_list = leagues_raw if isinstance(leagues_raw, list) else (
+        leagues_raw.get("leagues") or leagues_raw.get("data") or []
+        if isinstance(leagues_raw, dict)
+        else []
+    )
+    matched_league = ""
+    scout_div_ex = 0.0
+    if isinstance(leagues_list, list):
+        for lg in leagues_list:
+            if isinstance(lg, str):
+                cand = lg.strip()
+                div_p = 0.0
+            elif isinstance(lg, dict):
+                cand = str(lg.get("value") or lg.get("name") or lg.get("id") or "").strip()
+                try:
+                    div_p = float(lg.get("divinePrice") or 0.0)
+                except Exception:
+                    div_p = 0.0
+            else:
+                continue
+            if cand and cand.lower() == target_norm:
+                matched_league = cand
+                scout_div_ex = div_p
+                break
+
+    if not matched_league:
+        return []
+
+    d2e = float(rates.get("exalted") or rates.get("divine_to_exalted") or scout_div_ex or 0.0)
+    d2c = float(rates.get("chaos") or rates.get("divine_to_chaos") or 0.0)
+    if d2e <= 0:
+        return []
+
+    # 2) 拉取货币/传奇分类列表（单接口失败时平滑回退到已知核心分类）
+    try:
+        cur_cats_raw = _scout_get("/api/items/currency/categories")
+        cur_cats = _extract_poe2scout_cat_ids(cur_cats_raw, _POE2SCOUT_DEFAULT_CURRENCY_CATS)
+    except Exception:
+        cur_cats = list(_POE2SCOUT_DEFAULT_CURRENCY_CATS)
+
+    try:
+        uniq_cats_raw = _scout_get("/api/items/unique/categories")
+        uniq_cats = _extract_poe2scout_cat_ids(uniq_cats_raw, _POE2SCOUT_DEFAULT_UNIQUE_CATS)
+    except Exception:
+        uniq_cats = list(_POE2SCOUT_DEFAULT_UNIQUE_CATS)
+
+    seen_lower = {s.strip().lower() for s in (existing_en_lower or set()) if s}
+    filled: list[dict[str, Any]] = []
+    lg_q = urllib.parse.quote(matched_league)
+
+    fetch_plan: list[tuple[str, str]] = (
+        [("currency", c) for c in cur_cats]
+        + [("unique", c) for c in uniq_cats]
+    )
+
+    for group_kind, cat_slug in fetch_plan:
+        if _remaining() <= 0.4:
+            break
+        cat_q = urllib.parse.quote(cat_slug)
+        url_path = f"/api/items/{group_kind}/{cat_q}?league={lg_q}&page=1&perPage=250"
+        try:
+            payload = _scout_get(url_path)
+        except TimeoutError:
+            break
+        except Exception:
+            continue
+
+        rows = payload if isinstance(payload, list) else (
+            payload.get("items") or payload.get("lines") or payload.get("data") or []
+            if isinstance(payload, dict)
+            else []
+        )
+        if not isinstance(rows, list):
+            continue
+
+        api_type, cat_zh = _POE2SCOUT_CAT_ZH.get(
+            cat_slug.lower(),
+            ("UniqueItems" if group_kind == "unique" else "Currency", "传奇装备" if group_kind == "unique" else "通货"),
+        )
+
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            name_en = str(row.get("text") or row.get("name") or row.get("itemName") or "").strip()
+            if not name_en:
+                continue
+            low = name_en.lower()
+            if low in seen_lower:
+                continue
+
+            div_val = 0.0
+            for dk in ("divinePrice", "divineValue", "divine"):
+                try:
+                    dv = float(row.get(dk) or 0.0)
+                    if dv > 0:
+                        div_val = dv
+                        break
+                except Exception:
+                    pass
+            if div_val <= 0:
+                ex_raw = 0.0
+                for ek in ("currentPrice", "exaltedValue", "exalted", "price"):
+                    try:
+                        ev = float(row.get(ek) or 0.0)
+                        if ev > 0:
+                            ex_raw = ev
+                            break
+                    except Exception:
+                        pass
+                if ex_raw <= 0 and isinstance(row.get("priceLogs"), list):
+                    for pl in row["priceLogs"]:
+                        if isinstance(pl, dict):
+                            try:
+                                pv = float(pl.get("price") or 0.0)
+                                if pv > 0:
+                                    ex_raw = pv
+                                    break
+                            except Exception:
+                                pass
+                if ex_raw > 0:
+                    div_val = ex_raw / d2e
+
+            if div_val <= 0:
+                continue
+
+            seen_lower.add(low)
+            ex_val = round(div_val * d2e, 2)
+            ch_val = round(div_val * d2c, 2) if d2c > 0 else 0.0
+            name_cn = translate_market_item_cn(name_en, en_to_cn)
+            entry: dict[str, Any] = {
+                "id": str(row.get("apiId") or row.get("itemId") or row.get("id") or low),
+                "name_en": name_en,
+                "name_cn": name_cn or name_en,
+                "category": cat_zh,
+                "api_type": api_type,
+                "divine": round(div_val, 4),
+                "chaos": ch_val,
+                "exalted": ex_val,
+                "change_7d_pct": 0.0,
+                "volume_div": 0.0,
+                "price_source": "poe2scout",
+            }
+            bt = str(row.get("baseType") or row.get("type") or "").strip()
+            if bt:
+                entry["base_type"] = bt
+            filled.append(entry)
+
+    return filled
+
+
 def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> dict[str, Any]:
     """从 poe.ninja 拉取最新 PoE2 经济与天梯职业分布，并持久化到 output/wiki/poe_ninja_economy.json。"""
     global _MEM_CACHE
@@ -945,6 +1193,28 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
             "volume_div": 0.0,
         })
 
+    # 仅在 poe.ninja 主采集成功后，按需从 poe2scout 同赛季补缺未收录条目（非致命、限时 12s、绝不覆盖 poe.ninja）
+    poe2scout_filled = 0
+    if len(all_items) >= 20 and rates["exalted"] > 0:
+        try:
+            existing_en_lower = {
+                str(it.get("name_en") or "").strip().lower()
+                for it in all_items
+                if it.get("name_en")
+            }
+            scout_items = _fetch_poe2scout_fallback_items(
+                target_league,
+                rates,
+                en_to_cn,
+                existing_en_lower,
+                timeout=10.0,
+            )
+            if scout_items:
+                all_items.extend(scout_items)
+                poe2scout_filled = len(scout_items)
+        except Exception:
+            pass
+
     # 行情自动同步只使用经济数据。职业占比沿用注明日期的快照。
     from server.meta_builds import load_meta_builds
     ranking = load_meta_builds().get("ranking")
@@ -963,6 +1233,7 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
             "divine_to_chaos": round(rates["chaos"], 2),
         },
         "item_count": len(all_items),
+        "poe2scout_filled": poe2scout_filled,
         "items": all_items,
         "meta_builds": meta_builds_summary,
     }

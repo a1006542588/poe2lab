@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import ssl
 import statistics
@@ -20,7 +21,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from server.poe_ninja import load_cn_market_cache, save_cn_market_cache
+from server.poe_ninja import load_cn_market_cache, load_poe_ninja_cache, save_cn_market_cache
 
 CN_MARKET_BASE_SETTING_KEY = "cn_market_api_base"
 CN_MARKET_TOKEN_SETTING_KEY = "cn_market_api_token"
@@ -463,59 +464,451 @@ def check_cn_market_api_token(
     return dict(res)
 
 
+# PoE2 1.0.0.137 国服征服者通货重命名规范表（上游新旧名共存或仍报旧名时自动归一并保留双向别名）
+CN_CURRENCY_RENAMES: tuple[dict[str, Any], ...] = (
+    {
+        "new_cn": "血兽树脂",
+        "new_en": "Sanguar Resin",
+        "old_cn": "赤红之铜",
+        "old_en": "Crimson Copper",
+        "aliases": ("赤红之铜", "Crimson Copper"),
+    },
+    {
+        "new_cn": "血兽丝线",
+        "new_en": "Sanguar Thread",
+        "old_cn": "赤红之革",
+        "old_en": "Crimson Leather",
+        "aliases": ("赤红之革", "Crimson Leather"),
+    },
+    {
+        "new_cn": "血兽油脂",
+        "new_en": "Sanguar Oil",
+        "old_cn": "赤红之银",
+        "old_en": "Crimson Silver",
+        "aliases": ("赤红之银", "Crimson Silver"),
+    },
+)
+
+_CN_RENAME_LOOKUP: dict[str, dict[str, Any]] = {}
+for _r_spec in CN_CURRENCY_RENAMES:
+    for _r_key in (
+        _r_spec["new_cn"],
+        _r_spec["old_cn"],
+        _r_spec["new_en"].lower(),
+        _r_spec["old_en"].lower(),
+    ):
+        _CN_RENAME_LOOKUP[_r_key] = _r_spec
+
+
+def _resolve_cn_currency_rename(raw_cn: str, raw_en: str) -> tuple[str, str, list[str], int]:
+    """归一 PoE2 1.0.0.137 征服者通货重命名，返回 (canon_cn, canon_en, aliases, name_freshness)。"""
+    cn_s = (raw_cn or "").strip()
+    en_s = (raw_en or "").strip()
+    spec = _CN_RENAME_LOOKUP.get(cn_s) or _CN_RENAME_LOOKUP.get(en_s.lower())
+    if not spec:
+        return cn_s, en_s, [], 0
+    freshness = (2 if cn_s == spec["new_cn"] else 0) + (2 if en_s.lower() == spec["new_en"].lower() else 0)
+    return spec["new_cn"], spec["new_en"], list(spec["aliases"]), freshness
+
+
 def _safe_pos_float(val: Any) -> float:
     try:
         f = float(val)
-        return f if f > 0 else 0.0
+        return f if math.isfinite(f) and f > 0 else 0.0
     except Exception:
         return 0.0
 
 
-def _pick_cn_live_price(item: dict[str, Any]) -> tuple[float, float, float]:
-    """从单条国服实盘校验行情提取稳健价格 (price_in_unit, buy1, sell1)。
+def _price_ratio(a: float, b: float) -> float:
+    if a <= 0 or b <= 0:
+        return float("inf")
+    return max(a, b) / min(a, b)
 
-    处理规则：
-    - 崇高石 (Exalted Orb) 在以 E 计价的体系下 buy1=sell1=0，固定返回 1.0 E；
-    - 买卖一同时有效且点差 <= 1.5x 时取 (buy1+sell1)/2 真实中位价；
-    - 买卖一点差异常拉大（如魔镜低价挂单扰动）时取 [buy1, sell1, buy_avg, sell_avg] 稳健中位数；
-    - 单边挂单（如不朽之皮 buy1=823, sell1=0）优先取有效侧，避免除以 2 腰斩；
-    - 若最新双边均 0，依次回退 buy_avg / sell_avg / buy_avg_12h / sell_avg_12h / prev_buy1。
-    """
+
+def _parse_cn_datetime(val: Any) -> datetime | None:
+    if val is None:
+        return None
+    if isinstance(val, (int, float)) and val > 1_000_000_000:
+        try:
+            return datetime.fromtimestamp(float(val), tz=timezone.utc)
+        except Exception:
+            return None
+    s = str(val).strip()
+    if not s:
+        return None
+    iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+    for candidate in (iso, iso.replace("/", "-")):
+        try:
+            dt = datetime.fromisoformat(candidate)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone(timedelta(hours=8)))
+            return dt
+        except Exception:
+            pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(s[:19], fmt).replace(tzinfo=timezone(timedelta(hours=8)))
+        except Exception:
+            continue
+    return None
+
+
+def _consistent_history_cluster(values: list[float], max_ratio: float = 2.5) -> list[float]:
+    """从去重后的历史窗口值中提取最大互相一致簇（簇内 max/min <= max_ratio）。"""
+    clean = [v for v in values if v > 0]
+    if len(clean) <= 1:
+        return clean
+    if _price_ratio(max(clean), min(clean)) <= max_ratio:
+        return clean
+    best_pair: list[float] = []
+    best_ratio = float("inf")
+    for i in range(len(clean)):
+        for j in range(i + 1, len(clean)):
+            r = _price_ratio(clean[i], clean[j])
+            if r <= max_ratio and r < best_ratio:
+                best_ratio = r
+                best_pair = [clean[i], clean[j]]
+    return best_pair
+
+
+def _try_repair_divine_ocr_decimal(
+    val: float,
+    opp_val: float,
+    hist_refs: list[float],
+) -> tuple[float, int] | None:
+    """检测并修复神圣计价条目的 10x / 100x 缺小数点 OCR 错印（如 193 vs 1.93）。"""
+    if val < 5.0 or opp_val <= 0 or not hist_refs:
+        return None
+    aligned_hist = [h for h in hist_refs if h > 0 and _price_ratio(h, opp_val) <= 2.5]
+    if not aligned_hist:
+        cluster = _consistent_history_cluster(hist_refs, max_ratio=2.5)
+        if len(cluster) >= 2:
+            aligned_hist = cluster
+        else:
+            return None
+    hist_anchor = float(statistics.median(aligned_hist))
+    for factor in (100, 10):
+        cand = val / float(factor)
+        if cand <= 0:
+            continue
+        if (
+            _price_ratio(val, opp_val) >= factor * 0.65
+            and _price_ratio(cand, opp_val) <= 1.35
+            and _price_ratio(cand, hist_anchor) <= 1.5
+        ):
+            return round(cand, 4), factor
+    return None
+
+
+def _analyze_cn_live_price(
+    item: dict[str, Any],
+    *,
+    is_divine: bool = False,
+    intl_ref_in_unit: float = 0.0,
+) -> tuple[float, float, float, dict[str, Any]]:
+    """多窗口实盘异常过滤引擎，返回 (price_in_unit, clean_buy1, clean_sell1, meta)。"""
     en = str(item.get("engname") or "").strip().lower()
     cn = str(item.get("item_name") or "").strip()
     unit = str(item.get("currency_unit") or "e").strip().lower()
-    b1 = _safe_pos_float(item.get("latest_buy1"))
-    s1 = _safe_pos_float(item.get("latest_sell1"))
-    ba = _safe_pos_float(item.get("buy_avg"))
-    sa = _safe_pos_float(item.get("sell_avg"))
+    eff_is_divine = bool(is_divine or en == "divine orb" or cn == "神圣石")
+    intl_ref = _safe_pos_float(intl_ref_in_unit)
 
     if (en == "exalted orb" or cn == "崇高石") and unit in ("e", "exalted", ""):
-        return 1.0, 1.0, 1.0
+        return 1.0, 1.0, 1.0, {"quarantined": False, "repaired": False, "reason": "exalted_identity"}
 
-    if b1 > 0 and s1 > 0:
-        ratio = max(b1, s1) / min(b1, s1)
-        if ratio <= 1.5:
-            return (b1 + s1) / 2.0, b1, s1
-        cands = [x for x in (b1, s1, ba, sa) if x > 0]
-        return float(statistics.median(cands)), b1, s1
+    b1_raw = _safe_pos_float(item.get("latest_buy1"))
+    s1_raw = _safe_pos_float(item.get("latest_sell1"))
 
-    if b1 > 0:
-        anom = int(item.get("anomaly_count") or 0)
-        if anom > 0 and ba > 0 and (b1 / ba > 2.5 or ba / b1 > 2.5):
-            return (b1 + ba) / 2.0, b1, s1
-        return b1, b1, s1
+    # 1) 去重别名历史窗口（buy_avg_12h/buy_avg、buy_avg_24h/buy_avg_yesterday、24h 内 prev_buy1）
+    b12 = _safe_pos_float(item.get("buy_avg_12h")) or _safe_pos_float(item.get("buy_avg"))
+    b24 = _safe_pos_float(item.get("buy_avg_24h")) or _safe_pos_float(item.get("buy_avg_yesterday"))
+    s12 = _safe_pos_float(item.get("sell_avg_12h")) or _safe_pos_float(item.get("sell_avg"))
+    s24 = _safe_pos_float(item.get("sell_avg_24h")) or _safe_pos_float(item.get("sell_avg_yesterday"))
 
-    if s1 > 0:
-        anom = int(item.get("anomaly_count") or 0)
-        if anom > 0 and sa > 0 and (s1 / sa > 2.5 or sa / s1 > 2.5):
-            return (s1 + sa) / 2.0, b1, s1
-        return s1, b1, s1
+    prev_b1 = _safe_pos_float(item.get("prev_buy1"))
+    prev_s1 = _safe_pos_float(item.get("prev_sell1"))
+    latest_dt = _parse_cn_datetime(item.get("latest_datetime"))
+    prev_b1_dt = _parse_cn_datetime(item.get("prev_buy1_datetime"))
+    prev_s1_dt = _parse_cn_datetime(item.get("prev_sell1_datetime"))
 
-    for fb_key in ("buy_avg", "sell_avg", "buy_avg_12h", "sell_avg_12h", "prev_buy1", "buy_avg_24h", "sell_avg_24h"):
-        fb = _safe_pos_float(item.get(fb_key))
-        if fb > 0:
-            return fb, b1, s1
-    return 0.0, 0.0, 0.0
+    prev_b1_within_24h = False
+    prev_b1_within_2h = False
+    if prev_b1 > 0 and latest_dt is not None and prev_b1_dt is not None:
+        age_sec = (latest_dt - prev_b1_dt).total_seconds()
+        if -300.0 <= age_sec <= 86400.0:
+            prev_b1_within_24h = True
+        if -300.0 <= age_sec <= 7200.0:
+            prev_b1_within_2h = True
+
+    prev_s1_within_24h = False
+    prev_s1_within_2h = False
+    if prev_s1 > 0 and latest_dt is not None and prev_s1_dt is not None:
+        age_sec = (latest_dt - prev_s1_dt).total_seconds()
+        if -300.0 <= age_sec <= 86400.0:
+            prev_s1_within_24h = True
+        if -300.0 <= age_sec <= 7200.0:
+            prev_s1_within_2h = True
+
+    outlier_thresh = 2.0 if eff_is_divine else 3.0
+    b1_eff = b1_raw
+    s1_eff = s1_raw
+    quarantined = False
+    repaired = False
+    reason = "ok"
+    buy_avgs_echoed = False
+    sell_avgs_echoed = False
+
+    # 2) 回声跳价隔离：当 12h/24h 均价被同一跳价同步拉偏（两者差 <= 5%），
+    #    且 2h 内 prev_buy1 + 对向盘口或国际服参考共同印证真实价位时，隔离该跳价及回声均价。
+    #    若实时对向盘口存在且与本侧一致（双边实盘共识），绝不因国际服参考误杀真实行情变动！
+    if b1_eff > 0 and b12 > 0 and b24 > 0 and _price_ratio(b12, b24) <= 1.05 and prev_b1_within_2h:
+        same_dir_b = (b1_eff > prev_b1 and b12 > prev_b1) or (b1_eff < prev_b1 and b12 < prev_b1)
+        opp_agrees_with_b1 = s1_eff > 0 and _price_ratio(b1_eff, s1_eff) <= 2.0
+        if (not opp_agrees_with_b1) and same_dir_b and _price_ratio(b1_eff, prev_b1) > outlier_thresh and _price_ratio(b12, prev_b1) > 1.8:
+            opp_corrobs = [c for c in (s1_eff, s12, s24) if c > 0]
+            confirmed_by_opp = any(
+                _price_ratio(c, prev_b1) <= 2.5 and _price_ratio(b1_eff, c) > outlier_thresh
+                for c in opp_corrobs
+            )
+            confirmed_by_intl = bool(
+                intl_ref > 0
+                and _price_ratio(intl_ref, prev_b1) <= 3.0
+                and _price_ratio(b1_eff, intl_ref) > outlier_thresh
+            )
+            if confirmed_by_opp or confirmed_by_intl:
+                b1_eff = 0.0
+                buy_avgs_echoed = True
+                quarantined = True
+                reason = "echoed_12h_24h_buy_spike"
+
+    if s1_eff > 0 and s12 > 0 and s24 > 0 and _price_ratio(s12, s24) <= 1.05:
+        ref_prev = prev_s1 if prev_s1_within_2h else (prev_b1 if prev_b1_within_2h else 0.0)
+        same_dir_s = ref_prev > 0 and ((s1_eff > ref_prev and s12 > ref_prev) or (s1_eff < ref_prev and s12 < ref_prev))
+        opp_agrees_with_s1 = b1_eff > 0 and _price_ratio(s1_eff, b1_eff) <= 2.0
+        if (not opp_agrees_with_s1) and same_dir_s and _price_ratio(s1_eff, ref_prev) > outlier_thresh and _price_ratio(s12, ref_prev) > 1.8:
+            opp_corrobs = [c for c in (b1_eff, 0.0 if buy_avgs_echoed else b12, 0.0 if buy_avgs_echoed else b24) if c > 0]
+            confirmed_by_opp = any(
+                _price_ratio(c, ref_prev) <= 2.5 and _price_ratio(s1_eff, c) > outlier_thresh
+                for c in opp_corrobs
+            )
+            confirmed_by_intl = bool(
+                intl_ref > 0
+                and _price_ratio(intl_ref, ref_prev) <= 3.0
+                and _price_ratio(s1_eff, intl_ref) > outlier_thresh
+            )
+            if confirmed_by_opp or confirmed_by_intl:
+                s1_eff = 0.0
+                sell_avgs_echoed = True
+                quarantined = True
+                reason = "echoed_12h_24h_sell_spike"
+
+    buy_hist = [
+        v for v in (
+            0.0 if buy_avgs_echoed else b12,
+            0.0 if buy_avgs_echoed else b24,
+            prev_b1 if prev_b1_within_24h else 0.0,
+        )
+        if v > 0
+    ]
+    sell_hist = [
+        v for v in (
+            0.0 if sell_avgs_echoed else s12,
+            0.0 if sell_avgs_echoed else s24,
+            prev_s1 if prev_s1_within_24h else 0.0,
+        )
+        if v > 0
+    ]
+    cluster_ratio = 2.0 if eff_is_divine else 2.5
+    buy_cluster = _consistent_history_cluster(buy_hist, max_ratio=cluster_ratio)
+    sell_cluster = _consistent_history_cluster(sell_hist, max_ratio=cluster_ratio)
+
+    # 3) 神圣计价条目 10x / 100x 缺小数点 OCR 错印检测与自动修复（需对向盘口 + 历史簇双印证）
+    if unit in ("d", "div", "divine") and b1_eff > 0 and s1_eff > 0:
+        all_hist = buy_hist + sell_hist
+        rep_b = _try_repair_divine_ocr_decimal(b1_eff, s1_eff, all_hist)
+        if rep_b is not None:
+            b1_eff, fac = rep_b
+            repaired = True
+            reason = f"ocr_decimal_repair_{fac}x_buy"
+        else:
+            rep_s = _try_repair_divine_ocr_decimal(s1_eff, b1_eff, all_hist)
+            if rep_s is not None:
+                s1_eff, fac = rep_s
+                repaired = True
+                reason = f"ocr_decimal_repair_{fac}x_sell"
+
+    # 4) 单边实时离群值剔除（对照本侧互相一致历史簇；普通条目 >3.0x，神圣石 >2.0x）
+    same_move_limit = 1.8 if eff_is_divine else 2.5
+    if b1_eff > 0 and len(buy_cluster) >= 2:
+        buy_anchor = float(statistics.median(buy_cluster))
+        if _price_ratio(b1_eff, buy_anchor) > outlier_thresh:
+            if s1_eff <= 0 or _price_ratio(b1_eff, s1_eff) > same_move_limit:
+                b1_eff = 0.0
+                quarantined = True
+                reason = "buy_outlier_vs_history_cluster"
+
+    if s1_eff > 0 and len(sell_cluster) >= 2:
+        sell_anchor = float(statistics.median(sell_cluster))
+        if _price_ratio(s1_eff, sell_anchor) > outlier_thresh:
+            if b1_eff <= 0 or _price_ratio(b1_eff, s1_eff) > same_move_limit:
+                s1_eff = 0.0
+                quarantined = True
+                reason = "sell_outlier_vs_history_cluster"
+
+    # 4b) 普通条目双边剧烈背离时（>3x），若某侧自身历史窗口反过来印证了对向盘口并证伪本侧实时价，则隔离离群边
+    if (not eff_is_divine) and b1_eff > 0 and s1_eff > 0 and _price_ratio(b1_eff, s1_eff) > outlier_thresh:
+        buy_self_contradicted = any(
+            _price_ratio(b1_eff, h) > outlier_thresh and _price_ratio(s1_eff, h) <= 2.5
+            for h in buy_hist
+        )
+        sell_self_contradicted = any(
+            _price_ratio(s1_eff, h) > outlier_thresh and _price_ratio(b1_eff, h) <= 2.5
+            for h in sell_hist
+        )
+        if buy_self_contradicted and not sell_self_contradicted:
+            b1_eff = 0.0
+            quarantined = True
+            reason = "buy_spike_vs_sell_and_history"
+        elif sell_self_contradicted and not buy_self_contradicted:
+            s1_eff = 0.0
+            quarantined = True
+            reason = "sell_spike_vs_buy_and_history"
+
+    # 5) 双边有效合并 / 宽点差保护 / 神圣汇率冲突拒收
+    if b1_eff > 0 and s1_eff > 0:
+        spread = _price_ratio(b1_eff, s1_eff)
+        if eff_is_divine:
+            if spread <= 2.0:
+                return round(math.sqrt(b1_eff * s1_eff), 4), b1_eff, s1_eff, {
+                    "quarantined": quarantined,
+                    "repaired": repaired,
+                    "reason": reason,
+                }
+            # 神圣石双边盘口冲突超过 2.0x，拒绝采用以防污染全服汇率
+            return 0.0, 0.0, 0.0, {
+                "quarantined": True,
+                "repaired": repaired,
+                "reason": "divine_rate_conflict",
+            }
+
+        if spread <= 5.0:
+            return round(math.sqrt(b1_eff * s1_eff), 4), b1_eff, s1_eff, {
+                "quarantined": quarantined,
+                "repaired": repaired,
+                "reason": reason,
+            }
+
+        # 宽点差 (>5x)：当买侧具备 >=2 历史窗口支撑时避免塌缩到无锚低价卖单（反之亦然）
+        buy_anchored = len(buy_cluster) >= 2 and _price_ratio(b1_eff, float(statistics.median(buy_cluster))) <= 2.5
+        sell_anchored = len(sell_cluster) >= 2 and _price_ratio(s1_eff, float(statistics.median(sell_cluster))) <= 2.5
+        if buy_anchored and not sell_anchored:
+            return b1_eff, b1_eff, 0.0, {
+                "quarantined": True,
+                "repaired": repaired,
+                "reason": "wide_spread_keep_anchored_buy",
+            }
+        if sell_anchored and not buy_anchored:
+            return s1_eff, 0.0, s1_eff, {
+                "quarantined": True,
+                "repaired": repaired,
+                "reason": "wide_spread_keep_anchored_sell",
+            }
+        if intl_ref > 0:
+            b_intl_ok = _price_ratio(b1_eff, intl_ref) <= 3.0
+            s_intl_ok = _price_ratio(s1_eff, intl_ref) <= 3.0
+            if b_intl_ok and not s_intl_ok:
+                return b1_eff, b1_eff, 0.0, {
+                    "quarantined": True,
+                    "repaired": repaired,
+                    "reason": "wide_spread_intl_buy",
+                }
+            if s_intl_ok and not b_intl_ok:
+                return s1_eff, 0.0, s1_eff, {
+                    "quarantined": True,
+                    "repaired": repaired,
+                    "reason": "wide_spread_intl_sell",
+                }
+        return round(math.sqrt(b1_eff * s1_eff), 4), b1_eff, s1_eff, {
+            "quarantined": quarantined,
+            "repaired": repaired,
+            "reason": "wide_spread_geom",
+        }
+
+    # 6) 单边存活
+    anom = int(item.get("anomaly_count") or 0)
+    if b1_eff > 0:
+        if anom > 0 and buy_hist and _price_ratio(b1_eff, buy_hist[0]) > 2.5:
+            return round(math.sqrt(b1_eff * buy_hist[0]), 4), b1_eff, 0.0, {
+                "quarantined": True,
+                "repaired": repaired,
+                "reason": "single_buy_anomaly_damped",
+            }
+        return b1_eff, b1_eff, 0.0, {"quarantined": quarantined, "repaired": repaired, "reason": reason}
+
+    if s1_eff > 0:
+        if anom > 0 and sell_hist and _price_ratio(s1_eff, sell_hist[0]) > 2.5:
+            return round(math.sqrt(s1_eff * sell_hist[0]), 4), 0.0, s1_eff, {
+                "quarantined": True,
+                "repaired": repaired,
+                "reason": "single_sell_anomaly_damped",
+            }
+        return s1_eff, 0.0, s1_eff, {"quarantined": quarantined, "repaired": repaired, "reason": reason}
+
+    # 7) 双边均无效或已被隔离：回退至干净历史簇 / 干净历史窗口
+    if len(buy_cluster) >= 2 and len(sell_cluster) >= 2:
+        ba_m = float(statistics.median(buy_cluster))
+        sa_m = float(statistics.median(sell_cluster))
+        if _price_ratio(ba_m, sa_m) <= (2.0 if eff_is_divine else 5.0):
+            return round(math.sqrt(ba_m * sa_m), 4), 0.0, 0.0, {
+                "quarantined": quarantined,
+                "repaired": repaired,
+                "reason": reason if quarantined else "history_cluster_fallback",
+            }
+    if len(buy_cluster) >= 2:
+        return round(float(statistics.median(buy_cluster)), 4), 0.0, 0.0, {
+            "quarantined": quarantined,
+            "repaired": repaired,
+            "reason": reason if quarantined else "buy_cluster_fallback",
+        }
+    if len(sell_cluster) >= 2:
+        return round(float(statistics.median(sell_cluster)), 4), 0.0, 0.0, {
+            "quarantined": quarantined,
+            "repaired": repaired,
+            "reason": reason if quarantined else "sell_cluster_fallback",
+        }
+    for clean_v in (*buy_hist, *sell_hist):
+        if clean_v > 0:
+            return round(clean_v, 4), 0.0, 0.0, {
+                "quarantined": quarantined,
+                "repaired": repaired,
+                "reason": reason if quarantined else "clean_history_fallback",
+            }
+    # 仅在原始实盘买卖一本来就为 0 时，才兜底读取未校验历史字段
+    if b1_raw <= 0 and s1_raw <= 0:
+        for fb_key in ("buy_avg", "sell_avg", "buy_avg_12h", "sell_avg_12h", "prev_buy1", "buy_avg_24h", "sell_avg_24h"):
+            fb = _safe_pos_float(item.get(fb_key))
+            if fb > 0:
+                return fb, 0.0, 0.0, {"quarantined": quarantined, "repaired": repaired, "reason": "raw_history_fallback"}
+    return 0.0, 0.0, 0.0, {"quarantined": quarantined, "repaired": repaired, "reason": reason}
+
+
+def _pick_cn_live_price(
+    item: dict[str, Any],
+    *,
+    is_divine: bool = False,
+    intl_ref_in_unit: float = 0.0,
+) -> tuple[float, float, float]:
+    """从单条国服实盘校验行情提取稳健价格 (price_in_unit, buy1, sell1)。
+
+    支持多窗口历史去重、单边离群隔离、神圣计价 10x/100x OCR 小数点错印修复、
+    宽点差 (>5x) 锚定保护、神圣石双边冲突 (>2x) 拒收及 12h/24h 回声跳价隔离。
+    """
+    val, b1, s1, _meta = _analyze_cn_live_price(
+        item,
+        is_divine=is_divine,
+        intl_ref_in_unit=intl_ref_in_unit,
+    )
+    return val, b1, s1
 
 
 def _normalize_cn_live_to_dce(
@@ -582,6 +975,30 @@ def refresh_cn_market_from_live_api(
     if not isinstance(groups, list) or not groups:
         raise RuntimeError("国服实盘接口返回空分组数据，已保留旧缓存")
 
+    # 交叉加载国际服 poe.ninja 缓存仅作可选异常隔离参考（绝不覆盖有效国服实盘价！）
+    intl_by_en: dict[str, dict[str, Any]] = {}
+    intl_by_cn: dict[str, dict[str, Any]] = {}
+    intl_d2e = 0.0
+    intl_c2e = 0.0
+    try:
+        intl_snap = load_poe_ninja_cache(auto_refresh=False) or {}
+        intl_rates = intl_snap.get("rates") or {}
+        intl_d2e = _safe_pos_float(intl_rates.get("divine_to_exalted"))
+        intl_d2c = _safe_pos_float(intl_rates.get("divine_to_chaos"))
+        if intl_d2e > 0 and intl_d2c > 0:
+            intl_c2e = intl_d2e / intl_d2c
+        for g_it in (intl_snap.get("items") or []):
+            if not isinstance(g_it, dict):
+                continue
+            g_en = str(g_it.get("name_en") or "").strip().lower()
+            g_cn = str(g_it.get("name_cn") or "").strip()
+            if g_en and g_en not in intl_by_en:
+                intl_by_en[g_en] = g_it
+            if g_cn and g_cn not in intl_by_cn:
+                intl_by_cn[g_cn] = g_it
+    except Exception:
+        pass
+
     # 第一遍：精确提取神圣石 (Divine Orb) 与混沌石 (Chaos Orb) 对崇高石的真实国服汇率
     measured_d2e = 0.0
     measured_c2e = 0.0
@@ -593,11 +1010,11 @@ def refresh_cn_market_from_live_api(
             cn = str(it.get("item_name") or "").strip()
             unit = str(it.get("currency_unit") or "e").strip().lower()
             if en == "divine orb" or cn == "神圣石":
-                val, _, _ = _pick_cn_live_price(it)
+                val, _, _ = _pick_cn_live_price(it, is_divine=True, intl_ref_in_unit=intl_d2e)
                 if val > 10 and unit in ("e", "exalted", ""):
                     measured_d2e = val
             elif en == "chaos orb" or cn == "混沌石":
-                val, _, _ = _pick_cn_live_price(it)
+                val, _, _ = _pick_cn_live_price(it, intl_ref_in_unit=intl_c2e)
                 if val > 0.2 and unit in ("e", "exalted", ""):
                     measured_c2e = val
 
@@ -612,21 +1029,25 @@ def refresh_cn_market_from_live_api(
         measured_c2e = max(1.0, round(measured_d2e / 20.0, 2))
     d2c = round(measured_d2e / max(0.5, measured_c2e), 2)
 
-    # 第二遍：全量清洗 21 分类 ~577 项实盘条目
+    # 第二遍：全量清洗 21 分类 ~577 项实盘条目（支持 1.0.0.137 征服者通货重命名去重择优 + 多窗口异常隔离计数）
     items: list[dict[str, Any]] = []
-    seen_keys: set[str] = set()
+    index_by_key: dict[str, tuple[int, int]] = {}  # dedup_key -> (list_idx, name_freshness)
+    quarantined_count = 0
     for grp in groups:
         raw_cat = str(grp.get("category_label") or "").strip()
         cat_zh = _CN_LIVE_CAT_MAP.get(raw_cat, raw_cat or "通货")
         for it in (grp.get("items") or []):
             if not isinstance(it, dict):
                 continue
-            name_cn = str(it.get("item_name") or "").strip()
-            name_en = str(it.get("engname") or "").strip()
-            if not (name_cn or name_en):
+            raw_cn = str(it.get("item_name") or "").strip()
+            raw_en = str(it.get("engname") or "").strip()
+            if not (raw_cn or raw_en):
                 continue
+
+            name_cn, name_en, aliases, name_freshness = _resolve_cn_currency_rename(raw_cn, raw_en)
             dedup_key = (name_en.lower() or name_cn)
-            if dedup_key in seen_keys:
+            prev_slot = index_by_key.get(dedup_key)
+            if prev_slot is not None and name_freshness <= prev_slot[1]:
                 continue
 
             en_low = name_en.lower()
@@ -635,7 +1056,30 @@ def refresh_cn_market_from_live_api(
             is_ch = (en_low == "chaos orb" or name_cn == "混沌石")
 
             unit = str(it.get("currency_unit") or "e").strip().lower()
-            val_unit, b1, s1 = _pick_cn_live_price(it)
+            intl_ref_in_unit = 0.0
+            g_match = (
+                intl_by_en.get(en_low)
+                or intl_by_en.get(raw_en.lower())
+                or intl_by_cn.get(name_cn)
+                or intl_by_cn.get(raw_cn)
+            )
+            if isinstance(g_match, dict):
+                g_div = _safe_pos_float(g_match.get("divine"))
+                if g_div > 0:
+                    if unit in ("d", "div", "divine"):
+                        intl_ref_in_unit = g_div
+                    elif unit in ("c", "chaos"):
+                        intl_ref_in_unit = g_div * d2c
+                    else:
+                        intl_ref_in_unit = g_div * measured_d2e
+
+            val_unit, b1, s1, meta = _analyze_cn_live_price(
+                it,
+                is_divine=is_div,
+                intl_ref_in_unit=intl_ref_in_unit,
+            )
+            if meta.get("quarantined"):
+                quarantined_count += 1
             if val_unit <= 0 and not (is_div or is_ex or is_ch):
                 continue
 
@@ -651,7 +1095,6 @@ def refresh_cn_market_from_live_api(
             if div_v <= 0 and ex_v <= 0:
                 continue
 
-            seen_keys.add(dedup_key)
             change_pct = it.get("buy_avg_ratio")
             if change_pct is None:
                 change_pct = it.get("sell_avg_ratio")
@@ -668,12 +1111,20 @@ def refresh_cn_market_from_live_api(
                 "currency_unit": unit,
                 "latest_datetime": str(it.get("latest_datetime") or "").strip(),
             }
+            if aliases:
+                rec["aliases"] = aliases
             if change_pct is not None:
                 try:
                     rec["change_pct"] = round(float(change_pct), 2)
                 except Exception:
                     pass
-            items.append(rec)
+
+            if prev_slot is not None:
+                items[prev_slot[0]] = rec
+                index_by_key[dedup_key] = (prev_slot[0], name_freshness)
+            else:
+                index_by_key[dedup_key] = (len(items), name_freshness)
+                items.append(rec)
 
     if len(items) < 20:
         raise RuntimeError(f"国服实盘有效条目过少（仅 {len(items)} 项），已保留旧缓存")
@@ -683,6 +1134,7 @@ def refresh_cn_market_from_live_api(
         "provider": "cn_live_api",
         "source": f"国服实盘行情 ({len(items)} 项 · 自动同步)",
         "league": target_league,
+        "quarantined_count": quarantined_count,
         "rates": {
             "divine_to_exalted": round(measured_d2e, 2),
             "divine_to_chaos": round(d2c, 2),

@@ -72,6 +72,12 @@ def _load_market_snap():
                     cn_by_name[str(ci["name_cn"]).strip()] = ci
                 if ci.get("name_en"):
                     cn_by_name[str(ci["name_en"]).strip().lower()] = ci
+                if isinstance(ci.get("aliases"), (list, tuple)):
+                    for al in ci["aliases"]:
+                        als = str(al or "").strip()
+                        if als:
+                            cn_by_name.setdefault(als, ci)
+                            cn_by_name.setdefault(als.lower(), ci)
             snap["cn_live"] = {
                 "available": True,
                 "source": cn_snap.get("source") or "poe.game.qq.com",
@@ -129,6 +135,16 @@ def api_workshop_catalog(
     if realm:
         res["active_realm"] = "cn" if str(realm).strip().lower() in ("cn", "cn_zh") else "global"
     return res
+
+
+@router.get("/tablet_prices")
+def api_workshop_tablet_prices(realm: str = "global"):
+    """返回 PoE2 1.0 全 8 大先驱碑牌整牌底价、9 块传奇碑牌与分牌种词缀实盘定价矩阵（公开只读、高速内存缓存）。"""
+    from server.tablet_market import get_tablet_market_snapshot
+
+    norm_realm = "cn" if str(realm or "global").strip().lower() in ("cn", "cn_zh", "qq") else "global"
+    atlas = get_atlas_db()
+    return get_tablet_market_snapshot(realm=norm_realm, db=atlas)
 
 
 _DESKTOP_MANIFEST_CACHE: dict[str, Any] = {"mtime": -1.0, "data": None, "etag": ""}

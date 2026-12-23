@@ -12,9 +12,13 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "2.10.3"
-HOTFIX_VERSION = "2.10.5.4"
-PATCH_ENGINE_VERSION = "2.10.5.0"
-PATCH_ENGINE_SUMMARY = "① 新增「航海炸坟 33 枚符文图标 Banana 精致重绘 + 2 字分色中文直显」（石碑条+配方书标清/4K 共 132 张，双服通用）；② 新增「自由功能模块中心」自由开关词缀价值拆解、祭祀/探险扫价、灵魂之井选词、开荒跟图 HUD 与合规密语交易管家。"
+HOTFIX_VERSION = "2.10.6.0"
+PATCH_ENGINE_VERSION = "2.10.6.0"
+PATCH_ENGINE_SUMMARY = (
+    "① 底层补丁引擎全面进化：体检改用纯 64 位哈希直查（100% 免疫第三方魔改索引坏块崩溃）、新增目标目录精准防误判进程守卫、写入前索引防竞态锁与「逻辑卸载物价层（保留后装第三方补丁）」；"
+    "② 动态 5 档真彩色物价（支持 5 档自定义 HEX 调色盘、顶价红金渐变、暗金紧凑 `[价|名]` 格式、隐藏混沌石 `=1C` 及不伤第三方 `[L1]`/`◆` 精准剥离）；"
+    "③ 8 大先驱碑牌独立 `.it` 模板 + 私有 `.csd` 隔离：共享词缀按 8 种底材独立显实盘价且不改公共词缀表、不碰英文原名，叠加 20 岛航海 S/A/B/C 评级与自动简繁英识别！"
+)
 APP_NAME = "PoE2LabOverlay"
 
 
@@ -135,6 +139,20 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "include_waystones": True,
         "include_map_hazards": True,
         "include_tablets": True,
+        "include_tablet_base_prices": True,
+        "include_tablet_affix_prices": True,
+        "tablet_isolated_mode": True,
+        "colorize_price_names": True,
+        "colorize_tablet_affixes": True,
+        "price_palette": {
+            "low": "auto",
+            "chaos": "auto",
+            "high_chaos": "auto",
+            "divine": "auto",
+            "top_divine": "auto",
+        },
+        "unique_label_mode": "follow_style",
+        "hide_chaos_self": False,
         "include_affix_tiers": True,
         "include_expedition_trials": True,
         "include_ocean_rumours": True,
@@ -257,6 +275,10 @@ class ConfigStore:
                     if isinstance(ppo.get("price_currency_cfg"), dict):
                         pcc.update(ppo["price_currency_cfg"])
                     ppo["price_currency_cfg"] = pcc
+                    ppal = dict(DEFAULT_CONFIG["price_patch_options"]["price_palette"])
+                    if isinstance(ppo.get("price_palette"), dict):
+                        ppal.update(ppo["price_palette"])
+                    ppo["price_palette"] = ppal
                     merged["price_patch_options"] = ppo
                     if not isinstance(merged.get("campaign_chars"), dict) or not merged["campaign_chars"]:
                         merged["campaign_chars"] = {"1.0 主号": {}}

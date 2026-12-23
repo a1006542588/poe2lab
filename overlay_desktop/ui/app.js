@@ -232,6 +232,11 @@
           cancelPatchConflict();
           return;
         }
+        const mPal = document.getElementById("modal-price-palette");
+        if (mPal && !mPal.hidden) {
+          closePricePaletteModal();
+          return;
+        }
         const mCpBulk = document.getElementById("modal-cp-bulk");
         if (mCpBulk && !mCpBulk.hidden) {
           window.PoE2CustomPrices && window.PoE2CustomPrices.closeBulkModal();
@@ -2217,6 +2222,173 @@
     toast("已恢复默认三币阶梯（≥1D→D · ≥3C→C · 其余→E）");
   }
 
+  /* ==================== v2.10.6.0 Dynamic 5-Tier True-Color Price Palette ==================== */
+  const DEFAULT_PRICE_PALETTE = {
+    low: "auto",
+    chaos: "auto",
+    high_chaos: "auto",
+    divine: "auto",
+    top_divine: "auto",
+  };
+  const PRICE_PALETTE_META = [
+    { key: "low", name: "低价 E 档", sub: "原生原色", sample: "12E", defaultHex: "#E8E2D4", isGrad: false },
+    { key: "chaos", name: "常规 C 档", sub: "<cold> 冰蓝", sample: "5C", defaultHex: "#3E9BFF", isGrad: false },
+    { key: "high_chaos", name: "高价 C 档", sub: "<prophecy> 幻紫", sample: "28C", defaultHex: "#C586FF", isGrad: false },
+    { key: "divine", name: "常规 D 档", sub: "<rare> 耀金", sample: "2.5D", defaultHex: "#FFDF5D", isGrad: false },
+    { key: "top_divine", name: "顶价 T0 D", sub: "红金渐变", sample: "18D", defaultHex: "#FF5C3A", isGrad: true },
+  ];
+  let _ppPaletteCfg = Object.assign({}, DEFAULT_PRICE_PALETTE);
+  let _ppPaletteDraft = Object.assign({}, DEFAULT_PRICE_PALETTE);
+
+  function _sanitizePricePalette(raw) {
+    const out = Object.assign({}, DEFAULT_PRICE_PALETTE);
+    if (!raw || typeof raw !== "object") return out;
+    Object.keys(DEFAULT_PRICE_PALETTE).forEach((k) => {
+      const v = String(raw[k] || "auto").trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(v)) out[k] = v.toUpperCase();
+      else if (/^[0-9a-fA-F]{6}$/.test(v)) out[k] = `#${v.toUpperCase()}`;
+      else out[k] = "auto";
+    });
+    return out;
+  }
+
+  function renderPricePaletteBar() {
+    const bar = document.getElementById("pp-palette-swatch-bar");
+    if (!bar) return;
+    const pal = _sanitizePricePalette(_ppPaletteCfg);
+    const colorOn = document.getElementById("pp-colorize-names")?.checked !== false;
+    bar.innerHTML = PRICE_PALETTE_META.map((m) => {
+      const val = pal[m.key];
+      const isAuto = val === "auto";
+      const useGrad = isAuto && m.isGrad && colorOn;
+      const effColor = colorOn ? (isAuto ? m.defaultHex : val) : "#CFC9BD";
+      const dotStyle = useGrad
+        ? "background:linear-gradient(180deg,#ff4b3a,#ffd24c)"
+        : `background:${effColor}`;
+      const sampleCls = useGrad ? "pp-pal-swatch-sample mono is-top-grad" : "pp-pal-swatch-sample mono";
+      const sampleStyle = useGrad ? "" : `color:${effColor}`;
+      const hexTxt = isAuto ? `默认 (${m.sub})` : val;
+      return `
+        <div class="pp-pal-swatch" onclick="PoE2OverlayUI.openPricePaletteModal()" title="点击自定义「${m.name}」颜色">
+          <div class="pp-pal-swatch-top">
+            <span>${esc(m.name)}</span>
+            <span class="pp-pal-swatch-dot" style="${dotStyle}"></span>
+          </div>
+          <div class="${sampleCls}" style="${sampleStyle}">${esc(m.sample)}</div>
+          <div class="pp-pal-swatch-hex mono">${esc(hexTxt)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function _renderPricePaletteModalRows() {
+    const box = document.getElementById("pp-pal-modal-rows");
+    if (!box) return;
+    box.innerHTML = PRICE_PALETTE_META.map((m) => {
+      const val = _ppPaletteDraft[m.key] || "auto";
+      const isAuto = val === "auto";
+      const pickerVal = isAuto ? m.defaultHex : val;
+      const useGrad = isAuto && m.isGrad;
+      const spanCls = useGrad ? "mono is-top-grad" : "mono";
+      const spanStyle = useGrad ? "" : `color:${pickerVal}`;
+      return `
+        <div class="pp-pal-modal-row" data-pal-tier="${m.key}">
+          <div>
+            <div style="font-size:12.5px;font-weight:700">${esc(m.name)}</div>
+            <div class="dim" style="font-size:10.5px">${esc(m.sub)}</div>
+          </div>
+          <input type="color" class="pp-pal-color-inp" id="pp-pal-pick-${m.key}" value="${pickerVal}" onchange="PoE2OverlayUI.onPaletteTierInput('${m.key}', this.value, 'picker')" aria-label="${esc(m.name)}取色器" />
+          <input type="text" class="pp-pal-hex-inp mono" id="pp-pal-hex-${m.key}" maxlength="7" value="${isAuto ? 'auto' : val}" placeholder="auto" oninput="PoE2OverlayUI.onPaletteTierInput('${m.key}', this.value, 'text')" aria-label="${esc(m.name)}十六进制色值" />
+          <div class="pp-pal-dual-prev">
+            <span class="pp-pal-pill-dark" title="暗黑装备浮窗预览"><span class="${spanCls}" id="pp-pal-prev-d-${m.key}" style="${spanStyle}">${esc(m.sample)}</span></span>
+            <span class="pp-pal-pill-light" title="浅色通货交易所预览"><span class="${spanCls}" id="pp-pal-prev-l-${m.key}" style="${spanStyle}">${esc(m.sample)}</span></span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetPaletteTier('${m.key}')">默认</button>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function openPricePaletteModal() {
+    _ppPaletteDraft = _sanitizePricePalette(_ppPaletteCfg);
+    _renderPricePaletteModalRows();
+    const m = document.getElementById("modal-price-palette");
+    if (m) m.hidden = false;
+  }
+
+  function closePricePaletteModal() {
+    const m = document.getElementById("modal-price-palette");
+    if (m) m.hidden = true;
+  }
+
+  function onPaletteTierInput(tierKey, rawVal, source) {
+    const meta = PRICE_PALETTE_META.find((x) => x.key === tierKey);
+    if (!meta) return;
+    const s = String(rawVal || "").trim();
+    if (s === "" || s.toLowerCase() === "auto") {
+      _ppPaletteDraft[tierKey] = "auto";
+    } else if (/^#[0-9a-fA-F]{6}$/.test(s)) {
+      _ppPaletteDraft[tierKey] = s.toUpperCase();
+    } else if (/^[0-9a-fA-F]{6}$/.test(s)) {
+      _ppPaletteDraft[tierKey] = `#${s.toUpperCase()}`;
+    } else if (source === "text") {
+      return;
+    }
+    const val = _ppPaletteDraft[tierKey];
+    const isAuto = val === "auto";
+    const effHex = isAuto ? meta.defaultHex : val;
+    if (source !== "picker") {
+      const pk = document.getElementById(`pp-pal-pick-${tierKey}`);
+      if (pk) pk.value = effHex;
+    }
+    if (source !== "text") {
+      const tx = document.getElementById(`pp-pal-hex-${tierKey}`);
+      if (tx) tx.value = isAuto ? "auto" : val;
+    }
+    const useGrad = isAuto && meta.isGrad;
+    ["d", "l"].forEach((bg) => {
+      const el = document.getElementById(`pp-pal-prev-${bg}-${tierKey}`);
+      if (!el) return;
+      el.classList.toggle("is-top-grad", useGrad);
+      el.style.color = useGrad ? "" : effHex;
+    });
+  }
+
+  function resetPaletteTier(tierKey) {
+    _ppPaletteDraft[tierKey] = "auto";
+    onPaletteTierInput(tierKey, "auto", "reset");
+  }
+
+  function resetPricePaletteAll(inModal = false) {
+    if (inModal) {
+      _ppPaletteDraft = Object.assign({}, DEFAULT_PRICE_PALETTE);
+      _renderPricePaletteModalRows();
+      toast("已恢复原生 5 色预览，点击「保存色板设置」生效");
+      return;
+    }
+    _ppPaletteCfg = Object.assign({}, DEFAULT_PRICE_PALETTE);
+    _ppPaletteDraft = Object.assign({}, DEFAULT_PRICE_PALETTE);
+    renderPricePaletteBar();
+    onPatchOptionChanged();
+    toast("已恢复 PoE2 原生 5 档物价配色（含顶价红金渐变）");
+  }
+
+  function savePricePaletteModal() {
+    _ppPaletteCfg = _sanitizePricePalette(_ppPaletteDraft);
+    closePricePaletteModal();
+    renderPricePaletteBar();
+    onPatchOptionChanged();
+    toast("5 档真彩色调色盘已保存！点击「写入补丁」或「仅刷市价」立即生效");
+  }
+
+  function onTabletSubToggleChanged() {
+    const tb = Boolean(document.getElementById("pp-inc-tablet-base")?.checked);
+    const ta = Boolean(document.getElementById("pp-inc-tablet-affix")?.checked);
+    const master = document.getElementById("pp-inc-tablets");
+    if (master) master.checked = tb || ta;
+    onPatchOptionChanged();
+  }
+
   function jumpToCurrencySettings() {
     switchSubTab("patches", "visuals");
     renderPriceCurrencyStudio();
@@ -2230,6 +2402,18 @@
     const tabIcons = Boolean(document.getElementById("pp-inc-tablet-icons")?.checked);
     const gemsOn = Boolean(document.getElementById("pp-inc-gems")?.checked);
     const tabOn = Boolean(document.getElementById("pp-inc-tablets")?.checked);
+    const tabBaseEl = document.getElementById("pp-inc-tablet-base");
+    const tabAffixEl = document.getElementById("pp-inc-tablet-affix");
+    const tabBaseOn = tabOn && (tabBaseEl ? Boolean(tabBaseEl.checked) : true);
+    const tabAffixOn = tabOn && (tabAffixEl ? Boolean(tabAffixEl.checked) : true);
+    const tabIsoEl = document.getElementById("pp-tablet-isolated");
+    const tabIsoOn = tabIsoEl ? Boolean(tabIsoEl.checked) : true;
+    const colorNamesEl = document.getElementById("pp-colorize-names");
+    const colorNamesOn = colorNamesEl ? Boolean(colorNamesEl.checked) : true;
+    const colorTabAffixEl = document.getElementById("pp-colorize-tablet-affixes");
+    const colorTabAffixOn = colorTabAffixEl ? Boolean(colorTabAffixEl.checked) : true;
+    const uniqMarkupEl = document.getElementById("pp-unique-markup");
+    const hideChaosEl = document.getElementById("pp-hide-chaos-self");
     const curOn = Boolean(document.getElementById("pp-inc-currency")?.checked);
     const uniqOn = Boolean(document.getElementById("pp-inc-uniques")?.checked);
     const affixOn = Boolean(document.getElementById("pp-inc-affix")?.checked);
@@ -2265,6 +2449,14 @@
       include_gems: gemsOn,
       include_map_hazards: mapDangerOn,
       include_tablets: tabOn,
+      include_tablet_base_prices: tabBaseOn,
+      include_tablet_affix_prices: tabAffixOn,
+      tablet_isolated_mode: tabIsoOn,
+      colorize_price_names: colorNamesOn,
+      colorize_tablet_affixes: colorTabAffixOn,
+      price_palette: _sanitizePricePalette(_ppPaletteCfg),
+      unique_label_mode: uniqMarkupEl?.checked ? "markup" : "follow_style",
+      hide_chaos_self: Boolean(hideChaosEl?.checked),
       include_affix_tiers: affixOn,
       include_expedition_trials: expOn,
       include_ocean_rumours: oceanOn,
@@ -2412,6 +2604,17 @@
     // Bidirectional mirrors in Sub-Tab 2
     setChk("pp-mirror-uncut-gems", uncut);
     setChk("pp-mirror-arabic-numerals", arabic);
+    const tabMaster = chk("pp-inc-tablets");
+    const tbEl = document.getElementById("pp-inc-tablet-base");
+    const taEl = document.getElementById("pp-inc-tablet-affix");
+    if (tbEl && taEl) {
+      if (tabMaster && !tbEl.checked && !taEl.checked) {
+        tbEl.checked = true;
+        taEl.checked = true;
+      }
+      tbEl.disabled = !tabMaster;
+      taEl.disabled = !tabMaster;
+    }
 
     // Hidden legacy aliases for zero-regression compatibility
     setChk("pp-inc-icons", mapIcons || tabIcons);
@@ -2530,6 +2733,7 @@
   function onPatchOptionChanged() {
     _syncLegacyAndMirrors();
     renderPriceCurrencyStudio();
+    renderPricePaletteBar();
     renderCustomLivePreview();
     updatePatchDirtyState();
     _scheduleSavePatchOptions();
@@ -2568,6 +2772,19 @@
     setChk("pp-inc-currency", opts.include_currency);
     setChk("pp-inc-uniques", opts.include_uniques);
     setChk("pp-inc-tablets", opts.include_tablets);
+    const tabBaseDef = opts.include_tablet_base_prices !== undefined ? opts.include_tablet_base_prices : (opts.include_tablets !== undefined ? opts.include_tablets : true);
+    const tabAffixDef = opts.include_tablet_affix_prices !== undefined ? opts.include_tablet_affix_prices : (opts.include_tablets !== undefined ? opts.include_tablets : true);
+    setChk("pp-inc-tablet-base", tabBaseDef);
+    setChk("pp-inc-tablet-affix", tabAffixDef);
+    setChk("pp-tablet-isolated", opts.tablet_isolated_mode !== undefined ? opts.tablet_isolated_mode : true);
+    setChk("pp-colorize-names", opts.colorize_price_names !== undefined ? opts.colorize_price_names : true);
+    setChk("pp-colorize-tablet-affixes", opts.colorize_tablet_affixes !== undefined ? opts.colorize_tablet_affixes : true);
+    setChk("pp-unique-markup", opts.unique_label_mode === "markup");
+    setChk("pp-hide-chaos-self", Boolean(opts.hide_chaos_self));
+    if (opts.price_palette && typeof opts.price_palette === "object") {
+      _ppPaletteCfg = _sanitizePricePalette(opts.price_palette);
+    }
+    renderPricePaletteBar();
     setChk("pp-inc-gems", opts.include_gems !== undefined ? opts.include_gems : opts.include_waystones);
     setChk("pp-inc-map-danger", opts.include_map_hazards);
     setChk("pp-inc-affix", opts.include_affix_tiers);
@@ -3110,10 +3327,12 @@
     wrap.classList.add(
       status === "done"
         ? "is-done"
-        : (status === "error" ? "is-error" : (status === "conflict" ? "is-conflict" : "is-running")),
+        : (status === "error" ? "is-error" : ((status === "conflict" || status === "restore_conflict") ? "is-conflict" : "is-running")),
     );
     const inlineAct = document.getElementById("pp-conflict-inline-actions");
     if (inlineAct) inlineAct.hidden = status !== "conflict";
+    const restoreAct = document.getElementById("pp-restore-choice-actions");
+    if (restoreAct) restoreAct.hidden = status !== "restore_conflict";
 
     if (stEl && stage) stEl.textContent = stage;
     if (detEl && detail !== undefined) detEl.textContent = detail;
@@ -3325,15 +3544,42 @@
     }
   }
 
-  async function restorePricePatchNow() {
+  async function restorePricePatchNow(restoreMode = "") {
+    const rmode = typeof restoreMode === "string" ? restoreMode : "";
     _setPatchCommandButtonsBusy(true, "restore");
-    _startPricePatchProgress("步骤 1/3 · 正在无损还原客户端", "正在校验 SHA-256 原版索引备份并清理补丁包…");
+    _startPricePatchProgress(
+      rmode === "logical"
+        ? "步骤 1/4 · 正在逻辑卸载物价层（保留后装第三方补丁）"
+        : (rmode === "force_physical" ? "步骤 1/3 · 正在强制恢复原版索引备份" : "步骤 1/3 · 正在无损还原客户端"),
+      rmode === "logical"
+        ? "正在从实时索引精准剥离物价标签与 8 碑牌私有模板…"
+        : "正在校验 SHA-256 原版索引备份并清理补丁包…",
+    );
     try {
       const gdir = document.getElementById("patch-game-dir")?.value || "";
+      if (rmode) {
+        // 兼容 v2.10.3 冻结底座 1 参 restore_price_patch：写入一次性 _pending_restore_mode 桥接标志
+        await apiCall("save_price_patch_options", { _pending_restore_mode: rmode });
+      }
       const res = await apiCall("restore_price_patch", gdir);
       _stopPricePatchTimer();
+      if (res?.code === "restore_external_modified") {
+        _setPricePatchProgressUi(
+          100,
+          "检测到安装补丁后索引被其他补丁修改 · 请选择还原方式",
+          "您可以选择「仅卸载物价层（保留后装第三方补丁）」或「强制恢复原版备份（清除全部补丁）」。",
+          "restore_conflict",
+        );
+        toast("检测到后装第三方补丁，请在进度条下方选择「逻辑卸载」或「强制还原」");
+        return;
+      }
       if (res?.ok) {
-        _setPricePatchProgressUi(100, "还原完成 · 100% 恢复原版", res.message || "已无损还原原始游戏索引！", "done");
+        _setPricePatchProgressUi(
+          100,
+          res.logical_restore ? "逻辑卸载完成 · 已保留后装第三方补丁" : "还原完成 · 100% 恢复原版",
+          res.message || "已无损还原原始游戏索引！",
+          "done",
+        );
         renderPricePatchUI(res);
         toast(res.message || "已 100% 无损还原原始游戏索引！");
       } else if (!hasBridge()) {
@@ -3348,6 +3594,14 @@
       _stopPricePatchTimer();
       _setPatchCommandButtonsBusy(false);
     }
+  }
+
+  function resolveRestoreConflict(mode) {
+    restorePricePatchNow(String(mode || "logical"));
+  }
+
+  function cancelRestoreConflict() {
+    _setPricePatchProgressUi(100, "已取消还原（未改动任何游戏文件）", "您的客户端与后装第三方补丁均保持原样。", "idle");
   }
 
   function jumpToPricePatch() {
@@ -5589,9 +5843,11 @@
     const mUpd = document.getElementById("modal-update");
     const mWish = document.getElementById("modal-wish-quick");
     const mPc = document.getElementById("modal-patch-conflict");
+    const mPal = document.getElementById("modal-price-palette");
     if (mAcc) mAcc.hidden = true;
     if (mUpd) mUpd.hidden = true;
     if (mWish) mWish.hidden = true;
+    if (mPal) mPal.hidden = true;
     if (mPc) {
       mPc.hidden = true;
       mPc.style.cssText = "";
@@ -7469,6 +7725,7 @@
     } else {
       _hydrateStandalonePreviewMock();
     }
+    renderPricePaletteBar();
     hydrateWaystoneRegexState(true);
     const _customCommunityHostCtx = {
       getState: () => STATE,
@@ -7500,6 +7757,8 @@
           "include_waystones", "include_gems", "include_map_hazards", "include_tablets", "include_affix_tiers",
           "include_expedition_trials", "include_ocean_rumours", "include_minimap_boost", "include_item_purposes",
           "include_craft_bases", "preserve_base_names", "csd_mode", "min_exalted", "style", "target_lang",
+          "include_tablet_base_prices", "include_tablet_affix_prices", "tablet_isolated_mode",
+          "colorize_price_names", "colorize_tablet_affixes", "price_palette", "unique_label_mode", "hide_chaos_self",
           "price_currency_cfg", "custom_rules",
         ];
         const clean = {};
@@ -8089,6 +8348,15 @@
     checkPricePatchStatus,
     applyPricePatchNow,
     restorePricePatchNow,
+    resolveRestoreConflict,
+    cancelRestoreConflict,
+    openPricePaletteModal,
+    closePricePaletteModal,
+    onPaletteTierInput,
+    resetPaletteTier,
+    resetPricePaletteAll,
+    savePricePaletteModal,
+    onTabletSubToggleChanged,
     syncPricePatchPricesOnly,
     refreshPricePatchNow: syncPricePatchPricesOnly,
     quickEditMarketRow,

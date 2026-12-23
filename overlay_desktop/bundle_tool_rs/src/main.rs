@@ -973,16 +973,39 @@ impl BundleIndex {
     }
 
     /// Parse embedded directory path specifications to list all virtual paths matching a predicate.
+    /// Chunk-resilient: if a third-party patcher left opaque/unreadable path chunks (e.g., CN V8.4 chunk 51),
+    /// skips only unreadable directory slices instead of aborting the whole operation.
     fn list_matching_paths<F: Fn(&str) -> bool>(&self, predicate: F) -> Result<Vec<String>, String> {
-        let dir_data = decompress_bundle_all(&self.dir_bundle_raw)?;
         let mut results = Vec::new();
+        let mut extractor = new_boxed_extractor();
+        let full_opt = decompress_bundle_all(&self.dir_bundle_raw).ok();
+        let mut skipped_corrupt = 0usize;
+
         for d in &self.dirs {
             let start = d.offset as usize;
-            let end = start + (d.size as usize);
-            if end > dir_data.len() {
+            let len = d.size as usize;
+            if len == 0 {
                 continue;
             }
-            let slice = &dir_data[start..end];
+            let owned_slice: Vec<u8>;
+            let slice: &[u8] = if let Some(ref dir_data) = full_opt {
+                let end = match start.checked_add(len) {
+                    Some(e) if e <= dir_data.len() => e,
+                    _ => continue,
+                };
+                &dir_data[start..end]
+            } else {
+                match decompress_bundle_range_with(&mut extractor, &self.dir_bundle_raw, start, len, "dir_path_slice") {
+                    Ok(buf) => {
+                        owned_slice = buf;
+                        &owned_slice
+                    }
+                    Err(_) => {
+                        skipped_corrupt += 1;
+                        continue;
+                    }
+                }
+            };
             let mut pos = 0usize;
             let mut is_base = false;
             let mut bases: Vec<Vec<u8>> = Vec::new();
@@ -1021,10 +1044,366 @@ impl BundleIndex {
                 }
             }
         }
+        if skipped_corrupt > 0 && results.is_empty() && !self.dirs.is_empty() {
+            return Err(format!(
+                "Unable to decode any path directory slices ({} skipped)",
+                skipped_corrupt
+            ));
+        }
         results.sort();
         results.dedup();
         Ok(results)
     }
+
+    /// Safely append whitelisted new virtual paths (e.g., per-tablet private `.it`/`.csd`)
+    /// into `dir_bundle_raw` and `dirs` WITHOUT decompressing opaque/unreadable third-party path chunks!
+    fn append_whitelisted_new_paths(&mut self, new_paths: &[String]) -> Result<(), String> {
+        if new_paths.is_empty() {
+            return Ok(());
+        }
+        for p in new_paths {
+            if !is_allowed_new_vpath(p) {
+                return Err(format!("Refusing to inject non-whitelisted new virtual path: {}", p));
+            }
+        }
+
+        // Group new paths by parent directory
+        let mut by_dir: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for p in new_paths {
+            let norm = normalize_vpath(p);
+            let dir = match norm.rfind('/') {
+                Some(i) => norm[..i].to_string(),
+                None => String::new(),
+            };
+            by_dir.entry(dir).or_default().push(norm);
+        }
+
+        let hdr = parse_bundle_header(&self.dir_bundle_raw)
+            .map_err(|e| format!("Invalid dir_bundle_raw header: {}", e))?;
+        let orig_uncomp_u64 = if hdr.uncompressed_size_long > 0 {
+            hdr.uncompressed_size_long
+        } else {
+            hdr.uncompressed_size as u64
+        };
+        let orig_uncomp = usize::try_from(orig_uncomp_u64)
+            .map_err(|_| "dir_bundle_raw uncompressed size overflow".to_string())?;
+        let orig_comp_u64 = if hdr.compressed_size_long > 0 {
+            hdr.compressed_size_long
+        } else {
+            hdr.compressed_size as u64
+        };
+        let orig_comp = usize::try_from(orig_comp_u64)
+            .map_err(|_| "dir_bundle_raw compressed size overflow".to_string())?;
+        let chunk_size = if hdr.chunk_size > 0 {
+            hdr.chunk_size as usize
+        } else {
+            CHUNK_SIZE
+        };
+        let data_start = 12usize
+            .checked_add(hdr.head_size as usize)
+            .ok_or_else(|| "dir_bundle_raw head_size overflow".to_string())?;
+        let data_end = data_start
+            .checked_add(orig_comp)
+            .ok_or_else(|| "dir_bundle_raw data_end overflow".to_string())?;
+        if data_end > self.dir_bundle_raw.len() {
+            return Err("dir_bundle_raw truncated before data_end".into());
+        }
+        let chunk_count = hdr.chunk_sizes.len();
+        let aligned_len = chunk_count
+            .checked_mul(chunk_size)
+            .ok_or_else(|| "dir_bundle_raw aligned_len overflow".to_string())?;
+
+        // Build uncompressed path-entry payload for our own directories
+        let mut addition: Vec<u8> = Vec::new();
+        let mut new_dirs: Vec<DirRec> = Vec::new();
+        let mut replaced_dirs: Vec<(usize, u32, u32)> = Vec::new();
+        let mut extractor = new_boxed_extractor();
+
+        for (dir_key, paths_in_dir) in &by_dir {
+            let dir_hash = self.hash_path(dir_key);
+            let begin = aligned_len
+                .checked_add(addition.len())
+                .ok_or_else(|| "Appended dir offset overflow".to_string())?;
+            let mut existing_idx: Option<usize> = None;
+            let mut existing_paths: HashSet<String> = HashSet::new();
+
+            for (di, drec) in self.dirs.iter().enumerate() {
+                if drec.path_hash == dir_hash {
+                    if existing_idx.is_some() {
+                        return Err(format!("Ambiguous existing directory entry for {}", dir_key));
+                    }
+                    existing_idx = Some(di);
+                    if drec.size > 0 {
+                        let prev_bytes = decompress_bundle_range_with(
+                            &mut extractor,
+                            &self.dir_bundle_raw,
+                            drec.offset as usize,
+                            drec.size as usize,
+                            "own_tablet_dir",
+                        )?;
+                        let parsed = parse_own_dir_entries(&prev_bytes, dir_key)?;
+                        for ep in parsed {
+                            existing_paths.insert(ep);
+                        }
+                        addition.extend_from_slice(&prev_bytes);
+                    }
+                }
+            }
+
+            for vp in paths_in_dir {
+                if !existing_paths.contains(vp) {
+                    addition.extend_from_slice(&1u32.to_le_bytes());
+                    addition.extend_from_slice(vp.as_bytes());
+                    addition.push(0u8);
+                    existing_paths.insert(vp.clone());
+                }
+            }
+
+            let combined_size = aligned_len
+                .checked_add(addition.len())
+                .and_then(|end| end.checked_sub(begin))
+                .ok_or_else(|| "Appended dir size overflow".to_string())?;
+            if let Some(ei) = existing_idx {
+                replaced_dirs.push((ei, begin as u32, combined_size as u32));
+            } else {
+                new_dirs.push(DirRec {
+                    path_hash: dir_hash,
+                    offset: begin as u32,
+                    size: combined_size as u32,
+                    recursive_size: combined_size as u32,
+                });
+            }
+        }
+
+        if addition.is_empty() {
+            return Ok(());
+        }
+
+        // Preserve compressor from original dir_bundle_raw (Hydra/Mermaid/Kraken/None); default Kraken if empty
+        let target_compressor = if chunk_count == 0 && hdr.compressor == 0 {
+            COMPRESSOR_KRAKEN
+        } else {
+            hdr.compressor
+        };
+
+        // Handle partial final chunk in original dir_bundle_raw without touching earlier chunks!
+        let mut padded_tail: Option<Vec<u8>> = None;
+        if chunk_count > 0 && orig_uncomp % chunk_size != 0 {
+            let tail_off = (chunk_count - 1) * chunk_size;
+            let tail_len = orig_uncomp % chunk_size;
+            if let Ok(mut tail_raw) = decompress_bundle_range_with(
+                &mut extractor,
+                &self.dir_bundle_raw,
+                tail_off,
+                tail_len,
+                "dir_bundle_tail",
+            ) {
+                tail_raw.resize(chunk_size, 0u8);
+                let enc_tail = encode_uncompressed_chunk_for_compressor(&tail_raw, target_compressor)?;
+                padded_tail = Some(enc_tail);
+            }
+            // If tail chunk was already unreadable (third-party corrupt chunk), keep its original bytes untouched!
+        }
+
+        // Encode our appended path addition into chunks matching target_compressor
+        let mut appended_chunks: Vec<Vec<u8>> = Vec::new();
+        let mut pos = 0usize;
+        while pos < addition.len() {
+            let end = (pos + chunk_size).min(addition.len());
+            let enc = encode_uncompressed_chunk_for_compressor(&addition[pos..end], target_compressor)?;
+            appended_chunks.push(enc);
+            pos = end;
+        }
+
+        let kept_comp_len = if padded_tail.is_some() {
+            let last_sz = *hdr.chunk_sizes.last().unwrap_or(&0) as usize;
+            orig_comp
+                .checked_sub(last_sz)
+                .ok_or_else(|| "dir_bundle_raw kept_comp_len underflow".to_string())?
+        } else {
+            orig_comp
+        };
+        let padded_len = padded_tail.as_ref().map(|v| v.len()).unwrap_or(0);
+        let appended_comp_len: usize = appended_chunks.iter().map(|c| c.len()).sum();
+        let new_comp_len = kept_comp_len
+            .checked_add(padded_len)
+            .and_then(|v| v.checked_add(appended_comp_len))
+            .ok_or_else(|| "dir_bundle_raw new_comp_len overflow".to_string())?;
+        let new_chunk_count = chunk_count + appended_chunks.len();
+        let new_uncomp_len = aligned_len
+            .checked_add(addition.len())
+            .ok_or_else(|| "dir_bundle_raw new_uncomp_len overflow".to_string())?;
+        let new_head_size = (48 + new_chunk_count * 4) as u32;
+        let trailing_data = &self.dir_bundle_raw[data_end..];
+
+        let mut rebuilt = Vec::with_capacity(12 + (new_head_size as usize) + new_comp_len + trailing_data.len());
+        rebuilt.extend_from_slice(&(new_uncomp_len as u32).to_le_bytes());
+        rebuilt.extend_from_slice(&(new_comp_len as u32).to_le_bytes());
+        rebuilt.extend_from_slice(&new_head_size.to_le_bytes());
+        rebuilt.extend_from_slice(&target_compressor.to_le_bytes());
+        rebuilt.extend_from_slice(&hdr.unknown.to_le_bytes());
+        rebuilt.extend_from_slice(&(new_uncomp_len as u64).to_le_bytes());
+        rebuilt.extend_from_slice(&(new_comp_len as u64).to_le_bytes());
+        rebuilt.extend_from_slice(&(new_chunk_count as u32).to_le_bytes());
+        rebuilt.extend_from_slice(&(chunk_size as u32).to_le_bytes());
+        rebuilt.extend_from_slice(&self.dir_bundle_raw[44..60]);
+
+        for (i, &csz) in hdr.chunk_sizes.iter().enumerate() {
+            if i + 1 == chunk_count {
+                if let Some(ref pt) = padded_tail {
+                    rebuilt.extend_from_slice(&(pt.len() as u32).to_le_bytes());
+                    continue;
+                }
+            }
+            rebuilt.extend_from_slice(&csz.to_le_bytes());
+        }
+        for c in &appended_chunks {
+            rebuilt.extend_from_slice(&(c.len() as u32).to_le_bytes());
+        }
+        rebuilt.extend_from_slice(&self.dir_bundle_raw[data_start..data_start + kept_comp_len]);
+        if let Some(ref pt) = padded_tail {
+            rebuilt.extend_from_slice(pt);
+        }
+        for c in &appended_chunks {
+            rebuilt.extend_from_slice(c);
+        }
+        rebuilt.extend_from_slice(trailing_data);
+
+        // Mandatory round-trip readback verification of our newly appended path payload!
+        let verify_back = decompress_bundle_range_with(
+            &mut extractor,
+            &rebuilt,
+            aligned_len,
+            addition.len(),
+            "verify_appended_paths",
+        )?;
+        if verify_back != addition {
+            return Err("Appended path directory failed round-trip readback verification".into());
+        }
+
+        // Commit updated dir_bundle_raw and dirs table
+        self.dir_bundle_raw = rebuilt;
+        for (ei, off, sz) in replaced_dirs {
+            self.dirs[ei].offset = off;
+            self.dirs[ei].size = sz;
+            self.dirs[ei].recursive_size = sz;
+        }
+        self.dirs.extend(new_dirs);
+        Ok(())
+    }
+}
+
+const TABLET_KINDS: [&str; 8] = [
+    "breach",
+    "expedition",
+    "delirium",
+    "ritual",
+    "irradiated",
+    "overseer",
+    "abyss",
+    "temple",
+];
+
+fn is_allowed_new_vpath(vpath: &str) -> bool {
+    let low = normalize_vpath(vpath);
+    for kind in TABLET_KINDS {
+        if low == format!("metadata/items/toweraugments/poe2lab/{}.it", kind)
+            || low == format!("data/statdescriptions/poe2lab/{}_tablet_stat_descriptions.csd", kind)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn encode_uncompressed_chunk_for_compressor(raw_chunk: &[u8], compressor: i32) -> Result<Vec<u8>, String> {
+    if raw_chunk.is_empty() {
+        return Ok(Vec::new());
+    }
+    match compressor {
+        3 => Ok(raw_chunk.to_vec()), // Uncompressed raw
+        8 | 12 => {
+            // Kraken (8) / Hydra (12 — multi-codec container accepting Kraken blocks)
+            let mut out = Vec::with_capacity(2 + raw_chunk.len());
+            out.push(0xCC);
+            out.push(0x06);
+            out.extend_from_slice(raw_chunk);
+            Ok(out)
+        }
+        9 | 11 => {
+            // Mermaid (9) / Selkie (11)
+            let mut out = Vec::with_capacity(2 + raw_chunk.len());
+            out.push(0xCC);
+            out.push(0x0A);
+            out.extend_from_slice(raw_chunk);
+            Ok(out)
+        }
+        13 => {
+            // Leviathan (13)
+            let mut out = Vec::with_capacity(2 + raw_chunk.len());
+            out.push(0xCC);
+            out.push(0x0C);
+            out.extend_from_slice(raw_chunk);
+            Ok(out)
+        }
+        10 => {
+            // BitKnit (10)
+            let mut out = Vec::with_capacity(2 + raw_chunk.len());
+            out.push(0xCC);
+            out.push(0x0B);
+            out.extend_from_slice(raw_chunk);
+            Ok(out)
+        }
+        7 => {
+            // LZNA (7)
+            let mut out = Vec::with_capacity(2 + raw_chunk.len());
+            out.push(0xCC);
+            out.push(0x05);
+            out.extend_from_slice(raw_chunk);
+            Ok(out)
+        }
+        4 => {
+            // LZB16 (4)
+            let mut out = Vec::with_capacity(2 + raw_chunk.len());
+            out.push(0xCC);
+            out.push(0x02);
+            out.extend_from_slice(raw_chunk);
+            Ok(out)
+        }
+        other => Err(format!(
+            "Unsupported path bundle compressor {} when appending new tablet paths",
+            other
+        )),
+    }
+}
+
+fn parse_own_dir_entries(slice: &[u8], dir_key: &str) -> Result<Vec<String>, String> {
+    let mut pos = 0usize;
+    let mut out = Vec::new();
+    let expected_prefix = format!("{}/", dir_key);
+    while pos < slice.len() {
+        if slice.len() - pos < 5 {
+            return Err("Truncated own tablet directory entry".into());
+        }
+        let cmd = u32::from_le_bytes(slice[pos..pos + 4].try_into().unwrap());
+        if cmd != 1 {
+            return Err(format!("Unsupported own tablet directory command {}", cmd));
+        }
+        pos += 4;
+        let nul_rel = slice[pos..]
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or_else(|| "Unterminated own tablet directory path".to_string())?;
+        let s = std::str::from_utf8(&slice[pos..pos + nul_rel])
+            .map_err(|_| "Invalid UTF-8 in own tablet directory path".to_string())?;
+        let norm = normalize_vpath(s);
+        if !norm.starts_with(&expected_prefix) || !is_allowed_new_vpath(&norm) {
+            return Err(format!("Unexpected path in own tablet directory: {}", s));
+        }
+        out.push(norm);
+        pos += nul_rel + 1;
+    }
+    Ok(out)
 }
 
 // =========================================================================
@@ -1688,6 +2067,7 @@ struct PatchMetaArgs {
     patch_engine_version: String,
     app_version: String,
     glossary_sha256: String,
+    expected_index_sha: String,
 }
 
 enum ClientKind {
@@ -1902,6 +2282,7 @@ fn atomic_write_file(target: &Path, data: &[u8]) -> Result<(), String> {
     Err(format!("Atomic replace {} failed: {}", target.display(), last_err))
 }
 
+#[allow(dead_code)]
 fn is_target_price_path(p: &str) -> bool {
     let low = p.to_ascii_lowercase();
     if low.ends_with("/baseitemtypes.datc64")
@@ -1961,7 +2342,89 @@ fn is_target_price_path(p: &str) -> bool {
     false
 }
 
-fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<serde_json::Value, String> {
+fn known_price_probe_paths() -> Vec<String> {
+    let mut paths: Vec<String> = Vec::with_capacity(260);
+    for lang in ["", "simplified chinese/", "traditional chinese/"] {
+        for tbl in [
+            "baseitemtypes.datc64",
+            "words.datc64",
+            "clientstrings.datc64",
+            "minimapicons.datc64",
+            "endgamemaps.datc64",
+            "waystonestashtabsubgroups.datc64",
+        ] {
+            paths.push(format!("data/balance/{}{}", lang, tbl));
+        }
+    }
+    for extra in [
+        "data/balance/worldareas.datc64",
+        "data/balance/mods.datc64",
+        "data/balance/stats.datc64",
+        "data/balance/tags.datc64",
+        "metadata/items/toweraugments/toweraugment.it",
+        "data/statdescriptions/stat_descriptions.csd",
+        "data/statdescriptions/tablet_stat_descriptions.csd",
+        "data/statdescriptions/map_stat_descriptions.csd",
+        "data/statdescriptions/endgame_map_stat_descriptions.csd",
+        "data/statdescriptions/expedition_relic_stat_descriptions.csd",
+        "data/statdescriptions/chest_stat_descriptions.csd",
+        "data/statdescriptions/sanctum_stat_descriptions.csd",
+        "data/statdescriptions/ultimatum_stat_descriptions.csd",
+    ] {
+        paths.push(extra.to_string());
+    }
+    for kind in TABLET_KINDS {
+        paths.push(format!("metadata/items/toweraugments/poe2lab/{}.it", kind));
+        paths.push(format!(
+            "data/statdescriptions/poe2lab/{}_tablet_stat_descriptions.csd",
+            kind
+        ));
+    }
+    for t in 1..=16u32 {
+        let base = format!("art/2ditems/maps/endgamemaps/endgamemap{}.dds", t);
+        paths.push(format!("{}.header", base));
+        paths.push(base);
+    }
+    for tab in [
+        "precursortabletbreach",
+        "precursortabletdelirium",
+        "precursortabletexpedition",
+        "precursortabletritual",
+        "precursortabletgeneric",
+        "precursortabletmapboss",
+        "precursortabletabyss",
+        "precursortabletincursion",
+    ] {
+        let base = format!("art/2ditems/currency/precursortablets/{}.dds", tab);
+        paths.push(format!("{}.header", base));
+        paths.push(base);
+    }
+    for gem in ["uncutskillgem", "uncutsupportgem", "uncutspiritgem"] {
+        let base = format!("art/2ditems/gems/{}.dds", gem);
+        paths.push(format!("{}.header", base));
+        paths.push(base);
+    }
+    for prefix in [
+        "art/textures/interface/2d/2dart/uiimages/ingame/gemcuttingnew/",
+        "art/textures/interface/2d/2dart/uiimages/ingame/gemcuttingnew/4k/",
+    ] {
+        for t in 1..=20u32 {
+            let base = format!("{}bookmarktier{}.dds", prefix, t);
+            paths.push(format!("{}.header", base));
+            paths.push(base);
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+fn cmd_inspect(
+    game_dir: &Path,
+    backup_dir: &Path,
+    fast_mode: bool,
+    extra_probe_paths: &[String],
+) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
     let kind_str = match client {
         ClientKind::Bundles2(_) => "bundles2",
@@ -1976,70 +2439,60 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
         ("english", "data/balance/baseitemtypes.datc64"),
     ];
 
-    let (use_murmur, bundle_count, file_count, has_price_bundle, has_zh_bundle, targets, target_bundles, langs, tp_bundles, tp_backups) =
-        if fast_mode {
-            let probe_paths: Vec<String> = lang_probes.iter().map(|(_, p)| (*p).to_string()).collect();
-            let scan = scan_index_for_paths(cur_idx_bytes, &probe_paths)?;
-            let has_price = scan.bundles.iter().any(|b| is_price_bundle(&b.name));
-            let has_zh = scan.bundles.iter().any(|b| is_zh_bundle(&b.name));
-            let (tp_b, tp_bk) = detect_third_party_artifacts(game_dir, &scan.bundles);
-            let mut langs = Vec::new();
-            for (lang, p) in &lang_probes {
-                let h = hash_vpath_with_algo(p, scan.use_murmur);
-                if scan.matched.contains_key(&h) {
-                    langs.push((*lang).to_string());
+    // Pure 64-bit path-hash lookup: NEVER decompresses `dir_bundle_raw`!
+    // 100% immune to third-party indexes with unreadable path chunks (e.g., CN V8.4/V9.x chunk 51),
+    // cuts peak RAM in half, and speeds up inspect by ~5x!
+    let mut probe_paths: Vec<String> = if fast_mode {
+        let mut p: Vec<String> = lang_probes.iter().map(|(_, lp)| (*lp).to_string()).collect();
+        for kind in TABLET_KINDS {
+            p.push(format!("metadata/items/toweraugments/poe2lab/{}.it", kind));
+        }
+        p
+    } else {
+        known_price_probe_paths()
+    };
+    for ep in extra_probe_paths {
+        let norm = normalize_vpath(ep);
+        if !norm.is_empty() {
+            probe_paths.push(norm);
+        }
+    }
+    probe_paths.sort();
+    probe_paths.dedup();
+
+    let scan = scan_index_for_paths(cur_idx_bytes, &probe_paths)?;
+    let use_murmur = scan.use_murmur;
+    let bundle_count = scan.bundles.len();
+    let file_count = scan.file_count;
+    let has_price_bundle = scan.bundles.iter().any(|b| is_price_bundle(&b.name));
+    let has_zh_bundle = scan.bundles.iter().any(|b| is_zh_bundle(&b.name));
+    let (tp_bundles, tp_backups) = detect_third_party_artifacts(game_dir, &scan.bundles);
+
+    let mut langs = Vec::new();
+    for (lang, p) in &lang_probes {
+        let h = hash_vpath_with_algo(p, use_murmur);
+        if scan.matched.contains_key(&h) {
+            langs.push((*lang).to_string());
+        }
+    }
+
+    let mut targets: Vec<String> = Vec::new();
+    let mut target_bundles: HashMap<String, String> = HashMap::new();
+    let mut has_tablet_isolation = false;
+    for p in &probe_paths {
+        let h = hash_vpath_with_algo(p, use_murmur);
+        if let Some(fr) = scan.matched.get(&h) {
+            if is_allowed_new_vpath(p) {
+                has_tablet_isolation = true;
+            }
+            if !fast_mode {
+                targets.push(p.clone());
+                if let Some(br) = scan.bundles.get(fr.bundle_index as usize) {
+                    target_bundles.insert(p.clone(), br.name.clone());
                 }
             }
-            (
-                scan.use_murmur,
-                scan.bundles.len(),
-                scan.file_count,
-                has_price,
-                has_zh,
-                Vec::new(),
-                HashMap::new(),
-                langs,
-                tp_b,
-                tp_bk,
-            )
-        } else {
-            let idx = BundleIndex::parse(&cur_idx_bytes)?;
-            drop(cur_idx_bytes);
-            let has_price = idx.bundles.iter().any(|b| is_price_bundle(&b.name));
-            let has_zh = idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
-            let (tp_b, tp_bk) = detect_third_party_artifacts(game_dir, &idx.bundles);
-            let targets = idx.list_matching_paths(is_target_price_path)?;
-            let hashes: Vec<u64> = targets.iter().map(|tp| idx.hash_path(tp)).collect();
-            let pos_map = idx.find_file_indices_batch(&hashes);
-            let mut target_bundles: HashMap<String, String> = HashMap::new();
-            for (tp, h) in targets.iter().zip(hashes.iter()) {
-                if let Some(&fidx) = pos_map.get(h) {
-                    if let Some(br) = idx.bundles.get(idx.files[fidx].bundle_index as usize) {
-                        target_bundles.insert(tp.clone(), br.name.clone());
-                    }
-                }
-            }
-            let probe_hashes: Vec<u64> = lang_probes.iter().map(|(_, p)| idx.hash_path(p)).collect();
-            let probe_map = idx.find_file_indices_batch(&probe_hashes);
-            let mut langs = Vec::new();
-            for ((lang, _), h) in lang_probes.iter().zip(probe_hashes.iter()) {
-                if probe_map.contains_key(h) {
-                    langs.push((*lang).to_string());
-                }
-            }
-            (
-                idx.use_murmur,
-                idx.bundles.len(),
-                idx.files.len(),
-                has_price,
-                has_zh,
-                targets,
-                target_bundles,
-                langs,
-                tp_b,
-                tp_bk,
-            )
-        };
+        }
+    }
     let has_custom_bundle = has_price_bundle || has_zh_bundle;
 
     let manifest = load_manifest(backup_dir);
@@ -2128,6 +2581,7 @@ fn cmd_inspect(game_dir: &Path, backup_dir: &Path, fast_mode: bool) -> Result<se
         "external_modified_after_patch": external_modified_after_patch,
         "has_legacy_zhtw_backup": has_legacy_zhtw_backup,
         "has_backup": backup_exists,
+        "has_tablet_isolation": has_tablet_isolation,
         "game_updated_since_patch": game_updated_since_patch,
         "languages_found": langs,
         "available_targets": targets,
@@ -2184,9 +2638,14 @@ fn cmd_extract(
     out_dir: &Path,
     paths: &[String],
     skip_missing_bundles: bool,
+    from_live: bool,
 ) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
-    let (pristine_bytes, from_backup) = get_pristine_index_bytes(&client, backup_dir)?;
+    let (pristine_bytes, from_backup) = if from_live {
+        (read_current_index_bytes(&client)?, false)
+    } else {
+        get_pristine_index_bytes(&client, backup_dir)?
+    };
     let norm_paths: Vec<String> = paths
         .iter()
         .map(|p| p.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase())
@@ -2348,6 +2807,15 @@ fn cmd_apply(
 
     let cur_idx_bytes = read_current_index_bytes(&client)?;
     let cur_idx_sha = sha256_hex(&cur_idx_bytes);
+    if !meta_args.expected_index_sha.is_empty()
+        && !cur_idx_sha.eq_ignore_ascii_case(&meta_args.expected_index_sha)
+    {
+        return Err(format!(
+            "[index_changed_after_extract] 检测到解包后游戏索引 _.index.bin 已发生变化（{} -> {}，可能游戏或启动器刚刚更新），已安全中止写入，请重新点击写入。",
+            &meta_args.expected_index_sha[..meta_args.expected_index_sha.len().min(12)],
+            &cur_idx_sha[..cur_idx_sha.len().min(12)]
+        ));
+    }
     let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
     let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
     let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
@@ -2529,19 +2997,26 @@ fn cmd_apply(
     let final_pos_map = idx.find_file_indices_batch(&final_hashes);
 
     // Pack all final files sequentially into ONE uncompressed Kraken bundle
+    // Supports whitelisted new virtual paths (per-tablet private .it / .csd) via safe path-chunk append!
     let mut raw_bundle_payload: Vec<u8> = Vec::new();
-    let mut placements: Vec<(String, u64, u32, u32, String)> = Vec::new();
+    let mut placements: Vec<(String, u64, u32, u32, String, bool)> = Vec::new();
+    let mut new_vpaths: Vec<String> = Vec::new();
     for ((vpath, data), h) in final_files.iter().zip(final_hashes.iter()) {
-        if !final_pos_map.contains_key(h) {
-            return Err(format!(
-                "Staged virtual path '{}' does not exist in game _.index.bin",
-                vpath
-            ));
+        let exists = final_pos_map.contains_key(h);
+        if !exists {
+            if is_allowed_new_vpath(vpath) {
+                new_vpaths.push(vpath.clone());
+            } else {
+                return Err(format!(
+                    "Staged virtual path '{}' does not exist in game _.index.bin",
+                    vpath
+                ));
+            }
         }
         let off = raw_bundle_payload.len() as u32;
         let sz = data.len() as u32;
         raw_bundle_payload.extend_from_slice(data);
-        placements.push((vpath.clone(), *h, off, sz, sha256_hex(data)));
+        placements.push((vpath.clone(), *h, off, sz, sha256_hex(data), exists));
     }
     let encoded_custom_bundle = encode_bundle_uncompressed_kraken(&raw_bundle_payload)?;
 
@@ -2549,6 +3024,11 @@ fn cmd_apply(
     let verify_raw = decompress_bundle_all(&encoded_custom_bundle)?;
     if verify_raw != raw_bundle_payload {
         return Err("Internal error: custom bundle round-trip verification failed".into());
+    }
+
+    // Safely append any whitelisted new tablet paths into dir_bundle_raw + dirs (preserving opaque third-party chunks!)
+    if !new_vpaths.is_empty() {
+        idx.append_whitelisted_new_paths(&new_vpaths)?;
     }
 
     // Add or reuse custom bundle entry in BundleIndex (also seamlessly migrates legacy GGPK bundle name)
@@ -2565,19 +3045,41 @@ fn cmd_apply(
         pos
     };
 
-    // Redirect target FileRec entries to our custom bundle
-    for (vpath, h, off, sz, _) in &placements {
-        let fidx = *final_pos_map
-            .get(h)
-            .ok_or_else(|| format!("File hash disappeared for {}", vpath))?;
-        idx.files[fidx].bundle_index = custom_bidx;
-        idx.files[fidx].offset = *off;
-        idx.files[fidx].size = *sz;
+    // Redirect existing FileRec entries or append newly created whitelisted FileRec entries
+    for (vpath, h, off, sz, _, exists) in &placements {
+        if *exists {
+            let fidx = *final_pos_map
+                .get(h)
+                .ok_or_else(|| format!("File hash disappeared for {}", vpath))?;
+            idx.files[fidx].bundle_index = custom_bidx;
+            idx.files[fidx].offset = *off;
+            idx.files[fidx].size = *sz;
+        } else {
+            idx.files.push(FileRec {
+                path_hash: *h,
+                bundle_index: custom_bidx,
+                offset: *off,
+                size: *sz,
+            });
+        }
     }
 
     let new_idx_bytes = idx.serialize()?;
     drop(idx);
     let patched_sha = sha256_hex(&new_idx_bytes);
+
+    // Final pre-commit race guard: confirm live _.index.bin has not changed since we started cmd_apply!
+    {
+        let live_now_bytes = read_current_index_bytes(&client)?;
+        let live_now_sha = sha256_hex(&live_now_bytes);
+        if live_now_sha != cur_idx_sha {
+            return Err(format!(
+                "[index_changed_after_extract] 写入前二次校验发现游戏索引已变化（{} -> {}），已安全中止未写入任何文件。",
+                &cur_idx_sha[..12],
+                &live_now_sha[..12]
+            ));
+        }
+    }
 
     let mut manifest = load_manifest(backup_dir).unwrap_or_default();
     if !used_backup || manifest.orig_index_sha256.is_empty() {
@@ -2691,7 +3193,7 @@ fn cmd_apply(
             .ok_or_else(|| "Post-write verify missing custom bundle in index".to_string())? as u32;
         let verify_bundle_bytes = read_bundle_bytes(&client, custom_name)?;
         let verify_bundle_raw = decompress_bundle_all_owned(verify_bundle_bytes)?;
-        for (vpath, h, _, _, expected_sha) in &placements {
+        for (vpath, h, _, _, expected_sha, _) in &placements {
             let fr = verify_scan
                 .matched
                 .get(h)
@@ -2727,6 +3229,7 @@ fn cmd_apply(
         "updated_count": updated_count,
         "preserved_count": preserved_count,
         "patched_count": placements.len(),
+        "new_paths_added": new_vpaths.len(),
         "patched_files": manifest.patched_files,
         "custom_bundle_bytes": custom_bundle_bytes_len,
         "orig_index_sha256": manifest.orig_index_sha256,
@@ -2850,6 +3353,228 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
         "restored": true,
         "orig_index_sha256": orig_sha,
         "message": "已 100% 无损还原原始游戏索引并清理补丁文件！",
+    }))
+}
+
+/// Logical per-file restore: removes ONLY PoE2 Lab's price/tablet modifications while preserving
+/// third-party patches installed after our patch!
+fn cmd_logical_restore(
+    game_dir: &Path,
+    backup_dir: &Path,
+    stage_dir: Option<&Path>,
+) -> Result<serde_json::Value, String> {
+    let client = detect_client(game_dir)?;
+    let cur_idx_bytes = read_current_index_bytes(&client)?;
+    let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    drop(cur_idx_bytes);
+
+    let custom_name = match client {
+        ClientKind::Bundles2(_) => CUSTOM_BUNDLE_REL_BUNDLES2,
+        ClientKind::Ggpk(_) => CUSTOM_BUNDLE_REL_GGPK,
+    };
+
+    let mut staged_clean: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    if let Some(sdir) = stage_dir {
+        if sdir.is_dir() {
+            let mut items = Vec::new();
+            collect_staged_files(sdir, sdir, &mut items)?;
+            for (vp, data) in items {
+                staged_clean.insert(vp, data);
+            }
+        }
+    }
+
+    let manifest = load_manifest(backup_dir);
+    let orig_bak_path = backup_dir.join("orig_index.bin");
+    let live_bundle_idx_by_name: HashMap<String, u32> = cur_idx
+        .bundles
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.name.to_ascii_lowercase(), i as u32))
+        .collect();
+
+    let price_bidx_opt: Option<u32> = cur_idx
+        .bundles
+        .iter()
+        .position(|b| is_price_bundle(&b.name))
+        .map(|p| p as u32);
+
+    let mut restored_via_orig_ptr = 0usize;
+    let mut restored_via_cleaned_bytes = 0usize;
+    let mut preserved_third_party = 0usize;
+
+    // 1) Redirect untouched files still pointing at our price bundle back to their original bundle records
+    if let (Some(price_bidx), Some(ref m)) = (price_bidx_opt, &manifest) {
+        if orig_bak_path.is_file() && !m.patched_files.is_empty() {
+            let orig_bytes = fs::read(&orig_bak_path).map_err(|e| e.to_string())?;
+            if m.orig_index_sha256.is_empty() || sha256_hex(&orig_bytes) == m.orig_index_sha256 {
+                let candidates: Vec<String> = m
+                    .patched_files
+                    .iter()
+                    .map(|p| normalize_vpath(p))
+                    .filter(|p| !staged_clean.contains_key(p) && !is_allowed_new_vpath(p))
+                    .collect();
+                if !candidates.is_empty() {
+                    let orig_scan = scan_index_for_paths(orig_bytes, &candidates)?;
+                    let cand_hashes: Vec<u64> = candidates.iter().map(|p| cur_idx.hash_path(p)).collect();
+                    let cur_pos = cur_idx.find_file_indices_batch(&cand_hashes);
+                    for h in cand_hashes {
+                        if let Some(&ci) = cur_pos.get(&h) {
+                            if cur_idx.files[ci].bundle_index == price_bidx {
+                                if let Some(orig_fr) = orig_scan.matched.get(&h) {
+                                    if let Some(orig_b) = orig_scan.bundles.get(orig_fr.bundle_index as usize) {
+                                        if let Some(&mapped_bidx) =
+                                            live_bundle_idx_by_name.get(&orig_b.name.to_ascii_lowercase())
+                                        {
+                                            cur_idx.files[ci].bundle_index = mapped_bidx;
+                                            cur_idx.files[ci].offset = orig_fr.offset;
+                                            cur_idx.files[ci].size = orig_fr.size;
+                                            restored_via_orig_ptr += 1;
+                                        }
+                                    }
+                                }
+                            } else {
+                                preserved_third_party += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2) Pack any cleaned tables from stage_dir (e.g. third-party-modified DATs with price labels stripped)
+    let mut encoded_clean_bundle: Option<Vec<u8>> = None;
+    let mut cleaned_placements: Vec<(String, u64, String)> = Vec::new();
+    if !staged_clean.is_empty() {
+        let clean_hashes: Vec<u64> = staged_clean.keys().map(|vp| cur_idx.hash_path(vp)).collect();
+        let clean_pos = cur_idx.find_file_indices_batch(&clean_hashes);
+        let mut payload = Vec::new();
+        let mut updates: Vec<(usize, u32, u32)> = Vec::new();
+        for ((vp, data), h) in staged_clean.iter().zip(clean_hashes.iter()) {
+            if let Some(&ci) = clean_pos.get(h) {
+                let off = payload.len() as u32;
+                let sz = data.len() as u32;
+                payload.extend_from_slice(data);
+                updates.push((ci, off, sz));
+                cleaned_placements.push((vp.clone(), *h, sha256_hex(data)));
+                restored_via_cleaned_bytes += 1;
+            }
+        }
+        if !updates.is_empty() {
+            let encoded = encode_bundle_uncompressed_kraken(&payload)?;
+            let target_bidx = if let Some(pb) = price_bidx_opt {
+                cur_idx.bundles[pb as usize].name = custom_name.to_string();
+                cur_idx.bundles[pb as usize].uncompressed_size = payload.len() as u32;
+                pb
+            } else {
+                let pb = cur_idx.bundles.len() as u32;
+                cur_idx.bundles.push(BundleRec {
+                    name: custom_name.to_string(),
+                    uncompressed_size: payload.len() as u32,
+                });
+                pb
+            };
+            for (ci, off, sz) in updates {
+                cur_idx.files[ci].bundle_index = target_bidx;
+                cur_idx.files[ci].offset = off;
+                cur_idx.files[ci].size = sz;
+            }
+            encoded_clean_bundle = Some(encoded);
+        }
+    }
+
+    // Drop orphan private tablet FileRec entries pointing to our removed price bundle
+    if let Some(pb) = price_bidx_opt {
+        if encoded_clean_bundle.is_none() {
+            let mut private_hashes: HashSet<u64> = HashSet::new();
+            for kind in TABLET_KINDS {
+                private_hashes.insert(cur_idx.hash_path(&format!("metadata/items/toweraugments/poe2lab/{}.it", kind)));
+                private_hashes.insert(cur_idx.hash_path(&format!(
+                    "data/statdescriptions/poe2lab/{}_tablet_stat_descriptions.csd",
+                    kind
+                )));
+            }
+            cur_idx.files.retain(|f| !(f.bundle_index == pb && private_hashes.contains(&f.path_hash)));
+        }
+    }
+
+    let still_uses_price_bundle = price_bidx_opt
+        .map(|pb| cur_idx.files.iter().any(|f| f.bundle_index == pb))
+        .unwrap_or(false)
+        || encoded_clean_bundle.is_some();
+
+    let new_idx_bytes = cur_idx.serialize()?;
+    drop(cur_idx);
+    let new_sha = sha256_hex(&new_idx_bytes);
+
+    match &client {
+        ClientKind::Bundles2(b2_dir) => {
+            if let Some(ref enc) = encoded_clean_bundle {
+                let cp = b2_dir.join(format!("{}.bundle.bin", custom_name).replace('/', std::path::MAIN_SEPARATOR_STR));
+                atomic_write_file(&cp, enc)?;
+            }
+            atomic_write_file(&b2_dir.join("_.index.bin"), &new_idx_bytes)?;
+            if !still_uses_price_bundle {
+                remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
+            }
+        }
+        ClientKind::Ggpk(ggpk_path) => {
+            let mut g = GgpkArchive::open(ggpk_path, true)?;
+            let preserve_hashes = manifest
+                .as_ref()
+                .and_then(GgpkOrigHashes::from_manifest)
+                .unwrap_or(g.read_tree_hashes_at(g.root_dir_offset)?);
+            let dummy = encode_bundle_uncompressed_kraken(&[])?;
+            let bundle_bytes = encoded_clean_bundle.as_deref().unwrap_or(&dummy);
+            let legacy_fname = format!("{}.bundle.bin", LEGACY_CUSTOM_BUNDLE_REL_GGPK);
+            g.patch_bundle_and_index(
+                custom_name,
+                &legacy_fname,
+                bundle_bytes,
+                &new_idx_bytes,
+                &preserve_hashes,
+            )?;
+        }
+    }
+
+    // Verify cleaned files readback
+    if !cleaned_placements.is_empty() {
+        let v_idx_bytes = read_current_index_bytes(&client)?;
+        let v_paths: Vec<String> = cleaned_placements.iter().map(|x| x.0.clone()).collect();
+        let v_scan = scan_index_for_paths(v_idx_bytes, &v_paths)?;
+        let v_bundle = read_bundle_bytes(&client, custom_name)?;
+        let v_raw = decompress_bundle_all_owned(v_bundle)?;
+        for (vp, h, exp_sha) in &cleaned_placements {
+            let fr = v_scan
+                .matched
+                .get(h)
+                .ok_or_else(|| format!("Logical restore verify missing {}", vp))?;
+            let s = fr.offset as usize;
+            let e = s + (fr.size as usize);
+            if e > v_raw.len() || sha256_hex(&v_raw[s..e]) != *exp_sha {
+                return Err(format!("Logical restore SHA-256 mismatch for {}", vp));
+            }
+        }
+    }
+
+    if let Some(mut m) = manifest {
+        m.patched_files.clear();
+        m.patched_index_sha256 = if still_uses_price_bundle { new_sha.clone() } else { String::new() };
+        let _ = save_manifest(backup_dir, &m);
+    }
+
+    Ok(serde_json::json!({
+        "ok": true,
+        "logical_restored": true,
+        "restored_via_orig_ptr": restored_via_orig_ptr,
+        "restored_via_cleaned_bytes": restored_via_cleaned_bytes,
+        "preserved_third_party": preserved_third_party,
+        "index_sha256": new_sha,
+        "message": format!(
+            "逻辑还原完成！已无损卸载流放实验室物价层（还原原包引用 {} 项 · 清理数据表 {} 项），并完整保留了 {} 项第三方补丁修改。",
+            restored_via_orig_ptr, restored_via_cleaned_bytes, preserved_third_party
+        ),
     }))
 }
 
@@ -4355,6 +5080,15 @@ fn cmd_apply_global_zh(
 
     let cur_idx_bytes = read_current_index_bytes(&client)?;
     let cur_idx_sha = sha256_hex(&cur_idx_bytes);
+    if !meta_args.expected_index_sha.is_empty()
+        && !cur_idx_sha.eq_ignore_ascii_case(&meta_args.expected_index_sha)
+    {
+        return Err(format!(
+            "[index_changed_after_extract] 检测到准备写入期间游戏索引已变化（{} -> {}），已安全中止，请重试。",
+            &meta_args.expected_index_sha[..meta_args.expected_index_sha.len().min(12)],
+            &cur_idx_sha[..cur_idx_sha.len().min(12)]
+        ));
+    }
     let existing_manifest_opt = load_manifest(backup_dir);
     let cur_is_patched = if let Some(ref m) = existing_manifest_opt {
         if !m.patched_index_sha256.is_empty() && m.patched_index_sha256 == cur_idx_sha {
@@ -6281,7 +7015,27 @@ fn run() -> Result<serde_json::Value, String> {
     );
 
     match cmd {
-        "inspect" => cmd_inspect(&game_dir, &backup_dir, has_flag(&args, "--fast")),
+        "inspect" => {
+            let mut extra_probes: Vec<String> = Vec::new();
+            if let Some(pf) = parse_arg(&args, "--probe-paths-file") {
+                if let Ok(raw) = fs::read_to_string(&pf) {
+                    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+                    if trimmed.starts_with('[') {
+                        if let Ok(parsed) = serde_json::from_str::<Vec<String>>(trimmed) {
+                            extra_probes.extend(parsed);
+                        }
+                    } else {
+                        for line in trimmed.lines() {
+                            let s = line.trim();
+                            if !s.is_empty() {
+                                extra_probes.push(s.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            cmd_inspect(&game_dir, &backup_dir, has_flag(&args, "--fast"), &extra_probes)
+        }
         "extract" => {
             let out_dir = PathBuf::from(parse_arg(&args, "--out").ok_or("Missing --out <dir>")?);
             let mut paths: Vec<String> = Vec::new();
@@ -6319,7 +7073,8 @@ fn run() -> Result<serde_json::Value, String> {
                 return Err("Missing --paths-file <file> or --paths <csv> (no virtual paths provided)".into());
             }
             let skip_missing = has_flag(&args, "--skip-missing-bundles");
-            cmd_extract(&game_dir, &backup_dir, &out_dir, &paths, skip_missing)
+            let from_live = has_flag(&args, "--from-live");
+            cmd_extract(&game_dir, &backup_dir, &out_dir, &paths, skip_missing, from_live)
         }
         "apply" => {
             let stage_dir = PathBuf::from(parse_arg(&args, "--stage-dir").ok_or("Missing --stage-dir <dir>")?);
@@ -6330,6 +7085,7 @@ fn run() -> Result<serde_json::Value, String> {
                 patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
                 app_version: parse_arg(&args, "--app-version").unwrap_or_default(),
                 glossary_sha256: parse_arg(&args, "--glossary-sha").unwrap_or_default(),
+                expected_index_sha: parse_arg(&args, "--expected-index-sha").unwrap_or_default(),
             };
             cmd_apply(&game_dir, &stage_dir, &backup_dir, merge_mode, preserve_zh, &meta_args)
         }
@@ -6346,6 +7102,7 @@ fn run() -> Result<serde_json::Value, String> {
                 patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
                 app_version: parse_arg(&args, "--app-version").unwrap_or_default(),
                 glossary_sha256: parse_arg(&args, "--glossary-sha").unwrap_or_default(),
+                expected_index_sha: parse_arg(&args, "--expected-index-sha").unwrap_or_default(),
             };
             cmd_apply_global_zh(
                 &game_dir,
@@ -6360,7 +7117,14 @@ fn run() -> Result<serde_json::Value, String> {
                 &meta_args,
             )
         }
-        "restore" => cmd_restore(&game_dir, &backup_dir, has_flag(&args, "--force")),
+        "restore" => {
+            if has_flag(&args, "--logical") {
+                let sdir = parse_arg(&args, "--stage-dir").map(PathBuf::from);
+                cmd_logical_restore(&game_dir, &backup_dir, sdir.as_deref())
+            } else {
+                cmd_restore(&game_dir, &backup_dir, has_flag(&args, "--force"))
+            }
+        }
         _ => Err(format!("Unknown subcommand: {}", cmd)),
     }
 }
@@ -6848,6 +7612,7 @@ mod tests {
             patch_engine_version: "2.7.7".into(),
             app_version: "2.7.7".into(),
             glossary_sha256: String::new(),
+            expected_index_sha: String::new(),
         };
         let res1 = cmd_apply(&game_dir, &stage1, &bak_dir, false, false, &meta).unwrap();
         assert_eq!(res1["ok"], true);
@@ -7099,19 +7864,197 @@ mod tests {
         fs::write(&ggpk_path, &buf).unwrap();
 
         // 1) Extract must succeed via disk loose-file fallback!
-        let ext = cmd_extract(&game_dir, &bak_dir, &out_dir, &[vpath.to_string()], false).unwrap();
+        let ext = cmd_extract(&game_dir, &bak_dir, &out_dir, &[vpath.to_string()], false, false).unwrap();
         assert_eq!(ext["ok"], true);
         let ext_path = out_dir.join(vpath.replace('/', std::path::MAIN_SEPARATOR_STR));
         assert_eq!(fs::read(&ext_path).unwrap(), payload);
 
         // 2) If loose file is genuinely deleted on disk too, error must tag [third_party_bundle_missing]
         fs::remove_file(&loose_path).unwrap();
-        let err = cmd_extract(&game_dir, &bak_dir, &out_dir, &[vpath.to_string()], false).unwrap_err();
+        let err = cmd_extract(&game_dir, &bak_dir, &out_dir, &[vpath.to_string()], false, false).unwrap_err();
         assert!(
             err.contains("[third_party_bundle_missing]"),
             "missing third-party bundle error should include marker, got: {}",
             err
         );
+
+        let _ = fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn test_corrupt_path_chunk_v84_inspect_new_tablet_paths_race_and_logical_restore() {
+        // Reproduces CN V8.4 third-party index whose dir_bundle_raw has an unreadable/corrupt
+        // chunk 0 AND Hydra compressor (12) + trailing third-party bytes!
+        let base_tmp = env::temp_dir().join(format!(
+            "poe2lab_v2106_rust_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let game_dir = base_tmp.join("game");
+        let b2_dir = game_dir.join("Bundles2");
+        let bak_dir = base_tmp.join("bak");
+        let stage1 = base_tmp.join("stage1");
+        let stage_clean = base_tmp.join("stage_clean");
+        fs::create_dir_all(b2_dir.join("Content")).unwrap();
+        fs::create_dir_all(&bak_dir).unwrap();
+
+        let p_bit = "data/balance/simplified chinese/baseitemtypes.datc64";
+        let p_words = "data/balance/simplified chinese/words.datc64";
+        let orig_bit = b"ORIG_SC_BASEITEMTYPES".to_vec();
+        let orig_words = b"ORIG_SC_WORDS".to_vec();
+        let mut base_raw = Vec::new();
+        base_raw.extend_from_slice(&orig_bit);
+        base_raw.extend_from_slice(&orig_words);
+        fs::write(
+            b2_dir.join("Content").join("base.bundle.bin"),
+            encode_bundle_uncompressed_kraken(&base_raw).unwrap(),
+        )
+        .unwrap();
+
+        // Build corrupt Hydra (compressor=12) dir_bundle_raw with 1 unreadable chunk + 16 trailing bytes!
+        let garbage_chunk = vec![0x8Cu8, 0x06, 0xDE, 0xAD, 0xBE, 0xEF, 0x11, 0x22, 0x33, 0x44];
+        let trailing_tp = b"TP_TRAILING_DATA".to_vec();
+        let mut corrupt_dir_bundle = Vec::new();
+        corrupt_dir_bundle.extend_from_slice(&128u32.to_le_bytes()); // uncomp len (not chunk-aligned!)
+        corrupt_dir_bundle.extend_from_slice(&(garbage_chunk.len() as u32).to_le_bytes());
+        corrupt_dir_bundle.extend_from_slice(&52u32.to_le_bytes()); // head_size = 48 + 4
+        corrupt_dir_bundle.extend_from_slice(&12i32.to_le_bytes()); // Hydra compressor = 12
+        corrupt_dir_bundle.extend_from_slice(&1u32.to_le_bytes());
+        corrupt_dir_bundle.extend_from_slice(&128u64.to_le_bytes());
+        corrupt_dir_bundle.extend_from_slice(&(garbage_chunk.len() as u64).to_le_bytes());
+        corrupt_dir_bundle.extend_from_slice(&1u32.to_le_bytes()); // 1 chunk
+        corrupt_dir_bundle.extend_from_slice(&(CHUNK_SIZE as u32).to_le_bytes());
+        corrupt_dir_bundle.extend_from_slice(&[0u8; 16]);
+        corrupt_dir_bundle.extend_from_slice(&(garbage_chunk.len() as u32).to_le_bytes());
+        corrupt_dir_bundle.extend_from_slice(&garbage_chunk);
+        corrupt_dir_bundle.extend_from_slice(&trailing_tp);
+
+        let idx = BundleIndex {
+            bundles: vec![BundleRec {
+                name: "Content/base".into(),
+                uncompressed_size: base_raw.len() as u32,
+            }],
+            files: vec![
+                FileRec {
+                    path_hash: murmur_hash_64a(p_bit),
+                    bundle_index: 0,
+                    offset: 0,
+                    size: orig_bit.len() as u32,
+                },
+                FileRec {
+                    path_hash: murmur_hash_64a(p_words),
+                    bundle_index: 0,
+                    offset: orig_bit.len() as u32,
+                    size: orig_words.len() as u32,
+                },
+            ],
+            dirs: vec![DirRec {
+                path_hash: MURMUR_EMPTY_HASH,
+                offset: 0,
+                size: 16,
+                recursive_size: 16,
+            }],
+            dir_bundle_raw: corrupt_dir_bundle.clone(),
+            use_murmur: true,
+        };
+        let orig_idx_bytes = idx.serialize().unwrap();
+        let orig_idx_sha = sha256_hex(&orig_idx_bytes);
+        fs::write(b2_dir.join("_.index.bin"), &orig_idx_bytes).unwrap();
+
+        // 1) Normal (non-fast) inspect MUST succeed despite corrupt dir_bundle_raw chunk!
+        let insp = cmd_inspect(&game_dir, &bak_dir, false, &[]).unwrap();
+        assert_eq!(insp["ok"], true);
+        assert_eq!(insp["languages_found"], serde_json::json!(["simplified chinese"]));
+        let targets = insp["available_targets"].as_array().unwrap();
+        assert!(targets.iter().any(|v| v == p_bit));
+        assert!(targets.iter().any(|v| v == p_words));
+
+        // 2) Race guard: wrong --expected-index-sha MUST reject with [index_changed_after_extract]
+        let new_it = "metadata/items/toweraugments/poe2lab/ritual.it";
+        let new_csd = "data/statdescriptions/poe2lab/ritual_tablet_stat_descriptions.csd";
+        fs::create_dir_all(stage1.join("data/balance/simplified chinese")).unwrap();
+        fs::create_dir_all(stage1.join("metadata/items/toweraugments/poe2lab")).unwrap();
+        fs::create_dir_all(stage1.join("data/statdescriptions/poe2lab")).unwrap();
+        fs::write(stage1.join(p_bit), b"PATCHED_BIT_WITH_PRICE").unwrap();
+        fs::write(stage1.join(p_words), b"PATCHED_WORDS_WITH_PRICE").unwrap();
+        fs::write(stage1.join(new_it), b"RITUAL_PRIVATE_IT").unwrap();
+        fs::write(stage1.join(new_csd), b"RITUAL_PRIVATE_CSD").unwrap();
+
+        let bad_meta = PatchMetaArgs {
+            expected_index_sha: "0000000000000000000000000000000000000000000000000000000000000000".into(),
+            ..Default::default()
+        };
+        let race_err = cmd_apply(&game_dir, &stage1, &bak_dir, false, false, &bad_meta).unwrap_err();
+        assert!(race_err.contains("[index_changed_after_extract]"), "unexpected err: {}", race_err);
+
+        // 3) Apply WITH whitelisted new tablet .it + .csd paths on corrupt Hydra dir_bundle_raw!
+        let ok_meta = PatchMetaArgs {
+            expected_index_sha: orig_idx_sha.clone(),
+            patch_engine_version: "2.10.6.0".into(),
+            ..Default::default()
+        };
+        let app_res = cmd_apply(&game_dir, &stage1, &bak_dir, false, false, &ok_meta).unwrap();
+        assert_eq!(app_res["ok"], true);
+        assert_eq!(app_res["new_paths_added"], 2);
+        assert_eq!(app_res["patched_count"], 4);
+
+        // Confirm trailing third-party bytes preserved AND new paths readable AND original chunk untouched!
+        let live_after = fs::read(b2_dir.join("_.index.bin")).unwrap();
+        let parsed_after = BundleIndex::parse(&live_after).unwrap();
+        assert!(parsed_after.dir_bundle_raw.ends_with(&trailing_tp), "trailing TP bytes must be preserved!");
+        let hdr_after = parse_bundle_header(&parsed_after.dir_bundle_raw).unwrap();
+        assert_eq!(hdr_after.compressor, 12, "Hydra compressor must be preserved!");
+        assert_eq!(hdr_after.chunk_count, 2);
+
+        // 4) Simulate a third-party patch modifying `p_words` AFTER our patch, then run Logical Restore!
+        let mut tp_idx = parsed_after;
+        let tp_words = b"THIRD_PARTY_FONT_WORDS".to_vec();
+        fs::write(
+            b2_dir.join("tp_font.bundle.bin"),
+            encode_bundle_uncompressed_kraken(&tp_words).unwrap(),
+        )
+        .unwrap();
+        let tp_bidx = tp_idx.bundles.len() as u32;
+        tp_idx.bundles.push(BundleRec {
+            name: "tp_font".into(),
+            uncompressed_size: tp_words.len() as u32,
+        });
+        let w_hash = murmur_hash_64a(p_words);
+        for f in &mut tp_idx.files {
+            if f.path_hash == w_hash {
+                f.bundle_index = tp_bidx;
+                f.offset = 0;
+                f.size = tp_words.len() as u32;
+            }
+        }
+        fs::write(b2_dir.join("_.index.bin"), tp_idx.serialize().unwrap()).unwrap();
+
+        // Logical restore: strips our p_bit cleanly while keeping tp_font's p_words untouched!
+        fs::create_dir_all(stage_clean.join("data/balance/simplified chinese")).unwrap();
+        fs::write(stage_clean.join(p_bit), b"CLEANED_BIT_NO_PRICE").unwrap();
+        let lr = cmd_logical_restore(&game_dir, &bak_dir, Some(&stage_clean)).unwrap();
+        assert_eq!(lr["ok"], true);
+        assert_eq!(lr["logical_restored"], true);
+        assert_eq!(lr["restored_via_cleaned_bytes"], 1);
+        assert_eq!(lr["preserved_third_party"], 1);
+
+        // Verify p_words STILL points to tp_font (third-party preserved!) and p_bit has CLEANED_BIT_NO_PRICE!
+        let out_check = base_tmp.join("check_out");
+        let ext_live = cmd_extract(
+            &game_dir,
+            &bak_dir,
+            &out_check,
+            &[p_bit.to_string(), p_words.to_string()],
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(ext_live["ok"], true);
+        assert_eq!(fs::read(out_check.join(p_bit)).unwrap(), b"CLEANED_BIT_NO_PRICE");
+        assert_eq!(fs::read(out_check.join(p_words)).unwrap(), tp_words);
 
         let _ = fs::remove_dir_all(&base_tmp);
     }

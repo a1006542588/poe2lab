@@ -703,6 +703,11 @@
               <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.openPatchConflictFromStatus()">查看详情弹窗</button>
               <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.cancelPatchConflict()">取消（不改动）</button>
             </div>
+            <div class="pp-conflict-inline-actions" id="pp-restore-choice-actions" hidden>
+              <button type="button" class="btn btn-cyan btn-sm" onclick="PoE2OverlayUI.resolveRestoreConflict('logical')">🧹 仅卸载物价层（保留后装第三方补丁）</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.resolveRestoreConflict('force_physical')">⚡ 强制恢复原版备份（清除全部补丁）</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.cancelRestoreConflict()">取消（不改动）</button>
+            </div>
           </div>
 
           <!-- Preserved Legacy Alias Inputs (Synced Automatically for Zero-Regression) -->
@@ -1152,6 +1157,81 @@
                   <div class="pp-curr-chips" id="pp-curr-preview-chips"></div>
                   <div class="dim" style="font-size:11.5px;line-height:1.45">
                     同步生效于：地面/背包通货、暗金、预兆、熔炉印记、碑牌词缀区间价，以及引路石/碑牌左下角重绘图标底价。修改后点顶栏「仅刷市价」2 秒即生效。
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- v2.10.6.0 Dynamic 5-Tier True-Color Palette & 8-Tablet Isolation Studio -->
+            <section class="card pp-palette-studio" id="pp-color-palette-studio" aria-label="动态 5 档真彩色物价与 8 大碑牌隔离">
+              <div class="pp-curr-head" style="margin-bottom:10px">
+                <div class="pp-curr-title-wrap">
+                  <span style="font-size:15px" aria-hidden="true">🎨</span>
+                  <span class="pp-curr-title">动态 5 档真彩色物价 · 8 碑牌独立模板隔离</span>
+                  <span class="pp-new-tag">v2.10.6</span>
+                </div>
+                <div class="row" style="gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-cyan btn-sm" id="btn-pp-open-palette" onclick="PoE2OverlayUI.openPricePaletteModal()">🎨 自定义 5 档色板</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetPricePaletteAll()">恢复原生 5 色</button>
+                </div>
+              </div>
+
+              <div class="pp-palette-swatches" id="pp-palette-swatch-bar" aria-label="当前 5 档物价配色实时预览"></div>
+
+              <div class="pp-pal-toggle-grid">
+                <label class="pp-toggle-row" title="按当前赛季全市场对数分位数 + 实时汇率自动为通货/暗金/碑牌/引路石价签分 5 档着色，顶价 D 显示上红下金渐变">
+                  <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-colorize-names" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">物品名动态 5 档真彩色</div>
+                    <div class="pp-toggle-desc">E 原色 → C 冰蓝 → 高 C 幻紫 → D 耀金 → T0 顶价红金渐变</div>
+                  </div>
+                </label>
+
+                <label class="pp-toggle-row" title="独立控制 8 大碑牌词缀价格是否上色（关闭时保留纯白清晰价签，与物品名互不干扰）">
+                  <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-colorize-tablet-affixes" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">碑牌词缀价格独立着色</div>
+                    <div class="pp-toggle-desc">按每张碑牌分底材词缀行情同步 5 档着色</div>
+                  </div>
+                </label>
+
+                <label class="pp-toggle-row" title="为裂隙/先祖/迷雾/仪式/辐照/霸主/深渊/神庙 8 种碑牌分别生成私有 .it 模板与私有 .csd，彻底不改公共词缀表且强制保护英文原名零改动">
+                  <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-tablet-isolated" checked onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">8 大碑牌独立模板隔离（推荐）</div>
+                    <div class="pp-toggle-desc">共享词缀按 8 种底材独立显真价 · 不改公共词缀表 · 不碰英文原名</div>
+                  </div>
+                </label>
+
+                <label class="pp-toggle-row" title="传奇暗金改用 PoE2 原生 [<color>{价格}|原名] 紧凑链接，防止长暗金名缩字且兼容 Ctrl+C 查价自动还原">
+                  <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-unique-markup" onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">暗金紧凑 [价|名] 链接格式</div>
+                    <div class="pp-toggle-desc">兼容第三方查价剥离，长暗金名更防缩字</div>
+                  </div>
+                </label>
+
+                <label class="pp-toggle-row" title="隐藏普通混沌石自身冗余的 =1C 标价（高阶/完美混沌石与自定义单价仍完整保留）">
+                  <input type="checkbox" role="switch" class="pp-switch pp-switch-sm" id="pp-hide-chaos-self" onchange="PoE2OverlayUI.onPatchOptionChanged()" />
+                  <div class="pp-toggle-copy">
+                    <div class="pp-toggle-title">隐藏混沌石冗余 =1C 标价</div>
+                    <div class="pp-toggle-desc">仅隐藏普通混沌石本身，保留高阶/完美混沌石</div>
+                  </div>
+                </label>
+
+                <div class="pp-toggle-row pp-tab-sub-toggles">
+                  <div class="pp-toggle-copy" style="width:100%">
+                    <div class="pp-toggle-title" style="margin-bottom:5px">碑牌显价细项拆分开关</div>
+                    <div class="row" style="gap:14px;flex-wrap:wrap">
+                      <label class="row" style="gap:6px;cursor:pointer;font-size:12px">
+                        <input type="checkbox" id="pp-inc-tablet-base" checked style="width:auto;accent-color:#D8A85A" onchange="PoE2OverlayUI.onTabletSubToggleChanged()" />
+                        <span>碑牌底材与暗金价</span>
+                      </label>
+                      <label class="row" style="gap:6px;cursor:pointer;font-size:12px">
+                        <input type="checkbox" id="pp-inc-tablet-affix" checked style="width:auto;accent-color:#D8A85A" onchange="PoE2OverlayUI.onTabletSubToggleChanged()" />
+                        <span>碑牌词缀实盘价</span>
+                      </label>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2351,6 +2431,29 @@
         <div class="row-between" style="padding-top:4px">
           <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.closeCnGuideModal();PoE2OverlayUI.switchTab('settings')">前往双服与热键设置</button>
           <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.closeCnGuideModal()">我知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom 5-Tier Price Color Palette Modal (v2.10.6.0) -->
+  <div class="ov-modal-backdrop" id="modal-price-palette" hidden onclick="if(event.target===this)PoE2OverlayUI.closePricePaletteModal()">
+    <div class="ov-modal" style="max-width:620px" role="dialog" aria-modal="true" aria-labelledby="pp-pal-modal-title">
+      <div class="ov-modal-hdr">
+        <strong id="pp-pal-modal-title">🎨 自定义 5 档物价动态真彩色调色盘</strong>
+        <button type="button" class="win-btn" onclick="PoE2OverlayUI.closePricePaletteModal()" aria-label="关闭">✕</button>
+      </div>
+      <div class="ov-modal-body stack" style="gap:10px">
+        <div class="muted" style="font-size:12px;line-height:1.55">
+          每档可留 <strong>原生默认 (auto)</strong>，或点色块 / 输入 6 位 HEX 色值（如 <code>#FF5533</code>）写入游戏原生 <code>&lt;rgb(r,g,b)&gt;</code> 真彩色。右侧同时预览暗黑装备卡与浅色通货交易所底色可读性。
+        </div>
+        <div id="pp-pal-modal-rows" class="stack" style="gap:8px"></div>
+        <div class="row-between" style="padding-top:6px;border-top:1px solid var(--border-subtle)">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.resetPricePaletteAll(true)">全部恢复原生 5 色</button>
+          <div class="row" style="gap:8px">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="PoE2OverlayUI.closePricePaletteModal()">取消</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="PoE2OverlayUI.savePricePaletteModal()">保存色板设置</button>
+          </div>
         </div>
       </div>
     </div>
