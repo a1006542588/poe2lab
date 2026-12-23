@@ -607,6 +607,12 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
             entry["buy1"] = round(float(it.get("buy1") or 0.0), 4)
         if it.get("sell1") is not None:
             entry["sell1"] = round(float(it.get("sell1") or 0.0), 4)
+        if it.get("sell_avg_12h") is not None:
+            entry["sell_avg_12h"] = round(float(it.get("sell_avg_12h") or 0.0), 4)
+        if it.get("buy_avg_12h") is not None:
+            entry["buy_avg_12h"] = round(float(it.get("buy_avg_12h") or 0.0), 4)
+        if it.get("price_basis"):
+            entry["price_basis"] = str(it.get("price_basis")).strip()
         if it.get("change_pct") is not None:
             try:
                 entry["change_pct"] = round(float(it.get("change_pct")), 2)
@@ -644,6 +650,11 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
             snap["quarantined_count"] = max(0, int(payload.get("quarantined_count") or 0))
         except Exception:
             snap["quarantined_count"] = 0
+    if payload.get("repaired_count") is not None:
+        try:
+            snap["repaired_count"] = max(0, int(payload.get("repaired_count") or 0))
+        except Exception:
+            snap["repaired_count"] = 0
     CN_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     CN_CACHE_PATH.write_text(json.dumps(snap, ensure_ascii=False, indent=2), encoding="utf-8")
     _CN_MEM_CACHE = snap
