@@ -1,9 +1,13 @@
 [package]
 name = "poe2lab-desktop"
-version = "3.0.0"
+version = "3.0.1"
 description = "PoE2 Lab Desktop Overlay v3 — Pure Rust Tauri v2 Runtime"
 authors = ["PoE2 Lab"]
 edition = "2021"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
 
 [lib]
 name = "poe2lab_desktop_lib"

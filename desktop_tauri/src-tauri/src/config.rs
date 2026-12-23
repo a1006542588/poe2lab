@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-pub const APP_VERSION: &str = "3.0.0";
+pub const APP_VERSION: &str = "3.0.1";
 pub const APP_NAME: &str = "PoE2LabOverlay";
 pub const DEFAULT_SERVER_URL: &str = "https://poe2lab.cc";
 

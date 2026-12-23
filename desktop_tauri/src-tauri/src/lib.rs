@@ -951,6 +951,14 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         format!("loaded={hk_ok}"),
     );
 
+    // 8. CRITICAL: Verify Tauri v2 custom-protocol is active (frontend dist/ embedded, NEVER dev localhost:5173!)
+    let custom_proto_ok = !cfg!(dev);
+    push_check(
+        "embedded_frontend_custom_protocol",
+        custom_proto_ok,
+        format!("cfg_dev={} embedded_dist={}", cfg!(dev), custom_proto_ok),
+    );
+
     let report = json!({
         "ok": all_ok,
         "version": env!("CARGO_PKG_VERSION"),
