@@ -303,8 +303,34 @@ async fn notifications_list(
 }
 
 #[tauri::command]
-async fn check_desktop_manifest(state: State<'_, AppState>) -> Result<ManifestCheckResult, String> {
-    Ok(state.auth.check_desktop_manifest().await)
+async fn check_desktop_manifest(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> Result<ManifestCheckResult, String> {
+    Ok(state
+        .auth
+        .check_desktop_manifest(force.unwrap_or(true))
+        .await)
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let res = state.auth.download_and_install_update(&app).await?;
+    // Gracefully release hotkey hook & exit shortly after launching the silent installer
+    // so Inno Setup can seamlessly overwrite PoE2LabOverlay.exe and relaunch it.
+    let app_exit = app.clone();
+    let hk = state.hotkeys.clone();
+    let lw = state.log_watcher.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        hk.stop();
+        lw.stop();
+        app_exit.exit(0);
+    });
+    Ok(res)
 }
 
 #[tauri::command]
@@ -794,6 +820,7 @@ pub fn run() {
             wishes_vote,
             notifications_list,
             check_desktop_manifest,
+            download_and_install_update,
             open_poesessid_login_window,
             cancel_poesessid_login,
             verify_and_save_poesessid,

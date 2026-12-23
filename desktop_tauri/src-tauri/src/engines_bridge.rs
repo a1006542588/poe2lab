@@ -1910,6 +1910,7 @@ pub async fn patch_apply_bundle(
         }
         if bundle_cfg.apply_tablet_isolation {
             req_vpaths.push("data/statdescriptions/tablet_stat_descriptions.csd".to_string());
+            req_vpaths.push("metadata/items/toweraugments/toweraugment.it".to_string());
         }
         if any_qol {
             for tbl_name in [
@@ -2073,14 +2074,19 @@ pub async fn patch_apply_bundle(
             }
         }
 
-        // 3B. 8-Tablet Independent .it + Private .csd
+        // 3B. 8-Tablet Independent .it (cloned from vanilla PoE2 1.0 version 3 toweraugment.it) + Private .csd
         if bundle_cfg.apply_tablet_isolation {
             if let Some(orig_tab_csd) =
                 read_extracted("data/statdescriptions/tablet_stat_descriptions.csd")
             {
+                let orig_tab_it = read_extracted("metadata/items/toweraugments/toweraugment.it");
                 let per_tab = parse_tablet_prices_map(&tablet_prices_json);
-                let tab_files =
-                    build_isolated_tablet_resources(&orig_tab_csd, &per_tab, &thresholds);
+                let tab_files = build_isolated_tablet_resources(
+                    &orig_tab_csd,
+                    orig_tab_it.as_deref(),
+                    &per_tab,
+                    &thresholds,
+                );
                 for (vp, bytes) in tab_files {
                     write_staged(&vp, &bytes)?;
                     tablet_files_built += 1;
@@ -2372,6 +2378,7 @@ pub async fn patch_sync_prices_only(
         let loc_vp = format!("data/balance/{lang_sub}/baseitemtypes.datc64");
         let en_vp = "data/balance/baseitemtypes.datc64".to_string();
         let tab_vp = "data/statdescriptions/tablet_stat_descriptions.csd".to_string();
+        let tab_it_vp = "metadata/items/toweraugments/toweraugment.it".to_string();
 
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
         let work_dir = make_temp_work_dir("price_sync")?;
@@ -2382,7 +2389,7 @@ pub async fn patch_sync_prices_only(
         emit_patch_progress(&app_bg, 30, "extract", "极速提取物价基准表与碑牌描述...", "running");
         let _ = client.extract(
             &extract_dir,
-            &[loc_vp.clone(), en_vp.clone(), tab_vp.clone()],
+            &[loc_vp.clone(), en_vp.clone(), tab_vp.clone(), tab_it_vp.clone()],
             true,
             |_| {},
         )?;
@@ -2420,9 +2427,16 @@ pub async fn patch_sync_prices_only(
         }
 
         let tab_path = extract_dir.join(tab_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let tab_it_path = extract_dir.join(tab_it_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
         if let Ok(raw_tab) = fs::read(&tab_path) {
+            let orig_tab_it = fs::read(&tab_it_path).ok();
             let per_tab = parse_tablet_prices_map(&tablet_prices_json);
-            let files = build_isolated_tablet_resources(&raw_tab, &per_tab, &thresholds);
+            let files = build_isolated_tablet_resources(
+                &raw_tab,
+                orig_tab_it.as_deref(),
+                &per_tab,
+                &thresholds,
+            );
             for (vp, bytes) in files {
                 let dst = stage_dir.join(vp.replace('/', std::path::MAIN_SEPARATOR_STR));
                 if let Some(p) = dst.parent() {

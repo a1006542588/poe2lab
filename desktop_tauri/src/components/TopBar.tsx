@@ -16,14 +16,19 @@ import type { Realm } from '../types/ipc';
 
 export function TopBar() {
   const {
+    appVersion,
     config,
     market,
     auth,
+    updateInfo,
+    checkingUpdate,
     poesessidWaitingRealm,
     startOneClickPoesessid,
     patchConfig,
     setOnboardingOpen,
     setLoginModalOpen,
+    setUpdateModalOpen,
+    checkForUpdates,
     openAffixEncyclopedia,
     pushToast,
   } = useAppStore();
@@ -141,6 +146,34 @@ export function TopBar() {
         >
           <IconCompass size={13} />
           <span>新手引导</span>
+        </button>
+
+        <button
+          type="button"
+          class={`top-pill ${updateInfo?.has_update ? 'gold' : ''}`}
+          style={
+            updateInfo?.has_update
+              ? { borderColor: 'var(--gold)', color: 'var(--gold)', fontWeight: 700 }
+              : undefined
+          }
+          onClick={() => {
+            setUpdateModalOpen(true);
+            checkForUpdates(true);
+          }}
+          title={
+            updateInfo?.has_update
+              ? `发现新版本 v${updateInfo.latest_version}，点击一键自动升级`
+              : `当前版本 v${appVersion}，点击检查更新`
+          }
+        >
+          {updateInfo?.has_update && <span class="dot dot-ok" />}
+          <span>
+            {checkingUpdate
+              ? '检测更新...'
+              : updateInfo?.has_update
+              ? `⬆ 升级 v${updateInfo.latest_version}`
+              : `v${appVersion} 更新`}
+          </span>
         </button>
 
         <div class="win-ctrl-group">

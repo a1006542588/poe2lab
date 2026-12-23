@@ -19,9 +19,16 @@ const HOTKEY_LABELS: Array<{ key: string; name: string }> = [
 
 export function SettingsPage() {
   const {
+    appVersion,
     config,
     auth,
     hotkeyStats,
+    updateInfo,
+    checkingUpdate,
+    updatingApp,
+    updateProgress,
+    checkForUpdates,
+    startOneClickUpdate,
     poesessidWaitingRealm,
     startOneClickPoesessid,
     cancelOneClickPoesessid,
@@ -35,7 +42,6 @@ export function SettingsPage() {
   const [showManual, setShowManual] = useState(false);
   const [installs, setInstalls] = useState<GameInstallation[]>([]);
   const [backups, setBackups] = useState<PatchBackupEntry[]>([]);
-  const [updateMsg, setUpdateMsg] = useState('');
 
   useEffect(() => {
     api.detectGameInstallations().then(setInstalls).catch(() => {});
@@ -375,22 +381,45 @@ export function SettingsPage() {
             </button>
             <button
               type="button"
-              class="btn btn-sm btn-primary"
-              onClick={async () => {
-                const m = await api.checkDesktopManifest();
-                const msg = m?.has_update
-                  ? `发现新版本 v${m.latest_version}（当前 v${m.current_version}）`
-                  : `当前已是最新版本 v${m?.current_version || '3.0.0'}`;
-                setUpdateMsg(msg);
-                pushToast(msg, 'ok');
-              }}
+              class="btn btn-sm"
+              disabled={checkingUpdate || updatingApp}
+              onClick={() => checkForUpdates(true)}
             >
-              检查版本更新
+              {checkingUpdate ? '检测中...' : '检查版本更新'}
             </button>
+            {updateInfo?.ok && updateInfo?.has_update && (
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                disabled={updatingApp}
+                onClick={startOneClickUpdate}
+              >
+                {updatingApp ? '正在升级...' : `一键升级至 v${updateInfo.latest_version}`}
+              </button>
+            )}
           </div>
         </div>
 
-        {updateMsg && <div class="notice notice-ok">{updateMsg}</div>}
+        {updateInfo && (
+          <div class={`notice ${!updateInfo.ok ? 'notice-danger' : 'notice-ok'}`}>
+            {!updateInfo.ok
+              ? `检查更新失败：${updateInfo.error || '无法连接服务器'}`
+              : updateInfo.has_update
+              ? `发现新版本 v${updateInfo.latest_version}（当前 v${updateInfo.current_version}），点击右侧「一键升级」即可自动下载并无缝覆盖更新！`
+              : `当前已是最新版本 v${updateInfo.current_version || appVersion}`}
+          </div>
+        )}
+        {updatingApp && updateProgress && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-2)' }}>
+              <span>{updateProgress.message}</span>
+              <span class="tabular" style={{ color: 'var(--gold)' }}>{updateProgress.percent}%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" style={{ width: `${Math.max(5, updateProgress.percent)}%` }} />
+            </div>
+          </div>
+        )}
 
         {backups.length > 0 ? (
           <table class="data-table">

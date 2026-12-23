@@ -779,12 +779,21 @@ export const api = {
   wishesVote: (wishId: number) =>
     safeInvoke<any>('wishes_vote', { wishId }, () => ({ ok: true, message: '已为该提案 +1 助力！' })),
 
-  checkDesktopManifest: () =>
-    safeInvoke<any>('check_desktop_manifest', undefined, () => ({
+  checkDesktopManifest: (force = true) =>
+    safeInvoke<any>('check_desktop_manifest', { force }, () => ({
       ok: true,
-      current_version: '3.0.0',
-      latest_version: '3.0.0',
+      current_version: '3.0.4',
+      latest_version: '3.0.4',
       has_update: false,
+      manifest: null,
+      error: null,
+    })),
+
+  downloadAndInstallUpdate: () =>
+    safeInvoke<any>('download_and_install_update', undefined, () => ({
+      ok: true,
+      version: '3.0.4',
+      message: '已启动自动升级程序！',
     })),
 
   openPoesessidLoginWindow: (realm: Realm) =>

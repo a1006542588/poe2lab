@@ -69,3 +69,4 @@ Name: "{autodesktop}\流放实验室桌面悬浮助手"; Filename: "{app}\PoE2La
 
 [Run]
 Filename: "{app}\PoE2LabOverlay.exe"; Description: "立即启动 流放实验室桌面悬浮助手 v3.0"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\PoE2LabOverlay.exe"; Flags: nowait skipifnotsilent

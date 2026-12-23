@@ -3,6 +3,7 @@ import { AppStoreProvider, useAppStore, type MainNavId } from './state/appStore'
 import { TopBar } from './components/TopBar';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { LoginModal } from './components/LoginModal';
+import { UpdateModal } from './components/UpdateModal';
 import { ToastHost } from './components/UiKit';
 import { IconGlobe, IconRocket, IconSettings, IconSwords, IconWrench } from './components/Icons';
 import { OneClickCenterPage } from './pages/OneClickCenterPage';
@@ -79,7 +80,19 @@ const NAV_ITEMS: Array<{
 ];
 
 function MainWorkstation() {
-  const { activeNav, setActiveNav, hotkeyStats, logSnapshot, toasts, dismissToast } = useAppStore();
+  const {
+    appVersion,
+    activeNav,
+    setActiveNav,
+    hotkeyStats,
+    logSnapshot,
+    updateInfo,
+    checkingUpdate,
+    setUpdateModalOpen,
+    checkForUpdates,
+    toasts,
+    dismissToast,
+  } = useAppStore();
 
   return (
     <div class="app-shell">
@@ -119,8 +132,26 @@ function MainWorkstation() {
                 {logSnapshot?.watching ? '监听中' : '未连接'}
               </span>
             </div>
+            <button
+              type="button"
+              class={`btn btn-sm ${updateInfo?.has_update ? 'btn-primary' : ''}`}
+              style={{ width: '100%', marginTop: 4, justifyContent: 'space-between', padding: '6px 10px' }}
+              onClick={() => {
+                setUpdateModalOpen(true);
+                checkForUpdates(true);
+              }}
+            >
+              <span class="mono" style={{ fontSize: 11.5 }}>v{appVersion}</span>
+              <span style={{ fontSize: 11.5, fontWeight: 600 }}>
+                {checkingUpdate
+                  ? '检测中...'
+                  : updateInfo?.has_update
+                  ? `⬆ 升级 v${updateInfo.latest_version}`
+                  : '检查一键更新'}
+              </span>
+            </button>
             <div style={{ padding: '2px 6px', fontSize: 11, color: 'var(--text-3)' }}>
-              PoE2 Lab v3.0 · F9 随时显隐
+              F9 随时显隐主窗口
             </div>
           </div>
         </aside>
@@ -138,6 +169,7 @@ function MainWorkstation() {
 
       <OnboardingWizard />
       <LoginModal />
+      <UpdateModal />
       <ToastHost toasts={toasts} onDismiss={dismissToast} />
     </div>
   );

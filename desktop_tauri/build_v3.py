@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.0.3"
+APP_VERSION = "3.0.4"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.0.3 彻底根治新手向导「一键应用并进入流放实验室」卡死 (未响应) 与桌面端多处加载卡顿：① 全量后台异步化：将掉落过滤安装（112 条女声音效部署）、字体扫描、19,940 条词缀检索、游戏目录扫描、物价/市集联想等全部重 I/O 命令迁至后台线程池，主 UI 线程零阻塞，且相同语音包支持智能秒跳不重复拷盘；② 彻底修复双线程并发创建「常驻透明物价条」与跨线程 Win32 SetWindowPos/SetWindowLongPtr 死锁、托盘菜单主线程建窗死锁及 bundle_tool 管道缓冲死锁；③ 启动提速 & 丝滑加载：首屏各模块独立并行水合、大型词缀/市集/字体索引后台无感预热，新增新手向导 Step 3 实时部署进度条与词缀百科分批渲染、修复 Alt+S 中文市集物品与词缀联想词条显示！"
+    "v3.0.4 紧急修复打补丁后进游戏报错「Error: Version 2 type files are no longer supported!」+ 全面升级应用内一键自动更新：① 8 大先驱碑牌独立底材 `.it` 模板彻底升级为直接克隆原版客户端 PoE2 1.0 `version 3` 模板，并安全扁平化碑牌 CSD 内嵌词条括号，彻底杜绝进游戏报错闪退（此前已报错的玩家升级后点一次「一键安装补丁」即可自动覆盖修复）；② 彻底修复检查更新因 ETag 304 缓存导致旧版误报「当前已是最新版本」的缺陷，新增纯 Rust 流式下载 + SHA-256 校验 + 静默原地升级并自动重启能力；③ 将一键更新入口置顶至顶栏与左侧底栏，启动自动检测新版并同步升级官网至 v3.0 展示！"
 )
 
 

@@ -22,7 +22,27 @@ export interface ToastMsg {
   text: string;
 }
 
+export interface UpdateProgressEvent {
+  stage: string;
+  percent: number;
+  downloaded_mb: number;
+  total_mb: number;
+  message: string;
+}
+
+export interface ManifestCheckState {
+  ok: boolean;
+  not_modified?: boolean;
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  manifest?: any;
+  etag?: string | null;
+  error?: string | null;
+}
+
 export interface AppStoreValue {
+  appVersion: string;
   config: AppConfig | null;
   market: MarketUpdatedPayload | null;
   auth: AuthState | null;
@@ -30,6 +50,14 @@ export interface AppStoreValue {
   patchProgress: PatchProgressEvent | null;
   expeditionPlan: ExpeditionBoardPlan | null;
   hotkeyStats: any;
+  updateInfo: ManifestCheckState | null;
+  checkingUpdate: boolean;
+  updatingApp: boolean;
+  updateProgress: UpdateProgressEvent | null;
+  updateModalOpen: boolean;
+  setUpdateModalOpen: (open: boolean) => void;
+  checkForUpdates: (manual?: boolean) => Promise<ManifestCheckState | null>;
+  startOneClickUpdate: () => Promise<void>;
   activeNav: MainNavId;
   setActiveNav: (nav: MainNavId) => void;
   workshopTab: WorkshopSubTabId;
@@ -55,6 +83,7 @@ const AppStoreCtx = createContext<AppStoreValue | null>(null);
 let toastSeq = 1;
 
 export function AppStoreProvider({ children }: { children: ComponentChildren }) {
+  const [appVersion, setAppVersion] = useState('3.0.4');
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [market, setMarket] = useState<MarketUpdatedPayload | null>(null);
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -62,6 +91,11 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
   const [patchProgress, setPatchProgress] = useState<PatchProgressEvent | null>(null);
   const [expeditionPlan, setExpeditionPlan] = useState<ExpeditionBoardPlan | null>(null);
   const [hotkeyStats, setHotkeyStats] = useState<any>(null);
+  const [updateInfo, setUpdateInfo] = useState<ManifestCheckState | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updatingApp, setUpdatingApp] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [activeNav, setActiveNav] = useState<MainNavId>('oneclick');
   const [workshopTab, setWorkshopTab] = useState<WorkshopSubTabId>('patch');
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -153,6 +187,60 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
     setWorkshopTab('affix');
   }, []);
 
+  const checkForUpdates = useCallback(
+    async (manual = true): Promise<ManifestCheckState | null> => {
+      setCheckingUpdate(true);
+      try {
+        const res: ManifestCheckState = await api.checkDesktopManifest(manual);
+        setUpdateInfo(res);
+        if (res?.current_version) setAppVersion(res.current_version);
+        if (!res?.ok) {
+          if (manual) pushToast(res?.error || '检查更新失败，请检查网络连接', 'err');
+        } else if (res.has_update) {
+          pushToast(
+            `发现新版本 v${res.latest_version}（当前 v${res.current_version}），点击顶部或左下角即可一键升级！`,
+            'ok',
+          );
+        } else if (manual) {
+          pushToast(`当前已是最新版本 v${res.current_version}`, 'ok');
+        }
+        return res;
+      } catch (err: any) {
+        const fallback: ManifestCheckState = {
+          ok: false,
+          current_version: appVersion,
+          latest_version: appVersion,
+          has_update: false,
+          error: String(err),
+        };
+        setUpdateInfo(fallback);
+        if (manual) pushToast(`检查更新失败：${String(err)}`, 'err');
+        return fallback;
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [appVersion, pushToast],
+  );
+
+  const startOneClickUpdate = useCallback(async () => {
+    setUpdatingApp(true);
+    setUpdateProgress({
+      stage: 'checking',
+      percent: 3,
+      downloaded_mb: 0,
+      total_mb: 0,
+      message: '正在准备下载官方升级包...',
+    });
+    try {
+      const res = await api.downloadAndInstallUpdate();
+      pushToast(res?.message || '安装包校验通过，正在自动升级重启...', 'ok');
+    } catch (err: any) {
+      pushToast(`自动升级失败：${String(err)}`, 'err');
+      setUpdatingApp(false);
+    }
+  }, [pushToast]);
+
   useEffect(() => {
     let mounted = true;
     // Hydrate each startup IPC independently so no single slow I/O blocks initial UI paint!
@@ -170,7 +258,23 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
     api.authGetCached().then((cachedAuth) => mounted && setAuth(cachedAuth)).catch(() => {});
     api.getLogSnapshot().then((logs) => mounted && setLogSnapshot(logs)).catch(() => {});
     api.getHotkeyStats().then((hk) => mounted && setHotkeyStats(hk)).catch(() => {});
+    api.getAppInfo().then((info) => mounted && info?.version && setAppVersion(info.version)).catch(() => {});
     api.authRefreshMe().then((st) => mounted && setAuth(st)).catch(() => {});
+
+    // Silent background update check 2.2s after launch so users immediately see an update pill!
+    const updateTimer = window.setTimeout(() => {
+      if (!mounted) return;
+      api
+        .checkDesktopManifest(false)
+        .then((res: ManifestCheckState) => {
+          if (!mounted) return;
+          setUpdateInfo(res);
+          if (res?.ok && res?.has_update) {
+            pushToast(`发现新版本 v${res.latest_version}，点击顶部或左下角即可一键升级！`, 'ok');
+          }
+        })
+        .catch(() => {});
+    }, 2200);
 
     const unlisteners: Array<() => void> = [];
     const bind = async <T,>(evt: string, fn: (p: T) => void) => {
@@ -200,6 +304,7 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
       }
     });
     bind<PatchProgressEvent>('patch-progress', (p) => setPatchProgress(p));
+    bind<UpdateProgressEvent>('update-progress', (p) => setUpdateProgress(p));
     bind<any>('expedition-result', (ev) => {
       const plan = ev?.plan ?? ev;
       if (plan && Array.isArray(plan.decisions)) setExpeditionPlan(plan);
@@ -223,6 +328,7 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
 
     return () => {
       mounted = false;
+      window.clearTimeout(updateTimer);
       window.removeEventListener('keydown', onKeyDown);
       unlisteners.forEach((u) => u());
     };
@@ -231,6 +337,7 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
   return (
     <AppStoreCtx.Provider
       value={{
+        appVersion,
         config,
         market,
         auth,
@@ -238,6 +345,14 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
         patchProgress,
         expeditionPlan,
         hotkeyStats,
+        updateInfo,
+        checkingUpdate,
+        updatingApp,
+        updateProgress,
+        updateModalOpen,
+        setUpdateModalOpen,
+        checkForUpdates,
+        startOneClickUpdate,
         activeNav,
         setActiveNav,
         workshopTab,

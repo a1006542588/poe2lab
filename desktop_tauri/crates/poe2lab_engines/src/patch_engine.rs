@@ -817,13 +817,54 @@ pub fn clean_tablet_inherits_in_baseitems(raw: &[u8]) -> Result<(Vec<u8>, usize)
     Ok((tbl.to_bytes(), changed))
 }
 
-/// Builds 8 independent `.it` templates + 8 private `.csd` files with per-tablet live prices (supports all 227 quotes!).
+pub const ORIGINAL_TABLET_IT_VPATH: &str = "metadata/items/toweraugments/toweraugment.it";
+
+/// Fallback PoE2 1.0 `version 3` template matching vanilla `metadata/items/toweraugments/toweraugment.it`.
+const FALLBACK_TABLET_IT_V3_TEMPLATE: &str = concat!(
+    "version 3\r\n",
+    "abstract\r\n",
+    "extends \"Metadata/Items/Item\"\r\n",
+    "\r\n",
+    "Base\r\n",
+    "{\r\n",
+    "\tdescription_text = \"ItemDescriptionPrecursorTablet\"\r\n",
+    "\ttag = \"tower_augment\"\r\n",
+    "}\r\n",
+    "\r\n",
+    "LocalStats\r\n",
+    "{\r\n",
+    "}\r\n",
+    "\r\n",
+    "Mods\r\n",
+    "{\r\n",
+    "\tstat_description_list = \"Data/StatDescriptions/tablet_stat_descriptions.csd\"\r\n",
+    "\tenable_rarity = \"normal\"\r\n",
+    "\tenable_rarity = \"magic\"\r\n",
+    "\tenable_rarity = \"rare\"\r\n",
+    "\tenable_rarity = \"unique\"\r\n",
+    "}\r\n",
+);
+
+/// Builds 8 independent `.it` templates + 8 private `.csd` files with per-tablet live prices.
+///
+/// Clones the game client's OWN vanilla `metadata/items/toweraugments/toweraugment.it`
+/// (`version 3` + `abstract` + full `Base`/`LocalStats`/`Mods`) and only swaps `stat_description_list`,
+/// preventing PoE2 1.0's `"Version 2 type files are no longer supported!"` crash forever.
 pub fn build_isolated_tablet_resources(
     orig_tablet_csd_bytes: &[u8],
+    orig_tablet_it_bytes: Option<&[u8]>,
     per_tablet_stat_prices: &HashMap<String, HashMap<String, f64>>,
     thresholds: &PriceColorThresholds,
 ) -> BTreeMap<String, Vec<u8>> {
     let orig_csd_text = decode_utf16le_or_utf8(orig_tablet_csd_bytes);
+    let base_it_text = orig_tablet_it_bytes
+        .map(decode_utf16le_or_utf8)
+        .filter(|s| {
+            let low = s.to_ascii_lowercase();
+            low.contains("version 3") && low.contains("tablet_stat_descriptions.csd")
+        })
+        .unwrap_or_else(|| FALLBACK_TABLET_IT_V3_TEMPLATE.to_string());
+    let re_csd_ref = Regex::new(r"(?i)data/statdescriptions/tablet_stat_descriptions\.csd").unwrap();
     let mut out: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
     for &(_meta, canonical, kind) in &TABLET_META_SPECS {
@@ -831,12 +872,15 @@ pub fn build_isolated_tablet_resources(
             "data/statdescriptions/poe2lab/{}_tablet_stat_descriptions.csd",
             kind
         );
+        let csd_display_ref = format!(
+            "Data/StatDescriptions/PoE2Lab/{}_tablet_stat_descriptions.csd",
+            kind
+        );
         let it_vpath = format!("metadata/items/toweraugments/poe2lab/{}.it", kind);
 
-        let it_content = format!(
-            "version 2\r\nextends \"Metadata/Items/TowerAugments/TowerAugment\"\r\n\r\nMods\r\n{{\r\n\tstat_description_list = \"{}\"\r\n}}\r\n",
-            csd_vpath
-        );
+        let it_content = re_csd_ref
+            .replace(&base_it_text, csd_display_ref.as_str())
+            .into_owned();
         out.insert(it_vpath, encode_utf16le_bom_crlf(&it_content));
 
         let quotes = per_tablet_stat_prices
@@ -862,6 +906,7 @@ fn inject_tablet_prices_into_csd(
     let mut active_price: Option<String> = None;
     let mut in_zh_lang = false;
     let re_line = Regex::new(r#"^(\s*)([#\d|+\-. ]+?)\s+"([^"\r\n]*)"(.*)$"#).unwrap();
+    let re_inner_link = Regex::new(r"\[([^\[\]|]+)(?:\|([^\[\]|]+))?\]").unwrap();
 
     for line in csd_text.lines() {
         let trim = line.trim();
@@ -899,11 +944,27 @@ fn inject_tablet_prices_into_csd(
         if in_zh_lang {
             if let Some(ref styled_p) = active_price {
                 if let Some(caps) = re_line.captures(line) {
+                    let rng = &caps[2];
                     let body = &caps[3];
-                    if !body.starts_with('[') {
+                    let tail = &caps[4];
+                    // Never price negative/reduced lines (`#|-1` or `negate 1`)
+                    if rng.contains("#|-1") || tail.to_ascii_lowercase().contains("negate 1") {
+                        out_lines.push(line.to_string());
+                        continue;
+                    }
+                    // Flatten inner `[Key|Display]` glossary links so outer `[price|text]` NEVER nests `[`
+                    let flat = re_inner_link
+                        .replace_all(body, |c: &regex::Captures| {
+                            c.get(2)
+                                .or_else(|| c.get(1))
+                                .map(|m| m.as_str().to_string())
+                                .unwrap_or_default()
+                        })
+                        .replace(']', "");
+                    if !flat.is_empty() && !flat.contains('[') && !flat.contains('|') {
                         out_lines.push(format!(
                             "{}{} \"[{}|{}]\"{}",
-                            &caps[1], &caps[2], styled_p, body, &caps[4]
+                            &caps[1], rng, styled_p, flat, tail
                         ));
                         continue;
                     }
@@ -2239,8 +2300,18 @@ mod tests {
         quotes.insert("Breach".to_string(), breach_q);
 
         let th = PriceColorThresholds::default();
-        let res = build_isolated_tablet_resources(&orig_csd, &quotes, &th);
+        let res = build_isolated_tablet_resources(&orig_csd, None, &quotes, &th);
         assert_eq!(res.len(), 16); // 8 .it + 8 private .csd!
+        for &(_, _, kind) in &TABLET_META_SPECS {
+            let it_txt = decode_utf16le_or_utf8(
+                res.get(&format!("metadata/items/toweraugments/poe2lab/{kind}.it"))
+                    .unwrap(),
+            );
+            assert!(it_txt.starts_with("version 3"), "PoE2 1.0 requires version 3 .it files!");
+            assert!(!it_txt.contains("version 2"), "Never emit deprecated version 2 .it!");
+            assert!(it_txt.contains("abstract"));
+            assert!(it_txt.contains(&format!("{kind}_tablet_stat_descriptions.csd")));
+        }
         let breach_csd = decode_utf16le_or_utf8(
             res.get("data/statdescriptions/poe2lab/breach_tablet_stat_descriptions.csd")
                 .unwrap(),

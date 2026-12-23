@@ -2620,9 +2620,10 @@
     const primaryUrl = hasSetup ? (pkg.setup_url || "/downloads/PoE2Lab_Overlay_Setup.exe") : (pkg.download_url || "/downloads/PoE2Lab_Overlay_Win64.zip");
     const primaryFile = hasSetup ? (pkg.setup_filename || "PoE2Lab_Overlay_Setup.exe") : (pkg.filename || "PoE2Lab_Overlay_Win64.zip");
     const primarySize = hasSetup ? (pkg.setup_size_mb || pkg.size_mb || "") : (pkg.size_mb || "");
+    const verText = esc(pkg.version || "3.0.4");
     const metaLine = ready
-      ? `版本 v${esc(pkg.version || "2.0.0")} · Windows 10/11 64位官方安装包（零临时解压秒开 · 支持应用内在线自动升级）· 体积 ${esc(primarySize)} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 ${esc(pkg.sha256_short || "")}`
-      : `Windows 10/11 64位官方安装包 · 国际服 + 腾讯国服二合一 · 支持应用内在线静默更新`;
+      ? `版本 v${verText} · Windows 10/11 64位纯 Rust (Tauri v2) 官方安装包（零 Python 秒开 · 支持应用内一键自动升级）· 体积 ${esc(primarySize)} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 ${esc(pkg.sha256_short || "")}`
+      : `Windows 10/11 64位纯 Rust 官方安装包 · 国际服 + 腾讯国服二合一 · 支持应用内一键自动升级`;
 
     const activeRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function")
       ? window.PoE2Realm.get()
@@ -2649,23 +2650,23 @@
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <span class="wk-tag wk-tag-safe">100% 官方合规 · 零内存读取</span>
                 <span class="wk-tag wk-tag-cyan">国际服 Global + 腾讯国服 CN 二合一</span>
-                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">v2.0 全新工作台 UI + 官方安装包</span>
+                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">v3.0 纯 Rust 原生重构 · Tauri v2</span>
               </div>
-              <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 v2.0 · PoE2 Lab Overlay</h2>
+              <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 v${verText} · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                <strong>v2.0 全新架构重构</strong>：升级为左侧分组导航轨 + 面板内分段视图的宽敞工作台 UI，彻底告别拥挤；由单文件改为<strong>独立目录 Windows 安装包</strong>，启动提速 5 倍、彻底杜绝临时目录清理报错，并保留<strong>应用内轻量热更新 + 安装包静默在线升级</strong>！内置多档查价、浮窗 AI 问做装、三大视觉 AI 识图（<kbd>Alt+X/G/V</kbd>）、透明穿透刷图 HUD、网页↔桌面云端同步与全服 1.0 搬砖榜！
+                <strong>v3.0 纯 Rust 原生架构全面重构</strong>：彻底告别 Python 运行库，<strong>秒开启动、零卡顿、低内存</strong>；重塑「一键安装中心」与「6 大进阶自定义工坊」分家布局，内置 <strong>3 步新手引导</strong>与<strong>一键官方弹窗自动提取 POESESSID</strong>，集成 <strong>8 套直用掉落过滤 × 6 套配色 × 5 套原创女声 (560 条音频)</strong>、自定义字体与动态繁转简、<strong>实时物价双浮窗</strong>（常驻透明条 + <kbd>Alt+M</kbd> 行情看板）、<strong>先祖炸坟最优顺序 &amp; 33 符文顾问</strong>、<kbd>Alt+S</kbd> 中文市集、<kbd>Ctrl+K</kbd> 19,940 离线词缀百科，并支持<strong>顶栏/左下角一键自动检测并静默覆盖升级</strong>！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;min-width:252px">
               <a class="btn btn-primary" href="${esc(primaryUrl)}" download="${esc(primaryFile)}" style="padding:12px 20px;font-size:14.5px;font-weight:700;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                下载 Windows 安装包 (v${esc(pkg.version || "2.0.0")})
+                下载 Windows 安装包 (v${verText})
               </a>
               <a class="btn btn-gold-outline" href="${esc(pkg.zip_url || "/downloads/PoE2Lab_Overlay_Win64.zip")}" download="PoE2Lab_Overlay_Win64.zip" style="padding:7px 14px;font-size:12px;text-align:center;text-decoration:none">
                 便携绿色版 (.zip${pkg.zip_size_mb ? " · " + esc(pkg.zip_size_mb) : ""})
               </a>
-              <div style="font-size:11.5px;color:var(--muted);text-align:center">免管理员安装 · 支持应用内在线自动升级</div>
+              <div style="font-size:11.5px;color:var(--muted);text-align:center">纯 Rust 原生 · 免管理员安装 · 应用内一键自动升级</div>
             </div>
           </div>
         </div>
@@ -2674,61 +2675,61 @@
         <div class="wk-desktop-cards-grid">
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">1. 智能多档组合查价 &amp; 一键传送购买 (Ctrl+D / Alt+X)</strong>
-              <span class="wk-tag wk-tag-cyan">免勾词缀 + 压价去噪</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">1. 智能多档查价 (Ctrl+D) &amp; 游戏内中文市集 (Alt+S)</strong>
+              <span class="wk-tag wk-tag-cyan">一键自动取 POESESSID</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              自动按 T 级拆分<strong>精准全核 / 核心双轴 / 单核胚子保底</strong>三档同步出价，剔除钓鱼压价单并给三档定价标签；支持<strong>框选/粘贴截图识装</strong>与异步商人页<strong>一键传送卖家藏身处直购</strong>！
+              内置官方 WebView2 弹窗登录（国际服 Steam/GGG · 国服微信/QQ 扫码）自动捕获 <code>POESESSID</code>；按 <kbd>Ctrl+D</kbd> 自动拆 T 级与去噪报价，按 <kbd>Alt+S</kbd> 呼出 4,381 物品 + 9,538 词缀离线联想中文市集，支持全 6 运算符与一键传送！
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">2. 过滤实时报价值语音 &amp; AI 地面掉落估价 (Alt+G)</strong>
-              <span class="wk-tag wk-tag-safe">100% 合规不改包</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">2. 8×6 掉落过滤 Pro &amp; 5 套原创女声音效 (560 条)</strong>
+              <span class="wk-tag wk-tag-safe">支持第三方过滤导入</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              1.0 掉落过滤升级 6 档实时 D 价分档并自动生成离线中文报价值语音包（≥1D 掉下直报约几神圣）；按 <kbd>Alt+G</kbd> 调用<strong>视觉 AI + 1.0 市价库核验</strong>一键扫描地上掉落并直算总值多少 D！
+              提供 8 档直用严格度 × 6 套配色主题 × 4 档字框大小（含大框护眼模式），支持自由调色、12 种小地图图标与实时地面预览；附带星岚/绯月/霜语/糯米/北北 5 套原创女声试听与一键装入游戏，且可无损导入任意第三方 <code>.filter/.zip</code> 编辑升级！
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">3. 透明穿透「刷图耗时 &amp; 收益 HUD」(Alt+M / Alt+L)</strong>
-              <span class="wk-tag wk-tag-cyan">自由摆位 · D/小时</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">3. 实时物价双浮窗 &amp; 透明刷图 HUD (Alt+M / Alt+H)</strong>
+              <span class="wk-tag wk-tag-cyan">双服独立刷新 · 穿透锁</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              独立半透明悬浮条可拖放到游戏窗口任意角落，支持横/竖排切换、字段自定义勾选与 <strong>🔒 鼠标穿透锁定</strong>；内置单图策略成本预设，实时计算每图消耗、净收益与真实时薪（D/小时）！
+              自由启用「屏幕边缘常驻透明物价条」（默认鼠标穿透、仅游戏前台显示）与 <kbd>Alt+M</kbd>「多物品实时行情看板」（多分组、单品秒改国服价、自定义刷新周期）；<kbd>Alt+H</kbd> 实时追踪单图耗时与 D/小时收益！
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">4. 双轨仓库净资产中心 (Alt+V) &amp; 交易密语条</strong>
-              <span class="wk-tag wk-tag-safe">分页明细 + 滞销预警</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">4. 先祖炸坟最优选择 &amp; 33 符文优化顾问 (Alt+F)</strong>
+              <span class="wk-tag wk-tag-safe">免疫避雷 · 奥杜尔决策</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              轨道 A 直拉公开页/商人页 100% 精确估值并预警低价被秒与滞销超 24h 物品；轨道 B 按 <kbd>Alt+V</kbd> 由<strong>视觉 AI 直接辨认私人通货/预兆/倾倒页图标与堆叠数</strong>并支持前后差值结算刷图净赚！
+              内置 BD 免疫禁忌标签与爆破链乘区算法，游戏内自动标出 ①②③ 最优引爆序号与红牌禁炸遗物；覆盖全部 33 枚炸坟符文（10 稀有 + 23 常规）神组合推荐、致命死爆陷阱预警与「奥杜尔之传说」投入建议！
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">5. 1.0 开荒永久奖励随身浮窗 (Alt+C)</strong>
-              <span class="wk-tag wk-tag-safe">多角色进度</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">5. 19,940 离线词缀百科 (Ctrl+K) &amp; 自定义字体/特效稳帧</strong>
+              <span class="wk-tag wk-tag-safe">纯 Rust 本地 0ms 查</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              内置 PoE2 1.0 第一章至第四章 + 间章全部 24 项永久天赋点、100 基础精魂与永久元素/混沌抗性清单，游戏内随时按 <kbd>Alt+C</kbd> 呼出勾选，再也不用切浏览器怕漏掉任何一本技能书或 +30 精魂 Boss。
+              按 <kbd>Ctrl+K</kbd> 离线秒查 19,940 条 PoE2 1.0 词缀全 T 阶与权重占比并一键送去市集/染色；支持内置寒蝉全圆体与本机全部 Windows 字体（含动态 <code>cmap</code> 繁转简），以及 PoE2 1.0 真键名稳帧 INI 与独立可还原的 8 大 BD 技能特效精简！
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">6. 一站式客户端中文 · 过滤直装 · 稳帧补丁 (v1.2.0)</strong>
-              <span class="wk-tag" style="border-color:rgba(216,168,90,.42);color:var(--gold-strong)">自动备份还原</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">6. 一站式客户端汉化 · 5 档物价 · 8 碑牌隔离 · QOL 9 件套</strong>
+              <span class="wk-tag" style="border-color:rgba(216,168,90,.42);color:var(--gold-strong)">自动备份 · 2秒极速刷价</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              自动识别 Steam/Epic 国际服、WeGame 国服与 OneDrive 文档目录：内置 Steam 国际服一键客户端中文 + 7 段过场字幕（只读体检 + 自动 SHA-256 备份还原），同步一键直装 1.0 实时市价掉落过滤、无损合并稳帧 <code>Config.ini</code> 与导出市集油猴脚本！
+              精准识别 Steam/Epic/GGG 国际服与 WeGame 腾讯国服（彻底解决 <code>HighQ</code> 误判）：支持标准全能 / 纯净汉化 / 国服零改名查价版 V3、8 大先驱碑牌独立底材隔离、航海 20 海岛直显、2 秒增量刷价与无损原版还原！
             </p>
           </div>
         </div>
@@ -2737,7 +2738,7 @@
         <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:14px;align-items:start" class="wk-desktop-guide-grid">
           <div class="wk-card" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-              <h3 style="margin:0;font-size:15.5px;color:var(--text)">保姆级详细安装与上手指南（3 分钟完成配置）</h3>
+              <h3 style="margin:0;font-size:15.5px;color:var(--text)">保姆级详细安装与上手指南（3 步极速开玩）</h3>
               <span class="wk-tag ${isCnRealm ? "wk-tag-danger" : "wk-tag-cyan"}">${isCnRealm ? "当前指引：腾讯国服模式" : "当前指引：国际服模式"}</span>
             </div>
 
@@ -2746,9 +2747,9 @@
             <div class="wk-step-item">
               <span class="wk-step-num">1</span>
               <div>
-                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">下载并完整解压到英文/常规路径（不要直接在压缩包内双击）</div>
+                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">推荐直接运行官方安装包（支持平滑覆盖旧版 v2.x / v3.x，零数据丢失）</div>
                 <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
-                  点击上方金色按钮下载 <code>PoE2Lab_Overlay_Win64.zip</code>，右键解压到固定目录（例如 <code>D:\\PoE2LabOverlay\\</code>）。双击运行 <code>PoE2LabOverlay.exe</code> 后，右下角系统托盘会出现流放实验室金色图标。
+                  点击上方金色按钮下载 <code>PoE2Lab_Overlay_Setup.exe</code> 双击安装即可（免管理员权限，自动保留你原来的配置与备份）；后续有新版直接点软件顶部或左下角「一键更新」自动下载静默升级。若偏爱绿色便携版，也可下载 <code>PoE2Lab_Overlay_Win64.zip</code> 解压后运行 <code>PoE2LabOverlay.exe</code>。
                 </div>
               </div>
             </div>
@@ -2766,10 +2767,9 @@
             <div class="wk-step-item">
               <span class="wk-step-num">3</span>
               <div>
-                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">顶部一键切换「国际服 / 腾讯国服」与可选 POESESSID 配置</div>
+                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">3 步新手向导：一键自动识别目录 &amp; 弹窗登录自动获取 POESESSID</div>
                 <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
-                  <strong>国际服玩家：</strong>切到「国际服」即可开箱即用，通货/预兆/精华自动走本站 30 分钟实时行情，稀有装备自动一键跳转官方 Trade2。<br/>
-                  <strong>腾讯国服玩家：</strong>切到「腾讯国服」，若想在浮窗内直接显示国服官方市集精确挂单价，可在浏览器登录 <code>poe.game.qq.com/trade2</code> → 按 <kbd>F12</kbd> → Application（应用）→ Cookies → 复制 <code>POESESSID</code> 值粘贴到桌面版「设置」页。该值<strong>仅保存在你本机</strong> <code>%APPDATA%\\PoE2LabOverlay\\config.json</code>，绝不上传任何第三方服务器。
+                  首次打开会自动弹出 <strong>3 步极速上手向导</strong>：① 自动扫描国际服/腾讯国服目录；② 点击<strong>「一键登录官方市集自动获取 POESESSID」</strong>（国服支持微信/QQ 扫码，国际服支持 Steam/GGG 登录，登录成功后自动读取并关闭窗口，全程本地保存绝不上传）；③ 勾选喜欢的补丁套餐、过滤档位与女声音效包一键完成部署！
                 </div>
               </div>
             </div>
@@ -2811,13 +2811,12 @@
                 </thead>
                 <tbody>
                   <tr><td><kbd>Ctrl + D</kbd></td><td><strong>悬停装备一键多档查价</strong>（自动拆 T 级组合报价 + 压价去噪 + 一键传送买货）</td></tr>
-                  <tr><td><kbd>Alt + A</kbd></td><td><strong>AI 框选截图识装查价</strong>（AI 视觉 + 1.0 库核对 T 阶，也可直接 Ctrl+V 贴图）</td></tr>
-                  <tr><td><kbd>Alt + G</kbd></td><td><strong>AI 地面掉落实时估价</strong>（过滤 UI 干扰，直接显示地上每件值多少 D/E）</td></tr>
-                  <tr><td><kbd>Alt + V</kbd></td><td><strong>AI 私人仓库页图标估值</strong>（直接辨认通货/预兆/倾倒页图标与堆叠数算总值）</td></tr>
-                  <tr><td><kbd>Alt + M</kbd></td><td><strong>呼出 / 隐藏透明刷图收益 HUD</strong>（自动计单图成本、净赚与 D/小时时薪）</td></tr>
+                  <tr><td><kbd>Alt + S</kbd></td><td><strong>游戏内中文市集浮窗</strong>（离线 4,381 物品 + 9,538 词缀联想 · 全 6 运算符直连）</td></tr>
+                  <tr><td><kbd>Alt + M</kbd></td><td><strong>多物品实时行情看板</strong>（多分组追踪通货/预兆/碑牌 · 国服单品秒改价）</td></tr>
+                  <tr><td><kbd>Alt + F</kbd></td><td><strong>先祖炸坟最优选择浮层</strong>（自动标 ①②③ 引爆顺序 + 免疫红牌避雷 + 33 符文优化）</td></tr>
+                  <tr><td><kbd>Alt + H</kbd></td><td><strong>呼出 / 隐藏透明刷图收益 HUD</strong>（自动计单图成本、净赚与 D/小时时薪）</td></tr>
                   <tr><td><kbd>Alt + L</kbd></td><td><strong>切换刷图 HUD 鼠标穿透锁</strong>（锁定后刷图绝不误触，随时解锁拖拽位置）</td></tr>
-                  <tr><td><kbd>Alt + E</kbd></td><td><strong>悬停装备换装对比</strong>（实时算伤 DPS / 防御 / 抗性差值）</td></tr>
-                  <tr><td><kbd>Alt + C</kbd></td><td><strong>呼出 1.0 开荒永久奖励清单</strong>（天赋点/精魂/抗性多角色勾打）</td></tr>
+                  <tr><td><kbd>Ctrl + K</kbd></td><td><strong>19,940 条离线词缀与权重百科</strong>（全 T 阶权重查询 · 一键送去市集或染色）</td></tr>
                   <tr><td><kbd>F5 / F6</kbd></td><td>单动作安全指令：<code>/hideout</code> 一键回藏身处 · <code>/reloaditemfilter</code> 重载过滤</td></tr>
                   <tr><td><kbd>F9 / Esc</kbd></td><td>随时显示/隐藏主控台 · 浮窗焦点时按 Esc 瞬间把焦点还给游戏</td></tr>
                 </tbody>

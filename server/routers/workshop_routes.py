@@ -213,12 +213,15 @@ def api_workshop_desktop_manifest(request: Request):
 
     data, etag = _load_desktop_manifest()
     if (request.headers.get("if-none-match") or "").strip() == etag:
-        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "public, max-age=180"})
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": "no-cache, max-age=0, must-revalidate"},
+        )
     body = _json.dumps(data, ensure_ascii=False).encode("utf-8")
     return Response(
         content=body,
         media_type="application/json; charset=utf-8",
-        headers={"ETag": etag, "Cache-Control": "public, max-age=180"},
+        headers={"ETag": etag, "Cache-Control": "no-cache, max-age=0, must-revalidate"},
     )
 
 

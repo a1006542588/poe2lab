@@ -75,6 +75,7 @@ pub struct AuthCloudService {
     cfg: ConfigStore,
     auth_state: Arc<RwLock<AuthState>>,
     manifest_etag: Arc<RwLock<Option<String>>>,
+    last_manifest: Arc<RwLock<Option<Value>>>,
     cookie_login_cancel: Arc<RwLock<Option<Arc<AtomicBool>>>>,
     active_cookie_window_label: Arc<RwLock<Option<String>>>,
 }
@@ -89,6 +90,7 @@ impl AuthCloudService {
                 ..Default::default()
             })),
             manifest_etag: Arc::new(RwLock::new(None)),
+            last_manifest: Arc::new(RwLock::new(None)),
             cookie_login_cancel: Arc::new(RwLock::new(None)),
             active_cookie_window_label: Arc::new(RwLock::new(None)),
         }
@@ -626,20 +628,67 @@ impl AuthCloudService {
     }
 
     // ------------------------------------------------------------------------
-    // Manifest Update Check (/api/workshop/desktop_manifest with ETag)
+    // Manifest Update Check (/api/workshop/desktop_manifest) + 1-Click Updater
     // ------------------------------------------------------------------------
 
-    pub async fn check_desktop_manifest(&self) -> ManifestCheckResult {
-        let url = format!("{}/api/workshop/desktop_manifest", self.base_url());
+    fn extract_latest_version(manifest: &Value) -> String {
+        let core = manifest
+            .get("core_version")
+            .or_else(|| manifest.get("version"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(APP_VERSION)
+            .trim();
+        let hotfix = manifest
+            .get("hotfix_version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if !hotfix.is_empty() && compare_semver(hotfix, core).is_gt() {
+            hotfix.to_string()
+        } else if !core.is_empty() {
+            core.to_string()
+        } else {
+            APP_VERSION.to_string()
+        }
+    }
+
+    pub async fn check_desktop_manifest(&self, force: bool) -> ManifestCheckResult {
+        let base = self.base_url();
+        let url = if force {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            format!("{base}/api/workshop/desktop_manifest?_t={ts}")
+        } else {
+            format!("{base}/api/workshop/desktop_manifest")
+        };
+
         let mut req = self
             .http
             .get(&url)
-            .timeout(Duration::from_secs(10))
-            .header(ACCEPT, "application/json");
+            .timeout(Duration::from_secs(12))
+            .header(ACCEPT, "application/json")
+            .header(reqwest::header::CACHE_CONTROL, "no-cache");
 
-        if let Some(etag) = self.manifest_etag.read().unwrap_or_else(|e| e.into_inner()).clone() {
-            if let Ok(hv) = HeaderValue::from_str(&etag) {
-                req = req.header(IF_NONE_MATCH, hv);
+        // Only send If-None-Match on background (non-forced) checks AND only when we have a cached manifest!
+        if !force {
+            let has_cached = self
+                .last_manifest
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some();
+            if has_cached {
+                if let Some(etag) = self
+                    .manifest_etag
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone()
+                {
+                    if let Ok(hv) = HeaderValue::from_str(&etag) {
+                        req = req.header(IF_NONE_MATCH, hv);
+                    }
+                }
             }
         }
 
@@ -652,13 +701,23 @@ impl AuthCloudService {
                     .and_then(|v| v.to_str().ok())
                     .map(|s| s.to_string());
                 if status == 304 {
+                    let cached_m = self
+                        .last_manifest
+                        .read()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    let latest = cached_m
+                        .as_ref()
+                        .map(Self::extract_latest_version)
+                        .unwrap_or_else(|| APP_VERSION.to_string());
+                    let has_update = compare_semver(&latest, APP_VERSION).is_gt();
                     return ManifestCheckResult {
                         ok: true,
                         not_modified: true,
                         current_version: APP_VERSION.to_string(),
-                        latest_version: APP_VERSION.to_string(),
-                        has_update: false,
-                        manifest: None,
+                        latest_version: latest,
+                        has_update,
+                        manifest: cached_m,
                         etag: self.manifest_etag.read().unwrap_or_else(|e| e.into_inner()).clone(),
                         error: None,
                     };
@@ -669,13 +728,10 @@ impl AuthCloudService {
                 let txt = resp.text().await.unwrap_or_default();
                 if status == 200 {
                     if let Ok(manifest) = serde_json::from_str::<Value>(&txt) {
-                        let latest = manifest
-                            .get("core_version")
-                            .or_else(|| manifest.get("version"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(APP_VERSION)
-                            .to_string();
+                        let latest = Self::extract_latest_version(&manifest);
                         let has_update = compare_semver(&latest, APP_VERSION).is_gt();
+                        *self.last_manifest.write().unwrap_or_else(|e| e.into_inner()) =
+                            Some(manifest.clone());
                         return ManifestCheckResult {
                             ok: true,
                             not_modified: false,
@@ -710,6 +766,183 @@ impl AuthCloudService {
                 error: Some(format!("无法连接更新服务器：{e}")),
             },
         }
+    }
+
+    /// Downloads the latest official Inno Setup installer (`PoE2Lab_Overlay_Setup.exe`),
+    /// verifies its SHA-256 against `desktop_manifest.json`, emits live `"update-progress"` events,
+    /// and launches silent seamless upgrade (`/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`).
+    pub async fn download_and_install_update(&self, app: &AppHandle) -> Result<Value, String> {
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+
+        let emit_prog = |stage: &str, percent: u8, dl_mb: f64, tot_mb: f64, message: &str| {
+            let _ = app.emit(
+                "update-progress",
+                json!({
+                    "stage": stage,
+                    "percent": percent,
+                    "downloaded_mb": (dl_mb * 100.0).round() / 100.0,
+                    "total_mb": (tot_mb * 100.0).round() / 100.0,
+                    "message": message
+                }),
+            );
+        };
+
+        emit_prog("checking", 2, 0.0, 0.0, "正在获取最新版本信息...");
+        let check = self.check_desktop_manifest(true).await;
+        if !check.ok {
+            return Err(check.error.unwrap_or_else(|| "无法连接更新服务器".to_string()));
+        }
+        let manifest = check
+            .manifest
+            .ok_or_else(|| "服务器未返回有效的更新清单".to_string())?;
+        let target_ver = check.latest_version.clone();
+
+        let rel_url = manifest
+            .get("setup_url")
+            .or_else(|| manifest.get("core_exe_url"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("/downloads/PoE2Lab_Overlay_Setup.exe")
+            .trim();
+        let mirror_base = manifest
+            .get("mirror_base_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .trim_end_matches('/');
+        let dl_url = if rel_url.starts_with("http://") || rel_url.starts_with("https://") {
+            rel_url.to_string()
+        } else if !mirror_base.is_empty() {
+            format!("{mirror_base}{rel_url}")
+        } else {
+            format!("{}{rel_url}", self.base_url())
+        };
+
+        let expected_sha = manifest
+            .get("setup_sha256")
+            .or_else(|| manifest.get("core_exe_sha256"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        let expected_size = manifest
+            .get("setup_size_bytes")
+            .or_else(|| manifest.get("core_exe_size_bytes"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+
+        emit_prog(
+            "downloading",
+            5,
+            0.0,
+            expected_size as f64 / (1024.0 * 1024.0),
+            &format!("正在下载 v{target_ver} 官方升级安装包..."),
+        );
+
+        let dl_client = build_rustls_client(300);
+        let mut resp = dl_client
+            .get(&dl_url)
+            .send()
+            .await
+            .map_err(|e| format!("下载安装包失败：{e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("下载安装包返回异常 HTTP {}", resp.status().as_u16()));
+        }
+
+        let total_bytes = resp.content_length().unwrap_or(expected_size).max(1);
+        let total_mb = total_bytes as f64 / (1024.0 * 1024.0);
+
+        let safe_ver: String = target_ver
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' })
+            .collect();
+        let dst_path = std::env::temp_dir().join(format!("PoE2Lab_Overlay_Setup_v{safe_ver}.exe"));
+        let tmp_path = std::env::temp_dir().join(format!("PoE2Lab_Overlay_Setup_v{safe_ver}.part"));
+
+        let mut file = std::fs::File::create(&tmp_path)
+            .map_err(|e| format!("无法创建临时安装包文件：{e}"))?;
+        let mut hasher = Sha256::new();
+        let mut downloaded: u64 = 0;
+        let mut last_emit = std::time::Instant::now();
+
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("下载流中断：{e}"))?
+        {
+            file.write_all(&chunk)
+                .map_err(|e| format!("写入安装包失败：{e}"))?;
+            hasher.update(&chunk);
+            downloaded += chunk.len() as u64;
+
+            if last_emit.elapsed() >= Duration::from_millis(120) {
+                let dl_mb = downloaded as f64 / (1024.0 * 1024.0);
+                let pct = ((downloaded as f64 / total_bytes as f64) * 88.0)
+                    .round()
+                    .clamp(5.0, 93.0) as u8;
+                emit_prog(
+                    "downloading",
+                    pct,
+                    dl_mb,
+                    total_mb,
+                    &format!("正在下载 v{target_ver}：{dl_mb:.1} MB / {total_mb:.1} MB"),
+                );
+                last_emit = std::time::Instant::now();
+            }
+        }
+        file.flush().map_err(|e| format!("刷新安装包磁盘缓存失败：{e}"))?;
+        drop(file);
+
+        emit_prog(
+            "verifying",
+            95,
+            downloaded as f64 / (1024.0 * 1024.0),
+            total_mb,
+            "正在校验 SHA-256 签名完整性...",
+        );
+        let actual_sha = format!("{:x}", hasher.finalize());
+        if !expected_sha.is_empty() && actual_sha != expected_sha {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!(
+                "安装包完整性校验失败（SHA-256 不匹配），请重试或通过官网手动下载。"
+            ));
+        }
+
+        let _ = std::fs::remove_file(&dst_path);
+        std::fs::rename(&tmp_path, &dst_path)
+            .map_err(|e| format!("准备安装包失败：{e}"))?;
+
+        emit_prog(
+            "launching",
+            100,
+            downloaded as f64 / (1024.0 * 1024.0),
+            total_mb,
+            &format!("v{target_ver} 校验通过，正在启动自动覆盖升级并重启..."),
+        );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            std::process::Command::new(&dst_path)
+                .args([
+                    "/SILENT",
+                    "/CLOSEAPPLICATIONS",
+                    "/RESTARTAPPLICATIONS",
+                    "/NORESTART",
+                ])
+                .creation_flags(DETACHED_PROCESS)
+                .spawn()
+                .map_err(|e| format!("启动升级安装包失败：{e}"))?;
+        }
+
+        Ok(json!({
+            "ok": true,
+            "version": target_ver,
+            "installer_path": dst_path.to_string_lossy().into_owned(),
+            "sha256": actual_sha,
+            "message": format!("已启动 v{target_ver} 自动升级程序，完成后将自动重启流放实验室！")
+        }))
     }
 
     // ------------------------------------------------------------------------
