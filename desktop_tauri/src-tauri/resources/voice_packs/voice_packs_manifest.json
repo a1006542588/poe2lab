@@ -1,0 +1,1068 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-23T06:12:23Z",
+  "default_pack": "xinglan_sweet",
+  "total_packs": 5,
+  "total_cues_per_pack": 112,
+  "total_audio_files": 560,
+  "total_size_kb": 7985.9,
+  "audio_spec": {
+    "format": "mp3",
+    "sample_rate_hz": 44100,
+    "channels": 1,
+    "bitrate_kbps": 80,
+    "loudness_target_lufs": -11.0,
+    "true_peak_dbtp": -1.0,
+    "t0_chime_cues": [
+      "poe2lab_divine",
+      "poe2lab_double_corrupt_unique",
+      "poe2lab_forgemark_t0",
+      "poe2lab_hinekora_lock",
+      "poe2lab_kalandra_touch",
+      "poe2lab_lineage_t0",
+      "poe2lab_mirror",
+      "poe2lab_omen_t0",
+      "poe2lab_unique_t0"
+    ]
+  },
+  "packs": [
+    {
+      "id": "xinglan_sweet",
+      "name": "星岚 · 元气甜妹",
+      "short_name": "星岚",
+      "badge": "元气甜妹",
+      "style_tag": "sweet",
+      "voice_model": "zh-CN-XiaoyiNeural",
+      "rate": "+6%",
+      "pitch": "+4Hz",
+      "description": "明朗活泼的元气游戏搭档声线，大货掉落时热情欢呼，刷图氛围拉满。",
+      "sample_cues": [
+        "poe2lab_divine",
+        "poe2lab_mirror",
+        "poe2lab_unique_t0",
+        "poe2lab_waystone_8mod",
+        "poe2lab_exalt"
+      ],
+      "zip_file": "poe2lab_voice_xinglan_sweet.zip",
+      "total_files": 112,
+      "total_bytes": 1625682,
+      "total_kb": 1587.6,
+      "avg_dur_s": 1.38,
+      "mean_volume_db_avg": -13.7,
+      "mean_volume_db_min": -16.6,
+      "mean_volume_db_max": -9.5,
+      "zip_bytes": 1483641,
+      "zip_kb": 1448.9
+    },
+    {
+      "id": "feiyue_mature",
+      "name": "绯月 · 温柔御姐",
+      "short_name": "绯月",
+      "badge": "温柔御姐",
+      "style_tag": "mature",
+      "voice_model": "zh-TW-HsiaoYuNeural",
+      "rate": "+6%",
+      "pitch": "-8Hz",
+      "description": "丝滑沉静的温柔御姐声线，语调舒缓从容，久刷不吵不腻。",
+      "sample_cues": [
+        "poe2lab_divine",
+        "poe2lab_mirror",
+        "poe2lab_unique_t0",
+        "poe2lab_waystone_8mod",
+        "poe2lab_exalt"
+      ],
+      "zip_file": "poe2lab_voice_feiyue_mature.zip",
+      "total_files": 112,
+      "total_bytes": 2089619,
+      "total_kb": 2040.6,
+      "avg_dur_s": 1.8,
+      "mean_volume_db_avg": -15.6,
+      "mean_volume_db_min": -19.1,
+      "mean_volume_db_max": -11.1,
+      "zip_bytes": 1993222,
+      "zip_kb": 1946.5
+    },
+    {
+      "id": "shuangyu_anchor",
+      "name": "霜语 · 清冷女播",
+      "short_name": "霜语",
+      "badge": "清冷女播",
+      "style_tag": "anchor",
+      "voice_model": "zh-CN-XiaoxiaoNeural",
+      "rate": "+8%",
+      "pitch": "-3Hz",
+      "description": "干脆利落的电竞女播报声线，极简精准直呼品名，高强度速刷零疲劳。",
+      "sample_cues": [
+        "poe2lab_divine",
+        "poe2lab_mirror",
+        "poe2lab_unique_t0",
+        "poe2lab_waystone_8mod",
+        "poe2lab_exalt"
+      ],
+      "zip_file": "poe2lab_voice_shuangyu_anchor.zip",
+      "total_files": 112,
+      "total_bytes": 1037662,
+      "total_kb": 1013.3,
+      "avg_dur_s": 0.86,
+      "mean_volume_db_avg": -13.2,
+      "mean_volume_db_min": -16.6,
+      "mean_volume_db_max": -9.4,
+      "zip_bytes": 942612,
+      "zip_kb": 920.5
+    },
+    {
+      "id": "nuomi_cute",
+      "name": "糯米 · 软萌甜声",
+      "short_name": "糯米",
+      "badge": "软萌甜声",
+      "style_tag": "cute",
+      "voice_model": "zh-TW-HsiaoChenNeural",
+      "rate": "+7%",
+      "pitch": "+9Hz",
+      "description": "软糯软萌的甜美少女声线，轻快灵动治愈感十足，出货瞬间甜度爆表。",
+      "sample_cues": [
+        "poe2lab_divine",
+        "poe2lab_mirror",
+        "poe2lab_unique_t0",
+        "poe2lab_waystone_8mod",
+        "poe2lab_exalt"
+      ],
+      "zip_file": "poe2lab_voice_nuomi_cute.zip",
+      "total_files": 112,
+      "total_bytes": 1561689,
+      "total_kb": 1525.1,
+      "avg_dur_s": 1.33,
+      "mean_volume_db_avg": -12.7,
+      "mean_volume_db_min": -15.5,
+      "mean_volume_db_max": -8.9,
+      "zip_bytes": 1453164,
+      "zip_kb": 1419.1
+    },
+    {
+      "id": "beibei_dongbei",
+      "name": "北北 · 俏皮东北妹",
+      "short_name": "北北",
+      "badge": "俏皮东北妹",
+      "style_tag": "dongbei",
+      "voice_model": "zh-CN-liaoning-XiaobeiNeural",
+      "rate": "+8%",
+      "pitch": "+2Hz",
+      "description": "自带喜剧buff的豪爽东北妹子，魔性方言报货，掉大货笑到停不下来。",
+      "sample_cues": [
+        "poe2lab_divine",
+        "poe2lab_mirror",
+        "poe2lab_unique_t0",
+        "poe2lab_waystone_8mod",
+        "poe2lab_exalt"
+      ],
+      "zip_file": "poe2lab_voice_beibei_dongbei.zip",
+      "total_files": 112,
+      "total_bytes": 1862873,
+      "total_kb": 1819.2,
+      "avg_dur_s": 1.59,
+      "mean_volume_db_avg": -14.9,
+      "mean_volume_db_min": -18.3,
+      "mean_volume_db_max": -11.2,
+      "zip_bytes": 1760654,
+      "zip_kb": 1719.4
+    }
+  ],
+  "cues": {
+    "poe2lab_mirror": {
+      "file": "poe2lab_mirror.mp3",
+      "label_cn": "卡兰德的魔镜",
+      "category": "currency",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "卡兰德的魔镜"
+    },
+    "poe2lab_divine": {
+      "file": "poe2lab_divine.mp3",
+      "label_cn": "神圣石",
+      "category": "currency",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "神圣石"
+    },
+    "poe2lab_hinekora_lock": {
+      "file": "poe2lab_hinekora_lock.mp3",
+      "label_cn": "辛格拉的发辫",
+      "category": "currency",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "辛格拉的发辫"
+    },
+    "poe2lab_perfect_exalt": {
+      "file": "poe2lab_perfect_exalt.mp3",
+      "label_cn": "完美崇高石",
+      "category": "currency",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "完美崇高石"
+    },
+    "poe2lab_perfect_chaos": {
+      "file": "poe2lab_perfect_chaos.mp3",
+      "label_cn": "完美混沌石",
+      "category": "currency",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "完美混沌石"
+    },
+    "poe2lab_perfect_jeweller": {
+      "file": "poe2lab_perfect_jeweller.mp3",
+      "label_cn": "完美工匠石",
+      "category": "currency",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "完美工匠石"
+    },
+    "poe2lab_annul": {
+      "file": "poe2lab_annul.mp3",
+      "label_cn": "剥离石",
+      "category": "currency",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "剥离石"
+    },
+    "poe2lab_fracture": {
+      "file": "poe2lab_fracture.mp3",
+      "label_cn": "破溃宝珠",
+      "category": "currency",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "破溃宝珠"
+    },
+    "poe2lab_chaos": {
+      "file": "poe2lab_chaos.mp3",
+      "label_cn": "混沌石",
+      "category": "currency",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "混沌石"
+    },
+    "poe2lab_exalt": {
+      "file": "poe2lab_exalt.mp3",
+      "label_cn": "崇高石",
+      "category": "currency",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "崇高石"
+    },
+    "poe2lab_vaal": {
+      "file": "poe2lab_vaal.mp3",
+      "label_cn": "瓦尔宝珠",
+      "category": "currency",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "瓦尔宝珠"
+    },
+    "poe2lab_chance": {
+      "file": "poe2lab_chance.mp3",
+      "label_cn": "机会石",
+      "category": "currency",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "机会石"
+    },
+    "poe2lab_greater_orb": {
+      "file": "poe2lab_greater_orb.mp3",
+      "label_cn": "高阶通货",
+      "category": "currency",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高阶通货"
+    },
+    "poe2lab_gcp": {
+      "file": "poe2lab_gcp.mp3",
+      "label_cn": "宝石匠的棱镜",
+      "category": "currency",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "宝石匠的棱镜"
+    },
+    "poe2lab_alchemy": {
+      "file": "poe2lab_alchemy.mp3",
+      "label_cn": "点金石",
+      "category": "currency",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "点金石"
+    },
+    "poe2lab_regal": {
+      "file": "poe2lab_regal.mp3",
+      "label_cn": "富豪石",
+      "category": "currency",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "富豪石"
+    },
+    "poe2lab_quality_currency": {
+      "file": "poe2lab_quality_currency.mp3",
+      "label_cn": "品质通货",
+      "category": "currency",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "品质通货"
+    },
+    "poe2lab_forgemark_t0": {
+      "file": "poe2lab_forgemark_t0.mp3",
+      "label_cn": "T0 超级锻印",
+      "category": "league",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "超级锻印"
+    },
+    "poe2lab_forgemark": {
+      "file": "poe2lab_forgemark.mp3",
+      "label_cn": "锻印",
+      "category": "league",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "锻印"
+    },
+    "poe2lab_undying_hide": {
+      "file": "poe2lab_undying_hide.mp3",
+      "label_cn": "不朽之皮",
+      "category": "league",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "不朽之皮"
+    },
+    "poe2lab_boss_trophy": {
+      "file": "poe2lab_boss_trophy.mp3",
+      "label_cn": "首领稀有战利品",
+      "category": "league",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "首领战利品"
+    },
+    "poe2lab_omen_t0": {
+      "file": "poe2lab_omen_t0.mp3",
+      "label_cn": "T0 超级预兆",
+      "category": "omen",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "超级预兆"
+    },
+    "poe2lab_omen_high": {
+      "file": "poe2lab_omen_high.mp3",
+      "label_cn": "高级预兆",
+      "category": "omen",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "高级预兆"
+    },
+    "poe2lab_omen": {
+      "file": "poe2lab_omen.mp3",
+      "label_cn": "预兆",
+      "category": "omen",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "预兆"
+    },
+    "poe2lab_unique_t0": {
+      "file": "poe2lab_unique_t0.mp3",
+      "label_cn": "T0 超级暗金",
+      "category": "unique",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "超级暗金"
+    },
+    "poe2lab_unique_high": {
+      "file": "poe2lab_unique_high.mp3",
+      "label_cn": "高级暗金",
+      "category": "unique",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "高价暗金"
+    },
+    "poe2lab_unique_mid": {
+      "file": "poe2lab_unique_mid.mp3",
+      "label_cn": "稀有暗金",
+      "category": "unique",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "暗金装备"
+    },
+    "poe2lab_unique_low": {
+      "file": "poe2lab_unique_low.mp3",
+      "label_cn": "普通暗金",
+      "category": "unique",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "普通暗金"
+    },
+    "poe2lab_kalandra_touch": {
+      "file": "poe2lab_kalandra_touch.mp3",
+      "label_cn": "镜湖首饰 / 卡兰德之触",
+      "category": "unique",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "镜湖首饰"
+    },
+    "poe2lab_double_corrupt_unique": {
+      "file": "poe2lab_double_corrupt_unique.mp3",
+      "label_cn": "T0 双瓦传奇",
+      "category": "unique",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "双瓦传奇"
+    },
+    "poe2lab_double_corrupt": {
+      "file": "poe2lab_double_corrupt.mp3",
+      "label_cn": "双瓦装备",
+      "category": "unique",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "双瓦装备"
+    },
+    "poe2lab_vaal_unique": {
+      "file": "poe2lab_vaal_unique.mp3",
+      "label_cn": "瓦尔传奇",
+      "category": "unique",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "瓦尔传奇"
+    },
+    "poe2lab_unique_multisocket": {
+      "file": "poe2lab_unique_multisocket.mp3",
+      "label_cn": "多孔传奇装备",
+      "category": "unique",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "多孔传奇"
+    },
+    "poe2lab_unique_flask": {
+      "file": "poe2lab_unique_flask.mp3",
+      "label_cn": "传奇药剂与咒符",
+      "category": "unique",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "传奇药剂"
+    },
+    "poe2lab_exceptional_4s": {
+      "file": "poe2lab_exceptional_4s.mp3",
+      "label_cn": "卓越四孔装备",
+      "category": "exceptional",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "卓越四孔"
+    },
+    "poe2lab_exceptional_3s": {
+      "file": "poe2lab_exceptional_3s.mp3",
+      "label_cn": "卓越三孔装备",
+      "category": "exceptional",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "卓越三孔"
+    },
+    "poe2lab_exceptional_2s": {
+      "file": "poe2lab_exceptional_2s.mp3",
+      "label_cn": "卓越两孔装备",
+      "category": "exceptional",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "卓越两孔"
+    },
+    "poe2lab_exceptional_qual": {
+      "file": "poe2lab_exceptional_qual.mp3",
+      "label_cn": "卓越品质装备",
+      "category": "exceptional",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "卓越品质"
+    },
+    "poe2lab_exceptional_flask": {
+      "file": "poe2lab_exceptional_flask.mp3",
+      "label_cn": "卓越药剂",
+      "category": "exceptional",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "卓越药剂"
+    },
+    "poe2lab_exceptional_charm": {
+      "file": "poe2lab_exceptional_charm.mp3",
+      "label_cn": "卓越咒符",
+      "category": "exceptional",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "卓越咒符"
+    },
+    "poe2lab_waystone_8mod": {
+      "file": "poe2lab_waystone_8mod.mp3",
+      "label_cn": "八词引路石",
+      "category": "atlas",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "八词引路石"
+    },
+    "poe2lab_waystone_t16": {
+      "file": "poe2lab_waystone_t16.mp3",
+      "label_cn": "T16 引路石",
+      "category": "atlas",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "十六阶引路石"
+    },
+    "poe2lab_waystone_t15": {
+      "file": "poe2lab_waystone_t15.mp3",
+      "label_cn": "T15 引路石",
+      "category": "atlas",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "十五阶引路石"
+    },
+    "poe2lab_waystone_high": {
+      "file": "poe2lab_waystone_high.mp3",
+      "label_cn": "高阶引路石",
+      "category": "atlas",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高阶引路石"
+    },
+    "poe2lab_waystone_mid": {
+      "file": "poe2lab_waystone_mid.mp3",
+      "label_cn": "中阶引路石",
+      "category": "atlas",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "中阶引路石"
+    },
+    "poe2lab_waystone_delirium": {
+      "file": "poe2lab_waystone_delirium.mp3",
+      "label_cn": "迷雾涂油引路石",
+      "category": "atlas",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "迷雾引路石"
+    },
+    "poe2lab_tablet_unique": {
+      "file": "poe2lab_tablet_unique.mp3",
+      "label_cn": "传奇先驱石板",
+      "category": "atlas",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "传奇先驱石板"
+    },
+    "poe2lab_tablet_high": {
+      "file": "poe2lab_tablet_high.mp3",
+      "label_cn": "高级先驱石板",
+      "category": "atlas",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高级先驱石板"
+    },
+    "poe2lab_tablet": {
+      "file": "poe2lab_tablet.mp3",
+      "label_cn": "先驱石板",
+      "category": "atlas",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "先驱石板"
+    },
+    "poe2lab_logbook": {
+      "file": "poe2lab_logbook.mp3",
+      "label_cn": "先祖秘藏日志",
+      "category": "atlas",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "先祖秘藏日志"
+    },
+    "poe2lab_pinnacle_key": {
+      "file": "poe2lab_pinnacle_key.mp3",
+      "label_cn": "巅峰首领钥匙",
+      "category": "atlas",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "巅峰钥匙"
+    },
+    "poe2lab_reliquary_key": {
+      "file": "poe2lab_reliquary_key.mp3",
+      "label_cn": "圣物厅钥匙",
+      "category": "atlas",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "圣物厅钥匙"
+    },
+    "poe2lab_labyrinth_key": {
+      "file": "poe2lab_labyrinth_key.mp3",
+      "label_cn": "迷宫钥匙",
+      "category": "atlas",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "迷宫钥匙"
+    },
+    "poe2lab_fragment_high": {
+      "file": "poe2lab_fragment_high.mp3",
+      "label_cn": "高级地图碎片",
+      "category": "atlas",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高级地图碎片"
+    },
+    "poe2lab_fragment": {
+      "file": "poe2lab_fragment.mp3",
+      "label_cn": "地图碎片",
+      "category": "atlas",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "地图碎片"
+    },
+    "poe2lab_splinter": {
+      "file": "poe2lab_splinter.mp3",
+      "label_cn": "地图裂片",
+      "category": "atlas",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "裂片"
+    },
+    "poe2lab_lineage_t0": {
+      "file": "poe2lab_lineage_t0.mp3",
+      "label_cn": "T0 超级血脉宝石",
+      "category": "gem",
+      "tier": "T0",
+      "has_chime": true,
+      "text_anchor": "超级血脉宝石"
+    },
+    "poe2lab_lineage_high": {
+      "file": "poe2lab_lineage_high.mp3",
+      "label_cn": "高级血脉宝石",
+      "category": "gem",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "高级血脉宝石"
+    },
+    "poe2lab_lineage": {
+      "file": "poe2lab_lineage.mp3",
+      "label_cn": "血脉宝石",
+      "category": "gem",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "血脉宝石"
+    },
+    "poe2lab_gem_21": {
+      "file": "poe2lab_gem_21.mp3",
+      "label_cn": "二十一级顶级宝石",
+      "category": "gem",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "二十一级宝石"
+    },
+    "poe2lab_gem_20": {
+      "file": "poe2lab_gem_20.mp3",
+      "label_cn": "二十级技能宝石",
+      "category": "gem",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "二十级宝石"
+    },
+    "poe2lab_gem_19": {
+      "file": "poe2lab_gem_19.mp3",
+      "label_cn": "十九级技能宝石",
+      "category": "gem",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "十九级宝石"
+    },
+    "poe2lab_gem_spirit": {
+      "file": "poe2lab_gem_spirit.mp3",
+      "label_cn": "精魂宝石",
+      "category": "gem",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "精魂宝石"
+    },
+    "poe2lab_gem_skill": {
+      "file": "poe2lab_gem_skill.mp3",
+      "label_cn": "技能宝石",
+      "category": "gem",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "技能宝石"
+    },
+    "poe2lab_gem_support": {
+      "file": "poe2lab_gem_support.mp3",
+      "label_cn": "辅助宝石",
+      "category": "gem",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "辅助宝石"
+    },
+    "poe2lab_kalguur_gem": {
+      "file": "poe2lab_kalguur_gem.mp3",
+      "label_cn": "卡尔古尔宝石",
+      "category": "gem",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "卡尔古尔宝石"
+    },
+    "poe2lab_essence_perfect": {
+      "file": "poe2lab_essence_perfect.mp3",
+      "label_cn": "超级精华",
+      "category": "crafting",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "超级精华"
+    },
+    "poe2lab_essence_greater": {
+      "file": "poe2lab_essence_greater.mp3",
+      "label_cn": "高级精华",
+      "category": "crafting",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高级精华"
+    },
+    "poe2lab_essence": {
+      "file": "poe2lab_essence.mp3",
+      "label_cn": "精华",
+      "category": "crafting",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "精华"
+    },
+    "poe2lab_rune_high": {
+      "file": "poe2lab_rune_high.mp3",
+      "label_cn": "高级符文",
+      "category": "crafting",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高级符文"
+    },
+    "poe2lab_rune": {
+      "file": "poe2lab_rune.mp3",
+      "label_cn": "符文",
+      "category": "crafting",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "符文"
+    },
+    "poe2lab_soulcore_high": {
+      "file": "poe2lab_soulcore_high.mp3",
+      "label_cn": "高级灵核",
+      "category": "crafting",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "高级灵核"
+    },
+    "poe2lab_soulcore": {
+      "file": "poe2lab_soulcore.mp3",
+      "label_cn": "灵核",
+      "category": "crafting",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "灵核"
+    },
+    "poe2lab_emotion_high": {
+      "file": "poe2lab_emotion_high.mp3",
+      "label_cn": "高级液化情感",
+      "category": "crafting",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "高级液化情感"
+    },
+    "poe2lab_emotion": {
+      "file": "poe2lab_emotion.mp3",
+      "label_cn": "液化情感",
+      "category": "crafting",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "液化情感"
+    },
+    "poe2lab_catalyst_high": {
+      "file": "poe2lab_catalyst_high.mp3",
+      "label_cn": "高级催化剂",
+      "category": "crafting",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高级催化剂"
+    },
+    "poe2lab_catalyst": {
+      "file": "poe2lab_catalyst.mp3",
+      "label_cn": "催化剂",
+      "category": "crafting",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "催化剂"
+    },
+    "poe2lab_wombgift": {
+      "file": "poe2lab_wombgift.mp3",
+      "label_cn": "孕育赠礼",
+      "category": "league",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "孕育赠礼"
+    },
+    "poe2lab_idol_high": {
+      "file": "poe2lab_idol_high.mp3",
+      "label_cn": "高级雕像",
+      "category": "league",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "高级雕像"
+    },
+    "poe2lab_idol": {
+      "file": "poe2lab_idol.mp3",
+      "label_cn": "雕像",
+      "category": "league",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "雕像"
+    },
+    "poe2lab_alloy_high": {
+      "file": "poe2lab_alloy_high.mp3",
+      "label_cn": "高级合金",
+      "category": "league",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "高级合金"
+    },
+    "poe2lab_alloy": {
+      "file": "poe2lab_alloy.mp3",
+      "label_cn": "合金",
+      "category": "league",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "合金"
+    },
+    "poe2lab_flux_high": {
+      "file": "poe2lab_flux_high.mp3",
+      "label_cn": "完美溶剂",
+      "category": "league",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "完美溶剂"
+    },
+    "poe2lab_flux": {
+      "file": "poe2lab_flux.mp3",
+      "label_cn": "溶剂",
+      "category": "league",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "溶剂"
+    },
+    "poe2lab_bloodvial": {
+      "file": "poe2lab_bloodvial.mp3",
+      "label_cn": "血瓶 / 魔瓶",
+      "category": "league",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "血瓶"
+    },
+    "poe2lab_abyss_bone_high": {
+      "file": "poe2lab_abyss_bone_high.mp3",
+      "label_cn": "高级深渊骨骸",
+      "category": "league",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "高级深渊骨骸"
+    },
+    "poe2lab_abyss_bone": {
+      "file": "poe2lab_abyss_bone.mp3",
+      "label_cn": "深渊骨骸",
+      "category": "league",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "深渊骨骸"
+    },
+    "poe2lab_abyss_eye": {
+      "file": "poe2lab_abyss_eye.mp3",
+      "label_cn": "深渊之眼",
+      "category": "league",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "深渊之眼"
+    },
+    "poe2lab_temple_orb": {
+      "file": "poe2lab_temple_orb.mp3",
+      "label_cn": "神庙宝珠",
+      "category": "league",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "神庙宝珠"
+    },
+    "poe2lab_barya_high": {
+      "file": "poe2lab_barya_high.mp3",
+      "label_cn": "高阶巨灵币",
+      "category": "trial",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高阶巨灵币"
+    },
+    "poe2lab_barya": {
+      "file": "poe2lab_barya.mp3",
+      "label_cn": "巨灵币",
+      "category": "trial",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "巨灵币"
+    },
+    "poe2lab_ultimatum": {
+      "file": "poe2lab_ultimatum.mp3",
+      "label_cn": "贪婪战书",
+      "category": "trial",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "贪婪战书"
+    },
+    "poe2lab_relic_unique": {
+      "file": "poe2lab_relic_unique.mp3",
+      "label_cn": "传奇遗物",
+      "category": "trial",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "传奇遗物"
+    },
+    "poe2lab_relic": {
+      "file": "poe2lab_relic.mp3",
+      "label_cn": "遗物",
+      "category": "trial",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "遗物"
+    },
+    "poe2lab_jewel_5mod": {
+      "file": "poe2lab_jewel_5mod.mp3",
+      "label_cn": "五词高价珠宝",
+      "category": "jewel",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "五词珠宝"
+    },
+    "poe2lab_jewel_unique": {
+      "file": "poe2lab_jewel_unique.mp3",
+      "label_cn": "传奇珠宝",
+      "category": "jewel",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "传奇珠宝"
+    },
+    "poe2lab_jewel_high": {
+      "file": "poe2lab_jewel_high.mp3",
+      "label_cn": "高级珠宝",
+      "category": "jewel",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "高级珠宝"
+    },
+    "poe2lab_jewel": {
+      "file": "poe2lab_jewel.mp3",
+      "label_cn": "珠宝",
+      "category": "jewel",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "珠宝"
+    },
+    "poe2lab_base_t0": {
+      "file": "poe2lab_base_t0.mp3",
+      "label_cn": "顶级毕业底材",
+      "category": "gear",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "顶级底材"
+    },
+    "poe2lab_base_82": {
+      "file": "poe2lab_base_82.mp3",
+      "label_cn": "八十二物等底材",
+      "category": "gear",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "八十二物等底材"
+    },
+    "poe2lab_base_81": {
+      "file": "poe2lab_base_81.mp3",
+      "label_cn": "八十一物等底材",
+      "category": "gear",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "八十一物等底材"
+    },
+    "poe2lab_base_chance": {
+      "file": "poe2lab_base_chance.mp3",
+      "label_cn": "机会石底材",
+      "category": "gear",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "机会石底材"
+    },
+    "poe2lab_base_fractured": {
+      "file": "poe2lab_base_fractured.mp3",
+      "label_cn": "破裂底材",
+      "category": "gear",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "破裂底材"
+    },
+    "poe2lab_breach_ring": {
+      "file": "poe2lab_breach_ring.mp3",
+      "label_cn": "裂隙首饰",
+      "category": "gear",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "裂隙首饰"
+    },
+    "poe2lab_delirium_amulet": {
+      "file": "poe2lab_delirium_amulet.mp3",
+      "label_cn": "迷雾项链",
+      "category": "gear",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "迷雾项链"
+    },
+    "poe2lab_rare_t5": {
+      "file": "poe2lab_rare_t5.mp3",
+      "label_cn": "五阶稀有装备",
+      "category": "gear",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "五阶稀有装备"
+    },
+    "poe2lab_rare_t4": {
+      "file": "poe2lab_rare_t4.mp3",
+      "label_cn": "四阶稀有装备",
+      "category": "gear",
+      "tier": "T2",
+      "has_chime": false,
+      "text_anchor": "四阶稀有装备"
+    },
+    "poe2lab_rare_t3": {
+      "file": "poe2lab_rare_t3.mp3",
+      "label_cn": "三阶稀有装备",
+      "category": "gear",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "三阶稀有装备"
+    },
+    "poe2lab_identified_t1": {
+      "file": "poe2lab_identified_t1.mp3",
+      "label_cn": "高阶已鉴定装备",
+      "category": "gear",
+      "tier": "T1",
+      "has_chime": false,
+      "text_anchor": "鉴定神装"
+    },
+    "poe2lab_gold_big": {
+      "file": "poe2lab_gold_big.mp3",
+      "label_cn": "大堆金币",
+      "category": "misc",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "大堆金币"
+    },
+    "poe2lab_quest": {
+      "file": "poe2lab_quest.mp3",
+      "label_cn": "任务道具",
+      "category": "misc",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "任务道具"
+    },
+    "poe2lab_salvage": {
+      "file": "poe2lab_salvage.mp3",
+      "label_cn": "分解品质底材",
+      "category": "misc",
+      "tier": "T3",
+      "has_chime": false,
+      "text_anchor": "品质底材"
+    }
+  }
+}
