@@ -29,12 +29,12 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from config_store import APP_VERSION, ConfigStore
+from config_store import APP_VERSION, ConfigStore, get_data_dir
 try:
     from ssl_helper import create_ssl_context
 except Exception:
     def create_ssl_context(*, force_rebuild: bool = False) -> ssl.SSLContext:  # type: ignore[misc]
-        return ssl.create_default_context(), get_data_dir
+        return ssl.create_default_context()
 from log_watcher import (
     _detect_running_poe2_dirs,
     _is_poe2_game_dir,
