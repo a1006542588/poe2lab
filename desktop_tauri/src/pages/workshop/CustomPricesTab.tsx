@@ -1,14 +1,16 @@
-import { useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { api } from '../../api/tauri';
 import { useAppStore } from '../../state/appStore';
 import { marketInfo, quoteInfo, useRealmMarket } from '../../state/realmMarket';
 import { formatShortPrice, SegmentedControl, ToggleSwitch } from '../../components/UiKit';
-import type { MarketItemRow, MarketUpdatedPayload, Realm, RealmCustomPrices } from '../../types/ipc';
+import type { MarketUpdatedPayload, Realm, RealmCustomPrices } from '../../types/ipc';
+import { amountText, filterPrices, priceRows, type PriceRow } from './iconPricing';
 
 const CATEGORIES = [
   { key: 'Currency', label: '通货' },
   { key: 'Omen', label: '预兆' },
   { key: 'Tablet', label: '先驱碑牌' },
+  { key: 'Waystone', label: '引路石' },
   { key: 'Unique', label: '传奇暗金' },
   { key: 'Expedition', label: '先祖炸坟' },
 ];
@@ -28,6 +30,7 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
   const { market, accept } = useRealmMarket(editRealm);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const [group, setGroup] = useState('');
   const [draftVal, setDraftVal] = useState<Record<string, string>>({});
   const [draftUnit, setDraftUnit] = useState<Record<string, 'D' | 'C' | 'E'>>({});
 
@@ -65,38 +68,31 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
     return save(() => api.updateCustomPricesConfig(editRealm, next), '已保存汇率与倍率设置。');
   }
 
-  function saveSingleItem(nameEn: string, nameCn: string, category: string, raw: string, unit: 'D' | 'C' | 'E') {
+  function saveSingleItem(row: PriceRow, raw: string, unit: 'D' | 'C' | 'E') {
     if (raw === undefined || raw.trim() === '') return;
     const val = Number(raw);
     if (!Number.isFinite(val) || val < 0) {
       pushToast('请输入有效数字（输入 0 代表在物价标签中隐藏该物品）', 'err');
       return;
     }
-    return save(() => api.updateCustomPrice(editRealm, nameEn, {
+    return save(() => api.updateCustomPrice(editRealm, row.key, {
       value: val,
       unit,
-      name_cn: nameCn,
-      name_en: nameEn,
-      category,
+      name_cn: row.name_cn,
+      name_en: row.name_en,
+      category: row.category || 'Currency',
       custom: true,
       updated_at: Math.floor(Date.now() / 1000),
-    }), `已保存「${nameCn}」定价：${val === 0 ? '隐藏' : `${val} ${unit}`}`, nameEn);
+    }), `已保存「${row.name_cn}」定价：${val === 0 ? '隐藏' : `${val} ${unit}`}${cp.enabled ? '' : '，启用本服覆盖后生效'}`, row.key);
   }
 
-  function resetSingleItem(nameEn: string, nameCn: string) {
-    return save(() => api.updateCustomPrice(editRealm, nameEn, null), `已移除「${nameCn}」单品定价。`, nameEn);
+  function resetSingleItem(row: PriceRow) {
+    return save(() => api.updateCustomPrice(editRealm, row.key, null),
+      `已移除「${row.name_cn}」单品定价。`, row.key);
   }
 
-  const allItems: MarketItemRow[] = market?.available ? market.items : Object.entries(cp.items || {}).map(([key, item]) => ({
-    name_en: key, name_cn: item.name_cn || key, category: item.category, divine: 0, chaos: 0, exalted: 0,
-  }));
-  const filtered = allItems.filter(
-    (it) =>
-      !search.trim() ||
-      it.name_cn.includes(search.trim()) ||
-      it.name_en.toLowerCase().includes(search.trim().toLowerCase()) ||
-      (it.category || '').toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const allItems = useMemo(() => priceRows(market?.available ? market.items : [], cp.items || {}), [market, cp.items]);
+  const filtered = useMemo(() => filterPrices(allItems, search, group), [allItems, search, group]);
 
   return (
     <fieldset disabled={saving} style={{ display: 'flex', flexDirection: 'column', gap: 16, border: 0, margin: 0, padding: 0, minWidth: 0 }}>
@@ -202,15 +198,19 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
         <div class="panel-head">
           <div>
             <h3 class="panel-title">全库单品秒改价（输入 0 可屏蔽标价）</h3>
-            <p class="panel-sub">{marketInfo(market)}{!market?.available && ' · 仅显示已保存的自定义配置'}</p>
+            <p class="panel-sub">{marketInfo(market)} · 缺价可手动填写。保存后需启用本服覆盖，再安装或刷新补丁。</p>
           </div>
-          <input
-            class="input"
-            style={{ width: 260 }}
-            placeholder="搜索神圣石 / 消减预兆 / 裂隙碑牌..."
-            value={search}
-            onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
-          />
+          <div class="chip-row">
+            <select class="select" aria-label="筛选标价物品" value={group} style={{ width: 'auto' }}
+              onChange={e => { setGroup(e.currentTarget.value); setSearch(''); }}>
+              <option value="">全部物品</option>
+              <option value="Waystone">引路石 · 16 阶</option>
+              <option value="Tablet">先驱碑牌 · 8 类</option>
+              <option value="Unique">传奇碑牌 · 9 种</option>
+            </select>
+            <input class="input" style={{ width: 190 }} aria-label="搜索标价物品" placeholder="物品名 / T15 / 裂隙碑牌"
+              value={search} onInput={e => setSearch(e.currentTarget.value)} />
+          </div>
         </div>
 
         <div style={{ maxHeight: 340, overflowY: 'auto' }}>
@@ -226,25 +226,28 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
             </thead>
             <tbody>
               {filtered.slice(0, 60).map((it) => {
-                const existing = cp.items?.[it.name_en];
-                const curV = draftVal[it.name_en] ?? (existing ? String(existing.value) : '');
-                const curU = draftUnit[it.name_en] ?? ((existing?.unit as 'D' | 'C' | 'E') || (it.divine >= 1 ? 'D' : 'E'));
+                const { key, quote } = it;
+                const existing = cp.items?.[key];
+                const curV = draftVal[key] ?? (existing ? String(existing.value) : '');
+                const curU = draftUnit[key] ?? ((existing?.unit as 'D' | 'C' | 'E') || ((quote?.divine || 0) >= 1 ? 'D' : 'E'));
+                const hidden = quote?.suppressed || (cp.enabled && existing?.value === 0);
+                const quoted = quote && Number.isFinite(quote.exalted) && quote.exalted > 0;
                 return (
-                  <tr key={it.name_en}>
+                  <tr key={key}>
                     <td>
                       <div style={{ fontWeight: 600 }}>{it.name_cn}</div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{it.name_en}</div>
                     </td>
-                    <td style={{ color: 'var(--text-2)' }}>{it.category || '--'}</td>
-                    <td class="tabular" title={quoteInfo(it)} style={{ fontWeight: 700, color: it.suppressed ? 'var(--text-3)' : 'var(--gold)' }}>
-                      {market?.available ? formatShortPrice(it) : '--'}
+                    <td style={{ color: 'var(--text-2)' }}>{it.base?.category === 'Unique' ? '传奇碑牌' : it.category || '--'}</td>
+                    <td class="tabular" title={quoteInfo(quote)} style={{ fontWeight: 700, color: hidden || !quoted ? 'var(--text-3)' : 'var(--gold)' }}>
+                      {hidden ? '已隐藏' : quoted && existing && quote.price_source === 'custom_item' ? `${existing.value} ${existing.unit}`
+                        : quoted ? quote.exalted < 1 ? `${amountText(quote.exalted)} E` : formatShortPrice(quote)
+                        : existing && cp.enabled ? `已设 ${existing.value} ${existing.unit}` : '待定价'}
                     </td>
-                    <td style={{ fontSize: 12, color: it.is_custom ? 'var(--cyan)' : 'var(--text-3)' }}>
-                      {!market?.available ? '已保存配置' : it.price_source === 'custom_item'
-                        ? '单品自定'
-                        : it.is_custom
-                        ? '汇率/倍率'
-                        : quoteInfo(it) || '参考价'}
+                    <td style={{ fontSize: 12, color: quote?.is_custom ? 'var(--cyan)' : 'var(--text-3)' }}>
+                      {existing && !cp.enabled ? '已保存 · 未启用' : hidden || quote?.price_source === 'custom_item'
+                        ? '单品自定' : !quoted ? existing ? '已保存 · 待同步' : '暂无报价'
+                        : quote.is_custom ? '汇率/倍率' : quoteInfo(quote) || '参考价'}
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
@@ -254,7 +257,7 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
                           placeholder="数值"
                           value={curV}
                           onInput={(e) =>
-                            setDraftVal((p) => ({ ...p, [it.name_en]: (e.target as HTMLInputElement).value }))
+                            setDraftVal((p) => ({ ...p, [key]: (e.target as HTMLInputElement).value }))
                           }
                         />
                         <select
@@ -264,7 +267,7 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
                           onChange={(e) =>
                             setDraftUnit((p) => ({
                               ...p,
-                              [it.name_en]: (e.target as HTMLSelectElement).value as 'D' | 'C' | 'E',
+                              [key]: (e.target as HTMLSelectElement).value as 'D' | 'C' | 'E',
                             }))
                           }
                         >
@@ -275,7 +278,7 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
                         <button
                           type="button"
                           class="btn btn-sm btn-primary"
-                          onClick={() => saveSingleItem(it.name_en, it.name_cn, it.category || 'Currency', curV, curU)}
+                          onClick={() => saveSingleItem(it, curV, curU)}
                         >
                           保存
                         </button>
@@ -283,7 +286,7 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
                           <button
                             type="button"
                             class="btn btn-sm btn-ghost"
-                            onClick={() => resetSingleItem(it.name_en, it.name_cn)}
+                            onClick={() => resetSingleItem(it)}
                           >
                             还原
                           </button>

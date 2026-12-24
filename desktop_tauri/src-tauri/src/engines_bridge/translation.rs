@@ -3,6 +3,17 @@ use super::find_resource_file;
 use serde_json::Value;
 use std::path::PathBuf;
 
+const ITEM_TABLES: [&str; 3] = ["baseitemtypes", "words", "mods"];
+
+// Check the running writer's inspect response, not the saved manifest:
+// the paired writer normalizes older manifests even when the option is absent.
+pub(super) fn check_writer(inspect: &Value) -> Result<(), String> {
+    if !inspect["zh_keep_en_item_names"].is_boolean() {
+        return Err("汉化写入器版本不匹配，已在写入前停止。请将完整工具包解压到新目录。".into());
+    }
+    Ok(())
+}
+
 pub(super) struct Plan {
     mode: String,
     slot: String,
@@ -74,9 +85,11 @@ impl Plan {
             paths.push("metadata/ui/uisettings.traditional chinese.xml".into());
         }
         if self.keep_names {
-            for name in ["baseitemtypes", "words", "mods"] {
+            for name in ITEM_TABLES {
                 paths.push(format!("data/balance/{name}.datc64"));
-                paths.push(format!("data/balance/traditional chinese/{name}.datc64"));
+                if name != "baseitemtypes" {
+                    paths.push(format!("data/balance/traditional chinese/{name}.datc64"));
+                }
             }
         }
         paths
@@ -103,26 +116,53 @@ impl Plan {
     }
 
     pub fn check_report(&self, report: &Value, storage: &str) -> Result<(), String> {
-        if report["client_kind"] != storage
-            || report["mode"] != self.mode
-            || report["slot"] != self.slot
-            || report["font"] != self.font
-            || report["languages_patched"] != true
-            || report["zh_patched_count"].as_u64().unwrap_or(0) == 0
-            || report["missing_bundle_paths_count"] != 0
-            || report["keep_en_item_names"] != self.keep_names
-            || (self.keep_names
-                && !report["en_item_tables_copied"]
-                    .as_array()
-                    .is_some_and(|a| a.len() == 3))
-            || (self.mode == "zh_cn_full"
-                && (report["dat_files_patched"].as_u64().unwrap_or(0) == 0
-                    || (self.font != "vanilla_tc" && report["uisettings_patched"] != true)))
+        let failed = |detail: &str| {
+            format!("汉化写入后校验失败：{detail}。已停止后续安装，请先体检确认当前状态。")
+        };
+        for (key, expected, detail) in [
+            ("client_kind", storage, "客户端存储类型不符"),
+            ("mode", self.mode.as_str(), "汉化模式不符"),
+            ("slot", self.slot.as_str(), "语言槽位不符"),
+            ("font", self.font.as_str(), "字体选项不符"),
+        ] {
+            if report[key] != expected {
+                return Err(failed(detail));
+            }
+        }
+        match report["keep_en_item_names"].as_bool() {
+            None => return Err(failed("写入器未返回英文物品名设置，请检查组件版本")),
+            Some(v) if v != self.keep_names => return Err(failed("英文物品名设置不符")),
+            _ => {}
+        }
+        if report["languages_patched"] != true {
+            return Err(failed("未确认语言表写入"));
+        }
+        if report["zh_patched_count"].as_u64().unwrap_or(0) == 0 {
+            return Err(failed("未确认写入任何汉化文件"));
+        }
+        if report["missing_bundle_paths_count"] != 0 {
+            return Err(failed("游戏资源包缺失或缺失统计异常"));
+        }
+        if self.keep_names
+            && !report["en_item_tables_copied"]
+                .as_array()
+                .is_some_and(|tables| {
+                    tables.len() == ITEM_TABLES.len()
+                        && ITEM_TABLES.iter().all(|name| {
+                            let path = format!("data/balance/traditional chinese/{name}.datc64");
+                            tables.iter().any(|t| t == &path)
+                        })
+                })
         {
-            return Err(
-                "汉化写入后的语言、字体或物品表校验未通过。已停止后续安装，请先体检并视情况还原。"
-                    .into(),
-            );
+            return Err(failed("英文物品名、词汇或词缀表复制不完整"));
+        }
+        if self.mode == "zh_cn_full" {
+            if report["dat_files_patched"].as_u64().unwrap_or(0) == 0 {
+                return Err(failed("未确认简体数据表转换"));
+            }
+            if self.font != "vanilla_tc" && report["uisettings_patched"] != true {
+                return Err(failed("未确认界面字体配置写入"));
+            }
         }
         Ok(())
     }
@@ -188,8 +228,7 @@ mod tests {
             .any(|p| p == "data/balance/traditional chinese/words.datc64"));
     }
 
-    #[test]
-    fn incomplete_translation_is_not_success() {
+    fn example() -> (Plan, Value) {
         let plan = Plan {
             mode: "zh_cn_full".into(),
             slot: "native_zhtw".into(),
@@ -201,11 +240,67 @@ mod tests {
             "font":"cn_serif", "keep_en_item_names":false, "languages_patched":true,
             "zh_patched_count":111, "dat_files_patched":42, "uisettings_patched":true,
             "missing_bundle_paths_count":0});
+        (plan, report)
+    }
+
+    #[test]
+    fn legacy_writer_does_not_pass_as_false() {
+        assert!(check_writer(&json!({})).unwrap_err().contains("写入前"));
+        assert!(check_writer(&json!({"zh_keep_en_item_names":"false"})).is_err());
+        check_writer(&json!({"zh_keep_en_item_names":false})).unwrap();
+        check_writer(&json!({"zh_keep_en_item_names":true})).unwrap();
+        let (plan, mut report) = example();
+        report.as_object_mut().unwrap().remove("keep_en_item_names");
+        let err = plan.check_report(&report, "ggpk").unwrap_err();
+        assert!(err.contains("组件版本"));
+        report["keep_en_item_names"] = json!(true);
+        assert!(plan
+            .check_report(&report, "ggpk")
+            .unwrap_err()
+            .contains("设置不符"));
+    }
+
+    #[test]
+    fn english_names_require_all_three_distinct_target_tables() {
+        let (mut plan, mut report) = example();
+        plan.keep_names = true;
+        report["keep_en_item_names"] = json!(true);
+        assert!(plan.check_report(&report, "ggpk").is_err());
+        report["en_item_tables_copied"] = json!([
+            "data/balance/traditional chinese/words.datc64",
+            "data/balance/traditional chinese/baseitemtypes.datc64",
+            "data/balance/traditional chinese/mods.datc64"
+        ]);
+        plan.check_report(&report, "ggpk").unwrap();
+        report["en_item_tables_copied"][2] = report["en_item_tables_copied"][0].clone();
+        assert!(plan.check_report(&report, "ggpk").is_err());
+    }
+
+    #[test]
+    fn only_require_conversion_and_font_changes_when_requested() {
+        let (mut plan, mut report) = example();
+        plan.font = "vanilla_tc".into();
+        report["font"] = json!(plan.font);
+        report["uisettings_patched"] = json!(false);
+        plan.check_report(&report, "ggpk").unwrap();
+        report["dat_files_patched"] = json!(0);
+        assert!(plan.check_report(&report, "ggpk").is_err());
+        plan.mode = "zh_tw_official".into();
+        report["mode"] = json!(plan.mode);
+        plan.check_report(&report, "ggpk").unwrap();
+    }
+
+    #[test]
+    fn incomplete_translation_is_not_success() {
+        let (plan, report) = example();
         plan.check_report(&report, "ggpk").unwrap();
         assert!(plan.check_report(&report, "bundles2").is_err());
         for key in [
             "languages_patched",
+            "mode",
             "slot",
+            "font",
+            "zh_patched_count",
             "uisettings_patched",
             "missing_bundle_paths_count",
             "dat_files_patched",
@@ -213,6 +308,33 @@ mod tests {
             let mut broken = report.clone();
             broken[key] = Value::Null;
             assert!(plan.check_report(&broken, "ggpk").is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "opt-in replay of paired writer JSON from synthetic client fixtures"]
+    fn replay_translation_reports() {
+        let root = PathBuf::from(std::env::var_os("POE2_ZH_FIXTURES").unwrap());
+        let (plan, _) = example();
+        for storage in ["ggpk", "bundles2"] {
+            let read = |file: &str| -> Value {
+                let bytes = std::fs::read(root.join(file)).unwrap();
+                serde_json::from_slice(&bytes).unwrap()
+            };
+            check_writer(&read(&format!("{storage}/inspect-0.json"))).unwrap();
+            check_writer(&read(&format!("legacy/{storage}/inspect-before.json"))).unwrap();
+            for (prefix, apply, inspect) in [
+                ("", "apply-global-zh-1", "inspect-1"),
+                ("", "apply-global-zh-2", "inspect-2"),
+                ("legacy/", "apply-global-zh", "inspect-updated"),
+            ] {
+                let report = read(&format!("{prefix}{storage}/{apply}.json"));
+                let inspect = read(&format!("{prefix}{storage}/{inspect}.json"));
+                check_writer(&inspect).unwrap();
+                assert_eq!(report["verified_readback"], true);
+                assert_eq!(report["patched_index_sha256"], inspect["index_sha256"]);
+                plan.check_report(&report, storage).unwrap();
+            }
         }
     }
 }

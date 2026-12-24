@@ -956,9 +956,18 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         checks.push(json!({ "name": name, "ok": ok, "detail": detail }));
     };
 
-    // 1. Verify bundled core files exist via find_resource_file
+    // Check both presence and build identity, using the same resolver as installation.
+    let writer = config::get_bundle_tool_exe();
+    push_check(
+        "paired_bundle_writer",
+        writer.is_ok(),
+        writer
+            .map(|_| "Bundled writer matches desktop build".to_string())
+            .unwrap_or_else(|e| e),
+    );
+
+    // 1. Verify remaining bundled core files exist via find_resource_file
     let required_files = [
-        "poe2lab_bundle_tool.exe",
         "poe2lab_hotkey.dll",
         "filter_catalog.json",
         "poe2_affix_catalog.json",

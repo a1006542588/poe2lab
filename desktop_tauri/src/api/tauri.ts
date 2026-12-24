@@ -433,6 +433,7 @@ let mockConfig: AppConfig = {
     include_icon_overhaul: true,
     include_uncut_gems: true,
     icon_show_price: true,
+    min_exalted: 0,
     include_currency: true,
     include_uniques: true,
     include_waystones: true,
@@ -574,7 +575,7 @@ export const api = {
       'get_app_info',
       undefined,
       () => ({
-        version: '3.1.0',
+        version: '3.1.1',
         runtime: 'browser-preview',
         tls: 'rustls-webpki-roots',
         config_path: '%APPDATA%\\PoE2LabOverlay\\config.json',
@@ -775,8 +776,8 @@ export const api = {
   checkDesktopManifest: (force = true) =>
     safeInvoke<any>('check_desktop_manifest', { force }, () => ({
       ok: true,
-      current_version: '3.1.0',
-      latest_version: '3.1.0',
+      current_version: '3.1.1',
+      latest_version: '3.1.1',
       has_update: false,
       manifest: null,
       error: null,
@@ -785,7 +786,7 @@ export const api = {
   downloadAndInstallUpdate: () =>
     safeInvoke<any>('download_and_install_update', undefined, () => ({
       ok: true,
-      version: '3.1.0',
+      version: '3.1.1',
       message: '已启动自动升级程序！',
     })),
 

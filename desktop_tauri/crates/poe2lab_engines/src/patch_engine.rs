@@ -585,7 +585,7 @@ fn default_lbl_c() -> String { "C".into() }
 fn default_lbl_e() -> String { "E".into() }
 fn default_div_show() -> String { "auto".into() }
 fn default_tag_style() -> String { "equals_suffix".into() }
-fn default_min_ex() -> f64 { 1.0 }
+fn default_min_ex() -> f64 { 0.0 }
 
 impl Default for PriceCurrencyConfig {
     fn default() -> Self {
@@ -601,7 +601,7 @@ impl Default for PriceCurrencyConfig {
             divine_show_in: "auto".into(),
             style: "equals_suffix".into(),
             marker: String::new(),
-            min_exalted: 1.0,
+            min_exalted: default_min_ex(),
         }
     }
 }
@@ -619,6 +619,36 @@ fn format_unit_amount(val: f64, unit: &str) -> String {
     format!("{rounded}{unit}")
 }
 
+/// The same unstyled quote for a shared base texture and its item name.
+/// A missing quote or an explicit display filter must never become a "0E" badge.
+pub fn base_price_label(
+    ex_val: f64, th: &PriceColorThresholds, cfg: &PriceCurrencyConfig, hide_1c: bool,
+) -> Option<String> {
+    let de = th.divine_exalted;
+    let ce = th.chaos_exalted;
+    if ![ex_val, de, ce].iter().all(|n| n.is_finite() && *n > 0.0)
+        || ex_val < cfg.min_exalted.max(0.0)
+    {
+        return None;
+    }
+    let unit = |s: &str, fallback: &str| {
+        if s.trim().is_empty() { fallback.to_string() } else { s.trim().to_string() }
+    };
+    let dv = ex_val / de;
+    let cv = ex_val / ce;
+    let label = if (cfg.enable_d && dv >= cfg.d_min_d.max(0.01)) || (!cfg.enable_c && !cfg.enable_e) {
+        format_unit_amount(dv, &unit(&cfg.label_d, "D"))
+    } else if cfg.enable_c && (cv >= cfg.c_min_c.max(0.1) || !cfg.enable_e) {
+        let lc = unit(&cfg.label_c, "C");
+        let label = format_unit_amount(cv, &lc);
+        if hide_1c && label == format!("1{lc}") { return None; }
+        label
+    } else {
+        format_unit_amount(ex_val, &unit(&cfg.label_e, "E"))
+    };
+    (!label.is_empty()).then_some(label)
+}
+
 /// Formats an item's price tag using user-configured D/C/E thresholds + Divine Orb self-rate display.
 pub fn format_item_price_name_v2(
     orig_name: &str,
@@ -629,7 +659,7 @@ pub fn format_item_price_name_v2(
     hide_1c: bool,
     cn_zero_rename_v3: bool,
 ) -> String {
-    if cn_zero_rename_v3 || orig_name.is_empty() || ex_val <= 0.0 || !ex_val.is_finite()
+    if cn_zero_rename_v3 || orig_name.is_empty()
         || !th.divine_exalted.is_finite() || th.divine_exalted <= 0.0
         || !th.chaos_exalted.is_finite() || th.chaos_exalted <= 0.0
     {
@@ -640,6 +670,10 @@ pub fn format_item_price_name_v2(
     let trailing = &clean[trimmed.len()..];
     if trimmed.is_empty() {
         return orig_name.to_string();
+    }
+    // Explicitly hiding a previous quote is an edit, unlike zero-rename mode.
+    if ex_val <= 0.0 || !ex_val.is_finite() {
+        return clean;
     }
 
     let de = th.divine_exalted;
@@ -672,23 +706,8 @@ pub fn format_item_price_name_v2(
             }
         }
     } else {
-        if ex_val < cfg.min_exalted.max(0.0) {
-            return clean;
-        }
-        let dv = ex_val / de;
-        let cv = ex_val / ce;
-        let en_d = cfg.enable_d || (!cfg.enable_c && !cfg.enable_e);
-        if en_d && (dv >= cfg.d_min_d.max(0.01) || (!cfg.enable_c && !cfg.enable_e)) {
-            format_unit_amount(dv, ld)
-        } else if cfg.enable_c && (cv >= cfg.c_min_c.max(0.1) || !cfg.enable_e) {
-            let amount = format_unit_amount(cv, lc);
-            if hide_1c && amount == format!("1{lc}") {
-                return clean;
-            }
-            amount
-        } else {
-            format_unit_amount(ex_val, le)
-        }
+        let Some(amount) = base_price_label(ex_val, th, cfg, hide_1c) else { return clean };
+        amount
     };
 
     if plain_label.is_empty() {
@@ -2288,14 +2307,16 @@ pub fn patch_words_datc64(
         }
         let en_name = en_tbl
             .as_ref()
-            .and_then(|et| et.read_string(r, en_text_off).or_else(|| et.read_string(r, 4)))
+            .and_then(|et| et.read_string(r, en_text_off)
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| et.read_string(r, 4)))
             .map(|s| strip_price_tags_surgically(&s))
             .unwrap_or_default();
 
         let ex_opt = (!en_name.is_empty())
-            .then(|| price_map.get(&en_name.to_ascii_lowercase()).copied())
+            .then(|| price_map.get(&en_name.trim().to_ascii_lowercase()).copied())
             .flatten()
-            .or_else(|| price_map.get(&clean.to_ascii_lowercase()).copied());
+            .or_else(|| price_map.get(&clean.trim().to_ascii_lowercase()).copied());
 
         // A suppressed/missing quote must not leave a prior season's label behind.
         let new_name = match ex_opt {
@@ -2873,10 +2894,13 @@ fn draw_text_ab_glyph(
     };
     let desired = font.as_scaled(PxScale::from(px_size));
     let width: f32 = text.chars().map(|c| desired.h_advance(desired.glyph_id(c))).sum();
-    let scale = PxScale::from(px_size * (max_width as f32 / width.max(1.0)).min(1.0));
+    // The narrowest T16 badge has just 36 px. Condense long decimals slightly
+    // before shrinking their height; keep both slots centered after fitting.
+    let fit = (max_width as f32 / width.max(1.0)).min(1.0);
+    let scale = PxScale { x: px_size * fit, y: px_size * (fit * 1.25).min(1.0) };
     let scaled = font.as_scaled(scale);
-    let mut pen_x = x0 as f32;
-    let baseline = y0 as f32 + scaled.ascent();
+    let mut pen_x = x0 as f32 + (max_width as f32 - width * fit) * 0.5;
+    let baseline = y0 as f32 + (px_size - scale.y) * 0.5 + scaled.ascent();
 
     for ch in text.chars() {
         let gid = scaled.glyph_id(ch);
@@ -2886,7 +2910,7 @@ fn draw_text_ab_glyph(
             outline.draw(|gx, gy, cov| {
                 let px = bb.min.x as i32 + gx as i32;
                 let py = bb.min.y as i32 + gy as i32;
-                if px >= 0 && py >= 0 && (px as u32) < img.width().min(x0 + max_width) && (py as u32) < img.height() {
+                if px >= x0 as i32 && py >= 0 && (px as u32) < img.width().min(x0 + max_width) && (py as u32) < img.height() {
                     let alpha = (cov * (color[3] as f32 / 255.0)).clamp(0.0, 1.0);
                     let dst = img.get_pixel(px as u32, py as u32).0;
                     let r = (color[0] as f32 * alpha + dst[0] as f32 * (1.0 - alpha)) as u8;
@@ -3548,6 +3572,70 @@ mod tests {
     }
 
     #[test]
+    fn prices_and_badges_share_filters_and_clear_stale_amounts() {
+        let th = compute_price_color_thresholds(&[], 8.0, 4.0, None);
+        let cfg = PriceCurrencyConfig {
+            label_c: "混".into(), c_min_c: 1.0, marker: "star".into(), ..Default::default()
+        };
+        let original = "◆[L1] 试样 \r\n";
+        let mut name = original.to_owned();
+        for (ex, label) in [(102.0, "12.75D"), (5.0, "2.5混"), (1.5, "1.5E"), (0.001, "<0.01E")] {
+            assert_eq!(base_price_label(ex, &th, &cfg, true).as_deref(), Some(label));
+            name = format_item_price_name_v2(&name, None, ex, &th, &cfg, true, false);
+            assert!(name.contains(label));
+            assert_eq!(strip_price_tags_surgically(&name), original);
+            assert_eq!(format_item_price_name_v2(&name, None, ex, &th, &cfg, true, false), name);
+        }
+        for ex in [0.0, -1.0, f64::NAN, 2.0] {
+            assert_eq!(base_price_label(ex, &th, &cfg, true), None);
+            assert_eq!(format_item_price_name_v2(&name, None, ex, &th, &cfg, true, false), original);
+            assert_eq!(format_item_price_name_v2(&name, None, ex, &th, &cfg, true, true), name);
+        }
+        let cfg = PriceCurrencyConfig { min_exalted: 5.0, ..cfg };
+        assert_eq!(base_price_label(4.99, &th, &cfg, false), None);
+        assert_eq!(format_item_price_name_v2(&name, None, 4.99, &th, &cfg, false, false), original);
+        assert_eq!(base_price_label(5.0, &th, &cfg, false).as_deref(), Some("2.5混"));
+    }
+
+    #[test]
+    fn words_reprice_is_idempotent_and_preserves_keys_on_hide() {
+        let th = compute_price_color_thresholds(&[], 8.0, 4.0, None);
+        let cfg = PriceCurrencyConfig { enable_e: false, style: "prefix".into(), ..Default::default() };
+        let mut loc = Datc64Table::build_synthetic(56, 2);
+        loc.fixed_rows[..4].copy_from_slice(&6u32.to_le_bytes());
+        loc.write_string(0, 4, "InternalId");
+        loc.write_string(0, 48, "◆试样\r\n");
+        loc.write_string(1, 48, "普通词=2D");
+        let mut en = Datc64Table::build_synthetic(56, 2);
+        en.fixed_rows[..4].copy_from_slice(&6u32.to_le_bytes());
+        en.write_string(0, 4, "English Key");
+        en.write_string(0, 48, " ");
+        let en = en.to_bytes();
+        let run = |raw: &[u8], price: Option<f64>, zero_rename| {
+            let mut map = HashMap::new();
+            if let Some(ex) = price { map.insert("english key".into(), ex); }
+            patch_words_datc64(raw, Some(&en), &map, &th, &cfg, true, zero_rename).unwrap()
+        };
+        let (initial, n) = run(&loc.to_bytes(), Some(102.0), false);
+        assert_eq!(n, 1);
+        assert_eq!(run(&initial, Some(102.0), false), (initial.clone(), 0));
+        let (updated, n) = run(&initial, Some(5.0), false);
+        assert_eq!(n, 1);
+        let name = Datc64Table::parse(&updated).unwrap().read_string(0, 48).unwrap();
+        assert!(name.contains("2.5C") && !name.contains("12.75D"));
+        assert_eq!(run(&updated, None, true), (updated.clone(), 0));
+        for hidden in [None, Some(0.0), Some(2.0)] {
+            let (unpriced, n) = run(&updated, hidden, false);
+            assert_eq!(n, 1);
+            let tbl = Datc64Table::parse(&unpriced).unwrap();
+            assert_eq!(tbl.read_string(0, 4).as_deref(), Some("InternalId"));
+            assert_eq!(tbl.read_string(0, 48).as_deref(), Some("◆试样\r\n"));
+            assert_eq!(tbl.read_string(1, 48).as_deref(), Some("普通词=2D"));
+            assert_eq!(run(&unpriced, hidden, false), (unpriced.clone(), 0));
+        }
+    }
+
+    #[test]
     fn labels_refresh_across_markers_styles_and_early_season_rates() {
         let th = compute_price_color_thresholds(&[], 8.0, 4.0, None);
         let original = "◆测试★\n";
@@ -3656,6 +3744,33 @@ mod tests {
         assert!(!txt.contains("⚠")); // Value-only mode adds ZERO words!
         assert!(txt.contains("<questitem>{{预言悬赏：神圣石}}"));
         assert!(txt.contains("<brequelwarning>{{{0}}}"));
+    }
+
+    #[test]
+    fn icon_108_renders_prices_in_either_slot_without_crossing_tier() {
+        let font = fs::read(Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../src-tauri/resources/fonts/ChillRoundM.ttf")).unwrap();
+        let base = RgbaImage::from_pixel(108, 108, Rgba([20, 20, 30, 255]));
+        for (top, badge) in [("12.75D", "16"), ("T16", "12.75D")] {
+            let spec = ProceduralStampSpec {
+                kind: ProceduralStampKind::Waystone, waystone_tier: Some(16),
+                top_label: top.into(), bottom_left_badge: badge.into(),
+                accent_rgb: [255, 215, 0], bg_rgb: [40, 12, 16],
+            };
+            let img = render_procedural_icon_stamp(Some(&base), 108, 108, &spec, Some(&font));
+            let mut top_ink = 0;
+            let mut badge_ink = 0;
+            for (x, y, pixel) in img.enumerate_pixels() {
+                if (2..32).contains(&y) && (2..106).contains(&x) {
+                    if pixel[0] > 100 && (38..70).contains(&x) { top_ink += 1; }
+                } else if (76..106).contains(&y) && (2..WAYSTONE_SAFE_MAX_X1[15]).contains(&x) {
+                    if pixel[0] > 100 && (85..98).contains(&y) { badge_ink += 1; }
+                } else {
+                    assert_eq!(pixel, base.get_pixel(x, y));
+                }
+            }
+            assert!(top_ink > 15 && badge_ink > 15, "{top}/{badge}: {top_ink}/{badge_ink}");
+        }
     }
 
     #[test]

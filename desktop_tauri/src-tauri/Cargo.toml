@@ -1,6 +1,6 @@
 [package]
 name = "poe2lab-desktop"
-version = "3.1.0"
+version = "3.1.1"
 description = "PoE2 Lab Desktop Overlay v3 — Pure Rust Tauri v2 Runtime"
 authors = ["PoE2 Lab"]
 edition = "2021"
@@ -19,6 +19,7 @@ path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+sha2 = "0.10"
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }

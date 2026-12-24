@@ -1,5 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SegmentedControl, ToggleSwitch } from '../../components/UiKit';
+import type { MarketUpdatedPayload } from '../../types/ipc';
+import { iconQuotes, itemAmount } from './iconPricing';
 import waystone_white from '../../../src-tauri/resources/icons/waystone_white.png';
 import waystone_yellow from '../../../src-tauri/resources/icons/waystone_yellow.png';
 import waystone_red from '../../../src-tauri/resources/icons/waystone_red.png';
@@ -29,7 +31,9 @@ const PAINTED: Record<PaintedKey, string> = {
 };
 const artKeys = Object.keys(PAINTED_LABELS) as PaintedKey[];
 
-export function ItemIconControls({ options, enabled, save }: Props) {
+type PricePreview = { market: MarketUpdatedPayload | null; currency: Record<string, any> };
+
+export function ItemIconControls({ options, enabled, save, market, currency }: Props & PricePreview) {
   const [editing, setEditing] = useState(false);
   const selected = selection(options);
   const painted = ITEMS.filter(i => selected.has(i.id) &&
@@ -49,6 +53,10 @@ export function ItemIconControls({ options, enabled, save }: Props) {
         : !selected.size ? '当前未选择物品，本次不生成角标。已安装的角标不会自动移除。'
         : '仅影响新生成的资源。所选图标缺失或格式不匹配时会在写入前提示，请核对覆盖范围。'} />
     {enabled && <>
+      <ToggleSwitch checked={options.icon_show_price !== false}
+        onChange={v => save({ icon_show_price: v })}
+        label="引路石与碑牌图标显示参考底价"
+        hint="同一图标共用底价，不含词缀价值。遵循标价门槛及隐藏设置；无报价只显示原标记，可在「本服单品改价」补录。" />
       <div class="grid-2">
         <select aria-label="引路石图标" class="select" value={mode}
           onChange={e => updateGroup('waystone', e.currentTarget.value as 'high' | 'all' | 'off')}>
@@ -63,7 +71,7 @@ export function ItemIconControls({ options, enabled, save }: Props) {
           <option value="corner">默认 · 左下角标</option>
         </select>
       </div>
-      {(['gem', 'tablet'] as const).map(group => {
+      {(['gem', 'tablet', 'unique'] as const).map(group => {
         const count = countGroup(selected, group);
         return <ToggleSwitch key={group} checked={count > 0}
           onChange={v => updateGroup(group, v ? 'all' : 'off')}
@@ -72,13 +80,13 @@ export function ItemIconControls({ options, enabled, save }: Props) {
       <button type="button" class="btn btn-sm" onClick={() => setEditing(true)}>
         逐项选择与预览 · 已选 {selected.size}/{ITEMS.length} · 精绘 {painted}
       </button>
-      {editing && <ItemIconEditor initial={selected} position={position} options={options}
+      {editing && <ItemIconEditor initial={selected} position={position} options={options} market={market} currency={currency}
         save={save} close={() => setEditing(false)} />}
     </>}
   </>;
 }
 
-function ItemIconEditor({ initial, position, options, save, close }: Pick<Props, 'options' | 'save'> & {
+function ItemIconEditor({ initial, position, options, save, close, market, currency }: Pick<Props, 'options' | 'save'> & PricePreview & {
   initial: Set<string>; position: Position; close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -98,6 +106,11 @@ function ItemIconEditor({ initial, position, options, save, close }: Pick<Props,
   const style = current(item.id);
   const update = (patch: Override) => setEdits(editStyles([item.id], stored, edits, patch));
   const { corner, defaultText, color, label, art, base } = previewStyle(item, position, style);
+  const quotes = useMemo(() => iconQuotes(market?.items || []), [market]);
+  const quote = quotes.get(item.id);
+  const showPrice = options.icon_show_price !== false && item.group !== 'gem' && selected.has(item.id);
+  const price = showPrice && market && quote && !quote.suppressed
+    ? itemAmount(quote.exalted, market.d2e, market.d2c, currency) : '';
   const synced = selected.size > 0 && ITEMS.every(i =>
     !selected.has(i.id) || previewStyle(i, position, current(i.id)).art === art);
   const invalid = ITEMS.find(i => !validLabel(current(i.id)?.label));
@@ -144,7 +157,7 @@ function ItemIconEditor({ initial, position, options, save, close }: Pick<Props,
           <div key={i.id} class={`chip ${item.id === i.id ? 'active' : ''}`}>
             <input type="checkbox" aria-label={`启用${i.label}角标`} checked={selected.has(i.id)}
               onChange={e => { toggle(i.id, e.currentTarget.checked); setItem(i); }} />
-            <button type="button" aria-pressed={item.id === i.id} aria-label={`编辑${i.label}角标`}
+            <button type="button" aria-pressed={item.id === i.id} aria-label={`编辑${i.name_cn || i.label}角标`} title={i.name_cn}
               style={{ border: 0, padding: 2, background: 'transparent', color: 'inherit', cursor: 'pointer' }}
               onClick={() => setItem(i)}>{i.label}</button>
           </div>
@@ -152,14 +165,14 @@ function ItemIconEditor({ initial, position, options, save, close }: Pick<Props,
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
         <div class="field">
-          <div role="img" aria-label={`${item.label} · ${base ? PAINTED_LABELS[base] : '原版示意'} · 角标 ${label}`} style={{
+          <div role="img" aria-label={`${item.label} · ${base ? PAINTED_LABELS[base] : '原版示意'} · 角标 ${label}${price ? ` · 参考底价 ${price}` : ''}`} style={{
             position: 'relative', width: 108, height: 108, outline: '1px solid var(--border-gold)',
             background: 'var(--bg-input)', display: 'grid', placeItems: 'center', borderRadius: 6,
           }}>
             {base ? <img src={PAINTED[base]} width={108} height={108} alt="" /> : (
               <svg width="68" height="68" viewBox="0 0 64 64" fill="none" stroke="var(--text-3)" strokeWidth="2" aria-hidden="true">
                 {item.group === 'gem' ? <path d="M3 23 18 8H46L61 23 32 58ZM3 23H61M18 8 20 23 32 58 44 23 46 8M20 23 32 8 44 23" />
-                  : item.group === 'tablet' ? <path d="M12 57V15L20 7H44L52 15V57ZM20 48H44M32 15 22 28 32 41 42 28Z" />
+                  : item.group === 'tablet' || item.group === 'unique' ? <path d="M12 57V15L20 7H44L52 15V57ZM20 48H44M32 15 22 28 32 41 42 28Z" />
                   : <path d="M32 4 53 15 58 43 32 60 6 43 11 15ZM32 13 45 32 32 51 19 32ZM32 4V13M32 51V60" />}
               </svg>
             )}
@@ -168,12 +181,17 @@ function ItemIconEditor({ initial, position, options, save, close }: Pick<Props,
               color, background: '#0a081cde', fontWeight: 700, lineHeight: '30px', padding: '0 3px',
               fontSize: corner && label.length === 3 ? 15 : 20,
             }}>{label}</span>
+            {price && <span class="mono" style={{
+              position: 'absolute', left: 2, ...(corner ? { top: 2, right: 2 } : { bottom: 2 }),
+              color, background: '#0a081cde', fontWeight: 700, lineHeight: '26px', padding: '0 3px',
+              fontSize: price.length > 5 ? 13 : 16, maxWidth: 104, overflow: 'hidden', textOverflow: 'ellipsis',
+            }}>{price}</span>}
           </div>
           <span class="field-label">{base ? `精绘 · ${PAINTED_LABELS[base]}` : '原版底图示意'}</span>
         </div>
         <div class="field" style={{ flex: '1 1 250px' }}>
           <div class="choice-title">
-            {GROUPS[item.group]} · {item.label}
+            {GROUPS[item.group]} · {item.name_cn || item.label}
             <button type="button" class="btn btn-sm" onClick={() => setEdits({ ...edits, [item.id]: null })}>恢复此项默认</button>
           </div>
           <div class="chip-row">
@@ -204,6 +222,11 @@ function ItemIconEditor({ initial, position, options, save, close }: Pick<Props,
             </select>
           </div>
           <p class="panel-sub">支持 1–3 个汉字、英文字母或数字；留空使用默认文字。</p>
+          {showPrice && <p class="panel-sub">{price
+            ? `${quote?.price_source === 'custom_item' ? '单品自定' : '本服参考底价'} ${price}${market?.stale || quote?.stale ? ' · 旧价' : ''}，不含词缀价值。`
+            : quote?.suppressed ? '本服单品定价为 0，已隐藏。'
+            : quote && quote.exalted > 0 ? '此项被标价门槛或 1 混沌隐藏设置过滤。'
+            : '暂无本服报价，仅显示标记。可在「本服单品改价」补录。'}</p>}
           {!selected.has(item.id) && <p class="panel-sub">此项尚未勾选，样式会保存但本次不生成。</p>}
         </div>
       </div>

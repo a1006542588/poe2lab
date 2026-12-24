@@ -40,8 +40,46 @@ pub fn get_market_cache_path() -> PathBuf {
     get_data_dir().join("market_cache.json")
 }
 
+const BUNDLE_TOOL: &str = "poe2lab_bundle_tool.exe";
+
+// Legacy %APPDATA% hotfix/assets writers can successfully modify the client
+// and still omit fields required by the v3 readback contract. Do not try
+// alternate copies when the paired executable is missing or mismatched.
+fn paired_writer(root: &Path) -> Result<PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    let path = root.join("resources").join(BUNDLE_TOOL);
+    let mut file = fs::File::open(&path).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => {
+            "缺少配套的补丁写入器，请将整个工具包解压到新目录，保留 resources 文件夹。"
+        }
+        _ => "打开配套的补丁写入器失败，请检查工具目录权限。",
+    })?;
+    let mut sha = Sha256::new();
+    std::io::copy(&mut file, &mut sha)
+        .map_err(|_| "读取配套的补丁写入器失败，请检查工具目录权限。")?;
+    if format!("{:x}", sha.finalize()) != env!("POE2LAB_WRITER_SHA256") {
+        return Err("补丁写入器与主程序版本不匹配，已停止操作。请将同一版本的完整工具包解压到新目录。".into());
+    }
+    Ok(path)
+}
+
+pub(crate) fn get_bundle_tool_exe() -> Result<PathBuf, String> {
+    #[cfg(any(test, debug_assertions))]
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    #[cfg(not(any(test, debug_assertions)))]
+    let root = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_owned))
+        .ok_or("读取工具安装目录失败。")?;
+    paired_writer(&root)
+}
+
 /// Locate a runtime resource file across hotfix, bundled resources, executable dir, and dev fallbacks.
 pub fn find_resource_file(filename: &str) -> Option<PathBuf> {
+    // The packaged self-test must validate the exact same executable as IPC.
+    if filename.eq_ignore_ascii_case(BUNDLE_TOOL) {
+        return get_bundle_tool_exe().ok();
+    }
     let mut candidates: Vec<PathBuf> = Vec::new();
 
     if let Some(appdata) = std::env::var_os("APPDATA") {
@@ -313,7 +351,7 @@ pub fn default_price_patch_options() -> Value {
         "auto_sync_enabled": true,
         "auto_sync_interval_hours": 6,
         "csd_mode": "color_and_tag",
-        "min_exalted": 1.0,
+        "min_exalted": 0.0,
         "style": "prefix",
         "target_lang": "auto",
         "price_currency_cfg": {
@@ -923,6 +961,25 @@ impl ConfigStore {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn writer_is_bound_to_the_desktop_build_and_never_resolved_from_hotfix() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let shipped = get_bundle_tool_exe().unwrap();
+        assert_eq!(find_resource_file(BUNDLE_TOOL), Some(shipped.clone()));
+        for wrong_dir in ["hotfix/assets", "hotfix", "assets", "_internal/assets", ""] {
+            fs::create_dir_all(root.join(wrong_dir)).unwrap();
+            fs::copy(&shipped, root.join(wrong_dir).join(BUNDLE_TOOL)).unwrap();
+        }
+        assert!(paired_writer(root).unwrap_err().contains("缺少"));
+        fs::create_dir_all(root.join("resources")).unwrap();
+        let path = root.join("resources").join(BUNDLE_TOOL);
+        fs::write(&path, b"earlier release").unwrap();
+        assert!(paired_writer(root).unwrap_err().contains("版本不匹配"));
+        fs::copy(&shipped, &path).unwrap();
+        assert_eq!(paired_writer(root).unwrap(), path);
+    }
 
     #[test]
     fn round_trip_preserves_v2_and_v3_fields() {

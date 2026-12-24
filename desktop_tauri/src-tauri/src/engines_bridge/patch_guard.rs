@@ -117,6 +117,9 @@ impl PatchSnapshot {
         {
             return Err("客户端索引状态不完整，已停止安装。请检查本地补丁组件。".into());
         }
+        if !required.is_empty() {
+            super::translation::check_writer(&ins)?;
+        }
         if required.iter().any(|path| !ins["target_bundles"][path.as_str()].is_string()) {
             return Err("国际服语言、字体或物品表缺失，请先从相应启动器验证游戏完整性。".into());
         }

@@ -2,16 +2,43 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  HIGH, ITEMS, PAINTED_LABELS, countGroup, editStyles, previewStyle, replaceGroup, selection,
+  HIGH, ITEMS, PAINTED_LABELS, UNIQUE_TABLETS, countGroup, editStyles, previewStyle, replaceGroup, selection,
   selectionPatch, styleOf, validLabel,
 } from '../src/pages/workshop/itemIconOptions.ts';
 
-test('old installation defaults stay at two waystones; an empty selection stays empty', () => {
-  assert.deepEqual([...selection({ include_uncut_gems: true, include_tablets: true })], HIGH);
+test('default waystones and tablets respect explicit legacy flags and empty selections', () => {
+  const defaults = selection({ include_uncut_gems: true, include_tablets: true });
+  assert.equal(countGroup(defaults, 'waystone'), 16);
+  assert.equal(countGroup(defaults, 'tablet'), 8);
+  assert.equal(countGroup(defaults, 'gem'), 0);
+  assert.equal(countGroup(defaults, 'unique'), 0);
+  assert.deepEqual(selection({}), defaults);
+  assert.deepEqual([...selection({ icon_all_waystones: false, icon_tablets: false })], HIGH);
+  assert.equal(selection({ include_waystones: false, include_tablets: false }).size, 0);
+  assert.equal(selection({ include_waystones: false, include_tablets: false, icon_tablets: true }).size, 8);
+  assert.equal(selection({ icon_tablets: false, include_tablets: true }).size, 16);
   const all = { icon_all_waystones: true, icon_tablets: true, icon_uncut_gems: true };
   assert.equal(selection(all).size, 27);
   assert.equal(selection({ ...all, icon_selected: [] }).size, 0);
   assert.equal(selection({ ...all, include_waystones: false }).size, 11);
+});
+
+test('nine unique tablet icons are opt-in and persist independently from regular tablets', () => {
+  const all = selection({ icon_unique_tablets: true, icon_uncut_gems: true });
+  assert.equal(countGroup(all, 'unique'), 9);
+  assert.equal(all.size, 36);
+  assert.equal(selection({ icon_selected: [], icon_unique_tablets: true }).size, 0);
+  const choice = selection({ icon_selected: ['unique_genericunique3'], icon_unique_tablets: false });
+  assert.equal(selectionPatch(choice).icon_unique_tablets, true);
+  assert.equal(selectionPatch(choice).icon_tablets, false);
+  assert.deepEqual(selection(selectionPatch(choice)), choice);
+  assert.equal(selectionPatch(replaceGroup(all, 'unique', 'off')).icon_unique_tablets, false);
+  for (const item of UNIQUE_TABLETS) {
+    assert.ok(validLabel(item.label));
+    assert.equal(item.label.length, 2);
+    assert.equal(item.color, '#FFC178');
+    assert.equal(previewStyle(item, 'top', { art: 'painted' }).base, item.paintedKey);
+  }
 });
 
 test('explicit choices round-trip without changing unrelated groups', () => {
@@ -39,10 +66,10 @@ test('preview resolves item-specific text, color and position, then reverts to g
   for (const label of ['abcd', 'A/B', '✧', 'A B', 'a\nb', '【神】']) assert.ok(!validLabel(label));
 });
 
-test('27 automatic previews resolve to 15 built-in 108 × 108 PNGs, each available for any item', () => {
+test('36 automatic previews resolve to 15 built-in 108 × 108 PNGs, each available for any item', () => {
   const keys = Object.keys(PAINTED_LABELS);
   assert.equal(keys.length, 15);
-  assert.equal(ITEMS.length, 27);
+  assert.equal(ITEMS.length, 36);
   assert.deepEqual(new Set(ITEMS.map(i => i.paintedKey)), new Set(keys));
   for (const key of keys) {
     const png = readFileSync(new URL(`../src-tauri/resources/icons/${key}.png`, import.meta.url));

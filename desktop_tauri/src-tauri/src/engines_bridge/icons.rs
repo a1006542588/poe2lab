@@ -1,13 +1,19 @@
 //! Stable item IDs are independent of game paths and artwork IDs. Neither
 //! the path to write nor the file to read is supplied by the webview.
-use super::{find_resource_file, BundleToolClient};
+use super::{find_resource_file, BundleToolClient, PriceColorThresholds, PriceCurrencyConfig};
 use poe2lab_engines::patch_engine::{
-    stamp_icon_with_art, ProceduralStampKind as Kind, ProceduralStampSpec,
+    base_price_label, stamp_icon_with_art, ProceduralStampKind as Kind, ProceduralStampSpec,
 };
 use regex::Regex;
 use serde::Deserialize;
-use serde_json::Value;
-use std::{collections::HashSet, fs, sync::OnceLock};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    fs,
+    path::Path,
+    sync::OnceLock,
+};
 
 macro_rules! art_files {
     ($($name:literal),+) => {
@@ -46,7 +52,9 @@ struct Style {
 }
 
 pub(super) struct Target {
+    id: String,
     path: String,
+    price_key: Option<String>,
     spec: ProceduralStampSpec,
     art: Option<&'static [u8]>,
 }
@@ -60,6 +68,24 @@ impl Target {
         self.art.is_some()
     }
 }
+
+// Unique prices never use the price of the ordinary tablet they resemble.
+const UNIQUE_TABLETS: [(&str, &str, &str, &str); 9] = [
+    ("breachunique1", "Wraeclast Besieged", "围困", "breach"),
+    ("deliriumunique1", "Clear Skies", "晴空", "delirium"),
+    ("ritualunique1", "Freedom of Faith", "信念", "ritual"),
+    ("genericunique1", "The Grand Project", "宏伟", "irradiated"),
+    (
+        "genericunique3",
+        "Visions of Paradise",
+        "乐园",
+        "irradiated",
+    ),
+    ("overseerunique1", "Season of the Hunt", "狩猎", "overseer"),
+    ("overseerunique2", "Cruel Hegemony", "霸权", "overseer"),
+    ("abyssunique1", "Unforeseen Consequences", "因果", "abyss"),
+    ("mastereddomain", "Mastered Domain", "疆域", "irradiated"),
+];
 
 pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
     let mut selected = opts
@@ -76,6 +102,7 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
                    label: &str,
                    mut accent: [u8; 3],
                    tier: Option<u8>,
+                   price_key: Option<String>,
                    painted: &str|
      -> Result<(), String> {
         if !selected.as_mut().map_or(legacy, |ids| ids.remove(&id)) {
@@ -121,7 +148,9 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
             Some(id) => Some(artwork(id)?),
         };
         targets.push(Target {
+            id,
             path,
+            price_key: price_key.map(|key| key.to_ascii_lowercase()),
             art,
             spec: ProceduralStampSpec {
                 kind,
@@ -143,7 +172,7 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
             _ => ([197, 233, 219], "waystone_white"),
         };
         let legacy = opts["include_waystones"] != false
-            && (tier >= 15 || opts["icon_all_waystones"] == true);
+            && (tier >= 15 || opts["icon_all_waystones"] != false);
         add(
             format!("waystone_{tier}"),
             legacy,
@@ -152,10 +181,13 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
             &format!("T{tier}"),
             color,
             Some(tier),
+            Some(format!("Waystone (Tier {tier})")),
             art,
         )?;
     }
-    // Legacy include_tablets / include_uncut_gems are pricing options, not icon selection.
+    let tablets = opts["icon_tablets"]
+        .as_bool()
+        .unwrap_or(opts["include_tablets"] != false);
     for (id, file, label, color, art) in [
         ("breach", "breach", "裂隙", [229, 155, 255], "breach"),
         ("delirium", "delirium", "迷雾", [197, 210, 255], "delirium"),
@@ -174,12 +206,26 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
     ] {
         add(
             format!("tablet_{id}"),
-            opts["icon_tablets"] == true,
+            tablets,
             format!("art/2ditems/currency/precursortablets/precursortablet{file}.dds"),
             Kind::RegularTablet,
             label,
             color,
             None,
+            Some(format!("{art} Tablet")),
+            &format!("tablet_{art}"),
+        )?;
+    }
+    for (file, name, label, art) in UNIQUE_TABLETS {
+        add(
+            format!("unique_{file}"),
+            opts["icon_unique_tablets"] == true,
+            format!("art/2ditems/currency/precursortablets/precursortablet{file}.dds"),
+            Kind::UniqueTablet,
+            label,
+            [255, 193, 120],
+            None,
+            Some(name.to_owned()),
             &format!("tablet_{art}"),
         )?;
     }
@@ -196,6 +242,7 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
             label,
             color,
             None,
+            None,
             &format!("uncut_{id}_gem"),
         )?;
     }
@@ -203,6 +250,132 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
         return Err("图标列表中有未知物品，请重新选择。".into());
     }
     Ok(targets)
+}
+
+#[derive(Default)]
+pub(super) struct Coverage {
+    pub priced: usize,
+    pub missing: usize,
+    pub filtered: usize,
+    pub requested: usize,
+}
+
+impl Coverage {
+    pub fn message(&self) -> String {
+        if self.requested == 0 {
+            return String::new();
+        }
+        let mut note = format!(
+            " 图标底价 {}/{}，按本服同类或同阶计，不含随机词缀。",
+            self.priced, self.requested
+        );
+        if self.missing > 0 {
+            note.push_str(&format!(
+                "{} 项无报价或已隐藏，可在自定义物价工坊按服补价。",
+                self.missing
+            ));
+        }
+        if self.filtered > 0 {
+            note.push_str(&format!("{} 项被标价门槛过滤。", self.filtered));
+        }
+        note
+    }
+}
+
+// Always start with a fresh plan. Preserve the chosen caption and artwork;
+// the other slot holds the same plain D/C/E amount as the name formatter.
+pub(super) fn attach_prices(
+    targets: &mut [Target],
+    enabled: bool,
+    prices: &HashMap<String, f64>,
+    thresholds: &PriceColorThresholds,
+    currency: &PriceCurrencyConfig,
+    hide_1c: bool,
+) -> Coverage {
+    let mut report = Coverage::default();
+    if !enabled {
+        return report;
+    }
+    for target in targets {
+        let Some(key) = &target.price_key else {
+            continue;
+        };
+        report.requested += 1;
+        let Some(&ex) = prices.get(key) else {
+            report.missing += 1;
+            continue;
+        };
+        let Some(text) = base_price_label(ex, thresholds, currency, hide_1c) else {
+            report.filtered += 1;
+            continue;
+        };
+        if target.spec.top_label.is_empty() {
+            target.spec.top_label = text;
+        } else {
+            target.spec.bottom_left_badge = text;
+        }
+        report.priced += 1;
+    }
+    report
+}
+
+// Store only selected IDs, their styles, and the fingerprints of both files.
+// A later quick refresh must never replace user imports or unapplied edits.
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+pub(super) fn receipt(opts: &Value, targets: &[Target], files: &[(String, Vec<u8>)]) -> Value {
+    let mut record = json!({
+        "icon_label_position": opts["icon_label_position"],
+        "icon_show_price": opts["icon_show_price"] != false,
+        "icon_selected": [], "icon_overrides": {}, "files": {}
+    });
+    for t in targets.iter().filter(|t| t.price_key.is_some()) {
+        record["icon_selected"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(t.id));
+        record["icon_overrides"][&t.id] = opts["icon_overrides"][&t.id].clone();
+        for path in t.paths() {
+            if let Some((_, bytes)) = files.iter().find(|(p, _)| *p == path) {
+                record["files"][&path] = digest(bytes).into();
+            }
+        }
+    }
+    record
+}
+
+pub(super) fn refresh_targets(
+    record: &Value,
+    installed: &BTreeSet<String>,
+) -> Result<Vec<Target>, String> {
+    if record["icon_show_price"] != true || !record["icon_selected"].is_array() {
+        return Ok(Vec::new());
+    }
+    let mut targets = plan(record)?;
+    targets.retain(|t| {
+        t.price_key.is_some()
+            && t.paths().iter().all(|p| {
+                installed.contains(p) && record["files"][p].as_str().is_some_and(|s| s.len() == 64)
+            })
+    });
+    Ok(targets)
+}
+
+pub(super) fn verify_installed(
+    record: &Value,
+    targets: &[Target],
+    extracted: &std::path::Path,
+) -> Result<(), String> {
+    for path in targets.iter().flat_map(Target::paths) {
+        let data = fs::read(extracted.join(&path))
+            .map_err(|_| "缺少已安装图标，请重新检查并安装方案。")?;
+        if record["files"][&path] != digest(&data) {
+            return Err("已安装图标已被其他补丁更改，已停止极速刷价。请在工坊确认图标选择和覆盖范围后重新安装。".into());
+        }
+    }
+    Ok(())
 }
 
 // Start from the original base even in merge mode: switching back from
@@ -219,15 +392,20 @@ pub(super) fn prepare(
     if client.extract(tmp.path(), &paths, false, |_| {})?.exit_code != 0 {
         return Err("读取图标底图失败，请检查客户端版本和备份。".into());
     }
+    render_extracted(tmp.path(), targets)
+}
+
+// The input is always a pristine extraction, never the previous render. The
+// same code can operate on offline fixture copies without a game installation.
+fn render_extracted(root: &Path, targets: &[Target]) -> Result<Vec<(String, Vec<u8>)>, String> {
     let font = find_resource_file("fonts/ChillRoundM.ttf")
         .and_then(|p| fs::read(p).ok())
         .ok_or("缺少角标字体，请完整解压工具包。")?;
-    let mut output = Vec::with_capacity(paths.len());
+    let mut output = Vec::with_capacity(targets.len() * 2);
     for target in targets {
         let [main, header] = target.paths();
-        let read = |path: &str| {
-            fs::read(tmp.path().join(path)).map_err(|_| format!("缺少图标资源：{path}"))
-        };
+        let read =
+            |path: &str| fs::read(root.join(path)).map_err(|_| format!("缺少图标资源：{path}"));
         let (dds, hdr) = stamp_icon_with_art(
             &read(&main)?,
             Some(&read(&header)?),
@@ -244,23 +422,29 @@ pub(super) fn prepare(
 
 #[cfg(test)]
 mod tests {
-    use super::super::get_bundle_tool_exe;
+    use super::super::{build_price_lookup_from_snapshot, get_bundle_tool_exe};
     use super::*;
-    use poe2lab_engines::patch_engine::stamp_icon_dds_and_header;
+    use poe2lab_engines::patch_engine::{
+        compute_price_color_thresholds, stamp_icon_dds_and_header,
+    };
     use serde_json::json;
 
     #[test]
     fn icon_plan_and_stamper_cover_all_selectable_groups() {
-        let legacy = plan(&json!({"include_uncut_gems":true, "include_tablets":true})).unwrap();
+        let defaults = plan(&json!({"include_uncut_gems":true, "include_tablets":true})).unwrap();
+        assert_eq!(defaults.len(), 24);
+        let legacy = plan(&json!({"icon_all_waystones":false, "icon_tablets":false})).unwrap();
         assert_eq!(legacy.len(), 2);
         assert_eq!(legacy[0].spec.top_label, "T15");
-        let all = plan(&json!({"icon_uncut_gems":true, "icon_tablets":true,
-            "icon_all_waystones":true, "icon_label_position":"corner"}))
+        let all = plan(
+            &json!({"icon_uncut_gems":true, "icon_tablets":true, "icon_unique_tablets":true,
+            "icon_all_waystones":true, "icon_label_position":"corner"}),
+        )
         .unwrap();
-        assert_eq!(all.len(), 27);
+        assert_eq!(all.len(), 36);
         assert_eq!(
             all.iter().map(|t| &t.path).collect::<HashSet<_>>().len(),
-            27
+            36
         );
         let font = fs::read(find_resource_file("fonts/ChillRoundM.ttf").unwrap()).unwrap();
         let blank = poe2lab_engines::patch_engine::render_procedural_icon_stamp(
@@ -291,7 +475,10 @@ mod tests {
             let (result, _) = stamp_icon_dds_and_header(&dds, None, &spec, Some(&font)).unwrap();
             assert!(result != dds && result.len() == dds.len());
         }
-        let gems = plan(&json!({"include_waystones":false, "icon_uncut_gems":true})).unwrap();
+        let gems = plan(
+            &json!({"include_waystones":false,"include_tablets":false, "icon_uncut_gems":true}),
+        )
+        .unwrap();
         assert!(gems.len() == 3 && gems.iter().all(|t| t.spec.kind == Kind::UncutGem));
     }
 
@@ -330,6 +517,238 @@ mod tests {
         assert!(plan(&opts).unwrap().is_empty());
         opts["icon_selected"] = json!(["../bad"]);
         assert!(plan(&opts).is_err());
+    }
+
+    #[test]
+    fn price_coverage_keeps_tiers_and_uniques_separate_and_preserves_captions() {
+        let opts = json!({
+            "icon_selected": ["waystone_1", "waystone_2", "tablet_breach", "unique_breachunique1",
+                              "unique_genericunique1", "gem_spirit"],
+            "icon_overrides": {"tablet_breach":{"position":"corner","label":"裂","art":"painted"}}
+        });
+        let mut targets = plan(&opts).unwrap();
+        let items = [
+            json!({"name_en":"Waystone (Tier 1)", "exalted":2.5}),
+            json!({"name_en":"Waystone (Tier 2)", "exalted":0.5}),
+            json!({"name_en":"Breach Tablet", "exalted":12}),
+            json!({"name_en":"The Grand Project", "exalted":360}),
+            json!({"name_en":"Wraeclast Besieged", "suppressed":true}),
+        ];
+        let (prices, _) = build_price_lookup_from_snapshot(&items, 180., 60.);
+        let th = PriceColorThresholds::default();
+        let cfg = PriceCurrencyConfig {
+            min_exalted: 1.,
+            ..Default::default()
+        };
+        let disabled = attach_prices(&mut targets, false, &prices, &th, &cfg, false);
+        assert_eq!(disabled.requested, 0);
+        assert!(disabled.message().is_empty() && targets[0].spec.bottom_left_badge.is_empty());
+        let report = attach_prices(&mut targets, true, &prices, &th, &cfg, false);
+        assert_eq!(
+            (
+                report.requested,
+                report.priced,
+                report.missing,
+                report.filtered
+            ),
+            (5, 3, 1, 1)
+        );
+        let get = |id: &str| targets.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(get("waystone_1").spec.top_label, "T1");
+        assert_eq!(get("waystone_1").spec.bottom_left_badge, "2.5E");
+        assert!(get("waystone_2").spec.bottom_left_badge.is_empty());
+        assert_eq!(get("tablet_breach").spec.bottom_left_badge, "裂");
+        assert_eq!(get("tablet_breach").spec.top_label, "4C");
+        assert!(get("tablet_breach").painted());
+        assert!(get("unique_breachunique1")
+            .spec
+            .bottom_left_badge
+            .is_empty());
+        assert_eq!(get("unique_genericunique1").spec.bottom_left_badge, "2D");
+        assert!(get("gem_spirit").price_key.is_none());
+    }
+
+    #[test]
+    fn refresh_receipt_requires_both_files_and_rejects_replaced_art_or_thumbnail() {
+        let opts = json!({
+            "icon_selected":["tablet_mapboss","gem_skill","waystone_16"],
+            "icon_overrides":{"tablet_mapboss":{"label":"王","position":"corner","art":"painted"},
+                              "waystone_2":{"label":"不选"}}
+        });
+        let initial = plan(&opts).unwrap();
+        let files: Vec<_> = initial
+            .iter()
+            .flat_map(Target::paths)
+            .map(|p| (p.clone(), p.into_bytes()))
+            .collect();
+        let mut installed: BTreeSet<_> = files.iter().map(|(p, _)| p.clone()).collect();
+        let record = receipt(&opts, &initial, &files);
+        assert_eq!(
+            record["icon_selected"],
+            json!(["waystone_16", "tablet_mapboss"])
+        );
+        assert_eq!(record["files"].as_object().unwrap().len(), 4);
+        assert!(record["icon_overrides"].get("waystone_2").is_none());
+        let restored = refresh_targets(&record, &installed).unwrap();
+        assert_eq!(restored.len(), 2);
+        assert_eq!(restored[1].spec.bottom_left_badge, "王");
+        assert!(restored[1].painted());
+        let tmp = tempfile::tempdir().unwrap();
+        for (p, bytes) in &files {
+            let path = tmp.path().join(p);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        verify_installed(&record, &restored, tmp.path()).unwrap();
+        for path in restored[1].paths() {
+            let dst = tmp.path().join(&path);
+            fs::write(&dst, b"changed after install").unwrap();
+            assert!(verify_installed(&record, &restored, tmp.path()).is_err());
+            fs::write(&dst, path.as_bytes()).unwrap();
+            installed.remove(&path);
+            let remaining = refresh_targets(&record, &installed).unwrap();
+            assert_eq!(remaining.len(), 1);
+            assert_eq!(remaining[0].id, "waystone_16");
+            installed.insert(path.clone());
+            let mut unsigned = record.clone();
+            unsigned["files"][&path] = Value::Null;
+            assert_eq!(refresh_targets(&unsigned, &installed).unwrap().len(), 1);
+        }
+        let mut off = record;
+        off["icon_show_price"] = json!(false);
+        assert!(refresh_targets(&off, &installed).unwrap().is_empty());
+        assert!(refresh_targets(&Value::Null, &installed)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    #[ignore = "POE2LAB_ICON_FIXTURE: extracted global/, cn/ and a captured public prices.json"]
+    fn render_price_icons_from_local_copies() {
+        use crate::{config::ConfigStore, market_client::MarketService};
+        let root = std::path::PathBuf::from(std::env::var_os("POE2LAB_ICON_FIXTURE").unwrap());
+        let preview = root.join("preview");
+        let raw = serde_json::from_slice(&fs::read(root.join("prices.json")).unwrap()).unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let cfg = ConfigStore::from_path(scratch.path().join("config.json"));
+        let service = MarketService::from_cache(cfg.clone(), raw);
+        let opts = json!({
+            "icon_all_waystones":true, "icon_tablets":true, "icon_unique_tablets":true,
+            "icon_overrides":{
+                "tablet_mapboss":{"position":"corner","art":"painted"},
+                "unique_mastereddomain":{"art":"painted"}
+            }
+        });
+        fs::create_dir_all(&preview).unwrap();
+        for realm in ["global", "cn"] {
+            let src = root.join(realm);
+            let (snapshot, _) = service.patch_snapshot(realm);
+            let (prices, values) =
+                build_price_lookup_from_snapshot(&snapshot.items, snapshot.d2e, snapshot.d2c);
+            let th = compute_price_color_thresholds(&values, snapshot.d2e, snapshot.d2c, None);
+            let currency = PriceCurrencyConfig::default();
+            let mut targets = plan(&opts).unwrap();
+            assert_eq!(targets.len(), 33);
+            let clean = render_extracted(&src, &targets).unwrap();
+            let report = attach_prices(&mut targets, true, &prices, &th, &currency, false);
+            assert_eq!(report.requested, 33);
+            assert_eq!(report.priced, if realm == "global" { 17 } else { 0 });
+            assert_eq!(report.priced + report.filtered + report.missing, 33);
+            let market = render_extracted(&src, &targets).unwrap();
+            // Use disposable per-realm settings, not a fabricated market feed.
+            let mut synthetic = plan(&opts).unwrap();
+            let ex = if realm == "global" { 12.5 } else { 0.75 };
+            let mut items = json!({});
+            for t in &synthetic {
+                let key = t
+                    .spec
+                    .waystone_tier
+                    .map(|tier| format!("引路石（{tier} 阶）"))
+                    .unwrap_or_else(|| t.price_key.clone().unwrap());
+                items[&key] = json!({"unit":"E", "value":ex, "name_en":key});
+            }
+            cfg.update_patch(json!({"price_patch_options":{"custom_prices":{(realm):{
+                "enabled":true, "items":items
+            }}}}))
+            .unwrap();
+            let (custom, _) = service.patch_snapshot(realm);
+            let ctx = super::super::patch_prices(&custom, &opts, &cfg.get().price_patch_options);
+            for t in &synthetic {
+                assert_eq!(
+                    ctx.price_map.get(t.price_key.as_ref().unwrap()),
+                    Some(&ex),
+                    "{}",
+                    t.id
+                );
+            }
+            let full = attach_prices(
+                &mut synthetic,
+                true,
+                &ctx.price_map,
+                &ctx.thresholds,
+                &ctx.currency_cfg,
+                ctx.hide_1c,
+            );
+            assert_eq!(full.priced, 33);
+            let priced = render_extracted(&src, &synthetic).unwrap();
+            let installed = priced
+                .iter()
+                .map(|(p, _)| p.clone())
+                .collect::<BTreeSet<_>>();
+            assert_eq!(installed.len(), 66);
+            let record = receipt(&opts, &synthetic, &priced);
+            let mut refresh = refresh_targets(&record, &installed).unwrap();
+            let empty = attach_prices(&mut refresh, true, &HashMap::new(), &th, &currency, false);
+            assert_eq!(empty.missing, 33);
+            let cleared = render_extracted(&src, &refresh).unwrap();
+            assert!(
+                cleared == clean,
+                "{realm}: previous quote survived a clean refresh"
+            );
+            let mut changed = 0;
+            for (i, t) in targets.iter().enumerate() {
+                let j = i * 2;
+                let original = fs::read(src.join(&t.path)).unwrap();
+                let companion = fs::read(src.join(t.paths()[1].as_str())).unwrap();
+                for batch in [&clean, &market, &priced, &cleared] {
+                    let (main, tail) = (&batch[j].1, &batch[j + 1].1);
+                    assert_eq!((main.len(), tail.len()), (62_244, 3_932));
+                    assert!(main[..148] == original[..148] && tail[..156] == companion[..156]);
+                    assert!(main[main.len() - (tail.len() - 156)..] == tail[156..]);
+                }
+                assert!(
+                    priced[j] != clean[j] && priced[j + 1] != clean[j + 1],
+                    "{}",
+                    t.id
+                );
+                if market[j] != clean[j] {
+                    changed += 1;
+                }
+                if matches!(
+                    t.id.as_str(),
+                    "waystone_16"
+                        | "tablet_breach"
+                        | "tablet_mapboss"
+                        | "unique_genericunique1"
+                        | "unique_mastereddomain"
+                ) {
+                    for (tag, batch) in [
+                        ("market", &market),
+                        ("sample", &priced),
+                        ("clear", &cleared),
+                    ] {
+                        fs::write(
+                            preview.join(format!("{realm}-{}-{tag}.dds", t.id)),
+                            &batch[j].1,
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            assert_eq!(changed, report.priced);
+            println!("{realm}: 33 pairs, {} captured prices, {} missing, {} filtered; 33 sample prices cleared",
+                     report.priced, report.missing, report.filtered);
+        }
     }
 
     #[test]

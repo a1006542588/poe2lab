@@ -370,7 +370,7 @@ export function OneClickCenterPage() {
               <span>客户端补丁一键安装</span>
             </h3>
             <p class="panel-sub">
-              当前区服：{realm === 'cn' ? '腾讯国服' : '国际服'}。安装和刷价前先检查兼容性，确认后才写入。
+              当前区服：{realm === 'cn' ? '腾讯国服' : '国际服'}。刷价沿用已安装方案；切换方案需重新安装。检查兼容性并确认后才写入。
             </p>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -396,7 +396,7 @@ export function OneClickCenterPage() {
             {
               id: 'standard_full' as const,
               title: '标准全能（物价 + 玩法增强）',
-              desc: `${realm === 'global' ? '简体汉化、' : ''}分档物价、碑牌隔离、玩法增强与引路石等级角标。`,
+              desc: `${realm === 'global' ? '简体汉化、' : ''}物品名标价、碑牌隔离与玩法增强。碑牌和引路石图标按工坊设置显示参考底价。`,
             },
             {
               id: 'zh_only' as const,
@@ -406,7 +406,7 @@ export function OneClickCenterPage() {
             {
               id: 'cn_zero_rename_v3' as const,
               title: '国服零改名查价版',
-              desc: '国服推荐：保留装备原名，支持碑牌隔离与词缀数值高亮。',
+              desc: '保留原名，不在物品名上标价。碑牌和引路石图标可独立显示参考底价。',
             },
           ].filter((opt) => realm === 'cn' ? opt.id !== 'zh_only' : opt.id !== 'cn_zero_rename_v3').map((opt) => (
             <button

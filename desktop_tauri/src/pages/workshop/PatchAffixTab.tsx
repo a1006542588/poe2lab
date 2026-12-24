@@ -6,6 +6,7 @@ import { SegmentedControl, ToggleSwitch } from '../../components/UiKit';
 import { usePatchConfirmation } from '../../components/PatchConfirmation';
 import { LocalPatchPanel } from './LocalPatchPanel';
 import { ItemIconControls } from './ItemIconControls';
+import { amountText, itemAmount } from './iconPricing';
 
 const FIVE_PRICE_TIERS = [
   { key: 'low', label: '低阶', fallback: '#94A3B8' },
@@ -16,6 +17,7 @@ const FIVE_PRICE_TIERS = [
 ];
 
 const PRICE_TEMPLATES = [
+  { label: '全量 · 有价即标 D/C/E', style: 'equals_suffix', marker: 'tier', min: 0, chaos: 3, zh: false, colors: [] },
   { label: '均衡 · D/C/E', style: 'equals_suffix', marker: 'tier', min: 1, chaos: 3, zh: false, colors: [] },
   { label: '开荒 · 中文全显', style: 'suffix', marker: '', min: 0, chaos: 1, zh: true,
     colors: ['#CCD6E0', '#97F5DA', '#62CCFF', '#FFDD89', '#FF9985'] },
@@ -47,8 +49,6 @@ const QOL_NINE_ITEMS = [
 
 const DEFAULT_QOL = Object.fromEntries(QOL_NINE_ITEMS.map(({ key }) => [key, true]));
 
-const amountText = (amount: number) => amount < 0.005 ? '<0.01' : Math.round(amount * 100) / 100;
-
 function previewFormattedTag(
   name: string,
   exVal: number,
@@ -57,17 +57,13 @@ function previewFormattedTag(
   d2c: number,
   pc: Record<string, any>,
 ): string {
-  const enableD = pc.enable_d ?? true;
   const enableC = pc.enable_c ?? true;
   const enableE = pc.enable_e ?? true;
-  const dMin = Number(pc.d_min_d ?? 1.0);
-  const cMin = Number(pc.c_min_c ?? 3.0);
   const lblD = String(pc.label_d || 'D');
   const lblC = String(pc.label_c || 'C');
   const lblE = String(pc.label_e || 'E');
   const style = String(pc.style || 'equals_suffix');
   const divShow = String(pc.divine_show_in || 'auto');
-  const c2e = d2e / d2c;
 
   let priceStr = '';
   if (isDivine) {
@@ -76,18 +72,8 @@ function previewFormattedTag(
     else if (unit === 'c') priceStr = `${amountText(d2c)}${lblC}`;
     else priceStr = `${amountText(d2e)}${lblE}`;
   } else {
-    if (exVal < Number(pc.min_exalted ?? 1)) return name;
-    const dv = exVal / d2e;
-    const cv = exVal / c2e;
-    if ((enableD && dv >= dMin) || (!enableC && !enableE)) {
-      priceStr = `${amountText(dv)}${lblD}`;
-    } else {
-      const useChaos = enableC && (cv >= cMin || !enableE);
-      const amount = useChaos ? cv : exVal;
-      const value = amountText(amount);
-      if (pc.hide_1c && useChaos && value === 1) return name;
-      priceStr = `${value}${useChaos ? lblC : lblE}`;
-    }
+    priceStr = itemAmount(exVal, d2e, d2c, pc);
+    if (!priceStr) return name;
   }
 
   if (pc.marker === 'star' || (pc.marker === 'tier' && exVal / d2e >= 10)) priceStr = `★${priceStr}`;
@@ -122,7 +108,7 @@ export function PatchAffixTab() {
     label_e: 'E',
     divine_show_in: 'auto',
     style: ppo.price_tag_style || ppo.style || 'equals_suffix',
-    min_exalted: ppo.min_exalted ?? 1,
+    min_exalted: ppo.min_exalted ?? 0,
     ...ppo.price_currency_cfg,
     ...ppo.price_currency_config,
     hide_1c: !!ppo.hide_1c,
@@ -430,7 +416,7 @@ export function PatchAffixTab() {
               type="number"
               step="1"
               min="0"
-              value={pcc.min_exalted ?? 1}
+              value={pcc.min_exalted ?? 0}
               onChange={(e) => updatePcc({ min_exalted: Math.max(0, Number((e.target as HTMLInputElement).value) || 0) })}
             />
           </div>
@@ -479,7 +465,7 @@ export function PatchAffixTab() {
         <div class="panel-head">
           <div>
             <h3 class="panel-title">动态 5 档真彩色物价调色盘</h3>
-            <p class="panel-sub">分档按本服行情和汇率动态计算。模板只设置标价样式和门槛，保留本服单品报价。</p>
+            <p class="panel-sub">模板保留本服单品报价。选「全量」可清除最低门槛和 1 混沌隐藏，单品设为 0 仍隐藏。</p>
           </div>
           <button
             type="button"
@@ -563,7 +549,7 @@ export function PatchAffixTab() {
             checked={enablePrices}
             onChange={(v) => updatePpo({ custom_apply_price_labels: v })}
             label="自定义方案写入地面标价"
-            hint="关闭后不再生成物品标价。碑牌隔离仍可能修改同一张底材表。"
+            hint="只控制物品名称上的标价，图标价格和碑牌词缀独立设置。"
           />
           <ToggleSwitch
             checked={enablePrices && Boolean(ppo.include_uniques ?? true)}
@@ -598,7 +584,8 @@ export function PatchAffixTab() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <section class="panel">
             <h3 class="panel-title">图标与界面</h3>
-            <ItemIconControls key={target} enabled={enableIcons} options={ppo} save={updatePpo} />
+            <ItemIconControls key={target} enabled={enableIcons} options={ppo} save={updatePpo}
+              market={showRates ? market : null} currency={pcc} />
             {realm === 'global' && (
               <>
                 <ToggleSwitch

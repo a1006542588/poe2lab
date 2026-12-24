@@ -62,32 +62,15 @@ fn pack_paths() -> BTreeSet<String> {
             list.insert(format!("data/balance/{lang}/{name}.datc64"));
         }
     }
-    for tier in 1..=16 {
-        list.insert(format!("art/2ditems/maps/endgamemaps/endgamemap{tier}.dds"));
+    // Use the same static catalogue as the installer, plus historical paths.
+    let all = super::icons::plan(&json!({"icon_unique_tablets":true, "icon_uncut_gems":true}))
+        .expect("valid built-in icon catalogue");
+    list.extend(all.iter().flat_map(super::icons::Target::paths));
+    for path in ["art/2ditems/currency/precursortablets/precursortabletmapboss.dds",
+                 "art/2ditems/gems/uncutspiritgem.dds"] {
+        list.insert(path.to_string());
+        list.insert(format!("{path}.header"));
     }
-    for kind in [
-        "breach",
-        "delirium",
-        "expedition",
-        "ritual",
-        "generic",
-        "mapboss",
-        "abyss",
-        "incursion",
-    ] {
-        list.insert(format!(
-            "art/2ditems/currency/precursortablets/precursortablet{kind}.dds"
-        ));
-    }
-    for gem in ["skill", "support", "spirit"] {
-        list.insert(format!("art/2ditems/gems/uncut{gem}gem.dds"));
-    }
-    let headers: Vec<_> = list
-        .iter()
-        .filter(|s| s.ends_with(".dds"))
-        .map(|s| format!("{s}.header"))
-        .collect();
-    list.extend(headers);
     list
 }
 

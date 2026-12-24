@@ -2,7 +2,7 @@
 //! (`filter_engine`, `font_vfx_engine`, `patch_engine`, `expedition_advisor`, `affix_encyclopedia`)
 //! over clean camelCase Tauri IPC commands with streaming `"patch-progress"` & `"expedition-result"` events.
 
-use crate::config::{find_resource_file, APP_NAME};
+use crate::config::{find_resource_file, get_bundle_tool_exe, APP_NAME};
 use crate::game_detect::{
     classify_poe2_dir_detail, detect_poe2_installations, is_poe2_running, validate_patch_target,
 };
@@ -43,7 +43,7 @@ use poe2lab_engines::patch_engine::{
     strip_price_tags_surgically, BundleToolClient, CsdColorMode,
     CsdPatchConfig, CustomAffixCsdRule, Datc64Table, PatchBundleConfig, PatchPresetBundle,
     PriceColorThresholds, PriceCurrencyConfig,
-    QolPackConfig, TabletLabel,
+    QolPackConfig, TabletLabel, TABLET_META_SPECS,
 };
 use regex::Regex;
 use serde::Deserialize;
@@ -247,11 +247,6 @@ fn resolve_game_candidate(state: &AppState, explicit: Option<&str>) -> Result<St
         return Ok(inst.path.clone());
     }
     Err("未检测到《流放之路 2》游戏目录，请先在设置或工坊中手动选择游戏安装目录。".to_string())
-}
-
-fn get_bundle_tool_exe() -> Result<PathBuf, String> {
-    find_resource_file("poe2lab_bundle_tool.exe")
-        .ok_or_else(|| "缺少核心组件 poe2lab_bundle_tool.exe，请检查安装包资源完整性。".to_string())
 }
 
 fn emit_patch_progress(app: &AppHandle, percent: u8, stage: &str, detail: &str, status: &str) {
@@ -1698,7 +1693,7 @@ pub fn patch_get_presets() -> Value {
         {
             "id": "standard_full",
             "name": "全能标准版（汉化 + 动态5档物价 + 8碑牌隔离 + QOL 9件套 + 图标）",
-            "description": "国际服玩家首选！一站式集成纯简体汉化、实时 5 档真彩色物价、独立碑牌词缀、防坑红字与T15/T16 图标。",
+            "description": "国际服简体汉化、5 档真彩色物价、独立碑牌词缀、防坑红字与碑牌、引路石图标底价。",
             "config": get_patch_preset_config(PatchPresetBundle::StandardFull)
         },
         {
@@ -1710,7 +1705,7 @@ pub fn patch_get_presets() -> Value {
         {
             "id": "cn_zero_rename_v3",
             "name": "国服零改名查价安全版 V3（推荐国服 WeGame）",
-            "description": "绝不修改底材名称（杜绝影响国服市集查价与过滤），专注 8 碑牌独立词缀、词缀数值染色、QOL 9件套与T15/T16 图标。",
+            "description": "保留底材名称，包含 8 碑牌独立词缀、词缀数值染色、QOL 9 件套与碑牌、引路石图标底价。",
             "config": get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3)
         },
         {
@@ -1751,7 +1746,11 @@ fn enforce_preset(cfg: &mut PatchBundleConfig, preset: PatchPresetBundle, realm:
         PatchPresetBundle::CnZeroRenameV3 if realm != "cn" => return Err("国服专用方案仅适用于 WeGame 目录。".into()),
         PatchPresetBundle::ZhOnly if realm == "cn" => return Err("国服已内置简体中文，请选择国服零改名版。".into()),
         PatchPresetBundle::ZhOnly => *cfg = get_patch_preset_config(preset),
-        PatchPresetBundle::StandardFull => cfg.apply_zh_translation = realm != "cn",
+        PatchPresetBundle::StandardFull => {
+            cfg.apply_zh_translation = realm != "cn";
+            cfg.apply_price_labels = true;
+            cfg.cn_zero_rename_v3 = false;
+        }
         PatchPresetBundle::CnZeroRenameV3 => {
             cfg.apply_zh_translation = false;
             cfg.apply_price_labels = false;
@@ -1786,6 +1785,14 @@ fn refresh_zero_rename(meta: &Value, realm: &str) -> bool {
     }
     realm == "cn"
 }
+
+fn receipt_by_realm(meta: &Value, realm: &str, receipt: Value) -> Value {
+    let mut records = meta["icon_receipts_by_realm"].as_object().cloned().unwrap_or_default();
+    records.insert(realm.to_owned(), receipt);
+    Value::Object(records)
+}
+
+const RECEIPT_WARNING: &str = " 已写入，但极速刷价记录保存失败，请检查配置目录权限后重新安装方案。";
 
 fn qol_targets(q: &QolPackConfig) -> Vec<&'static str> {
     [
@@ -1965,6 +1972,37 @@ fn parse_price_currency_config(opts: &Value, cfg_ppo: &Value) -> PriceCurrencyCo
         }
     }
     c
+}
+
+struct PatchPrices {
+    price_map: HashMap<String, f64>,
+    thresholds: PriceColorThresholds,
+    currency_cfg: PriceCurrencyConfig,
+    hide_1c: bool,
+}
+
+// All four consumers (names, unique words, icons, quick refresh) use the
+// same realm snapshot, effective currency and display filters.
+fn patch_prices(market: &crate::market_client::MarketUpdatedPayload, opts: &Value, saved: &Value) -> PatchPrices {
+    let (price_map, values) = build_price_lookup_from_snapshot(&market.items, market.d2e, market.d2c);
+    let palette: Option<BTreeMap<String, String>> = opts.get("price_palette")
+        .or_else(|| saved.get("price_palette"))
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    PatchPrices {
+        price_map,
+        thresholds: compute_price_color_thresholds(&values, market.d2e, market.d2c, palette.as_ref()),
+        currency_cfg: parse_price_currency_config(opts, saved),
+        hide_1c: opts.get("hide_1c").or_else(|| saved.get("hide_1c")).and_then(Value::as_bool).unwrap_or(false),
+    }
+}
+
+fn filter_note(cfg: &PriceCurrencyConfig, hide_1c: bool) -> String {
+    let mut note = String::new();
+    if cfg.min_exalted > 0.0 {
+        note.push_str(&format!(" 已过滤低于 {}E 的物品，可用「全量」模板取消门槛。", cfg.min_exalted));
+    }
+    if hide_1c { note.push_str(" 已隐藏标价为 1C 的物品。"); }
+    note
 }
 
 fn parse_custom_affix_rules(opts: &Value, cfg_ppo: &Value) -> Vec<CustomAffixCsdRule> {
@@ -2161,6 +2199,15 @@ fn parse_tablet_prices_map(val: &Value) -> HashMap<String, HashMap<String, Table
     out
 }
 
+fn metadata_price_key(id: &str) -> Option<String> {
+    if let Some(raw) = id.strip_prefix("Metadata/Items/Maps/MapKeyTier") {
+        let tier = raw.parse::<u8>().ok()?;
+        return (1..=16).contains(&tier).then(|| format!("waystone (tier {tier})"));
+    }
+    TABLET_META_SPECS.iter().find(|(meta, _, _)| id == *meta)
+        .map(|(_, _, key)| format!("{key} tablet"))
+}
+
 fn patch_base_item_types_prices(
     raw_loc: &[u8],
     raw_en_ref: Option<&[u8]>,
@@ -2173,9 +2220,10 @@ fn patch_base_item_types_prices(
     let mut tbl = Datc64Table::parse(raw_loc)?;
     // Never guess a write offset in this table: adjacent fields include the
     // item identifier and the tablet inheritance pointer.
-    if tbl.row_len < 48 || cn_zero_rename_v3 {
+    if cn_zero_rename_v3 {
         return Ok((raw_loc.to_vec(), 0));
     }
+    if tbl.row_len < 48 { return Err("物品底材表结构不匹配，请检查客户端版本。".into()); }
     let name_col = 32;
     let en_tbl = raw_en_ref
         .and_then(|b| Datc64Table::parse(b).ok())
@@ -2196,10 +2244,14 @@ fn patch_base_item_types_prices(
             .map(|s| strip_price_tags_surgically(&s))
             .unwrap_or_default();
 
-        let ex_opt = price_map
-            .get(&en_name.to_ascii_lowercase())
-            .or_else(|| price_map.get(&clean_name.to_ascii_lowercase()))
-            .copied();
+        // These 24 bases have a stable ID even with a translated/decorated
+        // name. Never fall back from a hidden tier to another tier's label.
+        let key = tbl.read_string(r, 0).as_deref().and_then(metadata_price_key);
+        let ex_opt = match key {
+            Some(key) => price_map.get(&key),
+            None => price_map.get(&en_name.trim().to_ascii_lowercase())
+                .or_else(|| price_map.get(&clean_name.trim().to_ascii_lowercase())),
+        }.copied();
 
         let new_name = match ex_opt {
             Some(ex) if ex > 0.0 => format_item_price_name_v2(
@@ -2310,6 +2362,17 @@ pub async fn patch_apply_bundle(
         let mut bundle_cfg: PatchBundleConfig = get_patch_preset_config(preset_enum);
         let mut opts = opts;
         let token = opts.as_object_mut().and_then(|o| o.remove("plan_token"));
+        // Some callers pass only the changed options. Keep the saved selection,
+        // including an explicit empty list, when no icon settings were supplied.
+        if let Some(options) = opts.as_object_mut() {
+            for (key, value) in cfg_snap.price_patch_options.as_object().into_iter().flatten() {
+                if key.starts_with("icon_") || matches!(key.as_str(), "include_waystones" | "include_tablets") {
+                    options.entry(key).or_insert_with(|| value.clone());
+                }
+            }
+        } else {
+            return Err("补丁选项格式错误，请重新选择方案。".into());
+        }
         // Apply caller JSON overrides onto PatchBundleConfig (supports both canonical & frontend UI keys)
         if let Some(v) = opts
             .get("apply_zh_translation")
@@ -2334,6 +2397,8 @@ pub async fn patch_apply_bundle(
         if let Some(v) = opts
             .get("apply_icon_overhaul")
             .or_else(|| opts.get("include_icon_overhaul"))
+            .or_else(|| cfg_snap.price_patch_options.get("apply_icon_overhaul"))
+            .or_else(|| cfg_snap.price_patch_options.get("include_icon_overhaul"))
             .and_then(|v| v.as_bool())
         {
             bundle_cfg.apply_icon_overhaul = v;
@@ -2443,7 +2508,14 @@ pub async fn patch_apply_bundle(
         if enable_custom_font {
             req_vpaths.extend(font_paths.map(str::to_owned));
         }
-        let icons = if bundle_cfg.apply_icon_overhaul { icons::plan(&opts)? } else { Vec::new() };
+        let PatchPrices { price_map, thresholds, currency_cfg, hide_1c } =
+            patch_prices(&market_snap, &opts, &cfg_snap.price_patch_options);
+        let mut icons = if bundle_cfg.apply_icon_overhaul { icons::plan(&opts)? } else { Vec::new() };
+        let coverage = icons::attach_prices(&mut icons, opts["icon_show_price"] != false,
+            &price_map, &thresholds, &currency_cfg, hide_1c);
+        let rename = bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3;
+        let mut price_note = coverage.message();
+        if rename || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
         req_vpaths.sort();
         req_vpaths.dedup();
         let mut planned = req_vpaths.clone();
@@ -2478,6 +2550,7 @@ pub async fn patch_apply_bundle(
             let painted = icons.iter().filter(|icon| icon.painted()).count();
             summary.push_str(&format!(" 本次选中 {} 个物品图标，其中精绘底图 {painted} 个。", icons.len()));
         }
+        summary.push_str(&price_note);
         if let Some(plan) = &zh {
             summary.push_str(plan.description());
             summary.push_str("国际服旧语言槽或错误语言项会先备份再迁移，其他语言保留。");
@@ -2490,8 +2563,7 @@ pub async fn patch_apply_bundle(
         } else if merge {
             summary.push_str(" 保留其他文件，同路径以本次生成的资源为准。");
         }
-        let prices = if (bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3)
-            || bundle_cfg.apply_tablet_isolation {
+        let prices = if rename || coverage.requested > 0 || bundle_cfg.apply_tablet_isolation {
             price_plan(&market_snap, &tablet_prices_json, &realm, &cfg_snap.active_league(Some(&realm)),
                 bundle_cfg.apply_tablet_isolation, &mut summary)?
         } else { Value::Null };
@@ -2503,6 +2575,7 @@ pub async fn patch_apply_bundle(
         }
         // Prepare the complete icon set before any translation or bundle write.
         let icon_files = icons::prepare(&client, &icons)?;
+        let icon_receipt = icons::receipt(&opts, &icons, &icon_files);
         let mut expected_index = snap.index.clone();
         let mut zh_result: Option<Value> = None;
 
@@ -2522,7 +2595,10 @@ pub async fn patch_apply_bundle(
             let ok = patch_guard::verified(&res);
             if ok {
                 let report = res.parsed_json.as_ref().unwrap();
-                plan.check_report(report, &cls.storage_mode)?;
+                if let Err(err) = plan.check_report(report, &cls.storage_mode) {
+                    emit_patch_progress(&app_bg, 100, "error", &err, "error");
+                    return Err(err);
+                }
                 expected_index = report["patched_index_sha256"].as_str().unwrap().to_owned();
                 patch_guard::ensure_closed(&client)?;
                 let migrated = sync_global_ini_language_for_slot(report["slot"].as_str().unwrap())
@@ -2613,25 +2689,6 @@ pub async fn patch_apply_bundle(
         // ------------------------------------------------------------------
         emit_patch_progress(&app_bg, 58, "compile", "正在执行纯 Rust 物价标价 / 暗金 / 8碑牌 / 装备词缀T级高亮 / 航海20岛 / QOL 编译...", "running");
 
-        let (price_map, exalted_vals) =
-            build_price_lookup_from_snapshot(&market_snap.items, market_snap.d2e, market_snap.d2c);
-        let palette_ov: Option<BTreeMap<String, String>> = opts
-            .get("price_palette")
-            .or_else(|| cfg_snap.price_patch_options.get("price_palette"))
-            .and_then(|v| serde_json::from_value(v.clone()).ok());
-        let thresholds = compute_price_color_thresholds(
-            &exalted_vals,
-            market_snap.d2e,
-            market_snap.d2c,
-            palette_ov.as_ref(),
-        );
-        let currency_cfg = parse_price_currency_config(&opts, &cfg_snap.price_patch_options);
-        let hide_1c = opts
-            .get("hide_1c")
-            .or_else(|| cfg_snap.price_patch_options.get("hide_1c"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-
         let mut items_priced = 0usize;
         let mut uniques_priced = 0usize;
         let mut tablets_redirected = 0usize;
@@ -2655,8 +2712,8 @@ pub async fn patch_apply_bundle(
         if let Some(mut loc_bytes) = read_extracted(&loc_baseitems_vp) {
             let en_ref = read_extracted(&en_baseitems_vp);
             let mut touched = false;
-            if bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3 {
-                if let Ok((out_b, cnt)) = patch_base_item_types_prices(
+            if rename {
+                let (out_b, cnt) = patch_base_item_types_prices(
                     &loc_bytes,
                     en_ref.as_deref(),
                     &price_map,
@@ -2664,11 +2721,10 @@ pub async fn patch_apply_bundle(
                     &currency_cfg,
                     hide_1c,
                     bundle_cfg.cn_zero_rename_v3,
-                ) {
-                    loc_bytes = out_b;
-                    items_priced = cnt;
-                    touched = cnt > 0;
-                }
+                )?;
+                loc_bytes = out_b;
+                items_priced = cnt;
+                touched = cnt > 0;
             }
             if tablet_template.is_some() {
                 if let Ok((out_b, cnt)) = redirect_tablet_inherits_in_baseitems(&loc_bytes) {
@@ -2691,27 +2747,21 @@ pub async fn patch_apply_bundle(
                 write_staged(&loc_baseitems_vp, &loc_bytes)?;
                 staged_count += 1;
             }
+        } else if rename || bundle_cfg.apply_tablet_isolation {
+            return Err("未读取到本服物品底材表，请检查游戏文件和语言设置。".into());
         }
 
         // 3A-2. Words.datc64 (Unique Item Ground Prices — full v2 restoration!)
-        if bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3 && include_uniques {
-            if let Some(raw_words) = read_extracted(&loc_words_vp) {
-                let en_words = read_extracted(&en_words_vp);
-                if let Ok((out_w, cnt)) = patch_words_datc64(
-                    &raw_words,
-                    en_words.as_deref(),
-                    &price_map,
-                    &thresholds,
-                    &currency_cfg,
-                    hide_1c,
-                    bundle_cfg.cn_zero_rename_v3,
-                ) {
-                    if cnt > 0 {
-                        write_staged(&loc_words_vp, &out_w)?;
-                        uniques_priced = cnt;
-                        staged_count += 1;
-                    }
-                }
+        if rename && include_uniques {
+            let raw_words = read_extracted(&loc_words_vp).ok_or("未读取到本服暗金名称表，请检查游戏文件。")?;
+            let en_words = read_extracted(&en_words_vp);
+            let (out_w, cnt) = patch_words_datc64(
+                &raw_words, en_words.as_deref(), &price_map, &thresholds, &currency_cfg, hide_1c, false,
+            )?;
+            if cnt > 0 {
+                write_staged(&loc_words_vp, &out_w)?;
+                uniques_priced = cnt;
+                staged_count += 1;
             }
         }
 
@@ -2943,13 +2993,18 @@ pub async fn patch_apply_bundle(
             "csd_lines_patched": csd_lines_total,
             "font_xml_patched": font_xml_patched,
             "icons_stamped": icons_stamped,
+            "icons_priced": coverage.priced,
+            "icons_missing_price": coverage.missing,
+            "icons_filtered": coverage.filtered,
+            "icons_price_requested": coverage.requested,
             "icons_requested": icons.len(),
             "icons_skipped": icons.len() - icons_stamped
         });
 
         if final_ok && staged_count > 0 {
-            let _ = cfg_store.update_fn(|c| {
+            if cfg_store.update_fn(|c| {
                 let zero_rename = bundle_cfg.cn_zero_rename_v3 || !bundle_cfg.apply_price_labels;
+                let receipts = receipt_by_realm(&c.price_patch_last_meta, &realm, icon_receipt);
                 let mut modes = json!({
                     "cn": refresh_zero_rename(&c.price_patch_last_meta, "cn"),
                     "global": refresh_zero_rename(&c.price_patch_last_meta, "global")
@@ -2962,9 +3017,10 @@ pub async fn patch_apply_bundle(
                     "preset": format!("{:?}", preset_enum),
                     "zero_rename": zero_rename,
                     "zero_rename_by_realm": modes,
+                    "icon_receipts_by_realm": receipts,
                     "stats": stats
                 });
-            });
+            }).is_err() { price_note.push_str(RECEIPT_WARNING); }
         } else if staged_count == 0 {
             final_ok = false;
             fail_error = Some(if zh_result.is_some() {
@@ -2976,7 +3032,7 @@ pub async fn patch_apply_bundle(
         let tp_note = if pre_tp_detected { "已按确认的方案写入，请在游戏内核对外部补丁效果。" } else { "" };
         let final_msg = if final_ok {
             format!(
-                "{}补丁已写入（底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项 · 词缀 {} 行 · 玩法 {} 条 · Alt 着色 {} 项 · 小地图 {} 项 · 字体 {} 项 · 图标 {} 项）。{tp_note}",
+                "{}补丁已写入（底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项 · 词缀 {} 行 · 玩法 {} 条 · Alt 着色 {} 项 · 小地图 {} 项 · 字体 {} 项 · 图标 {} 项）。{price_note}{tp_note}",
                 cls.launcher_label,
                 items_priced,
                 uniques_priced,
@@ -3043,6 +3099,7 @@ pub async fn patch_sync_prices_only(
     }
     let (market_snap, tablet_prices_json) = state.market.patch_snapshot(&dir_realm);
     let app_bg = app.clone();
+    let cfg_store = state.cfg.clone();
 
     tokio::task::spawn_blocking(move || -> Result<Value, String> {
         let _guard = patch_lock()?;
@@ -3072,20 +3129,25 @@ pub async fn patch_sync_prices_only(
             .get("include_uniques")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-        let hide_1c = ppo
-            .get("hide_1c")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
         let cn_zero_rename = refresh_zero_rename(&cfg_snap.price_patch_last_meta, &realm);
-        let palette_ov: Option<BTreeMap<String, String>> = ppo
-            .get("price_palette")
-            .and_then(|v| serde_json::from_value(v.clone()).ok());
-        let currency_cfg = parse_price_currency_config(&json!({}), ppo);
+        let PatchPrices { price_map, thresholds, currency_cfg, hide_1c } =
+            patch_prices(&market_snap, &Value::Null, ppo);
 
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
         let snap = PatchSnapshot::read(&client, &[])?;
         if !snap.price {
             return Err("当前客户端尚未安装功能补丁，请先安装需要的标价或碑牌方案。".into());
+        }
+        let record = &cfg_snap.price_patch_last_meta["icon_receipts_by_realm"][&realm];
+        let mut icons = icons::refresh_targets(record, &snap.installed)?;
+        let coverage = icons::attach_prices(&mut icons, true, &price_map, &thresholds, &currency_cfg, hide_1c);
+        let mut price_note = coverage.message();
+        if !cn_zero_rename || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
+        if record.is_null() {
+            price_note.push_str(" 旧方案没有图标记录，本次跳过图标。首次使用图标底价请完整安装一次所选方案。");
+        } else if record["icon_show_price"] == true
+            && record["icon_selected"].as_array().is_some_and(|a| a.len() > icons.len()) {
+            price_note.push_str(" 部分图标缺少完整安装记录，已跳过；请重新安装所选方案。");
         }
         let mut ext_list = Vec::new();
         if !cn_zero_rename {
@@ -3093,27 +3155,33 @@ pub async fn patch_sync_prices_only(
             if include_uniques { ext_list.extend([loc_words_vp.clone(), en_words_vp.clone()]); }
         }
         if snap.tablets { ext_list.extend([tab_vp.clone(), tab_it_vp.clone()]); }
-        if ext_list.is_empty() { return Err("当前为零改名模式，且没有已安装的独立碑牌可更新。".into()); }
-        let mut summary = if cn_zero_rename { "零改名模式，仅更新碑牌。".to_string() }
+        let table_outputs = ext_list.len() / 2 + if snap.tablets { 15 } else { 0 };
+        let icon_outputs = icons.len() * 2;
+        ext_list.extend(icons.iter().flat_map(icons::Target::paths));
+        if ext_list.is_empty() {
+            return Err("当前为零改名模式，暂无已安装的独立碑牌或图标底价。请先启用图标底价并完整安装一次所选方案。".into());
+        }
+        let mut summary = if cn_zero_rename { "零改名模式，保留物品原名。".to_string() }
             else { "将增量更新物品价格标签。".to_string() };
         if !cn_zero_rename && include_uniques { summary.push_str(" 包含暗金名称。 "); }
-        if !cn_zero_rename && snap.tablets { summary.push_str(" 同时刷新碑牌。"); }
+        if snap.tablets { summary.push_str(" 刷新独立碑牌词缀。"); }
+        summary.push_str(&price_note);
         summary.push_str(" 其余补丁路径保留。");
         let overlaps = [&loc_vp, &loc_words_vp].into_iter()
             .filter(|p| ext_list.contains(p) && snap.installed.contains(*p)).count();
         let prices = price_plan(&market_snap, &tablet_prices_json, &realm, &cfg_snap.active_league(Some(&realm)),
             snap.tablets, &mut summary)?;
-        if let Some(preview) = snap.confirm(&client, json!(["prices", ppo, cn_zero_rename, snap.tablets, prices]),
+        if let Some(preview) = snap.confirm(&client, json!(["prices", ppo, cn_zero_rename, snap.tablets, record, ext_list, prices]),
             plan_token.as_deref(), patch_guard::Impact {
-                files: ext_list.len()/2 + if snap.tablets { 15 } else { 0 },
-                overwrites: overlaps + if snap.tablets { 16 } else { 0 }, ..Default::default()
+                files: table_outputs + icon_outputs,
+                overwrites: overlaps + icon_outputs + if snap.tablets { 16 } else { 0 }, ..Default::default()
             }, &summary)? { return Ok(preview); }
         let work_dir = make_temp_work_dir("price_sync")?;
         let extract_dir = work_dir.path().join("extract");
         let stage_dir = work_dir.path().join("stage");
         fs::create_dir_all(&stage_dir).map_err(|e| e.to_string())?;
 
-        emit_patch_progress(&app_bg, 30, "extract", "极速提取物价基准表、暗金表与碑牌描述...", "running");
+        emit_patch_progress(&app_bg, 30, "extract", "正在提取标价表与已安装的图标资源…", "running");
         let ext_res = client.extract(&extract_dir, &ext_list, true, |_| {})?;
         if ext_res.exit_code != 0 {
             let (code, err_msg, sug) = diagnose_bundle_tool_failure(&ext_res, "极速刷价提取");
@@ -3127,14 +3195,21 @@ pub async fn patch_sync_prices_only(
             }));
         }
 
-        let (price_map, exalted_vals) =
-            build_price_lookup_from_snapshot(&market_snap.items, market_snap.d2e, market_snap.d2c);
-        let thresholds = compute_price_color_thresholds(
-            &exalted_vals,
-            market_snap.d2e,
-            market_snap.d2c,
-            palette_ov.as_ref(),
-        );
+        // Verify BOTH live textures before rebuilding from the original. Never
+        // paint on a previous amount, or replace an imported icon during sync.
+        icons::verify_installed(record, &icons, &extract_dir)?;
+        let icon_files = icons::prepare(&client, &icons)?;
+        let updated_receipt = icons::receipt(record, &icons, &icon_files);
+        let stage = |path: &str, bytes: &[u8]| -> Result<(), String> {
+            let dst = stage_dir.join(path);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            fs::write(dst, bytes).map_err(|e| e.to_string())
+        };
+        for (path, data) in icon_files {
+            stage(&path, &data)?;
+        }
 
         let mut items_priced = 0usize;
         let mut uniques_priced = 0usize;
@@ -3143,56 +3218,32 @@ pub async fn patch_sync_prices_only(
 
         let loc_path = extract_dir.join(loc_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
         let en_path = extract_dir.join(en_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if let Ok(raw_loc) = fs::read(&loc_path) {
-            if !cn_zero_rename {
-                let en_ref = fs::read(&en_path).ok();
-                let (out_b, cnt) = patch_base_item_types_prices(
-                    &raw_loc,
-                    en_ref.as_deref(),
-                    &price_map,
-                    &thresholds,
-                    &currency_cfg,
-                    hide_1c,
-                    cn_zero_rename,
-                )?;
-                items_priced = cnt;
-                let dst = stage_dir.join(loc_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-                if let Some(p) = dst.parent() {
-                    fs::create_dir_all(p).map_err(|e| e.to_string())?;
-                }
-                fs::write(&dst, &out_b).map_err(|e| e.to_string())?;
-            }
+        if !cn_zero_rename {
+            let raw_loc = fs::read(&loc_path).map_err(|_| "读取本服物品底材表失败，未写入。")?;
+            let en_ref = fs::read(&en_path).ok();
+            let (out_b, cnt) = patch_base_item_types_prices(
+                &raw_loc, en_ref.as_deref(), &price_map, &thresholds, &currency_cfg, hide_1c, false,
+            )?;
+            items_priced = cnt;
+            if cnt > 0 { stage(&loc_vp, &out_b)?; }
         }
 
         if include_uniques && !cn_zero_rename {
             let lw_path = extract_dir.join(loc_words_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
             let ew_path = extract_dir.join(en_words_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-            if let Ok(raw_w) = fs::read(&lw_path) {
-                let en_w = fs::read(&ew_path).ok();
-                if let Ok((out_w, cnt)) = patch_words_datc64(
-                    &raw_w,
-                    en_w.as_deref(),
-                    &price_map,
-                    &thresholds,
-                    &currency_cfg,
-                    hide_1c,
-                    cn_zero_rename,
-                ) {
-                    if cnt > 0 {
-                        uniques_priced = cnt;
-                        let dst = stage_dir.join(loc_words_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-                        if let Some(p) = dst.parent() {
-                            fs::create_dir_all(p).map_err(|e| e.to_string())?;
-                        }
-                        fs::write(&dst, &out_w).map_err(|e| e.to_string())?;
-                    }
-                }
-            }
+            let raw_w = fs::read(&lw_path).map_err(|_| "读取本服暗金名称表失败，未写入。")?;
+            let en_w = fs::read(&ew_path).ok();
+            let (out_w, cnt) = patch_words_datc64(
+                &raw_w, en_w.as_deref(), &price_map, &thresholds, &currency_cfg, hide_1c, false,
+            )?;
+            uniques_priced = cnt;
+            if cnt > 0 { stage(&loc_words_vp, &out_w)?; }
         }
 
         let tab_path = extract_dir.join(tab_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
         let tab_it_path = extract_dir.join(tab_it_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if let Ok(raw_tab) = fs::read(&tab_path) {
+        if snap.tablets {
+            let raw_tab = fs::read(&tab_path).map_err(|_| "读取本服碑牌词缀表失败，未写入。")?;
             let orig_tab_it = fs::read(&tab_it_path).ok();
             let per_tab = parse_tablet_prices_map(&tablet_prices_json);
             let (files, matched) = build_priced_tablet_resources(
@@ -3206,16 +3257,12 @@ pub async fn patch_sync_prices_only(
                 return Err("碑牌描述与本区服估价没有匹配项，未写入。请检查游戏与补丁版本。".into());
             }
             for (vp, bytes) in files {
-                let dst = stage_dir.join(vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-                if let Some(p) = dst.parent() {
-                    fs::create_dir_all(p).map_err(|e| e.to_string())?;
-                }
-                fs::write(&dst, &bytes).map_err(|e| e.to_string())?;
+                stage(&vp, &bytes)?;
                 tablets_built += 1;
             }
         }
 
-        if items_priced + uniques_priced + tablets_built == 0 {
+        if items_priced + uniques_priced + tablets_built + icons.len() == 0 {
             return Err("当前没有可刷新的标价或碑牌数据，未写入。".into());
         }
         emit_patch_progress(&app_bg, 65, "merge_apply", "正在增量合并最新物价…", "running");
@@ -3224,6 +3271,10 @@ pub async fn patch_sync_prices_only(
             emit_patch_progress(&app_bg, pct, "merge_apply", "正在合并物价数据…", "running");
         })?;
         let ok = patch_guard::verified(&res);
+        if ok && !icons.is_empty() && cfg_store.update_fn(|c| {
+            let receipts = receipt_by_realm(&c.price_patch_last_meta, &realm, updated_receipt);
+            c.price_patch_last_meta["icon_receipts_by_realm"] = receipts;
+        }).is_err() { price_note.push_str(RECEIPT_WARNING); }
         let (fail_code, fail_error, fail_suggestion) = if ok {
             (None, None, None)
         } else {
@@ -3232,7 +3283,7 @@ pub async fn patch_sync_prices_only(
         };
         let final_msg = if ok {
             format!(
-                "极速增量刷价完成（{}）：已同步通货底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项。",
+                "极速增量刷价完成（{}）：已同步通货底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项。{price_note}",
                 if realm == "cn" { "腾讯国服" } else { "国际服" },
                 items_priced,
                 uniques_priced,
@@ -3259,6 +3310,11 @@ pub async fn patch_sync_prices_only(
             "items_priced": items_priced,
             "uniques_priced": uniques_priced,
             "tablets_built": tablets_built,
+            "icons_stamped": icons.len(),
+            "icons_priced": coverage.priced,
+            "icons_missing_price": coverage.missing,
+            "icons_filtered": coverage.filtered,
+            "icons_price_requested": coverage.requested,
             "tablet_prices_matched": tablet_prices_matched,
             "error_code": fail_code,
             "error": fail_error,
@@ -4312,8 +4368,10 @@ mod tests {
         use PatchPresetBundle::*;
         let mut cfg = get_patch_preset_config(Custom);
         cfg.apply_zh_translation = false;
+        cfg.cn_zero_rename_v3 = true;
+        cfg.apply_price_labels = false;
         enforce_preset(&mut cfg, StandardFull, "global").unwrap();
-        assert!(cfg.apply_zh_translation);
+        assert!(cfg.apply_zh_translation && cfg.apply_price_labels && !cfg.cn_zero_rename_v3);
         enforce_preset(&mut cfg, ZhOnly, "global").unwrap();
         assert!(cfg.apply_zh_translation && !cfg.apply_price_labels && !cfg.apply_icon_overhaul);
         assert!(qol_targets(&cfg.qol_config).is_empty());
@@ -4323,6 +4381,7 @@ mod tests {
         let mut cfg = get_patch_preset_config(StandardFull);
         enforce_preset(&mut cfg, CnZeroRenameV3, "cn").unwrap();
         assert!(cfg.cn_zero_rename_v3 && !cfg.apply_price_labels && !cfg.apply_zh_translation);
+        assert!(cfg.apply_icon_overhaul);
         cfg.qol_config.enable_npc_tags_and_talk = false;
         let targets = qol_targets(&cfg.qol_config);
         assert!(!targets.contains(&"npctalk") && !targets.contains(&"npcs"));

@@ -3,7 +3,7 @@
 ;      完整保留 %APPDATA%\PoE2LabOverlay\config.json 与全部补丁备份、免管理员每用户安装！
 
 #ifndef MyAppVersion
-  #define MyAppVersion "3.1.0"
+  #define MyAppVersion "3.1.1"
 #endif
 
 [Setup]

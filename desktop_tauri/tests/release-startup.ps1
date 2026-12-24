@@ -60,7 +60,7 @@ try {
             $reader = [IO.StreamReader]::new($stream)
             $line = $reader.ReadLine()
             while ($reader.ReadLine()) {}
-            $text = '{"ok":true,"version":"3.1.0"}'
+            $text = '{"ok":true,"version":"3.1.1"}'
             if ($line -match '^GET /api/market/prices') {
                 $scheduler = $true
                 $text = $mock

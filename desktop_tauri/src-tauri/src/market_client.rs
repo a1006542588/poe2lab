@@ -94,6 +94,8 @@ fn tc_to_sc_char(ch: char) -> char {
         '飾' => '饰', '鍊' => '链', '環' => '环', '鎧' => '铠', '護' => '护',
         '頭' => '头', '雙' => '双', '單' => '单', '傳' => '传', '異' => '异',
         '國' => '国', '級' => '级', '類' => '类', '種' => '种', '質' => '质',
+        '驅' => '驱', '霧' => '雾', '譫' => '谵', '總' => '总', '領' => '领',
+        '輻' => '辐', '淵' => '渊', '廟' => '庙',
         _ => ch,
     }
 }
@@ -106,28 +108,109 @@ pub fn normalize_price_item_key(name: &str) -> String {
 }
 
 pub fn parse_waystone_tier(name: &str) -> Option<u32> {
-    static PATS: Lazy<Vec<Regex>> = Lazy::new(|| {
-        vec![
-            Regex::new(r"(?i)waystone\s*(?:\(\s*)?tier\s*(\d{1,2})\s*\)?").unwrap(),
-            Regex::new(r"(?i)(?:引路石|换界石|換界石)\s*(?:[\(（]\s*)?(?:第?\s*)?(?:阶级|階級)?\s*(\d{1,2})\s*[阶階]?\s*[\)）]?").unwrap(),
-            Regex::new(r"(\d{1,2})\s*[阶階]\s*(?:引路石|换界石|換界石)").unwrap(),
-            Regex::new(r"(?i)^t\s*(\d{1,2})$").unwrap(),
-        ]
-    });
-    let s = name.trim();
-    if s.is_empty() {
+    // Match the entire key. Stripping arbitrary punctuation first would turn
+    // "T1.5" into T15; a substring search would also price T150 and affixes.
+    static TIER: Lazy<Regex> = Lazy::new(|| Regex::new(
+        r"(?ix)\A(?:
+          (?:waystone|引路石|换界石|換界石)\s*[(（]?\s*(?:tier|t|第|[阶階][位级級])?\s*([0-9]{1,2})\s*[阶階]?\s*[)）]?
+          |(?:tier|t|第)?\s*([0-9]{1,2})\s*[阶階]?\s*(?:waystone|引路石|换界石|換界石)
+          |t\s*([0-9]{1,2})
+        )\z"
+    ).unwrap());
+    let caps = TIER.captures(name.trim())?;
+    let tier = caps.iter().skip(1).flatten().next()?.as_str().parse().ok()?;
+    (1..=16).contains(&tier).then_some(tier)
+}
+
+/// Only whole, ordinary base names are interchangeable. A unique or a stat
+/// mentioning a tablet must never supply the price of the shared base icon.
+pub(crate) fn canonical_price_base(name: &str) -> Option<String> {
+    if let Some(tier) = parse_waystone_tier(name) {
+        return Some(format!("Waystone (Tier {tier})"));
+    }
+    let name = name.trim();
+    if !name.ends_with("碑牌") && !name.ends_with("石板")
+        && !name.get(name.len().saturating_sub(6)..).is_some_and(|s| s.eq_ignore_ascii_case("tablet"))
+    {
         return None;
     }
-    for pat in PATS.iter() {
-        if let Some(c) = pat.captures(s) {
-            if let Some(n) = c.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) {
-                if (1..=16).contains(&n) {
-                    return Some(n);
-                }
-            }
+    let compact: String = name.chars().filter(|c| !c.is_whitespace())
+        .map(|c| tc_to_sc_char(c).to_ascii_lowercase()).collect();
+    let stem = if let Some(en) = compact.strip_suffix("tablet") {
+        en.strip_suffix("precursor").filter(|s| !s.is_empty()).unwrap_or(en)
+    } else {
+        let cn = compact.strip_suffix("碑牌").or_else(|| compact.strip_suffix("石板"))?;
+        cn.strip_suffix("先驱").filter(|s| !s.is_empty()).unwrap_or(cn)
+    };
+    let kind = match stem {
+        "breach" | "裂隙" | "裂痕" => "Breach",
+        "ritual" | "祭祀" | "仪式" | "驱灵" | "驱灵仪式" => "Ritual",
+        "delirium" | "迷雾" | "谵妄" | "惊悸" | "惊悸迷雾" => "Delirium",
+        "expedition" | "探险" | "先祖" | "先祖秘藏" => "Expedition",
+        "overseer" | "霸主" | "总督" | "首领" => "Overseer",
+        "irradiated" | "precursor" | "辐照" | "能量辐照" | "先驱" | "通用" => "Irradiated",
+        "abyss" | "深渊" => "Abyss",
+        "temple" | "神庙" | "瓦尔神庙" | "瓦尔" => "Temple",
+        _ => return None,
+    };
+    Some(format!("{kind} Tablet"))
+}
+
+// Legacy single-item overrides may have only a local-language key. Keep
+// unique keys separate from canonical_price_base (which only accepts bases).
+fn unique_tablet_name(name: &str) -> Option<String> {
+    const NAMES: [(&str, &str); 9] = [
+        ("The Grand Project", "宏伟计划"), ("Visions of Paradise", "乐园幻象"),
+        ("Unforeseen Consequences", "无常因果"), ("Freedom of Faith", "信念的自由"),
+        ("Clear Skies", "万里晴空"), ("Season of the Hunt", "狩猎时节"),
+        ("Wraeclast Besieged", "围困瓦尔克拉斯"), ("Cruel Hegemony", "残酷霸权"),
+        ("Mastered Domain", "疆域主宰"),
+    ];
+    let key = name.trim();
+    NAMES.iter().find(|(en, cn)| key.eq_ignore_ascii_case(en) || key == *cn)
+        .map(|(en, _)| en.to_string())
+}
+
+fn canonical_icon_key(name: &str) -> Option<String> {
+    unique_tablet_name(name).or_else(|| canonical_price_base(name))
+}
+
+fn unique_category(category: &str) -> bool {
+    category.contains("传奇") || category.contains("傳奇") || category.contains("暗金")
+        || category.to_ascii_lowercase().contains("unique")
+}
+
+fn custom_price_base(key: &str, entry: &CustomPriceItemEntry) -> Option<String> {
+    let names = [key, &entry.name_en, &entry.name_cn];
+    if let Some(unique) = names.into_iter().find_map(unique_tablet_name) { return Some(unique); }
+    if unique_category(&entry.category) {
+        return None;
+    }
+    names.into_iter().find_map(canonical_price_base)
+}
+
+/// The editor and patch planner use name_en as their stable key. Preserve
+/// alternate spellings for searching, but never alias two different tiers.
+fn set_price_base(row: &mut Value, base: &str, custom_key: Option<&str>) {
+    let original = row["name_en"].as_str().unwrap_or_default().to_owned();
+    row["name_en"] = json!(base);
+    if row["name_cn"].as_str().is_none_or(|s| s.trim().is_empty()
+        || canonical_icon_key(s).is_some_and(|other| other != base)) {
+        row["name_cn"] = json!(base);
+    }
+    let mut aliases = row["aliases"].as_array().cloned().unwrap_or_default();
+    aliases.retain(|a| a.as_str().is_some_and(|s| canonical_icon_key(s).is_none_or(|b| b == base)));
+    for alias in [original.as_str(), custom_key.unwrap_or_default()] {
+        if !alias.is_empty() && alias != base && alias != row["name_cn"].as_str().unwrap_or_default()
+            && canonical_icon_key(alias).is_some_and(|b| b == base)
+            && !aliases.iter().any(|s| s.as_str() == Some(alias))
+        {
+            aliases.push(json!(alias));
         }
     }
-    None
+    if !aliases.is_empty() || row["aliases"].is_array() {
+        row["aliases"] = Value::Array(aliases);
+    }
 }
 
 fn normalize_unit(raw: &str) -> &'static str {
@@ -153,9 +236,6 @@ static CORE_ALIAS_MAP: Lazy<HashMap<String, Vec<String>>> = Lazy::new(|| {
         &["Orb of Alchemy", "点金石", "點金石"],
         &["Regal Orb", "富豪石"],
         &["Gemcutter's Prism", "宝石匠的棱镜", "寶石匠的稜鏡"],
-        &["Breach Tablet", "裂隙先驱碑牌", "裂隙碑牌", "裂隙石板"],
-        &["Ritual Tablet", "仪式先驱碑牌", "仪式碑牌", "祭祀碑牌", "祭祀先驱碑牌"],
-        &["Delirium Tablet", "惊悸先驱碑牌", "迷雾碑牌", "谵妄碑牌", "惊悸碑牌"],
     ];
     let mut map = HashMap::new();
     for grp in groups {
@@ -182,7 +262,7 @@ pub struct CustomItemsIndex<'a> {
     exact: HashMap<String, (&'a str, &'a CustomPriceItemEntry)>,
     lower: HashMap<String, (&'a str, &'a CustomPriceItemEntry)>,
     norm: HashMap<String, (&'a str, &'a CustomPriceItemEntry)>,
-    waystone_tier: HashMap<u32, (&'a str, &'a CustomPriceItemEntry)>,
+    bases: HashMap<String, (&'a str, &'a CustomPriceItemEntry)>,
 }
 
 impl<'a> CustomItemsIndex<'a> {
@@ -190,14 +270,20 @@ impl<'a> CustomItemsIndex<'a> {
         let mut exact = HashMap::new();
         let mut lower = HashMap::new();
         let mut norm = HashMap::new();
-        let mut waystone_tier = HashMap::new();
+        let mut bases = HashMap::new();
 
-        // Stable tie-breaking for duplicate aliases and waystone tiers. A
-        // confirmation must resolve the same prices as the preview.
+        // Legacy profiles can contain several spellings of the same base.
+        // Prefer the newest edit, then an explicit hide, then a stable key.
         let mut entries: Vec<_> = items.iter().collect();
-        entries.sort_unstable_by_key(|(k, _)| *k);
+        entries.sort_unstable_by(|(ka, a), (kb, b)| b.updated_at.cmp(&a.updated_at)
+            .then_with(|| (b.value <= 0.0).cmp(&(a.value <= 0.0)))
+            .then_with(|| ka.cmp(kb)));
         for (k, entry) in entries {
             let pair = (k.as_str(), entry);
+            if let Some(base) = custom_price_base(k, entry) {
+                bases.entry(base).or_insert(pair);
+                continue;
+            }
             exact.entry(k.clone()).or_insert(pair);
             for cand in [k.as_str(), entry.name_en.as_str(), entry.name_cn.as_str()] {
                 let c = cand.trim();
@@ -214,15 +300,16 @@ impl<'a> CustomItemsIndex<'a> {
                         }
                     }
                 }
-                if let Some(t) = parse_waystone_tier(c) {
-                    waystone_tier.entry(t).or_insert(pair);
-                }
             }
         }
-        Self { exact, lower, norm, waystone_tier }
+        Self { exact, lower, norm, bases }
     }
 
     pub fn lookup(&self, names: &[&str]) -> Option<(&'a str, &'a CustomPriceItemEntry)> {
+        if let Some(base) = names.iter().find_map(|s| unique_tablet_name(s))
+            .or_else(|| names.iter().find_map(|s| canonical_price_base(s))) {
+            return self.bases.get(&base).copied();
+        }
         let clean: Vec<&str> = names.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
         for &nm in &clean {
             if let Some(&hit) = self.exact.get(nm) {
@@ -247,13 +334,6 @@ impl<'a> CustomItemsIndex<'a> {
                     if let Some(&hit) = self.norm.get(al) {
                         return Some(hit);
                     }
-                }
-            }
-        }
-        for &nm in &clean {
-            if let Some(tier) = parse_waystone_tier(nm) {
-                if let Some(&hit) = self.waystone_tier.get(&tier) {
-                    return Some(hit);
                 }
             }
         }
@@ -284,7 +364,7 @@ fn entry_to_prices(entry: &CustomPriceItemEntry, d2e: f64, d2c: f64) -> (f64, f6
             (dv, dv * d2c_s, val)
         }
     };
-    (round_dp(div_v, 4), round_dp(ch_v, 2), round_dp(ex_v, 2), false)
+    (round_dp(div_v, 4), round_dp(ch_v, 2), ex_v, false)
 }
 
 pub fn resolve_effective_custom_rates(
@@ -402,7 +482,7 @@ fn resolve_indexed_price(
         return ResolvedItemPrice {
             divine: round_dp(rd, 4),
             chaos: round_dp(rd * base_dc, 2),
-            exalted: round_dp(eff_ex, 2),
+            exalted: eff_ex,
             source: "global_ref".to_string(),
             is_custom: false,
             suppressed: false,
@@ -462,7 +542,7 @@ fn resolve_indexed_price(
                 return ResolvedItemPrice {
                     divine: round_dp(eff_div, 4),
                     chaos: round_dp(eff_div * d2c, 2),
-                    exalted: round_dp(eff_div * d2e, 2),
+                    exalted: eff_div * d2e,
                     source: "custom_category".to_string(),
                     is_custom: true,
                     suppressed: false,
@@ -489,7 +569,7 @@ fn resolve_indexed_price(
         return ResolvedItemPrice {
             divine: round_dp(eff_div, 4),
             chaos: round_dp(eff_ch, 2),
-            exalted: round_dp(eff_ex, 2),
+            exalted: eff_ex,
             source: "custom_rate".to_string(),
             is_custom: true,
             suppressed: false,
@@ -504,7 +584,7 @@ fn resolve_indexed_price(
     ResolvedItemPrice {
         divine: round_dp(rd, 4),
         chaos: round_dp(rd * d2c, 2),
-        exalted: round_dp(eff_ex, 2),
+        exalted: eff_ex,
         source: "global_ref".to_string(),
         is_custom: false,
         suppressed: false,
@@ -1069,7 +1149,15 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
 
     // Header tier/tablet inference
     if out.trade2_category == "map.waystone" {
-        out.waystone_tier = parse_waystone_tier(&format!("{} {}", out.name, out.base_type)).unwrap_or(0);
+        // Magic items can have prefixes and suffixes. Only the clipboard
+        // parser may look inside a decorated name, never the price index.
+        static MAGIC_WAYSTONE: Lazy<Regex> = Lazy::new(|| {
+            Regex::new(r"(?i)(?:waystone|引路石|换界石|換界石)\s*[(（][^()（）]+[)）]").unwrap()
+        });
+        out.waystone_tier = parse_waystone_tier(&out.base_type)
+            .or_else(|| parse_waystone_tier(&out.name))
+            .or_else(|| MAGIC_WAYSTONE.find(&out.base_type).and_then(|m| parse_waystone_tier(m.as_str())))
+            .unwrap_or(0);
     }
     if out.trade2_category == "map.tablet" {
         if let Some((en, cn)) = detect_canonical_tablet(&out.name, &out.base_type) {
@@ -3102,19 +3190,14 @@ impl MarketService {
             return;
         }
         let snap = self.build_effective_snapshot(None);
-        let cands: Vec<String> = [
-            item.name_en.as_str(),
-            item.name_cn.as_str(),
-            item.name.as_str(),
-            item.base_type_en.as_str(),
-            item.base_type_cn.as_str(),
-            item.base_type.as_str(),
-            item.tablet_canonical_en.as_deref().unwrap_or(""),
-        ]
-        .iter()
-        .map(|s| normalize_price_item_key(s))
-        .filter(|s| !s.is_empty())
-        .collect();
+        let mut names = vec![item.name_en.as_str(), item.name_cn.as_str(), item.name.as_str()];
+        if item.rarity != "传奇" {
+            names.extend([item.base_type_en.as_str(), item.base_type_cn.as_str(), item.base_type.as_str(),
+                item.tablet_canonical_en.as_deref().unwrap_or("")]);
+        }
+        let cands: Vec<String> = names.into_iter()
+            .map(|name| normalize_price_item_key(canonical_price_base(name).as_deref().unwrap_or(name)))
+            .filter(|s| !s.is_empty()).collect();
 
         // Only attach instant market price for stackable/currency/unique/tablet/waystone/omen items
         let eligible = matches!(item.rarity.as_str(), "通货" | "传奇" | "宝石")
@@ -3124,6 +3207,7 @@ impl MarketService {
         }
 
         for row in &snap.items {
+            if row["suppressed"] == true { continue; }
             let r_en = row.get("name_en").and_then(|v| v.as_str()).unwrap_or("");
             let r_cn = row.get("name_cn").and_then(|v| v.as_str()).unwrap_or("");
             let k_en = normalize_price_item_key(r_en);
@@ -3199,16 +3283,47 @@ impl MarketService {
             let en = row["name_en"].as_str().unwrap_or("");
             let cn = row["name_cn"].as_str().unwrap_or("");
             let cat = row["category"].as_str().or_else(|| row["group"].as_str()).unwrap_or("");
+            let mut it = row.clone();
+            let unique_name = unique_tablet_name(en).or_else(|| unique_tablet_name(cn))
+                .or_else(|| row["aliases"].as_array()?.iter().filter_map(Value::as_str).find_map(unique_tablet_name));
+            let unique = unique_name.is_some() || unique_category(cat) || unique_category(row["api_type"].as_str().unwrap_or(""));
+            let base = if unique {
+                // Some gateway versions include the ordinary base as an alias
+                // of the unique. Neither price nor suppression is shared.
+                if let Some(aliases) = it.get_mut("aliases").and_then(Value::as_array_mut) {
+                    aliases.retain(|s| s.as_str().is_some_and(|a| canonical_price_base(a).is_none()));
+                }
+                for (key, name) in [("name_en", en), ("name_cn", cn)] {
+                    if canonical_price_base(name).is_some() {
+                        it[key] = json!("");
+                    }
+                }
+                if it["name_en"].as_str().unwrap_or("").is_empty()
+                    && it["name_cn"].as_str().unwrap_or("").is_empty() {
+                    continue;
+                }
+                unique_name
+            } else {
+                canonical_price_base(en).or_else(|| canonical_price_base(cn))
+                    .or_else(|| row["aliases"].as_array()?.iter().filter_map(Value::as_str).find_map(canonical_price_base))
+            };
             let custom = if cp.enabled && !cp.items.is_empty() {
-                cp_idx.lookup(&[en, cn]).or_else(|| row["aliases"].as_array()
-                    .into_iter().flatten().filter_map(Value::as_str).find_map(|name| cp_idx.lookup(&[name])))
+                if let Some(key) = &base {
+                    cp_idx.bases.get(key).copied()
+                } else {
+                    cp_idx.lookup(&[it["name_en"].as_str().unwrap_or(""), it["name_cn"].as_str().unwrap_or("")])
+                        .or_else(|| it["aliases"].as_array()
+                        .into_iter().flatten().filter_map(Value::as_str).find_map(|name| cp_idx.lookup(&[name])))
+                }
             } else { None };
             if let Some((key, _)) = custom {
                 matched_custom_keys.insert(key.to_owned());
             }
+            if let Some(base) = &base {
+                set_price_base(&mut it, base, custom.map(|(key, _)| key));
+            }
             // Keep CN aliases, categories, latest sample time and price basis;
             // never graft the price onto a row belonging to another market.
-            let mut it = row.clone();
             let resolved = resolve_indexed_price(
                 en, cn, cat, row["divine"].as_f64().unwrap_or_default(),
                 row["exalted"].as_f64().unwrap_or_default(), base_de, base_dc, &cp,
@@ -3238,8 +3353,14 @@ impl MarketService {
                 if matched_custom_keys.contains(k) {
                     continue;
                 }
+                let base = custom_price_base(k, entry);
+                if let Some(key) = &base {
+                    if cp_idx.bases[key].0 != k.as_str() {
+                        continue; // shadowed alias; never re-add it as a separate item
+                    }
+                }
                 let (dv, cv, ev, sup) = entry_to_prices(entry, d2e, d2c);
-                eff_items.push(json!({
+                let mut row = json!({
                     "id": format!("custom::{}", normalize_price_item_key(k)),
                     "name_en": if entry.name_en.is_empty() && k.is_ascii() { k.clone() } else { entry.name_en.clone() },
                     "name_cn": if entry.name_cn.is_empty() { k.clone() } else { entry.name_cn.clone() },
@@ -3250,14 +3371,18 @@ impl MarketService {
                     "price_source": "custom_item",
                     "is_custom": true,
                     "suppressed": sup
-                }));
+                });
+                if let Some(base) = &base {
+                    set_price_base(&mut row, base, Some(k.as_str()));
+                }
+                eff_items.push(row);
             }
         }
 
         let pick_by_names = |wanted: &[String]| -> Vec<Value> {
             let mut out = Vec::new();
             for q in wanted {
-                let q_nk = normalize_price_item_key(q);
+                let q_nk = normalize_price_item_key(canonical_icon_key(q).as_deref().unwrap_or(q));
                 if q_nk.is_empty() { continue; }
                 if let Some(hit) = eff_items.iter().find(|it| {
                     let en = it.get("name_en").and_then(|v| v.as_str()).unwrap_or("");
@@ -3426,14 +3551,24 @@ impl MarketService {
         let slot = if realm.eq_ignore_ascii_case("cn") { "cn" } else { "global" };
         self.cfg.update_fn(|c| {
             let mut cp = extract_realm_custom_prices(&c.price_patch_options, slot);
+            let key = key.trim();
+            let base = match &entry {
+                Some(e) => custom_price_base(key, e),
+                None => canonical_icon_key(key),
+            };
+            if let Some(name) = &base {
+                // Updating or resetting a canonical row must not resurrect a
+                // stale override stored under a different language or tier key.
+                cp.items.retain(|k, e| custom_price_base(k, e).as_ref() != Some(name));
+            }
             match entry {
                 Some(mut e) => {
                     e.unit = normalize_unit(&e.unit).to_string();
                     e.updated_at = Self::now_secs() as i64;
-                    cp.items.insert(key.trim().to_string(), e);
+                    cp.items.insert(base.unwrap_or_else(|| key.to_owned()), e);
                 }
                 None => {
-                    cp.items.remove(key.trim());
+                    cp.items.remove(key);
                 }
             }
             cp.updated_at = Self::now_secs() as i64;
@@ -4254,6 +4389,83 @@ mod tests {
         assert_eq!(MarketService::currency_to_exalted("mirror", 1.0, &cn), 0.0);
         assert_eq!(MarketService::currency_to_exalted("unknown", 4.0, &cn), 0.0);
         assert_eq!(MarketService::currency_to_exalted("annul", 2.0, &gl), 0.0);
+    }
+
+    #[test]
+    fn price_bases_require_whole_names_and_cover_all_waystones_and_tablets() {
+        for n in 1..=16 {
+            let expected = format!("Waystone (Tier {n})");
+            for name in [expected.clone(), format!("T{n}"), format!("t{n} 引路石"),
+                format!("Tier {n} Waystone"), format!("引路石（ {n} 阶）"),
+                format!("換界石（階級 {n}）"), format!("第{n}階換界石"), format!("引路石（阶位 {n}）")] {
+                assert_eq!(canonical_price_base(&name).as_deref(), Some(expected.as_str()), "{name}");
+            }
+        }
+        for (kind, cn, tc) in [
+            ("Breach", "裂隙石板", "裂痕先驅碑牌"),
+            ("Ritual", "驱灵仪式石板", "儀式碑牌"),
+            ("Delirium", "惊悸迷雾石板", "譫妄先驅石板"),
+            ("Expedition", "先祖秘藏石板", "探險碑牌"),
+            ("Overseer", "霸主石板", "總督碑牌"),
+            ("Irradiated", "能量辐照石板", "輻照碑牌"),
+            ("Abyss", "深渊石板", "深淵碑牌"),
+            ("Temple", "神庙石板", "瓦爾神廟先驅碑牌"),
+        ] {
+            let expected = format!("{kind} Tablet");
+            for name in [cn, tc, &expected, &format!("{kind} Precursor Tablet")] {
+                assert_eq!(canonical_price_base(name).as_deref(), Some(expected.as_str()), "{name}");
+            }
+        }
+        for invalid in ["T0", "T17", "T150", "T1.5", "T150引路石", "150阶引路石",
+            "Waystone (Tier 150)", "引路石（15阶）掉落率", "引路石掉落几率提高 15%",
+            "Waystone Tier 15 Drop Chance", "Breach Tablet of Plenty", "裂隙石板剩余次数",
+            "信念的自由 · 祭祀碑牌", "Cruel Hegemony", "Unknown Tablet"] {
+            assert_eq!(canonical_price_base(invalid), None, "{invalid}");
+        }
+    }
+
+    #[test]
+    fn custom_base_keys_are_realm_local_and_one_winner_controls_all_aliases() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+        cfg.update_patch(json!({"price_patch_options":{"custom_prices":{"cn":{
+            "enabled":true, "items":{
+                "Waystone (Tier 15)":{"value":9,"updated_at":7},
+                "T15引路石":{"value":0,"updated_at":7},
+                "T16":{"value":0,"updated_at":1},
+                "換界石（階級 16）":{"value":2,"unit":"C","updated_at":2},
+                "裂隙碑牌":{"value":2,"unit":"D"},
+                "深淵先驅石板":{"value":0}
+            }
+        }}}})).unwrap();
+        let svc = MarketService::from_cache(cfg, json!({
+            "source":"poe.ninja", "league":"GL",
+            "rates":{"divine_to_exalted":200,"divine_to_chaos":20},
+            "items":[{"name_en":"Breach Tablet","exalted":11}],
+            "cn_live":{"available":true,"provider":"cn_live_api","league":"CN",
+                "rates":{"divine_to_exalted":300,"divine_to_chaos":25},
+                "items":[
+                    {"name_en":"Breach Precursor Tablet","name_cn":"裂隙石板","exalted":99},
+                    {"name_cn":"引路石（ 15 阶）","exalted":44,"aliases":["T15","T16"]},
+                    {"name_en":"Wraeclast Besieged","api_type":"UniqueTablets",
+                        "aliases":["Breach Tablet"],"exalted":55},
+                    {"name_cn":"神廟碑牌","exalted":15}
+                ]}
+        }));
+        let cn = svc.patch_snapshot("cn").0;
+        assert_eq!(cn.items.len(), 6);
+        let find = |name: &str| cn.items.iter().find(|it| it["name_en"] == name).unwrap();
+        assert_eq!(find("Breach Tablet")["exalted"], 600.0);
+        assert_eq!(find("Wraeclast Besieged")["exalted"], 55.0);
+        assert_eq!(find("Wraeclast Besieged")["aliases"], json!([]));
+        assert_eq!(find("Temple Tablet")["exalted"], 15.0);
+        assert_eq!(find("Waystone (Tier 15)")["suppressed"], true);
+        assert!(!find("Waystone (Tier 15)")["aliases"].as_array().unwrap().contains(&json!("T16")));
+        assert_eq!(find("Waystone (Tier 16)")["exalted"], 24.0);
+        assert_eq!(find("Abyss Tablet")["suppressed"], true);
+        let gl = svc.patch_snapshot("global").0;
+        assert_eq!(gl.items.len(), 1);
+        assert_eq!(gl.items[0]["exalted"], 11.0);
     }
 
     #[test]

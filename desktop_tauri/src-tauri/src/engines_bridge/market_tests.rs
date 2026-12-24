@@ -113,6 +113,112 @@ fn fast_refresh_remembers_renaming_independently_for_each_realm() {
     let current = json!({"realm":"global","zero_rename":true,"zero_rename_by_realm":{"cn":false,"global":true}});
     assert!(!refresh_zero_rename(&current, "cn"));
     assert!(refresh_zero_rename(&current, "global"));
+    let old = json!({"icon_receipts_by_realm":null});
+    let records = receipt_by_realm(&old, "cn", json!({"icon_selected":["waystone_16"]}));
+    let meta = json!({"icon_receipts_by_realm":records});
+    let next = receipt_by_realm(&meta, "global", json!({"icon_selected":[]}));
+    assert_eq!(next["cn"], records["cn"]);
+    assert_eq!(next["global"]["icon_selected"], json!([]));
+}
+
+#[test]
+fn prices_follow_exact_metadata_even_when_names_are_replaced() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    cfg.update_patch(json!({"price_patch_options":{"custom_prices":{"cn":{
+        "enabled":true,"items":{
+            "換界石（階級 15）":{"value":0.001,"unit":"E"},
+            "T16":{"value":0,"unit":"E"},
+            "通用碑牌":{"value":0.25,"unit":"E"},
+            "宏伟计划":{"value":2,"unit":"D","category":"传奇碑牌"}
+        }
+    }}}})).unwrap();
+    let svc = MarketService::from_cache(cfg.clone(), fixture());
+    let (market, _) = svc.patch_snapshot("cn");
+    let saved = cfg.get().price_patch_options;
+    let ctx = patch_prices(&market, &Value::Null, &saved);
+    assert_eq!(ctx.price_map["the grand project"], 1000.);
+    assert_eq!(ctx.price_map["irradiated tablet"], 0.25);
+    assert_eq!(ctx.price_map["waystone (tier 15)"], 0.001);
+    assert!(!ctx.price_map.contains_key("waystone (tier 16)"));
+    let mut rows = Datc64Table::build_synthetic(365, 3);
+    for (r, id) in ["Metadata/Items/Maps/MapKeyTier15", "Metadata/Items/Maps/MapKeyTier16",
+        "Metadata/Items/TowerAugment/GenericAugment"].into_iter().enumerate() {
+        rows.write_string(r, 0, id);
+        rows.write_string(r, 32, "同名");
+    }
+    let apply = |b: &[u8], no_rename| patch_base_item_types_prices(
+        b, None, &ctx.price_map, &ctx.thresholds, &ctx.currency_cfg, ctx.hide_1c, no_rename,
+    ).unwrap();
+    let original = rows.to_bytes();
+    assert_eq!(apply(&original, true), (original.clone(), 0));
+    let (priced, count) = apply(&original, false);
+    assert_eq!(count, 2);
+    let table = Datc64Table::parse(&priced).unwrap();
+    assert!(table.read_string(0, 32).unwrap().contains("<0.01E"));
+    assert_eq!(table.read_string(1, 32).as_deref(), Some("同名"));
+    assert!(table.read_string(2, 32).unwrap().contains("0.25E"));
+    assert_eq!(apply(&priced, false), (priced, 0));
+    let mut icons = icons::plan(&json!({"icon_unique_tablets":true})).unwrap();
+    let report = icons::attach_prices(&mut icons, true, &ctx.price_map, &ctx.thresholds, &ctx.currency_cfg, ctx.hide_1c);
+    assert_eq!((report.priced, report.missing, report.filtered), (3, 30, 0));
+    let gl = patch_prices(&svc.patch_snapshot("global").0, &Value::Null, &saved);
+    assert!(!gl.price_map.contains_key("the grand project") && !gl.price_map.contains_key("waystone (tier 15)"));
+}
+
+#[test]
+#[ignore = "read-only captured prices.json and global/cn data tables under POE2LAB_ICON_FIXTURE"]
+fn price_names_from_local_copies() {
+    let root = PathBuf::from(std::env::var_os("POE2LAB_ICON_FIXTURE").unwrap());
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    let raw = serde_json::from_slice(&fs::read(root.join("prices.json")).unwrap()).unwrap();
+    let svc = MarketService::from_cache(cfg.clone(), raw);
+    for (realm, lang) in [("global", "traditional chinese"), ("cn", "simplified chinese")] {
+        let (market, _) = svc.patch_snapshot(realm);
+        let ctx = patch_prices(&market, &Value::Null, &cfg.get().price_patch_options);
+        assert!(market.available && ctx.currency_cfg.min_exalted == 0.);
+        let base = root.join(realm).join("data/balance");
+        let mut covered = HashSet::new();
+        for (file, col, words) in [("baseitemtypes.datc64",32,false), ("words.datc64",48,true)] {
+            let english = fs::read(base.join(file)).unwrap();
+            let loc = fs::read(base.join(lang).join(file)).unwrap();
+            let table = Datc64Table::parse(&english).unwrap();
+            let patch = if words { patch_words_datc64 } else { patch_base_item_types_prices };
+            let mut last = loc;
+            for style in ["equals_suffix", "prefix", "suffix", "markup"] {
+                let currency = PriceCurrencyConfig { style:style.into(), marker:"tier".into(), ..Default::default() };
+                let run = |input: &[u8]| patch(input, Some(&english), &ctx.price_map,
+                    &ctx.thresholds, &currency, false, false).unwrap();
+                let (out, _) = run(&last);
+                let (again, extra) = run(&out);
+                assert!(extra == 0 && again == out, "{realm}: {file} {style}, changed twice: {extra}");
+                let stamped = Datc64Table::parse(&out).unwrap();
+                let mut n = 0;
+                for r in 0..stamped.row_count {
+                    let Some(name) = stamped.read_string(r, col) else { continue };
+                    let plain = strip_price_tags_surgically(&name);
+                    if name == plain { continue; }
+                    covered.insert(plain.trim().to_ascii_lowercase());
+                    if let Some(en) = table.read_string(r, col) {
+                        covered.insert(strip_price_tags_surgically(&en).trim().to_ascii_lowercase());
+                    }
+                    n += 1;
+                }
+                assert!(n > 0);
+                println!("{realm} {file} {style}: {n} stamped rows, {extra} repeated edits");
+                last = out;
+            }
+        }
+        let missing: Vec<_> = market.items.iter().filter(|item| {
+            ![&item["name_en"], &item["name_cn"]].into_iter()
+                .chain(item["aliases"].as_array().into_iter().flatten())
+                .filter_map(Value::as_str)
+                .any(|name| !name.trim().is_empty() && covered.contains(&name.trim().to_ascii_lowercase()))
+        }).map(|it| &it["name_en"]).collect();
+        println!("{realm}: {}/{} quotes matched to visible labels", market.items.len()-missing.len(), market.items.len());
+        assert!(missing.is_empty(), "{missing:?}");
+    }
 }
 
 #[test]

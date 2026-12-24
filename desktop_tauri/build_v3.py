@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.1.0 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.1.1 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.1.0, hotfix_version=3.1.0)
+- downloads/desktop_manifest.json      (core_version=3.1.1, hotfix_version=3.1.1)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.1.1"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.1.0 更新：修复主窗口最小化、托盘及重复启动唤回；改进国际服渠道识别、补丁安装前冲突检查和自定义标价；新增物品图标底图选择、掉落过滤导入编辑与分档音效试听；改进分服行情、按物品类别查价、国服市集翻页与常用正则收藏，支持可选的本地 AI 解读。"
+    "v3.1.1 更新：修复国际服汉化被旧热更新写入器干扰而中断的问题，写入前核对组件版本，校验异常时显示具体原因；补全碑牌、引路石等图标的参考底价标注，支持按区服自定义物价及预览标价覆盖情况。"
 )
 
 
@@ -174,7 +174,7 @@ def package_release(iscc: Path, release_exe: Path) -> int:
     shutil.copy2(OUT_SETUP, WEB_DOWNLOADS_SETUP)
     shutil.copy2(OUT_ZIP, WEB_DOWNLOADS_ZIP)
 
-    # Preserve existing changelog history in desktop_manifest.json and prepend v3.1.0
+    # Preserve existing changelog history in desktop_manifest.json and prepend v3.1.1
     old_changelog: list[str] = []
     if WEB_MANIFEST_JSON.is_file():
         try:

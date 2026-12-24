@@ -1,4 +1,4 @@
-export type Group = 'waystone' | 'tablet' | 'gem';
+export type Group = 'waystone' | 'tablet' | 'unique' | 'gem';
 export type Position = 'top' | 'corner';
 export const PAINTED_LABELS = {
   waystone_white: '引路石 · 白', waystone_yellow: '引路石 · 黄',
@@ -11,7 +11,7 @@ export const PAINTED_LABELS = {
 };
 export type PaintedKey = keyof typeof PAINTED_LABELS;
 export type Art = 'original' | 'painted' | PaintedKey;
-export type Item = { id: string; group: Group; label: string; color: string; paintedKey: PaintedKey };
+export type Item = { id: string; group: Group; label: string; color: string; paintedKey: PaintedKey; name_cn?: string };
 export type Override = { label?: string | null; color?: string | null; position?: Position | null; art?: Art | null };
 export type Overrides = Record<string, Override | null>;
 export type Props = {
@@ -21,7 +21,21 @@ export type Props = {
 };
 
 // Stable keys from the bridge's icon_targets allowlist. Never persist paths.
-export const GROUPS: Record<Group, string> = { waystone: '引路石', tablet: '先驱碑牌', gem: '未切割宝石' };
+export const GROUPS: Record<Group, string> = { waystone: '引路石', tablet: '先驱碑牌', unique: '传奇碑牌', gem: '未切割宝石' };
+function uniqueTablet(id: string, name_en: string, name_cn: string, label: string, paintedKey: PaintedKey) {
+  return { id: `unique_${id}`, name_en, name_cn, label, paintedKey, group: 'unique' as const, color: '#FFC178' };
+}
+export const UNIQUE_TABLETS = [
+  uniqueTablet('breachunique1', 'Wraeclast Besieged', '围困瓦尔克拉斯', '围困', 'tablet_breach'),
+  uniqueTablet('deliriumunique1', 'Clear Skies', '万里晴空', '晴空', 'tablet_delirium'),
+  uniqueTablet('ritualunique1', 'Freedom of Faith', '信念的自由', '信念', 'tablet_ritual'),
+  uniqueTablet('genericunique1', 'The Grand Project', '宏伟计划', '宏伟', 'tablet_irradiated'),
+  uniqueTablet('genericunique3', 'Visions of Paradise', '乐园幻象', '乐园', 'tablet_irradiated'),
+  uniqueTablet('overseerunique1', 'Season of the Hunt', '狩猎时节', '狩猎', 'tablet_overseer'),
+  uniqueTablet('overseerunique2', 'Cruel Hegemony', '残酷霸权', '霸权', 'tablet_overseer'),
+  uniqueTablet('abyssunique1', 'Unforeseen Consequences', '无常因果', '因果', 'tablet_abyss'),
+  uniqueTablet('mastereddomain', 'Mastered Domain', '疆域主宰', '疆域', 'tablet_irradiated'),
+];
 export const ITEMS: Item[] = [
   ...Array.from({ length: 16 }, (_, i): Item => {
     const tier = i + 1;
@@ -39,6 +53,7 @@ export const ITEMS: Item[] = [
   { id: 'tablet_mapboss', group: 'tablet', label: '首领', color: '#FFBE5A', paintedKey: 'tablet_overseer' },
   { id: 'tablet_abyss', group: 'tablet', label: '深渊', color: '#87FF87', paintedKey: 'tablet_abyss' },
   { id: 'tablet_incursion', group: 'tablet', label: '神庙', color: '#FFE15A', paintedKey: 'tablet_temple' },
+  ...UNIQUE_TABLETS,
   { id: 'gem_skill', group: 'gem', label: '技能', color: '#7DFFD6', paintedKey: 'uncut_skill_gem' },
   { id: 'gem_support', group: 'gem', label: '辅助', color: '#82C8FF', paintedKey: 'uncut_support_gem' },
   { id: 'gem_spirit', group: 'gem', label: '精魂', color: '#FFDB78', paintedKey: 'uncut_spirit_gem' },
@@ -55,8 +70,9 @@ export function selection(options: Props['options']) {
     // An empty explicit list is a valid selection, not a request for the default.
     if (Array.isArray(ids)) return ids.includes(item.id);
     if (item.group === 'gem') return options.icon_uncut_gems === true;
-    if (item.group === 'tablet') return options.icon_tablets === true;
-    return options.include_waystones !== false && (options.icon_all_waystones === true || HIGH.includes(item.id));
+    if (item.group === 'unique') return options.icon_unique_tablets === true;
+    if (item.group === 'tablet') return Boolean(options.icon_tablets ?? (options.include_tablets !== false));
+    return options.include_waystones !== false && (options.icon_all_waystones !== false || HIGH.includes(item.id));
   }).map(item => item.id));
 }
 
@@ -75,6 +91,7 @@ export function selectionPatch(selected: Set<string>) {
     include_waystones: countGroup(selected, 'waystone') > 0,
     icon_all_waystones: countGroup(selected, 'waystone') === 16,
     icon_tablets: countGroup(selected, 'tablet') > 0,
+    icon_unique_tablets: countGroup(selected, 'unique') > 0,
     icon_uncut_gems: countGroup(selected, 'gem') > 0,
   };
 }
