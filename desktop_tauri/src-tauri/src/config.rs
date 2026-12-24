@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-pub const APP_VERSION: &str = "3.0.6";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const APP_NAME: &str = "PoE2LabOverlay";
 pub const DEFAULT_SERVER_URL: &str = "https://poe2lab.cc";
 
@@ -59,14 +59,15 @@ pub fn find_resource_file(filename: &str) -> Option<PathBuf> {
         }
     }
 
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    candidates.push(manifest_dir.join("resources").join(filename));
-    candidates.push(manifest_dir.join(filename));
-
-    // Dev workspace fallback to legacy overlay_desktop assets
-    if let Some(repo_root) = manifest_dir.parent().and_then(|p| p.parent()) {
-        candidates.push(repo_root.join("overlay_desktop").join("assets").join(filename));
-        candidates.push(repo_root.join("overlay_desktop").join(filename));
+    #[cfg(any(test, debug_assertions))]
+    {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        candidates.push(manifest_dir.join("resources").join(filename));
+        candidates.push(manifest_dir.join(filename));
+        if let Some(repo_root) = manifest_dir.parent().and_then(|p| p.parent()) {
+            candidates.push(repo_root.join("overlay_desktop").join("assets").join(filename));
+            candidates.push(repo_root.join("overlay_desktop").join(filename));
+        }
     }
 
     candidates.into_iter().find(|p| p.is_file())

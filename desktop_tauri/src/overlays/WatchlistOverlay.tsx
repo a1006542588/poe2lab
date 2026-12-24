@@ -1,43 +1,38 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api, listenEvent } from '../api/tauri';
+import { api } from '../api/tauri';
+import { hasRates, marketInfo, matchesName, quoteInfo, useOverlayConfig, useRealmMarket } from '../state/realmMarket';
 import { formatShortPrice } from '../components/UiKit';
 import { IconClose, IconRefresh } from '../components/Icons';
-import type { AppConfig, MarketUpdatedPayload, Realm } from '../types/ipc';
+import type { AppConfig } from '../types/ipc';
 
 export function WatchlistOverlay() {
-  const [config, setConfig] = useState<AppConfig | null>(null);
-  const [market, setMarket] = useState<MarketUpdatedPayload | null>(null);
-  const [groupId, setGroupId] = useState('currency');
+  const config = useOverlayConfig();
+  return config && <Watchlist key={config.realm} config={config} />;
+}
+
+function Watchlist({ config }: { config: AppConfig }) {
+  const realm = config.realm;
+  const { market, refreshing, refresh, accept } = useRealmMarket(realm);
+  const [message, setMessage] = useState('');
+  const [groupId, setGroupId] = useState(config.live_price_watchlist?.groups?.[0]?.id || 'currency');
   const [search, setSearch] = useState('');
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editVal, setEditVal] = useState('');
   const [editUnit, setEditUnit] = useState<'D' | 'C' | 'E'>('D');
 
   useEffect(() => {
-    api.getConfig().then((c) => {
-      setConfig(c);
-      if (c?.live_price_watchlist?.groups?.[0]?.id) setGroupId(c.live_price_watchlist.groups[0].id);
-    });
-    api.getMarketSnapshot().then(setMarket);
-
-    const unsubs: Array<() => void> = [];
-    listenEvent<AppConfig>('config-updated', setConfig).then((u) => unsubs.push(u));
-    listenEvent<MarketUpdatedPayload>('market-updated', setMarket).then((u) => unsubs.push(u));
-
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') api.hideOverlayWindow('watchlist_overlay');
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      unsubs.forEach((u) => u());
     };
   }, []);
 
   const groups = config?.live_price_watchlist?.groups || [];
   const activeGroup = groups.find((g) => g.id === groupId) || groups[0];
   const allItems = market?.items || [];
-  const realm: Realm = market?.realm === 'cn' ? 'cn' : 'global';
 
   const searchHits = search.trim()
     ? allItems
@@ -62,17 +57,17 @@ export function WatchlistOverlay() {
 
   async function saveInlinePrice(nameEn: string, nameCn: string, category: string) {
     const num = Number(editVal);
-    if (!Number.isFinite(num) || num < 0) return;
-    await api.updateCustomPrice(realm, nameEn, {
-      value: num,
-      unit: editUnit,
-      name_cn: nameCn,
-      name_en: nameEn,
-      category,
-      custom: true,
-      updated_at: Math.floor(Date.now() / 1000),
-    });
-    setEditingKey(null);
+    if (!editVal.trim() || !Number.isFinite(num) || num < 0) return setMessage('请输入有效数字，0 表示隐藏。');
+    try {
+      accept(await api.updateCustomPrice(realm, nameEn, {
+        value: num, unit: editUnit, name_cn: nameCn, name_en: nameEn, category,
+        custom: true, updated_at: Math.floor(Date.now() / 1000),
+      }));
+      setMessage('已保存本区服定价。');
+      setEditingKey(null);
+    } catch (err) {
+      setMessage(`保存失败：${String(err)}`);
+    }
   }
 
   return (
@@ -81,12 +76,16 @@ export function WatchlistOverlay() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <strong style={{ color: 'var(--gold)', fontSize: 13.5 }}>多物品实时行情看板 (Alt+M)</strong>
           <span class="tabular" style={{ fontSize: 12, color: 'var(--text-2)' }}>
-            {realm === 'cn' ? '腾讯国服' : '国际服'} · 1D = {Math.round(market?.d2e || 186)}E · 更新 {market?.updated_at || '--'}
+            {realm === 'cn' ? '腾讯国服' : '国际服'} · {hasRates(market) && `1D = ${Math.round(market.d2e)}E · `}{marketInfo(market)}
           </span>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="button" class="btn btn-sm" onClick={() => api.syncMarketNow(true)}>
-            <IconRefresh size={12} /> 刷新
+          <button type="button" class="btn btn-sm" disabled={refreshing} onClick={async () => {
+            setMessage('');
+            const result = await refresh();
+            if (result) setMessage(result.text);
+          }}>
+            <IconRefresh size={12} /> {refreshing ? '刷新中…' : '刷新'}
           </button>
           <button type="button" class="win-ctrl-btn" onClick={() => api.hideOverlayWindow('watchlist_overlay')}>
             <IconClose size={14} />
@@ -95,6 +94,7 @@ export function WatchlistOverlay() {
       </div>
 
       <div class="overlay-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {message && <div role="status">{message}</div>}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <div class="chip-row" style={{ flex: 1 }}>
             {groups.map((g) => (
@@ -131,14 +131,15 @@ export function WatchlistOverlay() {
           <thead>
             <tr>
               <th>物品</th>
-              <th>实时价</th>
+              <th>参考价</th>
               <th>24h 涨跌</th>
               <th style={{ textAlign: 'right' }}>行内秒改自定价</th>
             </tr>
           </thead>
           <tbody>
             {(activeGroup?.items || []).map((nameEn) => {
-              const row = allItems.find((i) => i.name_en === nameEn || i.name_cn === nameEn);
+              const row = allItems.find((i) => matchesName(i, nameEn));
+              const quote = quoteInfo(row);
               const chg = row?.change_24h ?? 0;
               const isEd = editingKey === nameEn;
               return (
@@ -149,10 +150,10 @@ export function WatchlistOverlay() {
                   </td>
                   <td class="tabular" style={{ fontWeight: 700, color: 'var(--gold-bright)' }}>
                     {row ? formatShortPrice(row) : '--'}
+                    {quote && <div style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 400 }}>{quote}</div>}
                   </td>
                   <td class="tabular" style={{ color: chg >= 0 ? 'var(--emerald)' : 'var(--crimson)' }}>
-                    {chg >= 0 ? '+' : ''}
-                    {chg.toFixed(1)}%
+                    {typeof row?.change_24h === 'number' ? `${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%` : '--'}
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     {isEd ? (
@@ -176,7 +177,8 @@ export function WatchlistOverlay() {
                         <button
                           type="button"
                           class="btn btn-sm btn-primary"
-                          onClick={() => saveInlinePrice(nameEn, row?.name_cn || nameEn, row?.category || 'Currency')}
+                          disabled={!row}
+                          onClick={() => saveInlinePrice(row?.name_en || nameEn, row?.name_cn || nameEn, row?.category || 'Currency')}
                         >
                           存
                         </button>
@@ -185,6 +187,7 @@ export function WatchlistOverlay() {
                       <button
                         type="button"
                         class="btn btn-sm"
+                        disabled={!row}
                         onClick={() => {
                           setEditingKey(nameEn);
                           setEditVal(row ? String(row.divine >= 1 ? row.divine : row.exalted) : '');

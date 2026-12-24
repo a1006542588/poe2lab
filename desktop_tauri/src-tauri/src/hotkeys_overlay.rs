@@ -3,6 +3,7 @@
 //! Golden-Eye-Band Popup Positioning, and Compliant Single-Action Game Command Sender.
 
 use crate::config::{find_resource_file, ConfigStore};
+use crate::main_window;
 use libloading::{Library, Symbol};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -130,14 +131,14 @@ pub fn get_overlay_spec(label: &str) -> Option<OverlaySpec> {
     match label {
         "price_popup" => Some(OverlaySpec {
             label: "price_popup",
-            title: "PoE2 Lab · 极速查价",
-            width: 520.0,
-            height: 640.0,
-            transparent: true,
+            title: "流放实验室 · 悬浮查价 (Ctrl+D)",
+            width: 472.0,
+            height: 740.0,
+            transparent: false,
             decorations: false,
             resizable: true,
             default_click_through: false,
-            default_opacity: 0.92,
+            default_opacity: 0.96,
             is_floating_tool: true,
         }),
         "market_overlay" => Some(OverlaySpec {
@@ -1062,14 +1063,8 @@ impl HotkeyOverlayManager {
                 let _ = win32::send_poe2_chat_command("/reloaditemfilter");
             }
             HK_TOGGLE_SHOW => {
-                if let Some(main_w) = app.get_webview_window("main") {
-                    if main_w.is_visible().unwrap_or(false) {
-                        let _ = main_w.hide();
-                    } else {
-                        let _ = main_w.unminimize();
-                        let _ = main_w.show();
-                        let _ = main_w.set_focus();
-                    }
+                if let Err(error) = main_window::toggle(app) {
+                    eprintln!("切换主窗口失败：{error}");
                 }
             }
             HK_MARKET_SEARCH => {
@@ -1125,6 +1120,8 @@ impl HotkeyOverlayManager {
     // ------------------------------------------------------------------------
 
     pub fn ensure_overlay_window(&self, app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+        let spec = get_overlay_spec(label)
+            .ok_or_else(|| format!("Unknown overlay window label: {label}"))?;
         let _guard = self
             .overlay_op_lock
             .lock()
@@ -1132,9 +1129,6 @@ impl HotkeyOverlayManager {
         if let Some(existing) = app.get_webview_window(label) {
             return Ok(existing);
         }
-        let spec = get_overlay_spec(label)
-            .ok_or_else(|| format!("Unknown overlay window label: {label}"))?;
-
         let url = WebviewUrl::App(format!("index.html?window={label}").into());
         let win = WebviewWindowBuilder::new(app, label, url)
             .title(spec.title)
@@ -1166,6 +1160,10 @@ impl HotkeyOverlayManager {
     }
 
     pub fn show_overlay(&self, app: &AppHandle, label: &str, focus: bool) -> Result<Value, String> {
+        if label == "main" {
+            main_window::show(app, focus)?;
+            return Ok(json!({ "ok": true, "label": label, "visible": true }));
+        }
         let win = self.ensure_overlay_window(app, label)?;
         let _ = win.show();
         if let Some(hwnd) = win32::window_hwnd_usize(&win) {
@@ -1179,13 +1177,19 @@ impl HotkeyOverlayManager {
     }
 
     pub fn hide_overlay(&self, app: &AppHandle, label: &str) -> Result<Value, String> {
-        if let Some(win) = app.get_webview_window(label) {
+        if label == "main" {
+            main_window::hide(app)?;
+        } else if let Some(win) = app.get_webview_window(label) {
             let _ = win.hide();
         }
         Ok(json!({ "ok": true, "label": label, "visible": false }))
     }
 
     pub fn toggle_overlay(&self, app: &AppHandle, label: &str) -> Result<Value, String> {
+        if label == "main" {
+            let visible = main_window::toggle(app)?;
+            return Ok(json!({ "ok": true, "label": label, "visible": visible }));
+        }
         if let Some(win) = app.get_webview_window(label) {
             if win.is_visible().unwrap_or(false) {
                 return self.hide_overlay(app, label);

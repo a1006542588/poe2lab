@@ -56,7 +56,7 @@ async def _cn_market_auto_refresh_loop():
     """后台定时自动同步腾讯国服实盘行情（优先国服 577 项实盘接口，每 30 分钟自动刷新）。"""
     from server.cn_market import (
         CNAuthExpiredError,
-        get_cn_market_api_base,
+        cn_public_summary_enabled,
         get_cn_market_api_token,
         refresh_cn_market_cache,
     )
@@ -66,15 +66,12 @@ async def _cn_market_auto_refresh_loop():
     await asyncio.sleep(10)
     while True:
         api_tok = ""
-        api_base = ""
         try:
             api_tok = await asyncio.to_thread(get_cn_market_api_token)
-            api_base = await asyncio.to_thread(get_cn_market_api_base)
         except Exception:
             api_tok = (os.environ.get("CN_MARKET_API_TOKEN") or "").strip()
-            api_base = (os.environ.get("CN_MARKET_API_BASE") or "").strip()
         sid = (os.environ.get("CN_POESESSID") or "").strip()
-        has_api = bool(api_tok and api_base)
+        has_api = bool(api_tok or cn_public_summary_enabled())
         has_source = bool(has_api or sid)
         CN_MARKET_AUTO_STATE["enabled"] = has_source
         CN_MARKET_AUTO_STATE["provider"] = "cn_live_api" if has_api else ("qq_trade" if sid else "")
@@ -84,7 +81,10 @@ async def _cn_market_auto_refresh_loop():
         try:
             snap = load_cn_market_cache()
             age = time.time() - float(snap.get("updated_at") or 0)
-            stale_provider = bool(has_api and snap.get("provider") != "cn_live_api")
+            stale_provider = bool(has_api and (
+                snap.get("provider") != "cn_live_api"
+                or snap.get("source_mode") != ("validated" if api_tok else "public")
+            ))
             if (not snap.get("available")) or stale_provider or age >= CN_MARKET_REFRESH_INTERVAL_SEC - 90:
                 refreshed = await asyncio.to_thread(
                     refresh_cn_market_cache,

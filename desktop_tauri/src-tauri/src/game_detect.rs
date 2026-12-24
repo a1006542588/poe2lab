@@ -63,6 +63,7 @@ const GLOBAL_STRICT_PLATFORM_FILES: &[&str] = &[
     "PathOfExileSteam.exe",
     "PathOfExile_x64Steam.exe",
     "PathOfExileEGS.exe",
+    "PathOfExile_x64EGS.exe",
     "PathOfExileEpic.exe",
     "PathOfExile_x64Epic.exe",
     "EOSSDK-Win64-Shipping.dll",
@@ -203,9 +204,11 @@ pub fn classify_poe2_dir_detail(game_dir: &str) -> ClientDirClassification {
     let realm = classify_poe2_dir_realm(game_dir).to_string();
     let p = Path::new(game_dir.trim());
     let (client_type, launcher, launcher_label) = infer_launcher_details(p, &realm);
-    let storage_mode = if p.join("Content.ggpk").is_file() {
+    let storage_mode = if p.join("Bundles2/_.index.bin").is_file() {
+        "bundles2".to_string()
+    } else if p.join("Content.ggpk").is_file() {
         "ggpk".to_string()
-    } else if p.join("Bundles2").join("_.index.bin").is_file() || p.join("Bundles2").is_dir() {
+    } else if p.join("Bundles2").is_dir() {
         "bundles2".to_string()
     } else {
         "unknown".to_string()
@@ -224,6 +227,47 @@ pub fn classify_poe2_dir_detail(game_dir: &str) -> ClientDirClassification {
         storage_mode,
         cn_version,
     }
+}
+
+/// Discovery can use directory-name hints to suggest candidates. Never use
+/// those hints alone, a language folder, or just an index from a patch pack
+/// to authorize a write to a game installation.
+pub(crate) fn validate_patch_target(path: &str, selected: &str) -> Result<ClientDirClassification, String> {
+    let dir = Path::new(path.trim());
+    if is_likely_poe1_path(path) || !dir.is_dir() {
+        return Err("请指定《流放之路 2》的安装根目录。".into());
+    }
+    let loose = dir.join("Bundles2/_.index.bin").is_file();
+    let packed = dir.join("Content.ggpk").is_file();
+    if loose == packed {
+        return Err(if loose {
+            "同时发现两个游戏索引，请核对实际使用的客户端目录，已停止写入。"
+        } else {
+            "缺少有效的游戏索引，请选择包含 Content.ggpk 或 Bundles2 索引的安装根目录。"
+        }.into());
+    }
+    let info = classify_poe2_dir_detail(path);
+    if info.realm != selected || !matches!(selected, "global" | "cn") {
+        return Err(format!("所选区服与目录识别结果（{}）不符，请重新选择区服或目录。", info.launcher_label));
+    }
+    let steam = steam_client(dir);
+    let epic = epic_client(dir);
+    let has_exe = GLOBAL_FALLBACK_FILES.iter().chain(GLOBAL_STRICT_PLATFORM_FILES.iter())
+        .filter(|n| n.starts_with("PathOfExile"))
+        .any(|name| dir.join(name).is_file()) || dir.join("PathOfExile_x64_KG.exe").is_file();
+    let tencent = CN_UNAMBIGUOUS_ENTRIES.iter().any(|name| dir.join(name).exists())
+        || CN_STRICT_BUNDLES2_SUBDIRS.iter().any(|name| dir.join("Bundles2").join(name).exists());
+    let supported = match info.client_type.as_str() {
+        "official" => packed && !steam && !epic && !tencent,
+        "steam" => steam && !epic && !tencent,
+        "epic" => epic && !steam && !tencent,
+        "wegame" => tencent && !steam && !epic && !packed,
+        _ => false,
+    };
+    if !has_exe || !supported {
+        return Err("缺少启动程序、渠道特征不足或相互冲突，已停止写入。请核对独立端、Steam、Epic 或 WeGame 目录。".into());
+    }
+    Ok(info)
 }
 
 pub fn classify_client_txt_realm(path_str: &str) -> &'static str {
@@ -556,6 +600,21 @@ fn find_client_txt_in_dir(dir: &Path) -> Option<PathBuf> {
     None
 }
 
+fn steam_client(dir: &Path) -> bool {
+    dir.join("steam_api64.dll").is_file()
+        || dir.join("PathOfExileSteam.exe").is_file()
+        || dir.join("PathOfExile_x64Steam.exe").is_file()
+}
+
+fn epic_client(dir: &Path) -> bool {
+    dir.join("EOSSDK-Win64-Shipping.dll").is_file()
+        || dir.join("PathOfExileEGS.exe").is_file()
+        || dir.join("PathOfExile_x64EGS.exe").is_file()
+        || dir.join("PathOfExileEpic.exe").is_file()
+        || dir.join("PathOfExile_x64Epic.exe").is_file()
+        || dir.join(".egstore").is_dir()
+}
+
 fn infer_launcher_details(dir: &Path, realm: &str) -> (String, String, String) {
     if realm == "cn" {
         return (
@@ -564,22 +623,14 @@ fn infer_launcher_details(dir: &Path, realm: &str) -> (String, String, String) {
             "腾讯国服 · WeGame".to_string(),
         );
     }
-    if dir.join("steam_api64.dll").is_file()
-        || dir.join("PathOfExileSteam.exe").is_file()
-        || dir.join("PathOfExile_x64Steam.exe").is_file()
-    {
+    if steam_client(dir) {
         return (
             "steam".to_string(),
             "Steam".to_string(),
             "国际服 · Steam".to_string(),
         );
     }
-    if dir.join("EOSSDK-Win64-Shipping.dll").is_file()
-        || dir.join("PathOfExileEGS.exe").is_file()
-        || dir.join("PathOfExileEpic.exe").is_file()
-        || dir.join("PathOfExile_x64Epic.exe").is_file()
-        || dir.join(".egstore").is_dir()
-    {
+    if epic_client(dir) {
         return (
             "epic".to_string(),
             "Epic".to_string(),
@@ -921,7 +972,9 @@ pub fn detect_poe2_installations(extra_dirs: &[String]) -> Vec<GameInstallation>
         };
         let has_bundles2 = Path::new(&canon).join("Bundles2").join("_.index.bin").is_file()
             || Path::new(&canon).join("Bundles2").is_dir();
-        let storage_mode = if Path::new(&canon).join("Content.ggpk").is_file() {
+        let storage_mode = if Path::new(&canon).join("Bundles2/_.index.bin").is_file() {
+            "bundles2".to_string()
+        } else if Path::new(&canon).join("Content.ggpk").is_file() {
             "ggpk".to_string()
         } else if has_bundles2 {
             "bundles2".to_string()
@@ -1803,6 +1856,53 @@ impl ClientLogWatcher {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn patch_target_requires_matching_platform_executable_and_index() {
+        for (channel, exe, marker, realm) in [
+            ("official", "PathOfExile_x64.exe", "PackCheck.exe", "global"),
+            ("steam", "PathOfExile_x64Steam.exe", "steam_api64.dll", "global"),
+            ("epic", "PathOfExile_x64EGS.exe", "EOSSDK-Win64-Shipping.dll", "global"),
+            ("wegame", "PathOfExile_x64.exe", "rail_api64.dll", "cn"),
+        ] {
+            let temp = tempdir().unwrap();
+            let dir = temp.path();
+            let path = dir.to_string_lossy();
+            fs::create_dir_all(dir.join("Bundles2/Simplified Chinese")).unwrap();
+            fs::create_dir_all(dir.join("Bundles2/HighQ")).unwrap();
+            fs::write(dir.join(marker), b"marker").unwrap();
+            let (index, other) = if channel == "official" {
+                ("Content.ggpk", "Bundles2/_.index.bin")
+            } else {
+                ("Bundles2/_.index.bin", "Content.ggpk")
+            };
+            fs::write(dir.join(index), b"index").unwrap();
+            assert!(validate_patch_target(&path, realm).is_err());
+            fs::write(dir.join(exe), b"exe").unwrap();
+            let info = validate_patch_target(&path, realm).unwrap();
+            assert_eq!(info.client_type, channel);
+            assert!(validate_patch_target(&path, if realm == "cn" { "global" } else { "cn" }).is_err());
+            fs::write(dir.join(other), b"index").unwrap();
+            assert!(validate_patch_target(&path, realm).is_err());
+        }
+    }
+
+    #[test]
+    fn patch_target_rejects_folder_hints_and_mixed_platform_files() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path().join("SteamApps/Path of Exile 2");
+        let path = dir.to_string_lossy();
+        fs::create_dir_all(dir.join("Bundles2")).unwrap();
+        fs::write(dir.join("Bundles2/_.index.bin"), b"idx").unwrap();
+        fs::write(dir.join("PathOfExile.exe"), b"exe").unwrap();
+        assert!(validate_patch_target(&path, "global").is_err());
+        fs::write(dir.join("steam_api64.dll"), b"dll").unwrap();
+        fs::create_dir(dir.join(".egstore")).unwrap();
+        assert!(validate_patch_target(&path, "global").is_err());
+        fs::create_dir(dir.join("TCLS")).unwrap();
+        assert!(validate_patch_target(&path, "cn").is_err());
+        assert!(validate_patch_target(&path, "global").is_err());
+    }
 
     #[test]
     fn classify_steam_with_bundles2_highq_is_global() {

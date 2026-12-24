@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api, VFX_BD_PRESETS_DEFAULT } from '../../api/tauri';
+import { api, patchGameDir, VFX_BD_PRESETS_DEFAULT } from '../../api/tauri';
+import { RestoreButton, usePatchConfirmation } from '../../components/PatchConfirmation';
 import { useAppStore } from '../../state/appStore';
 import { SegmentedControl, ToggleSwitch } from '../../components/UiKit';
 import type { VfxBdSkillPreset } from '../../types/ipc';
@@ -22,10 +23,8 @@ export function VfxPerfTab() {
   const [busy, setBusy] = useState(false);
 
   const realm = config?.realm === 'cn' ? 'cn' : 'global';
-  const activeGameDir =
-    realm === 'cn'
-      ? config?.poe2_game_dir_cn || config?.poe2_game_dir || ''
-      : config?.poe2_game_dir_global || config?.poe2_game_dir || '';
+  const activeGameDir = patchGameDir(config, realm);
+  const { runPatch, stage, confirmation } = usePatchConfirmation(`${realm}:${activeGameDir}`);
 
   useEffect(() => {
     api.vfxGetPresets().then((list) => list?.length && setPresets(list)).catch(() => {});
@@ -42,7 +41,7 @@ export function VfxPerfTab() {
     }
     setBusy(true);
     try {
-      const res = await api.vfxApplyPatch(activeGameDir, {
+      const options = {
         pet_mode: petMode === 'density_scale' ? { density_scale: density / 100 } : petMode,
         outline_preserving_ground_smoke: outlineSafe,
         enabled_bd_presets: selectedSkills,
@@ -55,8 +54,13 @@ export function VfxPerfTab() {
           clear_screen_shake: true,
           clear_effect_skin_mesh: false,
         },
-      });
-      pushToast(res?.message || '技能特效安全精简已完成！', res?.ok === false ? 'err' : 'ok');
+      };
+      const res = await runPatch(
+        selectedSkills.length ? `特效精简 · 已选 ${selectedSkills.length} 组` : '特效精简 · 所有技能',
+        (token) => api.vfxApplyPatch(activeGameDir, options, token),
+      );
+      if (!res) return;
+      pushToast(res.error || res.message || (res.ok ? '特效精简已完成。' : '特效补丁安装已停止。'), res.ok ? 'ok' : 'err');
     } catch (err: any) {
       pushToast(`特效优化失败：${String(err)}`, 'err');
     } finally {
@@ -69,7 +73,7 @@ export function VfxPerfTab() {
     setBusy(true);
     try {
       const res = await api.vfxRestoreOnly(activeGameDir);
-      pushToast(res?.message || '已独立卸载技能特效层！', 'ok');
+      pushToast(res?.error || res?.message || (res?.ok ? '已卸载技能特效层。' : '卸载失败。'), res?.ok ? 'ok' : 'err');
     } catch (err: any) {
       pushToast(`卸载特效层失败：${String(err)}`, 'err');
     } finally {
@@ -79,8 +83,9 @@ export function VfxPerfTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {confirmation}
       <div class="notice notice-warn">
-        <strong>安全架构告知：</strong>特效精简层完全独立于汉化/物价补丁，引擎内置安全护栏<strong>绝不触碰任何 Shaders 着色器或迷雾核心文件</strong>，且随时可点击「独立一键卸载特效层」无损还原。修改客户端特效文件存在理论条款风险，请按需自行决定启用。
+        特效精简使用独立补丁层，可单独卸载。安装前请检查兼容性并备份需要保留的修改。
       </div>
 
       <section class="panel panel-gold">
@@ -90,11 +95,9 @@ export function VfxPerfTab() {
             <p class="panel-sub">推荐首选「Smart Culling 智能动态剔除」，高负载时由引擎自动丢弃装饰粒子，日常视觉无损。</p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" class="btn btn-danger" onClick={restoreVfxOnly} disabled={busy}>
-              独立一键卸载特效层
-            </button>
+            <RestoreButton key={activeGameDir} vfx onRestore={restoreVfxOnly} disabled={busy || !activeGameDir} />
             <button type="button" class="btn btn-primary" onClick={applyVfx} disabled={busy}>
-              {busy ? '正在应用特效精简...' : '应用技能特效优化'}
+              {stage || '检查并应用特效优化'}
             </button>
           </div>
         </div>
@@ -140,6 +143,7 @@ export function VfxPerfTab() {
       {/* 8 Laggy BD Skill Cards */}
       <section class="panel">
         <h3 class="panel-title">8 大热门卡顿 BD 技能专项减负（勾选你需要优化的流派）</h3>
+        {!selectedSkills.length && <div class="notice notice-warn">未勾选技能时会扫描所有技能特效。若只需部分技能，请先勾选。</div>}
         <div class="grid-2" style={{ gap: 10 }}>
           {presets.map((p) => {
             const on = selectedSkills.includes(p.id);

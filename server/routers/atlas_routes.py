@@ -451,9 +451,15 @@ def api_market_prices(
     res["cn_live"] = {
         "available": bool(cn_snap.get("available")),
         "provider": cn_snap.get("provider") or "",
+        # Report the origin recorded at sampling time, not the current settings.
+        # Older snapshots have no proof of the upstream host.
+        "source_host": "poecurrency.top" if cn_snap.get("provider") == "cn_live_api" and cn_snap.get("source_host") == "poecurrency.top" else "",
+        "source_mode": cn_snap.get("source_mode") if cn_snap.get("source_mode") in ("public", "validated") else "",
         "source": cn_snap.get("source") or "poe.game.qq.com",
         "league": cn_snap.get("league") or "",
         "updated_at": cn_snap.get("updated_at_iso") or "",
+        "updated_at_ts": cn_snap.get("updated_at") or 0,
+        "stale": bool(cn_snap.get("stale") or cn_auto_state.get("last_error")),
         "rates": cn_snap.get("rates") or {},
         "item_count": int(cn_snap.get("item_count") or 0),
         "quarantined_count": int(cn_snap.get("quarantined_count") or 0),
@@ -506,7 +512,11 @@ def api_market_cn_push(
     if not (is_admin or token_ok):
         raise HTTPException(status_code=403, detail="需要管理员登录或有效的 X-CN-Sync-Token 才能推送国服实盘报价")
     try:
-        saved = save_cn_market_cache(body if isinstance(body, dict) else {})
+        # A pushed snapshot is not evidence of the provider contacted by this server.
+        payload = dict(body) if isinstance(body, dict) else {}
+        payload.pop("source_host", None)
+        payload.pop("source_mode", None)
+        saved = save_cn_market_cache(payload)
         return {"ok": True, "item_count": saved.get("item_count", 0), "updated_at": saved.get("updated_at_iso", ""), "rates": saved.get("rates") or {}}
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))

@@ -22,6 +22,9 @@ use tauri::{AppHandle, Emitter};
 // 1. 4-Layer Custom CN Pricing Engine
 // ============================================================================
 
+mod feed;
+mod categories;
+
 const MIN_MULT: f64 = 0.05;
 const MAX_MULT: f64 = 20.0;
 const MAX_ITEM_VALUE: f64 = 1_000_000.0;
@@ -189,7 +192,11 @@ impl<'a> CustomItemsIndex<'a> {
         let mut norm = HashMap::new();
         let mut waystone_tier = HashMap::new();
 
-        for (k, entry) in items {
+        // Stable tie-breaking for duplicate aliases and waystone tiers. A
+        // confirmation must resolve the same prices as the preview.
+        let mut entries: Vec<_> = items.iter().collect();
+        entries.sort_unstable_by_key(|(k, _)| *k);
+        for (k, entry) in entries {
             let pair = (k.as_str(), entry);
             exact.entry(k.clone()).or_insert(pair);
             for cand in [k.as_str(), entry.name_en.as_str(), entry.name_cn.as_str()] {
@@ -286,8 +293,8 @@ pub fn resolve_effective_custom_rates(
     cp: &RealmCustomPrices,
     legacy_cn_de: f64,
 ) -> (f64, f64, bool) {
-    let base_de = if intl_de > 1.0 { intl_de } else { 180.0 };
-    let base_dc = if intl_dc > 1.0 { intl_dc } else { 60.0 };
+    if intl_de <= 0.0 || intl_dc <= 0.0 { return (0.0, 0.0, false); }
+    let (base_de, base_dc) = (intl_de, intl_dc);
 
     if !cp.enabled {
         return (round_dp(base_de, 4), round_dp(base_dc, 4), false);
@@ -371,11 +378,20 @@ pub fn resolve_item_price_with_custom(
     legacy_cn_de: f64,
     legacy_cn_mult: f64,
 ) -> ResolvedItemPrice {
-    let base_de = if intl_de > 1.0 { intl_de } else { 180.0 };
-    let base_dc = if intl_dc > 1.0 { intl_dc } else { 60.0 };
+    let idx = CustomItemsIndex::build(&cp.items);
+    let rates = resolve_effective_custom_rates(intl_de, intl_dc, cp, legacy_cn_de);
+    resolve_indexed_price(item_en, item_cn, category, raw_div, raw_ex, intl_de, intl_dc,
+        cp, idx.lookup(&[item_en, item_cn]).map(|(_, e)| e), rates, legacy_cn_mult)
+}
+
+fn resolve_indexed_price(
+    item_en: &str, item_cn: &str, category: &str, raw_div: f64, raw_ex: f64,
+    base_de: f64, base_dc: f64, cp: &RealmCustomPrices,
+    custom: Option<&CustomPriceItemEntry>, rates: (f64, f64, bool), legacy_cn_mult: f64,
+) -> ResolvedItemPrice {
     let rd = if raw_div > 0.0 {
         raw_div
-    } else if raw_ex > 0.0 {
+    } else if raw_ex > 0.0 && base_de > 0.0 {
         raw_ex / base_de
     } else {
         0.0
@@ -396,11 +412,10 @@ pub fn resolve_item_price_with_custom(
         };
     }
 
-    let idx = CustomItemsIndex::build(&cp.items);
-    let (d2e, d2c, is_custom_rate) = resolve_effective_custom_rates(base_de, base_dc, cp, legacy_cn_de);
+    let (d2e, d2c, is_custom_rate) = rates;
 
     // Layer 1: Per-item fixed override
-    if let Some((_, entry)) = idx.lookup(&[item_en, item_cn]) {
+    if let Some(entry) = custom {
         let (dv, cv, ev, suppressed) = entry_to_prices(entry, d2e, d2c);
         return ResolvedItemPrice {
             divine: dv,
@@ -436,7 +451,8 @@ pub fn resolve_item_price_with_custom(
         let cat_mult = cp.category_mults.get(category).copied().or_else(|| {
             cp.category_mults
                 .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(category) || normalize_price_item_key(k) == cat_nk)
+                .filter(|(k, _)| k.eq_ignore_ascii_case(category) || normalize_price_item_key(k) == cat_nk)
+                .min_by_key(|(k, _)| *k)
                 .map(|(_, &v)| v)
         });
         if let Some(cm) = cat_mult {
@@ -677,7 +693,7 @@ pub fn strip_all_patch_tags(text: &str) -> String {
         Regex::new(r"[\u{0000}-\u{0008}\u{000b}\u{000c}\u{000e}-\u{001f}\u{007f}-\u{009f}\u{00ad}\u{200b}-\u{200f}\u{2028}-\u{202f}\u{2060}-\u{206f}\u{e000}-\u{f8ff}\u{fe00}-\u{fe0f}\u{feff}\u{fffc}]+").unwrap()
     });
     static MARKUP_UNWRAP_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"<[a-zA-Z0-9_:(),\-\s]+>\{\{?(.*?)\}?\}").unwrap());
+        Lazy::new(|| Regex::new(r"<[a-zA-Z0-9_:(),\-\s]+>(?:\{\{([^{}]*)\}\}|\{([^{}]*)\})").unwrap());
     static UNPAIRED_ANGLE_RE: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"<[a-zA-Z][a-zA-Z0-9_:(),\-\s/\.]{0,60}>").unwrap());
     static LEAD_DECOR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[◆★✦●▪▫•♦❖◈]+\s*").unwrap());
@@ -689,8 +705,19 @@ pub fn strip_all_patch_tags(text: &str) -> String {
         Lazy::new(|| Regex::new(r"(?i)(?:\s*[\(（]\s*<?\d+(?:\.\d+)?[DCE]\s*[\)）]|\s*【[^】]{1,24}】)$").unwrap());
     static CSD_BADGE_RE: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"\s*\[(?:T[0-3]|☠|⚠|★|✦|顶|高|优|核心|自定|BD)[^\[\]|]{1,40}\]").unwrap());
+    // Only literal prefixes emitted by the patch engine. Do not discard
+    // arbitrary text up to a middle dot or a marker inside the actual stat.
+    static CSD_PREFIX_RE: Lazy<Regex> = Lazy::new(|| Regex::new(concat!(
+        r"^\s*(?:(?:☠(?:免疫(?:物理|火焰|冰冷|闪电|混沌|暴击)|20%斩杀|怪必暴|石化警告|禁偷血|扣护盾|",
+        r"开箱冰冻|冰霜新星|禁回复|禁偷取|反伤|减最大抗|防御归零|荣誉|致命)|",
+        r"⚠(?:免疫诅咒|物理压制|鲜血绑定|试炼|增伤速|破BD)|",
+        r"★(?:必炸·(?:日志|箱日志|通货|箱通货|双倍怪)|神器增产|高数量|高稀有|箱数量|箱稀有度|",
+        r"必掉暗金|可重开|试炼|祭祀|探险|收益|悬赏|高价值|必开珠宝箱|深渊宝匣))·\s*)+"
+    )).unwrap());
     static MOD_TRAIL_BRACKET_RE: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"\s*\[[^\[\]|]{1,40}\]\s*$").unwrap());
+    static TABLET_LABEL_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"\s+(?:T[0-2]·收益|约<?\d+(?:\.\d+)?[DCE])\s*$").unwrap());
     static BRACKET_PIPE_RE: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"\[[^|\]]+\|([^\]]+)\]").unwrap());
     static SEP_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[-–—─━]{4,}$").unwrap());
@@ -704,14 +731,24 @@ pub fn strip_all_patch_tags(text: &str) -> String {
             out_lines.push("--------".to_string());
             continue;
         }
-        let s = INVISIBLE_RE.replace_all(ln, "");
-        let s = MARKUP_UNWRAP_RE.replace_all(&s, "$1");
+        let mut s = INVISIBLE_RE.replace_all(ln, "").into_owned();
+        if in_header {
+            s = poe2lab_engines::patch_engine::strip_price_tags_surgically(s.trim());
+        }
+        // Unwrap innermost styles first to retain nested text and numbers.
+        for _ in 0..4 {
+            if !MARKUP_UNWRAP_RE.is_match(&s) { break; }
+            s = MARKUP_UNWRAP_RE.replace_all(&s, "${1}${2}").into_owned();
+        }
         let mut s = UNPAIRED_ANGLE_RE.replace_all(&s, " ").to_string();
 
         if in_header && !s.contains(':') && !s.contains('：') {
             s = s.trim().to_string();
             for _ in 0..3 {
                 let prev = s.clone();
+                if s.contains('|') {
+                    s = poe2lab_engines::patch_engine::strip_price_tags_surgically(&s);
+                }
                 s = LEAD_DECOR_RE.replace(&s, "").to_string();
                 s = HDR_TP_PREF_RE.replace(&s, "").to_string();
                 s = HDR_BRACKET_PREF_RE.replace(&s, "").to_string();
@@ -733,6 +770,8 @@ pub fn strip_all_patch_tags(text: &str) -> String {
                 s = s2;
             }
             s = BRACKET_PIPE_RE.replace_all(&s, "$1").to_string();
+            s = CSD_PREFIX_RE.replace(&s, "").into_owned();
+            s = TABLET_LABEL_RE.replace(&s, "").into_owned();
         }
         s = MULTI_SPACE_RE.replace_all(&s, " ").trim_end().to_string();
         out_lines.push(s);
@@ -744,12 +783,12 @@ fn infer_trade2_category(item_class: &str, base_type: &str) -> String {
     let ic = item_class.trim().to_lowercase();
     let exact: &[(&str, &str)] = &[
         ("bows", "weapon.bow"), ("弓", "weapon.bow"), ("弓类", "weapon.bow"), ("弓類", "weapon.bow"),
-        ("crossbows", "weapon.crossbow"), ("战弩", "weapon.crossbow"), ("十字弓", "weapon.crossbow"),
+        ("crossbows", "weapon.crossbow"), ("战弩", "weapon.crossbow"), ("十字弓", "weapon.crossbow"), ("弩", "weapon.crossbow"),
         ("wands", "weapon.wand"), ("法杖", "weapon.wand"),
         ("staves", "weapon.staff"), ("长杖", "weapon.staff"),
-        ("quarterstaves", "weapon.warstaff"), ("细杖", "weapon.warstaff"), ("节杖", "weapon.warstaff"),
+        ("quarterstaves", "weapon.warstaff"), ("细杖", "weapon.warstaff"), ("节杖", "weapon.warstaff"), ("长棍", "weapon.warstaff"),
         ("sceptres", "weapon.sceptre"), ("权杖", "weapon.sceptre"), ("短杖", "weapon.sceptre"),
-        ("spears", "weapon.spear"), ("战矛", "weapon.spear"), ("长锋", "weapon.spear"),
+        ("spears", "weapon.spear"), ("战矛", "weapon.spear"), ("长锋", "weapon.spear"), ("长矛", "weapon.spear"),
         ("one hand maces", "weapon.onemace"), ("单手锤", "weapon.onemace"),
         ("two hand maces", "weapon.twomace"), ("双手锤", "weapon.twomace"),
         ("one hand swords", "weapon.onesword"), ("单手剑", "weapon.onesword"),
@@ -761,9 +800,9 @@ fn infer_trade2_category(item_class: &str, base_type: &str) -> String {
         ("flails", "weapon.flail"), ("连枷", "weapon.flail"),
         ("talismans", "weapon.talisman"), ("魔符", "weapon.talisman"),
         ("helmets", "armour.helmet"), ("头盔", "armour.helmet"),
-        ("body armours", "armour.chest"), ("胸甲", "armour.chest"),
+        ("body armours", "armour.chest"), ("胸甲", "armour.chest"), ("胸铠", "armour.chest"), ("身体护甲", "armour.chest"),
         ("gloves", "armour.gloves"), ("手套", "armour.gloves"),
-        ("boots", "armour.boots"), ("鞋子", "armour.boots"),
+        ("boots", "armour.boots"), ("鞋子", "armour.boots"), ("靴子", "armour.boots"), ("靴", "armour.boots"),
         ("quivers", "armour.quiver"), ("箭袋", "armour.quiver"),
         ("shields", "armour.shield"), ("盾牌", "armour.shield"), ("塔盾", "armour.shield"),
         ("foci", "armour.focus"), ("法器", "armour.focus"),
@@ -775,23 +814,33 @@ fn infer_trade2_category(item_class: &str, base_type: &str) -> String {
         ("life flasks", "flask.life"), ("生命药剂", "flask.life"),
         ("mana flasks", "flask.mana"), ("魔力药剂", "flask.mana"),
         ("charms", "flask.charm"), ("咒符", "flask.charm"), ("护符", "flask.charm"),
-        ("waystones", "map.waystone"), ("引路石", "map.waystone"), ("换界石", "map.waystone"), ("換界石", "map.waystone"),
+        ("waystones", "map.waystone"), ("引路石", "map.waystone"), ("换界石", "map.waystone"), ("換界石", "map.waystone"), ("地图", "map.waystone"),
         ("tablet", "map.tablet"), ("tablets", "map.tablet"), ("碑牌", "map.tablet"), ("石板", "map.tablet"), ("先驱碑牌", "map.tablet"),
         ("expedition logbooks", "map.logbook"), ("探险日志", "map.logbook"),
         ("trial coins", "map.barya"), ("试炼币", "map.barya"),
         ("inscribed ultimatum", "map.ultimatum"), ("最后通牒雕刻", "map.ultimatum"),
         ("omens", "currency.omen"), ("预兆", "currency.omen"),
-        ("stackable currency", "currency"), ("可堆叠通货", "currency"), ("通货", "currency"),
+        ("stackable currency", "currency"), ("可堆叠通货", "currency"), ("通货", "currency"), ("currency", "currency"),
         ("skill gems", "gem.activegem"), ("技能宝石", "gem.activegem"),
         ("support gems", "gem.supportgem"), ("辅助宝石", "gem.supportgem"),
-        ("spirit gems", "gem.metagem"), ("精魂宝石", "gem.metagem"),
+        ("spirit gems", "gem.metagem"), ("精魂宝石", "gem.metagem"), ("meta gems", "gem.metagem"),
+        ("gems", "gem"), ("宝石", "gem"),
     ];
-    for &(k, v) in exact {
-        if ic == k || (!ic.is_empty() && ic.contains(k)) {
-            return v.to_string();
+    let bt = base_type.to_lowercase();
+    if ic == "stackable currency" || ic.contains("通货") || ic.is_empty() {
+        if bt.starts_with("omen of ") || bt.ends_with("预兆") { return "currency.omen".into(); }
+        if bt.starts_with("uncut ") && bt.contains("gem") || bt.contains("未切割") && bt.contains("宝石") {
+            return "gem".into();
         }
     }
-    let bt = base_type.to_lowercase();
+    // Prefer the longest class: Crossbows contain Bows, Quarterstaves contain Staves.
+    if let Some(&(_, category)) = exact.iter()
+        .filter(|(k, _)| ic == *k || (k.len() > 3 && ic.contains(k)) || k.strip_suffix('s') == Some(ic.as_str()))
+        .max_by_key(|(k, _)| k.len()) {
+        return category.to_string();
+    }
+    let base_cat = categories::base_category(&bt, "");
+    if !base_cat.is_empty() { return base_cat.to_string(); }
     if bt.contains("waystone") || bt.contains("引路石") || bt.contains("换界石") || bt.contains("換界石") {
         return "map.waystone".to_string();
     }
@@ -801,7 +850,7 @@ fn infer_trade2_category(item_class: &str, base_type: &str) -> String {
     if bt.contains("crossbow") || bt.contains("战弩") || bt.contains("十字弓") {
         return "weapon.crossbow".to_string();
     }
-    if bt.contains("bow") || bt.contains("弓") {
+    if bt.ends_with("bow") || bt.ends_with("弓") {
         return "weapon.bow".to_string();
     }
     if bt.contains("wand") || bt.contains("法杖") {
@@ -810,7 +859,7 @@ fn infer_trade2_category(item_class: &str, base_type: &str) -> String {
     if bt.contains("amulet") || bt.contains("项链") || bt.contains("护身符") {
         return "accessory.amulet".to_string();
     }
-    if bt.contains("ring") || bt.contains("戒指") {
+    if bt.ends_with(" ring") || bt.contains("戒指") {
         return "accessory.ring".to_string();
     }
     if bt.contains("belt") || bt.contains("腰带") {
@@ -841,9 +890,6 @@ fn detect_canonical_tablet(name: &str, base: &str) -> Option<(&'static str, &'st
         if kws.iter().any(|k| blob.contains(k)) {
             return Some((en, cn));
         }
-    }
-    if blob.contains("tablet") || blob.contains("碑牌") || blob.contains("石板") {
-        return Some(("Irradiated Tablet", "辐照碑牌"));
     }
     None
 }
@@ -959,6 +1005,8 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
             || ln.starts_with("物品种类：")
             || ln.starts_with("物品種類:")
             || ln.starts_with("物品種類：")
+            || ln.starts_with("物品類別:")
+            || ln.starts_with("物品類別：")
         {
             if let Some((_, rhs)) = ln.split_once([':', '：']) {
                 out.item_class = rhs.trim().to_string();
@@ -984,7 +1032,7 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
         "unique" | "unique (foil)" | "传奇" | "傳奇" | "暗金" => "传奇",
         "currency" | "通货" | "通貨" => "通货",
         "gem" | "宝石" | "寶石" => "宝石",
-        _ => if rarity_raw.is_empty() { "稀有" } else { "稀有" },
+        _ => "",
     }
     .to_string();
 
@@ -993,14 +1041,35 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
         .get(1)
         .cloned()
         .unwrap_or_else(|| out.name.clone());
-    out.trade2_category = infer_trade2_category(&out.item_class, &out.base_type);
-    if out.trade2_category.is_empty() {
-        out.trade2_category = infer_trade2_category("", &out.name);
+    if out.name.is_empty() || (out.item_class.is_empty() && rarity_raw.is_empty()) {
+        out.ok = false;
+        out.error = Some("请复制包含物品类别、稀有度和名称的物品文本".into());
+        return out;
     }
+    let idx = shared_offline_index();
+    let simplify = |text: &str| text.chars().map(|c| idx.t2s_map.get(&c).copied().unwrap_or(c)).collect::<String>();
+    let class = simplify(&out.item_class);
+    let base = simplify(&out.base_type);
+    out.trade2_category = infer_trade2_category(&class, &base);
+    if out.item_class.is_empty() && out.rarity == "宝石" {
+        out.trade2_category = "gem".into();
+    }
+    if out.trade2_category.is_empty() {
+        let en = idx.translate_item_to_en(&base);
+        out.trade2_category = match out.rarity.as_str() {
+            "宝石" => "gem".into(),
+            "通货" => "currency".into(),
+            _ => idx.items.iter().find(|it| it.t.eq_ignore_ascii_case(&en))
+                .map(|it| categories::dictionary_category(it).to_string())
+                .unwrap_or_else(|| infer_trade2_category("", &en)),
+        };
+    }
+    let profile = categories::Profile::new(&out.trade2_category);
+    let is_gem = out.trade2_category.starts_with("gem");
 
     // Header tier/tablet inference
-    if let Some(t) = parse_waystone_tier(&format!("{} {}", out.name, out.base_type)) {
-        out.waystone_tier = t;
+    if out.trade2_category == "map.waystone" {
+        out.waystone_tier = parse_waystone_tier(&format!("{} {}", out.name, out.base_type)).unwrap_or(0);
     }
     if out.trade2_category == "map.tablet" {
         if let Some((en, cn)) = detect_canonical_tablet(&out.name, &out.base_type) {
@@ -1017,9 +1086,11 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
     static NUM_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"[+-]?\d+(?:\.\d+)?").unwrap());
     static ILVL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:item level|物品等级|物品等級)\s*[:：]\s*(\d+)").unwrap());
     static QUAL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:quality|品质|品質)\s*[:：]\s*\+?(\d+)%").unwrap());
+    static GEM_LEVEL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:gem level|skill level|level|宝石等级|寶石等級|技能等级|技能等級|等级|等級)\s*[:：]\s*(\d+)").unwrap());
+    static UNCUT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)[(（]\s*(?:level|等级|等級)\s*(\d+)\s*[)）]").unwrap());
     static STACK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:stack size|堆叠数量|堆疊數量)\s*[:：]\s*([\d,]+)(?:\s*/\s*([\d,]+))?").unwrap());
-    static SOCK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:sockets|插槽)\s*[:：]\s*(.+)$").unwrap());
-    static WST_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:waystone tier|引路石阶数|换界石阶级|換界石階級)\s*[:：]\s*(\d+)").unwrap());
+    static SOCK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:sockets|support gem sockets|support sockets|插槽|辅助插槽|輔助插槽|辅助宝石插槽|符文插槽)\s*[:：]\s*(.+)$").unwrap());
+    static WST_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:waystone tier|map tier|引路石阶数|引路石阶级|地图阶级|换界石阶级|換界石階級)\s*[:：]\s*(\d+)").unwrap());
     static WS_IIR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:item rarity|物品稀有度)\s*[:：]\s*\+?(\d+)\s*%?").unwrap());
     static WS_PACK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:monster pack size|pack size|怪物群规模|怪物群規模|怪物群落规模|怪物群大小)\s*[:：]\s*\+?(\d+)\s*%?").unwrap());
     static WS_RARE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(?:monster rarity|rare monsters|怪物稀有度|稀有怪物)\s*[:：]\s*\+?(\d+)\s*%?").unwrap());
@@ -1048,14 +1119,24 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
     let mut ele_avg = 0.0_f64;
     let mut chaos_avg = 0.0_f64;
 
+    if is_gem {
+        out.gem_level = UNCUT_RE.captures(&out.base_type).and_then(|c| c[1].parse().ok()).unwrap_or_default();
+    }
     for blk in &blocks[1..] {
         let mut cur_affix: Option<String> = None;
         let mut cur_tier: Option<u32> = None;
+        let requirements = blk[0].to_lowercase().starts_with("requirements") || blk[0].starts_with("需求") || blk[0].starts_with("需要");
 
         for ln in blk {
             let no_rng = ROLL_RANGE_RE.replace_all(ln, "").trim().to_string();
             let low = no_rng.to_lowercase();
 
+            if is_gem && !requirements {
+                if let Some(c) = GEM_LEVEL_RE.captures(&no_rng) {
+                    out.gem_level = c[1].parse().unwrap_or(out.gem_level);
+                    continue;
+                }
+            }
             if let Some(c) = ILVL_RE.captures(&no_rng) {
                 out.ilvl = c[1].parse().unwrap_or(out.ilvl);
                 continue;
@@ -1072,7 +1153,7 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
                 continue;
             }
             if let Some(c) = SOCK_RE.captures(&no_rng) {
-                let cnt = c[1].split(|ch: char| ch.is_whitespace() || ch == '-').filter(|s| !s.is_empty()).count() as u32;
+                let cnt = c[1].parse::<u32>().unwrap_or_else(|_| c[1].split(|ch: char| ch.is_whitespace() || ch == '-').filter(|s| !s.is_empty()).count() as u32);
                 out.sockets = out.sockets.max(cnt);
                 continue;
             }
@@ -1120,6 +1201,9 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
                 out.unidentified = true;
                 continue;
             }
+
+            // Skill descriptions, costs and requirements are not equipment affixes.
+            if !profile.allows("mods") || requirements { continue; }
 
             // Local weapon / defense stats
             if PHYS_DMG_RE.is_match(&no_rng) {
@@ -1236,7 +1320,6 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
                 }
             };
 
-            let idx = shared_offline_index();
             let affinity = lookup_pale_sovereign_affinity(&clean_mod);
             let (stat_id, stat_text_cn, stat_inverted) = if let Some(ref aff) = affinity {
                 (Some(aff.stat_id.clone()), Some(format!("获得 {}", aff.cn)), false)
@@ -1320,7 +1403,6 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
     });
 
     // Resolve bidirectional CN <-> EN item & base names for dual-realm Trade2 search!
-    let idx = shared_offline_index();
     let is_unique = out.rarity == "传奇";
     if out.trade2_category == "map.tablet" {
         if let (Some(ref en), Some(ref cn)) = (&out.tablet_canonical_en, &out.tablet_canonical_cn) {
@@ -1411,22 +1493,60 @@ fn infer_affix_type(zh: &str, raw: &str, trade2_category: &str) -> Option<String
 // ============================================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ListingModDetail {
+    pub cn: String,
+    pub en: String,
+    pub kind: String,
+    pub affix: Option<String>,
+    pub tier: Option<u32>,
+    pub stat_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ListingItemCard {
     pub rarity: String,
     pub ilvl: u32,
     pub quality: u32,
     pub corrupted: bool,
+    #[serde(default)]
+    pub sockets: u32,
+    #[serde(default)]
+    pub fractured_item: bool,
+    #[serde(default)]
+    pub desecrated: bool,
+    #[serde(default)]
+    pub sanctified: bool,
+    #[serde(default)]
+    pub twice_corrupted: bool,
+    #[serde(default)]
+    pub open_prefixes: Option<u8>,
+    #[serde(default)]
+    pub open_suffixes: Option<u8>,
     pub props: Vec<String>,
     pub implicits: Vec<String>,
     pub fractured: Vec<String>,
     pub explicits: Vec<String>,
     pub enchants: Vec<String>,
+    #[serde(default)]
+    pub runes: Vec<String>,
+    #[serde(default)]
+    pub mod_details: Vec<ListingModDetail>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TradeListingRow {
     pub id: String,
     pub account: String,
+    #[serde(default)]
+    pub character: String,
+    #[serde(default)]
+    pub online_status: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub fee: u64,
+    #[serde(default)]
+    pub hideout_token: String,
     pub price_amount: f64,
     pub price_currency: String,
     pub exalted_eq: f64,
@@ -2278,7 +2398,9 @@ impl OfflineMarketIndex {
         };
 
         let sk = norm_stat_skeleton(clean_mod, &self.t2s_map);
-        if let Some(sid) = self.lookup_stat_by_skeleton(&sk, kind, &scopes) {
+        let profile = categories::Profile::new(&cat);
+        let compatible = |sid: &String| self.stats_by_id.get(sid).is_none_or(|s| profile.allows_stat(s));
+        if let Some(sid) = self.lookup_stat_by_skeleton(&sk, kind, &scopes).filter(compatible) {
             let cn_tpl = self.stats_by_id.get(&sid).map(|s| s.cn.clone()).filter(|s| !s.is_empty());
             return Some((sid, cn_tpl, false));
         }
@@ -2300,7 +2422,7 @@ impl OfflineMarketIndex {
                 let swapped = clean_mod.replace(from, to);
                 let sk2 = norm_stat_skeleton(&swapped, &self.t2s_map);
                 if sk2 != sk {
-                    if let Some(sid) = self.lookup_stat_by_skeleton(&sk2, kind, &scopes) {
+                    if let Some(sid) = self.lookup_stat_by_skeleton(&sk2, kind, &scopes).filter(compatible) {
                         let cn_tpl = self.stats_by_id.get(&sid).map(|s| s.cn.clone()).filter(|s| !s.is_empty());
                         return Some((sid, cn_tpl, true));
                     }
@@ -2358,6 +2480,10 @@ impl OfflineMarketIndex {
             if !tokens.iter().all(|tok| hay.contains(tok)) {
                 continue;
             }
+            let cat = categories::dictionary_category(it);
+            if category_group.contains('.') && cat != category_group && cat != cg {
+                continue;
+            }
             let mut sc = 200;
             let cn_l = it.cn.to_lowercase();
             let n_l = it.n.to_lowercase();
@@ -2381,6 +2507,7 @@ impl OfflineMarketIndex {
             .map(|(_, it)| {
                 json!({
                     "g": it.g,
+                    "category": categories::dictionary_category(it),
                     "name": it.n,
                     "type": it.t,
                     "cn": it.cn,
@@ -2422,12 +2549,14 @@ impl OfflineMarketIndex {
             .collect();
 
         let want_t = stat_type.trim().to_lowercase();
+        let category = want_t.strip_prefix("category:");
+        let profile = categories::Profile::new(category.unwrap_or_default());
         let mut scored: Vec<(i32, &MarketDictStat)> = Vec::new();
         for st in &self.stats {
             if st.en.to_uppercase().starts_with("DNT") || st.en.to_uppercase().contains("[DNT") {
                 continue;
             }
-            if !want_t.is_empty() && st.t.to_lowercase() != want_t {
+            if category.is_none() && !want_t.is_empty() && st.t.to_lowercase() != want_t {
                 continue;
             }
             let cn_l = format!("{} {}", st.cn, st.cn_alt).to_lowercase();
@@ -2435,7 +2564,7 @@ impl OfflineMarketIndex {
             let ok = expanded
                 .iter()
                 .all(|alts| alts.iter().any(|a| cn_l.contains(a) || en_l.contains(a)));
-            if !ok {
+            if !ok || !profile.allows_stat(st) {
                 continue;
             }
             let mut sc = match st.t.as_str() {
@@ -2474,6 +2603,10 @@ impl OfflineMarketIndex {
 /// Builds a 100% official GGG/Tencent PoE2 Trade2 search JSON payload supporting ALL 6 stat operators:
 /// `and`, `not`, `if`, `count`, `weight`, `weight2`.
 pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMarketIndex) -> Value {
+    // `item_category` scopes a base-type lookup without forcing a second category filter.
+    let category = params["category"].as_str().filter(|v| !v.is_empty())
+        .or_else(|| params["item_category"].as_str()).unwrap_or("").trim();
+    let profile = categories::Profile::new(category);
     let is_cn = realm.eq_ignore_ascii_case("cn");
     let default_status = if is_cn { "securable" } else { "available" };
     let status = match params.get("status").and_then(|v| v.as_str()).unwrap_or(default_status) {
@@ -2561,13 +2694,16 @@ pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMar
             let is_weighted = gtype == "weight" || gtype == "weight2";
             let mut filters_out: Vec<Value> = Vec::new();
             for f in grp.filters {
-                if f.disabled || f.id.trim().is_empty() {
+                if !profile.allows("mods") || f.disabled || f.id.trim().is_empty() {
                     continue;
                 }
                 let (sid, opt_val) = match f.id.split_once('|') {
                     Some((id_part, opt_part)) => (id_part.trim(), Some(opt_part.trim())),
                     None => (f.id.trim(), None),
                 };
+                if idx.stats_by_id.get(sid).is_some_and(|stat| !profile.allows_stat(stat)) {
+                    continue;
+                }
                 let mut val_obj = serde_json::Map::new();
                 if let Some(opt_s) = opt_val {
                     if let Ok(opt_n) = opt_s.parse::<i64>() {
@@ -2620,6 +2756,10 @@ pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMar
     // Filters (type, equipment, map, misc, trade)
     let mut filters = serde_json::Map::new();
     let range_of = |mn_k: &str, mx_k: &str| -> Option<Value> {
+        let key = mn_k.trim_end_matches("_min");
+        if !profile.allows(if key.starts_with("req_") { "req" } else { key }) {
+            return None;
+        }
         let mut m = serde_json::Map::new();
         if let Some(v) = params.get(mn_k).and_then(|x| x.as_f64()) {
             m.insert("min".to_string(), json!(v));
@@ -2634,7 +2774,7 @@ pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMar
     if let Some(cat) = params.get("category").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
         tf.insert("category".to_string(), json!({ "option": cat.trim() }));
     }
-    if let Some(rar) = params.get("rarity").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+    if let Some(rar) = params.get("rarity").and_then(|v| v.as_str()).filter(|s| profile.allows("rarity") && !s.trim().is_empty()) {
         tf.insert("rarity".to_string(), json!({ "option": rar.trim() }));
     }
     if let Some(r) = range_of("ilvl_min", "ilvl_max") { tf.insert("ilvl".to_string(), r); }
@@ -2644,7 +2784,7 @@ pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMar
     }
 
     let mut ef = serde_json::Map::new();
-    for fk in ["dps", "pdps", "edps", "aps", "crit", "ar", "ev", "es", "ward", "block", "spirit", "rune_sockets"] {
+    for fk in ["dps", "pdps", "edps", "damage", "aps", "crit", "reload_time", "ar", "ev", "es", "ward", "block", "spirit", "rune_sockets", "total_augment_sockets"] {
         if let Some(r) = range_of(&format!("{fk}_min"), &format!("{fk}_max")) {
             ef.insert(fk.to_string(), r);
         }
@@ -2653,27 +2793,59 @@ pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMar
         filters.insert("equipment_filters".to_string(), json!({ "filters": ef }));
     }
 
+    let mut reqf = serde_json::Map::new();
+    for (p_pfx, api_k) in [("req_lvl", "lvl"), ("req_str", "str"), ("req_dex", "dex"), ("req_int", "int")] {
+        if let Some(r) = range_of(&format!("{p_pfx}_min"), &format!("{p_pfx}_max")) {
+            reqf.insert(api_k.to_string(), r);
+        }
+    }
+    if !reqf.is_empty() {
+        filters.insert("req_filters".to_string(), json!({ "filters": reqf }));
+    }
+
     let mut mf = serde_json::Map::new();
-    for fk in ["map_tier", "map_iir", "map_packsize", "map_rare_monsters", "map_bonus", "map_revives"] {
+    for fk in ["map_tier", "map_iir", "map_packsize", "map_magic_monsters", "map_rare_monsters", "map_bonus", "map_revives", "area_level", "sanctum_gold"] {
         if let Some(r) = range_of(&format!("{fk}_min"), &format!("{fk}_max")) {
             mf.insert(fk.to_string(), r);
         }
+    }
+    if let Some(uh) = params.get("ultimatum_hint").and_then(|v| v.as_str()).filter(|s| profile.allows("ultimatum_hint") && !s.trim().is_empty()) {
+        mf.insert("ultimatum_hint".to_string(), json!({ "option": uh.trim() }));
     }
     if !mf.is_empty() {
         filters.insert("map_filters".to_string(), json!({ "filters": mf }));
     }
 
     let mut miscf = serde_json::Map::new();
-    if let Some(corr) = params.get("corrupted").and_then(|v| v.as_str()).filter(|s| matches!(*s, "true" | "false")) {
-        miscf.insert("corrupted".to_string(), json!({ "option": corr }));
-    } else if let Some(corr_b) = params.get("corrupted").and_then(|v| v.as_bool()) {
-        miscf.insert("corrupted".to_string(), json!({ "option": if corr_b { "true" } else { "false" } }));
+    for (p_key, api_key) in [
+        ("corrupted", "corrupted"),
+        ("fractured_item", "fractured_item"),
+        ("desecrated", "desecrated"),
+        ("sanctified", "sanctified"),
+        ("twice_corrupted", "twice_corrupted"),
+        ("mutated", "mutated"),
+        ("veiled", "veiled"),
+        ("crafted", "crafted"),
+        ("identified", "identified"),
+        ("mirrored", "mirrored"),
+        ("foreseeing", "foreseeing"),
+    ] {
+        if !profile.allows(p_key) { continue; }
+        if let Some(val_s) = params.get(p_key).and_then(|v| v.as_str()).filter(|s| matches!(*s, "true" | "false")) {
+            miscf.insert(api_key.to_string(), json!({ "option": val_s }));
+        } else if let Some(val_b) = params.get(p_key).and_then(|v| v.as_bool()) {
+            miscf.insert(api_key.to_string(), json!({ "option": if val_b { "true" } else { "false" } }));
+        }
     }
-    if let Some(r) = range_of("gem_level_min", "gem_level_max") {
-        miscf.insert("gem_level".to_string(), r);
-    }
-    if let Some(r) = range_of("gem_sockets_min", "gem_sockets_max") {
-        miscf.insert("gem_sockets".to_string(), r);
+    for (p_pfx, api_k) in [
+        ("gem_level", "gem_level"),
+        ("gem_sockets", "gem_sockets"),
+        ("unidentified_tier", "unidentified_tier"),
+        ("stack_size", "stack_size"),
+    ] {
+        if let Some(r) = range_of(&format!("{p_pfx}_min"), &format!("{p_pfx}_max")) {
+            miscf.insert(api_k.to_string(), r);
+        }
     }
     if !miscf.is_empty() {
         filters.insert("misc_filters".to_string(), json!({ "filters": miscf }));
@@ -2689,6 +2861,21 @@ pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMar
     if !price_m.is_empty() {
         trf.insert("price".to_string(), Value::Object(price_m));
     }
+    if let Some(ix) = params.get("indexed").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        trf.insert("indexed".to_string(), json!({ "option": ix.trim() }));
+    }
+    if let Some(acc) = params.get("account").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        trf.insert("account".to_string(), json!({ "input": acc.trim() }));
+    }
+    if params.get("collapse").and_then(|v| v.as_bool()).unwrap_or(false) {
+        trf.insert("collapse".to_string(), json!({ "option": "true" }));
+    }
+    if let Some(st) = params.get("sale_type").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        trf.insert("sale_type".to_string(), json!({ "option": st.trim() }));
+    }
+    if let Some(fm) = params.get("fee_max").and_then(|x| x.as_f64()) {
+        trf.insert("fee".to_string(), json!({ "max": fm }));
+    }
     if !trf.is_empty() {
         filters.insert("trade_filters".to_string(), json!({ "filters": trf }));
     }
@@ -2700,11 +2887,11 @@ pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMar
     let sort_obj = match params.get("sort").and_then(|v| v.as_str()).unwrap_or("price_asc") {
         "price_desc" => json!({ "price": "desc" }),
         "indexed_desc" => json!({ "indexed": "desc" }),
-        "dps_desc" => json!({ "dps": "desc" }),
-        "pdps_desc" => json!({ "pdps": "desc" }),
-        "edps_desc" => json!({ "edps": "desc" }),
-        "es_desc" => json!({ "es": "desc" }),
-        "statgroup_0_desc" => json!({ "statgroup.0": "desc" }),
+        "dps_desc" if profile.allows("dps") => json!({ "dps": "desc" }),
+        "pdps_desc" if profile.allows("dps") => json!({ "pdps": "desc" }),
+        "edps_desc" if profile.allows("dps") => json!({ "edps": "desc" }),
+        "es_desc" if profile.allows("defence") => json!({ "es": "desc" }),
+        "statgroup_0_desc" if profile.allows("mods") => json!({ "statgroup.0": "desc" }),
         _ => json!({ "price": "asc" }),
     };
 
@@ -2717,6 +2904,13 @@ pub fn build_trade2_search_payload(params: &Value, realm: &str, idx: &OfflineMar
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MarketUpdatedPayload {
+    pub source: String,
+    #[serde(default)]
+    pub source_mode: String,
+    pub available: bool,
+    pub stale: bool,
+    #[serde(default)]
+    pub cached_item_count: usize,
     pub realm: String,
     pub league: String,
     pub updated_at: String,
@@ -2729,14 +2923,145 @@ pub struct MarketUpdatedPayload {
     pub watchlist_items: Vec<Value>,
 }
 
+// Trade2 query IDs can be much longer than individual listing IDs (198 bytes
+// for a CN Headhunter search). Match the gateway's 4096-byte query limit while
+// keeping both tokens safe as single URL path segments.
+fn trade_token(s: &str, bounds: std::ops::RangeInclusive<usize>) -> bool {
+    bounds.contains(&s.len())
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+pub(crate) fn valid_trade_query_id(s: &str) -> bool {
+    trade_token(s, 4..=4096)
+}
+
+fn listing_ids(values: &[Value]) -> Result<Vec<String>, String> {
+    let mut seen = HashSet::new();
+    values.iter().map(|v| {
+        v.as_str().filter(|id| trade_token(id, 8..=128) && seen.insert(*id)).map(str::to_owned)
+            .ok_or_else(|| "挂单编号无效或重复，请重新搜索。".to_owned())
+    }).collect()
+}
+
+struct TradePage {
+    qid: String,
+    total: u64,
+    all_result_ids: Vec<String>,
+    ids: Vec<String>,
+}
+
+impl TradePage {
+    fn from_params(params: &Value) -> Result<Option<Self>, String> {
+        if params.get("query_id").is_none() && params.get("fetch_ids").is_none() {
+            return Ok(None);
+        }
+        let qid = params["query_id"].as_str().filter(|s| valid_trade_query_id(s))
+            .ok_or("查询编号无效，请重新搜索。")?;
+        let batch = params["fetch_ids"].as_array().filter(|a| (1..=10).contains(&a.len()))
+            .ok_or("每次需选择 1 至 10 个挂单，请重新搜索。")?;
+        let ids = listing_ids(batch)?;
+        Ok(Some(Self {
+            qid: qid.to_owned(),
+            total: params["total"].as_u64().unwrap_or(ids.len() as u64),
+            all_result_ids: Vec::new(),
+            ids,
+        }))
+    }
+
+    fn from_search(data: &Value) -> Result<Self, String> {
+        let qid = data["id"].as_str().filter(|s| !s.is_empty())
+            .ok_or("市集未返回查询编号，请检查当前区服的市集登录状态后重试。")?;
+        if !valid_trade_query_id(qid) {
+            return Err(format!("市集查询编号格式异常（{} 字节），请重新搜索。", qid.len()));
+        }
+        let results = data["result"].as_array().ok_or("市集搜索响应缺少挂单列表。")?;
+        let total = data["total"].as_u64().ok_or("市集搜索响应缺少有效总数。")?;
+        if (total == 0) != results.is_empty() {
+            return Err("市集挂单列表与总数不一致，请重新搜索。".into());
+        }
+        let all_result_ids = listing_ids(&results[..results.len().min(50)])?;
+        let ids = all_result_ids.iter().take(10).cloned().collect();
+        Ok(Self { qid: qid.to_owned(), total, all_result_ids, ids })
+    }
+}
+
+fn trade_entries<'a>(data: &'a Value, ids: &[String]) -> Result<Vec<&'a Value>, String> {
+    let entries = data["result"].as_array().filter(|rows| rows.len() <= ids.len())
+        .ok_or("市集挂单详情格式异常，请重新搜索。")?;
+    let mut seen = HashSet::new();
+    // A sale between search and fetch can leave an empty page or a null row.
+    entries.iter().filter(|e| !e.is_null()).map(|entry| {
+        let valid_id = entry["id"].as_str().is_some_and(|id| {
+            ids.iter().any(|wanted| wanted == id) && seen.insert(id)
+        });
+        if !valid_id || !entry["item"].is_object() || !entry["listing"].is_object() {
+            return Err("市集挂单详情与本次查询不符，请重新搜索。".into());
+        }
+        Ok(entry)
+    }).collect()
+}
+
+// Never surface server-provided messages, reqwest errors or raw URLs. They
+// can repeat the entire query, account names, cookies or relay credentials.
+fn trade_error(stage: &str, status: u16, payload: &Value) -> String {
+    let message = payload["error"]["message"].as_str().unwrap_or("").to_ascii_lowercase();
+    let league_error = ["league", "赛季", "賽季", "联盟", "聯盟"].iter().any(|s| message.contains(s));
+    let hint = match status {
+        401 | 403 => "访问受限，请检查当前区服的市集登录状态。",
+        429 => "请求已限流，请稍后再试。",
+        _ if league_error => "赛季名称与当前区服不匹配或已结束，请检查赛季配置。",
+        400 | 404 | 410 | 422 if stage.contains("详情") => "查询可能已过期或挂单已下架，请重新搜索。",
+        400 | 404 | 410 | 422 => "请检查当前区服的赛季名称是否有效，或调整筛选条件。",
+        500..=599 => "服务暂时不可用，请稍后再试。",
+        _ => "服务未返回有效结果，请检查当前区服和赛季配置。",
+    };
+    format!("{stage}失败（HTTP {status}）：{hint}")
+}
+
+fn trade_payload(stage: &str, status: u16, value: Value) -> Result<Value, String> {
+    if !(200..300).contains(&status) || !value["error"].is_null() || value["ok"] == false {
+        return Err(trade_error(stage, status, &value));
+    }
+    if !value.is_object() {
+        return Err(format!("{stage}响应格式异常，请稍后重试。"));
+    }
+    Ok(value)
+}
+
+fn relay_payload(stage: &str, mut wrapped: Value) -> Result<Value, String> {
+    let status = wrapped["status"].as_u64().filter(|n| (100..=599).contains(n))
+        .ok_or("市集中转响应缺少有效状态。")? as u16;
+    if wrapped["ok"] == false || status != 200 {
+        return Err(trade_error(stage, status, &wrapped["data"]));
+    }
+    trade_payload(stage, status, wrapped["data"].take())
+}
+
+async fn trade_response(stage: &str, response: reqwest::Response) -> Result<Value, String> {
+    let status = response.status().as_u16();
+    let data = response.json::<Value>().await.unwrap_or(Value::Null);
+    trade_payload(stage, status, data)
+}
+
+fn trade_warning(mismatched_league: bool, sold_out: bool) -> String {
+    let mut warning = String::new();
+    if mismatched_league {
+        warning.push_str("查询赛季与当前区服行情赛季不一致，已停用跨赛季换算，请核对赛季配置。");
+    }
+    if sold_out {
+        warning.push_str("本页挂单可能均已下架，请重新搜索或加载下一页。");
+    }
+    warning
+}
+
 #[derive(Clone)]
 pub struct MarketService {
     http: reqwest::Client,
     cfg: ConfigStore,
     raw_market: Arc<RwLock<Value>>,
-    tablet_prices: Arc<RwLock<Value>>,
+    refresh_failed: Arc<AtomicBool>,
     market_etag: Arc<RwLock<Option<String>>>,
-    tablet_etag: Arc<RwLock<Option<String>>>,
+    sync_lock: Arc<tokio::sync::Mutex<()>>,
     last_manual_refresh_ts: Arc<RwLock<u64>>,
     offline_index: Arc<OfflineMarketIndex>,
     scheduler_started: Arc<AtomicBool>,
@@ -2747,15 +3072,18 @@ impl MarketService {
         let initial_cache = fs::read_to_string(get_market_cache_path())
             .ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .unwrap_or_else(|| json!({ "items": [], "rates": { "divine_to_exalted": 180.0, "divine_to_chaos": 60.0 } }));
+            .unwrap_or(Value::Null);
+        Self::from_cache(cfg, initial_cache)
+    }
 
+    pub(crate) fn from_cache(cfg: ConfigStore, initial_cache: Value) -> Self {
         Self {
             http: build_rustls_client(16),
             cfg,
             raw_market: Arc::new(RwLock::new(initial_cache)),
-            tablet_prices: Arc::new(RwLock::new(json!({}))),
+            refresh_failed: Arc::new(AtomicBool::new(false)),
             market_etag: Arc::new(RwLock::new(None)),
-            tablet_etag: Arc::new(RwLock::new(None)),
+            sync_lock: Arc::new(tokio::sync::Mutex::new(())),
             last_manual_refresh_ts: Arc::new(RwLock::new(0)),
             offline_index: shared_offline_index(),
             scheduler_started: Arc::new(AtomicBool::new(false)),
@@ -2769,6 +3097,7 @@ impl MarketService {
     /// Enriches a parsed clipboard item with 0ms live market valuation (`instant_price`)
     /// for Currency / Omens / Fragments / Uniques / Waystones / Tablets.
     pub fn enrich_parsed_item(&self, item: &mut ParsedClipboardItem) {
+        item.instant_price = None;
         if !item.ok {
             return;
         }
@@ -2799,7 +3128,9 @@ impl MarketService {
             let r_cn = row.get("name_cn").and_then(|v| v.as_str()).unwrap_or("");
             let k_en = normalize_price_item_key(r_en);
             let k_cn = normalize_price_item_key(r_cn);
-            if cands.iter().any(|c| (!k_en.is_empty() && c == &k_en) || (!k_cn.is_empty() && c == &k_cn)) {
+            let alias_hit = row["aliases"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                .any(|name| cands.contains(&normalize_price_item_key(name)));
+            if alias_hit || cands.iter().any(|c| (!k_en.is_empty() && c == &k_en) || (!k_cn.is_empty() && c == &k_cn)) {
                 let ud = row.get("divine").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let uc = row.get("chaos").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let ue = row.get("exalted").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -2831,81 +3162,79 @@ impl MarketService {
             .unwrap_or(0)
     }
 
-    fn raw_intl_rates(&self) -> (f64, f64) {
-        let snap = self.raw_market.read().unwrap_or_else(|e| e.into_inner());
-        let rates = snap.get("rates");
-        let de = rates
-            .and_then(|r| r.get("divine_to_exalted"))
-            .and_then(|v| v.as_f64())
-            .filter(|&v| v > 1.0)
-            .unwrap_or(180.0);
-        let dc = rates
-            .and_then(|r| r.get("divine_to_chaos"))
-            .and_then(|v| v.as_f64())
-            .filter(|&v| v > 1.0)
-            .unwrap_or(60.0);
-        (de, dc)
+    pub fn build_effective_snapshot(&self, realm_override: Option<&str>) -> MarketUpdatedPayload {
+        let raw = self.raw_market.read().unwrap_or_else(|e| e.into_inner());
+        self.snapshot_from(&raw, realm_override)
     }
 
-    /// Computes effective market snapshot with 4-layer custom pricing applied for the active realm.
-    pub fn build_effective_snapshot(&self, realm_override: Option<&str>) -> MarketUpdatedPayload {
+    // Both parts must belong to one gateway response, even during a refresh.
+    pub fn patch_snapshot(&self, realm: &str) -> (MarketUpdatedPayload, Value) {
+        let raw = self.raw_market.read().unwrap_or_else(|e| e.into_inner());
+        let snap = self.snapshot_from(&raw, Some(realm));
+        let tab = feed::tablet_snapshot(&raw, realm);
+        (snap, tab)
+    }
+
+    fn snapshot_from(&self, raw: &Value, realm_override: Option<&str>) -> MarketUpdatedPayload {
         let c = self.cfg.get();
-        let realm = realm_override
-            .map(|r| if r.eq_ignore_ascii_case("cn") { "cn" } else { "global" })
-            .unwrap_or(&c.realm)
-            .to_string();
+        let realm = realm_override.unwrap_or(&c.realm).to_ascii_lowercase();
+        let Some(selected) = feed::select(raw, &realm) else {
+            return MarketUpdatedPayload {
+                league: c.active_league(Some(&realm)), realm,
+                source: "unavailable".into(), source_mode: String::new(), available: false, stale: false, cached_item_count: 0,
+                updated_at: String::new(), d2e: 0.0, d2c: 0.0, is_custom_rate: false,
+                item_count: 0, items: vec![], ticker_items: vec![], watchlist_items: vec![],
+            };
+        };
+        let data = selected.data;
+        let (base_de, base_dc) = (selected.de, selected.dc);
         let cp = extract_realm_custom_prices(&c.price_patch_options, &realm);
-        let (intl_de, intl_dc) = self.raw_intl_rates();
         let legacy_de = if realm == "cn" { c.cn_de_rate } else { 0.0 };
         let legacy_mult = if realm == "cn" { c.cn_mult } else { 1.0 };
-        let (d2e, d2c, is_custom_rate) = resolve_effective_custom_rates(intl_de, intl_dc, &cp, legacy_de);
-
-        let raw_snap = self.raw_market.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let raw_items = raw_snap
-            .get("items")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-
-        let mut eff_items: Vec<Value> = Vec::with_capacity(raw_items.len() + cp.items.len());
+        let (d2e, d2c, is_custom_rate) = resolve_effective_custom_rates(base_de, base_dc, &cp, legacy_de);
         let mut matched_custom_keys: HashSet<String> = HashSet::new();
         let cp_idx = CustomItemsIndex::build(&cp.items);
-
-        for mut it in raw_items {
-            let en = it.get("name_en").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let cn = it.get("name_cn").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let cat = it
-                .get("category")
-                .or_else(|| it.get("group"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let raw_div = it.get("divine").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let raw_ex = it.get("exalted").and_then(|v| v.as_f64()).unwrap_or(0.0);
-
-            if cp.enabled {
-                if let Some((ck, _)) = cp_idx.lookup(&[&en, &cn]) {
-                    matched_custom_keys.insert(ck.to_string());
-                }
+        let mut eff_items = Vec::new();
+        for row in data["items"].as_array().into_iter().flatten().filter(|it| feed::usable_item(it, &realm)) {
+            let en = row["name_en"].as_str().unwrap_or("");
+            let cn = row["name_cn"].as_str().unwrap_or("");
+            let cat = row["category"].as_str().or_else(|| row["group"].as_str()).unwrap_or("");
+            let custom = if cp.enabled && !cp.items.is_empty() {
+                cp_idx.lookup(&[en, cn]).or_else(|| row["aliases"].as_array()
+                    .into_iter().flatten().filter_map(Value::as_str).find_map(|name| cp_idx.lookup(&[name])))
+            } else { None };
+            if let Some((key, _)) = custom {
+                matched_custom_keys.insert(key.to_owned());
             }
-
-            let res = resolve_item_price_with_custom(
-                &en, &cn, &cat, raw_div, raw_ex, intl_de, intl_dc, &cp, legacy_de, legacy_mult,
+            // Keep CN aliases, categories, latest sample time and price basis;
+            // never graft the price onto a row belonging to another market.
+            let mut it = row.clone();
+            let resolved = resolve_indexed_price(
+                en, cn, cat, row["divine"].as_f64().unwrap_or_default(),
+                row["exalted"].as_f64().unwrap_or_default(), base_de, base_dc, &cp,
+                custom.map(|(_, entry)| entry), (d2e, d2c, is_custom_rate), legacy_mult,
             );
-            if let Some(obj) = it.as_object_mut() {
-                obj.insert("divine".to_string(), json!(res.divine));
-                obj.insert("chaos".to_string(), json!(res.chaos));
-                obj.insert("exalted".to_string(), json!(res.exalted));
-                obj.insert("price_source".to_string(), json!(res.source));
-                obj.insert("is_custom".to_string(), json!(res.is_custom));
-                obj.insert("suppressed".to_string(), json!(res.suppressed));
+            let src = if resolved.is_custom { resolved.source.as_str() }
+                else if realm == "cn" { "cn_live" } else { "global" };
+            it["divine"] = json!(resolved.divine);
+            it["exalted"] = json!(resolved.exalted);
+            it["chaos"] = if !resolved.is_custom && row["chaos"].as_f64().is_some_and(|v| v > 0.0) {
+                row["chaos"].clone()
+            } else { json!(resolved.chaos) };
+            it["price_source"] = json!(src);
+            it["is_custom"] = json!(resolved.is_custom);
+            it["suppressed"] = json!(resolved.suppressed);
+            if it["id"].as_str().unwrap_or("").is_empty() {
+                it["id"] = json!(format!("{realm}::{}", if en.is_empty() { cn } else { en }));
             }
             eff_items.push(it);
         }
 
         // Append user-added custom items not present in live feed
         if cp.enabled {
-            for (k, entry) in &cp.items {
+            let mut entries: Vec<_> = cp.items.iter().collect();
+            entries.sort_unstable_by_key(|(k, _)| *k);
+            for (k, entry) in entries {
                 if matched_custom_keys.contains(k) {
                     continue;
                 }
@@ -2929,10 +3258,13 @@ impl MarketService {
             let mut out = Vec::new();
             for q in wanted {
                 let q_nk = normalize_price_item_key(q);
+                if q_nk.is_empty() { continue; }
                 if let Some(hit) = eff_items.iter().find(|it| {
                     let en = it.get("name_en").and_then(|v| v.as_str()).unwrap_or("");
                     let cn = it.get("name_cn").and_then(|v| v.as_str()).unwrap_or("");
                     normalize_price_item_key(en) == q_nk || normalize_price_item_key(cn) == q_nk
+                        || it["aliases"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                            .any(|alias| normalize_price_item_key(alias) == q_nk)
                 }) {
                     out.push(hit.clone());
                 }
@@ -2943,19 +3275,19 @@ impl MarketService {
         let ticker_items = pick_by_names(&c.live_price_ticker.pinned_items);
         let watchlist_items = pick_by_names(&c.live_price_watchlist.pinned_items);
 
-        let updated_at = raw_snap
-            .get("updated_at")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-
+        let league = data["league"].as_str().unwrap_or_default().trim().to_owned();
+        let cached_item_count = eff_items.iter().filter(|row| row["stale"] == true).count()
+            .max(data["cached_item_count"].as_u64().unwrap_or_default() as usize).min(eff_items.len());
         MarketUpdatedPayload {
-            realm: realm.clone(),
-            league: c.active_league(Some(&realm)),
-            updated_at,
-            d2e,
-            d2c,
-            is_custom_rate,
+            source: selected.source.into(), available: true,
+            source_mode: match (selected.source, data["source_mode"].as_str()) {
+                ("poecurrency.top", Some(mode @ ("public" | "validated"))) => mode.to_owned(),
+                _ => String::new(),
+            },
+            stale: selected.stale || self.refresh_failed.load(Ordering::Acquire),
+            realm, league, cached_item_count,
+            updated_at: feed::display_time(data),
+            d2e, d2c, is_custom_rate,
             item_count: eff_items.len(),
             items: eff_items,
             ticker_items,
@@ -2963,22 +3295,79 @@ impl MarketService {
         }
     }
 
-    /// Emits `"market-updated"` immediately to `main`, `ticker_overlay`, and `watchlist_overlay` (0ms push!).
+    /// Every active window receives the same selected-realm snapshot.
     pub fn push_market_event(&self, app: &AppHandle) -> MarketUpdatedPayload {
         let payload = self.build_effective_snapshot(None);
-        for target in ["main", "ticker_overlay", "watchlist_overlay"] {
-            let _ = app.emit_to(target, "market-updated", &payload);
-        }
+        let _ = app.emit("market-updated", &payload);
         payload
     }
 
-    /// Fetch live prices from `poe2lab.cc/api/market/prices` + `/api/workshop/tablet_prices` with ETag.
+    /// The gateway already embeds both tablet matrices. For an older gateway,
+    /// explicitly request each realm instead of using the default global one.
+    async fn fetch_market(&self, base: &str) -> Result<bool, String> {
+        let url = format!("{base}/api/market/prices?limit=3000");
+        let mut req = self.http.get(&url).header(ACCEPT, "application/json");
+        let etag = self.market_etag.read().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(etag) = &etag {
+            req = req.header(IF_NONE_MATCH, etag);
+        }
+        let resp = req.send().await.map_err(|_| "行情服务连接失败，请检查网络。")?;
+        let status = resp.status().as_u16();
+        if status == 304 && etag.is_some() {
+            return Ok(true);
+        }
+        if status != 200 { return Err(format!("行情服务返回 HTTP {status}。")); }
+        let next_etag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let mut parsed = resp.json::<Value>().await.map_err(|_| "行情响应格式异常。")?;
+        if feed::select(&parsed, "global").is_none() && feed::select(&parsed, "cn").is_none() {
+            return Err("未取得有效的分服行情，已保留原有缓存。".into());
+        }
+        if !parsed["tablet_market"].is_object() { parsed["tablet_market"] = json!({}); }
+        for realm in ["global", "cn"] {
+            let Some(market) = feed::select(&parsed, realm) else { continue };
+            if feed::tablets(&parsed, realm, market.data).is_some() { continue; }
+            let tab_url = format!("{base}/api/workshop/tablet_prices?realm={realm}");
+            if let Ok(r) = self.http.get(&tab_url).send().await {
+                if r.status().is_success() {
+                    if let Ok(tab) = r.json::<Value>().await {
+                        if tab["realm"] == realm && tab["ok"] == true {
+                            parsed["tablet_market"][realm] = tab;
+                        }
+                    }
+                }
+            }
+        }
+        // Do not acknowledge an ETag before validating the body; a bad response
+        // must not pin the old cache behind an endless series of HTTP 304s.
+        let path = get_market_cache_path();
+        if let Some(parent) = path.parent() {
+            if let Ok(mut file) = tempfile::NamedTempFile::new_in(parent) {
+                if serde_json::to_writer(&mut file, &parsed).is_ok() {
+                    let _ = file.persist(&path);
+                }
+            }
+        }
+        *self.raw_market.write().unwrap_or_else(|e| e.into_inner()) = parsed;
+        *self.market_etag.write().unwrap_or_else(|e| e.into_inner()) = next_etag;
+        Ok(false)
+    }
+
     /// Enforces a 60-second cooldown for manual user refreshes.
     pub async fn sync_market(
         &self,
         app: Option<&AppHandle>,
         manual: bool,
     ) -> Result<Value, String> {
+        self.sync_market_for(app, manual, None).await
+    }
+
+    pub async fn sync_market_for(
+        &self,
+        app: Option<&AppHandle>,
+        manual: bool,
+        target_realm: Option<&str>,
+    ) -> Result<Value, String> {
+        let _lock = self.sync_lock.lock().await;
         let now = Self::now_secs();
         if manual {
             let last = *self.last_manual_refresh_ts.read().unwrap_or_else(|e| e.into_inner());
@@ -2995,79 +3384,35 @@ impl MarketService {
         }
 
         let base = self.cfg.get().server_url.trim_end_matches('/').to_string();
-        let url = format!("{base}/api/market/prices?limit=2000");
-
-        let mut req = self.http.get(&url).header(ACCEPT, "application/json");
-        if let Some(etag) = self.market_etag.read().unwrap_or_else(|e| e.into_inner()).clone() {
-            if let Ok(hv) = HeaderValue::from_str(&etag) {
-                req = req.header(IF_NONE_MATCH, hv);
-            }
-        }
-
-        let mut not_modified = false;
-        match req.send().await {
-            Ok(resp) => {
-                let status = resp.status().as_u16();
-                if status == 304 {
-                    not_modified = true;
-                } else if status == 200 {
-                    if let Some(et) = resp.headers().get("etag").and_then(|v| v.to_str().ok()) {
-                        *self.market_etag.write().unwrap_or_else(|e| e.into_inner()) = Some(et.to_string());
-                    }
-                    let txt = resp.text().await.unwrap_or_default();
-                    if let Ok(parsed) = serde_json::from_str::<Value>(&txt) {
-                        if parsed.get("items").and_then(|v| v.as_array()).is_some() {
-                            *self.raw_market.write().unwrap_or_else(|e| e.into_inner()) = parsed.clone();
-                            let cache_p = get_market_cache_path();
-                            if let Some(p) = cache_p.parent() {
-                                let _ = fs::create_dir_all(p);
-                            }
-                            let _ = fs::write(cache_p, txt);
-                        }
-                    }
-                }
-            }
-            Err(e) => {
-                if manual {
-                    return Ok(json!({ "ok": false, "error": format!("拉取行情失败：{e}") }));
-                }
-            }
-        }
-
-        // Also refresh `/api/workshop/tablet_prices` with ETag
-        let tab_url = format!("{base}/api/workshop/tablet_prices");
-        let mut tab_req = self.http.get(&tab_url).header(ACCEPT, "application/json");
-        if let Some(etag) = self.tablet_etag.read().unwrap_or_else(|e| e.into_inner()).clone() {
-            if let Ok(hv) = HeaderValue::from_str(&etag) {
-                tab_req = tab_req.header(IF_NONE_MATCH, hv);
-            }
-        }
-        if let Ok(resp) = tab_req.send().await {
-            if resp.status().as_u16() == 200 {
-                if let Some(et) = resp.headers().get("etag").and_then(|v| v.to_str().ok()) {
-                    *self.tablet_etag.write().unwrap_or_else(|e| e.into_inner()) = Some(et.to_string());
-                }
-                if let Ok(v) = resp.json::<Value>().await {
-                    *self.tablet_prices.write().unwrap_or_else(|e| e.into_inner()) = v;
-                }
-            }
-        }
-
-        let payload = if let Some(a) = app {
-            self.push_market_event(a)
-        } else {
-            self.build_effective_snapshot(None)
+        let result = self.fetch_market(&base).await;
+        self.refresh_failed.store(result.is_err(), Ordering::Release);
+        let active = if let Some(a) = app { self.push_market_event(a) } else { self.build_effective_snapshot(None) };
+        // Price-only installation targets the selected game folder, which can
+        // differ from the currently open market window.
+        let payload = match target_realm {
+            Some(realm) if realm != active.realm => self.build_effective_snapshot(Some(realm)),
+            _ => active,
         };
-
-        Ok(json!({
-            "ok": true,
-            "not_modified": not_modified,
-            "snapshot": payload
-        }))
+        let not_modified = match result {
+            Ok(value) => value,
+            Err(error) => return Ok(json!({"ok":false, "error":error, "snapshot":payload})),
+        };
+        if !payload.available {
+            return Ok(json!({"ok":false, "error":"当前区服行情或汇率不可用，请稍后重试。", "snapshot":payload}));
+        }
+        Ok(json!({"ok":true, "not_modified":not_modified, "snapshot":payload}))
     }
 
     pub fn get_tablet_prices(&self) -> Value {
-        self.tablet_prices.read().unwrap_or_else(|e| e.into_inner()).clone()
+        let realm = self.cfg.get().realm;
+        let raw = self.raw_market.read().unwrap_or_else(|e| e.into_inner());
+        feed::tablet_snapshot(&raw, &realm)
+    }
+
+    fn notify_custom_update(&self, app: &AppHandle, edited_realm: &str) -> MarketUpdatedPayload {
+        let _ = app.emit("config-updated", self.cfg.get());
+        let current = self.push_market_event(app);
+        if current.realm == edited_realm { current } else { self.build_effective_snapshot(Some(edited_realm)) }
     }
 
     /// Updates a single custom item price (or removes it when `value` is None) and pushes `"market-updated"` in 0ms!
@@ -3101,7 +3446,7 @@ impl MarketService {
                 }
             }
         })?;
-        Ok(self.push_market_event(app))
+        Ok(self.notify_custom_update(app, slot))
     }
 
     pub fn set_custom_prices_config(
@@ -3120,7 +3465,7 @@ impl MarketService {
                 }
             }
         })?;
-        Ok(self.push_market_event(app))
+        Ok(self.notify_custom_update(app, slot))
     }
 
     /// Starts the configurable background market refresh timer (Global: 5/15/30/60m, CN: 15/30/60m).
@@ -3149,55 +3494,103 @@ impl MarketService {
     // Trade2 Live API + Cloud Relay Fallback (`/api/desktop/trade2_relay`)
     // ------------------------------------------------------------------------
 
-    fn currency_to_exalted(&self, cur: &str, amount: f64, d2e: f64, d2c: f64) -> f64 {
-        let e_per_c = d2e / d2c.max(1.0);
-        match cur.trim().to_lowercase().as_str() {
-            "divine" | "div" => amount * d2e,
-            "exalted" | "ex" => amount,
-            "chaos" | "c" => amount * e_per_c,
-            "mirror" => amount * d2e * 1000.0,
-            "annul" => amount * e_per_c * 3.0,
-            "vaal" | "regal" | "alch" => amount * 0.5,
-            _ => amount,
-        }
+    fn currency_to_exalted(cur: &str, amount: f64, market: &MarketUpdatedPayload) -> f64 {
+        if !market.available || amount <= 0.0 || market.d2c <= 0.0 { return 0.0; }
+        let id = cur.trim().to_ascii_lowercase();
+        let name = match id.as_str() {
+            "" => return 0.0,
+            "divine" | "div" => return amount * market.d2e,
+            "exalted" | "ex" => return amount,
+            "chaos" | "c" => return amount * market.d2e / market.d2c,
+            "mirror" => "Mirror of Kalandra",
+            "annul" => "Orb of Annulment",
+            "vaal" => "Vaal Orb",
+            "regal" => "Regal Orb",
+            "alch" => "Orb of Alchemy",
+            "chance" => "Orb of Chance",
+            _ => "",
+        };
+        // An unknown currency must not enter the histogram as if it were 1E.
+        market.items.iter().find(|it| it["id"] == id || (!name.is_empty() && it["name_en"] == name))
+            .filter(|it| it["suppressed"] != true)
+            .and_then(|it| it["exalted"].as_f64()).filter(|v| *v > 0.0)
+            .map_or(0.0, |v| v * amount)
     }
 
-    async fn call_trade2_relay(&self, relay_spec: Value) -> Result<Value, String> {
+    async fn request_trade2(
+        &self,
+        stage: &'static str,
+        request: reqwest::RequestBuilder,
+        allow_relay: bool,
+        via_relay: &mut bool,
+        relay_spec: Value,
+    ) -> Result<Value, String> {
+        // A rejected query, authentication failure or rate limit is not a
+        // transport outage. Do not replay those requests through the relay.
+        if !*via_relay {
+            match request.timeout(Duration::from_secs(10)).send().await {
+                Ok(resp) if !allow_relay || !resp.status().is_server_error() => {
+                    return trade_response(stage, resp).await;
+                }
+                Err(e) if !allow_relay => {
+                    let reason = if e.is_timeout() { "超时" } else { "连接失败" };
+                    return Err(format!("{stage}{reason}，请检查网络后重试。"));
+                }
+                _ => *via_relay = true,
+            }
+        }
         let c = self.cfg.get();
         let url = format!("{}/api/desktop/trade2_relay", c.server_url.trim_end_matches('/'));
         let mut req = self.http.post(&url).json(&relay_spec);
         if !c.auth_token.trim().is_empty() {
-            req = req.header(AUTHORIZATION, format!("Bearer {}", c.auth_token.trim()));
+            let mut auth = HeaderValue::from_str(&format!("Bearer {}", c.auth_token.trim()))
+                .map_err(|_| "市集中转登录状态异常，请重新登录。")?;
+            auth.set_sensitive(true);
+            req = req.header(AUTHORIZATION, auth);
         }
         let resp = req
             .timeout(Duration::from_secs(14))
             .send()
             .await
-            .map_err(|e| format!("云端应急中转失败：{e}"))?;
-        let wrapped = resp.json::<Value>().await.map_err(|e| format!("解析中转响应失败：{e}"))?;
-        let status = wrapped.get("status").and_then(|v| v.as_u64()).unwrap_or(502);
-        if status == 200 {
-            Ok(wrapped.get("data").cloned().unwrap_or_else(|| json!({})))
-        } else {
-            Err(format!("云端中转上游返回 HTTP {status}"))
+            .map_err(|_| format!("{stage}中转连接失败，请稍后重试。"))?;
+        let context = format!("{stage}中转");
+        let status = resp.status().as_u16();
+        if !resp.status().is_success() {
+            return Err(trade_error(&context, status, &Value::Null));
         }
+        let wrapped = resp.json::<Value>().await.map_err(|_| "市集中转响应格式异常。")?;
+        relay_payload(&context, wrapped)
     }
 
     pub async fn execute_trade2_search(&self, params: Value) -> Result<Value, String> {
+        // Keep pagination and initial queries on the same IPC error contract.
+        Ok(self.trade2_search(params).await.unwrap_or_else(|error| json!({"ok":false, "error":error})))
+    }
+
+    async fn trade2_search(&self, params: Value) -> Result<Value, String> {
         let c = self.cfg.get();
-        let realm = params
-            .get("realm")
-            .and_then(|v| v.as_str())
-            .unwrap_or(&c.realm)
-            .to_string();
+        let realm = match params.get("realm").unwrap_or(&Value::Null) {
+            Value::Null => c.realm.as_str(),
+            input => input.as_str().unwrap_or_default(),
+        };
+        if !matches!(realm, "global" | "cn") {
+            return Err("市集区服无效，请重新选择。".into());
+        }
         let is_cn = realm == "cn";
         let league = params
             .get("league")
             .and_then(|v| v.as_str())
-            .filter(|s| !s.trim().is_empty())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             .map(String::from)
-            .unwrap_or_else(|| c.active_league(Some(&realm)));
-        let cookie = c.active_poesessid(Some(&realm));
+            .unwrap_or_else(|| c.active_league(Some(realm)));
+        if matches!(league.as_str(), "" | "." | "..") || league.chars().count() > 100
+            || league.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '?' | '#'))
+        {
+            return Err("市集赛季名称无效，请检查当前区服的赛季配置。".into());
+        }
+        let preset = TradePage::from_params(&params)?;
+        let cookie = c.active_poesessid(Some(realm));
         let host = if is_cn {
             "https://poe.game.qq.com"
         } else {
@@ -3205,181 +3598,118 @@ impl MarketService {
         };
 
         let idx = self.index();
-        let body = build_trade2_search_payload(&params, &realm, idx);
-        let search_url = format!("{host}/api/trade2/search/poe2/{}", urlencoding::encode(&league));
-
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         headers.insert(
             reqwest::header::USER_AGENT,
-            HeaderValue::from_str(&format!("PoE2LabOverlay/{APP_VERSION}")).unwrap_or_else(|_| HeaderValue::from_static("PoE2LabOverlay/3.0")),
+            HeaderValue::from_str(&format!("PoE2LabOverlay/{APP_VERSION}")).unwrap_or_else(|_| HeaderValue::from_static("PoE2LabOverlay/3.1")),
         );
         if !cookie.is_empty() {
-            if let Ok(hv) = HeaderValue::from_str(&format!("POESESSID={cookie}")) {
-                headers.insert(COOKIE, hv);
-            }
+            let mut hv = HeaderValue::from_str(&format!("POESESSID={cookie}"))
+                .map_err(|_| "市集登录状态异常，请重新绑定当前区服。")?;
+            hv.set_sensitive(true);
+            headers.insert(COOKIE, hv);
         }
 
+        let allow_relay = !is_cn && c.trade_cloud_fallback
+            && params["account"].as_str().is_none_or(|s| s.trim().is_empty());
         let mut via_relay = false;
-        let search_data = match self
-            .http
-            .post(&search_url)
-            .headers(headers.clone())
-            .json(&body)
-            .timeout(Duration::from_secs(10))
-            .send()
-            .await
-        {
-            Ok(resp) if resp.status().is_success() => {
-                resp.json::<Value>().await.map_err(|e| format!("解析搜索结果失败：{e}"))?
-            }
-            Ok(resp) if !is_cn && c.trade_cloud_fallback => {
-                let _ = resp.status();
-                via_relay = true;
-                self.call_trade2_relay(json!({
-                    "action": "search",
-                    "league": league,
-                    "body": body
-                }))
-                .await?
-            }
-            Err(_) if !is_cn && c.trade_cloud_fallback => {
-                via_relay = true;
-                self.call_trade2_relay(json!({
-                    "action": "search",
-                    "league": league,
-                    "body": body
-                }))
-                .await?
-            }
-            Ok(resp) => {
-                let code = resp.status().as_u16();
-                let raw_err = resp.text().await.unwrap_or_default();
-                let api_msg = serde_json::from_str::<Value>(&raw_err)
-                    .ok()
-                    .and_then(|v| v.get("error").and_then(|e| e.get("message")).and_then(|m| m.as_str()).map(String::from))
-                    .unwrap_or_default();
-                let hint = match code {
-                    401 | 403 => if is_cn {
-                        "腾讯国服 POESESSID 无效或已过期，请点击顶部「一键绑定 POESESSID」扫码刷新"
-                    } else {
-                        "官方市集拒绝访问（401/403），可尝试重新绑定 POESESSID 或检查代理"
-                    },
-                    429 => "查询频率触发官方限流 (429)，请稍等 10 秒后再试",
-                    400 => "查询参数被官方市集拒绝 (400)，请取消部分冷门词缀或放宽筛选条件重试",
-                    _ => "请检查网络/加速器或国服 POESESSID 状态",
-                };
-                let full_err = if api_msg.is_empty() {
-                    format!("官方市集返回 HTTP {code}：{hint}")
-                } else {
-                    format!("官方市集返回 HTTP {code} ({api_msg})：{hint}")
-                };
-                return Ok(json!({ "ok": false, "error": full_err }));
-            }
-            Err(e) => {
-                return Ok(json!({
-                    "ok": false,
-                    "error": format!("连接官方市集失败：{e}（如开启加速器请确认已开启云端应急中转或在加速器添加本工具）")
-                }));
-            }
+        let TradePage { qid, total, all_result_ids, ids } = if let Some(page) = preset {
+            page
+        } else {
+            let body = build_trade2_search_payload(&params, realm, idx);
+            let search_url = format!("{host}/api/trade2/search/poe2/{}", urlencoding::encode(&league));
+            let search_data = self.request_trade2(
+                "官盘搜索", self.http.post(search_url).headers(headers.clone()).json(&body),
+                allow_relay, &mut via_relay, json!({"action":"search", "league":league, "body":body}),
+            ).await?;
+            TradePage::from_search(&search_data)?
         };
 
-        let qid = search_data.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let total = search_data.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
-        let ids: Vec<String> = search_data
-            .get("result")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(String::from))
-                    .take(10)
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        if qid.is_empty() || ids.is_empty() {
-            return Ok(json!({
-                "ok": true,
-                "realm": realm,
-                "league": league,
-                "query_id": qid,
-                "portal_url": format!("{host}/trade2/search/poe2/{}/{}", urlencoding::encode(&league), qid),
-                "total": total,
-                "via_relay": via_relay,
-                "listings": [],
-                "summary": DenoisedPriceSummary::default()
-            }));
-        }
-
-        let fetch_data = if via_relay {
-            self.call_trade2_relay(json!({
-                "action": "fetch",
-                "query_id": qid,
-                "ids": ids
-            }))
-            .await?
+        let fetch_data = if ids.is_empty() {
+            // Only a validated search with total == 0 can take this branch.
+            json!({"result":[]})
         } else {
             let fetch_url = format!("{host}/api/trade2/fetch/{}?query={}&realm=poe2", ids.join(","), urlencoding::encode(&qid));
-            match self.http.get(&fetch_url).headers(headers).timeout(Duration::from_secs(10)).send().await {
-                Ok(r) if r.status().is_success() => r.json::<Value>().await.unwrap_or_else(|_| json!({})),
-                _ if !is_cn && c.trade_cloud_fallback => {
-                    via_relay = true;
-                    self.call_trade2_relay(json!({
-                        "action": "fetch",
-                        "query_id": qid,
-                        "ids": ids
-                    }))
-                    .await?
-                }
-                _ => json!({ "result": [] }),
-            }
+            self.request_trade2(
+                "官盘挂单详情", self.http.get(fetch_url).headers(headers),
+                allow_relay, &mut via_relay, json!({"action":"fetch", "query_id":qid, "ids":ids}),
+            ).await?
         };
 
-        let eff = self.build_effective_snapshot(Some(&realm));
+        let entries = trade_entries(&fetch_data, &ids)?;
+        let eff = self.build_effective_snapshot(Some(realm));
+        let can_convert = eff.available && eff.league.eq_ignore_ascii_case(&league);
+        let warning = trade_warning(eff.available && !can_convert, !ids.is_empty() && entries.is_empty());
         let mut rows: Vec<TradeListingRow> = Vec::new();
-        if let Some(entries) = fetch_data.get("result").and_then(|v| v.as_array()) {
-            for ent in entries {
-                let lst = ent.get("listing").unwrap_or(&Value::Null);
-                let item = ent.get("item").unwrap_or(&Value::Null);
-                let price = lst.get("price").unwrap_or(&Value::Null);
-                let amt = price.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let cur = price.get("currency").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let ex_eq = self.currency_to_exalted(&cur, amt, eff.d2e, eff.d2c);
-                let div_eq = round_dp(ex_eq / eff.d2e.max(1.0), 2);
-                let name_en = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let type_en = item
-                    .get("baseType")
-                    .or_else(|| item.get("typeLine"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let account = lst
-                    .get("account")
-                    .and_then(|a| a.get("name"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let item_card = extract_listing_item_card(item, idx, is_cn);
-                rows.push(TradeListingRow {
-                    id: ent.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    account,
-                    price_amount: amt,
-                    price_currency: cur,
-                    exalted_eq: round_dp(ex_eq, 1),
-                    divine_eq: div_eq,
-                    indexed: lst.get("indexed").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    is_instant: lst.get("hideout_token").is_some()
-                        || lst.get("fee").and_then(|v| v.as_u64()).unwrap_or(0) > 0,
-                    suspect: false,
-                    suspect_reason: String::new(),
-                    item_name_cn: idx.translate_item_to_cn(&name_en),
-                    item_type_cn: idx.translate_item_to_cn(&type_en),
-                    item_name_en: name_en,
-                    item_type_en: type_en,
-                    whisper: lst.get("whisper").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    item_card,
-                });
-            }
+        for ent in entries {
+            let lst = ent.get("listing").unwrap_or(&Value::Null);
+            let item = ent.get("item").unwrap_or(&Value::Null);
+            let price = lst.get("price").unwrap_or(&Value::Null);
+            let amt = price.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let cur = price.get("currency").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let ex_eq = if can_convert { Self::currency_to_exalted(&cur, amt, &eff) } else { 0.0 };
+            let div_eq = round_dp(ex_eq / eff.d2e.max(1.0), 2);
+            let name_en = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let type_en = item
+                .get("baseType")
+                .or_else(|| item.get("typeLine"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let acct_obj = lst.get("account").unwrap_or(&Value::Null);
+            let account = acct_obj
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let character = acct_obj
+                .get("lastCharacterName")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let online_status = match acct_obj.get("online") {
+                Some(v) if v.is_object() => {
+                    if v.get("status").and_then(|s| s.as_str()) == Some("afk") {
+                        "afk".to_string()
+                    } else {
+                        "online".to_string()
+                    }
+                }
+                Some(v) if v.as_bool() == Some(true) => "online".to_string(),
+                _ => "offline".to_string(),
+            };
+            let icon = item.get("icon").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let fee = lst.get("fee").and_then(|v| v.as_u64()).unwrap_or(0);
+            let hideout_token = lst
+                .get("hideout_token")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let item_card = extract_listing_item_card(item, idx, is_cn);
+            rows.push(TradeListingRow {
+                id: ent.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                account,
+                character,
+                online_status,
+                icon,
+                fee,
+                is_instant: !hideout_token.is_empty() || fee > 0,
+                hideout_token,
+                price_amount: amt,
+                price_currency: cur,
+                exalted_eq: round_dp(ex_eq, 1),
+                divine_eq: div_eq,
+                indexed: lst.get("indexed").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                suspect: false,
+                suspect_reason: String::new(),
+                item_name_cn: idx.translate_item_to_cn(&name_en),
+                item_type_cn: idx.translate_item_to_cn(&type_en),
+                item_name_en: name_en,
+                item_type_en: type_en,
+                whisper: lst.get("whisper").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                item_card,
+            });
         }
 
         let summary = denoise_and_build_histogram(&mut rows, eff.d2e);
@@ -3391,13 +3721,77 @@ impl MarketService {
             "league": league,
             "query_id": qid,
             "portal_url": portal_url,
+            "warning": warning,
             "total": total,
+            "result_ids": all_result_ids,
             "via_relay": via_relay,
-            "d2e": eff.d2e,
-            "d2c": eff.d2c,
+            "d2e": if can_convert {eff.d2e} else {0.0},
+            "d2c": if can_convert {eff.d2c} else {0.0},
             "listings": rows,
             "summary": summary
         }))
+    }
+
+    /// Official PoE2 Async Buyout: sends `POST /api/trade2/whisper` with `hideout_token` to teleport
+    /// directly into the seller's hideout merchant (requires bound POESESSID).
+    pub async fn teleport_to_hideout(&self, realm: &str, hideout_token: &str) -> Result<Value, String> {
+        let token = hideout_token.trim();
+        if token.is_empty() {
+            return Ok(json!({ "ok": false, "error": "该挂单不包含藏身处直购凭证，请改用复制密语交易" }));
+        }
+        let c = self.cfg.get();
+        let is_cn = realm.eq_ignore_ascii_case("cn");
+        let host = if is_cn { "https://poe.game.qq.com" } else { "https://www.pathofexile.com" };
+        let cookie = if is_cn { c.cn_poesessid.trim() } else { c.global_poesessid.trim() };
+        if cookie.len() < 16 {
+            return Ok(json!({
+                "ok": false,
+                "need_cookie": true,
+                "error": "尚未绑定 POESESSID，请先在主窗口顶栏点击「绑定市集」一键登录后即可直接传送至卖家藏身处！"
+            }));
+        }
+
+        let url = format!("{host}/api/trade2/whisper");
+        let mut headers = HeaderMap::new();
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(
+            reqwest::header::HeaderName::from_static("x-requested-with"),
+            HeaderValue::from_static("XMLHttpRequest"),
+        );
+        headers.insert(
+            reqwest::header::USER_AGENT,
+            HeaderValue::from_str(&format!("PoE2LabOverlay/{APP_VERSION}")).unwrap_or_else(|_| HeaderValue::from_static("PoE2LabOverlay/3.1")),
+        );
+        if let Ok(hv) = HeaderValue::from_str(&format!("POESESSID={cookie}")) {
+            headers.insert(COOKIE, hv);
+        }
+
+        match self
+            .http
+            .post(&url)
+            .headers(headers)
+            .json(&json!({ "token": token }))
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => Ok(json!({
+                "ok": true,
+                "message": "已向游戏发送藏身处传送请求，切回游戏即可直接向卖家商人购买！"
+            })),
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                let hint = match code {
+                    401 | 403 => "POESESSID 已过期，请重新点击顶栏一键绑定",
+                    404 | 410 => "该装备可能刚刚售出或下架",
+                    429 => "操作过快触发限流，请 5 秒后再试",
+                    _ => "请确认游戏角色已登录并处于藏身处或城镇",
+                };
+                Ok(json!({ "ok": false, "error": format!("藏身处传送失败 (HTTP {code})：{hint}") }))
+            }
+            Err(_) => Ok(json!({ "ok": false, "error": "传送请求网络异常，请检查连接。" })),
+        }
     }
 }
 
@@ -3406,6 +3800,14 @@ fn clean_poe_markup_inline(raw: &str) -> String {
     static BR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[([^\]]+)\]").unwrap());
     let s = PIPE_RE.replace_all(raw, "$1");
     BR_RE.replace_all(&s, "$1").trim().to_string()
+}
+
+fn translate_common_en_mod_fallback(clean: &str) -> String {
+    static CHARM_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^has\s+(\d+)\s+charm\s+slots?$").unwrap());
+    if let Some(c) = CHARM_RE.captures(clean.trim()) {
+        return format!("拥有 {} 个护符栏位", &c[1]);
+    }
+    clean.to_string()
 }
 
 fn extract_listing_item_card(item: &Value, idx: &OfflineMarketIndex, is_cn: bool) -> ListingItemCard {
@@ -3484,54 +3886,375 @@ fn extract_listing_item_card(item: &Value, idx: &OfflineMarketIndex, is_cn: bool
         }
     }
 
-    let parse_mods = |field: &str, kind: &str| -> Vec<String> {
+    let sockets = item
+        .get("sockets")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len() as u32)
+        .unwrap_or(0);
+    let fractured_item = item.get("fractured").and_then(|v| v.as_bool()).unwrap_or(false)
+        || item.get("fracturedMods").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
+    let desecrated = item.get("desecrated").and_then(|v| v.as_bool()).unwrap_or(false)
+        || item.get("desecratedMods").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
+    let sanctified = item.get("sanctified").and_then(|v| v.as_bool()).unwrap_or(false);
+    let twice_corrupted = item.get("twiceCorrupted").and_then(|v| v.as_bool()).unwrap_or(false);
+
+    // Count prefixes/suffixes from extended.mods if present (for open-slot badges on rare gear!)
+    let mut prefix_cnt: u8 = 0;
+    let mut suffix_cnt: u8 = 0;
+    let mut has_ext_mods = false;
+    if let Some(ext_ex) = item
+        .get("extended")
+        .and_then(|e| e.get("mods"))
+        .and_then(|m| m.get("explicit"))
+        .and_then(|a| a.as_array())
+    {
+        for em in ext_ex {
+            if let Some(t_str) = em.get("tier").and_then(|v| v.as_str()) {
+                has_ext_mods = true;
+                if t_str.starts_with('P') {
+                    prefix_cnt = prefix_cnt.saturating_add(1);
+                } else if t_str.starts_with('S') {
+                    suffix_cnt = suffix_cnt.saturating_add(1);
+                }
+            }
+        }
+    }
+    let (open_prefixes, open_suffixes) = if has_ext_mods && rarity == "rare" {
+        (Some(3u8.saturating_sub(prefix_cnt)), Some(3u8.saturating_sub(suffix_cnt)))
+    } else {
+        (None, None)
+    };
+
+    let mut mod_details: Vec<ListingModDetail> = Vec::new();
+    let mut parse_mods = |field: &str, kind: &str| -> Vec<String> {
         let Some(arr) = item.get(field).and_then(|v| v.as_array()) else {
             return Vec::new();
         };
-        arr.iter()
-            .take(10)
-            .filter_map(|entry| {
-                let raw = if let Some(s) = entry.as_str() {
-                    s.to_string()
-                } else {
-                    entry
-                        .get("description")
-                        .or_else(|| entry.get("text"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string()
-                };
-                let clean = clean_poe_markup_inline(&raw);
-                if clean.is_empty() {
-                    return None;
-                }
-                if is_cn || clean.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)) {
-                    return Some(clean);
-                }
-                if let Some((_, Some(tpl), _)) = idx.match_mod_to_stat(&clean, kind, "") {
-                    return Some(idx.render_stat_template_cn(&tpl, &clean));
-                }
-                Some(clean)
-            })
-            .collect()
+        let mut out_cn: Vec<String> = Vec::new();
+        for entry in arr.iter().take(10) {
+            let raw = if let Some(s) = entry.as_str() {
+                s.to_string()
+            } else {
+                entry
+                    .get("description")
+                    .or_else(|| entry.get("text"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            let clean = clean_poe_markup_inline(&raw);
+            if clean.is_empty() {
+                continue;
+            }
+            let matched = idx.match_mod_to_stat(&clean, kind, "");
+            let stat_id = matched.as_ref().map(|(sid, _, _)| sid.clone());
+            let cn_str = if is_cn || clean.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)) {
+                clean.clone()
+            } else if let Some((_, Some(tpl), _)) = &matched {
+                idx.render_stat_template_cn(tpl, &clean)
+            } else {
+                translate_common_en_mod_fallback(&clean)
+            };
+            let affix = if kind == "explicit" || kind == "fractured" {
+                infer_affix_type(&cn_str, &clean, "")
+            } else {
+                None
+            };
+            out_cn.push(cn_str.clone());
+            mod_details.push(ListingModDetail {
+                cn: cn_str,
+                en: clean,
+                kind: kind.to_string(),
+                affix,
+                tier: None,
+                stat_id,
+            });
+        }
+        out_cn
     };
+
+    let enchants = parse_mods("enchantMods", "enchant");
+    let implicits = parse_mods("implicitMods", "implicit");
+    let fractured = parse_mods("fracturedMods", "fractured");
+    let explicits = parse_mods("explicitMods", "explicit");
+    let runes = parse_mods("runeMods", "rune");
 
     ListingItemCard {
         rarity,
         ilvl,
         quality,
         corrupted,
+        sockets,
+        fractured_item,
+        desecrated,
+        sanctified,
+        twice_corrupted,
+        open_prefixes,
+        open_suffixes,
         props: props.into_iter().take(6).collect(),
-        enchants: parse_mods("enchantMods", "enchant"),
-        implicits: parse_mods("implicitMods", "implicit"),
-        fractured: parse_mods("fracturedMods", "fractured"),
-        explicits: parse_mods("explicitMods", "explicit"),
+        enchants,
+        implicits,
+        fractured,
+        explicits,
+        runes,
+        mod_details,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cn_headhunter_params() -> Value {
+        json!({
+            "realm":"cn", "status":"securable", "sort":"price_asc",
+            "item_name":"Headhunter", "item_type":"Heavy Belt", "item_category":"accessory.belt",
+            "rarity":"unique", "stat_groups":[]
+        })
+    }
+
+    #[test]
+    fn cn_headhunter_quick_search_uses_localized_unique_and_base() {
+        let body = build_trade2_search_payload(&cn_headhunter_params(), "cn", &shared_offline_index());
+        assert_eq!(body["query"]["name"], "猎首");
+        assert_eq!(body["query"]["type"], "重革腰带");
+        assert_eq!(body["query"]["status"]["option"], "securable");
+        assert_eq!(body["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"], "unique");
+        assert_eq!(body["sort"]["price"], "asc");
+    }
+
+    #[tokio::test]
+    #[ignore = "opt-in read-only CN trade search using the desktop's normal sign-in"]
+    async fn cn_headhunter_readonly_smoke() -> Result<(), String> {
+        if std::env::var("POE2LAB_TEST_CN_MARKET").as_deref() != Ok("1") {
+            return Err("Read-only market test requires POE2LAB_TEST_CN_MARKET=1".into());
+        }
+        let service = MarketService::new(ConfigStore::new_default());
+        let res = service.trade2_search(cn_headhunter_params()).await?;
+        assert!(res["ok"] == true && res["realm"] == "cn" && res["via_relay"] == false);
+        let rows = res["listings"].as_array().ok_or("No listings field")?;
+        let id_len = res["query_id"].as_str().ok_or("Missing query id")?.len();
+        eprintln!("CN search: id_bytes={id_len} first_page_rows={}", rows.len());
+        if let Some(rest) = res["result_ids"].as_array().filter(|ids| ids.len() > 10) {
+            let next = service.trade2_search(json!({
+                "realm":"cn", "query_id":res["query_id"], "league":res["league"],
+                "total":res["total"], "fetch_ids":&rest[10..rest.len().min(20)]
+            })).await?;
+            assert!(next["ok"] == true && next["realm"] == "cn" && next["via_relay"] == false);
+            assert!(res["query_id"] == next["query_id"]);
+            let page2 = next["listings"].as_array().ok_or("No second page")?;
+            assert!(page2.iter().all(|it| !rows.iter().any(|first| it["id"] == first["id"])));
+            eprintln!("CN search: second_page_rows={}", page2.len());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn clipboard_strips_our_price_links_and_only_known_stat_prefixes() {
+        let raw = concat!(
+            "Item Class: Bows\nRarity: Rare\n[1.7D|Storm Fletcher]\n",
+            "[<size:24>{<currency>{★2D}}|Gemini Bow]\n--------\nItem Level: 82\n--------\n",
+            "<size:21>{<nemesismod>{★收益·18% increased Attack Speed}}\n",
+            "☠20%斩杀·⚠增伤速·+89 to maximum Life"
+        );
+        let item = parse_item_clipboard(raw);
+        assert!(item.ok);
+        assert_eq!(item.name, "Storm Fletcher");
+        assert_eq!(item.base_type, "Gemini Bow");
+        assert_eq!(item.trade2_category, "weapon.bow");
+        assert!(item.explicits.iter().any(|m| {
+            m.stat_id.as_deref() == Some("explicit.stat_210067635") && m.roll_val == Some(18.0)
+        }));
+        assert!(item.raw_cleaned.ends_with("+89 to maximum Life"));
+        assert_eq!(
+            strip_all_patch_tags("[2D|引路石（15 阶）]\n--------\n☠禁回复·原文\n★必炸·箱通货·数量 +10%\n⚠试炼·保留"),
+            "引路石（15 阶）\n--------\n原文\n数量 +10%\n保留"
+        );
+        let untouched = "[not a price|Item] (Level 20)\n--------\n★未知·原文\n词缀中⚠试炼·不删";
+        assert_eq!(strip_all_patch_tags(untouched), untouched);
+    }
+
+    #[test]
+    fn trade_pagination_is_bounded_and_does_not_accept_arbitrary_paths() {
+        let qid = "a0B_78-q";
+        let id = "e1".repeat(32);
+        assert!(TradePage::from_params(&json!({})).unwrap().is_none());
+        let page = TradePage::from_params(&json!({
+            "query_id":qid,"fetch_ids":[id, "abcd_123-x"],"total":23
+        })).unwrap().unwrap();
+        assert_eq!(page.qid, qid);
+        assert_eq!(page.ids.len(), 2);
+        assert_eq!(page.total, 23);
+        for invalid in [
+            json!({"query_id":qid}),
+            json!({"fetch_ids":[id]}),
+            json!({"query_id":qid,"fetch_ids":[]}),
+            json!({"query_id":"../x","fetch_ids":[id]}),
+            json!({"query_id":"a".repeat(4097),"fetch_ids":[id]}),
+            json!({"query_id":qid,"fetch_ids":["a".repeat(129)]}),
+            json!({"query_id":qid,"fetch_ids":[null]}),
+            json!({"query_id":qid,"fetch_ids":[id,id]}),
+            json!({"query_id":qid,"fetch_ids":["abcde000,abcdef00"]}),
+            json!({"query_id":qid,"fetch_ids":["bad/query?id=1"]}),
+            json!({"query_id":qid,"fetch_ids":(0..11).map(|n| format!("abcde{n:03}")).collect::<Vec<_>>()})
+        ] {
+            assert!(TradePage::from_params(&invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn long_trade_query_survives_search_and_fetch_without_relaxing_listing_ids() {
+        for length in [129, 198, 4096] {
+            let qid = format!("Ab-_{}", "x".repeat(length - 4));
+            let ids: Vec<_> = (0..20).map(|n| format!("{n:064x}")).collect();
+            let first = TradePage::from_search(&json!({"id":qid,"total":20,"result":ids})).unwrap();
+            assert_eq!(first.qid, qid);
+            assert_eq!(first.ids, ids[..10]);
+            let second = TradePage::from_params(&json!({
+                "query_id":first.qid, "fetch_ids":&first.all_result_ids[10..], "total":first.total
+            })).unwrap().unwrap();
+            assert_eq!(second.qid, qid);
+            assert_eq!(second.ids, ids[10..]);
+            assert!(TradePage::from_search(&json!({"id":qid,"total":1,"result":[qid]})).is_err());
+        }
+        for bad in ["x".repeat(4097), "bad/segment".into(), "bad%2Fid".into(), "bad?query".into()] {
+            assert!(TradePage::from_search(&json!({"id":bad,"total":0,"result":[]})).is_err());
+        }
+    }
+
+    #[test]
+    fn trade_search_distinguishes_empty_results_from_invalid_responses() {
+        let valid = json!({"id":"a1b2c3","total":0,"result":[]});
+        assert!(TradePage::from_search(&valid).unwrap().ids.is_empty());
+        for invalid in [
+            json!({}), json!({"total":0,"result":[]}),
+            json!({"id":"abc#bad","total":0,"result":[]}),
+            json!({"id":"abc123","total":1,"result":[]}),
+            json!({"id":"abc123","total":0}),
+            json!({"id":"abc123","result":[]}),
+            json!({"id":"abc123","total":1,"result":["../bad-id"]}),
+            json!({"id":"abc123","total":0,"result":["valid_id"]}),
+        ] {
+            assert!(TradePage::from_search(&invalid).is_err());
+        }
+        let ids: Vec<_> = (0..100).map(|n| format!("abcde{n:03}")).collect();
+        let page = TradePage::from_search(&json!({"id":"abc123","total":1200,"result":ids})).unwrap();
+        assert_eq!(page.ids, ids[..10]);
+        assert_eq!(page.all_result_ids, ids[..50]);
+        let response = json!({"result":[null, {"id":"abcde003", "item":{}, "listing":{}}]});
+        assert_eq!(trade_entries(&response, &page.ids).unwrap().len(), 1);
+        assert!(trade_entries(&json!({"result":[]}), &page.ids).unwrap().is_empty());
+        for invalid in [
+            json!({}), json!({"result":"bad"}),
+            json!({"result":[{"id":"abcde003"}]}),
+            json!({"result":[{"id":"wrong-id","item":{},"listing":{}}]}),
+        ] {
+            assert!(trade_entries(&invalid, &page.ids).is_err());
+        }
+        assert!(trade_warning(false, false).is_empty());
+        assert!(trade_warning(true, false).contains("赛季不一致"));
+        assert!(trade_warning(false, true).contains("下架"));
+    }
+
+    #[test]
+    fn trade_failures_retain_status_and_never_echo_untrusted_details() {
+        let msg = json!({"error":{"message":"Invalid league https://test.invalid/?account=PRIVATE&token=SECRET"}});
+        for err in [
+            trade_payload("搜索", 400, msg.clone()).unwrap_err(),
+            trade_payload("搜索", 200, msg.clone()).unwrap_err(),
+            relay_payload("搜索中转", json!({"ok":false,"status":400,"data":msg})).unwrap_err(),
+        ] {
+            assert!(err.contains("赛季"));
+            assert!(!err.contains("https:") && !err.contains("SECRET") && !err.contains("PRIVATE"));
+        }
+        for status in [401, 403, 404, 429, 502] {
+            let err = trade_payload("挂单详情", status, Value::Null).unwrap_err();
+            assert!(err.contains(&status.to_string()) && err.contains("详情"));
+        }
+        assert!(trade_payload("挂单详情", 200, Value::Null).is_err());
+        assert!(relay_payload("中转", json!({})).is_err());
+        assert!(relay_payload("中转", json!({"status":200})).is_err());
+        assert!(relay_payload("中转", json!({"status":200,"ok":false,"data":{}})).is_err());
+        let good = json!({"result":[]});
+        assert_eq!(relay_payload("中转", json!({"status":200,"ok":true,"data":good})).unwrap(), good);
+    }
+
+    #[test]
+    fn category_selection_and_gem_properties_are_specific() {
+        for (name, cat) in [
+            ("Crossbows", "weapon.crossbow"), ("十字弓", "weapon.crossbow"),
+            ("Quarterstaves", "weapon.warstaff"), ("Body Armours", "armour.chest"),
+            ("Jewels", "jewel"), ("Support Gems", "gem.supportgem"),
+            ("技能宝石", "gem.activegem"), ("精魂宝石", "gem.metagem"),
+        ] {
+            assert_eq!(infer_trade2_category(name, ""), cat);
+        }
+        let gem = parse_item_clipboard("Item Class: Skill Gems\nRarity: Gem\nFireball\n--------\nLevel: 19 (Max)\nQuality: +20%\nSupport Sockets: 5\n--------\nRequirements:\nLevel: 78\n--------\nDeals 100-200 Fire Damage");
+        assert_eq!(gem.trade2_category, "gem.activegem");
+        assert_eq!((gem.gem_level, gem.quality, gem.sockets), (19, 20, 5));
+        assert!(gem.explicits.is_empty());
+        let gem = parse_item_clipboard("物品类别：辅助宝石\n稀有度：宝石\n连锁\n--------\n等级：3\n--------\n需求：\n等级：60");
+        assert_eq!(gem.gem_level, 3);
+        let uncut = parse_item_clipboard("物品类别：可堆叠通货\n稀有度：通货\n未切割的精魂宝石（等级 20）");
+        assert_eq!((uncut.trade2_category.as_str(), uncut.gem_level), ("gem", 20));
+        assert!(!parse_item_clipboard("not item text").ok);
+        assert!(detect_canonical_tablet("Unknown Tablet", "").is_none());
+        let idx = shared_offline_index();
+        assert!(idx.suggest_items("Crossbow", 10, "weapon.bow").is_empty());
+        let rows = idx.suggest_items("Crossbow", 10, "weapon.crossbow");
+        assert!(!rows.is_empty() && rows.iter().all(|r| r["category"] == "weapon.crossbow"));
+        assert!(idx.suggest_stats("uses remaining", 5, "category:weapon.bow").is_empty());
+        assert!(!idx.suggest_stats("uses remaining", 5, "category:map.tablet").is_empty());
+        assert!(idx.suggest_stats("移速", 5, "category:gem.activegem").is_empty());
+    }
+
+    #[test]
+    fn trade_filters_drop_incompatible_category_state() {
+        let idx = shared_offline_index();
+        let query = |cat: &str| build_trade2_search_payload(&json!({
+            "category": cat, "sort": "dps_desc", "rarity":"rare", "ilvl_min":80,
+            "dps_min":400, "es_min":120, "spirit_min":40, "rune_sockets_min":2,
+            "gem_level_min":18, "gem_sockets_min":4, "quality_min":20, "map_tier_min":14,
+            "map_iir_min":25, "stack_size_min":12, "corrupted":"true", "price_max":25,
+            "stat_groups":[{"type":"and","filters":[{"id":"pseudo.pseudo_number_of_uses_remaining","min":6}]}]
+        }), "global", &idx);
+        let gem = query("gem.activegem");
+        let f = &gem["query"]["filters"];
+        assert_eq!(f["misc_filters"]["filters"]["gem_level"]["min"], 18.0);
+        assert_eq!(f["misc_filters"]["filters"]["gem_sockets"]["min"], 4.0);
+        assert_eq!(f["type_filters"]["filters"]["quality"]["min"], 20.0);
+        assert!(f["type_filters"]["filters"].get("ilvl").is_none());
+        assert!(f.get("equipment_filters").is_none() && f.get("map_filters").is_none());
+        assert_eq!(gem["query"]["stats"][0]["filters"], json!([]));
+        assert_eq!(gem["sort"], json!({"price":"asc"}));
+        assert_eq!(query("weapon.crossbow")["query"]["filters"]["equipment_filters"]["filters"], json!({"dps":{"min":400.0},"rune_sockets":{"min":2.0}}));
+        assert_eq!(query("armour.gloves")["query"]["filters"]["equipment_filters"]["filters"], json!({"es":{"min":120.0},"rune_sockets":{"min":2.0}}));
+        assert!(query("jewel")["query"]["filters"].get("equipment_filters").is_none());
+        assert_eq!(query("map.waystone")["query"]["filters"]["map_filters"]["filters"]["map_tier"]["min"], 14.0);
+        let tablet = query("map.tablet");
+        assert!(tablet["query"]["filters"].get("map_filters").is_none());
+        assert_eq!(tablet["query"]["stats"][0]["filters"][0]["value"]["min"], 6.0);
+        assert_eq!(query("currency")["query"]["filters"]["misc_filters"]["filters"], json!({"stack_size":{"min":12.0}}));
+    }
+
+    #[test]
+    fn trade_currency_conversion_requires_a_real_quote() {
+        let tmp = tempfile::tempdir().unwrap();
+        let svc = MarketService::from_cache(ConfigStore::from_path(tmp.path().join("cfg.json")), json!({
+            "cn_live": {
+                "provider":"cn_live_api", "available":true, "league":"CN",
+                "rates":{"divine_to_exalted":300, "divine_to_chaos":25},
+                "items":[{"name_en":"Orb of Annulment", "exalted":75.25}]
+            }
+        }));
+        let cn = svc.build_effective_snapshot(Some("cn"));
+        let gl = svc.build_effective_snapshot(Some("global"));
+        assert_eq!(MarketService::currency_to_exalted("annul", 2.0, &cn), 150.5);
+        assert_eq!(MarketService::currency_to_exalted("chaos", 2.0, &cn), 24.0);
+        assert_eq!(MarketService::currency_to_exalted("mirror", 1.0, &cn), 0.0);
+        assert_eq!(MarketService::currency_to_exalted("unknown", 4.0, &cn), 0.0);
+        assert_eq!(MarketService::currency_to_exalted("annul", 2.0, &gl), 0.0);
+    }
 
     #[test]
     fn custom_4_layer_cn_pricing_priority() {
@@ -3792,6 +4515,7 @@ Grants Lesser Molten Affinity"#;
             item_type_en: String::new(),
             whisper: String::new(),
             item_card: ListingItemCard::default(),
+            ..Default::default()
         })
         .collect();
 
@@ -3831,5 +4555,49 @@ Grants Lesser Molten Affinity"#;
             Some("explicit.stat_210067635"),
             "bow attack speed must map to LOCAL WEAPON stat_210067635"
         );
+    }
+
+    #[test]
+    fn cn_live_rates_and_items_override_global_and_charm_slot_translates() {
+        assert_eq!(
+            translate_common_en_mod_fallback("Has 2 Charm Slots"),
+            "拥有 2 个护符栏位"
+        );
+
+        let tmp_cfg = std::env::temp_dir().join("poe2lab_test_cn_live_cfg.json");
+        let _ = std::fs::remove_file(&tmp_cfg);
+        let cfg = ConfigStore::from_path(tmp_cfg.clone());
+        let svc = MarketService::new(cfg);
+        *svc.raw_market.write().unwrap() = json!({
+            "source":"poe.ninja/poe2",
+            "league":"Conquerors of Wraeclast",
+            "rates": { "divine_to_exalted": 297.53, "divine_to_chaos": 25.47 },
+            "items": [
+                { "name_en": "Divine Orb", "name_cn": "神圣石", "category": "Currency", "divine": 1.0, "chaos": 25.47, "exalted": 297.53 },
+                { "name_en": "Chaos Orb", "name_cn": "混沌石", "category": "Currency", "divine": 0.039, "chaos": 1.0, "exalted": 11.68 },
+                { "name_en": "Headhunter", "name_cn": "猎首", "category": "Unique", "divine": 269.0, "chaos": 6851.0, "exalted": 80035.0 }
+            ],
+            "cn_live": {
+                "provider": "cn_live_api",
+                "available": true,
+                "league": "瓦尔克拉斯征服者",
+                "rates": { "divine_to_exalted": 494.97, "divine_to_chaos": 18.76, "chaos_to_exalted": 26.39 },
+                "items": [
+                    { "name_en": "Divine Orb", "name_cn": "神圣石", "category": "Currency", "divine": 1.0, "chaos": 18.76, "exalted": 494.97 },
+                    { "name_en": "Chaos Orb", "name_cn": "混沌石", "category": "Currency", "divine": 0.0533, "chaos": 1.0, "exalted": 26.39 },
+                    { "name_en": "Headhunter", "name_cn": "猎首", "category": "Unique", "divine": 310.0, "chaos": 5815.6, "exalted": 153440.7 }
+                ]
+            }
+        });
+
+        let cn_snap = svc.build_effective_snapshot(Some("cn"));
+        assert!((cn_snap.d2e - 494.97).abs() < 0.1, "CN d2e should use cn_live 494.97, got {}", cn_snap.d2e);
+        assert!((cn_snap.d2c - 18.76).abs() < 0.1, "CN d2c should use cn_live 18.76, got {}", cn_snap.d2c);
+        let hh_cn = cn_snap.items.iter().find(|x| x["name_en"] == "Headhunter").unwrap();
+        assert_eq!(hh_cn["price_source"], "cn_live");
+        assert!((hh_cn["divine"].as_f64().unwrap() - 310.0).abs() < 0.1);
+
+        let gl_snap = svc.build_effective_snapshot(Some("global"));
+        assert!((gl_snap.d2e - 297.53).abs() < 0.1, "Global d2e should stay 297.53, got {}", gl_snap.d2e);
     }
 }

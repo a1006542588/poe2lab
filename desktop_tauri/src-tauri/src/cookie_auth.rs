@@ -793,6 +793,9 @@ impl AuthCloudService {
         if !check.ok {
             return Err(check.error.unwrap_or_else(|| "无法连接更新服务器".to_string()));
         }
+        if !check.has_update {
+            return Err("当前没有可用的新版安装包".into());
+        }
         let manifest = check
             .manifest
             .ok_or_else(|| "服务器未返回有效的更新清单".to_string())?;
@@ -802,8 +805,11 @@ impl AuthCloudService {
             .get("setup_url")
             .or_else(|| manifest.get("core_exe_url"))
             .and_then(|v| v.as_str())
-            .unwrap_or("/downloads/PoE2Lab_Overlay_Setup.exe")
+            .unwrap_or("")
             .trim();
+        if rel_url.is_empty() {
+            return Err("更新清单缺少安装包地址，请稍后重试。".into());
+        }
         let mirror_base = manifest
             .get("mirror_base_url")
             .and_then(|v| v.as_str())
@@ -830,6 +836,12 @@ impl AuthCloudService {
             .or_else(|| manifest.get("core_exe_size_bytes"))
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
+        if expected_size == 0 || expected_sha.len() != 64 || !expected_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("更新清单缺少有效的文件大小或 SHA-256 校验值。".into());
+        }
+        if !dl_url.starts_with("https://") {
+            return Err("自动更新需要 HTTPS 下载地址。".into());
+        }
 
         emit_prog(
             "downloading",
@@ -849,7 +861,10 @@ impl AuthCloudService {
             return Err(format!("下载安装包返回异常 HTTP {}", resp.status().as_u16()));
         }
 
-        let total_bytes = resp.content_length().unwrap_or(expected_size).max(1);
+        if resp.url().scheme() != "https" || resp.content_length().is_some_and(|n| n != expected_size) {
+            return Err("安装包下载地址或文件长度与更新要求不符。".into());
+        }
+        let total_bytes = expected_size;
         let total_mb = total_bytes as f64 / (1024.0 * 1024.0);
 
         let safe_ver: String = target_ver
@@ -857,9 +872,7 @@ impl AuthCloudService {
             .map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' })
             .collect();
         let dst_path = std::env::temp_dir().join(format!("PoE2Lab_Overlay_Setup_v{safe_ver}.exe"));
-        let tmp_path = std::env::temp_dir().join(format!("PoE2Lab_Overlay_Setup_v{safe_ver}.part"));
-
-        let mut file = std::fs::File::create(&tmp_path)
+        let mut file = tempfile::NamedTempFile::new()
             .map_err(|e| format!("无法创建临时安装包文件：{e}"))?;
         let mut hasher = Sha256::new();
         let mut downloaded: u64 = 0;
@@ -870,6 +883,9 @@ impl AuthCloudService {
             .await
             .map_err(|e| format!("下载流中断：{e}"))?
         {
+            if chunk.len() as u64 > expected_size - downloaded {
+                return Err("下载内容超出更新清单声明的大小。".into());
+            }
             file.write_all(&chunk)
                 .map_err(|e| format!("写入安装包失败：{e}"))?;
             hasher.update(&chunk);
@@ -891,7 +907,6 @@ impl AuthCloudService {
             }
         }
         file.flush().map_err(|e| format!("刷新安装包磁盘缓存失败：{e}"))?;
-        drop(file);
 
         emit_prog(
             "verifying",
@@ -901,15 +916,11 @@ impl AuthCloudService {
             "正在校验 SHA-256 签名完整性...",
         );
         let actual_sha = format!("{:x}", hasher.finalize());
-        if !expected_sha.is_empty() && actual_sha != expected_sha {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(format!(
-                "安装包完整性校验失败（SHA-256 不匹配），请重试或通过官网手动下载。"
-            ));
+        if downloaded != expected_size || actual_sha != expected_sha {
+            return Err("安装包大小或 SHA-256 校验失败，请重试或通过官网手动下载。".into());
         }
 
-        let _ = std::fs::remove_file(&dst_path);
-        std::fs::rename(&tmp_path, &dst_path)
+        file.persist(&dst_path)
             .map_err(|e| format!("准备安装包失败：{e}"))?;
 
         emit_prog(

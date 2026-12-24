@@ -1,16 +1,28 @@
 import { useEffect, useState } from 'preact/hooks';
 import {
   api,
-  buildDefaultTiersForTheme,
   FILTER_PRESETS_DEFAULT,
-  VOICE_PACKS_DEFAULT,
+  FILTER_THEMES_DEFAULT,
+  isTauriRuntime,
+  patchGameDir,
 } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
+import { isVoicePack, useFilterAppearance } from '../pages/workshop/filterAppearance';
+import { FilterTierPicker } from './FilterTierPicker';
+import { LootGroundPreview } from './LootGroundPreview';
+import { usePatchConfirmation } from './PatchConfirmation';
 import { SegmentedControl, ToggleSwitch } from './UiKit';
-import { IconCheck, IconClose, IconGlobe, IconKey, IconRocket, IconVolume } from './Icons';
-import type { FilterPresetId, GameInstallation, Realm } from '../types/ipc';
+import { IconCheck, IconClose, IconGlobe, IconKey, IconRocket } from './Icons';
+import type { FilterPresetId, GameInstallation, IconStrategy, Realm } from '../types/ipc';
 
 export function OnboardingWizard() {
+  // App keeps the wizard mounted. Start a fresh draft on every open, so a
+  // cancelled setup cannot shadow settings saved later in the Pro editor.
+  const { onboardingOpen, config } = useAppStore();
+  return onboardingOpen && config ? <WizardForm /> : null;
+}
+
+function WizardForm() {
   const {
     config,
     auth,
@@ -45,22 +57,40 @@ export function OnboardingWizard() {
   // Step 3: One-click setup
   const [patchPreset, setPatchPreset] = useState<'standard_full' | 'zh_only' | 'cn_zero_rename_v3'>('standard_full');
   const [installPatch, setInstallPatch] = useState(true);
-  const [filterPreset, setFilterPreset] = useState<FilterPresetId>('speed_farm');
-  const [voicePack, setVoicePack] = useState('xinglan_sweet');
-  const [enableTicker, setEnableTicker] = useState(true);
+  const { preset: filterPreset, setPreset: setFilterPreset, appearance, updateAppearance, savedConfig } =
+    useFilterAppearance(config);
+  const [activeTierKey, setActiveTierKey] = useState('t0_mirror_divine');
+  const [enableTicker, setEnableTicker] = useState(config?.live_price_ticker?.enabled ?? true);
+  const [savingFilter, setSavingFilter] = useState(false);
   const [applying, setApplying] = useState(false);
+  const busy = savingFilter || applying;
   const [deployStage, setDeployStage] = useState('');
+  const { runPatch, stage, confirmation } = usePatchConfirmation(`${onboardingOpen}:${realm}:${gameDir}`);
 
   useEffect(() => {
     if (!onboardingOpen || !config) return;
     const r: Realm = config.realm === 'cn' ? 'cn' : 'global';
     setRealm(r);
-    setGameDir(r === 'cn' ? config.poe2_game_dir_cn || config.poe2_game_dir : config.poe2_game_dir_global || config.poe2_game_dir);
+    setGameDir(patchGameDir(config, r));
+    setDirRealmHint('');
     setPatchPreset(r === 'cn' ? 'cn_zero_rename_v3' : 'standard_full');
     scanDirs();
   }, [onboardingOpen]);
 
-  if (!onboardingOpen) return null;
+  useEffect(() => {
+    if (!onboardingOpen || gameDir || step !== 1) return;
+    const preferred = installs.find((i) => i.realm === realm);
+    if (preferred) {
+      setGameDir(preferred.path);
+      setDirRealmHint(preferred.realm);
+      setDirLauncherLabel(preferred.launcher_label || preferred.launcher || '');
+      setDirStorageMode(preferred.storage_mode || '');
+    }
+  }, [installs, realm]);
+
+  useEffect(() => {
+    setPatchPreset(realm === 'cn' ? 'cn_zero_rename_v3' : 'standard_full');
+  }, [realm]);
 
   const activeCookie = realm === 'cn' ? config?.cn_poesessid : config?.global_poesessid;
   const hasCookie = Boolean(activeCookie && activeCookie.trim().length >= 16);
@@ -68,15 +98,7 @@ export function OnboardingWizard() {
   async function scanDirs() {
     setScanning(true);
     try {
-      const list = await api.detectGameInstallations();
-      setInstalls(list);
-      const preferred = list.find((i) => i.realm === realm) || list[0];
-      if (preferred && !gameDir) {
-        setGameDir(preferred.path);
-        setDirRealmHint(preferred.realm);
-        setDirLauncherLabel(preferred.launcher_label || preferred.launcher || '');
-        setDirStorageMode(preferred.storage_mode || '');
-      }
+      setInstalls(await api.detectGameInstallations());
     } finally {
       setScanning(false);
     }
@@ -134,84 +156,72 @@ export function OnboardingWizard() {
     }
   }
 
+  async function saveFilterSettings() {
+    if (busy) return;
+    if (!isTauriRuntime()) return pushToast('请使用桌面客户端保存过滤设置。', 'err');
+    setSavingFilter(true);
+    try {
+      if (await patchConfig(savedConfig)) pushToast('已保存过滤档位、图标和音效。尚未安装到游戏。', 'ok');
+    } finally {
+      setSavingFilter(false);
+    }
+  }
+
   async function finishWizard() {
+    if (busy) return;
+    if (!isTauriRuntime()) return pushToast('请使用桌面客户端进行安装。', 'err');
     setApplying(true);
     try {
-      // Step A: Save base realm & filter preferences first (without spawning overlay mid-deploy)
+      // The patch workflow needs the realm and game directory, not the filter draft.
       setDeployStage('1/3 正在保存基础配置与区服目录...');
-      const basePatch: Record<string, any> = {
-        realm,
-        filter_preset_id: filterPreset,
-        filter_voice_pack: voicePack,
-      };
+      const basePatch: Record<string, any> = { realm };
       if (gameDir.trim()) {
         basePatch.poe2_game_dir = gameDir.trim();
         if (realm === 'cn') basePatch.poe2_game_dir_cn = gameDir.trim();
         else basePatch.poe2_game_dir_global = gameDir.trim();
       }
-      await patchConfig(basePatch);
+      const saved = await patchConfig(basePatch);
+      if (!saved) return;
 
       // Step B: Optionally install client patch bundle with game-running safety guard
       if (installPatch) {
         if (gameDir.trim()) {
-          setDeployStage('2/3 正在检查游戏进程并编译客户端补丁...');
-          const running = await api.checkPoe2Running(gameDir.trim());
-          if (running?.running) {
-            pushToast(
-              `检测到游戏正在运行 (${running.matched_processes.join(', ')})，请先关闭游戏，或取消勾选「同时安装客户端补丁套餐」后再继续。`,
-              'err',
-            );
-            return;
-          }
-          const patchRes = await api.patchApplyBundle(
-            gameDir.trim(),
-            patchPreset,
-            config?.price_patch_options || {},
+          setDeployStage('2/3 正在检查客户端补丁…');
+          const patchRes = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · 安装客户端补丁`, (token) =>
+            api.patchApplyBundle(gameDir.trim(), patchPreset, saved.price_patch_options || {}, token),
           );
-          if (patchRes?.ok === false) {
+          if (!patchRes) return;
+          if (!patchRes.ok) {
             pushToast(patchRes.error || patchRes.message || '客户端补丁安装未完成，请检查游戏目录。', 'err');
             return;
           }
         } else {
-          pushToast('未填写游戏目录，已跳过客户端补丁并继续安装掉落过滤与女声音效。', 'info');
+          pushToast('未填写游戏目录，已跳过客户端补丁并继续安装掉落过滤器。', 'info');
         }
       }
 
-      // Step C: Compile & install official filter + 112 female voice MP3s (runs off UI thread)
-      setDeployStage(
-        installPatch
-          ? '3/3 正在安装掉落过滤规则与女声音效包...'
-          : '2/3 正在安装掉落过滤规则与女声音效包...',
-      );
-      await api.filterInstallToGame({
-        request: {
-          preset: filterPreset,
-          appearance: {
-            theme: 'obsidian_gold',
-            box_size_preset: 'standard',
-            font_size_offset: 0,
-            font_size_min_floor: 24,
-            jackpot_boost: 0,
-            icon_strategy: 'all',
-            voice_pack_id: voicePack,
-            sound_volume: 260,
-            compat_price_patch: true,
-            tiers: buildDefaultTiersForTheme('obsidian_gold'),
-          },
-        },
+      setDeployStage('3/3 正在安装掉落过滤器与所选音效…');
+      const filterRes = await api.filterInstallToGame({
+        request: { preset: filterPreset, appearance },
         filename: `PoE2Lab_${filterPreset}.filter`,
-        installVoicePack: true,
+        installVoicePack: isVoicePack(appearance.voice_pack_id) && appearance.sound_volume > 0,
       });
+      if (!filterRes?.ok) {
+        pushToast(filterRes?.message || filterRes?.error || '过滤安装未完成。', filterRes?.cancelled ? 'info' : 'err');
+        return;
+      }
 
       // Step D: Mark onboarding completed & enable live price ticker cleanly at the very end
       setDeployStage('即将完成，正在同步物价浮窗...');
-      await patchConfig({
+      const completed = await patchConfig({
+        ...savedConfig,
         onboarding_completed: true,
         live_price_ticker: {
-          ...(config?.live_price_ticker || {}),
+          ...saved.live_price_ticker,
           enabled: enableTicker,
         },
       });
+      if (!completed) return;
       pushToast('全部配置已就绪，祝刷图爆神圣与魔镜！', 'ok');
       setOnboardingOpen(false);
     } catch (err: any) {
@@ -224,15 +234,17 @@ export function OnboardingWizard() {
 
   return (
     <div class="modal-backdrop">
+      {confirmation}
       <div class="modal-card" style={{ width: 'min(780px, 100%)' }}>
         <div class="panel-head">
           <div>
-            <h2 style={{ margin: 0, fontSize: 19 }}>欢迎使用 PoE2 Lab 3.0 · 3 步极速上手</h2>
+            <h2 style={{ margin: 0, fontSize: 19 }}>欢迎使用流放实验室 3.1 · 3 步极速上手</h2>
             <p class="panel-sub">完成目录识别、官方查价凭证与过滤语音配置后，直接进入游戏即享全部功能。</p>
           </div>
           <button
             type="button"
             class="win-ctrl-btn"
+            disabled={busy}
             title="暂跳过引导"
             onClick={() => {
               patchConfig({ onboarding_completed: true });
@@ -255,6 +267,7 @@ export function OnboardingWizard() {
               type="button"
               style={{ flex: 1, padding: '8px 10px', fontSize: 13 }}
               class={`segmented-item ${step === s.n ? 'active' : ''}`}
+              disabled={busy}
               onClick={() => setStep(s.n)}
             >
               {s.label}
@@ -277,6 +290,9 @@ export function OnboardingWizard() {
                     setDirRealmHint(hit.realm);
                     setDirLauncherLabel(hit.launcher_label || hit.launcher || '');
                     setDirStorageMode(hit.storage_mode || '');
+                  } else {
+                    setGameDir(patchGameDir(config, r));
+                    setDirRealmHint('');
                   }
                 }}
                 options={[
@@ -337,7 +353,7 @@ export function OnboardingWizard() {
                       ? '例如 D:\\WeGameApps\\rail_apps\\流放之路：降临(2002052)'
                       : '例如 D:\\SteamLibrary\\steamapps\\common\\Path of Exile 2 或 GGG / Epic 安装目录'
                   }
-                  onInput={(e) => setGameDir((e.target as HTMLInputElement).value)}
+                  onInput={(e) => { setGameDir((e.target as HTMLInputElement).value); setDirRealmHint(''); }}
                 />
                 <button type="button" class="btn" onClick={pickGameFolder}>
                   浏览...
@@ -540,7 +556,7 @@ export function OnboardingWizard() {
                 返回上一步
               </button>
               <button type="button" class="btn btn-primary btn-lg" onClick={() => setStep(3)}>
-                下一步：选过滤与女声音效
+                下一步：选过滤、图标与音效
               </button>
             </div>
           </div>
@@ -553,67 +569,56 @@ export function OnboardingWizard() {
               <ToggleSwitch
                 checked={installPatch}
                 onChange={setInstallPatch}
+                disabled={busy}
                 label="同时安装客户端补丁套餐"
                 hint="不勾选可稍后在一键安装中心单独安装"
               />
               {installPatch && (
                 <SegmentedControl<'standard_full' | 'zh_only' | 'cn_zero_rename_v3'>
                   value={patchPreset}
-                  onChange={setPatchPreset}
+                  onChange={(preset) => { if (!busy) setPatchPreset(preset); }}
                   options={[
-                    { value: 'standard_full', label: '标准全能（汉化+物价+玩法）' },
-                    { value: 'zh_only', label: '纯净汉化' },
-                    { value: 'cn_zero_rename_v3', label: '国服零改名查价版' },
+                    { value: 'standard_full', label: realm === 'cn' ? '标准全能（物价+玩法）' : '标准全能（汉化+物价+玩法）' },
+                    realm === 'cn'
+                      ? { value: 'cn_zero_rename_v3', label: '国服零改名查价版' }
+                      : { value: 'zh_only', label: '纯净汉化' },
                   ]}
                 />
               )}
             </div>
 
-            <div class="grid-2">
-              <div class="field">
-                <div class="field-label">直用掉落过滤档位</div>
-                <select
-                  class="select"
-                  value={filterPreset}
-                  onChange={(e) => setFilterPreset((e.target as HTMLSelectElement).value as FilterPresetId)}
-                >
-                  {FILTER_PRESETS_DEFAULT.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div class="field">
-                <div class="field-label">5 套原创女声音效</div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <select
-                    class="select"
-                    value={voicePack}
-                    onChange={(e) => setVoicePack((e.target as HTMLSelectElement).value)}
-                  >
-                    {VOICE_PACKS_DEFAULT.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
+            <fieldset class="grid-2" disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+              <div class="field" style={{ gap: 10 }}>
+                <label class="field">
+                  <span class="field-label">掉落过滤严格度</span>
+                  <select class="select" value={filterPreset}
+                    onChange={e => setFilterPreset(e.currentTarget.value as FilterPresetId)}>
+                    {FILTER_PRESETS_DEFAULT.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
-                  <button
-                    type="button"
-                    class="btn"
-                    title="试听神圣石掉落语音"
-                    onClick={() => api.filterAuditionVoiceCue(voicePack, 'poe2lab_divine')}
-                  >
-                    <IconVolume size={15} /> 试听
-                  </button>
+                </label>
+                <div class="field">
+                  <div class="field-label">小地图图标策略</div>
+                  <SegmentedControl<IconStrategy> value={appearance.icon_strategy}
+                    onChange={icon_strategy => updateAppearance({ icon_strategy })}
+                    options={[
+                      { value: 'all', label: '全开' }, { value: 'mid_high', label: '中高价' },
+                      { value: 'jackpot_only', label: '仅大货' }, { value: 'none', label: '关闭' },
+                    ]} />
                 </div>
+                <p class="panel-sub">沿用「{FILTER_THEMES_DEFAULT.find(t => t.id === appearance.theme)?.name}」和已保存的分档设置。点击下方预览可切换档位。</p>
               </div>
-            </div>
+              <FilterTierPicker appearance={appearance} updateAppearance={updateAppearance}
+                tierKey={activeTierKey} onSelectTier={setActiveTierKey} />
+            </fieldset>
+            <LootGroundPreview tiers={appearance.tiers} boxSize={appearance.box_size_preset}
+              iconStrategy={appearance.icon_strategy} fontOffset={appearance.font_size_offset}
+              fontFloor={appearance.font_size_min_floor} jackpotBoost={appearance.jackpot_boost}
+              selectedTierKey={activeTierKey} onSelectTier={busy ? undefined : setActiveTierKey} />
 
             <ToggleSwitch
               checked={enableTicker}
               onChange={setEnableTicker}
+              disabled={busy}
               label="开启常驻透明物价条（仅在游戏前台显示，默认鼠标穿透）"
               hint="刷图时屏幕边缘实时展示神圣石、混沌石、预兆与大货行情"
             />
@@ -632,7 +637,7 @@ export function OnboardingWizard() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
                   <span style={{ color: 'var(--gold)', fontWeight: 600 }}>
-                    {deployStage || '正在后台部署配置...'}
+                    {stage || deployStage || '正在后台部署配置...'}
                   </span>
                   {patchProgress && installPatch && (
                     <span class="tabular" style={{ color: 'var(--text-2)' }}>
@@ -654,11 +659,14 @@ export function OnboardingWizard() {
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 6 }}>
-              <button type="button" class="btn" onClick={() => setStep(2)} disabled={applying}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10, marginTop: 6 }}>
+              <button type="button" class="btn" onClick={() => setStep(2)} disabled={busy}>
                 返回上一步
               </button>
-              <button type="button" class="btn btn-primary btn-lg" onClick={finishWizard} disabled={applying}>
+              <button type="button" class="btn" onClick={saveFilterSettings} disabled={busy}>
+                {savingFilter ? '保存中…' : '仅保存过滤设置'}
+              </button>
+              <button type="button" class="btn btn-primary btn-lg" onClick={finishWizard} disabled={busy}>
                 <IconRocket size={16} />
                 {applying ? '正在一键部署配置...' : '一键应用并进入流放实验室'}
               </button>

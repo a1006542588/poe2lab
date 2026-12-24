@@ -19,10 +19,12 @@ function calcDisplayFontPx(
   offset: number,
   isJackpot: boolean,
   jackpotBoost: number,
+  floor: number,
 ): number {
   const delta =
-    boxPreset === 'compact' ? -4 : boxPreset === 'comfort_large' ? 4 : boxPreset === 'elder_xl' ? 9 : 0;
-  const raw = Math.max(18, Math.min(45, baseSize + delta + offset + (isJackpot ? jackpotBoost : 0)));
+    boxPreset === 'compact' ? -4 : boxPreset === 'comfort_large' ? 4 : boxPreset === 'elder_xl' ? 10 : 0;
+  const raw = Math.min(45, Math.max(boxPreset === 'elder_xl' ? 42 : 18, floor,
+    baseSize + delta + offset + (isJackpot ? jackpotBoost : 0)));
   // Map PoE2 18..45 scale cleanly to desktop preview 11..21px
   return Math.round(9 + ((raw - 18) / 27) * 12);
 }
@@ -33,6 +35,7 @@ export function LootGroundPreview({
   iconStrategy,
   fontOffset = 0,
   jackpotBoost = 0,
+  fontFloor = 24,
   selectedTierKey,
   onSelectTier,
   compact = false,
@@ -42,6 +45,7 @@ export function LootGroundPreview({
   iconStrategy: IconStrategy;
   fontOffset?: number;
   jackpotBoost?: number;
+  fontFloor?: number;
   selectedTierKey?: string;
   onSelectTier?: (tierKey: string) => void;
   compact?: boolean;
@@ -60,7 +64,7 @@ export function LootGroundPreview({
             (iconStrategy === 'jackpot_only' && drop.isJackpot));
         const showBeam = spec.beam_mode === 'permanent' || spec.beam_mode === 'temp';
         const beamHex = POE_EFFECT_HEX[spec.beam_color] || '#e6b86a';
-        const fontPx = calcDisplayFontPx(spec.font_size, boxSize, fontOffset, drop.isJackpot, jackpotBoost);
+        const fontPx = calcDisplayFontPx(spec.font_size, boxSize, fontOffset, drop.isJackpot, jackpotBoost, fontFloor);
         const isSelected = selectedTierKey === drop.tierKey;
 
         return (

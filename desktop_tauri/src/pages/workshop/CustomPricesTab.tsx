@@ -1,49 +1,78 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api/tauri';
 import { useAppStore } from '../../state/appStore';
+import { marketInfo, quoteInfo, useRealmMarket } from '../../state/realmMarket';
 import { formatShortPrice, SegmentedControl, ToggleSwitch } from '../../components/UiKit';
-import type { Realm, RealmCustomPrices } from '../../types/ipc';
+import type { MarketItemRow, MarketUpdatedPayload, Realm, RealmCustomPrices } from '../../types/ipc';
 
 const CATEGORIES = [
-  { key: 'Currency', label: '通货 (Currency)' },
-  { key: 'Omen', label: '预兆 (Omen)' },
-  { key: 'Tablet', label: '碑牌 (Tablet)' },
-  { key: 'Unique', label: '暗金 (Unique)' },
-  { key: 'Expedition', label: '炸坟 (Expedition)' },
+  { key: 'Currency', label: '通货' },
+  { key: 'Omen', label: '预兆' },
+  { key: 'Tablet', label: '先驱碑牌' },
+  { key: 'Unique', label: '传奇暗金' },
+  { key: 'Expedition', label: '先祖炸坟' },
 ];
 
 export function CustomPricesTab() {
-  const { config, market, pushToast } = useAppStore();
-  const [editRealm, setEditRealm] = useState<Realm>(config?.realm === 'cn' ? 'cn' : 'global');
+  const { config } = useAppStore();
+  return config && <PriceEditor key={config.realm} realm={config.realm} />;
+}
+
+function PriceEditor({ realm }: { realm: Realm }) {
+  const [editRealm, setEditRealm] = useState<Realm>(realm);
+  return <RealmEditor key={editRealm} editRealm={editRealm} onChange={setEditRealm} />;
+}
+
+function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (realm: Realm) => void }) {
+  const { config, pushToast } = useAppStore();
+  const { market, accept } = useRealmMarket(editRealm);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [draftVal, setDraftVal] = useState<Record<string, string>>({});
   const [draftUnit, setDraftUnit] = useState<Record<string, 'D' | 'C' | 'E'>>({});
 
   const cp: RealmCustomPrices = config?.price_patch_options?.custom_prices?.[editRealm] || {
-    enabled: editRealm === 'cn',
-    de_rate: editRealm === 'cn' ? 210 : 186,
-    dc_rate: editRealm === 'cn' ? 70 : 62,
+    enabled: false,
+    de_rate: 0,
+    dc_rate: 0,
     global_mult: 1.0,
     category_mults: {},
     items: {},
     updated_at: 0,
   };
 
-  async function saveConfig(next: RealmCustomPrices) {
-    await api.updateCustomPricesConfig(editRealm, next);
-    pushToast('自定义汇率与倍率已保存，实时物价浮窗已 0ms 同步刷新！', 'ok');
+  async function save(write: () => Promise<MarketUpdatedPayload>, message: string, itemKey?: string) {
+    if (saving) return;
+    setSaving(true);
+    const prefix = editRealm === 'cn' ? '国服' : '国际服';
+    try {
+      const result = await write();
+      if (result?.realm !== editRealm) throw new Error('返回的区服与编辑区服不一致，请重新读取配置。');
+      accept(result);
+      if (itemKey) {
+        setDraftVal((prev) => { const next = { ...prev }; delete next[itemKey]; return next; });
+        setDraftUnit((prev) => { const next = { ...prev }; delete next[itemKey]; return next; });
+      }
+      pushToast(`${prefix}：${message}${result.available ? '' : '（暂无参考行情）'}`, 'ok');
+    } catch (err) {
+      pushToast(`${prefix}保存失败：${String(err)}`, 'err');
+    } finally {
+      setSaving(false);
+    }
   }
 
-  async function saveSingleItem(nameEn: string, nameCn: string, category: string) {
-    const raw = draftVal[nameEn];
+  function saveConfig(next: RealmCustomPrices) {
+    return save(() => api.updateCustomPricesConfig(editRealm, next), '已保存汇率与倍率设置。');
+  }
+
+  function saveSingleItem(nameEn: string, nameCn: string, category: string, raw: string, unit: 'D' | 'C' | 'E') {
     if (raw === undefined || raw.trim() === '') return;
     const val = Number(raw);
     if (!Number.isFinite(val) || val < 0) {
       pushToast('请输入有效数字（输入 0 代表在物价标签中隐藏该物品）', 'err');
       return;
     }
-    const unit = draftUnit[nameEn] || 'D';
-    await api.updateCustomPrice(editRealm, nameEn, {
+    return save(() => api.updateCustomPrice(editRealm, nameEn, {
       value: val,
       unit,
       name_cn: nameCn,
@@ -51,16 +80,16 @@ export function CustomPricesTab() {
       category,
       custom: true,
       updated_at: Math.floor(Date.now() / 1000),
-    });
-    pushToast(`已更新「${nameCn}」定价为 ${val === 0 ? '隐藏(0)' : `${val} ${unit}`}，浮窗已同步！`, 'ok');
+    }), `已保存「${nameCn}」定价：${val === 0 ? '隐藏' : `${val} ${unit}`}`, nameEn);
   }
 
-  async function resetSingleItem(nameEn: string, nameCn: string) {
-    await api.updateCustomPrice(editRealm, nameEn, null);
-    pushToast(`已恢复「${nameCn}」为服务器实时参考价`, 'info');
+  function resetSingleItem(nameEn: string, nameCn: string) {
+    return save(() => api.updateCustomPrice(editRealm, nameEn, null), `已移除「${nameCn}」单品定价。`, nameEn);
   }
 
-  const allItems = market?.items || [];
+  const allItems: MarketItemRow[] = market?.available ? market.items : Object.entries(cp.items || {}).map(([key, item]) => ({
+    name_en: key, name_cn: item.name_cn || key, category: item.category, divine: 0, chaos: 0, exalted: 0,
+  }));
   const filtered = allItems.filter(
     (it) =>
       !search.trim() ||
@@ -70,18 +99,18 @@ export function CustomPricesTab() {
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <fieldset disabled={saving} style={{ display: 'flex', flexDirection: 'column', gap: 16, border: 0, margin: 0, padding: 0, minWidth: 0 }}>
       <section class="panel panel-gold">
         <div class="panel-head">
           <div>
             <h3 class="panel-title">自定义物价汇率与 4 层叠加定价引擎</h3>
             <p class="panel-sub">
-              优先级：单品固定价 &gt; 品类倍率 &gt; 基准汇率/全局倍率 &gt; 实时参考价。保存后 0ms 同步推送至常驻物价条与行情看板。
+              优先级：单品固定价 &gt; 品类倍率 &gt; 基准汇率/全局倍率 &gt; 参考价。仅修改所选区服。
             </p>
           </div>
           <SegmentedControl<Realm>
             value={editRealm}
-            onChange={setEditRealm}
+            onChange={onChange}
             options={[
               { value: 'cn', label: '腾讯国服定价表' },
               { value: 'global', label: '国际服定价表' },
@@ -173,7 +202,7 @@ export function CustomPricesTab() {
         <div class="panel-head">
           <div>
             <h3 class="panel-title">全库单品秒改价（输入 0 可屏蔽标价）</h3>
-            <p class="panel-sub">支持中文、英文或分类关键词瞬间过滤，修改即刻生效。</p>
+            <p class="panel-sub">{marketInfo(market)}{!market?.available && ' · 仅显示已保存的自定义配置'}</p>
           </div>
           <input
             class="input"
@@ -207,11 +236,15 @@ export function CustomPricesTab() {
                       <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{it.name_en}</div>
                     </td>
                     <td style={{ color: 'var(--text-2)' }}>{it.category || '--'}</td>
-                    <td class="tabular" style={{ fontWeight: 700, color: it.suppressed ? 'var(--text-3)' : 'var(--gold)' }}>
-                      {formatShortPrice(it)}
+                    <td class="tabular" title={quoteInfo(it)} style={{ fontWeight: 700, color: it.suppressed ? 'var(--text-3)' : 'var(--gold)' }}>
+                      {market?.available ? formatShortPrice(it) : '--'}
                     </td>
                     <td style={{ fontSize: 12, color: it.is_custom ? 'var(--cyan)' : 'var(--text-3)' }}>
-                      {it.price_source === 'custom_item' ? '单品自定' : it.is_custom ? '汇率/倍率' : '实时参考'}
+                      {!market?.available ? '已保存配置' : it.price_source === 'custom_item'
+                        ? '单品自定'
+                        : it.is_custom
+                        ? '汇率/倍率'
+                        : quoteInfo(it) || '参考价'}
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
@@ -242,7 +275,7 @@ export function CustomPricesTab() {
                         <button
                           type="button"
                           class="btn btn-sm btn-primary"
-                          onClick={() => saveSingleItem(it.name_en, it.name_cn, it.category || 'Currency')}
+                          onClick={() => saveSingleItem(it.name_en, it.name_cn, it.category || 'Currency', curV, curU)}
                         >
                           保存
                         </button>
@@ -264,6 +297,6 @@ export function CustomPricesTab() {
           </table>
         </div>
       </section>
-    </div>
+    </fieldset>
   );
 }

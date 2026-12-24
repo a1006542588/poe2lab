@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
+import { hasRates, marketInfo } from '../state/realmMarket';
 import { SegmentedControl } from './UiKit';
 import {
   IconBook,
@@ -31,7 +32,7 @@ const QUICK_HOTKEYS: Array<{
   { key: 'hud_lock', fallback: 'Alt+L', label: '锁定/解锁穿透', desc: '切换透明浮窗鼠标穿透，防止刷图误触' },
   { key: 'hideout', fallback: 'F5', label: '一键回藏身处', desc: '游戏内自动发送 /hideout', cmd: '/hideout' },
   { key: 'reload_filter', fallback: 'F6', label: '一键重载过滤', desc: '游戏内自动发送 /reloaditemfilter', cmd: '/reloaditemfilter' },
-  { key: 'toggle_show', fallback: 'F9', label: '隐藏/呼出主窗口', desc: '随时收起到托盘或切回主控台' },
+  { key: 'toggle_show', fallback: 'F9', label: '隐藏/呼出主窗口', desc: '主窗口在前台时收起，否则呼出；桌面可点托盘图标' },
 ];
 
 export function TopBar() {
@@ -74,27 +75,23 @@ export function TopBar() {
   const hasCookie = Boolean(activeCookie && activeCookie.trim().length >= 16);
   const hookAlive = Boolean(hotkeyStats?.dll_loaded && (hotkeyStats?.stats?.hook_alive ?? 1) !== 0);
 
-  const d2e = market?.d2e ?? (realm === 'cn' ? 210 : 186);
-  const d2c = market?.d2c ?? (realm === 'cn' ? 70 : 62);
-  const c2e = d2c > 0 ? (d2e / d2c).toFixed(1) : '3.0';
-
   const username = auth?.authenticated ? auth.user?.username || config?.auth_username : '';
   const textQuota = auth?.quota?.text_remaining ?? 0;
   const visionQuota = auth?.quota?.vision_remaining ?? 0;
 
   const handleRealmChange = async (nextRealm: Realm) => {
     if (nextRealm === realm) return;
-    await patchConfig({ realm: nextRealm });
-    pushToast(`已切换至${nextRealm === 'cn' ? '腾讯国服 (CN)' : '国际服 (Global)'}`, 'ok');
+    const saved = await patchConfig({ realm: nextRealm });
+    if (saved?.realm === nextRealm) pushToast(`已切换至${nextRealm === 'cn' ? '腾讯国服' : '国际服'}`, 'ok');
   };
 
   return (
     <header class="topbar" data-tauri-drag-region>
       <div class="topbar-left" data-tauri-drag-region>
         <div class="brand-mark" data-tauri-drag-region>
-          <div class="brand-emblem">P2</div>
+          <div class="brand-emblem">流</div>
           <div class="brand-title">
-            PoE2 Lab<span class="brand-ver">3.0</span>
+            流放实验室<span class="brand-ver">3.1</span>
           </div>
         </div>
 
@@ -102,8 +99,8 @@ export function TopBar() {
           value={realm}
           onChange={handleRealmChange}
           options={[
-            { value: 'global', label: '国际服 Global' },
-            { value: 'cn', label: '腾讯国服 CN' },
+            { value: 'global', label: '国际服' },
+            { value: 'cn', label: '腾讯国服' },
           ]}
         />
       </div>
@@ -113,32 +110,36 @@ export function TopBar() {
           type="button"
           class={`top-pill ${username ? 'gold' : ''}`}
           onClick={() => setLoginModalOpen(true)}
-          title="登录流放实验室账号同步云端配置与 AI 额度"
+          title={
+            username
+              ? `已登录 ${username} · AI 额度 ${textQuota} 文字 / ${visionQuota} 识图`
+              : '登录流放实验室账号同步云端配置与 AI 额度'
+          }
         >
-          <IconUser size={13} />
-          {username ? (
-            <span class="tabular">
-              {username} · AI {textQuota}/{visionQuota}
-            </span>
-          ) : (
-            <span>登录账号</span>
-          )}
+          <IconUser size={12} />
+          <span class="tabular" style={{ maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {username ? username : '登录'}
+          </span>
         </button>
 
         <button
           type="button"
           class={`top-pill ${hasCookie ? 'ok' : 'warn'}`}
           onClick={() => startOneClickPoesessid(realm)}
-          title={hasCookie ? 'POESESSID 已就绪，点击可重新一键登录刷新' : '点击打开官方市集窗口自动提取 POESESSID'}
+          title={
+            hasCookie
+              ? '官方市集查价凭证 (POESESSID) 已就绪，点击可重新一键登录刷新'
+              : '点击打开官方市集窗口自动提取查价凭证 (POESESSID)'
+          }
         >
           <span class={`dot ${hasCookie ? 'dot-ok' : 'dot-warn'}`} />
-          <IconKey size={13} />
+          <IconKey size={12} />
           <span>
             {poesessidWaitingRealm === realm
-              ? '等待登录捕获中...'
+              ? '捕获中...'
               : hasCookie
-              ? 'POESESSID 已绑定'
-              : '一键绑定 POESESSID'}
+              ? '凭证已绑'
+              : '绑定凭证'}
           </span>
         </button>
 
@@ -146,17 +147,20 @@ export function TopBar() {
           type="button"
           class="top-pill tabular"
           onClick={() => api.toggleOverlayWindow('watchlist_overlay')}
-          title="点击打开/隐藏多物品实时行情看板 (Alt+M)"
+          title={`${marketInfo(market)} · 点击打开/隐藏多物品行情看板 (Alt+M)`}
         >
-          <span style={{ color: 'var(--gold)' }}>1D = {Math.round(d2e)}E</span>
-          <span style={{ opacity: 0.45 }}>·</span>
-          <span style={{ color: 'var(--cyan)' }}>1C = {c2e}E</span>
+          {hasRates(market) ? <>
+            {market.stale && <span>旧缓存</span>}
+            <span style={{ color: 'var(--gold)' }}>1神={Math.round(market.d2e)}崇</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span style={{ color: 'var(--cyan)' }}>1混={(market.d2e / market.d2c).toFixed(1)}崇</span>
+          </> : <span>{market ? '暂无汇率' : '读取行情…'}</span>}
         </button>
       </div>
 
       <div class="topbar-right">
         {/* Prominent Interactive Global Hotkeys Cheat-Sheet Pill */}
-        <div ref={hkWrapRef} style={{ position: 'relative' }}>
+        <div ref={hkWrapRef} style={{ position: 'relative', flexShrink: 0 }}>
           <button
             type="button"
             class={`top-pill ${hkOpen ? 'gold' : ''}`}
@@ -166,10 +170,10 @@ export function TopBar() {
               fontWeight: 600,
             }}
             onClick={() => setHkOpen((v) => !v)}
-            title="查看全部游戏内全局快捷键，支持一键测试呼出浮窗"
+            title={`查看全部游戏内全局快捷键（查价 ${config?.hotkeys?.price_check || 'Ctrl+D'}），支持一键呼出浮窗`}
           >
             <span class={`dot ${hookAlive ? 'dot-ok' : 'dot-warn'}`} />
-            <span>⌨ 快捷键 ({config?.hotkeys?.price_check || 'Ctrl+D'})</span>
+            <span>⌨ 快捷键</span>
           </button>
 
           {hkOpen && (
@@ -281,28 +285,26 @@ export function TopBar() {
           onClick={() => api.toggleOverlayWindow('market_overlay')}
           title="呼出游戏内中文市集浮窗 (Alt+S)"
         >
-          <IconSearch size={13} />
-          <span>Alt+S 市集</span>
+          <IconSearch size={12} />
+          <span>中文市集</span>
         </button>
 
         <button
           type="button"
-          class="top-pill"
+          class="top-pill top-pill-icon"
           onClick={openAffixEncyclopedia}
-          title="打开 PoE2 1.0 离线词缀与权重百科 (Ctrl+K)"
+          title="打开 1.0 离线词缀与权重百科 (Ctrl+K)"
         >
           <IconBook size={13} />
-          <span>Ctrl+K 词缀</span>
         </button>
 
         <button
           type="button"
-          class="top-pill"
+          class="top-pill top-pill-icon"
           onClick={() => setOnboardingOpen(true)}
-          title="重新打开 3 步新手配置向导"
+          title="重新打开 3 步新手配置引导"
         >
           <IconCompass size={13} />
-          <span>新手引导</span>
         </button>
 
         <button
@@ -326,10 +328,10 @@ export function TopBar() {
           {updateInfo?.has_update && <span class="dot dot-ok" />}
           <span>
             {checkingUpdate
-              ? '检测更新...'
+              ? '检测中'
               : updateInfo?.has_update
-              ? `⬆ 升级 v${updateInfo.latest_version}`
-              : `v${appVersion} 更新`}
+              ? `⬆ v${updateInfo.latest_version}`
+              : `v${appVersion}`}
           </span>
         </button>
 
@@ -353,8 +355,8 @@ export function TopBar() {
           <button
             type="button"
             class="win-ctrl-btn"
-            title="隐藏到系统托盘回游戏 (F9 随时呼出)"
-            onClick={() => api.windowControl('hide')}
+            title="隐藏到系统托盘（左键点击托盘图标恢复）"
+            onClick={() => api.windowControl('hide').catch((err) => pushToast(`收起主窗口失败：${String(err)}`, 'err'))}
           >
             <IconEyeOff size={13} />
           </button>

@@ -10,11 +10,12 @@
 
 特性：
 - 自动映射英文名 → 中文名（支持中/英文双语查询实时市价）
-- 本地持久化缓存 `output/wiki/poe_ninja_economy.json`（默认 4 小时刷新，离线零报错兜底）
+- 本地持久化缓存 `output/wiki/poe_ninja_economy.json`（默认 30 分钟刷新）
 """
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 import unicodedata
@@ -589,11 +590,18 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
         name_en = str(it.get("name_en") or "").strip()
         if not (name_cn or name_en):
             continue
-        div_val = float(it.get("divine") or 0.0)
-        ex_val = float(it.get("exalted") or (div_val * d2e if d2e > 0 else 0.0))
-        ch_val = float(it.get("chaos") or (div_val * d2c if d2c > 0 else 0.0))
-        if div_val <= 0 and ex_val > 0 and d2e > 0:
-            div_val = ex_val / d2e
+        div_val = max(0.0, _finite(it.get("divine")))
+        ex_val = max(0.0, _finite(it.get("exalted")))
+        ch_val = max(0.0, _finite(it.get("chaos")))
+        if not div_val:
+            if ex_val and d2e > 0:
+                div_val = ex_val / d2e
+            elif ch_val and d2c > 0:
+                div_val = ch_val / d2c
+        if not ex_val and d2e > 0:
+            ex_val = div_val * d2e
+        if not ch_val and d2c > 0:
+            ch_val = div_val * d2c
         entry: dict[str, Any] = {
             "name_cn": name_cn or name_en,
             "name_en": name_en,
@@ -633,6 +641,8 @@ def save_cn_market_cache(payload: dict[str, Any]) -> dict[str, Any]:
     now = int(time.time())
     snap: dict[str, Any] = {
         "provider": str(payload.get("provider") or "qq_trade").strip(),
+        "source_host": "poecurrency.top" if payload.get("source_host") == "poecurrency.top" else "",
+        "source_mode": payload.get("source_mode") if payload.get("source_mode") in ("public", "validated") else "",
         "source": str(payload.get("source") or "poe.game.qq.com (国服实盘同步)").strip(),
         "league": str(payload.get("league") or "瓦尔克拉斯征服者").strip(),
         "updated_at": now,
@@ -766,24 +776,35 @@ def _pick_default_league(idx_state: dict[str, Any]) -> tuple[str, list[str]]:
         if nm and nm.lower() != "standard" and not lg.get("hardcore") and not lg.get("isPrivate"):
             preferred = nm
             break
-    if preferred == "Standard":
-        # 如果当前处于赛季末，poe.ninja 会把上个最新赛季放在 oldEconomyLeagues[0]（或 indexed=True）
-        for lg in (idx_state.get("oldEconomyLeagues") or []):
-            if lg.get("indexed") and not lg.get("hardcore") and lg.get("name"):
-                preferred = str(lg["name"])
-                break
+    # Historical leagues are selectable explicitly, never the default for a new refresh.
     return preferred, candidates
 
 
-def _quote_units(data: dict) -> dict[str, float]:
+def _finite(value: Any) -> float:
+    try:
+        result = float(value)
+        return result if math.isfinite(result) else 0.0
+    except (ValueError, TypeError, OverflowError):
+        return 0.0
+
+
+def _quote_units(data: dict, known_rates: dict[str, float] | None = None) -> dict[str, float]:
     """上游在开服初期以崇高为基准，后续可能改用神圣。返回每单位基准可换的货币量。"""
     core = data.get('core') or {}
-    units = {k: float(v) for k, v in (core.get('rates') or {}).items() if v}
-    units[core.get('primary') or 'divine'] = 1.0
+    units = {k: n for k, v in (core.get('rates') or {}).items() if (n := _finite(v)) > 0}
+    primary = core.get('primary') or 'divine'
+    units[primary] = 1.0
     for item in data.get('lines') or []:
-        value = float(item.get('primaryValue') or 0)
+        if not isinstance(item, dict):
+            continue
+        value = _finite(item.get('primaryValue'))
         if item.get('id') in ('divine', 'exalted', 'chaos') and value > 0:
-            units[item['id']] = 1 / value
+            # A displayed primaryValue may be rounded; retain full-precision core rates.
+            units.setdefault(item['id'], _finite(1 / value))
+    # A non-currency category can omit the D rate while still specifying
+    # E or C as its primary. Only reuse a rate from this same refresh.
+    if "divine" not in units and known_rates and known_rates.get(primary, 0) > 0:
+        units["divine"] = 1 / known_rates[primary]
     return units
 
 
@@ -794,7 +815,7 @@ def _pick_stash_representative(api_type: str, group: list[dict[str, Any]]) -> di
     - Unique*：自动过滤 Runemastered / Runeforged 稀缺工艺变体，优先未腐化且挂单量最高的主流底材，
       杜绝 1 件 10D 符文师匠变体污染 460 件 1E 常规暗金估价。
     """
-    cands = [x for x in group if float(x.get("primaryValue") or 0.0) > 0]
+    cands = [x for x in group if _finite(x.get("primaryValue")) > 0]
     if not cands:
         return group[0]
     if api_type == "PrecursorTablets":
@@ -1070,8 +1091,15 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
     global _MEM_CACHE
     en_to_cn = _build_en_to_cn_map(db)
     idx_state = _http_get_json("https://poe.ninja/poe2/api/data/index-state")
+    if not league.strip() and not idx_state.get("economyLeagues"):
+        raise ValueError("poe.ninja 未返回当前赛季，已保留原缓存")
     default_league, available_leagues = _pick_default_league(idx_state)
     target_league = league.strip() or default_league
+    previous = load_poe_ninja_cache(db, auto_refresh=False)
+    had_complete_snapshot = len(previous.get("items") or []) >= 20
+    if (previous.get("league") != target_league
+            or previous.get("source") not in ("poe.ninja", "poe.ninja/poe2")):
+        previous = {}
 
     rates: dict[str, float] = {"divine": 1.0, "exalted": 0.0, "chaos": 0.0}
     all_items: list[dict[str, Any]] = []
@@ -1086,24 +1114,35 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
             data = _http_get_json(url, timeout=18.0)
         except Exception:
             continue
+        if not isinstance(data, dict) or not isinstance(data.get("lines"), list):
+            continue
         core = data.get("core") or {}
-        units = _quote_units(data)
+        units = _quote_units(data, rates)
         if units.get('divine', 0) <= 0:
             continue
         for key in ('exalted', 'chaos'):
             if not rates[key] and units.get(key):
                 rates[key] = units[key] / units['divine']
 
-        item_meta = {str(it.get("id") or ""): it for it in (data.get("items") or [])}
+        item_meta = {str(it.get("id") or ""): it for it in (data.get("items") or []) if isinstance(it, dict)}
         for core_it in (core.get("items") or []):
+            if not isinstance(core_it, dict):
+                continue
             cid = str(core_it.get("id") or "")
             if cid and cid not in item_meta:
                 item_meta[cid] = core_it
 
         for ln in (data.get("lines") or []):
+            if not isinstance(ln, dict):
+                continue
+            div_val = _finite(_finite(ln.get("primaryValue")) * units["divine"])
+            if div_val <= 0:
+                continue
             iid = str(ln.get("id") or "")
             meta = item_meta.get(iid) or {}
-            name_en = str(meta.get("name") or iid).strip()
+            name_en = str(meta.get("name") or ln.get("name") or iid).strip()
+            if iid in ("divine", "exalted", "chaos"):
+                name_en = f"{iid.title()} Orb"
             if not name_en:
                 continue
             key = (api_type, name_en.lower())
@@ -1111,11 +1150,9 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
                 continue
             seen_ids.add(key)
 
-            div_val = float(ln.get("primaryValue") or 0.0) * units['divine']
-            ex_val = round(div_val * rates['exalted'], 2)
-            ch_val = round(div_val * rates['chaos'], 2)
-            change_7d = float((ln.get("sparkline") or {}).get("totalChange") or 0.0)
-            vol_div = float(ln.get("volumePrimaryValue") or 0.0) * units['divine']
+            sp = ln.get("sparkline") or ln.get("sparkLine") or {}
+            change_7d = _finite(sp.get("totalChange")) if isinstance(sp, dict) else 0.0
+            vol_div = _finite(ln.get("volumePrimaryValue")) * units['divine']
             name_cn = translate_market_item_cn(name_en, en_to_cn)
 
             all_items.append({
@@ -1124,9 +1161,7 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
                 "name_cn": name_cn or name_en,
                 "category": cat_zh,
                 "api_type": api_type,
-                "divine": round(div_val, 4),
-                "chaos": ch_val,
-                "exalted": ex_val,
+                "divine": div_val,
                 "change_7d_pct": round(change_7d, 1),
                 "volume_div": round(vol_div, 1),
             })
@@ -1141,7 +1176,9 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
             data = _http_get_json(url, timeout=18.0)
         except Exception:
             continue
-        units = _quote_units(data)
+        if not isinstance(data, dict) or not isinstance(data.get("lines"), list):
+            continue
+        units = _quote_units(data, rates)
         div_unit = float(units.get("divine") or 0.0)
         if div_unit <= 0:
             continue
@@ -1151,6 +1188,9 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
 
         grouped: dict[str, list[dict[str, Any]]] = {}
         for ln in (data.get("lines") or []):
+            if not isinstance(ln, dict) or _finite(ln.get("primaryValue")) <= 0:
+                continue
+            ln = {**ln, "listingCount": max(0, int(_finite(ln.get("listingCount"))))}
             name_en = str(ln.get("name") or "").strip()
             if not name_en:
                 continue
@@ -1164,13 +1204,11 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
                 continue
             seen_ids.add(key)
 
-            div_val = float(best.get("primaryValue") or 0.0) * div_unit
+            div_val = _finite(_finite(best.get("primaryValue")) * div_unit)
             if div_val <= 0:
                 continue
-            ex_val = round(div_val * rates["exalted"], 2) if rates["exalted"] > 0 else 0.0
-            ch_val = round(div_val * rates["chaos"], 2) if rates["chaos"] > 0 else 0.0
             sp = best.get("sparkLine") or best.get("sparkline") or {}
-            change_7d = float(sp.get("totalChange") or 0.0)
+            change_7d = _finite(sp.get("totalChange")) if isinstance(sp, dict) else 0.0
             listings = int(best.get("listingCount") or 0)
             name_cn = translate_market_item_cn(name_en, en_to_cn)
 
@@ -1181,13 +1219,30 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
                 "base_type": str(best.get("baseType") or "").strip(),
                 "category": cat_zh,
                 "api_type": api_type,
-                "divine": round(div_val, 4),
-                "chaos": ch_val,
-                "exalted": ex_val,
+                "divine": div_val,
                 "change_7d_pct": round(change_7d, 1),
                 "volume_div": 0.0,
                 "listings": listings,
             })
+
+    # A failed refresh must not overwrite a healthy cache or advance its quote time.
+    old_items = previous.get("items") or []
+    if (not all_items or not rates["exalted"] or not rates["chaos"]
+            or (len(all_items) < 20 and had_complete_snapshot)):
+        if old_items:
+            _MEM_CACHE = {**previous, "stale": True, "cached_item_count": len(old_items)}
+            return _MEM_CACHE
+        raise ValueError("poe.ninja 未返回有效行情或完整汇率")
+
+    # Some categories omit one currency. Convert once all responses have supplied
+    # the rates, before rounding Divine values (cheap items can cost < 0.0001D).
+    for item in all_items:
+        div_val = item["divine"]
+        if item["id"] in rates:
+            div_val = 1.0 / rates[item["id"]]
+        item["exalted"] = round(div_val * rates["exalted"], 2)
+        item["chaos"] = round(div_val * rates["chaos"], 2)
+        item["divine"] = round(div_val, 8)
 
     # 补充 Divine Orb 基准行
     if not any(it["name_en"].lower() == "divine orb" for it in all_items):
@@ -1199,73 +1254,51 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
             "api_type": "Currency",
             "divine": 1.0,
             "chaos": round(rates["chaos"], 2),
-            "exalted": round(rates["exalted"], 1),
+            "exalted": round(rates["exalted"], 2),
             "change_7d_pct": 0.0,
             "volume_div": 0.0,
         })
 
-    # 仅在 poe.ninja 主采集成功后，按需从 poe2scout 同赛季补缺未收录条目（非致命、限时 12s、绝不覆盖 poe.ninja）
-    poe2scout_filled = 0
-    if len(all_items) >= 20 and rates["exalted"] > 0:
-        try:
-            existing_en_lower = {
-                str(it.get("name_en") or "").strip().lower()
-                for it in all_items
-                if it.get("name_en")
-            }
-            scout_items = _fetch_poe2scout_fallback_items(
-                target_league,
-                rates,
-                en_to_cn,
-                existing_en_lower,
-                timeout=10.0,
-            )
-            if scout_items:
-                all_items.extend(scout_items)
-                poe2scout_filled = len(scout_items)
-        except Exception:
-            pass
+    # Only carry forward same-league poe.ninja quotes. Preserve each missing
+    # item's own original timestamp even through multiple partial refreshes.
+    fresh_count = len(all_items)
+    present = {(it["api_type"], it["name_en"].lower()) for it in all_items}
+    for item in old_items:
+        key = (item.get("api_type"), str(item.get("name_en") or "").lower())
+        if key in present or item.get("price_source", "poe.ninja") not in ("poe.ninja", "poe.ninja/poe2"):
+            continue
+        if not any(_finite(item.get(k)) > 0 for k in ("divine", "exalted", "chaos")):
+            continue
+        all_items.append({
+            **item, "stale": True, "price_source": "poe.ninja",
+            "updated_at": item.get("updated_at", previous.get("updated_at_iso", "")),
+        })
+        present.add(key)
 
     # 行情自动同步只使用经济数据。职业占比沿用注明日期的快照。
     from server.meta_builds import load_meta_builds
     ranking = load_meta_builds().get("ranking")
     meta_builds_summary = [ranking] if ranking else []
 
+    now = int(time.time())
     snapshot = {
         "source": "poe.ninja/poe2",
         "league": target_league,
         "league_cn": translate_league_cn(target_league),
         "available_leagues": available_leagues,
         "available_leagues_cn": {lg: translate_league_cn(lg) for lg in available_leagues},
-        "updated_at": int(time.time()),
-        "updated_at_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "updated_at": now,
+        "updated_at_iso": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
         "rates": {
             "divine_to_exalted": round(rates["exalted"], 2),
             "divine_to_chaos": round(rates["chaos"], 2),
+            "chaos_to_exalted": round(rates["exalted"] / rates["chaos"], 4),
         },
         "item_count": len(all_items),
-        "poe2scout_filled": poe2scout_filled,
+        "cached_item_count": len(all_items) - fresh_count,
         "items": all_items,
         "meta_builds": meta_builds_summary,
     }
-    # 新赛季刚开服、poe.ninja 尚无完整市价（< 20 条）时，保留已有丰富市价并仅同步最新赛季列表与天梯，避免清空行情表
-    if len(all_items) < 20 and CACHE_PATH.exists():
-        try:
-            prev = _localize_cached_items(json.loads(CACHE_PATH.read_text(encoding="utf-8")), db)
-            if len(prev.get("items") or []) >= 20:
-                prev["available_leagues"] = available_leagues or prev.get("available_leagues") or []
-                prev["available_leagues_cn"] = {
-                    lg: translate_league_cn(lg) for lg in prev["available_leagues"]
-                }
-                if meta_builds_summary:
-                    prev["meta_builds"] = meta_builds_summary
-                prev["updated_at"] = int(time.time())
-                prev["updated_at_iso"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                CACHE_PATH.write_text(json.dumps(prev, ensure_ascii=False, indent=2), encoding="utf-8")
-                _MEM_CACHE = prev
-                return prev
-        except Exception:
-            pass
     CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     CACHE_PATH.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
     _MEM_CACHE = snapshot
@@ -1274,6 +1307,13 @@ def refresh_poe_ninja_cache(db: ModDatabase | None = None, league: str = "") -> 
 
 def _localize_cached_items(snap: dict[str, Any], db: ModDatabase | None = None) -> dict[str, Any]:
     """用最新全量中英文词典即时补齐缓存条目的中文名（涵盖 415 条通货/预兆/精华/骨头/灵魂核心/符文/催化剂/未雕刻宝石/血脉辅助）。"""
+    # Legacy versions could persist mixed-provider data under a poe.ninja header.
+    snap["items"] = [
+        it for it in snap.get("items") or []
+        if isinstance(it, dict) and it.get("price_source", "poe.ninja") in ("poe.ninja", "poe.ninja/poe2")
+    ]
+    snap["item_count"] = len(snap["items"])
+    snap.pop("poe2scout_filled", None)
     # 旧缓存把崇高基准写入 divine 列；只在两条基准行同时证实时修复一次。
     by_id = {v['id']: v for v in snap.get('items', []) if v.get('id') in ('divine', 'exalted')}
     divine = by_id.get('divine', {})
@@ -1283,8 +1323,15 @@ def _localize_cached_items(snap: dict[str, Any], db: ModDatabase | None = None) 
         for item in snap['items']:
             item['divine'] = round(item['divine'] / factor, 4)
             item['volume_div'] = round((item.get('volume_div') or 0) / factor, 1)
+    rates = snap.get("rates") or {}
+    d2e = _finite(rates.get("divine_to_exalted"))
+    d2c = _finite(rates.get("divine_to_chaos"))
+    if d2e > 0 and d2c > 0:
+        rates.setdefault("chaos_to_exalted", round(d2e / d2c, 4))
     en_to_cn = _build_en_to_cn_map(db)
     for it in (snap.get("items") or []):
+        if _finite(it.get("divine")) <= 0 and d2e > 0 and _finite(it.get("exalted")) > 0:
+            it["divine"] = round(_finite(it["exalted"]) / d2e, 8)
         en = str(it.get("name_en") or "").strip()
         if en:
             it["name_cn"] = translate_market_item_cn(en, en_to_cn)
@@ -1350,6 +1397,9 @@ def query_market_prices(
         "league": lg,
         "league_cn": translate_league_cn(lg),
         "updated_at": snap.get("updated_at_iso", ""),
+        "updated_at_ts": int(snap.get("updated_at") or 0),
+        "stale": bool(snap.get("stale")) or time.time() - _finite(snap.get("updated_at")) > CACHE_TTL_SEC,
+        "cached_item_count": int(snap.get("cached_item_count") or 0),
         "rates": snap.get("rates") or {},
         "total_matched": len(matched),
         "items": matched[: max(1, min(limit, 3000))],

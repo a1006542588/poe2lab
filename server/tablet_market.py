@@ -1,8 +1,7 @@
-"""PoE2 1.0 全 8 大先驱碑牌（石板）与 9 块传奇碑牌的分牌种词缀实盘定价引擎。
+"""PoE2 1.0 全 8 大先驱碑牌（石板）与 9 块传奇碑牌的分牌种词缀估价引擎。
 
 设计原则：
-1. 整牌底价（`PrecursorTablets`）与 9 块传奇碑牌（`UniqueTablets`）实时提取自 `load_poe_ninja_cache()`，
-   国服模式叠加 `load_cn_market_cache()` 实盘汇率与已有国服覆盖项。
+1. 整牌底价与汇率仅取对应服务器的行情；缺少整牌价格时明确标记校准估价。
 2. 针对全部 8 大碑牌（`Breach`, `Expedition`, `Delirium`, `Ritual`, `Irradiated`, `Overseer`, `Abyss`, `Temple`）
    构建分牌种词缀定价矩阵（覆盖 220+ `(tablet_kind, stat_id)` 精确条目）：
    - 共享核心词缀（如怪物效用 `map_monster_potency_+%`、物品数量 `map_item_drop_quantity_+%`、
@@ -21,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from engine.agent import ROOT, ModDatabase
-from server.poe_ninja import load_cn_market_cache, load_poe_ninja_cache
+from server.poe_ninja import CACHE_TTL_SEC, _finite, load_cn_market_cache, load_poe_ninja_cache
 
 TABLET_AFFIX_MARKET_PATH = ROOT / "output" / "wiki" / "tablet_affix_market.json"
 
@@ -360,15 +359,18 @@ def _index_market_items(items: list[dict[str, Any]]) -> tuple[dict[str, dict[str
     return by_en, by_cn
 
 
-def _extract_div_price(rec: dict[str, Any] | None, d2e: float) -> float:
+def _extract_div_price(rec: dict[str, Any] | None, d2e: float, d2c: float) -> float:
     if not isinstance(rec, dict):
         return 0.0
-    div_v = float(rec.get("divine") or 0.0)
+    div_v = _finite(rec.get("divine"))
     if div_v > 0:
         return div_v
-    ex_v = float(rec.get("exalted") or 0.0)
+    ex_v = _finite(rec.get("exalted"))
     if ex_v > 0 and d2e > 0:
         return ex_v / d2e
+    ch_v = _finite(rec.get("chaos"))
+    if ch_v > 0 and d2c > 0:
+        return ch_v / d2c
     return 0.0
 
 
@@ -378,80 +380,58 @@ def build_tablet_market_payload(
     *,
     override_path: Path | None = None,
 ) -> dict[str, Any]:
-    """构建完整 8 碑牌 + 9 传奇碑牌 + 分牌种词缀实盘定价矩阵。"""
+    """构建分牌种估价矩阵，并区分整牌行情、词缀实采和校准估价。"""
     norm_realm = "cn" if str(realm or "global").strip().lower() in ("cn", "cn_zh", "qq") else "global"
-    ninja_snap = load_poe_ninja_cache(db, auto_refresh=False) or {}
-    cn_snap = load_cn_market_cache() if norm_realm == "cn" else {}
+    snap = (load_cn_market_cache() if norm_realm == "cn" else load_poe_ninja_cache(db, auto_refresh=False)) or {}
+    rates = snap.get("rates") or {}
+    d2e = max(0.0, _finite(rates.get("divine_to_exalted")))
+    d2c = max(0.0, _finite(rates.get("divine_to_chaos")))
+    c2e = max(0.0, _finite(rates.get("chaos_to_exalted")))
+    if c2e:
+        d2e = d2e or d2c * c2e
+        d2c = d2c or d2e / c2e
+    league = str(snap.get("league") or "")
+    updated_at = str(snap.get("updated_at_iso") or "")
+    stale = bool(snap.get("stale")) or time.time() - _finite(snap.get("updated_at")) > CACHE_TTL_SEC
+    items = [it for it in (snap.get("items") or []) if isinstance(it, dict)]
+    pre_en, pre_cn = _index_market_items([it for it in items if it.get("api_type") in (None, "", "PrecursorTablets")])
+    uniq_en, uniq_cn = _index_market_items([it for it in items if it.get("api_type") in (None, "", "UniqueTablets")])
+    market_source = "cn_live" if norm_realm == "cn" else "poe.ninja"
 
-    ninja_rates = ninja_snap.get("rates") or {}
-    intl_d2e = max(20.0, float(ninja_rates.get("divine_to_exalted") or 270.0))
-    intl_d2c = max(5.0, float(ninja_rates.get("divine_to_chaos") or 20.0))
-
-    if norm_realm == "cn" and cn_snap.get("available"):
-        cn_rates = cn_snap.get("rates") or {}
-        d2e = max(20.0, float(cn_rates.get("divine_to_exalted") or intl_d2e))
-        d2c = max(5.0, float(cn_rates.get("divine_to_chaos") or intl_d2c))
-        league = str(cn_snap.get("league") or "瓦尔克拉斯征服者")
-        updated_at = str(cn_snap.get("updated_at_iso") or ninja_snap.get("updated_at_iso") or "")
-    else:
-        d2e = intl_d2e
-        d2c = intl_d2c
-        league = str(ninja_snap.get("league") or "Conquerors of Wraeclast")
-        updated_at = str(ninja_snap.get("updated_at_iso") or "")
-    if not updated_at:
-        updated_at = time.strftime("%Y-%m-%d %H:%M:%S")
-
-    ninja_items = [it for it in (ninja_snap.get("items") or []) if isinstance(it, dict)]
-    precursor_items = [it for it in ninja_items if str(it.get("api_type") or "") == "PrecursorTablets"]
-    unique_tablet_items = [it for it in ninja_items if str(it.get("api_type") or "") == "UniqueTablets"]
-    pre_en, pre_cn = _index_market_items(precursor_items or ninja_items)
-    uniq_en, uniq_cn = _index_market_items(unique_tablet_items or ninja_items)
-
-    cn_en: dict[str, dict[str, Any]] = {}
-    cn_cn: dict[str, dict[str, Any]] = {}
-    if norm_realm == "cn" and cn_snap.get("available"):
-        cn_en, cn_cn = _index_market_items(cn_snap.get("items") or [])
+    def quote_values(hit: dict[str, Any] | None, default_div: float) -> dict[str, Any]:
+        # Keep the original quote's currency values. Recomputing an old item at
+        # a newly refreshed exchange rate would silently change its price.
+        value = _extract_div_price(hit, d2e, d2c)
+        estimated = value <= 0
+        value = value or default_div
+        rec = hit if hit and not estimated else {}
+        return {
+            "divine": round(value, 8),
+            "exalted": max(0.0, _finite(rec.get("exalted"))) or round(value * d2e, 2),
+            "chaos": max(0.0, _finite(rec.get("chaos"))) or round(value * d2c, 2),
+            "source": "calibrated" if estimated else market_source,
+            "estimated": estimated,
+            "updated_at": rec.get("updated_at", updated_at) if not estimated else "",
+            "stale": stale or bool(rec.get("stale")),
+        }
 
     # 1) 提取 8 大整牌底价
     base_prices: dict[str, dict[str, Any]] = {}
     for kind in TABLET_KINDS:
         spec = TABLET_BASE_SPECS[kind]
-        div_val = 0.0
-        src = "calibrated"
+        hit = None
         lookup_names = (spec["name_en"], spec["name_cn"], *spec["aliases"])
-
-        if norm_realm == "cn" and (cn_en or cn_cn):
-            for nm in lookup_names:
-                hit = cn_en.get(nm.lower()) or cn_cn.get(nm)
-                dv = _extract_div_price(hit, d2e)
-                if dv > 0:
-                    div_val = dv
-                    src = "cn_live"
-                    break
-
-        if div_val <= 0:
-            for nm in lookup_names:
-                hit = pre_en.get(nm.lower()) or pre_cn.get(nm)
-                if hit and str(hit.get("api_type") or "").startswith("Unique"):
-                    continue
-                dv = _extract_div_price(hit, intl_d2e)
-                if dv > 0:
-                    div_val = dv
-                    src = "poe.ninja" if norm_realm == "global" else "poe.ninja_scaled_cn"
-                    break
-
-        if div_val <= 0:
-            div_val = float(spec["default_div"])
+        for nm in lookup_names:
+            hit = pre_en.get(nm.lower()) or pre_cn.get(nm)
+            if _extract_div_price(hit, d2e, d2c) > 0:
+                break
 
         base_prices[kind] = {
             "kind": kind,
             "name_en": spec["name_en"],
             "name_cn": spec["name_cn"],
             "uses": int(spec["uses"]),
-            "divine": round(div_val, 4),
-            "exalted": round(div_val * d2e, 2),
-            "chaos": round(div_val * d2c, 2),
-            "source": src,
+            **quote_values(hit, spec["default_div"]),
         }
 
     # 2) 提取 9 块传奇碑牌价格
@@ -459,35 +439,14 @@ def build_tablet_market_payload(
     for uspec in UNIQUE_TABLET_SPECS:
         u_en = uspec["name_en"]
         u_cn = uspec["name_cn"]
-        div_val = 0.0
-        src = "calibrated"
-
-        if norm_realm == "cn" and (cn_en or cn_cn):
-            hit = cn_en.get(u_en.lower()) or cn_cn.get(u_cn)
-            dv = _extract_div_price(hit, d2e)
-            if dv > 0:
-                div_val = dv
-                src = "cn_live"
-
-        if div_val <= 0:
-            hit = uniq_en.get(u_en.lower()) or uniq_cn.get(u_cn)
-            dv = _extract_div_price(hit, intl_d2e)
-            if dv > 0:
-                div_val = dv
-                src = "poe.ninja" if norm_realm == "global" else "poe.ninja_scaled_cn"
-
-        if div_val <= 0:
-            div_val = float(uspec["default_div"])
+        hit = uniq_en.get(u_en.lower()) or uniq_cn.get(u_cn)
 
         unique_tablets[u_en] = {
             "name_en": u_en,
             "name_cn": u_cn,
             "base_kind": uspec["base_kind"],
             "uses": int(uspec["uses"]),
-            "divine": round(div_val, 4),
-            "exalted": round(div_val * d2e, 2),
-            "chaos": round(div_val * d2c, 2),
-            "source": src,
+            **quote_values(hit, uspec["default_div"]),
         }
 
     # 3) 构建全 8 牌种 × 词缀的动态校准定价矩阵
@@ -519,9 +478,11 @@ def build_tablet_market_payload(
                 "hi_ex": round(rare_div * d2e, 1),
                 "max_roll_threshold": max_roll,
                 "source": "calibrated",
+                "estimated": True,
+                "stale": base_prices[kind]["stale"],
                 "sample_count": 0,
-                "low_sample": False,
-                "updated_at": updated_at,
+                "low_sample": True,
+                "updated_at": base_prices[kind]["updated_at"],
             }
 
         # 3b) 该碑牌专属机制词缀
@@ -545,9 +506,11 @@ def build_tablet_market_payload(
                 "hi_ex": round(rare_div * d2e, 1),
                 "max_roll_threshold": max_roll,
                 "source": "calibrated",
+                "estimated": True,
+                "stale": base_prices[kind]["stale"],
                 "sample_count": 0,
-                "low_sample": False,
-                "updated_at": updated_at,
+                "low_sample": True,
+                "updated_at": base_prices[kind]["updated_at"],
             }
 
     # 4) 合并可选本地实盘 Trade2 采样中位价（output/wiki/tablet_affix_market.json）
@@ -561,23 +524,24 @@ def build_tablet_market_payload(
                 continue
             target_bucket = affix_prices[canon_kind]
             for stat_id, sample in stat_map.items():
-                if not isinstance(sample, dict):
+                if not isinstance(sample, dict) or (sample.get("league") and sample["league"] != league):
                     continue
                 sid = str(stat_id or "").strip()
                 if not sid:
                     continue
-                m_div = float(sample.get("magic_div") or 0.0)
-                r_div = float(sample.get("rare_div") or 0.0)
+                m_div = _finite(sample.get("magic_div"))
+                r_div = _finite(sample.get("rare_div"))
                 if m_div <= 0 and r_div <= 0:
                     continue
+                estimated = m_div <= 0 or r_div <= 0
                 existing = target_bucket.get(sid)
                 if m_div <= 0:
                     m_div = round(r_div * 0.55, 4) if r_div > 0 else (existing["magic_div"] if existing else 0.0)
                 if r_div <= 0:
                     r_div = round(m_div * 1.65, 4) if m_div > 0 else (existing["rare_div"] if existing else 0.0)
-                sample_cnt = int(sample.get("sample_count") or 0)
+                sample_cnt = max(0, int(_finite(sample.get("sample_count"))))
                 low_sample = bool(sample.get("low_sample", sample_cnt < 5))
-                upd_ts = str(sample.get("updated_at") or updated_at)
+                upd_ts = str(sample.get("updated_at") or "")
 
                 if existing is not None:
                     merged = dict(existing)
@@ -600,7 +564,9 @@ def build_tablet_market_payload(
                     "rare_chaos": round(r_div * d2c, 2),
                     "lo_ex": round(m_div * d2e, 1),
                     "hi_ex": round(r_div * d2e, 1),
-                    "source": "trade2_live",
+                    "source": "trade2_partial" if estimated else "trade2_live",
+                    "estimated": estimated,
+                    "stale": not upd_ts or bool(sample.get("stale")),
                     "sample_count": sample_cnt,
                     "low_sample": low_sample,
                     "updated_at": upd_ts,
@@ -612,6 +578,8 @@ def build_tablet_market_payload(
     return {
         "ok": True,
         "realm": norm_realm,
+        "source": snap.get("source") or "",
+        "stale": stale,
         "league": league,
         "rates": {
             "divine_to_exalted": round(d2e, 2),
@@ -634,13 +602,13 @@ def get_tablet_market_snapshot(
 ) -> dict[str, Any]:
     """获取带自动失效内存缓存的碑牌词缀分牌种定价快照（供 `/api/workshop/tablet_prices` 与市场快照高速调用）。"""
     norm_realm = "cn" if str(realm or "global").strip().lower() in ("cn", "cn_zh", "qq") else "global"
-    ninja_snap = load_poe_ninja_cache(db, auto_refresh=False) or {}
-    cn_snap = load_cn_market_cache() if norm_realm == "cn" else {}
+    snap = (load_cn_market_cache() if norm_realm == "cn" else load_poe_ninja_cache(db, auto_refresh=False)) or {}
     file_sig, _ = _load_trade2_affix_overrides()
     cache_sig = (
         norm_realm,
-        int(ninja_snap.get("updated_at") or 0),
-        int(cn_snap.get("updated_at") or 0),
+        snap.get("league"),
+        snap.get("updated_at"),
+        bool(snap.get("stale")) or time.time() - _finite(snap.get("updated_at")) > CACHE_TTL_SEC,
         file_sig,
     )
     if not force_refresh:

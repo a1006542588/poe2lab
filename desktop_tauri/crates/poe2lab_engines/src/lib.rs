@@ -11,4 +11,5 @@ pub mod affix_encyclopedia;
 pub mod expedition_advisor;
 pub mod filter_engine;
 pub mod font_vfx_engine;
+pub mod local_patches;
 pub mod patch_engine;

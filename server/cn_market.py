@@ -21,7 +21,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from server.poe_ninja import load_cn_market_cache, load_poe_ninja_cache, save_cn_market_cache
+from server.poe_ninja import load_cn_market_cache, save_cn_market_cache
 
 CN_MARKET_BASE_SETTING_KEY = "cn_market_api_base"
 CN_MARKET_TOKEN_SETTING_KEY = "cn_market_api_token"
@@ -51,7 +51,14 @@ _CN_LIVE_CAT_MAP: dict[str, str] = {
     "雕像": "雕像",
 }
 
-_TOKEN_CHECK_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_TOKEN_CHECK_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+_CN_TZ = timezone(timedelta(hours=8))
+_PUBLIC_SOURCE = "poecurrency.top"
+
+
+def cn_public_summary_enabled() -> bool:
+    """An explicit server opt-in. No implicit requests after an admin clears a key."""
+    return (os.environ.get("CN_MARKET_ALLOW_PUBLIC") or "").strip().lower() in {"1", "true", "yes"}
 
 CN_HOST = "https://poe.game.qq.com"
 CN_UA = (
@@ -346,6 +353,26 @@ def save_cn_market_api_token(db: Any, token: str) -> str:
     return clean
 
 
+def _cn_source_host(base_url: str) -> str:
+    """Only publish a known provider label, never a configured URL or private host."""
+    try:
+        parsed = urllib.parse.urlsplit(base_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        valid = (
+            bool(host) and not parsed.username and not parsed.password
+            and not parsed.query and not parsed.fragment
+            and (parsed.port is None or parsed.port > 0)
+            and (parsed.scheme == "https" or (
+                parsed.scheme == "http" and host in {"localhost", "127.0.0.1", "::1"}
+            ))
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError("请配置有效的国服实盘 HTTPS 接口地址，不要在地址中包含凭证或查询参数。")
+    return _PUBLIC_SOURCE if host == _PUBLIC_SOURCE or host.endswith("." + _PUBLIC_SOURCE) else ""
+
+
 def _cn_live_api_get_json(
     path_and_query: str,
     *,
@@ -357,30 +384,28 @@ def _cn_live_api_get_json(
     host = (base_url or "").strip().rstrip("/") or get_cn_market_api_base(db)
     if not host:
         raise ValueError("未配置国服实盘行情接口地址（CN_MARKET_API_BASE）")
+    _cn_source_host(host)
     hdrs = {
         "User-Agent": _CN_LIVE_API_UA,
         "Accept": "application/json, text/plain, */*",
     }
-    if token:
-        hdrs["X-API-Token"] = token.strip()
-    req = urllib.request.Request(f"{host}{path_and_query}", headers=hdrs, method="GET")
-    ssl_ctx = ssl.create_default_context()
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+        req = urllib.request.Request(f"{host}{path_and_query}", headers=hdrs, method="GET")
+        if token:
+            req.add_unredirected_header("X-API-Token", token.strip())
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as resp:
+            if resp.geturl() != req.full_url:
+                raise RuntimeError("国服实盘接口发生重定向，请直接配置最终接口地址。")
+            raw = resp.read().decode("utf-8-sig")
             return json.loads(raw)
     except urllib.error.HTTPError as he:
-        body_snippet = ""
-        try:
-            body_snippet = he.read().decode("utf-8", errors="ignore")[:180]
-        except Exception:
-            pass
+        # The service may echo a token or private endpoint in the response body.
+        # These errors reach both the public auto-refresh status and server logs.
         if he.code in (401, 403):
-            raise CNAuthExpiredError(
-                f"国服实盘 API Token 无效或已过期 (HTTP {he.code})"
-                + (f": {body_snippet}" if body_snippet else "")
-            ) from he
-        raise RuntimeError(f"国服实盘接口异常 HTTP {he.code}: {body_snippet}") from he
+            raise CNAuthExpiredError(f"国服实盘 API Token 无效或已过期 (HTTP {he.code})") from None
+        raise RuntimeError(f"国服实盘接口异常 HTTP {he.code}") from None
+    except (OSError, ValueError):
+        raise RuntimeError("国服实盘请求失败或响应不是有效的 JSON，已保留旧缓存。") from None
 
 
 def check_cn_market_api_token(
@@ -404,13 +429,14 @@ def check_cn_market_api_token(
             "error": "未配置 API Token",
         }
     now = time.time()
-    cached = _TOKEN_CHECK_CACHE.get(tok)
+    host = (base_url or "").strip().rstrip("/") or get_cn_market_api_base(db)
+    cache_key = (host, tok)
+    cached = _TOKEN_CHECK_CACHE.get(cache_key)
     if (not force) and cached and (now - cached[0]) < 600:
         return dict(cached[1])
 
-    q = urllib.parse.urlencode({"token": tok})
     try:
-        data = _cn_live_api_get_json(f"/api/check-token?{q}", base_url=base_url, db=db, timeout=timeout)
+        data = _cn_live_api_get_json("/api/check-token", token=tok, base_url=host, db=db, timeout=timeout)
     except CNAuthExpiredError as ae:
         res = {
             "configured": True,
@@ -421,7 +447,7 @@ def check_cn_market_api_token(
             "expiring_soon": True,
             "error": str(ae),
         }
-        _TOKEN_CHECK_CACHE[tok] = (now, res)
+        _TOKEN_CHECK_CACHE[cache_key] = (now, res)
         return dict(res)
     except Exception as exc:
         return {
@@ -434,23 +460,18 @@ def check_cn_market_api_token(
             "error": f"校验失败：{str(exc)[:160]}",
         }
 
-    valid = bool(isinstance(data, dict) and data.get("valid"))
-    username = str((data or {}).get("username") or "").strip() if isinstance(data, dict) else ""
-    expires_at = str((data or {}).get("expires_at") or "").strip() if isinstance(data, dict) else ""
+    data = data if isinstance(data, dict) else {}
+    valid = str(data.get("valid")).strip().lower() in {"true", "1"}
+    username = str(data.get("username") or "").strip()
+    expires_at = str(data.get("expires_at") or "").strip()
     days_left: float | None = None
     expiring_soon = False
-    if expires_at:
-        try:
-            cst = timezone(timedelta(hours=8))
-            dt = datetime.strptime(expires_at[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=cst)
-            delta_days = (dt - datetime.now(cst)).total_seconds() / 86400.0
-            days_left = round(delta_days, 1)
-            expiring_soon = delta_days <= 7.0
-        except Exception:
-            pass
-    err_msg = ""
-    if not valid:
-        err_msg = str((data or {}).get("message") or (data or {}).get("error") or "Token 无效或已过期")
+    dt = _parse_cn_datetime(expires_at)
+    if dt:
+        delta_days = (dt.timestamp() - now) / 86400.0
+        days_left = round(delta_days, 1)
+        expiring_soon = delta_days <= 7.0
+    err_msg = "" if valid else "Token 无效或已过期"
     res = {
         "configured": True,
         "valid": valid,
@@ -460,7 +481,7 @@ def check_cn_market_api_token(
         "expiring_soon": expiring_soon,
         "error": err_msg,
     }
-    _TOKEN_CHECK_CACHE[tok] = (now, res)
+    _TOKEN_CHECK_CACHE[cache_key] = (now, res)
     return dict(res)
 
 
@@ -512,6 +533,8 @@ def _resolve_cn_currency_rename(raw_cn: str, raw_en: str) -> tuple[str, str, lis
 
 
 def _safe_pos_float(val: Any) -> float:
+    if isinstance(val, bool):
+        return 0.0
     try:
         f = float(val)
         return f if math.isfinite(f) and f > 0 else 0.0
@@ -528,9 +551,14 @@ def _price_ratio(a: float, b: float) -> float:
 def _parse_cn_datetime(val: Any) -> datetime | None:
     if val is None:
         return None
-    if isinstance(val, (int, float)) and val > 1_000_000_000:
+    if isinstance(val, (int, float)) or (isinstance(val, str) and val.strip().isdigit()):
+        stamp = _safe_pos_float(val)
+        if stamp >= 1_000_000_000_000:
+            stamp /= 1000
+        if stamp < 1_000_000_000:
+            return None
         try:
-            return datetime.fromtimestamp(float(val), tz=timezone.utc)
+            return datetime.fromtimestamp(stamp, tz=timezone.utc)
         except Exception:
             return None
     s = str(val).strip()
@@ -541,16 +569,22 @@ def _parse_cn_datetime(val: Any) -> datetime | None:
         try:
             dt = datetime.fromisoformat(candidate)
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone(timedelta(hours=8)))
+                dt = dt.replace(tzinfo=_CN_TZ)
             return dt
         except Exception:
             pass
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M"):
-        try:
-            return datetime.strptime(s[:19], fmt).replace(tzinfo=timezone(timedelta(hours=8)))
-        except Exception:
-            continue
     return None
+
+
+def _cn_price_unit(value: Any) -> str:
+    unit = str(value or "e").strip().lower()
+    if unit in ("e", "ex", "exalted", "exalted orb", "崇高石"):
+        return "e"
+    if unit in ("d", "div", "divine", "divine orb", "神圣石"):
+        return "d"
+    if unit in ("c", "chaos", "chaos orb", "混沌石"):
+        return "c"
+    return ""
 
 
 def _consistent_history_cluster(values: list[float], max_ratio: float = 2.5) -> list[float]:
@@ -603,7 +637,7 @@ def _try_repair_divine_ocr_decimal(
 def _try_repair_sell_ocr_decimal(
     sell_val: float,
     buy_ref: float,
-    intl_ref: float = 0.0,
+    reference: float = 0.0,
 ) -> tuple[float, int] | None:
     """修复神圣计价条目的卖价 10x / 100x 缺小数点 OCR 错印（例如 褪色危机碎片 2.20D 被识别为 220D，而买价仅 2.5D）。
 
@@ -616,7 +650,7 @@ def _try_repair_sell_ocr_decimal(
         if cand <= 0:
             continue
         if 0.25 * buy_ref <= cand <= 1.35 * buy_ref:
-            if intl_ref > 0 and _price_ratio(cand, intl_ref) >= _price_ratio(sell_val, intl_ref):
+            if reference > 0 and _price_ratio(cand, reference) >= _price_ratio(sell_val, reference):
                 continue
             return round(cand, 4), factor
     return None
@@ -626,7 +660,7 @@ def _analyze_cn_live_price(
     item: dict[str, Any],
     *,
     is_divine: bool = False,
-    intl_ref_in_unit: float = 0.0,
+    reference_in_unit: float = 0.0,
 ) -> tuple[float, float, float, dict[str, Any]]:
     """国服实盘稳健定价引擎（以「近12小时卖均价 sell_avg_12h」为核心基准 + 多窗口 OCR 异常修复与兜底）。
 
@@ -638,10 +672,10 @@ def _analyze_cn_live_price(
     """
     en = str(item.get("engname") or "").strip().lower()
     cn = str(item.get("item_name") or "").strip()
-    unit = str(item.get("currency_unit") or "e").strip().lower()
+    unit = _cn_price_unit(item.get("currency_unit"))
     eff_is_divine = bool(is_divine or en == "divine orb" or cn == "神圣石")
     is_div_unit = unit in ("d", "div", "divine")
-    intl_ref = _safe_pos_float(intl_ref_in_unit)
+    reference = _safe_pos_float(reference_in_unit)
 
     if (en == "exalted orb" or cn == "崇高石") and unit in ("e", "exalted", ""):
         return 1.0, 1.0, 1.0, {
@@ -694,7 +728,7 @@ def _analyze_cn_live_price(
     buy_ref_corroborated = bool(
         (b12_raw > 0 and b24_raw > 0 and _price_ratio(b12_raw, b24_raw) <= 2.5)
         or (buy_ref > 0 and prev_b1 > 0 and _price_ratio(buy_ref, prev_b1) <= 2.5)
-        or (buy_ref > 0 and intl_ref > 0 and _price_ratio(buy_ref, intl_ref) <= 3.5)
+        or (buy_ref > 0 and reference > 0 and _price_ratio(buy_ref, reference) <= 3.5)
     )
 
     def _clean_sell_candidate(
@@ -713,7 +747,7 @@ def _analyze_cn_live_price(
 
         # 1) 神圣计价卖侧 10x / 100x OCR 缺小数点修复（如 褪色危机碎片 220D -> 2.20D）
         if is_div_unit and buy_ref > 0:
-            rep = _try_repair_sell_ocr_decimal(eff, buy_ref, intl_ref=intl_ref)
+            rep = _try_repair_sell_ocr_decimal(eff, buy_ref, reference=reference)
             if rep is not None:
                 eff, fac = rep
                 did_rep = True
@@ -741,8 +775,8 @@ def _analyze_cn_live_price(
             opp_agrees = buy_ref > 0 and _price_ratio(eff, buy_ref) <= 2.0
             if (not opp_agrees) and same_dir and _price_ratio(eff, ref_prev) > outlier_thresh:
                 confirmed_opp = buy_ref > 0 and _price_ratio(buy_ref, ref_prev) <= 2.5 and _price_ratio(eff, buy_ref) > outlier_thresh
-                confirmed_intl = intl_ref > 0 and _price_ratio(intl_ref, ref_prev) <= 3.0 and _price_ratio(eff, intl_ref) > outlier_thresh
-                if confirmed_opp or confirmed_intl:
+                confirmed_prior = reference > 0 and _price_ratio(reference, ref_prev) <= 3.0 and _price_ratio(eff, reference) > outlier_thresh
+                if confirmed_opp or confirmed_prior:
                     return 0.0, did_rep, True, "echoed_12h_24h_sell_spike"
 
         # 5) 实时单点卖一对比历史一致簇离群隔离
@@ -873,9 +907,9 @@ def _analyze_cn_live_price(
         same_dir_b = (b_live > prev_b1 and b12_raw > prev_b1) or (b_live < prev_b1 and b12_raw < prev_b1)
         if same_dir_b and _price_ratio(b_live, prev_b1) > outlier_thresh and _price_ratio(b12_raw, prev_b1) > 1.8:
             confirmed_by_intl = bool(
-                intl_ref > 0
-                and _price_ratio(intl_ref, prev_b1) <= 3.0
-                and _price_ratio(b_live, intl_ref) > outlier_thresh
+                reference > 0
+                and _price_ratio(reference, prev_b1) <= 3.0
+                and _price_ratio(b_live, reference) > outlier_thresh
             )
             if confirmed_by_intl:
                 buy_avgs_echoed = True
@@ -891,13 +925,13 @@ def _analyze_cn_live_price(
         if v > 0
     ]
     buy_cluster = _consistent_history_cluster(buy_hist, max_ratio=cluster_ratio)
-    anom = int(item.get("anomaly_count") or 0)
+    anom = _safe_pos_float(item.get("anomaly_count"))
 
     # 先检查近12小时买均价（未触发回声跳价时），再检查 latest_buy1，最后回退干净历史簇
     if (not buy_avgs_echoed) and b12_raw > 0:
         b12_eff = b12_raw
-        if is_div_unit and intl_ref > 0 and b12_eff >= intl_ref * 8.0:
-            rep_b = _try_repair_divine_ocr_decimal(b12_eff, intl_ref, [v for v in (b24_raw, prev_b1, intl_ref) if v > 0])
+        if is_div_unit and reference > 0 and b12_eff >= reference * 8.0:
+            rep_b = _try_repair_divine_ocr_decimal(b12_eff, reference, [v for v in (b24_raw, prev_b1, reference) if v > 0])
             if rep_b is not None:
                 b12_eff, fac = rep_b
                 repaired = True
@@ -966,7 +1000,7 @@ def _pick_cn_live_price(
     item: dict[str, Any],
     *,
     is_divine: bool = False,
-    intl_ref_in_unit: float = 0.0,
+    reference_in_unit: float = 0.0,
 ) -> tuple[float, float, float]:
     """从单条国服实盘校验行情提取稳健价格 (price_in_unit, buy1, sell1)。
 
@@ -976,7 +1010,7 @@ def _pick_cn_live_price(
     val, b1, s1, _meta = _analyze_cn_live_price(
         item,
         is_divine=is_divine,
-        intl_ref_in_unit=intl_ref_in_unit,
+        reference_in_unit=reference_in_unit,
     )
     return val, b1, s1
 
@@ -992,8 +1026,11 @@ def _normalize_cn_live_to_dce(
     is_chaos: bool = False,
 ) -> tuple[float, float, float]:
     """将国服实盘原始单价 (e / d / c) 精确换算为 (divine, chaos, exalted)。"""
-    d2e_safe = max(10.0, float(d2e))
-    c2e_safe = max(0.5, float(c2e))
+    d2e_safe = _safe_pos_float(d2e)
+    c2e_safe = _safe_pos_float(c2e)
+    u = _cn_price_unit(unit)
+    if not u or not d2e_safe or not c2e_safe:
+        raise ValueError("国服价格单位或汇率无效")
     d2c_safe = d2e_safe / c2e_safe
 
     if is_divine:
@@ -1003,12 +1040,11 @@ def _normalize_cn_live_to_dce(
     if is_chaos:
         return round(c2e_safe / d2e_safe, 4), 1.0, round(c2e_safe, 2)
 
-    u = (unit or "e").strip().lower()
-    if u in ("d", "div", "divine"):
+    if u == "d":
         ex_v = val_unit * d2e_safe
         div_v = val_unit
         ch_v = val_unit * d2c_safe
-    elif u in ("c", "chaos"):
+    elif u == "c":
         ex_v = val_unit * c2e_safe
         div_v = ex_v / d2e_safe
         ch_v = val_unit
@@ -1025,15 +1061,23 @@ def refresh_cn_market_from_live_api(
     base_url: str = "",
     db: Any = None,
 ) -> dict[str, Any]:
-    """从服务端托管国服实盘接口拉取 PoE2 腾讯国服全量校验实盘（21 类 ~577 项）并落盘缓存。"""
+    """优先使用校验行情；仅无密钥且显式开启时使用站方公开的 PoE2 汇总。"""
     tok = (token or "").strip() or get_cn_market_api_token(db)
-    if not tok:
+    public = not tok and cn_public_summary_enabled()
+    if not tok and not public:
         raise ValueError("未配置国服实盘 API Token，无法同步国服实盘")
 
+    host = (base_url or "").strip().rstrip("/") or get_cn_market_api_base(db)
+    if public:
+        if host and host.lower() != f"https://{_PUBLIC_SOURCE}":
+            raise ValueError("公开汇总仅支持 poecurrency.top 的官方 HTTPS 地址。")
+        host = f"https://{_PUBLIC_SOURCE}"
+    source_host = _cn_source_host(host)
+    mode = "public" if public else "validated"
     raw_data = _cn_live_api_get_json(
-        "/api/summary_validate?version=2",
+        "/api/summary?version=2" if public else "/api/summary_validate?version=2",
         token=tok,
-        base_url=base_url,
+        base_url=host,
         db=db,
         timeout=22.0,
     )
@@ -1042,32 +1086,49 @@ def refresh_cn_market_from_live_api(
         if isinstance(raw_data, dict)
         else []
     )
+    if isinstance(groups, dict):
+        groups = groups.get("categories")
+    if isinstance(groups, list):
+        groups = [g for g in groups if isinstance(g, dict) and isinstance(g.get("items"), list)]
     if not isinstance(groups, list) or not groups:
         raise RuntimeError("国服实盘接口返回空分组数据，已保留旧缓存")
 
-    # 交叉加载国际服 poe.ninja 缓存仅作可选异常隔离参考（绝不覆盖有效国服实盘价！）
-    intl_by_en: dict[str, dict[str, Any]] = {}
-    intl_by_cn: dict[str, dict[str, Any]] = {}
-    intl_d2e = 0.0
-    intl_c2e = 0.0
-    try:
-        intl_snap = load_poe_ninja_cache(auto_refresh=False) or {}
-        intl_rates = intl_snap.get("rates") or {}
-        intl_d2e = _safe_pos_float(intl_rates.get("divine_to_exalted"))
-        intl_d2c = _safe_pos_float(intl_rates.get("divine_to_chaos"))
-        if intl_d2e > 0 and intl_d2c > 0:
-            intl_c2e = intl_d2e / intl_d2c
-        for g_it in (intl_snap.get("items") or []):
-            if not isinstance(g_it, dict):
+    if public:
+        # This endpoint does not perform the provider's enhanced validation.
+        # Exclude flagged and outdated rows *before* selecting exchange rates.
+        now = time.time()
+
+        def usable(row: Any) -> bool:
+            if not isinstance(row, dict) or row.get("error") not in (False, 0, None):
+                return False
+            if row.get("engname") == "Exalted Orb" or row.get("item_name") == "崇高石":
+                return True  # Identity; the provider leaves its timestamp blank.
+            sample = _parse_cn_datetime(row.get("latest_datetime"))
+            return sample is not None and -300 <= now - sample.timestamp() <= 86400
+
+        groups = [{**g, "items": [it for it in g["items"] if usable(it)]} for g in groups]
+
+    # OCR 异常对照只取同一已识别来源、同一国服赛季的近期样本。缺少对照时只做
+    # 本次盘口的多窗口检查，不拿另一市场的价格去校正国服的高价物品。
+    target_league = (league or "").strip() or "瓦尔克拉斯征服者"
+    ref_by_en: dict[str, dict[str, Any]] = {}
+    ref_by_cn: dict[str, dict[str, Any]] = {}
+    ref_d2e = ref_c2e = 0.0
+    previous = load_cn_market_cache() if source_host else {}
+    if (previous.get("provider") == "cn_live_api" and previous.get("source_host") == source_host
+            and previous.get("source_mode", "validated") == mode
+            and previous.get("league") == target_league
+            and 0 <= time.time() - _safe_pos_float(previous.get("updated_at")) <= 6 * 3600):
+        ref_rates = previous.get("rates") or {}
+        ref_d2e = _safe_pos_float(ref_rates.get("divine_to_exalted"))
+        ref_c2e = _safe_pos_float(ref_rates.get("chaos_to_exalted"))
+        for row in previous.get("items") or []:
+            if not isinstance(row, dict):
                 continue
-            g_en = str(g_it.get("name_en") or "").strip().lower()
-            g_cn = str(g_it.get("name_cn") or "").strip()
-            if g_en and g_en not in intl_by_en:
-                intl_by_en[g_en] = g_it
-            if g_cn and g_cn not in intl_by_cn:
-                intl_by_cn[g_cn] = g_it
-    except Exception:
-        pass
+            if row.get("name_en"):
+                ref_by_en.setdefault(str(row["name_en"]).strip().lower(), row)
+            if row.get("name_cn"):
+                ref_by_cn.setdefault(str(row["name_cn"]).strip(), row)
 
     # 第一遍：精确提取神圣石 (Divine Orb) 与混沌石 (Chaos Orb) 对崇高石的真实国服汇率
     measured_d2e = 0.0
@@ -1078,26 +1139,21 @@ def refresh_cn_market_from_live_api(
                 continue
             en = str(it.get("engname") or "").strip().lower()
             cn = str(it.get("item_name") or "").strip()
-            unit = str(it.get("currency_unit") or "e").strip().lower()
+            unit = _cn_price_unit(it.get("currency_unit"))
+            if unit != "e":
+                continue
             if en == "divine orb" or cn == "神圣石":
-                val, _, _ = _pick_cn_live_price(it, is_divine=True, intl_ref_in_unit=intl_d2e)
-                if val > 10 and unit in ("e", "exalted", ""):
+                val, _, _ = _pick_cn_live_price(it, is_divine=True, reference_in_unit=ref_d2e)
+                if val > 10:
                     measured_d2e = val
             elif en == "chaos orb" or cn == "混沌石":
-                val, _, _ = _pick_cn_live_price(it, intl_ref_in_unit=intl_c2e)
-                if val > 0.2 and unit in ("e", "exalted", ""):
+                val, _, _ = _pick_cn_live_price(it, reference_in_unit=ref_c2e)
+                if val > 0.2:
                     measured_c2e = val
 
-    if measured_d2e <= 10:
-        prev = load_cn_market_cache()
-        prev_de = float((prev.get("rates") or {}).get("divine_to_exalted") or 0)
-        if prev_de > 10:
-            measured_d2e = prev_de
-        else:
-            raise RuntimeError("未能从国服实盘接口识别出有效的神圣石汇率")
-    if measured_c2e <= 0.2:
-        measured_c2e = max(1.0, round(measured_d2e / 20.0, 2))
-    d2c = round(measured_d2e / max(0.5, measured_c2e), 2)
+    if measured_d2e <= 10 or measured_c2e <= 0.2:
+        raise RuntimeError("国服神圣石或混沌石汇率缺失，已保留旧缓存")
+    d2c = round(measured_d2e / measured_c2e, 2)
 
     # 第二遍：全量清洗 21 分类 ~577 项实盘条目（支持 1.0.0.137 征服者通货重命名去重择优 + 多窗口异常隔离计数）
     items: list[dict[str, Any]] = []
@@ -1126,28 +1182,16 @@ def refresh_cn_market_from_live_api(
             is_ex = (en_low == "exalted orb" or name_cn == "崇高石")
             is_ch = (en_low == "chaos orb" or name_cn == "混沌石")
 
-            unit = str(it.get("currency_unit") or "e").strip().lower()
-            intl_ref_in_unit = 0.0
-            g_match = (
-                intl_by_en.get(en_low)
-                or intl_by_en.get(raw_en.lower())
-                or intl_by_cn.get(name_cn)
-                or intl_by_cn.get(raw_cn)
-            )
-            if isinstance(g_match, dict):
-                g_div = _safe_pos_float(g_match.get("divine"))
-                if g_div > 0:
-                    if unit in ("d", "div", "divine"):
-                        intl_ref_in_unit = g_div
-                    elif unit in ("c", "chaos"):
-                        intl_ref_in_unit = g_div * d2c
-                    else:
-                        intl_ref_in_unit = g_div * measured_d2e
-
-            val_unit, b1, s1, meta = _analyze_cn_live_price(
+            unit = _cn_price_unit(it.get("currency_unit"))
+            if not unit:
+                continue
+            prior = (ref_by_en.get(en_low) or ref_by_en.get(raw_en.lower())
+                     or ref_by_cn.get(name_cn) or ref_by_cn.get(raw_cn) or {})
+            reference_in_unit = _safe_pos_float(prior.get({"d": "divine", "c": "chaos", "e": "exalted"}[unit]))
+            val_unit, _, _, meta = _analyze_cn_live_price(
                 it,
                 is_divine=is_div,
-                intl_ref_in_unit=intl_ref_in_unit,
+                reference_in_unit=reference_in_unit,
             )
             if meta.get("quarantined"):
                 quarantined_count += 1
@@ -1165,7 +1209,7 @@ def refresh_cn_market_from_live_api(
                 is_exalted=is_ex,
                 is_chaos=is_ch,
             )
-            if div_v <= 0 and ex_v <= 0:
+            if not all(map(math.isfinite, (div_v, ch_v, ex_v))) or (div_v <= 0 and ex_v <= 0):
                 continue
 
             price_basis = str(meta.get("price_basis") or "sell_avg_12h")
@@ -1179,6 +1223,7 @@ def refresh_cn_market_from_live_api(
                     change_pct = it.get("sell_avg_ratio")
             s12_val = _safe_pos_float(it.get("sell_avg_12h")) or _safe_pos_float(it.get("sell_avg"))
             b12_val = _safe_pos_float(it.get("buy_avg_12h")) or _safe_pos_float(it.get("buy_avg"))
+            latest = _parse_cn_datetime(it.get("latest_datetime"))
             rec: dict[str, Any] = {
                 "name_cn": name_cn or name_en,
                 "name_en": name_en,
@@ -1186,20 +1231,23 @@ def refresh_cn_market_from_live_api(
                 "divine": div_v,
                 "chaos": ch_v,
                 "exalted": ex_v,
-                "listings": 9999 if (s12_val > 0 or (b1 > 0 and s1 > 0)) else 100,
-                "buy1": b1,
-                "sell1": s1,
+                "listings": int(_safe_pos_float(it.get("listings"))),
+                # 估值可以来自 12h/24h 均价，但买一、卖一必须是原始盘口。
+                "buy1": _safe_pos_float(it.get("latest_buy1")),
+                "sell1": _safe_pos_float(it.get("latest_sell1")),
                 "sell_avg_12h": round(s12_val, 4) if s12_val > 0 else 0.0,
                 "buy_avg_12h": round(b12_val, 4) if b12_val > 0 else 0.0,
                 "price_basis": price_basis,
                 "currency_unit": unit,
-                "latest_datetime": str(it.get("latest_datetime") or "").strip(),
+                "latest_datetime": latest.astimezone(_CN_TZ).strftime("%Y-%m-%d %H:%M:%S") if latest else "",
             }
             if aliases:
                 rec["aliases"] = aliases
             if change_pct is not None:
                 try:
-                    rec["change_pct"] = round(float(change_pct), 2)
+                    change = float(change_pct)
+                    if math.isfinite(change):
+                        rec["change_pct"] = round(change, 2)
                 except Exception:
                     pass
 
@@ -1213,10 +1261,11 @@ def refresh_cn_market_from_live_api(
     if len(items) < 20:
         raise RuntimeError(f"国服实盘有效条目过少（仅 {len(items)} 项），已保留旧缓存")
 
-    target_league = (league or "").strip() or "瓦尔克拉斯征服者"
     return save_cn_market_cache({
         "provider": "cn_live_api",
-        "source": f"国服实盘行情 (近12h卖均价 · {len(items)} 项)",
+        "source_host": source_host,
+        "source_mode": mode,
+        "source": f"国服{'公开汇总' if public else '校验行情'} (优先近12h卖均价 · {len(items)} 项)",
         "league": target_league,
         "quarantined_count": quarantined_count,
         "repaired_count": repaired_count,
@@ -1241,7 +1290,7 @@ def refresh_cn_market_cache(
     未配置时回退至 `CN_POESESSID` 腾讯官盘探测。
     """
     api_tok = (cn_api_token or "").strip() or get_cn_market_api_token(db)
-    if api_tok and get_cn_market_api_base(db):
+    if api_tok or cn_public_summary_enabled():
         return refresh_cn_market_from_live_api(token=api_tok, league=league, db=db)
 
     sid = (poesessid or os.environ.get("CN_POESESSID") or "").strip()

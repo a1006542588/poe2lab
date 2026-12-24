@@ -73,7 +73,7 @@ const NAV_ITEMS: Array<{
   },
   {
     id: 'settings',
-    label: '账号 · Cookie · 设置',
+    label: '账号 · 凭证 · 设置',
     sub: '一键登录 · 热键 · 排障',
     icon: (a) => <IconSettings size={16} color={a ? 'var(--gold)' : 'currentColor'} />,
   },
@@ -127,7 +127,7 @@ function MainWorkstation() {
               </span>
             </div>
             <div class="sidebar-status-row">
-              <span>Client.txt 监控</span>
+              <span>游戏日志监控</span>
               <span style={{ color: logSnapshot?.watching ? 'var(--emerald)' : 'var(--text-3)', fontWeight: 600 }}>
                 {logSnapshot?.watching ? '监听中' : '未连接'}
               </span>
@@ -151,7 +151,7 @@ function MainWorkstation() {
               </span>
             </button>
             <div style={{ padding: '2px 6px', fontSize: 11, color: 'var(--text-3)' }}>
-              F9 随时显隐主窗口
+              左键点击托盘图标呼出主窗口
             </div>
           </div>
         </aside>

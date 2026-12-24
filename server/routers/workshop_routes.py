@@ -1,6 +1,11 @@
 """流放实验室 · 实用工坊 API 路由（掉落过滤 + 国际服汉化 + 国服/国际服功能补丁）。"""
 from __future__ import annotations
 
+from functools import lru_cache
+import hashlib
+import json
+from pathlib import Path
+import re
 from typing import Any
 from urllib.parse import quote
 import uuid
@@ -147,77 +152,104 @@ def api_workshop_tablet_prices(realm: str = "global"):
     return get_tablet_market_snapshot(realm=norm_realm, db=atlas)
 
 
-_DESKTOP_MANIFEST_CACHE: dict[str, Any] = {"mtime": -1.0, "data": None, "etag": ""}
+_SETUP_FILE = "PoE2Lab_Overlay_Setup.exe"
+_ZIP_FILE = "PoE2Lab_Overlay_Win64.zip"
+
+
+@lru_cache(maxsize=8)
+def _desktop_sha256(path: Path, _stamp: tuple[int, int, int]) -> str:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _desktop_file_hash(path: Path) -> str:
+    """原子替换安装包时，即使文件大小相同也需重新校验。"""
+    st = path.stat()
+    return _desktop_sha256(path, (st.st_ino, st.st_mtime_ns, st.st_size))
+
+
+@lru_cache(maxsize=4)
+def _read_desktop_manifest(path: Path, _stamp: tuple[int, int, int]) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    return data if isinstance(data, dict) else {}
+
+
+def _desktop_update_ready(data: dict[str, Any], dl_dir: Path) -> bool:
+    """兼容旧版 core_exe；仅向客户端公布有清单且可校验的升级包。"""
+    if data.get("available") is False:
+        return False
+    version = data.get("core_version") or data.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"[vV]?\d+(?:\.\d+){1,3}", version):
+        return False
+    prefix = "setup" if data.get("setup_url") else "core_exe"
+    url = data.get(f"{prefix}_url")
+    digest = data.get(f"{prefix}_sha256")
+    if not isinstance(url, str) or not url.strip():
+        return False
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+        return False
+    # 外部镜像由客户端在下载后核验；本服务不主动访问外部地址。
+    if not data.get("mirror_base_url") and not url.startswith(("https://", "http://")):
+        if url not in (f"/downloads/{_SETUP_FILE}", "/downloads/PoE2LabOverlay.exe"):
+            return False
+        path = dl_dir / url.rsplit("/", 1)[1]
+        size = path.stat().st_size
+        if not size or data.get(f"{prefix}_size_bytes", size) != size:
+            return False
+        if _desktop_file_hash(path) != digest.lower():
+            return False
+    if prefix == "core_exe":
+        # 旧版清单可能保留空的 setup 字段；Rust 客户端按键是否存在决定回退。
+        for key in ("setup_url", "setup_sha256", "setup_size_bytes", "setup_size_mb"):
+            data.pop(key, None)
+    data["core_version"] = version
+    return True
 
 
 def _load_desktop_manifest() -> tuple[dict[str, Any], str]:
-    """读取 downloads/desktop_manifest.json（按 mtime 内存缓存，零磁盘/CPU 抖动），供桌面端低流量增量更新。"""
-    import hashlib
-    import json as _json
+    """版本以实际发布清单为准；3.1.0 与旧版共用固定文件名，不能据此推断版本。"""
     import os as _os
-    import time as _time
     from engine.agent import ROOT
 
     dl_dir = ROOT / "downloads"
     manifest_path = dl_dir / "desktop_manifest.json"
-    zip_path = dl_dir / "PoE2Lab_Overlay_Win64.zip"
     mirror_base = (_os.environ.get("DESKTOP_MIRROR_BASE_URL") or "").strip().rstrip("/")
-
-    if manifest_path.is_file():
-        mt = manifest_path.stat().st_mtime
-        if _DESKTOP_MANIFEST_CACHE["data"] is not None and _DESKTOP_MANIFEST_CACHE["mtime"] == mt:
-            data = dict(_DESKTOP_MANIFEST_CACHE["data"])
-            if mirror_base:
-                data["mirror_base_url"] = mirror_base
-            return data, str(_DESKTOP_MANIFEST_CACHE["etag"])
-        try:
-            raw_bytes = manifest_path.read_bytes()
-            data = _json.loads(raw_bytes.decode("utf-8"))
-            if isinstance(data, dict):
-                if mirror_base:
-                    data["mirror_base_url"] = mirror_base
-                etag = '"' + hashlib.sha256(raw_bytes).hexdigest()[:16] + '"'
-                _DESKTOP_MANIFEST_CACHE.update({"mtime": mt, "data": data, "etag": etag})
-                return dict(data), etag
-        except Exception:
-            pass
-
-    # Fallback: synthesize minimal manifest from PoE2Lab_Overlay_Win64.zip if manifest JSON absent
-    fallback = {
-        "core_version": "1.3.0",
-        "hotfix_version": "1.3.0.0",
-        "min_core_for_hotfix": "1.3.0",
-        "hotfix_url": "",
-        "hotfix_size_bytes": 0,
-        "hotfix_size_kb": 0.0,
-        "hotfix_sha256": "",
-        "core_exe_url": "/downloads/PoE2LabOverlay.exe" if (dl_dir / "PoE2LabOverlay.exe").is_file() else "",
-        "core_exe_size_bytes": (dl_dir / "PoE2LabOverlay.exe").stat().st_size if (dl_dir / "PoE2LabOverlay.exe").is_file() else 0,
-        "core_exe_size_mb": f"{(dl_dir / 'PoE2LabOverlay.exe').stat().st_size / (1024 * 1024):.1f} MB" if (dl_dir / "PoE2LabOverlay.exe").is_file() else "0.0 MB",
-        "core_exe_sha256": "",
-        "core_zip_url": "/downloads/PoE2Lab_Overlay_Win64.zip" if zip_path.is_file() else "",
-        "core_zip_size_bytes": zip_path.stat().st_size if zip_path.is_file() else 0,
-        "core_zip_size_mb": f"{zip_path.stat().st_size / (1024 * 1024):.1f} MB" if zip_path.is_file() else "0.0 MB",
-        "core_zip_sha256": "",
-        "mirror_base_url": mirror_base,
-        "changelog": [],
-        "updated_at": _time.strftime("%Y-%m-%d %H:%M", _time.localtime(zip_path.stat().st_mtime)) if zip_path.is_file() else "",
-    }
-    return fallback, '"fallback-130"'
+    data: dict[str, Any] = {}
+    try:
+        st = manifest_path.stat()
+        candidate = dict(_read_desktop_manifest(manifest_path, (st.st_ino, st.st_mtime_ns, st.st_size)))
+        if mirror_base:
+            candidate["mirror_base_url"] = mirror_base
+        if _desktop_update_ready(candidate, dl_dir):
+            data = candidate
+    except (OSError, ValueError, TypeError):
+        pass
+    if not data:
+        # 旧客户端仅比较版本，不读取 available，故版本和下载链接都要留空。
+        data = {
+            "available": False, "core_version": "", "hotfix_version": "", "min_core_for_hotfix": "",
+            "hotfix_url": "", "hotfix_size_bytes": 0, "hotfix_size_kb": 0.0, "hotfix_sha256": "",
+            "mirror_base_url": "", "changelog": [], "updated_at": "",
+        }
+        for prefix in ("setup", "core_exe", "core_zip"):
+            data.update({
+                f"{prefix}_url": "", f"{prefix}_size_bytes": 0,
+                f"{prefix}_size_mb": "0.0 MB", f"{prefix}_sha256": "",
+            })
+    body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    return data, '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
 
 
 @router.get("/desktop_manifest")
 def api_workshop_desktop_manifest(request: Request):
-    """桌面端应用内自动检查更新接口（<1KB，支持 ETag 304 零流量校验 + 区分 ~60KB 热更新与底座升级）。"""
-    import json as _json
-
+    """桌面端应用内自动检查更新，支持 ETag / 304。"""
     data, etag = _load_desktop_manifest()
     if (request.headers.get("if-none-match") or "").strip() == etag:
         return Response(
             status_code=304,
             headers={"ETag": etag, "Cache-Control": "no-cache, max-age=0, must-revalidate"},
         )
-    body = _json.dumps(data, ensure_ascii=False).encode("utf-8")
+    body = json.dumps(data, ensure_ascii=False).encode("utf-8")
     return Response(
         content=body,
         media_type="application/json; charset=utf-8",
@@ -228,52 +260,49 @@ def api_workshop_desktop_manifest(request: Request):
 @router.get("/desktop_info")
 def api_workshop_desktop_info():
     """返回本站直链托管的「流放实验室桌面悬浮助手」官方安装包 (Setup.exe) 与便携版 (.zip) 元信息。"""
-    import hashlib
     import time as _time
     from engine.agent import ROOT
 
     manifest, _ = _load_desktop_manifest()
-    ver = str(manifest.get("core_version") or "2.0.0")
-    setup_path = ROOT / "downloads" / "PoE2Lab_Overlay_Setup.exe"
-    zip_path = ROOT / "downloads" / "PoE2Lab_Overlay_Win64.zip"
-    primary_path = setup_path if setup_path.exists() else zip_path
-    if not primary_path.exists():
+    setup_path = ROOT / "downloads" / _SETUP_FILE
+    zip_path = ROOT / "downloads" / _ZIP_FILE
+    has_setup = setup_path.is_file() and setup_path.stat().st_size > 0
+    has_zip = zip_path.is_file() and zip_path.stat().st_size > 0
+    primary_path = setup_path if has_setup else zip_path
+    if not has_setup and not has_zip:
         return {
             "available": False,
-            "version": ver,
-            "hotfix_version": str(manifest.get("hotfix_version") or ver),
-            "filename": "PoE2Lab_Overlay_Setup.exe",
-            "download_url": "/downloads/PoE2Lab_Overlay_Setup.exe",
+            "version": "",
+            "hotfix_version": "",
+            "filename": "",
+            "download_url": "",
             "setup_available": False,
-            "setup_url": "/downloads/PoE2Lab_Overlay_Setup.exe",
-            "zip_url": "/downloads/PoE2Lab_Overlay_Win64.zip",
+            "setup_url": "",
+            "zip_available": False,
+            "zip_url": "",
             "size_bytes": 0,
             "size_mb": "0.0 MB",
             "updated_at": "",
             "sha256_short": "",
         }
     st = primary_path.stat()
-    sha_full = str(manifest.get("setup_sha256") if primary_path == setup_path else manifest.get("core_zip_sha256") or "")
-    if not sha_full:
-        h = hashlib.sha256()
-        with primary_path.open("rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-        sha_full = h.hexdigest()
+    sha_full = _desktop_file_hash(primary_path)
+    expected = (manifest.get("setup_sha256") or manifest.get("core_exe_sha256")) if has_setup else manifest.get("core_zip_sha256")
+    ver = str(manifest.get("core_version") or "") if sha_full == str(expected).lower() else ""
     return {
         "available": True,
         "version": ver,
-        "hotfix_version": str(manifest.get("hotfix_version") or ver),
+        "hotfix_version": str(manifest.get("hotfix_version") or ver) if ver else "",
         "hotfix_size_kb": manifest.get("hotfix_size_kb", 0),
         "filename": primary_path.name,
         "download_url": f"/downloads/{primary_path.name}",
-        "setup_available": setup_path.exists(),
+        "setup_available": has_setup,
         "setup_filename": setup_path.name,
-        "setup_url": f"/downloads/{setup_path.name}",
-        "setup_size_mb": f"{setup_path.stat().st_size / (1024 * 1024):.1f} MB" if setup_path.exists() else "",
-        "zip_available": zip_path.exists(),
-        "zip_url": f"/downloads/{zip_path.name}",
-        "zip_size_mb": f"{zip_path.stat().st_size / (1024 * 1024):.1f} MB" if zip_path.exists() else "",
+        "setup_url": f"/downloads/{setup_path.name}" if has_setup else "",
+        "setup_size_mb": f"{setup_path.stat().st_size / (1024 * 1024):.1f} MB" if has_setup else "",
+        "zip_available": has_zip,
+        "zip_url": f"/downloads/{zip_path.name}" if has_zip else "",
+        "zip_size_mb": f"{zip_path.stat().st_size / (1024 * 1024):.1f} MB" if has_zip else "",
         "size_bytes": st.st_size,
         "size_mb": f"{st.st_size / (1024 * 1024):.1f} MB",
         "updated_at": _time.strftime("%Y-%m-%d %H:%M", _time.localtime(st.st_mtime)),

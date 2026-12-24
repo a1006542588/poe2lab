@@ -18,7 +18,7 @@ export function UpdateModal() {
 
   if (!updateModalOpen) return null;
 
-  const curVer = updateInfo?.current_version || appVersion || '3.0.4';
+  const curVer = updateInfo?.current_version || appVersion || '3.1.0';
   const latestVer = updateInfo?.latest_version || curVer;
   const hasUpdate = Boolean(updateInfo?.ok && updateInfo?.has_update);
   const manifest = updateInfo?.manifest || null;

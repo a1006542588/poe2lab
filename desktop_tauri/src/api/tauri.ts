@@ -39,7 +39,45 @@ import type {
 // Runtime Detection & Safe Invoke / Event Bridge (Zero Crash in Browser Preview)
 // ============================================================================
 
-let activeAuditionAudio: HTMLAudioElement | null = null;
+export interface LocalPriceFacts {
+  category: string;
+  rarity: string;
+  corrupted: boolean;
+  values: Record<string, number>;
+  mods: Array<{ id: string; value?: number | null; tier?: number | null }>;
+}
+
+export interface LocalPatchCatalog {
+  packages: Array<{ id: string; label: string; kinds: string[]; file_count: number; bytes: number }>;
+  skipped_bundles: number;
+  skipped_archives: number;
+  skipped_invalid: number;
+}
+
+export interface PatchResult {
+  ok: boolean;
+  message?: string;
+  error?: string;
+  suggestion?: string;
+  confirmation_required?: boolean;
+  status?: 'compatible' | 'overwrite' | 'unknown';
+  plan_token?: string;
+  files?: number;
+  overwrites?: number;
+  identical?: number;
+}
+
+function desktopPatchRequired(): PatchResult {
+  return { ok: false, error: '请在桌面客户端中检查并安装补丁。' };
+}
+
+/** A legacy shared path is safe only while neither realm has its own setting. */
+export function patchGameDir(config: AppConfig | null, realm: Realm): string {
+  const cn = config?.poe2_game_dir_cn?.trim();
+  const global = config?.poe2_game_dir_global?.trim();
+  if (cn || global) return (realm === 'cn' ? cn : global) || '';
+  return config?.realm === realm ? config.poe2_game_dir?.trim() || '' : '';
+}
 
 export function isTauriRuntime(): boolean {
   return (
@@ -202,6 +240,8 @@ export function buildDefaultTiersForTheme(theme: FilterThemeId): Record<string, 
     beam_mode,
     beam_color,
     builtin_sound_id,
+    sound_choice: 'auto',
+    sound_pack: '',
   });
 
   if (theme === 'neon_loot') {
@@ -334,7 +374,7 @@ let mockConfig: AppConfig = {
   global_poesessid: '',
   account_name_global: '',
   account_name_cn: '',
-  cn_de_rate: 210,
+  cn_de_rate: 0,
   cn_mult: 1.0,
   trade_net_mode: 'auto',
   trade_proxy_url: '',
@@ -420,7 +460,7 @@ let mockConfig: AppConfig = {
       enable_short_commands_and_extras: true,
     },
     custom_prices: {
-      cn: { enabled: true, de_rate: 210, dc_rate: 70, global_mult: 1.0, category_mults: {}, items: {}, updated_at: 0 },
+      cn: { enabled: false, de_rate: 0, dc_rate: 0, global_mult: 1.0, category_mults: {}, items: {}, updated_at: 0 },
       global: { enabled: false, de_rate: 0, dc_rate: 0, global_mult: 1.0, category_mults: {}, items: {}, updated_at: 0 },
     },
   },
@@ -468,82 +508,35 @@ let mockConfig: AppConfig = {
 };
 
 const MOCK_MARKET_ITEMS = [
-  { name_en: 'Divine Orb', name_cn: '神圣石', category: 'Currency', divine: 1.0, chaos: 62, exalted: 186, change_24h: 2.4 },
-  { name_en: 'Chaos Orb', name_cn: '混沌石', category: 'Currency', divine: 0.016, chaos: 1, exalted: 3.0, change_24h: -0.8 },
-  { name_en: 'Exalted Orb', name_cn: '崇高石', category: 'Currency', divine: 0.0054, chaos: 0.33, exalted: 1.0, change_24h: 0.0 },
-  { name_en: 'Mirror of Kalandra', name_cn: '卡兰德的魔镜', category: 'Currency', divine: 685, chaos: 42470, exalted: 127410, change_24h: 4.1 },
-  { name_en: "Hinekora's Lock", name_cn: '辛格拉的发辫', category: 'Currency', divine: 48.5, chaos: 3007, exalted: 9021, change_24h: 6.2 },
-  { name_en: 'Orb of Annulment', name_cn: '剥离石', category: 'Currency', divine: 0.14, chaos: 8.7, exalted: 26, change_24h: 1.5 },
-  { name_en: 'Fracturing Orb', name_cn: '破溃宝珠', category: 'Currency', divine: 1.85, chaos: 114.7, exalted: 344, change_24h: 3.8 },
-  { name_en: "Perfect Jeweller's Orb", name_cn: '完美工匠石', category: 'Currency', divine: 2.4, chaos: 148.8, exalted: 446, change_24h: -1.9 },
-  { name_en: 'Omen of Whittling', name_cn: '消减预兆', category: 'Omen', divine: 5.2, chaos: 322, exalted: 967, change_24h: 5.5 },
-  { name_en: 'Omen of Light', name_cn: '光明预兆', category: 'Omen', divine: 3.1, chaos: 192, exalted: 576, change_24h: 1.1 },
-  { name_en: 'Omen of Sinistral Erasure', name_cn: '左抹预兆', category: 'Omen', divine: 4.6, chaos: 285, exalted: 856, change_24h: 2.0 },
-  { name_en: 'Omen of Dextral Erasure', name_cn: '右抹预兆', category: 'Omen', divine: 4.4, chaos: 273, exalted: 818, change_24h: -0.6 },
-  { name_en: 'Breach Tablet', name_cn: '裂隙碑牌', category: 'Tablet', divine: 0.12, chaos: 7.4, exalted: 22, change_24h: 4.2 },
-  { name_en: 'Ritual Tablet', name_cn: '祭祀碑牌', category: 'Tablet', divine: 0.18, chaos: 11.2, exalted: 34, change_24h: 2.9 },
-  { name_en: 'Delirium Tablet', name_cn: '迷雾碑牌', category: 'Tablet', divine: 0.09, chaos: 5.6, exalted: 17, change_24h: -1.2 },
-  { name_en: 'Expedition Tablet', name_cn: '探险碑牌', category: 'Tablet', divine: 0.08, chaos: 5.0, exalted: 15, change_24h: 0.4 },
-  { name_en: 'Overseer Tablet', name_cn: '霸主碑牌', category: 'Tablet', divine: 0.25, chaos: 15.5, exalted: 46, change_24h: 8.4 },
-  { name_en: 'Headhunter', name_cn: '猎首', category: 'Unique', divine: 52, chaos: 3224, exalted: 9672, change_24h: 1.7 },
-  { name_en: 'Astramentis', name_cn: '百属链', category: 'Unique', divine: 95, chaos: 5890, exalted: 17670, change_24h: -2.1 },
-  { name_en: "Aldur's Saga", name_cn: '奥杜尔之传说', category: 'Expedition', divine: 0.85, chaos: 52.7, exalted: 158, change_24h: 3.1 },
+  { name_en: 'Divine Orb', name_cn: '神圣石', category: 'Currency' },
+  { name_en: 'Chaos Orb', name_cn: '混沌石', category: 'Currency' },
+  { name_en: 'Exalted Orb', name_cn: '崇高石', category: 'Currency' },
+  { name_en: 'Mirror of Kalandra', name_cn: '卡兰德的魔镜', category: 'Currency' },
+  { name_en: "Hinekora's Lock", name_cn: '辛格拉的发辫', category: 'Currency' },
+  { name_en: 'Orb of Annulment', name_cn: '剥离石', category: 'Currency' },
+  { name_en: 'Fracturing Orb', name_cn: '破溃宝珠', category: 'Currency' },
+  { name_en: "Perfect Jeweller's Orb", name_cn: '完美工匠石', category: 'Currency' },
+  { name_en: 'Omen of Whittling', name_cn: '消减预兆', category: 'Omen' },
+  { name_en: 'Omen of Light', name_cn: '光明预兆', category: 'Omen' },
+  { name_en: 'Omen of Sinistral Erasure', name_cn: '左抹预兆', category: 'Omen' },
+  { name_en: 'Omen of Dextral Erasure', name_cn: '右抹预兆', category: 'Omen' },
+  { name_en: 'Breach Tablet', name_cn: '裂隙碑牌', category: 'Tablet' },
+  { name_en: 'Ritual Tablet', name_cn: '祭祀碑牌', category: 'Tablet' },
+  { name_en: 'Delirium Tablet', name_cn: '迷雾碑牌', category: 'Tablet' },
+  { name_en: 'Expedition Tablet', name_cn: '探险碑牌', category: 'Tablet' },
+  { name_en: 'Overseer Tablet', name_cn: '霸主碑牌', category: 'Tablet' },
+  { name_en: 'Headhunter', name_cn: '猎首', category: 'Unique' },
+  { name_en: 'Astramentis', name_cn: '百属链', category: 'Unique' },
+  { name_en: "Aldur's Saga", name_cn: '奥杜尔之传说', category: 'Expedition' },
 ];
 
 function buildMockMarket(realmOverride?: string): MarketUpdatedPayload {
   const realm = (realmOverride || mockConfig.realm) as Realm;
-  const cp: RealmCustomPrices = mockConfig.price_patch_options?.custom_prices?.[realm] || {
-    enabled: false,
-    de_rate: 0,
-    dc_rate: 0,
-    global_mult: 1,
-    category_mults: {},
-    items: {},
-    updated_at: 0,
-  };
-  const d2e = cp.enabled && cp.de_rate > 1 ? cp.de_rate : realm === 'cn' ? 210 : 186;
-  const d2c = cp.enabled && cp.dc_rate > 1 ? cp.dc_rate : realm === 'cn' ? 70 : 62;
-  const items = MOCK_MARKET_ITEMS.map((it) => {
-    const customEntry = cp.enabled ? cp.items?.[it.name_en] || cp.items?.[it.name_cn] : undefined;
-    if (customEntry) {
-      const div = customEntry.unit === 'D' ? customEntry.value : customEntry.unit === 'C' ? customEntry.value / d2c : customEntry.value / d2e;
-      return {
-        ...it,
-        divine: Number(div.toFixed(3)),
-        chaos: Number((div * d2c).toFixed(1)),
-        exalted: Number((div * d2e).toFixed(1)),
-        price_source: 'custom_item',
-        is_custom: true,
-        suppressed: customEntry.value <= 0,
-      };
-    }
-    const mult = cp.enabled ? (cp.global_mult || 1) * (cp.category_mults?.[it.category] || 1) : 1;
-    const div = it.name_en === 'Divine Orb' ? 1 : it.divine * mult;
-    return {
-      ...it,
-      divine: Number(div.toFixed(4)),
-      chaos: Number((div * d2c).toFixed(2)),
-      exalted: Number((div * d2e).toFixed(1)),
-      price_source: cp.enabled ? 'custom_rate' : 'global_ref',
-      is_custom: cp.enabled,
-      suppressed: false,
-    };
-  });
-  const pick = (names: string[]) =>
-    names
-      .map((n) => items.find((i) => i.name_en === n || i.name_cn === n))
-      .filter(Boolean) as typeof items;
   return {
-    realm,
-    league: realm === 'cn' ? mockConfig.cn_league : mockConfig.global_league,
-    updated_at: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
-    d2e,
-    d2c,
-    is_custom_rate: Boolean(cp.enabled && (cp.de_rate > 1 || cp.dc_rate > 1)),
-    item_count: items.length,
-    items,
-    ticker_items: pick(mockConfig.live_price_ticker.pinned_items),
-    watchlist_items: pick(mockConfig.live_price_watchlist.pinned_items),
+    realm, league: realm === 'cn' ? mockConfig.cn_league : mockConfig.global_league,
+    source: 'unavailable', available: false, stale: false, updated_at: '',
+    d2e: 0, d2c: 0, is_custom_rate: false, item_count: 0,
+    items: [], ticker_items: [], watchlist_items: [],
   };
 }
 
@@ -581,7 +574,7 @@ export const api = {
       'get_app_info',
       undefined,
       () => ({
-        version: '3.0.0',
+        version: '3.1.0',
         runtime: 'browser-preview',
         tls: 'rustls-webpki-roots',
         config_path: '%APPDATA%\\PoE2LabOverlay\\config.json',
@@ -782,8 +775,8 @@ export const api = {
   checkDesktopManifest: (force = true) =>
     safeInvoke<any>('check_desktop_manifest', { force }, () => ({
       ok: true,
-      current_version: '3.0.4',
-      latest_version: '3.0.4',
+      current_version: '3.1.0',
+      latest_version: '3.1.0',
       has_update: false,
       manifest: null,
       error: null,
@@ -792,7 +785,7 @@ export const api = {
   downloadAndInstallUpdate: () =>
     safeInvoke<any>('download_and_install_update', undefined, () => ({
       ok: true,
-      version: '3.0.4',
+      version: '3.1.0',
       message: '已启动自动升级程序！',
     })),
 
@@ -846,10 +839,10 @@ export const api = {
   reloadHotkeys: () => safeInvoke<any>('reload_hotkeys', undefined, () => ({ ok: true, registered_count: 16 })),
   reanchorHotkeyHook: () => safeInvoke<boolean>('reanchor_hotkey_hook', undefined, () => true),
 
-  showOverlayWindow: (label: OverlayLabel, focus = false) =>
+  showOverlayWindow: (label: OverlayLabel | 'main', focus = false) =>
     safeInvoke<any>('show_overlay_window', { label, focus }, () => ({ ok: true, label, visible: true })),
 
-  hideOverlayWindow: (label: OverlayLabel) =>
+  hideOverlayWindow: (label: OverlayLabel | 'main') =>
     safeInvoke<any>('hide_overlay_window', { label }, () => ({ ok: true, label, visible: false })),
 
   toggleOverlayWindow: (label: OverlayLabel) =>
@@ -892,11 +885,9 @@ export const api = {
   getMarketSnapshot: (realm?: string) =>
     safeInvoke<MarketUpdatedPayload>('get_market_snapshot', { realm }, () => buildMockMarket(realm)),
 
-  syncMarketNow: (manual = true) =>
-    safeInvoke<any>('sync_market_now', { manual }, () => {
-      const snap = buildMockMarket();
-      emitMockEvent('market-updated', snap);
-      return { ok: true, snapshot: snap };
+  syncMarketNow: (manual = true, realm?: Realm) =>
+    safeInvoke<any>('sync_market_now', { manual, realm }, () => {
+      return { ok: false, error: '请在桌面客户端中刷新行情。', snapshot: buildMockMarket(realm) };
     }),
 
   getTabletPrices: () => safeInvoke<any>('get_tablet_prices', undefined, () => ({ ok: true, tablets: {} })),
@@ -906,6 +897,7 @@ export const api = {
       const cp = mockConfig.price_patch_options.custom_prices[realm];
       if (entry) cp.items[key] = entry;
       else delete cp.items[key];
+      emitMockEvent('config-updated', structuredClone(mockConfig));
       const snap = buildMockMarket(realm);
       emitMockEvent('market-updated', snap);
       return snap;
@@ -914,6 +906,7 @@ export const api = {
   updateCustomPricesConfig: (realm: Realm, config: RealmCustomPrices) =>
     safeInvoke<MarketUpdatedPayload>('update_custom_prices_config', { realm, config }, () => {
       mockConfig.price_patch_options.custom_prices[realm] = config;
+      emitMockEvent('config-updated', structuredClone(mockConfig));
       const snap = buildMockMarket(realm);
       emitMockEvent('market-updated', snap);
       return snap;
@@ -977,42 +970,42 @@ export const api = {
       return sample.filter((s) => !query || s.text.includes(query) || s.en.toLowerCase().includes(query.toLowerCase())).slice(0, limit);
     }),
 
+  priceAiPreview: (facts: LocalPriceFacts) =>
+    safeInvoke<{ prompt: string; models: string[] }>('price_ai_preview', { facts },
+      () => Promise.reject('请在桌面客户端中连接本机模型。')),
+
+  priceAiExplain: (facts: LocalPriceFacts, model: string, approved: string, confirmed: boolean) =>
+    safeInvoke<string>('price_ai_explain', { facts, model, approved, confirmed },
+      () => Promise.reject('请在桌面客户端中连接本机模型。')),
+
+  matchMarketText: (pattern: string, rows: string[]) =>
+    safeInvoke<number[]>('match_market_text', { pattern, rows }, () => {
+      throw new Error('请在桌面客户端使用本地正则筛选。');
+    }),
+
+  openMarketPortal: (realm: Realm, result: { realm?: Realm; query_id?: string; league?: string } | null, external: boolean) => {
+    const same = result?.realm === realm ? result : null;
+    return safeInvoke<void>('open_market_portal', {
+      realm, queryId: same?.query_id || null, league: same?.league || null, external,
+    }, () => { throw new Error('请在桌面客户端打开官方市集。'); });
+  },
+
   executeMarketSearch: (params: Record<string, any>) =>
     safeInvoke<TradeSearchResult>('execute_market_search', { params }, () => ({
-      ok: true,
+      ok: false,
+      error: '请在桌面客户端中查询市集。',
       realm: params.realm || mockConfig.realm,
-      league: mockConfig.global_league,
-      query_id: 'demo_q_9021',
-      portal_url: 'https://www.pathofexile.com/trade2',
-      total: 42,
-      via_relay: false,
-      d2e: 186,
-      d2c: 62,
-      listings: [
-        { id: 'l0', account: 'LowballBot', price_amount: 45, price_currency: 'exalted', exalted_eq: 45, divine_eq: 0.24, indexed: '4小时前', is_instant: false, suspect: true, suspect_reason: '显著低于中位价（疑似压价）', item_name_cn: '暴风尖刺', item_type_cn: '双弦弓', item_name_en: 'Gale Needle', item_type_en: 'Dualstring Bow', whisper: '@LowballBot Hi, I would like to buy your Dualstring Bow for 45 exalted' },
-        { id: 'l1', account: 'WraeclastSmith', price_amount: 2.0, price_currency: 'divine', exalted_eq: 372, divine_eq: 2.0, indexed: '12分钟前', is_instant: true, suspect: false, suspect_reason: '', item_name_cn: '疾风长弓', item_type_cn: '双弦弓', item_name_en: 'Windbow', item_type_en: 'Dualstring Bow', whisper: '@WraeclastSmith Hi, I would like to buy your Dualstring Bow for 2 divine' },
-        { id: 'l2', account: 'ArrowCraft', price_amount: 2.5, price_currency: 'divine', exalted_eq: 465, divine_eq: 2.5, indexed: '28分钟前', is_instant: true, suspect: false, suspect_reason: '', item_name_cn: '裂空短弓', item_type_cn: '双弦弓', item_name_en: 'Skyrender', item_type_en: 'Dualstring Bow', whisper: '@ArrowCraft Hi, I would like to buy your Dualstring Bow for 2.5 divine' },
-        { id: 'l3', account: 'AtlasHunter', price_amount: 3.0, price_currency: 'divine', exalted_eq: 558, divine_eq: 3.0, indexed: '1小时前', is_instant: false, suspect: false, suspect_reason: '', item_name_cn: '天穹狙击', item_type_cn: '双弦弓', item_name_en: 'Apex Bow', item_type_en: 'Dualstring Bow', whisper: '@AtlasHunter Hi, I would like to buy your Dualstring Bow for 3 divine' },
-      ],
-      summary: {
-        sample_count: 10,
-        clean_count: 9,
-        suspect_count: 1,
-        fair_min_ex: 372,
-        fair_median_ex: 465,
-        fair_max_ex: 620,
-        sell_fast: '2.0 D',
-        sell_normal: '2.5 D',
-        sell_patient: '3.2 D',
-        histogram: [
-          { label: '1.8D', count: 1, min_ex: 330, max_ex: 380 },
-          { label: '2.2D', count: 3, min_ex: 380, max_ex: 440 },
-          { label: '2.6D', count: 4, min_ex: 440, max_ex: 510 },
-          { label: '3.1D', count: 2, min_ex: 510, max_ex: 590 },
-          { label: '3.8D', count: 1, min_ex: 590, max_ex: 700 },
-        ],
-      },
     })),
+
+  trade2TeleportHideout: (realm: Realm, hideoutToken: string) =>
+    safeInvoke<{ ok: boolean; status?: number; message?: string; error?: string }>(
+      'trade2_teleport_hideout',
+      { realm, hideoutToken },
+      () => ({
+        ok: false,
+        error: '请在桌面客户端使用市集传送。',
+      }),
+    ),
 
   // ---- Loot Filter & 5 Female Voices ----
   filterGetMetadata: () =>
@@ -1036,7 +1029,7 @@ export const api = {
       rule_count: 68,
       dynamic_cutoff_exalted: request.preset === 'uber_divine_10e' ? 10 : request.preset === 'endgame_mf_5e' ? 5 : 2,
       required_voice_files: ['poe2lab_divine.mp3', 'poe2lab_mirror.mp3'],
-      filter_text: `# PoE2 Lab v3.0 Official Filter (${request.preset} / ${request.appearance.theme})\nShow # T0 Mirror & Divine\n    Class "Currency"\n    BaseType "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock"\n    SetFontSize 45\n    MinimapIcon 0 Red Star\n    PlayEffect Red\n    CustomAlertSoundOptional "poe2lab_divine.mp3" ${request.appearance.sound_volume}\n`,
+      filter_text: `# PoE2 Lab v3.1 Official Filter (${request.preset} / ${request.appearance.theme})\nShow # T0 Mirror & Divine\n    Class "Currency"\n    BaseType "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock"\n    SetFontSize 45\n    MinimapIcon 0 Red Star\n    PlayEffect Red\n    CustomAlertSoundOptional "poe2lab_divine.mp3" ${request.appearance.sound_volume}\n`,
     })),
 
   filterInstallToGame: (params: {
@@ -1059,7 +1052,7 @@ export const api = {
       rule_count: 142,
       upgraded_count: 18,
       stripped_attribution: true,
-      filter_text: '# Imported & Cleaned by PoE2 Lab v3.0\nShow # Currency - Divine\n    Class "Currency"\n    BaseType "Divine Orb"\n    SetFontSize 45\n',
+      filter_text: '# Imported & Cleaned by PoE2 Lab v3.1\nShow # Currency - Divine\n    Class "Currency"\n    BaseType "Divine Orb"\n    SetFontSize 45\n',
       groups: [
         { name: '通货与高阶通货', rule_count: 24, enabled: true, rules: [{ index: 0, action: 'Show', comment: 'T0 魔镜 / 神圣石', enabled: true }, { index: 1, action: 'Show', comment: 'T1 破溃 / 完美工匠 / 剥离', enabled: true }] },
         { name: '先驱石板与引路石', rule_count: 31, enabled: true, rules: [{ index: 2, action: 'Show', comment: 'T15-T16 八词引路石', enabled: true }, { index: 3, action: 'Show', comment: '裂隙 / 祭祀 / 霸主石板', enabled: true }] },
@@ -1068,10 +1061,10 @@ export const api = {
       ],
     })),
 
-  filterSaveImported: (filterText: string, filename: string, voicePackId?: string) =>
-    safeInvoke<any>('filter_save_imported', { filterText, filename, voicePackId }, () => ({
-      ok: true,
-      message: `已保存定制过滤「${filename}」至游戏过滤目录！`,
+  filterSaveImported: (filterText: string, filename: string, voicePackId?: string, exportOnly = false) =>
+    safeInvoke<any>('filter_save_imported', { filterText, filename, voicePackId, exportOnly }, () => ({
+      ok: false,
+      error: '请使用桌面客户端保存过滤器。',
     })),
 
   filterLintText: (filterText: string) =>
@@ -1095,47 +1088,11 @@ export const api = {
       beam: 'Yellow Permanent',
     })),
 
-  filterAuditionVoiceCue: async (packId: string, cueId = 'poe2lab_divine') => {
-    const res = await safeInvoke<any>('filter_audition_voice_cue', { packId, cueId }, () => {
-      try {
-        const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        const freqMap: Record<string, number> = {
-          xinglan_sweet: 660,
-          feiyue_mature: 440,
-          shuangyu_anchor: 520,
-          nuomi_cute: 740,
-          beibei_dongbei: 580,
-        };
-        osc.type = 'triangle';
-        osc.frequency.value = freqMap[packId] || 560;
-        gain.gain.setValueAtTime(0.08, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.36);
-      } catch {
-        // Ignore audio context autoplay restrictions in headless preview
-      }
-      return { ok: true, pack_id: packId, cue_id: cueId };
-    });
-    if (res?.data_url && typeof Audio !== 'undefined') {
-      try {
-        if (activeAuditionAudio) {
-          activeAuditionAudio.pause();
-          activeAuditionAudio.currentTime = 0;
-        }
-        activeAuditionAudio = new Audio(res.data_url);
-        activeAuditionAudio.volume = 0.85;
-        await activeAuditionAudio.play();
-      } catch {
-        // Autoplay restriction fallback
-      }
-    }
-    return res;
-  },
+  filterAuditionVoiceCue: (packId: string, cueId: string) =>
+    safeInvoke<{ pack_id: string; cue_id: string; data_url: string }>(
+      'filter_audition_voice_cue', { packId, cueId },
+      () => { throw new Error('请在桌面客户端试听本地语音。'); },
+    ),
 
   filterDetectCnEnv: () =>
     safeInvoke<any>('filter_detect_cn_env', undefined, () => ({
@@ -1217,32 +1174,15 @@ export const api = {
     return (Array.isArray(raw) ? raw : raw?.bd_presets || VFX_BD_PRESETS_DEFAULT) as VfxBdSkillPreset[];
   },
 
-  vfxApplyPatch: (gameDir: string, config: Record<string, any>) =>
-    safeInvoke<any>('vfx_apply_patch', { gameDir, config }, () => ({
-      ok: true,
-      processed_ao: 36,
-      processed_pet: 124,
-      processed_env: 18,
-      message: '已完成技能特效安全精简（严格跳过 Shaders 与迷雾核心）！',
-    })),
+  vfxApplyPatch: (gameDir: string, config: Record<string, any>, planToken?: string) =>
+    safeInvoke<PatchResult>('vfx_apply_patch', { gameDir, config, planToken }, desktopPatchRequired),
 
   vfxRestoreOnly: (gameDir: string) =>
-    safeInvoke<any>('vfx_restore_only', { gameDir }, () => ({
-      ok: true,
-      message: '已独立卸载技能特效精简层，汉化与物价补丁保持完整！',
-    })),
+    safeInvoke<PatchResult>('vfx_restore_only', { gameDir }, desktopPatchRequired),
 
   // ---- Client Patches ----
   patchInspectGame: (gameDir: string) =>
-    safeInvoke<any>('patch_inspect_game', { gameDir }, () => ({
-      ok: true,
-      game_dir: gameDir,
-      has_bundles2: true,
-      patched: true,
-      backup_ready: true,
-      realm: gameDir.toLowerCase().includes('wegame') ? 'cn' : 'global',
-      message: '客户端结构健康，备份完好，可安全安装或 2 秒极速更新物价。',
-    })),
+    safeInvoke<any>('patch_inspect_game', { gameDir }, desktopPatchRequired),
 
   patchGetPresets: () =>
     safeInvoke<any>('patch_get_presets', undefined, () => [
@@ -1251,49 +1191,38 @@ export const api = {
       { id: 'cn_zero_rename_v3', name: '国服零改名查价版', desc: '专为腾讯国服设计：不修改装备原名，Ctrl+D 查价 100% 精准，完整保留图标标价、8碑牌与仅染数值词缀！' },
     ]),
 
-  patchApplyBundle: (gameDir: string, preset: string, options: Record<string, any>) =>
-    safeInvoke<any>('patch_apply_bundle', { gameDir, preset, options }, async () => {
-      for (const step of [
-        { stage: 'inspect', percent: 18, message: '体检客户端目录与备份状态...' },
-        { stage: 'extract', percent: 45, message: '解包核心数据表与词缀描述文件...' },
-        { stage: 'build', percent: 76, message: '编译 5 档真彩色物价、8 碑牌隔离与程序化 DDS 图标...' },
-        { stage: 'apply', percent: 100, message: '原子写入完成，重启游戏即可生效！' },
-      ]) {
-        emitMockEvent('patch-progress', step);
-        await new Promise((r) => setTimeout(r, 180));
-      }
-      return { ok: true, message: '客户端补丁一键安装完成！' };
+  patchScanLocal: (root: string) =>
+    safeInvoke<LocalPatchCatalog>('patch_scan_local', { root }, () => {
+      throw new Error('请在桌面客户端中扫描本地目录。');
     }),
 
-  patchSyncPricesOnly: (gameDir: string) =>
-    safeInvoke<any>('patch_sync_prices_only', { gameDir }, async () => {
-      emitMockEvent('patch-progress', { stage: 'sync_prices', percent: 50, message: '正在极速刷新最新物价标签...' });
-      await new Promise((r) => setTimeout(r, 240));
-      emitMockEvent('patch-progress', { stage: 'sync_prices', percent: 100, message: '2 秒极速市价刷新完成！' });
-      return { ok: true, message: '客户端市价数据已刷新至最新！' };
-    }),
+  patchApplyLocal: (gameDir: string, root: string, ids: string[], planToken?: string) =>
+    safeInvoke<PatchResult>('patch_apply_local', { gameDir, root, ids, planToken }, desktopPatchRequired),
+
+  patchApplyBundle: (gameDir: string, preset: string, options: Record<string, any>, planToken?: string) => {
+    // A saved preset must never be allowed to approve a future write.
+    const { plan_token, conflict_mode, ...settings } = options;
+    return safeInvoke<PatchResult>('patch_apply_bundle', {
+      gameDir, preset, options: planToken ? { ...settings, plan_token: planToken } : settings,
+    }, desktopPatchRequired);
+  },
+
+  patchSyncPricesOnly: (gameDir: string, planToken?: string) =>
+    safeInvoke<PatchResult>('patch_sync_prices_only', { gameDir, planToken }, desktopPatchRequired),
 
   patchRestoreGame: (gameDir: string, logicalOnly = false) =>
-    safeInvoke<any>('patch_restore_game', { gameDir, logicalOnly }, () => ({
-      ok: true,
-      message: '已无损还原至官方原版客户端状态！',
-    })),
+    safeInvoke<PatchResult>('patch_restore_game', { gameDir, logicalOnly }, desktopPatchRequired),
 
   patchResetGameLanguage: () =>
-    safeInvoke<any>('patch_reset_game_language', undefined, () => ({
-      ok: true,
-      message: '已将游戏配置文件语言重置为 English，可彻底解决语言报错无法启动问题！',
-    })),
+    safeInvoke<PatchResult>('patch_reset_game_language', undefined, desktopPatchRequired),
 
-  patchListBackups: async () => {
-    const raw = await safeInvoke<any>('patch_list_backups', undefined, () => [
-      { name: 'backup_2026-12-22_pre_patch', path: '.poe2lab_price_backup\\backup_2026-12-22_pre_patch', size_bytes: 18640000, file_count: 14 },
-    ]);
+  patchListBackups: async (gameDir: string) => {
+    const raw = await safeInvoke<any>('patch_list_backups', { gameDir }, () => []);
     return (Array.isArray(raw) ? raw : raw?.backups || []) as PatchBackupEntry[];
   },
 
-  patchDeleteBackup: (name: string) =>
-    safeInvoke<boolean>('patch_delete_backup', { name }, () => true),
+  patchDeleteBackup: (name: string, gameDir: string) =>
+    safeInvoke<PatchResult>('patch_delete_backup', { name, gameDir }, desktopPatchRequired),
 
   // ---- Expedition Advisor ----
   expeditionGetCatalogs: () =>
@@ -1645,7 +1574,7 @@ export const api = {
     const win = getCurrentWindow();
     if (action === 'minimize') await win.minimize();
     else if (action === 'maximize') await win.toggleMaximize();
-    else if (action === 'hide') await win.hide();
+    else if (action === 'hide') await api.hideOverlayWindow('main');
     else if (action === 'close') await win.close();
   },
 };

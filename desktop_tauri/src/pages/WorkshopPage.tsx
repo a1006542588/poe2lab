@@ -13,10 +13,10 @@ const AffixEncyclopediaTab = lazy(() =>
 
 const WORKSHOP_TABS: Array<{ id: WorkshopSubTabId; label: string }> = [
   { id: 'patch', label: '补丁与词缀自定义' },
-  { id: 'filter', label: '过滤 Pro 与第三方导入' },
-  { id: 'font', label: '字体与 UI 字号缩放' },
+  { id: 'filter', label: '掉落过滤工坊与导入' },
+  { id: 'font', label: '字体与界面字号缩放' },
   { id: 'vfx', label: '技能特效简化与稳帧' },
-  { id: 'prices', label: '自定义国服物价工坊' },
+  { id: 'prices', label: '自定义物价工坊' },
   { id: 'affix', label: '词缀与权重百科 (Ctrl+K)' },
 ];
 

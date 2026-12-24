@@ -1,0 +1,298 @@
+use super::*;
+use crate::{config::ConfigStore, market_client::MarketService};
+use poe2lab_engines::font_vfx_engine::decode_utf16le_or_utf8;
+
+fn fixture() -> Value {
+    let rates = json!({"divine_to_exalted": 500, "divine_to_chaos": 20});
+    json!({
+        "source":"poe.ninja/poe2", "league":"GL", "updated_at":1797927062,
+        "rates":{"divine_to_exalted":300, "divine_to_chaos":25},
+        "items":[
+            {"name_en":"Shared","exalted":12, "stale":true},
+            {"name_en":"Only Global","exalted":99},
+            {"name_en":"Foreign","exalted":123,"price_source":"poe2scout"}
+        ],
+        "cn_live":{
+            "available":true,"provider":"cn_live_api", "source_host":"poecurrency.top",
+            "league":"CN", "rates":rates, "updated_at_ts":1797927062000_i64,
+            "items":[
+                {"name_en":"Shared","name_cn":"同名","category":"通货","exalted":38,
+                    "aliases":["别名"],"price_basis":"buy_avg_12h_fallback"},
+                {"name_cn":"仅国服","exalted":11},
+                {"name_en":"Foreign","exalted":200,"price_source":"poe.ninja"}
+            ]
+        },
+        "tablet_market":{"cn":{
+            "realm":"cn","league":"CN","rates":rates,
+            "base_prices":{"Breach":{"source":"poe.ninja_scaled_cn"}},
+            "affix_prices":{"Breach":{
+                "map_item_drop_quantity_+%":{"source":"calibrated","tier":"T0","magic_ex":1500,"rare_ex":7800},
+                "invalid":{"stat_id":"wrong","magic_ex":5},
+                "other":{"tablet_kind":"Temple","lo_ex":40}
+            }}
+        }}
+    })
+}
+
+#[test]
+fn realm_quotes_do_not_mix_and_only_matching_tablets_are_priced() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    let svc = MarketService::from_cache(cfg, fixture());
+    let (gl, gl_tablets) = svc.patch_snapshot("global");
+    let (cn, tablets) = svc.patch_snapshot("cn");
+    assert_eq!(gl.source, "poe.ninja");
+    assert_eq!(cn.source, "poecurrency.top");
+    assert_eq!(gl.updated_at, "2026-12-22 16:11:02");
+    assert_eq!(gl.updated_at, cn.updated_at);
+    assert_eq!(
+        (gl.item_count, cn.item_count, gl.cached_item_count),
+        (2, 2, 1)
+    );
+    assert_eq!(gl.items[0]["exalted"], 12.0);
+    assert_eq!(cn.items[0]["exalted"], 38.0);
+    assert_eq!(cn.items[0]["price_basis"], "buy_avg_12h_fallback");
+    let (index, _) = build_price_lookup_from_snapshot(&cn.items, cn.d2e, cn.d2c);
+    assert_eq!(index["别名"], 38.0);
+    assert_eq!(index["仅国服"], 11.0);
+    assert!(!index.contains_key("only global"));
+    assert!(gl_tablets.is_null());
+    let mut message = String::new();
+    assert!(price_plan(&cn, &tablets, "global", "CN", true, &mut message).is_err());
+    assert!(price_plan(&cn, &tablets, "cn", "GL", true, &mut message).is_err());
+    assert!(price_plan(&cn, &gl_tablets, "cn", "CN", true, &mut message).is_err());
+    price_plan(&cn, &tablets, "cn", "CN", true, &mut message).unwrap();
+    assert!(message.contains("只标注 T0–T2") && !message.contains("收到 1 项碑牌词缀参考价"));
+    assert!(tablets["base_prices"]["Breach"].is_null());
+    assert!(tablets["affix_prices"]["Breach"]["map_item_drop_quantity_+%"]["magic_ex"].is_null());
+    let quotes = parse_tablet_prices_map(&tablets);
+    assert_eq!(quotes["Breach"].len(), 1);
+    assert_eq!(quotes["Breach"]["map_item_drop_quantity_+%"], TabletLabel::Priority(0));
+    let th = compute_price_color_thresholds(&[], cn.d2e, cn.d2c, None);
+    let csd = "description\n  1 map_item_drop_quantity_+%\n  lang \"Simplified Chinese\"\n  1\n  # \"物品数量\"\n  lang \"Traditional Chinese\"\n  1\n  # \"物品數量\"\n";
+    let (files, matched) = build_priced_tablet_resources(csd.as_bytes(), None, &quotes, &th);
+    assert_eq!(matched, 1);
+    let text = |kind| {
+        decode_utf16le_or_utf8(
+            &files[&format!("data/statdescriptions/poe2lab/{kind}_tablet_stat_descriptions.csd")],
+        )
+    };
+    assert_eq!(text("breach").matches("T0·收益").count(), 2);
+    assert!(!text("breach").contains("3.0D"));
+    assert!(!text("temple").contains("T0·收益"));
+}
+
+#[test]
+fn local_tablet_references_survive_and_labels_do_not_change_trade_stats() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    for source in ["cn_live", "trade2_live", "trade2_partial"] {
+        let mut raw = fixture();
+        let matrix = &mut raw["tablet_market"]["cn"];
+        if source == "cn_live" {
+            matrix["base_prices"]["Breach"]["source"] = source.into();
+        } else {
+            let row = &mut matrix["affix_prices"]["Breach"]["map_item_drop_quantity_+%"];
+            row["source"] = source.into();
+            row["sample_count"] = 10.into();
+        }
+        let (_, tab) = MarketService::from_cache(cfg.clone(), raw).patch_snapshot("cn");
+        let quotes = parse_tablet_prices_map(&tab);
+        assert_eq!(quotes["Breach"]["map_item_drop_quantity_+%"], TabletLabel::Reference(1500.0));
+    }
+    let raw = "裂隙碑牌\n--------\n数量 +10% <b>{{<fire>{{<gradient:rare>{{T0·收益}}}}}}\n稀有度 +8% 约3.0D\n普通词缀 T1";
+    assert_eq!(crate::market_client::strip_all_patch_tags(raw),
+        "裂隙碑牌\n--------\n数量 +10%\n稀有度 +8%\n普通词缀 T1");
+}
+
+#[test]
+fn fast_refresh_remembers_renaming_independently_for_each_realm() {
+    let legacy = json!({"realm":"global","zero_rename":false});
+    assert!(refresh_zero_rename(&legacy, "cn"));
+    assert!(!refresh_zero_rename(&legacy, "global"));
+    let current = json!({"realm":"global","zero_rename":true,"zero_rename_by_realm":{"cn":false,"global":true}});
+    assert!(!refresh_zero_rename(&current, "cn"));
+    assert!(refresh_zero_rename(&current, "global"));
+}
+
+#[test]
+fn incomplete_sources_and_mismatched_tablet_matrices_are_isolated() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    let read = |data| MarketService::from_cache(cfg.clone(), data).patch_snapshot("cn");
+    for mode in ["validated", "public"] {
+        let mut data = fixture();
+        data["cn_live"]["source_mode"] = mode.into();
+        let (m, tab) = read(data);
+        assert_eq!(m.source_mode, mode);
+        let mut msg = String::new();
+        price_plan(&m, &tab, "cn", "CN", true, &mut msg).unwrap();
+        assert_eq!(msg.contains("公开汇总"), mode == "public");
+    }
+    for (key, bad) in [
+        ("rates", json!({"divine_to_exalted": 5})),
+        ("provider", json!("qq_trade")),
+        ("source_host", json!("poecurrency.top.invalid")),
+        ("items", json!([])),
+        ("available", json!(false)),
+    ] {
+        let mut data = fixture();
+        data["cn_live"][key] = bad;
+        let (m, tab) = read(data);
+        assert!(!m.available && m.items.is_empty() && tab.is_null());
+        assert_eq!((m.d2e, m.d2c), (0.0, 0.0));
+    }
+    let mut data = fixture();
+    data["cn_live"] = Value::Null;
+    assert!(!read(data).0.available);
+    let mut data = fixture();
+    data["cn_live"]
+        .as_object_mut()
+        .unwrap()
+        .remove("source_host");
+    assert_eq!(read(data.clone()).0.source, "cn_live_api");
+    for (key, bad) in [
+        ("realm", json!("global")),
+        ("league", json!("old")),
+        (
+            "rates",
+            json!({"divine_to_exalted":500,"divine_to_chaos":25}),
+        ),
+    ] {
+        let mut invalid = data.clone();
+        invalid["tablet_market"]["cn"][key] = bad;
+        let (m, tab) = read(invalid);
+        assert!(m.available && tab.is_null());
+    }
+}
+
+#[test]
+fn custom_price_preview_is_stable_and_suppressed_prices_stay_hidden() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    cfg.update_patch(json!({"price_patch_options":{"custom_prices":{"cn":{
+        "enabled":true,"items":{"别名":{"value":2,"unit":"D"},"B":{"value":3},
+            "A":{"value":1},"神圣石":{"value":0,"unit":"E"}}
+    }}}}))
+    .unwrap();
+    let svc = MarketService::from_cache(cfg, fixture());
+    let plan = || {
+        let (m, tab) = svc.patch_snapshot("cn");
+        let (index, _) = build_price_lookup_from_snapshot(&m.items, m.d2e, m.d2c);
+        assert_eq!(index["shared"], 1000.0);
+        assert!(!index.contains_key("divine orb"));
+        price_plan(&m, &tab, "cn", "CN", true, &mut String::new()).unwrap()
+    };
+    let first = plan();
+    for _ in 0..8 {
+        assert_eq!(plan(), first);
+    }
+    assert_eq!(svc.patch_snapshot("global").0.items[0]["exalted"], 12.0);
+}
+
+#[test]
+#[ignore = "read-only extraction from both local clients and a captured public gateway response"]
+fn read_local_price_templates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    let raw = serde_json::from_slice(&fs::read(std::env::var_os("POE2LAB_MARKET_FIXTURE").unwrap()).unwrap()).unwrap();
+    let svc = MarketService::from_cache(cfg, raw);
+    for (realm, var, lang) in [
+        ("global", "POE2_TEST_GLOBAL", "traditional chinese"),
+        ("cn", "POE2_TEST_CN", "simplified chinese"),
+    ] {
+        let game = std::env::var(var).unwrap();
+        validate_patch_target(&game, realm).unwrap();
+        let client = BundleToolClient::new(get_bundle_tool_exe().unwrap(), game.into(), None);
+        let dir = tmp.path().join(realm);
+        let paths = vec![
+            format!("data/balance/{lang}/baseitemtypes.datc64"),
+            "data/balance/baseitemtypes.datc64".into(),
+            "data/statdescriptions/tablet_stat_descriptions.csd".into(),
+            "metadata/items/toweraugments/toweraugment.it".into(),
+        ];
+        assert_eq!(client.extract(&dir, &paths, false, |_| {}).unwrap().exit_code, 0);
+        let read = |i: usize| fs::read(dir.join(&paths[i])).unwrap();
+        let (localized, english) = (read(0), read(1));
+        let (m, tab) = svc.patch_snapshot(realm);
+        let (index, values) = build_price_lookup_from_snapshot(&m.items, m.d2e, m.d2c);
+        let th = compute_price_color_thresholds(&values, m.d2e, m.d2c, None);
+        for style in ["equals_suffix", "prefix", "suffix", "markup"] {
+            let cfg = parse_price_currency_config(&json!({"style":style, "marker":"tier"}), &Value::Null);
+            let price = |input: &[u8]| patch_base_item_types_prices(
+                input, Some(&english), &index, &th, &cfg, false, false,
+            ).unwrap();
+            let (bytes, count) = price(&localized);
+            let (twice, extra) = price(&bytes);
+            println!("{realm} {style}: {count} name changes, {extra} reapplications");
+            assert!(count > 0);
+            assert_eq!(extra, 0);
+            assert!(bytes == twice);
+        }
+        let (files, matched) = build_priced_tablet_resources(
+            &read(2), Some(&read(3)), &parse_tablet_prices_map(&tab), &th,
+        );
+        println!("{realm} client: {} tablet files, {matched} stat tags", files.len());
+        assert_eq!(files.len(), 16);
+        assert!(matched > 0);
+        if realm == "cn" && tab["base_prices"].as_object().is_some_and(|rows| rows.is_empty())
+            && tab["live_override_count"] == 0 {
+            let texts = files.values().map(|b| decode_utf16le_or_utf8(b)).collect::<Vec<_>>().join("\n");
+            assert!(texts.contains("·收益"));
+            assert!(!regex::Regex::new(r"约[0-9]+(?:\.[0-9]+)?[DCE]").unwrap().is_match(&texts));
+        }
+    }
+}
+
+#[test]
+#[ignore = "read-only local gateway response and optional tablet description fixture"]
+fn read_local_market_fixture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    let raw: Value = serde_json::from_slice(
+        &fs::read(std::env::var_os("POE2LAB_MARKET_FIXTURE").unwrap()).unwrap(),
+    )
+    .unwrap();
+    let svc = MarketService::from_cache(cfg.clone(), raw.clone());
+    for realm in ["global", "cn"] {
+        let (m, tab) = svc.patch_snapshot(realm);
+        let mut message = String::new();
+        price_plan(
+            &m,
+            &tab,
+            realm,
+            &cfg.get().active_league(Some(realm)),
+            true,
+            &mut message,
+        )
+        .unwrap();
+        let data = if realm == "cn" { &raw["cn_live"] } else { &raw };
+        let quotes = parse_tablet_prices_map(&tab);
+        let count = quotes.values().map(HashMap::len).sum::<usize>();
+        let source_count = tab["affix_prices"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|v| v.as_object().unwrap().len())
+            .sum::<usize>();
+        assert_eq!(count, source_count);
+        assert_eq!(quotes.len(), 8);
+        assert!(m.item_count > 0 && m.item_count <= data["items"].as_array().unwrap().len());
+        let (_, prices) = build_price_lookup_from_snapshot(&m.items, m.d2e, m.d2c);
+        let th = compute_price_color_thresholds(&prices, m.d2e, m.d2c, None);
+        println!(
+            "{realm}: {} items; {count}/{source_count} tablet labels; {message}",
+            m.item_count
+        );
+        if let Some(path) = std::env::var_os("POE2LAB_TABLET_FIXTURE") {
+            let csd = fs::read(path).unwrap();
+            let (files, matched) = build_priced_tablet_resources(&csd, None, &quotes, &th);
+            println!(
+                "{realm}: {matched}/{count} distinct tags; {} in-memory files",
+                files.len()
+            );
+            assert_eq!(files.len(), 16);
+            assert!(matched > count * 9 / 10);
+        }
+    }
+}

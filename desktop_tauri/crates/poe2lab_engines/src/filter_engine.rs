@@ -209,8 +209,11 @@ pub enum FilterPresetId {
     Campaign,
     EarlyMaps,
     MidMaps,
+    #[serde(alias = "default")]
     SpeedFarm,
+    #[serde(rename = "endgame_mf_5e", alias = "endgame_mf5e")]
     EndgameMf5e,
+    #[serde(rename = "uber_divine_10e", alias = "uber_divine10e")]
     UberDivine10e,
     CraftBases,
     LeagueMechanic,
@@ -283,6 +286,7 @@ pub struct FilterPresetMeta {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FilterThemeId {
+    #[serde(alias = "sanctum_gold")]
     ObsidianGold,
     NeonLoot,
     MorandiEye,
@@ -433,6 +437,35 @@ pub struct VoicePackMeta {
     pub files: BTreeMap<String, String>,
 }
 
+// The IDs in the shipped catalogue are the allow-list. Neither a custom filter
+// nor a writable copy of the manifest should be able to supply a file path.
+pub fn bundled_voice_manifest() -> &'static serde_json::Value {
+    static MANIFEST: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    MANIFEST.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../src-tauri/resources/voice_packs/voice_packs_manifest.json"))
+            .expect("invalid bundled voice catalogue")
+    })
+}
+
+pub fn voice_cue_filename(id: &str) -> Option<&'static str> {
+    let filename = bundled_voice_manifest().get("cues")?.get(id)?.get("file")?.as_str()?;
+    (id.starts_with("poe2lab_") && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        && filename.strip_suffix(".mp3") == Some(id)).then_some(filename)
+}
+
+pub fn is_voice_pack(id: &str) -> bool {
+    bundled_voice_manifest()["packs"].as_array().is_some_and(|packs| {
+        packs.iter().any(|pack| pack["id"].as_str() == Some(id))
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TierSound {
+    Silent,
+    Builtin(u8),
+    Voice(String),
+}
+
 pub fn list_voice_packs() -> Vec<VoicePackMeta> {
     let packs = [
         ("xinglan_sweet", "星岚 · 甜美系女声", "元气清甜播报，出神圣/魔镜超有仪式感"),
@@ -490,6 +523,13 @@ pub struct TierAppearance {
     pub beam_color: String,
     /// Built-in PoE2 alert sound ID (1..=16) used when no voice pack is bound.
     pub builtin_sound_id: Option<u8>,
+    /// Empty or "auto", "none", "builtin", or one bundled cue ID (not a filename).
+    #[serde(default)]
+    pub sound_choice: String,
+    /// An empty value follows the global voice. A pinned tier may use any
+    /// registered pack for both automatic cues and a hand-selected phrase.
+    #[serde(default)]
+    pub sound_pack: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -515,6 +555,14 @@ impl FilterAppearanceConfig {
         } else {
             BoxSizePreset::Standard
         };
+        let (pack, volume) = match theme {
+            FilterThemeId::ObsidianGold => ("xinglan_sweet", 260),
+            FilterThemeId::NeonLoot => ("beibei_dongbei", 285),
+            FilterThemeId::MorandiEye => ("feiyue_mature", 195),
+            FilterThemeId::EmeraldMinimal => ("shuangyu_anchor", 215),
+            FilterThemeId::SakuraPastel => ("nuomi_cute", 240),
+            FilterThemeId::ColorblindHighContrast => ("builtin", 300),
+        };
         Self {
             theme,
             box_size_preset,
@@ -522,8 +570,8 @@ impl FilterAppearanceConfig {
             font_size_min_floor: if theme == FilterThemeId::ColorblindHighContrast { 32 } else { 24 },
             jackpot_boost: 0,
             icon_strategy: IconStrategy::All,
-            voice_pack_id: "xinglan_sweet".to_string(),
-            sound_volume: 260,
+            voice_pack_id: pack.to_string(),
+            sound_volume: volume,
             compat_price_patch: true,
             tiers: default_tiers_for_theme(theme),
         }
@@ -588,14 +636,70 @@ impl FilterAppearanceConfig {
         }
     }
 
-    pub fn effective_voice_file(&self, tier: FilterTierId) -> Option<String> {
+    pub fn validate_audio(&self) -> Result<(), String> {
         let vp = self.voice_pack_id.trim();
-        if vp.is_empty() || vp.eq_ignore_ascii_case("builtin") || vp.eq_ignore_ascii_case("none") {
-            return None;
+        if !matches!(vp, "" | "none" | "builtin") && !is_voice_pack(vp) {
+            return Err("请选择已有的语音包".into());
         }
-        let packs = list_voice_packs();
-        let found = packs.into_iter().find(|p| p.id == vp)?;
-        found.files.get(tier.key()).cloned()
+        for spec in self.tiers.values() {
+            if !spec.sound_pack.is_empty() && !is_voice_pack(&spec.sound_pack) {
+                return Err("档位音色不在本地语音目录中，请重新选择".into());
+            }
+            let choice = spec.sound_choice.as_str();
+            if !matches!(choice, "" | "auto" | "none" | "builtin") && voice_cue_filename(choice).is_none() {
+                return Err("档位语句不在本地语音目录中，请重新选择".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn voice_pack_for_tier(&self, tier: FilterTierId) -> &str {
+        let global = self.voice_pack_id.trim();
+        if !is_voice_pack(global) {
+            return global;
+        }
+        self.tiers.get(tier.key()).map(|spec| spec.sound_pack.as_str())
+            .filter(|id| !id.is_empty()).unwrap_or(global)
+    }
+
+    pub fn effective_sound(&self, tier: FilterTierId) -> TierSound {
+        let vp = self.voice_pack_for_tier(tier);
+        let fallback;
+        let spec = match self.tiers.get(tier.key()) {
+            Some(spec) => spec,
+            None => {
+                fallback = default_tiers_for_theme(self.theme);
+                &fallback[tier.key()]
+            }
+        };
+        let choice = spec.sound_choice.as_str();
+        if self.sound_volume == 0 || vp == "none" || choice == "none" {
+            return TierSound::Silent;
+        }
+        let builtin = || spec.builtin_sound_id.map(|id| TierSound::Builtin(id.clamp(1, 16)))
+            .unwrap_or(TierSound::Silent);
+        if matches!(vp, "" | "builtin") || choice == "builtin" {
+            return builtin();
+        }
+        if !is_voice_pack(vp) {
+            return TierSound::Silent;
+        }
+        if !matches!(choice, "" | "auto") {
+            return voice_cue_filename(choice)
+                .map(|file| TierSound::Voice(file.to_string()))
+                .unwrap_or(TierSound::Silent);
+        }
+        static PACKS: std::sync::OnceLock<Vec<VoicePackMeta>> = std::sync::OnceLock::new();
+        PACKS.get_or_init(list_voice_packs).iter().find(|p| p.id == vp)
+            .and_then(|p| p.files.get(tier.key())).cloned()
+            .map(TierSound::Voice).unwrap_or_else(builtin)
+    }
+
+    pub fn effective_voice_file(&self, tier: FilterTierId) -> Option<String> {
+        match self.effective_sound(tier) {
+            TierSound::Voice(file) => Some(file),
+            _ => None,
+        }
     }
 }
 
@@ -730,6 +834,8 @@ fn mk_tier(
         beam_mode,
         beam_color,
         builtin_sound_id: sound,
+        sound_choice: "auto".into(),
+        sound_pack: String::new(),
     }
 }
 
@@ -883,13 +989,22 @@ fn append_style_lines(
         }
     }
     let vol = cfg.sound_volume.min(300);
-    if let Some(vfile) = cfg.effective_voice_file(tier) {
-        used_voice_files.insert(vfile.clone());
-        out.push_str("    DisableDropSound\n");
-        out.push_str(&format!("    CustomAlertSoundOptional \"{}\" {}\n", vfile, vol));
-    } else if let Some(sid) = spec.builtin_sound_id {
-        let clamped_sid = sid.clamp(1, 16);
-        out.push_str(&format!("    PlayAlertSound {} {}\n", clamped_sid, vol));
+    match cfg.effective_sound(tier) {
+        TierSound::Silent => {}
+        TierSound::Voice(vfile) => {
+            // Preserve a tier override through the desktop's automatic WAV-to-MP3
+            // mapping, even when two tiers chose the very same phrase.
+            let pack = cfg.voice_pack_for_tier(tier);
+            let vfile = if pack == cfg.voice_pack_id.trim() {
+                vfile
+            } else {
+                format!("PoE2Lab_{pack}/{vfile}")
+            };
+            out.push_str("    DisableDropSound\n");
+            out.push_str(&format!("    CustomAlertSoundOptional \"{}\" {}\n", vfile, vol));
+            used_voice_files.insert(vfile);
+        }
+        TierSound::Builtin(id) => out.push_str(&format!("    PlayAlertSound {id} {vol}\n")),
     }
 }
 
@@ -1013,15 +1128,19 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         "Bloodstone of Sevira",
         "Aldur's Saga",
     ];
-    emit_rule(
-        "Currency - T0 Mirror and Divine Jackpot",
-        "Show",
-        &[format_basetype_cond(&t0_bases, cfg.compat_price_patch)],
-        FilterTierId::T0MirrorDivine,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
+    // The desktop cue mapper selects one recording per block. Keep named drops
+    // separate so a Mirror, for example, never triggers the Divine recording.
+    for base in t0_bases {
+        emit_rule(
+            "Currency - T0 Jackpot",
+            "Show",
+            &[format_basetype_cond(&[base], cfg.compat_price_patch)],
+            FilterTierId::T0MirrorDivine,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+    }
 
     // 3) Guard Longer Shard Names BEFORE Short Currency Names (price-patch substring safety!)
     let shard_action = if matches!(preset, FilterPresetId::EndgameMf5e | FilterPresetId::UberDivine10e) {
@@ -2161,22 +2280,15 @@ pub fn parse_filter_rules(filter_text: &str) -> Vec<ParsedRule> {
 
     for (idx0, raw_line) in filter_text.lines().enumerate() {
         let line_no = idx0 + 1;
-        let trimmed = raw_line.trim();
+        let trimmed = raw_line.trim_start_matches('\u{feff}').trim();
         if trimmed.is_empty() {
-            if let Some(mut r) = current.take() {
-                r.end_line = line_no.saturating_sub(1);
-                rules.push(r);
-            }
+            // Whitespace inside a rule is legal. Only a new action ends it.
             continue;
         }
         if trimmed.starts_with('#') {
             let body = trimmed.trim_start_matches('#').trim();
             if !body.is_empty() && !body.chars().all(|c| c == '=' || c == '-' || c == '*') {
-                if current.is_none() {
-                    last_section_comment = body.to_string();
-                } else if let Some(ref mut r) = current {
-                    r.raw_lines.push(raw_line.to_string());
-                }
+                last_section_comment = body.to_string();
             }
             continue;
         }
@@ -2359,6 +2471,33 @@ pub fn lint_filter(
     let valid_cond_set: HashSet<&str> = VALID_POE2_CONDITIONS.iter().copied().collect();
     let valid_shapes: HashSet<&str> = OFFICIAL_ICON_SHAPES.iter().copied().collect();
     let valid_colors: HashSet<&str> = OFFICIAL_EFFECT_COLORS.iter().copied().collect();
+
+    if rules.is_empty() {
+        diagnostics.push(LintDiagnostic {
+            line_no: 1, severity: LintSeverity::Error, code: "EMPTY_FILTER".into(),
+            message: "过滤器缺少 Show 或 Hide 规则".into(), suggestion: None,
+        });
+    }
+    for (i, line) in filter_text.lines().enumerate() {
+        let code = strip_inline_comment(line.trim_start_matches('\u{feff}'));
+        let mut words = code.split_whitespace();
+        let Some(first) = words.next() else { continue };
+        let error = if code.matches('"').count() % 2 != 0 {
+            Some(("UNCLOSED_QUOTE", "请检查未闭合的引号"))
+        } else if rules.first().is_some_and(|rule| i + 1 < rule.start_line) {
+            Some(("OUTSIDE_RULE", "规则动作之前存在未识别指令"))
+        } else if matches!(first, "Show" | "Hide" | "Minimal" | "Continue") && words.next().is_some() {
+            Some(("INVALID_ACTION", "规则动作应单独占一行"))
+        } else {
+            None
+        };
+        if let Some((code, message)) = error {
+            diagnostics.push(LintDiagnostic {
+                line_no: i + 1, severity: LintSeverity::Error, code: code.into(),
+                message: message.into(), suggestion: None,
+            });
+        }
+    }
 
     for rule in &rules {
         if rule.action == FilterAction::Minimal {
@@ -2543,6 +2682,18 @@ pub fn lint_filter(
 
         // Validate style lines
         for (line_no, kw, toks) in &rule.style_lines {
+            if matches!(kw.as_str(), "CustomAlertSound" | "CustomAlertSoundOptional")
+                && !toks.first().is_some_and(|name| {
+                    !name.is_empty() && !name.starts_with(['/', '\\']) && !name.contains(':')
+                        && !name.split(['/', '\\']).any(|part| part == "..")
+                })
+            {
+                diagnostics.push(LintDiagnostic {
+                    line_no: *line_no, severity: LintSeverity::Error, code: "INVALID_AUDIO_PATH".into(),
+                    message: "音效文件应使用过滤目录下的相对路径".into(), suggestion: None,
+                });
+                continue;
+            }
             match kw.as_str() {
                 "SetFontSize" => {
                     let sz = toks.first().and_then(|s| s.parse::<i32>().ok());
@@ -3021,6 +3172,7 @@ pub struct ImportedFilterReport {
     pub stripped_banner_lines: usize,
     pub upgraded_basetype_count: usize,
     pub upgraded_sound_directives: usize,
+    pub normalized_font_sizes: usize,
     pub price_patch_converted_lines: usize,
     pub bundled_audio_files: Vec<String>,
     pub missing_audio_files: Vec<String>,
@@ -3063,6 +3215,32 @@ fn is_third_party_banner_line(line: &str) -> bool {
     markers.iter().any(|m| low.contains(m))
 }
 
+const FILTER_TEXT_LIMIT: usize = 16 * 1024 * 1024;
+
+fn decode_filter_text(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > FILTER_TEXT_LIMIT {
+        return Err("单个过滤文件超过 16 MiB".into());
+    }
+    let encoding_error = || "过滤器文本编码无效，请另存为 UTF-8 或带 BOM 的 UTF-16".to_string();
+    let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
+        if bytes.len() % 2 != 0 {
+            return Err(encoding_error());
+        }
+        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|b| {
+            if bytes[0] == 0xff { u16::from_le_bytes([b[0], b[1]]) }
+            else { u16::from_be_bytes([b[0], b[1]]) }
+        }).collect();
+        String::from_utf16(&units).map_err(|_| encoding_error())?
+    } else {
+        std::str::from_utf8(bytes).map_err(|_| encoding_error())?
+            .trim_start_matches('\u{feff}').to_string()
+    };
+    if text.contains('\0') {
+        return Err(encoding_error());
+    }
+    Ok(text)
+}
+
 /// Imports external `.filter` text OR `.zip` archive bytes with ZERO truncation (supports 2,000+ rules),
 /// strips third-party banners, builds collapsible tree groups, audits bundled/missing audio files,
 /// and applies 4-way PoE2 1.0 auto-upgrade + optional theme/voice/box-size restyling!
@@ -3071,6 +3249,9 @@ pub fn import_external_filter(
     source_filename: &str,
     opts: &ImportUpgradeOptions,
 ) -> Result<ImportedFilterReport, String> {
+    if let Some(cfg) = &opts.restyle_appearance {
+        cfg.validate_audio()?;
+    }
     let mut bundled_audio: Vec<String> = Vec::new();
     let mut filter_name = source_filename.to_string();
     let raw_text: String;
@@ -3092,11 +3273,9 @@ pub fn import_external_filter(
             let low = base.to_ascii_lowercase();
             if low.ends_with(".filter") && found_filter.is_none() {
                 let mut content = Vec::new();
-                f.read_to_end(&mut content)
-                    .map_err(|e| format!("Failed extracting {}: {}", name, e))?;
-                let txt = String::from_utf8_lossy(&content)
-                    .trim_start_matches('\u{feff}')
-                    .to_string();
+                (&mut f).take(FILTER_TEXT_LIMIT as u64 + 1).read_to_end(&mut content)
+                    .map_err(|_| "读取压缩包中的过滤文件失败".to_string())?;
+                let txt = decode_filter_text(&content)?;
                 found_filter = Some((base, txt));
             } else if low.ends_with(".wav") || low.ends_with(".mp3") || low.ends_with(".ogg") {
                 bundled_audio.push(base);
@@ -3107,9 +3286,7 @@ pub fn import_external_filter(
         filter_name = fname;
         raw_text = ftxt;
     } else {
-        raw_text = String::from_utf8_lossy(input_bytes)
-            .trim_start_matches('\u{feff}')
-            .to_string();
+        raw_text = decode_filter_text(input_bytes)?;
     }
 
     bundled_audio.sort();
@@ -3133,8 +3310,20 @@ pub fn import_external_filter(
 
     // Step 2: Parse ALL rules with zero truncation
     let parsed_rules = parse_filter_rules(&cleaned_text);
+    let first = parsed_rules.first().ok_or("未识别到 Show 或 Hide 规则")?;
+    for (i, line) in cleaned_text.lines().enumerate() {
+        let code = strip_inline_comment(line);
+        if code.is_empty() { continue; }
+        if code.split_whitespace().next() == Some("Import") {
+            return Err(format!("第 {} 行引用其他过滤器，请先合并引用文件再导入", i + 1));
+        }
+        if i + 1 < first.start_line {
+            return Err(format!("第 {} 行存在独立指令，请检查规则开头", i + 1));
+        }
+    }
     let mut upgraded_basetype_count = 0usize;
     let mut upgraded_sound_directives = 0usize;
+    let mut normalized_font_sizes = 0usize;
     let mut price_patch_converted_lines = 0usize;
     let mut referenced_sounds: HashSet<String> = HashSet::new();
 
@@ -3153,18 +3342,30 @@ pub fn import_external_filter(
         let is_hide = rule.action == FilterAction::Hide;
         let inferred_tier = infer_rule_tier(rule);
         let mut rebuilt_block = String::new();
-        if !rule.comment.is_empty() {
+        if !opts.strip_third_party_banners && !rule.comment.is_empty() {
             rebuilt_block.push_str(&format!("# {} - {}\n", rule.group, rule.subgroup));
         }
 
         let mut rule_font_size: Option<u8> = None;
-        let mut saw_sound_line = false;
 
         for raw_line in &rule.raw_lines {
-            let mut line = raw_line.clone();
+            let mut line = if opts.strip_third_party_banners {
+                let code = strip_inline_comment(raw_line);
+                if code.is_empty() { continue; }
+                format!("{}{}", &raw_line[..raw_line.len() - raw_line.trim_start().len()], code)
+            } else {
+                raw_line.clone()
+            };
 
+            // Some older filters used this individual base as a class.
+            if opts.upgrade_1_0_basetypes
+                && line.trim() == "Class \"Inscribed Ultimatum\""
+            {
+                line = line.replacen("Class", "BaseType", 1);
+                upgraded_basetype_count += 1;
+            }
             // 4-way upgrade #1: Crimson Oil/Resin/Thread -> Sanguar*
-            if opts.upgrade_1_0_basetypes {
+            if opts.upgrade_1_0_basetypes && line.split_whitespace().next() == Some("BaseType") {
                 for &(old_bt, new_bt) in &RENAMED_1_0_BASETYPES {
                     if line.contains(old_bt) {
                         line = line.replace(old_bt, new_bt);
@@ -3181,7 +3382,6 @@ pub fn import_external_filter(
                 }
             }
             if line.trim_start().starts_with("CustomAlertSound") {
-                saw_sound_line = true;
                 let toks = tokenize_filter_args(line.trim());
                 if let Some(fname) = toks.get(1) {
                     let base = fname.replace('\\', "/").rsplit('/').next().unwrap_or(fname).to_string();
@@ -3197,89 +3397,33 @@ pub fn import_external_filter(
                 }
             }
 
-            // 4-way upgrade #4: Restyle appearance (NEVER enlarges Hide blocks!)
-            if let Some(ref cfg) = opts.restyle_appearance {
-                let trim = line.trim();
-                if let Some(caps) = re_fontsize.captures(&line) {
-                    let orig_sz = caps[2].parse::<u8>().unwrap_or(32);
-                    let new_sz = if is_hide {
-                        orig_sz.min(24).max(18)
-                    } else {
-                        cfg.effective_font_size(inferred_tier, false)
-                    };
-                    rule_font_size = Some(new_sz);
-                    line = format!("{}{}{}", &caps[1], new_sz, &caps[3]);
-                } else if !is_hide && trim.starts_with("SetTextColor ") {
-                    if let Some(sp) = cfg.tiers.get(inferred_tier.key()) {
-                        line = format!(
-                            "    SetTextColor {} {} {} {}",
-                            sp.text_color[0], sp.text_color[1], sp.text_color[2], sp.text_color[3]
-                        );
-                    }
-                } else if !is_hide && trim.starts_with("SetBorderColor ") {
-                    if let Some(sp) = cfg.tiers.get(inferred_tier.key()) {
-                        line = format!(
-                            "    SetBorderColor {} {} {} {}",
-                            sp.border_color[0], sp.border_color[1], sp.border_color[2], sp.border_color[3]
-                        );
-                    }
-                } else if !is_hide && trim.starts_with("SetBackgroundColor ") {
-                    if let Some(sp) = cfg.tiers.get(inferred_tier.key()) {
-                        line = format!(
-                            "    SetBackgroundColor {} {} {} {}",
-                            sp.bg_color[0], sp.bg_color[1], sp.bg_color[2], sp.bg_color[3]
-                        );
-                    }
-                } else if !is_hide && trim.starts_with("MinimapIcon ") {
-                    if let Some((sz, col, shp)) = cfg.effective_icon(inferred_tier) {
-                        line = format!("    MinimapIcon {} {} {}", sz, col, shp);
-                    } else {
-                        continue;
-                    }
-                } else if !is_hide && trim.starts_with("PlayEffect ") {
-                    if let Some((col, is_temp)) = cfg.effective_beam(inferred_tier) {
-                        line = if is_temp {
-                            format!("    PlayEffect {} Temp", col)
-                        } else {
-                            format!("    PlayEffect {}", col)
-                        };
-                    } else {
-                        continue;
-                    }
-                } else if !is_hide
-                    && (trim.starts_with("PlayAlertSound") || trim.starts_with("CustomAlertSound"))
-                {
-                    if let Some(vfile) = cfg.effective_voice_file(inferred_tier) {
-                        saw_sound_line = true;
-                        rebuilt_block.push_str("    DisableDropSound\n");
-                        line = format!(
-                            "    CustomAlertSoundOptional \"{}\" {}",
-                            vfile,
-                            cfg.sound_volume.min(300)
-                        );
+            // Opt-in restyling shares the compiler's exact palette, effects and audio.
+            // Preserve conditions and move Continue to the end, after the new style.
+            if opts.restyle_appearance.is_some() && !is_hide
+                && line.split_whitespace().next().is_some_and(is_style_keyword)
+            {
+                continue;
+            }
+            if let Some(caps) = re_fontsize.captures(&line) {
+                if let Ok(size) = caps[2].parse::<u32>() {
+                    let clamped = size.clamp(18, 45);
+                    rule_font_size = Some(clamped as u8);
+                    if size != clamped {
+                        line = format!("{}{}{}", &caps[1], clamped, &caps[3]);
+                        normalized_font_sizes += 1;
                     }
                 }
-            } else if let Some(caps) = re_fontsize.captures(&line) {
-                rule_font_size = caps[2].parse::<u8>().ok();
             }
 
             rebuilt_block.push_str(&line);
             rebuilt_block.push('\n');
         }
 
-        // If restyling with voice pack and non-hide high tier had no sound yet, bind it cleanly
-        if !is_hide && !saw_sound_line {
-            if let Some(ref cfg) = opts.restyle_appearance {
-                if inferred_tier.is_jackpot() {
-                    if let Some(vfile) = cfg.effective_voice_file(inferred_tier) {
-                        rebuilt_block.push_str("    DisableDropSound\n");
-                        rebuilt_block.push_str(&format!(
-                            "    CustomAlertSoundOptional \"{}\" {}\n",
-                            vfile,
-                            cfg.sound_volume.min(300)
-                        ));
-                    }
-                }
+        if let Some(cfg) = opts.restyle_appearance.as_ref().filter(|_| !is_hide) {
+            rule_font_size = Some(cfg.effective_font_size(inferred_tier, false));
+            append_style_lines(&mut rebuilt_block, inferred_tier, false, cfg, &mut HashSet::new());
+            if rule.has_continue {
+                rebuilt_block.push_str("    Continue\n");
             }
         }
 
@@ -3307,7 +3451,7 @@ pub fn import_external_filter(
         .collect();
     missing_audio_files.sort();
 
-    let tree_groups: Vec<FilterTreeGroup> = group_map
+    let mut tree_groups: Vec<FilterTreeGroup> = group_map
         .into_iter()
         .map(|(group_name, rules)| FilterTreeGroup {
             group_name,
@@ -3315,6 +3459,16 @@ pub fn import_external_filter(
             rules,
         })
         .collect();
+    tree_groups.sort_by_key(|group| group.rules[0].index);
+    if opts.strip_third_party_banners {
+        for (i, group) in tree_groups.iter_mut().enumerate() {
+            group.group_name = format!("分组 {}", i + 1);
+            for rule in &mut group.rules {
+                rule.comment.clear();
+                rule.subgroup.clear();
+            }
+        }
+    }
 
     Ok(ImportedFilterReport {
         filter_name,
@@ -3323,6 +3477,7 @@ pub fn import_external_filter(
         stripped_banner_lines,
         upgraded_basetype_count,
         upgraded_sound_directives,
+        normalized_font_sizes,
         price_patch_converted_lines,
         bundled_audio_files: bundled_audio,
         missing_audio_files,
@@ -3498,6 +3653,207 @@ pub fn migrate_cn_wegame_filters(poe2_docs_dir: &Path) -> Result<Vec<PathBuf>, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tier_sound_choice_legacy_defaults_precedence_and_roundtrip() {
+        let mut cfg = FilterAppearanceConfig::from_theme(FilterThemeId::ObsidianGold);
+        let tier = FilterTierId::T0MirrorDivine;
+        let mut legacy = serde_json::to_value(&cfg).unwrap();
+        legacy["tiers"][tier.key()].as_object_mut().unwrap().remove("sound_choice");
+        legacy["tiers"][tier.key()].as_object_mut().unwrap().remove("sound_pack");
+        let restored: FilterAppearanceConfig = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.effective_sound(tier), cfg.effective_sound(tier));
+        assert_eq!(cfg.effective_sound(tier), TierSound::Voice("poe2lab_v_xinglan_sweet_t0.wav".into()));
+        let spec = cfg.tiers.get_mut(tier.key()).unwrap();
+        spec.builtin_sound_id = Some(12);
+        spec.sound_choice = "builtin".into();
+        assert_eq!(cfg.effective_sound(tier), TierSound::Builtin(12));
+        cfg.tiers.get_mut(tier.key()).unwrap().sound_choice = "poe2lab_salvage".into();
+        assert_eq!(cfg.effective_sound(tier), TierSound::Voice("poe2lab_salvage.mp3".into()));
+        let saved: FilterAppearanceConfig = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(saved.effective_sound(tier), cfg.effective_sound(tier));
+        cfg.voice_pack_id = "builtin".into();
+        assert_eq!(cfg.effective_sound(tier), TierSound::Builtin(12));
+        cfg.tiers.get_mut(tier.key()).unwrap().sound_choice = "none".into();
+        assert_eq!(cfg.effective_sound(tier), TierSound::Silent);
+        cfg.tiers.get_mut(tier.key()).unwrap().sound_choice = "builtin".into();
+        cfg.voice_pack_id = "none".into();
+        assert_eq!(cfg.effective_sound(tier), TierSound::Silent);
+        cfg.voice_pack_id = "nuomi_cute".into();
+        cfg.sound_volume = 0;
+        assert_eq!(cfg.effective_sound(tier), TierSound::Silent);
+        cfg.sound_volume = 170;
+        let low = FilterTierId::LowMisc;
+        assert_eq!(cfg.effective_sound(low), TierSound::Silent);
+        cfg.tiers.get_mut(low.key()).unwrap().sound_choice = "poe2lab_gem_20".into();
+        assert_eq!(cfg.effective_sound(low), TierSound::Voice("poe2lab_gem_20.mp3".into()));
+        assert!(cfg.validate_audio().is_ok());
+        for invalid in ["poe2lab_not_real", "poe2lab_salvage.mp3", "../poe2lab_quest", "x\"\nHide"] {
+            cfg.tiers.get_mut(low.key()).unwrap().sound_choice = invalid.into();
+            assert!(cfg.validate_audio().is_err());
+            assert_eq!(cfg.effective_sound(low), TierSound::Silent);
+        }
+    }
+
+    #[test]
+    fn pinned_voice_resolves_auto_and_manual_without_overriding_global_mute_or_builtin() {
+        let mut cfg = FilterAppearanceConfig::from_theme(FilterThemeId::ObsidianGold);
+        let tier = FilterTierId::T0MirrorDivine;
+        cfg.tiers.get_mut(tier.key()).unwrap().sound_pack = "nuomi_cute".into();
+        assert_eq!(cfg.voice_pack_for_tier(tier), "nuomi_cute");
+        assert_eq!(cfg.voice_pack_for_tier(FilterTierId::T2Chaos), "xinglan_sweet");
+        assert_eq!(cfg.effective_sound(tier), TierSound::Voice("poe2lab_v_nuomi_cute_t0.wav".into()));
+        cfg.tiers.get_mut(tier.key()).unwrap().sound_choice = "poe2lab_gem_20".into();
+        cfg.voice_pack_id = "feiyue_mature".into();
+        let restored: FilterAppearanceConfig = serde_json::from_value(serde_json::to_value(&cfg).unwrap()).unwrap();
+        assert_eq!(restored.voice_pack_for_tier(tier), "nuomi_cute");
+        assert_eq!(restored.voice_pack_for_tier(FilterTierId::T2Chaos), "feiyue_mature");
+        let mut block = String::new();
+        append_style_lines(&mut block, tier, false, &restored, &mut HashSet::new());
+        assert!(block.contains("\"PoE2Lab_nuomi_cute/poe2lab_gem_20.mp3\""));
+        cfg.voice_pack_id = "builtin".into();
+        assert_eq!(cfg.effective_sound(tier), TierSound::Builtin(6));
+        cfg.voice_pack_id = "none".into();
+        assert_eq!(cfg.effective_sound(tier), TierSound::Silent);
+        cfg.voice_pack_id = "xinglan_sweet".into();
+        cfg.sound_volume = 0;
+        assert_eq!(cfg.effective_sound(tier), TierSound::Silent);
+        cfg.sound_volume = 180;
+        for invalid in ["../nuomi_cute", "fake", "none", "builtin", "nuomi_cute/"] {
+            cfg.tiers.get_mut(tier.key()).unwrap().sound_pack = invalid.into();
+            assert!(cfg.validate_audio().is_err());
+        }
+    }
+
+    #[test]
+    fn import_restyle_respects_explicit_tier_voice_builtin_and_disabled() {
+        let text = b"Show\n BaseType \"Divine Orb\"\n PlayAlertSound 1 20\nShow\n BaseType \"Chaos Orb\"\nShow\n BaseType \"Exalted Orb\"\n PlayAlertSound 9 40\n";
+        let mut cfg = FilterAppearanceConfig::from_theme(FilterThemeId::ObsidianGold);
+        cfg.sound_volume = 183;
+        cfg.tiers.get_mut("t0_mirror_divine").unwrap().sound_choice = "poe2lab_jewel".into();
+        let chaos = cfg.tiers.get_mut("t2_chaos").unwrap();
+        chaos.sound_choice = "builtin".into();
+        chaos.builtin_sound_id = Some(14);
+        cfg.tiers.get_mut("t3_exalt").unwrap().sound_choice = "none".into();
+        let opts = ImportUpgradeOptions { restyle_appearance: Some(cfg), ..Default::default() };
+        let report = import_external_filter(text, "sample.filter", &opts).unwrap();
+        let rules = &report.tree_groups[0].rules;
+        assert!(rules[0].raw_block.contains("CustomAlertSoundOptional \"poe2lab_jewel.mp3\" 183"));
+        assert!(rules[1].raw_block.contains("PlayAlertSound 14 183"));
+        assert!(!rules[2].raw_block.contains("AlertSound"));
+        assert_eq!(report.upgraded_filter_text.matches("AlertSound").count(), 2);
+    }
+
+    #[test]
+    fn desktop_ids_and_six_audio_visual_presets_roundtrip() {
+        for &preset in FilterPresetId::all() {
+            assert_eq!(serde_json::to_value(preset).unwrap(), preset.id_str());
+            assert_eq!(serde_json::from_value::<FilterPresetId>(serde_json::json!(preset.id_str())).unwrap(), preset);
+        }
+        let mut palettes = HashSet::new();
+        let mut sounds = HashSet::new();
+        for &theme in FilterThemeId::all() {
+            let cfg = FilterAppearanceConfig::from_theme(theme);
+            let mut style = String::new();
+            append_style_lines(&mut style, FilterTierId::T0MirrorDivine, false, &cfg, &mut HashSet::new());
+            palettes.insert(style.lines().find(|s| s.contains("SetTextColor")).unwrap().to_owned());
+            sounds.insert(style.lines().find(|s| s.contains("AlertSound")).unwrap().split_whitespace()
+                .nth(1).unwrap().to_owned());
+        }
+        assert_eq!((palettes.len(), sounds.len()), (6, 6));
+        let mut cfg = FilterAppearanceConfig::from_theme(FilterThemeId::ObsidianGold);
+        cfg.voice_pack_id = "builtin".into();
+        cfg.sound_volume = 145;
+        let spec = cfg.tiers.get_mut("t0_mirror_divine").unwrap();
+        spec.builtin_sound_id = Some(16);
+        spec.icon_shape = "Raindrop".into();
+        spec.icon_color = "Cyan".into();
+        let mut style = String::new();
+        append_style_lines(&mut style, FilterTierId::T0MirrorDivine, false, &cfg, &mut HashSet::new());
+        assert!(style.contains("PlayAlertSound 16 145"));
+        assert!(style.contains("MinimapIcon 0 Cyan Raindrop"));
+        cfg.voice_pack_id = "none".into();
+        style.clear();
+        append_style_lines(&mut style, FilterTierId::T0MirrorDivine, false, &cfg, &mut HashSet::new());
+        assert!(!style.contains("AlertSound"));
+    }
+
+    #[test]
+    fn import_preserves_priority_blank_lines_exact_matches_and_utf16() {
+        let src = "Show # Z - test\n\n    BaseType == \"A#B\" # private\n    Continue\nHide # A\n    Class \"Rings\"\nShow # Z - other\n    SetFontSize 43\n";
+        let opts = ImportUpgradeOptions { compat_price_patch: false, ..Default::default() };
+        for big_endian in [false, true] {
+            let bytes: Vec<u8> = "\u{feff}".encode_utf16().chain(src.encode_utf16())
+                .flat_map(|s| if big_endian { s.to_be_bytes() } else { s.to_le_bytes() }).collect();
+            let rep = import_external_filter(&bytes, "sample.filter", &opts).unwrap();
+            assert_eq!(rep.total_rules, 3);
+            assert_eq!(rep.tree_groups.len(), 2);
+            assert_eq!(rep.tree_groups[0].rules[1].index, 2);
+            assert!(rep.tree_groups[0].rules[0].has_continue);
+            assert!(rep.upgraded_filter_text.contains("BaseType == \"A#B\""));
+            assert!(!rep.upgraded_filter_text.contains("private"));
+            assert!(rep.tree_groups[0].rules[0].comment.is_empty());
+        }
+        let cat = FilterCatalog::builtin();
+        for invalid in ["", "# no action", "Show\n    BaseType \"a", "Show <\n", "Show\n    SetFontSize 55"] {
+            assert!(!lint_filter(invalid, &cat, None).valid);
+        }
+        assert!(import_external_filter(b"Import \"other.filter\"\nShow\n", "test.filter", &opts).is_err());
+    }
+
+    #[test]
+    fn restyling_uses_one_sound_keeps_continue_and_does_not_restyle_hide() {
+        let src = b"Show\n BaseType == \"Divine Orb\"\n CustomAlertSound \"cue.wav\" 200\n PlayAlertSound 2 250\n Continue\nHide\n SetFontSize 20\n";
+        let mut opts = ImportUpgradeOptions {
+            restyle_appearance: Some(FilterAppearanceConfig::from_theme(FilterThemeId::ColorblindHighContrast)),
+            compat_price_patch: false,
+            ..Default::default()
+        };
+        let report = import_external_filter(src, "test.filter", &opts).unwrap();
+        let text = report.upgraded_filter_text;
+        assert_eq!(text.matches("AlertSound").count(), 1);
+        assert!(text.contains("PlayAlertSound 6 300\n    Continue"));
+        assert!(text.contains("Hide\n SetFontSize 20"));
+        assert!(text.contains("BaseType == \"Divine Orb\""));
+        opts.restyle_appearance.as_mut().unwrap().voice_pack_id = "none".into();
+        let report = import_external_filter(src, "test.filter", &opts).unwrap();
+        assert!(!report.upgraded_filter_text.contains("AlertSound"));
+        assert!(report.upgraded_filter_text.contains("MinimapIcon 0 Yellow Star"));
+    }
+
+    #[test]
+    #[ignore = "optional local read-only .filter collection check"]
+    fn collection_filter_order_and_lint() {
+        let mut dirs = vec![PathBuf::from(std::env::var_os("POE2LAB_FILTER_SAMPLES").unwrap())];
+        let mut totals = (0, 0, 0);
+        let mut errors = BTreeMap::new();
+        let cat = FilterCatalog::builtin();
+        let opts = ImportUpgradeOptions { compat_price_patch: false, ..Default::default() };
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap().flatten() {
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() { dirs.push(entry.path()); continue; }
+                if !kind.is_file() || !entry.file_name().to_string_lossy().to_lowercase().ends_with(".filter") { continue; }
+                let data = fs::read(entry.path()).unwrap();
+                let report = import_external_filter(&data, "sample.filter", &opts).unwrap();
+                let mut blocks = report.tree_groups.iter().flat_map(|g| &g.rules).collect::<Vec<_>>();
+                blocks.sort_by_key(|rule| rule.index);
+                let text = blocks.iter().map(|rule| rule.raw_block.as_str()).collect::<Vec<_>>().join("\n");
+                let lint = lint_filter(&text, &cat, None);
+                assert_eq!(lint.rule_count, report.total_rules);
+                totals.0 += 1;
+                totals.1 += lint.rule_count;
+                totals.2 += usize::from(lint.valid);
+                for d in lint.diagnostics {
+                    if matches!(d.severity, LintSeverity::Error) {
+                        *errors.entry(d.code).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("filters: {}, rules: {}, lint ok: {}, errors: {:?}", totals.0, totals.1, totals.2, errors);
+        assert!(totals.0 > 0);
+    }
 
     #[test]
     fn all_8_presets_x_6_themes_compile_and_lint_zero_errors() {

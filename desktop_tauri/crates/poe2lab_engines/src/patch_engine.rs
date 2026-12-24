@@ -7,7 +7,7 @@
 //! - 8-Tablet independent `.it` + private `.csd` isolation builder (`BaseItemTypes +40`)
 //! - Full Gameplay QOL `.datc64` 9-Pack (each independently toggleable)
 //! - Enhanced `.csd` Affix Engine (Value-Only `{0}` coloring, T1-T3 tiers, negative `#|-1` alerts,
-//!   15 `ForetoldBounty` ≥1D alerts, Sanctum/Monster/Expedition/Chest/Map CSDs, `CLR_CAUTION = <rgb(254,153,0)>`)
+//!   Foretold Bounty highlights, Sanctum/Monster/Expedition/Chest/Map CSDs, `CLR_CAUTION = <rgb(254,153,0)>`)
 //! - Procedural RGBA8 & DXT5/BC3 `.dds` + `.dds.header` Icon Stamper (`image` + `ab_glyph`)
 //! - Emergency Tools (Reset Game Language to English, Backup Manager, One-Click Preset Bundles).
 
@@ -21,6 +21,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::LazyLock;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -386,14 +387,15 @@ pub fn compute_price_color_thresholds(
     d2c: f64,
     palette_override: Option<&BTreeMap<String, String>>,
 ) -> PriceColorThresholds {
-    let de = d2e.max(20.0);
-    let dc = d2c.max(1.0);
-    let ce = de / dc;
+    // Never silently raise a valid early-season exchange rate to a fixed floor.
+    let de = if d2e.is_finite() && d2e > 0.0 { d2e } else { 0.0 };
+    let dc = if d2c.is_finite() && d2c > 0.0 { d2c } else { 0.0 };
+    let ce = if dc > 0.0 { de / dc } else { 0.0 };
 
     let mut d_vals = Vec::new();
     let mut c_vals = Vec::new();
     for &v in exalted_values {
-        if v <= 0.0 || !v.is_finite() {
+        if v <= 0.0 || !v.is_finite() || de <= 0.0 || ce <= 0.0 {
             continue;
         }
         let dv = v / de;
@@ -446,8 +448,8 @@ pub fn compute_price_color_thresholds(
     PriceColorThresholds {
         t0_divine: (t0_divine * 100.0).round() / 100.0,
         high_c_chaos: (high_c_chaos * 100.0).round() / 100.0,
-        divine_exalted: (de * 100.0).round() / 100.0,
-        chaos_exalted: (ce * 10000.0).round() / 10000.0,
+        divine_exalted: de,
+        chaos_exalted: ce,
         source: if used_market {
             "dynamic-market+rates".into()
         } else {
@@ -469,11 +471,11 @@ fn parse_hex6(s: &str) -> Option<(u8, u8, u8)> {
 }
 
 pub fn classify_price_tier(ex_val: f64, th: &PriceColorThresholds) -> PriceTier {
-    if ex_val <= 0.0 || !ex_val.is_finite() {
+    if ex_val <= 0.0 || !ex_val.is_finite() || th.divine_exalted <= 0.0 || th.chaos_exalted <= 0.0 {
         return PriceTier::Low;
     }
-    let dv = ex_val / th.divine_exalted.max(20.0);
-    let cv = ex_val / th.chaos_exalted.max(0.01);
+    let dv = ex_val / th.divine_exalted;
+    let cv = ex_val / th.chaos_exalted;
     if dv >= 0.995 {
         if dv >= th.t0_divine {
             PriceTier::TopDivine
@@ -543,6 +545,180 @@ fn native_tier_tags(tier: PriceTier) -> Vec<String> {
     }
 }
 
+/// User-customizable D / C / E unit ladder & label style (restores full v2 price formatting!).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PriceCurrencyConfig {
+    #[serde(default = "default_true")]
+    pub enable_d: bool,
+    #[serde(default = "default_true")]
+    pub enable_c: bool,
+    #[serde(default = "default_true")]
+    pub enable_e: bool,
+    #[serde(default = "default_d_min")]
+    pub d_min_d: f64,
+    #[serde(default = "default_c_min")]
+    pub c_min_c: f64,
+    #[serde(default = "default_lbl_d")]
+    pub label_d: String,
+    #[serde(default = "default_lbl_c")]
+    pub label_c: String,
+    #[serde(default = "default_lbl_e")]
+    pub label_e: String,
+    /// `"auto"` | `"e"` | `"c"` | `"d"` — how Divine Orb itself displays today's live rate!
+    #[serde(default = "default_div_show")]
+    pub divine_show_in: String,
+    /// `"equals_suffix"` (`名=价`) | `"prefix"` (`[价] 名`) | `"suffix"` (`名 [价]`) | `"markup"` (`[价|名]`)
+    #[serde(default = "default_tag_style")]
+    pub style: String,
+    /// Closed set: every supported marker can also be removed on a later refresh.
+    #[serde(default)]
+    pub marker: String,
+    #[serde(default = "default_min_ex")]
+    pub min_exalted: f64,
+}
+
+fn default_true() -> bool { true }
+fn default_d_min() -> f64 { 1.0 }
+fn default_c_min() -> f64 { 3.0 }
+fn default_lbl_d() -> String { "D".into() }
+fn default_lbl_c() -> String { "C".into() }
+fn default_lbl_e() -> String { "E".into() }
+fn default_div_show() -> String { "auto".into() }
+fn default_tag_style() -> String { "equals_suffix".into() }
+fn default_min_ex() -> f64 { 1.0 }
+
+impl Default for PriceCurrencyConfig {
+    fn default() -> Self {
+        Self {
+            enable_d: true,
+            enable_c: true,
+            enable_e: true,
+            d_min_d: 1.0,
+            c_min_c: 3.0,
+            label_d: "D".into(),
+            label_c: "C".into(),
+            label_e: "E".into(),
+            divine_show_in: "auto".into(),
+            style: "equals_suffix".into(),
+            marker: String::new(),
+            min_exalted: 1.0,
+        }
+    }
+}
+
+fn format_unit_amount(val: f64, unit: &str) -> String {
+    if val <= 0.0 || !val.is_finite() {
+        return String::new();
+    }
+    // Preserve user quotes such as 2.5C and 12.75D instead of rounding them
+    // to the nearest whole orb. Never show a positive quote as zero.
+    if val < 0.005 {
+        return format!("<0.01{unit}");
+    }
+    let rounded = (val * 100.0).round() / 100.0;
+    format!("{rounded}{unit}")
+}
+
+/// Formats an item's price tag using user-configured D/C/E thresholds + Divine Orb self-rate display.
+pub fn format_item_price_name_v2(
+    orig_name: &str,
+    en_name_opt: Option<&str>,
+    ex_val: f64,
+    th: &PriceColorThresholds,
+    cfg: &PriceCurrencyConfig,
+    hide_1c: bool,
+    cn_zero_rename_v3: bool,
+) -> String {
+    if cn_zero_rename_v3 || orig_name.is_empty() || ex_val <= 0.0 || !ex_val.is_finite()
+        || !th.divine_exalted.is_finite() || th.divine_exalted <= 0.0
+        || !th.chaos_exalted.is_finite() || th.chaos_exalted <= 0.0
+    {
+        return orig_name.to_string();
+    }
+    let clean = strip_price_tags_surgically(orig_name);
+    let trimmed = clean.trim_end_matches([' ', '\t', '\r', '\n']);
+    let trailing = &clean[trimmed.len()..];
+    if trimmed.is_empty() {
+        return orig_name.to_string();
+    }
+
+    let de = th.divine_exalted;
+    let ce = th.chaos_exalted;
+    let d2c = de / ce;
+    let is_divine_orb = trimmed == "神圣石"
+        || trimmed == "神聖石"
+        || trimmed.eq_ignore_ascii_case("Divine Orb")
+        || en_name_opt
+            .map(|e| e.trim().eq_ignore_ascii_case("Divine Orb"))
+            .unwrap_or(false);
+
+    let ld = if cfg.label_d.trim().is_empty() { "D" } else { cfg.label_d.trim() };
+    let lc = if cfg.label_c.trim().is_empty() { "C" } else { cfg.label_c.trim() };
+    let le = if cfg.label_e.trim().is_empty() { "E" } else { cfg.label_e.trim() };
+
+    let plain_label = if is_divine_orb {
+        match cfg.divine_show_in.to_ascii_lowercase().as_str() {
+            "d" => format!("1{ld}"),
+            "c" => format_unit_amount(d2c, lc),
+            "e" => format_unit_amount(de, le),
+            _ => {
+                if cfg.enable_e {
+                    format_unit_amount(de, le)
+                } else if cfg.enable_c {
+                    format_unit_amount(d2c, lc)
+                } else {
+                    format!("1{ld}")
+                }
+            }
+        }
+    } else {
+        if ex_val < cfg.min_exalted.max(0.0) {
+            return clean;
+        }
+        let dv = ex_val / de;
+        let cv = ex_val / ce;
+        let en_d = cfg.enable_d || (!cfg.enable_c && !cfg.enable_e);
+        if en_d && (dv >= cfg.d_min_d.max(0.01) || (!cfg.enable_c && !cfg.enable_e)) {
+            format_unit_amount(dv, ld)
+        } else if cfg.enable_c && (cv >= cfg.c_min_c.max(0.1) || !cfg.enable_e) {
+            let amount = format_unit_amount(cv, lc);
+            if hide_1c && amount == format!("1{lc}") {
+                return clean;
+            }
+            amount
+        } else {
+            format_unit_amount(ex_val, le)
+        }
+    };
+
+    if plain_label.is_empty() {
+        return clean;
+    }
+
+    let tier = if is_divine_orb {
+        PriceTier::Divine
+    } else {
+        classify_price_tier(ex_val, th)
+    };
+    let marker = match cfg.marker.as_str() {
+        "star" => "★",
+        "diamond" => "◆",
+        "tier" if !is_divine_orb && ex_val / de >= 10.0 => "★",
+        "tier" if is_divine_orb || ex_val / de >= 1.0 => "◆",
+        _ => "",
+    };
+    let styled = style_price_text(&format!("{marker}{plain_label}"), tier, th, false);
+
+    match cfg.style.to_ascii_lowercase().as_str() {
+        "prefix" => format!("[{styled}] {trimmed}{trailing}"),
+        "suffix" => format!("{trimmed} [{styled}]{trailing}"),
+        "markup" if !trimmed.contains('[') && !trimmed.contains(']') && !trimmed.contains('|') => {
+            format!("[{styled}|{trimmed}]{trailing}")
+        }
+        _ => format!("{trimmed}={styled}{trailing}"),
+    }
+}
+
 /// Formats compact `[价|名]` link name (falls back to `名=价` if original name already contains brackets/pipes).
 /// Respects `hide_1c` (`=1C` suppression) and `cn_zero_rename_v3` (price-check-safe no-rename mode)!
 pub fn format_item_price_name(
@@ -553,11 +729,13 @@ pub fn format_item_price_name(
     hide_1c: bool,
     cn_zero_rename_v3: bool,
 ) -> String {
-    if cn_zero_rename_v3 || orig_name.is_empty() || ex_val <= 0.0 {
+    if cn_zero_rename_v3 || orig_name.is_empty() || ex_val <= 0.0 || !ex_val.is_finite()
+        || th.divine_exalted <= 0.0 || th.chaos_exalted <= 0.0
+    {
         return orig_name.to_string();
     }
-    let dv = ex_val / th.divine_exalted.max(20.0);
-    let cv = ex_val / th.chaos_exalted.max(0.01);
+    let dv = ex_val / th.divine_exalted;
+    let cv = ex_val / th.chaos_exalted;
     let plain_label = if dv >= 0.995 {
         if dv >= 10.0 {
             format!("{:.0}D", dv)
@@ -590,23 +768,30 @@ pub fn format_item_price_name(
 /// Surgical price tag stripper: removes `[价|名]`, `=价`, `[价]` while 100% preserving
 /// `[L1]`, `◆`, `★`, `[丰富宝箱]`, and trailing whitespace/newlines!
 pub fn strip_price_tags_surgically(text: &str) -> String {
-    if text.is_empty() {
-        return String::new();
+    // A full apply passes through here twice per item. Compiling the same four
+    // expressions per call made rebuilding large tables look like a hang.
+    if !text.contains(['=', '[']) {
+        return text.to_string();
     }
     let body = text.trim_end_matches([' ', '\t', '\r', '\n']);
     let trailing = &text[body.len()..];
     let mut s = body.to_string();
 
-    let price_atom = r"(?:<)?[0-9]+(?:\.[0-9]+)?(?:~[0-9]+(?:\.[0-9]+)?)?(?:[CDEcde]|DIV|EX|神|混|崇|魔镜)\*?";
-    let tag = r"<[A-Za-z][A-Za-z0-9_:,()+\-\s]*>";
-    let styled_atom = format!(
-        r"(?:{0}|{1}\{{{0}\}}|{1}\{{{1}\{{{0}\}}\}}|{1}\{{{1}\{{{1}\{{{0}\}}\}}\}})",
-        price_atom, tag
-    );
-    let re_link = Regex::new(&format!(r"^\[{}\|(.+)\]$", styled_atom)).unwrap();
-    let re_eq = Regex::new(&format!(r"\s*={}$", styled_atom)).unwrap();
-    let re_pre = Regex::new(&format!(r"^\[{}\]\s*", styled_atom)).unwrap();
-    let re_suf = Regex::new(&format!(r"\s*\[{}\]$", styled_atom)).unwrap();
+    static PRICE_PATTERNS: LazyLock<[Regex; 4]> = LazyLock::new(|| {
+        let price_atom = r"[★◆]?(?:<)?[0-9]+(?:\.[0-9]+)?(?:~[0-9]+(?:\.[0-9]+)?)?(?:[CDEcde]|DIV|EX|神|混|崇|魔镜)\*?";
+        let tag = r"<[A-Za-z][A-Za-z0-9_:,()+\-\s]*>";
+        let styled_atom = format!(
+            r"(?:{0}|{1}\{{{0}\}}|{1}\{{{1}\{{{0}\}}\}}|{1}\{{{1}\{{{1}\{{{0}\}}\}}\}})",
+            price_atom, tag
+        );
+        [
+            Regex::new(&format!(r"^\[{}\|(.+)\]$", styled_atom)).unwrap(),
+            Regex::new(&format!(r"\s*={}$", styled_atom)).unwrap(),
+            Regex::new(&format!(r"^\[{}\]\s*", styled_atom)).unwrap(),
+            Regex::new(&format!(r"\s*\[{}\]$", styled_atom)).unwrap(),
+        ]
+    });
+    let [re_link, re_eq, re_pre, re_suf] = &*PRICE_PATTERNS;
 
     for _ in 0..4 {
         let prev = s.clone();
@@ -649,7 +834,7 @@ impl Datc64Table {
             let mut pos = 4usize;
             let mut found = None;
             while let Some(idx) = find_subslice(raw, &DATC64_MAGIC, pos) {
-                if (idx - 4) % row_count == 0 {
+                if idx > 4 && (idx - 4) % row_count == 0 {
                     found = Some(idx);
                     break;
                 }
@@ -684,28 +869,32 @@ impl Datc64Table {
         }
     }
 
-    pub fn get_u64(&self, row: usize, col_off: usize) -> Option<u64> {
-        let base = row * self.row_len + col_off;
-        if base + 8 > self.fixed_rows.len() {
+    // Offsets are relative to a single row. A stale schema must never
+    // silently read or overwrite the next row's ID.
+    fn field_offset(&self, row: usize, col_off: usize) -> Option<usize> {
+        if row >= self.row_count || col_off.checked_add(8)? > self.row_len {
             return None;
         }
-        Some(u64::from_le_bytes(
-            self.fixed_rows[base..base + 8].try_into().ok()?,
-        ))
+        let base = row.checked_mul(self.row_len)?.checked_add(col_off)?;
+        (base.checked_add(8)? <= self.fixed_rows.len()).then_some(base)
+    }
+
+    pub fn get_u64(&self, row: usize, col_off: usize) -> Option<u64> {
+        let base = self.field_offset(row, col_off)?;
+        Some(u64::from_le_bytes(self.fixed_rows[base..base + 8].try_into().ok()?))
     }
 
     pub fn set_u64(&mut self, row: usize, col_off: usize, val: u64) -> bool {
-        let base = row * self.row_len + col_off;
-        if base + 8 > self.fixed_rows.len() {
+        let Some(base) = self.field_offset(row, col_off) else {
             return false;
-        }
+        };
         self.fixed_rows[base..base + 8].copy_from_slice(&val.to_le_bytes());
         true
     }
 
     pub fn read_utf16_at(&self, var_offset: u64) -> Option<String> {
-        let off = var_offset as usize;
-        if off < 8 || off + 2 > self.var_data.len() {
+        let off = usize::try_from(var_offset).ok()?;
+        if off < 8 || off.checked_add(2)? > self.var_data.len() {
             return None;
         }
         let mut cur = off;
@@ -714,7 +903,7 @@ impl Datc64Table {
         while cur + 1 < limit {
             let u = u16::from_le_bytes([self.var_data[cur], self.var_data[cur + 1]]);
             if u == 0 {
-                return Some(String::from_utf16_lossy(&units));
+                return String::from_utf16(&units).ok();
             }
             units.push(u);
             cur += 2;
@@ -727,6 +916,9 @@ impl Datc64Table {
     }
 
     pub fn write_string(&mut self, row: usize, col_off: usize, text: &str) -> bool {
+        if self.field_offset(row, col_off).is_none() || text.contains('\0') {
+            return false;
+        }
         let off = self.append_or_reuse_string(text);
         self.set_u64(row, col_off, off)
     }
@@ -804,7 +996,9 @@ pub fn redirect_tablet_inherits_in_baseitems(raw: &[u8]) -> Result<(Vec<u8>, usi
         };
         if let Some(&(_, _, kind)) = TABLET_META_SPECS.iter().find(|(id, _, _)| *id == rid) {
             let target = format!("{}{}", POE2LAB_TABLET_INHERITS_PREFIX, kind);
-            if tbl.write_string(r, 40, &target) {
+            if tbl.read_string(r, 40).as_deref() == Some(ORIGINAL_TABLET_INHERITS)
+                && tbl.write_string(r, 40, &target)
+            {
                 changed += 1;
             }
         }
@@ -825,7 +1019,7 @@ pub fn clean_tablet_inherits_in_baseitems(raw: &[u8]) -> Result<(Vec<u8>, usize)
         };
         if TABLET_META_SPECS.iter().any(|(id, _, _)| *id == rid) {
             if let Some(cur) = tbl.read_string(r, 40) {
-                if cur != ORIGINAL_TABLET_INHERITS {
+                if cur.starts_with(POE2LAB_TABLET_INHERITS_PREFIX) {
                     tbl.write_string(r, 40, ORIGINAL_TABLET_INHERITS);
                     changed += 1;
                 }
@@ -874,6 +1068,30 @@ pub fn build_isolated_tablet_resources(
     per_tablet_stat_prices: &HashMap<String, HashMap<String, f64>>,
     thresholds: &PriceColorThresholds,
 ) -> BTreeMap<String, Vec<u8>> {
+    build_priced_tablet_resources(orig_tablet_csd_bytes, orig_tablet_it_bytes,
+        per_tablet_stat_prices, thresholds).0
+}
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum TabletLabel {
+    Reference(f64),
+    Priority(u8),
+}
+
+impl From<f64> for TabletLabel {
+    fn from(value: f64) -> Self {
+        Self::Reference(value)
+    }
+}
+
+/// Count distinct (tablet, stat) pairs that actually received a Chinese tag.
+/// A generated pair of .it/.csd files alone is not evidence of a price match.
+pub fn build_priced_tablet_resources<T: Copy + Into<TabletLabel>>(
+    orig_tablet_csd_bytes: &[u8],
+    orig_tablet_it_bytes: Option<&[u8]>,
+    per_tablet_stat_prices: &HashMap<String, HashMap<String, T>>,
+    thresholds: &PriceColorThresholds,
+) -> (BTreeMap<String, Vec<u8>>, usize) {
     let orig_csd_text = decode_utf16le_or_utf8(orig_tablet_csd_bytes);
     let base_it_text = orig_tablet_it_bytes
         .map(decode_utf16le_or_utf8)
@@ -884,6 +1102,7 @@ pub fn build_isolated_tablet_resources(
         .unwrap_or_else(|| FALLBACK_TABLET_IT_V3_TEMPLATE.to_string());
     let re_csd_ref = Regex::new(r"(?i)data/statdescriptions/tablet_stat_descriptions\.csd").unwrap();
     let mut out: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut matched = 0;
 
     for &(_meta, canonical, kind) in &TABLET_META_SPECS {
         let csd_vpath = format!(
@@ -905,23 +1124,25 @@ pub fn build_isolated_tablet_resources(
             .get(canonical)
             .or_else(|| per_tablet_stat_prices.get(kind));
 
-        let mut patched_csd = orig_csd_text.clone();
-        if let Some(qmap) = quotes {
-            patched_csd = inject_tablet_prices_into_csd(&orig_csd_text, qmap, thresholds);
-        }
+        let (patched_csd, count) = match quotes {
+            Some(qmap) => inject_tablet_prices_into_csd(&orig_csd_text, qmap, thresholds),
+            None => (orig_csd_text.clone(), 0),
+        };
+        matched += count;
         out.insert(csd_vpath, encode_utf16le_bom_crlf(&patched_csd));
     }
 
-    out
+    (out, matched)
 }
 
-fn inject_tablet_prices_into_csd(
+fn inject_tablet_prices_into_csd<T: Copy + Into<TabletLabel>>(
     csd_text: &str,
-    stat_prices_ex: &HashMap<String, f64>,
+    stat_prices_ex: &HashMap<String, T>,
     th: &PriceColorThresholds,
-) -> String {
+) -> (String, usize) {
     let mut out_lines: Vec<String> = Vec::new();
-    let mut active_price: Option<String> = None;
+    let mut active_price: Option<(&str, String)> = None;
+    let mut matched = std::collections::HashSet::new();
     let mut in_zh_lang = false;
     let re_line = Regex::new(r#"^(\s*)([#\d|+\-. ]+?)\s+"([^"\r\n]*)"(.*)$"#).unwrap();
     let re_inner_link = Regex::new(r"\[([^\[\]|]+)(?:\|([^\[\]|]+))?\]").unwrap();
@@ -941,26 +1162,39 @@ fn inject_tablet_prices_into_csd(
         }
         if active_price.is_none() && !in_zh_lang {
             for tok in trim.split_whitespace() {
-                if let Some(&ex) = stat_prices_ex.get(tok) {
-                    if ex > 0.0 {
-                        let dv = ex / th.divine_exalted.max(20.0);
-                        let cv = ex / th.chaos_exalted.max(0.01);
+                if let Some(&tag) = stat_prices_ex.get(tok) {
+                    let ex = match tag.into() {
+                        TabletLabel::Priority(n) => {
+                            let tier = match n {
+                                0 => PriceTier::TopDivine,
+                                1 => PriceTier::Divine,
+                                2 => PriceTier::HighChaos,
+                                _ => continue,
+                            };
+                            active_price = Some((tok, style_price_text(&format!("T{n}·收益"), tier, th, true)));
+                            break;
+                        }
+                        TabletLabel::Reference(ex) => ex,
+                    };
+                    if ex.is_finite() && ex > 0.0 && th.divine_exalted > 0.0 && th.chaos_exalted > 0.0 {
+                        let dv = ex / th.divine_exalted;
+                        let cv = ex / th.chaos_exalted;
                         let lbl = if dv >= 0.995 {
                             format!("{:.1}D", dv)
                         } else if cv >= 0.995 {
                             format!("{:.0}C", cv)
                         } else {
-                            format!("{:.0}E", ex)
+                            format_unit_amount(ex, "E")
                         };
                         let tier = classify_price_tier(ex, th);
-                        active_price = Some(style_price_text(&lbl, tier, th, true));
+                        active_price = Some((tok, style_price_text(&format!("约{lbl}"), tier, th, true)));
                         break;
                     }
                 }
             }
         }
         if in_zh_lang {
-            if let Some(ref styled_p) = active_price {
+            if let Some((stat, ref styled_p)) = active_price {
                 if let Some(caps) = re_line.captures(line) {
                     let rng = &caps[2];
                     let body = &caps[3];
@@ -979,10 +1213,11 @@ fn inject_tablet_prices_into_csd(
                                 .unwrap_or_default()
                         })
                         .replace(']', "");
-                    if !flat.is_empty() && !flat.contains('[') && !flat.contains('|') {
+                    if !flat.is_empty() {
+                        matched.insert(stat);
                         out_lines.push(format!(
-                            "{}{} \"[{}|{}]\"{}",
-                            &caps[1], rng, styled_p, flat, tail
+                            "{}{} \"{} {}\"{}",
+                            &caps[1], rng, flat, styled_p, tail
                         ));
                         continue;
                     }
@@ -991,7 +1226,7 @@ fn inject_tablet_prices_into_csd(
         }
         out_lines.push(line.to_string());
     }
-    out_lines.join("\r\n") + "\r\n"
+    (out_lines.join("\r\n") + "\r\n", matched.len())
 }
 
 // =========================================================================
@@ -999,6 +1234,7 @@ fn inject_tablet_prices_into_csd(
 // =========================================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct QolPackConfig {
     pub enable_mappins_campaign_rewards: bool,
     pub enable_vaal_temple_rooms_medallions: bool,
@@ -1118,8 +1354,12 @@ pub fn apply_qol_datc64_patch(
 
     for r in 0..tbl.row_count {
         let rid = tbl.read_string(r, id_col).unwrap_or_default();
-        let cur_text = tbl.read_string(r, text_col).unwrap_or_default();
-        if rid.is_empty() && cur_text.is_empty() {
+        let Some(cur_text) = tbl.read_string(r, text_col) else {
+            continue;
+        };
+        // Do not turn a missing/invalid text pointer into a string or
+        // repeatedly wrap existing (including imported) markup.
+        if cur_text.trim().is_empty() || cur_text.contains(">{") || id_col == text_col {
             continue;
         }
         let maybe_new: Option<String> = match key.as_str() {
@@ -1324,8 +1564,8 @@ fn match_npc_talk_color(_rid: &str, cur: &str) -> Option<String> {
 }
 
 fn match_liquid_emotion_level(rid: &str, cur: &str) -> Option<String> {
-    let re = Regex::new(r"DistilledEmotion(\d+)").unwrap();
-    if let Some(caps) = re.captures(rid) {
+    static EMOTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"DistilledEmotion(\d+)").unwrap());
+    if let Some(caps) = EMOTION.captures(rid) {
         let lvl = &caps[1];
         if !cur.contains(&format!("[L{}]", lvl)) {
             return Some(format!("[L{}] {}", lvl, cur));
@@ -1348,29 +1588,55 @@ pub enum CsdColorMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomAffixCsdRule {
+    #[serde(default)]
+    pub stat_id: String,
+    #[serde(default)]
+    pub keyword: String,
+    #[serde(default = "default_custom_hex")]
+    pub color_hex: String,
+    #[serde(default)]
+    pub min_val: Option<f64>,
+    #[serde(default)]
+    pub badge: String,
+}
+
+fn default_custom_hex() -> String {
+    "#FFC800".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CsdPatchConfig {
     pub mode: CsdColorMode,
+    pub palette: String,
     pub enable_gear_t1_t3: bool,
     pub enable_negative_red_alerts: bool,
     pub enable_foretold_bounty_alerts: bool,
     pub enable_map_hazards: bool,
     pub enable_sanctum_expedition_chest_monster: bool,
+    pub enable_reward_alerts: bool,
+    #[serde(default)]
+    pub custom_affix_rules: Vec<CustomAffixCsdRule>,
 }
 
 impl Default for CsdPatchConfig {
     fn default() -> Self {
         Self {
             mode: CsdColorMode::ColorAndTag,
+            palette: "native".into(),
             enable_gear_t1_t3: true,
             enable_negative_red_alerts: true,
             enable_foretold_bounty_alerts: true,
             enable_map_hazards: true,
             enable_sanctum_expedition_chest_monster: true,
+            enable_reward_alerts: true,
+            custom_affix_rules: Vec::new(),
         }
     }
 }
 
-/// 15 `ForetoldBounty` ≥1D high-value bounty stat IDs flagged in lethal red so players never skip them!
+/// Watchlist only: no static stat ID can guarantee a live market price.
 pub const FORETOLD_BOUNTY_HIGH_IDS: [&str; 15] = [
     "foretold_bounty_divine_orb",
     "foretold_bounty_mirror_shard",
@@ -1397,161 +1663,858 @@ fn wrap_csd_color(color_spec: &str, inner: &str) -> String {
     }
 }
 
+impl CsdPatchConfig {
+    fn color<'a>(&self, native: &'a str) -> &'a str {
+        let colors = match self.palette.as_str() {
+            // T1, T2, T3, lethal, caution, profit. Custom rule colors always win.
+            "aurora" => ["rgb(118,255,200)", "rgb(88,191,255)", "rgb(188,164,255)",
+                         "rgb(255,82,127)", "rgb(255,180,74)", "rgb(255,235,112)"],
+            "sunset" => ["rgb(255,210,84)", "rgb(255,144,112)", "rgb(231,170,255)",
+                         "rgb(255,62,62)", "rgb(255,157,50)", "rgb(107,255,186)"],
+            "contrast" => ["rgb(255,255,80)", "rgb(80,220,255)", "rgb(245,245,245)",
+                           "rgb(255,91,154)", "rgb(255,168,0)", "rgb(118,240,255)"],
+            _ => return native,
+        };
+        match native {
+            CLR_T0_GOLD => colors[0],
+            CLR_T1_PURPLE => colors[1],
+            CLR_T2_CYAN => colors[2],
+            CLR_LETHAL => colors[3],
+            CLR_CAUTION => colors[4],
+            CLR_PROFIT => colors[5],
+            _ => native,
+        }
+    }
+}
+
+/// Match the visible text, not category prefixes, numeric rolls, glossary IDs or
+/// formatting tokens. Also repairs the old "[category] keyword" export on read.
+pub fn normalize_affix_keyword(text: &str) -> String {
+    static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[[^\[\]|]+\]\s+").unwrap());
+    static GLOSSARY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[[^\[\]|]+\|([^\[\]|]+)\]").unwrap());
+    static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{[^{}]*\}").unwrap());
+    let label = LABEL.replace(text, "");
+    let visible = GLOSSARY.replace_all(&label, "$1");
+    PLACEHOLDER.replace_all(&visible, "").chars().filter(|c| c.is_alphabetic())
+        .flat_map(char::to_lowercase).collect()
+}
+
 fn colorize_placeholder_only(text: &str, color_spec: &str) -> String {
-    let re = Regex::new(r"\{(\d+)\}").unwrap();
-    re.replace_all(text, |caps: &regex::Captures| {
-        wrap_csd_color(color_spec, &format!("{{{}}}", &caps[1]))
+    // Signed/typed and implicit placeholders are common in life, resistance
+    // and attribute descriptions. Preserve the complete format expression.
+    static VALUE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\{[0-9]*(?::[+\-.0-9dfg%]+)?\}").unwrap()
+    });
+    VALUE.replace_all(text, |caps: &regex::Captures| {
+        wrap_csd_color(color_spec, &caps[0])
     })
     .into_owned()
 }
 
-/// Patches any PoE2 1.0 `.csd` file (`stat_descriptions`, `map_stat_descriptions`,
-/// `sanctum_relic_stat_descriptions`, `monster_stat_descriptions`,
-/// `expedition_relic_stat_descriptions`, `chest_stat_descriptions`) preserving UTF-16LE BOM!
+/// Full v2 Gear T1–T3 native truecolor range-split table (44 core PoE2 1.0 stats):
+/// splits vanilla `1|#` / `#` CSD lines into exact T1(耀金)/T2(亮紫)/T3(亮青)/Low sub-ranges
+/// while keeping every language subsection's entry count 100% accurate!
+fn gear_affix_split_rule(stat_id: &str) -> Option<(&'static str, Vec<(&'static str, &'static str, &'static str)>)> {
+    let s = stat_id.trim();
+    match s {
+        "base_movement_velocity_+%" => Some(("1|#", vec![("35|#", CLR_T0_GOLD, "T1移速"), ("30|34", CLR_T1_PURPLE, "T2移速"), ("25|29", CLR_T2_CYAN, "T3移速"), ("1|24", "", "")])),
+        "base_fire_damage_resistance_%" => Some(("#", vec![("41|#", CLR_T0_GOLD, "T1火抗"), ("36|40", CLR_T1_PURPLE, "T2火抗"), ("31|35", CLR_T2_CYAN, "T3火抗"), ("#|30", "", "")])),
+        "base_cold_damage_resistance_%" => Some(("#", vec![("41|#", CLR_T0_GOLD, "T1冰抗"), ("36|40", CLR_T1_PURPLE, "T2冰抗"), ("31|35", CLR_T2_CYAN, "T3冰抗"), ("#|30", "", "")])),
+        "base_lightning_damage_resistance_%" => Some(("#", vec![("41|#", CLR_T0_GOLD, "T1电抗"), ("36|40", CLR_T1_PURPLE, "T2电抗"), ("31|35", CLR_T2_CYAN, "T3电抗"), ("#|30", "", "")])),
+        "base_chaos_damage_resistance_%" => Some(("#", vec![("24|#", CLR_T0_GOLD, "T1混抗"), ("20|23", CLR_T1_PURPLE, "T2混抗"), ("16|19", CLR_T2_CYAN, "T3混抗"), ("#|15", "", "")])),
+        "base_resist_all_elements_%" => Some(("#", vec![("17|#", CLR_T0_GOLD, "T1全抗"), ("15|16", CLR_T1_PURPLE, "T2全抗"), ("12|14", CLR_T2_CYAN, "T3全抗"), ("#|11", "", "")])),
+        "all_skill_gem_level_+" => Some(("#", vec![("3|#", CLR_T0_GOLD, "T1全技"), ("2", CLR_T1_PURPLE, "T2全技"), ("1", CLR_T2_CYAN, "核心+1"), ("#|0", "", "")])),
+        "additional_strength" => Some(("#", vec![("30|#", CLR_T0_GOLD, "T1力量"), ("24|29", CLR_T1_PURPLE, "T2力量"), ("#|23", "", "")])),
+        "additional_dexterity" => Some(("#", vec![("30|#", CLR_T0_GOLD, "T1敏捷"), ("24|29", CLR_T1_PURPLE, "T2敏捷"), ("#|23", "", "")])),
+        "additional_intelligence" => Some(("#", vec![("30|#", CLR_T0_GOLD, "T1智慧"), ("24|29", CLR_T1_PURPLE, "T2智慧"), ("#|23", "", "")])),
+        "additional_all_attributes" => Some(("#", vec![("15|#", CLR_T0_GOLD, "T1全属"), ("11|14", CLR_T1_PURPLE, "T2全属"), ("#|10", "", "")])),
+        "base_spirit" | "base_spirit_from_equipment" => Some(("#", vec![("51|#", CLR_T0_GOLD, "顶精魂"), ("43|50", CLR_T1_PURPLE, "高精魂"), ("35|42", CLR_T2_CYAN, "优精魂"), ("#|34", "", "")])),
+        "base_maximum_life" => Some(("#", vec![("200|#", CLR_T0_GOLD, "顶生命"), ("140|199", CLR_T1_PURPLE, "高生命"), ("100|139", CLR_T2_CYAN, "优生命"), ("#|99", "", "")])),
+        "base_maximum_mana" => Some(("#", vec![("165|#", CLR_T0_GOLD, "顶魔力"), ("125|164", CLR_T1_PURPLE, "高魔力"), ("105|124", CLR_T2_CYAN, "优魔力"), ("#|104", "", "")])),
+        "base_item_found_rarity_+%" => Some(("1|#", vec![("25|#", CLR_T0_GOLD, "顶稀有"), ("15|24", CLR_T1_PURPLE, "T1稀有"), ("11|14", CLR_T2_CYAN, "T2稀有"), ("1|10", "", "")])),
+        "local_physical_damage_+%" => Some(("1|# 0", vec![("170|# 0", CLR_T0_GOLD, "顶物伤"), ("135|169 0", CLR_T1_PURPLE, "高物伤"), ("100|134 0", CLR_T2_CYAN, "优物伤"), ("1|99 0", "", "")])),
+        "local_energy_shield_+%" => Some(("1|#", vec![("100|#", CLR_T0_GOLD, "顶护盾%"), ("75|99", CLR_T1_PURPLE, "高护盾%"), ("55|74", CLR_T2_CYAN, "优护盾%"), ("1|54", "", "")])),
+        "local_evasion_rating_+%" => Some(("1|#", vec![("100|#", CLR_T0_GOLD, "顶闪避%"), ("75|99", CLR_T1_PURPLE, "高闪避%"), ("55|74", CLR_T2_CYAN, "优闪避%"), ("1|54", "", "")])),
+        "local_physical_damage_reduction_rating_+%" => Some(("1|#", vec![("100|#", CLR_T0_GOLD, "顶护甲%"), ("75|99", CLR_T1_PURPLE, "高护甲%"), ("55|74", CLR_T2_CYAN, "优护甲%"), ("1|54", "", "")])),
+        "local_attack_speed_+%" | "attack_speed_+%" => Some(("1|#", vec![("23|#", CLR_T0_GOLD, "顶攻速"), ("17|22", CLR_T1_PURPLE, "高攻速"), ("14|16", CLR_T2_CYAN, "优攻速"), ("1|13", "", "")])),
+        "base_cast_speed_+%" => Some(("1|#", vec![("25|#", CLR_T0_GOLD, "顶施法"), ("20|24", CLR_T1_PURPLE, "高施法"), ("17|19", CLR_T2_CYAN, "优施法"), ("1|16", "", "")])),
+        "local_critical_strike_chance_+%" | "critical_strike_chance_+%" => Some(("1|#", vec![("55|#", CLR_T0_GOLD, "顶暴击"), ("35|54", CLR_T1_PURPLE, "高暴击"), ("25|34", CLR_T2_CYAN, "优暴击"), ("1|24", "", "")])),
+        "base_critical_strike_multiplier_+" => Some(("1|#", vec![("35|#", CLR_T0_GOLD, "顶暴伤"), ("25|34", CLR_T1_PURPLE, "高暴伤"), ("1|24", "", "")])),
+        "spell_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1法术级"), ("3", CLR_T1_PURPLE, "T2法术级"), ("2", CLR_T2_CYAN, "优法术级"), ("#|1", "", "")])),
+        "lightning_spell_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1电法级"), ("3", CLR_T1_PURPLE, "T2电法级"), ("2", CLR_T2_CYAN, "优电法级"), ("#|1", "", "")])),
+        "fire_spell_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1火法级"), ("3", CLR_T1_PURPLE, "T2火法级"), ("2", CLR_T2_CYAN, "优火法级"), ("#|1", "", "")])),
+        "cold_spell_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1冰法级"), ("3", CLR_T1_PURPLE, "T2冰法级"), ("2", CLR_T2_CYAN, "优冰法级"), ("#|1", "", "")])),
+        "chaos_spell_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1混法级"), ("3", CLR_T1_PURPLE, "T2混法级"), ("2", CLR_T2_CYAN, "优混法级"), ("#|1", "", "")])),
+        "physical_spell_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1物法级"), ("3", CLR_T1_PURPLE, "T2物法级"), ("2", CLR_T2_CYAN, "优物法级"), ("#|1", "", "")])),
+        "projectile_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1投射级"), ("3", CLR_T1_PURPLE, "T2投射级"), ("2", CLR_T2_CYAN, "优投射级"), ("#|1", "", "")])),
+        "melee_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1近战级"), ("3", CLR_T1_PURPLE, "T2近战级"), ("2", CLR_T2_CYAN, "优近战级"), ("#|1", "", "")])),
+        "minion_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1召唤级"), ("3", CLR_T1_PURPLE, "T2召唤级"), ("2", CLR_T2_CYAN, "优召唤级"), ("#|1", "", "")])),
+        "bow_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1弓技能"), ("3", CLR_T1_PURPLE, "T2弓技能"), ("2", CLR_T2_CYAN, "优弓技能"), ("#|1", "", "")])),
+        "crossbow_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1弩技能"), ("3", CLR_T1_PURPLE, "T2弩技能"), ("2", CLR_T2_CYAN, "优弩技能"), ("#|1", "", "")])),
+        "attack_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1攻击级"), ("3", CLR_T1_PURPLE, "T2攻击级"), ("2", CLR_T2_CYAN, "优攻击级"), ("#|1", "", "")])),
+        "elemental_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1元素级"), ("3", CLR_T1_PURPLE, "T2元素级"), ("2", CLR_T2_CYAN, "优元素级"), ("#|1", "", "")])),
+        "lightning_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1闪电级"), ("3", CLR_T1_PURPLE, "T2闪电级"), ("2", CLR_T2_CYAN, "优闪电级"), ("#|1", "", "")])),
+        "fire_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1火焰级"), ("3", CLR_T1_PURPLE, "T2火焰级"), ("2", CLR_T2_CYAN, "优火焰级"), ("#|1", "", "")])),
+        "cold_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1冰冷级"), ("3", CLR_T1_PURPLE, "T2冰冷级"), ("2", CLR_T2_CYAN, "优冰冷级"), ("#|1", "", "")])),
+        "chaos_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1混沌级"), ("3", CLR_T1_PURPLE, "T2混沌级"), ("2", CLR_T2_CYAN, "优混沌级"), ("#|1", "", "")])),
+        "physical_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1物理级"), ("3", CLR_T1_PURPLE, "T2物理级"), ("2", CLR_T2_CYAN, "优物理级"), ("#|1", "", "")])),
+        _ => None,
+    }
+}
+
+fn expedition_or_chest_simple_rule(fname_low: &str, stat_id: &str) -> Option<(&'static str, &'static str)> {
+    if fname_low.contains("expedition_relic") {
+        return match stat_id {
+            "physical_immunity" => Some((CLR_LETHAL, "☠免疫物理·")),
+            "base_fire_immunity" => Some((CLR_LETHAL, "☠免疫火焰·")),
+            "base_cold_immunity" => Some((CLR_LETHAL, "☠免疫冰冷·")),
+            "base_lightning_immunity" => Some((CLR_LETHAL, "☠免疫闪电·")),
+            "chaos_immunity" => Some((CLR_LETHAL, "☠免疫混沌·")),
+            "kill_enemy_on_hit_if_under_20%_life" => Some((CLR_LETHAL, "☠20%斩杀·")),
+            "never_take_critical_strike" => Some((CLR_LETHAL, "☠免疫暴击·")),
+            "always_crit" => Some((CLR_LETHAL, "☠怪必暴·")),
+            "immune_to_curses" => Some((CLR_CAUTION, "⚠免疫诅咒·")),
+            "apply_petrification_for_X_seconds_on_hit" => Some((CLR_LETHAL, "☠石化警告·")),
+            "enemy_phys_reduction_%_penalty_vs_hit" => Some((CLR_CAUTION, "⚠物理压制·")),
+            "base_cannot_have_life_leeched_from" => Some((CLR_LETHAL, "☠禁偷血·")),
+            "remove_%_of_current_energy_shield_on_hit" => Some((CLR_LETHAL, "☠扣护盾·")),
+            "expedition_monsters_logbook_chance_+%" => Some((CLR_T0_GOLD, "★必炸·日志·")),
+            "expedition_chest_logbook_chance_%" => Some((CLR_T0_GOLD, "★必炸·箱日志·")),
+            "expedition_elite_%_to_drop_currency" => Some((CLR_T0_GOLD, "★必炸·通货·")),
+            "expedition_chest_%_to_drop_currency" => Some((CLR_T0_GOLD, "★必炸·箱通货·")),
+            "expedition_twinned_elites" => Some((CLR_PROFIT, "★必炸·双倍怪·")),
+            "expedition_monsters_currency_drop_quantity_+%" => Some((CLR_PROFIT, "★神器增产·")),
+            "from_league_item_quantity_+%_permyriad" => Some((CLR_PROFIT, "★高数量·")),
+            "from_league_item_rarity_+%_permyriad" => Some((CLR_PROFIT, "★高稀有·")),
+            _ => None,
+        };
+    }
+    if fname_low.contains("chest_stat") {
+        return match stat_id {
+            "chest_display_freeze" => Some((CLR_LETHAL, "☠开箱冰冻·")),
+            "chest_display_ice_nova" => Some((CLR_LETHAL, "☠冰霜新星·")),
+            "strongbox_rares_are_bloodbound" => Some((CLR_CAUTION, "⚠鲜血绑定·")),
+            "chest_item_quantity_+%" | "chest_item_quantity_+%_final_from_mod" => Some((CLR_PROFIT, "★箱数量·")),
+            "chest_item_rarity_+%" | "chest_item_rarity_+%_final_from_mod" => Some((CLR_PROFIT, "★箱稀有度·")),
+            "chest_drop_additional_unqiue_items" => Some((CLR_T0_GOLD, "★必掉暗金·")),
+            "strongbox_can_reopen_X_times" => Some((CLR_T0_GOLD, "★可重开·")),
+            _ => None,
+        };
+    }
+    None
+}
+
+fn endgame_alert(sid: &str, negative: bool) -> Option<(&'static str, &'static str)> {
+    // Some map stats live in the common stat_descriptions file. Avoid fuzzy
+    // matching player equipment stats such as a *player's* critical strike.
+    match sid {
+        "map_player_no_regeneration" => Some((CLR_LETHAL, "☠禁回复·")),
+        "map_monsters_cannot_be_leeched_from" => Some((CLR_LETHAL, "☠禁偷取·")),
+        "map_monsters_reflect_%_physical_damage" | "map_monsters_reflect_%_elemental_damage" =>
+            Some((CLR_LETHAL, "☠反伤·")),
+        "map_additional_player_maximum_resistances_%" if negative => Some((CLR_LETHAL, "☠减最大抗·")),
+        "map_player_armour_evasion_energy_shield_are_zero" => Some((CLR_LETHAL, "☠防御归零·")),
+        "sanctum_maximum_honour_is_1" | "sanctum_cannot_restore_honour" |
+        "sanctum_incoming_damage_bypasses_damage_absorption" => Some((CLR_LETHAL, "☠荣誉·")),
+        "sanctum_hide_room_all" | "sanctum_prevent_boons" => Some((CLR_CAUTION, "⚠试炼·")),
+        "map_monster_damage_+%_final_from_deadly_atlas" | "map_monsters_damage_+%" |
+        "map_boss_damage_+%" | "map_monster_attack_cast_and_movement_speed_+%" if !negative =>
+            Some((CLR_CAUTION, "⚠增伤速·")),
+        "map_sanctum_relic_drop_chance_+%" | "map_lycia2_duplicate_up_to_x_deferred_rewards" |
+        "sanctum_merchant_additional_options" | "sanctum_map_reveal_extra_room_each_floor" if !negative =>
+            Some((CLR_PROFIT, "★试炼·")),
+        "map_ritual_omen_chance_+%" | "map_ritual_additional_reward_rerolls" |
+        "map_ritual_offered_rewards_from_rerolls_have_permyriad_chance_to_cost_no_tribute" if !negative =>
+            Some((CLR_PROFIT, "★祭祀·")),
+        "expedition_monsters_logbook_chance_+%" | "map_expedition_elite_marker_count_+%" |
+        "map_expedition_twinned_elites_surpassing_chance_%" if !negative => Some((CLR_PROFIT, "★探险·")),
+        "map_delirium_splinter_stack_size_+%" | "map_breach_fruit_currency_chance_+%" |
+        "map_essence_greater_essence_+%" | "map_essence_%_chance_double_corrupted" |
+        "map_number_of_rare_packs_+%" | "map_num_extra_strongboxes" |
+        "map_chance_for_4_additional_abysses_%" if !negative => Some((CLR_PROFIT, "★收益·")),
+        _ => None,
+    }
+}
+
+fn format_csd_desc(desc: &str, col: &str, badge: &str, mode: CsdColorMode) -> String {
+    match mode {
+        CsdColorMode::ValueOnly => {
+            if desc.contains('{') {
+                colorize_placeholder_only(desc, col)
+            } else {
+                wrap_csd_color(col, desc)
+            }
+        }
+        CsdColorMode::ColorAndTag => {
+            if badge.is_empty() {
+                wrap_csd_color(col, desc)
+            } else {
+                wrap_csd_color(col, &format!("{}{}", badge, desc))
+            }
+        }
+    }
+}
+
+/// Split just the first numeric selector, retaining any further stat selectors.
+/// Returning None leaves the original row intact (below threshold / unknown format).
+fn csd_min_ranges(range: &str, min: f64, tail: &str) -> Option<(String, Option<String>)> {
+    let scale = if tail.contains("divide_by_one_hundred") {
+        100.0
+    } else if tail.contains("per_minute_to_per_second") {
+        60.0
+    } else {
+        1.0
+    };
+    let scaled = (min * scale).ceil();
+    if !scaled.is_finite() || scaled > i32::MAX as f64 {
+        return None;
+    }
+    let threshold = (scaled as i32).max(1);
+    let first = range.split_whitespace().next()?;
+    let suffix = &range[first.len()..];
+    let (lo, hi) = match first.split_once('|') {
+        Some(pair) => pair,
+        None => (first, first),
+    };
+    let low = if lo == "#" { i32::MIN } else { lo.parse().ok()? };
+    let high = if hi == "#" { i32::MAX } else { hi.parse().ok()? };
+    if high < threshold || low > high {
+        return None;
+    }
+    if low >= threshold {
+        return Some((range.into(), None));
+    }
+    Some((
+        format!("{threshold}|{hi}{suffix}"),
+        Some(format!("{lo}|{}{suffix}", threshold - 1)),
+    ))
+}
+
+/// Some clients already split `#` into a positive selector and a negative
+/// selector, or finer positive ranges. Only subdivide the existing interval.
+fn gear_band_intersection(range: &str, target: &str, band: &str) -> Option<String> {
+    if range == target {
+        return Some(band.into());
+    }
+    if !matches!(target, "#" | "1|#") || range.contains(' ') {
+        return None;
+    }
+    fn bounds(s: &str) -> Option<(i32, i32)> {
+        let (lo, hi) = s.split_once('|').unwrap_or((s, s));
+        let low = if lo == "#" { i32::MIN } else { lo.parse().ok()? };
+        let high = if hi == "#" { i32::MAX } else { hi.parse().ok()? };
+        Some((low, high))
+    }
+    let (from, to) = bounds(range)?;
+    if from < 1 || from > to {
+        return None;
+    }
+    let (a, b) = bounds(band)?;
+    let (lo, hi) = (a.max(from), b.min(to));
+    if lo > hi { return None; }
+    Some(if lo == hi { lo.to_string() } else if hi == i32::MAX {
+        format!("{lo}|#")
+    } else {
+        format!("{lo}|{hi}")
+    })
+}
+
+/// Patches any PoE2 1.0 `.csd` file using full block-structured subsection parsing so splitting `1|#`
+/// into T1/T2/T3 sub-ranges ALWAYS updates the exact language subsection count header!
 pub fn patch_csd_content(
     csd_filename: &str,
     raw_bytes: &[u8],
     cfg: &CsdPatchConfig,
 ) -> (Vec<u8>, usize) {
-    let was_u16 = raw_bytes.len() >= 2 && raw_bytes[0] == 0xFF && raw_bytes[1] == 0xFE;
+    let bom = raw_bytes.starts_with(&[0xff, 0xfe]);
+    let was_u16 = bom || (raw_bytes.len() >= 4 && raw_bytes[1] == 0 && raw_bytes[3] == 0);
     let text = decode_utf16le_or_utf8(raw_bytes);
+    if (was_u16 && raw_bytes.len() % 2 != 0) || text.contains('\u{fffd}') {
+        return (raw_bytes.to_vec(), 0);
+    }
     let fname_low = csd_filename.to_ascii_lowercase();
-    let re_line = Regex::new(r#"^(\s*)([#\d|+\-. ]+?)\s+"([^"\r\n]*)"(.*)$"#).unwrap();
+    let keyword_rules: Vec<_> = cfg.custom_affix_rules.iter()
+        .filter(|cr| cr.stat_id.is_empty())
+        .map(|cr| (normalize_affix_keyword(&cr.keyword), cr))
+        .filter(|(keyword, _)| keyword.chars().count() >= 2)
+        .collect();
+    static ENTRY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"^(\s*)([#\d|+\-. \t]+?)\s+"((?:\\.|[^"\\\r\n])*)"(.*)$"#).unwrap()
+    });
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines: Vec<&str> = text.lines().collect();
+    let n = lines.len();
 
-    let mut out_lines: Vec<String> = Vec::new();
-    let mut current_stat_id = String::new();
-    let mut in_zh = false;
+    let mut out_lines: Vec<String> = Vec::with_capacity(n + 64);
     let mut patched = 0usize;
+    let mut i = 0usize;
 
-    for line in text.lines() {
-        let trim = line.trim();
-        if trim == "description" {
-            current_stat_id.clear();
-            in_zh = false;
-            out_lines.push(line.to_string());
+    while i < n {
+        if lines[i].trim() != "description" {
+            out_lines.push(lines[i].to_string());
+            i += 1;
             continue;
         }
-        if trim.starts_with("lang ") {
-            in_zh = trim.contains("Simplified Chinese") || trim.contains("Traditional Chinese");
-            out_lines.push(line.to_string());
+        // Capture full description block [block_start .. block_end)
+        let block_start = i;
+        i += 1;
+        while i < n {
+            let st = lines[i].trim();
+            if st == "description" || st.starts_with("no_description ") || st.starts_with("include ") {
+                break;
+            }
+            i += 1;
+        }
+        let block = &lines[block_start..i];
+        let mut stat_idx: Option<usize> = None;
+        for (k, &bl) in block.iter().enumerate().skip(1) {
+            if !bl.trim().is_empty() {
+                stat_idx = Some(k);
+                break;
+            }
+        }
+        let Some(s_idx) = stat_idx else {
+            out_lines.extend(block.iter().map(|s| s.to_string()));
+            continue;
+        };
+        let toks: Vec<&str> = block[s_idx].split_whitespace().collect();
+        if toks.len() < 2 || toks[0].parse::<usize>().ok() != Some(toks.len() - 1) {
+            out_lines.extend(block.iter().map(|s| s.to_string()));
             continue;
         }
-        if current_stat_id.is_empty() && !in_zh && !trim.starts_with('"') {
-            let parts: Vec<&str> = trim.split_whitespace().collect();
-            if parts.len() >= 2 && parts[0].parse::<u32>().is_ok() {
-                current_stat_id = parts[1].to_string();
-            }
-        }
+        let block_sids = &toks[1..];
 
-        if let Some(caps) = re_line.captures(line) {
-            let indent = &caps[1];
-            let range_spec = caps[2].trim();
-            let desc = &caps[3];
-            let tail = &caps[4];
+        // Resolve matching gear T1-T3 split rule, custom affix color rule, or simple alert rule
+        let gear_split = if cfg.enable_gear_t1_t3 {
+            gear_affix_split_rule(block_sids[0])
+        } else {
+            None
+        };
+        let stat_rule = cfg.custom_affix_rules.iter().find(|cr| {
+            !cr.stat_id.is_empty() && block_sids.iter().any(|s| s.eq_ignore_ascii_case(&cr.stat_id))
+        });
 
-            let mut target_color: Option<(&str, &str)> = None;
-
-            // 1) Negative value `#|-1` red alerts
-            if cfg.enable_negative_red_alerts && range_spec.contains("#|-1") {
-                target_color = Some((CLR_LETHAL, "☠"));
+        out_lines.extend(block[..=s_idx].iter().map(|s| s.to_string()));
+        // With localized sections, keep the fallback English and other translations
+        // unmodified. Single-language files without a lang header remain supported.
+        let zh_lang = |s: &str| {
+            matches!(s.strip_prefix("lang").map(str::trim), Some("\"Traditional Chinese\"" | "\"Simplified Chinese\""))
+        };
+        let has_zh = block.iter().any(|line| zh_lang(line.trim()));
+        let mut target_lang = !has_zh;
+        let mut k = s_idx + 1;
+        while k < block.len() {
+            let cur = block[k];
+            let cst = cur.trim();
+            if cst.starts_with("lang ") || cst.starts_with("lang\t") {
+                target_lang = !has_zh || zh_lang(cst);
+                out_lines.push(cur.to_string());
+                k += 1;
+                continue;
             }
-            // 2) 15 ForetoldBounty >= 1D red alerts
-            else if cfg.enable_foretold_bounty_alerts
-                && FORETOLD_BOUNTY_HIGH_IDS
-                    .iter()
-                    .any(|&b| b.eq_ignore_ascii_case(&current_stat_id))
-            {
-                target_color = Some((CLR_LETHAL, "★≥1D·"));
-            }
-            // 3) Map / Expedition / Sanctum / Monster / Chest CSD alerts
-            else if cfg.enable_map_hazards
-                && (fname_low.contains("map_stat")
-                    || fname_low.contains("expedition_relic")
-                    || fname_low.contains("sanctum_relic")
-                    || fname_low.contains("monster_stat")
-                    || fname_low.contains("chest_stat"))
-            {
-                let sid = current_stat_id.to_ascii_lowercase();
-                if sid.contains("reflect")
-                    || sid.contains("no_regeneration")
-                    || sid.contains("immune_to_")
-                    || sid.contains("cannot_be_leeched")
-                    || sid.contains("cull")
-                    || sid.contains("freeze")
-                {
-                    target_color = Some((CLR_LETHAL, "☠"));
-                } else if sid.contains("monsters_damage")
-                    || sid.contains("critical_strike")
-                    || sid.contains("penetrate")
-                    || sid.contains("additional_number_of_proj")
-                    || sid.contains("attack_cast_and_movement_speed")
-                {
-                    target_color = Some((CLR_CAUTION, "⚠"));
-                } else if sid.contains("quantity") || sid.contains("rarity") || sid.contains("pack_size") {
-                    target_color = Some((CLR_PROFIT, "★"));
+            if let Ok(expected_cnt) = cst.parse::<usize>() {
+                let cnt_indent = &cur[..cur.len() - cur.trim_start().len()];
+                k += 1;
+                let mut sub_entries: Vec<&str> = Vec::new();
+                while k < block.len() {
+                    let ns = block[k].trim();
+                    if ns.starts_with("lang ") || ns.starts_with("lang\t") || ns.is_empty() {
+                        break;
+                    }
+                    sub_entries.push(block[k]);
+                    k += 1;
                 }
-            }
-            // 4) Gear T1-T3 tier coloring (e.g. Movement Speed, Max Life, +Skills)
-            else if cfg.enable_gear_t1_t3 && !current_stat_id.is_empty() {
-                let sid = current_stat_id.to_ascii_lowercase();
-                if sid.contains("movement_velocity")
-                    || sid.contains("base_maximum_life")
-                    || sid.contains("all_skill_gem_level")
-                    || sid.contains("spirit")
-                {
-                    if let Some(min_bound) = parse_range_min(range_spec) {
-                        if min_bound >= 30 {
-                            target_color = Some((CLR_T0_GOLD, ""));
-                        } else if min_bound >= 20 {
-                            target_color = Some((CLR_T1_PURPLE, ""));
-                        } else if min_bound >= 10 {
-                            target_color = Some((CLR_T2_CYAN, ""));
+                if target_lang && sub_entries.len() == expected_cnt && expected_cnt > 0 {
+                    let mut new_sub: Vec<String> = Vec::with_capacity(sub_entries.len() + 4);
+                    for &entry in &sub_entries {
+                        let Some(caps) = ENTRY.captures(entry) else {
+                            new_sub.push(entry.to_string());
+                            continue;
+                        };
+                        let indent = &caps[1];
+                        let range_spec = caps[2].trim();
+                        let rt_norm = range_spec.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let desc = &caps[3];
+                        let tail = &caps[4];
+                        // Keep imported markup and our own previous edits intact;
+                        // nesting a second color around a format expression can
+                        // break parsing or duplicate tier badges on every update.
+                        if desc.is_empty() || desc.contains(">{") {
+                            new_sub.push(entry.to_string());
+                            continue;
                         }
+                        let tail_low = tail.to_ascii_lowercase();
+                        let negative = tail_low.contains("negate 1") || rt_norm.starts_with("#|-");
+
+                        // 0) Custom user affix highlight rule (highest priority!)
+                        let custom_rule = stat_rule.or_else(|| {
+                            if keyword_rules.is_empty() { return None; }
+                            let visible = normalize_affix_keyword(desc);
+                            keyword_rules.iter().filter(|(keyword, _)| visible.contains(keyword))
+                                .max_by_key(|(keyword, _)| keyword.len()).map(|(_, cr)| *cr)
+                        });
+                        if let Some(cr) = custom_rule {
+                            if !negative || (cr.badge.starts_with('☠') && cr.min_val.is_none()) {
+                                let col_spec = if let Some((r, g, b)) = parse_hex6(&cr.color_hex) {
+                                    format!("rgb({r},{g},{b})")
+                                } else {
+                                    CLR_T0_GOLD.to_string()
+                                };
+                                let badge = cr.badge.replace(['"', '\\', '\r', '\n', '{', '}', '|', '<', '>'], "");
+                                let new_d = format_csd_desc(desc, &col_spec, &badge, cfg.mode);
+                                if new_d != desc {
+                                    let (selected, remainder) = if let Some(min) = cr.min_val {
+                                        let Some(ranges) = csd_min_ranges(&rt_norm, min, &tail_low) else {
+                                            new_sub.push(entry.to_string());
+                                            continue;
+                                        };
+                                        ranges
+                                    } else {
+                                        (range_spec.into(), None)
+                                    };
+                                    new_sub.push(format!("{indent}{selected} \"{new_d}\"{tail}"));
+                                    if let Some(rest) = remainder {
+                                        new_sub.push(format!("{indent}{rest} \"{desc}\"{tail}"));
+                                    }
+                                    patched += 1;
+                                    continue;
+                                }
+                            }
+                        }
+
+                        // 1) Negative value `#|-1` red alerts
+                        if cfg.enable_negative_red_alerts && negative {
+                            let badge = if block_sids.contains(&"map_additional_player_maximum_resistances_%") {
+                                "☠减最大抗·"
+                            } else {
+                                "☠"
+                            };
+                            let new_d = format_csd_desc(desc, cfg.color(CLR_LETHAL), badge, cfg.mode);
+                            if new_d != desc {
+                                new_sub.push(format!("{indent}{range_spec} \"{new_d}\"{tail}"));
+                                patched += 1;
+                                continue;
+                            }
+                        }
+
+                        // 2) Bounty watchlist (not a market estimate)
+                        if cfg.enable_foretold_bounty_alerts
+                            && block_sids.iter().any(|sid| FORETOLD_BOUNTY_HIGH_IDS.iter().any(|b| b.eq_ignore_ascii_case(sid)))
+                        {
+                            let new_d = format_csd_desc(desc, cfg.color(CLR_PROFIT), "★悬赏·", cfg.mode);
+                            if new_d != desc {
+                                new_sub.push(format!("{indent}{range_spec} \"{new_d}\"{tail}"));
+                                patched += 1;
+                                continue;
+                            }
+                        }
+
+                        // 3) Full 44-Stat Gear T1/T2/T3 Exact Range Splitting (splits `1|#` or `#` into T1/T2/T3 bands!)
+                        if let Some((target_rng, ref bands)) = gear_split {
+                            if !negative {
+                                let parts: Vec<_> = bands.iter().filter_map(|&(b_rng, col, badge)| {
+                                    gear_band_intersection(&rt_norm, target_rng, b_rng).map(|r| (r, col, badge))
+                                }).collect();
+                                if parts.iter().any(|(_, col, _)| !col.is_empty()) {
+                                    for (b_rng, b_col, b_badge) in parts {
+                                        if b_col.is_empty() {
+                                            new_sub.push(format!("{indent}{b_rng} \"{desc}\"{tail}"));
+                                        } else {
+                                            let badge_str = if b_badge.is_empty() { String::new() } else { format!("[{b_badge}] ") };
+                                            let new_d = format_csd_desc(desc, cfg.color(b_col), &badge_str, cfg.mode);
+                                            new_sub.push(format!("{indent}{b_rng} \"{new_d}\"{tail}"));
+                                            patched += 1;
+                                        }
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+
+                        // 4) Expedition Relic (21 rules) & Strongbox Chest (9 rules)
+                        if cfg.enable_sanctum_expedition_chest_monster || cfg.enable_reward_alerts || cfg.enable_map_hazards {
+                            let alert = block_sids.iter().find_map(|sid| {
+                                expedition_or_chest_simple_rule(&fname_low, sid)
+                                    .or_else(|| endgame_alert(sid, negative))
+                                    .filter(|(_, badge)| {
+                                        if badge.starts_with('★') {
+                                            cfg.enable_reward_alerts && !negative
+                                        } else if fname_low.contains("expedition_relic") || fname_low.contains("chest_stat")
+                                            || fname_low.contains("sanctum_relic") || sid.starts_with("sanctum_")
+                                        {
+                                            cfg.enable_sanctum_expedition_chest_monster
+                                        } else {
+                                            cfg.enable_map_hazards
+                                        }
+                                    })
+                            });
+                            if let Some((col, bdg)) = alert {
+                                let new_d = format_csd_desc(desc, cfg.color(col), bdg, cfg.mode);
+                                if new_d != desc {
+                                    new_sub.push(format!("{indent}{range_spec} \"{new_d}\"{tail}"));
+                                    patched += 1;
+                                    continue;
+                                }
+                            }
+                        }
+
+                        // 5) Map / Sanctum / Monster CSD hazard & profit alerts
+                        let map_file = fname_low.contains("map_stat");
+                        let other_file = fname_low.contains("expedition_relic")
+                            || fname_low.contains("sanctum_relic")
+                            || fname_low.contains("monster_stat")
+                            || fname_low.contains("chest_stat");
+                        if !negative && (map_file || other_file) {
+                            let mut target_color: Option<(&str, &str)> = None;
+                            for &sid_raw in block_sids {
+                                let sid = sid_raw.to_ascii_lowercase();
+                                if sid.contains("reflect")
+                                    || sid.contains("no_regeneration")
+                                    || sid.contains("immune_to_")
+                                    || sid.contains("cannot_be_leeched")
+                                    || sid.contains("cull")
+                                    || sid.contains("freeze")
+                                {
+                                    target_color = Some((CLR_LETHAL, "☠"));
+                                    break;
+                                } else if sid.contains("monsters_damage")
+                                    || sid.contains("critical_strike")
+                                    || sid.contains("penetrate")
+                                    || sid.contains("additional_number_of_proj")
+                                    || sid.contains("attack_cast_and_movement_speed")
+                                {
+                                    target_color = Some((CLR_CAUTION, "⚠"));
+                                    break;
+                                } else if sid.contains("quantity") || sid.contains("rarity") || sid.contains("pack_size") {
+                                    target_color = Some((CLR_PROFIT, "★"));
+                                    break;
+                                }
+                            }
+                            if let Some((col, bdg)) = target_color.filter(|(col, _)| {
+                                if *col == CLR_PROFIT { cfg.enable_reward_alerts }
+                                else if map_file { cfg.enable_map_hazards }
+                                else { cfg.enable_sanctum_expedition_chest_monster }
+                            }) {
+                                let new_d = format_csd_desc(desc, cfg.color(col), bdg, cfg.mode);
+                                if new_d != desc {
+                                    new_sub.push(format!("{indent}{range_spec} \"{new_d}\"{tail}"));
+                                    patched += 1;
+                                    continue;
+                                }
+                            }
+                        }
+
+                        new_sub.push(entry.to_string());
+                    }
+                    if expected_cnt == new_sub.len() {
+                        out_lines.push(cur.to_string());
                     } else {
-                        target_color = Some((CLR_T0_GOLD, ""));
+                        out_lines.push(format!("{cnt_indent}{}", new_sub.len()));
                     }
+                    out_lines.extend(new_sub);
+                } else {
+                    out_lines.push(cur.to_string());
+                    out_lines.extend(sub_entries.iter().map(|s| s.to_string()));
                 }
+                continue;
             }
-
-            if let Some((col, badge)) = target_color {
-                let new_desc = match cfg.mode {
-                    CsdColorMode::ValueOnly => {
-                        // ZERO added words — only wraps `{0}` / `{1}` placeholders!
-                        if desc.contains('{') {
-                            colorize_placeholder_only(desc, col)
-                        } else {
-                            wrap_csd_color(col, desc)
-                        }
-                    }
-                    CsdColorMode::ColorAndTag => {
-                        wrap_csd_color(col, &format!("{}{}", badge, desc))
-                    }
-                };
-                if new_desc != desc {
-                    out_lines.push(format!("{}{} \"{}\"{}", indent, range_spec, new_desc, tail));
-                    patched += 1;
-                    continue;
-                }
-            }
+            out_lines.push(cur.to_string());
+            k += 1;
         }
-        out_lines.push(line.to_string());
     }
 
-    let joined = out_lines.join("\r\n") + "\r\n";
-    let bytes = if was_u16 {
-        encode_utf16le_bom_crlf(&joined)
+    if patched == 0 {
+        return (raw_bytes.to_vec(), 0);
+    }
+    let mut joined = out_lines.join(eol);
+    if text.ends_with('\n') {
+        joined.push_str(eol);
+    }
+    let mut bytes = Vec::with_capacity(raw_bytes.len());
+    if was_u16 {
+        if bom {
+            bytes.extend_from_slice(&[0xff, 0xfe]);
+        }
+        bytes.extend(joined.encode_utf16().flat_map(u16::to_le_bytes));
     } else {
-        joined.into_bytes()
-    };
+        if raw_bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+            bytes.extend_from_slice(&[0xef, 0xbb, 0xbf]);
+        }
+        bytes.extend_from_slice(joined.as_bytes());
+    }
     (bytes, patched)
 }
 
-fn parse_range_min(spec: &str) -> Option<i32> {
-    let first = spec.split('|').next()?.trim();
-    if first == "#" {
-        return None;
+/// Patches PoE2 1.0 `Words.datc64` (Unique item names, col 48 localized / col 4 key, Wordlist==6) with live prices!
+pub fn patch_words_datc64(
+    raw_loc: &[u8],
+    raw_en_ref: Option<&[u8]>,
+    price_map: &HashMap<String, f64>,
+    thresholds: &PriceColorThresholds,
+    currency_cfg: &PriceCurrencyConfig,
+    hide_1c: bool,
+    cn_zero_rename_v3: bool,
+) -> Result<(Vec<u8>, usize), String> {
+    if cn_zero_rename_v3 {
+        return Ok((raw_loc.to_vec(), 0));
     }
-    first.parse::<i32>().ok()
+    let mut tbl = Datc64Table::parse(raw_loc)?;
+    // +4 is the lookup key, not a safe fallback for a missing localized
+    // column. Skip incompatible schemas instead of rewriting identifiers.
+    if tbl.row_len < 56 {
+        return Ok((raw_loc.to_vec(), 0));
+    }
+    let text_off = 48;
+    let en_tbl = raw_en_ref
+        .and_then(|b| Datc64Table::parse(b).ok())
+        .filter(|t| t.row_count == tbl.row_count);
+    let en_text_off = en_tbl.as_ref().map(|t| if t.row_len >= 56 { 48 } else { 4 }).unwrap_or(4);
+
+    let mut patched = 0usize;
+    for r in 0..tbl.row_count {
+        let base = r * tbl.row_len;
+        if tbl.fixed_rows[base..base + 4] != 6u32.to_le_bytes() {
+            continue;
+        }
+        let Some(orig) = tbl.read_string(r, text_off) else {
+            continue;
+        };
+        if orig.is_empty() || orig.len() > 512 {
+            continue;
+        }
+        let clean = strip_price_tags_surgically(&orig);
+        if clean.is_empty() || clean.chars().count() > 80 {
+            continue;
+        }
+        let en_name = en_tbl
+            .as_ref()
+            .and_then(|et| et.read_string(r, en_text_off).or_else(|| et.read_string(r, 4)))
+            .map(|s| strip_price_tags_surgically(&s))
+            .unwrap_or_default();
+
+        let ex_opt = (!en_name.is_empty())
+            .then(|| price_map.get(&en_name.to_ascii_lowercase()).copied())
+            .flatten()
+            .or_else(|| price_map.get(&clean.to_ascii_lowercase()).copied());
+
+        // A suppressed/missing quote must not leave a prior season's label behind.
+        let new_name = match ex_opt {
+            Some(ex) if ex.is_finite() && ex > 0.0 => format_item_price_name_v2(
+                &clean,
+                if en_name.is_empty() { None } else { Some(en_name.as_str()) },
+                ex,
+                thresholds,
+                currency_cfg,
+                hide_1c,
+                false,
+            ),
+            _ => clean,
+        };
+        if new_name != orig && tbl.write_string(r, text_off, &new_name) {
+            patched += 1;
+        }
+    }
+    Ok((tbl.to_bytes(), patched))
+}
+
+/// Patches PoE2 1.0 `EndgameMaps.datc64` Ocean Rumour clues (col 25 / off=227) using `WorldAreas.datc64` row index,
+/// turning cryptic sea rumours into direct Expedition dig-site / BOSS / Unique map labels!
+pub fn patch_endgame_maps_ocean_rumours(
+    raw_endgame_maps: &[u8],
+    raw_world_areas: &[u8],
+) -> Result<(Vec<u8>, usize), String> {
+    let wa_tbl = Datc64Table::parse(raw_world_areas)?;
+    let mut em_tbl = Datc64Table::parse(raw_endgame_maps)?;
+    if wa_tbl.row_count == 0 || em_tbl.row_count == 0 || em_tbl.row_len < 16 {
+        return Ok((raw_endgame_maps.to_vec(), 0));
+    }
+
+    let mut wa_id_by_row: HashMap<usize, String> = HashMap::new();
+    for r in 0..wa_tbl.row_count {
+        if let Some(id) = wa_tbl.read_string(r, 0) {
+            if !id.is_empty() {
+                wa_id_by_row.insert(r, id);
+            }
+        }
+    }
+
+    let catalog: HashMap<&str, &str> = sailing_islands_catalog()
+        .into_iter()
+        .map(|(id, _, label, _)| (id, label))
+        .collect();
+
+    let mut ocean_rows: Vec<(usize, &str)> = Vec::new();
+    for r in 0..em_tbl.row_count {
+        if let Some(widx_u) = em_tbl.get_u64(r, 0) {
+            let widx = widx_u as usize;
+            if let Some(wid) = wa_id_by_row.get(&widx) {
+                if let Some(&lbl) = catalog.get(wid.as_str()) {
+                    ocean_rows.push((r, lbl));
+                }
+            }
+        }
+    }
+    if ocean_rows.is_empty() {
+        return Ok((raw_endgame_maps.to_vec(), 0));
+    }
+
+    // Verify calibrated PoE2 1.0 off=227 first, else scan for sparse string column populated ONLY on ocean rows
+    let ocean_set: std::collections::HashSet<usize> = ocean_rows.iter().map(|(r, _)| *r).collect();
+    let col_score = |off: usize| -> (usize, usize) {
+        let mut o_ok = 0usize;
+        let mut non_o = 0usize;
+        for r in 0..em_tbl.row_count {
+            if let Some(s) = em_tbl.read_string(r, off) {
+                if !s.trim().is_empty() && s.len() <= 160 {
+                    if ocean_set.contains(&r) {
+                        o_ok += 1;
+                    } else {
+                        non_o += 1;
+                    }
+                }
+            }
+        }
+        (o_ok, non_o)
+    };
+
+    let mut clue_off: Option<usize> = None;
+    if 227 + 8 <= em_tbl.row_len {
+        let (o_ok, non_o) = col_score(227);
+        if o_ok >= (ocean_rows.len() / 2).max(2) && non_o <= 8 {
+            clue_off = Some(227);
+        }
+    }
+    if clue_off.is_none() {
+        let mut best_off = None;
+        let mut best_sc = -1i64;
+        for off in 8..=em_tbl.row_len.saturating_sub(8) {
+            let (o_ok, non_o) = col_score(off);
+            if o_ok >= (ocean_rows.len() / 2).max(2) && non_o <= 8 {
+                let sc = (o_ok as i64) * 10 - (non_o as i64);
+                if sc > best_sc {
+                    best_sc = sc;
+                    best_off = Some(off);
+                }
+            }
+        }
+        clue_off = best_off;
+    }
+
+    let Some(target_off) = clue_off else {
+        return Ok((raw_endgame_maps.to_vec(), 0));
+    };
+
+    let mut patched = 0usize;
+    for (r, label) in ocean_rows {
+        let Some(cur) = em_tbl.read_string(r, target_off) else {
+            continue;
+        };
+        if cur != label && em_tbl.write_string(r, target_off, label) {
+            patched += 1;
+        }
+    }
+    Ok((em_tbl.to_bytes(), patched))
+}
+
+/// Patches `ClientStrings.datc64` to colorize native Alt-inspect Prefix / Suffix / Tier / Fractured / Desecrated headers!
+pub fn patch_client_strings_alt_colors(raw: &[u8]) -> Result<(Vec<u8>, usize), String> {
+    let mut tbl = Datc64Table::parse(raw)?;
+    if tbl.row_len < 16 {
+        return Ok((raw.to_vec(), 0));
+    }
+    let rules: [(&str, &str); 8] = [
+        ("ModDescriptionLinePrefix", "itemprefix"),
+        ("ModDescriptionLineSuffix", "itemsuffix"),
+        ("ModDescriptionLineTier", CLR_T0_GOLD),
+        ("ModDescriptionLineTierLevel", CLR_T0_GOLD),
+        ("ModDescriptionLineRank", CLR_T0_GOLD),
+        ("ModDescriptionLineFractured", "fractured"),
+        ("ModDescriptionLineDesecrated", CLR_T1_PURPLE),
+        ("ModDescriptionLineCorruptedImplicit", CLR_LETHAL),
+    ];
+    let mut patched = 0usize;
+    for r in 0..tbl.row_count {
+        let Some(k) = tbl.read_string(r, 0) else {
+            continue;
+        };
+        if let Some(&(_, col)) = rules.iter().find(|(rk, _)| *rk == k) {
+            if let Some(val) = tbl.read_string(r, 8) {
+                if !val.is_empty() && !val.starts_with('<') {
+                    let colored = format!("<{col}>{{{val}}}");
+                    if tbl.write_string(r, 8, &colored) {
+                        patched += 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok((tbl.to_bytes(), patched))
+}
+
+/// Patches `MinimapIcons.datc64` icon radius & pointer distance for high-value targets (100% compliant — NEVER touches ShowInFogOfWar!).
+pub fn patch_minimap_icons_boost(raw: &[u8]) -> Result<(Vec<u8>, usize), String> {
+    let mut tbl = Datc64Table::parse(raw)?;
+    if tbl.row_len < 20 {
+        return Ok((raw.to_vec(), 0));
+    }
+    let targets: [(&str, i32, i32, i32); 13] = [
+        ("RareMonsterAlive", 3, 4, 650),
+        ("UniqueMonsterAlive", 3, 4, 750),
+        ("RogueExile", 3, 4, 700),
+        ("Breach", 3, 4, 650),
+        ("RitualRune", 3, 4, 650),
+        ("Essence", 3, 4, 650),
+        ("Shrine", 3, 3, 550),
+        ("ShrineActive", 3, 3, 550),
+        ("Strongbox", 3, 4, 650),
+        ("Abyss", 3, 4, 650),
+        ("AbyssPitActive", 3, 4, 650),
+        ("AbyssChestActive", 3, 4, 650),
+        ("ExpeditionDetonator", 3, 4, 650),
+    ];
+    let mut patched = 0usize;
+    for r in 0..tbl.row_count {
+        let Some(id) = tbl.read_string(r, 0) else {
+            continue;
+        };
+        let hit = targets
+            .iter()
+            .find(|(k, _, _, _)| *k == id)
+            .map(|&(_, a, b, c)| (a, b, c))
+            .or_else(|| {
+                if id.starts_with("UniqueStrongbox") {
+                    Some((3, 4, 750))
+                } else if id.starts_with("LootFilterLarge") {
+                    Some((3, 4, 650))
+                } else {
+                    None
+                }
+            });
+        if let Some((min_mini, min_large, min_ptr)) = hit {
+            let base = r * tbl.row_len;
+            if base + 20 <= tbl.fixed_rows.len() {
+                let mut changed = false;
+                for (off, floor_v) in [(8usize, min_mini), (12usize, min_large)] {
+                    let cur = i32::from_le_bytes(tbl.fixed_rows[base + off..base + off + 4].try_into().unwrap());
+                    if cur >= 0 && cur < floor_v {
+                        tbl.fixed_rows[base + off..base + off + 4].copy_from_slice(&floor_v.to_le_bytes());
+                        changed = true;
+                    }
+                }
+                if tbl.row_len >= 24 {
+                    let cur_p = i32::from_le_bytes(tbl.fixed_rows[base + 20..base + 24].try_into().unwrap());
+                    if cur_p > 0 && cur_p < min_ptr {
+                        tbl.fixed_rows[base + 20..base + 24].copy_from_slice(&min_ptr.to_le_bytes());
+                        changed = true;
+                    }
+                }
+                if changed {
+                    patched += 1;
+                }
+            }
+        }
+    }
+    Ok((tbl.to_bytes(), patched))
 }
 
 // =========================================================================
@@ -1612,6 +2575,9 @@ pub fn parse_dds_header(raw: &[u8]) -> Result<DdsHeaderInfo, String> {
     let height = u32::from_le_bytes(raw[12..16].try_into().unwrap());
     let width = u32::from_le_bytes(raw[16..20].try_into().unwrap());
     let mip_count = u32::from_le_bytes(raw[28..32].try_into().unwrap()).max(1);
+    if width == 0 || height == 0 || mip_count > width.max(height).ilog2() + 1 {
+        return Err("Invalid DDS dimensions or mip count".into());
+    }
     let fourcc = &raw[84..88];
     if fourcc == b"DX10" {
         if raw.len() < 148 {
@@ -1639,13 +2605,7 @@ pub fn parse_dds_header(raw: &[u8]) -> Result<DdsHeaderInfo, String> {
             format: DdsPixelFormat::Dxt5Bc3,
         })
     } else {
-        Ok(DdsHeaderInfo {
-            width,
-            height,
-            mip_count,
-            header_len: 128,
-            format: DdsPixelFormat::Rgba8UnormDx10,
-        })
+        Err("Unsupported DDS pixel format".into())
     }
 }
 
@@ -1809,6 +2769,7 @@ pub fn render_procedural_icon_stamp(
     let w = width.max(32);
     let h = height.max(32);
     let mut canvas = match base_img {
+        Some(im) if im.dimensions() == (w, h) => im.clone(),
         Some(im) => image::imageops::resize(im, w, h, FilterType::Lanczos3),
         None => {
             let mut bg = RgbaImage::from_pixel(w, h, Rgba([spec.bg_rgb[0], spec.bg_rgb[1], spec.bg_rgb[2], 245]));
@@ -1846,8 +2807,9 @@ pub fn render_procedural_icon_stamp(
             &spec.top_label,
             4,
             3,
+            w.saturating_sub(8),
             (banner_h as f32 * 0.85).max(12.0),
-            [255, 245, 210, 255],
+            [spec.accent_rgb[0], spec.accent_rgb[1], spec.accent_rgb[2], 255],
             font_bytes,
         );
     }
@@ -1861,12 +2823,13 @@ pub fn render_procedural_icon_stamp(
             .unwrap_or((w * 56) / 108);
         let cap_h = (h as f32 * 0.28).round().max(16.0) as u32;
         let cap_y = h.saturating_sub(cap_h + 2);
-        fill_rect_alpha(&mut canvas, 2, cap_y, max_x1.max(20), cap_h, [10, 8, 16, 225]);
+        fill_rect_alpha(&mut canvas, 2, cap_y, max_x1.saturating_sub(2), cap_h, [10, 8, 16, 225]);
         draw_text_ab_glyph(
             &mut canvas,
             &spec.bottom_left_badge,
             4,
             cap_y + 1,
+            max_x1.saturating_sub(5),
             (cap_h as f32 * 0.82).max(11.0),
             [spec.accent_rgb[0], spec.accent_rgb[1], spec.accent_rgb[2], 255],
             font_bytes,
@@ -1886,7 +2849,7 @@ fn fill_rect_alpha(img: &mut RgbaImage, x0: u32, y0: u32, rw: u32, rh: u32, col:
             let r = (col[0] as f32 * sa + dst[0] as f32 * (1.0 - sa)) as u8;
             let g = (col[1] as f32 * sa + dst[1] as f32 * (1.0 - sa)) as u8;
             let b = (col[2] as f32 * sa + dst[2] as f32 * (1.0 - sa)) as u8;
-            let a = (col[3] as u16 + dst[3] as u16).min(255) as u8;
+            let a = (col[3] as f32 + dst[3] as f32 * (1.0 - sa)).round() as u8;
             img.put_pixel(x, y, Rgba([r, g, b, a]));
         }
     }
@@ -1897,6 +2860,7 @@ fn draw_text_ab_glyph(
     text: &str,
     x0: u32,
     y0: u32,
+    max_width: u32,
     px_size: f32,
     color: [u8; 4],
     font_bytes: Option<&[u8]>,
@@ -1907,7 +2871,9 @@ fn draw_text_ab_glyph(
     let Ok(font) = FontRef::try_from_slice(bytes) else {
         return;
     };
-    let scale = PxScale::from(px_size);
+    let desired = font.as_scaled(PxScale::from(px_size));
+    let width: f32 = text.chars().map(|c| desired.h_advance(desired.glyph_id(c))).sum();
+    let scale = PxScale::from(px_size * (max_width as f32 / width.max(1.0)).min(1.0));
     let scaled = font.as_scaled(scale);
     let mut pen_x = x0 as f32;
     let baseline = y0 as f32 + scaled.ascent();
@@ -1920,13 +2886,13 @@ fn draw_text_ab_glyph(
             outline.draw(|gx, gy, cov| {
                 let px = bb.min.x as i32 + gx as i32;
                 let py = bb.min.y as i32 + gy as i32;
-                if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {
+                if px >= 0 && py >= 0 && (px as u32) < img.width().min(x0 + max_width) && (py as u32) < img.height() {
                     let alpha = (cov * (color[3] as f32 / 255.0)).clamp(0.0, 1.0);
                     let dst = img.get_pixel(px as u32, py as u32).0;
                     let r = (color[0] as f32 * alpha + dst[0] as f32 * (1.0 - alpha)) as u8;
                     let g = (color[1] as f32 * alpha + dst[1] as f32 * (1.0 - alpha)) as u8;
                     let b = (color[2] as f32 * alpha + dst[2] as f32 * (1.0 - alpha)) as u8;
-                    let a = ((alpha * 255.0) as u16 + dst[3] as u16).min(255) as u8;
+                    let a = (alpha * 255.0 + dst[3] as f32 * (1.0 - alpha)).round() as u8;
                     img.put_pixel(px as u32, py as u32, Rgba([r, g, b, a]));
                 }
             });
@@ -1942,35 +2908,92 @@ pub fn stamp_icon_dds_and_header(
     spec: &ProceduralStampSpec,
     font_bytes: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
+    stamp_icon_with_art(orig_dds, orig_hdr, spec, font_bytes, None)
+}
+
+/// A selected bundled PNG replaces only the artwork. Keep the source DDS
+/// layout, compression, mip chain and streaming companion.
+pub fn stamp_icon_with_art(
+    orig_dds: &[u8],
+    orig_hdr: Option<&[u8]>,
+    spec: &ProceduralStampSpec,
+    font_bytes: Option<&[u8]>,
+    artwork: Option<&[u8]>,
+) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
     let info = parse_dds_header(orig_dds)?;
-    let stamped = render_procedural_icon_stamp(None, info.width, info.height, spec, font_bytes);
-
-    let mips: Vec<Vec<u8>> = match info.format {
+    let (w, h) = (info.width, info.height);
+    if !(32..=2048).contains(&w) || !(32..=2048).contains(&h) {
+        return Err("Invalid icon dimensions".into());
+    }
+    if !spec.top_label.is_empty() || !spec.bottom_left_badge.is_empty() {
+        let font = font_bytes.and_then(|b| FontRef::try_from_slice(b).ok())
+            .ok_or("Icon label font unavailable")?;
+        if spec.top_label.chars().chain(spec.bottom_left_badge.chars()).any(|c| font.glyph_id(c).0 == 0) {
+            return Err("Icon label glyph unavailable".into());
+        }
+    }
+    // PoE's RGBA8 mip data is already premultiplied. Work directly in that
+    // space rather than multiplying the source alpha a second time.
+    let base = match info.format {
         DdsPixelFormat::Rgba8UnormDx10 => {
-            let (_full, m) = encode_rgba8_dds(&stamped, info.mip_count);
-            m
+            let pixels = orig_dds.get(info.header_len..info.header_len + (w * h * 4) as usize)
+                .ok_or("Truncated RGBA8 DDS")?;
+            RgbaImage::from_raw(w, h, pixels.to_vec()).ok_or("Invalid RGBA8 DDS")?
         }
-        DdsPixelFormat::Dxt5Bc3 => {
-            let mut out_mips = Vec::with_capacity(info.mip_count as usize);
-            let mut cw = info.width;
-            let mut ch = info.height;
-            for lvl in 0..info.mip_count {
-                let im = if lvl == 0 {
-                    stamped.clone()
-                } else {
-                    image::imageops::resize(&stamped, cw, ch, FilterType::Triangle)
-                };
-                out_mips.push(encode_dxt5_mip_level(&im));
-                cw = (cw / 2).max(1);
-                ch = (ch / 2).max(1);
-            }
-            out_mips
-        }
+        DdsPixelFormat::Dxt5Bc3 => image::load_from_memory_with_format(orig_dds, image::ImageFormat::Dds)
+            .map_err(|_| "Unsupported or truncated DXT5 icon")?
+            .into_rgba8(),
     };
-
+    let mut painted;
+    let source = if let Some(png) = artwork {
+        painted = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+            .map_err(|_| "Invalid bundled icon")?.into_rgba8();
+        if painted.dimensions() != (108, 108) {
+            return Err("Invalid bundled icon size".into());
+        }
+        for pixel in painted.pixels_mut() {
+            let alpha = u16::from(pixel[3]);
+            for channel in &mut pixel.0[..3] {
+                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            }
+        }
+        &painted
+    } else {
+        &base
+    };
+    let stamped = render_procedural_icon_stamp(Some(source), w, h, spec, font_bytes);
     let mut new_dds = orig_dds[..info.header_len].to_vec();
-    for m in &mips {
-        new_dds.extend_from_slice(m);
+    let mut mips = Vec::with_capacity(info.mip_count as usize);
+    for level in 0..info.mip_count {
+        let resized;
+        let im = if level == 0 {
+            &stamped
+        } else {
+            resized = image::imageops::resize(&stamped, (w >> level).max(1), (h >> level).max(1), FilterType::Triangle);
+            &resized
+        };
+        match info.format {
+            DdsPixelFormat::Rgba8UnormDx10 => new_dds.extend_from_slice(im.as_raw()),
+            DdsPixelFormat::Dxt5Bc3 => {
+                let mut blocks = encode_dxt5_mip_level(im);
+                if level == 0 {
+                    // Don't incur another lossy compression pass on untouched artwork.
+                    let source = orig_dds.get(info.header_len..info.header_len + blocks.len())
+                        .ok_or("Truncated DXT5 icon")?;
+                    for (i, block) in blocks.chunks_exact_mut(16).enumerate() {
+                        let x = i as u32 % w.div_ceil(4) * 4;
+                        let y = i as u32 / w.div_ceil(4) * 4;
+                        if (y..(y + 4).min(h)).all(|py| {
+                            (x..(x + 4).min(w)).all(|px| im.get_pixel(px, py) == base.get_pixel(px, py))
+                        }) {
+                            block.copy_from_slice(&source[i * 16..i * 16 + 16]);
+                        }
+                    }
+                }
+                new_dds.extend_from_slice(&blocks);
+            }
+        }
+        mips.push(im.as_raw().clone());
     }
     if new_dds.len() != orig_dds.len() {
         return Err(format!(
@@ -1980,23 +3003,46 @@ pub fn stamp_icon_dds_and_header(
         ));
     }
 
-    let mut new_hdr: Option<Vec<u8>> = None;
-    if let Some(hdr) = orig_hdr {
-        if hdr.len() > 156 && &hdr[28..32] == b"DDS " {
-            let hdr_mips = u32::from_le_bytes(hdr[56..60].try_into().unwrap()).max(1) as usize;
-            if hdr_mips <= mips.len() {
-                let tail: Vec<u8> = mips[mips.len() - hdr_mips..]
-                    .iter()
-                    .flat_map(|v| v.iter().copied())
-                    .collect();
-                if 156 + tail.len() == hdr.len() {
-                    let mut hbuf = hdr[..156].to_vec();
-                    hbuf.extend_from_slice(&tail);
-                    new_hdr = Some(hbuf);
+    let new_hdr = if let Some(hdr) = orig_hdr {
+        // 28-byte game prefix, followed by either a legacy (128) or DX10
+        // (148) DDS header. A BC3 main texture can still have an RGBA8 tail.
+        if hdr.len() <= 156 || &hdr[28..32] != b"DDS " {
+            return Err("Invalid DDS companion".into());
+        }
+        let count = u32::from_le_bytes(hdr[56..60].try_into().unwrap()) as usize;
+        if count == 0 || count > mips.len() {
+            return Err("Invalid DDS companion mip count".into());
+        }
+        let start = mips.len() - count;
+        let embedded = &hdr[28..];
+        let (offset, format) = match &embedded[84..88] {
+            b"DX10" => (176, parse_dds_header(embedded)?.format),
+            b"DXT5" => (156, DdsPixelFormat::Dxt5Bc3),
+            [0, 0, 0, 0] => (156, DdsPixelFormat::Rgba8UnormDx10),
+            _ => return Err("Unsupported DDS companion format".into()),
+        };
+        let mut updated = hdr[..offset].to_vec();
+        match format {
+            DdsPixelFormat::Rgba8UnormDx10 => {
+                for mip in &mips[start..] {
+                    updated.extend_from_slice(mip);
                 }
             }
+            DdsPixelFormat::Dxt5Bc3 if info.format == DdsPixelFormat::Dxt5Bc3 => {
+                let len: usize = (start..mips.len())
+                    .map(|lv| ((w >> lv).max(1).div_ceil(4) * (h >> lv).max(1).div_ceil(4) * 16) as usize)
+                    .sum();
+                updated.extend_from_slice(&new_dds[new_dds.len() - len..]);
+            }
+            _ => return Err("DDS companion format mismatch".into()),
         }
-    }
+        if updated.len() != hdr.len() {
+            return Err("DDS companion size mismatch".into());
+        }
+        Some(updated)
+    } else {
+        None
+    };
 
     Ok((new_dds, new_hdr))
 }
@@ -2047,11 +3093,14 @@ pub fn get_patch_preset_config(preset: PatchPresetBundle) -> PatchBundleConfig {
             apply_icon_overhaul: false,
             csd_config: CsdPatchConfig {
                 mode: CsdColorMode::ValueOnly,
+                palette: "native".into(),
                 enable_gear_t1_t3: false,
                 enable_negative_red_alerts: false,
                 enable_foretold_bounty_alerts: false,
                 enable_map_hazards: false,
                 enable_sanctum_expedition_chest_monster: false,
+                enable_reward_alerts: false,
+                custom_affix_rules: Vec::new(),
             },
             qol_config: QolPackConfig {
                 enable_mappins_campaign_rewards: false,
@@ -2078,43 +3127,142 @@ pub fn get_patch_preset_config(preset: PatchPresetBundle) -> PatchBundleConfig {
             },
             qol_config: QolPackConfig::default(),
         },
-        PatchPresetBundle::Custom => get_patch_preset_config(PatchPresetBundle::StandardFull),
+        PatchPresetBundle::Custom => PatchBundleConfig {
+            preset,
+            ..get_patch_preset_config(PatchPresetBundle::StandardFull)
+        },
     }
 }
 
-/// Emergency repair: resets `language=English` in PoE2 INI to fix `Failed to set language` startup crash!
-pub fn reset_game_language_to_english(ini_path: &Path) -> Result<bool, String> {
-    let raw = fs::read_to_string(ini_path)
-        .map_err(|e| format!("Failed reading INI {}: {}", ini_path.display(), e))?;
-    let mut found = false;
-    let mut out_lines: Vec<String> = Vec::new();
-    let mut in_language_sec = false;
+pub const GLOBAL_INI_NAME: &str = "poe2_production_Config.ini";
 
-    for line in raw.lines() {
-        let trim = line.trim();
-        if trim.starts_with('[') && trim.ends_with(']') {
-            in_language_sec = trim.eq_ignore_ascii_case("[LANGUAGE]");
-            out_lines.push(line.to_string());
-            continue;
+/// A user-requested reset is distinct from automatic slot migration. The game
+/// expects the code `en`, not the display label `English`.
+pub fn reset_game_language_to_english(ini_path: &Path) -> Result<bool, String> {
+    update_global_ini_language(ini_path, "en")
+}
+
+pub fn migrate_global_ini_language(ini_path: &Path, slot: &str) -> Result<bool, String> {
+    let target = match slot {
+        "native_zhtw" => "zh-TW",
+        "ja_jp" => "ja-JP",
+        _ => return Err("未知国际服语言槽位，保留原配置。".into()),
+    };
+    update_global_ini_language(ini_path, target)
+}
+
+fn rewrite_language_text(text: &str, target: &str) -> String {
+    let mut language_section = true;
+    let mut result = String::with_capacity(text.len());
+    for line in text.split_inclusive(['\r', '\n']) {
+        let body = line.split([';', '#']).next().unwrap_or("").trim();
+        if body.starts_with('[') {
+            language_section = body.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("language"));
         }
-        if let Some((k, _)) = trim.split_once('=') {
-            if k.trim().eq_ignore_ascii_case("language") {
-                out_lines.push("language=English".to_string());
-                found = true;
-                continue;
-            }
+        let change = body.split_once('=').and_then(|(key, value)| {
+            if !language_section { return None; }
+            let key = key.trim();
+            let value = value.trim();
+            let raw = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'))
+                .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\''))).unwrap_or(value);
+            if raw.is_empty() || raw.eq_ignore_ascii_case(target) { return None; }
+            let old = raw.to_ascii_lowercase().replace('_', "-");
+            let invalid = matches!(old.as_str(), "zh-cn" | "zh-hans" | "zh-hans-cn" | "simplified chinese" | "简体中文");
+            let replace = if key.eq_ignore_ascii_case("language") {
+                target == "en" || invalid || (target == "ja-JP" && old == "zh-tw")
+                    || (target == "zh-TW" && old == "ja-jp")
+            } else {
+                // Never migrate a user's chat language to the display slot.
+                target == "en" && key.eq_ignore_ascii_case("chat_language") && invalid
+            };
+            if !replace { return None; }
+            let value_start = line.find('=')? + 1;
+            let start = value_start + line[value_start..].find(raw)?;
+            Some((start, start + raw.len()))
+        });
+        if let Some((start, end)) = change {
+            result.push_str(&line[..start]);
+            result.push_str(target);
+            result.push_str(&line[end..]);
+        } else {
+            result.push_str(line);
         }
-        out_lines.push(line.to_string());
     }
-    if !found {
-        if !in_language_sec {
-            out_lines.push(String::new());
-            out_lines.push("[LANGUAGE]".to_string());
+    result
+}
+
+fn rewrite_language_bytes(bytes: &[u8], target: &str) -> Result<Vec<u8>, String> {
+    const ENCODING_ERROR: &str = "国际服 INI 编码异常，保留原配置。";
+    let encoding = match bytes {
+        [0xff, 0xfe, ..] => Some((true, 2)),
+        [0xfe, 0xff, ..] => Some((false, 2)),
+        [_, 0, _, 0, ..] => Some((true, 0)),
+        [0, _, 0, _, ..] => Some((false, 0)),
+        _ => None,
+    };
+    if let Some((little, bom)) = encoding {
+        if bytes.len() % 2 != 0 { return Err(ENCODING_ERROR.into()); }
+        let words: Vec<u16> = bytes[bom..].chunks_exact(2).map(|b| {
+            if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) }
+        }).collect();
+        let text = String::from_utf16(&words).map_err(|_| ENCODING_ERROR)?;
+        if text.contains('\0') { return Err(ENCODING_ERROR.into()); }
+        let mut result = bytes[..bom].to_vec();
+        for word in rewrite_language_text(&text, target).encode_utf16() {
+            result.extend(if little { word.to_le_bytes() } else { word.to_be_bytes() });
         }
-        out_lines.push("language=English".to_string());
+        return Ok(result);
     }
-    fs::write(ini_path, (out_lines.join("\r\n") + "\r\n").as_bytes())
-        .map_err(|e| format!("Failed writing INI: {}", e))?;
+    let bom = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) { 3 } else { 0 };
+    let text = std::str::from_utf8(&bytes[bom..]).map_err(|_| ENCODING_ERROR)?;
+    if text.contains('\0') { return Err(ENCODING_ERROR.into()); }
+    let mut result = bytes[..bom].to_vec();
+    result.extend_from_slice(rewrite_language_text(text, target).as_bytes());
+    Ok(result)
+}
+
+/// Never truncate a live file. The temporary file is created exclusively next
+/// to the INI, flushed, then replaced by one same-volume rename.
+fn write_ini_bytes(path: &Path, bytes: &[u8], replace: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    let temp = if replace {
+        path.with_extension(format!("{}.{}.tmp", path.extension().unwrap_or_default().to_string_lossy(), std::process::id()))
+    } else {
+        path.to_owned()
+    };
+    let mut file = fs::OpenOptions::new().create_new(true).write(true).open(&temp)?;
+    let written = file.write_all(bytes).and_then(|_| file.sync_all());
+    drop(file);
+    let result = written.and_then(|_| if replace { fs::rename(&temp, path) } else { Ok(()) });
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    result
+}
+
+fn update_global_ini_language(path: &Path, target: &str) -> Result<bool, String> {
+    if !path.file_name().is_some_and(|s| s.eq_ignore_ascii_case(GLOBAL_INI_NAME))
+        || !path.is_file() || !is_regular_backup_entry(path)
+    {
+        return Ok(false);
+    }
+    let raw = fs::read(path).map_err(|e| format!("读取国际服 INI 失败：{e}"))?;
+    let next = rewrite_language_bytes(&raw, target)?;
+    if next == raw { return Ok(false); }
+    let original = path.with_extension("ini.poe2lab.language.orig.bak");
+    let latest = path.with_extension("ini.poe2lab.language.latest.bak");
+    for backup in [&original, &latest] {
+        if backup.exists() && (!backup.is_file() || !is_regular_backup_entry(backup)) {
+            return Err("语言备份路径异常，保留原配置。".into());
+        }
+    }
+    if !original.exists() {
+        write_ini_bytes(&original, &raw, false).map_err(|e| format!("备份原始语言配置失败：{e}"))?;
+    }
+    write_ini_bytes(&latest, &raw, true).map_err(|e| format!("备份当前语言配置失败：{e}"))?;
+    if !fs::read(path).is_ok_and(|current| current == raw) {
+        return Err("国际服 INI 已被其他程序修改，请关闭游戏后重试。".into());
+    }
+    write_ini_bytes(path, &next, true).map_err(|e| format!("写入国际服语言配置失败：{e}"))?;
     Ok(true)
 }
 
@@ -2127,6 +3275,9 @@ pub struct PatchBackupEntry {
 }
 
 fn dir_size_and_count(path: &Path) -> (u64, usize) {
+    if !is_regular_backup_entry(path) {
+        return (0, 0);
+    }
     if path.is_file() {
         return (fs::metadata(path).map(|m| m.len()).unwrap_or(0), 1);
     }
@@ -2142,11 +3293,37 @@ fn dir_size_and_count(path: &Path) -> (u64, usize) {
     (total_size, total_files)
 }
 
+fn is_regular_backup_entry(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else { return false };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 { return false; }
+    }
+    !meta.is_symlink()
+}
+
+// orig_index.bin + patch_state.json are the live restore point, not two
+// independently deletable "history" entries.
+fn historical_backup(root: &Path, name: &str) -> bool {
+    if !is_regular_backup_entry(root)
+        || !(name.starts_with("bak_") || name.starts_with("backup_"))
+        || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+    {
+        return false;
+    }
+    let dir = root.join(name);
+    is_regular_backup_entry(&dir) && dir.is_dir()
+}
+
 pub fn list_patch_backups(backup_root: &Path) -> Vec<PatchBackupEntry> {
     let mut out = Vec::new();
     if let Ok(rd) = fs::read_dir(backup_root) {
         for ent in rd.flatten() {
             let p = ent.path();
+            if !historical_backup(backup_root, &ent.file_name().to_string_lossy()) {
+                continue;
+            }
             let (sz, cnt) = dir_size_and_count(&p);
             out.push(PatchBackupEntry {
                 name: ent.file_name().to_string_lossy().into_owned(),
@@ -2161,18 +3338,11 @@ pub fn list_patch_backups(backup_root: &Path) -> Vec<PatchBackupEntry> {
 }
 
 pub fn delete_patch_backup(backup_root: &Path, entry_name: &str) -> Result<bool, String> {
-    if entry_name.contains("..") || entry_name.contains('/') || entry_name.contains('\\') {
-        return Err("Invalid backup entry name".into());
+    if !historical_backup(backup_root, entry_name) {
+        return Err("仅可清理历史备份目录，当前还原所需的文件已受保护。".into());
     }
     let target = backup_root.join(entry_name);
-    if !target.exists() {
-        return Ok(false);
-    }
-    if target.is_dir() {
-        fs::remove_dir_all(&target).map_err(|e| format!("Failed deleting backup dir: {}", e))?;
-    } else {
-        fs::remove_file(&target).map_err(|e| format!("Failed deleting backup file: {}", e))?;
-    }
+    fs::remove_dir_all(&target).map_err(|e| format!("清理历史备份失败：{e}"))?;
     Ok(true)
 }
 
@@ -2183,6 +3353,223 @@ pub fn delete_patch_backup(backup_root: &Path, entry_name: &str) -> Result<bool,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Set POE2LAB_PATCH_SAMPLES to a local collection of loose assets"]
+    fn local_asset_roundtrip() {
+        let mut roots = vec![PathBuf::from(std::env::var_os("POE2LAB_PATCH_SAMPLES").unwrap())];
+        let mut tables = 0;
+        let mut descriptions = 0;
+        let mut changed = 0;
+        let cfg = CsdPatchConfig::default();
+        while let Some(root) = roots.pop() {
+            for item in fs::read_dir(root).unwrap() {
+                let item = item.unwrap();
+                let kind = item.file_type().unwrap();
+                let path = item.path();
+                if kind.is_dir() {
+                    roots.push(path);
+                } else if kind.is_file() {
+                    let name = item.file_name().to_string_lossy().to_ascii_lowercase();
+                    if name.ends_with(".datc64") {
+                        let raw = fs::read(path).unwrap();
+                        let table = Datc64Table::parse(&raw).unwrap();
+                        assert!(table.to_bytes() == raw);
+                        tables += 1;
+                    } else if name.ends_with(".csd") {
+                        let raw = fs::read(path).unwrap();
+                        let (out, count) = patch_csd_content(&name, &raw, &cfg);
+                        if count > 0 {
+                            let (second, hits) = patch_csd_content(&name, &out, &cfg);
+                            assert!(hits == 0 && second == out);
+                            changed += 1;
+                        } else {
+                            assert!(out == raw);
+                        }
+                        descriptions += 1;
+                    }
+                }
+            }
+        }
+        assert!(descriptions + tables > 0);
+        println!("Tables: {tables}, CSD: {descriptions}, modified CSD in memory: {changed}");
+    }
+
+    #[test]
+    fn invalid_dat_offsets_cannot_reach_the_next_row_or_grow_the_table() {
+        let mut table = Datc64Table::build_synthetic(20, 2);
+        table.write_string(0, 0, "RareMonsterAlive");
+        table.write_string(1, 0, "Other");
+        let raw = table.to_bytes();
+        assert_eq!(table.read_utf16_at(u64::MAX), None);
+        assert_eq!(table.get_u64(0, 13), None);
+        assert_eq!(table.get_u64(usize::MAX, usize::MAX), None);
+        assert!(!table.set_u64(0, 20, 0));
+        assert!(!table.write_string(0, 13, "overlap"));
+        assert_eq!(table.to_bytes(), raw);
+        let (out, _) = patch_minimap_icons_boost(&raw).unwrap();
+        let parsed = Datc64Table::parse(&out).unwrap();
+        assert_eq!(parsed.read_string(1, 0).as_deref(), Some("Other"));
+        let mut invalid = u32::MAX.to_le_bytes().to_vec();
+        invalid.extend_from_slice(&DATC64_MAGIC);
+        assert!(Datc64Table::parse(&invalid).is_err());
+    }
+
+    #[test]
+    fn partial_qol_options_and_reapplication_preserve_existing_content() {
+        let cfg: QolPackConfig = serde_json::from_str(r#"{"enable_high_value_chests":false}"#).unwrap();
+        assert!(!cfg.enable_high_value_chests);
+        assert!(cfg.enable_vaal_temple_rooms_medallions);
+        assert_eq!(get_patch_preset_config(PatchPresetBundle::Custom).preset, PatchPresetBundle::Custom);
+        let mut table = Datc64Table::build_synthetic(16, 3);
+        for row in 0..3 {
+            table.write_string(row, 0, "Treasury");
+        }
+        table.write_string(0, 8, "宝库");
+        table.write_string(1, 8, "<rare>{宝库}");
+        table.set_u64(2, 8, u64::MAX);
+        let (out, report) = apply_qol_datc64_patch("incursion2rooms", &table.to_bytes(), 0, 8, &cfg).unwrap();
+        assert_eq!(report.rows_patched, 1);
+        let parsed = Datc64Table::parse(&out).unwrap();
+        assert_eq!(parsed.read_string(1, 8).as_deref(), Some("<rare>{宝库}"));
+        assert_eq!(parsed.get_u64(2, 8), Some(u64::MAX));
+        let (again, report) = apply_qol_datc64_patch("incursion2rooms", &out, 0, 8, &cfg).unwrap();
+        assert_eq!(report.rows_patched, 0);
+        assert_eq!(again, out);
+    }
+
+    #[test]
+    fn tablet_updates_do_not_replace_external_inheritance() {
+        let mut table = Datc64Table::build_synthetic(48, 1);
+        table.write_string(0, 0, TABLET_META_SPECS[0].0);
+        table.write_string(0, 40, "Metadata/Items/CustomTablet");
+        let raw = table.to_bytes();
+        assert_eq!(redirect_tablet_inherits_in_baseitems(&raw).unwrap(), (raw.clone(), 0));
+        assert_eq!(clean_tablet_inherits_in_baseitems(&raw).unwrap(), (raw, 0));
+    }
+
+    #[test]
+    fn csd_preserves_typed_placeholders_languages_and_existing_colors() {
+        let sample = concat!(
+            "\u{feff}description\n",
+            "\t1 base_maximum_life\n",
+            "\t1\n\t\t# \"{0:+d} Life\"\n",
+            "\tlang \"Simplified Chinese\"\n",
+            "\t1\n\t\t# \"{0:+d} 最大生命\"\n",
+            "\tlang \"Traditional Chinese\"\n",
+            "\t1\n\t\t# \"<rare>{{{0:+d} 最大生命}}\"",
+        );
+        let cfg = CsdPatchConfig { mode: CsdColorMode::ValueOnly, ..Default::default() };
+        let (out, count) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
+        assert_eq!(count, 3);
+        let text = std::str::from_utf8(&out).unwrap();
+        assert!(text.starts_with("\u{feff}description\n"));
+        assert!(text.contains("\n\t1\n\t\t# \"{0:+d} Life\"\n"));
+        assert!(text.contains("\n\t4\n\t\t200|# \"<nemesismod>{{{0:+d}}} 最大生命\""));
+        assert!(text.ends_with("\n\t1\n\t\t# \"<rare>{{{0:+d} 最大生命}}\""));
+        assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
+        for value in ["{}", "{:+d}", "{0:d}", "{1}", "{2:+d}"] {
+            assert_eq!(colorize_placeholder_only(value, "rare"), wrap_csd_color("rare", value));
+        }
+    }
+
+    #[test]
+    fn csd_custom_thresholds_split_only_the_matched_interval_and_keep_selectors() {
+        let sample = concat!(
+            "description\n\t2 custom_stat other\n\t2\n",
+            "\t\t1|49 0 \"{0:+d} 增益\" divide_by_one_hundred 1\n",
+            "\t\t50|# 0 \"{0:+d} 增益\" divide_by_one_hundred 1\n",
+        );
+        let cfg: CsdPatchConfig = serde_json::from_str(
+            r#"{"custom_affix_rules":[{"stat_id":"custom_stat","min_val":0.75,"badge":"好\"}\n"}]}"#,
+        ).unwrap();
+        let raw: Vec<u8> = sample.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let (out, count) = patch_csd_content("stat_descriptions.csd", &raw, &cfg);
+        assert_eq!(count, 1);
+        assert!(!out.starts_with(&[0xff, 0xfe]));
+        let text = decode_utf16le_or_utf8(&out);
+        assert!(text.contains("\n\t3\n\t\t1|49 0 \"{0:+d} 增益\""));
+        assert!(text.contains("75|# 0 \"<rgb(255,200,0)>{{好{0:+d} 增益}}\" divide_by_one_hundred 1"));
+        assert!(text.contains("50|74 0 \"{0:+d} 增益\" divide_by_one_hundred 1"));
+        assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
+    }
+
+    #[test]
+    fn custom_keywords_match_visible_lines_and_preserve_gear_intervals() {
+        let sample = concat!(
+            "description\n 1 base_fire_damage_resistance_%\n 2\n",
+            " 1|# \"{0:+d}%[Resistances|火焰抗性]\"\n",
+            " #|-1 \"其他 {0}%\" negate 1\n",
+            "description\n 1 base_maximum_life\n 1\n 125|151 \"{0:+d}最大生命\"\n",
+        );
+        let cfg: CsdPatchConfig = serde_json::from_str(r##"{
+            "palette": "aurora", "enable_negative_red_alerts": false,
+            "custom_affix_rules": [{"keyword":"[戒指] +(35—40)% 火焰抗性", "badge":"★高价值·",
+                                    "color_hex":"#123456", "min_val":38}]
+        }"##).unwrap();
+        let (out, hits) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
+        let text = decode_utf16le_or_utf8(&out);
+        assert_eq!(hits, 3);
+        assert!(text.contains("38|# \"<rgb(18,52,86)>{{★高价值·{0:+d}%[Resistances|火焰抗性]}}\""));
+        assert!(text.contains("1|37 \"{0:+d}%[Resistances|火焰抗性]\""));
+        assert!(text.contains("140|151 \"<rgb(88,191,255)>"));
+        assert!(text.contains("125|139 \"<rgb(188,164,255)>"));
+        assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
+    }
+
+    #[test]
+    fn map_danger_trial_and_rewards_are_independent_in_common_csd() {
+        let sample = concat!(
+            "description\n 1 map_player_no_regeneration\n 1\n # \"禁止回复\"\n",
+            "description\n 1 map_ritual_omen_chance_+%\n 1\n 1|# \"预兆 {0}\"\n",
+            "description\n 1 sanctum_cannot_restore_honour\n 1\n # \"荣誉\"\n",
+            "description\n 1 map_additional_player_maximum_resistances_%\n 2\n",
+            " #|-1 \"最大抗性 {0}%\" negate 1\n 1|# \"最大抗性 {0}%\"\n",
+        );
+        let mut cfg = CsdPatchConfig { palette: "contrast".into(), enable_negative_red_alerts: false,
+            enable_sanctum_expedition_chest_monster: false, enable_reward_alerts: false, ..Default::default() };
+        let patch = |cfg: &CsdPatchConfig| {
+            let (out, hits) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), cfg);
+            (decode_utf16le_or_utf8(&out), hits)
+        };
+        let (text, hits) = patch(&cfg);
+        assert_eq!(hits, 2);
+        assert!(text.contains("<rgb(255,91,154)>{{☠禁回复·") && text.contains("☠减最大抗·"));
+        cfg.enable_map_hazards = false;
+        cfg.enable_reward_alerts = true;
+        let (text, hits) = patch(&cfg);
+        assert_eq!(hits, 1);
+        assert!(text.contains("★祭祀·"));
+        cfg.enable_reward_alerts = false;
+        cfg.enable_sanctum_expedition_chest_monster = true;
+        let (text, hits) = patch(&cfg);
+        assert_eq!(hits, 1);
+        assert!(text.contains("☠荣誉·"));
+    }
+
+    #[test]
+    fn labels_refresh_across_markers_styles_and_early_season_rates() {
+        let th = compute_price_color_thresholds(&[], 8.0, 4.0, None);
+        let original = "◆测试★\n";
+        let mut current = original.to_string();
+        for (style, marker, expected) in [
+            ("prefix", "tier", "◆2D"), ("suffix", "star", "★2D"),
+            ("markup", "diamond", "◆2D"), ("equals_suffix", "", "2D"),
+        ] {
+            let cfg = PriceCurrencyConfig { style: style.into(), marker: marker.into(), ..Default::default() };
+            current = format_item_price_name_v2(&current, None, 16.0, &th, &cfg, false, false);
+            assert!(current.contains(expected));
+            assert_eq!(strip_price_tags_surgically(&current), original);
+        }
+        let cfg = PriceCurrencyConfig { enable_e: false, ..Default::default() };
+        assert_eq!(format_item_price_name_v2("甲", None, 2.0, &th, &cfg, true, false), "甲");
+        assert!(format_item_price_name_v2("甲", None, 2.6, &th, &cfg, true, false).contains("1.3C"));
+        assert!(format_item_price_name_v2("甲", None, 5.0, &th, &cfg, true, false).contains("2.5C"));
+        assert!(format_item_price_name_v2("甲", None, 102.0, &th, &cfg, true, false).contains("12.75D"));
+        assert_eq!(format_item_price_name_v2("甲", None, 16.0, &th, &cfg, false, true), "甲");
+        let bad = compute_price_color_thresholds(&[], 0.0, 4.0, None);
+        assert_eq!(format_item_price_name_v2("甲", None, 16.0, &bad, &cfg, false, false), "甲");
+    }
 
     #[test]
     fn five_tier_price_engine_and_surgical_stripper_and_zero_rename_mode() {
@@ -2267,13 +3654,14 @@ mod tests {
         let txt = decode_utf16le_or_utf8(&out);
         assert!(txt.contains("<rgb(254,153,0)>{{{0}}}"));
         assert!(!txt.contains("⚠")); // Value-only mode adds ZERO words!
-        assert!(txt.contains("<brequelwarning>{{预言悬赏：神圣石}}"));
+        assert!(txt.contains("<questitem>{{预言悬赏：神圣石}}"));
         assert!(txt.contains("<brequelwarning>{{{0}}}"));
     }
 
     #[test]
     fn procedural_dds_and_header_stamper_matches_exact_bytes() {
-        let img = RgbaImage::from_pixel(108, 108, Rgba([20, 20, 30, 255]));
+        let mut img = RgbaImage::from_pixel(108, 108, Rgba([20, 20, 30, 255]));
+        img.put_pixel(54, 54, Rgba([210, 170, 90, 132]));
         let (orig_dds, mips) = encode_rgba8_dds(&img, 7);
         assert_eq!(orig_dds.len(), 62_244); // Exact PoE2 108x108 RGBA8 7-mip byte size!
 
@@ -2300,11 +3688,78 @@ mod tests {
             stamp_icon_dds_and_header(&orig_dds, Some(&orig_hdr), &spec, font_bytes.as_deref())
                 .unwrap();
         assert_eq!(new_dds.len(), orig_dds.len());
-        assert_eq!(new_hdr.unwrap().len(), orig_hdr.len());
+        let center = 148 + (54 * 108 + 54) * 4;
+        assert_eq!(&new_dds[center..center + 4], &orig_dds[center..center + 4]);
+        assert!(new_dds != orig_dds);
+        let new_hdr = new_hdr.unwrap();
+        assert_eq!(new_hdr.len(), orig_hdr.len());
+        let tail_start = 148 + mips[0].len() + mips[1].len();
+        assert!(&new_hdr[156..] == &new_dds[tail_start..]);
+
+        // DX10 companions have an additional 20 bytes after the legacy header.
+        let mut dx10_hdr = vec![0u8; 28];
+        dx10_hdr.extend_from_slice(&orig_dds[..148]);
+        dx10_hdr[40..44].copy_from_slice(&27u32.to_le_bytes());
+        dx10_hdr[44..48].copy_from_slice(&27u32.to_le_bytes());
+        dx10_hdr[56..60].copy_from_slice(&5u32.to_le_bytes());
+        dx10_hdr.extend_from_slice(&orig_hdr[156..]);
+        let (_, dx10_out) = stamp_icon_dds_and_header(
+            &orig_dds, Some(&dx10_hdr), &spec, font_bytes.as_deref(),
+        ).unwrap();
+        let dx10_out = dx10_out.unwrap();
+        assert_eq!(&dx10_out[..176], &dx10_hdr[..176]);
+        assert!(&dx10_out[176..] == &new_dds[tail_start..]);
+        dx10_hdr.pop();
+        assert!(stamp_icon_dds_and_header(&orig_dds, Some(&dx10_hdr), &spec, font_bytes.as_deref()).is_err());
+        assert!(stamp_icon_dds_and_header(&orig_dds, None, &spec, None).is_err());
 
         // Verify DXT5 encoder produces exact 4x4 block size
         let dxt5 = encode_dxt5_mip_level(&RgbaImage::from_pixel(64, 64, Rgba([200, 120, 40, 255])));
         assert_eq!(dxt5.len(), (64 / 4) * (64 / 4) * 16);
+        let mut compressed = orig_dds[..128].to_vec();
+        compressed[12..16].copy_from_slice(&64u32.to_le_bytes());
+        compressed[16..20].copy_from_slice(&64u32.to_le_bytes());
+        compressed[28..32].copy_from_slice(&1u32.to_le_bytes());
+        compressed[84..88].copy_from_slice(b"DXT5");
+        compressed.extend_from_slice(&dxt5);
+        let (patched, _) = stamp_icon_dds_and_header(&compressed, None, &spec, font_bytes.as_deref()).unwrap();
+        assert!(patched != compressed);
+        assert_eq!(&patched[128 + 8 * 256..128 + 9 * 256], &compressed[128 + 8 * 256..128 + 9 * 256]);
+        compressed[84..88].copy_from_slice(b"DXT1");
+        assert!(parse_dds_header(&compressed).is_err());
+    }
+
+    #[test]
+    fn language_slot_sync_preserves_sections_comments_other_languages_and_encoding() {
+        let input = concat!(
+            "language = \"ja_JP\" ; 说明\r\n",
+            "[General]\nlanguage=zh-CN\n# language=ja-JP\n",
+            "[ Language ] ; comment\r\n Language = 'zh-Hans-CN' # test\r",
+            "chat_language=zh-CN\r\nlanguage=fr\r\nlanguage=en\nlanguage=zh-TW",
+        );
+        let expected = input.replace("\"ja_JP\"", "\"zh-TW\"").replace("'zh-Hans-CN'", "'zh-TW'");
+        for value in ["", "\u{feff}"] {
+            let source = format!("{value}{input}");
+            let want = format!("{value}{expected}");
+            for enc in [0, 1, 2] {
+                let encode = |s: &str| match enc {
+                    0 => s.as_bytes().to_vec(),
+                    1 => s.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+                    _ => s.encode_utf16().flat_map(u16::to_be_bytes).collect(),
+                };
+                let result = rewrite_language_bytes(&encode(&source), "zh-TW").unwrap();
+                assert_eq!(result, encode(&want));
+                assert_eq!(rewrite_language_bytes(&result, "zh-TW").unwrap(), result);
+            }
+        }
+        let chat = "[LANGUAGE]\nlanguage=zh-TW\nchat_language=zh-CN\n[UI]\nlanguage=zh-CN";
+        assert_eq!(rewrite_language_text(chat, "ja-JP"), chat.replace("zh-TW", "ja-JP"));
+        assert_eq!(rewrite_language_text(chat, "en"),
+            "[LANGUAGE]\nlanguage=en\nchat_language=en\n[UI]\nlanguage=zh-CN");
+        let valid_chat = "[LANGUAGE]\nchat_language=ja-JP\n;language=ru\n[Graphics]\nlanguage=zh-CN";
+        assert_eq!(rewrite_language_text(valid_chat, "en"), valid_chat);
+        assert!(rewrite_language_bytes(&[0xff, 0xfe, 1], "en").is_err());
+        assert!(rewrite_language_bytes(&[0xff, 0xec, 1], "en").is_err());
     }
 
     #[test]
@@ -2346,7 +3801,7 @@ mod tests {
 
         assert!(reset_game_language_to_english(&ini_p).unwrap());
         let ini_after = fs::read_to_string(&ini_p).unwrap();
-        assert!(ini_after.contains("language=English"));
+        assert!(ini_after.contains("language=en"));
 
         let backups = list_patch_backups(&tmp);
         assert!(backups.iter().any(|b| b.name == "backup_v1" && b.size_bytes == 8));
@@ -2357,5 +3812,111 @@ mod tests {
         let cn_v3 = get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3);
         assert!(cn_v3.cn_zero_rename_v3);
         assert_eq!(cn_v3.csd_config.mode, CsdColorMode::ValueOnly);
+    }
+
+    #[test]
+    fn v2_gear_affix_t1_t3_range_split_updates_subsection_count_and_custom_rules() {
+        let sample_csd = concat!(
+            "description\r\n",
+            "\t1 base_movement_velocity_+%\r\n",
+            "\tlang \"Simplified Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t1|# \"移动速度提高 {0}%\"\r\n",
+            "description\r\n",
+            "\t1 base_maximum_life\r\n",
+            "\tlang \"Simplified Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t1|# \"+{0} 最大生命\"\r\n",
+        );
+        let raw_u16 = encode_utf16le_bom_crlf(sample_csd);
+        let cfg = CsdPatchConfig {
+            mode: CsdColorMode::ValueOnly,
+            enable_gear_t1_t3: true,
+            custom_affix_rules: vec![CustomAffixCsdRule {
+                stat_id: "".into(),
+                keyword: "最大生命".into(),
+                color_hex: "#FF00AA".into(),
+                badge: "★血量".into(),
+                min_val: None,
+            }],
+            ..CsdPatchConfig::default()
+        };
+        let (out, cnt) = patch_csd_content("stat_descriptions.csd", &raw_u16, &cfg);
+        assert!(cnt >= 4, "expected T1/T2/T3 split + custom rule, got {cnt}");
+        let txt = decode_utf16le_or_utf8(&out);
+        // Subsection count for movement speed MUST be rewritten from 1 -> 4!
+        assert!(txt.contains("\t4\r\n"), "subsection count must update from 1 to 4:\n{txt}");
+        assert!(txt.contains("35|# \"移动速度提高 <nemesismod>{{{0}}}%\""), "T1 35% gold missing:\n{txt}");
+        assert!(txt.contains("30|34 \"移动速度提高 <archnemesismodchaospurple>{{{0}}}%\""), "T2 30-34% purple missing:\n{txt}");
+        assert!(txt.contains("25|29 \"移动速度提高 <divination>{{{0}}}%\""), "T3 25-29% cyan missing:\n{txt}");
+        assert!(txt.contains("1|24 \"移动速度提高 {0}%\""), "remainder 1|24 band missing:\n{txt}");
+        // Custom rule overrides base_maximum_life with custom RGB!
+        assert!(txt.contains("<rgb(255,0,170)>{{{0}}}"), "custom affix color missing:\n{txt}");
+    }
+
+    #[test]
+    fn v2_price_currency_config_divine_self_rate_and_words_clientstrings_minimap() {
+        let th = compute_price_color_thresholds(&[5.0, 26.0, 495.0, 4950.0], 495.0, 18.76, None);
+        let cfg = PriceCurrencyConfig::default(); // equals_suffix!
+        // Divine Orb shows live CN self-rate 495E in equals_suffix (NEVER hidden behind [..|..])!
+        let div_lbl = format_item_price_name_v2("神圣石", Some("Divine Orb"), 495.0, &th, &cfg, false, false);
+        assert!(div_lbl.starts_with("神圣石="), "expected equals_suffix, got {div_lbl}");
+        assert!(div_lbl.contains("495E"), "Divine Orb must display live E rate, got {div_lbl}");
+        assert!(!div_lbl.contains('|'), "equals_suffix must NOT use hidden hyperlink |: {div_lbl}");
+
+        // Custom Chinese labels + prefix style
+        let custom_cfg = PriceCurrencyConfig {
+            d_min_d: 1.0,
+            c_min_c: 2.0,
+            label_d: "神".into(),
+            label_c: "混".into(),
+            label_e: "崇".into(),
+            style: "prefix".into(),
+            ..PriceCurrencyConfig::default()
+        };
+        let hi_lbl = format_item_price_name_v2("消减预兆", Some("Omen of Whittling"), 1485.0, &th, &custom_cfg, false, false);
+        assert!(hi_lbl.contains("3神") && hi_lbl.ends_with("消减预兆"), "got {hi_lbl}");
+
+        // Words.datc64 unique pricing (wordlist=6 at col 0, text at col 48)
+        let mut wt = Datc64Table::build_synthetic(64, 2);
+        wt.fixed_rows[0..4].copy_from_slice(&6u32.to_le_bytes());
+        wt.write_string(0, 48, "猎首");
+        wt.fixed_rows[64..68].copy_from_slice(&1u32.to_le_bytes()); // non-unique wordlist=1 ignored
+        wt.write_string(1, 48, "前缀词");
+        let mut wt_en = Datc64Table::build_synthetic(64, 2);
+        wt_en.fixed_rows[0..4].copy_from_slice(&6u32.to_le_bytes());
+        wt_en.write_string(0, 48, "Headhunter");
+        let mut pmap = HashMap::new();
+        pmap.insert("headhunter".into(), 24750.0); // 50D
+        pmap.insert("前缀词".into(), 24750.0); // even a matching name must not edit other wordlists
+        let (out_w, wcnt) = patch_words_datc64(&wt.to_bytes(), Some(&wt_en.to_bytes()), &pmap, &th, &cfg, false, false).unwrap();
+        assert_eq!(wcnt, 1);
+        let parsed_w = Datc64Table::parse(&out_w).unwrap();
+        let hh = parsed_w.read_string(0, 48).unwrap();
+        assert!(hh.starts_with("猎首=") && hh.contains("50D"), "got {hh}");
+
+        // ClientStrings.datc64 Alt-Inspect colors
+        let mut cs = Datc64Table::build_synthetic(16, 2);
+        cs.write_string(0, 0, "ModDescriptionLinePrefix");
+        cs.write_string(0, 8, "前缀词缀");
+        cs.write_string(1, 0, "ModDescriptionLineTier");
+        cs.write_string(1, 8, "阶级");
+        let (out_cs, cscnt) = patch_client_strings_alt_colors(&cs.to_bytes()).unwrap();
+        assert_eq!(cscnt, 2);
+        let pcs = Datc64Table::parse(&out_cs).unwrap();
+        assert_eq!(pcs.read_string(0, 8).unwrap(), "<itemprefix>{前缀词缀}");
+        assert!(pcs.read_string(1, 8).unwrap().contains("{阶级}"));
+
+        // MinimapIcons.datc64 boost
+        let mut mm = Datc64Table::build_synthetic(24, 1);
+        mm.write_string(0, 0, "UniqueMonsterAlive");
+        mm.fixed_rows[8..12].copy_from_slice(&1i32.to_le_bytes());
+        mm.fixed_rows[12..16].copy_from_slice(&1i32.to_le_bytes());
+        mm.fixed_rows[20..24].copy_from_slice(&300i32.to_le_bytes());
+        let (out_mm, mcnt) = patch_minimap_icons_boost(&mm.to_bytes()).unwrap();
+        assert_eq!(mcnt, 1);
+        let pmm = Datc64Table::parse(&out_mm).unwrap();
+        assert_eq!(i32::from_le_bytes(pmm.fixed_rows[8..12].try_into().unwrap()), 3);
+        assert_eq!(i32::from_le_bytes(pmm.fixed_rows[20..24].try_into().unwrap()), 750);
     }
 }

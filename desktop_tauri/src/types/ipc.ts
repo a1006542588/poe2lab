@@ -237,6 +237,11 @@ export interface PoesessidCapturedEvent {
 
 export interface MarketItemRow {
   id?: string;
+  aliases?: string[];
+  price_basis?: string;
+  latest_datetime?: string;
+  updated_at?: string;
+  stale?: boolean;
   name_en: string;
   name_cn: string;
   category?: string;
@@ -250,6 +255,11 @@ export interface MarketItemRow {
 }
 
 export interface MarketUpdatedPayload {
+  source: 'poe.ninja' | 'poecurrency.top' | 'cn_live_api' | 'unavailable';
+  source_mode?: 'public' | 'validated' | '';
+  available: boolean;
+  stale: boolean;
+  cached_item_count?: number;
   realm: Realm | string;
   league: string;
   updated_at: string;
@@ -397,6 +407,7 @@ export interface DenoisedPriceSummary {
 export interface TradeSearchResult {
   ok: boolean;
   error?: string;
+  warning?: string;
   realm?: string;
   league?: string;
   query_id?: string;
@@ -456,6 +467,10 @@ export interface TierAppearance {
   beam_mode: 'permanent' | 'temp' | 'none' | string;
   beam_color: string;
   builtin_sound_id?: number | null;
+  /** 'auto', 'none', 'builtin', or a bundled poe2lab_* cue ID. */
+  sound_choice?: string;
+  /** Empty inherits the global voice; otherwise a bundled pack ID. */
+  sound_pack?: string;
 }
 
 export interface FilterAppearanceConfig {
@@ -469,6 +484,8 @@ export interface FilterAppearanceConfig {
   sound_volume: number;
   compat_price_patch: boolean;
   tiers: Record<string, TierAppearance>;
+  /** UI-only preferences kept across theme changes. */
+  pinned?: string[];
 }
 
 export interface VoicePackMeta {

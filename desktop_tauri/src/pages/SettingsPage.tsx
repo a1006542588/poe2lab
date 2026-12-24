@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api } from '../api/tauri';
+import { api, patchGameDir } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
 import { SectionHeader, ToggleSwitch } from '../components/UiKit';
 import { IconCheck, IconGlobe, IconKey, IconRefresh, IconUser } from '../components/Icons';
 import type { GameInstallation, PatchBackupEntry, Realm } from '../types/ipc';
 
 const HOTKEY_LABELS: Array<{ key: string; name: string }> = [
-  { key: 'price_check', name: '悬停快速查价 (price_popup)' },
-  { key: 'market_search', name: '游戏内中文市集 (market_overlay)' },
-  { key: 'watchlist_toggle', name: '多物品实时行情看板 (watchlist_overlay)' },
-  { key: 'expedition_overlay', name: '炸坟最优选择浮层 (expedition_overlay)' },
-  { key: 'map_hud', name: '透明刷图效率 HUD (hud_overlay)' },
-  { key: 'hud_lock', name: '切换 HUD 鼠标穿透锁定' },
+  { key: 'price_check', name: '悬停快速查价' },
+  { key: 'market_search', name: '游戏内中文市集' },
+  { key: 'watchlist_toggle', name: '多物品实时行情看板' },
+  { key: 'expedition_overlay', name: '炸坟最优选择浮层' },
+  { key: 'map_hud', name: '透明刷图效率浮层' },
+  { key: 'hud_lock', name: '切换透明浮窗鼠标穿透锁定' },
   { key: 'hideout', name: '一键回藏身处 (/hideout)' },
   { key: 'reload_filter', name: '一键重载掉落过滤 (/reloaditemfilter)' },
   { key: 'toggle_show', name: '显示 / 隐藏主控台窗口' },
@@ -42,11 +42,23 @@ export function SettingsPage() {
   const [showManual, setShowManual] = useState(false);
   const [installs, setInstalls] = useState<GameInstallation[]>([]);
   const [backups, setBackups] = useState<PatchBackupEntry[]>([]);
+  const [resettingLanguage, setResettingLanguage] = useState(false);
+  const backupGameDir = patchGameDir(config, config?.realm === 'cn' ? 'cn' : 'global');
 
   useEffect(() => {
     api.detectGameInstallations().then(setInstalls).catch(() => {});
-    api.patchListBackups().then(setBackups).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    let current = true;
+    setBackups([]);
+    if (backupGameDir) {
+      api.patchListBackups(backupGameDir).then((entries) => {
+        if (current) setBackups(entries);
+      }).catch(() => {});
+    }
+    return () => { current = false; };
+  }, [backupGameDir]);
 
   const hasGlobalCookie = Boolean(config?.global_poesessid && config.global_poesessid.trim().length >= 16);
   const hasCnCookie = Boolean(config?.cn_poesessid && config.cn_poesessid.trim().length >= 16);
@@ -92,8 +104,8 @@ export function SettingsPage() {
   return (
     <div class="stage-inner">
       <SectionHeader
-        title="账号 · Cookie · 设置 · 排障"
-        description="把高频必备项置顶管理：流放实验室账号、双服 POESESSID 一键官方登录绑定、双服目录、热键与应急工具。"
+        title="账号 · 凭证 · 设置 · 排障"
+        description="把高频必备项置顶管理：流放实验室账号、双服官方市集凭证一键绑定、双服目录、热键与应急工具。"
       />
 
       {/* TOP 1: Dual-Realm 1-Click POESESSID Binding Card */}
@@ -102,10 +114,10 @@ export function SettingsPage() {
           <div>
             <h3 class="panel-title">
               <IconKey size={16} color="var(--gold)" />
-              <span>双服 POESESSID 一键官方登录绑定（严格仅存本地）</span>
+              <span>双服官方市集凭证一键登录绑定（严格仅存本地）</span>
             </h3>
             <p class="panel-sub">
-              直接弹出官方市集 WebView2 登录窗，登录后自动读取 HttpOnly Cookie 并关闭窗口，永不上传服务器。
+              直接弹出官方市集登录窗，登录后自动读取查价凭证并关闭窗口，永不上传服务器。
             </p>
           </div>
           {poesessidWaitingRealm && (
@@ -118,7 +130,7 @@ export function SettingsPage() {
         <div class="grid-2" style={{ gap: 14 }}>
           <div class="panel" style={{ padding: 14, background: 'var(--bg-input)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong>国际服 Global (Steam / GGG)</strong>
+              <strong>国际服（官方独立端 / Steam / Epic）</strong>
               <span style={{ fontSize: 12, fontWeight: 700, color: hasGlobalCookie ? 'var(--emerald)' : 'var(--amber)' }}>
                 {hasGlobalCookie ? '✅ 已绑定' : '未绑定'}
               </span>
@@ -135,7 +147,7 @@ export function SettingsPage() {
 
           <div class="panel" style={{ padding: 14, background: 'var(--bg-input)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong>腾讯国服 CN (支持微信 / QQ 扫码)</strong>
+              <strong>腾讯国服（支持微信 / QQ 扫码）</strong>
               <span style={{ fontSize: 12, fontWeight: 700, color: hasCnCookie ? 'var(--emerald)' : 'var(--amber)' }}>
                 {hasCnCookie ? '✅ 已绑定' : '未绑定'}
               </span>
@@ -386,12 +398,22 @@ export function SettingsPage() {
             <button
               type="button"
               class="btn btn-sm"
+              disabled={config?.realm !== 'global' || resettingLanguage}
+              title="仅国际服；先备份当前配置，再将游戏显示语言重置为 en"
               onClick={async () => {
-                const r = await api.patchResetGameLanguage();
-                pushToast(r?.message || '已将游戏配置语言重置为 English！', 'ok');
+                if (!window.confirm('确认将国际服游戏语言重置为英文（en）？会先在原配置旁备份，仅修复显示语言和错误的简中聊天语言，不改国服。')) return;
+                setResettingLanguage(true);
+                try {
+                  const r = await api.patchResetGameLanguage();
+                  pushToast(r?.message || r?.error || '未收到有效的应急修复结果。', r?.ok ? 'ok' : 'err');
+                } catch (err) {
+                  pushToast(String(err), 'err');
+                } finally {
+                  setResettingLanguage(false);
+                }
               }}
             >
-              一键重置游戏语言为英文
+              {resettingLanguage ? '正在重置…' : '重置国际服语言为英文'}
             </button>
             <button
               type="button"
@@ -456,9 +478,15 @@ export function SettingsPage() {
                       type="button"
                       class="btn btn-sm btn-danger"
                       onClick={async () => {
-                        await api.patchDeleteBackup(b.name);
-                        setBackups((prev) => prev.filter((x) => x.name !== b.name));
-                        pushToast(`已清理备份 ${b.name}`, 'info');
+                        if (!window.confirm(`确定清理历史备份 ${b.name}？此操作不可撤销。`)) return;
+                        try {
+                          const result = await api.patchDeleteBackup(b.name, backupGameDir);
+                          if (!result.ok) throw new Error(result.message || result.error);
+                          setBackups((prev) => prev.filter((x) => x.path !== b.path));
+                          pushToast('已清理所选历史备份。', 'info');
+                        } catch {
+                          pushToast('清理失败，请刷新列表并确认没有其他补丁任务。', 'err');
+                        }
                       }}
                     >
                       删除备份

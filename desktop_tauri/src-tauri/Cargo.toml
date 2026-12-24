@@ -1,6 +1,6 @@
 [package]
 name = "poe2lab-desktop"
-version = "3.0.6"
+version = "3.1.0"
 description = "PoE2 Lab Desktop Overlay v3 — Pure Rust Tauri v2 Runtime"
 authors = ["PoE2 Lab"]
 edition = "2021"
@@ -29,6 +29,7 @@ tauri-plugin-opener = "2"
 # Pure Rust TLS (rustls + webpki-roots): 100% immune to Windows expired root SSL certs
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "gzip", "brotli"] }
 tokio = { version = "1", features = ["full"] }
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
@@ -48,6 +49,7 @@ webview2-com = "0.39"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Security",
     "Win32_System_Threading",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_UI_WindowsAndMessaging",
@@ -58,6 +60,3 @@ windows = { version = "0.62", features = [
     "Win32_System_DataExchange",
     "Win32_System_Memory",
 ] }
-
-[dev-dependencies]
-tempfile = "3"

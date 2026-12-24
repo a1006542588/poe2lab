@@ -2,6 +2,7 @@ import { createContext } from 'preact';
 import { useCallback, useContext, useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { api, listenEvent } from '../api/tauri';
+import { useRealmMarket } from './realmMarket';
 import type {
   AppConfig,
   AuthState,
@@ -70,6 +71,7 @@ export interface AppStoreValue {
   startOneClickPoesessid: (realm: Realm) => Promise<void>;
   cancelOneClickPoesessid: () => Promise<void>;
   patchConfig: (patch: Record<string, any>) => Promise<AppConfig | null>;
+  refreshingMarket: boolean;
   refreshMarket: (manual?: boolean) => Promise<void>;
   refreshAuth: () => Promise<void>;
   toasts: ToastMsg[];
@@ -83,9 +85,9 @@ const AppStoreCtx = createContext<AppStoreValue | null>(null);
 let toastSeq = 1;
 
 export function AppStoreProvider({ children }: { children: ComponentChildren }) {
-  const [appVersion, setAppVersion] = useState('3.0.4');
+  const [appVersion, setAppVersion] = useState('3.1.0');
   const [config, setConfig] = useState<AppConfig | null>(null);
-  const [market, setMarket] = useState<MarketUpdatedPayload | null>(null);
+  const { market, refresh, refreshing: refreshingMarket } = useRealmMarket(config?.realm);
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [logSnapshot, setLogSnapshot] = useState<LogSnapshot | null>(null);
   const [patchProgress, setPatchProgress] = useState<PatchProgressEvent | null>(null);
@@ -129,25 +131,10 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
     [pushToast],
   );
 
-  const refreshMarket = useCallback(
-    async (manual = true) => {
-      try {
-        const res = await api.syncMarketNow(manual);
-        if (res?.ok === false && res?.error) {
-          pushToast(res.error, 'err');
-        } else if (res?.snapshot) {
-          setMarket(res.snapshot);
-          if (manual) pushToast('行情数据已更新至最新！', 'ok');
-        } else {
-          const snap = await api.getMarketSnapshot();
-          setMarket(snap);
-        }
-      } catch (err: any) {
-        pushToast(`行情刷新失败：${String(err)}`, 'err');
-      }
-    },
-    [pushToast],
-  );
+  const refreshMarket = useCallback(async (manual = true) => {
+    const message = await refresh(manual);
+    if (message && (manual || message.kind === 'err')) pushToast(message.text, message.kind);
+  }, [refresh, pushToast]);
 
   const refreshAuth = useCallback(async () => {
     try {
@@ -248,13 +235,12 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
       .getConfig()
       .then((cfg) => {
         if (!mounted) return;
-        setConfig(cfg);
+        setConfig((current) => current ?? cfg);
         if (cfg && !cfg.onboarding_completed) {
           setOnboardingOpen(true);
         }
       })
       .catch(() => {});
-    api.getMarketSnapshot().then((mkt) => mounted && setMarket(mkt)).catch(() => {});
     api.authGetCached().then((cachedAuth) => mounted && setAuth(cachedAuth)).catch(() => {});
     api.getLogSnapshot().then((logs) => mounted && setLogSnapshot(logs)).catch(() => {});
     api.getHotkeyStats().then((hk) => mounted && setHotkeyStats(hk)).catch(() => {});
@@ -283,7 +269,6 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
     };
 
     bind<AppConfig>('config-updated', (next) => setConfig(next));
-    bind<MarketUpdatedPayload>('market-updated', (next) => setMarket(next));
     bind<PoesessidCapturedEvent>('poesessid-captured', async (ev) => {
       setPoesessidWaitingRealm(null);
       pushToast(
@@ -366,6 +351,7 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
         cancelOneClickPoesessid,
         patchConfig,
         refreshMarket,
+        refreshingMarket,
         refreshAuth,
         toasts,
         pushToast,

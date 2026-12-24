@@ -5,7 +5,10 @@ pub mod cookie_auth;
 pub mod engines_bridge;
 pub mod game_detect;
 pub mod hotkeys_overlay;
+mod main_window;
 pub mod market_client;
+mod market_tools;
+mod price_ai;
 
 use config::{AppConfig, ConfigStore, APP_VERSION};
 use cookie_auth::{AuthCloudService, AuthState, ManifestCheckResult};
@@ -51,6 +54,9 @@ async fn update_config(
         || patch.get("hotkeys_game_only").is_some();
     let touches_ticker = patch.get("live_price_ticker").is_some();
     let touches_realm_or_watchlist = patch.get("realm").is_some()
+        || touches_ticker
+        || patch.get("cn_league").is_some()
+        || patch.get("global_league").is_some()
         || patch.get("live_price_watchlist").is_some()
         || patch.get("cn_de_rate").is_some()
         || patch.get("cn_mult").is_some()
@@ -508,10 +514,11 @@ async fn sync_market_now(
     app: AppHandle,
     state: State<'_, AppState>,
     manual: Option<bool>,
+    realm: Option<String>,
 ) -> Result<Value, String> {
     state
         .market
-        .sync_market(Some(&app), manual.unwrap_or(true))
+        .sync_market_for(Some(&app), manual.unwrap_or(true), realm.as_deref())
         .await
 }
 
@@ -611,12 +618,28 @@ async fn execute_market_search(
     state.market.execute_trade2_search(params).await
 }
 
+#[tauri::command]
+async fn trade2_teleport_hideout(
+    state: State<'_, AppState>,
+    realm: String,
+    hideout_token: String,
+) -> Result<Value, String> {
+    state.market.teleport_to_hideout(&realm, &hideout_token).await
+}
+
 // ============================================================================
 // Wave 2 Domain Engine Bridge (`engines_bridge.rs` -> `crates/poe2lab_engines`)
 // ============================================================================
 
+fn exit_desktop(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    st.hotkeys.stop();
+    st.log_watcher.stop();
+    app.exit(0);
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show_i = MenuItem::with_id(app, "tray_show_main", "显示/隐藏主控台 (F9)", true, None::<&str>)?;
+    let show_i = MenuItem::with_id(app, "tray_show_main", "显示主控台", true, None::<&str>)?;
     let ticker_i = MenuItem::with_id(app, "tray_toggle_ticker", "常驻透明物价条", true, None::<&str>)?;
     let watch_i = MenuItem::with_id(app, "tray_toggle_watchlist", "多物品行情看板 (Alt+M)", true, None::<&str>)?;
     let market_i = MenuItem::with_id(app, "tray_toggle_market", "游戏内中文市集 (Alt+S)", true, None::<&str>)?;
@@ -629,23 +652,14 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         &[&show_i, &ticker_i, &watch_i, &market_i, &hud_i, &sep, &quit_i],
     )?;
 
-    let mut builder = TrayIconBuilder::with_id("poe2lab-tray")
+    let mut builder = TrayIconBuilder::with_id(main_window::TRAY_ID)
         .menu(&menu)
-        .tooltip("PoE2 Lab · 流放实验室 3.0")
+        .show_menu_on_left_click(false)
+        .tooltip("PoE2 Lab · 流放实验室 3.1")
         .on_menu_event(|app, event| {
             let st = app.state::<AppState>();
             match event.id.as_ref() {
-                "tray_show_main" => {
-                    if let Some(w) = app.get_webview_window("main") {
-                        if w.is_visible().unwrap_or(false) {
-                            let _ = w.hide();
-                        } else {
-                            let _ = w.unminimize();
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
-                }
+                "tray_show_main" => main_window::wake(app),
                 "tray_toggle_ticker" => {
                     // Always spawn overlay creation/toggle off the main UI thread on Windows!
                     let app_bg = app.clone();
@@ -678,27 +692,20 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                         let _ = hk_bg.toggle_overlay(&app_bg, "hud_overlay");
                     });
                 }
-                "tray_quit" => {
-                    st.hotkeys.stop();
-                    st.log_watcher.stop();
-                    app.exit(0);
-                }
+                "tray_quit" => exit_desktop(app),
                 _ => {}
             }
         })
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                let app = tray.app_handle();
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.unminimize();
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }
+            ) {
+                main_window::wake(tray.app_handle());
             }
         });
 
@@ -711,6 +718,15 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    let wake_event = match main_window::relaunch::claim_or_wake() {
+        Ok(None) => return,
+        Ok(event) => event,
+        Err(error) => {
+            eprintln!("初始化重复启动唤回失败：{error}");
+            None
+        }
+    };
     let cfg = ConfigStore::new_default();
     let auth = AuthCloudService::new(cfg.clone());
     let market = MarketService::new(cfg.clone());
@@ -730,9 +746,27 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
-        .setup(|app| {
-            let _ = build_tray(app);
+        .on_window_event(|window, event| {
+            // The main X means exit. Hidden overlays otherwise keep the tray
+            // alive after the only restorable main window has been destroyed.
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    exit_desktop(window.app_handle());
+                }
+            }
+        })
+        .setup(move |app| {
+            if let Err(error) = build_tray(app) {
+                eprintln!("托盘初始化失败，收起主窗口时将保留任务栏入口：{error}");
+            }
             let app_handle = app.handle().clone();
+            #[cfg(windows)]
+            if let Some(event) = wake_event {
+                if let Err(error) = main_window::relaunch::listen(app_handle.clone(), event) {
+                    eprintln!("启动主窗口唤回监听失败：{error}");
+                }
+            }
             let st = app.state::<AppState>();
 
             // 1) Start native zero-GIL hotkey engine + foreground ticker guard
@@ -845,7 +879,12 @@ pub fn run() {
             parse_clipboard_item,
             market_suggest_items,
             market_suggest_stats,
+            price_ai::price_ai_preview,
+            price_ai::price_ai_explain,
             execute_market_search,
+            market_tools::match_market_text,
+            market_tools::open_market_portal,
+            trade2_teleport_hideout,
             // Group A: Loot Filter Studio & 5 Female Voice Packs (10 commands)
             engines_bridge::filter_get_metadata,
             engines_bridge::filter_compile_preview,
@@ -868,6 +907,8 @@ pub fn run() {
             engines_bridge::vfx_restore_only,
             // Group C: Client Patch Workshop (8 commands)
             engines_bridge::patch_inspect_game,
+            engines_bridge::local_import::patch_scan_local,
+            engines_bridge::local_import::patch_apply_local,
             engines_bridge::patch_get_presets,
             engines_bridge::patch_apply_bundle,
             engines_bridge::patch_sync_prices_only,

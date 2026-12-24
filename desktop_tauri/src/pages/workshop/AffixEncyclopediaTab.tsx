@@ -5,12 +5,12 @@ import type { AffixFamilySummary, AffixQuery, AffixQueryResponse } from '../../t
 
 const ATTR_VARIANTS: Array<{ id: AffixQuery['attribute_variant']; label: string }> = [
   { id: 'all', label: '全部基底' },
-  { id: 'str', label: '力量 STR' },
-  { id: 'dex', label: '敏捷 DEX' },
-  { id: 'int', label: '智慧 INT' },
-  { id: 'str_dex', label: '力敏 STR/DEX' },
-  { id: 'str_int', label: '力智 STR/INT' },
-  { id: 'dex_int', label: '敏智 DEX/INT' },
+  { id: 'str', label: '力量' },
+  { id: 'dex', label: '敏捷' },
+  { id: 'int', label: '智慧' },
+  { id: 'str_dex', label: '力敏' },
+  { id: 'str_int', label: '力智' },
+  { id: 'dex_int', label: '敏智' },
 ];
 
 const SOURCES: Array<{ id: AffixQuery['source']; label: string }> = [
@@ -30,7 +30,77 @@ const ILVL_BRACKETS: Array<{ id: AffixQuery['ilvl_bracket']; label: string }> = 
   { id: 'lv82_plus', label: '82+' },
 ];
 
+const CATEGORY_CN: Record<string, string> = {
+  Amulets: '项链',
+  Belts: '腰带',
+  Rings: '戒指',
+  Body_Armours_str: '胸甲(力)',
+  Body_Armours_dex: '胸甲(敏)',
+  Body_Armours_int: '胸甲(智)',
+  Body_Armours_str_dex: '胸甲(力敏)',
+  Body_Armours_str_int: '胸甲(力智)',
+  Body_Armours_dex_int: '胸甲(敏智)',
+  Boots_str: '鞋子(力)',
+  Boots_dex: '鞋子(敏)',
+  Boots_int: '鞋子(智)',
+  Boots_str_dex: '鞋子(力敏)',
+  Boots_str_int: '鞋子(力智)',
+  Boots_dex_int: '鞋子(敏智)',
+  Gloves_str: '手套(力)',
+  Gloves_dex: '手套(敏)',
+  Gloves_int: '手套(智)',
+  Gloves_str_dex: '手套(力敏)',
+  Gloves_str_int: '手套(力智)',
+  Gloves_dex_int: '手套(敏智)',
+  Helmets_str: '头盔(力)',
+  Helmets_dex: '头盔(敏)',
+  Helmets_int: '头盔(智)',
+  Helmets_str_dex: '头盔(力敏)',
+  Helmets_str_int: '头盔(力智)',
+  Helmets_dex_int: '头盔(敏智)',
+  Shields_str: '盾牌(力)',
+  Shields_str_dex: '盾牌(力敏)',
+  Shields_str_int: '盾牌(力智)',
+  Bucklers: '轻盾',
+  Foci: '法器',
+  Quivers: '箭袋',
+  Bows: '弓类',
+  Crossbows: '战弩',
+  Daggers: '匕首',
+  One_Hand_Maces: '单手锤',
+  One_Hand_Swords: '单手剑',
+  Two_Hand_Maces: '双手锤',
+  Two_Hand_Swords: '双手剑',
+  Quarterstaves: '节杖',
+  Sceptres: '权杖',
+  Spears: '战矛',
+  Staves: '长杖',
+  Talismans: '魔符',
+  Traps: '陷阱',
+  Wands: '法杖',
+  Charms: '咒符',
+  Life_Flasks: '生命药剂',
+  Mana_Flasks: '魔力药剂',
+  Waystones: '引路石',
+  Jewels: '珠宝',
+};
+
+function formatCategoryCn(raw: string): string {
+  if (!raw) return '装备';
+  if (CATEGORY_CN[raw]) return CATEGORY_CN[raw];
+  return raw
+    .replace(/\(str_dex\)/gi, '(力敏)')
+    .replace(/\(str_int\)/gi, '(力智)')
+    .replace(/\(dex_int\)/gi, '(敏智)')
+    .replace(/\(str\)/gi, '(力)')
+    .replace(/\(dex\)/gi, '(敏)')
+    .replace(/\(int\)/gi, '(智)');
+}
+
 const TAG_CN: Record<string, string> = {
+  amanamu: '阿玛纳姆(深渊)',
+  kurgal: '库尔加(深渊)',
+  ulaman: '乌拉曼(深渊)',
   fire: '火焰',
   cold: '冰霜',
   lightning: '闪电',
@@ -46,6 +116,16 @@ const TAG_CN: Record<string, string> = {
   resistance: '抗性',
   damage: '伤害',
   projectile: '投射物',
+  defence: '防御',
+  armour: '护甲',
+  evasion: '闪避',
+  energy_shield: '能量护盾',
+  elemental: '元素',
+  ailment: '异常状态',
+  attribute: '属性',
+  minion: '召唤生物',
+  curse: '诅咒',
+  aura: '光环',
 };
 
 function poeTagClass(tag: string): string {
@@ -128,8 +208,13 @@ export function AffixEncyclopediaTab() {
   }
 
   async function handleExportColor(fam: AffixFamilySummary) {
-    const res = await api.affixExportColor(fam.family_id, exportColor);
-    pushToast(res?.message || `已将词缀「${fam.mod_family}」加入自定义词缀染色清单 (${exportColor})！`, 'ok');
+    try {
+      const res = await api.affixExportColor(fam.family_id, exportColor);
+      if (res?.ok === false) throw new Error(res.error || '添加词缀失败。');
+      pushToast(res?.message || `已加入高价值词缀：${fam.top_tier_text}。可在补丁页设置数值门槛。`, 'ok');
+    } catch (err) {
+      pushToast(String(err), 'err');
+    }
   }
 
   return (
@@ -140,21 +225,21 @@ export function AffixEncyclopediaTab() {
           <input
             class="input"
             style={{ flex: 1, minWidth: 220 }}
-            placeholder="搜索 PoE2 1.0 词缀文本或家族名（如 移动速度 / 投射物 / 最大生命 / 精魂）..."
+            placeholder="搜索 1.0 词缀文本或关键词（如 移动速度 / 投射物 / 最大生命 / 精魂）..."
             value={searchDraft}
             onInput={(e) => setSearchDraft((e.target as HTMLInputElement).value)}
           />
           <select
             class="select"
-            style={{ width: 148 }}
+            style={{ width: 136 }}
             value={query.affix_type || ''}
             onChange={(e) =>
               setQuery((q) => ({ ...q, affix_type: (e.target as HTMLSelectElement).value || null }))
             }
           >
             <option value="">前缀 + 后缀</option>
-            <option value="prefix">仅前缀 (Prefix)</option>
-            <option value="suffix">仅后缀 (Suffix)</option>
+            <option value="prefix">仅前缀</option>
+            <option value="suffix">仅后缀</option>
           </select>
           <select
             class="select"
@@ -188,7 +273,7 @@ export function AffixEncyclopediaTab() {
               class={`chip ${query.category === cat ? 'active' : ''}`}
               onClick={() => setQuery((q) => ({ ...q, category: q.category === cat ? null : cat }))}
             >
-              {cat}
+              {formatCategoryCn(cat)}
             </button>
           ))}
         </div>
@@ -284,9 +369,9 @@ export function AffixEncyclopediaTab() {
                   </div>
                   <div class="choice-desc" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                     <span>
-                      {fam.category} · {fam.affix_type === 'prefix' ? '前缀' : '后缀'} · T1–T{fam.tier_count}
+                      {formatCategoryCn(fam.category)} · {fam.affix_type === 'prefix' ? '前缀' : '后缀'} · T1–T{fam.tier_count}
                     </span>
-                    <span class="tabular">iLvl {fam.min_ilvl}–{fam.max_ilvl}</span>
+                    <span class="tabular">物等 {fam.min_ilvl}–{fam.max_ilvl}</span>
                   </div>
                 </button>
               );
@@ -310,9 +395,8 @@ export function AffixEncyclopediaTab() {
               <div class="panel-head">
                 <div>
                   <h3 class="panel-title">{selectedFamily.top_tier_text}</h3>
-                  <p class="panel-sub">
-                    {selectedFamily.category} · {selectedFamily.affix_type === 'prefix' ? '前缀' : '后缀'} · 家族{' '}
-                    <code class="mono">{selectedFamily.mod_family}</code>
+                  <p class="panel-sub" title={`词缀族编号：${selectedFamily.mod_family}`}>
+                    {formatCategoryCn(selectedFamily.category)} · {selectedFamily.affix_type === 'prefix' ? '前缀' : '后缀'} · 共 T1–T{selectedFamily.tier_count} 阶 · 总权重 {selectedFamily.total_weight.toLocaleString()}
                   </p>
                 </div>
               </div>
@@ -336,7 +420,7 @@ export function AffixEncyclopediaTab() {
                   class="btn btn-cyan btn-sm"
                   onClick={() => handleExportColor(selectedFamily)}
                 >
-                  加入词缀染色
+                  加入高价值词缀
                 </button>
               </div>
 

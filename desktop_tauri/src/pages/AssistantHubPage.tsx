@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, EXPEDITION_33_RUNES } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
+import { marketInfo, matchesName, quoteInfo } from '../state/realmMarket';
 import { formatDuration, formatShortPrice, SectionHeader, SegmentedControl, ToggleSwitch } from '../components/UiKit';
 import { IconRefresh, IconTarget, IconZap } from '../components/Icons';
 import type { RuneAdvisorReport } from '../types/ipc';
@@ -21,7 +22,7 @@ const BD_AVOID_OPTIONS: Array<{ tag: string; label: string }> = [
 ];
 
 export function AssistantHubPage() {
-  const { config, market, logSnapshot, expeditionPlan, patchConfig, refreshMarket, pushToast } = useAppStore();
+  const { config, market, logSnapshot, expeditionPlan, patchConfig, refreshMarket, refreshingMarket, pushToast } = useAppStore();
 
   // Watchlist group & search state
   const [activeGroupId, setActiveGroupId] = useState(config?.live_price_watchlist?.groups?.[0]?.id || 'currency');
@@ -233,8 +234,8 @@ export function AssistantHubPage() {
             <button type="button" class="btn btn-sm" onClick={() => api.toggleOverlayWindow('watchlist_overlay')}>
               唤出 Alt+M 行情看板
             </button>
-            <button type="button" class="btn btn-sm btn-primary" onClick={() => refreshMarket(true)}>
-              <IconRefresh size={13} /> 立即刷新行情
+            <button type="button" class="btn btn-sm btn-primary" disabled={!config || refreshingMarket} onClick={() => refreshMarket(true)}>
+              <IconRefresh size={13} /> {refreshingMarket ? '刷新中…' : '立即刷新行情'}
             </button>
           </div>
         </div>
@@ -298,21 +299,21 @@ export function AssistantHubPage() {
                 <thead>
                   <tr>
                     <th>物品</th>
-                    <th>实时参考价</th>
+                    <th>参考价</th>
                     <th style={{ textAlign: 'right' }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(activeGroup?.items || []).map((nameEn) => {
-                    const row = allItems.find((i) => i.name_en === nameEn || i.name_cn === nameEn);
+                    const row = allItems.find((i) => matchesName(i, nameEn));
                     const inTicker = ticker?.pinned_items.includes(nameEn);
                     return (
                       <tr key={nameEn}>
                         <td>
                           <div style={{ fontWeight: 600 }}>{row?.name_cn || nameEn}</div>
                         </td>
-                        <td class="tabular" style={{ color: 'var(--gold)' }}>
-                          {row ? formatShortPrice(row) : '--'}
+                        <td class="tabular" title={quoteInfo(row)} style={{ color: 'var(--gold)' }}>
+                          {row ? formatShortPrice(row) : '--'}{row?.stale && '（旧）'}
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           <button
@@ -480,7 +481,7 @@ export function AssistantHubPage() {
             </label>
           </div>
           <div class="tabular" style={{ fontSize: 12, color: 'var(--text-3)' }}>
-            上次更新：{market?.updated_at || '--'} · 共载入 {market?.item_count ?? 0} 条行情
+            {marketInfo(market)}{market?.available && ` · 共载入 ${market.item_count} 条行情`}
           </div>
         </div>
       </section>

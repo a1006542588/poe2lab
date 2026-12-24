@@ -117,21 +117,5 @@ async function init() {
   if (wantRegister && !CURRENT_USER && typeof openAuthModal === "function") {
     setTimeout(() => openAuthModal("register"), 160);
   }
-  // Dynamically sync live desktop release version (v3.x.x) into topbar, sidebar & home hero banner
-  fetch("/api/workshop/desktop_info")
-    .then(r => r.json())
-    .then(info => {
-      const v = String(info?.version || "").trim();
-      if (!v) return;
-      const topVer = document.getElementById("topbar-desktop-ver");
-      if (topVer) topVer.textContent = "v" + v;
-      const sideVer = document.getElementById("sidebar-desktop-ver");
-      if (sideVer) sideVer.textContent = "v" + v + " · 免费";
-      const heroVer = document.getElementById("hero-desktop-ver");
-      if (heroVer) heroVer.textContent = "🔥 纯 Rust 架构 · v" + v;
-      const heroDl = document.getElementById("hero-dl-ver");
-      if (heroDl) heroDl.textContent = "下载 Windows 安装包 (v" + v + ")";
-    })
-    .catch(() => {});
   setInterval(updateCarryTreeChip, 1500);
 }

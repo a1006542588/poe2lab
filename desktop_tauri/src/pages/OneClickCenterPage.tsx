@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import {
   api,
-  buildDefaultTiersForTheme,
+  isTauriRuntime,
   FILTER_PRESETS_DEFAULT,
   FILTER_THEMES_DEFAULT,
-  VOICE_PACKS_DEFAULT,
+  patchGameDir,
 } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
+import { hasRates } from '../state/realmMarket';
+import { RestoreButton, usePatchConfirmation } from '../components/PatchConfirmation';
 import { LootGroundPreview } from '../components/LootGroundPreview';
+import { FilterTierPicker } from '../components/FilterTierPicker';
+import { isVoicePack, useFilterAppearance } from './workshop/filterAppearance';
 import { SectionHeader, SegmentedControl, ToggleSwitch } from '../components/UiKit';
-import { IconCheck, IconRocket, IconVolume, IconZap } from '../components/Icons';
+import { IconCheck, IconRocket, IconZap } from '../components/Icons';
 import type {
   BoxSizePreset,
   FilterPresetId,
@@ -87,10 +91,8 @@ export function OneClickCenterPage() {
   const { config, market, hotkeyStats, patchProgress, patchConfig, pushToast, setActiveNav, setWorkshopTab } = useAppStore();
 
   const realm = config?.realm === 'cn' ? 'cn' : 'global';
-  const activeGameDir =
-    realm === 'cn'
-      ? config?.poe2_game_dir_cn || config?.poe2_game_dir || ''
-      : config?.poe2_game_dir_global || config?.poe2_game_dir || '';
+  const activeGameDir = patchGameDir(config, realm);
+  const { runPatch, stage, confirmation } = usePatchConfirmation(`${realm}:${activeGameDir}`);
 
   // Card 1: Patch state
   const [patchPreset, setPatchPreset] = useState<'standard_full' | 'zh_only' | 'cn_zero_rename_v3'>(
@@ -99,26 +101,21 @@ export function OneClickCenterPage() {
   const [patchBusy, setPatchBusy] = useState(false);
   const [inspectMsg, setInspectMsg] = useState('');
   const [patchAlert, setPatchAlert] = useState<{
-    kind: 'ok' | 'warn' | 'err';
+    kind: 'ok' | 'err';
     title: string;
     detail: string;
     suggestion?: string;
-    conflictRequired?: boolean;
-    thirdPartyBundles?: string[];
   } | null>(null);
   const [detectedClientLabel, setDetectedClientLabel] = useState('');
 
-  // Card 2: Filter & 5 Female Voices state
-  const [filterPreset, setFilterPreset] = useState<FilterPresetId>(
-    (config?.filter_preset_id as FilterPresetId) || 'speed_farm',
-  );
-  const [filterTheme, setFilterTheme] = useState<FilterThemeId>(
-    (config?.filter_theme_id as FilterThemeId) || 'obsidian_gold',
-  );
-  const [boxSize, setBoxSize] = useState<BoxSizePreset>('standard');
-  const [iconStrategy, setIconStrategy] = useState<IconStrategy>('all');
-  const [voicePack, setVoicePack] = useState(config?.filter_voice_pack || 'xinglan_sweet');
-  const [filterBusy, setFilterBusy] = useState(false);
+  // Card 2: Shared filter settings, including per-tier icons and audio.
+  const { preset: filterPreset, setPreset: setFilterPreset, appearance, updateAppearance,
+    applyThemeReset, savedConfig } = useFilterAppearance(config);
+  const { theme: filterTheme, box_size_preset: boxSize, icon_strategy: iconStrategy,
+    voice_pack_id: voicePack, tiers: previewTiers } = appearance;
+  const [activeTierKey, setActiveTierKey] = useState('t0_mirror_divine');
+  const [filterAction, setFilterAction] = useState<'install' | 'save' | null>(null);
+  const filterBusy = !!filterAction || !config;
 
   // Card 3: INI Perf state
   const [iniPreset, setIniPreset] = useState<'balanced' | 'high_fps' | 'ultra_potato_juiced'>('high_fps');
@@ -131,107 +128,58 @@ export function OneClickCenterPage() {
     expedition_overlay: false,
   });
 
-  const hydratedRef = useRef(false);
-
   useEffect(() => {
     setPatchPreset(realm === 'cn' ? 'cn_zero_rename_v3' : 'standard_full');
   }, [realm]);
 
   useEffect(() => {
+    setInspectMsg('');
+    setPatchAlert(null);
+    setDetectedClientLabel('');
     if (!activeGameDir.trim()) {
-      setDetectedClientLabel('');
       return;
     }
+    let cancelled = false;
     api
       .classifyGameDir(activeGameDir)
       .then((cls: any) => {
-        if (cls?.launcher_label) {
+        if (!cancelled && cls?.launcher_label) {
           const st = cls.storage_mode === 'ggpk' ? 'Content.ggpk' : cls.storage_mode === 'bundles2' ? 'Bundles2' : '';
           setDetectedClientLabel(st ? `${cls.launcher_label} (${st})` : cls.launcher_label);
         }
       })
       .catch(() => {});
-  }, [activeGameDir]);
+    return () => { cancelled = true; };
+  }, [realm, activeGameDir]);
 
-  useEffect(() => {
-    if (!config || hydratedRef.current) return;
-    hydratedRef.current = true;
-    if (config.filter_preset_id) setFilterPreset(config.filter_preset_id as FilterPresetId);
-    if (config.filter_theme_id) setFilterTheme(config.filter_theme_id as FilterThemeId);
-    if (config.filter_voice_pack) setVoicePack(config.filter_voice_pack);
-  }, [config]);
-
-  const previewTiers = buildDefaultTiersForTheme(filterTheme);
-
-  async function handleInstallPatch(conflictMode?: 'update' | 'overwrite') {
+  async function handleInstallPatch(pricesOnly = false) {
     if (!activeGameDir.trim()) {
       pushToast('请先在顶部「新手引导」或「设置」中选择游戏安装根目录。', 'err');
       return;
     }
     setPatchBusy(true);
     setPatchAlert(null);
+    setInspectMsg('');
     try {
-      const running = await api.checkPoe2Running(activeGameDir);
-      if (running?.running) {
-        const msg = `检测到游戏进程正在运行 (${running.matched_processes.join(', ')})，请先完全关闭游戏再安装补丁。`;
-        setPatchAlert({ kind: 'err', title: '请先退出游戏进程', detail: msg });
-        pushToast(msg, 'err');
-        return;
-      }
-      const opts = {
-        ...(config?.price_patch_options || {}),
-        ...(conflictMode ? { conflict_mode: conflictMode } : {}),
-      };
-      const res: any = await api.patchApplyBundle(activeGameDir, patchPreset, opts);
-      if (res?.ok === false) {
-        const isConflict = Boolean(res?.conflict_required || res?.error_code === 'third_party_conflict');
-        setPatchAlert({
-          kind: isConflict ? 'warn' : 'err',
-          title: isConflict ? '检测到其他第三方补丁冲突' : '补丁安装未成功（详细原因如下）',
-          detail: res?.error || res?.message || '补丁写入失败',
-          suggestion: res?.suggestion,
-          conflictRequired: isConflict,
-          thirdPartyBundles: res?.third_party_bundles || [],
-        });
-        pushToast(res?.error || res?.message || '补丁写入失败', 'err');
-      } else {
-        setPatchAlert({
-          kind: 'ok',
-          title: '补丁安装完成',
-          detail: res?.message || '客户端补丁一键安装完成！',
-        });
-        pushToast(res?.message || '客户端补丁一键安装完成！', 'ok');
-      }
+      const title = pricesOnly ? '刷新物价' : '安装客户端补丁';
+      const res = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · ${title}`, (token) =>
+        pricesOnly
+          ? api.patchSyncPricesOnly(activeGameDir, token)
+          : api.patchApplyBundle(activeGameDir, patchPreset, config?.price_patch_options || {}, token),
+      );
+      if (!res) return;
+      const detail = res.error || res.message || (res.ok ? `${title}完成。` : `${title}失败。`);
+      setPatchAlert({
+        kind: res.ok ? 'ok' : 'err',
+        title: res.ok ? `${title}完成` : `${title}已停止`,
+        detail,
+        suggestion: res.suggestion,
+      });
+      pushToast(detail, res.ok ? 'ok' : 'err');
     } catch (err: any) {
       const msg = String(err);
       setPatchAlert({ kind: 'err', title: '补丁安装异常', detail: msg });
       pushToast(`安装失败：${msg}`, 'err');
-    } finally {
-      setPatchBusy(false);
-    }
-  }
-
-  async function handleSyncPricesOnly() {
-    if (!activeGameDir.trim()) {
-      pushToast('请先设置游戏目录。', 'err');
-      return;
-    }
-    setPatchBusy(true);
-    setPatchAlert(null);
-    try {
-      const res: any = await api.patchSyncPricesOnly(activeGameDir);
-      if (res?.ok === false) {
-        setPatchAlert({
-          kind: 'err',
-          title: '2 秒极速刷价失败',
-          detail: res?.error || res?.message || '刷价失败',
-          suggestion: res?.suggestion,
-        });
-      }
-      pushToast(res?.message || '2 秒极速刷新客户端市价完成！', res?.ok === false ? 'err' : 'ok');
-    } catch (err: any) {
-      setPatchAlert({ kind: 'err', title: '刷价失败', detail: String(err) });
-      pushToast(`刷价失败：${String(err)}`, 'err');
     } finally {
       setPatchBusy(false);
     }
@@ -262,9 +210,14 @@ export function OneClickCenterPage() {
   async function handleRestorePatch() {
     if (!activeGameDir.trim()) return;
     setPatchBusy(true);
+    setPatchAlert(null);
+    setInspectMsg('');
     try {
       const res = await api.patchRestoreGame(activeGameDir, false);
-      pushToast(res?.message || '已无损还原官方原版客户端！', res?.ok === false ? 'err' : 'ok');
+      const ok = res?.ok === true;
+      const detail = res?.error || res?.message || (ok ? '已还原到初始备份。' : '请检查初始备份与游戏文件是否完整。');
+      setPatchAlert({ kind: ok ? 'ok' : 'err', title: ok ? '还原完成' : '还原失败', detail });
+      pushToast(detail, ok ? 'ok' : 'err');
     } catch (err: any) {
       pushToast(`还原失败：${String(err)}`, 'err');
     } finally {
@@ -272,44 +225,31 @@ export function OneClickCenterPage() {
     }
   }
 
-  async function handleInstallFilter() {
-    setFilterBusy(true);
+  async function handleFilter(action: 'install' | 'save') {
+    if (filterBusy) return;
+    if (!isTauriRuntime()) return pushToast('请使用桌面客户端保存或安装过滤器。', 'err');
+    setFilterAction(action);
     try {
-      const appearance = {
-        theme: filterTheme,
-        box_size_preset: boxSize,
-        font_size_offset: 0,
-        font_size_min_floor: filterTheme === 'colorblind_high_contrast' ? 32 : 24,
-        jackpot_boost: 0,
-        icon_strategy: iconStrategy,
-        voice_pack_id: voicePack,
-        sound_volume: 260,
-        compat_price_patch: true,
-        tiers: previewTiers,
-      };
-      await patchConfig({
-        filter_preset_id: filterPreset,
-        filter_theme_id: filterTheme,
-        filter_voice_pack: voicePack,
-        filter_appearance: appearance,
-      });
+      if (action === 'save') {
+        if (await patchConfig(savedConfig)) pushToast('已保存过滤档位、图标和音效。尚未安装到游戏。', 'ok');
+        return;
+      }
       const res = await api.filterInstallToGame({
         request: {
           preset: filterPreset,
           appearance,
-          rates: {
-            divine_to_exalted: market?.d2e ?? 186,
-            divine_to_chaos: market?.d2c ?? 62,
-          },
+          rates: hasRates(market) ? { divine_to_exalted: market.d2e, divine_to_chaos: market.d2c } : undefined,
         },
-        filename: `PoE2Lab_${filterPreset}.filter`,
-        installVoicePack: true,
+        filename: `PoE2Lab_${filterPreset}_${filterTheme}.filter`,
+        installVoicePack: isVoicePack(voicePack) && appearance.sound_volume > 0,
       });
-      pushToast(res?.message || '过滤规则与女声音效已成功装入游戏！', res?.ok === false ? 'err' : 'ok');
+      if (!res?.ok) return pushToast(res?.message || res?.error || '过滤安装失败。', res?.cancelled ? 'info' : 'err');
+      if (!await patchConfig(savedConfig)) return;
+      pushToast(res.message || '过滤器已安装。', 'ok');
     } catch (err: any) {
       pushToast(`过滤安装失败：${String(err)}`, 'err');
     } finally {
-      setFilterBusy(false);
+      setFilterAction(null);
     }
   }
 
@@ -422,6 +362,7 @@ export function OneClickCenterPage() {
 
       {/* CARD 1: Client Patch One-Click Install */}
       <section class="panel panel-gold">
+        {confirmation}
         <div class="panel-head">
           <div>
             <h3 class="panel-title">
@@ -429,16 +370,14 @@ export function OneClickCenterPage() {
               <span>客户端补丁一键安装</span>
             </h3>
             <p class="panel-sub">
-              自动按当前区服（{realm === 'cn' ? '腾讯国服' : '国际服'}）匹配安全写入模式，附带 2 秒纯刷市价与无损原版还原。
+              当前区服：{realm === 'cn' ? '腾讯国服' : '国际服'}。安装和刷价前先检查兼容性，确认后才写入。
             </p>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" class="btn btn-sm" onClick={handleInspectGame}>
+            <button type="button" class="btn btn-sm" onClick={handleInspectGame} disabled={patchBusy}>
               体检目录
             </button>
-            <button type="button" class="btn btn-sm" onClick={handleRestorePatch} disabled={patchBusy}>
-              无损还原原版
-            </button>
+            <RestoreButton key={activeGameDir} onRestore={handleRestorePatch} disabled={patchBusy || !activeGameDir} />
             <button
               type="button"
               class="btn btn-ghost btn-sm"
@@ -447,17 +386,17 @@ export function OneClickCenterPage() {
                 setWorkshopTab('patch');
               }}
             >
-              进阶微调 →
+              导入本地补丁 →
             </button>
           </div>
         </div>
 
-        <div class="grid-3">
+        <div class="grid-2">
           {[
             {
               id: 'standard_full' as const,
               title: '标准全能（物价 + 玩法增强）',
-              desc: '国际服首选：简体汉化 + 5档真彩色物价 + 8碑牌隔离 + 9大终局QOL + 程序化图标。',
+              desc: `${realm === 'global' ? '简体汉化、' : ''}分档物价、碑牌隔离、玩法增强与引路石等级角标。`,
             },
             {
               id: 'zh_only' as const,
@@ -467,13 +406,14 @@ export function OneClickCenterPage() {
             {
               id: 'cn_zero_rename_v3' as const,
               title: '国服零改名查价版',
-              desc: '国服推荐：不改装备原名，Ctrl+D 查价 100% 精准，完整保留图标标价与仅染数值词缀。',
+              desc: '国服推荐：保留装备原名，支持碑牌隔离与词缀数值高亮。',
             },
-          ].map((opt) => (
+          ].filter((opt) => realm === 'cn' ? opt.id !== 'zh_only' : opt.id !== 'cn_zero_rename_v3').map((opt) => (
             <button
               key={opt.id}
               type="button"
               class={`choice-tile ${patchPreset === opt.id ? 'selected' : ''}`}
+              disabled={patchBusy}
               onClick={() => setPatchPreset(opt.id)}
             >
               <div class="choice-title">
@@ -493,16 +433,16 @@ export function OneClickCenterPage() {
             disabled={patchBusy}
           >
             <IconRocket size={16} />
-            {patchBusy ? '正在写入客户端补丁...' : '一键安装补丁'}
+            {stage || '检查并安装补丁'}
           </button>
           <button
             type="button"
             class="btn btn-cyan btn-lg"
-            onClick={handleSyncPricesOnly}
+            onClick={() => handleInstallPatch(true)}
             disabled={patchBusy}
           >
             <IconZap size={15} />
-            2 秒仅刷市价
+            仅刷新物价
           </button>
           <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
             {detectedClientLabel && (
@@ -516,7 +456,7 @@ export function OneClickCenterPage() {
           </div>
         </div>
 
-        {patchProgress && (
+        {patchBusy && patchProgress && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-2)' }}>
               <span>{patchProgress.message}</span>
@@ -530,13 +470,7 @@ export function OneClickCenterPage() {
 
         {patchAlert && (
           <div
-            class={`notice ${
-              patchAlert.kind === 'ok'
-                ? 'notice-ok'
-                : patchAlert.kind === 'warn'
-                ? 'notice-warn'
-                : 'notice-danger'
-            }`}
+            class={`notice ${patchAlert.kind === 'ok' ? 'notice-ok' : 'notice-danger'}`}
             style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
           >
             <div>
@@ -545,31 +479,6 @@ export function OneClickCenterPage() {
             </div>
             {patchAlert.suggestion && (
               <div style={{ fontSize: 12, opacity: 0.92 }}>处理建议：{patchAlert.suggestion}</div>
-            )}
-            {patchAlert.thirdPartyBundles && patchAlert.thirdPartyBundles.length > 0 && (
-              <div class="mono" style={{ fontSize: 11.5, opacity: 0.85 }}>
-                检测到的第三方资源包：{patchAlert.thirdPartyBundles.slice(0, 6).join(', ')}
-              </div>
-            )}
-            {patchAlert.conflictRequired && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-primary"
-                  disabled={patchBusy}
-                  onClick={() => handleInstallPatch('update')}
-                >
-                  兼容叠加安装（保留原第三方补丁）
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-danger"
-                  disabled={patchBusy}
-                  onClick={() => handleInstallPatch('overwrite')}
-                >
-                  纯净覆盖重建（剥离第三方冲突）
-                </button>
-              </div>
             )}
           </div>
         )}
@@ -585,14 +494,15 @@ export function OneClickCenterPage() {
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h3 class="panel-title">官方掉落过滤 & 5 套原创女声音效一键装</h3>
+            <h3 class="panel-title">掉落过滤 · 小地图图标与提示音</h3>
             <p class="panel-sub">
-              8 套 PoE2 1.0 直用过滤档位 × 6 套视觉配色 × 5 套原创女声（共 560 条音频），下方所见即游戏地面实景。
+              选择过滤严格度和主题，再按掉落档位调整图标和提示音。保存设置后，安装到游戏才会生效。
             </p>
           </div>
           <button
             type="button"
             class="btn btn-ghost btn-sm"
+            disabled={filterBusy}
             onClick={() => {
               setActiveNav('workshop');
               setWorkshopTab('filter');
@@ -602,7 +512,7 @@ export function OneClickCenterPage() {
           </button>
         </div>
 
-        <div class="grid-2">
+        <fieldset class="grid-2" disabled={filterBusy} style={{ minWidth: 0, padding: 0, margin: 0, border: 0 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div class="field">
               <label class="field-label">1. 选择过滤严格度（8 套直用）</label>
@@ -630,10 +540,7 @@ export function OneClickCenterPage() {
                       type="button"
                       class={`choice-tile ${filterTheme === t.id ? 'selected' : ''}`}
                       style={{ padding: '8px 10px' }}
-                      onClick={() => {
-                        setFilterTheme(t.id);
-                        if (t.id === 'colorblind_high_contrast') setBoxSize('comfort_large');
-                      }}
+                      onClick={() => { if (filterTheme !== t.id) applyThemeReset(t.id); }}
                     >
                       <div style={{ display: 'flex', gap: 4, marginBottom: 5 }}>
                         {sw.map((hex) => (
@@ -661,7 +568,7 @@ export function OneClickCenterPage() {
                 <label class="field-label">3. 掉落框体大小</label>
                 <SegmentedControl<BoxSizePreset>
                   value={boxSize}
-                  onChange={setBoxSize}
+                  onChange={v => updateAppearance({ box_size_preset: v })}
                   options={[
                     { value: 'compact', label: '紧凑' },
                     { value: 'standard', label: '标准' },
@@ -675,7 +582,7 @@ export function OneClickCenterPage() {
                 <label class="field-label">4. 小地图图标策略</label>
                 <SegmentedControl<IconStrategy>
                   value={iconStrategy}
-                  onChange={setIconStrategy}
+                  onChange={v => updateAppearance({ icon_strategy: v })}
                   options={[
                     { value: 'all', label: '全开' },
                     { value: 'mid_high', label: '中高价' },
@@ -688,59 +595,35 @@ export function OneClickCenterPage() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div class="field-label">5. 原创女声音效包（点击右侧试听神圣石播报）</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {VOICE_PACKS_DEFAULT.map((vp) => (
-                <div
-                  key={vp.id}
-                  class={`choice-tile ${voicePack === vp.id ? 'selected' : ''}`}
-                  style={{
-                    padding: '8px 11px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                  }}
-                  onClick={() => setVoicePack(vp.id)}
-                >
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{vp.name}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{vp.style_desc}</div>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      api.filterAuditionVoiceCue(vp.id, 'poe2lab_divine');
-                      pushToast(`正在试听「${vp.short_name || vp.name}」神圣石掉落播报`, 'info');
-                    }}
-                  >
-                    <IconVolume size={13} /> 试听
-                  </button>
-                </div>
-              ))}
-            </div>
+            <div class="field-label">5. 分档图标与音效</div>
+            <FilterTierPicker appearance={appearance} updateAppearance={updateAppearance}
+              tierKey={activeTierKey} onSelectTier={setActiveTierKey} />
           </div>
-        </div>
+        </fieldset>
 
         {/* Live PoE2 Ground Drop Preview */}
         <div class="field">
           <div class="field-label">
             <span>暗黑游戏地面实时掉落框预览</span>
-            <span style={{ color: 'var(--text-3)' }}>实时反映主题色、框体大小、图标与光柱效果</span>
+            <span style={{ color: 'var(--text-3)' }}>点击任意掉落框，编辑该档图标与音效</span>
           </div>
-          <LootGroundPreview tiers={previewTiers} boxSize={boxSize} iconStrategy={iconStrategy} compact />
+          <LootGroundPreview tiers={previewTiers} boxSize={boxSize} iconStrategy={iconStrategy}
+            fontOffset={appearance.font_size_offset} jackpotBoost={appearance.jackpot_boost}
+            fontFloor={appearance.font_size_min_floor} selectedTierKey={activeTierKey}
+            onSelectTier={filterBusy ? undefined : setActiveTierKey} />
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'flex-end' }}>
+          <button type="button" class="btn" disabled={filterBusy} onClick={() => handleFilter('save')}>
+            {filterAction === 'save' ? '保存中…' : '仅保存过滤设置'}
+          </button>
           <button
             type="button"
             class="btn btn-primary btn-lg"
-            onClick={handleInstallFilter}
+            onClick={() => handleFilter('install')}
             disabled={filterBusy}
           >
-            {filterBusy ? '正在编译并部署过滤与语音...' : '一键装入游戏（含所选女声音效）'}
+            {filterAction === 'install' ? '正在安装过滤器…' : '安装过滤器并保存设置'}
           </button>
         </div>
       </section>

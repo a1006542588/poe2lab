@@ -2602,13 +2602,47 @@
   /* ========================================================================
      TAB 0: 流放实验室桌面悬浮版（国际服 + 腾讯国服二合一 · 免 GitHub 本站直链下载）
      ======================================================================== */
+  const DESKTOP_FALLBACK_VERSION = "3.1.0";
   let DESKTOP_PKG_INFO = null;
+  let desktopInfoLoading = false;
+
+  function desktopAssetUrl(url, version) {
+    // 只给本站固定文件名加版本，保留接口可能返回的自定义地址及查询参数。
+    return /^\/downloads\/PoE2Lab_Overlay_(Setup\.exe|Win64\.zip)$/.test(url)
+      ? `${url}?v=${encodeURIComponent(version)}` : url;
+  }
+
+  function syncDesktopLabels(version) {
+    const series = "v" + version.split(".").slice(0, 2).join(".");
+    for (const el of document.querySelectorAll("#topbar-desktop-ver, #sidebar-desktop-ver, #hero-desktop-ver, .dhb-title, .dhb-more-btn")) {
+      el.textContent = el.textContent.replace(/v\d+\.\d+(\.\d+)?/, series);
+    }
+    for (const el of document.querySelectorAll("#topbar-desktop-btn, .sidebar-desktop-card")) {
+      el.title = el.title.replace(/v\d+\.\d+(\.\d+)?/, series);
+    }
+    const heroDl = document.getElementById("hero-dl-ver");
+    if (heroDl) heroDl.textContent = `下载 Windows 安装包 (v${version})`;
+    const link = document.querySelector(".dhb-dl-btn");
+    if (link) link.href = desktopAssetUrl("/downloads/PoE2Lab_Overlay_Setup.exe", version);
+  }
 
   async function loadDesktopPkgInfo() {
+    if (desktopInfoLoading) return;
+    desktopInfoLoading = true;
     try {
-      DESKTOP_PKG_INFO = await fetch("/api/workshop/desktop_info").then(r => r.json());
+      const response = await fetch("/api/workshop/desktop_info", { cache: "no-store" });
+      if (!response.ok) return;
+      const info = await response.json();
+      const version = String(info?.version || "").trim().replace(/^v/i, "");
+      if (!/^\d+\.\d+(\.\d+)?$/.test(version)) return;
+      DESKTOP_PKG_INFO = { ...info, version: version.split(".").length === 2 ? `${version}.0` : version };
+      syncDesktopLabels(DESKTOP_PKG_INFO.version);
       renderDesktopStudio();
-    } catch {}
+    } catch {
+      // 离线时保留首屏默认版本或上次成功获取的版本。
+    } finally {
+      desktopInfoLoading = false;
+    }
   }
 
   function renderDesktopStudio() {
@@ -2617,10 +2651,13 @@
     const pkg = DESKTOP_PKG_INFO || {};
     const ready = Boolean(pkg.available);
     const hasSetup = pkg.setup_available !== false;
-    const primaryUrl = hasSetup ? (pkg.setup_url || "/downloads/PoE2Lab_Overlay_Setup.exe") : (pkg.download_url || "/downloads/PoE2Lab_Overlay_Win64.zip");
+    const version = pkg.version || DESKTOP_FALLBACK_VERSION;
+    const series = esc(version.split(".").slice(0, 2).join("."));
+    const primaryUrl = desktopAssetUrl(hasSetup ? (pkg.setup_url || "/downloads/PoE2Lab_Overlay_Setup.exe") : (pkg.download_url || "/downloads/PoE2Lab_Overlay_Win64.zip"), version);
+    const zipUrl = desktopAssetUrl(pkg.zip_url || "/downloads/PoE2Lab_Overlay_Win64.zip", version);
     const primaryFile = hasSetup ? (pkg.setup_filename || "PoE2Lab_Overlay_Setup.exe") : (pkg.filename || "PoE2Lab_Overlay_Win64.zip");
     const primarySize = hasSetup ? (pkg.setup_size_mb || pkg.size_mb || "") : (pkg.size_mb || "");
-    const verText = esc(pkg.version || "3.0.4");
+    const verText = esc(version);
     const metaLine = ready
       ? `版本 v${verText} · Windows 10/11 64位纯 Rust (Tauri v2) 官方安装包（零 Python 秒开 · 支持应用内一键自动升级）· 体积 ${esc(primarySize)} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 ${esc(pkg.sha256_short || "")}`
       : `Windows 10/11 64位纯 Rust 官方安装包 · 国际服 + 腾讯国服二合一 · 支持应用内一键自动升级`;
@@ -2650,11 +2687,11 @@
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <span class="wk-tag wk-tag-safe">100% 官方合规 · 零内存读取</span>
                 <span class="wk-tag wk-tag-cyan">国际服 Global + 腾讯国服 CN 二合一</span>
-                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">v3.0 纯 Rust 原生重构 · Tauri v2</span>
+                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">v${series} 纯 Rust 原生重构 · Tauri v2</span>
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 v${verText} · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                <strong>v3.0 纯 Rust 原生架构全面重构</strong>：彻底告别 Python 运行库，<strong>秒开启动、零卡顿、低内存</strong>；重塑「一键安装中心」与「6 大进阶自定义工坊」分家布局，内置 <strong>3 步新手引导</strong>与<strong>一键官方弹窗自动提取 POESESSID</strong>，集成 <strong>8 套直用掉落过滤 × 6 套配色 × 5 套原创女声 (560 条音频)</strong>、自定义字体与动态繁转简、<strong>实时物价双浮窗</strong>（常驻透明条 + <kbd>Alt+M</kbd> 行情看板）、<strong>先祖炸坟最优顺序 &amp; 33 符文顾问</strong>、<kbd>Alt+S</kbd> 中文市集、<kbd>Ctrl+K</kbd> 19,940 离线词缀百科，并支持<strong>顶栏/左下角一键自动检测并静默覆盖升级</strong>！
+                <strong>v${series} 纯 Rust 原生架构全面重构</strong>：彻底告别 Python 运行库，<strong>秒开启动、零卡顿、低内存</strong>；重塑「一键安装中心」与「6 大进阶自定义工坊」分家布局，内置 <strong>3 步新手引导</strong>与<strong>一键官方弹窗自动提取 POESESSID</strong>，集成 <strong>8 套直用掉落过滤 × 6 套配色 × 5 套原创女声 (560 条音频)</strong>、自定义字体与动态繁转简、<strong>实时物价双浮窗</strong>（常驻透明条 + <kbd>Alt+M</kbd> 行情看板）、<strong>先祖炸坟最优顺序 &amp; 33 符文顾问</strong>、<kbd>Alt+S</kbd> 中文市集、<kbd>Ctrl+K</kbd> 19,940 离线词缀百科，并支持<strong>顶栏/左下角一键自动检测并静默覆盖升级</strong>！
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
@@ -2663,7 +2700,7 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 下载 Windows 安装包 (v${verText})
               </a>
-              <a class="btn btn-gold-outline" href="${esc(pkg.zip_url || "/downloads/PoE2Lab_Overlay_Win64.zip")}" download="PoE2Lab_Overlay_Win64.zip" style="padding:7px 14px;font-size:12px;text-align:center;text-decoration:none">
+              <a class="btn btn-gold-outline" href="${esc(zipUrl)}" download="PoE2Lab_Overlay_Win64.zip" style="padding:7px 14px;font-size:12px;text-align:center;text-decoration:none">
                 便携绿色版 (.zip${pkg.zip_size_mb ? " · " + esc(pkg.zip_size_mb) : ""})
               </a>
               <div style="font-size:11.5px;color:var(--muted);text-align:center">纯 Rust 原生 · 免管理员安装 · 应用内一键自动升级</div>
@@ -2973,4 +3010,6 @@
     copyRaw,
     toast,
   };
+  // 首页与工坊共用一份版本信息，直接进入工坊时合并并发请求。
+  loadDesktopPkgInfo();
 })();
