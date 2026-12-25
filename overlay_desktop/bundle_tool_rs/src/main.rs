@@ -11,6 +11,9 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
+mod install;
+use install::vfx_restore::cmd_restore_vfx;
+
 const BUNDLE_HEADER_SIZE: usize = 60;
 const CHUNK_SIZE: usize = 262_144; // 256 KB
 const COMPRESSOR_KRAKEN: i32 = 8;
@@ -60,7 +63,7 @@ fn is_vfx_bundle(name: &str) -> bool {
 
 #[inline]
 fn is_any_custom_bundle(name: &str) -> bool {
-    is_price_bundle(name) || is_zh_bundle(name) || is_vfx_bundle(name)
+    is_price_bundle(name) || is_zh_bundle(name) || is_vfx_bundle(name) || name == install::LAYER
 }
 
 /// Returns true if `name` follows official GGG / Tencent PoE2 bundle naming conventions.
@@ -2524,11 +2527,15 @@ struct BackupManifest {
     // Third orthogonal VFX / Performance Optimization slot (100% backwards-compatible)
     #[serde(default)]
     vfx_patched_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    vfx_bundle_sha256: String,
     // Standalone Content.ggpk post-ZH base snapshot (prevents tail bloat on repeated --merge / --preserve-zh)
     #[serde(default)]
     ggpk_zh_base_root_offset: u64,
     #[serde(default)]
     ggpk_zh_base_file_size: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    ggpk_zh_base_index_sha256: String,
     // Official GGPK header hashes preserved across patches so Standalone PathOfExile.exe never reverts (v2.7.7+)
     #[serde(default)]
     ggpk_orig_root_hash: String,
@@ -2547,11 +2554,16 @@ struct BackupManifest {
     glossary_sha256: String,
     #[serde(default)]
     third_party_base: bool,
+    // Files explicitly imported through the local patch importer remain
+    // user-owned even if their physical owner is our normal price slot.
+    #[serde(default)]
+    imported_files: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone)]
 struct PatchMetaArgs {
-    conflict_mode: String, // "" | "update" | "overwrite"
+    conflict_mode: String, // "" | "update" | "overwrite" | "snapshot" | "external" | "import"
+    join_last: bool,
     patch_engine_version: String,
     app_version: String,
     glossary_sha256: String,
@@ -2832,6 +2844,7 @@ fn is_target_price_path(p: &str) -> bool {
 
 fn known_price_probe_paths() -> Vec<String> {
     let mut paths: Vec<String> = Vec::with_capacity(260);
+    paths.push("art/2dart/fonts/poe2lab_custom.ttf".into());
     for lang in ["", "simplified chinese/", "traditional chinese/"] {
         for tbl in [
             "baseitemtypes.datc64",
@@ -2982,7 +2995,12 @@ fn cmd_inspect(
             }
         }
     }
-    let has_custom_bundle = has_price_bundle || has_zh_bundle || has_vfx_bundle;
+    let has_layer = scan.bundles.iter().any(|b| b.name == install::LAYER);
+    let has_custom_bundle = has_price_bundle || has_zh_bundle || has_vfx_bundle || has_layer;
+    let clean = if has_custom_bundle && !fast_mode && !has_layer {
+        install::baseline(&client, backup_dir, &scan.bundles, &probe_paths).ok()
+    } else { None };
+    let changed = clean.as_ref().map(|base| install::changes(&scan, base, &probe_paths)).unwrap_or_default();
 
     let manifest = load_manifest(backup_dir);
     let backup_exists = backup_dir.join("orig_index.bin").is_file();
@@ -3065,6 +3083,12 @@ fn cmd_inspect(
         "index_sha256": cur_sha,
         "orig_index_sha256": orig_index_sha,
         "is_patched": has_custom_bundle,
+        "patch_protocol": 32,
+        "has_layer": has_layer,
+        "can_undo": install::can_undo(&client, backup_dir, &cur_sha),
+        "interrupted": backup_dir.join("applying32.json").is_file(),
+        "verified_base": clean.is_some(),
+        "changed_paths": changed,
         "is_price_patched": has_price_bundle,
         "is_zh_patched": has_zh_bundle,
         "is_vfx_patched": has_vfx_bundle,
@@ -3254,48 +3278,6 @@ fn normalize_vpath(p: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn force_rollback_to_original(
-    client: &ClientKind,
-    backup_dir: &Path,
-    expected_orig_sha: &str,
-    ggpk_orig_root_offset: u64,
-    ggpk_orig_file_size: u64,
-) {
-    match client {
-        ClientKind::Bundles2(b2_dir) => {
-            let bak_path = backup_dir.join("orig_index.bin");
-            if let Ok(orig_bytes) = fs::read(&bak_path) {
-                if expected_orig_sha.is_empty() || sha256_hex(&orig_bytes) == expected_orig_sha {
-                    let _ = atomic_write_file(&b2_dir.join("_.index.bin"), &orig_bytes);
-                }
-            }
-            remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
-            remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
-            remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
-        }
-        ClientKind::Ggpk(ggpk_path) => {
-            let _ = reset_ggpk_to_original(ggpk_path, ggpk_orig_root_offset, ggpk_orig_file_size);
-        }
-    }
-    if let Some(mut m) = load_manifest(backup_dir) {
-        m.patched_index_sha256.clear();
-        m.patched_files.clear();
-        m.zh_patched_files.clear();
-        m.zh_mode.clear();
-        m.zh_slot.clear();
-        m.zh_font.clear();
-        m.zh_keep_en_item_names = false;
-        m.vfx_patched_files.clear();
-        m.ggpk_zh_base_root_offset = 0;
-        m.ggpk_zh_base_file_size = 0;
-        m.ggpk_orig_root_hash.clear();
-        m.ggpk_orig_b2_hash.clear();
-        m.ggpk_orig_content_hash.clear();
-        m.ggpk_orig_idx_hash.clear();
-        let _ = save_manifest(backup_dir, &m);
-    }
-}
-
 fn cmd_apply(
     game_dir: &Path,
     stage_dir: &Path,
@@ -3324,6 +3306,18 @@ fn cmd_apply(
         ));
     }
     let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    let layer = meta_args.conflict_mode == "snapshot";
+    if cur_idx.bundles.iter().any(|b| b.name == install::LAYER) {
+        return Err("请先撤销独立叠加层，保留已有补丁后再安装。".into());
+    }
+    if layer {
+        if merge_mode || meta_args.expected_index_sha.is_empty() {
+            return Err("独立叠加需要有效的预检结果。".into());
+        }
+        install::validate_layer(&client, &cur_idx, &staged)?;
+    } else if meta_args.conflict_mode == "overwrite" {
+        install::baseline(&client, backup_dir, &cur_idx.bundles, &[])?;
+    }
     let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
     let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
     let cur_has_vfx = cur_idx.bundles.iter().any(|b| is_vfx_bundle(&b.name));
@@ -3331,6 +3325,7 @@ fn cmd_apply(
     let (tp_bundles_found, _) = detect_third_party_artifacts(game_dir, &cur_idx.bundles);
 
     let custom_name = match client {
+        ClientKind::Bundles2(_) if layer => install::LAYER,
         ClientKind::Bundles2(_) => CUSTOM_BUNDLE_REL_BUNDLES2,
         ClientKind::Ggpk(_) => CUSTOM_BUNDLE_REL_GGPK,
     };
@@ -3340,7 +3335,9 @@ fn cmd_apply(
     let pending_bak_path = backup_dir.join("orig_index.bin.pending");
     let _ = fs::remove_file(&pending_bak_path);
 
-    let cmode = meta_args.conflict_mode.as_str();
+    let is_import = meta_args.conflict_mode == "import";
+    let external_base = meta_args.conflict_mode == "external";
+    let cmode = if is_import || external_base { "update" } else { meta_args.conflict_mode.as_str() };
 
     // Resolve target BundleIndex without redundant 178MB Oodle decompressions or double RAM!
     // Safety invariant: NEVER overwrite orig_index.bin with an already-patched index; commit new orig_index.bin atomically right before live write!
@@ -3353,19 +3350,25 @@ fn cmd_apply(
         bool,
         bool,
         bool,
-    ) = if cur_is_patched {
+    ) = if layer {
+        drop(cur_idx_bytes);
+        (cur_idx, String::new(), true, false, true, true, false)
+    } else if cur_is_patched {
         drop(cur_idx_bytes);
         let existing_m = load_manifest(backup_dir).ok_or_else(|| {
             "检测到客户端含已有补丁但缺少 patch_state.json 备份元数据，请在 Steam/启动器验证游戏文件完整性后重试。".to_string()
         })?;
         let sha_changed_ext = !existing_m.patched_index_sha256.is_empty() && cur_idx_sha != existing_m.patched_index_sha256;
+        if sha_changed_ext && matches!(client, ClientKind::Ggpk(_)) {
+            return Err("GGPK 文件在安装后发生变化，已停止写入以保护现有资源。".into());
+        }
         if !bak_idx_path.is_file() {
             return Err("检测到客户端已打补丁但缺少 orig_index.bin 原版备份，请先验证游戏文件完整性。".into());
         }
         if sha_changed_ext && cmode != "overwrite" && cmode != "update" {
             return Err("检测到安装补丁后游戏索引被其他程序修改，请在冲突提醒弹窗中选择「兼容更新」或「彻底覆盖」。".into());
         }
-        if sha_changed_ext && cmode == "overwrite" {
+        if cmode == "overwrite" {
             // Overwrite mode: cleanly rebuild from our verified pristine orig_index.bin, stripping third-party edits!
             drop(cur_idx);
             let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
@@ -3531,7 +3534,12 @@ fn cmd_apply(
     }
 
     let updated_count = staged.len();
+    let mut imported: HashSet<String> = if merge_mode {
+        load_manifest(backup_dir).ok_or("合并时缺少清单。")?.imported_files.into_iter()
+            .filter(|p| final_files.contains_key(p)).collect()
+    } else { HashSet::new() };
     for (vpath, data) in staged {
+        if is_import { imported.insert(vpath.clone()); }
         if final_files.contains_key(&vpath) {
             preserved_count = preserved_count.saturating_sub(1);
         }
@@ -3541,6 +3549,13 @@ fn cmd_apply(
     // Resolve all final file hashes in ONE single linear scan
     let final_hashes: Vec<u64> = final_files.keys().map(|vp| idx.hash_path(vp)).collect();
     let final_pos_map = idx.find_file_indices_batch(&final_hashes);
+    if !layer {
+        if let Some(owner) = idx.bundles.iter().position(|b| is_price_bundle(&b.name)) {
+            if idx.files.iter().any(|f| f.bundle_index == owner as u32 && !final_pos_map.contains_key(&f.path_hash)) {
+                return Err("已有补丁清单未涵盖当前槽中的全部资源，已停止替换。".into());
+            }
+        }
+    }
 
     // Pack all final files sequentially into ONE uncompressed Kraken bundle
     // Supports whitelisted new virtual paths (per-tablet private .it / .csd) via safe path-chunk append!
@@ -3578,7 +3593,7 @@ fn cmd_apply(
     }
 
     // Add or reuse custom bundle entry in BundleIndex (also seamlessly migrates legacy GGPK bundle name)
-    let custom_bidx = if let Some(pos) = idx.bundles.iter().position(|b| is_price_bundle(&b.name)) {
+    let custom_bidx = if let Some(pos) = idx.bundles.iter().position(|b| !layer && is_price_bundle(&b.name)) {
         idx.bundles[pos].name = custom_name.to_string();
         idx.bundles[pos].uncompressed_size = raw_bundle_payload.len() as u32;
         pos as u32
@@ -3630,10 +3645,12 @@ fn cmd_apply(
     let mut manifest = load_manifest(backup_dir).unwrap_or_default();
     if !used_backup || manifest.orig_index_sha256.is_empty() {
         manifest.orig_index_sha256 = orig_sha.clone();
-        manifest.third_party_base = !tp_bundles_found.is_empty();
+        manifest.third_party_base = external_base || !tp_bundles_found.is_empty();
     }
     manifest.patched_index_sha256 = patched_sha.clone();
     manifest.patched_files = placements.iter().map(|p| p.0.clone()).collect();
+    manifest.imported_files = imported.into_iter().collect();
+    manifest.imported_files.sort();
     if !meta_args.patch_engine_version.is_empty() {
         manifest.patch_engine_version = meta_args.patch_engine_version.clone();
     }
@@ -3651,11 +3668,25 @@ fn cmd_apply(
         manifest.zh_keep_en_item_names = false;
         manifest.ggpk_zh_base_root_offset = 0;
         manifest.ggpk_zh_base_file_size = 0;
+        manifest.ggpk_zh_base_index_sha256.clear();
     }
     if !keep_vfx_manifest {
         manifest.vfx_patched_files.clear();
+        manifest.vfx_bundle_sha256.clear();
     }
 
+    // The pending journal must authorize the temporary GGPK root before switching to it.
+    // Retain the entire archive if a live VFX slot depends on the current tail.
+    let rewind = if !used_backup || keep_vfx_manifest {
+        None
+    } else if should_reset_ggpk || (merge_mode && !keep_zh_manifest) {
+        Some(install::Rewind::Original)
+    } else if keep_zh_manifest && manifest.ggpk_zh_base_root_offset > 0 && manifest.ggpk_zh_base_file_size > 0 {
+        Some(install::Rewind::Localized)
+    } else {
+        None
+    };
+    let journal = install::Journal::begin(&client, backup_dir, &cur_idx_sha, &patched_sha, meta_args.join_last, rewind)?;
     // Commit staged orig_index.bin.pending -> orig_index.bin atomically right before mutating live game files!
     if has_pending_backup && pending_bak_path.is_file() {
         let mut moved = false;
@@ -3693,17 +3724,6 @@ fn cmd_apply(
         }
         ClientKind::Ggpk(ggpk_path) => {
             manifest.client_kind = "ggpk".into();
-            // Prevent Content.ggpk tail bloat on repeated writes / --merge / --preserve-zh!
-            // NEVER rewind/truncate Content.ggpk when `keep_vfx_manifest` is true so `Content/poe2lab_vfx` stays intact!
-            if !keep_vfx_manifest {
-                if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
-                    reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
-                } else if merge_mode && !keep_zh_manifest && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
-                    reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
-                } else if keep_zh_manifest && manifest.ggpk_zh_base_root_offset > 0 && manifest.ggpk_zh_base_file_size > 0 {
-                    reset_ggpk_to_original(ggpk_path, manifest.ggpk_zh_base_root_offset, manifest.ggpk_zh_base_file_size)?;
-                }
-            }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
             let preserve_hashes = if !used_backup || manifest.ggpk_orig_root_offset == 0 {
                 manifest.ggpk_orig_root_offset = g.root_dir_offset;
@@ -3766,18 +3786,9 @@ fn cmd_apply(
         }
         Ok(())
     })();
-    if let Err(verr) = verify_res {
-        force_rollback_to_original(
-            &client,
-            backup_dir,
-            &manifest.orig_index_sha256,
-            manifest.ggpk_orig_root_offset,
-            manifest.ggpk_orig_file_size,
-        );
-        return Err(format!("{}; auto-rolled back! [rolled_back_to_original]", verr));
-    }
-
-    save_manifest(backup_dir, &manifest)?;
+    verify_res?;
+    if !layer { save_manifest(backup_dir, &manifest)?; }
+    journal.commit()?;
     Ok(serde_json::json!({
         "ok": true,
         "client_kind": manifest.client_kind,
@@ -3803,6 +3814,16 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
     let manifest = load_manifest(backup_dir);
     let cur_bytes = read_current_index_bytes(&client)?;
     let cur_sha = sha256_hex(&cur_bytes);
+    if backup_dir.join("applying32.json").is_file() {
+        return Err("检测到中断的安装，请先撤销上次安装。".into());
+    }
+    if let ClientKind::Bundles2(b2) = &client {
+        if b2.join("poe2lab/compatible_layer.bundle.bin").exists()
+            && scan_index_for_paths(cur_bytes.clone(), &[])?.bundles.iter().any(|b| b.name == install::LAYER)
+        {
+            return install::undo(&client, backup_dir, Some(&cur_sha));
+        }
+    }
     let is_patched = index_has_any_custom_bundle(&cur_bytes)?;
     drop(cur_bytes);
 
@@ -3825,6 +3846,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
             m.zh_font.clear();
             m.zh_keep_en_item_names = false;
             m.vfx_patched_files.clear();
+            m.vfx_bundle_sha256.clear();
             m.patch_engine_version.clear();
             m.app_version.clear();
             m.glossary_sha256.clear();
@@ -3833,6 +3855,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
             m.ggpk_orig_file_size = 0;
             m.ggpk_zh_base_root_offset = 0;
             m.ggpk_zh_base_file_size = 0;
+            m.ggpk_zh_base_index_sha256.clear();
             m.ggpk_orig_root_hash.clear();
             m.ggpk_orig_b2_hash.clear();
             m.ggpk_orig_content_hash.clear();
@@ -3852,6 +3875,14 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
     let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
     let orig_sha = sha256_hex(&orig_bytes);
 
+    if !manifest.as_ref().is_some_and(|m| m.orig_index_sha256 == orig_sha
+        && m.patched_index_sha256.len() == 64 && m.client_kind == match client {
+            ClientKind::Bundles2(_) => "bundles2",
+            ClientKind::Ggpk(_) => "ggpk",
+        })
+    {
+        return Err("备份清单缺失或不匹配，已停止还原。".into());
+    }
     if let Some(ref m) = manifest {
         if !m.orig_index_sha256.is_empty() && orig_sha != m.orig_index_sha256 {
             return Err("原始备份文件 SHA-256 校验不一致，已中止还原保护游戏文件。".into());
@@ -3899,12 +3930,14 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
         m.zh_font.clear();
         m.zh_keep_en_item_names = false;
         m.vfx_patched_files.clear();
+        m.vfx_bundle_sha256.clear();
         m.patch_engine_version.clear();
         m.app_version.clear();
         m.glossary_sha256.clear();
         m.third_party_base = false;
         m.ggpk_zh_base_root_offset = 0;
         m.ggpk_zh_base_file_size = 0;
+        m.ggpk_zh_base_index_sha256.clear();
         m.ggpk_orig_root_hash.clear();
         m.ggpk_orig_b2_hash.clear();
         m.ggpk_orig_content_hash.clear();
@@ -3930,6 +3963,9 @@ fn cmd_logical_restore(
     let client = detect_client(game_dir)?;
     let cur_idx_bytes = read_current_index_bytes(&client)?;
     let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    if cur_idx.bundles.iter().any(|b| b.name == install::LAYER) {
+        return Err("请先撤销独立叠加层。".into());
+    }
     drop(cur_idx_bytes);
 
     let custom_name = match client {
@@ -4237,6 +4273,9 @@ fn cmd_apply_vfx(
     }
 
     let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    if cur_idx.bundles.iter().any(|b| b.name == install::LAYER) {
+        return Err("请先撤销独立叠加层。".into());
+    }
     let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
     let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
     let cur_has_vfx = cur_idx.bundles.iter().any(|b| is_vfx_bundle(&b.name));
@@ -4248,21 +4287,21 @@ fn cmd_apply_vfx(
         ClientKind::Ggpk(_) => VFX_BUNDLE_REL_GGPK,
     };
 
-    fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
+    let guarded = !meta_args.expected_index_sha.is_empty();
+    if !tp_bundles_found.is_empty() {
+        return Err("当前索引包含外部资源包，缺少可独立还原的特效基线。".into());
+    }
     let bak_idx_path = backup_dir.join("orig_index.bin");
-    let pending_bak_path = backup_dir.join("orig_index.bin.pending");
-    let _ = fs::remove_file(&pending_bak_path);
-
     let cmode = meta_args.conflict_mode.as_str();
 
-    let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_price, keep_zh, has_pending_backup): (
+    let (mut idx, orig_sha, used_backup, should_reset_ggpk, keep_price, keep_zh, fresh_backup): (
         BundleIndex,
         String,
         bool,
         bool,
         bool,
         bool,
-        bool,
+        Option<Vec<u8>>,
     ) = if cur_is_patched {
         drop(cur_idx_bytes);
         let existing_m = load_manifest(backup_dir).ok_or_else(|| {
@@ -4270,6 +4309,9 @@ fn cmd_apply_vfx(
         })?;
         let sha_changed_ext = !existing_m.patched_index_sha256.is_empty()
             && cur_idx_sha != existing_m.patched_index_sha256;
+        if existing_m.third_party_base || (guarded && existing_m.patched_index_sha256 != cur_idx_sha) {
+            return Err("已安装补丁的索引或原始基线不可信，已停止特效写入。".into());
+        }
         if !bak_idx_path.is_file() {
             return Err("检测到客户端已打补丁但缺少 orig_index.bin 原版备份，请先验证游戏文件完整性。".into());
         }
@@ -4288,10 +4330,10 @@ fn cmd_apply_vfx(
             if orig_parsed.bundles.iter().any(|b| is_any_custom_bundle(&b.name)) {
                 return Err("orig_index.bin 备份本身含自定义补丁包，请验证游戏文件完整性。".into());
             }
-            (orig_parsed, orig_h, true, true, false, false, false)
+            (orig_parsed, orig_h, true, true, false, false, None)
         } else {
             // Preserve price_patch and zh_patch 100% untouched!
-            if !merge_mode && cur_has_vfx {
+            if !guarded && !merge_mode && cur_has_vfx {
                 // Non-merge VFX replace: revert any previously VFX-patched files cleanly back to orig_index.bin first!
                 let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
                 if sha256_hex(&orig_bytes) != existing_m.orig_index_sha256 {
@@ -4307,13 +4349,11 @@ fn cmd_apply_vfx(
                 can_reset_ggpk,
                 cur_has_price,
                 cur_has_zh,
-                false,
+                None,
             )
         }
     } else {
-        atomic_write_file(&pending_bak_path, &cur_idx_bytes)?;
-        drop(cur_idx_bytes);
-        (cur_idx, cur_idx_sha.clone(), false, false, false, false, true)
+        (cur_idx, cur_idx_sha.clone(), false, false, false, false, Some(cur_idx_bytes))
     };
 
     // Build final VFX file map: in --merge mode, carry over untouched files ONLY from active vfx_patch!
@@ -4359,6 +4399,14 @@ fn cmd_apply_vfx(
         final_files.insert(vpath, data);
     }
 
+    // Reuse the uninstall proof before replacing a slot. For --merge, carry
+    // over the live files first and only then detach the old slot in memory.
+    let active = if guarded || !cur_has_vfx {
+        let incoming = final_files.keys().cloned().collect::<Vec<_>>();
+        install::vfx_restore::prepare_install(&client, backup_dir, &mut idx, &cur_idx_sha, &incoming)?
+    } else {
+        None
+    };
     let final_hashes: Vec<u64> = final_files.keys().map(|vp| idx.hash_path(vp)).collect();
     let final_pos_map = idx.find_file_indices_batch(&final_hashes);
 
@@ -4427,13 +4475,20 @@ fn cmd_apply_vfx(
         }
     }
 
-    let mut manifest = load_manifest(backup_dir).unwrap_or_default();
+    let mut manifest = if !used_backup {
+        BackupManifest::default()
+    } else if let Some(proof) = &active {
+        proof.manifest.clone()
+    } else {
+        load_manifest(backup_dir).unwrap_or_default()
+    };
     if !used_backup || manifest.orig_index_sha256.is_empty() {
         manifest.orig_index_sha256 = orig_sha.clone();
         manifest.third_party_base = !tp_bundles_found.is_empty();
     }
     manifest.patched_index_sha256 = patched_sha.clone();
     manifest.vfx_patched_files = placements.iter().map(|p| p.0.clone()).collect();
+    manifest.vfx_bundle_sha256 = sha256_hex(&encoded_vfx_bundle);
     if !meta_args.patch_engine_version.is_empty() {
         manifest.patch_engine_version = meta_args.patch_engine_version.clone();
     }
@@ -4451,24 +4506,18 @@ fn cmd_apply_vfx(
         manifest.zh_keep_en_item_names = false;
         manifest.ggpk_zh_base_root_offset = 0;
         manifest.ggpk_zh_base_file_size = 0;
+        manifest.ggpk_zh_base_index_sha256.clear();
     }
 
-    // Commit staged orig_index.bin.pending -> orig_index.bin atomically right before mutating live game files!
-    if has_pending_backup && pending_bak_path.is_file() {
-        let mut moved = false;
-        for attempt in 0..8 {
-            if fs::rename(&pending_bak_path, &bak_idx_path).is_ok() {
-                moved = true;
-                break;
-            }
-            if attempt < 7 {
-                thread::sleep(Duration::from_millis(50));
-            }
-        }
-        if !moved {
-            fs::copy(&pending_bak_path, &bak_idx_path)
-                .map_err(|e| format!("Failed committing orig_index.bin backup: {}", e))?;
-            let _ = fs::remove_file(&pending_bak_path);
+    let rewind = should_reset_ggpk.then_some(install::Rewind::Original);
+    if guarded || !cur_has_vfx {
+        install::vfx_restore::recheck_install(&client, backup_dir, active.as_ref())?;
+    }
+    let journal = install::Journal::begin(&client, backup_dir, &cur_idx_sha, &patched_sha, meta_args.join_last, rewind)?;
+    if let Some(bytes) = fresh_backup {
+        atomic_write_file(&bak_idx_path, &bytes)?;
+        if sha256_hex(&fs::read(&bak_idx_path).map_err(|e| e.to_string())?) != orig_sha {
+            return Err("特效安装原始备份回读失败。".into());
         }
     }
 
@@ -4480,18 +4529,15 @@ fn cmd_apply_vfx(
             atomic_write_file(&vfx_disk_path, &encoded_vfx_bundle)?;
             let live_idx_path = b2_dir.join("_.index.bin");
             atomic_write_file(&live_idx_path, &new_idx_bytes)?;
-            if !keep_price {
+            if cur_has_price && !keep_price {
                 remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
             }
-            if !keep_zh {
+            if cur_has_zh && !keep_zh {
                 remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
             }
         }
         ClientKind::Ggpk(ggpk_path) => {
             manifest.client_kind = "ggpk".into();
-            if should_reset_ggpk && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
-                reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
-            }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
             let preserve_hashes = if !used_backup || manifest.ggpk_orig_root_offset == 0 {
                 manifest.ggpk_orig_root_offset = g.root_dir_offset;
@@ -4562,18 +4608,9 @@ fn cmd_apply_vfx(
         }
         Ok(())
     })();
-    if let Err(verr) = verify_res {
-        force_rollback_to_original(
-            &client,
-            backup_dir,
-            &manifest.orig_index_sha256,
-            manifest.ggpk_orig_root_offset,
-            manifest.ggpk_orig_file_size,
-        );
-        return Err(format!("{}; auto-rolled back! [rolled_back_to_original]", verr));
-    }
-
+    verify_res?;
     save_manifest(backup_dir, &manifest)?;
+    journal.commit()?;
 
     // Also write optional external --manifest JSON if requested (and distinct from patch_state.json)
     if let Some(mp) = vfx_manifest_path {
@@ -4606,209 +4643,6 @@ fn cmd_apply_vfx(
         "orig_index_sha256": manifest.orig_index_sha256,
         "patched_index_sha256": patched_sha,
         "verified_readback": true,
-    }))
-}
-
-fn cmd_restore_vfx(
-    game_dir: &Path,
-    backup_dir: &Path,
-    vfx_manifest_path: Option<&Path>,
-) -> Result<serde_json::Value, String> {
-    let client = detect_client(game_dir)?;
-    let bak_idx_path = backup_dir.join("orig_index.bin");
-    let cur_idx_bytes = read_current_index_bytes(&client)?;
-    let cur_sha = sha256_hex(&cur_idx_bytes);
-    let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
-    drop(cur_idx_bytes);
-
-    let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
-    let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
-    let vfx_bidx_opt = cur_idx.bundles.iter().position(|b| is_vfx_bundle(&b.name));
-    let manifest = load_manifest(backup_dir);
-
-    let clear_external_vfx_manifest = |mp_opt: Option<&Path>| {
-        if let Some(mp) = mp_opt {
-            let state_p = backup_dir.join("patch_state.json");
-            if mp != state_p && mp.is_file() {
-                let doc = serde_json::json!({
-                    "vfx_patched_count": 0,
-                    "vfx_patched_files": [],
-                    "restored": true,
-                });
-                if let Ok(txt) = serde_json::to_string_pretty(&doc) {
-                    let _ = atomic_write_file(mp, txt.as_bytes());
-                }
-            }
-        }
-    };
-
-    let Some(vfx_bidx) = vfx_bidx_opt else {
-        if let ClientKind::Bundles2(ref b2_dir) = client {
-            remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
-        }
-        if let Some(mut m) = manifest {
-            if !m.vfx_patched_files.is_empty() {
-                m.vfx_patched_files.clear();
-                let _ = save_manifest(backup_dir, &m);
-            }
-        }
-        clear_external_vfx_manifest(vfx_manifest_path);
-        return Ok(serde_json::json!({
-            "ok": true,
-            "already_clean": true,
-            "restored": false,
-            "restored_vfx_count": 0,
-            "preserved_price": cur_has_price,
-            "preserved_zh": cur_has_zh,
-            "index_sha256": cur_sha,
-            "message": "当前未检测到 VFX 性能优化补丁，无需还原。",
-        }));
-    };
-
-    if !bak_idx_path.is_file() {
-        return Err("未找到原始 _.index.bin 备份，无法还原 VFX 补丁（请在 Steam/WeGame 中验证游戏文件完整性）。".into());
-    }
-    let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
-    let orig_sha = sha256_hex(&orig_bytes);
-    if let Some(ref m) = manifest {
-        if !m.orig_index_sha256.is_empty() && orig_sha != m.orig_index_sha256 {
-            return Err("原始备份文件 orig_index.bin SHA-256 校验不一致，已中止还原保护游戏文件。".into());
-        }
-    }
-
-    let external_modified = manifest
-        .as_ref()
-        .map(|m| !m.patched_index_sha256.is_empty() && cur_sha != m.patched_index_sha256)
-        .unwrap_or(false);
-
-    // Fast-path clean vanilla restore when VFX was the ONLY active custom slot and no external edits occurred!
-    if !cur_has_price && !cur_has_zh && !external_modified {
-        let restored_vfx_count = cur_idx
-            .files
-            .iter()
-            .filter(|f| f.bundle_index == vfx_bidx as u32)
-            .count();
-        drop(cur_idx);
-
-        match &client {
-            ClientKind::Bundles2(b2_dir) => {
-                atomic_write_file(&b2_dir.join("_.index.bin"), &orig_bytes)?;
-                remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
-            }
-            ClientKind::Ggpk(ggpk_path) => {
-                let m = manifest.as_ref().ok_or_else(|| "Missing GGPK backup manifest".to_string())?;
-                if m.ggpk_orig_root_offset == 0 {
-                    return Err("GGPK restore offset missing in manifest".into());
-                }
-                reset_ggpk_to_original(ggpk_path, m.ggpk_orig_root_offset, m.ggpk_orig_file_size)?;
-            }
-        }
-        let check_bytes = read_current_index_bytes(&client)?;
-        if sha256_hex(&check_bytes) != orig_sha {
-            return Err("VFX 还原后索引 SHA-256 校验不一致".into());
-        }
-        if let Some(mut m) = manifest {
-            m.patched_index_sha256.clear();
-            m.vfx_patched_files.clear();
-            m.ggpk_orig_root_hash.clear();
-            m.ggpk_orig_b2_hash.clear();
-            m.ggpk_orig_content_hash.clear();
-            m.ggpk_orig_idx_hash.clear();
-            let _ = save_manifest(backup_dir, &m);
-        }
-        clear_external_vfx_manifest(vfx_manifest_path);
-        return Ok(serde_json::json!({
-            "ok": true,
-            "restored": true,
-            "restored_vfx_count": restored_vfx_count,
-            "preserved_price": false,
-            "preserved_zh": false,
-            "index_sha256": orig_sha,
-            "verified_readback": true,
-            "message": format!("已无损卸载 VFX 补丁（恢复 {} 项资源至原版）！", restored_vfx_count),
-        }));
-    }
-
-    // Surgical orthogonal restore: strip ONLY vfx_patch while leaving price_patch & zh_patch 100% untouched!
-    let restored_vfx_count = cur_idx.strip_bundle_slot_to_orig(orig_bytes, is_vfx_bundle)?;
-    let new_idx_bytes = cur_idx.serialize()?;
-    drop(cur_idx);
-    let new_sha = sha256_hex(&new_idx_bytes);
-
-    // Pre-commit race guard
-    {
-        let live_now = read_current_index_bytes(&client)?;
-        let live_now_sha = sha256_hex(&live_now);
-        if live_now_sha != cur_sha {
-            return Err(format!(
-                "[index_changed_after_extract] 还原 VFX 前发现游戏索引已变化（{} -> {}），已安全中止。",
-                &cur_sha[..12],
-                &live_now_sha[..12]
-            ));
-        }
-    }
-
-    match &client {
-        ClientKind::Bundles2(b2_dir) => {
-            atomic_write_file(&b2_dir.join("_.index.bin"), &new_idx_bytes)?;
-            remove_bundles2_custom_file(b2_dir, VFX_BUNDLE_REL_BUNDLES2);
-        }
-        ClientKind::Ggpk(ggpk_path) => {
-            let mut g = GgpkArchive::open(ggpk_path, true)?;
-            let preserve_hashes = manifest
-                .as_ref()
-                .and_then(GgpkOrigHashes::from_manifest)
-                .unwrap_or(g.read_tree_hashes_at(g.root_dir_offset)?);
-            let legacy_fname = format!("{}.bundle.bin", LEGACY_VFX_BUNDLE_REL_GGPK);
-            g.remove_bundle_and_update_index(
-                VFX_BUNDLE_REL_GGPK,
-                &legacy_fname,
-                &new_idx_bytes,
-                &preserve_hashes,
-            )?;
-        }
-    }
-    drop(new_idx_bytes);
-
-    // Post-write readback verification
-    let verify_idx_bytes = read_current_index_bytes(&client)?;
-    if sha256_hex(&verify_idx_bytes) != new_sha {
-        return Err("VFX 还原后读取索引 SHA-256 校验不一致".into());
-    }
-    let verify_scan = scan_index_for_paths(verify_idx_bytes, &[])?;
-    if verify_scan.bundles.iter().any(|b| is_vfx_bundle(&b.name)) {
-        return Err("VFX 还原后索引中仍存在 vfx_patch 条目".into());
-    }
-    if cur_has_price && !verify_scan.bundles.iter().any(|b| is_price_bundle(&b.name)) {
-        return Err("VFX 还原校验发现物价补丁包丢失".into());
-    }
-    if cur_has_zh && !verify_scan.bundles.iter().any(|b| is_zh_bundle(&b.name)) {
-        return Err("VFX 还原校验发现汉化补丁包丢失".into());
-    }
-
-    if let Some(mut m) = manifest {
-        m.vfx_patched_files.clear();
-        m.patched_index_sha256 = if cur_has_price || cur_has_zh {
-            new_sha.clone()
-        } else {
-            String::new()
-        };
-        let _ = save_manifest(backup_dir, &m);
-    }
-    clear_external_vfx_manifest(vfx_manifest_path);
-
-    Ok(serde_json::json!({
-        "ok": true,
-        "restored": true,
-        "restored_vfx_count": restored_vfx_count,
-        "preserved_price": cur_has_price,
-        "preserved_zh": cur_has_zh,
-        "index_sha256": new_sha,
-        "verified_readback": true,
-        "message": format!(
-            "已无损卸载 VFX 补丁（恢复 {} 项资源原指针），其他补丁层完整保留！",
-            restored_vfx_count
-        ),
     }))
 }
 
@@ -6488,6 +6322,10 @@ fn cmd_apply_global_zh(
         ));
     }
     let existing_manifest_opt = load_manifest(backup_dir);
+    if meta_args.conflict_mode == "overwrite" {
+        let scan = scan_index_for_paths(cur_idx_bytes.clone(), &[])?;
+        install::baseline(&client, backup_dir, &scan.bundles, &[])?;
+    }
     let cur_is_patched = if let Some(ref m) = existing_manifest_opt {
         if !m.patched_index_sha256.is_empty() && m.patched_index_sha256 == cur_idx_sha {
             true
@@ -6991,6 +6829,7 @@ fn cmd_apply_global_zh(
     manifest.zh_keep_en_item_names = keep_en_item_names;
     if !keep_vfx_manifest {
         manifest.vfx_patched_files.clear();
+        manifest.vfx_bundle_sha256.clear();
     }
     if !meta_args.patch_engine_version.is_empty() {
         manifest.patch_engine_version = meta_args.patch_engine_version.clone();
@@ -7003,7 +6842,10 @@ fn cmd_apply_global_zh(
     }
     manifest.ggpk_zh_base_root_offset = 0;
     manifest.ggpk_zh_base_file_size = 0;
+    manifest.ggpk_zh_base_index_sha256.clear();
 
+    let rewind = (should_reset_ggpk && !keep_vfx_manifest).then_some(install::Rewind::Original);
+    let journal = install::Journal::begin(&client, backup_dir, &cur_idx_sha, &patched_sha, meta_args.join_last, rewind)?;
     // Commit staged orig_index.bin.pending -> orig_index.bin atomically right before mutating live game files!
     if has_pending_backup && pending_bak_path.is_file() {
         let mut moved = false;
@@ -7045,10 +6887,6 @@ fn cmd_apply_global_zh(
         }
         ClientKind::Ggpk(ggpk_path) => {
             manifest.client_kind = "ggpk".into();
-            // Reset & truncate Content.ggpk to pristine size BEFORE appending fresh ZH bundle so GGPK never bloats!
-            if should_reset_ggpk && !keep_vfx_manifest && manifest.ggpk_orig_root_offset > 0 && manifest.ggpk_orig_file_size > 0 {
-                reset_ggpk_to_original(ggpk_path, manifest.ggpk_orig_root_offset, manifest.ggpk_orig_file_size)?;
-            }
             let mut g = GgpkArchive::open(ggpk_path, true)?;
             let preserve_hashes = if !used_backup || manifest.ggpk_orig_root_offset == 0 {
                 manifest.ggpk_orig_root_offset = g.root_dir_offset;
@@ -7080,6 +6918,7 @@ fn cmd_apply_global_zh(
             // Save ZH base watermark so subsequent price --preserve-zh / --merge rewinds cleanly without tail bloat!
             manifest.ggpk_zh_base_root_offset = new_root_off;
             manifest.ggpk_zh_base_file_size = fs::metadata(ggpk_path).map_err(|e| e.to_string())?.len();
+            manifest.ggpk_zh_base_index_sha256 = patched_sha.clone();
         }
     }
     let zh_bundle_bytes_len = encoded_zh_bundle.len();
@@ -7114,18 +6953,9 @@ fn cmd_apply_global_zh(
         }
         Ok(())
     })();
-    if let Err(verr) = verify_res {
-        force_rollback_to_original(
-            &client,
-            backup_dir,
-            &manifest.orig_index_sha256,
-            manifest.ggpk_orig_root_offset,
-            manifest.ggpk_orig_file_size,
-        );
-        return Err(format!("{}; auto-rolled back! [rolled_back_to_original]", verr));
-    }
-
+    verify_res?;
     save_manifest(backup_dir, &manifest)?;
+    journal.commit()?;
     dumped_base_files.sort();
     dumped_base_files.dedup();
     missing_bundles.sort();
@@ -8491,7 +8321,7 @@ fn has_flag(args: &[String], flag: &str) -> bool {
 fn run() -> Result<serde_json::Value, String> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        return Err("Usage: poe2lab_bundle_tool <inspect|extract|list-paths|apply|apply-vfx|restore-vfx|apply-global-zh|restore|decode-bc7-dds|decode-bc7-batch|encode-bc7-batch> ...".into());
+        return Err("Usage: poe2lab_bundle_tool <inspect|extract|list-paths|apply|apply-vfx|restore-vfx|apply-global-zh|restore|undo|decode-bc7-dds|decode-bc7-batch|encode-bc7-batch> ...".into());
     }
     let cmd = args[1].as_str();
 
@@ -8524,6 +8354,7 @@ fn run() -> Result<serde_json::Value, String> {
     );
 
     match cmd {
+        "undo" => install::undo(&detect_client(&game_dir)?, &backup_dir, parse_arg(&args, "--expected-index-sha").as_deref()),
         "inspect" => {
             let mut extra_probes: Vec<String> = Vec::new();
             if let Some(pf) = parse_arg(&args, "--probe-paths-file") {
@@ -8591,6 +8422,7 @@ fn run() -> Result<serde_json::Value, String> {
             let preserve_zh = has_flag(&args, "--preserve-zh");
             let meta_args = PatchMetaArgs {
                 conflict_mode: parse_arg(&args, "--conflict-mode").unwrap_or_default(),
+                join_last: has_flag(&args, "--join-last"),
                 patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
                 app_version: parse_arg(&args, "--app-version").unwrap_or_default(),
                 glossary_sha256: parse_arg(&args, "--glossary-sha").unwrap_or_default(),
@@ -8609,6 +8441,7 @@ fn run() -> Result<serde_json::Value, String> {
             let keep_en_item_names = has_flag(&args, "--keep-en-item-names");
             let meta_args = PatchMetaArgs {
                 conflict_mode: parse_arg(&args, "--conflict-mode").unwrap_or_default(),
+                join_last: false,
                 patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
                 app_version: parse_arg(&args, "--app-version").unwrap_or_default(),
                 glossary_sha256: parse_arg(&args, "--glossary-sha").unwrap_or_default(),
@@ -8656,6 +8489,7 @@ fn run() -> Result<serde_json::Value, String> {
             let merge_mode = has_flag(&args, "--merge");
             let meta_args = PatchMetaArgs {
                 conflict_mode: parse_arg(&args, "--conflict-mode").unwrap_or_default(),
+                join_last: false,
                 patch_engine_version: parse_arg(&args, "--patch-engine-version").unwrap_or_default(),
                 app_version: parse_arg(&args, "--app-version").unwrap_or_default(),
                 glossary_sha256: String::new(),
@@ -8690,7 +8524,8 @@ fn run() -> Result<serde_json::Value, String> {
             } else {
                 backup_dir.clone()
             };
-            cmd_restore_vfx(&game_dir, &eff_backup_dir, manifest_arg.as_deref())
+            let expected_sha = parse_arg(&args, "--expected-index-sha");
+            cmd_restore_vfx(&game_dir, &eff_backup_dir, manifest_arg.as_deref(), expected_sha.as_deref())
         }
         "list-paths" => {
             let prefix = parse_arg(&args, "--prefix").unwrap_or_default();
@@ -9197,6 +9032,7 @@ mod tests {
         fs::write(stage1.join(p1), b"PATCHED_FILE_ONE_V1").unwrap();
         let meta = PatchMetaArgs {
             conflict_mode: String::new(),
+            join_last: false,
             patch_engine_version: "2.7.7".into(),
             app_version: "2.7.7".into(),
             glossary_sha256: String::new(),
@@ -9231,6 +9067,7 @@ mod tests {
 
         // 2) Apply incremental --merge patch (simulates 2-second price refresh)
         fs::write(stage2.join(p2), b"PATCHED_FILE_TWO_V2").unwrap();
+        let after_first = fs::read(&ggpk_path).unwrap();
         let res2 = cmd_apply(&game_dir, &stage2, &bak_dir, true, false, &meta).unwrap();
         assert_eq!(res2["ok"], true);
         assert_eq!(res2["patched_count"], 2);
@@ -9246,6 +9083,10 @@ mod tests {
             assert_eq!(g.read_dir(b2_off).unwrap().entries.len(), 3);
         }
 
+        let client = detect_client(&game_dir).unwrap();
+        install::undo(&client, &bak_dir, res2["patched_index_sha256"].as_str()).unwrap();
+        assert_eq!(fs::read(&ggpk_path).unwrap(), after_first);
+        assert_eq!(fs::read(bak_dir.join("orig_index.bin")).unwrap(), orig_idx_bytes);
         // 3) Restore must return Content.ggpk 100% bit-for-bit identical!
         let res3 = cmd_restore(&game_dir, &bak_dir, false).unwrap();
         assert_eq!(res3["ok"], true);
@@ -9683,7 +9524,7 @@ mod tests {
     }
 
     /// Helper to build a synthetic GGPK v3 matching PoE2 1.0 layout (`ROOT/Bundles2/{Content/{base.bundle.bin,ggdh}, _.index.bin, ggdh}`).
-    fn write_synthetic_ggpk_v3(
+    pub(super) fn write_synthetic_ggpk_v3(
         ggpk_path: &Path,
         base_bundle_bytes: &[u8],
         orig_idx_bytes: &[u8],
@@ -10058,6 +9899,10 @@ mod tests {
             assert_eq!(r_price["ok"], true);
             assert_eq!(r_price["preserved_zh"], true);
 
+            if use_ggpk {
+                install::tests::recover_after_localized_rewind(&game_dir, &bak_dir);
+            }
+
             // 3) Apply VFX (`vfx_patch`) — MUST preserve BOTH `zh_patch` AND `price_patch`!
             fs::create_dir_all(vfx_stage1.join("metadata/effects/spells")).unwrap();
             fs::create_dir_all(vfx_stage1.join("metadata/effects/environment")).unwrap();
@@ -10069,7 +9914,10 @@ mod tests {
                 &bak_dir,
                 Some(&vfx_manifest),
                 false,
-                &PatchMetaArgs::default(),
+                &PatchMetaArgs {
+                    expected_index_sha: r_price["patched_index_sha256"].as_str().unwrap().into(),
+                    ..Default::default()
+                },
             )
             .unwrap();
             assert_eq!(r_vfx1["ok"], true);
@@ -10087,7 +9935,10 @@ mod tests {
                 &bak_dir,
                 Some(&vfx_manifest),
                 true,
-                &PatchMetaArgs::default(),
+                &PatchMetaArgs {
+                    expected_index_sha: r_vfx1["patched_index_sha256"].as_str().unwrap().into(),
+                    ..Default::default()
+                },
             )
             .unwrap();
             assert_eq!(r_vfx2["ok"], true);
@@ -10111,7 +9962,9 @@ mod tests {
             assert_eq!(r_price2["preserved_vfx"], true);
 
             // 7) `restore-vfx` removes ONLY `vfx_patch`, leaving `price_patch` & `zh_patch` 100% intact!
-            let r_rvfx = cmd_restore_vfx(&game_dir, &bak_dir, Some(&vfx_manifest)).unwrap();
+            let r_rvfx = cmd_restore_vfx(
+                &game_dir, &bak_dir, Some(&vfx_manifest), r_price2["patched_index_sha256"].as_str(),
+            ).unwrap();
             assert_eq!(r_rvfx["ok"], true);
             assert_eq!(r_rvfx["restored"], true);
             assert_eq!(r_rvfx["restored_vfx_count"], 3);

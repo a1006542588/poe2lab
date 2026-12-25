@@ -268,13 +268,15 @@ impl BundleToolClient {
         self.run_subcommand("apply-global-zh", &args, on_progress)
     }
 
-    pub fn apply_vfx<F>(&self, stage_dir: &Path, on_progress: F) -> Result<BundleToolResult, String>
+    pub fn apply_vfx<F>(&self, stage_dir: &Path, index: &str, on_progress: F) -> Result<BundleToolResult, String>
     where
         F: FnMut(PatchProgressEvent),
     {
         let args = vec![
             "--stage-dir".into(),
             stage_dir.to_string_lossy().into_owned(),
+            "--expected-index-sha".into(),
+            index.into(),
         ];
         self.run_subcommand("apply-vfx", &args, on_progress)
     }
@@ -291,11 +293,11 @@ impl BundleToolClient {
         self.run_subcommand("restore", &args, on_progress)
     }
 
-    pub fn restore_vfx<F>(&self, on_progress: F) -> Result<BundleToolResult, String>
+    pub fn restore_vfx<F>(&self, index: &str, on_progress: F) -> Result<BundleToolResult, String>
     where
         F: FnMut(PatchProgressEvent),
     {
-        self.run_subcommand("restore-vfx", &[], on_progress)
+        self.run_subcommand("restore-vfx", &["--expected-index-sha".into(), index.into()], on_progress)
     }
 
     pub fn list_paths<F>(&self, prefix: Option<&str>, on_progress: F) -> Result<BundleToolResult, String>
@@ -338,6 +340,8 @@ impl PriceTier {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PriceColorThresholds {
+    #[serde(default)]
+    pub plain_text: bool,
     pub t0_divine: f64,
     pub high_c_chaos: f64,
     pub divine_exalted: f64,
@@ -354,6 +358,7 @@ impl Default for PriceColorThresholds {
             palette.insert(k.to_string(), "auto".to_string());
         }
         Self {
+            plain_text: false,
             t0_divine: 10.0,
             high_c_chaos: 10.0,
             divine_exalted: 180.0,
@@ -446,6 +451,7 @@ pub fn compute_price_color_thresholds(
     }
 
     PriceColorThresholds {
+        plain_text: false,
         t0_divine: (t0_divine * 100.0).round() / 100.0,
         high_c_chaos: (high_c_chaos * 100.0).round() / 100.0,
         divine_exalted: de,
@@ -502,6 +508,9 @@ pub fn style_price_text(
     csd: bool,
 ) -> String {
     let clean = price_text.trim();
+    if th.plain_text {
+        return clean.to_owned();
+    }
     if clean.is_empty() {
         return String::new();
     }
@@ -1094,6 +1103,7 @@ pub fn build_isolated_tablet_resources(
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum TabletLabel {
     Reference(f64),
+    Range { magic: Option<f64>, rare: Option<f64>, low_sample: bool },
     Priority(u8),
 }
 
@@ -1154,6 +1164,30 @@ pub fn build_priced_tablet_resources<T: Copy + Into<TabletLabel>>(
     (out, matched)
 }
 
+// A resource copied from an earlier install may already contain our suffix.
+// Only strip complete labels at the end, never arbitrary CSD colour spans,
+// placeholders, links or text mentioning price units in the description.
+fn without_tablet_label(mut body: &str) -> &str {
+    static LABEL: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"^(?:T[0-2]·收益|约[魔稀]?<?\d+(?:\.\d+)?[DCE](?:~<?\d+(?:\.\d+)?[DCE])?\*?)$").unwrap()
+    });
+    static OPEN: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"^<(?:b|cold|prophecy|rare|fire|gradient:rare|rgb\(\d{1,3},\d{1,3},\d{1,3}\))>\{\{").unwrap()
+    });
+    while let Some((prefix, mut suffix)) = body.rsplit_once(' ') {
+        for _ in 0..3 {
+            let Some(open) = OPEN.find(suffix) else { break };
+            let Some(inner) = suffix[open.end()..].strip_suffix("}}") else { return body };
+            suffix = inner;
+        }
+        if !LABEL.is_match(suffix) || prefix.trim().is_empty() {
+            break;
+        }
+        body = prefix;
+    }
+    body
+}
+
 fn inject_tablet_prices_into_csd<T: Copy + Into<TabletLabel>>(
     csd_text: &str,
     stat_prices_ex: &HashMap<String, T>,
@@ -1193,6 +1227,29 @@ fn inject_tablet_prices_into_csd<T: Copy + Into<TabletLabel>>(
                             active_price = Some((tok, style_price_text(&format!("T{n}·收益"), tier, th, true)));
                             break;
                         }
+                        TabletLabel::Range { magic, rare, low_sample } => {
+                            let valid = |n: &f64| n.is_finite() && *n > 0.0;
+                            let (magic, rare) = (magic.filter(valid), rare.filter(valid));
+                            let Some(basis) = magic.or(rare) else { continue };
+                            let amount = |n: f64| {
+                                if th.divine_exalted > 0.0 && n >= th.divine_exalted {
+                                    format_unit_amount(n / th.divine_exalted, "D")
+                                } else {
+                                    format_unit_amount(n, "E")
+                                }
+                            };
+                            // The sides are ordered by rarity, not by amount.
+                            let label = match (magic, rare) {
+                                (Some(m), Some(r)) => format!("{}~{}", amount(m), amount(r)),
+                                (Some(m), _) => format!("魔{}", amount(m)),
+                                (_, Some(r)) => format!("稀{}", amount(r)),
+                                _ => continue,
+                            };
+                            let star = if low_sample { "*" } else { "" };
+                            active_price = Some((tok, style_price_text(&format!("约{label}{star}"),
+                                classify_price_tier(basis, th), th, true)));
+                            break;
+                        }
                         TabletLabel::Reference(ex) => ex,
                     };
                     if ex.is_finite() && ex > 0.0 && th.divine_exalted > 0.0 && th.chaos_exalted > 0.0 {
@@ -1216,7 +1273,7 @@ fn inject_tablet_prices_into_csd<T: Copy + Into<TabletLabel>>(
             if let Some((stat, ref styled_p)) = active_price {
                 if let Some(caps) = re_line.captures(line) {
                     let rng = &caps[2];
-                    let body = &caps[3];
+                    let body = without_tablet_label(&caps[3]);
                     let tail = &caps[4];
                     // Never price negative/reduced lines (`#|-1` or `negate 1`)
                     if rng.contains("#|-1") || tail.to_ascii_lowercase().contains("negate 1") {
@@ -1288,30 +1345,51 @@ pub struct QolPatchResult {
     pub rows_patched: usize,
 }
 
-/// Returns the 20 PoE2 1.0 sailing islands with `<size:26>` + S/A/B/C rating + dig counts.
-pub fn sailing_islands_catalog() -> Vec<(&'static str, &'static str, &'static str, u8)> {
-    vec![
-        ("ExpeditionLogBook_Heath", "S", "<size:26>{<nemesismod>{★【S级·挖坟4-6坑·必掉奥杜尔】天陨荒原}}", 6),
-        ("ExpeditionLogBook_Tundra", "A", "<size:26>{<archnemesismodchaospurple>{◆【A级·挖坟4-5坑·瓦尔遗物】凛风悬崖}}", 5),
-        ("ExpeditionLogBook_Basin", "A", "<size:26>{<archnemesismodchaospurple>{◆【A级·挖坟4-5坑·油井大爆】死水盆地}}", 5),
-        ("ExpeditionLogBook_Peninsula", "A", "<size:26>{<archnemesismodchaospurple>{◆【A级·挖坟3-5坑·高稀流亡】乱石半岛}}", 5),
-        ("ExpeditionLogBook_Tropical", "A", "<size:26>{<archnemesismodchaospurple>{◆【A级·挖坟3-5坑·卡鲁雕塑】笼葱海岛}}", 5),
-        ("ExpeditionLogBook_Digsite", "B", "<size:26>{<divination>{◆【B级·挖坟3-4坑·照亮海域】掘尸遗迹}}", 4),
-        ("ExpeditionLogBook_Atoll", "B", "<size:26>{<divination>{◆【B级·挖坟3-4坑·多保险箱】贫瘠环礁}}", 4),
-        ("ExpeditionLogBook_Wastes", "B", "<size:26>{<divination>{◆【B级·挖坟3-4坑·硫酸冈姆】焦灼小岛}}", 4),
-        ("ExpeditionLogBook_Prairie", "B", "<size:26>{<divination>{◆【B级·挖坟3-4坑·阿兹鬼灵】牧野荒原}}", 4),
-        ("ExpeditionLogBook_Reef", "B", "<size:26>{<divination>{◆【B级·挖坟3-4坑·蛤蜊宝箱】褪色浅滩}}", 4),
-        ("ExpeditionLogBook_Gully", "B", "<size:26>{<divination>{◆【B级·挖坟3-4坑·效能掘虫】脱落沟壑}}", 4),
-        ("ExpeditionSubArea_OlrothBoss", "C", "<size:26>{<brequelwarning>{☠【C级·BOSS·欧罗什·0坑】无名之岛}}", 0),
-        ("ExpeditionSubArea_UhtredBoss", "C", "<size:26>{<brequelwarning>{☠【C级·BOSS·乌崔德·0坑】静谧神庙}}", 0),
-        ("ExpeditionSubArea_VoranaBoss", "C", "<size:26>{<brequelwarning>{☠【C级·BOSS·沃拉娜·0坑】恸哭悬崖}}", 0),
-        ("ExpeditionSubArea_MedvedBoss", "C", "<size:26>{<brequelwarning>{☠【C级·BOSS·梅德维德·0坑】蔓生丛林}}", 0),
-        ("ExpeditionSubArea_MerchantIsle", "B", "<size:26>{<questitem>{✦【B级·商船补给·2坑】卡古兰商港}}", 2),
-        ("ExpeditionSubArea_RunicAtoll", "A", "<size:26>{<archnemesismodchaospurple>{◆【A级·符文祭坛·4坑】符文环礁}}", 4),
-        ("ExpeditionSubArea_SunkenVault", "A", "<size:26>{<nemesismod>{★【A级·沉没宝库·4坑】深海遗库}}", 4),
-        ("ExpeditionSubArea_StormCove", "B", "<size:26>{<divination>{◆【B级·风暴海湾·3坑】雷霆浅湾}}", 3),
-        ("ExpeditionSubArea_CursedReef", "C", "<size:26>{<brequelwarning>{⚠【C级·诅咒暗礁·2坑】幽暗礁群}}", 2),
-    ]
+/// Keys are WorldAreas.Id, never localized text or a fixed EndgameMaps row number.
+/// Dig counts describe the guide's upper estimate, not the player's actual board.
+pub const SAILING_ISLANDS: [(&str, &str, &str, &str, u8); 20] = [
+    ("ExpeditionLogBook_Heath", "S", "天陨荒原", "挖坟·铭刻栏位", 6),
+    ("ExpeditionLogBook_Tundra", "A", "凛风悬崖", "挖坟·瓦尔遗物", 5),
+    ("ExpeditionLogBook_Basin", "A", "死水盆地", "挖坟·油井", 5),
+    ("ExpeditionLogBook_Peninsula", "A", "乱石半岛", "挖坟·流亡者", 5),
+    ("ExpeditionLogBook_Tropical", "A", "笼葱海岛", "挖坟·卡鲁雕塑", 5),
+    ("ExpeditionLogBook_Digsite", "B", "掘尸遗迹", "挖坟·海域", 4),
+    ("ExpeditionLogBook_Atoll", "B", "贫瘠环礁", "挖坟·保险箱", 4),
+    ("ExpeditionLogBook_Wastes", "B", "焦灼小岛", "挖坟·冈姆", 4),
+    ("ExpeditionLogBook_Prairie", "B", "牧野荒原", "挖坟·阿兹莫里", 4),
+    ("ExpeditionLogBook_Reef", "B", "褪色浅滩", "挖坟·宝箱", 4),
+    ("ExpeditionLogBook_Gully", "B", "脱落沟壑", "挖坟·掘虫", 4),
+    ("ExpeditionSubArea_OlrothBoss", "C", "无名之岛", "首领·欧罗什", 0),
+    ("ExpeditionSubArea_UhtredBoss", "C", "静谧神庙", "首领·乌崔德", 0),
+    ("ExpeditionSubArea_VoranaBoss", "C", "恸哭悬崖", "首领·沃拉娜", 0),
+    ("ExpeditionSubArea_MedvedBoss", "C", "蔓生丛林", "首领·梅德维德", 0),
+    ("MapUniqueMerchant03_Raft", "商人", "顿悟时刻", "商人·暗金", 0),
+    ("MapUniqueUntaintedParadise", "经验", "纯净乐园", "经验·冲级", 0),
+    ("MapUniqueCastaway", "金币", "颠沛领域", "金币·收益", 0),
+    ("MapUniqueLake", "传奇", "千裂泽", "传奇·复制", 0),
+    ("MapUberBoss_JadeCitadel", "首领", "青玉群岛", "首领·城塞", 0),
+];
+
+fn island_label(grade: &str, name: &str, detail: &str, style: &str) -> String {
+    let color = match grade {
+        "S" | "商人" | "金币" => CLR_T0_GOLD,
+        "A" | "传奇" => CLR_T1_PURPLE,
+        "C" | "首领" => CLR_LETHAL,
+        _ => CLR_T2_CYAN,
+    };
+    let rating = if grade.len() == 1 { format!("{grade}级") } else { grade.into() };
+    let text = match style {
+        "compact" => name.to_owned(),
+        "detail" if grade.len() == 1 => format!("【{rating}·{detail}】{name}"),
+        "detail" => format!("【{detail}】{name}"),
+        _ => format!("【{rating}】{name}"),
+    };
+    format!("<{color}>{{{text}}}")
+}
+
+pub fn sailing_islands_catalog() -> Vec<(&'static str, &'static str, String, u8)> {
+    SAILING_ISLANDS.iter().map(|&(id, grade, name, detail, digs)|
+        (id, grade, island_label(grade, name, detail, "rating"), digs)).collect()
 }
 
 /// 12 short slash commands for `commands.datc64`.
@@ -1644,7 +1722,7 @@ impl Default for CsdPatchConfig {
         Self {
             mode: CsdColorMode::ColorAndTag,
             palette: "native".into(),
-            enable_gear_t1_t3: true,
+            enable_gear_t1_t3: false,
             enable_negative_red_alerts: true,
             enable_foretold_bounty_alerts: true,
             enable_map_hazards: true,
@@ -1730,9 +1808,8 @@ fn colorize_placeholder_only(text: &str, color_spec: &str) -> String {
     .into_owned()
 }
 
-/// Full v2 Gear T1–T3 native truecolor range-split table (44 core PoE2 1.0 stats):
-/// splits vanilla `1|#` / `#` CSD lines into exact T1(耀金)/T2(亮紫)/T3(亮青)/Low sub-ranges
-/// while keeping every language subsection's entry count 100% accurate!
+/// Visual roll bands for common equipment stats. These thresholds are not
+/// modifier tiers: a single stat can be shared by several slots and sources.
 fn gear_affix_split_rule(stat_id: &str) -> Option<(&'static str, Vec<(&'static str, &'static str, &'static str)>)> {
     let s = stat_id.trim();
     match s {
@@ -1783,30 +1860,16 @@ fn gear_affix_split_rule(stat_id: &str) -> Option<(&'static str, Vec<(&'static s
 
 fn expedition_or_chest_simple_rule(fname_low: &str, stat_id: &str) -> Option<(&'static str, &'static str)> {
     if fname_low.contains("expedition_relic") {
-        return match stat_id {
-            "physical_immunity" => Some((CLR_LETHAL, "☠免疫物理·")),
-            "base_fire_immunity" => Some((CLR_LETHAL, "☠免疫火焰·")),
-            "base_cold_immunity" => Some((CLR_LETHAL, "☠免疫冰冷·")),
-            "base_lightning_immunity" => Some((CLR_LETHAL, "☠免疫闪电·")),
-            "chaos_immunity" => Some((CLR_LETHAL, "☠免疫混沌·")),
-            "kill_enemy_on_hit_if_under_20%_life" => Some((CLR_LETHAL, "☠20%斩杀·")),
-            "never_take_critical_strike" => Some((CLR_LETHAL, "☠免疫暴击·")),
-            "always_crit" => Some((CLR_LETHAL, "☠怪必暴·")),
-            "immune_to_curses" => Some((CLR_CAUTION, "⚠免疫诅咒·")),
-            "apply_petrification_for_X_seconds_on_hit" => Some((CLR_LETHAL, "☠石化警告·")),
-            "enemy_phys_reduction_%_penalty_vs_hit" => Some((CLR_CAUTION, "⚠物理压制·")),
-            "base_cannot_have_life_leeched_from" => Some((CLR_LETHAL, "☠禁偷血·")),
-            "remove_%_of_current_energy_shield_on_hit" => Some((CLR_LETHAL, "☠扣护盾·")),
-            "expedition_monsters_logbook_chance_+%" => Some((CLR_T0_GOLD, "★必炸·日志·")),
-            "expedition_chest_logbook_chance_%" => Some((CLR_T0_GOLD, "★必炸·箱日志·")),
-            "expedition_elite_%_to_drop_currency" => Some((CLR_T0_GOLD, "★必炸·通货·")),
-            "expedition_chest_%_to_drop_currency" => Some((CLR_T0_GOLD, "★必炸·箱通货·")),
-            "expedition_twinned_elites" => Some((CLR_PROFIT, "★必炸·双倍怪·")),
-            "expedition_monsters_currency_drop_quantity_+%" => Some((CLR_PROFIT, "★神器增产·")),
-            "from_league_item_quantity_+%_permyriad" => Some((CLR_PROFIT, "★高数量·")),
-            "from_league_item_rarity_+%_permyriad" => Some((CLR_PROFIT, "★高稀有·")),
-            _ => None,
+        let (kind, badge) = crate::expedition_advisor::remnant_stat_badge(stat_id)?;
+        let color = match kind {
+            "lethal" => CLR_LETHAL,
+            "build" => CLR_T1_PURPLE,
+            "caution" => CLR_CAUTION,
+            "premium" => CLR_T0_GOLD,
+            "profit" => CLR_PROFIT,
+            _ => return None,
         };
+        return Some((color, badge));
     }
     if fname_low.contains("chest_stat") {
         return match stat_id {
@@ -1952,6 +2015,10 @@ pub fn patch_csd_content(
         return (raw_bytes.to_vec(), 0);
     }
     let fname_low = csd_filename.to_ascii_lowercase();
+    // Expedition remnants reuse movement/attack/cast speed IDs for monsters.
+    // Their numbers are not equipment rolls, even when the stat ID is identical.
+    let gear_file = cfg.enable_gear_t1_t3
+        && fname_low.rsplit(['/', '\\']).next() == Some("stat_descriptions.csd");
     let keyword_rules: Vec<_> = cfg.custom_affix_rules.iter()
         .filter(|cr| cr.stat_id.is_empty())
         .map(|cr| (normalize_affix_keyword(&cr.keyword), cr))
@@ -2004,7 +2071,7 @@ pub fn patch_csd_content(
         let block_sids = &toks[1..];
 
         // Resolve matching gear T1-T3 split rule, custom affix color rule, or simple alert rule
-        let gear_split = if cfg.enable_gear_t1_t3 {
+        let gear_split = if gear_file {
             gear_affix_split_rule(block_sids[0])
         } else {
             None
@@ -2128,7 +2195,7 @@ pub fn patch_csd_content(
                             }
                         }
 
-                        // 3) Full 44-Stat Gear T1/T2/T3 Exact Range Splitting (splits `1|#` or `#` into T1/T2/T3 bands!)
+                        // 3) Highlight the roll, keeping the native source colour on the text.
                         if let Some((target_rng, ref bands)) = gear_split {
                             if !negative {
                                 let parts: Vec<_> = bands.iter().filter_map(|&(b_rng, col, badge)| {
@@ -2139,8 +2206,17 @@ pub fn patch_csd_content(
                                         if b_col.is_empty() {
                                             new_sub.push(format!("{indent}{b_rng} \"{desc}\"{tail}"));
                                         } else {
-                                            let badge_str = if b_badge.is_empty() { String::new() } else { format!("[{b_badge}] ") };
-                                            let new_d = format_csd_desc(desc, cfg.color(b_col), &badge_str, cfg.mode);
+                                            // Shared CSD has no item category or crafting context. Never
+                                            // overwrite the native line colour or present a guessed T tier.
+                                            let color = cfg.color(b_col);
+                                            let values = colorize_placeholder_only(desc, color);
+                                            let new_d = match cfg.mode {
+                                                CsdColorMode::ValueOnly => values,
+                                                CsdColorMode::ColorAndTag => {
+                                                    let label = b_badge.replace("T1", "高").replace("T2", "优").replace("T3", "良");
+                                                    format!("{} {values}", wrap_csd_color(color, &format!("[{label}]")))
+                                                }
+                                            };
                                             new_sub.push(format!("{indent}{b_rng} \"{new_d}\"{tail}"));
                                             patched += 1;
                                         }
@@ -2150,9 +2226,9 @@ pub fn patch_csd_content(
                             }
                         }
 
-                        // 4) Expedition Relic (21 rules) & Strongbox Chest (9 rules)
+                        // 4) Shared expedition rules and strongboxes
                         if cfg.enable_sanctum_expedition_chest_monster || cfg.enable_reward_alerts || cfg.enable_map_hazards {
-                            let alert = block_sids.iter().find_map(|sid| {
+                            let alert = block_sids.iter().filter_map(|sid| {
                                 expedition_or_chest_simple_rule(&fname_low, sid)
                                     .or_else(|| endgame_alert(sid, negative))
                                     .filter(|(_, badge)| {
@@ -2166,6 +2242,8 @@ pub fn patch_csd_content(
                                             cfg.enable_map_hazards
                                         }
                                     })
+                            }).min_by_key(|(_, badge)| match badge.chars().next() {
+                                Some('☠') => 0, Some('⚠') => 1, _ => 2,
                             });
                             if let Some((col, bdg)) = alert {
                                 let new_d = format_csd_desc(desc, cfg.color(col), bdg, cfg.mode);
@@ -2344,6 +2422,10 @@ pub fn patch_endgame_maps_ocean_rumours(
     raw_endgame_maps: &[u8],
     raw_world_areas: &[u8],
 ) -> Result<(Vec<u8>, usize), String> {
+    patch_ocean_with_style(raw_endgame_maps, raw_world_areas, "rating")
+}
+
+pub fn patch_ocean_with_style(raw_endgame_maps: &[u8], raw_world_areas: &[u8], style: &str) -> Result<(Vec<u8>, usize), String> {
     let wa_tbl = Datc64Table::parse(raw_world_areas)?;
     let mut em_tbl = Datc64Table::parse(raw_endgame_maps)?;
     if wa_tbl.row_count == 0 || em_tbl.row_count == 0 || em_tbl.row_len < 16 {
@@ -2359,9 +2441,8 @@ pub fn patch_endgame_maps_ocean_rumours(
         }
     }
 
-    let catalog: HashMap<&str, &str> = sailing_islands_catalog()
-        .into_iter()
-        .map(|(id, _, label, _)| (id, label))
+    let catalog: HashMap<&str, String> = SAILING_ISLANDS.iter()
+        .map(|&(id, grade, name, detail, _)| (id, island_label(grade, name, detail, style)))
         .collect();
 
     let mut ocean_rows: Vec<(usize, &str)> = Vec::new();
@@ -2369,7 +2450,7 @@ pub fn patch_endgame_maps_ocean_rumours(
         if let Some(widx_u) = em_tbl.get_u64(r, 0) {
             let widx = widx_u as usize;
             if let Some(wid) = wa_id_by_row.get(&widx) {
-                if let Some(&lbl) = catalog.get(wid.as_str()) {
+                if let Some(lbl) = catalog.get(wid.as_str()) {
                     ocean_rows.push((r, lbl));
                 }
             }
@@ -2430,43 +2511,56 @@ pub fn patch_endgame_maps_ocean_rumours(
         let Some(cur) = em_tbl.read_string(r, target_off) else {
             continue;
         };
-        if cur != label && em_tbl.write_string(r, target_off, label) {
+        if !cur.trim().is_empty() && cur != label && em_tbl.write_string(r, target_off, label) {
             patched += 1;
         }
     }
     Ok((em_tbl.to_bytes(), patched))
 }
 
-/// Patches `ClientStrings.datc64` to colorize native Alt-inspect Prefix / Suffix / Tier / Fractured / Desecrated headers!
+/// Use the same source colours as the trade overlays. Only native header
+/// identities are evidence of origin, never the roll or the item's status.
 pub fn patch_client_strings_alt_colors(raw: &[u8]) -> Result<(Vec<u8>, usize), String> {
     let mut tbl = Datc64Table::parse(raw)?;
     if tbl.row_len < 16 {
         return Ok((raw.to_vec(), 0));
     }
-    let rules: [(&str, &str); 8] = [
-        ("ModDescriptionLinePrefix", "itemprefix"),
-        ("ModDescriptionLineSuffix", "itemsuffix"),
-        ("ModDescriptionLineTier", CLR_T0_GOLD),
-        ("ModDescriptionLineTierLevel", CLR_T0_GOLD),
-        ("ModDescriptionLineRank", CLR_T0_GOLD),
-        ("ModDescriptionLineFractured", "fractured"),
-        ("ModDescriptionLineDesecrated", CLR_T1_PURPLE),
-        ("ModDescriptionLineCorruptedImplicit", CLR_LETHAL),
-    ];
+    let palette: HashMap<&str, &str> = serde_json::from_str(include_str!("affix_colors.json"))
+        .map_err(|e| format!("词缀来源色板解析失败：{e}"))?;
     let mut patched = 0usize;
     for r in 0..tbl.row_count {
         let Some(k) = tbl.read_string(r, 0) else {
             continue;
         };
-        if let Some(&(_, col)) = rules.iter().find(|(rk, _)| *rk == k) {
-            if let Some(val) = tbl.read_string(r, 8) {
-                if !val.is_empty() && !val.starts_with('<') {
-                    let colored = format!("<{col}>{{{val}}}");
-                    if tbl.write_string(r, 8, &colored) {
-                        patched += 1;
-                    }
-                }
-            }
+        let Some(header) = k.strip_prefix("ModDescriptionLine") else { continue };
+        let source = match header {
+            "Prefix" => "prefix",
+            "Suffix" => "suffix",
+            "Crafted" | "CraftedPrefix" | "CraftedSuffix" => "crafted",
+            "Fractured" => "fractured",
+            "Desecrated" => "desecrated",
+            "CorruptedImplicit" => "corrupted",
+            "Rune" | "Augment" => "rune",
+            // Tier/Rank strings are shared templates. The game only resolves
+            // {0} at runtime: painting the template gold would imply every roll is T1.
+            _ => continue,
+        };
+        let Some(val) = tbl.read_string(r, 8) else { continue };
+        // Preserve existing markup, including styles after leading whitespace.
+        if val.trim().is_empty() || val.trim_start().starts_with('<') || val.contains(">{") {
+            continue;
+        }
+        let (red, green, blue) = palette.get(source).and_then(|hex| parse_hex6(hex))
+            .ok_or_else(|| format!("词缀来源颜色无效：{source}"))?;
+        let col = format!("rgb({red},{green},{blue})");
+        // Some translations use a bare placeholder for the crafted sides.
+        let side = match (header, val.trim()) {
+            ("CraftedPrefix", "{0}") => "工艺前缀 ",
+            ("CraftedSuffix", "{0}") => "工艺后缀 ",
+            _ => "",
+        };
+        if tbl.write_string(r, 8, &format!("<{col}>{{{side}{val}}}")) {
+            patched += 1;
         }
     }
     Ok((tbl.to_bytes(), patched))
@@ -3105,7 +3199,7 @@ pub fn get_patch_preset_config(preset: PatchPresetBundle) -> PatchBundleConfig {
             cn_zero_rename_v3: false,
             apply_tablet_isolation: true,
             apply_icon_overhaul: true,
-            csd_config: CsdPatchConfig::default(),
+            csd_config: CsdPatchConfig { enable_gear_t1_t3: true, ..Default::default() },
             qol_config: QolPackConfig::default(),
         },
         PatchPresetBundle::ZhOnly => PatchBundleConfig {
@@ -3147,6 +3241,7 @@ pub fn get_patch_preset_config(preset: PatchPresetBundle) -> PatchBundleConfig {
             apply_icon_overhaul: true,
             csd_config: CsdPatchConfig {
                 mode: CsdColorMode::ValueOnly,
+                enable_gear_t1_t3: true,
                 ..CsdPatchConfig::default()
             },
             qol_config: QolPackConfig::default(),
@@ -3385,7 +3480,7 @@ mod tests {
         let mut tables = 0;
         let mut descriptions = 0;
         let mut changed = 0;
-        let cfg = CsdPatchConfig::default();
+        let cfg = get_patch_preset_config(PatchPresetBundle::StandardFull).csd_config;
         while let Some(root) = roots.pop() {
             for item in fs::read_dir(root).unwrap() {
                 let item = item.unwrap();
@@ -3483,7 +3578,7 @@ mod tests {
             "\tlang \"Traditional Chinese\"\n",
             "\t1\n\t\t# \"<rare>{{{0:+d} 最大生命}}\"",
         );
-        let cfg = CsdPatchConfig { mode: CsdColorMode::ValueOnly, ..Default::default() };
+        let cfg = CsdPatchConfig { mode: CsdColorMode::ValueOnly, enable_gear_t1_t3: true, ..Default::default() };
         let (out, count) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
         assert_eq!(count, 3);
         let text = std::str::from_utf8(&out).unwrap();
@@ -3495,6 +3590,200 @@ mod tests {
         for value in ["{}", "{:+d}", "{0:d}", "{1}", "{2:+d}"] {
             assert_eq!(colorize_placeholder_only(value, "rare"), wrap_csd_color("rare", value));
         }
+    }
+
+    #[test]
+    fn gear_badges_and_values_share_the_palette_without_recolouring_the_source_text() {
+        let sample = concat!(
+            "description\n 1 base_item_found_rarity_+%\n",
+            " 1\n 1|# \"{0}% increased [ItemRarity|Rarity of Items] found\"\n",
+            " lang \"Simplified Chinese\"\n 1\n 1|# \"[ItemRarity|物品稀有度]提高 {0}%\"\n",
+            " lang \"Traditional Chinese\"\n 1\n 15|19 \"[ItemRarity|物品稀有度]提高 {0}%\"\n",
+            "description\n 1 base_movement_velocity_+%\n 1\n 25|29 \"移动速度提高 {0:+d}%\"\n",
+        );
+        for (palette, mid, low) in [
+            ("native", CLR_T1_PURPLE, CLR_T2_CYAN),
+            ("aurora", "rgb(88,191,255)", "rgb(188,164,255)"),
+            ("sunset", "rgb(255,144,112)", "rgb(231,170,255)"),
+            ("contrast", "rgb(80,220,255)", "rgb(245,245,245)"),
+        ] {
+            let mut cfg = get_patch_preset_config(PatchPresetBundle::StandardFull).csd_config;
+            cfg.palette = palette.into();
+            let patch = |raw: &[u8]| patch_csd_content("stat_descriptions.csd", raw, &cfg);
+            let (out, n) = patch(sample.as_bytes());
+            assert_eq!(n, 5, "{palette}");
+            let text = std::str::from_utf8(&out).unwrap();
+            assert!(text.contains(" 1|# \"{0}% increased [ItemRarity|Rarity of Items] found\""));
+            assert!(text.contains(" 1|10 \"[ItemRarity|物品稀有度]提高 {0}%\""));
+            assert_eq!(text.matches(&format!(
+                "<{mid}>{{{{[高稀有]}}}} [ItemRarity|物品稀有度]提高 <{mid}>{{{{{{0}}}}}}%"
+            )).count(), 2, "{text}");
+            assert!(text.contains(&format!(
+                "<{low}>{{{{[良移速]}}}} 移动速度提高 <{low}>{{{{{{0:+d}}}}}}%"
+            )));
+            assert!(!text.contains("[T1") && !text.contains("工艺"));
+            assert_eq!(patch(&out), (out, 0));
+        }
+    }
+
+    #[test]
+    fn shared_monster_stats_do_not_get_equipment_badges() {
+        let cfg = get_patch_preset_config(PatchPresetBundle::StandardFull).csd_config;
+        let sample = b"description\n 1 base_movement_velocity_+%\n 1\n 1|# \"Movement Speed {0}%\"\n";
+        for file in ["expedition_relic_stat_descriptions.csd", "monster_stat_descriptions.csd", "map_stat_descriptions.csd"] {
+            assert_eq!(patch_csd_content(file, sample, &cfg), (sample.to_vec(), 0));
+        }
+        let (_, count) = patch_csd_content("Data/StatDescriptions/Stat_Descriptions.csd", sample, &cfg);
+        assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn alt_colours_distinguish_sources_and_preserve_existing_markup_and_placeholders() {
+        let headers = [
+            ("Prefix", "前缀 {0}", "rgb(139,196,255)"),
+            ("Suffix", "后缀 {0}", "rgb(135,230,162)"),
+            ("CraftedPrefix", "{0}", "rgb(143,233,255)"),
+            ("CraftedSuffix", "{0}", "rgb(143,233,255)"),
+            ("Crafted", "已工艺 {0}", "rgb(143,233,255)"),
+            ("Fractured", "已破裂 {0}", "rgb(255,208,104)"),
+            ("Desecrated", "已亵渎 {0}", "rgb(219,161,255)"),
+            ("CorruptedImplicit", "腐化附魔", "rgb(255,131,136)"),
+            ("Rune", "符文", "rgb(85,222,207)"),
+            ("Augment", "增幅器", "rgb(85,222,207)"),
+            ("Tier", " (阶层：{0})", ""),
+            ("TierLevel", " (阶级: {0}, 等级: {1})", ""),
+            ("Rank", " (Rank: {0})", ""),
+            ("RankLevel", " (Rank: {0}, Level: {1})", ""),
+            ("Implicit", "固定词缀", ""),
+            ("EnchantmentImplicit", "附魔", ""),
+            ("Suffix", " <rare>{后缀 {0}}", ""),
+            ("Prefix", "前缀 <rare>{{0}}", ""),
+        ];
+        let mut tbl = Datc64Table::build_synthetic(16, headers.len());
+        for (i, (key, value, _)) in headers.iter().enumerate() {
+            tbl.write_string(i, 0, &format!("ModDescriptionLine{key}"));
+            tbl.write_string(i, 8, value);
+        }
+        let (bytes, count) = patch_client_strings_alt_colors(&tbl.to_bytes()).unwrap();
+        assert_eq!(count, 10);
+        let result = Datc64Table::parse(&bytes).unwrap();
+        for (i, (key, value, color)) in headers.into_iter().enumerate() {
+            let expected = match key {
+                "CraftedPrefix" => "工艺前缀 {0}",
+                "CraftedSuffix" => "工艺后缀 {0}",
+                _ => value,
+            };
+            let target = if color.is_empty() { expected.to_owned() } else { format!("<{color}>{{{expected}}}") };
+            assert_eq!(result.read_string(i, 8).unwrap(), target, "{key}");
+        }
+        assert_eq!(patch_client_strings_alt_colors(&bytes).unwrap(), (bytes, 0));
+    }
+
+    #[test]
+    fn no_gear_origin_from_overlap_and_remnant_risk_precedes_reward() {
+        let cfg = CsdPatchConfig::default();
+        let sample = "description\n 1 base_item_found_rarity_+%\n lang \"Simplified Chinese\"\n 1\n 15|19 \"物品稀有度提高 {0}%\"\n";
+        let (out, count) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
+        assert_eq!(count, 0);
+        assert_eq!(out, sample.as_bytes());
+        for (key, _) in crate::expedition_advisor::SPECIAL_REMNANTS {
+            let name = "expedition_relic_special_stat_descriptions.csd";
+            let text = format!("description\n 1 {key}\n lang \"Simplified Chinese\"\n 1\n # \"特殊效果\"\n");
+            let (out, count) = patch_csd_content(name, text.as_bytes(), &cfg);
+            assert_eq!(count, 1, "{key}");
+            assert!(decode_utf16le_or_utf8(&out).contains("★特殊"));
+            let both = text.replace(&format!("1 {key}"), &format!("2 {key} physical_immunity"));
+            let (out, _) = patch_csd_content(name, both.as_bytes(), &cfg);
+            assert!(decode_utf16le_or_utf8(&out).contains("免疫物理"));
+        }
+    }
+
+    #[test]
+    fn real_medians_keep_one_sided_quotes_and_low_sample_marker() {
+        let csd = "description\n 1 map_quantity\n lang \"Simplified Chinese\"\n 1\n # \"物品数量提高 {0}%\"\n";
+        let th = PriceColorThresholds { plain_text: true, divine_exalted: 100., ..Default::default() };
+        for (magic, rare, low_sample, label) in [
+            (Some(120.), Some(250.), true, "约1.2D~2.5D*"),
+            (Some(35.), None, true, "约魔35E*"),
+            (None, Some(80.), false, "约稀80E"),
+            (Some(80.), Some(35.), false, "约80E~35E"),
+        ] {
+            let map = HashMap::from([("map_quantity".into(), TabletLabel::Range { magic, rare, low_sample })]);
+            let (patched, count) = inject_tablet_prices_into_csd(csd, &map, &th);
+            assert_eq!(count, 1);
+            assert!(patched.contains(&format!("物品数量提高 {{0}}% {label}\"")), "{patched}");
+            assert_eq!(inject_tablet_prices_into_csd(&patched, &map, &th).0, patched);
+        }
+    }
+
+    #[test]
+    fn tablet_repricing_replaces_only_our_complete_suffix() {
+        let text = "description\n 1 map_quantity\n lang \"Traditional Chinese\"\n 1\n # \"<rare>{{{0}}} 物品數量\"\n";
+        let mut quotes = HashMap::from([("map_quantity".into(), TabletLabel::Priority(0))]);
+        let mut th = PriceColorThresholds::default();
+        let first = inject_tablet_prices_into_csd(text, &quotes, &th).0;
+        assert!(first.contains("T0·收益"));
+        assert_eq!(inject_tablet_prices_into_csd(&first, &quotes, &th).0, first);
+        th.plain_text = true;
+        quotes.insert("map_quantity".into(), TabletLabel::Range {
+            magic: Some(35.), rare: None, low_sample: true,
+        });
+        let next = inject_tablet_prices_into_csd(&first, &quotes, &th).0;
+        assert!(next.contains("\"<rare>{{{0}}} 物品數量 约魔35E*\""));
+        assert!(!next.contains("收益"));
+        assert_eq!(without_tablet_label("数量 +{0}% 约3.0D T1·收益"), "数量 +{0}%");
+        for original in ["原文 30E", "数量 <rare>{{约3.0D}", "价格 约3.0D 之后", "原文 <rare>{{T1}}"] {
+            assert_eq!(without_tablet_label(original), original);
+        }
+    }
+
+    #[test]
+    #[ignore = "POE2LAB_RESOURCE_COPIES: directory with price-icons-check/ and font-regression/"]
+    fn dual_realm_rumours_and_crafted_headers_from_offline_copies() {
+        let root = std::path::PathBuf::from(std::env::var_os("POE2LAB_RESOURCE_COPIES").unwrap());
+        let localized = root.join("font-regression/stable-84/data/balance/traditional chinese");
+        let world = fs::read(localized.join("worldareas.datc64")).unwrap();
+        let areas = Datc64Table::parse(&world).unwrap();
+        for (realm, lang) in [("cn", "simplified chinese"), ("global", "traditional chinese")] {
+            let maps = fs::read(root.join(format!("price-icons-check/{realm}/data/balance/{lang}/endgamemaps.datc64"))).unwrap();
+            for style in ["compact", "rating", "detail"] {
+                let (out, n) = patch_ocean_with_style(&maps, &world, style).unwrap();
+                assert_eq!(n, 20, "{realm} {style}");
+                let rows = Datc64Table::parse(&out).unwrap();
+                let mut hits = std::collections::HashSet::new();
+                for r in 0..rows.row_count {
+                    let Some(id) = rows.get_u64(r, 0).filter(|id| *id < areas.row_count as u64)
+                        .and_then(|idx| areas.read_string(idx as usize, 0)) else { continue };
+                    if let Some((_, _, place, _, _)) = SAILING_ISLANDS.iter().find(|x| x.0 == id) {
+                        let text = rows.read_string(r, 227).unwrap();
+                        assert!(text.contains(place) && !text.contains("<size:"), "{id}: {text}");
+                        hits.insert(id);
+                    }
+                }
+                assert_eq!(hits.len(), 20);
+                let (twice, extra) = patch_ocean_with_style(&out, &world, style).unwrap();
+                assert!(extra == 0 && twice == out);
+                println!("{realm} {style}: 20/20, repeat changes {extra}");
+            }
+        }
+        let input = fs::read(localized.join("clientstrings.datc64")).unwrap();
+        let original = Datc64Table::parse(&input).unwrap();
+        let (out, n) = patch_client_strings_alt_colors(&input).unwrap();
+        let tbl = Datc64Table::parse(&out).unwrap();
+        for key in ["Tier", "TierLevel", "Rank", "RankLevel"] {
+            let k = format!("ModDescriptionLine{key}");
+            let r = (0..tbl.row_count).find(|r| tbl.read_string(*r, 0).as_deref() == Some(&k)).unwrap();
+            assert_eq!(tbl.read_string(r, 8), original.read_string(r, 8), "{k}");
+        }
+        for (key, label) in [("Crafted", "工艺"), ("CraftedPrefix", "工艺前缀"), ("CraftedSuffix", "工艺后缀")] {
+            let k = format!("ModDescriptionLine{key}");
+            let r = (0..tbl.row_count).find(|r| tbl.read_string(*r, 0).as_deref() == Some(&k)).unwrap();
+            let text = tbl.read_string(r, 8).unwrap();
+            assert!(text.contains(label) && text.contains("rgb(143,233,255)") && text.matches("{0}").count() == 1, "{k}: {text}");
+        }
+        let (twice, extra) = patch_client_strings_alt_colors(&out).unwrap();
+        assert!(extra == 0 && twice == out);
+        println!("Alt headers changed {n}, repeat changes {extra}");
     }
 
     #[test]
@@ -3527,7 +3816,7 @@ mod tests {
             "description\n 1 base_maximum_life\n 1\n 125|151 \"{0:+d}最大生命\"\n",
         );
         let cfg: CsdPatchConfig = serde_json::from_str(r##"{
-            "palette": "aurora", "enable_negative_red_alerts": false,
+            "palette": "aurora", "enable_gear_t1_t3": true, "enable_negative_red_alerts": false,
             "custom_affix_rules": [{"keyword":"[戒指] +(35—40)% 火焰抗性", "badge":"★高价值·",
                                     "color_hex":"#123456", "min_val":38}]
         }"##).unwrap();
@@ -3724,7 +4013,7 @@ mod tests {
         assert_eq!(res.rows_patched, 2);
         let parsed_em = Datc64Table::parse(&patched_em).unwrap();
         let s0 = parsed_em.read_string(0, 8).unwrap();
-        assert!(s0.contains("<size:26>") && s0.contains("S级"));
+        assert!(!s0.contains("<size:") && s0.contains("S级"));
         assert_eq!(sailing_islands_catalog().len(), 20);
         assert_eq!(short_slash_commands().len(), 12);
     }
@@ -4017,10 +4306,10 @@ mod tests {
         cs.write_string(1, 0, "ModDescriptionLineTier");
         cs.write_string(1, 8, "阶级");
         let (out_cs, cscnt) = patch_client_strings_alt_colors(&cs.to_bytes()).unwrap();
-        assert_eq!(cscnt, 2);
+        assert_eq!(cscnt, 1);
         let pcs = Datc64Table::parse(&out_cs).unwrap();
-        assert_eq!(pcs.read_string(0, 8).unwrap(), "<itemprefix>{前缀词缀}");
-        assert!(pcs.read_string(1, 8).unwrap().contains("{阶级}"));
+        assert_eq!(pcs.read_string(0, 8).unwrap(), "<rgb(139,196,255)>{前缀词缀}");
+        assert_eq!(pcs.read_string(1, 8).unwrap(), "阶级");
 
         // MinimapIcons.datc64 boost
         let mut mm = Datc64Table::build_synthetic(24, 1);

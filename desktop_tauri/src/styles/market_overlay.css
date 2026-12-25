@@ -11,6 +11,8 @@
   --m-border-subtle: rgba(255, 255, 255, 0.085);
   --m-gold: #d8a85a;
   --m-gold-bright: #f5d696;
+  --mod-implicit: var(--m-gold-bright);
+  --mod-enchant: var(--m-cyan-bright);
   --m-gold-soft: rgba(216, 168, 90, 0.14);
   --m-cyan: #5cc7bf;
   --m-cyan-bright: #8eece4;
@@ -458,17 +460,13 @@
   font-size: 12px;
 }
 .mkt-sug-row:hover { background: rgba(216, 168, 90, 0.18); }
-.mkt-sug-cn { color: var(--m-text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mkt-sug-cn { color: var(--mod-tier, var(--mod-tint, var(--m-text))); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mkt-sug-cn.is-unique { color: var(--m-unique); }
-.mkt-sug-en { font-size: 10.5px; color: var(--m-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mkt-sug-badge { flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
+.mkt-sug-en { font-size: 10.5px; color: var(--mod-tier, var(--mod-tint, var(--m-dim))); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mkt-sug-badge { flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: var(--mod-tint, var(--m-muted)); background: rgba(255, 255, 255, 0.06); }
 .badge-unique { background: rgba(232, 142, 69, 0.16); color: var(--m-unique); }
 .badge-base { background: rgba(255, 255, 255, 0.06); color: var(--m-muted); }
 .badge-pseudo { background: rgba(216, 168, 90, 0.18); color: var(--m-gold-bright); }
-.badge-explicit { background: rgba(138, 180, 255, 0.14); color: #a7c7ff; }
-.badge-implicit { background: rgba(242, 212, 121, 0.14); color: var(--m-rare); }
-.badge-enchant { background: rgba(92, 199, 191, 0.16); color: var(--m-cyan-bright); }
-.badge-fractured { background: rgba(232, 142, 69, 0.16); color: var(--m-unique); }
 
 .mkt-selected-item-chip {
   margin-top: 6px;
@@ -537,9 +535,9 @@
   border-radius: 6px;
 }
 .mkt-stat-row.has-weight { grid-template-columns: 16px minmax(0, 1fr) 42px 42px 42px 20px; }
-.mkt-stat-row.is-disabled { opacity: 0.45; }
+.mkt-stat-row.is-disabled { opacity: 0.76; }
 .mkt-stat-label { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11.5px; }
-.mkt-stat-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m-text); }
+.mkt-stat-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mod-tier, var(--mod-tint, var(--m-text))); }
 .mkt-stat-weight { border-color: rgba(216, 168, 90, 0.36) !important; color: var(--m-gold-bright) !important; }
 
 /* Price Row & Collapsible Folds */
@@ -815,16 +813,14 @@
 .mkt-mod-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; padding: 2px 5px; border-radius: 4px; font-size: 12.5px; }
 .mkt-mod-line:hover { background: rgba(255, 255, 255, 0.045); }
 .mkt-mod-content { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; min-width: 0; flex: 1; }
-.mkt-mod-cn { color: #a7c7ff; }
-.mkt-mod-line.kind-implicit .mkt-mod-cn { color: var(--m-gold-bright); }
-.mkt-mod-line.kind-enchant .mkt-mod-cn { color: var(--m-cyan-bright); }
-.mkt-mod-line.kind-rune .mkt-mod-cn { color: var(--m-emerald); }
-.mkt-mod-line.kind-fractured .mkt-mod-cn { color: #f6b26b; }
-.mkt-mod-en { width: 100%; font-size: 11px; color: var(--m-dim); }
-.mkt-tier-tag { font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 4px; flex-shrink: 0; }
-.tier-t1 { background: rgba(245, 214, 150, 0.22); color: #ffe08a; border: 1px solid rgba(245, 214, 150, 0.52); }
-.tier-t3 { background: rgba(92, 199, 191, 0.16); color: var(--m-cyan-bright); border: 1px solid rgba(92, 199, 191, 0.36); }
-.tier-tx { background: rgba(255, 255, 255, 0.06); color: var(--m-dim); }
+.mkt-mod-cn { color: var(--mod-tier, var(--mod-tint, var(--m-text))); }
+.mkt-mod-en { width: 100%; font-size: 11px; color: var(--mod-tier, var(--mod-tint, var(--m-muted))); opacity: 0.82; }
+.mkt-shell .mod-tier { color: var(--mod-tier); }
+.mkt-tier-tag {
+  font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 4px; flex-shrink: 0;
+  color: var(--mod-tint, var(--m-muted)); background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
 .mkt-mod-add {
   opacity: 0;
   border: 1px solid rgba(92, 199, 191, 0.4);

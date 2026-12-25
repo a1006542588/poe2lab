@@ -7,6 +7,7 @@ import { usePatchConfirmation } from '../../components/PatchConfirmation';
 import { LocalPatchPanel } from './LocalPatchPanel';
 import { ItemIconControls } from './ItemIconControls';
 import { amountText, itemAmount } from './iconPricing';
+import { affixLegend, gearTintEnabled, rollColors, tierLegend } from './affixColors';
 
 const FIVE_PRICE_TIERS = [
   { key: 'low', label: '低阶', fallback: '#94A3B8' },
@@ -42,7 +43,7 @@ const QOL_NINE_ITEMS = [
   { key: 'enable_high_value_chests', label: '终局高价值保险箱与异界特殊宝箱标注' },
   { key: 'enable_sekhema_seven_blessings', label: '丝克玛圣所七大祝福与负增益红警' },
   { key: 'enable_endgame_good_maps', label: '异界高密度优质图布局评级标识' },
-  { key: 'enable_sailing_20_islands', label: '航海 20 海岛直显挖坟点与 S/A/B 收益标注' },
+  { key: 'enable_sailing_20_islands', label: '航海 20 处传言 · 按地图识别目的地' },
   { key: 'enable_npc_tags_and_talk', label: 'NPC 功能标签与快捷交互精简' },
   { key: 'enable_short_commands_and_extras', label: '12 组快捷斜杠短指令与阿拉伯数字优化' },
 ];
@@ -114,6 +115,8 @@ export function PatchAffixTab() {
     hide_1c: !!ppo.hide_1c,
   };
   const csd = ppo.csd_config || {};
+  const gearTint = gearTintEnabled(ppo);
+  const csdPalette = ppo.csd_palette ?? csd.palette ?? 'native';
   const rules = ppo.custom_affix_rules ?? csd.custom_affix_rules;
   const customRules: any[] = Array.isArray(rules) ? rules : [];
   const alertFlags = Object.fromEntries(ALERTS.map(({ key }) =>
@@ -227,8 +230,8 @@ export function PatchAffixTab() {
         price_tag_style: pcc.style,
         min_exalted: pcc.min_exalted,
       };
-      const res = await runPatch('安装工坊自定义补丁', (token) =>
-        api.patchApplyBundle(activeGameDir, 'custom', options, token),
+      const res = await runPatch('安装工坊自定义补丁', (token, mode) =>
+        api.patchApplyBundle(activeGameDir, 'custom', options, token, mode),
       );
       if (!res) return;
       if (!res.ok) {
@@ -514,15 +517,22 @@ export function PatchAffixTab() {
         </div>
       </section>
 
-      {/* 3. Gear T1-T3 Auto Highlight + Core Patch Modules */}
+      {/* 3. Gear roll highlighting and known affix tiers */}
       <div class="grid-2">
         <section class="panel">
           <h3 class="panel-title">装备词缀与物品标价</h3>
+          <p class="panel-sub">
+            查价、市集和百科按阶级染色：{tierLegend.map(({ label, color }) =>
+              <span key={label} style={{ color, fontWeight: 700, marginRight: 8 }}>{label}</span>
+            )}阶级未知时保留来源色。
+          </p>
           <ToggleSwitch
-            checked={Boolean(ppo.include_gear_t1_t3 ?? ppo.enable_gear_t1_t3 ?? csd.enable_gear_t1_t3 ?? true)}
+            checked={gearTint}
             onChange={(v) => updatePpo({ include_gear_t1_t3: v })}
-            label="装备词缀 T1–T3 自动高亮（无需按 Alt）"
-            hint="按常用词缀数值分档提示，不代表相同描述在每种底材上的实际等级。"
+            label="装备词缀数值染色"
+            hint={gearTint ? <>移速示例：{rollColors(csdPalette).map((color, i) =>
+              <span key={color} style={{ color, fontWeight: 600, marginRight: 6 }}>{35 - i * 5}%</span>
+            )}数值分档不代表实际阶级，按 Alt 核对。</> : '关闭常用装备词缀的数值分档，保留自定义染色和危险提示。'}
           />
           <div class="field">
             <label class="field-label">词缀增强模式（CSD 引擎）</label>
@@ -530,14 +540,14 @@ export function PatchAffixTab() {
               value={(ppo.csd_mode ?? csd.mode) === 'value_only' ? 'value_only' : 'color_and_tag'}
               onChange={(m) => updatePpo({ csd_mode: m })}
               options={[
-                { value: 'value_only', label: '仅染数值 {0}' },
-                { value: 'color_and_tag', label: '染色 + 危险/T级图标徽章' },
+                { value: 'value_only', label: '仅染数值' },
+                { value: 'color_and_tag', label: '染色 + 提示徽章' },
               ]}
             />
           </div>
           <div class="field">
-            <label class="field-label">词缀配色 · T1 / T2 / T3</label>
-            <select class="select" value={ppo.csd_palette ?? csd.palette ?? 'native'}
+            <label class="field-label">词缀配色 · 数值分档与预警</label>
+            <select class="select" value={csdPalette}
               onChange={e => updatePpo({ csd_palette: e.currentTarget.value })}>
               <option value="native">经典 · 耀金 / 紫 / 青</option>
               <option value="aurora">极光 · 薄荷 / 冰蓝 / 淡紫</option>
@@ -552,6 +562,12 @@ export function PatchAffixTab() {
             hint="只控制物品名称上的标价，图标价格和碑牌词缀独立设置。"
           />
           <ToggleSwitch
+            checked={ppo.price_colors !== false}
+            onChange={v => updatePpo({ price_colors: v })}
+            label="价格文字分档配色"
+            hint="关闭后保留标价文字，不改变图标角标样式。"
+          />
+          <ToggleSwitch
             checked={enablePrices && Boolean(ppo.include_uniques ?? true)}
             disabled={!enablePrices}
             onChange={(v) => updatePpo({ include_uniques: v })}
@@ -561,8 +577,10 @@ export function PatchAffixTab() {
           <ToggleSwitch
             checked={Boolean(ppo.include_alt_colors ?? true)}
             onChange={(v) => updatePpo({ include_alt_colors: v })}
-            label="按 Alt 检视前后缀与 T 级自动着色"
-            hint="前缀、后缀、T 级、破裂与亵渎词缀标题分色显示，洗装一目了然"
+            label="Alt 详情 · 词缀来源染色"
+            hint={<>{affixLegend.map(({ label, color }) =>
+              <span key={label} style={{ color, fontWeight: 600, marginRight: 8, whiteSpace: 'nowrap' }}>{label}</span>
+            )}仅影响游戏内详情，重新安装补丁后生效。</>}
           />
           <ToggleSwitch
             checked={Boolean(ppo.include_minimap_boost ?? true)}
@@ -573,8 +591,8 @@ export function PatchAffixTab() {
           <ToggleSwitch
             checked={Boolean(ppo.tablet_isolated_mode ?? true)}
             onChange={(v) => updatePpo({ tablet_isolated_mode: v })}
-            label="8 大先驱碑牌独立底材隔离"
-            hint="为裂隙/祭祀/迷雾/探险/霸主等 8 类碑牌生成私有词缀表，互不串价"
+            label="8 类碑牌独立词缀标价"
+            hint="魔法~稀有分别取中位数，单侧仅标该侧。* 表示样本少于 5，缺价仅标收益档。"
           />
           {ALERTS.map(({ key, label, hint }) => <ToggleSwitch key={key}
             checked={alertFlags[key]} label={label} hint={hint}
@@ -609,7 +627,7 @@ export function PatchAffixTab() {
             <div class="panel-head">
               <div>
                 <h3 class="panel-title">自定义词缀染色清单（{customRules.length} 条）</h3>
-                <p class="panel-sub">按描述匹配，不限装备类别。门槛为首项数值，留空表示不限；徽章需开启「染色 + 危险/T级图标徽章」。</p>
+                <p class="panel-sub">按描述匹配，不限装备类别。门槛为首项数值，留空表示不限；徽章需开启「染色 + 提示徽章」。</p>
               </div>
               <button
                 type="button"
@@ -693,7 +711,14 @@ export function PatchAffixTab() {
             <p class="panel-sub">所有玩法增强均可独立勾选，按你的刷图习惯精准注入。</p>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <select class="select" aria-label="一键选择玩法" value="" onChange={e => {
+            <select class="select" style={{ width: 'auto' }} aria-label="航海传言样式"
+              value={ppo.sailing_style ?? 'rating'} disabled={!qolPack.enable_sailing_20_islands}
+              onChange={e => updatePpo({ sailing_style: e.currentTarget.value })}>
+              <option value="compact">航海 · 简洁</option>
+              <option value="rating">航海 · 评级</option>
+              <option value="detail">航海 · 详细收益</option>
+            </select>
+            <select class="select" style={{ width: 'auto' }} aria-label="一键选择玩法" value="" onChange={e => {
               const mode = e.currentTarget.value;
               e.currentTarget.value = '';
               if (mode) selectQol(mode);

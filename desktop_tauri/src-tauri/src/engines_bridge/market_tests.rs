@@ -56,7 +56,9 @@ fn realm_quotes_do_not_mix_and_only_matching_tablets_are_priced() {
     assert_eq!(index["别名"], 38.0);
     assert_eq!(index["仅国服"], 11.0);
     assert!(!index.contains_key("only global"));
-    assert!(gl_tablets.is_null());
+    assert_eq!(gl_tablets["source"], "offline_tiers");
+    assert_eq!(gl_tablets["live_override_count"], 0);
+    assert_eq!(gl_tablets["affix_prices"].as_object().unwrap().len(), 8);
     let mut message = String::new();
     assert!(price_plan(&cn, &tablets, "global", "CN", true, &mut message).is_err());
     assert!(price_plan(&cn, &tablets, "cn", "GL", true, &mut message).is_err());
@@ -66,12 +68,12 @@ fn realm_quotes_do_not_mix_and_only_matching_tablets_are_priced() {
     assert!(tablets["base_prices"]["Breach"].is_null());
     assert!(tablets["affix_prices"]["Breach"]["map_item_drop_quantity_+%"]["magic_ex"].is_null());
     let quotes = parse_tablet_prices_map(&tablets);
-    assert_eq!(quotes["Breach"].len(), 1);
+    assert!(!quotes["Breach"].contains_key("invalid") && !quotes["Breach"].contains_key("other"));
     assert_eq!(quotes["Breach"]["map_item_drop_quantity_+%"], TabletLabel::Priority(0));
     let th = compute_price_color_thresholds(&[], cn.d2e, cn.d2c, None);
     let csd = "description\n  1 map_item_drop_quantity_+%\n  lang \"Simplified Chinese\"\n  1\n  # \"物品数量\"\n  lang \"Traditional Chinese\"\n  1\n  # \"物品數量\"\n";
     let (files, matched) = build_priced_tablet_resources(csd.as_bytes(), None, &quotes, &th);
-    assert_eq!(matched, 1);
+    assert_eq!(matched, 8); // one shared stat, eight independent qualitative labels
     let text = |kind| {
         decode_utf16le_or_utf8(
             &files[&format!("data/statdescriptions/poe2lab/{kind}_tablet_stat_descriptions.csd")],
@@ -79,14 +81,21 @@ fn realm_quotes_do_not_mix_and_only_matching_tablets_are_priced() {
     };
     assert_eq!(text("breach").matches("T0·收益").count(), 2);
     assert!(!text("breach").contains("3.0D"));
-    assert!(!text("temple").contains("T0·收益"));
+    assert!(text("temple").contains("T0·收益") && !text("temple").contains("3.0D"));
 }
 
 #[test]
 fn local_tablet_references_survive_and_labels_do_not_change_trade_stats() {
     let tmp = tempfile::tempdir().unwrap();
     let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
-    for source in ["cn_live", "trade2_live", "trade2_partial"] {
+    let now = chrono::Utc::now().timestamp();
+    for (source, age, expected) in [
+        ("cn_live", 0, TabletLabel::Priority(0)),
+        ("trade2_live", 0, TabletLabel::Range { magic: Some(1500.), rare: Some(7800.), low_sample: false }),
+        ("trade2_partial", 0, TabletLabel::Range { magic: Some(1500.), rare: None, low_sample: true }),
+        ("trade2_live", 1850, TabletLabel::Priority(0)),
+        ("trade2_partial", -500, TabletLabel::Priority(0)),
+    ] {
         let mut raw = fixture();
         let matrix = &mut raw["tablet_market"]["cn"];
         if source == "cn_live" {
@@ -94,15 +103,45 @@ fn local_tablet_references_survive_and_labels_do_not_change_trade_stats() {
         } else {
             let row = &mut matrix["affix_prices"]["Breach"]["map_item_drop_quantity_+%"];
             row["source"] = source.into();
-            row["sample_count"] = 10.into();
+            row["realm"] = "cn".into();
+            row["league"] = "CN".into();
+            row["updated_at"] = (now - age).into();
+            row["magic_count"] = if source == "trade2_live" { 5.into() } else { 2.into() };
+            if source == "trade2_live" { row["rare_count"] = 5.into(); }
         }
         let (_, tab) = MarketService::from_cache(cfg.clone(), raw).patch_snapshot("cn");
         let quotes = parse_tablet_prices_map(&tab);
-        assert_eq!(quotes["Breach"]["map_item_drop_quantity_+%"], TabletLabel::Reference(1500.0));
+        assert_eq!(quotes["Breach"]["map_item_drop_quantity_+%"], expected);
     }
     let raw = "裂隙碑牌\n--------\n数量 +10% <b>{{<fire>{{<gradient:rare>{{T0·收益}}}}}}\n稀有度 +8% 约3.0D\n普通词缀 T1";
     assert_eq!(crate::market_client::strip_all_patch_tags(raw),
         "裂隙碑牌\n--------\n数量 +10%\n稀有度 +8%\n普通词缀 T1");
+}
+
+#[test]
+fn global_matrix_rejects_calibrations_foreign_leagues_and_legacy_partial_prices() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = ConfigStore::from_path(tmp.path().join("config.json"));
+    let mut raw = fixture();
+    raw["tablet_market"]["global"] = json!({
+        "realm":"global", "league":"GL", "rates":raw["rates"],
+        "affix_prices":{"Expedition":{
+            "calculated":{"tier":"T1","source":"calibrated","magic_ex":9999},
+            "foreign":{"tier":"T0","source":"trade2_live","realm":"cn","league":"CN","magic_ex":100,
+                "magic_count":5,"updated_at":chrono::Utc::now().timestamp()},
+            "old":{"tier":"T2","source":"trade2_partial","sample_count":10,"rare_ex":9999},
+            "rare":{"tier":"T2","source":"trade2_partial","realm":"global","league":"GL","rare_ex":30,
+                "rare_count":4,"updated_at":chrono::Utc::now().timestamp()}
+        }}
+    });
+    let (market, tab) = MarketService::from_cache(cfg, raw).patch_snapshot("global");
+    let quotes = parse_tablet_prices_map(&tab);
+    let rows = &quotes["Expedition"];
+    assert_eq!(rows["calculated"], TabletLabel::Priority(1));
+    assert_eq!(rows["foreign"], TabletLabel::Priority(0));
+    assert_eq!(rows["old"], TabletLabel::Priority(2));
+    assert_eq!(rows["rare"], TabletLabel::Range { magic: None, rare: Some(30.), low_sample: true });
+    assert!(patch_prices(&market, &json!({}), &json!({"price_colors":false})).thresholds.plain_text);
 }
 
 #[test]
@@ -175,7 +214,9 @@ fn price_names_from_local_copies() {
     let raw = serde_json::from_slice(&fs::read(root.join("prices.json")).unwrap()).unwrap();
     let svc = MarketService::from_cache(cfg.clone(), raw);
     for (realm, lang) in [("global", "traditional chinese"), ("cn", "simplified chinese")] {
-        let (market, _) = svc.patch_snapshot(realm);
+        let (mut market, _) = svc.patch_snapshot(realm);
+        // Replay the captured feed as of capture time, not as live quotes.
+        market.stale = false;
         let ctx = patch_prices(&market, &Value::Null, &cfg.get().price_patch_options);
         assert!(market.available && ctx.currency_cfg.min_exalted == 0.);
         let base = root.join(realm).join("data/balance");
@@ -398,7 +439,7 @@ fn read_local_market_fixture() {
                 files.len()
             );
             assert_eq!(files.len(), 16);
-            assert!(matched > count * 9 / 10);
+            assert_eq!(matched, count, "{realm}: every supported tablet stat must reach the Chinese CSD");
         }
     }
 }

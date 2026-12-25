@@ -3,6 +3,7 @@ import { listen as tauriListen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open as tauriDialogOpen } from '@tauri-apps/plugin-dialog';
 import { openUrl as tauriOpenUrl } from '@tauri-apps/plugin-opener';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import vfxPresets from '../data/vfxPresets.json';
 import type {
   AffixQuery,
   AffixQueryResponse,
@@ -10,7 +11,11 @@ import type {
   AuthState,
   CustomPriceItemEntry,
   ExpeditionBoardPlan,
+  ExpeditionIsland,
+  ExpeditionResult,
   ExpeditionRuneDef,
+  FarmCommitRow,
+  FarmPreview,
   FilterAppearanceConfig,
   FilterPresetId,
   FilterPresetMeta,
@@ -18,12 +23,14 @@ import type {
   FilterThemeMeta,
   FontMetricsInfo,
   GameInstallation,
+  HotkeyStats,
   LogSnapshot,
   MarketUpdatedPayload,
   OverlayLabel,
   ParsedClipboardItem,
   PatchBackupEntry,
   Poe2IniPerfConfig,
+  PriceCheckRequestPayload,
   ProcessGuardStatus,
   Realm,
   RealmCustomPrices,
@@ -54,6 +61,7 @@ export interface LocalPatchCatalog {
   skipped_invalid: number;
 }
 
+export type InstallMode = 'compatible' | 'overwrite';
 export interface PatchResult {
   ok: boolean;
   message?: string;
@@ -62,6 +70,12 @@ export interface PatchResult {
   confirmation_required?: boolean;
   status?: 'compatible' | 'overwrite' | 'unknown';
   plan_token?: string;
+  conflict_mode?: InstallMode;
+  baseline?: 'verified' | 'snapshot' | 'unknown';
+  can_overwrite?: boolean;
+  can_install?: boolean;
+  can_undo?: boolean;
+  skipped?: string[];
   files?: number;
   overwrites?: number;
   identical?: number;
@@ -69,6 +83,10 @@ export interface PatchResult {
 
 function desktopPatchRequired(): PatchResult {
   return { ok: false, error: '请在桌面客户端中检查并安装补丁。' };
+}
+
+function desktopFarmRequired(): never {
+  throw new Error('请在桌面客户端中绑定日志和记录刷图收益。');
 }
 
 /** A legacy shared path is safe only while neither realm has its own setting. */
@@ -100,6 +118,9 @@ export async function listenEvent<T = any>(
   handler: (payload: T) => void,
 ): Promise<UnlistenFn> {
   if (isTauriRuntime()) {
+    if (event === 'price-check-request') {
+      return tauriListen<T>(event, e => handler(e.payload), { target: 'price_popup' });
+    }
     return tauriListen<T>(event, (e) => handler(e.payload));
   }
   if (!mockBus.has(event)) mockBus.set(event, new Set());
@@ -354,17 +375,6 @@ export const EXPEDITION_33_RUNES: ExpeditionRuneDef[] = [
   { key: 'moon', is_rare: false, zh: '月光', tw: '月光', en: 'Moon', desc: '遗物引导映月光束', tier: 'B', loot_score: 22, danger_score: 35 },
 ];
 
-export const VFX_BD_PRESETS_DEFAULT: VfxBdSkillPreset[] = [
-  { id: 'lightning_arrow_rod', name: '电箭电杆 (Lightning Arrow / Rod)', summary: '削减闪电箭连锁电弧与电杆高频雷暴粒子，保留地面落雷圈边界。', target_path_prefixes: [], recommended_density: 0.25 },
-  { id: 'lightning_spear_whirlwind', name: '闪电矛旋风 (Lightning Spear / Twister)', summary: '精简闪电长矛分裂电弧与旋风持续风尘粒子，团战稳帧明显。', target_path_prefixes: [], recommended_density: 0.2 },
-  { id: 'spark_comet', name: '电球冰彗星 (Spark / Comet)', summary: '限制满屏电球尾迹与冰彗星碎冰雾效，避免显存吃紧。', target_path_prefixes: [], recommended_density: 0.15 },
-  { id: 'monk_bell_herald', name: '武僧古钟捷 (Tempest Bell / Heralds)', summary: '收敛敲钟冲击波与冰雷双捷连环炸屏闪光，护眼稳帧。', target_path_prefixes: [], recommended_density: 0.25 },
-  { id: 'crossbow_grenades', name: '战弩手雷 (Explosive / Gas Grenades)', summary: '压制连发手雷爆炸火光与厚重烟雾，地面视野更通透。', target_path_prefixes: [], recommended_density: 0.2 },
-  { id: 'minion_dd', name: '召唤爆尸 (Arsonist / Detonate Dead)', summary: '降低骷髅纵火犯漫天火球与爆尸黑烟密度，告别幻灯片。', target_path_prefixes: [], recommended_density: 0.2 },
-  { id: 'poison_prolif', name: '毒气蔓延 (Gas Arrow / Plague Bearer)', summary: '将浓密毒雾降至 20% 轮廓保留模式，既不遮怪也能看清地板。', target_path_prefixes: [], recommended_density: 0.2 },
-  { id: 'warrior_fissure', name: '战士裂地 (Volcanic Fissure / Sunder)', summary: '清理裂地熔岩飞溅碎片与高频震屏，保留打击感。', target_path_prefixes: [], recommended_density: 0.25 },
-];
-
 let mockConfig: AppConfig = {
   realm: 'global',
   server_url: 'https://poe2lab.cc',
@@ -388,6 +398,8 @@ let mockConfig: AppConfig = {
   poe2_game_dir_cn: '',
   hotkeys_enabled: true,
   hotkeys_game_only: true,
+  cn_system_hotkeys: true,
+  cn_copy_action: 'off',
   auto_elevate_admin: false,
   hotkeys: {
     price_check: 'Ctrl+D',
@@ -395,8 +407,7 @@ let mockConfig: AppConfig = {
     watchlist_toggle: 'Alt+M',
     map_hud: 'Alt+H',
     expedition_overlay: 'Alt+F',
-    ground_scan: 'Alt+G',
-    snip_appraise: 'Alt+X',
+    stash_scan: 'Alt+V',
     hud_lock: 'Alt+L',
     hideout: 'F5',
     reload_filter: 'F6',
@@ -441,7 +452,8 @@ let mockConfig: AppConfig = {
     include_tablets: true,
     tablet_isolated_mode: true,
     colorize_price_names: true,
-    csd_mode: 'value_only',
+    include_affix_tiers: true,
+    csd_mode: 'color_and_tag',
     price_palette: {
       low: '#94A3B8',
       chaos: '#38BDF8',
@@ -575,7 +587,7 @@ export const api = {
       'get_app_info',
       undefined,
       () => ({
-        version: '3.1.1',
+        version: '3.2.2',
         runtime: 'browser-preview',
         tls: 'rustls-webpki-roots',
         config_path: '%APPDATA%\\PoE2LabOverlay\\config.json',
@@ -628,42 +640,32 @@ export const api = {
 
   getLogSnapshot: () =>
     safeInvoke<LogSnapshot>('get_log_snapshot', undefined, () => ({
-      watching: true,
-      path: 'D:\\SteamLibrary\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt',
-      detected_paths: [],
-      current_zone: '奥瑞亚广场 (T15·Lv.79)',
-      in_map: true,
-      active_run: {
-        zone: '奥瑞亚广场 (T15·Lv.79)',
-        zone_cn: '奥瑞亚广场',
-        tier: 15,
-        start_time: '20:42:10',
-        start_ts: Date.now() / 1000 - 112,
-        elapsed_sec: 112,
-        deaths: 0,
+      realm: mockConfig.realm, league: mockConfig.realm === 'cn' ? mockConfig.cn_league : mockConfig.global_league,
+      session_id: '', status: 'missing', sampled_at: 0,
+      watching: false, path: '', detected_paths: [], current_zone: '', in_map: false,
+      active_run: null, run_count: 0, total_map_sec: 0, avg_sec: 0, fast_sec: 0,
+      maps_per_hour: 0, hideout_sec: 0, hideout_pct: 0, total_deaths: 0,
+      detected_character: '', trade_whisper_count: 0, recent_runs: [], recent_whispers: [],
+      farm: {
+        scope: '', entries: [], income_ex: 0, cost_ex: 0, net_ex: 0, d2e: null, ex_per_hour: null,
+        net_div: null, div_per_hour: null, unpriced: 0, priced: 0, elapsed_sec: 0,
+        updated_at: '', source: '', warning: '',
       },
-      run_count: 14,
-      avg_sec: 168,
-      fast_sec: 118,
-      maps_per_hour: 18.4,
-      hideout_sec: 410,
-      hideout_pct: 15,
-      total_deaths: 1,
-      detected_character: 'ExileV3',
-      trade_whisper_count: 4,
-      div_per_hour: 6.85,
-      net_div: 4.32,
-      recent_runs: [
-        { zone: '奥瑞亚广场 (T15·Lv.79)', zone_cn: '奥瑞亚广场', tier: 15, start_time: '20:36:12', duration_sec: 145, portals: 1, deaths: 0, whispers: 1, area_level: 79 },
-        { zone: '圣洁大堂 (T16·Lv.80)', zone_cn: '圣洁大堂', tier: 16, start_time: '20:32:40', duration_sec: 182, portals: 1, deaths: 0, whispers: 0, area_level: 80 },
-        { zone: '猩红神庙 (T15·Lv.79)', zone_cn: '猩红神庙', tier: 15, start_time: '20:28:15', duration_sec: 162, portals: 2, deaths: 1, whispers: 2, area_level: 79 },
-      ],
-      recent_whispers: [
-        { id: 'w1', time: '20:41:08', ts: Date.now() / 1000 - 90, sender: 'TraderNova', message: 'Hi, I would like to buy your Omen of Whittling listed for 5 divine', is_trade: true, direction: 'sell', item: 'Omen of Whittling', price_amount: 5, price_currency: 'divine' },
-      ],
     })),
 
-  setClientTxtPath: (path: string) => safeInvoke<LogSnapshot>('set_client_txt_path', { path }),
+  setClientTxtPath: (path: string) => safeInvoke<LogSnapshot>('set_client_txt_path', { path }, desktopFarmRequired),
+
+  farmPreview: (scope: string, runId: string, text: string) =>
+    safeInvoke<FarmPreview>('farm_preview', { scope, runId, text }, desktopFarmRequired),
+
+  farmCommit: (scope: string, runId: string, token: string, rows: FarmCommitRow[], costEx: number) =>
+    safeInvoke<LogSnapshot>('farm_commit', { scope, runId, token, rows, costEx }, desktopFarmRequired),
+
+  farmSetPrice: (scope: string, id: string, unitEx: number) =>
+    safeInvoke<LogSnapshot>('farm_set_price', { scope, id, unitEx }, desktopFarmRequired),
+
+  farmUndo: (scope: string, id: string) =>
+    safeInvoke<LogSnapshot>('farm_undo', { scope, id }, desktopFarmRequired),
 
   // ---- Auth, Cloud Vault, Community, Wishes & 1-Click POESESSID ----
   authLogin: (username: string, password: string) =>
@@ -776,8 +778,8 @@ export const api = {
   checkDesktopManifest: (force = true) =>
     safeInvoke<any>('check_desktop_manifest', { force }, () => ({
       ok: true,
-      current_version: '3.1.1',
-      latest_version: '3.1.1',
+      current_version: '3.2.2',
+      latest_version: '3.2.2',
       has_update: false,
       manifest: null,
       error: null,
@@ -786,7 +788,7 @@ export const api = {
   downloadAndInstallUpdate: () =>
     safeInvoke<any>('download_and_install_update', undefined, () => ({
       ok: true,
-      version: '3.1.1',
+      version: '3.2.2',
       message: '已启动自动升级程序！',
     })),
 
@@ -830,15 +832,16 @@ export const api = {
 
   // ---- Hotkeys & 6 Native Overlays ----
   getHotkeyStats: () =>
-    safeInvoke<any>('get_hotkey_stats', undefined, () => ({
-      ok: true,
-      dll_loaded: true,
-      dll_path: 'resources/poe2lab_hotkey.dll',
-      stats: { hook_alive: 1, enabled: 1, game_only: 1, reanchor_count: 0, intercepted_count: 42 },
+    safeInvoke<HotkeyStats>('get_hotkey_stats', undefined, () => ({
+      ok: false, dll_loaded: false, system_mode: false, system_running: false, system_active: false,
+      system_registered: 0, system_conflicts: [], system_triggered: 0, last_action: '',
+      last_error: '请在桌面客户端中检查快捷键。',
     })),
 
-  reloadHotkeys: () => safeInvoke<any>('reload_hotkeys', undefined, () => ({ ok: true, registered_count: 16 })),
-  reanchorHotkeyHook: () => safeInvoke<boolean>('reanchor_hotkey_hook', undefined, () => true),
+  setHotkeyRecording: (recording: boolean) => safeInvoke<void>('set_hotkey_recording', { recording }),
+  reloadHotkeys: () => safeInvoke<{ ok: boolean; error?: string; last_error?: string }>('reload_hotkeys', undefined,
+    () => ({ ok: false, error: '请在桌面客户端中重载快捷键。' })),
+  reanchorHotkeyHook: () => safeInvoke<boolean>('reanchor_hotkey_hook', undefined, () => false),
 
   showOverlayWindow: (label: OverlayLabel | 'main', focus = false) =>
     safeInvoke<any>('show_overlay_window', { label, focus }, () => ({ ok: true, label, visible: true })),
@@ -869,12 +872,7 @@ export const api = {
 
   syncTickerOverlay: () => safeInvoke<any>('sync_ticker_overlay', undefined, () => ({ ok: true })),
 
-  getLastPriceCheck: () =>
-    safeInvoke<{ raw_text: string; cursor_x: number; cursor_y: number; source: string } | null>(
-      'get_last_price_check',
-      undefined,
-      () => null,
-    ),
+  getLastPriceCheck: () => safeInvoke<PriceCheckRequestPayload | null>('get_last_price_check', undefined, () => null),
 
   sendGameCommand: (command: string) =>
     safeInvoke<any>('send_game_command', { command }, () => ({
@@ -892,6 +890,10 @@ export const api = {
     }),
 
   getTabletPrices: () => safeInvoke<any>('get_tablet_prices', undefined, () => ({ ok: true, tablets: {} })),
+
+  fillMissingPrice: (realm: Realm, key: string) =>
+    safeInvoke<{ realm: Realm; league: string; key: string; sample_count: number; exalted: number }>(
+      'fill_missing_price', { realm, key }, () => { throw new Error('请在桌面客户端查询市集。'); }),
 
   updateCustomPrice: (realm: Realm, key: string, entry: CustomPriceItemEntry | null) =>
     safeInvoke<MarketUpdatedPayload>('update_custom_price', { realm, key, entry }, () => {
@@ -1030,30 +1032,33 @@ export const api = {
       rule_count: 68,
       dynamic_cutoff_exalted: request.preset === 'uber_divine_10e' ? 10 : request.preset === 'endgame_mf_5e' ? 5 : 2,
       required_voice_files: ['poe2lab_divine.mp3', 'poe2lab_mirror.mp3'],
-      filter_text: `# PoE2 Lab v3.1 Official Filter (${request.preset} / ${request.appearance.theme})\nShow # T0 Mirror & Divine\n    Class "Currency"\n    BaseType "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock"\n    SetFontSize 45\n    MinimapIcon 0 Red Star\n    PlayEffect Red\n    CustomAlertSoundOptional "poe2lab_divine.mp3" ${request.appearance.sound_volume}\n`,
+      filter_text: `# PoE2 Lab v3.2.2 Official Filter (${request.preset} / ${request.appearance.theme})\nShow # T0 Mirror & Divine\n    Class "Currency"\n    BaseType "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock"\n    SetFontSize 45\n    MinimapIcon 0 Red Star\n    PlayEffect Red\n    CustomAlertSoundOptional "poe2lab_divine.mp3" ${request.appearance.sound_volume}\n`,
     })),
 
-  filterInstallToGame: (params: {
+  filterInstallToGame: async (params: {
     request: any;
     filename: string;
     installVoicePack: boolean;
     volumeBoostDb?: number;
-  }) =>
-    safeInvoke<any>('filter_install_to_game', params, () => ({
-      ok: true,
-      installed_path: `%USERPROFILE%\\Documents\\My Games\\Path of Exile 2\\${params.filename}`,
-      voice_files_copied: params.installVoicePack ? 112 : 0,
-      message: `已成功安装过滤「${params.filename}」${params.installVoicePack ? '并部署 112 条原创女声音效！' : '！'}`,
-    })),
+    previewToken?: string;
+  }) => {
+    if (!isTauriRuntime()) throw new Error('请使用桌面客户端安装过滤器。');
+    // One-click and onboarding do not have a separate preview step.
+    const token = params.previewToken ?? (await safeInvoke<{ preview_token: string }>(
+      'filter_compile_preview', { request: params.request, volumeBoostDb: params.volumeBoostDb },
+    )).preview_token;
+    if (!token) throw new Error('未取得过滤预览，请重新预览。');
+    return safeInvoke<any>('filter_install_to_game', { ...params, previewToken: token });
+  },
 
-  filterImportExternal: (filePath: string, options: Record<string, any>) =>
-    safeInvoke<any>('filter_import_external', { filePath, options }, () => ({
+  filterImportExternal: (filePath: string, options: Record<string, any>, entry?: number) =>
+    safeInvoke<any>('filter_import_external', { filePath, options, entry }, () => ({
       ok: true,
       source_path: filePath,
       rule_count: 142,
       upgraded_count: 18,
       stripped_attribution: true,
-      filter_text: '# Imported & Cleaned by PoE2 Lab v3.1\nShow # Currency - Divine\n    Class "Currency"\n    BaseType "Divine Orb"\n    SetFontSize 45\n',
+      filter_text: '# Imported & Cleaned by PoE2 Lab v3.2.2\nShow # Currency - Divine\n    Class "Currency"\n    BaseType "Divine Orb"\n    SetFontSize 45\n',
       groups: [
         { name: '通货与高阶通货', rule_count: 24, enabled: true, rules: [{ index: 0, action: 'Show', comment: 'T0 魔镜 / 神圣石', enabled: true }, { index: 1, action: 'Show', comment: 'T1 破溃 / 完美工匠 / 剥离', enabled: true }] },
         { name: '先驱石板与引路石', rule_count: 31, enabled: true, rules: [{ index: 2, action: 'Show', comment: 'T15-T16 八词引路石', enabled: true }, { index: 3, action: 'Show', comment: '裂隙 / 祭祀 / 霸主石板', enabled: true }] },
@@ -1062,8 +1067,8 @@ export const api = {
       ],
     })),
 
-  filterSaveImported: (filterText: string, filename: string, voicePackId?: string, exportOnly = false) =>
-    safeInvoke<any>('filter_save_imported', { filterText, filename, voicePackId, exportOnly }, () => ({
+  filterSaveImported: (filterText: string, filename: string, voicePackId?: string, exportOnly = false, importId?: number) =>
+    safeInvoke<any>('filter_save_imported', { filterText, filename, voicePackId, exportOnly, importId }, () => ({
       ok: false,
       error: '请使用桌面客户端保存过滤器。',
     })),
@@ -1077,8 +1082,8 @@ export const api = {
       diagnostics: [],
     })),
 
-  filterSimulateDrop: (filterText: string, item: Record<string, any>) =>
-    safeInvoke<any>('filter_simulate_drop', { filterText, item }, () => ({
+  filterSimulateDrop: (filterText: string, item: Record<string, any>, official = false) =>
+    safeInvoke<any>('filter_simulate_drop', { filterText, item, official }, () => ({
       matched: true,
       action: 'Show',
       rule_index: 0,
@@ -1113,8 +1118,8 @@ export const api = {
   fontListOptions: async () => {
     const raw = await safeInvoke<any>('font_list_options', undefined, () => ({
       presets: [
-        { id: 'chill_round_m', name: '寒蝉全圆体 (内置 SIL OFL 开源)', description: '圆润清晰、高辨识度，无版权风险，推荐首选' },
-        { id: 'default', name: '游戏原生字体', description: '保持客户端默认字体，仅调整 UI 缩放比例' },
+        { id: 'chill_round_m', name: '寒蝉半圆体 (内置 SIL OFL 开源)', description: '仅用于字体体检和保存偏好。' },
+        { id: 'default', name: '游戏原生字体', description: '保留游戏或汉化方案的字体和字号。' },
         { id: 'cn_serif', name: '国服筑紫风格字体', description: '经典东方暗黑衬线质感，适合剧情与装备品鉴' },
       ],
       system_fonts: [
@@ -1170,9 +1175,13 @@ export const api = {
       message: '已无损还原原始 INI 配置文件！',
     })),
 
-  vfxGetPresets: async () => {
-    const raw = await safeInvoke<any>('vfx_get_presets', undefined, () => VFX_BD_PRESETS_DEFAULT);
-    return (Array.isArray(raw) ? raw : raw?.bd_presets || VFX_BD_PRESETS_DEFAULT) as VfxBdSkillPreset[];
+  vfxGetPresets: async (): Promise<VfxBdSkillPreset[]> => {
+    const raw = await safeInvoke<VfxBdSkillPreset[] | { bd_presets: VfxBdSkillPreset[] }>(
+      'vfx_get_presets', undefined, () => vfxPresets,
+    );
+    const list = Array.isArray(raw) ? raw : raw?.bd_presets;
+    if (!Array.isArray(list)) throw new Error('特效技能列表格式异常，请检查客户端版本。');
+    return list;
   },
 
   vfxApplyPatch: (gameDir: string, config: Record<string, any>, planToken?: string) =>
@@ -1200,19 +1209,19 @@ export const api = {
   patchApplyLocal: (gameDir: string, root: string, ids: string[], planToken?: string) =>
     safeInvoke<PatchResult>('patch_apply_local', { gameDir, root, ids, planToken }, desktopPatchRequired),
 
-  patchApplyBundle: (gameDir: string, preset: string, options: Record<string, any>, planToken?: string) => {
+  patchApplyBundle: (gameDir: string, preset: string, options: Record<string, any>, planToken?: string, mode: InstallMode = 'compatible') => {
     // A saved preset must never be allowed to approve a future write.
     const { plan_token, conflict_mode, ...settings } = options;
     return safeInvoke<PatchResult>('patch_apply_bundle', {
-      gameDir, preset, options: planToken ? { ...settings, plan_token: planToken } : settings,
+      gameDir, preset, options: { ...settings, conflict_mode: mode, ...(planToken ? { plan_token: planToken } : {}) },
     }, desktopPatchRequired);
   },
 
   patchSyncPricesOnly: (gameDir: string, planToken?: string) =>
     safeInvoke<PatchResult>('patch_sync_prices_only', { gameDir, planToken }, desktopPatchRequired),
 
-  patchRestoreGame: (gameDir: string, logicalOnly = false) =>
-    safeInvoke<PatchResult>('patch_restore_game', { gameDir, logicalOnly }, desktopPatchRequired),
+  patchRestoreGame: (gameDir: string, logicalOnly = false, undoLast = false) =>
+    safeInvoke<PatchResult>('patch_restore_game', { gameDir, logicalOnly, undoLast }, desktopPatchRequired),
 
   patchResetGameLanguage: () =>
     safeInvoke<PatchResult>('patch_reset_game_language', undefined, desktopPatchRequired),
@@ -1227,25 +1236,18 @@ export const api = {
 
   // ---- Expedition Advisor ----
   expeditionGetCatalogs: () =>
-    safeInvoke<{ remnants: any[]; runes: ExpeditionRuneDef[] }>('expedition_get_catalogs', undefined, () => ({
-      remnants: [],
-      runes: EXPEDITION_33_RUNES,
+    safeInvoke<{
+      remnants: Array<{ bd_tag: string; name_zh: string }>;
+      runes: ExpeditionRuneDef[];
+      islands: ExpeditionIsland[];
+      last_result: ExpeditionResult | null;
+    }>('expedition_get_catalogs', undefined, () => ({
+      remnants: [], runes: EXPEDITION_33_RUNES, islands: [], last_result: null,
     })),
 
-  expeditionAnalyzeBoard: (request: Record<string, any>, showOverlay = true) =>
+  expeditionAnalyzeBoard: (request: Record<string, unknown>, showOverlay = true) =>
     safeInvoke<ExpeditionBoardPlan>('expedition_analyze_board', { request, showOverlay }, () => {
-      const plan: ExpeditionBoardPlan = {
-        decisions: [
-          { card_id: 'R1', x: 220, y: 180, w: 190, h: 90, status: 'RECOMMENDED', rank: 1, cumulative_score: 224.4, matched_loot_mods: ['符文怪物数量翻倍', '挖掘宝箱掉落物品数量提高'], matched_danger_mods: [], badge_text: '#1 ★ 优先爆破 (224分)', tactical_reason: '双高倍乘区叠加，首炸可放大后续全部箱子与符文怪！' },
-          { card_id: 'R2', x: 520, y: 240, w: 190, h: 90, status: 'RECOMMENDED', rank: 2, cumulative_score: 148.0, matched_loot_mods: ['先祖秘藏日志几率提高', '怪物掉落物品数量提高'], matched_danger_mods: [], badge_text: '#2 ★ 优先爆破 (148分)', tactical_reason: '第二爆吃满日志掉落与全局数量乘区。' },
-          { card_id: 'R3', x: 810, y: 200, w: 190, h: 90, status: 'FORBIDDEN', rank: null, cumulative_score: -999, matched_loot_mods: ['额外掉落通货'], matched_danger_mods: ['怪物免疫闪电伤害'], badge_text: '⛔ 避雷: 怪物免疫闪电伤害', tactical_reason: '命中当前 BD 禁忌标签，严禁纳入爆破圈！' },
-        ],
-        safe_detonation_order: ['R1', 'R2'],
-        forbidden_card_ids: ['R3'],
-        placement_summary: '建议爆破链顺序：#1 R1 → #2 R2（共避雷 1 个禁炸遗物）；前 2 枚炸药优先吃满高倍乘区！',
-      };
-      emitMockEvent('expedition-result', plan);
-      return plan;
+      throw new Error('请在桌面端分析遗迹词条。');
     }),
 
   expeditionOptimizeRunes: (request: {
@@ -1253,87 +1255,29 @@ export const api = {
     logbook_dig_sites?: number | null;
     island_id?: string | null;
   }) =>
-    safeInvoke<RuneAdvisorReport>('expedition_optimize_runes', { request }, () => {
-      const set = new Set(request.runes);
-      const resolved = EXPEDITION_33_RUNES.filter((r) => set.has(r.key) || set.has(r.zh));
-      const synergy_combos: RuneAdvisorReport['synergy_combos'] = [];
-      const lethal_traps: RuneAdvisorReport['lethal_traps'] = [];
-      const hasCore = ['time', 'bond', 'rebirth', 'death'].some((k) => set.has(k));
-      if (set.has('power') && set.has('opulent') && hasCore) {
-        synergy_combos.push({
-          combo_name: 'S级满油爆装神组合（强化 + 掉宝 + 核心倍增）',
-          grade: 'S',
-          matched_runes: ['强化', '掉宝', ...resolved.filter((r) => ['time', 'bond', 'rebirth', 'death'].includes(r.key)).map((r) => r.zh)],
-          advice: '顶级掉宝黄金组合！优先点亮「强化」放首爆位，再连「掉宝」与核心倍增符文！',
-        });
-      } else if (set.has('power') && (set.has('opulent') || hasCore)) {
-        synergy_combos.push({
-          combo_name: 'A级高收益增幅组合（强化联动）',
-          grade: 'A',
-          matched_runes: resolved.filter((r) => ['power', 'opulent', 'time', 'bond', 'rebirth', 'death'].includes(r.key)).map((r) => r.zh),
-          advice: '「强化」已联动核心掉宝符文，建议优先连锁点亮！',
-        });
-      }
-      if (set.has('celestial') && (set.has('momentum') || set.has('cyclonic'))) {
-        lethal_traps.push({
-          combo_name: '☠ 致命连环猝死陷阱（死爆 + 加速/破防）',
-          grade: 'LETHAL_TRAP',
-          matched_runes: ['死爆', set.has('momentum') ? '加速' : '破防'],
-          advice: '极易瞬秒满防角色！务必拆开或放弃其中至少 1–2 枚！',
-        });
-      }
-      if (set.has('bloodletting') && set.has('vision')) {
-        lethal_traps.push({
-          combo_name: '☠ 续航崩溃陷阱（腐血 + 反诅）',
-          grade: 'LETHAL_TRAP',
-          matched_runes: ['腐血', '反诅'],
-          advice: '禁偷取叠加反射诅咒，攻击吸血与自施法诅咒流慎选！',
-        });
-      }
-      const overall_grade = synergy_combos.some((c) => c.grade === 'S')
-        ? 'S'
-        : lethal_traps.length && !synergy_combos.length
-        ? 'DANGER'
-        : synergy_combos.length
-        ? 'A'
-        : 'B';
-      const digs = request.logbook_dig_sites ?? 0;
-      const isBoss = (request.island_id || '').includes('Boss');
-      const isS = request.island_id === 'ExpeditionLogBook_Heath';
-      return {
-        resolved_runes: resolved,
-        priority_order: [...resolved]
-          .sort((a, b) => b.loot_score * 2 - b.danger_score - (a.loot_score * 2 - a.danger_score))
-          .map((r) => `${r.zh}(${r.key})`),
-        synergy_combos,
-        lethal_traps,
-        overall_grade,
-        aldur_saga_advice:
-          request.logbook_dig_sites !== undefined || request.island_id
-            ? isBoss
-              ? { should_invest: false, verdict: '❌ 严禁投入「奥杜尔之传说」', reason: 'BOSS 岛无大坑挖坟位，投入奥杜尔之传说会直接血亏！' }
-              : isS || digs >= 4 || (digs >= 3 && overall_grade === 'S')
-              ? { should_invest: true, verdict: '✅ 强烈推荐投入「奥杜尔之传说」', reason: `当前 ${digs} 个挖坟坑位配合核心符文，投入奥杜尔之传说可成倍放大收益！` }
-              : { should_invest: false, verdict: '⚠ 建议裸刷，留着奥杜尔给 4+ 坑好岛', reason: `当前仅 ${digs} 个坑位且未凑齐 S 级组合，直刷回本更稳。` }
-            : null,
-      };
-    }),
+    safeInvoke<RuneAdvisorReport>('expedition_optimize_runes', { request }, () => ({
+      resolved_runes: EXPEDITION_33_RUNES.filter((r) => request.runes.includes(r.key)),
+      priority_order: [], synergy_combos: [], lethal_traps: [], overall_grade: '—',
+      warnings: ['这是符文目录预览，请在桌面端评估组合与危险。'],
+    })),
 
-  expeditionScanScreen: async (params: {
+  expeditionLocalModels: () => safeInvoke<string[]>('expedition_local_models', undefined, () => {
+    throw new Error('本机识图需在桌面端使用。');
+  }),
+
+  expeditionScanScreen: (params: {
     bdAvoidTags: string[];
     priorityMode: string;
     preferAi: boolean;
-  }) => {
-    const raw = await safeInvoke<any>('expedition_scan_screen', params, () =>
-      api.expeditionAnalyzeBoard({ remnants: [], bd_avoid_tags: params.bdAvoidTags, priority_mode: params.priorityMode }, true),
-    );
-    const plan = (raw?.plan ?? raw) as ExpeditionBoardPlan;
-    return {
-      ...plan,
-      guidance: raw?.guidance as string | undefined,
-      rune_report: raw?.rune_report as RuneAdvisorReport | undefined,
-    };
-  },
+    confirmed?: boolean;
+    model?: string;
+    fallbackText?: string;
+    islandId?: string | null;
+    logbookDigSites?: number | null;
+    manualRunes?: string[];
+  }) => safeInvoke<ExpeditionResult>('expedition_scan_screen', params, () => {
+    throw new Error('请在桌面端分析遗迹词条。');
+  }),
 
   // ---- Affix Encyclopedia (Ctrl+K) ----
   affixGetMetadata: () =>

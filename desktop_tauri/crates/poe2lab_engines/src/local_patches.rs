@@ -616,8 +616,7 @@ pub fn resolve_local_patches(root: &Path, ids: &[String]) -> Result<LocalPatchPl
     Ok(plan)
 }
 
-/// Reject references to extra system fonts or asset paths. Missing font resources
-/// should be installed through the dedicated font workflow, not assumed present.
+/// Reject references to extra system fonts or asset paths.
 pub fn validate_ui_fonts(candidate: &[u8], live: &[u8]) -> Result<(), String> {
     static REFS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)\b(typeface|value)\s*=\s*["']([^"']+)["']"#).unwrap());
@@ -637,7 +636,7 @@ pub fn validate_ui_fonts(candidate: &[u8], live: &[u8]) -> Result<(), String> {
     };
     if !refs(candidate).is_subset(&refs(live)) {
         return Err(
-            "界面补丁引用了客户端未配置的字体。请取消该界面包，使用自定义字体入口。".into(),
+            "界面补丁引用了客户端未配置的字体。请取消该界面包，保留当前游戏或汉化字体。".into(),
         );
     }
     Ok(())

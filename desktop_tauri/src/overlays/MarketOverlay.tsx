@@ -1,10 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api/tauri';
+import { shortcut } from '../state/hotkeys';
 import { hasRates, marketInfo, useOverlayConfig, useRealmMarket } from '../state/realmMarket';
-import { CATEGORIES, itemCriteria, TABLET_USES, tradeFeatures } from './tradeCategories';
+import {
+  allowsStat, CATEGORIES, defaultStatIds, itemDefaults, itemFilters, itemMods, listingInfo, matchesMod, modDisplay,
+  numericBound as num, optionOnlyStat, scaleModMin, TABLET_USES, TOTAL_ELEMENTAL_RES, tradeFeatures,
+} from './tradeCategories';
 import { MarketPatternMenu, useLocalMatches } from './MarketPatternMenu';
 import { marketItemText } from './marketPatterns';
-import type { AppConfig, Realm } from '../types/ipc';
+import type { AppConfig, ParsedClipboardItem, Realm } from '../types/ipc';
 import '../styles/market_overlay.css';
 
 interface StatRow {
@@ -13,6 +17,9 @@ interface StatRow {
   cn: string;
   en: string;
   t: string;
+  affix?: string | null;
+  display_source?: string | null;
+  tier?: number | null;
   min: string;
   max: string;
   weight: string;
@@ -33,6 +40,7 @@ interface SearchTab {
   title: string;
   itemQuery: string;
   selectedItem: { name: string; type: string; cn: string; unique?: boolean } | null;
+  imported?: boolean;
   category: string;
   rarity: string;
   status: string;
@@ -84,6 +92,7 @@ interface SearchTab {
   result: any;
   listings: any[];
   resultIds: string[];
+  dirty?: boolean;
   localPattern: string;
   liveEnabled: boolean;
   liveNewIds: string[];
@@ -101,16 +110,16 @@ const STAT_GROUP_OPERATORS: Array<{ id: StatGroup['type']; label: string; hint: 
 const QUICK_PSEUDOS: Array<{ key: string; label: string; id: string; cn: string; en: string; min: string }> = [
   { key: 'ep', label: '+空前缀', id: 'pseudo.pseudo_number_of_empty_prefix_mods', cn: '# 个空前缀位', en: '# Empty Prefix Modifiers', min: '1' },
   { key: 'es', label: '+空后缀', id: 'pseudo.pseudo_number_of_empty_suffix_mods', cn: '# 个空后缀位', en: '# Empty Suffix Modifiers', min: '1' },
-  { key: 'er', label: '+总元素抗', id: 'pseudo.pseudo_total_elemental_resistance', cn: '+#% 总元素抗性', en: '+#% total Elemental Resistance', min: '60' },
+  { key: 'er', label: '+总元素抗', id: TOTAL_ELEMENTAL_RES, cn: '+#% 总元素抗性', en: '+#% total Elemental Resistance', min: '60' },
   { key: 'lf', label: '+总生命', id: 'pseudo.pseudo_total_life', cn: '+# 最大生命值', en: '+# total maximum Life', min: '80' },
-  { key: 'tb', label: '+碑牌次数≥10', id: 'pseudo.pseudo_number_of_uses_remaining', cn: '碑牌剩余使用次数 #', en: '# uses remaining (Tablets)', min: '10' },
+  { key: 'tb', label: '+碑牌次数≥10', id: TABLET_USES, cn: '碑牌剩余使用次数 #', en: '# uses remaining (Tablets)', min: '10' },
   { key: 'ws', label: '+6词引路石', id: 'pseudo.pseudo_number_of_affix_mods', cn: '# 条总词缀', en: '# Modifiers', min: '6' },
 ];
 
 const QUICK_PRESETS: Array<{ label: string; tag: string; patch: Partial<SearchTab> }> = [
   { label: '猎首', tag: 'T0暗金', patch: { title: '猎首', itemQuery: '猎首', selectedItem: { name: 'Headhunter', type: 'Heavy Belt', cn: '猎首 · 重革腰带', unique: true }, rarity: 'unique', category: 'accessory.belt' } },
   { label: '独创腰带', tag: '暗金', patch: { title: '独创', itemQuery: '独创', selectedItem: { name: 'Ingenuity', type: 'Utility Belt', cn: '独创 · 实用腰带', unique: true }, rarity: 'unique', category: 'accessory.belt' } },
-  { label: '先祖秘藏碑牌', tag: '碑牌', patch: { title: '先祖碑牌', itemQuery: '先祖秘藏碑牌', selectedItem: { name: '', type: 'Expedition Tablet', cn: '先祖秘藏碑牌' }, category: 'map.tablet', rarity: '' } },
+  { label: '先祖秘藏石板', tag: '碑牌', patch: { title: '先祖碑牌', itemQuery: '先祖秘藏石板', selectedItem: { name: '', type: 'Expedition Tablet', cn: '先祖秘藏石板' }, category: 'map.tablet', rarity: '' } },
   { label: '裂隙碑牌', tag: '碑牌', patch: { title: '裂隙碑牌', itemQuery: '裂隙碑牌', selectedItem: { name: '', type: 'Breach Tablet', cn: '裂隙碑牌' }, category: 'map.tablet', rarity: '' } },
   { label: '消减预兆', tag: '工艺', patch: { title: '消减预兆', itemQuery: '消减预兆', selectedItem: { name: '', type: 'Omen of Whittling', cn: '消减预兆' }, category: 'currency.omen', rarity: '' } },
   { label: '82+ 双子弓底材', tag: '做装底', patch: { title: '82双子弓', itemQuery: '双子弓', selectedItem: { name: '', type: 'Gemini Bow', cn: '双子弓' }, ilvlMin: '82', rarity: 'nonunique', category: 'weapon.bow' } },
@@ -146,9 +155,11 @@ const RANGES = [
 function applyItemRanges(tab: SearchTab, extra: Record<string, string> = {}) {
   const can = tradeFeatures(tab.category);
   for (const [feature, , key, min] of RANGES) {
-    if (can(feature) && min && Number(extra[key + '_min']) > 0) tab[min] = String(extra[key + '_min']);
+    const value = Number(extra[key + '_min']);
+    if (can(feature) && min && Number.isFinite(value) && value > 0) tab[min] = String(value);
   }
-  if (tab.category === 'map.tablet' && Number(extra.tablet_uses) > 0) {
+  if (tab.category === 'map.tablet' && Number.isFinite(Number(extra.tablet_uses)) && Number(extra.tablet_uses) > 0 &&
+      !tab.groups[0].rows.some(r => r.id === TABLET_USES)) {
     const pseudo = QUICK_PSEUDOS.find((r) => r.id === TABLET_USES)!;
     tab.groups[0].rows.unshift({ ...pseudo, t: 'pseudo', uid: 'tablet_uses', min: String(extra.tablet_uses), max: '', weight: '1', disabled: false });
   }
@@ -156,7 +167,7 @@ function applyItemRanges(tab: SearchTab, extra: Record<string, string> = {}) {
 
 function savedFilters(tab: SearchTab) {
   // Only persist inputs. Result rows, query IDs and live-poll state are realm-specific.
-  const { id, title, status, loading, loadingMore, error, result, listings, resultIds, liveEnabled, liveNewIds, localPattern, ...inputs } = tab;
+  const { id, title, status, loading, loadingMore, error, result, listings, resultIds, dirty, liveEnabled, liveNewIds, localPattern, ...inputs } = tab;
   return inputs;
 }
 
@@ -233,11 +244,129 @@ function makeEmptyTab(realm: Realm, title?: string): SearchTab {
   };
 }
 
+type ImportedFilters = ReturnType<typeof itemFilters> & {
+  mods: (Pick<StatRow, 'id' | 'cn' | 'en' | 't' | 'affix' | 'display_source' | 'tier' | 'min' | 'max'> & { disabled?: boolean })[];
+  ilvl_min?: string;
+  quality_min?: string;
+};
+
+function tabFromItem(data: ImportedFilters, realm: Realm) {
+  const label = data.label || data.item_name || data.item_type || '';
+  const tab = makeEmptyTab(realm, label || '查价带入');
+  tab.imported = true;
+  tab.itemQuery = label;
+  tab.selectedItem = data.item_name || data.item_type
+    ? { name: data.item_name || '', type: data.item_type || '', cn: label, unique: Boolean(data.item_name) }
+    : null;
+  tab.category = data.category || '';
+  const can = tradeFeatures(tab.category);
+  tab.status = data.status || tab.status;
+  tab.priceCurrency = data.price_currency || '';
+  tab.rarity = can('rarity') ? data.rarity || '' : '';
+  tab.corrupted = can('corrupted') ? data.corrupted || '' : '';
+  const seen = new Set<string>();
+  for (const m of data.mods || []) {
+    if (!allowsStat(tab.category, m.id) || seen.has(m.id)) continue;
+    seen.add(m.id);
+    tab.groups[0].rows.push({
+      uid: `item_${m.id}`, id: m.id, cn: m.cn || m.en, en: m.en || m.cn, t: m.t || m.id.split('.')[0],
+      affix: m.affix, display_source: m.display_source, tier: m.tier,
+      min: optionOnlyStat(m.id) ? '' : String(m.min ?? ''), max: optionOnlyStat(m.id) ? '' : String(m.max ?? ''),
+      weight: '1', disabled: Boolean(m.disabled),
+    });
+  }
+  applyItemRanges(tab, { ilvl_min: data.ilvl_min || '', quality_min: data.quality_min || '', ...data.extra });
+  return tab;
+}
+
+function tabFromClipboard(item: ParsedClipboardItem, realm: Realm) {
+  const picked = defaultStatIds(item);
+  const data = itemFilters(item, {
+    ...itemDefaults(item), realm, currency: '', status: realm === 'cn' ? 'securable' : 'available',
+  });
+  const mods = itemMods(item).filter(m => m.stat_id).map(m => ({
+    id: m.stat_id!, cn: m.display_cn || m.clean, en: m.clean, t: m.kind,
+    affix: m.affix, display_source: m.display_source, tier: m.tier,
+    min: scaleModMin(m.roll_val, 0.85, Boolean(m.affinity)), max: '', disabled: !picked.has(m.stat_id!),
+  }));
+  const tab = tabFromItem({ ...data, mods }, realm);
+  tab.title = item.name_cn || item.base_type_cn || item.name || tab.title;
+  return tab;
+}
+
+function tabFromSnapshot(snapshot: SearchTab, title: string, id: string, realm: Realm) {
+  const tab = { ...makeEmptyTab(realm, title), ...savedFilters(snapshot), id };
+  const can = tradeFeatures(tab.category);
+  if ((tab.sort === 'dps_desc' && !can('dps')) || (tab.sort === 'es_desc' && !can('defence')) ||
+      (tab.sort === 'statgroup_0_desc' && !can('mods'))) tab.sort = 'price_asc';
+  tab.groups = tab.groups?.length ? tab.groups.map(group => ({
+    ...group, id: `sg_${grpSeq++}`, rows: group.rows.filter(row => allowsStat(tab.category, row.id)),
+  })) : [makeEmptyGroup()];
+  return tab;
+}
+
+function compatibleCategory(category: string, other: string) {
+  return !category || !other || category === other || category.startsWith(`${other}.`) || other.startsWith(`${category}.`);
+}
+
+function buildSearchParams(tab: SearchTab, activeRealm: Realm) {
+  const can = tradeFeatures(tab.category);
+  const stat_groups = tab.groups
+    .filter((g) => !g.disabled)
+    .map((g) => ({
+      type: g.type,
+      min: g.type === 'count' || g.type.startsWith('weight') ? num(g.min) : undefined,
+      max: g.type === 'count' || g.type.startsWith('weight') ? num(g.max) : undefined,
+      filters: g.rows
+        .filter((r) => !r.disabled && allowsStat(tab.category, r.id))
+        .map((r) => ({
+          id: r.id,
+          min: optionOnlyStat(r.id) ? undefined : num(r.min),
+          max: optionOnlyStat(r.id) ? undefined : num(r.max),
+          weight: g.type.startsWith('weight') ? num(r.weight) : undefined,
+        })),
+    }))
+    .filter((g) => g.filters.length > 0);
+
+  const numeric: Record<string, number | undefined> = {};
+  for (const [feature, , key, min, max] of RANGES) {
+    if (!can(feature)) continue;
+    if (min) numeric[key + '_min'] = num(tab[min]);
+    if (max) numeric[key + '_max'] = num(tab[max]);
+  }
+
+  return {
+    realm: activeRealm,
+    status: tab.status || (activeRealm === 'cn' ? 'securable' : 'available'),
+    sort: tab.sort || 'price_asc',
+    item_name: tab.selectedItem?.unique && tab.rarity && tab.rarity !== 'unique' ? undefined : tab.selectedItem?.name || undefined,
+    item_type: tab.selectedItem?.type || (!tab.selectedItem && tab.itemQuery.trim() ? tab.itemQuery.trim() : undefined),
+    item_category: tab.category || undefined,
+    category: tab.selectedItem?.type ? undefined : tab.category || undefined,
+    rarity: can('rarity') ? tab.rarity || undefined : undefined,
+    price_currency: tab.priceCurrency || undefined,
+    price_min: num(tab.priceMin),
+    price_max: num(tab.priceMax),
+    indexed: tab.indexed || undefined,
+    account: tab.account.trim() || undefined,
+    collapse: tab.collapse || undefined,
+    sale_type: tab.saleType || undefined,
+    fee_max: num(tab.feeMax),
+    ...numeric,
+    corrupted: can('corrupted') ? tab.corrupted || undefined : undefined,
+    fractured_item: can('craft') ? tab.fracturedItem || undefined : undefined,
+    desecrated: can('craft') ? tab.desecrated || undefined : undefined,
+    sanctified: can('craft') ? tab.sanctified || undefined : undefined,
+    mirrored: can('craft') ? tab.mirrored || undefined : undefined,
+    stat_groups: can('mods') ? stat_groups : [],
+  };
+}
+
 function formatCnCurrency(cur: string): string {
   const c = (cur || '').toLowerCase();
   if (c.startsWith('div')) return '神圣';
   if (c.startsWith('ex')) return '崇高';
-  if (c.startsWith('ch')) return '混沌';
+  if (c === 'ch' || c === 'chaos') return '混沌';
   if (c === 'mirror') return '魔镜';
   if (c === 'annul') return '剥离';
   if (c === 'vaal') return '瓦尔';
@@ -295,7 +424,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
   const [liveSound, setLiveSound] = useState(true);
 
   const [tabs, setTabs] = useState<SearchTab[]>(() => [makeEmptyTab(realm, '默认搜索')]);
-  const [activeTabId, setActiveTabId] = useState<string>(() => 'tab_1');
+  const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
 
   // Popovers
   const [openDrawer, setOpenDrawer] = useState<'bookmarks' | 'patterns' | 'history' | 'blacklist' | null>(null);
@@ -319,7 +448,9 @@ function MarketSearch({ config }: { config: AppConfig }) {
   const liveTimerRef = useRef<number | null>(null);
   const searches = useRef(new Map<string, number>());
   const suggestionId = useRef(0);
+  const itemTimer = useRef<number | null>(null);
   const clipboardId = useRef(0);
+  const liveRequest = useRef(0);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || tabs[0],
@@ -338,14 +469,42 @@ function MarketSearch({ config }: { config: AppConfig }) {
   }
 
   function patchActive(patch: Partial<SearchTab>) {
-    updateTab(activeTab.id, (t) => ({ ...t, ...patch }));
+    if ('localPattern' in patch || 'liveEnabled' in patch) {
+      ++liveRequest.current;
+      updateTab(activeTab.id, (t) => ({ ...t, ...patch }));
+      return;
+    }
+    ++clipboardId.current;
+    searches.current.set(activeTab.id, (searches.current.get(activeTab.id) || 0) + 1);
+    // Keep old rows available for multi-click stat picking, never as a new item's results.
+    updateTab(activeTab.id, (t) => ({
+      ...t, ...patch, loading: false, loadingMore: false, error: '', liveNewIds: [],
+      ...('itemQuery' in patch ? { result: null, listings: [], resultIds: [], dirty: false } : { dirty: Boolean(t.result) }),
+    }));
   }
 
-  function changeCategory(category: string, selection?: Partial<SearchTab>) {
+  function resetSuggestions() {
     ++suggestionId.current;
+    ++clipboardId.current;
+    if (itemTimer.current !== null) window.clearTimeout(itemTimer.current);
+    itemTimer.current = null;
     setItemSugs([]);
     setStatQueries({});
     setStatSugs({ gid: '', rows: [] });
+  }
+
+  useLayoutEffect(() => {
+    resetSuggestions();
+    return () => {
+      ++liveRequest.current;
+      ++suggestionId.current;
+      ++clipboardId.current;
+      if (itemTimer.current !== null) window.clearTimeout(itemTimer.current);
+    };
+  }, [activeTab.id, realm]);
+
+  function changeCategory(category: string, selection?: Partial<SearchTab>) {
+    resetSuggestions();
     searches.current.set(activeTab.id, (searches.current.get(activeTab.id) || 0) + 1);
     updateTab(activeTab.id, (t) => {
       const reset = makeEmptyTab(realm, '新搜索');
@@ -367,7 +526,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
     setCopiedId('');
     setTabs((prev) => prev.map((t) => ({
       ...t, status: next === 'cn' ? 'securable' : 'available',
-      result: null, listings: [], resultIds: [], localPattern: '', liveNewIds: [], loading: false, loadingMore: false, error: '',
+      result: null, listings: [], resultIds: [], localPattern: '', liveNewIds: [], loading: false, loadingMore: false, error: '', dirty: false,
     })));
   }
 
@@ -379,36 +538,13 @@ function MarketSearch({ config }: { config: AppConfig }) {
       try {
         const raw = localStorage.getItem('poe2lab_market_handoff_v1');
         if (!raw) return;
-        const data = JSON.parse(raw);
-        if (!data || Date.now() - (data.ts || 0) > 15000) return;
         localStorage.removeItem('poe2lab_market_handoff_v1');
+        const data = JSON.parse(raw);
+        if (!Number.isFinite(data?.ts) || Math.abs(Date.now() - data.ts) > 15000) return;
         const nextR: Realm = data.realm === 'cn' ? 'cn' : 'global';
         switchRealm(nextR);
-        const grp = makeEmptyGroup('and');
-        grp.rows = (data.mods || []).map((m: any, i: number) => ({
-          uid: `ho_${i}_${m.id}`,
-          id: m.id,
-          cn: m.cn || m.en,
-          en: m.en || m.cn,
-          t: m.t || 'explicit',
-          min: m.min || '',
-          max: m.max || '',
-          weight: '1',
-          disabled: false,
-        }));
-        const newTab = makeEmptyTab(nextR, data.item_name || data.item_type || '查价带入');
-        newTab.itemQuery = data.item_name || data.item_type || '';
-        newTab.selectedItem =
-          data.item_name || data.item_type
-            ? { name: data.item_name || '', type: data.item_type || '', cn: data.item_name || data.item_type || '' }
-            : null;
-        newTab.category = data.category || '';
-        newTab.rarity = data.rarity || '';
-        newTab.ilvlMin = data.ilvl_min || '';
-        newTab.qualityMin = data.quality_min || '';
-        newTab.corrupted = data.corrupted || '';
-        newTab.groups = [grp];
-        applyItemRanges(newTab, data.extra);
+        resetSuggestions();
+        const newTab = tabFromItem(data, nextR);
         setTabs((prev) => [...prev.slice(0, 5), newTab]);
         setActiveTabId(newTab.id);
         void runSearchForTab(newTab, nextR);
@@ -417,7 +553,12 @@ function MarketSearch({ config }: { config: AppConfig }) {
 
     checkHandoff();
     window.addEventListener('focus', checkHandoff);
-    return () => window.removeEventListener('focus', checkHandoff);
+    window.addEventListener('storage', checkHandoff);
+    return () => {
+      ++epoch.current;
+      window.removeEventListener('focus', checkHandoff);
+      window.removeEventListener('storage', checkHandoff);
+    };
   }, []);
 
   useEffect(() => {
@@ -446,12 +587,12 @@ function MarketSearch({ config }: { config: AppConfig }) {
   }, [realm, activeTab]);
 
   // Live search polling timer
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (liveTimerRef.current) {
       window.clearInterval(liveTimerRef.current);
       liveTimerRef.current = null;
     }
-    if (!activeTab?.liveEnabled) return;
+    if (!activeTab?.liveEnabled || activeTab.loading || activeTab.loadingMore) return;
     liveTimerRef.current = window.setInterval(() => {
       void runSearchForTab(activeTab, realm, true);
     }, Math.max(15, liveInterval) * 1000);
@@ -460,95 +601,53 @@ function MarketSearch({ config }: { config: AppConfig }) {
     };
   }, [activeTab, liveInterval, realm, liveSound]);
 
-  // Item autocomplete (skip when an item is already explicitly selected so preset chips never leave a lingering menu!)
-  useEffect(() => {
-    const q = activeTab?.itemQuery?.trim() || '';
-    if (!q || activeTab?.selectedItem) {
-      setItemSugs([]);
-      return;
+  function onItemInput(value: string) {
+    const replacing = activeTab.selectedItem || activeTab.imported;
+    const category = replacing ? '' : activeTab.category;
+    if (replacing) changeCategory('', { itemQuery: value });
+    else {
+      resetSuggestions();
+      patchActive({ itemQuery: value, selectedItem: null });
     }
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
+    const q = value.trim();
+    if (!q) return;
+    const request = suggestionId.current;
+    itemTimer.current = window.setTimeout(async () => {
+      itemTimer.current = null;
+      if (suggestionId.current !== request) return;
       try {
-        const res = await api.marketSuggestItems(q, 14, activeTab.category || '');
-        if (!cancelled) setItemSugs(Array.isArray(res) ? res : []);
+        const res = await api.marketSuggestItems(q, 14, category);
+        if (request === suggestionId.current) {
+          setItemSugs(Array.isArray(res) ? res.filter(it => compatibleCategory(category, it.category || it.g)) : []);
+        }
       } catch {
-        if (!cancelled) setItemSugs([]);
+        if (request === suggestionId.current) setItemSugs([]);
       }
     }, 150);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [activeTab?.id, activeTab?.itemQuery, activeTab?.category, activeTab?.selectedItem]);
-
-  function buildSearchParams(tab: SearchTab, activeRealm: Realm) {
-    const can = tradeFeatures(tab.category);
-    const stat_groups = tab.groups
-      .filter((g) => !g.disabled)
-      .map((g) => ({
-        type: g.type,
-        disabled: g.disabled,
-        min: g.min.trim() !== '' && Number.isFinite(Number(g.min)) ? Number(g.min) : undefined,
-        max: g.max.trim() !== '' && Number.isFinite(Number(g.max)) ? Number(g.max) : undefined,
-        filters: g.rows
-          .filter((r) => !r.disabled && r.id)
-          .map((r) => ({
-            id: r.id,
-            min: r.min.trim() !== '' && Number.isFinite(Number(r.min)) ? Number(r.min) : undefined,
-            max: r.max.trim() !== '' && Number.isFinite(Number(r.max)) ? Number(r.max) : undefined,
-            weight: r.weight.trim() !== '' && Number.isFinite(Number(r.weight)) ? Number(r.weight) : undefined,
-          })),
-      }))
-      .filter((g) => g.filters.length > 0);
-
-    const num = (v: string) => (v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
-    const numeric: Record<string, number | undefined> = {};
-    for (const [feature, , key, min, max] of RANGES) {
-      if (!can(feature)) continue;
-      if (min) numeric[key + '_min'] = num(tab[min]);
-      if (max) numeric[key + '_max'] = num(tab[max]);
-    }
-
-    return {
-      realm: activeRealm,
-      status: tab.status || (activeRealm === 'cn' ? 'securable' : 'available'),
-      sort: tab.sort || 'price_asc',
-      item_name: tab.selectedItem?.name || undefined,
-      item_type: tab.selectedItem?.type || (!tab.selectedItem && tab.itemQuery.trim() ? tab.itemQuery.trim() : undefined),
-      item_category: tab.category || undefined,
-      category: tab.selectedItem?.type ? undefined : tab.category || undefined,
-      rarity: can('rarity') ? tab.rarity || undefined : undefined,
-      price_currency: tab.priceCurrency || undefined,
-      price_min: num(tab.priceMin),
-      price_max: num(tab.priceMax),
-      indexed: tab.indexed || undefined,
-      account: tab.account.trim() || undefined,
-      collapse: tab.collapse || undefined,
-      sale_type: tab.saleType || undefined,
-      fee_max: num(tab.feeMax),
-      ...numeric,
-      corrupted: can('corrupted') ? tab.corrupted || undefined : undefined,
-      fractured_item: can('craft') ? tab.fracturedItem || undefined : undefined,
-      desecrated: can('craft') ? tab.desecrated || undefined : undefined,
-      sanctified: can('craft') ? tab.sanctified || undefined : undefined,
-      mirrored: can('craft') ? tab.mirrored || undefined : undefined,
-      stat_groups: can('mods') ? stat_groups : [],
-    };
   }
 
   async function runSearchForTab(tab: SearchTab, activeRealm = realm, isLivePoll = false) {
     if (activeRealm !== realmRef.current) return;
+    if (!isLivePoll) resetSuggestions();
+    const liveTick = liveRequest.current;
     const requestEpoch = epoch.current;
     const request = (searches.current.get(tab.id) || 0) + 1;
     searches.current.set(tab.id, request);
+    const stale = () => requestEpoch !== epoch.current || searches.current.get(tab.id) !== request ||
+      (isLivePoll && liveTick !== liveRequest.current);
     const titleLabel =
       tab.selectedItem?.cn ||
       tab.itemQuery.trim() ||
       CATEGORIES.find((c) => c.val === tab.category)?.label.split(' · ').pop() ||
       tab.title;
 
-    updateTab(tab.id, (t) => ({ ...t, loading: !isLivePoll, loadingMore: false, error: '', title: titleLabel }));
+    updateTab(tab.id, (t) => ({
+      ...t, loading: !isLivePoll, loadingMore: false, error: '', title: titleLabel,
+      ...(!isLivePoll && { result: null, resultIds: [], listings: [], dirty: false, liveNewIds: [] }),
+    }));
     try {
       const res = await api.executeMarketSearch(buildSearchParams(tab, activeRealm));
-      if (requestEpoch !== epoch.current || searches.current.get(tab.id) !== request) return;
+      if (stale()) return;
       if (!res?.ok || (res.realm && res.realm !== activeRealm)) {
         updateTab(tab.id, (t) => ({ ...t, loading: false, error: res?.error || '未取得当前区服的市集结果' }));
         return;
@@ -557,11 +656,11 @@ function MarketSearch({ config }: { config: AppConfig }) {
 
       const newListings: any[] = rAny?.listings || [];
       const prevIds = new Set((tab.listings || []).map((x) => x.id));
-      let fresh = isLivePoll ? newListings.filter((x) => !prevIds.has(x.id) &&
+      let fresh = isLivePoll && !tab.dirty ? newListings.filter((x) => !prevIds.has(x.id) &&
         !blacklistSet.has((x.account || '').toLowerCase()) && !(hideSuspects && x.suspect)) : [];
       if (fresh.length && tab.localPattern) {
         const ids = await api.matchMarketText(tab.localPattern, fresh.map(marketItemText));
-        if (requestEpoch !== epoch.current || searches.current.get(tab.id) !== request) return;
+        if (stale()) return;
         fresh = ids.map(i => fresh[i]);
       }
       const freshIds = fresh.map(x => x.id);
@@ -573,6 +672,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
       updateTab(tab.id, (t) => ({
         ...t,
         loading: false,
+        dirty: false,
         error: '',
         result: rAny,
         listings: newListings,
@@ -596,7 +696,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
         });
       }
     } catch (err: any) {
-      if (requestEpoch !== epoch.current || searches.current.get(tab.id) !== request) return;
+      if (stale()) return;
       updateTab(tab.id, (t) => ({ ...t, loading: false, error: `查询异常：${String(err)}` }));
     }
   }
@@ -606,13 +706,14 @@ function MarketSearch({ config }: { config: AppConfig }) {
     const tab = activeTab;
     const request = searches.current.get(tab.id);
     const nextBatch = tab.resultIds.slice(0, 10);
-    if (tab.loadingMore || !nextBatch.length || !tab.result?.query_id) return;
+    if (tab.loading || tab.dirty || tab.loadingMore || !nextBatch.length || !tab.result?.query_id) return;
     updateTab(tab.id, (t) => ({ ...t, loadingMore: true }));
     try {
       const res = await api.executeMarketSearch({
         realm,
         league: tab.result.league,
         query_id: tab.result.query_id,
+        item_category: tab.category || undefined,
         fetch_ids: nextBatch,
         total: tab.result.total,
       });
@@ -638,79 +739,73 @@ function MarketSearch({ config }: { config: AppConfig }) {
   }
 
   async function importClipboardText(raw?: string) {
-    const clip = ++clipboardId.current;
+    resetSuggestions();
+    const clip = clipboardId.current;
     const requestEpoch = epoch.current;
-    const request = searches.current.get(activeTab.id);
+    const stale = () => clip !== clipboardId.current || requestEpoch !== epoch.current;
     try {
       const txt = raw ?? (await navigator.clipboard.readText());
+      if (stale()) return;
       if (!txt.trim()) {
         flashToast('剪贴板为空，请先在游戏内对装备按 Ctrl+C');
         return;
       }
       const p = await api.parseClipboardItem(txt);
-      if (clip !== clipboardId.current || requestEpoch !== epoch.current || searches.current.get(activeTab.id) !== request) return;
+      if (stale()) return;
       if (!p?.ok) {
         flashToast(p?.error || '未识别到有效的 PoE2 装备文本');
         return;
       }
-      const { unique: isUnique, useBase, baseEn, baseCn, extra, allows: can } = itemCriteria(p);
-      const grp = makeEmptyGroup('and');
-      grp.rows = [...(p.implicits || []), ...(p.explicits || [])]
-        .filter((m) => can('mods') && m.stat_id)
-        .slice(0, 5)
-        .map((m, idx) => ({
-          uid: `clip_${idx}_${m.stat_id}`,
-          id: m.stat_id!,
-          cn: m.display_cn || m.clean,
-          en: m.clean,
-          t: m.kind || 'explicit',
-          min: !m.affinity && m.roll_val != null ? String(Math.abs(m.roll_val) <= 6 ? m.roll_val : Math.floor(m.roll_val * 0.85)) : '',
-          max: '',
-          weight: '1',
-          disabled: false,
-        }));
-      const nextTab: SearchTab = {
-        ...makeEmptyTab(realm),
-        id: activeTab.id,
-        title: p.name_cn || p.base_type_cn || p.name || '粘贴装备',
-        itemQuery: isUnique ? p.name_cn || p.name : useBase ? baseCn : '',
-        selectedItem: useBase
-          ? { name: isUnique ? p.name_en || p.name : '', type: baseEn, cn: isUnique ? p.name_cn || p.name : baseCn, unique: isUnique }
-          : null,
-        category: p.trade2_category || '',
-        rarity: isUnique ? 'unique' : p.rarity === '稀有' ? 'rare' : '',
-        ilvlMin: can('ilvl') && p.ilvl >= 78 ? String(p.ilvl) : '',
-        qualityMin: can('quality') && p.quality > 0 ? String(p.quality) : '',
-        corrupted: can('corrupted') && p.corrupted ? 'true' : '',
-        groups: [grp],
-      };
-      applyItemRanges(nextTab, extra);
+      const nextTab = tabFromClipboard(p, realm);
+      nextTab.id = activeTab.id;
       updateTab(activeTab.id, () => nextTab);
-      flashToast(`已导入：${nextTab.title}（匹配 ${grp.rows.length} 条词缀）`);
+      flashToast(`已导入：${nextTab.title}（匹配 ${nextTab.groups[0].rows.filter(r => r.t !== 'pseudo').length} 条词缀）`);
       void runSearchForTab(nextTab);
     } catch {
-      flashToast('读取剪贴板失败，可直接在窗口空白处按 Ctrl+V');
+      if (!stale()) flashToast('读取剪贴板失败，可直接在窗口空白处按 Ctrl+V');
     }
   }
 
   async function onStatSearchInput(gid: string, val: string) {
     const request = ++suggestionId.current;
+    ++clipboardId.current;
+    setItemSugs([]);
+    setStatSugs({ gid: '', rows: [] });
     setStatQueries((p) => ({ ...p, [gid]: val }));
     const q = val.trim();
-    if (!q) {
-      setStatSugs({ gid: '', rows: [] });
-      return;
-    }
+    if (!q) return;
     try {
-      const res = await api.marketSuggestStats(q, 16, `category:${activeTab.category}`);
+      const res = await api.marketSuggestStats(q, 16, `category:${activeTab.category}:${activeTab.rarity}`);
       if (request !== suggestionId.current) return;
-      setStatSugs({ gid, rows: Array.isArray(res) ? res : [] });
+      setStatSugs({ gid, rows: Array.isArray(res) ? res.filter(st => allowsStat(activeTab.category, st.id)) : [] });
     } catch {
       if (request === suggestionId.current) setStatSugs({ gid: '', rows: [] });
     }
   }
 
-  function addStatToGroup(gid: string, st: { id: string; cn: string; en?: string; t?: string; min?: string }) {
+  function addStatToGroup(gid: string, st: Pick<StatRow, 'id' | 'cn'> & Partial<StatRow>, fromListing = false) {
+    if (!allowsStat(activeTab.category, st.id)) return;
+    ++suggestionId.current;
+    setItemSugs([]);
+    setStatQueries((p) => ({ ...p, [gid]: '' }));
+    setStatSugs({ gid: '', rows: [] });
+    const existing = activeTab.groups.find(g => g.id === gid)?.rows.find(r => r.id === st.id);
+    if (existing) {
+      patchActive({
+        groups: activeTab.groups.map(g => g.id !== gid ? g : {
+          ...g, rows: g.rows.map(r => r !== existing ? r : {
+            ...r, disabled: false, min: st.min ?? r.min,
+            // A stat ID can occur on many items with different tiers. Replace
+            // the display evidence together, preserving the user's query bounds.
+            ...(fromListing ? {
+              cn: st.cn, en: st.en || st.cn, t: st.t || r.t,
+              affix: st.affix, display_source: st.display_source, tier: st.tier,
+            } : {}),
+          }),
+        }),
+      });
+      return;
+    }
     patchActive({
       groups: activeTab.groups.map((g) =>
         g.id === gid
@@ -723,7 +818,10 @@ function MarketSearch({ config }: { config: AppConfig }) {
                   id: st.id,
                   cn: st.cn,
                   en: st.en || st.cn,
-                  t: st.t || 'explicit',
+                  t: st.t || st.id.split('.')[0],
+                  affix: st.affix,
+                  display_source: st.display_source,
+                  tier: st.tier,
                   min: st.min || '',
                   max: '',
                   weight: '1',
@@ -734,8 +832,6 @@ function MarketSearch({ config }: { config: AppConfig }) {
           : g,
       ),
     });
-    setStatQueries((p) => ({ ...p, [gid]: '' }));
-    setStatSugs({ gid: '', rows: [] });
   }
 
   function relaxGroupMin(gid: string, factor: number) {
@@ -746,8 +842,8 @@ function MarketSearch({ config }: { config: AppConfig }) {
               ...g,
               rows: g.rows.map((r) => {
                 const n = Number(r.min);
-                if (!r.min.trim() || !Number.isFinite(n) || n <= 5) return r;
-                return { ...r, min: String(Math.max(1, Math.floor(n * factor))) };
+                if (num(r.min) === undefined || optionOnlyStat(r.id)) return r;
+                return { ...r, min: scaleModMin(n, factor) };
               }),
             }
           : g,
@@ -825,8 +921,9 @@ function MarketSearch({ config }: { config: AppConfig }) {
   }, [activeTab.listings, blacklistSet, hideSuspects, local.matches]);
 
   const summary = activeTab.result?.summary;
-  const hasMore = activeTab.resultIds.length > 0;
+  const hasMore = !activeTab.dirty && activeTab.resultIds.length > 0;
   function openPortal(e: MouseEvent) {
+    if (activeTab.dirty) return flashToast('筛选已修改，请先重新搜索');
     void api.openMarketPortal(realm, activeTab.result, e.shiftKey).catch(err => flashToast(String(err)));
   }
   const OPACITIES = [1.0, 0.9, 0.8];
@@ -838,7 +935,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
         <div class="mkt-brand">
           <span class="mkt-gem" aria-hidden="true">◆</span>
           <span class="mkt-title">流放实验室 · 游戏内中文市集</span>
-          <span class="mkt-hk-pill mono">Alt+S</span>
+          <span class="mkt-hk-pill mono">{shortcut(config, 'market_search') || '快捷键已禁用'}</span>
           <button
             type="button"
             class={`mkt-realm-pill ${realm === 'cn' ? 'is-cn' : ''}`}
@@ -922,6 +1019,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
                     class="mkt-tab-close"
                     onClick={() => {
                       const next = tabs.filter((x) => x.id !== t.id);
+                      searches.current.delete(t.id);
                       setTabs(next);
                       if (sel && next[0]) setActiveTabId(next[0].id);
                     }}
@@ -957,6 +1055,8 @@ function MarketSearch({ config }: { config: AppConfig }) {
                 ...activeTab,
                 id: `tab_${tabSeq++}`,
                 title: `${activeTab.title} (副本)`,
+                loading: false,
+                loadingMore: false,
                 liveEnabled: false,
                 groups: activeTab.groups.map((g) => ({ ...g, id: `sg_${grpSeq++}`, rows: g.rows.map((r) => ({ ...r })) })),
               };
@@ -1030,7 +1130,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
                       key={bm.id}
                       class="mkt-dd-item"
                       onClick={() => {
-                        const next = { ...makeEmptyTab(realm), ...bm.snapshot, id: activeTab.id, title: bm.title };
+                        const next = tabFromSnapshot(bm.snapshot, bm.title, activeTab.id, realm);
                         updateTab(activeTab.id, () => next);
                         setOpenDrawer(null);
                         void runSearchForTab(next);
@@ -1076,7 +1176,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
                       key={i}
                       class="mkt-dd-item"
                       onClick={() => {
-                        const next = { ...makeEmptyTab(realm), ...h.snapshot, id: activeTab.id, title: h.title };
+                        const next = tabFromSnapshot(h.snapshot, h.title, activeTab.id, realm);
                         updateTab(activeTab.id, () => next);
                         setOpenDrawer(null);
                         void runSearchForTab(next);
@@ -1139,7 +1239,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
             <div class="mkt-block">
               <div class="mkt-block-head">
                 <label class="mkt-label" style={{ margin: 0 }}>物品名 / 底材 / 俗称（支持简中/英文）</label>
-                <button type="button" class="mkt-paste-btn" onClick={() => void importClipboardText()}>
+                <button type="button" class="mkt-paste-btn" title="粘贴带词缀阶级的物品文本，可按 T 级染色" onClick={() => void importClipboardText()}>
                   📋 粘贴装备填表
                 </button>
               </div>
@@ -1149,11 +1249,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
                   class="mkt-input mkt-input-hero"
                   placeholder="输入中文或英文，如：猎首、双子弓、神圣石、消减预兆…"
                   value={activeTab.itemQuery}
-                  onInput={(e) => {
-                    const v = (e.target as HTMLInputElement).value;
-                    if (activeTab.selectedItem) changeCategory('', { itemQuery: v });
-                    else patchActive({ itemQuery: v, selectedItem: null });
-                  }}
+                  onInput={(e) => onItemInput((e.target as HTMLInputElement).value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       setItemSugs([]);
@@ -1165,11 +1261,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
                   <button
                     type="button"
                     class="mkt-input-clear"
-                    onClick={() => {
-                      if (activeTab.selectedItem) changeCategory('');
-                      else patchActive({ itemQuery: '', selectedItem: null });
-                      setItemSugs([]);
-                    }}
+                    onClick={() => onItemInput('')}
                   >
                     ✕
                   </button>
@@ -1188,9 +1280,11 @@ function MarketSearch({ config }: { config: AppConfig }) {
                             selectedItem: { name: it.name || '', type: it.type || '', cn: it.cn || it.name || it.type, unique: Boolean(it.unique) },
                             rarity: it.unique ? 'unique' : '',
                           };
-                          if (category !== activeTab.category) changeCategory(category, selection);
-                          else patchActive(selection);
-                          setItemSugs([]);
+                          if (category !== activeTab.category || activeTab.imported) changeCategory(category, selection);
+                          else {
+                            resetSuggestions();
+                            patchActive(selection);
+                          }
                         }}
                       >
                         <div style={{ minWidth: 0, flex: 1 }}>
@@ -1231,7 +1325,10 @@ function MarketSearch({ config }: { config: AppConfig }) {
               </div>
               {allows('rarity') && <div>
                 <label class="mkt-label">稀有度</label>
-                <select class="mkt-select" value={activeTab.rarity} onChange={(e) => patchActive({ rarity: (e.target as HTMLSelectElement).value })}>
+                <select class="mkt-select" value={activeTab.rarity} onChange={(e) => {
+                  resetSuggestions();
+                  patchActive({ rarity: (e.target as HTMLSelectElement).value });
+                }}>
                   <option value="">不限稀有度</option>
                   <option value="unique">传奇暗金</option>
                   <option value="rare">稀有黄装</option>
@@ -1275,8 +1372,8 @@ function MarketSearch({ config }: { config: AppConfig }) {
                 </button>
               </div>
               <div class="mkt-pseudo-bar">
-                {QUICK_PSEUDOS.filter((qp) => qp.key === 'tb' ? allows('tablet') : qp.key === 'ws'
-                  ? allows('waystone') : allows('craft') || activeTab.category === 'jewel').map((qp) => (
+                {QUICK_PSEUDOS.filter((qp) => allowsStat(activeTab.category, qp.id) && (qp.key === 'tb' ? allows('tablet') : qp.key === 'ws'
+                  ? allows('waystone') : allows('craft') || activeTab.category === 'jewel')).map((qp) => (
                   <button
                     key={qp.key}
                     type="button"
@@ -1342,7 +1439,10 @@ function MarketSearch({ config }: { config: AppConfig }) {
                           <button
                             type="button"
                             class="mkt-dd-del"
-                            onClick={() => patchActive({ groups: activeTab.groups.filter((g) => g.id !== grp.id) })}
+                            onClick={() => {
+                              resetSuggestions();
+                              patchActive({ groups: activeTab.groups.filter((g) => g.id !== grp.id) });
+                            }}
                           >
                             ✕
                           </button>
@@ -1360,8 +1460,9 @@ function MarketSearch({ config }: { config: AppConfig }) {
                       </div>
 
                       <div class="mkt-sg-rows">
-                        {grp.rows.map((r) => (
-                          <div key={r.uid} class={`mkt-stat-row ${isWeighted ? 'has-weight' : ''} ${r.disabled ? 'is-disabled' : ''}`}>
+                        {grp.rows.map((r) => {
+                          const badge = modDisplay({ ...r, kind: r.t });
+                          return <div key={r.uid} class={`mkt-stat-row ${isWeighted ? 'has-weight' : ''} ${r.disabled ? 'is-disabled' : ''}`}>
                             <input
                               type="checkbox"
                               checked={!r.disabled}
@@ -1375,8 +1476,10 @@ function MarketSearch({ config }: { config: AppConfig }) {
                                 })
                               }
                             />
-                            <span class="mkt-stat-label" title={r.cn}>
-                              <span class={`mkt-sug-badge badge-${r.t}`}>{r.t === 'pseudo' ? '综合' : r.t === 'implicit' ? '基底' : '显'}</span>
+                            <span class="mkt-stat-label" title={r.cn} style={badge.style}>
+                              <span class={`mkt-sug-badge badge-${r.t}`}>
+                                {badge.source}{badge.tier && <span class="mod-tier">{badge.tier}</span>}
+                              </span>
                               <span class="mkt-stat-txt">{r.cn}</span>
                             </span>
                             {isWeighted && (
@@ -1397,7 +1500,8 @@ function MarketSearch({ config }: { config: AppConfig }) {
                             )}
                             <input
                               class="mkt-num"
-                              placeholder="最小"
+                              disabled={optionOnlyStat(r.id)}
+                              placeholder={optionOnlyStat(r.id) ? '-' : '最小'}
                               value={r.min}
                               onInput={(e) =>
                                 patchActive({
@@ -1411,7 +1515,8 @@ function MarketSearch({ config }: { config: AppConfig }) {
                             />
                             <input
                               class="mkt-num"
-                              placeholder="最大"
+                              disabled={optionOnlyStat(r.id)}
+                              placeholder={optionOnlyStat(r.id) ? '-' : '最大'}
                               value={r.max}
                               onInput={(e) =>
                                 patchActive({
@@ -1436,8 +1541,8 @@ function MarketSearch({ config }: { config: AppConfig }) {
                             >
                               ✕
                             </button>
-                          </div>
-                        ))}
+                          </div>;
+                        })}
                       </div>
 
                       <div class="mkt-combo-wrap">
@@ -1450,15 +1555,18 @@ function MarketSearch({ config }: { config: AppConfig }) {
                         />
                         {statSugs.gid === grp.id && statSugs.rows.length > 0 && (
                           <div class="mkt-suggest-list">
-                            {statSugs.rows.map((st, si) => (
-                              <div key={si} class="mkt-sug-row" onClick={() => addStatToGroup(grp.id, st)}>
+                            {statSugs.rows.map((st, si) => {
+                              const badge = modDisplay({ ...st, kind: st.t });
+                              return <div key={si} class="mkt-sug-row" style={badge.style} onClick={() => addStatToGroup(grp.id, st)}>
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                   <div class="mkt-sug-cn">{st.cn}</div>
                                   <div class="mkt-sug-en">{st.en}</div>
                                 </div>
-                                <span class={`mkt-sug-badge badge-${st.t}`}>{st.t}</span>
-                              </div>
-                            ))}
+                                <span class={`mkt-sug-badge badge-${st.t}`}>
+                                  {badge.source}{badge.tier && <span class="mod-tier">{badge.tier}</span>}
+                                </span>
+                              </div>;
+                            })}
                           </div>
                         )}
                       </div>
@@ -1571,7 +1679,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
           <div class="mkt-results-bar">
             <div class="mkt-results-meta">
               <span class="mkt-meta-main">
-                {activeTab.result
+                {activeTab.dirty ? '筛选已修改 · 当前显示上次结果，请重新搜索' : activeTab.result
                   ? `共匹配 ${activeTab.result.total ?? activeTab.listings.length} 条（载入 ${activeTab.listings.length} · 显示 ${visibleListings.length}）`
                   : '就绪 · 可在收藏中设置常用正则'}
               </span>
@@ -1676,7 +1784,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
                   const card = row.item_card || {};
                   const rCls = `rarity-${card.rarity || 'rare'}`;
                   const isNew = activeTab.liveNewIds.includes(row.id);
-                  const details: any[] = card.mod_details || [];
+                  const { allows: cardAllows, category: cardCategory, mods: details, props } = listingInfo(card, activeTab.category);
                   return (
                     <article
                       key={row.id}
@@ -1687,7 +1795,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
                         <div class="mkt-icon-box">
                           {row.icon ? <img src={row.icon} alt="" loading="lazy" /> : '◆'}
                         </div>
-                        <span class="mkt-ilvl-pill mono">物等 {card.ilvl || '--'}</span>
+                        {cardAllows('ilvl') && card.ilvl > 0 && <span class="mkt-ilvl-pill mono">物等 {card.ilvl}</span>}
                       </div>
 
                       {/* Middle Info & Mods Column */}
@@ -1706,63 +1814,49 @@ function MarketSearch({ config }: { config: AppConfig }) {
                         )}
 
                         <div class="mkt-badges-row">
-                          {card.quality > 0 && <span class="mkt-stat-pill mono">品质+{card.quality}%</span>}
-                          {card.sockets > 0 && <span class="mkt-stat-pill mono">{card.sockets} 孔</span>}
-                          {card.props?.map((p: string, pi: number) => (
+                          {cardAllows('quality') && card.quality > 0 && <span class="mkt-stat-pill mono">品质+{card.quality}%</span>}
+                          {(cardAllows('rune_sockets') || cardAllows('gem_sockets')) && card.sockets > 0 && <span class="mkt-stat-pill mono">{card.sockets} 孔</span>}
+                          {props.map((p, pi) => (
                             <span key={pi} class="mkt-stat-pill mono">{p}</span>
                           ))}
-                          {card.open_prefixes != null && card.open_suffixes != null && (
+                          {cardAllows('craft') && card.open_prefixes != null && card.open_suffixes != null && (
                             <span class="mkt-open-slot-pill mono">
                               空前 {card.open_prefixes} · 空后 {card.open_suffixes}
                             </span>
                           )}
-                          {card.corrupted && <span class="mkt-flag-pill">已腐化</span>}
-                          {card.fractured_item && <span class="mkt-flag-pill">已分裂</span>}
-                          {card.desecrated && <span class="mkt-flag-pill">已亵渎</span>}
+                          {cardAllows('corrupted') && card.corrupted && <span class="mkt-flag-pill">已腐化</span>}
+                          {cardAllows('craft') && card.fractured_item && <span class="mkt-flag-pill">已分裂</span>}
+                          {cardAllows('craft') && card.desecrated && <span class="mkt-flag-pill">已亵渎</span>}
                         </div>
 
                         <div class="mkt-mods-list">
-                          {(details.length > 0
-                            ? details
-                            : [
-                                ...(card.implicits || []).map((cn: string) => ({ cn, en: '', kind: 'implicit', affix: null, stat_id: null })),
-                                ...(card.explicits || []).map((cn: string) => ({ cn, en: '', kind: 'explicit', affix: null, stat_id: null })),
-                              ]
-                          )
-                            .slice(0, 8)
-                            .map((md, mi) => (
-                              <div key={mi} class={`mkt-mod-line kind-${md.kind || 'explicit'}`}>
+                          {details.map((md, mi) => {
+                            const badge = modDisplay(md);
+                            return (
+                              <div key={mi} class="mkt-mod-line" style={badge.style}>
                                 <div class="mkt-mod-content">
-                                  <span class={`mkt-tier-tag ${md.affix === 'prefix' ? 'tier-t1' : md.affix === 'suffix' ? 'tier-t3' : 'tier-tx'}`}>
-                                    {md.kind === 'implicit'
-                                      ? '基底'
-                                      : md.kind === 'fractured'
-                                      ? '破裂'
-                                      : md.kind === 'enchant'
-                                      ? '附魔'
-                                      : md.kind === 'rune'
-                                      ? '符文'
-                                      : md.affix === 'prefix'
-                                      ? '前'
-                                      : md.affix === 'suffix'
-                                      ? '后'
-                                      : '显'}
+                                  <span class="mkt-tier-tag">
+                                    {badge.source}{badge.tier && <span class="mod-tier">{badge.tier}</span>}
                                   </span>
-                                  <span class="mkt-mod-cn">{md.cn}</span>
+                                  <span class="mkt-mod-cn">{md.cn || md.en}</span>
                                   {bilingual && md.en && md.en !== md.cn && <span class="mkt-mod-en">{md.en}</span>}
                                 </div>
-                                {md.stat_id && (
+                                {md.stat_id && compatibleCategory(activeTab.category, cardCategory) &&
+                                  matchesMod(cardCategory, md) && allowsStat(activeTab.category, md.stat_id, true) && (
                                   <button
                                     type="button"
                                     class="mkt-mod-add"
                                     title="点击将此词缀添加到左侧筛选"
                                     onClick={() => {
                                       addStatToGroup(activeTab.groups[0].id, {
-                                        id: md.stat_id,
+                                        id: md.stat_id!,
                                         cn: md.cn,
                                         en: md.en || md.cn,
                                         t: md.kind || 'explicit',
-                                      });
+                                        affix: md.affix,
+                                        display_source: md.display_source,
+                                        tier: md.tier,
+                                      }, true);
                                       flashToast(`已加入筛选：${md.cn}`);
                                     }}
                                   >
@@ -1770,7 +1864,8 @@ function MarketSearch({ config }: { config: AppConfig }) {
                                   </button>
                                 )}
                               </div>
-                            ))}
+                            );
+                          })}
                         </div>
                       </div>
 

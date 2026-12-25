@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
+import { copyAction, hotkeyStatus, shortcut, type Hotkey } from '../state/hotkeys';
 import { hasRates, marketInfo } from '../state/realmMarket';
 import { SegmentedControl } from './UiKit';
 import {
@@ -17,22 +18,22 @@ import {
 import type { OverlayLabel, Realm } from '../types/ipc';
 
 const QUICK_HOTKEYS: Array<{
-  key: string;
-  fallback: string;
+  key: Hotkey;
   label: string;
   desc: string;
   overlay?: OverlayLabel;
   cmd?: string;
 }> = [
-  { key: 'price_check', fallback: 'Ctrl+D', label: '悬停极速查价', desc: '鼠标指装备按快捷键，秒查实时行情与均价', overlay: 'price_popup' },
-  { key: 'market_search', fallback: 'Alt+S', label: '游戏内中文市集', desc: '零注入直连官方市集，纯中文筛选词缀', overlay: 'market_overlay' },
-  { key: 'watchlist_toggle', fallback: 'Alt+M', label: '多物品行情看板', desc: '实时追踪通货、预兆、碑牌涨跌与改价', overlay: 'watchlist_overlay' },
-  { key: 'map_hud', fallback: 'Alt+H', label: '透明刷图计时 HUD', desc: '实时显示单图计时、场均速度与收益', overlay: 'hud_overlay' },
-  { key: 'expedition_overlay', fallback: 'Alt+F', label: '炸坟最优引爆助手', desc: '自动识别并标出 ①②③ 最优顺序与红牌避雷', overlay: 'expedition_overlay' },
-  { key: 'hud_lock', fallback: 'Alt+L', label: '锁定/解锁穿透', desc: '切换透明浮窗鼠标穿透，防止刷图误触' },
-  { key: 'hideout', fallback: 'F5', label: '一键回藏身处', desc: '游戏内自动发送 /hideout', cmd: '/hideout' },
-  { key: 'reload_filter', fallback: 'F6', label: '一键重载过滤', desc: '游戏内自动发送 /reloaditemfilter', cmd: '/reloaditemfilter' },
-  { key: 'toggle_show', fallback: 'F9', label: '隐藏/呼出主窗口', desc: '主窗口在前台时收起，否则呼出；桌面可点托盘图标' },
+  { key: 'price_check', label: '悬停极速查价', desc: '鼠标指装备按快捷键，秒查实时行情与均价', overlay: 'price_popup' },
+  { key: 'stash_scan', label: '刷图记账', desc: '悬停预览单件物品，确认后才入账' },
+  { key: 'market_search', label: '游戏内中文市集', desc: '零注入直连官方市集，纯中文筛选词缀', overlay: 'market_overlay' },
+  { key: 'watchlist_toggle', label: '多物品行情看板', desc: '实时追踪通货、预兆、碑牌涨跌与改价', overlay: 'watchlist_overlay' },
+  { key: 'map_hud', label: '透明刷图计时 HUD', desc: '实时显示单图计时、场均速度与收益', overlay: 'hud_overlay' },
+  { key: 'expedition_overlay', label: '炸坟最优引爆助手', desc: '自动识别并标出 ①②③ 最优顺序与红牌避雷', overlay: 'expedition_overlay' },
+  { key: 'hud_lock', label: '锁定/解锁穿透', desc: '切换透明浮窗鼠标穿透，防止刷图误触' },
+  { key: 'hideout', label: '一键回藏身处', desc: '游戏内自动发送 /hideout', cmd: '/hideout' },
+  { key: 'reload_filter', label: '一键重载过滤', desc: '游戏内自动发送 /reloaditemfilter', cmd: '/reloaditemfilter' },
+  { key: 'toggle_show', label: '隐藏/呼出主窗口', desc: '主窗口在前台时收起，否则呼出；桌面可点托盘图标' },
 ];
 
 export function TopBar() {
@@ -73,7 +74,8 @@ export function TopBar() {
   const realm: Realm = (config?.realm === 'cn' ? 'cn' : 'global');
   const activeCookie = realm === 'cn' ? config?.cn_poesessid : config?.global_poesessid;
   const hasCookie = Boolean(activeCookie && activeCookie.trim().length >= 16);
-  const hookAlive = Boolean(hotkeyStats?.dll_loaded && (hotkeyStats?.stats?.hook_alive ?? 1) !== 0);
+  const hotkeys = hotkeyStatus(config, hotkeyStats);
+  const copy = copyAction(config);
 
   const username = auth?.authenticated ? auth.user?.username || config?.auth_username : '';
   const textQuota = auth?.quota?.text_remaining ?? 0;
@@ -91,7 +93,7 @@ export function TopBar() {
         <div class="brand-mark" data-tauri-drag-region>
           <div class="brand-emblem">流</div>
           <div class="brand-title">
-            流放实验室<span class="brand-ver">3.1</span>
+            流放实验室<span class="brand-ver">3.2.2</span>
           </div>
         </div>
 
@@ -147,7 +149,7 @@ export function TopBar() {
           type="button"
           class="top-pill tabular"
           onClick={() => api.toggleOverlayWindow('watchlist_overlay')}
-          title={`${marketInfo(market)} · 点击打开/隐藏多物品行情看板 (Alt+M)`}
+          title={`${marketInfo(market)} · 点击打开/隐藏多物品行情看板 (${shortcut(config, 'watchlist_toggle') || '快捷键已禁用'})`}
         >
           {hasRates(market) ? <>
             {market.stale && <span>旧缓存</span>}
@@ -170,9 +172,9 @@ export function TopBar() {
               fontWeight: 600,
             }}
             onClick={() => setHkOpen((v) => !v)}
-            title={`查看全部游戏内全局快捷键（查价 ${config?.hotkeys?.price_check || 'Ctrl+D'}），支持一键呼出浮窗`}
+            title={`查看全部游戏内快捷键 · ${hotkeys.detail}`}
           >
-            <span class={`dot ${hookAlive ? 'dot-ok' : 'dot-warn'}`} />
+            <span class={`dot ${hotkeys.ready ? 'dot-ok' : 'dot-warn'}`} />
             <span>⌨ 快捷键</span>
           </button>
 
@@ -183,6 +185,8 @@ export function TopBar() {
                 right: 0,
                 top: 'calc(100% + 8px)',
                 width: 410,
+                maxHeight: 'calc(100vh - 85px)',
+                overflowY: 'auto',
                 background: 'rgba(13, 16, 23, 0.98)',
                 border: '1px solid rgba(230, 184, 106, 0.45)',
                 borderRadius: 12,
@@ -200,7 +204,7 @@ export function TopBar() {
                     游戏内全局快捷键速查
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
-                    {hookAlive ? '✅ 原生 Rust 底层钩子已激活（仅游戏内生效）' : '⚠ 热键钩子未就绪，建议以管理员运行'}
+                    {hotkeys.detail}
                   </div>
                 </div>
                 <button
@@ -217,7 +221,7 @@ export function TopBar() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 {QUICK_HOTKEYS.map((item) => {
-                  const combo = config?.hotkeys?.[item.key] || item.fallback;
+                  const combo = shortcut(config, item.key) || '已禁用';
                   return (
                     <div
                       key={item.key}
@@ -272,7 +276,8 @@ export function TopBar() {
 
               {realm === 'cn' && (
                 <div class="notice notice-warn" style={{ fontSize: 11.5, padding: '7px 10px' }}>
-                  腾讯国服请以<strong>管理员身份运行</strong>并关闭 WeGame 官方 AI 助手热键冲突。
+                  {copy === 'off' ? '可在设置中查看国服热键冲突和 Ctrl+C 联动。'
+                    : `国服 Ctrl+C 联动：${copy === 'price' ? '查询市集' : '预览刷图记账'}。`}
                 </div>
               )}
             </div>
@@ -283,7 +288,7 @@ export function TopBar() {
           type="button"
           class="top-pill"
           onClick={() => api.toggleOverlayWindow('market_overlay')}
-          title="呼出游戏内中文市集浮窗 (Alt+S)"
+          title={`呼出游戏内中文市集浮窗 (${shortcut(config, 'market_search') || '快捷键已禁用'})`}
         >
           <IconSearch size={12} />
           <span>中文市集</span>

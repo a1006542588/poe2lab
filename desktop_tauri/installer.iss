@@ -1,9 +1,9 @@
-﻿; 流放实验室桌面悬浮助手 v3.1 · 纯 Rust (Tauri v2) 官方 Windows 安装包脚本
+﻿; 流放实验室桌面悬浮助手 v3.2.2 · 纯 Rust (Tauri v2) 官方 Windows 安装包脚本
 ; 特性：沿用 v2.x 同款 AppId 实现平滑原地升级、自动清理旧版 PyInstaller _internal 残留、
 ;      完整保留 %APPDATA%\PoE2LabOverlay\config.json 与全部补丁备份、免管理员每用户安装！
 
 #ifndef MyAppVersion
-  #define MyAppVersion "3.1.1"
+  #define MyAppVersion "3.2.2"
 #endif
 
 [Setup]
@@ -39,12 +39,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 SetupWindowTitle=安装 — %1
-WelcomeLabel1=欢迎安装 流放实验室桌面悬浮助手 v3.1 (纯 Rust 架构)
+WelcomeLabel1=欢迎安装 流放实验室桌面悬浮助手 v3.2.2 (纯 Rust 架构)
 WelcomeLabel2=本向导将在您的电脑上安装 [name/ver]（PoE2 1.0 国际服 + 腾讯国服二合一查价、补丁、过滤与搬砖工作台）。%n%n全新纯 Rust (Tauri v2) 原生架构，零 Python 运行库秒开启动；支持一键安装中心与进阶自定义工坊分家、内置一键登录自动绑定 POESESSID、8套过滤×6套主题与5套原创女声音效、双模式实时物价浮窗与炸坟最优决策顾问。%n%n升级安装不会丢失您的原有配置与客户端备份。点击「下一步」继续。
 SelectDirLabel3=安装程序将把软件安装到以下目录（默认无需管理员权限，支持平滑原地覆盖升级）：
 SelectTasksLabel2=请选择需要创建的快捷方式：
 ReadyLabel1=准备就绪，点击「安装」开始写入文件。
-FinishedHeadingLabel=流放实验室桌面悬浮助手 v3.1 安装完成
+FinishedHeadingLabel=流放实验室桌面悬浮助手 v3.2.2 安装完成
 FinishedLabelNoIcons=安装已完成，您可以立即启动流放实验室桌面悬浮助手。
 FinishedLabel=安装已完成。您可以通过桌面快捷方式随时启动，或勾选下方选项立即运行。
 ButtonNext=下一步 >
@@ -70,5 +70,5 @@ Name: "{group}\卸载流放实验室桌面悬浮助手"; Filename: "{uninstallex
 Name: "{autodesktop}\流放实验室桌面悬浮助手"; Filename: "{app}\PoE2LabOverlay.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\PoE2LabOverlay.exe"; Description: "立即启动 流放实验室桌面悬浮助手 v3.1"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\PoE2LabOverlay.exe"; Description: "立即启动 流放实验室桌面悬浮助手 v3.2.2"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\PoE2LabOverlay.exe"; Flags: nowait skipifnotsilent

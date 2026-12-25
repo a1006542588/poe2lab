@@ -1,8 +1,19 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { readStrategy, switchTheme } from '../src/pages/workshop/filterPreferences.ts';
 import {
   activeFilterText, commitFilterRule, editFilterRule, readFilterGroups,
 } from '../src/pages/workshop/filterEditor.ts';
+
+test('strategy defaults preserve drops; explicit locks and activity survive theme changes', () => {
+  assert.deepEqual(readStrategy(), { focus: '', locked_bases: [], hidden_bases: [], strict_hide_unknown: false });
+  const strategy = readStrategy({ locked_bases: [' Heavy Belt ', 'Heavy Belt', '', '神圣石'],
+    hidden_bases: ['Scroll of Wisdom'], strict_hide_unknown: true, focus: 'expedition' });
+  assert.deepEqual(strategy.locked_bases, ['Heavy Belt', '神圣石']);
+  const next = switchTheme({ strategy, tiers: {}, compat_price_patch: false }, { tiers: {}, compat_price_patch: true });
+  assert.deepEqual(next.strategy, strategy);
+  assert.equal(next.compat_price_patch, false);
+});
 
 test('editor preserves interleaved rule order, exact matches and external sound references', () => {
   const groups = readFilterGroups([

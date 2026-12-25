@@ -16,7 +16,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // ============================================================================
@@ -365,7 +365,7 @@ fn normalize_win_path_prefix(p: &str) -> String {
 }
 
 #[cfg(windows)]
-fn query_process_alive_and_path(pid: u32) -> Option<(bool, String)> {
+pub(crate) fn query_process_alive_and_path(pid: u32) -> Option<(bool, String)> {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
     use windows::Win32::System::Threading::{
@@ -582,7 +582,7 @@ fn is_valid_poe2_game_dir(dir: &Path) -> bool {
     false
 }
 
-fn find_client_txt_in_dir(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn find_client_txt_in_dir(dir: &Path) -> Option<PathBuf> {
     for rel in [
         Path::new("logs").join("Client.txt"),
         Path::new("Logs").join("Client.txt"),
@@ -1046,6 +1046,7 @@ const NON_MAP_HINTS: &[&str] = &[
     "the rogue harbour", "登录", "character selection", "角色选择",
     "trial of the sekhemas", "the temple of chaos",
     "town", "encampment", "refuge", "caravan", "hub",
+    "藏匿处", "藏匿處", "避难所", "避難所", "营地", "營地", "金司马区", "金司馬區", "阿杜拉车队", "残存之境",
     "oriath docks", "overseer's tower",
 ];
 
@@ -1281,6 +1282,9 @@ pub fn translate_zone_to_cn(raw_zone: &str) -> String {
     if s.is_empty() || s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)) {
         return s.to_string();
     }
+    if let Some(name) = area_names::lookup(s) {
+        return name.to_owned();
+    }
     static CODE_PREF_RE: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"^(?:Map|Endgame|Tower|Atlas|G\d+_\d+_?)").unwrap());
     static CAMEL_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"([a-z])([A-Z])").unwrap());
@@ -1309,16 +1313,14 @@ pub fn translate_zone_to_cn(raw_zone: &str) -> String {
     if cleaned.is_empty() { s.to_string() } else { cleaned }
 }
 
-pub fn area_level_to_tier(area_lvl: u32) -> u32 {
-    if area_lvl < 65 { 0 } else { (area_lvl - 64).clamp(1, 16) }
-}
-
 // ============================================================================
 // Client.txt Real-Time Parser & Tailer
 // ============================================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MapRunRecord {
+    pub run_id: String,
+    pub area_id: String,
     pub zone: String,
     pub zone_cn: String,
     pub tier: u32,
@@ -1334,6 +1336,8 @@ pub struct MapRunRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActiveMapRun {
+    pub run_id: String,
+    pub area_id: String,
     pub zone: String,
     pub zone_cn: String,
     pub tier: u32,
@@ -1359,6 +1363,12 @@ pub struct WhisperEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct LogSnapshot {
+    pub realm: String,
+    pub league: String,
+    pub farm: crate::farm::FarmSummary,
+    pub session_id: String,
+    pub sampled_at: f64,
+    pub status: String,
     pub watching: bool,
     pub path: String,
     pub detected_paths: Vec<String>,
@@ -1382,24 +1392,6 @@ pub struct LogSnapshot {
     pub recent_whispers: Vec<WhisperEvent>,
 }
 
-static LOG_LINE_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^\u{feff}?(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\s+\d+\s+[0-9a-fA-F]+\s+\[[^\]]+\]\s*(.*)$").unwrap()
-});
-static ENTERED_EN_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)[:：]\s*You have entered\s+(.+?)[.。]?\s*$").unwrap());
-static ENTERED_CN_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?:[:：]\s*)?(?:你已进入|你已進入|你进入了|你已經進入|你已经进入|已进入|已進入|进入区域|進入區域)\s*[:：]?\s*(.+?)[.。]?\s*$").unwrap()
-});
-static GEN_AREA_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?i)Generating\s+level\s+(\d+)\s+area\s+"([^"]+)""#).unwrap());
-static DEATH_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)(has been slain|已被击杀|被击杀了|被殺死了|阵亡了|你死亡了)").unwrap());
-static CHAR_SELF_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)[:：]\s*([^\s:：<>]{2,32})\s*(?:has been slain|is now level\s+\d+|已被击杀|被击杀了|被殺死了|现在达到了\s*\d+\s*级|已达到\s*\d+\s*级)").unwrap()
-});
-static WHISPER_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)@(From|To|来自|來自|发给|發給|发送给|發送給|给|給|向)\s+(?:<[^>]+>\s*)?([^:：]+)[:：]\s*(.+)$").unwrap()
-});
 static TRADE_EN_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)like\s+to\s+buy\s+your\s+(.+?)\s+(?:listed\s+for|for\s+my)\s+([\d.,]+)\s+([A-Za-z][A-Za-z' ]{0,24})").unwrap()
 });
@@ -1432,425 +1424,9 @@ fn parse_trade_fields(body: &str) -> (bool, Option<String>, Option<f64>, Option<
     (is_trade, None, None, None)
 }
 
-pub fn parse_log_lines(
-    lines: &[&str],
-    now_ts: Option<f64>,
-    d2e: f64,
-    cost_per_map_ex: f64,
-    est_loot_per_map_ex: f64,
-) -> LogSnapshot {
-    let now = now_ts.unwrap_or_else(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0)
-    });
-
-    let mut runs: Vec<MapRunRecord> = Vec::new();
-    let mut whispers: Vec<WhisperEvent> = Vec::new();
-    let mut cur_zone = String::new();
-    let mut cur_zone_start = 0.0_f64;
-    let mut cur_map: Option<MapRunRecord> = None;
-    let mut hideout_sec = 0.0_f64;
-    let mut total_deaths = 0_u32;
-    let mut detected_char = String::new();
-
-    let mut pending_area_lvl = 0_u32;
-    let mut pending_area_ts = 0.0_f64;
-
-    let has_chat_enter = lines
-        .iter()
-        .any(|ln| ENTERED_EN_RE.is_match(ln) || ENTERED_CN_RE.is_match(ln));
-
-    let close_map = |cm: &mut Option<MapRunRecord>, end_ts: f64, runs_vec: &mut Vec<MapRunRecord>| {
-        if let Some(mut rec) = cm.take() {
-            let dur = (end_ts - rec.start_ts).max(1.0) as u64;
-            if dur <= 3600 {
-                rec.duration_sec = dur;
-                runs_vec.push(rec);
-            }
-        }
-    };
-
-    let record_zone = |zone: &str,
-                       ts: f64,
-                       ts_str: &str,
-                       area_lvl: u32,
-                       cur_zone: &mut String,
-                       cur_zone_start: &mut f64,
-                       cur_map: &mut Option<MapRunRecord>,
-                       hideout_sec: &mut f64,
-                       runs_vec: &mut Vec<MapRunRecord>| {
-        if !cur_zone.is_empty() && *cur_zone_start > 0.0 && is_hideout_or_town(cur_zone) {
-            let gap = (ts - *cur_zone_start).max(0.0);
-            if gap <= 1800.0 {
-                *hideout_sec += gap;
-            }
-        }
-
-        if is_hideout_or_town(zone) {
-            if let Some(ref cm) = cur_map {
-                if (ts - cm.last_ts) > 600.0 {
-                    let lt = cm.last_ts;
-                    close_map(cur_map, lt, runs_vec);
-                }
-            }
-        } else {
-            let zone_cn = translate_zone_to_cn(zone);
-            let tier_n = area_level_to_tier(area_lvl);
-            let disp_zone = if area_lvl >= 65 && !zone_cn.contains("Lv.") {
-                format!("{zone_cn} (T{tier_n}·Lv.{area_lvl})")
-            } else {
-                zone_cn.clone()
-            };
-
-            let same_open_map = cur_map.as_ref().map(|cm| {
-                (cm.zone == disp_zone || cm.zone_cn == zone_cn) && (ts - cm.last_ts) <= 600.0
-            }).unwrap_or(false);
-
-            if same_open_map {
-                if let Some(cm) = cur_map.as_mut() {
-                    cm.portals += 1;
-                    cm.last_ts = ts;
-                }
-            } else {
-                close_map(cur_map, ts, runs_vec);
-                let start_hhmmss = ts_str.get(ts_str.len().saturating_sub(8)..).unwrap_or("").to_string();
-                *cur_map = Some(MapRunRecord {
-                    zone: disp_zone,
-                    zone_cn,
-                    tier: tier_n,
-                    start_time: start_hhmmss,
-                    start_ts: ts,
-                    last_ts: ts,
-                    duration_sec: 0,
-                    portals: 1,
-                    deaths: 0,
-                    whispers: 0,
-                    area_level: area_lvl,
-                });
-            }
-        }
-        *cur_zone = translate_zone_to_cn(zone);
-        *cur_zone_start = ts;
-    };
-
-    for raw in lines {
-        let Some(caps) = LOG_LINE_RE.captures(raw.trim()) else {
-            continue;
-        };
-        let ts_str = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-        let msg = caps.get(2).map(|m| m.as_str()).unwrap_or("");
-        let Ok(dt) = NaiveDateTime::parse_from_str(ts_str, "%Y/%m/%d %H:%M:%S") else {
-            continue;
-        };
-        // CRITICAL FIX: Client.txt timestamps are written in LOCAL system time (e.g. UTC+8),
-        // NOT UTC! Using `and_utc()` shifted `start_ts` +8h into the future, causing elapsed_sec = 0 always!
-        let ts = Local
-            .from_local_datetime(&dt)
-            .earliest()
-            .or_else(|| Local.from_local_datetime(&dt).latest())
-            .map(|ldt| ldt.timestamp() as f64)
-            .unwrap_or_else(|| dt.and_utc().timestamp() as f64);
-
-        if let Some(gc) = GEN_AREA_RE.captures(msg) {
-            pending_area_lvl = gc.get(1).and_then(|m| m.as_str().parse().ok()).unwrap_or(0);
-            let code = gc.get(2).map(|m| m.as_str().trim()).unwrap_or("");
-            pending_area_ts = ts;
-            if !has_chat_enter && !code.is_empty() {
-                record_zone(
-                    code,
-                    ts,
-                    ts_str,
-                    pending_area_lvl,
-                    &mut cur_zone,
-                    &mut cur_zone_start,
-                    &mut cur_map,
-                    &mut hideout_sec,
-                    &mut runs,
-                );
-            }
-            continue;
-        }
-
-        if let Some(wc) = WHISPER_RE.captures(msg) {
-            let tag = wc.get(1).map(|m| m.as_str().to_lowercase()).unwrap_or_default();
-            let outgoing = matches!(tag.as_str(), "to" | "发给" | "發給" | "发送给" | "發送給" | "给" | "給" | "向");
-            let sender = wc.get(2).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
-            let body = wc.get(3).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
-            let (is_trade, item, price_amount, price_currency) = parse_trade_fields(&body);
-            let mut hasher = Sha256::new();
-            hasher.update(format!("{}|{}|{}", ts as i64, sender, body).as_bytes());
-            let id = format!("w_{:x}", hasher.finalize())[..14].to_string();
-            let time_s = ts_str.get(ts_str.len().saturating_sub(8)..).unwrap_or("").to_string();
-
-            if !outgoing && is_trade {
-                if let Some(cm) = cur_map.as_mut() {
-                    cm.whispers += 1;
-                }
-            }
-            whispers.push(WhisperEvent {
-                id,
-                time: time_s,
-                ts,
-                sender,
-                message: body.chars().take(180).collect(),
-                is_trade,
-                direction: if outgoing { "buy".to_string() } else { "sell".to_string() },
-                item,
-                price_amount,
-                price_currency,
-            });
-            continue;
-        }
-
-        if let Some(cc) = CHAR_SELF_RE.captures(msg) {
-            if let Some(m) = cc.get(1) {
-                let c = m.as_str().trim();
-                let cl = c.to_lowercase();
-                if !c.is_empty() && !cl.starts_with("you") && !c.starts_with('你') && !cl.starts_with("the") {
-                    detected_char = c.to_string();
-                }
-            }
-        }
-
-        if DEATH_RE.is_match(msg) {
-            total_deaths += 1;
-            if let Some(cm) = cur_map.as_mut() {
-                cm.deaths += 1;
-            }
-            continue;
-        }
-
-        if let Some(ec) = ENTERED_EN_RE.captures(msg).or_else(|| ENTERED_CN_RE.captures(msg)) {
-            if let Some(m) = ec.get(1) {
-                let zone = m.as_str().trim().trim_start_matches([':', '：', ' ']).trim_end_matches(['.', '。']);
-                let lvl = if (ts - pending_area_ts).abs() <= 25.0 { pending_area_lvl } else { 0 };
-                record_zone(
-                    zone,
-                    ts,
-                    ts_str,
-                    lvl,
-                    &mut cur_zone,
-                    &mut cur_zone_start,
-                    &mut cur_map,
-                    &mut hideout_sec,
-                    &mut runs,
-                );
-            }
-        }
-    }
-
-    let mut active_run = None;
-    if let Some(ref cm) = cur_map {
-        let elapsed = (now - cm.start_ts).max(0.0) as u64;
-        if !is_hideout_or_town(&cur_zone) && elapsed <= 3600 {
-            active_run = Some(ActiveMapRun {
-                zone: cm.zone.clone(),
-                zone_cn: cm.zone_cn.clone(),
-                tier: cm.tier,
-                start_time: cm.start_time.clone(),
-                start_ts: cm.start_ts,
-                elapsed_sec: elapsed,
-                deaths: cm.deaths,
-            });
-        } else {
-            let end_ts = cm.last_ts + 30.0;
-            close_map(&mut cur_map, end_ts, &mut runs);
-        }
-    }
-
-    let total_map_sec: u64 = runs.iter().map(|r| r.duration_sec).sum();
-    let run_count = runs.len();
-    let avg_sec = if run_count > 0 { total_map_sec / run_count as u64 } else { 0 };
-    let fast_sec = runs.iter().map(|r| r.duration_sec).min().unwrap_or(0);
-    let total_active = total_map_sec as f64 + hideout_sec;
-    let hideout_pct = if total_active > 0.0 {
-        ((hideout_sec / total_active) * 100.0).round() as u32
-    } else {
-        0
-    };
-    let maps_per_hour = if total_active >= 60.0 {
-        ((run_count as f64 / (total_active / 3600.0)) * 10.0).round() / 10.0
-    } else {
-        run_count as f64
-    };
-
-    let d2e_safe = d2e.max(1.0);
-    let net_ex_per_map = (est_loot_per_map_ex - cost_per_map_ex).max(0.0);
-    let net_div = ((run_count as f64 * net_ex_per_map) / d2e_safe * 100.0).round() / 100.0;
-    let div_per_hour = if total_active >= 60.0 {
-        ((net_div / (total_active / 3600.0)) * 100.0).round() / 100.0
-    } else {
-        0.0
-    };
-
-    let trade_whisper_count = whispers.iter().filter(|w| w.is_trade).count();
-    let recent_runs: Vec<MapRunRecord> = runs.into_iter().rev().take(40).collect();
-    let recent_whispers: Vec<WhisperEvent> = whispers.into_iter().rev().take(20).collect();
-
-    LogSnapshot {
-        watching: false,
-        path: String::new(),
-        detected_paths: Vec::new(),
-        current_zone: if cur_zone.is_empty() { "等待进入游戏区域".to_string() } else { cur_zone },
-        zone_start_ts: cur_zone_start,
-        in_map: active_run.is_some(),
-        active_run,
-        run_count,
-        total_map_sec,
-        avg_sec,
-        fast_sec,
-        maps_per_hour,
-        hideout_sec: hideout_sec as u64,
-        hideout_pct,
-        total_deaths,
-        detected_character: detected_char,
-        trade_whisper_count,
-        div_per_hour,
-        net_div,
-        recent_runs,
-        recent_whispers,
-    }
-}
-
-#[derive(Clone)]
-pub struct ClientLogWatcher {
-    path: Arc<RwLock<String>>,
-    snapshot: Arc<RwLock<LogSnapshot>>,
-    running: Arc<AtomicBool>,
-}
-
-impl ClientLogWatcher {
-    pub fn new() -> Self {
-        Self {
-            path: Arc::new(RwLock::new(String::new())),
-            snapshot: Arc::new(RwLock::new(LogSnapshot::default())),
-            running: Arc::new(AtomicBool::new(false)),
-        }
-    }
-
-    pub fn set_path(&self, new_path: String) -> LogSnapshot {
-        {
-            let mut g = self.path.write().unwrap_or_else(|e| e.into_inner());
-            *g = new_path.trim().to_string();
-        }
-        self.poll_once(180.0, 6.0, 28.0).0
-    }
-
-    pub fn get_snapshot(&self) -> LogSnapshot {
-        let mut snap = self.snapshot.read().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(ref mut ar) = snap.active_run {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs_f64())
-                .unwrap_or(ar.start_ts);
-            ar.elapsed_sec = (now - ar.start_ts).max(0.0) as u64;
-        }
-        snap
-    }
-
-    /// Reads the tail 1.5MB of `Client.txt` and returns `(snapshot, newly_arrived_trade_whispers)`.
-    pub fn poll_once(&self, d2e: f64, cost_per_map_ex: f64, loot_per_map_ex: f64) -> (LogSnapshot, Vec<WhisperEvent>) {
-        let cur_path = self.path.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let p = Path::new(&cur_path);
-        if cur_path.is_empty() || !p.is_file() {
-            let mut empty = LogSnapshot::default();
-            empty.current_zone = "等待配置或自动发现 Client.txt".to_string();
-            empty.path = cur_path;
-            *self.snapshot.write().unwrap_or_else(|e| e.into_inner()) = empty.clone();
-            return (empty, Vec::new());
-        }
-
-        let tail_bytes: u64 = 1_500_000;
-        let Ok(mut f) = File::open(p) else {
-            return (self.get_snapshot(), Vec::new());
-        };
-        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-        if len > tail_bytes {
-            let _ = f.seek(SeekFrom::Start(len - tail_bytes));
-        }
-        let mut buf = Vec::new();
-        if f.read_to_end(&mut buf).is_err() {
-            return (self.get_snapshot(), Vec::new());
-        }
-        let raw = String::from_utf8_lossy(&buf);
-        let mut lines: Vec<&str> = raw.lines().collect();
-        if len > tail_bytes && !lines.is_empty() {
-            lines.remove(0); // Drop partial first line
-        }
-
-        let mut next = parse_log_lines(&lines, None, d2e, cost_per_map_ex, loot_per_map_ex);
-        next.watching = true;
-        next.path = cur_path;
-
-        let prev_ids: HashSet<String> = {
-            let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
-            guard.recent_whispers.iter().map(|w| w.id.clone()).collect()
-        };
-        let was_initialized = !prev_ids.is_empty();
-        let new_trades: Vec<WhisperEvent> = if was_initialized {
-            next.recent_whispers
-                .iter()
-                .filter(|w| w.is_trade && !prev_ids.contains(&w.id))
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        *self.snapshot.write().unwrap_or_else(|e| e.into_inner()) = next.clone();
-        (next, new_trades)
-    }
-
-    pub fn start_background<F, W>(&self, initial_path: String, on_snapshot: F, on_trade: W)
-    where
-        F: Fn(LogSnapshot) + Send + Sync + 'static,
-        W: Fn(WhisperEvent) + Send + Sync + 'static,
-    {
-        if !initial_path.trim().is_empty() {
-            let mut g = self.path.write().unwrap_or_else(|e| e.into_inner());
-            *g = initial_path.trim().to_string();
-        }
-        if self.running.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let watcher = self.clone();
-        std::thread::Builder::new()
-            .name("poe2-client-log-tailer".to_string())
-            .spawn(move || {
-                let mut last_sig: (String, u64, u64) = (String::new(), 0, 0);
-                while watcher.running.load(Ordering::Acquire) {
-                    let cur = watcher.path.read().unwrap_or_else(|e| e.into_inner()).clone();
-                    if !cur.is_empty() {
-                        if let Ok(md) = fs::metadata(&cur) {
-                            let sz = md.len();
-                            let mt = md
-                                .modified()
-                                .and_then(|t| t.duration_since(UNIX_EPOCH).map_err(|_| std::io::Error::other("t")))
-                                .map(|d| d.as_secs())
-                                .unwrap_or(0);
-                            let sig = (cur.clone(), sz, mt);
-                            if sig != last_sig {
-                                last_sig = sig;
-                                let (snap, trades) = watcher.poll_once(180.0, 6.0, 28.0);
-                                on_snapshot(snap);
-                                for tw in trades {
-                                    on_trade(tw);
-                                }
-                            }
-                        }
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(1200));
-                }
-            })
-            .ok();
-    }
-
-    pub fn stop(&self) {
-        self.running.store(false, Ordering::Release);
-    }
-}
+mod area_names;
+mod client_log;
+pub use client_log::{parse_log_lines, ClientLogWatcher};
 
 #[cfg(test)]
 mod tests {
@@ -1991,50 +1567,5 @@ mod tests {
         assert_eq!(d_ggg.realm, "global");
         assert_eq!(d_ggg.client_type, "official");
         assert_eq!(d_ggg.storage_mode, "ggpk");
-    }
-
-    #[test]
-    fn parse_log_lines_handles_act5_maps_hideouts_deaths_whispers() {
-        let sample = vec![
-            r#"2026/12/20 20:00:00 100 1a [INFO Client 1] : You have entered Oriath Hideout."#,
-            r#"2026/12/20 20:00:30 130 1a [INFO Client 1] Generating level 79 area "MapOriathSquare""#,
-            r#"2026/12/20 20:00:32 132 1a [INFO Client 1] : You have entered Oriath Square."#,
-            r#"2026/12/20 20:02:10 230 1a [INFO Client 1] : ExileAlpha has been slain."#,
-            r#"2026/12/20 20:03:00 280 1a [INFO Client 1] @From TraderBob: Hi, I would like to buy your Omen of Whittling listed for 4 divine in Conquerors"#,
-            r#"2026/12/20 20:04:00 340 1a [INFO Client 1] : You have entered Sunken Cathedral Hideout."#,
-            r#"2026/12/20 20:04:30 370 1a [INFO Client 1] : 你已进入 圣洁大堂。"#,
-            r#"2026/12/20 20:07:30 550 1a [INFO Client 1] : You have entered Karui Shores Hideout."#,
-        ];
-
-        let end_local = Local
-            .from_local_datetime(&NaiveDateTime::parse_from_str("2026/12/20 20:08:20", "%Y/%m/%d %H:%M:%S").unwrap())
-            .earliest()
-            .unwrap()
-            .timestamp() as f64;
-        let snap = parse_log_lines(&sample, Some(end_local), 180.0, 5.0, 35.0);
-        assert_eq!(snap.current_zone, "卡鲁海岸藏身处");
-        assert!(!snap.in_map);
-        assert_eq!(snap.total_deaths, 1);
-        assert_eq!(snap.detected_character, "ExileAlpha");
-        assert_eq!(snap.trade_whisper_count, 1);
-        assert_eq!(snap.run_count, 2);
-        assert!(snap.total_map_sec > 200);
-        assert_eq!(snap.recent_runs[1].zone_cn, "奥瑞亚广场");
-        assert_eq!(snap.recent_runs[1].tier, 15);
-        assert!(snap.net_div > 0.0);
-
-        // Verify live in-map elapsed_sec ticks properly in local timezone!
-        let active_sample = vec![
-            r#"2026/12/20 20:00:00 100 1a [INFO Client 1] Generating level 79 area "MapOriathSquare""#,
-            r#"2026/12/20 20:00:02 102 1a [INFO Client 1] : You have entered Oriath Square."#,
-        ];
-        let after_95s = Local
-            .from_local_datetime(&NaiveDateTime::parse_from_str("2026/12/20 20:01:37", "%Y/%m/%d %H:%M:%S").unwrap())
-            .earliest()
-            .unwrap()
-            .timestamp() as f64;
-        let snap_live = parse_log_lines(&active_sample, Some(after_95s), 180.0, 5.0, 35.0);
-        assert!(snap_live.in_map);
-        assert_eq!(snap_live.active_run.as_ref().unwrap().elapsed_sec, 95);
     }
 }

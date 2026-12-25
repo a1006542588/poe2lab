@@ -15,6 +15,13 @@ use std::fs;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
+mod imports;
+pub use imports::{resolve_filter_path, FilterBundle};
+mod migration;
+pub use migration::migrate_cn_wegame_filters;
+mod strategy;
+pub use strategy::FilterStrategy;
+
 // =========================================================================
 // Constants: Official PoE2 1.0 Classes (70), Shapes (12), Colors (11), Voice Packs (5)
 // =========================================================================
@@ -543,7 +550,9 @@ pub struct FilterAppearanceConfig {
     /// Empty string or `"builtin"` uses PoE2 built-in sounds; otherwise one of the 5 PoE2 Lab voice packs.
     pub voice_pack_id: String,
     pub sound_volume: u16,
-    /// When true, emits substring `BaseType` without `==` and guards longer item names first for ground price patch safety.
+    #[serde(default)]
+    pub strategy: FilterStrategy,
+    /// Permit substring matches on price-tagged drops in positive rules.
     pub compat_price_patch: bool,
     pub tiers: BTreeMap<String, TierAppearance>,
 }
@@ -572,6 +581,7 @@ impl FilterAppearanceConfig {
             icon_strategy: IconStrategy::All,
             voice_pack_id: pack.to_string(),
             sound_volume: volume,
+            strategy: FilterStrategy::default(),
             compat_price_patch: true,
             tiers: default_tiers_for_theme(theme),
         }
@@ -1010,11 +1020,14 @@ fn append_style_lines(
 
 /// Compiles one of the 8 Official PoE2 Lab 1.0 Presets × 6 Visual Themes into a valid `.filter` file.
 pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResult {
+    compile_filter_with_uniques(req, &[])
+}
+
+pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_bases: &[String]) -> CompiledFilterResult {
     let preset = req.preset;
     let cfg = &req.appearance;
-    let d2e = req.rates.divine_to_exalted.max(20.0);
+    let d2e = req.rates.divine_to_exalted;
     let d2c = req.rates.divine_to_chaos.max(1.0);
-    let c2e = d2e / d2c;
 
     let dynamic_cutoff_exalted = match preset {
         FilterPresetId::Campaign => 0.0,
@@ -1036,10 +1049,11 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
     out.push_str("# PoE2 Lab 1.0 Official Loot Filter Studio\n");
     out.push_str(&format!("# Preset: {} ({})\n", preset.display_name(), preset.id_str()));
     out.push_str(&format!("# Theme : {} ({})\n", cfg.theme.display_name(), cfg.theme.id_str()));
-    out.push_str(&format!(
-        "# Rates : 1D = {:.0}E | 1D = {:.0}C | Cutoff >= {:.1}E\n",
-        d2e, d2c, dynamic_cutoff_exalted
-    ));
+    if req.rates.divine_to_exalted > 0.0 && req.rates.divine_to_chaos > 0.0 {
+        out.push_str(&format!("# Rates : 1D = {d2e}E | 1D = {d2c}C | Cutoff >= {dynamic_cutoff_exalted:.1}E\n"));
+    } else {
+        out.push_str("# Rates : offline\n");
+    }
     out.push_str("# =========================================================================\n\n");
 
     let mut emit_rule = |section: &str,
@@ -1064,42 +1078,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         rule_count += 1;
     };
 
-    // 0) User Custom Rules first (highest priority)
-    for cr in &req.custom_rules {
-        let mut conds = Vec::new();
-        if !cr.classes.is_empty() {
-            let refs: Vec<&str> = cr.classes.iter().map(|s| s.as_str()).collect();
-            conds.push(format!("    Class {}", format_quoted_list(&refs)));
-        }
-        if !cr.base_types.is_empty() {
-            let refs: Vec<&str> = cr.base_types.iter().map(|s| s.as_str()).collect();
-            conds.push(format_basetype_cond(&refs, cfg.compat_price_patch));
-        }
-        if let Some(ilvl) = cr.min_ilvl {
-            conds.push(format!("    ItemLevel >= {}", ilvl));
-        }
-        if let Some(ut) = cr.min_unid_tier {
-            conds.push(format!("    UnidentifiedItemTier >= {}", ut));
-        }
-        if let Some(ref rar) = cr.rarity {
-            conds.push(format!("    Rarity {}", rar));
-        }
-        let act = match cr.action.as_str() {
-            "Hide" => "Hide",
-            _ => "Show",
-        };
-        emit_rule(
-            &format!("Custom Rules - {}", cr.title),
-            act,
-            &conds,
-            cr.tier,
-            cr.continue_cascade,
-            &mut out,
-            &mut used_voices,
-        );
-    }
-
-    // 1) Quest & Instance Local Items (Always Show — never hide progression!)
+    // Quest & Instance Local Items (Always Show — never hide progression!)
     emit_rule(
         "Safety - Quest and Instance Items",
         "Show",
@@ -1113,7 +1092,12 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         &mut used_voices,
     );
 
-    // 2) T0 Jackpot Currency & Reliquary Keys
+    for base in &cfg.strategy.locked_bases {
+        emit_rule("用户锁定 - 始终显示", "Show", &[format_basetype_cond(&[base], cfg.compat_price_patch)],
+            FilterTierId::T1HighDiv, false, &mut out, &mut used_voices);
+    }
+
+    // T0 Jackpot Currency & Reliquary Keys
     let t0_bases = [
         "Mirror of Kalandra",
         "Mirror Shard",
@@ -1142,36 +1126,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         );
     }
 
-    // 3) Guard Longer Shard Names BEFORE Short Currency Names (price-patch substring safety!)
-    let shard_action = if matches!(preset, FilterPresetId::EndgameMf5e | FilterPresetId::UberDivine10e) {
-        "Hide"
-    } else {
-        "Show"
-    };
-    emit_rule(
-        "Currency - Shard Guard (Longest-First Safety)",
-        shard_action,
-        &[
-            "    Class \"Stackable Currency\"".to_string(),
-            format_basetype_cond(
-                &[
-                    "Transmutation Shard",
-                    "Regal Shard",
-                    "Chance Shard",
-                    "Artificer's Shard",
-                    "Chaos Shard",
-                    "Exalted Shard",
-                ],
-                cfg.compat_price_patch,
-            ),
-        ],
-        FilterTierId::LowMisc,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-
-    // 4) T1 High-Value Currency, Pinnacle Keys, High Omens & Forgemarks
+    // T1 High-Value Currency, Pinnacle Keys, High Omens & Forgemarks
     let t1_bases = [
         "Orb of Annulment",
         "Orb of Chance",
@@ -1203,7 +1158,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         &mut used_voices,
     );
 
-    // 5) Pinnacle & Vault Keys
+    // Pinnacle & Vault Keys
     emit_rule(
         "Endgame - Pinnacle and Vault Keys",
         "Show",
@@ -1217,194 +1172,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         &mut used_voices,
     );
 
-    // 6) Dynamic Chaos / Exalted Currency Filtering based on Live Rates & Cutoff
-    let chaos_action = if c2e >= dynamic_cutoff_exalted { "Show" } else { "Hide" };
-    let chaos_bases = [
-        "Chaos Orb",
-        "Gemcutter's Prism",
-        "Vaal Orb",
-        "Orb of Alchemy",
-        "Regal Orb",
-        "Glassblower's Bauble",
-        "Arcanist's Etcher",
-    ];
-    let chaos_conds = vec![
-        "    Class \"Stackable Currency\"".to_string(),
-        format_basetype_cond(&chaos_bases, cfg.compat_price_patch),
-    ];
-    if preset == FilterPresetId::UberDivine10e && c2e < dynamic_cutoff_exalted {
-        // Still show stacks of Chaos >= 4 even in Uber 10E!
-        let mut stack_conds = chaos_conds.clone();
-        stack_conds.push("    StackSize >= 4".to_string());
-        emit_rule(
-            "Currency - T2 Chaos Stacks (Uber Cutoff Bypass)",
-            "Show",
-            &stack_conds,
-            FilterTierId::T2Chaos,
-            false,
-            &mut out,
-            &mut used_voices,
-        );
-    }
-    emit_rule(
-        "Currency - T2 Chaos and Core Crafting",
-        chaos_action,
-        &chaos_conds,
-        if chaos_action == "Show" { FilterTierId::T2Chaos } else { FilterTierId::LowMisc },
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-
-    // 7) Exalted Orb & Quality Currencies (respecting dynamic cutoff & StackSize!)
-    let exalt_bases = [
-        "Exalted Orb",
-        "Artificer's Orb",
-        "Lesser Jeweller's Orb",
-        "Blacksmith's Whetstone",
-        "Armourer's Scrap",
-    ];
-    if dynamic_cutoff_exalted >= 5.0 {
-        let min_stack = dynamic_cutoff_exalted.ceil() as u32;
-        emit_rule(
-            "Currency - T3 Exalted High Stack (Dynamic Cutoff)",
-            "Show",
-            &[
-                "    Class \"Stackable Currency\"".to_string(),
-                format_basetype_cond(&exalt_bases, cfg.compat_price_patch),
-                format!("    StackSize >= {}", min_stack),
-            ],
-            FilterTierId::T3Exalt,
-            false,
-            &mut out,
-            &mut used_voices,
-        );
-        emit_rule(
-            "Currency - T3 Single Exalted Below Cutoff",
-            "Hide",
-            &[
-                "    Class \"Stackable Currency\"".to_string(),
-                format_basetype_cond(&exalt_bases, cfg.compat_price_patch),
-            ],
-            FilterTierId::LowMisc,
-            false,
-            &mut out,
-            &mut used_voices,
-        );
-    } else {
-        emit_rule(
-            "Currency - T3 Exalted and Quality",
-            "Show",
-            &[
-                "    Class \"Stackable Currency\"".to_string(),
-                format_basetype_cond(&exalt_bases, cfg.compat_price_patch),
-            ],
-            FilterTierId::T3Exalt,
-            false,
-            &mut out,
-            &mut used_voices,
-        );
-    }
-
-    // 8) Small Currencies with StackSize Thresholds (SpeedFarm & above)
-    let small_curr = [
-        "Orb of Transmutation",
-        "Orb of Augmentation",
-        "Scroll of Wisdom",
-    ];
-    match preset {
-        FilterPresetId::Campaign | FilterPresetId::EarlyMaps => {
-            emit_rule(
-                "Currency - Small Levelling Currency",
-                "Show",
-                &[
-                    "    Class \"Stackable Currency\"".to_string(),
-                    format_basetype_cond(&small_curr, cfg.compat_price_patch),
-                ],
-                FilterTierId::LowMisc,
-                false,
-                &mut out,
-                &mut used_voices,
-            );
-        }
-        FilterPresetId::MidMaps | FilterPresetId::SpeedFarm | FilterPresetId::CraftBases | FilterPresetId::LeagueMechanic => {
-            let min_stk = if preset == FilterPresetId::SpeedFarm { 5 } else { 3 };
-            emit_rule(
-                "Currency - Small Currency Bulk Stacks Only",
-                "Show",
-                &[
-                    "    Class \"Stackable Currency\"".to_string(),
-                    format_basetype_cond(&small_curr, cfg.compat_price_patch),
-                    format!("    StackSize >= {}", min_stk),
-                ],
-                FilterTierId::LowMisc,
-                false,
-                &mut out,
-                &mut used_voices,
-            );
-            emit_rule(
-                "Currency - Hide Small Single Currency",
-                "Hide",
-                &[
-                    "    Class \"Stackable Currency\"".to_string(),
-                    format_basetype_cond(&small_curr, cfg.compat_price_patch),
-                ],
-                FilterTierId::LowMisc,
-                false,
-                &mut out,
-                &mut used_voices,
-            );
-        }
-        FilterPresetId::EndgameMf5e | FilterPresetId::UberDivine10e => {
-            emit_rule(
-                "Currency - Hide Small Currency in Juiced MF",
-                "Hide",
-                &[
-                    "    Class \"Stackable Currency\"".to_string(),
-                    format_basetype_cond(&small_curr, cfg.compat_price_patch),
-                ],
-                FilterTierId::LowMisc,
-                false,
-                &mut out,
-                &mut used_voices,
-            );
-        }
-    }
-
-    // 9) Gold Pile StackSize Filtering
-    let gold_min = match preset {
-        FilterPresetId::Campaign => 1,
-        FilterPresetId::EarlyMaps => 100,
-        FilterPresetId::MidMaps => 300,
-        FilterPresetId::SpeedFarm | FilterPresetId::CraftBases | FilterPresetId::LeagueMechanic => 800,
-        FilterPresetId::EndgameMf5e => 1500,
-        FilterPresetId::UberDivine10e => 3000,
-    };
-    emit_rule(
-        "Currency - Gold Piles Above Threshold",
-        "Show",
-        &[
-            format_basetype_cond(&["Gold"], cfg.compat_price_patch),
-            format!("    StackSize >= {}", gold_min),
-        ],
-        FilterTierId::LowMisc,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-    if gold_min > 1 {
-        emit_rule(
-            "Currency - Hide Tiny Gold Piles",
-            "Hide",
-            &[format_basetype_cond(&["Gold"], cfg.compat_price_patch)],
-            FilterTierId::LowMisc,
-            false,
-            &mut out,
-            &mut used_voices,
-        );
-    }
-
-    // 10) Uniques (Vaal Uniques & TwiceCorrupted Jackpot + Standard Uniques)
+    // Uniques (Vaal Uniques & TwiceCorrupted Jackpot + Standard Uniques)
     emit_rule(
         "Uniques - Vaal and Twice-Corrupted Jackpot",
         "Show",
@@ -1429,6 +1197,12 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         &mut out,
         &mut used_voices,
     );
+    for bases in valuable_unique_bases.chunks(12) {
+        let refs: Vec<_> = bases.iter().map(String::as_str).collect();
+        emit_rule("暗金 - 同底材存在高价变体，未辨识前保护", "Show",
+            &["    Rarity Unique".into(), format_basetype_cond(&refs, cfg.compat_price_patch)],
+            FilterTierId::T1HighDiv, false, &mut out, &mut used_voices);
+    }
     emit_rule(
         "Uniques - All Standard Uniques",
         "Show",
@@ -1439,7 +1213,191 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         &mut used_voices,
     );
 
-    // 11) League Mechanics: Tablets, Logbooks, Wombgifts, Breachstones, Trial Coins, Relics, Fragments, Omens
+    let currency = strategy::currency_rules(req, dynamic_cutoff_exalted);
+    for row in currency.iter().filter(|row| row.protected) {
+        emit_rule(&row.reason, row.action, &row.conditions, row.tier, false, &mut out, &mut used_voices);
+    }
+
+    // Jewels (Always highlight — high craft & vaal value)
+    emit_rule(
+        "Jewels - All Endgame Jewels",
+        "Show",
+        &["    Class \"Jewels\"".to_string()],
+        FilterTierId::ExceptionalCraft,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+
+    // Exceptional & Craft Items: Fractured, Enchanted, Mirrored, High Sockets/Quality, Top iLvl 81-82 Bases
+    emit_rule(
+        "Crafting - Fractured Items",
+        "Show",
+        &["    FracturedItem True".to_string()],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Crafting - Any Enchantment or Mirrored",
+        "Show",
+        &["    AnyEnchantment True".to_string()],
+        FilterTierId::ExceptionalCraft,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    let craft_bases_top = [
+        "Gemini Bow",
+        "Dualstring Bow",
+        "Obliterator Bow",
+        "Bombard Crossbow",
+        "Dyad Crossbow",
+        "Dueling Wand",
+        "Attuned Wand",
+        "Siphoning Wand",
+        "Rattling Sceptre",
+        "Gothic Quarterstaff",
+        "Crackling Quarterstaff",
+        "Breach Ring",
+        "Refined Breach Ring",
+        "Amethyst Ring",
+        "Prismatic Ring",
+        "Stellar Amulet",
+        "Solar Amulet",
+        "Heavy Belt",
+        "Vile Robe",
+        "Kamasan Tiara",
+    ];
+    let craft_min_ilvl = if preset == FilterPresetId::CraftBases { 81 } else { 82 };
+    let craft_tier = if preset == FilterPresetId::CraftBases {
+        FilterTierId::T1HighDiv
+    } else {
+        FilterTierId::ExceptionalCraft
+    };
+    emit_rule(
+        "Crafting - Endgame iLvl 81-82 Top Crafting Bases",
+        "Show",
+        &[
+            "    Rarity Normal Magic Rare".to_string(),
+            format!("    ItemLevel >= {}", craft_min_ilvl),
+            format_basetype_cond(&craft_bases_top, cfg.compat_price_patch),
+        ],
+        craft_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+
+    if preset == FilterPresetId::CraftBases {
+        emit_rule(
+            "Crafting - Essences, Omens and Forgemarks Priority",
+            "Show",
+            &[
+                "    Class \"Stackable Currency\"".to_string(),
+                format_basetype_cond(
+                    &[
+                        "Essence of",
+                        "Greater Essence of",
+                        "Perfect Essence of",
+                        "Omen of",
+                        "Sanguar Oil",
+                        "Sanguar Resin",
+                        "Sanguar Thread",
+                    ],
+                    true,
+                ),
+            ],
+            FilterTierId::T1HighDiv,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+    }
+
+    // PoE2 1.0 UnidentifiedItemTier (Magic & Rare SEPARATE!)
+    let (magic_unid_min, rare_unid_min) = match preset {
+        FilterPresetId::Campaign => (2, 2),
+        FilterPresetId::EarlyMaps => (2, 2),
+        FilterPresetId::MidMaps => (3, 3),
+        FilterPresetId::SpeedFarm | FilterPresetId::CraftBases | FilterPresetId::LeagueMechanic => (4, 3),
+        FilterPresetId::EndgameMf5e => (4, 4),
+        FilterPresetId::UberDivine10e => (5, 5),
+    };
+    emit_rule(
+        "Unidentified Tiered Gear - High Tier Magic",
+        "Show",
+        &[
+            "    Rarity Magic".to_string(),
+            "    Identified False".to_string(),
+            format!("    UnidentifiedItemTier >= {}", magic_unid_min),
+        ],
+        FilterTierId::ExceptionalCraft,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Unidentified Tiered Gear - High Tier Rare",
+        "Show",
+        &[
+            "    Rarity Rare".to_string(),
+            "    Identified False".to_string(),
+            format!("    UnidentifiedItemTier >= {}", rare_unid_min),
+        ],
+        if rare_unid_min >= 4 { FilterTierId::T1HighDiv } else { FilterTierId::T2Chaos },
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+
+    // High-Defense Armour / Compact Jewellery Catch
+    emit_rule(
+        "Gear - High Base Energy Shield Craft Bases",
+        "Show",
+        &[
+            format!("    Class {}", format_quoted_list(&["Body Armours", "Helmets", "Foci"])),
+            "    ItemLevel >= 81".to_string(),
+            "    BaseEnergyShield >= 180".to_string(),
+        ],
+        FilterTierId::ExceptionalCraft,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    if matches!(preset, FilterPresetId::Campaign | FilterPresetId::EarlyMaps | FilterPresetId::MidMaps) {
+        emit_rule(
+            "Gear - Compact Rare Jewellery (1x1)",
+            "Show",
+            &[
+                format!("    Class {}", format_quoted_list(&["Rings", "Amulets", "Belts"])),
+                "    Rarity Rare".to_string(),
+                "    Width <= 2".to_string(),
+                "    Height <= 1".to_string(),
+            ],
+            FilterTierId::T3Exalt,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+    }
+
+    // Focus is independent of the eight strictness presets.
+    let sailing = cfg.strategy.focus == "sailing";
+    let dig = cfg.strategy.focus == "expedition";
+    emit_rule("航海 - 传说与航线奖励", "Show",
+        &[format_basetype_cond(&["Olroth's Saga", "Vorana's Saga", "Uhtred's Saga", "Medved's Saga"], cfg.compat_price_patch)],
+        if sailing { FilterTierId::T0MirrorDivine } else { FilterTierId::T1HighDiv },
+        false, &mut out, &mut used_voices);
+    emit_rule("挖坟 - 先祖秘藏日志", "Show", &["    Class \"Expedition Logbook\"".into()],
+        if sailing || dig || preset == FilterPresetId::LeagueMechanic { FilterTierId::T1HighDiv } else { FilterTierId::MapsTablets },
+        false, &mut out, &mut used_voices);
+    emit_rule("挖坟 - 碑牌、神器与异域铸币", "Show",
+        &[format_basetype_cond(&["Expedition Tablet", "Exotic Coinage", "Black Scythe Artifact", "Broken Circle Artifact", "Sun Artifact", "Order Artifact"], cfg.compat_price_patch)],
+        if dig { FilterTierId::T1HighDiv } else { FilterTierId::MapsTablets }, false, &mut out, &mut used_voices);
+
+    // League Mechanics: Tablets, Logbooks, Wombgifts, Breachstones, Trial Coins, Relics, Fragments, Omens
     // Strictly uses 100% verified PoE2 1.0.0c ItemClasses.datc64 class names!
     let league_tier = if preset == FilterPresetId::LeagueMechanic {
         FilterTierId::T1HighDiv
@@ -1514,7 +1472,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         );
     }
 
-    // 12) Waystones (Tiered by Preset)
+    // Waystones (Tiered by Preset)
     let min_waystone_tier: u8 = match preset {
         FilterPresetId::Campaign | FilterPresetId::EarlyMaps => 1,
         FilterPresetId::MidMaps => 10,
@@ -1547,22 +1505,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
             &mut used_voices,
         );
     }
-    if min_waystone_tier > 1 {
-        emit_rule(
-            "Waystones - Hide Low Tier Waystones",
-            "Hide",
-            &[
-                "    Class \"Waystones\"".to_string(),
-                format!("    WaystoneTier < {}", min_waystone_tier),
-            ],
-            FilterTierId::LowMisc,
-            false,
-            &mut out,
-            &mut used_voices,
-        );
-    }
-
-    // 13) Uncut Skill / Spirit / Support Gems (with ItemLevel / GemLevel)
+    // Uncut Skill / Spirit / Support Gems (with ItemLevel / GemLevel)
     let gem_classes = [
         "Uncut Skill Gems",
         "Uncut Spirit Gems",
@@ -1601,6 +1544,131 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         &mut out,
         &mut used_voices,
     );
+    // Runes, Soul Cores, Augments, Idols (ALL belong to Class "Augment" in PoE2 1.0!)
+    // Strictly uses Show / Hide (PoE2 1.0 does NOT support Minimal action!)
+    emit_rule(
+        "Socketables - High Value Soul Cores, Greater/Perfect Runes and Idols",
+        "Show",
+        &[
+            "    Class \"Augment\"".to_string(),
+            format_basetype_cond(
+                &[
+                    "Soul Core",
+                    "Greater ",
+                    "Perfect ",
+                    "Idol",
+                    "Rune of",
+                ],
+                true,
+            ),
+        ],
+        FilterTierId::T2Chaos,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Socketables - Runes, Soul Cores and Augments",
+        "Show",
+        &["    Class \"Augment\"".to_string()],
+        FilterTierId::T3Exalt,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+
+    // User rules apply after protected drops.
+    if !cfg.strategy.hidden_bases.is_empty() {
+        let names: Vec<_> = cfg.strategy.hidden_bases.iter().map(String::as_str).collect();
+        emit_rule("用户隐藏 - 仅精确匹配，保护项优先", "Hide", &[format_basetype_cond(&names, false)],
+            FilterTierId::LowMisc, false, &mut out, &mut used_voices);
+    }
+    for cr in &req.custom_rules {
+        let mut conds = Vec::new();
+        if !cr.classes.is_empty() {
+            let refs: Vec<&str> = cr.classes.iter().map(|s| s.as_str()).collect();
+            conds.push(format!("    Class {}", format_quoted_list(&refs)));
+        }
+        if !cr.base_types.is_empty() {
+            let refs: Vec<&str> = cr.base_types.iter().map(|s| s.as_str()).collect();
+            conds.push(format_basetype_cond(&refs, cfg.compat_price_patch && cr.action != "Hide"));
+        }
+        if let Some(ilvl) = cr.min_ilvl {
+            conds.push(format!("    ItemLevel >= {}", ilvl));
+        }
+        if let Some(ut) = cr.min_unid_tier {
+            conds.push(format!("    UnidentifiedItemTier >= {}", ut));
+        }
+        if let Some(ref rar) = cr.rarity {
+            conds.push(format!("    Rarity {}", rar));
+        }
+        let act = match cr.action.as_str() {
+            "Hide" => "Hide",
+            _ => "Show",
+        };
+        emit_rule(
+            &format!("Custom Rules - {}", cr.title),
+            act,
+            &conds,
+            cr.tier,
+            cr.continue_cascade,
+            &mut out,
+            &mut used_voices,
+        );
+    }
+
+    for row in currency.iter().filter(|row| !row.protected) {
+        emit_rule(&row.reason, row.action, &row.conditions, row.tier, false, &mut out, &mut used_voices);
+    }
+
+    // Gold Pile StackSize Filtering
+    let gold_min = match preset {
+        FilterPresetId::Campaign => 1,
+        FilterPresetId::EarlyMaps => 100,
+        FilterPresetId::MidMaps => 300,
+        FilterPresetId::SpeedFarm | FilterPresetId::CraftBases | FilterPresetId::LeagueMechanic => 800,
+        FilterPresetId::EndgameMf5e => 1500,
+        FilterPresetId::UberDivine10e => 3000,
+    };
+    emit_rule(
+        "Currency - Gold Piles Above Threshold",
+        "Show",
+        &[
+            format_basetype_cond(&["Gold"], false),
+            format!("    StackSize >= {}", gold_min),
+        ],
+        FilterTierId::LowMisc,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    if gold_min > 1 {
+        emit_rule(
+            "Currency - Hide Tiny Gold Piles",
+            "Hide",
+            &[format_basetype_cond(&["Gold"], false)],
+            FilterTierId::LowMisc,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+    }
+
+    if min_waystone_tier > 1 {
+        emit_rule(
+            "Waystones - Hide Low Tier Waystones",
+            "Hide",
+            &[
+                "    Class \"Waystones\"".to_string(),
+                format!("    WaystoneTier < {}", min_waystone_tier),
+            ],
+            FilterTierId::LowMisc,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+    }
+
     if min_gem_lvl > 1 {
         emit_rule(
             "Gems - Hide Low Level Gems",
@@ -1613,36 +1681,6 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         );
     }
 
-    // 14) Jewels (Always highlight — high craft & vaal value)
-    emit_rule(
-        "Jewels - All Endgame Jewels",
-        "Show",
-        &["    Class \"Jewels\"".to_string()],
-        FilterTierId::ExceptionalCraft,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-
-    // 15) Exceptional & Craft Items: Fractured, Enchanted, Mirrored, High Sockets/Quality, Top iLvl 81-82 Bases
-    emit_rule(
-        "Crafting - Fractured Items",
-        "Show",
-        &["    FracturedItem True".to_string()],
-        FilterTierId::T1HighDiv,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-    emit_rule(
-        "Crafting - Any Enchantment or Mirrored",
-        "Show",
-        &["    AnyEnchantment True".to_string()],
-        FilterTierId::ExceptionalCraft,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
     emit_rule(
         "Crafting - High Quality Salvage (>= 15%)",
         if matches!(preset, FilterPresetId::UberDivine10e) { "Hide" } else { "Show" },
@@ -1662,142 +1700,7 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
         &mut used_voices,
     );
 
-    let craft_bases_top = [
-        "Gemini Bow",
-        "Dualstring Bow",
-        "Obliterator Bow",
-        "Bombard Crossbow",
-        "Dyad Crossbow",
-        "Dueling Wand",
-        "Attuned Wand",
-        "Siphoning Wand",
-        "Rattling Sceptre",
-        "Gothic Quarterstaff",
-        "Crackling Quarterstaff",
-        "Breach Ring",
-        "Refined Breach Ring",
-        "Amethyst Ring",
-        "Prismatic Ring",
-        "Stellar Amulet",
-        "Solar Amulet",
-        "Heavy Belt",
-        "Vile Robe",
-        "Kamasan Tiara",
-    ];
-    let craft_min_ilvl = if preset == FilterPresetId::CraftBases { 81 } else { 82 };
-    let craft_tier = if preset == FilterPresetId::CraftBases {
-        FilterTierId::T1HighDiv
-    } else {
-        FilterTierId::ExceptionalCraft
-    };
-    emit_rule(
-        "Crafting - Endgame iLvl 81-82 Top Crafting Bases",
-        "Show",
-        &[
-            "    Rarity Normal Magic Rare".to_string(),
-            format!("    ItemLevel >= {}", craft_min_ilvl),
-            format_basetype_cond(&craft_bases_top, cfg.compat_price_patch),
-        ],
-        craft_tier,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-
-    if preset == FilterPresetId::CraftBases {
-        emit_rule(
-            "Crafting - Essences, Omens and Forgemarks Priority",
-            "Show",
-            &[
-                "    Class \"Stackable Currency\"".to_string(),
-                format_basetype_cond(
-                    &[
-                        "Essence of",
-                        "Greater Essence of",
-                        "Perfect Essence of",
-                        "Omen of",
-                        "Sanguar Oil",
-                        "Sanguar Resin",
-                        "Sanguar Thread",
-                    ],
-                    true,
-                ),
-            ],
-            FilterTierId::T1HighDiv,
-            false,
-            &mut out,
-            &mut used_voices,
-        );
-    }
-
-    // 16) PoE2 1.0 UnidentifiedItemTier (Magic & Rare SEPARATE!)
-    let (magic_unid_min, rare_unid_min) = match preset {
-        FilterPresetId::Campaign => (2, 2),
-        FilterPresetId::EarlyMaps => (2, 2),
-        FilterPresetId::MidMaps => (3, 3),
-        FilterPresetId::SpeedFarm | FilterPresetId::CraftBases | FilterPresetId::LeagueMechanic => (4, 3),
-        FilterPresetId::EndgameMf5e => (4, 4),
-        FilterPresetId::UberDivine10e => (5, 5),
-    };
-    emit_rule(
-        "Unidentified Tiered Gear - High Tier Magic",
-        "Show",
-        &[
-            "    Rarity Magic".to_string(),
-            "    Identified False".to_string(),
-            format!("    UnidentifiedItemTier >= {}", magic_unid_min),
-        ],
-        FilterTierId::ExceptionalCraft,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-    emit_rule(
-        "Unidentified Tiered Gear - High Tier Rare",
-        "Show",
-        &[
-            "    Rarity Rare".to_string(),
-            "    Identified False".to_string(),
-            format!("    UnidentifiedItemTier >= {}", rare_unid_min),
-        ],
-        if rare_unid_min >= 4 { FilterTierId::T1HighDiv } else { FilterTierId::T2Chaos },
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-
-    // 17) High-Defense Armour / Compact Jewellery Catch
-    emit_rule(
-        "Gear - High Base Energy Shield Craft Bases",
-        "Show",
-        &[
-            format!("    Class {}", format_quoted_list(&["Body Armours", "Helmets", "Foci"])),
-            "    ItemLevel >= 81".to_string(),
-            "    BaseEnergyShield >= 180".to_string(),
-        ],
-        FilterTierId::ExceptionalCraft,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-    if matches!(preset, FilterPresetId::Campaign | FilterPresetId::EarlyMaps | FilterPresetId::MidMaps) {
-        emit_rule(
-            "Gear - Compact Rare Jewellery (1x1)",
-            "Show",
-            &[
-                format!("    Class {}", format_quoted_list(&["Rings", "Amulets", "Belts"])),
-                "    Rarity Rare".to_string(),
-                "    Width <= 2".to_string(),
-                "    Height <= 1".to_string(),
-            ],
-            FilterTierId::T3Exalt,
-            false,
-            &mut out,
-            &mut used_voices,
-        );
-    }
-
-    // 18) Flasks & Charms
+    // Flasks & Charms
     match preset {
         FilterPresetId::Campaign | FilterPresetId::EarlyMaps => {
             emit_rule(
@@ -1832,39 +1735,6 @@ pub fn compile_official_filter(req: &FilterCompileRequest) -> CompiledFilterResu
             );
         }
     }
-
-    // 19) Runes, Soul Cores, Augments, Idols (ALL belong to Class "Augment" in PoE2 1.0!)
-    // Strictly uses Show / Hide (PoE2 1.0 does NOT support Minimal action!)
-    emit_rule(
-        "Socketables - High Value Soul Cores, Greater/Perfect Runes and Idols",
-        "Show",
-        &[
-            "    Class \"Augment\"".to_string(),
-            format_basetype_cond(
-                &[
-                    "Soul Core",
-                    "Greater ",
-                    "Perfect ",
-                    "Idol",
-                    "Rune of",
-                ],
-                true,
-            ),
-        ],
-        FilterTierId::T2Chaos,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
-    emit_rule(
-        "Socketables - Runes, Soul Cores and Augments",
-        if preset == FilterPresetId::UberDivine10e { "Hide" } else { "Show" },
-        &["    Class \"Augment\"".to_string()],
-        FilterTierId::T3Exalt,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
 
     // 20) Catch-all Endgame Clutter Suppression
     if preset == FilterPresetId::Campaign {
@@ -1963,6 +1833,7 @@ pub struct FilterCatalog {
     pub classes_lower: HashSet<String>,
     pub class_en_to_cn: HashMap<String, String>,
     pub basetypes_lower: HashSet<String>,
+    pub cn_to_en: HashMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1973,6 +1844,10 @@ struct RawFilterCatalogJson {
     en_dat_basetypes: Vec<String>,
     #[serde(default)]
     cn_dat_basetypes: Vec<String>,
+    #[serde(default)]
+    cn_qq_basetypes: Vec<String>,
+    #[serde(default)]
+    en_to_cn_qq: HashMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1999,6 +1874,7 @@ impl FilterCatalog {
             class_en_to_cn.insert(en.to_string(), cn.to_string());
         }
         let mut basetypes_lower = HashSet::new();
+        basetypes_lower.extend(strategy::STACKABLE.iter().map(|base| base.to_ascii_lowercase()));
         for bt in POE2_1_0_NEW_BASETYPES {
             basetypes_lower.insert(bt.to_ascii_lowercase());
         }
@@ -2038,6 +1914,8 @@ impl FilterCatalog {
             "Artificer's Shard",
             "Chaos Shard",
             "Exalted Shard",
+            "Exotic Coinage", "Black Scythe Artifact", "Broken Circle Artifact", "Sun Artifact", "Order Artifact",
+            "Olroth's Saga", "Uhtred's Saga", "Vorana's Saga", "Medved's Saga",
             "An Audience with the King",
             "Omen of Whittling",
             "Omen of Dextral Erasure",
@@ -2100,6 +1978,7 @@ impl FilterCatalog {
             classes_lower,
             class_en_to_cn,
             basetypes_lower,
+            cn_to_en: HashMap::new(),
         }
     }
 
@@ -2120,7 +1999,10 @@ impl FilterCatalog {
                 cat.class_en_to_cn.insert(c.en, c.cn);
             }
         }
-        for bt in parsed.en_dat_basetypes.into_iter().chain(parsed.cn_dat_basetypes) {
+        for (en, cn) in parsed.en_to_cn_qq {
+            cat.cn_to_en.entry(cn).or_default().push(en);
+        }
+        for bt in parsed.en_dat_basetypes.into_iter().chain(parsed.cn_dat_basetypes).chain(parsed.cn_qq_basetypes) {
             if !bt.is_empty() {
                 cat.basetypes_lower.insert(bt.to_ascii_lowercase());
             }
@@ -2683,6 +2565,15 @@ pub fn lint_filter(
         // Validate style lines
         for (line_no, kw, toks) in &rule.style_lines {
             if matches!(kw.as_str(), "CustomAlertSound" | "CustomAlertSoundOptional")
+                && !toks.first().is_some_and(|name| imports::safe_audio_path(name))
+            {
+                diagnostics.push(LintDiagnostic {
+                    line_no: *line_no, severity: LintSeverity::Error, code: "INVALID_AUDIO_PATH".into(),
+                    message: "音效必须使用过滤目录内的相对路径".into(), suggestion: None,
+                });
+                continue;
+            }
+            if matches!(kw.as_str(), "CustomAlertSound" | "CustomAlertSoundOptional")
                 && !toks.first().is_some_and(|name| {
                     !name.is_empty() && !name.starts_with(['/', '\\']) && !name.contains(':')
                         && !name.split(['/', '\\']).any(|part| part == "..")
@@ -2897,6 +2788,8 @@ pub struct DropSimulationResult {
     pub action: FilterAction,
     pub matched_rule_indices: Vec<usize>,
     pub final_rule_comment: String,
+    pub trace: Vec<String>,
+    pub uncertain: bool,
     pub font_size: u8,
     pub text_color: [u8; 4],
     pub border_color: [u8; 4],
@@ -2929,9 +2822,9 @@ fn eval_cmp(lhs: i64, op: Option<&str>, rhs: i64) -> bool {
     }
 }
 
-fn eval_condition(cond: &ParsedCondition, item: &SimulatedDropItem) -> bool {
+fn eval_condition(cond: &ParsedCondition, item: &SimulatedDropItem) -> Option<bool> {
     let op = cond.operator.as_deref();
-    match cond.keyword.as_str() {
+    Some(match cond.keyword.as_str() {
         "Class" => {
             let exact = op == Some("==");
             let item_cls = item.class.to_ascii_lowercase();
@@ -3006,8 +2899,8 @@ fn eval_condition(cond: &ParsedCondition, item: &SimulatedDropItem) -> bool {
                 .count() as i64;
             eval_cmp(matched_count, Some(target_op), target_n)
         }
-        _ => true,
-    }
+        _ => return None,
+    })
 }
 
 fn eval_bool(actual: bool, tok: Option<&String>) -> bool {
@@ -3036,6 +2929,8 @@ pub fn simulate_drop(filter_text: &str, item: &SimulatedDropItem) -> DropSimulat
         action: FilterAction::Show,
         matched_rule_indices: Vec::new(),
         final_rule_comment: String::new(),
+        trace: Vec::new(),
+        uncertain: false,
         font_size: 32,
         text_color: [220, 220, 220, 255],
         border_color: [0, 0, 0, 0],
@@ -3047,7 +2942,23 @@ pub fn simulate_drop(filter_text: &str, item: &SimulatedDropItem) -> DropSimulat
     };
 
     for rule in &rules {
-        if rule.conditions.iter().all(|c| eval_condition(c, item)) {
+        let mut unknown = Vec::new();
+        if rule.conditions.iter().all(|c| match eval_condition(c, item) {
+            Some(pass) => pass,
+            None => { unknown.push(c.keyword.as_str()); true }
+        }) {
+            if !unknown.is_empty() {
+                result.uncertain = true;
+                result.trace.push(format!("#{} 第 {} 行：模拟器未支持 {}，后续结果待游戏验证",
+                    rule.index + 1, rule.start_line, unknown.join("、")));
+                break;
+            }
+            let conditions = rule.conditions.iter().map(|c| format!("{} {}", c.keyword, c.raw_args))
+                .collect::<Vec<_>>().join(" · ");
+            result.trace.push(format!("#{} 第 {} 行 {:?} {} · {}{}",
+                rule.index + 1, rule.start_line, rule.action, rule.comment,
+                if conditions.is_empty() { "无条件" } else { &conditions },
+                if rule.has_continue { " → Continue" } else { "" }));
             result.matched = true;
             result.action = rule.action.clone();
             result.matched_rule_indices.push(rule.index);
@@ -3252,42 +3163,12 @@ pub fn import_external_filter(
     if let Some(cfg) = &opts.restyle_appearance {
         cfg.validate_audio()?;
     }
-    let mut bundled_audio: Vec<String> = Vec::new();
-    let mut filter_name = source_filename.to_string();
-    let raw_text: String;
-
-    if input_bytes.len() >= 4 && &input_bytes[0..4] == b"PK\x03\x04" {
-        let reader = Cursor::new(input_bytes);
-        let mut archive = zip::ZipArchive::new(reader)
-            .map_err(|e| format!("Failed to open filter ZIP archive: {}", e))?;
-        let mut found_filter: Option<(String, String)> = None;
-        for i in 0..archive.len() {
-            let mut f = archive
-                .by_index(i)
-                .map_err(|e| format!("Failed reading zip entry {}: {}", i, e))?;
-            if f.is_dir() {
-                continue;
-            }
-            let name = f.name().replace('\\', "/");
-            let base = name.rsplit('/').next().unwrap_or(&name).to_string();
-            let low = base.to_ascii_lowercase();
-            if low.ends_with(".filter") && found_filter.is_none() {
-                let mut content = Vec::new();
-                (&mut f).take(FILTER_TEXT_LIMIT as u64 + 1).read_to_end(&mut content)
-                    .map_err(|_| "读取压缩包中的过滤文件失败".to_string())?;
-                let txt = decode_filter_text(&content)?;
-                found_filter = Some((base, txt));
-            } else if low.ends_with(".wav") || low.ends_with(".mp3") || low.ends_with(".ogg") {
-                bundled_audio.push(base);
-            }
-        }
-        let (fname, ftxt) =
-            found_filter.ok_or_else(|| "ZIP archive contains no .filter file".to_string())?;
-        filter_name = fname;
-        raw_text = ftxt;
+    let (filter_name, raw_text, mut bundled_audio) = if input_bytes.starts_with(b"PK\x03\x04") {
+        let bundle = imports::resolve_zip(input_bytes, Some(0))?;
+        (bundle.entry_name, bundle.text, bundle.original_sounds)
     } else {
-        raw_text = decode_filter_text(input_bytes)?;
-    }
+        (source_filename.to_owned(), decode_filter_text(input_bytes)?, Vec::new())
+    };
 
     bundled_audio.sort();
     bundled_audio.dedup();
@@ -3385,12 +3266,13 @@ pub fn import_external_filter(
                 let toks = tokenize_filter_args(line.trim());
                 if let Some(fname) = toks.get(1) {
                     let base = fname.replace('\\', "/").rsplit('/').next().unwrap_or(fname).to_string();
-                    referenced_sounds.insert(base);
+                    if !fname.starts_with("PoE2LabImport/") { referenced_sounds.insert(base); }
                 }
             }
 
             // 4-way upgrade #3: Price-patch substring compatibility (remove `==` on BaseType)
-            if opts.compat_price_patch {
+            // Never broaden a third-party Hide from exact to substring matching.
+            if opts.compat_price_patch && !is_hide {
                 if let Some(caps) = re_basetype_eq.captures(&line) {
                     line = format!("{} {}", &caps[1], &caps[2]);
                     price_patch_converted_lines += 1;
@@ -3549,24 +3431,7 @@ pub fn detect_cn_filter_env(poe2_docs_dir: &Path) -> CnFilterEnvReport {
     let global_ini = poe2_docs_dir.join("poe2_production_Config.ini");
     let wegame_dir = poe2_docs_dir.join("WeGameFilters");
 
-    let mut trapped = Vec::new();
-    if wegame_dir.is_dir() {
-        if let Ok(rd) = fs::read_dir(&wegame_dir) {
-            for ent in rd.flatten() {
-                let p = ent.path();
-                if p.extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| e.eq_ignore_ascii_case("filter"))
-                    .unwrap_or(false)
-                {
-                    if let Some(n) = p.file_name().and_then(|x| x.to_str()) {
-                        trapped.push(n.to_string());
-                    }
-                }
-            }
-        }
-    }
-    trapped.sort();
+    let trapped = migration::pending_filters(poe2_docs_dir);
 
     let mut root_filters = Vec::new();
     if poe2_docs_dir.is_dir() {
@@ -3589,7 +3454,7 @@ pub fn detect_cn_filter_env(poe2_docs_dir: &Path) -> CnFilterEnvReport {
 
     let trap = !trapped.is_empty();
     let rec = if trap {
-        "检测到国服 WeGameFilters 子目录内存在过滤文件！PoE2 1.0 客户端优先读取根目录及扁平音频，建议一键迁移至文档根目录避免语音失效或过滤不刷新。".to_string()
+        "国服 WeGameFilters 内有待处理的过滤器。可将过滤器及其引用的同目录音效复制到文档根目录，保留原件。同名冲突或组合包请使用导入功能另存。".to_string()
     } else if cn_ini.is_file() {
         "已识别国服配置文件 poe2_production1_tc_Config.ini，可直接将过滤写入文档根目录。".to_string()
     } else {
@@ -3606,44 +3471,6 @@ pub fn detect_cn_filter_env(poe2_docs_dir: &Path) -> CnFilterEnvReport {
         active_root_filters: root_filters,
         recommendation: rec,
     }
-}
-
-/// Copies `.filter` and audio files from `WeGameFilters\` into `poe2_docs_dir` (UTF-8 without BOM)
-/// so both Global and CN clients can load them cleanly with working flat custom alert sounds.
-pub fn migrate_cn_wegame_filters(poe2_docs_dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let wegame_dir = poe2_docs_dir.join("WeGameFilters");
-    if !wegame_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut migrated = Vec::new();
-    let entries = fs::read_dir(&wegame_dir)
-        .map_err(|e| format!("Failed reading WeGameFilters dir: {}", e))?;
-    for ent in entries.flatten() {
-        let src = ent.path();
-        if !src.is_file() {
-            continue;
-        }
-        let ext = src
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if matches!(ext.as_str(), "filter" | "wav" | "mp3" | "ogg") {
-            let fname = src
-                .file_name()
-                .ok_or_else(|| "Invalid filename".to_string())?;
-            let dst = poe2_docs_dir.join(fname);
-            if ext == "filter" {
-                let raw = fs::read(&src).map_err(|e| format!("Read failed: {}", e))?;
-                let txt = String::from_utf8_lossy(&raw).trim_start_matches('\u{feff}').to_string();
-                fs::write(&dst, txt.as_bytes()).map_err(|e| format!("Write failed: {}", e))?;
-            } else {
-                fs::copy(&src, &dst).map_err(|e| format!("Copy failed: {}", e))?;
-            }
-            migrated.push(dst);
-        }
-    }
-    Ok(migrated)
 }
 
 // =========================================================================
@@ -3834,8 +3661,8 @@ mod tests {
                 let kind = entry.file_type().unwrap();
                 if kind.is_dir() { dirs.push(entry.path()); continue; }
                 if !kind.is_file() || !entry.file_name().to_string_lossy().to_lowercase().ends_with(".filter") { continue; }
-                let data = fs::read(entry.path()).unwrap();
-                let report = import_external_filter(&data, "sample.filter", &opts).unwrap();
+                let bundle = resolve_filter_path(&entry.path(), None).unwrap();
+                let report = import_external_filter(bundle.text.as_bytes(), "sample.filter", &opts).unwrap();
                 let mut blocks = report.tree_groups.iter().flat_map(|g| &g.rules).collect::<Vec<_>>();
                 blocks.sort_by_key(|rule| rule.index);
                 let text = blocks.iter().map(|rule| rule.raw_block.as_str()).collect::<Vec<_>>().join("\n");
@@ -3853,6 +3680,7 @@ mod tests {
         }
         eprintln!("filters: {}, rules: {}, lint ok: {}, errors: {:?}", totals.0, totals.1, totals.2, errors);
         assert!(totals.0 > 0);
+        assert_eq!(totals.2, totals.0, "every imported filter must pass lint: {errors:?}");
     }
 
     #[test]

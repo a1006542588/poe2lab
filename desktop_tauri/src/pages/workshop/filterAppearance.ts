@@ -3,7 +3,7 @@ import {
   buildDefaultTiersForTheme, FILTER_PRESETS_DEFAULT, FILTER_THEMES_DEFAULT, VOICE_PACKS_DEFAULT,
 } from '../../api/tauri';
 import type { AppConfig, FilterAppearanceConfig, FilterPresetId, FilterThemeId } from '../../types/ipc';
-import { pinEdits, switchTheme } from './filterPreferences';
+import { pinEdits, readStrategy, switchTheme } from './filterPreferences';
 
 // Match FilterAppearanceConfig::from_theme. Both desktop editors must apply
 // the same audio, box size and palette when switching themes.
@@ -25,7 +25,7 @@ function defaults(theme: FilterThemeId): FilterAppearanceConfig {
     box_size_preset: theme === 'colorblind_high_contrast' ? 'comfort_large' : 'standard',
     font_size_offset: 0, font_size_min_floor: theme === 'colorblind_high_contrast' ? 32 : 24,
     jackpot_boost: 0, icon_strategy: 'all', compat_price_patch: true,
-    tiers: buildDefaultTiersForTheme(theme), pinned: [],
+    tiers: buildDefaultTiersForTheme(theme), pinned: [], strategy: readStrategy(),
   };
 }
 
@@ -38,6 +38,7 @@ function readSaved(config: AppConfig | null) {
     : rawPreset === 'uber_divine10e' ? 'uber_divine_10e'
     : FILTER_PRESETS_DEFAULT.find(p => p.id === rawPreset)?.id ?? 'speed_farm';
   const appearance = defaults(theme);
+  appearance.strategy = readStrategy(saved.strategy);
   const voice = [config?.filter_voice_pack, saved.voice_pack_id]
     .find(id => isVoicePack(id) || id === 'none' || id === 'builtin');
   if (voice) appearance.voice_pack_id = voice;
@@ -85,7 +86,9 @@ export function useFilterAppearance(config: AppConfig | null) {
     applyThemeReset: (theme: FilterThemeId) => setState(prev => ({
       ...prev, appearance: switchTheme(prev.appearance, defaults(theme)),
     })),
-    resetAppearance: () => setState(prev => ({ ...prev, appearance: defaults(prev.appearance.theme) })),
+    resetAppearance: () => setState(prev => ({ ...prev, appearance: {
+      ...defaults(prev.appearance.theme), strategy: prev.appearance.strategy,
+    } })),
     savedConfig: {
       filter_preset_id: preset, filter_theme_id: appearance.theme,
       filter_voice_pack: appearance.voice_pack_id, filter_appearance: appearance,

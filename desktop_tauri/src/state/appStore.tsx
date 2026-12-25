@@ -1,12 +1,14 @@
 import { createContext } from 'preact';
-import { useCallback, useContext, useEffect, useState } from 'preact/hooks';
+import { useCallback, useContext, useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { api, listenEvent } from '../api/tauri';
 import { useRealmMarket } from './realmMarket';
+import { mergeLogSnapshot } from '../pages/assistant/farmDisplay';
 import type {
   AppConfig,
   AuthState,
   ExpeditionBoardPlan,
+  HotkeyStats,
   LogSnapshot,
   MarketUpdatedPayload,
   PatchProgressEvent,
@@ -50,7 +52,8 @@ export interface AppStoreValue {
   logSnapshot: LogSnapshot | null;
   patchProgress: PatchProgressEvent | null;
   expeditionPlan: ExpeditionBoardPlan | null;
-  hotkeyStats: any;
+  hotkeyStats: HotkeyStats | null;
+  refreshHotkeys: () => Promise<void>;
   updateInfo: ManifestCheckState | null;
   checkingUpdate: boolean;
   updatingApp: boolean;
@@ -85,14 +88,15 @@ const AppStoreCtx = createContext<AppStoreValue | null>(null);
 let toastSeq = 1;
 
 export function AppStoreProvider({ children }: { children: ComponentChildren }) {
-  const [appVersion, setAppVersion] = useState('3.1.1');
+  const [appVersion, setAppVersion] = useState('3.2.2');
   const [config, setConfig] = useState<AppConfig | null>(null);
   const { market, refresh, refreshing: refreshingMarket } = useRealmMarket(config?.realm);
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [logSnapshot, setLogSnapshot] = useState<LogSnapshot | null>(null);
   const [patchProgress, setPatchProgress] = useState<PatchProgressEvent | null>(null);
   const [expeditionPlan, setExpeditionPlan] = useState<ExpeditionBoardPlan | null>(null);
-  const [hotkeyStats, setHotkeyStats] = useState<any>(null);
+  const [hotkeyStats, setHotkeyStats] = useState<HotkeyStats | null>(null);
+  const hotkeyRequest = useRef(0);
   const [updateInfo, setUpdateInfo] = useState<ManifestCheckState | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updatingApp, setUpdatingApp] = useState(false);
@@ -104,6 +108,36 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [poesessidWaitingRealm, setPoesessidWaitingRealm] = useState<Realm | null>(null);
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
+
+  const refreshHotkeys = useCallback(async () => {
+    const request = ++hotkeyRequest.current;
+    const stats = await api.getHotkeyStats().catch(() => null);
+    if (hotkeyRequest.current === request) setHotkeyStats(stats);
+  }, []);
+
+  const bindings = JSON.stringify(config?.hotkeys);
+  useEffect(() => {
+    if (!config) return;
+    let checking = false;
+    const check = () => {
+      if (checking || document.hidden) return;
+      checking = true;
+      void refreshHotkeys().finally(() => { checking = false; });
+    };
+    check();
+    // Registration can change while the user switches to the game and back.
+    // Only poll the visible diagnostics page, not overlays or background tabs.
+    const timer = activeNav === 'settings' ? window.setInterval(check, 2500) : undefined;
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    return () => {
+      ++hotkeyRequest.current;
+      if (timer != null) window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+    };
+  }, [activeNav, config?.realm, config?.hotkeys_enabled, config?.hotkeys_game_only,
+    config?.cn_system_hotkeys, config?.cn_copy_action, bindings, refreshHotkeys]);
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -242,8 +276,23 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
       })
       .catch(() => {});
     api.authGetCached().then((cachedAuth) => mounted && setAuth(cachedAuth)).catch(() => {});
-    api.getLogSnapshot().then((logs) => mounted && setLogSnapshot(logs)).catch(() => {});
-    api.getHotkeyStats().then((hk) => mounted && setHotkeyStats(hk)).catch(() => {});
+    let latestLog: LogSnapshot | null = null;
+    let loadingLog = false;
+    const updateLog = (snap: LogSnapshot) => {
+      if (!mounted || (latestLog && snap.sampled_at < latestLog.sampled_at)) return;
+      const merged = mergeLogSnapshot(latestLog, snap);
+      if (!merged) {
+        requestLog();
+        return;
+      }
+      latestLog = merged;
+      setLogSnapshot(merged);
+    };
+    const requestLog = () => {
+      if (loadingLog) return;
+      loadingLog = true;
+      api.getLogSnapshot().then(updateLog).catch(() => {}).finally(() => { loadingLog = false; });
+    };
     api.getAppInfo().then((info) => mounted && info?.version && setAppVersion(info.version)).catch(() => {});
     api.authRefreshMe().then((st) => mounted && setAuth(st)).catch(() => {});
 
@@ -282,7 +331,7 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
       setPoesessidWaitingRealm(null);
       pushToast('已取消官方市集登录提取。', 'info');
     });
-    bind<LogSnapshot>('log-snapshot', (snap) => setLogSnapshot(snap));
+    void bind<LogSnapshot>('log-snapshot', updateLog).finally(requestLog);
     bind<any>('trade-whisper', (w) => {
       if (w?.sender) {
         pushToast(`收到交易密语 @${w.sender}: ${w.item || w.message}`, 'info');
@@ -296,6 +345,9 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
     });
     bind<any>('hud-lock-changed', (ev) => {
       pushToast(ev?.locked ? '刷图 HUD 已锁定为鼠标穿透' : '刷图 HUD 已解锁，可拖动位置', 'info');
+    });
+    bind<string>('hotkey-error', message => {
+      if (message) pushToast(message, 'err');
     });
     bind<any>('hotkey-triggered', (ev) => {
       if (ev?.action === 'expedition_overlay') {
@@ -330,6 +382,7 @@ export function AppStoreProvider({ children }: { children: ComponentChildren }) 
         patchProgress,
         expeditionPlan,
         hotkeyStats,
+        refreshHotkeys,
         updateInfo,
         checkingUpdate,
         updatingApp,

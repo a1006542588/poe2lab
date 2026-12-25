@@ -28,6 +28,14 @@ const catalog = JSON.parse(readFileSync(
 ));
 const categories = loadOverlay('tradeCategories.ts', {
   '../../src-tauri/src/market_client/categories.json': catalog,
+  './modTints': loadOverlay('modTints.ts', {
+    '../../crates/poe2lab_engines/src/affix_colors.json': JSON.parse(readFileSync(
+      new URL('../crates/poe2lab_engines/src/affix_colors.json', import.meta.url), 'utf8',
+    )),
+    '../../crates/poe2lab_engines/src/affix_tiers.json': JSON.parse(readFileSync(
+      new URL('../crates/poe2lab_engines/src/affix_tiers.json', import.meta.url), 'utf8',
+    )),
+  }),
 });
 const { itemFacts } = loadOverlay('PriceAiDialog.tsx', {
   './tradeCategories': categories, '../api/tauri': {}, 'preact/hooks': {}, 'preact/jsx-runtime': {},

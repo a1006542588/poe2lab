@@ -249,6 +249,7 @@ pub struct CustomFontConfig {
     pub local_path: String,
     pub ui_scale: f64,
     pub tooltip_scale: f64,
+    pub quad_stash_scale: f64,
     pub line_spacing: f64,
     pub pseudo_sc: bool,
 }
@@ -262,6 +263,7 @@ impl Default for CustomFontConfig {
             local_path: String::new(),
             ui_scale: 1.0,
             tooltip_scale: 1.0,
+            quad_stash_scale: 1.0,
             line_spacing: 1.2,
             pseudo_sc: false,
         }
@@ -407,6 +409,7 @@ fn default_cn_league() -> String { "瓦尔克拉斯征服者".to_string() }
 fn default_cn_mult() -> f64 { 1.0 }
 fn default_trade_net_mode() -> String { "auto".to_string() }
 fn default_true() -> bool { true }
+fn default_cn_copy_action() -> String { "off".into() }
 fn default_opacity() -> f64 { 0.96 }
 fn default_popup_opacity() -> f64 { 0.91 }
 fn default_hud_opacity() -> f64 { 0.84 }
@@ -487,6 +490,10 @@ pub struct AppConfig {
     pub hotkeys_enabled: bool,
     #[serde(default = "default_true")]
     pub hotkeys_game_only: bool,
+    #[serde(default = "default_true")]
+    pub cn_system_hotkeys: bool,
+    #[serde(default = "default_cn_copy_action")]
+    pub cn_copy_action: String,
     #[serde(default)]
     pub auto_elevate_admin: bool,
     #[serde(default = "default_hotkeys")]
@@ -636,6 +643,8 @@ impl Default for AppConfig {
             poe2_game_dir_cn: String::new(),
             hotkeys_enabled: true,
             hotkeys_game_only: true,
+            cn_system_hotkeys: true,
+            cn_copy_action: default_cn_copy_action(),
             auto_elevate_admin: false,
             hotkeys: default_hotkeys(),
             always_on_top: true,
@@ -701,12 +710,19 @@ impl AppConfig {
         if self.realm != "global" && self.realm != "cn" {
             self.realm = "global".to_string();
         }
+        // Expose the same effective leagues to the HUD and ledger as the
+        // market service, even for legacy configurations containing "".
+        self.cn_league = self.active_league(Some("cn"));
+        self.global_league = self.active_league(Some("global"));
         if self.server_url.trim().is_empty() {
             self.server_url = DEFAULT_SERVER_URL.to_string();
         } else {
             self.server_url = self.server_url.trim().trim_end_matches('/').to_string();
         }
 
+        if !matches!(self.cn_copy_action.as_str(), "price" | "farm") {
+            self.cn_copy_action = default_cn_copy_action();
+        }
         // Merge missing default hotkeys so older v2 configs automatically get new v3 hotkeys
         for (k, v) in default_hotkeys() {
             self.hotkeys.entry(k).or_insert(v);
@@ -899,10 +915,14 @@ impl ConfigStore {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             let mut current_val =
                 serde_json::to_value(&*guard).map_err(|e| format!("serialize config: {e}"))?;
+            let validate_keys = patch.get("hotkeys").is_some();
             deep_merge_json(&mut current_val, patch);
             let mut next: AppConfig =
                 serde_json::from_value(current_val).map_err(|e| format!("invalid config patch: {e}"))?;
             next.normalize();
+            if validate_keys {
+                crate::hotkeys_overlay::validate_changed_bindings(&guard.hotkeys, &next.hotkeys)?;
+            }
             *guard = next.clone();
             next
         };

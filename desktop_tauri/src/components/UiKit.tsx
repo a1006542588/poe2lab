@@ -32,7 +32,7 @@ export function ToggleSwitch({
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
-  hint?: string;
+  hint?: ComponentChildren;
   disabled?: boolean;
 }) {
   return (

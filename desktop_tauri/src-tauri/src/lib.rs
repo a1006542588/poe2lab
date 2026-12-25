@@ -3,6 +3,9 @@
 pub mod config;
 pub mod cookie_auth;
 pub mod engines_bridge;
+pub mod farm;
+mod farm_ipc;
+mod farm_quote;
 pub mod game_detect;
 pub mod hotkeys_overlay;
 mod main_window;
@@ -14,7 +17,7 @@ use config::{AppConfig, ConfigStore, APP_VERSION};
 use cookie_auth::{AuthCloudService, AuthState, ManifestCheckResult};
 use game_detect::{
     classify_poe2_dir_detail, detect_client_txt_paths, detect_poe2_installations, is_poe2_running,
-    read_cn_client_version, ClientLogWatcher, GameInstallation, LogSnapshot, ProcessGuardStatus,
+    read_cn_client_version, ClientLogWatcher, GameInstallation, ProcessGuardStatus,
 };
 use hotkeys_overlay::HotkeyOverlayManager;
 use market_client::{
@@ -31,6 +34,7 @@ pub struct AppState {
     pub auth: AuthCloudService,
     pub market: MarketService,
     pub log_watcher: ClientLogWatcher,
+    farm: std::sync::Mutex<farm::Ledger>,
     pub hotkeys: HotkeyOverlayManager,
 }
 
@@ -49,10 +53,12 @@ async fn update_config(
     state: State<'_, AppState>,
     patch: Value,
 ) -> Result<AppConfig, String> {
-    let touches_hotkeys = patch.get("hotkeys").is_some()
-        || patch.get("hotkeys_enabled").is_some()
-        || patch.get("hotkeys_game_only").is_some();
+    let touches_hotkeys = ["realm", "hotkeys", "hotkeys_enabled", "hotkeys_game_only",
+        "cn_system_hotkeys", "cn_copy_action"].iter().any(|k| patch.get(*k).is_some());
     let touches_ticker = patch.get("live_price_ticker").is_some();
+    let touches_log = ["realm", "cn_league", "global_league", "client_txt_path",
+        "client_txt_path_cn", "client_txt_path_global", "poe2_game_dir", "poe2_game_dir_global",
+        "poe2_game_dir_cn"].iter().any(|key| patch.get(*key).is_some());
     let touches_realm_or_watchlist = patch.get("realm").is_some()
         || touches_ticker
         || patch.get("cn_league").is_some()
@@ -66,15 +72,28 @@ async fn update_config(
     let hotkeys = state.hotkeys.clone();
     let market = state.market.clone();
     tokio::task::spawn_blocking(move || -> Result<AppConfig, String> {
-        let updated = cfg.update_patch(patch)?;
+        let saved = if touches_log {
+            let st = app.state::<AppState>();
+            let _guard = farm_ipc::lock(&st);
+            // The store updates memory before flushing to disk. Rebind even on
+            // a failed flush, so the old realm is never paired with new prices.
+            let saved = cfg.update_patch(patch);
+            st.log_watcher.set_path(farm_ipc::choose_log(&cfg.get()));
+            saved
+        } else {
+            cfg.update_patch(patch)
+        };
         if touches_hotkeys {
             let _ = hotkeys.reload_hotkeys();
         }
+        let updated = saved?;
         if touches_ticker {
             let _ = hotkeys.sync_ticker_from_config(&app);
         }
         if touches_realm_or_watchlist {
             market.push_market_event(&app);
+        } else if touches_log {
+            farm_ipc::publish(&app);
         }
         let _ = app.emit("config-updated", &updated);
         Ok(updated)
@@ -149,33 +168,6 @@ async fn read_cn_version(game_dir: String) -> Result<Option<String>, String> {
     tokio::task::spawn_blocking(move || read_cn_client_version(&game_dir))
         .await
         .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn get_log_snapshot(state: State<'_, AppState>) -> LogSnapshot {
-    state.log_watcher.get_snapshot()
-}
-
-#[tauri::command]
-async fn set_client_txt_path(
-    state: State<'_, AppState>,
-    path: String,
-) -> Result<LogSnapshot, String> {
-    let cfg = state.cfg.clone();
-    let watcher = state.log_watcher.clone();
-    tokio::task::spawn_blocking(move || {
-        let _ = cfg.update_fn(|c| {
-            if c.realm == "cn" {
-                c.client_txt_path_cn = path.clone();
-            } else {
-                c.client_txt_path_global = path.clone();
-            }
-            c.client_txt_path = path.clone();
-        });
-        watcher.set_path(path)
-    })
-    .await
-    .map_err(|e| e.to_string())
 }
 
 // ============================================================================
@@ -373,6 +365,11 @@ fn get_hotkey_stats(state: State<'_, AppState>) -> Value {
 }
 
 #[tauri::command]
+fn set_hotkey_recording(window: tauri::WebviewWindow, state: State<'_, AppState>, recording: bool) {
+    state.hotkeys.set_hotkey_recording(&window, recording);
+}
+
+#[tauri::command]
 async fn reload_hotkeys(state: State<'_, AppState>) -> Result<Value, String> {
     let hk = state.hotkeys.clone();
     tokio::task::spawn_blocking(move || hk.reload_hotkeys())
@@ -531,6 +528,16 @@ async fn get_tablet_prices(state: State<'_, AppState>) -> Result<Value, String> 
 }
 
 #[tauri::command]
+async fn fill_missing_price(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    realm: String,
+    key: String,
+) -> Result<Value, String> {
+    state.market.fill_missing_price(&app, &realm, &key).await
+}
+
+#[tauri::command]
 async fn update_custom_price(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -655,7 +662,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(main_window::TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("PoE2 Lab · 流放实验室 3.1")
+        .tooltip("PoE2 Lab · 流放实验室 3.2.2")
         .on_menu_event(|app, event| {
             let st = app.state::<AppState>();
             match event.id.as_ref() {
@@ -738,6 +745,7 @@ pub fn run() {
         auth,
         market,
         log_watcher,
+        farm: std::sync::Mutex::new(farm::Ledger::new(config::get_data_dir().join("farm_v1"))),
         hotkeys,
     };
 
@@ -786,25 +794,12 @@ pub fn run() {
                 .name("poe2-deferred-boot".to_string())
                 .spawn(move || {
                     let c = cfg_boot.get();
-                    let initial_log = if c.realm == "cn" && !c.client_txt_path_cn.is_empty() {
-                        c.client_txt_path_cn.clone()
-                    } else if c.realm == "global" && !c.client_txt_path_global.is_empty() {
-                        c.client_txt_path_global.clone()
-                    } else if !c.client_txt_path.is_empty() {
-                        c.client_txt_path.clone()
-                    } else {
-                        detect_client_txt_paths(&[], Some(&c.realm))
-                            .into_iter()
-                            .next()
-                            .unwrap_or_default()
-                    };
+                    let initial_log = farm_ipc::choose_log(&c);
                     let app_log = app_boot.clone();
                     let app_trade = app_boot.clone();
                     log_boot.start_background(
                         initial_log,
-                        move |snap| {
-                            let _ = app_log.emit("log-snapshot", &snap);
-                        },
+                        move |_| farm_ipc::publish(&app_log),
                         move |whisper| {
                             let _ = app_trade.emit("trade-whisper", &whisper);
                         },
@@ -835,8 +830,12 @@ pub fn run() {
             detect_client_logs,
             check_poe2_running,
             read_cn_version,
-            get_log_snapshot,
-            set_client_txt_path,
+            farm_ipc::get_log_snapshot,
+            farm_ipc::set_client_txt_path,
+            farm_ipc::farm_preview,
+            farm_ipc::farm_commit,
+            farm_ipc::farm_undo,
+            farm_ipc::farm_set_price,
             // Auth, Cloud Vault, Community Hub, Wishes & 1-Click POESESSID
             auth_login,
             auth_refresh_me,
@@ -859,6 +858,7 @@ pub fn run() {
             verify_and_save_poesessid,
             // Hotkeys, 6 Overlays & Game Commands
             get_hotkey_stats,
+            set_hotkey_recording,
             reload_hotkeys,
             reanchor_hotkey_hook,
             show_overlay_window,
@@ -874,6 +874,7 @@ pub fn run() {
             get_market_snapshot,
             sync_market_now,
             get_tablet_prices,
+            fill_missing_price,
             update_custom_price,
             update_custom_prices_config,
             parse_clipboard_item,
@@ -918,6 +919,7 @@ pub fn run() {
             engines_bridge::patch_delete_backup,
             // Group D: Expedition (炸坟) Optimal Detonation & 33-Rune Optimizer (4 commands)
             engines_bridge::expedition_get_catalogs,
+            engines_bridge::expedition_local_models,
             engines_bridge::expedition_analyze_board,
             engines_bridge::expedition_optimize_runes,
             engines_bridge::expedition_scan_screen,
@@ -942,8 +944,8 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         FilterCompileRequest, FilterPresetId, FilterThemeId, MarketRates,
     };
     use poe2lab_engines::font_vfx_engine::{
-        builtin_poe2_t2s_char_map, parse_font_info, remap_ttf_traditional_to_simplified,
-        verify_sfnt_checksums,
+        builtin_poe2_t2s_char_map, parse_font_info,
+        remap_ttf_traditional_to_simplified, verify_sfnt_checksums,
     };
 
     let mut checks: Vec<Value> = Vec::new();
@@ -956,6 +958,9 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         checks.push(json!({ "name": name, "ok": ok, "detail": detail }));
     };
 
+    let farm_check = farm::self_check();
+    push_check("farm_log_and_ledger", farm_check.is_ok(), farm_check.unwrap_or_else(|e| e));
+
     // Check both presence and build identity, using the same resolver as installation.
     let writer = config::get_bundle_tool_exe();
     push_check(
@@ -965,6 +970,30 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
             .map(|_| "Bundled writer matches desktop build".to_string())
             .unwrap_or_else(|e| e),
     );
+
+    // Keep the packaged guard check offline and independent of installed games.
+    {
+        use poe2lab_engines::font_vfx_engine::{list_vfx_bd_presets, VfxSelection, VfxStagingConfig};
+        let catalog = list_vfx_bd_presets();
+        let mut cfg = VfxStagingConfig::default();
+        let blank_blocked = VfxSelection::new(&cfg).is_err();
+        cfg.env_config.disable_clouds = true;
+        let weather_only = VfxSelection::new(&cfg).is_ok_and(|s| {
+            s.allows("metadata/environmentsettings/sample.env")
+                && !s.allows("metadata/effects/spells/lightning_spark/fx/glints.pet")
+        });
+        cfg.enabled_bd_presets = catalog.iter().map(|p| p.id.clone()).collect();
+        let protected = VfxSelection::new(&cfg).is_ok_and(|s| {
+            s.allows("metadata/effects/spells/lightning_spark/fx/glints.pet")
+                && !s.allows("metadata/effects/spells/cold_comet/fx/cometimpact_aoe.pet")
+                && !s.allows("metadata/effects/spells/monsters_effects/fx/glints.pet")
+        });
+        push_check(
+            "vfx_catalog_and_guards",
+            catalog.len() == 16 && blank_blocked && weather_only && protected,
+            format!("groups={} blank_blocked={blank_blocked} weather_only={weather_only} protected={protected}", catalog.len()),
+        );
+    }
 
     // 1. Verify remaining bundled core files exist via find_resource_file
     let required_files = [
@@ -1051,11 +1080,17 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         ),
     );
 
-    // 4. Verify OFL font ChillRoundM.ttf SFNT + dynamic cmap T->S remap
+    // 4. Exercise the actual staging guard separately from offline font inspection.
+    push_check(
+        "builtin_font_compatibility",
+        engines_bridge::font_compatibility_check(),
+        "Functional stage protects UISettings and font files, accepts CSD".into(),
+    );
     if let Some(font_p) = config::find_resource_file("fonts/ChillRoundM.ttf") {
         match std::fs::read(&font_p) {
             Ok(bytes) => {
-                let info_ok = parse_font_info(&bytes).map(|i| i.cjk_glyph_count > 5000).unwrap_or(false);
+                let info = parse_font_info(&bytes);
+                let info_ok = info.as_ref().is_ok_and(|i| i.cjk_glyph_count > 5000);
                 let map = builtin_poe2_t2s_char_map();
                 let remap_ok = remap_ttf_traditional_to_simplified(&bytes, &map)
                     .map(|(out, rep)| {
@@ -1137,6 +1172,23 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         format!("loaded total_mods={affix_total}"),
     );
 
+    // Test the distribution's actual dictionaries, not only their presence.
+    let bow = market_client::parse_item_clipboard(
+        "Item Class: Bows\nRarity: Rare\nExample\nGemini Bow\n--------\n18% increased Attack Speed",
+    );
+    let gloves = market_client::parse_item_clipboard(
+        "物品类别：手套\n稀有度：稀有\n测试\n亚麻裹手\n--------\n攻击速度提高 18%\nMonsters are Armoured",
+    );
+    let attack_speed = |item: &market_client::ParsedClipboardItem, expected: &str| {
+        item.explicits.len() == 1 && item.explicits[0].stat_id.as_deref() == Some(expected)
+    };
+    push_check(
+        "trade2_item_stat_scope",
+        attack_speed(&bow, "explicit.stat_210067635") && attack_speed(&gloves, "explicit.stat_681332047"),
+        format!("{} / {}: local vs global attack speed, no waystone modifiers",
+            bow.trade2_category, gloves.trade2_category),
+    );
+
     // 7. Verify native poe2lab_hotkey.dll exists & loads cleanly
     let hk_ok = config::find_resource_file("poe2lab_hotkey.dll")
         .map(|p| unsafe { libloading::Library::new(&p).is_ok() })
@@ -1145,6 +1197,11 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         "native_hotkey_dll_load",
         hk_ok,
         format!("loaded={hk_ok}"),
+    );
+    push_check(
+        "hotkey_bindings",
+        hotkeys_overlay::hotkey_self_check(),
+        "10 actions, reserved keys and duplicate bindings checked; no input sent".to_string(),
     );
 
     // 8. CRITICAL: Verify Tauri v2 custom-protocol is active (frontend dist/ embedded, NEVER dev localhost:5173!)

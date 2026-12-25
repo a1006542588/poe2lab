@@ -1,28 +1,16 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, patchGameDir } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
-import { SectionHeader, ToggleSwitch } from '../components/UiKit';
+import { SectionHeader } from '../components/UiKit';
 import { IconCheck, IconGlobe, IconKey, IconRefresh, IconUser } from '../components/Icons';
 import type { GameInstallation, PatchBackupEntry, Realm } from '../types/ipc';
-
-const HOTKEY_LABELS: Array<{ key: string; name: string }> = [
-  { key: 'price_check', name: '悬停快速查价' },
-  { key: 'market_search', name: '游戏内中文市集' },
-  { key: 'watchlist_toggle', name: '多物品实时行情看板' },
-  { key: 'expedition_overlay', name: '炸坟最优选择浮层' },
-  { key: 'map_hud', name: '透明刷图效率浮层' },
-  { key: 'hud_lock', name: '切换透明浮窗鼠标穿透锁定' },
-  { key: 'hideout', name: '一键回藏身处 (/hideout)' },
-  { key: 'reload_filter', name: '一键重载掉落过滤 (/reloaditemfilter)' },
-  { key: 'toggle_show', name: '显示 / 隐藏主控台窗口' },
-];
+import { HotkeySettings } from './HotkeySettings';
 
 export function SettingsPage() {
   const {
     appVersion,
     config,
     auth,
-    hotkeyStats,
     updateInfo,
     checkingUpdate,
     updatingApp,
@@ -93,12 +81,6 @@ export function SettingsPage() {
     } else {
       pushToast(`游戏目录已保存（识别为 ${label || 'PoE2 客户端'}）！`, 'ok');
     }
-  }
-
-  async function updateHotkey(k: string, val: string) {
-    const next = { ...(config?.hotkeys || {}), [k]: val };
-    await patchConfig({ hotkeys: next });
-    await api.reloadHotkeys();
   }
 
   return (
@@ -313,79 +295,7 @@ export function SettingsPage() {
         </section>
       </div>
 
-      {/* Hotkeys & Native Hook Diagnostics */}
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <h3 class="panel-title">全局热键自定义与零延迟钩子诊断</h3>
-            <p class="panel-sub">
-              原生引擎状态：{hotkeyStats?.dll_loaded ? '✅ 原生零延迟热键钩子运行中' : '⚠ 未检测到钩子 DLL'}
-              {hotkeyStats?.stats ? ` · 已拦截触发 ${hotkeyStats.stats.intercepted_count ?? 0} 次` : ''}
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              class="btn btn-sm btn-cyan"
-              onClick={async () => {
-                const ok = await api.reanchorHotkeyHook();
-                pushToast(ok ? '已重新置顶热键钩子优先级！' : '重锚未就绪，请检查管理员权限', ok ? 'ok' : 'err');
-              }}
-            >
-              热键失灵？一键重锚钩子
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm"
-              onClick={async () => {
-                await api.reloadHotkeys();
-                pushToast('热键绑定已重载生效！', 'ok');
-              }}
-            >
-              重载热键
-            </button>
-          </div>
-        </div>
-
-        <div class="grid-2" style={{ gap: 10 }}>
-          <ToggleSwitch
-            checked={Boolean(config?.hotkeys_enabled ?? true)}
-            onChange={(v) => patchConfig({ hotkeys_enabled: v })}
-            label="启用全局快捷键"
-          />
-          <ToggleSwitch
-            checked={Boolean(config?.hotkeys_game_only ?? true)}
-            onChange={(v) => patchConfig({ hotkeys_game_only: v })}
-            label="仅在《流放之路 2》前台窗口生效"
-          />
-        </div>
-
-        <div class="grid-3" style={{ gap: 8 }}>
-          {HOTKEY_LABELS.map((hk) => (
-            <div
-              key={hk.key}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                padding: '7px 10px',
-                borderRadius: 6,
-                background: 'var(--bg-input)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <span style={{ fontSize: 12.5, color: 'var(--text-2)' }}>{hk.name}</span>
-              <input
-                class="input mono"
-                style={{ width: 88, padding: '4px 6px', textAlign: 'center' }}
-                value={config?.hotkeys?.[hk.key] || ''}
-                onChange={(e) => updateHotkey(hk.key, (e.target as HTMLInputElement).value)}
-              />
-            </div>
-          ))}
-        </div>
-      </section>
+      <HotkeySettings key={config?.realm} />
 
       {/* Emergency Tools, Backups & Updates */}
       <section class="panel">

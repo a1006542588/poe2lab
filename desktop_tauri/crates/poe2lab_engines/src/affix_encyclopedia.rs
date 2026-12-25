@@ -127,6 +127,9 @@ pub struct AffixRecord {
     pub affix_type: String,
     pub name: String,
     pub level: u16,
+    /// Original catalog rank, independent of item level and query filters. Zero = unknown.
+    #[serde(default)]
+    pub tier_rank: usize,
     pub text: String,
     pub mod_family: String,
     pub weight: u32,
@@ -175,7 +178,7 @@ impl Default for AffixQuery {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AffixTierRow {
-    /// T1 = highest iLvl tier in this family, T2 = second highest, etc.
+    /// T1 is the best catalog tier. Zero means no verified rank, not T0.
     pub tier_rank: usize,
     pub name: String,
     pub level: u16,
@@ -264,6 +267,10 @@ struct RawModEntry {
     name: String,
     #[serde(default)]
     level: u16,
+    #[serde(default, alias = "tier_rank")]
+    t: serde_json::Value,
+    #[serde(default, alias = "tier_total")]
+    tt: serde_json::Value,
     #[serde(default)]
     text: String,
     #[serde(default)]
@@ -276,6 +283,16 @@ struct RawModEntry {
 
 fn default_weight() -> u32 {
     1000
+}
+
+/// Malformed or absent tier metadata must not discard the rest of the catalog.
+pub fn catalog_tier_rank(t: &serde_json::Value, tt: &serde_json::Value) -> usize {
+    match (t.as_u64(), tt.as_u64()) {
+        (Some(rank), Some(total)) if rank > 0 && rank <= total => {
+            usize::try_from(rank).unwrap_or(0)
+        }
+        _ => 0,
+    }
 }
 
 fn infer_attribute_variant(slug: &str, cat: &str, raw_opt: Option<&str>) -> AttributeVariant {
@@ -347,6 +364,7 @@ fn convert_raw_mod(r: RawModEntry) -> AffixRecord {
         affix_type: normalize_affix_type(&r.affix_type),
         name: r.name,
         level: r.level,
+        tier_rank: catalog_tier_rank(&r.t, &r.tt),
         text: r.text,
         mod_family: fam,
         weight: r.weight.max(1),
@@ -571,8 +589,13 @@ impl AffixEncyclopedia {
 
         let mut families: Vec<AffixFamilySummary> = Vec::with_capacity(grouped.len());
         for ((cat_slug, affix_type, source, mod_family), mut rows) in grouped {
-            // Sort highest iLvl first -> T1, T2, T3...
-            rows.sort_by(|a, b| b.level.cmp(&a.level).then_with(|| a.name.cmp(&b.name)));
+            // Preserve gaps and ties in the original ladder. Unknown ranks sort last.
+            rows.sort_by(|a, b| {
+                (a.tier_rank == 0, a.tier_rank)
+                    .cmp(&(b.tier_rank == 0, b.tier_rank))
+                    .then_with(|| b.level.cmp(&a.level))
+                    .then_with(|| a.name.cmp(&b.name))
+            });
             let total_weight: u32 = rows.iter().map(|r| r.weight).sum();
             let weight_share_pct = if pool_total_weight > 0 {
                 ((total_weight as f64 / pool_total_weight as f64) * 10000.0).round() / 100.0
@@ -581,15 +604,14 @@ impl AffixEncyclopedia {
             };
             let tiers: Vec<AffixTierRow> = rows
                 .iter()
-                .enumerate()
-                .map(|(i, r)| {
+                .map(|r| {
                     let row_pct = if pool_total_weight > 0 {
                         ((r.weight as f64 / pool_total_weight as f64) * 10000.0).round() / 100.0
                     } else {
                         0.0
                     };
                     AffixTierRow {
-                        tier_rank: i + 1,
+                        tier_rank: r.tier_rank,
                         name: r.name.clone(),
                         level: r.level,
                         text: r.text.clone(),
@@ -737,19 +759,25 @@ impl AffixEncyclopedia {
             affix_type: at.into(),
             name: name.into(),
             level: lv,
+            tier_rank: 0,
             text: txt.into(),
             mod_family: fam.into(),
             weight: wt,
             tags: tags.iter().map(|s| s.to_string()).collect(),
         };
+        // The fallback is only a sample. Declare known ranks explicitly, including gaps.
+        let ranked = |tier_rank, mut row: AffixRecord| {
+            row.tier_rank = tier_rank;
+            row
+        };
 
         let records = vec![
             // --- Bows (DEX) ---
-            mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "无情之", 82, "物理伤害提高 (155—169)%", "LocalPhysicalDamagePercent", 100, &["物理", "伤害", "攻击"]),
-            mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "暴君之", 73, "物理伤害提高 (135—154)%", "LocalPhysicalDamagePercent", 250, &["物理", "伤害", "攻击"]),
-            mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "残酷之", 60, "物理伤害提高 (110—134)%", "LocalPhysicalDamagePercent", 500, &["物理", "伤害", "攻击"]),
-            mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "雷霆之", 81, "附加 (14—22) 到 (248—296) 点闪电伤害", "LocalAddedLightningDamage", 300, &["元素", "闪电", "伤害", "攻击"]),
-            mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "风暴之", 68, "附加 (10—16) 到 (180—220) 点闪电伤害", "LocalAddedLightningDamage", 600, &["元素", "闪电", "伤害", "攻击"]),
+            ranked(1, mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "无情的", 82, "物理伤害提高 (170—179)%", "LocalPhysicalDamagePercent", 25, &["物理", "伤害", "攻击"])),
+            ranked(2, mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "强横的", 75, "物理伤害提高 (155—169)%", "LocalPhysicalDamagePercent", 50, &["物理", "伤害", "攻击"])),
+            ranked(3, mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "残酷的", 60, "物理伤害提高 (135—154)%", "LocalPhysicalDamagePercent", 100, &["物理", "伤害", "攻击"])),
+            ranked(1, mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "汽化的", 81, "附加 (1—12) - (202—234) 闪电伤害", "LocalAddedLightningDamage", 120, &["元素", "闪电", "伤害", "攻击"])),
+            ranked(2, mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "prefix", "电殛的", 75, "附加 (1—10) - (157—196) 闪电伤害", "LocalAddedLightningDamage", 300, &["元素", "闪电", "伤害", "攻击"])),
             mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "suffix", "神射手之", 82, "所有投射物技能等级 +(4—5)", "ProjectileSkillGemLevel", 120, &["宝石", "攻击"]),
             mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "suffix", "游侠之", 65, "所有投射物技能等级 +3", "ProjectileSkillGemLevel", 350, &["宝石", "攻击"]),
             mk("双手武器", "弓", "Bows", AttributeVariant::Dex, AffixSource::Base, "suffix", "名声之", 78, "攻击速度提高 (23—25)%", "LocalAttackSpeed", 400, &["速度", "攻击"]),
@@ -772,9 +800,10 @@ impl AffixEncyclopedia {
             mk("护甲", "胸甲", "Body Armours", AttributeVariant::Str, AffixSource::Base, "suffix", "火山之", 76, "+(41—45)% 火焰抗性", "FireResistance", 600, &["元素", "火焰", "抗性"]),
 
             // --- Boots (All / DEX / INT) ---
-            mk("护甲", "鞋子", "Boots", AttributeVariant::All, AffixSource::Base, "prefix", "地狱猎犬之", 82, "移动速度提高 35%", "MovementVelocity", 250, &["速度"]),
-            mk("护甲", "鞋子", "Boots", AttributeVariant::All, AffixSource::Base, "prefix", "猎豹之", 65, "移动速度提高 30%", "MovementVelocity", 600, &["速度"]),
-            mk("护甲", "鞋子", "Boots", AttributeVariant::All, AffixSource::Base, "prefix", "瞪羚之", 30, "移动速度提高 20%", "MovementVelocity", 1000, &["速度"]),
+            ranked(1, mk("护甲", "鞋子", "Boots", AttributeVariant::All, AffixSource::Base, "prefix", "地狱的", 82, "移动速度提高 35%", "MovementVelocity", 1000, &["速度"])),
+            ranked(2, mk("护甲", "鞋子", "Boots", AttributeVariant::All, AffixSource::Base, "prefix", "猎豹的", 65, "移动速度提高 30%", "MovementVelocity", 1000, &["速度"])),
+            ranked(3, mk("护甲", "鞋子", "Boots", AttributeVariant::All, AffixSource::Base, "prefix", "瞪羚的", 46, "移动速度提高 25%", "MovementVelocity", 1000, &["速度"])),
+            ranked(4, mk("护甲", "鞋子", "Boots", AttributeVariant::All, AffixSource::Base, "prefix", "种马的", 33, "移动速度提高 20%", "MovementVelocity", 1000, &["速度"])),
 
             // --- Amulets & Rings ---
             mk("饰品", "项链", "Amulets", AttributeVariant::All, AffixSource::Base, "suffix", "先祖之", 82, "所有法术技能等级 +3", "AllSpellSkillGemLevel", 80, &["法术", "宝石"]),
@@ -808,6 +837,53 @@ fn extract_roll_bounds(text: &str) -> (Option<f64>, Option<f64>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_ladder_preserves_ties_gaps_and_unknown_ranks() {
+        let entries: Vec<RawModEntry> = serde_json::from_value(serde_json::json!([
+            {"level": 82, "text": "unranked"},
+            {"level": 70, "text": "fourth", "t": 4, "tt": 4},
+            {"level": 60, "text": "second", "t": 2, "tt": 4},
+            {"level": 62, "text": "second variant", "t": 2, "tt": 4},
+            {"level": 50, "t": 3, "tt": 2},
+            {"level": 40, "t": 1},
+            {"level": 30, "t": 0, "tt": 4},
+            {"level": 20, "t": -1, "tt": 4},
+            {"level": 10, "t": "1", "tt": 4}
+        ]))
+        .unwrap();
+        let enc = AffixEncyclopedia::from_records(entries.into_iter().map(convert_raw_mod).collect());
+        let res = enc.query(&AffixQuery::default());
+        let family = &res.families[0];
+        assert_eq!(family.top_tier_text, "second variant");
+        assert_eq!(
+            family.tiers.iter().map(|t| t.tier_rank).collect::<Vec<_>>(),
+            [2, 2, 4, 0, 0, 0, 0, 0, 0]
+        );
+        let export = AffixEncyclopedia::export_to_market_search(family, 2);
+        assert_eq!(export.stat_text, "fourth");
+        assert_eq!(export.min_ilvl, 70);
+    }
+
+    #[test]
+    fn filtering_a_partial_ladder_never_promotes_the_first_visible_tier() {
+        let enc = AffixEncyclopedia::builtin();
+        let res = enc.query(&AffixQuery {
+            category: Some("Boots".into()),
+            max_ilvl: Some(65),
+            ..AffixQuery::default()
+        });
+        let family = &res.families[0];
+        assert_eq!(family.tier_count, 3);
+        assert_eq!(family.tiers[0].tier_rank, 2);
+        assert_eq!(family.tiers[1].tier_rank, 3);
+        assert_eq!(family.tiers[2].tier_rank, 4);
+        let search = enc.query(&AffixQuery {
+            search_text: Some("瞪羚".into()),
+            ..AffixQuery::default()
+        });
+        assert_eq!(search.families[0].tiers[0].tier_rank, 3);
+    }
 
     #[test]
     fn five_axis_filtering_and_dynamic_tag_facets_and_tier_ladders() {
@@ -847,8 +923,8 @@ mod tests {
         // One-click exports
         let mkt = AffixEncyclopedia::export_to_market_search(base_fam, 0);
         assert_eq!(mkt.category_slug, "Bows");
-        assert_eq!(mkt.min_value, Some(14.0));
-        assert_eq!(mkt.max_value, Some(22.0));
+        assert_eq!(mkt.min_value, Some(1.0));
+        assert_eq!(mkt.max_value, Some(12.0));
 
         let clr = AffixEncyclopedia::export_to_custom_affix_coloring(base_fam, "gold", 81);
         assert_eq!(clr.color_id, "gold");

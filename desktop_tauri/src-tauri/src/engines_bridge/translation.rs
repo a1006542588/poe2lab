@@ -193,7 +193,11 @@ mod tests {
             } else {
                 vec!["data/balance/simplified chinese/baseitemtypes.datc64".into()]
             };
-            let snap = PatchSnapshot::read_preflight(&client, &[], &required).unwrap();
+            let snap = if realm == "global" {
+                PatchSnapshot::read_preflight(&client, &[], Some(&plan))
+            } else {
+                PatchSnapshot::read(&client, &required)
+            }.unwrap();
             let tmp = tempfile::tempdir().unwrap();
             let result = client.extract(tmp.path(), &required, true, |_| {}).unwrap();
             assert_eq!(result.exit_code, 0);

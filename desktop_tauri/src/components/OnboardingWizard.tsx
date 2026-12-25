@@ -187,8 +187,8 @@ function WizardForm() {
       if (installPatch) {
         if (gameDir.trim()) {
           setDeployStage('2/3 正在检查客户端补丁…');
-          const patchRes = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · 安装客户端补丁`, (token) =>
-            api.patchApplyBundle(gameDir.trim(), patchPreset, saved.price_patch_options || {}, token),
+          const patchRes = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · 安装客户端补丁`, (token, mode) =>
+            api.patchApplyBundle(gameDir.trim(), patchPreset, saved.price_patch_options || {}, token, mode),
           );
           if (!patchRes) return;
           if (!patchRes.ok) {
@@ -238,7 +238,7 @@ function WizardForm() {
       <div class="modal-card" style={{ width: 'min(780px, 100%)' }}>
         <div class="panel-head">
           <div>
-            <h2 style={{ margin: 0, fontSize: 19 }}>欢迎使用流放实验室 3.1 · 3 步极速上手</h2>
+            <h2 style={{ margin: 0, fontSize: 19 }}>欢迎使用流放实验室 3.2.2 · 3 步极速上手</h2>
             <p class="panel-sub">完成目录识别、官方查价凭证与过滤语音配置后，直接进入游戏即享全部功能。</p>
           </div>
           <button
@@ -333,7 +333,7 @@ function WizardForm() {
 
             {realm === 'cn' && (
               <div class="notice notice-warn">
-                <strong>腾讯国服重要提示：</strong>国服客户端启用了 ACE 保护，建议<strong>右键以管理员身份运行本助手</strong>，并在 WeGame 设置中<strong>关闭官方 AI 助手快捷键冲突</strong>，确保 Ctrl+D 查价与 Alt+S 市集 100% 灵敏触发。
+                <strong>腾讯国服提示：</strong>游戏前台默认使用 Windows 系统热键。如有键位冲突，可到「设置 → 快捷键设置与诊断」查看并改键。
               </div>
             )}
 
@@ -493,7 +493,7 @@ function WizardForm() {
               {hasCookie && (
                 <div class="notice notice-ok" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <IconCheck size={15} />
-                  <span>当前区服 POESESSID 已验证有效并本地加密保存，现在即可直接体验 Ctrl+D 查价与 Alt+S 中文市集！</span>
+                  <span>当前区服 POESESSID 已验证有效并本地加密保存。可在顶部「快捷键」查看查价和中文市集的当前键位。</span>
                 </div>
               )}
 

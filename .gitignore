@@ -17,6 +17,9 @@ Thumbs.db
 
 # Local runtime DB, RAG vector index, scraper cache & release archives
 data/
+!desktop_tauri/src/data/
+desktop_tauri/src/data/*
+!desktop_tauri/src/data/vfxPresets.json
 cache/
 dist/
 downloads/

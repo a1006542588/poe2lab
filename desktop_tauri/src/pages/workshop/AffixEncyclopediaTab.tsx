@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../api/tauri';
+import { tierColor } from '../../overlays/modTints';
 import { useAppStore } from '../../state/appStore';
 import type { AffixFamilySummary, AffixQuery, AffixQueryResponse } from '../../types/ipc';
+import { familyKey, familyTint, tierSummary } from './affixColors';
 
 const ATTR_VARIANTS: Array<{ id: AffixQuery['attribute_variant']; label: string }> = [
   { id: 'all', label: '全部基底' },
@@ -161,6 +163,7 @@ export function AffixEncyclopediaTab() {
   const [visibleLimit, setVisibleLimit] = useState(120);
   const [searchDraft, setSearchDraft] = useState('');
   const [selectedFamily, setSelectedFamily] = useState<AffixFamilySummary | null>(null);
+  const selectedTint = selectedFamily && familyTint(selectedFamily);
   const [exportColor, setExportColor] = useState('#E6B86A');
 
   useEffect(() => {
@@ -179,13 +182,10 @@ export function AffixEncyclopediaTab() {
       .then((res) => {
         if (!active) return;
         setResp(res);
-        if (res.families.length > 0) {
-          setSelectedFamily((prev) =>
-            prev && res.families.some((f) => f.family_id === prev.family_id) ? prev : res.families[0],
-          );
-        } else {
-          setSelectedFamily(null);
-        }
+        setSelectedFamily((prev) => {
+          const key = prev && familyKey(prev);
+          return res.families.find(f => familyKey(f) === key) ?? res.families[0] ?? null;
+        });
       })
       .catch(() => {})
       .finally(() => active && setLoading(false));
@@ -237,9 +237,13 @@ export function AffixEncyclopediaTab() {
               setQuery((q) => ({ ...q, affix_type: (e.target as HTMLSelectElement).value || null }))
             }
           >
-            <option value="">前缀 + 后缀</option>
+            <option value="">全部词缀类型</option>
             <option value="prefix">仅前缀</option>
             <option value="suffix">仅后缀</option>
+            <option value="corrupted">腐化</option>
+            <option value="desecrated">亵渎</option>
+            <option value="augment">增幅器</option>
+            <option value="bonded">绑定词缀</option>
           </select>
           <select
             class="select"
@@ -252,7 +256,7 @@ export function AffixEncyclopediaTab() {
             <option value="weight_share_desc">按权重占比降序</option>
             <option value="ilvl_desc">按最高物等降序</option>
             <option value="ilvl_asc">按物等升序</option>
-            <option value="tier_count_desc">按 T 阶数量降序</option>
+            <option value="tier_count_desc">按词缀条数降序</option>
             <option value="name_asc">按名称排序</option>
           </select>
         </div>
@@ -346,30 +350,32 @@ export function AffixEncyclopediaTab() {
             <span>
               {loading
                 ? '正在检索 PoE2 1.0 离线词缀库...'
-                : `命中 ${resp?.total_matching_families ?? 0} 个词缀家族 · ${resp?.total_matching_tiers ?? 0} 个阶级`}
+                : `命中 ${resp?.total_matching_families ?? 0} 个词缀家族 · ${resp?.total_matching_tiers ?? 0} 条词缀`}
             </span>
             <span class="tabular">词缀池总权重 {(resp?.pool_total_weight ?? 0).toLocaleString()}</span>
           </div>
           <div style={{ maxHeight: 420, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
             {(resp?.families || []).slice(0, visibleLimit).map((fam) => {
-              const active = selectedFamily?.family_id === fam.family_id;
+              const active = selectedFamily === fam;
+              const tint = familyTint(fam);
+              const topColor = tierColor(fam.tiers[0]?.tier_rank) ?? tint.color;
               return (
                 <button
-                  key={fam.family_id}
+                  key={familyKey(fam)}
                   type="button"
                   class={`choice-tile ${active ? 'selected' : ''}`}
                   style={{ padding: '10px 12px' }}
                   onClick={() => setSelectedFamily(fam)}
                 >
                   <div class="choice-title">
-                    <span>{fam.top_tier_text}</span>
+                    <span style={{ color: topColor }}>{fam.top_tier_text}</span>
                     <span class="tabular" style={{ fontSize: 12, color: 'var(--gold)' }}>
                       {fam.weight_share_pct.toFixed(2)}%
                     </span>
                   </div>
                   <div class="choice-desc" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                     <span>
-                      {formatCategoryCn(fam.category)} · {fam.affix_type === 'prefix' ? '前缀' : '后缀'} · T1–T{fam.tier_count}
+                      {formatCategoryCn(fam.category)} · <span style={{ color: tint.color }}>{tint.label}</span> · {tierSummary(fam.tiers)}
                     </span>
                     <span class="tabular">物等 {fam.min_ilvl}–{fam.max_ilvl}</span>
                   </div>
@@ -394,9 +400,9 @@ export function AffixEncyclopediaTab() {
             <>
               <div class="panel-head">
                 <div>
-                  <h3 class="panel-title">{selectedFamily.top_tier_text}</h3>
+                  <h3 class="panel-title" style={{ color: tierColor(selectedFamily.tiers[0]?.tier_rank) ?? selectedTint?.color }}>{selectedFamily.top_tier_text}</h3>
                   <p class="panel-sub" title={`词缀族编号：${selectedFamily.mod_family}`}>
-                    {formatCategoryCn(selectedFamily.category)} · {selectedFamily.affix_type === 'prefix' ? '前缀' : '后缀'} · 共 T1–T{selectedFamily.tier_count} 阶 · 总权重 {selectedFamily.total_weight.toLocaleString()}
+                    {formatCategoryCn(selectedFamily.category)} · <span style={{ color: selectedTint?.color }}>{selectedTint?.label}</span> · {tierSummary(selectedFamily.tiers)} · 总权重 {selectedFamily.total_weight.toLocaleString()}
                   </p>
                 </div>
               </div>
@@ -435,24 +441,28 @@ export function AffixEncyclopediaTab() {
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedFamily.tiers.map((row) => (
-                    <tr key={`${row.tier_rank}_${row.level}`}>
-                      <td class="tabular" style={{ fontWeight: 700, color: row.tier_rank === 1 ? 'var(--gold)' : 'var(--text-1)' }}>
-                        T{row.tier_rank}
-                      </td>
-                      <td>{row.name}</td>
-                      <td class="tabular">{row.level}</td>
-                      <td>{row.text}</td>
-                      <td class="tabular" style={{ color: 'var(--cyan)' }}>
-                        {row.weight} ({row.weight_share_pct.toFixed(2)}%)
-                      </td>
-                    </tr>
-                  ))}
+                  {selectedFamily.tiers.map((row, index) => {
+                    const rankColor = tierColor(row.tier_rank);
+                    const color = rankColor ?? selectedTint?.color;
+                    return (
+                      <tr key={`${row.tier_rank}_${row.level}_${index}`}>
+                        <td class="tabular" style={{ fontWeight: 700, color }}>
+                          {rankColor ? `T${row.tier_rank}` : '—'}
+                        </td>
+                        <td style={{ color }}>{row.name}</td>
+                        <td class="tabular">{row.level}</td>
+                        <td style={{ color }}>{row.text}</td>
+                        <td class="tabular" style={{ color: 'var(--cyan)' }}>
+                          {row.weight} ({row.weight_share_pct.toFixed(2)}%)
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </>
           ) : (
-            <div class="notice">在左侧选择任一词缀家族查看完整 T1–Tn 阶级阶梯表与出货权重。</div>
+            <div class="notice">在左侧选择词缀家族，查看对应的阶级、数值区间和权重。</div>
           )}
         </section>
       </div>

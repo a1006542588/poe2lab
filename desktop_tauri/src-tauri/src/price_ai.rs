@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 const MODELS: &str = "http://127.0.0.1:11434/api/tags";
-const CHAT: &str = "http://127.0.0.1:11434/api/chat";
+pub(crate) const CHAT: &str = "http://127.0.0.1:11434/api/chat";
 const INSTRUCTION: &str = "用简体中文简短解读这件流放之路 2 物品。只据以下属性说明用途、关键属性和市集比较条件，不推测缺失属性，不报价、不推荐交易操作。";
 
 #[derive(Deserialize)]
@@ -120,7 +120,7 @@ fn local_models(tags: &Value) -> Vec<String> {
         .collect()
 }
 
-fn client() -> Result<Client, String> {
+pub(crate) fn client() -> Result<Client, String> {
     Client::builder()
         .no_proxy()
         .redirect(Policy::none())
@@ -130,7 +130,7 @@ fn client() -> Result<Client, String> {
         .map_err(|_| "初始化本机模型客户端失败".into())
 }
 
-async fn read_json(mut response: Response) -> Result<Value, String> {
+pub(crate) async fn read_json(mut response: Response) -> Result<Value, String> {
     if !response.status().is_success() {
         return Err(format!(
             "本机模型服务返回 HTTP {}",
@@ -147,7 +147,7 @@ async fn read_json(mut response: Response) -> Result<Value, String> {
     serde_json::from_slice(&bytes).map_err(|_| "本机模型响应格式异常".into())
 }
 
-async fn installed(client: &Client) -> Result<Vec<String>, String> {
+pub(crate) async fn installed(client: &Client) -> Result<Vec<String>, String> {
     let res = client
         .get(MODELS)
         .timeout(Duration::from_secs(4))

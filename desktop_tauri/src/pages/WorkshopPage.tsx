@@ -27,7 +27,7 @@ export function WorkshopPage() {
     <div class="stage-inner">
       <SectionHeader
         title="进阶自定义工坊"
-        description="专为进阶与极客玩家打造的细粒度调控台，所有修改均与一键安装中心完全隔离、按需启用。"
+        description="在这里调整补丁与过滤器。词缀配色也用于一键安装，修改游戏内效果后需重新安装补丁。"
       />
 
       <div class="subtabs" role="tablist">

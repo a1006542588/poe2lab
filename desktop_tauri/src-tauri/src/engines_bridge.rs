@@ -9,8 +9,8 @@ use crate::game_detect::{
 use crate::AppState;
 use chrono::{DateTime, Utc};
 use poe2lab_engines::affix_encyclopedia::{
-    AffixEncyclopedia, AffixFamilySummary, AffixQuery, AffixQueryResponse, AffixRecord,
-    AffixSource, AttributeVariant, CustomAffixColorExportPayload, MarketSearchExportPayload,
+    catalog_tier_rank, AffixEncyclopedia, AffixFamilySummary, AffixQuery, AffixQueryResponse,
+    AffixRecord, AffixSource, AttributeVariant, CustomAffixColorExportPayload, MarketSearchExportPayload,
 };
 use poe2lab_engines::expedition_advisor::{
     analyze_expedition_board, build_expedition_vision_payload, capture_screen_png_bytes,
@@ -18,26 +18,27 @@ use poe2lab_engines::expedition_advisor::{
     parse_expedition_ocr_text, DetectedRemnantCard, ExpeditionBoardPlan, ExpeditionBoardRequest,
     ExpeditionPriorityMode, RuneAdvisorReport, RuneAdvisorRequest,
 };
+#[cfg(test)]
+use poe2lab_engines::filter_engine::compile_official_filter;
 use poe2lab_engines::filter_engine::{
     bundled_voice_manifest as get_voice_manifest, is_voice_pack, voice_cue_filename, TierSound,
-    compile_official_filter, default_tiers_for_theme, detect_cn_filter_env,
+    default_tiers_for_theme, detect_cn_filter_env,
     import_external_filter, lint_filter, list_filter_presets, list_filter_themes,
     list_voice_packs, migrate_cn_wegame_filters, simulate_drop, CnFilterEnvReport,
     CompiledFilterResult, DropSimulationResult, FilterCatalog, FilterCompileRequest,
-    FilterThemeId, FilterTierId, ImportUpgradeOptions, ImportedFilterReport, LintReport,
+    FilterThemeId, FilterTierId, ImportUpgradeOptions, LintReport,
     SimulatedDropItem, OFFICIAL_EFFECT_COLORS, OFFICIAL_ICON_SHAPES,
 };
 use poe2lab_engines::font_vfx_engine::{
-    apply_poe2_ini_perf, builtin_poe2_t2s_char_map, compile_vfx_staging, detect_poe2_ini_paths,
-    enumerate_windows_fonts, is_vfx_path_safe, list_vfx_bd_presets,
-    load_t2s_char_map_from_glossary, parse_font_info, patch_uisettings_xml,
-    remap_ttf_traditional_to_simplified, restore_poe2_ini_backup, IniPatchReport, IniPerfPreset,
-    Poe2IniPerfConfig, UiSettingsFontPatchConfig, VfxStagingConfig,
+    apply_poe2_ini_perf, compile_vfx_staging, detect_poe2_ini_paths,
+    enumerate_windows_fonts, VfxSelection, list_vfx_bd_presets,
+    parse_font_info, restore_poe2_ini_backup, IniPatchReport, IniPerfPreset,
+    Poe2IniPerfConfig, VfxStagingConfig,
 };
 use poe2lab_engines::patch_engine::{
     apply_qol_datc64_patch, build_priced_tablet_resources, compute_price_color_thresholds,
     delete_patch_backup, format_item_price_name_v2, get_patch_preset_config, list_patch_backups,
-    normalize_affix_keyword, patch_client_strings_alt_colors, patch_csd_content, patch_endgame_maps_ocean_rumours,
+    normalize_affix_keyword, patch_client_strings_alt_colors, patch_csd_content, patch_ocean_with_style,
     patch_minimap_icons_boost, patch_words_datc64, redirect_tablet_inherits_in_baseitems,
     migrate_global_ini_language, reset_game_language_to_english, sailing_islands_catalog, short_slash_commands,
     strip_price_tags_surgically, BundleToolClient, CsdColorMode,
@@ -55,6 +56,10 @@ use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter, State};
 
 mod audio;
+mod filter_assets;
+mod filter_session;
+mod fonts;
+pub(crate) use fonts::font_compatibility_check;
 mod icons;
 use audio::get_voice_pack_dir;
 #[cfg(test)]
@@ -64,6 +69,7 @@ pub mod local_import;
 mod market_tests;
 mod patch_guard;
 mod translation;
+mod vfx;
 use patch_guard::{patch_lock, PatchSnapshot};
 
 const CSD_FILES: &[&str] = &[
@@ -563,41 +569,6 @@ fn filter_six_themes_install_together_in_temp_directory() {
     assert_eq!(recordings.len(), 5);
 }
 
-fn enrich_filter_request_with_market_snap(
-    snap: &crate::market_client::MarketUpdatedPayload,
-    req: &mut FilterCompileRequest,
-) {
-    if req.appearance.voice_pack_id == "default" {
-        req.appearance.voice_pack_id = "xinglan_sweet".into();
-    }
-    if !snap.available {
-        return;
-    }
-    // When IPC omits rates serde fills in the engine's offline defaults.
-    let defaults = poe2lab_engines::filter_engine::MarketRates::default();
-    let implicit = req.rates.divine_to_exalted == defaults.divine_to_exalted
-        && req.rates.divine_to_chaos == defaults.divine_to_chaos
-        && req.rates.item_exalted_prices.is_empty();
-    if implicit || req.rates.divine_to_exalted <= 0.0 {
-        req.rates.divine_to_exalted = snap.d2e;
-    }
-    if implicit || req.rates.divine_to_chaos <= 0.0 {
-        req.rates.divine_to_chaos = snap.d2c;
-    }
-    if req.rates.item_exalted_prices.is_empty() {
-        for it in &snap.items {
-            if let (Some(en), Some(ex)) = (
-                it.get("name_en").and_then(|v| v.as_str()),
-                it.get("exalted").and_then(|v| v.as_f64()),
-            ) {
-                if !en.is_empty() && ex > 0.0 && ex.is_finite() {
-                    req.rates.item_exalted_prices.insert(en.to_string(), ex);
-                }
-            }
-        }
-    }
-}
-
 fn build_preview_tiers(req: &FilterCompileRequest) -> Vec<Value> {
     let specs: [(FilterTierId, &str, &str, &str); 8] = [
         (FilterTierId::T0MirrorDivine, "T0 魔镜/神圣/终极", "Divine Orb · 神圣石", "poe2lab_divine.mp3"),
@@ -763,24 +734,37 @@ pub async fn filter_get_metadata() -> Result<Value, String> {
         .map_err(|e| format!("读取过滤元数据线程异常：{e}"))
 }
 
+fn filter_volume(request: &mut FilterCompileRequest, boost: Option<f64>) {
+    if let Some(db) = boost.filter(|db| db.is_finite() && db.abs() > 0.01) {
+        let volume = &mut request.appearance.sound_volume;
+        if *volume > 0 {
+            let gain = 10.0_f64.powf(db.clamp(-12.0, 12.0) / 20.0);
+            *volume = (*volume as f64 * gain).round().clamp(10.0, 300.0) as u16;
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn filter_compile_preview(
     state: State<'_, AppState>,
     mut request: FilterCompileRequest,
+    volume_boost_db: Option<f64>,
 ) -> Result<Value, String> {
     let market = state.market.clone();
+    let cfg = state.cfg.get();
     tokio::task::spawn_blocking(move || -> Result<Value, String> {
-        let snap = market.build_effective_snapshot(None);
-        enrich_filter_request_with_market_snap(&snap, &mut request);
-        request.appearance.validate_audio()?;
-        let mut compiled = compile_official_filter(&request);
-        remap_compiled_voice_cues_to_mp3(&mut compiled);
-        scope_filter_voices(&mut compiled, request.appearance.voice_pack_id.trim());
+        let snap = market.build_effective_snapshot(Some(&cfg.realm));
+        filter_volume(&mut request, volume_boost_db);
+        let preview = filter_session::compile(&mut request, &snap, &cfg.realm, &cfg.active_league(None))?;
+        let compiled = preview.compiled;
         audio::check_referenced(&compiled.required_voice_files)?;
         let lint = lint_filter(&compiled.filter_text, get_filter_catalog(), None);
         let preview_tiers = build_preview_tiers(&request);
         Ok(json!({
             "compiled": compiled,
+            "preview_token": preview.token,
+            "market_status": preview.status,
+            "protection": filter_session::protection(&request),
             "lint": lint,
             "preview_tiers": preview_tiers
         }))
@@ -797,25 +781,21 @@ pub async fn filter_install_to_game(
     filename: Option<String>,
     install_voice_pack: Option<bool>,
     volume_boost_db: Option<f64>,
+    preview_token: Option<String>,
 ) -> Result<Value, String> {
     let market = state.market.clone();
     let cfg_store = state.cfg.clone();
     tokio::task::spawn_blocking(move || -> Result<Value, String> {
-        let snap = market.build_effective_snapshot(None);
-        enrich_filter_request_with_market_snap(&snap, &mut request);
-        request.appearance.validate_audio()?;
-        if let Some(db) = volume_boost_db {
-            if request.appearance.sound_volume > 0 && db.is_finite() && db.abs() > 0.01 {
-                let gain = 10.0_f64.powf(db.clamp(-12.0, 12.0) / 20.0);
-                let scaled = (request.appearance.sound_volume as f64 * gain).round().clamp(10.0, 300.0);
-                request.appearance.sound_volume = scaled as u16;
-            }
+        let cfg = cfg_store.get();
+        let league = cfg.active_league(None);
+        let snap = market.build_effective_snapshot(Some(&cfg.realm));
+        filter_volume(&mut request, volume_boost_db);
+        let preview = filter_session::compile(&mut request, &snap, &cfg.realm, &league)?;
+        if preview_token.as_ref() != Some(&preview.token) {
+            return Err("过滤设置、区服或行情已变化，请重新模拟或预览后安装。".into());
         }
-
-        let mut compiled = compile_official_filter(&request);
-        remap_compiled_voice_cues_to_mp3(&mut compiled);
+        let compiled = preview.compiled;
         let voice_pack_id = request.appearance.voice_pack_id.trim().to_string();
-        scope_filter_voices(&mut compiled, &voice_pack_id);
 
         let clean_text = compiled.filter_text.trim_start_matches('\u{feff}');
         let pre_lint = lint_filter(clean_text, get_filter_catalog(), None);
@@ -845,11 +825,16 @@ pub async fn filter_install_to_game(
             request.appearance.theme.id_str()
         );
         let clean_name = sanitize_filter_filename(filename.as_deref(), &default_fname);
+        let clean_name = filter_session::filename(&clean_name, &cfg.realm, &league);
         let filter_path = docs_dir.join(&clean_name);
         if !confirm_filter_replace(&app, &filter_path) {
             return Ok(json!({ "ok": false, "cancelled": true, "message": "已保留原过滤器" }));
         }
 
+        let current = cfg_store.get();
+        if current.realm != cfg.realm || current.active_league(None) != league {
+            return Err("区服或赛季已切换，请重新预览过滤器。".into());
+        }
         let voice_files_copied = if install_voice_pack.unwrap_or(true) && !compiled.required_voice_files.is_empty() {
             audio::deploy_referenced(&compiled.required_voice_files, &docs_dir)?
         } else {
@@ -883,7 +868,7 @@ pub async fn filter_install_to_game(
             "voice_files_copied": voice_files_copied,
             "lint": lint,
             "cn_env": cn_env,
-            "message": msg
+            "message": format!("{msg} {}", preview.status)
         }))
     })
     .await
@@ -894,23 +879,15 @@ pub async fn filter_install_to_game(
 pub async fn filter_import_external(
     file_path: String,
     options: Option<ImportUpgradeOptions>,
-) -> Result<ImportedFilterReport, String> {
-    tokio::task::spawn_blocking(move || -> Result<ImportedFilterReport, String> {
-        let path = Path::new(file_path.trim());
-        if !path.is_file() || !path.extension().and_then(|s| s.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("filter") || s.eq_ignore_ascii_case("zip")) {
-            return Err("请选择有效的 .filter 或 .zip 文件".into());
+    entry: Option<usize>,
+) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let bundle = poe2lab_engines::filter_engine::resolve_filter_path(Path::new(file_path.trim()), entry)?;
+        if bundle.choices.len() > 1 && entry.is_none() {
+            return Ok(json!({ "choices": bundle.choices }));
         }
-        if fs::metadata(path).map_err(|_| "读取过滤文件信息失败")?.len() > 256 * 1024 * 1024 {
-            return Err("文件过大，请先解压并单独选择 .filter 文件".into());
-        }
-        let bytes = fs::read(path).map_err(|e| format!("读取过滤文件失败：{e}"))?;
-        let source_name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("imported.filter");
         let opts = options.unwrap_or_default();
-        let mut report = import_external_filter(&bytes, source_name, &opts)?;
+        let mut report = import_external_filter(bundle.text.as_bytes(), "Imported.filter", &opts)?;
 
         // If restyling applied a PoE2 Lab voice pack, remap `.wav` placeholders to real `.mp3` cues
         if let Some(appearance) = &opts.restyle_appearance {
@@ -933,7 +910,12 @@ pub async fn filter_import_external(
             }
             report.upgraded_filter_text = dummy.filter_text;
         }
-        Ok(report)
+        let mut result = serde_json::to_value(report).map_err(|_| "整理导入规则失败")?;
+        result["choices"] = json!(bundle.choices);
+        result["bundled_count"] = json!(bundle.audio.len());
+        result["missing_optional"] = json!(bundle.missing_optional);
+        result["import_id"] = json!(filter_assets::remember(bundle));
+        Ok(result)
     })
     .await
     .map_err(|e| format!("导入外部过滤线程异常：{e}"))?
@@ -942,11 +924,14 @@ pub async fn filter_import_external(
 #[tauri::command]
 pub async fn filter_save_imported(
     app: AppHandle,
+    state: State<'_, AppState>,
     filter_text: String,
     filename: String,
     voice_pack_id: Option<String>,
     export_only: Option<bool>,
+    import_id: Option<u64>,
 ) -> Result<Value, String> {
+    let cfg = state.cfg.get();
     tokio::task::spawn_blocking(move || -> Result<Value, String> {
         use tauri_plugin_dialog::DialogExt;
         let clean_text = filter_text.trim_start_matches('\u{feff}');
@@ -969,13 +954,14 @@ pub async fn filter_save_imported(
         } else {
             let dir = resolve_poe2_docs_dir();
             fs::create_dir_all(&dir).map_err(|e| format!("创建过滤目录失败：{e}"))?;
-            let path = dir.join(clean_name);
+            let path = dir.join(filter_session::filename(&clean_name, &cfg.realm, &cfg.active_league(None)));
             if !confirm_filter_replace(&app, &path) {
                 return Ok(json!({ "ok": false, "cancelled": true }));
             }
             path
         };
         let docs_dir = filter_path.parent().ok_or("无效的过滤目录")?;
+        let imported_audio_count = filter_assets::deploy(import_id, clean_text, &filter_path)?;
         // Re-read the *edited* rules: a pinned tier may be the only active
         // voice, and a disabled group must not deploy its old recordings.
         let voice_files_copied = match voice_pack_id.as_deref() {
@@ -988,6 +974,7 @@ pub async fn filter_save_imported(
         Ok(json!({
             "ok": true,
             "filter_path": filter_path.to_string_lossy().into_owned(),
+            "imported_audio_count": imported_audio_count,
             "voice_files_copied": voice_files_copied,
             "lint": lint
         }))
@@ -1014,9 +1001,23 @@ pub fn filter_simulate_drop_sync(filter_text: String, item: SimulatedDropItem) -
 #[tauri::command]
 pub async fn filter_simulate_drop(
     filter_text: String,
-    item: SimulatedDropItem,
+    mut item: SimulatedDropItem,
+    official: Option<bool>,
 ) -> Result<DropSimulationResult, String> {
-    tokio::task::spawn_blocking(move || filter_simulate_drop_sync(filter_text, item))
+    tokio::task::spawn_blocking(move || {
+        if official.unwrap_or(false) {
+            let cat = get_filter_catalog();
+            // Keep explicit price tags in the simulated item; an exact Hide
+            // must not accidentally match a modified in-game name.
+            if let Some(name) = cat.canonical_base(&item.base_type) {
+                item.base_type = name;
+            }
+            if let Some((class, _)) = cat.class_en_to_cn.iter().find(|(_, cn)| **cn == item.class) {
+                item.class = class.to_owned();
+            }
+        }
+        filter_simulate_drop_sync(filter_text, item)
+    })
         .await
         .map_err(|e| e.to_string())
 }
@@ -1040,7 +1041,10 @@ pub async fn filter_detect_cn_env() -> Result<CnFilterEnvReport, String> {
 }
 
 #[tauri::command]
-pub async fn filter_migrate_wegame_trap() -> Result<Value, String> {
+pub async fn filter_migrate_wegame_trap(state: State<'_, AppState>) -> Result<Value, String> {
+    if state.cfg.get().realm != "cn" {
+        return Err("WeGame 过滤器迁移仅适用于国服，请先切换区服。".into());
+    }
     tokio::task::spawn_blocking(|| -> Result<Value, String> {
         let docs_dir = resolve_poe2_docs_dir();
         let moved = migrate_cn_wegame_filters(&docs_dir)?;
@@ -1052,7 +1056,7 @@ pub async fn filter_migrate_wegame_trap() -> Result<Value, String> {
             "WeGameFilters 目录中未发现需要迁移的过滤或音频文件。".to_string()
         } else {
             format!(
-                "已成功将 {} 个过滤/音频文件迁移至 PoE2 文档根目录（UTF-8 无 BOM）。",
+                "已将 {} 个过滤/音频文件复制到 PoE2 文档根目录，源文件已保留。",
                 moved_files.len()
             )
         };
@@ -1082,12 +1086,12 @@ pub fn font_list_options_sync() -> Result<Value, String> {
             {
                 "id": "default",
                 "name": "游戏原生默认字体",
-                "description": "保持《流放之路 2》原始客户端字体与字号，零修改。"
+                "description": "保留游戏或汉化方案的字体和字号。"
             },
             {
                 "id": "cn_serif",
                 "name": "国服经典宋体/黑体混排 (官方兼容)",
-                "description": "使用国际服汉化内置简体字库方案，兼容所有标点与词缀图标。"
+                "description": "国际服简体汉化的默认字体，以汉化方案中的选择为准。"
             }
         ]);
 
@@ -1096,13 +1100,13 @@ pub fn font_list_options_sync() -> Result<Value, String> {
             let size_bytes = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
             ofl_presets.push(json!({
                 "id": "chill_round_m",
-                "name": "寒蝉全圆体 (ChillRoundM · SIL OFL 1.1)",
+                "name": "寒蝉半圆体 (ChillRoundM · SIL OFL 1.1)",
                 "license": "SIL Open Font License 1.1 (100% 免费商用/内置)",
                 "path": p.to_string_lossy().into_owned(),
                 "size_bytes": size_bytes,
                 "supports_dynamic_t2s_cmap": true,
                 "metrics": chill_metrics,
-                "description": "圆润清晰高可读性简体中文字体，已内置于客户端，支持一键动态 cmap 繁转简。"
+                "description": "工具内置字体，仅用于字体体检和保存偏好。"
             }));
         }
 
@@ -1288,32 +1292,6 @@ pub fn vfx_get_presets() -> Value {
     })
 }
 
-fn collect_extracted_files_recursive(
-    root: &Path,
-    cur: &Path,
-    out: &mut BTreeMap<String, Vec<u8>>,
-) {
-    let Ok(rd) = fs::read_dir(cur) else {
-        return;
-    };
-    for ent in rd.flatten() {
-        let p = ent.path();
-        if p.is_dir() {
-            collect_extracted_files_recursive(root, &p, out);
-        } else if p.is_file() {
-            if let Ok(rel) = p.strip_prefix(root) {
-                let vpath = rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
-                if vpath.starts_with("_poe2lab_") {
-                    continue;
-                }
-                if let Ok(bytes) = fs::read(&p) {
-                    out.insert(vpath, bytes);
-                }
-            }
-        }
-    }
-}
-
 #[tauri::command]
 pub async fn vfx_apply_patch(
     app: AppHandle,
@@ -1336,70 +1314,12 @@ pub async fn vfx_apply_patch(
             ));
         }
 
-        emit_patch_progress(&app_bg, 5, "vfx_scan", "扫描可安全精简的 .ao / .pet / .env 特效路径...", "running");
+        let selected = VfxSelection::new(&config)?;
+        emit_patch_progress(&app_bg, 5, "vfx_scan", "检查当前客户端的技能与环境目录…", "running");
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
-
-        // Determine target prefixes from selected BD presets (plus environment settings if enabled)
-        let bd_presets = list_vfx_bd_presets();
-        let mut prefixes: Vec<String> = if config.enabled_bd_presets.is_empty() {
-            vec!["metadata/effects/spells/".to_string()]
-        } else {
-            bd_presets
-                .into_iter()
-                .filter(|p| config.enabled_bd_presets.contains(&p.id))
-                .flat_map(|p| p.target_path_prefixes)
-                .collect()
-        };
-        let env_any = config.env_config.disable_screenspace_fog
-            || config.env_config.disable_clouds
-            || config.env_config.disable_player_environment_ao
-            || config.env_config.disable_rain
-            || config.env_config.disable_directional_shadows
-            || config.env_config.disable_global_illumination;
-        if env_any {
-            prefixes.push("metadata/environmentsettings/".to_string());
-        }
-        prefixes.sort();
-        prefixes.dedup();
-
-        let mut candidate_paths: Vec<String> = Vec::new();
-        for pfx in &prefixes {
-            let res = client.list_paths(Some(pfx), |_| {})?;
-            if let Some(arr) = res
-                .parsed_json
-                .as_ref()
-                .and_then(|v| v.get("paths"))
-                .and_then(|v| v.as_array())
-            {
-                for item in arr {
-                    if let Some(vp) = item.as_str() {
-                        let low = vp.replace('\\', "/").to_ascii_lowercase();
-                        if low.starts_with(&pfx.to_ascii_lowercase())
-                            && !low.contains(':')
-                            && low.split('/').all(|s| !matches!(s, "" | "." | "..") && !s.ends_with(['.', ' ']))
-                            && is_vfx_path_safe(&low)
-                            && (low.ends_with(".ao") || low.ends_with(".pet") || low.ends_with(".env"))
-                        {
-                            candidate_paths.push(low);
-                        }
-                    }
-                }
-            }
-        }
-        candidate_paths.sort();
-        candidate_paths.dedup();
-        if candidate_paths.len() > 2500 {
-            candidate_paths.truncate(2500);
-        }
-
-        if candidate_paths.is_empty() {
-            emit_patch_progress(&app_bg, 100, "vfx_done", "未在客户端索引中匹配到目标特效路径。", "done");
-            return Ok(json!({
-                "ok": false,
-                "error": "未匹配到符合条件的技能/环境特效路径，请检查游戏目录或勾选对应 BD 技能预设。"
-            }));
-        }
-
+        let (candidate_paths, protected) = vfx::scan(&client, &selected)?;
+        let snap = PatchSnapshot::read_vfx(&client, &candidate_paths)?;
+        let from_backup = snap.price || snap.zh || snap.vfx;
         let work_dir = make_temp_work_dir("vfx")?;
         let extract_dir = work_dir.path().join("extract");
         let stage_dir = work_dir.path().join("stage");
@@ -1411,64 +1331,32 @@ pub async fn vfx_apply_patch(
             &format!("正在提取 {} 个原始特效文件...", candidate_paths.len()),
             "running",
         );
-        let snap = PatchSnapshot::read(&client, &candidate_paths)?;
-        if snap.changed {
-            return Err("安装后索引已被外部修改，请先验证游戏文件，再重新安装特效。".into());
-        }
-        let ext_res = client.extract(&extract_dir, &candidate_paths, false, |ev| {
+        let ext = client.extract(&extract_dir, &candidate_paths, !from_backup, |ev| {
             let pct = 25 + ((ev.percent as u16) * 25 / 100) as u8;
             emit_patch_progress(&app_bg, pct, "vfx_extract", "提取特效资源…", "running");
         })?;
-
-        if ext_res.exit_code != 0 {
-            return Err("特效资源提取失败，请检查游戏完整性。".into());
-        }
-        emit_patch_progress(&app_bg, 55, "vfx_compile", "纯 Rust AST 引擎正在安全编译特效文件...", "running");
-        let mut extracted_map = BTreeMap::new();
-        collect_extracted_files_recursive(&extract_dir, &extract_dir, &mut extracted_map);
-
-        let staging_report = compile_vfx_staging(&extracted_map, &stage_dir, &config)?;
-        if staging_report.output_files.is_empty() {
-            emit_patch_progress(&app_bg, 100, "vfx_done", "无需写入新特效改动。", "done");
-            return Err("无需写入特效改动。".into());
-        }
-        let n = staging_report.output_files.len();
-        let scope = if config.enabled_bd_presets.is_empty() { "全部技能范围" } else { "选中的技能范围" };
-        let detail = if snap.vfx { "将替换现有特效方案，保留汉化及功能补丁。" } else { "将写入独立特效层。" };
-        if let Some(preview) = snap.confirm(&client, json!(["vfx", config, staging_report.output_files]),
-            plan_token.as_deref(), patch_guard::Impact {
-                files: n, replaces_slot: snap.vfx,
-                overwrites: staging_report.output_files.iter().filter(|p| snap.installed.contains(*p)).count(),
-                ..Default::default()
-            }, &format!("{scope}，共 {n} 个特效文件。{detail}"))? {
+        let input = vfx::extracted(&ext, &extract_dir, &candidate_paths, from_backup)?;
+        emit_patch_progress(&app_bg, 55, "vfx_compile", "分析粒子、附加效果及环境文件…", "running");
+        let mut report = compile_vfx_staging(&input, &stage_dir, &config)?;
+        report.skipped_unsafe += protected;
+        let n = report.output_files.len();
+        if let Some(preview) = vfx::preview(&client, &snap, &config, &report, plan_token.as_deref())? {
+            emit_patch_progress(&app_bg, 100, "vfx_preview", "预检完成，尚未写入游戏。", "done");
             return Ok(preview);
         }
-
-        emit_patch_progress(
-            &app_bg,
-            72,
-            "vfx_apply",
-            &format!("正在注入 {} 个精简特效到独立 poe2lab/vfx_patch 槽位...", staging_report.output_files.len()),
-            "running",
-        );
-        let bundle_result = patch_guard::apply_stage(&client, &stage_dir, &snap.index, false, true, |ev| {
+        emit_patch_progress(&app_bg, 72, "vfx_apply", &format!("正在写入 {n} 个独立特效资源…"), "running");
+        let result = patch_guard::apply_stage(&client, &stage_dir, &snap.index, false, true, |ev| {
             let pct = 72 + ((ev.percent as u16) * 26 / 100) as u8;
             emit_patch_progress(&app_bg, pct, "vfx_apply", "正在写入特效并校验…", "running");
         })?;
-
-        let ok = patch_guard::verified(&bundle_result);
-        emit_patch_progress(
-            &app_bg,
-            100,
-            "vfx_done",
-            if ok { "PoE2 1.0 技能/环境特效精简完成！" } else { "特效注入返回错误，请查看日志。" },
-            if ok { "done" } else { "error" },
-        );
-
-        Ok(json!({
-            "ok": ok,
-            "message": if ok { "特效精简已完成。" } else { "特效写入或校验失败，请重新预检。" }
-        }))
+        let ok = vfx::applied(&result, &snap, &report.output_files);
+        let message = if ok {
+            format!("特效层已校验：粒子 {}、附加效果 {}、环境 {} 个文件。", report.processed_pet, report.processed_ao, report.processed_env)
+        } else {
+            vfx::failure(&result, "特效安装")
+        };
+        emit_patch_progress(&app_bg, 100, "vfx_done", &message, if ok { "done" } else { "error" });
+        Ok(json!({ "ok": ok, "message": message }))
     })
     .await
     .map_err(|e| format!("VFX 任务线程异常：{e}"))?
@@ -1495,22 +1383,20 @@ pub async fn vfx_restore_only(
         }
         emit_patch_progress(&app_bg, 15, "vfx_restore", "正在独立卸载 poe2lab/vfx_patch（保留物价与汉化补丁）...", "running");
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
-        let bundle_result = client.restore_vfx(|ev| {
+        let snap = PatchSnapshot::read_vfx(&client, &[])?;
+        patch_guard::ensure_closed(&client)?;
+        let result = client.restore_vfx(&snap.index, |ev| {
             let pct = 15 + ((ev.percent as u16) * 80 / 100) as u8;
             emit_patch_progress(&app_bg, pct, "vfx_restore", "正在还原特效…", "running");
         })?;
-        let ok = bundle_result.exit_code == 0 && bundle_result.parsed_json.as_ref().is_some_and(|v| v["ok"] == true);
-        emit_patch_progress(
-            &app_bg,
-            100,
-            "vfx_restore_done",
-            if ok { "已独立还原全部游戏特效！" } else { "还原特效失败" },
-            if ok { "done" } else { "error" },
-        );
-        Ok(json!({
-            "ok": ok,
-            "message": if ok { "已独立还原特效。" } else { "还原特效失败，请检查备份。" }
-        }))
+        let ok = vfx::restored(&result, &snap);
+        let message = match (ok, snap.vfx) {
+            (true, true) => "已独立卸载特效层并完成回读校验。".to_string(),
+            (true, false) => "当前没有安装独立特效层，无需卸载。".to_string(),
+            _ => vfx::failure(&result, "特效卸载"),
+        };
+        emit_patch_progress(&app_bg, 100, "vfx_restore_done", &message, if ok { "done" } else { "error" });
+        Ok(json!({ "ok": ok, "message": message }))
     })
     .await
     .map_err(|e| format!("VFX 还原线程异常：{e}"))?
@@ -1630,10 +1516,16 @@ pub async fn patch_inspect_game(
         let tp_detected = patch_guard::has_external(ins);
         let ext_mod = ins["external_modified_after_patch"] == true;
         let game_upd = ins["game_updated_since_patch"] == true;
+        let missing = ins["is_patched"] == true && (ins["has_backup"] != true ||
+            !ins["orig_index_sha256"].as_str().is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())));
+        let layer_candidate = missing && cls.realm == "cn" && ins["client_kind"] == "bundles2"
+            && ins["patch_protocol"] == 32 && ins["is_zh_patched"] != true;
         let (error_code, error_msg, suggestion) = if res.exit_code != 0 || ins["ok"] != true {
             let (c, e, s) = diagnose_bundle_tool_failure(&res, "客户端体检");
             (Some(c), Some(e), Some(s))
-        } else if ins["is_patched"] == true && (ins["has_backup"] != true || ins["orig_index_sha256"].as_str().unwrap_or_default().is_empty()) {
+        } else if ins["interrupted"] == true || ins["has_layer"] == true {
+            (Some("undo_required".into()), Some("检测到安装中断或独立叠加层。再次安装前请先撤销上次安装。".into()), None)
+        } else if missing && !layer_candidate {
             (Some("missing_backup".into()), Some("已有补丁但缺少有效备份，请先验证游戏文件完整性。".into()), None)
         } else {
             (None, None, None)
@@ -1642,6 +1534,8 @@ pub async fn patch_inspect_game(
         let storage_cn = if cls.storage_mode == "ggpk" { "Content.ggpk" } else { "Bundles2" };
         let summary_msg = if let Some(ref e) = error_msg {
             e.clone()
+        } else if layer_candidate {
+            "国服独立索引缺少原版备份。兼容安装将先检查相关资源、另存现状，只叠加无冲突项。".into()
         } else if tp_detected || ext_mod {
             format!("{} ({}) 检测到外部补丁痕迹，安装前将再次检查资源冲突。", cls.launcher_label, storage_cn)
         } else if game_upd {
@@ -1680,6 +1574,9 @@ pub async fn patch_inspect_game(
             "message": summary_msg,
             "patched": ins["is_patched"],
             "backup_ready": ins["has_backup"],
+            "can_undo": ins["can_undo"] == true,
+            "has_layer": ins["has_layer"] == true,
+            "baseline": if ins["verified_base"] == true { "verified" } else if layer_candidate { "snapshot" } else { "unknown" },
             "backups": backups
         }))
     })
@@ -1693,7 +1590,7 @@ pub fn patch_get_presets() -> Value {
         {
             "id": "standard_full",
             "name": "全能标准版（汉化 + 动态5档物价 + 8碑牌隔离 + QOL 9件套 + 图标）",
-            "description": "国际服简体汉化、5 档真彩色物价、独立碑牌词缀、防坑红字与碑牌、引路石图标底价。",
+            "description": "国际服简体汉化、5 档真彩色物价、装备词缀染色、防坑红字与碑牌、引路石图标底价。",
             "config": get_patch_preset_config(PatchPresetBundle::StandardFull)
         },
         {
@@ -1734,7 +1631,7 @@ pub fn patch_get_presets() -> Value {
         "sailing_islands": islands,
         "short_commands": commands,
         "default_qol": QolPackConfig::default(),
-        "default_csd": CsdPatchConfig::default()
+        "default_csd": get_patch_preset_config(PatchPresetBundle::StandardFull).csd_config
     })
 }
 
@@ -1984,13 +1881,19 @@ struct PatchPrices {
 // All four consumers (names, unique words, icons, quick refresh) use the
 // same realm snapshot, effective currency and display filters.
 fn patch_prices(market: &crate::market_client::MarketUpdatedPayload, opts: &Value, saved: &Value) -> PatchPrices {
-    let (price_map, values) = build_price_lookup_from_snapshot(&market.items, market.d2e, market.d2c);
+    let fresh = |it: &&Value| it["price_source"] == "custom_item" || it["suppressed"] == true
+        || (!market.stale && it["stale"] != true && it["estimated"] != true);
+    let rows: Vec<_> = market.items.iter().filter(fresh).cloned().collect();
+    let (price_map, values) = build_price_lookup_from_snapshot(&rows,
+        if market.stale && !market.is_custom_rate { 0. } else { market.d2e }, market.d2c);
     let palette: Option<BTreeMap<String, String>> = opts.get("price_palette")
         .or_else(|| saved.get("price_palette"))
         .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let mut thresholds = compute_price_color_thresholds(&values, market.d2e, market.d2c, palette.as_ref());
+    thresholds.plain_text = opts.get("price_colors").or_else(|| saved.get("price_colors")) == Some(&Value::Bool(false));
     PatchPrices {
         price_map,
-        thresholds: compute_price_color_thresholds(&values, market.d2e, market.d2c, palette.as_ref()),
+        thresholds,
         currency_cfg: parse_price_currency_config(opts, saved),
         hide_1c: opts.get("hide_1c").or_else(|| saved.get("hide_1c")).and_then(Value::as_bool).unwrap_or(false),
     }
@@ -2056,6 +1959,7 @@ fn parse_custom_affix_rules(opts: &Value, cfg_ppo: &Value) -> Vec<CustomAffixCsd
 }
 
 fn configure_csd(csd: &mut CsdPatchConfig, opts: &Value, saved: &Value) {
+    let preset_gear = csd.enable_gear_t1_t3;
     let nested = opts.get("csd_config").or_else(|| saved.get("csd_config"));
     if let Some(c) = nested.and_then(|v| serde_json::from_value(v.clone()).ok()) {
         *csd = c;
@@ -2067,9 +1971,17 @@ fn configure_csd(csd: &mut CsdPatchConfig, opts: &Value, saved: &Value) {
     if let Some(palette) = setting("csd_palette").and_then(Value::as_str) {
         csd.palette = palette.to_string();
     }
-    if let Some(v) = setting("include_gear_t1_t3").or_else(|| setting("enable_gear_t1_t3")).and_then(Value::as_bool) {
-        csd.enable_gear_t1_t3 = v;
-    }
+    // The legacy key is merged into old profiles on load. It must not
+    // override an explicit opt-out, including a nested workshop setting.
+    let gear_switch = |v: &Value| {
+        v.get("include_gear_t1_t3").and_then(Value::as_bool)
+            .or_else(|| v.get("enable_gear_t1_t3").and_then(Value::as_bool))
+            .or_else(|| v.get("csd_config")?.get("enable_gear_t1_t3")?.as_bool())
+    };
+    csd.enable_gear_t1_t3 = gear_switch(opts)
+        .or_else(|| gear_switch(saved))
+        .or_else(|| setting("include_affix_tiers").and_then(Value::as_bool))
+        .unwrap_or(preset_gear);
     // Old profiles had one all-or-nothing hazard switch. New profiles can
     // select each family independently without enabling the other families.
     let legacy = setting("include_map_hazards").and_then(Value::as_bool);
@@ -2090,8 +2002,8 @@ fn configure_csd(csd: &mut CsdPatchConfig, opts: &Value, saved: &Value) {
 }
 
 /// Parse per-kind references, keeping non-monetary grades separate from prices.
-/// The live matrix is keyed by tablet kind first. Use the lower (magic)
-/// reference price for the single tag, not the rare / maximum-roll estimate.
+/// The live matrix is keyed by tablet kind first. Magic and rare medians
+/// are independent; never fill the missing side with a derived amount.
 fn parse_tablet_prices_map(val: &Value) -> HashMap<String, HashMap<String, TabletLabel>> {
     let mut out: HashMap<String, HashMap<String, TabletLabel>> = HashMap::new();
     let canonical_tablets = poe2lab_engines::patch_engine::TABLET_META_SPECS.map(|(_, key, _)| key);
@@ -2099,101 +2011,32 @@ fn parse_tablet_prices_map(val: &Value) -> HashMap<String, HashMap<String, Table
         let trimmed = name.trim().strip_suffix(" Tablet").unwrap_or(name.trim());
         canonical_tablets.iter().find(|k| k.eq_ignore_ascii_case(trimmed)).copied()
     };
-    if let Some(aff_obj) = val.get("affix_prices").and_then(|v| v.as_object()) {
-        for (stat_id, info) in aff_obj {
-            if let (Some(kind), Some(rows)) = (canonical(stat_id), info.as_object()) {
-                for (sid, row) in rows {
-                    if sid.trim().is_empty() || row["stat_id"].as_str().is_some_and(|s| s != sid)
-                        || row["tablet_kind"].as_str().is_some_and(|s| canonical(s) != Some(kind)) {
-                        continue;
-                    }
-                    if row["source"] == "tier_only" {
-                        let rank = match row["tier"].as_str() {
-                            Some("T0") => 0,
-                            Some("T1") => 1,
-                            Some("T2") => 2,
-                            _ => continue,
-                        };
-                        out.entry(kind.into()).or_default().insert(sid.clone(), TabletLabel::Priority(rank));
-                        continue;
-                    }
-                    let price = ["magic_ex", "lo_ex", "exalted", "ex"].iter()
-                        .find_map(|k| row[*k].as_f64().filter(|n| *n > 0.0))
-                        .or_else(|| row.as_f64().filter(|n| *n > 0.0));
-                    if let Some(ex) = price {
-                        out.entry(kind.into()).or_default().insert(sid.clone(), ex.into());
-                    }
-                }
+    for (name, bucket) in val["affix_prices"].as_object().into_iter().flatten() {
+        let Some(kind) = canonical(name) else { continue };
+        for (sid, row) in bucket.as_object().into_iter().flatten() {
+            if sid.trim().is_empty() || row["stat_id"].as_str().is_some_and(|s| s != sid)
+                || row["tablet_kind"].as_str().is_some_and(|s| canonical(s) != Some(kind)) {
                 continue;
             }
-            let ex = info
-                .as_f64()
-                .or_else(|| info.get("exalted").and_then(|x| x.as_f64()))
-                .or_else(|| info.get("ex").and_then(|x| x.as_f64()))
-                .or_else(|| info.get("price_ex").and_then(|x| x.as_f64()))
-                .unwrap_or(0.0);
-            if ex <= 0.0 || !ex.is_finite() {
-                continue;
-            }
-            if let Some(per_tab) = info.get("by_tablet").and_then(|x| x.as_object()) {
-                for (tab_k, tv) in per_tab {
-                    let tex = tv.as_f64().or_else(|| tv.get("ex").and_then(|x| x.as_f64())).unwrap_or(ex);
-                    if let Some(kind) = canonical(tab_k).filter(|_| tex > 0.0 && tex.is_finite()) {
-                        out.entry(kind.into()).or_default().insert(stat_id.clone(), tex.into());
-                    }
-                }
-            } else if let Some(tab_arr) = info.get("tablets").and_then(|x| x.as_array()) {
-                for t in tab_arr.iter().filter_map(Value::as_str).filter_map(canonical) {
-                    out.entry(t.to_string()).or_default().insert(stat_id.clone(), ex.into());
-                }
+            let side = |price: &str, count: &str| row[price].as_f64().filter(|n| n.is_finite() && *n > 0.0
+                && row[count].as_u64().unwrap_or_default() > 0);
+            let magic = side("magic_ex", "magic_count");
+            let rare = side("rare_ex", "rare_count");
+            let label = if matches!(row["source"].as_str(), Some("trade2_live" | "trade2_partial"))
+                && row["stale"] != true && row["estimated"] != true && (magic.is_some() || rare.is_some())
+            {
+                TabletLabel::Range { magic, rare, low_sample: row["low_sample"] == true
+                    || (magic.is_some() && row["magic_count"].as_u64().unwrap_or_default() < 5)
+                    || (rare.is_some() && row["rare_count"].as_u64().unwrap_or_default() < 5) }
             } else {
-                for t in canonical_tablets {
-                    out.entry(t.to_string()).or_default().insert(stat_id.clone(), ex.into());
+                match row["tier"].as_str() {
+                    Some("T0") => TabletLabel::Priority(0),
+                    Some("T1") => TabletLabel::Priority(1),
+                    Some("T2") => TabletLabel::Priority(2),
+                    _ => continue,
                 }
-            }
-        }
-        return out;
-    }
-    let src = val
-        .get("tablets")
-        .or_else(|| val.get("by_tablet"))
-        .or_else(|| val.get("data"))
-        .unwrap_or(val);
-    if let Some(obj) = src.as_object() {
-        for (tablet_name, mods_val) in obj {
-            let Some(tablet_name) = canonical(tablet_name) else { continue };
-            let mut inner: HashMap<String, TabletLabel> = HashMap::new();
-            if let Some(mobj) = mods_val.as_object() {
-                for (stat_id, price_v) in mobj {
-                    let ex = price_v
-                        .as_f64()
-                        .or_else(|| price_v.get("exalted").and_then(|x| x.as_f64()))
-                        .or_else(|| price_v.get("ex").and_then(|x| x.as_f64()))
-                        .unwrap_or(0.0);
-                    if ex > 0.0 && ex.is_finite() {
-                        inner.insert(stat_id.clone(), ex.into());
-                    }
-                }
-            } else if let Some(arr) = mods_val.as_array() {
-                for row in arr {
-                    let sid = row
-                        .get("stat_id")
-                        .or_else(|| row.get("id"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    let ex = row
-                        .get("exalted")
-                        .or_else(|| row.get("ex"))
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(0.0);
-                    if !sid.is_empty() && ex > 0.0 && ex.is_finite() {
-                        inner.insert(sid.to_string(), ex.into());
-                    }
-                }
-            }
-            if !inner.is_empty() {
-                out.insert(tablet_name.into(), inner);
-            }
+            };
+            out.entry(kind.into()).or_default().insert(sid.clone(), label);
         }
     }
     out
@@ -2304,12 +2147,15 @@ fn price_plan(
     let time = if market.updated_at.is_empty() { "时间未知" } else { &market.updated_at };
     summary.push_str(&format!("\n行情：{source} · {} · {time}。", market.league));
     if market.stale {
-        summary.push_str("行情可能已过期，请确认是否使用缓存。");
+        summary.push_str("行情已过期，不使用失效的整件报价。");
     } else if market.cached_item_count > 0 {
-        summary.push_str(&format!("其中 {} 项沿用同赛季旧价。", market.cached_item_count));
+        summary.push_str(&format!("已排除 {} 项标记为过期的行情。", market.cached_item_count));
     }
     if market.is_custom_rate { summary.push_str("当前使用自定义汇率。"); }
     if with_tablets {
+        if tablets["realm"] != realm || tablets["league"] != market.league {
+            return Err("碑牌行情与本服赛季不匹配。请刷新后重试。".into());
+        }
         let labels = parse_tablet_prices_map(tablets);
         let count: usize = labels.values().map(HashMap::len).sum();
         if count == 0 {
@@ -2318,14 +2164,14 @@ fn price_plan(
         let priorities = labels.values().flat_map(|m| m.values())
             .filter(|v| matches!(v, TabletLabel::Priority(_))).count();
         if priorities > 0 {
-            summary.push_str(&format!("\n{priorities} 项碑牌词缀缺少国服报价依据，只标注 T0–T2 收益档位，不使用国际服折算价。"));
+            summary.push_str(&format!("\n{priorities} 项碑牌词缀缺少本服有效样本，只标注 T0–T2 收益档位。"));
         }
         if priorities < count {
-            summary.push_str(&format!("\n收到 {} 项碑牌词缀参考价，只标注匹配项，采用低档估价，并非逐条成交价。", count - priorities));
+            summary.push_str(&format!("\n收到 {} 项碑牌词缀参考价，魔法~稀有分别取样本中位数，单侧仅标该侧，* 表示样本不足 5。", count - priorities));
         }
         if tablets["stale"] == true && !market.stale { summary.push_str("碑牌估价来自旧缓存。"); }
     }
-    Ok(json!([market.source, market.league, market.updated_at, market.d2e, market.d2c,
+    Ok(json!([market.realm, market.source, market.league, market.updated_at, market.stale, market.d2e, market.d2c,
         market.items, with_tablets.then_some(tablets)]))
 }
 
@@ -2381,7 +2227,9 @@ pub async fn patch_apply_bundle(
         {
             bundle_cfg.apply_zh_translation = v;
         }
-        if let Some(v) = opts.get("apply_price_labels").and_then(|v| v.as_bool()) {
+        if let Some(v) = opts.get("apply_price_labels")
+            .or_else(|| (preset_enum == PatchPresetBundle::Custom).then(|| &opts["custom_apply_price_labels"]))
+            .and_then(|v| v.as_bool()) {
             bundle_cfg.apply_price_labels = v;
         }
         if let Some(v) = opts.get("cn_zero_rename_v3").and_then(|v| v.as_bool()) {
@@ -2428,7 +2276,7 @@ pub async fn patch_apply_bundle(
         enforce_preset(&mut bundle_cfg, preset_enum, &realm)?;
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
 
-        // Step 2: Determine required vanilla files to extract for Price / Tablet / QOL / CSD / Font / Icons
+        // Step 2: Determine required vanilla files to extract for Price / Tablet / QOL / CSD / Icons
         // ------------------------------------------------------------------
         let lang_sub = if realm == "cn" {
             "simplified chinese"
@@ -2439,12 +2287,7 @@ pub async fn patch_apply_bundle(
         let custom_font_cfg = opts.get("custom_font").cloned().unwrap_or_else(|| {
             serde_json::to_value(&cfg_snap.custom_font).unwrap_or_else(|_| json!({}))
         });
-        let custom_font_mode = custom_font_cfg
-            .get("mode")
-            .and_then(|v| v.as_str())
-            .unwrap_or("default");
-        let enable_custom_font = preset_enum != PatchPresetBundle::ZhOnly
-            && custom_font_mode != "default" && !custom_font_mode.is_empty();
+        let font_note = fonts::notice(&custom_font_cfg);
 
         let qol = &bundle_cfg.qol_config;
         let qol_tables = qol_targets(qol);
@@ -2500,49 +2343,81 @@ pub async fn patch_apply_bundle(
                 req_vpaths.push(format!("data/statdescriptions/{csd_name}"));
             }
         }
-        let font_paths = ["metadata/ui/uisettings.xml", if realm == "cn" {
-            "metadata/ui/uisettings.tencent.xml"
-        } else {
-            "metadata/ui/uisettings.traditional chinese.xml"
-        }];
-        if enable_custom_font {
-            req_vpaths.extend(font_paths.map(str::to_owned));
-        }
         let PatchPrices { price_map, thresholds, currency_cfg, hide_1c } =
             patch_prices(&market_snap, &opts, &cfg_snap.price_patch_options);
         let mut icons = if bundle_cfg.apply_icon_overhaul { icons::plan(&opts)? } else { Vec::new() };
-        let coverage = icons::attach_prices(&mut icons, opts["icon_show_price"] != false,
-            &price_map, &thresholds, &currency_cfg, hide_1c);
-        let rename = bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3;
-        let mut price_note = coverage.message();
-        if rename || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
+        let rename_enabled = bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3;
         req_vpaths.sort();
         req_vpaths.dedup();
         let mut planned = req_vpaths.clone();
         planned.extend(icons.iter().flat_map(icons::Target::paths));
 
         // Plan first: even translation is a write and may remove a previous functional slot.
+        for path in &planned {
+            fonts::check_builtin_path(path)?;
+        }
         if planned.is_empty() && !bundle_cfg.apply_zh_translation {
-            return Err("未启用可应用的补丁功能。".into());
+            return Err(format!("未启用可应用的补丁功能。{font_note}"));
         }
         let zh = if bundle_cfg.apply_zh_translation {
             Some(translation::Plan::parse(&opts, &cfg_snap.price_patch_options)?)
         } else { None };
-        let required = zh.as_ref().map(translation::Plan::required).unwrap_or_default();
-        let snap = PatchSnapshot::read_preflight(&client, &planned, &required)?;
-        if snap.changed && bundle_cfg.apply_zh_translation {
-            return Err("安装后索引已被外部修改。重新汉化可能丢失其他补丁，请先验证游戏文件，或关闭汉化后叠加功能包。".into());
+        let mut snap = PatchSnapshot::read_builtin(&client, &planned, zh.as_ref(), &realm, &opts["conflict_mode"])?;
+        let icon_count = icons.len();
+        let conflicting_icons = icons.iter().filter(|i| i.paths().iter().any(|p| !snap.allowed(p))).count();
+        let active_league = cfg_snap.active_league(Some(&realm));
+        let issue = patch_guard::pricing_issue(&market_snap, &realm, &active_league, !price_map.is_empty());
+        if let Some(reason) = issue {
+            let mut priced: Vec<_> = req_vpaths.iter().filter(|p| {
+                (rename_enabled && p.ends_with("/words.datc64"))
+                    || ((rename_enabled || bundle_cfg.apply_tablet_isolation) && p.ends_with("/baseitemtypes.datc64"))
+                    || p.ends_with("/toweraugment.it") || p.ends_with("/tablet_stat_descriptions.csd")
+            }).cloned().collect();
+            if opts["icon_show_price"] != false {
+                priced.extend(icons.iter().filter(|i| i.has_price_slot()).flat_map(icons::Target::paths));
+            }
+            snap.skip_prices(priced, reason, zh.is_some());
+        } else if bundle_cfg.apply_tablet_isolation && parse_tablet_prices_map(&tablet_prices_json).is_empty() {
+            let isolated = req_vpaths.iter().filter(|p| p.ends_with("/toweraugment.it")
+                || p.ends_with("/tablet_stat_descriptions.csd")
+                || (!rename_enabled && p.ends_with("/baseitemtypes.datc64"))).cloned();
+            snap.skip_prices(isolated, "本服暂未收到碑牌词缀报价或收益档位", zh.is_some());
         }
+        planned.retain(|p| snap.allowed(p));
+        req_vpaths.retain(|p| snap.allowed(p));
+        icons.retain(|i| i.paths().iter().all(|p| snap.allowed(p)));
+        let offline_icons = icon_count - conflicting_icons - icons.len();
+        let coverage = icons::attach_prices(&mut icons, opts["icon_show_price"] != false,
+            &price_map, &thresholds, &currency_cfg, hide_1c);
+        let rename = rename_enabled && snap.allowed(&loc_baseitems_vp);
+        let unique_prices = rename_enabled && include_uniques && snap.allowed(&loc_words_vp);
+        let tablets = bundle_cfg.apply_tablet_isolation && snap.allowed(&loc_baseitems_vp)
+            && snap.allowed(&en_baseitems_vp) && snap.allowed("metadata/items/toweraugments/toweraugment.it")
+            && snap.allowed("data/statdescriptions/tablet_stat_descriptions.csd");
+        let coverage = coverage.explain(&market_snap.items);
+        let mut price_note = coverage.message();
+        if conflicting_icons > 0 {
+            price_note.push_str(&format!("{conflicting_icons} 组图标资源冲突，已整组跳过。"));
+        }
+        if offline_icons > 0 {
+            price_note.push_str(&format!("{offline_icons} 组图标暂无有效行情，已保留现有图标。"));
+        }
+        if rename || unique_prices || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
         let pre_tp_detected = snap.external;
-        let merge = snap.price && !bundle_cfg.apply_zh_translation && (snap.changed || snap.zh || snap.external);
-        let resets_price = snap.price && !merge;
+        let merge = snap.price && !snap.layer && !snap.overwrite && !bundle_cfg.apply_zh_translation;
+        let resets_price = snap.price && !merge && !snap.layer;
         let resets_zh = snap.zh && bundle_cfg.apply_zh_translation;
         let mut targets = planned.clone();
         targets.retain(|p| p != &en_words_vp && p != &en_worldareas_vp
-            && (p != &en_baseitems_vp || bundle_cfg.apply_tablet_isolation)
+            && (p != &en_baseitems_vp || tablets)
+            && (p != &loc_baseitems_vp || rename || tablets)
             && !p.ends_with("toweraugment.it") && !p.ends_with("/tablet_stat_descriptions.csd"));
         let overlaps = targets.iter().filter(|p| snap.installed.contains(*p)).count();
         let mut summary = format!("{}：", cls.launcher_label);
+        if snap.has_legacy_font() {
+            summary.push_str(" 将从已校验的备份重建汉化，移除可能导致启动失败的旧版自选字体。");
+        }
+        summary.push_str(font_note);
         if !targets.is_empty() {
             summary.push_str(&format!("有 {overlaps} 个候选文件与已装补丁重叠。"));
         }
@@ -2555,7 +2430,7 @@ pub async fn patch_apply_bundle(
             summary.push_str(plan.description());
             summary.push_str("国际服旧语言槽或错误语言项会先备份再迁移，其他语言保留。");
             if !planned.is_empty() {
-                summary.push_str("汉化先写入，后续功能若失败，请先体检确认当前状态。");
+                summary.push_str("汉化与功能包共用一次安装快照，后续失败时将尝试自动撤销。");
             }
         }
         if resets_price {
@@ -2563,21 +2438,34 @@ pub async fn patch_apply_bundle(
         } else if merge {
             summary.push_str(" 保留其他文件，同路径以本次生成的资源为准。");
         }
-        let prices = if rename || coverage.requested > 0 || bundle_cfg.apply_tablet_isolation {
+        let prices = if rename || unique_prices || coverage.requested > 0 || tablets {
             price_plan(&market_snap, &tablet_prices_json, &realm, &cfg_snap.active_league(Some(&realm)),
-                bundle_cfg.apply_tablet_isolation, &mut summary)?
+                tablets, &mut summary)?
         } else { Value::Null };
         let binding = json!(["builtin", preset_enum, opts, bundle_cfg, custom_font_cfg, cfg_snap.price_patch_options, prices]);
         if let Some(preview) = snap.confirm(&client, binding, token.as_ref().and_then(Value::as_str), patch_guard::Impact {
-            files: targets.len(), overwrites: overlaps, replaces_slot: resets_price || resets_zh, ..Default::default()
+            files: targets.len(), overwrites: overlaps, replaces_slot: resets_price || resets_zh, translation: zh.is_some(), ..Default::default()
         }, &summary)? {
             return Ok(preview);
         }
         // Prepare the complete icon set before any translation or bundle write.
-        let icon_files = icons::prepare(&client, &icons)?;
-        let icon_receipt = icons::receipt(&opts, &icons, &icon_files);
+        let icon_files = icons::prepare_from(&client, &icons, snap.layer)?;
+        let mut icon_receipt = icons::receipt(&opts, &icons, &icon_files);
+        // Refresh the installed selection, not a draft or another realm's switches.
+        icon_receipt["tablet_labels"] = tablets.into();
+        icon_receipt["unique_labels"] = unique_prices.into();
         let mut expected_index = snap.index.clone();
         let mut zh_result: Option<Value> = None;
+        let mut pending = patch_guard::PendingTranslation { client: &client, index: None };
+        let finish_translation = |result: &mut Option<Value>| -> Result<(), String> {
+            if let Some(zh) = result {
+                patch_guard::ensure_closed(&client)?;
+                let count = sync_global_ini_language_for_slot(zh["slot"].as_str().ok_or("汉化语言槽缺失。")?)
+                    .map_err(|_| "国际服语言配置迁移失败。请检查配置文件权限后重试。")?;
+                zh["ini_migrated"] = count.into();
+            }
+            Ok(())
+        };
 
         // ------------------------------------------------------------------
         // Step 1: Optional Global Simplified Chinese Translation
@@ -2586,7 +2474,10 @@ pub async fn patch_apply_bundle(
             patch_guard::ensure_closed(&client)?;
             validate_patch_target(&resolved_dir, "global")?;
             emit_patch_progress(&app_bg, 8, "apply_global_zh", "正在安装国际服汉化…", "running");
-            let zh_args = plan.args(&snap.index);
+            let mut zh_args = plan.args(&snap.index);
+            if snap.overwrite {
+                zh_args.extend(["--conflict-mode".into(), "overwrite".into()]);
+            }
 
             let res = client.run_subcommand("apply-global-zh", &zh_args, |ev| {
                 let pct = 8 + ((ev.percent as u16) * 28 / 100) as u8;
@@ -2595,16 +2486,14 @@ pub async fn patch_apply_bundle(
             let ok = patch_guard::verified(&res);
             if ok {
                 let report = res.parsed_json.as_ref().unwrap();
+                pending.index = report["patched_index_sha256"].as_str().map(str::to_owned);
                 if let Err(err) = plan.check_report(report, &cls.storage_mode) {
                     emit_patch_progress(&app_bg, 100, "error", &err, "error");
                     return Err(err);
                 }
                 expected_index = report["patched_index_sha256"].as_str().unwrap().to_owned();
-                patch_guard::ensure_closed(&client)?;
-                let migrated = sync_global_ini_language_for_slot(report["slot"].as_str().unwrap())
-                    .map_err(|_| "汉化文件已通过回读，但国际服语言配置迁移失败。请检查配置文件权限并在游戏中选择中文。")?;
                 zh_result = Some(json!({"ok":true, "mode":report["mode"], "slot":report["slot"],
-                    "font":report["font"], "files":report["zh_patched_count"], "ini_migrated":migrated}));
+                    "font":report["font"], "files":report["zh_patched_count"]}));
             }
             if !ok {
                 let (code, err_msg, sug) = diagnose_bundle_tool_failure(&res, "国际服汉化注入");
@@ -2625,15 +2514,19 @@ pub async fn patch_apply_bundle(
 
         // If preset is ZhOnly with no staging mutations required, we're already done!
         if planned.is_empty() {
+            finish_translation(&mut zh_result)?;
+            pending.index = None;
             emit_patch_progress(&app_bg, 100, "done", "国际服汉化已完成并通过回读校验。", "done");
             return Ok(json!({
                 "ok": true,
+                "can_undo": true,
+                "skipped": snap.skipped,
                 "preset": format!("{:?}", preset_enum),
                 "realm": realm,
                 "zh_result": zh_result,
                 "apply_result": null,
                 "stats": {},
-                "message": "国际服汉化已完成并通过回读校验。首次使用请在游戏语言设置中选择中文。"
+                "message": format!("国际服汉化已完成并通过回读校验。首次使用请在游戏语言设置中选择中文。{font_note}")
             }));
         }
 
@@ -2650,7 +2543,8 @@ pub async fn patch_apply_bundle(
             "running",
         );
         // Extract from live when zh translation was just applied OR in compatible update mode so we layer on top!
-        let from_live = bundle_cfg.apply_zh_translation || snap.zh || snap.external;
+        let from_live = bundle_cfg.apply_zh_translation || (!snap.overwrite &&
+            (snap.zh || snap.external || snap.layer || !snap.merge_fields.is_empty()));
         if !req_vpaths.is_empty() {
             let ext_res = client.extract(&extract_dir, &req_vpaths, from_live, |ev| {
                 let pct = 38 + ((ev.percent as u16) * 18 / 100) as u8;
@@ -2672,22 +2566,38 @@ pub async fn patch_apply_bundle(
             }
         }
 
-        let read_extracted = |vp: &str| -> Option<Vec<u8>> {
-            let p = extract_dir.join(vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-            fs::read(p).ok()
-        };
-        let write_staged = |vp: &str, bytes: &[u8]| -> Result<(), String> {
-            let p = stage_dir.join(vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-            if let Some(parent) = p.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let base_dir = work_dir.path().join("base");
+        if !snap.merge_fields.is_empty() {
+            let fields: Vec<_> = snap.merge_fields.iter().cloned().collect();
+            if client.extract(&base_dir, &fields, false, |_| {})?.exit_code != 0 {
+                return Err("提取原版基线失败，已停止合并。".into());
             }
-            fs::write(p, bytes).map_err(|e| e.to_string())
+        }
+        let read_extracted = |vp: &str| -> Option<Vec<u8>> {
+            if !snap.allowed(vp) { return None; }
+            let dir = if snap.merge_fields.contains(vp) { &base_dir } else { &extract_dir };
+            fs::read(dir.join(vp.replace('/', std::path::MAIN_SEPARATOR_STR))).ok()
+        };
+        let skipped_fields = std::cell::Cell::new(0usize);
+        let skipped_files = std::cell::Cell::new(0usize);
+        let write_staged = |vp: &str, bytes: &[u8]| -> Result<(), String> {
+            if !snap.allowed(vp) { return Err("资源冲突，请重新分析补丁。".into()); }
+            if !snap.merge_fields.contains(vp) { return fonts::stage_builtin(&stage_dir, vp, bytes); }
+            let base = read_extracted(vp).ok_or("合并表缺少原版基线。")?;
+            let live = fs::read(extract_dir.join(vp)).map_err(|_| "合并表缺少现有资源。")?;
+            let (output, written, skipped) = patch_guard::merge_resource(vp, &base, &live, bytes)?;
+            skipped_fields.set(skipped_fields.get() + skipped);
+            if written == 0 {
+                skipped_files.set(skipped_files.get() + 1);
+                return Ok(());
+            }
+            fonts::stage_builtin(&stage_dir, vp, &output)
         };
 
         // ------------------------------------------------------------------
-        // Step 3: Run Pure-Rust Patch Engines (Price + Uniques + Tablet + QOL + Ocean + AltColors + Minimap + CSD + Font + DDS)
+        // Step 3: Run Pure-Rust Patch Engines (Price + Uniques + Tablet + QOL + Ocean + AltColors + Minimap + CSD + DDS)
         // ------------------------------------------------------------------
-        emit_patch_progress(&app_bg, 58, "compile", "正在执行纯 Rust 物价标价 / 暗金 / 8碑牌 / 装备词缀T级高亮 / 航海20岛 / QOL 编译...", "running");
+        emit_patch_progress(&app_bg, 58, "compile", "正在执行纯 Rust 物价标价 / 暗金 / 8碑牌 / 装备词缀染色 / 航海20岛 / QOL 编译...", "running");
 
         let mut items_priced = 0usize;
         let mut uniques_priced = 0usize;
@@ -2699,12 +2609,11 @@ pub async fn patch_apply_bundle(
         let mut alt_colors_patched = 0usize;
         let mut minimap_icons_patched = 0usize;
         let mut csd_lines_total = 0usize;
-        let mut font_xml_patched = 0usize;
         let icons_stamped = icon_files.len() / 2;
         let mut staged_count = 0usize;
 
         // Never redirect an item to a private tablet resource when the template was missing.
-        let tablet_template = bundle_cfg.apply_tablet_isolation
+        let tablet_template = tablets
             .then(|| read_extracted("data/statdescriptions/tablet_stat_descriptions.csd")).flatten()
             .filter(|raw| !raw.is_empty());
 
@@ -2747,12 +2656,12 @@ pub async fn patch_apply_bundle(
                 write_staged(&loc_baseitems_vp, &loc_bytes)?;
                 staged_count += 1;
             }
-        } else if rename || bundle_cfg.apply_tablet_isolation {
+        } else if rename || tablets {
             return Err("未读取到本服物品底材表，请检查游戏文件和语言设置。".into());
         }
 
         // 3A-2. Words.datc64 (Unique Item Ground Prices — full v2 restoration!)
-        if rename && include_uniques {
+        if unique_prices {
             let raw_words = read_extracted(&loc_words_vp).ok_or("未读取到本服暗金名称表，请检查游戏文件。")?;
             let en_words = read_extracted(&en_words_vp);
             let (out_w, cnt) = patch_words_datc64(
@@ -2813,7 +2722,9 @@ pub async fn patch_apply_bundle(
                     read_extracted(&loc_endgamemaps_vp),
                     read_extracted(&en_worldareas_vp),
                 ) {
-                    if let Ok((out_em, cnt)) = patch_endgame_maps_ocean_rumours(&em_raw, &wa_en_raw) {
+                    let style = opts.get("sailing_style").or_else(|| cfg_snap.price_patch_options.get("sailing_style"))
+                        .and_then(Value::as_str).unwrap_or("rating");
+                    if let Ok((out_em, cnt)) = patch_ocean_with_style(&em_raw, &wa_en_raw, style) {
                         if cnt > 0 {
                             write_staged(&loc_endgamemaps_vp, &out_em)?;
                             ocean_rumours_patched = cnt;
@@ -2839,7 +2750,7 @@ pub async fn patch_apply_bundle(
         }
 
         // 3C-4. MinimapIcons.datc64 Boss / Strongbox / Breach / Expedition Radius & Pointer Boost
-        if include_minimap_boost && preset_enum != PatchPresetBundle::ZhOnly {
+        if include_minimap_boost && preset_enum != PatchPresetBundle::ZhOnly && snap.allowed(&minimap_icons_vp) {
             let active = if extract_dir.join(&minimap_icons_vp).is_file() { minimap_icons_vp.as_str() } else { minimap_fallback };
             if let Some(mm_raw) = read_extracted(active) {
                 if let Ok((out_mm, cnt)) = patch_minimap_icons_boost(&mm_raw) {
@@ -2867,82 +2778,7 @@ pub async fn patch_apply_bundle(
             }
         }
 
-        // 3E. Custom Font XML + Optional Dynamic cmap T->S TTF Remapper
-        if enable_custom_font {
-            let local_p = custom_font_cfg
-                .get("local_path")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim();
-            let font_path = if !local_p.is_empty() && Path::new(local_p).is_file() {
-                Some(PathBuf::from(local_p))
-            } else {
-                find_resource_file("fonts/ChillRoundM.ttf")
-            };
-            if let Some(fp) = font_path {
-                if let Ok(mut font_bytes) = fs::read(&fp) {
-                    let pseudo_sc = custom_font_cfg
-                        .get("pseudo_sc")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(false);
-                    if pseudo_sc {
-                        let t2s = find_resource_file("poe2_t2s_glossary.json")
-                            .and_then(|gp| load_t2s_char_map_from_glossary(&gp).ok())
-                            .unwrap_or_else(builtin_poe2_t2s_char_map);
-                        if let Ok((remapped, _rep)) =
-                            remap_ttf_traditional_to_simplified(&font_bytes, &t2s)
-                        {
-                            font_bytes = remapped;
-                        }
-                    }
-                    let font_vpath = "art/2dart/fonts/poe2lab_custom.ttf";
-                    write_staged(font_vpath, &font_bytes)?;
-                    staged_count += 1;
-
-                    let ui_cfg = UiSettingsFontPatchConfig {
-                        installed_font_id: "PoE2LabCustomFont".to_string(),
-                        font_vpath: "Art/2DArt/Fonts/poe2lab_custom.ttf".to_string(),
-                        typeface_name: "PoE2LabCustomFont".to_string(),
-                        ui_scale: custom_font_cfg
-                            .get("ui_scale")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0) as f32,
-                        tooltip_scale: custom_font_cfg
-                            .get("tooltip_scale")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0) as f32,
-                        quad_stash_scale: custom_font_cfg
-                            .get("quad_stash_scale")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0) as f32,
-                        line_spacing: custom_font_cfg
-                            .get("line_spacing")
-                            .and_then(|v| v.as_f64())
-                            .map(|v| {
-                                if (0.5..=2.5).contains(&v) {
-                                    ((v - 1.0) * 10.0).round() as i32
-                                } else {
-                                    v.round() as i32
-                                }
-                            })
-                            .unwrap_or(0),
-                    };
-                    for xml_vp in font_paths {
-                        if let Some(raw_xml) = read_extracted(xml_vp) {
-                            if let Ok((patched_xml, _rep)) =
-                                patch_uisettings_xml(&raw_xml, &ui_cfg)
-                            {
-                                write_staged(xml_vp, &patched_xml)?;
-                                font_xml_patched += 1;
-                                staged_count += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3F. Stage the exact main + streaming textures reviewed in the plan.
+        // 3E. Stage the exact main + streaming textures reviewed in the plan.
         for (path, bytes) in icon_files {
             write_staged(&path, &bytes)?;
             staged_count += 1;
@@ -2951,6 +2787,7 @@ pub async fn patch_apply_bundle(
         // ------------------------------------------------------------------
         // Step 4: Inject staged bundle into PoE2 client
         // ------------------------------------------------------------------
+        staged_count = staged_count.saturating_sub(skipped_files.get());
         let mut apply_result: Option<Value> = None;
         let mut final_ok = true;
         let mut fail_code: Option<String> = None;
@@ -2964,12 +2801,17 @@ pub async fn patch_apply_bundle(
                 &format!("正在向游戏写入 {} 个补丁文件（独立 poe2lab 槽位）...", staged_count),
                 "running",
             );
-            let res = patch_guard::apply_stage(&client, &stage_dir, &expected_index, merge, false, |ev| {
+            let res = patch_guard::apply_selected(&client, &stage_dir, &expected_index, merge, false,
+                snap.apply_mode(zh.is_some()), zh.is_some(), |ev| {
                 let pct = 75 + ((ev.percent as u16) * 23 / 100) as u8;
                 emit_patch_progress(&app_bg, pct, "apply", "正在写入并回读校验补丁…", "running");
             })?;
             final_ok = patch_guard::verified(&res);
-            if !final_ok {
+            if final_ok {
+                pending.index = res.parsed_json.as_ref().and_then(|r| r["patched_index_sha256"].as_str()).map(str::to_owned);
+                finish_translation(&mut zh_result)?;
+                pending.index = None;
+            } else {
                 let (c, e, s) = diagnose_bundle_tool_failure(&res, "写入客户端补丁");
                 fail_code = Some(c);
                 fail_error = Some(e);
@@ -2981,6 +2823,8 @@ pub async fn patch_apply_bundle(
 
         let stats = json!({
             "staged_files": staged_count,
+            "fields_skipped": skipped_fields.get(),
+            "skipped": snap.skipped,
             "items_priced": items_priced,
             "uniques_priced": uniques_priced,
             "tablets_redirected": tablets_redirected,
@@ -2991,19 +2835,25 @@ pub async fn patch_apply_bundle(
             "alt_colors_patched": alt_colors_patched,
             "minimap_icons_patched": minimap_icons_patched,
             "csd_lines_patched": csd_lines_total,
-            "font_xml_patched": font_xml_patched,
+            "font_xml_patched": 0,
+            "custom_font_deferred": !font_note.is_empty(),
             "icons_stamped": icons_stamped,
             "icons_priced": coverage.priced,
             "icons_missing_price": coverage.missing,
+            "icons_missing_keys": coverage.missing_keys,
+            "icons_hidden": coverage.hidden,
+            "icons_unmapped_quotes": coverage.unmapped,
             "icons_filtered": coverage.filtered,
             "icons_price_requested": coverage.requested,
-            "icons_requested": icons.len(),
-            "icons_skipped": icons.len() - icons_stamped
+            "icons_requested": icon_count,
+            "icons_conflicting": conflicting_icons,
+            "icons_skipped_no_feed": offline_icons,
+            "icons_skipped": icon_count - icons_stamped
         });
 
         if final_ok && staged_count > 0 {
             if cfg_store.update_fn(|c| {
-                let zero_rename = bundle_cfg.cn_zero_rename_v3 || !bundle_cfg.apply_price_labels;
+                let zero_rename = !rename;
                 let receipts = receipt_by_realm(&c.price_patch_last_meta, &realm, icon_receipt);
                 let mut modes = json!({
                     "cn": refresh_zero_rename(&c.price_patch_last_meta, "cn"),
@@ -3024,15 +2874,17 @@ pub async fn patch_apply_bundle(
         } else if staged_count == 0 {
             final_ok = false;
             fail_error = Some(if zh_result.is_some() {
-                "仅汉化已写入，其他功能未匹配到可用资源。".into()
+                "其他功能未匹配到可用资源，正在撤销本次汉化，请重新体检。".into()
             } else {
                 "没有匹配到可写入的改动，未修改游戏。请检查所选功能和游戏版本。".into()
             });
         }
         let tp_note = if pre_tp_detected { "已按确认的方案写入，请在游戏内核对外部补丁效果。" } else { "" };
+        if skipped_fields.get() > 0 { price_note.push_str(&format!("保留 {} 个已有冲突字段。", skipped_fields.get())); }
+        price_note.push_str(&snap.skipped.join(""));
         let final_msg = if final_ok {
             format!(
-                "{}补丁已写入（底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项 · 词缀 {} 行 · 玩法 {} 条 · Alt 着色 {} 项 · 小地图 {} 项 · 字体 {} 项 · 图标 {} 项）。{price_note}{tp_note}",
+                "{}补丁已写入（底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项 · 词缀 {} 行 · 玩法 {} 条 · Alt 着色 {} 项 · 小地图 {} 项 · 图标 {} 项）。{font_note}{price_note}{tp_note}",
                 cls.launcher_label,
                 items_priced,
                 uniques_priced,
@@ -3041,7 +2893,6 @@ pub async fn patch_apply_bundle(
                 qol_rows_total,
                 alt_colors_patched,
                 minimap_icons_patched,
-                font_xml_patched,
                 icons_stamped
             )
         } else {
@@ -3062,12 +2913,14 @@ pub async fn patch_apply_bundle(
 
         Ok(json!({
             "ok": final_ok,
+            "can_undo": final_ok,
             "preset": format!("{:?}", preset_enum),
             "realm": realm,
             "launcher_label": cls.launcher_label,
             "third_party_detected": pre_tp_detected,
             "zh_result": zh_result,
             "apply_result": apply_result,
+            "skipped": snap.skipped,
             "stats": stats,
             "error_code": fail_code,
             "error": fail_error,
@@ -3125,22 +2978,27 @@ pub async fn patch_sync_prices_only(
         let tab_it_vp = "metadata/items/toweraugments/toweraugment.it".to_string();
 
         let ppo = &cfg_snap.price_patch_options;
-        let include_uniques = ppo
-            .get("include_uniques")
+        let record = &cfg_snap.price_patch_last_meta["icon_receipts_by_realm"][&realm];
+        let include_uniques = record.get("unique_labels").or_else(|| ppo.get("include_uniques"))
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
         let cn_zero_rename = refresh_zero_rename(&cfg_snap.price_patch_last_meta, &realm);
         let PatchPrices { price_map, thresholds, currency_cfg, hide_1c } =
             patch_prices(&market_snap, &Value::Null, ppo);
+        if let Some(reason) = patch_guard::pricing_issue(&market_snap, &realm,
+            &cfg_snap.active_league(Some(&realm)), !price_map.is_empty()) {
+            return Err(format!("{reason}，本次保留现有标价。请刷新本服行情或手动补价后重试。"));
+        }
 
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
         let snap = PatchSnapshot::read(&client, &[])?;
         if !snap.price {
             return Err("当前客户端尚未安装功能补丁，请先安装需要的标价或碑牌方案。".into());
         }
-        let record = &cfg_snap.price_patch_last_meta["icon_receipts_by_realm"][&realm];
+        let refresh_tablets = snap.tablets && record["tablet_labels"] != false;
         let mut icons = icons::refresh_targets(record, &snap.installed)?;
         let coverage = icons::attach_prices(&mut icons, true, &price_map, &thresholds, &currency_cfg, hide_1c);
+        let coverage = coverage.explain(&market_snap.items);
         let mut price_note = coverage.message();
         if !cn_zero_rename || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
         if record.is_null() {
@@ -3154,27 +3012,31 @@ pub async fn patch_sync_prices_only(
             ext_list.extend([loc_vp.clone(), en_vp.clone()]);
             if include_uniques { ext_list.extend([loc_words_vp.clone(), en_words_vp.clone()]); }
         }
-        if snap.tablets { ext_list.extend([tab_vp.clone(), tab_it_vp.clone()]); }
-        let table_outputs = ext_list.len() / 2 + if snap.tablets { 15 } else { 0 };
+        if refresh_tablets { ext_list.extend([tab_vp.clone(), tab_it_vp.clone()]); }
+        let table_outputs = ext_list.len() / 2 + if refresh_tablets { 15 } else { 0 };
         let icon_outputs = icons.len() * 2;
         ext_list.extend(icons.iter().flat_map(icons::Target::paths));
+        if snap.changed || ext_list.iter().any(|p| snap.imported.contains(p)) ||
+            (refresh_tablets && snap.imported.iter().any(|p| p.contains("/poe2lab/"))) {
+            return Err("标价资源与已有修改重叠，请使用完整方案的「兼容安装」重新分析。".into());
+        }
         if ext_list.is_empty() {
             return Err("当前为零改名模式，暂无已安装的独立碑牌或图标底价。请先启用图标底价并完整安装一次所选方案。".into());
         }
         let mut summary = if cn_zero_rename { "零改名模式，保留物品原名。".to_string() }
             else { "将增量更新物品价格标签。".to_string() };
         if !cn_zero_rename && include_uniques { summary.push_str(" 包含暗金名称。 "); }
-        if snap.tablets { summary.push_str(" 刷新独立碑牌词缀。"); }
+        if refresh_tablets { summary.push_str(" 刷新独立碑牌词缀。"); }
         summary.push_str(&price_note);
         summary.push_str(" 其余补丁路径保留。");
         let overlaps = [&loc_vp, &loc_words_vp].into_iter()
             .filter(|p| ext_list.contains(p) && snap.installed.contains(*p)).count();
         let prices = price_plan(&market_snap, &tablet_prices_json, &realm, &cfg_snap.active_league(Some(&realm)),
-            snap.tablets, &mut summary)?;
-        if let Some(preview) = snap.confirm(&client, json!(["prices", ppo, cn_zero_rename, snap.tablets, record, ext_list, prices]),
+            refresh_tablets, &mut summary)?;
+        if let Some(preview) = snap.confirm(&client, json!(["prices", ppo, cn_zero_rename, refresh_tablets, record, ext_list, prices]),
             plan_token.as_deref(), patch_guard::Impact {
                 files: table_outputs + icon_outputs,
-                overwrites: overlaps + icon_outputs + if snap.tablets { 16 } else { 0 }, ..Default::default()
+                overwrites: overlaps + icon_outputs + if refresh_tablets { 16 } else { 0 }, ..Default::default()
             }, &summary)? { return Ok(preview); }
         let work_dir = make_temp_work_dir("price_sync")?;
         let extract_dir = work_dir.path().join("extract");
@@ -3199,14 +3061,10 @@ pub async fn patch_sync_prices_only(
         // paint on a previous amount, or replace an imported icon during sync.
         icons::verify_installed(record, &icons, &extract_dir)?;
         let icon_files = icons::prepare(&client, &icons)?;
-        let updated_receipt = icons::receipt(record, &icons, &icon_files);
-        let stage = |path: &str, bytes: &[u8]| -> Result<(), String> {
-            let dst = stage_dir.join(path);
-            if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            fs::write(dst, bytes).map_err(|e| e.to_string())
-        };
+        let mut updated_receipt = icons::receipt(record, &icons, &icon_files);
+        updated_receipt["tablet_labels"] = refresh_tablets.into();
+        updated_receipt["unique_labels"] = include_uniques.into();
+        let stage = |path: &str, bytes: &[u8]| fonts::stage_builtin(&stage_dir, path, bytes);
         for (path, data) in icon_files {
             stage(&path, &data)?;
         }
@@ -3242,7 +3100,7 @@ pub async fn patch_sync_prices_only(
 
         let tab_path = extract_dir.join(tab_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
         let tab_it_path = extract_dir.join(tab_it_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if snap.tablets {
+        if refresh_tablets {
             let raw_tab = fs::read(&tab_path).map_err(|_| "读取本服碑牌词缀表失败，未写入。")?;
             let orig_tab_it = fs::read(&tab_it_path).ok();
             let per_tab = parse_tablet_prices_map(&tablet_prices_json);
@@ -3306,6 +3164,7 @@ pub async fn patch_sync_prices_only(
 
         Ok(json!({
             "ok": ok,
+            "can_undo": ok,
             "realm": realm,
             "items_priced": items_priced,
             "uniques_priced": uniques_priced,
@@ -3313,6 +3172,9 @@ pub async fn patch_sync_prices_only(
             "icons_stamped": icons.len(),
             "icons_priced": coverage.priced,
             "icons_missing_price": coverage.missing,
+            "icons_missing_keys": coverage.missing_keys,
+            "icons_hidden": coverage.hidden,
+            "icons_unmapped_quotes": coverage.unmapped,
             "icons_filtered": coverage.filtered,
             "icons_price_requested": coverage.requested,
             "tablet_prices_matched": tablet_prices_matched,
@@ -3332,10 +3194,12 @@ pub async fn patch_restore_game(
     state: State<'_, AppState>,
     game_dir: Option<String>,
     logical_only: Option<bool>,
+    undo_last: Option<bool>,
 ) -> Result<Value, String> {
     let resolved_dir = resolve_game_dir(&state, game_dir.as_deref())?;
     let exe_path = get_bundle_tool_exe()?;
     let logical = logical_only.unwrap_or(false);
+    let undo = undo_last.unwrap_or(false);
     let app_bg = app.clone();
 
     tokio::task::spawn_blocking(move || -> Result<Value, String> {
@@ -3352,18 +3216,21 @@ pub async fn patch_restore_game(
             &app_bg,
             15,
             "restore",
-            if logical { "正在执行逻辑还原（无损保留游戏更新）..." } else { "正在执行完整还原客户端..." },
+            if undo { "正在验证并撤销上次安装…" } else if logical { "正在执行逻辑还原（无损保留游戏更新）..." } else { "正在执行完整还原客户端..." },
             "running",
         );
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
-        let res = client.restore(logical, |ev| {
+        let progress = |ev: poe2lab_engines::patch_engine::PatchProgressEvent| {
             let pct = 15 + ((ev.percent as u16) * 80 / 100) as u8;
             emit_patch_progress(&app_bg, pct, "restore", "正在还原客户端资源…", "running");
-        })?;
+        };
+        let res = if undo { client.run_subcommand("undo", &[], progress)? } else { client.restore(logical, progress)? };
         let ok = res.exit_code == 0 && res.parsed_json.as_ref().is_some_and(|v| v["ok"] == true);
         let unchanged = res.parsed_json.as_ref().is_some_and(|v| v["already_original"] == true);
         let message = if !ok {
             "还原失败，请检查备份和游戏状态。"
+        } else if res.parsed_json.as_ref().is_some_and(|v| v["undone"] == true) {
+            "已撤销上次安装，资源已恢复到本次操作前的状态。"
         } else if unchanged {
             "当前未安装本工具的补丁，已清理旧记录。"
         } else if logical {
@@ -3528,6 +3395,9 @@ pub fn expedition_get_catalogs() -> Value {
         "ok": true,
         "remnants": expedition_remnant_catalog(),
         "runes": expedition_33_runes_catalog(),
+        "islands": poe2lab_engines::patch_engine::SAILING_ISLANDS.iter().map(|(id, grade, name, detail, digs)|
+            json!({"id": id, "grade": grade, "name": name, "detail": detail, "digs": digs})).collect::<Vec<_>>(),
+        "last_result": current_expedition_result(),
         "bd_avoid_presets": bd_avoid_presets
     })
 }
@@ -3541,15 +3411,13 @@ pub async fn expedition_analyze_board(
 ) -> Result<ExpeditionBoardPlan, String> {
     let plan = analyze_expedition_board(&request);
     if show_overlay.unwrap_or(false) {
-        let _ = state.hotkeys.show_overlay(&app, "expedition_overlay", false);
         let payload = json!({
             "plan": &plan,
             "rune_report": null,
             "source": "board_analyze",
             "timestamp": Utc::now().to_rfc3339()
         });
-        let _ = app.emit("expedition-result", &payload);
-        let _ = app.emit_to("expedition_overlay", "expedition-result", &payload);
+        publish_expedition(&app, &state, &payload);
     }
     Ok(plan)
 }
@@ -3575,38 +3443,56 @@ fn parse_priority_mode(raw: Option<&str>) -> ExpeditionPriorityMode {
     }
 }
 
-fn extract_vision_remnants_and_runes(resp: &Value) -> (Vec<DetectedRemnantCard>, Vec<String>) {
-    // Handle direct `{ remnants, runes }`, nested `{ data: { remnants, runes } }`,
-    // or OpenAI/Gemini `{ choices: [{ message: { content: "{...}" } }] }`
-    let content_json: Value = if resp.get("remnants").is_some() {
-        resp.clone()
-    } else if let Some(data) = resp.get("data").filter(|d| d.get("remnants").is_some()) {
-        data.clone()
-    } else if let Some(s) = resp
-        .pointer("/choices/0/message/content")
-        .or_else(|| resp.get("content"))
-        .and_then(|v| v.as_str())
-    {
-        let trimmed = s
-            .trim()
-            .trim_start_matches("```json")
-            .trim_start_matches("```")
-            .trim_end_matches("```")
-            .trim();
-        serde_json::from_str::<Value>(trimmed).unwrap_or_else(|_| json!({}))
-    } else {
-        json!({})
-    };
+#[tauri::command]
+pub async fn expedition_local_models() -> Result<Vec<String>, String> {
+    crate::price_ai::installed(&crate::price_ai::client()?).await
+}
 
-    let remnants: Vec<DetectedRemnantCard> = content_json
-        .get("remnants")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-    let runes: Vec<String> = content_json
-        .get("runes")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-    (remnants, runes)
+// A window may be created after the event. Cache only the latest derived report,
+// never the input text, recognized lines, clipboard or image, and only in memory.
+static LAST_EXPEDITION: std::sync::Mutex<Option<(std::time::Instant, Value)>> =
+    std::sync::Mutex::new(None);
+
+fn current_expedition_result() -> Option<Value> {
+    let mut saved = LAST_EXPEDITION.lock().ok()?;
+    if saved.as_ref().is_some_and(|(start, _)| start.elapsed().as_secs() >= 600) {
+        *saved = None;
+    }
+    saved.as_ref().map(|(_, report)| report.clone())
+}
+
+fn publish_expedition(app: &AppHandle, state: &AppState, result: &Value) {
+    if let Ok(mut saved) = LAST_EXPEDITION.lock() {
+        *saved = Some((std::time::Instant::now(), result.clone()));
+    }
+    let _ = state.hotkeys.show_overlay(app, "expedition_overlay", false);
+    let _ = app.emit("expedition-result", result);
+}
+
+fn extract_vision_remnants_and_runes(resp: &Value) -> Result<(Vec<DetectedRemnantCard>, Vec<String>), String> {
+    #[derive(serde::Deserialize)]
+    struct VisionData {
+        #[serde(default)]
+        remnants: Vec<DetectedRemnantCard>,
+        #[serde(default)]
+        runes: Vec<String>,
+    }
+    let text = resp.pointer("/message/content").and_then(Value::as_str).unwrap_or_default();
+    let data: VisionData = serde_json::from_str(text)
+        .map_err(|_| "本机模型返回的词条格式异常，请核对模型或改用粘贴文本。")?;
+    let mut cards = data.remnants;
+    for (index, card) in cards.iter_mut().enumerate() {
+        // Discard untrusted IDs/coordinates. No synthesized screen positions.
+        card.id = format!("R{}", index + 1);
+        card.x = 0; card.y = 0; card.w = 0; card.h = 0;
+    }
+    Ok((cards, data.runes))
+}
+
+fn expedition_model(prefer: Option<bool>, confirmed: Option<bool>, model: Option<String>) -> Result<Option<String>, String> {
+    if !prefer.unwrap_or(false) { return Ok(None); }
+    if confirmed != Some(true) { return Err("请先确认本次主屏截图。".into()); }
+    model.filter(|m| !m.trim().is_empty()).map(Some).ok_or_else(|| "请先选择本机视觉模型。".into())
 }
 
 #[tauri::command]
@@ -3617,130 +3503,57 @@ pub async fn expedition_scan_screen(
     priority_mode: Option<String>,
     prefer_ai: Option<bool>,
     fallback_text: Option<String>,
+    model: Option<String>,
+    confirmed: Option<bool>,
+    island_id: Option<String>,
+    logbook_dig_sites: Option<u8>,
+    manual_runes: Option<Vec<String>>,
 ) -> Result<Value, String> {
-    let cfg = state.cfg.get();
-    let avoid_tags = bd_avoid_tags.unwrap_or_else(|| cfg.expedition_bd_avoid.clone());
-    let mode_enum = parse_priority_mode(priority_mode.as_deref());
-    let want_ai = prefer_ai.unwrap_or(true);
-
-    // 1) Pure Rust Win32 GDI screen capture in blocking pool
-    let png_res = tokio::task::spawn_blocking(|| capture_screen_png_bytes(None))
-        .await
-        .map_err(|e| format!("截屏线程异常：{e}"))?;
-
-    let mut remnants: Vec<DetectedRemnantCard> = Vec::new();
-    let mut detected_runes: Vec<String> = Vec::new();
-    let mut scan_mode = "offline_guidance";
-    let mut guidance = String::new();
-    let mut screenshot_bytes = 0usize;
-
-    if let Ok(png_bytes) = png_res {
-        screenshot_bytes = png_bytes.len();
-        let token = cfg.auth_token.trim().to_string();
-        if want_ai && !token.is_empty() {
-            let vision_payload =
-                build_expedition_vision_payload(&png_bytes, &avoid_tags, "gemini-2.5-flash");
-            let url = format!(
-                "{}/api/workshop/vision/scan",
-                cfg.server_url.trim_end_matches('/')
-            );
-            let resp = state
-                .auth
-                .http()
-                .post(&url)
-                .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
-                .header(reqwest::header::ACCEPT, "application/json")
-                .json(&json!({
-                    "scene": "expedition",
-                    "bd_avoid_tags": avoid_tags,
-                    "vision_payload": vision_payload
-                }))
-                .send()
-                .await;
-
-            match resp {
-                Ok(r) if r.status().is_success() => {
-                    if let Ok(body) = r.json::<Value>().await {
-                        let (r_cards, r_runes) = extract_vision_remnants_and_runes(&body);
-                        if !r_cards.is_empty() || !r_runes.is_empty() {
-                            remnants = r_cards;
-                            detected_runes = r_runes;
-                            scan_mode = "cloud_vision_ai";
-                        } else {
-                            guidance = "云端视觉暂未识别到清晰遗物词条，可拉近镜头或粘贴词条文本进行离线分析。".to_string();
-                        }
-                    }
-                }
-                Ok(r) => {
-                    guidance = format!(
-                        "云端视觉接口返回状态 {}，已自动切换至本地离线分析模式。",
-                        r.status().as_u16()
-                    );
-                }
-                Err(_) => {
-                    guidance = "云端视觉服务暂不可达，已切换至本地离线解析模式。".to_string();
-                }
-            }
-        } else if want_ai && token.is_empty() {
-            guidance = "当前未登录流放实验室账号，可登录开启 AI 一键全屏视觉识别，或直接在下方勾选/粘贴遗物词条离线计算！".to_string();
+    let avoid_tags = bd_avoid_tags.unwrap_or_else(|| state.cfg.get().expedition_bd_avoid.clone());
+    let model = expedition_model(prefer_ai, confirmed, model)?;
+    let (remnants, mut runes, mode) = if let Some(model) = model {
+        let client = crate::price_ai::client()?;
+        if !crate::price_ai::installed(&client).await?.contains(&model) {
+            return Err("本机模型不可用，请重新选择并确认。".into());
         }
+        let body = tokio::task::spawn_blocking(move || {
+            let png = capture_screen_png_bytes(None)?;
+            Ok::<_, String>(build_expedition_vision_payload(&png, &model))
+        }).await.map_err(|_| "主屏截图任务失败。")??;
+        let response = client.post(crate::price_ai::CHAT).json(&body).send().await
+            .map_err(|_| "本机视觉模型未响应，请检查模型是否支持图片，或使用粘贴文本。")?;
+        let (cards, runes) = extract_vision_remnants_and_runes(&crate::price_ai::read_json(response).await?)?;
+        if cards.is_empty() && runes.is_empty() {
+            return Err("本机模型未识别到遗迹或符文，请检查画面或粘贴文本。".into());
+        }
+        (cards, runes, "local_vision")
     } else {
-        guidance = "未能捕获游戏画面（请确保游戏为无边框窗口化），可直接使用离线文本/勾选分析。".to_string();
+        let text = fallback_text.unwrap_or_default();
+        if text.chars().count() > 12000 { return Err("请分批粘贴，每次至多 12000 字。".into()); }
+        let parsed = parse_expedition_ocr_text(&text);
+        (parsed.remnant_cards, parsed.detected_rune_keys, "offline_text")
+    };
+    if runes.is_empty() { runes = manual_runes.unwrap_or_default(); }
+    if remnants.is_empty() && runes.is_empty() { return Err("请粘贴遗迹词条或选择符文。".into()); }
+    if remnants.len() > 64 || remnants.iter().any(|r| r.lines.len() > 32 || r.lines.iter().any(|t| t.len() > 2048))
+        || runes.len() > 100 || runes.iter().any(|s| s.len() > 128) {
+        return Err("识别内容过多，请分批分析。".into());
     }
-
-    // 2) Offline text fallback (caller-provided or clipboard text)
-    if remnants.is_empty() && detected_runes.is_empty() {
-        let offline_src = fallback_text.filter(|s| !s.trim().is_empty()).or_else(|| {
-            arboard::Clipboard::new()
-                .ok()
-                .and_then(|mut cb| cb.get_text().ok())
-                .filter(|txt| {
-                    txt.contains("免疫")
-                        || txt.contains("宝箱")
-                        || txt.contains("符文")
-                        || txt.contains("日志")
-                        || txt.to_ascii_lowercase().contains("runic")
-                        || txt.to_ascii_lowercase().contains("immune to")
-                })
-        });
-        if let Some(txt) = offline_src {
-            let parsed = parse_expedition_ocr_text(&txt);
-            remnants = parsed.remnant_cards;
-            detected_runes = parsed.detected_rune_keys;
-            if !remnants.is_empty() || !detected_runes.is_empty() {
-                scan_mode = "offline_text";
-                guidance = "已通过本地纯 Rust 离线解析器完成遗物与符文识别！".to_string();
-            }
-        }
-    }
-
-    let plan = analyze_expedition_board(&ExpeditionBoardRequest {
+    let mut plan = analyze_expedition_board(&ExpeditionBoardRequest {
         remnants,
         bd_avoid_tags: avoid_tags,
-        priority_mode: mode_enum,
+        priority_mode: parse_priority_mode(priority_mode.as_deref()),
     });
+    if mode == "local_vision" { plan.warnings.insert(0, "本机识图可能遗漏或误读，请对照原画面。".into()); }
     let rune_report = optimize_expedition_runes(&RuneAdvisorRequest {
-        runes: detected_runes.clone(),
-        logbook_dig_sites: None,
-        island_id: None,
+        runes, logbook_dig_sites, island_id,
     });
-
-    // Open transparent expedition overlay & broadcast result
-    let _ = state.hotkeys.show_overlay(&app, "expedition_overlay", false);
-    let result_payload = json!({
-        "ok": true,
-        "mode": scan_mode,
-        "screenshot_bytes": screenshot_bytes,
-        "plan": plan,
-        "rune_report": rune_report,
-        "detected_runes": detected_runes,
-        "guidance": guidance,
-        "timestamp": Utc::now().to_rfc3339()
+    let result = json!({
+        "ok": true, "mode": mode, "plan": plan, "rune_report": rune_report,
+        "timestamp": Utc::now().to_rfc3339(),
     });
-    let _ = app.emit("expedition-result", &result_payload);
-    let _ = app.emit_to("expedition_overlay", "expedition-result", &result_payload);
-
-    Ok(result_payload)
+    publish_expedition(&app, &state, &result);
+    Ok(result)
 }
 
 // ============================================================================
@@ -3770,6 +3583,10 @@ struct CompactAffixMod {
     en: String,
     #[serde(default)]
     lv: u16,
+    #[serde(default)]
+    t: Value,
+    #[serde(default)]
+    tt: Value,
     #[serde(default)]
     n: String,
     #[serde(default = "default_compact_weight")]
@@ -3886,6 +3703,7 @@ fn load_affix_catalog_state() -> AffixCatalogState {
                             affix_type,
                             name: m.n,
                             level: m.lv,
+                            tier_rank: catalog_tier_rank(&m.t, &m.tt),
                             text,
                             mod_family,
                             weight: m.w.max(1),
@@ -4201,6 +4019,35 @@ mod tests {
     }
 
     #[test]
+    fn gear_tint_respects_saved_opt_out_legacy_profiles_and_preset_modes() {
+        use PatchPresetBundle::*;
+        let setup = |preset, opts: Value, saved: Value| {
+            let mut cfg = get_patch_preset_config(preset);
+            configure_csd(&mut cfg.csd_config, &opts, &saved);
+            let realm = if preset == CnZeroRenameV3 { "cn" } else { "global" };
+            enforce_preset(&mut cfg, preset, realm).unwrap();
+            cfg.csd_config
+        };
+        let empty = json!({});
+        let legacy = json!({"include_affix_tiers": true});
+        let on = json!({"include_gear_t1_t3": true, "csd_mode": "color_and_tag"});
+        assert!(setup(StandardFull, json!({"csd_config":{"palette":"sunset"}}), empty.clone()).enable_gear_t1_t3);
+        assert!(setup(Custom, empty.clone(), legacy.clone()).enable_gear_t1_t3);
+        for disabled in [
+            json!({"include_gear_t1_t3":false, "include_affix_tiers":true}),
+            json!({"enable_gear_t1_t3":false, "include_affix_tiers":true}),
+            json!({"csd_config":{"enable_gear_t1_t3":false}, "include_affix_tiers":true}),
+            json!({"include_affix_tiers":false}),
+        ] {
+            assert!(!setup(StandardFull, empty.clone(), disabled.clone()).enable_gear_t1_t3);
+            assert!(setup(Custom, on.clone(), disabled).enable_gear_t1_t3);
+        }
+        let cn = setup(CnZeroRenameV3, on.clone(), legacy.clone());
+        assert!(cn.enable_gear_t1_t3 && cn.mode == CsdColorMode::ValueOnly);
+        assert!(!setup(ZhOnly, on, legacy).enable_gear_t1_t3);
+    }
+
+    #[test]
     fn workshop_preserves_legacy_defaults_and_supports_selective_overrides() {
         let opts = json!({"include_map_hazards":false, "enable_reward_alerts":true,
             "csd_palette":"sunset", "custom_affix_rules":[],
@@ -4214,6 +4061,28 @@ mod tests {
         assert!(csd.custom_affix_rules.is_empty());
         let prices = parse_price_currency_config(&opts, &Value::Null);
         assert_eq!((prices.marker.as_str(), prices.label_c.as_str(), prices.style.as_str()), ("tier", "混", "suffix"));
+    }
+
+    #[test]
+    fn compact_affix_catalog_keeps_original_ranks_after_level_filtering() {
+        let res = affix_query_sync(AffixQuery {
+            category: Some("Bows".into()),
+            max_ilvl: Some(46),
+            ..AffixQuery::default()
+        });
+        let physical = |side: &str| {
+            res.families
+                .iter()
+                .find(|f| f.affix_type == side && f.mod_family == "LocalPhysicalDamagePercent")
+                .unwrap()
+        };
+        let prefix = physical("prefix");
+        assert_eq!(prefix.family_id, "Bows::prefix::LocalPhysicalDamagePercent");
+        assert_eq!(
+            prefix.tiers.iter().map(|t| t.tier_rank).collect::<Vec<_>>(),
+            [4, 5, 6, 7, 8]
+        );
+        assert_eq!(physical("corrupted").tiers[0].tier_rank, 0);
     }
 
     #[test]
@@ -4302,9 +4171,28 @@ mod tests {
     }
 
     #[test]
+    fn expedition_text_never_selects_capture_and_model_reports_are_derived() {
+        assert_eq!(expedition_model(None, None, None).unwrap(), None);
+        assert_eq!(expedition_model(Some(false), Some(true), Some("local".into())).unwrap(), None);
+        assert!(expedition_model(Some(true), None, Some("local".into())).is_err());
+        assert!(expedition_model(Some(true), Some(true), None).is_err());
+        assert_eq!(expedition_model(Some(true), Some(true), Some("local".into())).unwrap().as_deref(), Some("local"));
+        let payload = json!({
+            "remnants": [{"lines": ["怪物免疫火焰伤害"]}, {"id":"arbitrary", "lines":["复制符文怪物"], "x":100}],
+            "runes": ["力量符文"],
+        });
+        let (cards, runes) = extract_vision_remnants_and_runes(&json!({"message":{"content":payload.to_string()}})).unwrap();
+        assert_eq!(cards[0].id, "R1");
+        assert_eq!(cards[1].id, "R2");
+        assert_eq!(cards[1].x, 0);
+        assert_eq!(runes, ["力量符文"]);
+        assert!(extract_vision_remnants_and_runes(&json!({"message":{"content":"not a list"}})).is_err());
+    }
+
+    #[test]
     fn presets_and_expedition_catalogs_return_complete_payloads() {
         let vfx = vfx_get_presets();
-        assert_eq!(vfx["bd_presets"].as_array().unwrap().len(), 8);
+        assert_eq!(vfx["bd_presets"].as_array().unwrap().len(), 16);
 
         let patch = patch_get_presets();
         assert_eq!(patch["presets"].as_array().unwrap().len(), 4);
@@ -4312,6 +4200,7 @@ mod tests {
         assert_eq!(patch["short_commands"].as_array().unwrap().len(), 12);
 
         let exp = expedition_get_catalogs();
+        assert_eq!(exp["islands"].as_array().unwrap().len(), 20);
         assert_eq!(exp["runes"].as_array().unwrap().len(), 33);
         assert!(exp["remnants"].as_array().unwrap().len() >= 20);
         assert!(!exp["bd_avoid_presets"].as_array().unwrap().is_empty());

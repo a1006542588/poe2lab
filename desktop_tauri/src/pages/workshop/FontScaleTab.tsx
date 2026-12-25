@@ -15,7 +15,7 @@ export function FontScaleTab() {
   const fontCfg = config?.custom_font || {
     mode: 'preset',
     preset_id: 'chill_round_m',
-    family_name: '寒蝉全圆体',
+    family_name: '寒蝉半圆体',
     local_path: '',
     ui_scale: 1.0,
     tooltip_scale: 1.0,
@@ -23,7 +23,7 @@ export function FontScaleTab() {
     line_spacing: 1.2,
     pseudo_sc: false,
   };
-  const quadScale = (fontCfg as any).quad_stash_scale ?? 1.0;
+  const quadScale = fontCfg.quad_stash_scale ?? 1.0;
 
   useEffect(() => {
     let mounted = true;
@@ -76,7 +76,7 @@ export function FontScaleTab() {
           <div>
             <h3 class="panel-title">内置开源字体与 Windows 本机字体选择</h3>
             <p class="panel-sub">
-              内置 SIL OFL 开源「寒蝉半圆体」，也可直接挑选本机任意系统字体或本地 `.ttf/.otf` 文件，自动校验字形与聊天图标比例。
+              可选择内置、系统或本地字体进行体检。为避免游戏启动报错，自选字体仅保存设置，安装时沿用游戏或汉化字体。
             </p>
           </div>
           <button type="button" class="btn btn-cyan" onClick={browseLocalFont}>
@@ -164,7 +164,7 @@ export function FontScaleTab() {
               checked={Boolean(fontCfg.pseudo_sc)}
               onChange={(v) => updateFont({ pseudo_sc: v })}
               label="万能动态繁转简（cmap 字形重映射）"
-              hint="在国际服繁体模式下，直接将任何自选字体的繁体码位映射为简体字形并重算 OpenType 校验和"
+              hint="仅保存偏好。需要简体中文时，请在国际服安装方案中选择简体汉化。"
             />
           </div>
         </div>
@@ -175,12 +175,12 @@ export function FontScaleTab() {
         <div class="panel-head">
           <div>
             <h3 class="panel-title">游戏内 UI / 悬浮窗 / 四倍仓字号缩放与行距</h3>
-            <p class="panel-sub">无损修改 uisettings.xml，完整保留 WeGame 过滤色、词缀配色与下拉框配置。</p>
+            <p class="panel-sub">当前版本仅保存字号和行距偏好，功能补丁保留游戏和汉化的界面配置。</p>
           </div>
           <button
             type="button"
             class="btn btn-primary"
-            onClick={() => pushToast('字体与 UI 缩放配置已保存，下次应用补丁时将自动写入！', 'ok')}
+            onClick={() => pushToast('已保留字体与缩放偏好，安装时仍使用兼容字体。', 'ok')}
           >
             保存字体配置
           </button>

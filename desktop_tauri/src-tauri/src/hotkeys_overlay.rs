@@ -13,6 +13,13 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+mod foreground;
+mod routing;
+#[cfg(windows)]
+mod system_keys;
+#[cfg(windows)]
+mod item_copy;
+
 // ============================================================================
 // Exact C ABI matching `overlay_desktop/hotkey_hook_rs/src/lib.rs`
 // ============================================================================
@@ -97,10 +104,14 @@ pub struct HotkeyTriggeredPayload {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PriceCheckRequestPayload {
+    #[serde(default)]
+    pub request_id: u64,
     pub raw_text: String,
     pub cursor_x: i32,
     pub cursor_y: i32,
     pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// All 6 native overlay window labels managed by `hotkeys_overlay.rs`.
@@ -224,40 +235,37 @@ pub fn parse_hotkey_combo(combo: &str) -> Option<(u32, u32, String)> {
     let mut vk = 0u32;
     let mut key_label = String::new();
 
-    for part in raw.split('+').map(str::trim).filter(|p| !p.is_empty()) {
+    for part in raw.split('+').map(str::trim) {
+        if vk != 0 || part.is_empty() { return None; }
         let up = part.to_uppercase();
         match up.as_str() {
             "CTRL" | "CONTROL" => {
-                if (mods & MOD_CONTROL) == 0 {
-                    mods |= MOD_CONTROL;
-                    norm_mods.push("Ctrl");
-                }
+                if mods & MOD_CONTROL != 0 { return None; }
+                mods |= MOD_CONTROL;
+                norm_mods.push("Ctrl");
             }
             "ALT" | "MENU" => {
-                if (mods & MOD_ALT) == 0 {
-                    mods |= MOD_ALT;
-                    norm_mods.push("Alt");
-                }
+                if mods & MOD_ALT != 0 { return None; }
+                mods |= MOD_ALT;
+                norm_mods.push("Alt");
             }
             "SHIFT" => {
-                if (mods & MOD_SHIFT) == 0 {
-                    mods |= MOD_SHIFT;
-                    norm_mods.push("Shift");
-                }
+                if mods & MOD_SHIFT != 0 { return None; }
+                mods |= MOD_SHIFT;
+                norm_mods.push("Shift");
             }
-            "WIN" | "META" | "SUPER" => {
-                if (mods & MOD_WIN) == 0 {
-                    mods |= MOD_WIN;
-                    norm_mods.push("Win");
-                }
-            }
+            "WIN" | "META" | "SUPER" => return None,
             other => {
                 vk = key_name_to_vk(other)?;
                 key_label = other.to_string();
             }
         }
     }
-    if vk == 0 {
+    if vk == 0 || mods & MOD_WIN != 0 || vk == 0x7b
+        || (mods == 0 && !(0x70..=0x7a).contains(&vk))
+        || (mods == MOD_CONTROL && matches!(vk, 0x43 | 0x56))
+        || (mods & MOD_ALT != 0 && matches!(vk, 0x09 | 0x73))
+    {
         return None;
     }
     let mut parts: Vec<String> = norm_mods.into_iter().map(String::from).collect();
@@ -273,6 +281,7 @@ fn key_name_to_vk(up: &str) -> Option<u32> {
         }
     }
     if let Some(rest) = up.strip_prefix('F') {
+        if rest.starts_with('0') { return None; }
         if let Ok(n) = rest.parse::<u32>() {
             if (1..=12).contains(&n) {
                 return Some(0x6F + n);
@@ -318,21 +327,15 @@ fn hk_id_to_action(hk_id: u32) -> &'static str {
 
 fn build_hotkey_entries(hotkeys: &HashMap<String, String>) -> Vec<HotkeyEntryC> {
     let defs: &[(u32, &str, &str, u32, u32)] = &[
-        (HK_PRICE_CHECK, "price_check", "Ctrl+D", CTX_GAME | CTX_FLOATING_TOOL, FLAG_ALLOW_EXTRA_ALT),
+        (HK_PRICE_CHECK, "price_check", "Ctrl+D", CTX_GAME, FLAG_ALLOW_EXTRA_ALT),
         (HK_MARKET_SEARCH, "market_search", "Alt+S", CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, 0),
         (HK_WATCHLIST_TOGGLE, "watchlist_toggle", "Alt+M", CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, 0),
         (HK_EXPEDITION_OVERLAY, "expedition_overlay", "Alt+F", CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, 0),
-        (HK_GROUND_SCAN, "ground_scan", "Alt+G", CTX_GAME | CTX_FLOATING_TOOL, 0),
-        (HK_SNIP_APPRAISE, "snip_appraise", "Alt+X", CTX_GAME | CTX_FLOATING_TOOL, 0),
         (HK_MAP_HUD, "map_hud", "Alt+H", CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, 0),
-        (HK_COMPARE_GEAR, "compare_gear", "Alt+E", CTX_GAME | CTX_FLOATING_TOOL, 0),
-        (HK_CAMPAIGN, "campaign", "Alt+C", CTX_GAME | CTX_FLOATING_TOOL, 0),
-        (HK_STASH_SCAN, "stash_scan", "Alt+V", CTX_GAME | CTX_FLOATING_TOOL, 0),
+        (HK_STASH_SCAN, "stash_scan", "Alt+V", CTX_GAME, 0),
         (HK_HUD_LOCK, "hud_lock", "Alt+L", CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, 0),
-        (HK_BAG_OVERLAY, "bag_overlay", "Alt+B", CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, 0),
-        (HK_BAG_LIST_NEXT, "bag_list_next", "F2", CTX_GAME | CTX_FLOATING_TOOL, 0),
-        (HK_HIDEOUT, "hideout", "F5", CTX_GAME | CTX_FLOATING_TOOL, 0),
-        (HK_RELOAD_FILTER, "reload_filter", "F6", CTX_GAME | CTX_FLOATING_TOOL, 0),
+        (HK_HIDEOUT, "hideout", "F5", CTX_GAME, 0),
+        (HK_RELOAD_FILTER, "reload_filter", "F6", CTX_GAME, 0),
         (HK_TOGGLE_SHOW, "toggle_show", "F9", CTX_GAME | CTX_FLOATING_TOOL | CTX_OVERLAY_UI, 0),
     ];
 
@@ -345,11 +348,45 @@ fn build_hotkey_entries(hotkeys: &HashMap<String, String>) -> Vec<HotkeyEntryC> 
                 mods,
                 vk,
                 scope_mask: scope,
-                flags,
+                // Match the system backend: the Alt-inspection alias belongs
+                // only to the default Ctrl+D, not to user-defined shortcuts.
+                flags: if mods == MOD_CONTROL && vk == b'D' as u32 { flags } else { 0 },
             });
         }
     }
     out
+}
+
+// Allow one broken legacy shortcut to be repaired without blocking edits to others.
+pub(crate) fn validate_changed_bindings(
+    old: &HashMap<String, String>, new: &HashMap<String, String>,
+) -> Result<(), String> {
+    let active = build_hotkey_entries(new);
+    for item in build_hotkey_entries(&HashMap::new()) {
+        let key = hk_id_to_action(item.hk_id);
+        let Some(value) = new.get(key).filter(|v| old.get(key) != Some(*v)) else { continue };
+        if matches!(value.trim().to_lowercase().as_str(), "" | "none" | "off" | "disabled" | "禁用") {
+            continue;
+        }
+        let (mods, vk, label) = parse_hotkey_combo(value)
+            .ok_or_else(|| "快捷键格式不正确或为系统保留组合，请换一个组合。".to_owned())?;
+        if active.iter().any(|other| other.hk_id != item.hk_id && other.mods == mods && other.vk == vk) {
+            return Err(format!("{label} 已分配给其他功能，请换一个组合。"));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn hotkey_self_check() -> bool {
+    let saved = crate::config::default_hotkeys();
+    let mut conflict = saved.clone();
+    conflict.insert("stash_scan".into(), "Control+D".into());
+    let entries = build_hotkey_entries(&saved);
+    entries.len() == 10
+        && entries.iter().all(|e| e.scope_mask & CTX_GAME != 0)
+        && validate_changed_bindings(&saved, &conflict).is_err()
+        && ["Ctrl+C", "Ctrl+V", "Alt+F4", "Win+D", "F12"].iter()
+            .all(|combo| parse_hotkey_combo(combo).is_none())
 }
 
 // ============================================================================
@@ -421,9 +458,9 @@ pub mod win32 {
         KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
-        GetWindowLongPtrW, GetWindowTextW, SetLayeredWindowAttributes, SetWindowLongPtrW,
-        SetWindowPos, GA_ROOT, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SM_CXSCREEN, SM_CYSCREEN,
+        GetCursorPos, GetForegroundWindow, GetSystemMetrics,
+        GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW,
+        SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SM_CXSCREEN, SM_CYSCREEN,
         SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_LAYERED,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
@@ -537,87 +574,35 @@ pub mod win32 {
         }
     }
 
-    /// Strict check: is PoE2 (`POEWindowClass`, not PoE1) currently the foreground window?
-    pub fn is_poe2_foreground() -> bool {
-        unsafe {
-            let fg = GetForegroundWindow();
-            if fg.0.is_null() {
-                return false;
-            }
-            let anc = GetAncestor(fg, GA_ROOT);
-            let root = if !anc.0.is_null() { anc } else { fg };
-            let mut cls_buf = [0u16; 128];
-            let cls_len = GetClassNameW(root, &mut cls_buf);
-            if cls_len <= 0 {
-                return false;
-            }
-            let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
-            if cls != "POEWindowClass" {
-                return false;
-            }
-            let mut title_buf = [0u16; 256];
-            let tlen = GetWindowTextW(root, &mut title_buf);
-            let title_low = if tlen > 0 {
-                String::from_utf16_lossy(&title_buf[..tlen as usize]).trim().to_lowercase()
-            } else {
-                String::new()
-            };
-            // Reject PoE1
-            title_low != "path of exile" && title_low != "流放之路"
-        }
-    }
+    pub fn is_poe2_foreground() -> bool { foreground::game_window().is_some() }
 
     pub fn get_foreground_hwnd_usize() -> usize {
         unsafe { GetForegroundWindow().0 as usize }
     }
 
-    fn send_key(vk: u16, is_up: bool) {
-        unsafe {
-            let scan = (MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) & 0xFFFF) as u16;
-            let flags = if is_up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
-            let inp = INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VIRTUAL_KEY(vk),
-                        wScan: scan,
-                        dwFlags: flags,
-                        time: 0,
-                        dwExtraInfo: POE2LAB_EXTRA_INFO,
-                    },
-                },
-            };
-            let _ = SendInput(&[inp], std::mem::size_of::<INPUT>() as i32);
-        }
-    }
-
-    fn is_vk_down(vk: i32) -> bool {
+    pub(super) fn held(vk: i32) -> bool {
         unsafe { GetAsyncKeyState(vk) < 0 }
     }
 
-    fn release_modifiers() {
-        for vk in [0xA4u16, 0xA5, 0x12, 0xA0, 0xA1, 0x10, 0xA2, 0xA3, 0x11] {
-            if is_vk_down(vk as i32) {
-                send_key(vk, true);
-            }
+    // One contiguous input sequence. Never release modifiers held by the user.
+    pub(super) fn send_keys(hwnd: usize, keys: &[(u16, bool)]) -> Result<(), String> {
+        let events: Vec<_> = keys.iter().map(|&(vk, up)| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                wScan: unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0, dwExtraInfo: POE2LAB_EXTRA_INFO,
+            } },
+        }).collect();
+        if foreground::game_window() != Some(hwnd) {
+            return Err("游戏已失去焦点，已停止操作。".into());
         }
-        std::thread::sleep(Duration::from_millis(22));
-    }
-
-    fn tap_key(vk: u16) {
-        send_key(vk, false);
-        std::thread::sleep(Duration::from_millis(28));
-        send_key(vk, true);
-    }
-
-    fn send_chord(mod_vk: u16, key_vk: u16) {
-        send_key(mod_vk, false);
-        std::thread::sleep(Duration::from_millis(24));
-        send_key(key_vk, false);
-        std::thread::sleep(Duration::from_millis(32));
-        send_key(key_vk, true);
-        std::thread::sleep(Duration::from_millis(20));
-        send_key(mod_vk, true);
+        let sent = unsafe { SendInput(&events, std::mem::size_of::<INPUT>() as i32) };
+        if sent != events.len() as u32 {
+            return Err("Windows 未完整发送按键，请检查游戏和工具的权限级别。".into());
+        }
+        Ok(())
     }
 
     /// Compliant single-action chat command sender (strictly PoE2 foreground only!).
@@ -645,72 +630,31 @@ pub mod win32 {
         if !is_safe_slash && !is_safe_whisper {
             return Err(format!("指令 `{clean}` 不在安全白名单内"));
         }
-        if !is_poe2_foreground() {
-            return Err("当前前台并非《流放之路 2》游戏窗口，已安全跳过发送".to_string());
+        let hwnd = foreground::game_window().ok_or("当前前台不是游戏，已跳过发送。")?;
+        if foreground::higher_integrity(hwnd) == Some(true) {
+            return Err("游戏权限较高，请在游戏中手动输入指令，或以相同权限运行。".into());
         }
-
-        let mut clip = arboard::Clipboard::new().map_err(|e| format!("无法访问剪贴板：{e}"))?;
+        item_copy::wait_released(hwnd, false)?;
+        let mut clip = arboard::Clipboard::new().map_err(|_| "剪贴板访问失败")?;
         let prev = clip.get_text().ok();
-        clip.set_text(clean.clone()).map_err(|e| format!("写入剪贴板失败：{e}"))?;
-
-        release_modifiers();
-        tap_key(0x0D); // Enter
-        std::thread::sleep(Duration::from_millis(65));
-        send_chord(0xA2, 0x56); // LControl + V
-        std::thread::sleep(Duration::from_millis(55));
-        tap_key(0x0D); // Enter
-        std::thread::sleep(Duration::from_millis(75));
-
-        if let Some(old) = prev {
-            let _ = clip.set_text(old);
+        clip.set_text(clean.clone()).map_err(|_| "写入剪贴板失败")?;
+        let own_sequence = item_copy::sequence();
+        let send = (|| -> Result<(), String> {
+            send_keys(hwnd, &[(0x0d,false),(0x0d,true)])?;
+            std::thread::sleep(Duration::from_millis(65));
+            if item_copy::sequence() != own_sequence { return Err("剪贴板已变化，已停止发送。".into()); }
+            send_keys(hwnd, &[(0xa2,false),(0x56,false),(0x56,true),(0xa2,true)])?;
+            std::thread::sleep(Duration::from_millis(55));
+            if item_copy::sequence() != own_sequence { return Err("剪贴板已变化，已停止发送。".into()); }
+            send_keys(hwnd, &[(0x0d,false),(0x0d,true)])?;
+            std::thread::sleep(Duration::from_millis(75));
+            Ok(())
+        })();
+        if item_copy::sequence() == own_sequence {
+            if let Some(old) = prev { let _ = clip.set_text(old); }
         }
+        send?;
         Ok(format!("已向游戏发送官方指令：{clean}"))
-    }
-
-    /// Captures hovered PoE2 item text via hardware-scancode Ctrl+C (tagged with `POE2LAB_EXTRA_INFO`).
-    pub fn capture_hovered_item() -> Option<String> {
-        let mut clip = arboard::Clipboard::new().ok()?;
-        let prev = clip.get_text().ok();
-        let sentinel = "__POE2LAB_CAPTURE_SENTINEL__";
-        let _ = clip.set_text(sentinel.to_string());
-
-        // Release Shift if held; ensure Ctrl+C fires cleanly
-        for vk in [0xA0u16, 0xA1, 0x10] {
-            if is_vk_down(vk as i32) {
-                send_key(vk, true);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(16));
-        send_chord(0xA2, 0x43); // LControl + C
-
-        for _ in 0..8 {
-            std::thread::sleep(Duration::from_millis(32));
-            if let Ok(cur) = clip.get_text() {
-                if !cur.is_empty() && cur != sentinel {
-                    return Some(cur);
-                }
-            }
-        }
-
-        // Second pass with all modifiers released
-        release_modifiers();
-        send_chord(0xA2, 0x43);
-        for _ in 0..7 {
-            std::thread::sleep(Duration::from_millis(32));
-            if let Ok(cur) = clip.get_text() {
-                if !cur.is_empty() && cur != sentinel {
-                    return Some(cur);
-                }
-            }
-        }
-
-        // Restore previous clipboard if nothing hovered
-        if let Some(old) = prev {
-            if old != sentinel {
-                let _ = clip.set_text(old);
-            }
-        }
-        None
     }
 }
 
@@ -728,7 +672,7 @@ pub mod win32 {
     pub fn send_poe2_chat_command(_cmd: &str) -> Result<String, String> {
         Err("仅支持 Windows 平台".to_string())
     }
-    pub fn capture_hovered_item() -> Option<String> { None }
+
 }
 
 // ============================================================================
@@ -812,7 +756,8 @@ pub struct HotkeyOverlayManager {
     /// so two threads can never race creating the same WebView2 overlay window.
     overlay_op_lock: Arc<Mutex<()>>,
     /// Cached list of own window HWNDs so `is_own_window_foreground` does ZERO main-thread IPC.
-    own_hwnds: Arc<RwLock<Vec<usize>>>,
+    own_hwnds: Arc<RwLock<HashMap<usize, u32>>>,
+    route: Arc<routing::State>,
 }
 
 impl HotkeyOverlayManager {
@@ -825,7 +770,8 @@ impl HotkeyOverlayManager {
             click_through_state: Arc::new(Mutex::new(HashMap::new())),
             last_price_check: Arc::new(Mutex::new(None)),
             overlay_op_lock: Arc::new(Mutex::new(())),
-            own_hwnds: Arc::new(RwLock::new(Vec::new())),
+            own_hwnds: Arc::new(RwLock::new(HashMap::new())),
+            route: Arc::default(),
         }
     }
 
@@ -858,43 +804,12 @@ impl HotkeyOverlayManager {
             return;
         }
 
-        // Load native hook DLL
         if let Ok((native, path)) = NativeHookDll::load() {
-            let arc_dll = Arc::new(native);
-            *self.dll.write().unwrap_or_else(|e| e.into_inner()) = Some(arc_dll.clone());
+            *self.dll.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(native));
             *self.dll_path.write().unwrap_or_else(|e| e.into_inner()) = path;
-
-            let c = self.cfg.get();
-            let entries = build_hotkey_entries(&c.hotkeys);
-            unsafe {
-                (arc_dll.set_enabled)(if c.hotkeys_enabled { 1 } else { 0 });
-                (arc_dll.set_game_only)(if c.hotkeys_game_only { 1 } else { 0 });
-                (arc_dll.set_hotkeys)(entries.as_ptr(), entries.len() as u32);
-                (arc_dll.start)();
-            }
-            self.sync_own_windows(&app);
-
-            // Spawn blocking event poller thread
-            let mgr = self.clone();
-            let app_poll = app.clone();
-            let running = self.running.clone();
-            std::thread::Builder::new()
-                .name("poe2-hotkey-dispatcher".to_string())
-                .spawn(move || {
-                    let mut evt = HotkeyEventC::default();
-                    while running.load(Ordering::Acquire) {
-                        let rc = unsafe { (arc_dll.poll_event)(&mut evt, 250) };
-                        if rc == 1 {
-                            mgr.handle_hotkey_event(&app_poll, evt);
-                        } else if rc < 0 {
-                            std::thread::sleep(Duration::from_millis(200));
-                        }
-                    }
-                })
-                .ok();
         }
-        // Always cache main/overlay HWNDs even if DLL wasn't present
         self.sync_own_windows(&app);
+        self.start_input(app.clone());
 
         // Start lightweight foreground monitor for `ticker_overlay` only-in-game visibility
         let mgr_fg = self.clone();
@@ -933,35 +848,19 @@ impl HotkeyOverlayManager {
 
     pub fn stop(&self) {
         self.running.store(false, Ordering::Release);
-        if let Some(dll) = self.dll.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            unsafe {
-                (dll.stop)();
-            }
-        }
+        self.route.stop();
     }
 
     pub fn reload_hotkeys(&self) -> Value {
-        let c = self.cfg.get();
-        let entries = build_hotkey_entries(&c.hotkeys);
-        if let Some(dll) = self.dll.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            let count = unsafe {
-                (dll.set_enabled)(if c.hotkeys_enabled { 1 } else { 0 });
-                (dll.set_game_only)(if c.hotkeys_game_only { 1 } else { 0 });
-                (dll.set_hotkeys)(entries.as_ptr(), entries.len() as u32)
-            };
-            return json!({
-                "ok": true,
-                "native_dll": true,
-                "registered_count": count,
-                "enabled": c.hotkeys_enabled,
-                "game_only": c.hotkeys_game_only
-            });
+        self.route.reload();
+        self.get_hook_stats()
+    }
+
+    pub fn set_hotkey_recording(&self, window: &WebviewWindow, recording: bool) {
+        if window.label() == "main" {
+            let handle = if recording { win32::window_hwnd_usize(window).unwrap_or(0) } else { 0 };
+            self.route.editor.store(handle, Ordering::Release);
         }
-        json!({
-            "ok": false,
-            "native_dll": false,
-            "error": "poe2lab_hotkey.dll 未加载"
-        })
     }
 
     pub fn reanchor_hook(&self) -> bool {
@@ -981,12 +880,11 @@ impl HotkeyOverlayManager {
         } else {
             false
         };
-        json!({
-            "ok": true,
+        self.route.report(&self.cfg.get(), json!({
             "dll_loaded": loaded,
             "dll_path": self.dll_path.read().unwrap_or_else(|e| e.into_inner()).clone(),
             "stats": stats
-        })
+        }))
     }
 
     /// Registers all active Tauri window HWNDs with `poe2lab_hotkey.dll` so the LL hook distinguishes
@@ -994,19 +892,19 @@ impl HotkeyOverlayManager {
     pub fn sync_own_windows(&self, app: &AppHandle) {
         let mut floating: Vec<usize> = Vec::new();
         let mut ui: Vec<usize> = Vec::new();
-        let mut all_hwnds: Vec<usize> = Vec::new();
+        let mut all_hwnds = HashMap::new();
 
         if let Some(main_win) = app.get_webview_window("main") {
             if let Some(h) = win32::window_hwnd_usize(&main_win) {
                 ui.push(h);
-                all_hwnds.push(h);
+                all_hwnds.insert(h, CTX_OVERLAY_UI);
             }
         }
         for &lbl in OVERLAY_LABELS {
             if let Some(win) = app.get_webview_window(lbl) {
                 if let Some(h) = win32::window_hwnd_usize(&win) {
-                    all_hwnds.push(h);
                     let is_float = get_overlay_spec(lbl).map(|s| s.is_floating_tool).unwrap_or(true);
+                    all_hwnds.insert(h, if is_float { CTX_FLOATING_TOOL } else { CTX_OVERLAY_UI });
                     if is_float {
                         floating.push(h);
                     } else {
@@ -1037,7 +935,7 @@ impl HotkeyOverlayManager {
         self.own_hwnds
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .contains(&fg)
+            .contains_key(&fg)
     }
 
     fn handle_hotkey_event(&self, app: &AppHandle, evt: HotkeyEventC) {
@@ -1056,11 +954,12 @@ impl HotkeyOverlayManager {
         );
 
         match evt.hk_id {
-            HK_HIDEOUT => {
-                let _ = win32::send_poe2_chat_command("/hideout");
-            }
-            HK_RELOAD_FILTER => {
-                let _ = win32::send_poe2_chat_command("/reloaditemfilter");
+            HK_HIDEOUT | HK_RELOAD_FILTER => {
+                let cmd = if evt.hk_id == HK_HIDEOUT { "/hideout" } else { "/reloaditemfilter" };
+                if let Err(error) = win32::send_poe2_chat_command(cmd) {
+                    self.route.error(&error);
+                    let _ = app.emit("hotkey-error", error);
+                }
             }
             HK_TOGGLE_SHOW => {
                 if let Err(error) = main_window::toggle(app) {
@@ -1085,29 +984,13 @@ impl HotkeyOverlayManager {
                 let _ = self.set_overlay_click_through(app, "hud_overlay", next_locked, None);
                 let _ = app.emit("hud-lock-changed", json!({ "locked": next_locked }));
             }
-            HK_PRICE_CHECK => {
-                let (cx, cy) = win32::get_cursor_pos();
-                if let Some(raw_text) = win32::capture_hovered_item() {
-                    let was_existing = app.get_webview_window("price_popup").is_some();
-                    let payload = PriceCheckRequestPayload {
-                        raw_text,
-                        cursor_x: cx,
-                        cursor_y: cy,
-                        source: "hotkey_ctrl_d".to_string(),
-                    };
-                    *self
-                        .last_price_check
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = Some(payload.clone());
-                    let _ = self.show_price_popup_near_cursor(app, Some(cx), Some(cy));
-                    let _ = app.emit("price-check-request", &payload);
-                    if !was_existing {
-                        let app_retry = app.clone();
-                        let payload_retry = payload;
-                        std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_millis(450));
-                            let _ = app_retry.emit("price-check-request", &payload_retry);
-                        });
+            HK_PRICE_CHECK | HK_STASH_SCAN => {
+                #[cfg(windows)]
+                {
+                    let cursor = win32::get_cursor_pos();
+                    let result = item_copy::capture(evt.fg_hwnd, &self.route.last_auto);
+                    if foreground::game_window() == Some(evt.fg_hwnd) {
+                        self.show_capture(app, evt.hk_id, cursor, result);
                     }
                 }
             }
@@ -1340,6 +1223,46 @@ mod tests {
         assert_eq!(parse_hotkey_combo("F6"), Some((0, 0x75, "F6".to_string())));
         assert_eq!(parse_hotkey_combo("F9"), Some((0, 0x78, "F9".to_string())));
         assert_eq!(parse_hotkey_combo("off"), None);
+        for invalid in ["A", "3", "F12", "Win+X", "Ctrl+C", "Ctrl+V", "Alt+Tab", "Alt+F4",
+            "Ctrl++D", "Ctrl+Q+D", "Ctrl+Ctrl+D", "F03", "Alt+", "Ctrl+Alt+Del"] {
+            assert_eq!(parse_hotkey_combo(invalid), None, "{invalid}");
+        }
+    }
+
+    #[test]
+    fn only_handled_actions_bind_and_game_commands_require_game_focus() {
+        let entries = build_hotkey_entries(&crate::config::default_hotkeys());
+        assert_eq!(entries.len(), 10);
+        assert_eq!(entries.iter().find(|e| e.hk_id == HK_PRICE_CHECK).unwrap().flags, FLAG_ALLOW_EXTRA_ALT);
+        let custom = build_hotkey_entries(&HashMap::from([("price_check".into(), "Ctrl+Q".into())]));
+        assert!(custom.iter().all(|e| e.flags == 0));
+        for entry in entries {
+            assert!(matches!(entry.hk_id, HK_PRICE_CHECK | HK_STASH_SCAN | HK_MARKET_SEARCH |
+                HK_EXPEDITION_OVERLAY | HK_WATCHLIST_TOGGLE | HK_MAP_HUD | HK_HUD_LOCK |
+                HK_HIDEOUT | HK_RELOAD_FILTER | HK_TOGGLE_SHOW));
+            if matches!(entry.hk_id, HK_PRICE_CHECK | HK_STASH_SCAN | HK_HIDEOUT | HK_RELOAD_FILTER) {
+                assert_eq!(entry.scope_mask, CTX_GAME);
+            }
+        }
+    }
+
+    #[test]
+    fn settings_merge_single_edits_and_reject_conflicting_shortcuts_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::from_path(dir.path().join("config.json"));
+        let before = store.get();
+        assert!(before.cn_system_hotkeys);
+        assert_eq!(before.cn_copy_action, "off");
+        for invalid in ["control+d", "alt+H", "F12", "TAB", "Ctrl+C"] {
+            assert!(store.update_patch(json!({"hotkeys": {"market_search": invalid}})).is_err());
+            assert_eq!(store.get().hotkeys, before.hotkeys);
+        }
+        let after = store.update_patch(json!({"hotkeys": {"market_search": "Ctrl+Shift+S"}})).unwrap();
+        assert_eq!(after.hotkeys["market_search"], "Ctrl+Shift+S");
+        assert_eq!(after.hotkeys["price_check"], "Ctrl+D");
+        assert_eq!(after.hotkeys["stash_scan"], "Alt+V");
+        let off = store.update_patch(json!({"hotkeys": {"price_check": "off"}})).unwrap();
+        assert_eq!(build_hotkey_entries(&off.hotkeys).len(), 9);
     }
 
     #[test]

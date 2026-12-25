@@ -1,7 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SegmentedControl, ToggleSwitch } from '../../components/UiKit';
 import type { MarketUpdatedPayload } from '../../types/ipc';
-import { iconQuotes, itemAmount } from './iconPricing';
+import { ICON_BASES, iconQuotes, itemAmount } from './iconPricing';
+import { api } from '../../api/tauri';
+import { quoteInfo } from '../../state/realmMarket';
 import waystone_white from '../../../src-tauri/resources/icons/waystone_white.png';
 import waystone_yellow from '../../../src-tauri/resources/icons/waystone_yellow.png';
 import waystone_red from '../../../src-tauri/resources/icons/waystone_red.png';
@@ -94,6 +96,8 @@ function ItemIconEditor({ initial, position, options, save, close, market, curre
   const [item, setItem] = useState(() => ITEMS.find(i => initial.has(i.id)) || ITEMS[0]);
   const [edits, setEdits] = useState<Overrides>({});
   const [saving, setSaving] = useState(false);
+  const [sampling, setSampling] = useState(false);
+  const [sampleNote, setSampleNote] = useState<{ id: string; message: string }>();
   const [error, setError] = useState('');
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -106,8 +110,25 @@ function ItemIconEditor({ initial, position, options, save, close, market, curre
   const style = current(item.id);
   const update = (patch: Override) => setEdits(editStyles([item.id], stored, edits, patch));
   const { corner, defaultText, color, label, art, base } = previewStyle(item, position, style);
-  const quotes = useMemo(() => iconQuotes(market?.items || []), [market]);
+  const quotes = useMemo(() => iconQuotes((market?.items || []).filter(q =>
+    q.suppressed || q.price_source === 'custom_item' || (!market?.stale && !q.stale))), [market]);
   const quote = quotes.get(item.id);
+  const priceBase = ICON_BASES.find(base => base.id === item.id);
+  async function fillMissing() {
+    if (sampling || !market || !priceBase || (market.realm !== 'cn' && market.realm !== 'global')
+      || quote?.suppressed || (quote?.exalted ?? 0) > 0) return;
+    setSampling(true);
+    setSampleNote(undefined);
+    try {
+      const result = await api.fillMissingPrice(market.realm, priceBase.name_en);
+      if (result.realm !== market.realm || result.league !== market.league || result.key !== priceBase.name_en)
+        throw new Error('行情已变化，请刷新后重新查看。');
+    } catch (e) {
+      setSampleNote({ id: item.id, message: `${e instanceof Error ? e.message : String(e)} 可在本服单品改价中手动设置。` });
+    } finally {
+      setSampling(false);
+    }
+  }
   const showPrice = options.icon_show_price !== false && item.group !== 'gem' && selected.has(item.id);
   const price = showPrice && market && quote && !quote.suppressed
     ? itemAmount(quote.exalted, market.d2e, market.d2c, currency) : '';
@@ -223,10 +244,15 @@ function ItemIconEditor({ initial, position, options, save, close, market, curre
           </div>
           <p class="panel-sub">支持 1–3 个汉字、英文字母或数字；留空使用默认文字。</p>
           {showPrice && <p class="panel-sub">{price
-            ? `${quote?.price_source === 'custom_item' ? '单品自定' : '本服参考底价'} ${price}${market?.stale || quote?.stale ? ' · 旧价' : ''}，不含词缀价值。`
+            ? `${quote?.price_source === 'trade2_sample' ? quoteInfo(quote) : quote?.price_source === 'custom_item' ? '单品自定' : '本服参考底价'} ${price}，不含词缀价值。`
             : quote?.suppressed ? '本服单品定价为 0，已隐藏。'
             : quote && quote.exalted > 0 ? '此项被标价门槛或 1 混沌隐藏设置过滤。'
             : '暂无本服报价，仅显示标记。可在「本服单品改价」补录。'}</p>}
+          {showPrice && priceBase && !quote?.suppressed && !(quote && quote.exalted > 0) &&
+            <button type="button" class="btn btn-sm" disabled={sampling || !market?.available || market.stale}
+              onClick={fillMissing}>{sampling ? '查询中…' : !market?.available || market.stale
+                ? '请先刷新本服行情' : '补齐缺价 · 仅查本件市集'}</button>}
+          {showPrice && sampleNote?.id === item.id && <p class="panel-sub" role="status">{sampleNote.message}</p>}
           {!selected.has(item.id) && <p class="panel-sub">此项尚未勾选，样式会保存但本次不生成。</p>}
         </div>
       </div>

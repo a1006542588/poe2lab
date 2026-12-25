@@ -1,24 +1,32 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, listenEvent } from '../api/tauri';
 import { marketInfo, quoteInfo, useOverlayConfig, useRealmMarket } from '../state/realmMarket';
-import { EXTRA_LABELS, itemCriteria, TABLET_USES, tradeFeatures } from './tradeCategories';
+import { copyAction, shortcut } from '../state/hotkeys';
+import {
+  allowsStat, defaultStatIds, EXTRA_LABELS, itemCriteria, itemDefaults, itemFilters, itemMods,
+  listingInfo, modDisplay, modSelectPriority, numericBound, optionOnlyStat, scaleModMin, TABLET_USES, TOTAL_ELEMENTAL_RES, type ItemOptions,
+} from './tradeCategories';
+import { MOD_TINTS, modSection, type ModSection } from './modTints';
 import { PriceAiDialog } from './PriceAiDialog';
-import type { ParsedClipboardItem, ParsedModLine, Realm } from '../types/ipc';
+import { FarmQuick } from './FarmQuick';
+import type { ParsedClipboardItem, ParsedModLine, PriceCheckRequestPayload, Realm } from '../types/ipc';
 import '../styles/price_popup.css';
 
 interface ModEntry {
   uid: string;
-  section: 'pseudo' | 'implicit' | 'fractured' | 'prefix' | 'suffix' | 'other';
+  section: ModSection;
   isPseudo?: boolean;
   stat_id?: string | null;
   clean: string;
   display_cn: string;
+  display_source?: string | null;
+  source_hint?: string | null;
   kind: string;
   affix?: string | null;
   tier?: number | null;
   roll_val?: number | null;
   value_grade: string;
-  affinity?: any;
+  affinity?: ParsedModLine['affinity'];
 }
 
 interface ModState {
@@ -42,21 +50,6 @@ const CURRENCY_CYCLE: Array<{ val: string; label: string }> = [
   { val: 'chaos', label: '币种: 混沌C' },
   { val: 'divine', label: '币种: 神圣D' },
 ];
-
-function rarityCnToTrade(r: string): string {
-  switch (r) {
-    case '传奇':
-      return 'unique';
-    case '稀有':
-      return 'rare';
-    case '魔法':
-      return 'magic';
-    case '普通':
-      return 'normal';
-    default:
-      return '';
-  }
-}
 
 function rarityShellClass(r?: string): string {
   switch (r) {
@@ -93,7 +86,7 @@ function formatShortCurrency(cur: string): string {
   const c = (cur || '').toLowerCase();
   if (c.startsWith('div')) return '神圣';
   if (c.startsWith('ex')) return '崇高';
-  if (c.startsWith('ch')) return '混沌';
+  if (c === 'ch' || c === 'chaos') return '混沌';
   if (c === 'mirror') return '魔镜';
   if (c === 'annul') return '剥离';
   if (c === 'vaal') return '瓦尔';
@@ -123,90 +116,67 @@ function wheelAdjust(cur: string, deltaY: number, shift: boolean, fallback = 0):
   return String(Math.round(next * 10) / 10);
 }
 
-function scaleModMin(rollVal: number | null | undefined, factor: number, isAffinity?: boolean): string {
-  if (rollVal == null || isAffinity) return '';
-  if (Number.isInteger(rollVal) && Math.abs(rollVal) <= 6 && factor >= 0.75) {
-    return String(rollVal);
-  }
-  const v = rollVal > 0 ? Math.max(1, Math.floor(rollVal * factor)) : Math.ceil(rollVal * (2 - factor));
-  return String(v);
+// Exact Trade2 stat suffixes shared across explicit, implicit, rune, etc.
+// Count only the elemental component of dual element/chaos rolls.
+const ELEMENTAL_MULTIPLIER: Record<string, number> = {
+  stat_3372524247: 1, stat_4220027924: 1, stat_1671376347: 1,
+  stat_378817135: 1, stat_3393628375: 1, stat_3465022881: 1,
+  stat_2915988346: 2, stat_3441501978: 2, stat_4277795662: 2,
+  stat_2901986750: 3,
+};
+
+function optionOnly(m: ModEntry) {
+  return Boolean(m.affinity || optionOnlyStat(m.stat_id));
 }
 
-function modSelectPriority(m: ModEntry): number {
-  if (m.affinity) return 0;
-  if (m.kind === 'fractured') return 1;
-  if (m.value_grade === 'S') return 2;
-  if (m.isPseudo) return 2.5;
-  if (m.value_grade === 'A') return 3;
-  if (m.value_grade === 'B') return 4;
-  return 5;
+function badgeClass(m: ModEntry, hasTier: boolean) {
+  switch (m.section) {
+    case 'pseudo': return 'pseudo';
+    case 'prefix': case 'suffix': case 'rune': case 'other':
+      if (m.value_grade === 'S' || (hasTier && m.tier === 1)) return 'hi';
+      if (m.value_grade === 'A' || (hasTier && m.tier === 2)) return 'mid';
+      return '';
+    default: return 'sourced';
+  }
 }
 
 function buildUnifiedMods(item: ParsedClipboardItem): ModEntry[] {
-  if (!tradeFeatures(item.trade2_category)('mods')) return [];
-  const seen = new Set<string>();
-  const rawList: ParsedModLine[] = [];
-  for (const m of [...(item.enchants || []), ...(item.implicits || []), ...(item.explicits || [])]) {
-    const k = `${m.kind}|${m.clean}`;
-    if (!seen.has(k)) {
-      seen.add(k);
-      rawList.push(m);
-    }
-  }
-
+  const rawList = itemMods(item);
   const out: ModEntry[] = [];
-
-  // EE2 Pseudo Resistance Folding: if item has 2+ elemental resistances, add a 1-click Total Elemental Resistance pseudo line!
   let eleResSum = 0;
   let eleResCount = 0;
   for (const m of rawList) {
-    const low = `${m.display_cn || ''} ${m.clean}`.toLowerCase();
-    const isAllEle = low.includes('所有元素抗性') || low.includes('all elemental resistances');
-    const isSingleEle =
-      low.includes('火焰抗性') ||
-      low.includes('冰霜抗性') ||
-      low.includes('闪电抗性') ||
-      low.includes('fire resistance') ||
-      low.includes('cold resistance') ||
-      low.includes('lightning resistance');
-    if (m.roll_val && m.roll_val > 0) {
-      if (isAllEle) {
-        eleResSum += m.roll_val * 3;
-        eleResCount += 2;
-      } else if (isSingleEle) {
-        eleResSum += m.roll_val;
-        eleResCount += 1;
-      }
-    }
+    if (!m.stat_id || m.roll_val == null || !Number.isFinite(m.roll_val)) continue;
+    const multiplier = ELEMENTAL_MULTIPLIER[m.stat_id.split('.')[1]];
+    if (!multiplier) continue;
+    eleResSum += m.roll_val * multiplier;
+    if (m.roll_val > 0) eleResCount += multiplier;
   }
-  if (eleResCount >= 2 && eleResSum >= 30 && item.rarity !== '通货' && item.trade2_category !== 'map.waystone' && item.trade2_category !== 'map.tablet') {
+  if (eleResCount >= 2 && eleResSum >= 30 && allowsStat(item.trade2_category, TOTAL_ELEMENTAL_RES)) {
     out.push({
       uid: 'pseudo_total_ele_res',
       section: 'pseudo',
       isPseudo: true,
-      stat_id: 'pseudo.pseudo_total_elemental_resistance',
+      stat_id: TOTAL_ELEMENTAL_RES,
       clean: `+#% total Elemental Resistance`,
-      display_cn: `+${Math.round(eleResSum)}% 总元素抗性（自动汇总）`,
+      display_cn: `+${eleResSum}% 总元素抗性（已匹配汇总）`,
       kind: 'pseudo',
       affix: null,
       tier: null,
-      roll_val: Math.round(eleResSum),
+      roll_val: eleResSum,
       value_grade: eleResSum >= 70 ? 'A' : 'B',
     });
   }
 
   rawList.forEach((m, idx) => {
-    let section: ModEntry['section'] = 'other';
-    if (m.kind === 'implicit' || m.kind === 'enchant') section = 'implicit';
-    else if (m.kind === 'fractured') section = 'fractured';
-    else if (m.affix === 'prefix') section = 'prefix';
-    else if (m.affix === 'suffix') section = 'suffix';
     out.push({
       uid: `m_${idx}_${m.clean}`,
-      section,
+      section: modSection(m.kind, m.affix, m.display_source),
       stat_id: m.stat_id,
       clean: m.clean,
       display_cn: m.display_cn || m.clean,
+      display_source: m.display_source,
+      source_hint: m.source_hint,
       kind: m.kind,
       affix: m.affix,
       tier: m.tier,
@@ -216,16 +186,10 @@ function buildUnifiedMods(item: ParsedClipboardItem): ModEntry[] {
     });
   });
 
-  const secOrder: Record<ModEntry['section'], number> = {
-    pseudo: 0,
-    implicit: 1,
-    fractured: 2,
-    prefix: 3,
-    suffix: 4,
-    other: 5,
-  };
+  // Quick picks break ties in this order. A display-only annotation must not change it.
+  const order = (m: ModEntry) => SECTION_ORDER.indexOf(modSection(m.kind, m.affix));
   out.sort((a, b) => {
-    const so = secOrder[a.section] - secOrder[b.section];
+    const so = order(a) - order(b);
     if (so !== 0) return so;
     return (a.tier ?? 99) - (b.tier ?? 99);
   });
@@ -233,21 +197,59 @@ function buildUnifiedMods(item: ParsedClipboardItem): ModEntry[] {
   return out;
 }
 
+function selectedMods(mods: ModEntry[], states: Record<string, ModState>) {
+  return mods.filter(m => m.stat_id && states[m.uid]?.selected).map(m => ({
+    id: m.stat_id!, cn: m.display_cn, en: m.clean, t: m.kind,
+    affix: m.affix, display_source: m.display_source, tier: m.tier,
+    min: optionOnly(m) ? '' : states[m.uid].min,
+    max: optionOnly(m) ? '' : states[m.uid].max,
+  }));
+}
+
+function popupSearchParams(item: ParsedClipboardItem, mods: ModEntry[], states: Record<string, ModState>, opts: ItemOptions) {
+  const { label, category, extra, ...base } = itemFilters(item, opts);
+  const { tablet_uses, ...ranges } = extra;
+  const filters = selectedMods(mods, states)
+    .filter(m => allowsStat(category, m.id))
+    .map(m => ({ id: m.id, min: numericBound(m.min), max: numericBound(m.max) }));
+  if (tablet_uses) filters.push({ id: TABLET_USES, min: Number(tablet_uses), max: undefined });
+  return {
+    realm: base.realm, status: base.status, price_currency: base.price_currency || undefined,
+    item_name: base.item_name || undefined, item_type: base.item_type || undefined,
+    rarity: base.rarity || undefined, corrupted: base.corrupted || undefined,
+    item_category: category || undefined,
+    category: base.item_type ? undefined : category || undefined,
+    ...Object.fromEntries(Object.entries(ranges).map(([key, value]) => [key, Number(value)])),
+    stat_groups: filters.length ? [{ type: 'and', filters }] : [],
+  };
+}
+
 const SECTION_LABELS: Record<ModEntry['section'], string> = {
   pseudo: 'EE2 综合伪词缀（自动折算）',
-  implicit: '基底 / 附魔词缀',
+  implicit: '基底词缀',
+  enchant: '附魔词缀',
+  rune: '符文 / 增幅器',
   fractured: '破裂锁词（高价值）',
+  crafted: '工艺词缀',
+  desecrated: '亵渎 / 渎灵词缀',
+  corrupted: '腐化词缀',
   prefix: '前缀词缀（按 T 级排序）',
   suffix: '后缀词缀（按 T 级排序）',
   other: '其他词缀',
 };
+const SECTION_ORDER = Object.keys(SECTION_LABELS) as ModEntry['section'][];
 
 export function PricePopupOverlay() {
   const config = useOverlayConfig();
-  return config && <PricePopup configuredRealm={config.realm} />;
+  const copy = copyAction(config);
+  return config && <PricePopup configuredRealm={config.realm}
+    priceKey={shortcut(config, 'price_check') || (copy === 'price' ? 'Ctrl+C' : '')}
+    farmKey={shortcut(config, 'stash_scan') || (copy === 'farm' ? 'Ctrl+C' : '')} />;
 }
 
-function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
+function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }: {
+  configuredRealm: Realm; priceKey?: string; farmKey?: string;
+}) {
   const [realm, setRealm] = useState<Realm>(configuredRealm);
   const { market } = useRealmMarket(realm);
   const [pinned, setPinned] = useState(false);
@@ -256,6 +258,8 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
   const [currencyIdx, setCurrencyIdx] = useState(0);
 
   const [parsed, setParsed] = useState<ParsedClipboardItem | null>(null);
+  const [capture, setCapture] = useState({ text: '', quick: false, realm: configuredRealm });
+  const lastRequest = useRef(0);
   const [modStates, setModStates] = useState<Record<string, ModState>>({});
 
   // Editable core EE2 chips
@@ -274,7 +278,8 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
   const [spiritMin, setSpiritMin] = useState('');
 
   const [extra, setExtra] = useState<Record<string, string>>({});
-  const allows = tradeFeatures(parsed?.trade2_category || '');
+  const criteria = parsed ? itemCriteria(parsed) : null;
+  const allows = criteria?.allows ?? (() => false);
 
   const [searching, setSearching] = useState(false);
   const [result, setResult] = useState<any>(null);
@@ -295,7 +300,8 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
   function clearResults() {
     setShowAi(false);
     ++searchId.current;
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+    debounceRef.current = null;
     setResult(null);
     setHoveredRow(null);
     setSearching(false);
@@ -310,7 +316,7 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
     setToastMsg('');
     const status = next === 'cn' ? 'securable' : 'available';
     setStatusOpt(status);
-    if (parsed) triggerSearchNow(modStates, { realm: next, status });
+    if (parsed && !capture.quick) triggerSearchNow(modStates, { realm: next, status });
   }
 
   useLayoutEffect(() => {
@@ -325,131 +331,107 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
 
   const unifiedMods: ModEntry[] = useMemo(() => (parsed ? buildUnifiedMods(parsed) : []), [parsed]);
 
-  function initItemState(item: ParsedClipboardItem, activeRealm: Realm) {
+  function initItemState(item: ParsedClipboardItem, activeRealm: Realm, quick: boolean) {
     setParsed(item);
     clearResults();
 
-    const { unique: isUnique, currency: isCurrency, waystone: isWaystone, tablet: isTablet,
-      craft: isCraftBase, gem, useBase: nextUseBase, extra: nextExtra, allows: can } = itemCriteria(item);
-    const autoQuality = can('quality') && ((gem && item.quality > 0) || item.quality > 20);
-    const nextRarity = !can('rarity') || isCraftBase ? '' : rarityCnToTrade(item.rarity);
-    const nextUseIlvl = isCraftBase;
-    const nextIlvlMin = item.ilvl >= 75 ? String(item.ilvl) : '';
-    const nextQualityMin = item.quality > 0 ? String(item.quality) : '';
-    const nextCorrupted: 'any' | 'false' | 'true' = can('corrupted') && item.corrupted ? 'true' : 'any';
-
-    const dpsVal = item.local_stats?.total_dps || 0;
-    const nextUseDps = can('dps') && dpsVal >= 220 && !isUnique;
-    const nextDpsMin = dpsVal > 0 ? String(Math.floor(dpsVal * 0.88)) : '';
-    const esVal = item.local_stats?.energy_shield || 0;
-    const nextUseEs = can('defence') && esVal >= 250 && !isUnique;
-    const nextEsMin = esVal > 0 ? String(Math.floor(esVal * 0.88)) : '';
-    const spiVal = item.local_stats?.spirit || 0;
-    const nextUseSpirit = can('spirit') && spiVal >= 35 && !isUnique;
-    const nextSpiritMin = spiVal > 0 ? String(Math.floor(spiVal * 0.9)) : '';
-
+    const defaults = itemDefaults(item);
+    const status = activeRealm === 'cn' ? 'securable' : 'available';
     setCurrencyIdx(0);
-    setStatusOpt(activeRealm === 'cn' ? 'securable' : 'available');
-    setUseBase(nextUseBase);
-    setRarityFilter(nextRarity);
-    setUseIlvl(nextUseIlvl);
-    setIlvlMin(nextIlvlMin);
-    setUseQuality(autoQuality);
-    setQualityMin(nextQualityMin);
-    setCorruptedOpt(nextCorrupted);
-    setUseDps(nextUseDps);
-    setDpsMin(nextDpsMin);
-    setUseEs(nextUseEs);
-    setEsMin(nextEsMin);
-    setUseSpirit(nextUseSpirit);
-    setSpiritMin(nextSpiritMin);
-    setExtra(nextExtra);
+    setStatusOpt(status);
+    setUseBase(defaults.useBase);
+    setRarityFilter(defaults.rarityFilter);
+    setUseIlvl(defaults.useIlvl);
+    setIlvlMin(defaults.ilvlMin);
+    setUseQuality(defaults.useQuality);
+    setQualityMin(defaults.qualityMin);
+    setCorruptedOpt(defaults.corruptedOpt);
+    setUseDps(defaults.useDps);
+    setDpsMin(defaults.dpsMin);
+    setUseEs(defaults.useEs);
+    setEsMin(defaults.esMin);
+    setUseSpirit(defaults.useSpirit);
+    setSpiritMin(defaults.spiritMin);
+    setExtra(defaults.extra);
 
     const mods = buildUnifiedMods(item);
-    const maxAuto = isTablet ? 2 : 3;
-    const ranked = mods
-      .filter((m) => {
-        if (!m.stat_id || isCurrency || isWaystone || m.isPseudo) return false;
-        if (m.affinity || isTablet) return true;
-        return !isUnique && (m.value_grade === 'S' || m.value_grade === 'A' || m.kind === 'fractured');
-      })
-      .sort((a, b) => modSelectPriority(a) - modSelectPriority(b));
-    const pickSet = new Set(ranked.slice(0, maxAuto).map((m) => m.uid));
-
+    const picked = defaultStatIds(item);
     const nextStates: Record<string, ModState> = {};
     for (const m of mods) {
       nextStates[m.uid] = {
-        selected: pickSet.has(m.uid),
-        min: scaleModMin(m.roll_val, 0.85, Boolean(m.affinity)),
-        max: '',
+        selected: Boolean(m.stat_id && picked.has(m.stat_id)),
+        min: scaleModMin(m.roll_val, 0.85, optionOnly(m)), max: '',
       };
     }
     setModStates(nextStates);
 
-    if (!isCurrency || !item.instant_price || activeRealm !== configRealmRef.current) {
-      void runSearchWith(
-        item,
-        mods,
-        nextStates,
-        {
-          realm: activeRealm,
-          status: activeRealm === 'cn' ? 'securable' : 'available',
-          currency: '',
-          useBase: nextUseBase,
-          rarityFilter: nextRarity,
-          useIlvl: nextUseIlvl,
-          ilvlMin: nextIlvlMin,
-          useQuality: autoQuality,
-          qualityMin: nextQualityMin,
-          corruptedOpt: nextCorrupted,
-          useDps: nextUseDps,
-          dpsMin: nextDpsMin,
-          useEs: nextUseEs,
-          esMin: nextEsMin,
-          useSpirit: nextUseSpirit,
-          spiritMin: nextSpiritMin,
-          extra: nextExtra,
-        },
-      );
+    if (!quick && (!itemCriteria(item).currency || !item.instant_price || activeRealm !== configRealmRef.current)) {
+      void runSearchWith(item, mods, nextStates, { ...defaults, realm: activeRealm, status, currency: '' });
     }
   }
 
-  async function handleClipboardText(txt: string) {
-    if (!txt.trim()) return;
+  async function handleClipboardText(txt: string, quick: boolean, source: 'game' | 'paste', captureError?: string) {
+    if (!txt.trim() && !captureError) return;
     const request = ++parseId.current;
+    const capturedRealm = configRealmRef.current;
+    // A new game capture starts a fresh lookup, even when it opens the paste
+    // fallback. Don't call switchRealm here: it would also search the old item.
+    if ((source === 'game' || quick) && realmRef.current !== capturedRealm) {
+      realmRef.current = capturedRealm;
+      setRealm(capturedRealm);
+      setStatusOpt(capturedRealm === 'cn' ? 'securable' : 'available');
+    }
     clearResults();
+    setParsed(null);
+    setModStates({});
+    setExtra({});
+    setToastMsg('');
+    setCapture({ text: '', quick, realm: capturedRealm });
+    if (captureError) {
+      setErrorMsg(captureError);
+      setShowPasteBox(true);
+      return;
+    }
     try {
       const p = await api.parseClipboardItem(txt);
       if (request !== parseId.current) return;
       if (p?.ok) {
-        initItemState(p, realmRef.current);
+        setCapture({ text: txt, quick, realm: capturedRealm });
+        initItemState(p, realmRef.current, quick);
       } else {
         setParsed(null);
         setErrorMsg(p?.error || '未识别到有效的《流放之路 2》物品文本');
+        setShowPasteBox(true);
       }
     } catch (err: any) {
       if (request !== parseId.current) return;
       setErrorMsg(`解析装备文本失败：${String(err)}`);
+      setShowPasteBox(true);
     }
   }
 
   useEffect(() => {
     let mounted = true;
-    api.getLastPriceCheck().then((payload) => {
-      if (mounted && !parseId.current && payload?.raw_text) {
-        void handleClipboardText(payload.raw_text);
-      }
-    }).catch(() => {});
+    const receive = (payload: PriceCheckRequestPayload) => {
+      if (!mounted || (!payload?.raw_text?.trim() && !payload?.error)) return;
+      // First-window delivery is retried. An old retry must never displace
+      // a newer item or reset a confirmation currently being edited.
+      if (payload.request_id && payload.request_id <= lastRequest.current) return;
+      if (payload.request_id) lastRequest.current = payload.request_id;
+      setManualInput('');
+      setShowPasteBox(false);
+      void handleClipboardText(payload.raw_text || '', payload.source === 'farm_preview', 'game', payload.error);
+    };
 
     let unlisten: (() => void) | null = null;
-    listenEvent<{ raw_text: string }>('price-check-request', (payload) => {
-      if (mounted && payload?.raw_text) {
-        void handleClipboardText(payload.raw_text);
-      }
-    }).then((fn) => {
-      if (mounted) unlisten = fn;
-      else fn();
-    });
+    const replay = () => api.getLastPriceCheck().then(payload => {
+      if (mounted && payload && !parseId.current) receive(payload);
+    }).catch(() => {});
+    listenEvent<PriceCheckRequestPayload>('price-check-request', receive).then(fn => {
+      if (!mounted) { fn(); return; }
+      unlisten = fn;
+      void replay();
+    }, () => { if (mounted) void replay(); });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
@@ -461,7 +443,7 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
       mounted = false;
       ++parseId.current;
       ++searchId.current;
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
       if (unlisten) unlisten();
       window.removeEventListener('keydown', onKey);
     };
@@ -471,76 +453,13 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
     item: ParsedClipboardItem,
     mods: ModEntry[],
     mStates: Record<string, ModState>,
-    opts: {
-      realm: Realm;
-      status: string;
-      currency: string;
-      useBase: boolean;
-      rarityFilter: string;
-      useIlvl: boolean;
-      ilvlMin: string;
-      useQuality: boolean;
-      qualityMin: string;
-      corruptedOpt: 'any' | 'false' | 'true';
-      useDps: boolean;
-      dpsMin: string;
-      useEs: boolean;
-      esMin: string;
-      useSpirit: boolean;
-      spiritMin: string;
-      extra: Record<string, string>;
-    },
+    opts: ItemOptions,
   ) {
-    const filters = mods
-      .filter((m) => mStates[m.uid]?.selected && m.stat_id)
-      .map((m) => {
-        const st = mStates[m.uid];
-        return {
-          id: m.stat_id!,
-          min: st.min.trim() !== '' && Number.isFinite(Number(st.min)) ? Number(st.min) : undefined,
-          max: st.max.trim() !== '' && Number.isFinite(Number(st.max)) ? Number(st.max) : undefined,
-        };
-      });
-
-    const { tablet_uses, ...numeric } = opts.extra;
-    if (item.trade2_category === 'map.tablet' && Number(tablet_uses) > 0) {
-      filters.push({ id: TABLET_USES, min: Number(tablet_uses), max: undefined });
-    }
-    const isUnique = item.rarity === '传奇';
-    const isCn = opts.realm === 'cn';
-    const queryName = isUnique ? (isCn ? item.name_cn || item.name : item.name_en || item.name) : undefined;
-    const queryType = opts.useBase
-      ? item.trade2_category === 'map.tablet'
-        ? isCn
-          ? item.tablet_canonical_cn || item.base_type_cn || item.base_type
-          : item.tablet_canonical_en || item.base_type_en || item.base_type
-        : isCn
-        ? item.base_type_cn || item.base_type
-        : item.base_type_en || item.base_type
-      : undefined;
-
-    const params: Record<string, any> = {
-      realm: opts.realm,
-      status: opts.status,
-      price_currency: opts.currency || undefined,
-      item_name: queryName,
-      item_type: queryType,
-      item_category: item.trade2_category,
-      category: !opts.useBase && item.trade2_category ? item.trade2_category : undefined,
-      rarity: opts.rarityFilter || undefined,
-      ilvl_min: opts.useIlvl && opts.ilvlMin ? Number(opts.ilvlMin) : undefined,
-      quality_min: opts.useQuality && opts.qualityMin ? Number(opts.qualityMin) : undefined,
-      corrupted: opts.corruptedOpt !== 'any' ? opts.corruptedOpt : undefined,
-      dps_min: opts.useDps && opts.dpsMin ? Number(opts.dpsMin) : undefined,
-      es_min: opts.useEs && opts.esMin ? Number(opts.esMin) : undefined,
-      spirit_min: opts.useSpirit && opts.spiritMin ? Number(opts.spiritMin) : undefined,
-      ...Object.fromEntries(Object.entries(numeric).filter(([, val]) => Number(val) > 0).map(([key, val]) => [key, Number(val)])),
-      stat_groups: filters.length ? [{ type: 'and', filters }] : [],
-    };
-
+    const params = popupSearchParams(item, mods, mStates, opts);
     if (realmRef.current !== opts.realm) return;
     const request = ++searchId.current;
     setSearching(true);
+    setResult(null);
     setHoveredRow(null);
     setErrorMsg('');
     try {
@@ -561,25 +480,7 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
     }
   }
 
-  function currentOpts(overrides?: Partial<{
-    realm: Realm;
-    status: 'available' | 'securable' | 'online' | 'any';
-    currency: string;
-    useBase: boolean;
-    rarityFilter: string;
-    useIlvl: boolean;
-    ilvlMin: string;
-    useQuality: boolean;
-    qualityMin: string;
-    corruptedOpt: 'any' | 'false' | 'true';
-    useDps: boolean;
-    dpsMin: string;
-    useEs: boolean;
-    esMin: string;
-    useSpirit: boolean;
-    spiritMin: string;
-    extra: Record<string, string>;
-  }>) {
+  function currentOpts(overrides?: Partial<ItemOptions>): ItemOptions {
     return {
       realm: overrides?.realm ?? realm,
       status: overrides?.status ?? statusOpt,
@@ -602,18 +503,20 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
   }
 
   function scheduleAutoSearch(nextModStates?: Record<string, ModState>, optOverrides?: Parameters<typeof currentOpts>[0]) {
-    if (!parsed || !autoQuery) return;
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    clearResults();
+    if (!parsed || !autoQuery || capture.quick) return;
     const ms = nextModStates || modStates;
     const opts = currentOpts(optOverrides);
     debounceRef.current = window.setTimeout(() => {
+      debounceRef.current = null;
       void runSearchWith(parsed, unifiedMods, ms, opts);
     }, 320);
   }
 
   function triggerSearchNow(nextModStates?: Record<string, ModState>, optOverrides?: Parameters<typeof currentOpts>[0]) {
     if (!parsed) return;
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+    debounceRef.current = null;
     void runSearchWith(parsed, unifiedMods, nextModStates || modStates, currentOpts(optOverrides));
   }
 
@@ -631,12 +534,13 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
     for (const m of unifiedMods) {
       next[m.uid] = {
         selected: pickSet.has(m.uid),
-        min: scaleModMin(m.roll_val, scale, Boolean(m.affinity)),
+        min: scaleModMin(m.roll_val, scale, optionOnly(m)),
         max: '',
       };
     }
     setModStates(next);
-    if (mode !== 'clear') triggerSearchNow(next);
+    if (mode === 'clear' || capture.quick) scheduleAutoSearch(next);
+    else triggerSearchNow(next);
   }
 
   function scaleAllMods(factor: number | null) {
@@ -645,7 +549,7 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
       const cur = next[m.uid] || { selected: false, min: '', max: '' };
       if (factor === null) {
         next[m.uid] = { ...cur, min: '', max: '' };
-      } else if (m.roll_val != null && !m.affinity) {
+      } else if (m.roll_val != null && !optionOnly(m)) {
         next[m.uid] = { ...cur, min: scaleModMin(m.roll_val, factor, false) };
       }
     }
@@ -694,38 +598,21 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
       return;
     }
     const payload = {
-      ts: Date.now(),
-      realm,
-      item_name: parsed.rarity === '传奇' ? (parsed.name_cn || parsed.name) : '',
-      item_type: useBase ? itemCriteria(parsed).baseCn : '',
-      category: parsed.trade2_category,
-      extra: { ...extra, dps_min: useDps ? dpsMin : '', es_min: useEs ? esMin : '', spirit_min: useSpirit ? spiritMin : '' },
-      rarity: rarityFilter,
-      ilvl_min: useIlvl && ilvlMin ? ilvlMin : '',
-      quality_min: useQuality && qualityMin ? qualityMin : '',
-      corrupted: corruptedOpt === 'any' ? '' : corruptedOpt,
-      mods: unifiedMods
-        .filter((m) => modStates[m.uid]?.selected && m.stat_id)
-        .map((m) => ({
-          id: m.stat_id!,
-          cn: m.display_cn,
-          en: m.clean,
-          t: m.kind,
-          min: modStates[m.uid]?.min || '',
-          max: modStates[m.uid]?.max || '',
-        })),
+      ts: Date.now(), ...itemFilters(parsed, currentOpts()), mods: selectedMods(unifiedMods, modStates),
     };
     try {
       localStorage.setItem('poe2lab_market_handoff_v1', JSON.stringify(payload));
-    } catch {}
+    } catch {
+      flashToast('暂存筛选条件失败，请重试');
+      return;
+    }
     await api.showOverlayWindow('market_overlay', true);
     flashToast('已带入筛选条件至中文市集');
   }
 
   // Group mods by section for authentic v2 section headers
   const modSections = useMemo(() => {
-    const order: ModEntry['section'][] = ['pseudo', 'implicit', 'fractured', 'prefix', 'suffix', 'other'];
-    return order
+    return SECTION_ORDER
       .map((sec) => ({
         sec,
         label: SECTION_LABELS[sec],
@@ -735,18 +622,21 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
   }, [unifiedMods]);
 
   const summary = result?.summary;
+  const { allows: hoverAllows, mods: hoverMods, props: hoverProps } = listingInfo(hoveredRow?.item_card || {}, criteria?.category);
   const listings: any[] = result?.listings || [];
   const d2e = result?.d2e;
   // The parser uses the main window's realm. Only take its item identity, not its prices.
   const instant = useMemo(() => {
     const quote = parsed?.instant_price;
-    if (!quote || !market?.available) return null;
-    const row = market.items.find((it) => (quote.name_en && it.name_en === quote.name_en) || (quote.name_cn && it.name_cn === quote.name_cn));
+    if (!quote || !market?.available || capture.quick) return null;
+    const matches = market.items.filter((it) => quote.name_en && it.name_en
+      ? it.name_en === quote.name_en : quote.name_cn && it.name_cn === quote.name_cn);
+    const row = matches.length === 1 ? matches[0] : null;
     if (!row || row.suppressed || !(row.exalted > 0 || row.divine > 0)) return null;
     const stack = quote.stack_size || 1;
     return { name: row.name_cn || row.name_en, quote: quoteInfo(row), stale: row.stale, stack,
       divine: row.divine * stack, exalted: row.exalted * stack, chaos: row.chaos * stack };
-  }, [parsed, market]);
+  }, [parsed, market, capture.quick]);
   const minFmt = formatPriceMain(summary?.fair_min_ex || 0, d2e);
   const medFmt = formatPriceMain(summary?.fair_median_ex || 0, d2e);
   const statusLabelMap: Record<string, string> = {
@@ -786,14 +676,14 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
           >
             {realm === 'cn' ? '腾讯国服' : '国际服'}
           </button>
-          <span class="hud-mode">Ctrl+D</span>
+          <span class="hud-mode">{capture.quick ? farmKey || '刷图' : priceKey || '查价'}</span>
         </div>
 
         <div class="hud-controls">
           <button
             type="button"
             class={`hud-mini-btn ${showPasteBox ? 'active' : ''}`}
-            title="手动粘贴游戏内 Ctrl+C 装备文本测试查价"
+            title={capture.quick ? '手动粘贴物品文本预览记账' : '手动粘贴物品文本查价'}
             onClick={() => setShowPasteBox((v) => !v)}
           >
             粘贴
@@ -834,7 +724,7 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
           <div class="hud-paste-box">
             <textarea
               class="hud-paste-ta"
-              placeholder="在此粘贴游戏内 Ctrl+C 复制的装备 / 碑牌 / 引路石 / 通货文本..."
+              placeholder={capture.quick ? '在此粘贴一件物品的完整文本，仅预览记账，不查询市集…' : '粘贴游戏内 Ctrl+C 复制的物品文本。含词缀阶级时，正文按 T 级染色。'}
               value={manualInput}
               onInput={(e) => setManualInput((e.target as HTMLTextAreaElement).value)}
             />
@@ -844,15 +734,16 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
               </button>
               <button
                 type="button"
-                class="hud-btn hud-btn-gold"
+                class="hud-btn hud-btn-gold paste-submit"
+                disabled={!manualInput.trim()}
                 onClick={() => {
                   if (manualInput.trim()) {
                     setShowPasteBox(false);
-                    void handleClipboardText(manualInput);
+                    void handleClipboardText(manualInput, capture.quick, 'paste');
                   }
                 }}
               >
-                解析并查价
+                {capture.quick ? '预览记账' : '解析并查价'}
               </button>
             </div>
           </div>
@@ -860,14 +751,17 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
 
         {!parsed ? (
           <div class="hud-empty">
-            <div class="hud-empty-title">准备就绪 · 悬停装备按 Ctrl+D 查价</div>
+            <div class="hud-empty-title">{capture.quick
+              ? farmKey ? `悬停物品按 ${farmKey} 预览记账` : '粘贴物品文本预览记账'
+              : priceKey ? `悬停物品按 ${priceKey} 查价` : '粘贴物品文本查价'}</div>
             <div class="hud-empty-sub">
-              支持前后缀 T 级分组、EE2 伪抗性自动折叠、滚轮微调上下限、去噪 5 柱直方图与悬停看卖家中文装备卡
+              {capture.quick ? '预览不会查询市集。请核对地图、数量和单价，确认后才入账。'
+                : '支持前后缀 T 级分组、EE2 伪抗性自动折叠、滚轮微调上下限、去噪 5 柱直方图与悬停看卖家中文装备卡'}
             </div>
-            {errorMsg && <div class="trade-msg warn">{errorMsg}</div>}
-            <button type="button" class="hud-btn hud-btn-gold" onClick={() => setShowPasteBox(true)}>
-              📋 手动粘贴装备文本查价
-            </button>
+            {errorMsg && <div class="trade-msg warn" role="alert">{errorMsg}</div>}
+            {!showPasteBox && <button type="button" class="hud-btn hud-btn-gold" onClick={() => setShowPasteBox(true)}>
+              {capture.quick ? '手动粘贴物品预览记账' : '手动粘贴物品文本查价'}
+            </button>}
           </div>
         ) : (
           <>
@@ -904,8 +798,8 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
                     品质 +{parsed.quality}%
                   </button>
                 )}
-                {parsed.corrupted && <span class="meta-pill red">已腐化</span>}
-                {parsed.sockets > 0 && <span class="meta-pill mono">{parsed.sockets} 孔</span>}
+                {allows('corrupted') && parsed.corrupted && <span class="meta-pill red">已腐化</span>}
+                {(allows('rune_sockets') || allows('gem_sockets')) && parsed.sockets > 0 && <span class="meta-pill mono">{parsed.sockets} 孔</span>}
                 {allows('dps') && (parsed.local_stats?.total_dps || 0) > 0 && (
                   <span class="meta-pill cyan mono">DPS {Math.round(parsed.local_stats!.total_dps)}</span>
                 )}
@@ -915,7 +809,7 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
                 {allows('spirit') && (parsed.local_stats?.spirit || 0) > 0 && (
                   <span class="meta-pill violet mono">精魂 {Math.round(parsed.local_stats!.spirit)}</span>
                 )}
-                {parsed.waystone_tier > 0 && (
+                {allows('waystone') && parsed.waystone_tier > 0 && (
                   <span class="meta-pill gold mono">T{parsed.waystone_tier} 引路石</span>
                 )}
               </div>
@@ -943,6 +837,9 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
               )}
             </section>
 
+            {realm === configuredRealm && capture.realm === configuredRealm &&
+              <FarmQuick key={parseId.current} realm={configuredRealm} text={capture.text} quick={capture.quick} />}
+
             {/* 2) EE2 Compact Filter Chips Bar */}
             <section class="ee2-chips">
               <button
@@ -954,7 +851,7 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
                   scheduleAutoSearch(modStates, { useBase: next });
                 }}
               >
-                {allows('craft') ? '底材' : '类型'}: {parsed.base_type_cn || parsed.base_type || '同分类'}
+                {allows('craft') ? '底材' : '类型'}: {criteria?.baseCn || '同分类'}
               </button>
 
               {allows('rarity') && <span class={`qchip ${rarityFilter ? 'active' : ''}`} style={{ paddingRight: 4 }}>
@@ -1201,52 +1098,33 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
                     <button type="button" class="mini-seg" onClick={() => scaleAllMods(null)}>清空值</button>
                     <button
                       type="button"
-                      class={`mini-seg ${autoQuery ? 'auto-on' : ''}`}
-                      onClick={() => setAutoQuery((v) => !v)}
+                      class={`mini-seg ${autoQuery && !capture.quick ? 'auto-on' : ''}`}
+                      disabled={capture.quick}
+                      title={capture.quick ? '记账预览不自动查询市集' : undefined}
+                      onClick={() => {
+                        if (autoQuery && debounceRef.current !== null) clearResults();
+                        if (!autoQuery) triggerSearchNow();
+                        setAutoQuery(!autoQuery);
+                      }}
                     >
-                      自动查:{autoQuery ? '开' : '关'}
+                      自动查:{autoQuery && !capture.quick ? '开' : '关'}
                     </button>
                   </div>
                 </div>
 
                 <div class="mods-list">
                   {modSections.map((grp) => (
-                    <div key={grp.sec}>
+                    <div key={grp.sec} class="mod-group" style={MOD_TINTS[grp.sec]}>
                       <div class="mod-group-sep">{grp.label}</div>
                       {grp.items.map((m) => {
                         const st = modStates[m.uid] || { selected: false, min: '', max: '' };
                         const canMatch = Boolean(m.stat_id);
-                        const badgeText = m.isPseudo
-                          ? '综合'
-                          : m.kind === 'fractured'
-                          ? `碎${m.tier ? `T${m.tier}` : ''}`
-                          : m.kind === 'implicit'
-                          ? '基底'
-                          : m.kind === 'enchant'
-                          ? '附魔'
-                          : m.affix === 'prefix'
-                          ? `前${m.tier ? `T${m.tier}` : ''}`
-                          : m.affix === 'suffix'
-                          ? `后${m.tier ? `T${m.tier}` : ''}`
-                          : m.tier
-                          ? `T${m.tier}`
-                          : '显';
-                        const badgeCls = m.isPseudo
-                          ? 'pseudo'
-                          : m.kind === 'fractured'
-                          ? 'frac'
-                          : m.kind === 'implicit' || m.kind === 'enchant'
-                          ? 'imp'
-                          : m.value_grade === 'S' || m.tier === 1
-                          ? 'hi'
-                          : m.value_grade === 'A' || m.tier === 2
-                          ? 'mid'
-                          : '';
-
+                        const badge = modDisplay(m);
                         return (
                           <div
                             key={m.uid}
-                            class={`mod-row ${st.selected ? 'checked' : ''} ${m.isPseudo ? 'pseudo-row' : ''} ${m.kind === 'fractured' ? 'frac-row' : ''} ${!canMatch ? 'disabled' : ''}`}
+                            style={badge.style}
+                            class={`mod-row ${st.selected ? 'checked' : ''} ${m.isPseudo ? 'pseudo-row' : ''} ${!canMatch ? 'disabled' : ''}`}
                             onClick={(e) => {
                               if (!canMatch || (e.target as HTMLElement).tagName === 'INPUT') return;
                               const next = { ...modStates, [m.uid]: { ...st, selected: !st.selected } };
@@ -1268,11 +1146,13 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
                                 scheduleAutoSearch(next);
                               }}
                             />
-                            <span class={`tbadge ${badgeCls}`}>{badgeText}</span>
-                            <span class="mod-txt" title={m.display_cn}>
+                            <span class={`tbadge ${badgeClass(m, Boolean(badge.tier))}`}>
+                              {badge.source}{badge.tier && <span class="mod-tier">{badge.tier}</span>}
+                            </span>
+                            <span class="mod-txt" title={[m.display_cn, m.source_hint || (!canMatch && '未匹配该分类的市集词缀，仅展示原文')].filter(Boolean).join('\n')}>
                               {m.display_cn}
                             </span>
-                            {canMatch && !m.affinity && (
+                            {canMatch && !optionOnly(m) && (
                               <span class="mod-bounds" onClick={(e) => e.stopPropagation()}>
                                 <input
                                   class="bound-inp"
@@ -1430,6 +1310,7 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
                     {listings.map((row) => {
                       const age = formatAge(row.indexed);
                       const card = row.item_card || {};
+                      const { allows: cardAllows, props } = listingInfo(card, criteria?.category);
                       const eqStr =
                         row.divine_eq >= 0.9
                           ? `${row.divine_eq >= 10 ? row.divine_eq.toFixed(1) : row.divine_eq.toFixed(2)}D`
@@ -1447,12 +1328,12 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
                           </span>
                           <span class="l-eq">{eqStr}</span>
                           <span class="l-specs">
-                            {card.ilvl > 0 && `物等${card.ilvl} `}
-                            {card.quality > 0 && (
+                            {cardAllows('ilvl') && card.ilvl > 0 && `物等${card.ilvl} `}
+                            {cardAllows('quality') && card.quality > 0 && (
                               <span class={`l-qual ${card.quality >= 20 ? 'q-max' : ''}`}>品{card.quality}</span>
                             )}{' '}
-                            {card.props?.slice(0, 2).join(' · ')}
-                            {card.corrupted && <span class="corr-dot"> 腐</span>}
+                            {props.slice(0, 2).join(' · ')}
+                            {cardAllows('corrupted') && card.corrupted && <span class="corr-dot"> 腐</span>}
                             {row.suspect && <span class="corr-dot"> 疑压价</span>}
                           </span>
                           <span class={`l-age ${age.cls}`}>{age.text}</span>
@@ -1561,19 +1442,19 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
           </div>
 
           <div class="hc-meta">
-            <span>物等 {hoveredRow.item_card.ilvl || '--'}</span>
-            {hoveredRow.item_card.quality > 0 && <span class="hc-qual">品质 +{hoveredRow.item_card.quality}%</span>}
-            {hoveredRow.item_card.open_prefixes != null && hoveredRow.item_card.open_suffixes != null && (
+            {hoverAllows('ilvl') && hoveredRow.item_card.ilvl > 0 && <span>物等 {hoveredRow.item_card.ilvl}</span>}
+            {hoverAllows('quality') && hoveredRow.item_card.quality > 0 && <span class="hc-qual">品质 +{hoveredRow.item_card.quality}%</span>}
+            {hoverAllows('craft') && hoveredRow.item_card.open_prefixes != null && hoveredRow.item_card.open_suffixes != null && (
               <span class="hc-affix-tag">
                 空前 {hoveredRow.item_card.open_prefixes} · 空后 {hoveredRow.item_card.open_suffixes}
               </span>
             )}
-            {hoveredRow.item_card.corrupted && <span style={{ color: '#f87171', fontWeight: 700 }}>已腐化</span>}
+            {hoverAllows('corrupted') && hoveredRow.item_card.corrupted && <span style={{ color: '#f87171', fontWeight: 700 }}>已腐化</span>}
           </div>
 
-          {hoveredRow.item_card.props?.length > 0 && (
+          {hoverProps.length > 0 && (
             <div class="hc-props">
-              {hoveredRow.item_card.props.map((p: string, pi: number) => (
+              {hoverProps.map((p, pi) => (
                 <span key={pi} class="hc-prop-pill">
                   {p}
                 </span>
@@ -1582,43 +1463,17 @@ function PricePopup({ configuredRealm }: { configuredRealm: Realm }) {
           )}
 
           <div class="hc-mods">
-            {hoveredRow.item_card.enchants?.map((m: string, i: number) => (
-              <div key={`en_${i}`} class="hc-mod-row ench">
-                <span class="hc-tb imp">附魔</span>
-                <span>{m}</span>
-              </div>
-            ))}
-            {hoveredRow.item_card.implicits?.map((m: string, i: number) => (
-              <div key={`im_${i}`} class="hc-mod-row imp">
-                <span class="hc-tb imp">基底</span>
-                <span>{m}</span>
-              </div>
-            ))}
-            {hoveredRow.item_card.fractured?.map((m: string, i: number) => (
-              <div key={`fr_${i}`} class="hc-mod-row frac">
-                <span class="hc-tb frac">破裂</span>
-                <span>{m}</span>
-              </div>
-            ))}
-            {(hoveredRow.item_card.mod_details?.filter((md: any) => md.kind === 'explicit')?.length > 0
-              ? hoveredRow.item_card.mod_details.filter((md: any) => md.kind === 'explicit')
-              : (hoveredRow.item_card.explicits || []).map((cn: string) => ({ cn, affix: null }))
-            )
-              .slice(0, 8)
-              .map((md: any, i: number) => (
-                <div key={`ex_${i}`} class="hc-mod-row">
-                  <span class={`hc-tb ${md.affix === 'prefix' ? 'hi' : ''}`}>
-                    {md.affix === 'prefix' ? '前' : md.affix === 'suffix' ? '后' : '显'}
+            {hoverMods.map((md, i) => {
+              const badge = modDisplay(md);
+              return (
+                <div key={i} class="hc-mod-row" style={badge.style}>
+                  <span class="hc-tb">
+                    {badge.source}{badge.tier && <span class="mod-tier">{badge.tier}</span>}
                   </span>
-                  <span>{md.cn}</span>
+                  <span>{md.cn || md.en}</span>
                 </div>
-              ))}
-            {hoveredRow.item_card.runes?.map((m: string, i: number) => (
-              <div key={`ru_${i}`} class="hc-mod-row rune">
-                <span class="hc-tb">符文</span>
-                <span>{m}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

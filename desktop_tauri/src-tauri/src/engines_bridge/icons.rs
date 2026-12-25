@@ -67,6 +67,10 @@ impl Target {
     pub(super) fn painted(&self) -> bool {
         self.art.is_some()
     }
+
+    pub(super) fn has_price_slot(&self) -> bool {
+        self.price_key.is_some()
+    }
 }
 
 // Unique prices never use the price of the ordinary tablet they resemble.
@@ -256,11 +260,34 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
 pub(super) struct Coverage {
     pub priced: usize,
     pub missing: usize,
+    pub hidden: usize,
+    pub unmapped: usize,
+    pub missing_keys: Vec<String>,
     pub filtered: usize,
     pub requested: usize,
 }
 
 impl Coverage {
+    pub fn explain(mut self, items: &[Value]) -> Self {
+        if self.requested == 0 { return self; }
+        let mut hidden = HashSet::new();
+        for row in items {
+            let key = ["name_en", "name_cn"].iter().filter_map(|k| row[*k].as_str())
+                .chain(row["aliases"].as_array().into_iter().flatten().filter_map(Value::as_str))
+                .find_map(crate::market_client::canonical_icon_key);
+            if let Some(key) = key {
+                if row["suppressed"] == true { hidden.insert(key.to_ascii_lowercase()); }
+            } else if matches!(row["api_type"].as_str(), Some("PrecursorTablets" | "UniqueTablets" | "Waystones"))
+                || matches!(row["category"].as_str(), Some("引路石" | "碑牌" | "传奇碑牌" | "先驱碑牌")) {
+                self.unmapped += 1;
+            }
+        }
+        self.missing_keys.retain(|k| !hidden.contains(k));
+        self.hidden = self.missing - self.missing_keys.len();
+        self.missing = self.missing_keys.len();
+        self
+    }
+
     pub fn message(&self) -> String {
         if self.requested == 0 {
             return String::new();
@@ -271,9 +298,15 @@ impl Coverage {
         );
         if self.missing > 0 {
             note.push_str(&format!(
-                "{} 项无报价或已隐藏，可在自定义物价工坊按服补价。",
+                "{} 项无有效报价，可在图标预览中补齐缺价或手动设置。",
                 self.missing
             ));
+        }
+        if self.hidden > 0 {
+            note.push_str(&format!("{} 项已按单品设置隐藏。", self.hidden));
+        }
+        if self.unmapped > 0 {
+            note.push_str(&format!("行情中另有 {} 条碑牌或引路石记录未匹配到已知物品。", self.unmapped));
         }
         if self.filtered > 0 {
             note.push_str(&format!("{} 项被标价门槛过滤。", self.filtered));
@@ -303,6 +336,7 @@ pub(super) fn attach_prices(
         report.requested += 1;
         let Some(&ex) = prices.get(key) else {
             report.missing += 1;
+            report.missing_keys.push(key.clone());
             continue;
         };
         let Some(text) = base_price_label(ex, thresholds, currency, hide_1c) else {
@@ -384,12 +418,20 @@ pub(super) fn prepare(
     client: &BundleToolClient,
     targets: &[Target],
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
+    prepare_from(client, targets, false)
+}
+
+pub(super) fn prepare_from(
+    client: &BundleToolClient,
+    targets: &[Target],
+    live: bool,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
     if targets.is_empty() {
         return Ok(Vec::new());
     }
     let tmp = tempfile::tempdir().map_err(|_| "创建图标预处理目录失败。")?;
     let paths = targets.iter().flat_map(Target::paths).collect::<Vec<_>>();
-    if client.extract(tmp.path(), &paths, false, |_| {})?.exit_code != 0 {
+    if client.extract(tmp.path(), &paths, live, |_| {})?.exit_code != 0 {
         return Err("读取图标底图失败，请检查客户端版本和备份。".into());
     }
     render_extracted(tmp.path(), targets)
@@ -553,6 +595,8 @@ mod tests {
             ),
             (5, 3, 1, 1)
         );
+        let report = report.explain(&items);
+        assert_eq!((report.hidden, report.missing, report.filtered), (1, 0, 1));
         let get = |id: &str| targets.iter().find(|t| t.id == id).unwrap();
         assert_eq!(get("waystone_1").spec.top_label, "T1");
         assert_eq!(get("waystone_1").spec.bottom_left_badge, "2.5E");

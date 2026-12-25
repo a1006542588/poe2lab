@@ -1,6 +1,17 @@
-import type { FilterAppearanceConfig as Appearance } from '../../types/ipc';
+import type { FilterAppearanceConfig as Appearance, FilterStrategy } from '../../types/ipc';
 
 const iconFields = ['icon_color', 'icon_shape', 'icon_size', 'icon_enabled'] as const;
+
+export function readStrategy(saved?: Partial<FilterStrategy>): FilterStrategy {
+  const names = (list?: string[]) => Array.isArray(list)
+    ? [...new Set(list.filter(s => typeof s === 'string').map(s => s.trim()).filter(Boolean))] : [];
+  return {
+    focus: saved?.focus === 'sailing' || saved?.focus === 'expedition' ? saved.focus : '',
+    locked_bases: names(saved?.locked_bases),
+    hidden_bases: names(saved?.hidden_bases),
+    strict_hide_unknown: saved?.strict_hide_unknown === true,
+  };
+}
 
 // Keep an explicit edit pinned even when it happens to be the default of an
 // intermediate theme. An array also replaces old pins on a deep-merge save.
@@ -20,6 +31,8 @@ export function pinEdits(before: Appearance, after: Appearance) {
 export function switchTheme(current: Appearance, next: Appearance): Appearance {
   const pins = current.pinned || [];
   next.pinned = [...pins];
+  next.strategy = readStrategy(current.strategy);
+  next.compat_price_patch = current.compat_price_patch;
   next.icon_strategy = current.icon_strategy;
   if (pins.includes('volume')) next.sound_volume = current.sound_volume;
   const hasCue = Object.values(current.tiers).some(t => t.sound_choice?.startsWith('poe2lab_') || t.sound_pack);

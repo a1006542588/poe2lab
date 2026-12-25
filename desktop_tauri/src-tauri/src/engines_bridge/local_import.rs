@@ -454,7 +454,7 @@ fn install(
     )? {
         return Ok(preview);
     }
-    let result = patch_guard::apply_stage(client, &stage, &snap.index, snap.price, false, |ev| {
+    let result = patch_guard::apply_selected(client, &stage, &snap.index, snap.price, false, "import", false, |ev| {
         progress(
             ev.percent.min(98),
             "apply_local",

@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, EXPEDITION_33_RUNES } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
+import { shortcut } from '../state/hotkeys';
 import { marketInfo, matchesName, quoteInfo } from '../state/realmMarket';
-import { formatDuration, formatShortPrice, SectionHeader, SegmentedControl, ToggleSwitch } from '../components/UiKit';
+import { formatShortPrice, SectionHeader, SegmentedControl, ToggleSwitch } from '../components/UiKit';
 import { IconRefresh, IconTarget, IconZap } from '../components/Icons';
-import type { RuneAdvisorReport } from '../types/ipc';
+import type { ExpeditionIsland, RuneAdvisorReport } from '../types/ipc';
+import { FarmLedger } from './assistant/FarmLedger';
+import { farmClock, farmEarnings, formatHms, logStatus, scopedSnapshot } from './assistant/farmDisplay';
 
 const BD_AVOID_OPTIONS: Array<{ tag: string; label: string }> = [
   { tag: 'physical', label: '免疫物理伤害' },
@@ -17,12 +20,13 @@ const BD_AVOID_OPTIONS: Array<{ tag: string; label: string }> = [
   { tag: 'curse', label: '免疫诅咒' },
   { tag: 'ailment', label: '免疫元素异常' },
   { tag: 'cull_20', label: '20% 生命斩杀' },
-  { tag: 'armour', label: '无视物理减伤' },
+  { tag: 'armour', label: '压制物理减伤 / 破甲' },
   { tag: 'flask', label: '禁药剂充能' },
 ];
 
 export function AssistantHubPage() {
-  const { config, market, logSnapshot, expeditionPlan, patchConfig, refreshMarket, refreshingMarket, pushToast } = useAppStore();
+  const { config, market, logSnapshot: latest, expeditionPlan, patchConfig, refreshMarket, refreshingMarket, pushToast } = useAppStore();
+  const logSnapshot = scopedSnapshot(config, latest);
 
   // Watchlist group & search state
   const [activeGroupId, setActiveGroupId] = useState(config?.live_price_watchlist?.groups?.[0]?.id || 'currency');
@@ -31,43 +35,37 @@ export function AssistantHubPage() {
 
   // Expedition Advisor state
   const [priorityMode, setPriorityMode] = useState<'max_loot' | 'logbook_hunt' | 'safe_clear'>('max_loot');
-  const [selectedRunes, setSelectedRunes] = useState<string[]>(['power', 'opulent', 'time']);
-  const [digSites, setDigSites] = useState<number>(4);
+  const [selectedRunes, setSelectedRunes] = useState<string[]>([]);
+  const [digSites, setDigSites] = useState<number | null>(null);
   const [islandId, setIslandId] = useState<string>('');
+  const [islands, setIslands] = useState<ExpeditionIsland[]>([]);
+  const [runes, setRunes] = useState(EXPEDITION_33_RUNES);
+  const [avoidOptions, setAvoidOptions] = useState(BD_AVOID_OPTIONS);
+  const [boardText, setBoardText] = useState('');
+  const [useVision, setUseVision] = useState(false);
+  const [models, setModels] = useState<string[]>([]);
+  const [model, setModel] = useState('');
+  const [expError, setExpError] = useState('');
+  const mounted = useRef(false);
+  const island = islands.find((entry) => entry.id === islandId);
   const [runeReport, setRuneReport] = useState<RuneAdvisorReport | null>(null);
   const [scanningExp, setScanningExp] = useState(false);
 
   // Live 1-second clock + Manual Mapping Stopwatch (ticks live even between Client.txt events!)
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [nowSec, setNowSec] = useState(() => Date.now() / 1000);
   const [swRunning, setSwRunning] = useState(false);
   const [swStartMs, setSwStartMs] = useState<number | null>(null);
   const [swBaseSec, setSwBaseSec] = useState(0);
   const [swLaps, setSwLaps] = useState<Array<{ idx: number; sec: number; at: string }>>([]);
 
   useEffect(() => {
-    const t = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    const t = setInterval(() => setNowSec(Date.now() / 1000), 1000);
     return () => clearInterval(t);
   }, []);
 
   const swElapsedSec = swRunning && swStartMs ? swBaseSec + Math.max(0, Math.floor((Date.now() - swStartMs) / 1000)) : swBaseSec;
-  const liveActiveMapSec =
-    logSnapshot?.in_map && logSnapshot?.active_run?.start_ts
-      ? Math.max(0, nowSec - Math.floor(logSnapshot.active_run.start_ts))
-      : 0;
-  const liveZoneStaySec =
-    logSnapshot?.zone_start_ts && logSnapshot.zone_start_ts > 0
-      ? Math.max(0, nowSec - Math.floor(logSnapshot.zone_start_ts))
-      : 0;
-  const liveTotalMapSec = (logSnapshot?.total_map_sec || 0) + liveActiveMapSec;
-
-  function formatHms(sec: number): string {
-    const s = Math.max(0, Math.floor(sec));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const r = s % 60;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
-  }
+  const clock = farmClock(logSnapshot, nowSec);
+  const earnings = farmEarnings(logSnapshot?.farm);
 
   function toggleStopwatch() {
     if (swRunning) {
@@ -96,10 +94,15 @@ export function AssistantHubPage() {
   }
 
   async function pickClientTxt() {
-    const p = await api.pickFile('手动选择《流放之路 2》logs\\Client.txt', ['txt']);
-    if (!p) return;
-    await api.setClientTxtPath(p);
-    pushToast(`已绑定日志文件：${p}`, 'ok');
+    try {
+      const p = await api.pickFile('手动选择《流放之路 2》logs\\Client.txt', ['txt']);
+      if (!p || !mounted.current) return;
+      const result = await api.setClientTxtPath(p);
+      const invalid = result.status === 'missing' || result.status === 'error';
+      pushToast(`Client.txt · ${logStatus(result)}`, invalid ? 'err' : 'ok');
+    } catch (e) {
+      pushToast(`绑定日志失败：${String(e)}`, 'err');
+    }
   }
 
   const ticker = config?.live_price_ticker;
@@ -107,14 +110,45 @@ export function AssistantHubPage() {
   const bdAvoid = config?.expedition_bd_avoid || [];
 
   useEffect(() => {
+    mounted.current = true;
+    api.expeditionGetCatalogs().then((catalogs) => {
+      if (!mounted.current) return;
+      setIslands(catalogs.islands);
+      setRunes(catalogs.runes);
+      const options = [...BD_AVOID_OPTIONS];
+      for (const r of catalogs.remnants) {
+        if (!['special', 'loot'].includes(r.bd_tag) && !options.some((opt) => opt.tag === r.bd_tag)) {
+          options.push({ tag: r.bd_tag, label: r.name_zh });
+        }
+      }
+      setAvoidOptions(options);
+    }).catch((err) => { if (mounted.current) setExpError(String(err)); });
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!useVision) return;
+    let current = true;
+    setModel('');
+    setModels([]);
+    api.expeditionLocalModels().then((names) => {
+      if (current) setModels(names);
+    }).catch((err) => { if (current) setExpError(String(err)); });
+    return () => { current = false; };
+  }, [useVision]);
+
+  useEffect(() => {
+    let current = true;
+    setRuneReport(null);
     api
       .expeditionOptimizeRunes({
         runes: selectedRunes,
         logbook_dig_sites: digSites,
         island_id: islandId || null,
       })
-      .then(setRuneReport)
-      .catch(() => {});
+      .then((next) => { if (current) setRuneReport(next); })
+      .catch((err) => { if (current) setExpError(String(err)); });
+    return () => { current = false; };
   }, [selectedRunes, digSites, islandId]);
 
   const allItems = market?.items || [];
@@ -190,17 +224,31 @@ export function AssistantHubPage() {
   }
 
   async function runExpeditionScan() {
+    if (scanningExp) return;
     setScanningExp(true);
+    setExpError('');
     try {
-      const plan = await api.expeditionScanScreen({
+      if (useVision) {
+        if (!model || (await window.confirm(
+          `请确认：切回游戏，约 3 秒后截取一次主屏幕全屏（可能包含其他窗口），仅发送给本机 Ollama 的 ${model} 识图。工具不保存截图。`
+        )) !== true) return;
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        if (!mounted.current) return;
+      }
+      const { plan, rune_report } = await api.expeditionScanScreen({
         bdAvoidTags: bdAvoid,
         priorityMode,
-        preferAi: false,
+        manualRunes: selectedRunes,
+        islandId: islandId || null,
+        logbookDigSites: digSites,
+        preferAi: useVision,
+        ...(useVision ? { model, confirmed: true } : { fallbackText: boardText }),
       });
-      await api.showOverlayWindow('expedition_overlay', false);
-      pushToast(plan.placement_summary || '炸坟分析完成，已弹出透明序号浮层！', 'ok');
-    } catch (err: any) {
-      pushToast(`炸坟截屏分析失败：${String(err)}`, 'err');
+      if (!mounted.current) return;
+      if (rune_report) setSelectedRunes(rune_report.resolved_runes.map((r) => r.key));
+      pushToast(plan.decisions.length ? plan.placement_summary : '已分析符文组合，请核对风险提示。', 'info');
+    } catch (err) {
+      if (mounted.current) setExpError(String(err));
     } finally {
       setScanningExp(false);
     }
@@ -211,8 +259,8 @@ export function AssistantHubPage() {
     pushToast(res?.message || res?.error || `已触发 ${cmd}`, res?.ok ? 'ok' : 'err');
   }
 
-  const rareRunes = EXPEDITION_33_RUNES.filter((r) => r.is_rare);
-  const normalRunes = EXPEDITION_33_RUNES.filter((r) => !r.is_rare);
+  const rareRunes = runes.filter((r) => r.is_rare);
+  const normalRunes = runes.filter((r) => !r.is_rare);
 
   return (
     <div class="stage-inner">
@@ -227,12 +275,12 @@ export function AssistantHubPage() {
           <div>
             <h3 class="panel-title">实时物价双浮窗控制台</h3>
             <p class="panel-sub">
-              自由组合「Alt+M 多物品行情看板」与「屏幕边缘常驻透明物价条」，并支持国际服 / 国服独立智能刷新频率。
+              自由组合「多物品行情看板」与「屏幕边缘常驻透明物价条」，并支持国际服 / 国服独立智能刷新频率。
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" class="btn btn-sm" onClick={() => api.toggleOverlayWindow('watchlist_overlay')}>
-              唤出 Alt+M 行情看板
+              唤出行情看板
             </button>
             <button type="button" class="btn btn-sm btn-primary" disabled={!config || refreshingMarket} onClick={() => refreshMarket(true)}>
               <IconRefresh size={13} /> {refreshingMarket ? '刷新中…' : '立即刷新行情'}
@@ -245,7 +293,7 @@ export function AssistantHubPage() {
           {/* Block 1 */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--gold)' }}>
-              块 1 · 多物品行情看板 (Alt+M)
+              块 1 · 多物品行情看板 ({shortcut(config, 'watchlist_toggle') || '快捷键已禁用'})
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {(watchlist?.groups || []).map((g) => (
@@ -492,32 +540,33 @@ export function AssistantHubPage() {
           <div>
             <h3 class="panel-title">
               <IconTarget size={16} color="var(--gold)" />
-              <span>炸坟最优选择 & 33 枚符文优化顾问 (Alt+F)</span>
+              <span>炸坟顺序与符文组合 ({shortcut(config, 'expedition_overlay') || '快捷键已禁用'})</span>
             </h3>
             <p class="panel-sub">
-              勾选你当前 BD 绝对不能碰的免疫词缀，一键截屏自动算出 ①→②→③ 最高乘区引爆顺序并红牌避雷；下方支持 33 枚航海符文组合推演。
+              勾选流派禁忌，按收益和风险排序。致命词条始终排除。
             </p>
           </div>
           <button
             type="button"
             class="btn btn-primary btn-lg"
             onClick={runExpeditionScan}
-            disabled={scanningExp}
+            disabled={scanningExp || (useVision ? !model : !boardText.trim() && !selectedRunes.length)}
           >
             <IconTarget size={15} />
-            {scanningExp ? '正在分析当前石碑...' : '截屏分析当前炸坟石碑（弹透明序号浮层）'}
+            {scanningExp ? '分析中…' : useVision ? '确认本次识图' : '本地分析并显示浮层'}
           </button>
         </div>
 
         <div class="grid-2">
           <div class="field">
-            <label class="field-label">当前 BD 绝对禁忌免疫标签（命中即标红牌避雷）</label>
+            <label class="field-label">当前流派禁忌（选中后自动排除）</label>
             <div class="chip-row">
-              {BD_AVOID_OPTIONS.map((opt) => (
+              {avoidOptions.map((opt) => (
                 <button
                   key={opt.tag}
                   type="button"
                   class={`chip ${bdAvoid.includes(opt.tag) ? 'danger' : ''}`}
+                  disabled={scanningExp}
                   onClick={() => toggleBdAvoid(opt.tag)}
                 >
                   {bdAvoid.includes(opt.tag) ? '⛔ ' : ''}
@@ -533,14 +582,32 @@ export function AssistantHubPage() {
               value={priorityMode}
               onChange={setPriorityMode}
               options={[
-                { value: 'max_loot', label: '综合最高收益' },
-                { value: 'logbook_hunt', label: '狂刷秘藏日志' },
-                { value: 'safe_clear', label: '纯箱子/稳健清场' },
+                { value: 'max_loot', label: '综合收益' },
+                { value: 'logbook_hunt', label: '秘藏日志' },
+                { value: 'safe_clear', label: '稳健清场' },
               ]}
             />
+            <ToggleSwitch checked={useVision} disabled={scanningExp}
+              onChange={(active) => { setUseVision(active); setExpError(''); }}
+              label="可选：本机 Ollama 识图" hint="关闭时只读取下方输入，不截图；开启后每次单独确认。" />
+            {useVision ? (
+              <select class="select" value={model} disabled={scanningExp}
+                onChange={(e) => setModel(e.currentTarget.value)} aria-label="本机视觉模型">
+                <option value="">请选择已安装且支持图片的模型</option>
+                {models.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            ) : (
+              <textarea class="input" rows={4} maxLength={12000} value={boardText} disabled={scanningExp}
+                onInput={(e) => setBoardText(e.currentTarget.value)}
+                aria-label="遗迹词条与符文"
+                placeholder={'每行一条词缀，用空行或 --- 分隔遗迹。\n可另起一行：符文：力量符文 丰饶符文 时间符文'} />
+            )}
+            <small class="muted">识别到的符文列表优先；未提供列表时使用下方手选符文。</small>
+            {expError && <div class="notice notice-danger">{expError}</div>}
             {expeditionPlan && (
-              <div class="notice notice-ok" style={{ marginTop: 6 }}>
-                {expeditionPlan.placement_summary}
+              <div class="notice" style={{ marginTop: 6 }}>
+                上次分析：{expeditionPlan.placement_summary}
+                {expeditionPlan.warnings?.map((text) => <div key={text}>{text}</div>)}
               </div>
             )}
           </div>
@@ -563,35 +630,46 @@ export function AssistantHubPage() {
                   type="number"
                   min={0}
                   max={6}
-                  value={digSites}
-                  onInput={(e) => setDigSites(Number((e.target as HTMLInputElement).value))}
+                  step={1}
+                  disabled={island?.digs === 0 || scanningExp}
+                  value={digSites ?? ''}
+                  placeholder={String(island?.digs ?? '—')}
+                  onInput={(e) => {
+                    const n = e.currentTarget.valueAsNumber;
+                    setDigSites(Number.isFinite(n) ? Math.max(0, Math.min(6, Math.trunc(n))) : null);
+                  }}
                 />
               </label>
               <select
                 class="select"
                 style={{ width: 170, padding: '5px 8px' }}
                 value={islandId}
-                onChange={(e) => setIslandId((e.target as HTMLSelectElement).value)}
+                disabled={scanningExp}
+                onChange={(e) => { setIslandId(e.currentTarget.value); setDigSites(null); }}
               >
-                <option value="">普通海岛</option>
-                <option value="ExpeditionLogBook_Heath">S级 · 天陨荒原 (Heath)</option>
-                <option value="ExpeditionSubArea_OlrothBoss">BOSS 岛 (无大坑)</option>
+                <option value="">选择海岛 / 手动填坑数</option>
+                {islands.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.grade} · {entry.name} · {entry.digs} 坑 · {entry.detail}
+                  </option>
+                ))}
               </select>
-              <button type="button" class="btn btn-sm btn-ghost" onClick={() => setSelectedRunes([])}>
+              <button type="button" class="btn btn-sm btn-ghost" disabled={scanningExp} onClick={() => setSelectedRunes([])}>
                 清空已选
               </button>
             </div>
           </div>
 
           <div class="field">
-            <div class="field-label">10 枚稀有大符文（金色高亮 · 优先放置首爆位）</div>
+            <div class="field-label">{rareRunes.length} 枚稀有大符文（悬停查看原名和效果）</div>
             <div class="chip-row">
               {rareRunes.map((r) => (
                 <button
                   key={r.key}
                   type="button"
                   class={`chip ${selectedRunes.includes(r.key) ? 'active' : ''}`}
-                  title={r.desc}
+                  title={[r.game_name, r.desc].filter(Boolean).join(' · ')}
+                  disabled={scanningExp}
                   onClick={() => toggleRune(r.key)}
                 >
                   <span style={{ color: 'var(--gold)' }}>★</span> {r.zh}
@@ -602,7 +680,7 @@ export function AssistantHubPage() {
           </div>
 
           <div class="field">
-            <div class="field-label">23 枚普通符文（红色标记为高危陷阱）</div>
+            <div class="field-label">{normalRunes.length} 枚普通符文（红色标记为高危陷阱）</div>
             <div class="chip-row">
               {normalRunes.map((r) => {
                 const picked = selectedRunes.includes(r.key);
@@ -612,7 +690,8 @@ export function AssistantHubPage() {
                     key={r.key}
                     type="button"
                     class={`chip ${picked ? (isTrap ? 'danger' : 'active') : ''}`}
-                    title={r.desc}
+                    title={[r.game_name, r.desc].filter(Boolean).join(' · ')}
+                    disabled={scanningExp}
                     onClick={() => toggleRune(r.key)}
                   >
                     {isTrap && <span style={{ color: 'var(--crimson)' }}>⚠</span>} {r.zh}
@@ -624,12 +703,13 @@ export function AssistantHubPage() {
 
           {runeReport && (
             <div class="grid-2" style={{ gap: 10 }}>
-              <div class="notice notice-ok">
+              <div class={`notice ${runeReport.lethal_traps.length ? 'notice-danger' : ''}`}>
                 <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                  综合评级：{runeReport.overall_grade} 级 · 推荐点亮顺序：
-                  {runeReport.priority_order.length ? runeReport.priority_order.join(' → ') : '请在上方点选符文'}
+                  {runeReport.lethal_traps.length ? '危险组合：请先拆开再排序' :
+                    runeReport.priority_order.length ? `评级 ${runeReport.overall_grade} · ${runeReport.priority_order.join(' → ')}` : '请在上方点选符文'}
                 </div>
-                {runeReport.synergy_combos.map((c) => (
+                {runeReport.warnings?.map((message, i) => <div key={i}>{message}</div>)}
+                {!runeReport.lethal_traps.length && runeReport.synergy_combos.map((c) => (
                   <div key={c.combo_name} style={{ marginTop: 4 }}>
                     <strong>{c.combo_name}</strong>：{c.advice}
                   </div>
@@ -644,7 +724,7 @@ export function AssistantHubPage() {
               <div class={`notice ${runeReport.lethal_traps.length ? 'notice-danger' : ''}`}>
                 <div style={{ fontWeight: 700, marginBottom: 4 }}>高危暴毙组合检测</div>
                 {runeReport.lethal_traps.length === 0 ? (
-                  <div>当前所选符文未触发致命连环陷阱，可放心引爆。</div>
+                  <div>尚未命中已知危险组合，仍需核对流派与实际词条。</div>
                 ) : (
                   runeReport.lethal_traps.map((t) => (
                     <div key={t.combo_name} style={{ marginTop: 4 }}>
@@ -660,28 +740,31 @@ export function AssistantHubPage() {
 
       {/* SECTION 3: Live Mapping Profit, Real-Time Stopwatch & Compliant Single-Action Buttons */}
       <section class="panel">
-        <div class="panel-head">
+        <div class="panel-head" style={{ flexWrap: 'wrap' }}>
           <div>
-            <h3 class="panel-title">刷图实时计时与收益统计（Client.txt 零侵入监控 + 实时秒表）</h3>
-            <p class="panel-sub">
-              当前区域：<strong>{logSnapshot?.current_zone || '等待进入游戏'}</strong>
-              {liveZoneStaySec > 0 && liveZoneStaySec < 86400 ? ` · 停留 ${formatHms(liveZoneStaySec)}` : ''}
+            <h3 class="panel-title">刷图计时与收益统计 · {logStatus(logSnapshot)}</h3>
+            <p class="panel-sub" title={logSnapshot?.path}>
+              {clock.live ? '当前区域' : '最近区域'}：<strong>{logSnapshot?.current_zone || '等待进入游戏'}</strong>
+              {clock.zone > 0 ? ` · 停留 ${formatHms(clock.zone)}` : ''}
               {logSnapshot?.detected_character ? ` · 角色 ${logSnapshot.detected_character}` : ''}
-              {logSnapshot?.path ? '' : ' · 尚未检测到 Client.txt，可点击右侧手动选择'}
+              {logSnapshot?.status === 'missing' && ' · 请手动选择对应区服的 Client.txt'}
+              {logSnapshot?.status === 'error' && ' · 请检查日志路径与读取权限'}
+              {logSnapshot?.status === 'idle' && ' · 尚无新区域事件'}
+              {logSnapshot?.status === 'offline' && ' · 计时已停止'}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" class="btn btn-sm btn-cyan" onClick={() => api.toggleOverlayWindow('hud_overlay')}>
-              唤出 HUD (Alt+H)
+              唤出 HUD ({shortcut(config, 'map_hud') || '快捷键已禁用'})
             </button>
             <button type="button" class="btn btn-sm" onClick={pickClientTxt}>
               选择 Client.txt
             </button>
             <button type="button" class="btn btn-sm" onClick={() => sendCmd('/hideout')}>
-              <IconZap size={13} /> 回藏身处 (F5)
+              <IconZap size={13} /> 回藏身处 ({shortcut(config, 'hideout') || '快捷键已禁用'})
             </button>
             <button type="button" class="btn btn-sm" onClick={() => sendCmd('/reloaditemfilter')}>
-              重载过滤 (F6)
+              重载过滤 ({shortcut(config, 'reload_filter') || '快捷键已禁用'})
             </button>
             <button type="button" class="btn btn-sm" onClick={() => sendCmd('/remaining')}>
               查剩余怪
@@ -691,31 +774,27 @@ export function AssistantHubPage() {
 
         {/* Live Stopwatch + Real-Time Map Duration Row */}
         <div class="grid-4">
-          <div class="panel" style={{ padding: 12, background: 'var(--bg-input)', borderColor: logSnapshot?.in_map ? 'rgba(56, 189, 248, 0.45)' : undefined }}>
+          <div class="panel" style={{ padding: 12, background: 'var(--bg-input)', borderColor: clock.running ? 'rgba(56, 189, 248, 0.45)' : undefined }}>
             <div style={{ fontSize: 12, color: 'var(--text-2)', display: 'flex', justifyContent: 'space-between' }}>
-              <span>{logSnapshot?.in_map ? '🟢 本图实时计时' : '当前区域停留'}</span>
-              <span style={{ fontSize: 11, color: 'var(--text-3)' }}>均 {formatDuration(logSnapshot?.avg_sec || 0)}</span>
+              <span>{clock.running ? '本图有效耗时' : logSnapshot?.active_run ? '本图已暂停' : '当前区域停留'}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-3)' }}>均 {logSnapshot?.run_count ? formatHms(logSnapshot.avg_sec) : '—'}</span>
             </div>
-            <div class="tabular mono" style={{ fontSize: 22, fontWeight: 700, color: logSnapshot?.in_map ? 'var(--cyan)' : 'var(--text-1)', marginTop: 2 }}>
-              {logSnapshot?.in_map
-                ? formatHms(liveActiveMapSec)
-                : liveZoneStaySec > 0 && liveZoneStaySec < 86400
-                ? formatHms(liveZoneStaySec)
-                : '00:00'}
+            <div class="tabular mono" style={{ fontSize: 22, fontWeight: 700, color: clock.running ? 'var(--cyan)' : 'var(--text-1)', marginTop: 2 }}>
+              {logSnapshot?.active_run ? formatHms(clock.active) : clock.live ? formatHms(clock.zone) : '—'}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
-              最快 {formatDuration(logSnapshot?.fast_sec || 0)} · 藏身处占比 {logSnapshot?.hideout_pct ?? 0}%
+              最快 {logSnapshot?.run_count ? formatHms(logSnapshot.fast_sec) : '—'} · 藏身处占比 {logSnapshot?.hideout_pct ?? 0}%
             </div>
           </div>
 
           <div class="panel" style={{ padding: 12, background: 'var(--bg-input)' }}>
             <div style={{ fontSize: 12, color: 'var(--text-2)', display: 'flex', justifyContent: 'space-between' }}>
-              <span>累计刷图时长 / 图数</span>
-              <span style={{ fontSize: 11, color: 'var(--cyan)' }}>{logSnapshot?.maps_per_hour ?? 0} 图/h</span>
+              <span>累计有效刷图时长</span>
+              <span style={{ fontSize: 11, color: 'var(--cyan)' }}>{logSnapshot?.run_count ? logSnapshot.maps_per_hour : '—'} 图/h</span>
             </div>
             <div class="tabular mono" style={{ fontSize: 22, fontWeight: 700, color: 'var(--gold)', marginTop: 2 }}>
-              {formatHms(liveTotalMapSec)}
-              <span style={{ fontSize: 12.5, color: 'var(--text-2)', marginLeft: 8 }}>{logSnapshot?.run_count ?? 0} 图</span>
+              {formatHms(clock.total)}
+              <span style={{ fontSize: 12.5, color: 'var(--text-2)', marginLeft: 8 }}>已结束 {logSnapshot?.run_count ?? 0} 图</span>
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
               藏身处累计 {formatHms(logSnapshot?.hideout_sec || 0)}
@@ -723,12 +802,12 @@ export function AssistantHubPage() {
           </div>
 
           <div class="panel" style={{ padding: 12, background: 'var(--bg-input)' }}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)' }}>预估每小时收益 / 净赚</div>
-            <div class="tabular" style={{ fontSize: 22, fontWeight: 700, color: 'var(--emerald)', marginTop: 2 }}>
-              {(logSnapshot?.div_per_hour ?? 0).toFixed(2)} D/h
+            <div style={{ fontSize: 12, color: 'var(--text-2)' }}>每小时净额 · 仅已计价记录</div>
+            <div class="tabular" style={{ fontSize: 22, fontWeight: 700, color: earnings.negative ? 'var(--crimson)' : 'var(--emerald)', marginTop: 2 }}>
+              {earnings.known ? earnings.hourly : earnings.net}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
-              本轮净赚 {(logSnapshot?.net_div ?? 0).toFixed(2)} D · 死亡 {logSnapshot?.total_deaths ?? 0} 次 · 密语 {logSnapshot?.trade_whisper_count ?? 0}
+              {earnings.known && `本轮净额 ${earnings.net} · `}死亡 {logSnapshot?.total_deaths ?? 0} 次 · 交易密语 {logSnapshot?.trade_whisper_count ?? 0}
             </div>
           </div>
 
@@ -767,32 +846,9 @@ export function AssistantHubPage() {
           </div>
         )}
 
-        {logSnapshot && logSnapshot.recent_runs.length > 0 && (
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>地图区域</th>
-                <th>开始时间</th>
-                <th>耗时</th>
-                <th>传送门</th>
-                <th>死亡</th>
-                <th>密语</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logSnapshot.recent_runs.slice(0, 6).map((r, i) => (
-                <tr key={`${r.start_time}_${i}`}>
-                  <td>{r.zone}</td>
-                  <td class="tabular">{r.start_time}</td>
-                  <td class="tabular">{formatDuration(r.duration_sec)}</td>
-                  <td class="tabular">{r.portals}</td>
-                  <td class="tabular" style={{ color: r.deaths > 0 ? 'var(--crimson)' : 'var(--text-2)' }}>{r.deaths}</td>
-                  <td class="tabular">{r.whispers}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        {logSnapshot?.farm
+          ? <FarmLedger key={`${logSnapshot.session_id}:${logSnapshot.farm.scope}`} snap={logSnapshot} activeSec={clock.active} />
+          : <div class="notice">正在同步当前区服与赛季的刷图记录…</div>}
       </section>
     </div>
   );

@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.1.1 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.2.2 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.1.1, hotfix_version=3.1.1)
+- downloads/desktop_manifest.json      (core_version=3.2.2, hotfix_version=3.2.2)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.1.1"
+APP_VERSION = "3.2.2"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.1.1 更新：修复国际服汉化被旧热更新写入器干扰而中断的问题，写入前核对组件版本，校验异常时显示具体原因；补全碑牌、引路石等图标的参考底价标注，支持按区服自定义物价及预览标价覆盖情况。"
+    "v3.2.2 更新：查价浮窗、市集和词缀百科按真实阶级染色，T1 金、T2 紫、T3 青、T4 绿、T5 及以下灰白。来源标签独立分色，阶级不明时保留来源色。修复百科筛选后阶级错位和市集同名词缀串色。游戏内来源与数值染色需重新安装对应补丁，数值档位不代表实际 T 级。"
 )
 
 
@@ -174,7 +174,7 @@ def package_release(iscc: Path, release_exe: Path) -> int:
     shutil.copy2(OUT_SETUP, WEB_DOWNLOADS_SETUP)
     shutil.copy2(OUT_ZIP, WEB_DOWNLOADS_ZIP)
 
-    # Preserve existing changelog history in desktop_manifest.json and prepend v3.1.1
+    # Preserve existing changelog history in desktop_manifest.json and prepend v3.2.2
     old_changelog: list[str] = []
     if WEB_MANIFEST_JSON.is_file():
         try:

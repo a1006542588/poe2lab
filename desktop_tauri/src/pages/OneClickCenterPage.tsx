@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   api,
   isTauriRuntime,
@@ -7,6 +7,7 @@ import {
   patchGameDir,
 } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
+import { hotkeyStatus, shortcut } from '../state/hotkeys';
 import { hasRates } from '../state/realmMarket';
 import { RestoreButton, usePatchConfirmation } from '../components/PatchConfirmation';
 import { LootGroundPreview } from '../components/LootGroundPreview';
@@ -89,6 +90,7 @@ function makeIniPreset(preset: 'balanced' | 'high_fps' | 'ultra_potato_juiced'):
 
 export function OneClickCenterPage() {
   const { config, market, hotkeyStats, patchProgress, patchConfig, pushToast, setActiveNav, setWorkshopTab } = useAppStore();
+  const hotkeys = hotkeyStatus(config, hotkeyStats);
 
   const realm = config?.realm === 'cn' ? 'cn' : 'global';
   const activeGameDir = patchGameDir(config, realm);
@@ -100,6 +102,8 @@ export function OneClickCenterPage() {
   );
   const [patchBusy, setPatchBusy] = useState(false);
   const [inspectMsg, setInspectMsg] = useState('');
+  const inspection = useRef(0);
+  const [undoTarget, setUndoTarget] = useState('');
   const [patchAlert, setPatchAlert] = useState<{
     kind: 'ok' | 'err';
     title: string;
@@ -133,8 +137,10 @@ export function OneClickCenterPage() {
   }, [realm]);
 
   useEffect(() => {
+    inspection.current++;
     setInspectMsg('');
     setPatchAlert(null);
+    setUndoTarget('');
     setDetectedClientLabel('');
     if (!activeGameDir.trim()) {
       return;
@@ -162,12 +168,13 @@ export function OneClickCenterPage() {
     setInspectMsg('');
     try {
       const title = pricesOnly ? '刷新物价' : '安装客户端补丁';
-      const res = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · ${title}`, (token) =>
+      const res = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · ${title}`, (token, mode) =>
         pricesOnly
           ? api.patchSyncPricesOnly(activeGameDir, token)
-          : api.patchApplyBundle(activeGameDir, patchPreset, config?.price_patch_options || {}, token),
+          : api.patchApplyBundle(activeGameDir, patchPreset, config?.price_patch_options || {}, token, mode),
       );
       if (!res) return;
+      if (res.ok) setUndoTarget(res.can_undo ? activeGameDir : '');
       const detail = res.error || res.message || (res.ok ? `${title}完成。` : `${title}失败。`);
       setPatchAlert({
         kind: res.ok ? 'ok' : 'err',
@@ -190,9 +197,32 @@ export function OneClickCenterPage() {
       pushToast('请先配置游戏目录后再体检。', 'err');
       return;
     }
+    const id = ++inspection.current;
+    setPatchBusy(true);
+    setPatchAlert(null);
+    setInspectMsg('正在分析已有补丁与所选方案…');
     try {
       const res: any = await api.patchInspectGame(activeGameDir);
-      if (res?.message) {
+      if (id !== inspection.current) return;
+      setUndoTarget(res?.can_undo === true ? activeGameDir : '');
+      if (res?.ok && !res.poe2_running && res.realm === realm) {
+        // The IPC strips saved tokens. Never submit the preview token here:
+        // this action is read-only, even for a previously approved preset.
+        const plan = await api.patchApplyBundle(activeGameDir, patchPreset, config?.price_patch_options || {}, undefined, 'compatible');
+        if (id !== inspection.current) return;
+        if (!plan.confirmation_required) {
+          setInspectMsg(plan.error || plan.message || '未收到预检结果，请重试。');
+          return;
+        }
+        const scope = plan.can_install ? `候选资源 ${plan.files ?? 0} 个` : '当前选择没有可独立安装的内容';
+        const baseline = plan.can_overwrite ? '已校验原版，可选清空覆盖' : '缺少可信原版，清空覆盖已禁用';
+        const mark = plan.can_install && !plan.skipped?.length ? '✅' : '⚠';
+        setInspectMsg([`${mark} 只读分析 · ${scope} · ${baseline} · 未写入游戏`, plan.message,
+          ...(plan.skipped ?? []).map(s => `跳过：${s}`)].filter(Boolean).join('\n'));
+      } else if (res?.ok && res.realm !== realm) {
+        setInspectMsg('⚠ 客户端目录与当前区服不匹配，请重新选择。');
+        setUndoTarget('');
+      } else if (res?.message) {
         setInspectMsg(res.message);
       } else if (res?.ok) {
         const label = res.launcher_label || (res.realm === 'cn' ? '腾讯国服 · WeGame' : '国际服');
@@ -203,19 +233,22 @@ export function OneClickCenterPage() {
         setInspectMsg(res?.error || '未检测到有效 Bundles2 / Content.ggpk 客户端结构，请检查目录。');
       }
     } catch (err: any) {
-      setInspectMsg(`体检失败：${String(err)}`);
+      if (id === inspection.current) setInspectMsg(`分析失败：${String(err)}`);
+    } finally {
+      setPatchBusy(false);
     }
   }
 
-  async function handleRestorePatch() {
+  async function handleRestorePatch(undoLast = false) {
     if (!activeGameDir.trim()) return;
     setPatchBusy(true);
     setPatchAlert(null);
     setInspectMsg('');
     try {
-      const res = await api.patchRestoreGame(activeGameDir, false);
+      const res = await api.patchRestoreGame(activeGameDir, false, undoLast);
       const ok = res?.ok === true;
-      const detail = res?.error || res?.message || (ok ? '已还原到初始备份。' : '请检查初始备份与游戏文件是否完整。');
+      if (ok) setUndoTarget('');
+      const detail = res?.error || res?.message || (ok ? (undoLast ? '已撤销上次安装。' : '已还原到初始备份。') : '请检查备份与游戏文件是否完整。');
       setPatchAlert({ kind: ok ? 'ok' : 'err', title: ok ? '还原完成' : '还原失败', detail });
       pushToast(detail, ok ? 'ok' : 'err');
     } catch (err: any) {
@@ -313,12 +346,12 @@ export function OneClickCenterPage() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span
-              class={`dot ${hotkeyStats?.dll_loaded ? 'dot-ok' : 'dot-warn'}`}
-              title={hotkeyStats?.dll_loaded ? '原生 Rust 热键钩子运行中' : '热键钩子未就绪'}
+              class={`dot ${hotkeys.ready ? 'dot-ok' : 'dot-warn'}`}
+              title={hotkeys.detail}
             />
             <strong style={{ fontSize: 13, color: 'var(--gold)' }}>游戏内快捷键速查</strong>
             <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
-              {realm === 'cn' ? '（国服建议右键管理员运行 + 关 WeGame AI 助手热键）' : '（仅在 PoE2 游戏前台生效，可点击直接呼出）'}
+              {hotkeys.detail}
             </span>
           </div>
           <button type="button" class="btn btn-sm btn-ghost" onClick={() => setActiveNav('settings')}>
@@ -327,14 +360,15 @@ export function OneClickCenterPage() {
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
           {[
-            { k: config?.hotkeys?.price_check || 'Ctrl+D', label: '悬停查价', overlay: 'price_popup' as OverlayLabel },
-            { k: config?.hotkeys?.market_search || 'Alt+S', label: '中文市集', overlay: 'market_overlay' as OverlayLabel },
-            { k: config?.hotkeys?.watchlist_toggle || 'Alt+M', label: '行情看板', overlay: 'watchlist_overlay' as OverlayLabel },
-            { k: config?.hotkeys?.map_hud || 'Alt+H', label: '刷图计时HUD', overlay: 'hud_overlay' as OverlayLabel },
-            { k: config?.hotkeys?.expedition_overlay || 'Alt+F', label: '炸坟助手', overlay: 'expedition_overlay' as OverlayLabel },
-            { k: config?.hotkeys?.hideout || 'F5', label: '回藏身处' },
-            { k: config?.hotkeys?.reload_filter || 'F6', label: '重载过滤' },
-            { k: config?.hotkeys?.toggle_show || 'F9', label: '隐藏/呼出' },
+            { k: shortcut(config, 'price_check'), label: '悬停查价', overlay: 'price_popup' as OverlayLabel },
+            { k: shortcut(config, 'stash_scan'), label: '刷图记账' },
+            { k: shortcut(config, 'market_search'), label: '中文市集', overlay: 'market_overlay' as OverlayLabel },
+            { k: shortcut(config, 'watchlist_toggle'), label: '行情看板', overlay: 'watchlist_overlay' as OverlayLabel },
+            { k: shortcut(config, 'map_hud'), label: '刷图计时HUD', overlay: 'hud_overlay' as OverlayLabel },
+            { k: shortcut(config, 'expedition_overlay'), label: '炸坟助手', overlay: 'expedition_overlay' as OverlayLabel },
+            { k: shortcut(config, 'hideout'), label: '回藏身处' },
+            { k: shortcut(config, 'reload_filter'), label: '重载过滤' },
+            { k: shortcut(config, 'toggle_show'), label: '隐藏/呼出' },
           ].map((item) => (
             <button
               key={item.label}
@@ -348,11 +382,12 @@ export function OneClickCenterPage() {
               }}
               onClick={() => {
                 if (item.overlay) api.toggleOverlayWindow(item.overlay);
+                else if (!item.k) setActiveNav('settings');
                 else pushToast(`游戏内按 ${item.k} 即可触发「${item.label}」`, 'info');
               }}
             >
               <kbd class="mono" style={{ color: 'var(--gold)', fontWeight: 700, marginRight: 5 }}>
-                {item.k}
+                {item.k || '已禁用'}
               </kbd>
               <span>{item.label}</span>
             </button>
@@ -375,8 +410,10 @@ export function OneClickCenterPage() {
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             <button type="button" class="btn btn-sm" onClick={handleInspectGame} disabled={patchBusy}>
-              体检目录
+              分析已有补丁
             </button>
+            {undoTarget && undoTarget === activeGameDir &&
+              <RestoreButton undoLast disabled={patchBusy} onRestore={() => handleRestorePatch(true)} />}
             <RestoreButton key={activeGameDir} onRestore={handleRestorePatch} disabled={patchBusy || !activeGameDir} />
             <button
               type="button"
@@ -396,7 +433,7 @@ export function OneClickCenterPage() {
             {
               id: 'standard_full' as const,
               title: '标准全能（物价 + 玩法增强）',
-              desc: `${realm === 'global' ? '简体汉化、' : ''}物品名标价、碑牌隔离与玩法增强。碑牌和引路石图标按工坊设置显示参考底价。`,
+              desc: `${realm === 'global' ? '简体汉化、' : ''}物品名标价、词缀染色、碑牌隔离与玩法增强。碑牌和引路石图标按工坊设置显示参考底价。`,
             },
             {
               id: 'zh_only' as const,
@@ -406,7 +443,7 @@ export function OneClickCenterPage() {
             {
               id: 'cn_zero_rename_v3' as const,
               title: '国服零改名查价版',
-              desc: '保留原名，不在物品名上标价。碑牌和引路石图标可独立显示参考底价。',
+              desc: '保留原名，不在物品名上标价。装备词缀只染数值，不加徽章。碑牌和引路石图标可独立显示参考底价。',
             },
           ].filter((opt) => realm === 'cn' ? opt.id !== 'zh_only' : opt.id !== 'cn_zero_rename_v3').map((opt) => (
             <button
@@ -414,7 +451,7 @@ export function OneClickCenterPage() {
               type="button"
               class={`choice-tile ${patchPreset === opt.id ? 'selected' : ''}`}
               disabled={patchBusy}
-              onClick={() => setPatchPreset(opt.id)}
+              onClick={() => { setPatchPreset(opt.id); setInspectMsg(''); }}
             >
               <div class="choice-title">
                 <span>{opt.title}</span>
@@ -484,7 +521,8 @@ export function OneClickCenterPage() {
         )}
 
         {inspectMsg && (
-          <div class={`notice ${inspectMsg.startsWith('⚠') ? 'notice-warn' : inspectMsg.startsWith('✅') ? 'notice-ok' : 'notice-danger'}`}>
+          <div class={`notice ${inspectMsg.startsWith('⚠') || patchBusy ? 'notice-warn' : inspectMsg.startsWith('✅') ? 'notice-ok' : 'notice-danger'}`}
+            style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
             {inspectMsg}
           </div>
         )}
@@ -633,9 +671,9 @@ export function OneClickCenterPage() {
         <section class="panel">
           <div class="panel-head">
             <div>
-              <h3 class="panel-title">一键团战稳帧优化（零风险 INI）</h3>
+              <h3 class="panel-title">一键团战稳帧优化（INI）</h3>
               <p class="panel-sub">
-                仅修改 PoE2 1.0 官方真实配置键（动态粒子剔除、多线程、过滤物隐藏），不触碰客户端包体，零封号风险。
+                仅调整游戏 INI 设置（动态粒子剔除、多线程、过滤物隐藏），不修改客户端包体。
               </p>
             </div>
           </div>
@@ -687,7 +725,7 @@ export function OneClickCenterPage() {
             <ToggleSwitch
               checked={overlayPreviewState.watchlist_overlay}
               onChange={(v) => toggleOverlay('watchlist_overlay', v)}
-              label="多物品实时行情看板 (Alt+M)"
+              label={`多物品实时行情看板 (${shortcut(config, 'watchlist_toggle') || '快捷键已禁用'})`}
               hint="多分组行情、涨跌与国服单品秒改价"
             />
             <hr class="divider" />
@@ -697,21 +735,21 @@ export function OneClickCenterPage() {
                 patchConfig({ popup_mode: v });
                 toggleOverlay('price_popup', v);
               }}
-              label="悬停极速查价浮窗 (Ctrl+D)"
+              label={`悬停极速查价浮窗 (${shortcut(config, 'price_check') || '快捷键已禁用'})`}
               hint="黄金眼位智能定位，绝不裁切底边"
             />
             <hr class="divider" />
             <ToggleSwitch
               checked={overlayPreviewState.expedition_overlay}
               onChange={(v) => toggleOverlay('expedition_overlay', v)}
-              label="炸坟最优序号与避雷浮层 (Alt+F)"
+              label={`炸坟最优序号与避雷浮层 (${shortcut(config, 'expedition_overlay') || '快捷键已禁用'})`}
               hint="自动标注 ①②③ 引爆顺序与免疫红牌"
             />
             <hr class="divider" />
             <ToggleSwitch
               checked={Boolean(config?.hud_visible)}
               onChange={(v) => toggleOverlay('hud_overlay', v)}
-              label="透明刷图收益 HUD (Alt+H · Alt+L 锁定)"
+              label={`透明刷图收益 HUD (${shortcut(config, 'map_hud') || '快捷键已禁用'} · 锁定 ${shortcut(config, 'hud_lock') || '已禁用'})`}
               hint="实时监控地图耗时、场均速度与 D/小时"
             />
           </div>

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'preact/compat';
 import { AppStoreProvider, useAppStore, type MainNavId } from './state/appStore';
+import { hotkeyStatus } from './state/hotkeys';
 import { TopBar } from './components/TopBar';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { LoginModal } from './components/LoginModal';
@@ -84,6 +85,7 @@ function MainWorkstation() {
     appVersion,
     activeNav,
     setActiveNav,
+    config,
     hotkeyStats,
     logSnapshot,
     updateInfo,
@@ -93,6 +95,7 @@ function MainWorkstation() {
     toasts,
     dismissToast,
   } = useAppStore();
+  const hotkeys = hotkeyStatus(config, hotkeyStats);
 
   return (
     <div class="app-shell">
@@ -121,9 +124,9 @@ function MainWorkstation() {
 
           <div class="sidebar-footer">
             <div class="sidebar-status-row">
-              <span>原生热键引擎</span>
-              <span style={{ color: hotkeyStats?.dll_loaded ? 'var(--emerald)' : 'var(--amber)', fontWeight: 600 }}>
-                {hotkeyStats?.dll_loaded ? '已就绪' : '待加载'}
+              <span>{hotkeys.system ? '系统热键' : '原生热键'}</span>
+              <span title={hotkeys.detail} style={{ color: hotkeys.ready ? 'var(--emerald)' : 'var(--amber)', fontWeight: 600 }}>
+                {hotkeys.label}
               </span>
             </div>
             <div class="sidebar-status-row">

@@ -3,6 +3,32 @@
 // ============================================================================
 
 export type Realm = 'global' | 'cn';
+export type CnCopyAction = 'off' | 'price' | 'farm';
+
+export interface HotkeyStats {
+  ok: boolean;
+  dll_loaded: boolean;
+  stats?: { hook_alive: number; enabled: number; game_only: number; intercepted_count: number };
+  system_mode: boolean;
+  system_running: boolean;
+  system_active: boolean;
+  system_registered: number;
+  last_game_count?: number | null;
+  game_higher?: boolean | null;
+  system_conflicts: string[];
+  system_triggered: number;
+  last_error: string;
+  last_action: string;
+}
+
+export interface PriceCheckRequestPayload {
+  raw_text: string;
+  cursor_x: number;
+  cursor_y: number;
+  source: string;
+  request_id?: number;
+  error?: string;
+}
 
 export type OverlayLabel =
   | 'ticker_overlay'
@@ -46,6 +72,7 @@ export interface CustomFontConfig {
   local_path: string;
   ui_scale: number;
   tooltip_scale: number;
+  quad_stash_scale?: number;
   line_spacing: number;
   pseudo_sc: boolean;
 }
@@ -93,6 +120,8 @@ export interface AppConfig {
   poe2_game_dir_cn: string;
   hotkeys_enabled: boolean;
   hotkeys_game_only: boolean;
+  cn_system_hotkeys: boolean;
+  cn_copy_action: CnCopyAction;
   auto_elevate_admin: boolean;
   hotkeys: Record<string, string>;
   always_on_top: boolean;
@@ -143,6 +172,7 @@ export interface ProcessGuardStatus {
 }
 
 export interface ActiveMapRun {
+  run_id: string;
   zone: string;
   zone_cn: string;
   tier: number;
@@ -153,6 +183,7 @@ export interface ActiveMapRun {
 }
 
 export interface MapRunRecord {
+  run_id: string;
   zone: string;
   zone_cn: string;
   tier: number;
@@ -177,7 +208,61 @@ export interface WhisperEvent {
   price_currency?: string | null;
 }
 
+export interface FarmQuote {
+  name: string;
+  quantity: number;
+  unit_ex: number | null;
+  source: string;
+  reason: string;
+}
+
+export interface FarmPreview {
+  token: string;
+  quotes: FarmQuote[];
+  updated_at: string;
+  source: string;
+}
+
+export interface FarmCommitRow {
+  index: number;
+  quantity: number;
+  unit_ex: number | null;
+}
+
+export interface FarmEntry extends FarmQuote {
+  id: string;
+  run_id: string;
+  kind: 'loot' | 'cost';
+  at: number;
+}
+
+export interface FarmSummary {
+  scope: string;
+  revision?: number;
+  entries_omitted?: boolean;
+  entries: FarmEntry[];
+  income_ex: number;
+  cost_ex: number;
+  net_ex: number;
+  d2e: number | null;
+  ex_per_hour: number | null;
+  net_div: number | null;
+  div_per_hour: number | null;
+  unpriced: number;
+  priced: number;
+  elapsed_sec: number;
+  updated_at: string;
+  source: string;
+  warning: string;
+}
+
 export interface LogSnapshot {
+  realm: string;
+  league: string;
+  session_id: string;
+  status: 'live' | 'idle' | 'missing' | 'offline' | 'error';
+  sampled_at: number;
+  farm: FarmSummary;
   watching: boolean;
   path: string;
   detected_paths: string[];
@@ -195,8 +280,6 @@ export interface LogSnapshot {
   total_deaths: number;
   detected_character: string;
   trade_whisper_count: number;
-  div_per_hour: number;
-  net_div: number;
   recent_runs: MapRunRecord[];
   recent_whispers: WhisperEvent[];
 }
@@ -250,6 +333,10 @@ export interface MarketItemRow {
   exalted: number;
   change_24h?: number;
   price_source?: string;
+  sample_count?: number;
+  sampled_at?: number;
+  realm?: string;
+  league?: string;
   is_custom?: boolean;
   suppressed?: boolean;
 }
@@ -286,6 +373,8 @@ export interface ParsedModLine {
   clean: string;
   display_cn?: string;
   kind: string;
+  display_source?: string | null;
+  source_hint?: string | null;
   affix?: string | null;
   tier?: number | null;
   roll_val?: number | null;
@@ -366,6 +455,36 @@ export interface ParsedClipboardItem {
   affinities: AffinityEntry[];
 }
 
+export interface ListingModDetail {
+  cn: string;
+  en?: string;
+  kind: string;
+  display_source?: string | null;
+  affix?: string | null;
+  tier?: number | null;
+  stat_id?: string | null;
+}
+
+export interface ListingItemCard {
+  trade2_category?: string;
+  rarity: string;
+  ilvl: number;
+  quality: number;
+  corrupted: boolean;
+  sockets: number;
+  fractured_item: boolean;
+  desecrated: boolean;
+  open_prefixes?: number | null;
+  open_suffixes?: number | null;
+  props: string[];
+  enchants: string[];
+  implicits: string[];
+  fractured: string[];
+  explicits: string[];
+  runes: string[];
+  mod_details: ListingModDetail[];
+}
+
 export interface TradeListingRow {
   id: string;
   account: string;
@@ -381,6 +500,7 @@ export interface TradeListingRow {
   item_type_cn: string;
   item_name_en: string;
   item_type_en: string;
+  item_card?: ListingItemCard;
   whisper: string;
 }
 
@@ -473,6 +593,13 @@ export interface TierAppearance {
   sound_pack?: string;
 }
 
+export interface FilterStrategy {
+  focus: '' | 'sailing' | 'expedition';
+  locked_bases: string[];
+  hidden_bases: string[];
+  strict_hide_unknown: boolean;
+}
+
 export interface FilterAppearanceConfig {
   theme: FilterThemeId;
   box_size_preset: BoxSizePreset;
@@ -483,6 +610,7 @@ export interface FilterAppearanceConfig {
   voice_pack_id: string;
   sound_volume: number;
   compat_price_patch: boolean;
+  strategy?: FilterStrategy;
   tiers: Record<string, TierAppearance>;
   /** UI-only preferences kept across theme changes. */
   pinned?: string[];
@@ -565,6 +693,7 @@ export interface VfxBdSkillPreset {
 // Expedition Advisor types
 export interface ExpeditionRuneDef {
   key: string;
+  game_name?: string;
   is_rare: boolean;
   zh: string;
   tw: string;
@@ -595,9 +724,26 @@ export interface ExpeditionBoardPlan {
   safe_detonation_order: string[];
   forbidden_card_ids: string[];
   placement_summary: string;
+  warnings?: string[];
+}
+
+export interface ExpeditionIsland {
+  id: string;
+  grade: string;
+  name: string;
+  detail: string;
+  digs: number;
+}
+
+export interface ExpeditionResult {
+  mode?: 'local_vision' | 'offline_text';
+  plan: ExpeditionBoardPlan;
+  rune_report: RuneAdvisorReport | null;
+  timestamp: string;
 }
 
 export interface RuneAdvisorReport {
+  warnings?: string[];
   resolved_runes: ExpeditionRuneDef[];
   priority_order: string[];
   synergy_combos: Array<{

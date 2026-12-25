@@ -19,6 +19,8 @@ pub(super) fn usable_item(row: &Value, realm: &str) -> bool {
         _ => false,
     };
     origin_matches
+        && row["realm"].as_str().is_none_or(|r| r == realm)
+        && row["estimated"] != true
         && ["name_en", "name_cn"]
             .iter()
             .any(|k| row[*k].as_str().is_some_and(|s| !s.trim().is_empty()))
@@ -143,40 +145,105 @@ pub(super) fn tablets<'a>(raw: &'a Value, realm: &str, data: &Value) -> Option<&
 /// from international prices. A stat's priority is still useful, its price isn't.
 /// Apply this at the shared boundary for both the patch planner and the IPC.
 pub(super) fn tablet_snapshot(raw: &Value, realm: &str) -> Value {
-    let Some(mut tab) = select(raw, realm)
-        .and_then(|s| tablets(raw, realm, s.data))
-        .cloned()
-    else {
+    let Some(feed) = select(raw, realm) else {
         return Value::Null;
     };
-    if realm != "cn" {
-        return tab;
+    let mut tab = if raw["tablet_market"][realm].is_null() {
+        serde_json::json!({
+            "ok":true, "realm":realm, "league":feed.data["league"], "rates":feed.data["rates"],
+            "source":"offline_tiers", "affix_prices":{}
+        })
+    } else if let Some(valid) = tablets(raw, realm, feed.data) {
+        valid.clone()
+    } else {
+        return Value::Null;
+    };
+    // Ship only IDs and qualitative ranks, never a bundled market price.
+    // Fill older gateways missing a stat, but never use a mismatched matrix.
+    let catalog: Value =
+        serde_json::from_str(include_str!("tablet_tiers.json")).expect("tablet tier catalog");
+    if let Some(kinds) = tab["affix_prices"].as_object_mut() {
+        for (kind, specific) in catalog
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| *k != "shared")
+        {
+            let bucket = kinds.entry(kind).or_insert_with(|| serde_json::json!({}));
+            let Some(stats) = bucket.as_object_mut() else {
+                continue;
+            };
+            stats.remove("map_extra_content_weighting"); // absent from this client's tablet CSD
+            for defs in [&catalog["shared"], specific] {
+                for (sid, tier) in defs.as_object().into_iter().flatten() {
+                    stats
+                        .entry(sid)
+                        .or_insert_with(|| serde_json::json!({"tier":tier}));
+                }
+            }
+        }
     }
+    let league = tab["league"].clone();
+    let now = Utc::now().timestamp();
     let local = |row: &Value| {
-        matches!(row["source"].as_str(), Some("cn_live" | "cn_live_api" | "poecurrency.top"))
+        row["estimated"] != true
+            && row["stale"] != true
+            && matches!(
+                (realm, row["source"].as_str()),
+                ("cn", Some("cn_live" | "cn_live_api" | "poecurrency.top"))
+                    | ("global", Some("poe.ninja" | "poe.ninja/poe2"))
+            )
     };
     for section in ["base_prices", "unique_tablets"] {
         if let Some(rows) = tab[section].as_object_mut() {
             rows.retain(|_, row| local(row));
         }
     }
-    let bases = tab["base_prices"].clone();
+    let mut priced = 0;
     let mut count = 0;
     if let Some(kinds) = tab["affix_prices"].as_object_mut() {
         kinds.retain(|kind, bucket| {
-            let Some(stats) = bucket.as_object_mut() else { return false };
+            let Some(stats) = bucket.as_object_mut() else {
+                return false;
+            };
             stats.retain(|sid, row| {
                 if row["stat_id"].as_str().is_some_and(|id| id != sid)
                     || row["tablet_kind"].as_str().is_some_and(|k| k != kind)
                 {
                     return false;
                 }
-                let direct = matches!(row["source"].as_str(), Some("trade2_live" | "trade2_partial"))
-                    && row["sample_count"].as_u64().unwrap_or_default() > 0;
-                if local(row) || direct || (local(&bases[kind]) && row["source"] == "calibrated") {
-                    return true;
+                // A base quote never proves a stat premium. Older partial responses
+                // fabricated the opposite side, so require per-side counts for those.
+                let direct = matches!(
+                    row["source"].as_str(),
+                    Some("trade2_live" | "trade2_partial")
+                ) && row["stale"] != true
+                    && row["estimated"] != true
+                    && row["realm"] == realm
+                    && row["league"] == league
+                    && update_epoch(row)
+                        .is_some_and(|ts| (-300..1800).contains(&now.saturating_sub(ts)));
+                if direct {
+                    let mut kept = 0;
+                    let mut low = row["low_sample"] == true;
+                    for (price, count) in [("magic_ex", "magic_count"), ("rare_ex", "rare_count")] {
+                        let n = row[count].as_u64().unwrap_or_default();
+                        if n > 0 && row[price].as_f64().is_some_and(|n| n.is_finite() && n > 0.) {
+                            kept += 1;
+                            low |= n < 5;
+                        } else {
+                            row[price] = Value::Null;
+                        }
+                    }
+                    if kept > 0 {
+                        row["low_sample"] = low.into();
+                        priced += 1;
+                        return true;
+                    }
                 }
-                let Some(tier @ ("T0" | "T1" | "T2")) = row["tier"].as_str() else { return false };
+                let Some(tier @ ("T0" | "T1" | "T2")) = row["tier"].as_str() else {
+                    return false;
+                };
                 *row = serde_json::json!({
                     "stat_id": sid, "tablet_kind": kind, "tier": tier, "source": "tier_only"
                 });
@@ -187,5 +254,6 @@ pub(super) fn tablet_snapshot(raw: &Value, realm: &str) -> Value {
         });
     }
     tab["affix_count"] = count.into();
+    tab["live_override_count"] = priced.into();
     tab
 }

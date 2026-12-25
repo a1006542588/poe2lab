@@ -95,6 +95,41 @@ class MarketSourceTests(unittest.TestCase):
         self.assertEqual(market.CACHE_PATH.read_bytes(), raw)
         self.assertEqual(market.load_poe_ninja_cache(), first)
 
+    def test_desktop_and_server_share_tablet_tiers(self):
+        from scripts.build_tablet_tiers import DEST, render
+        self.assertEqual(DEST.read_text(encoding="utf-8"), render())
+
+    def test_tablet_real_medians_scope_age_and_missing_sides(self):
+        now = 1798120000
+        snap = {"league": "League", "updated_at": now, "items": [],
+                "rates": {"divine_to_exalted": 100, "divine_to_chaos": 10}}
+        base = {"league": "League", "updated_at": now, "rare_samples_div": [1, 0, -2, 3, 2, None, "NaN"]}
+        rows = {
+            "map_item_drop_quantity_+%": {**base, "magic_samples_div": [4, 1, 2, 1.5, 1.2]},
+            "map_item_drop_rarity_+%": base,
+            "map_pack_size_+%": {**base, "league": "Wrong"},
+            "map_experience_gain_+%": {**base, "updated_at": now - 1801},
+            "map_extra_gold_piles_chance_%": {**base, "realm": "cn"},
+            "map_number_of_rare_packs_+%": {**base, "source": "calibrated"},
+        }
+        self.override.write_text(json.dumps({"global": {"Expedition": rows}}))
+        with patch.object(tablets, "load_poe_ninja_cache", return_value=snap), patch.object(tablets.time, "time", return_value=now):
+            payload = tablets.build_tablet_market_payload(override_path=self.override)
+        self.assertEqual(payload["live_override_count"], 2)
+        self.assertNotIn("divine", payload["base_prices"]["Breach"])
+        self.assertTrue(all("exalted" not in row for row in payload["unique_tablets"].values()))
+        prices = payload["affix_prices"]["Expedition"]
+        both = prices["map_item_drop_quantity_+%"]
+        self.assertEqual((both["magic_ex"], both["rare_ex"], both["sample_count"]), (150, 200, 8))
+        self.assertTrue(both["low_sample"])
+        one = prices["map_item_drop_rarity_+%"]
+        self.assertNotIn("magic_ex", one)
+        self.assertEqual((one["rare_ex"], one["rare_count"]), (200, 3))
+        for key in list(rows)[2:]:
+            self.assertEqual(prices[key]["source"], "tier_only")
+            self.assertNotIn("rare_ex", prices[key])
+        self.assertTrue(all(row["source"] == "tier_only" for row in payload["affix_prices"]["Breach"].values()))
+
     def test_partial_exalted_primary_tablets_and_old_currency_quotes(self):
         market.STASH_ITEM_TYPES = [("PrecursorTablets", "先驱碑牌")]
         payload = {"core": {"primary": "divine", "rates": {"exalted": 40, "chaos": 20}},

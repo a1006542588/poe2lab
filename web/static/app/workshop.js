@@ -2,7 +2,7 @@
    流放实验室 · 实用工坊前端引擎 (window.PoE2Workshop)
    三合一可视化自定义 + 导出：
    1. 掉落过滤工坊（6 档严格度 / 4 主题 / 实时市价分档 / 天赋盘 BD 联动 / 导入已有 .filter 编辑 / 地面掉落模拟试听）
-   2. 国际服汉化定制（中英双语 / 黑话简称 / 自定义词条覆盖 / 零风险油猴脚本 .user.js / PoB2 JSON / LibGGPK3 客户端包）
+   2. 国际服汉化定制（中英双语 / 黑话简称 / 自定义词条覆盖 / 浏览器油猴脚本 .user.js / PoB2 JSON / LibGGPK3 客户端包）
    3. 国服 & 国际服功能补丁（<=250 字符双语避坑与淘金正则 / poe2_production_Config.ini 稳帧包 / 致命词缀染红与市价标注包）
    ========================================================================== */
 
@@ -1169,7 +1169,7 @@
             <div class="wk-export-card primary-export" style="margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <strong style="color:var(--gold-strong)">官方市集 + poe.ninja 油猴汉化脚本 (.user.js)</strong>
-                <span class="wk-tag wk-tag-safe">100% 零封号风险</span>
+                <span class="wk-tag wk-tag-safe">浏览器脚本</span>
               </div>
               <div style="font-size:12px;color:var(--muted)">安装到 Chrome/Edge 油猴插件后，逛国际服官方交易站 (trade2) 和 poe.ninja 自动汉化，按 <code>Alt+T</code> 随时切回英文！</div>
               <button class="btn btn-primary" onclick="PoE2Workshop.exportI18n('userscript')">⬇ 导出自定义油猴脚本 (.user.js)</button>
@@ -1178,7 +1178,7 @@
             <div class="wk-export-card" style="margin-bottom:10px">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <strong>PoB2 / 查价插件术语覆盖词典 (.json)</strong>
-                <span class="wk-tag wk-tag-safe">零风险纯字典</span>
+                <span class="wk-tag wk-tag-safe">JSON 字典</span>
               </div>
               <button class="btn btn-gold-outline" onclick="PoE2Workshop.exportI18n('glossary_json')">⬇ 导出 JSON 中英对照词典</button>
             </div>
@@ -1196,7 +1196,7 @@
             </div>
 
             <div class="wk-notice" style="margin-top:10px">
-              <strong>安全提示：</strong>油猴脚本与 JSON 字典完全不修改游戏客户端，绝对零风险；如不想改动客户端文件又想在游戏内看懂英文装备词缀与实时市价，建议直接使用本站「<a href="javascript:void(0)" onclick="PoE2Workshop.switchTab('desktop')" style="color:var(--gold-strong);text-decoration:underline">桌面悬浮助手</a>」游戏内按 Ctrl+D 浮窗汉化查价。
+              <strong>安全提示：</strong>浏览器脚本与 JSON 字典无需改动游戏资源，使用前请核对来源和权限。如不想改动客户端文件又想在游戏内看懂英文装备词缀与实时市价，建议直接使用本站「<a href="javascript:void(0)" onclick="PoE2Workshop.switchTab('desktop')" style="color:var(--gold-strong);text-decoration:underline">桌面悬浮助手</a>」游戏内按 Ctrl+D 浮窗汉化查价。
             </div>
           </div>
         </div>
@@ -1361,10 +1361,10 @@
     host.innerHTML = `
       <div class="wk-split">
         <div>
-          <!-- Card 1: 零风险 · 双语异界石避坑 & 仓库淘金正则 -->
+          <!-- Card 1: 双语异界石避坑 & 仓库淘金正则 -->
           <div class="wk-card">
             <div class="wk-card-hdr">
-              <div class="wk-card-title">1. 异界石避坑 & 仓库/商人淘金正则生成器 <span class="wk-tag wk-tag-safe">100% 零风险</span></div>
+              <div class="wk-card-title">1. 异界石避坑 & 仓库/商人淘金正则生成器 <span class="wk-tag wk-tag-safe">搜索框正则</span></div>
               <div class="wk-seg">
                 <button class="${p.regex_lang === "cn_zh" ? "active" : ""}" onclick="PoE2Workshop.setPatchField('regex_lang','cn_zh')">国服简体正则</button>
                 <button class="${p.regex_lang === "global_en" ? "active" : ""}" onclick="PoE2Workshop.setPatchField('regex_lang','global_en')">国际服英文正则</button>
@@ -1387,10 +1387,10 @@
             <div class="wk-regex-grid">${wantHtml}</div>
           </div>
 
-          <!-- Card 2: 零风险 · poe2_production_Config.ini 稳帧优化 -->
+          <!-- Card 2: poe2_production_Config.ini 稳帧优化 -->
           <div class="wk-card">
             <div class="wk-card-hdr">
-              <div class="wk-card-title">2. poe2_production_Config.ini 帧率/音效/网络稳帧器 <span class="wk-tag wk-tag-safe">100% 零风险 · 自动备份还原</span></div>
+              <div class="wk-card-title">2. poe2_production_Config.ini 帧率/音效/网络稳帧器 <span class="wk-tag wk-tag-safe">自动备份还原</span></div>
             </div>
             <div class="wk-theme-grid" style="margin-bottom:12px">${iniPresetHtml}</div>
             <div class="wk-form-row">
@@ -1488,7 +1488,7 @@
               📦 一键打包导出全套功能补丁 ZIP（含 INI + 正则 + 染红 + 市价标注）
             </button>
             <div class="wk-notice" style="margin-top:10px">
-              <strong>合规红线声明：</strong>INI 性能优化脚本与搜索框正则均为 <strong>100% 游戏官方原生支持，绝对零封号风险</strong>；文本染红与市价后缀包需配合开源 <code>VPatchGGPK3 / LibGGPK3</code> 使用（大更后需重打）。本站严禁且绝不提供任何改内存、去迷雾开图、拉远视距或自动喝药违规脚本。
+              <strong>使用提示：</strong>搜索正则可直接粘贴到游戏搜索框。修改 INI 前请备份配置。文本染色和市价后缀包涉及游戏资源修改，存在账号处罚风险，游戏更新后请重新检查兼容性。
             </div>
           </div>
 
@@ -2303,28 +2303,12 @@
       </tr>
     `).join("");
 
-    const activeRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function")
-      ? window.PoE2Realm.get()
-      : "global";
-    const isCnRealm = activeRealm === "cn";
-    const cnAiHelperNoticeHtml = isCnRealm
-      ? `
-            <div id="wk-desktop-cn-ai-tip" style="padding:11px 13px;border-radius:9px;background:rgba(214,69,80,0.14);border:1px solid rgba(214,69,80,0.52);font-size:12.5px;color:#FFD5D8;line-height:1.65;box-shadow:0 4px 14px rgba(214,69,80,0.12)">
-              <span class="wk-tag wk-tag-danger" style="margin-right:6px;vertical-align:1px">腾讯国服必看</span>
-              <strong>⚠️ 使用前请务必先关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>再启动本桌面悬浮助手，否则会与官方 AI 助手抢占 <kbd>Ctrl+D</kbd> 热键及剪贴板导致查价无响应！（如需同时开启，也可在桌面版设置里一键改键为 <kbd>Alt+D</kbd> 或直接按原生 <kbd>Ctrl+C</kbd>）
-            </div>`
-      : `
-            <details id="wk-desktop-cn-ai-tip" style="padding:8px 11px;border-radius:8px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;color:var(--muted);line-height:1.6">
-              <summary style="cursor:pointer;font-weight:600;color:var(--muted);user-select:none">ℹ️ 腾讯国服玩家补充提示：如同时游玩 WeGame 国服请先关闭「官方 AI 助手」（点击展开）</summary>
-              <div style="margin-top:6px;color:var(--dim)">WeGame / 腾讯国服客户端自带的「官方 AI 助手」会抢占 <kbd>Ctrl+D</kbd> 与剪贴板；国际服玩家无此冲突，开箱即用。若切回腾讯国服使用，请先关闭官方 AI 助手或在设置中改为 <kbd>Alt+D</kbd>。</div>
-            </details>`;
-
     pane.innerHTML = `
       <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
         <div class="wk-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
             <div>
-              <h3 style="margin:0 0 4px">📊 Client.txt 异界刷图效率复盘仪（100% 本地解析 · 零上传零封号风险）</h3>
+              <h3 style="margin:0 0 4px">📊 Client.txt 异界刷图效率复盘仪（本地解析）</h3>
               <div style="font-size:12px;color:var(--muted)">借鉴开源项目 <strong>PoE2MT</strong>：浏览器直接读取你电脑里的游戏日志（支持国际服英文 &amp; 国服中文客户端），文件绝不离开本机。</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -2386,7 +2370,7 @@
             <div>
               <h4 style="margin:0 0 5px">想要游戏内自动实时计时，不用每次手动拖入 Client.txt？</h4>
               <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
-                本站官方推出的「<strong>流放实验室桌面悬浮版（国际服 + 腾讯国服二合一）</strong>」支持自动后台监听 <code>Client.txt</code>、<code>Ctrl+D</code> 一秒悬浮查价与词缀 T 级评估、<code>Alt+E</code> 换装涨伤对比及 <code>F5</code> 一键回藏身处，无需翻墙直接从本站高速下载。
+              「<strong>流放实验室桌面悬浮助手</strong>」根据当前区服的 <code>Client.txt</code> 识别地图和计时。按 <kbd>Alt+H</kbd> 打开刷图浮层，<kbd>Alt+V</kbd> 预览物品。确认后才记账，日志和交易密语不作为掉落或成交记录。
               </div>
             </div>
             <button class="btn btn-primary" style="padding:8px 16px;font-size:13px;white-space:nowrap" onclick="PoE2Workshop.switchTab('desktop')">前往下载桌面悬浮版 →</button>
@@ -2540,22 +2524,6 @@
       `;
     }).join("") : '<div class="wk-card" style="text-align:center;color:#86EFAC;padding:28px">🎉 当前筛选下的 1.0 永久奖励已全部拿齐！可以安心进异界刷图了！</div>';
 
-    const activeRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function")
-      ? window.PoE2Realm.get()
-      : "global";
-    const isCnRealm = activeRealm === "cn";
-    const cnAiHelperNoticeHtml = isCnRealm
-      ? `
-            <div id="wk-desktop-cn-ai-tip" style="padding:11px 13px;border-radius:9px;background:rgba(214,69,80,0.14);border:1px solid rgba(214,69,80,0.52);font-size:12.5px;color:#FFD5D8;line-height:1.65;box-shadow:0 4px 14px rgba(214,69,80,0.12)">
-              <span class="wk-tag wk-tag-danger" style="margin-right:6px;vertical-align:1px">腾讯国服必看</span>
-              <strong>⚠️ 使用前请务必先关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>再启动本桌面悬浮助手，否则会与官方 AI 助手抢占 <kbd>Ctrl+D</kbd> 热键及剪贴板导致查价无响应！（如需同时开启，也可在桌面版设置里一键改键为 <kbd>Alt+D</kbd> 或直接按原生 <kbd>Ctrl+C</kbd>）
-            </div>`
-      : `
-            <details id="wk-desktop-cn-ai-tip" style="padding:8px 11px;border-radius:8px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;color:var(--muted);line-height:1.6">
-              <summary style="cursor:pointer;font-weight:600;color:var(--muted);user-select:none">ℹ️ 腾讯国服玩家补充提示：如同时游玩 WeGame 国服请先关闭「官方 AI 助手」（点击展开）</summary>
-              <div style="margin-top:6px;color:var(--dim)">WeGame / 腾讯国服客户端自带的「官方 AI 助手」会抢占 <kbd>Ctrl+D</kbd> 与剪贴板；国际服玩家无此冲突，开箱即用。若切回腾讯国服使用，请先关闭官方 AI 助手或在设置中改为 <kbd>Alt+D</kbd>。</div>
-            </details>`;
-
     pane.innerHTML = `
       <div style="max-width:1460px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
         <div class="wk-card">
@@ -2602,7 +2570,7 @@
   /* ========================================================================
      TAB 0: 流放实验室桌面悬浮版（国际服 + 腾讯国服二合一 · 免 GitHub 本站直链下载）
      ======================================================================== */
-  const DESKTOP_FALLBACK_VERSION = "3.1.1";
+  const DESKTOP_FALLBACK_VERSION = "3.2.2";
   let DESKTOP_PKG_INFO = null;
   let desktopInfoLoading = false;
 
@@ -2613,12 +2581,12 @@
   }
 
   function syncDesktopLabels(version) {
-    const series = "v" + version.split(".").slice(0, 2).join(".");
+    const versionLabel = "v" + version;
     for (const el of document.querySelectorAll("#topbar-desktop-ver, #sidebar-desktop-ver, #hero-desktop-ver, .dhb-title, .dhb-more-btn")) {
-      el.textContent = el.textContent.replace(/v\d+\.\d+(\.\d+)?/, series);
+      el.textContent = el.textContent.replace(/v\d+\.\d+(\.\d+)?/, versionLabel);
     }
     for (const el of document.querySelectorAll("#topbar-desktop-btn, .sidebar-desktop-card")) {
-      el.title = el.title.replace(/v\d+\.\d+(\.\d+)?/, series);
+      el.title = el.title.replace(/v\d+\.\d+(\.\d+)?/, versionLabel);
     }
     const heroDl = document.getElementById("hero-dl-ver");
     if (heroDl) heroDl.textContent = `下载 Windows 安装包 (v${version})`;
@@ -2652,30 +2620,30 @@
     const ready = Boolean(pkg.available);
     const hasSetup = pkg.setup_available !== false;
     const version = pkg.version || DESKTOP_FALLBACK_VERSION;
-    const series = esc(version.split(".").slice(0, 2).join("."));
+
     const primaryUrl = desktopAssetUrl(hasSetup ? (pkg.setup_url || "/downloads/PoE2Lab_Overlay_Setup.exe") : (pkg.download_url || "/downloads/PoE2Lab_Overlay_Win64.zip"), version);
     const zipUrl = desktopAssetUrl(pkg.zip_url || "/downloads/PoE2Lab_Overlay_Win64.zip", version);
     const primaryFile = hasSetup ? (pkg.setup_filename || "PoE2Lab_Overlay_Setup.exe") : (pkg.filename || "PoE2Lab_Overlay_Win64.zip");
     const primarySize = hasSetup ? (pkg.setup_size_mb || pkg.size_mb || "") : (pkg.size_mb || "");
     const verText = esc(version);
     const metaLine = ready
-      ? `版本 v${verText} · Windows 10/11 64位纯 Rust (Tauri v2) 官方安装包（零 Python 秒开 · 支持应用内一键自动升级）· 体积 ${esc(primarySize)} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 ${esc(pkg.sha256_short || "")}`
-      : `Windows 10/11 64位纯 Rust 官方安装包 · 国际服 + 腾讯国服二合一 · 支持应用内一键自动升级`;
+      ? `版本 v${verText} · Windows 10/11 64 位 · ${esc(primarySize)} · 更新 ${esc(pkg.updated_at || "")} · SHA-256 前缀 ${esc(pkg.sha256_short || "")}`
+      : `Windows 10/11 64 位 · 国际服 + 腾讯国服 · 支持应用内更新`;
 
     const activeRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function")
       ? window.PoE2Realm.get()
       : "global";
     const isCnRealm = activeRealm === "cn";
-    const cnAiHelperNoticeHtml = isCnRealm
+    const cnHotkeyNoticeHtml = isCnRealm
       ? `
             <div id="wk-desktop-cn-ai-tip" style="padding:11px 13px;border-radius:9px;background:rgba(214,69,80,0.14);border:1px solid rgba(214,69,80,0.52);font-size:12.5px;color:#FFD5D8;line-height:1.65;box-shadow:0 4px 14px rgba(214,69,80,0.12)">
-              <span class="wk-tag wk-tag-danger" style="margin-right:6px;vertical-align:1px">腾讯国服必看</span>
-              <strong>⚠️ 使用前请务必先关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>再启动本桌面悬浮助手，否则会与官方 AI 助手抢占 <kbd>Ctrl+D</kbd> 热键及剪贴板导致查价无响应！（如需同时开启，也可在桌面版设置里一键改键为 <kbd>Alt+D</kbd> 或直接按原生 <kbd>Ctrl+C</kbd>）
+              <span class="wk-tag wk-tag-danger" style="margin-right:6px;vertical-align:1px">腾讯国服热键</span>
+              <strong>按键没反应？</strong>打开「设置 → 快捷键设置与诊断」，查看上次游戏内注册数、冲突键位和触发记录。遇到冲突可换键保存，切回游戏重试。也可选择让游戏原生 <kbd>Ctrl+C</kbd> 联动查价或记账预览，默认关闭。
             </div>`
       : `
             <details id="wk-desktop-cn-ai-tip" style="padding:8px 11px;border-radius:8px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;color:var(--muted);line-height:1.6">
-              <summary style="cursor:pointer;font-weight:600;color:var(--muted);user-select:none">ℹ️ 腾讯国服玩家补充提示：如同时游玩 WeGame 国服请先关闭「官方 AI 助手」（点击展开）</summary>
-              <div style="margin-top:6px;color:var(--dim)">WeGame / 腾讯国服客户端自带的「官方 AI 助手」会抢占 <kbd>Ctrl+D</kbd> 与剪贴板；国际服玩家无此冲突，开箱即用。若切回腾讯国服使用，请先关闭官方 AI 助手或在设置中改为 <kbd>Alt+D</kbd>。</div>
+              <summary style="cursor:pointer;font-weight:600;color:var(--muted);user-select:none">国服 WeGame：快捷键诊断与复制联动（点击展开）</summary>
+              <div style="margin-top:6px;color:var(--dim)">切换到国服后，在「设置 → 快捷键设置与诊断」查看 Windows 系统热键是否注册成功。游戏原生 <kbd>Ctrl+C</kbd> 可选查价或记账预览，默认只复制。国际服沿用原有快捷键模式。</div>
             </details>`;
 
     pane.innerHTML = `
@@ -2685,13 +2653,13 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap">
             <div style="max-width:740px;display:flex;flex-direction:column;gap:10px">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <span class="wk-tag wk-tag-safe">100% 官方合规 · 零内存读取</span>
+                <span class="wk-tag wk-tag-safe">支持应用内更新</span>
                 <span class="wk-tag wk-tag-cyan">国际服 Global + 腾讯国服 CN 二合一</span>
-                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">v${series} 纯 Rust 原生重构 · Tauri v2</span>
+                <span class="wk-tag" style="border-color:rgba(216,168,90,.45);color:var(--gold-strong)">v${verText} Rust · Tauri v2</span>
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 v${verText} · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                <strong>v${series} 纯 Rust 原生架构全面重构</strong>：彻底告别 Python 运行库，<strong>秒开启动、零卡顿、低内存</strong>；重塑「一键安装中心」与「6 大进阶自定义工坊」分家布局，内置 <strong>3 步新手引导</strong>与<strong>一键官方弹窗自动提取 POESESSID</strong>，集成 <strong>8 套直用掉落过滤 × 6 套配色 × 5 套原创女声 (560 条音频)</strong>、自定义字体与动态繁转简、<strong>实时物价双浮窗</strong>（常驻透明条 + <kbd>Alt+M</kbd> 行情看板）、<strong>先祖炸坟最优顺序 &amp; 33 符文顾问</strong>、<kbd>Alt+S</kbd> 中文市集、<kbd>Ctrl+K</kbd> 19,940 离线词缀百科，并支持<strong>顶栏/左下角一键自动检测并静默覆盖升级</strong>！
+                <strong>v${verText} 新功能：</strong>查价、市集和词缀百科按阶级染色：T1 金、T2 紫、T3 青、T4 绿、T5 及以下灰白。前缀、后缀、工艺等来源标签分别着色，缺少阶级信息时保留来源色。游戏内数值分档不等同于实际 T 级。
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>
@@ -2703,7 +2671,7 @@
               <a class="btn btn-gold-outline" href="${esc(zipUrl)}" download="PoE2Lab_Overlay_Win64.zip" style="padding:7px 14px;font-size:12px;text-align:center;text-decoration:none">
                 便携绿色版 (.zip${pkg.zip_size_mb ? " · " + esc(pkg.zip_size_mb) : ""})
               </a>
-              <div style="font-size:11.5px;color:var(--muted);text-align:center">纯 Rust 原生 · 免管理员安装 · 应用内一键自动升级</div>
+              <div style="font-size:11.5px;color:var(--muted);text-align:center">安装版支持应用内更新 · 便携版请完整解压</div>
             </div>
           </div>
         </div>
@@ -2712,11 +2680,11 @@
         <div class="wk-desktop-cards-grid">
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">1. 智能多档查价 (Ctrl+D) &amp; 游戏内中文市集 (Alt+S)</strong>
-              <span class="wk-tag wk-tag-cyan">一键自动取 POESESSID</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">1. 悬停查价与游戏内中文市集</strong>
+              <span class="wk-tag wk-tag-cyan">国服快捷键诊断</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              内置官方 WebView2 弹窗登录（国际服 Steam/GGG · 国服微信/QQ 扫码）自动捕获 <code>POESESSID</code>；按 <kbd>Ctrl+D</kbd> 自动拆 T 级与去噪报价，按 <kbd>Alt+S</kbd> 呼出 4,381 物品 + 9,538 词缀离线联想中文市集，支持全 6 运算符与一键传送！
+              悬停物品按 <kbd>Ctrl+D</kbd> 查价，按 <kbd>Alt+S</kbd> 打开中文市集。装备、宝石、引路石和碑牌按物品类型显示筛选项。国服可在设置中查看快捷键注册情况和冲突提示。
             </p>
           </div>
 
@@ -2726,47 +2694,47 @@
               <span class="wk-tag wk-tag-safe">支持第三方过滤导入</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              提供 8 档直用严格度 × 6 套配色主题 × 4 档字框大小（含大框护眼模式），支持自由调色、12 种小地图图标与实时地面预览；附带星岚/绯月/霜语/糯米/北北 5 套原创女声试听与一键装入游戏，且可无损导入任意第三方 <code>.filter/.zip</code> 编辑升级！
+              提供 8 档严格度、6 套配色和 5 套语音，可自定义字体、边框和小地图图标。安装前可预览样式、试听音效，也可导入兼容的 <code>.filter</code> 或 <code>.zip</code> 文件继续编辑。
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">3. 实时物价双浮窗 &amp; 透明刷图 HUD (Alt+M / Alt+H)</strong>
-              <span class="wk-tag wk-tag-cyan">双服独立刷新 · 穿透锁</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">3. 分服行情与刷图监控</strong>
+              <span class="wk-tag wk-tag-cyan">确认后入账</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              自由启用「屏幕边缘常驻透明物价条」（默认鼠标穿透、仅游戏前台显示）与 <kbd>Alt+M</kbd>「多物品实时行情看板」（多分组、单品秒改国服价、自定义刷新周期）；<kbd>Alt+H</kbd> 实时追踪单图耗时与 D/小时收益！
+              <kbd>Alt+M</kbd> 查看本服行情，<kbd>Alt+H</kbd> 开关刷图浮层。回城暂停计时，重返原实例继续累计。悬停物品按 <kbd>Alt+V</kbd> 预览，核对地图、数量和单价再确认。单图投入手工填写，缺价可稍后补。
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">4. 先祖炸坟最优选择 &amp; 33 符文优化顾问 (Alt+F)</strong>
+              <strong style="font-size:14px;color:var(--gold-strong)">4. 先祖挖坟与 33 枚符文顾问 (Alt+F)</strong>
               <span class="wk-tag wk-tag-safe">免疫避雷 · 奥杜尔决策</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              内置 BD 免疫禁忌标签与爆破链乘区算法，游戏内自动标出 ①②③ 最优引爆序号与红牌禁炸遗物；覆盖全部 33 枚炸坟符文（10 稀有 + 23 常规）神组合推荐、致命死爆陷阱预警与「奥杜尔之传说」投入建议！
+              手动粘贴遗迹词条或选择符文，按流派标记禁忌、收益与危险组合。按 <kbd>Alt+F</kbd> 切换建议浮层。可选本机识图，每次使用前单独确认。
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">5. 19,940 离线词缀百科 (Ctrl+K) &amp; 自定义字体/特效稳帧</strong>
-              <span class="wk-tag wk-tag-safe">纯 Rust 本地 0ms 查</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">5. 技能特效精简与环境预设</strong>
+              <span class="wk-tag wk-tag-safe">16 组技能 · 4 种预设</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              按 <kbd>Ctrl+K</kbd> 离线秒查 19,940 条 PoE2 1.0 词缀全 T 阶与权重占比并一键送去市集/染色；支持内置寒蝉全圆体与本机全部 Windows 字体（含动态 <code>cmap</code> 繁转简），以及 PoE2 1.0 真键名稳帧 INI 与独立可还原的 8 大 BD 技能特效精简！
+              在「进阶自定义工坊 → 技能特效简化与稳帧」选择保守、均衡、精简或仅环境。点击「检查并预览方案」查看预计改动，并非游戏画面预览。安装将替换整个特效层，切到仅环境时会还原旧技能特效。
             </p>
           </div>
 
           <div class="wk-card" style="padding:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-              <strong style="font-size:14px;color:var(--gold-strong)">6. 一站式客户端汉化 · 5 档物价 · 8 碑牌隔离 · QOL 9 件套</strong>
-              <span class="wk-tag" style="border-color:rgba(216,168,90,.42);color:var(--gold-strong)">自动备份 · 2秒极速刷价</span>
+              <strong style="font-size:14px;color:var(--gold-strong)">6. 汉化、分服标价与补丁兼容分析</strong>
+              <span class="wk-tag" style="border-color:rgba(216,168,90,.42);color:var(--gold-strong)">先分析，再选择安装方式</span>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.68">
-              精准识别 Steam/Epic/GGG 国际服与 WeGame 腾讯国服（彻底解决 <code>HighQ</code> 误判）：支持标准全能 / 纯净汉化 / 国服零改名查价版 V3、8 大先驱碑牌独立底材隔离、航海 20 海岛直显、2 秒增量刷价与无损原版还原！
+              区分国际服 GGG、Steam、Epic 与国服 WeGame；支持航海 20 处传言、工艺来源标识和 8 类碑牌独立词缀。请先关闭游戏、备份并分析冲突。修改游戏资源存在账号处罚风险，清空覆盖需要已验证的原版基线。
             </p>
           </div>
         </div>
@@ -2775,18 +2743,18 @@
         <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:14px;align-items:start" class="wk-desktop-guide-grid">
           <div class="wk-card" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-              <h3 style="margin:0;font-size:15.5px;color:var(--text)">保姆级详细安装与上手指南（3 步极速开玩）</h3>
+              <h3 style="margin:0;font-size:15.5px;color:var(--text)">安装与上手指南</h3>
               <span class="wk-tag ${isCnRealm ? "wk-tag-danger" : "wk-tag-cyan"}">${isCnRealm ? "当前指引：腾讯国服模式" : "当前指引：国际服模式"}</span>
             </div>
 
-            ${cnAiHelperNoticeHtml}
+            ${cnHotkeyNoticeHtml}
 
             <div class="wk-step-item">
               <span class="wk-step-num">1</span>
               <div>
-                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">推荐直接运行官方安装包（支持平滑覆盖旧版 v2.x / v3.x，零数据丢失）</div>
+                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">下载安装版或便携版</div>
                 <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
-                  点击上方金色按钮下载 <code>PoE2Lab_Overlay_Setup.exe</code> 双击安装即可（免管理员权限，自动保留你原来的配置与备份）；后续有新版直接点软件顶部或左下角「一键更新」自动下载静默升级。若偏爱绿色便携版，也可下载 <code>PoE2Lab_Overlay_Win64.zip</code> 解压后运行 <code>PoE2LabOverlay.exe</code>。
+                  升级前请退出旧版并备份个人配置。下载 <code>PoE2Lab_Overlay_Setup.exe</code> 后按提示安装；使用便携版时，将 <code>PoE2Lab_Overlay_Win64.zip</code> 完整解压到新目录，保留 <code>resources</code> 文件夹，再运行 <code>PoE2LabOverlay.exe</code>。
                 </div>
               </div>
             </div>
@@ -2794,9 +2762,9 @@
             <div class="wk-step-item">
               <span class="wk-step-num">2</span>
               <div>
-                <div style="font-size:13px;font-weight:700;color:var(--gold-strong);margin-bottom:3px">【必做】将游戏显示模式设为「无边框窗口化」</div>
+                <div style="font-size:13px;font-weight:700;color:var(--gold-strong);margin-bottom:3px">确认区服与游戏窗口</div>
                 <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
-                  进入《流放之路 2》→ 选项（Options）→ 图像（Graphics）→ 显示模式改为 <strong>无边框窗口化（Windowed Fullscreen）</strong>。若使用「独占全屏」，Windows 系统会阻止任何悬浮窗盖在游戏画面之上。
+                  先在工具中选择国服或国际服，核对赛季和游戏目录。切回游戏按 <kbd>Alt+H</kbd> 测试浮层。若独占全屏时看不到浮层，可在游戏图像设置中尝试「无边框窗口化」。
                 </div>
               </div>
             </div>
@@ -2804,9 +2772,9 @@
             <div class="wk-step-item">
               <span class="wk-step-num">3</span>
               <div>
-                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">3 步新手向导：一键自动识别目录 &amp; 弹窗登录自动获取 POESESSID</div>
+                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">设置刷图监控与本轮账本</div>
                 <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
-                  首次打开会自动弹出 <strong>3 步极速上手向导</strong>：① 自动扫描国际服/腾讯国服目录；② 点击<strong>「一键登录官方市集自动获取 POESESSID」</strong>（国服支持微信/QQ 扫码，国际服支持 Steam/GGG 登录，登录成功后自动读取并关闭窗口，全程本地保存绝不上传）；③ 勾选喜欢的补丁套餐、过滤档位与女声音效包一键完成部署！
+                  打开「游戏内助手指挥台 → 刷图计时与收益统计」，核对本服 <code>Client.txt</code> 路径。进入异界后自动识别地图并计时。按 <kbd>Alt+V</kbd> 预览或在面板粘贴物品清单，确认后才会写入本轮账本。查价、交易密语和未确认的预览都不计入收入。
                 </div>
               </div>
             </div>
@@ -2814,9 +2782,9 @@
             <div class="wk-step-item">
               <span class="wk-step-num">4</span>
               <div>
-                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">游戏内实操查价与热键触发姿势</div>
+                <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:3px">试用查价和国服原生复制</div>
                 <div style="font-size:12.5px;color:var(--muted);line-height:1.65">
-                  在游戏中把鼠标悬停在任意通货、装备、技能宝石或引路石上，直接按 <kbd>Ctrl+D</kbd>：程序会自动发送原生复制并瞬间在屏幕一侧弹出悬浮估价卡（按 <kbd>Esc</kbd> 或点击空白处快速隐藏回游戏，不打断走位）。如游戏是以管理员权限启动，请右键桌面助手同样勾选「以管理员身份运行」，否则 Windows UAC 会拦截热键。
+                  在游戏中悬停物品，按 <kbd>Ctrl+D</kbd> 查价。国服可在「快捷键设置与诊断」启用全局快捷键和仅游戏前台生效，再把 <strong>「国服 · 在游戏中按 Ctrl+C」</strong>设为查价或刷图预览。查价会查询市集；刷图仅预览，确认后才入账。
                 </div>
               </div>
             </div>
@@ -2824,49 +2792,49 @@
             <div style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px">
               <strong style="font-size:13px;color:var(--gold-strong)">常见问题排障（FAQ）</strong>
               <div class="wk-faq-item">
-                <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q1：Windows SmartScreen 蓝框提示「Windows 已保护你的电脑」或杀软误报？</div>
-                <div style="color:var(--muted)">A：因独立打包的便携 EXE 未购买昂贵商业代码签名证书，新发布版本首次运行会触发 SmartScreen 提醒。点击「更多信息」→「仍要运行」即可；如使用火绒/360/Defender 拦截，将解压目录加入信任白名单。工具不读游戏内存、不改客户端文件，100% 安全合规。</div>
+                <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q1：系统提示下载文件存在风险怎么办？</div>
+                <div style="color:var(--muted)">A：先暂停安装，核对下载来源和版本。在下载清单中找到对应文件的完整 SHA-256，与本地文件对照。若摘要不一致或系统仍有警告，请保留系统防护并联系支持。</div>
               </div>
               <div class="wk-faq-item">
                 <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q2：按 Ctrl+D 没有弹窗或提示「未检测到装备文本」？</div>
-                <div style="color:var(--muted)">A：请依次检查四项：① <strong>先关闭游戏 / WeGame 自带的「官方 AI 助手」</strong>（最常见原因，会抢占 Ctrl+D 与剪贴板）；② 鼠标正悬停在装备上且游戏处于激活状态；③ 游戏设为「无边框窗口化」；④ 若游戏本身用管理员运行，请点桌面助手顶部「一键以管理员重启」。</div>
+                <div style="color:var(--muted)">A：确认游戏在前台、鼠标悬停物品。国服可查看「快捷键设置与诊断」中的冲突键位和触发次数。若提示游戏权限较高，可使用原生 <kbd>Ctrl+C</kbd>。剪贴板来源未通过校验时，联动会跳过，可手动粘贴。</div>
               </div>
               <div class="wk-faq-item">
-                <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q3：为什么国服查价需要我自己在本地填 POESESSID，而国际服不用？</div>
-                <div style="color:var(--muted)">A：国际服有公开的 <code>poe.ninja</code> 经济汇总接口，本站后端已自动每 30 分钟免费全量同步；而腾讯国服（<code>poe.game.qq.com</code>）没有公开匿名汇总接口，所有查价请求都必须携带登录后的 QQ/微信 <code>POESESSID</code> 会话凭证并受严格频控，所以由玩家在自己电脑本地直连最稳妥、最不限速、也最准确。</div>
+                <div style="font-weight:700;color:var(--text);margin-bottom:2px">Q3：为什么刷图没显示每小时收益？</div>
+                <div style="color:var(--muted)">A：日志只用于识别区域和计时。确认已定价收入或投入后，有效刷图满 60 秒才显示每小时净额。净额为已计价收入减去投入；使用本服同赛季有效汇率显示 D/h，缺少汇率时显示 E/h。</div>
               </div>
             </div>
           </div>
 
-          <!-- Right Column: Hotkey Cheat Sheet + Safety Promise -->
+          <!-- Right Column: Hotkey Cheat Sheet + Usage Notes -->
           <div style="display:flex;flex-direction:column;gap:12px">
             <div class="wk-card" style="padding:16px 18px">
-              <h4 style="margin:0 0 10px;color:var(--gold-strong)">全局快捷键速查表（支持在设置内开关）</h4>
+              <h4 style="margin:0 0 10px;color:var(--gold-strong)">默认快捷键（以当前设置为准）</h4>
               <table class="wallet-table" style="font-size:12.5px">
                 <thead>
                   <tr><th style="width:94px">快捷键</th><th>功能说明</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><kbd>Ctrl + D</kbd></td><td><strong>悬停装备一键多档查价</strong>（自动拆 T 级组合报价 + 压价去噪 + 一键传送买货）</td></tr>
-                  <tr><td><kbd>Alt + S</kbd></td><td><strong>游戏内中文市集浮窗</strong>（离线 4,381 物品 + 9,538 词缀联想 · 全 6 运算符直连）</td></tr>
-                  <tr><td><kbd>Alt + M</kbd></td><td><strong>多物品实时行情看板</strong>（多分组追踪通货/预兆/碑牌 · 国服单品秒改价）</td></tr>
-                  <tr><td><kbd>Alt + F</kbd></td><td><strong>先祖炸坟最优选择浮层</strong>（自动标 ①②③ 引爆顺序 + 免疫红牌避雷 + 33 符文优化）</td></tr>
-                  <tr><td><kbd>Alt + H</kbd></td><td><strong>呼出 / 隐藏透明刷图收益 HUD</strong>（自动计单图成本、净赚与 D/小时时薪）</td></tr>
-                  <tr><td><kbd>Alt + L</kbd></td><td><strong>切换刷图 HUD 鼠标穿透锁</strong>（锁定后刷图绝不误触，随时解锁拖拽位置）</td></tr>
-                  <tr><td><kbd>Ctrl + K</kbd></td><td><strong>19,940 条离线词缀与权重百科</strong>（全 T 阶权重查询 · 一键送去市集或染色）</td></tr>
-                  <tr><td><kbd>F5 / F6</kbd></td><td>单动作安全指令：<code>/hideout</code> 一键回藏身处 · <code>/reloaditemfilter</code> 重载过滤</td></tr>
-                  <tr><td><kbd>F9 / Esc</kbd></td><td>随时显示/隐藏主控台 · 浮窗焦点时按 Esc 瞬间把焦点还给游戏</td></tr>
+                  <tr><td><kbd>Ctrl + D</kbd></td><td><strong>悬停查价</strong>，可点「记到本图」预览</td></tr>
+                  <tr><td><kbd>Alt + S</kbd></td><td><strong>游戏内中文市集</strong>，支持物品与词缀联想</td></tr>
+                  <tr><td><kbd>Alt + M</kbd></td><td><strong>行情看板</strong>，查看关注物品的本服价格</td></tr>
+                  <tr><td><kbd>Alt + F</kbd></td><td><strong>先祖挖坟建议浮层</strong>（切换显示遗迹风险与符文建议）</td></tr>
+                  <tr><td><kbd>Alt + H</kbd></td><td><strong>刷图监控</strong>，查看计时和已确认的收益</td></tr>
+                  <tr><td><kbd>Alt + L</kbd></td><td>切换刷图浮层鼠标穿透锁</td></tr>
+                  <tr><td><kbd>Alt + V</kbd></td><td><strong>预览记账</strong>，核对物品后手动确认</td></tr>
+                  <tr><td><kbd>F5 / F6</kbd></td><td>游戏指令：<code>/hideout</code> 一键回藏身处 · <code>/reloaditemfilter</code> 重载过滤</td></tr>
+                  <tr><td><kbd>F9 / Esc</kbd></td><td>F9 切换主控台；查价窗获得焦点时，Esc 隐藏查价窗</td></tr>
                 </tbody>
               </table>
             </div>
 
             <div class="wk-card" style="padding:16px 18px;border-color:rgba(92,199,191,.38)">
-              <h4 style="margin:0 0 8px;color:#8CECE2">合规与隐私承诺</h4>
+              <h4 style="margin:0 0 8px;color:#8CECE2">数据来源与使用提示</h4>
               <ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--muted);line-height:1.75">
-                <li><strong>绝不读取/注入游戏进程内存</strong>：仅通过系统剪贴板与只读日志 <code>Client.txt</code> 工作。</li>
-                <li><strong>严格遵守单键单动作</strong>：不提供一键喝多瓶药、自动刷图或自动交易等任何违规宏。</li>
-                <li><strong>凭证零上传</strong>：你在设置中填写的 <code>POESESSID</code> 仅保存在本机配置文件，直接发往官方集市域名，绝不经过本站或任何第三方。</li>
-                <li><strong>免费内置详细说明</strong>：压缩包内随附独立 <code>使用说明.html</code>，断网也能随时查阅排障。</li>
+                <li><strong>行情：</strong>国际服参考 <code>poe.ninja</code>，国服参考 <code>poecurrency.top</code>。价格随赛季和时间变化，请查看来源和更新时间。</li>
+                <li><strong>复制联动：</strong>仅在主动开启后处理国服游戏前台新复制、来源可核对的物品文本。</li>
+                <li><strong>本地账本：</strong>按区服、赛季、日志与会话分别保存，可补价或撤销。刷图记账无需安装补丁。</li>
+                <li><strong>特效与资源补丁：</strong>请先核对客户端版本与备份。预览列出预计改动，实际画面和帧率依游戏环境而定。</li>
               </ul>
             </div>
           </div>

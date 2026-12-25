@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api/tauri';
+import { shortcut } from '../state/hotkeys';
 import { hasRates, marketInfo, matchesName, quoteInfo, useOverlayConfig, useRealmMarket } from '../state/realmMarket';
 import { formatShortPrice } from '../components/UiKit';
 import { IconClose, IconRefresh } from '../components/Icons';
@@ -74,7 +75,7 @@ function Watchlist({ config }: { config: AppConfig }) {
     <div class="overlay-surface">
       <div class="overlay-header" data-tauri-drag-region>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <strong style={{ color: 'var(--gold)', fontSize: 13.5 }}>多物品实时行情看板 (Alt+M)</strong>
+          <strong style={{ color: 'var(--gold)', fontSize: 13.5 }}>多物品实时行情看板 ({shortcut(config, 'watchlist_toggle') || '快捷键已禁用'})</strong>
           <span class="tabular" style={{ fontSize: 12, color: 'var(--text-2)' }}>
             {realm === 'cn' ? '腾讯国服' : '国际服'} · {hasRates(market) && `1D = ${Math.round(market.d2e)}E · `}{marketInfo(market)}
           </span>

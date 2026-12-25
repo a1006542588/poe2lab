@@ -1,0 +1,187 @@
+[
+  {
+    "id": "lightning_arrow_rod",
+    "name": "闪电箭 · 闪电杆",
+    "summary": "减少连续命中时叠加的电光与碎屑。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/bow_lightning_arrow/",
+      "metadata/effects/spells/bow_lightning_rod_rain/",
+      "metadata/effects/spells/bow_electrocuting_rod/"
+    ],
+    "recommended_density": 0.4
+  },
+  {
+    "id": "lightning_spear_whirlwind",
+    "name": "闪电长矛 · 旋风",
+    "summary": "优先调整旋风附加效果，保留长矛主体与范围提示。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/spear_lightningspear/",
+      "metadata/effects/spells/spear_whirlwind/",
+      "metadata/effects/spells/spear_whirlingslash/"
+    ],
+    "recommended_density": 0.35
+  },
+  {
+    "id": "spark_comet",
+    "name": "电火花 · 彗星",
+    "summary": "只检查明确标记的装饰效果；无匹配时保留原样。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/lightning_spark/",
+      "metadata/effects/spells/cold_comet/"
+    ],
+    "recommended_density": 0.35
+  },
+  {
+    "id": "monk_bell_herald",
+    "name": "风暴之钟 · 冰雷双捷",
+    "summary": "减少敲钟、破碎和连锁爆发的额外粒子。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/monk_bell/",
+      "metadata/effects/spells/cold_herald_of_ice/",
+      "metadata/effects/spells/lightning_herald_of_thunder/"
+    ],
+    "recommended_density": 0.35
+  },
+  {
+    "id": "crossbow_grenades",
+    "name": "弩炮 · 手雷",
+    "summary": "精简连环爆炸的火花与闪光，保留毒云。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/crossbow_cluster_grenade/",
+      "metadata/effects/spells/crossbow_explosivegrenade/",
+      "metadata/effects/spells/crossbow_toxic_grenade/",
+      "metadata/effects/spells/crossbow_shock_grenade/",
+      "metadata/effects/spells/crossbow_stungrenade/"
+    ],
+    "recommended_density": 0.4
+  },
+  {
+    "id": "minion_dd",
+    "name": "爆灵术 · 火墙",
+    "summary": "减少爆尸和火焰迸发的余烬。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/witch_detonate_dead/",
+      "metadata/effects/spells/necromancer_detonatedead/",
+      "metadata/effects/spells/fire_flame_wall/"
+    ],
+    "recommended_density": 0.45
+  },
+  {
+    "id": "poison_prolif",
+    "name": "毒气箭 · 瘟疫使者",
+    "summary": "减轻毒箭命中与蓄能粒子，保留地面范围。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/bow_gas_cloud_arrow/",
+      "metadata/effects/spells/poison_plague_bearer/",
+      "metadata/effects/spells/bow_toxic_pustule/"
+    ],
+    "recommended_density": 0.55
+  },
+  {
+    "id": "warrior_fissure",
+    "name": "战士 · 裂地与践踏",
+    "summary": "精简践踏、熔岩裂隙与重击飞溅。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/warrior_stampede/",
+      "metadata/effects/spells/warrior_volcanic_fissure/",
+      "metadata/effects/spells/warrior_sunder/",
+      "metadata/effects/spells/warrior_earthshatter/"
+    ],
+    "recommended_density": 0.4
+  },
+  {
+    "id": "druid_storm",
+    "name": "德鲁伊 · 龙卷风与火山",
+    "summary": "减少风暴扬尘、火山喷发与晶雨碎片。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/druid_tornado/",
+      "metadata/effects/spells/druid_volcano/",
+      "metadata/effects/spells/druid_crystalrain/"
+    ],
+    "recommended_density": 0.5
+  },
+  {
+    "id": "monk_ice",
+    "name": "武僧 · 冰击与碎掌",
+    "summary": "减少冰晶碎裂和掌击命中特效。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/monk_shatteringpalm/",
+      "metadata/effects/spells/monk_iceambush/",
+      "metadata/effects/spells/monk_glacialcascade/",
+      "metadata/effects/spells/monk_vaultingimpact/"
+    ],
+    "recommended_density": 0.45
+  },
+  {
+    "id": "bow_frost",
+    "name": "弓手 · 冰霜与箭雨",
+    "summary": "降低冰箭碎屑、多重箭雨的命中粒子。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/bow_ice_shot/",
+      "metadata/effects/spells/bow_rain_of_arrows/",
+      "metadata/effects/spells/bow_tornado_shot/",
+      "metadata/effects/spells/bow_detonating_arrow/"
+    ],
+    "recommended_density": 0.45
+  },
+  {
+    "id": "merc_rounds",
+    "name": "弩炮 · 连射弹药",
+    "summary": "精简霜冻、穿甲与燃烧弹的火花和碎片。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/crossbow_permafrost/",
+      "metadata/effects/spells/crossbow_armour_piercing/",
+      "metadata/effects/spells/crossbow_incendiary/",
+      "metadata/effects/spells/crossbow_stormblast/"
+    ],
+    "recommended_density": 0.35
+  },
+  {
+    "id": "storm_arc",
+    "name": "电弧 · 球状闪电",
+    "summary": "小型电光粒子建议使用均衡档，保守档可能跳过。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/lightning_arc/",
+      "metadata/effects/spells/lightning_balllightning/",
+      "metadata/effects/spells/lightning_tendrils/"
+    ],
+    "recommended_density": 0.4
+  },
+  {
+    "id": "fire_storm",
+    "name": "火球 · 烈炎风暴",
+    "summary": "精简火球爆裂及火雨的装饰粒子。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/fire_firestorm/",
+      "metadata/effects/spells/fire_fireball/",
+      "metadata/effects/spells/fire_blazingcluster/",
+      "metadata/effects/spells/fire_rolling_magma/"
+    ],
+    "recommended_density": 0.4
+  },
+  {
+    "id": "frost_nova",
+    "name": "冰霜新星 · 冰墙",
+    "summary": "减少冰爆碎片和冰晶消散特效。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/cold_icenova/",
+      "metadata/effects/spells/cold_frostwall/",
+      "metadata/effects/spells/cold_frostdarts/",
+      "metadata/effects/spells/cold_frost_bolt/"
+    ],
+    "recommended_density": 0.5
+  },
+  {
+    "id": "totem_ballista",
+    "name": "图腾 · 弩炮",
+    "summary": "减轻图腾与弩炮出现、消散时的扬尘。",
+    "target_path_prefixes": [
+      "metadata/effects/spells/crossbow_ballistas/",
+      "metadata/effects/spells/crossbow_ripwire_ballista/",
+      "metadata/effects/spells/warrior_totems/",
+      "metadata/effects/spells/warrior_shockwave_totem/",
+      "metadata/effects/spells/druid_spell_totem/"
+    ],
+    "recommended_density": 0.5
+  }
+]

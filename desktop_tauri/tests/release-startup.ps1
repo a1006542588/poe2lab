@@ -1,7 +1,7 @@
 #requires -Version 7.4
 # Verify both the scheduler and a frontend-initiated IPC call without logging
 # in, registering any trade session, or pointing the app at the live gateway.
-param([Parameter(Mandatory)][string]$Package, [switch]$CheckWindow)
+param([Parameter(Mandatory)][string]$Package, [switch]$CheckWindow, [switch]$CnSystemHotkeys)
 $ErrorActionPreference = 'Stop'
 $dir = (Resolve-Path -LiteralPath $Package).Path
 $exe = Join-Path $dir 'PoE2LabOverlay.exe'
@@ -9,26 +9,61 @@ if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing release bina
 if (Get-Process -Name PoE2LabOverlay -ErrorAction SilentlyContinue) {
     throw 'Close the existing overlay first.'
 }
+if ($CnSystemHotkeys) {
+    if (Get-Process -Name 'PathOfExile*','PoE2','PoE2Client' -ErrorAction SilentlyContinue) {
+        throw 'Close the game before running the isolated hotkey test.'
+    }
+    # Inspect thread names of this test launch only. No key simulation, actual
+    # game, clipboard observation, debugger or WebView debugging port needed.
+    if (-not ('PreviewThreadName' -as [type])) {
+        Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class PreviewThreadName {
+    [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint rights, bool inherit, int tid);
+    [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr h, out IntPtr ptr);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr ptr);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    public static string Read(int tid) {
+        IntPtr h = OpenThread(0x0800, false, tid); // THREAD_QUERY_LIMITED_INFORMATION
+        if (h == IntPtr.Zero) return null;
+        try {
+            IntPtr name;
+            if (GetThreadDescription(h, out name) < 0 || name == IntPtr.Zero) return null;
+            try { return Marshal.PtrToStringUni(name); }
+            finally { LocalFree(name); }
+        } finally { CloseHandle(h); }
+    }
+}
+'@
+    }
+}
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../target')).Path
 $qa = Join-Path $root ('startup-test-' + [guid]::NewGuid().ToString('N'))
 $profilePath = Join-Path $qa 'PoE2LabOverlay'
 $null = New-Item -ItemType Directory -Path $profilePath
-$log = Join-Path $qa 'empty.txt'
+# Use valid realm-specific log names. A generic empty.txt triggers auto-detection
+# and can unintentionally read the developer's installed game during this test.
+$log = Join-Path $qa 'WeGame/PoE2/logs/Client_CN.txt'
+$globalLog = Join-Path $qa 'steamapps/common/Path of Exile 2/logs/Client.txt'
+$null = New-Item -ItemType Directory -Path (Split-Path $log), (Split-Path $globalLog) -Force
 [IO.File]::WriteAllText($log, '')
+[IO.File]::WriteAllText($globalLog, '')
 $listen = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listen.Start()
 $proc = $null
 try {
     $settings = @{
         server_url = "http://127.0.0.1:$($listen.LocalEndpoint.Port)"
-        hotkeys_enabled = $false; onboarding_completed = $true; realm = 'cn'
-        client_txt_path = $log; client_txt_path_cn = $log; client_txt_path_global = $log
+        hotkeys_enabled = $CnSystemHotkeys.IsPresent; onboarding_completed = $true; realm = 'cn'
+        hotkeys_game_only = $true; cn_system_hotkeys = $true; cn_copy_action = 'off'
+        client_txt_path = $log; client_txt_path_cn = $log; client_txt_path_global = $globalLog
         live_price_ticker = @{enabled = $false}
     }
     [IO.File]::WriteAllText((Join-Path $profilePath 'config.json'), ($settings | ConvertTo-Json -Depth 4))
     $envBlock = @{
         APPDATA = $qa; LOCALAPPDATA = $qa; WEBVIEW2_USER_DATA_FOLDER = (Join-Path $qa 'webview')
-        NO_PROXY = 'localhost,127.0.0.1'
+        NO_PROXY = 'localhost,127.0.0.1'; TEMP = $qa; TMP = $qa
     }
     $rates = @{divine_to_exalted = 100; divine_to_chaos = 20}
     $mock = @{
@@ -60,7 +95,7 @@ try {
             $reader = [IO.StreamReader]::new($stream)
             $line = $reader.ReadLine()
             while ($reader.ReadLine()) {}
-            $text = '{"ok":true,"version":"3.1.1"}'
+            $text = '{"ok":true,"version":"3.2.2"}'
             if ($line -match '^GET /api/market/prices') {
                 $scheduler = $true
                 $text = $mock
@@ -82,6 +117,15 @@ try {
     $alive = !$proc.HasExited
     Write-Output "Running=$alive; frontend IPC=$frontend; market sync=$scheduler; separate prices cached=$saved"
     if (!($alive -and $frontend -and $scheduler -and $saved)) { throw 'Incomplete release startup' }
+    if ($CnSystemHotkeys) {
+        $proc.Refresh()
+        $names = @($proc.Threads | ForEach-Object { [PreviewThreadName]::Read($_.Id) })
+        $owner = $names -contains 'poe2-hotkey-owner'
+        $worker = $names -contains 'poe2-hotkey-action'
+        $legacy = $names -contains 'poe2hk_ll'
+        Write-Output "CN hotkey owner=$owner; action worker=$worker; legacy hook worker=$legacy"
+        if (!$owner -or !$worker -or $legacy) { throw 'Unexpected CN hotkey backends' }
+    }
     if ($CheckWindow) {
         & "$PSScriptRoot/window-restore.ps1" -AppProcess $proc -TestEnvironment $envBlock
     }

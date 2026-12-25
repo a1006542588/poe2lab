@@ -31,6 +31,10 @@ const PRICE_BASIS: Record<string, string> = {
 export function quoteInfo(row?: MarketItemRow) {
   if (!row) return '';
   if (row.price_source === 'custom_item') return '单品自定';
+  if (row.price_source === 'trade2_sample') {
+    const n = row.sample_count ?? 0;
+    return `本服市集 · ${n} 个卖家${n < 5 ? ' *' : ''} · 30 分钟有效`;
+  }
   const basis = PRICE_BASIS[row.price_basis || ''];
   const sample = row.latest_datetime ? `采样：${row.latest_datetime}` : row.updated_at ? `报价：${row.updated_at}` : '';
   return [row.stale && '旧价', basis && (row.is_custom ? `基于${basis}` : basis), sample].filter(Boolean).join(' · ');
@@ -52,13 +56,30 @@ export function matchesName(row: MarketItemRow, key: string) {
   return row.name_en === key || row.name_cn === key || row.aliases?.includes(key);
 }
 
+// Match the Rust session cache even when the user leaves the preview open
+// without any market refreshes. No timers or extra trade calls per item.
+function sampleExpiry(row: MarketItemRow, m: MarketUpdatedPayload, now: number) {
+  if (row.price_source !== 'trade2_sample') return Infinity;
+  const start = (row.sampled_at ?? 0) * 1000;
+  if (row.realm !== m.realm || row.league !== m.league || !(start > 0 && start <= now)
+    || !(Number.isInteger(row.sample_count) && (row.sample_count ?? 0) >= 3)) return 0;
+  return start + 30 * 60 * 1000;
+}
+
+function pruneSamples(m: MarketUpdatedPayload, now: number) {
+  const keep = (row: MarketItemRow) => sampleExpiry(row, m, now) > now;
+  const items = m.items.filter(keep);
+  return { ...m, items, item_count: items.length, ticker_items: m.ticker_items.filter(keep),
+    watchlist_items: m.watchlist_items.filter(keep) };
+}
+
 // Never let cached/global rows populate an unavailable CN snapshot (or vice versa).
 function validate(realm: Realm, m: MarketUpdatedPayload): MarketUpdatedPayload | null {
   if (m?.realm !== realm) return null;
   const matches = realm === 'cn' ? m.source === 'poecurrency.top' || m.source === 'cn_live_api' : m.source === 'poe.ninja';
   if (matches && hasRates(m) && Array.isArray(m.items) && m.items.length) {
-    return { ...m, items: m.items.map(normalizeRow), ticker_items: (m.ticker_items || []).map(normalizeRow),
-      watchlist_items: (m.watchlist_items || []).map(normalizeRow) };
+    return pruneSamples({ ...m, items: m.items.map(normalizeRow), ticker_items: (m.ticker_items || []).map(normalizeRow),
+      watchlist_items: (m.watchlist_items || []).map(normalizeRow) }, Date.now());
   }
   return unavailable(realm);
 }
@@ -69,6 +90,17 @@ export function useRealmMarket(realm?: Realm) {
   const generation = useRef(0);
   const revision = useRef(0);
   const refreshId = useRef(0);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const now = Date.now();
+    const expires = snapshot.items.reduce((next, row) => Math.min(next, sampleExpiry(row, snapshot, now)), Infinity);
+    if (!Number.isFinite(expires)) return;
+    const timer = window.setTimeout(() => {
+      setSnapshot(current => current === snapshot ? pruneSamples(snapshot, Date.now()) : current);
+    }, Math.max(0, expires - now));
+    return () => window.clearTimeout(timer);
+  }, [snapshot]);
 
   const accept = useCallback((m: MarketUpdatedPayload) => {
     const next = realm && validate(realm, m);

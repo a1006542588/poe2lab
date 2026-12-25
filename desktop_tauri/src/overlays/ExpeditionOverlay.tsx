@@ -1,167 +1,86 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, listenEvent } from '../api/tauri';
 import { IconClose } from '../components/Icons';
-import type { ExpeditionBoardPlan } from '../types/ipc';
-
-const CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'];
+import type { ExpeditionResult } from '../types/ipc';
 
 export function ExpeditionOverlay() {
-  const [plan, setPlan] = useState<ExpeditionBoardPlan>({
-    decisions: [
-      {
-        card_id: 'R1',
-        x: 60,
-        y: 80,
-        w: 220,
-        h: 92,
-        status: 'RECOMMENDED',
-        rank: 1,
-        cumulative_score: 224,
-        matched_loot_mods: ['符文怪物数量翻倍', '挖掘宝箱掉落物品数量提高'],
-        matched_danger_mods: [],
-        badge_text: '#1 ★ 最优先爆破',
-        tactical_reason: '首炸吃满双高倍乘区，放大后续所有宝箱与符文怪！',
-      },
-      {
-        card_id: 'R2',
-        x: 320,
-        y: 120,
-        w: 220,
-        h: 92,
-        status: 'RECOMMENDED',
-        rank: 2,
-        cumulative_score: 148,
-        matched_loot_mods: ['先祖秘藏日志几率提高'],
-        matched_danger_mods: [],
-        badge_text: '#2 优先爆破',
-        tactical_reason: '第二爆叠加高价日志掉率。',
-      },
-      {
-        card_id: 'R3',
-        x: 190,
-        y: 240,
-        w: 220,
-        h: 92,
-        status: 'FORBIDDEN',
-        rank: null,
-        cumulative_score: -999,
-        matched_loot_mods: [],
-        matched_danger_mods: ['怪物免疫闪电伤害'],
-        badge_text: '⛔ 避雷：免疫闪电伤害',
-        tactical_reason: '命中当前 BD 禁忌标签，严禁炸到！',
-      },
-    ],
-    safe_detonation_order: ['R1', 'R2'],
-    forbidden_card_ids: ['R3'],
-    placement_summary: '引爆顺序：① R1 → ② R2（已自动标红 1 个 BD 免疫避雷石碑）',
-  });
+  const [result, setResult] = useState<ExpeditionResult | null>(null);
+  const [error, setError] = useState('');
+  const plan = result?.plan;
+  const report = result?.rune_report;
 
   useEffect(() => {
-    const unsubPromise = listenEvent<any>('expedition-result', (ev) => {
-      const next = ev?.plan ?? ev;
-      if (next && Array.isArray(next.decisions)) {
-        setPlan(next);
-      }
+    let active = true;
+    let updated = false;
+    const unsub = listenEvent<ExpeditionResult>('expedition-result', (event) => {
+      if (!active || !Array.isArray(event?.plan?.decisions)) return;
+      updated = true;
+      setResult(event);
+      setError('');
     });
+    // Listen first: the window's first mount can happen after its initial result event.
+    unsub.then(() => api.expeditionGetCatalogs()).then(({ last_result }) => {
+      if (active && !updated) setResult(last_result);
+    }).catch((err) => { if (active && !updated) setError(String(err)); });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') api.hideOverlayWindow('expedition_overlay');
     };
     window.addEventListener('keydown', onKey);
     return () => {
+      active = false;
       window.removeEventListener('keydown', onKey);
-      unsubPromise.then((u) => u());
+      unsub.then((fn) => fn()).catch(() => {});
     };
   }, []);
 
+  useEffect(() => {
+    if (!result) return;
+    const expires = Date.parse(result.timestamp) + 600_000;
+    const timer = setTimeout(() => setResult(null), Math.max(0, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [result]);
+
   return (
-    <div class="expedition-canvas">
-      {/* Top Compact Instruction Banner */}
-      <div
-        data-tauri-drag-region
-        style={{
-          position: 'fixed',
-          top: 12,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          zIndex: 20,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          padding: '7px 14px',
-          borderRadius: 999,
-          background: 'rgba(11, 13, 18, 0.92)',
-          border: '1px solid var(--border-gold)',
-          fontSize: 13,
-        }}
-      >
-        <strong style={{ color: 'var(--gold)' }}>先祖炸坟最优顺序 (Alt+F)</strong>
-        <span style={{ color: 'var(--text-2)' }}>{plan.placement_summary}</span>
-        <button
-          type="button"
-          class="btn btn-sm"
-          onClick={() => api.hideOverlayWindow('expedition_overlay')}
-        >
-          <IconClose size={12} /> Esc 关闭
-        </button>
+    <div class="expedition-canvas" style={{ overflowY: 'auto', padding: 12, fontSize: 12.5 }}>
+      <div class="exp-pin recommended" style={{ position: 'sticky', top: 0, zIndex: 2, maxWidth: 'none' }}>
+        <div data-tauri-drag-region style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <strong data-tauri-drag-region style={{ color: 'var(--gold)' }}>先祖炸坟</strong>
+          {result && <span>{result.mode === 'local_vision' ? '本机识图' : '本地分析'} · {new Date(result.timestamp).toLocaleTimeString()}</span>}
+          <button type="button" class="btn btn-sm" onClick={() => api.hideOverlayWindow('expedition_overlay')}>
+            <IconClose size={12} /> Esc 关闭
+          </button>
+        </div>
+        <div>{error || plan?.placement_summary || '暂无近期结果。请先在助手中粘贴遗迹词条、选择符文或确认本机识图。'}</div>
       </div>
-
-      {/* Positioned Remnant Decision Pins */}
-      {plan.decisions.map((d, idx) => {
-        const isForbidden = d.status === 'FORBIDDEN';
-        const isCaution = d.status === 'CAUTION';
-        const cls = isForbidden ? 'forbidden' : isCaution ? 'caution' : 'recommended';
-        const rankNum = d.rank ? CIRCLED[d.rank - 1] || `#${d.rank}` : '⛔';
-        return (
-          <div
-            key={`${d.card_id}_${idx}`}
-            class={`exp-pin ${cls}`}
-            style={{
-              left: `${Math.max(12, Math.min(d.x, window.innerWidth - 256))}px`,
-              top: `${Math.max(60, Math.min(d.y, window.innerHeight - 130))}px`,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}>
-              {!isForbidden ? (
-                <span class="exp-rank-bubble">{rankNum}</span>
-              ) : (
-                <span style={{ color: 'var(--crimson)', fontWeight: 800, marginRight: 6 }}>⛔ 避雷</span>
-              )}
-              <strong style={{ fontSize: 13, color: isForbidden ? '#fecaca' : 'var(--gold-bright)' }}>
-                {isForbidden ? d.matched_danger_mods.join(' / ') || '禁忌免疫' : d.rank === 1 ? '最优先首炸' : `第 ${d.rank} 顺位`}
-              </strong>
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-2)', lineHeight: 1.4 }}>
-              {d.matched_loot_mods.length > 0 && (
-                <div style={{ color: 'var(--emerald)' }}>★ {d.matched_loot_mods.join(' · ')}</div>
-              )}
-              <div>{d.tactical_reason}</div>
-            </div>
+      {plan?.warnings?.length ? (
+        <div class="exp-pin caution" style={{ position: 'relative', maxWidth: 'none', marginTop: 8 }}>
+          {plan.warnings.map((message, i) => <div key={i}>{message}</div>)}
+        </div>
+      ) : null}
+      {/* Text input has no screen positions. Preserve card order and mark the suggested rank independently. */}
+      <div class="grid-2" style={{ marginTop: 8, gap: 8 }}>
+        {plan?.decisions.map((d) => (
+          <div key={d.card_id} class={`exp-pin ${d.status.toLowerCase()}`} style={{ position: 'relative', maxWidth: 'none' }}>
+            <strong style={{ color: d.status === 'FORBIDDEN' ? '#fecaca' : 'var(--gold-bright)' }}>
+              {d.card_id} · {d.badge_text || '风险待核对'}
+            </strong>
+            {!!d.matched_danger_mods.length && <div style={{ color: '#fecaca' }}>{d.matched_danger_mods.join(' · ')}</div>}
+            {!!d.matched_loot_mods.length && <div style={{ color: 'var(--emerald)' }}>★ {d.matched_loot_mods.join(' · ')}</div>}
+            <div style={{ color: 'var(--text-2)' }}>{d.tactical_reason}</div>
           </div>
-        );
-      })}
-
-      {/* Bottom-Right Rune Synergy Card */}
-      <div
-        style={{
-          position: 'fixed',
-          right: 16,
-          bottom: 16,
-          width: 300,
-          padding: 13,
-          borderRadius: 12,
-          background: 'rgba(13, 16, 24, 0.94)',
-          border: '1px solid var(--border-gold)',
-          fontSize: 12.5,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 6,
-        }}
-      >
-        <div style={{ fontWeight: 700, color: 'var(--gold)' }}>33 枚符文协同速查卡</div>
-        <div style={{ color: 'var(--emerald)' }}>S 级必连：强化 → 掉宝 → 升稀 / 词缀 / 重生</div>
-        <div style={{ color: 'var(--crimson)' }}>高危陷阱：死爆 + 加速 + 破防 / 腐血 + 反诅</div>
-        <div style={{ color: 'var(--text-2)' }}>海岛≥4坑或天陨荒原推荐上「奥杜尔之传说」；BOSS 岛禁上！</div>
+        ))}
       </div>
+      {report && (
+        <div class={`exp-pin ${report.lethal_traps.length ? 'forbidden' : 'recommended'}`}
+          style={{ position: 'relative', maxWidth: 'none', marginTop: 8 }}>
+          <strong>符文组合 · {report.overall_grade === 'DANGER' ? '请先拆开危险组合' : report.overall_grade}</strong>
+          {report.warnings?.map((message, i) => <div key={i}>{message}</div>)}
+          {report.lethal_traps.map((trap) => <div key={trap.combo_name}>{trap.combo_name}：{trap.advice}</div>)}
+          {!report.lethal_traps.length && <div>{report.priority_order.join(' → ')}</div>}
+          {!report.lethal_traps.length && report.synergy_combos.map((c) => <div key={c.combo_name}>{c.combo_name}：{c.advice}</div>)}
+          {report.aldur_saga_advice && <div>{report.aldur_saga_advice.verdict} · {report.aldur_saga_advice.reason}</div>}
+        </div>
+      )}
     </div>
   );
 }
