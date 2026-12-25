@@ -93,7 +93,7 @@ export function TopBar() {
         <div class="brand-mark" data-tauri-drag-region>
           <div class="brand-emblem">流</div>
           <div class="brand-title">
-            流放实验室<span class="brand-ver">3.2.2</span>
+            流放实验室<span class="brand-ver">3.2.3</span>
           </div>
         </div>
 

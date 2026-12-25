@@ -64,11 +64,16 @@ function record(slot, side, text) {
     for (const id of matches) bucket.add(id);
   }
 }
-for (const { c, a, cn, en } of catalog.mods) {
+for (const { c, a, cn, en, f } of catalog.mods) {
   const slot = slotFor(catalog.categories[c].slug);
   const side = catalog.affix_types[a];
   record(slot, side, cn);
   record(slot, side, en);
+  // The local affix is listed only as a reduction. Trade2 indexes this
+  // exact family as an increase with a negative roll, not as a map penalty.
+  if (f?.includes('LocalAttributeRequirements') && cn?.startsWith('属性需求降低')) {
+    record(slot, side, cn.replace('属性需求降低', '属性需求提高'));
+  }
   if (side === 'bonded') {
     if (cn) record(slot, side, `羁绊：${cn}`);
     if (en) record(slot, side, `Bonded: ${en}`);

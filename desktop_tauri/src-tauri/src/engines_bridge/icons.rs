@@ -2,7 +2,8 @@
 //! the path to write nor the file to read is supplied by the webview.
 use super::{find_resource_file, BundleToolClient, PriceColorThresholds, PriceCurrencyConfig};
 use poe2lab_engines::patch_engine::{
-    base_price_label, stamp_icon_with_art, ProceduralStampKind as Kind, ProceduralStampSpec,
+    base_price_label, check_icon_dds_pair, stamp_icon_with_art, IconDdsError,
+    ProceduralStampKind as Kind, ProceduralStampSpec,
 };
 use regex::Regex;
 use serde::Deserialize;
@@ -53,6 +54,7 @@ struct Style {
 
 pub(super) struct Target {
     id: String,
+    name: String,
     path: String,
     price_key: Option<String>,
     spec: ProceduralStampSpec,
@@ -153,6 +155,12 @@ pub(super) fn plan(opts: &Value) -> Result<Vec<Target>, String> {
         };
         targets.push(Target {
             id,
+            name: match kind {
+                Kind::Waystone => format!("{label} 引路石"),
+                Kind::RegularTablet => format!("{label}碑牌"),
+                Kind::UniqueTablet => format!("传奇碑牌·{label}"),
+                _ => format!("未切割{label}宝石"),
+            },
             path,
             price_key: price_key.map(|key| key.to_ascii_lowercase()),
             art,
@@ -412,54 +420,118 @@ pub(super) fn verify_installed(
     Ok(())
 }
 
-// Start from the original base even in merge mode: switching back from
-// painted art or moving a badge must not leave the previous image underneath.
-pub(super) fn prepare(
-    client: &BundleToolClient,
-    targets: &[Target],
-) -> Result<Vec<(String, Vec<u8>)>, String> {
-    prepare_from(client, targets, false)
+struct Pair {
+    main: Vec<u8>,
+    companion: Vec<u8>,
 }
 
-pub(super) fn prepare_from(
+/// Keep the bytes checked for this request until rendering. Bind their
+/// fingerprint to the confirmation so a changed format requires a fresh plan.
+#[derive(Default)]
+pub(super) struct Sources {
+    pairs: HashMap<String, Pair>,
+    pub fingerprint: String,
+    pub excluded: BTreeSet<String>,
+    pub reasons: Vec<String>,
+}
+
+// Use the original base even in merge mode. Only an independent snapshot
+// layer uses the live files as its base.
+pub(super) fn preflight(
     client: &BundleToolClient,
-    targets: &[Target],
+    targets: &mut Vec<Target>,
     live: bool,
-) -> Result<Vec<(String, Vec<u8>)>, String> {
+) -> Result<Sources, String> {
     if targets.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Sources::default());
     }
     let tmp = tempfile::tempdir().map_err(|_| "创建图标预处理目录失败。")?;
     let paths = targets.iter().flat_map(Target::paths).collect::<Vec<_>>();
     if client.extract(tmp.path(), &paths, live, |_| {})?.exit_code != 0 {
         return Err("读取图标底图失败，请检查客户端版本和备份。".into());
     }
-    render_extracted(tmp.path(), targets)
+    let sources = Sources::check(tmp.path(), targets)?;
+    sources.retain_supported(targets);
+    Ok(sources)
 }
 
-// The input is always a pristine extraction, never the previous render. The
-// same code can operate on offline fixture copies without a game installation.
-fn render_extracted(root: &Path, targets: &[Target]) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let font = find_resource_file("fonts/ChillRoundM.ttf")
-        .and_then(|p| fs::read(p).ok())
-        .ok_or("缺少角标字体，请完整解压工具包。")?;
-    let mut output = Vec::with_capacity(targets.len() * 2);
-    for target in targets {
-        let [main, header] = target.paths();
-        let read =
-            |path: &str| fs::read(root.join(path)).map_err(|_| format!("缺少图标资源：{path}"));
-        let (dds, hdr) = stamp_icon_with_art(
-            &read(&main)?,
-            Some(&read(&header)?),
-            &target.spec,
-            Some(&font),
-            target.art,
-        )
-        .map_err(|e| format!("图标生成失败，请核对角标文字和游戏版本：{main} · {e}"))?;
-        output.push((main, dds));
-        output.push((header, hdr.ok_or("缺少图标缩略图。")?));
+impl Sources {
+    fn check(root: &Path, targets: &[Target]) -> Result<Self, String> {
+        let mut result = Self::default();
+        let mut fingerprint = Sha256::new();
+        // Normal client icons use about 65 KiB per pair. Bound total retained
+        // data even when a third-party pack contains oversized textures.
+        let mut remaining = 96 * 1024 * 1024_u64;
+        for target in targets {
+            let [main, header] = target.paths();
+            let mut read = |path: &str| -> Result<Vec<u8>, String> {
+                let file = root.join(path);
+                let missing = || format!("读取{}图标资源失败：{path}。请核对客户端文件，或在工坊取消勾选该图标。", target.name);
+                let size = fs::metadata(&file).map_err(|_| missing())?.len();
+                remaining = remaining.checked_sub(size).ok_or("图标资源总大小异常，已停止预检。")?;
+                let bytes = fs::read(file).map_err(|_| missing())?;
+                if bytes.len() as u64 != size {
+                    return Err("预检期间图标发生变化，请重新检查。".into());
+                }
+                fingerprint.update(path.as_bytes());
+                fingerprint.update(size.to_le_bytes());
+                fingerprint.update(&bytes);
+                Ok(bytes)
+            };
+            let pair = Pair { main: read(&main)?, companion: read(&header)? };
+            match check_icon_dds_pair(&pair.main, &pair.companion) {
+                Ok(()) => {
+                    result.pairs.insert(main, pair);
+                }
+                Err(IconDdsError::Unsupported(detail)) => {
+                    result.excluded.extend([main, header]);
+                    result.reasons.push(format!("{}：DDS 格式不支持，跳过主图及缩略图（{detail}）。", target.name));
+                }
+                Err(IconDdsError::Invalid(detail)) => {
+                    return Err(format!("{}图标数据异常（{detail}），已停止预检。请检查游戏文件或在工坊取消勾选该图标。", target.name));
+                }
+            }
+        }
+        result.fingerprint = format!("{:x}", fingerprint.finalize());
+        Ok(result)
     }
-    Ok(output)
+
+    fn retain_supported(&self, targets: &mut Vec<Target>) {
+        targets.retain(|t| self.pairs.contains_key(&t.path));
+    }
+
+    pub fn notice(&self) -> String {
+        match self.reasons.len() {
+            0 => String::new(),
+            1 => format!(" {}", self.reasons[0]),
+            n => format!(" {n} 组图标格式不兼容，已整组跳过。{}", self.reasons[0]),
+        }
+    }
+
+    pub fn render(&self, targets: &[Target]) -> Result<Vec<(String, Vec<u8>)>, String> {
+        if targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        let font = find_resource_file("fonts/ChillRoundM.ttf")
+            .and_then(|p| fs::read(p).ok())
+            .ok_or("缺少角标字体，请完整解压工具包。")?;
+        let mut output = Vec::with_capacity(targets.len() * 2);
+        for target in targets {
+            let [main, header] = target.paths();
+            let source = self.pairs.get(&main).ok_or("图标选择与预检不一致，请重新分析。")?;
+            let (dds, hdr) = stamp_icon_with_art(
+                &source.main,
+                Some(&source.companion),
+                &target.spec,
+                Some(&font),
+                target.art,
+            )
+            .map_err(|e| format!("{}图标绘制失败：{e}。请在工坊检查该图标设置。", target.name))?;
+            output.push((main, dds));
+            output.push((header, hdr.ok_or("缺少图标缩略图。")?));
+        }
+        Ok(output)
+    }
 }
 
 #[cfg(test)]
@@ -470,6 +542,73 @@ mod tests {
         compute_price_color_thresholds, stamp_icon_dds_and_header,
     };
     use serde_json::json;
+
+    fn render_extracted(root: &Path, targets: &[Target]) -> Result<Vec<(String, Vec<u8>)>, String> {
+        Sources::check(root, targets)?.render(targets)
+    }
+
+    #[test]
+    fn unknown_breach_format_excludes_the_pair_before_pricing_and_receipts() {
+        use poe2lab_engines::patch_engine::{encode_rgba8_dds, render_procedural_icon_stamp};
+        let opts = json!({"icon_selected":["waystone_1","tablet_breach","tablet_expedition"]});
+        let dir = tempfile::tempdir().unwrap();
+        let mut targets = plan(&opts).unwrap();
+        let blank = render_procedural_icon_stamp(None, 108, 108, &targets[0].spec, None);
+        let (main, _) = encode_rgba8_dds(&blank, 7);
+        // The procedural renderer enforces a 32px minimum. Start the synthetic
+        // thumbnail at mip 1 (54px) rather than rounding mip 2 (27px) up.
+        let thumb = render_procedural_icon_stamp(None, 54, 54, &targets[0].spec, None);
+        let mut header = vec![0; 28];
+        header.extend(encode_rgba8_dds(&thumb, 6).0);
+        for target in &targets {
+            let [p, h] = target.paths();
+            fs::create_dir_all(dir.path().join(&p).parent().unwrap()).unwrap();
+            fs::write(dir.path().join(p), &main).unwrap();
+            fs::write(dir.path().join(h), &header).unwrap();
+        }
+        let original = Sources::check(dir.path(), &targets).unwrap();
+        let breach = targets[1].paths();
+        let mut unknown = main.clone();
+        unknown[84..88].copy_from_slice(b"DXT1");
+        fs::write(dir.path().join(&breach[0]), &unknown).unwrap();
+        let checked = Sources::check(dir.path(), &targets).unwrap();
+        assert_ne!(original.fingerprint, checked.fingerprint);
+        assert_eq!(checked.excluded, BTreeSet::from(breach.clone()));
+        assert_eq!(checked.reasons.len(), 1);
+        assert!(checked.notice().contains("裂隙碑牌") && checked.notice().contains("FourCC"));
+        checked.retain_supported(&mut targets);
+        let prices = HashMap::from([("breach tablet".to_string(), 11.0), ("expedition tablet".to_string(), 10.0)]);
+        let coverage = attach_prices(&mut targets, true, &prices, &PriceColorThresholds::default(),
+            &PriceCurrencyConfig::default(), false);
+        assert_eq!((coverage.requested, coverage.priced), (2, 1));
+        let files = checked.render(&targets).unwrap();
+        assert_eq!(files.len(), 4);
+        let record = receipt(&opts, &targets, &files);
+        assert_eq!(record["icon_selected"], json!(["waystone_1","tablet_expedition"]));
+        for path in &breach {
+            assert!(record["files"].get(path).is_none());
+            assert!(files.iter().all(|(p, _)| p != path));
+        }
+        assert_eq!(fs::read(dir.path().join(&breach[0])).unwrap(), unknown);
+        let installed = files.iter().map(|(p, _)| p.clone()).collect();
+        assert_eq!(refresh_targets(&record, &installed).unwrap().len(), 2);
+
+        // The companion on its own is equally important. Structural damage
+        // or a missing file, unlike an unknown format, must not be ignored.
+        let mut single = plan(&json!({"icon_selected":["tablet_breach"]})).unwrap();
+        fs::write(dir.path().join(&breach[0]), main).unwrap();
+        header[28+128..28+132].copy_from_slice(&98u32.to_le_bytes());
+        fs::write(dir.path().join(&breach[1]), &header).unwrap();
+        let checked = Sources::check(dir.path(), &single).unwrap();
+        assert!(checked.notice().contains("DXGI=98"));
+        assert_eq!(checked.excluded, BTreeSet::from(breach.clone()));
+        fs::write(dir.path().join(&breach[1]), &header[..88]).unwrap();
+        assert!(matches!(Sources::check(dir.path(), &single), Err(s) if s.contains("数据异常")));
+        fs::remove_file(dir.path().join(&breach[1])).unwrap();
+        assert!(matches!(Sources::check(dir.path(), &single), Err(s) if s.contains("读取裂隙碑牌")));
+        checked.retain_supported(&mut single);
+        assert!(checked.render(&single).unwrap().is_empty());
+    }
 
     #[test]
     fn icon_plan_and_stamper_cover_all_selectable_groups() {
@@ -800,7 +939,7 @@ mod tests {
     fn prepare_installed_icons_in_temp_only() {
         let mut opts =
             json!({"icon_all_waystones":true,"icon_uncut_gems":true,"icon_tablets":true});
-        let vanilla = plan(&opts).unwrap();
+        let mut vanilla = plan(&opts).unwrap();
         for id in (1..=16).map(|i| format!("waystone_{i}")).chain(
             [
                 "tablet_breach",
@@ -819,7 +958,7 @@ mod tests {
         ) {
             opts["icon_overrides"][&id] = json!({"art":"painted"});
         }
-        let painted = plan(&opts).unwrap();
+        let mut painted = plan(&opts).unwrap();
         assert_eq!(
             painted
                 .iter()
@@ -831,8 +970,8 @@ mod tests {
         for var in ["POE2_TEST_GLOBAL", "POE2_TEST_CN"] {
             let game = std::env::var_os(var).unwrap();
             let client = BundleToolClient::new(get_bundle_tool_exe().unwrap(), game.into(), None);
-            let a = prepare(&client, &vanilla).unwrap();
-            let b = prepare(&client, &painted).unwrap();
+            let a = preflight(&client, &mut vanilla, false).unwrap().render(&vanilla).unwrap();
+            let b = preflight(&client, &mut painted, false).unwrap().render(&painted).unwrap();
             assert_eq!((a.len(), b.len()), (54, 54));
             for ((path, src), (dst, out)) in a.iter().zip(b.iter()) {
                 assert_eq!(path, dst);

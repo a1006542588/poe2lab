@@ -38,7 +38,7 @@ use poe2lab_engines::font_vfx_engine::{
 use poe2lab_engines::patch_engine::{
     apply_qol_datc64_patch, build_priced_tablet_resources, compute_price_color_thresholds,
     delete_patch_backup, format_item_price_name_v2, get_patch_preset_config, list_patch_backups,
-    normalize_affix_keyword, patch_client_strings_alt_colors, patch_csd_content, patch_ocean_with_style,
+    normalize_affix_keyword, patch_ocean_with_style,
     patch_minimap_icons_boost, patch_words_datc64, redirect_tablet_inherits_in_baseitems,
     migrate_global_ini_language, reset_game_language_to_english, sailing_islands_catalog, short_slash_commands,
     strip_price_tags_surgically, BundleToolClient, CsdColorMode,
@@ -55,6 +55,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter, State};
 
+mod affix_install;
 mod audio;
 mod filter_assets;
 mod filter_session;
@@ -68,6 +69,8 @@ pub mod local_import;
 #[cfg(test)]
 mod market_tests;
 mod patch_guard;
+mod sailing_runes;
+pub(crate) use sailing_runes::rune_art_check;
 mod translation;
 mod vfx;
 use patch_guard::{patch_lock, PatchSnapshot};
@@ -1590,7 +1593,7 @@ pub fn patch_get_presets() -> Value {
         {
             "id": "standard_full",
             "name": "全能标准版（汉化 + 动态5档物价 + 8碑牌隔离 + QOL 9件套 + 图标）",
-            "description": "国际服简体汉化、5 档真彩色物价、装备词缀染色、防坑红字与碑牌、引路石图标底价。",
+            "description": "国际服简体汉化、5 档真彩色物价、装备词缀染色、航海符文图标、防坑红字与碑牌、引路石图标底价。",
             "config": get_patch_preset_config(PatchPresetBundle::StandardFull)
         },
         {
@@ -1602,7 +1605,7 @@ pub fn patch_get_presets() -> Value {
         {
             "id": "cn_zero_rename_v3",
             "name": "国服零改名查价安全版 V3（推荐国服 WeGame）",
-            "description": "保留底材名称，包含 8 碑牌独立词缀、词缀数值染色、QOL 9 件套与碑牌、引路石图标底价。",
+            "description": "保留底材名称，包含 8 碑牌独立词缀、装备词缀分类染色、航海符文图标、QOL 9 件套与碑牌、引路石图标底价。",
             "config": get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3)
         },
         {
@@ -1652,7 +1655,9 @@ fn enforce_preset(cfg: &mut PatchBundleConfig, preset: PatchPresetBundle, realm:
             cfg.apply_zh_translation = false;
             cfg.apply_price_labels = false;
             cfg.cn_zero_rename_v3 = true;
-            cfg.csd_config.mode = CsdColorMode::ValueOnly;
+            if cfg.csd_config.mode == CsdColorMode::ColorAndTag {
+                cfg.csd_config.mode = CsdColorMode::LineOnly;
+            }
         }
         PatchPresetBundle::Custom if realm == "cn" => cfg.apply_zh_translation = false,
         _ => {}
@@ -1966,7 +1971,11 @@ fn configure_csd(csd: &mut CsdPatchConfig, opts: &Value, saved: &Value) {
     }
     let setting = |key: &str| opts.get(key).or_else(|| saved.get(key));
     if let Some(mode) = setting("csd_mode").and_then(Value::as_str) {
-        csd.mode = if mode == "color_and_tag" { CsdColorMode::ColorAndTag } else { CsdColorMode::ValueOnly };
+        csd.mode = match mode {
+            "color_and_tag" => CsdColorMode::ColorAndTag,
+            "line_only" => CsdColorMode::LineOnly,
+            _ => CsdColorMode::ValueOnly,
+        };
     }
     if let Some(palette) = setting("csd_palette").and_then(Value::as_str) {
         csd.palette = palette.to_string();
@@ -2292,13 +2301,8 @@ pub async fn patch_apply_bundle(
         let qol = &bundle_cfg.qol_config;
         let qol_tables = qol_targets(qol);
         let csd = &bundle_cfg.csd_config;
-        let any_csd = csd.enable_gear_t1_t3
-            || csd.enable_negative_red_alerts
-            || csd.enable_reward_alerts
-            || csd.enable_foretold_bounty_alerts
-            || csd.enable_map_hazards
-            || csd.enable_sanctum_expedition_chest_monster
-            || !csd.custom_affix_rules.is_empty();
+        let any_csd = affix_install::enabled(csd);
+        let alt_enabled = include_alt_colors && preset_enum != PatchPresetBundle::ZhOnly;
 
         let mut req_vpaths: Vec<String> = Vec::new();
         let loc_baseitems_vp = format!("data/balance/{lang_sub}/baseitemtypes.datc64");
@@ -2331,7 +2335,7 @@ pub async fn patch_apply_bundle(
                 req_vpaths.push(en_worldareas_vp.clone());
             }
         }
-        if include_alt_colors && preset_enum != PatchPresetBundle::ZhOnly {
+        if alt_enabled {
             req_vpaths.push(loc_clientstrings_vp.clone());
         }
         if include_minimap_boost && preset_enum != PatchPresetBundle::ZhOnly {
@@ -2346,11 +2350,13 @@ pub async fn patch_apply_bundle(
         let PatchPrices { price_map, thresholds, currency_cfg, hide_1c } =
             patch_prices(&market_snap, &opts, &cfg_snap.price_patch_options);
         let mut icons = if bundle_cfg.apply_icon_overhaul { icons::plan(&opts)? } else { Vec::new() };
+        let rune_plan = sailing_runes::Plan::new(preset_enum, &realm, &opts, &cfg_snap.price_patch_options);
         let rename_enabled = bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3;
         req_vpaths.sort();
         req_vpaths.dedup();
         let mut planned = req_vpaths.clone();
         planned.extend(icons.iter().flat_map(icons::Target::paths));
+        planned.extend(rune_plan.paths());
 
         // Plan first: even translation is a write and may remove a previous functional slot.
         for path in &planned {
@@ -2383,10 +2389,34 @@ pub async fn patch_apply_bundle(
                 || (!rename_enabled && p.ends_with("/baseitemtypes.datc64"))).cloned();
             snap.skip_prices(isolated, "本服暂未收到碑牌词缀报价或收益档位", zh.is_some());
         }
-        planned.retain(|p| snap.allowed(p));
         req_vpaths.retain(|p| snap.allowed(p));
         icons.retain(|i| i.paths().iter().all(|p| snap.allowed(p)));
         let offline_icons = icon_count - conflicting_icons - icons.len();
+        // Analyse each texture and its streaming companion as a single unit
+        // before computing the coverage, overwrite count or confirmation token.
+        let icon_sources = if snap.blocked() {
+            icons::Sources::default()
+        } else {
+            icons::preflight(&client, &mut icons, snap.layer)?
+        };
+        snap.exclude_icons(&icon_sources.excluded, zh.is_some());
+        let rune_sources = if snap.blocked() {
+            sailing_runes::Sources::default()
+        } else {
+            rune_plan.preflight(&client, snap.layer, |p| snap.allowed(p))?
+        };
+        // Missing optional HighQ files are not themselves a reason to block
+        // a rebuild. Never lose previously installed files we cannot replace.
+        if snap.installed.is_disjoint(&rune_sources.excluded) {
+            snap.excluded.extend(rune_sources.excluded.iter().cloned());
+        } else {
+            snap.exclude_icons(&rune_sources.excluded, zh.is_some());
+        }
+        if !rune_sources.note.is_empty() {
+            snap.skipped.push(rune_sources.note.clone());
+        }
+        let rune_summary = rune_sources.summary();
+        planned.retain(|p| snap.allowed(p));
         let coverage = icons::attach_prices(&mut icons, opts["icon_show_price"] != false,
             &price_map, &thresholds, &currency_cfg, hide_1c);
         let rename = rename_enabled && snap.allowed(&loc_baseitems_vp);
@@ -2396,6 +2426,7 @@ pub async fn patch_apply_bundle(
             && snap.allowed("data/statdescriptions/tablet_stat_descriptions.csd");
         let coverage = coverage.explain(&market_snap.items);
         let mut price_note = coverage.message();
+        price_note.push_str(&icon_sources.notice());
         if conflicting_icons > 0 {
             price_note.push_str(&format!("{conflicting_icons} 组图标资源冲突，已整组跳过。"));
         }
@@ -2414,6 +2445,10 @@ pub async fn patch_apply_bundle(
             && !p.ends_with("toweraugment.it") && !p.ends_with("/tablet_stat_descriptions.csd"));
         let overlaps = targets.iter().filter(|p| snap.installed.contains(*p)).count();
         let mut summary = format!("{}：", cls.launcher_label);
+        if preset_enum != PatchPresetBundle::ZhOnly {
+            summary.push_str(&affix_install::selection(csd, alt_enabled));
+            summary.push_str(&rune_summary);
+        }
         if snap.has_legacy_font() {
             summary.push_str(" 将从已校验的备份重建汉化，移除可能导致启动失败的旧版自选字体。");
         }
@@ -2442,14 +2477,21 @@ pub async fn patch_apply_bundle(
             price_plan(&market_snap, &tablet_prices_json, &realm, &cfg_snap.active_league(Some(&realm)),
                 tablets, &mut summary)?
         } else { Value::Null };
-        let binding = json!(["builtin", preset_enum, opts, bundle_cfg, custom_font_cfg, cfg_snap.price_patch_options, prices]);
+        let binding = json!(["builtin", preset_enum, opts, bundle_cfg, custom_font_cfg, cfg_snap.price_patch_options,
+            prices, icon_sources.fingerprint, rune_sources.fingerprint]);
+        let skip_count = snap.skipped.len();
+        snap.skipped.extend(icon_sources.reasons.iter().cloned());
         if let Some(preview) = snap.confirm(&client, binding, token.as_ref().and_then(Value::as_str), patch_guard::Impact {
             files: targets.len(), overwrites: overlaps, replaces_slot: resets_price || resets_zh, translation: zh.is_some(), ..Default::default()
         }, &summary)? {
             return Ok(preview);
         }
         // Prepare the complete icon set before any translation or bundle write.
-        let icon_files = icons::prepare_from(&client, &icons, snap.layer)?;
+        let icon_files = icon_sources.render(&icons)?;
+        if rune_sources.count() > 0 {
+            emit_patch_progress(&app_bg, 6, "compile", "正在绘制并校验航海符文条与配方书…", "running");
+        }
+        let rune_files = rune_sources.render(&client)?;
         let mut icon_receipt = icons::receipt(&opts, &icons, &icon_files);
         // Refresh the installed selection, not a draft or another realm's switches.
         icon_receipt["tablet_labels"] = tablets.into();
@@ -2526,7 +2568,7 @@ pub async fn patch_apply_bundle(
                 "zh_result": zh_result,
                 "apply_result": null,
                 "stats": {},
-                "message": format!("国际服汉化已完成并通过回读校验。首次使用请在游戏语言设置中选择中文。{font_note}")
+                "message": format!("国际服汉化已完成并通过回读校验。首次使用请在游戏语言设置中选择中文。{font_note}{price_note}")
             }));
         }
 
@@ -2580,18 +2622,22 @@ pub async fn patch_apply_bundle(
         };
         let skipped_fields = std::cell::Cell::new(0usize);
         let skipped_files = std::cell::Cell::new(0usize);
-        let write_staged = |vp: &str, bytes: &[u8]| -> Result<(), String> {
+        let write_staged = |vp: &str, bytes: &[u8]| -> Result<Option<patch_guard::MergeReport>, String> {
             if !snap.allowed(vp) { return Err("资源冲突，请重新分析补丁。".into()); }
-            if !snap.merge_fields.contains(vp) { return fonts::stage_builtin(&stage_dir, vp, bytes); }
+            if !snap.merge_fields.contains(vp) {
+                fonts::stage_builtin(&stage_dir, vp, bytes)?;
+                return Ok(None);
+            }
             let base = read_extracted(vp).ok_or("合并表缺少原版基线。")?;
             let live = fs::read(extract_dir.join(vp)).map_err(|_| "合并表缺少现有资源。")?;
-            let (output, written, skipped) = patch_guard::merge_resource(vp, &base, &live, bytes)?;
-            skipped_fields.set(skipped_fields.get() + skipped);
-            if written == 0 {
+            let (output, report) = patch_guard::merge_resource(vp, &base, &live, bytes)?;
+            skipped_fields.set(skipped_fields.get() + report.skipped);
+            if report.written == 0 {
                 skipped_files.set(skipped_files.get() + 1);
-                return Ok(());
+            } else {
+                fonts::stage_builtin(&stage_dir, vp, &output)?;
             }
-            fonts::stage_builtin(&stage_dir, vp, &output)
+            Ok(Some(report))
         };
 
         // ------------------------------------------------------------------
@@ -2606,9 +2652,8 @@ pub async fn patch_apply_bundle(
         let mut tablet_prices_matched = 0usize;
         let mut qol_rows_total = 0usize;
         let mut ocean_rumours_patched = 0usize;
-        let mut alt_colors_patched = 0usize;
+        let mut ocean_note = String::new();
         let mut minimap_icons_patched = 0usize;
-        let mut csd_lines_total = 0usize;
         let icons_stamped = icon_files.len() / 2;
         let mut staged_count = 0usize;
 
@@ -2724,27 +2769,23 @@ pub async fn patch_apply_bundle(
                 ) {
                     let style = opts.get("sailing_style").or_else(|| cfg_snap.price_patch_options.get("sailing_style"))
                         .and_then(Value::as_str).unwrap_or("rating");
-                    if let Ok((out_em, cnt)) = patch_ocean_with_style(&em_raw, &wa_en_raw, style) {
-                        if cnt > 0 {
-                            write_staged(&loc_endgamemaps_vp, &out_em)?;
-                            ocean_rumours_patched = cnt;
-                            qol_rows_total += cnt;
+                    match patch_ocean_with_style(&em_raw, &wa_en_raw, style) {
+                        Ok((out_em, cnt)) if cnt > 0 => {
+                            let merge = write_staged(&loc_endgamemaps_vp, &out_em)?;
+                            ocean_rumours_patched = merge.as_ref().map_or(cnt, |m| m.written);
+                            qol_rows_total += ocean_rumours_patched;
                             staged_count += 1;
+                            ocean_note = format!("航海传言更新 {ocean_rumours_patched} 条。");
+                            if let Some(m) = merge {
+                                let same = cnt.saturating_sub(m.written + m.skipped);
+                                ocean_note.push_str(&format!("冲突保留 {} 条，已相同 {same} 条。", m.skipped));
+                            }
                         }
+                        Ok(_) => ocean_note = "航海传言无新增，可能已是所选样式或未匹配到地点。".into(),
+                        Err(_) => ocean_note = "航海传言表格式异常，已跳过。".into(),
                     }
-                }
-            }
-        }
-
-        // 3C-3. ClientStrings.datc64 Alt-Inspect Prefix / Suffix / Tier / Fractured / Desecrated Colors
-        if include_alt_colors && preset_enum != PatchPresetBundle::ZhOnly {
-            if let Some(cs_raw) = read_extracted(&loc_clientstrings_vp) {
-                if let Ok((out_cs, cnt)) = patch_client_strings_alt_colors(&cs_raw) {
-                    if cnt > 0 {
-                        write_staged(&loc_clientstrings_vp, &out_cs)?;
-                        alt_colors_patched = cnt;
-                        staged_count += 1;
-                    }
+                } else {
+                    ocean_note = "航海传言表缺失或冲突，已跳过。".into();
                 }
             }
         }
@@ -2763,23 +2804,16 @@ pub async fn patch_apply_bundle(
             }
         }
 
-        // 3D. Enhanced .csd Affix Upgrades
-        if any_csd {
-            for &csd_name in CSD_FILES {
-                let vp = format!("data/statdescriptions/{csd_name}");
-                if let Some(raw) = read_extracted(&vp) {
-                    let (out_b, cnt) = patch_csd_content(csd_name, &raw, csd);
-                    if cnt > 0 {
-                        write_staged(&vp, &out_b)?;
-                        csd_lines_total += cnt;
-                        staged_count += 1;
-                    }
-                }
-            }
-        }
+        // 3D. Report equipment rolls separately from alerts and both locales.
+        let affixes = affix_install::compile(csd, alt_enabled.then_some(loc_clientstrings_vp.as_str()),
+            |vp| snap.allowed(vp), &read_extracted, |vp, bytes| {
+                let result = write_staged(vp, bytes)?;
+                staged_count += 1;
+                Ok(result)
+            })?;
 
         // 3E. Stage the exact main + streaming textures reviewed in the plan.
-        for (path, bytes) in icon_files {
+        for (path, bytes) in icon_files.into_iter().chain(rune_files) {
             write_staged(&path, &bytes)?;
             staged_count += 1;
         }
@@ -2821,7 +2855,7 @@ pub async fn patch_apply_bundle(
         }
 
 
-        let stats = json!({
+        let mut stats = json!({
             "staged_files": staged_count,
             "fields_skipped": skipped_fields.get(),
             "skipped": snap.skipped,
@@ -2831,10 +2865,17 @@ pub async fn patch_apply_bundle(
             "tablet_files_built": tablet_files_built,
             "tablet_prices_matched": tablet_prices_matched,
             "qol_rows_patched": qol_rows_total,
-            "ocean_rumours_patched": ocean_rumours_patched,
-            "alt_colors_patched": alt_colors_patched,
+            "ocean_rumours_patched": if final_ok { ocean_rumours_patched } else { 0 },
+            "alt_colors_patched": affixes.alt,
+            "alt_colors_conflicting": affixes.alt_conflicts,
+            "alt_colors_unchanged": affixes.alt_unchanged,
             "minimap_icons_patched": minimap_icons_patched,
-            "csd_lines_patched": csd_lines_total,
+            "csd_lines_patched": affixes.lines,
+            "gear_stats_patched": affixes.gear.len(),
+            "gear_stats_conflicting": affixes.gear_conflicts,
+            "gear_stats_unchanged": affixes.gear_unchanged,
+            "custom_affix_lines_patched": affixes.custom_lines,
+            "affix_notes": affixes.notes,
             "font_xml_patched": 0,
             "custom_font_deferred": !font_note.is_empty(),
             "icons_stamped": icons_stamped,
@@ -2848,8 +2889,15 @@ pub async fn patch_apply_bundle(
             "icons_requested": icon_count,
             "icons_conflicting": conflicting_icons,
             "icons_skipped_no_feed": offline_icons,
+            "icons_skipped_format": icon_sources.reasons.len(),
+            "icon_format_notes": icon_sources.reasons,
             "icons_skipped": icon_count - icons_stamped
         });
+        let rune_pairs = if final_ok { rune_sources.count() } else { 0 };
+        stats["expedition_runes_patched"] = rune_pairs.into();
+        stats["expedition_rune_headers_patched"] = rune_pairs.into();
+        stats["expedition_rune_types"] = if final_ok { rune_sources.types() } else { 0 }.into();
+        stats["expedition_rune_pairs_skipped"] = (rune_sources.excluded.len() / 2).into();
 
         if final_ok && staged_count > 0 {
             if cfg_store.update_fn(|c| {
@@ -2880,18 +2928,23 @@ pub async fn patch_apply_bundle(
             });
         }
         let tp_note = if pre_tp_detected { "已按确认的方案写入，请在游戏内核对外部补丁效果。" } else { "" };
+        let affix_note = affixes.notes.join("");
+        if staged_count == 0 && !affix_note.is_empty() {
+            fail_suggestion = Some(affix_note.clone());
+        }
         if skipped_fields.get() > 0 { price_note.push_str(&format!("保留 {} 个已有冲突字段。", skipped_fields.get())); }
-        price_note.push_str(&snap.skipped.join(""));
+        price_note.push_str(&snap.skipped[..skip_count].join(""));
         let final_msg = if final_ok {
             format!(
-                "{}补丁已写入（底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项 · 词缀 {} 行 · 玩法 {} 条 · Alt 着色 {} 项 · 小地图 {} 项 · 图标 {} 项）。{font_note}{price_note}{tp_note}",
+                "{}补丁已写入。装备词缀染色 {} 种 · Alt 来源色 {} 项 · 自定义词缀 {} 行。{affix_note}\n{rune_summary}{ocean_note}底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项 · 玩法 {} 条 · 小地图 {} 项 · 图标 {} 项。{font_note}{price_note}{tp_note}",
                 cls.launcher_label,
+                affixes.gear.len(),
+                affixes.alt,
+                affixes.custom_lines,
                 items_priced,
                 uniques_priced,
                 tablet_prices_matched,
-                csd_lines_total,
                 qol_rows_total,
-                alt_colors_patched,
                 minimap_icons_patched,
                 icons_stamped
             )
@@ -2991,20 +3044,30 @@ pub async fn patch_sync_prices_only(
         }
 
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
-        let snap = PatchSnapshot::read(&client, &[])?;
+        let mut snap = PatchSnapshot::read(&client, &[])?;
         if !snap.price {
             return Err("当前客户端尚未安装功能补丁，请先安装需要的标价或碑牌方案。".into());
         }
         let refresh_tablets = snap.tablets && record["tablet_labels"] != false;
         let mut icons = icons::refresh_targets(record, &snap.installed)?;
+        let recorded_icons = icons.len();
+        if snap.changed || icons.iter().flat_map(icons::Target::paths).any(|p| snap.imported.contains(&p)) {
+            return Err("标价资源与已有修改重叠，请使用完整方案的「兼容安装」重新分析。".into());
+        }
+        let icon_sources = icons::preflight(&client, &mut icons, false)?;
+        snap.skipped.extend(icon_sources.reasons.iter().cloned());
         let coverage = icons::attach_prices(&mut icons, true, &price_map, &thresholds, &currency_cfg, hide_1c);
         let coverage = coverage.explain(&market_snap.items);
         let mut price_note = coverage.message();
+        if !icon_sources.reasons.is_empty() {
+            price_note.push_str(&icon_sources.notice());
+            price_note.push_str("跳过的图标仍可能显示旧价。");
+        }
         if !cn_zero_rename || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
         if record.is_null() {
             price_note.push_str(" 旧方案没有图标记录，本次跳过图标。首次使用图标底价请完整安装一次所选方案。");
         } else if record["icon_show_price"] == true
-            && record["icon_selected"].as_array().is_some_and(|a| a.len() > icons.len()) {
+            && record["icon_selected"].as_array().is_some_and(|a| a.len() > recorded_icons) {
             price_note.push_str(" 部分图标缺少完整安装记录，已跳过；请重新安装所选方案。");
         }
         let mut ext_list = Vec::new();
@@ -3016,11 +3079,14 @@ pub async fn patch_sync_prices_only(
         let table_outputs = ext_list.len() / 2 + if refresh_tablets { 15 } else { 0 };
         let icon_outputs = icons.len() * 2;
         ext_list.extend(icons.iter().flat_map(icons::Target::paths));
-        if snap.changed || ext_list.iter().any(|p| snap.imported.contains(p)) ||
+        if ext_list.iter().any(|p| snap.imported.contains(p)) ||
             (refresh_tablets && snap.imported.iter().any(|p| p.contains("/poe2lab/"))) {
             return Err("标价资源与已有修改重叠，请使用完整方案的「兼容安装」重新分析。".into());
         }
         if ext_list.is_empty() {
+            if !icon_sources.reasons.is_empty() {
+                return Err(format!("没有可刷新的图标，未写入游戏。{price_note}"));
+            }
             return Err("当前为零改名模式，暂无已安装的独立碑牌或图标底价。请先启用图标底价并完整安装一次所选方案。".into());
         }
         let mut summary = if cn_zero_rename { "零改名模式，保留物品原名。".to_string() }
@@ -3033,7 +3099,7 @@ pub async fn patch_sync_prices_only(
             .filter(|p| ext_list.contains(p) && snap.installed.contains(*p)).count();
         let prices = price_plan(&market_snap, &tablet_prices_json, &realm, &cfg_snap.active_league(Some(&realm)),
             refresh_tablets, &mut summary)?;
-        if let Some(preview) = snap.confirm(&client, json!(["prices", ppo, cn_zero_rename, refresh_tablets, record, ext_list, prices]),
+        if let Some(preview) = snap.confirm(&client, json!(["prices", ppo, cn_zero_rename, refresh_tablets, record, ext_list, prices, icon_sources.fingerprint]),
             plan_token.as_deref(), patch_guard::Impact {
                 files: table_outputs + icon_outputs,
                 overwrites: overlaps + icon_outputs + if refresh_tablets { 16 } else { 0 }, ..Default::default()
@@ -3060,7 +3126,7 @@ pub async fn patch_sync_prices_only(
         // Verify BOTH live textures before rebuilding from the original. Never
         // paint on a previous amount, or replace an imported icon during sync.
         icons::verify_installed(record, &icons, &extract_dir)?;
-        let icon_files = icons::prepare(&client, &icons)?;
+        let icon_files = icon_sources.render(&icons)?;
         let mut updated_receipt = icons::receipt(record, &icons, &icon_files);
         updated_receipt["tablet_labels"] = refresh_tablets.into();
         updated_receipt["unique_labels"] = include_uniques.into();
@@ -3170,6 +3236,8 @@ pub async fn patch_sync_prices_only(
             "uniques_priced": uniques_priced,
             "tablets_built": tablets_built,
             "icons_stamped": icons.len(),
+            "icons_skipped_format": icon_sources.reasons.len(),
+            "icon_format_notes": icon_sources.reasons,
             "icons_priced": coverage.priced,
             "icons_missing_price": coverage.missing,
             "icons_missing_keys": coverage.missing_keys,
@@ -4043,7 +4111,13 @@ mod tests {
             assert!(setup(Custom, on.clone(), disabled).enable_gear_t1_t3);
         }
         let cn = setup(CnZeroRenameV3, on.clone(), legacy.clone());
-        assert!(cn.enable_gear_t1_t3 && cn.mode == CsdColorMode::ValueOnly);
+        assert!(cn.enable_gear_t1_t3 && cn.mode == CsdColorMode::LineOnly);
+        for preset in [Custom, CnZeroRenameV3, StandardFull] {
+            for (value, mode) in [("value_only", CsdColorMode::ValueOnly), ("color_only", CsdColorMode::ValueOnly),
+                ("line_only", CsdColorMode::LineOnly)] {
+                assert_eq!(setup(preset, json!({"csd_mode": value}), empty.clone()).mode, mode);
+            }
+        }
         assert!(!setup(ZhOnly, on, legacy).enable_gear_t1_t3);
     }
 

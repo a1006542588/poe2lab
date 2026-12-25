@@ -25,10 +25,10 @@ function load(file, expose = '', mocks = {}) {
   });
   const exports = {};
   const deps = { 'preact/hooks': {}, 'preact/jsx-runtime': {}, '../api/tauri': {}, ...modules, ...mocks };
-  new Function('exports', 'require', 'window', 'localStorage', outputText)(exports, name => {
+  new Function('exports', 'require', 'window', 'localStorage', 'navigator', 'Date', outputText)(exports, name => {
     assert.ok(Object.hasOwn(deps, name), `Unexpected dependency: ${name}`);
     return deps[name];
-  }, mocks.window, mocks.localStorage);
+  }, mocks.window, mocks.localStorage, mocks.navigator, mocks.Date ?? Date);
   return exports;
 }
 const tints = modules['./modTints'] = load('modTints.ts');
@@ -37,6 +37,7 @@ modules['../state/hotkeys'] = load('../state/hotkeys.ts');
 modules['../pages/assistant/farmDisplay'] = load('../pages/assistant/farmDisplay.ts');
 modules['../pages/assistant/farmDraft'] = load('../pages/assistant/farmDraft.ts');
 modules['./FarmQuick'] = load('FarmQuick.tsx');
+modules['./tradeTravel'] = load('tradeTravel.ts');
 const market = load('MarketOverlay.tsx', 'tabFromClipboard,tabFromItem,tabFromSnapshot,buildSearchParams,QUICK_PSEUDOS');
 const popup = load('PricePopupOverlay.tsx', 'buildUnifiedMods,popupSearchParams,selectedMods');
 const compact = value => JSON.parse(JSON.stringify(value));
@@ -315,7 +316,7 @@ test('numeric option templates keep numeric bounds and weights; categorical opti
 
 // Run actual handlers with a tiny in-memory hook/JSX harness: no browser,
 // clipboard, Tauri window, timers, model, or network access.
-function harness(api) {
+function harness(api, globals = {}) {
   const slots = [], pending = [], timers = new Map(), events = new Map();
   let index, timer = 0;
   const apply = (x, prev) => typeof x === 'function' ? x(prev) : x;
@@ -346,7 +347,9 @@ function harness(api) {
       setTimeout(fn) { timers.set(++timer, fn); return timer; },
       clearTimeout(id) { timers.delete(id); },
     },
+    ...globals,
   };
+  mocks['./tradeTravel'] = load('tradeTravel.ts', '', mocks);
   function render(component, props) {
     index = 0;
     const nodes = [];
@@ -361,6 +364,167 @@ function harness(api) {
   return { mocks, render, events, tick: () => { for (const fn of [...timers.values()]) fn(); timers.clear(); } };
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+// Exercise both real entry points, including their search/realm lifecycles.
+// Reuse listing and travel IDs across searches to catch stale confirmations.
+async function travelView(entry, reply = () => ({ ok: true })) {
+  const price = entry === 'Ctrl+D';
+  const calls = [], copies = [], portals = [];
+  let now = Date.now(), query = 0;
+  const h = harness({
+    getLastPriceCheck: async () => null,
+    parseClipboardItem: async () => item('armour.shield'),
+    executeMarketSearch: async ({ realm, query_id, fetch_ids }) => fetch_ids ? ({
+      ok: true, realm, league: 'League', query_id, warning: '分页提示',
+      listings: fetch_ids.map(id => ({ id, is_instant: true, travel_id: 'handle-C', travel_ready: true })),
+    }) : ({
+      ok: true, realm, league: 'League', query_id: `query-${++query}`, total: 11,
+      result_ids: ['direct', 'verify', 'legacy', 'normal', ...Array.from({ length: 6 }, (_, i) => `sold-${i}`), 'next-page'],
+      listings: [
+        { id: 'direct', is_instant: true, travel_id: 'handle-A', travel_ready: true, whisper: 'no auto-copy' },
+        { id: 'verify', is_instant: true, travel_id: 'handle-B', travel_ready: false },
+        { id: 'legacy', is_instant: true, fee: 123, whisper: 'not a whisper sale' },
+        { id: 'normal', is_instant: false, whisper: '@seller Buy shield' },
+      ],
+    }),
+    trade2TeleportHideout: async (...args) => { calls.push(args); return reply(...args); },
+    openMarketPortal: async (realm, result, external) => portals.push([realm, result.query_id, external]),
+  }, {
+    navigator: { clipboard: { writeText: async text => copies.push(text) } },
+    Date: class extends Date { static now() { return now; } },
+  });
+  const component = price
+    ? load('PricePopupOverlay.tsx', 'PricePopup', h.mocks).PricePopup
+    : load('MarketOverlay.tsx', 'MarketSearch', h.mocks).MarketSearch;
+  const render = () => h.render(component, price ? { configuredRealm: 'cn' } : { config: { realm: 'cn' } });
+  const buttons = () => render()(price ? 'buy-btn' : 'mkt-act-primary');
+  const search = () => price
+    ? render()('hud-btn-gold').at(-1).onClick()
+    : render()('mkt-input-hero')[0].onKeyDown({ key: 'Enter' });
+  if (price) {
+    render();
+    h.events.get('price-check-request')({ request_id: 1, raw_text: 'shield' });
+  } else search();
+  await flush();
+  assert.equal(buttons().length, 4);
+  if (price) assert.equal(render()('listing-row')[0].onClick, undefined, 'only the explicit button should travel');
+  return {
+    buttons, calls, copies, portals, search,
+    loadMore: () => render()('mkt-btn-loadmore')[0].onClick(),
+    toast: () => render()(price ? 'hud-toast' : 'mkt-toast')[0]?.children,
+    advance: (ms = 1000) => { now += ms; },
+    switchRealm() {
+      render()(price ? 'hud-tag' : 'mkt-realm-pill')[0].onClick();
+      if (!price) search(); // Ctrl+D automatically searches again after a realm change.
+    },
+  };
+}
+
+test('Alt+S: loading more rows retains the first listing’s pending travel confirmation', async () => {
+  const v = await travelView('Alt+S', (_realm, _id, confirmed) => confirmed
+    ? { ok: true, message: '请求已发送' } : { ok: false, confirm: true });
+  v.buttons()[0].onClick();
+  await flush();
+  assert.match(v.buttons()[0].children, /确认/);
+  v.loadMore();
+  await flush();
+  assert.equal(v.buttons().length, 5);
+  v.advance();
+  const rows = v.buttons();
+  assert.match(rows[0].children, /确认/);
+  assert.doesNotMatch(rows[4].children, /确认/);
+  assert.deepEqual(v.calls, [['cn', 'handle-A', false]]);
+  rows[0].onClick();
+  await flush();
+  assert.deepEqual(v.calls, [['cn', 'handle-A', false], ['cn', 'handle-A', true]]);
+  assert.match(v.toast(), /请求已发送/);
+});
+
+for (const entry of ['Alt+S', 'Ctrl+D']) {
+  test(`${entry}: a missing travel handle opens the matching portal; only a whisper sale copies`, async () => {
+    const v = await travelView(entry);
+    assert.match(v.buttons()[2].children, /官盘/);
+    v.buttons()[2].onClick();
+    await flush();
+    assert.deepEqual(v.portals, [['cn', 'query-1', false]]);
+    assert.deepEqual(v.copies, []);
+    v.buttons()[3].onClick();
+    await flush();
+    assert.deepEqual(v.copies, ['@seller Buy shield']);
+    assert.deepEqual(v.calls, []);
+  });
+
+  test(`${entry}: direct travel is single-flight and rejects failed requests without copying`, async () => {
+    const pending = Promise.withResolvers();
+    const v = await travelView(entry, () => pending.promise);
+    const click = v.buttons()[0].onClick;
+    click(); click(); // before the disabled button has rendered
+    v.advance();
+    click(); // still pending even after the double-click guard interval
+    assert.equal(v.buttons()[0].disabled, true);
+    assert.deepEqual(v.calls, [['cn', 'handle-A', false]]);
+    pending.resolve({ ok: false, error: '挂单已下架' });
+    await flush();
+    assert.match(v.toast(), /下架/);
+    assert.deepEqual(v.copies, []);
+    assert.deepEqual(v.portals, []);
+    assert.equal(v.calls.length, 1);
+  });
+
+  test(`${entry}: verification requires an explicit, delayed second click for that listing`, async () => {
+    const v = await travelView(entry, (_realm, _id, confirmed) => confirmed
+      ? { ok: true, message: '请求已发送' } : { ok: false, confirm: true, message: '请确认' });
+    assert.match(v.buttons()[1].children, /核验/);
+    v.buttons()[1].onClick();
+    await flush();
+    assert.match(v.buttons()[1].children, /确认/);
+    assert.doesNotMatch(v.buttons()[0].children, /确认/);
+    v.buttons()[1].onClick(); // trailing click of a double-click
+    await flush();
+    v.advance();
+    assert.deepEqual(v.calls, [['cn', 'handle-B', false]]);
+    v.buttons()[1].onClick();
+    await flush();
+    assert.deepEqual(v.calls, [['cn', 'handle-B', false], ['cn', 'handle-B', true]]);
+    assert.match(v.toast(), /请求已发送/);
+    assert.doesNotMatch(v.buttons()[1].children, /确认/);
+    assert.deepEqual(v.copies, []);
+  });
+
+  test(`${entry}: a new search and a realm change each invalidate pending confirmation`, async () => {
+    const v = await travelView(entry, () => ({ ok: false, confirm: true, message: '请确认' }));
+    for (const reset of [v.search, v.switchRealm]) {
+      v.buttons()[1].onClick();
+      await flush();
+      const oldButton = v.buttons()[1];
+      assert.match(oldButton.children, /确认/);
+      v.advance();
+      reset();
+      await flush();
+      assert.doesNotMatch(v.buttons()[1].children, /确认/);
+      oldButton.onClick();
+      await flush();
+    }
+    v.buttons()[1].onClick();
+    await flush();
+    assert.deepEqual(v.calls, [
+      ['cn', 'handle-B', false], ['cn', 'handle-B', false], ['global', 'handle-B', false],
+    ]);
+  });
+
+  test(`${entry}: a delayed timer cannot keep an expired confirmation actionable`, async () => {
+    const v = await travelView(entry, () => ({ ok: false, confirm: true }));
+    v.buttons()[1].onClick();
+    await flush();
+    const confirm = v.buttons()[1];
+    assert.match(confirm.children, /确认/);
+    v.advance(21_000); // simulated pause with the rendered button and no timer ticks
+    confirm.onClick();
+    await flush();
+    assert.deepEqual(v.calls, [['cn', 'handle-B', false]]);
+    assert.match(v.toast(), /过期/);
+  });
+}
 
 test('price groups, hover rows, market results and picked filters share tints, retaining grades and bilingual text', async () => {
   const mods = [

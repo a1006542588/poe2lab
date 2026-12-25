@@ -629,9 +629,10 @@ async fn execute_market_search(
 async fn trade2_teleport_hideout(
     state: State<'_, AppState>,
     realm: String,
-    hideout_token: String,
+    travel_id: String,
+    confirmed: bool,
 ) -> Result<Value, String> {
-    state.market.teleport_to_hideout(&realm, &hideout_token).await
+    state.market.teleport_to_hideout(&realm, &travel_id, confirmed).await
 }
 
 // ============================================================================
@@ -662,7 +663,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(main_window::TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("PoE2 Lab · 流放实验室 3.2.2")
+        .tooltip("PoE2 Lab · 流放实验室 3.2.3")
         .on_menu_event(|app, event| {
             let st = app.state::<AppState>();
             match event.id.as_ref() {
@@ -1163,6 +1164,15 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         ),
     );
 
+    // The assistant's 33 definitions alone do not prove a patch can be drawn.
+    let art = engines_bridge::rune_art_check();
+    push_check(
+        "sailing_rune_icons",
+        art.is_ok(),
+        art.map(|count| format!("{count} labels rendered, 132 remnant/tome pairs planned"))
+            .unwrap_or_else(|err| err),
+    );
+
     // 6. Verify 19,940-mod Affix Encyclopedia JSON loads cleanly
     let affix_meta = engines_bridge::affix_get_metadata_sync();
     let affix_total = affix_meta.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -1171,6 +1181,29 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         affix_total >= 15000,
         format!("loaded total_mods={affix_total}"),
     );
+
+    // Check the packaged renderer, not just the size of the bundled catalog.
+    // A successful write can still leave low rolls uncoloured or flag a bonus.
+    {
+        use poe2lab_engines::patch_engine::{get_patch_preset_config, patch_csd_content, PatchPresetBundle};
+        let input = concat!(
+            "description\n 1 local_accuracy_rating\n 1\n 1|346 \"{0:+d} [Accuracy|命中]值\"\n",
+            "description\n 1 local_attribute_requirements_+%\n 1\n #|-1 \"[Attributes|属性]需求降低 {0}%\" negate 1\n",
+            "description\n 1 chance_to_fire_1_additional_projectile_%_with_rollover_with_bow_attacks\n",
+            " 1\n # \"弓类[Attack|攻击]有 {0:+d}% 的[Surpassing|溢出]几率发射一个额外[Projectile|投射物]\"\n"
+        );
+        let cfg = get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3).csd_config;
+        let (out, edits) = patch_csd_content("stat_descriptions.csd", input.as_bytes(), &cfg);
+        let text = String::from_utf8_lossy(&out);
+        let (again, extra) = patch_csd_content("stat_descriptions.csd", &out, &cfg);
+        let whole_lines = text.lines().filter(|s| s.contains("\"<rgb(") && s.contains("}}\"")).count();
+        push_check(
+            "gear_whole_line_and_reduced_requirements",
+            edits == 3 && whole_lines == 3 && !text.contains('☠') && text.contains("%}}\" negate 1")
+                && again == out && extra == 0,
+            format!("whole_lines={whole_lines}/3 repeat_edits={extra}"),
+        );
+    }
 
     // Test the distribution's actual dictionaries, not only their presence.
     let bow = market_client::parse_item_clipboard(

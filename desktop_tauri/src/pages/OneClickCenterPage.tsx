@@ -13,6 +13,7 @@ import { RestoreButton, usePatchConfirmation } from '../components/PatchConfirma
 import { LootGroundPreview } from '../components/LootGroundPreview';
 import { FilterTierPicker } from '../components/FilterTierPicker';
 import { isVoicePack, useFilterAppearance } from './workshop/filterAppearance';
+import { patchBundleOptions } from './workshop/patchBundleOptions';
 import { SectionHeader, SegmentedControl, ToggleSwitch } from '../components/UiKit';
 import { IconCheck, IconRocket, IconZap } from '../components/Icons';
 import type {
@@ -100,6 +101,13 @@ export function OneClickCenterPage() {
   const [patchPreset, setPatchPreset] = useState<'standard_full' | 'zh_only' | 'cn_zero_rename_v3'>(
     realm === 'cn' ? 'cn_zero_rename_v3' : 'standard_full',
   );
+  const fullOptions = patchBundleOptions(config?.price_patch_options ?? {}, 'standard_full');
+  const gearSummary = !fullOptions.include_gear_t1_t3 ? '装备词缀染色已关闭'
+    : fullOptions.csd_mode === 'value_only' ? '装备词缀仅染数值' : '装备词缀按类别整行染色';
+  const runeSummary = !fullOptions.include_expedition_runes ? '航海符文本次跳过'
+    : `航海符文：${fullOptions.expedition_rune_style === 'classic_overlay' ? '原版符文' : '精绘徽记'} + 中文`;
+  const patchOptions = patchPreset === 'standard_full' ? fullOptions
+    : patchBundleOptions(config?.price_patch_options ?? {}, patchPreset);
   const [patchBusy, setPatchBusy] = useState(false);
   const [inspectMsg, setInspectMsg] = useState('');
   const inspection = useRef(0);
@@ -171,7 +179,7 @@ export function OneClickCenterPage() {
       const res = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · ${title}`, (token, mode) =>
         pricesOnly
           ? api.patchSyncPricesOnly(activeGameDir, token)
-          : api.patchApplyBundle(activeGameDir, patchPreset, config?.price_patch_options || {}, token, mode),
+          : api.patchApplyBundle(activeGameDir, patchPreset, patchOptions, token, mode),
       );
       if (!res) return;
       if (res.ok) setUndoTarget(res.can_undo ? activeGameDir : '');
@@ -208,7 +216,7 @@ export function OneClickCenterPage() {
       if (res?.ok && !res.poe2_running && res.realm === realm) {
         // The IPC strips saved tokens. Never submit the preview token here:
         // this action is read-only, even for a previously approved preset.
-        const plan = await api.patchApplyBundle(activeGameDir, patchPreset, config?.price_patch_options || {}, undefined, 'compatible');
+        const plan = await api.patchApplyBundle(activeGameDir, patchPreset, patchOptions, undefined, 'compatible');
         if (id !== inspection.current) return;
         if (!plan.confirmation_required) {
           setInspectMsg(plan.error || plan.message || '未收到预检结果，请重试。');
@@ -433,7 +441,7 @@ export function OneClickCenterPage() {
             {
               id: 'standard_full' as const,
               title: '标准全能（物价 + 玩法增强）',
-              desc: `${realm === 'global' ? '简体汉化、' : ''}物品名标价、词缀染色、碑牌隔离与玩法增强。碑牌和引路石图标按工坊设置显示参考底价。`,
+              desc: `${realm === 'global' ? '简体汉化、' : ''}物品名标价。${gearSummary}，徽章${fullOptions.csd_mode === 'color_and_tag' ? '开' : '关'}，Alt 来源色${fullOptions.include_alt_colors ? '开' : '关'}。${runeSummary}。碑牌、图标和玩法沿用工坊设置。`,
             },
             {
               id: 'zh_only' as const,
@@ -443,7 +451,7 @@ export function OneClickCenterPage() {
             {
               id: 'cn_zero_rename_v3' as const,
               title: '国服零改名查价版',
-              desc: '保留原名，不在物品名上标价。装备词缀只染数值，不加徽章。碑牌和引路石图标可独立显示参考底价。',
+              desc: `保留原名，不在物品名上标价。${gearSummary}，不加徽章。${runeSummary}。需要徽章请在工坊开启后选「标准全能」。`,
             },
           ].filter((opt) => realm === 'cn' ? opt.id !== 'zh_only' : opt.id !== 'cn_zero_rename_v3').map((opt) => (
             <button
@@ -512,7 +520,7 @@ export function OneClickCenterPage() {
           >
             <div>
               <strong>{patchAlert.title}：</strong>
-              <span>{patchAlert.detail}</span>
+              <span style={{ whiteSpace: 'pre-line' }}>{patchAlert.detail}</span>
             </div>
             {patchAlert.suggestion && (
               <div style={{ fontSize: 12, opacity: 0.92 }}>处理建议：{patchAlert.suggestion}</div>

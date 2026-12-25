@@ -2570,7 +2570,7 @@
   /* ========================================================================
      TAB 0: 流放实验室桌面悬浮版（国际服 + 腾讯国服二合一 · 免 GitHub 本站直链下载）
      ======================================================================== */
-  const DESKTOP_FALLBACK_VERSION = "3.2.2";
+  const DESKTOP_FALLBACK_VERSION = "3.2.3";
   let DESKTOP_PKG_INFO = null;
   let desktopInfoLoading = false;
 
@@ -2659,7 +2659,7 @@
               </div>
               <h2 style="margin:0;font-size:22px;line-height:1.25;color:var(--text);letter-spacing:-0.01em">流放实验室桌面悬浮助手 v${verText} · PoE2 Lab Overlay</h2>
               <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.7">
-                <strong>v${verText} 新功能：</strong>查价、市集和词缀百科按阶级染色：T1 金、T2 紫、T3 青、T4 绿、T5 及以下灰白。前缀、后缀、工艺等来源标签分别着色，缺少阶级信息时保留来源色。游戏内数值分档不等同于实际 T 级。
+                <strong>v${verText} 更新：</strong>市集和查价窗区分藏身处直购与密语交易，支持挂单核验和手动二次确认。修复一键安装遗漏装备词缀染色、航海符文提示缺失和部分 DDS 图标兼容问题。游戏内补丁请退出游戏后重新安装对应项目。
               </p>
               <div class="mono-num" style="font-size:12px;color:var(--dim)">${metaLine}</div>
             </div>

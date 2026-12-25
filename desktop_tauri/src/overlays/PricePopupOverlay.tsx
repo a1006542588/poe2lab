@@ -9,6 +9,7 @@ import {
 import { MOD_TINTS, modSection, type ModSection } from './modTints';
 import { PriceAiDialog } from './PriceAiDialog';
 import { FarmQuick } from './FarmQuick';
+import { useTradeTravel } from './tradeTravel';
 import type { ParsedClipboardItem, ParsedModLine, PriceCheckRequestPayload, Realm } from '../types/ipc';
 import '../styles/price_popup.css';
 
@@ -284,7 +285,7 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
   const [searching, setSearching] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [toastMsg, setToastMsg] = useState('');
+  const { action, toastMsg, flashToast } = useTradeTravel(realm, result, true);
   const [hoveredRow, setHoveredRow] = useState<any>(null);
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number }>({ x: 16, y: 120 });
   const [manualInput, setManualInput] = useState('');
@@ -313,7 +314,7 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
     realmRef.current = next;
     clearResults();
     setRealm(next);
-    setToastMsg('');
+    flashToast('');
     const status = next === 'cn' ? 'securable' : 'available';
     setStatusOpt(status);
     if (parsed && !capture.quick) triggerSearchNow(modStates, { realm: next, status });
@@ -323,11 +324,6 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
     configRealmRef.current = configuredRealm;
     switchRealm(configuredRealm);
   }, [configuredRealm]);
-
-  function flashToast(msg: string) {
-    setToastMsg(msg);
-    window.setTimeout(() => setToastMsg((cur) => (cur === msg ? '' : cur)), 1800);
-  }
 
   const unifiedMods: ModEntry[] = useMemo(() => (parsed ? buildUnifiedMods(parsed) : []), [parsed]);
 
@@ -385,7 +381,7 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
     setParsed(null);
     setModStates({});
     setExtra({});
-    setToastMsg('');
+    flashToast('');
     setCapture({ text: '', quick, realm: capturedRealm });
     if (captureError) {
       setErrorMsg(captureError);
@@ -564,32 +560,6 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
     } catch {
       flashToast('复制失败，请手动选中');
     }
-  }
-
-  async function handleBuyRow(row: any) {
-    if (row.is_instant && row.hideout_token) {
-      try {
-        const res = await api.trade2TeleportHideout(realm, row.hideout_token);
-        if (res?.ok) {
-          flashToast(res.message || '⚡ 已触发藏身处直购传送！请切回游戏确认传送购买');
-          return;
-        }
-        const errText = res?.error || '藏身处直购传送失败';
-        if (row.whisper) {
-          await copyText(row.whisper, `${errText}（已为您复制密语备用）`);
-        } else {
-          flashToast(errText);
-        }
-        return;
-      } catch (err: any) {
-        flashToast(`传送直购失败：${String(err)}`);
-        return;
-      }
-    }
-    await copyText(
-      row.whisper || `@${row.account} Hi, I would like to buy your ${row.item_name_en || row.item_type_en}`,
-      `已复制交易密语：${row.account || '卖家'}`,
-    );
   }
 
   async function openInChineseMarket() {
@@ -1308,6 +1278,7 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
                   </div>
                   <div class="listings-rows" onMouseLeave={() => setHoveredRow(null)}>
                     {listings.map((row) => {
+                      const trade = action(row);
                       const age = formatAge(row.indexed);
                       const card = row.item_card || {};
                       const { allows: cardAllows, props } = listingInfo(card, criteria?.category);
@@ -1321,7 +1292,6 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
                           class={`listing-row ${row.suspect ? 'suspect' : ''} ${hoveredRow?.id === row.id ? 'inspecting' : ''}`}
                           onMouseEnter={(e) => handleRowMouseMove(e as any, row)}
                           onMouseMove={(e) => handleRowMouseMove(e as any, row)}
-                          onClick={() => void handleBuyRow(row)}
                         >
                           <span class="l-price">
                             {row.price_amount} {formatShortCurrency(row.price_currency)}
@@ -1343,17 +1313,12 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
                           <button
                             type="button"
                             class={`buy-btn ${row.is_instant ? '' : 'whisper'}`}
-                            title={
-                              row.is_instant
-                                ? `PoE2 藏身处直购：点击直接传送到卖家藏身处商人处购买${row.fee > 0 ? `（需金币税 ${row.fee.toLocaleString()}）` : ''}`
-                                : '复制标准交易密语，切回游戏粘贴私聊卖家'
-                            }
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleBuyRow(row);
-                            }}
+                            title={trade.title}
+                            disabled={trade.disabled}
+                            onClick={trade.onClick}
+                            onKeyDown={trade.onKeyDown}
                           >
-                            {row.is_instant ? '直购' : '密语'}
+                            {trade.label}
                           </button>
                         </div>
                       );
@@ -1478,7 +1443,7 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
         </div>
       )}
 
-      {toastMsg && <div class="hud-toast">{toastMsg}</div>}
+      {toastMsg && <div class="hud-toast" role="status">{toastMsg}</div>}
     </div>
   );
 }

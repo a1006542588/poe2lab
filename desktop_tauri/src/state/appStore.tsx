@@ -88,7 +88,7 @@ const AppStoreCtx = createContext<AppStoreValue | null>(null);
 let toastSeq = 1;
 
 export function AppStoreProvider({ children }: { children: ComponentChildren }) {
-  const [appVersion, setAppVersion] = useState('3.2.2');
+  const [appVersion, setAppVersion] = useState('3.2.3');
   const [config, setConfig] = useState<AppConfig | null>(null);
   const { market, refresh, refreshing: refreshingMarket } = useRealmMarket(config?.realm);
   const [auth, setAuth] = useState<AuthState | null>(null);

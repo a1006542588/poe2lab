@@ -402,6 +402,27 @@ pub fn default_price_patch_options() -> Value {
     .expect("valid default price_patch_options json")
 }
 
+fn merge_price_patch_defaults(saved: Value) -> Value {
+    let mut options = default_price_patch_options();
+    // Seed the workshop's preferred keys before merging. Otherwise their defaults
+    // mask legacy choices; explicit modern values in `saved` must still win.
+    match saved["csd_config"]["mode"].as_str() {
+        Some("value_only" | "color_only") => options["csd_mode"] = "value_only".into(),
+        Some("line_only") => options["csd_mode"] = "line_only".into(),
+        _ => {}
+    }
+    for (legacy, current) in [
+        ("apply_tablet_isolation", "tablet_isolated_mode"),
+        ("apply_icon_overhaul", "include_icon_overhaul"),
+    ] {
+        if let Some(enabled) = saved[legacy].as_bool() {
+            options[current] = enabled.into();
+        }
+    }
+    deep_merge_json(&mut options, saved);
+    options
+}
+
 fn default_realm() -> String { "global".to_string() }
 fn default_server_url() -> String { DEFAULT_SERVER_URL.to_string() }
 fn default_global_league() -> String { "Conquerors of Wraeclast".to_string() }
@@ -869,9 +890,7 @@ impl ConfigStore {
                     // Merge default price_patch_options subkeys underneath legacy user config
                     if let Value::Object(ref mut obj) = parsed_val {
                         if let Some(user_ppo) = obj.get("price_patch_options").cloned() {
-                            let mut merged_ppo = default_price_patch_options();
-                            deep_merge_json(&mut merged_ppo, user_ppo);
-                            obj.insert("price_patch_options".to_string(), merged_ppo);
+                            obj.insert("price_patch_options".to_string(), merge_price_patch_defaults(user_ppo));
                         }
                     }
                     if let Ok(mut cfg) = serde_json::from_value::<AppConfig>(parsed_val) {
@@ -981,6 +1000,30 @@ impl ConfigStore {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn patch_defaults_preserve_legacy_choices_without_overriding_workshop_settings() {
+        for (mode, expected) in [("value_only", "value_only"), ("color_only", "value_only"), ("line_only", "line_only")] {
+            let mut saved = json!({
+                "csd_config": {"mode": mode},
+                "apply_tablet_isolation": false,
+                "apply_icon_overhaul": false
+            });
+            let migrated = merge_price_patch_defaults(saved.clone());
+            assert_eq!(migrated["csd_mode"], expected);
+            assert_eq!(migrated["tablet_isolated_mode"], false);
+            assert_eq!(migrated["include_icon_overhaul"], false);
+            assert_eq!(merge_price_patch_defaults(migrated.clone()), migrated);
+
+            saved["csd_mode"] = "color_and_tag".into();
+            saved["tablet_isolated_mode"] = true.into();
+            saved["include_icon_overhaul"] = true.into();
+            let current = merge_price_patch_defaults(saved);
+            assert_eq!(current["csd_mode"], "color_and_tag");
+            assert_eq!(current["tablet_isolated_mode"], true);
+            assert_eq!(current["include_icon_overhaul"], true);
+        }
+    }
 
     #[test]
     fn writer_is_bound_to_the_desktop_build_and_never_resolved_from_hotfix() {

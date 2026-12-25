@@ -6,7 +6,7 @@ members = [
 ]
 
 [workspace.package]
-version = "3.2.2"
+version = "3.2.3"
 edition = "2021"
 license = "MIT"
 authors = ["PoE2 Lab <support@poe2lab.cc>"]

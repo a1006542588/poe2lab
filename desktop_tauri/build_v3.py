@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.2.2 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.2.3 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.2.2, hotfix_version=3.2.2)
+- downloads/desktop_manifest.json      (core_version=3.2.3, hotfix_version=3.2.3)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.2.2"
+APP_VERSION = "3.2.3"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.2.2 更新：查价浮窗、市集和词缀百科按真实阶级染色，T1 金、T2 紫、T3 青、T4 绿、T5 及以下灰白。来源标签独立分色，阶级不明时保留来源色。修复百科筛选后阶级错位和市集同名词缀串色。游戏内来源与数值染色需重新安装对应补丁，数值档位不代表实际 T 级。"
+    "v3.2.3 更新：修复市集和查价窗点击直购却复制密语、传送未受理却提示成功的问题。缺少凭证时核验原挂单，支持手动二次确认，防止连点误触。修复一键安装遗漏装备词缀染色、航海符文提示缺失和部分 DDS 图标兼容问题。游戏内补丁需退出游戏后重新安装对应项目。"
 )
 
 
@@ -174,7 +174,7 @@ def package_release(iscc: Path, release_exe: Path) -> int:
     shutil.copy2(OUT_SETUP, WEB_DOWNLOADS_SETUP)
     shutil.copy2(OUT_ZIP, WEB_DOWNLOADS_ZIP)
 
-    # Preserve existing changelog history in desktop_manifest.json and prepend v3.2.2
+    # Preserve existing changelog history in desktop_manifest.json and prepend v3.2.3
     old_changelog: list[str] = []
     if WEB_MANIFEST_JSON.is_file():
         try:

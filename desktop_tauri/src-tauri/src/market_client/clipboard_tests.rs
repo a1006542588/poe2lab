@@ -257,7 +257,7 @@ fn colour_and_badge_roundtrip_keeps_the_crafted_rarity_trade_id_and_roll() {
         let line = std::str::from_utf8(&result).unwrap().split('"').nth(1).unwrap()
             .replace("{0}", "16(15—18)").replace("{{", "{").replace("}}", "}");
         assert_eq!(line.contains("[高稀有]"), preset == PatchPresetBundle::StandardFull);
-        assert!(line.contains("<rgb(80,220,255)>{16(15—18)}"));
+        assert!(line.contains("<rgb(80,220,255)>{[ItemRarity|物品稀有度]提高 16(15—18)%}"), "{line}");
         let item = parse_item_clipboard(&format!(
             "物品类别：戒指\n稀有度：稀有\n魔暴 圆环\n三相戒指\n--------\n{{ <rgb(143,233,255)>{{工艺后缀}} }}\n{line}"
         ));
@@ -269,6 +269,61 @@ fn colour_and_badge_roundtrip_keeps_the_crafted_rarity_trade_id_and_roll() {
         assert_eq!(stat.roll_val, Some(16.0));
         assert_eq!(stat.tier, None);
     }
+}
+
+#[test]
+fn cn_dualstring_bow_keeps_coloured_mods_and_signed_requirement_filter() {
+    let text = concat!(
+        "物品类别：弓类\n稀有度：稀有\n凤鸣 雷鸣\n双弦弓\n--------\n弓类\n",
+        "物理伤害：45-81（增幅）\n暴击率：5.00%\n每秒攻击次数：1.15\n",
+        "--------\n需求：等级 28，44 敏捷\n--------\n",
+        "<rgb(80,220,255)>{弓类[Attack|攻击]有 +1% 的[Surpassing|溢出]几率发射一个额外[Projectile|投射物]}（固有词缀）\n",
+        "--------\n<magic>{{物理伤害提高 61%}}\n",
+        "<rgb(80,220,255)>{附加 9 - 15 物理伤害}\n",
+        "<magic>{+45} [Accuracy|命中值]\n",
+        "<brequelwarning>{{☠[Attributes|属性]需求降低 15%}}\n",
+        "<nemesismod>{[优投射级]} <magic>{所有[Projectile|投射物]技能等级 +1}\n",
+        "<magic>{+16 [Dexterity|敏捷]}"
+    );
+    let item = parse_item_clipboard(text);
+    assert_eq!(item.trade2_category, "weapon.bow");
+    assert_eq!(item.base_type, "双弦弓");
+    assert_eq!(item.local_stats.pdps, round_dp(63.0 * 1.15, 1));
+    assert_eq!(item.implicits.len(), 1);
+    assert_eq!(item.implicits[0].stat_id.as_deref(), Some("implicit.stat_2463230181"));
+    assert_eq!(item.implicits[0].roll_val, Some(1.0));
+    assert_eq!(item.explicits.len(), 6);
+    for (id, roll) in [
+        ("explicit.stat_1509134228", 61.0),
+        ("explicit.stat_1940865751", 12.0),
+        ("explicit.stat_691932474", 45.0),
+        ("explicit.stat_3639275092", -15.0),
+        ("explicit.stat_1202301673", 1.0),
+        ("explicit.stat_3261801346", 16.0),
+    ] {
+        let line = item.explicits.iter().find(|m| m.stat_id.as_deref() == Some(id))
+            .unwrap_or_else(|| panic!("missing {id} in {}", item.raw_cleaned));
+        assert_eq!(line.roll_val, Some(roll), "{id}");
+        assert_eq!(line.stat_inverted, roll < 0.0, "{id}");
+        assert_eq!(line.tier, None, "a patch badge is not a native tier");
+    }
+    assert!(!item.raw_cleaned.contains('☠'));
+    let advanced = parse_item_clipboard(&text.replace(
+        "<brequelwarning>{{☠[Attributes|属性]需求降低 15%}}",
+        "{ 后缀词缀 “价值之” }\n<magic>{[Attributes|属性]需求降低 15%}\n{ 后缀词缀 }",
+    ));
+    let req = advanced.explicits.iter().find(|m| m.clean == "属性需求降低 15%").unwrap();
+    assert_eq!((req.affix.as_deref(), req.tier), (Some("suffix"), Some(5)));
+    let idx = shared_offline_index();
+    for realm in ["cn", "global"] {
+        let body = build_trade2_search_payload(&json!({
+            "category": "weapon.bow", "rarity": "rare",
+            "stat_groups": [{"type": "and", "filters": [{"id": req.stat_id, "max": req.roll_val}]}]
+        }), realm, &idx);
+        assert_eq!(body["query"]["stats"][0]["filters"],
+            json!([{"id":"explicit.stat_3639275092","value":{"max":-15.0}}]));
+    }
+    assert!(idx.match_mod_to_stat("属性需求降低 15%", "explicit", "accessory.ring").is_none());
 }
 
 #[test]

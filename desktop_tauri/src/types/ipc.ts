@@ -488,6 +488,13 @@ export interface ListingItemCard {
 export interface TradeListingRow {
   id: string;
   account: string;
+  character: string;
+  online_status: string;
+  icon: string;
+  fee: number;
+  /** Local handle; the seller's travel token never leaves the Rust client. */
+  travel_id?: string;
+  travel_ready?: boolean;
   price_amount: number;
   price_currency: string;
   exalted_eq: number;
@@ -528,7 +535,7 @@ export interface TradeSearchResult {
   ok: boolean;
   error?: string;
   warning?: string;
-  realm?: string;
+  realm?: Realm;
   league?: string;
   query_id?: string;
   portal_url?: string;

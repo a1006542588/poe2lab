@@ -21,6 +21,7 @@ struct Modifier {
     a: usize,
     s: usize,
     en: String,
+    f: Vec<String>,
     n: String,
     t: u32,
     tt: u32,
@@ -73,6 +74,7 @@ struct Tier {
     bounds: [f64; 2],
 }
 type Index = HashMap<&'static str, HashMap<String, Vec<Tier>>>;
+const REDUCED_REQUIREMENTS: &str = "#% reduced Attribute Requirements";
 
 fn template(s: &str) -> &str {
     s.trim_end_matches(" (Local)").trim_start_matches('+')
@@ -101,7 +103,13 @@ static INDEX: Lazy<Index> = Lazy::new(|| {
             continue;
         };
         let &[bounds] = m.r.as_slice() else { continue };
-        if m.t == 0 || m.t > m.tt || m.en.matches('#').count() != 1 || m.en.contains(['\n', '/']) {
+        // This family has only Chinese descriptions in the offline catalogue.
+        let en = if m.en.is_empty() && m.f.iter().any(|f| f == "LocalAttributeRequirements") {
+            REDUCED_REQUIREMENTS
+        } else {
+            template(&m.en)
+        };
+        if m.t == 0 || m.t > m.tt || en.matches('#').count() != 1 || en.contains(['\n', '/']) {
             continue;
         }
         let entry = Tier {
@@ -115,7 +123,7 @@ static INDEX: Lazy<Index> = Lazy::new(|| {
         let list = index
             .entry(slot)
             .or_default()
-            .entry(template(&m.en).to_owned())
+            .entry(en.to_owned())
             .or_default();
         if !list.contains(&entry) {
             list.push(entry);
@@ -143,13 +151,18 @@ pub(super) fn enrich(
     if !matches!(line.kind.as_str(), "explicit" | "fractured") {
         return;
     }
-    let Some(rows) = INDEX
-        .get(category)
-        .and_then(|slot| slot.get(template(&stat.en)))
-    else {
+    // The catalogue bounds are positive magnitudes; keep the negative
+    // Trade2 roll intact on the line that will be sent to the market.
+    let Some(mut value) = line.roll_val else { return };
+    let en = if line.stat_inverted && stat.en == "#% increased Attribute Requirements" {
+        value = -value;
+        REDUCED_REQUIREMENTS
+    } else {
+        template(&stat.en)
+    };
+    let Some(rows) = INDEX.get(category).and_then(|slot| slot.get(en)) else {
         return;
     };
-    let Some(value) = line.roll_val else { return };
     let both_sides =
         rows.iter().any(|r| r.side == "prefix") && rows.iter().any(|r| r.side == "suffix");
     let bounds = ROLL_BOUNDS

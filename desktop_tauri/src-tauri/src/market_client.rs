@@ -29,6 +29,7 @@ mod map_types;
 mod samples;
 mod tablet_samples;
 mod affix_evidence;
+mod travel;
 
 const MIN_MULT: f64 = 0.05;
 const MAX_MULT: f64 = 20.0;
@@ -797,6 +798,10 @@ pub fn strip_all_patch_tags(text: &str) -> String {
         r"★(?:必炸·(?:日志|箱日志|通货|箱通货|双倍怪)|神器增产|高数量|高稀有|箱数量|箱稀有度|",
         r"必掉暗金|可重开|试炼|祭祀|探险|收益|悬赏|高价值|必开珠宝箱|深渊宝匣))·\s*)+"
     )).unwrap());
+    // Earlier equipment patches put a bare skull on *beneficial* reductions.
+    // Match the specific stat, not arbitrary custom badges or map warnings.
+    static LEGACY_REQ_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"^\s*☠\s*([属屬]性需求降低)").unwrap());
     // In trade text a bracketed keyword may be the last word of a stat.
     // Keep its visible label; only remove the known patch badges above.
     static MOD_KEYWORD_RE: Lazy<Regex> =
@@ -853,6 +858,7 @@ pub fn strip_all_patch_tags(text: &str) -> String {
             s = BRACKET_PIPE_RE.replace_all(&s, "$1").to_string();
             s = MOD_KEYWORD_RE.replace_all(&s, "$1").into_owned();
             s = CSD_PREFIX_RE.replace(&s, "").into_owned();
+            s = LEGACY_REQ_RE.replace(&s, "$1").into_owned();
             s = TABLET_LABEL_RE.replace(&s, "").into_owned();
         }
         s = MULTI_SPACE_RE.replace_all(&s, " ").trim_end().to_string();
@@ -1278,7 +1284,7 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
     )).unwrap());
     static TAG: Lazy<Regex> = Lazy::new(|| Regex::new(concat!(
         r"(?i)[(（]\s*(implicit|fractured|enchant(?:ment)?|desecrated|rune|crafted|augmented|",
-        r"基底|固定|固有|破裂|破碎|分裂的?|附魔|亵渎|褻瀆|渎灵|瀆靈|符文|工艺的?|工藝的?|增幅器?)\s*[)）]"
+        r"(?:基底|固定|固有)(?:词缀|詞綴)?|破裂|破碎|分裂的?|附魔|亵渎|褻瀆|渎灵|瀆靈|符文|工艺的?|工藝的?|增幅器?)\s*[)）]"
     )).unwrap());
     static META: Lazy<Regex> = Lazy::new(|| Regex::new(concat!(
         r"(?i)^(?:right[ -]click|shift[ -]click|place (?:into|in)|can be used|socket into|insert into|travel to|",
@@ -1693,8 +1699,10 @@ pub struct TradeListingRow {
     pub icon: String,
     #[serde(default)]
     pub fee: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub travel_id: String,
     #[serde(default)]
-    pub hideout_token: String,
+    pub travel_ready: bool,
     pub price_amount: f64,
     pub price_currency: String,
     pub exalted_eq: f64,
@@ -2990,6 +2998,7 @@ fn trade_warning(mismatched_league: bool, sold_out: bool) -> String {
 #[derive(Clone)]
 pub struct MarketService {
     http: reqwest::Client,
+    travel: Arc<travel::TravelDesk>,
     cfg: ConfigStore,
     raw_market: Arc<RwLock<Value>>,
     samples: Arc<samples::Samples>,
@@ -3014,6 +3023,7 @@ impl MarketService {
     pub(crate) fn from_cache(cfg: ConfigStore, initial_cache: Value) -> Self {
         Self {
             http: build_rustls_client(16),
+            travel: Arc::default(),
             cfg,
             raw_market: Arc::new(RwLock::new(initial_cache)),
             samples: Arc::default(),
@@ -3594,11 +3604,7 @@ impl MarketService {
         let preset = TradePage::from_params(&params)?;
         let first_page = preset.is_none();
         let cookie = c.active_poesessid(Some(realm));
-        let host = if is_cn {
-            "https://poe.game.qq.com"
-        } else {
-            "https://www.pathofexile.com"
-        };
+        let host = travel::host(realm)?;
 
         let idx = self.index();
         let mut headers = HeaderMap::new();
@@ -3648,6 +3654,7 @@ impl MarketService {
         let query_category = listing::search_category(&params, idx);
         let mut observe = first_page && can_convert && !via_relay && query_category == "map.tablet";
         let mut rows: Vec<TradeListingRow> = Vec::new();
+        let travel_page = travel::Page::new(realm, &league, &qid, &cookie, via_relay);
         for ent in entries {
             let lst = ent.get("listing").unwrap_or(&Value::Null);
             let item = ent.get("item").unwrap_or(&Value::Null);
@@ -3660,7 +3667,7 @@ impl MarketService {
                 if params["price_sample"] == true { continue; }
             }
             let price = lst.get("price").unwrap_or(&Value::Null);
-            let amt = price.get("amount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let amt = travel::price_amount(price).unwrap_or(0.0);
             let cur = price.get("currency").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let ex_eq = if can_convert { Self::currency_to_exalted(&cur, amt, &eff) } else { 0.0 };
             let div_eq = round_dp(ex_eq / eff.d2e.max(1.0), 2);
@@ -3693,12 +3700,12 @@ impl MarketService {
                 _ => "offline".to_string(),
             };
             let icon = item.get("icon").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let fee = lst.get("fee").and_then(|v| v.as_u64()).unwrap_or(0);
-            let hideout_token = lst
-                .get("hideout_token")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
+            let (is_instant, fee) = travel::listing_kind(lst);
+            let (travel_id, travel_ready) = if is_instant && params["price_sample"] != true {
+                self.travel.register(&travel_page, ent)
+            } else {
+                Default::default()
+            };
             let item_card = extract_listing_item_card(item, idx, is_cn, query_category);
             rows.push(TradeListingRow {
                 id: ent.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
@@ -3707,8 +3714,9 @@ impl MarketService {
                 online_status,
                 icon,
                 fee,
-                is_instant: !hideout_token.is_empty() || fee > 0,
-                hideout_token,
+                is_instant,
+                travel_id,
+                travel_ready,
                 price_amount: amt,
                 price_currency: cur,
                 exalted_eq: round_dp(ex_eq, 1),
@@ -3746,68 +3754,6 @@ impl MarketService {
             "listings": rows,
             "summary": summary
         }))
-    }
-
-    /// Official PoE2 Async Buyout: sends `POST /api/trade2/whisper` with `hideout_token` to teleport
-    /// directly into the seller's hideout merchant (requires bound POESESSID).
-    pub async fn teleport_to_hideout(&self, realm: &str, hideout_token: &str) -> Result<Value, String> {
-        let token = hideout_token.trim();
-        if token.is_empty() {
-            return Ok(json!({ "ok": false, "error": "该挂单不包含藏身处直购凭证，请改用复制密语交易" }));
-        }
-        let c = self.cfg.get();
-        let is_cn = realm.eq_ignore_ascii_case("cn");
-        let host = if is_cn { "https://poe.game.qq.com" } else { "https://www.pathofexile.com" };
-        let cookie = if is_cn { c.cn_poesessid.trim() } else { c.global_poesessid.trim() };
-        if cookie.len() < 16 {
-            return Ok(json!({
-                "ok": false,
-                "need_cookie": true,
-                "error": "尚未绑定 POESESSID，请先在主窗口顶栏点击「绑定市集」一键登录后即可直接传送至卖家藏身处！"
-            }));
-        }
-
-        let url = format!("{host}/api/trade2/whisper");
-        let mut headers = HeaderMap::new();
-        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        headers.insert(
-            reqwest::header::HeaderName::from_static("x-requested-with"),
-            HeaderValue::from_static("XMLHttpRequest"),
-        );
-        headers.insert(
-            reqwest::header::USER_AGENT,
-            HeaderValue::from_str(&format!("PoE2LabOverlay/{APP_VERSION}")).unwrap_or_else(|_| HeaderValue::from_static("PoE2LabOverlay/3.2")),
-        );
-        if let Ok(hv) = HeaderValue::from_str(&format!("POESESSID={cookie}")) {
-            headers.insert(COOKIE, hv);
-        }
-
-        match self
-            .http
-            .post(&url)
-            .headers(headers)
-            .json(&json!({ "token": token }))
-            .timeout(Duration::from_secs(10))
-            .send()
-            .await
-        {
-            Ok(resp) if resp.status().is_success() => Ok(json!({
-                "ok": true,
-                "message": "已向游戏发送藏身处传送请求，切回游戏即可直接向卖家商人购买！"
-            })),
-            Ok(resp) => {
-                let code = resp.status().as_u16();
-                let hint = match code {
-                    401 | 403 => "POESESSID 已过期，请重新点击顶栏一键绑定",
-                    404 | 410 => "该装备可能刚刚售出或下架",
-                    429 => "操作过快触发限流，请 5 秒后再试",
-                    _ => "请确认游戏角色已登录并处于藏身处或城镇",
-                };
-                Ok(json!({ "ok": false, "error": format!("藏身处传送失败 (HTTP {code})：{hint}") }))
-            }
-            Err(_) => Ok(json!({ "ok": false, "error": "传送请求网络异常，请检查连接。" })),
-        }
     }
 }
 

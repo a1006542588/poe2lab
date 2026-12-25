@@ -406,6 +406,23 @@ impl PatchSnapshot {
         !self.excluded.contains(path)
     }
 
+    pub fn blocked(&self) -> bool {
+        self.blocked
+    }
+
+    pub fn exclude_icons(&mut self, paths: &BTreeSet<String>, translating: bool) {
+        if paths.is_empty() {
+            return;
+        }
+        self.excluded.extend(paths.iter().cloned());
+        // Dropping a pair from the stage preserves its previous bytes on a
+        // merge, but not when the old slot is going to be rebuilt.
+        if self.overwrite || (self.price && translating && !self.installed.is_disjoint(paths)) {
+            self.blocked = true;
+            self.skipped.push("重建补丁层可能移除不兼容图标的已有修改。请改用兼容安装并关闭汉化，或取消勾选对应图标后重新检查。".into());
+        }
+    }
+
     pub fn skip_prices(
         &mut self,
         paths: impl IntoIterator<Item = String>,
@@ -667,6 +684,15 @@ fn table_col(path: &str) -> Option<usize> {
     }
 }
 
+#[derive(Default)]
+pub(super) struct MergeReport {
+    pub written: usize,
+    pub skipped: usize,
+    // One-based description numbers; block zero is the CSD preamble.
+    pub csd_written: BTreeSet<usize>,
+    pub csd_conflicts: BTreeSet<usize>,
+}
+
 /// Generated resources are computed against the clean table, then only the
 /// cells whose live value still equals the baseline are transferred. Never
 /// copy raw offsets between DATs: their string heaps need not have equal sizes.
@@ -675,13 +701,12 @@ pub(super) fn merge_resource(
     base: &[u8],
     live: &[u8],
     generated: &[u8],
-) -> Result<(Vec<u8>, usize, usize), String> {
+) -> Result<(Vec<u8>, MergeReport), String> {
     use poe2lab_engines::{
         font_vfx_engine::{decode_utf16le_or_utf8, encode_utf16le_bom_crlf},
         patch_engine::Datc64Table,
     };
-    let mut written = 0;
-    let mut skipped = 0;
+    let mut report = MergeReport::default();
     if let Some(col) = table_col(path) {
         let base = Datc64Table::parse(base)?;
         let mut current = Datc64Table::parse(live)?;
@@ -712,12 +737,14 @@ pub(super) fn merge_resource(
                 continue;
             }
             if !key_equal || now != before || before.is_none() {
-                skipped += 1;
+                report.skipped += 1;
             } else if after.is_some_and(|s| current.write_string(row, col, &s)) {
-                written += 1;
+                report.written += 1;
+            } else {
+                report.skipped += 1;
             }
         }
-        return Ok((current.to_bytes(), written, skipped));
+        return Ok((current.to_bytes(), report));
     }
     if !path.ends_with(".csd") {
         return Err("资源缺少可合并的字段定义。".into());
@@ -737,21 +764,27 @@ pub(super) fn merge_resource(
     let src = blocks(base);
     let mut dest = blocks(live);
     let output = blocks(generated);
-    if src.len() < 2 || dest.len() != src.len() || output.len() != src.len() {
-        return Ok((live.to_vec(), 0, 1));
-    }
-    for i in 1..src.len() {
-        if src[i] == output[i] || dest[i] == output[i] {
+    let aligned = src.len() >= 2 && dest.len() == src.len() && output.len() == src.len();
+    for i in 1..src.len().max(output.len()) {
+        if src.get(i) == output.get(i) || dest.get(i) == output.get(i) {
             continue;
         }
-        if dest[i] != src[i] {
-            skipped += 1;
+        // Never merge even a matching block if the description layout drifted.
+        if !aligned || dest[i] != src[i] {
+            report.csd_conflicts.insert(i);
         } else {
             dest[i] = output[i].clone();
-            written += 1;
+            report.csd_written.insert(i);
         }
     }
-    Ok((encode_utf16le_bom_crlf(&dest.concat()), written, skipped))
+    report.written = report.csd_written.len();
+    report.skipped = report.csd_conflicts.len();
+    let bytes = if report.written == 0 {
+        live.to_vec()
+    } else {
+        encode_utf16le_bom_crlf(&dest.concat())
+    };
+    Ok((bytes, report))
 }
 
 /// A combined translation + feature installation is one undo point. If the
@@ -899,6 +932,34 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_icon_does_not_block_affixes_or_allow_a_destructive_rebuild() {
+        let temp = tempfile::tempdir().unwrap();
+        let client = BundleToolClient::new("unused".into(), temp.path().into(), None);
+        let pair = BTreeSet::from(["art/a.dds".to_owned(), "art/a.dds.header".to_owned()]);
+        for (overwrite, translate, installed, files, allowed) in [
+            (false, false, true, 1, true),
+            (false, false, false, 0, false),
+            (true, false, true, 1, false),
+            (false, true, true, 1, false),
+            (false, true, false, 1, true),
+        ] {
+            let mut snap = PatchSnapshot::from_inspect(&json!({"is_price_patched": true}));
+            snap.builtin = true;
+            snap.overwrite = overwrite;
+            if installed {
+                snap.installed.insert("art/a.dds.header".into());
+            }
+            snap.exclude_icons(&pair, translate);
+            assert!(pair.iter().all(|p| !snap.allowed(p)));
+            assert!(snap.allowed("data/statdescriptions/stat_descriptions.csd"));
+            let preview = snap.confirm(&client, json!({}), None, Impact {
+                files, translation: translate, ..Default::default()
+            }, "检查图标").unwrap().unwrap();
+            assert_eq!(preview["can_install"], allowed);
+        }
+    }
+
+    #[test]
     fn table_merge_keeps_live_values_and_rebases_offsets() {
         use poe2lab_engines::patch_engine::Datc64Table;
         let mut base = Datc64Table::build_synthetic(24, 3);
@@ -914,14 +975,15 @@ mod tests {
         for i in 0..3 {
             generated.write_string(i, 8, "新值");
         }
-        let (data, written, skipped) = merge_resource(
+        let (data, report) = merge_resource(
             "clientstrings.datc64",
             &base.to_bytes(),
             &live.to_bytes(),
             &generated.to_bytes(),
         )
         .unwrap();
-        assert_eq!((written, skipped), (1, 2));
+        assert_eq!((report.written, report.skipped), (1, 2));
+        assert!(report.csd_written.is_empty() && report.csd_conflicts.is_empty());
         let out = Datc64Table::parse(&data).unwrap();
         assert_eq!(out.read_string(0, 8).as_deref(), Some("保留的外部修改"));
         assert_eq!(out.read_string(1, 8).as_deref(), Some("新值"));
@@ -934,12 +996,37 @@ mod tests {
         let base = b"description\none\ndescription\ntwo\n";
         let live = b"description\ncustom\ndescription\ntwo\n";
         let new = b"description\nnew1\ndescription\nnew2\n";
-        let (out, n, skipped) = merge_resource("a.csd", base, live, new).unwrap();
-        assert_eq!((n, skipped), (1, 1));
+        let (out, report) = merge_resource("a.csd", base, live, new).unwrap();
+        assert_eq!((report.written, report.skipped), (1, 1));
+        assert_eq!(report.csd_written, BTreeSet::from([2]));
+        assert_eq!(report.csd_conflicts, BTreeSet::from([1]));
         let text = poe2lab_engines::font_vfx_engine::decode_utf16le_or_utf8(&out);
         assert!(text.contains("custom") && text.contains("new2") && !text.contains("new1"));
-        let (_, n, _) = merge_resource("a.csd", base, &out, new).unwrap();
-        assert_eq!(n, 0);
+        let (again, report) = merge_resource("a.csd", base, &out, new).unwrap();
+        assert_eq!(again, out);
+        assert_eq!((report.written, report.skipped), (0, 1));
+        assert!(report.csd_written.is_empty());
+        assert_eq!(report.csd_conflicts, BTreeSet::from([1]));
+    }
+
+    #[test]
+    fn incompatible_description_layout_skips_only_pending_changes() {
+        let base =
+            b"header\ndescription\none\ndescription\ntwo\ndescription\nthree\ndescription\nfour\n";
+        let live = b"header\ndescription\none\ndescription\nkeep\ndescription\nnew3\n";
+        let new =
+            b"header\ndescription\nnew1\ndescription\ntwo\ndescription\nnew3\ndescription\nnew4\n";
+        let (out, report) = merge_resource("a.csd", base, live, new).unwrap();
+        assert_eq!(out.as_slice(), live);
+        assert_eq!((report.written, report.skipped), (0, 2));
+        assert!(report.csd_written.is_empty());
+        assert_eq!(report.csd_conflicts, BTreeSet::from([1, 4]));
+
+        let (out, report) = merge_resource("a.csd", live, live, new).unwrap();
+        assert_eq!(out.as_slice(), live);
+        assert_eq!((report.written, report.skipped), (0, 3));
+        assert!(report.csd_written.is_empty());
+        assert_eq!(report.csd_conflicts, BTreeSet::from([1, 2, 4]));
     }
 
     #[test]

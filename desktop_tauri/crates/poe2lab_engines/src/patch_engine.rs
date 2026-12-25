@@ -8,7 +8,7 @@
 //! - Full Gameplay QOL `.datc64` 9-Pack (each independently toggleable)
 //! - Enhanced `.csd` Affix Engine (Value-Only `{0}` coloring, T1-T3 tiers, negative `#|-1` alerts,
 //!   Foretold Bounty highlights, Sanctum/Monster/Expedition/Chest/Map CSDs, `CLR_CAUTION = <rgb(254,153,0)>`)
-//! - Procedural RGBA8 & DXT5/BC3 `.dds` + `.dds.header` Icon Stamper (`image` + `ab_glyph`)
+//! - Procedural RGBA8/BGRA8 & DXT5/BC3 `.dds` + `.dds.header` Icon Stamper (`image` + `ab_glyph`)
 //! - Emergency Tools (Reset Game Language to English, Backup Manager, One-Click Preset Bundles).
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
@@ -28,6 +28,10 @@ use std::os::windows::process::CommandExt;
 
 use crate::font_vfx_engine::{decode_utf16le_or_utf8, encode_utf16le_bom_crlf};
 
+mod gear_additional;
+mod gear_catalog;
+mod gear_style;
+
 pub const DATC64_MAGIC: [u8; 8] = [0xBB; 8];
 pub const CLR_LETHAL: &str = "brequelwarning";
 pub const CLR_CAUTION: &str = "<rgb(254,153,0)>";
@@ -36,6 +40,8 @@ pub const CLR_SAFE: &str = "talismanmod";
 pub const CLR_T0_GOLD: &str = "nemesismod";
 pub const CLR_T1_PURPLE: &str = "archnemesismodchaospurple";
 pub const CLR_T2_CYAN: &str = "divination";
+// Previous numeric-only tint, for migrating installed Lab rows only.
+const CLR_ROLL_NEUTRAL: &str = "rgb(193,201,218)";
 pub const CLR_PREFIX: &str = "itemprefix";
 pub const CLR_SUFFIX: &str = "itemsuffix";
 
@@ -1680,7 +1686,10 @@ fn match_liquid_emotion_level(rid: &str, cur: &str) -> Option<String> {
 pub enum CsdColorMode {
     /// Colors text AND prepends concise badges (☠/⚠/★).
     ColorAndTag,
-    /// Value-Only `{0}` coloring: ZERO added words — 100% compatible with any trade tool / PoB!
+    /// Preserve every visible word, including the original item name.
+    LineOnly,
+    /// Tint only the numeric format expressions on equipment.
+    #[serde(alias = "color_only")]
     ValueOnly,
 }
 
@@ -1792,8 +1801,10 @@ pub fn normalize_affix_keyword(text: &str) -> String {
     static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{[^{}]*\}").unwrap());
     let label = LABEL.replace(text, "");
     let visible = GLOSSARY.replace_all(&label, "$1");
-    PLACEHOLDER.replace_all(&visible, "").chars().filter(|c| c.is_alphabetic())
-        .flat_map(char::to_lowercase).collect()
+    let normalized: String = PLACEHOLDER.replace_all(&visible, "").chars().filter(|c| c.is_alphabetic())
+        .flat_map(char::to_lowercase).collect();
+    // The workshop and older translations say 最大生命; WeGame says 生命上限.
+    normalized.replace("最大生命", "生命上限").replace("最大魔力", "魔力上限")
 }
 
 fn colorize_placeholder_only(text: &str, color_spec: &str) -> String {
@@ -1854,7 +1865,7 @@ fn gear_affix_split_rule(stat_id: &str) -> Option<(&'static str, Vec<(&'static s
         "cold_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1冰冷级"), ("3", CLR_T1_PURPLE, "T2冰冷级"), ("2", CLR_T2_CYAN, "优冰冷级"), ("#|1", "", "")])),
         "chaos_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1混沌级"), ("3", CLR_T1_PURPLE, "T2混沌级"), ("2", CLR_T2_CYAN, "优混沌级"), ("#|1", "", "")])),
         "physical_skill_gem_level_+" => Some(("#", vec![("4|#", CLR_T0_GOLD, "T1物理级"), ("3", CLR_T1_PURPLE, "T2物理级"), ("2", CLR_T2_CYAN, "优物理级"), ("#|1", "", "")])),
-        _ => None,
+        _ => gear_additional::additional_gear_bands(s),
     }
 }
 
@@ -1920,6 +1931,7 @@ fn endgame_alert(sid: &str, negative: bool) -> Option<(&'static str, &'static st
 
 fn format_csd_desc(desc: &str, col: &str, badge: &str, mode: CsdColorMode) -> String {
     match mode {
+        CsdColorMode::LineOnly => wrap_csd_color(col, desc),
         CsdColorMode::ValueOnly => {
             if desc.contains('{') {
                 colorize_placeholder_only(desc, col)
@@ -1978,7 +1990,11 @@ fn gear_band_intersection(range: &str, target: &str, band: &str) -> Option<Strin
     if range == target {
         return Some(band.into());
     }
-    if !matches!(target, "#" | "1|#") || range.contains(' ') {
+    fn selector(s: &str) -> (&str, &str) { s.split_once(' ').unwrap_or((s, "")) }
+    let (range, suffix) = selector(range);
+    let (target, expected_suffix) = selector(target);
+    let (band, band_suffix) = selector(band);
+    if !matches!(target, "#" | "1|#") || suffix != expected_suffix || suffix != band_suffix {
         return None;
     }
     fn bounds(s: &str) -> Option<(i32, i32)> {
@@ -1988,17 +2004,66 @@ fn gear_band_intersection(range: &str, target: &str, band: &str) -> Option<Strin
         Some((low, high))
     }
     let (from, to) = bounds(range)?;
-    if from < 1 || from > to {
+    if (target == "1|#" && from < 1) || from > to || to <= 0 {
         return None;
     }
     let (a, b) = bounds(band)?;
     let (lo, hi) = (a.max(from), b.min(to));
     if lo > hi { return None; }
-    Some(if lo == hi { lo.to_string() } else if hi == i32::MAX {
+    let mut result = if lo == hi { lo.to_string() } else if hi == i32::MAX {
         format!("{lo}|#")
+    } else if lo == i32::MIN {
+        format!("#|{hi}")
     } else {
         format!("{lo}|{hi}")
-    })
+    };
+    if !suffix.is_empty() {
+        result.push(' ');
+        result.push_str(suffix);
+    }
+    Some(result)
+}
+
+type GearBand = (&'static str, &'static str, &'static str);
+
+// Only undo an exact legacy Lab full-line badge for this stat, selector and
+// colour. Keep other imported colours (and current numeric wraps) untouched.
+fn legacy_gear_text<'a>(desc: &'a str, range: &str, bands: &[GearBand]) -> Option<&'a str> {
+    let (_, color, label) = bands.iter().find(|(r, color, _)| *r == range && !color.is_empty())?;
+    let body = desc.strip_prefix(&format!("<{color}>{{{{[{label}] "))?.strip_suffix("}}")?;
+    (!body.contains(['<', '>']) && body.contains('{')).then_some(body)
+}
+
+fn gear_rows(
+    id: &str, range: &str, desc: &str, target: &str, bands: &[GearBand], cfg: &CsdPatchConfig,
+) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    for &(band, color, badge) in bands {
+        let Some(selector) = gear_band_intersection(range, target, band) else { continue };
+        if color.is_empty() {
+            // A # selector can also represent zero and penalties. Do not make
+            // those look like an ordinary positive roll.
+            if let Some((positive, rest)) = csd_min_ranges(&selector, 1.0, "") {
+                let color = gear_style::ordinary_color(id, desc);
+                rows.push((positive, gear_style::paint(desc, color, "", cfg.mode)));
+                if let Some(rest) = rest { rows.push((rest, desc.to_owned())); }
+            } else {
+                rows.push((selector, desc.to_owned()));
+            }
+            continue;
+        }
+        rows.push((selector, gear_style::paint(desc, cfg.color(color), badge, cfg.mode)));
+    }
+    rows
+}
+
+/// Per-description edits, keyed by the same one-based block ordinal as
+/// compatibility merging. Count a gear identity once across both locales.
+#[derive(Default, Debug)]
+pub struct CsdBlockEdits {
+    pub lines: usize,
+    pub gear_stat: Option<String>,
+    pub custom_lines: usize,
 }
 
 /// Patches any PoE2 1.0 `.csd` file using full block-structured subsection parsing so splitting `1|#`
@@ -2008,11 +2073,22 @@ pub fn patch_csd_content(
     raw_bytes: &[u8],
     cfg: &CsdPatchConfig,
 ) -> (Vec<u8>, usize) {
+    let (bytes, edits) = patch_csd_with_edits(csd_filename, raw_bytes, cfg);
+    (bytes, edits.values().map(|block| block.lines).sum())
+}
+
+pub fn patch_csd_with_edits(
+    csd_filename: &str,
+    raw_bytes: &[u8],
+    cfg: &CsdPatchConfig,
+) -> (Vec<u8>, BTreeMap<usize, CsdBlockEdits>) {
+    let mut edits = BTreeMap::new();
+    let mut ordinal = 0;
     let bom = raw_bytes.starts_with(&[0xff, 0xfe]);
     let was_u16 = bom || (raw_bytes.len() >= 4 && raw_bytes[1] == 0 && raw_bytes[3] == 0);
     let text = decode_utf16le_or_utf8(raw_bytes);
     if (was_u16 && raw_bytes.len() % 2 != 0) || text.contains('\u{fffd}') {
-        return (raw_bytes.to_vec(), 0);
+        return (raw_bytes.to_vec(), edits);
     }
     let fname_low = csd_filename.to_ascii_lowercase();
     // Expedition remnants reuse movement/attack/cast speed IDs for monsters.
@@ -2032,7 +2108,6 @@ pub fn patch_csd_content(
     let n = lines.len();
 
     let mut out_lines: Vec<String> = Vec::with_capacity(n + 64);
-    let mut patched = 0usize;
     let mut i = 0usize;
 
     while i < n {
@@ -2042,6 +2117,8 @@ pub fn patch_csd_content(
             continue;
         }
         // Capture full description block [block_start .. block_end)
+        ordinal += 1;
+        let mut edit = CsdBlockEdits::default();
         let block_start = i;
         i += 1;
         while i < n {
@@ -2071,11 +2148,13 @@ pub fn patch_csd_content(
         let block_sids = &toks[1..];
 
         // Resolve matching gear T1-T3 split rule, custom affix color rule, or simple alert rule
-        let gear_split = if gear_file {
+        let gear_split = if gear_file && (block_sids.len() == 1 ||
+            block_sids == ["local_physical_damage_+%", "local_weapon_no_physical_damage"]) {
             gear_affix_split_rule(block_sids[0])
         } else {
             None
         };
+        let damage_pair = gear_file && gear_style::damage_pair(block_sids);
         let stat_rule = cfg.custom_affix_rules.iter().find(|cr| {
             !cr.stat_id.is_empty() && block_sids.iter().any(|s| s.eq_ignore_ascii_case(&cr.stat_id))
         });
@@ -2112,6 +2191,11 @@ pub fn patch_csd_content(
                 }
                 if target_lang && sub_entries.len() == expected_cnt && expected_cnt > 0 {
                     let mut new_sub: Vec<String> = Vec::with_capacity(sub_entries.len() + 4);
+                    // Before whole-line colouring the zero-rename preset wrote
+                    // numeric tags without badges. Only migrate these when the
+                    // same language section also has the old grey roll.
+                    let old_numeric_section = gear_split.is_some()
+                        && sub_entries.iter().any(|row| row.contains("<rgb(193,201,218)>{{{"));
                     for &entry in &sub_entries {
                         let Some(caps) = ENTRY.captures(entry) else {
                             new_sub.push(entry.to_string());
@@ -2119,19 +2203,37 @@ pub fn patch_csd_content(
                         };
                         let indent = &caps[1];
                         let range_spec = caps[2].trim();
-                        let rt_norm = range_spec.split_whitespace().collect::<Vec<_>>().join(" ");
-                        let desc = &caps[3];
+                        let mut rt_norm = range_spec.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let original = &caps[3];
                         let tail = &caps[4];
+                        let tail_low = tail.to_ascii_lowercase();
+                        let negative = tail_low.split_whitespace().zip(tail_low.split_whitespace().skip(1))
+                            .any(|pair| pair == ("negate", "1"))
+                            || rt_norm.split_whitespace().next()
+                                .and_then(|r| r.rsplit('|').next()?.parse::<i32>().ok())
+                                .is_some_and(|hi| hi < 0);
+                        let reduction = negative && block_sids.len() == 1
+                            && gear_style::beneficial_reduction(block_sids[0]);
                         // Keep imported markup and our own previous edits intact;
                         // nesting a second color around a format expression can
                         // break parsing or duplicate tier badges on every update.
-                        if desc.is_empty() || desc.contains(">{") {
+                        let migrated;
+                        let desc = if original.contains(">{") {
+                            let bands = gear_split.as_ref().map(|(_, b)| b.as_slice()).unwrap_or_default();
+                            migrated = gear_file.then(|| gear_style::previous_numbers(
+                                original, &rt_norm, bands, damage_pair, reduction, old_numeric_section, cfg,
+                            )).flatten();
+                            let Some(body) = migrated.as_deref()
+                                .or_else(|| legacy_gear_text(original, &rt_norm, bands)) else {
+                                new_sub.push(entry.to_string());
+                                continue;
+                            };
+                            body
+                        } else { original };
+                        if desc.is_empty() {
                             new_sub.push(entry.to_string());
                             continue;
                         }
-                        let tail_low = tail.to_ascii_lowercase();
-                        let negative = tail_low.contains("negate 1") || rt_norm.starts_with("#|-");
-
                         // 0) Custom user affix highlight rule (highest priority!)
                         let custom_rule = stat_rule.or_else(|| {
                             if keyword_rules.is_empty() { return None; }
@@ -2139,8 +2241,9 @@ pub fn patch_csd_content(
                             keyword_rules.iter().filter(|(keyword, _)| visible.contains(keyword))
                                 .max_by_key(|(keyword, _)| keyword.len()).map(|(_, cr)| *cr)
                         });
+                        let mut remaining = None;
                         if let Some(cr) = custom_rule {
-                            if !negative || (cr.badge.starts_with('☠') && cr.min_val.is_none()) {
+                            if !negative || reduction || (cr.badge.starts_with('☠') && cr.min_val.is_none()) {
                                 let col_spec = if let Some((r, g, b)) = parse_hex6(&cr.color_hex) {
                                     format!("rgb({r},{g},{b})")
                                 } else {
@@ -2148,28 +2251,35 @@ pub fn patch_csd_content(
                                 };
                                 let badge = cr.badge.replace(['"', '\\', '\r', '\n', '{', '}', '|', '<', '>'], "");
                                 let new_d = format_csd_desc(desc, &col_spec, &badge, cfg.mode);
-                                if new_d != desc {
-                                    let (selected, remainder) = if let Some(min) = cr.min_val {
-                                        let Some(ranges) = csd_min_ranges(&rt_norm, min, &tail_low) else {
-                                            new_sub.push(entry.to_string());
-                                            continue;
-                                        };
-                                        ranges
+                                if new_d != original {
+                                    let ranges = if let Some(min) = cr.min_val {
+                                        if reduction {
+                                            gear_style::reduction_ranges(&rt_norm, min, &tail_low)
+                                        } else {
+                                            csd_min_ranges(&rt_norm, min, &tail_low)
+                                        }
                                     } else {
-                                        (range_spec.into(), None)
+                                        Some((range_spec.into(), None))
                                     };
-                                    new_sub.push(format!("{indent}{selected} \"{new_d}\"{tail}"));
-                                    if let Some(rest) = remainder {
-                                        new_sub.push(format!("{indent}{rest} \"{desc}\"{tail}"));
+                                    if let Some((selected, remainder)) = ranges {
+                                        new_sub.push(format!("{indent}{selected} \"{new_d}\"{tail}"));
+                                        edit.lines += 1;
+                                        edit.custom_lines += 1;
+                                        let Some(rest) = remainder else { continue };
+                                        // A custom threshold only owns the selected interval.
+                                        // Run the remaining values through normal roll bands.
+                                        remaining = Some(format!("{indent}{rest} \"{desc}\"{tail}"));
+                                        rt_norm = rest;
                                     }
-                                    patched += 1;
-                                    continue;
                                 }
                             }
                         }
+                        let entry = remaining.as_deref().unwrap_or(entry);
+                        let range_spec = if remaining.is_some() { rt_norm.as_str() } else { range_spec };
 
-                        // 1) Negative value `#|-1` red alerts
-                        if cfg.enable_negative_red_alerts && negative {
+                        // 1) A negative selector alone is not a danger signal.
+                        if cfg.enable_negative_red_alerts && negative
+                            && gear_style::harmful_reduction(block_sids[0]) {
                             let badge = if block_sids.contains(&"map_additional_player_maximum_resistances_%") {
                                 "☠减最大抗·"
                             } else {
@@ -2178,7 +2288,7 @@ pub fn patch_csd_content(
                             let new_d = format_csd_desc(desc, cfg.color(CLR_LETHAL), badge, cfg.mode);
                             if new_d != desc {
                                 new_sub.push(format!("{indent}{range_spec} \"{new_d}\"{tail}"));
-                                patched += 1;
+                                edit.lines += 1;
                                 continue;
                             }
                         }
@@ -2190,39 +2300,29 @@ pub fn patch_csd_content(
                             let new_d = format_csd_desc(desc, cfg.color(CLR_PROFIT), "★悬赏·", cfg.mode);
                             if new_d != desc {
                                 new_sub.push(format!("{indent}{range_spec} \"{new_d}\"{tail}"));
-                                patched += 1;
+                                edit.lines += 1;
                                 continue;
                             }
                         }
 
-                        // 3) Highlight the roll, keeping the native source colour on the text.
-                        if let Some((target_rng, ref bands)) = gear_split {
-                            if !negative {
-                                let parts: Vec<_> = bands.iter().filter_map(|&(b_rng, col, badge)| {
-                                    gear_band_intersection(&rt_norm, target_rng, b_rng).map(|r| (r, col, badge))
-                                }).collect();
-                                if parts.iter().any(|(_, col, _)| !col.is_empty()) {
-                                    for (b_rng, b_col, b_badge) in parts {
-                                        if b_col.is_empty() {
-                                            new_sub.push(format!("{indent}{b_rng} \"{desc}\"{tail}"));
-                                        } else {
-                                            // Shared CSD has no item category or crafting context. Never
-                                            // overwrite the native line colour or present a guessed T tier.
-                                            let color = cfg.color(b_col);
-                                            let values = colorize_placeholder_only(desc, color);
-                                            let new_d = match cfg.mode {
-                                                CsdColorMode::ValueOnly => values,
-                                                CsdColorMode::ColorAndTag => {
-                                                    let label = b_badge.replace("T1", "高").replace("T2", "优").replace("T3", "良");
-                                                    format!("{} {values}", wrap_csd_color(color, &format!("[{label}]")))
-                                                }
-                                            };
-                                            new_sub.push(format!("{indent}{b_rng} \"{new_d}\"{tail}"));
-                                            patched += 1;
-                                        }
-                                    }
-                                    continue;
+                        // 3) Common item descriptions: roll bands take precedence
+                        // over exact catalog matches. Never guess an item tier.
+                        if gear_file {
+                            let parts = if let Some((target, ref bands)) = gear_split {
+                                if negative { Vec::new() } else {
+                                    gear_rows(block_sids[0], &rt_norm, desc, target, bands, cfg)
                                 }
+                            } else {
+                                gear_style::unbanded_rows(block_sids, &rt_norm, desc, negative, damage_pair, cfg.mode)
+                            };
+                            let changed = parts.iter().filter(|(_, value)| value != original && value != desc).count();
+                            if changed > 0 {
+                                edit.gear_stat.get_or_insert_with(|| block_sids[0].to_owned());
+                                edit.lines += changed;
+                                for (selector, text) in parts {
+                                    new_sub.push(format!("{indent}{selector} \"{text}\"{tail}"));
+                                }
+                                continue;
                             }
                         }
 
@@ -2249,7 +2349,7 @@ pub fn patch_csd_content(
                                 let new_d = format_csd_desc(desc, cfg.color(col), bdg, cfg.mode);
                                 if new_d != desc {
                                     new_sub.push(format!("{indent}{range_spec} \"{new_d}\"{tail}"));
-                                    patched += 1;
+                                    edit.lines += 1;
                                     continue;
                                 }
                             }
@@ -2295,7 +2395,7 @@ pub fn patch_csd_content(
                                 let new_d = format_csd_desc(desc, cfg.color(col), bdg, cfg.mode);
                                 if new_d != desc {
                                     new_sub.push(format!("{indent}{range_spec} \"{new_d}\"{tail}"));
-                                    patched += 1;
+                                    edit.lines += 1;
                                     continue;
                                 }
                             }
@@ -2318,10 +2418,13 @@ pub fn patch_csd_content(
             out_lines.push(cur.to_string());
             k += 1;
         }
+        if edit.lines > 0 {
+            edits.insert(ordinal, edit);
+        }
     }
 
-    if patched == 0 {
-        return (raw_bytes.to_vec(), 0);
+    if edits.is_empty() {
+        return (raw_bytes.to_vec(), edits);
     }
     let mut joined = out_lines.join(eol);
     if text.ends_with('\n') {
@@ -2339,7 +2442,7 @@ pub fn patch_csd_content(
         }
         bytes.extend_from_slice(joined.as_bytes());
     }
-    (bytes, patched)
+    (bytes, edits)
 }
 
 /// Patches PoE2 1.0 `Words.datc64` (Unique item names, col 48 localized / col 4 key, Wordlist==6) with live prices!
@@ -2523,7 +2626,7 @@ pub fn patch_ocean_with_style(raw_endgame_maps: &[u8], raw_world_areas: &[u8], s
 pub fn patch_client_strings_alt_colors(raw: &[u8]) -> Result<(Vec<u8>, usize), String> {
     let mut tbl = Datc64Table::parse(raw)?;
     if tbl.row_len < 16 {
-        return Ok((raw.to_vec(), 0));
+        return Err("词缀来源表结构与当前版本不符。".into());
     }
     let palette: HashMap<&str, &str> = serde_json::from_str(include_str!("affix_colors.json"))
         .map_err(|e| format!("词缀来源色板解析失败：{e}"))?;
@@ -2546,20 +2649,40 @@ pub fn patch_client_strings_alt_colors(raw: &[u8]) -> Result<(Vec<u8>, usize), S
             _ => continue,
         };
         let Some(val) = tbl.read_string(r, 8) else { continue };
-        // Preserve existing markup, including styles after leading whitespace.
-        if val.trim().is_empty() || val.trim_start().starts_with('<') || val.contains(">{") {
-            continue;
-        }
         let (red, green, blue) = palette.get(source).and_then(|hex| parse_hex6(hex))
             .ok_or_else(|| format!("词缀来源颜色无效：{source}"))?;
         let col = format!("rgb({red},{green},{blue})");
+        // Only unwrap known old Lab templates. Imported tags, nested markup,
+        // different colours and already escaped templates are not ours to edit.
+        let val = match (header, val.as_str()) {
+            ("Prefix", "<itemprefix>{前缀 \"{0}\"}") => "前缀 \"{0}\"",
+            ("Suffix", "<itemsuffix>{后缀 \"{0}\"}") => "后缀 \"{0}\"",
+            ("Fractured", "<fractured>{已破裂 {0}}") => "已破裂 {0}",
+            ("Desecrated", "<archnemesismodchaospurple>{已亵渎 {0}}") => "已亵渎 {0}",
+            ("CorruptedImplicit", "<brequelwarning>{腐化附魔}") => "腐化附魔",
+            (_, text) if text.contains('<') => {
+                let Some(inner) = text.strip_prefix(&format!("<{col}>{{")).and_then(|t| t.strip_suffix('}'))
+                    .filter(|t| t.contains("{0}") && !t.replace("{0}", "").contains(['{', '}', '<', '>']))
+                    else { continue };
+                inner
+            }
+            (_, text) if text.trim().is_empty() => continue,
+            (_, text) => text,
+        };
         // Some translations use a bare placeholder for the crafted sides.
         let side = match (header, val.trim()) {
             ("CraftedPrefix", "{0}") => "工艺前缀 ",
             ("CraftedSuffix", "{0}") => "工艺后缀 ",
             _ => "",
         };
-        if tbl.write_string(r, 8, &format!("<{col}>{{{side}{val}}}")) {
+        // ClientStrings formats dynamic lines before parsing colour markup.
+        // Literal outer braces must survive that pass; static lines skip it.
+        let styled = if val.contains("{0}") || val.contains("{1}") {
+            wrap_csd_color(&col, &format!("{side}{val}"))
+        } else {
+            format!("<{col}>{{{val}}}")
+        };
+        if tbl.write_string(r, 8, &styled) {
             patched += 1;
         }
     }
@@ -2633,7 +2756,7 @@ pub fn patch_minimap_icons_boost(raw: &[u8]) -> Result<(Vec<u8>, usize), String>
 }
 
 // =========================================================================
-// 7. Procedural `.dds` + `.dds.header` Icon Stamper (RGBA8 + DXT5/BC3 + ab_glyph)
+// 7. Procedural `.dds` + `.dds.header` Icon Stamper (RGBA8/BGRA8 + DXT5/BC3 + ab_glyph)
 // =========================================================================
 
 pub const WAYSTONE_SAFE_MAX_X1: [u32; 16] = [
@@ -2668,61 +2791,9 @@ pub struct ProceduralStampSpec {
     pub waystone_tier: Option<u8>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DdsPixelFormat {
-    Rgba8UnormDx10,
-    Dxt5Bc3,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct DdsHeaderInfo {
-    pub width: u32,
-    pub height: u32,
-    pub mip_count: u32,
-    pub header_len: usize,
-    pub format: DdsPixelFormat,
-}
-
-pub fn parse_dds_header(raw: &[u8]) -> Result<DdsHeaderInfo, String> {
-    if raw.len() < 128 || &raw[0..4] != b"DDS " {
-        return Err("Invalid DDS magic".into());
-    }
-    let height = u32::from_le_bytes(raw[12..16].try_into().unwrap());
-    let width = u32::from_le_bytes(raw[16..20].try_into().unwrap());
-    let mip_count = u32::from_le_bytes(raw[28..32].try_into().unwrap()).max(1);
-    if width == 0 || height == 0 || mip_count > width.max(height).ilog2() + 1 {
-        return Err("Invalid DDS dimensions or mip count".into());
-    }
-    let fourcc = &raw[84..88];
-    if fourcc == b"DX10" {
-        if raw.len() < 148 {
-            return Err("Truncated DX10 DDS header".into());
-        }
-        let dxgi_fmt = u32::from_le_bytes(raw[128..132].try_into().unwrap());
-        let format = match dxgi_fmt {
-            28 | 29 => DdsPixelFormat::Rgba8UnormDx10,
-            77 | 78 => DdsPixelFormat::Dxt5Bc3,
-            _ => return Err(format!("Unsupported DXGI format {}", dxgi_fmt)),
-        };
-        Ok(DdsHeaderInfo {
-            width,
-            height,
-            mip_count,
-            header_len: 148,
-            format,
-        })
-    } else if fourcc == b"DXT5" {
-        Ok(DdsHeaderInfo {
-            width,
-            height,
-            mip_count,
-            header_len: 128,
-            format: DdsPixelFormat::Dxt5Bc3,
-        })
-    } else {
-        Err("Unsupported DDS pixel format".into())
-    }
-}
+mod dds;
+pub mod runes;
+pub use dds::{check_icon_dds_pair, check_rune_dds_pair, parse_dds_header, DdsHeaderInfo, DdsPixelFormat, IconDdsError};
 
 /// Builds a fresh DX10 RGBA8 (`DXGI_FORMAT_R8G8B8A8_UNORM = 28`) DDS binary + optional `.dds.header` tail.
 pub fn encode_rgba8_dds(img: &RgbaImage, mip_count: u32) -> (Vec<u8>, Vec<Vec<u8>>) {
@@ -3019,7 +3090,7 @@ fn draw_text_ab_glyph(
     }
 }
 
-/// Stamps a `.dds` + optional `.dds.header` matching exact original byte dimensions & pixel format (RGBA8 or DXT5)!
+/// Stamps a `.dds` + optional `.dds.header`, preserving the format of each.
 pub fn stamp_icon_dds_and_header(
     orig_dds: &[u8],
     orig_hdr: Option<&[u8]>,
@@ -3038,11 +3109,8 @@ pub fn stamp_icon_with_art(
     font_bytes: Option<&[u8]>,
     artwork: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
-    let info = parse_dds_header(orig_dds)?;
+    let (info, companion) = dds::checked_layout(orig_dds, orig_hdr).map_err(|e| e.to_string())?;
     let (w, h) = (info.width, info.height);
-    if !(32..=2048).contains(&w) || !(32..=2048).contains(&h) {
-        return Err("Invalid icon dimensions".into());
-    }
     if !spec.top_label.is_empty() || !spec.bottom_left_badge.is_empty() {
         let font = font_bytes.and_then(|b| FontRef::try_from_slice(b).ok())
             .ok_or("Icon label font unavailable")?;
@@ -3053,10 +3121,10 @@ pub fn stamp_icon_with_art(
     // PoE's RGBA8 mip data is already premultiplied. Work directly in that
     // space rather than multiplying the source alpha a second time.
     let base = match info.format {
-        DdsPixelFormat::Rgba8UnormDx10 => {
-            let pixels = orig_dds.get(info.header_len..info.header_len + (w * h * 4) as usize)
-                .ok_or("Truncated RGBA8 DDS")?;
-            RgbaImage::from_raw(w, h, pixels.to_vec()).ok_or("Invalid RGBA8 DDS")?
+        DdsPixelFormat::Rgba8UnormDx10 | DdsPixelFormat::Rgba8Legacy | DdsPixelFormat::Bgra8 => {
+            let mut pixels = orig_dds[info.header_len..info.header_len + (w * h * 4) as usize].to_vec();
+            info.format.swap_red_blue_if_bgra(&mut pixels);
+            RgbaImage::from_raw(w, h, pixels).ok_or("Invalid RGBA8 DDS")?
         }
         DdsPixelFormat::Dxt5Bc3 => image::load_from_memory_with_format(orig_dds, image::ImageFormat::Dds)
             .map_err(|_| "Unsupported or truncated DXT5 icon")?
@@ -3081,7 +3149,10 @@ pub fn stamp_icon_with_art(
     };
     let stamped = render_procedural_icon_stamp(Some(source), w, h, spec, font_bytes);
     let mut new_dds = orig_dds[..info.header_len].to_vec();
-    let mut mips = Vec::with_capacity(info.mip_count as usize);
+    // The 28-byte game prefix and embedded DDS header are both immutable.
+    // A BGRA or BC3 main image can have a different RGBA thumbnail format.
+    let mut new_hdr = orig_hdr.zip(companion)
+        .map(|(raw, tail)| raw[..dds::GAME_PREFIX + tail.header_len].to_vec());
     for level in 0..info.mip_count {
         let resized;
         let im = if level == 0 {
@@ -3091,7 +3162,9 @@ pub fn stamp_icon_with_art(
             &resized
         };
         match info.format {
-            DdsPixelFormat::Rgba8UnormDx10 => new_dds.extend_from_slice(im.as_raw()),
+            DdsPixelFormat::Rgba8UnormDx10 | DdsPixelFormat::Rgba8Legacy | DdsPixelFormat::Bgra8 => {
+                info.format.append_pixels(&mut new_dds, im.as_raw());
+            }
             DdsPixelFormat::Dxt5Bc3 => {
                 let mut blocks = encode_dxt5_mip_level(im);
                 if level == 0 {
@@ -3111,7 +3184,17 @@ pub fn stamp_icon_with_art(
                 new_dds.extend_from_slice(&blocks);
             }
         }
-        mips.push(im.as_raw().clone());
+        if let (Some(tail), Some(updated)) = (companion, new_hdr.as_mut()) {
+            if level >= info.mip_count - tail.mip_count {
+                if tail.format == DdsPixelFormat::Dxt5Bc3 {
+                    // checked_layout requires a BC3 main for a BC3 companion.
+                    let n = info.mip_len(level);
+                    updated.extend_from_slice(&new_dds[new_dds.len() - n..]);
+                } else {
+                    tail.format.append_pixels(updated, im.as_raw());
+                }
+            }
+        }
     }
     if new_dds.len() != orig_dds.len() {
         return Err(format!(
@@ -3121,46 +3204,9 @@ pub fn stamp_icon_with_art(
         ));
     }
 
-    let new_hdr = if let Some(hdr) = orig_hdr {
-        // 28-byte game prefix, followed by either a legacy (128) or DX10
-        // (148) DDS header. A BC3 main texture can still have an RGBA8 tail.
-        if hdr.len() <= 156 || &hdr[28..32] != b"DDS " {
-            return Err("Invalid DDS companion".into());
-        }
-        let count = u32::from_le_bytes(hdr[56..60].try_into().unwrap()) as usize;
-        if count == 0 || count > mips.len() {
-            return Err("Invalid DDS companion mip count".into());
-        }
-        let start = mips.len() - count;
-        let embedded = &hdr[28..];
-        let (offset, format) = match &embedded[84..88] {
-            b"DX10" => (176, parse_dds_header(embedded)?.format),
-            b"DXT5" => (156, DdsPixelFormat::Dxt5Bc3),
-            [0, 0, 0, 0] => (156, DdsPixelFormat::Rgba8UnormDx10),
-            _ => return Err("Unsupported DDS companion format".into()),
-        };
-        let mut updated = hdr[..offset].to_vec();
-        match format {
-            DdsPixelFormat::Rgba8UnormDx10 => {
-                for mip in &mips[start..] {
-                    updated.extend_from_slice(mip);
-                }
-            }
-            DdsPixelFormat::Dxt5Bc3 if info.format == DdsPixelFormat::Dxt5Bc3 => {
-                let len: usize = (start..mips.len())
-                    .map(|lv| ((w >> lv).max(1).div_ceil(4) * (h >> lv).max(1).div_ceil(4) * 16) as usize)
-                    .sum();
-                updated.extend_from_slice(&new_dds[new_dds.len() - len..]);
-            }
-            _ => return Err("DDS companion format mismatch".into()),
-        }
-        if updated.len() != hdr.len() {
-            return Err("DDS companion size mismatch".into());
-        }
-        Some(updated)
-    } else {
-        None
-    };
+    if new_hdr.as_ref().map(Vec::len) != orig_hdr.map(<[u8]>::len) {
+        return Err("DDS companion size mismatch".into());
+    }
 
     Ok((new_dds, new_hdr))
 }
@@ -3240,7 +3286,7 @@ pub fn get_patch_preset_config(preset: PatchPresetBundle) -> PatchBundleConfig {
             apply_tablet_isolation: true,
             apply_icon_overhaul: true,
             csd_config: CsdPatchConfig {
-                mode: CsdColorMode::ValueOnly,
+                mode: CsdColorMode::LineOnly,
                 enable_gear_t1_t3: true,
                 ..CsdPatchConfig::default()
             },
@@ -3580,11 +3626,12 @@ mod tests {
         );
         let cfg = CsdPatchConfig { mode: CsdColorMode::ValueOnly, enable_gear_t1_t3: true, ..Default::default() };
         let (out, count) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
-        assert_eq!(count, 3);
+        assert_eq!(count, 4);
         let text = std::str::from_utf8(&out).unwrap();
         assert!(text.starts_with("\u{feff}description\n"));
         assert!(text.contains("\n\t1\n\t\t# \"{0:+d} Life\"\n"));
-        assert!(text.contains("\n\t4\n\t\t200|# \"<nemesismod>{{{0:+d}}} 最大生命\""));
+        assert!(text.contains("\n\t5\n\t\t200|# \"<nemesismod>{{{0:+d}}} 最大生命\""));
+        assert!(text.contains("\n\t\t1|99 \"<rgb(255,143,155)>{{{0:+d}}} 最大生命\"\n\t\t#|0 \"{0:+d} 最大生命\""));
         assert!(text.ends_with("\n\t1\n\t\t# \"<rare>{{{0:+d} 最大生命}}\""));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
         for value in ["{}", "{:+d}", "{0:d}", "{1}", "{2:+d}"] {
@@ -3593,7 +3640,7 @@ mod tests {
     }
 
     #[test]
-    fn gear_badges_and_values_share_the_palette_without_recolouring_the_source_text() {
+    fn gear_badges_and_whole_lines_share_the_palette_and_preserve_glossary_links() {
         let sample = concat!(
             "description\n 1 base_item_found_rarity_+%\n",
             " 1\n 1|# \"{0}% increased [ItemRarity|Rarity of Items] found\"\n",
@@ -3611,15 +3658,15 @@ mod tests {
             cfg.palette = palette.into();
             let patch = |raw: &[u8]| patch_csd_content("stat_descriptions.csd", raw, &cfg);
             let (out, n) = patch(sample.as_bytes());
-            assert_eq!(n, 5, "{palette}");
+            assert_eq!(n, 6, "{palette}");
             let text = std::str::from_utf8(&out).unwrap();
             assert!(text.contains(" 1|# \"{0}% increased [ItemRarity|Rarity of Items] found\""));
-            assert!(text.contains(" 1|10 \"[ItemRarity|物品稀有度]提高 {0}%\""));
+            assert!(text.contains(" 1|10 \"<rgb(232,211,148)>{{[ItemRarity|物品稀有度]提高 {0}%}}\""));
             assert_eq!(text.matches(&format!(
-                "<{mid}>{{{{[高稀有]}}}} [ItemRarity|物品稀有度]提高 <{mid}>{{{{{{0}}}}}}%"
+                "<{mid}>{{{{[高稀有]}}}} <{mid}>{{{{[ItemRarity|物品稀有度]提高 {{0}}%}}}}"
             )).count(), 2, "{text}");
             assert!(text.contains(&format!(
-                "<{low}>{{{{[良移速]}}}} 移动速度提高 <{low}>{{{{{{0:+d}}}}}}%"
+                "<{low}>{{{{[良移速]}}}} <{low}>{{{{移动速度提高 {{0:+d}}%}}}}"
             )));
             assert!(!text.contains("[T1") && !text.contains("工艺"));
             assert_eq!(patch(&out), (out, 0));
@@ -3634,7 +3681,46 @@ mod tests {
             assert_eq!(patch_csd_content(file, sample, &cfg), (sample.to_vec(), 0));
         }
         let (_, count) = patch_csd_content("Data/StatDescriptions/Stat_Descriptions.csd", sample, &cfg);
-        assert_eq!(count, 3);
+        assert_eq!(count, 4);
+    }
+
+    #[test]
+    fn legacy_lab_rolls_migrate_without_stripping_imported_markup_or_other_stats() {
+        let sample = concat!(
+            "description\n 1 base_fire_damage_resistance_%\n 3\n",
+            " 41|# \"<nemesismod>{{[T1火抗] [Resistances|火焰抗性] {0:+d}%}}\"\n",
+            " 36|40 \"<rare>{{[T2火抗] 已有样式 {0:+d}%}}\"\n",
+            " #|35 \"[Resistances|火焰抗性] {0:+d}%\"\n",
+            "description\n 2 base_maximum_life unrelated\n 1\n # # \"{0} 和 {1}\"\n",
+            "description\n 2 local_minimum_added_fire_damage local_maximum_added_cold_damage\n",
+            " 1\n # # \"{0} - {1}\"\n",
+        );
+        let cfg = get_patch_preset_config(PatchPresetBundle::StandardFull).csd_config;
+        let (out, n) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
+        let text = std::str::from_utf8(&out).unwrap();
+        assert_eq!(n, 3);
+        assert!(text.contains("41|# \"<nemesismod>{{[高火抗]}} <nemesismod>{{[Resistances|火焰抗性] {0:+d}%}}\""));
+        assert!(text.contains("36|40 \"<rare>{{[T2火抗] 已有样式 {0:+d}%}}\""));
+        assert!(text.contains("31|35 \"<divination>{{[良火抗]}}"));
+        assert!(text.contains(" # # \"{0} 和 {1}\"") && text.contains(" # # \"{0} - {1}\""));
+        assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
+    }
+
+    #[test]
+    fn workshop_life_keyword_matches_wegame_and_keeps_rolls_below_custom_cutoff() {
+        let sample = "description\n 1 base_maximum_life\n 1\n # \"{0:+d} 生命上限\"\n";
+        let cfg: CsdPatchConfig = serde_json::from_str(r##"{
+            "enable_gear_t1_t3": true,
+            "custom_affix_rules":[{"keyword":"最大生命","color_hex":"#123456","min_val":155}]
+        }"##).unwrap();
+        let (out, edits) = patch_csd_with_edits("stat_descriptions.csd", sample.as_bytes(), &cfg);
+        assert_eq!(edits[&1].custom_lines, 1);
+        assert_eq!(edits[&1].gear_stat.as_deref(), Some("base_maximum_life"));
+        let text = std::str::from_utf8(&out).unwrap();
+        assert!(text.contains("155|# \"<rgb(18,52,86)>{{{0:+d} 生命上限}}\""));
+        assert!(text.contains("140|154 \"<archnemesismodchaospurple>{{[高生命]}}"));
+        assert!(text.contains("#|0 \"{0:+d} 生命上限\""));
+        assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
     }
 
     #[test]
@@ -3673,7 +3759,13 @@ mod tests {
                 "CraftedSuffix" => "工艺后缀 {0}",
                 _ => value,
             };
-            let target = if color.is_empty() { expected.to_owned() } else { format!("<{color}>{{{expected}}}") };
+            let target = if color.is_empty() {
+                expected.to_owned()
+            } else if value.contains("{0}") {
+                format!("<{color}>{{{{{expected}}}}}")
+            } else {
+                format!("<{color}>{{{expected}}}")
+            };
             assert_eq!(result.read_string(i, 8).unwrap(), target, "{key}");
         }
         assert_eq!(patch_client_strings_alt_colors(&bytes).unwrap(), (bytes, 0));
@@ -3822,9 +3914,11 @@ mod tests {
         }"##).unwrap();
         let (out, hits) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
         let text = decode_utf16le_or_utf8(&out);
-        assert_eq!(hits, 3);
+        assert_eq!(hits, 6);
         assert!(text.contains("38|# \"<rgb(18,52,86)>{{★高价值·{0:+d}%[Resistances|火焰抗性]}}\""));
-        assert!(text.contains("1|37 \"{0:+d}%[Resistances|火焰抗性]\""));
+        assert!(text.contains("36|37 \"<rgb(88,191,255)>{{[优火抗]}}"));
+        assert!(text.contains("31|35 \"<rgb(188,164,255)>{{[良火抗]}}"));
+        assert!(text.contains("1|30 \"<rgb(133,226,210)>{{{0:+d}%[Resistances|火焰抗性]}}\""));
         assert!(text.contains("140|151 \"<rgb(88,191,255)>"));
         assert!(text.contains("125|139 \"<rgb(188,164,255)>"));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
@@ -4070,9 +4164,15 @@ mod tests {
         assert_eq!(orig_dds.len(), 62_244); // Exact PoE2 108x108 RGBA8 7-mip byte size!
 
         // Build matching 156-byte + 5-tail-mip `.dds.header` (mips 2..6 = 27x27..1x1)
-        let mut orig_hdr = vec![0u8; 156];
-        orig_hdr[28..32].copy_from_slice(b"DDS ");
+        let mut orig_hdr = vec![0u8; 28];
+        orig_hdr.extend_from_slice(&orig_dds[..128]);
+        orig_hdr[40..44].copy_from_slice(&27u32.to_le_bytes());
+        orig_hdr[44..48].copy_from_slice(&27u32.to_le_bytes());
+        orig_hdr[48..52].copy_from_slice(&108u32.to_le_bytes());
         orig_hdr[56..60].copy_from_slice(&5u32.to_le_bytes());
+        for (i, value) in [0x41u32, 0, 32, 0xff, 0xff00, 0xff0000, 0xff000000].into_iter().enumerate() {
+            orig_hdr[108 + 4*i..112 + 4*i].copy_from_slice(&value.to_le_bytes());
+        }
         for m in &mips[2..] {
             orig_hdr.extend_from_slice(m);
         }
@@ -4105,6 +4205,7 @@ mod tests {
         dx10_hdr.extend_from_slice(&orig_dds[..148]);
         dx10_hdr[40..44].copy_from_slice(&27u32.to_le_bytes());
         dx10_hdr[44..48].copy_from_slice(&27u32.to_le_bytes());
+        dx10_hdr[48..52].copy_from_slice(&108u32.to_le_bytes());
         dx10_hdr[56..60].copy_from_slice(&5u32.to_le_bytes());
         dx10_hdr.extend_from_slice(&orig_hdr[156..]);
         let (_, dx10_out) = stamp_icon_dds_and_header(
@@ -4215,7 +4316,7 @@ mod tests {
 
         let cn_v3 = get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3);
         assert!(cn_v3.cn_zero_rename_v3);
-        assert_eq!(cn_v3.csd_config.mode, CsdColorMode::ValueOnly);
+        assert_eq!(cn_v3.csd_config.mode, CsdColorMode::LineOnly);
     }
 
     #[test]
@@ -4253,7 +4354,7 @@ mod tests {
         assert!(txt.contains("35|# \"移动速度提高 <nemesismod>{{{0}}}%\""), "T1 35% gold missing:\n{txt}");
         assert!(txt.contains("30|34 \"移动速度提高 <archnemesismodchaospurple>{{{0}}}%\""), "T2 30-34% purple missing:\n{txt}");
         assert!(txt.contains("25|29 \"移动速度提高 <divination>{{{0}}}%\""), "T3 25-29% cyan missing:\n{txt}");
-        assert!(txt.contains("1|24 \"移动速度提高 {0}%\""), "remainder 1|24 band missing:\n{txt}");
+        assert!(txt.contains("1|24 \"移动速度提高 <rgb(155,237,192)>{{{0}}}%\""), "remainder 1|24 band missing:\n{txt}");
         // Custom rule overrides base_maximum_life with custom RGB!
         assert!(txt.contains("<rgb(255,0,170)>{{{0}}}"), "custom affix color missing:\n{txt}");
     }

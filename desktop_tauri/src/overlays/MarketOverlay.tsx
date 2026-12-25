@@ -8,6 +8,7 @@ import {
 } from './tradeCategories';
 import { MarketPatternMenu, useLocalMatches } from './MarketPatternMenu';
 import { marketItemText } from './marketPatterns';
+import { useTradeTravel } from './tradeTravel';
 import type { AppConfig, ParsedClipboardItem, Realm } from '../types/ipc';
 import '../styles/market_overlay.css';
 
@@ -442,9 +443,6 @@ function MarketSearch({ config }: { config: AppConfig }) {
   const [itemSugs, setItemSugs] = useState<any[]>([]);
   const [statQueries, setStatQueries] = useState<Record<string, string>>({});
   const [statSugs, setStatSugs] = useState<{ gid: string; rows: any[] }>({ gid: '', rows: [] });
-  const [toastMsg, setToastMsg] = useState('');
-  const [copiedId, setCopiedId] = useState('');
-
   const liveTimerRef = useRef<number | null>(null);
   const searches = useRef(new Map<string, number>());
   const suggestionId = useRef(0);
@@ -459,10 +457,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
   const allows = tradeFeatures(activeTab.category);
   const rangeRows = RANGES.filter(([feature]) => allows(feature));
 
-  function flashToast(msg: string) {
-    setToastMsg(msg);
-    window.setTimeout(() => setToastMsg((cur) => (cur === msg ? '' : cur)), 2000);
-  }
+  const { action, toastMsg, flashToast } = useTradeTravel(realm, activeTab.dirty ? null : activeTab.result);
 
   function updateTab(tabId: string, updater: (t: SearchTab) => SearchTab) {
     setTabs((prev) => prev.map((t) => (t.id === tabId ? updater(t) : t)));
@@ -522,8 +517,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
     realmRef.current = next;
     setRealm(next);
     setOpenDrawer(null);
-    setToastMsg('');
-    setCopiedId('');
+    flashToast('');
     setTabs((prev) => prev.map((t) => ({
       ...t, status: next === 'cn' ? 'securable' : 'available',
       result: null, listings: [], resultIds: [], localPattern: '', liveNewIds: [], loading: false, loadingMore: false, error: '', dirty: false,
@@ -873,40 +867,6 @@ function MarketSearch({ config }: { config: AppConfig }) {
       try { localStorage.setItem(LS_BL_KEY, JSON.stringify(next)); } catch {}
       flashToast(`已屏蔽卖家：${acct}`);
     }
-  }
-
-  async function copyWhisper(row: any) {
-    const txt = row.whisper || `@${row.account} Hi, I would like to buy your ${row.item_name_en || row.item_type_en}`;
-    try {
-      await navigator.clipboard.writeText(txt);
-      setCopiedId(row.id);
-      flashToast(`已复制交易密语：${row.account || '卖家'}`);
-      window.setTimeout(() => setCopiedId((cur) => (cur === row.id ? '' : cur)), 1500);
-    } catch {}
-  }
-
-  async function handleDirectBuy(row: any) {
-    if (row.is_instant && row.hideout_token) {
-      try {
-        const res = await api.trade2TeleportHideout(realm, row.hideout_token);
-        if (res?.ok) {
-          flashToast(res.message || '⚡ 已发送藏身处直购传送请求！请切回游戏确认传送');
-          return;
-        }
-        const errMsg = res?.error || '藏身处直购传送失败';
-        if (row.whisper) {
-          await copyWhisper(row);
-          flashToast(`${errMsg}（已自动复制密语备用）`);
-        } else {
-          flashToast(errMsg);
-        }
-        return;
-      } catch (err: any) {
-        flashToast(`藏身处直购失败：${String(err)}`);
-        return;
-      }
-    }
-    await copyWhisper(row);
   }
 
   const blacklistSet = useMemo(() => new Set(blacklist.map((s) => s.toLowerCase())), [blacklist]);
@@ -1781,6 +1741,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
             {visibleListings.length > 0 && (
               <div class="mkt-cards-list">
                 {visibleListings.map((row) => {
+                  const trade = action(row);
                   const card = row.item_card || {};
                   const rCls = `rarity-${card.rarity || 'rare'}`;
                   const isNew = activeTab.liveNewIds.includes(row.id);
@@ -1882,7 +1843,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
 
                         <div class="mkt-seller-box">
                           {row.is_instant ? (
-                            <span class="mkt-instant-pill" title="PoE2 藏身处直购：卖家离线也可直接传送至其藏身处商人处购买">
+                            <span class="mkt-instant-pill" title={trade.title}>
                               ⚡ 藏身处直购{row.fee > 0 ? ` · ${row.fee.toLocaleString()}金` : ''}
                             </span>
                           ) : row.online_status === 'online' ? (
@@ -1912,26 +1873,22 @@ function MarketSearch({ config }: { config: AppConfig }) {
                           <button
                             type="button"
                             class={`mkt-act-primary ${row.is_instant ? 'is-instant' : ''}`}
-                            title={
-                              row.is_instant
-                                ? '直接向游戏发送传送请求，前往卖家藏身处商人处免密语购买'
-                                : '复制标准交易密语，切回游戏粘贴私聊卖家'
-                            }
-                            onClick={() => void handleDirectBuy(row)}
+                            title={trade.title}
+                            disabled={trade.disabled}
+                            onClick={trade.onClick}
+                            onKeyDown={trade.onKeyDown}
                           >
-                            {copiedId === row.id
-                              ? '✓ 已复制密语'
-                              : row.is_instant
-                              ? '⚡ 传送藏身处直购'
-                              : '📋 复制交易密语'}
+                            {trade.label}
                           </button>
                           <div class="mkt-act-subrow">
                             <button
                               type="button"
                               class="mkt-act-sub"
-                              onClick={() => void copyWhisper(row)}
+                              title="重新搜索，刷新所有挂单"
+                              disabled={activeTab.loading || activeTab.loadingMore}
+                              onClick={() => void runSearchForTab(activeTab)}
                             >
-                              复制密语
+                              重新搜索
                             </button>
                             <button
                               type="button"
@@ -1966,7 +1923,7 @@ function MarketSearch({ config }: { config: AppConfig }) {
         </main>
       </div>
 
-      {toastMsg && <div class="mkt-toast">{toastMsg}</div>}
+      {toastMsg && <div class="mkt-toast" role="status">{toastMsg}</div>}
     </div>
   );
 }

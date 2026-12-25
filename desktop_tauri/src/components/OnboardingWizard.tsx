@@ -8,6 +8,7 @@ import {
 } from '../api/tauri';
 import { useAppStore } from '../state/appStore';
 import { isVoicePack, useFilterAppearance } from '../pages/workshop/filterAppearance';
+import { patchBundleOptions } from '../pages/workshop/patchBundleOptions';
 import { FilterTierPicker } from './FilterTierPicker';
 import { LootGroundPreview } from './LootGroundPreview';
 import { usePatchConfirmation } from './PatchConfirmation';
@@ -187,14 +188,16 @@ function WizardForm() {
       if (installPatch) {
         if (gameDir.trim()) {
           setDeployStage('2/3 正在检查客户端补丁…');
+          const options = patchBundleOptions(saved.price_patch_options ?? {}, patchPreset);
           const patchRes = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · 安装客户端补丁`, (token, mode) =>
-            api.patchApplyBundle(gameDir.trim(), patchPreset, saved.price_patch_options || {}, token, mode),
+            api.patchApplyBundle(gameDir.trim(), patchPreset, options, token, mode),
           );
           if (!patchRes) return;
           if (!patchRes.ok) {
             pushToast(patchRes.error || patchRes.message || '客户端补丁安装未完成，请检查游戏目录。', 'err');
             return;
           }
+          if (patchRes.message) pushToast(patchRes.message, 'info');
         } else {
           pushToast('未填写游戏目录，已跳过客户端补丁并继续安装掉落过滤器。', 'info');
         }
@@ -238,7 +241,7 @@ function WizardForm() {
       <div class="modal-card" style={{ width: 'min(780px, 100%)' }}>
         <div class="panel-head">
           <div>
-            <h2 style={{ margin: 0, fontSize: 19 }}>欢迎使用流放实验室 3.2.2 · 3 步极速上手</h2>
+            <h2 style={{ margin: 0, fontSize: 19 }}>欢迎使用流放实验室 3.2.3 · 3 步极速上手</h2>
             <p class="panel-sub">完成目录识别、官方查价凭证与过滤语音配置后，直接进入游戏即享全部功能。</p>
           </div>
           <button
@@ -571,7 +574,9 @@ function WizardForm() {
                 onChange={setInstallPatch}
                 disabled={busy}
                 label="同时安装客户端补丁套餐"
-                hint="不勾选可稍后在一键安装中心单独安装"
+                hint={installPatch && patchPreset === 'cn_zero_rename_v3'
+                  ? '零改名版不加词缀徽章；需要徽章请在工坊开启后选「标准全能」。'
+                  : '不勾选可稍后在一键安装中心单独安装'}
               />
               {installPatch && (
                 <SegmentedControl<'standard_full' | 'zh_only' | 'cn_zero_rename_v3'>

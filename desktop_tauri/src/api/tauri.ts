@@ -587,7 +587,7 @@ export const api = {
       'get_app_info',
       undefined,
       () => ({
-        version: '3.2.2',
+        version: '3.2.3',
         runtime: 'browser-preview',
         tls: 'rustls-webpki-roots',
         config_path: '%APPDATA%\\PoE2LabOverlay\\config.json',
@@ -778,8 +778,8 @@ export const api = {
   checkDesktopManifest: (force = true) =>
     safeInvoke<any>('check_desktop_manifest', { force }, () => ({
       ok: true,
-      current_version: '3.2.2',
-      latest_version: '3.2.2',
+      current_version: '3.2.3',
+      latest_version: '3.2.3',
       has_update: false,
       manifest: null,
       error: null,
@@ -788,7 +788,7 @@ export const api = {
   downloadAndInstallUpdate: () =>
     safeInvoke<any>('download_and_install_update', undefined, () => ({
       ok: true,
-      version: '3.2.2',
+      version: '3.2.3',
       message: '已启动自动升级程序！',
     })),
 
@@ -1000,10 +1000,10 @@ export const api = {
       realm: params.realm || mockConfig.realm,
     })),
 
-  trade2TeleportHideout: (realm: Realm, hideoutToken: string) =>
-    safeInvoke<{ ok: boolean; status?: number; message?: string; error?: string }>(
+  trade2TeleportHideout: (realm: Realm, travelId: string, confirmed: boolean) =>
+    safeInvoke<{ ok: boolean; confirm?: boolean; need_cookie?: boolean; message?: string; error?: string }>(
       'trade2_teleport_hideout',
-      { realm, hideoutToken },
+      { realm, travelId, confirmed },
       () => ({
         ok: false,
         error: '请在桌面客户端使用市集传送。',
@@ -1032,7 +1032,7 @@ export const api = {
       rule_count: 68,
       dynamic_cutoff_exalted: request.preset === 'uber_divine_10e' ? 10 : request.preset === 'endgame_mf_5e' ? 5 : 2,
       required_voice_files: ['poe2lab_divine.mp3', 'poe2lab_mirror.mp3'],
-      filter_text: `# PoE2 Lab v3.2.2 Official Filter (${request.preset} / ${request.appearance.theme})\nShow # T0 Mirror & Divine\n    Class "Currency"\n    BaseType "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock"\n    SetFontSize 45\n    MinimapIcon 0 Red Star\n    PlayEffect Red\n    CustomAlertSoundOptional "poe2lab_divine.mp3" ${request.appearance.sound_volume}\n`,
+      filter_text: `# PoE2 Lab v3.2.3 Official Filter (${request.preset} / ${request.appearance.theme})\nShow # T0 Mirror & Divine\n    Class "Currency"\n    BaseType "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock"\n    SetFontSize 45\n    MinimapIcon 0 Red Star\n    PlayEffect Red\n    CustomAlertSoundOptional "poe2lab_divine.mp3" ${request.appearance.sound_volume}\n`,
     })),
 
   filterInstallToGame: async (params: {
@@ -1058,7 +1058,7 @@ export const api = {
       rule_count: 142,
       upgraded_count: 18,
       stripped_attribution: true,
-      filter_text: '# Imported & Cleaned by PoE2 Lab v3.2.2\nShow # Currency - Divine\n    Class "Currency"\n    BaseType "Divine Orb"\n    SetFontSize 45\n',
+      filter_text: '# Imported & Cleaned by PoE2 Lab v3.2.3\nShow # Currency - Divine\n    Class "Currency"\n    BaseType "Divine Orb"\n    SetFontSize 45\n',
       groups: [
         { name: '通货与高阶通货', rule_count: 24, enabled: true, rules: [{ index: 0, action: 'Show', comment: 'T0 魔镜 / 神圣石', enabled: true }, { index: 1, action: 'Show', comment: 'T1 破溃 / 完美工匠 / 剥离', enabled: true }] },
         { name: '先驱石板与引路石', rule_count: 31, enabled: true, rules: [{ index: 2, action: 'Show', comment: 'T15-T16 八词引路石', enabled: true }, { index: 3, action: 'Show', comment: '裂隙 / 祭祀 / 霸主石板', enabled: true }] },
@@ -1198,7 +1198,7 @@ export const api = {
     safeInvoke<any>('patch_get_presets', undefined, () => [
       { id: 'standard_full', name: '标准全能版（汉化 + 物价 + 玩法增强）', desc: '国际服一步到位首选：全套简体汉化、5档真彩色物价、8碑牌独立底材、9大终局QOL与图标翻新。' },
       { id: 'zh_only', name: '纯净汉化版（零改名）', desc: '仅安装干净的简体中文界面与翻译，不改动任何物品名与词缀提示。' },
-      { id: 'cn_zero_rename_v3', name: '国服零改名查价版', desc: '专为腾讯国服设计：不修改装备原名，Ctrl+D 查价 100% 精准，完整保留图标标价、8碑牌与仅染数值词缀！' },
+      { id: 'cn_zero_rename_v3', name: '国服零改名查价版', desc: '保留装备原名，支持图标标价和碑牌增强。装备词缀默认按类别整行染色，不加徽章。' },
     ]),
 
   patchScanLocal: (root: string) =>

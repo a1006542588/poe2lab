@@ -7,7 +7,14 @@ import { usePatchConfirmation } from '../../components/PatchConfirmation';
 import { LocalPatchPanel } from './LocalPatchPanel';
 import { ItemIconControls } from './ItemIconControls';
 import { amountText, itemAmount } from './iconPricing';
-import { affixLegend, gearTintEnabled, rollColors, tierLegend } from './affixColors';
+import { affixLegend, rollColors, tierLegend } from './affixColors';
+import { ALERTS, type CsdMode, patchBundleOptions, QOL_NINE_ITEMS } from './patchBundleOptions';
+
+const GEAR_EXAMPLES = [
+  { before: '物理伤害提高 ', number: '61', after: '%', color: 'rgb(255,159,85)' },
+  { before: '', number: '+45', after: ' 命中值', color: 'rgb(105,194,255)' },
+  { before: '属性需求降低 ', number: '15', after: '%', color: 'rgb(168,238,102)' },
+];
 
 const FIVE_PRICE_TIERS = [
   { key: 'low', label: '低阶', fallback: '#94A3B8' },
@@ -27,28 +34,6 @@ const PRICE_TEMPLATES = [
   { label: '精简 · 仅 D/E', style: 'markup', marker: '', min: 1, chaos: 0, zh: false,
     colors: ['#B4BCC7', '#91A6BE', '#9DBCE6', '#96D4FF', '#FFED98'] },
 ];
-
-const ALERTS = [
-  { key: 'enable_map_hazards', label: '☠ 地图危险', hint: '反伤、禁回复、禁偷取与降低最大抗性' },
-  { key: 'enable_negative_red_alerts', label: '☠ 负值预警', hint: '标注描述中明确的负值区间' },
-  { key: 'enable_sanctum_expedition_chest_monster', label: '⚠ 终局危险', hint: '试炼、探险、宝箱和怪物' },
-  { key: 'enable_reward_alerts', label: '★ 终局收益', hint: '祭祀、日志、试炼、精髓等收益词缀' },
-  { key: 'enable_foretold_bounty_alerts', label: '★ 预言悬赏', hint: '关注清单，非实时估价' },
-];
-
-const QOL_NINE_ITEMS = [
-  { key: 'enable_mappins_campaign_rewards', label: '剧情地图永久属性与天赋点奖励标记' },
-  { key: 'enable_vaal_temple_rooms_medallions', label: '瓦尔神庙房间与奖章高价值提示' },
-  { key: 'enable_chaos_trial_ultimatum', label: '混沌试炼 / 最后通牒高危词缀预警' },
-  { key: 'enable_high_value_chests', label: '终局高价值保险箱与异界特殊宝箱标注' },
-  { key: 'enable_sekhema_seven_blessings', label: '丝克玛圣所七大祝福与负增益红警' },
-  { key: 'enable_endgame_good_maps', label: '异界高密度优质图布局评级标识' },
-  { key: 'enable_sailing_20_islands', label: '航海 20 处传言 · 按地图识别目的地' },
-  { key: 'enable_npc_tags_and_talk', label: 'NPC 功能标签与快捷交互精简' },
-  { key: 'enable_short_commands_and_extras', label: '12 组快捷斜杠短指令与阿拉伯数字优化' },
-];
-
-const DEFAULT_QOL = Object.fromEntries(QOL_NINE_ITEMS.map(({ key }) => [key, true]));
 
 function previewFormattedTag(
   name: string,
@@ -97,7 +82,9 @@ export function PatchAffixTab() {
 
   const ppo: Record<string, any> = config?.price_patch_options || {};
   const palette = ppo.price_palette || {};
-  const qolPack = { ...DEFAULT_QOL, ...ppo.qol_config, ...ppo.qol_pack };
+  const bundle = patchBundleOptions(ppo, 'custom');
+  const { qol_config: qolPack, include_gear_t1_t3: gearTint, csd_palette: csdPalette,
+    custom_affix_rules: customRules, apply_icon_overhaul: enableIcons } = bundle;
   const pcc: Record<string, any> = {
     enable_d: true,
     enable_c: true,
@@ -114,14 +101,6 @@ export function PatchAffixTab() {
     ...ppo.price_currency_config,
     hide_1c: !!ppo.hide_1c,
   };
-  const csd = ppo.csd_config || {};
-  const gearTint = gearTintEnabled(ppo);
-  const csdPalette = ppo.csd_palette ?? csd.palette ?? 'native';
-  const rules = ppo.custom_affix_rules ?? csd.custom_affix_rules;
-  const customRules: any[] = Array.isArray(rules) ? rules : [];
-  const alertFlags = Object.fromEntries(ALERTS.map(({ key }) =>
-    [key, Boolean(ppo[key] ?? csd[key] ?? ppo.include_map_hazards ?? true)]));
-
   const realm = config?.realm === 'cn' ? 'cn' : 'global';
   const showRates = market?.realm === realm && hasRates(market);
   const { d2e = 0, d2c = 0 } = market || {};
@@ -129,7 +108,6 @@ export function PatchAffixTab() {
   const target = `${realm}:${activeGameDir}`;
   const { runPatch, stage, confirmation } = usePatchConfirmation(target);
   const enableZh = realm === 'global' && Boolean(ppo.include_global_zh ?? ppo.apply_zh_translation);
-  const enableIcons = Boolean(ppo.include_icon_overhaul ?? ppo.apply_icon_overhaul ?? true);
   const enablePrices = Boolean(ppo.custom_apply_price_labels ?? (!ppo.cn_zero_rename_v3 && (ppo.apply_price_labels ?? true)));
 
   const updatePpo = async (patch: Record<string, any>) => {
@@ -217,14 +195,10 @@ export function PatchAffixTab() {
     setPatchAlert(null);
     try {
       const options = {
-        ...ppo,
-        ...alertFlags,
+        ...bundle,
         apply_zh_translation: enableZh,
-        apply_icon_overhaul: enableIcons,
         apply_price_labels: enablePrices,
         cn_zero_rename_v3: !enablePrices,
-        apply_tablet_isolation: ppo.tablet_isolated_mode ?? true,
-        qol_config: qolPack,
         price_currency_config: pcc,
         style: pcc.style,
         price_tag_style: pcc.style,
@@ -529,19 +503,24 @@ export function PatchAffixTab() {
           <ToggleSwitch
             checked={gearTint}
             onChange={(v) => updatePpo({ include_gear_t1_t3: v })}
-            label="装备词缀数值染色"
-            hint={gearTint ? <>移速示例：{rollColors(csdPalette).map((color, i) =>
+            label="装备词缀染色"
+            hint={gearTint ? <>普通词缀按类别区分：{GEAR_EXAMPLES.map(({ before, number, after, color }) =>
+              <span key={color} style={{ color: bundle.csd_mode === 'value_only' ? undefined : color, marginRight: 8, whiteSpace: 'nowrap' }}>
+                {before}<span style={{ color }}>{number}</span>{after}
+              </span>
+            )}<br />高档移速示例：{rollColors(csdPalette).map((color, i) =>
               <span key={color} style={{ color, fontWeight: 600, marginRight: 6 }}>{35 - i * 5}%</span>
-            )}数值分档不代表实际阶级，按 Alt 核对。</> : '关闭常用装备词缀的数值分档，保留自定义染色和危险提示。'}
+            )}分档不代表实际阶级，按 Alt 核对。改动后需重新安装补丁。</> : '关闭装备分类染色和数值分档，保留自定义染色和危险提示。'}
           />
           <div class="field">
             <label class="field-label">词缀增强模式（CSD 引擎）</label>
-            <SegmentedControl<'value_only' | 'color_and_tag'>
-              value={(ppo.csd_mode ?? csd.mode) === 'value_only' ? 'value_only' : 'color_and_tag'}
+            <SegmentedControl<CsdMode>
+              value={bundle.csd_mode}
               onChange={(m) => updatePpo({ csd_mode: m })}
               options={[
                 { value: 'value_only', label: '仅染数值' },
-                { value: 'color_and_tag', label: '染色 + 提示徽章' },
+                { value: 'line_only', label: '整行染色' },
+                { value: 'color_and_tag', label: '整行 + 徽章' },
               ]}
             />
           </div>
@@ -575,7 +554,7 @@ export function PatchAffixTab() {
             hint="为高价值暗金装备同步写入实时价格标签，掉落一眼识别大货"
           />
           <ToggleSwitch
-            checked={Boolean(ppo.include_alt_colors ?? true)}
+            checked={bundle.include_alt_colors}
             onChange={(v) => updatePpo({ include_alt_colors: v })}
             label="Alt 详情 · 词缀来源染色"
             hint={<>{affixLegend.map(({ label, color }) =>
@@ -589,19 +568,35 @@ export function PatchAffixTab() {
             hint="放大首领、保险箱、裂隙、祭祀与炸坟图标及指示距离。"
           />
           <ToggleSwitch
-            checked={Boolean(ppo.tablet_isolated_mode ?? true)}
-            onChange={(v) => updatePpo({ tablet_isolated_mode: v })}
+            checked={bundle.apply_tablet_isolation}
+            onChange={(v) => updatePpo({ tablet_isolated_mode: v, apply_tablet_isolation: v })}
             label="8 类碑牌独立词缀标价"
             hint="魔法~稀有分别取中位数，单侧仅标该侧。* 表示样本少于 5，缺价仅标收益档。"
           />
           {ALERTS.map(({ key, label, hint }) => <ToggleSwitch key={key}
-            checked={alertFlags[key]} label={label} hint={hint}
+            checked={bundle[key]} label={label} hint={hint}
             onChange={v => updatePpo({ [key]: v })} />)}
         </section>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <section class="panel">
             <h3 class="panel-title">图标与界面</h3>
+            <ToggleSwitch
+              checked={bundle.include_expedition_runes}
+              onChange={v => updatePpo({ include_expedition_runes: v })}
+              label="航海符文图标（33 枚）"
+              hint="在符文条和配方书上显示中文简称。需重新安装补丁，「仅刷新物价」不生效。关闭只跳过本次写入，不单独还原旧图标。"
+            />
+            {bundle.include_expedition_runes && (
+              <SegmentedControl
+                value={bundle.expedition_rune_style}
+                onChange={style => updatePpo({ expedition_rune_style: style })}
+                options={[
+                  { value: 'banana_art', label: '精绘徽记 + 中文' },
+                  { value: 'classic_overlay', label: '原版符文 + 中文' },
+                ]}
+              />
+            )}
             <ItemIconControls key={target} enabled={enableIcons} options={ppo} save={updatePpo}
               market={showRates ? market : null} currency={pcc} />
             {realm === 'global' && (
@@ -627,7 +622,7 @@ export function PatchAffixTab() {
             <div class="panel-head">
               <div>
                 <h3 class="panel-title">自定义词缀染色清单（{customRules.length} 条）</h3>
-                <p class="panel-sub">按描述匹配，不限装备类别。门槛为首项数值，留空表示不限；徽章需开启「染色 + 提示徽章」。</p>
+                <p class="panel-sub">按描述匹配，不限装备类别。门槛为首项数值，留空表示不限；徽章需开启「整行 + 徽章」{realm === 'cn' && '，一键安装请选择「标准全能」'}。</p>
               </div>
               <button
                 type="button"
@@ -741,7 +736,7 @@ export function PatchAffixTab() {
             class={`notice ${patchAlert.kind === 'ok' ? 'notice-ok' : 'notice-danger'}`}
             style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
           >
-            <div>{patchAlert.detail}</div>
+            <div style={{ whiteSpace: 'pre-line' }}>{patchAlert.detail}</div>
             {patchAlert.suggestion && <div style={{ fontSize: 12, opacity: 0.9 }}>建议：{patchAlert.suggestion}</div>}
           </div>
         )}

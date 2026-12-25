@@ -882,6 +882,7 @@
   background: linear-gradient(180deg, rgba(74, 222, 128, 0.22) 0%, rgba(34, 197, 94, 0.16) 100%);
   color: #bbf7d0;
 }
+.mkt-act-primary:disabled { cursor: default; opacity: 0.6; }
 .mkt-act-subrow { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .mkt-act-sub {
   border: 1px solid var(--m-border-subtle);
