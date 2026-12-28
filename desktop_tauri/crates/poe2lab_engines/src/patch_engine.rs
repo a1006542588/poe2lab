@@ -199,6 +199,32 @@ impl BundleToolClient {
     where
         F: FnMut(PatchProgressEvent),
     {
+        self.extract_ext(out_dir, paths, from_live, false, on_progress)
+    }
+
+    pub fn extract_from_zh_base<F>(
+        &self,
+        out_dir: &Path,
+        paths: &[String],
+        on_progress: F,
+    ) -> Result<BundleToolResult, String>
+    where
+        F: FnMut(PatchProgressEvent),
+    {
+        self.extract_ext(out_dir, paths, false, true, on_progress)
+    }
+
+    fn extract_ext<F>(
+        &self,
+        out_dir: &Path,
+        paths: &[String],
+        from_live: bool,
+        from_zh_base: bool,
+        on_progress: F,
+    ) -> Result<BundleToolResult, String>
+    where
+        F: FnMut(PatchProgressEvent),
+    {
         fs::create_dir_all(out_dir).map_err(|e| format!("Create out_dir failed: {}", e))?;
         let pf = out_dir.join("_poe2lab_paths.json");
         let json = serde_json::to_string(paths).map_err(|e| e.to_string())?;
@@ -212,6 +238,8 @@ impl BundleToolClient {
         ];
         if from_live {
             args.push("--from-live".into());
+        } else if from_zh_base {
+            args.push("--from-zh-base".into());
         }
         self.run_subcommand("extract", &args, on_progress)
     }

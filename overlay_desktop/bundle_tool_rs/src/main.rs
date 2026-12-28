@@ -2516,6 +2516,8 @@ struct BackupManifest {
     // Dual-bundle Global ZH localization slot (100% backwards-compatible)
     #[serde(default)]
     zh_patched_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    zh_entries: BTreeMap<String, [u32; 2]>,
     #[serde(default)]
     zh_mode: String,
     #[serde(default)]
@@ -3039,6 +3041,11 @@ fn cmd_inspect(
     } else {
         0
     };
+    let has_zh_entries = has_zh_bundle
+        && manifest
+            .as_ref()
+            .map(|m| !m.zh_entries.is_empty())
+            .unwrap_or(false);
     let zh_keep_en_item_names = if has_zh_bundle {
         manifest.as_ref().map(|m| m.zh_keep_en_item_names).unwrap_or(false)
     } else {
@@ -3099,6 +3106,7 @@ fn cmd_inspect(
         "zh_font": zh_font,
         "zh_keep_en_item_names": zh_keep_en_item_names,
         "zh_patched_count": zh_patched_count,
+        "has_zh_entries": has_zh_entries,
         "patch_engine_version": patch_engine_version,
         "app_version": app_version,
         "glossary_sha256": glossary_sha256,
@@ -3168,25 +3176,103 @@ fn cmd_extract(
     skip_missing_bundles: bool,
     from_live: bool,
 ) -> Result<serde_json::Value, String> {
+    cmd_extract_ext(game_dir, backup_dir, out_dir, paths, skip_missing_bundles, from_live, false)
+}
+
+fn cmd_extract_ext(
+    game_dir: &Path,
+    backup_dir: &Path,
+    out_dir: &Path,
+    paths: &[String],
+    skip_missing_bundles: bool,
+    from_live: bool,
+    from_zh_base: bool,
+) -> Result<serde_json::Value, String> {
     let client = detect_client(game_dir)?;
-    let (pristine_bytes, from_backup) = if from_live {
-        (read_current_index_bytes(&client)?, false)
-    } else {
-        get_pristine_index_bytes(&client, backup_dir)?
-    };
     let norm_paths: Vec<String> = paths
         .iter()
         .map(|p| p.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase())
         .filter(|p| !p.is_empty())
         .collect();
-
-    // Streaming scan: drops compressed index bytes immediately & skips allocating 118 MB Vec<FileRec>!
-    let scan = scan_index_for_paths(pristine_bytes, &norm_paths)?;
     fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
 
-    let mut by_bundle: BTreeMap<u32, Vec<(String, u32, u32)>> = BTreeMap::new();
+    let mut extracted = Vec::new();
     let mut missing = Vec::new();
-    for norm in norm_paths {
+    let mut missing_bundles = Vec::new();
+    let mut missing_bundle_paths = Vec::new();
+    let mut orig_wanted = norm_paths.clone();
+    let mut used_zh_base = false;
+
+    if from_zh_base && !from_live {
+        let cur_idx_bytes = read_current_index_bytes(&client)?;
+        let header_scan = scan_index_for_paths(cur_idx_bytes, &[])?;
+        if let Some(zh_brec) = header_scan.bundles.iter().find(|b| is_zh_bundle(&b.name)) {
+            let m = load_manifest(backup_dir).ok_or_else(|| {
+                "[legacy_zh_no_entries] 检测到客户端已安装汉化但缺少 patch_state.json，请先重新安装汉化。".to_string()
+            })?;
+            if m.zh_entries.is_empty() {
+                return Err(
+                    "[legacy_zh_no_entries] 当前客户端汉化为旧版索引格式，需刷新一次汉化索引以支持无损重载功能补丁。".to_string(),
+                );
+            }
+            let mut zh_wanted: Vec<(String, u32, u32)> = Vec::new();
+            let mut rem: Vec<String> = Vec::new();
+            for p in &norm_paths {
+                if let Some(&[off, sz]) = m.zh_entries.get(p) {
+                    zh_wanted.push((p.clone(), off, sz));
+                } else {
+                    rem.push(p.clone());
+                }
+            }
+            if !zh_wanted.is_empty() {
+                let zh_bbytes = read_bundle_bytes(&client, &zh_brec.name)?;
+                let zh_raw = decompress_bundle_all_owned(zh_bbytes)?;
+                for (vpath, off, sz) in zh_wanted {
+                    let s = off as usize;
+                    let e = s.checked_add(sz as usize).ok_or("ZH entry offset overflow")?;
+                    if e > zh_raw.len() {
+                        return Err(format!("ZH bundle entry out of range for {}", vpath));
+                    }
+                    let content = &zh_raw[s..e];
+                    let out_file = out_dir.join(vpath.replace('/', std::path::MAIN_SEPARATOR_STR));
+                    atomic_write_file(&out_file, content)?;
+                    extracted.push(serde_json::json!({
+                        "virtual_path": vpath,
+                        "local_path": out_file.to_string_lossy(),
+                        "size": content.len(),
+                        "sha256": sha256_hex(content),
+                        "source": "zh_base",
+                    }));
+                }
+                used_zh_base = true;
+            }
+            orig_wanted = rem;
+        }
+    }
+
+    if orig_wanted.is_empty() {
+        return Ok(serde_json::json!({
+            "ok": true,
+            "from_pristine_backup": true,
+            "from_zh_base": used_zh_base,
+            "extracted": extracted,
+            "missing": missing,
+            "missing_bundles": missing_bundles,
+            "missing_bundle_paths": missing_bundle_paths,
+        }));
+    }
+
+    let (pristine_bytes, from_backup) = if from_live {
+        (read_current_index_bytes(&client)?, false)
+    } else {
+        get_pristine_index_bytes(&client, backup_dir)?
+    };
+
+    // Streaming scan: drops compressed index bytes immediately & skips allocating 118 MB Vec<FileRec>!
+    let scan = scan_index_for_paths(pristine_bytes, &orig_wanted)?;
+
+    let mut by_bundle: BTreeMap<u32, Vec<(String, u32, u32)>> = BTreeMap::new();
+    for norm in orig_wanted {
         let h = hash_vpath_with_algo(&norm, scan.use_murmur);
         if let Some(fr) = scan.matched.get(&h) {
             by_bundle
@@ -3198,9 +3284,6 @@ fn cmd_extract(
         }
     }
 
-    let mut extracted = Vec::new();
-    let mut missing_bundles = Vec::new();
-    let mut missing_bundle_paths = Vec::new();
     let mut ggpk_cache: Option<GgpkArchive> = None;
     let mut extractor = new_boxed_extractor();
 
@@ -3245,6 +3328,7 @@ fn cmd_extract(
     Ok(serde_json::json!({
         "ok": true,
         "from_pristine_backup": from_backup,
+        "from_zh_base": used_zh_base,
         "extracted": extracted,
         "missing": missing,
         "missing_bundles": missing_bundles,
@@ -3421,17 +3505,39 @@ fn cmd_apply(
                     HashSet::new()
                 };
                 let mut dropped_vanilla: Vec<String> = Vec::new();
+                let mut dropped_zh: Vec<(String, u32, u32)> = Vec::new();
                 let mut dropped_new_hashes: HashSet<u64> = HashSet::new();
                 for prev in &existing_m.patched_files {
                     let norm = normalize_vpath(prev);
                     if !staged_set.contains(norm.as_str()) {
                         if zh_set.contains(&norm) {
+                            if let Some(&[off, sz]) = existing_m.zh_entries.get(&norm) {
+                                dropped_zh.push((norm, off, sz));
+                                continue;
+                            }
                             return Err("Client already has both ZH and Price bundles active and a previously overridden ZH file would be dropped; run apply-global-zh first before apply --preserve-zh, or use apply --merge.".into());
                         }
                         if is_allowed_new_vpath(&norm) {
                             dropped_new_hashes.insert(cur_idx.hash_path(&norm));
                         } else {
                             dropped_vanilla.push(norm);
+                        }
+                    }
+                }
+                if !dropped_zh.is_empty() {
+                    let zh_bidx = cur_idx
+                        .bundles
+                        .iter()
+                        .position(|b| is_zh_bundle(&b.name))
+                        .ok_or_else(|| "Active ZH bundle missing while restoring dropped price-overridden ZH files.".to_string())?
+                        as u32;
+                    let drop_zh_hashes: Vec<u64> = dropped_zh.iter().map(|(p, _, _)| cur_idx.hash_path(p)).collect();
+                    let cur_pos = cur_idx.find_file_indices_batch(&drop_zh_hashes);
+                    for ((_, off, sz), h) in dropped_zh.into_iter().zip(drop_zh_hashes.into_iter()) {
+                        if let Some(&ci) = cur_pos.get(&h) {
+                            cur_idx.files[ci].bundle_index = zh_bidx;
+                            cur_idx.files[ci].offset = off;
+                            cur_idx.files[ci].size = sz;
                         }
                     }
                 }
@@ -3662,6 +3768,7 @@ fn cmd_apply(
     }
     if !keep_zh_manifest {
         manifest.zh_patched_files.clear();
+        manifest.zh_entries.clear();
         manifest.zh_mode.clear();
         manifest.zh_slot.clear();
         manifest.zh_font.clear();
@@ -3841,6 +3948,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
             m.patched_index_sha256.clear();
             m.patched_files.clear();
             m.zh_patched_files.clear();
+            m.zh_entries.clear();
             m.zh_mode.clear();
             m.zh_slot.clear();
             m.zh_font.clear();
@@ -3925,6 +4033,7 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
         m.patched_index_sha256.clear();
         m.patched_files.clear();
         m.zh_patched_files.clear();
+        m.zh_entries.clear();
         m.zh_mode.clear();
         m.zh_slot.clear();
         m.zh_font.clear();
@@ -3950,6 +4059,281 @@ fn cmd_restore(game_dir: &Path, backup_dir: &Path, force: bool) -> Result<serde_
         "restored": true,
         "orig_index_sha256": orig_sha,
         "message": "已 100% 无损还原原始游戏索引并清理补丁文件！",
+    }))
+}
+
+/// Remove ONLY the `poe2lab/price_patch` functional slot while keeping `zh_patch` and `vfx_patch` 100% intact.
+fn cmd_restore_price(
+    game_dir: &Path,
+    backup_dir: &Path,
+    expected_sha: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let client = detect_client(game_dir)?;
+    let cur_idx_bytes = read_current_index_bytes(&client)?;
+    let cur_idx_sha = sha256_hex(&cur_idx_bytes);
+    if let Some(exp) = expected_sha.filter(|s| !s.is_empty()) {
+        if !cur_idx_sha.eq_ignore_ascii_case(exp) {
+            return Err(format!(
+                "[index_changed_after_extract] 检测到卸载期间游戏索引已变化（{} -> {}），已安全中止。",
+                &exp[..exp.len().min(12)],
+                &cur_idx_sha[..cur_idx_sha.len().min(12)]
+            ));
+        }
+    }
+    let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    drop(cur_idx_bytes);
+    if cur_idx.bundles.iter().any(|b| b.name == install::LAYER) {
+        return Err("检测到独立叠加层，请先使用「撤销上次安装」。".into());
+    }
+    let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
+    let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
+    let cur_has_vfx = cur_idx.bundles.iter().any(|b| is_vfx_bundle(&b.name));
+    if !cur_has_price {
+        return Ok(serde_json::json!({
+            "ok": true,
+            "already_removed": true,
+            "preserved_zh": cur_has_zh,
+            "preserved_vfx": cur_has_vfx,
+            "message": "客户端当前未安装功能补丁，无需卸载。",
+        }));
+    }
+    if !cur_has_zh && !cur_has_vfx {
+        drop(cur_idx);
+        let mut res = cmd_restore(game_dir, backup_dir, false)?;
+        if let Some(obj) = res.as_object_mut() {
+            obj.insert("slot_removed".into(), serde_json::json!("price"));
+            obj.insert("preserved_zh".into(), serde_json::json!(false));
+            obj.insert("preserved_vfx".into(), serde_json::json!(false));
+            obj.insert("message".into(), serde_json::json!("已无损卸载功能补丁并还原至原版客户端！"));
+        }
+        return Ok(res);
+    }
+
+    let existing_m = load_manifest(backup_dir)
+        .ok_or_else(|| "缺少 patch_state.json 备份清单，无法安全单独卸载功能补丁。".to_string())?;
+    let bak_idx_path = backup_dir.join("orig_index.bin");
+    if !bak_idx_path.is_file() {
+        return Err("缺少 orig_index.bin 原版备份，无法单独卸载功能补丁。".into());
+    }
+    let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+    if !existing_m.orig_index_sha256.is_empty() && sha256_hex(&orig_bytes) != existing_m.orig_index_sha256 {
+        return Err("orig_index.bin 原版备份 SHA-256 校验不一致，已中止卸载。".into());
+    }
+
+    // Restore any price-overridden ZH files directly back to zh_patch before stripping remaining price files back to orig!
+    let mut restored_to_zh = 0usize;
+    if cur_has_zh {
+        let zh_bidx = cur_idx
+            .bundles
+            .iter()
+            .position(|b| is_zh_bundle(&b.name))
+            .ok_or_else(|| "找不到已安装的汉化槽位。".to_string())? as u32;
+        let price_bidx = cur_idx
+            .bundles
+            .iter()
+            .position(|b| is_price_bundle(&b.name))
+            .ok_or_else(|| "找不到功能补丁槽位。".to_string())? as u32;
+        let mut zh_hash_map: HashMap<u64, [u32; 2]> = HashMap::with_capacity(existing_m.zh_entries.len());
+        for (vp, &span) in &existing_m.zh_entries {
+            zh_hash_map.insert(cur_idx.hash_path(vp), span);
+        }
+        let zh_set: HashSet<String> = existing_m.zh_patched_files.iter().map(|p| normalize_vpath(p)).collect();
+        for prev in &existing_m.patched_files {
+            let norm = normalize_vpath(prev);
+            if zh_set.contains(&norm) && !existing_m.zh_entries.contains_key(&norm) {
+                return Err("[legacy_zh_no_entries] 当前汉化为旧版索引，请先刷新一次汉化，或使用「一键还原原版」后单独重装汉化。".into());
+            }
+        }
+        for f in &mut cur_idx.files {
+            if f.bundle_index == price_bidx {
+                if let Some(&[off, sz]) = zh_hash_map.get(&f.path_hash) {
+                    f.bundle_index = zh_bidx;
+                    f.offset = off;
+                    f.size = sz;
+                    restored_to_zh += 1;
+                }
+            }
+        }
+    }
+
+    let restored_to_orig = cur_idx.strip_bundle_slot_to_orig(orig_bytes, is_price_bundle)?;
+    let new_idx_bytes = cur_idx.serialize()?;
+    drop(cur_idx);
+    let new_sha = sha256_hex(&new_idx_bytes);
+
+    let mut manifest = existing_m;
+    manifest.patched_files.clear();
+    manifest.imported_files.clear();
+    manifest.patched_index_sha256 = new_sha.clone();
+
+    let rewind = if !cur_has_vfx && cur_has_zh && manifest.ggpk_zh_base_root_offset > 0 && manifest.ggpk_zh_base_file_size > 0 {
+        Some(install::Rewind::Localized)
+    } else {
+        None
+    };
+    let journal = install::Journal::begin(&client, backup_dir, &cur_idx_sha, &new_sha, false, rewind)?;
+    match &client {
+        ClientKind::Bundles2(b2_dir) => {
+            atomic_write_file(&b2_dir.join("_.index.bin"), &new_idx_bytes)?;
+            remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
+        }
+        ClientKind::Ggpk(ggpk_path) => {
+            let mut g = GgpkArchive::open(ggpk_path, true)?;
+            let preserve_hashes = GgpkOrigHashes::from_manifest(&manifest)
+                .unwrap_or(g.read_tree_hashes_at(if manifest.ggpk_orig_root_offset > 0 {
+                    manifest.ggpk_orig_root_offset
+                } else {
+                    g.root_dir_offset
+                })?);
+            let legacy_fname = format!("{}.bundle.bin", LEGACY_CUSTOM_BUNDLE_REL_GGPK);
+            g.remove_bundle_and_update_index(
+                CUSTOM_BUNDLE_REL_GGPK,
+                &legacy_fname,
+                &new_idx_bytes,
+                &preserve_hashes,
+            )?;
+        }
+    }
+    let check_bytes = read_current_index_bytes(&client)?;
+    if sha256_hex(&check_bytes) != new_sha {
+        return Err("卸载功能补丁后索引回读校验不一致。".into());
+    }
+    save_manifest(backup_dir, &manifest)?;
+    journal.commit()?;
+
+    Ok(serde_json::json!({
+        "ok": true,
+        "slot_removed": "price",
+        "preserved_zh": cur_has_zh,
+        "preserved_vfx": cur_has_vfx,
+        "restored_to_zh": restored_to_zh,
+        "restored_to_orig": restored_to_orig,
+        "patched_index_sha256": new_sha,
+        "message": format!(
+            "已单独卸载功能补丁（恢复汉化引用 {} 项 · 还原原版 {} 项），{}完整保留！",
+            restored_to_zh,
+            restored_to_orig,
+            if cur_has_zh { "国际服简体汉化层已" } else { "其余独立补丁层已" }
+        ),
+    }))
+}
+
+/// Remove ONLY the `poe2lab/zh_patch` localization slot (optionally with `price_patch`), preserving `vfx_patch`.
+fn cmd_restore_zh(
+    game_dir: &Path,
+    backup_dir: &Path,
+    with_price: bool,
+    expected_sha: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let client = detect_client(game_dir)?;
+    let cur_idx_bytes = read_current_index_bytes(&client)?;
+    let cur_idx_sha = sha256_hex(&cur_idx_bytes);
+    if let Some(exp) = expected_sha.filter(|s| !s.is_empty()) {
+        if !cur_idx_sha.eq_ignore_ascii_case(exp) {
+            return Err(format!(
+                "[index_changed_after_extract] 检测到卸载期间游戏索引已变化（{} -> {}），已安全中止。",
+                &exp[..exp.len().min(12)],
+                &cur_idx_sha[..cur_idx_sha.len().min(12)]
+            ));
+        }
+    }
+    let mut cur_idx = BundleIndex::parse(&cur_idx_bytes)?;
+    drop(cur_idx_bytes);
+    if cur_idx.bundles.iter().any(|b| b.name == install::LAYER) {
+        return Err("检测到独立叠加层，请先使用「撤销上次安装」。".into());
+    }
+    let cur_has_price = cur_idx.bundles.iter().any(|b| is_price_bundle(&b.name));
+    let cur_has_zh = cur_idx.bundles.iter().any(|b| is_zh_bundle(&b.name));
+    let cur_has_vfx = cur_idx.bundles.iter().any(|b| is_vfx_bundle(&b.name));
+    if !cur_has_zh {
+        return Ok(serde_json::json!({
+            "ok": true,
+            "already_removed": true,
+            "preserved_price": cur_has_price,
+            "preserved_vfx": cur_has_vfx,
+            "message": "客户端当前未安装国际服汉化补丁，无需卸载。",
+        }));
+    }
+    if cur_has_price && !with_price {
+        return Err("当前已同时安装功能补丁（基于汉化语言槽构建）。请先单独卸载功能补丁，或使用 --with-price 一并卸载。".into());
+    }
+    if !cur_has_vfx {
+        drop(cur_idx);
+        let mut res = cmd_restore(game_dir, backup_dir, false)?;
+        if let Some(obj) = res.as_object_mut() {
+            obj.insert("slot_removed".into(), serde_json::json!(if cur_has_price { "zh+price" } else { "zh" }));
+            obj.insert("preserved_vfx".into(), serde_json::json!(false));
+            obj.insert("message".into(), serde_json::json!("已无损卸载国际服汉化补丁并恢复英文原版！"));
+        }
+        return Ok(res);
+    }
+
+    let existing_m = load_manifest(backup_dir)
+        .ok_or_else(|| "缺少 patch_state.json 备份清单，无法单独卸载汉化补丁。".to_string())?;
+    let bak_idx_path = backup_dir.join("orig_index.bin");
+    let orig_bytes = fs::read(&bak_idx_path).map_err(|e| e.to_string())?;
+    if !existing_m.orig_index_sha256.is_empty() && sha256_hex(&orig_bytes) != existing_m.orig_index_sha256 {
+        return Err("orig_index.bin 原版备份 SHA-256 校验不一致，已中止卸载。".into());
+    }
+    if cur_has_price && with_price {
+        cur_idx.strip_bundle_slot_to_orig(orig_bytes.clone(), is_price_bundle)?;
+    }
+    let restored_zh = cur_idx.strip_bundle_slot_to_orig(orig_bytes, is_zh_bundle)?;
+    let new_idx_bytes = cur_idx.serialize()?;
+    drop(cur_idx);
+    let new_sha = sha256_hex(&new_idx_bytes);
+
+    let mut manifest = existing_m;
+    manifest.zh_patched_files.clear();
+    manifest.zh_entries.clear();
+    manifest.zh_mode.clear();
+    manifest.zh_slot.clear();
+    manifest.zh_font.clear();
+    manifest.zh_keep_en_item_names = false;
+    manifest.ggpk_zh_base_root_offset = 0;
+    manifest.ggpk_zh_base_file_size = 0;
+    manifest.ggpk_zh_base_index_sha256.clear();
+    if cur_has_price && with_price {
+        manifest.patched_files.clear();
+        manifest.imported_files.clear();
+    }
+    manifest.patched_index_sha256 = new_sha.clone();
+
+    let journal = install::Journal::begin(&client, backup_dir, &cur_idx_sha, &new_sha, false, None)?;
+    match &client {
+        ClientKind::Bundles2(b2_dir) => {
+            atomic_write_file(&b2_dir.join("_.index.bin"), &new_idx_bytes)?;
+            remove_bundles2_custom_file(b2_dir, ZH_BUNDLE_REL_BUNDLES2);
+            if cur_has_price && with_price {
+                remove_bundles2_custom_file(b2_dir, CUSTOM_BUNDLE_REL_BUNDLES2);
+            }
+        }
+        ClientKind::Ggpk(ggpk_path) => {
+            let mut g = GgpkArchive::open(ggpk_path, true)?;
+            let preserve_hashes = GgpkOrigHashes::from_manifest(&manifest)
+                .unwrap_or(g.read_tree_hashes_at(if manifest.ggpk_orig_root_offset > 0 {
+                    manifest.ggpk_orig_root_offset
+                } else {
+                    g.root_dir_offset
+                })?);
+            let legacy_zh = format!("{}.bundle.bin", LEGACY_ZH_BUNDLE_REL_GGPK);
+            g.remove_bundle_and_update_index(ZH_BUNDLE_REL_GGPK, &legacy_zh, &new_idx_bytes, &preserve_hashes)?;
+        }
+    }
+    let check_bytes = read_current_index_bytes(&client)?;
+    if sha256_hex(&check_bytes) != new_sha {
+        return Err("卸载汉化后索引回读校验不一致。".into());
+    }
+    save_manifest(backup_dir, &manifest)?;
+    journal.commit()?;
+
+    Ok(serde_json::json!({
+        "ok": true,
+        "slot_removed": if cur_has_price && with_price { "zh+price" } else { "zh" },
+        "preserved_vfx": true,
+        "restored_zh_files": restored_zh,
+        "patched_index_sha256": new_sha,
+        "message": format!("已卸载国际服汉化层（还原 {} 项），技能特效层保持完好！", restored_zh),
     }))
 }
 
@@ -4500,6 +4884,7 @@ fn cmd_apply_vfx(
     }
     if !keep_zh {
         manifest.zh_patched_files.clear();
+        manifest.zh_entries.clear();
         manifest.zh_mode.clear();
         manifest.zh_slot.clear();
         manifest.zh_font.clear();
@@ -4825,6 +5210,14 @@ struct RawGlossaryJson {
     exact_en_words: HashMap<String, String>,
     #[serde(default)]
     exact_en_passives: HashMap<String, String>,
+    #[serde(default)]
+    exact_en_mods: HashMap<String, String>,
+    #[serde(default)]
+    exact_en_keywords: HashMap<String, String>,
+    #[serde(default)]
+    exact_en_clientstrings: HashMap<String, String>,
+    #[serde(default)]
+    csd_sc_overrides: HashMap<String, Vec<String>>,
 }
 
 struct Glossary {
@@ -4836,6 +5229,10 @@ struct Glossary {
     exact_en_classes: HashMap<String, String>,
     exact_en_words: HashMap<String, String>,
     exact_en_passives: HashMap<String, String>,
+    exact_en_mods: HashMap<String, String>,
+    exact_en_keywords: HashMap<String, String>,
+    exact_en_clientstrings: HashMap<String, String>,
+    csd_sc_overrides: HashMap<String, Vec<String>>,
 }
 
 impl Glossary {
@@ -4923,6 +5320,14 @@ impl Glossary {
             out
         };
 
+        let mut csd_sc_overrides = HashMap::with_capacity(raw.csd_sc_overrides.len());
+        for (k, lines) in raw.csd_sc_overrides {
+            let nk = k.trim().to_ascii_lowercase();
+            if !nk.is_empty() && lines.len() >= 2 {
+                csd_sc_overrides.insert(nk, lines);
+            }
+        }
+
         Ok(Glossary {
             bmp_char_map,
             extra_char_map,
@@ -4932,7 +5337,25 @@ impl Glossary {
             exact_en_classes: norm_exact(raw.exact_en_classes),
             exact_en_words: norm_exact(raw.exact_en_words),
             exact_en_passives: norm_exact(raw.exact_en_passives),
+            exact_en_mods: norm_exact(raw.exact_en_mods),
+            exact_en_keywords: norm_exact(raw.exact_en_keywords),
+            exact_en_clientstrings: norm_exact(raw.exact_en_clientstrings),
+            csd_sc_overrides,
         })
+    }
+
+    fn lookup_csd_sc_override(&self, vpath_lower: &str, stat_key: &str) -> Option<&[String]> {
+        if self.csd_sc_overrides.is_empty() || stat_key.is_empty() {
+            return None;
+        }
+        let sk_low = stat_key.to_ascii_lowercase();
+        if !vpath_lower.is_empty() {
+            let composite = format!("{}|{}", vpath_lower, sk_low);
+            if let Some(lines) = self.csd_sc_overrides.get(&composite) {
+                return Some(lines.as_slice());
+            }
+        }
+        self.csd_sc_overrides.get(&sk_low).map(|v| v.as_slice())
     }
 
     #[inline]
@@ -5432,7 +5855,35 @@ fn trim_trailing_blank_lines<'a>(lines: &'a [String]) -> &'a [String] {
     &lines[..end]
 }
 
+fn section_has_cjk(body: &[String]) -> bool {
+    body.iter().any(|l| has_cjk(l))
+}
+
+fn extract_csd_stat_key(prefix_lines: &[String]) -> Option<String> {
+    let line = prefix_lines
+        .iter()
+        .skip(1)
+        .map(|l| l.trim())
+        .find(|l| !l.is_empty())?;
+    let mut it = line.split_whitespace();
+    let cnt = it.next()?.parse::<usize>().ok()?;
+    let ids: Vec<&str> = it.collect();
+    if cnt > 0 && ids.len() == cnt {
+        Some(ids.join(" "))
+    } else {
+        None
+    }
+}
+
 fn patch_csd_for_zh_cn(
+    raw: &[u8],
+    glossary: &Glossary,
+) -> Result<(Option<Vec<u8>>, CsdPatchStats), String> {
+    patch_csd_for_zh_cn_for_path("", raw, glossary)
+}
+
+fn patch_csd_for_zh_cn_for_path(
+    vpath_lower: &str,
     raw: &[u8],
     glossary: &Glossary,
 ) -> Result<(Option<Vec<u8>>, CsdPatchStats), String> {
@@ -5504,36 +5955,80 @@ fn patch_csd_for_zh_cn(
                 sections.push(sec);
             }
 
+            let stat_key = extract_csd_stat_key(&prefix_lines);
+            let sc_override = stat_key
+                .as_deref()
+                .and_then(|sk| glossary.lookup_csd_sc_override(vpath_lower, sk));
             let tc_pos = sections.iter().position(|s| s.lang == "Traditional Chinese");
             let sc_pos = sections.iter().position(|s| s.lang == "Simplified Chinese");
 
             match (tc_pos, sc_pos) {
                 (Some(ti), Some(si)) => {
-                    let sc_trimmed = trim_trailing_blank_lines(&sections[si].body).to_vec();
+                    let sc_trimmed = trim_trailing_blank_lines(&sections[si].body);
                     let tc_trailing_blanks = sections[ti].body.len()
                         - trim_trailing_blank_lines(&sections[ti].body).len();
-                    let mut new_tc_body = sc_trimmed;
-                    for _ in 0..tc_trailing_blanks {
-                        new_tc_body.push(String::new());
-                    }
-                    if sections[ti].body != new_tc_body {
-                        sections[ti].body = new_tc_body;
-                        any_changed = true;
-                    }
-                    stats.copied_sc += 1;
-                }
-                (Some(ti), None) => {
-                    let mut block_changed = false;
-                    for ln in &mut sections[ti].body {
-                        let conv = glossary.convert_csd_line(ln);
-                        if conv != *ln {
-                            *ln = conv;
-                            block_changed = true;
+                    let best_body: Option<Vec<String>> = if let Some(ov) = sc_override {
+                        if ov.len() > sc_trimmed.len() || !section_has_cjk(sc_trimmed) {
+                            Some(ov.to_vec())
+                        } else {
+                            Some(sc_trimmed.to_vec())
+                        }
+                    } else if section_has_cjk(sc_trimmed) || !section_has_cjk(&sections[ti].body) {
+                        Some(sc_trimmed.to_vec())
+                    } else {
+                        // Guard: never overwrite valid CJK TC with an empty/English SC section!
+                        None
+                    };
+                    if let Some(mut new_tc_body) = best_body {
+                        for _ in 0..tc_trailing_blanks {
+                            new_tc_body.push(String::new());
+                        }
+                        if sections[ti].body != new_tc_body {
+                            sections[ti].body = new_tc_body;
+                            any_changed = true;
+                        }
+                        stats.copied_sc += 1;
+                    } else {
+                        let mut block_changed = false;
+                        for ln in &mut sections[ti].body {
+                            let conv = glossary.convert_csd_line(ln);
+                            if conv != *ln {
+                                *ln = conv;
+                                block_changed = true;
+                            }
+                        }
+                        if block_changed {
+                            any_changed = true;
+                            stats.converted_tc += 1;
                         }
                     }
-                    if block_changed {
-                        any_changed = true;
-                        stats.converted_tc += 1;
+                }
+                (Some(ti), None) => {
+                    if let Some(ov) = sc_override {
+                        let tc_trailing_blanks = sections[ti].body.len()
+                            - trim_trailing_blank_lines(&sections[ti].body).len();
+                        let mut new_tc_body = ov.to_vec();
+                        for _ in 0..tc_trailing_blanks {
+                            new_tc_body.push(String::new());
+                        }
+                        if sections[ti].body != new_tc_body {
+                            sections[ti].body = new_tc_body;
+                            any_changed = true;
+                        }
+                        stats.copied_sc += 1;
+                    } else {
+                        let mut block_changed = false;
+                        for ln in &mut sections[ti].body {
+                            let conv = glossary.convert_csd_line(ln);
+                            if conv != *ln {
+                                *ln = conv;
+                                block_changed = true;
+                            }
+                        }
+                        if block_changed {
+                            any_changed = true;
+                            stats.converted_tc += 1;
+                        }
                     }
                 }
                 (None, Some(si)) => {
@@ -5543,7 +6038,11 @@ fn patch_csd_for_zh_cn(
                         - sections[si].header_line.trim_start().len();
                     let indent = &sections[si].header_line[..indent_len];
                     let tc_header = format!("{}lang \"Traditional Chinese\"", indent);
-                    let tc_body = trim_trailing_blank_lines(&sections[si].body).to_vec();
+                    let sc_trimmed = trim_trailing_blank_lines(&sections[si].body);
+                    let tc_body = match sc_override {
+                        Some(ov) if ov.len() > sc_trimmed.len() || !section_has_cjk(sc_trimmed) => ov.to_vec(),
+                        _ => sc_trimmed.to_vec(),
+                    };
                     sections.insert(
                         si + 1,
                         LangSec {
@@ -5555,7 +6054,25 @@ fn patch_csd_for_zh_cn(
                     any_changed = true;
                     stats.appended_tc += 1;
                 }
-                (None, None) => {}
+                (None, None) => {
+                    if let Some(ov) = sc_override {
+                        let indent = sections
+                            .first()
+                            .map(|s| {
+                                let il = s.header_line.len() - s.header_line.trim_start().len();
+                                &s.header_line[..il]
+                            })
+                            .unwrap_or("\t");
+                        let tc_header = format!("{}lang \"Traditional Chinese\"", indent);
+                        sections.push(LangSec {
+                            lang: "Traditional Chinese".to_string(),
+                            header_line: tc_header,
+                            body: ov.to_vec(),
+                        });
+                        any_changed = true;
+                        stats.appended_tc += 1;
+                    }
+                }
             }
 
             out_lines.extend(prefix_lines);
@@ -6100,18 +6617,22 @@ fn convert_dat_cell(
     tc_str: &str,
     exact_map: Option<&HashMap<String, String>>,
     require_tc_cjk_for_exact: bool,
+    allow_rich_exact: bool,
     glossary: &Glossary,
 ) -> (String, bool) {
     if let (Some(emap), Some(es)) = (exact_map, en_str) {
         let trimmed = es.trim();
+        let untranslated_en = !has_cjk(tc_str)
+            && tc_str.trim().eq_ignore_ascii_case(trimmed)
+            && !trimmed.contains('_')
+            && trimmed.len() >= 4;
         let tc_qualifies = if require_tc_cjk_for_exact {
-            has_cjk(tc_str)
+            has_cjk(tc_str) || untranslated_en
         } else {
-            has_cjk(tc_str) || tc_str != es
+            has_cjk(tc_str) || tc_str != es || untranslated_en
         };
         if !trimmed.is_empty()
-            && !trimmed.contains('\n')
-            && !trimmed.contains("{0}")
+            && (allow_rich_exact || (!trimmed.contains('\n') && !trimmed.contains("{0}")))
             && tc_qualifies
         {
             let key = trimmed.to_ascii_lowercase();
@@ -6143,13 +6664,16 @@ fn patch_datc64_for_zh_cn(
         return Ok((None, DatPatchStats::default()));
     }
 
-    let (exact_map, require_tc_cjk_for_exact): (Option<&HashMap<String, String>>, bool) =
+    let (exact_map, require_tc_cjk_for_exact, allow_rich_exact): (Option<&HashMap<String, String>>, bool, bool) =
         match fname_lower {
-            "baseitemtypes.datc64" => (Some(&glossary.exact_en_basetypes), false),
-            "itemclasses.datc64" => (Some(&glossary.exact_en_classes), false),
-            "words.datc64" => (Some(&glossary.exact_en_words), true),
-            "passiveskills.datc64" => (Some(&glossary.exact_en_passives), false),
-            _ => (None, false),
+            "baseitemtypes.datc64" => (Some(&glossary.exact_en_basetypes), false, false),
+            "itemclasses.datc64" => (Some(&glossary.exact_en_classes), false, false),
+            "words.datc64" => (Some(&glossary.exact_en_words), true, false),
+            "passiveskills.datc64" => (Some(&glossary.exact_en_passives), false, false),
+            "mods.datc64" => (Some(&glossary.exact_en_mods), true, false),
+            "keywordpopups.datc64" => (Some(&glossary.exact_en_keywords), false, true),
+            "clientstrings.datc64" => (Some(&glossary.exact_en_clientstrings), false, true),
+            _ => (None, false, false),
         };
 
     let mut new_fixed = tc.fixed_rows.to_vec();
@@ -6178,6 +6702,7 @@ fn patch_datc64_for_zh_cn(
                 &tc_str,
                 exact_map,
                 require_tc_cjk_for_exact,
+                allow_rich_exact,
                 glossary,
             );
             if converted != tc_str {
@@ -6231,6 +6756,7 @@ fn patch_datc64_for_zh_cn(
                     &tc_str,
                     exact_map,
                     require_tc_cjk_for_exact,
+                    allow_rich_exact,
                     glossary,
                 );
                 if converted != tc_str {
@@ -6643,7 +7169,7 @@ fn cmd_apply_global_zh(
             let gl = glossary.as_ref().unwrap();
             if vpath.starts_with("data/statdescriptions/") && vpath.ends_with(".csd") {
                 csd_files_scanned += 1;
-                let (opt_new, st) = patch_csd_for_zh_cn(&content, gl)?;
+                let (opt_new, st) = patch_csd_for_zh_cn_for_path(&vpath, &content, gl)?;
                 csd_blocks_copied_sc += st.copied_sc;
                 csd_blocks_converted_tc += st.converted_tc;
                 csd_blocks_appended_tc += st.appended_tc;
@@ -6823,6 +7349,7 @@ fn cmd_apply_global_zh(
     manifest.patched_index_sha256 = patched_sha.clone();
     manifest.patched_files.clear(); // price slot is not in this index yet
     manifest.zh_patched_files = placements.iter().map(|p| p.0.clone()).collect();
+    manifest.zh_entries = placements.iter().map(|p| (p.0.clone(), [p.2, p.3])).collect();
     manifest.zh_mode = mode.to_string();
     manifest.zh_slot = slot.to_string();
     manifest.zh_font = font.to_string();
@@ -8414,7 +8941,8 @@ fn run() -> Result<serde_json::Value, String> {
             }
             let skip_missing = has_flag(&args, "--skip-missing-bundles");
             let from_live = has_flag(&args, "--from-live");
-            cmd_extract(&game_dir, &backup_dir, &out_dir, &paths, skip_missing, from_live)
+            let from_zh_base = has_flag(&args, "--from-zh-base");
+            cmd_extract_ext(&game_dir, &backup_dir, &out_dir, &paths, skip_missing, from_live, from_zh_base)
         }
         "apply" => {
             let stage_dir = PathBuf::from(parse_arg(&args, "--stage-dir").ok_or("Missing --stage-dir <dir>")?);
@@ -8547,6 +9075,15 @@ fn run() -> Result<serde_json::Value, String> {
             } else {
                 cmd_restore(&game_dir, &backup_dir, has_flag(&args, "--force"))
             }
+        }
+        "restore-price" => {
+            let expected_sha = parse_arg(&args, "--expected-index-sha");
+            cmd_restore_price(&game_dir, &backup_dir, expected_sha.as_deref())
+        }
+        "restore-zh" => {
+            let with_price = has_flag(&args, "--with-price");
+            let expected_sha = parse_arg(&args, "--expected-index-sha");
+            cmd_restore_zh(&game_dir, &backup_dir, with_price, expected_sha.as_deref())
         }
         _ => Err(format!("Unknown subcommand: {}", cmd)),
     }
@@ -10348,6 +10885,314 @@ mod tests {
         let (cxml, _) = detect_and_decode_text(&fs::read(out_dir.join("metadata/ui/uisettings.console.xml")).unwrap()).unwrap();
         assert!(cxml.contains("FZFWZhuZiAOldMinchoD_POE2 D"));
         assert!(!cxml.contains("typeface=\"Fontin\""));
+
+        let _ = fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn test_zh_csd_overrides_and_untranslated_en_dats() {
+        let base_tmp = env::temp_dir().join(format!(
+            "poe2lab_zh_ov_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&base_tmp).unwrap();
+        let gl_path = base_tmp.join("gl.json");
+        let gl_json = serde_json::json!({
+            "char_map": {"傷": "伤", "害": "害", "體": "体"},
+            "equal_len_phrases": {},
+            "var_len_phrases": {},
+            "exact_en_words": {"taua, of the blood pact": "陶亚，血契之嗣"},
+            "exact_en_mods": {"essence of the sanguar": "血兽精华"},
+            "exact_en_keywords": {"hulking form": "雄伟英姿"},
+            "csd_sc_overrides": {
+                "data/statdescriptions/stat_descriptions.csd|map_beyond_rules": [
+                    "\t1",
+                    "\t\t# \"在地图内击败敌人后，敌人的鲜血会汇聚起来，召唤出血兽\""
+                ],
+                "data/statdescriptions/chest_stat_descriptions.csd|chest_display_ezomyte": [
+                    "\t1",
+                    "\t\t# \"被冬日鬼婆诅咒\""
+                ],
+                "data/statdescriptions/specific_skill_stat_descriptions/whispers_of_the_damned.csd|dark_whispers_cry_share_%_damage": [
+                    "\t2",
+                    "\t\t1|# \"羁绊目标受到[Chaos|混沌]伤害时的生命损失@{0}%\"",
+                    "\t\t# \"羁绊目标受到[Chaos|混沌]伤害时，使其他羁绊目标失去等同于受到伤害 {0}% 的生命\""
+                ]
+            }
+        });
+        fs::write(&gl_path, serde_json::to_string(&gl_json).unwrap()).unwrap();
+        let gl = Glossary::load(&gl_path).unwrap();
+
+        // 1) (None, None) English-only block gets official SC appended under lang "Traditional Chinese"!
+        let csd_en_only = concat!(
+            "description\r\n",
+            "\t1 map_beyond_rules\r\n",
+            "\t1\r\n",
+            "\t\t# \"Blood from slain Enemies in Map merge to summon the Sanguar\"\r\n",
+        );
+        let (out1, st1) = patch_csd_for_zh_cn_for_path(
+            "data/statdescriptions/stat_descriptions.csd",
+            &encode_text_with_encoding(csd_en_only, TextEncoding::Utf16LeBom),
+            &gl,
+        )
+        .unwrap();
+        let (t1, _) = detect_and_decode_text(&out1.expect("en-only block must be patched")).unwrap();
+        assert_eq!(st1.appended_tc, 1);
+        assert!(t1.contains("lang \"Traditional Chinese\""));
+        assert!(t1.contains("召唤出血兽"));
+
+        // 2) (Some(ti), None) broken TC DNT placeholder replaced by official SC!
+        let csd_tc_dnt = concat!(
+            "description\r\n",
+            "\t1 chest_display_ezomyte\r\n",
+            "\t1\r\n",
+            "\t\t# \"Cursed by the Winter Hag\"\r\n",
+            "\tlang \"Traditional Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t# \"[DNT-UNUSED|]\"\r\n",
+        );
+        let (out2, st2) = patch_csd_for_zh_cn_for_path(
+            "data/statdescriptions/chest_stat_descriptions.csd",
+            &encode_text_with_encoding(csd_tc_dnt, TextEncoding::Utf16LeBom),
+            &gl,
+        )
+        .unwrap();
+        let (t2, _) = detect_and_decode_text(&out2.expect("broken TC must be overridden")).unwrap();
+        assert_eq!(st2.copied_sc, 1);
+        assert!(t2.contains("被冬日鬼婆诅咒"));
+        assert!(!t2.contains("[DNT-UNUSED|]"));
+
+        // 3) (Some(ti), Some(si)) guard: empty/English SC must NOT overwrite valid Chinese TC!
+        let csd_bad_sc = concat!(
+            "description\r\n",
+            "\t1 some_custom_stat\r\n",
+            "\t1\r\n",
+            "\t\t# \"English Stat\"\r\n",
+            "\tlang \"Traditional Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t# \"造成傷害\"\r\n",
+            "\tlang \"Simplified Chinese\"\r\n",
+            "\t1\r\n",
+            "\t\t# \"English Stat\"\r\n",
+        );
+        let (out3, _) = patch_csd_for_zh_cn_for_path(
+            "data/statdescriptions/stat_descriptions.csd",
+            &encode_text_with_encoding(csd_bad_sc, TextEncoding::Utf16LeBom),
+            &gl,
+        )
+        .unwrap();
+        let (t3, _) = detect_and_decode_text(&out3.expect("TC should be T2S converted, not overwritten by EN SC")).unwrap();
+        assert!(t3.contains("造成伤害"));
+
+        // 4) Untranslated English DAT cells (where tc_str == en_str) get translated via exact_en_*!
+        let en_words = make_test_datc64(&["Headhunter", "Taua, of the Blood Pact"]);
+        let tc_words = make_test_datc64(&["獵首", "Taua, of the Blood Pact"]);
+        let (w_out, w_st) = patch_datc64_for_zh_cn("words.datc64", &tc_words, Some(&en_words), &gl).unwrap();
+        assert!(w_st.cells_exact_en >= 1);
+        let w_bytes = w_out.unwrap();
+        let w_tbl = Datc64Table::parse(&w_bytes).unwrap();
+        assert_eq!(read_dat_utf16_str(w_tbl.var_data, w_tbl.read_u64_cell(1, 0)).unwrap(), "陶亚，血契之嗣");
+
+        let en_kw = make_test_datc64(&["Block", "Hulking Form"]);
+        let tc_kw = make_test_datc64(&["格擋", "Hulking Form"]);
+        let (k_out, k_st) = patch_datc64_for_zh_cn("keywordpopups.datc64", &tc_kw, Some(&en_kw), &gl).unwrap();
+        assert!(k_st.cells_exact_en >= 1);
+        let k_bytes = k_out.unwrap();
+        let k_tbl = Datc64Table::parse(&k_bytes).unwrap();
+        assert_eq!(read_dat_utf16_str(k_tbl.var_data, k_tbl.read_u64_cell(1, 0)).unwrap(), "雄伟英姿");
+
+        let _ = fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn test_zh_base_extract_clean_rebuild_and_independent_slot_restore() {
+        let base_tmp = env::temp_dir().join(format!(
+            "poe2lab_zh_base_slot_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let game_dir = base_tmp.join("game");
+        let b2_dir = game_dir.join("Bundles2");
+        let bak_dir = base_tmp.join("bak");
+        let gl_path = base_tmp.join("gl.json");
+        fs::create_dir_all(b2_dir.join("Content")).unwrap();
+        fs::create_dir_all(&bak_dir).unwrap();
+        fs::write(&gl_path, r#"{"char_map":{"傷":"伤","額":"额","體":"体","鏡":"镜"},"var_len_phrases":{},"equal_len_phrases":{}}"#).unwrap();
+
+        let write_u16z = |out: &mut Vec<u8>, s: &str| {
+            for u in s.encode_utf16() {
+                out.extend_from_slice(&u.to_le_bytes());
+            }
+            out.extend_from_slice(&0u16.to_le_bytes());
+        };
+        let mut lang_dat = Vec::new();
+        lang_dat.extend_from_slice(&4u32.to_le_bytes());
+        for (id, s1, s2, s3) in [
+            (0u32, "English", "English", "en"),
+            (6u32, "Traditional Chinese", "繁體中文", "zh-TW"),
+            (7u32, "Simplified Chinese", "简体中文", "zh-CN"),
+            (10u32, "Japanese", "日本語", "ja-JP"),
+        ] {
+            lang_dat.extend_from_slice(&id.to_le_bytes());
+            write_u16z(&mut lang_dat, s1);
+            write_u16z(&mut lang_dat, s2);
+            write_u16z(&mut lang_dat, s3);
+            write_u16z(&mut lang_dat, "");
+            lang_dat.extend_from_slice(&[0u8; 12]);
+        }
+        let ui_txt = encode_text_with_encoding(
+            concat!(
+                "\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhCN\" \"Art/Textures/FlagIcons/4K/zhCN.dds\" 0 0 64 42\r\n",
+                "\"Art/2DArt/UIImages/Common/FlagIcons/4K/zhTW\" \"Art/Textures/FlagIcons/4K/zhTW.dds\" 0 0 64 42\r\n",
+            ),
+            TextEncoding::Utf16LeNoBom,
+        );
+        let tc_xml = encode_text_with_encoding(
+            "<?xml version=\"1.0\"?>\r\n<Props id=\"PathOfExile\">\r\n\t<Font id=\"Normal\" typeface=\"Noto Sans CJK TC\" size=\"38\"/>\r\n</Props>\r\n",
+            TextEncoding::Utf16LeBom,
+        );
+        let en_bit = make_test_datc64(&["Mirror"]);
+        let tc_bit = make_test_datc64(&["魔鏡"]);
+        let csd_orig = encode_text_with_encoding(
+            "description\r\n\t1 base_maximum_life\r\n\t1\r\n\t\t# \"{0:+d} Life\"\r\n\tlang \"Simplified Chinese\"\r\n\t1\r\n\t\t# \"{0:+d} 生命上限\"\r\n\tlang \"Traditional Chinese\"\r\n\t1\r\n\t\t# \"{0:+d}最大生命\"\r\n",
+            TextEncoding::Utf16LeBom,
+        );
+        let extra_vanilla = b"VANILLA_EXTRA_FILE".to_vec();
+
+        let files_spec: Vec<(&str, Vec<u8>)> = vec![
+            ("data/balance/languages.dat", lang_dat),
+            ("art/uiimages1.txt", ui_txt),
+            ("metadata/ui/uisettings.traditional chinese.xml", tc_xml),
+            ("data/balance/baseitemtypes.datc64", en_bit),
+            ("data/balance/traditional chinese/baseitemtypes.datc64", tc_bit),
+            ("data/statdescriptions/stat_descriptions.csd", csd_orig),
+            ("data/balance/minimapicons.datc64", extra_vanilla.clone()),
+        ];
+
+        let mut base_raw = Vec::new();
+        let mut file_recs = Vec::new();
+        let mut dir_slice = Vec::new();
+        for (vp, data) in &files_spec {
+            let off = base_raw.len() as u32;
+            let sz = data.len() as u32;
+            base_raw.extend_from_slice(data);
+            file_recs.push(FileRec {
+                path_hash: murmur_hash_64a(vp),
+                bundle_index: 0,
+                offset: off,
+                size: sz,
+            });
+            dir_slice.extend_from_slice(&1u32.to_le_bytes());
+            dir_slice.extend_from_slice(vp.as_bytes());
+            dir_slice.push(0u8);
+        }
+        fs::write(
+            b2_dir.join("Content").join("base.bundle.bin"),
+            encode_bundle_uncompressed_kraken(&base_raw).unwrap(),
+        )
+        .unwrap();
+        let idx = BundleIndex {
+            bundles: vec![BundleRec {
+                name: "Content/base".into(),
+                uncompressed_size: base_raw.len() as u32,
+            }],
+            files: file_recs,
+            dirs: vec![DirRec {
+                path_hash: MURMUR_EMPTY_HASH,
+                offset: 0,
+                size: dir_slice.len() as u32,
+                recursive_size: dir_slice.len() as u32,
+            }],
+            dir_bundle_raw: encode_bundle_uncompressed_kraken(&dir_slice).unwrap(),
+            use_murmur: true,
+        };
+        fs::write(b2_dir.join("_.index.bin"), idx.serialize().unwrap()).unwrap();
+
+        // 1) Apply Global ZH -> inspect reports has_zh_entries == true
+        let r_zh = cmd_apply_global_zh(
+            &game_dir, &bak_dir, "zh_cn_full", "native_zhtw", "cn_serif",
+            Some(&gl_path), None, false, false, false, &PatchMetaArgs::default(),
+        ).unwrap();
+        assert_eq!(r_zh["ok"], true);
+        let ins1 = cmd_inspect(&game_dir, &bak_dir, false, &[]).unwrap();
+        assert_eq!(ins1["is_zh_patched"], true);
+        assert_eq!(ins1["has_zh_entries"], true);
+
+        // 2) Apply Functional Patch (colored CSD + priced baseitemtypes + minimapicons) on top of ZH!
+        let stage1 = base_tmp.join("stage1");
+        fs::create_dir_all(stage1.join("data/statdescriptions")).unwrap();
+        fs::create_dir_all(stage1.join("data/balance/traditional chinese")).unwrap();
+        let csd_colored_v1 = b"COLORED_V1_CSD";
+        let bit_priced_v1 = b"PRICED_V1_BIT";
+        fs::write(stage1.join("data/statdescriptions/stat_descriptions.csd"), csd_colored_v1).unwrap();
+        fs::write(stage1.join("data/balance/traditional chinese/baseitemtypes.datc64"), bit_priced_v1).unwrap();
+        fs::write(stage1.join("data/balance/minimapicons.datc64"), b"BOOSTED_MINIMAP").unwrap();
+        let r_p1 = cmd_apply(&game_dir, &stage1, &bak_dir, false, true, &PatchMetaArgs::default()).unwrap();
+        assert_eq!(r_p1["ok"], true);
+        assert_eq!(r_p1["preserved_zh"], true);
+
+        // 3) Extract with --from-zh-base MUST return pristine un-colored ZH CSD & pristine ZH baseitemtypes (NEVER COLORED_V1_CSD)!
+        let ext_zh = base_tmp.join("ext_zh");
+        let r_ext = cmd_extract_ext(
+            &game_dir, &bak_dir, &ext_zh,
+            &[
+                "data/statdescriptions/stat_descriptions.csd".into(),
+                "data/balance/traditional chinese/baseitemtypes.datc64".into(),
+                "data/balance/minimapicons.datc64".into(),
+            ],
+            false, false, true,
+        ).unwrap();
+        assert_eq!(r_ext["from_zh_base"], true);
+        let (zh_csd_txt, _) = detect_and_decode_text(&fs::read(ext_zh.join("data/statdescriptions/stat_descriptions.csd")).unwrap()).unwrap();
+        assert!(zh_csd_txt.contains("生命上限") && !zh_csd_txt.contains("COLORED_V1"));
+        assert_eq!(fs::read(ext_zh.join("data/balance/minimapicons.datc64")).unwrap(), extra_vanilla);
+
+        // 4) Clean non-merge rebuild that DROPS baseitemtypes & minimapicons (simulating user turning OFF prices & minimap!)
+        //    MUST succeed without error AND revert dropped ZH file back to pristine ZH!
+        let stage2 = base_tmp.join("stage2");
+        fs::create_dir_all(stage2.join("data/statdescriptions")).unwrap();
+        fs::write(stage2.join("data/statdescriptions/stat_descriptions.csd"), b"COLORED_V2_CSD").unwrap();
+        let r_p2 = cmd_apply(&game_dir, &stage2, &bak_dir, false, true, &PatchMetaArgs::default()).unwrap();
+        assert_eq!(r_p2["ok"], true);
+        assert_eq!(r_p2["preserved_zh"], true);
+
+        let ext_live2 = base_tmp.join("ext_live2");
+        cmd_extract(&game_dir, &bak_dir, &ext_live2, &[
+            "data/statdescriptions/stat_descriptions.csd".into(),
+            "data/balance/traditional chinese/baseitemtypes.datc64".into(),
+            "data/balance/minimapicons.datc64".into(),
+        ], false, true).unwrap();
+        assert_eq!(fs::read(ext_live2.join("data/statdescriptions/stat_descriptions.csd")).unwrap(), b"COLORED_V2_CSD");
+        let bit_bytes2 = fs::read(ext_live2.join("data/balance/traditional chinese/baseitemtypes.datc64")).unwrap();
+        let bit_tbl2 = Datc64Table::parse(&bit_bytes2).unwrap();
+        assert_eq!(read_dat_utf16_str(bit_tbl2.var_data, bit_tbl2.read_u64_cell(0, 0)).unwrap(), "魔镜");
+        assert_eq!(fs::read(ext_live2.join("data/balance/minimapicons.datc64")).unwrap(), extra_vanilla);
+
+        // 5) Independent restore-price strips ONLY functional patch, keeping ZH 100% intact!
+        let r_rp = cmd_restore_price(&game_dir, &bak_dir, None).unwrap();
+        assert_eq!(r_rp["ok"], true);
+        assert_eq!(r_rp["preserved_zh"], true);
+        let ins3 = cmd_inspect(&game_dir, &bak_dir, false, &[]).unwrap();
+        assert_eq!(ins3["is_price_patched"], false);
+        assert_eq!(ins3["is_zh_patched"], true);
+        let ext_live3 = base_tmp.join("ext_live3");
+        cmd_extract(&game_dir, &bak_dir, &ext_live3, &["data/statdescriptions/stat_descriptions.csd".into()], false, true).unwrap();
+        let (csd3, _) = detect_and_decode_text(&fs::read(ext_live3.join("data/statdescriptions/stat_descriptions.csd")).unwrap()).unwrap();
+        assert!(csd3.contains("生命上限") && !csd3.contains("COLORED_V2"));
+
+        // 6) Independent restore-zh restores cleanly to vanilla!
+        let r_rz = cmd_restore_zh(&game_dir, &bak_dir, false, None).unwrap();
+        assert_eq!(r_rz["ok"], true);
+        let ins4 = cmd_inspect(&game_dir, &bak_dir, false, &[]).unwrap();
+        assert_eq!(ins4["is_zh_patched"], false);
+        assert_eq!(ins4["is_patched"], false);
 
         let _ = fs::remove_dir_all(&base_tmp);
     }

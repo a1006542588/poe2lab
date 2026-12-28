@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.2.4 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.2.5 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.2.4, hotfix_version=3.2.4)
+- downloads/desktop_manifest.json      (core_version=3.2.5, hotfix_version=3.2.5)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.2.4"
+APP_VERSION = "3.2.5"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.2.4 重磅更新：上线双端三栏可视化「掉落过滤编辑器」与「功能补丁工坊」（桌面端与网页版同步支持并可一键云端同步）。过滤编辑器支持实时掉落预览条、7 档预设、8 套配色、5 套原创女声试听与 19,940 条官方词缀筛选；功能补丁工坊支持 5 大仿真游戏实景画布（地面/装备卡/背包/玩法/通货表）实时所见即所得定制与一键构建/还原。"
+    "v3.2.5 关键修复与升级：1) 彻底修复国际服与国服可视化补丁编辑器修改不生效问题（干净重建功能槽位、国际服直接基于纯净汉化基线构建杜绝重复套色跳过、国服一键中心新增工坊自定义方案优先同步）；2) 汉化补丁与功能补丁正式独立双开关并支持各自单独卸载（互不误伤）；3) 国际服简中词库全量补齐 26 条纯英文遗漏词缀（猎场8首领/血誓/雄伟英姿等）、107 条仅繁中/占位词条及多张数据表漏译条目。"
 )
 
 
@@ -106,10 +106,11 @@ def main() -> int:
     if not release_exe.is_file():
         raise RuntimeError(f"Missing release binary: {release_exe}")
     print(f"Compiled Rust binary: {release_exe} ({release_exe.stat().st_size / (1024*1024):.2f} MB)")
-    return package_release(iscc, release_exe)
+    local_only = "--local-only" in sys.argv[1:]
+    return package_release(iscc, release_exe, local_only=local_only)
 
 
-def package_release(iscc: Path, release_exe: Path) -> int:
+def package_release(iscc: Path, release_exe: Path, local_only: bool = False) -> int:
     # 4) Stage distribution directory cleanly
     if STAGE_DIR.exists():
         if STAGE_DIR.resolve() != TAURI_DIR.resolve() / "release_stage" / "PoE2LabOverlay":
@@ -169,6 +170,20 @@ def package_release(iscc: Path, release_exe: Path) -> int:
             if p.is_file():
                 rel = p.relative_to(STAGE_DIR)
                 zf.write(p, arcname=f"PoE2LabOverlay/{rel.as_posix()}")
+
+    if local_only:
+        setup_size = OUT_SETUP.stat().st_size
+        setup_sha = sha256_file(OUT_SETUP)
+        zip_size = OUT_ZIP.stat().st_size
+        zip_sha = sha256_file(OUT_ZIP)
+        print(
+            f"[LOCAL ONLY] Setup: {OUT_SETUP} ({setup_size / (1024*1024):.2f} MB) SHA256={setup_sha[:16].upper()}"
+        )
+        print(
+            f"[LOCAL ONLY] Portable ZIP: {OUT_ZIP} ({zip_size / (1024*1024):.2f} MB) SHA256={zip_sha[:16].upper()}"
+        )
+        print(f"[LOCAL ONLY] Portable Dir: {STAGE_DIR}")
+        return 0
 
     WEB_DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(OUT_SETUP, WEB_DOWNLOADS_SETUP)

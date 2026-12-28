@@ -1605,6 +1605,17 @@ pub async fn patch_inspect_game(
             "suggestion": suggestion,
             "message": summary_msg,
             "patched": ins["is_patched"],
+            "is_zh_patched": ins["is_zh_patched"] == true,
+            "is_price_patched": ins["is_price_patched"] == true,
+            "is_vfx_patched": ins["is_vfx_patched"] == true,
+            "zh_patched_count": ins["zh_patched_count"].as_u64().unwrap_or(0),
+            "price_patched_count": ins["patched_files"].as_array().map(|a| a.len()).unwrap_or(0),
+            "vfx_patched_count": ins["vfx_patched_count"].as_u64().unwrap_or(0),
+            "has_zh_entries": ins["has_zh_entries"] == true,
+            "zh_mode": ins["zh_mode"],
+            "zh_slot": ins["zh_slot"],
+            "zh_font": ins["zh_font"],
+            "zh_keep_en_item_names": ins["zh_keep_en_item_names"] == true,
             "backup_ready": ins["has_backup"],
             "can_undo": ins["can_undo"] == true,
             "has_layer": ins["has_layer"] == true,
@@ -2312,6 +2323,39 @@ pub async fn patch_apply_bundle(
             .unwrap_or(true);
 
         enforce_preset(&mut bundle_cfg, preset_enum, &realm)?;
+        let apply_functional_patch = if preset_enum == PatchPresetBundle::ZhOnly {
+            false
+        } else {
+            opts.get("apply_functional_patch")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+        };
+        if !apply_functional_patch {
+            bundle_cfg.apply_price_labels = false;
+            bundle_cfg.apply_tablet_isolation = false;
+            bundle_cfg.apply_icon_overhaul = false;
+            bundle_cfg.qol_config = QolPackConfig {
+                enable_mappins_campaign_rewards: false,
+                enable_vaal_temple_rooms_medallions: false,
+                enable_chaos_trial_ultimatum: false,
+                enable_high_value_chests: false,
+                enable_sekhema_seven_blessings: false,
+                enable_endgame_good_maps: false,
+                enable_sailing_20_islands: false,
+                enable_npc_tags_and_talk: false,
+                enable_short_commands_and_extras: false,
+            };
+            bundle_cfg.csd_config = CsdPatchConfig {
+                enable_gear_t1_t3: false,
+                enable_negative_red_alerts: false,
+                enable_foretold_bounty_alerts: false,
+                enable_map_hazards: false,
+                enable_sanctum_expedition_chest_monster: false,
+                enable_reward_alerts: false,
+                custom_affix_rules: Vec::new(),
+                ..bundle_cfg.csd_config
+            };
+        }
         let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
 
         // Step 2: Determine required vanilla files to extract for Price / Tablet / QOL / CSD / Icons
@@ -2330,8 +2374,9 @@ pub async fn patch_apply_bundle(
         let qol = &bundle_cfg.qol_config;
         let qol_tables = qol_targets(qol);
         let csd = &bundle_cfg.csd_config;
-        let any_csd = affix_install::enabled(csd);
-        let alt_enabled = include_alt_colors && preset_enum != PatchPresetBundle::ZhOnly;
+        let any_csd = apply_functional_patch && affix_install::enabled(csd);
+        let alt_enabled = apply_functional_patch && include_alt_colors && preset_enum != PatchPresetBundle::ZhOnly;
+        let minimap_enabled = apply_functional_patch && include_minimap_boost && preset_enum != PatchPresetBundle::ZhOnly;
 
         let mut req_vpaths: Vec<String> = Vec::new();
         let loc_baseitems_vp = format!("data/balance/{lang_sub}/baseitemtypes.datc64");
@@ -2367,7 +2412,7 @@ pub async fn patch_apply_bundle(
         if alt_enabled {
             req_vpaths.push(loc_clientstrings_vp.clone());
         }
-        if include_minimap_boost && preset_enum != PatchPresetBundle::ZhOnly {
+        if minimap_enabled {
             req_vpaths.push(minimap_icons_vp.clone());
             req_vpaths.push(minimap_fallback.into());
         }
@@ -2378,9 +2423,13 @@ pub async fn patch_apply_bundle(
         }
         let PatchPrices { price_map, thresholds, currency_cfg, hide_1c } =
             patch_prices(&market_snap, &opts, &cfg_snap.price_patch_options);
-        let mut icons = if bundle_cfg.apply_icon_overhaul { icons::plan(&opts)? } else { Vec::new() };
-        let rune_plan = sailing_runes::Plan::new(preset_enum, &realm, &opts, &cfg_snap.price_patch_options);
-        let rename_enabled = bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3;
+        let mut icons = if apply_functional_patch && bundle_cfg.apply_icon_overhaul { icons::plan(&opts)? } else { Vec::new() };
+        let rune_plan = if apply_functional_patch {
+            sailing_runes::Plan::new(preset_enum, &realm, &opts, &cfg_snap.price_patch_options)
+        } else {
+            sailing_runes::Plan::new(PatchPresetBundle::ZhOnly, &realm, &opts, &cfg_snap.price_patch_options)
+        };
+        let rename_enabled = apply_functional_patch && bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3;
         req_vpaths.sort();
         req_vpaths.dedup();
         let mut planned = req_vpaths.clone();
@@ -2392,12 +2441,37 @@ pub async fn patch_apply_bundle(
             fonts::check_builtin_path(path)?;
         }
         if planned.is_empty() && !bundle_cfg.apply_zh_translation {
-            return Err(format!("未启用可应用的补丁功能。{font_note}"));
+            return Err(format!("请至少开启「汉化补丁」或「功能补丁」中的一项（或在工坊启用至少 1 个功能模块）。{font_note}"));
         }
-        let zh = if bundle_cfg.apply_zh_translation {
+        let mut zh = if bundle_cfg.apply_zh_translation {
             Some(translation::Plan::parse(&opts, &cfg_snap.price_patch_options)?)
         } else { None };
         let mut snap = PatchSnapshot::read_builtin(&client, &planned, zh.as_ref(), &realm, &opts["conflict_mode"])?;
+        // Seamless auto-upgrade for legacy pre-v3.2.5 Global ZH installations that lack `zh_entries`:
+        // Refresh the existing ZH slot in-place (keeping the client's exact installed mode/slot/font/keep_en!)
+        // so `--from-zh-base` extraction and clean visual patch rebuilds work immediately with zero stale cache!
+        let mut auto_upgraded_zh = false;
+        if zh.is_none()
+            && realm == "global"
+            && snap.zh
+            && !snap.has_zh_entries
+            && !snap.external
+            && !snap.layer
+            && !snap.changed
+            && !planned.is_empty()
+        {
+            let cur_zh_opts = json!({
+                "global_zh_mode": if snap.zh_mode.is_empty() { "zh_cn_full" } else { snap.zh_mode.as_str() },
+                "global_zh_slot": if snap.zh_slot.is_empty() { "native_zhtw" } else { snap.zh_slot.as_str() },
+                "global_zh_font": if snap.zh_font.is_empty() { "cn_serif" } else { snap.zh_font.as_str() },
+                "keep_en_item_names": snap.zh_keep_en_item_names,
+            });
+            if let Ok(upgrade_plan) = translation::Plan::parse(&cur_zh_opts, &Value::Null) {
+                zh = Some(upgrade_plan);
+                auto_upgraded_zh = true;
+            }
+        }
+        let effective_apply_zh = zh.is_some();
         let icon_count = icons.len();
         let conflicting_icons = icons.iter().filter(|i| i.paths().iter().any(|p| !snap.allowed(p))).count();
         let active_league = cfg_snap.active_league(Some(&realm));
@@ -2464,9 +2538,16 @@ pub async fn patch_apply_bundle(
         }
         if rename || unique_prices || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
         let pre_tp_detected = snap.external;
-        let merge = snap.price && !snap.layer && !snap.overwrite && !bundle_cfg.apply_zh_translation;
+        // Rebuild our owned `price_patch` slot cleanly whenever there are no third-party/imported
+        // files and no skipped/excluded paths so EVERY Visual Patch Studio edit (palette, mode,
+        // custom rules, sailing style, or disabling any module) takes 100% immediate effect on BOTH Global & CN!
+        let merge = snap.price
+            && !snap.layer
+            && !snap.overwrite
+            && !effective_apply_zh
+            && (snap.external || !snap.excluded.is_empty());
         let resets_price = snap.price && !merge && !snap.layer;
-        let resets_zh = snap.zh && bundle_cfg.apply_zh_translation;
+        let resets_zh = snap.zh && effective_apply_zh;
         let mut targets = planned.clone();
         targets.retain(|p| p != &en_words_vp && p != &en_worldareas_vp
             && (p != &en_baseitems_vp || tablets)
@@ -2474,9 +2555,12 @@ pub async fn patch_apply_bundle(
             && !p.ends_with("toweraugment.it") && !p.ends_with("/tablet_stat_descriptions.csd"));
         let overlaps = targets.iter().filter(|p| snap.installed.contains(*p)).count();
         let mut summary = format!("{}：", cls.launcher_label);
-        if preset_enum != PatchPresetBundle::ZhOnly {
+        if apply_functional_patch && preset_enum != PatchPresetBundle::ZhOnly {
             summary.push_str(&affix_install::selection(csd, alt_enabled));
             summary.push_str(&rune_summary);
+        }
+        if auto_upgraded_zh {
+            summary.push_str(" 检测到旧版汉化索引，将无损同步升级汉化底座（补全 136 条遗漏词缀）后重载全部可视化功能修改。");
         }
         if snap.has_legacy_font() {
             summary.push_str(" 将从已校验的备份重建汉化，移除可能导致启动失败的旧版自选字体。");
@@ -2613,14 +2697,23 @@ pub async fn patch_apply_bundle(
             &format!("正在从客户端提取 {} 个基准数据文件...", req_vpaths.len()),
             "running",
         );
-        // Extract from live when zh translation was just applied OR in compatible update mode so we layer on top!
-        let from_live = bundle_cfg.apply_zh_translation || (!snap.overwrite &&
-            (snap.zh || snap.external || snap.layer || !snap.merge_fields.is_empty()));
+        // Extract clean pristine base (or pristine ZH base on Global!) so previous functional
+        // markup in `price_patch` NEVER blocks new visual edits (CSD mode/palette/custom rules/sailing style)!
+        // Only read from live index when merging alongside third-party / external patches.
+        let use_live = !snap.overwrite && (snap.external || snap.layer || !snap.merge_fields.is_empty());
+        let use_zh_base = !use_live && (effective_apply_zh || snap.zh);
         if !req_vpaths.is_empty() {
-            let ext_res = client.extract(&extract_dir, &req_vpaths, from_live, |ev| {
-                let pct = 38 + ((ev.percent as u16) * 18 / 100) as u8;
-                emit_patch_progress(&app_bg, pct, "extract", "正在提取基准数据…", "running");
-            })?;
+            let ext_res = if use_zh_base {
+                client.extract_from_zh_base(&extract_dir, &req_vpaths, |ev| {
+                    let pct = 38 + ((ev.percent as u16) * 18 / 100) as u8;
+                    emit_patch_progress(&app_bg, pct, "extract", "正在从汉化底座提取纯净数据…", "running");
+                })?
+            } else {
+                client.extract(&extract_dir, &req_vpaths, use_live, |ev| {
+                    let pct = 38 + ((ev.percent as u16) * 18 / 100) as u8;
+                    emit_patch_progress(&app_bg, pct, "extract", "正在提取基准数据…", "running");
+                })?
+            };
             if ext_res.exit_code != 0 {
                 let (code, err_msg, sug) = diagnose_bundle_tool_failure(&ext_res, "提取客户端原始数据");
                 emit_patch_progress(&app_bg, 100, "error", &err_msg, "error");
@@ -2640,7 +2733,12 @@ pub async fn patch_apply_bundle(
         let base_dir = work_dir.path().join("base");
         if !snap.merge_fields.is_empty() {
             let fields: Vec<_> = snap.merge_fields.iter().cloned().collect();
-            if client.extract(&base_dir, &fields, false, |_| {})?.exit_code != 0 {
+            let base_res = if snap.zh && snap.has_zh_entries {
+                client.extract_from_zh_base(&base_dir, &fields, |_| {})?
+            } else {
+                client.extract(&base_dir, &fields, false, |_| {})?
+            };
+            if base_res.exit_code != 0 {
                 return Err("提取原版基线失败，已停止合并。".into());
             }
         }
@@ -2820,7 +2918,7 @@ pub async fn patch_apply_bundle(
         }
 
         // 3C-4. MinimapIcons.datc64 Boss / Strongbox / Breach / Expedition Radius & Pointer Boost
-        if include_minimap_boost && preset_enum != PatchPresetBundle::ZhOnly && snap.allowed(&minimap_icons_vp) {
+        if minimap_enabled && snap.allowed(&minimap_icons_vp) {
             let active = if extract_dir.join(&minimap_icons_vp).is_file() { minimap_icons_vp.as_str() } else { minimap_fallback };
             if let Some(mm_raw) = read_extracted(active) {
                 if let Ok((out_mm, cnt)) = patch_minimap_icons_boost(&mm_raw) {
@@ -3283,6 +3381,75 @@ pub async fn patch_sync_prices_only(
     })
     .await
     .map_err(|e| format!("极速刷价线程异常：{e}"))?
+}
+
+#[tauri::command]
+pub async fn patch_uninstall_slot(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_dir: Option<String>,
+    slot: String,
+    with_price: Option<bool>,
+) -> Result<Value, String> {
+    let resolved_dir = resolve_game_dir(&state, game_dir.as_deref())?;
+    let exe_path = get_bundle_tool_exe()?;
+    let slot_norm = slot.trim().to_ascii_lowercase();
+    if !matches!(slot_norm.as_str(), "price" | "zh") {
+        return Err("无效的卸载槽位参数，应为 price 或 zh。".into());
+    }
+    let with_price_flag = with_price.unwrap_or(false);
+    let app_bg = app.clone();
+
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let _guard = patch_lock()?;
+        let proc_guard = is_poe2_running(Some(&resolved_dir));
+        if proc_guard.running {
+            return Err(format!(
+                "检测到《流放之路 2》正在运行（{}），请先完全关闭游戏后再卸载补丁！",
+                proc_guard.matched_processes.join(", ")
+            ));
+        }
+
+        let label = if slot_norm == "zh" { "国际服汉化补丁" } else { "功能补丁" };
+        emit_patch_progress(&app_bg, 20, "restore", &format!("正在单独卸载{}…", label), "running");
+        let client = BundleToolClient::new(exe_path, PathBuf::from(&resolved_dir), None);
+        let cmd = if slot_norm == "zh" { "restore-zh" } else { "restore-price" };
+        let mut args: Vec<String> = Vec::new();
+        if slot_norm == "zh" && with_price_flag {
+            args.push("--with-price".into());
+        }
+        let res = client.run_subcommand(cmd, &args, |ev| {
+            let pct = 20 + ((ev.percent as u16) * 75 / 100) as u8;
+            emit_patch_progress(&app_bg, pct, "restore", &format!("正在卸载{}并校验索引…", label), "running");
+        })?;
+        let ok = res.exit_code == 0 && res.parsed_json.as_ref().is_some_and(|v| v["ok"] == true);
+        let msg = if ok {
+            res.parsed_json
+                .as_ref()
+                .and_then(|v| v["message"].as_str())
+                .unwrap_or("补丁层卸载完成。")
+                .to_string()
+        } else {
+            res.parsed_json
+                .as_ref()
+                .and_then(|v| v["error"].as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| {
+                    let (_, e, s) = diagnose_bundle_tool_failure(&res, &format!("卸载{}", label));
+                    format!("{e} {s}")
+                })
+        };
+        emit_patch_progress(&app_bg, 100, if ok { "done" } else { "error" }, &msg, if ok { "done" } else { "error" });
+        Ok(json!({
+            "ok": ok,
+            "slot": slot_norm,
+            "result": res.parsed_json,
+            "message": msg,
+            "error": if ok { Value::Null } else { json!(msg) }
+        }))
+    })
+    .await
+    .map_err(|e| format!("卸载补丁层线程异常：{e}"))?
 }
 
 #[tauri::command]

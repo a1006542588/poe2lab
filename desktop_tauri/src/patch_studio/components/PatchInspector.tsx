@@ -1138,6 +1138,10 @@ export function PatchInspector({
             </div>
           </div>
 
+          <div class="ps-notice" style={{ fontSize: 11.5 }}>
+            ⚡ 独立特效槽位：技能特效简化写入独立的 <code class="mono">poe2lab/vfx_patch</code> 槽位，不随顶部「预检并安装补丁」主按钮写入；勾选下方项目后请直接点击右上角「独立应用特效层」。
+          </div>
+
           <div class="ps-field-lbl">1. 勾选需要精简特效的 BD 技能组（已选 {vfx.skills.length} 组）</div>
           <div class="ps-chip-list">
             {adapter.vfxPresets.map((sp) => {
@@ -1238,6 +1242,10 @@ export function PatchInspector({
           )}
         </div>
 
+        <div class="ps-notice ps-notice-warn" style={{ fontSize: 11.5 }}>
+          ℹ️ 安全锁定说明：为防止 PoE2 1.0 客户端启动崩溃，目前字号缩放滑块与本地自定义字体仅作工坊实时预览与配置存档，暂不改写游戏内 UISettings.xml（国际服简体字体可在「汉化补丁」中切换筑紫明朝 / 思源黑体）。
+        </div>
+
         <div class="ps-grid-2">
           <div class="ps-field">
             <span class="ps-field-lbl">全局 UI 字号缩放：{Math.round(font.ui_scale * 100)}%</span>
@@ -1309,9 +1317,11 @@ export function PatchInspector({
   if (module.id === 'sys_global_zh') {
     const isGlobal = adapter.realm === 'global';
     const enableZh = isGlobal && Boolean(ppo.include_global_zh ?? ppo.apply_zh_translation);
+    const zhMode = ppo.global_zh_mode === 'zh_tw_official' ? 'zh_tw_official' : 'zh_cn_full';
+    const zhFont = ppo.global_zh_font === 'noto_sc' || ppo.global_zh_font === 'vanilla_tc' ? ppo.global_zh_font : 'cn_serif';
     return (
       <div class="ps-card">
-        <div class="ps-card-title">🌏 国际服简体汉化与英文底材保留</div>
+        <div class="ps-card-title">🌏 国际服简体汉化与英文底材保留（独立槽位）</div>
         {!isGlobal ? (
           <div class="ps-notice ps-notice-warn">
             当前为「腾讯国服」，游戏客户端自带官方中文，无需叠加国际服汉化层。切换到「国际服」后即可配置此项。
@@ -1325,10 +1335,39 @@ export function PatchInspector({
                 onChange={(e) => onPatchPpo({ include_global_zh: e.currentTarget.checked, apply_zh_translation: e.currentTarget.checked })}
               />
               <div>
-                <div style={{ fontWeight: 700, fontSize: 12.5 }}>同时应用国际服简体汉化</div>
-                <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>将国际服客户端全量技能、装备、词缀与界面汉化为简体中文。</div>
+                <div style={{ fontWeight: 700, fontSize: 12.5 }}>开启国际服汉化补丁（独立开关）</div>
+                <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>
+                  已补全 PoE2 1.0 全部 136 条遗漏词缀（血兽/猎场首领/雄伟英姿/血契流放者等）；可与「功能补丁」分别独立开启或卸载。
+                </div>
               </div>
             </label>
+            <div class="ps-grid-2">
+              <div class="ps-field">
+                <span class="ps-field-lbl">汉化语言方案</span>
+                <select
+                  class="ps-select"
+                  value={zhMode}
+                  disabled={!enableZh}
+                  onChange={(e) => onPatchPpo({ global_zh_mode: e.currentTarget.value })}
+                >
+                  <option value="zh_cn_full">完整国服术语简体中文（推荐）</option>
+                  <option value="zh_tw_official">国际服官方繁体中文</option>
+                </select>
+              </div>
+              <div class="ps-field">
+                <span class="ps-field-lbl">游戏内中文字体</span>
+                <select
+                  class="ps-select"
+                  value={zhFont}
+                  disabled={!enableZh || zhMode !== 'zh_cn_full'}
+                  onChange={(e) => onPatchPpo({ global_zh_font: e.currentTarget.value })}
+                >
+                  <option value="cn_serif">筑紫明朝（国服质感推荐）</option>
+                  <option value="noto_sc">思源黑体（清晰无衬线）</option>
+                  <option value="vanilla_tc">沿用原版繁体字体</option>
+                </select>
+              </div>
+            </div>
             <label class={`ps-check-tile ${enableZh && ppo.preserve_base_names ? 'on' : ''}`}>
               <input
                 type="checkbox"

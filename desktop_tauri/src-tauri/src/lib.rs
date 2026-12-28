@@ -663,7 +663,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(main_window::TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("PoE2 Lab · 流放实验室 3.2.4")
+        .tooltip("PoE2 Lab · 流放实验室 3.2.5")
         .on_menu_event(|app, event| {
             let st = app.state::<AppState>();
             match event.id.as_ref() {
@@ -915,6 +915,7 @@ pub fn run() {
             engines_bridge::patch_get_presets,
             engines_bridge::patch_apply_bundle,
             engines_bridge::patch_sync_prices_only,
+            engines_bridge::patch_uninstall_slot,
             engines_bridge::patch_restore_game,
             engines_bridge::patch_reset_game_language,
             engines_bridge::patch_list_backups,

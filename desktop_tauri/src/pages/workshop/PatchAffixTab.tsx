@@ -72,6 +72,35 @@ export function PatchAffixTab() {
   const [vfxPresets, setVfxPresets] = useState<VfxBdSkillPreset[]>([]);
   const [vfxState, setVfxState] = useState<VfxPreferences>(() => vfxProfile('conservative'));
   const [localModalOpen, setLocalModalOpen] = useState(false);
+  const [installedSlots, setInstalledSlots] = useState<{ zh: boolean; price: boolean; vfx: boolean; loading?: boolean }>({
+    zh: false,
+    price: false,
+    vfx: false,
+    loading: false,
+  });
+
+  const refreshInstalledSlots = async (dir: string) => {
+    if (!dir.trim()) {
+      setInstalledSlots({ zh: false, price: false, vfx: false, loading: false });
+      return;
+    }
+    setInstalledSlots((prev) => ({ ...prev, loading: true }));
+    try {
+      const ins: any = await api.patchInspectGame(dir);
+      setInstalledSlots({
+        zh: Boolean(ins?.is_zh_patched),
+        price: Boolean(ins?.is_price_patched),
+        vfx: Boolean(ins?.is_vfx_patched),
+        loading: false,
+      });
+    } catch {
+      setInstalledSlots((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  useEffect(() => {
+    void refreshInstalledSlots(activeGameDir);
+  }, [activeGameDir, realm]);
 
   useEffect(() => {
     let alive = true;
@@ -109,6 +138,7 @@ export function PatchAffixTab() {
       paintedIcons: PAINTED_ICONS,
       state: { ppo, vfx: vfxState, font },
       busyStage: stage || undefined,
+      installedSlots,
       vfxPresets,
 
       async onPatchPpo(patch) {
@@ -145,9 +175,28 @@ export function PatchAffixTab() {
           }
           const msg = res.message || '自定义补丁方案已编译写入！';
           pushToast(msg, 'ok');
+          void refreshInstalledSlots(activeGameDir);
           return { ok: true, message: msg };
         } catch (err: any) {
           const msg = `自定义补丁应用失败：${String(err)}`;
+          pushToast(msg, 'err');
+          return { ok: false, message: msg };
+        }
+      },
+
+      async onUninstallSlot(slot, withPrice = false) {
+        if (!activeGameDir.trim()) {
+          pushToast('请先在设置中配置游戏目录。', 'err');
+          return { ok: false, message: '未配置游戏目录' };
+        }
+        try {
+          const res = await api.patchUninstallSlot(activeGameDir, slot, withPrice);
+          const msg = res?.error || res?.message || (res?.ok ? '补丁层已单独卸载。' : '卸载失败');
+          pushToast(msg, res?.ok ? 'ok' : 'err');
+          if (res?.ok) void refreshInstalledSlots(activeGameDir);
+          return { ok: Boolean(res?.ok), message: msg };
+        } catch (err: any) {
+          const msg = `卸载失败：${String(err)}`;
           pushToast(msg, 'err');
           return { ok: false, message: msg };
         }
@@ -286,7 +335,7 @@ export function PatchAffixTab() {
 
       onToast: pushToast,
     }),
-    [realm, activeGameDir, market, showRates, ppo, vfxState, font, stage, vfxPresets],
+    [realm, activeGameDir, market, showRates, ppo, vfxState, font, stage, installedSlots, vfxPresets],
   );
 
   return (

@@ -97,17 +97,37 @@ export function OneClickCenterPage() {
   const activeGameDir = patchGameDir(config, realm);
   const { runPatch, stage, confirmation } = usePatchConfirmation(`${realm}:${activeGameDir}`);
 
-  // Card 1: Patch state
-  const [patchPreset, setPatchPreset] = useState<'standard_full' | 'zh_only' | 'cn_zero_rename_v3'>(
-    realm === 'cn' ? 'cn_zero_rename_v3' : 'standard_full',
+  // Card 1: Independent ZH & Functional Patch toggles + preset selector
+  const savedPpo = config?.price_patch_options ?? {};
+  const [enableZhPatch, setEnableZhPatch] = useState<boolean>(
+    realm === 'global' && Boolean(savedPpo.include_global_zh ?? savedPpo.apply_zh_translation ?? true),
   );
-  const fullOptions = patchBundleOptions(config?.price_patch_options ?? {}, 'standard_full');
+  const [enableFuncPatch, setEnableFuncPatch] = useState<boolean>(
+    savedPpo.apply_functional_patch !== false,
+  );
+  const [patchPreset, setPatchPreset] = useState<'custom' | 'standard_full' | 'cn_zero_rename_v3'>(
+    realm === 'cn' && savedPpo.cn_zero_rename_v3 === true ? 'cn_zero_rename_v3' : 'custom',
+  );
+  const [installedSlots, setInstalledSlots] = useState<{ zh: boolean; price: boolean; vfx: boolean }>({
+    zh: false,
+    price: false,
+    vfx: false,
+  });
+
+  const fullOptions = patchBundleOptions(savedPpo, patchPreset === 'cn_zero_rename_v3' ? 'cn_zero_rename_v3' : patchPreset === 'custom' ? 'custom' : 'standard_full');
   const gearSummary = !fullOptions.include_gear_t1_t3 ? '装备词缀染色已关闭'
     : fullOptions.csd_mode === 'value_only' ? '装备词缀仅染数值' : '装备词缀按类别整行染色';
   const runeSummary = !fullOptions.include_expedition_runes ? '航海符文本次跳过'
     : `航海符文：${fullOptions.expedition_rune_style === 'classic_overlay' ? '原版符文' : '精绘徽记'} + 中文`;
-  const patchOptions = patchPreset === 'standard_full' ? fullOptions
-    : patchBundleOptions(config?.price_patch_options ?? {}, patchPreset);
+  const effectiveZh = realm === 'global' && enableZhPatch;
+  const effectivePreset: 'custom' | 'standard_full' | 'zh_only' | 'cn_zero_rename_v3' =
+    !enableFuncPatch && effectiveZh ? 'zh_only' : patchPreset === 'standard_full' && !effectiveZh && realm === 'global' ? 'custom' : patchPreset;
+  const patchOptions = {
+    ...fullOptions,
+    apply_zh_translation: effectiveZh,
+    include_global_zh: effectiveZh,
+    apply_functional_patch: enableFuncPatch,
+  };
   const [patchBusy, setPatchBusy] = useState(false);
   const [inspectMsg, setInspectMsg] = useState('');
   const inspection = useRef(0);
@@ -141,8 +161,25 @@ export function OneClickCenterPage() {
   });
 
   useEffect(() => {
-    setPatchPreset(realm === 'cn' ? 'cn_zero_rename_v3' : 'standard_full');
+    setEnableZhPatch(realm === 'global' && Boolean(config?.price_patch_options?.include_global_zh ?? config?.price_patch_options?.apply_zh_translation ?? true));
+    setEnableFuncPatch(config?.price_patch_options?.apply_functional_patch !== false);
+    if (realm === 'global' && patchPreset === 'cn_zero_rename_v3') setPatchPreset('custom');
   }, [realm]);
+
+  const refreshClientSlots = async (dir: string) => {
+    if (!dir.trim()) {
+      setInstalledSlots({ zh: false, price: false, vfx: false });
+      return;
+    }
+    try {
+      const ins: any = await api.patchInspectGame(dir);
+      setInstalledSlots({
+        zh: Boolean(ins?.is_zh_patched),
+        price: Boolean(ins?.is_price_patched),
+        vfx: Boolean(ins?.is_vfx_patched),
+      });
+    } catch {}
+  };
 
   useEffect(() => {
     inspection.current++;
@@ -151,6 +188,7 @@ export function OneClickCenterPage() {
     setUndoTarget('');
     setDetectedClientLabel('');
     if (!activeGameDir.trim()) {
+      setInstalledSlots({ zh: false, price: false, vfx: false });
       return;
     }
     let cancelled = false;
@@ -163,6 +201,7 @@ export function OneClickCenterPage() {
         }
       })
       .catch(() => {});
+    void refreshClientSlots(activeGameDir);
     return () => { cancelled = true; };
   }, [realm, activeGameDir]);
 
@@ -171,18 +210,31 @@ export function OneClickCenterPage() {
       pushToast('请先在顶部「新手引导」或「设置」中选择游戏安装根目录。', 'err');
       return;
     }
+    if (!pricesOnly && !effectiveZh && !enableFuncPatch) {
+      pushToast('请至少开启「汉化补丁」或「功能补丁」中的一项。', 'info');
+      return;
+    }
     setPatchBusy(true);
     setPatchAlert(null);
     setInspectMsg('');
     try {
-      const title = pricesOnly ? '刷新物价' : '安装客户端补丁';
+      const title = pricesOnly
+        ? '刷新物价'
+        : effectiveZh && enableFuncPatch
+        ? '安装汉化 + 功能补丁'
+        : effectiveZh
+        ? '仅安装国际服汉化补丁'
+        : '仅安装功能补丁';
       const res = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · ${title}`, (token, mode) =>
         pricesOnly
           ? api.patchSyncPricesOnly(activeGameDir, token)
-          : api.patchApplyBundle(activeGameDir, patchPreset, patchOptions, token, mode),
+          : api.patchApplyBundle(activeGameDir, effectivePreset, patchOptions, token, mode),
       );
       if (!res) return;
-      if (res.ok) setUndoTarget(res.can_undo ? activeGameDir : '');
+      if (res.ok) {
+        setUndoTarget(res.can_undo ? activeGameDir : '');
+        void refreshClientSlots(activeGameDir);
+      }
       const detail = res.error || res.message || (res.ok ? `${title}完成。` : `${title}失败。`);
       setPatchAlert({
         kind: res.ok ? 'ok' : 'err',
@@ -195,6 +247,24 @@ export function OneClickCenterPage() {
       const msg = String(err);
       setPatchAlert({ kind: 'err', title: '补丁安装异常', detail: msg });
       pushToast(`安装失败：${msg}`, 'err');
+    } finally {
+      setPatchBusy(false);
+    }
+  }
+
+  async function handleUninstallSlot(slot: 'zh' | 'price', withPrice = false) {
+    if (!activeGameDir.trim()) return;
+    setPatchBusy(true);
+    setPatchAlert(null);
+    try {
+      const res = await api.patchUninstallSlot(activeGameDir, slot, withPrice);
+      const ok = res?.ok === true;
+      const detail = res?.error || res?.message || (ok ? '独立补丁层已卸载。' : '卸载失败。');
+      setPatchAlert({ kind: ok ? 'ok' : 'err', title: ok ? '单独卸载完成' : '单独卸载失败', detail });
+      pushToast(detail, ok ? 'ok' : 'err');
+      if (ok) void refreshClientSlots(activeGameDir);
+    } catch (err: any) {
+      pushToast(`卸载失败：${String(err)}`, 'err');
     } finally {
       setPatchBusy(false);
     }
@@ -216,7 +286,7 @@ export function OneClickCenterPage() {
       if (res?.ok && !res.poe2_running && res.realm === realm) {
         // The IPC strips saved tokens. Never submit the preview token here:
         // this action is read-only, even for a previously approved preset.
-        const plan = await api.patchApplyBundle(activeGameDir, patchPreset, patchOptions, undefined, 'compatible');
+        const plan = await api.patchApplyBundle(activeGameDir, effectivePreset, patchOptions, undefined, 'compatible');
         if (id !== inspection.current) return;
         if (!plan.confirmation_required) {
           setInspectMsg(plan.error || plan.message || '未收到预检结果，请重试。');
@@ -255,7 +325,10 @@ export function OneClickCenterPage() {
     try {
       const res = await api.patchRestoreGame(activeGameDir, false, undoLast);
       const ok = res?.ok === true;
-      if (ok) setUndoTarget('');
+      if (ok) {
+        setUndoTarget('');
+        void refreshClientSlots(activeGameDir);
+      }
       const detail = res?.error || res?.message || (ok ? (undoLast ? '已撤销上次安装。' : '已还原到初始备份。') : '请检查备份与游戏文件是否完整。');
       setPatchAlert({ kind: ok ? 'ok' : 'err', title: ok ? '还原完成' : '还原失败', detail });
       pushToast(detail, ok ? 'ok' : 'err');
@@ -436,49 +509,156 @@ export function OneClickCenterPage() {
           </div>
         </div>
 
-        <div class="grid-2">
-          {[
-            {
-              id: 'standard_full' as const,
-              title: '标准全能（物价 + 玩法增强）',
-              desc: `${realm === 'global' ? '简体汉化、' : ''}物品名标价。${gearSummary}，徽章${fullOptions.csd_mode === 'color_and_tag' ? '开' : '关'}，Alt 来源色${fullOptions.include_alt_colors ? '开' : '关'}。${runeSummary}。碑牌、图标和玩法沿用工坊设置。`,
-            },
-            {
-              id: 'zh_only' as const,
-              title: '纯净汉化版',
-              desc: '仅应用干净的简体中文界面，不修改装备原名，不添加额外词缀标签。',
-            },
-            {
-              id: 'cn_zero_rename_v3' as const,
-              title: '国服零改名查价版',
-              desc: `保留原名，不在物品名上标价。${gearSummary}，不加徽章。${runeSummary}。需要徽章请在工坊开启后选「标准全能」。`,
-            },
-          ].filter((opt) => realm === 'cn' ? opt.id !== 'zh_only' : opt.id !== 'cn_zero_rename_v3').map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              class={`choice-tile ${patchPreset === opt.id ? 'selected' : ''}`}
-              disabled={patchBusy}
-              onClick={() => { setPatchPreset(opt.id); setInspectMsg(''); }}
-            >
-              <div class="choice-title">
-                <span>{opt.title}</span>
-                {patchPreset === opt.id && <IconCheck size={14} color="var(--gold)" />}
+        {/* Independent Dual-Patch Switches: 汉化补丁 & 功能补丁 */}
+        <div class="grid-2" style={{ marginBottom: 10 }}>
+          <div
+            class="panel"
+            style={{
+              padding: '10px 12px',
+              margin: 0,
+              borderColor: effectiveZh ? 'rgba(56, 189, 248, 0.45)' : 'var(--border)',
+              background: effectiveZh ? 'rgba(56, 189, 248, 0.06)' : 'rgba(13, 16, 23, 0.5)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 13, color: effectiveZh ? '#7dd3fc' : 'var(--text-1)' }}>
+                  🌏 汉化补丁
+                </strong>
+                {realm === 'cn' ? (
+                  <span class="chip" style={{ fontSize: 10.5, padding: '1px 6px', color: '#86efac' }}>国服官方自带简体</span>
+                ) : (
+                  <span class="chip" style={{ fontSize: 10.5, padding: '1px 6px', color: installedSlots.zh ? '#86efac' : 'var(--text-3)' }}>
+                    {installedSlots.zh ? '● 已安装' : '○ 未安装'}
+                  </span>
+                )}
               </div>
-              <div class="choice-desc">{opt.desc}</div>
-            </button>
-          ))}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {realm === 'global' && installedSlots.zh && (
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-ghost"
+                    style={{ color: '#fca5a5', padding: '2px 7px', fontSize: 11 }}
+                    disabled={patchBusy}
+                    onClick={() => handleUninstallSlot('zh', installedSlots.price)}
+                  >
+                    仅卸载汉化
+                  </button>
+                )}
+                {realm === 'global' && (
+                  <ToggleSwitch
+                    label={enableZhPatch ? '开启' : '关闭'}
+                    checked={enableZhPatch}
+                    disabled={patchBusy}
+                    onChange={(v) => {
+                      setEnableZhPatch(v);
+                      setInspectMsg('');
+                      void patchConfig({ price_patch_options: { include_global_zh: v, apply_zh_translation: v } });
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 4 }}>
+              {realm === 'cn'
+                ? '腾讯国服内置官方简体，无需额外开启国际服汉化层。'
+                : '独立控制国际服全量简体汉化（已补全 136 条 1.0 遗漏词缀），可与功能补丁分开开关。'}
+            </div>
+          </div>
+
+          <div
+            class="panel"
+            style={{
+              padding: '10px 12px',
+              margin: 0,
+              borderColor: enableFuncPatch ? 'rgba(230, 184, 106, 0.48)' : 'var(--border)',
+              background: enableFuncPatch ? 'rgba(230, 184, 106, 0.06)' : 'rgba(13, 16, 23, 0.5)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 13, color: enableFuncPatch ? 'var(--gold)' : 'var(--text-1)' }}>
+                  🛠️ 功能补丁
+                </strong>
+                <span class="chip" style={{ fontSize: 10.5, padding: '1px 6px', color: installedSlots.price ? '#86efac' : 'var(--text-3)' }}>
+                  {installedSlots.price ? '● 已安装' : '○ 未安装'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {installedSlots.price && (
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-ghost"
+                    style={{ color: '#fca5a5', padding: '2px 7px', fontSize: 11 }}
+                    disabled={patchBusy}
+                    onClick={() => handleUninstallSlot('price', false)}
+                  >
+                    仅卸载功能
+                  </button>
+                )}
+                <ToggleSwitch
+                  label={enableFuncPatch ? '开启' : '关闭'}
+                  checked={enableFuncPatch}
+                  disabled={patchBusy}
+                  onChange={(v) => {
+                    setEnableFuncPatch(v);
+                    setInspectMsg('');
+                    void patchConfig({ price_patch_options: { apply_functional_patch: v } });
+                  }}
+                />
+              </div>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 4 }}>
+              独立控制地面标价、词缀染色、角标、碑牌、航海与 9 大玩法增强；关闭后可仅安装纯净汉化。
+            </div>
+          </div>
         </div>
+
+        {enableFuncPatch && (
+          <div class="grid-2">
+            {[
+              {
+                id: 'custom' as const,
+                title: '工坊自定义方案（推荐 · 同步可视化修改）',
+                desc: `100% 应用你在「进阶自定义工坊」中调整的配色、标价、词缀规则、角标与玩法开关。${gearSummary}，${runeSummary}。`,
+              },
+              {
+                id: 'standard_full' as const,
+                title: '标准全能（强制开启物价 + 玩法增强）',
+                desc: `开启地面物品名标价与全部玩法增强。${gearSummary}，徽章${fullOptions.csd_mode === 'color_and_tag' ? '开' : '关'}，Alt 来源色${fullOptions.include_alt_colors ? '开' : '关'}。`,
+              },
+              {
+                id: 'cn_zero_rename_v3' as const,
+                title: '国服零改名查价版',
+                desc: `保留原名，不在物品名上标价。${gearSummary}，不加徽章。${runeSummary}。需要自定义标价或徽章请选「工坊自定义方案」。`,
+              },
+            ].filter((opt) => realm === 'cn' ? true : opt.id !== 'cn_zero_rename_v3').map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                class={`choice-tile ${patchPreset === opt.id ? 'selected' : ''}`}
+                disabled={patchBusy}
+                onClick={() => { setPatchPreset(opt.id); setInspectMsg(''); }}
+              >
+                <div class="choice-title">
+                  <span>{opt.title}</span>
+                  {patchPreset === opt.id && <IconCheck size={14} color="var(--gold)" />}
+                </div>
+                <div class="choice-desc">{opt.desc}</div>
+              </button>
+            ))}
+          </div>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <button
             type="button"
             class="btn btn-primary btn-lg"
             onClick={() => handleInstallPatch()}
-            disabled={patchBusy}
+            disabled={patchBusy || (!effectiveZh && !enableFuncPatch)}
           >
             <IconRocket size={16} />
-            {stage || '检查并安装补丁'}
+            {stage || (effectiveZh && enableFuncPatch ? '检查并安装：汉化 + 功能补丁' : effectiveZh ? '检查并安装：仅汉化补丁' : enableFuncPatch ? '检查并安装：仅功能补丁' : '请先开启至少一项补丁')}
           </button>
           <button
             type="button"

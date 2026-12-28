@@ -107,6 +107,13 @@ export interface PatchStudioAdapter {
   state: PatchStateBundle;
   /** Busy stage label when Desktop patch engine is inspecting/writing. */
   busyStage?: string;
+  /** Currently installed independent patch slots detected on local client (Desktop only). */
+  installedSlots?: {
+    zh: boolean;
+    price: boolean;
+    vfx: boolean;
+    loading?: boolean;
+  };
   /** Available BD VFX skill presets. */
   vfxPresets: VfxBdSkillPreset[];
   /** Available font presets (Desktop). */
@@ -128,6 +135,7 @@ export interface PatchStudioAdapter {
 
   /** Primary actions */
   onApplyMainPatch?: (opts: Record<string, any>) => Promise<{ ok: boolean; message: string; suggestion?: string }>;
+  onUninstallSlot?: (slot: 'price' | 'zh', withPrice?: boolean) => Promise<{ ok: boolean; message: string }>;
   onRefreshPricesOnly?: () => Promise<{ ok: boolean; message: string }>;
   onApplyVfxPatch?: (vfx: VfxPreferences) => Promise<{ ok: boolean; message: string }>;
   onRestoreVfxOnly?: () => Promise<{ ok: boolean; message: string }>;

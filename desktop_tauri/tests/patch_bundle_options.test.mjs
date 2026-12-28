@@ -128,13 +128,18 @@ test('one-click analysis, preview and approval submit the same options to the br
   function action(node, text) {
     if (Array.isArray(node)) return node.map(n => action(n, text)).find(Boolean);
     if (!node?.props) return;
-    if (node.type === 'button' && [node.props.children].flat().includes(text)) return node.props.onClick;
+    if (node.type === 'button') {
+      const flat = [node.props.children].flat();
+      if (flat.some(c => typeof c === 'string' && c.includes(text))) return node.props.onClick;
+    }
     return action(node.props.children, text);
   }
-  for (const [realm, preset, saved, mode] of [
-    ['global', 'standard_full', { ...profile, expedition_rune_style: 'classic_overlay' }, 'color_and_tag'],
-    ['cn', 'cn_zero_rename_v3', { ...profile, include_gear_t1_t3: true, include_expedition_runes: false }, 'line_only'],
-    ['cn', 'cn_zero_rename_v3', { include_gear_t1_t3: true, csd_mode: 'color_only' }, 'value_only'],
+  for (const [realm, preset, saved, mode, expZh, expFunc] of [
+    ['global', 'custom', { ...profile, include_global_zh: true, expedition_rune_style: 'classic_overlay' }, 'color_and_tag', true, true],
+    ['global', 'zh_only', { ...profile, include_global_zh: true, apply_functional_patch: false }, 'color_and_tag', true, false],
+    ['global', 'custom', { ...profile, include_global_zh: false, apply_functional_patch: true }, 'color_and_tag', false, true],
+    ['cn', 'cn_zero_rename_v3', { ...profile, cn_zero_rename_v3: true, include_gear_t1_t3: true, include_expedition_runes: false }, 'line_only', false, true],
+    ['cn', 'custom', { include_gear_t1_t3: true, csd_mode: 'color_only' }, 'value_only', false, true],
   ]) {
     config.realm = realm;
     config.price_patch_options = saved;
@@ -142,9 +147,15 @@ test('one-click analysis, preview and approval submit the same options to the br
     refreshes.length = 0;
     const tree = page.OneClickCenterPage();
     await action(tree, '分析已有补丁')();
-    await action(tree, '检查并安装补丁')();
+    await action(tree, '检查并安装')();
     await action(tree, '仅刷新物价')();
-    const expected = patchBundleOptions(saved, preset);
+    const basePreset = preset === 'zh_only' ? 'custom' : preset;
+    const expected = {
+      ...patchBundleOptions(saved, basePreset),
+      apply_zh_translation: expZh,
+      include_global_zh: expZh,
+      apply_functional_patch: expFunc,
+    };
     assert.equal(expected.csd_mode, mode);
     assert.deepEqual(calls, [undefined, undefined, 'approved'].map(token =>
       ['fixture', preset, expected, token, 'compatible']));

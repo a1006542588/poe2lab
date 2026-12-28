@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import { fuzzyMatchText } from '../filter_studio/catalogData';
 import { amountText } from '../pages/workshop/iconPricing';
 import { type Group } from '../pages/workshop/itemIconOptions';
@@ -19,8 +19,13 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
   const [undoStack, setUndoStack] = useState<Record<string, any>[]>([]);
   const [applyAlert, setApplyAlert] = useState<{ kind: 'ok' | 'err'; detail: string; suggestion?: string } | null>(null);
   const [openModal, setOpenModal] = useState<null | 'affix' | 'sync' | 'manifest'>(null);
+  const [uninstallingSlot, setUninstallingSlot] = useState<null | 'zh' | 'price'>(null);
+  const pendingSaveRef = useRef<Promise<unknown>>(Promise.resolve());
+  const latestPpoPatchRef = useRef<Record<string, any>>({});
 
   const ppo = adapter.state.ppo || {};
+  const enableZh = adapter.realm === 'global' && Boolean(ppo.include_global_zh ?? ppo.apply_zh_translation);
+  const enableFunctional = ppo.apply_functional_patch !== false;
   const bundle = useMemo(() => patchBundleOptions(ppo, 'custom'), [ppo]);
   const enablePrices = Boolean(
     ppo.custom_apply_price_labels ?? (!ppo.cn_zero_rename_v3 && (ppo.apply_price_labels ?? true)),
@@ -102,10 +107,13 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
     }
   };
 
-  // Undo-aware PPO patcher
+  // Undo-aware PPO patcher (serialized promise queue eliminates async race on immediate Install click!)
   const patchPpoWithUndo = (patch: Record<string, any>, toastMsg?: string) => {
     setUndoStack((s) => [...s.slice(-19), structuredClone(ppo)]);
-    void adapter.onPatchPpo(patch);
+    latestPpoPatchRef.current = { ...latestPpoPatchRef.current, ...patch };
+    pendingSaveRef.current = pendingSaveRef.current
+      .catch(() => {})
+      .then(() => adapter.onPatchPpo(patch));
     if (toastMsg) adapter.onToast(toastMsg, 'ok');
   };
 
@@ -113,7 +121,10 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
     if (!undoStack.length) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
-    void adapter.onPatchPpo(prev);
+    latestPpoPatchRef.current = { ...prev };
+    pendingSaveRef.current = pendingSaveRef.current
+      .catch(() => {})
+      .then(() => adapter.onPatchPpo(prev));
     adapter.onToast('已撤销上一步补丁修改', 'info');
   };
 
@@ -404,22 +415,67 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
   const enabledCount = platformModules.filter((m) => isModuleEnabled(m.id)).length;
   const c2e = adapter.d2c > 0 ? amountText(adapter.d2e / adapter.d2c) : '18';
 
+  const primaryInstallLabel = adapter.busyStage
+    ? adapter.busyStage
+    : enableZh && enableFunctional
+    ? '🚀 预检并安装：汉化 + 功能补丁'
+    : enableZh
+    ? '🚀 预检并安装：仅汉化补丁'
+    : enableFunctional
+    ? '🚀 预检并安装：仅功能补丁'
+    : '请至少开启一项补丁';
+
+  async function handleUninstallSlot(slot: 'zh' | 'price', withPrice = false) {
+    if (!adapter.onUninstallSlot || uninstallingSlot) return;
+    setUninstallingSlot(slot);
+    setApplyAlert(null);
+    try {
+      const res = await adapter.onUninstallSlot(slot, withPrice);
+      if (res) setApplyAlert({ kind: res.ok ? 'ok' : 'err', detail: res.message });
+    } finally {
+      setUninstallingSlot(null);
+    }
+  }
+
   async function handlePrimaryInstall() {
     if (!adapter.onApplyMainPatch) {
       setOpenModal('sync');
       return;
     }
+    if (!enableZh && !enableFunctional) {
+      adapter.onToast('请至少开启「汉化补丁」或「功能补丁」中的一项。', 'info');
+      return;
+    }
     setApplyAlert(null);
-    const enableZh = adapter.realm === 'global' && Boolean(ppo.include_global_zh ?? ppo.apply_zh_translation);
+    // Ensure any recent UI toggle/color edit has finished flushing to ConfigStore before Rust reads it!
+    await pendingSaveRef.current.catch(() => {});
+    const mergedPpo = { ...ppo, ...latestPpoPatchRef.current };
+    latestPpoPatchRef.current = {};
+    const mergedBundle = patchBundleOptions(mergedPpo, 'custom');
+    const mergedEnablePrices = Boolean(
+      mergedPpo.custom_apply_price_labels ?? (!mergedPpo.cn_zero_rename_v3 && (mergedPpo.apply_price_labels ?? true)),
+    );
+    const mergedPcc = {
+      ...pcc,
+      ...(mergedPpo.price_currency_cfg || {}),
+      ...(mergedPpo.price_currency_config || {}),
+      style: mergedPpo.price_currency_config?.style || mergedPpo.price_tag_style || mergedPpo.style || pcc.style,
+      min_exalted: mergedPpo.price_currency_config?.min_exalted ?? mergedPpo.min_exalted ?? pcc.min_exalted,
+      hide_1c: Boolean(mergedPpo.hide_1c),
+    };
+    const finalZh = adapter.realm === 'global' && Boolean(mergedPpo.include_global_zh ?? mergedPpo.apply_zh_translation);
+    const finalFunc = mergedPpo.apply_functional_patch !== false;
     const options = {
-      ...bundle,
-      apply_zh_translation: enableZh,
-      apply_price_labels: enablePrices,
-      cn_zero_rename_v3: !enablePrices,
-      price_currency_config: pcc,
-      style: pcc.style,
-      price_tag_style: pcc.style,
-      min_exalted: pcc.min_exalted,
+      ...mergedBundle,
+      apply_zh_translation: finalZh,
+      include_global_zh: finalZh,
+      apply_functional_patch: finalFunc,
+      apply_price_labels: finalFunc && mergedEnablePrices,
+      cn_zero_rename_v3: !finalFunc || !mergedEnablePrices,
+      price_currency_config: mergedPcc,
+      style: mergedPcc.style,
+      price_tag_style: mergedPcc.style,
+      min_exalted: mergedPcc.min_exalted,
     };
     const res = await adapter.onApplyMainPatch(options);
     if (!res) return;
@@ -511,10 +567,10 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
                 <button
                   type="button"
                   class="ps-btn ps-btn-gold"
-                  disabled={Boolean(adapter.busyStage)}
+                  disabled={Boolean(adapter.busyStage) || Boolean(uninstallingSlot) || (!enableZh && !enableFunctional)}
                   onClick={() => void handlePrimaryInstall()}
                 >
-                  {adapter.busyStage || '🚀 预检并安装补丁'}
+                  {primaryInstallLabel}
                 </button>
               </>
             ) : (
@@ -525,10 +581,111 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
           </div>
         </div>
 
+        {/* Independent Dual-Patch Switch Strip: 汉化补丁 & 功能补丁 */}
+        <div class="ps-slot-bar" aria-label="汉化补丁与功能补丁独立开关">
+          {/* Slot 1: Global ZH Translation Patch */}
+          <div class={`ps-slot-card is-zh ${enableZh ? 'is-on' : ''} ${adapter.realm === 'cn' ? 'is-disabled' : ''}`}>
+            <div class="ps-slot-meta">
+              <div class="ps-slot-title-row">
+                <strong style={{ fontSize: 12.5, color: enableZh ? '#7dd3fc' : 'var(--ps-text)' }}>
+                  🌏 汉化补丁
+                </strong>
+                {adapter.realm === 'cn' ? (
+                  <span class="ps-slot-badge installed">国服官方自带简体</span>
+                ) : adapter.platform === 'desktop' && adapter.installedSlots ? (
+                  <span class={`ps-slot-badge ${adapter.installedSlots.zh ? 'installed' : ''}`}>
+                    {adapter.installedSlots.loading ? '检测中…' : adapter.installedSlots.zh ? '● 已安装' : '○ 未安装'}
+                  </span>
+                ) : null}
+              </div>
+              <span style={{ fontSize: 11, color: 'var(--ps-text-2)' }}>
+                {adapter.realm === 'cn'
+                  ? '腾讯国服内置官方简中，无需叠加国际服汉化槽位。'
+                  : '国际服完整简体汉化（已补全 1.0 全部 136 条遗漏词缀），独立于功能补丁开关。'}
+              </span>
+            </div>
+            <div class="ps-slot-controls">
+              {adapter.platform === 'desktop' && adapter.realm === 'global' && adapter.installedSlots?.zh && adapter.onUninstallSlot && (
+                <button
+                  type="button"
+                  class="ps-btn ps-btn-sm ps-btn-danger"
+                  disabled={Boolean(adapter.busyStage) || Boolean(uninstallingSlot)}
+                  title={adapter.installedSlots.price ? '卸载汉化补丁（将同步卸载依赖汉化槽的功能补丁）' : '仅卸载国际服汉化补丁'}
+                  onClick={() => void handleUninstallSlot('zh', Boolean(adapter.installedSlots?.price))}
+                >
+                  {uninstallingSlot === 'zh' ? '卸载中…' : '仅卸载汉化'}
+                </button>
+              )}
+              {adapter.realm === 'global' && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enableZh}
+                  aria-label="独立开启或关闭国际服汉化补丁"
+                  class="ps-mini-switch"
+                  onClick={() =>
+                    patchPpoWithUndo(
+                      { include_global_zh: !enableZh, apply_zh_translation: !enableZh },
+                      !enableZh ? '已开启「汉化补丁」（点击安装即写入）' : '已关闭「汉化补丁」（保留已装汉化，仅写入功能补丁）',
+                    )
+                  }
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Slot 2: Functional Visual Patch */}
+          <div class={`ps-slot-card ${enableFunctional ? 'is-on' : ''}`}>
+            <div class="ps-slot-meta">
+              <div class="ps-slot-title-row">
+                <strong style={{ fontSize: 12.5, color: enableFunctional ? 'var(--ps-gold-bright)' : 'var(--ps-text)' }}>
+                  🛠️ 功能补丁
+                </strong>
+                {adapter.platform === 'desktop' && adapter.installedSlots && (
+                  <span class={`ps-slot-badge ${adapter.installedSlots.price ? 'installed' : ''}`}>
+                    {adapter.installedSlots.loading ? '检测中…' : adapter.installedSlots.price ? '● 已安装' : '○ 未安装'}
+                  </span>
+                )}
+              </div>
+              <span style={{ fontSize: 11, color: 'var(--ps-text-2)' }}>
+                {enableFunctional
+                  ? `地面标价 / 词缀染色 / 角标 / 碑牌 / 航海 20 岛与 9 大玩法（已开 ${enabledCount} 项，重装即时生效）`
+                  : '已关闭功能补丁：仅单独安装汉化补丁，不改动装备/标价/图标/玩法文件。'}
+              </span>
+            </div>
+            <div class="ps-slot-controls">
+              {adapter.platform === 'desktop' && adapter.installedSlots?.price && adapter.onUninstallSlot && (
+                <button
+                  type="button"
+                  class="ps-btn ps-btn-sm ps-btn-danger"
+                  disabled={Boolean(adapter.busyStage) || Boolean(uninstallingSlot)}
+                  title="仅卸载功能补丁，国际服汉化层保持完好"
+                  onClick={() => void handleUninstallSlot('price', false)}
+                >
+                  {uninstallingSlot === 'price' ? '卸载中…' : '仅卸载功能'}
+                </button>
+              )}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enableFunctional}
+                aria-label="独立开启或关闭功能补丁"
+                class="ps-mini-switch"
+                onClick={() =>
+                  patchPpoWithUndo(
+                    { apply_functional_patch: !enableFunctional },
+                    !enableFunctional ? '已开启「功能补丁」' : '已关闭「功能补丁」（可单独安装汉化补丁）',
+                  )
+                }
+              />
+            </div>
+          </div>
+        </div>
+
         <div class="ps-toolbar-row" style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>
           <span>
-            已启用 <strong style={{ color: 'var(--ps-gold-bright)' }}>{enabledCount}</strong> / {platformModules.length} 项功能补丁模块
-            · {adapter.realm === 'cn' ? '腾讯国服口径' : '国际服口径'} · 所有设置与 Rust `patch_guard` 安全引擎 100% 互通
+            已启用 <strong style={{ color: 'var(--ps-gold-bright)' }}>{enabledCount}</strong> / {platformModules.length} 项细分模块
+            · {adapter.realm === 'cn' ? '腾讯国服口径' : '国际服口径'} · 每次修改重装都会从纯净底座重建，改动 100% 即时生效
           </span>
           <div class="ps-toolbar-group">
             <button type="button" class="ps-btn ps-btn-sm ps-btn-emerald" onClick={() => setOpenModal('affix')}>
