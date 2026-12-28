@@ -531,16 +531,54 @@
     toast("已恢复默认配置");
   }
 
-  /* ========================== 1. 掉落过滤工坊（双模式：Pro Studio + 快速向导） ========================== */
+  /* ========================== 1. 掉落过滤工坊（新版三栏可视化编辑器 + 经典兼容模式） ========================== */
+  let FILTER_STUDIO_UI_MODE = "visual"; // "visual" | "classic"
+
+  function setFilterUiMode(nextMode) {
+    FILTER_STUDIO_UI_MODE = nextMode === "classic" ? "classic" : "visual";
+    renderFilterStudio();
+  }
+
   function renderFilterStudio() {
     const host = document.getElementById("wkpane-filter");
     if (!host || !CATALOG) return;
+    if (FILTER_STUDIO_UI_MODE === "visual" && window.PoE2FilterStudioWeb) {
+      host.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px">
+            <strong style="color:#f4d392;font-size:14px">✨ PoE2 1.0 可视化掉落过滤编辑器</strong>
+            <span style="font-size:12px;color:var(--muted)">三栏规则树 · 实时地面预览 · 主题聚类改色 · 国服/国际服物价分档 · 装备底材与词缀规划</span>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-primary" style="height:28px;padding:0 10px;font-size:12px" onclick="window.__poe2SwitchFilterUiMode('visual')">可视化规则编辑器</button>
+            <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px" onclick="window.__poe2SwitchFilterUiMode('classic')">经典工坊模式</button>
+          </div>
+        </div>
+        <div id="wkpane-filter-visual-mount"></div>
+      `;
+      const mountEl = document.getElementById("wkpane-filter-visual-mount");
+      const siteRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function") ? window.PoE2Realm.get() : "";
+      const realm = (siteRealm === "cn" || STATE?.filter?.server_lang === "cn_zh") ? "cn" : "global";
+      window.PoE2FilterStudioWeb.mount(mountEl, {
+        getState: () => STATE,
+        getCatalog: () => CATALOG,
+        toast,
+        realm,
+      });
+      return;
+    }
     if (window.PoE2FilterPro) {
       window.PoE2FilterPro.renderRoot();
+      const bar = document.createElement("div");
+      bar.style.cssText = "display:flex;justify-content:flex-end;margin-bottom:8px";
+      bar.innerHTML = `<button type="button" class="btn btn-primary" style="height:28px;padding:0 12px;font-size:12px" onclick="window.__poe2SwitchFilterUiMode('visual')">✨ 切回新版三栏可视化规则编辑器</button>`;
+      host.prepend(bar);
       return;
     }
     renderFilterQuickWizard(host);
   }
+  window.__poe2SwitchFilterUiMode = setFilterUiMode;
+  window.__poe2GetFilterUiMode = () => FILTER_STUDIO_UI_MODE;
 
   function renderFilterQuickWizard(host) {
     if (!host || !CATALOG) return;
@@ -1315,9 +1353,43 @@
   }
 
   /* ========================== 3. 国服 & 国际服功能补丁 ========================== */
+  let PATCH_STUDIO_UI_MODE = "visual"; // "visual" | "classic"
+
+  function setPatchUiMode(nextMode) {
+    PATCH_STUDIO_UI_MODE = nextMode === "classic" ? "classic" : "visual";
+    renderPatchStudio();
+  }
+  window.__poe2SwitchPatchUiMode = setPatchUiMode;
+  window.__poe2GetPatchUiMode = () => PATCH_STUDIO_UI_MODE;
+
   function renderPatchStudio() {
     const host = document.getElementById("wkpane-patch");
     if (!host || !CATALOG) return;
+    if (PATCH_STUDIO_UI_MODE === "visual" && window.PoE2PatchStudioWeb) {
+      host.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px">
+            <strong style="color:#f4d392;font-size:14px">✨ PoE2 1.0 可视化功能补丁工坊</strong>
+            <span style="font-size:12px;color:var(--muted)">三栏补丁规则树 · 仿真游戏装备卡/角标画布 · 19,940 词缀染色 · 云端同步桌面直装</span>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-primary" style="height:28px;padding:0 10px;font-size:12px" onclick="window.__poe2SwitchPatchUiMode('visual')">可视化补丁工坊</button>
+            <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px" onclick="window.__poe2SwitchPatchUiMode('classic')">经典正则/INI工坊</button>
+          </div>
+        </div>
+        <div id="wkpane-patch-visual-mount"></div>
+      `;
+      const mountEl = document.getElementById("wkpane-patch-visual-mount");
+      const siteRealm = (window.PoE2Realm && typeof window.PoE2Realm.get === "function") ? window.PoE2Realm.get() : "";
+      const realm = (siteRealm === "cn" || STATE?.patch?.realm === "cn") ? "cn" : "global";
+      window.PoE2PatchStudioWeb.mount(mountEl, {
+        getState: () => STATE,
+        getCatalog: () => CATALOG,
+        toast,
+        realm,
+      });
+      return;
+    }
     const p = STATE.patch;
     const rg = CATALOG.regex_presets || {};
     const iniP = CATALOG.ini_presets || {};
@@ -1359,6 +1431,9 @@
     `).join("");
 
     host.innerHTML = `
+      <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+        <button type="button" class="btn btn-primary" style="height:28px;padding:0 12px;font-size:12px" onclick="window.__poe2SwitchPatchUiMode('visual')">✨ 切回新版三栏可视化功能补丁工坊</button>
+      </div>
       <div class="wk-split">
         <div>
           <!-- Card 1: 双语异界石避坑 & 仓库淘金正则 -->
@@ -2570,7 +2645,7 @@
   /* ========================================================================
      TAB 0: 流放实验室桌面悬浮版（国际服 + 腾讯国服二合一 · 免 GitHub 本站直链下载）
      ======================================================================== */
-  const DESKTOP_FALLBACK_VERSION = "3.2.3";
+  const DESKTOP_FALLBACK_VERSION = "3.2.4";
   let DESKTOP_PKG_INFO = null;
   let desktopInfoLoading = false;
 
@@ -2897,8 +2972,10 @@
     saveState();
     if (!INIT_DONE || !CATALOG) return;
     renderDesktopStudio();
-    renderPatchStudio();
-    refreshPatchPreviews();
+    if (PATCH_STUDIO_UI_MODE !== "visual") {
+      renderPatchStudio();
+      refreshPatchPreviews();
+    }
     if (!opts.fromEvent && window.PoE2FilterPro?.syncRealm) {
       window.PoE2FilterPro.syncRealm(isCn ? "cn" : "global");
     } else if (!window.PoE2FilterPro) {

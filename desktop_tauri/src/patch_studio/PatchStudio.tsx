@@ -1,0 +1,716 @@
+import { useMemo, useState } from 'preact/hooks';
+import { fuzzyMatchText } from '../filter_studio/catalogData';
+import { amountText } from '../pages/workshop/iconPricing';
+import { type Group } from '../pages/workshop/itemIconOptions';
+import { ALERTS, patchBundleOptions, QOL_NINE_ITEMS } from '../pages/workshop/patchBundleOptions';
+import { FIVE_PRICE_TIERS, PATCH_CATEGORIES, PATCH_MODULES, PRICE_TEMPLATES, SCENE_PRESETS } from './catalog';
+import { GamePreviewCanvas } from './components/GamePreviewCanvas';
+import { PatchAffixPickerDialog, PatchManifestDialog, PatchSyncShareDialog } from './components/PatchDialogs';
+import { PatchInspector } from './components/PatchInspector';
+import type { CustomAffixRule, PatchCategoryId, PatchModuleSpec, PatchStudioAdapter } from './types';
+import './patch_studio.css';
+
+export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
+  const [activeCategory, setActiveCategory] = useState<PatchCategoryId>('all');
+  const [searchText, setSearchText] = useState('');
+  const [selectedModuleId, setSelectedModuleId] = useState<string>('price_units');
+  const [activeIconGroup, setActiveIconGroup] = useState<Group>('waystone');
+  const [activeIconId, setActiveIconId] = useState<string>('waystone_16');
+  const [undoStack, setUndoStack] = useState<Record<string, any>[]>([]);
+  const [applyAlert, setApplyAlert] = useState<{ kind: 'ok' | 'err'; detail: string; suggestion?: string } | null>(null);
+  const [openModal, setOpenModal] = useState<null | 'affix' | 'sync' | 'manifest'>(null);
+
+  const ppo = adapter.state.ppo || {};
+  const bundle = useMemo(() => patchBundleOptions(ppo, 'custom'), [ppo]);
+  const enablePrices = Boolean(
+    ppo.custom_apply_price_labels ?? (!ppo.cn_zero_rename_v3 && (ppo.apply_price_labels ?? true)),
+  );
+  const pcc: Record<string, any> = useMemo(
+    () => ({
+      enable_d: true,
+      enable_c: true,
+      enable_e: true,
+      d_min_d: 1.0,
+      c_min_c: 3.0,
+      label_d: 'D',
+      label_c: 'C',
+      label_e: 'E',
+      divine_show_in: 'auto',
+      style: ppo.price_tag_style || ppo.style || 'equals_suffix',
+      min_exalted: ppo.min_exalted ?? 0,
+      ...ppo.price_currency_cfg,
+      ...ppo.price_currency_config,
+      hide_1c: Boolean(ppo.hide_1c),
+    }),
+    [ppo],
+  );
+
+  // Filter modules visible for this platform
+  const platformModules = useMemo(
+    () => PATCH_MODULES.filter((m) => !m.platformOnly || m.platformOnly === adapter.platform),
+    [adapter.platform],
+  );
+
+  // Determine whether a module is currently enabled
+  const isModuleEnabled = (id: string): boolean => {
+    const qol = bundle.qol_config || {};
+    switch (id) {
+      case 'price_units':
+        return enablePrices;
+      case 'price_palette':
+        return ppo.price_colors !== false;
+      case 'price_uniques':
+        return enablePrices && Boolean(ppo.include_uniques ?? true);
+      case 'affix_csd_style':
+        return Boolean(bundle.include_gear_t1_t3);
+      case 'affix_alt_source':
+        return Boolean(bundle.include_alt_colors);
+      case 'affix_custom_rules':
+        return (bundle.custom_affix_rules || []).length > 0;
+      case 'alert_map_hazards':
+        return Boolean(bundle.enable_map_hazards);
+      case 'alert_negative_red':
+        return Boolean(bundle.enable_negative_red_alerts);
+      case 'alert_endgame_danger':
+        return Boolean(bundle.enable_sanctum_expedition_chest_monster);
+      case 'alert_rewards':
+        return Boolean(bundle.enable_reward_alerts || bundle.enable_foretold_bounty_alerts);
+      case 'icons_stash_editor':
+        return Boolean(bundle.apply_icon_overhaul);
+      case 'icons_sailing_runes':
+        return Boolean(bundle.include_expedition_runes);
+      case 'atlas_tablet_pricing':
+        return Boolean(bundle.apply_tablet_isolation);
+      case 'atlas_minimap_boost':
+        return Boolean(ppo.include_minimap_boost ?? true);
+      case 'qol_sailing_islands':
+        return Boolean(qol.enable_sailing_20_islands ?? true);
+      case 'qol_trials_temple':
+        return Boolean(qol.enable_vaal_temple_rooms_medallions || qol.enable_chaos_trial_ultimatum || qol.enable_sekhema_seven_blessings);
+      case 'qol_maps_chests':
+        return Boolean(qol.enable_endgame_good_maps || qol.enable_high_value_chests);
+      case 'qol_campaign_npc':
+        return Boolean(qol.enable_mappins_campaign_rewards || qol.enable_npc_tags_and_talk || qol.enable_short_commands_and_extras);
+      case 'sys_vfx_perf':
+        return adapter.state.vfx.skills.length > 0 || Object.values(adapter.state.vfx.env).some(Boolean);
+      case 'sys_font_scale':
+        return adapter.state.font.ui_scale !== 1 || adapter.state.font.tooltip_scale !== 1;
+      case 'sys_global_zh':
+        return adapter.realm === 'global' && Boolean(ppo.include_global_zh ?? ppo.apply_zh_translation);
+      default:
+        return true;
+    }
+  };
+
+  // Undo-aware PPO patcher
+  const patchPpoWithUndo = (patch: Record<string, any>, toastMsg?: string) => {
+    setUndoStack((s) => [...s.slice(-19), structuredClone(ppo)]);
+    void adapter.onPatchPpo(patch);
+    if (toastMsg) adapter.onToast(toastMsg, 'ok');
+  };
+
+  const handleUndo = () => {
+    if (!undoStack.length) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    void adapter.onPatchPpo(prev);
+    adapter.onToast('已撤销上一步补丁修改', 'info');
+  };
+
+  const updatePcc = (patch: Record<string, any>) => {
+    const next = { ...pcc, ...patch };
+    if (!next.enable_d && !next.enable_c && !next.enable_e) {
+      adapter.onToast('请至少保留一种标价通货单位。', 'info');
+      return;
+    }
+    patchPpoWithUndo({
+      price_currency_config: next,
+      style: next.style,
+      price_tag_style: next.style,
+      min_exalted: next.min_exalted,
+    });
+  };
+
+  const selectPriceTemplate = (index: number) => {
+    const preset = PRICE_TEMPLATES[index];
+    if (!preset) return;
+    const next = {
+      ...pcc,
+      enable_d: true,
+      enable_c: Boolean(preset.chaos),
+      enable_e: true,
+      d_min_d: 1,
+      c_min_c: preset.chaos || 3,
+      min_exalted: preset.min,
+      style: preset.style,
+      marker: preset.marker,
+      divine_show_in: 'auto',
+      hide_1c: false,
+      label_d: preset.zh ? '神' : 'D',
+      label_c: preset.zh ? '混' : 'C',
+      label_e: preset.zh ? '崇' : 'E',
+    };
+    patchPpoWithUndo(
+      {
+        price_currency_config: next,
+        style: next.style,
+        price_tag_style: next.style,
+        min_exalted: next.min_exalted,
+        hide_1c: false,
+        custom_apply_price_labels: true,
+        apply_price_labels: true,
+        cn_zero_rename_v3: false,
+        price_palette: Object.fromEntries(FIVE_PRICE_TIERS.map(({ key }, i) => [key, preset.colors[i] || 'auto'])),
+      },
+      `已套用标价模板「${preset.label}」`,
+    );
+  };
+
+  const applyScenePreset = (presetId: string) => {
+    const allQolOn = Object.fromEntries(QOL_NINE_ITEMS.map((q) => [q.key, true]));
+    const allAlertsOn = Object.fromEntries(ALERTS.map((a) => [a.key, true]));
+    if (presetId === 'standard_full') {
+      patchPpoWithUndo(
+        {
+          ...allAlertsOn,
+          custom_apply_price_labels: true,
+          apply_price_labels: true,
+          cn_zero_rename_v3: false,
+          include_uniques: true,
+          include_gear_t1_t3: true,
+          include_alt_colors: true,
+          csd_mode: 'color_and_tag',
+          apply_tablet_isolation: true,
+          tablet_isolated_mode: true,
+          apply_icon_overhaul: true,
+          include_icon_overhaul: true,
+          include_expedition_runes: true,
+          include_minimap_boost: true,
+          qol_config: allQolOn,
+          qol_pack: allQolOn,
+        },
+        '已切换至「标准全能」补丁方案',
+      );
+    } else if (presetId === 'cn_zero_rename') {
+      patchPpoWithUndo(
+        {
+          ...allAlertsOn,
+          custom_apply_price_labels: false,
+          apply_price_labels: false,
+          cn_zero_rename_v3: true,
+          include_gear_t1_t3: true,
+          include_alt_colors: true,
+          csd_mode: 'line_only',
+          apply_tablet_isolation: true,
+          tablet_isolated_mode: true,
+          apply_icon_overhaul: true,
+          include_icon_overhaul: true,
+          include_expedition_runes: true,
+          include_minimap_boost: true,
+          qol_config: allQolOn,
+          qol_pack: allQolOn,
+        },
+        '已切换至「国服零改名纯净查价」方案',
+      );
+    } else if (presetId === 'endgame_speed') {
+      const endgameQol = Object.fromEntries(
+        QOL_NINE_ITEMS.map((q) => [
+          q.key,
+          !['enable_mappins_campaign_rewards', 'enable_npc_tags_and_talk'].includes(q.key),
+        ]),
+      );
+      patchPpoWithUndo(
+        {
+          ...allAlertsOn,
+          custom_apply_price_labels: true,
+          apply_price_labels: true,
+          cn_zero_rename_v3: false,
+          min_exalted: 10,
+          price_currency_config: { ...pcc, min_exalted: 10 },
+          include_gear_t1_t3: true,
+          csd_mode: 'color_and_tag',
+          apply_tablet_isolation: true,
+          tablet_isolated_mode: true,
+          include_minimap_boost: true,
+          qol_config: endgameQol,
+          qol_pack: endgameQol,
+        },
+        '已切换至「终局高效速刷 (≥10崇起标)」方案',
+      );
+    } else if (presetId === 'campaign_starter') {
+      const campQol = Object.fromEntries(
+        QOL_NINE_ITEMS.map((q) => [
+          q.key,
+          ['enable_mappins_campaign_rewards', 'enable_npc_tags_and_talk', 'enable_short_commands_and_extras', 'enable_high_value_chests'].includes(q.key),
+        ]),
+      );
+      patchPpoWithUndo(
+        {
+          ...allAlertsOn,
+          custom_apply_price_labels: true,
+          apply_price_labels: true,
+          cn_zero_rename_v3: false,
+          min_exalted: 0,
+          price_currency_config: { ...pcc, min_exalted: 0, label_d: '神', label_c: '混', label_e: '崇' },
+          qol_config: campQol,
+          qol_pack: campQol,
+        },
+        '已切换至「剧情开荒助推」方案',
+      );
+    } else if (presetId === 'minimal_clean') {
+      const qolOff = Object.fromEntries(QOL_NINE_ITEMS.map((q) => [q.key, false]));
+      patchPpoWithUndo(
+        {
+          custom_apply_price_labels: false,
+          apply_price_labels: false,
+          cn_zero_rename_v3: true,
+          include_gear_t1_t3: false,
+          include_alt_colors: false,
+          enable_map_hazards: true,
+          enable_negative_red_alerts: true,
+          enable_sanctum_expedition_chest_monster: false,
+          enable_reward_alerts: false,
+          enable_foretold_bounty_alerts: false,
+          include_minimap_boost: true,
+          apply_icon_overhaul: true,
+          include_icon_overhaul: true,
+          qol_config: qolOff,
+          qol_pack: qolOff,
+        },
+        '已切换至「极简清爽版」方案',
+      );
+    }
+  };
+
+  // Inline quick toggle inside Column 2
+  const toggleModuleInline = (mod: PatchModuleSpec) => {
+    const nextOn = !isModuleEnabled(mod.id);
+    const qol = bundle.qol_config || {};
+    switch (mod.id) {
+      case 'price_units':
+        patchPpoWithUndo({ custom_apply_price_labels: nextOn, apply_price_labels: nextOn, cn_zero_rename_v3: !nextOn });
+        break;
+      case 'price_palette':
+        patchPpoWithUndo({ price_colors: nextOn });
+        break;
+      case 'price_uniques':
+        patchPpoWithUndo({ include_uniques: nextOn });
+        break;
+      case 'affix_csd_style':
+        patchPpoWithUndo({ include_gear_t1_t3: nextOn });
+        break;
+      case 'affix_alt_source':
+        patchPpoWithUndo({ include_alt_colors: nextOn });
+        break;
+      case 'alert_map_hazards':
+        patchPpoWithUndo({ enable_map_hazards: nextOn });
+        break;
+      case 'alert_negative_red':
+        patchPpoWithUndo({ enable_negative_red_alerts: nextOn });
+        break;
+      case 'alert_endgame_danger':
+        patchPpoWithUndo({ enable_sanctum_expedition_chest_monster: nextOn });
+        break;
+      case 'alert_rewards':
+        patchPpoWithUndo({ enable_reward_alerts: nextOn, enable_foretold_bounty_alerts: nextOn });
+        break;
+      case 'icons_stash_editor':
+        patchPpoWithUndo({ include_icon_overhaul: nextOn, apply_icon_overhaul: nextOn });
+        break;
+      case 'icons_sailing_runes':
+        patchPpoWithUndo({ include_expedition_runes: nextOn });
+        break;
+      case 'atlas_tablet_pricing':
+        patchPpoWithUndo({ tablet_isolated_mode: nextOn, apply_tablet_isolation: nextOn });
+        break;
+      case 'atlas_minimap_boost':
+        patchPpoWithUndo({ include_minimap_boost: nextOn });
+        break;
+      case 'qol_sailing_islands': {
+        const np = { ...qol, enable_sailing_20_islands: nextOn };
+        patchPpoWithUndo({ qol_config: np, qol_pack: np });
+        break;
+      }
+      case 'qol_trials_temple': {
+        const np = {
+          ...qol,
+          enable_vaal_temple_rooms_medallions: nextOn,
+          enable_chaos_trial_ultimatum: nextOn,
+          enable_sekhema_seven_blessings: nextOn,
+        };
+        patchPpoWithUndo({ qol_config: np, qol_pack: np });
+        break;
+      }
+      case 'qol_maps_chests': {
+        const np = { ...qol, enable_endgame_good_maps: nextOn, enable_high_value_chests: nextOn };
+        patchPpoWithUndo({ qol_config: np, qol_pack: np });
+        break;
+      }
+      case 'qol_campaign_npc': {
+        const np = {
+          ...qol,
+          enable_mappins_campaign_rewards: nextOn,
+          enable_npc_tags_and_talk: nextOn,
+          enable_short_commands_and_extras: nextOn,
+        };
+        patchPpoWithUndo({ qol_config: np, qol_pack: np });
+        break;
+      }
+      case 'sys_global_zh':
+        if (adapter.realm === 'global') {
+          patchPpoWithUndo({ include_global_zh: nextOn, apply_zh_translation: nextOn });
+        } else {
+          adapter.onToast('腾讯国服已自带中文，此开关仅对国际服生效', 'info');
+        }
+        break;
+      default:
+        setSelectedModuleId(mod.id);
+    }
+  };
+
+  // Counts & Filtered Accordion Tree
+  const catCounts = useMemo(() => {
+    const map: Record<string, number> = { all: platformModules.length };
+    for (const m of platformModules) map[m.category] = (map[m.category] || 0) + 1;
+    return map;
+  }, [platformModules]);
+
+  const filteredModules = useMemo(() => {
+    const q = searchText.trim();
+    return platformModules.filter((m) => {
+      if (activeCategory !== 'all' && m.category !== activeCategory) return false;
+      if (!q) return true;
+      return (
+        fuzzyMatchText(m.title, q) ||
+        fuzzyMatchText(m.subtitle, q) ||
+        fuzzyMatchText(m.group, q) ||
+        fuzzyMatchText(m.keywords, q)
+      );
+    });
+  }, [platformModules, activeCategory, searchText]);
+
+  const groupedModules = useMemo(() => {
+    const map = new Map<string, PatchModuleSpec[]>();
+    for (const m of filteredModules) {
+      if (!map.has(m.group)) map.set(m.group, []);
+      map.get(m.group)!.push(m);
+    }
+    return Array.from(map.entries()).map(([name, items]) => ({ name, items }));
+  }, [filteredModules]);
+
+  const selectedModule =
+    platformModules.find((m) => m.id === selectedModuleId) || filteredModules[0] || platformModules[0];
+
+  const enabledCount = platformModules.filter((m) => isModuleEnabled(m.id)).length;
+  const c2e = adapter.d2c > 0 ? amountText(adapter.d2e / adapter.d2c) : '18';
+
+  async function handlePrimaryInstall() {
+    if (!adapter.onApplyMainPatch) {
+      setOpenModal('sync');
+      return;
+    }
+    setApplyAlert(null);
+    const enableZh = adapter.realm === 'global' && Boolean(ppo.include_global_zh ?? ppo.apply_zh_translation);
+    const options = {
+      ...bundle,
+      apply_zh_translation: enableZh,
+      apply_price_labels: enablePrices,
+      cn_zero_rename_v3: !enablePrices,
+      price_currency_config: pcc,
+      style: pcc.style,
+      price_tag_style: pcc.style,
+      min_exalted: pcc.min_exalted,
+    };
+    const res = await adapter.onApplyMainPatch(options);
+    if (!res) return;
+    setApplyAlert({ kind: res.ok ? 'ok' : 'err', detail: res.message, suggestion: res.suggestion });
+  }
+
+  return (
+    <div class="ps-root">
+      {/* ========== TOP ACTION BAR ========== */}
+      <header class="ps-toolbar">
+        <div class="ps-toolbar-row">
+          <div class="ps-toolbar-group">
+            <select
+              class="ps-select"
+              style={{ width: 220 }}
+              aria-label="一键切换补丁场景方案"
+              value=""
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                e.currentTarget.value = '';
+                if (v) applyScenePreset(v);
+              }}
+            >
+              <option value="">✨ 一键套用场景方案…</option>
+              {SCENE_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+
+            <input
+              class="ps-input"
+              style={{ width: 176 }}
+              placeholder="🔍 搜索补丁（反伤/航海/角标）"
+              value={searchText}
+              onInput={(e) => setSearchText(e.currentTarget.value)}
+            />
+
+            {adapter.onRealmSwitch && (
+              <div class="ps-seg" role="group" aria-label="补丁区服切换">
+                <button
+                  type="button"
+                  class={`ps-seg-btn ${adapter.realm === 'global' ? 'active' : ''}`}
+                  onClick={() => adapter.onRealmSwitch?.('global')}
+                >
+                  国际服
+                </button>
+                <button
+                  type="button"
+                  class={`ps-seg-btn ${adapter.realm === 'cn' ? 'active' : ''}`}
+                  onClick={() => adapter.onRealmSwitch?.('cn')}
+                >
+                  腾讯国服
+                </button>
+              </div>
+            )}
+
+            <span class="ps-pill" title={adapter.marketInfoText}>
+              {adapter.hasRates ? `1神=${amountText(adapter.d2e)}崇 · 1混=${c2e}崇` : '实时行情同步中'}
+            </span>
+          </div>
+
+          <div class="ps-toolbar-group">
+            <button type="button" class="ps-btn" disabled={!undoStack.length} onClick={handleUndo}>
+              ↶ 撤销
+            </button>
+            <button type="button" class="ps-btn" onClick={() => setOpenModal('manifest')}>
+              {'</>'} 方案清单
+            </button>
+            <button type="button" class="ps-btn ps-btn-cyan" onClick={() => setOpenModal('sync')}>
+              ☁️ 云端同步 / 分享
+            </button>
+            {adapter.platform === 'desktop' ? (
+              <>
+                {adapter.onOpenLocalThirdPartyPanel && (
+                  <button type="button" class="ps-btn ps-btn-purple" onClick={adapter.onOpenLocalThirdPartyPanel}>
+                    📦 本地第三方包
+                  </button>
+                )}
+                {adapter.onRefreshPricesOnly && (
+                  <button
+                    type="button"
+                    class="ps-btn ps-btn-emerald"
+                    disabled={Boolean(adapter.busyStage)}
+                    onClick={() => void adapter.onRefreshPricesOnly!()}
+                  >
+                    💰 仅刷新物价
+                  </button>
+                )}
+                <button
+                  type="button"
+                  class="ps-btn ps-btn-gold"
+                  disabled={Boolean(adapter.busyStage)}
+                  onClick={() => void handlePrimaryInstall()}
+                >
+                  {adapter.busyStage || '🚀 预检并安装补丁'}
+                </button>
+              </>
+            ) : (
+              <button type="button" class="ps-btn ps-btn-gold" onClick={() => setOpenModal('sync')}>
+                ☁️ 同步到桌面端直装
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div class="ps-toolbar-row" style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>
+          <span>
+            已启用 <strong style={{ color: 'var(--ps-gold-bright)' }}>{enabledCount}</strong> / {platformModules.length} 项功能补丁模块
+            · {adapter.realm === 'cn' ? '腾讯国服口径' : '国际服口径'} · 所有设置与 Rust `patch_guard` 安全引擎 100% 互通
+          </span>
+          <div class="ps-toolbar-group">
+            <button type="button" class="ps-btn ps-btn-sm ps-btn-emerald" onClick={() => setOpenModal('affix')}>
+              🏷 19,940 词缀染色选择器
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {applyAlert && (
+        <div class={`ps-notice ${applyAlert.kind === 'ok' ? 'ps-notice-ok' : 'ps-notice-err'}`}>
+          <div style={{ whiteSpace: 'pre-line' }}>{applyAlert.detail}</div>
+          {applyAlert.suggestion && <div style={{ marginTop: 4, opacity: 0.9 }}>建议：{applyAlert.suggestion}</div>}
+        </div>
+      )}
+
+      {/* ========== 3-COLUMN VISUAL PATCH WORKBENCH ========== */}
+      <div class="ps-workbench">
+        {/* Col 1: 8-Category Icon Rail */}
+        <nav class="ps-cat-rail" aria-label="功能补丁分类">
+          {PATCH_CATEGORIES.map((cat) => {
+            const cnt = catCounts[cat.id] || 0;
+            const active = activeCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                class={`ps-cat-btn ${active ? 'active' : ''}`}
+                title={`${cat.label} (${cnt} 项)`}
+                onClick={() => setActiveCategory(cat.id)}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke={active ? cat.accent : 'currentColor'} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d={cat.svgPath} />
+                </svg>
+                <span>{cat.short}</span>
+                <span class="ps-cat-cnt">{cnt}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Col 2: Native <details> Accordion Module Tree */}
+        <aside class="ps-tree-pane" aria-label="补丁模块列表">
+          <div class="ps-tree-head">
+            <strong style={{ fontSize: 12.5 }}>
+              {PATCH_CATEGORIES.find((c) => c.id === activeCategory)?.label || '全部功能补丁'} ({filteredModules.length})
+            </strong>
+            <span style={{ fontSize: 11, color: 'var(--ps-text-3)' }}>点行预览 · 拨动开关</span>
+          </div>
+
+          <div class="ps-tree-scroll">
+            {groupedModules.length === 0 ? (
+              <div class="ps-notice">未找到匹配的补丁模块，请清空搜索词重试。</div>
+            ) : (
+              groupedModules.map((grp) => (
+                <details key={grp.name} class="ps-group" open>
+                  <summary>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{grp.name}</span>
+                    <span class="ps-group-cnt">{grp.items.length}</span>
+                  </summary>
+                  <div class="ps-mod-list">
+                    {grp.items.map((mod) => {
+                      const isSel = selectedModule?.id === mod.id;
+                      const isOn = isModuleEnabled(mod.id);
+                      const hasToggle = !['affix_custom_rules', 'atlas_regex_tool', 'sys_vfx_perf', 'sys_font_scale', 'sys_ini_tuner'].includes(mod.id);
+                      return (
+                        <div
+                          key={mod.id}
+                          class={`ps-mod-row ${isSel ? 'selected' : ''} ${!isOn ? 'is-off' : ''}`}
+                          onClick={() => setSelectedModuleId(mod.id)}
+                        >
+                          <span class="ps-mod-bar" style={{ backgroundColor: isOn ? mod.accentHex : '#475569' }} />
+                          <div class="ps-mod-meta">
+                            <span class="ps-mod-title" title={mod.title}>{mod.title}</span>
+                            <span class="ps-mod-sub">
+                              <span class="ps-asset-tag">{mod.assetTag}</span>
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{mod.subtitle}</span>
+                            </span>
+                          </div>
+                          {hasToggle && (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={isOn}
+                              aria-label={`${isOn ? '关闭' : '开启'} ${mod.title}`}
+                              class="ps-mini-switch"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleModuleInline(mod);
+                              }}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </details>
+              ))
+            )}
+          </div>
+        </aside>
+
+        {/* Col 3: Live Game Preview Canvas + Focused Inspector */}
+        <section class="ps-inspector" aria-label="补丁详情与实时游戏预览">
+          <div class="ps-insp-head">
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ fontSize: 13.5, color: 'var(--ps-gold-bright)' }}>{selectedModule.title}</strong>
+              <span style={{ marginLeft: 8, fontSize: 11.5, color: 'var(--ps-text-2)' }}>{selectedModule.subtitle}</span>
+            </div>
+            <span class="ps-asset-tag" style={{ fontSize: 11, padding: '2px 7px' }}>
+              目标层：{selectedModule.assetTag}
+            </span>
+          </div>
+
+          <div class="ps-insp-scroll">
+            <GamePreviewCanvas
+              module={selectedModule}
+              adapter={adapter}
+              bundle={bundle}
+              pcc={pcc}
+              enablePrices={enablePrices}
+              activeIconGroup={activeIconGroup}
+              activeIconId={activeIconId}
+              onSelectIconGroup={setActiveIconGroup}
+              onSelectIconId={setActiveIconId}
+            />
+
+            <PatchInspector
+              module={selectedModule}
+              adapter={adapter}
+              bundle={bundle}
+              pcc={pcc}
+              enablePrices={enablePrices}
+              activeIconGroup={activeIconGroup}
+              activeIconId={activeIconId}
+              onPatchPpo={patchPpoWithUndo}
+              onUpdatePcc={updatePcc}
+              onSelectPriceTemplate={selectPriceTemplate}
+              onSelectIconGroup={setActiveIconGroup}
+              onSelectIconId={setActiveIconId}
+              onOpenAffixPicker={() => setOpenModal('affix')}
+            />
+          </div>
+        </section>
+      </div>
+
+      {/* ========== MODALS ========== */}
+      <PatchAffixPickerDialog
+        open={openModal === 'affix'}
+        onClose={() => setOpenModal(null)}
+        adapter={adapter}
+        existingRules={Array.isArray(bundle.custom_affix_rules) ? bundle.custom_affix_rules : []}
+        onAddRules={(added: CustomAffixRule[]) => {
+          if (!added.length) {
+            adapter.onToast('所选词缀均已在自定义清单中', 'info');
+            return;
+          }
+          const cur = Array.isArray(bundle.custom_affix_rules) ? bundle.custom_affix_rules : [];
+          patchPpoWithUndo(
+            { custom_affix_rules: [...added, ...cur] },
+            `已加入 ${added.length} 条自定义词缀染色规则！`,
+          );
+          setSelectedModuleId('affix_custom_rules');
+        }}
+      />
+
+      <PatchSyncShareDialog
+        open={openModal === 'sync'}
+        onClose={() => setOpenModal(null)}
+        adapter={adapter}
+        onImportPpoJson={(importedPpo) => {
+          patchPpoWithUndo(importedPpo, '已成功导入补丁方案！');
+        }}
+      />
+
+      <PatchManifestDialog
+        open={openModal === 'manifest'}
+        onClose={() => setOpenModal(null)}
+        bundle={bundle}
+        state={adapter.state}
+        onToast={adapter.onToast}
+      />
+    </div>
+  );
+}

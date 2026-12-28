@@ -663,7 +663,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(main_window::TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("PoE2 Lab · 流放实验室 3.2.3")
+        .tooltip("PoE2 Lab · 流放实验室 3.2.4")
         .on_menu_event(|app, event| {
             let st = app.state::<AppState>();
             match event.id.as_ref() {
@@ -889,6 +889,7 @@ pub fn run() {
             trade2_teleport_hideout,
             // Group A: Loot Filter Studio & 5 Female Voice Packs (10 commands)
             engines_bridge::filter_get_metadata,
+            engines_bridge::filter_get_studio_catalog,
             engines_bridge::filter_compile_preview,
             engines_bridge::filter_install_to_game,
             engines_bridge::filter_import_external,

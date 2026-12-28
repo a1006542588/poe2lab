@@ -1,0 +1,989 @@
+/* ============================================================================
+   PoE2 Lab · 1.0 Flagship Visual Functional Patch Studio (Desktop + Web)
+   Obsidian-Gold 3-Column Visual Patch Workbench + Live In-Game Preview Canvas
+   ============================================================================ */
+
+.ps-root {
+  --ps-bg: #0b0e14;
+  --ps-surface: #121620;
+  --ps-surface-2: #171c29;
+  --ps-input: #0e1119;
+  --ps-hover: #1f2636;
+  --ps-border: rgba(255, 255, 255, 0.085);
+  --ps-border-gold: rgba(230, 184, 106, 0.36);
+  --ps-gold: #e6b86a;
+  --ps-gold-bright: #f4d392;
+  --ps-cyan: #38bdf8;
+  --ps-emerald: #4ade80;
+  --ps-crimson: #f87171;
+  --ps-purple: #c084fc;
+  --ps-text: #f3f4f8;
+  --ps-text-2: #a5aec0;
+  --ps-text-3: #6e778b;
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--ps-text);
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  font-size: 13px;
+  accent-color: var(--ps-gold);
+  color-scheme: dark;
+  width: 100%;
+  min-width: 0;
+}
+
+.ps-root *,
+.ps-root *::before,
+.ps-root *::after,
+dialog.ps-dialog *,
+dialog.ps-dialog *::before,
+dialog.ps-dialog *::after {
+  box-sizing: border-box;
+}
+
+/* Host CSS isolation (prevents workbench.css width:100% / label block bleed) */
+.ps-root label,
+dialog.ps-dialog label {
+  margin: 0;
+}
+
+.ps-root input,
+.ps-root select,
+.ps-root textarea,
+dialog.ps-dialog input,
+dialog.ps-dialog select,
+dialog.ps-dialog textarea {
+  width: auto;
+  max-width: 100%;
+  font-family: inherit;
+}
+
+.ps-root .ps-input,
+.ps-root .ps-select,
+.ps-root .ps-textarea,
+dialog.ps-dialog .ps-input,
+dialog.ps-dialog .ps-select,
+dialog.ps-dialog .ps-textarea {
+  width: 100%;
+}
+
+.ps-toolbar-group > .ps-input,
+.ps-toolbar-group > .ps-select,
+.ps-inline-row > .ps-input,
+.ps-inline-row > .ps-select {
+  width: auto;
+}
+
+.ps-root input[type="checkbox"],
+dialog.ps-dialog input[type="checkbox"] {
+  width: 15px !important;
+  height: 15px !important;
+  min-width: 15px;
+  padding: 0 !important;
+  margin: 0;
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.ps-root input[type="color"],
+dialog.ps-dialog input[type="color"] {
+  width: 30px !important;
+  min-width: 30px;
+  height: 24px !important;
+  padding: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.ps-root input[type="range"],
+dialog.ps-dialog input[type="range"] {
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.ps-root input[type="number"],
+dialog.ps-dialog input[type="number"] {
+  padding: 0 6px;
+}
+
+/* Accessible Focus Outlines (WCAG 1.4.11 >= 3:1) */
+.ps-root button:focus-visible,
+.ps-root input:focus-visible,
+.ps-root select:focus-visible,
+.ps-root summary:focus-visible,
+dialog.ps-dialog button:focus-visible {
+  outline: 2px solid var(--ps-gold-bright);
+  outline-offset: 2px;
+}
+
+/* ---------- Top Action Bar ---------- */
+.ps-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, rgba(230, 184, 106, 0.07) 0%, var(--ps-surface) 100%);
+  border: 1px solid var(--ps-border-gold);
+  border-radius: 12px;
+}
+
+.ps-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ps-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ps-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-surface-2);
+  color: var(--ps-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.ps-btn:hover:not(:disabled) {
+  background: var(--ps-hover);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.ps-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ps-btn-sm {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.ps-btn-gold {
+  background: linear-gradient(135deg, #e6b86a 0%, #c6913d 100%);
+  border-color: rgba(244, 211, 146, 0.65);
+  color: #0b0d12;
+  font-weight: 700;
+}
+
+.ps-btn-gold:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f2cc84 0%, #d49f49 100%);
+}
+
+.ps-btn-cyan {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.38);
+  color: #7dd3fc;
+}
+
+.ps-btn-purple {
+  background: rgba(192, 132, 252, 0.14);
+  border-color: rgba(192, 132, 252, 0.38);
+  color: #d8b4fe;
+}
+
+.ps-btn-emerald {
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.38);
+  color: #86efac;
+}
+
+.ps-btn-danger {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.36);
+  color: #fca5a5;
+}
+
+.ps-input,
+.ps-select,
+.ps-textarea {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-input);
+  color: var(--ps-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.ps-textarea {
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.5;
+  font-family: "JetBrains Mono", Consolas, monospace;
+}
+
+.ps-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(230, 184, 106, 0.12);
+  border: 1px solid var(--ps-border-gold);
+  color: var(--ps-gold-bright);
+  white-space: nowrap;
+}
+
+.ps-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--ps-input);
+  border: 1px solid var(--ps-border);
+  gap: 2px;
+}
+
+.ps-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ps-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ps-seg-btn.active {
+  background: rgba(230, 184, 106, 0.22);
+  color: var(--ps-gold-bright);
+  box-shadow: inset 0 0 0 1px var(--ps-border-gold);
+}
+
+/* ---------- 3-Column Workbench ---------- */
+.ps-workbench {
+  display: grid;
+  grid-template-columns: 78px 328px minmax(0, 1fr);
+  gap: 10px;
+  height: min(650px, calc(100vh - 185px));
+  min-height: 510px;
+}
+
+@media (max-width: 1100px) {
+  .ps-workbench {
+    grid-template-columns: 70px 282px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 840px) {
+  .ps-workbench {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+}
+
+/* Col 1: 8-Category Icon Rail */
+.ps-cat-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px;
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  border-radius: 12px;
+  overflow-y: auto;
+}
+
+.ps-cat-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px 3px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ps-text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.15;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.ps-cat-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ps-cat-btn:hover {
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--ps-text);
+}
+
+.ps-cat-btn.active {
+  background: linear-gradient(180deg, rgba(230, 184, 106, 0.2) 0%, rgba(230, 184, 106, 0.06) 100%);
+  border-color: var(--ps-border-gold);
+  color: var(--ps-gold-bright);
+}
+
+.ps-cat-cnt {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+/* Col 2: Native <details> Accordion Module Tree */
+.ps-tree-pane {
+  display: flex;
+  flex-direction: column;
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  border-radius: 12px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ps-tree-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ps-border);
+  background: rgba(255, 255, 255, 0.02);
+  flex-shrink: 0;
+}
+
+.ps-tree-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+details.ps-group {
+  border: 1px solid var(--ps-border);
+  border-radius: 8px;
+  background: rgba(10, 12, 18, 0.55);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+details.ps-group > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--ps-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+
+details.ps-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.ps-group > summary::before {
+  content: "▸";
+  display: inline-block;
+  font-size: 11px;
+  color: var(--ps-gold);
+  transition: rotate 160ms ease;
+}
+
+details.ps-group[open] > summary::before {
+  rotate: 90deg;
+}
+
+details.ps-group > summary:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ps-group-cnt {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ps-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-mod-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+}
+
+.ps-mod-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  min-height: 42px;
+  width: 100%;
+  min-width: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ps-mod-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ps-mod-row.selected {
+  background: rgba(230, 184, 106, 0.14);
+  border-color: var(--ps-border-gold);
+}
+
+.ps-mod-row.is-off {
+  opacity: 0.52;
+}
+
+.ps-mod-bar {
+  width: 4px;
+  height: 24px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.ps-mod-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-mod-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ps-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-mod-sub {
+  font-size: 10.5px;
+  color: var(--ps-text-3);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-asset-tag {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 9.5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ps-text-2);
+  flex-shrink: 0;
+}
+
+/* Inline accessible switch pill in tree row */
+.ps-mini-switch {
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #1b202d;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.ps-mini-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #9aa4b8;
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+.ps-mini-switch[aria-checked="true"] {
+  background: rgba(74, 222, 128, 0.28);
+  border-color: rgba(74, 222, 128, 0.65);
+}
+
+.ps-mini-switch[aria-checked="true"]::after {
+  transform: translateX(13px);
+  background: #4ade80;
+}
+
+/* Col 3: Right Inspector + Live Game Preview Canvas */
+.ps-inspector {
+  display: flex;
+  flex-direction: column;
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  border-radius: 12px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ps-insp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ps-border);
+  background: rgba(255, 255, 255, 0.02);
+  flex-shrink: 0;
+}
+
+.ps-insp-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---------- Live In-Game PoE2 Preview Canvas ---------- */
+.ps-preview-stage {
+  border-radius: 11px;
+  border: 1px solid rgba(230, 184, 106, 0.3);
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(108, 82, 48, 0.34) 0%, rgba(16, 14, 14, 0.96) 76%),
+    repeating-linear-gradient(128deg, rgba(255, 232, 188, 0.02) 0 4px, transparent 4px 11px),
+    #0e0c0a;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ps-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--ps-text-2);
+}
+
+/* 1) Ground Drop Price Nameplates */
+.ps-ground-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 6px 4px;
+}
+
+.ps-ground-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 3px;
+  border: 1.5px solid rgba(230, 184, 106, 0.55);
+  background: rgba(11, 10, 13, 0.92);
+  font-weight: 700;
+  font-size: 13.5px;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72);
+  white-space: nowrap;
+}
+
+/* 2) Authentic PoE2 Ornate Item Tooltip */
+.ps-tooltip-card {
+  width: min(470px, 100%);
+  margin: 0 auto;
+  border: 1.5px solid #967844;
+  border-radius: 4px;
+  background: rgba(8, 8, 12, 0.95);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78), inset 0 0 0 1px rgba(230, 184, 106, 0.16);
+  overflow: hidden;
+  text-align: center;
+}
+
+.ps-tooltip-hdr {
+  padding: 7px 12px;
+  background: linear-gradient(180deg, rgba(132, 102, 42, 0.42) 0%, rgba(42, 32, 16, 0.85) 100%);
+  border-bottom: 1px solid rgba(212, 172, 92, 0.55);
+  color: #f6e19b;
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+
+.ps-tooltip-hdr.is-unique {
+  background: linear-gradient(180deg, rgba(145, 72, 24, 0.48) 0%, rgba(48, 22, 10, 0.9) 100%);
+  border-bottom-color: rgba(218, 118, 52, 0.65);
+  color: #ffad66;
+}
+
+.ps-tooltip-body {
+  padding: 8px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ps-tooltip-sep {
+  height: 1px;
+  margin: 3px 18px;
+  background: linear-gradient(90deg, transparent, rgba(212, 172, 92, 0.5), transparent);
+}
+
+.ps-tooltip-mod {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ps-alt-tag {
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  opacity: 0.9;
+  font-weight: 600;
+}
+
+/* 3) PoE2 Stash Inventory Icon Grid */
+.ps-stash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(6, 7, 11, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ps-stash-cell {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: radial-gradient(circle at 50% 45%, rgba(46, 52, 68, 0.55) 0%, rgba(12, 14, 20, 0.95) 85%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 4px;
+  overflow: hidden;
+  transition: border-color 130ms ease, transform 130ms ease;
+}
+
+.ps-stash-cell:hover {
+  border-color: rgba(230, 184, 106, 0.65);
+  transform: translateY(-1px);
+}
+
+.ps-stash-cell.selected {
+  border-color: var(--ps-gold-bright);
+  box-shadow: 0 0 0 2px rgba(230, 184, 106, 0.35);
+}
+
+.ps-stash-cell.is-unselected {
+  opacity: 0.34;
+  filter: grayscale(0.75);
+}
+
+.ps-stash-cell img {
+  width: 82%;
+  height: 82%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.ps-stash-badge {
+  position: absolute;
+  font-weight: 800;
+  font-size: 11px;
+  line-height: 1.1;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(5, 6, 10, 0.84);
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+
+.ps-stash-badge.pos-top {
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.ps-stash-badge.pos-corner {
+  bottom: 3px;
+  left: 3px;
+}
+
+.ps-stash-price {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(8, 10, 15, 0.85);
+  padding: 0 3px;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* Cards & Controls inside Inspector */
+.ps-card {
+  background: rgba(12, 15, 23, 0.72);
+  border: 1px solid var(--ps-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex-shrink: 0;
+}
+
+.ps-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ps-card-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ps-gold-bright);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ps-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ps-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 920px) {
+  .ps-grid-2,
+  .ps-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ps-field-lbl {
+  font-size: 11.5px;
+  color: var(--ps-text-2);
+  font-weight: 600;
+}
+
+.ps-check-tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-input);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ps-check-tile.on {
+  border-color: var(--ps-border-gold);
+  background: rgba(230, 184, 106, 0.1);
+}
+
+.ps-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ps-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ps-border);
+  background: var(--ps-surface-2);
+  color: var(--ps-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ps-chip.active {
+  border-color: var(--ps-border-gold);
+  background: rgba(230, 184, 106, 0.17);
+  color: var(--ps-gold-bright);
+}
+
+.ps-notice {
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  border: 1px solid var(--ps-border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ps-text-2);
+  line-height: 1.5;
+}
+
+.ps-notice-ok {
+  border-color: rgba(74, 222, 128, 0.38);
+  background: rgba(74, 222, 128, 0.09);
+  color: #86efac;
+}
+
+.ps-notice-warn {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(251, 191, 36, 0.1);
+  color: #fde68a;
+}
+
+.ps-notice-err {
+  border-color: rgba(248, 113, 113, 0.42);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fca5a5;
+}
+
+/* Native <dialog> Modals */
+dialog.ps-dialog {
+  padding: 0;
+  border: 1px solid var(--ps-border-gold);
+  border-radius: 14px;
+  background: #10141d;
+  color: var(--ps-text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+  max-width: min(980px, 94vw);
+  max-height: 88vh;
+  width: var(--ps-dlg-w, 780px);
+  overflow: hidden;
+  accent-color: var(--ps-gold);
+  color-scheme: dark;
+}
+
+dialog.ps-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.ps-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.ps-dialog::backdrop {
+  background: rgba(5, 7, 11, 0.72);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.ps-dlg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--ps-border);
+  background: linear-gradient(180deg, rgba(230, 184, 106, 0.08) 0%, transparent 100%);
+}
+
+.ps-dlg-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ps-dlg-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--ps-border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.ps-code-pre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #080a0f;
+  border: 1px solid var(--ps-border);
+  color: #dbeafe;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow: auto;
+  max-height: 400px;
+  white-space: pre;
+  user-select: text;
+}

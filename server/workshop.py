@@ -1527,6 +1527,7 @@ def get_workshop_catalog(
             "t2_top": sorted(t2, key=lambda x: -x["exalted"])[:16],
         },
         "market_all": enriched_market_all,
+        "en_to_cn_qq": _get_filter_whitelist()["en_to_cn_qq"],
         "valid_classes": pro_cat["valid_classes"],
         "builtin_sounds": pro_cat["builtin_sounds"],
         "sandbox_defaults": pro_cat["sandbox_defaults"],

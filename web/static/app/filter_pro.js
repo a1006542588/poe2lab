@@ -1492,6 +1492,14 @@
   }
 
   function renderRoot() {
+    if (
+      !isDesktopMode() &&
+      typeof window !== "undefined" &&
+      typeof window.__poe2GetFilterUiMode === "function" &&
+      window.__poe2GetFilterUiMode() === "visual"
+    ) {
+      return;
+    }
     const host = getRootHost();
     if (!host || !CTX?.getCatalog()) return;
     if (!UI.cloudLoaded && (isDesktopMode() || (typeof CURRENT_USER !== "undefined" && CURRENT_USER))) {

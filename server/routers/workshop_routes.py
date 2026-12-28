@@ -608,6 +608,84 @@ def api_filter_share_load(share_id: str, db: Session = Depends(get_db)):
     }
 
 
+@lru_cache(maxsize=1)
+def _load_poe2_filter_mods_index() -> list[dict[str, Any]]:
+    """懒加载并按 (category_slug, affix_type, mod_family) 归并 19,940 条 PoE2 1.0 官方词缀。"""
+    p = Path(__file__).resolve().parent.parent.parent / "output" / "poe2_mods.jsonl"
+    if not p.is_file():
+        return []
+    grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
+    try:
+        for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            row = json.loads(s)
+            slug = str(row.get("category_slug") or "").strip()
+            aff_cn = str(row.get("affix_type") or "").strip()
+            if aff_cn == "前缀":
+                aff = "prefix"
+            elif aff_cn == "后缀":
+                aff = "suffix"
+            else:
+                continue
+            fams = row.get("mod_family") or []
+            fam = str(fams[0] if isinstance(fams, list) and fams else row.get("name") or "").strip()
+            if not fam:
+                continue
+            lvl = int(row.get("level") or 1)
+            txt = str(row.get("text") or "").strip()
+            cat_cn = str(row.get("category") or slug).strip()
+            key = (slug, aff, fam)
+            cur = grouped.get(key)
+            if cur is None:
+                grouped[key] = {
+                    "id": f"{slug}:{aff}:{fam}",
+                    "slug": slug,
+                    "name": fam,
+                    "text": txt,
+                    "affixType": aff,
+                    "category": cat_cn,
+                    "maxIlvl": lvl,
+                    "tierCount": 1,
+                }
+            else:
+                cur["tierCount"] += 1
+                if lvl >= cur["maxIlvl"]:
+                    cur["maxIlvl"] = lvl
+                    if txt:
+                        cur["text"] = txt
+    except Exception:
+        return []
+    out = list(grouped.values())
+    out.sort(key=lambda x: (-int(x["maxIlvl"]), -int(x["tierCount"]), x["name"]))
+    return out
+
+
+@router.get("/filter/mods")
+def api_filter_mods_query(slot: str = "", q: str = "", limit: int = 120):
+    """按装备部位与中文关键词检索 PoE2 1.0 全量前/后缀词缀组（用于 HasExplicitMod 可视化选择器）。"""
+    rows = _load_poe2_filter_mods_index()
+    slot_s = (slot or "").strip().lower()
+    # 支持大类前缀匹配（如 Boots_dex 匹配 Boots_*，Gloves_str_dex 匹配 Gloves_*，若精确匹配有结果优先精确）
+    if slot_s:
+        exact = [r for r in rows if r["slug"].lower() == slot_s]
+        if exact:
+            rows = exact
+        else:
+            prefix = slot_s.split("_")[0]
+            rows = [r for r in rows if r["slug"].lower().startswith(prefix)]
+    q_s = (q or "").strip().lower()
+    if q_s:
+        rows = [
+            r
+            for r in rows
+            if q_s in r["text"].lower() or q_s in r["name"].lower() or q_s in r["category"].lower()
+        ]
+    lim = max(10, min(300, int(limit or 120)))
+    return {"ok": True, "total": len(rows), "items": rows[:lim]}
+
+
 @router.post("/filter/export")
 def api_filter_export(
     req: FilterConfigReq,

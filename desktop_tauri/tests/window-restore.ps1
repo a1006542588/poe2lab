@@ -1,4 +1,4 @@
-# Run via release-startup.ps1 -CheckWindow on a Windows desktop. Only send
+﻿# Run via release-startup.ps1 -CheckWindow on a Windows desktop. Only send
 # commands to the test instance; no global mouse or keyboard input.
 param(
     [Parameter(Mandatory)][Diagnostics.Process]$AppProcess,
@@ -62,7 +62,7 @@ public static class WindowCheck {
     }
 }
 '@
-$main = [WindowCheck]::Find($AppProcess.Id, '', 'PoE2 Lab · 流放实验室 3.2.3')
+$main = [WindowCheck]::Find($AppProcess.Id, '', 'PoE2 Lab · 流放实验室 3.2.4')
 $tray = [WindowCheck]::Find($AppProcess.Id, 'tray_icon_app', '')
 if ($main -eq 0 -or $tray -eq 0) { throw "Missing main ($main) or tray ($tray) window" }
 

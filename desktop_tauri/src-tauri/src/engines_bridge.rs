@@ -737,6 +737,35 @@ pub async fn filter_get_metadata() -> Result<Value, String> {
         .map_err(|e| format!("读取过滤元数据线程异常：{e}"))
 }
 
+#[tauri::command]
+pub async fn filter_get_studio_catalog() -> Result<Value, String> {
+    tokio::task::spawn_blocking(|| -> Result<Value, String> {
+        let manifest = get_voice_manifest();
+        if let Some(p) = find_resource_file("filter_catalog.json") {
+            if let Ok(raw) = fs::read_to_string(&p) {
+                if let Ok(mut v) = serde_json::from_str::<Value>(&raw) {
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("ok".into(), json!(true));
+                        obj.insert("voice_manifest".into(), manifest.clone());
+                    }
+                    return Ok(v);
+                }
+            }
+        }
+        Ok(json!({
+            "ok": true,
+            "classes": [],
+            "en_to_cn_qq": {},
+            "bases": [],
+            "builtin_sounds": [],
+            "default_sandbox_drops": [],
+            "voice_manifest": manifest
+        }))
+    })
+    .await
+    .map_err(|e| format!("读取过滤工坊字典线程异常：{e}"))?
+}
+
 fn filter_volume(request: &mut FilterCompileRequest, boost: Option<f64>) {
     if let Some(db) = boost.filter(|db| db.is_finite() && db.abs() > 0.01) {
         let volume = &mut request.appearance.sound_volume;

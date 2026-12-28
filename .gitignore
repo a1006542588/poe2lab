@@ -22,6 +22,7 @@ desktop_tauri/src/data/*
 !desktop_tauri/src/data/vfxPresets.json
 cache/
 dist/
+!web/static/dist/
 downloads/
 *.log
 

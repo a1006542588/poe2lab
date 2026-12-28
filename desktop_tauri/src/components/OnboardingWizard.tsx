@@ -241,7 +241,7 @@ function WizardForm() {
       <div class="modal-card" style={{ width: 'min(780px, 100%)' }}>
         <div class="panel-head">
           <div>
-            <h2 style={{ margin: 0, fontSize: 19 }}>欢迎使用流放实验室 3.2.3 · 3 步极速上手</h2>
+            <h2 style={{ margin: 0, fontSize: 19 }}>欢迎使用流放实验室 3.2.4 · 3 步极速上手</h2>
             <p class="panel-sub">完成目录识别、官方查价凭证与过滤语音配置后，直接进入游戏即享全部功能。</p>
           </div>
           <button

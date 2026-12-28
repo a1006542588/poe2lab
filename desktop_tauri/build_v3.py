@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.2.3 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.2.4 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.2.3, hotfix_version=3.2.3)
+- downloads/desktop_manifest.json      (core_version=3.2.4, hotfix_version=3.2.4)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.2.3"
+APP_VERSION = "3.2.4"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.2.3 更新：修复市集和查价窗点击直购却复制密语、传送未受理却提示成功的问题。缺少凭证时核验原挂单，支持手动二次确认，防止连点误触。修复一键安装遗漏装备词缀染色、航海符文提示缺失和部分 DDS 图标兼容问题。游戏内补丁需退出游戏后重新安装对应项目。"
+    "v3.2.4 重磅更新：上线双端三栏可视化「掉落过滤编辑器」与「功能补丁工坊」（桌面端与网页版同步支持并可一键云端同步）。过滤编辑器支持实时掉落预览条、7 档预设、8 套配色、5 套原创女声试听与 19,940 条官方词缀筛选；功能补丁工坊支持 5 大仿真游戏实景画布（地面/装备卡/背包/玩法/通货表）实时所见即所得定制与一键构建/还原。"
 )
 
 
