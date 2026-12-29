@@ -105,3 +105,17 @@ test('icon and ground preview use the same thresholds, two decimal places, switc
   assert.equal(price(Number.NaN), '');
   assert.equal(itemAmount(5, 0, 20, {}), '');
 });
+
+test('filterPrices separates UniqueGear equipment from Unique tablets and Currency', () => {
+  const feed = [
+    { name_en: 'Headhunter', name_cn: '猎首', category: '传奇护甲', exalted: 30000 },
+    { name_en: 'Astramentis', name_cn: '星芒', category: '传奇饰品', exalted: 18000 },
+    { name_en: 'Clear Skies', name_cn: '万里晴空', category: '传奇碑牌', exalted: 200 },
+    { name_en: 'Divine Orb', name_cn: '神圣石', category: '通货', exalted: 300 },
+  ];
+  const rows = priceRows(feed, { '自定义传奇': { name_cn: '自定义传奇', category: '传奇暗金', value: 5, unit: 'D' } });
+  const uniqueGear = filterPrices(rows, '', 'UniqueGear');
+  assert.deepEqual(uniqueGear.map(r => r.name_cn), ['猎首', '星芒', '自定义传奇']);
+  assert.equal(filterPrices(rows, '', 'Unique').length, 9);
+  assert.deepEqual(filterPrices(rows, '', 'Currency').map(r => r.name_en), ['Divine Orb']);
+});

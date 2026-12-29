@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.2.5 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.2.6 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.2.5, hotfix_version=3.2.5)
+- downloads/desktop_manifest.json      (core_version=3.2.6, hotfix_version=3.2.6)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.2.5"
+APP_VERSION = "3.2.6"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.2.5 关键修复与升级：1) 彻底修复国际服与国服可视化补丁编辑器修改不生效问题（干净重建功能槽位、国际服直接基于纯净汉化基线构建杜绝重复套色跳过、国服一键中心新增工坊自定义方案优先同步）；2) 汉化补丁与功能补丁正式独立双开关并支持各自单独卸载（互不误伤）；3) 国际服简中词库全量补齐 26 条纯英文遗漏词缀（猎场8首领/血誓/雄伟英姿等）、107 条仅繁中/占位词条及多张数据表漏译条目。"
+    "v3.2.6 精准修复与升级：1) 彻底根治掉落物与女声音效不匹配问题（拆分混装规则、匹配器仅解析条件行杜绝注释/子串误触发、全量精准匹配 112 条语音，修正 T15/宝石/暗金/碑牌/符文/工匠石/卷轴等错报，并修复过滤工坊文件名错误与默认语音匹配）；2) 新增「传奇物品独立地面标价」：可脱离普通标价独立开启（零改名模式也可单独给传奇标价），支持独立起标门槛（0E/10E/50E/1D）、通货单位、格式、标识与专属 HEX 配色，同步升级自定义物价工坊传奇分类筛选、手动新增单品与传奇倍率生效。"
 )
 
 

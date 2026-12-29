@@ -522,13 +522,33 @@ fn resolve_indexed_price(
     let is_ch = is_core_currency_key(&nk_en, "Chaos Orb") || is_core_currency_key(&nk_cn, "Chaos Orb");
     let is_ex = is_core_currency_key(&nk_en, "Exalted Orb") || is_core_currency_key(&nk_cn, "Exalted Orb");
 
-    // Layer 2: Category multiplier
+    // Layer 2: Category multiplier (supports both exact category names and canonical CN/EN category families)
     if !category.trim().is_empty() && !(is_div || is_ch || is_ex) {
         let cat_nk = normalize_price_item_key(category);
+        let cat_low = category.to_ascii_lowercase();
+        let canonical_group: Option<&str> = if unique_category(category) {
+            Some("Unique")
+        } else if category.contains("预兆") || category.contains("預兆") || cat_low.contains("omen") {
+            Some("Omen")
+        } else if category.contains("碑牌") || category.contains("石板") || cat_low.contains("tablet") {
+            Some("Tablet")
+        } else if category.contains("引路石") || category.contains("换界石") || category.contains("換界石") || cat_low.contains("waystone") {
+            Some("Waystone")
+        } else if category.contains("先祖") || category.contains("炸坟") || category.contains("探险") || cat_low.contains("expedition") {
+            Some("Expedition")
+        } else if category.contains("通货") || category.contains("通貨") || category.contains("印记") || category.contains("精华") || cat_low.contains("currency") {
+            Some("Currency")
+        } else {
+            None
+        };
         let cat_mult = cp.category_mults.get(category).copied().or_else(|| {
             cp.category_mults
                 .iter()
-                .filter(|(k, _)| k.eq_ignore_ascii_case(category) || normalize_price_item_key(k) == cat_nk)
+                .filter(|(k, _)| {
+                    k.eq_ignore_ascii_case(category)
+                        || normalize_price_item_key(k) == cat_nk
+                        || canonical_group.is_some_and(|grp| k.eq_ignore_ascii_case(grp))
+                })
                 .min_by_key(|(k, _)| *k)
                 .map(|(_, &v)| v)
         });
@@ -4637,5 +4657,22 @@ Grants Lesser Molten Affinity"#;
 
         let gl_snap = svc.build_effective_snapshot(Some("global"));
         assert!((gl_snap.d2e - 297.53).abs() < 0.1, "Global d2e should stay 297.53, got {}", gl_snap.d2e);
+    }
+
+    #[test]
+    fn unique_category_multiplier_applies_to_chinese_unique_subcategories() {
+        let mut cp = RealmCustomPrices {
+            enabled: true,
+            global_mult: 1.0,
+            ..Default::default()
+        };
+        cp.category_mults.insert("Unique".into(), 1.5);
+        cp.category_mults.insert("Omen".into(), 2.0);
+        let armor = resolve_item_price_with_custom("Headhunter", "猎首", "传奇护甲", 10.0, 3000.0, 300.0, 20.0, &cp, 0.0, 1.0);
+        assert_eq!(armor.source, "custom_category");
+        assert!((armor.divine - 15.0).abs() < 1e-3);
+        let omen = resolve_item_price_with_custom("Omen of Light", "光明预兆", "预兆/仪式", 2.0, 600.0, 300.0, 20.0, &cp, 0.0, 1.0);
+        assert_eq!(omen.source, "custom_category");
+        assert!((omen.divine - 4.0).abs() < 1e-3);
     }
 }

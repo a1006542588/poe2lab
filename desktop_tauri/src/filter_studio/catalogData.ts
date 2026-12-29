@@ -4,6 +4,7 @@ import type {
   FilterCategoryId,
   RgbaTuple,
   SandboxDropSample,
+  VisualFilterRule,
   VoiceCueItem,
 } from './types';
 
@@ -219,28 +220,134 @@ export const DEFAULT_BUILTIN_SOUNDS: BuiltinSoundItem[] = [
 export const DEFAULT_VOICE_CUES: VoiceCueItem[] = [
   { id: 'poe2lab_mirror', file: 'poe2lab_mirror.mp3', label_cn: '卡兰德的魔镜', tier: 'T0' },
   { id: 'poe2lab_divine', file: 'poe2lab_divine.mp3', label_cn: '神圣石', tier: 'T0' },
-  { id: 'poe2lab_lock', file: 'poe2lab_lock.mp3', label_cn: '辛格拉的发辫', tier: 'T0' },
-  { id: 'poe2lab_perfect_exalt', file: 'poe2lab_perfect_exalt.mp3', label_cn: '完美崇高 / 高阶神圣', tier: 'T1' },
+  { id: 'poe2lab_hinekora_lock', file: 'poe2lab_hinekora_lock.mp3', label_cn: '辛格拉的发辫', tier: 'T0' },
+  { id: 'poe2lab_perfect_exalt', file: 'poe2lab_perfect_exalt.mp3', label_cn: '完美崇高石', tier: 'T1' },
+  { id: 'poe2lab_perfect_chaos', file: 'poe2lab_perfect_chaos.mp3', label_cn: '完美混沌石', tier: 'T1' },
   { id: 'poe2lab_perfect_jeweller', file: 'poe2lab_perfect_jeweller.mp3', label_cn: '完美工匠石', tier: 'T1' },
-  { id: 'poe2lab_fracturing', file: 'poe2lab_fracturing.mp3', label_cn: '破溃宝珠', tier: 'T1' },
+  { id: 'poe2lab_fracture', file: 'poe2lab_fracture.mp3', label_cn: '破溃宝珠', tier: 'T1' },
   { id: 'poe2lab_annul', file: 'poe2lab_annul.mp3', label_cn: '剥离石', tier: 'T1' },
-  { id: 'poe2lab_omen_high', file: 'poe2lab_omen_high.mp3', label_cn: '高价预兆', tier: 'T1' },
+  { id: 'poe2lab_greater_orb', file: 'poe2lab_greater_orb.mp3', label_cn: '高阶通货', tier: 'T2' },
+  { id: 'poe2lab_omen_high', file: 'poe2lab_omen_high.mp3', label_cn: '高级预兆', tier: 'T1' },
+  { id: 'poe2lab_omen', file: 'poe2lab_omen.mp3', label_cn: '预兆', tier: 'T2' },
   { id: 'poe2lab_chaos', file: 'poe2lab_chaos.mp3', label_cn: '混沌石', tier: 'T2' },
   { id: 'poe2lab_exalt', file: 'poe2lab_exalt.mp3', label_cn: '崇高石', tier: 'T3' },
   { id: 'poe2lab_vaal', file: 'poe2lab_vaal.mp3', label_cn: '瓦尔宝珠', tier: 'T3' },
-  { id: 'poe2lab_unique_t0', file: 'poe2lab_unique_t0.mp3', label_cn: '顶级暗金大货', tier: '传奇' },
-  { id: 'poe2lab_unique_high', file: 'poe2lab_unique_high.mp3', label_cn: '高价暗金', tier: '传奇' },
+  { id: 'poe2lab_chance', file: 'poe2lab_chance.mp3', label_cn: '机会石', tier: 'T2' },
+  { id: 'poe2lab_quality_currency', file: 'poe2lab_quality_currency.mp3', label_cn: '品质通货', tier: 'T3' },
+  { id: 'poe2lab_unique_t0', file: 'poe2lab_unique_t0.mp3', label_cn: 'T0 超级暗金', tier: '传奇' },
+  { id: 'poe2lab_unique_high', file: 'poe2lab_unique_high.mp3', label_cn: '高级暗金', tier: '传奇' },
+  { id: 'poe2lab_unique_mid', file: 'poe2lab_unique_mid.mp3', label_cn: '稀有暗金', tier: '传奇' },
   { id: 'poe2lab_waystone_t16', file: 'poe2lab_waystone_t16.mp3', label_cn: '16阶引路石', tier: '异界' },
   { id: 'poe2lab_waystone_t15', file: 'poe2lab_waystone_t15.mp3', label_cn: '15阶引路石', tier: '异界' },
-  { id: 'poe2lab_tablet_high', file: 'poe2lab_tablet_high.mp3', label_cn: '高价先驱碑牌', tier: '异界' },
+  { id: 'poe2lab_waystone_high', file: 'poe2lab_waystone_high.mp3', label_cn: '高阶引路石', tier: '异界' },
+  { id: 'poe2lab_tablet_unique', file: 'poe2lab_tablet_unique.mp3', label_cn: '传奇先驱石板', tier: '异界' },
+  { id: 'poe2lab_tablet_high', file: 'poe2lab_tablet_high.mp3', label_cn: '高级先驱石板', tier: '异界' },
+  { id: 'poe2lab_tablet', file: 'poe2lab_tablet.mp3', label_cn: '先驱石板', tier: '异界' },
   { id: 'poe2lab_logbook', file: 'poe2lab_logbook.mp3', label_cn: '先祖秘藏日志', tier: '异界' },
   { id: 'poe2lab_base_82', file: 'poe2lab_base_82.mp3', label_cn: '82级毕业底材', tier: '底材' },
   { id: 'poe2lab_base_fractured', file: 'poe2lab_base_fractured.mp3', label_cn: '破裂锁词底材', tier: '底材' },
   { id: 'poe2lab_rare_t5', file: 'poe2lab_rare_t5.mp3', label_cn: '未鉴定5阶稀有', tier: '底材' },
+  { id: 'poe2lab_rare_t4', file: 'poe2lab_rare_t4.mp3', label_cn: '未鉴定4阶稀有', tier: '底材' },
+  { id: 'poe2lab_rare_t3', file: 'poe2lab_rare_t3.mp3', label_cn: '未鉴定3阶稀有', tier: '底材' },
   { id: 'poe2lab_gem_20', file: 'poe2lab_gem_20.mp3', label_cn: '20级未切割宝石', tier: '宝石' },
+  { id: 'poe2lab_gem_19', file: 'poe2lab_gem_19.mp3', label_cn: '19级未切割宝石', tier: '宝石' },
+  { id: 'poe2lab_gem_skill', file: 'poe2lab_gem_skill.mp3', label_cn: '技能宝石', tier: '宝石' },
   { id: 'poe2lab_jewel_unique', file: 'poe2lab_jewel_unique.mp3', label_cn: '传奇珠宝', tier: '珠宝' },
+  { id: 'poe2lab_jewel_high', file: 'poe2lab_jewel_high.mp3', label_cn: '高级珠宝', tier: '珠宝' },
+  { id: 'poe2lab_rune_high', file: 'poe2lab_rune_high.mp3', label_cn: '高级符文', tier: '工艺' },
+  { id: 'poe2lab_rune', file: 'poe2lab_rune.mp3', label_cn: '符文', tier: '工艺' },
+  { id: 'poe2lab_soulcore_high', file: 'poe2lab_soulcore_high.mp3', label_cn: '高级灵核', tier: '工艺' },
   { id: 'poe2lab_quest', file: 'poe2lab_quest.mp3', label_cn: '任务物品', tier: '任务' },
 ];
+
+/** Picks the most accurate bundled `poe2lab_*.mp3` filename for a visual filter rule instead of defaulting everything to Divine Orb. */
+export function pickDefaultVoiceCueForRule(rule: VisualFilterRule): string {
+  const c = rule.conditions || {};
+  const bases = (c.baseTypes || []).join(' ').toLowerCase();
+  const classes = (c.classes || []).join(' ').toLowerCase();
+  const isUnique = (c.rarity?.value || '').toLowerCase() === 'unique';
+
+  if (classes.includes('quest items') || classes.includes('instance local items')) return 'poe2lab_quest.mp3';
+  if (isUnique) {
+    if (c.isVaalUnique) return 'poe2lab_vaal_unique.mp3';
+    if (c.twiceCorrupted) return 'poe2lab_double_corrupt_unique.mp3';
+    if (bases.includes('tablet') || classes.includes('tablet')) return 'poe2lab_tablet_unique.mp3';
+    if (classes.includes('jewels') || bases.includes('jewel') || bases.includes('time-lost')) return 'poe2lab_jewel_unique.mp3';
+    if (bases.includes('flask') || bases.includes('charm')) return 'poe2lab_unique_flask.mp3';
+    return (rule.style?.fontSize || 0) >= 42 ? 'poe2lab_unique_high.mp3' : 'poe2lab_unique_mid.mp3';
+  }
+  if (bases.includes('mirror of kalandra') || bases.includes('mirror shard')) return 'poe2lab_mirror.mp3';
+  if (bases.includes('divine orb')) return 'poe2lab_divine.mp3';
+  if (bases.includes("hinekora's lock")) return 'poe2lab_hinekora_lock.mp3';
+  if (bases.includes('perfect jeweller')) return 'poe2lab_perfect_jeweller.mp3';
+  if (bases.includes('perfect chaos')) return 'poe2lab_perfect_chaos.mp3';
+  if (bases.includes('perfect exalted')) return 'poe2lab_perfect_exalt.mp3';
+  if (bases.includes('fracturing orb')) return 'poe2lab_fracture.mp3';
+  if (bases.includes('orb of annulment')) return 'poe2lab_annul.mp3';
+  if (bases.includes('orb of chance')) return 'poe2lab_chance.mp3';
+  if (bases.includes('greater ')) return 'poe2lab_greater_orb.mp3';
+  if (bases.includes('lesser jeweller') || bases.includes("artificer's") || bases.includes("arcanist's") || bases.includes("glassblower's") || bases.includes("blacksmith's") || bases.includes("armourer's")) {
+    return 'poe2lab_quality_currency.mp3';
+  }
+  if (bases.includes('chaos orb')) return 'poe2lab_chaos.mp3';
+  if (bases.includes('exalted orb')) return 'poe2lab_exalt.mp3';
+  if (bases.includes('vaal orb')) return 'poe2lab_vaal.mp3';
+  if (bases.includes('orb of alchemy')) return 'poe2lab_alchemy.mp3';
+  if (bases.includes('regal orb')) return 'poe2lab_regal.mp3';
+  if (bases.includes('gemcutter')) return 'poe2lab_gcp.mp3';
+  if (bases.includes('omen') || classes.includes('omen')) return 'poe2lab_omen_high.mp3';
+  if (bases.includes('sanguar') || bases.includes('forgemark')) return 'poe2lab_forgemark.mp3';
+  if (bases.includes('alloy')) return 'poe2lab_alloy_high.mp3';
+  if (classes.includes('waystones') || c.waystoneTier) {
+    const wt = c.waystoneTier?.value || 0;
+    if (wt >= 16) return 'poe2lab_waystone_t16.mp3';
+    if (wt >= 15) return 'poe2lab_waystone_t15.mp3';
+    return wt >= 10 ? 'poe2lab_waystone_high.mp3' : 'poe2lab_waystone_mid.mp3';
+  }
+  if (classes.includes('gem')) {
+    const lv = c.gemLevel?.value || c.itemLevel?.value || 0;
+    if (lv >= 21) return 'poe2lab_gem_21.mp3';
+    if (lv >= 20) return 'poe2lab_gem_20.mp3';
+    if (lv >= 19) return 'poe2lab_gem_19.mp3';
+    if (classes.includes('spirit')) return 'poe2lab_gem_spirit.mp3';
+    if (classes.includes('support')) return 'poe2lab_gem_support.mp3';
+    return 'poe2lab_gem_skill.mp3';
+  }
+  if (classes.includes('logbook')) return 'poe2lab_logbook.mp3';
+  if (classes.includes('tablet') || bases.includes('tablet')) return 'poe2lab_tablet_high.mp3';
+  if (classes.includes('wombgift')) return 'poe2lab_wombgift.mp3';
+  if (bases.includes('ultimatum')) return 'poe2lab_ultimatum.mp3';
+  if (bases.includes('djinn barya') || classes.includes('trial coins')) return 'poe2lab_barya_high.mp3';
+  if (classes.includes('relics')) return 'poe2lab_relic.mp3';
+  if (classes.includes('map fragments') || classes.includes('breachstones')) return 'poe2lab_fragment_high.mp3';
+  if (classes.includes('pinnacle keys')) return 'poe2lab_pinnacle_key.mp3';
+  if (classes.includes('vault keys')) return 'poe2lab_reliquary_key.mp3';
+  if (bases.includes('soul core')) return 'poe2lab_soulcore_high.mp3';
+  if (bases.includes('idol')) return 'poe2lab_idol_high.mp3';
+  if (classes.includes('augment')) return bases.includes('rune') ? 'poe2lab_rune_high.mp3' : 'poe2lab_rune.mp3';
+  if (classes.includes('jewels')) return 'poe2lab_jewel_high.mp3';
+  if (bases.includes('catalyst')) return 'poe2lab_catalyst_high.mp3';
+  if (bases.includes('liquid ') || bases.includes('emotion')) return 'poe2lab_emotion_high.mp3';
+  if (bases.includes('essence')) return bases.includes('perfect') ? 'poe2lab_essence_perfect.mp3' : 'poe2lab_essence_greater.mp3';
+  if (bases.includes('splinter') || bases.includes('shard') || bases.includes('artifact')) return 'poe2lab_splinter.mp3';
+  if (bases.includes('gold')) return 'poe2lab_gold_big.mp3';
+  if (c.fracturedItem) return 'poe2lab_base_fractured.mp3';
+  if (c.unidentifiedItemTier) {
+    const t = c.unidentifiedItemTier.value;
+    return t >= 5 ? 'poe2lab_rare_t5.mp3' : t >= 4 ? 'poe2lab_rare_t4.mp3' : 'poe2lab_rare_t3.mp3';
+  }
+  if (c.sockets && c.sockets.value >= 2) return c.sockets.value >= 4 ? 'poe2lab_exceptional_4s.mp3' : c.sockets.value >= 3 ? 'poe2lab_exceptional_3s.mp3' : 'poe2lab_exceptional_2s.mp3';
+  if (c.quality && c.quality.value >= 10) return 'poe2lab_exceptional_qual.mp3';
+  if (c.itemLevel && c.itemLevel.value >= 81) return c.itemLevel.value >= 82 ? 'poe2lab_base_82.mp3' : 'poe2lab_base_81.mp3';
+  if (rule.category === 'uniques') return 'poe2lab_unique_mid.mp3';
+  if (rule.category === 'waystones') return 'poe2lab_waystone_high.mp3';
+  if (rule.category === 'gems') return 'poe2lab_gem_skill.mp3';
+  if (rule.category === 'jewels') return 'poe2lab_jewel_high.mp3';
+  if (rule.category === 'equipment') return 'poe2lab_base_82.mp3';
+  if (rule.category === 'flasks') return 'poe2lab_exceptional_flask.mp3';
+  if (rule.category === 'league') return 'poe2lab_fragment.mp3';
+  return 'poe2lab_exalt.mp3';
+}
 
 export const DEFAULT_CLASSES: CatalogClassItem[] = [
   { en: 'Stackable Currency', cn: '可堆叠通货' },

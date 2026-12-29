@@ -462,7 +462,25 @@ export function PriceTierPlanner({
           style: { fontSize: 22 },
         });
       } else {
-        generated.push({
+            const scopeCue =
+              scope === 'unique'
+                ? meta.id === 't0'
+                  ? 'poe2lab_unique_t0.mp3'
+                  : meta.id === 't1'
+                  ? 'poe2lab_unique_high.mp3'
+                  : meta.id === 't2'
+                  ? 'poe2lab_unique_mid.mp3'
+                  : 'poe2lab_unique_low.mp3'
+                : scope === 'tablet'
+                ? meta.id === 't0'
+                  ? 'poe2lab_tablet_unique.mp3'
+                  : meta.id === 't1'
+                  ? 'poe2lab_tablet_high.mp3'
+                  : meta.id === 't2'
+                  ? 'poe2lab_tablet.mp3'
+                  : 'poe2lab_fragment.mp3'
+                : meta.cue;
+            generated.push({
           id: nextRuleId('prc'),
           action: 'Show',
           enabled: true,
@@ -480,7 +498,7 @@ export function PriceTierPlanner({
             fontSize: meta.fontSize,
             minimapIcon: { enabled: true, size: meta.id === 't0' ? 0 : 1, color: meta.iconColor, shape: meta.iconShape },
             playEffect: { enabled: true, color: meta.beamColor, temp: meta.id === 't2' || meta.id === 't3' },
-            customSound: meta.cue ? { enabled: true, path: `PoE2Lab_${voicePackId}/${meta.cue}`, volume: 260, optional: true } : undefined,
+            customSound: scopeCue ? { enabled: true, path: `PoE2Lab_${voicePackId}/${scopeCue}`, volume: 260, optional: true } : undefined,
           },
         });
       }

@@ -1127,44 +1127,87 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
     }
 
     // T1 High-Value Currency, Pinnacle Keys, High Omens & Forgemarks
-    let t1_bases = [
-        "Orb of Annulment",
-        "Orb of Chance",
-        "Greater Chaos Orb",
-        "Greater Exalted Orb",
-        "Greater Jeweller's Orb",
-        "Omen of Whittling",
-        "Omen of Dextral Erasure",
-        "Omen of Sinistral Erasure",
-        "Omen of Dextral Annulment",
-        "Omen of Sinistral Annulment",
-        "Omen of Light",
-        "Omen of Sanctification",
-        "Sanguar Oil",
-        "Sanguar Resin",
-        "Sanguar Thread",
-        "Transcendent Alloy",
-        "Celestial Alloy",
-        "Origin Cradle",
-        "Origin Spark",
-    ];
+    // Split by voice-cue category so each drop plays its exact matching voice line!
     emit_rule(
-        "Currency - T1 High Value Currency and 1.0 Forgemarks",
+        "Currency - T1 Orb of Annulment",
         "Show",
-        &[format_basetype_cond(&t1_bases, cfg.compat_price_patch)],
+        &[format_basetype_cond(&["Orb of Annulment"], cfg.compat_price_patch)],
         FilterTierId::T1HighDiv,
         false,
         &mut out,
         &mut used_voices,
     );
-
-    // Pinnacle & Vault Keys
     emit_rule(
-        "Endgame - Pinnacle and Vault Keys",
+        "Currency - T1 Orb of Chance",
         "Show",
-        &[format!(
-            "    Class {}",
-            format_quoted_list(&["Pinnacle Keys", "Vault Keys"])
+        &[format_basetype_cond(&["Orb of Chance"], cfg.compat_price_patch)],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Currency - T1 Greater High-Tier Orbs",
+        "Show",
+        &[format_basetype_cond(
+            &["Greater Chaos Orb", "Greater Exalted Orb", "Greater Jeweller's Orb"],
+            cfg.compat_price_patch,
+        )],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Currency - T1 High Value Omens",
+        "Show",
+        &[format_basetype_cond(
+            &[
+                "Omen of Whittling",
+                "Omen of Dextral Erasure",
+                "Omen of Sinistral Erasure",
+                "Omen of Dextral Annulment",
+                "Omen of Sinistral Annulment",
+                "Omen of Light",
+                "Omen of Sanctification",
+            ],
+            cfg.compat_price_patch,
+        )],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Currency - T1 1.0 Forgemarks",
+        "Show",
+        &[format_basetype_cond(
+            &["Sanguar Oil", "Sanguar Resin", "Sanguar Thread"],
+            cfg.compat_price_patch,
+        )],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Currency - T1 Endgame Alloys",
+        "Show",
+        &[format_basetype_cond(
+            &["Transcendent Alloy", "Celestial Alloy"],
+            cfg.compat_price_patch,
+        )],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Currency - T1 Origin Boss Trophies",
+        "Show",
+        &[format_basetype_cond(
+            &["Origin Cradle", "Origin Spark"],
+            cfg.compat_price_patch,
         )],
         FilterTierId::T1HighDiv,
         false,
@@ -1172,7 +1215,27 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
         &mut used_voices,
     );
 
-    // Uniques (Vaal Uniques & TwiceCorrupted Jackpot + Standard Uniques)
+    // Pinnacle & Vault Keys (split so Pinnacle Keys & Reliquary/Vault Keys announce accurately)
+    emit_rule(
+        "Endgame - Pinnacle Keys",
+        "Show",
+        &[format!("    Class {}", format_quoted_list(&["Pinnacle Keys"]))],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Endgame - Vault Keys",
+        "Show",
+        &[format!("    Class {}", format_quoted_list(&["Vault Keys"]))],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+
+    // Uniques (Vaal Uniques & TwiceCorrupted Jackpot + Valuable Bases Split by Category + Standard Uniques)
     emit_rule(
         "Uniques - Vaal and Twice-Corrupted Jackpot",
         "Show",
@@ -1197,11 +1260,39 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
         &mut out,
         &mut used_voices,
     );
-    for bases in valuable_unique_bases.chunks(12) {
-        let refs: Vec<_> = bases.iter().map(String::as_str).collect();
-        emit_rule("暗金 - 同底材存在高价变体，未辨识前保护", "Show",
-            &["    Rarity Unique".into(), format_basetype_cond(&refs, cfg.compat_price_patch)],
-            FilterTierId::T1HighDiv, false, &mut out, &mut used_voices);
+    let mut uniq_tablets: Vec<&str> = Vec::new();
+    let mut uniq_jewels: Vec<&str> = Vec::new();
+    let mut uniq_flasks: Vec<&str> = Vec::new();
+    let mut uniq_gear: Vec<&str> = Vec::new();
+    for base in valuable_unique_bases {
+        let low = base.to_ascii_lowercase();
+        if low.contains("tablet") {
+            uniq_tablets.push(base.as_str());
+        } else if low.contains("jewel") || low.contains("time-lost") || low == "diamond" {
+            uniq_jewels.push(base.as_str());
+        } else if low.contains("flask") || low.contains("charm") {
+            uniq_flasks.push(base.as_str());
+        } else {
+            uniq_gear.push(base.as_str());
+        }
+    }
+    for (label, list) in [
+        ("暗金碑牌 - 同底材存在高价变体，未辨识前保护", uniq_tablets),
+        ("暗金珠宝 - 同底材存在高价变体，未辨识前保护", uniq_jewels),
+        ("暗金药剂咒符 - 同底材存在高价变体，未辨识前保护", uniq_flasks),
+        ("暗金 - 同底材存在高价变体，未辨识前保护", uniq_gear),
+    ] {
+        for bases in list.chunks(12) {
+            emit_rule(
+                label,
+                "Show",
+                &["    Rarity Unique".into(), format_basetype_cond(bases, cfg.compat_price_patch)],
+                FilterTierId::T1HighDiv,
+                false,
+                &mut out,
+                &mut used_voices,
+            );
+        }
     }
     emit_rule(
         "Uniques - All Standard Uniques",
@@ -1292,22 +1383,47 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
 
     if preset == FilterPresetId::CraftBases {
         emit_rule(
-            "Crafting - Essences, Omens and Forgemarks Priority",
+            "Crafting - Perfect Essences Priority",
             "Show",
             &[
                 "    Class \"Stackable Currency\"".to_string(),
-                format_basetype_cond(
-                    &[
-                        "Essence of",
-                        "Greater Essence of",
-                        "Perfect Essence of",
-                        "Omen of",
-                        "Sanguar Oil",
-                        "Sanguar Resin",
-                        "Sanguar Thread",
-                    ],
-                    true,
-                ),
+                format_basetype_cond(&["Perfect Essence of"], true),
+            ],
+            FilterTierId::T1HighDiv,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+        emit_rule(
+            "Crafting - Greater and Standard Essences Priority",
+            "Show",
+            &[
+                "    Class \"Stackable Currency\"".to_string(),
+                format_basetype_cond(&["Greater Essence of", "Essence of"], true),
+            ],
+            FilterTierId::T1HighDiv,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+        emit_rule(
+            "Crafting - Omens Priority",
+            "Show",
+            &[
+                "    Class \"Stackable Currency\"".to_string(),
+                format_basetype_cond(&["Omen of"], true),
+            ],
+            FilterTierId::T1HighDiv,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+        emit_rule(
+            "Crafting - Forgemarks Priority",
+            "Show",
+            &[
+                "    Class \"Stackable Currency\"".to_string(),
+                format_basetype_cond(&["Sanguar Oil", "Sanguar Resin", "Sanguar Thread"], true),
             ],
             FilterTierId::T1HighDiv,
             false,
@@ -1393,33 +1509,80 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
     emit_rule("挖坟 - 先祖秘藏日志", "Show", &["    Class \"Expedition Logbook\"".into()],
         if sailing || dig || preset == FilterPresetId::LeagueMechanic { FilterTierId::T1HighDiv } else { FilterTierId::MapsTablets },
         false, &mut out, &mut used_voices);
-    emit_rule("挖坟 - 碑牌、神器与异域铸币", "Show",
-        &[format_basetype_cond(&["Expedition Tablet", "Exotic Coinage", "Black Scythe Artifact", "Broken Circle Artifact", "Sun Artifact", "Order Artifact"], cfg.compat_price_patch)],
+    emit_rule("挖坟 - 先祖碑牌", "Show",
+        &[format_basetype_cond(&["Expedition Tablet"], cfg.compat_price_patch)],
+        if dig { FilterTierId::T1HighDiv } else { FilterTierId::MapsTablets }, false, &mut out, &mut used_voices);
+    emit_rule("挖坟 - 神器与异域铸币", "Show",
+        &[format_basetype_cond(&["Exotic Coinage", "Black Scythe Artifact", "Broken Circle Artifact", "Sun Artifact", "Order Artifact"], cfg.compat_price_patch)],
         if dig { FilterTierId::T1HighDiv } else { FilterTierId::MapsTablets }, false, &mut out, &mut used_voices);
 
-    // League Mechanics: Tablets, Logbooks, Wombgifts, Breachstones, Trial Coins, Relics, Fragments, Omens
-    // Strictly uses 100% verified PoE2 1.0.0c ItemClasses.datc64 class names!
+    // League Mechanics: put specific named BaseType rules BEFORE broad Class rules so
+    // Inscribed Ultimatum / Djinn Barya / Idols never get swallowed by Misc Map Items or Trial Coins!
     let league_tier = if preset == FilterPresetId::LeagueMechanic {
         FilterTierId::T1HighDiv
     } else {
         FilterTierId::MapsTablets
     };
     emit_rule(
-        "League Mechanics - Tablets, Logbooks, Wombgifts, Trial Coins, Fragments, Omens",
+        "League Mechanics - Inscribed Ultimatum",
+        "Show",
+        &[format_basetype_cond(&["Inscribed Ultimatum"], true)],
+        league_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "League Mechanics - Djinn Barya",
+        "Show",
+        &[format_basetype_cond(&["Djinn Barya"], true)],
+        league_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "League Mechanics - Idols",
+        "Show",
+        &[format_basetype_cond(&["Idol"], true)],
+        league_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "League Mechanics - Precursor Tablets",
+        "Show",
+        &[format!("    Class {}", format_quoted_list(&["Tablet"]))],
+        league_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "League Mechanics - Wombgifts",
+        "Show",
+        &[format!("    Class {}", format_quoted_list(&["Wombgifts"]))],
+        league_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "League Mechanics - Omens",
+        "Show",
+        &[format!("    Class {}", format_quoted_list(&["Omen"]))],
+        league_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "League Mechanics - Map Fragments and Breachstones",
         "Show",
         &[format!(
             "    Class {}",
-            format_quoted_list(&[
-                "Tablet",
-                "Expedition Logbook",
-                "Wombgifts",
-                "Map Fragments",
-                "Trial Coins",
-                "Omen",
-                "Breachstones",
-                "Relics",
-                "Misc Map Items",
-            ])
+            format_quoted_list(&["Map Fragments", "Breachstones", "Misc Map Items"])
         )],
         league_tier,
         false,
@@ -1427,12 +1590,18 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
         &mut used_voices,
     );
     emit_rule(
-        "League Mechanics - Inscribed Ultimatum and Idols",
+        "League Mechanics - Trial Coins",
         "Show",
-        &[format_basetype_cond(
-            &["Inscribed Ultimatum", "Djinn Barya", "Idol"],
-            true,
-        )],
+        &[format!("    Class {}", format_quoted_list(&["Trial Coins"]))],
+        league_tier,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "League Mechanics - Relics",
+        "Show",
+        &[format!("    Class {}", format_quoted_list(&["Relics"]))],
         league_tier,
         false,
         &mut out,
@@ -1441,7 +1610,7 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
 
     if preset == FilterPresetId::LeagueMechanic {
         emit_rule(
-            "League Mechanics - Breach Catalysts and Delirium Liquid Emotions",
+            "League Mechanics - Breach Catalysts",
             "Show",
             &[
                 "    Class \"Stackable Currency\"".to_string(),
@@ -1454,9 +1623,37 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
                         "Flesh Catalyst",
                         "Neural Catalyst",
                         "Reaver Catalyst",
-                        "Breach Splinter",
-                        "Ritual Splinter",
-                        "Runic Splinter",
+                    ],
+                    cfg.compat_price_patch,
+                ),
+            ],
+            FilterTierId::T1HighDiv,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+        emit_rule(
+            "League Mechanics - Endgame Splinters",
+            "Show",
+            &[
+                "    Class \"Stackable Currency\"".to_string(),
+                format_basetype_cond(
+                    &["Breach Splinter", "Ritual Splinter", "Runic Splinter"],
+                    cfg.compat_price_patch,
+                ),
+            ],
+            FilterTierId::T1HighDiv,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+        emit_rule(
+            "League Mechanics - Delirium Liquid Emotions",
+            "Show",
+            &[
+                "    Class \"Stackable Currency\"".to_string(),
+                format_basetype_cond(
+                    &[
                         "Liquid Despair",
                         "Liquid Paranoia",
                         "Concentrated Liquid Isolation",
@@ -1472,7 +1669,7 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
         );
     }
 
-    // Waystones (Tiered by Preset)
+    // Waystones (Tiered by Preset — split T16 and T15 so T15 never announces "16阶"!)
     let min_waystone_tier: u8 = match preset {
         FilterPresetId::Campaign | FilterPresetId::EarlyMaps => 1,
         FilterPresetId::MidMaps => 10,
@@ -1480,7 +1677,19 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
         FilterPresetId::EndgameMf5e | FilterPresetId::UberDivine10e => 15,
     };
     emit_rule(
-        "Waystones - Top Tier T15-T16",
+        "Waystones - Top Tier T16",
+        "Show",
+        &[
+            "    Class \"Waystones\"".to_string(),
+            "    WaystoneTier >= 16".to_string(),
+        ],
+        FilterTierId::T1HighDiv,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Waystones - Top Tier T15",
         "Show",
         &[
             "    Class \"Waystones\"".to_string(),
@@ -1505,7 +1714,7 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
             &mut used_voices,
         );
     }
-    // Uncut Skill / Spirit / Support Gems (with ItemLevel / GemLevel)
+    // Uncut Skill / Spirit / Support Gems (with ItemLevel / GemLevel, split by tier & type for accurate voice cues)
     let gem_classes = [
         "Uncut Skill Gems",
         "Uncut Spirit Gems",
@@ -1532,35 +1741,66 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
         &mut out,
         &mut used_voices,
     );
-    emit_rule(
-        "Gems - Active Level Threshold",
-        "Show",
-        &[
-            format!("    Class {}", format_quoted_list(&gem_classes)),
-            format!("    ItemLevel >= {}", min_gem_lvl),
-        ],
-        FilterTierId::MapsTablets,
-        false,
-        &mut out,
-        &mut used_voices,
-    );
+    if min_gem_lvl <= 19 {
+        emit_rule(
+            "Gems - Lv19 Endgame Gems",
+            "Show",
+            &[
+                format!("    Class {}", format_quoted_list(&gem_classes)),
+                "    ItemLevel >= 19".to_string(),
+            ],
+            FilterTierId::MapsTablets,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+    }
+    if min_gem_lvl < 19 {
+        emit_rule(
+            "Gems - Spirit Gems Active Level",
+            "Show",
+            &[
+                format!("    Class {}", format_quoted_list(&["Uncut Spirit Gems"])),
+                format!("    ItemLevel >= {}", min_gem_lvl),
+            ],
+            FilterTierId::MapsTablets,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+        emit_rule(
+            "Gems - Support Gems Active Level",
+            "Show",
+            &[
+                format!("    Class {}", format_quoted_list(&["Uncut Support Gems", "Support Gems"])),
+                format!("    ItemLevel >= {}", min_gem_lvl),
+            ],
+            FilterTierId::MapsTablets,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+        emit_rule(
+            "Gems - Skill Gems Active Level",
+            "Show",
+            &[
+                format!("    Class {}", format_quoted_list(&["Uncut Skill Gems", "Skill Gems"])),
+                format!("    ItemLevel >= {}", min_gem_lvl),
+            ],
+            FilterTierId::MapsTablets,
+            false,
+            &mut out,
+            &mut used_voices,
+        );
+    }
     // Runes, Soul Cores, Augments, Idols (ALL belong to Class "Augment" in PoE2 1.0!)
-    // Strictly uses Show / Hide (PoE2 1.0 does NOT support Minimal action!)
+    // Split by Soul Core / Idol / High Rune / Standard Rune for exact voice cues!
     emit_rule(
-        "Socketables - High Value Soul Cores, Greater/Perfect Runes and Idols",
+        "Socketables - High Value Soul Cores",
         "Show",
         &[
             "    Class \"Augment\"".to_string(),
-            format_basetype_cond(
-                &[
-                    "Soul Core",
-                    "Greater ",
-                    "Perfect ",
-                    "Idol",
-                    "Rune of",
-                ],
-                true,
-            ),
+            format_basetype_cond(&["Soul Core"], true),
         ],
         FilterTierId::T2Chaos,
         false,
@@ -1568,7 +1808,31 @@ pub fn compile_filter_with_uniques(req: &FilterCompileRequest, valuable_unique_b
         &mut used_voices,
     );
     emit_rule(
-        "Socketables - Runes, Soul Cores and Augments",
+        "Socketables - High Value Idols",
+        "Show",
+        &[
+            "    Class \"Augment\"".to_string(),
+            format_basetype_cond(&["Idol"], true),
+        ],
+        FilterTierId::T2Chaos,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Socketables - Greater and Perfect Runes",
+        "Show",
+        &[
+            "    Class \"Augment\"".to_string(),
+            format_basetype_cond(&["Greater ", "Perfect ", "Rune of"], true),
+        ],
+        FilterTierId::T2Chaos,
+        false,
+        &mut out,
+        &mut used_voices,
+    );
+    emit_rule(
+        "Socketables - Standard Runes and Augments",
         "Show",
         &["    Class \"Augment\"".to_string()],
         FilterTierId::T3Exalt,

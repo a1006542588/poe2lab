@@ -30,6 +30,8 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
   const enablePrices = Boolean(
     ppo.custom_apply_price_labels ?? (!ppo.cn_zero_rename_v3 && (ppo.apply_price_labels ?? true)),
   );
+  const uniquePricesOn = Boolean(ppo.include_uniques ?? enablePrices);
+  const uniquePriceCustom = Boolean(ppo.unique_price_custom);
   const pcc: Record<string, any> = useMemo(
     () => ({
       enable_d: true,
@@ -49,6 +51,15 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
     }),
     [ppo],
   );
+  const upcc: Record<string, any> = useMemo(
+    () => ({
+      ...pcc,
+      ...(ppo.unique_price_currency_config || {}),
+      hide_1c: Boolean(ppo.unique_hide_1c ?? ppo.unique_price_currency_config?.hide_1c ?? pcc.hide_1c),
+      price_color: String(ppo.unique_price_color ?? ppo.unique_price_currency_config?.price_color ?? 'auto'),
+    }),
+    [pcc, ppo],
+  );
 
   // Filter modules visible for this platform
   const platformModules = useMemo(
@@ -65,7 +76,7 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
       case 'price_palette':
         return ppo.price_colors !== false;
       case 'price_uniques':
-        return enablePrices && Boolean(ppo.include_uniques ?? true);
+        return uniquePricesOn;
       case 'affix_csd_style':
         return Boolean(bundle.include_gear_t1_t3);
       case 'affix_alt_source':
@@ -139,6 +150,20 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
       style: next.style,
       price_tag_style: next.style,
       min_exalted: next.min_exalted,
+    });
+  };
+
+  const updateUniquePcc = (patch: Record<string, any>) => {
+    const next = { ...upcc, ...patch };
+    if (!next.enable_d && !next.enable_c && !next.enable_e) {
+      adapter.onToast('传奇标价请至少保留一种通货单位。', 'info');
+      return;
+    }
+    patchPpoWithUndo({
+      unique_price_custom: true,
+      unique_price_currency_config: next,
+      unique_hide_1c: Boolean(next.hide_1c),
+      unique_price_color: String(next.price_color || 'auto'),
     });
   };
 
@@ -305,7 +330,10 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
         patchPpoWithUndo({ price_colors: nextOn });
         break;
       case 'price_uniques':
-        patchPpoWithUndo({ include_uniques: nextOn });
+        patchPpoWithUndo({
+          include_uniques: nextOn,
+          unique_price_standalone: nextOn && !enablePrices,
+        });
         break;
       case 'affix_csd_style':
         patchPpoWithUndo({ include_gear_t1_t3: nextOn });
@@ -807,6 +835,9 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
               bundle={bundle}
               pcc={pcc}
               enablePrices={enablePrices}
+              uniquePricesOn={uniquePricesOn}
+              uniquePriceCustom={uniquePriceCustom}
+              upcc={upcc}
               activeIconGroup={activeIconGroup}
               activeIconId={activeIconId}
               onSelectIconGroup={setActiveIconGroup}
@@ -819,10 +850,14 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
               bundle={bundle}
               pcc={pcc}
               enablePrices={enablePrices}
+              uniquePricesOn={uniquePricesOn}
+              uniquePriceCustom={uniquePriceCustom}
+              upcc={upcc}
               activeIconGroup={activeIconGroup}
               activeIconId={activeIconId}
               onPatchPpo={patchPpoWithUndo}
               onUpdatePcc={updatePcc}
+              onUpdateUniquePcc={updateUniquePcc}
               onSelectPriceTemplate={selectPriceTemplate}
               onSelectIconGroup={setActiveIconGroup}
               onSelectIconId={setActiveIconId}

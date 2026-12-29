@@ -101,9 +101,21 @@ export function priceRows(items: MarketItemRow[], saved: RealmCustomPrices['item
 
 export function filterPrices(rows: PriceRow[], search: string, group: string) {
   const term = normalize(search);
-  return rows.filter(row => (!group || row.base?.category === group) &&
-    (!term || [...names(row), row.category || '', row.key, ...(row.quote ? names(row.quote) : [])]
-      .some(name => normalize(name).includes(term))));
+  return rows.filter(row => {
+    let groupOk = true;
+    if (group === 'UniqueGear') {
+      const cat = `${row.category || ''} ${row.api_type || ''}`;
+      groupOk = !row.base && /unique|传奇|傳奇|暗金/i.test(cat);
+    } else if (group === 'Currency') {
+      const cat = `${row.category || ''} ${row.api_type || ''}`;
+      groupOk = !row.base && !/unique|传奇|傳奇|暗金/i.test(cat);
+    } else if (group) {
+      groupOk = row.base?.category === group;
+    }
+    if (!groupOk) return false;
+    return !term || [...names(row), row.category || '', row.key, ...(row.quote ? names(row.quote) : [])]
+      .some(name => normalize(name).includes(term));
+  });
 }
 
 export const amountText = (amount: number) => amount < 0.005 ? '<0.01' : Math.round(amount * 100) / 100;

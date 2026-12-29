@@ -279,162 +279,409 @@ fn make_temp_work_dir(prefix: &str) -> Result<tempfile::TempDir, String> {
 // Voice Pack MP3 Cue Mapper (aligns compiler output with all 112 bundled MP3s)
 // ============================================================================
 
-/// Selects the most accurate flat ASCII `poe2lab_*.mp3` filename from the 112-cue voice pack
-/// based on rule context (comment + BaseType/Class lines) and fallback tier tag (`t0`..`map`).
-fn pick_mp3_cue_for_rule(block_text: &str, fallback_tier_short: &str) -> &'static str {
-    let low = block_text.to_ascii_lowercase();
-    if low.contains("divine orb") {
-        return "poe2lab_divine.mp3";
+/// Extracts only active condition lines (excluding `#` comments and style directives) so comment
+/// text such as "Jewellery", "T15-T16", or "Soul Cores" never triggers a wrong voice cue.
+fn extract_rule_conditions_lower(block_text: &str) -> String {
+    let mut out = String::new();
+    for raw in block_text.lines() {
+        let code = raw.split('#').next().unwrap_or("").trim();
+        if code.is_empty() {
+            continue;
+        }
+        let kw = code.split_whitespace().next().unwrap_or("");
+        if matches!(
+            kw,
+            "Show"
+                | "Hide"
+                | "Continue"
+                | "SetFontSize"
+                | "SetTextColor"
+                | "SetBorderColor"
+                | "SetBackgroundColor"
+                | "MinimapIcon"
+                | "PlayEffect"
+                | "PlayAlertSound"
+                | "PlayAlertSoundPositional"
+                | "CustomAlertSound"
+                | "CustomAlertSoundOptional"
+                | "DisableDropSound"
+                | "EnableDropSound"
+                | "DisableDropSoundIfAlertSound"
+                | "EnableDropSoundIfAlertSound"
+        ) {
+            continue;
+        }
+        out.push_str(&code.to_ascii_lowercase());
+        out.push('\n');
     }
+    out
+}
+
+/// Selects the most accurate flat ASCII `poe2lab_*.mp3` filename from the 112-cue voice pack
+/// based strictly on rule conditions and fallback tier tag (`t0`..`map`).
+/// Returns `None` for low-tier items with no dedicated spoken phrase (e.g., Scroll of Wisdom /
+/// Orb of Transmutation / Orb of Augmentation) so they use a neutral built-in alert sound
+/// instead of misannouncing an unrelated currency.
+fn pick_mp3_cue_for_rule(block_text: &str, fallback_tier_short: &str) -> Option<&'static str> {
+    let low = extract_rule_conditions_lower(block_text);
+    let is_unique = low.contains("rarity unique")
+        || low.contains("rarity == unique")
+        || low.contains("rarity >= unique");
+
+    // 1) Progression / Quest items
+    if low.contains("quest items") || low.contains("instance local items") {
+        return Some("poe2lab_quest.mp3");
+    }
+
+    // 2) Unique items (evaluate BEFORE generic base/tablet/jewel/currency checks!)
+    if is_unique {
+        if low.contains("isvaalunique") || low.contains("hasvaaluniquemod") {
+            return Some("poe2lab_vaal_unique.mp3");
+        }
+        if low.contains("twicecorrupted") {
+            return Some("poe2lab_double_corrupt_unique.mp3");
+        }
+        if low.contains("tablet") {
+            return Some("poe2lab_tablet_unique.mp3");
+        }
+        if low.contains("\"jewels\"") || low.contains("jewel\"") || low.contains("time-lost") {
+            return Some("poe2lab_jewel_unique.mp3");
+        }
+        if low.contains("flask") || low.contains("charm") {
+            return Some("poe2lab_unique_flask.mp3");
+        }
+        if low.contains("relic") {
+            return Some("poe2lab_relic_unique.mp3");
+        }
+        return Some(match fallback_tier_short {
+            "t0" => "poe2lab_unique_t0.mp3",
+            "t1" => "poe2lab_unique_high.mp3",
+            _ => "poe2lab_unique_mid.mp3",
+        });
+    }
+
+    // 3) Twice-corrupted non-unique gear
+    if low.contains("twicecorrupted") {
+        return Some("poe2lab_double_corrupt.mp3");
+    }
+
+    // 4) Exact T0 / named currencies (check multi-word Greater/Perfect/Lesser BEFORE bare orb names!)
     if low.contains("mirror of kalandra") || low.contains("mirror shard") {
-        return "poe2lab_mirror.mp3";
+        return Some("poe2lab_mirror.mp3");
+    }
+    if low.contains("divine orb") {
+        return Some("poe2lab_divine.mp3");
     }
     if low.contains("hinekora's lock") {
-        return "poe2lab_hinekora_lock.mp3";
+        return Some("poe2lab_hinekora_lock.mp3");
     }
     if low.contains("perfect jeweller") {
-        return "poe2lab_perfect_jeweller.mp3";
+        return Some("poe2lab_perfect_jeweller.mp3");
     }
     if low.contains("perfect chaos") {
-        return "poe2lab_perfect_chaos.mp3";
+        return Some("poe2lab_perfect_chaos.mp3");
     }
     if low.contains("perfect exalted") {
-        return "poe2lab_perfect_exalt.mp3";
+        return Some("poe2lab_perfect_exalt.mp3");
     }
     if low.contains("fracturing orb") {
-        return "poe2lab_fracture.mp3";
+        return Some("poe2lab_fracture.mp3");
     }
     if low.contains("orb of annulment") {
-        return "poe2lab_annul.mp3";
-    }
-    if low.contains("chaos orb") {
-        return "poe2lab_chaos.mp3";
-    }
-    if low.contains("exalted orb") {
-        return "poe2lab_exalt.mp3";
-    }
-    if low.contains("vaal orb") {
-        return "poe2lab_vaal.mp3";
+        return Some("poe2lab_annul.mp3");
     }
     if low.contains("orb of chance") {
-        return "poe2lab_chance.mp3";
+        return Some("poe2lab_chance.mp3");
     }
-    if low.contains("orb of alchemy") {
-        return "poe2lab_alchemy.mp3";
+    if low.contains("greater chaos orb")
+        || low.contains("greater exalted orb")
+        || low.contains("greater jeweller")
+        || low.contains("greater regal orb")
+        || low.contains("greater orb of transmutation")
+        || low.contains("greater orb of augmentation")
+    {
+        return Some("poe2lab_greater_orb.mp3");
     }
-    if low.contains("regal orb") {
-        return "poe2lab_regal.mp3";
+    if low.contains("lesser jeweller")
+        || low.contains("artificer's orb")
+        || low.contains("arcanist's etcher")
+        || low.contains("glassblower's bauble")
+        || low.contains("blacksmith's whetstone")
+        || low.contains("armourer's scrap")
+        || low.contains("orb of extraction")
+    {
+        return Some("poe2lab_quality_currency.mp3");
     }
     if low.contains("gemcutter") {
-        return "poe2lab_gcp.mp3";
+        return Some("poe2lab_gcp.mp3");
     }
-    if low.contains("twicecorrupted") && low.contains("unique") {
-        return "poe2lab_double_corrupt_unique.mp3";
+    if low.contains("chaos orb") {
+        return Some("poe2lab_chaos.mp3");
     }
-    if low.contains("twicecorrupted") {
-        return "poe2lab_double_corrupt.mp3";
+    if low.contains("exalted orb") {
+        return Some("poe2lab_exalt.mp3");
     }
-    if low.contains("isvaalunique") || low.contains("hasvaaluniquemod") {
-        return "poe2lab_vaal_unique.mp3";
+    if low.contains("vaal orb") {
+        return Some("poe2lab_vaal.mp3");
+    }
+    if low.contains("orb of alchemy") {
+        return Some("poe2lab_alchemy.mp3");
+    }
+    if low.contains("regal orb") {
+        return Some("poe2lab_regal.mp3");
+    }
+    if low.contains("scroll of wisdom")
+        || low.contains("orb of transmutation")
+        || low.contains("orb of augmentation")
+    {
+        return None;
+    }
+
+    // 5) Boss trophies, Sailing Sagas, Keys, Forgemarks, Omens, Alloys
+    if low.contains("origin core")
+        || low.contains("origin cradle")
+        || low.contains("origin spark")
+        || low.contains("bloodstone of sevira")
+        || low.contains("'s saga")
+    {
+        return Some("poe2lab_boss_trophy.mp3");
+    }
+    if low.contains("vault keys") || low.contains("reliquary") {
+        return Some("poe2lab_reliquary_key.mp3");
+    }
+    if low.contains("pinnacle keys") || low.contains("audience with the king") {
+        return Some("poe2lab_pinnacle_key.mp3");
+    }
+    if low.contains("undying hide") {
+        return Some("poe2lab_undying_hide.mp3");
     }
     if low.contains("forgemark") || low.contains("sanguar") {
-        return if fallback_tier_short == "t0" {
+        return Some(if fallback_tier_short == "t0" {
             "poe2lab_forgemark_t0.mp3"
         } else {
             "poe2lab_forgemark.mp3"
-        };
+        });
+    }
+    if low.contains("alloy") {
+        return Some(if matches!(fallback_tier_short, "t0" | "t1") {
+            "poe2lab_alloy_high.mp3"
+        } else {
+            "poe2lab_alloy.mp3"
+        });
     }
     if low.contains("omen") {
-        return match fallback_tier_short {
+        return Some(match fallback_tier_short {
             "t0" => "poe2lab_omen_t0.mp3",
             "t1" => "poe2lab_omen_high.mp3",
             _ => "poe2lab_omen.mp3",
-        };
-    }
-    if low.contains("waystone") {
-        if low.contains("tier >= 16") || low.contains("tier 16") || low.contains("t16") {
-            return "poe2lab_waystone_t16.mp3";
-        }
-        if low.contains("tier >= 15") || low.contains("tier 15") || low.contains("t15") {
-            return "poe2lab_waystone_t15.mp3";
-        }
-        return "poe2lab_waystone_high.mp3";
-    }
-    if low.contains("logbook") {
-        return "poe2lab_logbook.mp3";
-    }
-    if low.contains("tablet") {
-        return if low.contains("unique") {
-            "poe2lab_tablet_unique.mp3"
-        } else {
-            "poe2lab_tablet_high.mp3"
-        };
-    }
-    if low.contains("pinnacle") || low.contains("reliquary") || low.contains("audience with the king") {
-        return "poe2lab_pinnacle_key.mp3";
-    }
-    if low.contains("lineage") {
-        return "poe2lab_lineage_high.mp3";
-    }
-    if low.contains("catalyst") {
-        return "poe2lab_catalyst_high.mp3";
-    }
-    if low.contains("wombgift") {
-        return "poe2lab_wombgift.mp3";
-    }
-    if low.contains("alloy") {
-        return "poe2lab_alloy_high.mp3";
-    }
-    if low.contains("essence") {
-        return if low.contains("perfect") {
-            "poe2lab_essence_perfect.mp3"
-        } else {
-            "poe2lab_essence_greater.mp3"
-        };
-    }
-    if low.contains("soul core") {
-        return "poe2lab_soulcore_high.mp3";
-    }
-    if low.contains("liquid ") || low.contains("emotion") {
-        return "poe2lab_emotion_high.mp3";
-    }
-    if low.contains("jewel") {
-        return if low.contains("unique") {
-            "poe2lab_jewel_unique.mp3"
-        } else {
-            "poe2lab_jewel_high.mp3"
-        };
-    }
-    if low.contains("unidentifieditemtier >= 5") {
-        return "poe2lab_rare_t5.mp3";
-    }
-    if low.contains("unidentifieditemtier >= 4") {
-        return "poe2lab_rare_t4.mp3";
-    }
-    if low.contains("fractureditem") {
-        return "poe2lab_base_fractured.mp3";
-    }
-    if low.contains("quest items") {
-        return "poe2lab_quest.mp3";
+        });
     }
 
-    match fallback_tier_short {
+    // 6) Gems (check BEFORE generic itemlevel / crafting fallbacks!)
+    if low.contains("uncut skill gems")
+        || low.contains("uncut spirit gems")
+        || low.contains("uncut support gems")
+        || low.contains("\"skill gems\"")
+        || low.contains("\"support gems\"")
+    {
+        if low.contains("lineage") {
+            return Some("poe2lab_lineage_high.mp3");
+        }
+        if low.contains("itemlevel >= 21") || low.contains("gemlevel >= 21") {
+            return Some("poe2lab_gem_21.mp3");
+        }
+        if low.contains("itemlevel >= 20") || low.contains("gemlevel >= 20") {
+            return Some("poe2lab_gem_20.mp3");
+        }
+        if low.contains("itemlevel >= 19") || low.contains("gemlevel >= 19") {
+            return Some("poe2lab_gem_19.mp3");
+        }
+        if low.contains("uncut spirit gems") && !low.contains("uncut skill gems") {
+            return Some("poe2lab_gem_spirit.mp3");
+        }
+        if (low.contains("uncut support gems") || low.contains("\"support gems\""))
+            && !low.contains("uncut skill gems")
+        {
+            return Some("poe2lab_gem_support.mp3");
+        }
+        return Some("poe2lab_gem_skill.mp3");
+    }
+    if low.contains("lineage") {
+        return Some("poe2lab_lineage_high.mp3");
+    }
+
+    // 7) Waystones, Logbooks, Tablets, League Mechanics, Trials, Fragments, Splinters
+    if low.contains("\"waystones\"") || low.contains("waystonetier") {
+        if low.contains("waystonetier >= 16") || low.contains("waystonetier == 16") {
+            return Some("poe2lab_waystone_t16.mp3");
+        }
+        if low.contains("waystonetier >= 15") || low.contains("waystonetier == 15") {
+            return Some("poe2lab_waystone_t15.mp3");
+        }
+        if low.contains("waystonetier >= 10")
+            || low.contains("waystonetier >= 11")
+            || low.contains("waystonetier >= 12")
+            || low.contains("waystonetier >= 13")
+            || low.contains("waystonetier >= 14")
+        {
+            return Some("poe2lab_waystone_high.mp3");
+        }
+        return Some("poe2lab_waystone_mid.mp3");
+    }
+    if low.contains("expedition logbook") || low.contains("logbook") {
+        return Some("poe2lab_logbook.mp3");
+    }
+    if low.contains("\"tablet\"") || low.contains("tablet\"") {
+        return Some(if matches!(fallback_tier_short, "t0" | "t1") {
+            "poe2lab_tablet_high.mp3"
+        } else {
+            "poe2lab_tablet.mp3"
+        });
+    }
+    if low.contains("wombgift") {
+        return Some("poe2lab_wombgift.mp3");
+    }
+    if low.contains("inscribed ultimatum") {
+        return Some("poe2lab_ultimatum.mp3");
+    }
+    if low.contains("djinn barya") || low.contains("trial coins") {
+        return Some(if low.contains("djinn barya") || matches!(fallback_tier_short, "t0" | "t1") {
+            "poe2lab_barya_high.mp3"
+        } else {
+            "poe2lab_barya.mp3"
+        });
+    }
+    if low.contains("\"relics\"") {
+        return Some("poe2lab_relic.mp3");
+    }
+    if low.contains("map fragments") || low.contains("breachstones") || low.contains("misc map items") {
+        return Some(if matches!(fallback_tier_short, "t0" | "t1") {
+            "poe2lab_fragment_high.mp3"
+        } else {
+            "poe2lab_fragment.mp3"
+        });
+    }
+    if low.contains("catalyst") {
+        return Some(if matches!(fallback_tier_short, "t0" | "t1" | "t2") {
+            "poe2lab_catalyst_high.mp3"
+        } else {
+            "poe2lab_catalyst.mp3"
+        });
+    }
+    if low.contains("liquid ") || low.contains("emotion") {
+        return Some(if matches!(fallback_tier_short, "t0" | "t1" | "t2") {
+            "poe2lab_emotion_high.mp3"
+        } else {
+            "poe2lab_emotion.mp3"
+        });
+    }
+    if low.contains("essence") {
+        return Some(if low.contains("perfect") {
+            "poe2lab_essence_perfect.mp3"
+        } else if low.contains("greater") {
+            "poe2lab_essence_greater.mp3"
+        } else {
+            "poe2lab_essence.mp3"
+        });
+    }
+    if low.contains("splinter")
+        || low.contains("artifact")
+        || low.contains("exotic coinage")
+        || low.contains(" shard")
+    {
+        return Some("poe2lab_splinter.mp3");
+    }
+
+    // 8) Socketables (Class "Augment": Soul Cores, Idols, Runes)
+    if low.contains("soul core") {
+        return Some("poe2lab_soulcore_high.mp3");
+    }
+    if low.contains("\"idol\"") || low.contains("idol\"") {
+        return Some(if matches!(fallback_tier_short, "t0" | "t1" | "t2") {
+            "poe2lab_idol_high.mp3"
+        } else {
+            "poe2lab_idol.mp3"
+        });
+    }
+    if low.contains("\"augment\"") {
+        return Some(if low.contains("greater ") || low.contains("perfect ") || low.contains("rune of") {
+            "poe2lab_rune_high.mp3"
+        } else {
+            "poe2lab_rune.mp3"
+        });
+    }
+
+    // 9) Jewels (strictly Class "Jewels", NEVER matches "Jeweller" or "Jewellery"!)
+    if low.contains("\"jewels\"") {
+        return Some("poe2lab_jewel_high.mp3");
+    }
+
+    // 10) Gold
+    if low.contains("\"gold\"") {
+        return Some("poe2lab_gold_big.mp3");
+    }
+
+    // 11) Gear: Fractured, Enchanted, Unidentified Tiers, Quality/Sockets Salvage, Craft Bases, Flasks
+    if low.contains("fractureditem") {
+        return Some("poe2lab_base_fractured.mp3");
+    }
+    if low.contains("anyenchantment") {
+        return Some("poe2lab_base_t0.mp3");
+    }
+    if low.contains("unidentifieditemtier >= 5") {
+        return Some("poe2lab_rare_t5.mp3");
+    }
+    if low.contains("unidentifieditemtier >= 4") {
+        return Some("poe2lab_rare_t4.mp3");
+    }
+    if low.contains("unidentifieditemtier") {
+        return Some("poe2lab_rare_t3.mp3");
+    }
+    if low.contains("sockets >= 4") {
+        return Some("poe2lab_exceptional_4s.mp3");
+    }
+    if low.contains("sockets >= 3") {
+        return Some("poe2lab_exceptional_3s.mp3");
+    }
+    if low.contains("sockets >= 2") {
+        return Some("poe2lab_exceptional_2s.mp3");
+    }
+    if low.contains("quality >=") {
+        return Some("poe2lab_exceptional_qual.mp3");
+    }
+    if low.contains("itemlevel >= 82") {
+        return Some("poe2lab_base_82.mp3");
+    }
+    if low.contains("itemlevel >= 81") {
+        return Some("poe2lab_base_81.mp3");
+    }
+    if low.contains("\"rings\"") && low.contains("\"amulets\"") {
+        return Some("poe2lab_rare_t3.mp3");
+    }
+    if low.contains("life flasks") || low.contains("mana flasks") {
+        return Some("poe2lab_exceptional_flask.mp3");
+    }
+    if low.contains("\"charms\"") {
+        return Some("poe2lab_exceptional_charm.mp3");
+    }
+
+    Some(match fallback_tier_short {
         "t0" => "poe2lab_divine.mp3",
         "t1" => "poe2lab_perfect_exalt.mp3",
         "t2" => "poe2lab_chaos.mp3",
         "t3" => "poe2lab_exalt.mp3",
-        "unique" => "poe2lab_unique_high.mp3",
+        "unique" => "poe2lab_unique_mid.mp3",
         "craft" => "poe2lab_base_82.mp3",
-        "map" => "poe2lab_waystone_t15.mp3",
-        _ => "poe2lab_exalt.mp3",
-    }
+        "map" => "poe2lab_waystone_high.mp3",
+        _ => return None,
+    })
 }
 
 /// Rewrites placeholder `poe2lab_v_<pack>_<tier>.wav` sound directives emitted by `compile_official_filter`
 /// to real bundled flat-ASCII `poe2lab_*.mp3` cues and updates `required_voice_files`.
 fn remap_compiled_voice_cues_to_mp3(compiled: &mut CompiledFilterResult) {
     let re_wav = Regex::new(
-        r#"^(\s*CustomAlertSoundOptional\s+)"(PoE2Lab_[a-z0-9_]+/)?poe2lab_v_[a-z0-9_]+_(t0|t1|t2|t3|unique|craft|map|low)\.wav"(\s+\d+.*)$"#,
+        r#"^(\s*)CustomAlertSoundOptional(\s+)"(PoE2Lab_[a-z0-9_]+/)?poe2lab_v_[a-z0-9_]+_(t0|t1|t2|t3|unique|craft|map|low)\.wav"(\s+\d+.*)$"#,
     )
     .unwrap();
     let re_selected = Regex::new(
@@ -452,10 +699,15 @@ fn remap_compiled_voice_cues_to_mp3(compiled: &mut CompiledFilterResult) {
         let joined = block.join("\n");
         for line in block.iter_mut() {
             if let Some(caps) = re_wav.captures(line) {
-                let prefix = caps.get(2).map_or("", |m| m.as_str());
-                let mp3 = format!("{prefix}{}", pick_mp3_cue_for_rule(&joined, &caps[3]));
-                *line = format!("{}\"{}\"{}", &caps[1], mp3, &caps[4]);
-                used.insert(mp3);
+                let prefix = caps.get(3).map_or("", |m| m.as_str());
+                if let Some(cue) = pick_mp3_cue_for_rule(&joined, &caps[4]) {
+                    let mp3 = format!("{prefix}{cue}");
+                    *line = format!("{}CustomAlertSoundOptional{}\"{}\"{}", &caps[1], &caps[2], mp3, &caps[5]);
+                    used.insert(mp3);
+                } else {
+                    // No matching spoken cue in pack: emit a clean built-in alert sound rather than wrong speech.
+                    *line = format!("{}PlayAlertSound 4{}", &caps[1], &caps[5]);
+                }
             } else if let Some(caps) = re_selected.captures(line) {
                 // An explicit tier selection is already an MP3, not an auto cue.
                 // Keep it in the deployment list even in a mixed auto/manual pack.
@@ -1859,11 +2111,8 @@ fn build_price_lookup_from_snapshot(
     (map, vals)
 }
 
-fn parse_price_currency_config(opts: &Value, cfg_ppo: &Value) -> PriceCurrencyConfig {
-    let nested = |v: &Value| v.get("price_currency_config").or_else(|| v.get("price_currency_cfg")).cloned();
-    let new = nested(opts).unwrap_or(Value::Null);
-    let saved = nested(cfg_ppo).unwrap_or(Value::Null);
-    let mut c = PriceCurrencyConfig::default();
+fn parse_price_currency_config_from(new: &Value, saved: &Value, opts: &Value, cfg_ppo: &Value, base: PriceCurrencyConfig) -> PriceCurrencyConfig {
+    let mut c = base;
     let get_v = |k: &str| new.get(k).or_else(|| opts.get(k))
         .or_else(|| saved.get(k)).or_else(|| cfg_ppo.get(k));
     if let Some(v) = get_v("enable_d").and_then(|v| v.as_bool()) {
@@ -1897,8 +2146,12 @@ fn parse_price_currency_config(opts: &Value, cfg_ppo: &Value) -> PriceCurrencyCo
     if let Some(v) = get_v("divine_show_in").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
         c.divine_show_in = v.trim().to_string();
     }
-    if let Some(v @ ("star" | "diamond" | "tier")) = get_v("marker").and_then(Value::as_str) {
-        c.marker = v.to_string();
+    if let Some(v) = get_v("marker").and_then(Value::as_str) {
+        c.marker = match v {
+            "star" | "diamond" | "tier" => v.to_string(),
+            "" => String::new(),
+            _ => c.marker,
+        };
     }
     if let Some(v) = new.get("style").or_else(|| opts.get("price_tag_style"))
         .or_else(|| opts.get("style")).or_else(|| saved.get("style"))
@@ -1916,11 +2169,81 @@ fn parse_price_currency_config(opts: &Value, cfg_ppo: &Value) -> PriceCurrencyCo
     c
 }
 
+fn parse_price_currency_config(opts: &Value, cfg_ppo: &Value) -> PriceCurrencyConfig {
+    let nested = |v: &Value| v.get("price_currency_config").or_else(|| v.get("price_currency_cfg")).cloned();
+    let new = nested(opts).unwrap_or(Value::Null);
+    let saved = nested(cfg_ppo).unwrap_or(Value::Null);
+    parse_price_currency_config_from(&new, &saved, opts, cfg_ppo, PriceCurrencyConfig::default())
+}
+
+fn parse_unique_price_settings(
+    opts: &Value,
+    saved: &Value,
+    base_cfg: &PriceCurrencyConfig,
+    base_hide_1c: bool,
+    base_thresholds: &PriceColorThresholds,
+) -> (bool, PriceCurrencyConfig, bool, PriceColorThresholds) {
+    let custom = opts
+        .get("unique_price_custom")
+        .or_else(|| saved.get("unique_price_custom"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !custom {
+        return (false, base_cfg.clone(), base_hide_1c, base_thresholds.clone());
+    }
+    let u_new = opts
+        .get("unique_price_currency_config")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let u_saved = saved
+        .get("unique_price_currency_config")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let u_cfg = parse_price_currency_config_from(
+        &u_new,
+        &u_saved,
+        &Value::Null,
+        &Value::Null,
+        base_cfg.clone(),
+    );
+    let u_hide_1c = opts
+        .get("unique_hide_1c")
+        .or_else(|| u_new.get("hide_1c"))
+        .or_else(|| saved.get("unique_hide_1c"))
+        .or_else(|| u_saved.get("hide_1c"))
+        .and_then(Value::as_bool)
+        .unwrap_or(base_hide_1c);
+    let mut u_th = base_thresholds.clone();
+    if let Some(color_raw) = opts
+        .get("unique_price_color")
+        .or_else(|| u_new.get("price_color"))
+        .or_else(|| saved.get("unique_price_color"))
+        .or_else(|| u_saved.get("price_color"))
+        .and_then(Value::as_str)
+    {
+        let s = color_raw.trim();
+        if s.eq_ignore_ascii_case("plain") {
+            u_th.plain_text = true;
+        } else if s.starts_with('#') && s.len() == 7 && s[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+            u_th.plain_text = false;
+            let upper = s.to_ascii_uppercase();
+            for v in u_th.palette.values_mut() {
+                *v = upper.clone();
+            }
+        }
+    }
+    (true, u_cfg, u_hide_1c, u_th)
+}
+
 struct PatchPrices {
     price_map: HashMap<String, f64>,
     thresholds: PriceColorThresholds,
     currency_cfg: PriceCurrencyConfig,
     hide_1c: bool,
+    unique_price_custom: bool,
+    unique_thresholds: PriceColorThresholds,
+    unique_currency_cfg: PriceCurrencyConfig,
+    unique_hide_1c: bool,
 }
 
 // All four consumers (names, unique words, icons, quick refresh) use the
@@ -1936,11 +2259,19 @@ fn patch_prices(market: &crate::market_client::MarketUpdatedPayload, opts: &Valu
         .and_then(|v| serde_json::from_value(v.clone()).ok());
     let mut thresholds = compute_price_color_thresholds(&values, market.d2e, market.d2c, palette.as_ref());
     thresholds.plain_text = opts.get("price_colors").or_else(|| saved.get("price_colors")) == Some(&Value::Bool(false));
+    let currency_cfg = parse_price_currency_config(opts, saved);
+    let hide_1c = opts.get("hide_1c").or_else(|| saved.get("hide_1c")).and_then(Value::as_bool).unwrap_or(false);
+    let (unique_price_custom, unique_currency_cfg, unique_hide_1c, unique_thresholds) =
+        parse_unique_price_settings(opts, saved, &currency_cfg, hide_1c, &thresholds);
     PatchPrices {
         price_map,
         thresholds,
-        currency_cfg: parse_price_currency_config(opts, saved),
-        hide_1c: opts.get("hide_1c").or_else(|| saved.get("hide_1c")).and_then(Value::as_bool).unwrap_or(false),
+        currency_cfg,
+        hide_1c,
+        unique_price_custom,
+        unique_thresholds,
+        unique_currency_cfg,
+        unique_hide_1c,
     }
 }
 
@@ -1951,6 +2282,24 @@ fn filter_note(cfg: &PriceCurrencyConfig, hide_1c: bool) -> String {
     }
     if hide_1c { note.push_str(" 已隐藏标价为 1C 的物品。"); }
     note
+}
+
+fn unique_filter_note(custom: bool, ucfg: &PriceCurrencyConfig, uhide_1c: bool) -> String {
+    if !custom {
+        return String::new();
+    }
+    let mut parts = Vec::new();
+    if ucfg.min_exalted > 0.0 {
+        parts.push(format!("门槛 ≥{}E", ucfg.min_exalted));
+    }
+    if uhide_1c {
+        parts.push("隐藏 1C".into());
+    }
+    if parts.is_empty() {
+        " 传奇物品已启用独立标价格式。".into()
+    } else {
+        format!(" 传奇物品独立标价（{}）。", parts.join(" · "))
+    }
 }
 
 fn parse_custom_affix_rules(opts: &Value, cfg_ppo: &Value) -> Vec<CustomAffixCsdRule> {
@@ -2311,6 +2660,11 @@ pub async fn patch_apply_bundle(
             .or_else(|| cfg_snap.price_patch_options.get("include_uniques"))
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
+        let unique_price_standalone = opts
+            .get("unique_price_standalone")
+            .or_else(|| cfg_snap.price_patch_options.get("unique_price_standalone"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
         let include_alt_colors = opts
             .get("include_alt_colors")
             .or_else(|| cfg_snap.price_patch_options.get("include_alt_colors"))
@@ -2389,11 +2743,18 @@ pub async fn patch_apply_bundle(
         let minimap_icons_vp = format!("data/balance/{lang_sub}/minimapicons.datc64");
         let minimap_fallback = "data/balance/minimapicons.datc64";
 
+        let rename_enabled = apply_functional_patch && bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3;
+        // Unique names live in Words.datc64 (isolated from BaseItemTypes.datc64), so Custom workshop
+        // or explicit standalone mode can price Uniques even when ordinary BaseItemTypes renaming is OFF!
+        let unique_rename_enabled = apply_functional_patch
+            && include_uniques
+            && (rename_enabled || preset_enum == PatchPresetBundle::Custom || unique_price_standalone);
+
         if bundle_cfg.apply_price_labels || bundle_cfg.apply_tablet_isolation {
             req_vpaths.push(loc_baseitems_vp.clone());
             req_vpaths.push(en_baseitems_vp.clone());
         }
-        if bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3 && include_uniques {
+        if unique_rename_enabled {
             req_vpaths.push(loc_words_vp.clone());
             req_vpaths.push(en_words_vp.clone());
         }
@@ -2421,15 +2782,22 @@ pub async fn patch_apply_bundle(
                 req_vpaths.push(format!("data/statdescriptions/{csd_name}"));
             }
         }
-        let PatchPrices { price_map, thresholds, currency_cfg, hide_1c } =
-            patch_prices(&market_snap, &opts, &cfg_snap.price_patch_options);
+        let PatchPrices {
+            price_map,
+            thresholds,
+            currency_cfg,
+            hide_1c,
+            unique_price_custom,
+            unique_thresholds,
+            unique_currency_cfg,
+            unique_hide_1c,
+        } = patch_prices(&market_snap, &opts, &cfg_snap.price_patch_options);
         let mut icons = if apply_functional_patch && bundle_cfg.apply_icon_overhaul { icons::plan(&opts)? } else { Vec::new() };
         let rune_plan = if apply_functional_patch {
             sailing_runes::Plan::new(preset_enum, &realm, &opts, &cfg_snap.price_patch_options)
         } else {
             sailing_runes::Plan::new(PatchPresetBundle::ZhOnly, &realm, &opts, &cfg_snap.price_patch_options)
         };
-        let rename_enabled = apply_functional_patch && bundle_cfg.apply_price_labels && !bundle_cfg.cn_zero_rename_v3;
         req_vpaths.sort();
         req_vpaths.dedup();
         let mut planned = req_vpaths.clone();
@@ -2478,7 +2846,7 @@ pub async fn patch_apply_bundle(
         let issue = patch_guard::pricing_issue(&market_snap, &realm, &active_league, !price_map.is_empty());
         if let Some(reason) = issue {
             let mut priced: Vec<_> = req_vpaths.iter().filter(|p| {
-                (rename_enabled && p.ends_with("/words.datc64"))
+                (unique_rename_enabled && p.ends_with("/words.datc64"))
                     || ((rename_enabled || bundle_cfg.apply_tablet_isolation) && p.ends_with("/baseitemtypes.datc64"))
                     || p.ends_with("/toweraugment.it") || p.ends_with("/tablet_stat_descriptions.csd")
             }).cloned().collect();
@@ -2523,7 +2891,7 @@ pub async fn patch_apply_bundle(
         let coverage = icons::attach_prices(&mut icons, opts["icon_show_price"] != false,
             &price_map, &thresholds, &currency_cfg, hide_1c);
         let rename = rename_enabled && snap.allowed(&loc_baseitems_vp);
-        let unique_prices = rename_enabled && include_uniques && snap.allowed(&loc_words_vp);
+        let unique_prices = unique_rename_enabled && snap.allowed(&loc_words_vp);
         let tablets = bundle_cfg.apply_tablet_isolation && snap.allowed(&loc_baseitems_vp)
             && snap.allowed(&en_baseitems_vp) && snap.allowed("metadata/items/toweraugments/toweraugment.it")
             && snap.allowed("data/statdescriptions/tablet_stat_descriptions.csd");
@@ -2536,7 +2904,14 @@ pub async fn patch_apply_bundle(
         if offline_icons > 0 {
             price_note.push_str(&format!("{offline_icons} 组图标暂无有效行情，已保留现有图标。"));
         }
-        if rename || unique_prices || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
+        if rename || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
+        if unique_prices {
+            if unique_price_custom {
+                price_note.push_str(&unique_filter_note(unique_price_custom, &unique_currency_cfg, unique_hide_1c));
+            } else if !rename && coverage.requested == 0 {
+                price_note.push_str(&filter_note(&currency_cfg, hide_1c));
+            }
+        }
         let pre_tp_detected = snap.external;
         // Rebuild our owned `price_patch` slot cleanly whenever there are no third-party/imported
         // files and no skipped/excluded paths so EVERY Visual Patch Studio edit (palette, mode,
@@ -2832,12 +3207,18 @@ pub async fn patch_apply_bundle(
             return Err("未读取到本服物品底材表，请检查游戏文件和语言设置。".into());
         }
 
-        // 3A-2. Words.datc64 (Unique Item Ground Prices — full v2 restoration!)
+        // 3A-2. Words.datc64 (Unique Item Ground Prices — supports standalone unique thresholds/format/color!)
         if unique_prices {
             let raw_words = read_extracted(&loc_words_vp).ok_or("未读取到本服暗金名称表，请检查游戏文件。")?;
             let en_words = read_extracted(&en_words_vp);
             let (out_w, cnt) = patch_words_datc64(
-                &raw_words, en_words.as_deref(), &price_map, &thresholds, &currency_cfg, hide_1c, false,
+                &raw_words,
+                en_words.as_deref(),
+                &price_map,
+                &unique_thresholds,
+                &unique_currency_cfg,
+                unique_hide_1c,
+                false,
             )?;
             if cnt > 0 {
                 write_staged(&loc_words_vp, &out_w)?;
@@ -3163,8 +3544,20 @@ pub async fn patch_sync_prices_only(
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
         let cn_zero_rename = refresh_zero_rename(&cfg_snap.price_patch_last_meta, &realm);
-        let PatchPrices { price_map, thresholds, currency_cfg, hide_1c } =
-            patch_prices(&market_snap, &Value::Null, ppo);
+        let refresh_uniques = include_uniques
+            && (!cn_zero_rename
+                || record["unique_labels"] == true
+                || ppo["unique_price_standalone"] == true);
+        let PatchPrices {
+            price_map,
+            thresholds,
+            currency_cfg,
+            hide_1c,
+            unique_price_custom,
+            unique_thresholds,
+            unique_currency_cfg,
+            unique_hide_1c,
+        } = patch_prices(&market_snap, &Value::Null, ppo);
         if let Some(reason) = patch_guard::pricing_issue(&market_snap, &realm,
             &cfg_snap.active_league(Some(&realm)), !price_map.is_empty()) {
             return Err(format!("{reason}，本次保留现有标价。请刷新本服行情或手动补价后重试。"));
@@ -3191,6 +3584,9 @@ pub async fn patch_sync_prices_only(
             price_note.push_str("跳过的图标仍可能显示旧价。");
         }
         if !cn_zero_rename || coverage.requested > 0 { price_note.push_str(&filter_note(&currency_cfg, hide_1c)); }
+        if refresh_uniques && unique_price_custom {
+            price_note.push_str(&unique_filter_note(unique_price_custom, &unique_currency_cfg, unique_hide_1c));
+        }
         if record.is_null() {
             price_note.push_str(" 旧方案没有图标记录，本次跳过图标。首次使用图标底价请完整安装一次所选方案。");
         } else if record["icon_show_price"] == true
@@ -3200,7 +3596,9 @@ pub async fn patch_sync_prices_only(
         let mut ext_list = Vec::new();
         if !cn_zero_rename {
             ext_list.extend([loc_vp.clone(), en_vp.clone()]);
-            if include_uniques { ext_list.extend([loc_words_vp.clone(), en_words_vp.clone()]); }
+        }
+        if refresh_uniques {
+            ext_list.extend([loc_words_vp.clone(), en_words_vp.clone()]);
         }
         if refresh_tablets { ext_list.extend([tab_vp.clone(), tab_it_vp.clone()]); }
         let table_outputs = ext_list.len() / 2 + if refresh_tablets { 15 } else { 0 };
@@ -3214,11 +3612,11 @@ pub async fn patch_sync_prices_only(
             if !icon_sources.reasons.is_empty() {
                 return Err(format!("没有可刷新的图标，未写入游戏。{price_note}"));
             }
-            return Err("当前为零改名模式，暂无已安装的独立碑牌或图标底价。请先启用图标底价并完整安装一次所选方案。".into());
+            return Err("当前为零改名模式，暂无已安装的独立碑牌、传奇标价或图标底价。请先启用对应功能并完整安装一次所选方案。".into());
         }
-        let mut summary = if cn_zero_rename { "零改名模式，保留物品原名。".to_string() }
+        let mut summary = if cn_zero_rename { "零改名模式，保留普通物品原名。".to_string() }
             else { "将增量更新物品价格标签。".to_string() };
-        if !cn_zero_rename && include_uniques { summary.push_str(" 包含暗金名称。 "); }
+        if refresh_uniques { summary.push_str(" 包含传奇暗金标价。 "); }
         if refresh_tablets { summary.push_str(" 刷新独立碑牌词缀。"); }
         summary.push_str(&price_note);
         summary.push_str(" 其余补丁路径保留。");
@@ -3256,7 +3654,7 @@ pub async fn patch_sync_prices_only(
         let icon_files = icon_sources.render(&icons)?;
         let mut updated_receipt = icons::receipt(record, &icons, &icon_files);
         updated_receipt["tablet_labels"] = refresh_tablets.into();
-        updated_receipt["unique_labels"] = include_uniques.into();
+        updated_receipt["unique_labels"] = refresh_uniques.into();
         let stage = |path: &str, bytes: &[u8]| fonts::stage_builtin(&stage_dir, path, bytes);
         for (path, data) in icon_files {
             stage(&path, &data)?;
@@ -3279,13 +3677,19 @@ pub async fn patch_sync_prices_only(
             if cnt > 0 { stage(&loc_vp, &out_b)?; }
         }
 
-        if include_uniques && !cn_zero_rename {
+        if refresh_uniques {
             let lw_path = extract_dir.join(loc_words_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
             let ew_path = extract_dir.join(en_words_vp.replace('/', std::path::MAIN_SEPARATOR_STR));
             let raw_w = fs::read(&lw_path).map_err(|_| "读取本服暗金名称表失败，未写入。")?;
             let en_w = fs::read(&ew_path).ok();
             let (out_w, cnt) = patch_words_datc64(
-                &raw_w, en_w.as_deref(), &price_map, &thresholds, &currency_cfg, hide_1c, false,
+                &raw_w,
+                en_w.as_deref(),
+                &price_map,
+                &unique_thresholds,
+                &unique_currency_cfg,
+                unique_hide_1c,
+                false,
             )?;
             uniques_priced = cnt;
             if cnt > 0 { stage(&loc_words_vp, &out_w)?; }
@@ -4635,5 +5039,217 @@ mod tests {
         assert_eq!(migrated.len(), 1);
         let written = fs::read(tmp.path().join("trapped.filter")).unwrap();
         assert!(!written.starts_with(&[0xEF, 0xBB, 0xBF]), "Migrated filter must be UTF-8 without BOM");
+    }
+
+    #[test]
+    fn compiled_filter_drop_sounds_strictly_match_each_item_category() {
+        use poe2lab_engines::filter_engine::{compile_filter_with_uniques, MarketRates};
+
+        let mut rates = MarketRates {
+            divine_to_exalted: 300.0,
+            divine_to_chaos: 20.0,
+            item_exalted_prices: HashMap::new(),
+        };
+        for (name, ex) in [
+            ("Chaos Orb", 15.0),
+            ("Exalted Orb", 1.0),
+            ("Vaal Orb", 4.0),
+            ("Orb of Alchemy", 1.2),
+            ("Regal Orb", 1.1),
+            ("Lesser Jeweller's Orb", 0.1),
+            ("Greater Orb of Transmutation", 0.5),
+            ("Scroll of Wisdom", 0.02),
+            ("Breach Splinter", 0.5),
+            ("Orb of Extraction", 50.0),
+        ] {
+            rates.item_exalted_prices.insert(name.into(), ex);
+        }
+
+        let req = FilterCompileRequest {
+            preset: FilterPresetId::MidMaps,
+            appearance: FilterAppearanceConfig::from_theme(FilterThemeId::ObsidianGold),
+            rates,
+            custom_rules: Vec::new(),
+        };
+        let valuable_uniques = vec![
+            "Heavy Belt".into(),
+            "Stellar Amulet".into(),
+            "Breach Tablet".into(),
+            "Timeless Jewel".into(),
+            "Ultimate Life Flask".into(),
+        ];
+        let mut compiled = compile_filter_with_uniques(&req, &valuable_uniques);
+        remap_compiled_voice_cues_to_mp3(&mut compiled);
+        scope_filter_voices(&mut compiled, "xinglan_sweet");
+
+        // Zero errors & zero missing-sound warnings against the real bundled voice pack!
+        let vp_parent = get_voice_pack_dir("xinglan_sweet").unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        audio::deploy_referenced(&compiled.required_voice_files, tmp.path()).unwrap();
+        let lint = lint_filter(&compiled.filter_text, get_filter_catalog(), Some(tmp.path()));
+        assert!(lint.valid && lint.warning_count == 0, "vp={:?} diags={:?}", vp_parent, lint.diagnostics);
+
+        let mk = |class: &str, base: &str, rarity: &str| SimulatedDropItem {
+            class: class.into(),
+            base_type: base.into(),
+            rarity: rarity.into(),
+            item_level: 82,
+            area_level: 82,
+            drop_level: 1,
+            quality: 0,
+            sockets: 0,
+            stack_size: 1,
+            waystone_tier: 0,
+            gem_level: 0,
+            width: 1,
+            height: 1,
+            base_armour: 0,
+            base_evasion: 0,
+            base_energy_shield: 0,
+            unidentified_item_tier: 0,
+            identified: true,
+            corrupted: false,
+            twice_corrupted: false,
+            mirrored: false,
+            fractured: false,
+            any_enchantment: false,
+            is_vaal_unique: false,
+            has_vaal_unique_mod: false,
+            explicit_mods: Vec::new(),
+        };
+
+        let check = |item: SimulatedDropItem, expected: &str| {
+            let sim = simulate_drop(&compiled.filter_text, &item);
+            let snd = sim.alert_sound.unwrap_or_default();
+            assert!(
+                snd.contains(expected),
+                "drop {}/{} ({}) expected sound containing `{expected}`, got `{snd}` (rule={})",
+                item.class, item.base_type, item.rarity, sim.final_rule_comment
+            );
+        };
+
+        check(mk("Stackable Currency", "Mirror of Kalandra", "Normal"), "poe2lab_mirror.mp3");
+        check(mk("Stackable Currency", "Divine Orb", "Normal"), "poe2lab_divine.mp3");
+        check(mk("Stackable Currency", "Hinekora's Lock", "Normal"), "poe2lab_hinekora_lock.mp3");
+        check(mk("Stackable Currency", "Origin Core", "Normal"), "poe2lab_boss_trophy.mp3");
+        check(mk("Stackable Currency", "Aldur's Saga", "Normal"), "poe2lab_boss_trophy.mp3");
+        check(mk("Stackable Currency", "Olroth's Saga", "Normal"), "poe2lab_boss_trophy.mp3");
+        check(mk("Stackable Currency", "Orb of Annulment", "Normal"), "poe2lab_annul.mp3");
+        check(mk("Stackable Currency", "Orb of Chance", "Normal"), "poe2lab_chance.mp3");
+        check(mk("Stackable Currency", "Greater Chaos Orb", "Normal"), "poe2lab_greater_orb.mp3");
+        check(mk("Stackable Currency", "Greater Jeweller's Orb", "Normal"), "poe2lab_greater_orb.mp3");
+        check(mk("Stackable Currency", "Omen of Light", "Normal"), "poe2lab_omen_high.mp3");
+        check(mk("Stackable Currency", "Sanguar Oil", "Normal"), "poe2lab_forgemark.mp3");
+        check(mk("Stackable Currency", "Transcendent Alloy", "Normal"), "poe2lab_alloy_high.mp3");
+        check(mk("Stackable Currency", "Orb of Extraction", "Normal"), "poe2lab_quality_currency.mp3");
+
+        // Uniques split cleanly by equipment / tablet / jewel / flask
+        check(mk("Belts", "Heavy Belt", "Unique"), "poe2lab_unique_high.mp3");
+        check(mk("Amulets", "Stellar Amulet", "Unique"), "poe2lab_unique_high.mp3");
+        check(mk("Tablet", "Breach Tablet", "Unique"), "poe2lab_tablet_unique.mp3");
+        check(mk("Jewels", "Timeless Jewel", "Unique"), "poe2lab_jewel_unique.mp3");
+        check(mk("Life Flasks", "Ultimate Life Flask", "Unique"), "poe2lab_unique_flask.mp3");
+        check(mk("Rings", "Gold Ring", "Unique"), "poe2lab_unique_mid.mp3");
+
+        // Waystones T16 vs T15
+        let mut t16 = mk("Waystones", "Waystone (Tier 16)", "Normal");
+        t16.waystone_tier = 16;
+        check(t16, "poe2lab_waystone_t16.mp3");
+        let mut t15 = mk("Waystones", "Waystone (Tier 15)", "Normal");
+        t15.waystone_tier = 15;
+        check(t15, "poe2lab_waystone_t15.mp3");
+
+        // Gems Lv20 / Lv19 / Spirit / Support / Skill
+        let mut g20 = mk("Uncut Skill Gems", "Uncut Skill Gem", "Normal");
+        g20.item_level = 20;
+        check(g20, "poe2lab_gem_20.mp3");
+        let mut g19 = mk("Uncut Skill Gems", "Uncut Skill Gem", "Normal");
+        g19.item_level = 19;
+        check(g19, "poe2lab_gem_19.mp3");
+        let mut g17_sp = mk("Uncut Spirit Gems", "Uncut Spirit Gem", "Normal");
+        g17_sp.item_level = 17;
+        check(g17_sp, "poe2lab_gem_spirit.mp3");
+
+        // League classes, trials, socketables (no omen / soulcore leaks)
+        check(mk("Tablet", "Delirium Tablet", "Normal"), "poe2lab_tablet.mp3");
+        check(mk("Wombgifts", "Some Wombgift", "Normal"), "poe2lab_wombgift.mp3");
+        check(mk("Map Fragments", "Simulacrum Splinter Fragment", "Normal"), "poe2lab_fragment.mp3");
+        check(mk("Trial Coins", "Trial Coin", "Normal"), "poe2lab_barya.mp3");
+        check(mk("Misc Map Items", "Inscribed Ultimatum", "Normal"), "poe2lab_ultimatum.mp3");
+        check(mk("Misc Map Items", "Djinn Barya", "Normal"), "poe2lab_barya_high.mp3");
+        check(mk("Augment", "Iron Rune", "Normal"), "poe2lab_rune.mp3");
+        check(mk("Augment", "Soul Core of Zalatl", "Normal"), "poe2lab_soulcore_high.mp3");
+
+        // Stackable low orbs (no "jewel" or "exalt" false alarms!)
+        let mut ljo = mk("Stackable Currency", "Lesser Jeweller's Orb", "Normal");
+        ljo.stack_size = 15;
+        check(ljo, "poe2lab_quality_currency.mp3");
+        let mut spl = mk("Stackable Currency", "Breach Splinter", "Normal");
+        spl.stack_size = 4;
+        check(spl, "poe2lab_splinter.mp3");
+        let mut wis = mk("Stackable Currency", "Scroll of Wisdom", "Normal");
+        wis.stack_size = 60;
+        check(wis, "PlayAlertSound 4");
+
+        // Rare jewellery, Unidentified Tier 3, Quality/Socket salvage
+        check(mk("Rings", "Ruby Ring", "Rare"), "poe2lab_rare_t3.mp3");
+        let mut unid3 = mk("Body Armours", "Some Armour", "Rare");
+        unid3.identified = false;
+        unid3.unidentified_item_tier = 3;
+        check(unid3, "poe2lab_rare_t3.mp3");
+        let mut qual = mk("Body Armours", "Some Armour", "Normal");
+        qual.quality = 16;
+        check(qual, "poe2lab_exceptional_qual.mp3");
+        let mut sock = mk("Body Armours", "Some Armour", "Normal");
+        sock.sockets = 2;
+        check(sock, "poe2lab_exceptional_2s.mp3");
+    }
+
+    #[test]
+    fn unique_price_settings_override_threshold_format_and_color_independently() {
+        let base_cfg = parse_price_currency_config(&json!({"min_exalted": 1.0, "style": "equals_suffix"}), &Value::Null);
+        let base_th = compute_price_color_thresholds(&[5.0, 20.0, 300.0, 3000.0], 300.0, 20.0, None);
+
+        // Disabled -> inherits base seamlessly
+        let (is_custom, u_cfg, u_hide, u_th) =
+            parse_unique_price_settings(&json!({"unique_price_custom": false}), &Value::Null, &base_cfg, false, &base_th);
+        assert!(!is_custom);
+        assert_eq!(u_cfg.min_exalted, 1.0);
+        assert!(!u_hide);
+        assert_eq!(u_th.palette, base_th.palette);
+
+        // Enabled -> overrides min_exalted, style, marker, hide_1c, and custom HEX color independently!
+        let opts = json!({
+            "unique_price_custom": true,
+            "unique_hide_1c": true,
+            "unique_price_color": "#ff9f43",
+            "unique_price_currency_config": {
+                "enable_d": true,
+                "enable_c": true,
+                "enable_e": false,
+                "d_min_d": 0.5,
+                "c_min_c": 2.0,
+                "label_d": "神",
+                "label_c": "混",
+                "style": "prefix",
+                "marker": "star",
+                "min_exalted": 50.0
+            }
+        });
+        let (is_custom, u_cfg, u_hide, u_th) =
+            parse_unique_price_settings(&opts, &Value::Null, &base_cfg, false, &base_th);
+        assert!(is_custom);
+        assert_eq!(u_cfg.min_exalted, 50.0);
+        assert_eq!(u_cfg.style, "prefix");
+        assert_eq!(u_cfg.marker, "star");
+        assert!(!u_cfg.enable_e);
+        assert!(u_hide);
+        assert!(u_th.palette.values().all(|c| c == "#FF9F43"));
+
+        // Verify low-value unique (10E < 50E) stays untagged while high-value unique (600E = 2神) gets standalone format & color!
+        let low_u = format_item_price_name_v2("漫游之履", Some("Wanderlust"), 10.0, &u_th, &u_cfg, u_hide, false);
+        assert_eq!(low_u, "漫游之履");
+        let high_u = format_item_price_name_v2("猎首", Some("Headhunter"), 600.0, &u_th, &u_cfg, u_hide, false);
+        assert!(high_u.contains("[<rgb(255,159,67)>{★2神}] 猎首"), "got: {high_u}");
     }
 }

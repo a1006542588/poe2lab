@@ -33,6 +33,10 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
   const [group, setGroup] = useState('');
   const [draftVal, setDraftVal] = useState<Record<string, string>>({});
   const [draftUnit, setDraftUnit] = useState<Record<string, 'D' | 'C' | 'E'>>({});
+  const [newName, setNewName] = useState('');
+  const [newCategory, setNewCategory] = useState('传奇暗金');
+  const [newVal, setNewVal] = useState('');
+  const [newUnit, setNewUnit] = useState<'D' | 'C' | 'E'>('D');
 
   const cp: RealmCustomPrices = config?.price_patch_options?.custom_prices?.[editRealm] || {
     enabled: false,
@@ -89,6 +93,37 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
   function resetSingleItem(row: PriceRow) {
     return save(() => api.updateCustomPrice(editRealm, row.key, null),
       `已移除「${row.name_cn}」单品定价。`, row.key);
+  }
+
+  function addManualCustomItem() {
+    const cleanName = newName.trim();
+    if (!cleanName) {
+      pushToast('请输入要单独定价的物品或传奇名称（支持中文或英文名）', 'err');
+      return;
+    }
+    const val = Number(newVal);
+    if (!Number.isFinite(val) || val < 0 || newVal.trim() === '') {
+      pushToast('请输入有效价格数字（输入 0 代表在物价标签中隐藏）', 'err');
+      return;
+    }
+    const isAscii = /^[\x20-\x7e]+$/.test(cleanName);
+    return save(
+      async () => {
+        const res = await api.updateCustomPrice(editRealm, cleanName, {
+          value: val,
+          unit: newUnit,
+          name_cn: cleanName,
+          name_en: isAscii ? cleanName : '',
+          category: newCategory || '传奇暗金',
+          custom: true,
+          updated_at: Math.floor(Date.now() / 1000),
+        });
+        setNewName('');
+        setNewVal('');
+        return res;
+      },
+      `已新增「${cleanName}」独立定价：${val === 0 ? '隐藏' : `${val} ${newUnit}`}${cp.enabled ? '' : '，启用本服覆盖后生效'}`,
+    );
   }
 
   const allItems = useMemo(() => priceRows(market?.available ? market.items : [], cp.items || {}), [market, cp.items]);
@@ -203,21 +238,65 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
           <div class="chip-row">
             <select class="select" aria-label="筛选标价物品" value={group} style={{ width: 'auto' }}
               onChange={e => { setGroup(e.currentTarget.value); setSearch(''); }}>
-              <option value="">全部物品</option>
+              <option value="">全部物品 ({allItems.length})</option>
+              <option value="UniqueGear">传奇暗金装备</option>
+              <option value="Currency">通货 / 预兆 / 精华</option>
               <option value="Waystone">引路石 · 16 阶</option>
               <option value="Tablet">先驱碑牌 · 8 类</option>
               <option value="Unique">传奇碑牌 · 9 种</option>
             </select>
-            <input class="input" style={{ width: 190 }} aria-label="搜索标价物品" placeholder="物品名 / T15 / 裂隙碑牌"
+            <input class="input" style={{ width: 200 }} aria-label="搜索标价物品" placeholder="搜索传奇 / 通货 / T15 / 猎首"
               value={search} onInput={e => setSearch(e.currentTarget.value)} />
           </div>
         </div>
 
-        <div style={{ maxHeight: 340, overflowY: 'auto' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: '8px 10px', marginBottom: 10, borderRadius: 8, background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)', marginRight: 2 }}>＋ 手动新增单品/传奇定价</span>
+          <input
+            class="input"
+            style={{ flex: '1 1 180px', minWidth: 150, padding: '4px 8px' }}
+            placeholder="输入传奇或物品名（如 Headhunter / 猎首）"
+            value={newName}
+            onInput={(e) => setNewName((e.target as HTMLInputElement).value)}
+          />
+          <select
+            class="select"
+            style={{ width: 112, padding: '4px 6px' }}
+            value={newCategory}
+            onChange={(e) => setNewCategory((e.target as HTMLSelectElement).value)}
+          >
+            <option value="传奇暗金">传奇暗金</option>
+            <option value="通货">通货</option>
+            <option value="预兆">预兆</option>
+            <option value="先驱碑牌">先驱碑牌</option>
+          </select>
+          <input
+            class="input mono"
+            style={{ width: 78, padding: '4px 7px' }}
+            placeholder="价格"
+            value={newVal}
+            onInput={(e) => setNewVal((e.target as HTMLInputElement).value)}
+          />
+          <select
+            class="select"
+            style={{ width: 58, padding: '4px 5px' }}
+            value={newUnit}
+            onChange={(e) => setNewUnit((e.target as HTMLSelectElement).value as 'D' | 'C' | 'E')}
+          >
+            <option value="D">D</option>
+            <option value="C">C</option>
+            <option value="E">E</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-primary" onClick={addManualCustomItem}>
+            新增定价
+          </button>
+        </div>
+
+        <div style={{ maxHeight: 380, overflowY: 'auto' }}>
           <table class="data-table">
             <thead>
               <tr>
-                <th>物品名</th>
+                <th>物品名（命中 {filtered.length} 项）</th>
                 <th>分类</th>
                 <th>当前生效价</th>
                 <th>来源</th>
@@ -225,7 +304,7 @@ function RealmEditor({ editRealm, onChange }: { editRealm: Realm; onChange: (rea
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0, 60).map((it) => {
+              {filtered.slice(0, 100).map((it) => {
                 const { key, quote } = it;
                 const existing = cp.items?.[key];
                 const curV = draftVal[key] ?? (existing ? String(existing.value) : '');

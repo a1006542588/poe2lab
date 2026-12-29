@@ -14,8 +14,8 @@
 <link rel="stylesheet" href="/static/styles/md_reader.css?v=1">
 <link rel="stylesheet" href="/static/styles/workshop.css?v=7">
 <link rel="stylesheet" href="/static/styles/filter_pro.css?v=5">
-<link rel="stylesheet" href="/static/dist/filter_studio.css?v=6">
-<link rel="stylesheet" href="/static/dist/patch_studio.css?v=4">
+<link rel="stylesheet" href="/static/dist/filter_studio.css?v=7">
+<link rel="stylesheet" href="/static/dist/patch_studio.css?v=5">
 <link rel="stylesheet" href="/static/bd_viewer.css?v=2">
 <link rel="stylesheet" href="/static/styles/wishlist.css?v=3">
 <link rel="stylesheet" href="/static/styles/tree_formula.css?v=1">
@@ -30,11 +30,11 @@
       <img class="brand-badge" src="/static/p2l-logo.png?v=2" alt="" />
       <span>流放实验室</span>
     </button>
-    <button type="button" class="topbar-desktop-btn" id="topbar-desktop-btn" onclick="openDesktopHelper()" title="流放实验室桌面悬浮助手 v3.2.5 （国际服与腾讯国服：可视化过滤与补丁工坊、汉化/功能双独立开关、查价与刷图记账）">
+    <button type="button" class="topbar-desktop-btn" id="topbar-desktop-btn" onclick="openDesktopHelper()" title="流放实验室桌面悬浮助手 v3.2.6 （国际服与腾讯国服：可视化过滤与补丁工坊、汉化/功能双独立开关、查价与刷图记账）">
       <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       <span class="tdb-full">桌面助手</span>
       <span class="tdb-short">桌面端</span>
-      <span class="tdb-ver mono-num" id="topbar-desktop-ver">v3.2.5</span>
+      <span class="tdb-ver mono-num" id="topbar-desktop-ver">v3.2.6</span>
     </button>
   </div>
 
@@ -237,13 +237,13 @@
     <div id="storage-warning" role="alert" hidden style="padding:8px;color:var(--danger);font-size:12px"></div>
     <div class="conv-list" id="conv-list"></div>
     <div class="conv-footer" style="padding:10px 10px 9px;border-top:1px solid var(--border)">
-      <button type="button" class="sidebar-desktop-card" onclick="openDesktopHelper()" title="一键下载流放实验室桌面悬浮助手 v3.2.5 纯 Rust 原生版（国服 + 国际服二合一）">
+      <button type="button" class="sidebar-desktop-card" onclick="openDesktopHelper()" title="一键下载流放实验室桌面悬浮助手 v3.2.6 纯 Rust 原生版（国服 + 国际服二合一）">
         <div class="sdc-top">
           <span class="sdc-title">
             <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             桌面悬浮助手
           </span>
-          <span class="sdc-badge mono-num" id="sidebar-desktop-ver">v3.2.5 · 免费</span>
+          <span class="sdc-badge mono-num" id="sidebar-desktop-ver">v3.2.6 · 免费</span>
         </div>
         <div class="sdc-sub">词缀分色 · 查价 · 刷图记账</div>
       </button>
@@ -316,25 +316,25 @@
           <span><strong>1.0 公测免费开放中</strong> · 游客免登录每日可试 <strong>3</strong> 次，免费注册享 <strong>20</strong> 次/天（失败不扣次）· 答错请点回复下方 <strong>👎 一键上报</strong>，当天修！· <button type="button" class="wish-inline-link" onclick="switchWorkspace('wishes')">想要新功能？去许愿池提需求</button></span>
         </div>
 
-        <!-- 桌面悬浮助手首屏直达卡（国际服 + 腾讯国服二合一 · v3.2.5 纯 Rust 原生重构） -->
+        <!-- 桌面悬浮助手首屏直达卡（国际服 + 腾讯国服二合一 · v3.2.6 纯 Rust 原生重构） -->
         <div class="desktop-hero-banner">
           <div class="dhb-main">
             <div class="dhb-tags">
-              <span class="dhb-pill gold" id="hero-desktop-ver">🔥 纯 Rust 架构 · v3.2.5</span>
+              <span class="dhb-pill gold" id="hero-desktop-ver">🔥 纯 Rust 架构 · v3.2.6</span>
               <span class="dhb-pill cyan">国际服 + 腾讯国服二合一</span>
               <span class="dhb-pill safe">支持应用内检查更新</span>
             </div>
-            <div class="dhb-title">流放实验室桌面悬浮助手 v3.2.5 · 汉化/功能双独立开关与可视化补丁工坊</div>
+            <div class="dhb-title">流放实验室桌面悬浮助手 v3.2.6 · 汉化/功能双独立开关与可视化补丁工坊</div>
             <div class="dhb-desc">
               全新支持<strong>汉化补丁与功能补丁独立开关及单独卸载</strong>、彻底修复国际服与国服可视化补丁实机生效链路、全量补齐国际服 1.0 遗漏简中词缀，并与网页版三栏可视化过滤/补丁工坊云端同步。
             </div>
           </div>
           <div class="dhb-actions">
-            <a class="btn btn-primary dhb-dl-btn" href="/downloads/PoE2Lab_Overlay_Setup.exe?v=3.2.5" download="PoE2Lab_Overlay_Setup.exe">
+            <a class="btn btn-primary dhb-dl-btn" href="/downloads/PoE2Lab_Overlay_Setup.exe?v=3.2.6" download="PoE2Lab_Overlay_Setup.exe">
               <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span id="hero-dl-ver">下载 Windows 安装包 (v3.2.5)</span>
+              <span id="hero-dl-ver">下载 Windows 安装包 (v3.2.6)</span>
             </a>
-            <button type="button" class="btn btn-gold-outline dhb-more-btn" onclick="openDesktopHelper()">查看 v3.2.5 新特性与教程 →</button>
+            <button type="button" class="btn btn-gold-outline dhb-more-btn" onclick="openDesktopHelper()">查看 v3.2.6 新特性与教程 →</button>
           </div>
         </div>
 
@@ -2221,9 +2221,9 @@
 <script src="/static/app/affinity_hover.js?v=1"></script>
 <script src="/static/app/drop_atlas.js?v=2"></script>
 <script src="/static/app/filter_pro.js?v=11"></script>
-<script src="/static/dist/filter_studio.js?v=6"></script>
-<script src="/static/dist/patch_studio.js?v=4"></script>
-<script src="/static/app/workshop.js?v=34"></script>
+<script src="/static/dist/filter_studio.js?v=7"></script>
+<script src="/static/dist/patch_studio.js?v=5"></script>
+<script src="/static/app/workshop.js?v=35"></script>
 <script src="/static/app/community.js?v=2"></script>
 </body>
 </html>

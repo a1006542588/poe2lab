@@ -587,7 +587,7 @@ export const api = {
       'get_app_info',
       undefined,
       () => ({
-        version: '3.2.5',
+        version: '3.2.6',
         runtime: 'browser-preview',
         tls: 'rustls-webpki-roots',
         config_path: '%APPDATA%\\PoE2LabOverlay\\config.json',
@@ -778,8 +778,8 @@ export const api = {
   checkDesktopManifest: (force = true) =>
     safeInvoke<any>('check_desktop_manifest', { force }, () => ({
       ok: true,
-      current_version: '3.2.5',
-      latest_version: '3.2.5',
+      current_version: '3.2.6',
+      latest_version: '3.2.6',
       has_update: false,
       manifest: null,
       error: null,
@@ -788,7 +788,7 @@ export const api = {
   downloadAndInstallUpdate: () =>
     safeInvoke<any>('download_and_install_update', undefined, () => ({
       ok: true,
-      version: '3.2.5',
+      version: '3.2.6',
       message: '已启动自动升级程序！',
     })),
 
@@ -1042,7 +1042,7 @@ export const api = {
       rule_count: 68,
       dynamic_cutoff_exalted: request.preset === 'uber_divine_10e' ? 10 : request.preset === 'endgame_mf_5e' ? 5 : 2,
       required_voice_files: ['poe2lab_divine.mp3', 'poe2lab_mirror.mp3'],
-      filter_text: `# PoE2 Lab v3.2.5 Official Filter (${request.preset} / ${request.appearance.theme})\nShow # T0 Mirror & Divine\n    Class "Currency"\n    BaseType "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock"\n    SetFontSize 45\n    MinimapIcon 0 Red Star\n    PlayEffect Red\n    CustomAlertSoundOptional "poe2lab_divine.mp3" ${request.appearance.sound_volume}\n`,
+      filter_text: `# PoE2 Lab v3.2.6 Official Filter (${request.preset} / ${request.appearance.theme})\nShow # T0 Mirror & Divine\n    Class "Currency"\n    BaseType "Mirror of Kalandra" "Divine Orb" "Hinekora's Lock"\n    SetFontSize 45\n    MinimapIcon 0 Red Star\n    PlayEffect Red\n    CustomAlertSoundOptional "poe2lab_divine.mp3" ${request.appearance.sound_volume}\n`,
     })),
 
   filterInstallToGame: async (params: {
@@ -1068,7 +1068,7 @@ export const api = {
       rule_count: 142,
       upgraded_count: 18,
       stripped_attribution: true,
-      filter_text: '# Imported & Cleaned by PoE2 Lab v3.2.5\nShow # Currency - Divine\n    Class "Currency"\n    BaseType "Divine Orb"\n    SetFontSize 45\n',
+      filter_text: '# Imported & Cleaned by PoE2 Lab v3.2.6\nShow # Currency - Divine\n    Class "Currency"\n    BaseType "Divine Orb"\n    SetFontSize 45\n',
       groups: [
         { name: '通货与高阶通货', rule_count: 24, enabled: true, rules: [{ index: 0, action: 'Show', comment: 'T0 魔镜 / 神圣石', enabled: true }, { index: 1, action: 'Show', comment: 'T1 破溃 / 完美工匠 / 剥离', enabled: true }] },
         { name: '先驱石板与引路石', rule_count: 31, enabled: true, rules: [{ index: 2, action: 'Show', comment: 'T15-T16 八词引路石', enabled: true }, { index: 3, action: 'Show', comment: '裂隙 / 祭祀 / 霸主石板', enabled: true }] },

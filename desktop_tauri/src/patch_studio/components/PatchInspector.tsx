@@ -42,10 +42,14 @@ interface PatchInspectorProps {
   bundle: Record<string, any>;
   pcc: Record<string, any>;
   enablePrices: boolean;
+  uniquePricesOn: boolean;
+  uniquePriceCustom: boolean;
+  upcc: Record<string, any>;
   activeIconGroup: Group;
   activeIconId: string;
   onPatchPpo: (patch: Record<string, any>, toastMsg?: string) => void;
   onUpdatePcc: (patch: Record<string, any>) => void;
+  onUpdateUniquePcc: (patch: Record<string, any>) => void;
   onSelectPriceTemplate: (idx: number) => void;
   onSelectIconGroup: (g: Group) => void;
   onSelectIconId: (id: string) => void;
@@ -58,9 +62,13 @@ export function PatchInspector({
   bundle,
   pcc,
   enablePrices,
+  uniquePricesOn,
+  uniquePriceCustom,
+  upcc,
   activeIconId,
   onPatchPpo,
   onUpdatePcc,
+  onUpdateUniquePcc,
   onSelectPriceTemplate,
   onSelectIconId,
   onOpenAffixPicker,
@@ -318,25 +326,234 @@ export function PatchInspector({
 
   /* ==================== 3. UNIQUE GROUND PRICES ==================== */
   if (module.id === 'price_uniques') {
-    const on = enablePrices && Boolean(ppo.include_uniques ?? true);
+    const on = uniquePricesOn;
+    const d2eNow = Math.max(1, Math.round(adapter.d2e || (adapter.realm === 'cn' ? 500 : 300)));
+    const uColor = String(upcc.price_color || 'auto');
+    const uColorIsHex = /^#[0-9A-Fa-f]{6}$/.test(uColor);
     return (
       <div class="ps-card">
-        <div class="ps-card-title">🟠 暗金传奇装备地面实时标价</div>
+        <div class="ps-card-head">
+          <span class="ps-card-title">🟠 暗金传奇装备地面实时标价</span>
+          {adapter.onOpenCustomPricesTab && (
+            <button type="button" class="ps-btn ps-btn-sm ps-btn-cyan" onClick={adapter.onOpenCustomPricesTab}>
+              逐件自定义传奇单价 →
+            </button>
+          )}
+        </div>
+
         <label class={`ps-check-tile ${on ? 'on' : ''}`}>
           <input
             type="checkbox"
             checked={on}
-            disabled={!enablePrices}
-            onChange={(e) => onPatchPpo({ include_uniques: e.currentTarget.checked })}
+            onChange={(e) => {
+              const checked = e.currentTarget.checked;
+              onPatchPpo({
+                include_uniques: checked,
+                unique_price_standalone: checked && !enablePrices,
+              });
+            }}
           />
           <div>
-            <div style={{ fontWeight: 700, fontSize: 12.5 }}>为传奇暗金装备写入地面实时价格标签</div>
+            <div style={{ fontWeight: 700, fontSize: 12.5 }}>为传奇暗金装备写入地面实时价格标签（可独立开启）</div>
             <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>
-              掉落瞬间一眼分辨猎首、星芒、独创等高价暗金；存在多件同底材传奇时自动保护未鉴定底材不误报低价。
-              {!enablePrices && '（需先开启「地面实时物品标价」）'}
+              传奇名独立写入 <code>Words.datc64</code>，不改动普通通货与底材名称，即使关闭普通标价（国服零改名查价模式）也可单独给传奇装备标价。
             </div>
           </div>
         </label>
+
+        {on && (
+          <>
+            <div class="ps-field" style={{ marginTop: 10 }}>
+              <span class="ps-field-lbl">传奇物品标价规则模式</span>
+              <div class="ps-seg">
+                <button
+                  type="button"
+                  class={`ps-seg-btn ${!uniquePriceCustom ? 'active' : ''}`}
+                  onClick={() => onPatchPpo({ unique_price_custom: false }, '传奇标价已切回跟随全局设置')}
+                >
+                  跟随全局标价设置
+                </button>
+                <button
+                  type="button"
+                  class={`ps-seg-btn ${uniquePriceCustom ? 'active' : ''}`}
+                  onClick={() =>
+                    onPatchPpo(
+                      {
+                        unique_price_custom: true,
+                        unique_price_currency_config: upcc,
+                        unique_hide_1c: Boolean(upcc.hide_1c),
+                        unique_price_color: uColor,
+                      },
+                      '已开启传奇物品独立标价设置',
+                    )
+                  }
+                >
+                  ✨ 单独设置传奇物品标价
+                </button>
+              </div>
+            </div>
+
+            {uniquePriceCustom && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10, padding: '12px', borderRadius: 10, background: 'rgba(255, 159, 67, 0.06)', border: '1px solid rgba(255, 159, 67, 0.25)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: '#FFB76B' }}>快捷传奇起标门槛（过滤低价垃圾暗金）</span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[
+                      { label: '全部传奇 (0E)', min: 0 },
+                      { label: '过滤低价 (≥10E)', min: 10 },
+                      { label: '中价起步 (≥50E)', min: 50 },
+                      { label: `仅高价大货 (≥1D≈${d2eNow}E)`, min: d2eNow },
+                    ].map((q) => (
+                      <button
+                        key={q.label}
+                        type="button"
+                        class={`ps-btn ps-btn-sm ${Number(upcc.min_exalted ?? 0) === q.min ? 'ps-btn-gold' : ''}`}
+                        onClick={() => onUpdateUniquePcc({ min_exalted: q.min })}
+                      >
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div class="ps-grid-3">
+                  <div class="ps-field">
+                    <span class="ps-field-lbl">传奇单位文字</span>
+                    <div class="ps-seg">
+                      <button
+                        type="button"
+                        class={`ps-seg-btn ${(upcc.label_d || 'D') === 'D' ? 'active' : ''}`}
+                        onClick={() => onUpdateUniquePcc({ label_d: 'D', label_c: 'C', label_e: 'E' })}
+                      >
+                        D / C / E
+                      </button>
+                      <button
+                        type="button"
+                        class={`ps-seg-btn ${upcc.label_d === '神' ? 'active' : ''}`}
+                        onClick={() => onUpdateUniquePcc({ label_d: '神', label_c: '混', label_e: '崇' })}
+                      >
+                        神 / 混 / 崇
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="ps-field">
+                    <span class="ps-field-lbl">传奇标价格式</span>
+                    <select class="ps-select" value={upcc.style || 'equals_suffix'} onChange={(e) => onUpdateUniquePcc({ style: e.currentTarget.value })}>
+                      <option value="equals_suffix">物品=价格（推荐默认）</option>
+                      <option value="prefix">[价格] 物品</option>
+                      <option value="suffix">物品 [价格]</option>
+                      <option value="markup">[价格|物品]</option>
+                    </select>
+                  </div>
+
+                  <div class="ps-field">
+                    <span class="ps-field-lbl">传奇高价标识</span>
+                    <select class="ps-select" value={upcc.marker || ''} onChange={(e) => onUpdateUniquePcc({ marker: e.currentTarget.value })}>
+                      <option value="">不加标识</option>
+                      <option value="tier">◆ ≥1神圣 · ★ ≥10神圣</option>
+                      <option value="star">★ 全部星标</option>
+                      <option value="diamond">◆ 全部菱形</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="ps-grid-3">
+                  <div class="ps-field">
+                    <span class="ps-field-lbl">传奇启用通货</span>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', paddingTop: 4 }}>
+                      {([
+                        ['enable_d', `神圣 (${upcc.label_d || 'D'})`],
+                        ['enable_c', `混沌 (${upcc.label_c || 'C'})`],
+                        ['enable_e', `崇高 (${upcc.label_e || 'E'})`],
+                      ] as const).map(([k, lbl]) => (
+                        <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(upcc[k] ?? true)}
+                            onChange={(e) => onUpdateUniquePcc({ [k]: e.currentTarget.checked })}
+                          />
+                          <span>{lbl}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div class="ps-field">
+                    <span class="ps-field-lbl">传奇标价配色</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <select
+                        class="ps-select"
+                        style={{ flex: 1 }}
+                        value={uColorIsHex ? 'custom' : uColor}
+                        onChange={(e) => {
+                          const v = e.currentTarget.value;
+                          onUpdateUniquePcc({ price_color: v === 'custom' ? '#FF9F43' : v });
+                        }}
+                      >
+                        <option value="auto">跟随 5 档动态调色盘</option>
+                        <option value="custom">传奇专属固定真彩色</option>
+                        <option value="plain">纯文本（随传奇原色）</option>
+                      </select>
+                      {uColorIsHex && (
+                        <input
+                          type="color"
+                          value={uColor}
+                          onInput={(e) => onUpdateUniquePcc({ price_color: e.currentTarget.value.toUpperCase() })}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <label class={`ps-check-tile ${upcc.hide_1c ? 'on' : ''}`} style={{ alignItems: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(upcc.hide_1c)}
+                      onChange={(e) => onUpdateUniquePcc({ hide_1c: e.currentTarget.checked })}
+                    />
+                    <span style={{ fontSize: 12 }}>隐藏折算为 1 混沌的传奇</span>
+                  </label>
+                </div>
+
+                <div class="ps-grid-3">
+                  <div class="ps-field">
+                    <span class="ps-field-lbl">传奇神圣档门槛 (≥ ? 神圣显示为 {upcc.label_d || 'D'})</span>
+                    <input
+                      class="ps-input"
+                      type="number"
+                      step="0.1"
+                      min="0.1"
+                      value={upcc.d_min_d ?? 1}
+                      onChange={(e) => onUpdateUniquePcc({ d_min_d: Math.max(0.1, Number(e.currentTarget.value) || 1) })}
+                    />
+                  </div>
+                  <div class="ps-field">
+                    <span class="ps-field-lbl">传奇混沌档门槛 (≥ ? 混沌显示为 {upcc.label_c || 'C'})</span>
+                    <input
+                      class="ps-input"
+                      type="number"
+                      step="0.5"
+                      min="0.5"
+                      value={upcc.c_min_c ?? 3}
+                      onChange={(e) => onUpdateUniquePcc({ c_min_c: Math.max(0.5, Number(e.currentTarget.value) || 3) })}
+                    />
+                  </div>
+                  <div class="ps-field">
+                    <span class="ps-field-lbl">传奇最低标价门槛（低于此崇高数不标价）</span>
+                    <input
+                      class="ps-input"
+                      type="number"
+                      step="1"
+                      min="0"
+                      value={upcc.min_exalted ?? 0}
+                      onChange={(e) => onUpdateUniquePcc({ min_exalted: Math.max(0, Number(e.currentTarget.value) || 0) })}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </div>
     );
   }

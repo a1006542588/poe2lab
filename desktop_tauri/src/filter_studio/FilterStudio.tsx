@@ -6,6 +6,7 @@ import {
   DEFAULT_SANDBOX_SAMPLES,
   DEFAULT_VOICE_CUES,
   fuzzyMatchText,
+  pickDefaultVoiceCueForRule,
   STUDIO_CATEGORIES,
 } from './catalogData';
 import { nextRuleId, parseFilterToAst, translateNameToCn } from './filterAst';
@@ -591,7 +592,7 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
                                         ...r.style,
                                         customSound: {
                                           enabled: !hasVoice,
-                                          path: r.style.customSound?.path || `PoE2Lab_${voicePackId}/poe2lab_divine.mp3`,
+                                          path: r.style.customSound?.path || `PoE2Lab_${voicePackId}/${pickDefaultVoiceCueForRule(r)}`,
                                           volume: r.style.customSound?.volume ?? 260,
                                           optional: true,
                                         },

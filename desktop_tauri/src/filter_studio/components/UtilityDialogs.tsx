@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { CONDITION_FIELD_SPECS, DEFAULT_SANDBOX_SAMPLES, RARITY_CN_MAP } from '../catalogData';
+import { CONDITION_FIELD_SPECS, DEFAULT_SANDBOX_SAMPLES, pickDefaultVoiceCueForRule, RARITY_CN_MAP } from '../catalogData';
 import { applyGlobalOperation, serializeAstToFilter, serializeSingleRule, simulateDropLocal } from '../filterAst';
 import { MinimapGlyph, rgbaCss } from './GroundBannerPreview';
 import { StudioDialog } from './StudioDialog';
@@ -49,7 +49,7 @@ export function AddConditionsDialog({
         else if (spec.key === 'minimapIcon') st.minimapIcon = { enabled: true, size: 1, color: 'Yellow', shape: 'Star' };
         else if (spec.key === 'playEffect') st.playEffect = { enabled: true, color: 'Yellow', temp: false };
         else if (spec.key === 'alertSound') st.alertSound = { enabled: true, id: '1', volume: 240 };
-        else if (spec.key === 'customSound') st.customSound = { enabled: true, path: 'PoE2Lab_xinglan_sweet/poe2lab_divine.mp3', volume: 260, optional: true };
+        else if (spec.key === 'customSound') st.customSound = { enabled: true, path: `PoE2Lab_xinglan_sweet/${pickDefaultVoiceCueForRule(rule)}`, volume: 260, optional: true };
         else if (spec.key === 'disableDropSound') st.disableDropSound = true;
       }
       onChangeRule({ ...rule, style: st });

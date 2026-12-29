@@ -60,6 +60,9 @@ interface GamePreviewCanvasProps {
   bundle: Record<string, any>;
   pcc: Record<string, any>;
   enablePrices: boolean;
+  uniquePricesOn: boolean;
+  uniquePriceCustom: boolean;
+  upcc: Record<string, any>;
   activeIconGroup: Group;
   activeIconId: string;
   onSelectIconGroup: (g: Group) => void;
@@ -72,6 +75,9 @@ export function GamePreviewCanvas({
   bundle,
   pcc,
   enablePrices,
+  uniquePricesOn,
+  uniquePriceCustom,
+  upcc,
   activeIconGroup,
   activeIconId,
   onSelectIconGroup,
@@ -101,11 +107,11 @@ export function GamePreviewCanvas({
     const keepEn = enableZh && Boolean(ppo.preserve_base_names);
     const sampleRows = [
       { key: 'top_divine', cn: '猎首', en: 'Headhunter', ex: d2e * 128, isDiv: false, isUnique: true },
+      { key: 'low', cn: '漫游之履（低价传奇示例）', en: 'Wanderlust', ex: 8, isDiv: false, isUnique: true },
       { key: 'divine', cn: '神圣石', en: 'Divine Orb', ex: d2e, isDiv: true, isUnique: false },
       { key: 'divine', cn: '光明预兆', en: 'Omen of Light', ex: d2e * 5.2, isDiv: false, isUnique: false },
       { key: 'high_chaos', cn: '完美工匠石', en: "Perfect Jeweller's Orb", ex: d2e * 0.45, isDiv: false, isUnique: false },
       { key: 'chaos', cn: '剥离石', en: 'Orb of Annulment', ex: (d2e / d2c) * 6, isDiv: false, isUnique: false },
-      { key: 'low', cn: '混沌石', en: 'Chaos Orb', ex: d2e / d2c, isDiv: false, isUnique: false },
     ];
 
     return (
@@ -115,8 +121,8 @@ export function GamePreviewCanvas({
             🎮 游戏内地面掉落名牌实时仿真（{adapter.realm === 'cn' ? '腾讯国服行情' : '国际服行情'}）
           </strong>
           <span>
-            {enablePrices
-              ? `1神=${amountText(d2e)}崇 · 1混=${amountText(d2e / d2c)}崇`
+            {enablePrices || uniquePricesOn
+              ? `1神=${amountText(d2e)}崇 · 1混=${amountText(d2e / d2c)}崇${uniquePricesOn && uniquePriceCustom ? ` · 传奇独立门槛≥${upcc.min_exalted ?? 0}E` : ''}`
               : '地面改名标价已关闭（国服零改名纯净查价模式）'}
           </span>
         </div>
@@ -129,12 +135,21 @@ export function GamePreviewCanvas({
                 : keepEn
                 ? `${row.cn} (${row.en})`
                 : row.cn;
-            const showRowPrice = enablePrices && (!row.isUnique || Boolean(ppo.include_uniques ?? true));
+            const showRowPrice = row.isUnique ? uniquePricesOn : enablePrices;
+            const rowPcc = row.isUnique && uniquePriceCustom ? upcc : pcc;
             const text = showRowPrice
-              ? formatPreviewPriceTag(baseName, row.ex, row.isDiv, d2e, d2c, pcc)
+              ? formatPreviewPriceTag(baseName, row.ex, row.isDiv, d2e, d2c, rowPcc)
               : baseName;
+            const tagged = text !== baseName;
             const fb = FIVE_PRICE_TIERS.find((t) => t.key === row.key)?.fallback || '#E6B86A';
-            const col = showRowPrice ? tierColor(row.key, fb) : row.isUnique ? '#FF9F43' : '#E6D6B8';
+            const uColor = String(upcc.price_color || 'auto');
+            const col = !tagged
+              ? row.isUnique ? '#FF9F43' : '#E6D6B8'
+              : row.isUnique && uniquePriceCustom && /^#[0-9A-Fa-f]{6}$/.test(uColor)
+              ? uColor
+              : row.isUnique && uniquePriceCustom && uColor === 'plain'
+              ? '#FF9F43'
+              : tierColor(row.key, fb);
             return (
               <div
                 key={row.en}

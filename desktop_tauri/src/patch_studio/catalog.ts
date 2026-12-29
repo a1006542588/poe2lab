@@ -87,12 +87,12 @@ export const PATCH_MODULES: PatchModuleSpec[] = [
     id: 'price_uniques',
     category: 'pricing',
     group: '地面实时标价体系',
-    title: '暗金传奇装备地面标价',
-    subtitle: '高价值传奇装备直接附带本服实时行情标签',
+    title: '暗金传奇装备独立地面标价',
+    subtitle: '独立开关、起标门槛、币种、格式与配色，零改名模式也可单独标价',
     assetTag: '.datc64',
     previewKind: 'ground_price',
     accentHex: '#FF9F43',
-    keywords: '暗金 传奇 猎首 星芒 unique 标价',
+    keywords: '暗金 传奇 猎首 星芒 unique 标价 单独 门槛 独立',
   },
 
   // ---- 2. 装备词缀 ----

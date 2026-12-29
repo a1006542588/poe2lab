@@ -7,6 +7,7 @@ import {
   DEFAULT_VOICE_CUES,
   EFFECT_COLOR_CN,
   fuzzyMatchText,
+  pickDefaultVoiceCueForRule,
   playBuiltinSoundSynth,
   RARITY_CN_MAP,
   SHAPE_CN,
@@ -971,7 +972,7 @@ export function RuleInspector({
                         patchStyle({
                           customSound: {
                             enabled: on,
-                            path: rule.style.customSound?.path || `PoE2Lab_${voicePackId}/poe2lab_divine.mp3`,
+                            path: rule.style.customSound?.path || `PoE2Lab_${voicePackId}/${pickDefaultVoiceCueForRule(rule)}`,
                             volume: rule.style.customSound?.volume ?? 260,
                             optional: true,
                           },
