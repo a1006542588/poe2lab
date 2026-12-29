@@ -818,6 +818,78 @@ export function OneClickCenterPage() {
                 />
               </div>
             </div>
+
+            {/* Fine-grained Drop Item Box Size Sliders (Global Offset / Small-Item Floor / Jackpot Boost) */}
+            <div
+              class="panel"
+              style={{
+                padding: '10px 12px',
+                margin: 0,
+                background: 'rgba(13, 16, 23, 0.55)',
+                borderColor: 'rgba(230, 184, 106, 0.24)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)' }}>📐 掉落物品框尺寸精调 (18–45)</span>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  style={{ fontSize: 11, padding: '2px 7px' }}
+                  onClick={() => updateAppearance({ font_size_offset: 0, font_size_min_floor: 24, jackpot_boost: 0 })}
+                >
+                  重置微调
+                </button>
+              </div>
+              <div class="grid-3" style={{ gap: 10 }}>
+                <label class="field" style={{ gap: 3 }}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-2)' }}>
+                    <span>全局框体偏移</span>
+                    <strong class="tabular" style={{ color: 'var(--gold)' }}>
+                      {appearance.font_size_offset > 0 ? `+${appearance.font_size_offset}` : appearance.font_size_offset}
+                    </strong>
+                  </span>
+                  <input
+                    class="range"
+                    type="range"
+                    min={-8}
+                    max={10}
+                    value={appearance.font_size_offset}
+                    onInput={(e) => updateAppearance({ font_size_offset: Number((e.target as HTMLInputElement).value) })}
+                  />
+                </label>
+                <label class="field" style={{ gap: 3 }}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-2)' }}>
+                    <span>小件框最小保底</span>
+                    <strong class="tabular" style={{ color: 'var(--gold)' }}>{appearance.font_size_min_floor}号</strong>
+                  </span>
+                  <input
+                    class="range"
+                    type="range"
+                    min={18}
+                    max={42}
+                    value={appearance.font_size_min_floor}
+                    onInput={(e) => updateAppearance({ font_size_min_floor: Number((e.target as HTMLInputElement).value) })}
+                  />
+                </label>
+                <label class="field" style={{ gap: 3 }}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-2)' }}>
+                    <span>大货框额外放大</span>
+                    <strong class="tabular" style={{ color: 'var(--gold)' }}>+{appearance.jackpot_boost}</strong>
+                  </span>
+                  <input
+                    class="range"
+                    type="range"
+                    min={0}
+                    max={8}
+                    value={appearance.jackpot_boost}
+                    onInput={(e) => updateAppearance({ jackpot_boost: Number((e.target as HTMLInputElement).value) })}
+                  />
+                </label>
+              </div>
+            </div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

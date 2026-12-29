@@ -663,7 +663,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(main_window::TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("PoE2 Lab · 流放实验室 3.2.6")
+        .tooltip("PoE2 Lab · 流放实验室 3.2.7")
         .on_menu_event(|app, event| {
             let st = app.state::<AppState>();
             match event.id.as_ref() {
@@ -897,6 +897,10 @@ pub fn run() {
             engines_bridge::filter_lint_text,
             engines_bridge::filter_simulate_drop,
             engines_bridge::filter_audition_voice_cue,
+            engines_bridge::filter_list_custom_sounds,
+            engines_bridge::filter_import_custom_sound,
+            engines_bridge::filter_delete_custom_sound,
+            engines_bridge::filter_audition_custom_sound,
             engines_bridge::filter_detect_cn_env,
             engines_bridge::filter_migrate_wegame_trap,
             // Group B: Custom Font, INI Performance & PoE2 1.0 VFX (8 commands)

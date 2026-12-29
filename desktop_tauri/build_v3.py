@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.2.6 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.2.7 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.2.6, hotfix_version=3.2.6)
+- downloads/desktop_manifest.json      (core_version=3.2.7, hotfix_version=3.2.7)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.2.6"
+APP_VERSION = "3.2.7"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.2.6 精准修复与升级：1) 彻底根治掉落物与女声音效不匹配问题（拆分混装规则、匹配器仅解析条件行杜绝注释/子串误触发、全量精准匹配 112 条语音，修正 T15/宝石/暗金/碑牌/符文/工匠石/卷轴等错报，并修复过滤工坊文件名错误与默认语音匹配）；2) 新增「传奇物品独立地面标价」：可脱离普通标价独立开启（零改名模式也可单独给传奇标价），支持独立起标门槛（0E/10E/50E/1D）、通货单位、格式、标识与专属 HEX 配色，同步升级自定义物价工坊传奇分类筛选、手动新增单品与传奇倍率生效。"
+    "v3.2.7 玩家高频体验升级：1) 游戏内字体大小实机安全缩放：支持国服/国际服全局 UI、装备悬浮卡、四倍仓字号与词缀行距四轴独立缩放及 4 档一键预设，纯数值写入 UISettings 绝不注册额外字体零闪退；2) 掉落物品框大小快捷与精细双调节：一键安装中心新增框体偏移/小件保底/大货放大滑块，过滤 Pro 新增「📐 掉落框大小」独立规划器与同组一键套用；3) 自定义掉落音效全面升级：修复过滤 Pro 全量 112 条女声加载与实时试听，新增本地 .mp3/.wav/.ogg 自定义音效导入库、试听、按分类批量改音，安装时自动同步部署至 PoE2Lab_Custom/ 目录。"
 )
 
 

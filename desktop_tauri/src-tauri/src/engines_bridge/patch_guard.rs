@@ -395,6 +395,8 @@ impl PatchSnapshot {
                 "暗金标价"
             } else if path.ends_with("clientstrings.datc64") {
                 "词缀来源"
+            } else if path.starts_with("metadata/ui/uisettings.") {
+                "界面字号"
             } else {
                 "玩法数据"
             };

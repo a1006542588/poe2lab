@@ -687,6 +687,9 @@ fn remap_compiled_voice_cues_to_mp3(compiled: &mut CompiledFilterResult) {
     let re_selected = Regex::new(
         r#"^\s*CustomAlertSoundOptional\s+"(PoE2Lab_[a-z0-9_]+/)?(poe2lab_[a-z0-9_]+)\.mp3"\s+\d+"#,
     ).unwrap();
+    let re_custom = Regex::new(
+        r#"^\s*CustomAlertSound(?:Optional)?\s+"(PoE2Lab_Custom/[a-z0-9][a-z0-9_-]{0,63}\.(?:mp3|wav|ogg))"\s+\d+"#,
+    ).unwrap();
 
     let mut used_mp3s: HashSet<String> = HashSet::new();
     let mut out_blocks: Vec<String> = Vec::new();
@@ -715,6 +718,8 @@ fn remap_compiled_voice_cues_to_mp3(compiled: &mut CompiledFilterResult) {
                     let prefix = caps.get(1).map_or("", |m| m.as_str());
                     used.insert(format!("{prefix}{file}"));
                 }
+            } else if let Some(caps) = re_custom.captures(line) {
+                used.insert(caps[1].to_owned());
             }
         }
         out.push(block.join("\n"));
@@ -856,13 +861,14 @@ fn build_preview_tiers(req: &FilterCompileRequest) -> Vec<Value> {
             let eff_beam = req.appearance.effective_beam(tier).map(|(col, temp)| {
                 json!({ "color": col, "temp": temp })
             });
-            let (voice_file, builtin) = match req.appearance.effective_sound(tier) {
+            let (voice_file, custom_file, builtin) = match req.appearance.effective_sound(tier) {
                 TierSound::Voice(file) => {
                     let cue = if file.ends_with(".wav") { mp3.to_owned() } else { file };
-                    (Some(cue), None)
+                    (Some(cue), None, None)
                 }
-                TierSound::Builtin(id) => (None, Some(id)),
-                TierSound::Silent => (None, None),
+                TierSound::Custom(path) => (None, Some(path), None),
+                TierSound::Builtin(id) => (None, None, Some(id)),
+                TierSound::Silent => (None, None, None),
             };
             json!({
                 "tier_id": tier.key(),
@@ -877,9 +883,10 @@ fn build_preview_tiers(req: &FilterCompileRequest) -> Vec<Value> {
                 "sound_choice": ta.sound_choice,
                 "sound_pack": voice_file.as_ref().map(|_| pack),
                 "voice_cue": voice_file.as_deref().and_then(|file| file.strip_suffix(".mp3")),
-                "voice_file": voice_file.as_ref().map(|file| format!("PoE2Lab_{pack}/{file}")),
+                "voice_file": custom_file.clone().or_else(|| voice_file.as_ref().map(|file| format!("PoE2Lab_{pack}/{file}"))),
+                "custom_sound_file": custom_file,
                 "builtin_sound_id": builtin,
-                "audition_available": voice_file.as_ref().is_some_and(|file| {
+                "audition_available": custom_file.is_some() || voice_file.as_ref().is_some_and(|file| {
                     get_voice_pack_dir(pack).is_some_and(|dir| dir.join(file).is_file())
                 }),
             })
@@ -1119,7 +1126,13 @@ pub async fn filter_install_to_game(
         if current.realm != cfg.realm || current.active_league(None) != league {
             return Err("区服或赛季已切换，请重新预览过滤器。".into());
         }
-        let voice_files_copied = if install_voice_pack.unwrap_or(true) && !compiled.required_voice_files.is_empty() {
+        let has_custom_sounds = compiled
+            .required_voice_files
+            .iter()
+            .any(|f| f.starts_with("PoE2Lab_Custom/"));
+        let voice_files_copied = if (install_voice_pack.unwrap_or(true) || has_custom_sounds)
+            && !compiled.required_voice_files.is_empty()
+        {
             audio::deploy_referenced(&compiled.required_voice_files, &docs_dir)?
         } else {
             0
@@ -1248,10 +1261,20 @@ pub async fn filter_save_imported(
         let imported_audio_count = filter_assets::deploy(import_id, clean_text, &filter_path)?;
         // Re-read the *edited* rules: a pinned tier may be the only active
         // voice, and a disabled group must not deploy its old recordings.
-        let voice_files_copied = match voice_pack_id.as_deref() {
-            Some("builtin" | "none" | "") => 0,
+        // User-imported `PoE2Lab_Custom/*` files referenced in the filter always deploy.
+        let referenced_audio = audio::filter_references(clean_text);
+        let to_deploy: Vec<String> = match voice_pack_id.as_deref() {
+            Some("builtin" | "none" | "") => referenced_audio
+                .into_iter()
+                .filter(|p| p.starts_with("PoE2Lab_Custom/"))
+                .collect(),
             Some(id) if !is_voice_pack(id) => return Err("未识别的语音包".into()),
-            _ => audio::deploy_referenced(&audio::filter_references(clean_text), docs_dir)?,
+            _ => referenced_audio,
+        };
+        let voice_files_copied = if to_deploy.is_empty() {
+            0
+        } else {
+            audio::deploy_referenced(&to_deploy, docs_dir)?
         };
         write_filter_text(&filter_path, clean_text)?;
         let lint = lint_filter(clean_text, get_filter_catalog(), Some(docs_dir));
@@ -1315,6 +1338,39 @@ pub async fn filter_audition_voice_cue(pack_id: String, cue_id: String) -> Resul
     tokio::task::spawn_blocking(move || filter_audition_voice_cue_sync(pack_id, cue_id))
         .await
         .map_err(|e| format!("语音试听线程异常：{e}"))?
+}
+
+#[tauri::command]
+pub async fn filter_list_custom_sounds() -> Result<Value, String> {
+    tokio::task::spawn_blocking(audio::list_custom_sounds)
+        .await
+        .map_err(|e| format!("读取自定义音效库线程异常：{e}"))?
+}
+
+#[tauri::command]
+pub async fn filter_import_custom_sound(
+    file_path: String,
+    label: Option<String>,
+) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || {
+        audio::import_custom_sound(Path::new(file_path.trim()), label.as_deref())
+    })
+    .await
+    .map_err(|e| format!("导入自定义音效线程异常：{e}"))?
+}
+
+#[tauri::command]
+pub async fn filter_delete_custom_sound(filename: String) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || audio::delete_custom_sound(filename.trim()))
+        .await
+        .map_err(|e| format!("删除自定义音效线程异常：{e}"))?
+}
+
+#[tauri::command]
+pub async fn filter_audition_custom_sound(filename: String) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || audio::audition_custom_sound(filename.trim()))
+        .await
+        .map_err(|e| format!("试听自定义音效线程异常：{e}"))?
 }
 
 #[tauri::command]
@@ -2724,6 +2780,20 @@ pub async fn patch_apply_bundle(
             serde_json::to_value(&cfg_snap.custom_font).unwrap_or_else(|_| json!({}))
         });
         let font_note = fonts::notice(&custom_font_cfg);
+        let font_scale_cfg = if apply_functional_patch && preset_enum != PatchPresetBundle::ZhOnly {
+            fonts::scale_config(&custom_font_cfg)
+        } else {
+            None
+        };
+        let ui_scale_probe_paths: Vec<&'static str> = if font_scale_cfg.is_some() {
+            if realm == "cn" {
+                vec![fonts::UISETTINGS_CN]
+            } else {
+                vec![fonts::UISETTINGS_TC, fonts::UISETTINGS_BASE]
+            }
+        } else {
+            Vec::new()
+        };
 
         let qol = &bundle_cfg.qol_config;
         let qol_tables = qol_targets(qol);
@@ -2782,6 +2852,9 @@ pub async fn patch_apply_bundle(
                 req_vpaths.push(format!("data/statdescriptions/{csd_name}"));
             }
         }
+        for &ui_vp in &ui_scale_probe_paths {
+            req_vpaths.push(ui_vp.to_string());
+        }
         let PatchPrices {
             price_map,
             thresholds,
@@ -2805,8 +2878,11 @@ pub async fn patch_apply_bundle(
         planned.extend(rune_plan.paths());
 
         // Plan first: even translation is a write and may remove a previous functional slot.
+        // Only the explicitly requested, verified size-only UISettings path bypasses raw check.
         for path in &planned {
-            fonts::check_builtin_path(path)?;
+            if !ui_scale_probe_paths.iter().any(|p| p == path) {
+                fonts::check_builtin_path(path)?;
+            }
         }
         if planned.is_empty() && !bundle_cfg.apply_zh_translation {
             return Err(format!("请至少开启「汉化补丁」或「功能补丁」中的一项（或在工坊启用至少 1 个功能模块）。{font_note}"));
@@ -2840,6 +2916,17 @@ pub async fn patch_apply_bundle(
             }
         }
         let effective_apply_zh = zh.is_some();
+        let ui_scale_vp: Option<&'static str> = font_scale_cfg
+            .as_ref()
+            .map(|_| fonts::target_uisettings_path(&realm, effective_apply_zh || snap.zh));
+        if let Some(active_ui_vp) = ui_scale_vp {
+            for &p in &ui_scale_probe_paths {
+                if p != active_ui_vp {
+                    req_vpaths.retain(|x| x != p);
+                    planned.retain(|x| x != p);
+                }
+            }
+        }
         let icon_count = icons.len();
         let conflicting_icons = icons.iter().filter(|i| i.paths().iter().any(|p| !snap.allowed(p))).count();
         let active_league = cfg_snap.active_league(Some(&realm));
@@ -2939,6 +3026,17 @@ pub async fn patch_apply_bundle(
         }
         if snap.has_legacy_font() {
             summary.push_str(" 将从已校验的备份重建汉化，移除可能导致启动失败的旧版自选字体。");
+        }
+        if let (Some(cfg), Some(vp)) = (&font_scale_cfg, ui_scale_vp) {
+            if snap.allowed(vp) {
+                summary.push_str(&format!(
+                    " 界面字号缩放：UI {}% · 悬浮窗 {}% · 四倍仓 {}% · 行距 {:.2}（纯数值安全缩放，不改字体注册）。",
+                    (cfg.ui_scale * 100.0).round() as i32,
+                    (cfg.tooltip_scale * 100.0).round() as i32,
+                    (cfg.quad_stash_scale * 100.0).round() as i32,
+                    cfg.line_spacing
+                ));
+            }
         }
         summary.push_str(font_note);
         if !targets.is_empty() {
@@ -3326,6 +3424,20 @@ pub async fn patch_apply_bundle(
             staged_count += 1;
         }
 
+        // 3F. Safe pure-numeric UISettings*.xml font size & line-spacing scaling.
+        let mut font_xml_patched = 0usize;
+        if let (Some(cfg), Some(vp)) = (&font_scale_cfg, ui_scale_vp) {
+            if snap.allowed(vp) {
+                if let Some(orig_xml) = read_extracted(vp) {
+                    let report = fonts::apply_and_stage_scale(&stage_dir, vp, &orig_xml, cfg)?;
+                    font_xml_patched = report.font_nodes_scaled + usize::from(report.line_spacing_updated);
+                    if font_xml_patched > 0 {
+                        staged_count += 1;
+                    }
+                }
+            }
+        }
+
         // ------------------------------------------------------------------
         // Step 4: Inject staged bundle into PoE2 client
         // ------------------------------------------------------------------
@@ -3384,7 +3496,7 @@ pub async fn patch_apply_bundle(
             "gear_stats_unchanged": affixes.gear_unchanged,
             "custom_affix_lines_patched": affixes.custom_lines,
             "affix_notes": affixes.notes,
-            "font_xml_patched": 0,
+            "font_xml_patched": font_xml_patched,
             "custom_font_deferred": !font_note.is_empty(),
             "icons_stamped": icons_stamped,
             "icons_priced": coverage.priced,
@@ -3442,9 +3554,14 @@ pub async fn patch_apply_bundle(
         }
         if skipped_fields.get() > 0 { price_note.push_str(&format!("保留 {} 个已有冲突字段。", skipped_fields.get())); }
         price_note.push_str(&snap.skipped[..skip_count].join(""));
+        let font_scale_note = if font_xml_patched > 0 {
+            format!(" · 字号缩放 {} 项", font_xml_patched)
+        } else {
+            String::new()
+        };
         let final_msg = if final_ok {
             format!(
-                "{}补丁已写入。装备词缀染色 {} 种 · Alt 来源色 {} 项 · 自定义词缀 {} 行。{affix_note}\n{rune_summary}{ocean_note}底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项 · 玩法 {} 条 · 小地图 {} 项 · 图标 {} 项。{font_note}{price_note}{tp_note}",
+                "{}补丁已写入。装备词缀染色 {} 种 · Alt 来源色 {} 项 · 自定义词缀 {} 行。{affix_note}\n{rune_summary}{ocean_note}底材 {} 条 · 暗金 {} 条 · 碑牌标记 {} 项 · 玩法 {} 条 · 小地图 {} 项 · 图标 {} 项{font_scale_note}。{font_note}{price_note}{tp_note}",
                 cls.launcher_label,
                 affixes.gear.len(),
                 affixes.alt,

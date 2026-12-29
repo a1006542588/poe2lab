@@ -148,7 +148,16 @@ export interface VoiceCueItem {
   id: string;
   file: string;
   label_cn: string;
+  category?: string;
   tier?: string;
+}
+
+export interface CustomSoundEntry {
+  filename: string;
+  label: string;
+  ext: string;
+  size_bytes: number;
+  voice_file: string;
 }
 
 export interface MarketPriceEntry {
@@ -268,6 +277,10 @@ export interface FilterStudioAdapter {
   }): Promise<{ ok: boolean; message: string; cancelled?: boolean }>;
   lintFilter?(filterText: string): Promise<{ valid: boolean; error_count: number; warning_count: number; rule_count: number; diagnostics?: any[] }>;
   auditionVoiceCue(packId: string, cueId: string): Promise<void>;
+  listCustomSounds?(): Promise<CustomSoundEntry[]>;
+  importCustomSound?(): Promise<{ sound: CustomSoundEntry; sounds: CustomSoundEntry[] } | null>;
+  deleteCustomSound?(filename: string): Promise<CustomSoundEntry[]>;
+  auditionCustomSound?(filename: string): Promise<void>;
   queryAffixMods(categorySlug: string, searchText: string): Promise<ModOptionItem[]>;
   migrateWeGameTrap?(): Promise<{ ok: boolean; message: string }>;
   shareToCommunity?(filterText: string, title: string, summary: string): Promise<{ ok: boolean; shareId?: string; message: string }>;

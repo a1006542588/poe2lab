@@ -1020,7 +1020,7 @@ pub fn encode_utf16le_bom_crlf(text: &str) -> Vec<u8> {
 }
 
 mod ui_settings;
-pub use ui_settings::patch_uisettings_xml;
+pub use ui_settings::{patch_uisettings_xml, scale_uisettings_xml_sizes_only, UiFontScaleOnlyConfig};
 
 // =========================================================================
 // 3. Windows Installed Font Enumerator

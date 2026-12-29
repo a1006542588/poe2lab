@@ -9,7 +9,7 @@ import {
   pickDefaultVoiceCueForRule,
   STUDIO_CATEGORIES,
 } from './catalogData';
-import { nextRuleId, parseFilterToAst, translateNameToCn } from './filterAst';
+import { applyGlobalOperation, nextRuleId, parseFilterToAst, translateNameToCn } from './filterAst';
 import { rgbaCss } from './components/GroundBannerPreview';
 import {
   EquipmentBasePlanner,
@@ -20,12 +20,14 @@ import {
 import { RuleInspector } from './components/RuleInspector';
 import {
   AddConditionsDialog,
+  BoxSizePlannerDialog,
   CodeViewerDialog,
   DropSimulatorDialog,
   ExportInstallDialog,
   GlobalOpsDialog,
 } from './components/UtilityDialogs';
 import type {
+  CustomSoundEntry,
   FilterCategoryId,
   FilterStudioAdapter,
   FilterStyle,
@@ -79,14 +81,15 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
 
   // Modals / Planners state
   const [openModal, setOpenModal] = useState<
-    null | 'conditions' | 'code' | 'theme' | 'price' | 'equip' | 'mods' | 'global' | 'sim' | 'export'
+    null | 'conditions' | 'code' | 'theme' | 'box' | 'price' | 'equip' | 'mods' | 'global' | 'sim' | 'export'
   >(null);
   const [codeViewTab, setCodeViewTab] = useState<'single' | 'full'>('single');
+  const [customSounds, setCustomSounds] = useState<CustomSoundEntry[]>([]);
   const lastUndoPushRef = useRef<{ ruleId: string; ts: number }>({ ruleId: '', ts: 0 });
 
   const webFileInputRef = useRef<HTMLInputElement>(null);
 
-  // 1) Load full PoE2 1.0 catalog once
+  // 1) Load full PoE2 1.0 catalog & user custom sound library once
   useEffect(() => {
     let alive = true;
     adapter
@@ -95,10 +98,41 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
         if (alive && cat) setCatalog(cat);
       })
       .catch(() => {});
+    adapter
+      .listCustomSounds?.()
+      .then((list) => {
+        if (alive && Array.isArray(list)) setCustomSounds(list);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, []);
+
+  async function handleImportCustomSound(): Promise<CustomSoundEntry | null> {
+    if (!adapter.importCustomSound) return null;
+    try {
+      const res = await adapter.importCustomSound();
+      if (!res) return null;
+      setCustomSounds(res.sounds);
+      adapter.onToast(`已导入自定义音效「${res.sound.label}」！`, 'ok');
+      return res.sound;
+    } catch (err: any) {
+      adapter.onToast(`导入自定义音效失败：${String(err)}`, 'err');
+      return null;
+    }
+  }
+
+  async function handleDeleteCustomSound(filename: string): Promise<void> {
+    if (!adapter.deleteCustomSound) return;
+    try {
+      const next = await adapter.deleteCustomSound(filename);
+      setCustomSounds(next);
+      adapter.onToast('已从自定义音效库删除该音频', 'info');
+    } catch (err: any) {
+      adapter.onToast(`删除自定义音效失败：${String(err)}`, 'err');
+    }
+  }
 
   // 2) Load active preset into AST
   async function loadPresetIntoStudio(pId: string, tId: string, vId: string, compat: boolean) {
@@ -433,11 +467,14 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
           </div>
         </div>
 
-        {/* Row 2: 4 Flagship Planners + Global Ops + Drop Simulator */}
+        {/* Row 2: Planners + Drop Box Size + Global Ops + Drop Simulator */}
         <div class="fs-toolbar-row">
           <div class="fs-toolbar-group">
             <button type="button" class="fs-btn fs-btn-purple" onClick={() => setOpenModal('theme')}>
               🎨 主题批量改色
+            </button>
+            <button type="button" class="fs-btn fs-btn-cyan" onClick={() => setOpenModal('box')}>
+              📐 掉落框大小
             </button>
             <button type="button" class="fs-btn fs-btn-gold" onClick={() => setOpenModal('price')}>
               💰 物价分档规划器
@@ -657,6 +694,7 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
             totalRules={rules.length}
             catalog={catalog}
             voicePackId={voicePackId}
+            customSounds={customSounds}
             hasCopiedStyle={Boolean(copiedStyle)}
             onChangeRule={(next) => updateRuleById(selectedRule.id, next)}
             onMoveRule={(d) => moveRule(selectedRule.id, d)}
@@ -671,6 +709,24 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
               updateRuleById(selectedRule.id, { ...selectedRule, style: structuredClone(copiedStyle) });
               adapter.onToast('已粘贴外观样式到当前规则！', 'ok');
             }}
+            onApplyGroupFontSize={(group, fontSize) =>
+              commitRules(
+                applyGlobalOperation(rules, { type: 'set_group_font_size', group, fontSize }),
+                `已将分组「${group}」的掉落物品框统一设为 ${fontSize} 号`,
+              )
+            }
+            onApplyGroupSound={(group, st) =>
+              commitRules(
+                applyGlobalOperation(rules, {
+                  type: 'set_group_sound',
+                  group,
+                  alertSound: st.alertSound,
+                  customSound: st.customSound,
+                  disableDropSound: st.disableDropSound,
+                }),
+                `已将当前掉落音效套用到分组「${group}」全部显示规则`,
+              )
+            }
             onOpenConditions={() => setOpenModal('conditions')}
             onOpenCodeView={() => {
               setCodeViewTab('single');
@@ -682,6 +738,11 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
               adapter.onVoicePackChange?.(p);
             }}
             onAuditionVoice={(p, cue) => void adapter.auditionVoiceCue(p, cue)}
+            onImportCustomSound={adapter.importCustomSound ? handleImportCustomSound : undefined}
+            onDeleteCustomSound={adapter.deleteCustomSound ? handleDeleteCustomSound : undefined}
+            onAuditionCustomSound={
+              adapter.auditionCustomSound ? (fn) => void adapter.auditionCustomSound!(fn) : undefined
+            }
           />
         ) : (
           <section class="fs-inspector" style={{ alignItems: 'center', justifyContent: 'center', padding: 24 }}>
@@ -716,6 +777,15 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
         rules={rules}
         onApplyRules={commitRules}
         onApplyPresetTheme={(tid) => setThemeId(tid)}
+      />
+
+      <BoxSizePlannerDialog
+        open={openModal === 'box'}
+        onClose={() => setOpenModal(null)}
+        rules={rules}
+        activeCategory={activeCategory}
+        activeGroup={selectedRule?.group}
+        onApplyRules={commitRules}
       />
 
       <PriceTierPlanner
@@ -761,8 +831,10 @@ export function FilterStudio({ adapter }: { adapter: FilterStudioAdapter }) {
         onClose={() => setOpenModal(null)}
         rules={rules}
         voicePackId={voicePackId}
+        customSounds={customSounds}
         compatPricePatch={compatPricePatch}
         onToggleCompatPricePatch={setCompatPricePatch}
+        onImportCustomSound={adapter.importCustomSound ? handleImportCustomSound : undefined}
         onApplyRules={commitRules}
       />
 

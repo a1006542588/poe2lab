@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { FilterStudio } from './FilterStudio';
+import { parseVoiceManifestCues } from './filterAst';
 import {
   DEFAULT_BUILTIN_SOUNDS,
   DEFAULT_CLASSES,
@@ -157,6 +158,7 @@ function WebFilterStudioApp({ ctx }: { ctx: WebMountContext }) {
         const rawClasses = cat?.valid_classes || cat?.pro_market_catalog?.classes || cat?.classes || DEFAULT_CLASSES;
         const classes = Array.isArray(rawClasses) && rawClasses.length ? rawClasses : DEFAULT_CLASSES;
         const rawSandbox = cat?.sandbox_defaults || cat?.pro_market_catalog?.default_sandbox_drops;
+        const parsedCues = parseVoiceManifestCues(cat?.voice_manifest?.cues);
         return {
           classes,
           enToCn,
@@ -166,7 +168,7 @@ function WebFilterStudioApp({ ctx }: { ctx: WebMountContext }) {
             Array.isArray(cat?.builtin_sounds) && cat.builtin_sounds.length
               ? cat.builtin_sounds
               : DEFAULT_BUILTIN_SOUNDS,
-          voiceCues: DEFAULT_VOICE_CUES,
+          voiceCues: parsedCues.length ? parsedCues : DEFAULT_VOICE_CUES,
           sandboxDrops:
             Array.isArray(rawSandbox) && rawSandbox.length
               ? rawSandbox

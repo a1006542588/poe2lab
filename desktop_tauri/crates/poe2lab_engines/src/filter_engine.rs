@@ -466,11 +466,39 @@ pub fn is_voice_pack(id: &str) -> bool {
     })
 }
 
+/// Validates a sanitized user-imported custom sound filename (`<slug>.<mp3|wav|ogg>`).
+/// Strictly forbids path separators, traversal, spaces, quotes, and non-ASCII bytes.
+pub fn is_valid_custom_sound_filename(name: &str) -> bool {
+    if name.len() < 5 || name.len() > 68 {
+        return false;
+    }
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if !matches!(ext, "mp3" | "wav" | "ogg") {
+        return false;
+    }
+    if stem.is_empty() || stem.len() > 64 {
+        return false;
+    }
+    let bytes = stem.as_bytes();
+    bytes[0].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
+}
+
+pub fn custom_sound_choice_filename(choice: &str) -> Option<&str> {
+    let fname = choice.strip_prefix("custom:")?;
+    is_valid_custom_sound_filename(fname).then_some(fname)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TierSound {
     Silent,
     Builtin(u8),
     Voice(String),
+    Custom(String),
 }
 
 pub fn list_voice_packs() -> Vec<VoicePackMeta> {
@@ -656,8 +684,11 @@ impl FilterAppearanceConfig {
                 return Err("档位音色不在本地语音目录中，请重新选择".into());
             }
             let choice = spec.sound_choice.as_str();
-            if !matches!(choice, "" | "auto" | "none" | "builtin") && voice_cue_filename(choice).is_none() {
-                return Err("档位语句不在本地语音目录中，请重新选择".into());
+            if !matches!(choice, "" | "auto" | "none" | "builtin")
+                && voice_cue_filename(choice).is_none()
+                && custom_sound_choice_filename(choice).is_none()
+            {
+                return Err("档位语句不在本地语音或自定义音效目录中，请重新选择".into());
             }
         }
         Ok(())
@@ -685,6 +716,9 @@ impl FilterAppearanceConfig {
         let choice = spec.sound_choice.as_str();
         if self.sound_volume == 0 || vp == "none" || choice == "none" {
             return TierSound::Silent;
+        }
+        if let Some(fname) = custom_sound_choice_filename(choice) {
+            return TierSound::Custom(format!("PoE2Lab_Custom/{fname}"));
         }
         let builtin = || spec.builtin_sound_id.map(|id| TierSound::Builtin(id.clamp(1, 16)))
             .unwrap_or(TierSound::Silent);
@@ -1013,6 +1047,11 @@ fn append_style_lines(
             out.push_str("    DisableDropSound\n");
             out.push_str(&format!("    CustomAlertSoundOptional \"{}\" {}\n", vfile, vol));
             used_voice_files.insert(vfile);
+        }
+        TierSound::Custom(cfile) => {
+            out.push_str("    DisableDropSound\n");
+            out.push_str(&format!("    CustomAlertSoundOptional \"{}\" {}\n", cfile, vol));
+            used_voice_files.insert(cfile);
         }
         TierSound::Builtin(id) => out.push_str(&format!("    PlayAlertSound {id} {vol}\n")),
     }

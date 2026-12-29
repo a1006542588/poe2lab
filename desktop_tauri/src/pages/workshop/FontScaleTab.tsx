@@ -1,8 +1,17 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api } from '../../api/tauri';
+import { api, patchGameDir } from '../../api/tauri';
 import { useAppStore } from '../../state/appStore';
+import { usePatchConfirmation } from '../../components/PatchConfirmation';
 import { ToggleSwitch } from '../../components/UiKit';
+import { patchBundleOptions } from './patchBundleOptions';
 import type { FontMetricsInfo, SystemFontEntry } from '../../types/ipc';
+
+const SCALE_PRESETS = [
+  { id: 'compact', label: '紧凑小字 90%', ui_scale: 0.9, tooltip_scale: 0.92, quad_stash_scale: 0.9, line_spacing: 1.1 },
+  { id: 'default', label: '原版默认 100%', ui_scale: 1.0, tooltip_scale: 1.0, quad_stash_scale: 1.0, line_spacing: 1.2 },
+  { id: 'comfort', label: '护眼大字 115%', ui_scale: 1.15, tooltip_scale: 1.2, quad_stash_scale: 1.15, line_spacing: 1.3 },
+  { id: 'xl', label: '超大高清 130%', ui_scale: 1.3, tooltip_scale: 1.35, quad_stash_scale: 1.25, line_spacing: 1.4 },
+] as const;
 
 export function FontScaleTab() {
   const { config, patchConfig, pushToast } = useAppStore();
@@ -12,10 +21,16 @@ export function FontScaleTab() {
   const [loadingFonts, setLoadingFonts] = useState(true);
   const [fontSearch, setFontSearch] = useState('');
   const [metrics, setMetrics] = useState<FontMetricsInfo | null>(null);
+  const [applying, setApplying] = useState(false);
+
+  const realm = config?.realm === 'cn' ? 'cn' : 'global';
+  const activeGameDir = patchGameDir(config, realm);
+  const { runPatch, stage, confirmation } = usePatchConfirmation(`${realm}:${activeGameDir}:font`);
+
   const fontCfg = config?.custom_font || {
-    mode: 'preset',
-    preset_id: 'chill_round_m',
-    family_name: '寒蝉半圆体',
+    mode: 'default',
+    preset_id: 'default',
+    family_name: '游戏原生默认字体',
     local_path: '',
     ui_scale: 1.0,
     tooltip_scale: 1.0,
@@ -62,6 +77,33 @@ export function FontScaleTab() {
     await inspectPath(p, name);
   }
 
+  async function applyFontScaleToGame() {
+    if (!activeGameDir.trim()) {
+      pushToast('请先在顶部「新手引导」或「设置」中选择游戏安装根目录。', 'err');
+      return;
+    }
+    setApplying(true);
+    try {
+      const savedPpo = config?.price_patch_options ?? {};
+      const opts = {
+        ...patchBundleOptions(savedPpo, 'custom'),
+        apply_functional_patch: true,
+        apply_zh_translation: false,
+        include_global_zh: false,
+        custom_font: fontCfg,
+      };
+      const res = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · 应用游戏字号缩放`, (token, mode) =>
+        api.patchApplyBundle(activeGameDir, 'custom', opts, token, mode),
+      );
+      if (!res) return;
+      pushToast(res.error || res.message || (res.ok ? '游戏字号缩放已应用！' : '应用失败'), res.ok ? 'ok' : 'err');
+    } catch (err: any) {
+      pushToast(`应用字号失败：${String(err)}`, 'err');
+    } finally {
+      setApplying(false);
+    }
+  }
+
   const filteredSysFonts = sysFonts.filter(
     (f) =>
       !fontSearch.trim() ||
@@ -69,18 +111,244 @@ export function FontScaleTab() {
       f.file_path.toLowerCase().includes(fontSearch.trim().toLowerCase()),
   );
 
+  const isScaled =
+    Math.abs((fontCfg.ui_scale ?? 1) - 1) > 0.005 ||
+    Math.abs((fontCfg.tooltip_scale ?? 1) - 1) > 0.005 ||
+    Math.abs(quadScale - 1) > 0.005 ||
+    Math.abs((fontCfg.line_spacing ?? 1.2) - 1.2) > 0.005;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {confirmation}
+
+      {/* PRIMARY: UI / Tooltip / Quad Stash Font Size Scaling (LIVE IN-GAME!) */}
       <section class="panel panel-gold">
         <div class="panel-head">
           <div>
-            <h3 class="panel-title">内置开源字体与 Windows 本机字体选择</h3>
+            <h3 class="panel-title">游戏内字体大小、装备悬浮卡与四倍仓缩放（实机生效）</h3>
             <p class="panel-sub">
-              可选择内置、系统或本地字体进行体检。为避免游戏启动报错，自选字体仅保存设置，安装时沿用游戏或汉化字体。
+              采用纯数值安全缩放，直接写入国服/国际服 <code class="mono">UISettings</code> 节点字号与行距，绝不注册额外 <code class="mono">.ttf</code>，零闪退风险。
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              class="btn"
+              onClick={() => updateFont({ ui_scale: 1.0, tooltip_scale: 1.0, quad_stash_scale: 1.0, line_spacing: 1.2 })}
+            >
+              恢复默认 100%
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              disabled={applying}
+              onClick={() => void applyFontScaleToGame()}
+            >
+              {stage || (applying ? '正在写入游戏…' : '🚀 立即应用字号到游戏')}
+            </button>
+          </div>
+        </div>
+
+        <div class="notice notice-ok" style={{ fontSize: 12 }}>
+          ✅ 已启用纯数值安全缩放（支持国际服简体/英文与腾讯国服）：调好下方倍率后点击右上角「立即应用字号到游戏」，或在一键安装/补丁工坊安装功能补丁时自动同步生效；恢复 100% 重装即可还原原版字号。
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {SCALE_PRESETS.map((p) => {
+            const active =
+              Math.abs(fontCfg.ui_scale - p.ui_scale) < 0.01 &&
+              Math.abs(fontCfg.tooltip_scale - p.tooltip_scale) < 0.01 &&
+              Math.abs(quadScale - p.quad_stash_scale) < 0.01;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                class={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                onClick={() =>
+                  updateFont({
+                    ui_scale: p.ui_scale,
+                    tooltip_scale: p.tooltip_scale,
+                    quad_stash_scale: p.quad_stash_scale,
+                    line_spacing: p.line_spacing,
+                  })
+                }
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div class="grid-2" style={{ gap: 16 }}>
+          <div class="field">
+            <label class="field-label">
+              <span>全局界面 UI 字号缩放（按钮 / 面板 / 聊天 / 任务）</span>
+              <span class="tabular" style={{ color: 'var(--gold)', fontWeight: 700 }}>{Math.round(fontCfg.ui_scale * 100)}%</span>
+            </label>
+            <input
+              class="range"
+              type="range"
+              min={80}
+              max={145}
+              step={5}
+              value={Math.round(fontCfg.ui_scale * 100)}
+              onInput={(e) => updateFont({ ui_scale: Number((e.target as HTMLInputElement).value) / 100 })}
+            />
+          </div>
+
+          <div class="field">
+            <label class="field-label">
+              <span>装备悬浮窗 (Tooltip) 字号缩放</span>
+              <span class="tabular" style={{ color: 'var(--gold)', fontWeight: 700 }}>{Math.round(fontCfg.tooltip_scale * 100)}%</span>
+            </label>
+            <input
+              class="range"
+              type="range"
+              min={80}
+              max={150}
+              step={5}
+              value={Math.round(fontCfg.tooltip_scale * 100)}
+              onInput={(e) => updateFont({ tooltip_scale: Number((e.target as HTMLInputElement).value) / 100 })}
+            />
+          </div>
+
+          <div class="field">
+            <label class="field-label">
+              <span>四倍仓 / 堆叠数字字号缩放</span>
+              <span class="tabular" style={{ color: 'var(--gold)', fontWeight: 700 }}>{Math.round(quadScale * 100)}%</span>
+            </label>
+            <input
+              class="range"
+              type="range"
+              min={80}
+              max={145}
+              step={5}
+              value={Math.round(quadScale * 100)}
+              onInput={(e) => updateFont({ quad_stash_scale: Number((e.target as HTMLInputElement).value) / 100 })}
+            />
+          </div>
+
+          <div class="field">
+            <label class="field-label">
+              <span>装备悬浮窗行距微调（默认 1.20）</span>
+              <span class="tabular" style={{ color: 'var(--gold)', fontWeight: 700 }}>{fontCfg.line_spacing.toFixed(2)}</span>
+            </label>
+            <input
+              class="range"
+              type="range"
+              min={90}
+              max={160}
+              step={5}
+              value={Math.round(fontCfg.line_spacing * 100)}
+              onInput={(e) => updateFont({ line_spacing: Number((e.target as HTMLInputElement).value) / 100 })}
+            />
+          </div>
+        </div>
+
+        {/* Live Game UI / Tooltip / Quad-Stash Font Preview */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1.35fr 1fr',
+            gap: 12,
+            padding: 12,
+            borderRadius: 10,
+            background: 'rgba(8, 10, 16, 0.78)',
+            border: '1px solid rgba(230, 184, 106, 0.25)',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>实时装备悬浮窗字号 & 行距预览</div>
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: 'rgba(14, 16, 24, 0.95)',
+                border: '1px solid rgba(230, 184, 106, 0.45)',
+                lineHeight: fontCfg.line_spacing,
+              }}
+            >
+              <div style={{ fontSize: `${Math.round(15 * fontCfg.tooltip_scale)}px`, fontWeight: 700, color: '#f5d47a', textAlign: 'center' }}>
+                双子弓 · Gemini Bow（物品等级 82）
+              </div>
+              <div style={{ fontSize: `${Math.round(12.5 * fontCfg.tooltip_scale)}px`, color: '#93c5fd', textAlign: 'center', marginTop: 4 }}>
+                物理伤害提高 174% [T1 物理]
+              </div>
+              <div style={{ fontSize: `${Math.round(12.5 * fontCfg.tooltip_scale)}px`, color: '#fcd34d', textAlign: 'center' }}>
+                所有投射物技能等级 +4 [T1 技能]
+              </div>
+              <div style={{ fontSize: `${Math.round(12.5 * fontCfg.tooltip_scale)}px`, color: '#86efac', textAlign: 'center' }}>
+                攻击速度提高 24% [T1 攻速]
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>界面按钮 & 四倍仓堆叠数字预览</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 6,
+                  background: 'rgba(230, 184, 106, 0.14)',
+                  border: '1px solid rgba(230, 184, 106, 0.45)',
+                  color: '#f4d392',
+                  fontSize: `${Math.round(13 * fontCfg.ui_scale)}px`,
+                  fontWeight: 700,
+                }}
+              >
+                技能面板 / 市集按钮
+              </span>
+              <div
+                style={{
+                  position: 'relative',
+                  width: 48,
+                  height: 48,
+                  borderRadius: 6,
+                  background: 'rgba(30, 26, 20, 0.95)',
+                  border: '1px solid rgba(230, 184, 106, 0.5)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <span style={{ fontSize: 20 }}>🪙</span>
+                <span
+                  class="tabular"
+                  style={{
+                    position: 'absolute',
+                    top: 1,
+                    left: 3,
+                    fontSize: `${Math.round(11.5 * quadScale)}px`,
+                    fontWeight: 800,
+                    color: '#fff',
+                    textShadow: '0 1px 3px #000',
+                  }}
+                >
+                  20
+                </span>
+              </div>
+            </div>
+            <div style={{ fontSize: 11.5, color: isScaled ? '#86efac' : 'var(--text-3)' }}>
+              {isScaled
+                ? `待写入缩放：UI ${Math.round(fontCfg.ui_scale * 100)}% / 悬浮窗 ${Math.round(fontCfg.tooltip_scale * 100)}% / 四倍仓 ${Math.round(quadScale * 100)}%`
+                : '当前为原版默认 100% 字号，拖动上方滑块即可实时缩放。'}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECONDARY: Font Inspector (Read-only inspection; font family chosen in ZH patch) */}
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">内置开源字体与 Windows 本机字体体检</h3>
+            <p class="panel-sub">
+              可体检任意本地 <code class="mono">.ttf/.otf</code> 字形数与行高比例。为防止客户端崩溃，字形家族仍沿用游戏/汉化内置字体（国际服可在汉化方案中切换筑紫明朝 / 思源黑体）。
             </p>
           </div>
           <button type="button" class="btn btn-cyan" onClick={browseLocalFont}>
-            选择本地 .ttf / .otf
+            体检本地 .ttf / .otf
           </button>
         </div>
 
@@ -165,85 +433,6 @@ export function FontScaleTab() {
               onChange={(v) => updateFont({ pseudo_sc: v })}
               label="万能动态繁转简（cmap 字形重映射）"
               hint="仅保存偏好。需要简体中文时，请在国际服安装方案中选择简体汉化。"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* UI / Tooltip / Quad Stash Scale Sliders */}
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <h3 class="panel-title">游戏内 UI / 悬浮窗 / 四倍仓字号缩放与行距</h3>
-            <p class="panel-sub">当前版本仅保存字号和行距偏好，功能补丁保留游戏和汉化的界面配置。</p>
-          </div>
-          <button
-            type="button"
-            class="btn btn-primary"
-            onClick={() => pushToast('已保留字体与缩放偏好，安装时仍使用兼容字体。', 'ok')}
-          >
-            保存字体配置
-          </button>
-        </div>
-
-        <div class="grid-2" style={{ gap: 16 }}>
-          <div class="field">
-            <label class="field-label">
-              <span>全局界面 UI 字号缩放</span>
-              <span class="tabular">{Math.round(fontCfg.ui_scale * 100)}%</span>
-            </label>
-            <input
-              class="range"
-              type="range"
-              min={80}
-              max={140}
-              value={Math.round(fontCfg.ui_scale * 100)}
-              onInput={(e) => updateFont({ ui_scale: Number((e.target as HTMLInputElement).value) / 100 })}
-            />
-          </div>
-
-          <div class="field">
-            <label class="field-label">
-              <span>装备悬浮窗 (Tooltip) 字号缩放</span>
-              <span class="tabular">{Math.round(fontCfg.tooltip_scale * 100)}%</span>
-            </label>
-            <input
-              class="range"
-              type="range"
-              min={80}
-              max={145}
-              value={Math.round(fontCfg.tooltip_scale * 100)}
-              onInput={(e) => updateFont({ tooltip_scale: Number((e.target as HTMLInputElement).value) / 100 })}
-            />
-          </div>
-
-          <div class="field">
-            <label class="field-label">
-              <span>四倍仓 / 堆叠数字字号缩放</span>
-              <span class="tabular">{Math.round(quadScale * 100)}%</span>
-            </label>
-            <input
-              class="range"
-              type="range"
-              min={80}
-              max={140}
-              value={Math.round(quadScale * 100)}
-              onInput={(e) => updateFont({ quad_stash_scale: Number((e.target as HTMLInputElement).value) / 100 })}
-            />
-          </div>
-
-          <div class="field">
-            <label class="field-label">
-              <span>装备悬浮窗行距微调</span>
-              <span class="tabular">{fontCfg.line_spacing.toFixed(2)}</span>
-            </label>
-            <input
-              class="range"
-              type="range"
-              min={90}
-              max={160}
-              value={Math.round(fontCfg.line_spacing * 100)}
-              onInput={(e) => updateFont({ line_spacing: Number((e.target as HTMLInputElement).value) / 100 })}
             />
           </div>
         </div>

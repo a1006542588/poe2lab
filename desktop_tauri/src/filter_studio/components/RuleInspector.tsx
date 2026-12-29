@@ -16,6 +16,7 @@ import { translateNameToCn, translateNameToEn } from '../filterAst';
 import { GroundBannerPreview, MinimapGlyph } from './GroundBannerPreview';
 import type {
   CompareOp,
+  CustomSoundEntry,
   FilterConditions,
   FilterStyle,
   NumericCondition,
@@ -31,6 +32,28 @@ const VOICE_PACKS = [
   { id: 'nuomi_cute', name: '糯米 · 软萌甜声' },
   { id: 'beibei_dongbei', name: '北北 · 俏皮东北妹' },
 ];
+
+const VOICE_CATEGORIES: Record<string, string> = {
+  currency: '通货',
+  unique: '暗金',
+  omen: '预兆',
+  jewel: '珠宝',
+  gem: '宝石',
+  atlas: '异界',
+  crafting: '做装',
+  exceptional: '卓越',
+  gear: '装备',
+  league: '赛季机制',
+  trial: '试炼',
+  misc: '其他',
+};
+
+const QUICK_BOX_SIZES = [
+  { label: '小框 26', size: 26 },
+  { label: '中框 34', size: 34 },
+  { label: '大框 40', size: 40 },
+  { label: '超大 45', size: 45 },
+] as const;
 
 const OPS: CompareOp[] = ['>=', '<=', '==', '>', '<'];
 const SHAPES = Object.keys(SHAPE_CN);
@@ -55,6 +78,7 @@ interface RuleInspectorProps {
   totalRules: number;
   catalog: StudioCatalog;
   voicePackId: string;
+  customSounds: CustomSoundEntry[];
   hasCopiedStyle: boolean;
   onChangeRule: (next: VisualFilterRule) => void;
   onMoveRule: (delta: -1 | 1) => void;
@@ -62,11 +86,16 @@ interface RuleInspectorProps {
   onDeleteRule: () => void;
   onCopyStyle: () => void;
   onPasteStyle: () => void;
+  onApplyGroupFontSize?: (group: string, fontSize: number) => void;
+  onApplyGroupSound?: (group: string, style: FilterStyle) => void;
   onOpenConditions: () => void;
   onOpenCodeView: () => void;
   onOpenModSelector: () => void;
   onVoicePackChange: (packId: string) => void;
   onAuditionVoice: (packId: string, cueId: string) => void;
+  onImportCustomSound?: () => Promise<CustomSoundEntry | null>;
+  onDeleteCustomSound?: (filename: string) => Promise<void>;
+  onAuditionCustomSound?: (filename: string) => void;
 }
 
 export function RuleInspector({
@@ -75,6 +104,7 @@ export function RuleInspector({
   totalRules,
   catalog,
   voicePackId,
+  customSounds,
   hasCopiedStyle,
   onChangeRule,
   onMoveRule,
@@ -82,17 +112,25 @@ export function RuleInspector({
   onDeleteRule,
   onCopyStyle,
   onPasteStyle,
+  onApplyGroupFontSize,
+  onApplyGroupSound,
   onOpenConditions,
   onOpenCodeView,
   onOpenModSelector,
   onVoicePackChange,
   onAuditionVoice,
+  onImportCustomSound,
+  onDeleteCustomSound,
+  onAuditionCustomSound,
 }: RuleInspectorProps) {
   const [baseSearch, setBaseSearch] = useState('');
   const [classSearch, setClassSearch] = useState('');
   const [bulkBaseOpen, setBulkBaseOpen] = useState(false);
   const [bulkBaseDraft, setBulkBaseDraft] = useState('');
   const [activeColorField, setActiveColorField] = useState<'textColor' | 'bgColor' | 'borderColor'>('bgColor');
+  const [voiceCatFilter, setVoiceCatFilter] = useState('');
+  const [voiceQuery, setVoiceQuery] = useState('');
+  const [importingAudio, setImportingAudio] = useState(false);
 
   const patchCond = (patch: Partial<FilterConditions>) =>
     onChangeRule({ ...rule, conditions: { ...rule.conditions, ...patch } });
@@ -171,8 +209,32 @@ export function RuleInspector({
   const activeNumerics = numericSpecs.filter((s) => (rule.conditions as any)[s.key] !== undefined);
   const activeBools = boolSpecs.filter((s) => (rule.conditions as any)[s.key] !== undefined);
 
-  const curCustomFile = rule.style.customSound?.path?.split(/[\\/]/).pop() || 'poe2lab_divine.mp3';
+  const curCustomPath = rule.style.customSound?.path || '';
+  const isCustomLocalAudio = Boolean(rule.style.customSound?.enabled && curCustomPath.startsWith('PoE2Lab_Custom/'));
+  const isBundledVoiceAudio = Boolean(rule.style.customSound?.enabled && !isCustomLocalAudio);
+  const isBuiltinAudio = Boolean(rule.style.alertSound?.enabled && !rule.style.customSound?.enabled);
+  const curAudioMode: 'none' | 'builtin' | 'voice' | 'custom' = isCustomLocalAudio
+    ? 'custom'
+    : isBundledVoiceAudio
+    ? 'voice'
+    : isBuiltinAudio
+    ? 'builtin'
+    : 'none';
+
+  const rulePackMatch = /^PoE2Lab_([a-z0-9_]+)[/\\]/.exec(curCustomPath);
+  const ruleVoicePack =
+    rulePackMatch && VOICE_PACKS.some((vp) => vp.id === rulePackMatch[1]) ? rulePackMatch[1] : voicePackId;
+  const curCustomFile = curCustomPath.split(/[\\/]/).pop() || pickDefaultVoiceCueForRule(rule);
   const curCustomCueId = curCustomFile.replace(/\.mp3$/i, '');
+
+  const filteredVoiceCues = useMemo(() => {
+    const q = voiceQuery.trim().toLowerCase();
+    return voiceCues.filter((vc) => {
+      if (voiceCatFilter && vc.category !== voiceCatFilter) return false;
+      if (!q) return true;
+      return `${vc.label_cn} ${vc.id} ${vc.file} ${vc.tier || ''}`.toLowerCase().includes(q);
+    });
+  }, [voiceCues, voiceCatFilter, voiceQuery]);
 
   return (
     <section class="fs-inspector">
@@ -742,27 +804,56 @@ export function RuleInspector({
                 </div>
               </div>
 
-              {/* Font Size Slider + Stepper */}
-              <div class="fs-num-row">
-                <span style={{ width: 76, fontSize: 12, fontWeight: 600 }}>字体大小</span>
-                <input
-                  type="range"
-                  min={18}
-                  max={45}
-                  value={rule.style.fontSize ?? 34}
-                  onInput={(e) => patchStyle({ fontSize: Number(e.currentTarget.value) })}
-                />
-                <button type="button" class="fs-btn fs-btn-sm" onClick={() => patchStyle({ fontSize: Math.max(18, (rule.style.fontSize ?? 34) - 1) })}>−</button>
-                <input
-                  class="fs-input"
-                  type="number"
-                  min={18}
-                  max={45}
-                  style={{ width: 58, textAlign: 'center' }}
-                  value={rule.style.fontSize ?? 34}
-                  onInput={(e) => patchStyle({ fontSize: Math.max(18, Math.min(45, Number(e.currentTarget.value) || 32)) })}
-                />
-                <button type="button" class="fs-btn fs-btn-sm" onClick={() => patchStyle({ fontSize: Math.min(45, (rule.style.fontSize ?? 34) + 1) })}>+</button>
+              {/* Drop Item Box / Font Size Slider + Quick Size Presets + Apply to Group */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                <div class="fs-num-row">
+                  <span style={{ width: 96, fontSize: 12, fontWeight: 600 }} title="PoE2 地面掉落框的宽度与高度由 SetFontSize (18–45) 决定">
+                    掉落物品框大小
+                  </span>
+                  <input
+                    type="range"
+                    min={18}
+                    max={45}
+                    value={rule.style.fontSize ?? 34}
+                    onInput={(e) => patchStyle({ fontSize: Number(e.currentTarget.value) })}
+                  />
+                  <button type="button" class="fs-btn fs-btn-sm" onClick={() => patchStyle({ fontSize: Math.max(18, (rule.style.fontSize ?? 34) - 1) })}>−</button>
+                  <input
+                    class="fs-input"
+                    type="number"
+                    min={18}
+                    max={45}
+                    style={{ width: 58, textAlign: 'center' }}
+                    value={rule.style.fontSize ?? 34}
+                    onInput={(e) => patchStyle({ fontSize: Math.max(18, Math.min(45, Number(e.currentTarget.value) || 32)) })}
+                  />
+                  <button type="button" class="fs-btn fs-btn-sm" onClick={() => patchStyle({ fontSize: Math.min(45, (rule.style.fontSize ?? 34) + 1) })}>+</button>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                  <div class="fs-chip-list">
+                    {QUICK_BOX_SIZES.map((q) => (
+                      <button
+                        key={q.size}
+                        type="button"
+                        class={`fs-chip ${(rule.style.fontSize ?? 34) === q.size ? 'active' : ''}`}
+                        style={{ padding: '2px 8px', fontSize: 11 }}
+                        onClick={() => patchStyle({ fontSize: q.size })}
+                      >
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+                  {onApplyGroupFontSize && (
+                    <button
+                      type="button"
+                      class="fs-btn fs-btn-sm"
+                      title={`将当前 ${rule.style.fontSize ?? 34} 号框体大小同步应用到「${rule.group}」分组全部显示规则`}
+                      onClick={() => onApplyGroupFontSize(rule.group, rule.style.fontSize ?? 34)}
+                    >
+                      📐 同组套用此框大小
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -881,42 +972,114 @@ export function RuleInspector({
               </div>
             </div>
 
-            {/* Audio Controls: Builtin 1-16 Grid + 5 Female Voice Packs */}
+            {/* Audio Controls: 4-Way Mode (Mute / Builtin 1-16 / 5x112 Female Voice / Local Custom Audio) */}
             <div class="fs-card">
               <div class="fs-card-head">
-                <span class="fs-card-title">掉落提示音效（内置系统音 1–16 / 5 套原创女声）</span>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: 'var(--fs-text-2)', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(rule.style.disableDropSound)}
-                    onChange={(e) => patchStyle({ disableDropSound: e.currentTarget.checked })}
-                  />
-                  <span>屏蔽原生掉落音</span>
-                </label>
-              </div>
-
-              {/* Builtin Sound 1-16 */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                <span class="fs-card-title">掉落提示音效（内置 1–16 / {voiceCues.length} 条女声 / 本地自定义音频）</span>
+                <div class="fs-toolbar-group">
+                  {onApplyGroupSound && (
+                    <button
+                      type="button"
+                      class="fs-btn fs-btn-sm"
+                      title={`将当前音效设置同步套用到「${rule.group}」分组全部显示规则`}
+                      onClick={() => onApplyGroupSound(rule.group, rule.style)}
+                    >
+                      📋 同组套用音效
+                    </button>
+                  )}
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: 'var(--fs-text-2)', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
-                      checked={Boolean(rule.style.alertSound?.enabled)}
-                      onChange={(e) => {
-                        const on = e.currentTarget.checked;
-                        patchStyle({
-                          alertSound: {
-                            enabled: on,
-                            id: rule.style.alertSound?.id || '1',
-                            volume: rule.style.alertSound?.volume ?? 240,
-                          },
-                          ...(on && rule.style.customSound ? { customSound: { ...rule.style.customSound, enabled: false } } : {}),
-                        });
-                      }}
+                      checked={Boolean(rule.style.disableDropSound)}
+                      onChange={(e) => patchStyle({ disableDropSound: e.currentTarget.checked })}
                     />
-                    <span>启用内置系统音效（无需外部音频文件）</span>
+                    <span>屏蔽原生音</span>
                   </label>
-                  {rule.style.alertSound?.enabled && (
+                </div>
+              </div>
+
+              {/* 4-Way Sound Mode Switcher */}
+              <div class="fs-seg" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+                <button
+                  type="button"
+                  class={`fs-seg-btn ${curAudioMode === 'none' ? 'active' : ''}`}
+                  onClick={() =>
+                    patchStyle({
+                      alertSound: rule.style.alertSound ? { ...rule.style.alertSound, enabled: false } : undefined,
+                      customSound: rule.style.customSound ? { ...rule.style.customSound, enabled: false } : undefined,
+                    })
+                  }
+                >
+                  🔇 无提示音
+                </button>
+                <button
+                  type="button"
+                  class={`fs-seg-btn ${curAudioMode === 'builtin' ? 'active' : ''}`}
+                  onClick={() =>
+                    patchStyle({
+                      alertSound: {
+                        enabled: true,
+                        id: rule.style.alertSound?.id || '1',
+                        volume: rule.style.alertSound?.volume ?? 240,
+                      },
+                      customSound: rule.style.customSound ? { ...rule.style.customSound, enabled: false } : undefined,
+                    })
+                  }
+                >
+                  🔊 内置系统音
+                </button>
+                <button
+                  type="button"
+                  class={`fs-seg-btn ${curAudioMode === 'voice' ? 'active' : ''}`}
+                  onClick={() => {
+                    const defaultCue =
+                      !curCustomPath.startsWith('PoE2Lab_Custom/') && curCustomFile.startsWith('poe2lab_')
+                        ? curCustomFile
+                        : pickDefaultVoiceCueForRule(rule);
+                    patchStyle({
+                      customSound: {
+                        enabled: true,
+                        path: `PoE2Lab_${ruleVoicePack}/${defaultCue}`,
+                        volume: rule.style.customSound?.volume ?? 260,
+                        optional: true,
+                      },
+                      disableDropSound: true,
+                      alertSound: rule.style.alertSound ? { ...rule.style.alertSound, enabled: false } : undefined,
+                    });
+                  }}
+                >
+                  🎵 原创女声
+                </button>
+                <button
+                  type="button"
+                  class={`fs-seg-btn ${curAudioMode === 'custom' ? 'active' : ''}`}
+                  onClick={() => {
+                    const first = customSounds[0];
+                    patchStyle({
+                      customSound: {
+                        enabled: true,
+                        path: isCustomLocalAudio
+                          ? curCustomPath
+                          : first
+                          ? first.voice_file
+                          : 'PoE2Lab_Custom/',
+                        volume: rule.style.customSound?.volume ?? 260,
+                        optional: true,
+                      },
+                      disableDropSound: true,
+                      alertSound: rule.style.alertSound ? { ...rule.style.alertSound, enabled: false } : undefined,
+                    });
+                  }}
+                >
+                  🎧 本地自定义
+                </button>
+              </div>
+
+              {/* Panel 1: Builtin Sound 1-16 */}
+              {curAudioMode === 'builtin' && rule.style.alertSound && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ fontSize: 11.5, color: 'var(--fs-text-2)' }}>点选 PoE2 官方 1–16 号提示音（单文件零外部依赖）</span>
                     <button
                       type="button"
                       class="fs-btn fs-btn-sm fs-btn-cyan"
@@ -924,138 +1087,244 @@ export function RuleInspector({
                     >
                       ▶ 试听 #{rule.style.alertSound.id}
                     </button>
-                  )}
-                </div>
-
-                {rule.style.alertSound?.enabled && (
-                  <>
-                    <div class="fs-sound-grid">
-                      {builtinSounds.map((bs) => (
-                        <button
-                          key={bs.id}
-                          type="button"
-                          title={bs.label}
-                          class={`fs-sound-cell ${rule.style.alertSound?.id === bs.id ? 'active' : ''}`}
-                          onClick={() => {
-                            patchStyle({ alertSound: { ...rule.style.alertSound!, id: bs.id } });
-                            playBuiltinSoundSynth(bs.id, rule.style.alertSound?.volume ?? 240);
-                          }}
-                        >
-                          {bs.id}
-                        </button>
-                      ))}
-                    </div>
-                    <div class="fs-num-row">
-                      <span style={{ fontSize: 11.5, color: 'var(--fs-text-2)' }}>音量 (0–300)</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={300}
-                        value={rule.style.alertSound.volume}
-                        onInput={(e) => patchStyle({ alertSound: { ...rule.style.alertSound!, volume: Number(e.currentTarget.value) } })}
-                      />
-                      <span style={{ width: 34, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{rule.style.alertSound.volume}</span>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Custom Female Voice Pack Sound */}
-              <div style={{ borderTop: '1px solid var(--fs-border)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                  </div>
+                  <div class="fs-sound-grid">
+                    {builtinSounds.map((bs) => (
+                      <button
+                        key={bs.id}
+                        type="button"
+                        title={bs.label}
+                        class={`fs-sound-cell ${rule.style.alertSound?.id === bs.id ? 'active' : ''}`}
+                        onClick={() => {
+                          patchStyle({ alertSound: { ...rule.style.alertSound!, id: bs.id } });
+                          playBuiltinSoundSynth(bs.id, rule.style.alertSound?.volume ?? 240);
+                        }}
+                      >
+                        {bs.id}
+                      </button>
+                    ))}
+                  </div>
+                  <div class="fs-num-row">
+                    <span style={{ fontSize: 11.5, color: 'var(--fs-text-2)' }}>音量 (0–300)</span>
                     <input
-                      type="checkbox"
-                      checked={Boolean(rule.style.customSound?.enabled)}
+                      type="range"
+                      min={0}
+                      max={300}
+                      value={rule.style.alertSound.volume}
+                      onInput={(e) => patchStyle({ alertSound: { ...rule.style.alertSound!, volume: Number(e.currentTarget.value) } })}
+                    />
+                    <span style={{ width: 34, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{rule.style.alertSound.volume}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Panel 2: Bundled 5 Female Packs × 112 Voice Cues (with Category + Search!) */}
+              {curAudioMode === 'voice' && rule.style.customSound && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px 1fr', gap: 6 }}>
+                    <select
+                      class="fs-select"
+                      aria-label="选择女声音色"
+                      value={ruleVoicePack}
                       onChange={(e) => {
-                        const on = e.currentTarget.checked;
+                        const nextPack = e.currentTarget.value;
+                        onVoicePackChange(nextPack);
+                        const cueFile = curCustomFile.startsWith('poe2lab_') ? curCustomFile : pickDefaultVoiceCueForRule(rule);
                         patchStyle({
                           customSound: {
-                            enabled: on,
-                            path: rule.style.customSound?.path || `PoE2Lab_${voicePackId}/${pickDefaultVoiceCueForRule(rule)}`,
-                            volume: rule.style.customSound?.volume ?? 260,
-                            optional: true,
+                            ...rule.style.customSound!,
+                            path: `PoE2Lab_${nextPack}/${cueFile}`,
                           },
-                          ...(on && rule.style.alertSound ? { alertSound: { ...rule.style.alertSound, enabled: false } } : {}),
                         });
                       }}
+                    >
+                      {VOICE_PACKS.map((vp) => (
+                        <option key={vp.id} value={vp.id}>{vp.name}</option>
+                      ))}
+                    </select>
+
+                    <select
+                      class="fs-select"
+                      aria-label="筛选语音分类"
+                      value={voiceCatFilter}
+                      onChange={(e) => setVoiceCatFilter(e.currentTarget.value)}
+                    >
+                      <option value="">全部分类 ({voiceCues.length})</option>
+                      {Object.entries(VOICE_CATEGORIES).map(([cid, cname]) => (
+                        <option key={cid} value={cid}>{cname}</option>
+                      ))}
+                    </select>
+
+                    <input
+                      class="fs-input"
+                      type="search"
+                      placeholder="搜索语句（如 神圣 / 暗金 / 裂隙）..."
+                      value={voiceQuery}
+                      onInput={(e) => setVoiceQuery(e.currentTarget.value)}
                     />
-                    <span>启用自定义女声语音播报</span>
-                  </label>
-                  {rule.style.customSound?.enabled && (
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <select
+                      class="fs-select"
+                      style={{ flex: 1 }}
+                      value={curCustomFile}
+                      onChange={(e) =>
+                        patchStyle({
+                          customSound: {
+                            ...rule.style.customSound!,
+                            path: `PoE2Lab_${ruleVoicePack}/${e.currentTarget.value}`,
+                          },
+                        })
+                      }
+                    >
+                      {!filteredVoiceCues.some((vc) => vc.file === curCustomFile) && (
+                        <option value={curCustomFile}>当前：{curCustomFile}</option>
+                      )}
+                      {filteredVoiceCues.map((vc) => (
+                        <option key={vc.file} value={vc.file}>
+                          {vc.label_cn}{vc.tier ? ` · ${vc.tier}` : ''} ({vc.file})
+                        </option>
+                      ))}
+                    </select>
+
                     <button
                       type="button"
                       class="fs-btn fs-btn-sm fs-btn-emerald"
-                      onClick={() => onAuditionVoice(voicePackId, curCustomCueId)}
+                      onClick={() => onAuditionVoice(ruleVoicePack, curCustomCueId)}
                     >
                       ▶ 试听女声
                     </button>
-                  )}
-                </div>
+                  </div>
 
-                {rule.style.customSound?.enabled && (
-                  <>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                      <select
-                        class="fs-select"
-                        value={voicePackId}
-                        onChange={(e) => {
-                          const nextPack = e.currentTarget.value;
-                          onVoicePackChange(nextPack);
-                          patchStyle({
-                            customSound: {
-                              ...rule.style.customSound!,
-                              path: `PoE2Lab_${nextPack}/${curCustomFile}`,
-                            },
-                          });
+                  <div class="fs-num-row">
+                    <span style={{ fontSize: 11.5, color: 'var(--fs-text-2)' }}>音量 (0–300)</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={300}
+                      value={rule.style.customSound.volume}
+                      onInput={(e) =>
+                        patchStyle({
+                          customSound: { ...rule.style.customSound!, volume: Number(e.currentTarget.value) },
+                        })
+                      }
+                    />
+                    <span style={{ width: 34, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{rule.style.customSound.volume}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Panel 3: User-Imported Local Custom Audio (.mp3 / .wav / .ogg) */}
+              {curAudioMode === 'custom' && rule.style.customSound && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                    {onImportCustomSound ? (
+                      <button
+                        type="button"
+                        class="fs-btn fs-btn-sm fs-btn-cyan"
+                        disabled={importingAudio}
+                        onClick={async () => {
+                          setImportingAudio(true);
+                          try {
+                            const added = await onImportCustomSound();
+                            if (added) {
+                              patchStyle({
+                                customSound: {
+                                  ...rule.style.customSound!,
+                                  enabled: true,
+                                  path: added.voice_file,
+                                  optional: true,
+                                },
+                              });
+                            }
+                          } finally {
+                            setImportingAudio(false);
+                          }
                         }}
                       >
-                        {VOICE_PACKS.map((vp) => (
-                          <option key={vp.id} value={vp.id}>{vp.name}</option>
-                        ))}
-                      </select>
+                        {importingAudio ? '导入中...' : '📂 导入本地音频 (.mp3 / .wav / .ogg)'}
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: 11.5, color: 'var(--fs-text-2)' }}>
+                        支持填写自定义相对路径（桌面客户端可一键导入本地音频并自动部署）
+                      </span>
+                    )}
 
+                    {curCustomPath.startsWith('PoE2Lab_Custom/') && curCustomPath.length > 'PoE2Lab_Custom/'.length && onAuditionCustomSound && (
+                      <button
+                        type="button"
+                        class="fs-btn fs-btn-sm fs-btn-emerald"
+                        onClick={() => onAuditionCustomSound(curCustomPath)}
+                      >
+                        ▶ 试听自定义音效
+                      </button>
+                    )}
+                  </div>
+
+                  {customSounds.length > 0 && (
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <select
                         class="fs-select"
-                        value={curCustomFile}
+                        style={{ flex: 1 }}
+                        value={curCustomPath}
                         onChange={(e) =>
                           patchStyle({
                             customSound: {
                               ...rule.style.customSound!,
-                              path: `PoE2Lab_${voicePackId}/${e.currentTarget.value}`,
+                              enabled: true,
+                              path: e.currentTarget.value,
+                              optional: true,
                             },
                           })
                         }
                       >
-                        {voiceCues.map((vc) => (
-                          <option key={vc.file} value={vc.file}>
-                            {vc.label_cn} ({vc.file})
+                        <option value="PoE2Lab_Custom/">选择已导入的自定义音效（共 {customSounds.length} 个）...</option>
+                        {customSounds.map((s) => (
+                          <option key={s.filename} value={s.voice_file}>
+                            🎧 {s.label} ({(s.size_bytes / 1024).toFixed(0)} KB · {s.ext.toUpperCase()})
                           </option>
                         ))}
                       </select>
+
+                      {onDeleteCustomSound &&
+                        customSounds.some((s) => s.voice_file === curCustomPath) && (
+                          <button
+                            type="button"
+                            class="fs-btn fs-btn-sm fs-btn-danger"
+                            title="从我的自定义音效库删除该音频"
+                            onClick={() => void onDeleteCustomSound(curCustomPath)}
+                          >
+                            ✕ 删除
+                          </button>
+                        )}
                     </div>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input
-                        class="fs-input"
-                        style={{ flex: 1 }}
-                        value={rule.style.customSound.path}
-                        placeholder="相对音频路径（如 PoE2Lab_xinglan_sweet/poe2lab_divine.mp3）"
-                        onInput={(e) => patchStyle({ customSound: { ...rule.style.customSound!, path: e.currentTarget.value } })}
-                      />
-                      <span style={{ fontSize: 11.5, color: 'var(--fs-text-2)' }}>音量</span>
-                      <input
-                        class="fs-input"
-                        type="number"
-                        min={0}
-                        max={300}
-                        style={{ width: 64 }}
-                        value={rule.style.customSound.volume}
-                        onInput={(e) => patchStyle({ customSound: { ...rule.style.customSound!, volume: Math.max(0, Math.min(300, Number(e.currentTarget.value) || 0)) } })}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      class="fs-input"
+                      style={{ flex: 1 }}
+                      value={rule.style.customSound.path}
+                      placeholder="相对音频路径（导入后自动填充 PoE2Lab_Custom/...）"
+                      onInput={(e) => patchStyle({ customSound: { ...rule.style.customSound!, path: e.currentTarget.value } })}
+                    />
+                    <span style={{ fontSize: 11.5, color: 'var(--fs-text-2)' }}>音量</span>
+                    <input
+                      class="fs-input"
+                      type="number"
+                      min={0}
+                      max={300}
+                      style={{ width: 64 }}
+                      value={rule.style.customSound.volume}
+                      onInput={(e) => patchStyle({ customSound: { ...rule.style.customSound!, volume: Math.max(0, Math.min(300, Number(e.currentTarget.value) || 0)) } })}
+                    />
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--fs-text-3)' }}>
+                    安装过滤器时会自动将引用的本地自定义音效复制到游戏过滤目录 <code style={{ fontFamily: 'monospace' }}>PoE2Lab_Custom/</code> 下，游戏内按 F6 重载过滤即刻生效！
+                  </div>
+                </div>
+              )}
             </div>
           </>
         )}

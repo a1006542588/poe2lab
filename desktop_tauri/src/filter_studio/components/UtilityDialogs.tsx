@@ -1,9 +1,22 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { CONDITION_FIELD_SPECS, DEFAULT_SANDBOX_SAMPLES, pickDefaultVoiceCueForRule, RARITY_CN_MAP } from '../catalogData';
+import {
+  CONDITION_FIELD_SPECS,
+  DEFAULT_SANDBOX_SAMPLES,
+  pickDefaultVoiceCueForRule,
+  RARITY_CN_MAP,
+  STUDIO_CATEGORIES,
+} from '../catalogData';
 import { applyGlobalOperation, serializeAstToFilter, serializeSingleRule, simulateDropLocal } from '../filterAst';
 import { MinimapGlyph, rgbaCss } from './GroundBannerPreview';
 import { StudioDialog } from './StudioDialog';
-import type { FilterStudioAdapter, SandboxDropSample, StudioCatalog, VisualFilterRule } from '../types';
+import type {
+  CustomSoundEntry,
+  FilterCategoryId,
+  FilterStudioAdapter,
+  SandboxDropSample,
+  StudioCatalog,
+  VisualFilterRule,
+} from '../types';
 
 /* ============================================================================
    1. Modular "Add / Remove Rule Conditions & Style Fields" Matrix Modal
@@ -181,36 +194,281 @@ export function CodeViewerDialog({
 }
 
 /* ============================================================================
-   3. Global Operations Modal (全局批量操作)
+   2B. Dedicated Loot Drop Box Size Planner Modal (掉落物品框大小精调)
    ============================================================================ */
+
+const BOX_PRESET_CARDS = [
+  { id: 'compact' as const, name: '紧凑小框', offset: -4, minFloor: 24, jackpotFloor: 38, desc: '高密度速刷不遮视野' },
+  { id: 'standard' as const, name: '标准均衡', offset: 0, minFloor: 28, jackpotFloor: 42, desc: '默认辨识度与屏占比' },
+  { id: 'comfort_large' as const, name: '舒适加大框', offset: 4, minFloor: 35, jackpotFloor: 44, desc: '小件好点选、大货更醒目' },
+  { id: 'elder_xl' as const, name: '护眼超大框 (≥42)', offset: 8, minFloor: 42, jackpotFloor: 45, desc: '全部显示项放大至 ≥42 号' },
+];
+
+export function BoxSizePlannerDialog({
+  open,
+  onClose,
+  rules,
+  activeCategory,
+  activeGroup,
+  onApplyRules,
+}: {
+  open: boolean;
+  onClose: () => void;
+  rules: VisualFilterRule[];
+  activeCategory: FilterCategoryId;
+  activeGroup?: string;
+  onApplyRules: (next: VisualFilterRule[], msg: string) => void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [minFloor, setMinFloor] = useState(28);
+  const [jackpotFloor, setJackpotFloor] = useState(42);
+  const [scope, setScope] = useState<'all' | 'category' | 'group'>('all');
+
+  const stats = useMemo(() => {
+    const sizes = rules
+      .filter((r) => r.action !== 'Hide')
+      .map((r) => r.style.fontSize ?? 32)
+      .sort((a, b) => a - b);
+    if (!sizes.length) return { min: 26, med: 34, max: 45, count: 0 };
+    return {
+      min: sizes[0],
+      med: sizes[Math.floor(sizes.length / 2)],
+      max: sizes[sizes.length - 1],
+      count: sizes.length,
+    };
+  }, [rules]);
+
+  const previewSize = (base: number, isJackpot: boolean) => {
+    let next = Math.max(18, Math.min(45, Math.round(base + offset)));
+    next = Math.max(minFloor, next);
+    if (isJackpot) next = Math.max(jackpotFloor, next);
+    return Math.max(18, Math.min(45, next));
+  };
+
+  const t0Size = previewSize(45, true);
+  const midSize = previewSize(34, false);
+  const lowSize = previewSize(26, false);
+
+  const previewPlateStyle = (sz: number, text: string, bg: string, border: string) => ({
+    color: text,
+    backgroundColor: bg,
+    borderColor: border,
+    fontSize: `${Math.round(10 + ((sz - 18) / 27) * 13)}px`,
+    padding: `${Math.max(3, Math.round((sz - 18) / 5) + 2)}px ${Math.max(8, Math.round((sz - 18) / 2) + 8)}px`,
+  });
+
+  function applyNow() {
+    const cat = scope === 'category' ? activeCategory : undefined;
+    const grp = scope === 'group' && activeGroup ? activeGroup : undefined;
+    const next = applyGlobalOperation(rules, {
+      type: 'box_tune',
+      offset,
+      minFloor,
+      jackpotFloor,
+      category: cat,
+      group: grp,
+    });
+    const scopeLabel =
+      scope === 'group' && activeGroup
+        ? `分组「${activeGroup}」`
+        : scope === 'category' && activeCategory !== 'all'
+        ? `当前分类`
+        : '全部显示规则';
+    onApplyRules(
+      next,
+      `已调整${scopeLabel}的掉落物品框大小（偏移 ${offset >= 0 ? '+' : ''}${offset} · 最小保底 ${minFloor}号 · 大货保底 ${jackpotFloor}号）`,
+    );
+    onClose();
+  }
+
+  return (
+    <StudioDialog
+      open={open}
+      onClose={onClose}
+      title="📐 掉落物品框大小精调（支持小件放大 & 护眼大框）"
+      subtitle={`当前 ${stats.count} 条显示规则框号范围：${stats.min} 号 ~ ${stats.max} 号（中位 ${stats.med} 号）· 绝不放大 Hide 隐藏规则`}
+      width={720}
+      footer={
+        <>
+          <button
+            type="button"
+            class="fs-btn"
+            onClick={() => {
+              setOffset(0);
+              setMinFloor(26);
+              setJackpotFloor(42);
+            }}
+          >
+            重置滑块
+          </button>
+          <button type="button" class="fs-btn fs-btn-gold" onClick={applyNow}>
+            ✓ 应用掉落物品框大小
+          </button>
+        </>
+      }
+    >
+      <div class="fs-card">
+        <div class="fs-card-title">1. 一键套用预设档位</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+          {BOX_PRESET_CARDS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              class={`fs-cond-check ${offset === p.offset && minFloor === p.minFloor && jackpotFloor === p.jackpotFloor ? 'on' : ''}`}
+              style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 3, padding: '8px 10px' }}
+              onClick={() => {
+                setOffset(p.offset);
+                setMinFloor(p.minFloor);
+                setJackpotFloor(p.jackpotFloor);
+              }}
+            >
+              <strong style={{ fontSize: 12.5 }}>{p.name}</strong>
+              <span style={{ fontSize: 11, opacity: 0.78 }}>{p.desc}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div class="fs-card">
+        <div class="fs-card-head">
+          <span class="fs-card-title">2. 精细三轴调节（18–45 号安全范围）</span>
+          <div class="fs-seg">
+            <button type="button" class={`fs-seg-btn ${scope === 'all' ? 'active' : ''}`} onClick={() => setScope('all')}>
+              全部显示规则
+            </button>
+            <button
+              type="button"
+              class={`fs-seg-btn ${scope === 'category' ? 'active' : ''}`}
+              disabled={activeCategory === 'all'}
+              onClick={() => setScope('category')}
+            >
+              仅当前分类
+            </button>
+            <button
+              type="button"
+              class={`fs-seg-btn ${scope === 'group' ? 'active' : ''}`}
+              disabled={!activeGroup}
+              onClick={() => setScope('group')}
+            >
+              仅当前分组
+            </button>
+          </div>
+        </div>
+
+        <div class="fs-num-row">
+          <span style={{ width: 136, fontSize: 12 }}>全局框体增减偏移</span>
+          <input type="range" min={-10} max={12} value={offset} onInput={(e) => setOffset(Number(e.currentTarget.value))} />
+          <strong style={{ width: 46, textAlign: 'right', color: 'var(--fs-gold)' }}>{offset >= 0 ? `+${offset}` : offset}</strong>
+        </div>
+
+        <div class="fs-num-row">
+          <span style={{ width: 136, fontSize: 12 }}>小件物品框最小保底</span>
+          <input type="range" min={18} max={45} value={minFloor} onInput={(e) => setMinFloor(Number(e.currentTarget.value))} />
+          <strong style={{ width: 46, textAlign: 'right', color: 'var(--fs-gold)' }}>{minFloor}号</strong>
+        </div>
+
+        <div class="fs-num-row">
+          <span style={{ width: 136, fontSize: 12 }}>高价大货框体保底</span>
+          <input type="range" min={32} max={45} value={jackpotFloor} onInput={(e) => setJackpotFloor(Number(e.currentTarget.value))} />
+          <strong style={{ width: 46, textAlign: 'right', color: 'var(--fs-gold)' }}>{jackpotFloor}号</strong>
+        </div>
+      </div>
+
+      {/* Live 3-Tier Ground Box Size Preview */}
+      <div class="fs-terrain-banner" style={{ minHeight: 112, gap: 10 }}>
+        <div class="fs-terrain-stage" style={{ flexWrap: 'wrap', gap: 10, justifyContent: 'center' }}>
+          <div class="fs-drop-plate" style={previewPlateStyle(t0Size, '#ff1a1a', '#ffffff', '#ff0000')}>
+            神圣石 · Divine Orb ({t0Size}号)
+          </div>
+          <div class="fs-drop-plate" style={previewPlateStyle(midSize, '#ffe8a8', 'rgba(26,20,14,0.95)', '#daa520')}>
+            混沌石 · Chaos Orb ({midSize}号)
+          </div>
+          <div class="fs-drop-plate" style={previewPlateStyle(lowSize, '#d4d4d8', 'rgba(16,18,24,0.92)', '#64748b')}>
+            普通通货 / 时尚小件 ({lowSize}号)
+          </div>
+        </div>
+        <div class="fs-terrain-meta">
+          <span>预览仅展示相对大小，点击右下角「应用掉落物品框大小」写入规则树（支持顶部 ↶ 撤销）</span>
+        </div>
+      </div>
+    </StudioDialog>
+  );
+}
+
+/* ============================================================================
+   3. Global Operations Modal (全局批量操作 + 按分类自定义替换音效)
+   ============================================================================ */
+
+const VOICE_PACK_CHOICES = [
+  { id: 'xinglan_sweet', name: '星岚 · 元气甜妹' },
+  { id: 'feiyue_mature', name: '绯月 · 温柔御姐' },
+  { id: 'shuangyu_anchor', name: '霜语 · 清冷女播' },
+  { id: 'nuomi_cute', name: '糯米 · 软萌甜声' },
+  { id: 'beibei_dongbei', name: '北北 · 俏皮东北妹' },
+];
 
 export function GlobalOpsDialog({
   open,
   onClose,
   rules,
   voicePackId,
+  customSounds,
   compatPricePatch,
   onToggleCompatPricePatch,
+  onImportCustomSound,
   onApplyRules,
 }: {
   open: boolean;
   onClose: () => void;
   rules: VisualFilterRule[];
   voicePackId: string;
+  customSounds: CustomSoundEntry[];
   compatPricePatch: boolean;
   onToggleCompatPricePatch: (v: boolean) => void;
+  onImportCustomSound?: () => Promise<CustomSoundEntry | null>;
   onApplyRules: (next: VisualFilterRule[], msg: string) => void;
 }) {
+  const [soundScope, setSoundScope] = useState<FilterCategoryId>('all');
+  const [targetKind, setTargetKind] = useState<'voice' | 'custom' | 'builtin' | 'mute'>('voice');
+  const [targetPack, setTargetPack] = useState(voicePackId || 'xinglan_sweet');
+  const [targetCustom, setTargetCustom] = useState(customSounds[0]?.voice_file || '');
+  const [targetBuiltin, setTargetBuiltin] = useState('1');
+  const [targetVol, setTargetVol] = useState(260);
+
+  useEffect(() => {
+    if (!targetCustom && customSounds[0]) {
+      setTargetCustom(customSounds[0].voice_file);
+    }
+  }, [customSounds, targetCustom]);
+
+  function applyBatchSound() {
+    const scopeName = STUDIO_CATEGORIES.find((c) => c.id === soundScope)?.label || '全部规则';
+    if (targetKind === 'custom' && !targetCustom) return;
+    const next = applyGlobalOperation(rules, {
+      type: 'batch_sound',
+      category: soundScope,
+      target:
+        targetKind === 'mute'
+          ? { kind: 'mute' }
+          : targetKind === 'builtin'
+          ? { kind: 'builtin', soundId: targetBuiltin, volume: targetVol }
+          : targetKind === 'custom'
+          ? { kind: 'custom', voiceFile: targetCustom, volume: targetVol }
+          : { kind: 'voice', voicePackId: targetPack, volume: targetVol },
+    });
+    onApplyRules(next, `已批量替换「${scopeName}」的掉落提示音效！`);
+  }
+
   return (
     <StudioDialog
       open={open}
       onClose={onClose}
-      title="⚙ 全局批量操作（作用于当前过滤器全部显示规则）"
-      subtitle="一键调整全部字号、框体护眼尺寸、光柱、小地图图标或切换音效体系"
-      width={680}
+      title="⚙ 全局批量操作（作用于当前过滤器显示规则）"
+      subtitle="一键调整字号、框体护眼尺寸、光柱、小地图图标，或按分类批量替换自定义掉落音效"
+      width={720}
     >
       <div class="fs-card">
-        <div class="fs-card-title">全局字号与掉落框尺寸（老人护眼大框）</div>
+        <div class="fs-card-title">全局字号与掉落框尺寸（快捷档位）</div>
         <div class="fs-toolbar-group">
           <button type="button" class="fs-btn" onClick={() => onApplyRules(applyGlobalOperation(rules, { type: 'font_delta', delta: 2 }), '全部显示规则字号 +2')}>
             全部字号 +2
@@ -231,15 +489,97 @@ export function GlobalOpsDialog({
       </div>
 
       <div class="fs-card">
-        <div class="fs-card-title">全局音效模式切换</div>
-        <div class="fs-toolbar-group">
-          <button type="button" class="fs-btn fs-btn-emerald" onClick={() => onApplyRules(applyGlobalOperation(rules, { type: 'sound_mode', mode: 'voice', voicePackId }), '已全部切换为当前原创女声音效')}>
-            🎵 全部使用原创女声音效
+        <div class="fs-card-title">按分类 / 全局批量自定义掉落音效</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr', gap: 8 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5 }}>
+            <span>生效分类范围</span>
+            <select class="fs-select" value={soundScope} onChange={(e) => setSoundScope(e.currentTarget.value as FilterCategoryId)}>
+              {STUDIO_CATEGORIES.map((c) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5 }}>
+            <span>目标音效类型</span>
+            <select class="fs-select" value={targetKind} onChange={(e) => setTargetKind(e.currentTarget.value as any)}>
+              <option value="voice">🎵 原创女声语音包</option>
+              <option value="custom">🎧 本地自定义音频</option>
+              <option value="builtin">🔊 内置系统音 (1–16)</option>
+              <option value="mute">🔇 静音关闭</option>
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5 }}>
+            <span>选择具体音效</span>
+            {targetKind === 'voice' ? (
+              <select class="fs-select" value={targetPack} onChange={(e) => setTargetPack(e.currentTarget.value)}>
+                {VOICE_PACK_CHOICES.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            ) : targetKind === 'custom' ? (
+              <div style={{ display: 'flex', gap: 4 }}>
+                <select class="fs-select" style={{ flex: 1 }} value={targetCustom} onChange={(e) => setTargetCustom(e.currentTarget.value)}>
+                  {!customSounds.length && <option value="">尚未导入本地音效</option>}
+                  {customSounds.map((s) => (
+                    <option key={s.filename} value={s.voice_file}>{s.label}</option>
+                  ))}
+                </select>
+                {onImportCustomSound && (
+                  <button
+                    type="button"
+                    class="fs-btn fs-btn-sm fs-btn-cyan"
+                    onClick={async () => {
+                      const added = await onImportCustomSound();
+                      if (added) setTargetCustom(added.voice_file);
+                    }}
+                  >
+                    📂导入
+                  </button>
+                )}
+              </div>
+            ) : targetKind === 'builtin' ? (
+              <select class="fs-select" value={targetBuiltin} onChange={(e) => setTargetBuiltin(e.currentTarget.value)}>
+                {Array.from({ length: 16 }, (_, i) => (
+                  <option key={i} value={String(i + 1)}>系统提示音 #{i + 1}</option>
+                ))}
+              </select>
+            ) : (
+              <input class="fs-input" disabled value="静音（关闭全部提示音）" />
+            )}
+          </label>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 11.5, color: 'var(--fs-text-2)' }}>批量音量</span>
+            <input
+              type="range"
+              min={0}
+              max={300}
+              value={targetVol}
+              disabled={targetKind === 'mute'}
+              onInput={(e) => setTargetVol(Number(e.currentTarget.value))}
+            />
+            <span style={{ width: 32, fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>{targetVol}</span>
+          </div>
+          <button
+            type="button"
+            class="fs-btn fs-btn-emerald"
+            disabled={targetKind === 'custom' && !targetCustom}
+            onClick={applyBatchSound}
+          >
+            ✓ 应用批量改音
           </button>
-          <button type="button" class="fs-btn fs-btn-cyan" onClick={() => onApplyRules(applyGlobalOperation(rules, { type: 'sound_mode', mode: 'builtin' }), '已全部转换为内置系统音效 (1–16)，零外部文件依赖')}>
-            🔊 全部改用内置系统音效 (1–16)
+        </div>
+
+        <div class="fs-toolbar-group" style={{ borderTop: '1px solid var(--fs-border)', paddingTop: 8, marginTop: 6 }}>
+          <button type="button" class="fs-btn fs-btn-sm" onClick={() => onApplyRules(applyGlobalOperation(rules, { type: 'sound_mode', mode: 'voice', voicePackId }), '已全部切换为当前原创女声音效')}>
+            🎵 一键全盘切换当前女声
           </button>
-          <button type="button" class="fs-btn fs-btn-danger" onClick={() => onApplyRules(applyGlobalOperation(rules, { type: 'sound_mode', mode: 'mute' }), '已静音全部规则')}>
+          <button type="button" class="fs-btn fs-btn-sm" onClick={() => onApplyRules(applyGlobalOperation(rules, { type: 'sound_mode', mode: 'builtin' }), '已全部转换为内置系统音效 (1–16)，零外部文件依赖')}>
+            🔊 一键全盘改为内置音
+          </button>
+          <button type="button" class="fs-btn fs-btn-sm fs-btn-danger" onClick={() => onApplyRules(applyGlobalOperation(rules, { type: 'sound_mode', mode: 'mute' }), '已静音全部规则')}>
             🔇 全部静音
           </button>
         </div>
@@ -432,6 +772,15 @@ export function ExportInstallDialog({
   const [shareSummary, setShareSummary] = useState('');
 
   const enabledCount = rules.filter((r) => r.enabled).length;
+  const customAudioCount = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of rules) {
+      if (r.enabled && r.style.customSound?.enabled && r.style.customSound.path.startsWith('PoE2Lab_Custom/')) {
+        set.add(r.style.customSound.path);
+      }
+    }
+    return set.size;
+  }, [rules]);
 
   async function doOutput(exportOnly: boolean) {
     setBusy(true);
@@ -505,8 +854,8 @@ export function ExportInstallDialog({
             </span>
             <span style={{ fontSize: 11, opacity: 0.78 }}>
               {adapter.platform === 'desktop'
-                ? '安装时自动同步 112 条原创女声 MP3 到游戏过滤目录，开箱即用'
-                : '保留自定义女声路径，配合桌面助手或配套语音包使用'}
+                ? `安装时自动同步原创女声${customAudioCount > 0 ? ` + ${customAudioCount} 个本地自定义音效` : ''}到游戏过滤目录，开箱即用`
+                : '保留自定义女声与自定义音效路径，配合桌面助手使用'}
             </span>
           </label>
           <label class={`fs-cond-check ${soundMode === 'builtin' ? 'on' : ''}`} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>

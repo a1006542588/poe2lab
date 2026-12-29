@@ -1459,8 +1459,8 @@ export function PatchInspector({
           )}
         </div>
 
-        <div class="ps-notice ps-notice-warn" style={{ fontSize: 11.5 }}>
-          ℹ️ 安全锁定说明：为防止 PoE2 1.0 客户端启动崩溃，目前字号缩放滑块与本地自定义字体仅作工坊实时预览与配置存档，暂不改写游戏内 UISettings.xml（国际服简体字体可在「汉化补丁」中切换筑紫明朝 / 思源黑体）。
+        <div class="ps-notice ps-notice-ok" style={{ fontSize: 11.5 }}>
+          ✅ 字号与行距安全缩放已实机生效：安装功能补丁时将纯数值缩放 <code style={{ fontFamily: 'monospace' }}>UISettings</code> 中的字号与悬浮窗行距，绝不修改字体注册或写入额外 .ttf（零闪退风险；国际服中文字形可在「汉化补丁」中切换筑紫明朝 / 思源黑体）。
         </div>
 
         <div class="ps-grid-2">
@@ -1469,7 +1469,7 @@ export function PatchInspector({
             <input
               type="range"
               min={80}
-              max={140}
+              max={145}
               step={5}
               value={Math.round(font.ui_scale * 100)}
               onInput={(e) => void adapter.onUpdateFont({ ui_scale: Number(e.currentTarget.value) / 100 })}
@@ -1480,7 +1480,7 @@ export function PatchInspector({
             <input
               type="range"
               min={80}
-              max={140}
+              max={150}
               step={5}
               value={Math.round(font.tooltip_scale * 100)}
               onInput={(e) => void adapter.onUpdateFont({ tooltip_scale: Number(e.currentTarget.value) / 100 })}
@@ -1490,8 +1490,8 @@ export function PatchInspector({
             <span class="ps-field-lbl">四倍仓标签缩放：{Math.round((font.quad_stash_scale ?? 1) * 100)}%</span>
             <input
               type="range"
-              min={75}
-              max={135}
+              min={80}
+              max={145}
               step={5}
               value={Math.round((font.quad_stash_scale ?? 1) * 100)}
               onInput={(e) => void adapter.onUpdateFont({ quad_stash_scale: Number(e.currentTarget.value) / 100 })}
@@ -1501,7 +1501,7 @@ export function PatchInspector({
             <span class="ps-field-lbl">词缀行距系数：{(font.line_spacing ?? 1.2).toFixed(2)}</span>
             <input
               type="range"
-              min={100}
+              min={90}
               max={160}
               step={5}
               value={Math.round((font.line_spacing ?? 1.2) * 100)}
@@ -1514,6 +1514,13 @@ export function PatchInspector({
           <button
             type="button"
             class="ps-btn ps-btn-sm"
+            onClick={() => void adapter.onUpdateFont({ ui_scale: 0.9, tooltip_scale: 0.92, quad_stash_scale: 0.9, line_spacing: 1.1 })}
+          >
+            紧凑 90%
+          </button>
+          <button
+            type="button"
+            class="ps-btn ps-btn-sm"
             onClick={() => void adapter.onUpdateFont({ ui_scale: 1, tooltip_scale: 1, quad_stash_scale: 1, line_spacing: 1.2 })}
           >
             恢复默认 100%
@@ -1523,7 +1530,14 @@ export function PatchInspector({
             class="ps-btn ps-btn-sm ps-btn-gold"
             onClick={() => void adapter.onUpdateFont({ ui_scale: 1.15, tooltip_scale: 1.2, quad_stash_scale: 1.15, line_spacing: 1.3 })}
           >
-            护眼大字模式 (120%)
+            护眼大字 115%
+          </button>
+          <button
+            type="button"
+            class="ps-btn ps-btn-sm ps-btn-cyan"
+            onClick={() => void adapter.onUpdateFont({ ui_scale: 1.3, tooltip_scale: 1.35, quad_stash_scale: 1.25, line_spacing: 1.4 })}
+          >
+            超大高清 130%
           </button>
         </div>
       </div>

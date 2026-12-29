@@ -2645,7 +2645,7 @@
   /* ========================================================================
      TAB 0: 流放实验室桌面悬浮版（国际服 + 腾讯国服二合一 · 免 GitHub 本站直链下载）
      ======================================================================== */
-  const DESKTOP_FALLBACK_VERSION = "3.2.6";
+  const DESKTOP_FALLBACK_VERSION = "3.2.7";
   let DESKTOP_PKG_INFO = null;
   let desktopInfoLoading = false;
 

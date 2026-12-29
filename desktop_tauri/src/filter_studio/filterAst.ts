@@ -2,9 +2,10 @@ import {
   DEFAULT_CORE_EN_TO_CN,
   DEFAULT_CLASSES,
   EFFECT_COLOR_CN,
+  pickDefaultVoiceCueForRule,
   RARITY_CN_MAP,
   SHAPE_CN,
-} from './catalogData';
+} from './catalogData.ts';
 import type {
   CompareOp,
   FilterCategoryId,
@@ -18,7 +19,46 @@ import type {
   StudioCatalog,
   StyleCluster,
   VisualFilterRule,
+  VoiceCueItem,
 } from './types';
+
+/** Parses bundled `voice_manifest.cues` whether serialized as an Object map (112 cues) or Array. */
+export function parseVoiceManifestCues(rawCues: any): VoiceCueItem[] {
+  if (!rawCues) return [];
+  const items: VoiceCueItem[] = [];
+  if (Array.isArray(rawCues)) {
+    for (const c of rawCues) {
+      if (!c) continue;
+      const id = String(c.id || String(c.file || '').replace(/\.mp3$/i, '')).trim();
+      if (!id) continue;
+      items.push({
+        id,
+        file: String(c.file || `${id}.mp3`),
+        label_cn: String(c.label_cn || c.name || id),
+        category: c.category ? String(c.category) : undefined,
+        tier: c.tier ? String(c.tier) : undefined,
+      });
+    }
+  } else if (typeof rawCues === 'object') {
+    for (const [key, val] of Object.entries(rawCues)) {
+      const c = val as any;
+      if (!c || typeof c !== 'object') continue;
+      const id = String(c.id || key).trim();
+      if (!id) continue;
+      items.push({
+        id,
+        file: String(c.file || `${id}.mp3`),
+        label_cn: String(c.label_cn || c.name || id),
+        category: c.category ? String(c.category) : undefined,
+        tier: c.tier ? String(c.tier) : undefined,
+      });
+    }
+  }
+  const tierRank = (t?: string) =>
+    t === 'T0' ? 0 : t === 'T1' ? 1 : t === 'T2' ? 2 : t === 'T3' ? 3 : 4;
+  items.sort((a, b) => tierRank(a.tier) - tierRank(b.tier) || a.label_cn.localeCompare(b.label_cn, 'zh-CN'));
+  return items;
+}
 
 let ruleUidSeq = 1;
 export function nextRuleId(prefix = 'r'): string {
@@ -690,12 +730,37 @@ export function clusterRuleStyles(rules: VisualFilterRule[]): StyleCluster[] {
   return Array.from(map.values()).sort((a, b) => b.ruleIds.length - a.ruleIds.length);
 }
 
-/** Applies global batch operations cleanly across all rules. */
+/** Applies global or scoped batch operations cleanly across Show/Minimal rules (never enlarges Hide). */
 export function applyGlobalOperation(
   rules: VisualFilterRule[],
   op:
     | { type: 'font_delta'; delta: number }
     | { type: 'box_preset'; preset: 'compact' | 'standard' | 'comfort_large' | 'elder_xl' }
+    | {
+        type: 'box_tune';
+        offset: number;
+        minFloor: number;
+        jackpotFloor: number;
+        category?: FilterCategoryId;
+        group?: string;
+      }
+    | { type: 'set_group_font_size'; group: string; fontSize: number }
+    | {
+        type: 'set_group_sound';
+        group: string;
+        alertSound?: FilterStyle['alertSound'];
+        customSound?: FilterStyle['customSound'];
+        disableDropSound?: boolean;
+      }
+    | {
+        type: 'batch_sound';
+        category?: FilterCategoryId;
+        target:
+          | { kind: 'voice'; voicePackId: string; cueFile?: string; volume: number }
+          | { kind: 'custom'; voiceFile: string; volume: number }
+          | { kind: 'builtin'; soundId: string; volume: number }
+          | { kind: 'mute' };
+      }
     | { type: 'beams'; enabled: boolean }
     | { type: 'icons'; enabled: boolean }
     | { type: 'sound_mode'; mode: 'voice' | 'builtin' | 'mute'; voicePackId?: string },
@@ -711,6 +776,59 @@ export function applyGlobalOperation(
       const floor = op.preset === 'elder_xl' ? 42 : op.preset === 'comfort_large' ? 36 : op.preset === 'compact' ? 24 : 28;
       const delta = op.preset === 'elder_xl' ? 8 : op.preset === 'comfort_large' ? 4 : op.preset === 'compact' ? -4 : 0;
       nextStyle.fontSize = Math.max(floor, Math.min(45, cur + delta));
+    } else if (op.type === 'box_tune') {
+      if (op.category && op.category !== 'all' && r.category !== op.category) return r;
+      if (op.group && r.group !== op.group) return r;
+      const cur = nextStyle.fontSize ?? 32;
+      const isJackpot = cur >= 40 || Boolean(nextStyle.playEffect?.enabled && !nextStyle.playEffect.temp);
+      let next = Math.max(18, Math.min(45, Math.round(cur + op.offset)));
+      next = Math.max(op.minFloor, next);
+      if (isJackpot) next = Math.max(op.jackpotFloor, next);
+      nextStyle.fontSize = Math.max(18, Math.min(45, next));
+    } else if (op.type === 'set_group_font_size') {
+      if (r.group !== op.group) return r;
+      nextStyle.fontSize = Math.max(18, Math.min(45, Math.round(op.fontSize)));
+    } else if (op.type === 'set_group_sound') {
+      if (r.group !== op.group) return r;
+      nextStyle.alertSound = op.alertSound ? { ...op.alertSound } : undefined;
+      nextStyle.customSound = op.customSound ? { ...op.customSound } : undefined;
+      nextStyle.disableDropSound = op.disableDropSound;
+    } else if (op.type === 'batch_sound') {
+      if (op.category && op.category !== 'all' && r.category !== op.category) return r;
+      if (op.target.kind === 'mute') {
+        if (nextStyle.alertSound) nextStyle.alertSound = { ...nextStyle.alertSound, enabled: false };
+        if (nextStyle.customSound) nextStyle.customSound = { ...nextStyle.customSound, enabled: false };
+      } else if (op.target.kind === 'builtin') {
+        nextStyle.alertSound = {
+          enabled: true,
+          id: op.target.soundId,
+          volume: Math.max(0, Math.min(300, Math.round(op.target.volume))),
+        };
+        if (nextStyle.customSound) nextStyle.customSound = { ...nextStyle.customSound, enabled: false };
+      } else if (op.target.kind === 'custom') {
+        nextStyle.customSound = {
+          enabled: true,
+          path: op.target.voiceFile,
+          volume: Math.max(0, Math.min(300, Math.round(op.target.volume))),
+          optional: true,
+        };
+        nextStyle.disableDropSound = true;
+        if (nextStyle.alertSound) nextStyle.alertSound = { ...nextStyle.alertSound, enabled: false };
+      } else if (op.target.kind === 'voice') {
+        const prevPath = nextStyle.customSound?.path || '';
+        const prevFile = prevPath.startsWith('PoE2Lab_Custom/')
+          ? ''
+          : prevPath.split(/[\\/]/).pop() || '';
+        const cueFile = op.target.cueFile || (prevFile.startsWith('poe2lab_') ? prevFile : pickDefaultVoiceCueForRule(r));
+        nextStyle.customSound = {
+          enabled: true,
+          path: `PoE2Lab_${op.target.voicePackId}/${cueFile}`,
+          volume: Math.max(0, Math.min(300, Math.round(op.target.volume))),
+          optional: true,
+        };
+        nextStyle.disableDropSound = true;
+        if (nextStyle.alertSound) nextStyle.alertSound = { ...nextStyle.alertSound, enabled: false };
+      }
     } else if (op.type === 'beams') {
       if (nextStyle.playEffect) {
         nextStyle.playEffect = { ...nextStyle.playEffect, enabled: op.enabled };
@@ -734,7 +852,10 @@ export function applyGlobalOperation(
         }
       } else if (op.mode === 'voice' && op.voicePackId) {
         if (nextStyle.customSound?.path) {
-          const baseFile = nextStyle.customSound.path.split(/[\\/]/).pop() || 'poe2lab_divine.mp3';
+          const isCustomLib = nextStyle.customSound.path.startsWith('PoE2Lab_Custom/');
+          const baseFile = isCustomLib
+            ? pickDefaultVoiceCueForRule(r)
+            : nextStyle.customSound.path.split(/[\\/]/).pop() || pickDefaultVoiceCueForRule(r);
           nextStyle.customSound = {
             ...nextStyle.customSound,
             enabled: true,

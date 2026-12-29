@@ -13,7 +13,7 @@ const SAMPLE_DROPS: Array<{ tierKey: string; label: string; isJackpot: boolean; 
   { tierKey: 'low_misc', label: '点金石 · 常规通货', isJackpot: false, isLow: true },
 ];
 
-function calcDisplayFontPx(
+function calcEffectivePoEFontSize(
   baseSize: number,
   boxPreset: BoxSizePreset,
   offset: number,
@@ -23,10 +23,15 @@ function calcDisplayFontPx(
 ): number {
   const delta =
     boxPreset === 'compact' ? -4 : boxPreset === 'comfort_large' ? 4 : boxPreset === 'elder_xl' ? 10 : 0;
-  const raw = Math.min(45, Math.max(boxPreset === 'elder_xl' ? 42 : 18, floor,
-    baseSize + delta + offset + (isJackpot ? jackpotBoost : 0)));
-  // Map PoE2 18..45 scale cleanly to desktop preview 11..21px
-  return Math.round(9 + ((raw - 18) / 27) * 12);
+  return Math.min(
+    45,
+    Math.max(boxPreset === 'elder_xl' ? 42 : 18, floor, baseSize + delta + offset + (isJackpot ? jackpotBoost : 0)),
+  );
+}
+
+function calcDisplayFontPx(effectiveSize: number): number {
+  // Map PoE2 18..45 scale cleanly to desktop preview 11..22px
+  return Math.round(9 + ((effectiveSize - 18) / 27) * 13);
 }
 
 export function LootGroundPreview({
@@ -64,7 +69,10 @@ export function LootGroundPreview({
             (iconStrategy === 'jackpot_only' && drop.isJackpot));
         const showBeam = spec.beam_mode === 'permanent' || spec.beam_mode === 'temp';
         const beamHex = POE_EFFECT_HEX[spec.beam_color] || '#e6b86a';
-        const fontPx = calcDisplayFontPx(spec.font_size, boxSize, fontOffset, drop.isJackpot, jackpotBoost, fontFloor);
+        const effectiveSize = calcEffectivePoEFontSize(spec.font_size, boxSize, fontOffset, drop.isJackpot, jackpotBoost, fontFloor);
+        const fontPx = calcDisplayFontPx(effectiveSize);
+        const padV = Math.max(2, Math.round((effectiveSize - 18) / 6) + 2);
+        const padH = Math.max(8, Math.round((effectiveSize - 18) / 2.2) + 8);
         const isSelected = selectedTierKey === drop.tierKey;
 
         return (
@@ -77,11 +85,12 @@ export function LootGroundPreview({
               borderColor: rgbaToCss(spec.border_color),
               backgroundColor: rgbaToCss(spec.bg_color),
               fontSize: `${fontPx}px`,
+              padding: `${padV}px ${padH}px`,
               cursor: onSelectTier ? 'pointer' : 'default',
               outline: isSelected ? '2px solid #f4d392' : 'none',
               outlineOffset: '3px',
             }}
-            title={`点击选中编辑档位：${drop.tierKey}`}
+            title={`点击选中编辑档位：${drop.tierKey}（掉落框 SetFontSize ${effectiveSize}）`}
           >
             {showBeam && (
               <span
@@ -100,6 +109,19 @@ export function LootGroundPreview({
               />
             )}
             <span>{drop.label}</span>
+            <span
+              class="tabular"
+              style={{
+                fontSize: '10px',
+                opacity: 0.72,
+                marginLeft: 4,
+                padding: '0 4px',
+                borderRadius: 4,
+                background: 'rgba(0,0,0,0.32)',
+              }}
+            >
+              {effectiveSize}号
+            </span>
           </div>
         );
       })}
