@@ -244,16 +244,17 @@ export function PricePopupOverlay() {
   const config = useOverlayConfig();
   const copy = copyAction(config);
   return config && <PricePopup configuredRealm={config.realm}
+    initialPinned={Boolean(config.popup_pinned)}
     priceKey={shortcut(config, 'price_check') || (copy === 'price' ? 'Ctrl+C' : '')}
     farmKey={shortcut(config, 'stash_scan') || (copy === 'farm' ? 'Ctrl+C' : '')} />;
 }
 
-function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }: {
-  configuredRealm: Realm; priceKey?: string; farmKey?: string;
+function PricePopup({ configuredRealm, initialPinned = false, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }: {
+  configuredRealm: Realm; initialPinned?: boolean; priceKey?: string; farmKey?: string;
 }) {
   const [realm, setRealm] = useState<Realm>(configuredRealm);
   const { market } = useRealmMarket(realm);
-  const [pinned, setPinned] = useState(false);
+  const [pinned, setPinned] = useState(initialPinned);
   const [autoQuery, setAutoQuery] = useState(true);
   const [statusOpt, setStatusOpt] = useState<'available' | 'securable' | 'online' | 'any'>(realm === 'cn' ? 'securable' : 'available');
   const [currencyIdx, setCurrencyIdx] = useState(0);
@@ -324,6 +325,10 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
     configRealmRef.current = configuredRealm;
     switchRealm(configuredRealm);
   }, [configuredRealm]);
+
+  useEffect(() => {
+    setPinned(initialPinned);
+  }, [initialPinned]);
 
   const unifiedMods: ModEntry[] = useMemo(() => (parsed ? buildUnifiedMods(parsed) : []), [parsed]);
 
@@ -618,20 +623,40 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
 
   function handleRowMouseMove(e: MouseEvent, row: any) {
     setHoveredRow(row);
-    const cardW = 348;
-    const cardH = 300;
+    const scale = Math.max(0.84, Math.min(1.56, Math.min(window.innerWidth / 520, window.innerHeight / 640)));
+    const cardW = Math.min(window.innerWidth - 16, Math.round(348 * scale));
+    const cardH = Math.min(window.innerHeight - 64, Math.round(300 * scale));
     const x = Math.min(window.innerWidth - cardW - 10, Math.max(8, e.clientX - cardW / 2));
     const preferAbove = e.clientY > cardH + 46;
     const y = preferAbove ? Math.max(36, e.clientY - cardH - 14) : Math.min(window.innerHeight - cardH - 42, e.clientY + 18);
     setHoverPos({ x, y });
   }
 
+  async function togglePinned() {
+    const next = !pinned;
+    setPinned(next);
+    const patch: Record<string, any> = { popup_pinned: next };
+    if (next) {
+      const pos = await api.getCurrentWindowOuterPos();
+      if (pos) {
+        patch.popup_x = pos.x;
+        patch.popup_y = pos.y;
+      }
+    }
+    try {
+      await api.updateConfig(patch);
+      flashToast(next ? '已钉住查价窗位置与尺寸' : '已取消钉住（恢复跟随光标 · 保留窗口尺寸）');
+    } catch {
+      flashToast(next ? '已钉住查价窗' : '已取消钉住');
+    }
+  }
+
   return (
     <div class={`hud-shell ${rarityShellClass(parsed?.rarity)}`}>
-      {/* Top compact draggable chrome bar (v2 exact 32px chrome) */}
+      {/* Top compact draggable chrome bar (v2 exact chrome, fluidly scaled) */}
       <header class="hud-bar" data-tauri-drag-region>
         <div class="hud-brand">
-          <svg class="hud-gem" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+          <svg class="hud-gem" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M8 1.5L14 8L8 14.5L2 8L8 1.5Z" stroke="currentColor" stroke-width="1.5" fill="rgba(216,168,90,0.18)" />
             <circle cx="8" cy="8" r="1.8" fill="currentColor" />
           </svg>
@@ -661,11 +686,8 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
           <button
             type="button"
             class={`hud-icon-btn ${pinned ? 'pinned' : ''}`}
-            title={pinned ? '已钉住浮窗' : '钉住浮窗'}
-            onClick={() => {
-              setPinned((p) => !p);
-              flashToast(!pinned ? '已钉住查价窗' : '已取消钉住');
-            }}
+            title={pinned ? '已钉住浮窗位置（点击恢复跟随光标）' : '钉住浮窗当前位置（下次查价原位弹出）'}
+            onClick={() => void togglePinned()}
           >
             📌
           </button>
@@ -884,8 +906,7 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
               >
                 <span class="qchip-lbl">品质≥</span>
                 <input
-                  class="qchip-num"
-                  style={{ width: 34 }}
+                  class="qchip-num qchip-num-sm"
                   value={qualityMin}
                   placeholder="20"
                   onInput={(e) => {
@@ -1221,7 +1242,7 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
                           <div class="hist-bar-track">
                             <div
                               class="hist-bar"
-                              style={{ height: `${Math.max(3, Math.round(((b.pct || 0) / 100) * 22))}px` }}
+                              style={{ height: `${Math.max(14, Math.min(100, Math.round(b.pct || 0)))}%` }}
                             />
                           </div>
                           <span class="hist-lbl">{String(b.label || '').replace(/\s+/g, '')}</span>
@@ -1444,6 +1465,21 @@ function PricePopup({ configuredRealm, priceKey = 'Ctrl+D', farmKey = 'Alt+V' }:
       )}
 
       {toastMsg && <div class="hud-toast" role="status">{toastMsg}</div>}
+
+      {/* Tactile bottom-right resize grip (auto-scales & remembers size; double-click resets default 520x640) */}
+      <div
+        class="hud-resize-grip"
+        title="拖拽调整窗口大小（按钮与字体自动缩放并记忆 · 双击恢复默认尺寸）"
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          void api.startCurrentWindowResize('SouthEast');
+        }}
+        onDblClick={(e) => {
+          e.preventDefault();
+          void api.resetPricePopupSize().then(() => flashToast('已恢复查价窗口默认尺寸 (520×640)'));
+        }}
+      />
     </div>
   );
 }

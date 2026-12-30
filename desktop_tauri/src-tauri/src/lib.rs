@@ -476,6 +476,17 @@ async fn show_price_popup_near_cursor(
 }
 
 #[tauri::command]
+async fn reset_price_popup_size(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let hk = state.hotkeys.clone();
+    tokio::task::spawn_blocking(move || hk.reset_price_popup_size(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn sync_ticker_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
     let hk = state.hotkeys.clone();
     tokio::task::spawn_blocking(move || hk.sync_ticker_from_config(&app))
@@ -663,7 +674,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(main_window::TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("PoE2 Lab · 流放实验室 3.2.7")
+        .tooltip("PoE2 Lab · 流放实验室 3.2.8")
         .on_menu_event(|app, event| {
             let st = app.state::<AppState>();
             match event.id.as_ref() {
@@ -762,6 +773,18 @@ pub fn run() {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     exit_desktop(window.app_handle());
+                }
+            } else if window.label() == "price_popup" && window.is_visible().unwrap_or(false) {
+                match event {
+                    tauri::WindowEvent::Resized(size) => {
+                        let st = window.app_handle().state::<AppState>();
+                        st.hotkeys.record_price_popup_bounds(None, Some((size.width, size.height)));
+                    }
+                    tauri::WindowEvent::Moved(pos) => {
+                        let st = window.app_handle().state::<AppState>();
+                        st.hotkeys.record_price_popup_bounds(Some((pos.x, pos.y)), None);
+                    }
+                    _ => {}
                 }
             }
         })
@@ -869,6 +892,7 @@ pub fn run() {
             position_overlay_window,
             get_last_price_check,
             show_price_popup_near_cursor,
+            reset_price_popup_size,
             sync_ticker_overlay,
             send_game_command,
             // Market, 4-Layer CN Pricing, Clipboard Parser & Trade2 Search
@@ -1189,7 +1213,8 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
     );
 
     // Check the packaged renderer, not just the size of the bundled catalog.
-    // A successful write can still leave low rolls uncoloured or flag a bonus.
+    // v3.2.8: CnZeroRenameV3 uses ValueOnly so native Fractured (破溃) gold / Desecrated / Crafted
+    // description text colours shine through while numeric values still highlight cleanly.
     {
         use poe2lab_engines::patch_engine::{get_patch_preset_config, patch_csd_content, PatchPresetBundle};
         let input = concat!(
@@ -1202,12 +1227,28 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         let (out, edits) = patch_csd_content("stat_descriptions.csd", input.as_bytes(), &cfg);
         let text = String::from_utf8_lossy(&out);
         let (again, extra) = patch_csd_content("stat_descriptions.csd", &out, &cfg);
-        let whole_lines = text.lines().filter(|s| s.contains("\"<rgb(") && s.contains("}}\"")).count();
+        let styled_values = text
+            .lines()
+            .filter(|s| s.contains("<rgb(") && s.contains("{{{0"))
+            .count();
+        let whole_lines = text
+            .lines()
+            .filter(|s| s.contains("\"<rgb(") && s.contains("}}\""))
+            .count();
+        let unwrapped_ok = text.contains("}}} [Accuracy|命中]值\"")
+            && text.contains("\"[Attributes|属性]需求降低 <rgb(")
+            && text.contains("}}%\" negate 1")
+            && text.contains("[Projectile|投射物]\"");
         push_check(
-            "gear_whole_line_and_reduced_requirements",
-            edits == 3 && whole_lines == 3 && !text.contains('☠') && text.contains("%}}\" negate 1")
-                && again == out && extra == 0,
-            format!("whole_lines={whole_lines}/3 repeat_edits={extra}"),
+            "gear_value_only_fractured_safe_and_reduced_requirements",
+            edits == 3
+                && styled_values == 3
+                && whole_lines == 0
+                && unwrapped_ok
+                && !text.contains('☠')
+                && again == out
+                && extra == 0,
+            format!("styled_values={styled_values}/3 whole_lines={whole_lines} repeat_edits={extra}"),
         );
     }
 

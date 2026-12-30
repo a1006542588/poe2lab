@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.2.7 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.2.8 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.2.7, hotfix_version=3.2.7)
+- downloads/desktop_manifest.json      (core_version=3.2.8, hotfix_version=3.2.8)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.2.7"
+APP_VERSION = "3.2.8"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.2.7 玩家高频体验升级：1) 游戏内字体大小实机安全缩放：支持国服/国际服全局 UI、装备悬浮卡、四倍仓字号与词缀行距四轴独立缩放及 4 档一键预设，纯数值写入 UISettings 绝不注册额外字体零闪退；2) 掉落物品框大小快捷与精细双调节：一键安装中心新增框体偏移/小件保底/大货放大滑块，过滤 Pro 新增「📐 掉落框大小」独立规划器与同组一键套用；3) 自定义掉落音效全面升级：修复过滤 Pro 全量 112 条女声加载与实时试听，新增本地 .mp3/.wav/.ogg 自定义音效导入库、试听、按分类批量改音，安装时自动同步部署至 PoE2Lab_Custom/ 目录。"
+    "v3.2.8 查价浮窗自适应缩放记忆 + 破溃词缀原色区分修复：1) 查价窗口全量自适应缩放：采用容器流体缩放体系，拖拽调整窗口尺寸时按钮、字体、输入框、词缀列表与 6 列挂单表整体等比缩放不裁切，右下角新增拖拽缩放手柄（双击复位默认 520×640）；2) 查价窗口尺寸与钉住位置持久记忆：自动防抖保存调整后的窗口宽高及钉住坐标，跨次查价与重启软件后保持原样；3) 修复补丁无法区分破溃（Fractured）词缀：装备词缀数值/徽章模式不再覆盖文字本体颜色，直接透出游戏原生破溃金色、亵渎绿色与工艺浅蓝，国服零改名查价版默认改用仅染数值保留破溃原色，同时修复 Alt 来源色嵌套标签并支持国服「破溃」剪贴板解析。"
 )
 
 

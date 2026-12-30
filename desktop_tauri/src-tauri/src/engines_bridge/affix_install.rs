@@ -29,9 +29,9 @@ pub(super) fn enabled(csd: &CsdPatchConfig) -> bool {
 pub(super) fn selection(csd: &CsdPatchConfig, alt: bool) -> String {
     let mode = match (csd.enable_gear_t1_t3, csd.mode) {
         (false, _) => "关闭",
-        (true, CsdColorMode::ValueOnly) => "仅染数值，不加徽章",
-        (true, CsdColorMode::LineOnly) => "整行染色，不加徽章",
-        (true, CsdColorMode::ColorAndTag) => "整行染色，高档加徽章",
+        (true, CsdColorMode::ValueOnly) => "仅染数值（保留破溃原色），不加徽章",
+        (true, CsdColorMode::LineOnly) => "整行染色（覆盖破溃原色），不加徽章",
+        (true, CsdColorMode::ColorAndTag) => "数值染色 + 高档徽章（保留破溃原色）",
     };
     format!(
         " 装备词缀：{mode}；自定义规则 {} 条；Alt 来源色{}。",
@@ -171,12 +171,12 @@ mod tests {
     fn selection_describes_the_effective_equipment_mode() {
         for preset in [PatchPresetBundle::StandardFull, PatchPresetBundle::Custom] {
             let cfg = cn_options(preset);
-            assert!(selection(&cfg, true).contains("整行染色，高档加徽章"));
+            assert!(selection(&cfg, true).contains("数值染色 + 高档徽章（保留破溃原色）"));
         }
         let mut cfg = cn_options(PatchPresetBundle::CnZeroRenameV3);
-        assert!(selection(&cfg, true).contains("整行染色，不加徽章"));
-        cfg.mode = CsdColorMode::ValueOnly;
-        assert!(selection(&cfg, false).contains("仅染数值，不加徽章"));
+        assert!(selection(&cfg, true).contains("仅染数值（保留破溃原色），不加徽章"));
+        cfg.mode = CsdColorMode::LineOnly;
+        assert!(selection(&cfg, false).contains("整行染色（覆盖破溃原色），不加徽章"));
         cfg.enable_gear_t1_t3 = false;
         assert!(selection(&cfg, false).contains("装备词缀：关闭"));
     }

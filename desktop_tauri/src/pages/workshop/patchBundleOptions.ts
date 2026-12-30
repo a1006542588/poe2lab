@@ -23,12 +23,13 @@ export const QOL_NINE_ITEMS = [
 type PatchPreset = 'standard_full' | 'cn_zero_rename_v3' | 'zh_only' | 'custom';
 export type CsdMode = 'value_only' | 'line_only' | 'color_and_tag';
 
-// CN suppresses badges, not colour. Preserve explicit numbers-only choices,
-// including the old desktop app's color_only spelling, without mutating the draft.
+// CN suppresses badges and defaults to ValueOnly so PoE2's native Fractured (破溃)
+// gold colour stays visibly distinct. Preserve explicit LineOnly / ValueOnly choices
+// without mutating the draft.
 function resolveCsdMode(mode: unknown, preset: PatchPreset): CsdMode {
   if (preset === 'zh_only') return 'value_only';
   if (mode === 'line_only') return 'line_only';
-  if (mode === 'color_and_tag') return preset === 'cn_zero_rename_v3' ? 'line_only' : 'color_and_tag';
+  if (mode === 'color_and_tag') return preset === 'cn_zero_rename_v3' ? 'value_only' : 'color_and_tag';
   return 'value_only';
 }
 

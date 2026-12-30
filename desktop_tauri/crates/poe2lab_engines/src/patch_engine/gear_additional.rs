@@ -165,14 +165,16 @@ mod tests {
             let text = std::str::from_utf8(&out).unwrap();
             assert!(text.contains(" 1\n # \"{0:+d} Energy Shield\""));
             assert!(text.contains(" 5\n 91|# \"<nemesismod>"));
-            if mode == CsdColorMode::ValueOnly {
-                assert!(text.contains("<nemesismod>{{{0:+d}}} [EnergyShield|能量护盾]上限"));
-                assert!(text.contains(" 1|47 \"<rgb(150,211,255)>{{{0:+d}}} [EnergyShield|能量护盾]上限\""));
-                assert!(text.contains(" # # \"附加 <rgb(255,138,98)>{{{0}}} - <rgb(255,138,98)>{{{1}}} [Fire|火焰]伤害\""));
-            } else {
+            if mode == CsdColorMode::LineOnly {
                 assert!(text.contains("<nemesismod>{{{0:+d} [EnergyShield|能量护盾]上限}}"));
                 assert!(text.contains(" 1|47 \"<rgb(150,211,255)>{{{0:+d} [EnergyShield|能量护盾]上限}}\""));
                 assert!(text.contains(" # # \"<rgb(255,138,98)>{{附加 {0} - {1} [Fire|火焰]伤害}}\""));
+            } else {
+                // ValueOnly and ColorAndTag leave description text unwrapped so PoE2 native
+                // Fractured (破溃) gold color shows through automatically!
+                assert!(text.contains("<nemesismod>{{{0:+d}}} [EnergyShield|能量护盾]上限"));
+                assert!(text.contains(" 1|47 \"<rgb(150,211,255)>{{{0:+d}}} [EnergyShield|能量护盾]上限\""));
+                assert!(text.contains(" # # \"附加 <rgb(255,138,98)>{{{0}}} - <rgb(255,138,98)>{{{1}}} [Fire|火焰]伤害\""));
             }
             assert!(text.contains(" #|0 \"{0:+d} [EnergyShield|能量护盾]上限\""));
             assert!(text.contains(" 4\n 900|# \""));

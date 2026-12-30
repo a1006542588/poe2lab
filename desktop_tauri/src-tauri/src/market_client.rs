@@ -1100,7 +1100,7 @@ fn clipboard_mod_kind(label: &str) -> Option<&'static str> {
         ("implicit", &["implicit", "基底", "固定", "固有"][..]),
         ("enchant", &["enchant", "附魔"][..]),
         ("rune", &["rune", "augment modifier", "augmented", "符文", "增幅"][..]),
-        ("fractured", &["fractured", "破裂", "破碎", "分裂"][..]),
+        ("fractured", &["fractured", "破溃", "破裂", "破碎", "分裂"][..]),
         ("desecrated", &["desecrated", "亵渎", "褻瀆", "渎灵", "瀆靈"][..]),
         ("crafted", &["crafted", "工艺", "工藝"][..]),
     ] {
@@ -1304,14 +1304,14 @@ pub fn parse_item_clipboard(raw_text: &str) -> ParsedClipboardItem {
     )).unwrap());
     static TAG: Lazy<Regex> = Lazy::new(|| Regex::new(concat!(
         r"(?i)[(（]\s*(implicit|fractured|enchant(?:ment)?|desecrated|rune|crafted|augmented|",
-        r"(?:基底|固定|固有)(?:词缀|詞綴)?|破裂|破碎|分裂的?|附魔|亵渎|褻瀆|渎灵|瀆靈|符文|工艺的?|工藝的?|增幅器?)\s*[)）]"
+        r"(?:基底|固定|固有)(?:词缀|詞綴)?|破溃的?|破裂|破碎|分裂的?|附魔|亵渎|褻瀆|渎灵|瀆靈|符文|工艺的?|工藝的?|增幅器?)\s*[)）]"
     )).unwrap());
     static META: Lazy<Regex> = Lazy::new(|| Regex::new(concat!(
         r"(?i)^(?:right[ -]click|shift[ -]click|place (?:into|in)|can be used|socket into|insert into|travel to|",
         r"requires?\s|consumes? [0-9]+ of |currently has |recovers? [0-9]+ .* over |lasts [0-9]+ |",
         r"右键|点击右键|按住|放入|放置于|可以在|可于|插入|镶嵌至|需要\s*(?:等级|力量|敏捷|智慧)|",
         r"(?:mirrored|fractured item|synthesised item|sanctified|split|unmodifiable|desecrated|",
-        r"已镜像|已复制|已分裂|已破裂|已圣化|已亵渎|不可更动|已合成|已污染)$)"
+        r"已镜像|已复制|已分裂|已破溃|破溃物品|已破裂|已圣化|已亵渎|不可更动|已合成|已污染)$)"
     )).unwrap());
     static SKILL: Lazy<Regex> = Lazy::new(|| Regex::new(
         r"(?i)^(?:grants? skills?|赋予技能|给予技能|获得技能|技能说明|skill description)\s*[:：]"

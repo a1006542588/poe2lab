@@ -189,9 +189,12 @@ export function GamePreviewCanvas({
       color: string,
       badge: string,
       altTag?: { label: string; color: string },
+      nativeBaseColor = '#95B5FF',
     ) => {
-      const lineCol = !gearTint ? '#8899FF' : csdMode === 'value_only' ? '#95B5FF' : color;
-      const numCol = !gearTint ? '#8899FF' : color;
+      // Only explicit `line_only` overwrites PoE2's native mod line colour (blue explicit /
+      // gold Fractured 破溃). `value_only` and `color_and_tag` keep native text colour intact!
+      const lineCol = !gearTint ? nativeBaseColor : csdMode === 'line_only' ? color : nativeBaseColor;
+      const numCol = !gearTint ? nativeBaseColor : color;
       return (
         <div class="ps-tooltip-mod" style={{ color: lineCol }}>
           {altOn && altTag && (
@@ -260,10 +263,11 @@ export function GamePreviewCanvas({
               <div style={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>物品等级：82 · 品质 +20%</div>
             </div>
             <div class="ps-tooltip-body">
-              {renderModLine('移动速度提高 ', '35%', '', colTop, '★T1·', affixLegend[0])}
-              {renderModLine('物理伤害提高 ', '176%', '', colMid, '◆T2·', affixLegend[0])}
-              {renderModLine('所有投射物技能等级 ', '+4', '', colTop, '★T1·', affixLegend[1])}
-              {renderModLine('攻击速度提高 ', '24%', '', colLow, '◆T3·', affixLegend[1])}
+              {renderModLine('破溃锁词 · ', '+185', ' 生命上限', colMid, '[高生命] ', affixLegend[3], '#D2B37A')}
+              {renderModLine('移动速度提高 ', '35%', '', colTop, '[顶移速] ', affixLegend[0])}
+              {renderModLine('物理伤害提高 ', '176%', '', colMid, '[高物伤] ', affixLegend[0])}
+              {renderModLine('所有投射物技能等级 ', '+4', '', colTop, '[顶投射级] ', affixLegend[1])}
+              {renderModLine('攻击速度提高 ', '24%', '', colLow, '[优攻速] ', affixLegend[1])}
               {customPreview.map((r, i) => {
                 const c = r.color_hex || '#E6B86A';
                 const badge = csdMode === 'color_and_tag' ? r.badge || '' : '';

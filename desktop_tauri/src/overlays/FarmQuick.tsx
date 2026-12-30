@@ -94,9 +94,9 @@ export function FarmQuick({ realm, text, quick }: { realm: Realm; text: string; 
             {q.name} · {calc.price !== q.unit_ex ? `手动修改 · 原价 ${amount(q.unit_ex)}` : `${farmSource(q.source)} · ${q.reason}`}
             {q.unit_ex != null && ` · ${draft.preview.updated_at}`}
           </div>
-          <label class="qchip">数量 <input class="qchip-num farm-count" inputMode="numeric" style={{ width: 50 }}
+          <label class="qchip">数量 <input class="qchip-num farm-count" inputMode="numeric" style={{ width: '4.2em' }}
             disabled={busy} value={row.quantity} onInput={e => edit({ quantity: e.currentTarget.value })} /></label>
-          <label class="qchip">单价 E <input class="qchip-num farm-unit" inputMode="decimal" style={{ width: 78 }}
+          <label class="qchip">单价 E <input class="qchip-num farm-unit" inputMode="decimal" style={{ width: '6.4em' }}
             disabled={busy} placeholder="可手填" value={row.price} onInput={e => edit({ price: e.currentTarget.value })} /></label>
           <button type="button" class="hud-btn hud-btn-gold farm-confirm" disabled={busy || !calc.valid} onClick={commit}>
             {!calc.valid ? '请核对输入' : calc.total == null ? '确认记为待估' : `确认入账 ${amount(calc.total)}`}

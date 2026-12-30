@@ -2,15 +2,15 @@
 //! Tauri v2 Multi-Window Overlay Manager (6 overlays), Click-Through Win32 Styling,
 //! Golden-Eye-Band Popup Positioning, and Compliant Single-Action Game Command Sender.
 
-use crate::config::{find_resource_file, ConfigStore};
+use crate::config::{find_resource_file, AppConfig, ConfigStore};
 use crate::main_window;
 use libloading::{Library, Symbol};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 mod foreground;
@@ -393,10 +393,22 @@ pub(crate) fn hotkey_self_check() -> bool {
 // Pure Math: Golden-Eye-Band Popup Positioning (Never Clips Off Bottom!)
 // ============================================================================
 
+pub const DEFAULT_PRICE_POPUP_WIDTH: i32 = 520;
+pub const DEFAULT_PRICE_POPUP_HEIGHT: i32 = 640;
+pub const MIN_PRICE_POPUP_WIDTH: i32 = 340;
+pub const MIN_PRICE_POPUP_HEIGHT: i32 = 340;
+
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// Computes smart `(x, y, clamped_w, clamped_h)` for `price_popup`:
 /// - Horizontally placed adjacent to cursor (right if room, else left) so item tooltip isn't covered.
-/// - Vertically anchored in the upper-middle golden eye band (<=18%–28% from top) and clamped to <=84%
-///   of monitor work area height so the bottom price section NEVER clips off screen!
+/// - Vertically anchored in the upper-middle golden eye band (<=18%–28% from top) and clamped to
+///   monitor work area so the bottom price section NEVER clips off screen!
 pub fn compute_golden_eye_band_pos(
     mx: i32,
     my: i32,
@@ -414,10 +426,10 @@ pub fn compute_golden_eye_band_pos(
     let bottom_pad = ((work_h as f64) * 0.05).round() as i32;
     let bottom_pad = bottom_pad.max(28);
 
-    let max_w = (((work_w as f64) * 0.48) as i32).min(work_w - 32).max(400);
-    let max_h = (((work_h as f64) * 0.84) as i32).min(work_h - 44).max(420);
-    let w = req_w.clamp(380, max_w);
-    let h = req_h.clamp(380, max_h);
+    let max_w = (((work_w as f64) * 0.85) as i32).min(work_w - 24).max(400);
+    let max_h = (((work_h as f64) * 0.94) as i32).min(work_h - 32).max(420);
+    let w = req_w.clamp(MIN_PRICE_POPUP_WIDTH, max_w);
+    let h = req_h.clamp(MIN_PRICE_POPUP_HEIGHT, max_h);
 
     let px = if mx + 24 + w <= work_right - margin {
         mx + 24
@@ -440,6 +452,48 @@ pub fn compute_golden_eye_band_pos(
     }
 
     (px, py, w, h)
+}
+
+/// Resolves the target `(x, y, w, h)` for `price_popup` honoring saved user width/height
+/// and (when pinned) saved screen position clamped safely to the monitor work area.
+pub fn resolve_price_popup_geometry(
+    cfg: &AppConfig,
+    mx: i32,
+    my: i32,
+    work_left: i32,
+    work_top: i32,
+    work_right: i32,
+    work_bottom: i32,
+) -> (i32, i32, i32, i32) {
+    let req_w = if cfg.popup_width >= MIN_PRICE_POPUP_WIDTH as u32 {
+        cfg.popup_width as i32
+    } else {
+        DEFAULT_PRICE_POPUP_WIDTH
+    };
+    let req_h = if cfg.popup_height >= MIN_PRICE_POPUP_HEIGHT as u32 {
+        cfg.popup_height as i32
+    } else {
+        DEFAULT_PRICE_POPUP_HEIGHT
+    };
+
+    if cfg.popup_pinned {
+        if let (Some(sx), Some(sy)) = (cfg.popup_x, cfg.popup_y) {
+            let work_w = (work_right - work_left).max(640);
+            let work_h = (work_bottom - work_top).max(480);
+            let margin = 8;
+            let max_w = (((work_w as f64) * 0.90) as i32).min(work_w - margin * 2).max(400);
+            let max_h = (((work_h as f64) * 0.95) as i32).min(work_h - margin * 2).max(420);
+            let w = req_w.clamp(MIN_PRICE_POPUP_WIDTH, max_w);
+            let h = req_h.clamp(MIN_PRICE_POPUP_HEIGHT, max_h);
+            let max_x = (work_right - w - margin).max(work_left + margin);
+            let max_y = (work_bottom - h - margin).max(work_top + margin);
+            let x = sx.clamp(work_left + margin, max_x);
+            let y = sy.clamp(work_top + margin, max_y);
+            return (x, y, w, h);
+        }
+    }
+
+    compute_golden_eye_band_pos(mx, my, req_w, req_h, work_left, work_top, work_right, work_bottom)
 }
 
 // ============================================================================
@@ -758,6 +812,12 @@ pub struct HotkeyOverlayManager {
     /// Cached list of own window HWNDs so `is_own_window_foreground` does ZERO main-thread IPC.
     own_hwnds: Arc<RwLock<HashMap<usize, u32>>>,
     route: Arc<routing::State>,
+    /// Suppresses persisting programmatic `SetWindowPos` geometry changes as user-chosen bounds.
+    last_popup_programmatic_ms: Arc<AtomicU64>,
+    /// Monotonic token for debouncing disk flushes while dragging/resizing `price_popup`.
+    popup_save_seq: Arc<AtomicU64>,
+    /// Latest user-adjusted `(x, y, w, h)` waiting to be flushed to `config.json`.
+    pending_popup_bounds: Arc<Mutex<(Option<(i32, i32)>, Option<(u32, u32)>)>>,
 }
 
 impl HotkeyOverlayManager {
@@ -772,7 +832,106 @@ impl HotkeyOverlayManager {
             overlay_op_lock: Arc::new(Mutex::new(())),
             own_hwnds: Arc::new(RwLock::new(HashMap::new())),
             route: Arc::default(),
+            last_popup_programmatic_ms: Arc::new(AtomicU64::new(0)),
+            popup_save_seq: Arc::new(AtomicU64::new(0)),
+            pending_popup_bounds: Arc::new(Mutex::new((None, None))),
         }
+    }
+
+    fn mark_popup_programmatic(&self) {
+        self.last_popup_programmatic_ms
+            .store(now_millis(), Ordering::Release);
+    }
+
+    /// Records a user resize or drag on `price_popup` and debounces persistence to `config.json`
+    /// so dragging borders smoothly at 60 Hz never thrashes disk I/O.
+    pub fn record_price_popup_bounds(&self, pos: Option<(i32, i32)>, size: Option<(u32, u32)>) {
+        // Ignore events triggered immediately by our own `SetWindowPos` call.
+        let since = now_millis().saturating_sub(self.last_popup_programmatic_ms.load(Ordering::Acquire));
+        if since < 240 {
+            return;
+        }
+        let valid_size = size.filter(|&(w, h)| {
+            w >= MIN_PRICE_POPUP_WIDTH as u32 && h >= MIN_PRICE_POPUP_HEIGHT as u32 && w <= 2400 && h <= 1800
+        });
+        if pos.is_none() && valid_size.is_none() {
+            return;
+        }
+        {
+            let mut pending = self.pending_popup_bounds.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(p) = pos {
+                pending.0 = Some(p);
+            }
+            if let Some(s) = valid_size {
+                pending.1 = Some(s);
+            }
+        }
+        let seq = self.popup_save_seq.fetch_add(1, Ordering::AcqRel) + 1;
+        let cfg = self.cfg.clone();
+        let save_seq = self.popup_save_seq.clone();
+        let pending_bounds = self.pending_popup_bounds.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(260));
+            if save_seq.load(Ordering::Acquire) != seq {
+                return;
+            }
+            let (p, s) = {
+                let mut g = pending_bounds.lock().unwrap_or_else(|e| e.into_inner());
+                (g.0.take(), g.1.take())
+            };
+            if p.is_none() && s.is_none() {
+                return;
+            }
+            let _ = cfg.update_fn(|c| {
+                if let Some((x, y)) = p {
+                    c.popup_x = Some(x);
+                    c.popup_y = Some(y);
+                }
+                if let Some((w, h)) = s {
+                    c.popup_width = w;
+                    c.popup_height = h;
+                }
+            });
+        });
+    }
+
+    pub fn reset_price_popup_size(&self, app: &AppHandle) -> Result<Value, String> {
+        let updated = self.cfg.update_fn(|c| {
+            c.popup_width = 0;
+            c.popup_height = 0;
+        })?;
+        let _ = app.emit("config-updated", &updated);
+        if let Some(win) = app.get_webview_window("price_popup") {
+            let cur_pos = win.outer_position().ok();
+            let (mx, my) = cur_pos
+                .map(|p| (p.x, p.y))
+                .unwrap_or_else(win32::get_cursor_pos);
+            let (wl, wt, wr, wb) = win32::get_monitor_work_area(mx, my);
+            let (px, py, pw, ph) = if updated.popup_pinned {
+                resolve_price_popup_geometry(&updated, mx, my, wl, wt, wr, wb)
+            } else {
+                let x = cur_pos
+                    .map(|p| p.x.clamp(wl + 8, (wr - DEFAULT_PRICE_POPUP_WIDTH - 8).max(wl + 8)))
+                    .unwrap_or(wl + 60);
+                let y = cur_pos
+                    .map(|p| p.y.clamp(wt + 8, (wb - DEFAULT_PRICE_POPUP_HEIGHT - 8).max(wt + 8)))
+                    .unwrap_or(wt + 60);
+                (x, y, DEFAULT_PRICE_POPUP_WIDTH, DEFAULT_PRICE_POPUP_HEIGHT)
+            };
+            self.mark_popup_programmatic();
+            self.position_overlay(
+                app,
+                "price_popup",
+                px,
+                py,
+                Some(pw),
+                Some(ph),
+                Some(updated.popup_opacity),
+                Some(false),
+            )?;
+            return Ok(json!({ "ok": true, "width": pw, "height": ph, "x": px, "y": py }));
+        }
+        Ok(json!({ "ok": true, "width": DEFAULT_PRICE_POPUP_WIDTH, "height": DEFAULT_PRICE_POPUP_HEIGHT }))
     }
 
     fn apply_exstyle_async(
@@ -1013,15 +1172,30 @@ impl HotkeyOverlayManager {
             return Ok(existing);
         }
         let url = WebviewUrl::App(format!("index.html?window={label}").into());
-        let win = WebviewWindowBuilder::new(app, label, url)
+        let mut init_w = spec.width;
+        let mut init_h = spec.height;
+        if label == "price_popup" {
+            let c = self.cfg.get();
+            if c.popup_width >= MIN_PRICE_POPUP_WIDTH as u32 {
+                init_w = c.popup_width as f64;
+            }
+            if c.popup_height >= MIN_PRICE_POPUP_HEIGHT as u32 {
+                init_h = c.popup_height as f64;
+            }
+        }
+        let mut builder = WebviewWindowBuilder::new(app, label, url)
             .title(spec.title)
-            .inner_size(spec.width, spec.height)
+            .inner_size(init_w, init_h)
             .transparent(spec.transparent)
             .decorations(spec.decorations)
             .resizable(spec.resizable)
             .always_on_top(true)
             .skip_taskbar(true)
-            .visible(false)
+            .visible(false);
+        if label == "price_popup" {
+            builder = builder.min_inner_size(MIN_PRICE_POPUP_WIDTH as f64, MIN_PRICE_POPUP_HEIGHT as f64);
+        }
+        let win = builder
             .build()
             .map_err(|e| format!("create overlay `{label}` failed: {e}"))?;
 
@@ -1046,6 +1220,22 @@ impl HotkeyOverlayManager {
         if label == "main" {
             main_window::show(app, focus)?;
             return Ok(json!({ "ok": true, "label": label, "visible": true }));
+        }
+        if label == "price_popup" {
+            let existing_vis = app
+                .get_webview_window("price_popup")
+                .and_then(|w| w.is_visible().ok())
+                .unwrap_or(false);
+            if !existing_vis {
+                let res = self.show_price_popup_near_cursor(app, None, None)?;
+                if focus {
+                    if let Some(win) = app.get_webview_window("price_popup") {
+                        let _ = win.set_focus();
+                    }
+                }
+                self.sync_own_windows(app);
+                return Ok(json!({ "ok": true, "label": label, "visible": true, "bounds": res }));
+            }
         }
         let win = self.ensure_overlay_window(app, label)?;
         let _ = win.show();
@@ -1144,20 +1334,31 @@ impl HotkeyOverlayManager {
         Ok(json!({ "ok": true, "label": label, "x": x, "y": y }))
     }
 
-    /// Shows `price_popup` in the golden-eye-band near `(cursor_x, cursor_y)` so it never clips off bottom.
+    /// Shows `price_popup` using the user's remembered window size (and saved position when pinned),
+    /// otherwise placing it in the golden-eye-band near `(cursor_x, cursor_y)` so it never clips off bottom.
     pub fn show_price_popup_near_cursor(
         &self,
         app: &AppHandle,
         cursor_x: Option<i32>,
         cursor_y: Option<i32>,
     ) -> Result<Value, String> {
+        let cfg = self.cfg.get();
         let (mx, my) = match (cursor_x, cursor_y) {
             (Some(x), Some(y)) => (x, y),
             _ => win32::get_cursor_pos(),
         };
-        let (wl, wt, wr, wb) = win32::get_monitor_work_area(mx, my);
-        let (px, py, pw, ph) = compute_golden_eye_band_pos(mx, my, 520, 640, wl, wt, wr, wb);
-        let opacity = self.cfg.get().popup_opacity;
+        let (anchor_x, anchor_y) = if cfg.popup_pinned {
+            match (cfg.popup_x, cfg.popup_y) {
+                (Some(sx), Some(sy)) => (sx, sy),
+                _ => (mx, my),
+            }
+        } else {
+            (mx, my)
+        };
+        let (wl, wt, wr, wb) = win32::get_monitor_work_area(anchor_x, anchor_y);
+        let (px, py, pw, ph) = resolve_price_popup_geometry(&cfg, mx, my, wl, wt, wr, wb);
+        let opacity = cfg.popup_opacity;
+        self.mark_popup_programmatic();
         self.position_overlay(
             app,
             "price_popup",
@@ -1276,6 +1477,42 @@ mod tests {
         assert!(py >= 16);
         assert!(py + ph <= 1040 - 28);
         assert!(py <= 220);
+    }
+
+    #[test]
+    fn price_popup_remembers_resized_dimensions_and_pinned_position() {
+        let mut cfg = AppConfig::default();
+        // Default falls back to 520x640
+        let (_, _, w0, h0) = resolve_price_popup_geometry(&cfg, 600, 400, 0, 0, 1920, 1040);
+        assert_eq!((w0, h0), (520, 640));
+
+        // Remembered resized dimensions persist across cursor-follow opens
+        cfg.popup_width = 760;
+        cfg.popup_height = 880;
+        let (x1, y1, w1, h1) = resolve_price_popup_geometry(&cfg, 400, 500, 0, 0, 1920, 1040);
+        assert_eq!((w1, h1), (760, 880));
+        assert!(x1 + w1 <= 1920 - 12);
+        assert!(y1 + h1 <= 1040 - 28);
+
+        // Remembered size clamps cleanly on smaller displays
+        let (_, _, w_sm, h_sm) = resolve_price_popup_geometry(&cfg, 300, 300, 0, 0, 1280, 720);
+        assert!(w_sm <= 1280 - 24);
+        assert!(h_sm <= 720 - 32);
+
+        // Pinned mode keeps saved coordinates clamped inside monitor work area
+        cfg.popup_pinned = true;
+        cfg.popup_x = Some(120);
+        cfg.popup_y = Some(90);
+        let (xp, yp, wp, hp) = resolve_price_popup_geometry(&cfg, 1600, 900, 0, 0, 1920, 1040);
+        assert_eq!((xp, yp, wp, hp), (120, 90, 760, 880));
+
+        // Pinned off-screen coordinate (e.g. disconnected monitor) clamps safely onto work area
+        cfg.popup_x = Some(3200);
+        cfg.popup_y = Some(2200);
+        let (xc, yc, wc, hc) = resolve_price_popup_geometry(&cfg, 500, 500, 0, 0, 1920, 1040);
+        assert!(xc + wc <= 1920 - 8);
+        assert!(yc + hc <= 1040 - 8);
+        assert!(xc >= 8 && yc >= 8);
     }
 
     #[test]

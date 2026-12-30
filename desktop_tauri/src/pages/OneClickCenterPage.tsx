@@ -116,7 +116,9 @@ export function OneClickCenterPage() {
 
   const fullOptions = patchBundleOptions(savedPpo, patchPreset === 'cn_zero_rename_v3' ? 'cn_zero_rename_v3' : patchPreset === 'custom' ? 'custom' : 'standard_full');
   const gearSummary = !fullOptions.include_gear_t1_t3 ? '装备词缀染色已关闭'
-    : fullOptions.csd_mode === 'value_only' ? '装备词缀仅染数值' : '装备词缀按类别整行染色';
+    : fullOptions.csd_mode === 'value_only' ? '装备词缀仅染数值（保留破溃原色）'
+    : fullOptions.csd_mode === 'color_and_tag' ? '装备词缀数值+徽章（保留破溃原色）'
+    : '装备词缀按类别整行染色';
   const runeSummary = !fullOptions.include_expedition_runes ? '航海符文本次跳过'
     : `航海符文：${fullOptions.expedition_rune_style === 'classic_overlay' ? '原版符文' : '精绘徽记'} + 中文`;
   const effectiveZh = realm === 'global' && enableZhPatch;

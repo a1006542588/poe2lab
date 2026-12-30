@@ -66,11 +66,11 @@ test('sailing runes use their own saved switch and artwork, independent of price
   assert.equal(patchBundleOptions({ include_expedition_runes: true }, 'zh_only').include_expedition_runes, false);
 });
 
-test('gear tint defaults to full lines and respects explicit numeric or badge-free modes', () => {
+test('gear tint defaults to Fractured-safe numeric colouring and respects explicit modes', () => {
   for (const preset of ['custom', 'standard_full', 'cn_zero_rename_v3']) {
     const defaults = patchBundleOptions({}, preset);
     assert.equal(defaults.include_gear_t1_t3, true);
-    assert.equal(defaults.csd_mode, preset === 'cn_zero_rename_v3' ? 'line_only' : 'color_and_tag');
+    assert.equal(defaults.csd_mode, preset === 'cn_zero_rename_v3' ? 'value_only' : 'color_and_tag');
     for (const mode of ['value_only', 'line_only', 'color_only']) {
       const expected = mode === 'color_only' ? 'value_only' : mode;
       assert.equal(patchBundleOptions({ csd_config: { mode } }, preset).csd_mode, expected);
@@ -79,11 +79,11 @@ test('gear tint defaults to full lines and respects explicit numeric or badge-fr
   }
 });
 
-test('CN only suppresses badges; pure translation requests no affix edits and neither changes the draft', () => {
+test('CN suppresses badges with Fractured-safe value_only; pure translation requests no affix edits and neither changes the draft', () => {
   const draft = { ...profile, include_gear_t1_t3: true, include_alt_colors: true, csd_mode: 'color_and_tag' };
   const original = structuredClone(draft);
   const cn = patchBundleOptions(draft, 'cn_zero_rename_v3');
-  assert.equal(cn.csd_mode, 'line_only');
+  assert.equal(cn.csd_mode, 'value_only');
   assert.equal(cn.include_gear_t1_t3 && cn.include_alt_colors, true);
   assert.equal(cn.custom_affix_rules.length, 1);
   const zh = patchBundleOptions(draft, 'zh_only');
@@ -138,7 +138,7 @@ test('one-click analysis, preview and approval submit the same options to the br
     ['global', 'custom', { ...profile, include_global_zh: true, expedition_rune_style: 'classic_overlay' }, 'color_and_tag', true, true],
     ['global', 'zh_only', { ...profile, include_global_zh: true, apply_functional_patch: false }, 'color_and_tag', true, false],
     ['global', 'custom', { ...profile, include_global_zh: false, apply_functional_patch: true }, 'color_and_tag', false, true],
-    ['cn', 'cn_zero_rename_v3', { ...profile, cn_zero_rename_v3: true, include_gear_t1_t3: true, include_expedition_runes: false }, 'line_only', false, true],
+    ['cn', 'cn_zero_rename_v3', { ...profile, cn_zero_rename_v3: true, include_gear_t1_t3: true, include_expedition_runes: false }, 'value_only', false, true],
     ['cn', 'custom', { include_gear_t1_t3: true, csd_mode: 'color_only' }, 'value_only', false, true],
   ]) {
     config.realm = realm;

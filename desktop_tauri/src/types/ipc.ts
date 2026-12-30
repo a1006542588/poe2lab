@@ -129,6 +129,11 @@ export interface AppConfig {
   popup_mode: boolean;
   popup_opacity: number;
   popup_auto_hide: boolean;
+  popup_width?: number;
+  popup_height?: number;
+  popup_pinned?: boolean;
+  popup_x?: number | null;
+  popup_y?: number | null;
   hud_visible: boolean;
   hud_locked: boolean;
   hud_opacity: number;

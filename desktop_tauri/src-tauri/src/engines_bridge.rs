@@ -2004,7 +2004,7 @@ fn enforce_preset(cfg: &mut PatchBundleConfig, preset: PatchPresetBundle, realm:
             cfg.apply_price_labels = false;
             cfg.cn_zero_rename_v3 = true;
             if cfg.csd_config.mode == CsdColorMode::ColorAndTag {
-                cfg.csd_config.mode = CsdColorMode::LineOnly;
+                cfg.csd_config.mode = CsdColorMode::ValueOnly;
             }
         }
         PatchPresetBundle::Custom if realm == "cn" => cfg.apply_zh_translation = false,
@@ -4828,7 +4828,7 @@ mod tests {
             assert!(setup(Custom, on.clone(), disabled).enable_gear_t1_t3);
         }
         let cn = setup(CnZeroRenameV3, on.clone(), legacy.clone());
-        assert!(cn.enable_gear_t1_t3 && cn.mode == CsdColorMode::LineOnly);
+        assert!(cn.enable_gear_t1_t3 && cn.mode == CsdColorMode::ValueOnly);
         for preset in [Custom, CnZeroRenameV3, StandardFull] {
             for (value, mode) in [("value_only", CsdColorMode::ValueOnly), ("color_only", CsdColorMode::ValueOnly),
                 ("line_only", CsdColorMode::LineOnly)] {

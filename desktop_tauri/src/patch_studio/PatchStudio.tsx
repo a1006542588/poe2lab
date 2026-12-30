@@ -236,7 +236,7 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
           cn_zero_rename_v3: true,
           include_gear_t1_t3: true,
           include_alt_colors: true,
-          csd_mode: 'line_only',
+          csd_mode: 'value_only',
           apply_tablet_isolation: true,
           tablet_isolated_mode: true,
           apply_icon_overhaul: true,

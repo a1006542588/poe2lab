@@ -257,7 +257,10 @@ fn colour_and_badge_roundtrip_keeps_the_crafted_rarity_trade_id_and_roll() {
         let line = std::str::from_utf8(&result).unwrap().split('"').nth(1).unwrap()
             .replace("{0}", "16(15—18)").replace("{{", "{").replace("}}", "}");
         assert_eq!(line.contains("[高稀有]"), preset == PatchPresetBundle::StandardFull);
-        assert!(line.contains("<rgb(80,220,255)>{[ItemRarity|物品稀有度]提高 16(15—18)%}"), "{line}");
+        // Only the numeric placeholder (and optional badge) is wrapped in colour markup so
+        // PoE2's native Fractured (破溃) / Desecrated / Crafted line colour remains visible!
+        assert!(line.contains("[ItemRarity|物品稀有度]提高 <rgb(80,220,255)>{16(15—18)}%"), "{line}");
+        assert!(!line.contains("<rgb(80,220,255)>{[ItemRarity|物品稀有度]提高"), "{line}");
         let item = parse_item_clipboard(&format!(
             "物品类别：戒指\n稀有度：稀有\n魔暴 圆环\n三相戒指\n--------\n{{ <rgb(143,233,255)>{{工艺后缀}} }}\n{line}"
         ));
@@ -269,6 +272,17 @@ fn colour_and_badge_roundtrip_keeps_the_crafted_rarity_trade_id_and_roll() {
         assert_eq!(stat.roll_val, Some(16.0));
         assert_eq!(stat.tier, None);
     }
+
+    // Verify CN WeGame "破溃" wording parses cleanly as fractured with non-nested Alt header
+    let cn_frac = parse_item_clipboard(concat!(
+        "物品类别：戒指\n稀有度：稀有\n裂魂 指环\n三相戒指\n--------\n",
+        "{ <rgb(255,208,104)>{破碎的} <rgb(139,196,255)>{前缀属性 \"巨鲸之\"} (等阶：1) }\n",
+        "+145 生命上限（破溃）\n",
+        "--------\n破溃物品\n",
+    ));
+    assert_eq!(cn_frac.fractured.len(), 1);
+    assert_eq!(cn_frac.fractured[0].kind, "fractured");
+    assert_eq!(cn_frac.fractured[0].roll_val, Some(145.0));
 }
 
 #[test]

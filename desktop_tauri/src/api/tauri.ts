@@ -874,6 +874,34 @@ export const api = {
 
   getLastPriceCheck: () => safeInvoke<PriceCheckRequestPayload | null>('get_last_price_check', undefined, () => null),
 
+  resetPricePopupSize: () =>
+    safeInvoke<{ ok: boolean; width?: number; height?: number }>('reset_price_popup_size', undefined, () => {
+      mockConfig.popup_width = 0;
+      mockConfig.popup_height = 0;
+      return { ok: true, width: 520, height: 640 };
+    }),
+
+  startCurrentWindowResize: async (
+    direction: 'East' | 'North' | 'NorthEast' | 'NorthWest' | 'South' | 'SouthEast' | 'SouthWest' | 'West' = 'SouthEast',
+  ) => {
+    if (!isTauriRuntime()) return;
+    try {
+      await getCurrentWindow().startResizeDragging(direction);
+    } catch {
+      // Ignore if window resize dragging is unavailable
+    }
+  },
+
+  getCurrentWindowOuterPos: async (): Promise<{ x: number; y: number } | null> => {
+    if (!isTauriRuntime()) return null;
+    try {
+      const pos = await getCurrentWindow().outerPosition();
+      return { x: pos.x, y: pos.y };
+    } catch {
+      return null;
+    }
+  },
+
   sendGameCommand: (command: string) =>
     safeInvoke<any>('send_game_command', { command }, () => ({
       ok: true,

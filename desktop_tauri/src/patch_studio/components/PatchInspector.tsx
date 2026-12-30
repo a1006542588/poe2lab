@@ -597,9 +597,9 @@ export function PatchInspector({
             <span class="ps-field-lbl">词缀增强渲染模式（CSD）</span>
             <div class="ps-seg">
               {([
-                ['value_only', '仅染数值'],
-                ['line_only', '整行染色'],
-                ['color_and_tag', '整行 + 徽章'],
+                ['value_only', '仅染数值（留破溃色）'],
+                ['color_and_tag', '数值+徽章（留破溃色）'],
+                ['line_only', '整行强制染色'],
               ] as const).map(([val, lbl]) => (
                 <button
                   key={val}
@@ -610,6 +610,11 @@ export function PatchInspector({
                   {lbl}
                 </button>
               ))}
+            </div>
+            <div style={{ fontSize: 11, color: csdMode === 'line_only' ? '#FBBF24' : 'var(--ps-text-2)', marginTop: 4 }}>
+              {csdMode === 'line_only'
+                ? '⚠ 整行强制染色会覆盖游戏原生的破溃（金色）/ 亵渎（绿色）词缀文字；若需一眼分辨破溃锁词，请改选前两项。'
+                : '✓ 仅对数值与徽章着色，文字本体保留游戏原生颜色：破溃锁词呈金色、普通显词呈蓝色、亵渎呈绿色，悬停即可区分。'}
             </div>
           </div>
 

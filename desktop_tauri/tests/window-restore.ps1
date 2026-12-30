@@ -62,7 +62,7 @@ public static class WindowCheck {
     }
 }
 '@
-$main = [WindowCheck]::Find($AppProcess.Id, '', 'PoE2 Lab · 流放实验室 3.2.7')
+$main = [WindowCheck]::Find($AppProcess.Id, '', 'PoE2 Lab · 流放实验室 3.2.8')
 $tray = [WindowCheck]::Find($AppProcess.Id, 'tray_icon_app', '')
 if ($main -eq 0 -or $tray -eq 0) { throw "Missing main ($main) or tray ($tray) window" }
 

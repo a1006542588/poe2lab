@@ -532,6 +532,16 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub popup_auto_hide: bool,
     #[serde(default)]
+    pub popup_width: u32,
+    #[serde(default)]
+    pub popup_height: u32,
+    #[serde(default)]
+    pub popup_pinned: bool,
+    #[serde(default)]
+    pub popup_x: Option<i32>,
+    #[serde(default)]
+    pub popup_y: Option<i32>,
+    #[serde(default)]
     pub compact_mode: bool,
     #[serde(default = "default_true")]
     pub auto_multi_tier: bool,
@@ -673,6 +683,11 @@ impl Default for AppConfig {
             popup_mode: true,
             popup_opacity: default_popup_opacity(),
             popup_auto_hide: true,
+            popup_width: 0,
+            popup_height: 0,
+            popup_pinned: false,
+            popup_x: None,
+            popup_y: None,
             compact_mode: false,
             auto_multi_tier: true,
             filter_price_voice: true,
@@ -747,6 +762,12 @@ impl AppConfig {
         // Merge missing default hotkeys so older v2 configs automatically get new v3 hotkeys
         for (k, v) in default_hotkeys() {
             self.hotkeys.entry(k).or_insert(v);
+        }
+        if self.popup_width > 0 {
+            self.popup_width = self.popup_width.clamp(340, 2400);
+        }
+        if self.popup_height > 0 {
+            self.popup_height = self.popup_height.clamp(340, 1800);
         }
         for (k, v) in default_hud_fields() {
             self.hud_fields.entry(k).or_insert(v);

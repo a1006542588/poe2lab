@@ -1977,6 +1977,34 @@ fn format_csd_desc(desc: &str, col: &str, badge: &str, mode: CsdColorMode) -> St
     }
 }
 
+/// Equipment custom rules preserve PoE2's native Fractured (破溃) / Desecrated / Crafted
+/// text colour under `ValueOnly` and `ColorAndTag` by colouring only the optional badge
+/// and numeric placeholders while leaving description words unwrapped.
+fn format_gear_custom_desc(desc: &str, col: &str, badge: &str, mode: CsdColorMode) -> String {
+    match mode {
+        CsdColorMode::LineOnly => wrap_csd_color(col, desc),
+        CsdColorMode::ValueOnly => {
+            if desc.contains('{') {
+                colorize_placeholder_only(desc, col)
+            } else {
+                desc.to_owned()
+            }
+        }
+        CsdColorMode::ColorAndTag => {
+            let body = if desc.contains('{') {
+                colorize_placeholder_only(desc, col)
+            } else {
+                desc.to_owned()
+            };
+            if badge.is_empty() {
+                body
+            } else {
+                format!("{}{}", wrap_csd_color(col, badge), body)
+            }
+        }
+    }
+}
+
 /// Split just the first numeric selector, retaining any further stat selectors.
 /// Returning None leaves the original row intact (below threshold / unknown format).
 fn csd_min_ranges(range: &str, min: f64, tail: &str) -> Option<(String, Option<String>)> {
@@ -2248,11 +2276,17 @@ pub fn patch_csd_with_edits(
                         let migrated;
                         let desc = if original.contains(">{") {
                             let bands = gear_split.as_ref().map(|(_, b)| b.as_slice()).unwrap_or_default();
-                            migrated = gear_file.then(|| gear_style::previous_numbers(
-                                original, &rt_norm, bands, damage_pair, reduction, old_numeric_section, cfg,
-                            )).flatten();
-                            let Some(body) = migrated.as_deref()
-                                .or_else(|| legacy_gear_text(original, &rt_norm, bands)) else {
+                            // Check legacy single-tag `[T1xxx] ` format FIRST so `previous_numbers`'s
+                            // generic whole-line unwrapper doesn't leave an old `[T1xxx] ` prefix behind.
+                            let legacy = legacy_gear_text(original, &rt_norm, bands);
+                            migrated = if legacy.is_none() && gear_file {
+                                gear_style::previous_numbers(
+                                    block_sids[0], original, &rt_norm, bands, damage_pair, reduction, old_numeric_section, cfg,
+                                )
+                            } else {
+                                None
+                            };
+                            let Some(body) = legacy.or(migrated.as_deref()) else {
                                 new_sub.push(entry.to_string());
                                 continue;
                             };
@@ -2278,7 +2312,12 @@ pub fn patch_csd_with_edits(
                                     CLR_T0_GOLD.to_string()
                                 };
                                 let badge = cr.badge.replace(['"', '\\', '\r', '\n', '{', '}', '|', '<', '>'], "");
-                                let new_d = format_csd_desc(desc, &col_spec, &badge, cfg.mode);
+                                let is_common_stat_file = fname_low.rsplit(['/', '\\']).next() == Some("stat_descriptions.csd");
+                                let new_d = if is_common_stat_file {
+                                    format_gear_custom_desc(desc, &col_spec, &badge, cfg.mode)
+                                } else {
+                                    format_csd_desc(desc, &col_spec, &badge, cfg.mode)
+                                };
                                 if new_d != original {
                                     let ranges = if let Some(min) = cr.min_val {
                                         if reduction {
@@ -2668,7 +2707,7 @@ pub fn patch_client_strings_alt_colors(raw: &[u8]) -> Result<(Vec<u8>, usize), S
             "Prefix" => "prefix",
             "Suffix" => "suffix",
             "Crafted" | "CraftedPrefix" | "CraftedSuffix" => "crafted",
-            "Fractured" => "fractured",
+            "Fractured" | "FracturedPrefix" | "FracturedSuffix" => "fractured",
             "Desecrated" => "desecrated",
             "CorruptedImplicit" => "corrupted",
             "Rune" | "Augment" => "rune",
@@ -2676,40 +2715,88 @@ pub fn patch_client_strings_alt_colors(raw: &[u8]) -> Result<(Vec<u8>, usize), S
             // {0} at runtime: painting the template gold would imply every roll is T1.
             _ => continue,
         };
-        let Some(val) = tbl.read_string(r, 8) else { continue };
+        let Some(raw_val) = tbl.read_string(r, 8) else { continue };
         let (red, green, blue) = palette.get(source).and_then(|hex| parse_hex6(hex))
             .ok_or_else(|| format!("词缀来源颜色无效：{source}"))?;
         let col = format!("rgb({red},{green},{blue})");
+        // Wrapper lines (Fractured / Desecrated / Crafted) embed ModDescriptionLinePrefix/Suffix
+        // into `{0}`, which already carries its own colour tag. Keep `{0}` outside our tag so
+        // PoE2's rich-text parser never sees broken nested `<rgb(...)>{{...<rgb(...)>{{...}}}}`!
+        let wraps_colored_child = matches!(
+            header,
+            "Fractured" | "FracturedPrefix" | "FracturedSuffix" | "Desecrated" | "Crafted" | "CraftedPrefix" | "CraftedSuffix"
+        );
         // Only unwrap known old Lab templates. Imported tags, nested markup,
         // different colours and already escaped templates are not ours to edit.
-        let val = match (header, val.as_str()) {
+        let owned_unwrapped: String;
+        let val = match (header, raw_val.as_str()) {
             ("Prefix", "<itemprefix>{前缀 \"{0}\"}") => "前缀 \"{0}\"",
             ("Suffix", "<itemsuffix>{后缀 \"{0}\"}") => "后缀 \"{0}\"",
             ("Fractured", "<fractured>{已破裂 {0}}") => "已破裂 {0}",
             ("Desecrated", "<archnemesismodchaospurple>{已亵渎 {0}}") => "已亵渎 {0}",
             ("CorruptedImplicit", "<brequelwarning>{腐化附魔}") => "腐化附魔",
             (_, text) if text.contains('<') => {
-                let Some(inner) = text.strip_prefix(&format!("<{col}>{{")).and_then(|t| t.strip_suffix('}'))
+                // Handle previous single-braced `<col>{...{0}...}`, double-braced `<col>{{...{0}...}}`,
+                // and already-upgraded non-nested `<col>{{label}} {0}` templates cleanly.
+                let prefix_dbl = format!("<{col}>{{{{");
+                let prefix_sgl = format!("<{col}>{{");
+                if let Some(inner) = text
+                    .strip_prefix(&prefix_dbl)
+                    .and_then(|t| t.strip_suffix("}}"))
                     .filter(|t| t.contains("{0}") && !t.replace("{0}", "").contains(['{', '}', '<', '>']))
-                    else { continue };
-                inner
+                {
+                    inner
+                } else if let Some(inner) = text
+                    .strip_prefix(&prefix_sgl)
+                    .and_then(|t| t.strip_suffix('}'))
+                    .filter(|t| t.contains("{0}") && !t.replace("{0}", "").contains(['{', '}', '<', '>']))
+                {
+                    inner
+                } else if wraps_colored_child {
+                    if let Some(inner) = text
+                        .strip_prefix(&prefix_dbl)
+                        .and_then(|t| t.strip_suffix("}} {0}"))
+                        .filter(|t| !t.is_empty() && !t.contains(['{', '}', '<', '>']))
+                    {
+                        owned_unwrapped = format!("{inner} {{0}}");
+                        owned_unwrapped.as_str()
+                    } else {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
             }
             (_, text) if text.trim().is_empty() => continue,
             (_, text) => text,
         };
-        // Some translations use a bare placeholder for the crafted sides.
+        // Some translations use a bare placeholder for the crafted/fractured sides.
         let side = match (header, val.trim()) {
             ("CraftedPrefix", "{0}") => "工艺前缀 ",
             ("CraftedSuffix", "{0}") => "工艺后缀 ",
+            ("FracturedPrefix", "{0}") => "破溃前缀 ",
+            ("FracturedSuffix", "{0}") => "破溃后缀 ",
             _ => "",
         };
+        let combined = format!("{side}{val}");
         // ClientStrings formats dynamic lines before parsing colour markup.
         // Literal outer braces must survive that pass; static lines skip it.
-        let styled = if val.contains("{0}") || val.contains("{1}") {
-            wrap_csd_color(&col, &format!("{side}{val}"))
+        let styled = if wraps_colored_child {
+            if let Some(label_part) = combined.strip_suffix("{0}").map(str::trim_end).filter(|s| !s.is_empty()) {
+                format!("{} {{0}}", wrap_csd_color(&col, label_part))
+            } else if combined.contains("{0}") || combined.contains("{1}") {
+                wrap_csd_color(&col, &combined)
+            } else {
+                format!("<{col}>{{{combined}}}")
+            }
+        } else if combined.contains("{0}") || combined.contains("{1}") {
+            wrap_csd_color(&col, &combined)
         } else {
-            format!("<{col}>{{{val}}}")
+            format!("<{col}>{{{combined}}}")
         };
+        if styled == raw_val {
+            continue;
+        }
         if tbl.write_string(r, 8, &styled) {
             patched += 1;
         }
@@ -3314,7 +3401,7 @@ pub fn get_patch_preset_config(preset: PatchPresetBundle) -> PatchBundleConfig {
             apply_tablet_isolation: true,
             apply_icon_overhaul: true,
             csd_config: CsdPatchConfig {
-                mode: CsdColorMode::LineOnly,
+                mode: CsdColorMode::ValueOnly,
                 enable_gear_t1_t3: true,
                 ..CsdPatchConfig::default()
             },
@@ -3689,12 +3776,12 @@ mod tests {
             assert_eq!(n, 6, "{palette}");
             let text = std::str::from_utf8(&out).unwrap();
             assert!(text.contains(" 1|# \"{0}% increased [ItemRarity|Rarity of Items] found\""));
-            assert!(text.contains(" 1|10 \"<rgb(232,211,148)>{{[ItemRarity|物品稀有度]提高 {0}%}}\""));
+            assert!(text.contains(" 1|10 \"[ItemRarity|物品稀有度]提高 <rgb(232,211,148)>{{{0}}}%\""));
             assert_eq!(text.matches(&format!(
-                "<{mid}>{{{{[高稀有]}}}} <{mid}>{{{{[ItemRarity|物品稀有度]提高 {{0}}%}}}}"
+                "<{mid}>{{{{[高稀有]}}}} [ItemRarity|物品稀有度]提高 <{mid}>{{{{{{0}}}}}}%"
             )).count(), 2, "{text}");
             assert!(text.contains(&format!(
-                "<{low}>{{{{[良移速]}}}} <{low}>{{{{移动速度提高 {{0:+d}}%}}}}"
+                "<{low}>{{{{[良移速]}}}} 移动速度提高 <{low}>{{{{{{0:+d}}}}}}%"
             )));
             assert!(!text.contains("[T1") && !text.contains("工艺"));
             assert_eq!(patch(&out), (out, 0));
@@ -3727,9 +3814,9 @@ mod tests {
         let (out, n) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
         let text = std::str::from_utf8(&out).unwrap();
         assert_eq!(n, 3);
-        assert!(text.contains("41|# \"<nemesismod>{{[高火抗]}} <nemesismod>{{[Resistances|火焰抗性] {0:+d}%}}\""));
+        assert!(text.contains("41|# \"<nemesismod>{{[高火抗]}} [Resistances|火焰抗性] <nemesismod>{{{0:+d}}}%\""));
         assert!(text.contains("36|40 \"<rare>{{[T2火抗] 已有样式 {0:+d}%}}\""));
-        assert!(text.contains("31|35 \"<divination>{{[良火抗]}}"));
+        assert!(text.contains("31|35 \"<divination>{{[良火抗]}} [Resistances|火焰抗性] <divination>{{{0:+d}}}%\""));
         assert!(text.contains(" # # \"{0} 和 {1}\"") && text.contains(" # # \"{0} - {1}\""));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
     }
@@ -3745,8 +3832,8 @@ mod tests {
         assert_eq!(edits[&1].custom_lines, 1);
         assert_eq!(edits[&1].gear_stat.as_deref(), Some("base_maximum_life"));
         let text = std::str::from_utf8(&out).unwrap();
-        assert!(text.contains("155|# \"<rgb(18,52,86)>{{{0:+d} 生命上限}}\""));
-        assert!(text.contains("140|154 \"<archnemesismodchaospurple>{{[高生命]}}"));
+        assert!(text.contains("155|# \"<rgb(18,52,86)>{{{0:+d}}} 生命上限\""));
+        assert!(text.contains("140|154 \"<archnemesismodchaospurple>{{[高生命]}} <archnemesismodchaospurple>{{{0:+d}}} 生命上限\""));
         assert!(text.contains("#|0 \"{0:+d} 生命上限\""));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
     }
@@ -3787,8 +3874,15 @@ mod tests {
                 "CraftedSuffix" => "工艺后缀 {0}",
                 _ => value,
             };
+            let wraps_child = matches!(
+                key,
+                "Fractured" | "Desecrated" | "Crafted" | "CraftedPrefix" | "CraftedSuffix"
+            );
             let target = if color.is_empty() {
                 expected.to_owned()
+            } else if wraps_child {
+                let label = expected.strip_suffix(" {0}").unwrap();
+                format!("<{color}>{{{{{label}}}}} {{0}}")
             } else if value.contains("{0}") {
                 format!("<{color}>{{{{{expected}}}}}")
             } else {
@@ -3922,7 +4016,7 @@ mod tests {
         assert!(!out.starts_with(&[0xff, 0xfe]));
         let text = decode_utf16le_or_utf8(&out);
         assert!(text.contains("\n\t3\n\t\t1|49 0 \"{0:+d} 增益\""));
-        assert!(text.contains("75|# 0 \"<rgb(255,200,0)>{{好{0:+d} 增益}}\" divide_by_one_hundred 1"));
+        assert!(text.contains("75|# 0 \"<rgb(255,200,0)>{{好}}<rgb(255,200,0)>{{{0:+d}}} 增益\" divide_by_one_hundred 1"));
         assert!(text.contains("50|74 0 \"{0:+d} 增益\" divide_by_one_hundred 1"));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
     }
@@ -3943,10 +4037,10 @@ mod tests {
         let (out, hits) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
         let text = decode_utf16le_or_utf8(&out);
         assert_eq!(hits, 6);
-        assert!(text.contains("38|# \"<rgb(18,52,86)>{{★高价值·{0:+d}%[Resistances|火焰抗性]}}\""));
+        assert!(text.contains("38|# \"<rgb(18,52,86)>{{★高价值·}}<rgb(18,52,86)>{{{0:+d}}}%[Resistances|火焰抗性]\""));
         assert!(text.contains("36|37 \"<rgb(88,191,255)>{{[优火抗]}}"));
         assert!(text.contains("31|35 \"<rgb(188,164,255)>{{[良火抗]}}"));
-        assert!(text.contains("1|30 \"<rgb(133,226,210)>{{{0:+d}%[Resistances|火焰抗性]}}\""));
+        assert!(text.contains("1|30 \"<rgb(133,226,210)>{{{0:+d}}}%[Resistances|火焰抗性]\""));
         assert!(text.contains("140|151 \"<rgb(88,191,255)>"));
         assert!(text.contains("125|139 \"<rgb(188,164,255)>"));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
@@ -4344,7 +4438,7 @@ mod tests {
 
         let cn_v3 = get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3);
         assert!(cn_v3.cn_zero_rename_v3);
-        assert_eq!(cn_v3.csd_config.mode, CsdColorMode::LineOnly);
+        assert_eq!(cn_v3.csd_config.mode, CsdColorMode::ValueOnly);
     }
 
     #[test]

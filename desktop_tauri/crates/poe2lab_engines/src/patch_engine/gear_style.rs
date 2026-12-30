@@ -118,13 +118,34 @@ pub(super) fn ordinary_color(id: &str, desc: &str) -> &'static str {
 
 pub(super) fn paint(desc: &str, color: &str, badge: &str, mode: CsdColorMode) -> String {
     match mode {
-        CsdColorMode::ValueOnly => colorize_placeholder_only(desc, color),
-        CsdColorMode::ColorAndTag if !badge.is_empty() => format!(
-            "{} {}",
-            wrap_csd_color(color, &format!("[{}]", label(badge))),
-            wrap_csd_color(color, desc)
-        ),
-        _ => wrap_csd_color(color, desc),
+        CsdColorMode::LineOnly => wrap_csd_color(color, desc),
+        CsdColorMode::ValueOnly => {
+            if desc.contains('{') {
+                colorize_placeholder_only(desc, color)
+            } else {
+                // Leave boolean equipment text unwrapped so PoE2's native
+                // Fractured (破溃) / Desecrated / Crafted line color shows through.
+                desc.to_owned()
+            }
+        }
+        CsdColorMode::ColorAndTag => {
+            // Color only the numeric placeholders (and optional high-roll badge) so
+            // the remaining stat text inherits PoE2's native Fractured (破溃) gold color.
+            let body = if desc.contains('{') {
+                colorize_placeholder_only(desc, color)
+            } else {
+                desc.to_owned()
+            };
+            if badge.is_empty() {
+                body
+            } else {
+                format!(
+                    "{} {}",
+                    wrap_csd_color(color, &format!("[{}]", label(badge))),
+                    body
+                )
+            }
+        }
     }
 }
 
@@ -236,9 +257,12 @@ pub(super) fn unbanded_rows(
     rows
 }
 
-// Reconstruct only the exact numeric markup written by the previous Lab
-// renderer. Validate the round-trip before treating an existing tag as ours.
+// Reconstruct only the exact markup written by the previous Lab renderer
+// (both numeric-only and prior v3.2.x whole-line styles for our exact colors).
+// Validate the round-trip before treating an existing tag as ours so imported
+// third-party tags like `<rare>` are never touched.
 pub(super) fn previous_numbers(
+    id: &str,
     desc: &str,
     range: &str,
     bands: &[GearBand],
@@ -250,6 +274,12 @@ pub(super) fn previous_numbers(
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"<[^<>{}]+>\{\{(\{[0-9]*(?::[+\-.0-9dfg%]+)?\})\}\}").unwrap()
     });
+    let unwrap_whole = |text: &str, color: &str| -> Option<String> {
+        let body = text
+            .strip_prefix(&format!("<{color}>{{{{"))
+            .and_then(|s| s.strip_suffix("}}"))?;
+        (!body.contains(['<', '>']) && body.contains('{')).then(|| body.to_owned())
+    };
     if reduction {
         let color = cfg.color(CLR_LETHAL);
         if let Some(body) = desc
@@ -258,6 +288,9 @@ pub(super) fn previous_numbers(
         {
             return (!body.contains(['<', '>']) && body.contains('{')).then(|| body.to_owned());
         }
+        if let Some(body) = unwrap_whole(desc, REDUCED_BURDEN) {
+            return Some(body);
+        }
         return numeric_body(desc, color, &NUMBER);
     }
     if pair || !bands.is_empty() {
@@ -265,17 +298,57 @@ pub(super) fn previous_numbers(
             return Some(body);
         }
     }
-    let (_, color, badge) = bands
+    if let Some((_, color, badge)) = bands
         .iter()
-        .find(|(r, c, _)| *r == range && !c.is_empty())?;
-    let color = cfg.color(color);
-    let tag = wrap_csd_color(color, &format!("[{}]", label(badge)));
-    let numbers = match desc.strip_prefix(&tag).and_then(|s| s.strip_prefix(' ')) {
-        Some(numbers) => numbers,
-        None if old_numeric_section => desc,
-        None => return None,
-    };
-    numeric_body(numbers, color, &NUMBER)
+        .find(|(r, c, _)| *r == range && !c.is_empty())
+    {
+        let color = cfg.color(color);
+        let tag = wrap_csd_color(color, &format!("[{}]", label(badge)));
+        if let Some(rest) = desc.strip_prefix(&tag).and_then(|s| s.strip_prefix(' ')) {
+            if let Some(body) = unwrap_whole(rest, color) {
+                return Some(body);
+            }
+            if let Some(body) = numeric_body(rest, color, &NUMBER) {
+                return Some(body);
+            }
+        }
+        if let Some(body) = unwrap_whole(desc, color) {
+            return Some(body);
+        }
+        if old_numeric_section {
+            if let Some(body) = numeric_body(desc, color, &NUMBER) {
+                return Some(body);
+            }
+        }
+    }
+    // Migrate previous v3.2.x whole-line ordinary/family tints back to unwrapped
+    // text when upgrading to Fractured-safe numeric coloring.
+    if let Some(body) = desc
+        .strip_prefix("<rgb(")
+        .and_then(|rest| rest.split_once(")>{{"))
+        .and_then(|(rgb, tail)| {
+            let body = tail.strip_suffix("}}")?;
+            (!body.contains(['<', '>']) && body.contains('{')).then(|| (format!("rgb({rgb})"), body))
+        })
+    {
+        let (col, inner) = body;
+        let expected = if pair {
+            match id {
+                "local_minimum_added_physical_damage" => "rgb(255,208,100)",
+                "local_minimum_added_fire_damage" => "rgb(255,138,98)",
+                "local_minimum_added_cold_damage" => "rgb(117,223,255)",
+                "local_minimum_added_lightning_damage" => "rgb(255,237,114)",
+                "local_minimum_added_chaos_damage" => "rgb(206,157,255)",
+                _ => gear_catalog::matching_family(inner).map(family_color).unwrap_or(""),
+            }
+        } else {
+            ordinary_color(id, inner)
+        };
+        if col == expected {
+            return Some(inner.to_owned());
+        }
+    }
+    None
 }
 
 fn numeric_body(text: &str, color: &str, re: &Regex) -> Option<String> {
@@ -334,10 +407,10 @@ mod tests {
         });
         let text = compile(source, &cfg);
         assert!(
-            text.contains("#|-15 \"<rgb(18,52,86)>{{★[Attributes|属性]需求降低 {0}%}}\" negate 1")
+            text.contains("#|-15 \"<rgb(18,52,86)>{{★}}[Attributes|属性]需求降低 <rgb(18,52,86)>{{{0}}}%\" negate 1")
         );
         assert!(text
-            .contains("-14|-1 \"<rgb(168,238,102)>{{[Attributes|属性]需求降低 {0}%}}\" negate 1"));
+            .contains("-14|-1 \"[Attributes|属性]需求降低 <rgb(168,238,102)>{{{0}}}%\" negate 1"));
     }
 
     #[test]
@@ -355,7 +428,7 @@ mod tests {
         };
         let text = compile(source, &cfg);
         assert_eq!(text.matches("<rgb(").count(), 1);
-        assert!(text.contains("1|# \"<rgb(90,238,168)>{{{0:+d} [Dexterity|敏捷]}}\""));
+        assert!(text.contains("1|# \"<rgb(90,238,168)>{{{0:+d}}} [Dexterity|敏捷]\""));
         assert!(text.contains("#|0 \"{0:+d} [Dexterity|敏捷]\""));
         assert!(text.contains("<rare>{{{0:+d}}} 命中值"));
         cfg.enable_gear_t1_t3 = false;
@@ -384,14 +457,35 @@ mod tests {
             let text = compile(source, &cfg);
             assert!(!text.contains('☠') && !text.contains(CLR_ROLL_NEUTRAL));
             assert!(text.contains("<rare>{{{0:+d}}} 已有标记"));
-            if mode == CsdColorMode::ValueOnly {
-                assert!(text.contains("<rgb(105,194,255)>{{{0:+d}}} [Accuracy|命中]值"));
-                assert!(text.contains("[Attributes|属性]需求降低 <rgb(168,238,102)>{{{0}}}%"));
-            } else {
+            if mode == CsdColorMode::LineOnly {
                 assert!(text.contains("<rgb(105,194,255)>{{{0:+d} [Accuracy|命中]值}}"));
                 assert!(text.contains("<rgb(168,238,102)>{{[Attributes|属性]需求降低 {0}%}}"));
+            } else {
+                // ValueOnly and ColorAndTag leave description text unwrapped so PoE2 native
+                // Fractured (破溃) gold color shows through automatically!
+                assert!(text.contains("<rgb(105,194,255)>{{{0:+d}}} [Accuracy|命中]值"));
+                assert!(text.contains("[Attributes|属性]需求降低 <rgb(168,238,102)>{{{0}}}%"));
             }
         }
+    }
+
+    #[test]
+    fn fractured_preservation_unwraps_prior_whole_line_gear_styles_on_reapply() {
+        let prior_whole_line = concat!(
+            "description\n 1 base_maximum_life\n 2\n",
+            " 200|# \"<nemesismod>{{[顶生命]}} <nemesismod>{{{0:+d} 生命上限}}\"\n",
+            " 1|99 \"<rgb(255,143,155)>{{{0:+d} 生命上限}}\"\n"
+        );
+        let cfg = CsdPatchConfig {
+            enable_gear_t1_t3: true,
+            mode: CsdColorMode::ColorAndTag,
+            ..Default::default()
+        };
+        let text = compile(prior_whole_line, &cfg);
+        assert!(text.contains("200|# \"<nemesismod>{{[顶生命]}} <nemesismod>{{{0:+d}}} 生命上限\""));
+        assert!(text.contains("1|99 \"<rgb(255,143,155)>{{{0:+d}}} 生命上限\""));
+        // Verify description text itself is NOT wrapped inside <...>{{...}}
+        assert!(!text.contains("生命上限}}"));
     }
 
     #[test]
