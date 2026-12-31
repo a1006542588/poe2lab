@@ -70,6 +70,7 @@ export interface CustomFontConfig {
   preset_id: string;
   family_name: string;
   local_path: string;
+  scale_enabled?: boolean | null;
   ui_scale: number;
   tooltip_scale: number;
   quad_stash_scale?: number;

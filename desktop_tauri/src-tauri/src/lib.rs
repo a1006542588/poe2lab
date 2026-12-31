@@ -674,7 +674,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(main_window::TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("PoE2 Lab · 流放实验室 3.2.8")
+        .tooltip("PoE2 Lab · 流放实验室 3.2.9")
         .on_menu_event(|app, event| {
             let st = app.state::<AppState>();
             match event.id.as_ref() {
@@ -1212,43 +1212,56 @@ pub fn run_self_test(out_path: Option<&str>) -> i32 {
         format!("loaded total_mods={affix_total}"),
     );
 
-    // Check the packaged renderer, not just the size of the bundled catalog.
-    // v3.2.8: CnZeroRenameV3 uses ValueOnly so native Fractured (破溃) gold / Desecrated / Crafted
-    // description text colours shine through while numeric values still highlight cleanly.
+    // Check the packaged renderer across BOTH Category and Tier dyeing modes.
+    // v3.2.8+: ValueOnly / ColorAndTag preserve PoE2 native Fractured (破溃) gold text colors.
     {
-        use poe2lab_engines::patch_engine::{get_patch_preset_config, patch_csd_content, PatchPresetBundle};
+        use poe2lab_engines::patch_engine::{
+            get_patch_preset_config, patch_csd_content, GearColorScheme, PatchPresetBundle,
+        };
         let input = concat!(
+            "description\n 1 base_maximum_life\n 1\n # \"{0:+d} 生命上限\"\n",
             "description\n 1 local_accuracy_rating\n 1\n 1|346 \"{0:+d} [Accuracy|命中]值\"\n",
             "description\n 1 local_attribute_requirements_+%\n 1\n #|-1 \"[Attributes|属性]需求降低 {0}%\" negate 1\n",
             "description\n 1 chance_to_fire_1_additional_projectile_%_with_rollover_with_bow_attacks\n",
             " 1\n # \"弓类[Attack|攻击]有 {0:+d}% 的[Surpassing|溢出]几率发射一个额外[Projectile|投射物]\"\n"
         );
-        let cfg = get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3).csd_config;
-        let (out, edits) = patch_csd_content("stat_descriptions.csd", input.as_bytes(), &cfg);
-        let text = String::from_utf8_lossy(&out);
-        let (again, extra) = patch_csd_content("stat_descriptions.csd", &out, &cfg);
-        let styled_values = text
-            .lines()
-            .filter(|s| s.contains("<rgb(") && s.contains("{{{0"))
-            .count();
-        let whole_lines = text
-            .lines()
-            .filter(|s| s.contains("\"<rgb(") && s.contains("}}\""))
-            .count();
-        let unwrapped_ok = text.contains("}}} [Accuracy|命中]值\"")
-            && text.contains("\"[Attributes|属性]需求降低 <rgb(")
-            && text.contains("}}%\" negate 1")
-            && text.contains("[Projectile|投射物]\"");
+        // 1) Category mode: all 4 equipment stats colored by attribute family, zero whole-line wraps.
+        let mut cat_cfg = get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3).csd_config;
+        cat_cfg.gear_color_scheme = GearColorScheme::Category;
+        let (cat_out, cat_edits) = patch_csd_content("stat_descriptions.csd", input.as_bytes(), &cat_cfg);
+        let cat_text = String::from_utf8_lossy(&cat_out);
+        let (cat_again, cat_extra) = patch_csd_content("stat_descriptions.csd", &cat_out, &cat_cfg);
+        let cat_values = cat_text.lines().filter(|s| s.contains("<rgb(") && s.contains("{{{0")).count();
+        let cat_whole = cat_text.lines().filter(|s| s.contains("\"<rgb(") && s.contains("}}\"")).count();
+        let cat_ok = cat_edits == 4
+            && cat_values == 4
+            && cat_whole == 0
+            && cat_text.contains("}}} [Accuracy|命中]值\"")
+            && cat_text.contains("\"[Attributes|属性]需求降低 <rgb(")
+            && cat_text.contains("}}%\" negate 1")
+            && !cat_text.contains('☠')
+            && cat_again == cat_out
+            && cat_extra == 0;
+
+        // 2) Tier mode: T1-T3 life bands colored, low roll #|99 stays clean unwrapped, zero whole-line wraps.
+        let mut tier_cfg = get_patch_preset_config(PatchPresetBundle::CnZeroRenameV3).csd_config;
+        tier_cfg.gear_color_scheme = GearColorScheme::Tier;
+        let (tier_out, tier_edits) = patch_csd_content("stat_descriptions.csd", input.as_bytes(), &tier_cfg);
+        let tier_text = String::from_utf8_lossy(&tier_out);
+        let (tier_again, tier_extra) = patch_csd_content("stat_descriptions.csd", &tier_out, &tier_cfg);
+        let tier_whole = tier_text.lines().filter(|s| s.contains("\"<rgb(") && s.contains("}}\"")).count();
+        let tier_ok = tier_edits == 3
+            && tier_whole == 0
+            && tier_text.contains("200|# \"<nemesismod>{{{0:+d}}} 生命上限\"")
+            && tier_text.contains("#|99 \"{0:+d} 生命上限\"")
+            && !tier_text.contains('☠')
+            && tier_again == tier_out
+            && tier_extra == 0;
+
         push_check(
             "gear_value_only_fractured_safe_and_reduced_requirements",
-            edits == 3
-                && styled_values == 3
-                && whole_lines == 0
-                && unwrapped_ok
-                && !text.contains('☠')
-                && again == out
-                && extra == 0,
-            format!("styled_values={styled_values}/3 whole_lines={whole_lines} repeat_edits={extra}"),
+            cat_ok && tier_ok,
+            format!("category={cat_values}/4(whole={cat_whole},rep={cat_extra}) tier_edits={tier_edits}(whole={tier_whole},rep={tier_extra})"),
         );
     }
 

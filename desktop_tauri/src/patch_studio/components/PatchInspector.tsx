@@ -22,7 +22,12 @@ import {
   type PaintedKey,
   type Position,
 } from '../../pages/workshop/itemIconOptions';
-import { ALERTS, QOL_NINE_ITEMS, type CsdMode } from '../../pages/workshop/patchBundleOptions';
+import {
+  ALERTS,
+  QOL_NINE_ITEMS,
+  rawCustomAffixRules,
+  type CsdMode,
+} from '../../pages/workshop/patchBundleOptions';
 import {
   activeVfxProfile,
   AO_OPTIONS,
@@ -45,9 +50,11 @@ interface PatchInspectorProps {
   uniquePricesOn: boolean;
   uniquePriceCustom: boolean;
   upcc: Record<string, any>;
+  fontScaleOn: boolean;
   activeIconGroup: Group;
   activeIconId: string;
   onPatchPpo: (patch: Record<string, any>, toastMsg?: string) => void;
+  onToggleFontScale: (nextOn: boolean) => void;
   onUpdatePcc: (patch: Record<string, any>) => void;
   onUpdateUniquePcc: (patch: Record<string, any>) => void;
   onSelectPriceTemplate: (idx: number) => void;
@@ -65,8 +72,10 @@ export function PatchInspector({
   uniquePricesOn,
   uniquePriceCustom,
   upcc,
+  fontScaleOn,
   activeIconId,
   onPatchPpo,
+  onToggleFontScale,
   onUpdatePcc,
   onUpdateUniquePcc,
   onSelectPriceTemplate,
@@ -78,7 +87,8 @@ export function PatchInspector({
 
   const ppo = adapter.state.ppo || {};
   const palette = ppo.price_palette || {};
-  const customRules: CustomAffixRule[] = Array.isArray(bundle.custom_affix_rules) ? bundle.custom_affix_rules : [];
+  const customRules: CustomAffixRule[] = rawCustomAffixRules(ppo);
+  const customRulesEnabled = Boolean(bundle.enable_custom_affix_rules);
   const qolPack = bundle.qol_config || {};
   const vfx = adapter.state.vfx;
   const font = adapter.state.font;
@@ -561,16 +571,35 @@ export function PatchInspector({
   /* ==================== 4. GEAR AFFIX CSD STYLE ==================== */
   if (module.id === 'affix_csd_style') {
     const gearTint = Boolean(bundle.include_gear_t1_t3);
+    const gearScheme = bundle.gear_color_scheme === 'category' ? 'category' : 'tier';
     const csdMode = (bundle.csd_mode || 'color_and_tag') as CsdMode;
     const csdPalette = bundle.csd_palette || 'native';
+    const CATEGORY_LEGEND = [
+      { label: '物理', color: '#FF9F55' },
+      { label: '火焰', color: '#FF8A62' },
+      { label: '冰霜', color: '#75DFFF' },
+      { label: '闪电', color: '#FFED72' },
+      { label: '混沌', color: '#CE9DFF' },
+      { label: '生命', color: '#FF8F9B' },
+      { label: '魔力', color: '#7AA9FF' },
+      { label: '速度', color: '#9BEDC0' },
+      { label: '暴击', color: '#FF98CB' },
+      { label: '技能', color: '#DB9DFF' },
+      { label: '防御', color: '#96D3FF' },
+      { label: '属性', color: '#5AEEA8' },
+    ];
     return (
       <div class="ps-card">
         <div class="ps-card-head">
-          <span class="ps-card-title">✨ 装备词缀染色与 CSD 引擎模式</span>
+          <span class="ps-card-title">✨ 装备词缀染色方案（T 级染色 / 分类染色）</span>
           <div style={{ display: 'flex', gap: 6, fontSize: 11.5 }}>
-            {tierLegend.map((t) => (
-              <span key={t.label} style={{ color: t.color, fontWeight: 700 }}>{t.label}</span>
-            ))}
+            {gearScheme === 'tier'
+              ? tierLegend.map((t) => (
+                  <span key={t.label} style={{ color: t.color, fontWeight: 700 }}>{t.label}</span>
+                ))
+              : CATEGORY_LEGEND.slice(0, 6).map((c) => (
+                  <span key={c.label} style={{ color: c.color, fontWeight: 700 }}>{c.label}</span>
+                ))}
           </div>
         </div>
 
@@ -581,56 +610,131 @@ export function PatchInspector({
             onChange={(e) => onPatchPpo({ include_gear_t1_t3: e.currentTarget.checked })}
           />
           <div>
-            <div style={{ fontWeight: 700, fontSize: 12.5 }}>开启装备词缀分类染色与高档数值分档</div>
+            <div style={{ fontWeight: 700, fontSize: 12.5 }}>开启装备词缀染色（独立开关）</div>
             <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>
-              按攻击/防御/速度/抗性区分颜色，高档数值自动梯度着色（分档示例：
-              {rollColors(csdPalette).map((c, i) => (
-                <strong key={c} style={{ color: c, marginLeft: 5 }}>{35 - i * 5}%</strong>
-              ))}
-              ）。关闭后保留自定义规则与危险预警。
+              开启后可在下方自由切换「T 级染色」或「分类染色」；关闭后装备普通词缀保持原版外观（自定义词缀规则与地图预警仍可独立开关）。
             </div>
           </div>
         </label>
 
-        <div class="ps-grid-2">
+        {/* Two selectable gear affix dyeing strategies: T-Tier vs Category */}
+        <div class="ps-field" style={{ opacity: gearTint ? 1 : 0.5 }}>
+          <span class="ps-field-lbl">选择词缀染色类型（二选一）</span>
+          <div class="ps-grid-2">
+            <button
+              type="button"
+              class={`ps-check-tile ${gearScheme === 'tier' ? 'on' : ''}`}
+              style={{
+                textAlign: 'left',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: 4,
+                cursor: 'pointer',
+                borderColor: gearScheme === 'tier' ? 'var(--ps-gold)' : undefined,
+              }}
+              onClick={() => onPatchPpo({ gear_color_scheme: 'tier' }, '已切换为「T 级染色」：按数值高低分档高亮')}
+            >
+              <div style={{ fontWeight: 700, fontSize: 12.5, color: gearScheme === 'tier' ? 'var(--ps-gold-bright)' : 'var(--ps-text)' }}>
+                🏆 T 级染色（按数值档位分色）
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)', lineHeight: 1.45 }}>
+                仅对高档数值分 3 档染色（
+                {rollColors(csdPalette).map((c, i) => (
+                  <strong key={c} style={{ color: c, marginLeft: i === 0 ? 0 : 4 }}>
+                    {['T1顶', 'T2高', 'T3优'][i]}
+                  </strong>
+                ))}
+                ），普通低档保持原色不干扰视线，一眼锁定极品高 Roll。
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class={`ps-check-tile ${gearScheme === 'category' ? 'on' : ''}`}
+              style={{
+                textAlign: 'left',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: 4,
+                cursor: 'pointer',
+                borderColor: gearScheme === 'category' ? 'var(--ps-gold)' : undefined,
+              }}
+              onClick={() => onPatchPpo({ gear_color_scheme: 'category' }, '已切换为「分类染色」：按属性与元素类别着色')}
+            >
+              <div style={{ fontWeight: 700, fontSize: 12.5, color: gearScheme === 'category' ? 'var(--ps-gold-bright)' : 'var(--ps-text)' }}>
+                🎨 分类染色（按词缀属性类型分色）
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)', lineHeight: 1.45 }}>
+                按物理 / 火 / 冰 / 电 / 混沌 / 生命 / 魔力 / 速度 / 技能 / 暴击 / 防御分类着色，不拆数值档位、不加徽章，一眼读懂装备属性构成。
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <div class="ps-grid-2" style={{ opacity: gearTint ? 1 : 0.5 }}>
           <div class="ps-field">
-            <span class="ps-field-lbl">词缀增强渲染模式（CSD）</span>
+            <span class="ps-field-lbl">词缀着色范围（破溃原生色保护）</span>
             <div class="ps-seg">
-              {([
-                ['value_only', '仅染数值（留破溃色）'],
-                ['color_and_tag', '数值+徽章（留破溃色）'],
-                ['line_only', '整行强制染色'],
-              ] as const).map(([val, lbl]) => (
-                <button
-                  key={val}
-                  type="button"
-                  class={`ps-seg-btn ${csdMode === val ? 'active' : ''}`}
-                  onClick={() => onPatchPpo({ csd_mode: val })}
-                >
-                  {lbl}
-                </button>
-              ))}
+              {(gearScheme === 'category'
+                ? ([
+                    ['value_only', '仅染数值（留破溃色）'],
+                    ['line_only', '整行按分类染色'],
+                  ] as const)
+                : ([
+                    ['value_only', '仅染数值（留破溃色）'],
+                    ['color_and_tag', '数值+徽章（留破溃色）'],
+                    ['line_only', '整行强制染色'],
+                  ] as const)
+              ).map(([val, lbl]) => {
+                const active =
+                  gearScheme === 'category' && val === 'value_only'
+                    ? csdMode !== 'line_only'
+                    : csdMode === val;
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    class={`ps-seg-btn ${active ? 'active' : ''}`}
+                    onClick={() => onPatchPpo({ csd_mode: val })}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
             </div>
             <div style={{ fontSize: 11, color: csdMode === 'line_only' ? '#FBBF24' : 'var(--ps-text-2)', marginTop: 4 }}>
               {csdMode === 'line_only'
-                ? '⚠ 整行强制染色会覆盖游戏原生的破溃（金色）/ 亵渎（绿色）词缀文字；若需一眼分辨破溃锁词，请改选前两项。'
-                : '✓ 仅对数值与徽章着色，文字本体保留游戏原生颜色：破溃锁词呈金色、普通显词呈蓝色、亵渎呈绿色，悬停即可区分。'}
+                ? '⚠ 整行染色会覆盖游戏原生的破溃（金色）/ 亵渎（绿色）词缀文字；若需一眼分辨破溃锁词，请选「仅染数值」。'
+                : '✓ 仅对数值着色，文字本体保留游戏原生颜色：破溃锁词呈金色、普通显词呈蓝色、亵渎呈绿色，悬停即可区分。'}
             </div>
           </div>
 
-          <div class="ps-field">
-            <span class="ps-field-lbl">数值分档与预警色板</span>
-            <select
-              class="ps-select"
-              value={csdPalette}
-              onChange={(e) => onPatchPpo({ csd_palette: e.currentTarget.value })}
-            >
-              <option value="native">经典 · 耀金 / 紫 / 青</option>
-              <option value="aurora">极光 · 薄荷 / 冰蓝 / 淡紫</option>
-              <option value="sunset">落日 · 金黄 / 珊瑚 / 粉紫</option>
-              <option value="contrast">高对比 · 黄 / 天蓝 / 白</option>
-            </select>
-          </div>
+          {gearScheme === 'tier' ? (
+            <div class="ps-field">
+              <span class="ps-field-lbl">T 级数值分档色板</span>
+              <select
+                class="ps-select"
+                value={csdPalette}
+                onChange={(e) => onPatchPpo({ csd_palette: e.currentTarget.value })}
+              >
+                <option value="native">经典 · 耀金 / 紫 / 青</option>
+                <option value="aurora">极光 · 薄荷 / 冰蓝 / 淡紫</option>
+                <option value="sunset">落日 · 金黄 / 珊瑚 / 粉紫</option>
+                <option value="contrast">高对比 · 黄 / 天蓝 / 白</option>
+              </select>
+            </div>
+          ) : (
+            <div class="ps-field">
+              <span class="ps-field-lbl">分类染色属性色卡图例</span>
+              <div style={{ display: 'flex', gap: '6px 10px', flexWrap: 'wrap', padding: '6px 8px', borderRadius: 7, background: 'var(--ps-input)', border: '1px solid var(--ps-border)' }}>
+                {CATEGORY_LEGEND.map((c) => (
+                  <span key={c.label} style={{ fontSize: 11.5, fontWeight: 700, color: c.color }}>
+                    ■ {c.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -663,6 +767,7 @@ export function PatchInspector({
 
   /* ==================== 6. CUSTOM AFFIX RULES ==================== */
   if (module.id === 'affix_custom_rules') {
+    const activeRuleCount = customRules.filter((r) => r.enabled !== false).length;
     const addKeyword = () => {
       const text = kwInput.trim();
       const norm = text.replace(/[^\p{L}]/gu, '').toLowerCase();
@@ -674,8 +779,8 @@ export function PatchInspector({
         adapter.onToast('已有相同关键词，直接修改下方规则即可。', 'info');
         return;
       }
-      const next = [{ keyword: text, label: text, color_hex: '#E6B86A', badge: '★高价值·', min_val: null }, ...customRules];
-      onPatchPpo({ custom_affix_rules: next }, `已添加自定义染色「${text}」`);
+      const next = [{ keyword: text, label: text, color_hex: '#E6B86A', badge: '★高价值·', min_val: null, enabled: true }, ...customRules];
+      onPatchPpo({ enable_custom_affix_rules: true, custom_affix_rules: next }, `已添加自定义染色「${text}」`);
       setKwInput('');
     };
 
@@ -688,7 +793,7 @@ export function PatchInspector({
     return (
       <div class="ps-card">
         <div class="ps-card-head">
-          <span class="ps-card-title">⭐ 自定义词缀染色清单 ({customRules.length} 条)</span>
+          <span class="ps-card-title">⭐ 自定义词缀染色清单 (已启用 {customRulesEnabled ? activeRuleCount : 0} / {customRules.length} 条)</span>
           <div class="ps-toolbar-group">
             <button type="button" class="ps-btn ps-btn-sm ps-btn-emerald" onClick={onOpenAffixPicker}>
               🏷 从 19,940 词缀百科勾选
@@ -700,6 +805,25 @@ export function PatchInspector({
             )}
           </div>
         </div>
+
+        <label class={`ps-check-tile ${customRulesEnabled ? 'on' : ''}`}>
+          <input
+            type="checkbox"
+            checked={customRulesEnabled}
+            onChange={(e) =>
+              onPatchPpo(
+                { enable_custom_affix_rules: e.currentTarget.checked },
+                e.currentTarget.checked ? '已开启自定义词缀染色规则' : '已暂停自定义词缀染色（规则清单已保留，随时可重开）',
+              )
+            }
+          />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 12.5 }}>启用自定义词缀染色规则（独立总开关）</div>
+            <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>
+              关闭后本次安装跳过所有自定义规则，但完整保留下方清单；也可逐条勾选控制单条词缀规则的启停。
+            </div>
+          </div>
+        </label>
 
         <div style={{ display: 'flex', gap: 6 }}>
           <input
@@ -724,63 +848,73 @@ export function PatchInspector({
           <div class="ps-notice">暂未添加自定义染色规则。点击上方「从 19,940 词缀百科勾选」或输入关键词即可实时在上方装备卡预览！</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
-            {customRules.map((r, idx) => (
-              <div
-                key={`${r.family_id || r.keyword}_${idx}`}
-                class="ps-inline-row"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  padding: '6px 9px',
-                  borderRadius: 7,
-                  background: 'var(--ps-input)',
-                  border: '1px solid var(--ps-border)',
-                }}
-              >
-                <input
-                  type="color"
-                  value={r.color_hex || '#E6B86A'}
-                  onInput={(e) => editRule(idx, { color_hex: e.currentTarget.value.toUpperCase() })}
-                />
-                <span style={{ flex: 1, minWidth: 110, fontSize: 12, fontWeight: 700, color: r.color_hex || '#E6B86A' }}>
-                  {r.label || r.keyword || r.stat_id}
-                </span>
-                <select
-                  class="ps-select"
-                  style={{ width: 108, height: 26 }}
-                  value={r.badge ?? '★高价值·'}
-                  onChange={(e) => {
-                    const b = e.currentTarget.value;
-                    editRule(idx, {
-                      badge: b,
-                      ...(b === '☠危险·' ? { color_hex: '#FF6161' } : b === '★高价值·' ? { color_hex: '#E6B86A' } : {}),
-                    });
+            {customRules.map((r, idx) => {
+              const ruleOn = r.enabled !== false;
+              return (
+                <div
+                  key={`${r.family_id || r.keyword}_${idx}`}
+                  class="ps-inline-row"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    padding: '6px 9px',
+                    borderRadius: 7,
+                    background: 'var(--ps-input)',
+                    border: '1px solid var(--ps-border)',
+                    opacity: customRulesEnabled && ruleOn ? 1 : 0.48,
                   }}
                 >
-                  <option value="★高价值·">★ 高价值</option>
-                  <option value="☠危险·">☠ 危险</option>
-                  <option value="◆">◆ 关注</option>
-                  <option value="">仅染色</option>
-                </select>
-                <input
-                  class="ps-input"
-                  type="number"
-                  placeholder="下限不限"
-                  style={{ width: 78, height: 26 }}
-                  value={r.min_val ?? ''}
-                  onChange={(e) => editRule(idx, { min_val: Number(e.currentTarget.value) > 0 ? Number(e.currentTarget.value) : null })}
-                />
-                <button
-                  type="button"
-                  class="ps-btn ps-btn-sm ps-btn-danger"
-                  onClick={() => onPatchPpo({ custom_affix_rules: customRules.filter((_, i) => i !== idx) }, '已移除该条词缀规则')}
-                >
-                  移除
-                </button>
-              </div>
-            ))}
+                  <input
+                    type="checkbox"
+                    title={ruleOn ? '停用此条规则' : '启用此条规则'}
+                    checked={ruleOn}
+                    onChange={(e) => editRule(idx, { enabled: e.currentTarget.checked })}
+                  />
+                  <input
+                    type="color"
+                    value={r.color_hex || '#E6B86A'}
+                    onInput={(e) => editRule(idx, { color_hex: e.currentTarget.value.toUpperCase() })}
+                  />
+                  <span style={{ flex: 1, minWidth: 110, fontSize: 12, fontWeight: 700, color: r.color_hex || '#E6B86A' }}>
+                    {r.label || r.keyword || r.stat_id}
+                  </span>
+                  <select
+                    class="ps-select"
+                    style={{ width: 108, height: 26 }}
+                    value={r.badge ?? '★高价值·'}
+                    onChange={(e) => {
+                      const b = e.currentTarget.value;
+                      editRule(idx, {
+                        badge: b,
+                        ...(b === '☠危险·' ? { color_hex: '#FF6161' } : b === '★高价值·' ? { color_hex: '#E6B86A' } : {}),
+                      });
+                    }}
+                  >
+                    <option value="★高价值·">★ 高价值</option>
+                    <option value="☠危险·">☠ 危险</option>
+                    <option value="◆">◆ 关注</option>
+                    <option value="">仅染色</option>
+                  </select>
+                  <input
+                    class="ps-input"
+                    type="number"
+                    placeholder="下限不限"
+                    style={{ width: 78, height: 26 }}
+                    value={r.min_val ?? ''}
+                    onChange={(e) => editRule(idx, { min_val: Number(e.currentTarget.value) > 0 ? Number(e.currentTarget.value) : null })}
+                  />
+                  <button
+                    type="button"
+                    class="ps-btn ps-btn-sm ps-btn-danger"
+                    onClick={() => onPatchPpo({ custom_affix_rules: customRules.filter((_, i) => i !== idx) }, '已移除该条词缀规则')}
+                  >
+                    移除
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -789,6 +923,14 @@ export function PatchInspector({
 
   /* ==================== 7. 5 ALERTS ==================== */
   if (module.category === 'alerts') {
+    const focusAlertKey: Record<string, string> = {
+      alert_map_hazards: 'enable_map_hazards',
+      alert_negative_red: 'enable_negative_red_alerts',
+      alert_endgame_danger: 'enable_sanctum_expedition_chest_monster',
+      alert_rewards: 'enable_reward_alerts',
+      alert_foretold_bounty: 'enable_foretold_bounty_alerts',
+    };
+    const activeKey = focusAlertKey[module.id];
     return (
       <div class="ps-card">
         <div class="ps-card-head">
@@ -823,15 +965,23 @@ export function PatchInspector({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {ALERTS.map((a) => {
             const on = Boolean(bundle[a.key]);
+            const isFocus = a.key === activeKey;
             return (
-              <label key={a.key} class={`ps-check-tile ${on ? 'on' : ''}`}>
+              <label
+                key={a.key}
+                class={`ps-check-tile ${on ? 'on' : ''}`}
+                style={isFocus ? { borderColor: 'var(--ps-gold)', boxShadow: '0 0 0 1px rgba(230, 184, 106, 0.35)' } : undefined}
+              >
                 <input
                   type="checkbox"
                   checked={on}
                   onChange={(e) => onPatchPpo({ [a.key]: e.currentTarget.checked })}
                 />
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: 12.5 }}>{a.label}</div>
+                  <div style={{ fontWeight: 700, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>{a.label}</span>
+                    {isFocus && <span class="ps-asset-tag" style={{ color: 'var(--ps-gold-bright)' }}>当前项</span>}
+                  </div>
                   <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>{a.hint}</div>
                 </div>
               </label>
@@ -1240,6 +1390,18 @@ export function PatchInspector({
 
   /* ==================== 12. 9 ENDGAME QOL ==================== */
   if (module.category === 'qol') {
+    const focusQolKey: Record<string, string> = {
+      qol_sailing_islands: 'enable_sailing_20_islands',
+      qol_vaal_temple: 'enable_vaal_temple_rooms_medallions',
+      qol_chaos_trial: 'enable_chaos_trial_ultimatum',
+      qol_sekhema_blessings: 'enable_sekhema_seven_blessings',
+      qol_endgame_maps: 'enable_endgame_good_maps',
+      qol_high_value_chests: 'enable_high_value_chests',
+      qol_campaign_rewards: 'enable_mappins_campaign_rewards',
+      qol_npc_tags: 'enable_npc_tags_and_talk',
+      qol_short_commands: 'enable_short_commands_and_extras',
+    };
+    const activeQolKey = focusQolKey[module.id];
     const selectQol = (mode: string) => {
       const campaign = ['enable_mappins_campaign_rewards', 'enable_npc_tags_and_talk', 'enable_short_commands_and_extras'];
       const trials = ['enable_chaos_trial_ultimatum', 'enable_sekhema_seven_blessings', 'enable_vaal_temple_rooms_medallions'];
@@ -1294,8 +1456,13 @@ export function PatchInspector({
         <div class="ps-grid-2">
           {QOL_NINE_ITEMS.map((q) => {
             const on = Boolean(qolPack[q.key] ?? true);
+            const isFocus = q.key === activeQolKey;
             return (
-              <label key={q.key} class={`ps-check-tile ${on ? 'on' : ''}`}>
+              <label
+                key={q.key}
+                class={`ps-check-tile ${on ? 'on' : ''}`}
+                style={isFocus ? { borderColor: 'var(--ps-gold)', boxShadow: '0 0 0 1px rgba(230, 184, 106, 0.35)' } : undefined}
+              >
                 <input
                   type="checkbox"
                   checked={on}
@@ -1304,7 +1471,10 @@ export function PatchInspector({
                     onPatchPpo({ qol_config: next, qol_pack: next });
                   }}
                 />
-                <span style={{ fontSize: 12 }}>{q.label}</span>
+                <span style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                  <span>{q.label}</span>
+                  {isFocus && <span class="ps-asset-tag" style={{ color: 'var(--ps-gold-bright)' }}>当前项</span>}
+                </span>
               </label>
             );
           })}
@@ -1453,6 +1623,10 @@ export function PatchInspector({
 
   /* ==================== 14. FONT & UI SCALE ==================== */
   if (module.id === 'sys_font_scale') {
+    const updateScale = (patch: Partial<typeof font>) => {
+      void adapter.onUpdateFont({ ...patch, scale_enabled: true });
+      if (!fontScaleOn) onPatchPpo({ enable_font_scale: true });
+    };
     return (
       <div class="ps-card">
         <div class="ps-card-head">
@@ -1464,11 +1638,21 @@ export function PatchInspector({
           )}
         </div>
 
-        <div class="ps-notice ps-notice-ok" style={{ fontSize: 11.5 }}>
-          ✅ 字号与行距安全缩放已实机生效：安装功能补丁时将纯数值缩放 <code style={{ fontFamily: 'monospace' }}>UISettings</code> 中的字号与悬浮窗行距，绝不修改字体注册或写入额外 .ttf（零闪退风险；国际服中文字形可在「汉化补丁」中切换筑紫明朝 / 思源黑体）。
-        </div>
+        <label class={`ps-check-tile ${fontScaleOn ? 'on' : ''}`}>
+          <input
+            type="checkbox"
+            checked={fontScaleOn}
+            onChange={(e) => onToggleFontScale(e.currentTarget.checked)}
+          />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 12.5 }}>启用游戏内界面字号与行距缩放（独立开关）</div>
+            <div style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>
+              开启后安装功能补丁时纯数值缩放 <code style={{ fontFamily: 'monospace' }}>UISettings</code>（零闪退风险）；关闭后保留下方滑块设置但本次不修改界面字号。
+            </div>
+          </div>
+        </label>
 
-        <div class="ps-grid-2">
+        <div class="ps-grid-2" style={{ opacity: fontScaleOn ? 1 : 0.55 }}>
           <div class="ps-field">
             <span class="ps-field-lbl">全局 UI 字号缩放：{Math.round(font.ui_scale * 100)}%</span>
             <input
@@ -1477,7 +1661,7 @@ export function PatchInspector({
               max={145}
               step={5}
               value={Math.round(font.ui_scale * 100)}
-              onInput={(e) => void adapter.onUpdateFont({ ui_scale: Number(e.currentTarget.value) / 100 })}
+              onInput={(e) => updateScale({ ui_scale: Number(e.currentTarget.value) / 100 })}
             />
           </div>
           <div class="ps-field">
@@ -1488,7 +1672,7 @@ export function PatchInspector({
               max={150}
               step={5}
               value={Math.round(font.tooltip_scale * 100)}
-              onInput={(e) => void adapter.onUpdateFont({ tooltip_scale: Number(e.currentTarget.value) / 100 })}
+              onInput={(e) => updateScale({ tooltip_scale: Number(e.currentTarget.value) / 100 })}
             />
           </div>
           <div class="ps-field">
@@ -1499,7 +1683,7 @@ export function PatchInspector({
               max={145}
               step={5}
               value={Math.round((font.quad_stash_scale ?? 1) * 100)}
-              onInput={(e) => void adapter.onUpdateFont({ quad_stash_scale: Number(e.currentTarget.value) / 100 })}
+              onInput={(e) => updateScale({ quad_stash_scale: Number(e.currentTarget.value) / 100 })}
             />
           </div>
           <div class="ps-field">
@@ -1510,7 +1694,7 @@ export function PatchInspector({
               max={160}
               step={5}
               value={Math.round((font.line_spacing ?? 1.2) * 100)}
-              onInput={(e) => void adapter.onUpdateFont({ line_spacing: Number(e.currentTarget.value) / 100 })}
+              onInput={(e) => updateScale({ line_spacing: Number(e.currentTarget.value) / 100 })}
             />
           </div>
         </div>
@@ -1519,28 +1703,31 @@ export function PatchInspector({
           <button
             type="button"
             class="ps-btn ps-btn-sm"
-            onClick={() => void adapter.onUpdateFont({ ui_scale: 0.9, tooltip_scale: 0.92, quad_stash_scale: 0.9, line_spacing: 1.1 })}
+            onClick={() => updateScale({ ui_scale: 0.9, tooltip_scale: 0.92, quad_stash_scale: 0.9, line_spacing: 1.1 })}
           >
             紧凑 90%
           </button>
           <button
             type="button"
             class="ps-btn ps-btn-sm"
-            onClick={() => void adapter.onUpdateFont({ ui_scale: 1, tooltip_scale: 1, quad_stash_scale: 1, line_spacing: 1.2 })}
+            onClick={() => {
+              void adapter.onUpdateFont({ scale_enabled: false, ui_scale: 1, tooltip_scale: 1, quad_stash_scale: 1, line_spacing: 1.2 });
+              onPatchPpo({ enable_font_scale: false }, '已恢复默认 100% 字号并关闭缩放');
+            }}
           >
             恢复默认 100%
           </button>
           <button
             type="button"
             class="ps-btn ps-btn-sm ps-btn-gold"
-            onClick={() => void adapter.onUpdateFont({ ui_scale: 1.15, tooltip_scale: 1.2, quad_stash_scale: 1.15, line_spacing: 1.3 })}
+            onClick={() => updateScale({ ui_scale: 1.15, tooltip_scale: 1.2, quad_stash_scale: 1.15, line_spacing: 1.3 })}
           >
             护眼大字 115%
           </button>
           <button
             type="button"
             class="ps-btn ps-btn-sm ps-btn-cyan"
-            onClick={() => void adapter.onUpdateFont({ ui_scale: 1.3, tooltip_scale: 1.35, quad_stash_scale: 1.25, line_spacing: 1.4 })}
+            onClick={() => updateScale({ ui_scale: 1.3, tooltip_scale: 1.35, quad_stash_scale: 1.25, line_spacing: 1.4 })}
           >
             超大高清 130%
           </button>

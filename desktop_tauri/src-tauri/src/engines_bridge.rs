@@ -42,7 +42,7 @@ use poe2lab_engines::patch_engine::{
     patch_minimap_icons_boost, patch_words_datc64, redirect_tablet_inherits_in_baseitems,
     migrate_global_ini_language, reset_game_language_to_english, sailing_islands_catalog, short_slash_commands,
     strip_price_tags_surgically, BundleToolClient, CsdColorMode,
-    CsdPatchConfig, CustomAffixCsdRule, Datc64Table, PatchBundleConfig, PatchPresetBundle,
+    CsdPatchConfig, CustomAffixCsdRule, Datc64Table, GearColorScheme, PatchBundleConfig, PatchPresetBundle,
     PriceColorThresholds, PriceCurrencyConfig,
     QolPackConfig, TabletLabel, TABLET_META_SPECS,
 };
@@ -2367,6 +2367,9 @@ fn parse_custom_affix_rules(opts: &Value, cfg_ppo: &Value) -> Vec<CustomAffixCsd
     };
     arr.iter()
         .filter_map(|item| {
+            if item.get("enabled").and_then(Value::as_bool) == Some(false) {
+                return None;
+            }
             let stat_id = item
                 .get("stat_id")
                 .and_then(|v| v.as_str())
@@ -2425,6 +2428,15 @@ fn configure_csd(csd: &mut CsdPatchConfig, opts: &Value, saved: &Value) {
     if let Some(palette) = setting("csd_palette").and_then(Value::as_str) {
         csd.palette = palette.to_string();
     }
+    if let Some(scheme) = setting("gear_color_scheme")
+        .or_else(|| nested.and_then(|v| v.get("gear_color_scheme")))
+        .and_then(Value::as_str)
+    {
+        csd.gear_color_scheme = match scheme {
+            "category" => GearColorScheme::Category,
+            _ => GearColorScheme::Tier,
+        };
+    }
     // The legacy key is merged into old profiles on load. It must not
     // override an explicit opt-out, including a nested workshop setting.
     let gear_switch = |v: &Value| {
@@ -2452,6 +2464,21 @@ fn configure_csd(csd: &mut CsdPatchConfig, opts: &Value, saved: &Value) {
         csd.enable_sanctum_expedition_chest_monster);
     if setting("custom_affix_rules").is_some() {
         csd.custom_affix_rules = parse_custom_affix_rules(opts, saved);
+    } else {
+        // Also strip disabled entries if inherited from nested csd_config
+        if let Some(nested_rules) = nested.and_then(|v| v.get("custom_affix_rules")).and_then(Value::as_array) {
+            let filtered = parse_custom_affix_rules(&json!({"custom_affix_rules": nested_rules}), &Value::Null);
+            csd.custom_affix_rules = filtered;
+        }
+    }
+    let custom_rules_enabled = opts
+        .get("enable_custom_affix_rules")
+        .and_then(Value::as_bool)
+        .or_else(|| saved.get("enable_custom_affix_rules").and_then(Value::as_bool))
+        .or_else(|| nested.and_then(|v| v.get("enable_custom_affix_rules")).and_then(Value::as_bool))
+        .unwrap_or(true);
+    if !custom_rules_enabled {
+        csd.custom_affix_rules.clear();
     }
 }
 
@@ -2780,7 +2807,16 @@ pub async fn patch_apply_bundle(
             serde_json::to_value(&cfg_snap.custom_font).unwrap_or_else(|_| json!({}))
         });
         let font_note = fonts::notice(&custom_font_cfg);
-        let font_scale_cfg = if apply_functional_patch && preset_enum != PatchPresetBundle::ZhOnly {
+        let font_scale_enabled = opts
+            .get("enable_font_scale")
+            .or_else(|| cfg_snap.price_patch_options.get("enable_font_scale"))
+            .and_then(Value::as_bool)
+            .or_else(|| custom_font_cfg.get("scale_enabled").and_then(Value::as_bool))
+            .unwrap_or(true);
+        let font_scale_cfg = if apply_functional_patch
+            && preset_enum != PatchPresetBundle::ZhOnly
+            && font_scale_enabled
+        {
             fonts::scale_config(&custom_font_cfg)
         } else {
             None
@@ -4852,6 +4888,32 @@ mod tests {
         assert!(csd.custom_affix_rules.is_empty());
         let prices = parse_price_currency_config(&opts, &Value::Null);
         assert_eq!((prices.marker.as_str(), prices.label_c.as_str(), prices.style.as_str()), ("tier", "混", "suffix"));
+
+        // Independent custom-affix master switch & per-rule enabled flag
+        let rules = json!({
+            "enable_custom_affix_rules": true,
+            "custom_affix_rules": [
+                {"keyword": "最大生命", "enabled": true},
+                {"keyword": "移动速度", "enabled": false}
+            ]
+        });
+        let mut csd_partial = CsdPatchConfig::default();
+        configure_csd(&mut csd_partial, &rules, &Value::Null);
+        assert_eq!(csd_partial.custom_affix_rules.len(), 1);
+        assert_eq!(csd_partial.custom_affix_rules[0].keyword, "最大生命");
+
+        let mut csd_off = CsdPatchConfig::default();
+        configure_csd(
+            &mut csd_off,
+            &json!({"enable_custom_affix_rules": false, "gear_color_scheme": "category"}),
+            &rules,
+        );
+        assert!(csd_off.custom_affix_rules.is_empty());
+        assert_eq!(csd_off.gear_color_scheme, GearColorScheme::Category);
+
+        let mut csd_tier = CsdPatchConfig::default();
+        configure_csd(&mut csd_tier, &json!({"gear_color_scheme": "tier"}), &Value::Null);
+        assert_eq!(csd_tier.gear_color_scheme, GearColorScheme::Tier);
     }
 
     #[test]

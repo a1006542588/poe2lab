@@ -76,6 +76,10 @@ pub(super) fn harmful_reduction(id: &str) -> bool {
 fn family_color(family: &str) -> &'static str {
     match family {
         "physical" => "rgb(255,159,85)",
+        "fire" => "rgb(255,138,98)",
+        "cold" => "rgb(117,223,255)",
+        "lightning" => "rgb(255,237,114)",
+        "chaos" => "rgb(206,157,255)",
         "attack" => "rgb(105,194,255)",
         "skill" => "rgb(219,157,255)",
         "attribute" => "rgb(90,238,168)",
@@ -109,6 +113,88 @@ pub(super) fn ordinary_color(id: &str, desc: &str) -> &'static str {
         "base_movement_velocity_+%" => "speed",
         "base_item_found_rarity_+%" | "item_found_rarity_+%" => "utility",
         "local_energy_shield" => "defence",
+        _ if id.ends_with("_skill_gem_level_+") => "skill",
+        _ if id.ends_with("_damage_resistance_%") => "resistance",
+        _ => gear_catalog::matching_family(desc).unwrap_or("utility"),
+    };
+    family_color(family)
+}
+
+/// Dedicated semantic colour palette for Category dyeing mode (`GearColorScheme::Category`):
+/// distinguishes fire / cold / lightning / chaos damage & resistances in addition to all
+/// core equipment families so players can scan every affix category at a glance.
+pub(super) fn category_color(id: &str, desc: &str) -> &'static str {
+    let family = match id {
+        _ if id.contains("fire_damage") || id.contains("ignite") || id.ends_with("_as_fire") || id.starts_with("fire_") => "fire",
+        _ if id.contains("cold_damage") || id.contains("freeze") || id.ends_with("_as_cold") || id.starts_with("cold_") => "cold",
+        _ if id.contains("lightning_damage") || id.contains("shock") || id.ends_with("_as_lightning") || id.starts_with("lightning_") => "lightning",
+        _ if id.contains("chaos_damage") || id.starts_with("chaos_") => "chaos",
+        "local_physical_damage_+%" | "physical_damage_+%" => "physical",
+        "local_accuracy_rating" | "accuracy_rating" | "elemental_damage_with_attack_skills_+%" | "damage_+%_with_bow_skills" => "attack",
+        "additional_dexterity"
+        | "additional_strength"
+        | "additional_intelligence"
+        | "additional_all_attributes"
+        | "base_all_attributes" => "attribute",
+        "base_maximum_life"
+        | "maximum_life_+%"
+        | "base_life_regeneration_rate_per_minute"
+        | "local_life_leech_from_physical_damage_permyriad"
+        | "base_life_leech_from_physical_attack_damage_permyriad"
+        | "base_life_gained_on_enemy_death"
+        | "local_life_gain_per_target"
+        | "base_life_gain_per_target"
+        | "damage_taken_goes_to_life_over_4_seconds_%" => "life",
+        "base_maximum_mana"
+        | "maximum_mana_+%"
+        | "mana_regeneration_rate_+%"
+        | "local_mana_leech_from_physical_damage_permyriad"
+        | "base_mana_leech_from_physical_attack_damage_permyriad"
+        | "base_mana_gained_on_enemy_death"
+        | "damage_taken_goes_to_mana_%" => "mana",
+        "base_movement_velocity_+%"
+        | "local_attack_speed_+%"
+        | "attack_speed_+%"
+        | "base_cast_speed_+%"
+        | "base_projectile_speed_+%" => "speed",
+        "local_critical_strike_chance_+%"
+        | "critical_strike_chance_+%"
+        | "base_critical_strike_multiplier_+"
+        | "local_critical_strike_multiplier_+"
+        | "attack_critical_strike_chance_+%"
+        | "attack_critical_strike_multiplier_+"
+        | "spell_critical_strike_chance_+%"
+        | "base_spell_critical_strike_multiplier_+" => "critical",
+        "local_energy_shield"
+        | "base_maximum_energy_shield"
+        | "local_energy_shield_+%"
+        | "maximum_energy_shield_+%"
+        | "energy_shield_recharge_rate_+%"
+        | "local_base_evasion_rating"
+        | "base_evasion_rating"
+        | "local_evasion_rating_+%"
+        | "evasion_rating_+%"
+        | "local_base_physical_damage_reduction_rating"
+        | "base_physical_damage_reduction_rating"
+        | "local_physical_damage_reduction_rating_+%"
+        | "physical_damage_reduction_rating_+%"
+        | "local_armour_and_evasion_+%"
+        | "local_armour_and_energy_shield_+%"
+        | "local_evasion_and_energy_shield_+%"
+        | "local_block_chance_+%"
+        | "block_chance_+%"
+        | "stun_threshold_+"
+        | "armour_%_applies_to_fire_cold_lightning_damage"
+        | "base_deflection_rating_%_of_evasion_rating"
+        | "base_additional_physical_damage_reduction_%" => "defence",
+        "spell_damage_+%"
+        | "foci_mod_all_spell_damage_+%_final"
+        | "wand_mod_all_spell_damage_+%_final"
+        | "staff_mod_all_spell_damage_+%_final" => "spell",
+        "base_resist_all_elements_%" => "resistance",
+        "base_spirit" | "base_spirit_from_equipment" | "local_spirit" | "local_spirit_+%" => "utility",
+        "base_item_found_rarity_+%" | "item_found_rarity_+%" => "utility",
+        _ if id.starts_with("minion_") || id.starts_with("allies_in_presence_") => "minion",
         _ if id.ends_with("_skill_gem_level_+") => "skill",
         _ if id.ends_with("_damage_resistance_%") => "resistance",
         _ => gear_catalog::matching_family(desc).unwrap_or("utility"),
@@ -200,12 +286,13 @@ pub(super) fn damage_pair(ids: &[&str]) -> bool {
         && max.split_once("maximum_added_") == Some((prefix, damage))
 }
 
-pub(super) fn unbanded_rows(
+pub(super) fn category_rows(
     ids: &[&str],
     range: &str,
     desc: &str,
     negative: bool,
     pair: bool,
+    known_gear_stat: bool,
     mode: CsdColorMode,
 ) -> Vec<(String, String)> {
     let id = ids[0];
@@ -226,6 +313,13 @@ pub(super) fn unbanded_rows(
         };
         return vec![(range.to_owned(), paint(desc, color, "", mode))];
     }
+    // Local weapon % Physical Damage uses a 2-stat selector ("1|# 0") with `local_weapon_no_physical_damage`.
+    if ids == ["local_physical_damage_+%", "local_weapon_no_physical_damage"] {
+        if negative || !range.ends_with(" 0") {
+            return vec![];
+        }
+        return vec![(range.to_owned(), paint(desc, family_color("physical"), "", mode))];
+    }
     if ids.len() != 1 || !equipment_candidate(id) || range.contains(' ') {
         return vec![];
     }
@@ -234,10 +328,12 @@ pub(super) fn unbanded_rows(
             return vec![];
         }
         REDUCED_BURDEN
-    } else if id == BOW_PROJECTILE && !negative {
+    } else if negative {
+        return vec![];
+    } else if id == BOW_PROJECTILE {
         family_color("projectile")
-    } else if let Some(family) = gear_catalog::matching_family(desc) {
-        family_color(family)
+    } else if known_gear_stat || gear_catalog::matching_family(desc).is_some() {
+        category_color(id, desc)
     } else {
         return vec![];
     };
@@ -291,6 +387,9 @@ pub(super) fn previous_numbers(
         if let Some(body) = unwrap_whole(desc, REDUCED_BURDEN) {
             return Some(body);
         }
+        if let Some(body) = numeric_body(desc, REDUCED_BURDEN, &NUMBER) {
+            return Some(body);
+        }
         return numeric_body(desc, color, &NUMBER);
     }
     if pair || !bands.is_empty() {
@@ -321,8 +420,8 @@ pub(super) fn previous_numbers(
             }
         }
     }
-    // Migrate previous v3.2.x whole-line ordinary/family tints back to unwrapped
-    // text when upgrading to Fractured-safe numeric coloring.
+    // Migrate previous Lab whole-line or numeric category/ordinary tints cleanly
+    // when switching between Category <-> Tier or LineOnly <-> ValueOnly.
     if let Some(body) = desc
         .strip_prefix("<rgb(")
         .and_then(|rest| rest.split_once(")>{{"))
@@ -332,7 +431,7 @@ pub(super) fn previous_numbers(
         })
     {
         let (col, inner) = body;
-        let expected = if pair {
+        let expected_ord = if pair {
             match id {
                 "local_minimum_added_physical_damage" => "rgb(255,208,100)",
                 "local_minimum_added_fire_damage" => "rgb(255,138,98)",
@@ -344,8 +443,31 @@ pub(super) fn previous_numbers(
         } else {
             ordinary_color(id, inner)
         };
-        if col == expected {
+        if col == expected_ord || (!pair && col == category_color(id, inner)) {
             return Some(inner.to_owned());
+        }
+    }
+    // Unwrap our own numeric-only category/ordinary colour tags (ignoring foreign tags like `<rare>`).
+    if desc.contains("<rgb(") && NUMBER.is_match(desc) {
+        let stripped = NUMBER.replace_all(desc, "$1");
+        if !stripped.contains(['<', '>']) {
+            let candidates = if pair {
+                vec![
+                    "rgb(255,208,100)",
+                    "rgb(255,138,98)",
+                    "rgb(117,223,255)",
+                    "rgb(255,237,114)",
+                    "rgb(206,157,255)",
+                    gear_catalog::matching_family(&stripped).map(family_color).unwrap_or(""),
+                ]
+            } else {
+                vec![ordinary_color(id, &stripped), category_color(id, &stripped)]
+            };
+            for col in candidates {
+                if !col.is_empty() && colorize_placeholder_only(&stripped, col) == desc {
+                    return Some(stripped.into_owned());
+                }
+            }
         }
     }
     None
@@ -365,7 +487,7 @@ fn numeric_body(text: &str, color: &str, re: &Regex) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{patch_csd_content, CustomAffixCsdRule};
+    use super::super::{patch_csd_content, CustomAffixCsdRule, GearColorScheme};
     use super::*;
 
     fn compile(text: &str, cfg: &CsdPatchConfig) -> String {
@@ -393,7 +515,9 @@ mod tests {
         assert_eq!(text.matches('☠').count(), 1);
         assert!(text.contains("☠减最大抗·"));
         assert!(text.contains("#|-1 \"[Attributes|属性]需求降低 {0}%\" negate 1"));
+        // Category mode colours beneficial reductions green while never marking them lethal.
         cfg.enable_gear_t1_t3 = true;
+        cfg.gear_color_scheme = GearColorScheme::Category;
         let text = compile(source, &cfg);
         assert_eq!(text.matches(REDUCED_BURDEN).count(), 2);
         assert!(text.contains("1|# \"[Attributes|属性]需求提高 {0}%\""));
@@ -424,6 +548,7 @@ mod tests {
         );
         let mut cfg = CsdPatchConfig {
             enable_gear_t1_t3: true,
+            gear_color_scheme: GearColorScheme::Category,
             ..Default::default()
         };
         let text = compile(source, &cfg);
@@ -446,6 +571,7 @@ mod tests {
         );
         let mut cfg = CsdPatchConfig {
             enable_gear_t1_t3: true,
+            gear_color_scheme: GearColorScheme::Category,
             ..Default::default()
         };
         for mode in [
@@ -467,6 +593,14 @@ mod tests {
                 assert!(text.contains("[Attributes|属性]需求降低 <rgb(168,238,102)>{{{0}}}%"));
             }
         }
+        // In Tier mode, migrating the same legacy source strips the stale grey tag & false skull cleanly.
+        cfg.gear_color_scheme = GearColorScheme::Tier;
+        cfg.mode = CsdColorMode::ValueOnly;
+        let tier_text = compile(source, &cfg);
+        assert!(!tier_text.contains('☠') && !tier_text.contains(CLR_ROLL_NEUTRAL));
+        assert!(tier_text.contains(" 1|346 \"{0:+d} [Accuracy|命中]值\""));
+        assert!(tier_text.contains("<rare>{{{0:+d}}} 已有标记"));
+        assert!(tier_text.contains("#|-1 \"[Attributes|属性]需求降低 {0}%\" negate 1"));
     }
 
     #[test]
@@ -478,14 +612,53 @@ mod tests {
         );
         let cfg = CsdPatchConfig {
             enable_gear_t1_t3: true,
+            gear_color_scheme: GearColorScheme::Tier,
             mode: CsdColorMode::ColorAndTag,
             ..Default::default()
         };
         let text = compile(prior_whole_line, &cfg);
         assert!(text.contains("200|# \"<nemesismod>{{[顶生命]}} <nemesismod>{{{0:+d}}} 生命上限\""));
-        assert!(text.contains("1|99 \"<rgb(255,143,155)>{{{0:+d}}} 生命上限\""));
+        assert!(text.contains("1|99 \"{0:+d} 生命上限\""));
         // Verify description text itself is NOT wrapped inside <...>{{...}}
         assert!(!text.contains("生命上限}}"));
+    }
+
+    #[test]
+    fn category_and_tier_modes_produce_distinct_colorings_and_switch_cleanly() {
+        let source = concat!(
+            "description\n 1 base_maximum_life\n 1\n # \"{0:+d} 生命上限\"\n",
+            "description\n 1 base_fire_damage_resistance_%\n 1\n # \"火焰抗性 {0:+d}%\"\n",
+            "description\n 1 base_cold_damage_resistance_%\n 1\n # \"冰霜抗性 {0:+d}%\"\n",
+            "description\n 2 local_physical_damage_+% local_weapon_no_physical_damage\n 1\n 1|# 0 \"物理伤害提高 {0}%\"\n",
+        );
+        let tier_cfg = CsdPatchConfig {
+            enable_gear_t1_t3: true,
+            gear_color_scheme: GearColorScheme::Tier,
+            mode: CsdColorMode::ColorAndTag,
+            ..Default::default()
+        };
+        let cat_cfg = CsdPatchConfig {
+            enable_gear_t1_t3: true,
+            gear_color_scheme: GearColorScheme::Category,
+            mode: CsdColorMode::ColorAndTag,
+            ..Default::default()
+        };
+        // Tier mode: splits into T1/T2/T3 with palette tags, leaves low rolls unwrapped, no category colors.
+        let tier_out = compile(source, &tier_cfg);
+        assert!(tier_out.contains("200|# \"<nemesismod>{{[顶生命]}} <nemesismod>{{{0:+d}}} 生命上限\""));
+        assert!(tier_out.contains("#|99 \"{0:+d} 生命上限\""));
+        assert!(tier_out.contains("41|# \"<nemesismod>{{[高火抗]}}"));
+        assert!(tier_out.contains("#|30 \"火焰抗性 {0:+d}%\""));
+        assert!(tier_out.contains("170|# 0 \"<nemesismod>{{[顶物伤]}}"));
+        assert!(tier_out.contains("1|99 0 \"物理伤害提高 {0}%\""));
+
+        // Category mode: colors EVERY stat by attribute/element category, zero tier splitting/badges!
+        let cat_out = compile(source, &cat_cfg);
+        assert!(!cat_out.contains("[顶生命]") && !cat_out.contains("[高火抗]") && !cat_out.contains("200|#"));
+        assert!(cat_out.contains("1|# \"<rgb(255,143,155)>{{{0:+d}}} 生命上限\""));
+        assert!(cat_out.contains("1|# \"火焰抗性 <rgb(255,138,98)>{{{0:+d}}}%\""));
+        assert!(cat_out.contains("1|# \"冰霜抗性 <rgb(117,223,255)>{{{0:+d}}}%\""));
+        assert!(cat_out.contains("1|# 0 \"物理伤害提高 <rgb(255,159,85)>{{{0}}}%\""));
     }
 
     #[test]
@@ -496,6 +669,7 @@ mod tests {
         );
         let cfg = CsdPatchConfig {
             enable_gear_t1_t3: true,
+            gear_color_scheme: GearColorScheme::Tier,
             mode: CsdColorMode::LineOnly,
             ..Default::default()
         };

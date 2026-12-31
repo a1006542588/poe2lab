@@ -1,5 +1,5 @@
 //! Count final edits, not generated lines that a compatibility merge discarded.
-use super::{patch_guard::MergeReport, CsdColorMode, CsdPatchConfig, CSD_FILES};
+use super::{patch_guard::MergeReport, CsdColorMode, CsdPatchConfig, GearColorScheme, CSD_FILES};
 use poe2lab_engines::patch_engine::{patch_client_strings_alt_colors, patch_csd_with_edits};
 use std::collections::HashSet;
 
@@ -27,11 +27,13 @@ pub(super) fn enabled(csd: &CsdPatchConfig) -> bool {
 }
 
 pub(super) fn selection(csd: &CsdPatchConfig, alt: bool) -> String {
-    let mode = match (csd.enable_gear_t1_t3, csd.mode) {
-        (false, _) => "关闭",
-        (true, CsdColorMode::ValueOnly) => "仅染数值（保留破溃原色），不加徽章",
-        (true, CsdColorMode::LineOnly) => "整行染色（覆盖破溃原色），不加徽章",
-        (true, CsdColorMode::ColorAndTag) => "数值染色 + 高档徽章（保留破溃原色）",
+    let mode = match (csd.enable_gear_t1_t3, csd.gear_color_scheme, csd.mode) {
+        (false, _, _) => "关闭",
+        (true, GearColorScheme::Category, CsdColorMode::LineOnly) => "分类染色（整行染色，覆盖破溃原色）",
+        (true, GearColorScheme::Category, _) => "分类染色（仅染数值，保留破溃原色）",
+        (true, GearColorScheme::Tier, CsdColorMode::ValueOnly) => "T级染色（仅染数值，保留破溃原色，不加徽章）",
+        (true, GearColorScheme::Tier, CsdColorMode::LineOnly) => "T级染色（整行染色，覆盖破溃原色，不加徽章）",
+        (true, GearColorScheme::Tier, CsdColorMode::ColorAndTag) => "T级染色（数值染色 + 高档徽章，保留破溃原色）",
     };
     format!(
         " 装备词缀：{mode}；自定义规则 {} 条；Alt 来源色{}。",
@@ -171,12 +173,16 @@ mod tests {
     fn selection_describes_the_effective_equipment_mode() {
         for preset in [PatchPresetBundle::StandardFull, PatchPresetBundle::Custom] {
             let cfg = cn_options(preset);
-            assert!(selection(&cfg, true).contains("数值染色 + 高档徽章（保留破溃原色）"));
+            assert!(selection(&cfg, true).contains("T级染色（数值染色 + 高档徽章，保留破溃原色）"));
         }
         let mut cfg = cn_options(PatchPresetBundle::CnZeroRenameV3);
-        assert!(selection(&cfg, true).contains("仅染数值（保留破溃原色），不加徽章"));
+        assert!(selection(&cfg, true).contains("T级染色（仅染数值，保留破溃原色，不加徽章）"));
         cfg.mode = CsdColorMode::LineOnly;
-        assert!(selection(&cfg, false).contains("整行染色（覆盖破溃原色），不加徽章"));
+        assert!(selection(&cfg, false).contains("T级染色（整行染色，覆盖破溃原色，不加徽章）"));
+        cfg.gear_color_scheme = GearColorScheme::Category;
+        assert!(selection(&cfg, false).contains("分类染色（整行染色，覆盖破溃原色）"));
+        cfg.mode = CsdColorMode::ValueOnly;
+        assert!(selection(&cfg, false).contains("分类染色（仅染数值，保留破溃原色）"));
         cfg.enable_gear_t1_t3 = false;
         assert!(selection(&cfg, false).contains("装备词缀：关闭"));
     }
@@ -222,7 +228,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             (report.gear.len(), report.gear_conflicts, report.lines),
-            (1, 1, 5)
+            (1, 1, 4)
         );
         assert!(report.gear.contains("base_movement_velocity_+%"));
         assert_eq!((report.alt, report.alt_conflicts), (1, 1));

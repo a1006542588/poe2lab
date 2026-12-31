@@ -162,3 +162,99 @@ test('one-click analysis, preview and approval submit the same options to the br
     assert.deepEqual(refreshes, [['fixture', undefined], ['fixture', 'approved']]);
   }
 });
+
+test('custom affix master switch, per-rule enabled flag, and font scale switch resolve independently', () => {
+  const { fontScaleEnabled, rawCustomAffixRules } = bundle;
+  const ppo = {
+    enable_custom_affix_rules: true,
+    custom_affix_rules: [
+      { keyword: '最大生命', enabled: true },
+      { keyword: '移动速度', enabled: false },
+    ],
+  };
+  assert.equal(rawCustomAffixRules(ppo).length, 2);
+  const partial = patchBundleOptions(ppo, 'custom');
+  assert.equal(partial.enable_custom_affix_rules, true);
+  assert.deepEqual(partial.custom_affix_rules.map(r => r.keyword), ['最大生命']);
+
+  const paused = patchBundleOptions({ ...ppo, enable_custom_affix_rules: false }, 'custom');
+  assert.equal(paused.enable_custom_affix_rules, false);
+  assert.deepEqual(paused.custom_affix_rules, []);
+  assert.equal(rawCustomAffixRules({ ...ppo, enable_custom_affix_rules: false }).length, 2);
+
+  // Font scale independent switch preserves backwards compatibility
+  assert.equal(fontScaleEnabled({}, { ui_scale: 1, tooltip_scale: 1, quad_stash_scale: 1, line_spacing: 1.2 }), false);
+  assert.equal(fontScaleEnabled({}, { ui_scale: 1.2, tooltip_scale: 1, quad_stash_scale: 1, line_spacing: 1.2 }), true);
+  assert.equal(fontScaleEnabled({ enable_font_scale: false }, { ui_scale: 1.25 }), false);
+  assert.equal(fontScaleEnabled({}, { scale_enabled: false, ui_scale: 1.25 }), false);
+  assert.equal(fontScaleEnabled({ enable_font_scale: true }, { ui_scale: 1 }), true);
+});
+
+test('one-click center exposes all 25 independent functional switches and toggles gear affix dyeing directly', () => {
+  const patches = [];
+  const config = {
+    realm: 'cn',
+    price_patch_options: { include_gear_t1_t3: true, apply_functional_patch: true },
+    custom_font: { ui_scale: 1, tooltip_scale: 1, quad_stash_scale: 1, line_spacing: 1.2 },
+  };
+  const modules = {
+    'preact/jsx-runtime': runtime,
+    'preact/hooks': { useEffect() {}, useRef: current => ({ current }), useState: v => [v, () => {}] },
+    '../api/tauri': { patchGameDir: () => 'fixture', FILTER_PRESETS_DEFAULT: [], FILTER_THEMES_DEFAULT: [], api: {} },
+    '../state/appStore': {
+      useAppStore: () => ({
+        config,
+        patchConfig: async (p) => { patches.push(p); },
+        pushToast() {},
+        setActiveNav() {},
+        setWorkshopTab() {},
+      }),
+    },
+    '../state/hotkeys': { shortcut() {}, hotkeyStatus: () => ({}) },
+    '../components/PatchConfirmation': { usePatchConfirmation: () => ({ runPatch: async () => null }) },
+    './workshop/filterAppearance': { useFilterAppearance: () => ({ appearance: {} }) },
+    './workshop/patchBundleOptions': bundle,
+  };
+  const code = readFileSync(new URL('../src/pages/OneClickCenterPage.tsx', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(code, { fileName: 'OneClickCenterPage.tsx', compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: 'preact',
+  } });
+  const page = {};
+  new Function('exports', 'require', outputText)(page, name => modules[name] ?? {});
+
+  const switches = [];
+  const tabs = [];
+  function walk(node) {
+    if (!node) return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (node.type === 'button' && node.props?.role === 'switch' && String(node.props?.class || '').includes('feature-pill')) {
+      switches.push(node);
+    }
+    if (node.type === 'button' && node.props?.role === 'tab') {
+      tabs.push(node);
+    }
+    walk(node.props?.children);
+  }
+  walk(page.OneClickCenterPage());
+  assert.equal(switches.length, 25);
+  const gearSwitch = switches.find(n => JSON.stringify(n.props.children).includes('装备词缀染色'));
+  assert.ok(gearSwitch, 'missing independent switch for 装备词缀染色');
+  assert.equal(gearSwitch.props['aria-checked'], true);
+  gearSwitch.props.onClick();
+
+  const catTab = tabs.find(n => JSON.stringify(n.props.children).includes('分类染色'));
+  const tierTab = tabs.find(n => JSON.stringify(n.props.children).includes('T级染色'));
+  assert.ok(catTab && tierTab, 'missing 分类染色 / T级染色 switcher in OneClickCenterPage');
+  assert.equal(tierTab.props['aria-selected'], true);
+  assert.equal(catTab.props['aria-selected'], false);
+  catTab.props.onClick();
+
+  assert.deepEqual(patches, [
+    { price_patch_options: { include_gear_t1_t3: false } },
+    { price_patch_options: { gear_color_scheme: 'category' } },
+  ]);
+
+  assert.equal(patchBundleOptions({}, 'custom').gear_color_scheme, 'tier');
+  assert.equal(patchBundleOptions({ gear_color_scheme: 'category' }, 'custom').gear_color_scheme, 'category');
+  assert.equal(patchBundleOptions({ csd_config: { gear_color_scheme: 'category' } }, 'custom').gear_color_scheme, 'category');
+});

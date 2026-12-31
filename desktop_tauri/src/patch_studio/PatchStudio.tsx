@@ -2,7 +2,15 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { fuzzyMatchText } from '../filter_studio/catalogData';
 import { amountText } from '../pages/workshop/iconPricing';
 import { type Group } from '../pages/workshop/itemIconOptions';
-import { ALERTS, patchBundleOptions, QOL_NINE_ITEMS } from '../pages/workshop/patchBundleOptions';
+import {
+  ALERTS,
+  fontScaleEnabled,
+  fontScaleHasChanges,
+  patchBundleOptions,
+  priceLabelsEnabled,
+  QOL_NINE_ITEMS,
+  rawCustomAffixRules,
+} from '../pages/workshop/patchBundleOptions';
 import { FIVE_PRICE_TIERS, PATCH_CATEGORIES, PATCH_MODULES, PRICE_TEMPLATES, SCENE_PRESETS } from './catalog';
 import { GamePreviewCanvas } from './components/GamePreviewCanvas';
 import { PatchAffixPickerDialog, PatchManifestDialog, PatchSyncShareDialog } from './components/PatchDialogs';
@@ -27,11 +35,10 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
   const enableZh = adapter.realm === 'global' && Boolean(ppo.include_global_zh ?? ppo.apply_zh_translation);
   const enableFunctional = ppo.apply_functional_patch !== false;
   const bundle = useMemo(() => patchBundleOptions(ppo, 'custom'), [ppo]);
-  const enablePrices = Boolean(
-    ppo.custom_apply_price_labels ?? (!ppo.cn_zero_rename_v3 && (ppo.apply_price_labels ?? true)),
-  );
+  const enablePrices = priceLabelsEnabled(ppo);
   const uniquePricesOn = Boolean(ppo.include_uniques ?? enablePrices);
   const uniquePriceCustom = Boolean(ppo.unique_price_custom);
+  const fontScaleOn = fontScaleEnabled(ppo, adapter.state.font);
   const pcc: Record<string, any> = useMemo(
     () => ({
       enable_d: true,
@@ -67,9 +74,24 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
     [adapter.platform],
   );
 
-  // Determine whether a module is currently enabled
+  const QOL_MODULE_TO_KEY: Record<string, string> = {
+    qol_sailing_islands: 'enable_sailing_20_islands',
+    qol_vaal_temple: 'enable_vaal_temple_rooms_medallions',
+    qol_chaos_trial: 'enable_chaos_trial_ultimatum',
+    qol_sekhema_blessings: 'enable_sekhema_seven_blessings',
+    qol_endgame_maps: 'enable_endgame_good_maps',
+    qol_high_value_chests: 'enable_high_value_chests',
+    qol_campaign_rewards: 'enable_mappins_campaign_rewards',
+    qol_npc_tags: 'enable_npc_tags_and_talk',
+    qol_short_commands: 'enable_short_commands_and_extras',
+  };
+
+  // Determine whether a module is currently enabled (100% 1-to-1 independent switches!)
   const isModuleEnabled = (id: string): boolean => {
     const qol = bundle.qol_config || {};
+    if (QOL_MODULE_TO_KEY[id]) {
+      return Boolean(qol[QOL_MODULE_TO_KEY[id]] ?? true);
+    }
     switch (id) {
       case 'price_units':
         return enablePrices;
@@ -82,7 +104,7 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
       case 'affix_alt_source':
         return Boolean(bundle.include_alt_colors);
       case 'affix_custom_rules':
-        return (bundle.custom_affix_rules || []).length > 0;
+        return Boolean(bundle.enable_custom_affix_rules);
       case 'alert_map_hazards':
         return Boolean(bundle.enable_map_hazards);
       case 'alert_negative_red':
@@ -90,7 +112,9 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
       case 'alert_endgame_danger':
         return Boolean(bundle.enable_sanctum_expedition_chest_monster);
       case 'alert_rewards':
-        return Boolean(bundle.enable_reward_alerts || bundle.enable_foretold_bounty_alerts);
+        return Boolean(bundle.enable_reward_alerts);
+      case 'alert_foretold_bounty':
+        return Boolean(bundle.enable_foretold_bounty_alerts);
       case 'icons_stash_editor':
         return Boolean(bundle.apply_icon_overhaul);
       case 'icons_sailing_runes':
@@ -98,19 +122,11 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
       case 'atlas_tablet_pricing':
         return Boolean(bundle.apply_tablet_isolation);
       case 'atlas_minimap_boost':
-        return Boolean(ppo.include_minimap_boost ?? true);
-      case 'qol_sailing_islands':
-        return Boolean(qol.enable_sailing_20_islands ?? true);
-      case 'qol_trials_temple':
-        return Boolean(qol.enable_vaal_temple_rooms_medallions || qol.enable_chaos_trial_ultimatum || qol.enable_sekhema_seven_blessings);
-      case 'qol_maps_chests':
-        return Boolean(qol.enable_endgame_good_maps || qol.enable_high_value_chests);
-      case 'qol_campaign_npc':
-        return Boolean(qol.enable_mappins_campaign_rewards || qol.enable_npc_tags_and_talk || qol.enable_short_commands_and_extras);
+        return Boolean(bundle.include_minimap_boost);
       case 'sys_vfx_perf':
         return adapter.state.vfx.skills.length > 0 || Object.values(adapter.state.vfx.env).some(Boolean);
       case 'sys_font_scale':
-        return adapter.state.font.ui_scale !== 1 || adapter.state.font.tooltip_scale !== 1;
+        return fontScaleOn;
       case 'sys_global_zh':
         return adapter.realm === 'global' && Boolean(ppo.include_global_zh ?? ppo.apply_zh_translation);
       default:
@@ -318,10 +334,71 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
     }
   };
 
-  // Inline quick toggle inside Column 2
+  const toggleFontScale = (nextOn: boolean) => {
+    const f = adapter.state.font;
+    if (nextOn && !fontScaleHasChanges(f)) {
+      void adapter.onUpdateFont({
+        scale_enabled: true,
+        ui_scale: 1.15,
+        tooltip_scale: 1.15,
+        quad_stash_scale: 1.15,
+        line_spacing: 1.25,
+      });
+      patchPpoWithUndo(
+        { enable_font_scale: true },
+        '已开启游戏字号缩放（默认设为 115% 护眼大字，可在右侧自由微调倍率）',
+      );
+    } else {
+      void adapter.onUpdateFont({ scale_enabled: nextOn });
+      patchPpoWithUndo(
+        { enable_font_scale: nextOn },
+        nextOn ? '已开启游戏字号与行距缩放' : '已关闭游戏字号与行距缩放（滑块数值已保留）',
+      );
+    }
+  };
+
+  const setAllFunctionalModules = (nextOn: boolean) => {
+    const allAlerts = Object.fromEntries(ALERTS.map((a) => [a.key, nextOn]));
+    const allQol = Object.fromEntries(QOL_NINE_ITEMS.map((q) => [q.key, nextOn]));
+    if (!nextOn) {
+      void adapter.onUpdateFont({ scale_enabled: false });
+    }
+    patchPpoWithUndo(
+      {
+        ...allAlerts,
+        custom_apply_price_labels: nextOn,
+        apply_price_labels: nextOn,
+        cn_zero_rename_v3: !nextOn,
+        price_colors: nextOn,
+        include_uniques: nextOn,
+        unique_price_standalone: false,
+        include_gear_t1_t3: nextOn,
+        include_alt_colors: nextOn,
+        enable_custom_affix_rules: nextOn,
+        include_icon_overhaul: nextOn,
+        apply_icon_overhaul: nextOn,
+        include_expedition_runes: nextOn,
+        tablet_isolated_mode: nextOn,
+        apply_tablet_isolation: nextOn,
+        include_minimap_boost: nextOn,
+        ...(nextOn ? {} : { enable_font_scale: false }),
+        qol_config: allQol,
+        qol_pack: allQol,
+      },
+      nextOn ? '已一键开启全部功能细分模块' : '已一键关闭全部功能细分模块，可按需单独勾选想启用的项目',
+    );
+  };
+
+  // Inline quick toggle inside Column 2 (every single functional module is 100% independent!)
   const toggleModuleInline = (mod: PatchModuleSpec) => {
     const nextOn = !isModuleEnabled(mod.id);
     const qol = bundle.qol_config || {};
+    const qolKey = QOL_MODULE_TO_KEY[mod.id];
+    if (qolKey) {
+      const np = { ...qol, [qolKey]: nextOn };
+      patchPpoWithUndo({ qol_config: np, qol_pack: np });
+      return;
+    }
     switch (mod.id) {
       case 'price_units':
         patchPpoWithUndo({ custom_apply_price_labels: nextOn, apply_price_labels: nextOn, cn_zero_rename_v3: !nextOn });
@@ -341,6 +418,9 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
       case 'affix_alt_source':
         patchPpoWithUndo({ include_alt_colors: nextOn });
         break;
+      case 'affix_custom_rules':
+        patchPpoWithUndo({ enable_custom_affix_rules: nextOn });
+        break;
       case 'alert_map_hazards':
         patchPpoWithUndo({ enable_map_hazards: nextOn });
         break;
@@ -351,7 +431,10 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
         patchPpoWithUndo({ enable_sanctum_expedition_chest_monster: nextOn });
         break;
       case 'alert_rewards':
-        patchPpoWithUndo({ enable_reward_alerts: nextOn, enable_foretold_bounty_alerts: nextOn });
+        patchPpoWithUndo({ enable_reward_alerts: nextOn });
+        break;
+      case 'alert_foretold_bounty':
+        patchPpoWithUndo({ enable_foretold_bounty_alerts: nextOn });
         break;
       case 'icons_stash_editor':
         patchPpoWithUndo({ include_icon_overhaul: nextOn, apply_icon_overhaul: nextOn });
@@ -365,36 +448,9 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
       case 'atlas_minimap_boost':
         patchPpoWithUndo({ include_minimap_boost: nextOn });
         break;
-      case 'qol_sailing_islands': {
-        const np = { ...qol, enable_sailing_20_islands: nextOn };
-        patchPpoWithUndo({ qol_config: np, qol_pack: np });
+      case 'sys_font_scale':
+        toggleFontScale(nextOn);
         break;
-      }
-      case 'qol_trials_temple': {
-        const np = {
-          ...qol,
-          enable_vaal_temple_rooms_medallions: nextOn,
-          enable_chaos_trial_ultimatum: nextOn,
-          enable_sekhema_seven_blessings: nextOn,
-        };
-        patchPpoWithUndo({ qol_config: np, qol_pack: np });
-        break;
-      }
-      case 'qol_maps_chests': {
-        const np = { ...qol, enable_endgame_good_maps: nextOn, enable_high_value_chests: nextOn };
-        patchPpoWithUndo({ qol_config: np, qol_pack: np });
-        break;
-      }
-      case 'qol_campaign_npc': {
-        const np = {
-          ...qol,
-          enable_mappins_campaign_rewards: nextOn,
-          enable_npc_tags_and_talk: nextOn,
-          enable_short_commands_and_extras: nextOn,
-        };
-        patchPpoWithUndo({ qol_config: np, qol_pack: np });
-        break;
-      }
       case 'sys_global_zh':
         if (adapter.realm === 'global') {
           patchPpoWithUndo({ include_global_zh: nextOn, apply_zh_translation: nextOn });
@@ -493,6 +549,7 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
     };
     const finalZh = adapter.realm === 'global' && Boolean(mergedPpo.include_global_zh ?? mergedPpo.apply_zh_translation);
     const finalFunc = mergedPpo.apply_functional_patch !== false;
+    const finalFontScale = finalFunc && fontScaleEnabled(mergedPpo, adapter.state.font);
     const options = {
       ...mergedBundle,
       apply_zh_translation: finalZh,
@@ -500,6 +557,9 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
       apply_functional_patch: finalFunc,
       apply_price_labels: finalFunc && mergedEnablePrices,
       cn_zero_rename_v3: !finalFunc || !mergedEnablePrices,
+      enable_custom_affix_rules: finalFunc && Boolean(mergedBundle.enable_custom_affix_rules),
+      enable_font_scale: finalFontScale,
+      custom_font: { ...adapter.state.font, scale_enabled: finalFontScale },
       price_currency_config: mergedPcc,
       style: mergedPcc.style,
       price_tag_style: mergedPcc.style,
@@ -712,10 +772,16 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
 
         <div class="ps-toolbar-row" style={{ fontSize: 11.5, color: 'var(--ps-text-2)' }}>
           <span>
-            已启用 <strong style={{ color: 'var(--ps-gold-bright)' }}>{enabledCount}</strong> / {platformModules.length} 项细分模块
-            · {adapter.realm === 'cn' ? '腾讯国服口径' : '国际服口径'} · 每次修改重装都会从纯净底座重建，改动 100% 即时生效
+            已启用 <strong style={{ color: 'var(--ps-gold-bright)' }}>{enabledCount}</strong> / {platformModules.length} 项独立功能模块
+            · {adapter.realm === 'cn' ? '腾讯国服口径' : '国际服口径'} · 所有细分项均可单独开关，重装 100% 即时生效
           </span>
           <div class="ps-toolbar-group">
+            <button type="button" class="ps-btn ps-btn-sm" onClick={() => setAllFunctionalModules(true)}>
+              全部开启
+            </button>
+            <button type="button" class="ps-btn ps-btn-sm" onClick={() => setAllFunctionalModules(false)}>
+              全部关闭
+            </button>
             <button type="button" class="ps-btn ps-btn-sm ps-btn-emerald" onClick={() => setOpenModal('affix')}>
               🏷 19,940 词缀染色选择器
             </button>
@@ -778,7 +844,9 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
                     {grp.items.map((mod) => {
                       const isSel = selectedModule?.id === mod.id;
                       const isOn = isModuleEnabled(mod.id);
-                      const hasToggle = !['affix_custom_rules', 'atlas_regex_tool', 'sys_vfx_perf', 'sys_font_scale', 'sys_ini_tuner'].includes(mod.id);
+                      const isVfxSlot = mod.id === 'sys_vfx_perf';
+                      const hasToggle = !['atlas_regex_tool', 'sys_vfx_perf', 'sys_ini_tuner'].includes(mod.id)
+                        && !(mod.id === 'sys_global_zh' && adapter.realm === 'cn');
                       return (
                         <div
                           key={mod.id}
@@ -793,7 +861,7 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
                               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{mod.subtitle}</span>
                             </span>
                           </div>
-                          {hasToggle && (
+                          {hasToggle ? (
                             <button
                               type="button"
                               role="switch"
@@ -805,7 +873,11 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
                                 toggleModuleInline(mod);
                               }}
                             />
-                          )}
+                          ) : isVfxSlot ? (
+                            <span class="ps-asset-tag" title="独立特效槽位，点入按技能与环境分别开关">
+                              独立槽
+                            </span>
+                          ) : null}
                         </div>
                       );
                     })}
@@ -853,9 +925,11 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
               uniquePricesOn={uniquePricesOn}
               uniquePriceCustom={uniquePriceCustom}
               upcc={upcc}
+              fontScaleOn={fontScaleOn}
               activeIconGroup={activeIconGroup}
               activeIconId={activeIconId}
               onPatchPpo={patchPpoWithUndo}
+              onToggleFontScale={toggleFontScale}
               onUpdatePcc={updatePcc}
               onUpdateUniquePcc={updateUniquePcc}
               onSelectPriceTemplate={selectPriceTemplate}
@@ -872,15 +946,15 @@ export function PatchStudio({ adapter }: { adapter: PatchStudioAdapter }) {
         open={openModal === 'affix'}
         onClose={() => setOpenModal(null)}
         adapter={adapter}
-        existingRules={Array.isArray(bundle.custom_affix_rules) ? bundle.custom_affix_rules : []}
+        existingRules={rawCustomAffixRules(ppo)}
         onAddRules={(added: CustomAffixRule[]) => {
           if (!added.length) {
             adapter.onToast('所选词缀均已在自定义清单中', 'info');
             return;
           }
-          const cur = Array.isArray(bundle.custom_affix_rules) ? bundle.custom_affix_rules : [];
+          const cur = rawCustomAffixRules(ppo);
           patchPpoWithUndo(
-            { custom_affix_rules: [...added, ...cur] },
+            { enable_custom_affix_rules: true, custom_affix_rules: [...added, ...cur] },
             `已加入 ${added.length} 条自定义词缀染色规则！`,
           );
           setSelectedModuleId('affix_custom_rules');

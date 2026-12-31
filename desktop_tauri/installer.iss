@@ -1,9 +1,9 @@
-﻿; 流放实验室桌面悬浮助手 v3.2.8 · 纯 Rust (Tauri v2) 官方 Windows 安装包脚本
+﻿; 流放实验室桌面悬浮助手 v3.2.9 · 纯 Rust (Tauri v2) 官方 Windows 安装包脚本
 ; 特性：沿用 v2.x 同款 AppId 实现平滑原地升级、自动清理旧版 PyInstaller _internal 残留、
 ;      完整保留 %APPDATA%\PoE2LabOverlay\config.json 与全部补丁备份、免管理员每用户安装！
 
 #ifndef MyAppVersion
-  #define MyAppVersion "3.2.8"
+  #define MyAppVersion "3.2.9"
 #endif
 
 [Setup]

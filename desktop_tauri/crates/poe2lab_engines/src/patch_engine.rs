@@ -1739,11 +1739,26 @@ fn default_custom_hex() -> String {
     "#FFC800".into()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GearColorScheme {
+    /// Colour equipment modifiers strictly by numeric roll tier (T1 Gold / T2 Purple / T3 Cyan
+    /// using the selected palette + optional high-roll badge; low rolls stay clean).
+    #[default]
+    Tier,
+    /// Colour every equipment modifier by its semantic attribute category (physical/fire/cold/
+    /// lightning/chaos/life/mana/speed/crit/skill/defence/resistance/attribute/minion/spell/attack)
+    /// without T-tier range splitting or tier badges.
+    Category,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CsdPatchConfig {
     pub mode: CsdColorMode,
     pub palette: String,
+    #[serde(default)]
+    pub gear_color_scheme: GearColorScheme,
     pub enable_gear_t1_t3: bool,
     pub enable_negative_red_alerts: bool,
     pub enable_foretold_bounty_alerts: bool,
@@ -1759,6 +1774,7 @@ impl Default for CsdPatchConfig {
         Self {
             mode: CsdColorMode::ColorAndTag,
             palette: "native".into(),
+            gear_color_scheme: GearColorScheme::Tier,
             enable_gear_t1_t3: false,
             enable_negative_red_alerts: true,
             enable_foretold_bounty_alerts: true,
@@ -2091,21 +2107,14 @@ fn legacy_gear_text<'a>(desc: &'a str, range: &str, bands: &[GearBand]) -> Optio
 }
 
 fn gear_rows(
-    id: &str, range: &str, desc: &str, target: &str, bands: &[GearBand], cfg: &CsdPatchConfig,
+    _id: &str, range: &str, desc: &str, target: &str, bands: &[GearBand], cfg: &CsdPatchConfig,
 ) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     for &(band, color, badge) in bands {
         let Some(selector) = gear_band_intersection(range, target, band) else { continue };
         if color.is_empty() {
-            // A # selector can also represent zero and penalties. Do not make
-            // those look like an ordinary positive roll.
-            if let Some((positive, rest)) = csd_min_ranges(&selector, 1.0, "") {
-                let color = gear_style::ordinary_color(id, desc);
-                rows.push((positive, gear_style::paint(desc, color, "", cfg.mode)));
-                if let Some(rest) = rest { rows.push((rest, desc.to_owned())); }
-            } else {
-                rows.push((selector, desc.to_owned()));
-            }
+            // In Tier mode, leave low-tier rolls clean/uncolored so high T1-T3 rolls pop out clearly.
+            rows.push((selector, desc.to_owned()));
             continue;
         }
         rows.push((selector, gear_style::paint(desc, cfg.color(color), badge, cfg.mode)));
@@ -2273,7 +2282,7 @@ pub fn patch_csd_with_edits(
                         // Keep imported markup and our own previous edits intact;
                         // nesting a second color around a format expression can
                         // break parsing or duplicate tier badges on every update.
-                        let migrated;
+                        let mut migrated = None;
                         let desc = if original.contains(">{") {
                             let bands = gear_split.as_ref().map(|(_, b)| b.as_slice()).unwrap_or_default();
                             // Check legacy single-tag `[T1xxx] ` format FIRST so `previous_numbers`'s
@@ -2372,17 +2381,39 @@ pub fn patch_csd_with_edits(
                             }
                         }
 
-                        // 3) Common item descriptions: roll bands take precedence
-                        // over exact catalog matches. Never guess an item tier.
+                        // 3) Common item descriptions:
+                        // - Tier mode: split banded stats into T1/T2/T3 roll tiers; low rolls stay clean.
+                        // - Category mode: color every equipment stat by its semantic category with no tier badges.
                         if gear_file {
-                            let parts = if let Some((target, ref bands)) = gear_split {
-                                if negative { Vec::new() } else {
-                                    gear_rows(block_sids[0], &rt_norm, desc, target, bands, cfg)
+                            let mut parts = match cfg.gear_color_scheme {
+                                GearColorScheme::Tier => {
+                                    if let Some((target, ref bands)) = gear_split {
+                                        if negative {
+                                            Vec::new()
+                                        } else {
+                                            gear_rows(block_sids[0], &rt_norm, desc, target, bands, cfg)
+                                        }
+                                    } else {
+                                        Vec::new()
+                                    }
                                 }
-                            } else {
-                                gear_style::unbanded_rows(block_sids, &rt_norm, desc, negative, damage_pair, cfg.mode)
+                                GearColorScheme::Category => gear_style::category_rows(
+                                    block_sids,
+                                    &rt_norm,
+                                    desc,
+                                    negative,
+                                    damage_pair,
+                                    gear_split.is_some(),
+                                    cfg.mode,
+                                ),
                             };
-                            let changed = parts.iter().filter(|(_, value)| value != original && value != desc).count();
+                            if parts.is_empty() && migrated.is_some() && desc != original {
+                                parts.push((range_spec.to_owned(), desc.to_owned()));
+                            }
+                            let changed = parts
+                                .iter()
+                                .filter(|(_, value)| value != original && (value != desc || migrated.is_some()))
+                                .count();
                             if changed > 0 {
                                 edit.gear_stat.get_or_insert_with(|| block_sids[0].to_owned());
                                 edit.lines += changed;
@@ -3373,6 +3404,7 @@ pub fn get_patch_preset_config(preset: PatchPresetBundle) -> PatchBundleConfig {
             csd_config: CsdPatchConfig {
                 mode: CsdColorMode::ValueOnly,
                 palette: "native".into(),
+                gear_color_scheme: GearColorScheme::Tier,
                 enable_gear_t1_t3: false,
                 enable_negative_red_alerts: false,
                 enable_foretold_bounty_alerts: false,
@@ -3741,12 +3773,12 @@ mod tests {
         );
         let cfg = CsdPatchConfig { mode: CsdColorMode::ValueOnly, enable_gear_t1_t3: true, ..Default::default() };
         let (out, count) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
-        assert_eq!(count, 4);
+        assert_eq!(count, 3);
         let text = std::str::from_utf8(&out).unwrap();
         assert!(text.starts_with("\u{feff}description\n"));
         assert!(text.contains("\n\t1\n\t\t# \"{0:+d} Life\"\n"));
-        assert!(text.contains("\n\t5\n\t\t200|# \"<nemesismod>{{{0:+d}}} 最大生命\""));
-        assert!(text.contains("\n\t\t1|99 \"<rgb(255,143,155)>{{{0:+d}}} 最大生命\"\n\t\t#|0 \"{0:+d} 最大生命\""));
+        assert!(text.contains("\n\t4\n\t\t200|# \"<nemesismod>{{{0:+d}}} 最大生命\""));
+        assert!(text.contains("\n\t\t#|99 \"{0:+d} 最大生命\""));
         assert!(text.ends_with("\n\t1\n\t\t# \"<rare>{{{0:+d} 最大生命}}\""));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
         for value in ["{}", "{:+d}", "{0:d}", "{1}", "{2:+d}"] {
@@ -3773,10 +3805,10 @@ mod tests {
             cfg.palette = palette.into();
             let patch = |raw: &[u8]| patch_csd_content("stat_descriptions.csd", raw, &cfg);
             let (out, n) = patch(sample.as_bytes());
-            assert_eq!(n, 6, "{palette}");
+            assert_eq!(n, 5, "{palette}");
             let text = std::str::from_utf8(&out).unwrap();
             assert!(text.contains(" 1|# \"{0}% increased [ItemRarity|Rarity of Items] found\""));
-            assert!(text.contains(" 1|10 \"[ItemRarity|物品稀有度]提高 <rgb(232,211,148)>{{{0}}}%\""));
+            assert!(text.contains(" 1|10 \"[ItemRarity|物品稀有度]提高 {0}%\""));
             assert_eq!(text.matches(&format!(
                 "<{mid}>{{{{[高稀有]}}}} [ItemRarity|物品稀有度]提高 <{mid}>{{{{{{0}}}}}}%"
             )).count(), 2, "{text}");
@@ -3796,7 +3828,7 @@ mod tests {
             assert_eq!(patch_csd_content(file, sample, &cfg), (sample.to_vec(), 0));
         }
         let (_, count) = patch_csd_content("Data/StatDescriptions/Stat_Descriptions.csd", sample, &cfg);
-        assert_eq!(count, 4);
+        assert_eq!(count, 3);
     }
 
     #[test]
@@ -3813,7 +3845,7 @@ mod tests {
         let cfg = get_patch_preset_config(PatchPresetBundle::StandardFull).csd_config;
         let (out, n) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
         let text = std::str::from_utf8(&out).unwrap();
-        assert_eq!(n, 3);
+        assert_eq!(n, 2);
         assert!(text.contains("41|# \"<nemesismod>{{[高火抗]}} [Resistances|火焰抗性] <nemesismod>{{{0:+d}}}%\""));
         assert!(text.contains("36|40 \"<rare>{{[T2火抗] 已有样式 {0:+d}%}}\""));
         assert!(text.contains("31|35 \"<divination>{{[良火抗]}} [Resistances|火焰抗性] <divination>{{{0:+d}}}%\""));
@@ -3834,7 +3866,7 @@ mod tests {
         let text = std::str::from_utf8(&out).unwrap();
         assert!(text.contains("155|# \"<rgb(18,52,86)>{{{0:+d}}} 生命上限\""));
         assert!(text.contains("140|154 \"<archnemesismodchaospurple>{{[高生命]}} <archnemesismodchaospurple>{{{0:+d}}} 生命上限\""));
-        assert!(text.contains("#|0 \"{0:+d} 生命上限\""));
+        assert!(text.contains("#|99 \"{0:+d} 生命上限\""));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
     }
 
@@ -4036,11 +4068,11 @@ mod tests {
         }"##).unwrap();
         let (out, hits) = patch_csd_content("stat_descriptions.csd", sample.as_bytes(), &cfg);
         let text = decode_utf16le_or_utf8(&out);
-        assert_eq!(hits, 6);
+        assert_eq!(hits, 5);
         assert!(text.contains("38|# \"<rgb(18,52,86)>{{★高价值·}}<rgb(18,52,86)>{{{0:+d}}}%[Resistances|火焰抗性]\""));
         assert!(text.contains("36|37 \"<rgb(88,191,255)>{{[优火抗]}}"));
         assert!(text.contains("31|35 \"<rgb(188,164,255)>{{[良火抗]}}"));
-        assert!(text.contains("1|30 \"<rgb(133,226,210)>{{{0:+d}}}%[Resistances|火焰抗性]\""));
+        assert!(text.contains("1|30 \"{0:+d}%[Resistances|火焰抗性]\""));
         assert!(text.contains("140|151 \"<rgb(88,191,255)>"));
         assert!(text.contains("125|139 \"<rgb(188,164,255)>"));
         assert_eq!(patch_csd_content("stat_descriptions.csd", &out, &cfg), (out, 0));
@@ -4476,7 +4508,7 @@ mod tests {
         assert!(txt.contains("35|# \"移动速度提高 <nemesismod>{{{0}}}%\""), "T1 35% gold missing:\n{txt}");
         assert!(txt.contains("30|34 \"移动速度提高 <archnemesismodchaospurple>{{{0}}}%\""), "T2 30-34% purple missing:\n{txt}");
         assert!(txt.contains("25|29 \"移动速度提高 <divination>{{{0}}}%\""), "T3 25-29% cyan missing:\n{txt}");
-        assert!(txt.contains("1|24 \"移动速度提高 <rgb(155,237,192)>{{{0}}}%\""), "remainder 1|24 band missing:\n{txt}");
+        assert!(txt.contains("1|24 \"移动速度提高 {0}%\""), "remainder 1|24 band missing:\n{txt}");
         // Custom rule overrides base_maximum_life with custom RGB!
         assert!(txt.contains("<rgb(255,0,170)>{{{0}}}"), "custom affix color missing:\n{txt}");
     }

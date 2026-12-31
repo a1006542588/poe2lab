@@ -247,6 +247,9 @@ pub struct CustomFontConfig {
     pub preset_id: String,
     pub family_name: String,
     pub local_path: String,
+    /// Independent toggle for UISettings pure-numeric font scaling (`None` = auto when scaled).
+    #[serde(default)]
+    pub scale_enabled: Option<bool>,
     pub ui_scale: f64,
     pub tooltip_scale: f64,
     pub quad_stash_scale: f64,
@@ -261,6 +264,7 @@ impl Default for CustomFontConfig {
             preset_id: "cn_serif".to_string(),
             family_name: String::new(),
             local_path: String::new(),
+            scale_enabled: None,
             ui_scale: 1.0,
             tooltip_scale: 1.0,
             quad_stash_scale: 1.0,

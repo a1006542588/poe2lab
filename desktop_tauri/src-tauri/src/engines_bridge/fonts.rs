@@ -21,6 +21,9 @@ pub(super) fn is_allowed_scale_xml(path: &str) -> bool {
 }
 
 pub(super) fn scale_config(options: &Value) -> Option<UiFontScaleOnlyConfig> {
+    if options.get("scale_enabled").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
     let f = |k: &str, default: f32| {
         options[k]
             .as_f64()
@@ -190,6 +193,8 @@ mod tests {
         // Pure size scaling with default/builtin font must NOT emit the deferred-font warning.
         assert!(notice(&json!({"mode":"default","ui_scale":1.2,"tooltip_scale":1.15,"quad_stash_scale":1.1,"line_spacing":1.35})).is_empty());
         assert!(scale_config(&json!({"mode":"default","ui_scale":1.2})).is_some());
+        assert!(scale_config(&json!({"mode":"default","scale_enabled":false,"ui_scale":1.25,"tooltip_scale":1.2})).is_none());
+        assert!(scale_config(&json!({"mode":"default","scale_enabled":true,"ui_scale":1.25})).is_some());
         assert!(scale_config(&serde_json::to_value(CustomFontConfig::default()).unwrap()).is_none());
         assert!(notice(&serde_json::to_value(CustomFontConfig::default()).unwrap()).is_empty());
         for id in ["default", "cn_serif", "noto_sc", "vanilla_tc"] {

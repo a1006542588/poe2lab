@@ -3,7 +3,7 @@ import { api, patchGameDir } from '../../api/tauri';
 import { useAppStore } from '../../state/appStore';
 import { usePatchConfirmation } from '../../components/PatchConfirmation';
 import { ToggleSwitch } from '../../components/UiKit';
-import { patchBundleOptions } from './patchBundleOptions';
+import { fontScaleEnabled, fontScaleHasChanges, patchBundleOptions } from './patchBundleOptions';
 import type { FontMetricsInfo, SystemFontEntry } from '../../types/ipc';
 
 const SCALE_PRESETS = [
@@ -57,8 +57,29 @@ export function FontScaleTab() {
     };
   }, []);
 
-  const updateFont = (partial: Record<string, any>) =>
-    patchConfig({ custom_font: { ...fontCfg, ...partial } });
+  const updateFont = (partial: Record<string, any>) => {
+    const nextFont = { ...fontCfg, ...partial };
+    const syncScaleFlag =
+      typeof partial.scale_enabled === 'boolean'
+        ? { price_patch_options: { enable_font_scale: partial.scale_enabled } }
+        : {};
+    return patchConfig({ custom_font: nextFont, ...syncScaleFlag });
+  };
+
+  const scaleEnabled = fontScaleEnabled(config?.price_patch_options, fontCfg);
+
+  const toggleScaleEnabled = (nextOn: boolean) => {
+    if (nextOn && !fontScaleHasChanges(fontCfg)) {
+      return updateFont({
+        scale_enabled: true,
+        ui_scale: 1.15,
+        tooltip_scale: 1.15,
+        quad_stash_scale: 1.15,
+        line_spacing: 1.25,
+      });
+    }
+    return updateFont({ scale_enabled: nextOn });
+  };
 
   async function inspectPath(path: string, displayName: string) {
     await updateFont({ mode: 'custom', local_path: path, family_name: displayName });
@@ -90,7 +111,8 @@ export function FontScaleTab() {
         apply_functional_patch: true,
         apply_zh_translation: false,
         include_global_zh: false,
-        custom_font: fontCfg,
+        enable_font_scale: scaleEnabled,
+        custom_font: { ...fontCfg, scale_enabled: scaleEnabled },
       };
       const res = await runPatch(`${realm === 'cn' ? '国服' : '国际服'} · 应用游戏字号缩放`, (token, mode) =>
         api.patchApplyBundle(activeGameDir, 'custom', opts, token, mode),
@@ -134,7 +156,7 @@ export function FontScaleTab() {
             <button
               type="button"
               class="btn"
-              onClick={() => updateFont({ ui_scale: 1.0, tooltip_scale: 1.0, quad_stash_scale: 1.0, line_spacing: 1.2 })}
+              onClick={() => updateFont({ scale_enabled: false, ui_scale: 1.0, tooltip_scale: 1.0, quad_stash_scale: 1.0, line_spacing: 1.2 })}
             >
               恢复默认 100%
             </button>
@@ -149,8 +171,15 @@ export function FontScaleTab() {
           </div>
         </div>
 
+        <ToggleSwitch
+          checked={scaleEnabled}
+          onChange={(v) => void toggleScaleEnabled(v)}
+          label="启用游戏内字号与行距缩放（独立开关）"
+          hint="开启后安装功能补丁或点击右上角按钮即可写入安全数值缩放；关闭后保留下方倍率但不修改游戏界面字号。"
+        />
+
         <div class="notice notice-ok" style={{ fontSize: 12 }}>
-          ✅ 已启用纯数值安全缩放（支持国际服简体/英文与腾讯国服）：调好下方倍率后点击右上角「立即应用字号到游戏」，或在一键安装/补丁工坊安装功能补丁时自动同步生效；恢复 100% 重装即可还原原版字号。
+          ✅ 已启用纯数值安全缩放（支持国际服简体/英文与腾讯国服）：调好下方倍率后点击右上角「立即应用字号到游戏」，或在一键安装/补丁工坊安装功能补丁时自动同步生效；关闭开关或恢复 100% 重装即可还原原版字号。
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -166,6 +195,7 @@ export function FontScaleTab() {
                 class={`btn btn-sm ${active ? 'btn-primary' : ''}`}
                 onClick={() =>
                   updateFont({
+                    scale_enabled: p.id !== 'default',
                     ui_scale: p.ui_scale,
                     tooltip_scale: p.tooltip_scale,
                     quad_stash_scale: p.quad_stash_scale,
@@ -179,7 +209,7 @@ export function FontScaleTab() {
           })}
         </div>
 
-        <div class="grid-2" style={{ gap: 16 }}>
+        <div class="grid-2" style={{ gap: 16, opacity: scaleEnabled ? 1 : 0.55 }}>
           <div class="field">
             <label class="field-label">
               <span>全局界面 UI 字号缩放（按钮 / 面板 / 聊天 / 任务）</span>
@@ -192,7 +222,7 @@ export function FontScaleTab() {
               max={145}
               step={5}
               value={Math.round(fontCfg.ui_scale * 100)}
-              onInput={(e) => updateFont({ ui_scale: Number((e.target as HTMLInputElement).value) / 100 })}
+              onInput={(e) => updateFont({ scale_enabled: true, ui_scale: Number((e.target as HTMLInputElement).value) / 100 })}
             />
           </div>
 
@@ -208,7 +238,7 @@ export function FontScaleTab() {
               max={150}
               step={5}
               value={Math.round(fontCfg.tooltip_scale * 100)}
-              onInput={(e) => updateFont({ tooltip_scale: Number((e.target as HTMLInputElement).value) / 100 })}
+              onInput={(e) => updateFont({ scale_enabled: true, tooltip_scale: Number((e.target as HTMLInputElement).value) / 100 })}
             />
           </div>
 
@@ -224,7 +254,7 @@ export function FontScaleTab() {
               max={145}
               step={5}
               value={Math.round(quadScale * 100)}
-              onInput={(e) => updateFont({ quad_stash_scale: Number((e.target as HTMLInputElement).value) / 100 })}
+              onInput={(e) => updateFont({ scale_enabled: true, quad_stash_scale: Number((e.target as HTMLInputElement).value) / 100 })}
             />
           </div>
 
@@ -240,7 +270,7 @@ export function FontScaleTab() {
               max={160}
               step={5}
               value={Math.round(fontCfg.line_spacing * 100)}
-              onInput={(e) => updateFont({ line_spacing: Number((e.target as HTMLInputElement).value) / 100 })}
+              onInput={(e) => updateFont({ scale_enabled: true, line_spacing: Number((e.target as HTMLInputElement).value) / 100 })}
             />
           </div>
         </div>

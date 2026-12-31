@@ -142,6 +142,7 @@ mod tests {
 
     #[test]
     fn single_roll_bands_respect_locale_scaling_and_reapplication() {
+        use super::super::GearColorScheme;
         let input = concat!(
             "description\n 1 local_energy_shield\n 1\n # \"{0:+d} Energy Shield\"\n",
             " lang \"Simplified Chinese\"\n 1\n # \"{0:+d} [EnergyShield|能量护盾]上限\"\n",
@@ -152,8 +153,10 @@ mod tests {
             "description\n 2 local_minimum_added_fire_damage local_maximum_added_fire_damage\n",
             " lang \"Simplified Chinese\"\n 1\n # # \"附加 {0} - {1} [Fire|火焰]伤害\"\n",
         );
+        // 1) Tier mode: highlights T1/T2/T3 bands cleanly, leaves low rolls unwrapped!
         let mut cfg = CsdPatchConfig {
             enable_gear_t1_t3: true,
+            gear_color_scheme: GearColorScheme::Tier,
             enable_negative_red_alerts: false,
             ..Default::default()
         };
@@ -161,27 +164,41 @@ mod tests {
             cfg.mode = mode;
             let patch = |raw: &[u8]| patch_csd_content("stat_descriptions.csd", raw, &cfg);
             let (out, n) = patch(input.as_bytes());
-            assert_eq!(n, 13);
+            assert_eq!(n, 9);
             let text = std::str::from_utf8(&out).unwrap();
             assert!(text.contains(" 1\n # \"{0:+d} Energy Shield\""));
-            assert!(text.contains(" 5\n 91|# \"<nemesismod>"));
+            assert!(text.contains(" 4\n 91|# \"<nemesismod>"));
             if mode == CsdColorMode::LineOnly {
                 assert!(text.contains("<nemesismod>{{{0:+d} [EnergyShield|能量护盾]上限}}"));
-                assert!(text.contains(" 1|47 \"<rgb(150,211,255)>{{{0:+d} [EnergyShield|能量护盾]上限}}\""));
-                assert!(text.contains(" # # \"<rgb(255,138,98)>{{附加 {0} - {1} [Fire|火焰]伤害}}\""));
             } else {
-                // ValueOnly and ColorAndTag leave description text unwrapped so PoE2 native
-                // Fractured (破溃) gold color shows through automatically!
                 assert!(text.contains("<nemesismod>{{{0:+d}}} [EnergyShield|能量护盾]上限"));
-                assert!(text.contains(" 1|47 \"<rgb(150,211,255)>{{{0:+d}}} [EnergyShield|能量护盾]上限\""));
-                assert!(text.contains(" # # \"附加 <rgb(255,138,98)>{{{0}}} - <rgb(255,138,98)>{{{1}}} [Fire|火焰]伤害\""));
             }
-            assert!(text.contains(" #|0 \"{0:+d} [EnergyShield|能量护盾]上限\""));
+            assert!(text.contains(" #|47 \"{0:+d} [EnergyShield|能量护盾]上限\""));
             assert!(text.contains(" 4\n 900|# \""));
             assert_eq!(text.matches(" divide_by_one_hundred 1").count(), 4);
             assert!(text.contains(" 5\n 52|# \""));
             assert!(text.contains(" #|-1 \"法術傷害總降 {0}%\" negate 1"));
             assert_eq!(text.contains("[顶护盾]"), mode == CsdColorMode::ColorAndTag);
+            assert_eq!(patch(&out), (out, 0));
+        }
+
+        // 2) Category mode: colors every stat (including flat fire pair) by category, no tier splitting!
+        cfg.gear_color_scheme = GearColorScheme::Category;
+        for mode in [CsdColorMode::ValueOnly, CsdColorMode::LineOnly, CsdColorMode::ColorAndTag] {
+            cfg.mode = mode;
+            let patch = |raw: &[u8]| patch_csd_content("stat_descriptions.csd", raw, &cfg);
+            let (out, n) = patch(input.as_bytes());
+            assert_eq!(n, 4);
+            let text = std::str::from_utf8(&out).unwrap();
+            assert!(!text.contains("[顶护盾]") && !text.contains("<nemesismod>"));
+            if mode == CsdColorMode::LineOnly {
+                assert!(text.contains(" 1|# \"<rgb(150,211,255)>{{{0:+d} [EnergyShield|能量护盾]上限}}\""));
+                assert!(text.contains(" # # \"<rgb(255,138,98)>{{附加 {0} - {1} [Fire|火焰]伤害}}\""));
+            } else {
+                assert!(text.contains(" 1|# \"<rgb(150,211,255)>{{{0:+d}}} [EnergyShield|能量护盾]上限\""));
+                assert!(text.contains(" # # \"附加 <rgb(255,138,98)>{{{0}}} - <rgb(255,138,98)>{{{1}}} [Fire|火焰]伤害\""));
+            }
+            assert!(text.contains(" #|0 \"{0:+d} [EnergyShield|能量护盾]上限\""));
             assert_eq!(patch(&out), (out, 0));
         }
     }

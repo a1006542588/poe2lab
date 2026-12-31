@@ -12,6 +12,7 @@ import {
   type Position,
 } from '../../pages/workshop/itemIconOptions';
 import { AO_OPTIONS, ENV_OPTIONS } from '../../pages/workshop/vfxPreferences';
+import { fontScaleEnabled } from '../../pages/workshop/patchBundleOptions';
 import { FIVE_PRICE_TIERS, SAILING_RUNE_SAMPLES, SAILING_SAMPLES } from '../catalog';
 import type { CustomAffixRule, PatchModuleSpec, PatchStudioAdapter } from '../types';
 
@@ -176,6 +177,7 @@ export function GamePreviewCanvas({
   if (module.previewKind === 'item_tooltip') {
     const csdMode = bundle.csd_mode || 'color_and_tag';
     const csdPalette = bundle.csd_palette || 'native';
+    const gearScheme = bundle.gear_color_scheme === 'category' ? 'category' : 'tier';
     const [colTop, colMid, colLow] = rollColors(csdPalette);
     const gearTint = Boolean(bundle.include_gear_t1_t3);
     const altOn = Boolean(bundle.include_alt_colors) && (showAlt || module.id === 'affix_alt_source');
@@ -186,15 +188,18 @@ export function GamePreviewCanvas({
       before: string,
       num: string,
       after: string,
-      color: string,
+      tierCol: string | null,
+      catCol: string,
       badge: string,
       altTag?: { label: string; color: string },
       nativeBaseColor = '#95B5FF',
     ) => {
+      const activeCol = gearScheme === 'category' ? catCol : tierCol;
+      const showBadge = gearTint && gearScheme === 'tier' && csdMode === 'color_and_tag' && Boolean(badge) && Boolean(activeCol);
       // Only explicit `line_only` overwrites PoE2's native mod line colour (blue explicit /
       // gold Fractured 破溃). `value_only` and `color_and_tag` keep native text colour intact!
-      const lineCol = !gearTint ? nativeBaseColor : csdMode === 'line_only' ? color : nativeBaseColor;
-      const numCol = !gearTint ? nativeBaseColor : color;
+      const lineCol = !gearTint || !activeCol ? nativeBaseColor : csdMode === 'line_only' ? activeCol : nativeBaseColor;
+      const numCol = !gearTint || !activeCol ? nativeBaseColor : activeCol;
       return (
         <div class="ps-tooltip-mod" style={{ color: lineCol }}>
           {altOn && altTag && (
@@ -202,8 +207,8 @@ export function GamePreviewCanvas({
               {altTag.label}
             </span>
           )}
-          {gearTint && csdMode === 'color_and_tag' && badge && (
-            <span style={{ color, fontWeight: 700 }}>{badge}</span>
+          {showBadge && (
+            <span style={{ color: activeCol!, fontWeight: 700 }}>{badge}</span>
           )}
           <span>
             {before}
@@ -220,7 +225,14 @@ export function GamePreviewCanvas({
     return (
       <div class="ps-preview-stage">
         <div class="ps-preview-bar">
-          <strong style={{ color: 'var(--ps-gold-bright)' }}>🎮 游戏内悬浮装备卡 / 词缀染色仿真</strong>
+          <strong style={{ color: 'var(--ps-gold-bright)' }}>
+            🎮 游戏内悬浮装备卡 / 词缀染色仿真
+            {effectiveMode === 'gear' && (
+              <span style={{ marginLeft: 8, fontSize: 11, color: gearTint ? '#7dd3fc' : 'var(--ps-text-3)', fontWeight: 600 }}>
+                {!gearTint ? '（词缀染色已关闭）' : gearScheme === 'category' ? '（当前：分类染色）' : '（当前：T级染色）'}
+              </span>
+            )}
+          </strong>
           <div class="ps-toolbar-group">
             <div class="ps-seg">
               <button
@@ -263,11 +275,13 @@ export function GamePreviewCanvas({
               <div style={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>物品等级：82 · 品质 +20%</div>
             </div>
             <div class="ps-tooltip-body">
-              {renderModLine('破溃锁词 · ', '+185', ' 生命上限', colMid, '[高生命] ', affixLegend[3], '#D2B37A')}
-              {renderModLine('移动速度提高 ', '35%', '', colTop, '[顶移速] ', affixLegend[0])}
-              {renderModLine('物理伤害提高 ', '176%', '', colMid, '[高物伤] ', affixLegend[0])}
-              {renderModLine('所有投射物技能等级 ', '+4', '', colTop, '[顶投射级] ', affixLegend[1])}
-              {renderModLine('攻击速度提高 ', '24%', '', colLow, '[优攻速] ', affixLegend[1])}
+              {renderModLine('破溃锁词 · ', '+185', ' 生命上限', colMid, '#FF8F9B', '[高生命] ', affixLegend[3], '#D2B37A')}
+              {renderModLine('移动速度提高 ', '35%', '', colTop, '#9BEDC0', '[顶移速] ', affixLegend[0])}
+              {renderModLine('物理伤害提高 ', '176%', '', colTop, '#FF9F55', '[顶物伤] ', affixLegend[0])}
+              {renderModLine('所有投射物技能等级 ', '+4', '', colTop, '#DB9DFF', '[高投射级] ', affixLegend[1])}
+              {renderModLine('攻击速度提高 ', '15%', '', colLow, '#9BEDC0', '[优攻速] ', affixLegend[1])}
+              {renderModLine('火焰抗性 ', '+14%', '（低档示例）', null, '#FF8A62', '', affixLegend[1])}
+              {renderModLine('冰霜抗性 ', '+18%', '（低档示例）', null, '#75DFFF', '', affixLegend[1])}
               {customPreview.map((r, i) => {
                 const c = r.color_hex || '#E6B86A';
                 const badge = csdMode === 'color_and_tag' ? r.badge || '' : '';
@@ -627,6 +641,11 @@ export function GamePreviewCanvas({
 
   /* ========== 5. VFX PERFORMANCE & FONT SCALE PREVIEW ========== */
   const font = adapter.state.font;
+  const fontScaleOn = fontScaleEnabled(ppo, font);
+  const effUi = fontScaleOn ? font.ui_scale : 1;
+  const effTip = fontScaleOn ? font.tooltip_scale : 1;
+  const effQuad = fontScaleOn ? font.quad_stash_scale ?? 1 : 1;
+  const effLine = fontScaleOn ? font.line_spacing || 1.2 : 1.2;
   const vfx = adapter.state.vfx;
   const activeAo = Object.entries(vfx.ao)
     .filter(([, on]) => on)
@@ -645,7 +664,9 @@ export function GamePreviewCanvas({
         </strong>
         <span>
           {module.id === 'sys_font_scale'
-            ? `UI ${Math.round(font.ui_scale * 100)}% · 悬浮 ${Math.round(font.tooltip_scale * 100)}% · 四倍仓 ${Math.round(font.quad_stash_scale * 100)}%`
+            ? fontScaleOn
+              ? `UI ${Math.round(effUi * 100)}% · 悬浮 ${Math.round(effTip * 100)}% · 四倍仓 ${Math.round(effQuad * 100)}%`
+              : '字号缩放已关闭（显示原版 100%）'
             : `已选 ${vfx.skills.length} 组 BD 技能 · ${activeEnv.length} 项环境减负`}
         </span>
       </div>
@@ -662,19 +683,19 @@ export function GamePreviewCanvas({
             gap: 6,
           }}
         >
-          <div style={{ fontSize: `${Math.round(13 * font.ui_scale)}px`, fontWeight: 700, color: '#f4d392' }}>
+          <div style={{ fontSize: `${Math.round(13 * effUi)}px`, fontWeight: 700, color: '#f4d392' }}>
             界面主标题示例：瓦尔克拉斯异界图鉴 · {font.family_name || '默认字体'}
           </div>
           <div
             style={{
-              fontSize: `${Math.round(12.5 * font.tooltip_scale)}px`,
-              lineHeight: font.line_spacing || 1.2,
+              fontSize: `${Math.round(12.5 * effTip)}px`,
+              lineHeight: effLine,
               color: '#95B5FF',
             }}
           >
             装备悬浮词缀示例：所有投射物技能等级 +4 · 物理伤害提高 176% · 攻击速度提高 24%
           </div>
-          <div style={{ fontSize: `${Math.round(11 * font.quad_stash_scale)}px`, color: '#a5aec0' }}>
+          <div style={{ fontSize: `${Math.round(11 * effQuad)}px`, color: '#a5aec0' }}>
             四倍仓库标签预览：神圣石 ×18 · 混沌石 ×240 · 崇高石 ×1,520
           </div>
         </div>

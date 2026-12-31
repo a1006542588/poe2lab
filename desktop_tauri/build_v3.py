@@ -1,9 +1,9 @@
-"""Build, self-test, and package PoE2 Lab Overlay v3.2.8 (Pure Rust Tauri v2).
+"""Build, self-test, and package PoE2 Lab Overlay v3.2.9 (Pure Rust Tauri v2).
 
 Outputs:
 - downloads/PoE2Lab_Overlay_Setup.exe  (Inno Setup 6 seamless upgrade installer)
 - downloads/PoE2Lab_Overlay_Win64.zip  (Portable zero-install ZIP)
-- downloads/desktop_manifest.json      (core_version=3.2.8, hotfix_version=3.2.8)
+- downloads/desktop_manifest.json      (core_version=3.2.9, hotfix_version=3.2.9)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "3.2.8"
+APP_VERSION = "3.2.9"
 TAURI_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TAURI_DIR.parent
 SRC_TAURI = TAURI_DIR / "src-tauri"
@@ -32,7 +32,7 @@ WEB_DOWNLOADS_ZIP = WEB_DOWNLOADS_DIR / "PoE2Lab_Overlay_Win64.zip"
 WEB_MANIFEST_JSON = WEB_DOWNLOADS_DIR / "desktop_manifest.json"
 
 V3_CHANGELOG_TOP = (
-    "v3.2.8 查价浮窗自适应缩放记忆 + 破溃词缀原色区分修复：1) 查价窗口全量自适应缩放：采用容器流体缩放体系，拖拽调整窗口尺寸时按钮、字体、输入框、词缀列表与 6 列挂单表整体等比缩放不裁切，右下角新增拖拽缩放手柄（双击复位默认 520×640）；2) 查价窗口尺寸与钉住位置持久记忆：自动防抖保存调整后的窗口宽高及钉住坐标，跨次查价与重启软件后保持原样；3) 修复补丁无法区分破溃（Fractured）词缀：装备词缀数值/徽章模式不再覆盖文字本体颜色，直接透出游戏原生破溃金色、亵渎绿色与工艺浅蓝，国服零改名查价版默认改用仅染数值保留破溃原色，同时修复 Alt 来源色嵌套标签并支持国服「破溃」剪贴板解析。"
+    "v3.2.9 全功能 25+2 项独立开关 + 词缀染色「T级染色 / 分类染色」自由切换：1) 全补丁功能 1 对 1 独立开关：一键安装中心新增 25 项全功能独立开关矩阵（与可视化补丁工坊双向实时同步），补齐自定义词缀规则总开关与单条规则启停、游戏字号缩放独立开关，并将 5 大预警（含预言悬赏）与 9 大终局玩法彻底拆分为逐项独立开关；2) 装备词缀染色二选一模式：新增「🏆 T 级染色」（按数值分 T1耀金/T2秘紫/T3冰青，低档保持原色不干扰视线）与「🎨 分类染色」（按物理/火/冰/电/混沌/生命/魔力/速度/暴击/技能/防御/属性语义着色，不拆 T 级、不加徽章），一键安装中心与桌面/网页补丁工坊均支持秒切并实时预览，双模式均保留破溃原生金色。"
 )
 
 

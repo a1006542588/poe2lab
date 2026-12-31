@@ -52,6 +52,7 @@ export interface CustomAffixRule {
   color_hex?: string;
   badge?: string;
   min_val?: number | null;
+  enabled?: boolean;
 }
 
 export interface PatchFontConfig {
@@ -59,6 +60,7 @@ export interface PatchFontConfig {
   preset_id: string;
   family_name: string;
   local_path: string;
+  scale_enabled?: boolean | null;
   ui_scale: number;
   tooltip_scale: number;
   quad_stash_scale: number;

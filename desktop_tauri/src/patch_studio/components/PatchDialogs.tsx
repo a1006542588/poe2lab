@@ -165,6 +165,7 @@ export function PatchAffixPickerDialog({
         color_hex: colorHex.toUpperCase(),
         badge,
         min_val: null,
+        enabled: true,
       });
     }
     onAddRules(fresh);
@@ -465,12 +466,15 @@ export function PatchManifestDialog({
       resolved_layers: {
         csd_mode: bundle.csd_mode,
         csd_palette: bundle.csd_palette,
+        gear_color_scheme: bundle.gear_color_scheme,
         gear_tint: bundle.include_gear_t1_t3,
         alt_colors: bundle.include_alt_colors,
+        enable_custom_affix_rules: bundle.enable_custom_affix_rules,
         custom_affix_rules_count: (bundle.custom_affix_rules || []).length,
         tablet_isolation: bundle.apply_tablet_isolation,
         icon_overhaul: bundle.apply_icon_overhaul,
         expedition_runes: bundle.include_expedition_runes,
+        minimap_boost: bundle.include_minimap_boost,
         qol_enabled: Object.values(bundle.qol_config || {}).filter(Boolean).length,
       },
       vfx: state.vfx,

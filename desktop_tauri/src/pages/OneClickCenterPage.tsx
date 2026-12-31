@@ -13,7 +13,14 @@ import { RestoreButton, usePatchConfirmation } from '../components/PatchConfirma
 import { LootGroundPreview } from '../components/LootGroundPreview';
 import { FilterTierPicker } from '../components/FilterTierPicker';
 import { isVoicePack, useFilterAppearance } from './workshop/filterAppearance';
-import { patchBundleOptions } from './workshop/patchBundleOptions';
+import {
+  ALERTS,
+  fontScaleEnabled,
+  fontScaleHasChanges,
+  patchBundleOptions,
+  priceLabelsEnabled,
+  QOL_NINE_ITEMS,
+} from './workshop/patchBundleOptions';
 import { SectionHeader, SegmentedControl, ToggleSwitch } from '../components/UiKit';
 import { IconCheck, IconRocket, IconZap } from '../components/Icons';
 import type {
@@ -115,10 +122,214 @@ export function OneClickCenterPage() {
   });
 
   const fullOptions = patchBundleOptions(savedPpo, patchPreset === 'cn_zero_rename_v3' ? 'cn_zero_rename_v3' : patchPreset === 'custom' ? 'custom' : 'standard_full');
-  const gearSummary = !fullOptions.include_gear_t1_t3 ? '装备词缀染色已关闭'
-    : fullOptions.csd_mode === 'value_only' ? '装备词缀仅染数值（保留破溃原色）'
-    : fullOptions.csd_mode === 'color_and_tag' ? '装备词缀数值+徽章（保留破溃原色）'
-    : '装备词缀按类别整行染色';
+  const priceLabelsOn = patchPreset === 'standard_full'
+    ? true
+    : patchPreset === 'cn_zero_rename_v3'
+    ? false
+    : priceLabelsEnabled(savedPpo);
+  const priceColorsOn = savedPpo.price_colors !== false;
+  const uniquePricesOn = Boolean(savedPpo.include_uniques ?? priceLabelsOn);
+  const fontScaleOn = fontScaleEnabled(savedPpo, config?.custom_font);
+  const qolPack = fullOptions.qol_config || {};
+
+  const updateOneClickSwitch = (patch: Record<string, any>, fontPatch?: Record<string, any>) => {
+    if (patchPreset !== 'custom') setPatchPreset('custom');
+    setInspectMsg('');
+    const nextCfg: Record<string, any> = { price_patch_options: patch };
+    if (fontPatch) {
+      nextCfg.custom_font = { ...(config?.custom_font || {}), ...fontPatch };
+    }
+    void patchConfig(nextCfg);
+  };
+
+  const toggleOneClickFontScale = (nextOn: boolean) => {
+    const f = config?.custom_font;
+    if (nextOn && !fontScaleHasChanges(f)) {
+      updateOneClickSwitch(
+        { enable_font_scale: true },
+        { scale_enabled: true, ui_scale: 1.15, tooltip_scale: 1.15, quad_stash_scale: 1.15, line_spacing: 1.25 },
+      );
+      pushToast('已开启游戏字号缩放（默认设为 115% 护眼大字，可在工坊自由调整倍率）', 'ok');
+    } else {
+      updateOneClickSwitch({ enable_font_scale: nextOn }, { scale_enabled: nextOn });
+    }
+  };
+
+  const setAllOneClickSwitches = (nextOn: boolean) => {
+    const allAlerts = Object.fromEntries(ALERTS.map((a) => [a.key, nextOn]));
+    const allQol = Object.fromEntries(QOL_NINE_ITEMS.map((q) => [q.key, nextOn]));
+    updateOneClickSwitch(
+      {
+        ...allAlerts,
+        custom_apply_price_labels: nextOn,
+        apply_price_labels: nextOn,
+        cn_zero_rename_v3: !nextOn,
+        price_colors: nextOn,
+        include_uniques: nextOn,
+        unique_price_standalone: false,
+        include_gear_t1_t3: nextOn,
+        include_alt_colors: nextOn,
+        enable_custom_affix_rules: nextOn,
+        include_icon_overhaul: nextOn,
+        apply_icon_overhaul: nextOn,
+        include_expedition_runes: nextOn,
+        tablet_isolated_mode: nextOn,
+        apply_tablet_isolation: nextOn,
+        include_minimap_boost: nextOn,
+        ...(nextOn ? {} : { enable_font_scale: false }),
+        qol_config: allQol,
+        qol_pack: allQol,
+      },
+      nextOn ? undefined : { scale_enabled: false },
+    );
+  };
+
+  const featureGroups: Array<{
+    title: string;
+    items: Array<{ id: string; label: string; hint: string; on: boolean; toggle: (next: boolean) => void }>;
+  }> = [
+    {
+      title: '✨ 词缀染色（3 项独立开关）',
+      items: [
+        {
+          id: 'gear_tint',
+          label: '装备词缀染色',
+          hint: '开启后可在右侧任选「T级染色」或「分类染色」（均默认保留破溃原生金字），关闭后装备词缀保持原版外观',
+          on: Boolean(fullOptions.include_gear_t1_t3),
+          toggle: (v) => updateOneClickSwitch({ include_gear_t1_t3: v }),
+        },
+        {
+          id: 'alt_colors',
+          label: 'Alt 词缀来源染色',
+          hint: '按住 Alt 时用 7 种颜色区分前缀 / 后缀 / 工艺 / 破裂 / 亵渎 / 腐化 / 符文',
+          on: Boolean(fullOptions.include_alt_colors),
+          toggle: (v) => updateOneClickSwitch({ include_alt_colors: v }),
+        },
+        {
+          id: 'custom_affix',
+          label: '自定义词缀染色',
+          hint: '控制你在词缀工坊自选的高价值 / 危险词缀染色规则（关闭后保留清单但不写入）',
+          on: Boolean(fullOptions.enable_custom_affix_rules),
+          toggle: (v) => updateOneClickSwitch({ enable_custom_affix_rules: v }),
+        },
+      ],
+    },
+    {
+      title: '💰 地面标价（3 项独立开关）',
+      items: [
+        {
+          id: 'price_labels',
+          label: '地面物品实时标价',
+          hint: '将本服通货 / 碎片 / 底材行情写入地面名牌；关闭即保留原物品名（零改名）',
+          on: priceLabelsOn,
+          toggle: (v) =>
+            updateOneClickSwitch({ custom_apply_price_labels: v, apply_price_labels: v, cn_zero_rename_v3: !v }),
+        },
+        {
+          id: 'price_colors',
+          label: '物价 5 档真彩配色',
+          hint: '按价值档位为价格文字着色；关闭则使用纯白文字',
+          on: priceColorsOn,
+          toggle: (v) => updateOneClickSwitch({ price_colors: v }),
+        },
+        {
+          id: 'unique_prices',
+          label: '暗金传奇独立标价',
+          hint: '单独控制暗金传奇装备地面标价（即使关闭普通标价也可独立开启）',
+          on: uniquePricesOn,
+          toggle: (v) =>
+            updateOneClickSwitch({ include_uniques: v, unique_price_standalone: v && !priceLabelsOn }),
+        },
+      ],
+    },
+    {
+      title: '⚠️ 高危预警与收益高亮（5 项独立开关）',
+      items: ALERTS.map((a) => ({
+        id: a.key,
+        label: a.label,
+        hint: a.hint,
+        on: Boolean(fullOptions[a.key]),
+        toggle: (v: boolean) => updateOneClickSwitch({ [a.key]: v }),
+      })),
+    },
+    {
+      title: '🎨 图标、碑牌与界面（5 项独立开关）',
+      items: [
+        {
+          id: 'icon_overhaul',
+          label: '物品角标（引路石/碑牌/宝石）',
+          hint: '为引路石、先驱碑牌、传奇碑牌和未切割宝石绘制角标与底价',
+          on: Boolean(fullOptions.apply_icon_overhaul),
+          toggle: (v) => updateOneClickSwitch({ include_icon_overhaul: v, apply_icon_overhaul: v }),
+        },
+        {
+          id: 'sailing_runes',
+          label: '航海 33 枚符文中文叠字',
+          hint: '直接在符文条和航海配方书图标上显示中文简称',
+          on: Boolean(fullOptions.include_expedition_runes),
+          toggle: (v) => updateOneClickSwitch({ include_expedition_runes: v }),
+        },
+        {
+          id: 'tablet_isolation',
+          label: '8 类先驱碑牌独立词缀标价',
+          hint: '8 类碑牌独立核算词缀价与收益档，绝不互相串价',
+          on: Boolean(fullOptions.apply_tablet_isolation),
+          toggle: (v) => updateOneClickSwitch({ tablet_isolated_mode: v, apply_tablet_isolation: v }),
+        },
+        {
+          id: 'minimap_boost',
+          label: '小地图高价值目标放大',
+          hint: '放大首领、保险箱、裂隙、祭祀与炸坟小地图图标及边缘指引距离',
+          on: Boolean(fullOptions.include_minimap_boost),
+          toggle: (v) => updateOneClickSwitch({ include_minimap_boost: v }),
+        },
+        {
+          id: 'font_scale',
+          label: '游戏界面字号与行距缩放',
+          hint: '纯数值安全缩放界面、装备悬浮卡与四倍仓字号（零闪退）',
+          on: fontScaleOn,
+          toggle: toggleOneClickFontScale,
+        },
+      ],
+    },
+    {
+      title: '🧭 9 大终局与剧情玩法增强（9 项独立开关）',
+      items: [
+        { key: 'enable_sailing_20_islands', short: '航海 20 岛传言直显' },
+        { key: 'enable_vaal_temple_rooms_medallions', short: '瓦尔神庙房间与奖章' },
+        { key: 'enable_chaos_trial_ultimatum', short: '混沌试炼 / 最后通牒红警' },
+        { key: 'enable_sekhema_seven_blessings', short: '丝克玛圣所七祝福' },
+        { key: 'enable_endgame_good_maps', short: '异界优质图布局评级' },
+        { key: 'enable_high_value_chests', short: '终局高价值保险箱标注' },
+        { key: 'enable_mappins_campaign_rewards', short: '剧情永久属性/天赋标记' },
+        { key: 'enable_npc_tags_and_talk', short: 'NPC 功能标签与交互精简' },
+        { key: 'enable_short_commands_and_extras', short: '12 组快捷斜杠短指令' },
+      ].map((q) => ({
+        id: q.key,
+        label: q.short,
+        hint: QOL_NINE_ITEMS.find((x) => x.key === q.key)?.label || q.short,
+        on: Boolean(qolPack[q.key] ?? true),
+        toggle: (v: boolean) => {
+          const nextQol = { ...qolPack, [q.key]: v };
+          updateOneClickSwitch({ qol_config: nextQol, qol_pack: nextQol });
+        },
+      })),
+    },
+  ];
+  const allMatrixItems = featureGroups.flatMap((g) => g.items);
+  const enabledMatrixCount = allMatrixItems.filter((it) => it.on).length;
+  const gearScheme = fullOptions.gear_color_scheme === 'category' ? 'category' : 'tier';
+  const gearSummary = !fullOptions.include_gear_t1_t3
+    ? '装备词缀染色已关闭'
+    : gearScheme === 'category'
+    ? fullOptions.csd_mode === 'line_only'
+      ? '装备词缀：分类染色（整行）'
+      : '装备词缀：分类染色（仅染数值·留破溃色）'
+    : fullOptions.csd_mode === 'value_only'
+    ? '装备词缀：T级染色（仅染数值·留破溃色）'
+    : fullOptions.csd_mode === 'color_and_tag'
+    ? '装备词缀：T级染色（数值+徽章·留破溃色）'
+    : '装备词缀：T级染色（整行）';
   const runeSummary = !fullOptions.include_expedition_runes ? '航海符文本次跳过'
     : `航海符文：${fullOptions.expedition_rune_style === 'classic_overlay' ? '原版符文' : '精绘徽记'} + 中文`;
   const effectiveZh = realm === 'global' && enableZhPatch;
@@ -617,39 +828,146 @@ export function OneClickCenterPage() {
         </div>
 
         {enableFuncPatch && (
-          <div class="grid-2">
-            {[
-              {
-                id: 'custom' as const,
-                title: '工坊自定义方案（推荐 · 同步可视化修改）',
-                desc: `100% 应用你在「进阶自定义工坊」中调整的配色、标价、词缀规则、角标与玩法开关。${gearSummary}，${runeSummary}。`,
-              },
-              {
-                id: 'standard_full' as const,
-                title: '标准全能（强制开启物价 + 玩法增强）',
-                desc: `开启地面物品名标价与全部玩法增强。${gearSummary}，徽章${fullOptions.csd_mode === 'color_and_tag' ? '开' : '关'}，Alt 来源色${fullOptions.include_alt_colors ? '开' : '关'}。`,
-              },
-              {
-                id: 'cn_zero_rename_v3' as const,
-                title: '国服零改名查价版',
-                desc: `保留原名，不在物品名上标价。${gearSummary}，不加徽章。${runeSummary}。需要自定义标价或徽章请选「工坊自定义方案」。`,
-              },
-            ].filter((opt) => realm === 'cn' ? true : opt.id !== 'cn_zero_rename_v3').map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                class={`choice-tile ${patchPreset === opt.id ? 'selected' : ''}`}
-                disabled={patchBusy}
-                onClick={() => { setPatchPreset(opt.id); setInspectMsg(''); }}
-              >
-                <div class="choice-title">
-                  <span>{opt.title}</span>
-                  {patchPreset === opt.id && <IconCheck size={14} color="var(--gold)" />}
+          <>
+            <div class="grid-2">
+              {[
+                {
+                  id: 'custom' as const,
+                  title: '工坊自定义方案（推荐 · 按下方独立开关写入）',
+                  desc: `100% 按下方每一项独立开关与工坊配色写入。${gearSummary}，${runeSummary}。`,
+                },
+                {
+                  id: 'standard_full' as const,
+                  title: '标准全能（强制开启地面标价 + 全部功能）',
+                  desc: `强制开启地面物品名标价，其余沿用下方开关。${gearSummary}，徽章${fullOptions.csd_mode === 'color_and_tag' ? '开' : '关'}，Alt 来源色${fullOptions.include_alt_colors ? '开' : '关'}。`,
+                },
+                {
+                  id: 'cn_zero_rename_v3' as const,
+                  title: '国服零改名查价版',
+                  desc: `保留原名，不在物品名上标价。${gearSummary}，不加徽章。${runeSummary}。需要自定义标价或徽章请选「工坊自定义方案」。`,
+                },
+              ].filter((opt) => realm === 'cn' ? true : opt.id !== 'cn_zero_rename_v3').map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  class={`choice-tile ${patchPreset === opt.id ? 'selected' : ''}`}
+                  disabled={patchBusy}
+                  onClick={() => { setPatchPreset(opt.id); setInspectMsg(''); }}
+                >
+                  <div class="choice-title">
+                    <span>{opt.title}</span>
+                    {patchPreset === opt.id && <IconCheck size={14} color="var(--gold)" />}
+                  </div>
+                  <div class="choice-desc">{opt.desc}</div>
+                </button>
+              ))}
+            </div>
+
+            {/* Full 25-Feature Independent Switch Matrix (Synced 1:1 with Visual Patch Studio) */}
+            <div class="feature-matrix" aria-label="功能补丁全量独立开关">
+              <div class="feature-matrix-head">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 12.5, color: 'var(--gold)' }}>
+                    🎛 全功能独立开关（已开 {enabledMatrixCount} / {allMatrixItems.length} 项）
+                  </strong>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+                    每一项均可单独开关，拨动即保存并与「进阶自定义工坊」实时同步
+                  </span>
                 </div>
-                <div class="choice-desc">{opt.desc}</div>
-              </button>
-            ))}
-          </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    disabled={patchBusy}
+                    onClick={() => setAllOneClickSwitches(true)}
+                  >
+                    全部开启
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    disabled={patchBusy}
+                    onClick={() => setAllOneClickSwitches(false)}
+                  >
+                    全部关闭
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-ghost"
+                    onClick={() => {
+                      setActiveNav('workshop');
+                      setWorkshopTab('patch');
+                    }}
+                  >
+                    进阶配色与规则工坊 →
+                  </button>
+                </div>
+              </div>
+
+              {featureGroups.map((grp) => {
+                const grpOn = grp.items.filter((i) => i.on).length;
+                const isAffixGroup = grp.items.some((i) => i.id === 'gear_tint');
+                return (
+                  <div key={grp.title} class="feature-group">
+                    <div class="feature-group-title">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <span>{grp.title}</span>
+                        {isAffixGroup && fullOptions.include_gear_t1_t3 && (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <span style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 500 }}>染色方式：</span>
+                            <div class="segmented" role="tablist" aria-label="装备词缀染色方式" style={{ padding: 2 }}>
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={gearScheme === 'tier'}
+                                disabled={patchBusy}
+                                class={`segmented-item ${gearScheme === 'tier' ? 'active' : ''}`}
+                                style={{ padding: '2px 8px', fontSize: 11 }}
+                                onClick={() => updateOneClickSwitch({ gear_color_scheme: 'tier' })}
+                              >
+                                🏆 T级染色
+                              </button>
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={gearScheme === 'category'}
+                                disabled={patchBusy}
+                                class={`segmented-item ${gearScheme === 'category' ? 'active' : ''}`}
+                                style={{ padding: '2px 8px', fontSize: 11 }}
+                                onClick={() => updateOneClickSwitch({ gear_color_scheme: 'category' })}
+                              >
+                                🎨 分类染色
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      <span class="tabular" style={{ fontSize: 11, color: grpOn > 0 ? 'var(--emerald)' : 'var(--text-3)' }}>
+                        {grpOn} / {grp.items.length}
+                      </span>
+                    </div>
+                    <div class="feature-pill-grid">
+                      {grp.items.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="switch"
+                          aria-checked={item.on}
+                          title={item.hint}
+                          disabled={patchBusy}
+                          class={`feature-pill ${item.on ? 'on' : ''}`}
+                          onClick={() => item.toggle(!item.on)}
+                        >
+                          <span class="feature-pill-label">{item.label}</span>
+                          <span class="feature-pill-track" aria-hidden="true" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

@@ -22,6 +22,55 @@ export const QOL_NINE_ITEMS = [
 
 type PatchPreset = 'standard_full' | 'cn_zero_rename_v3' | 'zh_only' | 'custom';
 export type CsdMode = 'value_only' | 'line_only' | 'color_and_tag';
+export type GearColorScheme = 'tier' | 'category';
+
+export function resolveGearColorScheme(ppo: Record<string, any> | null | undefined): GearColorScheme {
+  const raw = ppo?.gear_color_scheme ?? ppo?.csd_config?.gear_color_scheme;
+  return raw === 'category' ? 'category' : 'tier';
+}
+
+export function priceLabelsEnabled(ppo: Record<string, any> | null | undefined): boolean {
+  const src = ppo ?? {};
+  return Boolean(
+    src.custom_apply_price_labels ?? (!src.cn_zero_rename_v3 && (src.apply_price_labels ?? true)),
+  );
+}
+
+export function rawCustomAffixRules(ppo: Record<string, any> | null | undefined): any[] {
+  const src = ppo ?? {};
+  const rules = src.custom_affix_rules ?? src.csd_config?.custom_affix_rules;
+  return Array.isArray(rules) ? rules : [];
+}
+
+export function fontScaleHasChanges(font?: {
+  ui_scale?: number;
+  tooltip_scale?: number;
+  quad_stash_scale?: number;
+  line_spacing?: number;
+} | null): boolean {
+  if (!font) return false;
+  return (
+    Math.abs((font.ui_scale ?? 1) - 1) > 0.005 ||
+    Math.abs((font.tooltip_scale ?? 1) - 1) > 0.005 ||
+    Math.abs((font.quad_stash_scale ?? 1) - 1) > 0.005 ||
+    Math.abs((font.line_spacing ?? 1.2) - 1.2) > 0.005
+  );
+}
+
+export function fontScaleEnabled(
+  ppo: Record<string, any> | null | undefined,
+  font?: {
+    scale_enabled?: boolean | null;
+    ui_scale?: number;
+    tooltip_scale?: number;
+    quad_stash_scale?: number;
+    line_spacing?: number;
+  } | null,
+): boolean {
+  const explicit = ppo?.enable_font_scale ?? font?.scale_enabled;
+  if (typeof explicit === 'boolean') return explicit;
+  return fontScaleHasChanges(font);
+}
 
 // CN suppresses badges and defaults to ValueOnly so PoE2's native Fractured (破溃)
 // gold colour stays visibly distinct. Preserve explicit LineOnly / ValueOnly choices
@@ -37,8 +86,10 @@ function resolveCsdMode(mode: unknown, preset: PatchPreset): CsdMode {
 export function patchBundleOptions(ppo: Record<string, any>, preset: PatchPreset) {
   const csd = ppo.csd_config ?? {};
   const mode = ppo.csd_mode ?? csd.mode ?? 'color_and_tag';
-  const rules = ppo.custom_affix_rules ?? csd.custom_affix_rules;
+  const rules = rawCustomAffixRules(ppo);
   const disabled = preset === 'zh_only';
+  const customRulesEnabled = !disabled && Boolean(ppo.enable_custom_affix_rules ?? csd.enable_custom_affix_rules ?? true);
+  const activeRules = customRulesEnabled ? rules.filter((r: any) => r?.enabled !== false) : [];
   const runeStyle: 'banana_art' | 'classic_overlay' =
     ppo.expedition_rune_style === 'classic_overlay' ? 'classic_overlay' : 'banana_art';
   const alerts = Object.fromEntries(ALERTS.map(({ key }) => {
@@ -54,14 +105,22 @@ export function patchBundleOptions(ppo: Record<string, any>, preset: PatchPreset
     ...alerts,
     csd_mode: resolveCsdMode(mode, preset),
     csd_palette: ppo.csd_palette ?? csd.palette ?? 'native',
+    gear_color_scheme: resolveGearColorScheme(ppo),
     include_gear_t1_t3: !disabled && Boolean(gearTintEnabled(ppo)),
     include_alt_colors: !disabled && Boolean(ppo.include_alt_colors ?? true),
-    custom_affix_rules: !disabled && Array.isArray(rules) ? rules : [],
+    enable_custom_affix_rules: customRulesEnabled,
+    custom_affix_rules: activeRules,
     apply_tablet_isolation: !disabled && Boolean(ppo.tablet_isolated_mode ?? ppo.apply_tablet_isolation ?? true),
     apply_icon_overhaul: !disabled && Boolean(ppo.include_icon_overhaul ?? ppo.apply_icon_overhaul ?? true),
+    include_minimap_boost: !disabled && Boolean(ppo.include_minimap_boost ?? true),
     // The remnant bar and tome are not price icons or island rumours.
     include_expedition_runes: !disabled && Boolean(ppo.include_expedition_runes ?? true),
     expedition_rune_style: runeStyle,
+    ...(disabled
+      ? { enable_font_scale: false }
+      : typeof ppo.enable_font_scale === 'boolean'
+      ? { enable_font_scale: ppo.enable_font_scale }
+      : {}),
     qol_config: qol,
   };
 }
